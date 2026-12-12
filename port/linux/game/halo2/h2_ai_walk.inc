@@ -55,8 +55,10 @@ Audit fixes (work/review-fable/h2-build8-review.md):
 - M-1: the walks are cleared on a checkpoint revert. M-2: WALK_SPEED by default only the marine's walk (0.592, the
   proven rule); HALO_H2_WALK_SPEED=1 every stance by the R6-2 table (tests). M-3: a line ending outside the goal's
   sector is not clear. M-5: the foot routes' search budget, failed plans retried after 15, 30, 60, 120, 240 ticks.
-- Not built (gap, AM-R17): closed doors are not refused by the plan - a walker at a shut door stalls and gives the
-  move back for 3 s at a time until the script opens it.
+- h2-build9, AM-R17 (answers.md R7-2): routes are planned through doors whatever their state; a walk whose next leg
+  meets a door machine not fully open stops about 0.5 wu short of it, keeps its route and waits with no time limit, and
+  sets off with a fresh plan ~15 updates after the door reads 1. The old "three stalls: this engine's move for 3 s" is
+  gone (a stall re-plans). HALO_H2_WALK_DOORS=0: as before.
 - INFERRED stand-ins: blocked within 0.6 = there; lips up to 0.2; the join gap 0.05; push-out speed 1.0 for other
   characters; stop 0.2 for Grunts and Marines; the hint layout (one chain of three).
 
@@ -66,6 +68,9 @@ turns its own on). HALO_H2_WALK_TRACE=<file>: every actor on foot each tick
 */
 
 #include "units/biped_definitions.h"
+#include "devices/device_definitions.h"
+
+static long walk_door_ahead(struct object_datum *unit, long unit_index, real_point3d const *at, real_point3d const *target, real reach);
 
 static short nav_ring(struct rt_nav const *n, long sector, long *links, short room);
 static void nav_link_ends(struct rt_nav const *n, long sector, long link, real_point3d *a, real_point3d *b);
@@ -99,12 +104,15 @@ struct rt_walk
 	long at_end;            /* (the last tick it stood stopped at its end) */
 	long near_end;          /* (the last time it was found blocked within 0.6 of its end: there - INFERRED, audit section 2) */
 	short plan_failures;    /* (plans failed in a row for this goal: the retry backs off) */
+	boolean door_held;      /* (AM-R17: waiting at a door not fully open) */
+	long door;              /* (that door machine) */
+	long door_open_at;      /* (the first update it read fully open, 0 not yet) */
 };
 
 static struct
 {
 	int read;
-	int routes, steer, arrive, frames, speed, log;
+	int routes, steer, arrive, frames, speed, log, doors;
 	FILE *trace;
 } walk_sw;
 
@@ -146,6 +154,8 @@ static void walk_switches(void)
 		walk_sw.speed = speed && *speed ? (atoi(speed) ? 2 : 0) : (on ? 1 : 0);
 	}
 	walk_sw.log = walk_env("HALO_H2_WALK_LOG", 0);
+	/* (h2-build9, AM-R17 / answers.md R7-2) */
+	walk_sw.doors = walk_env("HALO_H2_WALK_DOORS", on);
 	trace = getenv("HALO_H2_WALK_TRACE");
 	if (trace && *trace && (walk_sw.trace = walk_host_fopen(trace, "w")) != NULL)
 		fprintf(walk_sw.trace, "# h2-build8 walk trace: T,tick,actor,char,x,y,z,yaw,speed,driving,turning,index,count,tx,ty,gx,gy,scripted\n"
@@ -886,8 +896,59 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 	target = w->points[w->index];
 	dx = target.x - at.x, dy = target.y - at.y;
 	length = (real)sqrt(dx * dx + dy * dy);
+	/* (AM-R17, answers.md R7-2: the next leg through a door not fully open - stop ~0.5 wu short, keep the route, wait
+	with no time limit; ~15 updates after the door reads 1, a fresh plan and off) */
+	if (walk_sw.doors && !w->turning)
+	{
+		if (!w->door_held)
+		{
+			long door = walk_door_ahead(unit, actor->meta.unit_index, &at, &target, 0.5f);
+
+			if (door != NONE)
+			{
+				w->door_held = TRUE, w->door = door, w->door_open_at = 0;
+				rt.walk_door_waits++;
+				if (walk_sw.log)
+					platform_log("h2 walk: tick %ld actor %lx %s waits at door %lx (position %.2f), %.2f wu off", (long)now,
+						(unsigned long)actor_index, walk_name(actor->meta.unit_index), (unsigned long)door, device_get_position(door), length);
+			}
+		}
+		if (w->door_held)
+		{
+			if (!object_try_and_get(w->door))
+				w->door_held = FALSE;
+			else if (device_get_position(w->door) >= 1.0f)
+			{
+				if (!w->door_open_at)
+					w->door_open_at = now;
+				if (now - w->door_open_at >= 15)
+				{
+					w->door_held = FALSE;
+					if (walk_sw.log)
+						platform_log("h2 walk: tick %ld actor %lx %s: the door open 15 updates - planned again", (long)now,
+							(unsigned long)actor_index, walk_name(actor->meta.unit_index));
+					if (!walk_plan(actor_index, actor, unit, n, w, &at))
+					{
+						w->planned = FALSE;
+						return FALSE;
+					}
+					target = w->points[w->index];
+					dx = target.x - at.x, dy = target.y - at.y;
+					length = (real)sqrt(dx * dx + dy * dy);
+				}
+			}
+			else
+				w->door_open_at = 0;
+			if (w->door_held)
+			{
+				actor->output.throttle.i = actor->output.throttle.j = actor->output.throttle.k = 0.0f;
+				w->progress_at = at, w->progress_time = now, w->stalls = 0;
+				return TRUE;
+			}
+		}
+	}
 	/* (progress: a second pressing with less than 0.12 wu got - planned again; three times - this engine's move
-	for 3 s) */
+	for 3 s, only with HALO_H2_WALK_DOORS=0: AM-R17 has no such give-up) */
 	if (!w->turning)
 	{
 		real px = at.x - w->progress_at.x, py = at.y - w->progress_at.y;
@@ -913,7 +974,7 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 		else if (now - w->progress_time >= 30 && length > 0.25f)
 		{
 			w->progress_at = at, w->progress_time = now;
-			if (++w->stalls >= 3)
+			if (!walk_sw.doors && ++w->stalls >= 3)
 			{
 				w->stalls = 0;
 				w->yield_until = now + 90;
@@ -1025,6 +1086,38 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 		}
 	}
 	return TRUE;
+}
+
+/* (AM-R17) a door machine not fully open on the leg from `at` to `target`, within `reach` wu of `at`: NONE if none. A
+line at knee and chest height against the machines alone */
+static long walk_door_ahead(struct object_datum *unit, long unit_index, real_point3d const *at, real_point3d const *target, real reach)
+{
+	real dx = target->x - at->x, dy = target->y - at->y, length = (real)sqrt(dx * dx + dy * dy);
+	int h;
+
+	if (length < 1e-3f)
+		return NONE;
+	reach = MIN(reach, length);
+	for (h = 0; h < 2; h++)
+	{
+		struct collision_result hit;
+		real_point3d from = *at;
+		real_vector3d way;
+
+		from.z += h ? 1.2f : 0.4f;
+		way.i = dx / length * reach, way.j = dy / length * reach, way.k = 0.0f;
+		if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) |
+			FLAG(_collision_test_objects_machines_bit), &from, &way, unit_index, &hit) && hit.type == _collision_result_object &&
+			object_try_and_get_and_verify_type(hit.object_index, _object_mask_machine))
+		{
+			struct machine_definition *machine = (struct machine_definition *)tag_get('mach', object_get(hit.object_index)->definition_index);
+
+			if (machine && machine->machine.type == 0 /* (_machine_type_door) */ && device_get_position(hit.object_index) < 1.0f)
+				return hit.object_index;
+		}
+	}
+	(void)unit;
+	return NONE;
 }
 
 /* (h2_ai_actor_output) HALO_H2_WALK_TRACE: one row an actor on foot a tick */

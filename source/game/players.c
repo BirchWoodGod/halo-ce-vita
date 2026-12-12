@@ -4817,7 +4817,7 @@ void players_update_before_game(
 				unit = unit_get(player->unit_index);
 				if (!players_globals->input_disabled)
 				{
-					network_player_log_idle_action(iterator.datum_index, action->control_flags); HALO2({ void h2_spec_player_action(long, long, void *); /* port: spec h2/animation.md AN-0, vehicles.md V-3, V-5 (h2_spec_play.c) */ h2_spec_player_action(iterator.datum_index, player->unit_index, action); })
+					network_player_log_idle_action(iterator.datum_index, action->control_flags); HALO2({ void h2_spec_player_action(long, long, void *); /* port: spec h2/animation.md AN-0, vehicles.md V-3, V-5 (h2_spec_play.c) */ h2_spec_player_action(iterator.datum_index, player->unit_index, action); }) HALO2({ void h2_dual_wield_player_action(long, long, unsigned long); /* port: h2-build9, the left-hand take asked in the action (h2_dual_wield.c) */ h2_dual_wield_player_action(iterator.datum_index, player->unit_index, action->control_flags); })
 					/* port: not for the keyboard's action key, which only acts
 					(units.h, UNIT_CONTROL_PORT_ACTION_ONLY_BIT) */
 					if (TEST_FLAG(action->control_flags, _unit_control_action_bit) &&

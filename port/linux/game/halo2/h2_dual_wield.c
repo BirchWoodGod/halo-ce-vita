@@ -1,53 +1,39 @@
 /*
 H2_DUAL_WIELD.C
 
-port (h2-build9): Halo 2's dual wielding on a Halo 2 level, built from the
-clean-room spec only (work/spec/h2: animation.md AN-D / AN-M3 / AN-W2,
-data-weapons.md DW-13, answers.md "Initial weapon - exceptions" 4, ai-model.md
-R-IW1). units/dual_wield.h is the interface the HUD already asks
-(dual_wield_left_weapon); before this round it was a stub here
-(h2_engine_stubs.c) that answered 0, not NONE.
+port (h2-build9, rewritten after the audit work/review-fable/h2-build9-review.md M-3): Halo 2's dual wielding on a
+Halo 2 level. Written from the clean-room spec only:
+- animation.md AN-D: RT fires the right weapon, LT the left; no grenades while dual; X reloads both at once; B drops the
+  left weapon and the right one strikes (AN-M3: the drop in the same update); Y does nothing; held RT+LT, the two guns
+  fire one update apart.
+- data-weapons.md DW-13: the six dual-wieldable weapons (h2_weapons.c sets this engine's flag on them).
+- answers.md "Initial weapon - exceptions" 4 / ai-model.md R-IW1: the same weapon as primary and secondary = dual wield.
+- answers.md Round 7: R7-8 (the player: Y held 8 updates within ~0.54 wu takes a weapon; a shorter press switches on
+  release with two weapons carried, else nothing; entering any seat drops the left weapon after topping up the right
+  one's reserve, and he gets out single-wielding), R7-9 / ai-model.md R-DW1 (the AI: one fire decision fires both, the
+  left one update before the right, each at its own rate; the stance type stays the weapon's, e.g. dual/pr, its missing
+  actions falling back to dual/any - h2_animation.c).
+Every rule below that the spec does not give is this port's own minimal stand-in, marked INFERRED. No code of the
+upstream 1.2.0 lineage's dual_wield.c is used.
 
-The left weapon is attached to the unit's "left hand" marker (the Elite's
-left_hand_elite is named so by h2_biped.c) and is not one of the unit's
-weapon slots. It is found again from the objects after a revert: a weapon
-whose parent is a unit, held (item in that unit's inventory) but in none of
-its slots, is that unit's left weapon.
+The left weapon is held at the unit's "left hand" marker (h2_biped.c names the Halo 2 bipeds' left hand markers so)
+and is in none of the unit's weapon slots. The table here is a cache of that: after a revert it is made again from
+the objects (h2_dual_wield_rebuild).
 
-Rules (spec):
-- AI (answers.md exceptions 4, R-IW1): the same weapon as primary and
-  secondary -> two weapon objects, the second in the left hand, the `dual`
-  animation class (07a rangers, 08b councilors: 6/6). Only the six
-  dual-wieldable weapons (DW-13) are paired; another weapon named twice keeps
-  the second in the inventory (INFERRED: not seen).
-- Player (AN-D): RT fires the right weapon, LT the left (no grenades while
-  dual); X reloads both at once; B drops the left weapon in the same update
-  and the right one strikes (AN-M3); Y does nothing.
-- AN-W2: a weapon added to the left hand plays the dual ready.
-Stand-ins (INFERRED, spec questions in work/spec/h2/questions.md):
-- the player takes a left weapon by holding Y (15 updates) within 1.5 wu of a
-  dual-wieldable weapon on the ground while his own pairs; a shorter press
-  switches weapons on its release (the spec's tester never had a pairing
-  weapon in hand: animation.md gaps);
-- an AI dual wielder fires its left weapon with its trigger;
-- in a vehicle seat the left weapon is hidden and its trigger let go, and
-  is back when he gets out;
-- a unit that dies drops it with its other weapons.
-
-HALO_H2_DUAL_WIELD=0: none of it (the AI's second weapon goes to the
-inventory as h2-fix-unarmed made it, the player's Y as before).
-HALO_H2_DUAL_WIELD_LOG=1: a line per change.
+HALO_H2_DUAL_WIELD=0: none of it. HALO_H2_DUAL_WIELD_LOG=1: a line per change. Tests only: HALO_H2_DUAL_WIELD_TEST=2
+(the player's unit given a copy of the pairing weapon in hand, once), =3 (that and h2_ai.c's =1).
 */
 
-#define DUAL_WIELD_C
 #include "cseries.h"
 #include "units/dual_wield.h"
 
 #include "game/game.h"
+#include "game/game_engine.h"
 #include "game/players.h"
 #include "items/items.h"
 #include "items/weapon_definitions.h"
 #include "items/weapons.h"
+#include "models/models.h"
 #include "objects/objects.h"
 #include "units/units.h"
 #include "units/bipeds.h"
@@ -60,517 +46,593 @@ HALO_H2_DUAL_WIELD_LOG=1: a line per change.
 #include <string.h>
 
 void platform_log(char const *format, ...);
-/* units.c's unit_drop_item, given a name on a Halo 2 build (HALO2 hook there) */
+boolean network_game_distributed_client(void);
+/* (units.c, exported for this file by HALO2 hooks there) */
 void unit_drop_item_h2(long unit_index, long item_index);
 boolean unit_set_or_test_seat_and_weapon_label_h2(long unit_index, char const *seat_label, char const *weapon_label, boolean change_flag);
-#define unit_set_or_test_seat_and_weapon_label unit_set_or_test_seat_and_weapon_label_h2
 
-/* ---------- globals */
+/* ---------- state */
 
 enum
 {
-	H2_DUAL_MAXIMUM_UNITS = HALO_PORT_MAXIMUM_OBJECTS_PER_MAP,
-	H2_DUAL_HOLD_TICKS = 15, /* (INFERRED: Y held half a second) */
+	DW_TABLE_SIZE = HALO_PORT_MAXIMUM_OBJECTS_PER_MAP,
+	DW_PADS = 4,
+	/* (R7-8: the weapon is taken 8 updates after the press; `held` counts the press's own update as 1) */
+	DW_TAKE_HOLD = 9,
 };
 
-static struct
+/* one entry per unit (by its absolute index) holding a left weapon */
+struct dw_entry
 {
-	long unit_index;
-	long weapon_index;
-} h2_dual_units[H2_DUAL_MAXIMUM_UNITS];
+	long owner;          /* the unit's datum index (NONE: free) */
+	long left;           /* the left weapon's datum index */
+	boolean right_was;   /* last update: the right weapon's trigger down */
+	boolean left_was;    /* last update: the left weapon's trigger down (before the stagger) */
+};
+
+static struct dw_entry dw_table[DW_TABLE_SIZE];
 int dual_wield_units_ever;
 
-/* (a pick-up asked for by Y, done in the unit's update) */
-static long h2_dual_pick_up_unit = NONE, h2_dual_pick_up_weapon = NONE;
+/* the Y button of each local pad: 0 not ours, 1 held with a dual-wieldable weapon in hand (no take yet), 2 the take
+asked, 3 held while dual wielding */
+static unsigned char dw_pad_state[DW_PADS];
 
-static struct
+/* ---------- small answers */
+
+static boolean dw_switch_on(void)
 {
-	byte last;
-	boolean waiting;
-	boolean taken;
-} h2_dual_buttons[4];
+	static int answer = -1;
 
-/* ---------- private code */
+	if (answer < 0)
+	{
+		char const *value = getenv("HALO_H2_DUAL_WIELD");
 
-static int h2_dual_switch(void)
-{
-	static int on = -1;
-
-	if (on < 0)
-		on = !(getenv("HALO_H2_DUAL_WIELD") && !atoi(getenv("HALO_H2_DUAL_WIELD")));
-	return on;
+		answer = value && atoi(value) == 0 ? 0 : 1;
+	}
+	return answer == 1;
 }
 
-static boolean h2_dual_log(void)
+static boolean dw_logging(void)
 {
-	static int on = -1;
+	static int answer = -1;
 
-	if (on < 0)
-		on = getenv("HALO_H2_DUAL_WIELD_LOG") && atoi(getenv("HALO_H2_DUAL_WIELD_LOG"));
-	return on > 0;
+	if (answer < 0)
+		answer = getenv("HALO_H2_DUAL_WIELD_LOG") && atoi(getenv("HALO_H2_DUAL_WIELD_LOG")) ? 1 : 0;
+	return answer == 1;
 }
 
-static boolean h2_dual_level(void)
+static int dw_test_mode(void)
 {
-	return h2_dual_switch() && h2_scripts_level_fast();
+	static int mode = -1;
+
+	if (mode < 0)
+		mode = getenv("HALO_H2_DUAL_WIELD_TEST") ? atoi(getenv("HALO_H2_DUAL_WIELD_TEST")) : 0;
+	return mode;
 }
 
-static boolean h2_dual_definition_pairs(long definition_index)
+/* (audit H-1) only on a Halo 2 level: CE and Halo 3 levels never see this table */
+static boolean dw_active(void)
 {
-	struct weapon_definition *definition = definition_index != NONE ? weapon_definition_get(definition_index) : NULL;
-
-	return definition && TEST_FLAG(definition->weapon.flags, _weapon_can_be_dual_wielded_bit);
+	return dw_switch_on() && h2_scripts_level_fast();
 }
 
-static long h2_dual_current(long unit_index)
+static struct dw_entry *dw_entry_of(long unit_index)
 {
-	struct unit_datum *unit = unit_get(unit_index);
+	long slot;
 
-	return unit->unit.current_weapon_index != NONE ? unit_inventory_get_weapon(unit_index, unit->unit.current_weapon_index) : NONE;
+	if (unit_index == NONE)
+		return NULL;
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index);
+	return slot >= 0 && slot < DW_TABLE_SIZE ? &dw_table[slot] : NULL;
 }
 
-static boolean h2_dual_in_slots(struct unit_datum *unit, long weapon_index)
+static boolean dw_definition_is_dual(long definition_index)
 {
-	short slot;
+	struct weapon_definition *definition;
 
-	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
-		if (unit->unit.weapon_object_indices[slot] == weapon_index)
-			return TRUE;
-	return FALSE;
+	if (definition_index == NONE)
+		return FALSE;
+	definition = weapon_definition_get(definition_index);
+	return TEST_FLAG(definition->weapon.flags, _weapon_can_be_dual_wielded_bit);
 }
 
-static void h2_dual_set(long unit_index, long weapon_index)
+/* the weapon in the unit's hand (its current slot's), NONE */
+static long dw_right_weapon(struct unit_datum *unit, long unit_index)
 {
-	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index);
-
-	if (absolute_index < 0 || absolute_index >= H2_DUAL_MAXIMUM_UNITS)
-		return;
-	h2_dual_units[absolute_index].unit_index = weapon_index != NONE ? unit_index : NONE;
-	h2_dual_units[absolute_index].weapon_index = weapon_index;
-	if (weapon_index != NONE)
-		dual_wield_units_ever = 1;
+	if (unit->unit.current_weapon_index == NONE)
+		return NONE;
+	return unit_inventory_get_weapon(unit_index, unit->unit.current_weapon_index);
 }
 
-/* ---------- public code */
+static boolean dw_has_left_hand(long unit_index)
+{
+	struct object_definition *definition = (struct object_definition *)tag_get('obje', object_get(unit_index)->definition_index);
+
+	/* (audit L-5: a biped with no such marker would hold it at its root) */
+	return definition && definition->object.model.index != NONE && model_find_marker(definition->object.model.index, "left hand") != NONE;
+}
+
+static void dw_note(char const *what, long unit_index, long weapon_index)
+{
+	if (dw_logging())
+		platform_log("h2 dual wield %ld: unit %08lx %s %08lx (%s)", (long)game_time_get(), (unsigned long)unit_index, what,
+			(unsigned long)weapon_index, weapon_index != NONE && weapon_try_and_get(weapon_index) ?
+			tag_get_name(weapon_get(weapon_index)->definition_index) : "-");
+}
+
+/* ---------- the table */
 
 void dual_wield_reset(void)
 {
-	long i;
+	long i, held = 0;
 
-	for (i = 0; i < H2_DUAL_MAXIMUM_UNITS; i++)
-		h2_dual_units[i].unit_index = h2_dual_units[i].weapon_index = NONE;
-	memset(h2_dual_buttons, 0, sizeof(h2_dual_buttons));
+	for (i = 0; i < DW_TABLE_SIZE && dual_wield_units_ever; i++)
+		held += dw_table[i].owner != NONE;
+	if (dw_logging() && held)
+		platform_log("h2 dual wield: the table cleared (%ld entries of the last map or the time before the revert)", held);
+
+	for (i = 0; i < DW_TABLE_SIZE; i++)
+	{
+		dw_table[i].owner = NONE;
+		dw_table[i].left = NONE;
+		dw_table[i].right_was = dw_table[i].left_was = FALSE;
+	}
+	memset(dw_pad_state, 0, sizeof(dw_pad_state));
+	dual_wield_units_ever = 0;
 }
 
 long dual_wield_left_weapon(long unit_index)
 {
-	long absolute_index, weapon_index;
+	struct dw_entry *entry;
 	struct weapon_datum *weapon;
+	long left;
 
-	if (unit_index == NONE || !dual_wield_units_ever)
+	if (!dual_wield_units_ever || !dw_active() || !(entry = dw_entry_of(unit_index)) || entry->owner != unit_index)
 		return NONE;
-	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index);
-	if (absolute_index < 0 || absolute_index >= H2_DUAL_MAXIMUM_UNITS || h2_dual_units[absolute_index].unit_index != unit_index)
-		return NONE;
-	/* (the render thread asks too: read once) */
-	weapon_index = *(volatile long *)&h2_dual_units[absolute_index].weapon_index;
-	weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
-	if (!weapon || weapon->object.parent_object_index != unit_index)
-		return NONE;
-	return weapon_index;
+	/* (asked from the render thread as well: one read) */
+	left = *(volatile long *)&entry->left;
+	weapon = left != NONE ? weapon_try_and_get(left) : NULL;
+	return weapon && weapon->object.parent_object_index == unit_index ? left : NONE;
 }
 
 boolean dual_wield_weapon_pairs(long weapon_index)
 {
 	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
 
-	return weapon && h2_dual_definition_pairs(weapon->definition_index);
+	return weapon ? dw_definition_is_dual(weapon->definition_index) : FALSE;
 }
 
-boolean dual_wield_weapon_is_dual(long weapon_index)
+static void dw_forget(long unit_index)
 {
-	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
+	struct dw_entry *entry = dw_entry_of(unit_index);
 
-	return weapon && weapon->object.parent_object_index != NONE && dual_wield_left_weapon(weapon->object.parent_object_index) != NONE;
+	if (entry && entry->owner == unit_index)
+	{
+		entry->owner = entry->left = NONE;
+		entry->right_was = entry->left_was = FALSE;
+	}
 }
 
-/* (a weapon the caller made for the unit) put in its left hand: TRUE if it was */
 boolean dual_wield_give_left(long unit_index, long weapon_index)
 {
-	if (!h2_dual_level() || unit_index == NONE || weapon_index == NONE || !unit_try_and_get(unit_index) ||
-		!weapon_try_and_get(weapon_index) || dual_wield_left_weapon(unit_index) != NONE)
+	struct dw_entry *entry = dw_entry_of(unit_index);
+
+	if (!dw_active() || !entry || !unit_try_and_get(unit_index) || !weapon_try_and_get(weapon_index) ||
+		dual_wield_left_weapon(unit_index) != NONE || !dw_has_left_hand(unit_index))
 	{
 		return FALSE;
 	}
 	item_in_unit_inventory(weapon_index, unit_index);
-	object_set_visibility(weapon_index, TRUE);
 	object_attach_to_marker(unit_index, "left hand", weapon_index, "");
-	h2_dual_set(unit_index, weapon_index);
+	object_set_visibility(weapon_index, TRUE);
+	entry->owner = unit_index;
+	entry->left = weapon_index;
+	entry->right_was = entry->left_was = FALSE;
+	dual_wield_units_ever = 1;
+	/* (the weapon readied; AN-W2's combat:dual:ready animation is not started here - not built) */
 	weapon_ready(weapon_index);
-	if (h2_dual_log())
-		platform_log("h2 dual wield %ld: unit %08lx holds %s in its left hand", (long)game_time_get(), (unsigned long)unit_index,
-			tag_get_name(weapon_get(weapon_index)->definition_index));
+	dw_note("holds in its left hand", unit_index, weapon_index);
 	return TRUE;
 }
 
-/* (h2_ai.c, an actor's starting weapons, spec answers.md exceptions 4) the
-secondary is the primary's weapon again and that weapon pairs: TRUE if the
-secondary should be made for the left hand */
+/* (h2_ai.c, spec answers.md exceptions 4) the secondary is the primary's own weapon and that weapon is a dual-wieldable
+one: made for the left hand. INFERRED: another weapon named twice stays in the inventory */
 boolean h2_dual_wield_starting_pair(long primary_definition, long secondary_definition)
 {
-	return h2_dual_level() && primary_definition != NONE && primary_definition == secondary_definition &&
-		h2_dual_definition_pairs(secondary_definition);
+	return dw_active() && primary_definition != NONE && primary_definition == secondary_definition &&
+		dw_definition_is_dual(secondary_definition);
 }
 
-boolean dual_wield_can_pick_up(long unit_index, long weapon_index)
+static void dw_let_go(long unit_index, char const *why)
 {
-	struct unit_datum *unit = unit_index != NONE ? unit_try_and_get(unit_index) : NULL;
-	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
-	long current_weapon_index;
+	long left = dual_wield_left_weapon(unit_index);
 
-	if (!h2_dual_level() || !unit || !weapon || unit->object.type != _object_type_biped || unit->object.parent_object_index != NONE ||
-		weapon->object.parent_object_index != NONE || !TEST_FLAG(weapon->object.flags, _object_connected_to_map_bit) ||
-		dual_wield_left_weapon(unit_index) != NONE || unit->unit.current_weapon_index == NONE ||
-		unit->unit.current_weapon_index != unit->unit.desired_weapon_index)
+	if (left == NONE)
+		return;
+	dw_forget(unit_index);
+	weapon_owner_update(left, 0, 0.0f);
+	object_set_visibility(left, TRUE);
+	unit_drop_item_h2(unit_index, left);
+	dw_note(why, unit_index, left);
+}
+
+/* (R7-8) before the left weapon drops on seat entry: its spare rounds fill the right weapon's reserve up to its maximum
+(two SMGs: 120 -> 180 = the carried maximum 240 less a full magazine); the rest stay in the dropped gun. Only between
+two of the same weapon (INFERRED: mixed pairs carry different rounds) */
+static void dw_top_up(struct unit_datum *unit, long unit_index, long left)
+{
+	long right = NONE;
+	struct weapon_datum *r, *l;
+	struct weapon_definition *definition;
+	struct weapon_magazine_definition *magazine;
+	long room, moved;
+	short slot;
+
+	if (!(l = weapon_try_and_get(left)))
+		return;
+	/* (the weapon he holds in his right hand - in a driver's seat it is already put away: the slot's) */
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT && right == NONE; slot++)
 	{
-		return FALSE;
+		long w = unit->unit.weapon_object_indices[slot];
+
+		if (w != NONE && weapon_try_and_get(w) && weapon_get(w)->definition_index == l->definition_index)
+			right = w;
 	}
-	current_weapon_index = h2_dual_current(unit_index);
-	return current_weapon_index != NONE && current_weapon_index != weapon_index && dual_wield_weapon_pairs(current_weapon_index) &&
-		dual_wield_weapon_pairs(weapon_index) && unit_can_use_weapon(unit_index, weapon_index);
-}
-
-boolean dual_wield_pick_up(long unit_index, long weapon_index)
-{
-	if (!dual_wield_can_pick_up(unit_index, weapon_index))
-		return FALSE;
-	return dual_wield_give_left(unit_index, weapon_index);
-}
-
-void dual_wield_drop_left(long unit_index)
-{
-	long weapon_index = dual_wield_left_weapon(unit_index);
-
-	if (weapon_index == NONE)
+	if (right == NONE || !(r = weapon_try_and_get(right)))
 		return;
-	h2_dual_set(unit_index, NONE);
-	object_set_visibility(weapon_index, TRUE);
-	weapon_owner_update(weapon_index, 0, 0.0f);
-	unit_drop_item_h2(unit_index, weapon_index);
-	if (h2_dual_log())
-		platform_log("h2 dual wield %ld: unit %08lx dropped its left weapon %08lx", (long)game_time_get(), (unsigned long)unit_index,
-			(unsigned long)weapon_index);
-}
-
-void dual_wield_delete_left(long unit_index)
-{
-	long weapon_index = dual_wield_left_weapon(unit_index);
-
-	if (weapon_index == NONE)
+	definition = weapon_definition_get(r->definition_index);
+	if (definition->weapon.magazines.count < 1)
 		return;
-	h2_dual_set(unit_index, NONE);
-	object_delete(weapon_index);
+	magazine = TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, 0, struct weapon_magazine_definition);
+	room = (long)magazine->rounds_total_maximum - (long)magazine->rounds_loaded_maximum - (long)r->weapon.magazines[0].rounds_total;
+	moved = MIN(room, (long)l->weapon.magazines[0].rounds_total);
+	if (dw_logging())
+		platform_log("h2 dual wield %ld: unit %08lx top-up: carried max %d, magazine %d, right reserve %d, left reserve %d: %ld to move",
+			(long)game_time_get(), (unsigned long)unit_index, (int)magazine->rounds_total_maximum, (int)magazine->rounds_loaded_maximum,
+			(int)r->weapon.magazines[0].rounds_total, (int)l->weapon.magazines[0].rounds_total, MAX(moved, 0L));
+	if (moved <= 0)
+		return;
+	r->weapon.magazines[0].rounds_total = (short)(r->weapon.magazines[0].rounds_total + moved);
+	l->weapon.magazines[0].rounds_total = (short)(l->weapon.magazines[0].rounds_total - moved);
+	if (dw_logging())
+		platform_log("h2 dual wield %ld: unit %08lx: %ld spare rounds moved to the right weapon (reserve now %d, the left keeps %d)",
+			(long)game_time_get(), (unsigned long)unit_index, moved, (int)r->weapon.magazines[0].rounds_total, (int)l->weapon.magazines[0].rounds_total);
 }
 
-/* (units.c unit_died, with its other weapons) */
+/* (units.c unit_died) the left weapon falls with the others (INFERRED: not measured) */
 void h2_dual_wield_unit_died(long unit_index)
 {
-	if (dual_wield_units_ever)
-		dual_wield_drop_left(unit_index);
+	if (dual_wield_units_ever && dw_active())
+		dw_let_go(unit_index, "died: dropped its left weapon");
 }
 
-/* (units.c unit_get_current_weapon_label) the unit's graph's "dual <label>"
-type (h2_animation.c names the dual class's types so) while it holds a left
-weapon and its graph has one */
+/* ---------- the animation type */
+
+/* whether the unit's graph has the weapon type in the seats a unit on foot moves between (its own, stand, crouch):
+audit L-3, a label that one of them lacks would hold the unit in its seat */
+static boolean dw_label_everywhere(long unit_index, char const *label)
+{
+	static char const *const seats[] = { "stand", "crouch" };
+	int s;
+
+	if (!unit_set_or_test_seat_and_weapon_label_h2(unit_index, NULL, label, FALSE))
+		return FALSE;
+	for (s = 0; s < 2; s++)
+		if (!unit_set_or_test_seat_and_weapon_label_h2(unit_index, seats[s], label, FALSE))
+			return FALSE;
+	return TRUE;
+}
+
+/* (units.c unit_get_current_weapon_label) holding a left weapon: the graph's "dual <label>" (R7-9: the type stays the
+weapon's; h2_animation.c fills its missing actions from the dual class's any), else the weapon's own label */
 char const *h2_dual_wield_label(long unit_index, char const *weapon_label)
 {
-	static char dual_label[40];
+	static char label[40];
 
-	if (!dual_wield_units_ever || !weapon_label || !weapon_label[0] || dual_wield_left_weapon(unit_index) == NONE ||
-		strlen(weapon_label) + 6 > sizeof(dual_label))
-	{
+	if (!dual_wield_units_ever || !weapon_label || !weapon_label[0] || dual_wield_left_weapon(unit_index) == NONE)
 		return weapon_label;
-	}
-	snprintf(dual_label, sizeof(dual_label), "dual %s", weapon_label);
-	if (unit_set_or_test_seat_and_weapon_label(unit_index, NULL, dual_label, FALSE))
-		return dual_label;
-	/* (no type of its own: the dual class's any - h2_animation.c's "dual any", as Halo 2 falls back to "any") */
-	snprintf(dual_label, sizeof(dual_label), "dual any");
-	if (unit_set_or_test_seat_and_weapon_label(unit_index, NULL, dual_label, FALSE))
-		return dual_label;
-	snprintf(dual_label, sizeof(dual_label), "dual %s", weapon_label);
-	if (h2_dual_log())
+	if (strlen(weapon_label) + 6 <= sizeof(label))
 	{
-		static long said;
-
-		if (game_time_get() - said > 300)
-		{
-			said = game_time_get();
-			platform_log("h2 dual wield: unit %08lx's graph has no '%s'", (unsigned long)unit_index, dual_label);
-		}
+		snprintf(label, sizeof(label), "dual %s", weapon_label);
+		if (dw_label_everywhere(unit_index, label))
+			return label;
 	}
 	return weapon_label;
 }
 
-/* the unit's animation weapon type made its "dual" one as a left weapon is
-taken, and its own again as it goes (as a weapon change sets it) */
-static void h2_dual_label_update(long unit_index, boolean dual_wanted)
+/* the unit's animation type moved to (or off) the dual class when its left weapon came (or went) */
+static void dw_animation_type(long unit_index, boolean dual)
 {
 	struct unit_datum *unit = unit_get(unit_index);
-	struct unit_definition *unit_definition = unit_definition_get(unit->definition_index);
+	struct unit_definition *definition = unit_definition_get(unit->definition_index);
 	struct animation_graph *graph;
 	struct animation_graph_unit_seat *seat;
 	struct animation_graph_weapon_class *weapon_class;
-	struct animation_graph_weapon_type *weapon_type;
-	boolean dual_now;
-	long weapon_index;
-	char const *weapon_label;
+	struct animation_graph_weapon_type *type;
+	long right;
+	char const *wanted;
 
-	if (unit_definition->object.animation_graph.index == NONE || unit->unit.animation.seat_index == NONE ||
-		unit->unit.animation.weapon_index == NONE || unit->unit.animation.weapon_type_index == NONE ||
-		unit->unit.animation.state == _unit_state_user_animation)
+	if (definition->object.animation_graph.index == NONE || unit->unit.animation.state == _unit_state_user_animation ||
+		unit->unit.animation.seat_index == NONE || unit->unit.animation.weapon_index == NONE ||
+		unit->unit.animation.weapon_type_index == NONE)
 	{
 		return;
 	}
-	graph = animation_graph_definition_get(unit_definition->object.animation_graph.index);
-	if (!VALID_INDEX(unit->unit.animation.seat_index, graph->unit_seats.count))
+	graph = animation_graph_definition_get(definition->object.animation_graph.index);
+	if (unit->unit.animation.seat_index >= graph->unit_seats.count)
 		return;
 	seat = TAG_BLOCK_GET_ELEMENT(&graph->unit_seats, unit->unit.animation.seat_index, struct animation_graph_unit_seat);
-	if (!VALID_INDEX(unit->unit.animation.weapon_index, seat->weapon_classes.count))
+	if (unit->unit.animation.weapon_index >= seat->weapon_classes.count)
 		return;
 	weapon_class = TAG_BLOCK_GET_ELEMENT(&seat->weapon_classes, unit->unit.animation.weapon_index, struct animation_graph_weapon_class);
-	if (!VALID_INDEX(unit->unit.animation.weapon_type_index, weapon_class->weapon_types.count))
+	if (unit->unit.animation.weapon_type_index >= weapon_class->weapon_types.count)
 		return;
-	weapon_type = TAG_BLOCK_GET_ELEMENT(&weapon_class->weapon_types, unit->unit.animation.weapon_type_index, struct animation_graph_weapon_type);
-	dual_now = !strncmp(weapon_type->label, "dual ", 5);
-	if (dual_now == dual_wanted)
+	type = TAG_BLOCK_GET_ELEMENT(&weapon_class->weapon_types, unit->unit.animation.weapon_type_index, struct animation_graph_weapon_type);
+	if ((strncmp(type->label, "dual ", 5) == 0) == dual)
 		return;
-	weapon_index = h2_dual_current(unit_index);
-	if (weapon_index == NONE)
+	if ((right = dw_right_weapon(unit, unit_index)) == NONE)
 		return;
-	weapon_label = h2_dual_wield_label(unit_index, weapon_get_label(weapon_index));
-	if (dual_wanted && strncmp(weapon_label, "dual ", 5))
+	wanted = h2_dual_wield_label(unit_index, weapon_get_label(right));
+	if (dual && strncmp(wanted, "dual ", 5))
 		return;
-	unit_set_or_test_seat_and_weapon_label(unit_index, seat->label, weapon_label, TRUE);
-	if (h2_dual_log())
-		platform_log("h2 dual wield %ld: unit %08lx's animation weapon type now '%s'", (long)game_time_get(), (unsigned long)unit_index, weapon_label);
+	unit_set_or_test_seat_and_weapon_label_h2(unit_index, seat->label, wanted, TRUE);
+	if (dw_logging())
+		platform_log("h2 dual wield %ld: unit %08lx's animation type now '%s'", (long)game_time_get(), (unsigned long)unit_index, wanted);
 }
 
-/* (units.c unit_update, after the right weapon is told its controls) the
-left weapon's controls */
+/* ---------- each update */
+
+static void dw_test_gift(long unit_index)
+{
+	static long given = NONE;
+	struct unit_datum *unit = unit_get(unit_index);
+	long right;
+	struct object_placement_data data;
+	long copy;
+
+	if (unit->unit.player_index == NONE || given == unit_index || unit->object.parent_object_index != NONE ||
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || dual_wield_left_weapon(unit_index) != NONE ||
+		(right = dw_right_weapon(unit, unit_index)) == NONE || !dual_wield_weapon_pairs(right))
+	{
+		return;
+	}
+	given = unit_index;
+	object_placement_data_new(&data, weapon_get(right)->definition_index, NONE);
+	object_get_origin(unit_index, &data.position);
+	if ((copy = object_new(&data)) != NONE && !dual_wield_give_left(unit_index, copy))
+		object_delete(copy);
+}
+
+/* (units.c unit_update, after the right weapon's controls) the left weapon's */
 void h2_dual_wield_unit_update(long unit_index)
 {
 	struct unit_datum *unit;
-	long weapon_index, current_weapon_index;
+	struct dw_entry *entry;
+	long left, right;
+	boolean player, right_down, left_down, fire;
 	word flags = 0;
-	boolean trigger, player;
 
-	/* (tests only: HALO_H2_DUAL_WIELD_TEST=2 - a living player's unit on foot whose weapon pairs is given a second one in
-	its left hand once, at its first update with that weapon in hand) */
-	if (HALO_ENV_ONCE("HALO_H2_DUAL_WIELD_TEST") && atoi(HALO_ENV_ONCE("HALO_H2_DUAL_WIELD_TEST")) == 2 && h2_dual_level())
-	{
-		static long given_to = NONE;
-		struct unit_datum *u = unit_get(unit_index);
-		long held = h2_dual_current(unit_index);
-
-		if (h2_dual_log() && u->unit.player_index != NONE && (game_time_get() % 300) == 0)
-			platform_log("h2 dual wield test %ld: player unit %08lx holds %s (pairs %d), seated %d", (long)game_time_get(), (unsigned long)unit_index,
-				held != NONE ? tag_get_name(weapon_get(held)->definition_index) : "-", held != NONE ? (int)dual_wield_weapon_pairs(held) : -1,
-				u->object.parent_object_index != NONE);
-		if (u->unit.player_index != NONE && given_to != unit_index && held != NONE && dual_wield_weapon_pairs(held) &&
-			u->object.parent_object_index == NONE && !TEST_FLAG(u->object.damage_flags, _object_dead_bit) &&
-			dual_wield_left_weapon(unit_index) == NONE)
-		{
-			struct object_placement_data data;
-			long copy;
-
-			given_to = unit_index;
-			object_placement_data_new(&data, weapon_get(held)->definition_index, NONE);
-			object_get_origin(unit_index, &data.position);
-			copy = object_new(&data);
-			if (copy != NONE && !dual_wield_give_left(unit_index, copy))
-				object_delete(copy);
-		}
-	}
-	if (h2_dual_pick_up_unit == unit_index)
-	{
-		long candidate = h2_dual_pick_up_weapon;
-
-		h2_dual_pick_up_unit = h2_dual_pick_up_weapon = NONE;
-		if (!dual_wield_pick_up(unit_index, candidate) && h2_dual_log())
-			platform_log("h2 dual wield %ld: the weapon %08lx could not be taken in the left hand", (long)game_time_get(), (unsigned long)candidate);
-	}
+	if (!dw_active())
+		return;
+	if (dw_test_mode() >= 2)
+		dw_test_gift(unit_index);
 	if (!dual_wield_units_ever)
 		return;
 	unit = unit_get(unit_index);
-	weapon_index = dual_wield_left_weapon(unit_index);
-	if (h2_dual_log() && unit->unit.player_index != NONE && (game_time_get() % 15) == 0)
-	{
-		long right = h2_dual_current(unit_index);
-		struct weapon_datum *l = weapon_index != NONE ? weapon_get(weapon_index) : NULL, *r = right != NONE ? weapon_get(right) : NULL;
-
-		platform_log("h2 dual wield %ld: player unit %08lx: right %s rounds %d/%d state %d, left %s rounds %d/%d state %d; grenades %d; controls %04x",
-			(long)game_time_get(), (unsigned long)unit_index, r ? tag_get_name(r->definition_index) : "-",
-			r ? (int)r->weapon.magazines[0].rounds_loaded : -1, r ? (int)r->weapon.magazines[0].rounds_total : -1, r ? (int)r->weapon.state : -1,
-			l ? tag_get_name(l->definition_index) : "-", l ? (int)l->weapon.magazines[0].rounds_loaded : -1,
-			l ? (int)l->weapon.magazines[0].rounds_total : -1, l ? (int)l->weapon.state : -1,
-			(int)unit->unit.grenade_counts[0] + (int)unit->unit.grenade_counts[1], (unsigned)unit->unit.control_flags);
-	}
-	if (weapon_index == NONE)
+	left = dual_wield_left_weapon(unit_index);
+	if (left == NONE)
 	{
 		if (unit->object.type == _object_type_biped)
-			h2_dual_label_update(unit_index, FALSE);
+			dw_animation_type(unit_index, FALSE);
 		return;
 	}
+	entry = dw_entry_of(unit_index);
+	if (dw_logging() && (game_time_get() % 30) == 0)
+		platform_log("h2 dual wield %ld: unit %08lx (%s) holds %08lx left; seated %d, left visible %d", (long)game_time_get(),
+			(unsigned long)unit_index, unit->unit.player_index != NONE ? "player" : tag_get_name(unit->definition_index), (unsigned long)left,
+			unit->object.parent_object_index != NONE, !TEST_FLAG(object_get(left)->object.flags, _object_invisible_bit));
 	if (TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
 	{
-		dual_wield_drop_left(unit_index);
+		dw_let_go(unit_index, "dead: dropped its left weapon");
 		return;
 	}
-	/* (in a vehicle's seat: out of sight, its trigger let go - INFERRED) */
+	/* (R7-8: entering any seat drops the left weapon, its spare rounds first filling the right weapon's reserve up to
+	its maximum; he gets out with the right weapon only) */
 	if (unit->object.parent_object_index != NONE)
 	{
-		object_set_visibility(weapon_index, FALSE);
-		weapon_owner_update(weapon_index, FLAG(_weapon_control_user_switching_weapons_bit), 0.0f);
+		dw_top_up(unit, unit_index, left);
+		dw_let_go(unit_index, "in a seat: dropped its left weapon (R7-8)");
 		return;
 	}
-	if (TEST_FLAG(object_get(weapon_index)->object.flags, _object_invisible_bit))
-		object_set_visibility(weapon_index, TRUE);
+	if (TEST_FLAG(object_get(left)->object.flags, _object_invisible_bit))
+		object_set_visibility(left, TRUE);
 	player = unit->unit.player_index != NONE;
-	/* (its pair gone: the right weapon dropped, changed or put away) */
-	current_weapon_index = h2_dual_current(unit_index);
-	if (current_weapon_index == NONE || unit->unit.current_weapon_index != unit->unit.desired_weapon_index ||
-		!dual_wield_weapon_pairs(current_weapon_index))
+	/* (INFERRED, no spec rule: the right hand no longer holding a dual-wieldable weapon - dropped, or a weapon switch
+	under way - lets the left one fall) */
+	right = dw_right_weapon(unit, unit_index);
+	if (right == NONE || !dual_wield_weapon_pairs(right) || unit->unit.desired_weapon_index != unit->unit.current_weapon_index)
 	{
-		dual_wield_drop_left(unit_index);
-		h2_dual_label_update(unit_index, FALSE);
+		if (dw_logging())
+			platform_log("h2 dual wield %ld: unit %08lx right %08lx (%s) slot %d desired %d body %.2f shield %.2f", (long)game_time_get(),
+				(unsigned long)unit_index, (unsigned long)right, right != NONE ? tag_get_name(weapon_get(right)->definition_index) : "-",
+				(int)unit->unit.current_weapon_index, (int)unit->unit.desired_weapon_index, unit->object.body_vitality, unit->object.shield_vitality);
+		dw_let_go(unit_index, "no pairing weapon in the right hand: dropped its left weapon (INFERRED)");
+		dw_animation_type(unit_index, FALSE);
 		return;
 	}
-	/* (AN-M3: B - this engine's melee control - drops the left weapon in the same update; the right one strikes) */
-	if (player && unit->object.type == _object_type_biped && TEST_FLAG(unit->unit.control_flags, _unit_control_use_equipment_bit))
+	/* (AN-M3: the player's B drops the left weapon in the same update, then the right one strikes. INFERRED, question 9:
+	an AI dual wielder keeps it - no AI melee was measured) */
+	if (player && TEST_FLAG(unit->unit.control_flags, _unit_control_use_equipment_bit))
 	{
-		dual_wield_drop_left(unit_index);
-		h2_dual_label_update(unit_index, FALSE);
+		if (dw_logging())
+			platform_log("h2 dual wield %ld: unit %08lx controls %04x at the strike", (long)game_time_get(), (unsigned long)unit_index,
+				(unsigned)unit->unit.control_flags);
+		dw_let_go(unit_index, "B: dropped its left weapon to strike");
+		dw_animation_type(unit_index, FALSE);
 		return;
 	}
-	/* (AN-D: LT fires the left weapon; an AI's left weapon fires with its trigger - INFERRED) */
-	trigger = player ? TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit) :
-		TEST_FLAG(unit->unit.control_flags, _unit_control_weapon_primary_trigger_bit);
-	if (trigger)
-		SET_FLAG(flags, _weapon_control_primary_trigger_bit, TRUE);
+	/* (AN-D: the player's LT is the left weapon's trigger. INFERRED, question 9: the AI's one trigger fires both) */
+	right_down = TEST_FLAG(unit->unit.control_flags, _unit_control_weapon_primary_trigger_bit);
+	left_down = player ? TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit) : right_down;
+	/* (AN-D: held RT+LT, the two guns fire one update apart; R7-9 / R-DW1: the left one first, the right one update
+	later, each at its own rate after that - both pressed in the same update: the right weapon held back one update.
+	The player's order is the AI's measured one: INFERRED) */
+	fire = left_down;
+	if (right_down && left_down && !entry->right_was && !entry->left_was && right != NONE)
+	{
+		word right_flags = 0;
+
+		if (TEST_FLAG(unit->unit.control_flags, _unit_control_weapon_reload_bit))
+			right_flags |= FLAG(_weapon_control_reload_bit);
+		weapon_owner_update(right, right_flags, 0.0f);
+		if (dw_logging())
+			platform_log("h2 dual wield %ld: unit %08lx both triggers down together: left now, right next update", (long)game_time_get(),
+				(unsigned long)unit_index);
+		/* (still "not down" for the next update's test, so the right trigger is given then) */
+		entry->right_was = FALSE;
+		entry->left_was = TRUE;
+	}
+	else
+	{
+		entry->right_was = right_down;
+		entry->left_was = left_down;
+	}
+	if (fire)
+		flags |= FLAG(_weapon_control_primary_trigger_bit);
 	/* (AN-D: X reloads both at once) */
 	if (TEST_FLAG(unit->unit.control_flags, _unit_control_weapon_reload_bit))
-		SET_FLAG(flags, _weapon_control_reload_bit, TRUE);
+		flags |= FLAG(_weapon_control_reload_bit);
 	if (unit->object.type == _object_type_biped && ((struct biped_datum *)unit)->biped.player_melee_ticks > 0)
-		SET_FLAG(flags, _weapon_control_user_busy_bit, TRUE);
-	weapon_owner_update(weapon_index, flags, trigger ? 1.0f : 0.0f);
-	if (h2_dual_log() && trigger && (game_time_get() % 30) == 0)
+		flags |= FLAG(_weapon_control_user_busy_bit);
+	weapon_owner_update(left, flags, fire ? 1.0f : 0.0f);
+	if (dw_logging() && (left_down || right_down) && (game_time_get() % 15) == 0)
 	{
-		struct weapon_datum *left = weapon_get(weapon_index), *right = weapon_get(current_weapon_index);
+		struct weapon_datum *l = weapon_get(left), *r = weapon_get(right);
 
-		platform_log("h2 dual wield %ld: unit %08lx left trigger: left heat %.2f age %.3f, right heat %.2f age %.3f", (long)game_time_get(),
-			(unsigned long)unit_index, left->weapon.heat, left->weapon.age, right->weapon.heat, right->weapon.age);
+		platform_log("h2 dual wield %ld: unit %08lx triggers R%d L%d: right rounds %d heat %.2f, left rounds %d heat %.2f",
+			(long)game_time_get(), (unsigned long)unit_index, right_down, left_down, (int)r->weapon.magazines[0].rounds_loaded,
+			r->weapon.heat, (int)l->weapon.magazines[0].rounds_loaded, l->weapon.heat);
 	}
-	h2_dual_label_update(unit_index, TRUE);
+	dw_animation_type(unit_index, TRUE);
 }
 
-/* (units.c, the grenade throw) no grenades while dual (AN-D) */
+/* (units.c, the grenade throw) AN-D: no grenades while dual (the player's, measured; an AI's the same, INFERRED) */
 boolean h2_dual_wield_holds_grenade(long unit_index)
 {
 	return dual_wield_units_ever && dual_wield_left_weapon(unit_index) != NONE;
 }
 
-/* a dual-wieldable weapon on the ground within 1.5 wu of the unit's origin (INFERRED reach) that it could take in its left hand */
-static long h2_dual_candidate(long unit_index)
+/* ---------- the player's pick-up (INFERRED, question 8: the spec's tester never held a pairing weapon) */
+
+/* a dual-wieldable weapon lying within ~0.54 wu of the unit's origin (R7-8) that it could hold in its left hand: a
+dual-wieldable weapon in its right hand (R7-8); the unit alive, on foot, a biped with a left hand, no switch under way,
+no left weapon yet (INFERRED). Read only */
+static long dw_weapon_to_take(long unit_index)
 {
+	struct unit_datum *unit = unit_index != NONE ? unit_try_and_get(unit_index) : NULL;
 	struct object_iterator iterator;
 	struct object_datum *object;
-	real_point3d at;
-	long best = NONE;
-	real best_d = 1.5f;
+	long right, chosen = NONE;
+	real nearest = 0.54f * 0.54f; /* (R7-8: ~0.54 wu, origin to origin) */
 
-	if (unit_index == NONE || !unit_try_and_get(unit_index))
+	if (!unit || unit->object.type != _object_type_biped || unit->object.parent_object_index != NONE ||
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || dual_wield_left_weapon(unit_index) != NONE ||
+		unit->unit.desired_weapon_index != unit->unit.current_weapon_index ||
+		(right = dw_right_weapon(unit, unit_index)) == NONE || !dual_wield_weapon_pairs(right) || !dw_has_left_hand(unit_index))
+	{
 		return NONE;
-	object_get_origin(unit_index, &at);
+	}
 	object_iterator_new(&iterator, _object_mask_weapon, 0);
 	while ((object = object_iterator_next(&iterator)) != NULL)
 	{
-		real d;
+		real d2;
 
-		if (object->object.parent_object_index != NONE)
+		if (object->object.parent_object_index != NONE || !TEST_FLAG(object->object.flags, _object_connected_to_map_bit) ||
+			iterator.index == right)
+		{
 			continue;
-		d = sqrtf(distance_squared3d(&object->object.position, &at));
-		if (d < best_d && dual_wield_can_pick_up(unit_index, iterator.index))
-			best_d = d, best = iterator.index;
+		}
+		d2 = distance_squared3d(&object->object.position, &unit->object.position);
+		if (d2 < nearest && dw_definition_is_dual(object->definition_index) && unit_can_use_weapon(unit_index, iterator.index))
+		{
+			nearest = d2;
+			chosen = iterator.index;
+		}
 	}
-	return best;
+	return chosen;
 }
 
-/* (player_control.c, the switch button Y each update: its held ticks) TRUE
-if this decides Y's switch (*rotate): holding a left weapon, Y does nothing
-(AN-D); a pairing weapon on the ground within reach - held 15 updates it is
-taken in the left hand, let go sooner it switches (INFERRED) */
-boolean h2_dual_wield_switch_button(long unit_index, short gamepad_index, byte held, boolean *rotate)
+/* (player_control.c, each update's reading of Y: `held` its updates down, 0 up) TRUE if this decides Y (*rotate,
+*take). R7-8: with a dual-wieldable weapon in the right hand, Y held 8 updates within reach of a dual-wieldable weapon on
+the ground takes it (*take: the action's _unit_control_dual_wield_bit, recorded and replayed with the other buttons,
+done in players.c's update); walking up with Y held works. A press that took nothing switches on its release (with one
+weapon carried this engine's switch does nothing, as R7-8). Holding a left weapon, Y does nothing (AN-D). Another
+weapon in the right hand: Y as before (AN-W1, the switch from the press). Reads the game only. Not on a network client
+(audit M-2: the host decides; its remote players' actions carry a word of buttons, so they cannot ask - not handled) */
+boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boolean *rotate, boolean *take)
 {
-	byte before;
+	struct unit_datum *unit;
+	long right;
+	unsigned char state;
 
-	if (gamepad_index < 0 || gamepad_index >= 4 || !h2_dual_level())
-		return FALSE;
-	before = h2_dual_buttons[gamepad_index].last;
-	h2_dual_buttons[gamepad_index].last = held;
 	*rotate = FALSE;
-	if (unit_index == NONE)
+	*take = FALSE;
+	if (pad < 0 || pad >= DW_PADS || !dw_active() || network_game_distributed_client())
+		return FALSE;
+	state = dw_pad_state[pad];
+	if (held == 0)
+	{
+		dw_pad_state[pad] = 0;
+		/* (released without a take: the switch now) */
+		*rotate = state == 1;
+		return state != 0;
+	}
+	if (unit_index == NONE || !(unit = unit_try_and_get(unit_index)))
 		return FALSE;
 	if (dual_wield_left_weapon(unit_index) != NONE)
 	{
-		h2_dual_buttons[gamepad_index].waiting = FALSE;
+		dw_pad_state[pad] = 3;
 		return TRUE;
 	}
-	if (held == 0)
+	if (state == 0)
 	{
-		boolean was_waiting = h2_dual_buttons[gamepad_index].waiting && !h2_dual_buttons[gamepad_index].taken && before > 0;
-
-		h2_dual_buttons[gamepad_index].waiting = FALSE;
-		h2_dual_buttons[gamepad_index].taken = FALSE;
-		if (!was_waiting)
+		/* (a press: ours only with a dual-wieldable weapon in hand) */
+		right = dw_right_weapon(unit, unit_index);
+		if (held > 1 || right == NONE || !dual_wield_weapon_pairs(right))
 			return FALSE;
-		*rotate = TRUE;
-		return TRUE;
+		dw_pad_state[pad] = state = 1;
 	}
-	if (held == 1 || before == 0)
+	if (state == 1 && held >= DW_TAKE_HOLD && dw_weapon_to_take(unit_index) != NONE)
 	{
-		h2_dual_buttons[gamepad_index].taken = FALSE;
-		h2_dual_buttons[gamepad_index].waiting = h2_dual_candidate(unit_index) != NONE;
-		if (h2_dual_log())
-			platform_log("h2 dual wield %ld: Y pressed, a weapon to take in the left hand within reach: %s", (long)game_time_get(),
-				h2_dual_buttons[gamepad_index].waiting ? "yes (held 15 updates takes it)" : "no (Y switches as before)");
-		return h2_dual_buttons[gamepad_index].waiting;
-	}
-	if (!h2_dual_buttons[gamepad_index].waiting)
-		return FALSE;
-	if (h2_dual_log() && !h2_dual_buttons[gamepad_index].taken && (held % 5) == 0)
-		platform_log("h2 dual wield %ld: Y held %d", (long)game_time_get(), (int)held);
-	if (!h2_dual_buttons[gamepad_index].taken && held >= H2_DUAL_HOLD_TICKS)
-	{
-		long candidate = h2_dual_candidate(unit_index);
-
-		h2_dual_buttons[gamepad_index].taken = TRUE;
-		/* (taken in the unit's own update - h2_dual_wield_unit_update -, not here in the controls' reading) */
-		if (candidate != NONE)
-		{
-			h2_dual_pick_up_unit = unit_index;
-			h2_dual_pick_up_weapon = candidate;
-			return TRUE;
-		}
-		if (h2_dual_log())
-			platform_log("h2 dual wield %ld: Y held: no weapon to take - Y switches", (long)game_time_get());
-		*rotate = TRUE;
+		dw_pad_state[pad] = 2;
+		*take = TRUE;
+		if (dw_logging())
+			platform_log("h2 dual wield %ld: Y held %d updates within reach: the take asked", (long)game_time_get(), (int)held);
 	}
 	return TRUE;
 }
 
-/* (h2_ai.c, after a revert or a load) the table made again from the
-objects: a weapon held by a unit in none of its slots is its left weapon */
+/* (players.c, a player's action applied in the game's update) the take asked by the action's dual wield bit */
+void h2_dual_wield_player_action(long player_index, long unit_index, unsigned long control_flags)
+{
+	long weapon;
+
+	(void)player_index;
+	if (!(control_flags & FLAG(_unit_control_dual_wield_bit)) || !dw_active() || network_game_distributed_client())
+		return;
+	weapon = dw_weapon_to_take(unit_index);
+	/* (audit L-6: the game type's rules for a pick-up asked too) */
+	if (weapon == NONE || !game_engine_picking_up(unit_index, weapon) || !dual_wield_give_left(unit_index, weapon))
+	{
+		dw_note("asked to take a left weapon: none taken", unit_index, weapon);
+		return;
+	}
+}
+
+/* ---------- after a load or a revert */
+
+/* the table made again from the objects: a dual-wieldable weapon held by a biped (in its inventory, attached to it)
+that is in none of its slots and is not its equipment is its left weapon */
 void h2_dual_wield_rebuild(void)
 {
 	struct object_iterator iterator;
@@ -578,23 +640,34 @@ void h2_dual_wield_rebuild(void)
 	long found = 0;
 
 	dual_wield_reset();
-	h2_dual_pick_up_unit = h2_dual_pick_up_weapon = NONE;
-	if (!h2_dual_level())
+	if (!dw_active())
 		return;
 	object_iterator_new(&iterator, _object_mask_weapon, 0);
 	while ((object = object_iterator_next(&iterator)) != NULL)
 	{
-		long parent = object->object.parent_object_index;
-		struct unit_datum *unit = parent != NONE ? (struct unit_datum *)object_try_and_get_and_verify_type(parent, _object_mask_unit) : NULL;
+		long holder = object->object.parent_object_index;
+		struct unit_datum *unit;
+		struct dw_entry *entry;
+		short slot;
+		boolean in_slot = FALSE;
 
-		if (!unit || h2_dual_in_slots(unit, iterator.index) || unit->unit.equipment_object_index == iterator.index ||
-			!TEST_FLAG(((struct item_datum *)object)->item.flags, _item_attached_to_unit_bit))
+		if (holder == NONE || !(unit = (struct unit_datum *)object_try_and_get_and_verify_type(holder, _object_mask_biped)) ||
+			!TEST_FLAG(((struct item_datum *)object)->item.flags, _item_attached_to_unit_bit) ||
+			!dw_definition_is_dual(object->definition_index) || unit->unit.equipment_object_index == iterator.index ||
+			!(entry = dw_entry_of(holder)))
 		{
 			continue;
 		}
-		h2_dual_set(parent, iterator.index);
+		for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+			in_slot |= unit->unit.weapon_object_indices[slot] == iterator.index;
+		if (in_slot)
+			continue;
+		entry->owner = holder;
+		entry->left = iterator.index;
+		entry->right_was = entry->left_was = FALSE;
+		dual_wield_units_ever = 1;
 		found++;
 	}
-	if (h2_dual_log())
+	if (dw_logging())
 		platform_log("h2 dual wield %ld: %ld left weapons found again", (long)game_time_get(), found);
 }

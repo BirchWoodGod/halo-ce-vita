@@ -2906,6 +2906,7 @@ static struct
 	long location_variants_applied;
 	long turrets_deployed, script_grenades, units_attached, follow_updates, follow_positions_cleared, secondary_sets, player_vehicle_boardings;
 	long dual_wielders; /* (h2-build9: actors placed holding a left weapon) */
+	long walk_door_waits; /* (h2-build9, AM-R17: walks that stopped at a door not fully open) */
 	long actor_index_counts, actor_index_actions; /* (calls naming one actor: ai_index_names_actor) */
 	/* (HALO_H2_AI_STUCK: actors on foot that mean to move and do not, by place) */
 	struct { real_point3d at; long time; short stuck; } stuck_watch[RT_MAXIMUM_ACTORS];
@@ -4110,6 +4111,8 @@ H2_ALIGN void h2_ai_map_loaded(
 	long count, i, weapon_palette_count = 0;
 	unsigned long elements, weapon_palette = 0;
 
+	/* (h2-build9, audit H-1: no left weapon carried from the last map, whatever this one is - h2_dual_wield.c) */
+	dual_wield_reset();
 	h2_ai_dispose_from_old_map();
 	/* (the spec layer's per-actor and per-shot state, h2_ai_spec.inc: none carried from the last level) */
 	spec_reset();
@@ -5407,7 +5410,7 @@ H2_ALIGN static void squad_place(short h2_squad, short count, short location)
 			secondary_weapon_give(actor->meta.unit_index, s->location_secondaries[location], s->name);
 		/* (h2-build9, tests only: HALO_H2_DUAL_WIELD_TEST=1 - every placed actor whose weapon pairs is given a second one in
 		its left hand, to see dual wielders fight on a level that has none early) */
-		if (HALO_ENV_ONCE("HALO_H2_DUAL_WIELD_TEST") && atoi(HALO_ENV_ONCE("HALO_H2_DUAL_WIELD_TEST")) == 1 && dual_wield_left_weapon(actor->meta.unit_index) == NONE)
+		if (HALO_ENV_ONCE("HALO_H2_DUAL_WIELD_TEST") && (atoi(HALO_ENV_ONCE("HALO_H2_DUAL_WIELD_TEST")) == 1 || atoi(HALO_ENV_ONCE("HALO_H2_DUAL_WIELD_TEST")) == 3) && dual_wield_left_weapon(actor->meta.unit_index) == NONE)
 		{
 			struct unit_datum *u = unit_get(actor->meta.unit_index);
 			long held = NONE;
