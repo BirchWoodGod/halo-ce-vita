@@ -38,8 +38,8 @@ instead.
 ## Install it on Android
 
 1. Copy SPV3 3.3.0's release zip to the phone, for example to Downloads.
-2. Hold the app's icon and choose **Import Halo PC maps**, or open the
-   touch controls' **Options** in the game and choose **Import maps**.
+2. Hold the app's icon and choose **Import maps, SPV3, Lua**, or open the
+   touch controls' **Options** in the game and choose it.
 3. Pick the zip.
 
 The app checks it and installs SPV3 the same way the setup screen does,

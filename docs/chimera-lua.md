@@ -35,8 +35,8 @@ same way, with the same subfolders.
 
 The 64-bit Android app runs Chimera scripts too, with the same limits.
 Android doesn't let file managers into the app's data folder, so use
-**Import maps**: hold the app's icon and choose Import Halo PC maps, or
-open the touch controls' Options in the game and choose Import maps. Pick
+**Import maps, SPV3, Lua**: hold the app's icon and choose it, or
+open the touch controls' Options in the game and choose it. Pick
 `.lua` files, or a `.zip` of a `chimera\lua` folder. A script goes in
 `chimera/lua/scripts/global`, one in a `map` folder of the zip goes in
 `chimera/lua/scripts/map`, and the files under a `modules` folder go in
