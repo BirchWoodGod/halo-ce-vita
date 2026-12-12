@@ -9,7 +9,7 @@ import java.io.IOException;
 
 /**
  * SPV3 from the player's own copy of its release zip (SPV3.3.0.zip), picked
- * with the system's file picker through Import maps (MapImporter). The
+ * with the system's file picker through Import maps, SPV3, Lua (MapImporter). The
  * game's installer (port/linux/src/spv3_installer.c, through
  * port/android/native64/android64_spv3.c) checks the zip and writes SPV3's
  * maps into assets_halo/spv3 and its Lua scripts into lua/spv3, reading the

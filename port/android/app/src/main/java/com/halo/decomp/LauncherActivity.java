@@ -51,6 +51,8 @@ import java.util.Locale;
  */
 public class LauncherActivity extends Activity {
     private static final int PICK_IMAGE = 1;
+    /** the import's name, on the icon's shortcut and in the touch controls' Options (MapImporter takes all three) */
+    static final String IMPORT_LABEL = "Import maps, SPV3, Lua";
 
     private File dataRoot;
     private TextView status;
@@ -160,8 +162,9 @@ public class LauncherActivity extends Activity {
     }
 
     /**
-     * "Import maps" on the launcher icon (a long press): Halo PC maps from
-     * the system's file picker (MapImportActivity), for players whose file
+     * "Import maps, SPV3, Lua" on the launcher icon (a long press): Halo PC
+     * and Xbox maps, SPV3's release zip and Chimera Lua scripts from the
+     * system's file picker (MapImportActivity), for players whose file
      * manager cannot open the app's folder.
      */
     private void addImportShortcut() {
@@ -171,8 +174,8 @@ public class LauncherActivity extends Activity {
                 return;
             Intent intent = new Intent(this, MapImportActivity.class).setAction(Intent.ACTION_VIEW);
             ShortcutInfo shortcut = new ShortcutInfo.Builder(this, "import-maps")
-                .setShortLabel("Import maps")
-                .setLongLabel("Import Halo PC maps")
+                .setShortLabel("Import")
+                .setLongLabel(IMPORT_LABEL)
                 .setIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
                 .setIntent(intent)
                 .build();

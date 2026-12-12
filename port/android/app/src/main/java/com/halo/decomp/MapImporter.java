@@ -81,7 +81,7 @@ final class MapImporter {
             activity.startActivityForResult(intent, REQUEST_CODE);
             return true;
         } catch (android.content.ActivityNotFoundException e) {
-            new AlertDialog.Builder(activity).setTitle("Import maps")
+            new AlertDialog.Builder(activity).setTitle("Import")
                 .setMessage("No document picker is available.").setPositiveButton("OK", null).show();
             return false;
         }
@@ -115,7 +115,7 @@ final class MapImporter {
         int padding = (int) (24 * activity.getResources().getDisplayMetrics().density);
         text.setPadding(padding, padding / 2, padding, 0);
         text.setText("Starting...");
-        AlertDialog progress = new AlertDialog.Builder(activity).setTitle("Importing maps")
+        AlertDialog progress = new AlertDialog.Builder(activity).setTitle("Importing")
             .setView(text).setCancelable(false).show();
         Handler handler = new Handler(Looper.getMainLooper());
         // (an SPV3 install takes minutes: the screen stays on through it)
@@ -132,7 +132,7 @@ final class MapImporter {
                 if (!(activity instanceof HaloActivity))
                     activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 progress.dismiss();
-                new AlertDialog.Builder(activity).setTitle("Import maps").setMessage(report.summary())
+                new AlertDialog.Builder(activity).setTitle("Import").setMessage(report.summary())
                     .setPositiveButton("OK", null)
                     .setOnDismissListener(d -> { if (done != null) done.run(); }).show();
             });

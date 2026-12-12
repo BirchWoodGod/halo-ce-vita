@@ -483,7 +483,7 @@ public final class TouchControls extends View implements SensorEventListener, In
     private void showOptions() {
         optionsOpen = true; reset();
         AlertDialog dialog = new AlertDialog.Builder(getContext()).setTitle("Options")
-            .setItems(new String[]{"General", "Edit buttons layout", "Look sensitivity", "Import maps"}, (d, which) -> {
+            .setItems(new String[]{"General", "Edit buttons layout", "Look sensitivity", LauncherActivity.IMPORT_LABEL}, (d, which) -> {
                 if (which == 0) post(this::showGeneral);
                 else if (which == 1) { editing = true; visible = true; invalidate(); }
                 else if (which == 2) post(this::showSensitivity);

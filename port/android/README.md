@@ -135,9 +135,9 @@ The app plays Halo PC (Custom Edition, HaloMD and retail) maps as the other
 builds do: refer to "Halo PC maps" in
 [docs/maps.md](../../docs/maps.md#halo-pc-maps).
 
-To add maps on the device, use **Import maps**: hold the app's icon and
-choose Import Halo PC maps, or, in the game, open the touch controls'
-Options and choose Import maps. Android's own file picker opens (no
+To add maps on the device, use **Import maps, SPV3, Lua**: hold the app's
+icon and choose it, or, in the game, open the touch controls' Options and
+choose it. Android's own file picker opens (no
 storage permission is asked for). Pick one or more `.map` files, or `.zip`
 archives of them, and the app copies each into its folder by its header
 (`port/android/app/src/main/java/com/halo/decomp/MapImporter.java`): a
