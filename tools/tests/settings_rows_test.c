@@ -35,7 +35,9 @@ screen's resolutions and audio devices left out), each found by its key.
 	                                          then as allstep
 	settings_rows_test homes                  each settings row's key and the
 	                                          places it shows in the Guide
-	                                          and on the setup screen's tabs:
+	                                          (its ALL's too, where it has
+	                                          one: Android's) and on the
+	                                          setup screen's tabs:
 	                                          "<key>.home=<layer>:<place>"
 
 Several commands may follow one another on one line, run in order, as the
@@ -222,6 +224,19 @@ static void print_homes(void)
 				printf("%s.home=setup:%s\n", settings_row_key(row), names[SETTINGS_PAGE_OTHER]);
 		}
 	}
+#ifdef SETTINGS_ALL_IN_GUIDE
+	/* (the Guide's ALL, where it has the setup screen's list) */
+	{
+		const char *name;
+		int setting;
+
+		for (setting = 0; (name = config_setting_name(setting)) != NULL; setting++)
+		{
+			if (!settings_all_reason(name))
+				printf("%s.home=guide:ALL\n", name);
+		}
+	}
+#endif
 	for (group = 0; group < sizeof(setup_groups) / sizeof(setup_groups[0]); group++)
 	{
 		static const char *const tabs[] = { "DISPLAY", "SOUND", "NETWORK", "UPDATES" };

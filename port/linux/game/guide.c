@@ -160,6 +160,10 @@ int config_write(char const *name, char const *value);
 int config_write_boolean(char const *name, int value);
 double config_real(char const *name);
 void platform_log(char const *format, ...);
+#ifdef SETTINGS_ALL_IN_GUIDE
+/* port_config.c's: the table's settings in order (NULL past the last) */
+char const *config_setting_name(int index);
+#endif
 /* delta_peer_game.c's */
 int delta_peer_game_on_delta(void);
 int delta_peer_player_platform(int player_index);
@@ -1220,10 +1224,81 @@ static short shared_settings_count(void)
 	return count;
 }
 
-/* the settings' rows: the shared ones, then voice's */
+#ifdef SETTINGS_ALL_IN_GUIDE
+/* ALL's rows (settings_rows.h's settings_all_*: the settings no other page
+has, the setup screen's list where there is no setup screen), by section in
+the table's order, as listed now; read again as SETTINGS opens and after a
+change (a row it shows only with another on: HDR's) */
+enum
+{
+	MAXIMUM_ALL_ROWS = 320,
+	MAXIMUM_ALL_SECTIONS = 24,
+	ALL_SECTION_SIZE = 24,
+};
+
+static struct
+{
+	short count;
+	char const *keys[MAXIMUM_ALL_ROWS];
+	/* the section a row starts, NULL for one in its row before's */
+	char const *captions[MAXIMUM_ALL_ROWS];
+	char sections[MAXIMUM_ALL_SECTIONS][ALL_SECTION_SIZE];
+} all_rows;
+
+static void all_rows_read(void)
+{
+	char const *name;
+	short sections = 0;
+	int index;
+	size_t last = 0;
+
+	all_rows.count = 0;
+	for (index = 0; (name = config_setting_name(index)) != NULL && all_rows.count < MAXIMUM_ALL_ROWS; index++)
+	{
+		char const *dot = strchr(name, '.');
+		size_t length = dot ? (size_t)(dot - name) : strlen(name);
+
+		if (!settings_all_listed(name))
+			continue;
+		all_rows.captions[all_rows.count] = NULL;
+		if (!all_rows.count || length != last || strncmp(all_rows.keys[all_rows.count - 1], name, length))
+		{
+			if (sections < MAXIMUM_ALL_SECTIONS)
+			{
+				char section[ALL_SECTION_SIZE];
+
+				snprintf(section, sizeof(section), "%.*s", (int)length, name);
+				settings_all_section_name(section, all_rows.sections[sections], ALL_SECTION_SIZE);
+				all_rows.captions[all_rows.count] = all_rows.sections[sections++];
+			}
+			last = length;
+		}
+		all_rows.keys[all_rows.count++] = name;
+	}
+}
+#endif
+
+/* the settings' rows: the shared ones, then voice's, then ALL's */
 static short settings_count(void)
 {
+#ifdef SETTINGS_ALL_IN_GUIDE
+	return (short)(shared_settings_count() + NUMBER_OF_VOICE_SETTINGS + all_rows.count);
+#else
 	return (short)(shared_settings_count() + NUMBER_OF_VOICE_SETTINGS);
+#endif
+}
+
+/* a SETTINGS row's place in ALL's; NONE for one that isn't ALL's */
+static short all_setting_of(short row)
+{
+#ifdef SETTINGS_ALL_IN_GUIDE
+	short all = (short)(row - shared_settings_count() - NUMBER_OF_VOICE_SETTINGS);
+
+	return all >= 0 && all < all_rows.count ? all : NONE;
+#else
+	(void)row;
+	return NONE;
+#endif
 }
 
 #ifdef HALO_PORT_VOICE_AUDIO
@@ -1306,7 +1381,23 @@ static void voice_setting_change(short setting, short direction)
 
 static void setting_change(short setting, short direction)
 {
-	struct settings_row const *row = settings_row_at(SETTINGS_GROUP_GUIDE, setting);
+	struct settings_row const *row = setting < shared_settings_count() ? settings_row_at(SETTINGS_GROUP_GUIDE, setting) :
+		NULL;
+
+#ifdef SETTINGS_ALL_IN_GUIDE
+	if (all_setting_of(setting) != NONE)
+	{
+		char const *key = all_rows.keys[all_setting_of(setting)];
+		struct settings_row const *shared = settings_row_for_key(key);
+
+		settings_all_change(key, direction < 0 ? -1 : 1);
+		/* (what shows with it: HDR's rows) */
+		all_rows_read();
+		if (shared && settings_row_restart_in_game(shared))
+			message_set("Takes effect next time Chupathingy starts");
+		return;
+	}
+#endif
 
 #ifdef HALO_PORT_VOICE_AUDIO
 	if (voice_setting_of(setting) != NONE)
@@ -1456,7 +1547,12 @@ rows in blocks under a caption */
 
 enum
 {
+	/* (ALL's: its rows and their sections' captions) */
+#ifdef SETTINGS_ALL_IN_GUIDE
+	MAXIMUM_SETTINGS_LINES = 360,
+#else
 	MAXIMUM_SETTINGS_LINES = 72,
+#endif
 	SETTINGS_CAPTION_HEIGHT = 18,
 	SETTINGS_PAGE_TABS_HEIGHT = 20,
 	SETTINGS_INFO_HEIGHT = 22,
@@ -1510,6 +1606,10 @@ static char const *settings_row_name(short row, char *text, int size)
 	if (voice_setting_of(row) != NONE)
 		return voice_setting_keys[voice_setting_of(row)];
 #endif
+#ifdef SETTINGS_ALL_IN_GUIDE
+	if (all_setting_of(row) != NONE)
+		return all_rows.keys[all_setting_of(row)];
+#endif
 	if (row == about_row())
 		return "@about";
 	if (is_setup_row(row))
@@ -1559,6 +1659,26 @@ static short settings_lines(short page, struct settings_line *lines)
 	char const *caption = NULL;
 	short count = 0;
 
+#ifdef SETTINGS_ALL_IN_GUIDE
+	if (page == SETTINGS_PAGE_ALL)
+	{
+		short all, first = (short)(shared_settings_count() + NUMBER_OF_VOICE_SETTINGS);
+
+		for (all = 0; all < all_rows.count && count < MAXIMUM_SETTINGS_LINES - 1; all++)
+		{
+			if (all_rows.captions[all])
+			{
+				lines[count].kind = GUIDE_LINE_CAPTION;
+				lines[count].row = NONE;
+				lines[count++].caption = all_rows.captions[all];
+			}
+			lines[count].kind = GUIDE_LINE_ACTION;
+			lines[count].row = (short)(first + all);
+			lines[count++].caption = NULL;
+		}
+		return count;
+	}
+#endif
 	for (entry = settings_page_lines(page); *entry && count < MAXIMUM_SETTINGS_LINES - 1; entry++)
 	{
 		short row;
@@ -1589,7 +1709,7 @@ static short settings_lines(short page, struct settings_line *lines)
 
 		for (row = 0; row < rows && count < MAXIMUM_SETTINGS_LINES; row++)
 		{
-			if (settings_key_listed(settings_row_name(row, text, sizeof(text))))
+			if (all_setting_of(row) != NONE || settings_key_listed(settings_row_name(row, text, sizeof(text))))
 				continue;
 			lines[count].kind = GUIDE_LINE_ACTION;
 			lines[count].row = row;
@@ -1607,6 +1727,10 @@ static short settings_row_page(short row)
 	short page;
 	char const *const *line;
 
+#ifdef SETTINGS_ALL_IN_GUIDE
+	if (all_setting_of(row) != NONE)
+		return SETTINGS_PAGE_ALL;
+#endif
 	for (page = 0; page < NUMBER_OF_SETTINGS_PAGES; page++)
 	{
 		for (line = settings_page_lines(page); *line; line++)
@@ -5426,6 +5550,19 @@ static void render_settings(void)
 		else if (voice_setting_of(setting) != NONE)
 			render_voice_row(voice_setting_of(setting), y, on);
 #endif
+#ifdef SETTINGS_ALL_IN_GUIDE
+		else if (all_setting_of(setting) != NONE)
+		{
+			char const *key = all_rows.keys[all_setting_of(setting)];
+			struct settings_row const *shared = settings_row_for_key(key);
+			char value[96];
+
+			settings_all_value(key, value, sizeof(value));
+			ui_style_setting(CONTENT_LEFT, y, CONTENT_RIGHT - CONTENT_LEFT, SETTING_HEIGHT, 1.0f,
+				settings_all_label(key), shared && settings_row_restart_in_game(shared) ? "NEEDS A RESTART" : NULL,
+				value, on);
+		}
+#endif
 		else
 		{
 			if (extra_row_opens(setting))
@@ -5472,6 +5609,12 @@ static void render_settings(void)
 #ifdef HALO_PORT_VOICE_AUDIO
 	else if (voice_setting_of(chosen) != NONE)
 		ui_style_text(UI_TEXT_LINE, CONTENT_LEFT, BODY_BOTTOM - 14, UI_ALIGN_LEFT, voice_help(voice_setting_of(chosen)));
+#endif
+#ifdef SETTINGS_ALL_IN_GUIDE
+	/* (an ALL row's help line, as the setup screen's ALL shows it) */
+	else if (all_setting_of(chosen) != NONE && settings_all_help(all_rows.keys[all_setting_of(chosen)]))
+		ui_style_text(UI_TEXT_LINE, CONTENT_LEFT, BODY_BOTTOM - 14, UI_ALIGN_LEFT,
+			settings_all_help(all_rows.keys[all_setting_of(chosen)]));
 #endif
 }
 
@@ -6420,6 +6563,9 @@ void guide_open(void)
 	guide.paused_game = pauses_game();
 	if (guide.paused_game)
 		ui_widgets_port_pause_game(TRUE);
+#ifdef SETTINGS_ALL_IN_GUIDE
+	all_rows_read();
+#endif
 	platform_log("DELTA: opened");
 }
 

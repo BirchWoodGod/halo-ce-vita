@@ -274,8 +274,16 @@ log says `gyro aim: <controller> has no gyroscope SDL can read`.
 
 ## Settings
 
-The settings are in `config.toml` in the data folder of the app. To change
-them:
+Most settings are in the game: the menus' Settings, and the Delta Guide's
+SETTINGS, whose ALL page lists every setting its other pages don't have
+(text, keys and the `debug` settings aside).
+
+When the app has more than Halo to play (SPV3, Halo CE+ Xbox, another map
+pack with its own menus, or Stubbs the Zombie), it asks which one at each
+start.
+
+The settings are also in `config.toml` in the data folder of the app. To
+change them there:
 
 1. Enter `adb pull /sdcard/Android/data/dev.horrible.chupathingyce/files/config.toml`.
 2. Change the file.
