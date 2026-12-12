@@ -59,6 +59,10 @@ boolean h3_spec_rules(void);
 #include "cache/cache_files.h"
 #include "units/unit_definitions.h"
 #include "items/projectile_definitions.h"
+#include "game/game_globals.h"
+#include "objects/damage_effect_definitions.h"
+#include "items/weapons.h"
+#include "items/weapon_definitions.h"
 #include "tag_files/tag_files.h"
 #include "models/model_definitions.h"
 #include "models/models.h"
@@ -455,6 +459,7 @@ struct h3s_volume
 	float forward[3], left[3], up[3], corner[3], extents[3];
 	short object;           /* (h3-camp8: the named object it is attached to - Assembly's Object Name at +4 -, NONE: the world's) */
 	char node[32];          /* (its node's name, +8) */
+	short node_index;       /* (h3-camp9, F-5: its node's index, +6 - used when the name is not among the model's nodes) */
 };
 
 struct h3s_squad
@@ -516,6 +521,8 @@ struct h3s_object
 	short folder;           /* (its placement's editor folder at 0x42: NONE none) */
 	short palette;          /* (its placement's palette index, 0) */
 	float facing;           /* (its placement's yaw, 0x14) */
+	float pitch, roll;      /* (h3-camp9: its placement's pitch 0x18 and roll 0x1C) */
+	short placement;        /* (h3-camp9: its placement's index in its kind's block, NONE none - a giant's squad location names its body by it) */
 };
 
 static struct
@@ -1075,6 +1082,10 @@ static void devices_flag(long name, long which, float value, char const *who);
 static void vehicle_reserve_seat(unsigned long vehicle_datum, unsigned long seat_datum, struct h3s_script const *thread);
 static boolean dropship_aboard_is(long vehicle);
 static void dropship_board_update(void);
+static void giants_checkpoint(boolean restore);
+static boolean giants_standing(void);
+static long giant_of_name(long name);
+static boolean giant_node_frame(long object, char const *node, real_matrix4x3 *frame);
 static boolean expression_is_other_player(unsigned char const *e, int depth);
 static boolean vehicle_seat_is(struct unit_seat const *seat, char const *h3_label);
 static float devices_power(long name);
@@ -1615,6 +1626,7 @@ walker was assisted into again and again (i1-040, bin c0). The node's matrix of 
 the volume holds nothing, as an attached volume with no object). HALO_H3_ATTACHED_VOLUMES=0: the world's, as before */
 static long volume_attached_object(short name);
 
+static boolean object_there(long name);
 static boolean volume_attached(long volume, real_matrix4x3 const **frame)
 {
 	static int on = -1;
@@ -1637,20 +1649,77 @@ static boolean volume_attached(long volume, real_matrix4x3 const **frame)
 			node_of[k] = -2;
 	}
 	object = volume_attached_object(v->object);
-	if (object == NONE || !object_try_and_get(object))
+	/* (h3-camp9, F-5: a volume on a crate, scenery, a biped or a sound scenery the level places - 110's vol_pylon_01..04 on
+	the crates pylon_0Nx, node constraint_core -: no made object of it is known here, so the frame is its placement's (its
+	place and turn) while the scripts have it there; the node is taken as its root - a STAND-IN until the props are tied to
+	their names) */
+	if ((object == NONE || !object_try_and_get(object)) && v->object < h3s.object_count && h3s.objects[v->object].has_position &&
+		(h3s.objects[v->object].type == 0 || h3s.objects[v->object].type == 6 || h3s.objects[v->object].type == 9 ||
+		h3s.objects[v->object].type == 10 || h3s.objects[v->object].type == 13) && object_there(v->object) &&
+		!(getenv("HALO_H3_ATTACHED_PLACEMENT") && !atoi(getenv("HALO_H3_ATTACHED_PLACEMENT"))))
+	{
+		static real_matrix4x3 placed[H3S_MAXIMUM_VOLUMES];
+		struct h3s_object const *o = &h3s.objects[v->object];
+		real_matrix4x3 *m = &placed[volume];
+		float cy = cosf(o->facing), sy = sinf(o->facing), cp = cosf(o->pitch), sp = sinf(o->pitch), cr = cosf(o->roll), sr = sinf(o->roll);
+		real_vector3d l0, u0;
+
+		memset(m, 0, sizeof(*m));
+		m->scale = 1.0f;
+		m->forward.i = cy * cp, m->forward.j = sy * cp, m->forward.k = sp;
+		l0.i = -sy, l0.j = cy, l0.k = 0.0f;
+		u0.i = -cy * sp, u0.j = -sy * sp, u0.k = cp;
+		m->left.i = l0.i * cr + u0.i * sr, m->left.j = l0.j * cr + u0.j * sr, m->left.k = l0.k * cr + u0.k * sr;
+		m->up.i = u0.i * cr - l0.i * sr, m->up.j = u0.j * cr - l0.j * sr, m->up.k = u0.k * cr - l0.k * sr;
+		m->position.x = o->position[0], m->position.y = o->position[1], m->position.z = o->position[2];
+		if (node_of[volume] != -4)
+		{
+			node_of[volume] = -4;
+			run_event("volume", "%s is attached to %s (kind %d): its placement's frame at %.1f %.1f %.1f (no made object of it known; node %s taken as "
+				"its root - a stand-in)", v->name, o->name, (int)o->type, o->position[0], o->position[1], o->position[2], v->node);
+		}
+		*frame = m;
 		return TRUE;
-	if (node_of[volume] == -2)
+	}
+	if (object == NONE || !object_try_and_get(object))
+	{
+		/* (h3-camp9, F-5: said once a level: an attached volume whose object is not made here holds nothing) */
+		if (node_of[volume] == -2)
+		{
+			node_of[volume] = -3;
+			run_event("volume", "%s is attached to %s (kind %d), which is not made here (now): it holds nothing", v->name,
+				h3s.objects && v->object < h3s.object_count ? h3s.objects[v->object].name : "?", h3s.objects && v->object < h3s.object_count ?
+				(int)h3s.objects[v->object].type : -1);
+		}
+		return TRUE;
+	}
+	if (node_of[volume] < 0)
 	{
 		struct object_definition *definition = object_definition_get(object_get(object)->definition_index);
 		struct model *model = definition->object.model.index != NONE ? model_definition_get(definition->object.model.index) : NULL;
 		short n;
+		boolean found = FALSE;
 
 		node_of[volume] = 0;
 		for (n = 0; model && v->node[0] && n < model->nodes.count; n++)
 			if (!_stricmp(TAG_BLOCK_GET_ELEMENT(&model->nodes, n, struct model_node)->name, v->node))
-				node_of[volume] = n;
-		run_event("volume", "%s is attached to %s's node %s (%d)", v->name, h3s.objects && v->object < h3s.object_count ? h3s.objects[v->object].name : "?",
-			v->node, (int)node_of[volume]);
+				node_of[volume] = n, found = TRUE;
+		/* (h3-camp9, F-5: a node name not found: its index (+6) when the model has it, said so) */
+		if (!found && model && v->node_index >= 0 && v->node_index < model->nodes.count)
+			node_of[volume] = v->node_index;
+		run_event("volume", "%s is attached to %s's node %s (%d%s)", v->name, h3s.objects && v->object < h3s.object_count ? h3s.objects[v->object].name : "?",
+			v->node, (int)node_of[volume], found || !v->node[0] ? "" : v->node_index >= 0 && model && v->node_index < model->nodes.count ?
+			", the name not found: its index" : ", the name not found: the root");
+	}
+	/* (h3-camp9: a giant's node: its frame at rest in the model, as the giant stands now - giant_node_frame) */
+	{
+		static real_matrix4x3 giant_frames[H3S_MAXIMUM_VOLUMES];
+
+		if (giant_node_frame(object, v->node, &giant_frames[volume]))
+		{
+			*frame = &giant_frames[volume];
+			return TRUE;
+		}
 	}
 	*frame = object_get_node_matrix(object, node_of[volume]);
 	return TRUE;
@@ -2679,6 +2748,13 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		}
 		if (devices_automatic_position((long)name, value))
 			return TRUE;
+		/* (h3-camp9: a machine of the level this file moves - 100's tower1_elevator, "does not operate automatically" - is
+		where it is, never "near the player": device_near_position answered 1 for the lift while the walker stood within
+		5 units of its place, so lock_a_elevator_control took it for risen with no press and sent it back down (a-100,
+		370 s: the "lift going up and down by itself" of rounds 7-8; spec devices.md DV-10/11: only the bottom control
+		sends it up). HALO_H3_DEVICE_MACHINE_NEAR=1: as before) */
+		if (!(getenv("HALO_H3_DEVICE_MACHINE_NEAR") && atoi(getenv("HALO_H3_DEVICE_MACHINE_NEAR"))) && devices_position((long)name, value))
+			return TRUE;
 		return device_near_position((long)name, value);
 	}
 	case _h3s_object_get_health:
@@ -2804,12 +2880,13 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		if (!unit || !expression_is_player(unit, 0) || player_unit == NONE || !(object = object_try_and_get(player_unit)))
 			return FALSE;
 		*value = object->object.parent_object_index != NONE ? 1.0f : 0.0f;
-		/* (h3-camp8: aboard a Pelican stand-in - dropship_board_update -: in it) */
+		/* (h3-camp8: aboard a Pelican stand-in - dropship_board_update -: in it. h3-camp9, F-2: vehicle_test_seat yes for that
+		Pelican only - not for a vehicle not known here -; unit_in_vehicle yes while aboard) */
 		if (*value == 0.0f && dropship_aboard_is(NONE))
 		{
 			long vehicle = function == _h3s_vehicle_test_seat ? vehicle_of_expression(argument, NULL) : NONE;
 
-			if (vehicle == NONE || dropship_aboard_is(vehicle))
+			if (function == _h3s_unit_in_vehicle || (vehicle != NONE && dropship_aboard_is(vehicle)))
 				*value = 1.0f;
 			return TRUE;
 		}
@@ -2931,21 +3008,41 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		return TRUE;
 	}
 	case _h3s_target_destroyed:
-		/* (a giant made here: its engine destroyed once the player was on its back) */
+		/* (a giant made here: its engine destroyed. h3-camp9, F-4: that giant's - the object named is a giant's body (100's
+		cin_scarab_a / cin_scarab_b are crater_cov_scarab02's / 01's by their starting locations' giant body) -; a giant body
+		not made yet: not destroyed; a name not a giant's: not known) */
 		if (!h3sv.giant_count || !h3sv.on)
 			return FALSE;
 		{
 			unsigned char const *object = expression_at(argument);
 			char const *text = object ? expression_text(object) : "";
-			long i;
-			boolean giant = FALSE;
+			long i, name = NONE, giant;
 
-			for (i = 0; i < h3sv.giant_count && !giant; i++)
-				giant = strstr(text, h3sv.giants[i].name) != NULL || strstr(text, "giant") != NULL;
-			if (!giant)
-				return FALSE;
+			for (i = 0; i < h3s.object_count && name == NONE; i++)
+				if (!strcmp(h3s.objects[i].name, text))
+					name = i;
+			giant = giant_of_name(name);
+			if (giant == NONE)
+			{
+				if (name != NONE && h3s.objects[name].type == 12)
+				{
+					*value = 0.0f;
+					return TRUE;
+				}
+				for (i = 0; i < h3sv.giant_count && giant == NONE; i++)
+					if (strstr(text, h3sv.giants[i].name) || strstr(text, "giant"))
+						giant = -2;
+				if (giant == NONE)
+					return FALSE;
+				/* (a giant's name not tied to a body: any giant destroyed, as round 8) */
+				*value = 0.0f;
+				for (i = 0; i < h3sv.vehicle_count; i++)
+					if (h3sv.vehicles[i].live && h3sv.vehicles[i].palette >= H3SV_GIANT_FIRST && h3sv.vehicles[i].gs.destroyed)
+						*value = 1.0f;
+				return TRUE;
+			}
+			*value = h3sv.vehicles[giant].gs.destroyed ? 1.0f : 0.0f;
 		}
-		*value = h3sv.giant_destroyed ? 1.0f : 0.0f;
 		return TRUE;
 	case _h3s_noop:
 	case _h3s_answer_zero:
@@ -4870,7 +4967,34 @@ static void script_run_steps(long script, long tick)
 				!h3cin.list[h3cin_named(h3s.scripts[step->a].name)].frames &&
 				!(getenv("HALO_H3_CINEMATIC_EMPTY_SKIP") && !atoi(getenv("HALO_H3_CINEMATIC_EMPTY_SKIP"))))
 			{
-				run_event("cinematic", "%s calls %s: no frames of it here - skipped, as a player skips it", s->name, h3s.scripts[step->a].name);
+				/* (h3-camp9, the camp8 audit: one with scenes is a real cutscene whose frames this port does not read - 120la,
+				120lc, 030la, 050lb, 110lc -: a known gap for the rendering/animation side, said so, not an empty cinematic) */
+				long c = h3cin_named(h3s.scripts[step->a].name), k;
+				/* (spec cinematics.md CIN-8/CIN-10: a perspective - the level running, the mission waiting for its end - lasts its
+				disc length; a 0-update one is wrong, the allies and enemies keep moving through it. The disc frame counts of
+				the perspectives (CIN-4's table), held here while their frames are not read. HALO_H3_PERSPECTIVE_LENGTH=0: passed
+				over at once, as round 8) */
+				static struct { char const *name; long frames; } const perspectives[] = {
+					{ "010pa_jail_bait", 445 }, { "040pb_scarab_intro", 441 }, { "050pb_elite_fleet", 390 }, { "100pa_first_tower", 460 },
+					{ "120pa_ziggurat_reveal", 193 },
+				};
+
+				for (k = 0; k < (long)(sizeof(perspectives) / sizeof(perspectives[0])); k++)
+				{
+					if (strcmp(h3s.scripts[step->a].name, perspectives[k].name) ||
+						(getenv("HALO_H3_PERSPECTIVE_LENGTH") && !atoi(getenv("HALO_H3_PERSPECTIVE_LENGTH"))))
+						continue;
+					run_event("cinematic", "%s calls the perspective %s: its frames not read here; the mission waits its disc length, %ld updates "
+						"(%.1f s), the level running", s->name, h3s.scripts[step->a].name, perspectives[k].frames, perspectives[k].frames / 30.0);
+					s->pc++;
+					s->wake_tick = tick + perspectives[k].frames;
+					return;
+				}
+				if (h3cin.list[c].scene_count > 0)
+					run_event("cinematic", "%s calls %s: %ld scenes, frames not read here (a known gap: the cutscene is not shown) - passed over",
+						s->name, h3s.scripts[step->a].name, (long)h3cin.list[c].scene_count);
+				else
+					run_event("cinematic", "%s calls %s: no scenes or frames in it - passed over", s->name, h3s.scripts[step->a].name);
 				s->pc++;
 				break;
 			}
@@ -5324,6 +5448,7 @@ static void checkpoint_take(void)
 	memcpy(h3s.checkpoint.object_state, h3s.object_state, sizeof(h3s.object_state));
 	memcpy(h3s.checkpoint.group_value, h3s.group_value, sizeof(h3s.group_value));
 	memcpy(h3s.checkpoint.group_known, h3s.group_known, sizeof(h3s.group_known));
+	giants_checkpoint(FALSE);
 	h3s.checkpoint.taken = TRUE;
 	h3s.checkpoint.saved++;
 	run_event("save", "checkpoint saved (game tick %ld, %ld beats)", h3s.checkpoint.tick, h3s.beats);
@@ -5387,6 +5512,7 @@ static boolean checkpoint_restore(void)
 	saved positions once - devices_checkpoint) */
 	h3s.segments++;
 	devices_checkpoint(TRUE);
+	giants_checkpoint(TRUE);
 	h3s.part_save_at = 0;
 	h3s.checkpoint.restored++;
 	run_event("revert", "back to the checkpoint of game tick %ld: the scripts as they were then (saved in structure BSP %ld, made now %ld)",
@@ -5563,6 +5689,7 @@ static void objects_gather(struct h3_cache *cache, unsigned long scenario)
 			o->type = (short)get16(n + 0x20);
 			o->folder = NONE;
 			placement = (short)get16(n + 0x22);
+			o->placement = placement;
 			for (k = 0; k < sizeof(kinds) / sizeof(kinds[0]); k++)
 			{
 				long placement_count;
@@ -5583,6 +5710,8 @@ static void objects_gather(struct h3_cache *cache, unsigned long scenario)
 				o->folder = (short)get16(e + 0x42);
 				o->palette = (short)get16(e);
 				o->facing = getf(e + 0x14);
+				o->pitch = getf(e + 0x18);
+				o->roll = getf(e + 0x1C);
 				positioned++;
 				placed += o->placed;
 			}
@@ -5731,6 +5860,7 @@ void h3_campaign_gather(
 				o->extents[k] = getf(v + 0x30 + 4 * k);
 			}
 			o->object = h3s_odst ? NONE : (short)get16(v + 4);
+			o->node_index = h3s_odst ? NONE : (short)get16(v + 6);
 			snprintf(o->node, sizeof(o->node), "%s", h3s_odst ? "" : h3_cache_string(cache, get32(v + 8)));
 			/* (left: up x forward) */
 			o->left[0] = o->up[1] * o->forward[2] - o->up[2] * o->forward[1];
@@ -5751,6 +5881,24 @@ void h3_campaign_gather(
 	the position at 4, the facing at 0x10) */
 	if (!h3s_odst)
 		objects_gather(cache, scenario);
+	/* (h3-camp9, F-5: HALO_H3_VOLUME_DUMP=1 also lists each volume attached to an object - the object's name, kind, placement) */
+	if (getenv("HALO_H3_VOLUME_DUMP") && atoi(getenv("HALO_H3_VOLUME_DUMP")))
+	{
+		static char const *const kinds[] = { "biped", "vehicle", "weapon", "equipment", "terminal", "projectile", "scenery", "machine", "control",
+			"sound scenery", "crate", "creature", "giant", "effect scenery" };
+
+		for (i = 0; i < h3s.volume_count; i++)
+		{
+			struct h3s_volume const *o = &h3s.volumes[i];
+			struct h3s_object const *n = o->object >= 0 && o->object < h3s.object_count ? &h3s.objects[o->object] : NULL;
+
+			if (o->object == NONE && !o->node[0])
+				continue;
+			platform_log("h3 volume attached: %ld %s object %d %s (%s, placed %d, at %.1f %.1f %.1f) node '%s' index %d", i, o->name, (int)o->object,
+				n ? n->name : "-", n && n->type >= 0 && n->type < 14 ? kinds[n->type] : "-", n ? (int)n->placed : -1, n ? n->position[0] : 0.0f,
+				n ? n->position[1] : 0.0f, n ? n->position[2] : 0.0f, o->node, (int)o->node_index);
+		}
+	}
 	/* the zone sets and the volumes that switch to them (0x270, 8 each: the
 	trigger volume at 4, the set it switches to at 6 - NONE: it only readies one) */
 	if (h3_cache_block(cache, scenario + H3S_AT(H3S_SCNR_ZONE_SETS), H3S_ZONE_SET_SIZE, &count, &elements) && count > 0)
@@ -7199,14 +7347,10 @@ static long volume_attached_object(short name)
 	for (i = 0; i < h3d.count; i++)
 		if (h3d.machines[i].name == name && h3d.machines[i].object != NONE)
 			return h3d.machines[i].object;
-	/* (a giant's: 040's Scarab is made by (ai_place scarab) - its starting location names it scarab_giant, which the squads
-	here do not keep -: a name with "scarab" or "giant" in it is the giant made now) */
-	if (name >= 0 && name < h3s.object_count && (strstr(h3s.objects[name].name, "scarab") || strstr(h3s.objects[name].name, "giant")))
-	{
-		for (i = 0; i < h3sv.vehicle_count; i++)
-			if (h3sv.vehicles[i].live && h3sv.vehicles[i].palette >= H3SV_GIANT_FIRST && vehicle_there(&h3sv.vehicles[i]))
-				return h3sv.vehicles[i].object;
-	}
+	/* (a giant's: 040's Scarab is made by (ai_place scarab) - its starting location names its body scarab_giant. h3-camp9,
+	F-4: the giant made for that body (giant_of_name), not the first giant) */
+	if ((i = giant_of_name(name)) != NONE && vehicle_there(&h3sv.vehicles[i]))
+		return h3sv.vehicles[i].object;
 	return NONE;
 }
 
@@ -7486,7 +7630,7 @@ static void run_update(void)
 		}
 		/* (a script waiting 5 s on a giant's engine destroyed: the player put
 		by the giant - h3_campaign_vehicles.inc's boarding -, every 5 s) */
-		if (h3sv.giant_count && !h3sv.giant_destroyed && h3s.clock - h3r.last_move >= 150)
+		if (h3sv.giant_count && giants_standing() && h3s.clock - h3r.last_move >= 150)
 		{
 			for (i = 0; i < h3s.script_count; i++)
 			{
