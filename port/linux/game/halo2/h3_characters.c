@@ -2524,6 +2524,11 @@ H2_ALIGN static void h3c_variant_write(struct h3c_character const *c, long weapo
 				v->items.grenades_lower_bound = lower;
 				v->items.grenades_upper_bound = upper;
 				v->items.dont_drop_grenades_chance = h3c_real(cache, g + 0x38, 0.5f);
+				/* (h3-camp10, the bug hunt's A-04 "almost no grenades": what each character throws by, once) */
+				platform_log("h3 characters: %s grenades: type %d, chance %.2f, delay %.1f s, range %.1f..%.1f, at least %d enemies within %.1f wu of "
+					"the target, carries %d..%d", c->name, (int)type, (double)n->throw_grenade_chance, (double)n->throw_grenade_delay,
+					(double)n->grenade_range_lower_bound, (double)n->grenade_range_upper_bound, (int)n->minimum_enemy_count, (double)n->enemy_radius,
+					(int)lower, (int)upper);
 			}
 		}
 	}
