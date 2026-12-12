@@ -3835,8 +3835,9 @@ static void h2_menu_campaign_refresh(short screen)
 		else if (!strcmp(id, "solo"))
 			show = !profile || (h2_menu_xbox() && h2_progress_unlocked() <= 1);
 		else if (!strcmp(id, "restart_solo_campaign"))
-			show = profile && !(h2_menu_xbox() && h2_progress_unlocked() <= 1);   /* (h2-bugfix1 audit L-1: by the levels
-			won, not the levels listed - a new profile keeps New Campaign) */
+			show = profile && (!(h2_menu_xbox() && h2_progress_unlocked() <= 1) || h2_menu_levels_open() > 1);   /* (h2-bugfix1
+			audit L-1: New Campaign by the levels won, not the levels listed - a new profile keeps it -, and with every level
+			listed Select Level beside it) */
 		if (!show)
 			continue;
 		memcpy(shown->items[count], master->items[k], sizeof(shown->items[0]));
