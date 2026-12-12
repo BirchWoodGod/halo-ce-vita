@@ -2858,6 +2858,37 @@ static boolean mpbots_paths_escape_direction(real_point3d const *position, real 
 	return TRUE;
 }
 
+static boolean mpbots_vehicle_near(real_point3d const *position, real margin);
+
+/* port: the way off a closed surface turned, by eighths of a turn, when a
+wall or a vehicle stands right before it (less than a unit at the chest);
+kept when it is open, or nothing nearer is. Walking it into a wall, a bot
+between Sidewinder's blast door and a Warthog stood there a whole game.
+Only beside a vehicle (mpbots_search_ask): turned anywhere, Prisoner's bots
+stuck twice as often */
+static void mpbots_escape_unblocked(long unit_index, real_point3d const *position, real *direction)
+{
+	unsigned long flags = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+		FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_vehicles_bit);
+	struct collision_result collision;
+	real_point3d chest = *position;
+	long turn;
+
+	chest.z += 0.4f;
+	for (turn = 0; turn < 8; turn++)
+	{
+		real angle = *direction + (real)((turn + 1) / 2) * (turn & 1 ? 1.0f : -1.0f) * MPBOTS_PI * 0.25f;
+		real_vector3d vector = { (real)cos(angle) * 0.8f, (real)sin(angle) * 0.8f, 0.0f };
+
+		if (!collision_test_vector(flags, &chest, &vector, unit_index, &collision))
+		{
+			*direction = angle;
+			return;
+		}
+	}
+}
+
 /* port: the level's ladders, among the teleporters (mpbots_search_teleporter
 goes up one as through a teleporter): its climbable surfaces (collision_bsp's
 climbable flag) that stand upright, those one over another (a ladder's
@@ -3578,6 +3609,9 @@ static void mpbots_search_ask(struct mpbots_bot *bot, long unit_index)
 	if (vehicle_index == NONE && ai_nav_structure(FALSE) && !ai_nav_walkable(start_surface_index, FALSE) &&
 		mpbots_paths_escape_direction(&start, &bot->escape_direction))
 	{
+		/* port: (a vehicle beside it: the way turned when blocked) */
+		if (mpbots_vehicle_near(&start, 1.0f))
+			mpbots_escape_unblocked(unit_index, &start, &bot->escape_direction);
 		bot->escape_until_tick = game_time_get() + TICKS_PER_SECOND;
 		bot->path.valid = FALSE;
 		bot->path_tick = game_time_get();
