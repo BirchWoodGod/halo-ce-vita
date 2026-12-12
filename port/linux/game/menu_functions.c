@@ -4684,49 +4684,62 @@ static void text_field_insert(char const *text)
 	text_field.text[length] = 0;
 }
 
-/* the keys typed since the last frame, and the field shown (a caret
-blinking while it is edited) */
-
-static void text_field_show(struct widget_instance *value, char const *text, boolean editing)
+/* the keys typed since the last frame, into the field */
+static void text_field_keys(void)
 {
-	wchar_t shown[TEXT_FIELD_LENGTH + 2];
+	struct key_stroke key;
+
+	text_field_shown_time = system_milliseconds();
+	while (input_get_key(&key))
+	{
+		size_t length = strlen(text_field.text);
+
+		if (key.key_code == _key_backspace)
+		{
+			if (length)
+				text_field.text[length - 1] = 0;
+		}
+		else if (TEST_FLAG(key.modifier_flags, KEY_MODIFIER_CONTROL_BIT) && key.key_code == _key_v)
+		{
+			char clipboard[TEXT_FIELD_LENGTH];
+
+			if (platform_clipboard_get(clipboard, sizeof(clipboard)))
+				text_field_insert(clipboard);
+		}
+		else if ((unsigned char)key.ascii_code >= ' ' && (unsigned char)key.ascii_code <= '~')
+		{
+			char character[2] = { key.ascii_code, 0 };
+
+			text_field_insert(character);
+		}
+	}
+}
+
+/* a field's text as shown, in shown (size: TEXT_FIELD_LENGTH + 2): the text
+typed while it is edited (a password's as stars, a caret blinking after it),
+else text */
+static void text_field_text(char const *text, boolean editing, wchar_t *shown)
+{
 	short index;
 
 	if (editing)
-	{
-		text_field_shown_time = system_milliseconds();
-		struct key_stroke key;
-
-		while (input_get_key(&key))
-		{
-			size_t length = strlen(text_field.text);
-
-			if (key.key_code == _key_backspace)
-			{
-				if (length)
-					text_field.text[length - 1] = 0;
-			}
-			else if (TEST_FLAG(key.modifier_flags, KEY_MODIFIER_CONTROL_BIT) && key.key_code == _key_v)
-			{
-				char clipboard[TEXT_FIELD_LENGTH];
-
-				if (platform_clipboard_get(clipboard, sizeof(clipboard)))
-					text_field_insert(clipboard);
-			}
-			else if ((unsigned char)key.ascii_code >= ' ' && (unsigned char)key.ascii_code <= '~')
-			{
-				char character[2] = { key.ascii_code, 0 };
-
-				text_field_insert(character);
-			}
-		}
 		text = text_field.text;
-	}
 	for (index = 0; text[index] && index < TEXT_FIELD_LENGTH; index++)
 		shown[index] = editing && text_field.masked ? L'*' : (wchar_t)(unsigned char)text[index];
 	if (editing && (system_milliseconds() / 500) % 2)
 		shown[index++] = L'_';
 	shown[index] = 0;
+}
+
+/* the keys typed since the last frame, and the field shown (a caret
+blinking while it is edited) */
+static void text_field_show(struct widget_instance *value, char const *text, boolean editing)
+{
+	wchar_t shown[TEXT_FIELD_LENGTH + 2];
+
+	if (editing)
+		text_field_keys();
+	text_field_text(text, editing, shown);
 	text_set(value, shown);
 }
 
@@ -8998,7 +9011,10 @@ base's. B leaves it as it was.
 
 The rows are the lists' own (row_0 and on): each frame ("port host
 update") fills them with the rows the screen shows, and their events
-("port host row ...") change the row in their place. */
+("port host row ...") change the row in their place. What a row shows and
+does is worked out from the rows alone, not the widgets (host_view_build,
+host_change, host_page_defaults), so that another drawing of the screens
+can use it. */
 
 /* the screens and the lobby START GAME opens (the Xbox's, as the
 gametype's choice did) */
@@ -10093,6 +10109,93 @@ static short host_row_of(struct widget_instance *row)
 		NONE;
 }
 
+/* GAME SETUP's and the editor's rows as they are shown, built from the
+rows alone (no widgets): the page, each place's row (NONE: none there) with
+its label, its value and whether left and right change it, a text field's
+text (the game's name, its password, the game type's name), and the help of
+the row chosen (or the message in its place). "port host update" fills the
+list's rows with it. */
+struct host_slot
+{
+	short row;
+	wchar_t label[ROW_TEXT_LENGTH];
+	wchar_t value[ROW_TEXT_LENGTH];
+	boolean arrows;
+	/* a text field: its text (field_text), the value's while it isn't
+	edited */
+	boolean field;
+	char field_text[TEXT_FIELD_LENGTH];
+};
+
+static struct
+{
+	short page;
+	short slot_count;
+	/* the place chosen (NONE: none) */
+	short focused;
+	struct host_slot slots[HOST_EDIT_ROWS];
+	wchar_t help[ROW_TEXT_LENGTH * 3];
+} host_view;
+
+/* the rows of the page, from the first shown, in slots places; the help of
+the row in focused's */
+static void host_view_build(short page, short slots, short focused)
+{
+	short slot;
+
+	host_view.page = page;
+	host_view.slot_count = (short)MIN(slots, HOST_EDIT_ROWS);
+	host_view.focused = focused;
+	host_view.help[0] = 0;
+	for (slot = 0; slot < host_view.slot_count; slot++)
+	{
+		struct host_slot *view = &host_view.slots[slot];
+		short shown = host_setup.first + slot < host_setup.row_count ? host_setup.rows[host_setup.first + slot] : NONE;
+
+		view->row = shown;
+		view->label[0] = 0;
+		view->value[0] = 0;
+		view->arrows = FALSE;
+		view->field = FALSE;
+		view->field_text[0] = 0;
+		if (shown == NONE)
+			continue;
+		if (page == _host_page_setup)
+		{
+			ustrncpy(view->label, shown == _host_row_game_type && hosting_cooperative() ? L"DIFFICULTY:" :
+				host_row_labels[shown], ROW_TEXT_LENGTH - 1);
+			view->label[ROW_TEXT_LENGTH - 1] = 0;
+			view->arrows = host_setup_value(shown, view->value);
+			if (slot == focused)
+				ustrncpy(host_view.help, host_setup_help(shown), NUMBEROF(host_view.help) - 1);
+		}
+#ifdef HALO_GAME_BROWSER
+		else
+		{
+			wchar_t label[ROW_TEXT_LENGTH];
+
+			ustrncpy(view->label, host_edit_label(shown, label), ROW_TEXT_LENGTH - 1);
+			view->label[ROW_TEXT_LENGTH - 1] = 0;
+			view->arrows = host_edit_value_text(shown, view->value);
+			if (slot == focused)
+				host_edit_help(shown, host_view.help, NUMBEROF(host_view.help));
+		}
+#endif
+		if (!view->arrows && ((page == _host_page_setup && shown == _host_row_name) ||
+#ifdef HALO_GAME_BROWSER
+			(page != _host_page_setup && shown == SERVER_GAMETYPE_NAME) ||
+#endif
+			shown == _host_row_password))
+		{
+			view->field = TRUE;
+			wide_to_text(view->value, view->field_text, sizeof(view->field_text));
+		}
+	}
+	if (host_setup.message[0] && system_milliseconds() - host_setup.message_time < HOST_MESSAGE_DURATION)
+		ustrncpy(host_view.help, host_setup.message, NUMBEROF(host_view.help) - 1);
+	host_view.help[NUMBEROF(host_view.help) - 1] = 0;
+}
+
 /* "port host update": the rows shown, scrolled to the focus, the help of the
 one with it */
 static void host_update(struct widget_instance *list)
@@ -10102,7 +10205,6 @@ static void host_update(struct widget_instance *list)
 	short page = host_page(list);
 	short slots = page == _host_page_setup ? HOST_SETUP_ROWS : HOST_EDIT_ROWS;
 	short slot, focused = NONE;
-	wchar_t text[ROW_TEXT_LENGTH * 3];
 
 	if (page == _host_page_setup)
 	{
@@ -10143,58 +10245,29 @@ static void host_update(struct widget_instance *list)
 	if (focused != NONE && focused >= host_setup.row_count - host_setup.first)
 		focus_row(list, focused = (short)MAX(0, host_setup.row_count - host_setup.first - 1));
 	host_setup.focused = focused;
-	text[0] = 0;
-	for (row = list->child, slot = 0; row; row = row->next, slot++)
+	/* (the list's row in each place: the model's) */
+	for (row = list->child, slot = 0; row && slot < slots; row = row->next, slot++)
+		;
+	host_view_build(page, slot, focused);
+	for (row = list->child, slot = 0; row && slot < host_view.slot_count; row = row->next, slot++)
 	{
-		short shown = host_setup.first + slot < host_setup.row_count ? host_setup.rows[host_setup.first + slot] : NONE;
-		boolean arrows = FALSE;
-		wchar_t value[ROW_TEXT_LENGTH];
-		wchar_t label[ROW_TEXT_LENGTH];
+		struct host_slot const *view = &host_view.slots[slot];
 
-		row->visible = shown != NONE;
-		if (shown == NONE)
+		row->visible = view->row != NONE;
+		if (view->row == NONE)
 			continue;
-		value[0] = 0;
-		if (page == _host_page_setup)
-		{
-			text_set(named(row, "label", 0), shown == _host_row_game_type && hosting_cooperative() ?
-				L"DIFFICULTY:" : host_row_labels[shown]);
-			arrows = host_setup_value(shown, value);
-			if (row == list->focused_child)
-				ustrncpy(text, host_setup_help(shown), NUMBEROF(text) - 1);
-		}
-#ifdef HALO_GAME_BROWSER
+		text_set(named(row, "label", 0), view->label);
+		visible_set(named(row, "value", 0), view->arrows);
+		visible_set(named(row, "shown", 0), !view->arrows);
+		if (view->arrows)
+			host_value_set(named(row, "value", 0), view->value);
+		else if (view->field)
+			text_field_show(named(row, "shown", 0), view->field_text, text_field_editing(row));
 		else
-		{
-			text_set(named(row, "label", 0), host_edit_label(shown, label));
-			arrows = host_edit_value_text(shown, value);
-			if (row == list->focused_child)
-				host_edit_help(shown, text, NUMBEROF(text));
-		}
-#endif
-		visible_set(named(row, "value", 0), arrows);
-		visible_set(named(row, "shown", 0), !arrows);
-		if (arrows)
-			host_value_set(named(row, "value", 0), value);
-		else if ((page == _host_page_setup && shown == _host_row_name) ||
-#ifdef HALO_GAME_BROWSER
-			(page != _host_page_setup && shown == SERVER_GAMETYPE_NAME) ||
-#endif
-			shown == _host_row_password)
-		{
-			char ascii[TEXT_FIELD_LENGTH];
-
-			wide_to_text(value, ascii, sizeof(ascii));
-			text_field_show(named(row, "shown", 0), ascii, text_field_editing(row));
-		}
-		else
-			text_set(named(row, "shown", 0), value);
+			text_set(named(row, "shown", 0), view->value);
 	}
-	if (host_setup.message[0] && system_milliseconds() - host_setup.message_time < HOST_MESSAGE_DURATION)
-		ustrncpy(text, host_setup.message, NUMBEROF(text) - 1);
-	text[NUMBEROF(text) - 1] = 0;
 	if (help)
-		text_set_length(help, text, NUMBEROF(text));
+		text_set_length(help, host_view.help, NUMBEROF(host_view.help));
 }
 
 /* HOST RULES' nested list opened (the focus on its first row) or closed
@@ -10269,39 +10342,40 @@ static boolean host_row_a(struct widget_instance *row, boolean *widget_deleted)
 	return host_setup_start(row, widget_deleted);
 }
 
-/* "port host row left" and "right" */
-static boolean host_row_change(struct widget_instance *row, short direction)
+/* left (-1) or right (1) on a row of the page: TRUE if it changed */
+static boolean host_change(short page, short shown, short direction)
 {
-	short shown = host_row_of(row);
-	boolean changed = FALSE;
-
-	if (shown == NONE || text_field_editing(NULL))
-		return TRUE;
-	if (host_page(row->parent) == _host_page_setup)
-		changed = host_setup_change(shown, direction);
+	if (page == _host_page_setup)
+		return host_setup_change(shown, direction);
 #ifdef HALO_GAME_BROWSER
-	else
 	{
 		wchar_t value[ROW_TEXT_LENGTH];
 
 		if (shown != SERVER_GAMETYPE_NAME && host_edit_value_text(shown, value))
 		{
 			host_edit_set(shown, host_edit_step(shown, host_edit_value(shown), direction));
-			changed = TRUE;
+			return TRUE;
 		}
 	}
 #endif
-	if (changed)
+	return FALSE;
+}
+
+/* "port host row left" and "right" */
+static boolean host_row_change(struct widget_instance *row, short direction)
+{
+	short shown = host_row_of(row);
+
+	if (shown == NONE || text_field_editing(NULL))
+		return TRUE;
+	if (host_change(host_page(row->parent), shown, direction))
 		ui_play_audio_feedback_sound(SOUND_FORWARD);
 	return TRUE;
 }
 
-/* "port host defaults" (X): GAME SETUP's host rules, or the page's settings
-as the base has them */
-static boolean host_defaults(struct widget_instance *list)
+/* X: GAME SETUP's host rules, or the page's settings as the base has them */
+static void host_page_defaults(short page)
 {
-	short page = host_page(list);
-
 	if (page == _host_page_setup)
 		host_setup_defaults();
 #ifdef HALO_GAME_BROWSER
@@ -10321,6 +10395,12 @@ static boolean host_defaults(struct widget_instance *list)
 			host_setup.gametype.set[host_general_more[index]] = FALSE;
 	}
 #endif
+}
+
+/* "port host defaults" (X) */
+static boolean host_defaults(struct widget_instance *list)
+{
+	host_page_defaults(host_page(list));
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 	return TRUE;
 }
