@@ -2128,7 +2128,18 @@ static void play_update(long unit)
 			if (on)
 				aim = giant_target_of_kind(v, v->gs.shield_broken ? H3SV_PART_ENGINE : H3SV_PART_SHIELD, &eye, &core) != NONE;
 			else
-				aim = v->gs.buckle_phase == 0 && giant_target_of_kind(v, H3SV_PART_LEG, &eye, &core) != NONE;
+			{
+				/* (h3-camp9: one leg until it breaks - the nearest leg target changed as he walked, and the rockets went
+				25 a leg over four legs (p-040)) */
+				static short leg = NONE;
+				long t = NONE;
+
+				if (leg != NONE)
+					t = giant_target_of(v, H3SV_PART_LEG, leg, &eye, &core);
+				if (t == NONE && (t = giant_target_of_kind(v, H3SV_PART_LEG, &eye, &core)) != NONE)
+					leg = h3sv.giants[giant_kind(v)].target_section[t];
+				aim = v->gs.buckle_phase == 0 && t != NONE;
+			}
 			if (!aim)
 				core.x = v->position[0], core.y = v->position[1], core.z = v->position[2] + 6.0f;
 			/* (h3-camp9: the giant walked to and its parts shot. By it (16 across) and not on it 15 s - the walker cannot climb a

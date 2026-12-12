@@ -2873,8 +2873,16 @@ static boolean giant_target_point(struct h3sv_vehicle const *v, long g, long t, 
 	return TRUE;
 }
 
+static long giant_target_of(struct h3sv_vehicle const *v, short kind, short only, real_point3d const *from, real_point3d *point);
+
 /* (h3-camp9) the nearest target of a part kind of a giant to a point - its place now -, NONE none (a broken leg's skipped) */
 static long giant_target_of_kind(struct h3sv_vehicle const *v, short kind, real_point3d const *from, real_point3d *point)
+{
+	return giant_target_of(v, kind, NONE, from, point);
+}
+
+/* (h3-camp9) the same, of one section only when section is not NONE */
+static long giant_target_of(struct h3sv_vehicle const *v, short kind, short only, real_point3d const *from, real_point3d *point)
 {
 	long g = giant_kind(v), t, best = NONE;
 	float best_d = 1.0e9f;
@@ -2885,7 +2893,8 @@ static long giant_target_of_kind(struct h3sv_vehicle const *v, short kind, real_
 		short section = h3sv.giants[g].target_section[t];
 		float d;
 
-		if (h3sv.giants[g].section_kind[section] != kind || v->gs.part_broken_at[section] || !giant_target_point(v, g, t, &p))
+		if (h3sv.giants[g].section_kind[section] != kind || (only != NONE && section != only) || v->gs.part_broken_at[section] ||
+			!giant_target_point(v, g, t, &p))
 			continue;
 		d = distance_squared3d(from, &p);
 		if (d < best_d)
