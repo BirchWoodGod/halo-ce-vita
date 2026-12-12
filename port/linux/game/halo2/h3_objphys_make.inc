@@ -334,5 +334,37 @@ H3_ALIGN static int objphys_kind_make(struct build *build, long object_tag, char
 			kind.box_centre[0], kind.box_centre[1], kind.box_centre[2], kind.radius, kind.a[0], kind.a[1], kind.a[2], kind.b[0], kind.b[1],
 			kind.b[2], kind.centre[0], kind.centre[1], kind.centre[2], kind.inertia[0], kind.inertia[1], kind.inertia[2], kind.friction,
 			kind.restitution, kind.linear_damping, kind.angular_damping);
+	/* (round props - barrels, drums, cones, tyres, cans, tanks - as a cylinder about the box axis whose other two extents
+	agree best, so they roll (audit, distances: as boxes nothing rolled); a cone's top a third as wide. INFERRED by name,
+	questions.md Q-OP-7) */
+	if (kind.mass > 0.0f && kind.shape == H3_OBJPHYS_SHAPE_BOX && fabsf(kind.box_axes[0]) > 0.99f && fabsf(kind.box_axes[4]) > 0.99f &&
+		fabsf(kind.box_axes[8]) > 0.99f)
+	{
+		static char const *const round[] = { "barrel", "drum", "cone", "tire", "tyre", "propane", "canister", "blitzcan", "keg", "spool", "can_" };
+		unsigned r;
+
+		for (r = 0; r < sizeof(round) / sizeof(round[0]); r++)
+		{
+			if (strstr(kind.source, round[r]))
+				break;
+		}
+		if (r < sizeof(round) / sizeof(round[0]))
+		{
+			int best = 2, k;
+			float best_gap = 1e9f;
+
+			for (k = 0; k < 3; k++)
+			{
+				float gap = fabsf(kind.half[(k + 1) % 3] - kind.half[(k + 2) % 3]);
+
+				if (gap < best_gap - 1e-4f)
+					best_gap = gap, best = k;
+			}
+			kind.cylinder_axis = best;
+			kind.r0 = 0.5f * (kind.half[(best + 1) % 3] + kind.half[(best + 2) % 3]);
+			kind.r1 = strstr(kind.source, "cone") ? kind.r0 / 3.0f : kind.r0;
+			kind.shape = H3_OBJPHYS_SHAPE_CYLINDER;
+		}
+	}
 	return kind.mass > 0.0f ? h3_objphys_kind_add(&kind) : -1;
 }

@@ -27,6 +27,9 @@ enum
 	H3_OBJPHYS_SHAPE_BOX = 0,
 	H3_OBJPHYS_SHAPE_SPHERE,
 	H3_OBJPHYS_SHAPE_CAPSULE,
+	/* (a round prop - a barrel, a drum, a cone, a tyre: its box kept for the queries, its contact points two rings about
+	box axis cylinder_axis, radius r0 at its - end and r1 at its + end, so it can roll) */
+	H3_OBJPHYS_SHAPE_CYLINDER,
 };
 
 /* one crate kind as the maker read it (object space: the made scenery's
@@ -49,6 +52,8 @@ struct h3_objphys_kind_data
 	float box_centre[3], box_axes[9], half[3];
 	/* a sphere (a = b) or capsule: its two end centres and radius */
 	float a[3], b[3], radius;
+	int cylinder_axis;			/* (H3_OBJPHYS_SHAPE_CYLINDER: the box axis it is round about, 0..2) */
+	float r0, r1;
 	int pathfinding_free;		/* (logs) */
 };
 
