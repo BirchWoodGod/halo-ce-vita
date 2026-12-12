@@ -1782,6 +1782,40 @@ boolean h3_objphys_test_command(char const *command, long unit_index, struct uni
 		}
 		platform_log("op %ld: item %s: %08lx at %.3f %.3f %.3f", (long)game_time_get(), name, (unsigned long)op.trace, a, b, c);
 	}
+	else if (sscanf(command, "shootb %95s %f %f", name, &a, &b) >= 2)
+	{
+		/* ("op shootb EFFECT SIDE [HEIGHT]": one round of the effect on the nearest living biped but the player, coming from
+		SIDE degrees off its facing (0 the front, 90 its left, 180 behind, 270 its right), HEIGHT above its feet (1.2)) */
+		struct object_iterator iterator;
+		struct object_datum *object, *best = NULL;
+		long best_index = NONE, found = op_effect_named(name);
+		real best_d = 1e9f;
+
+		object_iterator_new(&iterator, _object_mask_biped, 0);
+		while (unit && (object = object_iterator_next(&iterator)) != NULL)
+		{
+			real dd = distance3d(&object->object.position, &unit->object.position);
+
+			if (iterator.index != unit_index && !TEST_FLAG(object->object.damage_flags, _object_dead_bit) && dd < best_d)
+				best_d = dd, best = object, best_index = iterator.index;
+		}
+		if (best && found != NONE)
+		{
+			struct damage_data data;
+			real yaw = atan2f(best->object.forward.j, best->object.forward.i) + a * 0.017453292f, h = b > 0.0f ? b : 1.2f;
+
+			damage_data_new(&data, found);
+			data.origin = best->object.position;
+			data.origin.z += h;
+			data.epicenter = data.origin;
+			data.epicenter.x += 3.0f * cosf(yaw), data.epicenter.y += 3.0f * sinf(yaw);
+			data.location = best->object.location;
+			data.direction.i = -cosf(yaw), data.direction.j = -sinf(yaw), data.direction.k = 0.0f;
+			object_cause_damage(&data, best_index, NONE, NONE, NONE, NULL);
+			platform_log("op %ld: shootb %s from %.0f deg at %08lx: dead %d", (long)game_time_get(), tag_get_name(found), a,
+				(unsigned long)best_index, TEST_FLAG(best->object.damage_flags, _object_dead_bit) ? 1 : 0);
+		}
+	}
 	else if (sscanf(command, "wakeall %f", &a) == 1)
 	{
 		/* ("op wakeall R": every crate within R of the player given 0.5 wu/s up: a load test) */
