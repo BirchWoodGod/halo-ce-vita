@@ -114,7 +114,6 @@ boolean create_global_network_game_client(void);
 void game_connection_set(short connection);
 boolean main_menu_is_active(void);
 boolean game_in_progress(void);
-char const *pc_menus_screen(char const *name);
 
 /* ---------- globals */
 
@@ -339,7 +338,7 @@ static void joined(void)
 	ui_widgets_close_all();
 	lobby_screen_joined_from_list();
 	ui_widget_load_by_name_or_tag(
-		pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"),
+		"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
 		NONE, NULL, NONE, NONE, NONE, NONE);
 }
 

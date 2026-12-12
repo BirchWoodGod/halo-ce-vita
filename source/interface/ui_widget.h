@@ -242,10 +242,6 @@ struct widget_instance *ui_widget_load_by_name_or_tag(
 	long invoking_widget_tag,
 	long focused_child_parent_widget_tag,
 	short focused_child_index);
-/* port: the screen the engine opens by name after a network game, or the
-PC menus' own where they are loaded (port/linux/game/menu_tags.c) */
-char const *pc_menus_screen(
-	char const *name);
 #ifdef HALO_GAME_BROWSER
 /* port: System Link's list when it ends with a DIRECT IP row (the
 Chupathingy menus'), NONE otherwise, and the DIRECT IP screen the row

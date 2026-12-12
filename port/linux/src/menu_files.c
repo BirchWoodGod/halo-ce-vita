@@ -822,12 +822,7 @@ static void read_replace(struct reader *reader, const XML_Char **attributes, lon
 
 static void read_menus(struct reader *reader, const XML_Char **attributes)
 {
-	const char *root = NULL;
-	struct attribute table[] = { { "root", &root } };
-
-	read_attributes(reader, "menus", attributes, table, sizeof(table) / sizeof(*table));
-	if (root)
-		reader->menus.root = root;
+	read_attributes(reader, "menus", attributes, NULL, 0);
 }
 
 static void XMLCALL element_start(void *data, const XML_Char *name, const XML_Char **attributes)
@@ -1008,8 +1003,6 @@ struct halo_menus const *halo_menus_load(void)
 			platform_log("menus: the files have a problem; using the game's own menus");
 		return NULL;
 	}
-	if (!reader.menus.root)
-		reader.menus.root = "main_menu";
 	menus = reader.menus;
 	succeeded = 1;
 	return &menus;

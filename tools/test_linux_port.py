@@ -172,7 +172,7 @@ def test_game_sources_are_the_manifests_game_set(tmp_path, monkeypatch):
 
 MENUS = Path(__file__).resolve().parent.parent / "port/assets/menus"
 MENU_ATTRIBUTES = {
-    "menus": {"root"},
+    "menus": set(),
     "bitmap": {"name", "width", "height", "frames", "platform"},
     "frame": {"png", "map", "index", "width", "height", "x", "y", "platform"},
     "strings": {"name", "platform"},
@@ -221,12 +221,10 @@ def test_menus_are_well_formed():
     files = sorted(MENUS.rglob("*.xml"))
     assert sorted(path.relative_to(MENUS).as_posix() for path in files) == \
         sorted(name for name in listed if name.endswith(".xml"))
-    widgets, bitmaps, strings, references, roots = {}, {}, {}, [], []
+    widgets, bitmaps, strings, references = {}, {}, {}, []
     for path in files:
         tree = ElementTree.parse(path)
         assert tree.getroot().tag == "menus", path
-        if tree.getroot().get("root"):
-            roots.append(tree.getroot().get("root"))
         for element in tree.getroot().iter():
             where = f"{path.name}: <{element.tag} {element.get('name', '')}>"
             assert element.tag in MENU_ATTRIBUTES, where
@@ -287,7 +285,6 @@ def test_menus_are_well_formed():
                     references.append((where, widgets, element.get(attribute)))
             elif element.tag == "data":
                 assert element.get("input") in inputs or element.get("input").startswith("unwired "), where
-    assert all(root_name in widgets for root_name in roots)
     for where, names, name in references:
         if name and "\\" not in name:
             assert name in names, f"{where} {name}"
