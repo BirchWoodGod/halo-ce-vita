@@ -1994,7 +1994,7 @@ static void player_control_action_test_check_reset_input_blob(
 	struct player_control_globals_data *globals;
 
 	if (player_control_skip_press_new(input->accept != 0) &&
-		(cinematic_can_be_skipped() || network_coop_skip_offered()))
+		(cinematic_can_be_skipped() HALO2(&& __extension__ ({ boolean h2_bugfix1_cinematic_skip_allowed(void); /* port: Halo 2's skip rules (h2_bugfix1.c) */ h2_bugfix1_cinematic_skip_allowed(); })) || network_coop_skip_offered()))
 	{
 		/* port: in network co-op the players vote to skip (network_coop.c) */
 		if (!network_coop_vote_skip())

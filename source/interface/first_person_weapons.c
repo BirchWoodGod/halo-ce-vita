@@ -2681,8 +2681,8 @@ void halo2_first_person_offset(
 	as much about the camera */
 	{
 		boolean halo3_mode_active(void);
-		float h3_first_person_view_pitch(short local_player_index);
-		real pitch= halo3_mode_active() ? h3_first_person_view_pitch(render.local_player_index) : 0.0f;
+		float halo2_first_person_view_pitch(short local_player_index);   /* (h2-bugfix1: Halo 2's too, h2_bugfix1.c) */
+		real pitch= halo2_first_person_view_pitch(render.local_player_index);
 
 		if (pitch!=0.0f)
 		{

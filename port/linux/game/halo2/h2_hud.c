@@ -841,14 +841,22 @@ static void h2_hud_point(short local_player_index, struct h2_hud_file_widget con
 	height in at any size - MCC's 696 and 1080-line frames) */
 	real s = h2_hud_view_scale(height), margin = 0.05f * height, x, y;
 
-	(void)local_player_index;
 	switch (widget->anchor)
 	{
 		case H2_HUD_ANCHOR_TOP_RIGHT: x = x0 + width - margin; y = y0 + margin; break;
 		case H2_HUD_ANCHOR_TOP_LEFT: x = x0 + margin; y = y0 + margin; break;
 		case H2_HUD_ANCHOR_BOTTOM_LEFT: x = x0 + margin; y = y0 + height - margin; break;
 		case H2_HUD_ANCHOR_BOTTOM_RIGHT: x = x0 + width - margin; y = y0 + height - margin; break;
-		default: x = x0 + 0.5f * width; y = y0 + 0.5f * height; break;
+		default:
+		{
+			/* (h2-bugfix1, spec h2/render.md RV-4: the view pitched over the aim, the reticle - the middle's
+			widgets - on the aim, under the middle) */
+			short h2_first_person_reticle_pixels(short local_player_index, short half_height);
+
+			x = x0 + 0.5f * width;
+			y = y0 + 0.5f * height + (real)h2_first_person_reticle_pixels(local_player_index, (short)(0.5f * height));
+			break;
+		}
 	}
 	point->x = (short)(x + widget->offset[0] * s);
 	point->y = (short)(y + widget->offset[1] * s);
