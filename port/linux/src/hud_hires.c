@@ -509,6 +509,15 @@ unsigned char *hud_hires_png_pixels(const void *png, unsigned long size, unsigne
 	return png_decode(png, size, width, height);
 }
 
+unsigned char *hud_hires_override_pixels(long asset, unsigned long *width, unsigned long *height)
+{
+	*width = *height = 0;
+	if (asset < 0 || asset >= hud_hires_asset_count())
+		return NULL;
+	return png_decode((const unsigned char *)hud_hires_embedded[asset].png, hud_hires_embedded[asset].png_size, width,
+		height);
+}
+
 unsigned int hud_hires_override_texture(long asset, unsigned long *levels)
 {
 	const struct hud_hires_embedded *embedded;

@@ -99,6 +99,8 @@ enum
 #define COLOR_BUTTON_LIT 0xFFFFFFFF
 #define COLOR_SHADOW 0x000000B0
 
+/* its widgets (ce/main_menu.multiplayer_type_select.direct_ip.xml) */
+#define WIDGETS "pc\\main_menu\\multiplayer_type_select\\direct_ip\\"
 #define OPTIONS_LIST "pc\\main_menu\\multiplayer_type_select\\direct_ip\\direct_ip_options"
 #define CAPTIONS_LIST "pc\\strings\\common_button_captions"
 
@@ -426,16 +428,28 @@ static void button_render(
 	float x,
 	char const *caption)
 {
+	struct menu_widget_look look;
+
 	menu_picture_in_widget("pc\\bitmaps\\text_button_background", menu_direct_ip.choice == choice ? 1 : 0, x,
 		BUTTON_Y, x + BUTTON_WIDTH, BUTTON_Y + BUTTON_HEIGHT, 0xFFFFFFFF);
-	shadowed_text(UI_FONT_MENU_SMALL, SMALL_SIZE, x + BUTTON_WIDTH / 2.0f, BUTTON_Y + 3.3f, UI_ALIGN_CENTER,
-		menu_direct_ip.choice == choice ? COLOR_BUTTON_LIT : COLOR_BUTTON_TEXT, caption);
+	/* (JOIN GAME's widget: the buttons' font, box and offsets) */
+	if (pc_menu_widget_look(WIDGETS "direct_ip_button_join", &look))
+	{
+		menu_widget_text(&look, x, BUTTON_Y, menu_direct_ip.choice == choice ? look.focus_color : look.text_color,
+			caption);
+	}
+	else
+	{
+		shadowed_text(UI_FONT_MENU_SMALL, SMALL_SIZE, x + BUTTON_WIDTH / 2.0f, BUTTON_Y + 3.3f, UI_ALIGN_CENTER,
+			menu_direct_ip.choice == choice ? COLOR_BUTTON_LIT : COLOR_BUTTON_TEXT, caption);
+	}
 }
 
 static void direct_ip_render(
 	void)
 {
 	char label[64], address[DIRECT_JOIN_TEXT_SIZE + 8], recent[DIRECT_JOIN_NAME_SIZE + 16], help[DIRECT_JOIN_STATUS_SIZE];
+	struct menu_widget_look look, value_look;
 	short row;
 
 	if (!menu_picture("pc\\bitmaps\\gradient", 0, -400.0f, 0.0f, 1440.0f, 0.0f, 0xFFFFFFFF))
@@ -457,13 +471,29 @@ static void direct_ip_render(
 		menu_picture_in_widget("pc\\bitmaps\\option_bkds", menu_direct_ip.choice == row ? 1 : 0, ROW_X, top,
 			ROW_X + ROW_WIDTH, top + ROW_HEIGHT, 0xFFFFFFFF);
 		list_string(OPTIONS_LIST, row, label, sizeof(label));
-		ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, ROW_X + LABEL_X, top + LABEL_Y, UI_ALIGN_LEFT, COLOR_TEXT, label);
-		ui_overlay_text(UI_FONT_MENU_SMALL,
-			menu_screens_fitted_size(UI_FONT_MENU_SMALL, SMALL_SIZE, VALUE_WIDTH - 13.0f, value),
-			ROW_X + VALUE_X + (VALUE_WIDTH + 13.0f) / 2.0f, top + 1.5f + VALUE_Y, UI_ALIGN_CENTER, COLOR_VALUE, value);
+		/* (as the row's label and value widgets draw them) */
+		if (pc_menu_widget_look(WIDGETS "server_address_label", &look) && pc_menu_widget_look(WIDGETS
+			"server_address_value_label", &value_look))
+		{
+			menu_widget_text(&look, ROW_X, top, 0, label);
+			menu_widget_text(&value_look, ROW_X + VALUE_X, top + 1.0f, COLOR_VALUE, value);
+		}
+		else
+		{
+			ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, ROW_X + LABEL_X, top + LABEL_Y, UI_ALIGN_LEFT, COLOR_TEXT, label);
+			ui_overlay_text(UI_FONT_MENU_SMALL,
+				menu_screens_fitted_size(UI_FONT_MENU_SMALL, SMALL_SIZE, VALUE_WIDTH - 13.0f, value),
+				ROW_X + VALUE_X + (VALUE_WIDTH + 13.0f) / 2.0f, top + 1.5f + VALUE_Y, UI_ALIGN_CENTER, COLOR_VALUE, value);
+		}
 	}
 	pc_menu_direct_ip_help(help, sizeof(help));
-	wrapped_text(help, HELP_X, HELP_Y, HELP_WIDTH, HELP_Y + 79.0f, COLOR_HELP);
+	if (pc_menu_widget_look(WIDGETS "direct_ip_help_text", &look))
+	{
+		menu_text(look.font, look.x0 + look.text_x, look.y0 + look.text_y, look.x1, look.y1, look.justification, TRUE,
+			COLOR_HELP, help);
+	}
+	else
+		wrapped_text(help, HELP_X, HELP_Y, HELP_WIDTH, HELP_Y + 79.0f, COLOR_HELP);
 	button_render(_choice_join, JOIN_X, "JOIN GAME");
 	list_string(CAPTIONS_LIST, 2, label, sizeof(label));
 	button_render(_choice_cancel, CANCEL_X, label);

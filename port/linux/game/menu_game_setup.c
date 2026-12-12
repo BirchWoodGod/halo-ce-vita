@@ -111,9 +111,9 @@ static char const *const page_screens[NUMBER_OF_MENU_HOST_PAGES + 1] =
 	"edit_general", "edit_players", "edit_weapons", "edit_vehicles", "edit_indicators", "setup_screen",
 };
 
-static char const *const tab_words[NUMBER_OF_MENU_HOST_PAGES] =
+static char const *const tab_names[NUMBER_OF_MENU_HOST_PAGES] =
 {
-	"GENERAL", "PLAYERS", "WEAPONS", "VEHICLES", "INDICATORS",
+	"general", "players", "weapons", "vehicles", "indicators",
 };
 
 /* a place the pointer can use: a row's (slot), a tab's (page) or a
@@ -281,54 +281,49 @@ static void help_render(
 	char const *help)
 {
 	static char const a_button[] = "%a-button";
-	float x = HELP_X, y = HELP_Y;
-	float space = ui_overlay_text_width(UI_FONT_MENU, TEXT_SIZE, " ");
+	struct menu_widget_look look;
+	float line, top;
+	short lines = 0;
 
-	while (*help && y + HELP_LINE <= HELP_BOTTOM + 0.5f)
+	/* (as the help widget draws it: its lines, the A button drawn in the
+	text where it has "%a-button") */
+	if (!pc_menu_widget_look(SCREENS "help", &look) || !look.font)
+		return;
+	line = menu_text_line_height(look.font);
+	top = look.y0 + look.text_y;
+	while (*help && top + (lines + 1) * line <= look.y1 + 0.5f)
 	{
-		char word[160];
-		size_t length;
-		float width;
-		boolean button = !strncmp(help, a_button, sizeof(a_button) - 1);
+		float x = look.x0 + look.text_x, y = top + lines * line;
+		size_t length = strcspn(help, "\r\n");
+		char text[256];
 
-		if (*help == '\r' || *help == '\n')
+		snprintf(text, sizeof(text), "%.*s", (int)MIN(length, sizeof(text) - 1), help);
 		{
-			while (*help == '\r' || *help == '\n')
-				help++;
-			x = HELP_X;
-			y += HELP_LINE;
-			continue;
+			char *piece = text;
+
+			while (*piece)
+			{
+				char *button = strstr(piece, a_button);
+
+				if (button)
+					*button = 0;
+				if (*piece)
+				{
+					menu_text(look.font, x, y, look.x1, y + line, 0, FALSE, look.text_color, piece);
+					x += menu_text_width(look.font, piece);
+				}
+				if (!button)
+					break;
+				x += ui_overlay_button(UI_BUTTON_A, UI_PROMPT_BUTTON_SIZE, x, y + 1.0f, 0xFFFFFFFF);
+				piece = button + sizeof(a_button) - 1;
+			}
 		}
-		length = button ? sizeof(a_button) - 1 : strcspn(help, " \r\n");
-		if (button && help[length] && help[length] != ' ')
-		{
-			/* (the A button and what follows it, "%a-button's": one word) */
-			length += strcspn(help + length, " \r\n");
-		}
-		if (button)
-			snprintf(word, sizeof(word), "%.*s", (int)(length - (sizeof(a_button) - 1)), help + sizeof(a_button) - 1);
-		else
-			snprintf(word, sizeof(word), "%.*s", (int)MIN(length, sizeof(word) - 1), help);
-		width = ui_overlay_text_width(UI_FONT_MENU, TEXT_SIZE, word) +
-			(button ? ui_overlay_button_width(UI_BUTTON_A, UI_PROMPT_BUTTON_SIZE) : 0.0f);
-		if (x > HELP_X && x + width > HELP_X + HELP_WIDTH)
-		{
-			x = HELP_X;
-			y += HELP_LINE;
-			if (y + HELP_LINE > HELP_BOTTOM + 0.5f)
-				break;
-		}
-		if (button)
-		{
-			x += ui_overlay_button(UI_BUTTON_A, UI_PROMPT_BUTTON_SIZE, x, y + 1.0f, 0xFFFFFFFF);
-		}
-		x += ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, x, y, UI_ALIGN_LEFT, COLOR_HELP, word);
 		help += length;
-		while (*help == ' ')
-		{
-			x += space;
+		if (*help == '\r')
 			help++;
-		}
+		if (*help == '\n')
+			help++;
+		lines++;
 	}
 }
 
@@ -382,6 +377,16 @@ static void prompts_render(
 	}
 }
 
+/* a page's screen of widgets, by its tag's name */
+static char const *page_screen_name(
+	short page)
+{
+	static char name[96];
+
+	snprintf(name, sizeof(name), SCREENS "%s", page_screens[page]);
+	return name;
+}
+
 static void game_setup_render(
 	void)
 {
@@ -393,11 +398,14 @@ static void game_setup_render(
 	short slot;
 
 	menu_game_setup.target_count = 0;
-	if (!menu_picture("pc\\bitmaps\\gradient", 0, -400.0f, 0.0f, 1440.0f, 0.0f, 0xFFFFFFFF))
-		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x000A2080);
-	menu_picture(setup ? "pc\\main_menu\\multiplayer_type_select\\host_setup\\header_game_setup" :
-		"pc\\main_menu\\multiplayer_type_select\\host_setup\\header_edit_game_type", 0, 35.0f, 11.0f, 0.0f, 0.0f,
-		0xFFFFFFFF);
+	if (page == NONE || !menu_screens_widget_frame(page_screen_name(page)))
+	{
+		if (!menu_picture("pc\\bitmaps\\gradient", 0, -400.0f, 0.0f, 1440.0f, 0.0f, 0xFFFFFFFF))
+			ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x000A2080);
+		menu_picture(setup ? "pc\\main_menu\\multiplayer_type_select\\host_setup\\header_game_setup" :
+			"pc\\main_menu\\multiplayer_type_select\\host_setup\\header_edit_game_type", 0, 35.0f, 11.0f, 0.0f, 0.0f,
+			0xFFFFFFFF);
+	}
 	if (page == NONE)
 		return;
 	if (!setup)
@@ -408,8 +416,15 @@ static void game_setup_render(
 
 			menu_picture_in_widget(slot == page ? "pc\\chupathingy\\host\\tab_on" : "pc\\chupathingy\\host\\tab_off", 0,
 				x, TABS_Y, x + TAB_WIDTH, TABS_Y + TAB_HEIGHT, 0xFFFFFFFF);
-			ui_overlay_text(UI_FONT_MENU_SMALL, TAB_SIZE, x + TAB_WIDTH * 0.5f, TABS_Y + TAB_TEXT_Y, UI_ALIGN_CENTER,
-				slot == page ? COLOR_TAB_ON : COLOR_TAB_OFF, tab_words[slot]);
+			{
+				struct menu_widget_look look;
+				char name[64];
+
+				/* (the tab's widget: tab_general_on, tab_general_off...) */
+				snprintf(name, sizeof(name), SCREENS "tab_%s_%s", tab_names[slot], slot == page ? "on" : "off");
+				if (pc_menu_widget_look(name, &look))
+					menu_widget_text(&look, x, TABS_Y, 0, NULL);
+			}
 			if (slot != page)
 				add_target(x, TABS_Y, x + TAB_WIDTH, TABS_Y + TAB_HEIGHT, NONE, slot, NONE);
 		}
@@ -426,33 +441,50 @@ static void game_setup_render(
 
 			if (!view.shown[slot])
 				continue;
-			menu_picture_in_widget("pc\\bitmaps\\option_bkds", lit ? 1 : 0, ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT,
-				0xFFFFFFFF);
-			ui_overlay_text(UI_FONT_MENU, menu_screens_fitted_size(UI_FONT_MENU, TEXT_SIZE, SHOWN_X - LABEL_X - 4.0f,
-				view.label[slot]), ROW_X + LABEL_X, top + LABEL_Y, UI_ALIGN_LEFT, COLOR_TEXT, view.label[slot]);
+			/* (a row as its widgets draw it: row_0's picture, label and
+			spinner, or the value shown in its place) */
+			menu_screens_row(SCREENS "row_0", ROW_X, top, lit, view.label[slot], 0,
+				view.arrows[slot] ? view.value[slot] : NULL, 0, view.arrows[slot]);
 			if (view.arrows[slot])
 			{
-				float x0 = ROW_X + SPINNER_X, y0 = top + SPINNER_Y;
-
-				menu_picture_in_widget("pc\\bitmaps\\arrow_sm_left", 0, x0 - ARROW_WIDTH, y0 + ARROW_TOP, x0,
-					y0 + ARROW_BOTTOM, 0xFFFFFFFF);
-				menu_picture_in_widget("pc\\bitmaps\\arrow_sm_right", 0, x0 + SPINNER_WIDTH + 3.0f, y0 + ARROW_TOP,
-					x0 + SPINNER_WIDTH + 3.0f + ARROW_WIDTH, y0 + ARROW_BOTTOM, 0xFFFFFFFF);
-				ui_overlay_text(UI_FONT_MENU, menu_screens_fitted_size(UI_FONT_MENU, TEXT_SIZE, SPINNER_WIDTH - 8.0f,
-					view.value[slot]), x0 + SPINNER_WIDTH * 0.5f, y0 + 1.0f, UI_ALIGN_CENTER, COLOR_VALUE,
-					view.value[slot]);
 				/* (the value's half steps it, the label's is A) */
 				add_target(ROW_X + SPINNER_X - 12.0f, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, slot, NONE, NONE);
 			}
 			else if (view.value[slot][0])
 			{
-				ui_overlay_text(UI_FONT_MENU, menu_screens_fitted_size(UI_FONT_MENU, TEXT_SIZE, SHOWN_WIDTH - 8.0f,
-					view.value[slot]), ROW_X + SHOWN_X + SHOWN_WIDTH * 0.5f, top + SHOWN_Y, UI_ALIGN_CENTER, COLOR_SHOWN,
-					view.value[slot]);
+				struct menu_widget_look look;
+				char const *shown;
+				short x, y;
+
+				if (pc_menu_widget_child(SCREENS "row_0", 2, &shown, &x, &y) && pc_menu_widget_look(shown, &look))
+					menu_widget_text(&look, ROW_X + x, top + y, 0, view.value[slot]);
 			}
 			add_target(ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, slot, NONE, NONE);
 		}
 		help_render(view.help);
+	}
+	/* (the prompts of the page's screen of widgets, where it has them) */
+	{
+		char const *const words[] = { "defaults", "back", "accept", "save", "white", "page", "edit_game_type" };
+		short const buttons[] = { _gamepad_analog_button_x, _gamepad_analog_button_b, _gamepad_analog_button_a,
+			_gamepad_analog_button_a, _gamepad_analog_button_white, _gamepad_analog_button_black, _gamepad_analog_button_y };
+		short const count = (short)(setup ? (view.cooperative ? 3 : 7) : 6);
+		char const *shown[7];
+		float places[7][4];
+		short word;
+
+		for (word = 0; word < (short)NUMBEROF(words); word++)
+			shown[word] = word < count && (setup ? word < 3 || word == 6 : word != 2) ? words[word] : NULL;
+		if (menu_screens_prompts(page_screen_name(page), shown, (short)NUMBEROF(words), places))
+		{
+			for (word = 0; word < (short)NUMBEROF(words); word++)
+			{
+				if (shown[word] && places[word][2] > places[word][0])
+					add_target(places[word][0] - 2.0f, places[word][1] - 2.0f, places[word][2] + 2.0f,
+						places[word][3] + 2.0f, NONE, NONE, buttons[word]);
+			}
+			return;
+		}
 	}
 	if (setup)
 	{

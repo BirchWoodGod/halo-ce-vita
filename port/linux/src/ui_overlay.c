@@ -146,6 +146,11 @@ struct glyph
 	int font;
 	int pixel_size;
 	unsigned int codepoint;
+	/* a tag glyph's (ui_overlay_tag_glyph): its pixels a font unit across and
+	down, and its pen's shift in quarters of a pixel (across times 4, plus
+	down); scale_y 0 for the others */
+	float scale_x, scale_y;
+	int shift;
 	/* its place in the atlas, and from the pen on the baseline (pixels) */
 	short atlas_x, atlas_y, width, height, x_offset, y_offset;
 	float advance;
@@ -227,6 +232,10 @@ static struct
 		float skew;
 		unsigned int color;
 		int offset;
+		/* a tag glyph's (ui_overlay_tag_glyph; 0 for other text): its font's
+		units a font unit, how wide, and its cell's width (x its left, y its
+		baseline) */
+		float unit_scale, unit_width, cell_width;
 	} texts[MAXIMUM_TEXTS];
 	int layer;
 	int text_count;
@@ -658,6 +667,7 @@ static float add_skewed_text(int font, float size, float x, float y, int align, 
 	overlay.texts[overlay.text_count].color = color;
 	overlay.texts[overlay.text_count].layer = overlay.layer;
 	overlay.texts[overlay.text_count].skew = skew;
+	overlay.texts[overlay.text_count].unit_scale = 0.0f;
 	overlay.texts[overlay.text_count].offset = overlay.text_used;
 	memcpy(overlay.text + overlay.text_used, text, (size_t)length + 1);
 	overlay.text_used += length + 1;
@@ -678,6 +688,39 @@ float ui_overlay_text(int font, float size, float x, float y, int align, unsigne
 		return 0.0f;
 	face = font_face(font, &size, &y);
 	return add_text(face, size, x, y, align, color, text);
+}
+
+static int utf8(unsigned int codepoint, char *out);
+
+void ui_overlay_tag_glyph(int large, unsigned int codepoint, float unit_scale, float unit_width, float cell_left,
+	float cell_width, float baseline, unsigned int color)
+{
+	char text[8];
+	int length;
+
+	if (codepoint <= ' ' || unit_scale <= 0.0f || overlay.text_count >= MAXIMUM_TEXTS ||
+		overlay.text_used + 8 > MAXIMUM_TEXT)
+	{
+		return;
+	}
+	player_fonts_check();
+	length = utf8(codepoint, text);
+	text[length] = 0;
+	overlay.texts[overlay.text_count].font = large ? POSIX_UI_FONT_MENU : POSIX_UI_FONT_MENU_SMALL;
+	overlay.texts[overlay.text_count].align = UI_ALIGN_LEFT;
+	overlay.texts[overlay.text_count].size = 0.0f;
+	overlay.texts[overlay.text_count].x = cell_left;
+	overlay.texts[overlay.text_count].y = baseline;
+	overlay.texts[overlay.text_count].color = color;
+	overlay.texts[overlay.text_count].layer = overlay.layer;
+	overlay.texts[overlay.text_count].skew = 0.0f;
+	overlay.texts[overlay.text_count].offset = overlay.text_used;
+	overlay.texts[overlay.text_count].unit_scale = unit_scale;
+	overlay.texts[overlay.text_count].unit_width = unit_width;
+	overlay.texts[overlay.text_count].cell_width = cell_width;
+	memcpy(overlay.text + overlay.text_used, text, (size_t)length + 1);
+	overlay.text_used += length + 1;
+	overlay.text_count++;
 }
 
 /* (a color's alpha times a share of it) */
@@ -1213,8 +1256,13 @@ int ui_overlay_art_load(int key, const void *texture, float draw_width, float dr
 		unsigned long data = ((const unsigned long *)texture)[1];
 
 		whole = menu_art_registered(data);
-		pixels = whole ? menu_art_pixels(data, &width, &height) :
-			xgpu_texture_rgba((const DWORD *)texture, &width, &height);
+		pixels = whole ? menu_art_pixels(data, &width, &height) : NULL;
+		/* (a texture the texture cache draws a high-res one for, a menu's
+		title: that one, the whole picture) */
+		if (!whole && (pixels = xgpu_texture_override_rgba((const DWORD *)texture, &width, &height)) != NULL)
+			whole = 1;
+		if (!pixels)
+			pixels = xgpu_texture_rgba((const DWORD *)texture, &width, &height);
 	}
 #endif
 	if (!pixels)
@@ -2177,7 +2225,19 @@ static int set_up(void)
 
 /* a glyph at a pixel size, packed into the atlas the first time (NULL: the
 atlas is full; it starts over at the next frame) */
+static struct glyph *glyph_pack(int font, int pixel_size, unsigned int codepoint, float scale_x, float scale_y,
+	int shift, int *atlas_full);
+
 static struct glyph *glyph(int font, int pixel_size, unsigned int codepoint, int *atlas_full)
+{
+	return glyph_pack(font, pixel_size, codepoint, 0.0f, 0.0f, 0, atlas_full);
+}
+
+/* a glyph at a pixel size, or (scale_y not 0) at scale_x and scale_y pixels a
+font unit with its pen shifted (shift: quarters of a pixel, across times 4
+plus down), packed into the atlas the first time */
+static struct glyph *glyph_pack(int font, int pixel_size, unsigned int codepoint, float scale_x, float scale_y,
+	int shift, int *atlas_full)
 {
 	struct glyph *entry;
 	unsigned char *bitmap;
@@ -2186,15 +2246,22 @@ static struct glyph *glyph(int font, int pixel_size, unsigned int codepoint, int
 	for (index = 0; index < overlay.glyph_count; index++)
 	{
 		entry = &overlay.glyphs[index];
-		if (entry->codepoint == codepoint && entry->pixel_size == pixel_size && entry->font == font)
+		if (entry->codepoint == codepoint && entry->pixel_size == pixel_size && entry->font == font &&
+			entry->scale_y == scale_y && entry->scale_x == scale_x && entry->shift == shift)
+		{
 			return entry;
+		}
 	}
 	if (overlay.glyph_count >= MAXIMUM_GLYPHS)
 	{
 		*atlas_full = 1;
 		return NULL;
 	}
-	bitmap = posix_ui_font_glyph(font, (float)pixel_size, codepoint, &width, &height, &x_offset, &y_offset);
+	if (scale_y > 0.0f)
+		bitmap = posix_ui_font_glyph_scaled(font, scale_x, scale_y, (float)(shift / 4) * 0.25f,
+			(float)(shift % 4) * 0.25f, codepoint, &width, &height, &x_offset, &y_offset);
+	else
+		bitmap = posix_ui_font_glyph(font, (float)pixel_size, codepoint, &width, &height, &x_offset, &y_offset);
 	if (width > 0 && height > 0)
 	{
 		if (overlay.shelf_x + width + 2 > ATLAS_SIZE)
@@ -2214,11 +2281,15 @@ static struct glyph *glyph(int font, int pixel_size, unsigned int codepoint, int
 	entry->font = font;
 	entry->pixel_size = pixel_size;
 	entry->codepoint = codepoint;
+	entry->scale_x = scale_x;
+	entry->scale_y = scale_y;
+	entry->shift = shift;
 	entry->width = (short)width;
 	entry->height = (short)height;
 	entry->x_offset = (short)x_offset;
 	entry->y_offset = (short)y_offset;
-	entry->advance = posix_ui_font_advance(font, (float)pixel_size, codepoint, 0);
+	entry->advance = scale_y > 0.0f ? posix_ui_font_advance_units(font, codepoint) * scale_x :
+		posix_ui_font_advance(font, (float)pixel_size, codepoint, 0);
 	entry->atlas_x = (short)overlay.shelf_x;
 	entry->atlas_y = (short)overlay.shelf_y;
 	if (bitmap && width > 0 && height > 0)
@@ -2273,7 +2344,51 @@ static void forget_glyphs(void)
 
 /* a text's glyphs as quads, in window pixels (scale: window pixels a layout
 pixel) */
-static void lay_out_text(int index, float scale, float origin_x, float origin_y, int *atlas_full)
+/* a tag glyph's quad (ui_overlay_tag_glyph), as text_hires.c places the
+high-res text's: the font's glyph centred in the font tag's cell, on its
+baseline, at its sub-pixel place */
+static void lay_out_tag_glyph(int index, float scale, float origin_x, float origin_y, int *atlas_full)
+{
+	const char *cursor = overlay.text + overlay.texts[index].offset;
+	unsigned int codepoint = next_codepoint(&cursor);
+	int font = overlay.texts[index].font;
+	float scale_y = overlay.texts[index].unit_scale * scale;
+	float scale_x = scale_y * overlay.texts[index].unit_width;
+	float advance = posix_ui_font_advance_units(font, codepoint) * scale_x;
+	float left = origin_x + (overlay.texts[index].x + overlay.texts[index].cell_width * 0.5f) * scale - advance * 0.5f;
+	float baseline = origin_y + overlay.texts[index].y * scale;
+	float pixel_x = floorf(left), pixel_y = floorf(baseline);
+	/* (to a quarter of a pixel across and a half down: at most eight of a
+	glyph for each size) */
+	int quarter_x = (int)floorf((left - pixel_x) * 4.0f + 0.5f);
+	int quarter_y = 2 * (int)floorf((baseline - pixel_y) * 2.0f + 0.5f);
+	struct glyph *entry;
+	struct quad *quad;
+
+	if (!codepoint || scale_y <= 0.0f)
+		return;
+	if (quarter_x > 3)
+		pixel_x += 1.0f, quarter_x = 0;
+	if (quarter_y > 3)
+		pixel_y += 1.0f, quarter_y = 0;
+	entry = glyph_pack(font, 0, codepoint, scale_x, scale_y, quarter_x * 4 + quarter_y, atlas_full);
+	if (!entry || entry->width <= 0 || (quad = new_quad()) == NULL)
+		return;
+	quad->x = pixel_x + entry->x_offset;
+	quad->y = pixel_y + entry->y_offset;
+	quad->width = entry->width;
+	quad->height = entry->height;
+	quad->top = quad->bottom = overlay.texts[index].color;
+	quad->u0 = (float)entry->atlas_x / ATLAS_SIZE;
+	quad->v0 = (float)entry->atlas_y / ATLAS_SIZE;
+	quad->u1 = (float)(entry->atlas_x + entry->width) / ATLAS_SIZE;
+	quad->v1 = (float)(entry->atlas_y + entry->height) / ATLAS_SIZE;
+	quad->radius = -1.0f; /* (in window pixels) */
+	quad->thickness = 0.0f;
+	quad->layer = overlay.texts[index].layer;
+}
+
+static void lay_out_plain_text(int index, float scale, float origin_x, float origin_y, int *atlas_full)
 {
 	const char *text = overlay.text + overlay.texts[index].offset;
 	const char *cursor = text;
@@ -2330,6 +2445,14 @@ static void lay_out_text(int index, float scale, float origin_x, float origin_y,
 		previous = codepoint;
 		previous_font = face;
 	}
+}
+
+static void lay_out_text(int index, float scale, float origin_x, float origin_y, int *atlas_full)
+{
+	if (overlay.texts[index].unit_scale > 0.0f)
+		lay_out_tag_glyph(index, scale, origin_x, origin_y, atlas_full);
+	else
+		lay_out_plain_text(index, scale, origin_x, origin_y, atlas_full);
 }
 
 static void put_vertex(struct vertex *vertex, float x, float y, float u, float v, float local_x, float local_y,

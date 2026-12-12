@@ -970,6 +970,27 @@ static GLuint texture_name_new(void)
 }
 
 #ifndef HALO_CONSOLE_NO_GUIDE
+unsigned char *xgpu_texture_override_rgba(const DWORD *resource, unsigned long *width, unsigned long *height)
+{
+	struct xgpu_texture_description description;
+	DWORD data = resource[1];
+	long asset;
+#ifdef HALO_64BIT
+	unsigned long address = (unsigned int)data | PLATFORM_CONTIGUOUS_BASE;
+#else
+	unsigned long address = (unsigned long)PLATFORM_PHYSICAL_TO_VIRTUAL(data);
+#endif
+
+	*width = *height = 0;
+	xgpu_texture_describe(resource[3], resource[4], &description);
+	if (description.cube_map || description.depth != 1 || !description.width || !description.height)
+		return NULL;
+	/* (as the texture cache finds it: xgpu_texture_upload above) */
+	asset = hud_hires_override_find(address, description.width, description.height, description.levels > 1 ?
+		xgpu_texture_level_offset(&description, 1) : xgpu_texture_face_size(&description));
+	return asset >= 0 ? hud_hires_override_pixels(asset, width, height) : NULL;
+}
+
 unsigned char *xgpu_texture_rgba(const DWORD *resource, unsigned long *width, unsigned long *height)
 {
 	return xgpu_texture_rgba_palette(resource, NULL, width, height);

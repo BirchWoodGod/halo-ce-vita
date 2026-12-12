@@ -279,21 +279,6 @@ static void prompt(
 	box[3] = PROMPT_Y + 20.0f;
 }
 
-/* text fitted to width (made smaller, never cut) */
-static void fitted_text(
-	int font,
-	float size,
-	float x,
-	float y,
-	float width,
-	int align,
-	unsigned int color,
-	char const *text)
-{
-	if (text && *text)
-		ui_overlay_text(font, menu_screens_fitted_size(font, size, width, text), x, y, align, color, text);
-}
-
 /* a label and its value: split at the tab (no tab: the label alone) */
 static void split(
 	char *text,
@@ -328,6 +313,15 @@ static unsigned int style_color(
 	}
 }
 
+/* text's width in the menus' small font, as the widgets measure it */
+static float small_width(
+	char const *text)
+{
+	float width = menu_text_width("ui\\small_ui", text);
+
+	return width > 0.0f ? width : ui_overlay_text_width(UI_FONT_MENU_SMALL, SMALL_SIZE, text);
+}
+
 /* a slot of the panel: its label (colored by style), a recent game's
 place, and its value at the right */
 static void slot_render(
@@ -338,13 +332,12 @@ static void slot_render(
 	short style)
 {
 	float y = SLOT_Y + slot * SLOT_SPACING;
-	float value_width = value[0] ? MIN(ui_overlay_text_width(UI_FONT_MENU_SMALL, SMALL_SIZE, value), 140.0f) : 0.0f;
-	float label_width = place[0] ? PLACE_X - SLOT_X - 6.0f : SLOT_WIDTH - (value_width > 0.0f ? value_width + 8.0f : 0.0f);
 
-	fitted_text(UI_FONT_MENU_SMALL, SMALL_SIZE, SLOT_X, y, label_width, UI_ALIGN_LEFT, style_color(style), label);
-	fitted_text(UI_FONT_MENU_SMALL, SMALL_SIZE, PLACE_X, y, 80.0f, UI_ALIGN_LEFT, COLOR_WHITE, place);
-	fitted_text(UI_FONT_MENU_SMALL, SMALL_SIZE, VALUE_RIGHT, y, place[0] ? VALUE_RIGHT - PLACE_X - 50.0f : 140.0f,
-		UI_ALIGN_RIGHT, COLOR_WHITE, value);
+	/* (in the slot's widgets' boxes: line_label_0, line_place_0 and
+	line_value_0) */
+	menu_text_at(TRUE, SLOT_X, y, SLOT_WIDTH, UI_ALIGN_LEFT, style_color(style), label);
+	menu_text_at(TRUE, PLACE_X, y, 80.0f, UI_ALIGN_LEFT, COLOR_WHITE, place);
+	menu_text_at(TRUE, VALUE_RIGHT, y, 140.0f, UI_ALIGN_RIGHT, COLOR_WHITE, value);
 }
 
 /* the panel's slots from slot on, filled with lines (as the widgets'
@@ -384,7 +377,7 @@ static void slots_fill(
 		if (line->style == _profile_line_tile)
 			continue;
 		split(line->text, &label, &value);
-		if (value[0] || ui_overlay_text_width(UI_FONT_MENU_SMALL, SMALL_SIZE, label) <= SLOT_WIDTH)
+		if (value[0] || small_width(label) <= SLOT_WIDTH)
 		{
 			slot_render(slot++, label, "", value, line->style);
 			continue;
@@ -403,7 +396,7 @@ static void slots_fill(
 					if (text[at] != ' ' && text[at] != 0)
 						continue;
 					snprintf(shown, sizeof(shown), "%.*s", at, text);
-					if (fit && ui_overlay_text_width(UI_FONT_MENU_SMALL, SMALL_SIZE, shown) > SLOT_WIDTH)
+					if (fit && small_width(shown) > SLOT_WIDTH)
 						break;
 					fit = at;
 				}
@@ -428,7 +421,7 @@ static void panel_render(
 	short first = 0, slot = 0, side = 0, stat = 0;
 	boolean beside, clan;
 
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, KIND_X, KIND_Y, UI_ALIGN_LEFT, COLOR_TEXT,
+	menu_text_at(FALSE, KIND_X, KIND_Y, 400.0f, UI_ALIGN_LEFT, COLOR_TEXT,
 		profile_screen_section_name(section));
 	/* the overview of a profile: the Spartan; beside it the name, handle,
 	badges and record; the recent games under them */
@@ -439,13 +432,13 @@ static void panel_render(
 		lines[1].style == _profile_line_sub;
 	if (clan)
 	{
-		fitted_text(UI_FONT_MENU, TEXT_SIZE, CLAN_X, SLOT_Y, CLAN_WIDTH, UI_ALIGN_LEFT, COLOR_WHITE, lines[0].text);
+		menu_text_at(FALSE, CLAN_X, SLOT_Y, CLAN_WIDTH, UI_ALIGN_LEFT, COLOR_WHITE, lines[0].text);
 		for (first = 1; first < count && (lines[first].style == _profile_line_sub || lines[first].style == _profile_line_badges);
 			first++)
 		{
 			if (side < SIDE_LINES)
 			{
-				fitted_text(UI_FONT_MENU_SMALL, SMALL_SIZE, CLAN_X, 142.0f + side * 17.0f, CLAN_WIDTH, UI_ALIGN_LEFT,
+				menu_text_at(TRUE, CLAN_X, 142.0f + side * 17.0f, CLAN_WIDTH, UI_ALIGN_LEFT,
 					side ? COLOR_WHITE : COLOR_TEXT, lines[first].text);
 				side++;
 			}
@@ -465,7 +458,7 @@ static void panel_render(
 			menu_picture_in_widget("ui\\shell\\bitmaps\\colors_sm", (short)PIN(active.primary_color_index, 0, COLOR_COUNT - 1),
 				SPARTAN_X, SPARTAN_Y, SPARTAN_X + 112.0f, SPARTAN_Y + 136.0f, COLOR_WHITE);
 		}
-		fitted_text(UI_FONT_MENU, TEXT_SIZE, BESIDE_X, 124.0f, BESIDE_WIDTH, UI_ALIGN_LEFT, COLOR_WHITE, lines[0].text);
+		menu_text_at(FALSE, BESIDE_X, 124.0f, BESIDE_WIDTH, UI_ALIGN_LEFT, COLOR_WHITE, lines[0].text);
 		for (first = 1; first < count && (lines[first].style == _profile_line_sub || lines[first].style == _profile_line_badges ||
 			lines[first].style == _profile_line_tile); first++)
 		{
@@ -477,14 +470,14 @@ static void panel_render(
 				if (stat >= STATS)
 					continue;
 				split(lines[first].text, &label, &value);
-				fitted_text(UI_FONT_MENU_SMALL, SMALL_SIZE, BESIDE_X, y, 100.0f, UI_ALIGN_LEFT, COLOR_TEXT, label);
-				fitted_text(UI_FONT_MENU_SMALL, SMALL_SIZE, BESIDE_X + BESIDE_WIDTH, y, 80.0f, UI_ALIGN_RIGHT, COLOR_WHITE,
+				menu_text_at(TRUE, BESIDE_X, y, 100.0f, UI_ALIGN_LEFT, COLOR_TEXT, label);
+				menu_text_at(TRUE, BESIDE_X + BESIDE_WIDTH, y, 80.0f, UI_ALIGN_RIGHT, COLOR_WHITE,
 					value);
 				stat++;
 			}
 			else if (side < SIDE_LINES)
 			{
-				fitted_text(UI_FONT_MENU_SMALL, SMALL_SIZE, BESIDE_X, 150.0f + side * 17.0f, BESIDE_WIDTH, UI_ALIGN_LEFT,
+				menu_text_at(TRUE, BESIDE_X, 150.0f + side * 17.0f, BESIDE_WIDTH, UI_ALIGN_LEFT,
 					COLOR_TEXT, lines[first].text);
 				side++;
 			}
@@ -493,6 +486,8 @@ static void panel_render(
 	}
 	slots_fill(slot, lines + first, (short)(count - first));
 }
+
+extern struct menu_screen_class const menu_delta_profile_screen;
 
 static void delta_render(
 	void)
@@ -509,16 +504,32 @@ static void delta_render(
 
 		menu_picture_in_widget(section ? "pc\\bitmaps\\list_item_bkd" : "pc\\bitmaps\\list_item_bkd_top", lit ? 1 : 0,
 			ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, COLOR_WHITE);
-		fitted_text(UI_FONT_MENU, TEXT_SIZE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, ROW_WIDTH - ROW_TEXT_X - 4.0f,
+		if (lit)
+			menu_screens_focus_plasma(ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT);
+		menu_text_at(FALSE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, ROW_WIDTH - ROW_TEXT_X - 4.0f,
 			UI_ALIGN_LEFT, profile_screen_section_open(section) ? COLOR_TEXT : COLOR_GREYED,
 			profile_screen_section_name(section));
 	}
 	menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + 320.0f, PANEL_Y + 362.0f, COLOR_WHITE);
-	ui_overlay_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f, 8.0f, 0x2E8BFF1C, (unsigned int)system_milliseconds());
+	ui_overlay_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f, 8.0f, 0xFFFFFF08, (unsigned int)system_milliseconds());
 	panel_render();
-	prompt(UI_BUTTON_Y, "REFRESH", 18.0f, menu_delta.refresh);
-	prompt(UI_BUTTON_B, "BACK", 335.0f, menu_delta.back);
-	prompt(UI_BUTTON_A, "SELECT", 473.0f, menu_delta.select);
+	{
+		char const *const words[3] = { "refresh", "back", "select" };
+		float places[3][4];
+
+		if (menu_screens_prompts(menu_delta_profile_screen.tag_name, words, 3, places))
+		{
+			memcpy(menu_delta.refresh, places[0], sizeof(places[0]));
+			memcpy(menu_delta.back, places[1], sizeof(places[1]));
+			memcpy(menu_delta.select, places[2], sizeof(places[2]));
+		}
+		else
+		{
+			prompt(UI_BUTTON_Y, "REFRESH", 18.0f, menu_delta.refresh);
+			prompt(UI_BUTTON_B, "BACK", 335.0f, menu_delta.back);
+			prompt(UI_BUTTON_A, "SELECT", 473.0f, menu_delta.select);
+		}
+	}
 	/* (a dialog of profile_screen.c's over the screen: it was drawn before
 	the overlay's screens, so once more over this one) */
 	if (profile_screen_active())
