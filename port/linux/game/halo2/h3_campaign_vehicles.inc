@@ -77,6 +77,7 @@ struct h3sv_giant_state
 	long buckle_since;
 	float buckle;                   /* (0 standing .. 1 down) */
 	float buckle_at_death;
+	boolean leg_broken_ever;        /* (a leg has broken: the walker's deck assist after 15 s by it) */
 	float damage_total;
 };
 
@@ -2658,7 +2659,7 @@ static boolean dropship_entry_reached(real_point3d const *feet, real_point3d con
 
 static void dropship_board_update(void)
 {
-	static long held;
+	static long held, held_since = NONE, last_action;
 	static int on = -1, any = -1;
 	long player = local_player_get_player_index(0);
 	long unit = player != NONE ? player_get(player)->unit_index : NONE;
@@ -2687,7 +2688,7 @@ static void dropship_board_update(void)
 	}
 	if (!on || !object || TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.parent_object_index != NONE)
 	{
-		held = 0;
+		held = 0, held_since = NONE;
 		return;
 	}
 	object_get_origin(unit, &here);
@@ -2704,14 +2705,20 @@ static void dropship_board_update(void)
 			dropship_aboard_end("he left its seat");
 	}
 	/* (spec DV-4/DV-8: the action button (RB) held - the seat is entered 12-13 updates after it went down) */
+	/* (the unit's action bit is set on the update the button goes down, not while it is held (t18-010: in reach of the bay,
+	the Pelican at rest, the button held 1.5 s every 4 s, no board): a hold is the button gone down and seen again within 45
+	updates; the seat is taken 12 updates into it. The camp9 audit L-1: every update from then on) */
 	action = (((struct unit_datum *)object)->unit.control_flags & FLAG(_unit_control_action_bit)) != 0;
-	if (!action)
+	if (action)
 	{
-		held = 0;
-		return;
+		if (held_since == NONE)
+			held_since = h3s.clock;
+		last_action = h3s.clock;
 	}
-	/* (the camp9 audit L-1: every update once held 12 - a hold begun out of reach boards when he comes in reach) */
-	if (++held < (any ? 1 : 12) || (any && held > 1))
+	else if (held_since != NONE && h3s.clock - last_action > 45)
+		held_since = NONE;
+	held = held_since == NONE ? 0 : h3s.clock - held_since + 1;
+	if (!held || held < (any ? 1 : 12) || (any && held > 1))
 		return;
 	for (i = 0; i < h3sv.vehicle_count && dropship_aboard == NONE; i++)
 	{
@@ -2855,9 +2862,10 @@ static boolean giant_player_on(struct h3sv_vehicle const *v, real_point3d const 
 	{
 		float dx = here->x - v->position[0], dy = here->y - v->position[1];
 
-		float base = v->position[2] - 6.0f * v->gs.buckle;
+		float deck = v->position[2] + 8.1f - 6.0f * v->gs.buckle;
 
-		if (dx * dx + dy * dy < 14.0f * 14.0f && here->z > base + 4.0f - 2.0f * v->gs.buckle && here->z < base + 14.0f)
+		/* (within 1.5 under its deck's height or over it: kneeling, the ground beside it is not its deck - q-040) */
+		if (dx * dx + dy * dy < 14.0f * 14.0f && here->z > deck - 1.5f && here->z < deck + 6.0f)
 			return TRUE;
 	}
 	if (getenv("HALO_H3_GIANT_ON_LOG") && h3s.clock % 30 == 0)
@@ -3052,6 +3060,7 @@ static void giant_hit(struct h3sv_vehicle *v, long g, long t, float damage, bool
 	{
 	case H3SV_PART_LEG:
 		v->gs.part_broken_at[section] = h3s.clock ? h3s.clock : 1;
+		v->gs.leg_broken_ever = TRUE;
 		v->flying = FALSE;
 		if (v->gs.buckle_phase == 0 || v->gs.buckle_phase == 3)
 			v->gs.buckle_phase = 1, v->gs.buckle_since = h3s.clock - (long)(v->gs.buckle * 225.0f);
@@ -3471,7 +3480,12 @@ static void giants_update(void)
 						float scale;
 
 						if ((t = giant_shot_target(v, end, 0.0f, &scale)) == NONE)
+						{
+							if (getenv("HALO_H3_GIANT_TRACE_LOG") && h3s.clock % 15 == 0)
+								run_event("giant", "a traced round ends at %.1f %.1f %.1f: no part (%.1f from its middle)", end[0], end[1], end[2],
+									sqrtf((end[0] - v->position[0]) * (end[0] - v->position[0]) + (end[1] - v->position[1]) * (end[1] - v->position[1])));
 							continue;
+						}
 						giant_hit(v, g, t, (float)n * giant_shot_damage(projectile, FALSE), FALSE);
 						break;
 					}
