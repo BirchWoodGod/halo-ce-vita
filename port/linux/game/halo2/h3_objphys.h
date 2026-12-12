@@ -30,7 +30,11 @@ enum
 	/* (a round prop - a barrel, a drum, a cone, a tyre: its box kept for the queries, its contact points two rings about
 	box axis cylinder_axis, radius r0 at its - end and r1 at its + end, so it can roll) */
 	H3_OBJPHYS_SHAPE_CYLINDER,
+	/* (a list of up to three rotated boxes - a barrel, a drum: PO answers Q-OP-7 -: its contact points every box's
+	corners, its box (the queries) the bounding box of them all) */
+	H3_OBJPHYS_SHAPE_MULTIBOX,
 };
+enum { H3_OBJPHYS_BOXES_MOST = 3 };
 
 /* one crate kind as the maker read it (object space: the made scenery's
 origin and axes, world units, the tag's mass units) */
@@ -52,6 +56,8 @@ struct h3_objphys_kind_data
 	float box_centre[3], box_axes[9], half[3];
 	/* a sphere (a = b) or capsule: its two end centres and radius */
 	float a[3], b[3], radius;
+	int box_count;
+	float boxes_centre[H3_OBJPHYS_BOXES_MOST][3], boxes_axes[H3_OBJPHYS_BOXES_MOST][9], boxes_half[H3_OBJPHYS_BOXES_MOST][3];
 	int cylinder_axis;			/* (H3_OBJPHYS_SHAPE_CYLINDER: the box axis it is round about, 0..2) */
 	float r0, r1;
 	int pathfinding_free;		/* (logs) */
@@ -61,6 +67,8 @@ struct h3_objphys_kind_data
 first unused words (struct _object_definition's unused1, at 0xB0) hold this
 and then the kind's number */
 #define H3_OBJPHYS_TAG_MAGIC 0x68336F70UL /* 'h3op' */
+/* (a crate-block object that does not move - a Forge block, a marker -: blasts pass it, PO-4b) */
+#define H3_OBJPHYS_TAG_FIXED_MAGIC 0x68336678UL /* 'h3fx' */
 #define H3_OBJPHYS_TAG_MARK_OFFSET 0xB0
 
 /* (h3_level.c's props_find) a level (its map's name) being made: the kinds
@@ -69,6 +77,8 @@ void h3_objphys_kinds_clear(char const *level);
 /* (h3_level.c's objects_write) a crate kind made as a scenery tag: its
 number (the same for the same Halo 3 object again), -1 none */
 int h3_objphys_kind_add(struct h3_objphys_kind_data const *kind);
+/* (h3_level.c) a global material's friction by its name (PO-8a; an unlisted one 0.85, INFERRED) */
+float h3_objphys_material_friction(char const *material);
 /* (h3_level.c) whether the maker reads the crates' physics (the switch) */
 int h3_objphys_wanted(void);
 

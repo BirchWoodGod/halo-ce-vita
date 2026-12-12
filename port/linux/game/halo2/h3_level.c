@@ -11292,6 +11292,29 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		if (shader == NONE)
 			shader = 0;
 		region_reference(r, field + 20 * i, build->shaders[shader].group, ids->first_shader + ((unsigned long)shader << 16) + shader);
+		/* (object physics round 1b: the material's friction for the crates - its global material's, physics-objects.md
+		PO-8a: the collision material's global material index at 0x10 into matg's global materials (0x464, 0x170 each, the
+		name first, h3_weapons.c) - in the made collision material's pad word, 0x8000 + thousandths; HALO_H3_OBJPHYS on only) */
+		if (i < count && h3_objphys_wanted())
+		{
+			short global = (short)h3_cache_read16(cache, elements + H3_COLLISION_MATERIAL_SIZE * i + 0x10);
+			long matg = h3_cache_find_tag(cache, 'matg', NULL), materials = 0;
+			unsigned long materials_at = 0;
+			struct h3_cache_tag mt;
+			char const *material = NULL;
+			float friction;
+
+			if (global >= 0 && matg != NONE && h3_cache_tag_get(cache, matg, &mt) && mt.address &&
+				h3_cache_block(cache, mt.address + 0x464, 0x170, &materials, &materials_at) && global < materials)
+			{
+				material = h3_cache_string(cache, h3_cache_read32(cache, materials_at + 0x170 * (unsigned long)global));
+			}
+			friction = h3_objphys_material_friction(material);
+			write16(region_at(r, field + 20 * i + 16), (unsigned short)(0x8000u | (unsigned)(friction * 1000.0f + 0.5f)));
+			if (getenv("HALO_H3_OBJPHYS_DUMP") && atoi(getenv("HALO_H3_OBJPHYS_DUMP")))
+				platform_log("h3 objphys: collision material %ld: global material %d %s, friction %.2f", i, (int)global,
+					material ? material : "(none)", friction);
+		}
 	}
 
 	/* the collision BSP */
@@ -23869,6 +23892,8 @@ model_nodes_done:
 				write32(region_at(tags, root + H3_OBJPHYS_TAG_MARK_OFFSET), H3_OBJPHYS_TAG_MAGIC);
 				write32(region_at(tags, root + H3_OBJPHYS_TAG_MARK_OFFSET + 4), (unsigned long)kind);
 			}
+			else if (h3_objphys_wanted())
+				write32(region_at(tags, root + H3_OBJPHYS_TAG_MARK_OFFSET), H3_OBJPHYS_TAG_FIXED_MAGIC);
 		}
 		if (key->prop != NONE && build->props[key->prop].equipment_kind)
 		{

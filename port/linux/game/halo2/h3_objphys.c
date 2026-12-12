@@ -71,6 +71,7 @@ Tests only: "@equip gp op ..." (h3_objphys_test_command, below).
 #include "units/biped_definitions.h"
 #include "units/vehicles.h"
 #include "scenario/scenario.h"
+#include "structures/structure_bsp_definitions.h"
 #include "mcc_skulls.h"
 #include "h3_objphys.h"
 
@@ -93,8 +94,8 @@ enum
 {
 	OP_KINDS_MOST = 256,
 	OP_AWAKE_MOST = 96,
-	OP_POINTS_MOST = 28,
-	OP_CONTACTS_MOST = 28,
+	OP_POINTS_MOST = 32,
+	OP_CONTACTS_MOST = 32,
 	OP_ITERATIONS = 10,
 	OP_STILL_TICKS = 10,          /* PO-16: at rest ~10 updates -> asleep */
 	OP_AWAKE_TICKS_MOST = 30 * 30, /* (a safety: asleep after 30 s awake) */
@@ -107,9 +108,9 @@ enum
 #define OP_REST_SPEED 0.05f        /* PO-8: at rest below these */
 #define OP_REST_SPIN 0.1f
 #define OP_AIM_ABOVE 0.25f         /* PO-4: aimed 0.25 wu above the bounding centre */
-#define OP_SPIN_SHARE 0.25f
-#define OP_LEVEL_FRICTION 0.4f     /* (the level's own friction for the combine; INFERRED, Q-OP-8) */
-#define OP_HOLD_SHARE 2.0f         /* (friction bounded by twice the impulse that holds the crate up an update; INFERRED) */        /* (op_push_at: the share of a push's turning given; INFERRED) */
+#define OP_SPIN_CAP_MASS 150.0f    /* (op_push_at: heavier bodies' spin capped; INFERRED threshold, PO-4a) */
+#define OP_SPIN_PER_PUSH 2.0f      /* (rad/s per wu/s of push, PO-4a) */
+        /* (op_push_at: the share of a push's turning given; INFERRED) */
 
 /* ---------- switches */
 
@@ -199,6 +200,44 @@ static boolean op_crates_on(void)
 	return op_on() && !op_networked();
 }
 
+/* PO-8a: a level surface's friction is its global material's: beach 0.85, sand 0.80, concrete 0.85, stone 0.85, thick
+metal 0.80, thin metal 0.85, glass and electronics 0.60, snow 0.75, ice 0.05; any other 0.85 (INFERRED: the common value) */
+float h3_objphys_material_friction(char const *material)
+{
+	static struct { char const *name; float friction; } const materials[] =
+	{
+		{ "ice", 0.05f }, { "glass", 0.60f }, { "elec", 0.60f }, { "snow", 0.75f }, { "beach", 0.85f }, { "sand", 0.80f },
+		{ "concrete", 0.85f }, { "stone", 0.85f }, { "thick", 0.80f }, { "thin", 0.85f },
+	};
+	size_t k;
+
+	for (k = 0; material && k < sizeof(materials) / sizeof(materials[0]); k++)
+	{
+		if (strstr(material, materials[k].name))
+			return materials[k].friction;
+	}
+	return 0.85f;
+}
+
+/* the friction of a contact's surface: the level's material (the maker's mark on the structure's collision material),
+another crate's own, any other object 0.85 (INFERRED) */
+static real op_surface_friction(struct collision_result const *hit)
+{
+	if (hit->type == _collision_result_structure && hit->material_index >= 0)
+	{
+		struct structure_bsp *bsp = global_structure_bsp_get();
+
+		if (bsp && hit->material_index < bsp->collision_materials.count)
+		{
+			word mark = TAG_BLOCK_GET_ELEMENT(&bsp->collision_materials, hit->material_index, struct structure_collision_material)->pad;
+
+			if (mark & 0x8000)
+				return (real)(mark & 0x7FFF) / 1000.0f;
+		}
+	}
+	return 0.85f;
+}
+
 /* ---------- kinds (the maker's) */
 
 static struct h3_objphys_kind_data op_kinds[OP_KINDS_MOST];
@@ -235,7 +274,7 @@ int h3_objphys_kind_add(struct h3_objphys_kind_data const *kind)
 		int c;
 		real m = made->mass, x, y, z;
 
-		if (made->shape == H3_OBJPHYS_SHAPE_BOX || made->shape == H3_OBJPHYS_SHAPE_CYLINDER)
+		if (made->shape != H3_OBJPHYS_SHAPE_SPHERE && made->shape != H3_OBJPHYS_SHAPE_CAPSULE)
 			x = 2.0f * made->half[0], y = 2.0f * made->half[1], z = 2.0f * made->half[2];
 		else
 		{
@@ -472,7 +511,27 @@ static int op_points(struct object_datum const *object, struct h3_objphys_kind_d
 	real origin[3] = { object->object.position.x, object->object.position.y, object->object.position.z };
 	int n = 0, k, c;
 
-	if (kind->shape == H3_OBJPHYS_SHAPE_CYLINDER)
+	if (kind->shape == H3_OBJPHYS_SHAPE_MULTIBOX)
+	{
+		int b;
+
+		for (b = 0; b < kind->box_count && b < H3_OBJPHYS_BOXES_MOST; b++)
+		{
+			for (k = 0; k < 8 && n < OP_POINTS_MOST; k++)
+			{
+				real o[3], x = k & 1 ? kind->boxes_half[b][0] : -kind->boxes_half[b][0], y = k & 2 ? kind->boxes_half[b][1] : -kind->boxes_half[b][1];
+				real z = k & 4 ? kind->boxes_half[b][2] : -kind->boxes_half[b][2];
+
+				for (c = 0; c < 3; c++)
+					o[c] = s * (kind->boxes_centre[b][c] + kind->boxes_axes[b][c] * x + kind->boxes_axes[b][3 + c] * y + kind->boxes_axes[b][6 + c] * z);
+				op_to_world(r, o, points[n]);
+				for (c = 0; c < 3; c++)
+					points[n][c] += origin[c];
+				n++;
+			}
+		}
+	}
+	else if (kind->shape == H3_OBJPHYS_SHAPE_CYLINDER)
 	{
 		/* (two rings of 8 about the axis: it rolls on them) */
 		int ax = kind->cylinder_axis, u = (ax + 1) % 3, w = (ax + 2) % 3;
@@ -626,13 +685,24 @@ static void op_push_at(long object_index, short kind, real const dv[3], real con
 		body->v[k] += dv[k];
 		arm[k] = at ? at[k] - c[k] : 0.0f;
 	}
-	/* (L = r x (m dv); dw = I^-1 L - a quarter of it: the whole of it spins crate_packing at 24 rad/s and the ground trips
-	it into a hop, where PO-4 measured 4-8 rad/s on crates and drums right after a frag and a slide with no hop; INFERRED,
-	questions.md Q-OP-1) */
+	/* (PO-4a: the push at the aim point with the tag's inertia - L = r x (m dv), dw = I^-1 L - crate_packing tumbles and
+	hops at ~21 rad/s as retail's; for heavier bodies the spin capped at 2 rad/s per wu/s of push (the spec's
+	recommendation, INFERRED; "over 100 mass" read as over OP_SPIN_CAP_MASS so crate_packing's 104-mass body, measured
+	uncapped, keeps its tumble)) */
 	v_cross(arm, dv, torque);
 	for (k = 0; k < 3; k++)
-		torque[k] *= d->mass * OP_SPIN_SHARE;
+		torque[k] *= d->mass;
 	op_inverse_inertia(d, r9, torque, dw);
+	if (d->mass > OP_SPIN_CAP_MASS)
+	{
+		real most = OP_SPIN_PER_PUSH * v_length(dv), spin = v_length(dw);
+
+		if (spin > most && spin > 0.0f)
+		{
+			for (k = 0; k < 3; k++)
+				dw[k] *= most / spin;
+		}
+	}
 	for (k = 0; k < 3; k++)
 		body->w[k] += dw[k];
 	body->still_ticks = 0;
@@ -651,7 +721,7 @@ static boolean op_line_hits(struct object_datum const *object, struct h3_objphys
 	int c;
 
 	op_frame(object, r9);
-	if (d->shape == H3_OBJPHYS_SHAPE_BOX || d->shape == H3_OBJPHYS_SHAPE_CYLINDER)
+	if (d->shape == H3_OBJPHYS_SHAPE_BOX || d->shape == H3_OBJPHYS_SHAPE_CYLINDER || d->shape == H3_OBJPHYS_SHAPE_MULTIBOX)
 	{
 		/* (slabs, in the box's frame) */
 		real po[3], dob[3], pb[3], db[3], lo = -1e9f, hi = 1e9f, rel[3];
@@ -748,7 +818,7 @@ static real op_surface_distance(struct object_datum const *object, struct h3_obj
 	op_to_object(r9, rel, po);
 	for (c = 0; c < 3; c++)
 		po[c] /= s;
-	if (d->shape == H3_OBJPHYS_SHAPE_BOX || d->shape == H3_OBJPHYS_SHAPE_CYLINDER)
+	if (d->shape == H3_OBJPHYS_SHAPE_BOX || d->shape == H3_OBJPHYS_SHAPE_CYLINDER || d->shape == H3_OBJPHYS_SHAPE_MULTIBOX)
 	{
 		real pb[3], out = 0.0f;
 
@@ -793,7 +863,7 @@ static void op_nearest_point(struct object_datum const *object, struct h3_objphy
 	op_to_object(r9, rel, po);
 	for (c = 0; c < 3; c++)
 		po[c] /= s;
-	if (d->shape == H3_OBJPHYS_SHAPE_BOX || d->shape == H3_OBJPHYS_SHAPE_CYLINDER)
+	if (d->shape == H3_OBJPHYS_SHAPE_BOX || d->shape == H3_OBJPHYS_SHAPE_CYLINDER || d->shape == H3_OBJPHYS_SHAPE_MULTIBOX)
 	{
 		real pb[3];
 
@@ -848,6 +918,41 @@ static void op_aim(struct object_datum const *object, struct h3_objphys_kind_dat
 	aim[0] += object->object.position.x;
 	aim[1] += object->object.position.y;
 	aim[2] += object->object.position.z + OP_AIM_ABOVE;
+}
+
+/* (PO-4b/PO-4c) whether the level stops a blast along line: the structure, and scenery that is the level's (its instanced
+geometry, fixed scenery); a crate, a Forge block or other crate-block object, a machine, a vehicle are passed through (the
+line is tested again past them, at most 4 times) */
+static boolean op_level_between(real_point3d const *from, real_vector3d const *line, long ignore, struct collision_result *hit)
+{
+	real_point3d start = *from;
+	real_vector3d rest = *line;
+	long skip = ignore;
+	int tries;
+
+	for (tries = 0; tries < 4; tries++)
+	{
+		struct object_datum *object;
+		unsigned long const *words;
+
+		if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+			FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit),
+			&start, &rest, skip, hit) || hit->t >= 0.98f)
+		{
+			return FALSE;
+		}
+		if (hit->type != _collision_result_object || !(object = object_try_and_get(hit->object_index)))
+			return TRUE;
+		words = (unsigned long const *)object_definition_get(object->definition_index)->object.unused1;
+		if (words[0] != H3_OBJPHYS_TAG_MAGIC && words[0] != H3_OBJPHYS_TAG_FIXED_MAGIC)
+			return TRUE;
+		/* (past it) */
+		start = hit->point;
+		start.x += rest.i * 0.01f, start.y += rest.j * 0.01f, start.z += rest.k * 0.01f;
+		scale_vector3d(&rest, MAX(0.0f, 1.0f - hit->t - 0.01f), &rest);
+		skip = hit->object_index;
+	}
+	return FALSE;
 }
 
 /* ---------- the area of effect (damage.c, after it has damaged what is in reach) */
@@ -911,9 +1016,10 @@ void h3_objphys_area(struct damage_data const *damage)
 				at[c] = aim[c];
 			along = 0.0f;
 		}
-		/* (PO-4 obstruction: the level, fixed scenery, a machine or another crate between the blast and the body's nearest
-		point (its centre from inside) shuts it off - the ground under a blast at the crate's foot among them (audit L-2 and
-		the blocking ray: from the blast to the nearest point, INFERRED reading of PO-4, Q-OP-9)) */
+		/* (PO-4 obstruction: only the level between the blast and the body's nearest point (its centre from inside) shuts it
+		off - not Forge pieces, not other crates (PO-4b/PO-4c; scenery and machines treated alike); a blast centred in the
+		ground pushes nothing (PO-4d: the line from it meets the ground's back face). The nearest-point line is PO-4c2's
+		stand-in) */
 		{
 			real nearest[3];
 
@@ -924,9 +1030,7 @@ void h3_objphys_area(struct damage_data const *damage)
 				op_nearest_point(object, d, e, nearest);
 			line.i = nearest[0] - e[0], line.j = nearest[1] - e[1], line.k = nearest[2] - e[2];
 		}
-		if (gap > 0.02f && collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
-			FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
-			FLAG(_collision_test_objects_machines_bit), &damage->epicenter, &line, objects[k], &hit) && hit.t < 0.98f)
+		if (gap > 0.02f && op_level_between(&damage->epicenter, &line, objects[k], &hit))
 		{
 			if (op_log() || op.trace == objects[k] || op.trace_all)
 				platform_log("h3 objphys %ld: %08lx %s: %s shut off by %s (%.2f of the way to %.3f %.3f %.3f)", (long)game_time_get(),
@@ -940,6 +1044,36 @@ void h3_objphys_area(struct damage_data const *damage)
 			dv[c] = dir[c] * acceleration * d->acceleration_scale;
 		op_push_at(objects[k], kind, dv, at, tag_get_name(damage->definition_index));
 	}
+}
+
+/* Q-OP-10's answer: the objective items - the flag and the bomb land dead and take no push; the oddball bounces and rolls
+(the engine's own landing) and takes the full push. 0 neither, 1 flag/bomb, 2 oddball */
+static int op_objective(long definition_index)
+{
+	char const *name = tag_get_name(definition_index);
+
+	if (!name)
+		return 0;
+	if (strstr(name, "ball"))
+		return 2;
+	if (strstr(name, "flag") || strstr(name, "bomb"))
+		return 1;
+	return 0;
+}
+
+/* PO-8b: an item's own friction (its physics model's shapes': equipment 0.95, the energy sword 0.20, the SMG 0.85; other
+weapons 0.80 - by name, INFERRED for the unlisted) */
+static real op_item_friction(struct object_datum const *item)
+{
+	char const *name = tag_get_name(item->definition_index);
+
+	if (item->object.type == _object_type_equipment)
+		return 0.95f;
+	if (name && strstr(name, "sword"))
+		return 0.20f;
+	if (name && strstr(name, "smg"))
+		return 0.85f;
+	return 0.80f;
 }
 
 /* PO-11's item acceleration scales (the Halo 3 tags', by the made weapon's or equipment's name: the made tags carry the
@@ -1059,11 +1193,10 @@ boolean h3_objphys_damage(long object_index, struct damage_data const *damage, u
 		}
 		else
 		{
-			/* (audit M-7: along the ground - a corpse is a one-point body here; aimed up as a crate it flew twice as far as
-			retail's ragdoll origin) */
-			dir.k = 0.0f;
+			/* (Q-OP-11's answer: a corpse's origin can lift - the full push along the line from the blast to its aim point,
+			its upward part kept) */
 			if (normalize3d(&dir) <= 0.0f)
-				dir.i = 1.0f, dir.j = dir.k = 0.0f;
+				dir.i = dir.j = 0.0f, dir.k = 1.0f;
 			scale_vector3d(&dir, scale * a / TICKS_PER_SECOND, acceleration);
 		}
 		if (op_log() || op.trace == object_index || op.trace_all)
@@ -1077,8 +1210,10 @@ boolean h3_objphys_damage(long object_index, struct damage_data const *damage, u
 	if ((object->object.type == _object_type_weapon || object->object.type == _object_type_equipment) && area &&
 		object->object.parent_object_index == NONE && op_part(ITEMS))
 	{
-		/* PO-11: a blast pushes an item on the ground by the full rule, along the ground - no lift */
-		real scale = op_item_scale(object->definition_index, object_definition_get(object->definition_index)->object.acceleration_scale);
+		/* PO-11: a blast pushes an item on the ground by the full rule, along the ground - no lift; the flag and the bomb not
+		at all (scale 0, Q-OP-10) */
+		real scale = op_objective(object->definition_index) == 1 ? 0.0f :
+			op_item_scale(object->definition_index, object_definition_get(object->definition_index)->object.acceleration_scale);
 		real_vector3d dir;
 		real h;
 
@@ -1320,6 +1455,7 @@ struct op_contact
 	real gap;       /* the point's distance to the surface (negative: into it) */
 	real normal_impulse, tangent_impulse[3];
 	real friction, friction_most;  /* (its friction coefficient, and the most normal impulse friction may use) */
+	real surface_friction;          /* (the surface's own: the level's material, else 0.85) */
 	long other;     /* another crate met, NONE none */
 	short other_kind;
 };
@@ -1420,6 +1556,7 @@ static void op_step(struct op_body *body)
 			contact->tangent_impulse[0] = contact->tangent_impulse[1] = contact->tangent_impulse[2] = 0.0f;
 			contact->other = NONE;
 			contact->other_kind = NONE;
+			contact->surface_friction = op_surface_friction(&hit);
 			if (hit.type == _collision_result_object)
 			{
 				short other_kind = op_object_kind(hit.object_index, NULL);
@@ -1448,9 +1585,8 @@ static void op_step(struct op_body *body)
 			return;
 		}
 	}
-	/* (each contact's friction: the crate's and the surface's combined (INFERRED, questions.md Q-OP-8: sqrt of the two,
-	the level's own OP_LEVEL_FRICTION), against no more normal impulse than holding the crate up takes - a landing's
-	impulse stops the fall, it does not brake the slide as well (audit, distances)) */
+	/* (each contact's friction: the geometric mean of the crate's and the surface's - the level's material, another
+	crate's own (PO-8a/PO-8b) - against the contact's whole normal impulse: a landing brakes the slide too (PO-8d)) */
 	{
 		int floors = 0;
 
@@ -1458,11 +1594,10 @@ static void op_step(struct op_body *body)
 			floors += contacts[i].n[2] > 0.5f;
 		for (i = 0; i < contact_count; i++)
 		{
-			real other = contacts[i].other != NONE ? op_kinds[contacts[i].other_kind].friction : OP_LEVEL_FRICTION;
+			real other = contacts[i].other != NONE ? op_kinds[contacts[i].other_kind].friction : contacts[i].surface_friction;
 
 			contacts[i].friction = sqrtf(MAX(0.0f, d->friction * other));
-			contacts[i].friction_most = contacts[i].n[2] > 0.5f ?
-				OP_HOLD_SHARE * d->mass * OP_GRAVITY * OP_DT * contacts[i].n[2] / (real)MAX(1, floors) : 1e30f;
+			contacts[i].friction_most = 1e30f;
 		}
 	}
 	/* (sequential impulses: no rebound (PO-7), Coulomb friction with the crate's own friction (PO-8); a contact ahead of the
@@ -1731,11 +1866,11 @@ taken away first: a drop lands dead). TRUE: it slides on (position and velocity 
 boolean h3_objphys_item_slide(long item_index, struct collision_result const *collision, real_vector3d *velocity, real_point3d *position)
 {
 	struct object_datum *item = object_try_and_get(item_index);
-	real into, tangent[3], speed, loss = 5.8f / (TICKS_PER_SECOND * TICKS_PER_SECOND), rest;
-	int c;
+	real into, tangent[3], speed, loss, rest;
+	int c, objective;
 
 	if (!item || (item->object.type != _object_type_weapon && item->object.type != _object_type_equipment) ||
-		collision->plane.n.k <= 0.7071f || !op_on() || !op_part(ITEMS))
+		collision->plane.n.k <= 0.7071f || !op_on() || !op_part(ITEMS) || (objective = op_objective(item->definition_index)) == 2)
 	{
 		return FALSE;
 	}
@@ -1749,7 +1884,10 @@ boolean h3_objphys_item_slide(long item_index, struct collision_result const *co
 	tangent[1] = velocity->j - collision->plane.n.j * into;
 	tangent[2] = velocity->k - collision->plane.n.k * into;
 	speed = v_length(tangent);
-	if (speed <= loss * 2.0f)
+	/* (PO-8b: an update's loss 0.75 x sqrt(item x surface friction) x g, plus 8.5 % of the speed; the flag and bomb stop) */
+	loss = 0.75f * sqrtf(op_item_friction(item) * op_surface_friction(collision)) * OP_GRAVITY / (TICKS_PER_SECOND * TICKS_PER_SECOND) +
+		0.085f * speed;
+	if (objective == 1 || speed <= loss * 1.5f)
 	{
 		/* (at rest: the engine's own rest, nothing into the floor) */
 		velocity->i = tangent[0], velocity->j = tangent[1], velocity->k = tangent[2];
@@ -2046,7 +2184,7 @@ boolean h3_objphys_test_command(char const *command, long unit_index, struct uni
 			{
 				char const *tag = tag_get_name(tag_index), *slash = tag ? strrchr(tag, '\\') : NULL;
 
-				if (slash && !strcmp(slash + 1, name))
+				if (slash && (!strcmp(slash + 1, name) || (name[0] == '~' && strstr(tag, name + 1))))
 					found = tag_index;
 			}
 		}

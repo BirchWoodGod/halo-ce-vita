@@ -212,6 +212,72 @@ H3_ALIGN static boolean objphys_shape_read(struct h3_cache *cache, unsigned long
 	return TRUE;
 }
 
+/* a list shape (index) of one to three boxes into the kind's boxes: TRUE made */
+H3_ALIGN static boolean objphys_multibox_read(struct h3_cache *cache, unsigned long phmo, short index, struct h3_objphys_kind_data *kind)
+{
+	long lists, list_shapes, boxes, q, first = 0, children, b;
+	unsigned long lists_at, shapes_at, boxes_at;
+	float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+	int c, k;
+
+	if (!h3_cache_block(cache, phmo + OP_PHMO_LISTS, OP_LIST_SIZE, &lists, &lists_at) || index < 0 || index >= lists ||
+		!h3_cache_block(cache, phmo + OP_PHMO_LIST_SHAPES, OP_LIST_SHAPE_SIZE, &list_shapes, &shapes_at) ||
+		!h3_cache_block(cache, phmo + OP_PHMO_BOXES, OP_BOX_SIZE, &boxes, &boxes_at))
+	{
+		return FALSE;
+	}
+	for (q = 0; q < index; q++)
+		first += h3_cache_read16(cache, lists_at + OP_LIST_SIZE * (unsigned long)q + OP_LIST_COUNT);
+	children = h3_cache_read16(cache, lists_at + OP_LIST_SIZE * (unsigned long)index + OP_LIST_COUNT);
+	if (children < 1 || children > H3_OBJPHYS_BOXES_MOST || first + children > list_shapes)
+		return FALSE;
+	for (q = 0; q < children; q++)
+	{
+		unsigned long s = shapes_at + OP_LIST_SHAPE_SIZE * (unsigned long)(first + q);
+
+		if ((short)h3_cache_read16(cache, s) != OP_SHAPE_BOX || (b = (short)h3_cache_read16(cache, s + 2)) < 0 || b >= boxes)
+			return FALSE;
+	}
+	for (q = 0; q < children; q++)
+	{
+		unsigned long at = boxes_at + OP_BOX_SIZE * (unsigned long)(short)h3_cache_read16(cache, shapes_at + OP_LIST_SHAPE_SIZE *
+			(unsigned long)(first + q) + 2);
+
+		for (c = 0; c < 3; c++)
+		{
+			kind->boxes_half[q][c] = h3_cache_readf(cache, at + OP_BOX_HALF + 4 * (unsigned long)c);
+			kind->boxes_centre[q][c] = h3_cache_readf(cache, at + OP_BOX_TRANSLATION + 4 * (unsigned long)c);
+			kind->boxes_axes[q][c] = h3_cache_readf(cache, at + OP_BOX_ROTATION + 4 * (unsigned long)c);
+			kind->boxes_axes[q][3 + c] = h3_cache_readf(cache, at + OP_BOX_ROTATION + 0x10 + 4 * (unsigned long)c);
+			kind->boxes_axes[q][6 + c] = h3_cache_readf(cache, at + OP_BOX_ROTATION + 0x20 + 4 * (unsigned long)c);
+		}
+		for (k = 0; k < 8; k++)
+		{
+			float x = k & 1 ? kind->boxes_half[q][0] : -kind->boxes_half[q][0], y = k & 2 ? kind->boxes_half[q][1] : -kind->boxes_half[q][1];
+			float z = k & 4 ? kind->boxes_half[q][2] : -kind->boxes_half[q][2];
+
+			for (c = 0; c < 3; c++)
+			{
+				float v = kind->boxes_centre[q][c] + kind->boxes_axes[q][c] * x + kind->boxes_axes[q][3 + c] * y + kind->boxes_axes[q][6 + c] * z;
+
+				lo[c] = MIN(lo[c], v);
+				hi[c] = MAX(hi[c], v);
+			}
+		}
+	}
+	kind->box_count = (int)children;
+	memset(kind->box_axes, 0, sizeof(kind->box_axes));
+	for (c = 0; c < 3; c++)
+	{
+		kind->box_centre[c] = 0.5f * (lo[c] + hi[c]);
+		kind->half[c] = 0.5f * (hi[c] - lo[c]);
+		kind->box_axes[4 * c] = 1.0f;
+	}
+	kind->shape = H3_OBJPHYS_SHAPE_MULTIBOX;
+	kind->shape_type = 214;
+	return TRUE;
+}
+
 /* a crate kind's physics read (object_tag: the 'bloc' object) and handed to
 h3_objphys.c: its kind's number, -1 none (a crate with no dynamic body; a
 plant - PO-14: several bodies on more than one node, a later round's) */
@@ -314,6 +380,10 @@ H3_ALIGN static int objphys_kind_make(struct build *build, long object_tag, char
 				}
 				kind.shape = H3_OBJPHYS_SHAPE_BOX;
 				kind.shape_type = 100 + type;
+				/* (a list of one to three boxes - h_barrel_rusty's three thin boxes turned 0/60/120 deg, drum_55gal's three -:
+				each box as the tag places it, so they roll (Q-OP-7's answer); more, or other shapes: the bounding box) */
+				if (type == OP_SHAPE_LIST)
+					objphys_multibox_read(cache, p.address, index, &kind);
 			}
 		}
 		kind.motion_type = motion;
