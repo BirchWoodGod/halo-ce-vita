@@ -172,7 +172,8 @@ after the draw gives the translated programs back */
 /* (rfix4, rasterizer_xbox.c rasterizer_set_texture_bitmap_data) a Halo 3 level's bitmap set at a stage drawn from its
 texels at the size the disc stores (h3_tex4.inc's substitutes) */
 #define HALO3_HOOK_TEX4_STAGE(stage, bitmap, texture) \
-	{ extern void h3_tex4_stage(short, long, void const *); h3_tex4_stage((stage), (bitmap)->tag_index, (texture)); }
+	{ extern void h3_tex4_stage(short, long, short, short, void const *); \
+	h3_tex4_stage((stage), (bitmap)->tag_index, (bitmap)->width, (bitmap)->height, (texture)); }
 
 /* (structure_render.c, after the environment's texture pass) a Halo 3
 level's self-illumination added, unlit and not times the base map, as Halo 3

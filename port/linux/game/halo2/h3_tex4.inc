@@ -239,6 +239,12 @@ H3_ALIGN static void h3t4_substitute_datum(long index, unsigned long datum)
 			break;
 		if (h3t4.substitutes[i].index == index)
 		{
+			long k;
+
+			/* (an older make's substitute of the same tag index is another bitmap: none now) */
+			for (k = 0; k < i; k++)
+				if (h3t4.substitutes[k].datum == datum && h3t4.substitutes[k].make != h3t4.make_serial)
+					h3t4.substitutes[k].datum = 0xFFFFFFFFUL;
 			h3t4.substitutes[i].datum = datum;
 			return;
 		}
@@ -945,7 +951,7 @@ void (*halo_h3t4_stage_set)(int stage, void const *texture, int id, unsigned lon
 
 /* (rasterizer_xbox.c rasterizer_set_texture_bitmap_data, HALO3_HOOK_TEX4_STAGE: a bitmap set at a stage) its
 substitute drawn there, made the first time it is */
-void h3_tex4_stage(short stage, long tag_index, void const *texture)
+void h3_tex4_stage(short stage, long tag_index, short width, short height, void const *texture)
 {
 	struct h3t4_substitute *u = NULL;
 	long i;
@@ -954,11 +960,14 @@ void h3_tex4_stage(short stage, long tag_index, void const *texture)
 	if (!halo_h3t4_stage_set || !texture || !h3t4.substitutes || !h3t4.substitute_count || tag_index == NONE)
 		return;
 	/* (the last one found first: a model's parts set the same maps again and again) */
-	if (last >= 0 && last < h3t4.substitute_count && h3t4.substitutes[last].datum == (unsigned long)tag_index)
+	/* (a part made in play may give a tag index another part's bitmap had: the made sides must be the tag's too) */
+#define H3T4_SUBSTITUTE_IS(v) ((v)->datum == (unsigned long)tag_index && (v)->record.made_width == (unsigned short)width && \
+	(v)->record.made_height == (unsigned short)height)
+	if (last >= 0 && last < h3t4.substitute_count && H3T4_SUBSTITUTE_IS(&h3t4.substitutes[last]))
 		u = &h3t4.substitutes[last];
 	for (i = h3t4.substitute_count - 1; !u && i >= 0; i--)
 	{
-		if (h3t4.substitutes[i].datum == (unsigned long)tag_index)
+		if (H3T4_SUBSTITUTE_IS(&h3t4.substitutes[i]))
 		{
 			u = &h3t4.substitutes[i];
 			last = i;
