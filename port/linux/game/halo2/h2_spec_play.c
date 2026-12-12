@@ -1104,8 +1104,114 @@ and restarted whenever two calls shared an update, so at 60 Hz and above the cam
 every proof had run with HALO_FIXED_TICK=1 (one frame an update). Now each frame's share is the one at the held
 time reached so far (updates held, a real number), and the time grows by the frame's own length; it restarts on a
 release below 0.95, a new unit or vehicle, a revert / load (the update going back) or a pause in the hook's calls
-of more than 2 updates (no frame drawn for this player) */
+of more than 15 updates (h2-bugfix1, its audit L-4: was 2) (no frame drawn for this player) */
 static struct { real held; long tick; long unit; long vehicle; unsigned long generation; } spec_look[4];
+
+/* ---------- FOOT_LOOK_RAMP (h2-bugfix1; bugs.md F-01/F-02, its audit H-1, M-1, L-4) */
+
+/* (player_control.c, a local player's look from the pad: after the engine's rate, its look acceleration and the stun
+penalty, BEFORE aim assist) a Halo 2 player on foot turns by AN-L2's ramp: the engine's own ramp (its acceleration time
+by each frame's wall time, under the 10-an-update clamp) wobbled 118..232 deg/s with 0 and 641 single-update pairs.
+The base rate a frame, in degrees an update (spec h2/animation.md AN-L2): full stick 4.0 growing 0.26 an update held to
+10.0 (300 deg/s, after 24 updates); 0.75 -> 1.36, 0.5 -> 0.31, 0.25 and below nothing (constant). Between 0.75 and full
+stick (no on-foot data: INFERRED, question 18) the seat look's measured shape scaled to the foot's top (answers.md
+R5-4: a ramping row at 0.9 - starts at 0.32 of the top, grows 0.0178 of it an update, caps at 0.71 - and the full row
+at 1.0), read linearly between the rows: no cliff (the first version jumped from a constant 3.9 to the ramp at 0.95).
+The time held grows above 0.75 by the frame's share of the game clock (ticks and the tick fraction, so a tick's turn is
+the rate whatever the frames' pacing) and restarts on a release, a new unit, a revert or a gap of 15 updates (L-4: under
+10 fps the first version restarted every frame). The look sensitivity scales it (the player's yaw rate over the
+globals' default); the stun penalty is the engine's (its body stun x the globals' stun turning penalty); aim assist's
+friction and adhesion then act on it as on the engine's rate (H-1: the first version overwrote the yaw after them).
+Zoomed: the engine's. HALO_H2_FOOT_LOOK_RAMP=0: the engine's ramp under the clamp, as before */
+static struct { real held; long tick; long unit; unsigned long generation; double clock; boolean set_frame; real ramp_yaw; } foot_look[4];
+
+void h2_spec_foot_look(long unit_index, short local_player_index, real stick_yaw, real time_delta_sec, real *yaw_delta)
+{
+	static int ramp = -1;
+	int h2_bugfix1_switch(char const *name);
+	short player_control_get_zoom_level(short local_player_index);
+	real game_time_get_tick_fraction(void);
+	struct unit_datum *unit;
+	long tick = (long)game_time_get();
+	real raw, rate, facing_scale = time_delta_sec * TICKS_PER_SECOND, share, sign;
+	double clock;
+
+	if (ramp < 0)
+		ramp = h2_bugfix1_switch("FOOT_LOOK_RAMP");
+	if (local_player_index < 0 || local_player_index >= 4)
+		return;
+	foot_look[local_player_index].set_frame = FALSE;
+	if (!ramp || unit_index == NONE || !spec_level() || !sw.foot_look || !(unit = unit_try_and_get(unit_index)) ||
+		unit->object.parent_object_index != NONE || facing_scale <= 0.0f)
+	{
+		foot_look[local_player_index].held = 0.0f;
+		return;
+	}
+	clock = (double)tick + (double)game_time_get_tick_fraction();
+	share = facing_scale;
+	raw = stick_yaw < 0.0f ? -stick_yaw : stick_yaw;
+	raw = raw > 0.0f ? 0.2747f + raw * (1.0f - 0.2747f) : 0.0f;
+	if (foot_look[local_player_index].unit != unit_index || foot_look[local_player_index].generation != spec_generation() ||
+		tick < foot_look[local_player_index].tick || tick > foot_look[local_player_index].tick + 15)
+	{
+		foot_look[local_player_index].held = 0.0f;
+	}
+	else if (clock >= foot_look[local_player_index].clock && clock - foot_look[local_player_index].clock < 4.0)
+		share = (real)(clock - foot_look[local_player_index].clock);
+	foot_look[local_player_index].clock = clock;
+	foot_look[local_player_index].unit = unit_index;
+	foot_look[local_player_index].generation = spec_generation();
+	foot_look[local_player_index].tick = tick;
+	if (player_control_get_zoom_level(local_player_index) != NONE || raw <= 0.0f)
+	{
+		foot_look[local_player_index].held = 0.0f;
+		return;
+	}
+	{
+		real held = foot_look[local_player_index].held;
+		real at_9 = MIN(3.2f + 0.178f * held, 7.1f);
+		real at_10 = MIN(4.0f + 0.26f * held, 10.0f);
+
+		if (raw <= 0.25f)
+			rate = 0.0f;
+		else if (raw <= 0.5f)
+			rate = 0.31f * (raw - 0.25f) / 0.25f;
+		else if (raw <= 0.75f)
+			rate = 0.31f + (1.36f - 0.31f) * (raw - 0.5f) / 0.25f;
+		else if (raw <= 0.9f)
+			rate = 1.36f + (at_9 - 1.36f) * (raw - 0.75f) / 0.15f;
+		else if (raw < 0.995f)
+			rate = at_9 + (at_10 - at_9) * (raw - 0.9f) / 0.095f;
+		else
+			rate = at_10;
+		if (raw > 0.75f)
+		{
+			if (foot_look[local_player_index].held < 1000.0f)
+				foot_look[local_player_index].held += share;
+		}
+		else
+			foot_look[local_player_index].held = 0.0f;
+	}
+	/* (the look sensitivity: the player's yaw rate over the globals' default; the stun penalty as the engine's) */
+	{
+		struct game_globals *globals = scenario_get_game_globals();
+		struct game_globals_player_control *constants = globals->player_control.count > 0 ?
+			TAG_BLOCK_GET_ELEMENT(&globals->player_control, 0, struct game_globals_player_control) : NULL;
+		struct game_globals_player_information *information = globals->player_information.count > 0 ?
+			TAG_BLOCK_GET_ELEMENT(&globals->player_information, 0, struct game_globals_player_information) : NULL;
+
+		if (constants && constants->look_default_yaw_rate > 0.0f && player_look_yaw_rate[local_player_index] > 0.0f)
+			rate *= player_look_yaw_rate[local_player_index] / constants->look_default_yaw_rate;
+		if (information)
+			rate *= 1.0f - unit->unit.body_stun * information->stun_turning_penalty;
+	}
+	sign = *yaw_delta != 0.0f ? (*yaw_delta < 0.0f ? -1.0f : 1.0f) : (stick_yaw < 0.0f ? -1.0f : 1.0f);
+	/* (the engine multiplies this by the frame's wall-time share after aim assist: given so that it comes to the
+	game clock's share) */
+	*yaw_delta = sign * rate * 0.0174532925f * share / facing_scale;
+	foot_look[local_player_index].ramp_yaw = sign * rate * 0.0174532925f * share;
+	foot_look[local_player_index].set_frame = TRUE;
+}
 
 void h2_spec_seat_look(long unit_index, short local_player_index, real stick_yaw, real facing_scale, real *yaw_delta)
 {
@@ -1118,92 +1224,27 @@ void h2_spec_seat_look(long unit_index, short local_player_index, real stick_yaw
 	int k;
 
 	/* FOOT_LOOK (h2-build6; spec h2/animation.md AN-L2, diff-port.md "move"): on foot the full look stick ramps the same
-	in both games but the original tops at 300 deg/s (10 deg an update) and this port at 338: the top held to 10 */
+	in both games but the original tops at 300 deg/s (10 deg an update) and this port at 338: the top held to 10.
+	(h2-bugfix1: not where the on-foot ramp below - h2_spec_foot_look - set this frame's base rate: aim assist's
+	adhesion is added to it after, and is not cut) */
 	if (local_player_index >= 0 && local_player_index < 4 && unit_index != NONE && spec_level() && sw.foot_look &&
 		(unit = unit_try_and_get(unit_index)) != NULL && unit->object.parent_object_index == NONE)
 	{
 		real top = 10.0f * 0.0174532925f * facing_scale;
 
-		if (*yaw_delta > top)
+		if (foot_look[local_player_index].set_frame)
+		{
+			/* (tests: HALO_H2_SPEC_PLAY_LOG=2 - the ramp's yaw against the yaw aim assist left of it: friction and
+			adhesion acting on the ramped rate, audit H-1; =3 every frame) */
+			if (sw.log > 2 || (sw.log > 1 && (tick % 5) == 0))
+				platform_log("h2 spec play %ld: foot look: stick %.2f ramp %.3f deg -> after stun/aim assist %.3f deg (this frame)",
+					tick, stick_yaw, foot_look[local_player_index].ramp_yaw * 57.29578f, *yaw_delta * 57.29578f);
+			foot_look[local_player_index].set_frame = FALSE;
+		}
+		else if (*yaw_delta > top)
 			*yaw_delta = top;
 		else if (*yaw_delta < -top)
 			*yaw_delta = -top;
-		/* (h2-bugfix1, bugs.md F-01/F-02: on foot the engine's own look ramp - its acceleration time, the frame's
-		length and the clamp above - wobbled 118..232 deg/s with single-update drops to 91 and 71 and overshot to
-		338. Now the stick turns the camera at AN-L2's rate by the time held, as the seat look does (h2-build7):
-		full stick (raw >= 0.95) 4.0 deg an update growing 0.26 an update to 10.0 (300 deg/s, after 24 updates);
-		partial stick a constant rate - 0.25 and below nothing, 0.5 -> 0.31, 0.75 -> 1.36, read linearly between
-		(INFERRED) and up to 4.0 at 0.95. The stick is read back through this engine's dead zone (9000 of 32767)
-		as the seat look reads it. Not the mouse (its own aim, below), not a zoomed view's scale (the engine's look
-		delta keeps the zoom: its share of the unzoomed engine rate is not known here - the rate is scaled by the
-		engine's yaw delta's ratio to the clamp only through the sign). HALO_H2_FOOT_LOOK_RAMP=0: the engine's
-		ramp under the clamp, as before */
-		{
-			static int ramp = -1;
-			int h2_bugfix1_switch(char const *name);
-
-			if (ramp < 0)
-				ramp = h2_bugfix1_switch("FOOT_LOOK_RAMP");
-			if (ramp)
-			{
-				real raw = stick_yaw < 0.0f ? -stick_yaw : stick_yaw, rate;
-				struct spec_foot_look_state { real held; long tick; long unit; unsigned long generation; double clock; };
-				static struct spec_foot_look_state foot[4];
-				struct spec_foot_look_state *f = &foot[local_player_index];
-				real game_time_get_tick_fraction(void);
-				/* (the frame's share by the game's clock - its ticks and the fraction into the next -, not the frame's
-				wall time: the turn a tick is then the rate whatever the frames' pacing. By wall time a tick that ran
-				two at once (a hosted game's clock, a slow frame) turned 0 then 641 deg/s, and at 60 fps the per-tick
-				rate wobbled 118..232 - the hunt's F-02 trace) */
-				double clock = (double)tick + (double)game_time_get_tick_fraction();
-				real share = facing_scale;
-
-				raw = raw > 0.0f ? 0.2747f + raw * (1.0f - 0.2747f) : 0.0f;
-				if (f->unit != unit_index || f->generation != spec_generation() || tick < f->tick || tick > f->tick + 2)
-					f->held = 0.0f;
-				else if (clock >= f->clock && clock - f->clock < 4.0)
-					share = (real)(clock - f->clock);
-				f->clock = clock;
-				f->unit = unit_index;
-				f->generation = spec_generation();
-				f->tick = tick;
-				facing_scale = share;
-				if (raw >= 0.95f)
-				{
-					rate = 4.0f + 0.26f * f->held;
-					if (rate > 10.0f)
-						rate = 10.0f;
-					if (f->held < 1000.0f && facing_scale > 0.0f)
-						f->held += facing_scale;
-				}
-				else
-				{
-					f->held = 0.0f;
-					if (raw <= 0.25f)
-						rate = 0.0f;
-					else if (raw <= 0.5f)
-						rate = 0.31f * (raw - 0.25f) / 0.25f;
-					else if (raw <= 0.75f)
-						rate = 0.31f + (1.36f - 0.31f) * (raw - 0.5f) / 0.25f;
-					else
-						rate = 1.36f + (4.0f - 1.36f) * (raw - 0.75f) / 0.20f;
-				}
-				/* (the player's look sensitivity kept: the rate scaled by its yaw rate over the globals' default -
-				the spec's numbers are the default's; zoomed, the engine's own rate under the clamp) */
-				{
-					short player_control_get_zoom_level(short local_player_index);
-					struct game_globals_player_control *constants = scenario_get_game_globals()->player_control.count > 0 ?
-						TAG_BLOCK_GET_ELEMENT(&scenario_get_game_globals()->player_control, 0, struct game_globals_player_control) : NULL;
-
-					if (constants && constants->look_default_yaw_rate > 0.0f && player_look_yaw_rate[local_player_index] > 0.0f)
-						rate *= player_look_yaw_rate[local_player_index] / constants->look_default_yaw_rate;
-					if (player_control_get_zoom_level(local_player_index) != NONE)
-						raw = 0.0f, f->held = 0.0f;
-				}
-				if (raw > 0.0f)
-					*yaw_delta = (stick_yaw < 0.0f ? -1.0f : 1.0f) * rate * 0.0174532925f * facing_scale;
-			}
-		}
 	}
 	if (local_player_index < 0 || local_player_index >= 4 || unit_index == NONE || !spec_level() || !sw.look ||
 		!(unit = unit_try_and_get(unit_index)) || unit->object.parent_object_index == NONE ||
@@ -1234,7 +1275,7 @@ void h2_spec_seat_look(long unit_index, short local_player_index, real stick_yaw
 	raw = raw > 0.0f ? 0.2747f + raw * (1.0f - 0.2747f) : 0.0f;
 	if (spec_look[local_player_index].unit != unit_index || spec_look[local_player_index].vehicle != unit->object.parent_object_index ||
 		spec_look[local_player_index].generation != spec_generation() || tick < spec_look[local_player_index].tick ||
-		tick > spec_look[local_player_index].tick + 2)
+		tick > spec_look[local_player_index].tick + 15)
 	{
 		spec_look[local_player_index].held = 0.0f;
 	}

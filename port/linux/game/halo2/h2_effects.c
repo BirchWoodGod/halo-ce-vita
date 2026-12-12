@@ -117,12 +117,12 @@ void h2_level_folder_create(void);
 enum
 {
 	/* (the made levels' files are made again when it changes: h2_effects_signature) */
-	H2_EFFECTS_BUILDER_VERSION = 60,   /* (60 (h2-bugfix1): an additive particle's sheet premultiplied on an Xbox map, bugs.md E-01) (59 (birchwood-h2 render round 3): emitters' counts Halo 2's rate a second times the event's duration, a burst's the rate, an attached system's a tick's a 30th - round 2's change had kept 58) (58 (h2/logic-accuracy r8): a campaign level's animation graphs' effects made by name - the hammer blow's sounds and particles) (57 (h2/render-accuracy: a light's periodic brightness animation kept, H2BA at the made light's 0x120)) (56 (fix/h2-vehicle-fx): explosive objects' stages) (55 (fix/h2-vehicle-fx r4); 54 (h2cine r5); 53 (fix/h2-vehicle-fx): the shields' recharge rings drawn, 220 sprite sheets) (52 (fix/h2-vehicle-fx): the accelerations of effects, the Warthog's tail and gated head lights) (50 (fix/h2-rocket-hunter): cloth impacts on type 24, the Hunter armor and skin types 12, 13 their own; 49 (fix/h2-vehicle-fx r2): effect limit, water contacts; 48 (fix/h2-map-parity): level objects' marker names spaced; 47 (fix/h2-vehicle-fx): boost flares, glass by name, every shader's material; 46: glints, a looped emitter's chance, the Banshee's wingtip contrails; 45 (fix/h2-sky-weather): the weather's plates on, their planes' fields; 44: decals merged; 43 (fix/h2-sky-weather): lens flares' sun flag, corona rotation function and reflection flags, up to 12 reflections, the skies' sun flares; 42 (fix/h2-mapfx-11): particle_plasma models, shader flag 12; 41 (fix/h2-mapfx-11): each sprite 2 x its size along its longer side, inputs A and B at 1; 40 (h2bugs): lights black at no intensity, vehicles' attachments off where flashlights_allowed is; 39: 38 (fix/h2-weapons-11): light volumes' x-buffer spacing and iterations kept, their radius world units with no view floor; 38 (h2glow): a vehicle attachment scaled by no function of its vehicle left out, the Warthog's "jump" tail lights; 37 (fix/h2-weapons-11): light volumes in world units with Halo 2's radius floor (1/32 of the view); 36 (fix/h2-weapons-11): vehicle guns' firing effects Halo 2's own; 35 (h2animfx): emitters' emission shapes (line, disc, tube, halo) placed by effects.c, attached particle systems; 34 (h2fx2): impacts' "forward" this engine's negative incident (Halo 2's bullet holes made), particle systems' sort bias; 33 (h2fxparts): sprites that do not spin upright, vertically authored oriented ones along their height; 32 (h2fxparts): no tint from the ground's texture (HALO_H2_DIFFUSE_TINT); 31 (h2fxparts): prt3 flags read by their bits - lightmap lighting 7, deaths 9..12; 30 (h2fxparts): a projectile's material effects by its response - a bounce's, sticking's, a timed detonation's - and the stand-in's own impacts taken out; 29 (h2fx): the weather's background plates; 28 (h2fx): light volumes scaled by marker in world units; 27 (h2fx): distortion particles (the desktop's); 26 (h2fx): particle models' meshes; 25 (h2fx): bipeds' shield effects; 24 (h2fx): crates thrown by effects as debris objects; 23 (h2fx): weapons' ready flares, third-person-only flares; 22 (h2fx): the additive tint pass (flag 14), still oriented particles along their emission; 21: 20 (h2fx): weather; 19 (h2fx): vehicle guns' bolts, attached lens flares; 18 (h2fx): contrails' blend and fade at 0x66 and 0x68; 17 (h2fx): lens flares' corona scale; 16 (h2fx): light volumes as widgets, an impact's forward its incident; 15 (h2fx): Halo 2's lights, lens flares, light volumes and effects' decals made this engine's; 14 (r03a): a level object's attachments at its model's markers, the origin without; 13: r03a merged - 12 (r03a): level objects' attachments at their origin; 12: t6 - an object's attachments at most 8 (05b's gondola); 11: fix/h2-vehicle-damage - the effect limit 320, vehicles' death blasts; 10: S2 - the Banshee bomb's detonation; 9: S2 - the made vehicles' attachments; 7: S7, the Sentinel Beam's liquid beam as contrails; 7 (s1): the level objects' attachments, 224 effects; 8: both merged) */
+	H2_EFFECTS_BUILDER_VERSION = 61,   /* (61 (h2-bugfix1, audit H-2/M-5): the additive users' premultiplied copies of a sheet, its own images untouched; A8Y8/A4R4G4B4/A8R8G8B8 too) (60 (h2-bugfix1): an additive particle's sheet premultiplied on an Xbox map, bugs.md E-01) (59 (birchwood-h2 render round 3): emitters' counts Halo 2's rate a second times the event's duration, a burst's the rate, an attached system's a tick's a 30th - round 2's change had kept 58) (58 (h2/logic-accuracy r8): a campaign level's animation graphs' effects made by name - the hammer blow's sounds and particles) (57 (h2/render-accuracy: a light's periodic brightness animation kept, H2BA at the made light's 0x120)) (56 (fix/h2-vehicle-fx): explosive objects' stages) (55 (fix/h2-vehicle-fx r4); 54 (h2cine r5); 53 (fix/h2-vehicle-fx): the shields' recharge rings drawn, 220 sprite sheets) (52 (fix/h2-vehicle-fx): the accelerations of effects, the Warthog's tail and gated head lights) (50 (fix/h2-rocket-hunter): cloth impacts on type 24, the Hunter armor and skin types 12, 13 their own; 49 (fix/h2-vehicle-fx r2): effect limit, water contacts; 48 (fix/h2-map-parity): level objects' marker names spaced; 47 (fix/h2-vehicle-fx): boost flares, glass by name, every shader's material; 46: glints, a looped emitter's chance, the Banshee's wingtip contrails; 45 (fix/h2-sky-weather): the weather's plates on, their planes' fields; 44: decals merged; 43 (fix/h2-sky-weather): lens flares' sun flag, corona rotation function and reflection flags, up to 12 reflections, the skies' sun flares; 42 (fix/h2-mapfx-11): particle_plasma models, shader flag 12; 41 (fix/h2-mapfx-11): each sprite 2 x its size along its longer side, inputs A and B at 1; 40 (h2bugs): lights black at no intensity, vehicles' attachments off where flashlights_allowed is; 39: 38 (fix/h2-weapons-11): light volumes' x-buffer spacing and iterations kept, their radius world units with no view floor; 38 (h2glow): a vehicle attachment scaled by no function of its vehicle left out, the Warthog's "jump" tail lights; 37 (fix/h2-weapons-11): light volumes in world units with Halo 2's radius floor (1/32 of the view); 36 (fix/h2-weapons-11): vehicle guns' firing effects Halo 2's own; 35 (h2animfx): emitters' emission shapes (line, disc, tube, halo) placed by effects.c, attached particle systems; 34 (h2fx2): impacts' "forward" this engine's negative incident (Halo 2's bullet holes made), particle systems' sort bias; 33 (h2fxparts): sprites that do not spin upright, vertically authored oriented ones along their height; 32 (h2fxparts): no tint from the ground's texture (HALO_H2_DIFFUSE_TINT); 31 (h2fxparts): prt3 flags read by their bits - lightmap lighting 7, deaths 9..12; 30 (h2fxparts): a projectile's material effects by its response - a bounce's, sticking's, a timed detonation's - and the stand-in's own impacts taken out; 29 (h2fx): the weather's background plates; 28 (h2fx): light volumes scaled by marker in world units; 27 (h2fx): distortion particles (the desktop's); 26 (h2fx): particle models' meshes; 25 (h2fx): bipeds' shield effects; 24 (h2fx): crates thrown by effects as debris objects; 23 (h2fx): weapons' ready flares, third-person-only flares; 22 (h2fx): the additive tint pass (flag 14), still oriented particles along their emission; 21: 20 (h2fx): weather; 19 (h2fx): vehicle guns' bolts, attached lens flares; 18 (h2fx): contrails' blend and fade at 0x66 and 0x68; 17 (h2fx): lens flares' corona scale; 16 (h2fx): light volumes as widgets, an impact's forward its incident; 15 (h2fx): Halo 2's lights, lens flares, light volumes and effects' decals made this engine's; 14 (r03a): a level object's attachments at its model's markers, the origin without; 13: r03a merged - 12 (r03a): level objects' attachments at their origin; 12: t6 - an object's attachments at most 8 (05b's gondola); 11: fix/h2-vehicle-damage - the effect limit 320, vehicles' death blasts; 10: S2 - the Banshee bomb's detonation; 9: S2 - the made vehicles' attachments; 7: S7, the Sentinel Beam's liquid beam as contrails; 7 (s1): the level objects' attachments, 224 effects; 8: both merged) */
 
 	H2FX_MAXIMUM_EFFECTS = 420,         /* (160 was full on Coagulation: its objects' attachments left out; 224 with the vehicles' damage effects) */
 	H2FX_MAXIMUM_EMITTERS = 2400,   /* (each a particle tag; Containment makes 1305. The Vita's capped tier stops at 1200) */
 	H2FX_MAXIMUM_EMITTERS_CAPPED = 1200,
-	H2FX_MAXIMUM_SHEETS = 220,
+	H2FX_MAXIMUM_SHEETS = 320,   /* (h2-bugfix1: 220 and the additive users' copies) */
 	H2FX_MAXIMUM_SHEET_IMAGES = 8,
 	H2FX_MAXIMUM_SHEET_SEQUENCES = 96,
 	H2FX_MAXIMUM_SHEET_SPRITES = 64,
@@ -468,6 +468,9 @@ struct h2fx_sheet
 	random frame chosen as a random sequence - h2fx_sheet_split) */
 	short split[H2FX_MAXIMUM_SHEET_SEQUENCES];
 	long real_sequence_count;
+	/* (h2-bugfix1) an additive users' copy (h2fx_sheet_additive), and the copy of this one + 1 (0 not made yet) */
+	boolean additive_copy;
+	long additive_plus1;
 	long sprite_count;
 	struct h2fx_sprite { short image; float bounds[4]; float registration[2]; } sprites[H2FX_MAXIMUM_SHEET_SPRITES];
 };
@@ -596,6 +599,7 @@ static struct
 	struct h2fx_target *targets;
 	long effect_capacity, emitter_capacity, sheet_capacity, target_capacity;
 	long left_out_beams, left_out_distortion, left_out_systems, left_out_emitters, left_out_light_volumes;
+	long premultiplied_sheets;      /* (h2-bugfix1: the additive users' premultiplied sheet copies made) */
 	long left_out_models;           /* (particle models not drawn: the Vita's tier, none of their map) */
 	long mesh_count;                /* (h2_effects_write) the particle models' meshes written */
 	long mesh_tags[64];
@@ -1158,82 +1162,186 @@ H2_ALIGN static void h2fx_dxt5_premultiply(unsigned char *block)
 	}
 }
 
-/* (h2-bugfix1) a sheet image premultiplied (h2fx_dxt5_premultiply): an Xbox map's DXT3 / DXT5 image of an additive
-emitter's sheet, its pixels made now, its recipe _derived_recipe_effect_premultiplied. Once an image (its usage's
-high bit 0x4000 marks it done). HALO_H2_ADDITIVE_PREMULTIPLY=0: as before */
-H2_ALIGN static void h2fx_image_premultiply(struct build *build, long index)
+/* (h2-bugfix1) an image's pixels made premultiplied in place, by its format: DXT3 (made DXT5 first) and DXT5 by
+h2fx_dxt5_premultiply; A8Y8 (3: the low byte the level, the high the alpha), A4R4G4B4 (9) and A8R8G8B8 (11) texel by
+texel (the Xbox's swizzle does not matter: each texel alone). The format it is now (DXT3 comes out DXT5), NONE if this
+one is not converted (DXT1's cut-out texels are black already; the rest have no alpha) */
+H2_ALIGN static int h2fx_premultiply_pixels(unsigned char *p, unsigned long size, int format)
 {
-	struct bitmap *b = &build->bitmaps[index];
-	unsigned long got = 0, i, entry_bytes = b->size, reference = b->reference;
-	unsigned short format = b->format;
-	unsigned char *p;
+	unsigned long i;
 
-	if (b->premultiplied || (format != 15 && format != 16) || b->width > 512 || b->height > 512 ||
-		h2_map_source_kind(build->cache) != _h2_map_source_xbox)
+	switch (format)
 	{
-		return;
+	case 15:
+	case 16:
+		for (i = 0; i + 16 <= size; i += 16)
+		{
+			if (format == 15)
+				h2fx_dxt3_to_dxt5(p + i);
+			h2fx_dxt5_premultiply(p + i);
+		}
+		return 16;
+	case 3:
+		for (i = 0; i + 2 <= size; i += 2)
+			p[i] = (unsigned char)((p[i] * p[i + 1] + 127) / 255);
+		return 3;
+	case 9:
+		for (i = 0; i + 2 <= size; i += 2)
+		{
+			unsigned int v = p[i] | p[i + 1] << 8, a = v >> 12, r = (v >> 8) & 15, g = (v >> 4) & 15, b = v & 15;
+
+			r = (r * a + 7) / 15, g = (g * a + 7) / 15, b = (b * a + 7) / 15;
+			v = a << 12 | r << 8 | g << 4 | b;
+			p[i] = (unsigned char)(v & 255), p[i + 1] = (unsigned char)(v >> 8);
+		}
+		return 9;
+	case 11:
+		for (i = 0; i + 4 <= size; i += 4)
+		{
+			int c;
+
+			for (c = 0; c < 3; c++)
+				p[i + c] = (unsigned char)((p[i + c] * p[i + 3] + 127) / 255);
+		}
+		return 11;
 	}
-	/* (a DXT3 one h2fx_image_dxt3 made DXT5 already: its source the recipe's) */
-	if (b->pixels && b->recipe.kind_plus1 == _derived_recipe_effect_dxt3 + 1)
+	return NONE;
+}
+
+/* (h2-bugfix1; its audit H-2) a premultiplied copy of a sheet's image (build->bitmaps' index; image k of the sheet):
+a bitmap entry of its own - the image's own entry (image 0 is the level-wide bitmap_for() one) is never changed, so the
+alpha-blended particles that share the tag (smoke_soft and rocket_exhaust_smoke with smoke_soft_additive, fire_burst_alpha
+with white_rolling_flame, burst with burst_additive...) keep its colour. Its pixels made now and its recipe
+_derived_recipe_effect_premultiplied (the load-time remake: the source, its bytes and its format). Made once an image.
+NONE: an MCC map's (its images keep the shape in the colour), or a format not converted */
+H2_ALIGN static long h2fx_image_premultiplied_copy(struct build *build, long index, long k)
+{
+	struct bitmap *b = &build->bitmaps[index], *c;
+	unsigned long got = 0, i, entry_bytes = b->size, reference = b->reference;
+	int format = b->format, made;
+	unsigned char *pixels = NULL, *p;
+	char path[sizeof(b->path)];
+
+	if (h2_map_source_kind(build->cache) != _h2_map_source_xbox || b->width > 512 || b->height > 512 ||
+		!(format == 3 || format == 9 || format == 11 || format == 15 || format == 16))
+	{
+		return NONE;
+	}
+	for (i = 0; i < (unsigned long)build->bitmap_count; i++)
+	{
+		if (build->bitmaps[i].premultiplied && build->bitmaps[i].h2_tag == b->h2_tag && build->bitmaps[i].usage == 0xC0 + k)
+			return (long)i;
+	}
+	/* (a DXT3 one h2fx_image_dxt3 made DXT5: its source the recipe's) */
+	if (b->recipe.kind_plus1 == _derived_recipe_effect_dxt3 + 1)
 	{
 		reference = b->recipe.args[0];
 		entry_bytes = b->recipe.args[1];
-		for (i = 0; i + 16 <= b->pixels_size; i += 16)
-			h2fx_dxt5_premultiply((unsigned char *)b->pixels + i);
 		format = 15;
 	}
-	else if (!b->pixels)
-	{
-		unsigned char *pixels;
-
-		p = h2_cache_texture_read(build->cache, b->reference, b->size, &got);
-		if (!p)
-			return;
-		pixels = malloc(got ? got : 1);
-		if (!pixels)
-		{
-			h2_cache_texture_free(build->cache, p);
-			return;
-		}
+	else if (b->pixels || !reference || reference == 0xFFFFFFFFUL)
+		return NONE;
+	p = h2_cache_texture_read(build->cache, reference, entry_bytes, &got);
+	if (!p)
+		return NONE;
+	pixels = malloc(got ? got : 1);
+	if (pixels)
 		memcpy(pixels, p, got);
-		h2_cache_texture_free(build->cache, p);
-		for (i = 0; i + 16 <= got; i += 16)
-		{
-			if (format == 15)
-				h2fx_dxt3_to_dxt5(pixels + i);
-			h2fx_dxt5_premultiply(pixels + i);
-		}
-		b->pixels = pixels;
-		b->pixels_size = got;
-		b->size = got;
-		b->format = 16;
+	h2_cache_texture_free(build->cache, p);
+	if (!pixels || (made = h2fx_premultiply_pixels(pixels, got, format)) == NONE)
+	{
+		free(pixels);
+		return NONE;
 	}
-	else
-		return;
-	memset(&b->recipe, 0, sizeof(b->recipe));
-	b->recipe.kind_plus1 = _derived_recipe_effect_premultiplied + 1;
-	b->recipe.args[0] = reference;
-	b->recipe.args[1] = entry_bytes;
-	b->recipe.args[2] = format;
-	b->premultiplied = TRUE;
+	c = realloc(build->bitmaps, (build->bitmap_count + 1) * sizeof(*c));
+	if (!c)
+	{
+		free(pixels);
+		return NONE;
+	}
+	build->bitmaps = c;
+	b = &build->bitmaps[index];
+	c = &build->bitmaps[build->bitmap_count];
+	*c = *b;
+	snprintf(path, sizeof(path), "%s additive", b->path);
+	snprintf(c->path, sizeof(c->path), "%s", path);
+	c->pixels = pixels;
+	c->pixels_size = got;
+	c->size = got;
+	c->format = (unsigned short)made;
+	c->file_offset = 0;
+	c->pixels_put = FALSE;
+	c->sidecar_pixels = NULL;
+	memset(&c->sidecar_recipe, 0, sizeof(c->sidecar_recipe));
+	c->sidecar_size = 0;
+	c->sidecar_bump_plus1 = 0;
+	c->described = FALSE;
+	c->dat_straight = FALSE;
+	c->dat_skip = 0;
+	c->recipe_shader_plus1 = 0;
+	c->derive_heavy = FALSE;
+	c->pixels_let_go = FALSE;
+	c->tail_copy = NULL;
+	c->tail_bytes = 0;
+	/* (no reader's lookup finds it: not its tag's image - bitmap_for_tiled matches the image -, its own usage mark,
+	written back to none with the sheet's - h2_effects_bitmaps_write) */
+	c->image = 0xFE;
+	c->usage = (unsigned short)(0xC0 + k);
+	c->premultiplied = TRUE;
+	memset(&c->recipe, 0, sizeof(c->recipe));
+	c->recipe.kind_plus1 = _derived_recipe_effect_premultiplied + 1;
+	c->recipe.args[0] = reference;
+	c->recipe.args[1] = entry_bytes;
+	c->recipe.args[2] = (unsigned long)format;
+	return build->bitmap_count++;
 }
 
-/* (h2-bugfix1) every image of a sheet drawn additively premultiplied (h2fx_image_premultiply): the additive
-particles', lens flares', light volumes', glints' and liquid beams' - the Xbox map's white-with-alpha images drew as
-solid cards (bugs.md E-01: lamp cones as pink-white hourglasses, light fixtures as yellow blobs, Midship's lift as
-squares). HALO_H2_ADDITIVE_PREMULTIPLY=0: as before */
-H2_ALIGN static void h2fx_sheet_additive(struct build *build, short sheet)
+/* (h2-bugfix1, bugs.md E-01/E-02/E-06; its audit H-2 and M-5) the sheet an additive user draws: on an Xbox map a copy of
+the sheet whose images are premultiplied copies (h2fx_image_premultiplied_copy) - the sheet itself and its images
+untouched for the alpha-blended users. The Xbox map's additive images (particle sheets, lens flares, light volumes,
+glints, liquid beams) are white with the shape in their alpha; this engine's additive blend adds the colour alone, so
+each sprite drew as a solid card (Midship's lift squares, 01a's lamp blobs, the explosion and beam washes). INFERRED
+from the images themselves: Halo 2's additive passes weigh the texel by its alpha - not in the spec (question 17).
+The copy made once a sheet; the sheet itself where nothing can be converted. HALO_H2_ADDITIVE_PREMULTIPLY=0: as before */
+H2_ALIGN static short h2fx_sheet_additive(struct build *build, short sheet)
 {
 	static int premultiply = -1;
 	int h2_bugfix1_switch(char const *name);
-	long i;
+	long k, copy, made = 0;
+	long images[H2FX_MAXIMUM_SHEET_IMAGES];
 
 	if (premultiply < 0)
 		premultiply = h2_bugfix1_switch("ADDITIVE_PREMULTIPLY");
-	if (!premultiply || sheet < 0 || sheet >= h2fx.sheet_count)
-		return;
-	for (i = 0; i < h2fx.sheets[sheet].image_count; i++)
-		h2fx_image_premultiply(build, h2fx.sheets[sheet].images[i]);
+	if (!premultiply || sheet < 0 || sheet >= h2fx.sheet_count || h2fx.sheets[sheet].additive_copy)
+		return sheet;
+	if (h2fx.sheets[sheet].additive_plus1)
+		return (short)(h2fx.sheets[sheet].additive_plus1 - 1);
+	h2fx.sheets[sheet].additive_plus1 = sheet + 1;
+	for (k = 0; k < h2fx.sheets[sheet].image_count; k++)
+	{
+		images[k] = h2fx_image_premultiplied_copy(build, h2fx.sheets[sheet].images[k], k);
+		if (images[k] == NONE)
+			images[k] = h2fx.sheets[sheet].images[k];
+		else
+			made++;
+	}
+	if (!made || !h2fx_room((void **)&h2fx.sheets, &h2fx.sheet_capacity, h2fx.sheet_count, 8, H2FX_MAXIMUM_SHEETS,
+		sizeof(*h2fx.sheets)))
+	{
+		return sheet;
+	}
+	copy = h2fx.sheet_count++;
+	h2fx.sheets[copy] = h2fx.sheets[sheet];
+	h2fx.sheets[copy].additive_copy = TRUE;
+	h2fx.sheets[copy].additive_plus1 = 0;
+	for (k = 0; k < h2fx.sheets[copy].image_count; k++)
+		h2fx.sheets[copy].images[k] = images[k];
+	h2fx.sheets[sheet].additive_plus1 = copy + 1;
+	h2fx.premultiplied_sheets++;
+	if (getenv("HALO_H2_EFFECTS_DEBUG") || getenv("HALO_H2_PREMULTIPLY_LOG"))
+		platform_log("h2 effects: %s: an additive users' premultiplied copy (sheet %ld of %ld; %ld of %ld images converted; the tag's own images untouched)",
+			h2_cache_tag_name(build->cache, h2fx.sheets[sheet].h2_tag), copy, (long)sheet, made, h2fx.sheets[sheet].image_count);
+	return (short)copy;
 }
 
 /* (a DXT3 image: made DXT5 here, its pixels read now - this engine's
@@ -1780,7 +1888,11 @@ H2_ALIGN static boolean h2fx_emitter_make(struct build *build, struct h2fx_effec
 		return h2fx_emitter_refused = 5, FALSE;
 	/* (h2-bugfix1: an additive particle's sheet on an Xbox map, its colour times its alpha - h2fx_dxt5_premultiply) */
 	if (m->blend == 3 && m->mesh == NONE)
-		h2fx_sheet_additive(build, m->sheet);
+		m->sheet = h2fx_sheet_additive(build, m->sheet);
+	else if (getenv("HALO_H2_PREMULTIPLY_LOG") && m->sheet >= 0 && m->sheet < h2fx.sheet_count)
+		platform_log("h2 effects: %s (blend %d): its sheet %s, sheet %d - %s", m->name, (int)m->blend,
+			h2_cache_tag_name(build->cache, h2fx.sheets[m->sheet].h2_tag), (int)m->sheet,
+			h2fx.sheets[m->sheet].additive_copy ? "A PREMULTIPLIED COPY" : "the tag's own images");
 	prt3_flags = m->mesh != NONE ? 0 : h2_cache_read32(cache, p.address);
 	/* (its collision effect 0x6C and death effect 0x74 - the dirt clumps'
 	shrapnel and puff as they die, the blood's splash as it lands -: the
@@ -2317,7 +2429,7 @@ H2_ALIGN static short h2fx_lens_for(struct build *build, long tag)
 	{
 		return NONE;
 	}
-	h2fx_sheet_additive(build, sheet);   /* (h2-bugfix1) */
+	sheet = h2fx_sheet_additive(build, sheet);   /* (h2-bugfix1) */
 	l = &h2fx.lenses[h2fx.lens_count];
 	memset(l, 0, sizeof(*l));
 	l->h2_tag = tag;
@@ -2595,7 +2707,7 @@ H2_ALIGN static short h2fx_volumes_for(struct build *build, long tag, char const
 		bolt's first volume) */
 		if (sheet == NONE && h2_cache_reference(cache, v + 4) == NONE)
 			sheet = h2fx_sheet_for(build, h2_cache_tag_find(cache, 'bitm', "effects\\bitmaps\\lens_flares\\light_volume"));
-		h2fx_sheet_additive(build, sheet);   /* (h2-bugfix1) */
+		sheet = h2fx_sheet_additive(build, sheet);   /* (h2-bugfix1) */
 		if (sheet == NONE || sprites < 1 ||
 			!h2fx_room((void **)&h2fx.volumes, &h2fx.volume_capacity, h2fx.volume_count, 8, 64, sizeof(*h2fx.volumes)))
 		{
@@ -2810,7 +2922,7 @@ H2_ALIGN static void h2fx_volume_emitter(struct build *build, struct h2fx_effect
 	sheet = h2fx_sheet_for(build, h2_cache_reference(cache, volumes + 4));
 	if (sheet == NONE && h2_cache_reference(cache, volumes + 4) == NONE)
 		sheet = h2fx_sheet_for(build, h2_cache_tag_find(cache, 'bitm', "effects\\bitmaps\\lens_flares\\light_volume"));
-	h2fx_sheet_additive(build, sheet);   /* (h2-bugfix1) */
+	sheet = h2fx_sheet_additive(build, sheet);   /* (h2-bugfix1) */
 	if (sheet == NONE || !h2fx_room((void **)&h2fx.emitters, &h2fx.emitter_capacity, h2fx.emitter_count, 64,
 			h2fx.tier == H2_PARTICLE_STYLE_TIER_CAPPED ? H2FX_MAXIMUM_EMITTERS_CAPPED : H2FX_MAXIMUM_EMITTERS, sizeof(*h2fx.emitters)))
 	{
@@ -3328,7 +3440,7 @@ H2_ALIGN static short h2fx_glint_for(struct build *build, long lens, char const 
 	{
 		return NONE;
 	}
-	h2fx_sheet_additive(build, sheet);   /* (h2-bugfix1) */
+	sheet = h2fx_sheet_additive(build, sheet);   /* (h2-bugfix1) */
 	image = h2fx_read_short(cache, reflections + 4);
 	radius = h2fx_read_real(cache, reflections + 0x14);
 	brightness = h2fx_read_real(cache, reflections + 0x1C);
@@ -3638,7 +3750,7 @@ H2_ALIGN static void h2fx_liquid_purposes(struct build *build, long weapon, char
 		sheet = h2fx_sheet_for(build, h2_cache_tag_find(cache, 'bitm', bitmaps[i]));
 	if (sheet == NONE)
 		return;
-	h2fx_sheet_additive(build, sheet);   /* (h2-bugfix1) */
+	sheet = h2fx_sheet_additive(build, sheet);   /* (h2-bugfix1) */
 	for (i = 0; i < widget_count; i++)
 	{
 		long liquid = h2_cache_reference(cache, widgets + 8 * (unsigned long)i);
@@ -4808,6 +4920,7 @@ H2_ALIGN static void h2_effects_gather(struct build *build)
 		platform_log("h2 effects: %ld lights, %ld lens flares, %ld light volumes, %ld effect decals, %ld effects' parts (lights, decals); "
 			"left out: %ld parts", h2fx.light_count, h2fx.lens_count, h2fx.volume_count, h2fx.effect_decal_count, h2fx.part_count,
 			h2fx.left_out_parts);
+		platform_log("h2 effects: %ld sheets copied premultiplied for their additive users (h2-bugfix1)", h2fx.premultiplied_sheets);
 	}
 }
 

@@ -63,7 +63,13 @@ long halo2_first_person_colour_object(long weapon_index, long unit_index)
 	return unit_index;
 }
 
-/* ---------- PLASMA_PASS: Halo 2's plasma passes on the PC's GL device (bugs.md R-04: the energy sword's blade) */
+/* ---------- PLASMA_PASS: Halo 2's plasma passes on the PC's GL device (bugs.md R-04: the energy sword's blade)
+
+MCC/H2EK-DERIVED STAND-IN (the coordinator's ruling on the h2-bugfix1 audit): these programs are the owner's own
+Project Ark code (0ee6e75e0 / 60f6009cd, October 2026), whose rules were read from the H2EK shader-pass text AND MCC's
+shared.map shader blocks - MCC is not an allowed reference for this project's clean-room rounds. Kept as a stand-in,
+its own switch HALO_H2_PLASMA_PASS (default on, =0 the multiplied maps as B.2), until the spec writer derives the
+plasma pass rules from the Xbox referee (work/spec/h2/questions.md 19). */
 
 /* (h2-bugfix1) h2_level.c makes each Halo 2 plasma shader (plasma_pass_fill, plasma_mask_offset_fill) a transparent
 chicago shader flagged for "the PC's program that draws the pass itself" (extra flag 14 plasma_alpha, 15
@@ -313,15 +319,16 @@ void halo2_plasma_chicago_program_clear(void)
 /* (xinput_sdl.c, a pad's poll) whether its look stick counts as the pad used, for the prompts' device: the engine
 counts a button, a trigger or the move stick past 16000 - a player who only turns with the look stick, after the mouse
 was nudged (8 counts of motion: a gamescope or Steam Deck touch, a desk bump) or a key pressed, kept the keyboard's
-prompts ("Press [E] to drive Ghost", "Hold [E] to swap for") with the pad in the hands. Halo 2 and Halo 3 modes: the
-look stick past the same 16000 counts too. HALO_H2_PAD_LOOK_PROMPTS=0: as before */
+prompts ("Press [E] to drive Ghost", "Hold [E] to swap for") with the pad in the hands. The
+look stick past the same 16000 counts too - Halo 2 mode only (its audit M-2: not Halo 3, whose round this is not).
+Unproven: the hunt's pad runs never showed a prompt. HALO_H2_PAD_LOOK_PROMPTS=0: as before */
 int h2_bugfix1_pad_look_used(int x, int y)
 {
 	static int on = -1;
 
 	if (on < 0)
 		on = h2_bugfix1_switch("PAD_LOOK_PROMPTS");
-	if (!on || !halo2_mode_active())
+	if (!on || !halo2_mode_active() || halo3_mode_active())
 		return 0;
 	return x > 16000 || x < -16000 || y > 16000 || y < -16000;
 }

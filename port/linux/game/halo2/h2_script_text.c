@@ -140,6 +140,7 @@ static struct
 	wchar_t profile_end_words[128];
 	long profile_state;
 	long profile_said;
+	boolean xbox_source;      /* (h2-bugfix1) the level's map an Xbox one (h2_map_source_kind) */
 } h2_text;
 
 /* ---------- private code */
@@ -396,6 +397,7 @@ H2_ALIGN void h2_script_text_load(struct h2_cache *cache)
 	}
 	h2_text.loaded = TRUE;
 	h2_text.profile_state = 0;
+	h2_text.xbox_source = h2_map_source_kind(cache) == _h2_map_source_xbox;
 	{
 		char const *saving = string_named("hud_saving_begin");
 		char const *path = h2_cache_scenario_path(cache);
@@ -964,13 +966,20 @@ void h2_script_text_draw(short local_player_index)
 					top, each line below it. HALO_H2_TITLE_FROM_TOP=0: the baseline on the box's bottom, as before) */
 					if (from_top < 0)
 						from_top = h2_bugfix1_switch("TITLE_FROM_TOP");
-					if (from_top && h2_menu_hud_text_metrics(title->font, scale, &ascent, &line_height))
+					/* (Xbox maps only - its audit M-4: MCC's bounds are insets, (225, 1024, 40, 80), and from the top
+					they put the title at mid-screen; unchecked there, so as before) */
+					if (from_top && h2_text.xbox_source &&
+						h2_menu_hud_text_metrics(title->font, scale, &ascent, &line_height))
 					{
 						long lines = 1;
+						real descent = line_height - ascent;
 
 						for (k = 0; ascii[k]; k++)
 							lines += ascii[k] == '\n';
 						baseline = picture_top + picture - (real)title->bounds[0] * picture / 480.0f + ascent + (real)(lines - 1) * line_height;
+						/* (L-6: three lines or more, pulled up so the last line's descent stays in the box) */
+						if (baseline + descent > picture_top + picture - (real)title->bounds[2] * picture / 480.0f)
+							baseline = picture_top + picture - (real)title->bounds[2] * picture / 480.0f - descent;
 					}
 					drawn = x0 < right && h2_menu_hud_text(title->font, ascii, (real)x0, (real)right, baseline, justification, text_red,
 						text_green, text_blue, alpha, scale);

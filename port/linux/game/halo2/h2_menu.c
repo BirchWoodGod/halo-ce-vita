@@ -3578,13 +3578,18 @@ static long h2_menu_current_choice(short screen)
 				long next = h2_progress_unlocked() - 1, row;
 				struct h2_menu_file_screen const *levels = &h2_menu.file->screens[H2_MENU_SCREEN_LEVELS];
 
+				long best = NONE, at = NONE;
+
+				/* (audit L-2: the next level's row, else the last row of a level before it - a map not in
+				the folder has no row) */
 				for (row = 0; row < levels->item_count; row++)
 				{
-					if (h2_campaign_level_index(levels->item_ids[row]) == next)
-						break;
+					long index = h2_campaign_level_index(levels->item_ids[row]);
+
+					if (index != NONE && index <= next && index > best)
+						best = index, at = row;
 				}
-				if (row >= levels->item_count)
-					row = levels->item_count - 1;
+				row = at != NONE ? at : levels->item_count - 1;
 				platform_log("h2 menu: the level select's focus row %ld (%s; the next to play %ld)", row,
 					row >= 0 ? levels->item_ids[row] : "-", next);
 				return row;
@@ -3795,7 +3800,7 @@ static void h2_menu_campaign_refresh(short screen)
 		for (k = 0; k < shown->item_count && h2_campaign_level_index(shown->item_ids[k]) < unlocked; k++)
 			;
 		shown->item_count = k;
-		platform_log("h2 menu: the level select lists %ld of %ld levels (the next to play the last)", (long)shown->item_count,
+		platform_log("h2 menu: the level select lists %ld of %ld levels", (long)shown->item_count,
 			(long)master->item_count);
 		return;
 	}
@@ -3828,9 +3833,10 @@ static void h2_menu_campaign_refresh(short screen)
 		if (!strcmp(id, "resume_solo_campaign"))
 			show = profile && h2_progress_saved_game(path, sizeof(path), &difficulty, NULL, 0);
 		else if (!strcmp(id, "solo"))
-			show = !profile || (h2_menu_xbox() && h2_menu_levels_open() <= 1);
+			show = !profile || (h2_menu_xbox() && h2_progress_unlocked() <= 1);
 		else if (!strcmp(id, "restart_solo_campaign"))
-			show = profile && !(h2_menu_xbox() && h2_menu_levels_open() <= 1);
+			show = profile && !(h2_menu_xbox() && h2_progress_unlocked() <= 1);   /* (h2-bugfix1 audit L-1: by the levels
+			won, not the levels listed - a new profile keeps New Campaign) */
 		if (!show)
 			continue;
 		memcpy(shown->items[count], master->items[k], sizeof(shown->items[0]));
