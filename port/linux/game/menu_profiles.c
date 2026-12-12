@@ -136,6 +136,10 @@ enum
 #define COLOR_SHADOW 0x000000B0
 
 #define HEADER "pc\\main_menu\\player_profiles_select\\header_select_profile"
+/* the widgets the screen of widgets draws its text with (chupathingy/
+profiles.xml, ce/main_menu.player_profiles_select.xml) */
+#define PROFILES "pc\\chupathingy\\profiles\\"
+#define SELECT "pc\\main_menu\\player_profiles_select\\"
 #define LEVELS_LIST "pc\\main_menu\\map_list"
 #define DIFFICULTIES_LIST "pc\\main_menu\\player_profiles_select\\difficulty_names"
 #define CAPTIONS_LIST "pc\\strings\\common_button_captions"
@@ -610,6 +614,26 @@ static void fitted_text(
 	ui_overlay_text(font, menu_screens_fitted_size(font, size, width, text), x, y, align, color, text);
 }
 
+/* text as its widget draws it, at x, y (its offset there), color 0 its own;
+the overlay's own where the widget is missing */
+static void widget_text(
+	char const *widget,
+	float x,
+	float y,
+	unsigned int color,
+	char const *text,
+	int font,
+	float size,
+	float fallback_x,
+	float fallback_y,
+	int align)
+{
+	struct menu_widget_look look;
+
+	if (!pc_menu_widget_look(widget, &look) || !menu_widget_text(&look, x, y, color, text))
+		ui_overlay_text(font, size, fallback_x, fallback_y, align, color ? color : COLOR_TEXT, text);
+}
+
 static void card_render(
 	void)
 {
@@ -617,8 +641,8 @@ static void card_render(
 	char text[96];
 
 	pc_menu_profiles_card(&card);
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, KIND_X, KIND_Y, UI_ALIGN_LEFT, COLOR_TEXT,
-		card.kind == _menu_profile_row_delta ? "DELTA" : "HALO PROFILE");
+	widget_text(PROFILES "kind", KIND_X, KIND_Y, 0, card.kind == _menu_profile_row_delta ? "DELTA" : "HALO PROFILE",
+		UI_FONT_MENU, TEXT_SIZE, KIND_X, KIND_Y, UI_ALIGN_LEFT);
 	if (card.color != NONE)
 	{
 		menu_picture_in_widget("ui\\shell\\bitmaps\\colors_sm", card.color, SPARTAN_X, SPARTAN_Y,
@@ -630,33 +654,48 @@ static void card_render(
 	{
 		float y = DATA_Y;
 
-		fitted_text(UI_FONT_MENU, TEXT_SIZE, NAME_X, NAME_Y, 147.0f, UI_ALIGN_CENTER, COLOR_TEXT, card.name);
-		ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, DATA_X, y, UI_ALIGN_LEFT, COLOR_TEXT, "Controls:");
-		ui_overlay_text(UI_FONT_MENU_SMALL, SMALL_SIZE, DATA_X + DATA_VALUE_X, y + 21.0f, UI_ALIGN_LEFT, COLOR_TEXT,
-			card.inverted ? "Inverted" : "Default");
+		widget_text(SELECT "player_profile_right_name", NAME_X - 147.0f / 2.0f, NAME_Y, 0, card.name, UI_FONT_MENU,
+			TEXT_SIZE, NAME_X, NAME_Y, UI_ALIGN_CENTER);
+		widget_text(SELECT "joystick_controls_label", DATA_X, y, 0, "Controls:", UI_FONT_MENU, TEXT_SIZE, DATA_X, y,
+			UI_ALIGN_LEFT);
+		widget_text(SELECT "joystick_controls", DATA_X + DATA_VALUE_X, y + 21.0f, 0, card.inverted ? "Inverted" : "Default",
+			UI_FONT_MENU_SMALL, SMALL_SIZE, DATA_X + DATA_VALUE_X, y + 21.0f, UI_ALIGN_LEFT);
 		if (card.difficulty != NONE)
 		{
 			list_string(DIFFICULTIES_LIST, card.difficulty, text, sizeof(text));
-			ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, DATA_X, y + 44.0f, UI_ALIGN_LEFT, COLOR_TEXT, "Difficulty:");
-			ui_overlay_text(UI_FONT_MENU_SMALL, SMALL_SIZE, DATA_X + DATA_VALUE_X, y + 65.0f, UI_ALIGN_LEFT, COLOR_TEXT,
-				text);
+			widget_text(SELECT "skill_level_label", DATA_X, y + 44.0f, 0, "Difficulty:", UI_FONT_MENU, TEXT_SIZE, DATA_X,
+				y + 44.0f, UI_ALIGN_LEFT);
+			widget_text(SELECT "skill_level", DATA_X + DATA_VALUE_X, y + 65.0f, 0, text, UI_FONT_MENU_SMALL, SMALL_SIZE,
+				DATA_X + DATA_VALUE_X, y + 65.0f, UI_ALIGN_LEFT);
 		}
-		ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, DATA_X, y + 89.0f, UI_ALIGN_LEFT, COLOR_TEXT, "Current Level:");
+		widget_text(SELECT "current_level_label", DATA_X, y + 89.0f, 0, "Current Level:", UI_FONT_MENU, TEXT_SIZE, DATA_X,
+			y + 89.0f, UI_ALIGN_LEFT);
 		list_string(LEVELS_LIST, card.level, text, sizeof(text));
-		text_lines(UI_FONT_MENU_SMALL, SMALL_SIZE, DATA_X + DATA_VALUE_X, y + 111.0f, SMALL_LINE, 150.0f, UI_ALIGN_LEFT,
-			COLOR_TEXT, text);
+		/* (wrapped in its box, as the widget's text is) */
+		{
+			struct menu_widget_look look;
+
+			if (pc_menu_widget_look(SELECT "current_level", &look))
+				menu_text(look.font, DATA_X + DATA_VALUE_X + look.x0, y + 111.0f + look.y0, DATA_X + DATA_VALUE_X + look.x1,
+					y + 111.0f + look.y1, look.justification, TRUE, look.text_color, text);
+			else
+				text_lines(UI_FONT_MENU_SMALL, SMALL_SIZE, DATA_X + DATA_VALUE_X, y + 111.0f, SMALL_LINE, 150.0f,
+					UI_ALIGN_LEFT, COLOR_TEXT, text);
+		}
 		if (card.delta_line[0])
 		{
-			fitted_text(UI_FONT_MENU_SMALL, SMALL_SIZE, HELP_X, DELTA_LINE_Y, 290.0f, UI_ALIGN_LEFT, COLOR_TEXT,
-				card.delta_line);
+			widget_text(PROFILES "delta_line", HELP_X, DELTA_LINE_Y, 0, card.delta_line, UI_FONT_MENU_SMALL, SMALL_SIZE,
+				HELP_X, DELTA_LINE_Y, UI_ALIGN_LEFT);
 		}
-		ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, HELP_X, HELP_Y, UI_ALIGN_LEFT, COLOR_TEXT, "Choose a profile.");
+		widget_text(PROFILES "help", HELP_X, HELP_Y, 0, "Choose a profile.", UI_FONT_MENU, TEXT_SIZE, HELP_X, HELP_Y,
+			UI_ALIGN_LEFT);
 		break;
 	}
 	case _menu_profile_row_new:
-		text_lines(UI_FONT_MENU_SMALL, SMALL_SIZE, DATA_X + 75.0f, DATA_Y, SMALL_LINE, 150.0f, UI_ALIGN_CENTER, COLOR_TEXT,
-			"Create New\nPlayer Profile");
-		ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, HELP_X, HELP_Y, UI_ALIGN_LEFT, COLOR_TEXT, "Choose a profile.");
+		widget_text(SELECT "empty_profile_slot_text", DATA_X, DATA_Y, 0, "Create New\nPlayer Profile", UI_FONT_MENU_SMALL,
+			SMALL_SIZE, DATA_X + 75.0f, DATA_Y, UI_ALIGN_CENTER);
+		widget_text(PROFILES "help", HELP_X, HELP_Y, 0, "Choose a profile.", UI_FONT_MENU, TEXT_SIZE, HELP_X, HELP_Y,
+			UI_ALIGN_LEFT);
 		break;
 	case _menu_profile_row_delta:
 	{
@@ -664,22 +703,21 @@ static void card_render(
 
 		if (card.delta_title[0])
 		{
-			fitted_text(UI_FONT_MENU, TEXT_SIZE, DELTA_X, DELTA_TITLE_Y, DELTA_WIDTH, UI_ALIGN_LEFT, COLOR_WHITE,
-				card.delta_title);
+			widget_text(PROFILES "delta_title", DELTA_X, DELTA_TITLE_Y, 0, card.delta_title, UI_FONT_MENU, TEXT_SIZE,
+				DELTA_X, DELTA_TITLE_Y, UI_ALIGN_LEFT);
 		}
 		for (row = 0; row < card.delta_rows; row++)
 		{
-			float value_width = card.delta_value[row][0] ?
-				ui_overlay_text_width(UI_FONT_MENU_SMALL, SMALL_SIZE, card.delta_value[row]) : 0.0f;
+			char label[32], value[32];
 
-			value_width = MIN(value_width, DELTA_WIDTH * 0.5f);
-			fitted_text(UI_FONT_MENU_SMALL, SMALL_SIZE, DELTA_X, delta_row_top[row],
-				DELTA_WIDTH - value_width - (value_width > 0.0f ? 6.0f : 0.0f), UI_ALIGN_LEFT, COLOR_TEXT,
-				card.delta_label[row]);
+			snprintf(label, sizeof(label), PROFILES "delta_label_%d", row);
+			snprintf(value, sizeof(value), PROFILES "delta_value_%d", row);
+			widget_text(label, DELTA_X, delta_row_top[row], 0, card.delta_label[row], UI_FONT_MENU_SMALL, SMALL_SIZE,
+				DELTA_X, delta_row_top[row], UI_ALIGN_LEFT);
 			if (card.delta_value[row][0])
 			{
-				fitted_text(UI_FONT_MENU_SMALL, SMALL_SIZE, DELTA_X + DELTA_WIDTH, delta_row_top[row], DELTA_WIDTH * 0.5f,
-					UI_ALIGN_RIGHT, COLOR_WHITE, card.delta_value[row]);
+				widget_text(value, DELTA_X, delta_row_top[row], 0, card.delta_value[row], UI_FONT_MENU_SMALL, SMALL_SIZE,
+					DELTA_X + DELTA_WIDTH, delta_row_top[row], UI_ALIGN_RIGHT);
 			}
 		}
 		break;
@@ -764,6 +802,8 @@ static void creating_render(
 		"one moment please.");
 }
 
+extern struct menu_screen_class const menu_profiles_screen;
+
 static void profiles_render(
 	void)
 {
@@ -788,8 +828,8 @@ static void profiles_render(
 		menu_picture_in_widget(row ? "pc\\bitmaps\\list_item_bkd" : "pc\\bitmaps\\list_item_bkd_top", lit ? 1 : 0, ROW_X,
 			top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, COLOR_WHITE);
 		pc_menu_profiles_row(item, text, sizeof(text));
-		fitted_text(UI_FONT_MENU, TEXT_SIZE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, ROW_WIDTH - ROW_TEXT_X - 4.0f,
-			UI_ALIGN_LEFT, COLOR_TEXT, text);
+		widget_text(PROFILES "list_item_text", ROW_X, top, 0, text, UI_FONT_MENU, TEXT_SIZE, ROW_X + ROW_TEXT_X,
+			top + ROW_TEXT_Y, UI_ALIGN_LEFT);
 	}
 	/* (the panel over the list's rows, as the widgets draw it after them,
 	and the Xbox's plasma over it) */
@@ -797,10 +837,25 @@ static void profiles_render(
 		COLOR_WHITE);
 	ui_overlay_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f, 8.0f, 0x2E8BFF1C, (unsigned int)system_milliseconds());
 	card_render();
-	prompt(UI_BUTTON_Y, "CREATE NEW", 18.0f, menu_profiles.create);
-	prompt(UI_BUTTON_X, "DELETE", 206.0f, menu_profiles.remove);
-	prompt(UI_BUTTON_B, "BACK", 335.0f, menu_profiles.back);
-	prompt(UI_BUTTON_A, "SELECT", 473.0f, menu_profiles.select);
+	{
+		char const *const words[4] = { "create_new", "delete", "back", "select" };
+		float places[4][4];
+
+		if (menu_screens_prompts(menu_profiles_screen.tag_name, words, 4, places))
+		{
+			memcpy(menu_profiles.create, places[0], sizeof(places[0]));
+			memcpy(menu_profiles.remove, places[1], sizeof(places[1]));
+			memcpy(menu_profiles.back, places[2], sizeof(places[2]));
+			memcpy(menu_profiles.select, places[3], sizeof(places[3]));
+		}
+		else
+		{
+			prompt(UI_BUTTON_Y, "CREATE NEW", 18.0f, menu_profiles.create);
+			prompt(UI_BUTTON_X, "DELETE", 206.0f, menu_profiles.remove);
+			prompt(UI_BUTTON_B, "BACK", 335.0f, menu_profiles.back);
+			prompt(UI_BUTTON_A, "SELECT", 473.0f, menu_profiles.select);
+		}
+	}
 	switch (menu_profiles.mode)
 	{
 	case _mode_empty:

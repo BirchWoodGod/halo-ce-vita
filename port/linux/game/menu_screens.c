@@ -1504,7 +1504,8 @@ boolean menu_screens_prompts(
 		pieces[piece_count].overflow = 0.0f;
 		pieces[piece_count].word = NONE;
 		pieces[piece_count].button = pieces[piece_count].look.font == NULL;
-		for (word = 0; word < count && !pieces[piece_count].button; word++)
+		/* (a word names a piece of its own: a button alone, "white", too) */
+		for (word = 0; word < count; word++)
 		{
 			if (words[word] && !_stricmp(name + sizeof(PROMPTS) - 1, words[word]))
 				pieces[piece_count].word = word;
@@ -1513,26 +1514,28 @@ boolean menu_screens_prompts(
 	}
 	if (!piece_count)
 		return FALSE;
-	/* a button is shown with the word shown at its right (its own line) */
-	for (piece = 0; piece < piece_count; piece++)
+	/* a button is shown with the piece shown at its right (a word, or a
+	button shown: white before black's =PAGE), on its line */
+	for (child = 0; child < piece_count; child++)
 	{
-		boolean shown = FALSE;
-
-		if (!pieces[piece].button)
-			continue;
-		for (other = 0; other < piece_count; other++)
+		for (piece = piece_count - 1; piece >= 0; piece--)
 		{
-			if (pieces[other].word != NONE && pieces[other].y == pieces[piece].y &&
-				pieces[other].x >= pieces[piece].x + pieces[piece].look.x1 - 2.0f &&
-				pieces[other].x <= pieces[piece].x + pieces[piece].look.x1 + 6.0f)
+			if (!pieces[piece].button || pieces[piece].word != NONE)
+				continue;
+			for (other = 0; other < piece_count; other++)
 			{
-				shown = TRUE;
-				pieces[piece].word = pieces[other].word;
+				if (pieces[other].word != NONE && pieces[other].y == pieces[piece].y &&
+					pieces[other].x >= pieces[piece].x + pieces[piece].look.x1 - 2.0f &&
+					pieces[other].x <= pieces[piece].x + pieces[piece].look.x1 + 6.0f)
+				{
+					pieces[piece].word = pieces[other].word;
+				}
 			}
 		}
-		if (!shown)
-			pieces[piece].word = NONE;
-		else
+	}
+	for (piece = 0; piece < piece_count; piece++)
+	{
+		if (pieces[piece].button && pieces[piece].word != NONE)
 		{
 			/* (pc_menu_button_key_cap_left: a cap wider than its picture's
 			place reaches left of it) */

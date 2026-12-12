@@ -34,6 +34,7 @@ changed lets them all go.
 
 void platform_log(char const *format, ...);
 int hud_hires_title_font_cyborg(void);
+real_argb_color get_ui_argb_white(void);
 boolean pc_menu_button_key_cap(long bitmap_tag_index, short x0, short y0, short x1, short y1, float alpha);
 boolean pc_menu_frame_placement(struct bitmap_data const *bitmap, short *x, short *y, short *width, short *height,
 	short *texel_y);
@@ -318,6 +319,40 @@ static void menu_text_glyph(
 		width, baseline, rgba);
 }
 
+/* (without the high-res text, display.high_res_text off: the overlay's own
+text, as tall as the font tag's lines, a line at a time) */
+static void menu_text_fallback(
+	struct font_header const *font,
+	float x0,
+	float y0,
+	float x1,
+	short justification,
+	unsigned int color,
+	char const *text)
+{
+	float line = (float)(font->ascending_height + font->descending_height + font->leading_height);
+	float size = (float)(font->ascending_height + font->descending_height);
+	int align = justification == 1 ? UI_ALIGN_RIGHT : justification == 2 ? UI_ALIGN_CENTER : UI_ALIGN_LEFT;
+	float x = align == UI_ALIGN_RIGHT ? x1 : align == UI_ALIGN_CENTER ? (x0 + x1) * 0.5f : x0;
+
+	while (*text)
+	{
+		char shown[256];
+		size_t length = strcspn(text, "\r\n");
+
+		snprintf(shown, sizeof(shown), "%.*s", (int)MIN(length, sizeof(shown) - 1), text);
+		if (shown[0])
+			ui_overlay_text(font->ascending_height > 12 ? UI_FONT_MENU : UI_FONT_MENU_SMALL, size, x, y0, align, color,
+				shown);
+		text += length;
+		if (*text == '\r')
+			text++;
+		if (*text == '\n')
+			text++;
+		y0 += line;
+	}
+}
+
 boolean menu_text(
 	char const *font,
 	float x0,
@@ -336,6 +371,14 @@ boolean menu_text(
 
 	if (font_index == NONE || !text || !*text)
 		return FALSE;
+	/* (white is the menus' white, as ui_widget.c draws a text box's) */
+	if ((color & 0xFFFFFF00) == 0xFFFFFF00)
+	{
+		real_argb_color white = get_ui_argb_white();
+
+		color = ((unsigned int)(white.red * 255.0f + 0.5f) << 24) | ((unsigned int)(white.green * 255.0f + 0.5f) << 16) |
+			((unsigned int)(white.blue * 255.0f + 0.5f) << 8) | (color & 0xFF);
+	}
 	argb.alpha = (real)(color & 0xFF) / 255.0f;
 	argb.red = (real)((color >> 24) & 0xFF) / 255.0f;
 	argb.green = (real)((color >> 16) & 0xFF) / 255.0f;
@@ -349,8 +392,40 @@ boolean menu_text(
 	draw_string_set_draw_mode(font_index, NONE, justification, wrap ? FLAG(0) : 0, &argb);
 	menu_text_drawn.shadow = TRUE;
 	menu_text_drawn.measuring = FALSE;
-	return rasterizer_text_lay_out(&bounds, wide, menu_text_glyph, NULL, &menu_text_drawn.scale, &menu_text_drawn.width,
-		&menu_text_drawn.large);
+	if (rasterizer_text_lay_out(&bounds, wide, menu_text_glyph, NULL, &menu_text_drawn.scale, &menu_text_drawn.width,
+		&menu_text_drawn.large))
+	{
+		return TRUE;
+	}
+	menu_text_fallback(font_definition_get(font_index), x0, y0, x1, justification, color, text);
+	return TRUE;
+}
+
+float menu_text_line_height(
+	char const *font)
+{
+	long font_index = font ? tag_loaded(FONT_GROUP_TAG, font) : NONE;
+	struct font_header const *header;
+
+	if (font_index == NONE)
+		return 0.0f;
+	header = font_definition_get(font_index);
+	return (float)(header->ascending_height + header->descending_height + header->leading_height);
+}
+
+boolean menu_text_at(
+	boolean small,
+	float x,
+	float y,
+	float width,
+	int align,
+	unsigned int color,
+	char const *text)
+{
+	float x0 = align == UI_ALIGN_RIGHT ? x - width : align == UI_ALIGN_CENTER ? x - width * 0.5f : x;
+
+	return menu_text(small ? "ui\\small_ui" : "ui\\large_ui", x0, y, x0 + width, y + 200.0f,
+		(short)(align == UI_ALIGN_RIGHT ? 1 : align == UI_ALIGN_CENTER ? 2 : 0), FALSE, color, text);
 }
 
 float menu_text_width(

@@ -236,12 +236,21 @@ boolean pc_menu_widget_string(char const *name, short index, char *text, int siz
 /* text as the menus' text widgets draw it (ui_widget.c: draw_unicode_string
 and the high-res text's glyphs), in font (a font tag's name, "ui\\large_ui"),
 laid out in the box x0, y0 to x1, y1 by justification (as a look's), wrapped
-at its right when wrap, color RGBA, each character after its drop shadow;
-"\n" ends a line. FALSE (nothing drawn) where the high-res text would not
-draw it. _width: the width of its characters' cells */
+at its right when wrap, color RGBA (white the menus' white, as a text
+box's), each character after its drop shadow;
+"\n" ends a line. Without the high-res text (display.high_res_text off) the
+overlay's own text, as tall as the font's lines. FALSE (nothing drawn) when
+there is no such font. _width: the width of its characters' cells (0
+without the high-res text) */
 boolean menu_text(char const *font, float x0, float y0, float x1, float y1, short justification, boolean wrap,
 	unsigned int color, char const *text);
 float menu_text_width(char const *font, char const *text);
+/* the height of a line of the font's text (its lines' spacing) */
+float menu_text_line_height(char const *font);
+/* text in the menus' large font (ui\\large_ui) or small one, as a text widget
+from x, y (its top) width wide draws it, aligned (UI_ALIGN_LEFT...) to x,
+its right or its middle; never made smaller (a widget cuts it at its box) */
+boolean menu_text_at(boolean small, float x, float y, float width, int align, unsigned int color, char const *text);
 
 /* a widget's look drawn as ui_widget.c draws it, at x, y (its parent's
 offset): its picture (frame: the bitmap's), its text (color 0: its own;
