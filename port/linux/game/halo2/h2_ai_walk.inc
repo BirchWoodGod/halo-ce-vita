@@ -934,7 +934,10 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 		actor->output.throttle.j = PIN(tj, -1.0f, 1.0f);
 		actor->output.throttle.k = 0.0f;
 		/* (it faces its way, as this engine had it face its own path's - unless it faces a target, a point) */
-		if (facing_moves && !(scripted && (c->flags & (CS_FACE | CS_AIM | CS_LOOK))))
+		/* (walking in the alert stance a biped moves only along its facing - bipeds.c, no sideways speed -: it faces its
+		way whatever it looks at; 01a's Guns, looking at the player, walked 10 deg off his line into the mat's lip) */
+		if ((facing_moves && !(scripted && (c->flags & (CS_FACE | CS_AIM | CS_LOOK)))) ||
+			((struct unit_datum *)unit)->unit.animation.base_seat_index == _unit_base_seat_alert)
 		{
 			actor->output.facing_vector.i = dx, actor->output.facing_vector.j = dy, actor->output.facing_vector.k = 0.0f;
 		}
