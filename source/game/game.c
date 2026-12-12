@@ -202,6 +202,9 @@ struct game_options;
 #include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #include "opensauce_bsp_sets.h" /* port: port/linux/game/opensauce_bsp_sets.c */
 #include "opensauce_scripts.h" /* port: port/linux/game/opensauce_scripts.c */
+#ifdef HALO_CONSOLE_LOAD_TIMING
+#include "map_load_timing.h" /* port: port/console/game/map_load_timing.c */
+#endif
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -722,6 +725,9 @@ boolean game_load(
 	{
 		game_globals->map_loaded = TRUE;
 	}
+#ifdef HALO_CONSOLE_LOAD_TIMING
+	map_load_timing_step("scenario");
+#endif
 
 	mcc_loading_end(game_globals->map_loaded); /* port: includes failed MCC loads */
 	return game_globals->map_loaded;
@@ -966,6 +972,10 @@ static boolean game_precache_map(
 		hold_milliseconds = 0;
 	}
 
+#ifdef HALO_CONSOLE_LOAD_TIMING
+	if (blocking)
+		map_load_timing_begin(map_name, cache_files_precache_map_loaded(map_name));
+#endif
 	if (!cache_files_precache_map_loaded(map_name))
 	{
 		if (cache_files_precache_in_progress() &&
@@ -1123,6 +1133,9 @@ static boolean game_precache_map(
 
 	if (blocking)
 	{
+#ifdef HALO_CONSOLE_LOAD_TIMING
+		map_load_timing_step("loading screen");
+#endif
 		match_assert(
 			"c:\\halo\\SOURCE\\game\\game.c",
 			0x123,

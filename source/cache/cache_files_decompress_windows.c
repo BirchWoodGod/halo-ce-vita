@@ -223,6 +223,9 @@ symbols in this file:
 #include "cseries/errors.h"
 #include "cache/cache_files.h"
 #include "cache/cache_files_decompress_windows.h"
+#ifdef HALO_CONSOLE_LOAD_TIMING
+#include "map_load_timing.h" /* port: port/console/game/map_load_timing.c */
+#endif
 /* port: the port's zlib (1.3), not the game's 1.1.3, inflates the maps,
 which are anyone's files; its inflate needs about 40 KB of ZLIB_BUFFER_SIZE,
 and frees what it takes in the reverse order, as cache_copy_compressed_free
@@ -1867,6 +1870,20 @@ static unsigned long __stdcall simple_cache_copy_thread(
 		self->source_file = NULL;
 
 		decompressor_timer_stop(_decompressor_timer_copying);
+#ifdef HALO_CONSOLE_LOAD_TIMING
+		/* (before the copy is complete: the game goes on as soon as it is) */
+		{
+			long *times = decompressor_globals.times;
+#define TIMER_MS(timer) ((unsigned long)((double)(unsigned long)times[timer] * 1000.0 / performance_frequency))
+
+			map_load_timing_copy_end(self->read_file_size, self->header.size,
+				TIMER_MS(_decompressor_timer_copying), TIMER_MS(_decompressor_timer_read_file),
+				TIMER_MS(_decompressor_timer_zlib), TIMER_MS(_decompressor_timer_write_file),
+				TIMER_MS(_decompressor_timer_thread_blocked),
+				(self->flags & ALL_COPY_FAILURE_FLAGS) != 0 || self->write_bytes_left != 0);
+#undef TIMER_MS
+		}
+#endif
 
 		self->destination_file = NULL;
 		SetEvent(self->copy_complete_event);
