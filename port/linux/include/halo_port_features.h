@@ -273,6 +273,20 @@ loaded tags) */
 #define HALO_CONSOLE_INLINE_ACCESSORS
 #endif
 
+/* a still object's node matrices kept from the last time they were
+computed (object_compute_node_matrices, source/objects/objects.c): an
+object of a type that never interpolates (scenery, machines, controls,
+light fixtures, sound scenery, placeholders, projectiles) with no animation
+graph, no parent and at most four nodes gets the same matrices from the
+same definition, position, forward, up, scale and mirroring, so when those
+are what they were the kept copy is used rather than computed again. The
+same bits as computing them. On b30 most of the 700 objects a tick are such
+scenery. Every build but the original Xbox's (512 KB for 2,048 objects,
+too much of its 64 MB) */
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_NO_NODE_MATRIX_MEMO)
+#define HALO_NODE_MATRIX_MEMO
+#endif
+
 /* a filtered HUD meter's darkening faded over its edge, in two more combiner
 stages (source/rasterizer/xbox/rasterizer_xbox_dynavobgeom.c): a console
 draws its meters with retail's four stages, scaled or not. Every console's
