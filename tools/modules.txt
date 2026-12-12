@@ -51,6 +51,7 @@ port/android/vulkan/glslang/empty.cpp                               platform/and
 port/console/game/bitmap_byte_order.c                               console           console-game
 port/console/game/cache_byte_swap.c                                 console           console-game
 port/console/game/console_perf_log.c                                console           console-game
+port/console/game/map_load_timing.c                                 console           console-game
 port/console/game/tag_byte_swap.c                                   console           console-game
 port/console/game/tag_byte_swap_tables.c                            console           console-game
 

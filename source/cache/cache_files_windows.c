@@ -467,6 +467,9 @@ platform.h) */
 #include "halo_map_families.h"
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "opensauce_maps.h" /* port: port/linux/game/opensauce_maps.c */
+#ifdef HALO_CONSOLE_LOAD_TIMING
+#include "map_load_timing.h" /* port: port/console/game/map_load_timing.c */
+#endif
 
 #define CE_MAP_FILE_INDEX NUMBER_OF_CACHED_MAP_FILES
 
@@ -1140,6 +1143,9 @@ boolean cache_files_precache_map_begin(
 			}
 #endif
 			error(_error_silent, "starting precaching of map '%s'", cache_map_name);
+#ifdef HALO_CONSOLE_LOAD_TIMING
+			map_load_timing_copy_begin(cache_map_name, map_file_index, header.file_length);
+#endif
 			cache_copy_begin(
 				buffer,
 				buffer_size,
@@ -1952,6 +1958,12 @@ static void cache_file_windows_thread_proc(
 				1327,
 				!best_request->running);
 			best_request->running = TRUE;
+#ifdef HALO_CONSOLE_LOAD_TIMING
+			/* (the port's reads are done as they are issued: xbox_files.c's
+			ReadFileEx) */
+			{
+				long long read_start = map_load_timing_now();
+#endif
 			/* port: a read that could not be issued completes as failed at
 			once, as one that failed does, rather than leaving its request
 			running with nothing to finish it */
@@ -1967,6 +1979,11 @@ static void cache_file_windows_thread_proc(
 				cache_file_read_io_completion_routine((unsigned long)best_request->overlapped.Internal, 0,
 					&best_request->overlapped);
 			}
+#ifdef HALO_CONSOLE_LOAD_TIMING
+				map_load_timing_read((unsigned long)best_request->size, map_load_timing_now() - read_start,
+					best_request->blocking);
+			}
+#endif
 		}
 	}
 

@@ -434,6 +434,9 @@ extern char const *volatile xbox_main_stage;
 #else
 #define MAIN_STAGE(name) ((void)0)
 #endif
+#ifdef HALO_CONSOLE_LOAD_TIMING
+#include "map_load_timing.h" /* port: port/console/game/map_load_timing.c */
+#endif
 
 /* ---------- constants */
 
@@ -1783,6 +1786,9 @@ void main_present_frame(
 	struct file_reference reference;
 	char path[512];
 
+#ifdef HALO_CONSOLE_LOAD_TIMING
+	map_load_timing_frame();
+#endif
 	render_frame_present(NULL, main_globals.movie);
 	if (global_screenshot_count.count <= 0 && main_globals.movie)
 	{
@@ -2141,6 +2147,9 @@ static void main_new_map(
 	if (main_globals.allow_persistent_storage)
 		game_state_try_and_load_from_persistent_storage();
 	ui_widgets_disable_pause_game(30);
+#ifdef HALO_CONSOLE_LOAD_TIMING
+	map_load_timing_step("started");
+#endif
 
 	return;
 }

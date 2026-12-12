@@ -103,6 +103,12 @@ HALO_CONSOLE_MAP_LOAD_HOOKS
 	scenario_load) and that compiles its shaders under the loading screen,
 	which waits for them (d3d8_gl_map_loading, d3d8_gl_map_progress,
 	d3d8_gl_map_waiting, from game_precache_new_map)
+HALO_CONSOLE_LOAD_TIMING
+	where a map load spends its time, a few lines in the log for each load
+	(port/console/game/map_load_timing.c): the copy into the cache file and
+	its reads, unpacking and writes, the scenario's load, the game's start,
+	the first frame, and the cache file's reads in the first seconds of
+	play. Times only. The Xbox 360's
 HALO_CONSOLE_STATUS_LINE
 	terminal_status_printf: one console line kept on screen and rewritten
 	(source/interface/terminal.c)
@@ -758,6 +764,7 @@ larger maps take a campaign map's there as well) */
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
 #define HALO_CONSOLE_RENDER_CACHES 1
 #define HALO_CONSOLE_SAFE_SAVES 1
+#define HALO_CONSOLE_LOAD_TIMING 1
 /* (its shadow maps: 512x512 at most, beside the screen in its 10 MB of EDRAM;
 d3d8_gl.c) */
 #define HALO_CONSOLE_SHADOW_MAP_MAXIMUM 512
