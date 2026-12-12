@@ -705,7 +705,16 @@ void h3_phys_blast_push(long object_index, struct damage_data const *damage, rea
 			normalize3d(&direction);
 			if (direction.k < 0.0f)
 				direction.k = 0.0f;
-			scale_vector3d(&direction, 2.0f * effect->damage.instantaneous_acceleration / TICKS_PER_SECOND, acceleration);
+			{
+				/* (retail's hit update also takes that update's ground deceleration, 0.32 wu/s, off a victim on the
+				ground: 0.75 -> 0.42-0.43, 0.106, 0; this push comes after the victim's own update, so a grounded
+				victim gets it less one update of ground deceleration - the order compensated, INFERRED) */
+				real push = effect->damage.instantaneous_acceleration;
+
+				if (!TEST_FLAG(biped->biped.flags, _biped_airborne_bit))
+					push = MAX(0.0f, push - 0.32f);
+				scale_vector3d(&direction, 2.0f * push / TICKS_PER_SECOND, acceleration);
+			}
 		}
 		if (ph_log())
 			platform_log("h3 phys %ld: %lx hit by %s: %s: %.3f %.3f %.3f wu/s", (long)game_time_get(), (unsigned long)object_index,
