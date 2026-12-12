@@ -346,8 +346,10 @@ static boolean walk_line_clear(struct rt_nav const *n, long s, real_point3d cons
 				continue;
 			}
 		}
-		/* (AM-R19: a vertical lip between layer pieces - 0x800, ~0.1 high, no area in plan - is stepped over) */
-		if (other < n->sector_count && !(n->sector_flags[other] & 1) && (n->sector_flags[other] & 0x800))
+		/* (AM-R19: a vertical lip between layer pieces - 0x800, ~0.1 high, no area in plan - is stepped over; a face
+		higher than 0.2 is not a lip) */
+		if (other < n->sector_count && !(n->sector_flags[other] & 1) && (n->sector_flags[other] & 0x800) &&
+			n->bounds[6 * other + 5] - n->bounds[6 * other + 4] <= 0.2f)
 		{
 			sector = other;
 			t_in = best;
@@ -934,10 +936,12 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 		actor->output.throttle.j = PIN(tj, -1.0f, 1.0f);
 		actor->output.throttle.k = 0.0f;
 		/* (it faces its way, as this engine had it face its own path's - unless it faces a target, a point) */
-		/* (walking in the alert stance a biped moves only along its facing - bipeds.c, no sideways speed -: it faces its
-		way whatever it looks at; 01a's Guns, looking at the player, walked 10 deg off his line into the mat's lip) */
+		/* (walking in the alert stance a biped moves only along its facing - bipeds.c, no sideways speed -: a command
+		script's walker faces its way whatever it looks at; 01a's Guns, looking at the player, walked 10 deg off his line
+		into the mat's lip. Only scripted walks: for every alert walker it cost 05a's landing-zone Marines their aim, the
+		walker died at the ridge - 3784 against 5107) */
 		if ((facing_moves && !(scripted && (c->flags & (CS_FACE | CS_AIM | CS_LOOK)))) ||
-			((struct unit_datum *)unit)->unit.animation.base_seat_index == _unit_base_seat_alert)
+			(scripted && ((struct unit_datum *)unit)->unit.animation.base_seat_index == _unit_base_seat_alert))
 		{
 			actor->output.facing_vector.i = dx, actor->output.facing_vector.j = dy, actor->output.facing_vector.k = 0.0f;
 		}

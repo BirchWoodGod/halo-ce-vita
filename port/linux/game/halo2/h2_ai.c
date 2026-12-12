@@ -15134,8 +15134,10 @@ static short nav_path_search(struct rt_nav *n, real_point3d const *from, real_po
 				{
 					real diameter = 2.0f * MAX(0.2f, n->settings.radius);
 
-					/* (h2-build8, AM-R19: the walk's searches step over 0x800 lips) */
-					if ((!(n->sector_flags[other] & 1) && !(n->walk_joins && (n->sector_flags[other] & 0x800))) ||
+					/* (h2-build8, AM-R19: the walk's searches step over 0x800 lips - only lips: faces no higher than 0.2 wu
+					(R6-1: walking steps never exceed ~0.1); a taller vertical face is a drop or a wall) */
+					if ((!(n->sector_flags[other] & 1) && !(n->walk_joins && (n->sector_flags[other] & 0x800) &&
+						n->bounds[6 * other + 5] - n->bounds[6 * other + 4] <= 0.2f)) ||
 						((n->sector_flags[current] & 0x1000) && (n->sector_flags[other] & 0x1000)) || ((l->flags & 0x80) &&
 						(a.x - e.x) * (a.x - e.x) + (a.y - e.y) * (a.y - e.y) + (a.z - e.z) * (a.z - e.z) < diameter * diameter))
 					{
