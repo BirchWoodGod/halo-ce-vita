@@ -2853,7 +2853,7 @@ H2_ALIGN static boolean h3c_write(struct build *build, struct region *r, unsigne
 		(render-scenes.md RS-3: the Ark camp's Brutes hold their spikers); a marker written on every permutation
 		was found by no lookup and the weapon taken in hand was put at the unit's pelvis, inside its body: every
 		Brute's spiker, every Grunt's pistol was drawn there) */
-		biped->model.hand_on_first_permutation = h3_held_weapon_hand_on() != 0;
+		biped->model.hand_on_first_permutation = h3_held_weapon_hand_on() == 2;
 		h2w_model_write(r, h2w_root(r, instances, model_first + biped->model.model), &biped->model);
 	}
 	/* each model's collision model and graph */

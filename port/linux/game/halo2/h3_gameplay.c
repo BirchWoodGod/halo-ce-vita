@@ -116,15 +116,72 @@ void h3_gameplay_player_rules_apply(
 
 #include <stdlib.h>
 
-/* (rfix3) whether a Halo 3 character's "right hand" marker is written where models.c finds it (h3_characters.c,
-h2_weapons.c h2w_model_write): HALO_H3_HELD_WEAPON_HAND=0 not, as before */
+/* (rfix3) a Halo 3 character's held weapon drawn in its hand. A Halo 3 character's markers are written on "every
+permutation" (h2_weapons.c h2w_model_write) and models.c matches an object's permutation exactly: its "right hand" is
+found by no lookup, and the weapon it takes in hand is attached at its first node, its pelvis - every Brute's spiker,
+every Grunt's pistol drawn inside the body (render-scenes.md RS-3: the Ark camp's Brutes hold their spikers).
+HALO_H3_HELD_WEAPON_HAND: 1 (default) the weapon DRAWN at the hand marker - the simulation untouched (it stays
+attached at the first node, as in Milestone B.1, so the AI's shots start where they did until the gameplay round
+starts them on the eye line, as the spec says); 2 the marker written where models.c finds it (a GAMEPLAY change:
+the weapon attached at the hand, its shots move); 0 neither, as before */
 int h3_held_weapon_hand_on(void)
 {
 	static int on = -1;
 
 	if (on < 0)
-		on = !(getenv("HALO_H3_HELD_WEAPON_HAND") && !atoi(getenv("HALO_H3_HELD_WEAPON_HAND")));
+		on = getenv("HALO_H3_HELD_WEAPON_HAND") ? atoi(getenv("HALO_H3_HELD_WEAPON_HAND")) : 1;
 	return on;
+}
+
+/* (render_objects.c, the matrices an object is drawn with) a weapon held at a Halo 3 character's first node: its
+matrices moved by (the holder's hand marker) x (the holder's first node) inverse - as object_attach_to_marker would
+have put it with an empty grip marker */
+real_matrix4x3 *h3_held_weapon_drawn(long object_index, real_matrix4x3 *matrices)
+{
+	boolean halo3_mode_active(void);
+	static real_matrix4x3 moved[MAXIMUM_NODES_PER_MODEL];
+	struct object_datum *o, *holder;
+	struct object_definition *d, *hd;
+	struct model *model, *holder_model;
+	struct model_marker *marker;
+	struct model_marker_instance *instance;
+	real_matrix4x3 const *holder_nodes;
+	real_matrix4x3 hand, local, inverse, delta;
+	char const *name;
+	short mi, n, count;
+
+	if (!matrices || h3_held_weapon_hand_on() != 1 || !halo3_mode_active())
+		return matrices;
+	o = object_try_and_get(object_index);
+	if (!o || o->object.parent_object_index == NONE || o->object.parent_node_index != 0 || !(holder = object_try_and_get(o->object.parent_object_index)))
+		return matrices;
+	name = tag_get_name(holder->definition_index);
+	if (!name || strncmp(name, "h3\\characters\\", 14))
+		return matrices;
+	d = (struct object_definition *)tag_get('obje', o->definition_index);
+	hd = (struct object_definition *)tag_get('obje', holder->definition_index);
+	if (!d || !hd || d->object.model.index == NONE || hd->object.model.index == NONE)
+		return matrices;
+	mi = model_find_marker(hd->object.model.index, "right hand");
+	if (mi == NONE)
+		return matrices;
+	holder_model = (struct model *)tag_get('mode', hd->object.model.index);
+	model = (struct model *)tag_get('mode', d->object.model.index);
+	marker = TAG_BLOCK_GET_ELEMENT(&holder_model->markers, mi, struct model_marker);
+	if (marker->instances.count < 1)
+		return matrices;
+	instance = TAG_BLOCK_GET_ELEMENT(&marker->instances, 0, struct model_marker_instance);
+	holder_nodes = object_get_node_matrices(o->object.parent_object_index);
+	if (!holder_nodes || instance->node_index >= MIN(holder_model->nodes.count, MAXIMUM_NODES_PER_MODEL))
+		return matrices;
+	matrix4x3_from_point_and_quaternion(&local, &instance->translation, &instance->rotation);
+	matrix4x3_multiply(&holder_nodes[instance->node_index], &local, &hand);
+	matrix4x3_inverse(&holder_nodes[0], &inverse);
+	matrix4x3_multiply(&hand, &inverse, &delta);
+	count = (short)MIN(model->nodes.count, MAXIMUM_NODES_PER_MODEL);
+	for (n = 0; n < count; n++)
+		matrix4x3_multiply(&delta, &matrices[n], &moved[n]);
+	return moved;
 }
 
 /* ---------- gravity */

@@ -720,7 +720,7 @@ static void render_object_list(
 					render_model(
 						definition->object.model.index,
 						level_of_detail_pixels,
-						object_get_node_matrices(object_index),
+						HALO2_ELSE(__extension__ ({ real_matrix4x3 *h3_held_weapon_drawn(long, real_matrix4x3 *); h3_held_weapon_drawn(object_index, object_get_node_matrices(object_index)); }), object_get_node_matrices(object_index)),
 						object_get_region_permutations(object_index, &region_count),
 						object_get_change_colors(object_index),
 						object_get_function_values(object_index),
@@ -742,7 +742,7 @@ static void render_object_list(
 					render_model(
 						definition->object.model.index,
 						level_of_detail_pixels * 0.3f,
-						object_get_node_matrices(object_index),
+						HALO2_ELSE(__extension__ ({ real_matrix4x3 *h3_held_weapon_drawn(long, real_matrix4x3 *); h3_held_weapon_drawn(object_index, object_get_node_matrices(object_index)); }), object_get_node_matrices(object_index)),
 						object_get_region_permutations(object_index, &region_count),
 						object_get_change_colors(object_index),
 						object_get_function_values(object_index),
