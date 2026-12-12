@@ -307,6 +307,8 @@ enum
 	/* (a weapon's "AI scariness" in MCC's layout: after its sideways movement penalty 0x234, before its light
 	power-on and power-off times and effects - the tag test's 0x328; battle rifle 4, needler 6) */
 	H2_WEAPON_AI_SCARINESS = 0x238,
+	/* (a unit tag's own weapon list: a block of weapon references, 8 bytes each - h2-fix-unarmed) */
+	H2_UNIT_WEAPONS = 0x1C0,
 	RT_MAXIMUM_WEAPON_SCARINESS = 128,
 };
 
@@ -322,6 +324,7 @@ struct character
 	boolean flies;        /* (its unit flies: a Drone, a Sentinel - h2_biped.c) */
 	short team;
 	long default_weapon;  /* Halo 2's weapon tag (NONE) */
+	long unit_weapon;     /* (its unit's own weapon list's first: Halo 2's weapon tag, NONE) */
 	/* each property block's element (its first: the normal style's)
 	address, after inheritance (0: none) */
 	unsigned long general, vitality, perception, look, movement, engage, charge, evasion, cover, retreat, search, presearch, grenades;
@@ -676,6 +679,25 @@ H2_ALIGN static short character_gather(struct h2_ai *ai, long tag)
 				c->team = team;
 		}
 	}
+	/* (h2-fix-unarmed, spec answers.md "Initial weapon - exceptions" 1: its
+	unit's own weapon list - the biped tag's block at 0x1C0, 8 bytes an
+	element, a weapon reference at 0; found on the disc: the Hunter's one entry
+	is its hunter_particle_cannon, the Enforcer's three its beam, rocket and
+	needler; marine, elite, grunt, sentinel_aggressor bipeds: none) - the
+	weapon an actor of a squad and location naming none starts with */
+	c->unit_weapon = NONE;
+	if (unit != NONE)
+	{
+		struct h2_cache_tag t;
+		long count;
+		unsigned long elements;
+
+		if (h2_cache_tag_get(cache, unit, &t) && t.size >= H2_UNIT_WEAPONS + 8 &&
+			h2_cache_block(cache, t.address + H2_UNIT_WEAPONS, 8, &count, &elements) && count > 0)
+		{
+			c->unit_weapon = h2_cache_reference(cache, elements);
+		}
+	}
 	c->biped = biped_for_unit(unit != NONE ? h2_cache_tag_name(cache, unit) : NULL, c->ce_type);
 	c->flies = h2_bipeds_tag_flies(cache, unit);
 	/* its first weapon (the character's own block, else its parents') */
@@ -817,13 +839,18 @@ static short variant_for(struct h2_ai *ai, short character, long weapon)
 	if (character == NONE)
 		return NONE;
 	/* (h2-fix-unarmed, spec ai-model.md R-IW1 / answers.md "Initial weapon"
-	(measured): the starting location's weapon, else the squad's, else none -
+	(measured): the starting location's weapon, else the squad's, else its
+	unit (biped) tag's own weapon list (exceptions 1), else none -
 	the character tag never gives a starting weapon (its weapons block is
 	firing/range settings). 01a's Johnson, Guns and crewmen start unarmed and
 	stand and walk with their unarmed animations. HALO_H2_INITIAL_WEAPON_OLD=1:
 	the character's first weapon up its chain, as before) */
 	if (weapon == NONE && HALO_ENV_ONCE("HALO_H2_INITIAL_WEAPON_OLD"))
 		weapon = ai->characters[character].default_weapon;
+	/* (else its unit's own weapon list - spec exceptions 1: 07a's Hunters'
+	cannon; an empty list, unarmed) */
+	else if (weapon == NONE)
+		weapon = ai->characters[character].unit_weapon;
 	/* (an Enforcer's guns are its vehicle's - its tag's beam, rockets and needler -,
 	this engine's unit holds one: the needler, of the "needler trigger" marker. The
 	chain's first weapon was generic's battle rifle, refused, it stood unarmed) */
