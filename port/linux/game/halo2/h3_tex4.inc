@@ -530,6 +530,13 @@ H3_ALIGN static long h3t4_slot(struct build *build, unsigned long postprocess, l
 			}
 			*sampler = h3t4_sampler_of(texture);
 			tag = h3_cache_tag_from_datum(cache, read32(texture + 0xC));
+			/* (rfix5: the disc's default_vector - a 4 x 4 CTX1 whose every byte is 0xCD, a fill pattern, not a normal:
+			read biased it tilts every surface 0.6 toward +x +y and the relief darkened Valhalla's snow and most structure
+			by stops. A flat normal stands in for it - INFERRED: the original's draws show no such tilt; HALO_H3_TEX4_DEFAULT_VECTOR=1
+			reads it as stored) */
+			if (tag != NONE && normal && !strcmp(tag_short_name(h3_cache_tag_name(cache, tag)), "default_vector") &&
+				!h3t4_switch("HALO_H3_TEX4_DEFAULT_VECTOR", FALSE))
+				return NONE;
 			if (getenv("HALO_H3_TEX4_LOG") && tag != NONE)
 				platform_log("h3 tex4:   %s %s: %.3f %.3f %.3f %.3f, entry %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x", name,
 					tag_short_name(h3_cache_tag_name(cache, tag)), transform[0], transform[1], transform[2], transform[3], texture[0x10],
@@ -1244,6 +1251,7 @@ static char const h3t4_texture_source[] =
 	"void main()\n"
 	"{\n"
 	"	vec2 uv = xT0.xy / h2u[2].xy;\n"
+	"	if (h2u[1].z > 8.5 && h2u[1].z < 9.5) { fragment_color = vec4(1.0); return; }\n"
 	"	vec3 albedo;\n"
 	"	vec3 detail = vec3(1.0);\n"
 	"	float alpha;\n"
