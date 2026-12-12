@@ -1184,6 +1184,8 @@ static struct
 	long stuck_tall;
 	long stuck_clear;
 	long stuck_giveups;
+	/* port: of those, the times it stood on a vehicle (stepped off) */
+	long stuck_vehicle;
 	/* the level's climbable surfaces (a ladder: collision_bsp's climbable
 	flag, which a biped walks up as it faces it: bipeds.c) */
 	long climbable_surfaces;
@@ -2856,6 +2858,37 @@ static boolean mpbots_paths_escape_direction(real_point3d const *position, real 
 	return TRUE;
 }
 
+static boolean mpbots_vehicle_near(real_point3d const *position, real margin);
+
+/* port: the way off a closed surface turned, by eighths of a turn, when a
+wall or a vehicle stands right before it (less than a unit at the chest);
+kept when it is open, or nothing nearer is. Walking it into a wall, a bot
+between Sidewinder's blast door and a Warthog stood there a whole game.
+Only beside a vehicle (mpbots_search_ask): turned anywhere, Prisoner's bots
+stuck twice as often */
+static void mpbots_escape_unblocked(long unit_index, real_point3d const *position, real *direction)
+{
+	unsigned long flags = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+		FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_vehicles_bit);
+	struct collision_result collision;
+	real_point3d chest = *position;
+	long turn;
+
+	chest.z += 0.4f;
+	for (turn = 0; turn < 8; turn++)
+	{
+		real angle = *direction + (real)((turn + 1) / 2) * (turn & 1 ? 1.0f : -1.0f) * MPBOTS_PI * 0.25f;
+		real_vector3d vector = { (real)cos(angle) * 0.8f, (real)sin(angle) * 0.8f, 0.0f };
+
+		if (!collision_test_vector(flags, &chest, &vector, unit_index, &collision))
+		{
+			*direction = angle;
+			return;
+		}
+	}
+}
+
 /* port: the level's ladders, among the teleporters (mpbots_search_teleporter
 goes up one as through a teleporter): its climbable surfaces (collision_bsp's
 climbable flag) that stand upright, those one over another (a ladder's
@@ -3285,6 +3318,7 @@ void mpbots_initialize_for_new_map(void)
 	mpbots_globals.stuck_tall = 0;
 	mpbots_globals.stuck_clear = 0;
 	mpbots_globals.stuck_giveups = 0;
+	mpbots_globals.stuck_vehicle = 0;
 	mpbots_globals.climbable_surfaces = 0;
 	mpbots_globals.ladder_count = 0;
 	mpbots_globals.ladder_climbs = 0;
@@ -3575,6 +3609,9 @@ static void mpbots_search_ask(struct mpbots_bot *bot, long unit_index)
 	if (vehicle_index == NONE && ai_nav_structure(FALSE) && !ai_nav_walkable(start_surface_index, FALSE) &&
 		mpbots_paths_escape_direction(&start, &bot->escape_direction))
 	{
+		/* port: (a vehicle beside it: the way turned when blocked) */
+		if (mpbots_vehicle_near(&start, 1.0f))
+			mpbots_escape_unblocked(unit_index, &start, &bot->escape_direction);
 		bot->escape_until_tick = game_time_get() + TICKS_PER_SECOND;
 		bot->path.valid = FALSE;
 		bot->path_tick = game_time_get();
@@ -6806,6 +6843,25 @@ static void mpbots_grenade_update(struct mpbots_bot *bot, struct mpbots_tick *ti
 	}
 }
 
+/* port: a vehicle (not ridden) within `margin` of its bounding sphere */
+static boolean mpbots_vehicle_near(real_point3d const *position, real margin)
+{
+	struct object_iterator iterator;
+	struct object_datum *vehicle;
+
+	object_iterator_new(&iterator, _object_mask_vehicle, 0);
+	while ((vehicle = object_iterator_next(&iterator)) != NULL)
+	{
+		if (vehicle->object.parent_object_index == NONE &&
+			mpbots_distance2d(&vehicle->object.bounding_sphere_center, position) < vehicle->object.bounding_sphere_radius + margin &&
+			fabs(vehicle->object.bounding_sphere_center.z - position->z) < vehicle->object.bounding_sphere_radius + margin)
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /* walking to the goal, looking where it goes; there, a look about (and the
 last bit straight onto a spot or an item); a reload when no one is about */
 static void mpbots_bot_walk(struct mpbots_bot *bot, struct mpbots_tick *tick)
@@ -6821,8 +6877,13 @@ static void mpbots_bot_walk(struct mpbots_bot *bot, struct mpbots_tick *tick)
 		tick->moving = TRUE;
 		bot->yaw += PIN(off, -turn, turn);
 		bot->pitch += PIN(-bot->pitch, -0.05f, 0.05f);
-		if (bot->climb_until_tick && tick->now < bot->climb_until_tick && (bot->climb_until_tick - tick->now) % 20 == 0)
+		/* (port: not onto a vehicle before it: a bot jumping its way to a
+		Warthog it found no path to stood on its hood) */
+		if (bot->climb_until_tick && tick->now < bot->climb_until_tick && (bot->climb_until_tick - tick->now) % 20 == 0 &&
+			!mpbots_vehicle_near(&tick->position, 1.0f))
+		{
 			tick->flags |= FLAG(_unit_control_jump_bit);
+		}
 		if (bot->ladder_jump)
 		{
 			tick->flags |= FLAG(_unit_control_jump_bit);
@@ -7041,14 +7102,23 @@ static void mpbots_bot_weapons(struct mpbots_bot *bot, struct mpbots_tick *tick)
 
 /* port: what stands before a stuck bot, the way it walks (debug.txt's
 moves line): a ray at its knees and one at its chest, half a unit on, against
-the level, scenery and machines (not the other bots); a low wall when the
-first meets one and the second none */
+the level, scenery, machines and vehicles (not the other bots); a low wall
+when the first meets one and the second none. A vehicle is never a low wall:
+jumped at, a bot ended up on a Warthog's hood or in its bed, walking on the
+spot (most of Sidewinder's stuck moments, Dec 2026) - it is walked round */
+#define MPBOTS_OBSTACLE_FLAGS (FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) | \
+	FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | \
+	FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_vehicles_bit))
+
+static boolean mpbots_collision_vehicle(struct collision_result const *collision)
+{
+	return collision->type == _collision_result_object &&
+		object_try_and_get_and_verify_type(collision->object_index, _object_mask_vehicle) != NULL;
+}
+
 static short mpbots_stuck_obstacle(struct mpbots_bot *bot, struct mpbots_tick *tick)
 {
 	real_vector3d vector = { (real)cos(tick->move_direction) * 0.6f, (real)sin(tick->move_direction) * 0.6f, 0.0f };
-	unsigned long flags = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
-		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
-		FLAG(_collision_test_objects_machines_bit);
 	struct collision_result collision;
 	real_point3d knee = tick->position, chest = tick->position;
 	boolean low, high;
@@ -7056,13 +7126,15 @@ static short mpbots_stuck_obstacle(struct mpbots_bot *bot, struct mpbots_tick *t
 	(void)bot;
 	knee.z += MPBOTS_KNEE_HEIGHT;
 	chest.z += MPBOTS_CHEST_HEIGHT;
-	low = collision_test_vector(flags, &knee, &vector, tick->player->unit_index, &collision);
-	high = collision_test_vector(flags, &chest, &vector, tick->player->unit_index, &collision);
+	low = collision_test_vector(MPBOTS_OBSTACLE_FLAGS, &knee, &vector, tick->player->unit_index, &collision);
+	if (low && mpbots_collision_vehicle(&collision))
+		return _mpbots_obstacle_tall;
+	high = collision_test_vector(MPBOTS_OBSTACLE_FLAGS, &chest, &vector, tick->player->unit_index, &collision);
 	return high ? _mpbots_obstacle_tall : low ? _mpbots_obstacle_low : _mpbots_obstacle_none;
 }
 
 /* port: whether the way a bot would step aside to is open: a ray at its
-chest a unit to that side (the level, scenery, machines) */
+chest a unit to that side (the level, scenery, machines, vehicles) */
 static boolean mpbots_side_open(struct mpbots_tick *tick, real direction)
 {
 	real_vector3d vector = { (real)cos(direction) * 1.0f, (real)sin(direction) * 1.0f, 0.0f };
@@ -7070,9 +7142,102 @@ static boolean mpbots_side_open(struct mpbots_tick *tick, real direction)
 	real_point3d chest = tick->position;
 
 	chest.z += MPBOTS_CHEST_HEIGHT;
-	return !collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
-		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
-		FLAG(_collision_test_objects_machines_bit), &chest, &vector, tick->player->unit_index, &collision);
+	return !collision_test_vector(MPBOTS_OBSTACLE_FLAGS, &chest, &vector, tick->player->unit_index, &collision);
+}
+
+/* port: a vehicle the bot stands on (a Warthog's hood or bed, or its seat,
+got out of where it stuck: the vehicle's middle below its feet) or is wedged
+under (its middle less than a unit off): the way off it, from the middle out
+or (on it) to its nearest seat's entrance */
+static boolean mpbots_vehicle_under(struct mpbots_tick *tick, boolean toward_middle, real *direction, boolean *beneath)
+{
+	struct object_iterator iterator;
+	struct object_datum *vehicle;
+
+	object_iterator_new(&iterator, _object_mask_vehicle, 0);
+	while ((vehicle = object_iterator_next(&iterator)) != NULL)
+	{
+		real dx = tick->position.x - vehicle->object.position.x, dy = tick->position.y - vehicle->object.position.y;
+
+		real squared = dx * dx + dy * dy;
+
+		if (vehicle->object.parent_object_index == NONE &&
+			tick->position.z < vehicle->object.position.z + vehicle->object.bounding_sphere_radius &&
+			((squared < vehicle->object.bounding_sphere_radius * vehicle->object.bounding_sphere_radius * 0.64f &&
+				tick->position.z > vehicle->object.position.z - 0.1f) ||
+			(squared < 0.8f && tick->position.z > vehicle->object.position.z - 1.0f)))
+		{
+			struct unit_definition *definition = unit_definition_get(vehicle->definition_index);
+			real nearest = REAL_MAX;
+			short seat_index;
+
+			*direction = squared > 0.0001f ? (real)atan2(dy, dx) : tick->move_direction + MPBOTS_PI;
+			*beneath = tick->position.z < vehicle->object.position.z - 0.1f;
+			/* (on it, every other time: to the nearest seat's entrance, the
+			way a player gets out - a Warthog's frame round its seats held a
+			bot walking straight out from the middle) */
+			for (seat_index = 0; !*beneath && !toward_middle && seat_index < definition->unit.seats.count; seat_index++)
+			{
+				real_point3d entrance, seat_point;
+				real distance;
+
+				if (unit_get_seat_entrance_point(tick->player->unit_index, iterator.index, seat_index, &entrance, &seat_point, NULL) &&
+					(distance = mpbots_distance2d(&entrance, &tick->position)) < nearest && distance > 0.2f)
+				{
+					nearest = distance;
+					*direction = (real)atan2(entrance.y - tick->position.y, entrance.x - tick->position.x);
+				}
+			}
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* port: a vehicle in a stuck bot's way (the ray at its chest or knees
+meets one, or the biped last bumped one beside it): the way round it, along
+its side - the side nearer the way the bot goes, or (`other`) the far one */
+static boolean mpbots_vehicle_around(struct mpbots_tick *tick, boolean other, real *direction)
+{
+	real_vector3d vector = { (real)cos(tick->move_direction) * 0.6f, (real)sin(tick->move_direction) * 0.6f, 0.0f };
+	struct collision_result collision;
+	real_point3d knee = tick->position, chest = tick->position;
+	struct biped_datum *biped = biped_try_and_get(tick->player->unit_index);
+	struct object_datum *vehicle = NULL;
+	real away, left, right;
+
+	knee.z += MPBOTS_KNEE_HEIGHT;
+	chest.z += MPBOTS_CHEST_HEIGHT;
+	if ((collision_test_vector(MPBOTS_OBSTACLE_FLAGS, &chest, &vector, tick->player->unit_index, &collision) ||
+		collision_test_vector(MPBOTS_OBSTACLE_FLAGS, &knee, &vector, tick->player->unit_index, &collision)) &&
+		mpbots_collision_vehicle(&collision))
+	{
+		vehicle = object_get(collision.object_index);
+	}
+	else if (biped && biped->biped.bump_object_index != NONE)
+	{
+		vehicle = object_try_and_get_and_verify_type(biped->biped.bump_object_index, _object_mask_vehicle);
+		if (vehicle && mpbots_distance2d(&vehicle->object.position, &tick->position) > vehicle->object.bounding_sphere_radius + 0.5f)
+			vehicle = NULL;
+	}
+	if (!vehicle || vehicle->object.parent_object_index != NONE)
+		return FALSE;
+	away = (real)atan2(tick->position.y - vehicle->object.position.y, tick->position.x - vehicle->object.position.x);
+	left = away + MPBOTS_PI * 0.5f;
+	right = away - MPBOTS_PI * 0.5f;
+	if (fabs(mpbots_angle_difference(right, tick->move_direction)) < fabs(mpbots_angle_difference(left, tick->move_direction)))
+	{
+		real swap = left;
+
+		left = right;
+		right = swap;
+	}
+	*direction = other ? right : left;
+	if (!mpbots_side_open(tick, *direction))
+		*direction = other ? left : right;
+	/* (a little off its side too, round its corners) */
+	*direction = mpbots_angle_difference(*direction + mpbots_angle_difference(away, *direction) * 0.25f, 0.0f);
+	return TRUE;
 }
 
 /* port: the goal given up after three times stuck: not gone for again a
@@ -7092,6 +7257,14 @@ static void mpbots_goal_give_up(struct mpbots_bot *bot, struct mpbots_tick *tick
 		break;
 	case _mpbots_goal_enemy:
 		bot->hunt_rest_until_tick = now + TICKS_PER_SECOND * 3;
+		break;
+	case _mpbots_goal_vehicle:
+		/* port: (the vehicle let be a while, as one given up on the way:
+		kept, its seat was its goal again the next tick, a Warthog parked
+		against a wall walked into until the 25 s ran out) */
+		if (bot->vehicle_index != NONE)
+			mpbots_vehicle_avoid(bot, bot->vehicle_index, TICKS_PER_SECOND * 30);
+		mpbots_vehicle_forget(bot);
 		break;
 	default:
 		break;
@@ -7173,6 +7346,8 @@ static void mpbots_bot_unstick(struct mpbots_bot *bot, struct mpbots_tick *tick)
 		{
 			short obstacle = mpbots_stuck_obstacle(bot, tick);
 			real side = mpbots_random_real(bot) < 0.5f ? -1.0f : 1.0f;
+			real off_direction;
+			boolean beneath = FALSE;
 
 			mpbots_globals.stuck_events++;
 			if (!bot->path.valid)
@@ -7222,8 +7397,33 @@ static void mpbots_bot_unstick(struct mpbots_bot *bot, struct mpbots_tick *tick)
 				bot->stuck_goal_count = 0;
 				bot->stuck_count = 3;
 			}
-			if (bot->stuck_count >= 3)
+			if (mpbots_vehicle_under(tick, (boolean)!(bot->stuck_count & 1), &off_direction, &beneath))
+			{
+				/* port: (on a vehicle: off it, jumping, before anything else -
+				walked on, a hood held a bot a minute; wedged under one, out
+				crouching) */
+				mpbots_globals.stuck_vehicle++;
+				bot->unstick_direction = off_direction;
+				bot->unstick_until_tick = now + TICKS_PER_SECOND;
+				bot->unstick_jump = !beneath;
+				if (beneath)
+				{
+					bot->crouch_from_tick = now;
+					bot->crouch_until_tick = now + TICKS_PER_SECOND;
+				}
+				if (bot->stuck_count >= 3)
+					bot->stuck_count = 2;
+			}
+			else if (bot->stuck_count >= 3)
 				mpbots_goal_give_up(bot, tick);
+			else if (mpbots_vehicle_around(tick, bot->stuck_count > 1, &off_direction))
+			{
+				/* port: (a vehicle in the way - the searches walk through
+				parked ones: along its side a second, no jump) */
+				bot->unstick_direction = off_direction;
+				bot->unstick_until_tick = now + TICKS_PER_SECOND;
+				bot->unstick_jump = FALSE;
+			}
 			else if (bot->stuck_count == 1 && obstacle == _mpbots_obstacle_low)
 			{
 				/* (a low wall: over it, the feet tucked) */
@@ -7294,6 +7494,34 @@ static boolean mpbots_seat_take_over(struct mpbots_bot const *bot, struct mpbots
 		player_get(other->player_index)->team_index == player_get(bot->player_index)->team_index &&
 		mpbots_distance2d(&unit->object.position, &object_get(vehicle_index)->object.position) >
 			distance + MPBOTS_VEHICLE_TAKE_OVER;
+}
+
+/* port: a seat whose entrance a wall stands against - the level, scenery
+or a machine between the vehicle's middle and a biped's width past the
+entrance (a Warthog left against a wall or a rock): bots walked into its
+side to no end, one after another */
+static boolean mpbots_seat_entrance_walled(long unit_index, long vehicle_index, short seat_index)
+{
+	struct object_datum *vehicle = object_get(vehicle_index);
+	real_point3d entrance, seat_point, start = vehicle->object.bounding_sphere_center;
+	real_vector3d vector;
+	struct collision_result collision;
+	real length;
+
+	if (!unit_get_seat_entrance_point(unit_index, vehicle_index, seat_index, &entrance, &seat_point, NULL))
+		return FALSE;
+	start.z = entrance.z + MPBOTS_CHEST_HEIGHT;
+	vector.i = entrance.x - start.x;
+	vector.j = entrance.y - start.y;
+	vector.k = 0.0f;
+	length = (real)sqrt(vector.i * vector.i + vector.j * vector.j);
+	if (length < 0.01f)
+		return FALSE;
+	vector.i *= (length + 0.4f) / length;
+	vector.j *= (length + 0.4f) / length;
+	return collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
+		&start, &vector, vehicle_index, &collision);
 }
 
 /* on foot: a vehicle to go for, looked for once a second (port: at once as
@@ -7407,7 +7635,8 @@ static void mpbots_vehicle_consider(struct mpbots_bot *bot, struct mpbots_tick *
 			claimer = mpbots_seat_claimer(iterator.index, seat_index, bot);
 			if ((claimer && !mpbots_seat_take_over(bot, claimer, iterator.index, distance)) ||
 				!unit_has_animation_to_enter_seat(unit_index, iterator.index, seat_index) ||
-				!unit_can_enter_seat(unit_index, iterator.index, seat_index, NULL))
+				!unit_can_enter_seat(unit_index, iterator.index, seat_index, NULL) ||
+				mpbots_seat_entrance_walled(unit_index, iterator.index, seat_index))
 			{
 				continue;
 			}
@@ -7513,6 +7742,37 @@ static void mpbots_turret_consider(struct mpbots_bot *bot, struct mpbots_tick *t
 	mpbots_vehicle_goal(bot, unit_index);
 }
 
+/* port: the level between a bot's chest and a point (the structure alone:
+vehicles and other objects are walked round) */
+static boolean mpbots_wall_between(struct mpbots_tick *tick, real_point3d const *point)
+{
+	struct collision_result collision;
+	real_point3d chest = tick->position;
+	real_vector3d vector;
+
+	chest.z += MPBOTS_CHEST_HEIGHT;
+	vector.i = point->x - chest.x;
+	vector.j = point->y - chest.y;
+	vector.k = point->z + MPBOTS_CHEST_HEIGHT - chest.z;
+	return collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit),
+		&chest, &vector, tick->player->unit_index, &collision);
+}
+
+/* port: the seat a bot goes for within unit_enter_seat's reach of it now
+(below: a metre from the seat's entrance or the seat, a little less) */
+static boolean mpbots_seat_in_reach(struct mpbots_bot *bot, struct mpbots_tick *tick)
+{
+	real_point3d entrance, seat_point;
+
+	if (bot->vehicle_flip || !unit_get_seat_entrance_point(tick->player->unit_index, bot->vehicle_index,
+		bot->vehicle_seat_index, &entrance, &seat_point, NULL))
+	{
+		return FALSE;
+	}
+	return MIN(mpbots_distance3d(&entrance, &tick->object->object.bounding_sphere_center),
+		mpbots_distance3d(&seat_point, &tick->object->object.bounding_sphere_center)) < 0.9f;
+}
+
 /* on foot, near the vehicle it goes for: the last bit straight to the
 seat's entrance (the path brings it near), round the vehicle when its middle
 is in the way (action_vehicle_find_destination's way: to beside it), then
@@ -7554,6 +7814,15 @@ static void mpbots_vehicle_approach(struct mpbots_bot *bot, struct mpbots_tick *
 	reach = bot->vehicle_flip ? vehicle->object.bounding_sphere_radius * 0.8f : bot->vehicle_turret ? 0.85f : 0.45f;
 	if (distance > 4.0f || fabs(target->z - position->z) > 2.5f)
 		return;
+	/* port: (the seat already in reach, as a player sees the prompt - the
+	entrance on a Warthog's far side, pushed against its body, is never
+	walked to: the bot climbed onto the hood) */
+	if (distance > reach && mpbots_seat_in_reach(bot, tick))
+		reach = distance;
+	/* port: (a wall between it and the entrance - a Warthog parked against
+	its base's side: the path round, not straight at the wall) */
+	if (distance > reach && mpbots_wall_between(tick, target))
+		return;
 	if (distance > reach)
 	{
 		real_point3d aim = *target;
@@ -7579,6 +7848,29 @@ static void mpbots_vehicle_approach(struct mpbots_bot *bot, struct mpbots_tick *
 			aim.y = vehicle->object.position.y + side_j / MAX(side_length, 0.0001f) * radius * 1.1f;
 		}
 		tick->move_direction = (real)atan2(aim.y - position->y, aim.x - position->x);
+		/* port: (the vehicle's body still before it, at a corner say -
+		Sidewinder's Warthogs at their spawns, gone for from the front:
+		along its side, the way nearer the entrance, until the way is clear) */
+		if (!bot->vehicle_flip)
+		{
+			real_point3d chest = *position;
+			real_vector3d ahead;
+			struct collision_result collision;
+
+			chest.z += MPBOTS_CHEST_HEIGHT;
+			ahead.i = (real)cos(tick->move_direction) * MIN(distance, 1.0f);
+			ahead.j = (real)sin(tick->move_direction) * MIN(distance, 1.0f);
+			ahead.k = 0.0f;
+			if (collision_test_vector(MPBOTS_OBSTACLE_FLAGS, &chest, &ahead, tick->player->unit_index, &collision) &&
+				collision.type == _collision_result_object && collision.object_index == bot->vehicle_index)
+			{
+				real away = (real)atan2(position->y - vehicle->object.position.y, position->x - vehicle->object.position.x);
+				real left = away + MPBOTS_PI * 0.55f, right = away - MPBOTS_PI * 0.55f;
+
+				tick->move_direction = fabs(mpbots_angle_difference(left, tick->move_direction)) <
+					fabs(mpbots_angle_difference(right, tick->move_direction)) ? left : right;
+			}
+		}
 		tick->moving = TRUE;
 		tick->throttle_scale = distance < 1.5f ? 0.45f : 1.0f;
 		bot->yaw += PIN(mpbots_angle_difference(tick->move_direction, bot->yaw), -12.0f * MPBOTS_DEGREES, 12.0f * MPBOTS_DEGREES);
@@ -8822,12 +9114,12 @@ static void mpbots_report(void)
 		(double)mpbots_globals.search_us / (double)mpbots_globals.ticks,
 		(double)mpbots_helper.helper_us / (double)mpbots_globals.ticks, fired, hit, mpbots_globals.flag_grabs,
 		mpbots_globals.stand_visits, mpbots_globals.ball_grabs, line);
-	platform_log("mpbots: moves at tick %ld: stuck %ld (a low wall %ld, a tall one %ld, nothing %ld), goals given up %ld; "
+	platform_log("mpbots: moves at tick %ld: stuck %ld (a low wall %ld, a tall one %ld, nothing %ld; on a vehicle %ld), goals given up %ld; "
 		"powerups gone for/taken: health %ld/%ld, overshield %ld/%ld, camouflage %ld/%ld; bodies restored %ld; "
 		"ladders %ld, gone to %ld, climbed %ld; teleporters %ld (shortcuts: weighed %ld, taken %ld, through %ld, "
 		"failed %ld, dropped %ld; through as the last way %ld, by chance %ld)",
 		now, mpbots_globals.stuck_events, mpbots_globals.stuck_low, mpbots_globals.stuck_tall, mpbots_globals.stuck_clear,
-		mpbots_globals.stuck_giveups, mpbots_globals.powerups_sought[_mpbots_powerup_health],
+		mpbots_globals.stuck_vehicle, mpbots_globals.stuck_giveups, mpbots_globals.powerups_sought[_mpbots_powerup_health],
 		mpbots_globals.powerups_taken[_mpbots_powerup_health], mpbots_globals.powerups_sought[_mpbots_powerup_overshield],
 		mpbots_globals.powerups_taken[_mpbots_powerup_overshield], mpbots_globals.powerups_sought[_mpbots_powerup_camouflage],
 		mpbots_globals.powerups_taken[_mpbots_powerup_camouflage], mpbots_globals.bodies_restored, mpbots_globals.ladder_count,
