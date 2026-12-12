@@ -1676,6 +1676,11 @@ static void choose(long unit, real_point3d const *here)
 	and died to the second wave every run (B.2: tick 1808). HALO_H2_PLAY_HELD_OLD=1: as before) */
 	held_script = NULL;
 	held_volume = NONE;
+	/* (a revert sends the tick back past the last beat: the hold's minute counts from the revert; and a revert gathers
+	every wait afresh, so equal ages count as later - before, every life after the first went for the later area
+	again: 01b's walker back at the bulkhead at its blast) */
+	if (!HALO_ENV_ONCE("HALO_H2_PLAY_HELD_OLD") && now_tick() < hp.beat_time)
+		hp.beat_time = now_tick();
 	if (!HALO_ENV_ONCE("HALO_H2_PLAY_HELD_OLD") && now_tick() - hp.beat_time < 1800 && now_tick() >= hp.beat_time)
 	{
 		for (k = 0; k < count && !held_script; k++)
@@ -1751,7 +1756,7 @@ static void choose(long unit, real_point3d const *here)
 		if (volumes[k] < 0 || volumes[k] >= scenario->trigger_volumes.count || script_is_housekeeping(script) ||
 			given_up(GOAL_VOLUME, volumes[k]) || volume_wait_held(script, volume_name(volumes[k])))
 			continue;
-		if (held_script && strcmp(script, held_script) && wait_age(script) > wait_age(held_script))
+		if (held_script && strcmp(script, held_script) && wait_age(script) >= wait_age(held_script))
 			continue;
 		if (volume_wait_negated(script, volume_name(volumes[k])))
 			continue;
