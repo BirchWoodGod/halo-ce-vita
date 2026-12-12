@@ -1192,6 +1192,12 @@ static const struct config_setting config_settings[] =
 		_platform_all,
 		"How fast the view turns up and down with the mouse.\n"
 		"0 uses input.mouse_sensitivity." },
+	{ "input.controller_vibration", _config_boolean, "false", "HALO_CONTROLLER_VIBRATION", _environment_value,
+		_platform_all,
+		"Let the game shake the controller (and the phone, with the touch controls):\n"
+		"the weapons, explosions, hits, vehicles and the Delta Guide's buzz. Off by\n"
+		"default: with false no rumble reaches the hardware in Halo CE, Halo 2 or\n"
+		"Halo 3. A game's own vibration setting only matters while this is true." },
 	{ "input.invert_mouse", _config_boolean, "false", "HALO_MOUSE_INVERT", _environment_set_is_true, _platform_all,
 		"Moving the mouse forward looks down." },
 	{ "input.mouse_aim_assist", _config_boolean, "false", "HALO_MOUSE_AIM_ASSIST", _environment_value, _platform_all,
