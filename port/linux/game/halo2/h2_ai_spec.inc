@@ -1422,7 +1422,7 @@ H2_ALIGN static real spec_animation_speed(short kind, char const *variant, char 
 		if (!strncmp(animation, "flee:", 5))
 			return 1.78f;                       /* flee:pistol:move_front, 668 updates */
 		if (!strncmp(animation, "crouch:", 7))
-			return 0.27f;
+			return walk_switch_on(5) ? 0.25f : 0.27f;                 /* (R6-2: 0.25, n 941) */
 		if (!strncmp(animation, "patrol:", 7))
 			return 0.43f;
 		if (back)
@@ -1430,11 +1430,16 @@ H2_ALIGN static real spec_animation_speed(short kind, char const *variant, char 
 		if (side)
 			return strstr(animation, "move_left") ? 0.98f : 0.91f;      /* left 0.98, right 0.87-0.95 */
 		if (strstr(animation, "move_front"))
-			return strstr(animation, ":var2") ? 1.31f : strstr(animation, ":var1") ? 1.26f : 1.04f;
+			return walk_switch_on(5) ? (strstr(animation, ":var2") ? 1.310f : strstr(animation, ":var1") ? 1.254f : 1.046f) :
+				(strstr(animation, ":var2") ? 1.31f : strstr(animation, ":var1") ? 1.26f : 1.04f);
 		return 0.0f;
 	}
 	if (kind == SPEC_KIND_ELITE)
-		return strstr(animation, "move_front") ? 2.07f : 0.0f;          /* combat move_front (pistol) 2.07; back ~2.8 n = 14 only */
+		return strstr(animation, "move_front") ? (walk_switch_on(5) ? 2.09f : 2.07f) : 0.0f;   /* combat move_front (pistol) 2.07 (R6-2: 2.09); back ~2.8 n = 14 only */
+	/* (h2-build8, R6-2: the marine's patrol walk 0.592 (patrol:unarmed:move_front, 32 frames), crouch 0.36, combat 2.059) */
+	if (kind == SPEC_KIND_MARINE && walk_switch_on(5))
+		return !strncmp(animation, "patrol:", 7) && strstr(animation, "move_") ? 0.592f : !strncmp(animation, "crouch:", 7) &&
+			strstr(animation, "move_front") ? 0.36f : strstr(animation, "move_front") ? 2.059f : 0.0f;
 	if (kind == SPEC_KIND_MARINE)
 		return strstr(animation, "move_front") ? 2.06f : 0.0f;
 	if (kind == SPEC_KIND_JACKAL)
@@ -1462,7 +1467,34 @@ H2_ALIGN real h2_ai_spec_speed_scale(
 	}
 	kind = spec_actor_get(actor_index) ? spec_actor_get(actor_index)->kind : SPEC_KIND_OTHER;
 	if (by_animation < 0)
-		by_animation = getenv("HALO_H2_SPEC_AI_SPEEDS") && atoi(getenv("HALO_H2_SPEC_AI_SPEEDS"));
+		by_animation = getenv("HALO_H2_SPEC_AI_SPEEDS") ? atoi(getenv("HALO_H2_SPEC_AI_SPEEDS")) != 0 : walk_switch_on(5);
+	/* (h2-build8, HALO_H2_WALK_SPEED - answers.md R6-2 / AM-R11: an AI's move speed is its move animation's own motion at
+	one frame an update. In the alert stance bipeds.c moves it at the globals' walking speed, not the run speed: the
+	animation's speed is taken over that. A marine walking (scripted or idle, the 01a walk) goes 0.592 - the port had
+	0.47, the Marine's run scale on the 0.512 walk) */
+	if (walk_switch_on(4) && ((struct unit_datum *)object)->unit.animation.base_seat_index == _unit_base_seat_alert)
+	{
+		struct game_globals_player_information const *globals = TAG_BLOCK_GET_ELEMENT(&scenario_get_game_globals()->player_information, 0,
+			struct game_globals_player_information);
+		real walk = kind == SPEC_KIND_MARINE ? 0.592f : 0.0f;
+
+		/* (audit M-2: other characters' walks by the table only with HALO_H2_WALK_SPEED=1 - not proven here) */
+		if (walk_switch_on(5) && object->object.animation.animation_graph_index != NONE && object->object.animation.state.index >= 0)
+		{
+			struct animation_graph *graph = animation_graph_definition_get(object->object.animation.animation_graph_index);
+
+			if (object->object.animation.state.index < graph->animations.count)
+			{
+				real by_name = spec_animation_speed(kind, spec_variant_name(actor),
+					TAG_BLOCK_GET_ELEMENT(&graph->animations, object->object.animation.state.index, struct animation)->name);
+
+				if (by_name > 0.0f && by_name < 1.0f)
+					walk = by_name;
+			}
+		}
+		if (walk > 0.0f && globals->walking_speed > 0.01f)
+			return walk / globals->walking_speed;
+	}
 	if (by_animation && object->object.animation.animation_graph_index != NONE && object->object.animation.state.index >= 0)
 	{
 		struct animation_graph *graph = animation_graph_definition_get(object->object.animation.animation_graph_index);
@@ -1486,6 +1518,33 @@ H2_ALIGN real h2_ai_spec_speed_scale(
 	if (kind == SPEC_KIND_ELITE)
 		return SPEC_ELITE_RUN_SPEED / run_forward_speed;
 	return 1.0f;
+}
+
+/* (h2-build8, h2_ai_walk.inc) AM-R3 / R6-4: the speed of the move an actor is about to start - its stance's move
+animation's (alert: the walk, else the combat run), for the corner push-out of a plan made at rest */
+H2_ALIGN static real spec_move_speed_ahead(long actor_index, long unit_index)
+{
+	struct actor_datum *actor = actor_try_and_get(actor_index);
+	struct unit_datum *unit = (struct unit_datum *)object_try_and_get(unit_index);
+	short kind = actor && spec_actor_get(actor_index) ? spec_actor_get(actor_index)->kind : SPEC_KIND_OTHER;
+	boolean walking = unit && unit->unit.animation.base_seat_index == _unit_base_seat_alert;
+
+	if (kind == SPEC_KIND_MARINE)
+		return walking ? 0.592f : 2.059f;
+	if (kind == SPEC_KIND_GRUNT)
+		return walking ? 0.43f : 1.046f;
+	if (kind == SPEC_KIND_ELITE)
+		return 2.09f;
+	if (kind == SPEC_KIND_JACKAL)
+		return walking ? 0.53f : 2.78f;
+	return 1.0f;   /* (other characters: 1.0 wu/s, INFERRED) */
+}
+
+/* (h2-build8, h2_ai_walk.inc) AM-R13 / R6-4: an actor's stop distance on foot - the Elite 0.30 (measured), the others 0.2
+(INFERRED: Grunt 0.10-0.19 and Marine 0.11-0.27 measured rests; AM-R13 medians 0.17 / 0.14) */
+H2_ALIGN static real spec_stop_distance(long actor_index)
+{
+	return spec_actor_get(actor_index) && spec_actor_get(actor_index)->kind == SPEC_KIND_ELITE ? 0.30f : 0.2f;
 }
 
 /* spec h2/combat-damage.md D-1/D-3 and ai-marine.md M-V1 (measured, Normal): an AI's round does the spec's points -

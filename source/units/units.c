@@ -9580,6 +9580,7 @@ void unit_cause_player_melee_damage(
 				{
 					damage_data.scale = 1.5f;
 				}
+				HALO2({ real h2_spec_melee_speed_scale(long, real); /* port: h2-build8, a Halo 2 player's strike by his motion at the press (h2_spec_play.c, MELEE_SPEED) */ damage_data.scale = h2_spec_melee_speed_scale(unit_index, damage_data.scale); })
 
 				HALO2({ void h3_phys_not_blast(boolean); /* port: a melee blow, not a blast (spec h3/physics.md P-10b; h3_spec_physics.c) */ h3_phys_not_blast(TRUE); })
 				if (object_get(best_object_index)->object.type==_object_type_biped)
