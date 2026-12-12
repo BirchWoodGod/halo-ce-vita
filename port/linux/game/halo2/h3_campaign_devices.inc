@@ -446,6 +446,24 @@ from its place along its placement's facing and against it (any facing of the st
 structure first is the back. 1: the facing is the front, -1: the other way, 0: not told apart (no front test). n3's fixed
 "+facing" was wrong on 040's factory_a_middle switches (a-040, t12/t13-040: the walker's front place was in the wall).
 Cached per control while its BSP is in */
+/* (h3-camp9) a control that rides a platform - a lift's switch on the lift: a machine that is a
+platform, within 2.5 units across and 2 up or down (100's tower1_eleswitch_bottom, 0.5 from tower1_elevator) */
+static boolean control_on_platform(long k)
+{
+	long m;
+
+	for (m = 0; m < h3d.count; m++)
+	{
+		struct h3d_machine const *machine = &h3d.machines[m];
+		float dx = machine->place[0] - h3dk.c[k].place[0], dy = machine->place[1] - h3dk.c[k].place[1];
+
+		if (machine->type == 1 && dx * dx + dy * dy < 2.5f * 2.5f &&
+			fabsf(machine->place[2] - h3dk.c[k].place[2]) < 2.0f)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 static int control_front_sign(long k)
 {
 	static signed char side[H3D_MAXIMUM_CONTROLS];
@@ -535,7 +553,11 @@ static void devices_controls_update(void)
 			/* (h3-camp7, the camp6 audit F-4: the player in front of the panel - on the side its placement faces, at least
 			H3D_CONTROL_FRONT units out from its plane -, so a panel on the far face of a thin wall or frame is not pressed
 			through it. HALO_H3_CONTROLS_FRONT=0: no such test, as round 6; -1: the other side counts as the front) */
-			if (control_front_sign(k) && (-dx * cosf(h3dk.c[k].yaw) - dy * sinf(h3dk.c[k].yaw)) * (float)control_front_sign(k) < H3D_CONTROL_FRONT)
+			/* (h3-camp9: not for a lift's switch on the lift - a person stands on the platform, at the switch's back or side, and
+			presses it (ma-100: put on tower1_elevator, every press of tower1_eleswitch_bottom refused "behind it", 0.55 out).
+			HALO_H3_CONTROLS_PLATFORM_FRONT=1: the front test for those too, as round 8) */
+			if (control_front_sign(k) && (-dx * cosf(h3dk.c[k].yaw) - dy * sinf(h3dk.c[k].yaw)) * (float)control_front_sign(k) < H3D_CONTROL_FRONT &&
+				(!control_on_platform(k) || (getenv("HALO_H3_CONTROLS_PLATFORM_FRONT") && atoi(getenv("HALO_H3_CONTROLS_PLATFORM_FRONT")))))
 			{
 				if (h3dk.front_refused++ < 16)
 					run_event("device", "a press of the control %s refused: the player at %.2f %.2f is behind it (%.2f units out along its facing)",
@@ -1687,6 +1709,22 @@ static boolean devices_position(long name, float *value)
 			return TRUE;
 		}
 	}
+	return FALSE;
+}
+
+/* (h3-camp9) a platform (a lift) of the level tracked here: its simulated position (FALSE: not one) */
+static boolean devices_platform_position(long name, float *value)
+{
+	long i;
+
+	if (!h3d.on)
+		return FALSE;
+	for (i = 0; i < h3d.count; i++)
+		if (h3d.machines[i].name == name && h3d.machines[i].type == 1)
+		{
+			*value = h3d.machines[i].position;
+			return TRUE;
+		}
 	return FALSE;
 }
 

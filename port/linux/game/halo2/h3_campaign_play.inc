@@ -108,6 +108,12 @@ static struct
 	boolean alive_seen;
 	unsigned long reverts_seen;
 	long edge_refusals, edge_logged;    /* (h3-camp4: steps not taken toward a kill volume) */
+	long hop_refusals, hop_logged;      /* (h3-camp8: hops not made over a lip at a drop) */
+	long ride_machine, ride_since, ride_still;  /* (h3-camp8: a platform he rides - h3d index + 1, 0 none -, since, ticks unmoved) */
+	float ride_position;
+	long lift_machine, lift_since;              /* (h3-camp8: the platform of his last device goal - h3d index + 1, 0 none -, since) */
+	float lift_position;
+	long rides, device_assists;
 	long drop_refusals, drop_logged, drop_sidesteps;    /* (h3-camp6: steps not taken off a drop) */
 	long steer_ticks, steer_jumps, steer_logged;  /* (h3-camp6: obstacles walked around / jumped) */
 	long seam_place_since;              /* (h3-camp6: the goal_since the seam place below was found for) */
@@ -124,6 +130,9 @@ static struct
 	/* (h3-camp5, Fable camp4 C8: the last nav assist - its volume, clock and the put-backs then: one that ends in a put-back
 	within 3 s is not made again) */
 	long assist_volume, assist_clock, assist_put_backs, assist_deaths, assist_played;
+	real_point3d assist_from;           /* (h3-camp8: where the last nav assist took him from) */
+	long giant_beside_since;            /* (h3-camp9: by a giant - within 12 across - and not on it since, NONE not) */
+	long giant_deck_assists;
 	/* (HALO_H3_PLAY_ROUTE="x y z; x y z; ..": a test - placed at the first point, walked through the others in turn) */
 	real_point3d route[16];
 	short route_count, route_index;
@@ -494,11 +503,17 @@ from there: unit_find_nearby_seat) - FALSE none */
 static boolean play_seat_entrance(long unit, long vehicle, real_point3d const *here, real_point3d *at, short *chosen)
 {
 	extern char play_wanted_seat[32];
-	struct unit_definition *definition = unit_definition_get(object_get(vehicle)->definition_index);
+	struct unit_definition *definition;
 	float best = 1.0e9f;
 	short k;
 
 	*chosen = NONE;
+	/* (h3-camp8: a dropship stand-in is scenery, no unit: no seats. The walker's vehicle goal on 010's Pelican read its
+	definition as a unit's - tag_get's halt, the "freeze" of round 7's t4-010i and this round's g8-010 (gdb: halt_and_catch_fire
+	from tag_get('unit') in play_seat_entrance, 403.5 s) */
+	if (!object_try_and_get(vehicle) || !((1 << object_get(vehicle)->object.type) & _object_mask_unit))
+		return FALSE;
+	definition = unit_definition_get(object_get(vehicle)->definition_index);
 	for (k = 0; k < definition->unit.seats.count; k++)
 	{
 		struct unit_seat *seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat);
@@ -781,6 +796,7 @@ static long play_wait_enemies(struct h3s_script const *t, real_point3d const *he
 }
 
 static long campaign_put_backs(void);
+static void campaign_put_back_still(long unit);
 
 /* (h3-camp5, Fable camp4 C6) a closed door within 4 units of him whose position group a powered control works: that control
 (NONE), its place in at, the door's name in door */
@@ -842,6 +858,23 @@ static long play_boss(void)
 	return NONE;
 }
 
+/* (h3-camp8) a thread waits 5 s or more for him in a vehicle while he is in none: the vehicle is chosen over an enemy goal -
+t12-010 fought the dam's Brutes from 377 s to the forced wait at 498 s while 010_jungle_mission_won waited for him in the
+Pelican (an enemy goal is re-chosen only once 10 s old, and each new enemy seen made it new) */
+static boolean play_vehicle_waited(void)
+{
+	long i, player = local_player_get_player_index(0), unit = player != NONE ? player_get(player)->unit_index : NONE;
+
+	if (unit == NONE || !object_try_and_get(unit) || object_get(unit)->object.parent_object_index != NONE ||
+		(getenv("HALO_H3_PLAY_VEHICLE_FIRST") && !atoi(getenv("HALO_H3_PLAY_VEHICLE_FIRST"))))
+		return FALSE;
+	for (i = 0; i < h3s.script_count; i++)
+		if (play_thread_waits(&h3s.scripts[i], 150) && play_wait_player_vehicle((unsigned long)h3s.steps[h3s.scripts[i].pc].a, 0) &&
+			play_wait_vehicle((unsigned long)h3s.steps[h3s.scripts[i].pc].a, play_wanted_seat, sizeof(play_wanted_seat), 0) != NONE)
+			return h3p.goal_kind != _play_goal_vehicle;
+	return FALSE;
+}
+
 static void play_choose(long unit, real_point3d const *here)
 {
 	long i;
@@ -875,7 +908,11 @@ static void play_choose(long unit, real_point3d const *here)
 				/* (h3-camp3: a vehicle over no ground within 6 units - 070's background Banshees, flying - is not walked to:
 				a-070 (bin/c4) went between one and its trigger volume every 4 s for 450 s, which kept the stuck clock from
 				ever running out. HALO_H3_PLAY_AIR_VEHICLES=1: walked to, as before) */
-				if (vehicle != NONE && !(getenv("HALO_H3_PLAY_AIR_VEHICLES") && atoi(getenv("HALO_H3_PLAY_AIR_VEHICLES"))))
+				/* (h3-camp8: not a dropship stand-in - 010's dam Pelican hovers at mid02 beside the dam's edge, over no ground:
+				t11-010 dropped it as a goal 1.5 s after choosing it; it is walked toward - the path's "nearest ground" rule - and
+				boarded from the edge) */
+				if (vehicle != NONE && !(getenv("HALO_H3_PLAY_AIR_VEHICLES") && atoi(getenv("HALO_H3_PLAY_AIR_VEHICLES"))) &&
+					((1 << object_get(vehicle)->object.type) & _object_mask_unit))
 				{
 					real_point3d at, ground;
 
@@ -896,21 +933,35 @@ static void play_choose(long unit, real_point3d const *here)
 		}
 	}
 	/* (a giant's engine a waiting script wants destroyed, 5 s on: the giant walked to and shot, as a player does) */
-	if (h3sv.giant_count && !h3sv.giant_destroyed)
+	if (h3sv.giant_count && giants_standing())
 	{
 		for (i = 0; i < h3s.script_count; i++)
 		{
 			struct h3s_script const *t = &h3s.scripts[i];
 			long k;
 
-			if (!play_thread_waits(t, 150) || !wait_mentions_function((unsigned long)h3s.steps[t->pc].a, _h3s_target_destroyed, 0))
+			if (!play_thread_waits(t, 150))
 				continue;
+			/* (h3-camp8: or the giant's squad counted - 040's (<= (ai_living_count scarab) 0)) */
+			if (!wait_mentions_function((unsigned long)h3s.steps[t->pc].a, _h3s_target_destroyed, 0))
+			{
+				unsigned long values[16];
+				long count = wait_ai((unsigned long)h3s.steps[t->pc].a, values, 16, 0, 0), n, g;
+				boolean names = FALSE;
+
+				for (n = 0; n < count && !names; n++)
+					for (g = 0; g < h3sv.vehicle_count && !names; g++)
+						names = h3sv.vehicles[g].live && h3sv.vehicles[g].palette >= H3SV_GIANT_FIRST && h3sv.vehicles[g].squad != NONE &&
+							ai_value_names(values[n], h3sv.vehicles[g].squad);
+				if (!names || (getenv("HALO_H3_GIANT_DEAD") && !atoi(getenv("HALO_H3_GIANT_DEAD"))))
+					continue;
+			}
 			for (k = 0; k < h3sv.vehicle_count; k++)
 			{
 				struct h3sv_vehicle const *v = &h3sv.vehicles[k];
 				real_point3d at;
 
-				if (!v->live || v->palette < H3SV_GIANT_FIRST)
+				if (!v->live || v->palette < H3SV_GIANT_FIRST || v->gs.destroyed)
 					continue;
 				at.x = v->position[0], at.y = v->position[1], at.z = v->position[2];
 				snprintf(why, sizeof(why), "whose engine %s waits to be destroyed", t->name);
@@ -919,6 +970,28 @@ static void play_choose(long unit, real_point3d const *here)
 			}
 		}
 	}
+	/* (h3-camp8: a device goal still waited on is kept 30 s, as a volume goal is (round 7's item 9) - L1-070 (n3) went between
+	bb_player_door (070vd_scarab_over_wall_intro) and vol_abb_spawn_base every 1.5-6 s from 1774 s to the end, so neither
+	was reached, assisted or given up. HALO_H3_PLAY_DEVICE_KEEP=0: as round 7) */
+	if (h3p.goal_kind == _play_goal_device && h3s.clock >= h3p.goal_since && h3s.clock - h3p.goal_since < 900 &&
+		!(getenv("HALO_H3_PLAY_DEVICE_KEEP") && !atoi(getenv("HALO_H3_PLAY_DEVICE_KEEP"))))
+	{
+		for (i = 0; i < h3s.script_count; i++)
+		{
+			struct h3s_script const *t = &h3s.scripts[i];
+
+			if (play_thread_waits(t, 0) && wait_device((unsigned long)h3s.steps[t->pc].a, h3p.device_given_up, 0) == h3p.goal_index)
+				return;
+		}
+	}
+	/* (head after m1: a squad goal - enemies a thread waits to be few - kept 30 s while that squad lives, as a volume goal
+	is: a-020 (m1) went between hangar_a_cov_phantom01_drop_a and loop01_return_start_trig every 1.5-4.5 s from 543 s on (the
+	fight-first rule drops the volume within 20 units of it, the squad goal was never kept), and neither was reached or
+	assisted. HALO_H3_PLAY_SQUAD_KEEP=0: as m1) */
+	if (h3p.goal_kind == _play_goal_squad && h3s.clock >= h3p.goal_since && h3s.clock - h3p.goal_since < 900 &&
+		h3p.goal_index >= 0 && h3p.goal_index < h3s.squad_count && squad_living(h3p.goal_index) > 0 &&
+		!(getenv("HALO_H3_PLAY_SQUAD_KEEP") && !atoi(getenv("HALO_H3_PLAY_SQUAD_KEEP"))))
+		return;
 	/* (a trigger volume a waiting script tests him in: an encounter's own before the main thread's) */
 	{
 		long best = NONE, by = NONE, kept_by = NONE;
@@ -979,6 +1052,38 @@ static void play_choose(long unit, real_point3d const *here)
 					best = NONE;
 			}
 		}
+		/* (h3-camp8: a volume well over him - 6 units or more - within 30 units across of a platform (an elevator) another
+		thread waits on to move: the platform first. L1-100 (n3) walked from tower 1's lift at lock A to vol_lock_a02_init, 17
+		units up the lift's shaft, while lock_a_elevator_control waited for tower1_elevator to move, and was assisted up it;
+		t3-040 walked under the crane to vol_scarab_crane_left (24 units from crane_elevator_left, along the crane's arm) while
+		crane_ctrl waited for the crane's lift. HALO_H3_PLAY_LIFT_FIRST=0: as round 7) */
+		if (best != NONE && !(getenv("HALO_H3_PLAY_LIFT_FIRST") && !atoi(getenv("HALO_H3_PLAY_LIFT_FIRST"))))
+		{
+			real_point3d middle;
+
+			volume_centre(best, 0.5f, &middle);
+			for (i = 0; i < h3s.script_count && best != NONE && middle.z > here->z + 6.0f; i++)
+			{
+				struct h3s_script const *t = &h3s.scripts[i];
+				long device, m;
+
+				if (!play_thread_waits(t, 150) || (device = wait_device((unsigned long)h3s.steps[t->pc].a, h3p.device_given_up, 0)) == NONE)
+					continue;
+				for (m = 0; m < h3d.count; m++)
+				{
+					float dx = h3d.machines[m].place[0] - middle.x, dy = h3d.machines[m].place[1] - middle.y;
+
+					if (h3d.machines[m].name == device && h3d.machines[m].type == 1 && dx * dx + dy * dy < 30.0f * 30.0f)
+					{
+						if (h3p.goal_kind != _play_goal_device || h3p.goal_index != device)
+							run_event("goal", "%s is %.0f units over him, up %s's shaft, which %s waits on: the lift first", h3s.volumes[best].name,
+								middle.z - here->z, h3s.objects[device].name, t->name);
+						best = NONE;
+						break;
+					}
+				}
+			}
+		}
 		if (best != NONE)
 		{
 			real_point3d middle;
@@ -1028,10 +1133,37 @@ static void play_choose(long unit, real_point3d const *here)
 				h3p.goal_face = at;
 				if (control_front_sign(best))
 					at.x += 0.7f * (float)control_front_sign(best) * cosf(h3dk.c[best].yaw), at.y += 0.7f * (float)control_front_sign(best) * sinf(h3dk.c[best].yaw);
+				/* (h3-camp8: a platform's control that rides on it - 100's tower1_eleswitch_bottom, 0.5 units from tower1_elevator's
+				place -: the goal is the platform itself, stood on, so the press takes him up with it. t4-100 pressed it from the
+				floor 2.4 units under the lift and it went up and came back down without him. HALO_H3_PLAY_RIDE=0: as round 7) */
+				for (m = 0; m < h3d.count; m++)
+				{
+					struct h3d_machine const *machine = &h3d.machines[m];
+					float dx = machine->place[0] - h3dk.c[best].place[0], dy = machine->place[1] - h3dk.c[best].place[1];
+
+					if (machine->name == device && machine->type == 1 && dx * dx + dy * dy < 2.5f * 2.5f &&
+						fabsf(machine->place[2] - h3dk.c[best].place[2]) < 2.0f && !(getenv("HALO_H3_PLAY_RIDE") && !atoi(getenv("HALO_H3_PLAY_RIDE"))))
+					{
+						at.x = machine->place[0], at.y = machine->place[1], at.z = machine->place[2] + 0.1f;
+						break;
+					}
+				}
 			}
 		}
 		snprintf(why, sizeof(why), "whose position %s waits for", t->name);
 		play_goal_set(_play_goal_device, device, &at, why);
+		/* (h3-camp8: a platform's: ridden once it moves - below) */
+		{
+			long m;
+
+			for (m = 0; m < h3d.count; m++)
+				if (h3d.machines[m].name == device && h3d.machines[m].type == 1 && h3p.lift_machine != m + 1)
+				{
+					h3p.lift_machine = m + 1;
+					h3p.lift_since = h3s.clock;
+					h3p.lift_position = h3d.machines[m].position;
+				}
+		}
 		return;
 	}
 	/* (the enemy squads a script waits to be few, 8 s on: toward the nearest of them) */
@@ -1453,6 +1585,95 @@ search does not know (010 object 14 and 277, 050 object 206 and 20, 070 object 2
 low: blocked 0.9 units ahead at the knee and clear over 1.0 (under the jump's 1.09) - the jump; else the nearest way
 within 90 degrees either side that is clear for 1.2 units and has no drop, the side kept for 2 s. HALO_H3_PLAY_STEER=0: walked
 straight into it, as before) */
+/* (h3-camp8) the device assist: the player put on the ground at his device goal's place (the place in front of a control),
+when that place is in the made BSP's space; FALSE: not done */
+static boolean play_device_assist(long unit, char const *ahead)
+{
+	real_point3d place = h3p.goal, top = h3p.goal;
+	struct collision_result hit;
+	struct location location;
+	char const *name = h3p.goal_kind == _play_goal_control ? h3s.objects[h3dk.c[h3p.goal_index].name].name :
+		h3p.goal_index >= 0 && h3p.goal_index < h3s.object_count ? h3s.objects[h3p.goal_index].name : "?";
+
+	top.z += 1.0f;
+	scenario_location_from_point(&location, &top);
+	/* (h3-camp9: why the device assist never ran in round 8 - L-100's tower1_elevator at -161.9 5.1 27.5 and tower1_switch at
+	-146.3 -10.5 56.2: their places are in no cluster of the made BSP (the lift's shaft, the tower's top), so this returned
+	FALSE and the goal was given up as "nav limit", with no line. Now said, and a place in no cluster is taken when a probe 3
+	units down from 2.5 over it meets a surface - the platform object itself, the shaft's floor -. HALO_H3_PLAY_DEVICE_ASSIST_ANY=0:
+	as round 8) */
+	if (location.cluster_index == NONE)
+	{
+		real_point3d high = h3p.goal;
+
+		high.z += 2.5f;
+		if ((getenv("HALO_H3_PLAY_DEVICE_ASSIST_ANY") && !atoi(getenv("HALO_H3_PLAY_DEVICE_ASSIST_ANY"))) || !floor_probe(&high, 5.5f, TRUE, TRUE, &hit))
+		{
+			run_event("assist", "no device assist at %s's place %.1f %.1f %.1f: in no cluster of the made BSP and no surface under it", name,
+				h3p.goal.x, h3p.goal.y, h3p.goal.z);
+			return FALSE;
+		}
+		place = hit.point;
+		run_event("assist", "the device assist at %s: its place %.1f %.1f %.1f is in no cluster of the made BSP; the surface under it at z %.1f (%s)",
+			name, h3p.goal.x, h3p.goal.y, h3p.goal.z, hit.point.z, hit.type == _collision_result_object ? "an object" : "the structure");
+	}
+	else if (floor_probe(&top, 3.0f, TRUE, FALSE, &hit))
+		place = hit.point;
+	place.z += 0.05f;
+	h3p.nav_assists++;
+	h3p.device_assists++;
+	run_event("assist", "nav #%ld: the player put at %s's place %.1f %.1f %.1f (a device goal; no headway for 25 s; ahead: %s)", h3p.nav_assists, name,
+		place.x, place.y, place.z, ahead);
+	if (object_get(unit)->object.parent_object_index != NONE)
+		unit_scripting_exit_vehicle(unit);
+	object_get_origin(unit, &h3p.assist_from);
+	object_set_position(unit, &place, NULL, NULL);
+	campaign_put_back_still(unit);
+	h3p.assist_volume = NONE;
+	h3p.assist_clock = h3s.clock;
+	h3p.assist_put_backs = campaign_put_backs();
+	h3p.assist_deaths = h3p.deaths;
+	h3p.assist_played = h3p.played_ticks;
+	h3p.best_distance = 1.0e9f;
+	h3p.headway_clock = h3s.clock;
+	h3p.path_valid = FALSE;
+	return TRUE;
+}
+
+static boolean play_hop_drop(real_point3d const *here, float yaw)
+{
+	static int on = -1;
+	int n;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_PLAY_HOP_GUARD") && !atoi(getenv("HALO_H3_PLAY_HOP_GUARD")));
+	if (!on)
+		return FALSE;
+	for (n = 0; n < 2; n++)
+	{
+		real_point3d beyond = *here;
+		struct collision_result hit;
+
+		beyond.x += (n ? 2.6f : 1.8f) * cosf(yaw), beyond.y += (n ? 2.6f : 1.8f) * sinf(yaw), beyond.z += 1.2f;
+		boolean found = floor_probe(&beyond, 7.2f, TRUE, FALSE, &hit);
+
+		/* (head after m1: only ground found and more than 1.5 under - "not within 6" refused hops over 010's crater logs
+		(object 91: the probe starts inside the log) and the sweep's 010 run gave tv_cc_08 up at 68 s) */
+		if (found && here->z - hit.point.z > 1.5f)
+		{
+			if (h3s.clock - h3p.hop_logged >= 300 || h3s.clock < h3p.hop_logged)
+			{
+				h3p.hop_logged = h3s.clock;
+				run_event("edge", "no hop over the lip at %.1f %.1f %.1f: the ground %.1f units on is %s (walks around it; %ld so far)", here->x, here->y,
+					here->z, n ? 2.6 : 1.8, found ? "more than 1.5 under his feet" : "not within 6", h3p.hop_refusals + 1);
+			}
+			h3p.hop_refusals++;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 static void play_steer(long unit, real_point3d const *here, float *lx, float *ly, int *buttons)
 {
 	static int on = -1;
@@ -1467,7 +1688,11 @@ static void play_steer(long unit, real_point3d const *here, float *lx, float *ly
 	yaw = face_yaw + atan2f(-*lx, *ly);
 	if (!play_blocked(unit, here, yaw, 0.5f, 0.9f, &blocker))
 		return;
-	if (!play_blocked(unit, here, yaw, 1.0f, 1.2f, NULL) && !play_blocked(unit, here, yaw, 1.6f, 1.2f, NULL))
+	/* (h3-camp8: not a lip at a ledge's edge - i1-050 (050's lakebed start, bin c0) hopped the knee-high lip of the ledge
+	at -36.3 14.6 toward tv_lb_03 and the jump carried him down the slope into the lakebed's kill script, 3 times from one
+	checkpoint: no hop where the ground 1.8 or 2.6 units on is more than 1.5 under his feet - he walks around it (below) as a
+	player stays on the ledge. HALO_H3_PLAY_HOP_GUARD=0: hopped, as round 7) */
+	if (!play_blocked(unit, here, yaw, 1.0f, 1.2f, NULL) && !play_blocked(unit, here, yaw, 1.6f, 1.2f, NULL) && !play_hop_drop(here, yaw))
 	{
 		if (h3s.clock % 15 < 4)
 			*buttons |= PLAY_BUTTON_JUMP;
@@ -1551,6 +1776,7 @@ static void play_update(long unit)
 		h3p.stall_seconds = stall ? atol(stall) : 45;
 		h3p.force_seconds = force ? atol(force) : 120;
 		h3p.enemy = NONE;
+		h3p.giant_beside_since = NONE;
 		h3p.last_grenade = -100000;
 		h3p.path_clock = -100000;
 		h3p.stall_since = h3s.clock;
@@ -1764,12 +1990,20 @@ static void play_update(long unit)
 	if (enemy_hold < 0)
 		enemy_hold = getenv("HALO_H3_PLAY_ENEMY_HOLD") && atoi(getenv("HALO_H3_PLAY_ENEMY_HOLD"));
 	if (h3s.clock % 45 == 0 && h3p.goal_kind != _play_goal_control && !(h3p.goal_kind == _play_goal_enemy && h3p.goal_index == play_boss()) &&
-		(h3p.goal_kind != _play_goal_enemy || (!enemy_hold && h3s.clock >= h3p.goal_since && h3s.clock - h3p.goal_since > 300)))
+		(h3p.goal_kind != _play_goal_enemy || (!enemy_hold && h3s.clock >= h3p.goal_since && h3s.clock - h3p.goal_since > 300) ||
+		play_vehicle_waited()))
 		play_choose(unit, &here);
 
 	if (seated && !h3p.was_seated)
-		run_event("vehicle", "the player is in the %s (seat %d; the button last pressed %d)", tag_get_name(object_get(object->object.parent_object_index)->definition_index),
-			(int)((struct unit_datum *)object)->unit.parent_seat_index, h3p.vehicle_button);
+	{
+		struct unit_definition *definition = unit_definition_get(object_get(object->object.parent_object_index)->definition_index);
+		short seat = ((struct unit_datum *)object)->unit.parent_seat_index;
+
+		/* (h3-camp8: the seat's label too) */
+		run_event("vehicle", "the player is in the %s (seat %d %s; the button last pressed %d)", tag_get_name(object_get(object->object.parent_object_index)->definition_index),
+			(int)seat, seat >= 0 && seat < definition->unit.seats.count ? TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat, struct unit_seat)->label : "?",
+			h3p.vehicle_button);
+	}
 	h3p.was_seated = seated;
 	/* in a vehicle the scripts no longer want him in: out (the action button) */
 	if (seated)
@@ -1870,28 +2104,106 @@ static void play_update(long unit)
 			short seat;
 
 			if (!play_seat_entrance(unit, h3p.goal_index, &here, &h3p.goal, &seat))
+			{
+				long k;
+				float reach;
+
 				object_get_origin(h3p.goal_index, &h3p.goal);
+				/* (h3-camp9, F-2: a dropship stand-in: its nearest seat's entry marker, where a player boards it) */
+				for (k = 0; k < h3sv.vehicle_count; k++)
+					if (h3sv.vehicles[k].live && h3sv.vehicles[k].dropship && h3sv.vehicles[k].object == h3p.goal_index &&
+						dropship_entry_nearest(&h3sv.vehicles[k], &here, &h3p.goal, &reach, NULL))
+						break;
+			}
 		}
 		else if (h3p.goal_kind == _play_goal_giant && h3p.goal_index < h3sv.vehicle_count)
 		{
 			struct h3sv_vehicle const *v = &h3sv.vehicles[h3p.goal_index];
-			real_point3d deck;
+			real_point3d core;
+			boolean on = giant_player_on(v, &here), aim;
 
 			h3p.goal.x = v->position[0], h3p.goal.y = v->position[1], h3p.goal.z = v->position[2];
-			deck = h3p.goal;
-			deck.z += 4.0f;
-			/* (within 45 units, no other enemy to face: its deck faced and shot at, a grenade now and then) */
-			if (h3p.enemy == NONE && sqrtf(distance_squared3d(&here, &deck)) < 45.0f)
+			/* (h3-camp9, spec GI-7/GI-8: on it, the rear shield's weak spot shot, then the core; off it, a leg's knee - a broken leg
+			buckles it, its deck comes down) */
+			if (on)
+				aim = giant_target_of_kind(v, v->gs.shield_broken ? H3SV_PART_ENGINE : H3SV_PART_SHIELD, &eye, &core) != NONE;
+			else
+				aim = v->gs.buckle_phase == 0 && giant_target_of_kind(v, H3SV_PART_LEG, &eye, &core) != NONE;
+			if (!aim)
+				core.x = v->position[0], core.y = v->position[1], core.z = v->position[2] + 6.0f;
+			/* (h3-camp9: the giant walked to and its parts shot. By it (16 across) and not on it 15 s - the walker cannot climb a
+			Scarab: Halo 3's player boards it from a crane, a ledge, a buckled leg or a Hornet -: with HALO_H3_PLAY_NAV_ASSIST=1,
+			put on its deck (a nav assist, cause "giant deck") - an attached volume of it with "top" in its name, else over it) */
+			if (!on && aim && h3p.enemy == NONE && sqrtf(distance_squared3d(&here, &core)) < 45.0f)
 			{
-				play_face(&eye, &deck);
+				play_face(&eye, &core);
 				buttons |= PLAY_BUTTON_FIRE;
-				if (h3s.clock - h3p.last_grenade > 240 && sqrtf(distance_squared3d(&here, &deck)) < 20.0f)
+			}
+			if (on)
+			{
+				h3p.giant_beside_since = NONE;
+				h3p.goal = here;
+				if (h3p.enemy == NONE || sqrtf(distance_squared3d(&here, &core)) < 12.0f)
 				{
-					h3p.last_grenade = h3s.clock;
-					h3p.grenades++;
-					buttons = PLAY_BUTTON_GRENADE;
+					/* (h3-camp9: no grenade on the deck - its blast pushed him off it (t8-040: off within 11 s of each deck assist) -,
+					and no fire at a part within 2.5 units) */
+					play_face(&eye, &core);
+					if (sqrtf(distance_squared3d(&eye, &core)) > 2.5f)
+						buttons |= PLAY_BUTTON_FIRE;
 				}
 			}
+			else if (play_distance2d(&here, &h3p.goal) < 16.0f)
+			{
+				if (h3p.giant_beside_since == NONE || h3p.giant_beside_since > h3s.clock)
+					h3p.giant_beside_since = h3s.clock;
+				else if (h3s.clock - h3p.giant_beside_since >= 450 && getenv("HALO_H3_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H3_PLAY_NAV_ASSIST")))
+				{
+					real_point3d deck = core;
+					long k, top = NONE, c;
+					float base = v->position[2] - 6.0f * v->gs.buckle;
+					char const *where = "over its core";
+
+					for (k = 0; k < h3s.volume_count && top == NONE; k++)
+						if (h3s.volumes[k].object >= 0 && strstr(h3s.volumes[k].name, "top") && volume_attached_object(h3s.volumes[k].object) == v->object)
+							top = k;
+					/* (h3-camp9: the deck found by a ray down from high over it - its middle, the top volume's middle, its core -:
+					the first surface 5 or more over its feet; t7-040 fell off a place 1 unit over the top volume's middle within
+					5 s, and ground 1.3 over its feet was taken for the deck) */
+					for (c = 0; c < 3; c++)
+					{
+						real_point3d from, at;
+						real_vector3d down = { 0.0f, 0.0f, -30.0f };
+						struct collision_result hit;
+
+						if (c == 0)
+							from.x = v->position[0], from.y = v->position[1];
+						else if (c == 1 && top != NONE)
+							volume_centre(top, 0.5f, &at), from.x = at.x, from.y = at.y;
+						else
+							from.x = core.x, from.y = core.y;
+						from.z = base + 20.0f;
+						if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+							FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_vehicles_bit) |
+							FLAG(_collision_test_objects_machines_bit), &from, &down, unit, &hit) && hit.point.z > base + 5.0f)
+						{
+							deck = hit.point;
+							deck.z += 0.1f;
+							where = c == 0 ? "its middle" : c == 1 ? h3s.volumes[top].name : "over its core";
+							break;
+						}
+					}
+					if (c == 3)
+						deck.z += 2.0f;
+					h3p.nav_assists++;
+					h3p.giant_deck_assists++;
+					run_event("assist", "nav #%ld: the player put on the %s's deck at %.1f %.1f %.1f (giant deck: beside it 15 s, the walker does not "
+						"climb it; %s)", h3p.nav_assists, vehicle_short_name(v->palette), deck.x, deck.y, deck.z, where);
+					object_set_position(unit, &deck, NULL, NULL);
+					h3p.giant_beside_since = NONE;
+				}
+			}
+			else
+				h3p.giant_beside_since = NONE;
 		}
 		if (h3s.clock - h3p.path_clock >= 90)
 			play_path_search(unit, &here);
@@ -1902,7 +2214,7 @@ static void play_update(long unit)
 		control, 0.7 of them in front: g6-010i pressed the dam generator's from 1.9 units for 20 s) */
 		reach = h3p.goal_kind == _play_goal_device && (h3p.goal_face.x != h3p.goal.x || h3p.goal_face.y != h3p.goal.y) ? 0.5f :
 			h3p.goal_kind == _play_goal_control && control_front_sign(h3p.goal_index) ? 0.5f :
-			h3p.goal_kind == _play_goal_device ? 1.2f : h3p.goal_kind == _play_goal_control ? 1.3f : h3p.goal_kind == _play_goal_vehicle ? 0.6f : h3p.goal_kind == _play_goal_giant ? 12.0f : 1.0f;
+			h3p.goal_kind == _play_goal_device ? 1.2f : h3p.goal_kind == _play_goal_control ? 1.3f : h3p.goal_kind == _play_goal_vehicle ? 0.6f : h3p.goal_kind == _play_goal_giant ? 8.0f : 1.0f;
 		/* (a volume: in it is there) */
 		if (h3p.goal_kind == _play_goal_volume && player_in_volume(h3p.goal_index))
 			distance = 0.0f;
@@ -1911,6 +2223,24 @@ static void play_update(long unit)
 		off it 25 s and gave the vehicle up. HALO_H3_PLAY_SEAT_REACH=0: 0.6 units in space, as before) */
 		if (h3p.goal_kind == _play_goal_vehicle && fabsf(here.z - h3p.goal.z) < 2.2f && play_distance2d(&here, &h3p.goal) < 0.9f &&
 			!(getenv("HALO_H3_PLAY_SEAT_REACH") && !atoi(getenv("HALO_H3_PLAY_SEAT_REACH"))))
+			distance = 0.0f;
+		/* (h3-camp8: a dropship stand-in (no seats) is reached under it. h3-camp9, F-2: at its seat's entry marker - within its
+		entry radius, dropship_board_update's rule -: the action button there boards it) */
+		if (h3p.goal_kind == _play_goal_vehicle && object_try_and_get(h3p.goal_index) &&
+			!((1 << object_get(h3p.goal_index)->object.type) & _object_mask_unit))
+		{
+			long k;
+			real_point3d entry;
+			float reach;
+
+			for (k = 0; k < h3sv.vehicle_count; k++)
+				if (h3sv.vehicles[k].live && h3sv.vehicles[k].dropship && h3sv.vehicles[k].object == h3p.goal_index &&
+					dropship_entry_nearest(&h3sv.vehicles[k], &here, &entry, &reach, NULL) && dropship_entry_reached(&here, &entry, reach - 0.2f))
+					distance = 0.0f;
+		}
+		/* (h3-camp8: a platform stood on - the goal its place -: within 1 unit across and 1 up or down) */
+		if (h3p.goal_kind == _play_goal_device && h3p.lift_machine > 0 && h3p.lift_machine <= h3d.count &&
+			h3d.machines[h3p.lift_machine - 1].name == h3p.goal_index && fabsf(here.z - h3p.goal.z) < 1.0f && play_distance2d(&here, &h3p.goal) < 1.0f)
 			distance = 0.0f;
 		if (distance > reach)
 		{
@@ -1969,7 +2299,11 @@ static void play_update(long unit)
 			if (h3p.at_goal_since == NONE || h3p.at_goal_since > h3s.clock)
 				h3p.at_goal_since = h3s.clock;
 			/* (h3-camp6: a switch faced while pressed, as a control) */
-			if (h3p.goal_kind == _play_goal_device && (h3p.enemy == NONE || h3p.goal_face.x != h3p.goal.x || h3p.goal_face.y != h3p.goal.y))
+			/* (h3-camp8: a control is faced even with an enemy in sight - t3-010 pressed dc_cov_dam_generator 17 s facing the dam's
+			Brutes (aim 0.08-0.21, the press needs 0.5) and gave it up; its front side not told apart, so the goal was the
+			control's own place and the rule above did not hold) */
+			if (h3p.goal_kind == _play_goal_device && (h3p.enemy == NONE || h3p.goal_face.x != h3p.goal.x || h3p.goal_face.y != h3p.goal.y ||
+				(h3p.goal_index >= 0 && h3p.goal_index < h3s.object_count && h3s.objects[h3p.goal_index].type == 8)))
 			{
 				/* (h3-camp7: the goal may be the place in front of a control: faced is the control) */
 				real_point3d device = h3p.goal_face;
@@ -1977,7 +2311,18 @@ static void play_update(long unit)
 				play_face(&eye, &device);
 			}
 			/* (there: the action button, as a player uses a switch or boards) */
-			if (h3s.clock % 30 < 10)
+			/* (h3-camp9: at a vehicle's seat, the button held 1.5 s each 4 s (Halo 3 boards by a held RB, as the sweep's
+			boarding does) and nothing while he is in it - the Hornet: t1-100i pressed at
+			hornet_d's entrance (the engine's nearby seat hornet_d), and a press 1 s later, while the boarding animation played,
+			moved him on to hornet_p_l, the seat beside it (the action button in a seat switches seats); three times, then the
+			Hornet was given up. HALO_H3_PLAY_SEAT_PRESS_WAIT=0: a press each second, as round 8) */
+			static int press_wait = -1;
+
+			if (press_wait < 0)
+				press_wait = !(getenv("HALO_H3_PLAY_SEAT_PRESS_WAIT") && !atoi(getenv("HALO_H3_PLAY_SEAT_PRESS_WAIT")));
+			if (press_wait && h3p.goal_kind == _play_goal_vehicle && (object_get(unit)->object.parent_object_index != NONE || h3s.clock % 120 >= 45))
+				;
+			else if (h3s.clock % 30 < 10 || (press_wait && h3p.goal_kind == _play_goal_vehicle))
 			{
 				/* (a vehicle: the action button, else - none seats him in 3 s - the pad's other buttons in turn; the one that
 				did is logged) */
@@ -1988,7 +2333,8 @@ static void play_update(long unit)
 				if (h3s.clock % 30 == 0)
 				{
 					h3p.presses++;
-					if (h3p.goal_kind == _play_goal_vehicle && !h3p.vehicle_told)
+					if (h3p.goal_kind == _play_goal_vehicle && !h3p.vehicle_told &&
+						((1 << object_get(h3p.goal_index)->object.type) & _object_mask_unit))
 					{
 						short seat = NONE, state = unit_find_nearby_seat(unit, h3p.goal_index, &seat);
 						struct unit_definition *definition = unit_definition_get(object_get(h3p.goal_index)->definition_index);
@@ -2076,6 +2422,7 @@ static void play_update(long unit)
 					run_event("assist", "nav #%ld: the player put in %s (no headway for 25 s; ahead: %s)", h3p.nav_assists, h3s.volumes[volume].name, ahead);
 					if (object_get(unit)->object.parent_object_index != NONE)
 						unit_scripting_exit_vehicle(unit);
+					object_get_origin(unit, &h3p.assist_from);
 					run_move(unit, volume, "the play harness's navigation assist");
 					h3p.assist_volume = volume;
 					h3p.assist_clock = h3s.clock;
@@ -2085,6 +2432,32 @@ static void play_update(long unit)
 					h3p.goal_kind = _play_goal_none;
 					h3p.path_valid = FALSE;
 				}
+				/* (h3-camp8: a device or control goal - a switch, a lift's control - he cannot walk to: with the assist on, put
+				on the place in front of it in this BSP, counted as an assist (L1-100: tower1_eleswitch_bottom given up behind
+				object 39 at lock A, 11 units off). HALO_H3_PLAY_DEVICE_ASSIST=0: given up, as round 7) */
+				/* (h3-camp9: a dropship's seat entry he cannot walk to - 010's Pelican hovers over the dam's edge, t8-010 stuck
+				16 units off behind the dam's walls -: with the assist on, put on the entry marker (cause "pelican bay"), where the
+				held action button boards it) */
+				else if (h3p.goal_kind == _play_goal_vehicle && distance < 60.0f && getenv("HALO_H3_PLAY_NAV_ASSIST") &&
+					atoi(getenv("HALO_H3_PLAY_NAV_ASSIST")) && object_try_and_get(h3p.goal_index) &&
+					!((1 << object_get(h3p.goal_index)->object.type) & _object_mask_unit))
+				{
+					real_point3d bay = h3p.goal;
+
+					bay.z -= 0.5f;
+					h3p.nav_assists++;
+					run_event("assist", "nav #%ld: the player put at the dropship's seat entry %.1f %.1f %.1f (pelican bay; no headway for 25 s; ahead: %s)",
+						h3p.nav_assists, bay.x, bay.y, bay.z, ahead);
+					object_get_origin(unit, &h3p.assist_from);
+					object_set_position(unit, &bay, NULL, NULL);
+					campaign_put_back_still(unit);
+					h3p.headway_clock = h3s.clock;
+					h3p.best_distance = 1.0e9f;
+				}
+				else if ((h3p.goal_kind == _play_goal_device || h3p.goal_kind == _play_goal_control) && distance < 60.0f &&
+					getenv("HALO_H3_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H3_PLAY_NAV_ASSIST")) &&
+					!(getenv("HALO_H3_PLAY_DEVICE_ASSIST") && !atoi(getenv("HALO_H3_PLAY_DEVICE_ASSIST"))) && play_device_assist(unit, ahead))
+					;
 				else
 					play_give_up("nav limit");
 			}
@@ -2098,6 +2471,52 @@ static void play_update(long unit)
 	HALO_H3_PLAY_EDGE_GUARD=0: not) */
 	/* (and at 2.5 units, and a jump not made then: 050's trace - he jumped at the dock's edge (the headway rule) and the jump
 	carried him over it with the stick let go) */
+	/* (h3-camp8: the lift ridden - a platform he went to work for a waiting script (100's tower1_elevator by its bottom
+	switch) that moves while he stands on it (within 3.5 units across of its place, his feet within 3 of its floor's height
+	or over it): he stands still until it has not moved for 1 s, 25 s at most; before, the next goal (vol_lock_a02_init up
+	the shaft) walked him off it as it rose. HALO_H3_PLAY_RIDE=0: walked on, as round 7) */
+	if (h3p.lift_machine > 0 && h3p.lift_machine <= h3d.count && !(getenv("HALO_H3_PLAY_RIDE") && !atoi(getenv("HALO_H3_PLAY_RIDE"))))
+	{
+		struct h3d_machine const *m = &h3d.machines[h3p.lift_machine - 1];
+		float dx = here.x - m->place[0], dy = here.y - m->place[1];
+
+		if (h3p.ride_machine != h3p.lift_machine)
+		{
+			if (fabsf(m->position - h3p.lift_position) > 0.001f && dx * dx + dy * dy < 3.5f * 3.5f && here.z > m->place[2] - 3.0f && !seated)
+			{
+				h3p.ride_machine = h3p.lift_machine;
+				h3p.ride_since = h3s.clock;
+				h3p.ride_still = 0;
+				h3p.ride_position = m->position;
+				h3p.rides++;
+				run_event("ride", "the player rides %s (position %.2f, he at %.1f %.1f %.1f)", m->name >= 0 && m->name < h3s.object_count ?
+					h3s.objects[m->name].name : "?", (double)m->position, here.x, here.y, here.z);
+			}
+			else if (h3s.clock - h3p.lift_since > 1800 || h3s.clock < h3p.lift_since)
+				h3p.lift_machine = 0;
+		}
+		if (h3p.ride_machine && h3p.ride_machine == h3p.lift_machine)
+		{
+			h3p.ride_still = fabsf(m->position - h3p.ride_position) < 0.0005f ? h3p.ride_still + 1 : 0;
+			h3p.ride_position = m->position;
+			if (h3p.ride_still >= 30 || h3s.clock - h3p.ride_since > 750 || h3s.clock < h3p.ride_since)
+			{
+				run_event("ride", "the ride ends (position %.2f after %.1f s; he at %.1f %.1f %.1f)", (double)m->position,
+					(h3s.clock - h3p.ride_since) / 30.0, here.x, here.y, here.z);
+				h3p.ride_machine = 0;
+				h3p.lift_machine = 0;
+				h3p.path_valid = FALSE;
+				h3p.best_distance = 1.0e9f;
+				h3p.headway_clock = h3s.clock;
+			}
+			else
+			{
+				lx = ly = 0.0f;
+				buttons &= ~PLAY_BUTTON_JUMP;
+				h3p.headway_clock = h3s.clock;
+			}
+		}
+	}
 	if (!seated && h3p.goal_kind != _play_goal_none)
 		play_steer(unit, &here, &lx, &ly, &buttons);
 	if ((lx != 0.0f || ly != 0.0f) && !seated && !(getenv("HALO_H3_PLAY_EDGE_GUARD") && !atoi(getenv("HALO_H3_PLAY_EDGE_GUARD"))))
@@ -2217,6 +2636,23 @@ static void play_update(long unit)
 		if (hold_fire)
 			buttons &= ~(unsigned long)(PLAY_BUTTON_FIRE | PLAY_BUTTON_GRENADE);
 	}
+	/* (h3-camp9: firing an empty weapon - no round loaded, none left (t11/t12-040: the insertion's rocket launcher spent, he
+	held the trigger on it for 6 minutes on the Scarab's deck) -: the other weapon (Y, 64), once every 2 s.
+	HALO_H3_PLAY_EMPTY_SWITCH=0: not) */
+	if ((buttons & PLAY_BUTTON_FIRE) && h3s.clock % 60 == 0 && !(getenv("HALO_H3_PLAY_EMPTY_SWITCH") && !atoi(getenv("HALO_H3_PLAY_EMPTY_SWITCH"))))
+	{
+		struct unit_datum *u = (struct unit_datum *)object_get(unit);
+		short slot = u->unit.current_weapon_index;
+		long weapon = slot >= 0 && slot < MAXIMUM_WEAPONS_PER_UNIT ? u->unit.weapon_object_indices[slot] : NONE;
+		struct weapon_datum *w = weapon != NONE ? weapon_try_and_get(weapon) : NULL;
+
+		if (w && weapon_definition_get(object_get(weapon)->definition_index)->weapon.magazines.count > 0 &&
+			w->weapon.magazines[0].rounds_loaded <= 0 && w->weapon.magazines[0].rounds_total <= 0)
+		{
+			buttons = (buttons & ~(unsigned long)PLAY_BUTTON_FIRE) | 64;
+			run_event("weapon", "his weapon is empty: the other one (Y)");
+		}
+	}
 	if (lx != 0.0f || ly != 0.0f || buttons)
 		test_input_hold_pad(lx, ly, 0.0f, 0.0f, buttons, 3);
 }
@@ -2228,6 +2664,8 @@ static void play_summary_line(void)
 	run_event("summary", "play: nav assists %ld", h3p.nav_assists);
 	run_event("summary", "play: steered around %ld ticks, hopped %ld, drops refused %ld (side steps %ld)", h3p.steer_ticks, h3p.steer_jumps,
 		h3p.drop_refusals, h3p.drop_sidesteps);
+	/* (h3-camp8) */
+	run_event("summary", "play: hops refused at a drop %ld, lifts ridden %ld, device assists %ld, giant deck assists %ld", h3p.hop_refusals, h3p.rides, h3p.device_assists, h3p.giant_deck_assists);
 	run_event("summary", "play: stalls %ld, forced waits %ld (%ld of them on what is not known here), stuck %ld, goals given up %ld, "
 		"falls %ld, jumps %ld, action presses %ld, grenades %ld, path searches %ld (%ld found none, %ld walked unsmoothed)", h3p.stalls, h3p.forced,
 		h3p.forced_unknown, h3p.stuck_count, h3p.gave_up, h3p.fell, h3p.jumps, h3p.presses, h3p.grenades, h3p.path_searches,
