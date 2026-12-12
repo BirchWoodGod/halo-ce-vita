@@ -9009,7 +9009,7 @@ static struct
 } halo2_custom_extra[HALO2_CUSTOM_EXTRA_TEXTURES];
 static struct
 {
-	GLuint texture, samplers[7];
+	GLuint texture, samplers[8];
 	GLsizei width, height;
 	DWORD anisotropy;
 } halo2_custom_extra_state;
@@ -9028,7 +9028,7 @@ static void halo2_custom_extra_set(int slot, int stage, int wrap)
 	{
 		int i;
 
-		glGenSamplers(7, halo2_custom_extra_state.samplers);
+		glGenSamplers(8, halo2_custom_extra_state.samplers);
 		for (i = 0; i < 3; i++)
 		{
 			GLenum address = i == 0 ? GL_REPEAT : GL_CLAMP_TO_EDGE;
@@ -9042,7 +9042,7 @@ static void halo2_custom_extra_set(int slot, int stage, int wrap)
 		}
 		/* (rfix4, Halo 3's material textures - h3_tex4.inc: 3 trilinear repeating, 4 point (mips too) repeating,
 		5 trilinear clamped, 6 trilinear mirrored along u, repeating along v; anisotropy set as they are used) */
-		for (i = 3; i < 7; i++)
+		for (i = 3; i < 8; i++)
 		{
 			GLenum u = i == 5 ? GL_CLAMP_TO_EDGE : i == 6 ? GL_MIRRORED_REPEAT : GL_REPEAT;
 			GLenum v = i == 5 ? GL_CLAMP_TO_EDGE : GL_REPEAT;
@@ -9051,7 +9051,7 @@ static void halo2_custom_extra_set(int slot, int stage, int wrap)
 			glSamplerParameteri(halo2_custom_extra_state.samplers[i], GL_TEXTURE_WRAP_T, v);
 			glSamplerParameteri(halo2_custom_extra_state.samplers[i], GL_TEXTURE_MAG_FILTER, i == 4 ? GL_NEAREST : GL_LINEAR);
 			glSamplerParameteri(halo2_custom_extra_state.samplers[i], GL_TEXTURE_MIN_FILTER,
-				i == 4 ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR);
+				i == 4 ? GL_NEAREST_MIPMAP_NEAREST : i == 7 ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR);
 		}
 	}
 	if (stage < 0)
@@ -9126,65 +9126,134 @@ static void halo2_custom_extra_set(int slot, int stage, int wrap)
 	}
 }
 
-/* (rfix4) Halo 3 mode's material textures as the disc stores them (port/linux/game/halo2/h3_tex4.inc): texture id of
-the level's store (its generation: a new level's ids are new textures) bound at a custom program's extra slot, made
-here the first time from pixels (RGBA, or RG for a normal map: channels 2) - its full size, its mips made here from
-it; sampler 0 trilinear repeating, 1 point, 2 clamped, 3 mirrored along u. Returns 1 when the texture is made (the
-caller may let its pixels go), 0 when it is not (no pixels yet, no GL) */
+#include "../game/halo2/h3_tex4_gl.h"
+/* (rfix4) Halo 3 mode's material textures as the disc stores them (port/linux/game/halo2/h3_tex4.inc,
+h3_tex4_gl.h): texture id of the level's store (its generation: a new level's ids are new textures), made from the
+caller's levels in their GL format (the disc's BC blocks, or 8-bit texels), bound at a custom program's extra slot or
+in a stage's texture's place */
 #define H3T4_GL_TEXTURES 8192
 static struct
 {
 	GLuint names[H3T4_GL_TEXTURES];
 	unsigned long generation[H3T4_GL_TEXTURES];
+	unsigned long bytes_of[H3T4_GL_TEXTURES];
 	unsigned long long bytes;
 	long count;
 } h3t4_gl;
 
-static int h3t4_texture_bind(int slot, int id, unsigned long generation, int width, int height, int channels,
-	const unsigned char *pixels, int sampler)
+#ifndef GL_COMPRESSED_RGB_S3TC_DXT1_EXT
+#define GL_COMPRESSED_RGB_S3TC_DXT1_EXT 0x83f0
+#endif
+#define H3T4_GL_SRGB_DXT1 0x8c4c
+#define H3T4_GL_SRGB_ALPHA_DXT1 0x8c4d
+#define H3T4_GL_SRGB_ALPHA_DXT3 0x8c4e
+#define H3T4_GL_SRGB_ALPHA_DXT5 0x8c4f
+#define H3T4_GL_RED_RGTC1 0x8dbb
+#define H3T4_GL_RG_RGTC2 0x8dbd
+#define H3T4_GL_SRGB8_ALPHA8 0x8c43
+#define H3T4_GL_SWIZZLE_RGBA 0x8e46
+
+static void h3t4_gl_forget(int id)
+{
+	if (h3t4_gl.names[id])
+	{
+		int stage;
+
+		glDeleteTextures(1, &h3t4_gl.names[id]);
+		for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+			if (h3t4_stages[stage].name == h3t4_gl.names[id])
+				h3t4_stages[stage].texture = NULL, h3t4_stages[stage].name = 0;
+		h3t4_gl.names[id] = 0;
+		h3t4_gl.bytes -= h3t4_gl.bytes_of[id];
+		h3t4_gl.bytes_of[id] = 0;
+		h3t4_gl.count--;
+		xgpu_gl_state_invalidate();
+	}
+}
+
+static int h3t4_texture_make(int id, unsigned long generation, struct h3t4_gl_upload const *upload)
 {
 	GLuint name;
+	GLenum internal = 0, error;
+	int base, srgb, level;
+	unsigned long bytes = 0;
 
+	if (id < 0 || id >= H3T4_GL_TEXTURES || !device.gl_ready || !upload || upload->level_count < 1)
+		return 0;
+	h3t4_gl_forget(id);
+	base = upload->format % _h3t4_gl_srgb_offset;
+	srgb = upload->format >= _h3t4_gl_srgb_offset;
+	switch (base)
+	{
+		case _h3t4_gl_rgba8: internal = srgb ? H3T4_GL_SRGB8_ALPHA8 : GL_RGBA8; break;
+		case _h3t4_gl_rg8: internal = GL_RG8; break;
+		case _h3t4_gl_bc1: internal = srgb ? H3T4_GL_SRGB_DXT1 : GL_COMPRESSED_RGB_S3TC_DXT1_EXT; break;
+		case _h3t4_gl_bc1a: internal = srgb ? H3T4_GL_SRGB_ALPHA_DXT1 : GL_COMPRESSED_RGBA_S3TC_DXT1_EXT; break;
+		case _h3t4_gl_bc2: internal = srgb ? H3T4_GL_SRGB_ALPHA_DXT3 : GL_COMPRESSED_RGBA_S3TC_DXT3_EXT; break;
+		case _h3t4_gl_bc3: internal = srgb ? H3T4_GL_SRGB_ALPHA_DXT5 : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT; break;
+		case _h3t4_gl_bc4: internal = H3T4_GL_RED_RGTC1; break;
+		case _h3t4_gl_bc5: internal = H3T4_GL_RG_RGTC2; break;
+		default: return 0;
+	}
+	while (glGetError() != GL_NO_ERROR)
+		;
+	glGenTextures(1, &name);
+	glBindTexture(GL_TEXTURE_2D, name);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, upload->level_count - 1);
+	for (level = 0; level < upload->level_count; level++)
+	{
+		struct h3t4_gl_level const *l = &upload->levels[level];
+
+		if (base == _h3t4_gl_rgba8)
+			glTexImage2D(GL_TEXTURE_2D, level, internal, l->width, l->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, l->data);
+		else if (base == _h3t4_gl_rg8)
+			glTexImage2D(GL_TEXTURE_2D, level, internal, l->width, l->height, 0, GL_RG, GL_UNSIGNED_BYTE, l->data);
+		else
+			glCompressedTexImage2D(GL_TEXTURE_2D, level, internal, l->width, l->height, 0, (GLsizei)l->size, l->data);
+		bytes += l->size;
+	}
+	if (upload->swizzle)
+	{
+		static GLint const swizzles[4][4] =
+		{
+			{ GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA },
+			{ GL_RED, GL_RED, GL_RED, GL_GREEN },
+			{ GL_RED, GL_RED, GL_RED, GL_ONE },
+			{ GL_ZERO, GL_ZERO, GL_ZERO, GL_RED },
+		};
+
+		glTexParameteriv(GL_TEXTURE_2D, H3T4_GL_SWIZZLE_RGBA, swizzles[upload->swizzle & 3]);
+	}
+	error = glGetError();
+	xgpu_gl_state_invalidate();
+	if (error != GL_NO_ERROR)
+	{
+		static int told;
+
+		glDeleteTextures(1, &name);
+		if (told++ < 16)
+			platform_log("h3 tex4: GL refused a texture (%dx%d format %d, %d levels): error 0x%x", upload->levels[0].width,
+				upload->levels[0].height, upload->format, upload->level_count, (unsigned)error);
+		return 0;
+	}
+	h3t4_gl.names[id] = name;
+	h3t4_gl.generation[id] = generation;
+	h3t4_gl.bytes_of[id] = bytes;
+	h3t4_gl.bytes += bytes;
+	h3t4_gl.count++;
+	return 1;
+}
+
+static int h3t4_texture_bind(int slot, int id, unsigned long generation, int sampler)
+{
 	if (slot < 0 || slot >= HALO2_CUSTOM_EXTRA_TEXTURES || id < 0 || id >= H3T4_GL_TEXTURES || !device.gl_ready)
 		return 0;
 	halo2_custom_extra_set(slot, D3DTSS_MAXSTAGES, 1);   /* (the samplers made; the slot cleared) */
-	name = h3t4_gl.names[id];
-	if (name && h3t4_gl.generation[id] != generation)
-	{
-		glDeleteTextures(1, &name);
-		h3t4_gl.names[id] = name = 0;
-		h3t4_gl.count--;
-	}
-	if (!name)
-	{
-		long level_w = width, level_h = height;
-		unsigned long long bytes = 0;
-
-		if (!pixels || width <= 0 || height <= 0)
-			return 0;
-		glGenTextures(1, &name);
-		glBindTexture(GL_TEXTURE_2D, name);
-		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-		glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1000);
-		glTexImage2D(GL_TEXTURE_2D, 0, channels == 2 ? GL_RG8 : GL_RGBA8, width, height, 0, channels == 2 ? GL_RG : GL_RGBA,
-			GL_UNSIGNED_BYTE, pixels);
-		glGenerateMipmap(GL_TEXTURE_2D);
-		xgpu_gl_state_invalidate();
-		for (;;)
-		{
-			bytes += (unsigned long long)level_w * (unsigned long long)level_h * (channels == 2 ? 2 : 4);
-			if (level_w == 1 && level_h == 1)
-				break;
-			level_w = level_w > 1 ? level_w / 2 : 1;
-			level_h = level_h > 1 ? level_h / 2 : 1;
-		}
-		h3t4_gl.names[id] = name;
-		h3t4_gl.generation[id] = generation;
-		h3t4_gl.bytes += bytes;
-		h3t4_gl.count++;
-	}
+	if (!h3t4_gl.names[id] || h3t4_gl.generation[id] != generation)
+		return 0;
 	{
 		DWORD anisotropy = forced_anisotropy();
 
@@ -9192,69 +9261,46 @@ static int h3t4_texture_bind(int slot, int id, unsigned long generation, int wid
 		{
 			int i;
 
-			for (i = 3; i < 7; i++)
+			for (i = 3; i < 8; i++)
 				if (i != 4)
 					glSamplerParameterf(halo2_custom_extra_state.samplers[i], GL_TEXTURE_MAX_ANISOTROPY, anisotropy ? (float)anisotropy : 1.0f);
 			halo2_custom_extra_state.anisotropy = anisotropy;
 		}
 	}
 	halo2_custom_extra[slot].target = GL_TEXTURE_2D;
-	halo2_custom_extra[slot].texture = name;
-	halo2_custom_extra[slot].wrap = 3 + (sampler >= 0 && sampler < 4 ? sampler : 0);
+	halo2_custom_extra[slot].texture = h3t4_gl.names[id];
+	halo2_custom_extra[slot].wrap = 3 + (sampler >= 0 && sampler < 5 ? sampler : 0);
 	return 1;
 }
 
-/* (rfix4) a stage's texture header drawn from the store's texture id (made from pixels, RGBA, the first time); texture
-NULL: none at that stage */
-static void h3t4_stage_set(int stage, void const *texture, int id, unsigned long generation, int width, int height,
-	const unsigned char *pixels)
+static void h3t4_stage_set(int stage, void const *texture, int id, unsigned long generation)
 {
-	GLuint name;
-
 	if (stage < 0 || stage >= D3DTSS_MAXSTAGES)
 		return;
 	h3t4_stages[stage].texture = NULL;
 	h3t4_stages[stage].name = 0;
-	if (!texture || id < 0 || id >= H3T4_GL_TEXTURES || !device.gl_ready)
+	if (!texture || id < 0 || id >= H3T4_GL_TEXTURES || !h3t4_gl.names[id] || h3t4_gl.generation[id] != generation)
 		return;
-	name = h3t4_gl.names[id];
-	if (name && h3t4_gl.generation[id] != generation)
-	{
-		glDeleteTextures(1, &name);
-		h3t4_gl.names[id] = name = 0;
-		h3t4_gl.count--;
-	}
-	if (!name)
-	{
-		long level_w = width, level_h = height;
-		unsigned long long bytes = 0;
-
-		if (!pixels || width <= 0 || height <= 0)
-			return;
-		glGenTextures(1, &name);
-		glBindTexture(GL_TEXTURE_2D, name);
-		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-		glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1000);
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-		glGenerateMipmap(GL_TEXTURE_2D);
-		xgpu_gl_state_invalidate();
-		for (;;)
-		{
-			bytes += (unsigned long long)level_w * (unsigned long long)level_h * 4;
-			if (level_w == 1 && level_h == 1)
-				break;
-			level_w = level_w > 1 ? level_w / 2 : 1;
-			level_h = level_h > 1 ? level_h / 2 : 1;
-		}
-		h3t4_gl.names[id] = name;
-		h3t4_gl.generation[id] = generation;
-		h3t4_gl.bytes += bytes;
-		h3t4_gl.count++;
-	}
 	h3t4_stages[stage].texture = (D3DBaseTexture *)texture;
-	h3t4_stages[stage].name = name;
+	h3t4_stages[stage].name = h3t4_gl.names[id];
+}
+
+/* (M4) every texture not of keep_generation let go (keep 0: all) */
+static void h3t4_release(unsigned long keep_generation)
+{
+	int id;
+
+	if (!device.gl_ready)
+		return;
+	for (id = 0; id < H3T4_GL_TEXTURES; id++)
+		if (h3t4_gl.names[id] && (!keep_generation || h3t4_gl.generation[id] != keep_generation))
+			h3t4_gl_forget(id);
+}
+
+static void h3t4_release_id(int id)
+{
+	if (id >= 0 && id < H3T4_GL_TEXTURES && device.gl_ready)
+		h3t4_gl_forget(id);
 }
 
 /* (rfix4, tests) the store's textures made and their bytes (h3_tex4.inc logs them) */
@@ -9468,11 +9514,6 @@ extern void (*halo_custom_fragment_program)(const char *source, const float *uni
 extern void (*halo_custom_fragment_extra)(int slot, int stage, int wrap);
 extern void (*halo_custom_fragment_image)(int slot, int width, int height, const unsigned char *rgba);
 extern void (*halo_custom_billboards)(const float *vertices, int vertex_count, int stage, int additive, const float *parameters);
-extern int (*halo_h3t4_texture_bind)(int slot, int id, unsigned long generation, int width, int height, int channels,
-	const unsigned char *pixels, int sampler);
-extern void (*halo_h3t4_texture_stats)(long *count, unsigned long long *bytes);
-extern void (*halo_h3t4_stage_set)(int stage, void const *texture, int id, unsigned long generation, int width, int height,
-	const unsigned char *pixels);
 
 /* (port) Halo 2 mode: a pass's own vertex and fragment programs (Project
 Ark's d3d8_gl.c custom_program; h2_materials_render.c's per-pixel model
@@ -9541,9 +9582,12 @@ __attribute__((constructor)) static void halo2_custom_fragment_install(void)
 	halo_custom_fragment_image = halo2_custom_extra_image;
 	halo_custom_billboards = halo2_custom_billboards;
 	h2_materials_custom_program = halo2_custom_pair_set;
+	halo_h3t4_texture_make = h3t4_texture_make;
 	halo_h3t4_texture_bind = h3t4_texture_bind;
 	halo_h3t4_texture_stats = h3t4_texture_stats;
 	halo_h3t4_stage_set = h3t4_stage_set;
+	halo_h3t4_release = h3t4_release;
+	halo_h3t4_release_id = h3t4_release_id;
 }
 
 struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *program, BOOL immediate)

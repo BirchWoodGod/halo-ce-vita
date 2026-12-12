@@ -13424,6 +13424,7 @@ H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned 
 		return;
 	stream_pad(stream, 0x80);
 	b->file_offset = stream_offset(stream);
+	h3t4_substitute_offset(build, b, b->file_offset);
 	b->file_size = got;
 	stream_put(stream, bytes, got);
 	free(made);

@@ -7,11 +7,16 @@ What it changes (HALO_H3_TEX_ROUND4=0: none of it - the level made and drawn as 
 - a store of the level's material textures: each bitmap's top level read at the make (its own size and format: no
   side cap, no resampling to powers of two, no re-encoding; RT-4, RT-5), decoded to 8-bit texels where it is first
   drawn (DXT1/3/5, DXN and CTX1 two-channel normals, DXT5a / DXN mono+alpha, A8Y8, 8888: the decode the make has,
-  checked bit-exact by the spec writer, RT-10) and made a GL texture of that size with its mips made from it
-  (RT-9 allows regenerated mips); the bytes read are let go once it is made;
+  checked bit-exact by the spec writer, RT-10) only to make its mips: the GL texture holds the disc's blocks as they
+  are (DXT1/3/5 as BC1/2/3, DXN as BC5, DXT5a as BC4, swizzled where RT-5 replicates a channel; CTX1 expanded to RG8),
+  its mips made from the top level in linear light (RT-9) and encoded in the same format; under a byte budget
+  (HALO_H3_TEXTURE_BUDGET, MB or bytes; 2048 MB by default) a texture past it is made without its top levels (RT-4's
+  fallback - by the order they are drawn, not by distance: INFERRED stand-in); a texture GL refuses keeps its bytes and
+  is tried again a level smaller, then drawn as B.2's;
 - a record per material (the made shader tag names it at senv 0x98: 'h3t4', the record, the store's generation):
   its textures, each with its own transform (scale x y, offset x y: RT-6) and sampler (the material texture entry's
-  filter and address bytes: RT-7), its albedo colour (the make's tint for it), its environment share;
+  filter and address bytes - their place in the entry, 0x12 / 0x13, is INFERRED: questions.md Q-T4-1), its albedo
+  colour (the make's tint for it), its environment share, whether its specular mask comes from the diffuse;
 - the environment's texture pass draws the record's albedo per pixel (rasterizer_xbox_environment.c,
   HALO3_HOOK_TEX4_TEXTURE_PASS): a terrain's blend map and up to four layers, each base x detail, weighed by the blend
   map's channels over their sum (RT-1); a plain material's base x detail (x a second detail for two_detail) x 4.59479
@@ -29,6 +34,7 @@ HALO_H3_TEX4_LOG=1    the records and textures made, and the store's GL bytes no
 */
 
 #include <pthread.h>
+#include "h3_tex4_gl.h"
 
 enum
 {
@@ -59,6 +65,8 @@ struct h3t4_texture
 	struct bitmap source;              /* where its top level is (bitmap_for_mode's mode 8 record: no tag of its own) */
 	boolean resident;                  /* a GL texture now */
 	boolean failed;
+	int tries;                         /* GL refusals so far */
+	unsigned long gl_bytes;            /* what its GL texture holds */
 };
 
 /* a material's record: slots plain 0 base, 1 detail, 2 detail 2, 3 bump, 4 detail bump; terrain 0 the blend map,
@@ -74,6 +82,8 @@ struct h3t4_record
 	float tint[3];                     /* its albedo colour (x its diffuse coefficient: the make's tint), linear */
 	float add, add_colour[3];          /* its environment's share as light (material_env_share), linear */
 	boolean add_by_alpha;
+	boolean mask_from_diffuse;         /* (M1) its template's specular mask is the diffuse's alpha (option 3 = 1) */
+	float albedo_alpha;                /* its albedo_color's alpha (the mask's factor) */
 	float base_scale[2];               /* what the make put into the vertices' coordinates */
 	char name[64];
 };
@@ -94,6 +104,9 @@ struct h3t4_substitute
 	unsigned long raw_size;
 	boolean resident, failed;
 	unsigned short width, height;
+	int tries;
+	unsigned long gl_bytes;
+	unsigned long file_offset;         /* its pixels' place in the virtual file: the tag's bitmap_data pixels_offset */
 };
 
 enum { H3T4_MAXIMUM_SUBSTITUTES = 4096, H3T4_SUBSTITUTE_IDS = 4096 };
@@ -111,15 +124,46 @@ static struct
 	long substitute_count;
 	unsigned long make_serial;
 	unsigned long long substitute_raw_bytes;
+	/* (GL: the bytes made, the budget, a generation whose textures are to be let go on the render thread) */
+	unsigned long long gl_bytes, budget;
+	unsigned long release_pending;
+	boolean in_record_draw;            /* (M3) an environment draw of a material with a record: no substitute wanted */
 	/* (the draw's) */
 	boolean pass_on;
 	unsigned long long decoded_bytes;
 	long decoded;
 } h3t4;
 
-int (*halo_h3t4_texture_bind)(int slot, int id, unsigned long generation, int width, int height, int channels,
-	const unsigned char *pixels, int sampler) = NULL;
+int (*halo_h3t4_texture_make)(int id, unsigned long generation, struct h3t4_gl_upload const *upload) = NULL;
+int (*halo_h3t4_texture_bind)(int slot, int id, unsigned long generation, int sampler) = NULL;
+void (*halo_h3t4_stage_set)(int stage, void const *texture, int id, unsigned long generation) = NULL;
+void (*halo_h3t4_release)(unsigned long keep_generation) = NULL;
+void (*halo_h3t4_release_id)(int id) = NULL;
 void (*halo_h3t4_texture_stats)(long *count, unsigned long long *bytes) = NULL;
+
+H3_ALIGN static void h3t4_render_tick(void);
+H3_ALIGN static boolean h3t4_halo3(void);
+
+/* (tests: the process's address space in use, MB - it is a 32-bit process) */
+H3_ALIGN static long h3t4_vm_mb(void)
+{
+	/* (statm's first number: the pages of the address space; read with the system's own calls - the game's file calls
+	look under its data folder) */
+	extern int open(char const *, int, ...);
+	extern int read(int, void *, unsigned int);
+	extern int close(int);
+	char text[64];
+	int fd = open("/proc/self/statm", 0), n;
+
+	if (fd < 0)
+		return -1;
+	n = read(fd, text, sizeof(text) - 1);
+	close(fd);
+	if (n <= 0)
+		return -1;
+	text[n] = 0;
+	return atol(text) * 4 / 1024;
+}
 
 /* (switches, read once) */
 H3_ALIGN static boolean h3t4_switch(char const *name, boolean otherwise)
@@ -135,7 +179,20 @@ H3_ALIGN static boolean h3t4_wanted(void)
 
 	if (on < 0)
 		on = h3t4_switch("HALO_H3_TEX_ROUND4", TRUE);
-	return on != 0;
+	/* (M8: a device without the GL hooks - the Vita's, GL ES - makes nothing of the store) */
+	return on != 0 && halo_h3t4_texture_make && halo_h3t4_texture_bind && halo_h3t4_stage_set;
+}
+
+/* (H3) the store's GL byte budget: HALO_H3_TEXTURE_BUDGET (MB below 100000, else bytes), 2048 MB by default */
+H3_ALIGN static unsigned long long h3t4_budget(void)
+{
+	char const *setting = getenv("HALO_H3_TEXTURE_BUDGET");
+	unsigned long long v;
+
+	if (!setting || !*setting)
+		return 2048ULL << 20;
+	v = strtoull(setting, NULL, 10);
+	return v < 100000ULL ? v << 20 : v;
 }
 
 /* (a full level's make begins: a new store - its GL textures are let go as their ids are used again) */
@@ -164,6 +221,10 @@ H3_ALIGN static void h3t4_reset(void)
 	h3t4.substitute_count = 0;
 	h3t4.substitute_raw_bytes = 0;
 	h3t4.generation++;
+	/* (M4: the old level's GL textures let go on the render thread at its next draw) */
+	h3t4.release_pending = h3t4.generation;
+	h3t4.gl_bytes = 0;
+	h3t4.budget = h3t4_budget();
 	pthread_mutex_unlock(&h3t4.lock);
 	if (!h3t4_wanted())
 		return;
@@ -228,10 +289,11 @@ H3_ALIGN static void h3t4_substitute_keep(struct build *build, struct bitmap con
 			b->width, b->height, b->made_width, b->made_height, (int)b->format, (int)b->mode, h3t4.substitute_raw_bytes >> 20);
 }
 
-/* (the tags' writer) the build bitmap index's tag */
-H3_ALIGN static void h3t4_substitute_datum(long index, unsigned long datum)
+/* (bitmap_got, the make's pixels placed) the substitute kept of it learns their offset in the virtual file - what its
+tag's bitmap_data names (pixels_offset): with the tag index and sides, which bitmap it is, whichever part made it */
+H3_ALIGN static void h3t4_substitute_offset(struct build *build, struct bitmap const *b, unsigned long offset)
 {
-	long i;
+	long i, index = (long)(b - build->bitmaps);
 
 	for (i = h3t4.substitute_count - 1; h3t4.substitutes && i >= 0; i--)
 	{
@@ -239,16 +301,47 @@ H3_ALIGN static void h3t4_substitute_datum(long index, unsigned long datum)
 			break;
 		if (h3t4.substitutes[i].index == index)
 		{
-			long k;
-
-			/* (an older make's substitute of the same tag index is another bitmap: none now) */
-			for (k = 0; k < i; k++)
-				if (h3t4.substitutes[k].datum == datum && h3t4.substitutes[k].make != h3t4.make_serial)
-					h3t4.substitutes[k].datum = 0xFFFFFFFFUL;
-			h3t4.substitutes[i].datum = datum;
+			h3t4.substitutes[i].file_offset = offset;
 			return;
 		}
 	}
+}
+
+/* (the tags' writer) the build bitmap index's tag */
+H3_ALIGN static void h3t4_substitute_datum(long index, unsigned long datum)
+{
+	long i;
+
+	if (!h3t4.substitutes)
+		return;
+	pthread_mutex_lock(&h3t4.lock);
+	/* (H2: an older make's substitute of this tag index is another bitmap now, whatever this one is: none, its bytes
+	let go, its GL texture let go on the render thread - M4) */
+	for (i = 0; i < h3t4.substitute_count; i++)
+	{
+		struct h3t4_substitute *u = &h3t4.substitutes[i];
+
+		if (u->datum == datum && u->make != h3t4.make_serial)
+		{
+			u->datum = 0xFFFFFFFFUL;
+			u->failed = TRUE;
+			free(u->raw);
+			u->raw = NULL;
+			if (u->resident)
+				u->index = -2;      /* (h3_tex4_stage lets its GL texture go) */
+		}
+	}
+	for (i = h3t4.substitute_count - 1; i >= 0; i--)
+	{
+		if (h3t4.substitutes[i].make != h3t4.make_serial)
+			break;
+		if (h3t4.substitutes[i].index == index)
+		{
+			h3t4.substitutes[i].datum = datum;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&h3t4.lock);
 }
 
 /* the store's texture of a bitmap tag (read by the make as a mode 8 bitmap): its index, NONE none */
@@ -260,12 +353,9 @@ H3_ALIGN static long h3t4_texture(struct build *build, long tag, boolean normal)
 		return NONE;
 	for (i = 0; i < h3t4.texture_count; i++)
 	{
-		if (h3t4.textures[i].h3_tag == tag)
-		{
-			if (normal)
-				h3t4.textures[i].normal = TRUE;
+		/* (L5: keyed by tag and use: a map read as colour and as a normal is two textures) */
+		if (h3t4.textures[i].h3_tag == tag && (h3t4.textures[i].normal != 0) == (normal != 0))
 			return i;
-		}
 	}
 	if (h3t4.texture_count >= H3T4_MAXIMUM_TEXTURES - H3T4_SUBSTITUTE_IDS)
 		return NONE;
@@ -284,7 +374,9 @@ H3_ALIGN static long h3t4_texture(struct build *build, long tag, boolean normal)
 		h3t4.textures[i].source = build->bitmaps[index];
 		build->bitmap_count--;
 	}
+	pthread_mutex_lock(&h3t4.lock);
 	h3t4.texture_count++;
+	pthread_mutex_unlock(&h3t4.lock);
 	return i;
 }
 
@@ -304,18 +396,24 @@ H3_ALIGN static void h3t4_texture_read(long index, unsigned char *p)
 	size = mip_bytes(b->format, b->width, b->height);
 	if (!size || t->raw || t->resident)
 		return;
-	t->raw = malloc(size);
-	if (!t->raw)
 	{
-		t->failed = TRUE;
-		return;
+		unsigned char *raw = malloc(size);
+
+		if (!raw)
+		{
+			t->failed = TRUE;
+			return;
+		}
+		memcpy(raw, p, size);
+		pthread_mutex_lock(&h3t4.lock);
+		t->format = b->format;
+		t->width = b->width;
+		t->height = b->height;
+		t->curve = b->curve;
+		t->raw_size = size;
+		t->raw = raw;
+		pthread_mutex_unlock(&h3t4.lock);
 	}
-	memcpy(t->raw, p, size);
-	t->raw_size = size;
-	t->format = b->format;
-	t->width = b->width;
-	t->height = b->height;
-	t->curve = b->curve;
 	if (getenv("HALO_H3_TEX4_LOG"))
 	{
 		unsigned char *rgba = malloc((unsigned long)b->width * b->height * 4);
@@ -347,10 +445,13 @@ H3_ALIGN static unsigned char h3t4_sampler_of(unsigned char const *entry)
 	filter = entry[0x13];
 	if (filter == 1)
 		return 1;
-	if (address == 17 || address == 1)
+	/* (17: clamp on u and on v - the spec's 17 = clamp/clamp; 2: mirror on u, wrap on v) */
+	if (address == 17)
 		return 2;
 	if (address == 2)
 		return 3;
+	if (filter == 2)
+		return 4;
 	return 0;
 }
 
@@ -440,6 +541,17 @@ H3_ALIGN static long h3t4_slot(struct build *build, unsigned long postprocess, l
 	return NONE;
 }
 
+/* (M4: a part made in play asks the same materials again) a record of this material made already: its index, else NONE */
+H3_ALIGN static long h3t4_record_find(int kind, char const *name)
+{
+	long i;
+
+	for (i = 0; h3t4.records && i < h3t4.record_count; i++)
+		if (h3t4.records[i].kind == kind && !strncmp(h3t4.records[i].name, name, sizeof(h3t4.records[i].name) - 1))
+			return i;
+	return NONE;
+}
+
 H3_ALIGN static struct h3t4_record *h3t4_record_new(struct shader *s, int kind, char const *name)
 {
 	struct h3t4_record *r;
@@ -474,6 +586,15 @@ H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigne
 
 	if (!h3t4_wanted() || !h3t4_switch("HALO_H3_TEX4_TERRAIN", TRUE) || build->menu_level || h3_odst)
 		return;
+	{
+		long found = h3t4_record_find(_h3t4_terrain, name);
+
+		if (found != NONE)
+		{
+			s->t4_record_plus_one = (short)(found + 1);
+			return;
+		}
+	}
 	if (getenv("HALO_H3_TEX4_LOG"))
 		platform_log("h3 tex4: terrain %s", name);
 	blend = h3t4_slot(build, postprocess, template_tag, "blend_map", FALSE, transform, &sampler);
@@ -509,7 +630,9 @@ H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigne
 	if (!r->layers)
 		return;
 	s->t4_record_plus_one = (short)(h3t4.record_count + 1);
+	pthread_mutex_lock(&h3t4.lock);
 	h3t4.record_count++;
+	pthread_mutex_unlock(&h3t4.lock);
 }
 
 /* (shader_index, a plain material - albedo default or two_detail, opaque, its base drawn lit) its record */
@@ -533,6 +656,15 @@ H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned 
 	b = &build->bitmaps[s->bitmap];
 	if (b->generated || b->composite || b->product || (b->mode != 0 && b->mode != 3))
 		return;
+	{
+		long found = h3t4_record_find(_h3t4_plain, name);
+
+		if (found != NONE)
+		{
+			s->t4_record_plus_one = (short)(found + 1);
+			return;
+		}
+	}
 	if (getenv("HALO_H3_TEX4_LOG"))
 		platform_log("h3 tex4: plain %s (albedo %d)", name, albedo);
 	base = h3t4_slot(build, postprocess, template_tag, "base_map", FALSE, transform, &sampler);
@@ -574,10 +706,22 @@ H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned 
 		platform_log("h3 tex4: plain %s: tint %.3f %.3f %.3f add %.3f (%.2f %.2f %.2f%s), base bitmap %s mode %d mean %.3f %.3f %.3f %.3f", name,
 			r->tint[0], r->tint[1], r->tint[2], r->add, r->add_colour[0], r->add_colour[1], r->add_colour[2], r->add_by_alpha ? " by alpha" : "",
 			b->path, (int)b->mode, b->mean[0], b->mean[1], b->mean[2], b->mean[3]);
+	/* (M1, RT-3) the specular mask is base.a x detail.a x albedo_color.a only where the template takes it from the
+	diffuse (its specular mask option, category 3, is 1); else alpha 1 */
+	{
+		float colour[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+		r->mask_from_diffuse = template_option(build, template_tag, 3) == 1;
+		r->albedo_alpha = shader_constant(build, postprocess, template_tag, "albedo_color", colour) ? colour[3] : 1.0f;
+		if (!(r->albedo_alpha >= 0.0f && r->albedo_alpha <= 1.0f))
+			r->albedo_alpha = 1.0f;
+	}
 	r->base_scale[0] = s->base_scale[0] != 0.0f ? s->base_scale[0] : 1.0f;
 	r->base_scale[1] = s->base_scale[1] != 0.0f ? s->base_scale[1] : 1.0f;
 	s->t4_record_plus_one = (short)(h3t4.record_count + 1);
+	pthread_mutex_lock(&h3t4.lock);
 	h3t4.record_count++;
+	pthread_mutex_unlock(&h3t4.lock);
 }
 
 /* (the senv's writer) its record named at 0x98 */
@@ -606,12 +750,365 @@ H3_ALIGN static struct h3t4_record const *h3t4_record_of(void const *shader_envi
 	return index < (unsigned long)h3t4.record_count ? &h3t4.records[index] : NULL;
 }
 
-/* a store texture bound at extra slot slot: decoded and made the first time. FALSE: not drawable */
+/* (the curve code a slot's map is read through in the shader: 0 about gamma 2 (xRGB, gamma 2, unknown), 1 linear -
+an sRGB map is made an sRGB GL texture, read linear) */
+H3_ALIGN static float h3t4_curve(long index)
+{
+	unsigned char curve = index >= 0 && index < h3t4.texture_count ? h3t4.textures[index].curve : 0;
+
+	if (getenv("HALO_H3_CURVES") && !atoi(getenv("HALO_H3_CURVES")))
+		return 0.0f;
+	return curve == 3 || curve == 5 ? 1.0f : 0.0f;
+}
+
+/* (its mips' averaging: 0 as light about gamma 2, 1 as stored, 2 as light through sRGB) */
+H3_ALIGN static int h3t4_mip_curve(struct h3t4_texture const *t)
+{
+	return t->normal || t->curve == 3 ? 1 : t->curve == 5 ? 2 : 0;
+}
+
+/* ---------- GL textures from the disc's blocks (H3): the top level as stored, the mips made here */
+
+/* a block of 16 texels (RGBA) of an image, its edge texels repeated past its sides */
+H3_ALIGN static void h3t4_block_texels(unsigned char const *rgba, long w, long h, long bx, long by, unsigned char texels[16][4])
+{
+	int i;
+
+	for (i = 0; i < 16; i++)
+	{
+		long x = bx * 4 + (i & 3), y = by * 4 + (i >> 2);
+
+		x = x < w ? x : w - 1;
+		y = y < h ? y : h - 1;
+		memcpy(texels[i], rgba + 4 * (y * w + x), 4);
+	}
+}
+
+/* one channel of 16 texels as a BC4 block (the DXT5 alpha encoder's) */
+H3_ALIGN static void h3t4_bc4_encode(unsigned char const texels[16][4], int channel, unsigned char out[8])
+{
+	unsigned char t[16][4], both[16];
+	int i;
+
+	for (i = 0; i < 16; i++)
+	{
+		t[i][0] = t[i][1] = t[i][2] = 0;
+		t[i][3] = texels[i][channel];
+	}
+	{
+		unsigned char block[16];
+
+		block_encode((unsigned char const (*)[4])t, block, TRUE);
+		memcpy(out, block, 8);
+	}
+	(void)both;
+}
+
+/* a DXT1 block keeping its 1-bit alpha: a block with a texel under half alpha drawn three-colour (c0 <= c1: 0, 1, their
+middle, transparent) */
+H3_ALIGN static void h3t4_bc1a_encode(unsigned char const texels[16][4], unsigned char out[8])
+{
+	unsigned char lo[3] = { 255, 255, 255 }, hi[3] = { 0, 0, 0 };
+	unsigned long c0, c1, bits = 0;
+	float palette[3][3];
+	boolean any = FALSE;
+	int i, k;
+
+	for (i = 0; i < 16; i++)
+		any |= texels[i][3] < 128;
+	if (!any)
+	{
+		block_encode(texels, out, FALSE);
+		return;
+	}
+	for (i = 0; i < 16; i++)
+	{
+		if (texels[i][3] < 128)
+			continue;
+		for (k = 0; k < 3; k++)
+		{
+			lo[k] = texels[i][k] < lo[k] ? texels[i][k] : lo[k];
+			hi[k] = texels[i][k] > hi[k] ? texels[i][k] : hi[k];
+		}
+	}
+	if (lo[0] > hi[0])
+		memset(lo, 0, 3), memset(hi, 0, 3);
+	c0 = rgb565(lo);
+	c1 = rgb565(hi);
+	if (c0 > c1)
+	{
+		unsigned long t = c0;
+
+		c0 = c1;
+		c1 = t;
+	}
+	for (k = 0; k < 3; k++)
+	{
+		float e0 = k == 0 ? ((c0 >> 11) & 31) * 255.0f / 31.0f : k == 1 ? ((c0 >> 5) & 63) * 255.0f / 63.0f : (c0 & 31) * 255.0f / 31.0f;
+		float e1 = k == 0 ? ((c1 >> 11) & 31) * 255.0f / 31.0f : k == 1 ? ((c1 >> 5) & 63) * 255.0f / 63.0f : (c1 & 31) * 255.0f / 31.0f;
+
+		palette[0][k] = e0;
+		palette[1][k] = e1;
+		palette[2][k] = 0.5f * (e0 + e1);
+	}
+	for (i = 0; i < 16; i++)
+	{
+		unsigned long choice = 3;
+
+		if (texels[i][3] >= 128)
+		{
+			float best = 1e30f;
+			int j;
+
+			for (j = 0; j < 3; j++)
+			{
+				float d = 0.0f;
+
+				for (k = 0; k < 3; k++)
+					d += (texels[i][k] - palette[j][k]) * (texels[i][k] - palette[j][k]);
+				if (d < best)
+					best = d, choice = (unsigned long)j;
+			}
+		}
+		bits |= choice << (2 * i);
+	}
+	write16(out, (long)c0);
+	write16(out + 2, (long)c1);
+	write32(out + 4, bits);
+}
+
+/* the block size of a GL format (0: not compressed) */
+H3_ALIGN static int h3t4_block_bytes(int format)
+{
+	switch (format % _h3t4_gl_srgb_offset)
+	{
+		case _h3t4_gl_bc1: case _h3t4_gl_bc1a: case _h3t4_gl_bc4:
+			return 8;
+		case _h3t4_gl_bc2: case _h3t4_gl_bc3: case _h3t4_gl_bc5:
+			return 16;
+	}
+	return 0;
+}
+
+/* an RGBA level encoded in a GL format: the caller frees it; NULL out of memory */
+H3_ALIGN static unsigned char *h3t4_level_encode(unsigned char const *rgba, long w, long h, int format, int swizzle, unsigned long *size)
+{
+	int base = format % _h3t4_gl_srgb_offset, block = h3t4_block_bytes(format);
+	long bw = (w + 3) / 4, bh = (h + 3) / 4, bx, by;
+	unsigned char *out;
+
+	if (!block)
+	{
+		long n = w * h, i;
+		int channels = base == _h3t4_gl_rg8 ? 2 : 4;
+
+		*size = (unsigned long)(n * channels);
+		out = malloc(*size + 1);
+		for (i = 0; out && i < n; i++)
+			memcpy(out + channels * i, rgba + 4 * i, (size_t)channels);
+		return out;
+	}
+	*size = (unsigned long)(bw * bh * block);
+	out = malloc(*size + 1);
+	for (by = 0; out && by < bh; by++)
+	{
+		for (bx = 0; bx < bw; bx++)
+		{
+			unsigned char texels[16][4], *o = out + block * (by * bw + bx);
+			int i;
+
+			h3t4_block_texels(rgba, w, h, bx, by, texels);
+			switch (base)
+			{
+				case _h3t4_gl_bc1:
+					block_encode((unsigned char const (*)[4])texels, o, FALSE);
+					break;
+				case _h3t4_gl_bc1a:
+					h3t4_bc1a_encode((unsigned char const (*)[4])texels, o);
+					break;
+				case _h3t4_gl_bc2:
+					for (i = 0; i < 8; i++)
+						o[i] = (unsigned char)((texels[2 * i][3] + 8) / 17 | ((texels[2 * i + 1][3] + 8) / 17) << 4);
+					block_encode((unsigned char const (*)[4])texels, o + 8, FALSE);
+					break;
+				case _h3t4_gl_bc3:
+					block_encode((unsigned char const (*)[4])texels, o, TRUE);
+					break;
+				case _h3t4_gl_bc4:
+					/* (the channel the GPU reads as red: the alpha for an alpha map, else the grey) */
+					h3t4_bc4_encode((unsigned char const (*)[4])texels, swizzle == 3 ? 3 : 0, o);
+					break;
+				case _h3t4_gl_bc5:
+					h3t4_bc4_encode((unsigned char const (*)[4])texels, 0, o);
+					h3t4_bc4_encode((unsigned char const (*)[4])texels, swizzle == 1 ? 3 : 1, o + 8);
+					break;
+			}
+		}
+	}
+	return out;
+}
+
+/* curve 0 about gamma 2 (averaged as light: squared), 1 linear, 2 sRGB */
+H3_ALIGN static float h3t4_to_light(unsigned char v, int curve)
+{
+	float f = v / 255.0f;
+
+	return curve == 1 ? f : curve == 2 ? (f <= 0.04045f ? f / 12.92f : powf((f + 0.055f) / 1.055f, 2.4f)) : f * f;
+}
+
+H3_ALIGN static unsigned char h3t4_from_light(float l, int curve)
+{
+	float f = curve == 1 ? l : curve == 2 ? (l <= 0.0031308f ? l * 12.92f : 1.055f * powf(l, 1.0f / 2.4f) - 0.055f) : sqrtf(l);
+
+	f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+	return (unsigned char)(f * 255.0f + 0.5f);
+}
+
+/* the next mip of an RGBA level (2 x 2 boxes, the edge repeated on an odd side): colour channels averaged as light
+through curve (RT-9: mips in linear light for gamma maps), alpha and normals (curve 1) as stored */
+H3_ALIGN static unsigned char *h3t4_mip_next(unsigned char const *rgba, long w, long h, long *nw, long *nh, int curve)
+{
+	long x, y, ow = w > 1 ? w / 2 : 1, oh = h > 1 ? h / 2 : 1;
+	unsigned char *out = malloc((size_t)(ow * oh * 4));
+
+	*nw = ow;
+	*nh = oh;
+	for (y = 0; out && y < oh; y++)
+	{
+		for (x = 0; x < ow; x++)
+		{
+			long x0 = w > 1 ? 2 * x : x, x1 = w > 1 ? (2 * x + 1 < w ? 2 * x + 1 : w - 1) : x;
+			long y0 = h > 1 ? 2 * y : y, y1 = h > 1 ? (2 * y + 1 < h ? 2 * y + 1 : h - 1) : y;
+			unsigned char const *t[4] = { rgba + 4 * (y0 * w + x0), rgba + 4 * (y0 * w + x1), rgba + 4 * (y1 * w + x0), rgba + 4 * (y1 * w + x1) };
+			int k;
+
+			for (k = 0; k < 4; k++)
+			{
+				if (k == 3 || curve == 1)
+					out[4 * (y * ow + x) + k] = (unsigned char)((t[0][k] + t[1][k] + t[2][k] + t[3][k] + 2) / 4);
+				else
+					out[4 * (y * ow + x) + k] = h3t4_from_light(0.25f * (h3t4_to_light(t[0][k], curve) + h3t4_to_light(t[1][k], curve) +
+						h3t4_to_light(t[2][k], curve) + h3t4_to_light(t[3][k], curve)), curve);
+			}
+		}
+	}
+	return out;
+}
+
+/* a GL texture made from an RGBA top level (decoded or made) and, where given, the top level's own blocks (stored,
+the disc's: used as they are when the top level is kept). first: the first level kept (the budget's). Levels encoded
+in format; FALSE: GL refused it or no memory */
+H3_ALIGN static boolean h3t4_make(int id, unsigned char const *rgba, long w, long h, int format, int swizzle, int curve,
+	unsigned char const *stored, unsigned long stored_size, int first, unsigned long *bytes_out)
+{
+	struct h3t4_gl_upload upload;
+	unsigned char *levels[H3T4_GL_LEVELS];
+	unsigned char *mip = NULL;
+	unsigned char const *at = rgba;
+	long lw = w, lh = h;
+	int level = 0, n = 0, i;
+	boolean ok;
+
+	memset(&upload, 0, sizeof(upload));
+	memset(levels, 0, sizeof(levels));
+	upload.format = format;
+	upload.swizzle = swizzle;
+	*bytes_out = 0;
+	for (;;)
+	{
+		if (level >= first && n < H3T4_GL_LEVELS)
+		{
+			unsigned long size = 0;
+
+			if (level == 0 && stored)
+			{
+				upload.levels[n].data = stored;
+				size = stored_size;
+			}
+			else
+			{
+				levels[n] = h3t4_level_encode(at, lw, lh, format, swizzle, &size);
+				if (!levels[n])
+					break;
+				upload.levels[n].data = levels[n];
+			}
+			upload.levels[n].size = size;
+			upload.levels[n].width = (int)lw;
+			upload.levels[n].height = (int)lh;
+			*bytes_out += size;
+			n++;
+		}
+		if ((lw == 1 && lh == 1) || n >= H3T4_GL_LEVELS)
+			break;
+		{
+			long nw, nh;
+			unsigned char *next = h3t4_mip_next(at, lw, lh, &nw, &nh, curve);
+
+			free(mip);
+			mip = next;
+			if (!next)
+				break;
+			at = next;
+			lw = nw;
+			lh = nh;
+			level++;
+		}
+	}
+	free(mip);
+	upload.level_count = n;
+	ok = n > 0 && halo_h3t4_texture_make && halo_h3t4_texture_make(id, h3t4.generation, &upload) != 0;
+	for (i = 0; i < n; i++)
+		free(levels[i]);
+	return ok;
+}
+
+/* the GL format, swizzle and the stored blocks' use of a store texture's disc format */
+H3_ALIGN static int h3t4_format_of(struct h3t4_texture const *t, int *swizzle, boolean *native)
+{
+	int srgb = !t->normal && t->curve == 5 ? _h3t4_gl_srgb_offset : 0;
+
+	*swizzle = 0;
+	*native = TRUE;
+	switch (t->format)
+	{
+		case 14: return _h3t4_gl_bc1a + srgb;
+		case 15: return _h3t4_gl_bc2 + srgb;
+		case 16: return _h3t4_gl_bc3 + srgb;
+		case 31: case 38: *swizzle = 2; return _h3t4_gl_bc4;
+		case 37: *swizzle = 3; return _h3t4_gl_bc4;
+		case 33: return _h3t4_gl_bc5;
+		case 39: *swizzle = 1; return _h3t4_gl_bc5;
+	}
+	/* (CTX1: expanded, RG8; the rest decoded, RGBA8) */
+	*native = FALSE;
+	if (t->normal)
+		return _h3t4_gl_rg8;
+	return _h3t4_gl_rgba8 + srgb;
+}
+
+/* (H3) the first level a texture keeps under the budget: its top level dropped until it fits, at least 64 a side */
+H3_ALIGN static int h3t4_budget_first(long w, long h, unsigned long bytes)
+{
+	int first = 0;
+
+	while (h3t4.budget && h3t4.gl_bytes + bytes > h3t4.budget && w > 64 && h > 64)
+	{
+		w /= 2;
+		h /= 2;
+		bytes /= 4;
+		first++;
+	}
+	return first;
+}
+
+/* a store texture bound at extra slot slot: made the first time. FALSE: not drawable (B.2's draw then) */
 H3_ALIGN static boolean h3t4_bind(int slot, long index, unsigned char sampler)
 {
 	struct h3t4_texture *t;
-	unsigned char *rgba = NULL, *pixels = NULL;
-	boolean ok;
+	unsigned char *rgba = NULL;
+	int format, swizzle, first;
+	boolean native, ok;
+	unsigned long bytes = 0;
 
 	if (index < 0 || index >= h3t4.texture_count || !halo_h3t4_texture_bind)
 		return FALSE;
@@ -619,7 +1116,7 @@ H3_ALIGN static boolean h3t4_bind(int slot, long index, unsigned char sampler)
 	if (t->failed)
 		return FALSE;
 	if (t->resident)
-		return halo_h3t4_texture_bind(slot, (int)index, h3t4.generation, t->width, t->height, t->normal ? 2 : 4, NULL, sampler) != 0;
+		return halo_h3t4_texture_bind(slot, (int)index, h3t4.generation, sampler) != 0;
 	pthread_mutex_lock(&h3t4.lock);
 	if (!t->raw || !t->width || !t->height)
 	{
@@ -630,53 +1127,63 @@ H3_ALIGN static boolean h3t4_bind(int slot, long index, unsigned char sampler)
 	if (!rgba || !image_decode(t->format, t->width, t->height, t->raw, t->raw_size, rgba))
 	{
 		free(rgba);
-		t->failed = TRUE;
 		pthread_mutex_unlock(&h3t4.lock);
+		/* (no memory now: tried again at the next draw, a few times) */
+		if (++t->tries >= 4)
+			t->failed = TRUE;
 		platform_log("h3 tex4: texture %ld (format %d, %ux%u) could not be decoded", index, (int)t->format, t->width, t->height);
 		return FALSE;
 	}
-	pixels = rgba;
-	if (t->normal)
+	/* (L2: DXT3a / DXT5a alpha maps read rgb 0) */
+	if (t->format == 35 || t->format == 37)
 	{
-		/* (two channels: x, y) */
 		unsigned long n = (unsigned long)t->width * t->height, i;
 
 		for (i = 0; i < n; i++)
-		{
-			rgba[2 * i] = rgba[4 * i];
-			rgba[2 * i + 1] = rgba[4 * i + 1];
-		}
+			rgba[4 * i] = rgba[4 * i + 1] = rgba[4 * i + 2] = 0;
 	}
-	ok = halo_h3t4_texture_bind(slot, (int)index, h3t4.generation, t->width, t->height, t->normal ? 2 : 4, pixels, sampler) != 0;
+	format = h3t4_format_of(t, &swizzle, &native);
+	{
+		unsigned long whole = h3t4_block_bytes(format) ? (unsigned long)(((t->width + 3) / 4) * ((t->height + 3) / 4) * h3t4_block_bytes(format)) :
+			(unsigned long)t->width * t->height * (format % _h3t4_gl_srgb_offset == _h3t4_gl_rg8 ? 2 : 4);
+
+		first = h3t4_budget_first(t->width, t->height, whole * 4 / 3) + t->tries;
+	}
+	ok = h3t4_make((int)index, rgba, t->width, t->height, format, swizzle, h3t4_mip_curve(t), native ? t->raw : NULL,
+		t->raw_size, first, &bytes);
+	if (ok)
+		ok = halo_h3t4_texture_bind(slot, (int)index, h3t4.generation, sampler) != 0;
 	if (ok)
 	{
 		t->resident = TRUE;
+		t->gl_bytes = bytes;
+		h3t4.gl_bytes += bytes;
 		h3t4.decoded++;
-		h3t4.decoded_bytes += (unsigned long long)t->width * t->height * (t->normal ? 2 : 4);
+		h3t4.decoded_bytes += bytes;
 		free(t->raw);
 		t->raw = NULL;
 	}
+	else if (++t->tries >= 4)
+	{
+		/* (GL refused it, smaller each time: its bytes kept until then; now B.2's draw) */
+		t->failed = TRUE;
+		free(t->raw);
+		t->raw = NULL;
+		platform_log("h3 tex4: texture %ld (%ux%u format %d) refused by GL %d times: drawn as before", index, t->width, t->height, (int)t->format,
+			t->tries);
+	}
 	pthread_mutex_unlock(&h3t4.lock);
 	free(rgba);
-	if (getenv("HALO_H3_TEX4_LOG") && ok && (h3t4.decoded & 31) == 1 && halo_h3t4_texture_stats)
+	if (getenv("HALO_H3_TEX4_LOG") && ok && ((h3t4.decoded & 31) == 1 || first) && halo_h3t4_texture_stats)
 	{
 		long count = 0;
-		unsigned long long bytes = 0;
+		unsigned long long gl = 0;
 
-		halo_h3t4_texture_stats(&count, &bytes);
-		platform_log("h3 tex4: %ld textures made, %llu MB (mips included)", count, bytes >> 20);
+		halo_h3t4_texture_stats(&count, &gl);
+		platform_log("h3 tex4: %ld textures made, %llu MB in GL (budget %llu MB; the store's %llu MB); address space %ld MB%s", count, gl >> 20,
+			h3t4.budget >> 20, h3t4.gl_bytes >> 20, h3t4_vm_mb(), first ? " - this one without its top levels" : "");
 	}
 	return ok;
-}
-
-/* (the curve code a slot's map is read through: 0 about gamma 2 (xRGB, gamma 2, unknown), 1 linear, 2 sRGB) */
-H3_ALIGN static float h3t4_curve(long index)
-{
-	unsigned char curve = index >= 0 && index < h3t4.texture_count ? h3t4.textures[index].curve : 0;
-
-	if (getenv("HALO_H3_CURVES") && !atoi(getenv("HALO_H3_CURVES")))
-		return 0.0f;
-	return curve == 3 ? 1.0f : curve == 5 ? 2.0f : 0.0f;
 }
 
 extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
@@ -711,7 +1218,8 @@ detail multiplier; 2 the base scale the vertices carry (x y), the bump scale the
 	"}\n" \
 	"vec4 weights(vec4 b)\n" \
 	"{\n" \
-	"	vec4 present = vec4(has(1), has(5), has(9), has(13));\n" \
+	"	int layers = int(h2u[1].y + 0.5);\n" \
+	"	vec4 present = vec4((layers & 1) != 0 ? 1.0 : 0.0, (layers & 2) != 0 ? 1.0 : 0.0, (layers & 4) != 0 ? 1.0 : 0.0, (layers & 8) != 0 ? 1.0 : 0.0);\n" \
 	"	vec4 w = b * present;\n" \
 	"	float sum = w.x + w.y + w.z + w.w;\n" \
 	"	if (sum <= 0.0001) return present.x > 0.5 ? vec4(1.0, 0.0, 0.0, 0.0) : present.y > 0.5 ? vec4(0.0, 1.0, 0.0, 0.0) :\n" \
@@ -719,6 +1227,9 @@ detail multiplier; 2 the base scale the vertices carry (x y), the bump scale the
 	"	return w / sum;\n" \
 	"}\n"
 
+/* (two_detail: base x detail x detail 2 x 4.59479 twice - INFERRED, not in the spec; B.2's reading too. Kept after the
+audit's L-note because the referee agrees: The Storm's ground at sto-p0-y99 (two_detail materials) is +0.16 stop with
+it and -1.0 stop without - work/rfix4/notes.md) */
 /* the texture pass: terrain units tex4 blend, tex5..tex12 the layers' base and detail (2 a layer); plain tex4 base,
 tex5 detail, tex6 detail 2 */
 static char const h3t4_texture_source[] =
@@ -728,7 +1239,7 @@ static char const h3t4_texture_source[] =
 	"	vec4 bt = texture(b, xf(1 + 4 * i, uv));\n"
 	"	vec4 dt = has(2 + 4 * i) > 0.5 ? texture(d, xf(2 + 4 * i, uv)) : vec4(1.0);\n"
 	"	a = bt.a * dt.a;\n"
-	"	return lin(bt.rgb, 1 + 4 * i) * (has(2 + 4 * i) > 0.5 ? lin(dt.rgb, 2 + 4 * i) : vec3(1.0));\n"
+	"	return lin(bt.rgb, 1 + 4 * i) * (has(2 + 4 * i) > 0.5 ? lin(dt.rgb, 2 + 4 * i) : vec3(has(2 + 4 * i) > 0.1 ? 1.0 / h2u[1].w : 1.0));\n"
 	"}\n"
 	"void main()\n"
 	"{\n"
@@ -752,9 +1263,9 @@ static char const h3t4_texture_source[] =
 	"		vec4 bt = texture(tex4, xf(0, uv));\n"
 	"		vec4 dt = has(1) > 0.5 ? texture(tex5, xf(1, uv)) : vec4(1.0);\n"
 	"		vec4 d2 = has(2) > 0.5 ? texture(tex6, xf(2, uv)) : vec4(1.0);\n"
-	"		detail = (has(1) > 0.5 ? lin(dt.rgb, 1) : vec3(1.0)) * (has(2) > 0.5 ? lin(d2.rgb, 2) * h2u[1].w : vec3(1.0));\n"
+	"		detail = (has(1) > 0.5 ? lin(dt.rgb, 1) : vec3(has(1) > 0.1 ? 1.0 / h2u[1].w : 1.0)) * (has(2) > 0.5 ? lin(d2.rgb, 2) * h2u[1].w : vec3(1.0));\n"
 	"		albedo = lin(bt.rgb, 0) * detail;\n"
-	"		alpha = bt.a * dt.a * d2.a;\n"
+	"		alpha = h2u[33].z > 0.5 ? bt.a * dt.a * d2.a * h2u[33].w : 1.0;\n"
 	"		if (h2u[1].z > 4.5 && h2u[1].z < 5.5) { fragment_color = vec4(sqrt(lin(bt.rgb, 0)), 1.0); return; }\n"
 	"		if (h2u[1].z > 5.5 && h2u[1].z < 6.5) { fragment_color = vec4(sqrt(clamp(lin(dt.rgb, 1) * h2u[1].w * 0.5, 0.0, 1.0)), 1.0); return; }\n"
 	"		if (h2u[1].z > 6.5 && h2u[1].z < 7.5) { fragment_color = vec4(sqrt(h2u[3].rgb), 1.0); return; }\n"
@@ -784,7 +1295,7 @@ static char const h3t4_lightmap_source[] =
 	"}\n"
 	"void main()\n"
 	"{\n"
-	"	vec2 uv = xT0.xy / h2u[2].zw;\n"
+	"	vec2 uv = xT0.xy / (h2u[2].zw * h2u[2].xy);\n"
 	"	vec3 n;\n"
 	"	if (h2u[1].x > 1.5)\n"
 	"	{\n"
@@ -827,9 +1338,13 @@ H3_ALIGN static boolean h3t4_prepare(struct h3t4_record const *r, int const *slo
 			continue;
 		if (!h3t4_bind(unit, r->texture[s], r->sampler[s]))
 		{
-			/* (a terrain layer's map not drawable: drawn as missing, the layer kept for its weight) */
-			if (r->kind == _h3t4_terrain && s != 0)
+			/* (a terrain layer's map, or a detail map, not drawable: a detail as the default detail would be (L4: flag 0.25 -
+			1 / 4.59479); a base drawn missing, the layer kept for its weight) */
+			if ((r->kind == _h3t4_terrain && s != 0) || (r->kind == _h3t4_plain && s >= 1 && s <= 2))
+			{
+				u[26 + s / 4][s % 4] = 0.25f;
 				continue;
+			}
 			halo_custom_fragment_extra(-1, 0, 0);
 			return FALSE;
 		}
@@ -859,6 +1374,8 @@ H3_ALIGN static boolean h3t4_prepare(struct h3t4_record const *r, int const *slo
 		u[32][0] = alpha_one ? 1.0f : 0.0f;
 		u[32][1] = add_detail ? 1.0f : 0.0f;
 	}
+	u[32][2] = r->mask_from_diffuse ? 1.0f : 0.0f;
+	u[32][3] = r->albedo_alpha;
 	u[1][0] = r->base_scale[0];
 	u[1][1] = r->base_scale[1];
 	u[1][2] = u[1][3] = 1.0f;
@@ -898,6 +1415,9 @@ boolean h3_tex4_texture_pass(void const *shader_environment, int normal_mode, fl
 	static int const plain_slots[3] = { 0, 1, 2 };
 
 	h3t4.pass_on = FALSE;
+	if (!h3t4_halo3())
+		return FALSE;
+	h3t4_render_tick();
 	if (!normal_mode || !halo_custom_fragment_program || !halo_custom_fragment_extra || !(r = h3t4_record_of(shader_environment)))
 		return FALSE;
 	if (!h3t4_prepare(r, r->kind == _h3t4_terrain ? terrain_slots : plain_slots, r->kind == _h3t4_terrain ? 9 : 3, time))
@@ -920,6 +1440,9 @@ boolean h3_tex4_lightmap_pass(void const *shader_environment, unsigned long mate
 	static int relief_on = -1;
 
 	h3t4.pass_on = FALSE;
+	if (!h3t4_halo3())
+		return FALSE;
+	h3t4_render_tick();
 	if (relief_on < 0)
 		relief_on = h3t4_switch("HALO_H3_TEX4_RELIEF", TRUE);
 	if (!relief_on || !lightmap_ok || !halo_custom_fragment_program || !halo_custom_fragment_extra || !(r = h3t4_record_of(shader_environment)) ||
@@ -946,23 +1469,80 @@ boolean h3_tex4_lightmap_pass(void const *shader_environment, unsigned long mate
 	return TRUE;
 }
 
-void (*halo_h3t4_stage_set)(int stage, void const *texture, int id, unsigned long generation, int width, int height,
-	const unsigned char *pixels) = NULL;
+/* (the render thread, each hook) the GL side of what the make threads let go: an old level's textures (M4), a
+replaced substitute's */
+H3_ALIGN static void h3t4_render_tick(void)
+{
+	long i;
+
+	if (h3t4.release_pending && halo_h3t4_release)
+	{
+		halo_h3t4_release(h3t4.release_pending);
+		h3t4.release_pending = 0;
+	}
+	if (!h3t4.substitutes || !halo_h3t4_release_id)
+		return;
+	for (i = 0; i < h3t4.substitute_count; i++)
+	{
+		if (h3t4.substitutes[i].index == -2)
+		{
+			halo_h3t4_release_id((int)(H3T4_MAXIMUM_TEXTURES - H3T4_SUBSTITUTE_IDS + i));
+			h3t4.substitutes[i].index = -3;
+			h3t4.substitutes[i].resident = FALSE;
+		}
+	}
+}
+
+/* (M5) a Halo 3 level: the hooks do nothing else; a Halo 2 level loaded after one has the substitutes let go */
+H3_ALIGN static boolean h3t4_halo3(void)
+{
+	boolean halo3_mode_active(void);
+
+	if (halo3_mode_active())
+		return TRUE;
+	if (h3t4.substitute_count && h3t4.lock_made)
+	{
+		long i;
+
+		pthread_mutex_lock(&h3t4.lock);
+		for (i = 0; h3t4.substitutes && i < h3t4.substitute_count; i++)
+		{
+			free(h3t4.substitutes[i].raw);
+			h3t4.substitutes[i].raw = NULL;
+		}
+		h3t4.substitute_count = 0;
+		h3t4.texture_count = 0;
+		h3t4.record_count = 0;
+		h3t4.generation++;
+		pthread_mutex_unlock(&h3t4.lock);
+		if (halo_h3t4_release)
+			halo_h3t4_release(0);
+	}
+	return FALSE;
+}
 
 /* (rasterizer_xbox.c rasterizer_set_texture_bitmap_data, HALO3_HOOK_TEX4_STAGE: a bitmap set at a stage) its
-substitute drawn there, made the first time it is */
-void h3_tex4_stage(short stage, long tag_index, short width, short height, void const *texture)
+substitute drawn there, made the first time it is: its texels made as the make makes them, at the disc's size, encoded
+BC1 (opaque) or BC3 (HALO_H3_TEX4_SUBSTITUTE_RGBA=1: 8-bit) with mips, under the budget */
+void h3_tex4_stage(short stage, long tag_index, short width, short height, long pixels_offset, void const *texture)
 {
 	struct h3t4_substitute *u = NULL;
 	long i;
 	static long last = -1;
+	int id;
 
-	if (!halo_h3t4_stage_set || !texture || !h3t4.substitutes || !h3t4.substitute_count || tag_index == NONE)
+	if (!halo_h3t4_stage_set || !h3t4_halo3())
+		return;
+	h3t4_render_tick();
+	/* (L6: every way out not drawing a substitute leaves the stage's own texture) */
+	halo_h3t4_stage_set(stage, NULL, -1, 0);
+	/* (M3: a material drawn by its record samples its own textures, not the stages') */
+	if (!texture || !h3t4.substitutes || !h3t4.substitute_count || tag_index == NONE || h3t4.in_record_draw)
 		return;
 	/* (the last one found first: a model's parts set the same maps again and again) */
 	/* (a part made in play may give a tag index another part's bitmap had: the made sides must be the tag's too) */
 #define H3T4_SUBSTITUTE_IS(v) ((v)->datum == (unsigned long)tag_index && (v)->record.made_width == (unsigned short)width && \
-	(v)->record.made_height == (unsigned short)height)
+	(v)->record.made_height == (unsigned short)height && (v)->file_offset == (unsigned long)pixels_offset)
 	if (last >= 0 && last < h3t4.substitute_count && H3T4_SUBSTITUTE_IS(&h3t4.substitutes[last]))
 		u = &h3t4.substitutes[last];
 	for (i = h3t4.substitute_count - 1; !u && i >= 0; i--)
@@ -974,64 +1554,101 @@ void h3_tex4_stage(short stage, long tag_index, short width, short height, void 
 		}
 	}
 	if (!u || u->failed)
-	{
-		halo_h3t4_stage_set(stage, NULL, -1, 0, 0, 0, NULL);
 		return;
-	}
+	id = (int)(H3T4_MAXIMUM_TEXTURES - H3T4_SUBSTITUTE_IDS + (u - h3t4.substitutes));
 	if (!u->resident)
 	{
-		struct bitmap copy = u->record;
-		unsigned char *source = u->raw ? malloc(u->raw_size + 16) : NULL;
-		unsigned char *made = NULL;
-		unsigned long got = 0;
-		boolean ok;
+		struct bitmap copy;
+		unsigned char *source, *made = NULL, *rgba;
+		unsigned long got = 0, bytes = 0;
+		long w, h, n, k;
+		int format, first;
+		boolean opaque = TRUE, ok;
+		static int rgba_wanted = -1;
 
+		if (rgba_wanted < 0)
+			rgba_wanted = h3t4_switch("HALO_H3_TEX4_SUBSTITUTE_RGBA", FALSE);
+		/* (M6: its bytes copied under the lock - the make thread lets them go under it) */
+		pthread_mutex_lock(&h3t4.lock);
+		source = u->raw ? malloc(u->raw_size + 16) : NULL;
+		if (source)
+			memcpy(source, u->raw, u->raw_size);
+		copy = u->record;
+		pthread_mutex_unlock(&h3t4.lock);
 		if (!source)
 		{
-			u->failed = TRUE;
+			if (++u->tries >= 4)
+				u->failed = TRUE;
 			return;
 		}
-		memcpy(source, u->raw, u->raw_size);
 		copy.convert = TRUE;
 		copy.made_width = copy.width;
 		copy.made_height = copy.height;
-		pthread_mutex_lock(&h3t4.lock);
 		h3t4_captured = NULL;
 		h3t4_capturing = TRUE;
 		(void)bitmap_made(&copy, u->scaled ? &u->scale_mean : NULL, FALSE, source, &got, &made);
 		h3t4_capturing = FALSE;
-		pthread_mutex_unlock(&h3t4.lock);
 		free(made);
 		free(source);
-		if (!h3t4_captured)
+		rgba = h3t4_captured;
+		h3t4_captured = NULL;
+		if (!rgba)
 		{
-			u->failed = TRUE;
+			if (++u->tries >= 4)
+				u->failed = TRUE;
 			platform_log("h3 tex4: substitute %s could not be made", u->record.path);
 			return;
 		}
 		/* (the sides the texels were made at: the made ones, whatever the record said) */
-		u->width = (unsigned short)h3t4_captured_width;
-		u->height = (unsigned short)h3t4_captured_height;
-		if (getenv("HALO_H3_TEX4_LOG"))
-			platform_log("h3 tex4: substitute %s made %ux%u (record %ux%u)", u->record.path, u->width, u->height, u->record.width,
-				u->record.height);
-		halo_h3t4_stage_set(stage, texture, (int)(H3T4_MAXIMUM_TEXTURES - H3T4_SUBSTITUTE_IDS + (u - h3t4.substitutes)), h3t4.generation,
-			u->width, u->height, h3t4_captured);
-		ok = TRUE;
-		free(h3t4_captured);
-		h3t4_captured = NULL;
-		u->resident = ok;
+		w = (long)h3t4_captured_width;
+		h = (long)h3t4_captured_height;
+		n = w * h;
+		for (k = 0; k < n && opaque; k++)
+			opaque = rgba[4 * k + 3] == 255;
+		format = rgba_wanted ? _h3t4_gl_rgba8 : opaque ? _h3t4_gl_bc1 : _h3t4_gl_bc3;
+		first = h3t4_budget_first(w, h, (unsigned long)(rgba_wanted ? n * 4 : opaque ? n / 2 : n) * 4 / 3) + u->tries;
+		/* (mips as the make's DXT mips were: of the made colours) */
+		ok = h3t4_make(id, rgba, w, h, format, 0, 1, NULL, 0, first, &bytes);
+		free(rgba);
+		if (!ok)
+		{
+			if (++u->tries >= 4)
+			{
+				u->failed = TRUE;
+				pthread_mutex_lock(&h3t4.lock);
+				free(u->raw);
+				u->raw = NULL;
+				pthread_mutex_unlock(&h3t4.lock);
+				platform_log("h3 tex4: substitute %s refused by GL: drawn as before", u->record.path);
+			}
+			return;
+		}
+		u->width = (unsigned short)w;
+		u->height = (unsigned short)h;
+		u->gl_bytes = bytes;
+		h3t4.gl_bytes += bytes;
+		u->resident = TRUE;
+		pthread_mutex_lock(&h3t4.lock);
 		free(u->raw);
 		u->raw = NULL;
-		return;
+		pthread_mutex_unlock(&h3t4.lock);
+		if (getenv("HALO_H3_TEX4_LOG"))
+			platform_log("h3 tex4: substitute %s made %ldx%ld format %d from level %d, %lu KB; %llu MB in GL; address space %ld MB", u->record.path,
+				w, h, format, first, bytes >> 10, h3t4.gl_bytes >> 20, h3t4_vm_mb());
 	}
-	halo_h3t4_stage_set(stage, texture, (int)(H3T4_MAXIMUM_TEXTURES - H3T4_SUBSTITUTE_IDS + (u - h3t4.substitutes)), h3t4.generation,
-		u->width, u->height, NULL);
+	halo_h3t4_stage_set(stage, texture, id, h3t4.generation);
+}
+
+/* (the environment draws' start: HALO3_HOOK_TEX4_DRAW_BEGIN) whether this draw's material has a record (M3) */
+void h3_tex4_draw_begin(void const *shader_environment)
+{
+	h3t4.in_record_draw = h3t4.records && h3t4_record_of(shader_environment) != NULL;
 }
 
 /* (after the draw) the translated programs again */
 void h3_tex4_pass_end(void)
 {
+	h3t4.in_record_draw = FALSE;
 	if (!h3t4.pass_on)
 		return;
 	h3t4.pass_on = FALSE;

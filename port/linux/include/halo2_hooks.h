@@ -169,11 +169,13 @@ after the draw gives the translated programs back */
 	h3_tex4_lightmap_pass((shader_environment), (material_color), (bump_scale), (self_illumination_map), (lightmap_ok), \
 	global_frame_parameters.game_time_sec); }
 #define HALO3_HOOK_TEX4_END() { extern void h3_tex4_pass_end(void); h3_tex4_pass_end(); }
+#define HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment) \
+	{ extern void h3_tex4_draw_begin(void const *); h3_tex4_draw_begin(shader_environment); }
 /* (rfix4, rasterizer_xbox.c rasterizer_set_texture_bitmap_data) a Halo 3 level's bitmap set at a stage drawn from its
 texels at the size the disc stores (h3_tex4.inc's substitutes) */
 #define HALO3_HOOK_TEX4_STAGE(stage, bitmap, texture) \
-	{ extern void h3_tex4_stage(short, long, short, short, void const *); \
-	h3_tex4_stage((stage), (bitmap)->tag_index, (bitmap)->width, (bitmap)->height, (texture)); }
+	{ extern void h3_tex4_stage(short, long, short, short, long, void const *); \
+	h3_tex4_stage((stage), (bitmap)->tag_index, (bitmap)->width, (bitmap)->height, (bitmap)->pixels_offset, (texture)); }
 
 /* (structure_render.c, after the environment's texture pass) a Halo 3
 level's self-illumination added, unlit and not times the base map, as Halo 3
@@ -490,6 +492,7 @@ void platform_log(const char *format, ...);
 #define HALO3_HOOK_TEX4_TEXTURE_PASS(shader_environment, normal_mode)
 #define HALO3_HOOK_TEX4_LIGHTMAP_PASS(shader_environment, material_color, bump_scale, self_illumination_map, lightmap_ok)
 #define HALO3_HOOK_TEX4_END()
+#define HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment)
 #define HALO3_HOOK_TEX4_STAGE(stage, bitmap, texture)
 #define HALO2_HOOK_MATERIAL_LIGHTMAP(shader_environment, pixel_shader, lightmap_ok)
 #define HALO2_HOOK_OBJECT_LIGHTMAP(color)

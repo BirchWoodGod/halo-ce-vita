@@ -747,7 +747,7 @@ void _rasterizer_environment_lightmap_draw(
 			348,
 			vertex_buffer);
 		shader_environment = (struct shader_environment_definition *)
-			shader_get_and_verify_type((struct shader *)shader, _shader_type_environment);
+			shader_get_and_verify_type((struct shader *)shader, _shader_type_environment); HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment)
 		rasterizer_set_vertex_shader_permutation(
 			16,
 			vertex_buffer->type,
@@ -1633,7 +1633,7 @@ void _rasterizer_environment_diffuse_texture_draw(
 			981,
 			shader);
 		shader_environment = (struct shader_environment_definition *)
-			shader_get_and_verify_type((struct shader *)shader, _shader_type_environment);
+			shader_get_and_verify_type((struct shader *)shader, _shader_type_environment); HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment)
 		match_assert(
 			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 			995,
