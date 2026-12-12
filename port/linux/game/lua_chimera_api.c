@@ -53,6 +53,7 @@ SPDX-License-Identifier: GPL-3.0-only
 #include "lua_internal.h"
 #include "lua_opensauce.h"
 #include "lua_twiddlings.h"
+#include "script_rcon.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -705,6 +706,15 @@ static int lua_execute_script(
 	word[length] = 0;
 	if (!word[0])
 		return 0;
+	/* (rcon <password> <command>: to the host's scripts, as Chimera's
+	scripts talk to a server's: script_rcon.c) */
+	if (!_stricmp(word, "rcon"))
+	{
+		if (!script_rcon_send(cursor + length))
+			lua_log_once("rcon none", "%s: execute_script: rcon: this game's host takes no rcon from scripts",
+				lua_script_from_state(state)->name);
+		return 0;
+	}
 	/* (the functions only execute_script may name, Halo PC's and on its maps
 	OpenSauce's, are found while it runs: lua_scripting.h) */
 	was_running = lua_execute_script_running;

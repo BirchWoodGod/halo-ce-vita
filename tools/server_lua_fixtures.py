@@ -317,7 +317,6 @@ SAPP_SOURCE = ROOT / "port" / "linux" / "game" / "lua_sapp.c"
 # what SAPP has that this server leaves out on purpose, each with why (a
 # name missing from the binding without a note here fails the checklist)
 CHECKLIST_NOTES = {
-    "powerup_interact": "not yet: logged once",
     "spawn_object_location": "not yet (no named locations): logged once",
     "$area": "SAPP's custom areas: none here",
     "$ename": "SAPP's cevent: none here",
@@ -339,8 +338,8 @@ def checklist(work):
     bound |= {f"read_{n}" for n in re.findall(r'\{ "(\w+)", _sapp_\w+ \}', source)}
     bound |= {f"write_{n}" for n in re.findall(r'\{ "(\w+)", _sapp_\w+ \}', source)}
     bound |= set(re.findall(r'lua_register\(state, "(\w+)"', source))
-    unsupported = set(re.findall(r'^\t\t"(\w+)", "(\w+)",', source, re.M)[0]) if re.search(
-        r'^\t\t"(\w+)", "(\w+)",', source, re.M) else set()
+    listed = re.search(r"char const \*const unsupported\[\] =\s*\{([^}]*)\}", source)
+    unsupported = set(re.findall(r'"(\w+)"', listed.group(1))) if listed else set()
     events = set(re.findall(r'"(EVENT_\w+)"', source))
     never = re.search(r"sapp_event_never_raised\[number_of_sapp_events\] =\s*\{([^}]*)\}", source)
     order = re.findall(r'"(EVENT_\w+)"', source[source.index("sapp_event_names[number_of_sapp_events]"):
@@ -366,7 +365,7 @@ def checklist(work):
             print(f"    MISSING: {name}")
         failures += len(missing)
 
-    report("functions", functions, bound | unsupported - {"powerup_interact", "spawn_object_location"})
+    report("functions", functions, bound | (unsupported - {"spawn_object_location"}))
     report("callbacks", callbacks, events, not_raised)
     report("variables", variables, answered)
     return failures

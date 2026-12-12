@@ -56,11 +56,24 @@ LUA_SAPP_COMMAND_* */
 boolean lua_sapp_command_event(char const *text, int environment, long player_number);
 int lua_sapp_command(char const *text, long player_number, char *output, long output_size);
 
+/* a player's rcon command (script_rcon.c: a Chupathingy player's over Delta
+Peer, a Custom Edition player's rcon request), by their machine: the
+scripts' EVENT_COMMAND (environment LUA_SAPP_FROM_RCON, with the password
+as given), then, if no script blocked it, SAPP's own commands for a player
+of a role, as from chat. Never the server's own commands. FALSE when no
+script or player took it */
+boolean lua_sapp_rcon(long machine_index, char const *password, char const *command);
+
 /* a player's chat line (their place in the player list, 0 up; scope 0
 everyone, 1 their team), before it is passed on: FALSE when a script blocked
 it, or it was a command (a line beginning with / or \), which nobody else
 sees */
 boolean lua_sapp_chat(long player_list_index, int scope, char const *text, int length);
+
+/* players.c: whether a script keeps this player (their handle) from
+picking anything up (block_all_objects) or, with vehicles, from entering a
+vehicle (block_all_vehicles) */
+boolean lua_sapp_player_blocked(long player_index, boolean vehicles);
 
 /* game_engine_player_killed: a player died (players by their handles; the
 killing object NONE for none); EVENT_KILL, _BETRAY, _SUICIDE, _DIE */
@@ -89,8 +102,11 @@ int lua_sapp_object_new(long *definition_index, long owner_player_index, long ow
 	((void)(text), (void)(environment), (void)(player_number), 1)
 #define lua_sapp_command(text, player_number, output, output_size) \
 	((void)(text), (void)(player_number), (void)(output), (void)(output_size), 0)
+#define lua_sapp_rcon(machine_index, password, command) \
+	((void)(machine_index), (void)(password), (void)(command), 0)
 #define lua_sapp_chat(player_list_index, scope, text, length) \
 	((void)(player_list_index), (void)(scope), (void)(text), (void)(length), 1)
+#define lua_sapp_player_blocked(player_index, vehicles) ((void)(player_index), (void)(vehicles), 0)
 #define lua_sapp_player_killed(killing_player_index, killing_object_index, dead_player_index, friendly_fire) \
 	((void)(killing_player_index), (void)(killing_object_index), (void)(dead_player_index), (void)(friendly_fire))
 #define lua_sapp_damage(object_index, definition_index, owner_player_index, owner_object_index, amount, material, \

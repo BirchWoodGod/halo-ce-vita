@@ -68,6 +68,10 @@ address; a server line in their chat (TRUE: sent); when their actions last
 changed (0: not yet, or not a Custom Edition player) */
 boolean server_ce_player(long machine_index, long controller_index, unsigned long *address);
 boolean server_ce_tell(long machine_index, long controller_index, char const *text);
+/* a line in a Custom Edition player's console, as their rcon's response
+(their Chimera scripts' "rcon message"; at most 80 characters of it): TRUE
+when the player is one (sent once their map loaded) */
+boolean server_ce_rcon(long machine_index, long controller_index, char const *text);
 unsigned long server_ce_input_time(long machine_index, long controller_index);
 /* a Custom Edition player's ping (milliseconds, their client's round trip):
 NONE when the player isn't one, or none is known yet */

@@ -757,6 +757,12 @@ int delta_peer_protocol(void)
 		/* (verified names: profile_names.c shows only these) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_identity;
 #endif
+#ifdef HALO_LUA
+		/* (the scripts' rcon: a dedicated server's scripts, lua_sapp.c, and
+		a player's Chimera scripts, lua_scripting.c, through script_rcon.c;
+		offered once the side's scripts are set) */
+		local.capabilities |= (delta_u32)1 << _delta_capability_script_rcon;
+#endif
 		/* (Bomb game types and their traits: game_engine_bomb.c) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_bomb;
 		local.capabilities |= (delta_u32)1 << _delta_capability_bomb_movement;
@@ -2086,6 +2092,45 @@ void delta_peer_game_set_report_host(const struct delta_peer_report_host *host)
 int delta_peer_game_report_ready(void)
 {
 	return delta_game.ready && delta_game.role == _role_client && delta_peer_client_report_ready(&delta_game.peer);
+}
+
+/* ---------- the scripts' rcon (port/linux/game/script_rcon.c) */
+
+void delta_peer_game_set_script_host(const struct delta_peer_script_host *host)
+{
+	delta_peer_protocol();
+	delta_peer_set_script_host(&delta_game.peer, host);
+}
+
+int delta_peer_game_script_capable(int machine_index)
+{
+	return delta_game.ready && delta_game.role == _role_host &&
+		delta_peer_script_capable(&delta_game.peer, machine_index);
+}
+
+int delta_peer_game_send_script_line(int machine_index, const struct delta_wire_script_line *line)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_send_script_line(&delta_game.peer, machine_index, line);
+}
+
+void delta_peer_game_set_script_client(const struct delta_peer_script_client *client)
+{
+	delta_peer_protocol();
+	delta_peer_set_script_client(&delta_game.peer, client);
+}
+
+int delta_peer_game_script_ready(void)
+{
+	return delta_game.ready && delta_game.role == _role_client && delta_peer_client_script_ready(&delta_game.peer);
+}
+
+int delta_peer_game_script_command(const struct delta_wire_script_command *command)
+{
+	if (!delta_game.ready || delta_game.role != _role_client)
+		return 0;
+	return delta_peer_client_script_command(&delta_game.peer, GetTickCount(), command);
 }
 
 unsigned int delta_peer_game_report(int machine_index, int player, int reason, int clip)

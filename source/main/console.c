@@ -63,6 +63,7 @@ symbols in this file:
 #include "interface/terminal.h"
 #include "math/real_math.h"
 #include "lua_scripting.h"
+#include "script_rcon.h"
 #include "spv3_mode.h" /* port: SPV3's initc.txt (port/linux/game/spv3_mode.c) */
 #if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 #include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
@@ -581,6 +582,22 @@ static boolean console_process_command(
 	(port/linux/game/lua_scripting.c, its "command" callback) */
 	if (!lua_scripting_command(command))
 		return TRUE;
+#ifdef HALO_LUA
+	/* port: rcon <password> <command>, Halo PC's: to the host's scripts
+	(port/linux/game/script_rcon.c), as a Custom Edition server's take it */
+	{
+		char const *trimmed = command;
+
+		while (*trimmed == ' ' || *trimmed == '(')
+			trimmed++;
+		if (!strncmp(trimmed, "rcon", 4) && (trimmed[4] == ' ' || trimmed[4] == '\t' || !trimmed[4]))
+		{
+			if (!script_rcon_send(trimmed + 4))
+				terminal_printf(NULL, "rcon: usage rcon <password> <command>, in a game whose host takes it");
+			return TRUE;
+		}
+	}
+#endif
 #ifdef CONSOLE_SHELL
 	/* port: the drop-down console's shell: its own commands, then the line
 	made the scripts' expression (console_shell.h) */

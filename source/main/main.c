@@ -411,6 +411,7 @@ symbols in this file:
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "halt_facts.h" /* port: the halt screen's facts */
 #include "lua_scripting.h" /* port: Chimera scripts' "precamera" (port/linux/game/lua_scripting.c) */
+#include "script_rcon.h" /* port: the scripts' rcon (port/linux/game/script_rcon.c) */
 #ifdef HALO_GUIDE
 #include "halt_screen.h" /* port: port/linux/game/halt_screen.c */
 #endif
@@ -4836,6 +4837,13 @@ void main_loop(
 			part) */
 			MAIN_STAGE("chat_update");
 			chat_update();
+#endif
+#if defined(HALO_LUA) && !defined(HALO_SERVER)
+			/* the scripts' rcon: the host's lines to the Chimera scripts
+			(port/linux/game/script_rcon.c; a dedicated server's, from its
+			scripts' frame) */
+			MAIN_STAGE("script_rcon_update");
+			script_rcon_update();
 #endif
 #ifdef HALO_PORT_VOICE
 			/* voice chat (port/linux/game/voice_game.c; a dedicated server

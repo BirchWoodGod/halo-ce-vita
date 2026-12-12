@@ -76,6 +76,10 @@ enum
 	/* client updates kept for the game, at most (a client sends at most 64
 	before one is taken) */
 	UPDATE_QUEUE = 64,
+	/* rcon requests kept for the game, at most, and taken from a client a
+	second, at most (the rest dropped: scripts' commands, never the game's) */
+	RCON_QUEUE = 16,
+	RCON_PER_SECOND = 30,
 	/* the game's answer to a join, at most this late (a client gives up
 	on an unanswered join after about 15 seconds; the game waits up to 12
 	for a game to start, server_ce.c) */
@@ -234,6 +238,13 @@ struct peer
 	struct ce_client_update queue[UPDATE_QUEUE];
 	int queue_first;
 	int queue_count;
+	/* its rcon requests, for the game's scripts, and how many this second
+	(the second's start) */
+	struct ce_rcon_request rcon[RCON_QUEUE];
+	int rcon_first;
+	int rcon_count;
+	int rcon_taken;
+	unsigned int rcon_second;
 	struct ce_join_request request;
 };
 
@@ -506,6 +517,23 @@ static void queue_update(void *context, const struct ce_client_update *update)
 	}
 	peer->queue[(peer->queue_first + peer->queue_count) % UPDATE_QUEUE] = *update;
 	peer->queue_count++;
+}
+
+/* (an rcon request: kept while there is room and it is under the rate) */
+static void queue_rcon(void *context, const struct ce_rcon_request *request)
+{
+	struct peer *peer = context;
+
+	if (transport.now - peer->rcon_second >= 1000)
+	{
+		peer->rcon_second = transport.now;
+		peer->rcon_taken = 0;
+	}
+	if (peer->rcon_count == RCON_QUEUE || peer->rcon_taken >= RCON_PER_SECOND)
+		return;
+	peer->rcon_taken++;
+	peer->rcon[(peer->rcon_first + peer->rcon_count) % RCON_QUEUE] = *request;
+	peer->rcon_count++;
 }
 
 static int peer_number(const struct peer *peer);
@@ -935,7 +963,8 @@ static int read_updates(struct peer *peer, const unsigned char *payload, int pay
 {
 	static int noted;
 	int before = ce_refused_facings();
-	int count = ce_payload_read_client_updates(payload, payload_length, &peer->update, queue_update, peer);
+	int count = ce_payload_read_client_messages(payload, payload_length, &peer->update, queue_update,
+		peer->state == PEER_ACCEPTED ? queue_rcon : NULL, peer);
 
 	if (ce_refused_facings() != before && !noted)
 	{
@@ -1552,6 +1581,27 @@ int ce_transport_next_update(int peer, struct ce_client_update *update)
 		*update = source->queue[source->queue_first];
 		source->queue_first = (source->queue_first + 1) % UPDATE_QUEUE;
 		source->queue_count--;
+		found = 1;
+	}
+	pthread_mutex_unlock(&transport_mutex);
+	return found;
+}
+
+int ce_transport_next_rcon(int peer, char *password, int password_size, char *command, int command_size)
+{
+	struct peer *source;
+	int found = 0;
+
+	pthread_mutex_lock(&transport_mutex);
+	source = game_peer(peer);
+	if (source && source->state == PEER_ACCEPTED && source->rcon_count && password_size > 0 && command_size > 0)
+	{
+		const struct ce_rcon_request *request = &source->rcon[source->rcon_first];
+
+		snprintf(password, (size_t)password_size, "%s", request->password);
+		snprintf(command, (size_t)command_size, "%s", request->command);
+		source->rcon_first = (source->rcon_first + 1) % RCON_QUEUE;
+		source->rcon_count--;
 		found = 1;
 	}
 	pthread_mutex_unlock(&transport_mutex);

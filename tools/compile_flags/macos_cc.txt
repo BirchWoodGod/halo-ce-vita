@@ -1,5 +1,5 @@
 # macos_cc: $macos_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 2658 units, 44 sets of flags (tools/compile_flags.py)
+# 2662 units, 44 sets of flags (tools/compile_flags.py)
 
 flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/macos/lp64/port/linux/include/halo_linux_prefix.h -include build/macos/platform_msvc_semantics.h -Ibuild/macos/lp64/port/linux/src -Ibuild/macos/lp64/port/linux/include -Ibuild/macos/lp64/port/third_party/tomlc17 -Ibuild/macos/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/macos/lp64/source -Ibuild/macos/lp64/source/cseries -Ibuild/macos/third_party/SDL3/include -DHALO_BGFX -Ibuild/bgfx/bgfx/include -Ibuild/bgfx/bx/include -Ibuild/bgfx/bgfx/3rdparty/glslang -Ibuild/bgfx/bgfx/3rdparty/spirv-cross -Ibuild/bgfx/bgfx/3rdparty/khronos -idirafter <homebrew>/include -idirafter build/macos/lp64/port/include/xdk
   build/macos/generated/hud_hires_assets.c -> build/macos/obj-arm64/build/macos/generated/hud_hires_assets.o
@@ -334,14 +334,13 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/medal_hud.c -> build/macos/obj-arm64/port/linux/game/medal_hud.o
   build/macos/lp64/port/linux/game/menu_controls.c -> build/macos/obj-arm64/port/linux/game/menu_controls.o
   build/macos/lp64/port/linux/game/menu_delta_profile.c -> build/macos/obj-arm64/port/linux/game/menu_delta_profile.o
-  build/macos/lp64/port/linux/game/menu_profile_edit.c -> build/macos/obj-arm64/port/linux/game/menu_profile_edit.o
   build/macos/lp64/port/linux/game/menu_direct_ip.c -> build/macos/obj-arm64/port/linux/game/menu_direct_ip.o
-  build/macos/lp64/port/linux/game/menu_profiles.c -> build/macos/obj-arm64/port/linux/game/menu_profiles.o
   build/macos/lp64/port/linux/game/menu_functions.c -> build/macos/obj-arm64/port/linux/game/menu_functions.o
   build/macos/lp64/port/linux/game/menu_game_setup.c -> build/macos/obj-arm64/port/linux/game/menu_game_setup.o
   build/macos/lp64/port/linux/game/menu_main.c -> build/macos/obj-arm64/port/linux/game/menu_main.o
   build/macos/lp64/port/linux/game/menu_pictures.c -> build/macos/obj-arm64/port/linux/game/menu_pictures.o
   build/macos/lp64/port/linux/game/menu_profile_edit.c -> build/macos/obj-arm64/port/linux/game/menu_profile_edit.o
+  build/macos/lp64/port/linux/game/menu_profiles.c -> build/macos/obj-arm64/port/linux/game/menu_profiles.o
   build/macos/lp64/port/linux/game/menu_quit.c -> build/macos/obj-arm64/port/linux/game/menu_quit.o
   build/macos/lp64/port/linux/game/menu_screens.c -> build/macos/obj-arm64/port/linux/game/menu_screens.o
   build/macos/lp64/port/linux/game/menu_settings.c -> build/macos/obj-arm64/port/linux/game/menu_settings.o
@@ -398,6 +397,7 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/render_interpolation.c -> build/macos/obj-arm64/port/linux/game/render_interpolation.o
   build/macos/lp64/port/linux/game/report_player.c -> build/macos/obj-arm64/port/linux/game/report_player.o
   build/macos/lp64/port/linux/game/rocket_lighting.c -> build/macos/obj-arm64/port/linux/game/rocket_lighting.o
+  build/macos/lp64/port/linux/game/script_rcon.c -> build/macos/obj-arm64/port/linux/game/script_rcon.o
   build/macos/lp64/port/linux/game/server_browser.c -> build/macos/obj-arm64/port/linux/game/server_browser.o
   build/macos/lp64/port/linux/game/spv3_initc.c -> build/macos/obj-arm64/port/linux/game/spv3_initc.o
   build/macos/lp64/port/linux/game/spv3_mode.c -> build/macos/obj-arm64/port/linux/game/spv3_mode.o
@@ -1709,14 +1709,13 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/medal_hud.c -> build/macos/obj-x86_64/port/linux/game/medal_hud.o
   build/macos/lp64/port/linux/game/menu_controls.c -> build/macos/obj-x86_64/port/linux/game/menu_controls.o
   build/macos/lp64/port/linux/game/menu_delta_profile.c -> build/macos/obj-x86_64/port/linux/game/menu_delta_profile.o
-  build/macos/lp64/port/linux/game/menu_profile_edit.c -> build/macos/obj-x86_64/port/linux/game/menu_profile_edit.o
   build/macos/lp64/port/linux/game/menu_direct_ip.c -> build/macos/obj-x86_64/port/linux/game/menu_direct_ip.o
-  build/macos/lp64/port/linux/game/menu_profiles.c -> build/macos/obj-x86_64/port/linux/game/menu_profiles.o
   build/macos/lp64/port/linux/game/menu_functions.c -> build/macos/obj-x86_64/port/linux/game/menu_functions.o
   build/macos/lp64/port/linux/game/menu_game_setup.c -> build/macos/obj-x86_64/port/linux/game/menu_game_setup.o
   build/macos/lp64/port/linux/game/menu_main.c -> build/macos/obj-x86_64/port/linux/game/menu_main.o
   build/macos/lp64/port/linux/game/menu_pictures.c -> build/macos/obj-x86_64/port/linux/game/menu_pictures.o
   build/macos/lp64/port/linux/game/menu_profile_edit.c -> build/macos/obj-x86_64/port/linux/game/menu_profile_edit.o
+  build/macos/lp64/port/linux/game/menu_profiles.c -> build/macos/obj-x86_64/port/linux/game/menu_profiles.o
   build/macos/lp64/port/linux/game/menu_quit.c -> build/macos/obj-x86_64/port/linux/game/menu_quit.o
   build/macos/lp64/port/linux/game/menu_screens.c -> build/macos/obj-x86_64/port/linux/game/menu_screens.o
   build/macos/lp64/port/linux/game/menu_settings.c -> build/macos/obj-x86_64/port/linux/game/menu_settings.o
@@ -1773,6 +1772,7 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/render_interpolation.c -> build/macos/obj-x86_64/port/linux/game/render_interpolation.o
   build/macos/lp64/port/linux/game/report_player.c -> build/macos/obj-x86_64/port/linux/game/report_player.o
   build/macos/lp64/port/linux/game/rocket_lighting.c -> build/macos/obj-x86_64/port/linux/game/rocket_lighting.o
+  build/macos/lp64/port/linux/game/script_rcon.c -> build/macos/obj-x86_64/port/linux/game/script_rcon.o
   build/macos/lp64/port/linux/game/server_browser.c -> build/macos/obj-x86_64/port/linux/game/server_browser.o
   build/macos/lp64/port/linux/game/spv3_initc.c -> build/macos/obj-x86_64/port/linux/game/spv3_initc.o
   build/macos/lp64/port/linux/game/spv3_mode.c -> build/macos/obj-x86_64/port/linux/game/spv3_mode.o
