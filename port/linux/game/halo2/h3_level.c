@@ -1421,6 +1421,10 @@ static boolean model_sources_wanted;
 static boolean model_nodes_wanted;
 static float (*section_skin)[7];
 static long section_skin_count;
+/* (h3-camp10: a giant prop's render model nodes - its rigid meshes put at their nodes' default places) */
+static unsigned long section_rigid_nodes;
+static long section_rigid_node_count, section_rigid_moved;
+H3_ALIGN static boolean node_place(struct h3_cache *cache, unsigned long nodes, short node, float turn[3][3], float offset[3], boolean *turned);
 
 H3_ALIGN static void pose_turn(float const *q, float const *v, float *out)
 {
@@ -1617,6 +1621,34 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 		{
 			s->lightmap_coordinates[2 * n] = (float)(unsigned short)read16(lb->data + 4 * n) / 65535.0f;
 			s->lightmap_coordinates[2 * n + 1] = (float)(unsigned short)read16(lb->data + 4 * n + 2) / 65535.0f;
+		}
+	}
+	/* (h3-camp10: a giant's rigid mesh - the Scarab's hull, its legs' pieces - holds its vertices in its node's space: put in
+	the model's at the node's default place, as its collision BSPs are (node_place). Before, every rigid piece was drawn at
+	the model's origin: the hull lay on the ground turned 90 degrees beside its legs (s1-040). HALO_H3_GIANT_RIGID_NODES=0:
+	as before) */
+	if (section_rigid_nodes && !section_skin && vb->declaration == 2)
+	{
+		long node = (long)(signed char)mesh[0x2D];
+		float turn[3][3], offset[3];
+		boolean turned;
+
+		if (node >= 0 && node < section_rigid_node_count &&
+			node_place(cache, section_rigid_nodes, (short)node, turn, offset, &turned) && (turned || offset[0] != 0.0f || offset[1] != 0.0f ||
+			offset[2] != 0.0f))
+		{
+			for (n = 0; n < s->vertex_count; n++)
+			{
+				float x[3], *v = s->positions + 3 * n;
+				int j;
+
+				x[0] = v[0], x[1] = v[1], x[2] = v[2];
+				for (j = 0; j < 3; j++)
+					v[j] = turn[j][0] * x[0] + turn[j][1] * x[1] + turn[j][2] * x[2] + offset[j];
+			}
+			free(s->stored);
+			s->stored = NULL;
+			section_rigid_moved++;
 		}
 	}
 	if (section_skin && vb->declaration != 1)
@@ -18793,6 +18825,14 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 	build->material_count = material_count;
 	section_skin = prop->skin;
 	section_skin_count = prop->skin ? prop->skin_count : 0;
+	section_rigid_nodes = 0, section_rigid_node_count = 0, section_rigid_moved = 0;
+	if (prop->dropship_palette > 1000 && !(getenv("HALO_H3_GIANT_RIGID_NODES") && !atoi(getenv("HALO_H3_GIANT_RIGID_NODES"))))
+	{
+		struct h3_cache_tag mt;
+
+		if (h3_cache_tag_get(cache, mo, &mt))
+			h3_cache_block(cache, mt.address + H3_MODE_NODES, 0x60, &section_rigid_node_count, &section_rigid_nodes);
+	}
 	/* (round 15: an equipment's deployed object of nodes, prop_animate - its vertices' nodes read
 (an identity skin: the vertices stay where they are) and written; at its own scale alone) */
 	if (prop->animated && !prop->skin && fabsf(scale - 1.0f) < 0.001f)
@@ -19156,6 +19196,9 @@ theirs, found by a first pass) */
 	}
 	build->material_shader = saved_shaders;
 	build->material_count = saved_count;
+	if (section_rigid_nodes)
+		platform_log("h3 level: giant %s: %ld rigid meshes put at their nodes' default places", prop->name, section_rigid_moved);
+	section_rigid_nodes = 0, section_rigid_node_count = 0;
 	section_skin = NULL;
 	section_skin_count = 0;
 	model_nodes_wanted = FALSE;
