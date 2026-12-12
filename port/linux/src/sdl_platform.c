@@ -542,7 +542,13 @@ static void data_check_maps(void)
 }
 #endif
 
-#if !defined(_WIN32) && !defined(HALO_ANDROID)
+/* (Android's native 64-bit build too: posix_crash.c chains with its Java
+runtime's handlers. Not the 32-bit guest build's) */
+#if !defined(_WIN32) && (!defined(HALO_ANDROID) || defined(HALO_64BIT))
+#define PLATFORM_CRASH_REPORTS 1
+#endif
+
+#ifdef PLATFORM_CRASH_REPORTS
 /* crash reports (posix_crash.c; Windows's are win32_crash.c's): the handler
 for this run's crashes, then the reports earlier ones left, sent, deleted or
 asked about as crash_reports.upload says */
@@ -856,6 +862,9 @@ BOOL platform_sdl_initialize(void)
 	/* (the desktop's are moved from data_check_maps) */
 	new_defaults_offer(platform_run_is_quiet());
 	old_map_folders_offer(TRUE);
+#ifdef PLATFORM_CRASH_REPORTS
+	crash_reports_start();
+#endif
 #endif
 	/* (the legacy table: a newer one fetched meanwhile) */
 	delta_legacy_start();
