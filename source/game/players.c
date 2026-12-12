@@ -1340,6 +1340,37 @@ long player_new(
 	return player_index;
 }
 
+/* port: how near another player's unit makes a starting location taken,
+in world units (a biped is about 0.7 tall) */
+#define STARTING_LOCATION_TAKEN_DISTANCE 0.5f
+
+/* port: TRUE if another player's unit stands on the starting location
+(find_best_starting_location_index's pick for a map with no game engine) */
+static boolean starting_location_taken(
+	long player_index,
+	struct player_starting_location const *starting_location)
+{
+	struct data_iterator iterator;
+	struct player_datum *other;
+
+	if (!starting_location)
+		return TRUE;
+	data_iterator_new(&iterator, player_data);
+	while ((other = data_iterator_next(&iterator)) != NULL)
+	{
+		real_point3d origin;
+
+		if (iterator.datum_index != player_index && other->unit_index != NONE &&
+			distance_squared3d(object_get_origin(other->unit_index, &origin), &starting_location->position) <
+				STARTING_LOCATION_TAKEN_DISTANCE * STARTING_LOCATION_TAKEN_DISTANCE)
+		{
+			return TRUE;
+		}
+	}
+
+	return FALSE;
+}
+
 long find_best_starting_location_index(
 	long player_index)
 {
@@ -1390,8 +1421,24 @@ long find_best_starting_location_index(
 	(outside the map, with no pause menu) */
 	if (best_starting_location_index == NONE && !game_engine_running() && starting_location_count > 0)
 	{
-		best_starting_location_index = (short)PIN(
+		short first_index = (short)PIN(
 			(short)(real_random_range(0.0f, 1.0f) * starting_location_count), 0, starting_location_count - 1);
+		short offset;
+
+		/* port: one nobody else stands on, when there is one: split screen
+		players given the same one start inside each other and push each
+		other up into the sky for good */
+		best_starting_location_index = first_index;
+		for (offset = 0; offset < starting_location_count; offset++)
+		{
+			short index = (short)((first_index + offset) % starting_location_count);
+
+			if (!starting_location_taken(player_index, player_get_starting_location(index)))
+			{
+				best_starting_location_index = index;
+				break;
+			}
+		}
 	}
 
 	return best_starting_location_index;
