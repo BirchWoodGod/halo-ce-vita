@@ -2858,34 +2858,6 @@ static boolean mpbots_paths_escape_direction(real_point3d const *position, real 
 	return TRUE;
 }
 
-/* port: the direction nearest `direction` a biped can walk a unit and a
-half in (a ray at its chest: the level, scenery, machines, vehicles), turned
-by eighths of a turn; FALSE for none. Away from what closed its surface a
-bot walked into a wall, a Warthog parked beside it, a whole game */
-static boolean mpbots_open_direction(long unit_index, real_point3d const *position, real *direction)
-{
-	struct collision_result collision;
-	real_point3d chest = *position;
-	long turn;
-
-	chest.z += 0.4f;
-	for (turn = 0; turn < 8; turn++)
-	{
-		real angle = *direction + (real)((turn + 1) / 2) * (turn & 1 ? 1.0f : -1.0f) * MPBOTS_PI * 0.25f;
-		real_vector3d vector = { (real)cos(angle) * 1.5f, (real)sin(angle) * 1.5f, 0.0f };
-
-		if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
-			FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
-			FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_vehicles_bit),
-			&chest, &vector, unit_index, &collision))
-		{
-			*direction = angle;
-			return TRUE;
-		}
-	}
-	return FALSE;
-}
-
 /* port: the level's ladders, among the teleporters (mpbots_search_teleporter
 goes up one as through a teleporter): its climbable surfaces (collision_bsp's
 climbable flag) that stand upright, those one over another (a ladder's
@@ -3604,8 +3576,7 @@ static void mpbots_search_ask(struct mpbots_bot *bot, long unit_index)
 	/* (on a surface closed to the searches, whose way out may be closed
 	too: away from what closed it first, a second) */
 	if (vehicle_index == NONE && ai_nav_structure(FALSE) && !ai_nav_walkable(start_surface_index, FALSE) &&
-		mpbots_paths_escape_direction(&start, &bot->escape_direction) &&
-		mpbots_open_direction(unit_index, &start, &bot->escape_direction))
+		mpbots_paths_escape_direction(&start, &bot->escape_direction))
 	{
 		bot->escape_until_tick = game_time_get() + TICKS_PER_SECOND;
 		bot->path.valid = FALSE;
