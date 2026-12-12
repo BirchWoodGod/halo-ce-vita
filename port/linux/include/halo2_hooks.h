@@ -158,6 +158,22 @@ lightmap as Halo 2's (port/linux/game/halo2/h2_render_port.c) */
 	(shader_environment)->environment.self_illumination.map.index, \
 	TEST_FLAG((shader_environment)->environment.flags, _shader_environment_alpha_tested_bit) ? 1 : 0, (lightmap_ok)); }
 
+/* (rfix4, rasterizer_xbox_environment.c's texture and lightmap passes) a Halo 3 level's material drawn per pixel by
+its own program from its textures as the disc stores them (port/linux/game/halo2/h3_tex4.inc); HALO3_HOOK_TEX4_END
+after the draw gives the translated programs back */
+#define HALO3_HOOK_TEX4_TEXTURE_PASS(shader_environment, normal_mode) \
+	{ extern boolean h3_tex4_texture_pass(void const *, int, float); \
+	h3_tex4_texture_pass((shader_environment), (normal_mode), global_frame_parameters.game_time_sec); }
+#define HALO3_HOOK_TEX4_LIGHTMAP_PASS(shader_environment, material_color, bump_scale, self_illumination_map, lightmap_ok) \
+	{ extern boolean h3_tex4_lightmap_pass(void const *, unsigned long, float const *, short, int, float); \
+	h3_tex4_lightmap_pass((shader_environment), (material_color), (bump_scale), (self_illumination_map), (lightmap_ok), \
+	global_frame_parameters.game_time_sec); }
+#define HALO3_HOOK_TEX4_END() { extern void h3_tex4_pass_end(void); h3_tex4_pass_end(); }
+/* (rfix4, rasterizer_xbox.c rasterizer_set_texture_bitmap_data) a Halo 3 level's bitmap set at a stage drawn from its
+texels at the size the disc stores (h3_tex4.inc's substitutes) */
+#define HALO3_HOOK_TEX4_STAGE(stage, bitmap, texture) \
+	{ extern void h3_tex4_stage(short, long, void const *); h3_tex4_stage((stage), (bitmap)->tag_index, (texture)); }
+
 /* (structure_render.c, after the environment's texture pass) a Halo 3
 level's self-illumination added, unlit and not times the base map, as Halo 3
 adds it (rasterizer_xbox_environment.c rasterizer_environment_glow_*: its
@@ -470,6 +486,10 @@ void platform_log(const char *format, ...);
 
 #define HALO2_HOOK_DETAIL_ASPECT(shader_environment, constants)
 #define HALO2_HOOK_TEXTURE_PASS(shader_environment, pixel_shader, normal_mode)
+#define HALO3_HOOK_TEX4_TEXTURE_PASS(shader_environment, normal_mode)
+#define HALO3_HOOK_TEX4_LIGHTMAP_PASS(shader_environment, material_color, bump_scale, self_illumination_map, lightmap_ok)
+#define HALO3_HOOK_TEX4_END()
+#define HALO3_HOOK_TEX4_STAGE(stage, bitmap, texture)
 #define HALO2_HOOK_MATERIAL_LIGHTMAP(shader_environment, pixel_shader, lightmap_ok)
 #define HALO2_HOOK_OBJECT_LIGHTMAP(color)
 #define HALO2_HOOK_OBJECT_SKY(position, structure_bsp)

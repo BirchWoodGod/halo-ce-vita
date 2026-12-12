@@ -411,6 +411,8 @@ struct shader
 	(build->bitmaps' + 1, 0 none) and Halo 3's specular_coefficient x environment_map_specular_contribution, env_tint */
 	long env_cube_plus_one;
 	float env_reflection[4];
+	/* (rfix4, h3_tex4.inc) its record + 1 (0 none): drawn per pixel from its textures as stored */
+	short t4_record_plus_one;
 };
 
 struct bitmap
@@ -494,6 +496,13 @@ struct bitmap
 	boolean stats_alpha;         /* its made texels' alpha under 250 somewhere: made DXT5 (image_encode's choice) */
 	long native_record;          /* (native) its record (native.records) */
 };
+
+/* (rfix4, h3_tex4.inc) */
+struct build;
+H3_ALIGN static boolean h3t4_wanted(void);
+H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name);
+H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name,
+	unsigned long group_tag, int albedo);
 
 struct material
 {
@@ -2031,18 +2040,22 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 	it is full - the later ones at half the side, not less than 256: the
 	scenario's objects', planned last; the Vita's 256 are not touched) */
 	if (limit > 256 && build->bitmap_planned > (getenv("HALO_H3_TEXTURE_BUDGET") ?
-		(unsigned long)atol(getenv("HALO_H3_TEXTURE_BUDGET")) : 64UL << 20))
+		(unsigned long)atol(getenv("HALO_H3_TEXTURE_BUDGET")) : 64UL << 20) && !(h3t4_wanted() && !h3_odst && !getenv("HALO_H3_TEXTURE_BUDGET")))
 	{
+		/* (rfix4: not by the order they are planned in - RT-4; HALO_H3_TEX_ROUND4=0 as before) */
 		limit /= 2;
 	}
 	if (mode == 4)
 		limit = 128;
 	if (mode == 6)
 		limit = 64;
+	/* (rfix4: h3_tex4.inc's store - the top level as stored, any size) */
+	if (mode == 8)
+		limit = 8192;
 	/* (a bump map: this engine's P8 bump, a byte a texel, 512 a side at most) */
 	if (mode == 7 && limit > 512)
 		limit = 512;
-	convert = !(format >= 14 && format <= 16) || !is_power_of_two(top_w) || !is_power_of_two(top_h) || mode != 0;
+	convert = mode != 8 && (!(format >= 14 && format <= 16) || !is_power_of_two(top_w) || !is_power_of_two(top_h) || mode != 0);
 	/* (h3/env: an add by the texels' alpha is made on decoded texels) */
 	if ((mode == 0 || mode == 3) && bitmap_tint_key && bitmap_add_wanted > 0.0f && bitmap_add_by_alpha)
 		convert = TRUE;
@@ -2228,10 +2241,11 @@ planned:
 	b->curve = image[0x15];
 	b->scale_source = NONE;
 	/* (what it will be: a DXT5's bytes at its made sides, its mips a third) */
-	build->bitmap_planned += convert ? mip_bytes(16, b->made_width, b->made_height) * 4 / 3 : b->size;
+	if (mode != 8)
+		build->bitmap_planned += convert ? mip_bytes(16, b->made_width, b->made_height) * 4 / 3 : b->size;
 	snprintf(b->path, sizeof(b->path), "h3\\bitmaps\\%s%s", tag_short_name(h3_cache_tag_name(cache, tag)),
 		mode == 1 ? " detail" : mode == 2 ? " source" : mode == 6 ? " mean" : mode == 3 ? " lit" : mode == 4 ? " ripples" : mode == 5 ? " bright" :
-		mode == 7 ? " bump" : "");
+		mode == 7 ? " bump" : mode == 8 ? " t4" : "");
 	if (b->tint_key)
 	{
 		size_t length = strlen(b->path);
@@ -5427,6 +5441,8 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 				s->bitmap = composite;
 				s->blended = TRUE;
 				s->rendered = TRUE;
+				h3t4_terrain(build, s, postprocess, template_tag, name);
+				s = &build->shaders[build->shader_count];
 				snprintf(s->path, sizeof(s->path), "h3\\shaders\\%s", name);
 				if (getenv("HALO_H3_SHADER_AUDIT"))
 					platform_log("h3 audit: rmtr %s terrain blend %ld %s", tag_short_name(h3_cache_tag_name(cache, template_tag)), blend_mode,
@@ -7065,6 +7081,9 @@ flash_done:
 		}
 	}
 	s->rendered = s->bitmap != NONE || s->group == 'swat';
+	if (s->rendered && template_tag != NONE && h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0)
+		h3t4_plain(build, s, postprocess, template_tag, name, t.group_tag, template_option(build, template_tag, 0));
+	s = &build->shaders[build->shader_count];
 	snprintf(s->path, sizeof(s->path), "h3\\shaders\\%s", name);
 	if (getenv("HALO_H3_DEBUG"))
 	{
@@ -12935,6 +12954,11 @@ wanted: b->mean and b->stats_alpha set, as the whole make would have them,
 nothing encoded. scale_mean: a lit base's (mode 3) detail's mean lightness,
 NULL none. The make's (bitmap_got) and a native bitmap's read where it is
 used (native_bitmap_read) are this one code, so the two are the same bytes */
+/* (rfix4, h3_tex4.inc's substitutes) set: bitmap_made keeps its made texels (RGBA, before they are encoded) in
+h3t4_captured and encodes nothing */
+static boolean h3t4_capturing;
+static unsigned char *h3t4_captured;
+
 H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_mean, boolean stats, unsigned char *p,
 	unsigned long *got_out, unsigned char **made_out)
 {
@@ -13243,6 +13267,11 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 					made = NULL;
 				}
 			}
+			else if (resized && h3t4_capturing)
+			{
+				h3t4_captured = resized;
+				resized = NULL;
+			}
 			else if (resized && image_encode(resized, b->made_width, b->made_height, &made, &made_size, &format, &mipmaps))
 			{
 				b->width = b->made_width;
@@ -13374,6 +13403,8 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 	free(tiled);
 }
 
+#include "h3_tex4.inc"
+
 H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
 {
 	struct stream *stream = build->stream;
@@ -13383,6 +13414,7 @@ H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned 
 
 	bitmap_untile(b, p);
 
+	h3t4_substitute_keep(build, b, p, b->scale_source != NONE ? &scale_mean : NULL);
 	bytes = bitmap_made(b, b->scale_source != NONE ? &scale_mean : NULL, FALSE, p, &got, &made);
 	if (!bytes)
 		return;
@@ -16319,6 +16351,7 @@ enum
 	REQUEST_NEIGHBOUR_GEOMETRY,     /* (round 6: h3_level_neighbours.inc) */
 	REQUEST_NEIGHBOUR_LIGHTPROBE,
 	REQUEST_NEIGHBOUR_INTENSITY,
+	REQUEST_T4,                     /* (rfix4: h3_tex4.inc's store) */
 };
 
 H3_ALIGN static void neighbour_got(struct build *build, long kind, long index, struct h3_page_request *r);
@@ -16388,6 +16421,11 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 			r->out = NULL;
 			break;
 		}
+		case REQUEST_T4:
+			h3t4_texture_read(c->index, r->out);
+			free(r->out);
+			r->out = NULL;
+			break;
 		case REQUEST_BITMAP:
 		{
 			unsigned long long at = vita_host_time_us();
@@ -20191,6 +20229,23 @@ H3_ALIGN static boolean level_read(struct build *build)
 		q->offset = build->bitmaps[i].offset;
 		q->size = build->bitmaps[i].size;
 		q->tag = REQUEST_BITMAP;
+		q->context = (void *)i;
+	}
+	/* (rfix4: the store's textures not read yet - h3_tex4.inc) */
+	for (i = 0; h3t4.textures && i < h3t4.texture_count; i++)
+	{
+		struct h3_page_request *q;
+		struct h3t4_texture const *t = &h3t4.textures[i];
+
+		if (t->raw || t->resident || t->failed || t->read_done || t->source.page == NONE || !t->source.size)
+			continue;
+		q = request_add(&requests, &request_count, &request_capacity);
+		if (!q)
+			break;
+		q->page = t->source.page;
+		q->offset = t->source.offset;
+		q->size = t->source.size;
+		q->tag = REQUEST_T4;
 		q->context = (void *)i;
 	}
 
@@ -25761,6 +25816,8 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		}
 		shader_write(wr->pt, root, bitmap, s->detail != NONE ? tag_id(bitmap_first + s->detail) : 0xFFFFFFFFUL, s->detail_scale,
 			s->detail2 != NONE ? tag_id(bitmap_first + s->detail2) : 0xFFFFFFFFUL, s->detail2_scale);
+		if (!wr->pt->b.failed)
+			h3t4_shader_write(region_at(wr->pt, root), s);
 		/* (round 14: two_detail's second detail as the micro detail - senv 0xF4 its function, 0
 		biased multiply; 0xF8 its scale; 0xFC the map) */
 		if (s->micro_plus_one > 0 && !wr->pt->b.failed)
@@ -25902,6 +25959,7 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		unsigned short flags = b->format >= 14 && b->format <= 16 ? 0x83 : b->format == 17 ? 0x8D : 0x89;
 
 		write32(region_at(wr->ti, instances + XBOX_TAG_INSTANCE_SIZE * (bitmap_first + i) + 20), wr->pt->link + root);
+		h3t4_substitute_datum(i, tag_id(bitmap_first + i));
 		if (b->native && make_part.active && b->native_record >= 0 && b->native_record < make_part.record_count)
 			make_part.records[b->native_record].tag_datum = tag_id(bitmap_first + i);
 		else if (b->native && b->native_record >= 0 && b->native_record < native.count)
@@ -26124,6 +26182,9 @@ H3_ALIGN static boolean level_make(
 	make_frame = part_only ? &make_part.part->frame : h3_frame_level();
 	if (!part_only)
 		parts_clear();
+	if (!part_only)
+		h3t4_reset();
+	h3t4_make_begin();
 	heap_base = heap_peak = heap_in_use();
 	if (!build)
 		return FALSE;

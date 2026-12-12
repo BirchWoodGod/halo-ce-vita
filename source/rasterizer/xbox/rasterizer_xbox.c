@@ -2067,6 +2067,7 @@ boolean rasterizer_set_texture_bitmap_data(
 		d3d_texture = _texture_cache_bitmap_get_hardware_format(bitmap, TRUE, TRUE);
 		profile_texture_end();
 		IDirect3DDevice8_SetTexture(global_d3d_device, stage, d3d_texture);
+		HALO3_HOOK_TEX4_STAGE(stage, bitmap, d3d_texture)
 	}
 	else
 	{
