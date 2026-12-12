@@ -110,6 +110,7 @@ enum
 #define OP_AIM_ABOVE 0.25f         /* PO-4: aimed 0.25 wu above the bounding centre */
 #define OP_SPIN_CAP_MASS 150.0f    /* (op_push_at: heavier bodies' spin capped; INFERRED threshold, PO-4a) */
 #define OP_SPIN_PER_PUSH 2.0f      /* (rad/s per wu/s of push, PO-4a) */
+#define OP_SPIN_PER_PUSH_LIGHT 7.7f /* (the same at or under OP_SPIN_CAP_MASS: crate_packing's 20.7 / 2.7; INFERRED) */
         /* (op_push_at: the share of a push's turning given; INFERRED) */
 
 /* ---------- switches */
@@ -693,9 +694,10 @@ static void op_push_at(long object_index, short kind, real const dv[3], real con
 	for (k = 0; k < 3; k++)
 		torque[k] *= d->mass;
 	op_inverse_inertia(d, r9, torque, dw);
-	if (d->mass > OP_SPIN_CAP_MASS)
 	{
-		real most = OP_SPIN_PER_PUSH * v_length(dv), spin = v_length(dw);
+		/* (lighter bodies capped too, at crate_packing's measured 20.7 rad/s for 2.7 wu/s - 7.7 per wu/s: the lever rule spun a
+		50-mass cone at 1200 rad/s, and its ground contact turned that into twice its push; INFERRED) */
+		real most = (d->mass > OP_SPIN_CAP_MASS ? OP_SPIN_PER_PUSH : OP_SPIN_PER_PUSH_LIGHT) * v_length(dv), spin = v_length(dw);
 
 		if (spin > most && spin > 0.0f)
 		{
