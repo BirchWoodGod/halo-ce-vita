@@ -453,7 +453,13 @@ boolean h3_phys_landing(long biped_index, real *landing_velocity)
 			(unsigned long)biped_index, *landing_velocity * TICKS_PER_SECOND, *landing_velocity * TICKS_PER_SECOND - v, v);
 	/* (round 10, P-5 round 6: 3.18 -> 0, 4.01 -> 1, 4.15-4.98 -> 2, 5.26 and more -> 3 by the downward speed; the edges
 	between the measured speeds INFERRED: 3.8 (the disc's hard landing; 3.2-4.0 not settled), 4.08, 5.12) */
-	lock = v < 3.8f ? 0 : v < 4.08f ? 1 : v < 5.12f ? 2 : 3;
+	/* (P-5 round 6 judges the downward speed in the update before the touch-down: the engine's figure is taken after
+	that update's gravity - one update of 4.1712594 wu/s^2, 0.139 wu/s, less) */
+	{
+		real before = v - 4.1712594f / TICKS_PER_SECOND;
+
+		lock = before < 3.8f ? 0 : before < 4.08f ? 1 : before < 5.12f ? 2 : 3;
+	}
 	/* (P-5b: a crouch let go 0-6 updates before the touch-down - its stand-up still running - plays land_hard for one
 	update and slows the run: the stick off for one update here (retail's lowest 1.74-1.85 from 2.25; one update gives
 	1.93 - the nearest of this rule's steps)) */
