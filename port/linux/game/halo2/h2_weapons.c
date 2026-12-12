@@ -6685,8 +6685,34 @@ H2_ALIGN static void h2w_damage_screen_flashes(struct h2_cache *cache, unsigned 
 	pure red over the whole picture and the HUD, 0.59 strong as the damage lands, gone on the 23rd update: lighten, colour
 	(1, 1, 0, 0), maximum 0.59, 23 updates, faded linearly (the shape between INFERRED: 0.07 by the 22nd measured, 0.03
 	this way). Both the shielded and the unshielded flash (the frag's survived hit took the shield to 0 and the body 10).
-	The 06a wash was yellow-olive. Bullet and melee flashes (no area) not measured: as before.
+	Bullet, beam and melee flashes (no area) are not measured: their tags' strength and timing kept, their colour made
+	red too (DF-1 "pure red", "no yellow or olive at any point" - INFERRED for them, question 22): the 06a yellow wash
+	was the Sentinel welder beam's own flash (its tag: alpha 0.3, colour 1.0 0.97 0.35) held on while the beam burned.
 	HALO_H2_DAMAGE_FLASH_RED=0: the tags' colours as before */
+	if (h2w_read_real(cache, damage + 4) <= 0.0f && !getenv("HALO_H2_NO_DAMAGE_FLASH"))
+	{
+		int h2_bugfix1_switch(char const *name);
+
+		if (h2_bugfix1_switch("DAMAGE_FLASH_RED"))
+		{
+			unsigned long to[2];
+			int i, n = 0;
+
+			to[n++] = flash;
+			to[n++] = shielded + offsetof(struct h2_shielded_screen_flash, screen_flash);
+			for (i = 0; i < n; i++)
+			{
+				unsigned long colour = to[i] + offsetof(struct screen_flash_definition, screen_flash_color);
+				float cr = readf(region_at(r, colour + 4)), cg = readf(region_at(r, colour + 8)), cb = readf(region_at(r, colour + 12));
+				float strength = cr > cg ? (cr > cb ? cr : cb) : (cg > cb ? cg : cb);
+
+				/* (the colour as written - times its alpha for a lighten - made red at its brightest channel) */
+				writef(region_at(r, colour + 4), strength);
+				writef(region_at(r, colour + 8), 0.0f);
+				writef(region_at(r, colour + 12), 0.0f);
+			}
+		}
+	}
 	if (h2w_read_real(cache, damage + 4) > 0.0f && !getenv("HALO_H2_NO_DAMAGE_FLASH"))
 	{
 		int h2_bugfix1_switch(char const *name);
