@@ -2185,6 +2185,8 @@ static void play_update(long unit)
 								"short of the part he shoots)", h3p.nav_assists, vehicle_short_name(v->palette), spot.x, spot.y, spot.z);
 							object_set_position(unit, &spot, NULL, NULL);
 						}
+						/* (and the other weapon (Y): fin6/fin7-040 spent the rockets on the leg and the shield, then fired nothing) */
+						buttons |= 64;
 						damage_since = h3s.clock;
 					}
 				}
