@@ -62,7 +62,9 @@ GAME_ROOT = Path(__file__).resolve().parent.parent
 #   HALO_CONSOLE_INLINE_ACCESSORS). Counted on a 4-player Beaver Creek game,
 #   they make most of the accessors' calls a tick; inline in every unit the
 #   original Xbox's code would be about 380 KB larger, in these 51 KB
-#   (warthog-xbox #109)
+#   (warthog-xbox #109). The campaign adds the AI's path finding (path.c)
+#   and the objects' damage update (damage.c), next on b30's Pelican ride
+#   in (warthog-360 #67)
 INLINE_ACCESSOR_SOURCES = tuple(path.as_posix() for path in manifest().tagged("console-hot-unit"))
 
 
