@@ -1329,9 +1329,11 @@ static const struct config_setting config_settings[] =
 	{ "input.hud_buttons", _config_string, "\"classic\"", "HALO_HUD_BUTTONS", _environment_value, _platform_all,
 		"The buttons in a game's prompts (\"Hold X to pick up\"): \"classic\", the\n"
 		"map's own, or \"hd\", input.button_style's flat buttons." },
-	{ "input.touch_controls", _config_string, "\"on\"", "HALO_TOUCH_CONTROLS", _environment_value, _platform_android,
-		"On-screen touch controls: \"on\" or \"off\". \"auto\" shows them only\n"
-		"when no controller is connected." },
+	/* ("auto" for a new file; a file an older version wrote keeps "on":
+	config_keep_touch_controls) */
+	{ "input.touch_controls", _config_string, "\"auto\"", "HALO_TOUCH_CONTROLS", _environment_value, _platform_android,
+		"On-screen touch controls: \"on\", \"off\", or \"auto\", which shows them\n"
+		"only when no controller is connected." },
 #ifdef HALO_PORT_GYRO_AIM
 	/* gyro aiming (port/linux/src/gyro_aim.c, xinput_sdl.c): the
 	controller's gyroscope, each local player from their own. Off by
@@ -5232,6 +5234,34 @@ static char *config_keep_coop_enemies(const char *text, toml_datum_t table)
 	}
 	return result;
 }
+
+/* input.touch_controls was "on" until v0.9.3 made "auto" (hidden while a
+controller is used) the default for new files. A file that an older version
+wrote has it commented out at "on" (following the default of the day), or
+not at all; it is written as a value, "on", so that the player's controls
+stay as they were, without a question. A file from this version has it
+commented out at "auto" and follows; a file that names a value is left as it
+is. Android only. Said in the log. Returns the new text, or NULL if there
+was nothing to change */
+static char *config_keep_touch_controls(const char *text, toml_datum_t table)
+{
+	long index = config_setting_index("input.touch_controls");
+	char *result;
+
+	if (index < 0 || !(config_settings[index].platforms & CONFIG_PLATFORM) ||
+		toml_seek(table, "input.touch_controls").type != TOML_UNKNOWN ||
+		config_commented_value_is(text, &config_settings[index], "\"on\"") == 0)
+	{
+		return NULL;
+	}
+	result = config_text_with_line(text, "input.touch_controls", "touch_controls = \"on\"\n");
+	if (result)
+	{
+		platform_log("settings: input.touch_controls was an older version's default (\"on\"); "
+			"it is written as a value so that your touch controls stay as they were (this version's is \"auto\")");
+	}
+	return result;
+}
 #endif
 
 /* display.crosshair_position "centered" (before) put a split screen
@@ -5615,7 +5645,7 @@ static const struct
 	{ "audio.spatial", { "headphones", "reverb", "auto", "off", "hrtf", NULL }, DEFAULT_AUDIO_SPATIAL },
 	{ "audio.resampling", { "xbox", "sinc", "linear", NULL }, "\"xbox\"" },
 	{ "audio.loudness", { "xbox", "louder", NULL }, "\"xbox\"" },
-	{ "input.touch_controls", { "on", "auto", "off", NULL }, "\"on\"" },
+	{ "input.touch_controls", { "on", "auto", "off", NULL }, "\"auto\"" },
 	{ "game.console_log", { "important", "all", "none", NULL }, "\"important\"" },
 	{ "game.move_old_map_folders", { "ask", "yes", "no", NULL }, "\"ask\"" },
 	{ "network.protocol", { "auto", "opence", "delta", NULL }, NULL },
@@ -7035,6 +7065,29 @@ static void config_load(void)
 			{
 				/* (network.coop_enemies_mode's older default, kept as a value) */
 				char *kept = config_keep_coop_enemies(text, result.toptab);
+				toml_result_t kept_result;
+
+				if (kept)
+				{
+					kept_result = toml_parse(kept, (int)strlen(kept));
+					if (kept_result.ok)
+					{
+						toml_free(result);
+						free(text);
+						result = kept_result;
+						text = kept;
+						updated = text;
+					}
+					else
+					{
+						toml_free(kept_result);
+						free(kept);
+					}
+				}
+			}
+			{
+				/* (input.touch_controls' older default, kept as a value) */
+				char *kept = config_keep_touch_controls(text, result.toptab);
 				toml_result_t kept_result;
 
 				if (kept)
