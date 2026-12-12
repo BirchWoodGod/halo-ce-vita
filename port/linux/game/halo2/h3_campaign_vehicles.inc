@@ -2792,6 +2792,114 @@ static void giant_test_shot(char const *what)
 		snprintf(halo_screenshot_name, sizeof(halo_screenshot_name), "giant-%s-%ld", what, h3s.clock);
 }
 
+/* (h3-camp10, a test's: HALO_H3_GIANT_CAM="DIST:HEIGHT:ANGLE" - the camera (the scripted one: no HUD, no first-person
+weapon) held DIST across and HEIGHT over the first live giant's feet, ANGLE degrees round from its facing, looking at its
+middle 5 up; the walker plays on. Screenshots (HALO_H3_GIANT_SHOTS=1 names them): "walk" 20 s and 60 s after the camera
+first sees it standing, "kneel" when down (giant_test_shot), "rear" from behind 3 s into the kneel, "core" 3 s after the core
+dies, "explosion". The rear shot and the 4 s before it are taken from behind, 30 across) */
+static void giant_camera_update(void)
+{
+	static long first = -1, rear_at = -1, core_at = -1, walk_shots = 0;
+	char const *setting = getenv("HALO_H3_GIANT_CAM");
+	float dist = 45.0f, height = 12.0f, angle = 60.0f, a, d, h, yaw, pitch;
+	struct h3sv_vehicle const *v = NULL;
+	long i;
+	real_point3d at;
+	real_vector3d forward, up;
+	void director_script_camera(boolean scripted);
+	void scripted_camera_set_camera_point_absolute(real_point3d const *position, real_vector3d const *forward,
+		real_vector3d const *up, real field_of_view, word transition_time);
+
+	if (!setting)
+		return;
+	sscanf(setting, "%f:%f:%f", &dist, &height, &angle);
+	for (i = 0; i < h3sv.vehicle_count && !v; i++)
+		if (h3sv.vehicles[i].live && h3sv.vehicles[i].palette >= H3SV_GIANT_FIRST && vehicle_there(&h3sv.vehicles[i]))
+			v = &h3sv.vehicles[i];
+	if (!v)
+		return;
+	if (first < 0 || first > h3s.clock)
+		first = h3s.clock, walk_shots = 0;
+	if (walk_shots < 6 && h3s.clock - first == 300 + 450 * walk_shots && v->gs.buckle_phase == 0)
+		giant_test_shot("walk"), walk_shots++;
+	if (v->gs.buckle_phase == 2 && rear_at < 0)
+		rear_at = h3s.clock + 90;
+	if (rear_at >= 0 && h3s.clock == rear_at)
+		giant_test_shot("rear");
+	if (v->gs.destroyed && core_at < 0)
+		core_at = h3s.clock + 90;
+	if (core_at >= 0 && h3s.clock == core_at)
+		giant_test_shot("core");
+	d = dist, h = height, a = angle;
+	if (rear_at >= 0 && h3s.clock >= rear_at - 120 && h3s.clock <= rear_at + 5)
+		d = 30.0f, h = 10.0f, a = 180.0f;
+	/* (a clear view: of a few angles round it, the first whose line to its middle meets no structure or other object -
+	chosen again every 3 s) */
+	{
+		static long chosen_at = -1000;
+		static float chosen = 0.0f;
+		static float const offsets[] = { 0.0f, 45.0f, -45.0f, 90.0f, -90.0f, 135.0f, -135.0f, 180.0f };
+		long o;
+
+		if (h3s.clock - chosen_at >= 90 || h3s.clock < chosen_at)
+		{
+			chosen_at = h3s.clock;
+			chosen = 0.0f;
+			for (o = 0; o < (long)(sizeof(offsets) / sizeof(offsets[0])); o++)
+			{
+				float b = (float)v->facing + (a + offsets[o]) * 0.01745329f;
+				real_point3d from, mid;
+				real_vector3d line;
+				struct collision_result hit;
+
+				from.x = v->position[0] + d * cosf(b), from.y = v->position[1] + d * sinf(b), from.z = v->position[2] - 6.0f * v->gs.buckle + h;
+				mid.x = v->position[0], mid.y = v->position[1], mid.z = v->position[2] - 6.0f * v->gs.buckle + 5.0f;
+				line.i = (mid.x - from.x) * 0.85f, line.j = (mid.y - from.y) * 0.85f, line.k = (mid.z - from.z) * 0.85f;
+				real_vector3d back;
+				struct location where;
+
+				back.i = -line.i, back.j = -line.j, back.k = -line.k;
+				scenario_location_from_point(&where, &from);
+				/* (both ways - a camera inside a wall meets nothing looking out of it -, and in a cluster of the level) */
+				boolean clear = where.cluster_index != NONE &&
+					!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_back_facing_surfaces_bit) |
+					FLAG(_collision_test_front_facing_surfaces_bit), &mid, &back, v->object, &hit);
+				int level;
+
+				/* (its feet, middle and top all in view: 1, 5 and 10 over its feet) */
+				for (level = 0; level < 3 && clear; level++)
+				{
+					real_point3d to = mid;
+
+					to.z += level == 0 ? -4.0f : level == 1 ? 0.0f : 5.0f;
+					line.i = (to.x - from.x) * 0.9f, line.j = (to.y - from.y) * 0.9f, line.k = (to.z - from.z) * 0.9f;
+					clear = !collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+						FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit), &from, &line, v->object, &hit);
+				}
+				if (clear)
+				{
+					chosen = offsets[o];
+					break;
+				}
+			}
+		}
+		if (!(a == 180.0f && d == 30.0f))
+			a += chosen;
+	}
+	a = (float)v->facing + a * 0.01745329f;
+	at.x = v->position[0] + d * cosf(a), at.y = v->position[1] + d * sinf(a);
+	at.z = v->position[2] - 6.0f * v->gs.buckle + h;
+	{
+		float tx = v->position[0] - at.x, ty = v->position[1] - at.y, tz = v->position[2] - 6.0f * v->gs.buckle + 5.0f - at.z;
+
+		yaw = atan2f(ty, tx), pitch = atan2f(tz, sqrtf(tx * tx + ty * ty));
+	}
+	forward.i = cosf(yaw) * cosf(pitch), forward.j = sinf(yaw) * cosf(pitch), forward.k = sinf(pitch);
+	up.i = -cosf(yaw) * sinf(pitch), up.j = -sinf(yaw) * sinf(pitch), up.k = cosf(pitch);
+	director_script_camera(TRUE);
+	scripted_camera_set_camera_point_absolute(&at, &forward, &up, 70.0f * 0.01745329f, 0);
+}
+
 static void giant_crew_killed(struct h3sv_vehicle const *v)
 {
 	struct h3s_squad const *q;
@@ -3379,6 +3487,7 @@ static void giants_update(void)
 
 	if (!h3sv.giant_count || !player_position(&here))
 		return;
+	giant_camera_update();
 	/* (round 5, HALO_H3_GIANT_DROP's test: the player's height over the giant's middle, a second apart) */
 	if (getenv("HALO_H3_GIANT_DROP") && h3s.clock % 30 == 0)
 	{
