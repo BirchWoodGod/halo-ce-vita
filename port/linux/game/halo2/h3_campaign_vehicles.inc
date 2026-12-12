@@ -1042,6 +1042,21 @@ static void vehicles_gather(struct h3_cache *cache, unsigned long scenario)
 		platform_log("h3 campaign: vehicles: %ld kinds in the palette, %ld squads' starting locations ride one (%ld dropships, %ld with a command script), "
 			"%ld point sets (%ld points)", h3sv.palette_count, h3sv.location_count, dropships, scripted, h3sv.set_count, h3sv.point_count);
 	}
+	/* (h3-camp9, F-4: each giant location's body - its giant body index and the Object Names entry of that giant placement -,
+	said at load: 100's crater_cov_scarab01 / 02 and cin_scarab_a / b) */
+	for (i = 0; i < h3sv.location_count; i++)
+	{
+		struct h3sv_location const *l = &h3sv.locations[i];
+		long n, body = NONE;
+
+		if (l->palette < H3SV_GIANT_FIRST)
+			continue;
+		for (n = 0; l->body >= 0 && n < h3s.object_count; n++)
+			if (h3s.objects[n].type == 12 && h3s.objects[n].placement == l->body)
+				body = n;
+		platform_log("h3 campaign: giants: %s's location: giant body %d = %s", l->squad >= 0 && l->squad < h3s.squad_count ? h3s.squads[l->squad].name : "?",
+			(int)l->body, body != NONE ? h3s.objects[body].name : "(no object name)");
+	}
 	for (i = 0; i < h3sv.palette_count; i++)
 	{
 		if (vehicle_is_dropship((short)i))

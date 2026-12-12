@@ -3009,7 +3009,7 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 	}
 	case _h3s_target_destroyed:
 		/* (a giant made here: its engine destroyed. h3-camp9, F-4: that giant's - the object named is a giant's body (100's
-		cin_scarab_a / cin_scarab_b are crater_cov_scarab02's / 01's by their starting locations' giant body) -; a giant body
+		cin_scarab_a / cin_scarab_b are crater_cov_scarab01's / 02's by their starting locations' giant body (gb-100)) -; a giant body
 		not made yet: not destroyed; a name not a giant's: not known) */
 		if (!h3sv.giant_count || !h3sv.on)
 			return FALSE;
