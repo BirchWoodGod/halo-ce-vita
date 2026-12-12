@@ -47,6 +47,9 @@ Xenia:
 #include "objects/objects.h"
 #include "physics/collision_model_definitions.h"
 #include "tag_files/tag_groups.h"
+#include "tag_files/tag_files.h"
+#include "models/models.h"
+#include "models/model_definitions.h"
 #include "units/unit_definitions.h"
 #include "units/biped_definitions.h"
 
@@ -109,6 +112,76 @@ void h3_gameplay_player_rules_apply(
 			gp_write(biped + offsetof(struct biped_definition, biped.collision_radius), rules->radius);
 		}
 	}
+}
+
+#include <stdlib.h>
+
+/* (rfix3) a Halo 3 character's held weapon drawn in its hand. A Halo 3 character's markers are written on "every
+permutation" (h2_weapons.c h2w_model_write) and models.c matches an object's permutation exactly: its "right hand" is
+found by no lookup, and the weapon it takes in hand is attached at its first node, its pelvis - every Brute's spiker,
+every Grunt's pistol drawn inside the body (render-scenes.md RS-3: the Ark camp's Brutes hold their spikers).
+HALO_H3_HELD_WEAPON_HAND: 1 (default) the weapon DRAWN at the hand marker - the simulation untouched (it stays
+attached at the first node, as in Milestone B.1, so the AI's shots start where they did until the gameplay round
+starts them on the eye line, as the spec says); 2 the marker written where models.c finds it (a GAMEPLAY change:
+the weapon attached at the hand, its shots move); 0 neither, as before */
+int h3_held_weapon_hand_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = getenv("HALO_H3_HELD_WEAPON_HAND") ? atoi(getenv("HALO_H3_HELD_WEAPON_HAND")) : 1;
+	return on;
+}
+
+/* (render_objects.c, the matrices an object is drawn with) a weapon held at a Halo 3 character's first node: its
+matrices moved by (the holder's hand marker) x (the holder's first node) inverse - as object_attach_to_marker would
+have put it with an empty grip marker */
+real_matrix4x3 *h3_held_weapon_drawn(long object_index, real_matrix4x3 *matrices)
+{
+	boolean halo3_mode_active(void);
+	static real_matrix4x3 moved[MAXIMUM_NODES_PER_MODEL];
+	struct object_datum *o, *holder;
+	struct object_definition *d, *hd;
+	struct model *model, *holder_model;
+	struct model_marker *marker;
+	struct model_marker_instance *instance;
+	real_matrix4x3 const *holder_nodes;
+	real_matrix4x3 hand, local, inverse, delta;
+	char const *name;
+	short mi, n, count;
+
+	if (!matrices || h3_held_weapon_hand_on() != 1 || !halo3_mode_active())
+		return matrices;
+	o = object_try_and_get(object_index);
+	if (!o || o->object.parent_object_index == NONE || o->object.parent_node_index != 0 || !(holder = object_try_and_get(o->object.parent_object_index)))
+		return matrices;
+	name = tag_get_name(holder->definition_index);
+	if (!name || strncmp(name, "h3\\characters\\", 14))
+		return matrices;
+	d = (struct object_definition *)tag_get('obje', o->definition_index);
+	hd = (struct object_definition *)tag_get('obje', holder->definition_index);
+	if (!d || !hd || d->object.model.index == NONE || hd->object.model.index == NONE)
+		return matrices;
+	mi = model_find_marker(hd->object.model.index, "right hand");
+	if (mi == NONE)
+		return matrices;
+	holder_model = (struct model *)tag_get('mode', hd->object.model.index);
+	model = (struct model *)tag_get('mode', d->object.model.index);
+	marker = TAG_BLOCK_GET_ELEMENT(&holder_model->markers, mi, struct model_marker);
+	if (marker->instances.count < 1)
+		return matrices;
+	instance = TAG_BLOCK_GET_ELEMENT(&marker->instances, 0, struct model_marker_instance);
+	holder_nodes = object_get_node_matrices(o->object.parent_object_index);
+	if (!holder_nodes || instance->node_index >= MIN(holder_model->nodes.count, MAXIMUM_NODES_PER_MODEL))
+		return matrices;
+	matrix4x3_from_point_and_quaternion(&local, &instance->translation, &instance->rotation);
+	matrix4x3_multiply(&holder_nodes[instance->node_index], &local, &hand);
+	matrix4x3_inverse(&holder_nodes[0], &inverse);
+	matrix4x3_multiply(&hand, &inverse, &delta);
+	count = (short)MIN(model->nodes.count, MAXIMUM_NODES_PER_MODEL);
+	for (n = 0; n < count; n++)
+		matrix4x3_multiply(&delta, &matrices[n], &moved[n]);
+	return moved;
 }
 
 /* ---------- gravity */
@@ -1369,6 +1442,79 @@ static boolean gp_test_command(char const *command)
 		snprintf(gp.armed, sizeof(gp.armed), "%s", command + 6);
 		platform_log("gp: armed %s (run once the player holds a weapon)", gp.armed);
 	}
+	else if (!strncmp(command, "marker ", 7))
+	{
+		/* ("marker NAME MARKER", rfix3: every object whose tag name holds NAME - how many of its marker MARKER are found
+		on it as it is, and where the first is) */
+		char name[96] = "", marker[64] = "";
+		struct object_iterator it;
+		struct object_datum *o;
+
+		sscanf(command + 7, "%95s %63[^\n]", name, marker);
+		object_iterator_new(&it, _object_mask_all, 0);
+		while ((o = object_iterator_next(&it)) != NULL)
+		{
+			char const *tag = tag_get_name(o->definition_index);
+			struct object_marker m;
+			short found;
+
+			if (!tag || !strstr(tag, name))
+				continue;
+			found = object_get_marker_by_name(it.index, marker, &m, 1);
+			platform_log("gp %ld: marker %s '%s': %d found, node %d at %.2f %.2f %.2f", (long)game_time_get(), tag, marker, (int)found,
+				(int)m.node_index, m.matrix.position.x, m.matrix.position.y, m.matrix.position.z);
+		}
+	}
+	else if (!strncmp(command, "nodes ", 6))
+	{
+		/* ("nodes NAME", rfix3: every object whose tag name holds NAME - its position, its parent, its first node's
+		origin in the world and the parent's - the held-weapon check: where a unit's weapon is drawn) */
+		struct object_iterator it;
+		struct object_datum *o;
+
+		object_iterator_new(&it, _object_mask_all, 0);
+		while ((o = object_iterator_next(&it)) != NULL)
+		{
+			char const *name = tag_get_name(o->definition_index);
+			real_matrix4x3 const *m = object_get_node_matrix(it.index, 0);
+			real_matrix4x3 const *pm = o->object.parent_object_index != NONE ? object_get_node_matrix(o->object.parent_object_index, 0) : NULL;
+
+			if (!name || !strstr(name, command + 6))
+				continue;
+			if (o->object.parent_object_index != NONE)
+			{
+				struct object_marker hand;
+				short found = object_get_marker_by_name(o->object.parent_object_index, "right hand", &hand, 1);
+
+				platform_log("gp %ld: nodes: its holder's \"right hand\": %d found, node %d", (long)game_time_get(), (int)found, (int)hand.node_index);
+				{
+					struct object_datum *holder = object_get(o->object.parent_object_index);
+					struct object_definition *hd = (struct object_definition *)tag_get('obje', holder->definition_index);
+					short mi = model_find_marker(hd->object.model.index, "right hand");
+					short rc;
+					byte const *perms = object_get_region_permutations(o->object.parent_object_index, &rc);
+
+					if (mi != NONE)
+					{
+						struct model *model = (struct model *)tag_get('mode', hd->object.model.index);
+						struct model_marker *mk = TAG_BLOCK_GET_ELEMENT(&model->markers, mi, struct model_marker);
+						struct model_marker_instance *in = mk->instances.count ? TAG_BLOCK_GET_ELEMENT(&mk->instances, 0, struct model_marker_instance) : NULL;
+
+						platform_log("gp: nodes: holder's model marker %d '%s': %ld instances, first region %d permutation %d node %d; the holder's region 0 permutation %d, %d nodes",
+							(int)mi, mk->name, (long)mk->instances.count, in ? (int)in->region_index : -1, in ? (int)in->permutation_index : -1,
+							in ? (int)in->node_index : -1, perms ? (int)perms[0] : -1, (int)model->nodes.count);
+					}
+					else
+						platform_log("gp: nodes: holder's model has no \"right hand\" marker by name");
+				}
+			}
+			platform_log("gp %ld: nodes %s %08lx: position %.2f %.2f %.2f parent %08lx node 0 at %.2f %.2f %.2f scale %.2f (parent's %.2f %.2f %.2f)",
+				(long)game_time_get(), name, (unsigned long)it.index, o->object.position.x, o->object.position.y, o->object.position.z,
+				(unsigned long)o->object.parent_object_index, m ? m->position.x : 0.0f, m ? m->position.y : 0.0f,
+				m ? m->position.z : 0.0f, m ? m->scale : 0.0f, pm ? pm->position.x : 0.0f, pm ? pm->position.y : 0.0f,
+				pm ? pm->position.z : 0.0f);
+		}
+	}
 	else if (!unit)
 		platform_log("gp: %s: no player unit", command);
 	else if (!strcmp(command, "stats"))
@@ -1509,8 +1655,17 @@ static boolean gp_test_command(char const *command)
 			struct player_control *player_control_get(short local_player_index);
 			struct player_control *control = player_control_get(0);
 
+			/* (rfix2: the yaw in 0..2 pi, as the engine's angles are - a negative one (the graphics factory's -1.9, -90,
+			-180) failed player_control_modify_desired_angles' valid_euler_angles2d the next update and the game
+			halted on its halt screen: the "freeze after a test teleport") */
+			float turned = fmodf(yaw * 0.017453292f, 2.0f * (float)_pi);
+
+			if (turned < 0.0f)
+				turned += 2.0f * (float)_pi;
+			if (!(turned >= 0.0f && turned < 2.0f * (float)_pi))
+				turned = 0.0f;
 			if (control)
-				control->desired_angles.yaw = yaw * 0.017453292f, control->desired_angles.pitch = 0.0f;
+				control->desired_angles.yaw = turned, control->desired_angles.pitch = 0.0f;
 		}
 		unit->unit.aiming_vector = forward;
 		platform_log("gp %ld: tp %.2f %.2f %.2f yaw %.1f", (long)game_time_get(), at.x, at.y, at.z, yaw);

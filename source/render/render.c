@@ -903,6 +903,7 @@ static void render_window(
 #endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		structure_render_preprocess();
+		HALO2(HALO2_DRAW_LABEL("structure", NULL))
 		structure_render_lightmaps();
 #ifdef HALO_CONSOLE_FILL_SAVERS
 		if (sky_late)
@@ -917,9 +918,11 @@ static void render_window(
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
 		/* port: display.ray_tracing's
 		traced shadows take the projected ones' place */
+		HALO2(HALO2_DRAW_LABEL("object_shadow", NULL))
 		if (!modern_lighting_replaces_object_shadows())
 			render_object_shadows();
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
+		HALO2(HALO2_DRAW_LABEL("light_diffuse", NULL))
 		lights_render_diffuse();
 
 		if (decals)
@@ -1034,6 +1037,7 @@ static void render_window(
 		/* port: and every effect's (port/linux/game/render_enumerate.c) */
 		render_enumerate_effects();
 #endif
+		HALO2_HOOK_PARTICLES_END(rasterizer_target == _render_target_primary);
 		HALO_PERF_RENDER_PART(_halo_perf_render_transparent);
 		rasterizer_transparent_geometry_draw(TRUE);
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
@@ -1058,6 +1062,7 @@ static void render_window(
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		structure_render_fog_screen();
 		HALO_PERF_RENDER_PART(_halo_perf_render_lens_flares);
+		HALO2(HALO2_DRAW_LABEL("lens_flare_then_post", NULL))
 		rasterizer_lens_flares_draw(); HALO2_HOOK_BLOOM(rasterizer_target == _render_target_primary);
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		/* port: Stubbs mode's image effect over the 3D view
@@ -1088,6 +1093,7 @@ static void render_window(
 			rectangle2d bounds;
 
 			/* (the HUD in the interface's units: interface_draw_screen) */
+			HALO2(HALO2_DRAW_LABEL("hud", NULL))
 			interface_draw_screen();
 			rasterizer_screen_flash();
 			/* port: an OpenSauce map's post-processing after the HUD, and after

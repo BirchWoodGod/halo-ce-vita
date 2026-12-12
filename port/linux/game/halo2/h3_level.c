@@ -402,6 +402,9 @@ struct shader
 	/* (round 25) its self-illumination added after the texture pass, as Halo 3 adds it (not times the base map):
 	colour x intensity, linear (the writer makes it the square root of that times the bake's exposure) */
 	boolean glow_added;
+	long model_glow;            /* (rfix3) drawn as a model (instanced geometry, objects): its self-illumination map tinted, its base (NONE: none) */
+	long model_glow_white;      /* (rfix3) and the white multipurpose map that makes it self-lit whole */
+	float model_glow_scale;
 	float glow_colour[3];
 	float terrain_bump_scales[4][2];
 	/* (round 17) a static environment map (environment mapping per_pixel) drawn as this engine's reflection: its cube
@@ -463,6 +466,7 @@ struct bitmap
 	short armor;                 /* (product option 110, the player's: its h3_menu_armors record + 1) */
 	short flash;                 /* (product option 103 on the main menu: its h3_menu_flashes record + 1 - made again as it flashes) */
 	float product_tint[3];       /* (product options 100, 101: a halogram's self-illumination) its colour times its intensity */
+	boolean product_plain;       /* (rfix3, a custom shader's layers, option 7) the maps' product without the detail multiplier */
 	short layer_count;           /* (menu round 24, product option 102: the main menu's multilayer halogram) its layers, */
 	float layer_depth, layer_darken; /* their depth (uv) and each layer's darkening */
 	float product_light[3];      /* (the main menu's storm: a blended albedo product made in this light; 0 0 0: as it is) */
@@ -5337,6 +5341,7 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	s->bump = NONE;
 	s->bump_scale[0] = s->bump_scale[1] = 1.0f;
 	s->detail_aspect = 1.0f;
+	s->model_glow = s->model_glow_white = NONE;
 	for (i = 0; i < 4; i++)
 		s->terrain_bumps[i] = NONE;
 	s->group = 'senv';
@@ -5505,6 +5510,31 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			base_tag = shader_texture(build, postprocess, template_tag, "base_map", base_scale);
 			detail_tag = shader_texture(build, postprocess, template_tag, "detail_map", detail_scale);
 			detail2_tag = shader_texture(build, postprocess, template_tag, "detail_map2", detail2_scale);
+			/* (rfix3) a custom shader (rmcs: Halo 3's shader_custom, its own albedo - the one on the discs' levels,
+			070_waste's sky\waterfall\shaders\waterfall, a scenery Construct borrows -, template _10_...: its
+			maps waterfall_base_mask (the sheet's shape), waterfall_layer0..2 (the falling water, twice, and its
+			spray) and the rmsh's bump, specular and self-illumination maps by their names). This engine had no
+			reader for it - no base_map: NOT-DRAWN, its scenery's water left out. Read as the nearest rmsh
+			albedo: its mask times its two water layers (option 7, base x detail x detail 2 x 4.59 squared, alpha their
+			product: the sheet faint and streaked where the layers' streaks cross - the original's waterfall is a faint
+			white veil over Construct's sky, render-scenes.md's golden frame con-s270; one layer alone (option 0) was a
+			bright white wall), drawn
+			as its blend mode says (alpha blend), as the rmsh waterfall_liquid beside it is. Its layers' scrolling
+			is not drawn (a still sheet). HALO_H3_CUSTOM_SHADERS=0: not drawn, as before */
+			if (t.group_tag == 'rmcs' && base_tag == NONE && env_float("HALO_H3_CUSTOM_SHADERS", 1.0f) != 0.0f)
+			{
+				base_tag = shader_texture(build, postprocess, template_tag, "waterfall_base_mask", base_scale);
+				detail_tag = shader_texture(build, postprocess, template_tag, "waterfall_layer0", detail_scale);
+				detail2_tag = shader_texture(build, postprocess, template_tag, "waterfall_layer1", detail2_scale);
+				if (base_tag != NONE && !bitmap_is_real(build, detail_tag))
+					detail_tag = NONE;
+				if (!bitmap_is_real(build, detail2_tag))
+					detail2_tag = NONE;
+				platform_log("h3 level: %s: a custom shader read as its mask %s x its layers %s (x %.1f %.1f) and %s (x %.1f %.1f)", name,
+					base_tag != NONE ? tag_short_name(h3_cache_tag_name(cache, base_tag)) : "-",
+					detail_tag != NONE ? tag_short_name(h3_cache_tag_name(cache, detail_tag)) : "-", detail_scale[0], detail_scale[1],
+					detail2_tag != NONE ? tag_short_name(h3_cache_tag_name(cache, detail2_tag)) : "-", detail2_scale[0], detail2_scale[1]);
+			}
 			{
 				float unused[2];
 
@@ -5802,6 +5832,41 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 				platform_log("h3 level: %s: an additive halogram of no texture drawn as its glow (%.2f %.2f %.2f x %.2f)", name,
 					colour[0], colour[1], colour[2], k);
 			}
+		}
+	}
+	/* (rfix3) an additive halogram of a constant albedo seen through its own alpha mask and overlay - Construct's
+	waterfall mist, waterfall_mist (070_waste's sky\waterfall: options 2 3 1 0 0 3 0 - albedo a constant colour 0.75,
+	no base or self-illumination map of its own, overlay waterfall_mist_overlay, alpha_mask_map waterfall_mist_mask),
+	drawn in the original's spawn views (render-scenes.md RS-3: halogram template, SH lighting, additive). Not drawn
+	here: no base map, no illumination. Made as its overlay times its mask (option 100: the one map times the other
+	times the detail multiplier), times its albedo colour times HALO_H3_MIST_LIGHT (0.25: a STAND-IN for the SH light
+	at its place - the level's interior light; this engine does not light an added sheet), added.
+	HALO_H3_MIST_LIGHT=0: not drawn, as before */
+	if (t.group_tag == 'rmhg' && blend_mode == 1 && s->bitmap == NONE && (base_tag == NONE || !bitmap_is_real(build, base_tag)) &&
+		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 && env_float("HALO_H3_MIST_LIGHT", 0.25f) > 0.0f)
+	{
+		float overlay_scale[2] = { 1.0f, 1.0f }, mask_scale[2] = { 1.0f, 1.0f }, albedo[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		long overlay_tag = shader_texture(build, postprocess, template_tag, "overlay_map", overlay_scale);
+		long mask_tag = shader_texture(build, postprocess, template_tag, "alpha_mask_map", mask_scale);
+		long product = bitmap_is_real(build, overlay_tag) && bitmap_is_real(build, mask_tag) ?
+			bitmap_product(build, 100, mask_tag, mask_scale, overlay_tag, overlay_scale, NONE, NULL) : NONE;
+
+		if (product != NONE)
+		{
+			int c;
+
+			shader_constant(build, postprocess, template_tag, "albedo_color", albedo);
+			for (c = 0; c < 3; c++)
+				build->bitmaps[product].product_tint[c] = albedo[c] * env_float("HALO_H3_MIST_LIGHT", 0.25f);
+			s = &build->shaders[build->shader_count];
+			s->bitmap = product;
+			base_tag = mask_tag;
+			base_scale[0] = mask_scale[0];
+			base_scale[1] = mask_scale[1];
+			detail_tag = NONE;
+			platform_log("h3 level: %s: an additive halogram drawn as its overlay x its mask x %.2f (%s x %s at %.1f)", name,
+				albedo[0] * env_float("HALO_H3_MIST_LIGHT", 0.25f), tag_short_name(h3_cache_tag_name(cache, mask_tag)),
+				tag_short_name(h3_cache_tag_name(cache, overlay_tag)), overlay_scale[0] / (mask_scale[0] > 0.0f ? mask_scale[0] : 1.0f));
 		}
 	}
 	/* (the main menu's sky explosions, fx_explosion_*: albedo a constant
@@ -6127,7 +6192,7 @@ flash_done:
 	/* (a blended material of more than one map: its albedo made one map,
 	this engine's transparent shader's - Guardian's canopy, Valhalla's
 	horizon clouds: their masks drawn alone were flat grey and white cards) */
-	if (base_tag != NONE && t.group_tag == 'rmsh' && !s->water && s->bitmap == NONE && (blend_mode == 1 || blend_mode == 2 || blend_mode == 3 || blend_mode == 5) &&
+	if (base_tag != NONE && (t.group_tag == 'rmsh' || t.group_tag == 'rmcs') && !s->water && s->bitmap == NONE && (blend_mode == 1 || blend_mode == 2 || blend_mode == 3 || blend_mode == 5) &&
 		!(menu_storm_ring(build, name) && shader_asked_by_prop))
 	{
 		/* (render-distance round: a sky's blended layer - its clouds - its albedo's alpha kept as the
@@ -6136,7 +6201,7 @@ flash_done:
 		as its details blended by the base's alpha (option 1) - its overlay left out: drawn as its
 		base alone it was a flat sheet with hard edges over the horizon. HALO_H3_SKY_LAYERS=0: as before) */
 		boolean sky_layer = strstr(h3_cache_tag_name(cache, tag), "\\sky\\") && !h3_odst && env_float("HALO_H3_SKY_LAYERS", 1.0f) != 0.0f;
-		int option = template_option(build, template_tag, 0);
+		int option = t.group_tag == 'rmcs' ? (detail2_tag != NONE ? 7 : 0) : template_option(build, template_tag, 0);
 		float overlay_scale[2] = { 1.0f, 1.0f };
 		long overlay_tag = sky_layer && option == 6 ? shader_texture(build, postprocess, template_tag, "detail_map_overlay", overlay_scale) : NONE;
 		/* (two detail overlay: its details' blend (here the first detail) times the overlay - made as option 7,
@@ -6158,6 +6223,23 @@ flash_done:
 				build->bitmaps[product].sky_added = TRUE;
 			build->bitmaps[product].sky_layer = TRUE;
 		}
+		/* (rfix2) an alpha-blended material's (blend mode 3, 5 premultiplied) albedo product draws its alpha - the
+		base's times the details' (option 7: Valhalla's waterfall, its colour map x its mask) -, so its maps keep
+		theirs: read opaque (only the main menu kept them, HALO_H3_PRODUCT_ALPHA) the product's alpha was 1 and
+		the waterfall a solid white sheet (render-scenes.md RS-2: white streaks only where the water falls).
+		HALO_H3_PRODUCT_ALPHA_BLENDED=0: as before */
+		else if (product != NONE && (blend_mode == 3 || blend_mode == 5) && env_float("HALO_H3_PRODUCT_ALPHA_BLENDED", 1.0f) != 0.0f)
+		{
+			int k;
+
+			for (k = 0; k < 3; k++)
+				if (build->bitmaps[product].sources[k] != NONE)
+					build->bitmaps[build->bitmaps[product].sources[k]].needs_alpha = TRUE;
+		}
+		/* (rfix3: a custom shader's water layers are its colour as they are - no detail multiplier: times 4.59
+		squared they were a white wall where the original shows a faint veil) */
+		if (product != NONE && t.group_tag == 'rmcs')
+			build->bitmaps[product].product_plain = TRUE;
 		if (product != NONE)
 		{
 			s->bitmap = product;
@@ -6316,6 +6398,35 @@ flash_done:
 						s->glow_added = TRUE;
 						for (c = 0; c < 3; c++)
 							s->glow_colour[c] = colour[0][c] * intensity[0] * k;
+					}
+					/* (rfix3) the same material drawn as a model - instanced geometry, an object: The Ark's landing
+					zone's warm light strips, light_techstrip_warm (simple self-illumination 1.00 0.91 0.62 x 5 over a
+					color_black stand-in base), 8 draws in the original's ark-lz0 frame (render-scenes.md RS-3) - has no
+					glow pass: this engine's model shader multiplies its light, self-illumination included, by the base,
+					and the black base drew the strips black (the draw log: its model draws with the 8x8 stand-in). A
+					simple or illum-detail glow over a stand-in base is drawn as a model as its self-illumination map
+					tinted by the colour x intensity (held to 1 by its brightest channel), self-lit whole (a white
+					multipurpose map, self-illumination white): unlit, as Halo 3 adds it. HALO_H3_MODEL_GLOW=0: as before */
+					if ((option == 1 || option == 5) && !bitmap_is_real(build, base_tag) && env_float("HALO_H3_MODEL_GLOW", 1.0f) != 0.0f)
+					{
+						long glow = bitmap_product(build, 101, illum_tag, illum_scale, NONE, illum_scale, NONE, NULL);
+						long white = bitmap_generated(build, "h3\\bitmaps\\glow ffffff", 5);
+
+						s = &build->shaders[build->shader_count];
+						if (glow != NONE && white != NONE)
+						{
+							for (c = 0; c < 3; c++)
+							{
+								build->bitmaps[glow].product_tint[c] = s->illum_colours[0][c];
+								build->bitmaps[white].product_tint[c] = 1.0f;
+							}
+							s->model_glow = glow;
+							s->model_glow_white = white;
+							s->model_glow_scale = illum_scale[0];
+							if (getenv("HALO_H3_SHADER_AUDIT"))
+								platform_log("h3 level: %s: as a model its self-illumination drawn self-lit (%.2f %.2f %.2f)", name,
+									s->illum_colours[0][0], s->illum_colours[0][1], s->illum_colours[0][2]);
+						}
 					}
 					if (getenv("HALO_H3_SHADER_AUDIT"))
 						platform_log("h3 level: %s: its self-illumination (option %d, %s) in the lightmap pass, colour %.2f %.2f %.2f "
@@ -6970,7 +7081,10 @@ flash_done:
 	/* (HALO_H3_SHADER_AUDIT=1: one line a render method - its group, its
 	template (the options of each category, Halo 3's render_method_definition
 	order) and how this engine draws it; tools/shader_audit.py adds them up) */
-	if (getenv("HALO_H3_SHADER_AUDIT"))
+	{
+		int h3_draw_log_wanted(void);
+
+		if (getenv("HALO_H3_SHADER_AUDIT") || h3_draw_log_wanted())
 	{
 		struct bitmap const *b = s->bitmap != NONE ? &build->bitmaps[s->bitmap] : NULL;
 		char const *kind = s->group == 'swat' || s->h3_water ? "water" : s->water ? "water-blended" : s->dome ? "dome" :
@@ -6978,9 +7092,16 @@ flash_done:
 			b->product && b->product_option >= 100 ? "illum" : b->product ? "albedo-product" :
 			s->detail != NONE ? "base+detail" : "base";
 
-		platform_log("h3 audit: %c%c%c%c %s %s blend %ld %s%s", (char)(t.group_tag >> 24), (char)(t.group_tag >> 16),
-			(char)(t.group_tag >> 8), (char)t.group_tag, template_tag != NONE ? tag_short_name(h3_cache_tag_name(cache, template_tag)) : "-",
-			kind, blend_mode, h3_cache_tag_name(cache, tag), base_tag != NONE && !bitmap_is_real(build, base_tag) ? " (stand-in base)" : "");
+		void h3_draw_material_note(char const *name, char const *full_name, char const *template_name, char const *kind, long blend);
+
+		if (getenv("HALO_H3_SHADER_AUDIT"))
+			platform_log("h3 audit: %c%c%c%c %s %s blend %ld %s%s", (char)(t.group_tag >> 24), (char)(t.group_tag >> 16),
+				(char)(t.group_tag >> 8), (char)t.group_tag, template_tag != NONE ? tag_short_name(h3_cache_tag_name(cache, template_tag)) : "-",
+				kind, blend_mode, h3_cache_tag_name(cache, tag), base_tag != NONE && !bitmap_is_real(build, base_tag) ? " (stand-in base)" : "");
+		/* (rfix2: the per-draw log names this material's draws by it) */
+		h3_draw_material_note(s->path, h3_cache_tag_name(cache, tag), template_tag != NONE ? tag_short_name(h3_cache_tag_name(cache, template_tag)) : "-",
+			kind, blend_mode);
+	}
 	}
 	build->shader_count++;
 
@@ -7205,6 +7326,8 @@ H3_ALIGN static void frame_atmospheres_write(struct build *build, struct h3_fram
 
 		if (index >= 0 && index < palette_count)
 			setting = h3_cache_read16(cache, palette + 8 * index + 4);
+		if (getenv("HALO_H3_FRAME_LOG"))
+			platform_log("h3 level: cluster %ld: atmosphere index %d of %ld, setting %d", i, index, palette_count, setting);
 		if (setting < 0 || setting >= f->setting_count)
 			setting = 0;
 		f->cluster_setting[i] = (signed char)setting;
@@ -15792,7 +15915,7 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 			case 7:
 			case 9:
 				for (k = 0; k < 3; k++)
-					o[k] = c[k] * d[k] * d2[k] * m * m;
+					o[k] = c[k] * d[k] * d2[k] * (b->product_plain ? 1.0f : m * m);
 				if (b->product_option == 7)
 					o[3] = c[3] * d[3] * d2[3];
 				else
@@ -16080,6 +16203,36 @@ H3_ALIGN static void bitmap_composite_write(struct build *build, long index)
 		}
 	}
 encode:
+	if (getenv("HALO_H3_DEBUG"))
+	{
+		double sum[3] = { 0, 0, 0 };
+		unsigned long n = w * h;
+
+		for (i = 0; i < (long)n; i++)
+		{
+			sum[0] += rgba[4 * i];
+			sum[1] += rgba[4 * i + 1];
+			sum[2] += rgba[4 * i + 2];
+		}
+		{
+			double wsum = 0.0, wch[4] = { 0, 0, 0, 0 };
+			int q;
+
+			for (i = 0; i < (long)n; i++)
+				for (q = 0; q < 4; q++)
+				{
+					wch[q] += kept[4 * i + q];
+					wsum += b->sources[2 + q] != NONE ? kept[4 * i + q] : 0;
+				}
+			platform_log("h3 level: terrain %s: blend weights mean %.3f %.3f %.3f %.3f, the materials' sum %.3f", b->path, wch[0] / n / 255.0,
+				wch[1] / n / 255.0, wch[2] / n / 255.0, wch[3] / n / 255.0, wsum / n / 255.0);
+		}
+		platform_log("h3 level: terrain %s: composite mean %.3f %.3f %.3f, overlay %s mean %.3f %.3f %.3f (%.3f), first material's map mean %.3f %.3f %.3f (%.3f)",
+			b->path, sum[0] / n / 255.0, sum[1] / n / 255.0, sum[2] / n / 255.0, overlay ? overlay->path : "-", overlay ? overlay->mean[0] : 0.0f,
+			overlay ? overlay->mean[1] : 0.0f, overlay ? overlay->mean[2] : 0.0f, overlay ? overlay->mean[3] : 0.0f,
+			first != NONE ? build->bitmaps[b->sources[2 + first]].mean[0] : 0.0f, first != NONE ? build->bitmaps[b->sources[2 + first]].mean[1] : 0.0f,
+			first != NONE ? build->bitmaps[b->sources[2 + first]].mean[2] : 0.0f, first != NONE ? build->bitmaps[b->sources[2 + first]].mean[3] : 0.0f);
+	}
 	/* (DXT5 always: its alpha the blend) */
 	rgba[3] = rgba[3] == 255 ? 254 : rgba[3];
 	if (image_encode(rgba, w, h, &made, &made_size, &format, &mipmaps))
@@ -25417,7 +25570,8 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		unsigned char *o;
 
 		write32(region_at(wr->ti, instances + XBOX_TAG_INSTANCE_SIZE * (L->soso_first + i) + 20), wr->pt->link + root);
-		region_reference(wr->pt, root + 0xA4, 'bitm', sh->bitmap != NONE ? tag_id(bitmap_first + sh->bitmap) : 0xFFFFFFFFUL);
+		region_reference(wr->pt, root + 0xA4, 'bitm', sh->model_glow != NONE ? tag_id(bitmap_first + sh->model_glow) :
+			sh->bitmap != NONE ? tag_id(bitmap_first + sh->bitmap) : 0xFFFFFFFFUL);
 		region_reference(wr->pt, root + 0xBC, 'bitm', 0xFFFFFFFFUL);
 		region_reference(wr->pt, root + 0xDC, 'bitm', sh->detail != NONE ? tag_id(bitmap_first + sh->detail) : 0xFFFFFFFFUL);
 		region_reference(wr->pt, root + 0x164, 'bitm', 0xFFFFFFFFUL);
@@ -25431,6 +25585,26 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		write16(o + 0xD4, 0);
 		writef(o + 0xD8, sh->detail != NONE && sh->detail_scale > 0.0f ? sh->detail_scale : 1.0f);
 		writef(o + 0xEC, 1.0f);
+		/* (rfix3: a glow over a stand-in base - shader_index's model_glow: self-lit whole by a white multipurpose map
+		and a white self-illumination, its map at its own scale) */
+		if (sh->model_glow != NONE && sh->model_glow_white != NONE)
+		{
+			int k;
+
+			region_reference(wr->pt, root + 0xBC, 'bitm', tag_id(bitmap_first + sh->model_glow_white));
+			o = region_at(wr->pt, root);
+			writef(o + 0x74, 1.0f);
+			for (k = 0; k < 3; k++)
+			{
+				writef(o + 0x78 + 4 * k, 1.0f);
+				writef(o + 0x84 + 4 * k, 1.0f);
+			}
+			if (sh->model_glow_scale > 0.001f && sh->model_glow_scale < 1000.0f)
+			{
+				writef(o + 0x9C, sh->model_glow_scale);
+				writef(o + 0xA0, sh->model_glow_scale);
+			}
+		}
 		/* (a main menu lobby character's armour: its lobby's light as a reflection - shader_model's
 		perpendicular and parallel brightness, tint and cube, 0x144..0x164 -: seen face on
 		HALO_H3_MENU_SPECULAR_FACE of the cube (0.15), edge on HALO_H3_MENU_SPECULAR_EDGE (1) -

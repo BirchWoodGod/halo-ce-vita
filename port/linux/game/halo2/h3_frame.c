@@ -70,6 +70,7 @@ HALO_H3_SKY_RANGE=x        (round 16) a sky pixel shown at no more than x times 
 
 #include <math.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -81,6 +82,8 @@ boolean h3_level_direct_loaded(void);
 void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, float measured[2]);
 void (*halo_h3_frame_float)(int on);
 void (*halo_h3_frame_effects_mark)(void);
+/* (rfix3; d3d8_gl.c sets it: the frame after the particles and contrails, kept - h3_frame_particles_end) */
+void (*halo_h3_frame_particles_mark)(void);
 /* (round 12; d3d8_gl.c sets it: the frame's colour as it stands, copied for the next pass) */
 void (*halo_h3_frame_keep)(void);
 /* (the renderer's anisotropy when the player chose none: d3d8_gl.c; h3_level.c sets it) */
@@ -101,7 +104,7 @@ range's top - measured against Xenia's frames of the menu: h3_frame_render */
 static struct
 {
 	boolean read;
-	boolean on, atmosphere, bloom, tone, automatic, instant, log;
+	boolean on, atmosphere, bloom, tone, automatic, instant, log, at_least;
 	boolean stops_set;
 	float stops_fixed;
 	float display_power, exposure_follow, meter_center, bloom_scale, sky_white;
@@ -195,6 +198,7 @@ static void frame_settings_read(void)
 	frame_state.tone = setting_on("HALO_H3_FRAME_TONE", TRUE);
 	frame_state.automatic = setting_on("HALO_H3_FRAME_AUTO", TRUE);
 	frame_state.instant = setting_on("HALO_H3_EXPOSURE_INSTANT", FALSE);
+	frame_state.at_least = setting_on("HALO_H3_EXPOSURE_AT_LEAST", TRUE);
 	frame_state.log = setting_on("HALO_H3_FRAME_LOG", FALSE);
 	frame_state.stops_set = getenv("HALO_H3_EXPOSURE_STOPS") != NULL;
 	frame_state.stops_fixed = setting_float("HALO_H3_EXPOSURE_STOPS", 0.0f);
@@ -267,6 +271,19 @@ void h3_frame_effects_begin(void)
 	with the scene) */
 	if (effects && halo_h3_frame_effects_mark && h3_frame_enabled() && !h3_menu_scene())
 		halo_h3_frame_effects_mark();
+}
+
+/* (rfix3) after the particles and contrails, before the sorted transparents (render.c): the frame kept again, so the
+pass blooms what the particles added - muzzle flashes, explosion fire - and not the transparents after them (a
+waterfall's sheet, glass) */
+void h3_frame_particles_end(void)
+{
+	static int particles = -1;
+
+	if (particles < 0)
+		particles = setting_on("HALO_H3_EFFECTS_BLOOM_PARTICLES", FALSE);
+	if (particles && halo_h3_frame_particles_mark && h3_frame_enabled() && !h3_menu_scene())
+		halo_h3_frame_particles_mark();
 }
 
 void h3_frame_visr_set(int on)
@@ -384,6 +401,7 @@ void h3_frame_screen_effect_set(float const *values)
 		memcpy(frame_screen_effect, values, sizeof(frame_screen_effect));
 }
 
+int h3_draw_log_wanted(void);
 void h3_frame_render(void)
 {
 	static long scenario_index = NONE;
@@ -475,8 +493,8 @@ void h3_frame_render(void)
 	{
 		frame_state.generation = halo_map_generation;
 		frame_state.started = TRUE;
-		/* (the first frame's: the bake's, within the camera fx's range) */
-		frame_state.stops = bake_stops < least ? least : bake_stops > most ? most : bake_stops;
+		/* (the first frame's: the bake's, within the camera fx's range; rfix2: the range's least, where it settles) */
+		frame_state.stops = frame_state.at_least ? least : bake_stops < least ? least : bake_stops > most ? most : bake_stops;
 		frame_state.last_time = frame_seconds();
 		frame_state.history_count = frame_state.history_next = 0;
 		frame_state.atmosphere_setting = -1;
@@ -707,6 +725,19 @@ void h3_frame_render(void)
 	parameters.bloom_inherent = f->bloom_inherent;
 	parameters.bloom_intensity = frame_state.bloom ? f->bloom_intensity * frame_state.bloom_scale : 0.0f;
 	memcpy(parameters.bloom_colors, f->bloom_colors, sizeof(parameters.bloom_colors));
+	/* (rfix3) the effects' light in the bloom. Halo 3 draws its effects into the frame's high-range light before the
+	bloom chain (render-frame.md RF-1 step 8, RF-5) and its muzzle flashes and explosion fire are sums of light on top
+	of the scene (render-effects.md RE-2, RE-3: additive x alpha) - past white where they stack, so they glow: the
+	original's soft glow round a burst's flash and a frag's fire. Here they are drawn after the mark (effects_mark)
+	into the root frame, added after the exposure and held at white (d3d8_gl.c's light pass): under the bloom point
+	(1.2 on Sandtrap), they gave no glow. Now the light each effect adds, times HALO_H3_EFFECTS_BLOOM more (4: a
+	STAND-IN - the effects' own high-range intensity is not read; fitted by eye to the factory's fx-ar and fx-frag+1
+	frames), is put into the bloom's source - the picture's own light as before, the exposure meter's intensity as
+	before (its alpha). 0: as before. Not on the main menu (its effects are drawn in its own pass).
+	(rfix3 second pass, render-effects.md RE-6 and the review's F3: no gain - the effects' UNCLIPPED colour into the
+	bloom's source through the same threshold (d3d8_gl.c); HALO_H3_EFFECTS_BLOOM 1, the x4 gone; the particles' own
+	mark (its full-frame copy) only with HALO_H3_EFFECTS_BLOOM_PARTICLES=1, a test) */
+	parameters.effects_bloom = h3_menu_scene() ? 0.0f : setting_float("HALO_H3_EFFECTS_BLOOM", 1.0f);
 	/* (final_composite's defaults: white, linear, quadratic, cubic) */
 	parameters.tone[0] = frame_state.tone ? 1.4938015821857215f : 1.0f;
 	parameters.tone[1] = frame_state.tone ? 1.0041494251232542f : 1.0f;
@@ -768,6 +799,24 @@ void h3_frame_render(void)
 		parameters.meter_cells = cells;
 	}
 	halo_h3_frame_pass(&parameters, measured);
+	/* (rfix2: the per-draw log's record of the frame's own passes - exposure, tone, bloom - as the referee's final
+	composite constants) */
+	if (h3_draw_log_wanted())
+	{
+		void xgpu_draw_log_note(char const *pass, char const *members);
+		char note[700];
+
+		snprintf(note, sizeof(note), "\"consts\":{\"exposure\":%.4f,\"exposure_stops\":%.3f,\"bake_exposure\":%.4f,"
+			"\"sky_bake_exposure\":%.4f,\"tone\":[%.4f,%.4f,%.4f,%.4f],\"display_power\":%.4f,\"bloom\":[%.4f,%.4f,%.4f],"
+			"\"screen_effect\":[%.3f,%.3f,%.3f,%.3f],\"screen_filter\":[%.3f,%.3f,%.3f,%.3f],\"measured\":[%.4f,%.4f],"
+			"\"viewport\":[%d,%d,%d,%d]}", parameters.exposure, frame_state.stops, parameters.bake_exposure,
+			parameters.sky_bake_exposure, parameters.tone[0], parameters.tone[1], parameters.tone[2], parameters.tone[3],
+			parameters.display_power, parameters.bloom_point, parameters.bloom_inherent, parameters.bloom_intensity,
+			parameters.screen_effect[0], parameters.screen_effect[1], parameters.screen_effect[2], parameters.screen_effect[3],
+			parameters.screen_filter[0], parameters.screen_filter[1], parameters.screen_filter[2], parameters.screen_filter[3],
+			measured[0], measured[1], parameters.viewport[0], parameters.viewport[1], parameters.viewport[2], parameters.viewport[3]);
+		xgpu_draw_log_note("h3_frame_composite", note);
+	}
 	if (parameters.meter_cells)
 	{
 		cells_valid = cells[0] >= 0.0f;
@@ -811,6 +860,19 @@ void h3_frame_render(void)
 			wanted = least;
 		if (wanted > most)
 			wanted = most;
+		/* (rfix2) the exposure Halo 3 settles at is its camera fx's LEAST stops: in all 27 views the graphics
+		factory captured on 9 levels (Valhalla, Sandtrap, Guardian, The Pit, Construct, Sierra 117, Crow's Nest, The
+		Storm, The Ark; spec render-frame.md RF-5 and the draw diff's g_exposure.x), dark interiors and bright
+		sand alike, the original's exposure was near the range's bottom - within 0.16 stops; below the least in 15 views
+		(Sierra, Guardian, Pit, Storm, Ark) and moving at one spot (Sandtrap 0.20 / 0.22 / 0.23 / 0.41; fx-frag+1 +0.16): a
+		live meter, not a pinned value, so this is a STAND-IN; every view a still capture near a spawn (Crow's Nest 0.00 of 0.00..3.50,
+		The Pit 0.44-0.47 of 0.50..2.50, Guardian 1.13-1.21 of 1.25..2.50, Construct -0.40/-0.46 of -0.50..1.00,
+		Sandtrap 0.22 of 0.25..2.50) - where this meter (round 20) drove the dark levels to the range's TOP (The Pit
+		2.49: the frame +2 stops; Crow's Nest +2.97, Sierra 117 +2.78 in the factory's scores). STAND-IN as a rule:
+		no view had the original above its least, so its meter wants less than that everywhere measured.
+		HALO_H3_EXPOSURE_AT_LEAST=0: the meter's, as before */
+		if (frame_state.at_least)
+			wanted = least;
 		if (frame_state.automatic && !fixed_by_tag && !frame_state.stops_set && measured[1] > -15.0f)
 		{
 			if (frame_state.instant)
@@ -884,5 +946,292 @@ void h3_frame_render(void)
 				}
 			}
 		}
+	}
+}
+
+/* (rfix2) Halo 3's first-person view, as the original draws it (owner: "the Halo 3 weapon POV is off"; measured on
+the graphics factory's golden frames of the retail disc - pairs snd-fp, snd-fp-dn, val-fp, grd-fp ...: our world was
+1.32x too wide and drawn 0.22 half-heights too high, the weapon's display 54 / 51 pixels (of 640 x 360) left of and
+above the original's, its digits ~0.8x the size):
+1. the view spans the unit's field of view (70 degrees, x Halo CE's 0.85 on the tangent: 61.5 degrees) across the
+   screen's WIDTH - this engine's Hor+ (the 4:3 view widened) drew ~77 across 16:9 and the world 1.32x small;
+2. the camera looks above the aim: turned up by the angle that puts the aim 7/32 of the half height under the
+   middle (4.19 degrees at 16:9) - the world is drawn lower and Halo 3's lowered reticle sits on the aim (the disc's
+   frames: the reticle's centre at y 219.5 of 360 in the factory's snd-fphud golden frame = 7/32 under the middle);
+3. the first-person weapon is held along the aim (turned back down by that angle about the camera) and drawn
+   1.12x larger about the middle - the 1.12 is INFERRED (a STAND-IN: fitted by eye to the weapon's display on the
+   disc frames snd-fp / val-fp, within a few pixels; no spec rule yet).
+Sources: the disc's frames only (the factory's golden frames: world scale 1.32 by an edge fit, the reticle's place,
+the weapon display's place). (rfix3: a residual of +16..+20 of 720 pixels, the world too high on 10 fp views, is the
+golden frames' own aim, not this rule: the referee's camera block reads 5.1 degrees above its aim where 7/32 gives
+4.19 - its player's aim was ~0.9 degrees above level; see work/rfix3/notes.md.)
+(rfix3, the review's F1) The across-width rule is measured at 16:9 only: a view wider than 16:9 - a stacked
+2-player split-screen view (1280 x 360, 3.56:1), a 21:9 or 32:9 screen - keeps 16:9's height (its sides widen)
+instead of narrowing to a slit. A PORT DECISION until the original's 2-player view is measured.
+Only on foot, unzoomed, in first person, on a Halo 3 level (not the main menu);
+zoomed, seated and third-person views as before. HALO_H3_FOV_ACROSS_WIDTH=0, HALO_H3_RETICLE=0 (or a fraction),
+HALO_H3_FP_SCALE=1 undo each; HALO_H3_FP_VIEW_LOG=1 logs the view. */
+static float h3_fp_view_pitch[4];
+static float h3_fp_view_half_height_tangent[4];
+
+static float h3_fp_env(char const *name, float fallback)
+{
+	char const *value = getenv(name);
+
+	return value && *value ? (float)atof(value) : fallback;
+}
+
+/* the view of local player lp (main.c's set_window_camera_values, after this engine has set it): eligible = on
+foot, unzoomed, first person; aspect = the viewport's width over height */
+void h3_first_person_view(short local_player_index, boolean eligible, float aspect, real *vertical_field_of_view,
+	real_vector3d *forward, real_vector3d *up)
+{
+	boolean h3_menu_scene(void);
+	float half, fraction, pitch = 0.0f;
+
+	if (local_player_index < 0 || local_player_index >= 4)
+		return;
+	h3_fp_view_pitch[local_player_index] = 0.0f;
+	h3_fp_view_half_height_tangent[local_player_index] = 0.0f;
+	if (!eligible || h3_menu_scene() || !(aspect > 0.0f) || !vertical_field_of_view || !forward || !up)
+		return;
+	half = tanf(0.5f * *vertical_field_of_view);
+	if (h3_fp_env("HALO_H3_FOV_ACROSS_WIDTH", 1.0f) != 0.0f)
+	{
+		/* (this engine's vertical tangent is 0.75 x 0.85 x the unit's tangent - Hor+ from a 4:3 picture: the same
+		0.85 x the unit's tangent across the width instead. Measured: the disc's frames are 1.32x this engine's Hor+
+		view, 1.16x a plain 70 degrees across the width = 1 / 0.85; 61.5 degrees across 16:9) */
+		float across = half / 0.75f / (aspect > 16.0f / 9.0f ? 16.0f / 9.0f : aspect);
+
+		*vertical_field_of_view = 2.0f * atanf(across);
+		half = across;
+	}
+	h3_fp_view_half_height_tangent[local_player_index] = half;
+	fraction = h3_fp_env("HALO_H3_RETICLE", 7.0f / 32.0f);
+	if (fraction > 0.0f && fraction < 1.0f)
+	{
+		real_vector3d left, turned_forward, turned_up;
+		float c, s;
+
+		pitch = atanf(fraction * half);
+		c = cosf(pitch), s = sinf(pitch);
+		cross_product3d(up, forward, &left);
+		/* (turned up about the left axis: forward toward up) */
+		turned_forward.i = forward->i * c + up->i * s;
+		turned_forward.j = forward->j * c + up->j * s;
+		turned_forward.k = forward->k * c + up->k * s;
+		turned_up.i = up->i * c - forward->i * s;
+		turned_up.j = up->j * c - forward->j * s;
+		turned_up.k = up->k * c - forward->k * s;
+		*forward = turned_forward;
+		*up = turned_up;
+		h3_fp_view_pitch[local_player_index] = pitch;
+		(void)left;
+	}
+	if (h3_fp_env("HALO_H3_FP_VIEW_LOG", 0.0f) != 0.0f)
+	{
+		static long logged;
+
+		if (logged++ < 20)
+			platform_log("h3 fp view: player %d aspect %.3f vertical fov %.2f deg (across the width %.2f), camera %.2f deg over the aim",
+				(int)local_player_index, aspect, *vertical_field_of_view * 57.29578f, 2.0f * atanf(half * aspect) * 57.29578f,
+				pitch * 57.29578f);
+	}
+}
+
+/* how far the camera of local player lp is turned up over the aim this frame (radians; 0 = not) */
+float h3_first_person_view_pitch(short local_player_index)
+{
+	return local_player_index >= 0 && local_player_index < 4 ? h3_fp_view_pitch[local_player_index] : 0.0f;
+}
+
+/* the lowered reticle's drop in pixels for a view half_height pixels high (h3_hud.c) */
+short h3_first_person_reticle_pixels(short local_player_index, short half_height)
+{
+	float pitch = h3_first_person_view_pitch(local_player_index);
+	float half;
+
+	if (pitch == 0.0f)
+		return 0;
+	half = h3_fp_view_half_height_tangent[local_player_index];
+	return half > 0.0f ? (short)floorf(half_height * tanf(pitch) / half + 0.5f) : 0;
+}
+
+/* the first-person weapon's projection scale on a Halo 3 first-person view (1 elsewhere) */
+float h3_first_person_weapon_scale(short local_player_index)
+{
+	if (h3_fp_env("HALO_H3_FP_VIEW_LOG", 0.0f) != 0.0f)
+	{
+		static long logged;
+
+		if (logged++ < 5)
+			platform_log("h3 fp view: weapon scale asked for player %d (tangent %.3f)", (int)local_player_index,
+				local_player_index >= 0 && local_player_index < 4 ? h3_fp_view_half_height_tangent[local_player_index] : -1.0f);
+	}
+	if (local_player_index < 0 || local_player_index >= 4 || h3_fp_view_half_height_tangent[local_player_index] <= 0.0f)
+		return 1.0f;
+	return h3_fp_env("HALO_H3_FP_SCALE", 1.12f);
+}
+
+/* ---------- (rfix2) the per-draw log's names (HALO_RENDER_DRAWLOG, d3d8_gl.c writes the log)
+
+A draw is labelled by the engine's draw code (HALO2_DRAW_LABEL: the pass and the shader tag's data; render_model:
+the model and its light). Here the shader's data is named: its tag (a Halo 3 level's shaders carry the Halo 3
+render method's path, h3_level.c), the tag's group and - from the material audit's line, noted while the level is
+made - the Halo 3 template's option string, as the referee's draw log names its pixel shader. */
+static void h3_draw_json_string(char *out, size_t size, char const *text);
+struct h3_draw_material
+{
+	char name[192];
+	char full_name[256];
+	char template_name[48];
+	char kind[24];
+	long blend;
+};
+static struct h3_draw_material *h3_draw_materials;
+static long h3_draw_material_count, h3_draw_material_capacity;
+
+int h3_draw_log_wanted(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+		wanted = getenv("HALO_RENDER_DRAWLOG") && *getenv("HALO_RENDER_DRAWLOG") ? 1 : 0;
+	return wanted;
+}
+
+/* (h3_level.c's material audit, while a level is made) */
+void h3_draw_material_note(char const *name, char const *full_name, char const *template_name, char const *kind, long blend)
+{
+	struct h3_draw_material *m;
+
+	if (!h3_draw_log_wanted() || !name)
+		return;
+	if (h3_draw_material_count == h3_draw_material_capacity)
+	{
+		long capacity = h3_draw_material_capacity ? 2 * h3_draw_material_capacity : 1024;
+		struct h3_draw_material *grown = realloc(h3_draw_materials, (size_t)capacity * sizeof(*grown));
+
+		if (!grown)
+			return;
+		h3_draw_materials = grown;
+		h3_draw_material_capacity = capacity;
+	}
+	m = &h3_draw_materials[h3_draw_material_count++];
+	snprintf(m->name, sizeof(m->name), "%s", name);
+	h3_draw_json_string(m->full_name, sizeof(m->full_name), full_name ? full_name : "");
+	snprintf(m->template_name, sizeof(m->template_name), "%s", template_name ? template_name : "-");
+	snprintf(m->kind, sizeof(m->kind), "%s", kind ? kind : "");
+	m->blend = blend;
+}
+
+static struct h3_draw_material const *h3_draw_material_find(char const *name)
+{
+	long i;
+
+	for (i = h3_draw_material_count - 1; i >= 0; i--)
+	{
+		if (!strcmp(h3_draw_materials[i].name, name))
+			return &h3_draw_materials[i];
+	}
+	return NULL;
+}
+
+#include "cache/cache_files.h"
+
+/* the loaded tag whose data is at data (NONE): a scan, remembered for the frame's later draws */
+static long h3_draw_tag_of_data(void const *data)
+{
+	static struct { void const *data; long tag; } known[512];
+	unsigned long slot = ((unsigned long)(size_t)data >> 4) & 511;
+	long i, count;
+
+	struct tag_iterator iterator;
+	long tag;
+
+	if (!data || !global_tag_instances)
+		return NONE;
+	if (known[slot].data == data)
+		return known[slot].tag;
+	(void)count;
+	tag_iterator_new(&iterator, NONE);
+	while ((tag = tag_iterator_next(&iterator)) != NONE)
+	{
+		i = (long)(short)tag;
+		if (global_tag_instances[i].base_address && xbox_pointer(global_tag_instances[i].base_address) == data)
+			break;
+	}
+	known[slot].data = data;
+	known[slot].tag = tag != NONE ? (long)(short)tag : NONE;
+	return known[slot].tag;
+}
+
+static void h3_draw_json_string(char *out, size_t size, char const *text)
+{
+	size_t used = 0;
+
+	for (; text && *text && used + 3 < size; text++)
+	{
+		if (*text == '"' || *text == '\\')
+			out[used++] = '\\';
+		out[used++] = (unsigned char)*text < 32 ? ' ' : *text;
+	}
+	out[used] = 0;
+}
+
+static void h3_draw_tag_describe(char const *key, long tag, char *out, size_t size)
+{
+	char name[256], group[5];
+	unsigned long g;
+	struct h3_draw_material const *m;
+
+	if (tag == NONE)
+	{
+		snprintf(out, size, "\"%s\":null", key);
+		return;
+	}
+	{
+		char const *raw = global_tag_instances[tag].name ? xbox_pointer(global_tag_instances[tag].name) : "";
+
+		m = h3_draw_material_find(raw);
+		h3_draw_json_string(name, sizeof(name), raw);
+	}
+	g = (unsigned long)global_tag_instances[tag].group_tag;
+	group[0] = (char)(g >> 24), group[1] = (char)(g >> 16), group[2] = (char)(g >> 8), group[3] = (char)g, group[4] = 0;
+	if (m)
+		snprintf(out, size, "\"%s\":\"%s\",\"%s_group\":\"%s\",\"%s_h3\":\"%s\",\"template\":\"%s\",\"audit\":\"%s\",\"audit_blend\":%ld",
+			key, name, key, group, key, m->full_name, m->template_name, m->kind, m->blend);
+	else
+		snprintf(out, size, "\"%s\":\"%s\",\"%s_group\":\"%s\"", key, name, key, group);
+}
+
+/* the draw's shader as JSON members ("material", its group, template, audit kind) */
+void h3_draw_shader_describe(void const *shader, char *out, size_t size)
+{
+	h3_draw_tag_describe("material", h3_draw_tag_of_data(shader), out, size);
+}
+
+/* the draw's model (tag index) and its light as JSON members */
+void h3_draw_model_describe(long model_index, struct render_lighting const *lighting, unsigned long flags, int first_person,
+	char *out, size_t size)
+{
+	char tag[400];
+	int used;
+
+	h3_draw_tag_describe("object_model", model_index != NONE ? (long)(short)model_index : NONE, tag, sizeof(tag));
+	used = snprintf(out, size, "%s,\"first_person\":%d,\"model_flags\":%lu", tag, first_person, flags);
+	if (lighting && used > 0 && (size_t)used < size)
+	{
+		used += snprintf(out + used, size - (size_t)used,
+			",\"consts\":{\"ambient\":[%.4f,%.4f,%.4f],\"distant_lights\":%d", lighting->ambient_color.red,
+			lighting->ambient_color.green, lighting->ambient_color.blue, (int)lighting->distant_light_count);
+		if (lighting->distant_light_count > 0 && used > 0 && (size_t)used < size)
+			used += snprintf(out + used, size - (size_t)used, ",\"light0_color\":[%.4f,%.4f,%.4f],\"light0_direction\":[%.4f,%.4f,%.4f]",
+				lighting->distant_lights[0].color.red, lighting->distant_lights[0].color.green, lighting->distant_lights[0].color.blue,
+				lighting->distant_lights[0].direction.i, lighting->distant_lights[0].direction.j, lighting->distant_lights[0].direction.k);
+		if (used > 0 && (size_t)used < size)
+			snprintf(out + used, size - (size_t)used, ",\"reflection_tint\":[%.4f,%.4f,%.4f,%.4f],\"point_lights\":%d}",
+				lighting->reflection_tint_color.alpha, lighting->reflection_tint_color.red, lighting->reflection_tint_color.green,
+				lighting->reflection_tint_color.blue, (int)lighting->point_light_count);
 	}
 }

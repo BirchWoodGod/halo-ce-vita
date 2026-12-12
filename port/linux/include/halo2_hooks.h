@@ -257,6 +257,15 @@ made - and the weapon drawn by its own table alone, as Project Ark's */
 	void halo2_first_person_offset(struct weapon_definition const *, struct real_matrix4x3 *, long); \
 	if (halo2_mode_active()) halo2_first_person_offset((weapon_definition), (node_matrices), (long)(node_count)); }
 
+/* (rfix2, the rasterizer's draw code) the per-draw log's label for the draws
+that follow: the pass and the shader's tag data (d3d8_gl.c,
+HALO_RENDER_DRAWLOG); render_model's: the model and its light */
+#define HALO2_DRAW_LABEL(pass, shader) \
+	{ void xgpu_draw_label(char const *, void const *); xgpu_draw_label((pass), (shader)); }
+#define HALO2_DRAW_LABEL_MODEL(model_index, lighting, flags, first_person) \
+	{ void xgpu_draw_label_model(long, void const *, unsigned long, int); \
+	xgpu_draw_label_model((long)(model_index), (lighting), (unsigned long)(flags), (first_person)); }
+
 /* (render.c, after the lens flares) Halo 2's bloom over a Halo 2 level's
 frame - the player's window's, between the frame and its interface - as
 Project Ark draws it (h2_bloom.c, its pass d3d8_gl.c's) */
@@ -270,6 +279,11 @@ the level but not the effects drawn over it (h3_frame.c) */
 #define HALO2_HOOK_EFFECTS_BEGIN(primary) \
 	{ boolean halo3_mode_active(void); void h3_frame_effects_begin(void); \
 	if ((primary) && halo3_mode_active()) h3_frame_effects_begin(); }
+/* (render.c, rfix3: after the particles and contrails, before the sorted transparents) the frame as it stands
+kept again: what the particles added glows (h3_frame.c's effects_bloom) */
+#define HALO2_HOOK_PARTICLES_END(primary) \
+	{ boolean halo3_mode_active(void); void h3_frame_particles_end(void); \
+	if ((primary) && halo3_mode_active()) h3_frame_particles_end(); }
 
 /* (tag_validate.c, a block's count) a Halo 2 level's scenario's object
 blocks past Halo CE's maximums kept; (cache_files.c) asked for before a
@@ -438,7 +452,10 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_TOOL_MAXIMUMS(header)
 #define HALO2_HOOK_BLOOM(primary)
 #define HALO2_HOOK_EFFECTS_BEGIN(primary)
+#define HALO2_HOOK_PARTICLES_END(primary)
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count)
+#define HALO2_DRAW_LABEL(pass, shader)
+#define HALO2_DRAW_LABEL_MODEL(model_index, lighting, flags, first_person)
 #define HALO2_FP_OWN_ARMS_SKIP(weapon_definition, first_person_weapon)
 #define HALO2_FP_OWN_ARMS(weapon_definition, first_person_weapon)
 #define HALO2_HOOK_SCENERY_PLACE(object_index, scenario_scenery)

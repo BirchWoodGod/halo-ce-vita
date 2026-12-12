@@ -181,6 +181,11 @@ in (Construct, Last Resort: the weapon 82-86 % pure black at a spawn, 5-11 %
 at the same spot once moved - runs lt9, lz, the 4bcd92c05 sweep). On a Halo 3
 level the first-person view takes the player's light computed this frame.
 HALO_H3_FIRST_PERSON_LIGHT=0: the cached one, as before */
+static boolean h3_first_person_light_pass;
+#ifndef H3_FIRST_PERSON_AMBIENT_DEFAULT
+#define H3_FIRST_PERSON_AMBIENT_DEFAULT 0.35f
+#endif
+
 struct render_lighting *h3_first_person_lighting(long unit_index, struct render_lighting *cached)
 {
 	static int fresh = -1;
@@ -192,7 +197,9 @@ struct render_lighting *h3_first_person_lighting(long unit_index, struct render_
 		fresh = !(getenv("HALO_H3_FIRST_PERSON_LIGHT") && !atoi(getenv("HALO_H3_FIRST_PERSON_LIGHT")));
 	if (!fresh || !h3_level_direct_loaded() || unit_index == NONE || !object_try_and_get(unit_index))
 		return cached;
+	h3_first_person_light_pass = TRUE;
 	lights_prepare_for_object_static(unit_index, &lighting);
+	h3_first_person_light_pass = FALSE;
 	lights_prepare_for_object_dynamic(unit_index, &lighting);
 	/* (and where the lightprobe under the player is dark - High Ground's
 	shaded spawn (L00 0.03-0.13), Construct's - the first-person weapon, a
@@ -208,7 +215,7 @@ struct render_lighting *h3_first_person_lighting(long unit_index, struct render_
 		int k;
 
 		if (floor < 0.0f)
-			floor = env_value("HALO_H3_FIRST_PERSON_AMBIENT", 0.35f);
+			floor = env_value("HALO_H3_FIRST_PERSON_AMBIENT", H3_FIRST_PERSON_AMBIENT_DEFAULT);
 		for (k = 0; k < 3; k++)
 			if (lighting.ambient_color.n[k] < floor)
 				lighting.ambient_color.n[k] = floor;
@@ -476,6 +483,30 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 				lighting->distant_lights[0].color.green, lighting->distant_lights[0].color.blue, lighting->distant_lights[1].color.red,
 				lighting->distant_lights[1].color.green, lighting->distant_lights[1].color.blue);
 		return FALSE;
+	}
+	/* (rfix2) the first-person weapon's and arms' constant term: the original's probe L0 constant on the
+	first-person assault rifle is 1.83x the L0 this probe gives at the same spot (render-frame.md RF-6,
+	Valhalla's spawn by the river base: 0.251 0.270 0.342 against 0.137 0.146 0.190; the dominant light's
+	direction and intensity the same). Where the factor comes from is not found (the Lbsp ranges, the decode
+	and a dominant-light share were checked; The Ark's one pair is not a constant factor - possibly another
+	sample place for a moving object). OFF by default (1): applied here it made the weapon BRIGHTER than the
+	original's at that very spot (weapon block median +0.50 -> +0.92 stops over the referee's, near-black
+	share 59 -> 39 % against its 69 %): the original's constant feeds its PRT shader, which multiplies it by
+	each vertex's precomputed transfer (an occlusion share - 1 / 1.83 = 0.55 would square the two), a term
+	this model path does not have. HALO_H3_FP_L0_SCALE=x: try a factor. The 0.35 ambient floor below stays
+	(Guardian's spawn without it: the weapon block 79 % black against the original's 16 %) */
+	if (h3_first_person_light_pass)
+	{
+		static float scale = -1.0f;
+
+
+		if (scale < 0.0f)
+			scale = env_value("HALO_H3_FP_L0_SCALE", 1.0f);
+		for (k = 0; k < 3; k++)
+		{
+			sh[0][k] *= scale;
+			blended.terms[0][k] *= scale;
+		}
 	}
 	/* the directions fitted: the dominant light's, behind it, four square to it */
 	if (order_3)

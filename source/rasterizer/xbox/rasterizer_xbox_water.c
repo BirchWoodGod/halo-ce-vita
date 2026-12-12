@@ -609,6 +609,7 @@ void rasterizer_water_build_bumpmap(
 void rasterizer_water_draw(
 	struct transparent_geometry_group const *group)
 {
+	HALO2(HALO2_DRAW_LABEL("water", group ? group->shader : NULL))
 	struct shader_transparent_water_definition *water;
 	real_rgb_color tint_color;
 	short vertex_type;

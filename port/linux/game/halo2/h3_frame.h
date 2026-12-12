@@ -38,6 +38,7 @@ struct halo_h3_frame_parameters
 	float exposure;                 /* the exposure this frame is shown at */
 	float bloom_point, bloom_inherent, bloom_intensity;
 	float bloom_colors[3][3];       /* small, medium, large */
+	float effects_bloom;            /* (rfix3) the light the effects add, times this more, into the bloom's source (0: as before) */
 	float tone[4];                  /* the tone curve: its white (the clamp), linear, quadratic, cubic */
 	float display_power;            /* the display's encode: the frame's light to this power */
 	float meter_center;             /* the exposure meter's weight toward the view's middle (0 even) */

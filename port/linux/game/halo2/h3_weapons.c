@@ -1073,11 +1073,36 @@ H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *s
 			snprintf(all[i].name, sizeof(all[i].name), "%s", text);
 			all[i].parent = read16(c + 8);
 			keep[i] = h2w_model_node(model, all[i].name) != NONE;
+			/* (rfix2: the first-person camera's node kept too - the view of the
+			arms and weapon is from it, first_person_weapons.c's
+			halo2_first_person_offset; it is no model node, so it lies past
+			the model's. OFF by default: HALO_H3_FP_CAMERA_CONTROL=1 keeps it -
+			in the idle pose it is the identity (Sandtrap, rfix2), so it moves
+			nothing there; untested in melee/reload) */
+			if (!strcmp(all[i].name, "camera control") &&
+				getenv("HALO_H3_FP_CAMERA_CONTROL") && atoi(getenv("HALO_H3_FP_CAMERA_CONTROL")))
+				keep[i] = TRUE;
 		}
 		for (i = node_count - 1; i >= 0; i--)
 		{
 			if (keep[i] && all[i].parent >= 0 && all[i].parent < node_count)
 				keep[all[i].parent] = TRUE;
+		}
+		/* (the camera's node only where it comes after every kept node: the
+		model's nodes keep their indices) */
+		for (i = 0; i < node_count; i++)
+		{
+			if (keep[i] && !strcmp(all[i].name, "camera control"))
+			{
+				for (k = i + 1; k < node_count; k++)
+				{
+					if (keep[k])
+					{
+						keep[i] = FALSE;
+						break;
+					}
+				}
+			}
 		}
 		for (i = 0; i < node_count; i++)
 		{
@@ -1108,7 +1133,7 @@ H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *s
 			}
 			/* (the model's node of the same index must be this one: this
 			engine's node matrices are one array for both) */
-			if (i >= model->node_count || strcmp(model->nodes[i].name, graph->nodes[i].name))
+			if ((i >= model->node_count || strcmp(model->nodes[i].name, graph->nodes[i].name)) && strcmp(graph->nodes[i].name, "camera control"))
 				platform_log("h3 weapons: graph node %ld %s is model node %s: the first-person model's order differs", i, graph->nodes[i].name,
 					i < model->node_count ? model->nodes[i].name : "-");
 		}
