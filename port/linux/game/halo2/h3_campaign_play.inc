@@ -2457,8 +2457,25 @@ static void play_update(long unit)
 					!((1 << object_get(h3p.goal_index)->object.type) & _object_mask_unit))
 				{
 					real_point3d bay = h3p.goal;
+					int ring;
 
 					bay.z -= 0.5f;
+					/* (the stand-in's bay cannot be stood on: ground beside the entry - 1.5 .. 2.5 units off, up to 4 under, not in
+					a kill volume - when there is some (p-010 fell through the bay into the dam's kill volume)) */
+					for (ring = 0; ring < 16; ring++)
+					{
+						struct collision_result floor;
+						real_point3d at = h3p.goal;
+						float angle = (float)(ring % 8) * 0.785398f, r = ring < 8 ? 1.5f : 2.5f;
+
+						at.x += r * cosf(angle), at.y += r * sinf(angle), at.z += 0.5f;
+						if (floor_probe(&at, 5.0f, FALSE, FALSE, &floor) && !h3_campaign_point_killed(&floor.point))
+						{
+							bay = floor.point;
+							bay.z += 0.05f;
+							break;
+						}
+					}
 					h3p.nav_assists++;
 					run_event("assist", "nav #%ld: the player put at the dropship's seat entry %.1f %.1f %.1f (pelican bay; no headway for 25 s; ahead: %s)",
 						h3p.nav_assists, bay.x, bay.y, bay.z, ahead);

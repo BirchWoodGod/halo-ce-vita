@@ -2646,11 +2646,14 @@ static boolean dropship_entry_reached(real_point3d const *feet, real_point3d con
 	float dx = entry->x - feet->x, dy = entry->y - feet->y, up = entry->z - (feet->z + 0.6f);
 	float across = sqrtf(dx * dx + dy * dy);
 
-	/* (spec DV-8: within the seat's entry radius (1.25) of its entry marker, standing on the bay floor; HALO_H3_PELICAN_RAMP=1:
-	also under the bay, the marker up to 3 units over his middle - this round's first stand-in) */
+	/* (spec DV-8: within the seat's entry radius (1.25) of its entry marker, standing on the bay floor. STAND-IN, on by
+	default (the camp9 audit H-1): the Pelican here is a scenery stand-in whose bay floor cannot be stood on - p-010 put on
+	the entry fell through it into the dam's kill volume -, so the dam's edge beside the hovering bay counts: within the
+	entry radius + 1.5 across and the marker up to 3 over his middle (the ramp a person walks up). HALO_H3_PELICAN_RAMP=0:
+	the spec's reach only) */
 	if (ramp < 0)
-		ramp = getenv("HALO_H3_PELICAN_RAMP") && atoi(getenv("HALO_H3_PELICAN_RAMP"));
-	return sqrtf(dx * dx + dy * dy + up * up) <= reach || (ramp && across <= reach + 0.5f && up >= -1.5f && up <= 3.0f);
+		ramp = !(getenv("HALO_H3_PELICAN_RAMP") && !atoi(getenv("HALO_H3_PELICAN_RAMP")));
+	return sqrtf(dx * dx + dy * dy + up * up) <= reach || (ramp && across <= reach + 1.5f && up >= -1.5f && up <= 3.0f);
 }
 
 static void dropship_board_update(void)
