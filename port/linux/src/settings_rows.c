@@ -870,7 +870,11 @@ const struct settings_row *settings_row_for_key(const char *key)
 
 static const char *const page_names[NUMBER_OF_SETTINGS_PAGES] =
 {
-	"DISPLAY", "SOUND", "GAME", "MODS", "GUIDE", "ABOUT",
+	"DISPLAY", "SOUND", "GAME", "MODS", "GUIDE",
+#ifdef SETTINGS_ALL_IN_GUIDE
+	"ALL",
+#endif
+	"ABOUT",
 };
 
 static const char *const display_lines[] =
@@ -927,9 +931,17 @@ static const char *const about_lines[] =
 	"#LOGS", "@logs0", "@logs1",
 	NULL
 };
+#ifdef SETTINGS_ALL_IN_GUIDE
+/* (ALL's rows are the Guide's own: settings_all_*) */
+static const char *const all_lines[] = { NULL };
+#endif
 static const char *const *const page_lines[NUMBER_OF_SETTINGS_PAGES] =
 {
-	display_lines, sound_lines, game_lines, mods_lines, guide_lines, about_lines,
+	display_lines, sound_lines, game_lines, mods_lines, guide_lines,
+#ifdef SETTINGS_ALL_IN_GUIDE
+	all_lines,
+#endif
+	about_lines,
 };
 
 const char *const *settings_page_names(void)
@@ -1451,6 +1463,17 @@ static const struct
 	  "Let the bots drive and ride vehicles and man turrets." },
 	{ "mpbots.routes",
 	  "Direct takes the shortest way. Lanes flanks down the sides." },
+	/* (the setup screen's tabs' own, which the Guide's ALL shows too) */
+	{ "audio.buffer_frames",
+	  "Raise it if the sound cuts out. Lower it for less delay." },
+	{ "audio.resampling",
+	  "How sounds are brought to 48 kHz. Xbox is the Xbox's." },
+	{ "network.protocol",
+	  "Auto uses Delta where it can, and OpenCE otherwise." },
+	{ "network.list_hosted_games",
+	  "List your public games without a password on the game list." },
+	{ "network.direct_ip_host",
+	  "Games you host answer searches from internet addresses." },
 };
 
 const char *settings_row_help(const struct settings_row *row)
@@ -1675,7 +1698,7 @@ each with why (all_left_out, and all_reason's rules), so that a setting of
 the table is in one place of the setup screen, or named as kept out:
 tools/test_port_config.py's test_rows_all checks it, build by build */
 
-#if defined(HALO_LAUNCHER) || defined(SETTINGS_ROWS_TEST)
+#if defined(HALO_LAUNCHER) || defined(SETTINGS_ROWS_TEST) || defined(SETTINGS_ALL_IN_GUIDE)
 
 static const struct
 {
@@ -1749,6 +1772,12 @@ static const struct
 	  NULL, NULL, NULL },
 	{ "display.mcc_texture_prepare_mb", "MCC PRELOAD", "OpenGL: send an MCC map's big textures while it loads.",
 	  "0|64|128|256|512", "0=OFF", " MB" },
+	/* (Android's: the picture's width at 480 lines, d3d8_gl.c, and where
+	OpenGL ES unpacks textures) */
+	{ "display.screen_width", "ASPECT RATIO", "The picture's shape. Display fills the screen. From the next start.",
+	  "0|640|720|854", "0=DISPLAY|640=4:3|720=3:2|854=16:9", NULL },
+	{ "display.texture_decode", "TEXTURE DECODE", "OpenGL: CPU uses more memory. Auto picks for the GPU.", NULL, NULL,
+	  NULL },
 	{ "display.voice_speakers", "SHOW TALKERS", "Who is talking, at the top right.", NULL, NULL, NULL },
 
 	/* ---- tuning */
@@ -2016,7 +2045,8 @@ static int all_index(const char *key)
 }
 
 /* the row a page of the menus has for a key (settings_rows[] with no
-group), in this build, whatever it shows now; -1 for none */
+group), in this build, whatever it shows now; -1 for none. In the Guide's
+ALL, any row of the key: the setup screen's tabs' are there too */
 static int all_page_row(const char *key)
 {
 	int row;
@@ -2024,28 +2054,47 @@ static int all_page_row(const char *key)
 	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
 	{
 		if (!strcmp(settings_rows[row].key, key) && config_setting_kind(key) >= 0)
+		{
+#ifdef SETTINGS_ALL_IN_GUIDE
+			return row;
+#else
 			return settings_rows[row].groups ? -1 : row;
+#endif
+		}
 	}
 	return -1;
 }
 
 /* whether a tab of the setup screen's has a row of the key in this build
-(shown now or not: Window Size's in a window, HDR's with HDR on) */
+(shown now or not: Window Size's in a window, HDR's with HDR on). In the
+Guide's ALL: whether another page of the Guide's SETTINGS has it (a page's
+line, or a row of the Guide's that no page lists, which GAME ends with) */
 static int all_tab_row(const char *key)
 {
 	int row;
 
+#ifdef SETTINGS_ALL_IN_GUIDE
+	if (settings_key_page(key) >= 0)
+		return 1;
+	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
+	{
+		if ((settings_rows[row].groups & _in_guide) && !strcmp(settings_rows[row].key, key))
+			return config_setting_kind(key) >= 0;
+	}
+#else
 	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
 	{
 		if (settings_rows[row].groups && !strcmp(settings_rows[row].key, key))
 			return config_setting_kind(key) >= 0;
 	}
+#endif
 	return 0;
 }
 
 /* why a setting does nothing on this computer, or NULL where it works
-(ALL shows it only there): the CRT filter is bgfx's, MCC PRELOAD is OpenGL's,
-and the refresh rate is set on Windows and X11 only */
+(ALL shows it only there): the CRT filter is bgfx's, MCC PRELOAD and
+TEXTURE DECODE are OpenGL's, and the refresh rate is set on Windows and X11
+only */
 static const char *all_not_here(const char *key)
 {
 	char renderer[VALUE_SIZE];
@@ -2054,11 +2103,15 @@ static const char *all_not_here(const char *key)
 	if (!strcmp(key, "display.refresh_rate"))
 		return platform_refresh_rates_settable() ? NULL : "not on this display";
 #endif
-	if (strcmp(key, "display.crt_filter") && strcmp(key, "display.mcc_texture_prepare_mb"))
+	if (strcmp(key, "display.crt_filter") && strcmp(key, "display.mcc_texture_prepare_mb") &&
+		strcmp(key, "display.texture_decode"))
+	{
 		return NULL;
+	}
 	current("display.renderer", renderer, sizeof(renderer));
+	/* (nor Android's own Vulkan renderer, "vulkan": not bgfx's) */
 	if (!strcmp(key, "display.crt_filter"))
-		return same(renderer, "gl") ? "bgfx only" : NULL;
+		return same(renderer, "gl") || same(renderer, "vulkan") ? "bgfx only" : NULL;
 	return same(renderer, "gl") ? NULL : "OpenGL only";
 }
 
@@ -2073,7 +2126,11 @@ const char *settings_all_reason(const char *key)
 	if (!strncmp(key, "console.", 8))
 		return "a console's";
 	if (all_tab_row(key))
+#ifdef SETTINGS_ALL_IN_GUIDE
+		return "home: a page of the Guide's";
+#else
 		return "home: a tab's row";
+#endif
 	for (index = 0; index < NUMBER_OF_ALL_LEFT_OUT; index++)
 	{
 		if (!strcmp(all_left_out[index].key, key))

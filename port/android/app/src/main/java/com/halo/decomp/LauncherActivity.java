@@ -26,7 +26,10 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.nio.channels.FileChannel;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * Starts the game once its data is in place.
@@ -191,17 +194,81 @@ public class LauncherActivity extends Activity {
         if (gameStarted)
             return;
         gameStarted = true;
-        // (with SPV3 installed, two ways to play, as the setup screen asks
-        // on a computer: the game takes the one picked for this run)
-        if (Updater.native64() && Spv3Installer.installed(dataRoot)) {
+        // (with a mode installed beside Halo, the ways to play, as the setup
+        // screen asks on a computer: the game takes the one picked for this run)
+        List<String[]> modes = Updater.native64() ? modes() : new ArrayList<>();
+        if (modes.size() > 1) {
+            String[] names = new String[modes.size()];
+            for (int index = 0; index < names.length; index++)
+                names[index] = modes.get(index)[1];
             new AlertDialog.Builder(this).setTitle("Play")
-                .setItems(new String[] { "Halo", "SPV3" }, (dialog, which) ->
-                    startGame(which == 1 ? "spv3" : "vanilla"))
+                .setItems(names, (dialog, which) -> startGame(modes.get(which)[0]))
                 .setOnCancelListener(dialog -> finish())
                 .show();
             return;
         }
         startGame(null);
+    }
+
+    /**
+     * The ways to play this data folder has, as the setup screen lists them on
+     * a computer (port/linux/src/launcher.c's modes_find): Halo, then each
+     * pack folder in assets_halo (or maps_&lt;pack&gt; beside it, as before 0.9.3)
+     * with its own menus: a ui.map (Halo CE+ Xbox and other Xbox map packs),
+     * or a ui.yelo (SPV3 and other OpenSauce mods); then Stubbs the Zombie
+     * with the player's own copy. Each is { id for --mode, name }.
+     */
+    private List<String[]> modes() {
+        List<String[]> modes = new ArrayList<>();
+        modes.add(new String[] { "vanilla", "Halo" });
+        if (dataRoot == null)
+            return modes;
+        List<File> folders = new ArrayList<>();
+        File[] packs = new File(dataRoot, "assets_halo").listFiles();
+        if (packs != null)
+            Collections.addAll(folders, packs);
+        File[] old = dataRoot.listFiles();
+        if (old != null) {
+            for (File folder : old) {
+                if (folder.getName().toLowerCase(Locale.ROOT).startsWith("maps_"))
+                    folders.add(folder);
+            }
+        }
+        Collections.sort(folders, (a, b) -> packName(a).compareTo(packName(b)));
+        for (File folder : folders) {
+            String name = packName(folder);
+            // (not a pack: Halo's own folders, the other games' maps, and
+            // OpenSauce maps without menus)
+            if (!folder.isDirectory() || !name.matches("[a-z0-9+]{1,8}") || name.equals("maps") || name.equals("bink")
+                || name.equals("ce") || name.equals("pc") || name.equals("md") || name.equals("mcc")
+                || name.equals("os") || name.equals("ark") || name.equals("stubbs"))
+                continue;
+            String id = name.equals("ceplus") || name.equals("ce+") ? "cex" : name;
+            if (!id.matches("[a-z0-9_]{1,16}") || hasMode(modes, id))
+                continue;
+            String shown = folder.getName().replaceFirst("(?i)^maps_", "");
+            if (new File(folder, "ui.yelo").isFile())
+                modes.add(new String[] { id, id.equals("spv3") ? "SPV3" : shown });
+            else if (new File(folder, "ui.map").isFile())
+                modes.add(new String[] { id, id.equals("cex") ? "Halo CE+ Xbox" : shown });
+        }
+        if (new File(dataRoot, "assets_stubbs/maps/ui.map").isFile()
+            || new File(dataRoot, "maps_stubbs/ui.map").isFile())
+            modes.add(new String[] { "stubbs", "Stubbs the Zombie (early)" });
+        return modes;
+    }
+
+    /** a pack folder's name, as the game names its mode: assets_halo/cex or maps_cex is cex */
+    private static String packName(File folder) {
+        return folder.getName().toLowerCase(Locale.ROOT).replaceFirst("^maps_", "");
+    }
+
+    private static boolean hasMode(List<String[]> modes, String id) {
+        for (String[] mode : modes) {
+            if (mode[0].equals(id))
+                return true;
+        }
+        return false;
     }
 
     private void startGame(String mode) {

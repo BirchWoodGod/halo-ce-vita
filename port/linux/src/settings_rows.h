@@ -13,6 +13,14 @@ Plain types only: the game's units and the platform's both call it.
 #ifndef __SETTINGS_ROWS_H
 #define __SETTINGS_ROWS_H
 
+#include "launcher.h"
+
+/* the Guide's SETTINGS has ALL, the setup screen's list of every setting,
+where there is no setup screen to hold it: Android's (launcher.h) */
+#if defined(HALO_ANDROID) && !defined(HALO_LAUNCHER)
+#define SETTINGS_ALL_IN_GUIDE 1
+#endif
+
 /* where a row shows: the setup screen's tabs, and the Guide's SETTINGS */
 enum
 {
@@ -69,7 +77,9 @@ void settings_rows_set_workshop_offered(int offered);
 
 /* ---------- the setup screen's ALL (launcher.c): each setting of
 port_config.c's table that no other place of the setup screen has a row of,
-by section, in the table's order */
+by section, in the table's order. Where the Guide has it
+(SETTINGS_ALL_IN_GUIDE): each setting no other page of the Guide's SETTINGS
+has a row of, the rows of the menus' settings pages among them */
 
 /* why ALL leaves a setting of this build out ("home: ..." where another
 place of the setup screen has it), or NULL for one it lists */
@@ -101,6 +111,11 @@ enum
 	looks) */
 	SETTINGS_PAGE_MODS,
 	SETTINGS_PAGE_GUIDE,
+#ifdef SETTINGS_ALL_IN_GUIDE
+	/* (ALL: its lines are the Guide's own, from settings_all_*; the page's
+	are none) */
+	SETTINGS_PAGE_ALL,
+#endif
 	SETTINGS_PAGE_ABOUT,
 	NUMBER_OF_SETTINGS_PAGES,
 

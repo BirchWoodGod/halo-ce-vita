@@ -3619,9 +3619,11 @@ def test_rows_all(program, directory, kind):
 	console.* a console's, text, a key, retired, LIGHTING's...). A listed
 	row has a short label and help; each step writes what config_write (or
 	a page's row) writes for that value, its values go round, and Y puts
-	the default back as config_reset does. Only the builds with the setup
-	screen (launcher.h's HALO_LAUNCHER): not Android's or a console's."""
-	if kind in ("android", "console"):
+	the default back as config_reset does. The builds with the setup screen
+	(launcher.h's HALO_LAUNCHER), and Android's, whose Guide has ALL in its
+	place (settings_rows.h's SETTINGS_ALL_IN_GUIDE): there a setting ALL
+	lists is on no other page of the Guide's SETTINGS. Not a console's."""
+	if kind == "console":
 		return
 	case = Case(program, directory / "all")
 	fresh_file(case, kind)
@@ -3637,7 +3639,9 @@ def test_rows_all(program, directory, kind):
 		if key.startswith(("debug.", "console.")):
 			check(row[0] != "listed", f"all/{kind}: {key} listed")
 	_, homes_output = case.run("rows", "homes")
-	setup_homes = set(re.findall(r"^([a-z_]+\.[a-z_0-9]+)\.home=setup:", homes_output, re.M))
+	layer = "guide" if kind == "android" else "setup"
+	setup_homes = {key for key, place in re.findall(rf"^([a-z_]+\.[a-z_0-9]+)\.home={layer}:(.*)$", homes_output,
+		re.M) if place != "ALL"}
 	for key, row in listed.items():
 		_, label, value, help_text, _ = row
 		check(key not in setup_homes, f"all/{kind}: {key} is on another tab too")

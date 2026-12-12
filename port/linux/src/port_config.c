@@ -1127,7 +1127,7 @@ static const struct config_setting config_settings[] =
 		"frame times, and the shaders and pipelines made while playing; and one\n"
 		"loud line the first time bgfx cannot make one of them. On in the bgfx\n"
 		"tester builds. Read when Chupathingy starts." },
-	{ "display.crt_filter", _config_boolean, "false", "HALO_CRT_FILTER", _environment_set_is_true, _platform_desktop,
+	{ "display.crt_filter", _config_boolean, "false", "HALO_CRT_FILTER", _environment_set_is_true, _platform_all,
 		"Put a CRT look over the picture: scanlines, curvature and a phosphor\n"
 		"mask. Only the bgfx renderer has it for now." },
 #ifndef __APPLE__
@@ -2187,7 +2187,7 @@ static const struct config_setting config_settings[] =
 		"Also list the Halo CE Workshop maps Steam itself installed (STEAM'S MCC\n"
 		"MAPS). The ones the game's Workshop got, and packages in assets_halo/mcc,\n"
 		"are always read." },
-	{ "game.mcc_skulls", _config_string, "\"\"", "HALO_MCC_SKULLS", _environment_value, _platform_desktop,
+	{ "game.mcc_skulls", _config_string, "\"\"", "HALO_MCC_SKULLS", _environment_value, _platform_all,
 		"The MCC skulls on when an MCC map starts, as MCC's skull menu would turn\n"
 		"them on: their names separated by commas (fog, black_eye, mythic, iron,\n"
 		"famine, catch, anger, thunderstorm, thats_just_wrong, assassins, bandanna,\n"

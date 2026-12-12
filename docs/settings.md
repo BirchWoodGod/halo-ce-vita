@@ -11,6 +11,10 @@ out text (addresses, file names, colors), keys, the settings LIGHTING and
 the Steam Link's PRESET set, the game's own records, the older settings a
 newer one took over, and the `debug` and `console` settings.
 
+On Android, which has no setup screen, the Delta Guide's SETTINGS has ALL
+in its place: every setting the Guide's other pages don't have, the rows of
+the menus' settings pages among them, by section.
+
 To change a setting:
 
 1. Close the game.
