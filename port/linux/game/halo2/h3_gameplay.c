@@ -317,6 +317,20 @@ real h3_gameplay_seat_scale(real distance_scale, boolean seat_is_driver, boolean
 	return seat_is_driver ? 0.0f : 1.0e30f;
 }
 
+/* (game_engine.c's starting equipment, h3-camp10, the bug hunt's M-01) a Halo 3 level's starting weapon made where its player
+stands: the engine made it at the world's origin, then gave it only if that place is in the map (unit_add_weapon_to_inventory's
+"connected to the map" test). Guardian's origin is outside its map: the weapon was never given and was deleted a tick later -
+the player spawned with no weapon. HALO_H3_START_WEAPON_AT_PLAYER=0: at the origin, as before */
+void h3_gameplay_starting_weapon_place(long unit_index, struct object_placement_data *placement)
+{
+	struct object_datum *unit;
+
+	if ((getenv("HALO_H3_START_WEAPON_AT_PLAYER") && !atoi(getenv("HALO_H3_START_WEAPON_AT_PLAYER"))) || !h3_gameplay_boarding_level_any() ||
+		unit_index == NONE || !(unit = object_try_and_get(unit_index)))
+		return;
+	placement->position = unit->object.bounding_sphere_center;
+}
+
 void h3_gameplay_map_loaded(void)
 {
 	/* (gameplay round 2: the grenades' damage table multipliers on the
@@ -2773,6 +2787,45 @@ static volatile long gp_tick_now;
 
 void h3_gameplay_update(void)
 {
+	/* (h3-camp10 TEST, HALO_H3_SPAWN_LOG=1: every second, the local player's unit, its weapons and the object pool's use - the bug
+	hunt's M-01, Guardian's player spawning with no weapon) */
+	/* (and each tick of the first 60, the unit's first weapon: where, whose, whether it is still there) */
+	if (getenv("HALO_H3_SPAWN_LOG") && game_time_get() < 60)
+	{
+		static long watched = NONE;
+		long player = local_player_get_player_index(0);
+		long unit = player != NONE ? player_get(player)->unit_index : NONE;
+		struct unit_datum *u = unit != NONE ? (struct unit_datum *)object_try_and_get(unit) : NULL;
+
+		if (u && watched == NONE && u->unit.weapon_object_indices[0] != NONE)
+			watched = u->unit.weapon_object_indices[0];
+		if (watched != NONE)
+		{
+			struct object_datum *w = object_try_and_get(watched);
+
+			platform_log("h3 spawn: tick %ld weapon %08lx %s parent %08lx at %.2f %.2f %.2f; unit at %.2f %.2f %.2f", (long)game_time_get(),
+				(unsigned long)watched, w ? "there" : "GONE", w ? (unsigned long)w->object.parent_object_index : 0UL, w ? w->object.position.x : 0.0f,
+				w ? w->object.position.y : 0.0f, w ? w->object.position.z : 0.0f, u ? u->object.position.x : 0.0f, u ? u->object.position.y : 0.0f,
+				u ? u->object.position.z : 0.0f);
+			if (!w)
+				watched = NONE;
+		}
+	}
+	if (getenv("HALO_H3_SPAWN_LOG") && game_time_get() % 30 == 0)
+	{
+		struct objects_information info;
+		long player = local_player_get_player_index(0);
+		long unit = player != NONE ? player_get(player)->unit_index : NONE;
+		struct unit_datum *u = unit != NONE ? (struct unit_datum *)object_try_and_get(unit) : NULL;
+		int k, weapons = 0;
+
+		objects_information_get(&info);
+		for (k = 0; u && k < MAXIMUM_WEAPONS_PER_UNIT; k++)
+			weapons += u->unit.weapon_object_indices[k] != NONE;
+		platform_log("h3 spawn: tick %ld unit %08lx weapons %d; objects %d (%d active), object memory %.3f used",
+			(long)game_time_get(), (unsigned long)unit, weapons, (int)info.object_count, (int)info.active_object_count,
+			(double)info.used_memory);
+	}
 	/* (gameplay round 2: the grenades' damage table multipliers on the
 	Spartan, h3_weapons.c - once a level, on its first tick, the level made
 	and its globals loaded by then) */

@@ -222,6 +222,8 @@ enum
 	_h3s_ai_task_count,
 	_h3s_ai_set_objective,
 	_h3s_game_won,
+	_h3s_bink_on,           /* (h3-camp10: play_credits_unskippable / play_bink_movie - a movie this port does not play) */
+	_h3s_bink_off,          /* (stop_bink_movie) */
 	_h3s_ai_combat_status,
 	_h3s_vignette_running,  /* (vs_running_atom..: no vignette runs here - none is running) */
 	_h3s_game_save,         /* (game_save and its kinds: the engine's checkpoint, the scripts' state with it) */
@@ -303,7 +305,7 @@ static struct
 	{ "ai_combat_status", _h3s_ai_combat_status }, { "vs_running_atom", _h3s_vignette_running },
 	{ "vs_running_atom_movement", _h3s_vignette_running }, { "vs_running_atom_action", _h3s_vignette_running },
 	{ "vs_running_atom_dialogue", _h3s_vignette_running },
-	{ "ai_task_count", _h3s_ai_task_count }, { "ai_set_objective", _h3s_ai_set_objective }, { "game_won", _h3s_game_won },
+	{ "ai_task_count", _h3s_ai_task_count }, { "ai_set_objective", _h3s_ai_set_objective }, { "game_won", _h3s_game_won }, { "play_credits_unskippable", _h3s_bink_on }, { "play_bink_movie", _h3s_bink_on }, { "stop_bink_movie", _h3s_bink_off },
 	{ "game_save", _h3s_game_save }, { "game_save_immediate", _h3s_game_save }, { "game_save_no_timeout", _h3s_game_save },
 	{ "game_save_unsafe", _h3s_game_save },
 	{ "game_saving", _h3s_zero }, { "game_reverted", _h3s_zero },
@@ -390,6 +392,7 @@ enum
 	_step_allegiance,       /* a, b: the teams */
 	_step_objective,        /* a: the AI value, b: the objective */
 	_step_won,              /* (game_won: the mission's end) */
+	_step_bink,             /* (h3-camp10: a: 1 a movie begins, 0 it ends) */
 	_step_save,             /* (game_save: a: 1 game_save_no_timeout/immediate, 0 the safe kind) */
 	_step_device,           /* (device_set_position: a: the object name's index, b: the expression of its position) */
 	_step_object,           /* (object_create/destroy: a: the object name's index - or the _containing kinds' text expression -, b: H3S_OBJECT_*) */
@@ -3474,6 +3477,10 @@ static void flatten(unsigned long datum, int depth)
 	case _h3s_game_won:
 		step_add(_step_won, 0, 0);
 		break;
+	case _h3s_bink_on:
+	case _h3s_bink_off:
+		step_add(_step_bink, function == _h3s_bink_on, 0);
+		break;
 	case _h3s_device_set_position:
 	{
 		unsigned char const *device = expression_at(argument);
@@ -4783,6 +4790,29 @@ static void script_run_steps(long script, long tick)
 			s->pc++;
 			break;
 		}
+		case _step_bink:
+			/* (h3-camp10, the bug hunt's S-02: 130's ending credits are a Bink movie (play_credits_unskippable, then a sleep of its
+			length, about 351 s, then stop_bink_movie and 130lc_epilogue). Movies are not played here: the player stood in the
+			level with his HUD and gun for its length. Now the screen is black and the HUD hidden for it (cinematic_start, a fade
+			to black), as the movie's screen would be. A known gap: the credits themselves are not shown. HALO_H3_BINK_BLACK=0:
+			as before) */
+			if (!(getenv("HALO_H3_BINK_BLACK") && !atoi(getenv("HALO_H3_BINK_BLACK"))))
+			{
+				if (step->a)
+				{
+					hs_compile_and_evaluate("cinematic_start");
+					hs_compile_and_evaluate("fade_out 0 0 0 0");
+				}
+				else
+				{
+					hs_compile_and_evaluate("cinematic_stop");
+					hs_compile_and_evaluate("fade_in 0 0 0 15");
+				}
+				run_event("cinematic", "%s: a Bink movie %s (not played here: the screen black, the HUD hidden - a known gap)", s->name,
+					step->a ? "begins" : "ends");
+			}
+			s->pc++;
+			break;
 		case _step_won:
 			if (!h3s.won)
 			{
@@ -9010,7 +9040,7 @@ remake_later:
 		/* (h3-camp3: no size given, so the check below catches a step kind added without its name - the AI merge left
 		ai_grenades' NULL in the thread dump) */
 		static char const *const kinds[] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
-			"zone set", "allegiance", "objective", "won", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
+			"zone set", "allegiance", "objective", "won", "bink", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
 			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit", "vignette", "reserve seat", "device flag",
 			"kill volume", "ai grenades", "sleep other", "shield", "equipment" };
 		typedef char kinds_names_every_step_kind[NUMBEROF(kinds) == NUMBER_OF_STEP_KINDS ? 1 : -1];
