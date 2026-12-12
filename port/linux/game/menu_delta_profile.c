@@ -279,21 +279,6 @@ static void prompt(
 	box[3] = PROMPT_Y + 20.0f;
 }
 
-/* text fitted to width (made smaller, never cut) */
-static void fitted_text(
-	int font,
-	float size,
-	float x,
-	float y,
-	float width,
-	int align,
-	unsigned int color,
-	char const *text)
-{
-	if (text && *text)
-		ui_overlay_text(font, menu_screens_fitted_size(font, size, width, text), x, y, align, color, text);
-}
-
 /* a label and its value: split at the tab (no tab: the label alone) */
 static void split(
 	char *text,

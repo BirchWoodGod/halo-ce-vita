@@ -871,38 +871,6 @@ static void controls_pointer(
 
 /* ---------- drawing */
 
-static void render_label(
-	char const *label,
-	float y,
-	boolean usable)
-{
-	float text_y = y + (ROW_HEIGHT - TEXT_SIZE) * 0.5f + 0.25f;
-
-	ui_overlay_text_glow(UI_FONT_MENU, menu_screens_fitted_size(UI_FONT_MENU, TEXT_SIZE, 240.0f, label), LABEL_X, text_y,
-		UI_ALIGN_LEFT, usable ? COLOR_LABEL : COLOR_LABEL_OFF, COLOR_LABEL_GLOW, label);
-}
-
-/* a value centered on x, half wide, with its arrows */
-static void render_value(
-	char const *value,
-	float y,
-	float x,
-	float half,
-	boolean arrows,
-	boolean usable,
-	unsigned int color)
-{
-	float text_y = y + (ROW_HEIGHT - TEXT_SIZE) * 0.5f + 0.25f;
-
-	ui_overlay_text(UI_FONT_MENU, menu_screens_fitted_size(UI_FONT_MENU, TEXT_SIZE, half * 2.0f - 28.0f, value), x,
-		text_y, UI_ALIGN_CENTER, usable ? color : COLOR_VALUE_OFF, value);
-	if (arrows && usable)
-	{
-		menu_screens_arrow(x - half, y + (ROW_HEIGHT - 9.0f) * 0.5f, -1);
-		menu_screens_arrow(x + half, y + (ROW_HEIGHT - 9.0f) * 0.5f, 1);
-	}
-}
-
 static void render_row(
 	struct row const *row,
 	short index,

@@ -118,8 +118,6 @@ enum
 	COLOR_PLASMA = 0x2E8BFF38,
 	COLOR_HELP = 0xE6EEF8FF,
 	COLOR_NOTE = 0xF0A070FF,
-	COLOR_BAR = 0x2E8BFF80,
-	COLOR_BAR_THUMB = 0x6FB8FFFF,
 	/* (the widgets' pages' gradient over the band: the background darker) */
 	COLOR_BAND_SHADE = 0x00061870,
 };
@@ -1253,28 +1251,6 @@ static void line_shown(
 	}
 }
 
-/* a small triangle pointing left (direction -1) or right (1), centered on
-x, y its top: thin slices, sharp at any size, as the widgets' arrows */
-static void render_arrow(
-	float x,
-	float y,
-	short direction,
-	unsigned int color)
-{
-	float const width = 5.5f, height = 9.0f;
-	short const slices = 22;
-	short slice;
-
-	for (slice = 0; slice < slices; slice++)
-	{
-		float share = (slice + 0.5f) / slices;
-		float tall = height * (direction > 0 ? 1.0f - share : share);
-		float left = x - width * 0.5f + width * slice / slices;
-
-		ui_overlay_rect(left, y + (height - tall) * 0.5f, width / slices + 0.05f, tall, 0.0f, color);
-	}
-}
-
 /* text that fits width at size: made smaller, never cut */
 static float fitted_size(
 	int font,
@@ -1602,28 +1578,6 @@ void menu_screens_page_frame(
 	ui_overlay_prompt_bar(-400.0f, 1040.0f, BAR_TOP, BAR_BOTTOM);
 }
 
-void menu_screens_row_back(
-	float y,
-	float height,
-	boolean lit)
-{
-	ui_overlay_rect(ROWS_X, y, ROWS_WIDTH, height, height * 0.5f, lit ? COLOR_ROW_LIT : COLOR_ROW);
-	if (lit)
-	{
-		ui_overlay_plasma(ROWS_X, y, ROWS_WIDTH, height, height * 0.5f, COLOR_PLASMA, (unsigned int)system_milliseconds());
-		ui_overlay_outline(ROWS_X - 1.0f, y - 1.0f, ROWS_WIDTH + 2.0f, height + 2.0f, height * 0.5f + 1.0f, 1.5f,
-			COLOR_ROW_EDGE);
-	}
-}
-
-void menu_screens_arrow(
-	float x,
-	float y,
-	short direction)
-{
-	render_arrow(x, y, direction, COLOR_ARROW);
-}
-
 float menu_screens_fitted_size(
 	int font,
 	float size,
@@ -1631,14 +1585,6 @@ float menu_screens_fitted_size(
 	char const *text)
 {
 	return fitted_size(font, size, width, text);
-}
-
-void menu_screens_help(
-	char const *help,
-	float top,
-	unsigned int color)
-{
-	render_help(help, top, color);
 }
 
 void menu_screens_help_widget(
@@ -1976,15 +1922,8 @@ void menu_screens_render(
 	*first = (short)MAX(0, MIN(*first, MAX(0, count - shown)));
 	for (index = *first; index < count && index < *first + shown; index++)
 		render_row(&lines[index], index, screen->rows_top + (index - *first) * screen->spacing, index == chosen);
-	if (count > shown)
-	{
-		float track = shown * screen->spacing - (screen->spacing - screen->row_height);
-		float thumb = track * shown / count;
-
-		ui_overlay_rect(ROWS_X + ROWS_WIDTH + 6.0f, screen->rows_top, 3.0f, track, 1.5f, COLOR_BAR);
-		ui_overlay_rect(ROWS_X + ROWS_WIDTH + 5.0f, screen->rows_top + (track - thumb) * *first / (count - shown), 5.0f,
-			thumb, 2.5f, COLOR_BAR_THUMB);
-	}
+	/* (a list of more rows than fit scrolls, with no bar: as the pages of
+	widgets show it, menu_functions.c's scrolling_views) */
 	if (chosen < count)
 	{
 		line_shown(&lines[chosen], label, sizeof(label), value, sizeof(value), &arrows, &usable, &help);

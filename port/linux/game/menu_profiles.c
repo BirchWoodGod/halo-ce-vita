@@ -600,20 +600,6 @@ static void prompt(
 	box[3] = PROMPT_Y + 20.0f;
 }
 
-/* text fitted to width (made smaller, never cut) */
-static void fitted_text(
-	int font,
-	float size,
-	float x,
-	float y,
-	float width,
-	int align,
-	unsigned int color,
-	char const *text)
-{
-	ui_overlay_text(font, menu_screens_fitted_size(font, size, width, text), x, y, align, color, text);
-}
-
 /* text as its widget draws it, at x, y (its offset there), color 0 its own;
 the overlay's own where the widget is missing */
 static void widget_text(
@@ -725,20 +711,6 @@ static void card_render(
 	}
 }
 
-/* text with the widgets' drop shadow under it */
-static void shadowed_text(
-	int font,
-	float size,
-	float x,
-	float y,
-	int align,
-	unsigned int color,
-	char const *text)
-{
-	ui_overlay_text(font, size, x + 1.0f, y + 1.0f, align, COLOR_SHADOW, text);
-	ui_overlay_text(font, size, x, y, align, color, text);
-}
-
 /* the ATTENTION question's OK and CANCEL, as the Xbox's text buttons */
 static void button_render(
 	short button,
@@ -757,7 +729,9 @@ static void button_render(
 			BUTTON_Y + BUTTON_HEIGHT, COLOR_WHITE);
 	}
 	list_string(CAPTIONS_LIST, caption, text, sizeof(text));
-	shadowed_text(UI_FONT_MENU_SMALL, SMALL_SIZE, x + BUTTON_WIDTH / 2.0f, BUTTON_Y + 3.3f, UI_ALIGN_CENTER,
+	/* (as the Xbox's text buttons draw their captions: in the small font,
+	centered, two units down) */
+	menu_text_at(TRUE, x + BUTTON_WIDTH / 2.0f, BUTTON_Y + 2.0f, BUTTON_WIDTH, UI_ALIGN_CENTER,
 		lit ? COLOR_WHITE : COLOR_BUTTON_TEXT, text);
 	box[0] = x;
 	box[1] = BUTTON_Y;
@@ -773,8 +747,10 @@ static void empty_render(
 	if (!menu_picture("pc\\bitmaps\\semi_transparent_grey", 0, -400.0f, 0.0f, 1440.0f, 480.0f, COLOR_WHITE))
 		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x00000080);
 	menu_picture("pc\\bitmaps\\alert_bkd", 0, DIALOG_X, DIALOG_Y, 280.0f, 0.0f, COLOR_WHITE);
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, DIALOG_HEADER_X, DIALOG_HEADER_Y, UI_ALIGN_LEFT, COLOR_TEXT, "ATTENTION:");
-	text_lines(UI_FONT_MENU, TEXT_SIZE, DIALOG_TEXT_X, DIALOG_TEXT_Y, DIALOG_LINE, 262.0f, UI_ALIGN_LEFT, COLOR_TEXT,
+	/* (error/confirm_empty_profile's header and text box, chupathingy's
+	question widgets' places: 201, 180 and from 201, 212) */
+	menu_text_at(FALSE, DIALOG_HEADER_X - 4.0f, DIALOG_HEADER_Y, 150.0f, UI_ALIGN_LEFT, COLOR_TEXT, "ATTENTION:");
+	menu_text_at(FALSE, DIALOG_TEXT_X - 4.0f, DIALOG_TEXT_Y, 271.0f, UI_ALIGN_LEFT, COLOR_TEXT,
 		"You have selected an\nempty player profile\nslot. Would you like to\ncreate a new profile?");
 	button_render(_button_ok, BUTTON_X, 1, menu_profiles.ok);
 	button_render(_button_cancel, BUTTON_X + BUTTON_WIDTH, 2, menu_profiles.cancel);
@@ -795,11 +771,9 @@ static void creating_render(
 	if (!menu_picture("pc\\bitmaps\\semi_transparent_grey", 0, -400.0f, 0.0f, 1440.0f, 480.0f, 0xFFFFFF00 | alpha))
 		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x00000080 * alpha / 0xFF);
 	menu_picture("pc\\bitmaps\\alert_bkd", 0, DIALOG_X, DIALOG_Y, 256.0f, 0.0f, 0xFFFFFF00 | alpha);
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, DIALOG_HEADER_X, DIALOG_HEADER_Y, UI_ALIGN_LEFT, color, "SAVING...");
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, DIALOG_TEXT_X, DIALOG_TEXT_Y, UI_ALIGN_LEFT, color,
-		"Creating player profile...");
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, DIALOG_TEXT_X, DIALOG_TEXT_Y + DIALOG_LINE, UI_ALIGN_LEFT, color,
-		"one moment please.");
+	menu_text_at(FALSE, DIALOG_HEADER_X - 4.0f, DIALOG_HEADER_Y, 150.0f, UI_ALIGN_LEFT, color, "SAVING...");
+	menu_text_at(FALSE, DIALOG_TEXT_X - 4.0f, DIALOG_TEXT_Y, 247.0f, UI_ALIGN_LEFT, color,
+		"Creating player profile...\none moment please.");
 }
 
 extern struct menu_screen_class const menu_profiles_screen;

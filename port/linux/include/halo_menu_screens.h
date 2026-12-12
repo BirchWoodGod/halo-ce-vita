@@ -171,12 +171,6 @@ struct menu_host_view
 void pc_menu_host_view(struct menu_host_view *view);
 boolean pc_menu_host_page_open(short page);
 
-/* a page laid out as the settings pages (Video Setup's), its parts: the
-title (NULL: none), the band and the prompts' bar; a row's back from y, height high,
-lit when chosen (at the pages' left and width); a value's arrow, left
-(direction -1) or right (1), x its middle and y its top; text's size made
-smaller to fit width (never cut); and the help under the rows, broken to
-fit, from top */
 /* as a screen of widgets (its tag's name) draws them: its own picture and
 its pictures alone (a title's), TRUE when it has a picture; and its
 prompts, a word shown for each of words that names one of its prompt
@@ -192,11 +186,12 @@ frame when lit: the label, and the value (NULL none) between the spinner's
 arrows (arrows), each color 0 for the widget's own */
 void menu_screens_row(char const *row_widget, float x, float y, boolean lit, char const *label,
 	unsigned int label_color, char const *value, unsigned int value_color, boolean arrows);
+/* a page laid out as the settings pages (Video Setup's): the screen of
+widgets' frame, menu_screens_widget_frame, of the screen up (else the title,
+NULL none, the band and the prompts' bar drawn by code); and text's size
+made smaller to fit width, never cut (the overlay's own text) */
 void menu_screens_page_frame(char const *title);
-void menu_screens_row_back(float y, float height, boolean lit);
-void menu_screens_arrow(float x, float y, short direction);
 float menu_screens_fitted_size(int font, float size, float width, char const *text);
-void menu_screens_help(char const *help, float top, unsigned int color);
 /* the help in its widget (its box, font and color; color 0 its own) */
 void menu_screens_help_widget(char const *widget, char const *help, unsigned int color);
 

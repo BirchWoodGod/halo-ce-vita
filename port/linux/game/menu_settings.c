@@ -589,10 +589,10 @@ static void saving_render(
 	if (!menu_picture("pc\\bitmaps\\semi_transparent_grey", 0, -400.0f, 0.0f, 1440.0f, 480.0f, 0xFFFFFF00 | alpha))
 		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x00000080 * alpha / 0xFF);
 	menu_picture_in_widget("pc\\bitmaps\\alert_bkd", 0, 192.0f, 176.0f, 448.0f, 336.0f, 0xFFFFFF00 | alpha);
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, 205.0f, 180.0f, UI_ALIGN_LEFT, (COLOR_TEXT & 0xFFFFFF00) | alpha, "SAVING...");
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, 205.0f, 212.0f, UI_ALIGN_LEFT, (COLOR_TEXT & 0xFFFFFF00) | alpha,
-		"Saving... one moment");
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, 205.0f, 233.0f, UI_ALIGN_LEFT, (COLOR_TEXT & 0xFFFFFF00) | alpha, "please.");
+	/* (its header's widget at 201, 180; its text box's text from 201, 212) */
+	menu_text_at(FALSE, 201.0f, 180.0f, 170.0f, UI_ALIGN_LEFT, (COLOR_TEXT & 0xFFFFFF00) | alpha, "SAVING...");
+	menu_text_at(FALSE, 201.0f, 212.0f, 247.0f, UI_ALIGN_LEFT, (COLOR_TEXT & 0xFFFFFF00) | alpha,
+		"Saving... one moment\nplease.");
 }
 
 struct menu_screen_class const menu_saving_screen =
