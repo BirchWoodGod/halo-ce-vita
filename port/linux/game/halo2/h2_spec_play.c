@@ -1128,6 +1128,82 @@ void h2_spec_seat_look(long unit_index, short local_player_index, real stick_yaw
 			*yaw_delta = top;
 		else if (*yaw_delta < -top)
 			*yaw_delta = -top;
+		/* (h2-bugfix1, bugs.md F-01/F-02: on foot the engine's own look ramp - its acceleration time, the frame's
+		length and the clamp above - wobbled 118..232 deg/s with single-update drops to 91 and 71 and overshot to
+		338. Now the stick turns the camera at AN-L2's rate by the time held, as the seat look does (h2-build7):
+		full stick (raw >= 0.95) 4.0 deg an update growing 0.26 an update to 10.0 (300 deg/s, after 24 updates);
+		partial stick a constant rate - 0.25 and below nothing, 0.5 -> 0.31, 0.75 -> 1.36, read linearly between
+		(INFERRED) and up to 4.0 at 0.95. The stick is read back through this engine's dead zone (9000 of 32767)
+		as the seat look reads it. Not the mouse (its own aim, below), not a zoomed view's scale (the engine's look
+		delta keeps the zoom: its share of the unzoomed engine rate is not known here - the rate is scaled by the
+		engine's yaw delta's ratio to the clamp only through the sign). HALO_H2_FOOT_LOOK_RAMP=0: the engine's
+		ramp under the clamp, as before */
+		{
+			static int ramp = -1;
+			int h2_bugfix1_switch(char const *name);
+
+			if (ramp < 0)
+				ramp = h2_bugfix1_switch("FOOT_LOOK_RAMP");
+			if (ramp)
+			{
+				real raw = stick_yaw < 0.0f ? -stick_yaw : stick_yaw, rate;
+				struct spec_foot_look_state { real held; long tick; long unit; unsigned long generation; double clock; };
+				static struct spec_foot_look_state foot[4];
+				struct spec_foot_look_state *f = &foot[local_player_index];
+				real game_time_get_tick_fraction(void);
+				/* (the frame's share by the game's clock - its ticks and the fraction into the next -, not the frame's
+				wall time: the turn a tick is then the rate whatever the frames' pacing. By wall time a tick that ran
+				two at once (a hosted game's clock, a slow frame) turned 0 then 641 deg/s, and at 60 fps the per-tick
+				rate wobbled 118..232 - the hunt's F-02 trace) */
+				double clock = (double)tick + (double)game_time_get_tick_fraction();
+				real share = facing_scale;
+
+				raw = raw > 0.0f ? 0.2747f + raw * (1.0f - 0.2747f) : 0.0f;
+				if (f->unit != unit_index || f->generation != spec_generation() || tick < f->tick || tick > f->tick + 2)
+					f->held = 0.0f;
+				else if (clock >= f->clock && clock - f->clock < 4.0)
+					share = (real)(clock - f->clock);
+				f->clock = clock;
+				f->unit = unit_index;
+				f->generation = spec_generation();
+				f->tick = tick;
+				facing_scale = share;
+				if (raw >= 0.95f)
+				{
+					rate = 4.0f + 0.26f * f->held;
+					if (rate > 10.0f)
+						rate = 10.0f;
+					if (f->held < 1000.0f && facing_scale > 0.0f)
+						f->held += facing_scale;
+				}
+				else
+				{
+					f->held = 0.0f;
+					if (raw <= 0.25f)
+						rate = 0.0f;
+					else if (raw <= 0.5f)
+						rate = 0.31f * (raw - 0.25f) / 0.25f;
+					else if (raw <= 0.75f)
+						rate = 0.31f + (1.36f - 0.31f) * (raw - 0.5f) / 0.25f;
+					else
+						rate = 1.36f + (4.0f - 1.36f) * (raw - 0.75f) / 0.20f;
+				}
+				/* (the player's look sensitivity kept: the rate scaled by its yaw rate over the globals' default -
+				the spec's numbers are the default's; zoomed, the engine's own rate under the clamp) */
+				{
+					short player_control_get_zoom_level(short local_player_index);
+					struct game_globals_player_control *constants = scenario_get_game_globals()->player_control.count > 0 ?
+						TAG_BLOCK_GET_ELEMENT(&scenario_get_game_globals()->player_control, 0, struct game_globals_player_control) : NULL;
+
+					if (constants && constants->look_default_yaw_rate > 0.0f && player_look_yaw_rate[local_player_index] > 0.0f)
+						rate *= player_look_yaw_rate[local_player_index] / constants->look_default_yaw_rate;
+					if (player_control_get_zoom_level(local_player_index) != NONE)
+						raw = 0.0f, f->held = 0.0f;
+				}
+				if (raw > 0.0f)
+					*yaw_delta = (stick_yaw < 0.0f ? -1.0f : 1.0f) * rate * 0.0174532925f * facing_scale;
+			}
+		}
 	}
 	if (local_player_index < 0 || local_player_index >= 4 || unit_index == NONE || !spec_level() || !sw.look ||
 		!(unit = unit_try_and_get(unit_index)) || unit->object.parent_object_index == NONE ||

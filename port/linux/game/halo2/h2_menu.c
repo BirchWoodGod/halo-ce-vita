@@ -3572,8 +3572,19 @@ static long h2_menu_current_choice(short screen)
 		case H2_MENU_SCREEN_DIFFICULTY:
 			return h2_menu.difficulty;
 		case H2_MENU_SCREEN_LEVELS:
-			/* (the level select opens on the next level to play) */
-			return h2_menu.file->screens[H2_MENU_SCREEN_LEVELS].item_count - 1;
+			/* (the level select opens on the next level to play: with every level listed (h2-bugfix1,
+			h2_menu_levels_open) the next unwon one's row, not the list's last) */
+			{
+				long next = h2_progress_unlocked() - 1, row;
+				struct h2_menu_file_screen const *levels = &h2_menu.file->screens[H2_MENU_SCREEN_LEVELS];
+
+				for (row = 0; row < levels->item_count; row++)
+				{
+					if (h2_campaign_level_index(levels->item_ids[row]) == next)
+						return row;
+				}
+				return levels->item_count - 1;
+			}
 		case H2_MENU_SCREEN_VIBRATION:
 		case H2_MENU_SCREEN_THUMBSTICKS:
 		case H2_MENU_SCREEN_BUTTONS:
@@ -3729,6 +3740,20 @@ file keeps all of them: this keeps each screen's items as they were made
 (h2_menu_master) and shows those that apply. */
 static struct h2_menu_file_screen h2_menu_master[2];
 
+/* (h2-bugfix1, bugs.md M-04 / S-02) how many of the campaign's levels the level select lists: every one. The Xbox
+lists those won and the next (h2_progress_unlocked) - a new profile saw The Heretic alone, the list could not move,
+and The Heretic (a cutscene) seemed to be all there was. As MCC's PC Halo 2 does, every level can be chosen
+(INFERRED: the owner's report; no spec). HALO_H2_ALL_LEVELS=0: the Xbox's rule */
+static long h2_menu_levels_open(void)
+{
+	static int all = -1;
+	int h2_bugfix1_switch(char const *name);
+
+	if (all < 0)
+		all = h2_bugfix1_switch("ALL_LEVELS");
+	return all ? h2_campaign_level_count() : h2_progress_unlocked();
+}
+
 static void h2_menu_campaign_refresh(short screen)
 {
 	struct h2_menu_file_screen *shown = &h2_menu.file->screens[screen], *master;
@@ -3758,7 +3783,7 @@ static void h2_menu_campaign_refresh(short screen)
 	profile = game_state_port_profile_directory(directory);
 	if (screen == H2_MENU_SCREEN_LEVELS)
 	{
-		long unlocked = h2_progress_unlocked();
+		long unlocked = h2_menu_levels_open();
 
 		*shown = *master;
 		/* (the items are in the campaign's order: a prefix; a level whose map is
@@ -3799,9 +3824,9 @@ static void h2_menu_campaign_refresh(short screen)
 		if (!strcmp(id, "resume_solo_campaign"))
 			show = profile && h2_progress_saved_game(path, sizeof(path), &difficulty, NULL, 0);
 		else if (!strcmp(id, "solo"))
-			show = !profile || (h2_menu_xbox() && h2_progress_unlocked() <= 1);
+			show = !profile || (h2_menu_xbox() && h2_menu_levels_open() <= 1);
 		else if (!strcmp(id, "restart_solo_campaign"))
-			show = profile && !(h2_menu_xbox() && h2_progress_unlocked() <= 1);
+			show = profile && !(h2_menu_xbox() && h2_menu_levels_open() <= 1);
 		if (!show)
 			continue;
 		memcpy(shown->items[count], master->items[k], sizeof(shown->items[0]));
@@ -5968,6 +5993,32 @@ boolean h2_menu_hud_text(short custom_font, char const *text, real x0, real x1, 
 			p++;
 	}
 	return TRUE;
+}
+
+/* (h2-bugfix1) a custom font's ascent and line height at a scale (h2_menu_hud_text's units), FALSE if it is not there:
+h2_script_text.c places a chapter title's first line from its box's top */
+boolean h2_menu_hud_text_metrics(short custom_font, real scale, real *ascent, real *line_height)
+{
+	char const *name = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
+	long k;
+
+	if (!name || strncmp(name, "h2\\", 3) || h2_menu.lobby_loading)
+		return FALSE;
+	h2_menu_load();
+	if (!h2_menu.loaded)
+		return FALSE;
+	for (k = 0; k < h2_menu.file->font_count; k++)
+	{
+		struct h2_menu_file_font const *font = &h2_menu.file->fonts[k];
+
+		if (font->custom_font == custom_font)
+		{
+			*ascent = (real)font->ascent * scale;
+			*line_height = (real)(font->ascent + font->descent + font->leading) * scale;
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 boolean h2_menu_pause_has_controller(short local_player_index)

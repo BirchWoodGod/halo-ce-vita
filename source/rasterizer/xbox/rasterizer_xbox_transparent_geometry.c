@@ -3008,7 +3008,7 @@ void rasterizer_transparent_geometry_group_draw(
 							}
 							/* port: keep MCC blend semantics out of the legacy shader path. */
 							mcc_chicago_blend(&shader_transparent_chicago->chicago,
-								&pixel_shader, rasterizer_debug_options.draw_environment_fog);
+								&pixel_shader, rasterizer_debug_options.draw_environment_fog); HALO2({ void halo2_plasma_chicago_program_set(unsigned short, struct tag_block const *); /* port: a Halo 2 plasma pass's program (h2_bugfix1.c) */ halo2_plasma_chicago_program_set((unsigned short)shader_transparent_chicago->chicago.extra_flags, &shader_transparent_chicago->chicago.maps); })
 							break;
 						}
 
@@ -3712,7 +3712,7 @@ void rasterizer_transparent_geometry_group_draw(
 					}
 
 					rasterizer_set_pixel_shader(&pixel_shader);
-					rasterizer_transparent_geometry_group_draw__internal(group, FALSE);
+					rasterizer_transparent_geometry_group_draw__internal(group, FALSE); HALO2({ void halo2_plasma_chicago_program_clear(void); halo2_plasma_chicago_program_clear(); })
 				}
 				/* port: (display.hdr's: the group is drawn) */
 				halo_hdr_draw_kind(HALO_HDR_KIND_NONE);

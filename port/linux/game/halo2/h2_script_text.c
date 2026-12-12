@@ -407,6 +407,37 @@ H2_ALIGN void h2_script_text_load(struct h2_cache *cache)
 			text_from_utf8(saving, h2_text.profile_words, (long)NUMBEROF(h2_text.profile_words));
 			text_from_utf8(saved ? saved : "", h2_text.profile_end_words, (long)NUMBEROF(h2_text.profile_end_words));
 			h2_text.profile_state = 1;
+			/* (h2-bugfix1, bugs.md H-03: the Xbox's words are "Updating profile (Do not turn off your Xbox)..." - on
+			this PC the console's warning left out, "Updating profile...", as MCC's PC text has its own machine
+			there. INFERRED: the owner's report; no spec. HALO_H2_PC_WORDS=0: as the disc has them) */
+			{
+				int h2_bugfix1_switch(char const *name);
+				wchar_t *open = NULL, *close = NULL, *w;
+
+				for (w = h2_text.profile_words; *w && !close; w++)
+				{
+					if (*w == L'(')
+						open = w;
+					else if (*w == L')' && open)
+					{
+						wchar_t const *x;
+
+						for (x = open; x < w && !(x[0] == L'X' && x[1] == L'b' && x[2] == L'o' && x[3] == L'x'); x++)
+							;
+						if (x < w)
+							close = w;
+						else
+							open = NULL;
+					}
+				}
+				if (open && close && h2_bugfix1_switch("PC_WORDS"))
+				{
+					/* (the space before the parenthesis too) */
+					if (open > h2_text.profile_words && open[-1] == L' ')
+						open--;
+					memmove(open, close + 1, (wcslen(close + 1) + 1) * sizeof(wchar_t));
+				}
+			}
 		}
 		else
 			platform_log("h2 text: no profile message (%s, %s)", saving ? saving : "no hud_saving_begin", path ? path : "?");
@@ -918,9 +949,32 @@ void h2_script_text_draw(short local_player_index)
 				for (k = 0; title->text[k] && k < TEXT_CHARACTERS - 1; k++)
 					ascii[k] = title->text[k] == '\n' || (title->text[k] >= 0x20 && title->text[k] < 0x100) ? (char)title->text[k] : '?';
 				ascii[k] = 0;
-				drawn = x0 < right && h2_menu_hud_text(title->font, ascii, (real)x0, (real)right,
-					picture_top + picture - (real)title->bounds[2] * picture / 480.0f, justification, text_red, text_green, text_blue, alpha,
-					(real)height / H2_TEXT_TITLE_UNITS * (title->font == 9 ? H2_TEXT_CHAPTER_SCALE : 1.0f));
+				{
+					real scale = (real)height / H2_TEXT_TITLE_UNITS * (title->font == 9 ? H2_TEXT_CHAPTER_SCALE : 1.0f);
+					real baseline = picture_top + picture - (real)title->bounds[2] * picture / 480.0f;
+					real ascent, line_height;
+					static int from_top = -1;
+					boolean h2_menu_hud_text_metrics(short custom_font, real scale, real *ascent, real *line_height);
+					int h2_bugfix1_switch(char const *name);
+
+					/* (h2-bugfix1, bugs.md H-01: the Xbox's chapter title box is (422, 0, 480, 590) - its bottom the
+					screen's -, and the last line's baseline set on it cut every title's descenders and shadow off at
+					the screen's bottom edge ("Helljumpers", "Testament", "Inside Job"). The text is set in the box
+					from its top, as the tag-test build's draw above says: the first line's ascent under the box's
+					top, each line below it. HALO_H2_TITLE_FROM_TOP=0: the baseline on the box's bottom, as before) */
+					if (from_top < 0)
+						from_top = h2_bugfix1_switch("TITLE_FROM_TOP");
+					if (from_top && h2_menu_hud_text_metrics(title->font, scale, &ascent, &line_height))
+					{
+						long lines = 1;
+
+						for (k = 0; ascii[k]; k++)
+							lines += ascii[k] == '\n';
+						baseline = picture_top + picture - (real)title->bounds[0] * picture / 480.0f + ascent + (real)(lines - 1) * line_height;
+					}
+					drawn = x0 < right && h2_menu_hud_text(title->font, ascii, (real)x0, (real)right, baseline, justification, text_red,
+						text_green, text_blue, alpha, scale);
+				}
 				/* (no such face: this engine's small one, from the box's top) */
 				if (!drawn)
 				{
