@@ -22,8 +22,8 @@ Custom Edition client has). This machine alone runs the bots
   mpbots.public says so, nor in co-op, nor on a dedicated server, nor in a
   game this machine joined. Every other machine sees each bot as an
   ordinary machine with one player (no new message for an older build or
-  OpenCE's); a Delta client that agreed to bot_players is told which
-  machines are bots (delta_peer.c's roster), to mark them.
+  OpenCE's); a Delta client that agreed to platform is told which
+  machines are bots (delta_peer.c's roster, flag 0x08), to mark them.
 - In co-op (no game engine) the bots play nothing.
 
 The bots' machine indices are mpbots.c's (mpbots_set_machine): only this host
