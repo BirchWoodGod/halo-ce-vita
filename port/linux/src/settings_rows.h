@@ -96,6 +96,10 @@ as a page of the menus writes it; nonzero if written */
 int settings_all_change(const char *key, int step);
 /* back to the default (Y) */
 void settings_all_reset(const char *key);
+#ifdef SETTINGS_ROWS_TEST
+/* (the test's) ALL's own values of a key, "a|b|c", or "" */
+void settings_all_value_list(const char *key, char *text, int size);
+#endif
 /* a section's name on ALL ("DISPLAY", "BOTS") */
 void settings_all_section_name(const char *section, char *text, int size);
 
