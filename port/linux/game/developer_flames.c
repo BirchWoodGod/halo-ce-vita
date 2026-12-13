@@ -29,6 +29,14 @@ out. At most DEVELOPER_FLAMES_PER_HELMET sprites a helmet and
 DEVELOPER_FLAMES_MOST in all, and none start while the game's particles are
 past three quarters of display.particle_limit.
 
+Each flame lights what's around it a little, in its color: a glow of the
+Light effects (object_lights.c's light_port_glow_new, the engine's own
+dynamic lights, so it lights the same on every renderer) at the head, made
+for the frame as the lights are found and let go once it is drawn, so no
+light of a flame is there while the game ticks or saves. Only for a flame
+that shows in a view, at most FLAME_LIGHTS of them (the nearest), and faded
+and flickering with it.
+
 Nothing reaches the simulation, saved games, films or the network: OpenCE
 players and older builds never agree to verified names, so there is no card
 to draw a flame from. The consoles leave it out (HALO_DEVELOPER_FLAMES,
@@ -46,6 +54,8 @@ halo_console_features.h): they don't offer verified names yet.
 #include "math/real_math.h"
 #include "memory/data.h"
 #include "objects/objects.h"
+#include "objects/object_lights.h"
+#include "camera/observer.h"
 #include "rasterizer/rasterizer.h"
 #include "render/render.h"
 #include "render/render_sprite.h"
@@ -56,6 +66,7 @@ halo_console_features.h): they don't offer verified names yet.
 #include "halo_profile_screen.h"
 #include "mcc_cache.h"
 
+#include <math.h>
 #include <string.h>
 
 #ifdef HALO_IDENTITY_TEST_KEY
@@ -78,11 +89,18 @@ long config_integer(char const *name);
 unsigned long system_milliseconds(void);
 /* render_particles.c's */
 boolean local_player_is_first_person(short local_player_index);
+/* object_lights.c's (the Light effects' glows) */
+long light_port_glow_definition_get(void);
+long light_port_glow_new(long object_index, real_point3d const *position);
+boolean light_port_glow_set(long light_index, long object_index, real_rgb_color const *color, real radius);
 
 void developer_flames_tags_loaded(void);
 void developer_flames_tags_unloaded(void);
 void developer_flames_render(void);
 void developer_flames_bitmap_loaded(struct bitmap_data *bitmap);
+void developer_flames_lights_update(void);
+void developer_flames_lights_frame_end(void);
+void developer_flames_lights_forget(void);
 
 /* ---------- constants */
 
@@ -98,6 +116,9 @@ enum
 	/* the effect shaders' framebuffer blend function
 	(rasterizer_set_framebuffer_blend_function's): added */
 	FLAME_BLEND_ADD = 3,
+	/* the most flames that light what's around them, the nearest first:
+	the map's own lights keep their share */
+	FLAME_LIGHTS = 4,
 };
 
 /* each helmet's: sprites started a second, their life (seconds), their
@@ -115,6 +136,12 @@ how far above the head marker they start */
 /* (the sprite's frames a second, and how far into its life it fades in) */
 #define FLAME_FRAMES_PER_SECOND 15.0f
 #define FLAME_FADE_IN 0.12f
+/* the light at a flame: how far it reaches (world units), how far above the
+head marker it is, how bright it is at most, and how much it flickers */
+#define FLAME_LIGHT_RADIUS 2.6f
+#define FLAME_LIGHT_ABOVE_HEAD 0.12f
+#define FLAME_LIGHT_STRENGTH 0.6f
+#define FLAME_LIGHT_FLICKER 0.18f
 /* (a bitmap whose pixels the texture cache loads from the map: the
 bitmaps' _bitmap_cached_bit, xbox_texture_cache.c) */
 #define FLAME_BITMAP_CACHED_BIT 7
@@ -190,6 +217,11 @@ static long flames_frame = NONE;
 static unsigned long flames_time;
 static unsigned long wearers_checked;
 static boolean wearers_checked_once;
+/* the flames' lights this frame (their light indices), and the frame they
+were made for */
+static long flame_lights[FLAME_LIGHTS];
+static short flame_light_count;
+static long flame_lights_frame = NONE;
 
 /* ---------- private code */
 
@@ -817,6 +849,180 @@ void developer_flames_render(
 		if (shown[role])
 			flames_render_role(role, view_fade, shown[role]);
 	}
+}
+
+/* (a role's light color, at full strength) */
+static void flames_light_color(
+	short role,
+	real_rgb_color *color)
+{
+	switch (role)
+	{
+	case DEVELOPER_FLAMES_DEVELOPER:
+		color->red = 1.0f;
+		color->green = 0.32f;
+		color->blue = 0.16f;
+		break;
+	case DEVELOPER_FLAMES_OWNER:
+		color->red = 0.95f;
+		color->green = 0.88f;
+		color->blue = 0.74f;
+		break;
+	default:
+		color->red = 0.32f;
+		color->green = 0.56f;
+		color->blue = 1.0f;
+		break;
+	}
+}
+
+/* (how much of a wearer's flame shows in the most of this frame's views,
+and how far it is from the nearest of their cameras) */
+static real flames_light_fade(
+	struct developer_flames_wearer_state const *state,
+	real *nearest)
+{
+	short local_player_index;
+	real most = 0.0f;
+
+	*nearest = -1.0f;
+	for (local_player_index = local_player_get_next(NONE); local_player_index != NONE;
+		local_player_index = local_player_get_next(local_player_index))
+	{
+		struct observer_result const *camera = observer_get_camera(local_player_index);
+		long player_index = local_player_get_player_index(local_player_index);
+		struct player_datum *player = player_index == NONE ? NULL : player_try_and_get(player_index);
+		struct developer_flames_wearer wearer;
+		real fade;
+
+		if (!camera)
+			continue;
+		wearer.has_head = state->has_head;
+		wearer.alive = state->alive;
+		wearer.drawn = state->drawn;
+		wearer.camouflaged = state->camouflaged;
+		wearer.own_first_person = player && state->unit_index != NONE && player->unit_index == state->unit_index &&
+			local_player_is_first_person(local_player_index);
+		wearer.distance = (float)distance3d(&camera->position, &state->head);
+		fade = developer_flames_wearer_fade(&wearer);
+		if (fade > most)
+			most = fade;
+		if (*nearest < 0.0f || wearer.distance < *nearest)
+			*nearest = wearer.distance;
+	}
+	return most;
+}
+
+/* the lights at the flames, for this frame: the lights' (object_lights.c's
+lights_preprocess_scene, through plasma_lighting_update), before they are
+found. Made once a frame; a split screen's other views find the same */
+void developer_flames_lights_update(
+	void)
+{
+	short chosen[FLAME_LIGHTS];
+	real chosen_distance[FLAME_LIGHTS], chosen_strength[FLAME_LIGHTS];
+	short chosen_count = 0, index;
+	real seconds;
+
+	if (flame_lights_frame == render.frame_index)
+		return;
+	developer_flames_lights_frame_end();
+	flame_lights_frame = render.frame_index;
+	if (flame_group_index == NONE || !config_boolean("display.developer_flames"))
+		return;
+	flames_update();
+	if (!flames_live || light_port_glow_definition_get() == NONE)
+		return;
+	for (index = 0; index < DEVELOPER_FLAMES_WEARERS; index++)
+	{
+		struct developer_flames_wearer_state const *state = &wearers[index];
+		real distance, strength;
+		short at;
+
+		/* (a flame that shows: its sprites live, the particles' budget
+		allowing, and seen in a view) */
+		if (state->player_index == NONE || state->live <= 0 || state->role <= DEVELOPER_FLAMES_NONE ||
+			state->role >= NUMBER_OF_DEVELOPER_FLAMES_ROLES)
+		{
+			continue;
+		}
+		strength = flames_light_fade(state, &distance);
+		/* (as bright as the flame is full: fewer sprites, less light) */
+		strength *= MIN(1.0f, (real)state->live / (real)(DEVELOPER_FLAMES_PER_HELMET / 2));
+		if (strength <= 0.0f)
+			continue;
+		/* (the nearest, kept in order) */
+		for (at = chosen_count; at > 0 && chosen_distance[at - 1] > distance; at--)
+		{
+			if (at < FLAME_LIGHTS)
+			{
+				chosen[at] = chosen[at - 1];
+				chosen_distance[at] = chosen_distance[at - 1];
+				chosen_strength[at] = chosen_strength[at - 1];
+			}
+		}
+		if (at >= FLAME_LIGHTS)
+			continue;
+		chosen[at] = index;
+		chosen_distance[at] = distance;
+		chosen_strength[at] = strength;
+		if (chosen_count < FLAME_LIGHTS)
+			chosen_count++;
+	}
+	seconds = (real)(flames_time % 600000UL) / 1000.0f;
+	for (index = 0; index < chosen_count; index++)
+	{
+		struct developer_flames_wearer_state const *state = &wearers[chosen[index]];
+		real_point3d position = state->head;
+		real_rgb_color color;
+		real flicker;
+		long light_index;
+
+		/* (a flicker of two slow waves, each wearer's its own) */
+		flicker = 1.0f - FLAME_LIGHT_FLICKER * 0.5f * (1.0f + (real)sin(seconds * 11.0f + chosen[index] * 1.7f) *
+			(real)sin(seconds * 6.3f + chosen[index] * 0.9f));
+		flames_light_color(state->role, &color);
+		color.red *= FLAME_LIGHT_STRENGTH * chosen_strength[index] * flicker;
+		color.green *= FLAME_LIGHT_STRENGTH * chosen_strength[index] * flicker;
+		color.blue *= FLAME_LIGHT_STRENGTH * chosen_strength[index] * flicker;
+		position.z += FLAME_LIGHT_ABOVE_HEAD;
+		light_index = light_port_glow_new(NONE, &position);
+		if (light_index == NONE)
+			break;
+		flame_lights[flame_light_count++] = light_index;
+		if (!light_port_glow_set(light_index, NONE, &color, FLAME_LIGHT_RADIUS))
+		{
+			flame_light_count--;
+			light_delete(light_index);
+		}
+	}
+}
+
+/* the frame drawn (main.c, through plasma_lighting_frame_end): the flames'
+lights let go before the game ticks again */
+void developer_flames_lights_frame_end(
+	void)
+{
+	static real_rgb_color const black = { 0.0f, 0.0f, 0.0f };
+	short index;
+
+	for (index = 0; index < flame_light_count; index++)
+	{
+		/* (still the glow it was: not one a new map's lights took) */
+		if (light_port_glow_set(flame_lights[index], NONE, &black, 0.0f))
+			light_delete(flame_lights[index]);
+	}
+	flame_light_count = 0;
+	flame_lights_frame = NONE;
+}
+
+/* the lights array made again (a new map, or lights_port_recover): the
+flames' lights went with it */
+void developer_flames_lights_forget(
+	void)
+{
+	flame_light_count = 0;
+	flame_lights_frame = NONE;
 }
 
 #endif /* HALO_DEVELOPER_FLAMES */
