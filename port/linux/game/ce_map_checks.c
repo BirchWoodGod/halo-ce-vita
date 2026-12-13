@@ -510,6 +510,14 @@ static boolean ce_scripts_check(
 	{
 		return FALSE;
 	}
+	/* (none at all: the map has no scripts. The game postprocesses the
+	syntax only when it has some (hs.c's hs_initialize) and runs none
+	without it (hs_allocate). Halo PC's tools could strip a scenario's
+	scripts so, and Halo PC's tag schema leaves a map's scripts so when
+	their syntax is damaged (tag_schema_scenario.c, scenario_check_scripts),
+	before the map is checked again as it loads) */
+	if (!syntax_size)
+		return TRUE;
 	if (syntax_size < CE_DATA_ARRAY_HEADER_SIZE)
 		return ce_refuse("its scripts' syntax (%lu bytes) has no header", syntax_size);
 	memcpy(&maximum_count, syntax + CE_DATA_ARRAY_MAXIMUM_COUNT_OFFSET, sizeof(maximum_count));

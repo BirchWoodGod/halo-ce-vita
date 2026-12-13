@@ -230,9 +230,12 @@ def ce_bsp(bsp_base, extra=0x40):
     return bsp
 
 
-def ce_map(name=b"fuzz", sound=None, weapon_hud_statics=None, bsp_reference_unused=0, sound_flags=0, sound_next=-1):
+def ce_map(name=b"fuzz", sound=None, weapon_hud_statics=None, bsp_reference_unused=0, sound_flags=0, sound_next=-1,
+           scripts=None):
     """a Custom Edition map of a scenario and one empty structure BSP, its
-    scripts' syntax an empty data array; with sound, a list of permutations
+    scripts' syntax an empty data array (with scripts "none", no syntax at
+    all; with "damaged", a whole array of 19001 nodes, none in use, and one
+    script whose root is one of them); with sound, a list of permutations
     (compression, samples' size, flags, offset), a sound tag of its own (not
     indexed) of one pitch range of them, mono 22 kHz; with weapon_hud_statics,
     a weapon HUD whose one static element is that many bytes from the
@@ -255,7 +258,14 @@ def ce_map(name=b"fuzz", sound=None, weapon_hud_statics=None, bsp_reference_unus
     bsps = len(tags)
     tags += bytes(0x20)
     syntax = len(tags)
-    tags += bytes(0x38)
+    syntax_nodes = 19001 if scripts == "damaged" else 0
+    tags += bytes(0x38 + syntax_nodes * 0x14 if scripts != "none" else 0)
+    if scripts == "damaged":
+        # (hs_scenario_definitions.h's hs_script: its name, types and root)
+        script = len(tags)
+        tags += bytes(0x5C)
+        struct.pack_into("<32shhI", tags, script, b"fuzz_script", 0, 0, 0xE3730000)
+        struct.pack_into("<iII", tags, scenario + 0x49C, 1, base + script, 0)
     if weapon_hud_statics is not None:
         # (weapon_hud_interface_definitions.h: as far as its overlays' block)
         weapon_hud = len(tags)
@@ -298,8 +308,13 @@ def ce_map(name=b"fuzz", sound=None, weapon_hud_statics=None, bsp_reference_unus
                      0xE1750001, base + bsp_name, 0, 0, 0)
     # the scenario's scripts' syntax (a data array of no nodes of 0x14
     # bytes) and its structure BSP
-    struct.pack_into("<iIII", tags, scenario + 0x474, 0x38, 0, 0, base + syntax)
-    struct.pack_into("<hh", tags, syntax + 0x20, 0, 0x14)
+    if scripts != "none":
+        struct.pack_into("<iIII", tags, scenario + 0x474, 0x38 + syntax_nodes * 0x14, 0, 0, base + syntax)
+        struct.pack_into("<hh", tags, syntax + 0x20, syntax_nodes, 0x14)
+    if syntax_nodes:
+        # (data.h's data_array: valid, its signature, Halo PC's 'd@t@')
+        struct.pack_into("<B", tags, syntax + 0x24, 1)
+        struct.pack_into("<I", tags, syntax + 0x28, 0x64407440)
     struct.pack_into("<iII", tags, scenario + 0x5A4, 1, base + bsps, 0)
     struct.pack_into("<iiII4sIiI", tags, bsps, bsp_offset, len(bsp), base + 0x100000, bsp_reference_unused, b"psbs",
                      base + bsp_name, 8, 0xE1750001)
@@ -638,6 +653,23 @@ def test_tags_checked_again_as_they_load(built, tmp_path):
     assert result.returncode == 0, result.stderr[-4000:]
     assert "fuzz: checked" in result.stderr, result.stderr[-4000:]
     assert "refused as it loaded: its scripts' syntax" in result.stderr, result.stderr[-4000:]
+
+
+@pytest.mark.parametrize("scripts", ["none", "damaged"])
+def test_map_without_scripts_loads(built, scripts, tmp_path):
+    """a map whose scenario has no script syntax at all (Halo PC's tools
+    could strip it), or whose syntax Halo PC's tag schema finds damaged and
+    lets go of: it loads, and runs no scripts, rather than being refused as
+    it loads for its syntax's 0 bytes"""
+    binaries, _ = built
+    path = tmp_path / f"scripts_{scripts}.map"
+    path.write_bytes(ce_map(scripts=scripts))
+    result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "refused" not in result.stderr, result.stderr[-4000:]
+    assert "map_fuzz: the map loaded" in result.stderr, result.stderr[-4000:]
+    if scripts == "damaged":
+        assert "has scripts whose syntax is damaged" in result.stderr, result.stderr[-4000:]
 
 
 def test_pc_schema_walks_overlapping_blocks(built, tmp_path):
