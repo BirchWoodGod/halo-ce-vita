@@ -41,6 +41,8 @@ struct settings_row;
 /* a group's row at index (in this build: rows whose key it has not are
 left out); NULL past the last */
 const struct settings_row *settings_row_at(int group, int index);
+/* a group's rows (settings_row_at's count) */
+int settings_row_count(int group);
 const char *settings_row_label(const struct settings_row *row);
 const char *settings_row_key(const struct settings_row *row);
 /* whether a change takes a restart to show (the setup screen's NEEDS A

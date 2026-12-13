@@ -1217,11 +1217,7 @@ static void message_set(char const *text);
 /* (settings_rows.h's: the rows the setup screen's Settings shares) */
 static short shared_settings_count(void)
 {
-	short count = 0;
-
-	while (settings_row_at(SETTINGS_GROUP_GUIDE, count))
-		count++;
-	return count;
+	return (short)settings_row_count(SETTINGS_GROUP_GUIDE);
 }
 
 #ifdef SETTINGS_ALL_IN_GUIDE

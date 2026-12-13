@@ -847,27 +847,72 @@ static int row_shown(int row)
 	return 1;
 }
 
-const struct settings_row *settings_row_at(int group, int index)
+/* the rows shown now, and each group's in order: worked out again when what
+row_shown reads may have changed (a setting written, config.toml changed,
+the Steam link's action or WORKSHOP offered). row_shown looks up settings,
+and the Guide's SETTINGS asks for its rows by their place hundreds of times
+a frame (#2749: a fifth of a second a frame) */
+static struct
 {
-	int row;
+	int made;
+	unsigned long changes;
+	int workshop_offered, steam_link;
+	unsigned char shown[NUMBER_OF_SETTINGS_ROWS];
+	short counts[NUMBER_OF_SETTINGS_GROUPS];
+	short rows[NUMBER_OF_SETTINGS_GROUPS][NUMBER_OF_SETTINGS_ROWS];
+} shown_rows;
 
+static void shown_rows_check(void)
+{
+	unsigned long changes = config_changes();
+	int steam_link = steam_link_action != NULL, row, group;
+
+	if (shown_rows.made && shown_rows.changes == changes && shown_rows.workshop_offered == workshop_offered &&
+		shown_rows.steam_link == steam_link)
+	{
+		return;
+	}
+	shown_rows.made = 1;
+	shown_rows.changes = changes;
+	shown_rows.workshop_offered = workshop_offered;
+	shown_rows.steam_link = steam_link;
+	for (group = 0; group < NUMBER_OF_SETTINGS_GROUPS; group++)
+		shown_rows.counts[group] = 0;
 	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
 	{
-		if (!(settings_rows[row].groups & (1u << group)) || !row_shown(row))
-			continue;
-		if (!index--)
-			return &settings_rows[row];
+		shown_rows.shown[row] = (unsigned char)row_shown(row);
+		for (group = 0; shown_rows.shown[row] && group < NUMBER_OF_SETTINGS_GROUPS; group++)
+		{
+			if (settings_rows[row].groups & (1u << group))
+				shown_rows.rows[group][shown_rows.counts[group]++] = (short)row;
+		}
 	}
-	return NULL;
+}
+
+const struct settings_row *settings_row_at(int group, int index)
+{
+	if (group < 0 || group >= NUMBER_OF_SETTINGS_GROUPS || index < 0)
+		return NULL;
+	shown_rows_check();
+	return index < shown_rows.counts[group] ? &settings_rows[shown_rows.rows[group][index]] : NULL;
+}
+
+int settings_row_count(int group)
+{
+	if (group < 0 || group >= NUMBER_OF_SETTINGS_GROUPS)
+		return 0;
+	shown_rows_check();
+	return shown_rows.counts[group];
 }
 
 const struct settings_row *settings_row_for_key(const char *key)
 {
 	int row;
 
+	shown_rows_check();
 	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
 	{
-		if (!strcmp(settings_rows[row].key, key) && row_shown(row))
+		if (shown_rows.shown[row] && !strcmp(settings_rows[row].key, key))
 			return &settings_rows[row];
 	}
 	return NULL;
@@ -1686,7 +1731,8 @@ const struct settings_row *settings_row_for_key_any_mode(const char *key)
 	{
 		if (strcmp(settings_rows[row].key, key))
 			continue;
-		if (row_shown(row) || ((settings_rows[row].kind == _kind_window_sizes ||
+		shown_rows_check();
+		if (shown_rows.shown[row] || ((settings_rows[row].kind == _kind_window_sizes ||
 			settings_rows[row].kind == _kind_resolutions || settings_key_hdr_level(key)) &&
 			config_setting_kind(key) >= 0))
 		{

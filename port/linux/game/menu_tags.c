@@ -3946,11 +3946,44 @@ colors and offsets (halo_menu_screens.h's menu_widget_look). */
 
 real_argb_color get_ui_argb_white(void);
 
+/* the widgets looked up last, by their names' hash: tag_loaded compares the
+name with every tag's, and the overlay's screens ask for each of their rows'
+widgets every frame (#2749: a settings screen's rows, 6 ms a frame). A slot
+is only a hint, which tag_loaded_near checks (another map's tags since) */
+enum
+{
+	LOOK_HINTS = 64,
+	LOOK_HINT_NAME_SIZE = 128
+};
+static struct
+{
+	char name[LOOK_HINT_NAME_SIZE];
+	long tag;
+} look_hints[LOOK_HINTS];
+
 static struct ui_widget_definition *look_definition(
 	char const *name)
 {
-	long tag = name ? tag_loaded(UI_WIDGET_DEFINITION_TAG, name) : NONE;
+	unsigned int hash = 2166136261u;
+	char const *character;
+	long tag;
+	short slot;
 
+	if (!name)
+		return NULL;
+	/* (FNV-1a) */
+	for (character = name; *character; character++)
+		hash = (hash ^ (unsigned char)*character) * 16777619u;
+	slot = (short)(hash % LOOK_HINTS);
+	if (look_hints[slot].name[0] && !strcmp(look_hints[slot].name, name))
+		tag = tag_loaded_near(UI_WIDGET_DEFINITION_TAG, name, look_hints[slot].tag);
+	else
+		tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, name);
+	if (tag != NONE && strlen(name) < sizeof(look_hints[slot].name))
+	{
+		strcpy(look_hints[slot].name, name);
+		look_hints[slot].tag = tag;
+	}
 	return tag != NONE ? (struct ui_widget_definition *)tag_get(UI_WIDGET_DEFINITION_TAG, tag) : NULL;
 }
 
