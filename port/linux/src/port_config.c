@@ -745,8 +745,10 @@ static const struct config_setting config_settings[] =
 	{ "display.title_font", _config_string, "\"classic\"", "HALO_TITLE_FONT", _environment_value, _platform_all,
 		"The font of the menus' titles. \"classic\" looks like Halo's own titles.\n"
 		"\"cyborg\" uses the same font as the menu text. \"halo\" draws the\n"
-		"screens' titles in Halo's own lettering, made from your own ui.map\n"
-		"(nothing is saved or shared). A change shows at once.\n"
+		"titles of Halo's own screens in Halo's own lettering, made from your\n"
+		"own ui.map (nothing is saved or shared); our screens, such as\n"
+		"SETTINGS and DELTA PROFILE, keep the classic titles. A change shows\n"
+		"at once.\n"
 		"The consoles have \"classic\" only." },
 	{ "display.high_res_hud", _config_boolean, "true", "HALO_HIGH_RES_HUD", _environment_value, _platform_all,
 		"Draw the HUD from the high-res assets." },
@@ -814,7 +816,8 @@ static const struct config_setting config_settings[] =
 		_platform_all,
 		"Show each Chupathingy player's platform logo on the scoreboard.\n"
 		"\"auto\" shows them only with the Chupathingy menus. \"on\" always\n"
-		"shows them, and \"off\" never does." },
+		"shows them, and \"off\" never does. With scoreboard_icons = false\n"
+		"there are no logos, whatever this says." },
 	{ "display.ping_meter", _config_boolean, "false", "HALO_PING_METER", _environment_value,
 		_platform_all | _platform_console_gl,
 		"Show your ping at the top right in a network game, with \"Connection\n"
