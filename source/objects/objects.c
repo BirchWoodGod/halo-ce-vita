@@ -8,6 +8,7 @@ OBJECTS.C
 #include "objects.h"
 #include "mcc_object_names.h" /* port: port/linux/game/mcc_object_names.c */
 #include "mcc_objects.h" /* port: port/linux/game/mcc_objects.c */
+#include "mcc_cache.h" /* port: mcc_cache_tags_loaded */
 #include "stubbs_regions.h" /* port: port/linux/game/stubbs_regions.c */
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
@@ -3962,6 +3963,17 @@ long object_new(
 					TEST_FLAG(data->flags, _new_object_never_automatically_delete_bit))
 				{
 					SET_FLAG(object->object.flags, _object_deleted_when_deactivated_bit, FALSE);
+				}
+
+				/* port: MCC's "cast shadow by default": an object its type
+				made shadowless (scenery, devices, equipment) casts a dynamic
+				shadow after all, unless it "does not cast shadow" too. Read on
+				an MCC map alone: no other map's tools set the bit */
+				if (mcc_cache_tags_loaded() &&
+					TEST_FLAG(object_definition->object.flags, _object_mcc_cast_shadow_by_default_bit) &&
+					!TEST_FLAG(object_definition->object.flags, _object_does_not_cast_shadow_bit))
+				{
+					SET_FLAG(object->object.flags, _object_shadowless_bit, FALSE);
 				}
 
 				object_choose_random_change_colors(object_index, data->change_colors);
