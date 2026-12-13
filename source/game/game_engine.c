@@ -2073,8 +2073,9 @@ int delta_peer_player_platform(int player_index);
 
 /* display.scoreboard_platforms: the menus whose look the logos take (as
 pc_menus_set), or NONE when they are not shown: "auto" with the
-Chupathingy menus only (the Xbox's and Gearbox's stay as the originals
-were), "on" with any, "off" never */
+Chupathingy menus only (the Xbox's stay as the original was), "on" with
+any, "off" never. Asked only while display.scoreboard_icons is on, which
+comes first: off, no logos whatever this says (game issue #1399) */
 static short scoreboard_platforms_style(
 	void)
 {

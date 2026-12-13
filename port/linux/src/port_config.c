@@ -814,7 +814,8 @@ static const struct config_setting config_settings[] =
 		_platform_all,
 		"Show each Chupathingy player's platform logo on the scoreboard.\n"
 		"\"auto\" shows them only with the Chupathingy menus. \"on\" always\n"
-		"shows them, and \"off\" never does." },
+		"shows them, and \"off\" never does. With scoreboard_icons = false\n"
+		"there are no logos, whatever this says." },
 	{ "display.ping_meter", _config_boolean, "false", "HALO_PING_METER", _environment_value,
 		_platform_all | _platform_console_gl,
 		"Show your ping at the top right in a network game, with \"Connection\n"
