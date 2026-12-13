@@ -138,9 +138,9 @@ how far above the head marker they start */
 #define FLAME_FADE_IN 0.12f
 /* the light at a flame: how far it reaches (world units), how far above the
 head marker it is, how bright it is at most, and how much it flickers */
-#define FLAME_LIGHT_RADIUS 2.6f
+#define FLAME_LIGHT_RADIUS 2.0f
 #define FLAME_LIGHT_ABOVE_HEAD 0.12f
-#define FLAME_LIGHT_STRENGTH 0.6f
+#define FLAME_LIGHT_STRENGTH 0.35f
 #define FLAME_LIGHT_FLICKER 0.18f
 /* (a bitmap whose pixels the texture cache loads from the map: the
 bitmaps' _bitmap_cached_bit, xbox_texture_cache.c) */
@@ -864,9 +864,9 @@ static void flames_light_color(
 		color->blue = 0.16f;
 		break;
 	case DEVELOPER_FLAMES_OWNER:
-		color->red = 0.95f;
-		color->green = 0.88f;
-		color->blue = 0.74f;
+		color->red = 0.55f;
+		color->green = 0.5f;
+		color->blue = 0.42f;
 		break;
 	default:
 		color->red = 0.32f;
