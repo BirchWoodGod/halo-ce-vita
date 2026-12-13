@@ -4124,17 +4124,18 @@ static void config_set_from_file(struct config_value *value, const struct config
 keep a setting watch this, to read it again */
 static volatile unsigned long config_change_count;
 
-/* the settings the game asked for last, by where their names are: most reads
-pass the same string literal each time (the scoreboard and the HUD ask each
-frame), and a search of the table compares the name with the 200 others
-first. A slot is only a guess, taken when the name at the index it gives is
-the one asked for, so two threads that fill a slot at once, or a name in a
-buffer that later holds another, only cost a search. */
+/* the settings the game asked for last, by their names' hash: a search of
+the table compares the name with hundreds of others first, and the Guide's
+SETTINGS and the menus' settings screens ask for a few hundred names each
+frame (#2749: 64 slots by where the name was kept, a search for most of
+them). A slot is only a guess, taken when the name at the index it gives is
+the one asked for, so two threads that fill a slot at once, or two names
+that share a slot, only cost a search. */
 enum
 {
-	CONFIG_INDEX_GUESSES = 64
+	CONFIG_INDEX_GUESSES = 2048
 };
-static long config_index_guesses[CONFIG_INDEX_GUESSES];
+static unsigned short config_index_guesses[CONFIG_INDEX_GUESSES];
 
 #ifdef HALO_PORT_CONFIG_TEST
 /* (tools/test_port_config.py's build only) whether a setting or an
@@ -4168,8 +4169,16 @@ int config_duplicate_setting(char *name, size_t size)
 static long config_setting_index(const char *name)
 {
 	size_t index;
-	long *guess = &config_index_guesses[((size_t)name >> 2) % CONFIG_INDEX_GUESSES];
-	long guessed = *guess;
+	unsigned int hash = 2166136261u;
+	const unsigned char *character;
+	unsigned short *guess;
+	long guessed;
+
+	/* (FNV-1a) */
+	for (character = (const unsigned char *)name; *character; character++)
+		hash = (hash ^ *character) * 16777619u;
+	guess = &config_index_guesses[hash % CONFIG_INDEX_GUESSES];
+	guessed = *guess;
 
 	/* (the slot holds the index plus one: 0 is no guess) */
 	if (guessed > 0 && guessed <= (long)NUMBER_OF_CONFIG_SETTINGS && !strcmp(config_settings[guessed - 1].name, name))
@@ -4178,7 +4187,7 @@ static long config_setting_index(const char *name)
 	{
 		if (!strcmp(config_settings[index].name, name))
 		{
-			*guess = (long)index + 1;
+			*guess = (unsigned short)(index + 1);
 			return (long)index;
 		}
 	}
