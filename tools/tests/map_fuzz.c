@@ -532,6 +532,18 @@ char *csprintf(char *buffer, char *format, ...)
 	return buffer;
 }
 
+/* (posix_files.c's, which bitmaps.c's color note asks for: weak there, but
+a Mach-O link wants it defined) */
+int posix_code_address_offset(void const *address, char *module, unsigned long module_size,
+	unsigned long long *offset)
+{
+	(void)address;
+	(void)module;
+	(void)module_size;
+	(void)offset;
+	return 0;
+}
+
 void error(short priority, char const *format, ...)
 {
 	if (fuzz_verbose)
