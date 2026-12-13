@@ -347,7 +347,7 @@ int main(int argc, char **argv)
 		printf("\n");
 		return 0;
 	}
-	if (argc == 3 && !strcmp(argv[1], "biped"))
+	if ((argc == 3 || argc == 5) && !strcmp(argv[1], "biped"))
 	{
 		struct ce_biped_update update;
 		struct ce_payload payload;
@@ -361,6 +361,12 @@ int main(int argc, char **argv)
 		update.baseline = atoi(argv[2]);
 		update.body = ce_body_bits(1.0f);
 		update.shield = ce_shield_bits(1.0f);
+		/* (and its frag and plasma grenades, when given) */
+		if (argc == 5)
+		{
+			update.grenades[0] = atoi(argv[3]);
+			update.grenades[1] = atoi(argv[4]);
+		}
 		ce_payload_begin(&payload, out, sizeof(out));
 		ce_payload_put_biped_update(&payload, &update);
 		length = ce_payload_end(&payload);
