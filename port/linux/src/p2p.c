@@ -2861,6 +2861,14 @@ static int join_invite(const char *text, int public)
 	peer = find_peer(host);
 	if (peer && peer->connected)
 	{
+		/* (joined again through the invite: it is the joined one, as for
+		any join. A game hosted in between forgot it (p2p_joining_host),
+		and without it the host's verified names and this machine's game
+		report have no invite to go by) */
+		p2p.join_public = public;
+		memcpy(p2p.join_host, host, sizeof(host));
+		memcpy(p2p.join_host_hash, hash, sizeof(hash));
+		memcpy(p2p.join_token, token, sizeof(token));
 		platform_log("Internet play: already connected to that invite's host");
 		return 1;
 	}

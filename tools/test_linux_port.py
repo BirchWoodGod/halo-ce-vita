@@ -385,6 +385,13 @@ def test_joined_invite_follows_the_joined_host():
     assert "memset(p2p.join_host_hash" in forget and "memset(p2p.join_token" in forget
     joined = re.search(r"^int p2p_joined_invite\(.*?^\}", p2p, re.M | re.S).group(0)
     assert "!p2p.hosting" in joined
+    # (an invite whose host is reached already is still the joined one: a
+    # game hosted in between forgot it, and a rejoin from the game list
+    # finds the host connected)
+    invite = re.search(r"^static int join_invite\(.*?^\}", p2p, re.M | re.S).group(0)
+    connected = invite[invite.index("if (peer && peer->connected)"):]
+    connected = connected[:connected.index("return 1;")]
+    assert "memcpy(p2p.join_host_hash, hash" in connected and "memcpy(p2p.join_token, token" in connected
 
 
 
