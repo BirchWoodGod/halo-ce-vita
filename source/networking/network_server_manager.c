@@ -1545,6 +1545,8 @@ each lobby frame, and undone as hosting ends; said once if this build can't */
 /* (network_server_message_handler.c) */
 unsigned network_game_server_machine_joined_number(struct network_game_server *server,
 	struct network_game_server_client_machine *machine);
+boolean network_game_server_machine_without_delta(struct network_game_server *server,
+	struct network_game_server_client_machine *machine);
 #ifdef HALO_GAME_BROWSER
 boolean dedicated_server_active(void); /* (port/linux/host/dedicated.c) */
 boolean server_matchmaking_pregame(struct network_game *game); /* (port/linux/host/server_matchmaking.c) */
@@ -3591,8 +3593,11 @@ static boolean network_game_server_late_joiner_waiting[MAXIMUM_NETWORK_MACHINE_C
 /* port: ... and for the rest of its players: a machine's first player joins
 the game in progress, and its pregame screen stays up a few seconds more,
 long enough for the players on its other controllers to press A and join
-too (split screen); started at once when all four are in. When its first
-player was added (system_milliseconds, 0 for not yet) */
+too (split screen); started at once when all four are in, and at once for
+a machine that has no other players to wait for: a Custom Edition client's
+or a bot's (virtual), or one that joined a Delta host without Delta
+(OpenCE's: game issue #2067). When its first player was added
+(system_milliseconds, 0 for not yet) */
 long config_integer(const char *name);
 unsigned long config_changes(void);
 
@@ -3654,6 +3659,8 @@ static void network_game_server_start_late_joiner(
 			if (!network_game_server_late_joiner_first_added[slot])
 				network_game_server_late_joiner_first_added[slot] = now ? now : 1;
 			if (wait_milliseconds > 0 &&
+				!network_game_server_client_machine_is_virtual(machine) &&
+				!network_game_server_machine_without_delta(server, machine) &&
 				now - network_game_server_late_joiner_first_added[slot] < (unsigned long)wait_milliseconds &&
 				network_game_server_machine_player_count(server, machine->machine_index) < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
 			{

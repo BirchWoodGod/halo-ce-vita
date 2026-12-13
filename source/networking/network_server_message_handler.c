@@ -3495,3 +3495,25 @@ unsigned network_game_server_machine_joined_number(
 
 	return slot == NONE ? 0 : network_game_server_settings_machines[slot].joined_number;
 }
+
+/* port: whether a machine of a game this host plays with Delta is one
+without it: its join unmarked and no HELLO from it (OpenCE's, which has no
+split screen to wait for: network_game_server_start_late_joiner); FALSE for
+any machine of a host without Delta, which cannot tell */
+boolean network_game_server_machine_without_delta(
+	struct network_game_server *server,
+	struct network_game_server_client_machine *machine)
+{
+#ifdef HALO_GAME_BROWSER
+	long slot = network_game_server_settings_slot(server, machine);
+	long machine_index = NONE;
+
+	return slot != NONE && delta_peer_hosting_delta() && !network_game_server_settings_machines[slot].marked &&
+		network_game_server_get_client_machine(server, machine, &machine_index) &&
+		!network_game_server_machine_delta_version(machine_index);
+#else
+	(void)server;
+	(void)machine;
+	return FALSE;
+#endif
+}

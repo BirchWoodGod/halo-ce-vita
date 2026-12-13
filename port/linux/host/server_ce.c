@@ -1470,8 +1470,8 @@ made: white) */
 	}
 	biped.unknown_6bits_a = 63;
 	biped.baseline = 1;
-	biped.grenades[0] = unit->unit.grenade_counts[0] & 7;
-	biped.grenades[1] = unit->unit.grenade_counts[1] & 7;
+	biped.grenades[0] = unit->unit.grenade_counts[0];
+	biped.grenades[1] = unit->unit.grenade_counts[1];
 	biped.body = ce_body_bits(unit->object.body_vitality);
 	biped.shield = ce_shield_bits(unit->object.shield_vitality);
 	ce_payload_put_biped_create(&payload, &biped);
@@ -1515,8 +1515,8 @@ static void put_biped_update(
 	/* (our game's shield is the one: a client's own guess of it is put
 	right) */
 	update.apply_shield = TRUE;
-	update.grenades[0] = unit->unit.grenade_counts[0] & 7;
-	update.grenades[1] = unit->unit.grenade_counts[1] & 7;
+	update.grenades[0] = unit->unit.grenade_counts[0];
+	update.grenades[1] = unit->unit.grenade_counts[1];
 	update.body = ce_body_bits(unit->object.body_vitality);
 	update.shield = ce_shield_bits(unit->object.shield_vitality);
 	ce_payload_put_biped_update(payload, &update);

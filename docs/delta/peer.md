@@ -854,8 +854,10 @@ of Delta's goes into the game protocol.
     in the chat too, as a system line, blank ones left out. Any host's do,
     one with Delta chat too (a server built on ours may send its welcome
     and its announcements as notices), and the console keeps its copy. A
-    server line the chat had within 15 seconds, as a notice or over Delta,
-    is left out, so a host that sends a line both ways shows it once. A host
+    server line that comes again within 2 seconds of its last coming, as a
+    notice or over Delta, is left out, so a host that sends a line both
+    ways, or the same notice every second, shows it once; a line the host
+    repeats further apart (a reminder) shows each time. A host
     with Delta chat is never bridged: its lines come over Delta alone.
   - A message of the wrong size is dropped and the log says so once (the
     machine's index, never its address); nothing about chat ever ends a
