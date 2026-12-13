@@ -5,7 +5,7 @@ A flame on a verified Chupathingy tester's, developer's or project lead's
 helmet, as the Halo 2 flaming helmets were for Bungie's staff
 (display.developer_flames, on by default; a viewer can turn them off, and a
 player can turn their own off on the site): blue for a tester, red for a
-developer, black for the project lead. Whose it is is
+developer, white for the project lead. Whose it is is
 profile_names_flame_role's: a card this copy checked from a bound proof, of
 this build's own network, its player shown by their verified name, whose
 device certificate carries an account mark (docs/delta/link.md, "Device
@@ -18,11 +18,7 @@ map's tags load (effects\particles\flash\bitmaps\burning flame, else ...\fire
 cloud; a map with neither shows none, said once), drawn from copies of its
 bitmaps, one a color, whose pixels are put on that color's ramp as the
 texture cache loads them (developer_flames_bitmap_loaded), so the map's own
-fire stays orange. The blue and red are added, as the map's fire is; adding
-can't darken, so the black one is drawn over what's behind it (its copy's
-alpha made from the sprite's brightness: a dark flame with a faint ember
-edge), or, when the sprite has no alpha to carry that (the stock maps'
-DXT1), taken away from it, and its ember edge added after.
+fire stays orange. Each is added to what's behind it, as the map's fire is.
 A sprite whose format has no color of its own (a luminance format) is
 tinted instead. The flame's sprites are this file's own, not the game's
 particles (which are game state): moved and drawn from the render with
@@ -32,6 +28,14 @@ invisible player, on a dead player's body, or far away; MCC maps are left
 out. At most DEVELOPER_FLAMES_PER_HELMET sprites a helmet and
 DEVELOPER_FLAMES_MOST in all, and none start while the game's particles are
 past three quarters of display.particle_limit.
+
+Each flame lights what's around it a little, in its color: a glow of the
+Light effects (object_lights.c's light_port_glow_new, the engine's own
+dynamic lights, so it lights the same on every renderer) at the head, made
+for the frame as the lights are found and let go once it is drawn, so no
+light of a flame is there while the game ticks or saves. Only for a flame
+that shows in a view, at most FLAME_LIGHTS of them (the nearest), and faded
+and flickering with it.
 
 Nothing reaches the simulation, saved games, films or the network: OpenCE
 players and older builds never agree to verified names, so there is no card
@@ -50,6 +54,8 @@ halo_console_features.h): they don't offer verified names yet.
 #include "math/real_math.h"
 #include "memory/data.h"
 #include "objects/objects.h"
+#include "objects/object_lights.h"
+#include "camera/observer.h"
 #include "rasterizer/rasterizer.h"
 #include "render/render.h"
 #include "render/render_sprite.h"
@@ -60,6 +66,7 @@ halo_console_features.h): they don't offer verified names yet.
 #include "halo_profile_screen.h"
 #include "mcc_cache.h"
 
+#include <math.h>
 #include <string.h>
 
 #ifdef HALO_IDENTITY_TEST_KEY
@@ -82,11 +89,18 @@ long config_integer(char const *name);
 unsigned long system_milliseconds(void);
 /* render_particles.c's */
 boolean local_player_is_first_person(short local_player_index);
+/* object_lights.c's (the Light effects' glows) */
+long light_port_glow_definition_get(void);
+long light_port_glow_new(long object_index, real_point3d const *position);
+boolean light_port_glow_set(long light_index, long object_index, real_rgb_color const *color, real radius);
 
 void developer_flames_tags_loaded(void);
 void developer_flames_tags_unloaded(void);
 void developer_flames_render(void);
 void developer_flames_bitmap_loaded(struct bitmap_data *bitmap);
+void developer_flames_lights_update(void);
+void developer_flames_lights_frame_end(void);
+void developer_flames_lights_forget(void);
 
 /* ---------- constants */
 
@@ -99,16 +113,12 @@ enum
 	/* the fewest free transparent groups and vertex buffers left to the
 	map's effects drawn after these */
 	FREE_GROUPS_KEPT = 16,
-	/* the effect shaders' framebuffer blend functions
-	(rasterizer_set_framebuffer_blend_function's): added, taken away, and
-	alpha blended with premultiplied color */
+	/* the effect shaders' framebuffer blend function
+	(rasterizer_set_framebuffer_blend_function's): added */
 	FLAME_BLEND_ADD = 3,
-	FLAME_BLEND_SUBTRACT = 4,
-	FLAME_BLEND_PREMULTIPLIED = 7,
-	/* the copies of the map's sprite: a role's (its index), and the black
-	flame's ember edge when it is taken away */
-	FLAME_EMBER_COPIES = NUMBER_OF_DEVELOPER_FLAMES_ROLES,
-	NUMBER_OF_FLAME_COPIES,
+	/* the most flames that light what's around them, the nearest first:
+	the map's own lights keep their share */
+	FLAME_LIGHTS = 4,
 };
 
 /* each helmet's: sprites started a second, their life (seconds), their
@@ -126,6 +136,12 @@ how far above the head marker they start */
 /* (the sprite's frames a second, and how far into its life it fades in) */
 #define FLAME_FRAMES_PER_SECOND 15.0f
 #define FLAME_FADE_IN 0.12f
+/* the light at a flame: how far it reaches (world units), how far above the
+head marker it is, how bright it is at most, and how much it flickers */
+#define FLAME_LIGHT_RADIUS 2.0f
+#define FLAME_LIGHT_ABOVE_HEAD 0.12f
+#define FLAME_LIGHT_STRENGTH 0.35f
+#define FLAME_LIGHT_FLICKER 0.18f
 /* (a bitmap whose pixels the texture cache loads from the map: the
 bitmaps' _bitmap_cached_bit, xbox_texture_cache.c) */
 #define FLAME_BITMAP_CACHED_BIT 7
@@ -184,10 +200,8 @@ static struct
 	/* recolored: each role's copies drawn in its place, their pixels on its
 	ramp; else the map's own, tinted */
 	boolean recolored;
-	/* every bitmap's format has an alpha channel the black flame's edge can
-	be put in (developer_flames_has_alpha): drawn over, else taken away */
-	boolean all_alpha;
-	struct bitmap_data copies[NUMBER_OF_FLAME_COPIES][MAXIMUM_FLAME_BITMAPS];
+	/* each role's copies (by its index) */
+	struct bitmap_data copies[NUMBER_OF_DEVELOPER_FLAMES_ROLES][MAXIMUM_FLAME_BITMAPS];
 	/* the sequences with sprites */
 	short sequence_count;
 	short sequences[8];
@@ -196,14 +210,18 @@ static struct
 static struct developer_flame flames[DEVELOPER_FLAMES_MOST];
 static short flames_live;
 static struct developer_flames_wearer_state wearers[DEVELOPER_FLAMES_WEARERS];
-/* each copy's (its blend function, developer_flames_draw_mode's; the ember
-edge added) */
-static struct shader_effect_definition flame_shaders[NUMBER_OF_FLAME_COPIES];
+/* the flames' shader: the game's additive effect, added */
+static struct shader_effect_definition flame_shader;
 static unsigned long flames_random_state = 0x9E3779B9UL;
 static long flames_frame = NONE;
 static unsigned long flames_time;
 static unsigned long wearers_checked;
 static boolean wearers_checked_once;
+/* the flames' lights this frame (their light indices), and the frame they
+were made for */
+static long flame_lights[FLAME_LIGHTS];
+static short flame_light_count;
+static long flame_lights_frame = NONE;
 
 /* ---------- private code */
 
@@ -587,7 +605,6 @@ void developer_flames_tags_loaded(
 	flame_art.bitmap_count = 0;
 	flame_art.bitmaps = NULL;
 	flame_art.recolored = FALSE;
-	flame_art.all_alpha = FALSE;
 	flame_art.sequence_count = 0;
 	/* (an MCC map's particles are its own: mcc_particles.c) */
 	if (mcc_cache_tags_loaded())
@@ -604,7 +621,6 @@ void developer_flames_tags_loaded(
 		long index;
 		short role;
 		boolean recolorable = group->bitmaps.count > 0 && group->bitmaps.count <= MAXIMUM_FLAME_BITMAPS;
-		boolean all_alpha = recolorable;
 
 		for (index = 0; index < group->sequences.count && flame_art.sequence_count < (short)NUMBEROF(flame_art.sequences);
 			index++)
@@ -630,11 +646,10 @@ void developer_flames_tags_loaded(
 			bitmap's pixels must be the cache's, not the tag's) */
 			recolorable = TEST_FLAG(bitmap->flags, FLAME_BITMAP_CACHED_BIT) &&
 				developer_flames_recolorable(bitmap->format);
-			all_alpha = all_alpha && developer_flames_has_alpha(bitmap->format);
 		}
 		if (recolorable)
 		{
-			for (role = DEVELOPER_FLAMES_NONE + 1; role < NUMBER_OF_FLAME_COPIES; role++)
+			for (role = DEVELOPER_FLAMES_NONE + 1; role < NUMBER_OF_DEVELOPER_FLAMES_ROLES; role++)
 			{
 				for (index = 0; index < group->bitmaps.count; index++)
 				{
@@ -645,22 +660,12 @@ void developer_flames_tags_loaded(
 			}
 		}
 		flame_art.recolored = recolorable;
-		flame_art.all_alpha = recolorable && all_alpha;
-		/* (each role's blend: the black flame over, or taken away; its
-		ember edge added) */
-		for (role = 0; role < NUMBER_OF_FLAME_COPIES; role++)
-		{
-			int mode = role == FLAME_EMBER_COPIES ? DEVELOPER_FLAMES_ADD :
-				developer_flames_draw_mode(role, flame_art.all_alpha);
-
-			flame_shaders[role] = global_shader_effect_additive;
-			flame_shaders[role].framebuffer_blend_function = mode == DEVELOPER_FLAMES_OVER ? FLAME_BLEND_PREMULTIPLIED :
-				mode == DEVELOPER_FLAMES_SUBTRACT ? FLAME_BLEND_SUBTRACT : FLAME_BLEND_ADD;
-		}
+		flame_shader = global_shader_effect_additive;
+		flame_shader.framebuffer_blend_function = FLAME_BLEND_ADD;
 		flame_group_index = group_index;
-		platform_log("developer flames: %s, %ld bitmaps (format %d), %s, the black one %s",
+		platform_log("developer flames: %s, %ld bitmaps (format %d), %s",
 			flame_bitmap_names[name_index - 1], (long)group->bitmaps.count, (int)flame_art.bitmaps[0].format,
-			recolorable ? "colored copies" : "tinted", flame_art.all_alpha ? "drawn over" : "taken away, its edge added");
+			recolorable ? "colored copies" : "tinted");
 	}
 }
 
@@ -672,7 +677,6 @@ void developer_flames_tags_unloaded(
 	flame_art.bitmap_count = 0;
 	flame_art.bitmaps = NULL;
 	flame_art.recolored = FALSE;
-	flame_art.all_alpha = FALSE;
 	flame_art.sequence_count = 0;
 }
 
@@ -685,28 +689,25 @@ void developer_flames_bitmap_loaded(
 
 	if (!flame_art.recolored)
 		return;
-	for (role = DEVELOPER_FLAMES_NONE + 1; role < NUMBER_OF_FLAME_COPIES; role++)
+	for (role = DEVELOPER_FLAMES_NONE + 1; role < NUMBER_OF_DEVELOPER_FLAMES_ROLES; role++)
 	{
 		if (bitmap >= flame_art.copies[role] && bitmap < flame_art.copies[role] + flame_art.bitmap_count)
 			break;
 	}
-	if (role == NUMBER_OF_FLAME_COPIES)
+	if (role == NUMBER_OF_DEVELOPER_FLAMES_ROLES)
 		return;
-	if (!developer_flames_recolor(role == FLAME_EMBER_COPIES ? DEVELOPER_FLAMES_OWNER : role,
-		role == FLAME_EMBER_COPIES ? DEVELOPER_FLAMES_EMBER : developer_flames_draw_mode(role, flame_art.all_alpha),
-		bitmap->format, (unsigned char *)xbox_pointer(bitmap->base_address), bitmap->pixels_size))
+	if (!developer_flames_recolor(role, bitmap->format, (unsigned char *)xbox_pointer(bitmap->base_address),
+		bitmap->pixels_size))
 	{
 		platform_log("developer flames: bitmap %ld's pixels (format %d, %ld bytes) can't be recolored (flame %d)",
 			(long)(bitmap - flame_art.copies[role]), (int)bitmap->format, (long)bitmap->pixels_size, (int)role);
 	}
 }
 
-/* (one role's flames in this view, as one run of sprites drawn from a set of
-copies (the role's, or the black flame's ember edge): shown, how many of
-its sprites show) */
+/* (one role's flames in this view, as one run of sprites drawn from its
+copies: shown, how many of its sprites show) */
 static void flames_render_role(
 	short role,
-	short copy_set,
 	real const view_fade[DEVELOPER_FLAMES_WEARERS],
 	short shown)
 {
@@ -725,7 +726,7 @@ static void flames_render_role(
 	if (flame_art.recolored)
 	{
 		for (index = 0; index < flame_art.bitmap_count; index++)
-			_texture_cache_bitmap_get_hardware_format(&flame_art.copies[copy_set][index], TRUE, TRUE);
+			_texture_cache_bitmap_get_hardware_format(&flame_art.copies[role][index], TRUE, TRUE);
 	}
 	else
 	{
@@ -736,7 +737,7 @@ static void flames_render_role(
 		tint_green = g;
 		tint_blue = b;
 	}
-	build_sprites_begin(&sprite_data, shown, flame_group_index, &flame_shaders[copy_set], 0);
+	build_sprites_begin(&sprite_data, shown, flame_group_index, &flame_shader, 0);
 	for (index = 0; index < DEVELOPER_FLAMES_MOST; index++)
 	{
 		struct developer_flame const *flame = &flames[index];
@@ -786,7 +787,7 @@ static void flames_render_role(
 			long bitmap_index = (long)(sprite_data.groups[index].bitmap - flame_art.bitmaps);
 
 			if (bitmap_index >= 0 && bitmap_index < flame_art.bitmap_count)
-				sprite_data.groups[index].bitmap = &flame_art.copies[copy_set][bitmap_index];
+				sprite_data.groups[index].bitmap = &flame_art.copies[role][bitmap_index];
 		}
 	}
 	build_sprites_end(&sprite_data);
@@ -842,19 +843,186 @@ void developer_flames_render(
 				shown[role]++;
 		}
 	}
-	/* (a run of sprites a role: each its own copies and blend; the black
-	flame taken away, then its ember edge added) */
+	/* (a run of sprites a role, each from its own copies) */
 	for (role = DEVELOPER_FLAMES_NONE + 1; role < NUMBER_OF_DEVELOPER_FLAMES_ROLES; role++)
 	{
-		if (!shown[role])
+		if (shown[role])
+			flames_render_role(role, view_fade, shown[role]);
+	}
+}
+
+/* (a role's light color, at full strength) */
+static void flames_light_color(
+	short role,
+	real_rgb_color *color)
+{
+	switch (role)
+	{
+	case DEVELOPER_FLAMES_DEVELOPER:
+		color->red = 1.0f;
+		color->green = 0.32f;
+		color->blue = 0.16f;
+		break;
+	case DEVELOPER_FLAMES_OWNER:
+		color->red = 0.55f;
+		color->green = 0.5f;
+		color->blue = 0.42f;
+		break;
+	default:
+		color->red = 0.32f;
+		color->green = 0.56f;
+		color->blue = 1.0f;
+		break;
+	}
+}
+
+/* (how much of a wearer's flame shows in the most of this frame's views,
+and how far it is from the nearest of their cameras) */
+static real flames_light_fade(
+	struct developer_flames_wearer_state const *state,
+	real *nearest)
+{
+	short local_player_index;
+	real most = 0.0f;
+
+	*nearest = -1.0f;
+	for (local_player_index = local_player_get_next(NONE); local_player_index != NONE;
+		local_player_index = local_player_get_next(local_player_index))
+	{
+		struct observer_result const *camera = observer_get_camera(local_player_index);
+		long player_index = local_player_get_player_index(local_player_index);
+		struct player_datum *player = player_index == NONE ? NULL : player_try_and_get(player_index);
+		struct developer_flames_wearer wearer;
+		real fade;
+
+		if (!camera)
 			continue;
-		flames_render_role(role, role, view_fade, shown[role]);
-		if (flame_art.recolored &&
-			developer_flames_draw_mode(role, flame_art.all_alpha) == DEVELOPER_FLAMES_SUBTRACT)
+		wearer.has_head = state->has_head;
+		wearer.alive = state->alive;
+		wearer.drawn = state->drawn;
+		wearer.camouflaged = state->camouflaged;
+		wearer.own_first_person = player && state->unit_index != NONE && player->unit_index == state->unit_index &&
+			local_player_is_first_person(local_player_index);
+		wearer.distance = (float)distance3d(&camera->position, &state->head);
+		fade = developer_flames_wearer_fade(&wearer);
+		if (fade > most)
+			most = fade;
+		if (*nearest < 0.0f || wearer.distance < *nearest)
+			*nearest = wearer.distance;
+	}
+	return most;
+}
+
+/* the lights at the flames, for this frame: the lights' (object_lights.c's
+lights_preprocess_scene, through plasma_lighting_update), before they are
+found. Made once a frame; a split screen's other views find the same */
+void developer_flames_lights_update(
+	void)
+{
+	short chosen[FLAME_LIGHTS];
+	real chosen_distance[FLAME_LIGHTS], chosen_strength[FLAME_LIGHTS];
+	short chosen_count = 0, index;
+	real seconds;
+
+	if (flame_lights_frame == render.frame_index)
+		return;
+	developer_flames_lights_frame_end();
+	flame_lights_frame = render.frame_index;
+	if (flame_group_index == NONE || !config_boolean("display.developer_flames"))
+		return;
+	flames_update();
+	if (!flames_live || light_port_glow_definition_get() == NONE)
+		return;
+	for (index = 0; index < DEVELOPER_FLAMES_WEARERS; index++)
+	{
+		struct developer_flames_wearer_state const *state = &wearers[index];
+		real distance, strength;
+		short at;
+
+		/* (a flame that shows: its sprites live, the particles' budget
+		allowing, and seen in a view) */
+		if (state->player_index == NONE || state->live <= 0 || state->role <= DEVELOPER_FLAMES_NONE ||
+			state->role >= NUMBER_OF_DEVELOPER_FLAMES_ROLES)
 		{
-			flames_render_role(role, FLAME_EMBER_COPIES, view_fade, shown[role]);
+			continue;
+		}
+		strength = flames_light_fade(state, &distance);
+		/* (as bright as the flame is full: fewer sprites, less light) */
+		strength *= MIN(1.0f, (real)state->live / (real)(DEVELOPER_FLAMES_PER_HELMET / 2));
+		if (strength <= 0.0f)
+			continue;
+		/* (the nearest, kept in order) */
+		for (at = chosen_count; at > 0 && chosen_distance[at - 1] > distance; at--)
+		{
+			if (at < FLAME_LIGHTS)
+			{
+				chosen[at] = chosen[at - 1];
+				chosen_distance[at] = chosen_distance[at - 1];
+				chosen_strength[at] = chosen_strength[at - 1];
+			}
+		}
+		if (at >= FLAME_LIGHTS)
+			continue;
+		chosen[at] = index;
+		chosen_distance[at] = distance;
+		chosen_strength[at] = strength;
+		if (chosen_count < FLAME_LIGHTS)
+			chosen_count++;
+	}
+	seconds = (real)(flames_time % 600000UL) / 1000.0f;
+	for (index = 0; index < chosen_count; index++)
+	{
+		struct developer_flames_wearer_state const *state = &wearers[chosen[index]];
+		real_point3d position = state->head;
+		real_rgb_color color;
+		real flicker;
+		long light_index;
+
+		/* (a flicker of two slow waves, each wearer's its own) */
+		flicker = 1.0f - FLAME_LIGHT_FLICKER * 0.5f * (1.0f + (real)sin(seconds * 11.0f + chosen[index] * 1.7f) *
+			(real)sin(seconds * 6.3f + chosen[index] * 0.9f));
+		flames_light_color(state->role, &color);
+		color.red *= FLAME_LIGHT_STRENGTH * chosen_strength[index] * flicker;
+		color.green *= FLAME_LIGHT_STRENGTH * chosen_strength[index] * flicker;
+		color.blue *= FLAME_LIGHT_STRENGTH * chosen_strength[index] * flicker;
+		position.z += FLAME_LIGHT_ABOVE_HEAD;
+		light_index = light_port_glow_new(NONE, &position);
+		if (light_index == NONE)
+			break;
+		flame_lights[flame_light_count++] = light_index;
+		if (!light_port_glow_set(light_index, NONE, &color, FLAME_LIGHT_RADIUS))
+		{
+			flame_light_count--;
+			light_delete(light_index);
 		}
 	}
+}
+
+/* the frame drawn (main.c, through plasma_lighting_frame_end): the flames'
+lights let go before the game ticks again */
+void developer_flames_lights_frame_end(
+	void)
+{
+	static real_rgb_color const black = { 0.0f, 0.0f, 0.0f };
+	short index;
+
+	for (index = 0; index < flame_light_count; index++)
+	{
+		/* (still the glow it was: not one a new map's lights took) */
+		if (light_port_glow_set(flame_lights[index], NONE, &black, 0.0f))
+			light_delete(flame_lights[index]);
+	}
+	flame_light_count = 0;
+	flame_lights_frame = NONE;
+}
+
+/* the lights array made again (a new map, or lights_port_recover): the
+flames' lights went with it */
+void developer_flames_lights_forget(
+	void)
+{
+	flame_light_count = 0;
+	flame_lights_frame = NONE;
 }
 
 #endif /* HALO_DEVELOPER_FLAMES */

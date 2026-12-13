@@ -905,7 +905,7 @@ static const struct config_setting config_settings[] =
 		"never start with @ or a Delta then." },
 	{ "display.developer_flames", _config_boolean, "true", "HALO_DEVELOPER_FLAMES", _environment_value, _platform_all,
 		"In Delta games, a flame on the helmets of verified Chupathingy testers\n"
-		"(blue), developers (red) and the project lead (black). Looks only." },
+		"(blue), developers (red) and the project lead (white). Looks only." },
 	{ "display.server_messages", _config_boolean, "true", "HALO_SERVER_MESSAGES", _environment_value, _platform_all | _platform_xbox,
 		"Show the banner for a Delta server's warnings and notices." },
 	{ "display.server_message_text_color", _config_string, "\"\"", "HALO_SERVER_MESSAGE_TEXT_COLOR",
