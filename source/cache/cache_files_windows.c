@@ -496,6 +496,8 @@ void ce_resources_sound_read_finished(long read);
 boolean ce_map_check(HANDLE file, char const *map_name, long file_length, long tag_data_offset,
 	long tag_data_size);
 boolean ce_map_check_stale(void);
+long ce_map_header_file_length(long version, long file_length, long tag_data_offset, long tag_data_size,
+	unsigned long file_size);
 /* the map open's checksum as Halo PC computes it (port/linux/game/ce_map_checks.c) */
 boolean ce_map_checked_crc32(unsigned long *crc);
 void ce_map_checked_crc32_forget(void);
@@ -516,6 +518,9 @@ static void ce_map_version_restore(
 static char ce_refused_map_name[64];
 static unsigned long ce_refused_map_size;
 static unsigned long ce_refused_map_checksum;
+/* the last map whose header's length was read as its file's (ce_map_open),
+said once */
+static char ce_lengthened_map_name[64];
 /* and what the game tells the player about it (ce_map_check's message) */
 static char ce_refused_map_message[320];
 char const *ce_map_refusal_message(void);
@@ -633,6 +638,28 @@ static boolean ce_map_open(
 	every offset in it is checked against: ce_map_check) */
 	if (bytes_read == sizeof(header) && !header.file_length && file_size <= 0x7fffffff)
 		header.file_length = (long)file_size;
+	/* (one whose header gives a length short of where its tag data ends,
+	within the file, as a mod tool that grew the file left it: the file's
+	own then too, as Halo PC's engine read it, said once. The checks that
+	follow are the usual ones, against that length) */
+	if (bytes_read == sizeof(header) && file_size != INVALID_FILE_SIZE)
+	{
+		long file_length = ce_map_header_file_length(header.version, header.file_length, header.tag_data_offset,
+			header.tag_data_size, file_size);
+
+		if (file_length != header.file_length)
+		{
+			if (_stricmp(ce_lengthened_map_name, map_name))
+			{
+				error(_error_silent, "%s map %s: its header gives its length as %ld bytes, but its tag data ends "
+					"at %ld; read as the file's %ld bytes", map_family_kind(family), map_name, header.file_length,
+					header.tag_data_offset + header.tag_data_size, file_length);
+				memset(ce_lengthened_map_name, 0, sizeof(ce_lengthened_map_name));
+				strncpy(ce_lengthened_map_name, map_name, sizeof(ce_lengthened_map_name) - 1);
+			}
+			header.file_length = file_length;
+		}
+	}
 	/* (a map refused already, unchanged: refused again, quietly) */
 	if (!_stricmp(ce_refused_map_name, map_name) && ce_refused_map_size == file_size &&
 		ce_refused_map_checksum == header.checksum)

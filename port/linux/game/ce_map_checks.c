@@ -1583,6 +1583,28 @@ long ce_map_header_tag_data_size(
 	return tag_data_size;
 }
 
+long ce_map_header_file_length(
+	long version,
+	long file_length,
+	long tag_data_offset,
+	long tag_data_size,
+	unsigned long file_size)
+{
+	long size = ce_map_header_tag_data_size(version, file_length, tag_data_offset, tag_data_size);
+
+	/* (a length of the header's own at least, its tag data past that length
+	and within the file: Halo PC's engine never checked a map's length
+	against where its tag data ends, only that it was no more than its
+	largest, and read the tag data from the file, cache_files.c) */
+	if (file_length >= CE_HEADER_SIZE && file_size <= 0x7fffffff && (unsigned long)file_length < file_size &&
+		tag_data_offset >= CE_HEADER_SIZE && size > 0 && (unsigned long)size <= file_size &&
+		tag_data_offset > file_length - size && (unsigned long)tag_data_offset <= file_size - (unsigned long)size)
+	{
+		return (long)file_size;
+	}
+	return file_length;
+}
+
 boolean ce_map_loaded_tags_unchanged(
 	void const *tag_data,
 	unsigned long size)
