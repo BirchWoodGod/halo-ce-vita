@@ -1098,11 +1098,37 @@ int server_gametype_value_parse(int field, const char *text, int *value, char *e
 	return field_value(field, &parsed, 0, value, error, error_size);
 }
 
+/* whether a game type setting's key is in table (its part before the dot) */
+static int key_in_table(const char *key, const char *table)
+{
+	const char *dot = strchr(key, '.');
+
+	return dot && (size_t)(dot - key) == strlen(table) && !strncmp(key, table, (size_t)(dot - key));
+}
+
+/* a game type setting's line ("key = value", key past its table's dot) */
+static int append_gametype_field(const struct server_gametype *gametype, int field, char *out, size_t size,
+	size_t *length)
+{
+	const char *key = server_gametype_fields[field].key;
+	const char *dot = strchr(key, '.');
+	char value[TOML_STRING_SIZE + 8];
+
+	if (field == SERVER_GAMETYPE_NAME)
+	{
+		if (!quoted(gametype->title, value, sizeof(value)))
+			return 0;
+	}
+	else
+		server_gametype_value_text(field, gametype->values[field], value, sizeof(value));
+	return append(out, size, length, "%s = %s\n", dot ? dot + 1 : key, value);
+}
+
 int server_gametype_format(const struct server_gametype *gametype, const char *name, char *out, size_t size)
 {
 	size_t length = 0;
-	char table[TOML_KEY_SIZE] = "";
-	int field, pass;
+	char table[TOML_KEY_SIZE];
+	int first, field;
 
 	if (!size)
 		return -1;
@@ -1113,31 +1139,41 @@ int server_gametype_format(const struct server_gametype *gametype, const char *n
 		return -1;
 	}
 	/* (the top-level settings first, then each table's: a top-level one
-listed after a table's, as mode and hardcore are, would read as the table's) */
-	for (pass = 0; pass < 2; pass++)
+listed after a table's, as mode and hardcore are, would read as the table's.
+Each table is written once, where its first setting is listed, with all of
+its settings: one listed after another table's, as
+vehicles.enemy_vehicle_entry is, would open the table a second time) */
 	for (field = 0; field < SERVER_GAMETYPE_FIELDS; field++)
 	{
-		const char *key = server_gametype_fields[field].key;
-		const char *dot = strchr(key, '.');
-		char value[TOML_STRING_SIZE + 8];
-
-		if (!gametype->set[field] || (dot != NULL) != (pass == 1))
-			continue;
-		if (dot && ((size_t)(dot - key) != strlen(table) || strncmp(key, table, (size_t)(dot - key))))
+		if (gametype->set[field] && !strchr(server_gametype_fields[field].key, '.') &&
+			!append_gametype_field(gametype, field, out, size, &length))
 		{
-			snprintf(table, sizeof(table), "%.*s", (int)(dot - key), key);
-			if (!append(out, size, &length, "\n[%s]\n", table, NULL))
-				return -1;
-		}
-		if (field == SERVER_GAMETYPE_NAME)
-		{
-			if (!quoted(gametype->title, value, sizeof(value)))
-				return -1;
-		}
-		else
-			server_gametype_value_text(field, gametype->values[field], value, sizeof(value));
-		if (!append(out, size, &length, "%s = %s\n", dot ? dot + 1 : key, value))
 			return -1;
+		}
+	}
+	for (first = 0; first < SERVER_GAMETYPE_FIELDS; first++)
+	{
+		const char *key = server_gametype_fields[first].key;
+		const char *dot = strchr(key, '.');
+		int earlier, written = 0;
+
+		if (!dot)
+			continue;
+		snprintf(table, sizeof(table), "%.*s", (int)(dot - key), key);
+		for (earlier = 0; earlier < first && !key_in_table(server_gametype_fields[earlier].key, table); earlier++)
+			;
+		if (earlier < first)
+			continue;
+		for (field = first; field < SERVER_GAMETYPE_FIELDS; field++)
+		{
+			if (!gametype->set[field] || !key_in_table(server_gametype_fields[field].key, table))
+				continue;
+			if (!written && !append(out, size, &length, "\n[%s]\n", table, NULL))
+				return -1;
+			written = 1;
+			if (!append_gametype_field(gametype, field, out, size, &length))
+				return -1;
+		}
 	}
 	return (int)length;
 }
