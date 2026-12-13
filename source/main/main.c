@@ -411,6 +411,7 @@ symbols in this file:
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "halt_facts.h" /* port: the halt screen's facts */
 #include "lua_scripting.h" /* port: Chimera scripts' "precamera" (port/linux/game/lua_scripting.c) */
+#include "script_rcon.h" /* port: the scripts' rcon (port/linux/game/script_rcon.c) */
 #ifdef HALO_GUIDE
 #include "halt_screen.h" /* port: port/linux/game/halt_screen.c */
 #endif
@@ -432,6 +433,9 @@ extern char const *volatile xbox_main_stage;
 #define MAIN_STAGE(name) FRAME_STAGE(name)
 #else
 #define MAIN_STAGE(name) ((void)0)
+#endif
+#ifdef HALO_CONSOLE_LOAD_TIMING
+#include "map_load_timing.h" /* port: port/console/game/map_load_timing.c */
 #endif
 
 /* ---------- constants */
@@ -1045,7 +1049,10 @@ short main_get_difficulty(
 boolean main_saving_map(
 	void)
 {
-	return main_globals.saving_map;
+	/* port: a save held by a skippable cutscene (main_save_map_private)
+	isn't one the scripts wait on: one that waits on game_saving before its
+	cinematic_skip_stop would wait forever */
+	return main_globals.saving_map && !cinematic_port_skip_holds_saves();
 }
 
 void main_save_cancel(
@@ -1779,6 +1786,9 @@ void main_present_frame(
 	struct file_reference reference;
 	char path[512];
 
+#ifdef HALO_CONSOLE_LOAD_TIMING
+	map_load_timing_frame();
+#endif
 	render_frame_present(NULL, main_globals.movie);
 	if (global_screenshot_count.count <= 0 && main_globals.movie)
 	{
@@ -2137,6 +2147,9 @@ static void main_new_map(
 	if (main_globals.allow_persistent_storage)
 		game_state_try_and_load_from_persistent_storage();
 	ui_widgets_disable_pause_game(30);
+#ifdef HALO_CONSOLE_LOAD_TIMING
+	map_load_timing_step("started");
+#endif
 
 	return;
 }
@@ -2799,6 +2812,32 @@ static void main_save_map_private(
 		boolean save_map_safely = main_globals.save_map_safely;
 		boolean save_map = FALSE;
 
+		/* port: held while a skippable cutscene's checkpoint exists
+		(cinematics.c): a timed save counts the held ticks as unable to save
+		and gives up when one never safe would; game_save_totally_unsafe
+		gives up at once; game_save_no_timeout waits for the cutscene to end,
+		and a skip lets go of it as it did */
+		if (cinematic_port_skip_holds_saves())
+		{
+			long current_tick = game_time_get();
+			long ticks = current_tick-main_save_last_tick;
+
+			if (current_tick < main_save_last_tick)
+				ticks = 0;
+			main_save_last_tick = current_tick;
+			if (!save_map_safely ||
+				(main_globals.save_map_timeout && (main_globals.ticks_unable_to_save += ticks) > 240))
+			{
+				if (debug_game_save)
+					console_printf(FALSE, "gave up trying to save (a skippable cutscene's checkpoint)");
+#ifdef HALO_CONSOLE_CHECKPOINT_TRACE
+				main_save_trace_end("gave up");
+#endif
+				main_globals.saving_map = FALSE;
+			}
+			return;
+		}
+
 		if (save_map_safely)
 		{
 			/* port: the counts below are of game ticks, as on the Xbox, whose
@@ -2867,6 +2906,8 @@ static void main_save_map_private(
 #endif
 			/* port: remember where the players are, for network co-op respawns */
 			players_note_checkpoint();
+			/* port: (a skippable cutscene's checkpoint, cinematics.c) */
+			cinematic_port_skip_note_saved();
 			hud_autosave(TRUE);
 			main_globals.save_map_completed = TRUE;
 			main_globals.saving_map = FALSE;
@@ -4770,7 +4811,7 @@ void main_loop(
 			MAIN_STAGE("network_test_update");
 			network_test_update(main_globals.main_menu_scenario_loaded, main_globals.seconds_elapsed);
 			/* changing teams during a game (port/linux/game/team_change.c) */
-			team_change_update();
+			team_change_update(); SERVER_BOTS(server_bots_frame();)
 #endif
 #if HALO_MPBOTS
 			/* the multiplayer bots joining and leaving a split screen game's
@@ -4805,6 +4846,13 @@ void main_loop(
 			part) */
 			MAIN_STAGE("chat_update");
 			chat_update();
+#endif
+#if defined(HALO_LUA) && !defined(HALO_SERVER)
+			/* the scripts' rcon: the host's lines to the Chimera scripts
+			(port/linux/game/script_rcon.c; a dedicated server's, from its
+			scripts' frame) */
+			MAIN_STAGE("script_rcon_update");
+			script_rcon_update();
 #endif
 #ifdef HALO_PORT_VOICE
 			/* voice chat (port/linux/game/voice_game.c; a dedicated server

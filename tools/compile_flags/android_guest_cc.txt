@@ -1,5 +1,5 @@
 # android_guest_cc: $android_guest_cc -MMD -MF $out.d $cflags -S $in -o $out.darwin.s && $python tools/android_asm_convert.py $out.darwin.s $out.s && $android_guest_cc --target=aarch64-linux-android -c $out.s -o $out
-# 1810 units, 10 sets of flags (tools/compile_flags.py)
+# 1822 units, 10 sets of flags (tools/compile_flags.py)
 
 flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target-os-macros -D__linux__=1 -D__unix__=1 -DHALO_ANDROID=1 -mcpu=cortex-a53 -nostdinc -fshort-wchar -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -femulated-tls -mllvm -aarch64-neon-syntax=generic -ffp-contract=off -O2 -DHALO_GAME_BROWSER -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -w -include port/linux/include/halo_linux_prefix.h -include build/linux/platform_msvc_semantics.h -Iport/linux/src -Iport/linux/include -Iport/android/guest/runtime -Iport/android/include -Iport/third_party/tomlc17 -Iport/third_party/expat -Iport/third_party/kcp -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Isource -Isource/cseries -Ibuild/android/third_party/SDL3/include -Ibuild/android/guest/gl_include -isystem build/android/guest/libc_include -isystem port/android/guest/libc/arch/arm64_32 -isystem build/android/third_party/musl-1.2.5/arch/generic -isystem build/android/third_party/musl-1.2.5/include -idirafter port/android/guest/compat/include -idirafter port/include/xdk -DHALO_BINK_FFMPEG -Ibuild/android/ffmpeg-guest/src -Ibuild/android/ffmpeg-guest/build
   build/android/guest/gen/hud_hires_assets.c -> build/android/guest/obj/guest/gen/hud_hires_assets.o
@@ -262,6 +262,7 @@ flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target
   port/linux/game/lua_chimera_api.c -> build/android/guest/obj/port/linux/game/lua_chimera_api.o
   port/linux/game/lua_chimera_text.c -> build/android/guest/obj/port/linux/game/lua_chimera_text.o
   port/linux/game/lua_opensauce.c -> build/android/guest/obj/port/linux/game/lua_opensauce.o
+  port/linux/game/lua_sapp.c -> build/android/guest/obj/port/linux/game/lua_sapp.o
   port/linux/game/lua_scripting.c -> build/android/guest/obj/port/linux/game/lua_scripting.o
   port/linux/game/lua_twiddlings.c -> build/android/guest/obj/port/linux/game/lua_twiddlings.o
   port/linux/game/lua_twiddlings_objects.c -> build/android/guest/obj/port/linux/game/lua_twiddlings_objects.o
@@ -324,8 +325,14 @@ flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target
   port/linux/game/mcc_workshop.c -> build/android/guest/obj/port/linux/game/mcc_workshop.o
   port/linux/game/medal_hud.c -> build/android/guest/obj/port/linux/game/medal_hud.o
   port/linux/game/menu_controls.c -> build/android/guest/obj/port/linux/game/menu_controls.o
+  port/linux/game/menu_delta_profile.c -> build/android/guest/obj/port/linux/game/menu_delta_profile.o
+  port/linux/game/menu_direct_ip.c -> build/android/guest/obj/port/linux/game/menu_direct_ip.o
   port/linux/game/menu_functions.c -> build/android/guest/obj/port/linux/game/menu_functions.o
+  port/linux/game/menu_game_setup.c -> build/android/guest/obj/port/linux/game/menu_game_setup.o
+  port/linux/game/menu_main.c -> build/android/guest/obj/port/linux/game/menu_main.o
   port/linux/game/menu_pictures.c -> build/android/guest/obj/port/linux/game/menu_pictures.o
+  port/linux/game/menu_profile_edit.c -> build/android/guest/obj/port/linux/game/menu_profile_edit.o
+  port/linux/game/menu_profiles.c -> build/android/guest/obj/port/linux/game/menu_profiles.o
   port/linux/game/menu_quit.c -> build/android/guest/obj/port/linux/game/menu_quit.o
   port/linux/game/menu_screens.c -> build/android/guest/obj/port/linux/game/menu_screens.o
   port/linux/game/menu_settings.c -> build/android/guest/obj/port/linux/game/menu_settings.o
@@ -337,6 +344,10 @@ flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target
   port/linux/game/mods.c -> build/android/guest/obj/port/linux/game/mods.o
   port/linux/game/mpbots.c -> build/android/guest/obj/port/linux/game/mpbots.o
   port/linux/game/mpbots_lobby.c -> build/android/guest/obj/port/linux/game/mpbots_lobby.o
+  port/linux/game/mpbots_roles.c -> build/android/guest/obj/port/linux/game/mpbots_roles.o
+  port/linux/game/mpbots_routes.c -> build/android/guest/obj/port/linux/game/mpbots_routes.o
+  port/linux/game/mpbots_squads.c -> build/android/guest/obj/port/linux/game/mpbots_squads.o
+  port/linux/game/mpbots_vantage.c -> build/android/guest/obj/port/linux/game/mpbots_vantage.o
   port/linux/game/msvc_comdat.c -> build/android/guest/obj/port/linux/game/msvc_comdat.o
   port/linux/game/muzzle_lighting.c -> build/android/guest/obj/port/linux/game/muzzle_lighting.o
   port/linux/game/needler_lighting.c -> build/android/guest/obj/port/linux/game/needler_lighting.o
@@ -378,6 +389,7 @@ flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target
   port/linux/game/render_interpolation.c -> build/android/guest/obj/port/linux/game/render_interpolation.o
   port/linux/game/report_player.c -> build/android/guest/obj/port/linux/game/report_player.o
   port/linux/game/rocket_lighting.c -> build/android/guest/obj/port/linux/game/rocket_lighting.o
+  port/linux/game/script_rcon.c -> build/android/guest/obj/port/linux/game/script_rcon.o
   port/linux/game/server_browser.c -> build/android/guest/obj/port/linux/game/server_browser.o
   port/linux/game/spv3_initc.c -> build/android/guest/obj/port/linux/game/spv3_initc.o
   port/linux/game/spv3_mode.c -> build/android/guest/obj/port/linux/game/spv3_mode.o

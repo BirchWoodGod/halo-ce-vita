@@ -19,8 +19,13 @@ crash_reports.upload says (sdl_platform.c asks the player first when it is
 keeps its size then (log_size). Reports from before the logs folder, in
 crashes/ in the data root, are sent too, with the log beside them.
 
-Built with the host's ABI, as the other posix_*.c. Android has none of this
-yet (its game runs in a guest, port/android), nor has the dedicated server.
+Built with the host's ABI, as the other posix_*.c. On Android (the native
+64-bit build) the handler comes after the Java runtime's: ART's own (its
+implicit null checks and stack overflows in Java code) run first, through
+Android's signal chain, which takes the game's sigaction for its own; and
+once the report is written, the action from before the game's (debuggerd's,
+which writes the tombstone and logcat's backtrace) is put back and the fault
+happens again. The dedicated server has none of this.
 */
 
 #ifndef _GNU_SOURCE
@@ -48,6 +53,9 @@ yet (its game runs in a guest, port/android), nor has the dedicated server.
 #include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __ANDROID__
+#include <sys/system_properties.h>
+#endif
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
@@ -77,6 +85,11 @@ enum
 };
 
 static const int crash_signals[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
+#define NUMBER_OF_CRASH_SIGNALS ((int)(sizeof(crash_signals) / sizeof(crash_signals[0])))
+#ifdef __ANDROID__
+/* each signal's action before the game's (posix_crash_install) */
+static struct sigaction previous_actions[NUMBER_OF_CRASH_SIGNALS];
+#endif
 
 /* the folder new reports go in, and the log they keep the size of; and the
 folder reports went in before, with its log (posix_crash_install) */
@@ -246,10 +259,22 @@ static void crash_handler(int signal_number, siginfo_t *information, void *conte
 {
 	static volatile sig_atomic_t entered;
 	struct sigaction action;
+#ifdef __ANDROID__
+	int index;
+#endif
 
 	memset(&action, 0, sizeof(action));
 	action.sa_handler = SIG_DFL;
 	sigemptyset(&action.sa_mask);
+#ifdef __ANDROID__
+	/* (the action from before the game's: debuggerd's, which reports the
+	crash to the system as any app's) */
+	for (index = 0; index < NUMBER_OF_CRASH_SIGNALS; index++)
+	{
+		if (crash_signals[index] == signal_number)
+			action = previous_actions[index];
+	}
+#endif
 	sigaction(signal_number, &action, NULL);
 	/* (a crash in the report: the signal's own end) */
 	if (!entered)
@@ -258,6 +283,13 @@ static void crash_handler(int signal_number, siginfo_t *information, void *conte
 		alarm(HANDLER_SECONDS);
 		write_report(signal_number, context);
 	}
+#ifdef __ANDROID__
+	/* (a fault the processor made: it happens again as the handler returns,
+	so that debuggerd's report has its address and code; a signal sent, an
+	abort, sent again) */
+	if (information && information->si_code > 0 && signal_number != SIGABRT)
+		return;
+#endif
 	/* the signal again, to its default action (macOS gives a signal sent
 	with kill a fault's si_code: none can be told apart); a fault would
 	also happen again as the handler returns */
@@ -274,6 +306,22 @@ static void trim_reports(void);
 static void system_version(char *text, size_t size)
 {
 	struct utsname name;
+#ifdef __ANDROID__
+	/* ("Android 15 (API 35), Google Pixel 9"): the phone's model, not
+	whose it is */
+	char android_version[PROP_VALUE_MAX] = "", sdk[PROP_VALUE_MAX] = "", maker[PROP_VALUE_MAX] = "",
+		model[PROP_VALUE_MAX] = "";
+
+	__system_property_get("ro.build.version.release", android_version);
+	__system_property_get("ro.build.version.sdk", sdk);
+	__system_property_get("ro.product.manufacturer", maker);
+	__system_property_get("ro.product.model", model);
+	if (android_version[0])
+	{
+		snprintf(text, size, "Android %s (API %s), %s %s", android_version, sdk, maker, model);
+		return;
+	}
+#endif
 #ifdef __APPLE__
 	char version[64];
 	size_t length = sizeof(version);
@@ -464,7 +512,13 @@ int posix_crash_install(const char *folder, const char *log_path, const char *ol
 	action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
 	sigemptyset(&action.sa_mask);
 	for (index = 0; index < sizeof(crash_signals) / sizeof(crash_signals[0]); index++)
+	{
+#ifdef __ANDROID__
+		sigaction(crash_signals[index], &action, &previous_actions[index]);
+#else
 		sigaction(crash_signals[index], &action, NULL);
+#endif
+	}
 	trim_reports();
 	return 1;
 }

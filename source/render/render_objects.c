@@ -900,6 +900,13 @@ static boolean render_object_shadow_begin(
 	real shadow_intensity = level_of_detail;
 
 	object_get_bounding_sphere(data->object_index, &center, &radius);
+	/* port: centered where the object is drawn this frame, not where the
+	last tick left it: the model drawn into the shadow is the drawn pose, and
+	a fast vehicle (a Ghost) up to a tick's travel off center had the map's
+	edge fade cut its trailing side by a different amount every frame, a
+	flicker (render_interpolation.c; unchanged on a tick's own frame or with
+	interpolation off) */
+	render_interpolation_object_point(data->object_index, &center);
 
 	perpendicular3d(&data->lighting->shadow_vector, &shadow_right);
 	normalize3d(&shadow_right);

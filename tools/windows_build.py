@@ -293,10 +293,9 @@ WINDOWS64_SERVER = replace(
     WINDOWS64,
     name="server-windows64",
     # (no mods folder on a server: port_mods.c reads archives through SDL's
-    # IO, which the server does not link)
-    abi_flags=[*(flag for flag in WINDOWS64.abi_flags
-                 if flag not in MODS_DEFINES and flag not in LUA_DEFINES and flag != f"-idirafter {LUA_DIR}"),
-               "-DHALO_SERVER"],
+    # IO, which the server does not link. Lua it has: SAPP's scripts,
+    # port/linux/game/lua_sapp.c)
+    abi_flags=[*(flag for flag in WINDOWS64.abi_flags if flag not in MODS_DEFINES), "-DHALO_SERVER"],
     comment="The dedicated server for 64-bit Windows (ninja server-windows64)",
     server=True,
     bgfx=False,
@@ -751,7 +750,7 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
         # internet play's reliable streams (port/third_party/kcp; p2p.c)
         add_object(KCP_DIR / "ikcp.c", " ".join([abi, "-std=gnu11", "-w"]))
         # mods' Lua scripts' Lua (port/third_party/lua; lua_scripting.c):
-        # the game's, not the dedicated server's
+        # the game's, and the dedicated server's (lua_sapp.c)
         if "-DHALO_LUA" in target.abi_flags:
             for source in lua_sources():
                 add_object(source, " ".join([abi, "-std=gnu11", f"-I{LUA_DIR}", "-w"]))

@@ -41,8 +41,10 @@ run's, or a link of any kind someone put there) is removed, never written
 through: the new one is made fresh. The free space is checked first.
 */
 
-/* (the desktop ports only: the Android app imports the game data itself) */
-#ifndef HALO_ANDROID
+/* (the desktop ports and the native 64-bit Android build, where the app's
+import runs it on the zip the player picked: port/android/native64/
+android64_spv3.c; not the Android guest build, which has no SPV3 mode) */
+#if !defined(HALO_ANDROID) || defined(HALO_64BIT)
 
 #include "spv3_installer.h"
 #ifdef HALO_SPV3_INSTALLER_STANDALONE
@@ -601,14 +603,11 @@ static void release_close(struct release *release)
 	release->entries = NULL;
 }
 
-/* opens the release at path: a zip or a folder; 0 if it is neither */
-static int release_open(struct release *release, const char *path)
+/* the zip open as descriptor (its own copy of it, closed with the release);
+0 if it isn't a zip with a manifest */
+static int release_open_zip(struct release *release, int descriptor)
 {
-	memset(release, 0, sizeof(*release));
-	release->descriptor = -1;
-	if (folder_find(path, release->folder, sizeof(release->folder)))
-		return 1;
-	release->descriptor = open(path, O_RDONLY | O_BINARY | O_LARGEFILE | O_CLOEXEC);
+	release->descriptor = descriptor;
 	if (release->descriptor < 0)
 		return 0;
 	release->file_size = file_size(release->descriptor);
@@ -619,6 +618,28 @@ static int release_open(struct release *release, const char *path)
 		return 0;
 	}
 	return 1;
+}
+
+/* opens the release at path: a zip or a folder; 0 if it is neither. On
+Android, a zip open already is given as fd:<number> (SPV3_DESCRIPTOR_PREFIX) */
+static int release_open(struct release *release, const char *path)
+{
+	memset(release, 0, sizeof(*release));
+	release->descriptor = -1;
+#ifdef HALO_ANDROID
+	if (!strncmp(path, SPV3_DESCRIPTOR_PREFIX, sizeof(SPV3_DESCRIPTOR_PREFIX) - 1))
+	{
+		char *end;
+		long given = strtol(path + sizeof(SPV3_DESCRIPTOR_PREFIX) - 1, &end, 10);
+
+		if (*end || given < 0 || given > 0x7fffffff)
+			return 0;
+		return release_open_zip(release, fcntl((int)given, F_DUPFD_CLOEXEC, 0));
+	}
+#endif
+	if (folder_find(path, release->folder, sizeof(release->folder)))
+		return 1;
+	return release_open_zip(release, open(path, O_RDONLY | O_BINARY | O_LARGEFILE | O_CLOEXEC));
 }
 
 /* ---------- private code: streams */

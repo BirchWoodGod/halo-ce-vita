@@ -68,7 +68,7 @@ The consoles keep their own folders: `maps`, `maps_ce` and the rest, as before.
 
 The first-start screen takes your Xbox disc image. It also accepts your Halo PC retail CD image (`.iso`), which fills
 `assets_halo/pc`, and the Halo Custom Edition installer (`halocesetup_en_1.00.exe`),
-which fills `assets_halo/ce` (not on Android yet, where **Import maps** takes
+which fills `assets_halo/ce` (not on Android yet, where **Import maps, SPV3, Lua** takes
 loose `.map` files or a `.zip` of them). Or choose **Make the folders** to get empty `assets_halo/maps`,
 `assets_halo/ce`, `assets_halo/pc` and `assets_halo/md` folders and copy the files in yourself. It also makes `assets_halo/cex`
 (Halo CE+ Xbox), `assets_halo/spv3` (SPV3) and `assets_halo/mcc` (Halo MCC custom maps), each with a short
@@ -447,7 +447,7 @@ item's whole folder. The details are on
 
 ## SPV3
 
-SPV3's maps go in `assets_halo/spv3`. It's early, and it has its
+SPV3's maps go in `assets_halo/spv3`. It has its
 own page: [docs/spv3.md](spv3.md).
 
 ## OpenSauce maps
@@ -455,7 +455,7 @@ own page: [docs/spv3.md](spv3.md).
 Maps built with OpenSauce (`.yelo` files, and `.map` files built with its
 tools) go in `assets_halo/os`. They play with the bitmaps.map,
 sounds.map and loc.map in `assets_halo/ce`. It's early, on the 64-bit desktop
-builds only:
+builds and the 64-bit Android app (its Import maps, SPV3, Lua puts them there):
 
 - campaigns show in Load Level with the Custom Edition maps, and play
   alone or over system link; they aren't listed online yet;

@@ -13,6 +13,14 @@ Plain types only: the game's units and the platform's both call it.
 #ifndef __SETTINGS_ROWS_H
 #define __SETTINGS_ROWS_H
 
+#include "launcher.h"
+
+/* the Guide's SETTINGS has ALL, the setup screen's list of every setting,
+where there is no setup screen to hold it: Android's (launcher.h) */
+#if defined(HALO_ANDROID) && !defined(HALO_LAUNCHER)
+#define SETTINGS_ALL_IN_GUIDE 1
+#endif
+
 /* where a row shows: the setup screen's tabs, and the Guide's SETTINGS */
 enum
 {
@@ -33,6 +41,8 @@ struct settings_row;
 /* a group's row at index (in this build: rows whose key it has not are
 left out); NULL past the last */
 const struct settings_row *settings_row_at(int group, int index);
+/* a group's rows (settings_row_at's count) */
+int settings_row_count(int group);
 const char *settings_row_label(const struct settings_row *row);
 const char *settings_row_key(const struct settings_row *row);
 /* whether a change takes a restart to show (the setup screen's NEEDS A
@@ -69,7 +79,9 @@ void settings_rows_set_workshop_offered(int offered);
 
 /* ---------- the setup screen's ALL (launcher.c): each setting of
 port_config.c's table that no other place of the setup screen has a row of,
-by section, in the table's order */
+by section, in the table's order. Where the Guide has it
+(SETTINGS_ALL_IN_GUIDE): each setting no other page of the Guide's SETTINGS
+has a row of, the rows of the menus' settings pages among them */
 
 /* why ALL leaves a setting of this build out ("home: ..." where another
 place of the setup screen has it), or NULL for one it lists */
@@ -86,6 +98,10 @@ as a page of the menus writes it; nonzero if written */
 int settings_all_change(const char *key, int step);
 /* back to the default (Y) */
 void settings_all_reset(const char *key);
+#ifdef SETTINGS_ROWS_TEST
+/* (the test's) ALL's own values of a key, "a|b|c", or "" */
+void settings_all_value_list(const char *key, char *text, int size);
+#endif
 /* a section's name on ALL ("DISPLAY", "BOTS") */
 void settings_all_section_name(const char *section, char *text, int size);
 
@@ -101,6 +117,11 @@ enum
 	looks) */
 	SETTINGS_PAGE_MODS,
 	SETTINGS_PAGE_GUIDE,
+#ifdef SETTINGS_ALL_IN_GUIDE
+	/* (ALL: its lines are the Guide's own, from settings_all_*; the page's
+	are none) */
+	SETTINGS_PAGE_ALL,
+#endif
 	SETTINGS_PAGE_ABOUT,
 	NUMBER_OF_SETTINGS_PAGES,
 

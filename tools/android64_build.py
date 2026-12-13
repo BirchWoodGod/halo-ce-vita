@@ -166,6 +166,10 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
                                f"-I{PORT_DIR / 'include'}", f"-I{PORT_DIR / 'host'}", f"-I{GLSLANG_DIR}",
                                f"-I{MBEDTLS_DIR / 'include'}"]),
         third_party_flags=["-fno-builtin-wcslen"],
+        # mods' Lua scripts (linux_build.py, LUA_DEFINES), as on the desktop:
+        # Chimera's scripts, global and a map's own, and SPV3's HUD, skulls
+        # and abilities, in the same sandbox
+        lua=True,
         excluded=set(lp64_excluded()),
         # the app's entry point and services (port/android/native64), and the
         # OpenGL ES helpers and touch controls shared with the guest build's

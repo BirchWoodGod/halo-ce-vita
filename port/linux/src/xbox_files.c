@@ -917,11 +917,15 @@ static BOOL assets_xbox_ui_map(const char *root)
 	return map_file_family(ui, NULL) == CONTENT_MAP_FAMILY_XBOX;
 }
 
-/* whether links can be made in root: one made and taken away again */
+/* whether links can be made in root, and followed: one made, read through
+and taken away again. (Read through, not only looked at: on Windows a link
+can be made where it can't be followed, on a network share with remote
+links turned off, and a stat of it reads the link itself) */
 static BOOL assets_links_work(const char *root)
 {
-	char check[1100];
+	char check[1100], name[256];
 	struct posix_file_information information;
+	void *directory;
 	BOOL works;
 
 	snprintf(check, sizeof(check), "%s/.assets_link_check", root);
@@ -931,8 +935,73 @@ static BOOL assets_links_work(const char *root)
 		return FALSE;
 	works = is_link(check) && posix_stat(check, &information) == 0 &&
 		(information.flags & _posix_file_is_directory);
+	/* (the link leads to root itself, so its own name is in what it lists) */
+	if (works)
+	{
+		works = FALSE;
+		directory = posix_directory_open(check);
+		while (directory && !works && posix_directory_next(directory, name, sizeof(name)))
+			works = !strcmp(name, ".assets_link_check");
+		if (directory)
+			posix_directory_close(directory);
+	}
 	posix_remove_link(check);
 	return works;
+}
+
+/* the link at a folder's old name, made under another name first (staged)
+before anything moves, so a move never ends with no link at the old name:
+root/.<name>.assets_link */
+static void assets_staged_link_path(const char *root, const char *name, char *path, size_t size)
+{
+	snprintf(path, size, "%s/.%s.assets_link", root, name);
+}
+
+/* a folder of the old names missing from the data root while its new place
+is there (a start stopped between a folder's move and its link): the link
+made, so older builds find it again */
+static void assets_links_missing(const char *root, BOOL opence, char *moves, size_t size)
+{
+	int game;
+
+	for (game = 0; game < GAME_ASSETS_GAME_COUNT; game++)
+	{
+		char game_path[1100], name[256], old[GAME_ASSETS_NAME_LENGTH + 1], from[1100], to[1100], relative[256],
+			staged[1200];
+		struct posix_file_information information;
+		void *directory;
+
+		if (!child_path(root, game_assets_games[game], game_path, sizeof(game_path)) || is_link(game_path) ||
+			!(directory = posix_directory_open(game_path)))
+		{
+			continue;
+		}
+		while (posix_directory_next(directory, name, sizeof(name)))
+		{
+			if (name[0] == '.' || !game_assets_old_name(game_assets_games[game], name, old) ||
+				(opence && game_assets_opence_reads(old, strlen(old))))
+			{
+				continue;
+			}
+			snprintf(to, sizeof(to), "%s/%s", game_path, name);
+			/* (any case: maps or Maps is there already) */
+			if (child_path(root, old, from, sizeof(from)) || is_link(from) || posix_stat(to, &information) != 0 ||
+				!(information.flags & _posix_file_is_directory))
+			{
+				continue;
+			}
+			snprintf(relative, sizeof(relative), "%s/%s", game_assets_games[game], name);
+			assets_staged_link_path(root, old, staged, sizeof(staged));
+			if (is_link(staged))
+				posix_remove_link(staged);
+			if (posix_make_directory_link(relative, from) == 0)
+				assets_moved_line(moves, size, "%s is a link to %s now (it was missing)", old, relative);
+			else
+				assets_moved_line(moves, size, "no link could be made at %s for %s: older builds won't find it "
+					"there", old, relative);
+		}
+		posix_directory_close(directory);
+	}
 }
 
 /* the move's record (record, its lines moves) written: once it is there,
@@ -980,6 +1049,7 @@ static void assets_move(const char *root, BOOL logs_before)
 	int count = 0, index;
 	void *directory;
 	struct posix_file_information information;
+	BOOL links;
 
 	child_path(root, port_folder_name(_port_folder_data), data, sizeof(data));
 	snprintf(record, sizeof(record), "%s/%s", data, ASSETS_MOVED_FILE);
@@ -1053,7 +1123,8 @@ static void assets_move(const char *root, BOOL logs_before)
 	posix_directory_close(directory);
 	/* (each move leaves a link at the old name: where none can be made,
 	nothing moves) */
-	if (count && !assets_links_work(root))
+	links = assets_links_work(root);
+	if (count && !links)
 	{
 		assets_moved_line(moves, sizeof(moves), "nothing moved: links can't be made in %s, so every folder stays "
 			"where it is and plays there", root);
@@ -1062,7 +1133,7 @@ static void assets_move(const char *root, BOOL logs_before)
 	for (index = 0; index < count; index++)
 	{
 		char from[1100], to[1100], game_path[1100], game[GAME_ASSETS_NAME_LENGTH + 1],
-			folder[GAME_ASSETS_NAME_LENGTH + 1], to_shown[GAME_ASSETS_NAME_LENGTH * 2 + 2];
+			folder[GAME_ASSETS_NAME_LENGTH + 1], to_shown[GAME_ASSETS_NAME_LENGTH * 2 + 2], staged[1200];
 		const char *name = names[index], *relative;
 		BOOL link, made = FALSE, moved = FALSE;
 
@@ -1095,6 +1166,20 @@ static void assets_move(const char *root, BOOL logs_before)
 			assets_moved_line(moves, sizeof(moves), "left %s where it is: %s is a link", name, game);
 			continue;
 		}
+		/* (the link at the old name made first, under another name: where it
+		can't be, nothing moves. Its target is the folder's place to come) */
+		child_path(game_path, folder, to, sizeof(to));
+		relative = to + strlen(root) + 1;
+		assets_staged_link_path(root, name, staged, sizeof(staged));
+		if (is_link(staged))
+			posix_remove_link(staged);
+		if (posix_make_directory_link(relative, staged) != 0)
+		{
+			assets_moved_line(moves, sizeof(moves), "left %s where it is: no link could be made at its name", name);
+			if (made)
+				rmdir(game_path);
+			continue;
+		}
 		/* (nothing there by that name: the folder renamed, a link as itself) */
 		if (!child_path(game_path, folder, to, sizeof(to)) && !is_link(to))
 		{
@@ -1106,6 +1191,7 @@ static void assets_move(const char *root, BOOL logs_before)
 			{
 				assets_moved_line(moves, sizeof(moves), "could not move %s%s to %s; it stays where it is, and still "
 					"plays", name, link ? " (a link)" : "", to_shown);
+				posix_remove_link(staged);
 				/* (the game's folder made for it taken away again, being empty) */
 				if (made)
 					rmdir(game_path);
@@ -1116,11 +1202,13 @@ static void assets_move(const char *root, BOOL logs_before)
 		{
 			assets_moved_line(moves, sizeof(moves), "left %s (a link) where it is: %s is there already (both are "
 				"read)", name, to_shown);
+			posix_remove_link(staged);
 			continue;
 		}
 		else if (posix_stat(to, &information) != 0 || !(information.flags & _posix_file_is_directory))
 		{
 			assets_moved_line(moves, sizeof(moves), "left %s where it is: %s is not a folder", name, to_shown);
+			posix_remove_link(staged);
 			continue;
 		}
 		else
@@ -1128,12 +1216,17 @@ static void assets_move(const char *root, BOOL logs_before)
 			assets_merge(from, to, name, to_shown, moves, sizeof(moves));
 			/* (a merge left part way stays a folder, read where it is) */
 			if (posix_stat(from, &information) == 0 || is_link(from))
+			{
+				posix_remove_link(staged);
 				continue;
+			}
 		}
 		/* (the old name a link to the new place, for the builds that read
-		it there; relative, so it moves with the data folder) */
-		relative = to + strlen(root) + 1;
-		if (posix_make_directory_link(relative, from) == 0)
+		it there; relative, so it moves with the data folder: the staged
+		link renamed to it, else one made there) */
+		if (posix_rename_directory(staged, from) != 0)
+			posix_remove_link(staged);
+		if (is_link(from) || posix_make_directory_link(relative, from) == 0)
 		{
 			if (moved)
 				assets_moved_line(moves, sizeof(moves), "moved %s%s to %s (%s is a link to it now)", name,
@@ -1154,6 +1247,9 @@ static void assets_move(const char *root, BOOL logs_before)
 		assets_moved_line(moves, sizeof(moves), "moved %s to %s, but no link could be made at %s: older builds "
 			"won't find it there", name, to_shown, name);
 	}
+	/* (a link a stopped start didn't make) */
+	if (links)
+		assets_links_missing(root, opence[0] != 0, moves, sizeof(moves));
 	/* (the record, which also says it is done) */
 	assets_moved_record(data, record, moves);
 	if (!moves[0])
@@ -1515,10 +1611,18 @@ struct platform_file
 	char path[1024];
 };
 
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+static void copy_stream_forget(struct platform_file *file);
+static void copy_stream_settle(struct platform_file *file);
+#endif
+
 static void file_destroy(struct platform_handle *handle)
 {
 	struct platform_file *file = handle->data;
 
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	copy_stream_forget(file);
+#endif
 	close(file->descriptor);
 	free(file);
 }
@@ -1751,6 +1855,444 @@ static unsigned long long overlapped_offset(LPOVERLAPPED overlapped)
 	return ((unsigned long long)overlapped->OffsetHigh << 32) | overlapped->Offset;
 }
 
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+/* ---------- a map's copy: its reads ahead, its writes behind
+
+A map copied into its cache file (source/cache/cache_files_decompress_windows.c)
+is read, unpacked and written by one thread, and this file's ReadFileEx and
+WriteFileEx are done as they are issued: the drive and the unpacking took
+turns. During a copy its map file is read ahead, a megabyte at a time, by a
+thread of this file's (the copy's reads are then copies out of memory), and
+its cache file's writes are handed to another (a copy of the data is taken,
+and the write is complete for the copy at once; the next waits for it). A
+write that failed fails the next one, and platform_file_written. Only the
+copy's two files, while it runs; every other file is read and written as
+before. */
+
+#include <time.h>
+
+enum
+{
+	READ_AHEAD_CHUNK_SIZE = 0x100000,
+	READ_AHEAD_CHUNKS = 4,
+
+	_chunk_free = 0,
+	_chunk_reading,
+	_chunk_ready,
+};
+
+struct read_ahead_chunk
+{
+	char *data;
+	unsigned long long offset;
+	DWORD size;
+	int state;
+};
+
+static struct
+{
+	pthread_mutex_t lock;
+	pthread_cond_t changed;
+	int started;
+	/* the reads */
+	struct platform_file *read_file;
+	unsigned long long read_next;
+	unsigned long long read_end;
+	DWORD read_error;
+	struct read_ahead_chunk chunks[READ_AHEAD_CHUNKS];
+	/* the writes */
+	struct platform_file *write_file;
+	char *write_data;
+	size_t write_capacity;
+	unsigned long long write_offset;
+	DWORD write_count;
+	int write_pending;
+	DWORD write_error;
+	/* the threads' time at the drive */
+	unsigned long long read_nanoseconds;
+	unsigned long long write_nanoseconds;
+} copy_stream = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER };
+
+static unsigned long long copy_stream_now(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (unsigned long long)now.tv_sec * 1000000000ULL + (unsigned long long)now.tv_nsec;
+}
+
+static void *copy_stream_reader(void *unused)
+{
+	(void)unused;
+	pthread_mutex_lock(&copy_stream.lock);
+	for (;;)
+	{
+		struct read_ahead_chunk *chunk = NULL;
+		struct platform_file *file;
+		unsigned long long start;
+		DWORD done = 0;
+		BOOL result;
+		int index;
+
+		if (copy_stream.read_file && copy_stream.read_next < copy_stream.read_end && !copy_stream.read_error)
+		{
+			for (index = 0; index < READ_AHEAD_CHUNKS; index++)
+			{
+				if (copy_stream.chunks[index].state == _chunk_free)
+				{
+					chunk = &copy_stream.chunks[index];
+					break;
+				}
+			}
+		}
+		if (!chunk)
+		{
+			pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+			continue;
+		}
+		file = copy_stream.read_file;
+		chunk->state = _chunk_reading;
+		chunk->offset = copy_stream.read_next;
+		chunk->size = copy_stream.read_end - chunk->offset < READ_AHEAD_CHUNK_SIZE ?
+			(DWORD)(copy_stream.read_end - chunk->offset) : READ_AHEAD_CHUNK_SIZE;
+		copy_stream.read_next += chunk->size;
+		pthread_mutex_unlock(&copy_stream.lock);
+		start = copy_stream_now();
+		result = read_at(file, chunk->data, chunk->size, &done, TRUE, chunk->offset);
+		pthread_mutex_lock(&copy_stream.lock);
+		copy_stream.read_nanoseconds += copy_stream_now() - start;
+		if (!result)
+			copy_stream.read_error = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
+		/* (a file cut short: the rest is not there to read) */
+		chunk->size = done;
+		chunk->state = _chunk_ready;
+		pthread_cond_broadcast(&copy_stream.changed);
+	}
+	return NULL;
+}
+
+static void *copy_stream_writer(void *unused)
+{
+	(void)unused;
+	pthread_mutex_lock(&copy_stream.lock);
+	for (;;)
+	{
+		struct platform_file *file;
+		unsigned long long start;
+		BOOL result;
+
+		if (copy_stream.write_pending != 1)
+		{
+			pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+			continue;
+		}
+		copy_stream.write_pending = 2;
+		file = copy_stream.write_file;
+		pthread_mutex_unlock(&copy_stream.lock);
+		start = copy_stream_now();
+		result = write_at(file, copy_stream.write_data, copy_stream.write_count, NULL, TRUE,
+			copy_stream.write_offset);
+		pthread_mutex_lock(&copy_stream.lock);
+		copy_stream.write_nanoseconds += copy_stream_now() - start;
+		if (!result && !copy_stream.write_error)
+			copy_stream.write_error = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
+		copy_stream.write_pending = 0;
+		pthread_cond_broadcast(&copy_stream.changed);
+	}
+	return NULL;
+}
+
+/* (with the lock held) */
+static BOOL copy_stream_start(void)
+{
+	pthread_t thread;
+
+	if (copy_stream.started)
+		return copy_stream.started > 0;
+	copy_stream.started = -1;
+	if (pthread_create(&thread, NULL, copy_stream_reader, NULL) != 0)
+		return FALSE;
+	pthread_detach(thread);
+	if (pthread_create(&thread, NULL, copy_stream_writer, NULL) != 0)
+		return FALSE;
+	pthread_detach(thread);
+	copy_stream.started = 1;
+	return TRUE;
+}
+
+/* (with the lock held) the writes handed over, done */
+static void copy_stream_wait_for_write(void)
+{
+	while (copy_stream.write_pending)
+		pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+}
+
+/* (with the lock held) the reads ahead stopped and their memory freed */
+static void copy_stream_stop_reads(void)
+{
+	int index;
+
+	copy_stream.read_file = NULL;
+	for (index = 0; index < READ_AHEAD_CHUNKS; index++)
+	{
+		while (copy_stream.chunks[index].state == _chunk_reading)
+			pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+		free(copy_stream.chunks[index].data);
+		copy_stream.chunks[index].data = NULL;
+		copy_stream.chunks[index].state = _chunk_free;
+	}
+}
+
+BOOL platform_file_read_ahead(HANDLE handle, BOOL on)
+{
+	struct platform_file *file = file_from_handle(handle);
+	struct posix_file_information information;
+	BOOL result = FALSE;
+	int index;
+
+	pthread_mutex_lock(&copy_stream.lock);
+	copy_stream_stop_reads();
+	if (on && file && posix_fstat(file->descriptor, &information) == 0 && copy_stream_start())
+	{
+		for (index = 0; index < READ_AHEAD_CHUNKS; index++)
+		{
+			copy_stream.chunks[index].data = malloc(READ_AHEAD_CHUNK_SIZE);
+			if (!copy_stream.chunks[index].data)
+				break;
+		}
+		if (index == READ_AHEAD_CHUNKS)
+		{
+			copy_stream.read_file = file;
+			copy_stream.read_next = 0;
+			copy_stream.read_end = ((unsigned long long)information.size_high << 32) | information.size_low;
+			copy_stream.read_error = 0;
+			copy_stream.read_nanoseconds = 0;
+			copy_stream.write_nanoseconds = 0;
+			result = TRUE;
+		}
+		else
+		{
+			/* (no memory for it: read as before) */
+			copy_stream_stop_reads();
+		}
+		pthread_cond_broadcast(&copy_stream.changed);
+	}
+	pthread_mutex_unlock(&copy_stream.lock);
+	return result;
+}
+
+BOOL platform_file_write_behind(HANDLE handle, BOOL on)
+{
+	struct platform_file *file = file_from_handle(handle);
+	BOOL result = FALSE;
+
+	pthread_mutex_lock(&copy_stream.lock);
+	copy_stream_wait_for_write();
+	copy_stream.write_file = NULL;
+	if (on && file && copy_stream_start())
+	{
+		copy_stream.write_file = file;
+		copy_stream.write_error = 0;
+		result = TRUE;
+	}
+	else if (!on)
+	{
+		free(copy_stream.write_data);
+		copy_stream.write_data = NULL;
+		copy_stream.write_capacity = 0;
+	}
+	pthread_mutex_unlock(&copy_stream.lock);
+	return result;
+}
+
+BOOL platform_file_written(HANDLE handle, BOOL flush)
+{
+	struct platform_file *file = file_from_handle(handle);
+	DWORD error = 0;
+
+	if (!file)
+		return FALSE;
+	pthread_mutex_lock(&copy_stream.lock);
+	if (copy_stream.write_file == file)
+	{
+		copy_stream_wait_for_write();
+		error = copy_stream.write_error;
+	}
+	pthread_mutex_unlock(&copy_stream.lock);
+	if (!error && flush)
+	{
+		unsigned long long start = copy_stream_now();
+
+		if (posix_sync(file->descriptor) != 0)
+			error = ERROR_GEN_FAILURE;
+		pthread_mutex_lock(&copy_stream.lock);
+		copy_stream.write_nanoseconds += copy_stream_now() - start;
+		pthread_mutex_unlock(&copy_stream.lock);
+	}
+	if (error)
+	{
+		SetLastError(error);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+void platform_file_copy_times(unsigned long *read_milliseconds, unsigned long *write_milliseconds)
+{
+	pthread_mutex_lock(&copy_stream.lock);
+	*read_milliseconds = (unsigned long)(copy_stream.read_nanoseconds / 1000000ULL);
+	*write_milliseconds = (unsigned long)(copy_stream.write_nanoseconds / 1000000ULL);
+	pthread_mutex_unlock(&copy_stream.lock);
+}
+
+/* (with the lock held) the file's writes handed over, done, before it is
+used otherwise */
+static void copy_stream_settle_locked(struct platform_file *file)
+{
+	if (copy_stream.write_file == file)
+		copy_stream_wait_for_write();
+}
+
+static void copy_stream_settle(struct platform_file *file)
+{
+	pthread_mutex_lock(&copy_stream.lock);
+	copy_stream_settle_locked(file);
+	pthread_mutex_unlock(&copy_stream.lock);
+}
+
+/* a file closed: no more of the copy's */
+static void copy_stream_forget(struct platform_file *file)
+{
+	pthread_mutex_lock(&copy_stream.lock);
+	if (copy_stream.write_file == file)
+	{
+		copy_stream_wait_for_write();
+		copy_stream.write_file = NULL;
+	}
+	if (copy_stream.read_file == file)
+		copy_stream_stop_reads();
+	pthread_mutex_unlock(&copy_stream.lock);
+}
+
+/* a read of the file being read ahead, from the chunks read (waiting for
+the one being read); a part they no longer hold is read as before. 1 read,
+0 not the file read ahead, -1 failed */
+static int copy_stream_read(struct platform_file *file, LPVOID buffer, DWORD count, LPDWORD bytes_read,
+	unsigned long long offset)
+{
+	DWORD total = 0;
+	DWORD rest = 0;
+	BOOL result;
+
+	pthread_mutex_lock(&copy_stream.lock);
+	if (copy_stream.read_file != file)
+	{
+		pthread_mutex_unlock(&copy_stream.lock);
+		return 0;
+	}
+	while (total < count)
+	{
+		unsigned long long position = offset + total;
+		struct read_ahead_chunk *chunk = NULL;
+		int index;
+
+		if (position >= copy_stream.read_end)
+			break;
+		for (index = 0; index < READ_AHEAD_CHUNKS; index++)
+		{
+			struct read_ahead_chunk *candidate = &copy_stream.chunks[index];
+
+			if (candidate->state != _chunk_free && position >= candidate->offset &&
+				position < candidate->offset + candidate->size)
+			{
+				chunk = candidate;
+				break;
+			}
+		}
+		if (!chunk)
+		{
+			/* (still to be read: waited for) */
+			if (position >= copy_stream.read_next && !copy_stream.read_error)
+			{
+				pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+				continue;
+			}
+			/* (read and gone, cut short, or failed: the rest read as before) */
+			break;
+		}
+		if (chunk->state == _chunk_reading)
+		{
+			pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+			continue;
+		}
+		{
+			DWORD available = (DWORD)(chunk->offset + chunk->size - position);
+			DWORD wanted = count - total < available ? count - total : available;
+
+			memcpy((char *)buffer + total, chunk->data + (position - chunk->offset), wanted);
+#ifdef HALO_CONSOLE_NO_WRITE_WATCH
+			/* (as read_at says of a read into the window) */
+			if (platform_is_contiguous((char *)buffer + total))
+				memory_watch_prepare_write((char *)buffer + total, wanted);
+#endif
+			total += wanted;
+			/* (read to its end: free for the next) */
+			if (position + wanted >= chunk->offset + chunk->size)
+			{
+				chunk->state = _chunk_free;
+				pthread_cond_broadcast(&copy_stream.changed);
+			}
+		}
+	}
+	pthread_mutex_unlock(&copy_stream.lock);
+	result = TRUE;
+	if (total < count && offset + total < copy_stream.read_end)
+		result = read_at(file, (char *)buffer + total, count - total, &rest, TRUE, offset + total);
+	if (bytes_read)
+		*bytes_read = total + rest;
+	return result ? 1 : -1;
+}
+
+/* a write of the file written behind, handed to its thread. 1 handed over,
+0 not the file written behind (or no memory for it: written as before), -1
+failed (a write before it failed) */
+static int copy_stream_write(struct platform_file *file, LPCVOID buffer, DWORD count, unsigned long long offset)
+{
+	pthread_mutex_lock(&copy_stream.lock);
+	if (copy_stream.write_file != file)
+	{
+		pthread_mutex_unlock(&copy_stream.lock);
+		return 0;
+	}
+	copy_stream_wait_for_write();
+	if (copy_stream.write_error)
+	{
+		SetLastError(copy_stream.write_error);
+		pthread_mutex_unlock(&copy_stream.lock);
+		return -1;
+	}
+	if (count > copy_stream.write_capacity)
+	{
+		char *data = realloc(copy_stream.write_data, count);
+
+		if (!data)
+		{
+			pthread_mutex_unlock(&copy_stream.lock);
+			return 0;
+		}
+		copy_stream.write_data = data;
+		copy_stream.write_capacity = count;
+	}
+	memcpy(copy_stream.write_data, buffer, count);
+	copy_stream.write_offset = offset;
+	copy_stream.write_count = count;
+	copy_stream.write_pending = 1;
+	pthread_cond_broadcast(&copy_stream.changed);
+	pthread_mutex_unlock(&copy_stream.lock);
+	return 1;
+}
+#endif
+
 BOOL WINAPI ReadFile(HANDLE handle, LPVOID buffer, DWORD count, LPDWORD bytes_read, LPOVERLAPPED overlapped)
 {
 	struct platform_file *file = file_from_handle(handle);
@@ -1759,6 +2301,9 @@ BOOL WINAPI ReadFile(HANDLE handle, LPVOID buffer, DWORD count, LPDWORD bytes_re
 
 	if (!file)
 		return FALSE;
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	copy_stream_settle(file);
+#endif
 	result = read_at(file, buffer, count, &done, overlapped != NULL, overlapped ? overlapped_offset(overlapped) : 0);
 	if (bytes_read)
 		*bytes_read = done;
@@ -1780,6 +2325,9 @@ BOOL WINAPI WriteFile(HANDLE handle, LPCVOID buffer, DWORD count, LPDWORD bytes_
 
 	if (!file)
 		return FALSE;
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	copy_stream_settle(file);
+#endif
 	result = write_at(file, buffer, count, &done, overlapped != NULL, overlapped ? overlapped_offset(overlapped) : 0);
 	if (bytes_written)
 		*bytes_written = done;
@@ -1817,7 +2365,22 @@ BOOL WINAPI ReadFileEx(HANDLE handle, LPVOID buffer, DWORD count, LPOVERLAPPED o
 			SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	/* (a map's copy reading its map: copy_stream_read) */
+	{
+		int streamed = copy_stream_read(file, buffer, count, &done, overlapped_offset(overlapped));
+
+		if (streamed)
+			result = streamed > 0;
+		else
+		{
+			copy_stream_settle(file);
+			result = read_at(file, buffer, count, &done, TRUE, overlapped_offset(overlapped));
+		}
+	}
+#else
 	result = read_at(file, buffer, count, &done, TRUE, overlapped_offset(overlapped));
+#endif
 	overlapped->Internal = result ? ERROR_SUCCESS : GetLastError();
 	if (result && done == 0 && count > 0)
 		overlapped->Internal = ERROR_HANDLE_EOF;
@@ -1840,7 +2403,23 @@ BOOL WINAPI WriteFileEx(HANDLE handle, LPCVOID buffer, DWORD count, LPOVERLAPPED
 			SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	/* (a map's copy writing its cache file: copy_stream_write; the write is
+	complete for the copy once it is handed over) */
+	{
+		int streamed = copy_stream_write(file, buffer, count, overlapped_offset(overlapped));
+
+		if (streamed)
+		{
+			result = streamed > 0;
+			done = result ? count : 0;
+		}
+		else
+			result = write_at(file, buffer, count, &done, TRUE, overlapped_offset(overlapped));
+	}
+#else
 	result = write_at(file, buffer, count, &done, TRUE, overlapped_offset(overlapped));
+#endif
 	overlapped->Internal = result ? ERROR_SUCCESS : GetLastError();
 	overlapped->InternalHigh = done;
 	platform_queue_apc(file_completion_apc, (void *)completion_routine, overlapped, NULL);
@@ -1902,6 +2481,9 @@ BOOL WINAPI SetEndOfFile(HANDLE handle)
 
 	if (!file)
 		return FALSE;
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	copy_stream_settle(file);
+#endif
 	if (posix_seek(file->descriptor, 0, 0, SEEK_CUR, &low, &high) != 0 ||
 		posix_truncate(file->descriptor, low, high) != 0)
 	{

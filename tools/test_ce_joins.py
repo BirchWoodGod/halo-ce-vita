@@ -307,7 +307,8 @@ def test_weapons_follow_the_client():
     # the biped messages carry the plasma count first (a 1.0.10 client's
     # HUD: frags only showed as plasmas before)
     messages = (ROOT / "port/linux/host/ce_messages.c").read_text(encoding="utf-8")
-    assert messages.count("grenades[1], 3);\n\tput_bits(payload, (unsigned int)") == 2
+    assert messages.count("put_grenade_count(payload, biped->grenades[1]);\n\tput_grenade_count(payload, biped->grenades[0]);") == 1
+    assert messages.count("put_grenade_count(payload, update->grenades[1]);\n\tput_grenade_count(payload, update->grenades[0]);") == 1
     items = _function(source, "static void update_items")
     assert items.count("weapon_holder(") >= 3
     # (and held from then on, as the game holds a local player's)
@@ -447,6 +448,26 @@ def test_biped_update_matches_capture(harness):  # noqa: F811
     used = 61
     assert len(out) == len(captured)
     assert bits_of(out)[:used] == bits_of(captured)[:used]
+
+
+def test_biped_grenade_counts_held_at_seven(harness):  # noqa: F811
+    """A biped's grenade counts go in 3 bits each, plasma first (game issue
+    #2115): up to 7 as they are, more than 7 sent as 7 rather than wrapped
+    (8 would read as none), and the rest of the update unchanged."""
+    import subprocess
+
+    def counts(frags, plasmas):
+        out = subprocess.run([str(harness), "biped", "3", str(frags), str(plasmas)], capture_output=True, text=True,
+                             check=True).stdout.strip()
+        bits = bits_of(out)
+        number = lambda start, width: int(bits[start:start + width][::-1], 2)  # noqa: E731
+        return number(49, 3), number(46, 3), bits[:46] + bits[52:61]
+
+    base = counts(0, 0)[2]
+    assert counts(2, 5) == (2, 5, base)
+    assert counts(7, 7) == (7, 7, base)
+    assert counts(8, 12) == (7, 7, base)
+    assert counts(-1, 9) == (0, 7, base)
 
 
 def test_items_match_captures(harness):  # noqa: F811

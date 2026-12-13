@@ -294,6 +294,10 @@ symbols in this file:
 /* port: bipeds.c's; cheats.c's (hs_evaluate_set) */
 extern boolean rider_ejection;
 void cheats_map_set_rider_ejection(boolean value);
+void cheats_map_set_player_autoaim(boolean value);
+void cheats_map_set_player_magnetism(boolean value);
+extern boolean player_autoaim_flag;
+extern boolean player_magnetism_flag;
 
 /* ---------- constants */
 
@@ -2491,10 +2495,17 @@ void hs_evaluate_set(
 		client in another's game keeps (cheats_network_client_enforce); the
 		console's sets are the player's, not the map's */
 		if (thread->type!=_hs_thread_type_console_command &&
-			HS_GLOBAL_DESIGNATOR_IS_EXTERNAL(variable->data) &&
-			hs_global_external_get(HS_GLOBAL_DESIGNATOR_TO_INDEX((short)variable->data))->address==&rider_ejection)
+			HS_GLOBAL_DESIGNATOR_IS_EXTERNAL(variable->data))
 		{
-			cheats_map_set_rider_ejection(rider_ejection);
+			void *address = hs_global_external_get(HS_GLOBAL_DESIGNATOR_TO_INDEX((short)variable->data))->address;
+
+			/* (and player_autoaim and player_magnetism, likewise) */
+			if (address==&rider_ejection)
+				cheats_map_set_rider_ejection(rider_ejection);
+			else if (address==&player_autoaim_flag)
+				cheats_map_set_player_autoaim(player_autoaim_flag);
+			else if (address==&player_magnetism_flag)
+				cheats_map_set_player_magnetism(player_magnetism_flag);
 		}
 
 		hs_return(thread_index, hs_global_evaluate((short)variable->data));

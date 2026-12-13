@@ -18,6 +18,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 enum
 {
 	CLIENT_UPDATE = 13,
+	/* an rcon request (delta 55): its password's and command's characters,
+	at most */
+	RCON_REQUEST = 55,
+	RCON_PASSWORD_SIZE = 8,
+	RCON_COMMAND_SIZE = 64,
 	/* the update's fields: its number (header), then ticks, control flags,
 	yaw, pitch, throttle, trigger, weapon, grenade, zoom */
 	UPDATE_FIELDS = 10,
@@ -213,6 +218,48 @@ int ce_input_payload(struct ce_input *input, unsigned char *out, int size)
 	/* (kept until ce_input_sent says it went) */
 	input->pending = update;
 	input->have_pending = 1;
+	return length;
+}
+
+/* (rcon text: its length in the bits its longest needs, then 8-bit
+characters) */
+static int rcon_text(struct ce_bits *bits, const char *text, int length_bits, int most)
+{
+	int length = 0, index;
+
+	while (text && text[length] && length < most)
+		length++;
+	if (!ce_bits_write(bits, length_bits, (unsigned int)length))
+		return 0;
+	for (index = 0; index < length; index++)
+	{
+		unsigned char character = (unsigned char)text[index];
+
+		if (!ce_bits_write(bits, 8, character >= 0x20 && character < 0x7f ? character : '?'))
+			return 0;
+	}
+	return 1;
+}
+
+int ce_input_rcon_payload(const char *password, const char *command, unsigned char *out, int size)
+{
+	struct ce_bits bits;
+	int length;
+
+	if (!out || size < 16)
+		return 0;
+	memset(out, 0, (size_t)size);
+	ce_bits_begin(&bits, out, size);
+	ce_bits_write(&bits, LENGTH_BITS, 0);
+	/* (a whole delta: every field) */
+	if (!ce_bits_write(&bits, 1, 1) || !ce_bits_write(&bits, 1, 0) || !ce_bits_write(&bits, 6, RCON_REQUEST) ||
+		!rcon_text(&bits, password, 4, RCON_PASSWORD_SIZE) || !rcon_text(&bits, command, 7, RCON_COMMAND_SIZE))
+	{
+		return 0;
+	}
+	length = (bits.position + 7) / 8;
+	ce_bits_begin(&bits, out, size);
+	ce_bits_write(&bits, LENGTH_BITS, (unsigned int)length);
 	return length;
 }
 

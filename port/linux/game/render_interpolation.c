@@ -311,6 +311,11 @@ static boolean interpolation_rendering;
 /* a cut the game made since each local player's camera's last snapshot
 (render_interpolation_camera_cut) */
 static boolean camera_cuts_pending[MAXIMUM_LOCAL_PLAYERS];
+/* each local player's first-person animation started with no blend in the
+tick (render_interpolation_first_person_cut), and the tick its frames draw
+that tick's pose as it is */
+static boolean first_person_cuts_pending[MAXIMUM_LOCAL_PLAYERS];
+static long first_person_cut_ticks[MAXIMUM_LOCAL_PLAYERS];
 #ifdef HALO_PORT_RAGDOLLS
 /* between render_interpolation_frame_begin and _end, whether between ticks or
 not: a ragdoll is kept, and dead bodies may be drawn as their ragdolls lie */
@@ -711,6 +716,13 @@ void render_interpolation_reset(void)
 	}
 	memset(interpolated_cameras, 0, sizeof(interpolated_cameras));
 	memset(camera_cuts_pending, 0, sizeof(camera_cuts_pending));
+	memset(first_person_cuts_pending, 0, sizeof(first_person_cuts_pending));
+	{
+		short local_player_index;
+
+		for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
+			first_person_cut_ticks[local_player_index] = NONE;
+	}
 #ifndef HALO_CONSOLE_VIEW_INTERPOLATION
 	/* (the flashlights followed are the last map's, their lights' indices
 	another map's lights now) */
@@ -1383,6 +1395,16 @@ eyes, each with no transition still running. The camera is not blended
 across it, however near the two shots are: a cut to a shot a world unit
 away, or a quarter turn round, was drawn as a quick whip (the a10 opening
 has four). Taken by the local player's camera at its next snapshot. */
+/* a local player's first-person weapon cut to an animation with no blend
+(first_person_weapon_set_state: melee, ready, overheated): the frames of the
+tick it started in draw its pose as it is; another player's isn't touched */
+void render_interpolation_first_person_cut(
+	short local_player_index)
+{
+	if (local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS)
+		first_person_cuts_pending[local_player_index] = TRUE;
+}
+
 void render_interpolation_camera_cut(
 	short local_player_index)
 {
@@ -2052,6 +2074,11 @@ void render_interpolation_first_person(
 			first_person->has_previous = FALSE;
 		memcpy(first_person->previous, first_person->latest, sizeof(first_person->previous));
 		first_person->tick = interpolation_tick;
+		if (first_person_cuts_pending[local_player_index])
+		{
+			first_person_cut_ticks[local_player_index] = interpolation_tick;
+			first_person_cuts_pending[local_player_index] = FALSE;
+		}
 	}
 	for (node_index = 0; node_index < node_count; node_index++)
 		matrix4x3_multiply(&inverse_camera, &node_matrices[node_index], &first_person->latest[node_index]);
@@ -2060,7 +2087,10 @@ void render_interpolation_first_person(
 		first_person->has_previous = FALSE;
 	first_person->weapon_index = weapon_index;
 	first_person->graph_index = graph_index;
-	if (!first_person->has_previous)
+	/* (an animation the game cut to, a melee's start: the tick's pose as it
+	is, not blended from the last tick's through poses it never had, the gun
+	and arm swept across the view; the ticks after it blend again) */
+	if (!first_person->has_previous || first_person_cut_ticks[local_player_index] == interpolation_tick)
 		return;
 	/* a node that jumped, or turned over a third of a revolution, in the
 	camera's frame in a tick: not this pose moving (so written that a

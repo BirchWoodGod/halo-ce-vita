@@ -321,6 +321,7 @@ symbols in this file:
 #include "networking/network_game_globals.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
+#include "map_kind.h" /* port: whether the map is the Xbox's (actors_port_unit_dead_without_dying) */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge_ai_move.inc */
 #endif
@@ -4278,6 +4279,32 @@ static void actor_update(
 	return;
 }
 
+/* port: whether an actor's unit is dead without having died. A unit can be
+given the dead flag without unit_died running: its body depleted by a damage
+region that kills it (object_deplete_body), or its vitality set to 0 by a
+script. Only unit_died takes its actor away, so the actor stayed, its
+encounter counted it living and its nav points stayed on the body: Mercury
+Rising's science complex in network co-op waited for good on two attackers
+that looked dead. Not a swarm's, a unit feigning death, or a player's; and
+only off the Xbox's own maps, which play as retail (the same path is in the
+Xbox game, which no retail level is known to reach) */
+static boolean actors_port_unit_dead_without_dying(
+	long actor_index,
+	struct actor_datum *actor)
+{
+	struct unit_datum *unit;
+
+	if (map_kind_is(MAP_KIND_XBOX) || actor->meta.swarm || actor->meta.unit_index == NONE)
+		return FALSE;
+	unit = unit_try_and_get(actor->meta.unit_index);
+
+	return unit &&
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit) &&
+		unit->unit.feign_death_timer <= 0 &&
+		unit->unit.player_index == NONE &&
+		unit->unit.actor_index == actor_index;
+}
+
 void actors_update(
 	void)
 {
@@ -4294,6 +4321,12 @@ void actors_update(
 		if (actor->meta.erase_next_tick)
 		{
 			actor_erase(iterator.index, FALSE);
+		}
+		else if (actors_port_unit_dead_without_dying(iterator.index, actor))
+		{
+			/* port: (its unit's death, as unit_died gives it any other way:
+			the actor goes with it, and is not updated) */
+			unit_died(actor->meta.unit_index, FALSE);
 		}
 		else if (actor->state.mode > _actor_mode_braindead)
 		{

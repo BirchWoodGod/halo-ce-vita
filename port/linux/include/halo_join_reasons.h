@@ -93,11 +93,11 @@ without Custom Edition's resource maps in maps_ce, or with others in their
 place (Halo PC's own): the lists' short reason, and what the player is told
 when the map is picked, hosted or joined (map_family_resources_ready), then
 what to do on a desktop build (its setup screen imports the installer) or on
-another */
+another; short enough together for the error dialog's four lines */
 #define JOIN_REASON_CE_RESOURCES "Needs Custom Edition's bitmaps.map, sounds.map and loc.map in " GAME_ASSETS_SHOWN_CE "."
-#define MAP_REASON_CE_RESOURCES "This map needs Halo Custom Edition's bitmaps.map, sounds.map and loc.map in " GAME_ASSETS_SHOWN_CE "."
-#define MAP_REASON_CE_RESOURCES_SETUP "Use the setup screen to import the Custom Edition installer."
-#define MAP_REASON_CE_RESOURCES_COPY "Copy them from a Custom Edition install."
+#define MAP_REASON_CE_RESOURCES "This map needs Custom Edition's bitmaps.map, sounds.map and loc.map."
+#define MAP_REASON_CE_RESOURCES_SETUP "Import them on the setup screen."
+#define MAP_REASON_CE_RESOURCES_COPY "Copy them from a Custom Edition install into " GAME_ASSETS_SHOWN_CE "."
 
 /* a reason without a detail as its sentence ("" for none, or one with a
 detail) */

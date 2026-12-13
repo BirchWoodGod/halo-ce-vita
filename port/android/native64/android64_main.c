@@ -200,8 +200,6 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 	pthread_attr_t attributes;
 	pthread_t thread;
 
-	(void)argc;
-	(void)argv;
 	log_to_logcat();
 	__android_log_print(ANDROID_LOG_INFO, HOST_LOG_TAG, "Halo for Android starting (native 64-bit, %ld-byte pages)",
 		sysconf(_SC_PAGESIZE));
@@ -231,6 +229,25 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 	setenv("HOME", save_root, 1);
 	setenv("HALO_DATA_ROOT", data_root, 1);
 	setenv("HALO_SAVE_ROOT", save_root, 1);
+	{
+		/* the way to play the launcher activity asked for (HaloActivity's
+		--mode <id>), for this run: "spv3", or "vanilla" for the game's own
+		menus, as the setup screen sets game.pack_menus on a computer
+		(launcher.c) */
+		int index;
+
+		for (index = 1; index + 1 < argc; index++)
+		{
+			if (!strcmp(argv[index], "--mode"))
+			{
+				const char *mode = argv[index + 1];
+
+				setenv("HALO_PACK_MENUS", strcmp(mode, "vanilla") ? mode : "", 1);
+				__android_log_print(ANDROID_LOG_INFO, HOST_LOG_TAG, "mode %s (the launcher's pick)", mode);
+				break;
+			}
+		}
+	}
 	{
 		/* the game renders 480 lines at the display's aspect ratio
 		(landscape) unless display.screen_width says otherwise (d3d8_gl.c) */

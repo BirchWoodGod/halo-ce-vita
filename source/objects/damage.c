@@ -151,6 +151,7 @@ symbols in this file:
 #include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
 #include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
 #include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
+#include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -1682,6 +1683,15 @@ void object_cause_damage(
 	{
 		total_damage *= game_difficulty_get_value(_game_difficulty_value_enemy_damage);
 		damage_was_modified = TRUE;
+	}
+
+	/* port: the dedicated server's Lua scripts' EVENT_DAMAGE_APPLICATION
+	(port/linux/game/lua_sapp.c), on a player's unit: the damage changed, or
+	none done; nothing in any other build */
+	if (!lua_sapp_damage(object_index, damage->definition_index, damage->owner_player_index,
+		damage->owner_object_index, &total_damage, NULL, FALSE))
+	{
+		return;
 	}
 
 	damaged_object_count = 0;

@@ -23,6 +23,9 @@ boolean twiddlings_read(unsigned int address, void *value, unsigned int size);
 /* size bytes from value to a Halo PC address; FALSE when it is refused
 (logged once: "twiddlings: write refused at ...") */
 boolean twiddlings_write(unsigned int address, void const *value, unsigned int size);
+/* a map's game ends (lua_scripting_map_unload): what scripts changed for its
+game alone (the gravity) back as it was */
+void twiddlings_map_unload(void);
 /* a NUL-terminated string at a Halo PC address, at most size - 1
 characters; "" and FALSE when unknown */
 boolean twiddlings_read_string(unsigned int address, char *text, unsigned int size);

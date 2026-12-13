@@ -66,6 +66,7 @@ types only) */
 #endif
 #include "server_admin.h"
 #include "server_conduct.h"
+#include "lua_sapp.h"
 #include "server_config.h"
 #include "server_moderation.h"
 #include "../src/server_names.h"
@@ -2485,6 +2486,18 @@ static boolean execute(
 	}
 	if (!line.count)
 		return TRUE;
+#if defined(HALO_LUA) && defined(HALO_SERVER)
+	/* the server's Lua scripts' EVENT_COMMAND (port/linux/game/lua_sapp.c),
+	which may block it: every command but their own and the control panel's
+	reads */
+	if (strcmp(actor->via, "lua") && !json &&
+		!lua_sapp_command_event(text, !strcmp(actor->via, "console") || !strcmp(actor->via, "startup") ?
+			LUA_SAPP_FROM_CONSOLE : LUA_SAPP_FROM_RCON, 0))
+	{
+		command_output_printf(output, "a script blocked it\n");
+		return FALSE;
+	}
+#endif
 	for (index = 0; index < (long)NUMBEROF(server_commands); index++)
 	{
 		struct server_command const *command = &server_commands[index];
@@ -2543,9 +2556,47 @@ static boolean execute(
 		server_command_running.actor = NULL;
 		return ok;
 	}
+#if defined(HALO_LUA) && defined(HALO_SERVER)
+	/* SAPP's commands, for the scripts (lua_load, lua_unload, k, st, ...:
+	port/linux/game/lua_sapp.c), an admin's or the console's */
+	if (!strcmp(actor->via, "console") || !strcmp(actor->via, "startup") || !strcmp(actor->via, "lua") ||
+		(actor->permissions & SERVER_PERMISSION_SETTINGS))
+	{
+		static char sapp_output[2048];
+		int result = lua_sapp_command(text, 0, sapp_output, (long)sizeof(sapp_output));
+
+		if (result != LUA_SAPP_COMMAND_NOT_OURS)
+		{
+			command_output_printf(output, "%s", sapp_output);
+			return result == LUA_SAPP_COMMAND_DONE;
+		}
+	}
+#endif
 	command_output_printf(output, "no command %s (help lists them)\n", line.words[0]);
 	return FALSE;
 }
+
+#if defined(HALO_LUA) && defined(HALO_SERVER)
+/* (lua_sapp.c's) a command a server Lua script runs (execute_command), as
+the server's owner: its output in result */
+boolean server_commands_execute_lua(
+	char const *text,
+	char *result,
+	long result_size)
+{
+	static struct command_actor const lua_actor = { "lua", "script", SERVER_ROLE_OWNER, SERVER_PERMISSION_ALL };
+	static char lua_output[OUTPUT_SIZE];
+	struct command_output output;
+	struct command_actor const *was = server_command_running.actor;
+	boolean ok;
+
+	command_output_begin(&output, lua_output, sizeof(lua_output));
+	ok = execute(text, FALSE, &output, &lua_actor);
+	server_command_running.actor = was;
+	snprintf(result, (size_t)result_size, "%s", lua_output);
+	return ok;
+}
+#endif
 
 /* ---------- the running command's */
 
@@ -3286,6 +3337,9 @@ void server_commands_update(
 #endif
 	}
 	server_moderation_update();
+	/* the server's Lua scripts (port/linux/game/lua_sapp.c): sapp/init.txt,
+	timers, joins and leaves */
+	lua_sapp_update();
 	names_update();
 	name_bans_update();
 	steam_update();

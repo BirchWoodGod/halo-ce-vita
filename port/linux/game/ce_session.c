@@ -41,6 +41,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 
 #include "chat.h"
+#include "script_rcon.h"
 #include "ce_game.h"
 #include "ce_objects.h"
 #include "ce_replay.h"
@@ -819,6 +820,12 @@ static void on_delta(void *context, const struct ce_delta *delta)
 		say(line);
 		break;
 	}
+	case 56:
+		/* (an rcon response: the server's scripts' line for our Chimera
+		scripts, then the console: script_rcon.c) */
+		text_of(delta, 0, text, sizeof(text));
+		script_rcon_line(text);
+		break;
 	case 35:
 	case 36:
 	{
@@ -1122,6 +1129,17 @@ void ce_session_tick(void)
 	input_send(unit_index);
 }
 
+boolean ce_session_rcon(char const *password, char const *command)
+{
+	unsigned char payload[128];
+	int length;
+
+	if (!session.active || !session.game_up)
+		return FALSE;
+	length = ce_input_rcon_payload(password, command, payload, (int)sizeof(payload));
+	return length > 0 && ce_join_send(&session.join, payload, length, 1, now_milliseconds());
+}
+
 void ce_session_leave(void)
 {
 	if (!session.active)
@@ -1159,6 +1177,13 @@ void ce_session_update(void)
 
 void ce_session_tick(void)
 {
+}
+
+boolean ce_session_rcon(char const *password, char const *command)
+{
+	(void)password;
+	(void)command;
+	return FALSE;
 }
 
 void ce_session_leave(void)

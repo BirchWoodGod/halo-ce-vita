@@ -738,6 +738,22 @@ void halo_screen_ui_offset(unsigned char centered)
 	ui_offset = centered ? (halo_screen_width() - 640) / 2 : 0;
 }
 
+long halo_screen_ui_view_offset(long view_width)
+{
+	long width = halo_screen_width();
+
+	if (width <= 640)
+		return 0;
+	if (view_width <= 0 || view_width >= width)
+		return (width - 640) / 2;
+	return (width - 640) * view_width / width / 2;
+}
+
+void halo_screen_ui_offset_view(long view_width)
+{
+	ui_offset = halo_screen_ui_view_offset(view_width);
+}
+
 /* ---------- state the XDK header's inline functions read and write */
 
 DWORD D3D__RenderState[D3DRS_MAX];
@@ -3229,9 +3245,13 @@ void WINAPI D3DDevice_BeginVisibilityTest(void)
 
 		device.counter_next = (device.counter_next + 1) % VISIBILITY_TEST_SLOTS;
 		device.counter_active = device.counter_next;
+		/* (zeroed in the command stream, before this test's draws and after
+		the slot's last ones: not through host_gl_buffer_write's
+		unsynchronized mapping, whose write the CPU makes at once, which
+		some drivers (#2472) lose under the counts their GPU still holds) */
 		glBindBuffer(GL_ATOMIC_COUNTER_BUFFER, device.visibility_counters);
-		host_gl_buffer_write(GL_ATOMIC_COUNTER_BUFFER, (unsigned int)(device.counter_active * sizeof(GLuint)),
-			sizeof(zero), &zero);
+		glBufferSubData(GL_ATOMIC_COUNTER_BUFFER, (GLintptr)(device.counter_active * sizeof(GLuint)), sizeof(zero),
+			&zero);
 		glBindBuffer(GL_ATOMIC_COUNTER_BUFFER, 0);
 		return;
 	}
@@ -8370,9 +8390,17 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 			unsigned long test;
 
 			/* the GPU has passed that frame's fence: its copy is complete,
-			and the slot is free for this frame's tests */
-			host_gl_read_buffer(device.counter_snapshots[ring], 0, VISIBILITY_TEST_SLOTS * sizeof(GLuint),
-				device.counter_values);
+			and the slot is free for this frame's tests. A driver that
+			won't map the copy (#2472: the counts all 0, no lens flares or
+			light glows) counts with the queries from now on, as an ES 3.0
+			GPU does: whether any pixel passed */
+			if (!host_gl_read_buffer(device.counter_snapshots[ring], 0, VISIBILITY_TEST_SLOTS * sizeof(GLuint),
+				device.counter_values))
+			{
+				platform_log("GPU: the visibility counts can't be read back; lens flares use queries");
+				xgpu_capabilities.atomic_counters = FALSE;
+				memset(device.ring_test_count, 0, sizeof(device.ring_test_count));
+			}
 			for (test = 0; test < device.ring_test_count[ring]; test++)
 			{
 				device.visibility_latest[device.ring_tests[ring][test][0]] = visibility_unscaled(

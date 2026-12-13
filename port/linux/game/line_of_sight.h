@@ -58,6 +58,13 @@ may pass, and how far to the side or above its point a shooter is tried */
 beyond twice the round trip's jitter (a client's message lands in the tick
 before or after the one its round trip says) */
 #define LINE_OF_SIGHT_REWIND_SLACK_TICKS 1
+/* a shot fired before the window's core (the ticks of its hit) is taken
+from a tick only when its projectile, from there, lands within the core:
+its fewest ticks to the target no less, and its most no more, than this
+share of them (the projectile's own speeds as its tags have them, a tick of
+which may come out a little apart) and these ticks either side */
+#define LINE_OF_SIGHT_FLIGHT_SHARE 0.15f
+#define LINE_OF_SIGHT_FLIGHT_SLACK_TICKS 2
 /* the per-hit log lines (refused or logged) a window of the host's report
 log may have, at most; the rest are counted in its summary */
 #define LINE_OF_SIGHT_LOG_LINES_PER_WINDOW 5
@@ -112,6 +119,22 @@ struct line_of_sight_bend
 	float slowest_speed;
 };
 
+/* how a projectile flies, as projectiles.c moves it (world units a tick):
+from its initial speed it slows at its deceleration (its speeds squared
+over twice its air damage range's span) to its final speed, starting at
+once or after deceleration_delay_ticks (its timer: its damage range's
+lower bound over its initial speed), for maximum_ticks at most (its range at
+its slowest, twice over for a path that bends, or its timer); none when
+initial_speed is 0 */
+struct line_of_sight_flight
+{
+	float initial_speed;
+	float final_speed;
+	float deceleration;
+	float deceleration_delay_ticks;
+	float maximum_ticks;
+};
+
 /* the per-hit lines logged in the current window (line_of_sight_log_allowed) */
 struct line_of_sight_log_limit
 {
@@ -163,6 +186,19 @@ the projectile flew (flight_ticks), as it was fired before it hit. None of
 it before oldest, the host's oldest tick it keeps the shooter at. */
 void line_of_sight_rewind_window(long stamp, long now, float round_trip, float jitter, float flight_ticks,
 	long oldest, struct line_of_sight_rewind *window);
+
+/* the fewest and most ticks the projectile takes to fly the distance (world
+units): at its speeds as projectiles.c changes them, its slowing started
+as late as its timer has it or at once, its firer's speed (world units a
+tick) carried with it or against it, LINE_OF_SIGHT_FLIGHT_SHARE apart. A
+distance it does not cover within maximum_ticks has that for its most. */
+void line_of_sight_flight_ticks(struct line_of_sight_flight const *flight, float distance, float carried_speed,
+	float maximum_ticks, float *fewest, float *most);
+
+/* whether a shot fired at the tick, its projectile taking from fewest to most
+ticks to the target, landed within the window's core (core_first to last,
+the ticks its hit was at) give or take LINE_OF_SIGHT_FLIGHT_SLACK_TICKS */
+int line_of_sight_flight_lands(long tick, float fewest, float most, struct line_of_sight_rewind const *window);
 
 /* the target's points as seen from the point: center, impact (when it has
 one), and the edges of its sphere (with the tolerance) across the line to

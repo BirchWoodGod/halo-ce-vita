@@ -41,6 +41,7 @@ port/android/host/host_vk_visibility.c                              platform/and
 
 # port/android/native64
 port/android/native64/android64_main.c                              platform/android  android64
+port/android/native64/android64_spv3.c                              modes/spv3        android64
 port/android/native64/android64_vulkan.c                            platform/android  android64
 
 # port/android/vulkan
@@ -50,6 +51,7 @@ port/android/vulkan/glslang/empty.cpp                               platform/and
 port/console/game/bitmap_byte_order.c                               console           console-game
 port/console/game/cache_byte_swap.c                                 console           console-game
 port/console/game/console_perf_log.c                                console           console-game
+port/console/game/map_load_timing.c                                 console           console-game
 port/console/game/tag_byte_swap.c                                   console           console-game
 port/console/game/tag_byte_swap_tables.c                            console           console-game
 
@@ -222,6 +224,7 @@ port/linux/game/lobby_screen.c                                      ui          
 port/linux/game/lua_chimera_api.c                                   lua               port-game
 port/linux/game/lua_chimera_text.c                                  lua               port-game
 port/linux/game/lua_opensauce.c                                     modes/opensauce   port-game
+port/linux/game/lua_sapp.c                                          lua               port-game
 port/linux/game/lua_scripting.c                                     lua               port-game
 port/linux/game/lua_twiddlings.c                                    lua               port-game
 port/linux/game/lua_twiddlings_objects.c                            lua               port-game
@@ -284,8 +287,14 @@ port/linux/game/mcc_ui_teams.c                                      mcc         
 port/linux/game/mcc_workshop.c                                      workshop          port-game
 port/linux/game/medal_hud.c                                         ui                port-game
 port/linux/game/menu_controls.c                                     ui                port-game
+port/linux/game/menu_delta_profile.c                                ui                port-game
+port/linux/game/menu_direct_ip.c                                    ui                port-game
 port/linux/game/menu_functions.c                                    ui                port-game
+port/linux/game/menu_game_setup.c                                   ui                port-game
+port/linux/game/menu_main.c                                         ui                port-game
 port/linux/game/menu_pictures.c                                     ui                port-game
+port/linux/game/menu_profile_edit.c                                     ui                port-game
+port/linux/game/menu_profiles.c                                     ui                port-game
 port/linux/game/menu_quit.c                                         ui                port-game
 port/linux/game/menu_screens.c                                      ui                port-game
 port/linux/game/menu_settings.c                                     ui                port-game
@@ -297,6 +306,10 @@ port/linux/game/modern_lighting_scene.c                             render      
 port/linux/game/mods.c                                              content           port-game
 port/linux/game/mpbots.c                                            modes/mpbots      port-game       pthreads
 port/linux/game/mpbots_lobby.c                                      modes/mpbots      port-game
+port/linux/game/mpbots_roles.c                                      modes/mpbots      port-game
+port/linux/game/mpbots_routes.c                                      modes/mpbots      port-game
+port/linux/game/mpbots_squads.c                                      modes/mpbots      port-game
+port/linux/game/mpbots_vantage.c                                      modes/mpbots      port-game
 port/linux/game/msvc_comdat.c                                       platform/core     port-game
 port/linux/game/muzzle_lighting.c                                   render            port-game
 port/linux/game/needler_lighting.c                                  render            port-game
@@ -339,6 +352,7 @@ port/linux/game/render_enumerate.c                                  render      
 port/linux/game/render_interpolation.c                              render            port-game
 port/linux/game/report_player.c                                     online-core       port-game
 port/linux/game/rocket_lighting.c                                   render            port-game
+port/linux/game/script_rcon.c                                       lua               port-game
 port/linux/game/server_browser.c                                    online-core       port-game
 port/linux/game/spv3_initc.c                                        modes/spv3        port-game
 port/linux/game/spv3_mode.c                                         modes/spv3        port-game
@@ -679,7 +693,7 @@ source/ai/ai_profile.c                                              decomp      
 source/ai/ai_scenario_definitions.c                                 decomp            game
 source/ai/ai_script.c                                               decomp            game
 source/ai/encounters.c                                              decomp            game
-source/ai/path.c                                                    decomp            game
+source/ai/path.c                                                    decomp            game            console-hot-unit
 source/ai/path_obstacle_avoidance.c                                 decomp            game
 source/ai/path_obstacles.c                                          decomp            game
 source/ai/path_smoothing.c                                          decomp            game
@@ -970,7 +984,7 @@ source/networking/network_server_message_handler.c                  decomp      
 source/networking/opence_wire.c                                     decomp            game
 source/networking/opence_wire_game.c                                decomp            game
 source/networking/telnet_console.c                                  decomp            game            variadic-prototypes
-source/objects/damage.c                                             decomp            game
+source/objects/damage.c                                             decomp            game            console-hot-unit
 source/objects/damage_effect_definitions.c                          decomp            game
 source/objects/door_portals.c                                       decomp            game
 source/objects/light_definitions.c                                  decomp            game

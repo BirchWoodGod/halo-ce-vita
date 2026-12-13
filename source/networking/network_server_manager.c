@@ -1548,6 +1548,8 @@ each lobby frame, and undone as hosting ends; said once if this build can't */
 /* (network_server_message_handler.c) */
 unsigned network_game_server_machine_joined_number(struct network_game_server *server,
 	struct network_game_server_client_machine *machine);
+boolean network_game_server_machine_without_delta(struct network_game_server *server,
+	struct network_game_server_client_machine *machine);
 #ifdef HALO_GAME_BROWSER
 boolean dedicated_server_active(void); /* (port/linux/host/dedicated.c) */
 boolean server_matchmaking_pregame(struct network_game *game); /* (port/linux/host/server_matchmaking.c) */
@@ -3665,8 +3667,11 @@ static boolean network_game_server_late_joiner_waiting[MAXIMUM_NETWORK_MACHINE_C
 /* port: ... and for the rest of its players: a machine's first player joins
 the game in progress, and its pregame screen stays up a few seconds more,
 long enough for the players on its other controllers to press A and join
-too (split screen); started at once when all four are in. When its first
-player was added (system_milliseconds, 0 for not yet) */
+too (split screen); started at once when all four are in, and at once for
+a machine that has no other players to wait for: a Custom Edition client's
+or a bot's (virtual), or one that joined a Delta host without Delta
+(OpenCE's: game issue #2067). When its first player was added
+(system_milliseconds, 0 for not yet) */
 long config_integer(const char *name);
 unsigned long config_changes(void);
 
@@ -3728,6 +3733,8 @@ static void network_game_server_start_late_joiner(
 			if (!network_game_server_late_joiner_first_added[slot])
 				network_game_server_late_joiner_first_added[slot] = now ? now : 1;
 			if (wait_milliseconds > 0 &&
+				!network_game_server_client_machine_is_virtual(machine) &&
+				!network_game_server_machine_without_delta(server, machine) &&
 				now - network_game_server_late_joiner_first_added[slot] < (unsigned long)wait_milliseconds &&
 				network_game_server_machine_player_count(server, machine->machine_index) < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
 			{
@@ -4197,7 +4204,7 @@ boolean server_needs_more_teams(
 		whoever is in it: a Custom Edition client can't wait in a lobby (it
 		gives up on its join in about 15 seconds), so the first one into an
 		empty team game was turned away (port/linux/host/server_ce.c) */
-		boolean server_ce_players_present(void);
+		boolean server_ce_players_present(void); SERVER_BOTS(if (server_bots_present()) return FALSE;)
 
 		if (server_ce_players_present())
 			return FALSE;
@@ -4307,7 +4314,7 @@ boolean server_has_enough_machines(
 		/* port: a dedicated server's Custom Edition players are machines of
 		its own making (virtual machines, below): with one there no other
 		machine is needed (port/linux/host/server_ce.c) */
-		boolean server_ce_players_present(void);
+		boolean server_ce_players_present(void); SERVER_BOTS(if (server_bots_present()) minimum_machine_count = 1;)
 
 		if (server_ce_players_present())
 			minimum_machine_count = 1;
@@ -5373,7 +5380,7 @@ void network_game_server_update_countdown(
 						(server_has_enough_machines): with them there, the
 						lobby counts down without another machine, or a game
 						with only them never starts (port/linux/host/server_ce.c) */
-						boolean server_ce_players_present(void);
+						boolean server_ce_players_present(void); SERVER_BOTS(if (server_bots_present()) other_players = TRUE;)
 
 						if (server_ce_players_present())
 							other_players = TRUE;
@@ -6176,7 +6183,13 @@ static boolean network_game_server_handle_client_machines(
 			{
 				short machine_index = client_machine->machine_index;
 
-				network_event("client machine %x timed out", machine_index);
+				/* (port: how long, and in which step: joining, loading or
+				playing, warthog-xbox #210) */
+				network_event("client machine %x timed out: nothing heard for %lu ms (%s)", machine_index,
+					system_milliseconds() - client_machine->last_heard_time,
+					!network_game_server_client_machine_is_joined_to_game(server, client_machine) ? "joining" :
+					TEST_FLAG(client_machine->flags, _network_client_machine_level_loaded_bit) ? "in the game" :
+					"loading or joining the game in progress");
 				if (!network_game_server_drop_client_machine(server, client_machine))
 					network_event("failed to remove client machine %x from game", machine_index);
 			}

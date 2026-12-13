@@ -34,6 +34,9 @@ struct mcc_resource_file {
     char *names;
     struct mcc_resource_item *items;
     uint32_t count,data_bytes;
+    /* port: the package's own file, not one of MCC's shared sets
+     * (mcc_resource_read_from's read by position) */
+    int own;
     char path[128];
 };
 /* port: each type's file, and (a Workshop item's "InheritSharedFiles":
@@ -102,6 +105,7 @@ static int mcc_resource_open(struct mcc_resource_file *file,unsigned type,char c
     file->data_bytes=names;
     qsort(file->items,count,sizeof(*file->items),mcc_resource_compare);
     strcpy(file->path,path);
+    file->own=!mcc_package_shared_resource(path,type);
     return 1;
 failed:
     error(_error_silent,"mcc resources: invalid resource file %s (required by %s)",path,level);
@@ -154,13 +158,28 @@ static int mcc_resource_read_from(struct mcc_resource_file *file,char const *nam
         offset=found->offset;
     } else {
         /* Grouped MCC resources require the original, bounded slice. */
-        if (!group_name) return 0;
-        for (i=0;i<file->count;i++) if (!strcmp(file->names+file->items[i].name,group_name)) {
+        if (group_name) for (i=0;i<file->count;i++) if (!strcmp(file->names+file->items[i].name,group_name)) {
             if (found) return 0;
             found=&file->items[i];
         }
-        if (found && shared && bytes==found->size) offset=found->offset;
-        else if (!found || offset<found->offset || offset-found->offset>found->size ||
+        if (!found) {
+            /* port: neither its name nor its group's in the file: a map
+             * built after a tag was renamed or moved has its data stored
+             * under another tag's name, at the very offset and size it asks
+             * for, and MCC reads by offset ("Bigass Autumn"'s sprint sounds).
+             * The one member that starts exactly there is taken, whole when
+             * checked (a decoder may read less of it, the raw size), in the
+             * package's own file only: a shared set's bytes at that place
+             * are another map's */
+            if (shared || !file->own) return 0;
+            for (i=0;i<file->count;i++) if (file->items[i].offset==offset) {
+                if (found) return 0;
+                found=&file->items[i];
+            }
+            if (!found || (out ? bytes>found->size : bytes!=found->size)) return 0;
+        }
+        else if (shared && bytes==found->size) offset=found->offset;
+        else if (offset<found->offset || offset-found->offset>found->size ||
             bytes>found->size-(offset-found->offset)) return 0;
     }
     return !out || (!fseek(file->stream,(long)offset,SEEK_SET) && fread(out,1,bytes,file->stream)==bytes);

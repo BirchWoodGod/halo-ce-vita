@@ -7877,6 +7877,22 @@ static void unit_ready_desired_weapon(
 	long desired_weapon_index = unit_get_desired_weapon_index(unit_index);
 	long current_weapon_index = unit_get_current_weapon_index(unit_index);
 
+	/* port: a current weapon no longer attached to the unit (a co-op
+	client's, which the host's updates gave to another unit or dropped) is
+	not put away: it was detached from a parent it doesn't have, an assert
+	in a debug build and its new parent's links undone in a release one. The
+	unit holds none, and readies the one it wants */
+	if (current_weapon_index!=NONE)
+	{
+		struct object_datum *current_weapon = object_try_and_get(current_weapon_index);
+
+		if (!current_weapon || current_weapon->object.parent_object_index!=unit_index)
+		{
+			unit->unit.current_weapon_index = NONE;
+			current_weapon_index = NONE;
+		}
+	}
+
 	if (current_weapon_index!=NONE && weapon_put_away(current_weapon_index, immediate))
 	{
 		object_detach(current_weapon_index);
@@ -11848,6 +11864,20 @@ static void unit_throw_grenade_release(
 
 	if (unit->unit.grenade_throw_state==_unit_grenade_throw_in_hand)
 	{
+		/* port: a grenade in the unit's hand that is gone, or no longer
+		attached to it (a checkpoint, a script or a network update left the
+		unit throwing one it doesn't hold: #2607, an MCC Workshop campaign),
+		was detached from a parent it doesn't have, a crash. It is taken as
+		already let go */
+		if (unit->unit.grenade_object_index!=NONE)
+		{
+			struct object_datum *grenade = object_try_and_get(unit->unit.grenade_object_index);
+
+			if (!grenade || grenade->object.parent_object_index!=unit_index)
+			{
+				unit->unit.grenade_object_index = NONE;
+			}
+		}
 		if (unit->unit.grenade_object_index!=NONE)
 		{
 			long grenade_index = unit->unit.grenade_object_index;

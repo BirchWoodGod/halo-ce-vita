@@ -225,6 +225,8 @@ boolean ce_map_check(HANDLE file, char const *map_name, long file_length, long t
 char const *ce_map_refusal_message(void);
 unsigned long ce_map_checked_tags_tail(void);
 long ce_map_header_tag_data_size(long version, long file_length, long tag_data_offset, long tag_data_size);
+long ce_map_header_file_length(long version, long file_length, long tag_data_offset, long tag_data_size,
+	unsigned long file_size);
 boolean ce_map_bsp_reference_checked(void const *reference);
 extern long ce_map_cache_version;
 boolean ce_resources_tags_loaded(void *tag_instances, long tag_count, unsigned long first_free,
@@ -266,6 +268,20 @@ void mcc_vorbis_free(short *samples);
 void mcc_loading_pulse(void);
 void mcc_loading_pulse(void)
 {
+}
+#endif
+
+#if defined(MAP_FUZZ_CE) || defined(MAP_FUZZ_FORGE_AI)
+/* (bitmaps.c asks MCC's texture cache for a bitmap's pixels first,
+mcc_cache.c: nothing is in it here) */
+struct bitmap_data;
+void const *mcc_cache_bitmap_pixels(struct bitmap_data const *bitmap, unsigned long *bytes, int *coverage);
+void const *mcc_cache_bitmap_pixels(struct bitmap_data const *bitmap, unsigned long *bytes, int *coverage)
+{
+	(void)bitmap;
+	(void)bytes;
+	(void)coverage;
+	return NULL;
 }
 #endif
 
@@ -516,6 +532,18 @@ char *csprintf(char *buffer, char *format, ...)
 	vsnprintf(buffer, 256, format, arguments);
 	va_end(arguments);
 	return buffer;
+}
+
+/* (posix_files.c's, which bitmaps.c's color note asks for: weak there, but
+a Mach-O link wants it defined) */
+int posix_code_address_offset(void const *address, char *module, unsigned long module_size,
+	unsigned long long *offset)
+{
+	(void)address;
+	(void)module;
+	(void)module_size;
+	(void)offset;
+	return 0;
 }
 
 void error(short priority, char const *format, ...)
@@ -1582,6 +1610,16 @@ static void fuzz_ce(unsigned char const *data, size_t size)
 	cache_files_windows.c reads it) */
 	if (!header_copy.file_length && size <= 0x7fffffff)
 		header_copy.file_length = (long)size;
+	/* (a length short of where its tag data ends within the file, read as
+	the file's, as cache_files_windows.c reads it) */
+	{
+		long file_length = ce_map_header_file_length(header_copy.version, header_copy.file_length,
+			header_copy.tag_data_offset, header_copy.tag_data_size, (unsigned long)size);
+
+		if (fuzz_verbose && file_length != header_copy.file_length)
+			fprintf(stderr, "map_fuzz: the header's length is short of its tag data's end: read as %ld\n", file_length);
+		header_copy.file_length = file_length;
+	}
 	/* (a HaloMD map's tag data size given as its file's length, read as
 	the rest of the file, as cache_file_header_verify reads it) */
 	{
@@ -1680,6 +1718,35 @@ void platform_log(char const *format, ...)
 boolean forge_ai_tags_wanted(char const *scenario_name)
 {
 	return TRUE;
+}
+
+/* (forge.c's: other maps' objects stay off here, so no catalog is asked) */
+boolean forge_ai_tags_import_allowed(void)
+{
+	return FALSE;
+}
+
+boolean forge_ai_tags_catalog_offers(unsigned long group_tag, char const *path)
+{
+	(void)group_tag;
+	(void)path;
+	return FALSE;
+}
+
+/* (the platform's contiguous memory: the arena's, in the Xbox's address
+space as the game's is; its blocks are aligned to 16) */
+void *platform_contiguous_alloc(unsigned long size, unsigned long alignment, unsigned long physical_address,
+	DWORD protect)
+{
+	(void)physical_address;
+	(void)protect;
+	return alignment <= 16 ? fuzz_arena_allocate(size, FALSE) : NULL;
+}
+
+void platform_contiguous_free(void *address)
+{
+	if (address)
+		fuzz_arena_free(address);
 }
 
 void *cache_files_tag_instances(long *count)

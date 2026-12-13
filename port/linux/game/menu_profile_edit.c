@@ -159,6 +159,7 @@ struct menu_screen_class const menu_name_screen =
 #define COLOR_SHADOW 0x000000B0
 #define COLOR_PROFILE 0xCCCCCCFF
 
+#define COLOR_WIDGETS "pc\\main_menu\\settings_select\\player_setup\\player_profile_edit\\color_edit\\"
 #define COLORS_LIST "pc\\main_menu\\settings_select\\player_setup\\player_profile_edit\\color_edit\\colors_list"
 #define CAPTIONS_LIST "pc\\strings\\common_button_captions"
 
@@ -413,8 +414,16 @@ static void button_render(
 			BUTTON_Y + BUTTON_HEIGHT, 0xFFFFFFFF);
 	}
 	list_string(CAPTIONS_LIST, caption, text, sizeof(text));
-	shadowed_text(UI_FONT_MENU_SMALL, SMALL_SIZE, x + BUTTON_WIDTH / 2.0f, BUTTON_Y + 3.3f, UI_ALIGN_CENTER,
-		menu_color.choice == choice ? COLOR_BUTTON_LIT : COLOR_BUTTON_TEXT, text);
+	/* (as OK's widget draws its caption: white, the menus' white) */
+	{
+		struct menu_widget_look look;
+
+		if (pc_menu_widget_look(COLOR_WIDGETS "color_select_button_ok", &look))
+			menu_widget_text(&look, x, BUTTON_Y, menu_color.choice == choice ? look.focus_color : look.text_color, text);
+		else
+			shadowed_text(UI_FONT_MENU_SMALL, SMALL_SIZE, x + BUTTON_WIDTH / 2.0f, BUTTON_Y + 3.3f, UI_ALIGN_CENTER,
+				menu_color.choice == choice ? COLOR_BUTTON_LIT : COLOR_BUTTON_TEXT, text);
+	}
 }
 
 static void color_render(
@@ -435,11 +444,14 @@ static void color_render(
 		menu_picture_in_widget(row ? "pc\\bitmaps\\sel_list_item_bkd" : "pc\\bitmaps\\sel_list_item_bkd_top", 0, LIST_X,
 			top, LIST_X + ROW_WIDTH, top + ROW_HEIGHT, 0xFFFFFFFF);
 		list_string(COLORS_LIST, color, text, sizeof(text));
-		ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, ROW_TEXT_X + ROW_TEXT_WIDTH / 2.0f, top + ROW_TEXT_Y, UI_ALIGN_CENTER,
+		/* (as the row's text widget, new_select's list_item_text, draws it) */
+		menu_text_at(FALSE, ROW_TEXT_X + ROW_TEXT_WIDTH / 2.0f, top + ROW_TEXT_Y, ROW_TEXT_WIDTH, UI_ALIGN_CENTER,
 			COLOR_TEXT, text);
 		if (color == menu_color.choice)
 		{
 			short arrow;
+
+			menu_screens_focus_plasma(LIST_X, top, LIST_X + ROW_WIDTH, top + ROW_HEIGHT);
 
 			for (arrow = 0; arrow < 3; arrow++)
 			{
@@ -452,7 +464,7 @@ static void color_render(
 	menu_picture_in_widget("pc\\bitmaps\\spinner_list_3_wide_item_background", 0, 428.0f, 77.0f, 590.0f, 403.0f,
 		0xFFFFFFFF);
 	list_string(COLORS_LIST, menu_color.color, text, sizeof(text));
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, NAME_X + NAME_WIDTH / 2.0f, NAME_Y, UI_ALIGN_CENTER, COLOR_TEXT, text);
+	menu_text_at(FALSE, NAME_X + NAME_WIDTH / 2.0f, NAME_Y, NAME_WIDTH, UI_ALIGN_CENTER, COLOR_TEXT, text);
 	menu_picture_in_widget("ui\\shell\\main_menu\\settings_select\\player_setup\\player_profile_edit\\color_edit\\"
 		"player_color_marine_large", menu_color.color, SPARTAN_X, SPARTAN_Y, SPARTAN_X + SPARTAN_WIDTH,
 		SPARTAN_Y + SPARTAN_HEIGHT, 0xFFFFFFFF);
@@ -461,7 +473,15 @@ static void color_render(
 	button_render(_choice_ok, OK_X, 1);
 	button_render(_choice_back, BACK_X, 0);
 	pc_menu_current_profile_name(text, sizeof(text));
-	shadowed_text(UI_FONT_MENU, TEXT_SIZE, PROFILE_X, PROFILE_Y, UI_ALIGN_LEFT, COLOR_PROFILE, text);
+	{
+		struct menu_widget_look look;
+
+		/* (the main menu's current profile name's widget) */
+		if (pc_menu_widget_look("pc\\main_menu\\current_profile_name", &look))
+			menu_widget_text(&look, 0.0f, 0.0f, 0, text);
+		else
+			shadowed_text(UI_FONT_MENU, TEXT_SIZE, PROFILE_X, PROFILE_Y, UI_ALIGN_LEFT, COLOR_PROFILE, text);
+	}
 }
 
 struct menu_screen_class const menu_color_screen =

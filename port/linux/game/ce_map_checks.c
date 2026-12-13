@@ -510,6 +510,14 @@ static boolean ce_scripts_check(
 	{
 		return FALSE;
 	}
+	/* (none at all: the map has no scripts. The game postprocesses the
+	syntax only when it has some (hs.c's hs_initialize) and runs none
+	without it (hs_allocate). Halo PC's tools could strip a scenario's
+	scripts so, and Halo PC's tag schema leaves a map's scripts so when
+	their syntax is damaged (tag_schema_scenario.c, scenario_check_scripts),
+	before the map is checked again as it loads) */
+	if (!syntax_size)
+		return TRUE;
 	if (syntax_size < CE_DATA_ARRAY_HEADER_SIZE)
 		return ce_refuse("its scripts' syntax (%lu bytes) has no header", syntax_size);
 	memcpy(&maximum_count, syntax + CE_DATA_ARRAY_MAXIMUM_COUNT_OFFSET, sizeof(maximum_count));
@@ -1581,6 +1589,28 @@ long ce_map_header_tag_data_size(
 		return file_length - tag_data_offset;
 	}
 	return tag_data_size;
+}
+
+long ce_map_header_file_length(
+	long version,
+	long file_length,
+	long tag_data_offset,
+	long tag_data_size,
+	unsigned long file_size)
+{
+	long size = ce_map_header_tag_data_size(version, file_length, tag_data_offset, tag_data_size);
+
+	/* (a length of the header's own at least, its tag data past that length
+	and within the file: Halo PC's engine never checked a map's length
+	against where its tag data ends, only that it was no more than its
+	largest, and read the tag data from the file, cache_files.c) */
+	if (file_length >= CE_HEADER_SIZE && file_size <= 0x7fffffff && (unsigned long)file_length < file_size &&
+		tag_data_offset >= CE_HEADER_SIZE && size > 0 && (unsigned long)size <= file_size &&
+		tag_data_offset > file_length - size && (unsigned long)tag_data_offset <= file_size - (unsigned long)size)
+	{
+		return (long)file_size;
+	}
+	return file_length;
 }
 
 boolean ce_map_loaded_tags_unchanged(

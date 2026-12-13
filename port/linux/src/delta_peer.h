@@ -165,6 +165,16 @@ enum
 	server_reports.c, take fewer still) */
 	DELTA_PEER_REPORT_RATE = 1,
 	DELTA_PEER_REPORT_BURST = 3,
+	/* the scripts' rcon (server/docs/lua.md, Scripts' rcon), budgets of their
+	own beside the ones above (a script's lines come as fast as it prints
+	them): SCRIPT_COMMAND a host takes from one machine, and a client sends,
+	a second (and at once); SCRIPT_LINE a client takes from its host (the
+	host sends a machine at most DELTA_PEER_SCRIPT_RATE a second, so twice
+	that leaves room for a late datagram) */
+	DELTA_PEER_SCRIPT_RATE = 30,
+	DELTA_PEER_SCRIPT_BURST = 30,
+	DELTA_PEER_SCRIPT_LINE_RATE = 60,
+	DELTA_PEER_SCRIPT_LINE_BURST = 120,
 
 	/* voice (docs/delta/peer.md, Voice), budgets of its own beside the ones
 	above (50 frames a second would take a machine's whole budget): VOICE_UP
@@ -430,6 +440,22 @@ struct delta_peer_report_host
 	the site names it) */
 	int (*report)(void *context, int machine_index, const struct delta_wire_report *report, int *flags,
 		unsigned char *clip_token);
+};
+
+/* the scripts' rcon (server/docs/lua.md, Scripts' rcon): the host's server
+scripts get a machine's command (its session agreed to script_rcon; read and
+checked for its shape, not what it says) */
+struct delta_peer_script_host
+{
+	void *context;
+	void (*command)(void *context, int machine_index, const struct delta_wire_script_command *command);
+};
+
+/* ... and a client's scripts the host's lines for its player */
+struct delta_peer_script_client
+{
+	void *context;
+	void (*line)(void *context, const struct delta_wire_script_line *line);
 };
 
 /* voice: where a game's machines' players are, as the host's game has them
@@ -809,6 +835,9 @@ struct delta_peer
 	int roster_dirty;
 	delta_u32 roster_time;
 	int roster_sent;
+	/* the machines of the game that are the host's computer players
+	(delta_peer_set_bot_machines) */
+	unsigned char bot_machines[DELTA_PEER_MAXIMUM_MACHINES];
 	/* the game's map (delta_peer_set_map), and a number raised each time it
 	changes (0: none set) */
 	struct delta_wire_map map;
@@ -925,6 +954,14 @@ struct delta_peer
 	/* reports: the host's (NULL: none, not offered); the client's last
 	REPORT's sequence, and the results heard (how many, the last) */
 	const struct delta_peer_report_host *report_host;
+	/* the scripts' rcon: the host's and the client's (NULL: none, and
+	script_rcon not offered), each machine's SCRIPT_COMMAND budget (the
+	host's), and the client's budgets for SCRIPT_LINE and its own commands */
+	const struct delta_peer_script_host *script_host;
+	const struct delta_peer_script_client *script_client;
+	struct delta_rate script_rates[DELTA_PEER_MAXIMUM_MACHINES];
+	struct delta_rate client_script_line_rate;
+	struct delta_rate client_script_command_rate;
 	delta_u32 report_sequence;
 	delta_u32 report_results;
 	struct delta_wire_report_result report_result;
@@ -1089,6 +1126,16 @@ int delta_peer_machine_legacy_version(const struct delta_peer *peer, int machine
 /* ... and the platform its HELLO's key names: 0 (unknown) for one without a
 session */
 int delta_peer_machine_platform(const struct delta_peer *peer, int machine_index);
+/* the host's: which machines of its game are its own computer players (the
+multiplayer bots, port/linux/game/mpbots.c: a machine with no connection,
+one player each), bots[machine_index] not 0 for each (NULL: none). Each
+client that agreed to platform is told in its roster (DELTA_ROSTER_BOT);
+others hear nothing of them. Called each frame, before delta_peer_host_frame */
+void delta_peer_set_bot_machines(struct delta_peer *peer, const unsigned char *bots);
+/* whether a machine of the game is a computer player's: the host's as it
+set them, a client's as its host's roster said (12 seconds after the roster
+last named it, no longer) */
+int delta_peer_machine_is_bot(const struct delta_peer *peer, delta_u32 now, int machine_index);
 
 /* ---------- moderation (docs/delta/peer.md, Moderation)
 
@@ -1242,6 +1289,30 @@ void delta_peer_set_match_host(struct delta_peer *peer, int on);
 its serial (raised each time it changes): 1, or 0 for none */
 int delta_peer_machine_match_ticket(const struct delta_peer *peer, int machine_index, unsigned char *ticket,
 	unsigned int *serial);
+
+/* ---------- the scripts' rcon (server/docs/lua.md, Scripts' rcon)
+
+The host's server scripts send a machine's player a line (SCRIPT_LINE),
+and a client's scripts send the host a command (SCRIPT_COMMAND), each only
+where both agreed to script_rcon. Each side keeps to its budget; what is
+past it is dropped (the game's side paces its lines to stay under it). */
+
+/* (host) its scripts (NULL: none; script_rcon is then not offered to
+clients that say HELLO from now) */
+void delta_peer_set_script_host(struct delta_peer *peer, const struct delta_peer_script_host *host);
+/* (host) whether a machine's session agreed to script_rcon */
+int delta_peer_script_capable(const struct delta_peer *peer, int machine_index);
+/* (host) a line to a machine: 1 if it went */
+int delta_peer_send_script_line(struct delta_peer *peer, int machine_index, const struct delta_wire_script_line *line);
+/* (client) where its host's lines go (NULL: none; script_rcon is then not
+offered in the HELLOs from now) */
+void delta_peer_set_script_client(struct delta_peer *peer, const struct delta_peer_script_client *client);
+/* (client) whether the host agreed to script_rcon */
+int delta_peer_client_script_ready(const struct delta_peer *peer);
+/* (client) a command to the host: 1 if it went (0: not agreed, refused by
+the writer, or past the budget) */
+int delta_peer_client_script_command(struct delta_peer *peer, delta_u32 now,
+	const struct delta_wire_script_command *command);
 
 /* ---------- reports (docs/delta/peer.md, Reports)
 
@@ -1497,6 +1568,11 @@ int delta_peer_game_machine_lacks(int machine_index, int capability);
 /* ... and the game modes its HELLO said it plays (delta_peer_machine_modes;
 0 while this host has no Delta, or the machine no session) */
 unsigned delta_peer_game_machine_modes(int machine_index);
+/* whether a machine of the game is a computer player's (the multiplayer
+bots): this machine's own, or, on a client, as its host's roster says (only
+to a client that agreed to platform: DELTA_ROSTER_BOT). 0 for any other, and
+in a game of a host that says nothing of them (an older build, OpenCE's) */
+int delta_peer_game_machine_is_bot(int machine_index);
 /* whether a player's machine agreed to a capability with the host, as this
 machine knows it (its own, the host's, the roster's); none for a player
 without one */
@@ -1561,6 +1637,15 @@ reporter would attach one, and the results heard (a clip goes with the
 token the host sent back) */
 void delta_peer_game_set_report_host(const struct delta_peer_report_host *host);
 int delta_peer_game_report_ready(void);
+/* the scripts' rcon (port/linux/game/script_rcon.c): the host's scripts
+(NULL: none), the machines that agreed to it and a line to one; the
+client's scripts, whether its host agreed, and a command to it */
+void delta_peer_game_set_script_host(const struct delta_peer_script_host *host);
+int delta_peer_game_script_capable(int machine_index);
+int delta_peer_game_send_script_line(int machine_index, const struct delta_wire_script_line *line);
+void delta_peer_game_set_script_client(const struct delta_peer_script_client *client);
+int delta_peer_game_script_ready(void);
+int delta_peer_game_script_command(const struct delta_wire_script_command *command);
 /* the lobby's READY (port/linux/game/lobby_screen.c): the host's lobby
 (NULL: none, lobby_ready not offered) and its state for the clients; the
 client's word for its player, and the host's state as last heard (its

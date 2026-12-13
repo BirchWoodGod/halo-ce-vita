@@ -257,6 +257,16 @@ enum delta_capability
 	lets in only machines with a good ticket for its match. A host offers
 	it only in matchmaking mode */
 	_delta_capability_match_ticket = 29,
+	/* the scripts' rcon (server/docs/lua.md, Scripts' rcon): a server's Lua
+	scripts (SAPP's API) and its players' Chimera scripts talk as they do on
+	Custom Edition, over rcon. The host sends a script's line for a player
+	(SAPP's rprint) to that player's machine (SCRIPT_LINE), where its
+	scripts' "rcon message" callback reads it; a client sends its scripts'
+	rcon command (SCRIPT_COMMAND), which the host's scripts get as
+	EVENT_COMMAND. A dedicated server with Lua offers it, and so does a
+	player's game with Lua; a machine without it gets the line as the
+	server's chat line, as before */
+	_delta_capability_script_rcon = 30,
 
 	NUMBER_OF_DELTA_CAPABILITIES
 };

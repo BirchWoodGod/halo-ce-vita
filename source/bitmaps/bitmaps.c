@@ -1507,6 +1507,55 @@ static boolean bitmap_format_type_valid_depth(
 	return depth>0 && depth<=MAXIMUM_BITMAP_DEPTH && (depth==1 || type==_bitmap_type_3d);
 }
 
+#ifndef HALO_XBOX_CONSOLE
+/* (posix_files.c's and win32_files.c's: the desktop, Android and server
+builds) a code address's module and its offset in it */
+extern int posix_code_address_offset(void const *address, char *module, unsigned long module_size,
+	unsigned long long *offset) __attribute__((weak));
+#endif
+
+/* port: (bitmaps_inlines.h) a color past 0 to 1 or not a number handed to
+real_argb_color_to_pixel32, said once a run: its four values, the code that
+drew it (this function's caller, where the inline was drawn into) and that
+code's caller, each as an offset in its module, which the build's symbols
+name (#2618, #1380). On the original Xbox, the values only */
+void real_argb_color_out_of_range(
+	real_argb_color const *color,
+	void const *caller)
+{
+	static boolean said;
+
+	if (said)
+		return;
+	said = TRUE;
+#ifndef HALO_XBOX_CONSOLE
+	{
+		void const *site = __builtin_return_address(0);
+		char site_module[64] = "?";
+		char caller_module[64] = "?";
+		unsigned long long site_offset = 0;
+		unsigned long long caller_offset = 0;
+
+		if (posix_code_address_offset)
+		{
+			if (!posix_code_address_offset(site, site_module, sizeof(site_module), &site_offset))
+				site_offset = 0;
+			if (!caller || !posix_code_address_offset(caller, caller_module, sizeof(caller_module), &caller_offset))
+				caller_offset = 0;
+		}
+		error(_error_silent,
+			"a color past 0 to 1 (alpha %f, red %f, green %f, blue %f), drawn at %s+0x%lx, called from %s+0x%lx",
+			(double)color->alpha, (double)color->red, (double)color->green, (double)color->blue, site_module,
+			(unsigned long)site_offset, caller_module, (unsigned long)caller_offset);
+	}
+#else
+	/* (the values only: the Xbox build has no module lookup) */
+	(void)caller;
+	error(_error_silent, "a color past 0 to 1 (alpha %f, red %f, green %f, blue %f)", (double)color->alpha,
+		(double)color->red, (double)color->green, (double)color->blue);
+#endif
+}
+
 /* port: (bitmaps_inlines.h) an alpha past 0 to 1, clamped; the first said */
 real real_alpha_out_of_range(
 	real alpha)

@@ -1,5 +1,5 @@
 # linux-ark_cc: $linux_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1433 units, 23 sets of flags (tools/compile_flags.py)
+# 1445 units, 23 sets of flags (tools/compile_flags.py)
 
 flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double -fcommon -fno-pic -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -freg-struct-return -fno-omit-frame-pointer -ffp-contract=off -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -march=x86-64 --sysroot=build/linux/third_party/sysroot -isystem build/linux/third_party/SDL3/include -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_ARK -DHALO_BINK_FFMPEG -Ibuild/linux/ffmpeg/src -Ibuild/linux/ffmpeg/build -DHALO_CLIPS_VAAPI -Ibuild/linux/ffmpeg/va/include -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu11 -DZSTD_DISABLE_ASM=1 -DZSTD_LEGACY_SUPPORT=0 -DZSTD_TRACE=0 -DDEBUGLEVEL=0 -w
   port/third_party/zstd/lib/common/debug.c -> build/linux/obj/port/third_party/zstd/lib/common/debug.o
@@ -470,6 +470,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/lua_chimera_api.c -> build/linux/obj/port/linux/game/lua_chimera_api.o
   port/linux/game/lua_chimera_text.c -> build/linux/obj/port/linux/game/lua_chimera_text.o
   port/linux/game/lua_opensauce.c -> build/linux/obj/port/linux/game/lua_opensauce.o
+  port/linux/game/lua_sapp.c -> build/linux/obj/port/linux/game/lua_sapp.o
   port/linux/game/lua_scripting.c -> build/linux/obj/port/linux/game/lua_scripting.o
   port/linux/game/lua_twiddlings.c -> build/linux/obj/port/linux/game/lua_twiddlings.o
   port/linux/game/lua_twiddlings_objects.c -> build/linux/obj/port/linux/game/lua_twiddlings_objects.o
@@ -532,8 +533,14 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/mcc_workshop.c -> build/linux/obj/port/linux/game/mcc_workshop.o
   port/linux/game/medal_hud.c -> build/linux/obj/port/linux/game/medal_hud.o
   port/linux/game/menu_controls.c -> build/linux/obj/port/linux/game/menu_controls.o
+  port/linux/game/menu_delta_profile.c -> build/linux/obj/port/linux/game/menu_delta_profile.o
+  port/linux/game/menu_direct_ip.c -> build/linux/obj/port/linux/game/menu_direct_ip.o
   port/linux/game/menu_functions.c -> build/linux/obj/port/linux/game/menu_functions.o
+  port/linux/game/menu_game_setup.c -> build/linux/obj/port/linux/game/menu_game_setup.o
+  port/linux/game/menu_main.c -> build/linux/obj/port/linux/game/menu_main.o
   port/linux/game/menu_pictures.c -> build/linux/obj/port/linux/game/menu_pictures.o
+  port/linux/game/menu_profile_edit.c -> build/linux/obj/port/linux/game/menu_profile_edit.o
+  port/linux/game/menu_profiles.c -> build/linux/obj/port/linux/game/menu_profiles.o
   port/linux/game/menu_quit.c -> build/linux/obj/port/linux/game/menu_quit.o
   port/linux/game/menu_screens.c -> build/linux/obj/port/linux/game/menu_screens.o
   port/linux/game/menu_settings.c -> build/linux/obj/port/linux/game/menu_settings.o
@@ -545,6 +552,10 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/mods.c -> build/linux/obj/port/linux/game/mods.o
   port/linux/game/mpbots.c -> build/linux/obj/port/linux/game/mpbots.o
   port/linux/game/mpbots_lobby.c -> build/linux/obj/port/linux/game/mpbots_lobby.o
+  port/linux/game/mpbots_roles.c -> build/linux/obj/port/linux/game/mpbots_roles.o
+  port/linux/game/mpbots_routes.c -> build/linux/obj/port/linux/game/mpbots_routes.o
+  port/linux/game/mpbots_squads.c -> build/linux/obj/port/linux/game/mpbots_squads.o
+  port/linux/game/mpbots_vantage.c -> build/linux/obj/port/linux/game/mpbots_vantage.o
   port/linux/game/msvc_comdat.c -> build/linux/obj/port/linux/game/msvc_comdat.o
   port/linux/game/muzzle_lighting.c -> build/linux/obj/port/linux/game/muzzle_lighting.o
   port/linux/game/needler_lighting.c -> build/linux/obj/port/linux/game/needler_lighting.o
@@ -586,6 +597,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/render_interpolation.c -> build/linux/obj/port/linux/game/render_interpolation.o
   port/linux/game/report_player.c -> build/linux/obj/port/linux/game/report_player.o
   port/linux/game/rocket_lighting.c -> build/linux/obj/port/linux/game/rocket_lighting.o
+  port/linux/game/script_rcon.c -> build/linux/obj/port/linux/game/script_rcon.o
   port/linux/game/server_browser.c -> build/linux/obj/port/linux/game/server_browser.o
   port/linux/game/spv3_initc.c -> build/linux/obj/port/linux/game/spv3_initc.o
   port/linux/game/spv3_mode.c -> build/linux/obj/port/linux/game/spv3_mode.o

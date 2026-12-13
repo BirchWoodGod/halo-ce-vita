@@ -69,6 +69,11 @@ this before any of them is read) */
 
 #include "halo_port_features.h"
 
+/* ---------- a dedicated server's bots, a module of their own: the shared
+code's hooks for them, nothing without the module (server_bots_hooks.h) */
+
+#include "server_bots_hooks.h"
+
 /* ---------- struct network_game layout
 
 The game settings record (struct network_game) is declared separately in

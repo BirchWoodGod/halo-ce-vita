@@ -55,6 +55,7 @@ symbols in this file:
 #include "cseries.h"
 #include "cseries/errors.h"
 #include "cinematics.h"
+#include "map_kind.h" /* port: port/linux/include/map_kind.h */
 #include "ai/ai.h"
 #include "bitmaps/bitmaps.h"
 #include "bitmaps/bitmap_group.h"
@@ -161,10 +162,50 @@ void cinematic_initialize_for_new_map(
 	return;
 }
 
+/* port: whether the checkpoint a skip goes back to exists. A skip reverts to
+the checkpoint cinematic_skip_start's script takes; any game_save during the
+cutscene replaced it (a level's "save whenever safe" loop, a50's and b40's
+general_save, c20's, d20's and d40's), and a skip then came back past the
+script's game_reverted test, partway into the cutscene, and the rest of it
+played again (OpenCE #684: Mercury Rising's intro). Once that checkpoint
+exists, other saves are held until the cutscene ends (main_save_map_private).
+Not kept in the game state: a revert or a load while the cutscene can be
+skipped is its checkpoint coming back */
+static boolean cinematic_skip_checkpoint_taken = FALSE;
+
 void cinematic_skip_start(
 	void)
 {
 	cinematic_globals->can_be_skipped = TRUE;
+	/* port: (the next cutscene's own checkpoint is never held) */
+	cinematic_skip_checkpoint_taken = FALSE;
+
+	return;
+}
+
+/* port: whether the save asked for is held: in a skippable cutscene whose
+checkpoint exists. Xbox content keeps the retail game's saves (keep-it-halo),
+but in network co-op, which the Xbox never had */
+boolean cinematic_port_skip_holds_saves(
+	void)
+{
+	return cinematic_globals && cinematic_globals->can_be_skipped && cinematic_skip_checkpoint_taken &&
+		(!map_kind_is(MAP_KIND_XBOX) || network_coop_active());
+}
+
+void cinematic_port_skip_note_saved(
+	void)
+{
+	if (cinematic_globals && cinematic_globals->can_be_skipped)
+		cinematic_skip_checkpoint_taken = TRUE;
+
+	return;
+}
+
+void cinematic_port_skip_note_loaded(
+	void)
+{
+	cinematic_skip_checkpoint_taken = cinematic_globals && cinematic_globals->can_be_skipped;
 
 	return;
 }

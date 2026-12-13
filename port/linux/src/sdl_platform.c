@@ -542,7 +542,13 @@ static void data_check_maps(void)
 }
 #endif
 
-#if !defined(_WIN32) && !defined(HALO_ANDROID)
+/* (Android's native 64-bit build too: posix_crash.c chains with its Java
+runtime's handlers. Not the 32-bit guest build's) */
+#if !defined(_WIN32) && (!defined(HALO_ANDROID) || defined(HALO_64BIT))
+#define PLATFORM_CRASH_REPORTS 1
+#endif
+
+#ifdef PLATFORM_CRASH_REPORTS
 /* crash reports (posix_crash.c; Windows's are win32_crash.c's): the handler
 for this run's crashes, then the reports earlier ones left, sent, deleted or
 asked about as crash_reports.upload says */
@@ -856,6 +862,9 @@ BOOL platform_sdl_initialize(void)
 	/* (the desktop's are moved from data_check_maps) */
 	new_defaults_offer(platform_run_is_quiet());
 	old_map_folders_offer(TRUE);
+#ifdef PLATFORM_CRASH_REPORTS
+	crash_reports_start();
+#endif
 #endif
 	/* (the legacy table: a newer one fetched meanwhile) */
 	delta_legacy_start();
@@ -2203,8 +2212,15 @@ static int platform_interval_wanted = -1;
 
 /* the display's refresh rate, 0 where it is not known; read again after a
 display event (platform_refresh_rate_forget) or once a second, since under
-gamescope it is known only after the window is shown */
-#ifndef HALO_ANDROID
+gamescope it is known only after the window is shown. Android's native
+build's SDL knows it too (the 32-bit guest's doesn't); a phone's can change
+as it plays (an LTPO display's mode, the battery saver), which the second's
+reading follows */
+#if !defined(HALO_ANDROID) || defined(HALO_64BIT)
+#define PLATFORM_REFRESH_RATE_KNOWN 1
+#endif
+
+#ifdef PLATFORM_REFRESH_RATE_KNOWN
 static float platform_refresh_rate_value;
 static Uint64 platform_refresh_rate_read_at;
 static BOOL platform_refresh_rate_known;
@@ -2217,15 +2233,22 @@ static void platform_refresh_rate_forget(void)
 
 static float platform_refresh_rate(void)
 {
-#ifndef HALO_ANDROID
+#ifdef PLATFORM_REFRESH_RATE_KNOWN
 	Uint64 now = SDL_GetTicks();
 
 	if (!platform_refresh_rate_known || now - platform_refresh_rate_read_at >= 1000)
 	{
 		SDL_DisplayID display = platform_window ? SDL_GetDisplayForWindow(platform_window) : 0;
 		const SDL_DisplayMode *mode = display ? SDL_GetCurrentDisplayMode(display) : NULL;
+		float rate = mode && mode->refresh_rate > 0.0f ? mode->refresh_rate : 0.0f;
 
-		platform_refresh_rate_value = mode && mode->refresh_rate > 0.0f ? mode->refresh_rate : 0.0f;
+#ifdef HALO_ANDROID
+		/* (a phone's changes: said as they come, for a report of frames
+		held wrong) */
+		if (rate != platform_refresh_rate_value || !platform_refresh_rate_known)
+			platform_log("display: refresh rate %.2f Hz", (double)rate);
+#endif
+		platform_refresh_rate_value = rate;
 		platform_refresh_rate_read_at = now;
 		platform_refresh_rate_known = TRUE;
 	}
@@ -2238,7 +2261,8 @@ static float platform_refresh_rate(void)
 /* with V-Sync on, the rate display.max_fps holds the frames to: a limit
 under the display's refresh rate (60 at 120 Hz, #1675), 0 for the display's
 own (AUTO, NONE, or a limit at or over the refresh rate). The Android
-guest's SDL knows no refresh rate: 60, as AUTO takes it */
+guest's SDL knows no refresh rate (nor does a phone that doesn't say): 60,
+as AUTO takes it */
 static float platform_vsync_held_rate(long maximum)
 {
 	float refresh = platform_refresh_rate();
@@ -2399,7 +2423,11 @@ static int platform_swap_interval(int vsync, long maximum)
 		float held = platform_vsync_held_rate(maximum);
 		const char *video = SDL_GetCurrentVideoDriver();
 
-		if (held > 0.0f && !platform_present_adaptive() && !(video && !strcmp(video, "wayland")))
+		/* (nor on Android: a phone's display can drop from 120 Hz to 60
+		as it plays, and 2 refreshes a frame would then be 30 frames a
+		second; the clock holds 60 at any rate) */
+		if (held > 0.0f && !platform_present_adaptive() && !(video && !strcmp(video, "wayland")) &&
+			!(video && !strcmp(video, "android")))
 		{
 			float refresh = platform_refresh_rate();
 			int whole;
@@ -4037,7 +4065,7 @@ void platform_pump_events(void)
 	gamepad_pumps++;
 	while (SDL_PollEvent(&event))
 	{
-#ifndef HALO_ANDROID
+#ifdef PLATFORM_REFRESH_RATE_KNOWN
 		/* (the refresh rate read again: frame_interval_ns) */
 		if (event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED ||
 			event.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED ||

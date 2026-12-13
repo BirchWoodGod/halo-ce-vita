@@ -391,6 +391,12 @@ cutscene ends and a teammate has been free on foot a few seconds (not
 riding a vehicle, nor held by the scripts). */
 boolean players_coop_waiting_to_start(
 	long player_index);
+/* port: a server script's powerup_interact (port/linux/game/lua_sapp.c):
+the powerup equipment given to the player as if picked up; FALSE when it
+isn't a powerup or did nothing */
+boolean player_take_powerup(
+	long player_index,
+	long equipment_index);
 /* port: the co-op host's bringto command: everyone comes to the host */
 boolean players_coop_bring_to_host(
 	void);

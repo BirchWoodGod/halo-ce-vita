@@ -188,7 +188,7 @@ static const char *const guide_key_choices[] = { "F3", "F4", "F5", "F6", "F7", "
 #endif
 #if HALO_MPBOTS
 /* the multiplayer bots' (port/linux/game/mpbots.c): a split screen game's
-count */
+count, and a hosted game's */
 static const char *const mpbots_count_choices[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
 	"13", "14", "15", NULL };
 static const char *const mpbots_count_names[] = { "OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
@@ -248,8 +248,14 @@ static const char *const resolution_limit_choices[] = { "480", "720", "900", "10
 static const char *const resolution_limit_names[] = { "480 (XBOX)", "720", "900", "1080", "NATIVE", NULL };
 /* (display.max_fps: 30 the Xbox's own frames, the others smooth, 0 the
 display's refresh rate, -1 no limit: port_config.c's config_interpolation) */
+#ifdef HALO_CONSOLE
+/* (a console's: the Xbox's or the TV's, as its page of widgets has them) */
+static const char *const max_fps_choices[] = { "30", "0", NULL };
+static const char *const max_fps_names[] = { "30 (XBOX)", "DISPLAY", NULL };
+#else
 static const char *const max_fps_choices[] = { "30", "60", "120", "144", "0", "-1", NULL };
 static const char *const max_fps_names[] = { "30 (XBOX)", "60", "120", "144", "DISPLAY", "UNLIMITED", NULL };
+#endif
 static const char *const field_of_view_choices[] = { "60", "65", "70", "75", "80", "85", "90", "95", "100", "105",
 	"110", "120", NULL };
 static const char *const field_of_view_names[] = { "60", "65", "70 (XBOX)", "75", "80", "85", "90", "95", "100", "105",
@@ -284,6 +290,10 @@ static const char *const volume_names[] = { "0", "1", "2", "3", "4", "5", "6", "
 static const char *const join_clipboard_choices[] = { "ask", "always", "never", NULL };
 static const char *const chat_show_choices[] = { "all", "team", "off", NULL };
 static const char *const chat_filter_choices[] = { "mask", "hide", "show", NULL };
+#ifdef HALO_ANDROID
+static const char *const touch_controls_choices[] = { "on", "off", "auto", NULL };
+static const char *const touch_controls_names[] = { "ON", "OFF", "AUTO", NULL };
+#endif
 static const char *const show_hide_choices[] = { "true", "false", NULL };
 static const char *const show_hide_names[] = { "SHOW", "HIDE", NULL };
 
@@ -340,6 +350,11 @@ static const struct settings_row settings_rows[] =
 	{ _in_display | _in_guide, "MENU BUTTONS", "input.button_look", _kind_choices, button_look_choices, NULL, 0, 0 },
 	{ _in_display | _in_guide, "HUD BUTTONS", "input.hud_buttons", _kind_choices, hud_buttons_choices, NULL, 0, 0 },
 #endif
+#ifdef HALO_ANDROID
+	/* (Auto hides them while a controller is used) */
+	{ _in_display | _in_guide, "TOUCH CONTROLS", "input.touch_controls", _kind_choices, touch_controls_choices,
+	  touch_controls_names, 0, 0 },
+#endif
 	{ _in_display | _in_guide, "SCOREBOARD ICONS", "display.scoreboard_icons", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PING METER", "display.ping_meter", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PRESET", "display.preset", _kind_preset, preset_choices, NULL, 0, 0 },
@@ -395,8 +410,9 @@ static const struct settings_row settings_rows[] =
 	{ _in_network, "DELTA STATS", "network.report_events", _kind_toggle, NULL, NULL, 0, 0 },
 #if HALO_MPBOTS
 	/* (the multiplayer bots: mpbots.c, mpbots_lobby.c) */
-	{ _in_network | _in_guide, "SPLIT SCREEN BOTS", "mpbots.count", _kind_choices, mpbots_count_choices, mpbots_count_names,
+	{ _in_network | _in_guide, "BOTS", "mpbots.count", _kind_choices, mpbots_count_choices, mpbots_count_names,
 	  0, 0 },
+	{ _in_network | _in_guide, "BOTS IN PUBLIC GAMES", "mpbots.public", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_network | _in_guide, "BOT SKILL", "mpbots.skill", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_network | _in_guide, "BOT TEAMS", "mpbots.teams", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_network | _in_guide, "BOT VEHICLES", "mpbots.vehicles", _kind_toggle, NULL, NULL, 0, 0 },
@@ -831,27 +847,72 @@ static int row_shown(int row)
 	return 1;
 }
 
-const struct settings_row *settings_row_at(int group, int index)
+/* the rows shown now, and each group's in order: worked out again when what
+row_shown reads may have changed (a setting written, config.toml changed,
+the Steam link's action or WORKSHOP offered). row_shown looks up settings,
+and the Guide's SETTINGS asks for its rows by their place hundreds of times
+a frame (#2749: a fifth of a second a frame) */
+static struct
 {
-	int row;
+	int made;
+	unsigned long changes;
+	int workshop_offered, steam_link;
+	unsigned char shown[NUMBER_OF_SETTINGS_ROWS];
+	short counts[NUMBER_OF_SETTINGS_GROUPS];
+	short rows[NUMBER_OF_SETTINGS_GROUPS][NUMBER_OF_SETTINGS_ROWS];
+} shown_rows;
 
+static void shown_rows_check(void)
+{
+	unsigned long changes = config_changes();
+	int steam_link = steam_link_action != NULL, row, group;
+
+	if (shown_rows.made && shown_rows.changes == changes && shown_rows.workshop_offered == workshop_offered &&
+		shown_rows.steam_link == steam_link)
+	{
+		return;
+	}
+	shown_rows.made = 1;
+	shown_rows.changes = changes;
+	shown_rows.workshop_offered = workshop_offered;
+	shown_rows.steam_link = steam_link;
+	for (group = 0; group < NUMBER_OF_SETTINGS_GROUPS; group++)
+		shown_rows.counts[group] = 0;
 	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
 	{
-		if (!(settings_rows[row].groups & (1u << group)) || !row_shown(row))
-			continue;
-		if (!index--)
-			return &settings_rows[row];
+		shown_rows.shown[row] = (unsigned char)row_shown(row);
+		for (group = 0; shown_rows.shown[row] && group < NUMBER_OF_SETTINGS_GROUPS; group++)
+		{
+			if (settings_rows[row].groups & (1u << group))
+				shown_rows.rows[group][shown_rows.counts[group]++] = (short)row;
+		}
 	}
-	return NULL;
+}
+
+const struct settings_row *settings_row_at(int group, int index)
+{
+	if (group < 0 || group >= NUMBER_OF_SETTINGS_GROUPS || index < 0)
+		return NULL;
+	shown_rows_check();
+	return index < shown_rows.counts[group] ? &settings_rows[shown_rows.rows[group][index]] : NULL;
+}
+
+int settings_row_count(int group)
+{
+	if (group < 0 || group >= NUMBER_OF_SETTINGS_GROUPS)
+		return 0;
+	shown_rows_check();
+	return shown_rows.counts[group];
 }
 
 const struct settings_row *settings_row_for_key(const char *key)
 {
 	int row;
 
+	shown_rows_check();
 	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
 	{
-		if (!strcmp(settings_rows[row].key, key) && row_shown(row))
+		if (shown_rows.shown[row] && !strcmp(settings_rows[row].key, key))
 			return &settings_rows[row];
 	}
 	return NULL;
@@ -861,7 +922,11 @@ const struct settings_row *settings_row_for_key(const char *key)
 
 static const char *const page_names[NUMBER_OF_SETTINGS_PAGES] =
 {
-	"DISPLAY", "SOUND", "GAME", "MODS", "GUIDE", "ABOUT",
+	"DISPLAY", "SOUND", "GAME", "MODS", "GUIDE",
+#ifdef SETTINGS_ALL_IN_GUIDE
+	"ALL",
+#endif
+	"ABOUT",
 };
 
 static const char *const display_lines[] =
@@ -891,7 +956,7 @@ static const char *const game_lines[] =
 	"game.mcc_campaigns",
 #if HALO_MPBOTS
 	/* (the multiplayer bots: mpbots.c) */
-	"#BOTS", "mpbots.count", "mpbots.skill", "mpbots.teams", "mpbots.vehicles", "mpbots.routes",
+	"#BOTS", "mpbots.count", "mpbots.public", "mpbots.skill", "mpbots.teams", "mpbots.vehicles", "mpbots.routes",
 #endif
 	NULL
 };
@@ -918,9 +983,17 @@ static const char *const about_lines[] =
 	"#LOGS", "@logs0", "@logs1",
 	NULL
 };
+#ifdef SETTINGS_ALL_IN_GUIDE
+/* (ALL's rows are the Guide's own: settings_all_*) */
+static const char *const all_lines[] = { NULL };
+#endif
 static const char *const *const page_lines[NUMBER_OF_SETTINGS_PAGES] =
 {
-	display_lines, sound_lines, game_lines, mods_lines, guide_lines, about_lines,
+	display_lines, sound_lines, game_lines, mods_lines, guide_lines,
+#ifdef SETTINGS_ALL_IN_GUIDE
+	all_lines,
+#endif
+	about_lines,
 };
 
 const char *const *settings_page_names(void)
@@ -1433,7 +1506,9 @@ static const struct
 	{ "discord.show_join",
 	  "Let Discord friends join your public game." },
 	{ "mpbots.count",
-	  "Computer players who join your split screen games." },
+	  "Computer players who join your split screen and system link games." },
+	{ "mpbots.public",
+	  "Bots in the public internet games you host too." },
 	{ "mpbots.skill",
 	  "How well the bots play, as the campaign's difficulty." },
 	{ "mpbots.teams",
@@ -1442,6 +1517,17 @@ static const struct
 	  "Let the bots drive and ride vehicles and man turrets." },
 	{ "mpbots.routes",
 	  "Direct takes the shortest way. Lanes flanks down the sides." },
+	/* (the setup screen's tabs' own, which the Guide's ALL shows too) */
+	{ "audio.buffer_frames",
+	  "Raise it if the sound cuts out. Lower it for less delay." },
+	{ "audio.resampling",
+	  "How sounds are brought to 48 kHz. Xbox is the Xbox's." },
+	{ "network.protocol",
+	  "Auto uses Delta where it can, and OpenCE otherwise." },
+	{ "network.list_hosted_games",
+	  "List your public games without a password on the game list." },
+	{ "network.direct_ip_host",
+	  "Games you host answer searches from internet addresses." },
 };
 
 const char *settings_row_help(const struct settings_row *row)
@@ -1645,7 +1731,8 @@ const struct settings_row *settings_row_for_key_any_mode(const char *key)
 	{
 		if (strcmp(settings_rows[row].key, key))
 			continue;
-		if (row_shown(row) || ((settings_rows[row].kind == _kind_window_sizes ||
+		shown_rows_check();
+		if (shown_rows.shown[row] || ((settings_rows[row].kind == _kind_window_sizes ||
 			settings_rows[row].kind == _kind_resolutions || settings_key_hdr_level(key)) &&
 			config_setting_kind(key) >= 0))
 		{
@@ -1666,7 +1753,7 @@ each with why (all_left_out, and all_reason's rules), so that a setting of
 the table is in one place of the setup screen, or named as kept out:
 tools/test_port_config.py's test_rows_all checks it, build by build */
 
-#if defined(HALO_LAUNCHER) || defined(SETTINGS_ROWS_TEST)
+#if defined(HALO_LAUNCHER) || defined(SETTINGS_ROWS_TEST) || defined(SETTINGS_ALL_IN_GUIDE)
 
 static const struct
 {
@@ -1740,6 +1827,12 @@ static const struct
 	  NULL, NULL, NULL },
 	{ "display.mcc_texture_prepare_mb", "MCC PRELOAD", "OpenGL: send an MCC map's big textures while it loads.",
 	  "0|64|128|256|512", "0=OFF", " MB" },
+	/* (Android's: the picture's width at 480 lines, d3d8_gl.c, and where
+	OpenGL ES unpacks textures) */
+	{ "display.screen_width", "ASPECT RATIO", "The picture's shape. Display fills the screen. From the next start.",
+	  "0|640|720|854", "0=DISPLAY|640=4:3|720=3:2|854=16:9", NULL },
+	{ "display.texture_decode", "TEXTURE DECODE", "OpenGL: CPU uses more memory. Auto picks for the GPU.", NULL, NULL,
+	  NULL },
 	{ "display.voice_speakers", "SHOW TALKERS", "Who is talking, at the top right.", NULL, NULL, NULL },
 
 	/* ---- tuning */
@@ -1779,6 +1872,8 @@ static const struct
 	  NULL, "%" },
 	{ "input.keyboard_prompts", "KEYBOARD PROMPTS", "Show keys in prompts while you use the keyboard.", NULL, NULL,
 	  NULL },
+	{ "input.touch_controls", "TOUCH CONTROLS", "On, off, or auto: hidden while a controller is used.",
+	  "on|off|auto", NULL, NULL },
 	{ "input.gyro_aim", "GYRO AIM", "Turn the view with the gyroscope.", "false|true|zoom",
 	  "false=OFF|true=ON|zoom=ONLY ON ZOOM", NULL },
 	{ "input.gyro_sensitivity_horizontal", "GYRO HORIZONTAL", "How far the view turns left and right.",
@@ -1824,8 +1919,16 @@ static const struct
 	  "none|normal|overshield", NULL, NULL },
 	{ "game.bomb_open_pitch_fumble", "FUMBLE", "Grifball Open Pitch: a melee knocks the bomb loose.", NULL, NULL,
 	  NULL },
+	/* (forge.h's FORGE_BUILD_MAXIMUM_OBJECTS and _AI: a build with the
+	console's tables, configure.py --console-limits, stops at the console's
+	numbers, as port_config.c's help says) */
+#ifdef HALO_CONSOLE_LIMITS
+	{ "game.forge_objects", "FORGE OBJECTS", "The most objects a layout holds.", "64|128|256", NULL, NULL },
+	{ "game.forge_ai", "FORGE AI", "The most AI alive at once.", "8|16|32", NULL, NULL },
+#else
 	{ "game.forge_objects", "FORGE OBJECTS", "The most objects a layout holds.", "64|128|256|512", NULL, NULL },
 	{ "game.forge_ai", "FORGE AI", "The most AI alive at once.", "8|16|32|64|128", NULL, NULL },
+#endif
 	{ "game.forge_hold_to_delete", "HOLD TO DELETE", "Off deletes at a press.", "off|controller|all", NULL,
 	  NULL },
 	{ "game.forge_grab_range", "FORGE REACH", "How far Forge's crosshair grabs.", "near|medium|far", NULL, NULL },
@@ -1839,7 +1942,8 @@ static const struct
 	{ "game.mcc_collections", "MCC COLLECTIONS", "Group MCC packages into Workshop collections.", NULL, NULL, NULL },
 
 	/* ---- mpbots */
-	{ "mpbots.count", "BOTS", "Bots in a split screen game.", "0:15:1", "0=NONE", NULL },
+	{ "mpbots.count", "BOTS", "Bots in split screen and system link games you host.", "0:15:1", "0=NONE", NULL },
+	{ "mpbots.public", "BOTS IN PUBLIC GAMES", "Bots in the public internet games you host too.", NULL, NULL, NULL },
 	{ "mpbots.teams", "BOT TEAMS", "Even spreads them, Against puts them on the other team.", NULL, NULL, NULL },
 	{ "mpbots.skill", "BOT SKILL", "How well the bots play.", NULL, NULL, NULL },
 	{ "mpbots.vehicles", "BOT VEHICLES", "Bots drive and ride vehicles and man turrets.", NULL, NULL, NULL },
@@ -2005,7 +2109,8 @@ static int all_index(const char *key)
 }
 
 /* the row a page of the menus has for a key (settings_rows[] with no
-group), in this build, whatever it shows now; -1 for none */
+group), in this build, whatever it shows now; -1 for none. In the Guide's
+ALL, any row of the key: the setup screen's tabs' are there too */
 static int all_page_row(const char *key)
 {
 	int row;
@@ -2013,28 +2118,47 @@ static int all_page_row(const char *key)
 	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
 	{
 		if (!strcmp(settings_rows[row].key, key) && config_setting_kind(key) >= 0)
+		{
+#ifdef SETTINGS_ALL_IN_GUIDE
+			return row;
+#else
 			return settings_rows[row].groups ? -1 : row;
+#endif
+		}
 	}
 	return -1;
 }
 
 /* whether a tab of the setup screen's has a row of the key in this build
-(shown now or not: Window Size's in a window, HDR's with HDR on) */
+(shown now or not: Window Size's in a window, HDR's with HDR on). In the
+Guide's ALL: whether another page of the Guide's SETTINGS has it (a page's
+line, or a row of the Guide's that no page lists, which GAME ends with) */
 static int all_tab_row(const char *key)
 {
 	int row;
 
+#ifdef SETTINGS_ALL_IN_GUIDE
+	if (settings_key_page(key) >= 0)
+		return 1;
+	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
+	{
+		if ((settings_rows[row].groups & _in_guide) && !strcmp(settings_rows[row].key, key))
+			return config_setting_kind(key) >= 0;
+	}
+#else
 	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
 	{
 		if (settings_rows[row].groups && !strcmp(settings_rows[row].key, key))
 			return config_setting_kind(key) >= 0;
 	}
+#endif
 	return 0;
 }
 
 /* why a setting does nothing on this computer, or NULL where it works
-(ALL shows it only there): the CRT filter is bgfx's, MCC PRELOAD is OpenGL's,
-and the refresh rate is set on Windows and X11 only */
+(ALL shows it only there): the CRT filter is bgfx's, MCC PRELOAD and
+TEXTURE DECODE are OpenGL's, and the refresh rate is set on Windows and X11
+only */
 static const char *all_not_here(const char *key)
 {
 	char renderer[VALUE_SIZE];
@@ -2043,11 +2167,15 @@ static const char *all_not_here(const char *key)
 	if (!strcmp(key, "display.refresh_rate"))
 		return platform_refresh_rates_settable() ? NULL : "not on this display";
 #endif
-	if (strcmp(key, "display.crt_filter") && strcmp(key, "display.mcc_texture_prepare_mb"))
+	if (strcmp(key, "display.crt_filter") && strcmp(key, "display.mcc_texture_prepare_mb") &&
+		strcmp(key, "display.texture_decode"))
+	{
 		return NULL;
+	}
 	current("display.renderer", renderer, sizeof(renderer));
+	/* (nor Android's own Vulkan renderer, "vulkan": not bgfx's) */
 	if (!strcmp(key, "display.crt_filter"))
-		return same(renderer, "gl") ? "bgfx only" : NULL;
+		return same(renderer, "gl") || same(renderer, "vulkan") ? "bgfx only" : NULL;
 	return same(renderer, "gl") ? NULL : "OpenGL only";
 }
 
@@ -2062,7 +2190,11 @@ const char *settings_all_reason(const char *key)
 	if (!strncmp(key, "console.", 8))
 		return "a console's";
 	if (all_tab_row(key))
+#ifdef SETTINGS_ALL_IN_GUIDE
+		return "home: a page of the Guide's";
+#else
 		return "home: a tab's row";
+#endif
 	for (index = 0; index < NUMBER_OF_ALL_LEFT_OUT; index++)
 	{
 		if (!strcmp(all_left_out[index].key, key))
@@ -2213,6 +2345,23 @@ static int all_found(const struct values *values, const char *value)
 	}
 	return -1;
 }
+
+#ifdef SETTINGS_ROWS_TEST
+/* (tools/tests/settings_rows_test.c's valuelists) ALL's own values of a
+key, "a|b|c": none for a key ALL shows a page's row of, or has no row of */
+void settings_all_value_list(const char *key, char *text, int size)
+{
+	struct values values;
+	int index, length = 0;
+
+	text[0] = '\0';
+	if (all_page_row(key) >= 0 || all_index(key) < 0)
+		return;
+	all_values(key, &values);
+	for (index = 0; index < values.count && length < size; index++)
+		length += snprintf(text + length, (size_t)(size - length), "%s%s", index ? "|" : "", values.value[index]);
+}
+#endif
 
 void settings_all_value(const char *key, char *text, int size)
 {

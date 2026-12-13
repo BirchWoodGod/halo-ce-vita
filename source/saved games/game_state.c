@@ -101,6 +101,7 @@ symbols in this file:
 #include "console.h"
 #include "game_state.h"
 #include "game.h"
+#include "cutscene/cinematics.h"
 #include "tag_files.h"
 #include "cache_files.h"
 #include "scenario.h"
@@ -441,6 +442,8 @@ void game_state_revert(
 		main_reset_map();
 	}
 	game_state_call_after_load_procs();
+	/* port: a skippable cutscene's checkpoint back (cinematics.c) */
+	cinematic_port_skip_note_loaded();
 
 	return;
 }
@@ -1279,6 +1282,7 @@ void game_state_load_core(
 			GAME_STATE_SIZE);
 		console_printf(FALSE, "loaded '%s'", name);
 		game_state_call_after_load_procs();
+		cinematic_port_skip_note_loaded();
 	}
 	else
 	{

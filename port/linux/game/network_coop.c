@@ -89,6 +89,7 @@ index and tag, since the map placed them at the same index everywhere.
 #include "interface/hud_messaging.h"
 #include "interface/hud_unit.h"
 #include "interface/hud_weapon.h"
+#include "items/items.h"
 #include "main/main.h"
 #include "models/model_animation_definitions.h"
 #include "models/model_definitions.h"
@@ -1975,6 +1976,24 @@ static void client_apply_attach(
 		objects_scripting_detach(parent_index, child_index);
 	else
 	{
+		struct object_datum *child = object_get(child_index);
+
+		/* (a child this machine holds off the map: an item an inventory here
+		named carried, taken off the map and hidden. Resent to a client that
+		joined after the script attached it, it asserted. One in a unit's
+		inventory here is left to that unit's next inventory; any other is
+		put back on the map, seen, and attached) */
+		if (child->object.parent_object_index == NONE &&
+			!TEST_FLAG(child->object.flags, _object_connected_to_map_bit))
+		{
+			if (TEST_FLAG(_object_mask_item, child->object.type) &&
+				TEST_FLAG(item_get(child_index)->item.flags, _item_attached_to_unit_bit))
+			{
+				return;
+			}
+			object_reconnect_to_map(child_index, NULL);
+			object_set_visibility(child_index, TRUE);
+		}
 		objects_scripting_attach(parent_index, object_marker_name(parent_index, event->value), child_index,
 			object_marker_name(child_index, event->frame));
 	}
@@ -2994,6 +3013,24 @@ word network_coop_object_transform_entry_size(
 	return sizeof(struct distributed_coop_object_transform);
 }
 
+/* port: a netcode write of an object's place (a correction, a blend, a
+co-op transform) moves its own nodes only (object_set_position); its
+children's (a held weapon, the units seated in a vehicle, what is attached)
+waited for their next update, and a frame drawn before it showed them left
+behind, then jumping after. They are worked out again now, the whole chain */
+static void network_coop_children_follow(
+	long object_index)
+{
+	long child_index;
+
+	for (child_index = object_get(object_index)->object.first_child_object_index;
+		child_index != NONE;
+		child_index = object_get(child_index)->object.next_object_index)
+	{
+		object_compute_node_matrices_recursive(child_index);
+	}
+}
+
 void network_coop_handle_object_transforms(
 	void const *entries,
 	short count)
@@ -3015,7 +3052,10 @@ void network_coop_handle_object_transforms(
 		distributed_vector_unpack(&transform->forward, DISTRIBUTED_UNIT_SCALE, &forward);
 		distributed_vector_unpack(&transform->up, DISTRIBUTED_UNIT_SCALE, &up);
 		if (distributed_point_valid(&transform->position, UNIT_WORLD_BOUND) && distributed_axes_make_valid(&forward, &up))
+		{
 			object_set_position(object_index, &transform->position, &forward, &up);
+			network_coop_children_follow(object_index);
+		}
 	}
 }
 

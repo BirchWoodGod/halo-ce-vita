@@ -2635,6 +2635,9 @@ void network_game_client_reset(
 #ifdef HALO_XBOX_CONSOLE
 /* (network_game_client_direct_join) */
 static boolean network_game_client_direct_join_tried;
+/* port: a join it started, whose lobby the menus have yet to open
+(network_game_client_direct_join_lobby_take) */
+static boolean network_game_client_direct_join_lobby_due;
 #endif
 
 struct network_game_client *network_game_client_create(
@@ -2650,6 +2653,7 @@ struct network_game_client *network_game_client_create(
 	network_game_client_dont_use_directly_in_use = TRUE;
 #ifdef HALO_XBOX_CONSOLE
 	network_game_client_direct_join_tried = FALSE;
+	network_game_client_direct_join_lobby_due = FALSE;
 #endif
 
 	csmemset(
@@ -3213,7 +3217,24 @@ static boolean network_game_client_direct_join(
 	csmemset(&join_parameters, 0, sizeof(join_parameters));
 	network_game_generate_join_game_token(join_parameters.join_token);
 	network_event("cross-play: joining the host in console.join directly");
-	return network_game_client_initiate_join_game(client, &direct_game, &join_parameters, &server_address);
+	if (!network_game_client_initiate_join_game(client, &direct_game, &join_parameters, &server_address))
+		return FALSE;
+	network_game_client_direct_join_lobby_due = TRUE;
+	return TRUE;
+}
+
+/* port: whether a join console.join started wants its lobby opened (once):
+the menus open it as A on a game in System Link's list does (ui_widget.c).
+Left on the list, the console never added its player, and the host dropped
+it as a machine with no player 15 seconds after it joined: "The System Link
+game has closed down" (warthog-xbox #210) */
+boolean network_game_client_direct_join_lobby_take(
+	void)
+{
+	boolean due = network_game_client_direct_join_lobby_due;
+
+	network_game_client_direct_join_lobby_due = FALSE;
+	return due && global_network_game_client_get() != NULL;
 }
 #endif
 
@@ -4011,45 +4032,6 @@ boolean network_game_client_advertised_game_in_progress(
 	return game_index >= 0 && game_index < MAXIMUM_NETWORK_ADVERTISED_GAMES &&
 		(network_game_client_advertised_versions[game_index].flags & HALO_PORT_ADVERTISED_IN_PROGRESS_FLAG) != 0;
 }
-
-#if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_DELTA)
-/* port/linux/src/delta_compat.c's */
-int delta_compat_opence_server(unsigned char const *reserved, int size);
-int delta_compat_read_project(unsigned char const *reserved, int size, int *major, int *project,
-	int *project_version);
-char const *delta_compat_project_name(int project);
-
-/* port: whether the advertised game is an OpenCE dedicated server's (the
-dedicated flag of its version 39 and later, and no Delta): only a neutral
-label in the lists */
-boolean network_game_client_advertised_game_opence_server(
-	struct network_game_client *client,
-	struct network_advertised_game const *game)
-{
-	long game_index = client ? game - client->available_games : NONE;
-
-	return game_index >= 0 && game_index < MAXIMUM_NETWORK_ADVERTISED_GAMES &&
-		delta_compat_opence_server(network_game_client_advertised_versions[game_index].reserved,
-			(int)sizeof(network_game_client_advertised_versions[game_index].reserved));
-}
-
-char const *network_game_client_advertised_game_project(
-	struct network_game_client *client,
-	struct network_advertised_game const *game)
-{
-	long game_index = client ? game - client->available_games : NONE;
-	int major, project, project_version;
-
-	if (game_index < 0 || game_index >= MAXIMUM_NETWORK_ADVERTISED_GAMES ||
-		!delta_compat_read_project(network_game_client_advertised_versions[game_index].reserved,
-			(int)sizeof(network_game_client_advertised_versions[game_index].reserved), &major, &project,
-			&project_version))
-	{
-		return NULL;
-	}
-	return delta_compat_project_name(project);
-}
-#endif
 
 boolean network_game_client_join_first_available_game(
 	void)

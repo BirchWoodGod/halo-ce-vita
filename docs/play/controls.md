@@ -51,7 +51,7 @@ The keyboard has no walk key by default. Set **Walk** in CONTROLS SETUP to move 
 
 ## Touch (Android)
 
-Touch controls are on by default. The touch controls' **Options** button changes the layout and the look sensitivity. To hide them while a controller is connected, set `touch_controls = "auto"` under `[input]` in `config.toml`.
+New installs hide the touch controls while a controller is connected (**TOUCH CONTROLS: AUTO**). If you updated from an older version, they stay as they were: on. Change it on the **TOUCH CONTROLS** row of the settings, or set `touch_controls` under `[input]` in `config.toml` to `"on"`, `"off"` or `"auto"`. The touch controls' **Options** button changes the layout and the look sensitivity.
 
 ## Screenshots and clips
 

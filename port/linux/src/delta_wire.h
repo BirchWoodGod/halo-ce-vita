@@ -203,6 +203,16 @@ enum
 	payload, the network's signed ticket (CMTK) as it gave it */
 	DELTA_WIRE_MATCH_TICKET_SIZE = 128,
 
+	/* the scripts' rcon (server/docs/lua.md, Scripts' rcon): SCRIPT_LINE's
+	length and reserved bytes, then its text; SCRIPT_COMMAND's password
+	length, command length and reserved byte, then the password and the
+	command. Text is printable ASCII (a script's line as Custom Edition's
+	rcon carries it: SAPP's |n codes and all), a password has no space */
+	DELTA_WIRE_SCRIPT_LINE_SIZE = 4,
+	DELTA_WIRE_SCRIPT_COMMAND_SIZE = 4,
+	DELTA_WIRE_SCRIPT_TEXT_SIZE = 255,
+	DELTA_WIRE_SCRIPT_PASSWORD_SIZE = 31,
+
 	/* object sync (docs/delta/peer.md, Object sync): UNIT_VITALS's count and
 	reserved bytes, then 12-byte entries, as many as a datagram holds */
 	DELTA_WIRE_UNIT_VITALS_SIZE = 4,
@@ -566,7 +576,14 @@ enum delta_message_type
 	/* client to host, if both agreed to match_ticket: the ticket the
 	network signed for this machine's place in the host's match, at once
 	and every few seconds while it has one */
-	_delta_message_match_ticket = 43
+	_delta_message_match_ticket = 43,
+	/* the scripts' rcon (both agreed to script_rcon): host to client, a
+	line the host's scripts sent this machine's player (SAPP's rprint), for
+	its scripts' "rcon message" */
+	_delta_message_script_line = 44,
+	/* client to host: its scripts' (or its player's) rcon command, for the
+	host's scripts' EVENT_COMMAND */
+	_delta_message_script_command = 45
 };
 
 /* voice's channels: who a player talks to (VOICE_UP, VOICE_DOWN); a number
@@ -756,7 +773,12 @@ enum
 	DELTA_ROSTER_PLATFORM = 0x02,
 	/* player_id and profile_revision hold its profile (it agreed to
 	profile) */
-	DELTA_ROSTER_PROFILE = 0x04
+	DELTA_ROSTER_PROFILE = 0x04,
+	/* a computer player's machine of the host's own (the multiplayer bots:
+	a machine with no connection, one player), sent without DELTA_ROSTER_DELTA
+	and only to a client that agreed to platform, which marks its player as
+	a bot (a build before it passes over an entry without Delta) */
+	DELTA_ROSTER_BOT = 0x08
 };
 
 struct delta_wire_roster_entry
@@ -993,6 +1015,22 @@ struct delta_wire_chat_line
 	char name[DELTA_WIRE_CHAT_NAME_SIZE + 1];
 	int length;
 	char text[DELTA_WIRE_CHAT_TEXT_SIZE + 1];
+};
+
+/* a script's line (SCRIPT_LINE), and a script's rcon command
+(SCRIPT_COMMAND): their text ended with a 0 here, never on the wire */
+struct delta_wire_script_line
+{
+	int length;
+	char text[DELTA_WIRE_SCRIPT_TEXT_SIZE + 1];
+};
+
+struct delta_wire_script_command
+{
+	int password_length;
+	char password[DELTA_WIRE_SCRIPT_PASSWORD_SIZE + 1];
+	int length;
+	char text[DELTA_WIRE_SCRIPT_TEXT_SIZE + 1];
 };
 
 struct delta_wire_chat_refused
@@ -1328,6 +1366,17 @@ host checks the ticket itself; a longer payload is read as far as this
 build knows) */
 int delta_wire_read_match_ticket(const unsigned char *payload, int size, unsigned char *ticket);
 int delta_wire_write_match_ticket(unsigned char *data, delta_u32 session, const unsigned char *ticket);
+
+/* the scripts' rcon: an empty line or command, one past
+DELTA_WIRE_SCRIPT_TEXT_SIZE, a password past DELTA_WIRE_SCRIPT_PASSWORD_SIZE
+or with a space, or a byte that is not printable ASCII, is refused; the
+reserved bytes are ignored */
+int delta_wire_read_script_line(const unsigned char *payload, int size, struct delta_wire_script_line *line);
+int delta_wire_read_script_command(const unsigned char *payload, int size, struct delta_wire_script_command *command);
+/* (0 for what the reader would refuse) */
+int delta_wire_write_script_line(unsigned char *data, delta_u32 session, const struct delta_wire_script_line *line);
+int delta_wire_write_script_command(unsigned char *data, delta_u32 session,
+	const struct delta_wire_script_command *command);
 
 /* reports: an unknown reason, or unknown flags, are refused; a clip token
 without the clip flag is read as zeros */

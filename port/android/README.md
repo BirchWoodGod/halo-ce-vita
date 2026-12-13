@@ -86,8 +86,10 @@ To build and install it:
 1. Enter `ninja android64_apk`.
 2. Enter `adb install -r port/android/app/build-native64/outputs/apk/debug/app-debug.apk`.
 
-A crash report gives addresses in `libmain.so`. To get the names, enter
-`llvm-symbolizer --obj=build/android64/jniLibs/arm64-v8a/libmain.so 0x<offset>`.
+Releases and nightlies write a crash report as the Linux build does (refer
+to "Crash reports" in [port/linux/README.md](../linux/README.md#crash-reports)),
+and Android's own tombstone is still made. A crash report gives addresses in
+`libmain.so`. To get the names, enter `llvm-symbolizer --obj=build/android64/jniLibs/arm64-v8a/libmain.so 0x<offset>`.
 
 ## Game data
 
@@ -123,6 +125,8 @@ To install the data from a computer:
 | Halo PC (Custom Edition) maps, with `bitmaps.map`, `sounds.map` and `loc.map` | `assets_halo/ce` |
 | HaloMD maps | `assets_halo/md` |
 | Halo PC (retail) maps | `assets_halo/pc` |
+| SPV3 (the 64-bit app) | `assets_halo/spv3` and `lua/spv3` |
+| Chimera Lua scripts (the 64-bit app) | `chimera/lua/scripts/global`, `chimera/lua/scripts/map`, `chimera/lua/modules` |
 | Log | `logs/debug.txt` (`debug.txt` until 0.8.0) |
 | Settings | `config.toml` |
 
@@ -133,9 +137,9 @@ The app plays Halo PC (Custom Edition, HaloMD and retail) maps as the other
 builds do: refer to "Halo PC maps" in
 [docs/maps.md](../../docs/maps.md#halo-pc-maps).
 
-To add maps on the device, use **Import maps**: hold the app's icon and
-choose Import Halo PC maps, or, in the game, open the touch controls'
-Options and choose Import maps. Android's own file picker opens (no
+To add maps on the device, use **Import maps, SPV3, Lua**: hold the app's
+icon and choose it, or, in the game, open the touch controls' Options and
+choose it. Android's own file picker opens (no
 storage permission is asked for). Pick one or more `.map` files, or `.zip`
 archives of them, and the app copies each into its folder by its header
 (`port/android/app/src/main/java/com/halo/decomp/MapImporter.java`): a
@@ -147,6 +151,16 @@ replaces a file of the same name in its folder. From a zip, only the
 `.map` files are taken, by their names alone (never a folder from the
 archive). This is the way in on recent Android versions, where file
 managers cannot open the app's folder.
+
+The same picker takes two more kinds of file in the 64-bit app. SPV3's
+release zip is installed into `assets_halo/spv3` and `lua/spv3`, read where it
+is (refer to "Install it on Android" in [docs/spv3.md](../../docs/spv3.md));
+with SPV3 installed, the app asks Halo or SPV3 when it starts. Chimera Lua
+scripts (`.lua` files, or a `.zip` of a `chimera\lua` folder) go into
+`chimera/lua` (refer to "On Android" in
+[docs/chimera-lua.md](../../docs/chimera-lua.md)). They run sandboxed, as on a
+computer, while CHIMERA SCRIPTS is on, on the MODS page of the Guide's
+SETTINGS.
 
 Or copy the files from a computer, for example
 `adb push <folder>/. /sdcard/Android/data/dev.horrible.chupathingyce/files/assets_halo/ce/`.
@@ -262,8 +276,16 @@ log says `gyro aim: <controller> has no gyroscope SDL can read`.
 
 ## Settings
 
-The settings are in `config.toml` in the data folder of the app. To change
-them:
+Most settings are in the game: the menus' Settings, and the Delta Guide's
+SETTINGS, whose ALL page lists every setting its other pages don't have
+(text, keys and the `debug` settings aside).
+
+When the app has more than Halo to play (SPV3, Halo CE+ Xbox, another map
+pack with its own menus, or Stubbs the Zombie), it asks which one at each
+start.
+
+The settings are also in `config.toml` in the data folder of the app. To
+change them there:
 
 1. Enter `adb pull /sdcard/Android/data/dev.horrible.chupathingyce/files/config.toml`.
 2. Change the file.
@@ -278,7 +300,7 @@ These settings are only for Android:
 
 | Setting | Function |
 | --- | --- |
-| `input.touch_controls` | The touch controls in a game. `"on"` (the default): shown on a touchscreen, also with a controller connected. `"auto"`: shown only while no controller is connected. `"off"`: never shown. A device without a touchscreen never shows them. The menus take taps with each value. |
+| `input.touch_controls` | The touch controls in a game. `"auto"` (the default for a new install): shown on a touchscreen only while no controller is connected. `"on"`: shown also with a controller connected; a config.toml from an older version keeps it. `"off"`: never shown. The TOUCH CONTROLS row of the settings sets it. A device without a touchscreen never shows them. The menus take taps with each value. |
 | `display.screen_width` | The number of columns of the 480-line picture. `0` (the default): the shape of the display (1068 on a 20:9 phone). `640`: the 4:3 shape of the Xbox. |
 | `display.resolution_limit` | The lines the game draws at, scaled up to the display. `"480"` (the default): the game's own. `"720"`, `"900"`, `"1080"` (or any number between): sharper, but more work for the GPU and the battery. `"native"`: the display's own. Never more than the display has. Video Setup's Resolution sets it, and a change applies at once. |
 | `display.stats_log` | `false` (the default): `true` writes a line a second to the log with the frame rate, the mode, the map, the renderer and the size of the 3D view, for a bug report or to compare two builds. |

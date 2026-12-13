@@ -11,6 +11,9 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- Lua scripts written for SAPP run on the server: put them in `sapp/lua`
+  and load them with `lua_load` (on the console, or in `sapp/init.txt`).
+  Nothing runs until you load one. See [docs/lua.md](docs/lua.md).
 - The server also reads the game's new folders, `assets_halo/maps`,
   `assets_halo/ce`, `assets_halo/<pack>` and the rest, where a data folder
   has them. It never moves a data folder's maps: `maps`, `maps_ce` and the

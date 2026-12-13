@@ -182,6 +182,29 @@ void flag_update(
 	struct flag_datum_prefix *flag,
 	struct flag_definition *flag_definition,
 	real time);
+/* port: how far the flag's first attachment marker is drawn this frame from
+where the cloth was last stepped from (flag_update_attachment) */
+static void flag_render_offset(
+	struct flag_datum_prefix *flag,
+	struct flag_definition *definition,
+	real_vector3d *offset)
+{
+	struct object_marker marker;
+
+	offset->i = offset->j = offset->k = 0.0f;
+	if (definition->attachment_points.count > 0 &&
+		object_get_marker_by_name(
+			flag->object_index,
+			TAG_BLOCK_GET_ELEMENT(&definition->attachment_points, 0, struct flag_attachment_point)->marker_name,
+			&marker,
+			1) > 0)
+	{
+		vector_from_points3d(&flag->first_attachment, &marker.matrix.position, offset);
+	}
+
+	return;
+}
+
 void flag_render_proper(
 	struct flag_datum_prefix *flag,
 	struct flag_definition *definition,
@@ -227,10 +250,20 @@ void flags_initialize(
 	return;
 }
 
+/* port: the game frames flags_update is called from, several a tick at a
+high frame rate: the cloth is stepped once a tick, on the first frame after
+it, with the time since its last step. The relaxation's stiffness is in how
+many steps it takes, so stepped every frame the cloth hung stiffer the higher
+the frame rate (8 steps a tick at 240 fps) */
+static long flags_step_tick = NONE;
+static real flags_step_time = 0.0f;
+
 void flags_initialize_for_new_map(
 	void)
 {
 	data_make_valid(flag_data);
+	flags_step_tick = NONE;
+	flags_step_time = 0.0f;
 
 	return;
 }
@@ -264,6 +297,14 @@ void flags_update(
 	real delta)
 {
 	long flag_index;
+	long tick = game_time_get();
+
+	flags_step_time += delta;
+	if (tick == flags_step_tick)
+		return;
+	flags_step_tick = tick;
+	delta = flags_step_time;
+	flags_step_time = 0.0f;
 
 	for (flag_index = data_next_index(flag_data, NONE);
 		flag_index != NONE;
@@ -762,12 +803,18 @@ void flag_render_proper(
 		struct flag_vertex_datum *corner10;
 		struct flag_vertex_datum *corner01;
 		struct flag_vertex_datum *corner11;
+		real_vector3d offset;
 		short vertex_index;
 		short i;
 		short x;
 		short y;
 
 		object_definition_get(object_get(flag->object_index)->definition_index);
+		/* port: the cloth hangs from where its first attachment marker was
+		when it was last stepped (the tick's pose); the object is drawn
+		between ticks, so the cloth is moved by how far that marker moved
+		since, and stays on its pole (none with a frame a tick) */
+		flag_render_offset(flag, definition, &offset);
 		vertices = rasterizer_dynamic_vertices_lock(vertex_buffer_index);
 		triangles = rasterizer_dynamic_triangles_lock(triangle_buffer_index);
 		one_over_width = 1.0f / (definition->width - 1);
@@ -793,6 +840,9 @@ void flag_render_proper(
 				normalize3d(&vertex.normal);
 
 				vertex.position = point->position;
+				vertex.position.x += offset.i;
+				vertex.position.y += offset.j;
+				vertex.position.z += offset.k;
 				vertex.texcoord.x = x * one_over_width;
 				vertex.texcoord.y = y * one_over_height;
 				rasterizer_geometry_compress_vertices(
@@ -909,6 +959,9 @@ void flag_render_proper(
 				corner00->position.y) * 0.25f;
 			centroid.z = (corner11->position.z + corner01->position.z + corner10->position.z +
 				corner00->position.z) * 0.25f;
+			centroid.x += offset.i;
+			centroid.y += offset.j;
+			centroid.z += offset.k;
 
 			csmemset(&parameters, 0, sizeof(parameters));
 			parameters.unique_identifier = 1;

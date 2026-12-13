@@ -103,6 +103,24 @@ HALO_CONSOLE_MAP_LOAD_HOOKS
 	scenario_load) and that compiles its shaders under the loading screen,
 	which waits for them (d3d8_gl_map_loading, d3d8_gl_map_progress,
 	d3d8_gl_map_waiting, from game_precache_new_map)
+HALO_CONSOLE_LOAD_TIMING
+	where a map load spends its time, a few lines in the log for each load
+	(port/console/game/map_load_timing.c): the copy into the cache file and
+	its reads, unpacking and writes, the scenario's load, the game's start,
+	the first frame, and the cache file's reads in the first seconds of
+	play. Times only. The Xbox 360's
+HALO_CONSOLE_COPY_OVERLAP
+	a map's copy into its cache file (cache_files_decompress_windows.c)
+	reads its map ahead and writes the cache file behind, on threads of
+	the platform layer's own (port/linux/src/xbox_files.c), so the drive's
+	reads and writes overlap the unpacking; the cleared header is on the
+	drive before the new map is written, and the map before its header.
+	The Xbox 360's, where the copy's reads, unpacking and writes took turns
+HALO_CONSOLE_CACHE_FILES_BY_USE
+	a map loaded from its cache file has the file's date set to now
+	(cache_files_precache_map_used), so a new map is copied over the cache
+	file used longest ago, not the one copied longest ago: a map played
+	again and again stays in its cache file. The Xbox 360's
 HALO_CONSOLE_STATUS_LINE
 	terminal_status_printf: one console line kept on screen and rewritten
 	(source/interface/terminal.c)
@@ -758,6 +776,9 @@ larger maps take a campaign map's there as well) */
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
 #define HALO_CONSOLE_RENDER_CACHES 1
 #define HALO_CONSOLE_SAFE_SAVES 1
+#define HALO_CONSOLE_LOAD_TIMING 1
+#define HALO_CONSOLE_COPY_OVERLAP 1
+#define HALO_CONSOLE_CACHE_FILES_BY_USE 1
 /* (its shadow maps: 512x512 at most, beside the screen in its 10 MB of EDRAM;
 d3d8_gl.c) */
 #define HALO_CONSOLE_SHADOW_MAP_MAXIMUM 512

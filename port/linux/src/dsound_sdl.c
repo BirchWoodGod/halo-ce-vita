@@ -114,6 +114,12 @@ each side, Kaiser windowed */
 #define XBOX_RESAMPLER_KAISER_BETA 8.3
 #define XBOX_RESAMPLER_TAPS (2 * XBOX_RESAMPLER_ZERO_CROSSINGS)
 
+/* the frames a voice cut off by Flush fades out over (voice_cut_tail): 5 ms.
+Each weapon fires on its object's one channel, so a weapon that fires faster
+than its sound lasts (the plasma pistol and rifle) cuts its last shot off at
+every shot; dropped from wherever it was to silence, each cut clicked */
+#define CUT_FADE_FRAMES 240
+
 /* the frames a voice's volume, pan, pitch (its Doppler shift too), low
 passes and way through the HRTF take to move to new ones: 64 (1.3 ms),
 however many frames the mixes have, a ramp going on from one mix into the
@@ -252,6 +258,18 @@ struct sdl_stream
 	float hrtf_frames[2][HRTF_FRAMES];
 	float hrtf_bands[HRTF_BANDS - 1][2];
 	BOOL hrtf_valid;
+
+	/* the fade of the voice Flush cut off (voice_cut_tail): CUT_FADE_FRAMES
+	frames of the output's channels (cut_tail_channels of them), then as
+	many of the reverb's send, already faded; the frames of it left to play
+	and where they start. Made the first time the stream is cut. flushing
+	is set while Flush runs: the game's callback, called as each packet is
+	given back, may flush the stream again */
+	float *cut_tail;
+	unsigned long cut_tail_channels;
+	unsigned long cut_tail_left;
+	unsigned long cut_tail_read;
+	BOOL flushing;
 };
 
 static pthread_mutex_t mixer_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -1735,6 +1753,83 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 	stream->ramp_frames = ramp_frames > frame ? ramp_frames - frame : 0;
 }
 
+/* the voice's next CUT_FADE_FRAMES, mixed now at its gains and faded out
+from whole to nothing over them (a half cosine), kept to be played under
+whatever the stream plays next (voice_cut_tail_mix): Flush gives its
+packets back to the game at once, and the game refills them, so nothing of
+theirs is kept but these frames. What was left of an earlier cut's fade
+plays on under this one. Called with the lock held */
+static void voice_cut_tail(struct sdl_stream *stream)
+{
+	static float output[CUT_FADE_FRAMES * MAXIMUM_OUTPUT_CHANNELS], send[CUT_FADE_FRAMES];
+	unsigned long channels = output_channels, frame, channel, count;
+	const float *old_send;
+
+	if (stream->paused || !stream->packet_count || !stream->gains_valid || channels > MAXIMUM_OUTPUT_CHANNELS)
+		return;
+	if (!stream->cut_tail || stream->cut_tail_channels != channels)
+	{
+		float *tail = realloc(stream->cut_tail, CUT_FADE_FRAMES * (channels + 1) * sizeof(float));
+
+		if (!tail)
+			return;
+		stream->cut_tail = tail;
+		stream->cut_tail_channels = channels;
+		stream->cut_tail_left = 0;
+	}
+	memset(output, 0, CUT_FADE_FRAMES * channels * sizeof(float));
+	memset(send, 0, sizeof(send));
+	mix_voice(stream, output, send, CUT_FADE_FRAMES);
+	for (frame = 0; frame < CUT_FADE_FRAMES; frame++)
+	{
+		float gain = 0.5f + 0.5f * cosf(3.14159265f * ((float)frame + 0.5f) / (float)CUT_FADE_FRAMES);
+
+		for (channel = 0; channel < channels; channel++)
+			output[frame * channels + channel] *= gain;
+		send[frame] *= gain;
+	}
+	count = stream->cut_tail_left;
+	old_send = stream->cut_tail + CUT_FADE_FRAMES * channels;
+	for (frame = 0; frame < count; frame++)
+	{
+		for (channel = 0; channel < channels; channel++)
+			output[frame * channels + channel] += stream->cut_tail[(stream->cut_tail_read + frame) * channels + channel];
+		send[frame] += old_send[stream->cut_tail_read + frame];
+	}
+	memcpy(stream->cut_tail, output, CUT_FADE_FRAMES * channels * sizeof(float));
+	memcpy(stream->cut_tail + CUT_FADE_FRAMES * channels, send, sizeof(send));
+	stream->cut_tail_left = CUT_FADE_FRAMES;
+	stream->cut_tail_read = 0;
+}
+
+/* the cut voice's fade (voice_cut_tail), as much of it as the mix has room
+for, into output and the reverb's send */
+static void voice_cut_tail_mix(struct sdl_stream *stream, float *output, float *send, unsigned long frames)
+{
+	unsigned long channels = stream->cut_tail_channels, count, frame, channel;
+	const float *tail, *tail_send;
+
+	if (!stream->cut_tail_left)
+		return;
+	/* (the output changed its channels since: let go) */
+	if (channels != output_channels)
+	{
+		stream->cut_tail_left = 0;
+		return;
+	}
+	count = frames < stream->cut_tail_left ? frames : stream->cut_tail_left;
+	tail = stream->cut_tail + stream->cut_tail_read * channels;
+	tail_send = stream->cut_tail + CUT_FADE_FRAMES * channels + stream->cut_tail_read;
+	for (frame = 0; frame < count; frame++)
+	{
+		for (channel = 0; channel < channels; channel++)
+			output[frame * channels + channel] += tail[frame * channels + channel];
+		send[frame] += tail_send[frame];
+	}
+	stream->cut_tail_read += count;
+	stream->cut_tail_left -= count;
+}
+
 /* ---------- reverb
 
 The Xbox's own reverb (dsound_xbox_reverb.inl): the I3DL2 reverb of the
@@ -2250,6 +2345,7 @@ static void mix(float *output, unsigned long frames)
 	for (stream = streams; stream; stream = mix_cursor)
 	{
 		mix_voice(stream, output, reverb.send, frames);
+		voice_cut_tail_mix(stream, output, reverb.send, frames);
 		mix_cursor = stream->next;
 		if (mix_cursor && __atomic_load_n(&mixer_lock_wanted, __ATOMIC_RELAXED))
 		{
@@ -2707,7 +2803,7 @@ static ULONG STDMETHODCALLTYPE stream_add_reference(IDirectSoundStream *object)
 	return count;
 }
 
-static HRESULT STDMETHODCALLTYPE stream_flush(IDirectSoundStream *object);
+static void stream_cut(struct sdl_stream *stream, BOOL fade);
 
 static ULONG STDMETHODCALLTYPE stream_release(IDirectSoundStream *object)
 {
@@ -2721,7 +2817,8 @@ static ULONG STDMETHODCALLTYPE stream_release(IDirectSoundStream *object)
 	if (count)
 		return count;
 
-	stream_flush(object);
+	/* (no fade: nothing would play it) */
+	stream_cut(stream, FALSE);
 	mixer_lock_take();
 	for (link = &streams; *link; link = &(*link)->next)
 	{
@@ -2735,6 +2832,7 @@ static ULONG STDMETHODCALLTYPE stream_release(IDirectSoundStream *object)
 		}
 	}
 	pthread_mutex_unlock(&mixer_lock);
+	free(stream->cut_tail);
 	free(stream);
 	return 0;
 }
@@ -2826,11 +2924,21 @@ static HRESULT STDMETHODCALLTYPE stream_discontinuity(IDirectSoundStream *object
 	return S_OK;
 }
 
-static HRESULT STDMETHODCALLTYPE stream_flush(IDirectSoundStream *object)
+/* the stream's packets given back to the game, flushed; faded out over
+CUT_FADE_FRAMES first (voice_cut_tail) when fade is set */
+static void stream_cut(struct sdl_stream *stream, BOOL fade)
 {
-	struct sdl_stream *stream = stream_from_interface(object);
-
 	mixer_lock_take();
+	/* (a flush under way: the game's callback flushing again as a packet
+	comes back goes on with it, not over) */
+	if (stream->flushing)
+	{
+		pthread_mutex_unlock(&mixer_lock);
+		return;
+	}
+	stream->flushing = TRUE;
+	if (fade)
+		voice_cut_tail(stream);
 	while (stream->packet_count)
 	{
 		struct voice_packet *head = &stream->packets[stream->packet_head];
@@ -2842,7 +2950,13 @@ static HRESULT STDMETHODCALLTYPE stream_flush(IDirectSoundStream *object)
 	}
 	stream->cursor = 0;
 	resampler_reset(stream);
+	stream->flushing = FALSE;
 	pthread_mutex_unlock(&mixer_lock);
+}
+
+static HRESULT STDMETHODCALLTYPE stream_flush(IDirectSoundStream *object)
+{
+	stream_cut(stream_from_interface(object), TRUE);
 	return S_OK;
 }
 

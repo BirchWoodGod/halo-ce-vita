@@ -46,12 +46,14 @@ SPDX-License-Identifier: GPL-3.0-only
 #include "main/console.h"
 #include "main/main.h"
 #include "memory/data.h"
+#include "networking/network_game_globals.h"
 #include "objects/objects.h"
 #include "../src/port_config.h"
 
 #include "lua_internal.h"
 #include "lua_opensauce.h"
 #include "lua_twiddlings.h"
+#include "script_rcon.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -704,6 +706,15 @@ static int lua_execute_script(
 	word[length] = 0;
 	if (!word[0])
 		return 0;
+	/* (rcon <password> <command>: to the host's scripts, as Chimera's
+	scripts talk to a server's: script_rcon.c) */
+	if (!_stricmp(word, "rcon"))
+	{
+		if (!script_rcon_send(cursor + length))
+			lua_log_once("rcon none", "%s: execute_script: rcon: this game's host takes no rcon from scripts",
+				lua_script_from_state(state)->name);
+		return 0;
+	}
 	/* (the functions only execute_script may name, Halo PC's and on its maps
 	OpenSauce's, are found while it runs: lua_scripting.h) */
 	was_running = lua_execute_script_running;
@@ -1292,18 +1303,57 @@ static int lua_ticks(
 	return 1;
 }
 
-/* tick_rate([rate]): the ticks a second; setting it is not supported */
+/* (game_time.c) */
+boolean game_time_reset_speed(void);
+
+/* whether a script set the tick rate (put back when the map ends) */
+static boolean lua_tick_rate_changed;
+
+/* tick_rate([rate]): the ticks a second, as the game's speed has them (the
+game's own 30 at speed 1). Chimera's sets its own tick rate; here it is the
+game's speed, rate / 30, the same as the console's game_speed: so not in
+another's game (a client of one plays by the host's, a host of a public one
+keeps its own: cheats_network_client_enforce puts it back each tick), and
+not from a map's own script (game_speed is refused it too). Refused sets
+are logged once and the rate read is the game's */
 static int lua_tick_rate(
 	lua_State *state)
 {
 	if (lua_gettop(state) == 1)
 	{
-		if (luaL_checknumber(state, 1) < LUA_MINIMUM_TICK_RATE)
+		lua_Number rate = luaL_checknumber(state, 1);
+
+		if (rate < LUA_MINIMUM_TICK_RATE)
 			return luaL_error(state, "tick rate too small");
-		lua_log_once("tick_rate set", "%s: tick_rate: changing the tick rate is not supported",
-			lua_script_from_state(state)->name);
+		if (lua_script_from_state(state)->sandbox)
+		{
+			lua_log_once("tick_rate set sandbox", "%s: tick_rate: a map's own script may not change the tick rate",
+				lua_script_from_state(state)->name);
+		}
+		else if (!game_time_initialized())
+		{
+			lua_log_once("tick_rate set none", "%s: tick_rate: no game is running to change the tick rate of",
+				lua_script_from_state(state)->name);
+		}
+		else if (network_game_distributed_client() || network_game_host_cheats_refused())
+		{
+			lua_log_once("tick_rate set network", "%s: tick_rate: the tick rate of another's game, or a public one, is not a script's to change",
+				lua_script_from_state(state)->name);
+		}
+		else if (rate / TICKS_PER_SECOND > 100.0)
+		{
+			lua_log_once("tick_rate set high", "%s: tick_rate: no more than 100 times the game's own", lua_script_from_state(state)->name);
+		}
+		else
+		{
+			game_time_set_speed((real)(rate / TICKS_PER_SECOND));
+			lua_tick_rate_changed = TRUE;
+			lua_log_once("tick_rate set", "%s: tick_rate: set (the game's speed, for this map)",
+				lua_script_from_state(state)->name);
+		}
 	}
-	lua_pushnumber(state, (lua_Number)TICKS_PER_SECOND);
+	lua_pushnumber(state, game_time_initialized() ? (lua_Number)game_time_get_speed() * TICKS_PER_SECOND :
+		(lua_Number)TICKS_PER_SECOND);
 	return 1;
 }
 
@@ -2000,6 +2050,12 @@ void lua_chimera_api_map_unload(
 	void)
 {
 	short index;
+
+	if (lua_tick_rate_changed)
+	{
+		lua_tick_rate_changed = FALSE;
+		game_time_reset_speed();
+	}
 
 	if (lua_framerate_changed_by_sandbox)
 	{

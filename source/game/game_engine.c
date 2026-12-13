@@ -636,6 +636,7 @@ boolean cache_file_tags_are_ce(void);
 #include "mcc_ui_teams.h"
 #include "game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "game_engine_playlist.h" /* port: the built-ins' builders */
+#include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge.c */
 #endif
@@ -1998,9 +1999,31 @@ static void scoreboard_draw_mark(
 	return;
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port/linux/src/delta_peer_game.c's */
+int delta_peer_game_machine_is_bot(int machine_index);
+#endif
+
+/* port: whether a player is a computer player (the multiplayer bots, port/
+linux/game/mpbots.c): this machine's own, or in a game it joined, one its
+host's Delta roster marks (a host that says nothing, OpenCE's or an older
+build's, has none here) */
+static boolean scoreboard_player_bot(
+	struct player_datum const *player)
+{
+#ifdef HALO_GAME_BROWSER
+	return player && player->local_player_index == NONE &&
+		delta_peer_game_machine_is_bot(player->network_player_data.machine_index);
+#else
+	(void)player;
+	return FALSE;
+#endif
+}
+
 /* port: the name a scoreboard shows a player by: their Delta profile's when
 they share it (port/linux/game/profile_names.c; in buffer, as long as the
-column), else their own */
+column), else their own; a bot's with BOT after it (its name cut short to
+fit) */
 static wchar_t const *scoreboard_player_name(
 	long player_index,
 	struct player_datum const *player,
@@ -2012,9 +2035,22 @@ static wchar_t const *scoreboard_player_name(
 		return buffer;
 #else
 	(void)player_index;
-	(void)buffer;
-	(void)size;
 #endif
+	if (scoreboard_player_bot(player) && size > 5)
+	{
+		static wchar_t const mark[] = { ' ', 'B', 'O', 'T', 0 };
+		long length = 0;
+		long index;
+
+		while (length < size - 5 && length < (long)NUMBEROF(player->name) && player->name[length])
+			length++;
+		for (index = 0; index < length; index++)
+			buffer[index] = player->name[index];
+		for (index = 0; mark[index]; index++)
+			buffer[length + index] = mark[index];
+		buffer[length + index] = 0;
+		return buffer;
+	}
 	return player->name;
 }
 
@@ -2037,8 +2073,9 @@ int delta_peer_player_platform(int player_index);
 
 /* display.scoreboard_platforms: the menus whose look the logos take (as
 pc_menus_set), or NONE when they are not shown: "auto" with the
-Chupathingy menus only (the Xbox's and Gearbox's stay as the originals
-were), "on" with any, "off" never */
+Chupathingy menus only (the Xbox's stay as the original was), "on" with
+any, "off" never. Asked only while display.scoreboard_icons is on, which
+comes first: off, no logos whatever this says (game issue #1399) */
 static short scoreboard_platforms_style(
 	void)
 {
@@ -5443,6 +5480,10 @@ void game_engine_player_killed(
 	if (!team_change)
 		game_stats_player_killed(killing_player_index, dead_player_index, friendly_fire);
 #endif
+	/* port: the dedicated server's Lua scripts' EVENT_KILL and EVENT_DIE
+	(port/linux/game/lua_sapp.c); nothing in any other build */
+	if (!team_change)
+		lua_sapp_player_killed(killing_player_index, killing_object_index, dead_player_index, friendly_fire);
 	/* the host's kill of a player who quit, ahead of this client's clock
 	(game_update_quit_players has not come to its time yet) */
 	if (network_game_distributed_client() && dead_player->quit_out_of_game_time != NONE &&

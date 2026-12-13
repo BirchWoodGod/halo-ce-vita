@@ -63,6 +63,7 @@ keeps fewer lines. HALO_CONSOLE_NO_CHAT leaves all of it out.
 #include "cseries.h"
 #include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
+#include "cutscene/cinematics.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/players.h"
@@ -89,6 +90,7 @@ keeps fewer lines. HALO_CONSOLE_NO_CHAT leaves all of it out.
 #include "../src/delta_moderation.h"
 
 #include "chat.h"
+#include "lua_sapp.h"
 #ifdef HALO_GAME_BROWSER
 #include "../src/ui_overlay.h"
 #include "lobby_screen.h"
@@ -145,10 +147,12 @@ enum
 	OpenCE's host does: one that joined since learns them) */
 	BRIDGE_CONFIG_TIME = 3000,
 	/* the server's lines kept in the chat, a host's notices and Delta's
-	server lines alike: the same line again within this long
-	(milliseconds) is left out, of the last few (a screen of notices sent
-	each second, or a host that sends a line both ways) */
-	NOTICE_REPEAT_TIME = 15000,
+	server lines alike: the same line again within this long of its last
+	coming (milliseconds) is left out, of the last few (a host that sends
+	a line both ways, or a screen of notices sent each second); one the
+	host repeats on purpose, further apart, shows each time (game issue
+	#1530) */
+	NOTICE_REPEAT_TIME = 2000,
 	NOTICE_RECENT = 8,
 };
 
@@ -485,9 +489,9 @@ static void filter_read(void)
 #endif
 }
 
-/* whether the server's line was put in the chat within NOTICE_REPEAT_TIME
-(its text, spaces at either end left out); if not, it is noted as put there
-now */
+/* whether the server's line came within NOTICE_REPEAT_TIME of its last
+coming (its text, spaces at either end left out): a burst of the same line
+shows once, however long it goes on; either way, it is noted as come now */
 static boolean server_line_repeated(char const *text, int length)
 {
 	unsigned long now = system_milliseconds();
@@ -507,6 +511,7 @@ static boolean server_line_repeated(char const *text, int length)
 		if (chat.notice_times[index] && chat.notice_fingerprints[index] == fingerprint &&
 			now - chat.notice_times[index] < NOTICE_REPEAT_TIME)
 		{
+			chat.notice_times[index] = now ? now : 1;
 			return TRUE;
 		}
 	}
@@ -795,6 +800,10 @@ static int host_line(int machine_index, int scope, char const *text, int length)
 
 	if (player == NONE)
 		return _delta_chat_refused_off;
+	/* the dedicated server's Lua scripts' EVENT_CHAT, and their commands (a
+	line beginning with a slash or a backslash, which nobody hears): lua_sapp.c */
+	if (!lua_sapp_chat(player, scope, text, length))
+		return _delta_chat_refused_none;
 	if (chat.host_filtering)
 		blocked = delta_chat_filter_check(&chat.host_filter, text, length, NULL, 0) > 0;
 	reason = delta_chat_host_decide(chat.host_mode, scope, teams, FALSE, blocked);
@@ -1771,6 +1780,16 @@ static void quick_buttons(void)
 	if (!input_has_gamepad(controller) || !(pad = input_get_gamepad_state(controller)))
 		return;
 	up = pad->buttons[_gamepad_binary_button_dpad_up] == 1;
+#ifndef HALO_CONSOLE_NO_FORGE
+	/* (a Forge session's player's d-pad up is its monitor and Spartan
+	button: forge.c) */
+	{
+		extern boolean forge_takes_dpad_up(short gamepad_index);
+
+		if (forge_takes_dpad_up(controller))
+			up = FALSE;
+	}
+#endif
 	down = pad->buttons[_gamepad_binary_button_dpad_down] == 1;
 	if (chat.quick_shown && system_milliseconds() - chat.quick_time > QUICK_TIME)
 		chat.quick_shown = FALSE;
@@ -2365,6 +2384,17 @@ void chat_draw(short local_player_index)
 	area.y0 = (short)(window.y0 - render.camera.viewport_bounds.y0);
 	area.y1 = (short)(window.y1 - render.camera.viewport_bounds.y0);
 	bottom = (short)(area.y1 - CHAT_ABOVE_BOTTOM);
+	/* (network co-op draws them through cinematics, hud_draw_screen: kept
+	above the letterbox's bottom bar, an eighth of the view at its fullest,
+	which is drawn over the HUD) */
+	if (cinematic_in_progress() && cinematic_globals && cinematic_globals->letterbox_amount > 0.f)
+	{
+		real viewport_height = (real)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+		short above_bar = (short)(viewport_height - cinematic_globals->letterbox_amount * 0.125f * viewport_height - 1.f);
+
+		if (bottom > above_bar)
+			bottom = above_bar;
+	}
 	/* (drawn CHAT_SCALE times the size about the lines' lower left: laid
 	out over the area as it is before the scale) */
 	anchor_x = (real)area.x0;
@@ -2704,6 +2734,41 @@ void chat_draw_overlay(float left, float top, float right, float bottom)
 		bottom = entry_top - OVERLAY_ENTRY_GAP;
 		shown++;
 	}
+}
+#endif
+
+#if defined(HALO_SERVER_BOTS) && defined(CHAT_HOST)
+/* (a dedicated server's bots, server_bots_hooks.h) a line said by the one
+player of one of the host's virtual machines, to everyone, as its own line
+goes (every Delta machine, and OpenCE's while its chat is bridged, shows it
+as that player's). The server's own: not the players' filter or the Lua
+scripts' chat event, which are for what people say. 1 if it went */
+int chat_virtual_player_say(int machine_index, char const *text)
+{
+	struct network_game *game = chat_game();
+	long player = game ? machine_player(game, machine_index) : NONE;
+	boolean teams = game_teams(game);
+	struct delta_wire_chat_line line;
+	int length;
+
+	if (player == NONE || !text || delta_peer_game_role() != 2 ||
+		delta_chat_host_decide(chat.host_mode, _delta_chat_scope_all, teams, FALSE, 0))
+	{
+		return 0;
+	}
+	csmemset(&line, 0, sizeof(line));
+	line.kind = _delta_chat_kind_player;
+	line.scope = _delta_chat_scope_all;
+	line.speaker_machine = (unsigned char)machine_index;
+	line.speaker_player = (unsigned char)player;
+	line.name_length = wide_to_utf8(game->players[player].name, NUMBEROF(game->players[player].name), line.name,
+		(int)sizeof(line.name));
+	length = (int)strlen(text);
+	line.length = MIN(length, DELTA_WIRE_CHAT_TEXT_SIZE);
+	csmemcpy(line.text, text, line.length);
+	if (delta_wire_chat_text_valid(line.text, line.length, 0) < 0)
+		return 0;
+	return route(&line, player_team(game, player), teams) > 0;
 }
 #endif
 

@@ -53,6 +53,7 @@ gamespy_listing, whose port takes the joins): off by default.
 
 #include "ce_transport.h"
 #include "ce_messages.h"
+#include "script_rcon.h"
 #include "gamespy_listing.h"
 
 /* (game_engine_ctf.c's and the other game types', the server's) */
@@ -1469,8 +1470,8 @@ made: white) */
 	}
 	biped.unknown_6bits_a = 63;
 	biped.baseline = 1;
-	biped.grenades[0] = unit->unit.grenade_counts[0] & 7;
-	biped.grenades[1] = unit->unit.grenade_counts[1] & 7;
+	biped.grenades[0] = unit->unit.grenade_counts[0];
+	biped.grenades[1] = unit->unit.grenade_counts[1];
 	biped.body = ce_body_bits(unit->object.body_vitality);
 	biped.shield = ce_shield_bits(unit->object.shield_vitality);
 	ce_payload_put_biped_create(&payload, &biped);
@@ -1514,8 +1515,8 @@ static void put_biped_update(
 	/* (our game's shield is the one: a client's own guess of it is put
 	right) */
 	update.apply_shield = TRUE;
-	update.grenades[0] = unit->unit.grenade_counts[0] & 7;
-	update.grenades[1] = unit->unit.grenade_counts[1] & 7;
+	update.grenades[0] = unit->unit.grenade_counts[0];
+	update.grenades[1] = unit->unit.grenade_counts[1];
 	update.body = ce_body_bits(unit->object.body_vitality);
 	update.shield = ce_shield_bits(unit->object.shield_vitality);
 	ce_payload_put_biped_update(payload, &update);
@@ -2764,6 +2765,18 @@ void server_ce_update(
 		if (ce.clients[index].active)
 			between_games(&ce.clients[index], &status);
 	}
+	/* (each player's rcon requests: the server's scripts', script_rcon.c) */
+	for (index = 0; index < CE_CLIENTS; index++)
+	{
+		struct ce_client *client = &ce.clients[index];
+		char password[CE_RCON_PASSWORD_SIZE + 1], command[CE_RCON_COMMAND_SIZE + 1];
+
+		while (client->active && client->machine_index != NONE && ce_transport_next_rcon(client->peer, password,
+			(int)sizeof(password), command, (int)sizeof(command)))
+		{
+			script_rcon_command(client->machine_index, password, command);
+		}
+	}
 	if (status.state != _dedicated_state_in_game)
 	{
 		last_tick = NONE;
@@ -3143,6 +3156,25 @@ boolean server_ce_tell(
 	if (!client || !client->loaded)
 		return FALSE;
 	send_chat(client, text);
+	return TRUE;
+}
+
+boolean server_ce_rcon(
+	long machine_index,
+	long controller_index,
+	char const *text)
+{
+	struct ce_client *client = client_for_player(machine_index, controller_index);
+	struct ce_payload payload;
+	unsigned char out[PAYLOAD_SIZE];
+
+	if (!client)
+		return FALSE;
+	if (!client->loaded)
+		return TRUE;
+	ce_payload_begin(&payload, out, sizeof(out));
+	ce_payload_put_rcon_response(&payload, text);
+	ce_transport_send(client->peer, out, ce_payload_end(&payload), TRUE);
 	return TRUE;
 }
 

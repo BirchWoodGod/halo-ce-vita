@@ -27,14 +27,16 @@ D3DX do for an effect:
   HUDSCALE, NEARCLIPDISTANCE, FARCLIPDISTANCE).
 OpenSauce is Kornner Studios' (GPL-3.0-or-later); its sources are read as
 facts. Desktop OpenGL draws it, and so does bgfx, from the same effects
-(opensauce_postprocess_bgfx.inl); OpenGL ES and the consoles' layers say
-they don't (halo_opensauce_pp_available), and the game logs that.
+(opensauce_postprocess_bgfx.inl), Android's bgfx (Vulkan) too; OpenGL ES
+and the consoles' layers say they don't (halo_opensauce_pp_available), and
+the game logs that.
 */
 
 #include "opensauce_postprocess.h"
 
-#if !defined(HALO_GL_ES) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_CONSOLE_GLES2) && \
-	!defined(HALO_CONSOLE_NATIVE_RENDERER) && !defined(HALO_CONSOLE) && !defined(HALO_SERVER)
+#if (!defined(HALO_GL_ES) || (defined(HALO_ANDROID) && defined(HALO_BGFX))) && !defined(HALO_CONSOLE_GL_LAYER) && \
+	!defined(HALO_CONSOLE_GLES2) && !defined(HALO_CONSOLE_NATIVE_RENDERER) && !defined(HALO_CONSOLE) && \
+	!defined(HALO_SERVER)
 
 #include "d3d9_effect.h"
 
@@ -523,7 +525,9 @@ static void ppgl_pass_state(void)
 	glDisable(GL_BLEND);
 	glDisable(GL_CULL_FACE);
 	glDisable(GL_POLYGON_OFFSET_FILL);
+#ifndef HALO_GL_ES
 	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+#endif
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	glDepthMask(GL_FALSE);
 }
@@ -1086,7 +1090,13 @@ int halo_opensauce_pp_available(void)
 	if (vk_active())
 		return 0;
 #endif
+#ifdef HALO_GL_ES
+	/* (Android's OpenGL ES: the effects' GLSL is desktop OpenGL's; only its
+	bgfx draws them, above) */
+	return 0;
+#else
 	return device.gl_ready && !ppgl.failed;
+#endif
 }
 
 long halo_opensauce_pp_effect_load(const void *binary, unsigned long size, const char *name, const char *technique)

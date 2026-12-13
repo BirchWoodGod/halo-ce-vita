@@ -27,6 +27,9 @@ void menu_screens_render(void);
 /* whether the menus under the screen up are drawn (a question's, over the
 screen it was asked from), or not (a page's, which covers them) */
 boolean menu_screens_over_menus(void);
+/* whether the screen up draws what the screen of widgets under it shows
+(GAME SETUP's): that screen's game data still runs each frame, undrawn */
+boolean menu_screens_widgets_shown(void);
 
 /* ---------- the screens of the other files
 
@@ -64,18 +67,199 @@ boolean menu_screens_waiting(void);
 /* milliseconds since the screen up opened (it takes no A at first: the A
 that opened it) */
 unsigned long menu_screens_open_time(void);
+/* the controller of the button the screen up got last (0 before any) */
+short menu_screens_controller(void);
 
-/* a page laid out as the settings pages (Video Setup's), its parts: the
-title (NULL: none), the band and the prompts' bar; a row's back from y, height high,
-lit when chosen (at the pages' left and width); a value's arrow, left
-(direction -1) or right (1), x its middle and y its top; text's size made
-smaller to fit width (never cut); and the help under the rows, broken to
-fit, from top */
+/* the Xbox's question box over the shade, as QUIT's (menu_quit.c): its
+header, its lines ("\n" between them), and its small B and A prompts
+(their words, NULL none; their places given back, for the pointer), the box
+width wide (0: its picture's own width), all at alpha */
+void menu_screens_question(char const *header, char const *text, char const *cancel_word, char const *ok_word,
+	float width, float cancel[4], float ok[4], unsigned int alpha);
+
+/* ---------- Profiles' list (menu_functions.c's, as the widgets show it)
+for its screen on the overlay (menu_profiles.c): read again on open, its
+rows (the profiles, Create New Profile, DELTA where it shows), the row
+chosen, a row's text, and the card of the row chosen; choosing one makes it
+player 1's, deleting one asks first, DELTA opens Delta Profile */
+
+enum
+{
+	_menu_profile_row_profile,
+	_menu_profile_row_new,
+	_menu_profile_row_delta,
+};
+
+#define MENU_PROFILE_DELTA_ROWS 5
+
+struct menu_profile_card
+{
+	short kind;
+	/* a profile's: its name (UTF-8), color, level, the difficulty it
+	finished the campaign on (NONE: not yet), its look inverted, and its
+	"Delta:" line ("": none) */
+	char name[48];
+	short color;
+	short level;
+	short difficulty;
+	boolean inverted;
+	char delta_line[96];
+	/* DELTA's: the title and its rows (label and value); color is player
+	1's (NONE: none) */
+	char delta_title[64];
+	short delta_rows;
+	char delta_label[MENU_PROFILE_DELTA_ROWS][96];
+	char delta_value[MENU_PROFILE_DELTA_ROWS][48];
+};
+
+void pc_menu_profiles_open(void);
+short pc_menu_profiles_items(void);
+short pc_menu_profiles_chosen(void);
+void pc_menu_profiles_choose(short item);
+void pc_menu_profiles_row(short item, char *text, int size);
+void pc_menu_profiles_card(struct menu_profile_card *card);
+boolean pc_menu_profiles_select(short controller);
+boolean pc_menu_profiles_delete_request(void);
+boolean pc_menu_profiles_delete(void);
+void pc_menu_profiles_delete_cancel(void);
+boolean pc_menu_profiles_delta_open(void);
+
+/* Create New Profile (ui_widget_event_handler_functions.c), as "new
+campaign chosen" and "new campaign decision" make one for the widgets but
+with no level named: the keyboard on a free name for controller's player;
+then, once it closed, the profile made with the name typed and made player
+1's (1), the keyboard cancelled (NONE), or not made (0) */
+boolean ui_widget_port_new_profile_begin(short controller);
+short ui_widget_port_new_profile_finish(void);
+
+/* ---------- GAME SETUP and the game type editor (menu_functions.c's rows,
+as the widgets show them) for their screens on the overlay
+(menu_game_setup.c): the page shown (the editor's GENERAL to INDICATORS, or
+GAME SETUP), each place's row (its label, its value, whether left and right
+change it, a text field's text as typed), the place chosen, and the help
+of the row chosen or the message in its place, as the screen of widgets'
+rows were last filled; and a page of the editor opened in the one shown's
+place, as its tab does */
+
+enum
+{
+	_menu_host_page_general,
+	_menu_host_page_players,
+	_menu_host_page_weapons,
+	_menu_host_page_vehicles,
+	_menu_host_page_indicators,
+	_menu_host_page_setup,
+	NUMBER_OF_MENU_HOST_PAGES = _menu_host_page_setup
+};
+
+#define MENU_HOST_SLOTS 10
+
+struct menu_host_view
+{
+	short page;
+	short slot_count;
+	short focused;
+	/* co-op's GAME SETUP: no game type to edit (no Y) */
+	boolean cooperative;
+	boolean shown[MENU_HOST_SLOTS];
+	boolean arrows[MENU_HOST_SLOTS];
+	char label[MENU_HOST_SLOTS][64];
+	char value[MENU_HOST_SLOTS][136];
+	char help[400];
+};
+
+void pc_menu_host_view(struct menu_host_view *view);
+boolean pc_menu_host_page_open(short page);
+
+/* as a screen of widgets (its tag's name) draws them: its own picture and
+its pictures alone (a title's), TRUE when it has a picture; and its
+prompts, a word shown for each of words that names one of its prompt
+widgets ("accept": chupathingy/prompts/accept), with its button, laid out as
+the widgets lay them out (a wide key cap moves the pieces left of it), the
+place of each word's button and word given back in places (when not NULL;
+none: x0 above x1); FALSE when it has none */
+boolean menu_screens_widget_frame(char const *tag_name);
+boolean menu_screens_prompts(char const *tag_name, char const *const *words, short count, float places[][4]);
+/* a settings row as row_widget (a row of tools/port_settings.py's: its
+picture, its label and its spinner) draws it at x, y, the picture's lit
+frame when lit: the label, and the value (NULL none) between the spinner's
+arrows (arrows), each color 0 for the widget's own */
+/* the plasma ui_widget.c adds to the picture of a list's item with the
+focus, over its box */
+void menu_screens_focus_plasma(float x0, float y0, float x1, float y1);
+void menu_screens_row(char const *row_widget, float x, float y, boolean lit, char const *label,
+	unsigned int label_color, char const *value, unsigned int value_color, boolean arrows);
+/* a page laid out as the settings pages (Video Setup's): the screen of
+widgets' frame, menu_screens_widget_frame, of the screen up (else the title,
+NULL none, the band and the prompts' bar drawn by code); and text's size
+made smaller to fit width, never cut (the overlay's own text) */
 void menu_screens_page_frame(char const *title);
-void menu_screens_row_back(float y, float height, boolean lit);
-void menu_screens_arrow(float x, float y, short direction);
 float menu_screens_fitted_size(int font, float size, float width, char const *text);
-void menu_screens_help(char const *help, float top, unsigned int color);
+/* the help in its widget (its box, font and color; color 0 its own) */
+void menu_screens_help_widget(char const *widget, char const *help, unsigned int color);
+
+/* ---------- a widget's look (menu_tags.c), to draw what it drew
+
+A widget of the menus by its tag's name ("pc\\chupathingy\\prompts\\accept"):
+its bounds (the menus' 640 by 480, before its parent's offset), its
+picture's and its list arrows' bitmaps (their tags' names, NULL none) and
+the arrows' bounds, its text's font (NULL none), color (RGBA, and with the
+focus),
+justification (0 left, 1 right, 2 centered) and offsets (x: its left only),
+its own text (UTF-8, "" none) and its children's count; a child's widget
+and its offset. FALSE when there is no such widget. */
+struct menu_widget_look
+{
+	short x0, y0, x1, y1;
+	char const *bitmap;
+	char const *font;
+	unsigned int text_color;
+	/* (its text's while it has the focus: the menus' white) */
+	unsigned int focus_color;
+	short justification;
+	short text_x, text_y;
+	char const *header_bitmap;
+	char const *footer_bitmap;
+	short header[4], footer[4];
+	short child_count;
+	char text[192];
+};
+
+boolean pc_menu_widget_look(char const *name, struct menu_widget_look *look);
+boolean pc_menu_widget_child(char const *name, short index, char const **child, short *x, short *y);
+/* the index-th string of the widget's string list (UTF-8), "" and FALSE when
+it has none */
+boolean pc_menu_widget_string(char const *name, short index, char *text, int size);
+
+/* text as the menus' text widgets draw it (ui_widget.c: draw_unicode_string
+and the high-res text's glyphs), in font (a font tag's name, "ui\\large_ui"),
+laid out in the box x0, y0 to x1, y1 by justification (as a look's), wrapped
+at its right when wrap, color RGBA (white the menus' white, as a text
+box's), each character after its drop shadow;
+"\n" ends a line. Without the high-res text (display.high_res_text off) the
+overlay's own text, as tall as the font's lines. FALSE (nothing drawn) when
+there is no such font. _width: the width of its characters' cells (0
+without the high-res text) */
+boolean menu_text(char const *font, float x0, float y0, float x1, float y1, short justification, boolean wrap,
+	unsigned int color, char const *text);
+float menu_text_width(char const *font, char const *text);
+/* the height of a line of the font's text (its lines' spacing) */
+float menu_text_line_height(char const *font);
+/* text in the menus' large font (ui\\large_ui) or small one, as a text widget
+from x, y (its top) width wide draws it, aligned (UI_ALIGN_LEFT...) to x,
+its right or its middle; never made smaller (a widget cuts it at its box) */
+boolean menu_text_at(boolean small, float x, float y, float width, int align, unsigned int color, char const *text);
+
+/* a widget's look drawn as ui_widget.c draws it, at x, y (its parent's
+offset): its picture (frame: the bitmap's), its text (color 0: its own;
+text NULL: its own), its list's arrows (a frame each, NONE: not drawn), or
+the widget by its name with its own text and its children's, every one of
+them as it is */
+boolean menu_widget_picture(struct menu_widget_look const *look, short frame, float x, float y, unsigned int color);
+boolean menu_widget_text(struct menu_widget_look const *look, float x, float y, unsigned int color, char const *text);
+void menu_widget_arrows(struct menu_widget_look const *look, float x, float y, short left_frame, short right_frame,
+	unsigned int color);
+void menu_widget_draw(char const *name, float x, float y, short frame);
 
 /* ---------- pictures (menu_pictures.c)
 
@@ -91,7 +275,8 @@ boolean menu_picture_part(char const *name, short index, float u0, float v0, flo
 	float width, float height, unsigned int color);
 boolean menu_picture_size(char const *name, short index, short *width, short *height);
 /* as a widget from x0, y0 to x1, y1 draws its bitmap: one to a texel from
-its top left, cut at the widget's edges (a frame of ui.map's the menus scale:
+its top left, cut at the widget's edges, or stretched to them where the
+widget is the larger (draw_bitmap_in_rect) (a frame of ui.map's the menus scale:
 at its size and place, menu_tags.c) */
 boolean menu_picture_in_widget(char const *name, short index, float x0, float y0, float x1, float y1,
 	unsigned int color);

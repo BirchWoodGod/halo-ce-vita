@@ -14855,7 +14855,7 @@ clip distances (what the player sees of the world, kept into the maps
 played after it), and a file written (the debug camera's, a core save). The
 gameplay settings Halo PC lets a map set for its own games, rider_ejection
 and stun_enable, it may set: they are put back as they were when the map is
-unloaded (hs_downloaded_map_settings_restore) */
+unloaded (hs_map_settings_restore), as any map's are */
 static char const *const hs_functions_denied_to_downloaded_maps[]=
 {
 	"player0_look_invert_pitch",
@@ -14882,9 +14882,13 @@ static char const *const hs_globals_denied_to_downloaded_maps[]=
 static boolean hs_scenario_downloaded = FALSE;
 
 #ifdef HALO_CUSTOM_EDITION
-/* port: the gameplay settings a downloaded map may set, as they were before
-it was loaded: put back when it is unloaded, so the maps played after it play
-as they would have (hs_globals_denied_to_downloaded_maps) */
+/* port: the gameplay settings a map's scripts may set (rider_ejection,
+stun_enable), as they were before the map was loaded (the console's or the
+config's): put back when it is unloaded, so the maps played after it play as
+they would have. Any map's, not only a downloaded one's: Extinction's and
+Hugeass's scripts turn rider_ejection off, and a host kept it off for every
+map after them while its clients started each map with it on, so a flipped
+vehicle's riders were thrown out on the clients and kept in on the host */
 extern boolean rider_ejection;
 extern boolean stun_enable;
 static struct
@@ -14892,26 +14896,26 @@ static struct
 	boolean saved;
 	boolean rider_ejection;
 	boolean stun_enable;
-} hs_downloaded_map_settings;
+} hs_map_settings;
 
-static void hs_downloaded_map_settings_save(
+static void hs_map_settings_save(
 	void)
 {
-	hs_downloaded_map_settings.saved = TRUE;
-	hs_downloaded_map_settings.rider_ejection = rider_ejection;
-	hs_downloaded_map_settings.stun_enable = stun_enable;
+	hs_map_settings.saved = TRUE;
+	hs_map_settings.rider_ejection = rider_ejection;
+	hs_map_settings.stun_enable = stun_enable;
 
 	return;
 }
 
-static void hs_downloaded_map_settings_restore(
+static void hs_map_settings_restore(
 	void)
 {
-	if (!hs_downloaded_map_settings.saved)
+	if (!hs_map_settings.saved)
 		return;
-	hs_downloaded_map_settings.saved = FALSE;
-	rider_ejection = hs_downloaded_map_settings.rider_ejection;
-	stun_enable = hs_downloaded_map_settings.stun_enable;
+	hs_map_settings.saved = FALSE;
+	rider_ejection = hs_map_settings.rider_ejection;
+	stun_enable = hs_map_settings.stun_enable;
 
 	return;
 }
@@ -15297,8 +15301,6 @@ static void hs_scenario_functions_check(
 	if (hs_scenario_downloaded)
 	{
 		error(_error_silent, "%s is a downloaded map: its scripts may call and set less", cache_file_loaded_map_name());
-		hs_downloaded_map_settings_restore();
-		hs_downloaded_map_settings_save();
 	}
 #endif
 #ifdef HALO_MAP_LIST
@@ -15832,6 +15834,10 @@ void hs_initialize_for_new_map(
 	/* port: Halo PC's movement settings the last map's scripts set, put
 	back (input_abstraction.c) */
 	input_abstraction_script_movement_reset();
+	/* port: the settings a map's scripts may set, kept before its scripts
+	run, put back when it is unloaded (hs_dispose_from_old_map) */
+	hs_map_settings_restore();
+	hs_map_settings_save();
 #endif
 	scenario = global_scenario_index != NONE ? global_scenario_get() : NULL;
 	hs_allocate();
@@ -15863,7 +15869,7 @@ void hs_dispose_from_old_map(
 	csmemset(hs_scenario_disabled_globals, 0, sizeof(hs_scenario_disabled_globals));
 	csmemset(hs_scenario_skipped_nodes, 0, sizeof(hs_scenario_skipped_nodes));
 #ifdef HALO_CUSTOM_EDITION
-	hs_downloaded_map_settings_restore();
+	hs_map_settings_restore();
 #endif
 	hs_runtime_dispose_from_old_map();
 	object_lists_dispose_from_old_map();
@@ -18314,7 +18320,7 @@ static boolean hs_compile_and_evaluate_command(
 		error(_error_log, "the host's console: a command that changes the game refused (a public game)");
 		return FALSE;
 	}
-	csstrncpy(buffer, expression, sizeof(buffer));
+	csstrncpy(buffer, expression, sizeof(buffer)); SERVER_BOTS(if (server_bots_console_command(expression)) return TRUE;)
 	buffer[sizeof(buffer)-1] = 0;
 	if (strchr(buffer, ';'))
 		buffer[0] = 0;

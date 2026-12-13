@@ -921,6 +921,9 @@ and passed on after the frame (bg_present) */
 #endif
 
 	unsigned long uniform_bytes;
+	/* the transient vertex and index bytes the frame's draws have taken
+	(bg_transient_cap) */
+	unsigned long transient_bytes;
 	unsigned long drawn, skipped, stat_tests, stat_seen, stat_waited;
 	/* draws left out because the frame's transient vertices or indices ran
 	out and no buffer of their own could be made (bg_draw) */
@@ -5228,6 +5231,32 @@ static BOOL bg_enumerate_repeat(bgfx_program_handle_t program, uint64_t state, u
 	return FALSE;
 }
 
+/* the most transient vertex and index bytes a frame's draws take. bgfx grows
+its transient buffers on demand (a frame that needs more gets a chunk of
+its own, and the buffers stay that size a while), so without a ceiling a
+frame as dense as SPV3's b30 (game issue #1801) takes memory a phone or an
+old GPU doesn't have. Past it the draw is left out, as it was when the
+buffers were fixed. HALO_BGFX_TRANSIENT_CAP_MB sets it (2 to 4096) */
+static unsigned long bg_transient_cap(void)
+{
+	static unsigned long cap;
+
+	if (!cap)
+	{
+#ifdef HALO_ANDROID
+		unsigned long mb = 128;
+#else
+		unsigned long mb = 256;
+#endif
+		const char *text = getenv("HALO_BGFX_TRANSIENT_CAP_MB");
+
+		if (text && atoi(text) >= 2 && atoi(text) <= 4096)
+			mb = (unsigned long)atoi(text);
+		cap = mb << 20;
+	}
+	return cap;
+}
+
 /* whether a draw of the pass through every shader leaves the frame that is
 shown half of the uniform space and of the transient buffers there were
 when the pass started */
@@ -6026,10 +6055,10 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	bgfx_index_buffer_handle_t own_indices = BGFX_INVALID_HANDLE;
 	float texture_scale[4][4];
 	unsigned short rect[4];
-	unsigned long generated, uniform_bytes;
+	unsigned long generated, uniform_bytes, transient_need;
 	uint32_t stencil, back_stencil, rgba;
 	uint64_t state;
-	BOOL has_depth, native, starved = FALSE, failed = FALSE;
+	BOOL has_depth, native, starved = FALSE, past_cap = FALSE, failed = FALSE;
 	/* (the game's wireframe, a filled primitive's: bg_wire_indices) */
 	BOOL wire = D3D__RenderState[D3DRS_FILLMODE] == D3DFILL_WIREFRAME && type >= D3DPT_TRIANGLELIST &&
 		type <= D3DPT_POLYGON;
@@ -6181,12 +6210,35 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		bg.skipped++;
 		return;
 	}
+	/* a frame past the ceiling on its transient bytes: the draw is left out
+	(bg_transient_cap) */
+	transient_need = (BGFX_HANDLE_IS_VALID(cached) || BGFX_HANDLE_IS_VALID(cached_dynamic) ? 0 :
+		(unsigned long)vertex_count * BG_VERTEX_BYTES) + generated * sizeof(WORD);
+	if (bg.transient_bytes + transient_need > bg_transient_cap())
+	{
+		static BOOL capped;
+
+		if (!capped)
+			platform_log("bgfx: a frame passed %lu MB of transient vertices and indices (HALO_BGFX_TRANSIENT_CAP_MB); "
+				"its draws past it are left out", bg_transient_cap() >> 20);
+		capped = TRUE;
+		starved = past_cap = TRUE;
+	}
+	else if (transient_need && bg.transient_bytes <= (64UL << 20) && bg.transient_bytes + transient_need > (64UL << 20))
+	{
+		static BOOL grown;
+
+		if (!grown)
+			platform_log("bgfx: a frame needs more than 64 MB of transient vertices and indices; the buffers grow "
+				"(up to %lu MB)", bg_transient_cap() >> 20);
+		grown = TRUE;
+	}
 	/* a frame whose transient vertices or indices ran out (a map as dense
 	as SPV3's b30, game issue #1801): the draw's own buffers, made for it and
 	let go after its submit (bgfx keeps them until the frame is drawn), as
 	OpenGL streams any amount. Slower than the transient ones, so only past
 	them; left out only if bgfx has no buffer left to give */
-	if (!BGFX_HANDLE_IS_VALID(cached) && !BGFX_HANDLE_IS_VALID(cached_dynamic) &&
+	if (!starved && !BGFX_HANDLE_IS_VALID(cached) && !BGFX_HANDLE_IS_VALID(cached_dynamic) &&
 		bgfx_get_avail_transient_vertex_buffer((uint32_t)(vertex_count + BG_OVERLAY_RESERVE_VERTICES), &bg.layout) <
 			vertex_count + BG_OVERLAY_RESERVE_VERTICES)
 	{
@@ -6207,7 +6259,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		own_indices = bgfx_create_index_buffer(memory, BGFX_BUFFER_NONE);
 		starved = !BGFX_HANDLE_IS_VALID(own_indices);
 	}
-	if (BGFX_HANDLE_IS_VALID(own_vertices) || BGFX_HANDLE_IS_VALID(own_indices) || starved)
+	if (BGFX_HANDLE_IS_VALID(own_vertices) || BGFX_HANDLE_IS_VALID(own_indices) || (starved && !past_cap))
 	{
 		static BOOL logged;
 
@@ -6236,6 +6288,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	if (BGFX_HANDLE_IS_VALID(own_vertices) || BGFX_HANDLE_IS_VALID(own_indices))
 		bg.stat_overflow++;
 	bg.uniform_bytes += uniform_bytes;
+	bg.transient_bytes += transient_need;
 
 	/* the vertices: every input register, from the declaration's elements or
 	the current values the declaration leaves out (immediate vertices are
@@ -9650,6 +9703,7 @@ static void bg_present(void)
 		bg_vertex_cache_trim();
 	bg.frame++;
 	bg.uniform_bytes = 0;
+	bg.transient_bytes = 0;
 	bg.view = 0;
 	bg.view_used = FALSE;
 	bgfx_set_view_mode(0, BGFX_VIEW_MODE_SEQUENTIAL);

@@ -12,7 +12,7 @@ names") from a bound proof (one a host can't replay from another game),
 from a certificate of its own network, shown by their verified name
 (not masked as a look-alike), whose certificate carries an account mark
 (docs/delta/link.md, "Device identity": account marks): tester (a blue
-flame), developer (red) or owner (black), with the viewer's
+flame), developer (red) or owner (white), with the viewer's
 display.developer_flames and display.profile_names on, in a game on Delta.
 A certificate with more than one mark shows the highest: owner, then
 developer, then tester. Looks only: nothing here is sent anywhere or read by
@@ -36,24 +36,9 @@ enum
 	DEVELOPER_FLAMES_TESTER,
 	/* red */
 	DEVELOPER_FLAMES_DEVELOPER,
-	/* black */
+	/* white */
 	DEVELOPER_FLAMES_OWNER,
 	NUMBER_OF_DEVELOPER_FLAMES_ROLES
-};
-
-/* how a flame's sprites are drawn: added to what's behind them (the blue
-and red), the black one over it (alpha blended, premultiplied: a dark flame
-with a faint ember edge), or, when its sprite has no alpha to carry that
-(the stock maps' DXT1), taken away from what's behind and its ember edge
-added after, a second run of the same sprites. Adding alone can't darken,
-so the black flame is never only added */
-enum
-{
-	DEVELOPER_FLAMES_ADD,
-	DEVELOPER_FLAMES_OVER,
-	DEVELOPER_FLAMES_SUBTRACT,
-	/* (the black flame's ember edge, added after it is taken away) */
-	DEVELOPER_FLAMES_EMBER,
 };
 
 enum
@@ -178,24 +163,6 @@ static inline int developer_flames_recolorable(int format)
 	}
 }
 
-/* whether a format has an alpha channel this file can set texel by texel
-(a 1-bit alpha is too coarse for the black flame's edge) */
-static inline int developer_flames_has_alpha(int format)
-{
-	return format == DEVELOPER_FLAMES_A8R8G8B8 || format == DEVELOPER_FLAMES_A4R4G4B4 ||
-		format == DEVELOPER_FLAMES_DXT3 || format == DEVELOPER_FLAMES_DXT5;
-}
-
-/* how a role's flame is drawn: the black one over what's behind it when
-its sprite's copies are recolored and every bitmap can carry its edge in
-alpha (all_alpha), else taken away; the others added */
-static inline int developer_flames_draw_mode(int role, int all_alpha)
-{
-	if (role != DEVELOPER_FLAMES_OWNER)
-		return DEVELOPER_FLAMES_ADD;
-	return all_alpha ? DEVELOPER_FLAMES_OVER : DEVELOPER_FLAMES_SUBTRACT;
-}
-
 /* (a color's luminance, 0 to 255) */
 static inline unsigned int developer_flames_luminance(unsigned int r, unsigned int g, unsigned int b)
 {
@@ -225,24 +192,14 @@ static inline unsigned int developer_flames_byte(long value)
 	return value < 0 ? 0 : value > 255 ? 255 : (unsigned int)value;
 }
 
-/* the black flame's alpha at a luminance of the map's sprite: none where
-the sprite is black, all of it from the middle in */
-static inline unsigned int developer_flames_coverage(unsigned int luminance)
-{
-	return developer_flames_byte(2 * (long)luminance);
-}
-
-/* a texel's color for a role, from the map's sprite's color:
+/* a texel's color for a role, from the map's sprite's color, added to
+what's behind it as the map's own fire is:
 - tester: its luminance from black, to deep blue, to a violet blue, to
-  white at the core (white reads against blue maps too: it's added);
+  white at the core (white reads against blue maps too);
 - developer: black, to deep red, to a bright red, to a pale core;
-- owner, drawn over (premultiplied by developer_flames_coverage's alpha): a
-  faint ember at the edge, near black from the middle in;
-- owner, taken away: how much of what's behind goes, all of it from a
-  third of the way in;
-- owner, its ember edge: a dim orange where the sprite is faint, nothing at
-  the core (added over the dark) */
-static inline void developer_flames_color(int role, int mode, unsigned int r, unsigned int g, unsigned int b,
+- owner: black, to a cool grey white, to white, to a warm white core, so it
+  reads as fire and not as a light gone wrong */
+static inline void developer_flames_color(int role, unsigned int r, unsigned int g, unsigned int b,
 	unsigned int *out_r, unsigned int *out_g, unsigned int *out_b)
 {
 	static const unsigned int blue[4][4] =
@@ -259,48 +216,20 @@ static inline void developer_flames_color(int role, int mode, unsigned int r, un
 		{ 176, 255, 40, 20 },
 		{ 255, 255, 200, 180 },
 	};
-	static const unsigned int ember[4][4] =
-	{
-		{ 0, 255, 96, 24 },
-		{ 48, 200, 60, 14 },
-		{ 110, 40, 10, 6 },
-		{ 255, 6, 5, 7 },
-	};
-	static const unsigned int rim[4][4] =
+	static const unsigned int white[4][4] =
 	{
 		{ 0, 0, 0, 0 },
-		{ 20, 44, 12, 2 },
-		{ 56, 8, 2, 0 },
-		{ 255, 0, 0, 0 },
+		{ 96, 150, 158, 170 },
+		{ 176, 240, 240, 245 },
+		{ 255, 255, 244, 214 },
 	};
-	unsigned int luminance = developer_flames_luminance(r, g, b);
 
-	if (role == DEVELOPER_FLAMES_OWNER && mode == DEVELOPER_FLAMES_OVER)
-	{
-		unsigned int alpha = developer_flames_coverage(luminance);
-
-		developer_flames_ramp(ember, luminance, out_r, out_g, out_b);
-		*out_r = *out_r * alpha / 255;
-		*out_g = *out_g * alpha / 255;
-		*out_b = *out_b * alpha / 255;
-	}
-	else if (role == DEVELOPER_FLAMES_OWNER && mode == DEVELOPER_FLAMES_EMBER)
-	{
-		developer_flames_ramp(rim, luminance, out_r, out_g, out_b);
-	}
-	else if (role == DEVELOPER_FLAMES_OWNER)
-	{
-		*out_r = *out_g = *out_b = developer_flames_byte(3 * (long)luminance);
-	}
-	else
-	{
-		developer_flames_ramp(role == DEVELOPER_FLAMES_DEVELOPER ? red : blue, luminance, out_r, out_g, out_b);
-	}
+	developer_flames_ramp(role == DEVELOPER_FLAMES_OWNER ? white : role == DEVELOPER_FLAMES_DEVELOPER ? red : blue,
+		developer_flames_luminance(r, g, b), out_r, out_g, out_b);
 }
 
 /* the tint of a flame whose sprite has no color of its own (a luminance
-format: the shader multiplies it), red, green, blue; the black one is taken
-away */
+format: the shader multiplies it), red, green, blue */
 static inline void developer_flames_tint(int role, float *r, float *g, float *b)
 {
 	switch (role)
@@ -311,7 +240,9 @@ static inline void developer_flames_tint(int role, float *r, float *g, float *b)
 		*b = 0.3f;
 		break;
 	case DEVELOPER_FLAMES_OWNER:
-		*r = *g = *b = 1.0f;
+		*r = 1.0f;
+		*g = 0.97f;
+		*b = 0.88f;
 		break;
 	default:
 		*r = 0.5f;
@@ -332,71 +263,24 @@ static inline void developer_flames_565_rgb(unsigned int color, unsigned int rgb
 }
 
 /* (a 16-bit 5:6:5 color for a role) */
-static inline unsigned int developer_flames_565(int role, int mode, unsigned int color)
+static inline unsigned int developer_flames_565(int role, unsigned int color)
 {
 	unsigned int rgb[3], out_r, out_g, out_b;
 
 	developer_flames_565_rgb(color, rgb);
-	developer_flames_color(role, mode, rgb[0], rgb[1], rgb[2], &out_r, &out_g, &out_b);
+	developer_flames_color(role, rgb[0], rgb[1], rgb[2], &out_r, &out_g, &out_b);
 	return ((out_r >> 3) << 11) | ((out_g >> 2) << 5) | (out_b >> 3);
-}
-
-/* (each texel's luminance in a four-color DXT color block, row by row) */
-static inline void developer_flames_block_luminance(const unsigned char *block, unsigned int luminance[16])
-{
-	unsigned int c0[3], c1[3], palette[4];
-	int texel;
-
-	developer_flames_565_rgb((unsigned int)block[0] | ((unsigned int)block[1] << 8), c0);
-	developer_flames_565_rgb((unsigned int)block[2] | ((unsigned int)block[3] << 8), c1);
-	palette[0] = developer_flames_luminance(c0[0], c0[1], c0[2]);
-	palette[1] = developer_flames_luminance(c1[0], c1[1], c1[2]);
-	palette[2] = developer_flames_luminance((2 * c0[0] + c1[0]) / 3, (2 * c0[1] + c1[1]) / 3, (2 * c0[2] + c1[2]) / 3);
-	palette[3] = developer_flames_luminance((c0[0] + 2 * c1[0]) / 3, (c0[1] + 2 * c1[1]) / 3, (c0[2] + 2 * c1[2]) / 3);
-	for (texel = 0; texel < 16; texel++)
-		luminance[texel] = palette[(block[4 + texel / 4] >> (2 * (texel % 4))) & 3];
-}
-
-/* (a DXT5 alpha block holding these 16 alphas: its two ends the most and
-least, each texel the nearest of the eight steps from one to the other) */
-static inline void developer_flames_alpha_block(unsigned char *block, const unsigned int alpha[16])
-{
-	unsigned int most = 0, least = 255;
-	unsigned long long bits = 0;
-	int texel;
-
-	for (texel = 0; texel < 16; texel++)
-	{
-		most = alpha[texel] > most ? alpha[texel] : most;
-		least = alpha[texel] < least ? alpha[texel] : least;
-	}
-	block[0] = (unsigned char)most;
-	block[1] = (unsigned char)least;
-	if (most > least)
-	{
-		for (texel = 0; texel < 16; texel++)
-		{
-			/* (step 0 the most, 7 the least: codes 0 and 1 are the two ends,
-			2 to 7 the steps between) */
-			unsigned int step = ((most - alpha[texel]) * 7 + (most - least) / 2) / (most - least);
-			unsigned int code = step == 0 ? 0 : step == 7 ? 1 : step + 1;
-
-			bits |= (unsigned long long)code << (3 * texel);
-		}
-	}
-	for (texel = 0; texel < 6; texel++)
-		block[2 + texel] = (unsigned char)(bits >> (8 * texel));
 }
 
 /* (a DXT color block, its two 5:6:5 colors and their indices, for a role;
 four_color: the block is read as four colors whatever its order (DXT3's
 and DXT5's), else DXT1's rule: color 0 above color 1 is four colors, else
 three and transparent black, which the order must keep) */
-static inline void developer_flames_recolor_block(int role, int mode, unsigned char *block, int four_color)
+static inline void developer_flames_recolor_block(int role, unsigned char *block, int four_color)
 {
 	unsigned int c0 = (unsigned int)block[0] | ((unsigned int)block[1] << 8);
 	unsigned int c1 = (unsigned int)block[2] | ((unsigned int)block[3] << 8);
-	unsigned int n0 = developer_flames_565(role, mode, c0), n1 = developer_flames_565(role, mode, c1);
+	unsigned int n0 = developer_flames_565(role, c0), n1 = developer_flames_565(role, c1);
 	int was_four = four_color || c0 > c1;
 	int index;
 
@@ -437,16 +321,13 @@ static inline void developer_flames_recolor_block(int role, int mode, unsigned c
 }
 
 /* a bitmap's pixels (every mip level: each texel and block on its own, so
-swizzling doesn't matter) put on a role's colors in place: 1, or 0 for a
-format with no color of its own (a luminance or palette format, which
-developer_flames_tint colors) or a size that isn't whole texels. Alpha is
-kept, but for the black flame drawn over (DEVELOPER_FLAMES_OVER), whose
-alpha is developer_flames_coverage's of the map's own luminance */
-static inline int developer_flames_recolor(int role, int mode, int format, unsigned char *pixels, long size)
+swizzling doesn't matter) put on a role's colors in place, alpha kept: 1,
+or 0 for a format with no color of its own (a luminance or palette format,
+which developer_flames_tint colors) or a size that isn't whole texels */
+static inline int developer_flames_recolor(int role, int format, unsigned char *pixels, long size)
 {
 	long offset;
 	unsigned int r, g, b;
-	int over = mode == DEVELOPER_FLAMES_OVER;
 
 	if (!pixels || size <= 0)
 		return 0;
@@ -458,12 +339,7 @@ static inline int developer_flames_recolor(int role, int mode, int format, unsig
 			return 0;
 		for (offset = 0; offset < size; offset += 4)
 		{
-			if (over && format == DEVELOPER_FLAMES_A8R8G8B8)
-			{
-				pixels[offset + 3] = (unsigned char)developer_flames_coverage(
-					developer_flames_luminance(pixels[offset + 2], pixels[offset + 1], pixels[offset]));
-			}
-			developer_flames_color(role, mode, pixels[offset + 2], pixels[offset + 1], pixels[offset], &r, &g, &b);
+			developer_flames_color(role, pixels[offset + 2], pixels[offset + 1], pixels[offset], &r, &g, &b);
 			pixels[offset] = (unsigned char)b;
 			pixels[offset + 1] = (unsigned char)g;
 			pixels[offset + 2] = (unsigned char)r;
@@ -480,25 +356,22 @@ static inline int developer_flames_recolor(int role, int mode, int format, unsig
 
 			if (format == DEVELOPER_FLAMES_R5G6B5)
 			{
-				texel = developer_flames_565(role, mode, texel);
+				texel = developer_flames_565(role, texel);
 			}
 			else if (format == DEVELOPER_FLAMES_A1R5G5B5)
 			{
 				unsigned int cr = (texel >> 10) & 31, cg = (texel >> 5) & 31, cb = texel & 31;
 
-				developer_flames_color(role, mode, (cr << 3) | (cr >> 2), (cg << 3) | (cg >> 2), (cb << 3) | (cb >> 2),
-					&r, &g, &b);
+				developer_flames_color(role, (cr << 3) | (cr >> 2), (cg << 3) | (cg >> 2), (cb << 3) | (cb >> 2), &r, &g,
+					&b);
 				texel = (texel & 0x8000) | ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
 			}
 			else
 			{
 				unsigned int cr = (texel >> 8) & 15, cg = (texel >> 4) & 15, cb = texel & 15;
-				unsigned int alpha = texel & 0xF000;
 
-				if (over)
-					alpha = (developer_flames_coverage(developer_flames_luminance(cr * 17, cg * 17, cb * 17)) >> 4) << 12;
-				developer_flames_color(role, mode, cr * 17, cg * 17, cb * 17, &r, &g, &b);
-				texel = alpha | ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+				developer_flames_color(role, cr * 17, cg * 17, cb * 17, &r, &g, &b);
+				texel = (texel & 0xF000) | ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
 			}
 			pixels[offset] = (unsigned char)(texel & 255);
 			pixels[offset + 1] = (unsigned char)(texel >> 8);
@@ -508,35 +381,14 @@ static inline int developer_flames_recolor(int role, int mode, int format, unsig
 		if (size % 8)
 			return 0;
 		for (offset = 0; offset < size; offset += 8)
-			developer_flames_recolor_block(role, mode, pixels + offset, 0);
+			developer_flames_recolor_block(role, pixels + offset, 0);
 		return 1;
 	case DEVELOPER_FLAMES_DXT3:
 	case DEVELOPER_FLAMES_DXT5:
 		if (size % 16)
 			return 0;
 		for (offset = 0; offset < size; offset += 16)
-		{
-			if (over)
-			{
-				/* (the alpha from the color block as the map had it) */
-				unsigned int luminance[16], alpha[16];
-				int texel;
-
-				developer_flames_block_luminance(pixels + offset + 8, luminance);
-				for (texel = 0; texel < 16; texel++)
-					alpha[texel] = developer_flames_coverage(luminance[texel]);
-				if (format == DEVELOPER_FLAMES_DXT3)
-				{
-					for (texel = 0; texel < 16; texel += 2)
-						pixels[offset + texel / 2] = (unsigned char)((alpha[texel] >> 4) | ((alpha[texel + 1] >> 4) << 4));
-				}
-				else
-				{
-					developer_flames_alpha_block(pixels + offset, alpha);
-				}
-			}
-			developer_flames_recolor_block(role, mode, pixels + offset + 8, 1);
-		}
+			developer_flames_recolor_block(role, pixels + offset + 8, 1);
 		return 1;
 	default:
 		return 0;

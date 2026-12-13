@@ -81,6 +81,10 @@ enum
 	NUMBER_OF_ROWS
 };
 
+/* the widgets (chupathingy/settings.xml, ce/main_menu.settings_select...) */
+#define PROFILE_EDIT "pc\\main_menu\\settings_select\\player_setup\\player_profile_edit\\"
+#define SETTINGS "pc\\chupathingy\\settings\\"
+
 /* the look: settings.xml's places (640 by 480) */
 #define ROW_X 51.0f
 #define ROW_TEXT_X 17.0f
@@ -114,17 +118,19 @@ static struct
 	short frame;
 	char const *words;
 	char const *bitmap;
+	/* the row's widget (its text's font, color and offsets) */
+	char const *widget;
 } const rows[NUMBER_OF_ROWS] =
 {
-	{ "CHANGE NAME", 78.0f, 0, "Rename this profile.\n\n", "pc\\bitmaps\\list_item_bkd_top" },
-	{ "CHANGE COLOR", 111.0f, 1, "Change the current profile's\nfree-for-all multiplayer color.\n", "pc\\bitmaps\\list_item_bkd" },
-	{ "CONTROLS SETUP", 144.0f, 2, "Change the keyboard, mouse\nand controller settings.\n", "pc\\bitmaps\\list_item_bkd" },
-	{ "VIDEO SETUP", 177.0f, 3, "Adjust the video and\ninterface settings.\n", "pc\\bitmaps\\list_item_bkd" },
-	{ "AUDIO SETUP", 210.0f, 4, "Adjust the audio settings.\n\n", "pc\\bitmaps\\list_item_bkd" },
-	{ "NETWORK SETUP", 243.0f, 5, "Adjust the network, chat\nand privacy settings.\n", "pc\\bitmaps\\list_item_bkd" },
-	{ "ADVANCED SETUP", 276.0f, 6, "Opens the setup screen.\nChupathingy restarts.\n", "pc\\bitmaps\\list_item_bkd" },
-	{ "ABOUT", 309.0f, 7, "About Chupathingy.\n\n", "pc\\bitmaps\\list_item_bkd" },
-	{ "SAVE CHANGES", ROW_SAVE_Y, 8, "Save the changes made\nto this profile.\n", "pc\\chupathingy\\settings\\list_item_bkd_bottom" },
+	{ "CHANGE NAME", 78.0f, 0, "Rename this profile.\n\n", "pc\\bitmaps\\list_item_bkd_top", PROFILE_EDIT "name_profile_item" },
+	{ "CHANGE COLOR", 111.0f, 1, "Change the current profile's\nfree-for-all multiplayer color.\n", "pc\\bitmaps\\list_item_bkd", PROFILE_EDIT "color_profile_item" },
+	{ "CONTROLS SETUP", 144.0f, 2, "Change the keyboard, mouse\nand controller settings.\n", "pc\\bitmaps\\list_item_bkd", SETTINGS "controls_item" },
+	{ "VIDEO SETUP", 177.0f, 3, "Adjust the video and\ninterface settings.\n", "pc\\bitmaps\\list_item_bkd", SETTINGS "display_item" },
+	{ "AUDIO SETUP", 210.0f, 4, "Adjust the audio settings.\n\n", "pc\\bitmaps\\list_item_bkd", SETTINGS "audio_settings_item" },
+	{ "NETWORK SETUP", 243.0f, 5, "Adjust the network, chat\nand privacy settings.\n", "pc\\bitmaps\\list_item_bkd", SETTINGS "online_item" },
+	{ "ADVANCED SETUP", 276.0f, 6, "Opens the setup screen.\nChupathingy restarts.\n", "pc\\bitmaps\\list_item_bkd", SETTINGS "setup_entry" },
+	{ "ABOUT", 309.0f, 7, "About Chupathingy.\n\n", "pc\\bitmaps\\list_item_bkd", PROFILE_EDIT "about_item" },
+	{ "SAVE CHANGES", ROW_SAVE_Y, 8, "Save the changes made\nto this profile.\n", "pc\\chupathingy\\settings\\list_item_bkd_bottom", SETTINGS "save_item" },
 };
 
 /* the pages and screens the rows open */
@@ -426,12 +432,15 @@ static float prompt(
 	return width;
 }
 
+extern struct menu_screen_class const menu_settings_screen;
+
 static void settings_render(
 	void)
 {
 	struct player_profile *profile = player_ui_get_edit_player_profile();
-	short row, frame;
-	char name[64];
+	struct menu_widget_look look;
+	short row, frame, picture_x = 0, picture_y = 0;
+	char name[64], words[256];
 
 	/* (the screen's gradient, the menus' title, the panel) */
 	/* (a widget draws its bitmap at its own size, or stretched to the
@@ -449,29 +458,57 @@ static void settings_render(
 		if (!row_shown(row))
 			continue;
 		menu_picture(rows[row].bitmap, lit ? 1 : 0, ROW_X, top, 0.0f, 0.0f, 0xFFFFFFFF);
-		ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, UI_ALIGN_LEFT,
-			lit ? COLOR_LIT : COLOR_TEXT, rows[row].label);
+		if (lit)
+			menu_screens_focus_plasma(ROW_X, top, ROW_X + 232.0f, top + 32.0f);
+		/* (its widget's text, white with the focus) */
+		if (!pc_menu_widget_look(rows[row].widget, &look) ||
+			!menu_widget_text(&look, 0.0f, top - look.y0, lit ? look.focus_color : 0, rows[row].label))
+		{
+			ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, ROW_X + ROW_TEXT_X, top + ROW_TEXT_Y, UI_ALIGN_LEFT,
+				lit ? COLOR_LIT : COLOR_TEXT, rows[row].label);
+		}
 	}
 	/* (the panel over the list's rows, as the widgets draw it after them) */
 	menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + 320.0f, PANEL_Y + 362.0f, 0xFFFFFFFF);
 	/* (the Xbox's plasma over its panels) */
-	ui_overlay_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f, 8.0f, 0x2E8BFF1C, (unsigned int)system_milliseconds());
+	ui_overlay_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f, 8.0f, 0xFFFFFF08, (unsigned int)system_milliseconds());
 	menu_picture("pc\\bitmaps\\blue", 0, 64.0f, 364.0f, 192.0f, 2.0f, 0xFFFFFFFF);
 	/* the row's picture (CONTROLS': the profile's button settings), and
 	ABOUT's words in its place */
 	frame = menu_settings.row == _row_controls ? pc_menu_settings_gamepad_frame() : rows[menu_settings.row].frame;
-	menu_picture_in_widget(PICTURES, frame, PICTURE_X, PICTURE_Y, PICTURE_X + PICTURE_WIDTH, PICTURE_Y + PICTURE_HEIGHT,
-		0xFFFFFFFF);
+	/* (the description's picture, where its widget has it in the description) */
+	{
+		char const *child;
+
+		if (pc_menu_widget_look(SETTINGS "picture", &look) &&
+			pc_menu_widget_child(SETTINGS "description", 1, &child, &picture_x, &picture_y))
+		{
+			menu_widget_picture(&look, frame, picture_x, picture_y, 0xFFFFFFFF);
+		}
+		else
+		{
+			menu_picture_in_widget(PICTURES, frame, PICTURE_X, PICTURE_Y, PICTURE_X + PICTURE_WIDTH,
+				PICTURE_Y + PICTURE_HEIGHT, 0xFFFFFFFF);
+		}
+	}
 	if (menu_settings.row == _row_about)
 	{
 		char about[640];
 
 		pc_menu_settings_about_text(about, sizeof(about));
-		text_lines(about, PICTURE_X + 6.0f, PICTURE_Y, ABOUT_SIZE, ABOUT_LINE, 270.0f, PICTURE_Y + PICTURE_HEIGHT, COLOR_TEXT);
+		if (!pc_menu_widget_look(SETTINGS "about_text", &look) || !menu_widget_text(&look, picture_x, picture_y, 0, about))
+			text_lines(about, PICTURE_X + 6.0f, PICTURE_Y, ABOUT_SIZE, ABOUT_LINE, 270.0f, PICTURE_Y + PICTURE_HEIGHT,
+				COLOR_TEXT);
 	}
-	text_lines(rows[menu_settings.row].words, WORDS_X, WORDS_Y, TEXT_SIZE, WORDS_LINE, 296.0f, 480.0f, COLOR_TEXT);
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, WORDS_X, WORDS_Y + 3.0f * WORDS_LINE, UI_ALIGN_LEFT, COLOR_TEXT,
-		"Current Profile:");
+	/* (the row's words and "Current Profile:": its description's string) */
+	if (!pc_menu_widget_look(SETTINGS "description_text", &look) ||
+		!pc_menu_widget_string(SETTINGS "description_text", rows[menu_settings.row].frame, words, (int)sizeof(words)) ||
+		!menu_widget_text(&look, 0.0f, 0.0f, 0, words))
+	{
+		text_lines(rows[menu_settings.row].words, WORDS_X, WORDS_Y, TEXT_SIZE, WORDS_LINE, 296.0f, 480.0f, COLOR_TEXT);
+		ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, WORDS_X, WORDS_Y + 3.0f * WORDS_LINE, UI_ALIGN_LEFT, COLOR_TEXT,
+			"Current Profile:");
+	}
 	name[0] = '\0';
 	if (profile)
 	{
@@ -481,10 +518,27 @@ static void settings_render(
 			name[index] = profile->player_name[index] < 0x80 ? (char)profile->player_name[index] : '?';
 		name[index] = '\0';
 	}
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, NAME_X, NAME_Y, UI_ALIGN_LEFT, COLOR_NAME, name);
+	if (!pc_menu_widget_look(PROFILE_EDIT "profile_label", &look) ||
+		!menu_widget_text(&look, NAME_X - 10.0f, NAME_Y, 0, name))
+	{
+		ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, NAME_X, NAME_Y, UI_ALIGN_LEFT, COLOR_NAME, name);
+	}
 	/* (where the widgets' prompts are drawn: their key caps move them) */
-	prompt(UI_BUTTON_B, "CANCEL", 330.0f, menu_settings.cancel);
-	prompt(UI_BUTTON_A, "SELECT", 474.0f, menu_settings.select);
+	{
+		char const *const words[2] = { "cancel", "select" };
+		float places[2][4];
+
+		if (menu_screens_prompts(menu_settings_screen.tag_name, words, 2, places))
+		{
+			memcpy(menu_settings.cancel, places[0], sizeof(places[0]));
+			memcpy(menu_settings.select, places[1], sizeof(places[1]));
+		}
+		else
+		{
+			prompt(UI_BUTTON_B, "CANCEL", 330.0f, menu_settings.cancel);
+			prompt(UI_BUTTON_A, "SELECT", 474.0f, menu_settings.select);
+		}
+	}
 }
 
 struct menu_screen_class const menu_settings_screen =
@@ -537,10 +591,10 @@ static void saving_render(
 	if (!menu_picture("pc\\bitmaps\\semi_transparent_grey", 0, -400.0f, 0.0f, 1440.0f, 480.0f, 0xFFFFFF00 | alpha))
 		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x00000080 * alpha / 0xFF);
 	menu_picture_in_widget("pc\\bitmaps\\alert_bkd", 0, 192.0f, 176.0f, 448.0f, 336.0f, 0xFFFFFF00 | alpha);
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, 205.0f, 180.0f, UI_ALIGN_LEFT, (COLOR_TEXT & 0xFFFFFF00) | alpha, "SAVING...");
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, 205.0f, 212.0f, UI_ALIGN_LEFT, (COLOR_TEXT & 0xFFFFFF00) | alpha,
-		"Saving... one moment");
-	ui_overlay_text(UI_FONT_MENU, TEXT_SIZE, 205.0f, 233.0f, UI_ALIGN_LEFT, (COLOR_TEXT & 0xFFFFFF00) | alpha, "please.");
+	/* (its header's widget at 201, 180; its text box's text from 201, 212) */
+	menu_text_at(FALSE, 201.0f, 180.0f, 170.0f, UI_ALIGN_LEFT, (COLOR_TEXT & 0xFFFFFF00) | alpha, "SAVING...");
+	menu_text_at(FALSE, 201.0f, 212.0f, 247.0f, UI_ALIGN_LEFT, (COLOR_TEXT & 0xFFFFFF00) | alpha,
+		"Saving... one moment\nplease.");
 }
 
 struct menu_screen_class const menu_saving_screen =

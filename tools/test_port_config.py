@@ -185,6 +185,10 @@ DEFINES = {
 	# wherever the test runs: test_lighting_older_values)
 	"wiiu": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_WIIU_CONSOLE", "-DHALO_CONSOLE_GL_LAYER"],
 	"desktop_glow": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA"],
+	# (configure.py --console-limits: a desktop build with the console's
+	# tables, never a release: test_value_lists_agree's Forge caps)
+	"desktop_console_limits": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA",
+		"-DHALO_CONSOLE_LIMITS", "-Wno-unused-function"],
 }
 
 STUB_PLATFORM = """#include <stddef.h>
@@ -277,6 +281,7 @@ def build(cc, kind, directory, rows=False):
 	shutil.copy(ROOT / "port/linux/include/halo_port_features.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_console_memory.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_console_features.h", source)
+	shutil.copy(ROOT / "port/linux/include/server_bots_hooks.h", source)
 	(source / "platform.h").write_text(STUB_PLATFORM)
 	(source / "posix.h").write_text(STUB_POSIX)
 	(source / "SDL3/SDL.h").write_text(STUB_SDL)
@@ -1244,6 +1249,60 @@ def test_retired_values(program, directory, kind):
 				check(case.get("display.glow")[0]["display.glow"] == want and pending(case)[0] == 0, f"{label}: after")
 		case, _ = start({"display.glow": '"shafts"', "game.defaults_answered": GENERATION})
 		check(pending(case)[0] == 0 and case.get("display.glow")[0]["display.glow"] == "shafts", f"retired/{kind}: answered")
+
+
+def test_touch_controls_default(program, directory, defaults, kind):
+	"""input.touch_controls is "auto" (hidden while a controller is used) for
+	a new Android file. An older file has it commented out at "on", the
+	default it followed, or has no line, and keeps "on": written as a value
+	at the first start (no question), the same at the next. A value in a file,
+	and the environment, are kept. The other builds have no such setting."""
+	key = "input.touch_controls"
+	case = Case(program, directory / "touch_new")
+	text = fresh_file(case, kind)
+	if kind != "android":
+		check("touch_controls" not in text, f"touch/{kind}: has the setting")
+		return
+	values, _ = case.get(key)
+	check(values[key] == "auto", f"touch/{kind}: a new file is {values[key]}")
+	check(re.search(r'^# touch_controls = "auto"$', text, re.M), f"touch/{kind}: new line: {value_lines(text, 'touch_controls')}")
+	check(not value_lines(case.text(), "touch_controls")[0], f"touch/{kind}: a new file writes a value")
+	# (an older file: the line commented out at the default of the day)
+	case = Case(program, directory / "touch_older")
+	text = fresh_file(case, kind)
+	older = re.sub(r'^# touch_controls = .*$', '# touch_controls = "on"', text, flags=re.M)
+	check(older != text, f"touch/{kind}: no line to make older")
+	case.path.write_text(older)
+	values, _ = case.get(key)
+	check(values[key] == "on", f"touch/{kind}: an older file got {values[key]}")
+	check(pending(case)[0] == 0, f"touch/{kind}: an older file is asked: {pending(case)}")
+	check(value_lines(case.text(), "touch_controls")[0] == ['touch_controls = "on"'],
+		f"touch/{kind}: not written as a value: {value_lines(case.text(), 'touch_controls')}")
+	written = case.text()
+	values, _ = case.get(key)
+	check(values[key] == "on" and case.text() == written, f"touch/{kind}: the next start changed it")
+	_, output = case.run("answer", "new")
+	values, _ = case.get(key)
+	check(values[key] == "on", f"touch/{kind}: the new settings took it: {values[key]}")
+	# (values a file names, and the variable)
+	for chosen in ("on", "off", "auto"):
+		case = Case(program, directory / f"touch_named_{chosen}")
+		text = fresh_file(case, kind)
+		case.path.write_text(re.sub(r'^# touch_controls = .*$', f'touch_controls = "{chosen}"', text, flags=re.M))
+		values, _ = case.get(key)
+		check(values[key] == chosen, f"touch/{kind}: named {chosen}: {values[key]}")
+	case = Case(program, directory / "touch_environment")
+	case.path.write_text(older)
+	values, _ = case.run("get", key, environment_extra={"HALO_TOUCH_CONTROLS": "off"})
+	check(values[key] == "off", f"touch/{kind}: the variable: {values[key]}")
+	# (a file from before the setting had the touch controls on: written once)
+	case = Case(program, directory / "touch_before")
+	text = fresh_file(case, kind)
+	case.path.write_text(re.sub(r'(?:^#[^\n]*\n)*^# touch_controls = .*\n', '', text, flags=re.M))
+	check("touch_controls" not in case.text(), f"touch/{kind}: the line is still there")
+	values, _ = case.get(key)
+	check(values[key] == "on", f"touch/{kind}: a file without the line got {values[key]}")
+	check(pending(case)[0] == 0, f"touch/{kind}: a file without the line is asked")
 
 
 def test_coop_enemies_default(program, directory, defaults, kind):
@@ -2783,6 +2842,10 @@ def test_rows_frame_rate(program, directory, kind):
 	check(rows["display.interpolation"] is None, f"rows/frame: SMOOTH MOTION {rows}")
 	if "\n# max_fps = " not in text:
 		return
+	# (a console's: 30 (XBOX) and DISPLAY, as its page of widgets has them)
+	if kind == "console":
+		check(rows["display.max_fps"] == ("DISPLAY", 1, 1, 2), f"rows/frame: {rows}")
+		return
 	check(rows["display.max_fps"] == ("DISPLAY", 4, 4, 6), f"rows/frame: {rows}")
 	# (30 picked: display.max_fps 30 alone, the game's own frames)
 	_, output = case.run("rows", "choose", "display.max_fps", "0")
@@ -3565,9 +3628,11 @@ def test_rows_all(program, directory, kind):
 	console.* a console's, text, a key, retired, LIGHTING's...). A listed
 	row has a short label and help; each step writes what config_write (or
 	a page's row) writes for that value, its values go round, and Y puts
-	the default back as config_reset does. Only the builds with the setup
-	screen (launcher.h's HALO_LAUNCHER): not Android's or a console's."""
-	if kind in ("android", "console"):
+	the default back as config_reset does. The builds with the setup screen
+	(launcher.h's HALO_LAUNCHER), and Android's, whose Guide has ALL in its
+	place (settings_rows.h's SETTINGS_ALL_IN_GUIDE): there a setting ALL
+	lists is on no other page of the Guide's SETTINGS. Not a console's."""
+	if kind == "console":
 		return
 	case = Case(program, directory / "all")
 	fresh_file(case, kind)
@@ -3583,7 +3648,9 @@ def test_rows_all(program, directory, kind):
 		if key.startswith(("debug.", "console.")):
 			check(row[0] != "listed", f"all/{kind}: {key} listed")
 	_, homes_output = case.run("rows", "homes")
-	setup_homes = set(re.findall(r"^([a-z_]+\.[a-z_0-9]+)\.home=setup:", homes_output, re.M))
+	layer = "guide" if kind == "android" else "setup"
+	setup_homes = {key for key, place in re.findall(rf"^([a-z_]+\.[a-z_0-9]+)\.home={layer}:(.*)$", homes_output,
+		re.M) if place != "ALL"}
 	for key, row in listed.items():
 		_, label, value, help_text, _ = row
 		check(key not in setup_homes, f"all/{kind}: {key} is on another tab too")
@@ -3665,8 +3732,7 @@ def menus_rows():
 			for row in view_rows:
 				yield view, row
 
-	for name, spec in [*port_settings.SCREENS.items(), *port_settings.CHUPATHINGY_ONLY.items(),
-			("host_options", port_settings.HOST_OPTIONS)]:
+	for name, spec in [*port_settings.SCREENS.items(), *port_settings.CHUPATHINGY_ONLY.items()]:
 		for view, row in screen_rows(name, spec):
 			if row[1] and not row[1].startswith(("site.", "profile.")):
 				rows.append(("widgets", row[4], row[1], f"{name}/{view}"))
@@ -3704,6 +3770,110 @@ def test_menus_one_home():
 				seen.setdefault(key, []).append(where)
 			for key, where in seen.items():
 				check(len(where) == 1, f"menus/{engine}/{platform}: {key} in {where}")
+
+
+# the settings whose homes list values that differ on purpose
+VALUE_LISTS_APART = {
+	# (the display's own sizes: menu_tags.c and the platform list them)
+	"display.resolution": "the display's resolutions",
+	"display.window_size": "the display's window sizes",
+	# (the Guide's row is display.hdr and display.hdr_output as one; the
+	# menus' page has display.hdr alone, and HDR DISPLAY a row of its own)
+	"display.hdr": "two settings in one row",
+}
+
+
+def menu_controls_lists():
+	"""port/linux/game/menu_controls.c's settings (the overlay's Controls
+	page): key -> its values ("%25:200:5" a percent's, as fractions)"""
+	text = (ROOT / "port/linux/game/menu_controls.c").read_text()
+	macros = dict(re.findall(r'^#define (\w+) "([^"]*)"$', text, re.M))
+	body = text[text.index("static struct setting const settings[] ="):]
+	body = body[:body.index("\n};")]
+	lists = {}
+	for key, values in re.findall(r'\{ _setting_\w+, "[^"]*", "([a-z_]+\.[a-z_0-9]+)",\s*"[^"]*",\s*([^,]+),', body):
+		joined = "".join(macros[part] if part in macros else part.strip('"') for part in
+			re.findall(r'"[^"]*"|\w+', values))
+		items = []
+		for item in joined.split("|"):
+			percent = re.fullmatch(r"%(\d+):(\d+):(\d+)", item)
+			if percent:
+				first, last, step = map(int, percent.groups())
+				items += [f"{value / 100:g}" for value in range(first, last + 1, step)]
+			else:
+				items.append(item)
+		lists[key] = items
+	return lists
+
+
+def test_value_lists_agree(program, directory, kind):
+	"""#2563: a setting offers the same values wherever it has a row: the
+	Guide's and the setup screen's rows (settings_rows.c), ALL's own list,
+	the menus' pages of widgets (tools/port_settings.py) on the build's
+	platform, and the overlay's Controls page (menu_controls.c). Numbers
+	compare as numbers, ON/OFF as true/false; the lists apart on purpose are
+	VALUE_LISTS_APART's. A --console-limits build's Forge rows stop at its
+	caps (forge.h)."""
+	case = Case(program, directory / "value_lists")
+	fresh_file(case, kind)
+	_, output = case.run("rows", "valuelists")
+	homes = {}
+	for key, home, values in re.findall(r"^([a-z_]+\.[a-z_0-9]+)\.(row|all)values=(.*)$", output, re.M):
+		homes.setdefault(key, {})[f"settings_rows.c's {home}"] = values.split("|")
+	check(homes, f"value_lists/{kind}: none: {output[-400:]}")
+	platform = {"android": "android", "console": "console"}.get(kind, "desktop")
+	sys.path.insert(0, str(ROOT / "tools"))
+	import port_settings
+	widget_rows = []
+	for name, spec in [*port_settings.SCREENS.items(), *port_settings.CHUPATHINGY_ONLY.items()]:
+		widget_rows += [(name, row) for row in spec["rows"]]
+		widget_rows += [(f"{name}/{view}", row) for view, _, _, view_rows in spec.get("views", []) for row in view_rows]
+	for view, view_rows in (("mouse", port_settings.MOUSE_ROWS), ("gamepad", port_settings.GAMEPAD_ROWS),
+			("gyro", port_settings.GYRO_ROWS)):
+		widget_rows += [(f"controls_setup/{view}", row) for row in view_rows]
+	for where, row in widget_rows:
+		if row[1] and isinstance(row[2], list) and (not row[4] or platform in row[4].split()):
+			homes.setdefault(row[1], {})[f"port_settings.py's {where}"] = [value for _, value in row[2]]
+	if platform != "console":
+		for key, values in menu_controls_lists().items():
+			homes.setdefault(key, {})["menu_controls.c"] = values
+
+	def normal(value):
+		value = {"on": "true", "off": "false", "yes": "true", "no": "false"}.get(value.lower(), value.lower())
+		try:
+			return f"{float(value):g}"
+		except ValueError:
+			return value
+
+	compared = 0
+	for key, where in sorted(homes.items()):
+		if len(where) < 2 or key in VALUE_LISTS_APART or key.startswith("profile."):
+			continue
+		compared += 1
+		lists = {home: {normal(value) for value in values} for home, values in where.items()}
+		# (V-SYNC's ADAPTIVE: only where the build has tuning.present_mode;
+		# the menus' page leaves it out there at run time, setting_load)
+		if key == "display.vsync" and "adaptive" not in lists.get("settings_rows.c's row", {"adaptive"}):
+			lists = {home: values - {"adaptive"} for home, values in lists.items()}
+		first = next(iter(lists))
+		for home, values in lists.items():
+			check(values == lists[first], f"value_lists/{kind}: {key}: {first} has {sorted(lists[first])}, "
+				f"{home} {sorted(values)}")
+	check(compared >= 10, f"value_lists/{kind}: only {compared} settings with two homes compared")
+	forge = (ROOT / "port/linux/game/forge.h").read_text()
+	limits = forge[forge.index("#ifdef HALO_CONSOLE_LIMITS"):]
+	limits = limits[:limits.index("#endif")]
+	console, desktop = limits.split("#else")
+	caps = console if "-DHALO_CONSOLE_LIMITS" in DEFINES[kind] else desktop
+	for key, name in (("game.forge_objects", "OBJECTS"), ("game.forge_ai", "AI")):
+		values = homes.get(key, {}).get("settings_rows.c's all")
+		if not values:
+			continue
+		cap = int(re.search(rf"FORGE_BUILD_MAXIMUM_{name} (\d+)", caps).group(1))
+		least = int(re.search(rf"#define FORGE_MINIMUM_{name} (\d+)", forge).group(1))
+		numbers = [int(value) for value in values]
+		check(min(numbers) == least and max(numbers) == cap,
+			f"value_lists/{kind}: {key} offers {values}, the build takes {least} to {cap}")
 
 
 def test_all_table_keys():
@@ -3764,13 +3934,20 @@ def main():
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
 				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
-				test_rows_all, test_rows_clips):
+				test_rows_all, test_rows_clips, test_value_lists_agree):
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", kind)
 					print(f"ok   {kind}: {test.__name__}")
 				except AssertionError as error:
 					print(f"FAIL {kind}: {test.__name__}: {error}")
 					failures += 1
+		program = build(arguments.cc, "desktop_console_limits", directory / "desktop_console_limits_rows", rows=True)
+		try:
+			test_value_lists_agree(program, directory / "desktop_console_limits_rows" / "cases", "desktop_console_limits")
+			print("ok   desktop_console_limits: test_value_lists_agree")
+		except AssertionError as error:
+			print(f"FAIL desktop_console_limits: test_value_lists_agree: {error}")
+			failures += 1
 		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "xbox", "x360", "wiiu"):
 			program = build(arguments.cc, kind, directory / f"{kind}_lighting")
 			for test in (test_lighting_older_values, test_retired_values):
@@ -3798,7 +3975,8 @@ def main():
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
 				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
 				test_hdr_row, test_opensauce_effects, test_window_keys, test_frame_rate, test_vsync_row,
-				test_playlist_downloads, test_launcher_mode, test_coop_enemies_default, test_audio_spatial):
+				test_playlist_downloads, test_launcher_mode, test_coop_enemies_default, test_touch_controls_default,
+				test_audio_spatial):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")

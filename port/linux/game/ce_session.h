@@ -40,6 +40,9 @@ of our player's place (one at most) */
 void ce_session_update(void);
 /* each game tick, after it: our player's input to the server */
 void ce_session_tick(void);
+/* an rcon request to the server (the console's rcon, a Chimera script's
+execute_script: script_rcon.c), once in its game: TRUE when sent */
+boolean ce_session_rcon(char const *password, char const *command);
 /* leave the server (the console's ce_disconnect, or quitting) */
 void ce_session_leave(void);
 

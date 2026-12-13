@@ -41,16 +41,27 @@ file has inline function assertions.
 
 /* ---------- public code */
 
+/* port: a color past 0 to 1 or not a number (bitmaps.c): said once a run,
+with its values and the code that drew it */
+void real_argb_color_out_of_range(real_argb_color const *color, void const *caller);
+
 __inline pixel32 real_argb_color_to_pixel32(
 	real_argb_color const *color)
 {
 	real scale = 255.0f;
 	pixel32 result;
+	boolean valid = valid_real_argb_color(color);
+
+	/* port: a release build doesn't format the assert's message, which
+	left #2618's and #1380's reports without the color or its caller: said
+	first, and the assert is as it was */
+	if (!valid)
+		real_argb_color_out_of_range(color, __builtin_return_address(0));
 
 	match_vassert(
 		"..\\bitmaps\\bitmaps_inlines.h",
 		89,
-		valid_real_argb_color(color),
+		valid,
 		csprintf(
 			temporary,
 			"%s: assert_valid_real_argb_color(%f, %f, %f, %f)",

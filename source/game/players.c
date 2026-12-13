@@ -290,6 +290,7 @@ symbols in this file:
 #include "networking/network_messages.h"
 #endif
 #include "mcc_seats.h" /* port: port/linux/game/mcc_seats.c */
+#include "lua_sapp.h" /* port: a server script's block_all_objects (port/linux/game/lua_sapp.c) */
 #if HALO_MPBOTS
 #include "mpbots.h" /* port: port/linux/game/mpbots.c */
 #endif
@@ -1339,6 +1340,37 @@ long player_new(
 	return player_index;
 }
 
+/* port: how near another player's unit makes a starting location taken,
+in world units (a biped is about 0.7 tall) */
+#define STARTING_LOCATION_TAKEN_DISTANCE 0.5f
+
+/* port: TRUE if another player's unit stands on the starting location
+(find_best_starting_location_index's pick for a map with no game engine) */
+static boolean starting_location_taken(
+	long player_index,
+	struct player_starting_location const *starting_location)
+{
+	struct data_iterator iterator;
+	struct player_datum *other;
+
+	if (!starting_location)
+		return TRUE;
+	data_iterator_new(&iterator, player_data);
+	while ((other = data_iterator_next(&iterator)) != NULL)
+	{
+		real_point3d origin;
+
+		if (iterator.datum_index != player_index && other->unit_index != NONE &&
+			distance_squared3d(object_get_origin(other->unit_index, &origin), &starting_location->position) <
+				STARTING_LOCATION_TAKEN_DISTANCE * STARTING_LOCATION_TAKEN_DISTANCE)
+		{
+			return TRUE;
+		}
+	}
+
+	return FALSE;
+}
+
 long find_best_starting_location_index(
 	long player_index)
 {
@@ -1389,8 +1421,24 @@ long find_best_starting_location_index(
 	(outside the map, with no pause menu) */
 	if (best_starting_location_index == NONE && !game_engine_running() && starting_location_count > 0)
 	{
-		best_starting_location_index = (short)PIN(
+		short first_index = (short)PIN(
 			(short)(real_random_range(0.0f, 1.0f) * starting_location_count), 0, starting_location_count - 1);
+		short offset;
+
+		/* port: one nobody else stands on, when there is one: split screen
+		players given the same one start inside each other and push each
+		other up into the sky for good */
+		best_starting_location_index = first_index;
+		for (offset = 0; offset < starting_location_count; offset++)
+		{
+			short index = (short)((first_index + offset) % starting_location_count);
+
+			if (!starting_location_taken(player_index, player_get_starting_location(index)))
+			{
+				best_starting_location_index = index;
+				break;
+			}
+		}
 	}
 
 	return best_starting_location_index;
@@ -4096,6 +4144,10 @@ static void player_examine_nearby_vehicle(
 	real flipping_angle;
 	short seat_state;
 
+	/* port: a player a server script keeps out of vehicles
+	(block_all_vehicles, port/linux/game/lua_sapp.c) */
+	if (lua_sapp_player_blocked(player_index, TRUE))
+		return;
 	player = player_get(player_index);
 	vehicle = (struct players_vehicle_datum *)vehicle_get(vehicle_index);
 	if (!TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit))
@@ -4191,6 +4243,10 @@ static void player_examine_nearby_item(
 	struct equipment_definition *current_equipment_definition;
 	long current_equipment_index;
 
+	/* port: a player a server script keeps from picking anything up
+	(block_all_objects, port/linux/game/lua_sapp.c) */
+	if (lua_sapp_player_blocked(player_index, FALSE))
+		return;
 	player = player_get(player_index);
 	unit = unit_get(player->unit_index);
 	item = item_get(item_index);
@@ -4475,6 +4531,34 @@ static void player_handle_powerup_equipment(
 	object_delete(equipment_index);
 
 	return;
+}
+
+/* port: a server script's powerup_interact (port/linux/game/lua_sapp.c,
+SAPP's): the powerup given to the player as if they had picked it up (and
+the powerup gone); FALSE when it isn't a powerup this game has, the player
+has no unit, or the powerup did nothing (a full overshield) */
+boolean player_take_powerup(
+	long player_index,
+	long equipment_index)
+{
+	struct player_datum *player = player_data ? (struct player_datum *)datum_try_and_get(player_data, player_index) : NULL;
+	struct item_datum *equipment = equipment_try_and_get(equipment_index);
+	short powerup_type;
+
+	if (!player || player->unit_index == NONE || !unit_try_and_get(player->unit_index) || !equipment ||
+		equipment->object.parent_object_index != NONE)
+	{
+		return FALSE;
+	}
+	powerup_type = equipment_definition_get(equipment->definition_index)->equipment.powerup_type;
+	if (powerup_type != _equipment_powerup_double_speed && powerup_type != _equipment_powerup_overshield &&
+		powerup_type != _equipment_powerup_active_camouflage && powerup_type != _equipment_powerup_full_spectrum_vision &&
+		powerup_type != _equipment_powerup_health)
+	{
+		return FALSE;
+	}
+	player_handle_powerup_equipment(player_index, equipment_index);
+	return equipment_try_and_get(equipment_index) == NULL;
 }
 
 void players_handle_deleted_object(
@@ -4773,7 +4857,7 @@ void players_update_before_game(
 		(port/linux/game/mpbots.c), in place of what their queues held */
 		mpbots_update_actions(actions);
 #endif
-		data_iterator_new(&iterator, player_data);
+		data_iterator_new(&iterator, player_data); SERVER_BOTS(server_bots_update_actions(actions);)
 		while (player = data_iterator_next(&iterator))
 		{
 			action_index = (short)iterator.datum_index;
