@@ -1135,6 +1135,26 @@ def test_halomd_tag_data_size_given_as_file_length(built, tmp_path):
         assert ("map_fuzz: the map loaded" in result.stderr) == loads, result.stderr[-4000:]
 
 
+def test_header_length_short_of_the_tag_data(built, tmp_path):
+    """a Halo PC or Custom Edition map whose header gives a length short of
+    where its tag data ends, within the file (a mod tool grew The
+    Homuculus's a10 so): read as the file's length, as Halo PC's engine did,
+    and the map loaded. Tag data that runs past the file's end is still
+    refused"""
+    binaries, _ = built
+    data = bytearray(ce_map())
+    tag_data_end = 0x800 + struct.unpack_from("<i", data, 0x14)[0]
+    struct.pack_into("<i", data, 8, tag_data_end - 0x100)
+    for version, cut, loads in ((7, 0, True), (609, 0, True), (609, len(data) - tag_data_end + 0x10, False)):
+        struct.pack_into("<i", data, 4, version)
+        path = tmp_path / f"short_{version}_{cut}.map"
+        path.write_bytes(bytes(data[:len(data) - cut]))
+        result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+        assert result.returncode == 0, result.stderr[-4000:]
+        assert ("the header's length is short of its tag data's end" in result.stderr) == loads, result.stderr[-4000:]
+        assert ("map_fuzz: the map loaded" in result.stderr) == loads, result.stderr[-4000:]
+
+
 def test_halomd_last_tag_at_the_end_of_its_tag_data(built, tmp_path):
     """a HaloMD map whose last tag, a sound environment or a wind, begins
     exactly where its tag data ends (ten of the archive's maps): read as an

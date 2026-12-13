@@ -225,6 +225,8 @@ boolean ce_map_check(HANDLE file, char const *map_name, long file_length, long t
 char const *ce_map_refusal_message(void);
 unsigned long ce_map_checked_tags_tail(void);
 long ce_map_header_tag_data_size(long version, long file_length, long tag_data_offset, long tag_data_size);
+long ce_map_header_file_length(long version, long file_length, long tag_data_offset, long tag_data_size,
+	unsigned long file_size);
 boolean ce_map_bsp_reference_checked(void const *reference);
 extern long ce_map_cache_version;
 boolean ce_resources_tags_loaded(void *tag_instances, long tag_count, unsigned long first_free,
@@ -1596,6 +1598,16 @@ static void fuzz_ce(unsigned char const *data, size_t size)
 	cache_files_windows.c reads it) */
 	if (!header_copy.file_length && size <= 0x7fffffff)
 		header_copy.file_length = (long)size;
+	/* (a length short of where its tag data ends within the file, read as
+	the file's, as cache_files_windows.c reads it) */
+	{
+		long file_length = ce_map_header_file_length(header_copy.version, header_copy.file_length,
+			header_copy.tag_data_offset, header_copy.tag_data_size, (unsigned long)size);
+
+		if (fuzz_verbose && file_length != header_copy.file_length)
+			fprintf(stderr, "map_fuzz: the header's length is short of its tag data's end: read as %ld\n", file_length);
+		header_copy.file_length = file_length;
+	}
 	/* (a HaloMD map's tag data size given as its file's length, read as
 	the rest of the file, as cache_file_header_verify reads it) */
 	{

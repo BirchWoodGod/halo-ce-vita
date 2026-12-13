@@ -257,6 +257,12 @@ unsigned long ce_map_checked_spare_room(void);
 wrote it (greatwall_1, za_1), the rest of the file after its tag data's
 offset, which Halo PC's loader read */
 long ce_map_header_tag_data_size(long version, long file_length, long tag_data_offset, long tag_data_size);
+/* a cache file's length as its header gives it, or, a Halo PC or HaloMD
+map's whose header gives a length short of where its tag data ends within
+the file (a mod tool grew The Homuculus's a10 without setting it again), the
+file's own, which Halo PC's engine loaded it by */
+long ce_map_header_file_length(long version, long file_length, long tag_data_offset, long tag_data_size,
+	unsigned long file_size);
 boolean ce_map_loaded_resources_unchanged(byte const digest[CE_DIGEST_SIZE]);
 boolean ce_map_loaded_model_data_unchanged(byte const digest[CE_DIGEST_SIZE]);
 boolean ce_map_loaded_bsp_unchanged(void const *reference, void const *bsp, unsigned long size);
