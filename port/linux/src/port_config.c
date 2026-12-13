@@ -40,6 +40,7 @@ it did before the console had the file.
 #endif
 #include <ctype.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -3126,6 +3127,55 @@ install, where update.auto itself is off (config_load) */
 static int packaged_update_check = 1;
 #endif
 static pthread_mutex_t config_lock = PTHREAD_MUTEX_INITIALIZER;
+/* the preset's log lines (config_presets_apply), held while config_lock is
+and written once it is let go (config_unlock_and_say), so that a slow log
+file never holds up the settings' other readers and writers: game issue
+#2421 */
+static char config_said[8192];
+static size_t config_said_length;
+
+/* a line for the log, with config_lock held: kept, in order, until
+config_unlock_and_say (one with no room left is written at once) */
+static void config_say(const char *format, ...) __attribute__((format(printf, 1, 2)));
+static void config_say(const char *format, ...)
+{
+	size_t room = sizeof(config_said) - config_said_length;
+	va_list arguments;
+	int length;
+
+	va_start(arguments, format);
+	length = vsnprintf(config_said + config_said_length, room, format, arguments);
+	va_end(arguments);
+	if (length >= 0 && (size_t)length < room)
+	{
+		config_said_length += (size_t)length + 1;
+		return;
+	}
+	va_start(arguments, format);
+	{
+		char line[1024];
+
+		vsnprintf(line, sizeof(line), format, arguments);
+		platform_log("%s", line);
+	}
+	va_end(arguments);
+}
+
+/* config_lock let go, then the lines config_say kept written, in order */
+static void config_unlock_and_say(void)
+{
+	size_t length = config_said_length;
+	char *lines = length ? malloc(length) : NULL;
+	size_t at;
+
+	if (lines)
+		memcpy(lines, config_said, length);
+	config_said_length = 0;
+	pthread_mutex_unlock(&config_lock);
+	for (at = 0; lines && at < length; at += strlen(lines + at) + 1)
+		platform_log("%s", lines + at);
+	free(lines);
+}
 
 /* ---------- the file */
 
@@ -6253,7 +6303,7 @@ static int config_preset_read(void)
 	if (preset == NUMBER_OF_PRESETS)
 	{
 		preset = config_preset_default();
-		platform_log("preset: display.preset = \"%s\" is not \"xbox\", \"chupathingy\" or \"performance\"; "
+		config_say("preset: display.preset = \"%s\" is not \"xbox\", \"chupathingy\" or \"performance\"; "
 			"using \"%s\"", config_values[preset_setting].string, config_presets[preset]);
 	}
 	config_value_set_text(preset_setting, config_presets[preset]);
@@ -6330,7 +6380,7 @@ static void config_lighting_apply(void)
 	if (level == NUMBER_OF_LIGHTING_LEVELS)
 	{
 		level = _lighting_enhanced;
-		platform_log("lighting: display.lighting = \"%s\" is not \"xbox\", \"enhanced\" or \"max\"; using \"%s\"",
+		config_say("lighting: display.lighting = \"%s\" is not \"xbox\", \"enhanced\" or \"max\"; using \"%s\"",
 			config_values[setting].string, config_lighting_levels[level]);
 		config_value_set_text(setting, config_lighting_levels[level]);
 	}
@@ -6409,11 +6459,11 @@ static void config_lighting_say(long changed)
 		char summary[LOOK_SUMMARY_SIZE];
 
 		config_lighting_text(summary, sizeof(summary));
-		platform_log("lighting: at=boot %s", summary);
+		config_say("lighting: at=boot %s", summary);
 	}
 	else if (config_lighting_said_level != config_lighting_now)
 	{
-		platform_log("lighting: change level=%s->%s", config_lighting_levels[config_lighting_said_level < 0 ?
+		config_say("lighting: change level=%s->%s", config_lighting_levels[config_lighting_said_level < 0 ?
 			_lighting_enhanced : config_lighting_said_level], config_lighting_levels[config_lighting_now]);
 	}
 	for (knob = 0; knob < NUMBER_OF_LIGHTING_KNOBS; knob++)
@@ -6426,7 +6476,7 @@ static void config_lighting_say(long changed)
 		config_value_as_text(index, value, sizeof(value));
 		if (changed >= 0 && strcmp(value, config_lighting_said[knob]))
 		{
-			platform_log("lighting: change %s=%s->%s%s", config_lighting_knobs[knob].short_name, config_lighting_said[knob],
+			config_say("lighting: change %s=%s->%s%s", config_lighting_knobs[knob].short_name, config_lighting_said[knob],
 				value, config_lighting_hand[knob] ? "(hand)" : "");
 		}
 		snprintf(config_lighting_said[knob], sizeof(config_lighting_said[knob]), "%s", value);
@@ -6485,11 +6535,11 @@ static void config_look_say(long changed)
 		char summary[LOOK_SUMMARY_SIZE];
 
 		config_look_text(summary, sizeof(summary));
-		platform_log("look: at=boot %s", summary);
+		config_say("look: at=boot %s", summary);
 	}
 	else if (config_look_said_look != config_look_now)
 	{
-		platform_log("look: change look=%s->%s", config_looks[config_look_said_look < 0 ? DEFAULT_LOOK :
+		config_say("look: change look=%s->%s", config_looks[config_look_said_look < 0 ? DEFAULT_LOOK :
 			config_look_said_look], config_looks[config_look_now]);
 	}
 	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
@@ -6504,7 +6554,7 @@ static void config_look_say(long changed)
 		{
 			const char *look_value = config_look_knobs[knob].look[config_look_now];
 
-			platform_log("look: change %s=%s->%s%s", config_look_knobs[knob].short_name, config_look_said[knob], value,
+			config_say("look: change %s=%s->%s%s", config_look_knobs[knob].short_name, config_look_said[knob], value,
 				config_look_hand[knob] ? "(hand)" : look_value && !strcmp(value, look_value) ? "(look)" : "");
 		}
 		snprintf(config_look_said[knob], sizeof(config_look_said[knob]), "%s", value);
@@ -6585,7 +6635,7 @@ static void config_tuning_apply(long changed)
 
 			if (held != number)
 			{
-				platform_log("tuning: %s = %ld is out of %ld to %ld; using %ld", config_tuning_knobs[knob].name, number,
+				config_say("tuning: %s = %ld is out of %ld to %ld; using %ld", config_tuning_knobs[knob].name, number,
 					config_tuning_knobs[knob].minimum, config_tuning_knobs[knob].maximum, held);
 				config_values[index].integer = held;
 				source = _tuning_clamped;
@@ -6593,7 +6643,7 @@ static void config_tuning_apply(long changed)
 		}
 		else if ((flags & _tuning_words) && !config_tuning_word(config_tuning_knobs[knob].name, value))
 		{
-			platform_log("tuning: %s = \"%s\" is not one of its words; using \"%s\"", config_tuning_knobs[knob].name, value,
+			config_say("tuning: %s = \"%s\" is not one of its words; using \"%s\"", config_tuning_knobs[knob].name, value,
 				fallback);
 			config_value_set_text(index, fallback);
 			source = _tuning_invalid;
@@ -6605,7 +6655,7 @@ static void config_tuning_apply(long changed)
 
 			if (SDL_strncasecmp(value, "auto", 5) && (end == value || *end || megabytes <= 0))
 			{
-				platform_log("tuning: %s = \"%s\" is not \"auto\" or a number of MB; using \"%s\"",
+				config_say("tuning: %s = \"%s\" is not \"auto\" or a number of MB; using \"%s\"",
 					config_tuning_knobs[knob].name, value, fallback);
 				config_value_set_text(index, fallback);
 				source = _tuning_invalid;
@@ -6620,7 +6670,7 @@ static void config_tuning_apply(long changed)
 
 				snprintf(held, sizeof(held), "%ld", megabytes < config_tuning_knobs[knob].minimum ?
 					config_tuning_knobs[knob].minimum : config_tuning_knobs[knob].maximum);
-				platform_log("tuning: %s = \"%s\" is out of %ld to %ld MB; using \"%s\"", config_tuning_knobs[knob].name,
+				config_say("tuning: %s = \"%s\" is out of %ld to %ld MB; using \"%s\"", config_tuning_knobs[knob].name,
 					value, config_tuning_knobs[knob].minimum, config_tuning_knobs[knob].maximum, held);
 				config_value_set_text(index, held);
 				source = _tuning_clamped;
@@ -6634,13 +6684,13 @@ static void config_tuning_apply(long changed)
 		if (start)
 		{
 			config_tuning_text(summary, sizeof(summary), 0);
-			platform_log("tuning: at=boot %s", summary);
+			config_say("tuning: at=boot %s", summary);
 			config_tuning_text(summary, sizeof(summary), 1);
-			platform_log("tuning: differs from the defaults: %s", summary);
+			config_say("tuning: differs from the defaults: %s", summary);
 		}
 		else if (config_tuning_said_preset != preset)
 		{
-			platform_log("tuning: change preset=%s->%s", config_presets[config_tuning_said_preset < 0 ?
+			config_say("tuning: change preset=%s->%s", config_presets[config_tuning_said_preset < 0 ?
 				config_preset_default() : config_tuning_said_preset], config_presets[preset]);
 		}
 		/* Performance setting nothing on this build (every knob it names
@@ -6654,7 +6704,7 @@ static void config_tuning_apply(long changed)
 				preset_set |= config_tuning_setting(knob) >= 0 && config_tuning_source[knob] == _tuning_preset;
 			if (!preset_set)
 			{
-				platform_log("tuning: preset=%s changes nothing on this %s: its values are this build's own, "
+				config_say("tuning: preset=%s changes nothing on this %s: its values are this build's own, "
 					"set by hand or not its settings (docs/settings.md)", config_presets[preset],
 #if defined(HALO_XBOX_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER) || defined(HALO_SWITCH_CONSOLE)
 					"console"
@@ -6676,7 +6726,7 @@ static void config_tuning_apply(long changed)
 		config_value_as_text(index, value, sizeof(value));
 		if (!start && strcmp(value, config_tuning_said[knob]))
 		{
-			platform_log("tuning: change %s=%s->%s%s", config_tuning_knobs[knob].short_name, config_tuning_said[knob], value,
+			config_say("tuning: change %s=%s->%s%s", config_tuning_knobs[knob].short_name, config_tuning_said[knob], value,
 				config_tuning_sources[config_tuning_source[knob]]);
 		}
 		snprintf(config_tuning_said[knob], sizeof(config_tuning_said[knob]), "%s", value);
@@ -7264,7 +7314,7 @@ static const struct config_value *config_value(const char *name, enum config_typ
 		config_load();
 		config_loaded = 1;
 	}
-	pthread_mutex_unlock(&config_lock);
+	config_unlock_and_say();
 #if defined(__APPLE__) && !defined(HALO_IOS)
 	{
 		/* (display.metal_hud: macOS reads MTL_HUD_ENABLED as Metal starts,
@@ -7349,7 +7399,7 @@ int config_set(const char *name, const char *value)
 	config_touched[index] = 1;
 	config_presets_apply(index);
 	config_change_count++;
-	pthread_mutex_unlock(&config_lock);
+	config_unlock_and_say();
 	return 1;
 }
 
@@ -7440,7 +7490,7 @@ int config_write(const char *name, const char *value)
 	config_touched[index] = 1;
 	config_presets_apply(index);
 	config_change_count++;
-	pthread_mutex_unlock(&config_lock);
+	config_unlock_and_say();
 	free(changed);
 	free(text);
 	free(string_line);
@@ -8077,7 +8127,7 @@ int config_reset(const char *name)
 	config_touched[index] = -1;
 	config_presets_apply(index);
 	config_change_count++;
-	pthread_mutex_unlock(&config_lock);
+	config_unlock_and_say();
 	free(changed);
 	free(text);
 	/* (the RENDERER row reset to its default: config_write's) */
