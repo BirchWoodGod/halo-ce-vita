@@ -83,6 +83,12 @@ long update_server_ticked_update_number(
 struct player_action const *update_server_update_actions(
 	long update_number,
 	short *count);
+/* (the host) a player of its own machine's (the multiplayer bots, port/
+linux/game/mpbots.c) action as its tick ran it, in place of its queue's in
+the update that tick ran, which the host relays to its clients */
+void update_server_set_ticked_action(
+	long player_index,
+	struct player_action const *action);
 /* each player's latest input forgotten, for a new game */
 void update_queues_distributed_reset(
 	void);

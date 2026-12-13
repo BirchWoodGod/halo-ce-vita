@@ -1203,6 +1203,31 @@ struct player_action const *update_server_update_actions(
 	return update->update.actions;
 }
 
+/* port: a bot's action (port/linux/game/mpbots.c) is made in its tick, after
+the update was built from its queue (which nothing fills: its machine has no
+connection), so the update holds an idle action. Put in its place, the
+action reaches the clients as any other player's input does
+(network_distributed.c's distributed_host_plan_players reads this update)
+and they drive their copy of the bot as the host does */
+void update_server_set_ticked_action(
+	long player_index,
+	struct player_action const *action)
+{
+	long update_number = update_server_ticked_update_number();
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	struct update *update;
+
+	if (game_connection() != _game_connection_network_server || update_number == NONE || !action)
+		return;
+	update = update_server_get_update(update_number);
+	if (!update || update->update_number != update_number || absolute_index < 0 ||
+		absolute_index >= update->update.action_count || absolute_index >= MAXIMUM_NUMBER_OF_PLAYERS)
+	{
+		return;
+	}
+	update->update.actions[absolute_index] = *action;
+}
+
 void update_client_handle_relayed_action(
 	short player_index,
 	long update_number,

@@ -773,7 +773,12 @@ enum
 	DELTA_ROSTER_PLATFORM = 0x02,
 	/* player_id and profile_revision hold its profile (it agreed to
 	profile) */
-	DELTA_ROSTER_PROFILE = 0x04
+	DELTA_ROSTER_PROFILE = 0x04,
+	/* a computer player's machine of the host's own (the multiplayer bots:
+	a machine with no connection, one player), sent without DELTA_ROSTER_DELTA
+	and only to a client that agreed to platform, which marks its player as
+	a bot (a build before it passes over an entry without Delta) */
+	DELTA_ROSTER_BOT = 0x08
 };
 
 struct delta_wire_roster_entry

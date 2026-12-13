@@ -9199,12 +9199,17 @@ static void mpbots_report(void)
 	}
 }
 
-/* where bots play: a local (split screen) game's only, the one game
-mpbots_lobby.c adds them to. A hosted game has none, so it skips the walk
-over its players every tick */
+/* where bots play: the games mpbots_lobby.c adds them to, a local (split
+screen) game and a game this machine hosts for others (system link, never a
+dedicated server's). A client's game has none, so it skips the walk over its
+players every tick */
 static boolean mpbots_play_here(void)
 {
-	return network_game_is_splitscreen_local();
+#ifdef HALO_SERVER
+	return FALSE;
+#else
+	return network_game_is_splitscreen_local() || game_connection() == _game_connection_network_server;
+#endif
 }
 
 void mpbots_update_actions(struct player_action *actions)
@@ -9285,6 +9290,9 @@ void mpbots_update_actions(struct player_action *actions)
 		if (absolute_index >= 0 && absolute_index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
 		{
 			mpbots_bot_update(bot, bot_index, &actions[absolute_index]);
+			/* (a hosted game's clients drive their copy of the bot by this
+			action, as they drive a player's by their input) */
+			update_server_set_ticked_action(iterator.datum_index, &actions[absolute_index]);
 		}
 		count++;
 	}

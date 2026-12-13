@@ -247,7 +247,7 @@ static char const *const network_privacy[] =
 none of these rows, and so no BOTS) */
 static char const *const network_bots[] =
 {
-	"mpbots.count", "mpbots.skill", "mpbots.teams", "mpbots.vehicles", "mpbots.routes", NULL
+	"mpbots.count", "mpbots.public", "mpbots.skill", "mpbots.teams", "mpbots.vehicles", "mpbots.routes", NULL
 };
 static struct screen_page const network_pages[] =
 {
@@ -255,7 +255,7 @@ static struct screen_page const network_pages[] =
 	{ "updates", "UPDATES", "Update checks, and which builds you get.", network_updates },
 	{ "chat", "CHAT", "Text chat and the word filter.", network_chat },
 	{ "privacy", "PRIVACY", "What stats and reports are sent.", network_privacy },
-	{ "bots", "BOTS", "Computer players in split screen games.", network_bots },
+	{ "bots", "BOTS", "Computer players in split screen and system link games.", network_bots },
 };
 
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
