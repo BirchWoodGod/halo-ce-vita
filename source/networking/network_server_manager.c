@@ -4130,7 +4130,7 @@ boolean server_needs_more_teams(
 		whoever is in it: a Custom Edition client can't wait in a lobby (it
 		gives up on its join in about 15 seconds), so the first one into an
 		empty team game was turned away (port/linux/host/server_ce.c) */
-		boolean server_ce_players_present(void);
+		boolean server_ce_players_present(void); SERVER_BOTS(if (server_bots_present()) return FALSE;)
 
 		if (server_ce_players_present())
 			return FALSE;
@@ -4240,7 +4240,7 @@ boolean server_has_enough_machines(
 		/* port: a dedicated server's Custom Edition players are machines of
 		its own making (virtual machines, below): with one there no other
 		machine is needed (port/linux/host/server_ce.c) */
-		boolean server_ce_players_present(void);
+		boolean server_ce_players_present(void); SERVER_BOTS(if (server_bots_present()) minimum_machine_count = 1;)
 
 		if (server_ce_players_present())
 			minimum_machine_count = 1;
@@ -5306,7 +5306,7 @@ void network_game_server_update_countdown(
 						(server_has_enough_machines): with them there, the
 						lobby counts down without another machine, or a game
 						with only them never starts (port/linux/host/server_ce.c) */
-						boolean server_ce_players_present(void);
+						boolean server_ce_players_present(void); SERVER_BOTS(if (server_bots_present()) other_players = TRUE;)
 
 						if (server_ce_players_present())
 							other_players = TRUE;

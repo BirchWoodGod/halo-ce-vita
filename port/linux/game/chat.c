@@ -2737,4 +2737,39 @@ void chat_draw_overlay(float left, float top, float right, float bottom)
 }
 #endif
 
+#if defined(HALO_SERVER_BOTS) && defined(CHAT_HOST)
+/* (a dedicated server's bots, server_bots_hooks.h) a line said by the one
+player of one of the host's virtual machines, to everyone, as its own line
+goes (every Delta machine, and OpenCE's while its chat is bridged, shows it
+as that player's). The server's own: not the players' filter or the Lua
+scripts' chat event, which are for what people say. 1 if it went */
+int chat_virtual_player_say(int machine_index, char const *text)
+{
+	struct network_game *game = chat_game();
+	long player = game ? machine_player(game, machine_index) : NONE;
+	boolean teams = game_teams(game);
+	struct delta_wire_chat_line line;
+	int length;
+
+	if (player == NONE || !text || delta_peer_game_role() != 2 ||
+		delta_chat_host_decide(chat.host_mode, _delta_chat_scope_all, teams, FALSE, 0))
+	{
+		return 0;
+	}
+	csmemset(&line, 0, sizeof(line));
+	line.kind = _delta_chat_kind_player;
+	line.scope = _delta_chat_scope_all;
+	line.speaker_machine = (unsigned char)machine_index;
+	line.speaker_player = (unsigned char)player;
+	line.name_length = wide_to_utf8(game->players[player].name, NUMBEROF(game->players[player].name), line.name,
+		(int)sizeof(line.name));
+	length = (int)strlen(text);
+	line.length = MIN(length, DELTA_WIRE_CHAT_TEXT_SIZE);
+	csmemcpy(line.text, text, line.length);
+	if (delta_wire_chat_text_valid(line.text, line.length, 0) < 0)
+		return 0;
+	return route(&line, player_team(game, player), teams) > 0;
+}
+#endif
+
 #endif

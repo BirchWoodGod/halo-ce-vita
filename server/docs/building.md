@@ -89,6 +89,19 @@ compute. On ARM Linux the Xbox's 4 GB are reserved at 256 GB rather than
 a program (512 GB). Memory pages of 4, 16 or 64 KB are all handled (16 KB is
 Apple silicon's, which the macOS build runs on).
 
+## A server module
+
+A server can be built with a module from a repository of its own, which has
+the game as its submodule: `python3 configure.py --server-module ../module`
+from the game's folder, then `ninja server-x64`. Every C file under the
+module's folder is compiled as `port/linux/game`'s are, and every unit of
+that server gets the defines its `server_module.json` names
+(`{"defines": ["HALO_SERVER_BOTS=1"]}`). The game calls a module through
+hooks that are empty without its define: a dedicated server's bots, for one,
+through `port/linux/include/server_bots_hooks.h`
+(`tools/test_server_bots_hooks.py` checks them). Without `--server-module`
+every build is as it was.
+
 ## Testing a change
 
 - `chupathingyce-server --version` and a run without maps (a clear error,

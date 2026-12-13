@@ -4811,7 +4811,7 @@ void main_loop(
 			MAIN_STAGE("network_test_update");
 			network_test_update(main_globals.main_menu_scenario_loaded, main_globals.seconds_elapsed);
 			/* changing teams during a game (port/linux/game/team_change.c) */
-			team_change_update();
+			team_change_update(); SERVER_BOTS(server_bots_frame();)
 #endif
 #if HALO_MPBOTS
 			/* the multiplayer bots joining and leaving a split screen game's

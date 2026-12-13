@@ -178,6 +178,11 @@ class Lp64Host:
     # the ragdolls' Jolt Physics (linux_build.py, JOLT_DIR): the desktop
     # builds'; the build links its C++ library
     jolt: bool = False
+    # more units that see the game as its own sources do, as the manifest's
+    # port-game set (a dedicated server's module: tools/server_build.py), and
+    # their own flags (its folders' includes)
+    game_unit_sources: List[Path] = field(default_factory=list)
+    game_unit_flags: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -281,7 +286,12 @@ class Lp64Build:
         )
 
     def lp64(self, path: Path) -> Path:
-        """the rewritten copy of path"""
+        """the rewritten copy of path (one outside the game's tree, a server
+        module's, under _outside: never beside or over the original)"""
+        path = Path(path)
+        if path.is_absolute() or (path.parts and path.parts[0] == ".."):
+            parts = [part for part in path.parts if part != path.anchor]
+            return self.lp64_dir / "_outside" / Path(*["_up" if part == ".." else part for part in parts])
         return self.lp64_dir / path
 
     def units(self, host: Lp64Host, generated_sources: List[Path]) -> List[Lp64Unit]:
@@ -329,6 +339,8 @@ class Lp64Build:
         for source in modules.units("port-game"):
             if source.as_posix() not in excluded:
                 add(lp64(source), game_cflags)
+        for source in host.game_unit_sources:
+            add(lp64(source), " ".join([game_cflags, *host.game_unit_flags]))
         # the dedicated server's director, with the game browser (port/linux/host)
         if getattr(sln, "game_browser", False):
             for source in director_sources():

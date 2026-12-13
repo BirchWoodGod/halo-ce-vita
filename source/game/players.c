@@ -4857,7 +4857,7 @@ void players_update_before_game(
 		(port/linux/game/mpbots.c), in place of what their queues held */
 		mpbots_update_actions(actions);
 #endif
-		data_iterator_new(&iterator, player_data);
+		data_iterator_new(&iterator, player_data); SERVER_BOTS(server_bots_update_actions(actions);)
 		while (player = data_iterator_next(&iterator))
 		{
 			action_index = (short)iterator.datum_index;
