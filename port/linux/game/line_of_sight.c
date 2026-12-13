@@ -383,6 +383,81 @@ void line_of_sight_rewind_window(
 		window->center = oldest;
 }
 
+/* the ticks the projectile takes to fly the distance, its slowing started
+after the ticks, the speed carried with it (negative: against); -1 when it
+does not get there within maximum_ticks */
+static float flight_ticks_over(
+	struct line_of_sight_flight const *flight,
+	float distance,
+	float carried_speed,
+	float delay_ticks,
+	float maximum_ticks)
+{
+	float speed = flight->initial_speed;
+	float covered = 0.0f;
+	float ticks = 0.0f;
+
+	if (!(distance > 0.0f))
+		return 0.0f;
+	while (ticks < maximum_ticks)
+	{
+		float next = speed;
+		float step;
+
+		/* (projectiles.c: below its final speed it is brought up to it; above
+		it, once its timer runs out, slowed toward it) */
+		if (speed < flight->final_speed)
+			next = flight->final_speed;
+		else if (ticks >= delay_ticks && flight->deceleration > 0.0f && speed > flight->final_speed)
+		{
+			next = speed - flight->deceleration;
+			if (next < flight->final_speed)
+				next = flight->final_speed;
+		}
+		step = 0.5f * (speed + next) + carried_speed;
+		if (step > 0.0f && covered + step >= distance)
+			return ticks + (distance - covered) / step;
+		if (step > 0.0f)
+			covered += step;
+		speed = next;
+		ticks += 1.0f;
+	}
+	return -1.0f;
+}
+
+void line_of_sight_flight_ticks(
+	struct line_of_sight_flight const *flight,
+	float distance,
+	float carried_speed,
+	float maximum_ticks,
+	float *fewest,
+	float *most)
+{
+	float carried = carried_speed > 0.0f ? carried_speed : 0.0f;
+	float soonest = flight_ticks_over(flight, distance, carried, flight->deceleration_delay_ticks, maximum_ticks);
+	float latest = flight_ticks_over(flight, distance, -carried, 0.0f, maximum_ticks);
+
+	/* (one that never gets there in time: anywhere from then on) */
+	*fewest = soonest >= 0.0f ? soonest * (1.0f - LINE_OF_SIGHT_FLIGHT_SHARE) : maximum_ticks;
+	*most = latest >= 0.0f ? latest * (1.0f + LINE_OF_SIGHT_FLIGHT_SHARE) : maximum_ticks;
+	if (*most > maximum_ticks)
+		*most = maximum_ticks;
+	if (*fewest > *most)
+		*fewest = *most;
+}
+
+int line_of_sight_flight_lands(
+	long tick,
+	float fewest,
+	float most,
+	struct line_of_sight_rewind const *window)
+{
+	float slack = (float)LINE_OF_SIGHT_FLIGHT_SLACK_TICKS;
+
+	return (float)tick + fewest <= (float)window->last + slack &&
+		(float)tick + most >= (float)window->core_first - slack;
+}
+
 enum line_of_sight_verdict line_of_sight_verdict(
 	int clear,
 	int enforce)

@@ -2322,6 +2322,15 @@ static const struct config_setting config_settings[] =
 	{ "debug.network_test_shoot_walls", _config_boolean, "false", "HALO_NETWORK_TEST_SHOOT_WALLS", _environment_value,
 		_platform_all,
 		"The test players' hits also go through walls (the host refuses them)." },
+	{ "debug.network_test_shoot_flight", _config_boolean, "false", "HALO_NETWORK_TEST_SHOOT_FLIGHT", _environment_value,
+		_platform_all,
+		"The test players' hits land as long after they shoot as the projectile\n"
+		"takes to fly there." },
+	{ "debug.network_test_shoot_weapon", _config_string, "\"\"", "HALO_NETWORK_TEST_SHOOT_WEAPON", _environment_value,
+		_platform_all,
+		"The test players shoot with the weapon they carry whose tag's name has\n"
+		"this in it (\"plasma pistol\"), else the one in their hands. A test host\n"
+		"gives the last player one lying about while they carry none." },
 	{ "debug.network_test_vehicle", _config_real, "0.0", "HALO_NETWORK_TEST_VEHICLE", _environment_value, _platform_all,
 		"Seconds into a test game to seat the last player in a vehicle. 0 never\n"
 		"does." },

@@ -246,6 +246,10 @@ long line_of_sight_explosion(void);
 long line_of_sight_explosion(void) { return 0; }
 long line_of_sight_rewind_window(void);
 long line_of_sight_rewind_window(void) { return 0; }
+long line_of_sight_flight_ticks(void);
+long line_of_sight_flight_ticks(void) { return 0; }
+long line_of_sight_flight_lands(void);
+long line_of_sight_flight_lands(void) { return 0; }
 long line_of_sight_log_allowed(void);
 long line_of_sight_log_allowed(void) { return 0; }
 long line_of_sight_shot(void);
