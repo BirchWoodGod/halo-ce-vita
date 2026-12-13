@@ -26,6 +26,8 @@ Each writes build/server-<arch>/chupathingyce-server.
 """
 
 import glob
+import json
+import os
 import platform
 import sys
 from dataclasses import dataclass
@@ -99,6 +101,41 @@ OUTPUT_NAME = "chupathingyce-server"
 # a static program's threads get the stack glibc's do (musl's default is
 # 128 KB; it takes its default from the executable's PT_GNU_STACK)
 STATIC_LDFLAGS = ["-static", "-Wl,-z,stack-size=8388608"]
+
+
+@dataclass
+class ServerModule:
+    """a dedicated server's module (configure.py --server-module DIR): a
+    repository of its own whose units the server compiles as port/linux/game's,
+    with the defines its server_module.json names ({"defines": ["NAME=1"]}),
+    every unit of the server's build seeing them (the game's hooks for it are
+    behind them: a server without the module is as it is)"""
+    root: Path
+    sources: List[Path]
+    folders: List[Path]
+    defines: List[str]
+
+
+def server_modules(sln: Any) -> List[ServerModule]:
+    """the server's modules (configure.py --server-module), their paths
+    relative to the game's root"""
+    found = []
+    for directory in getattr(sln, "server_modules", None) or []:
+        root = Path(os.path.relpath(Path(directory).resolve()))
+        description = root / "server_module.json"
+        if not description.is_file():
+            sys.exit(f"configure.py: --server-module {directory}: no server_module.json there")
+        with open(description, "r", encoding="utf-8") as f:
+            config = json.load(f)
+        sources = sorted(path for path in root.rglob("*.c") if "tests" not in path.relative_to(root).parts)
+        folders = sorted({path.parent for path in root.rglob("*.h")} | {path.parent for path in sources})
+        found.append(ServerModule(root, sources, folders, [f"-D{define}" for define in config.get("defines", [])]))
+    return found
+
+
+def server_module_inputs(sln: Any) -> List[Path]:
+    """what re-runs configure.py for the modules: their descriptions and folders"""
+    return [path for module in server_modules(sln) for path in (module.root / "server_module.json", *module.folders)]
 
 
 @dataclass
@@ -216,6 +253,11 @@ def generate_server_build(n: Writer, sln: Any) -> None:
     static = libc == "musl"
     # (the game's 16-bit wchar_t over musl's: port/linux/include/halo_linux_prefix.h)
     defines = [*SERVER_DEFINES, *(["-DHALO_MUSL"] if static else [])]
+    # (a server module's defines, every unit's: configure.py --server-module)
+    modules = server_modules(sln)
+    defines += [define for module in modules for define in module.defines]
+    module_sources = [source for module in modules for source in module.sources]
+    module_folders = [folder for module in modules for folder in module.folders]
     cc = sln.linux_cc or "clang"
     # the server always has the game list and the dedicated server's director
     server_sln = SimpleNamespace(**vars(sln))
@@ -245,7 +287,7 @@ def generate_server_build(n: Writer, sln: Any) -> None:
         native_sources = SERVER_NATIVE_SOURCES + webui_build(n, rule_name, build_dir / "generated" / "webui_assets.c")
 
         if arch.lp64:
-            lp64 = Lp64Build(n, server_sln, rule_name, cc, extra_roots=[SERVER_PLATFORM_DIR])
+            lp64 = Lp64Build(n, server_sln, rule_name, cc, extra_roots=[SERVER_PLATFORM_DIR, *module_folders])
             host = Lp64Host(
                 name=rule_name,
                 compressed_maps=True,
@@ -259,6 +301,8 @@ def generate_server_build(n: Writer, sln: Any) -> None:
                 platform_sources=SERVER_PLATFORM_SOURCES,
                 # (SAPP's Lua scripts: port/linux/game/lua_sapp.c)
                 lua=True,
+                game_unit_sources=module_sources,
+                game_unit_flags=[f"-iquote {lp64.lp64(folder)}" for folder in module_folders],
             )
             objects = lp64.objects(host, generated, build_dir / "obj", lto_cflags)
         else:
@@ -277,9 +321,9 @@ def generate_server_build(n: Writer, sln: Any) -> None:
                 semantics_header=linux_dir / "halo_msvc_semantics.h",
                 platform_semantics_header=linux_dir / "platform_msvc_semantics.h",
                 embedded_assets=generated, rule=f"{rule_name}_cc", target_flags=target,
-                extra_flags=[*arch.flags, *defines], excluded=SERVER_EXCLUDED,
-                platform_sources=SERVER_PLATFORM_SOURCES, native_sources=native_sources,
-                include_flags=include_flags, lua=True,
+                extra_flags=[*arch.flags, *defines, *(f"-iquote {folder}" for folder in module_folders)],
+                excluded=SERVER_EXCLUDED, platform_sources=SERVER_PLATFORM_SOURCES, native_sources=native_sources,
+                include_flags=include_flags, lua=True, game_unit_sources=module_sources,
             )
             objects = linux32_objects(n, units, build_dir / "obj", lto_cflags, [])
         _link_rule(n, rule_name, static)

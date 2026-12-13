@@ -18320,7 +18320,7 @@ static boolean hs_compile_and_evaluate_command(
 		error(_error_log, "the host's console: a command that changes the game refused (a public game)");
 		return FALSE;
 	}
-	csstrncpy(buffer, expression, sizeof(buffer));
+	csstrncpy(buffer, expression, sizeof(buffer)); SERVER_BOTS(if (server_bots_console_command(expression)) return TRUE;)
 	buffer[sizeof(buffer)-1] = 0;
 	if (strchr(buffer, ';'))
 		buffer[0] = 0;

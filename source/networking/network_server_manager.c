@@ -4132,7 +4132,7 @@ boolean server_needs_more_teams(
 		empty team game was turned away (port/linux/host/server_ce.c) */
 		boolean server_ce_players_present(void);
 
-		if (server_ce_players_present())
+		if (server_ce_players_present() SERVER_BOTS(|| server_bots_present()))
 			return FALSE;
 	}
 #endif
@@ -4242,7 +4242,7 @@ boolean server_has_enough_machines(
 		machine is needed (port/linux/host/server_ce.c) */
 		boolean server_ce_players_present(void);
 
-		if (server_ce_players_present())
+		if (server_ce_players_present() SERVER_BOTS(|| server_bots_present()))
 			minimum_machine_count = 1;
 	}
 #endif
@@ -5308,7 +5308,7 @@ void network_game_server_update_countdown(
 						with only them never starts (port/linux/host/server_ce.c) */
 						boolean server_ce_players_present(void);
 
-						if (server_ce_players_present())
+						if (server_ce_players_present() SERVER_BOTS(|| server_bots_present()))
 							other_players = TRUE;
 					}
 #endif

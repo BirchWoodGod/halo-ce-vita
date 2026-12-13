@@ -1802,3 +1802,32 @@ void game_engine_ctf_set_state(
 		ctf_globals.flag_swap_timer = flag_swap_timer;
 }
 #endif
+
+#ifdef HALO_SERVER_BOTS
+/* port: a dedicated server's bots (server_bots_hooks.h): a team's flag and
+its base, when a CTF game is running; and its score */
+extern struct game_engine *game_engine;
+
+boolean ctf_bot_flag(
+	long team_index,
+	long *weapon_index,
+	real_point3d *base)
+{
+	if (game_engine != &ctf_engine || team_index < 0 || team_index >= NUMBER_OF_CTF_TEAMS ||
+		!ctf_globals.flags[team_index])
+	{
+		return FALSE;
+	}
+	*weapon_index = ctf_globals.weapon_indices[team_index];
+	*base = ctf_globals.flags[team_index]->position;
+	return TRUE;
+}
+
+long ctf_bot_score(
+	long team_index)
+{
+	if (game_engine != &ctf_engine || team_index < 0 || team_index >= NUMBER_OF_CTF_TEAMS)
+		return 0;
+	return ctf_globals.scores[team_index];
+}
+#endif

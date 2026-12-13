@@ -1290,7 +1290,7 @@ void delta_peer_game_host_frame(const struct delta_peer_game_machine *machines, 
 		int index;
 
 		for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
-			bots[index] = (unsigned char)(mpbots_machine_is_bot(index) ? 1 : 0);
+			bots[index] = (unsigned char)(mpbots_machine_is_bot(index) SERVER_BOTS(|| server_bots_machine_is_bot(index)) ? 1 : 0);
 		delta_peer_set_bot_machines(&delta_game.peer, bots);
 	}
 #endif

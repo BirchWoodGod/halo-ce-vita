@@ -1546,7 +1546,7 @@ int mpbots_game_has_bots(void)
 	struct data_iterator iterator;
 	struct player_datum *player;
 
-	if (mpbots_played)
+	if (mpbots_played SERVER_BOTS(|| server_bots_game_has_bots()))
 		return TRUE;
 	if (!player_data || !player_data->valid)
 		return FALSE;

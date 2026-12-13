@@ -826,7 +826,7 @@ void game_initialize_for_new_map(
 		ai_place();
 	/* (the map's objects, placed as on the host: a distributed client's own
 	from now on go elsewhere, port/linux/game/network_objects.c) */
-	network_objects_placed();
+	network_objects_placed(); SERVER_BOTS(server_bots_map_loaded();)
 	ui_widgets_safe_to_load(TRUE);
 	/* port: mods' Lua scripts: the map's load, and their "map load"
 	(port/linux/game/lua_scripting.c) */
@@ -1184,7 +1184,7 @@ void game_dispose_from_old_map(
 {
 	/* port: the map's Lua scripts' "unload", and they close
 	(port/linux/game/lua_scripting.c) */
-	lua_scripting_map_unload();
+	lua_scripting_map_unload(); SERVER_BOTS(server_bots_map_disposed();)
 #ifdef HALO_XBOX_CONSOLE
 	/* port: and at its end, with the objects' peaks over it */
 	{
