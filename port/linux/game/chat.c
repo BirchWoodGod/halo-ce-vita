@@ -147,10 +147,12 @@ enum
 	OpenCE's host does: one that joined since learns them) */
 	BRIDGE_CONFIG_TIME = 3000,
 	/* the server's lines kept in the chat, a host's notices and Delta's
-	server lines alike: the same line again within this long
-	(milliseconds) is left out, of the last few (a screen of notices sent
-	each second, or a host that sends a line both ways) */
-	NOTICE_REPEAT_TIME = 15000,
+	server lines alike: the same line again within this long of its last
+	coming (milliseconds) is left out, of the last few (a host that sends
+	a line both ways, or a screen of notices sent each second); one the
+	host repeats on purpose, further apart, shows each time (game issue
+	#1530) */
+	NOTICE_REPEAT_TIME = 2000,
 	NOTICE_RECENT = 8,
 };
 
@@ -487,9 +489,9 @@ static void filter_read(void)
 #endif
 }
 
-/* whether the server's line was put in the chat within NOTICE_REPEAT_TIME
-(its text, spaces at either end left out); if not, it is noted as put there
-now */
+/* whether the server's line came within NOTICE_REPEAT_TIME of its last
+coming (its text, spaces at either end left out): a burst of the same line
+shows once, however long it goes on; either way, it is noted as come now */
 static boolean server_line_repeated(char const *text, int length)
 {
 	unsigned long now = system_milliseconds();
@@ -509,6 +511,7 @@ static boolean server_line_repeated(char const *text, int length)
 		if (chat.notice_times[index] && chat.notice_fingerprints[index] == fingerprint &&
 			now - chat.notice_times[index] < NOTICE_REPEAT_TIME)
 		{
+			chat.notice_times[index] = now ? now : 1;
 			return TRUE;
 		}
 	}
