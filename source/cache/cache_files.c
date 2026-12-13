@@ -1802,7 +1802,7 @@ boolean cache_files_map_present(
 			else
 				snprintf(message, sizeof(message),
 					"Your %s map %.63s is another version than the host's. Copy the host's %.63s.map into %s.",
-					map_family_badge(family), file, file, map_family_folder(family));
+					map_family_kind(family), file, file, map_family_folder(family));
 #ifdef HALO_GAME_BROWSER
 			/* (the host's version may be downloaded beside it, named for its
 			hash: port/linux/src/map_download.c) */
@@ -1836,7 +1836,7 @@ boolean cache_files_map_present(
 		else
 		{
 			snprintf(message, sizeof(message), "You don't have the %s map %.63s. If you have it, copy %.63s.map into %s.",
-				map_family_badge(family), file, file, map_family_folder(family));
+				map_family_kind(family), file, file, map_family_folder(family));
 #ifdef HALO_GAME_BROWSER
 			/* (a Custom Edition map the player may download: Online Games
 			offers it in place of this error once the main menu is back, and
@@ -1859,7 +1859,7 @@ boolean cache_files_map_present(
 		if (family != _map_family_xbox)
 		{
 			snprintf(message, sizeof(message), "The map %.63s is a %s map, which this build doesn't play.", file,
-				map_family_badge(family));
+				map_family_kind(family));
 		}
 		else
 		{

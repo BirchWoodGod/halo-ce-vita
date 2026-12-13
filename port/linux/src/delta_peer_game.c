@@ -995,7 +995,7 @@ static void client_map(void)
 		else
 			snprintf(message, sizeof(message),
 				"Your %s map %.63s.map differs from the host's. Replace the one in %s with the host's.",
-				map_family_badge(theirs.family), theirs.name, map_family_folder(theirs.family));
+				map_family_kind(theirs.family), theirs.name, map_family_folder(theirs.family));
 		for (index = 0; message[index] && index < (int)(sizeof(text) / sizeof(text[0])) - 1; index++)
 			text[index] = (unsigned short)(unsigned char)message[index];
 		text[index] = 0;
