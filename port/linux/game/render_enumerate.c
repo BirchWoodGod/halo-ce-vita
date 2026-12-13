@@ -17,6 +17,8 @@ clears the target. Two uses:
   pair with a draw's blend, depth and target) only at a draw. These draws
   make them before the first frame is shown, not one at a time in play.
 
+Each structure is drawn so once a map: the first time it is shown.
+
 Based on work by goatbutt and the OpenH1 team (OpenH1 57834197, startupfoundry):
 their render_enumerate.c, which made a map's Metal pipelines at its first
 frame; here it feeds the key lists too.
@@ -86,10 +88,13 @@ int render_enumerate_active(void)
 
 static struct
 {
-	/* a map loaded since (its tags' indices are no map's own), and the
-	structure enumerated last (NONE: none yet) */
+	/* a map loaded since (its tags' indices are no map's own), the
+	structure enumerated last (NONE: none yet), and the map's structures
+	enumerated already (a bit each: one gone back to, as d40's first, is not
+	drawn through them all again) */
 	boolean new_map;
 	short structure_bsp_index;
+	unsigned long structures_done;
 	/* this frame's: whether the models and effects are drawn too (a new
 	map), the fog being drawn, the map's own */
 	boolean everything;
@@ -142,14 +147,18 @@ boolean render_enumerate_begin(void)
 
 	if (setting < 0)
 		setting = config_boolean("debug.draw_every_shader");
-	if ((!setting && !halo_gpu_warm_draws()) || structure_bsp_index == NONE ||
-		(!enumerate.new_map && structure_bsp_index == enumerate.structure_bsp_index))
+	if (enumerate.new_map)
+		enumerate.structures_done = 0;
+	if ((!setting && !halo_gpu_warm_draws()) || structure_bsp_index < 0 ||
+		structure_bsp_index >= MAXIMUM_STRUCTURE_BSPS_PER_SCENARIO ||
+		(!enumerate.new_map && (enumerate.structures_done & (1UL << structure_bsp_index))))
 	{
 		return FALSE;
 	}
 	enumerate.everything = enumerate.new_map;
 	enumerate.new_map = FALSE;
 	enumerate.structure_bsp_index = structure_bsp_index;
+	enumerate.structures_done |= 1UL << structure_bsp_index;
 	enumerate.own_fog = render.fog;
 	enumerate.started = system_milliseconds();
 	enumerate.fog = 0;

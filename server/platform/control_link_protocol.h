@@ -21,8 +21,8 @@ not right.
 #include <stddef.h>
 #include <stdint.h>
 
-#include "../src/server_bans.h"
-#include "../src/server_reports.h"
+#include "../../port/linux/host/server_bans.h"
+#include "../../port/linux/host/server_reports.h"
 
 enum
 {
@@ -124,6 +124,107 @@ struct control_link_role
 	uint8_t account[16];
 };
 
+/* ---------- matchmaking (the site's reservations: docs/delta/control.md,
+Matchmaking)
+
+A pool server (HALO_DEDICATED_MATCHMAKING) is given a match by the site in
+its poll's answer: the match's ID, playlist, map, game type, its players'
+places (account, slot, team, how many players on the machine) and the key
+that signs their tickets. The site cancels one that has not started
+(match_cancel) and acknowledges a finished one's result (match_done). */
+
+enum
+{
+	CONTROL_LINK_MATCH_PLAYERS = 16,
+	CONTROL_LINK_MATCH_ID_SIZE = 33,
+	CONTROL_LINK_MATCH_TEXT_SIZE = 64,
+	/* the ticket (CMTK: docs/delta/peer.md, Match tickets) */
+	CONTROL_LINK_TICKET_BYTES = 128,
+	CONTROL_LINK_TICKET_SIGNED = 64,
+	/* a ticket's team for a game without teams */
+	CONTROL_LINK_TICKET_NO_TEAM = 255,
+	/* seconds a ticket is still taken past its expiry, for clocks a little
+	apart (the server checks by the site's clock where the site said it:
+	the reservation's "now") */
+	CONTROL_LINK_TICKET_SKEW = 30,
+};
+
+struct control_link_match_player
+{
+	uint8_t account[16];
+	int slot;
+	/* 0 red, 1 blue, -1 none */
+	int team;
+	int players;
+	/* the slot is a profile's (its machine must be that account, verified):
+	"kind": "profile"; 0 a guest's, or a site that doesn't say */
+	int profile;
+};
+
+struct control_link_match
+{
+	char id[CONTROL_LINK_MATCH_ID_SIZE];
+	char playlist[CONTROL_LINK_MATCH_TEXT_SIZE];
+	char map[CONTROL_LINK_MATCH_TEXT_SIZE];
+	char game_type[CONTROL_LINK_MATCH_TEXT_SIZE];
+	int teams;
+	int minimum_players;
+	uint64_t expires;
+	/* the site's clock when it answered (Unix seconds; 0: it didn't say) */
+	uint64_t site_time;
+	uint8_t ticket_key[32];
+	int player_count;
+	struct control_link_match_player players[CONTROL_LINK_MATCH_PLAYERS];
+};
+
+/* a ticket's fields, as control_link_check_ticket read them */
+struct control_link_ticket
+{
+	int players;
+	/* 0 red, 1 blue, -1 none */
+	int team;
+	int slot;
+	uint32_t issued;
+	uint32_t expires;
+	uint8_t match[16];
+	uint8_t server[8];
+	uint8_t account[16];
+	/* (the reservation's) the slot is a profile's */
+	int profile;
+};
+
+enum control_link_ticket_check
+{
+	CONTROL_LINK_TICKET_GOOD = 0,
+	/* not a ticket of this format */
+	CONTROL_LINK_TICKET_MALFORMED,
+	/* not signed by the reservation's ticket key */
+	CONTROL_LINK_TICKET_NOT_SIGNED,
+	/* for another match, or another server */
+	CONTROL_LINK_TICKET_OTHER_MATCH,
+	CONTROL_LINK_TICKET_OTHER_SERVER,
+	CONTROL_LINK_TICKET_EXPIRED,
+	/* its account and slot not the reservation's */
+	CONTROL_LINK_TICKET_NOT_RESERVED,
+};
+
+/* a ticket (CONTROL_LINK_TICKET_BYTES) checked for the match, this server
+(its ID as the site gives it: "s" and 16 hex digits) and the time now
+(Unix seconds): CONTROL_LINK_TICKET_GOOD and its fields in ticket, else
+why not */
+int control_link_check_ticket(const uint8_t *bytes, const struct control_link_match *match, const char *server_id,
+	uint32_t now, struct control_link_ticket *ticket);
+/* (tests) a ticket's bytes signed with seed, as the site makes them */
+void control_link_sign_ticket(const struct control_link_ticket *ticket, const uint8_t seed[32],
+	uint8_t bytes[CONTROL_LINK_TICKET_BYTES]);
+/* a check's result in a few words, for the log */
+const char *control_link_ticket_check_name(int check);
+
+/* matchmaking's admission rules: port/linux/host/server_match_rules.h (plain
+types: the game's units read it too) */
+#include "../../port/linux/host/server_match_rules.h"
+
+
 struct control_link_poll
 {
 	int command_count;
@@ -151,6 +252,14 @@ struct control_link_poll
 	int shared_bans_skipped;
 	int shared_bans_start;
 	int shared_bans_end;
+	/* (matchmaking sites) a reservation, a cancel and a result taken (their
+	match IDs); a reservation that is not right is left out (match_refused:
+	why, for the log), never the whole answer */
+	int has_match;
+	struct control_link_match match;
+	const char *match_refused;
+	char match_cancel[CONTROL_LINK_MATCH_ID_SIZE];
+	char match_done[CONTROL_LINK_MATCH_ID_SIZE];
 };
 
 /* a poll's payload: 1, else 0 (not one: nothing of it is taken) */
@@ -199,10 +308,33 @@ int control_link_roles_cache_open(const char *text, size_t length, const uint8_t
 now, for hours (1 to CONTROL_LINK_ROLES_HOURS_MAXIMUM): 1, else 0 */
 int control_link_roles_fresh(int64_t heard, int64_t now, int hours);
 
+/* the bans the site may send (sv_ban, sv_ban_account): a few at once, then
+one a minute; a site that sends more has the rest refused */
+struct control_link_ban_budget
+{
+	int left;
+	int64_t time;
+	int started;
+};
+
+enum
+{
+	CONTROL_LINK_BANS_AT_ONCE = 10,
+	CONTROL_LINK_BAN_SECONDS = 60,
+};
+
+/* whether a command from the site is one the budget counts (a ban) */
+int control_link_command_bans(const char *command);
+/* whether a ban from the site at now (seconds) is within the budget (and
+spent from it): 1, else 0 */
+int control_link_ban_allowed(struct control_link_ban_budget *budget, int64_t now);
+
 enum
 {
 	CONTROL_LINK_ROLES_HOURS_DEFAULT = 24,
-	CONTROL_LINK_ROLES_HOURS_MAXIMUM = 30 * 24,
+	/* (three days: a role taken away on the site, while the site cannot
+	be reached, holds no longer than this) */
+	CONTROL_LINK_ROLES_HOURS_MAXIMUM = 3 * 24,
 };
 
 /* a command the site relays as the server's command line: one of those the

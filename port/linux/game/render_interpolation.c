@@ -56,6 +56,7 @@ frame a tick) nothing is behind.
 #include "effects/particles.h"
 #include "render/render_cameras.h"
 #include "units/units.h"
+#include "units/unit_definitions.h"
 #include "lua_scripting.h" /* (a pose a mod's Lua script set) */
 #include "ragdolls.h" /* (a dead body's ragdoll's pose: ragdolls.c) */
 
@@ -213,6 +214,33 @@ struct interpolated_camera
 	boolean cut_to_previous;
 	boolean cut_to_latest;
 	real speed;
+	/* the game cut the camera between the latest two snapshots
+	(render_interpolation_camera_cut) */
+	boolean marked_cut;
+	/* a timed view's shot cut from, as the last frame drew it while the
+	moment drawn had not reached the cut (render_interpolation_timed_cut_
+	held), kept until the snapshot after the cut's */
+	boolean holds_cut_from;
+	struct observer_result cut_from;
+	/* the snapshot before the previous one as a third-person view uses it
+	(render_interpolation_blended_camera): its part of a tick, its focus and
+	perspective, and whether the three were taken a tick apart each */
+	real before_fraction;
+	real_point3d before_focus;
+	short before_perspective;
+	boolean before_usable;
+	boolean previous_consecutive;
+	/* how the player's facing turned (radians, yaw and pitch) between the
+	latest two snapshots and since the latest, but for the frame after each
+	snapshot, where a seat's limits and leveling catch up with the tick:
+	in the other frames only the player turns it (a first-person view from
+	a seat: render_interpolation_seat_view); the facing as the last frame
+	left it, that frame, and the frame the latest snapshot was taken */
+	real_euler_angles2d turned_by_player;
+	real_euler_angles2d turning_by_player;
+	real_euler_angles2d facing;
+	long facing_frame;
+	long snapshot_frame;
 };
 
 struct interpolated_first_person
@@ -280,6 +308,14 @@ static boolean smoothed_flashlights_ready;
 
 static long interpolation_frame;
 static boolean interpolation_rendering;
+/* a cut the game made since each local player's camera's last snapshot
+(render_interpolation_camera_cut) */
+static boolean camera_cuts_pending[MAXIMUM_LOCAL_PLAYERS];
+/* each local player's first-person animation started with no blend in the
+tick (render_interpolation_first_person_cut), and the tick its frames draw
+that tick's pose as it is */
+static boolean first_person_cuts_pending[MAXIMUM_LOCAL_PLAYERS];
+static long first_person_cut_ticks[MAXIMUM_LOCAL_PLAYERS];
 #ifdef HALO_PORT_RAGDOLLS
 /* between render_interpolation_frame_begin and _end, whether between ticks or
 not: a ragdoll is kept, and dead bodies may be drawn as their ragdolls lie */
@@ -679,6 +715,14 @@ void render_interpolation_reset(void)
 			interpolated_objects[index].object_index = NONE;
 	}
 	memset(interpolated_cameras, 0, sizeof(interpolated_cameras));
+	memset(camera_cuts_pending, 0, sizeof(camera_cuts_pending));
+	memset(first_person_cuts_pending, 0, sizeof(first_person_cuts_pending));
+	{
+		short local_player_index;
+
+		for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
+			first_person_cut_ticks[local_player_index] = NONE;
+	}
 #ifndef HALO_CONSOLE_VIEW_INTERPOLATION
 	/* (the flashlights followed are the last map's, their lights' indices
 	another map's lights now) */
@@ -1154,6 +1198,9 @@ void render_interpolation_correct_object(long object_index, real_vector3d const 
 			camera->latest.position.x -= offset->i;
 			camera->latest.position.y -= offset->j;
 			camera->latest.position.z -= offset->k;
+			camera->before.position.x -= offset->i;
+			camera->before.position.y -= offset->j;
+			camera->before.position.z -= offset->k;
 			correction_add(&camera->correction, &camera->correction_pending, offset);
 		}
 	}
@@ -1341,6 +1388,30 @@ static void observer_blend(
 	result->field_of_view = lerp(a->field_of_view, b->field_of_view, t);
 }
 
+/* A cut a script's camera command makes (camera_scripting.c,
+scripted_camera_mark_cut): a camera point set with no transition, a camera
+animation started, the scripted camera turned on or off or put in a unit's
+eyes, each with no transition still running. The camera is not blended
+across it, however near the two shots are: a cut to a shot a world unit
+away, or a quarter turn round, was drawn as a quick whip (the a10 opening
+has four). Taken by the local player's camera at its next snapshot. */
+/* a local player's first-person weapon cut to an animation with no blend
+(first_person_weapon_set_state: melee, ready, overheated): the frames of the
+tick it started in draw its pose as it is; another player's isn't touched */
+void render_interpolation_first_person_cut(
+	short local_player_index)
+{
+	if (local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS)
+		first_person_cuts_pending[local_player_index] = TRUE;
+}
+
+void render_interpolation_camera_cut(
+	short local_player_index)
+{
+	if (local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS)
+		camera_cuts_pending[local_player_index] = TRUE;
+}
+
 /* a cut between two of the observer's results (so written that a position
 or direction not a number cuts) */
 static boolean observer_cut(
@@ -1468,10 +1539,12 @@ static boolean observer_timed_cut(
 /* (render_interpolation_blended_camera) a timed view a tick before the
 frame's moment, now, between the two snapshots taken either side of it: the
 last two, or (the previous one taken later in its tick than the frame) the
-two before. After a cut between those two, the shot cut to, carried back
-along its first move to the moment drawn, no further back than a tick, nor
-than the snapshot before the cut: not held still until the moment drawn
-reaches it */
+two before. After a cut between those two, the shot cut from as the last
+frame drew it (render_interpolation_timed_cut_held), the world not yet at
+the cut; else (a change of perspective) the shot cut to, carried back along
+its first move to the moment drawn, no further back than a tick, nor than
+the snapshot before the cut: not held still until the moment drawn reaches
+it */
 static void render_interpolation_timed_blend(
 	struct interpolated_camera *camera,
 	double now)
@@ -1485,6 +1558,11 @@ static void render_interpolation_timed_blend(
 
 	if (drawn_time < from_time && camera->has_before)
 	{
+		if (camera->cut_to_previous && camera->holds_cut_from)
+		{
+			camera->blended = camera->cut_from;
+			return;
+		}
 		if (camera->cut_to_previous)
 		{
 			double back_to = drawn_time > camera->before_time ? drawn_time : camera->before_time;
@@ -1512,6 +1590,135 @@ static void render_interpolation_timed_blend(
 	else if (t > 1.0f)
 		t = 1.0f;
 	observer_blend(from, to, t, &camera->blended);
+}
+
+/* (render_interpolation_blended_camera) a timed view the game just cut, a
+tick before the frame's moment: the shot cut from, until the moment drawn
+reaches the snapshot that took the cut. The world is drawn a tick behind,
+so drawn from the latest snapshot the new shot showed the world as it was
+before the cut for a tick (a cutscene's cut landed a tick early). The shot
+cut from is carried on along its last move (from the snapshot before), no
+further than a tick past its last snapshot, or held there with no move to
+carry on. Not across a change of perspective (the player's own view into a
+cutscene's first shot: the old view is the player's eyes, and the player's
+body is drawn now): FALSE, drawn from the observer. */
+static boolean render_interpolation_timed_cut_held(
+	struct interpolated_camera *camera,
+	double now)
+{
+	double drawn_time = now - 1.0;
+	double along;
+
+	if (camera->previous_perspective != camera->latest_perspective)
+		return FALSE;
+	/* (the moment drawn past the cut, later in the tick than the snapshot
+	that took it: the shot cut to as that snapshot has it) */
+	if (!(drawn_time < camera->latest_time))
+	{
+		camera->blended = camera->latest;
+		return TRUE;
+	}
+	camera->blended = camera->previous;
+	if (camera->has_before && !camera->cut_to_previous && camera->previous_time > camera->before_time)
+	{
+		double until = drawn_time < camera->previous_time + 1.0 ? drawn_time : camera->previous_time + 1.0;
+
+		along = (until - camera->before_time) / (camera->previous_time - camera->before_time);
+		/* (so written that a part not a number is none) */
+		if (!(along > 0.0))
+			along = 0.0;
+		observer_blend(&camera->before, &camera->previous, (real)along, &camera->blended);
+	}
+	camera->cut_from = camera->blended;
+	camera->holds_cut_from = TRUE;
+	return TRUE;
+}
+
+/* A first-person view from a vehicle's seat (a Scorpion's riders, a
+passenger's or a gunner's seat without a third-person camera) is posed from
+the vehicle as each tick leaves it: where the seat's camera is, which way is
+up, how far the seat lets the view turn (its yaw and pitch limits, held
+against the vehicle) and how it levels the view as the vehicle tilts. Only
+the player's own turning moves it between the ticks. Blended by the
+snapshots' times like a view turned every frame, the part the vehicle moved
+ran ahead one tick and fell back the next, so the view judders whenever the
+frames don't divide a tick evenly (144 or 165 a second, uncapped; 60, 120
+and 240 land on the same parts of every tick). It is blended as the vehicle
+is drawn, by the fraction, but for a turn the player made between the two
+snapshots, which is blended by their times, turn by turn (yaw and pitch):
+the facing's change in the frames between the ticks. (The seat's limits and
+leveling move the facing in the frame after a tick, as the tick left the
+vehicle; a turn held against a limit moves nothing.) A seat whose camera is
+a marker on the vehicle (a turret's sight) aims with the vehicle's own aim,
+once a tick: by the fraction all through. */
+/* of a change, the part a turn the same way round accounts for */
+static real turn_part(
+	real change,
+	real turn)
+{
+	if (change > 0.0f && turn > 0.0f)
+		return change < turn ? change : turn;
+	if (change < 0.0f && turn < 0.0f)
+		return change > turn ? change : turn;
+	return 0.0f;
+}
+
+static void render_interpolation_seat_view(
+	struct interpolated_camera const *camera,
+	long unit_index,
+	real t,
+	real timed,
+	struct observer_result *blended)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	struct object_datum *parent = object_get(unit->object.parent_object_index);
+	boolean marker_camera = FALSE;
+	real_euler_angles2d from, to, angles;
+	real yaw_by_player = 0.0f;
+	real pitch_by_player = 0.0f;
+	real along, length;
+
+	if (TEST_FLAG(_object_mask_unit, parent->object.type) && unit->unit.parent_seat_index != NONE)
+	{
+		struct unit_definition *definition = unit_definition_get(parent->definition_index);
+
+		if (unit->unit.parent_seat_index < definition->unit.seats.count)
+		{
+			struct unit_seat const *seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats,
+				unit->unit.parent_seat_index, struct unit_seat);
+
+			marker_camera = TEST_FLAG(seat->flags, _unit_seat_first_person_camera_bit);
+		}
+	}
+	if (!marker_camera)
+	{
+		yaw_by_player = camera->turned_by_player.yaw;
+		pitch_by_player = camera->turned_by_player.pitch;
+	}
+	euler_angles2d_from_vector3d(&from, &camera->previous.forward);
+	euler_angles2d_from_vector3d(&to, &camera->latest.forward);
+	angles.yaw = from.yaw + yaw_by_player * timed +
+		(signed_angular_difference(from.yaw, to.yaw) - yaw_by_player) * t;
+	angles.pitch = from.pitch + pitch_by_player * timed +
+		(to.pitch - from.pitch - pitch_by_player) * t;
+	vector3d_from_euler_angles2d(&blended->forward, &angles);
+	/* (up as the vehicle tilts, square to the view) */
+	vector_nlerp(&camera->previous.up, &camera->latest.up, t, &blended->up);
+	along = blended->up.i * blended->forward.i + blended->up.j * blended->forward.j + blended->up.k * blended->forward.k;
+	blended->up.i -= blended->forward.i * along;
+	blended->up.j -= blended->forward.j * along;
+	blended->up.k -= blended->forward.k * along;
+	length = vector_length(&blended->up);
+	if (length > 1e-6f)
+	{
+		blended->up.i /= length;
+		blended->up.j /= length;
+		blended->up.k /= length;
+	}
+	else
+	{
+		blended->up = camera->latest.up;
+	}
 }
 
 #endif
@@ -1549,6 +1756,36 @@ static struct observer_result const *render_interpolation_blended_camera(
 	}
 #endif
 	camera = &interpolated_cameras[local_player_index];
+#ifndef HALO_CONSOLE_VIEW_INTERPOLATION
+	/* (how the facing turned since the last frame, once a frame: a
+	first-person view from a seat, render_interpolation_seat_view) */
+	if (camera->facing_frame != interpolation_frame)
+	{
+		real_euler_angles2d const *facing = player_control_get_facing_angles(local_player_index);
+
+		if (camera->valid)
+		{
+			real yaw = signed_angular_difference(camera->facing.yaw, facing->yaw);
+			real pitch = facing->pitch - camera->facing.pitch;
+
+			/* (in the first frame after a snapshot's, no more of it than the
+			player's own turn that frame, the same way round) */
+			if (camera->facing_frame == camera->snapshot_frame)
+			{
+				real_vector2d throttle;
+				real_euler_angles2d turn;
+
+				player_control_get_debug_camera_input(local_player_index, &throttle, &turn);
+				yaw = turn_part(yaw, turn.yaw);
+				pitch = turn_part(pitch, turn.pitch);
+			}
+			camera->turning_by_player.yaw += yaw;
+			camera->turning_by_player.pitch += pitch;
+		}
+		camera->facing = *facing;
+		camera->facing_frame = interpolation_frame;
+	}
+#endif
 	/* A scripted camera that moves with an object (a cinematic's camera
 	point relative to a lifepod or dropship, or a unit's eyes in one) is
 	placed by the object as it stands after the last tick. Blended from its
@@ -1577,8 +1814,9 @@ static struct observer_result const *render_interpolation_blended_camera(
 			camera->blended.position.x += drawn[0].position.x - nodes[0].position.x;
 			camera->blended.position.y += drawn[0].position.y - nodes[0].position.y;
 			camera->blended.position.z += drawn[0].position.z - nodes[0].position.z;
-			/* (the snapshots start again after) */
+			/* (the snapshots start again after, a cut or not) */
 			camera->valid = FALSE;
+			camera_cuts_pending[local_player_index] = FALSE;
 			return &camera->blended;
 		}
 	}
@@ -1606,20 +1844,38 @@ static struct observer_result const *render_interpolation_blended_camera(
 		camera->has_previous = camera->valid;
 		camera->previous = camera->latest;
 		camera->latest = *observer;
+		camera->marked_cut = camera_cuts_pending[local_player_index];
+		camera_cuts_pending[local_player_index] = FALSE;
 #ifndef HALO_CONSOLE_VIEW_INTERPOLATION
 		/* (a timed view's cuts judged as its snapshots are taken, each pair's
 		verdict kept: observer_timed_cut) */
 		camera->cut_to_previous = camera->cut_to_latest;
+		camera->holds_cut_from = camera->holds_cut_from && camera->cut_to_previous && camera->has_previous;
 		if (!camera->has_previous)
 			camera->speed = 0.0f;
-		camera->cut_to_latest = camera->has_previous && observer_timed_cut(
+		camera->cut_to_latest = camera->has_previous && (camera->marked_cut || observer_timed_cut(
 			camera->has_before && !camera->cut_to_previous ? &camera->before : NULL, camera->before_time,
-			camera->speed, &camera->previous, camera->previous_time, &camera->latest, camera->latest_time);
+			camera->speed, &camera->previous, camera->previous_time, &camera->latest, camera->latest_time));
 		if (camera->has_previous && !camera->cut_to_latest && camera->latest_time > camera->previous_time)
 		{
 			camera->speed = (real)sqrt(distance_squared(&camera->previous.position, &camera->latest.position)) /
 				(real)(camera->latest_time - camera->previous_time);
 		}
+#endif
+#ifndef HALO_CONSOLE_VIEW_INTERPOLATION
+		{
+			boolean consecutive = camera->valid && interpolation_tick - camera->tick == 1;
+
+			camera->before_fraction = camera->previous_fraction;
+			camera->before_focus = camera->previous_focus;
+			camera->before_perspective = camera->previous_perspective;
+			camera->before_usable = camera->has_before && camera->previous_consecutive && consecutive;
+			camera->previous_consecutive = consecutive;
+		}
+		camera->turned_by_player = camera->turning_by_player;
+		camera->turning_by_player.yaw = 0.0f;
+		camera->turning_by_player.pitch = 0.0f;
+		camera->snapshot_frame = interpolation_frame;
 #endif
 		camera->previous_fraction = camera->latest_fraction;
 		camera->latest_fraction = t;
@@ -1639,7 +1895,7 @@ static struct observer_result const *render_interpolation_blended_camera(
 			!camera->timed &&
 #endif
 			camera->has_previous && interpolation_tick - camera->tick > 1 &&
-			!observer_cut(&camera->previous, &camera->latest))
+			!camera->marked_cut && !observer_cut(&camera->previous, &camera->latest))
 		{
 			real ticks = (real)(interpolation_tick - camera->tick);
 			struct observer_result previous = camera->previous;
@@ -1662,13 +1918,21 @@ static struct observer_result const *render_interpolation_blended_camera(
 #ifndef HALO_CONSOLE_VIEW_INTERPOLATION
 	if (camera->timed)
 	{
-		if (!camera->has_previous || camera->cut_to_latest)
+		if (!camera->has_previous)
 			return observer;
-		render_interpolation_timed_blend(camera, now);
+		if (camera->cut_to_latest)
+		{
+			if (!render_interpolation_timed_cut_held(camera, now))
+				return observer;
+		}
+		else
+		{
+			render_interpolation_timed_blend(camera, now);
+		}
 	}
 	else
 #endif
-	if (!camera->has_previous || observer_cut(&camera->previous, &camera->latest))
+	if (!camera->has_previous || camera->marked_cut || observer_cut(&camera->previous, &camera->latest))
 	{
 		return observer;
 	}
@@ -1687,31 +1951,66 @@ static struct observer_result const *render_interpolation_blended_camera(
 	a tick before the frame, as the objects are. Where the camera is
 	centered (the unit it follows) moves once a tick, unless it glides
 	there, and is blended by the fraction, as the objects. A third-person or
-	vehicle view's position stays between its two snapshots (its facing may
-	run a little before the earlier one): both were kept off the walls by the
-	camera's collision, and a point past them could be inside one. Snapshots
-	taken in different perspectives (first person to a scripted view) are
-	not centered on the same thing, so the focus isn't blended between them. */
+	vehicle view's position stays between two snapshots, each kept off the
+	walls by the camera's collision (a point past them could be inside one).
+	Where its facing runs before the earlier of the latest two (the first
+	frame after a tick came earlier in its tick than the last snapshot was
+	taken), it is placed between that one and the one before it. (Held at
+	the earlier snapshot, it stood still for that frame and caught up on the
+	next, so the vehicle it follows jumped on the screen every few ticks at
+	144 a second.) Snapshots taken in different perspectives (first person
+	to a scripted view) are not centered on the same thing, so the focus
+	isn't blended between them. A first-person view from a vehicle's seat:
+	render_interpolation_seat_view. */
 	{
 		director_perspective perspective = director_get_perspective(local_player_index);
 		real timed = camera_timed_fraction(t, camera->previous_fraction, camera->latest_fraction);
 		real placed = timed;
+		struct observer_result const *placed_from = &camera->previous;
+		struct observer_result const *placed_to = &camera->latest;
+		real_point3d const *focus_from = &camera->previous_focus;
+		real_point3d const *focus_to = &camera->latest_focus;
+		boolean focus_same = camera->previous_perspective == camera->latest_perspective;
 
 		observer_blend(&camera->previous, &camera->latest, timed, &camera->blended);
 		if (perspective != _director_perspective_scripted)
 		{
 			real_point3d focus_at_fraction, focus_at_time;
+			long unit_index = player_control_get_unit_index(local_player_index);
 
 			camera->blended.field_of_view = lerp(camera->previous.field_of_view, camera->latest.field_of_view, t);
 			if (perspective == _director_perspective_third_person)
 			{
-				placed = PIN(timed, 0.0f, 1.0f);
-				point_lerp(&camera->previous.position, &camera->latest.position, placed, &camera->blended.position);
+				real latest_apart = 1.0f + camera->latest_fraction - camera->previous_fraction;
+				real previous_apart = 1.0f + camera->previous_fraction - camera->before_fraction;
+
+				if (timed < 0.0f && camera->before_usable &&
+					camera->before_perspective == camera->previous_perspective &&
+					camera_snapshot_times_usable(camera->before_fraction, camera->previous_fraction, previous_apart, 0.05f))
+				{
+					placed = PIN(1.0f + timed * latest_apart / previous_apart, 0.0f, 1.0f);
+					placed_from = &camera->before;
+					placed_to = &camera->previous;
+					focus_from = &camera->before_focus;
+					focus_to = &camera->previous_focus;
+					focus_same = focus_same && camera->before_perspective == camera->previous_perspective;
+				}
+				else
+				{
+					placed = PIN(timed, 0.0f, 1.0f);
+				}
+				point_lerp(&placed_from->position, &placed_to->position, placed, &camera->blended.position);
 			}
-			if (!camera->focus_glides && camera->previous_perspective == camera->latest_perspective)
+			else if (perspective == _director_perspective_first_person &&
+				unit_index != NONE && object_get(unit_index)->object.parent_object_index != NONE &&
+				camera->previous_perspective == camera->latest_perspective)
+			{
+				render_interpolation_seat_view(camera, unit_index, t, timed, &camera->blended);
+			}
+			if (!camera->focus_glides && focus_same)
 			{
 				point_lerp(&camera->previous_focus, &camera->latest_focus, t, &focus_at_fraction);
-				point_lerp(&camera->previous_focus, &camera->latest_focus, placed, &focus_at_time);
+				point_lerp(focus_from, focus_to, placed, &focus_at_time);
 				camera->blended.position.x += focus_at_fraction.x - focus_at_time.x;
 				camera->blended.position.y += focus_at_fraction.y - focus_at_time.y;
 				camera->blended.position.z += focus_at_fraction.z - focus_at_time.z;
@@ -1775,6 +2074,11 @@ void render_interpolation_first_person(
 			first_person->has_previous = FALSE;
 		memcpy(first_person->previous, first_person->latest, sizeof(first_person->previous));
 		first_person->tick = interpolation_tick;
+		if (first_person_cuts_pending[local_player_index])
+		{
+			first_person_cut_ticks[local_player_index] = interpolation_tick;
+			first_person_cuts_pending[local_player_index] = FALSE;
+		}
 	}
 	for (node_index = 0; node_index < node_count; node_index++)
 		matrix4x3_multiply(&inverse_camera, &node_matrices[node_index], &first_person->latest[node_index]);
@@ -1783,7 +2087,10 @@ void render_interpolation_first_person(
 		first_person->has_previous = FALSE;
 	first_person->weapon_index = weapon_index;
 	first_person->graph_index = graph_index;
-	if (!first_person->has_previous)
+	/* (an animation the game cut to, a melee's start: the tick's pose as it
+	is, not blended from the last tick's through poses it never had, the gun
+	and arm swept across the view; the ticks after it blend again) */
+	if (!first_person->has_previous || first_person_cut_ticks[local_player_index] == interpolation_tick)
 		return;
 	/* a node that jumped, or turned over a third of a revolution, in the
 	camera's frame in a tick: not this pose moving (so written that a

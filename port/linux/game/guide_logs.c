@@ -251,14 +251,6 @@ void guide_logs_modal_click_outside(short x, short y)
 		logs_close();
 }
 
-char const *guide_logs_modal_prompt(void)
-{
-	char const *left, *right;
-
-	phase_buttons(logs_phase(), &left, &right);
-	return logs_view.option && right ? right : left;
-}
-
 static float measure_font(void *context, float size, char const *text)
 {
 	return ui_overlay_text_width((int)(intptr_t)context, size, text);
@@ -308,7 +300,9 @@ void guide_logs_modal_render(float left, float top, float right, float bottom,
 		break;
 	case _logs_sent:
 		title = "SENT";
-		text = "Paste this code in #bug-reports with your report.";
+		/* (a log with nothing of this run: said instead, the code still
+		shown to paste) */
+		text = log_send_stale() ? LOG_SEND_STALE_TEXT : "Paste this code in #bug-reports with your report.";
 		extra = 40 + gap;
 		break;
 	case _logs_failed:

@@ -122,3 +122,18 @@ jobs:
             --build-arg VERSION="$VERSION" --build-arg REVISION="$revision" \
             "$@" --push "$RUNNER_TEMP/context"
           docker buildx imagetools inspect "$IMAGE:$VERSION"
+
+      # (the package is public: hosts pull it without signing in. A private
+      # package fails here with "denied", as it would for everyone)
+      - name: Pull it without signing in
+        if: steps.tags.outputs.version
+        env:
+          VERSION: ${{ steps.tags.outputs.version }}
+        run: |
+          docker logout ghcr.io
+          for _ in 1 2 3; do
+            docker pull --platform linux/amd64 "$IMAGE:$VERSION" && exit 0
+            sleep 20
+          done
+          echo "::error::$IMAGE:$VERSION can't be pulled without signing in: set the package's visibility to public"
+          exit 1

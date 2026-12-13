@@ -207,6 +207,9 @@ typedef char verify_pixel_shader_definition_size[
 
 /* ---------- prototypes */
 
+static real rasterizer_water_port_lod_bias(
+	void);
+
 static void rasterizer_water_fog_past_world(
 	struct transparent_geometry_group const *group,
 	short vertex_type,
@@ -1037,7 +1040,15 @@ void rasterizer_water_draw(
 			}
 			rasterizer_set_pixel_shader(&pixel_shader);
 
-			mipmap_lod_bias.value = -water->ripple_mipmap_lod_bias;
+			/* port: the shader's bias was set for the Xbox's 480 lines. Drawn
+			at more pixels to the Xbox's one (halo_screen_scale), each pixel
+			covers less of the ripples, so the far water took finer mipmap
+			levels than the Xbox's and showed noisy ripples where the Xbox's
+			smoothed out (thanks cambid). Biased by as many levels as the
+			screen is larger, the same levels are taken at any size; at
+			640x480 (display.resolution_scaling = "original") nothing
+			changes */
+			mipmap_lod_bias.value = -water->ripple_mipmap_lod_bias + rasterizer_water_port_lod_bias();
 			IDirect3DDevice8_SetTextureStageState(
 				global_d3d_device,
 				0,
@@ -1056,6 +1067,16 @@ void rasterizer_water_draw(
 }
 
 /* ---------- private code */
+
+/* port: the mipmap levels the screen is larger than the Xbox's by, each
+way: log2 of halo_screen_scale, 0 at 640x480 or smaller */
+static real rasterizer_water_port_lod_bias(
+	void)
+{
+	real scale = halo_screen_scale();
+
+	return scale > 1.0f ? (real)(log(scale) / log(2.0)) : 0.0f;
+}
 
 /* port: fog the water's surface where nothing of the world is behind it.
 The water's passes take their color from what is under the surface (the

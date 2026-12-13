@@ -24,7 +24,8 @@ name is two lines in the map list's narrow boxes (the name, then [CE] or
 Those are Halo PC's own, read from its ui.map in maps_ce as Halo PC shows
 them: the names of its map list (ui\shell\main_menu\mp_map_list), their
 descriptions (...\mp_map_select\map_data) and their pictures
-(ui\shell\bitmaps\mp_map_grafix, its pixels in maps_ce\bitmaps.map), each
+(ui\shell\bitmaps\mp_map_grafix, its pixels in maps_ce\bitmaps.map, found
+there by their resource's path: ce_picture_pixels), each
 the map's by Halo PC's order of its maps (ce_maps); a map of another's
 making is named by its file, with Halo PC's picture for an unknown level.
 Without Halo PC's ui.map, the names are ce_maps' and an Xbox map's picture
@@ -49,6 +50,7 @@ asks whether the map is in its family's folders (ui_map_list_family_present).
 
 #include "halo_map_families.h"
 #include "halo_join_reasons.h"
+#include "game_assets.h"
 #include "halo_ui_map_list.h"
 #include "halomd_map_names.h"
 #include "mcc_maps.h"
@@ -184,6 +186,10 @@ static void ce_map_tidy_name(
 #include <xtl.h>
 #endif
 #include <stdlib.h>
+#include "content_bitmap_format.h"
+#include "content_bytes.h"
+#include "content_resource_map.h"
+#include "content_map_header.h"
 
 /* ---------- constants */
 
@@ -242,13 +248,16 @@ enum
 {
 	/* Halo PC's ui.map: its cache file's version, the address its tags are
 	read at, and its map list's entry for an unknown level */
-	CE_CACHE_VERSION = 609,
-	CE_TAGS_ADDRESS = 0x40440000,
+	CE_TAGS_ADDRESS = CONTENT_MAP_TAG_BASE_HALO_PC,
 	CE_UNKNOWN_LEVEL = 19,
 	MAXIMUM_CE_STRINGS = 24,
 	MAXIMUM_CE_PICTURES = 24,
 	/* its bitmaps' pixels kept in bitmaps.map */
 	CE_BITMAP_EXTERNAL_FLAG = 0x100,
+	/* bitmaps.map: no more resources and paths than this (Custom Edition's
+	has 1706 and under 100 KB of paths) */
+	CE_BITMAPS_MAXIMUM_RESOURCES = 0x10000,
+	CE_BITMAPS_MAXIMUM_PATHS_SIZE = 0x400000,
 	/* (the bitmaps' type of a 2D texture, as the game's) */
 	CE_BITMAP_TYPE_2D = 0,
 };
@@ -345,6 +354,18 @@ static struct
 /* Halo PC's ui.map's tags, while they are read (ce_ui_read) */
 static byte *ce_tags;
 static unsigned long ce_tags_size;
+
+/* the bitmaps.map the map list's pictures are read from: its resources
+(content_resource_map.h) and its paths, ended with a terminator after them
+(ce_bitmaps_table_read) */
+struct ce_bitmaps_table
+{
+	struct content_resource_entry *resources;
+	unsigned long count;
+	char *paths;
+	unsigned long paths_size;
+	unsigned long file_size;
+};
 #endif
 
 /* ---------- private code */
@@ -481,6 +502,120 @@ static long ce_string_list_read(
 	return count;
 }
 
+/* whether a bitmaps.map's header fits a file of file_size bytes */
+static boolean ce_bitmaps_header_valid(
+	struct content_resource_header const *header,
+	unsigned long file_size)
+{
+	return header->type == CONTENT_RESOURCE_BITMAPS && header->count && header->count <= CE_BITMAPS_MAXIMUM_RESOURCES &&
+		header->paths_offset >= CONTENT_RESOURCE_HEADER_SIZE &&
+		header->table_offset - header->paths_offset <= CE_BITMAPS_MAXIMUM_PATHS_SIZE &&
+		content_resource_header_within(header, file_size);
+}
+
+/* the resource of a bitmaps.map whose path is path (any case) and whose
+bytes lie in the file, or NONE */
+static long ce_bitmaps_resource(
+	struct ce_bitmaps_table const *table,
+	char const *path)
+{
+	unsigned long index;
+
+	for (index = 0; index < table->count; index++)
+	{
+		struct content_resource_entry const *resource = &table->resources[index];
+
+		/* (a path's offset in the paths, which end with a terminator) */
+		if (resource->path_offset < table->paths_size && !_stricmp(table->paths + resource->path_offset, path) &&
+			resource->offset <= table->file_size && resource->size <= table->file_size - resource->offset)
+		{
+			return (long)index;
+		}
+	}
+	return NONE;
+}
+
+/* where a picture's pixels (the picture'th bitmap of
+ui\shell\bitmaps\mp_map_grafix, which Halo PC's ui.map says are size bytes at
+offset) are in this bitmaps.map: FALSE when they aren't. Custom Edition's
+keeps a tag's bitmaps' pixels in one resource, <tag>__pixels, at the
+offsets its ui.map gives. Halo PC retail's (and MCC's, the same pictures)
+keeps each bitmap's in its own, <tag>_<index>, elsewhere in the file: read
+at Custom Edition's offsets, they were other bitmaps' bytes, a black box
+with a strip of noise */
+static boolean ce_picture_pixels(
+	struct ce_bitmaps_table const *table,
+	long picture,
+	unsigned long offset,
+	unsigned long size,
+	unsigned long *found)
+{
+	char path[64];
+	long resource = ce_bitmaps_resource(table, "ui\\shell\\bitmaps\\mp_map_grafix__pixels");
+
+	if (resource != NONE)
+	{
+		struct content_resource_entry const *pixels = &table->resources[resource];
+
+		if (offset >= pixels->offset && size <= pixels->size && offset - pixels->offset <= pixels->size - size)
+		{
+			*found = offset;
+			return TRUE;
+		}
+	}
+	snprintf(path, sizeof(path), "ui\\shell\\bitmaps\\mp_map_grafix_%ld", picture);
+	resource = ce_bitmaps_resource(table, path);
+	if (resource != NONE && table->resources[resource].size == size)
+	{
+		*found = table->resources[resource].offset;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* a bitmaps.map's resources and paths (ce_bitmaps_table), checked to lie in
+it; FALSE for a file that isn't one */
+static boolean ce_bitmaps_table_read(
+	HANDLE file,
+	struct ce_bitmaps_table *table)
+{
+	byte header_bytes[CONTENT_RESOURCE_HEADER_SIZE];
+	struct content_resource_header header;
+	unsigned long file_size = GetFileSize(file, NULL);
+
+	memset(table, 0, sizeof(*table));
+	if (file_size == INVALID_FILE_SIZE || !file_read(file, 0, header_bytes, sizeof(header_bytes)))
+		return FALSE;
+	content_resource_header_read(header_bytes, &header);
+	if (!ce_bitmaps_header_valid(&header, file_size))
+		return FALSE;
+	table->count = header.count;
+	table->paths_size = header.table_offset - header.paths_offset;
+	table->file_size = file_size;
+	table->resources = malloc(table->count * sizeof(table->resources[0]));
+	table->paths = malloc(table->paths_size + 1);
+	if (!table->resources || !table->paths ||
+		!file_read(file, header.table_offset, table->resources, table->count * sizeof(table->resources[0])) ||
+		!file_read(file, header.paths_offset, table->paths, table->paths_size))
+	{
+		return FALSE;
+	}
+	content_resource_table_read(table->resources, table->count);
+	table->paths[table->paths_size] = 0;
+	return TRUE;
+}
+
+static void ce_bitmaps_table_free(
+	struct ce_bitmaps_table *table)
+{
+	/* (the game's free takes no NULL) */
+	if (table->resources)
+		free(table->resources);
+	if (table->paths)
+		free(table->paths);
+	memset(table, 0, sizeof(*table));
+}
+
 /* the map list's pictures: each made a bitmap of its own, its pixels and its
 Direct3D texture in contiguous memory, as the texture cache would make it */
 static void ce_pictures_read(
@@ -488,6 +623,8 @@ static void ce_pictures_read(
 {
 	byte *group = ce_tag_find('bitm', "ui\\shell\\bitmaps\\mp_map_grafix", 0x6c);
 	HANDLE bitmaps_file = INVALID_HANDLE_VALUE;
+	struct ce_bitmaps_table bitmaps_table = { 0 };
+	char bitmaps_path[512] = "";
 	unsigned long *block;
 	byte *elements;
 	long count, index;
@@ -529,8 +666,7 @@ static void ce_pictures_read(
 		bitmap_format_to_d3d_format asserts there is) */
 		if (bitmap->type != CE_BITMAP_TYPE_2D || bitmap->width <= 0 || bitmap->height <= 0 ||
 			pixels_size == 0 || pixels_size > 0x100000 || !bitmap_verify(bitmap, FALSE) ||
-			bitmap->format == 4 || bitmap->format == 5 || bitmap->format == 7 || bitmap->format == 12 ||
-			bitmap->format == 13 || (bitmap->flags & 0x10))
+			!content_bitmap_format_d3d(bitmap->format, FALSE) || (bitmap->flags & 0x10))
 		{
 			break;
 		}
@@ -543,12 +679,25 @@ static void ce_pictures_read(
 		{
 			if (bitmaps_file == INVALID_HANDLE_VALUE)
 			{
-				char path[512];
-
-				map_family_resource("bitmaps", path, sizeof(path));
-				bitmaps_file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+				map_family_resource("bitmaps", bitmaps_path, sizeof(bitmaps_path));
+				bitmaps_file = CreateFileA(bitmaps_path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+					FILE_ATTRIBUTE_NORMAL, NULL);
 				if (bitmaps_file == INVALID_HANDLE_VALUE)
 					break;
+				if (!ce_bitmaps_table_read(bitmaps_file, &bitmaps_table))
+				{
+					error(_error_silent, "the menus' map list: %s is not a bitmaps.map: the Xbox's map pictures "
+						"stand in for Halo PC's", bitmaps_path);
+					break;
+				}
+			}
+			/* (only the picture's own pixels: the Xbox's picture stands in
+			for one that isn't there, and for the rest after it) */
+			if (!ce_picture_pixels(&bitmaps_table, index, pixels_offset, pixels_size, &pixels_offset))
+			{
+				error(_error_silent, "the menus' map list: Halo PC's map picture %ld is not in %s: the Xbox's map "
+					"pictures stand in", index, bitmaps_path);
+				break;
 			}
 			file = bitmaps_file;
 		}
@@ -581,6 +730,7 @@ static void ce_pictures_read(
 		bitmap->hardware_format = xbox_address(texture);
 		ce_ui.picture_count = index + 1;
 	}
+	ce_bitmaps_table_free(&bitmaps_table);
 	if (bitmaps_file != INVALID_HANDLE_VALUE)
 		CloseHandle(bitmaps_file);
 }
@@ -591,7 +741,8 @@ static void ce_ui_read(
 	void)
 {
 	char path[512];
-	unsigned long header[6];
+	unsigned char bytes[CONTENT_MAP_TAG_DATA_SIZE_OFFSET + 4];
+	struct content_map_info header;
 	HANDLE file;
 
 	if (ce_ui.read)
@@ -601,14 +752,15 @@ static void ce_ui_read(
 	file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 		return;
-	/* ('head', its version, its size, ..., its tags' offset and size) */
-	if (file_read(file, 0, header, sizeof(header)) && header[0] == 'head' && header[1] == CE_CACHE_VERSION &&
-		header[5] >= 0x10 && header[5] <= 0x4000000)
+	/* (a Custom Edition cache, its tags' offset and size) */
+	if (file_read(file, 0, bytes, sizeof(bytes)) && content_map_probe(bytes, sizeof(bytes), &header) &&
+		!header.compressed && header.family == CONTENT_MAP_FAMILY_CUSTOM_EDITION &&
+		header.tag_data_size >= 0x10 && header.tag_data_size <= 0x4000000)
 	{
-		ce_tags = malloc(header[5]);
-		ce_tags_size = header[5];
+		ce_tags = malloc(header.tag_data_size);
+		ce_tags_size = header.tag_data_size;
 		ce_ui.lists = ce_tags ? calloc(1, sizeof(*ce_ui.lists)) : NULL;
-		if (ce_ui.lists && file_read(file, header[4], ce_tags, header[5]))
+		if (ce_ui.lists && file_read(file, header.tag_data_offset, ce_tags, header.tag_data_size))
 		{
 			ce_ui.name_count = ce_string_list_read("ui\\shell\\main_menu\\mp_map_list", ce_ui.lists->names[0],
 				DISPLAY_NAME_LENGTH, MAXIMUM_CE_STRINGS);
@@ -761,6 +913,7 @@ static void add_pack_entry(
 {
 	char file[MAP_NAME_LENGTH], pack[MAP_PACK_ID_LENGTH + 1], tag[16];
 	char name[DISPLAY_NAME_LENGTH], title[DISPLAY_NAME_LENGTH], text[DESCRIPTION_LENGTH];
+	char folder[GAME_ASSETS_NAME_LENGTH + 1];
 	wchar_t wide[DISPLAY_NAME_LENGTH];
 	wchar_t mark[16];
 	wchar_t display_name[DISPLAY_NAME_LENGTH];
@@ -780,8 +933,9 @@ static void add_pack_entry(
 	map_pack_names(pack, file, 0, name, DISPLAY_NAME_LENGTH - 8, title, sizeof(title));
 	map_pack_tag(pack, tag, sizeof(tag));
 	wide_from_text(mark, NUMBEROF(mark), tag);
-	snprintf(text, sizeof(text), "%s\r\n\r\n%s.map in maps_%s", title, file, pack);
-	/* (a pack the library doesn't know: "the maps_foo pack" begun with a capital) */
+	snprintf(text, sizeof(text), "%s\r\n\r\n%s.map in %s", title, file, game_assets_pack_shown(pack, folder,
+		sizeof(folder)));
+	/* (a pack the library doesn't know: "the foo pack" begun with a capital) */
 	if (text[0] >= 'a' && text[0] <= 'z')
 		text[0] = (char)(text[0] - 'a' + 'A');
 	wide_from_text(wide, NUMBEROF(wide), name);
@@ -804,9 +958,8 @@ has and whether it places vehicles (the cache file's header and tag index,
 as Halo PC lays them out); FALSE if the file is not one */
 enum
 {
-	MAP_FILE_HEADER_SIZE = 0x800,
-	MAP_FILE_TAG_DATA_OFFSET = 0x10,
-	MAP_FILE_TAG_BASE_ADDRESS = 0x40440000,
+	MAP_FILE_HEADER_SIZE = CONTENT_MAP_HEADER_SIZE,
+	MAP_FILE_TAG_BASE_ADDRESS = CONTENT_MAP_TAG_BASE_HALO_PC,
 	MAP_FILE_TAG_SIZE = 0x20,
 	MAP_FILE_TAG_DATA_ADDRESS = 0x14,
 	/* (the scenario's blocks: their counts) */
@@ -814,11 +967,6 @@ enum
 	SCENARIO_PLAYER_STARTING_LOCATIONS_COUNT = 0x354,
 	SCENARIO_READ_SIZE = 0x358,
 };
-
-static unsigned long little_long(unsigned char const *bytes)
-{
-	return bytes[0] | (bytes[1] << 8) | ((unsigned long)bytes[2] << 16) | ((unsigned long)bytes[3] << 24);
-}
 
 static boolean map_file_details(
 	short family,
@@ -830,28 +978,29 @@ static boolean map_file_details(
 	unsigned char header[MAP_FILE_HEADER_SIZE], index[16], tag[MAP_FILE_TAG_SIZE];
 	unsigned char scenario[SCENARIO_READ_SIZE];
 	unsigned long tag_data, tag_array, scenario_index, scenario_address;
+	struct content_map_info map;
 	boolean read = FALSE;
 	FILE *stream;
 
 	if (!map_family_find(family, file, path, sizeof(path)) || (stream = fopen(path, "rb")) == NULL)
 		return FALSE;
-	if (fread(header, sizeof(header), 1, stream) == 1 && !memcmp(header, "daeh", 4))
+	if (fread(header, sizeof(header), 1, stream) == 1 && content_map_probe(header, sizeof(header), &map))
 	{
-		tag_data = little_long(header + MAP_FILE_TAG_DATA_OFFSET);
+		tag_data = map.tag_data_offset;
 		if (!fseek(stream, (long)tag_data, SEEK_SET) && fread(index, sizeof(index), 1, stream) == 1)
 		{
-			tag_array = little_long(index) - MAP_FILE_TAG_BASE_ADDRESS;
-			scenario_index = little_long(index + 4) & 0xFFFF;
-			if (scenario_index < little_long(index + 12) &&
+			tag_array = content_u32le(index) - MAP_FILE_TAG_BASE_ADDRESS;
+			scenario_index = content_u32le(index + 4) & 0xFFFF;
+			if (scenario_index < content_u32le(index + 12) &&
 				!fseek(stream, (long)(tag_data + tag_array + scenario_index * MAP_FILE_TAG_SIZE), SEEK_SET) &&
 				fread(tag, sizeof(tag), 1, stream) == 1 && !memcmp(tag, "rncs", 4))
 			{
-				scenario_address = little_long(tag + MAP_FILE_TAG_DATA_ADDRESS) - MAP_FILE_TAG_BASE_ADDRESS;
+				scenario_address = content_u32le(tag + MAP_FILE_TAG_DATA_ADDRESS) - MAP_FILE_TAG_BASE_ADDRESS;
 				if (!fseek(stream, (long)(tag_data + scenario_address), SEEK_SET) &&
 					fread(scenario, sizeof(scenario), 1, stream) == 1)
 				{
-					*spawns = (long)little_long(scenario + SCENARIO_PLAYER_STARTING_LOCATIONS_COUNT);
-					*vehicles = (long)little_long(scenario + SCENARIO_VEHICLES_COUNT);
+					*spawns = (long)content_u32le(scenario + SCENARIO_PLAYER_STARTING_LOCATIONS_COUNT);
+					*vehicles = (long)content_u32le(scenario + SCENARIO_VEHICLES_COUNT);
 					read = *spawns >= 0 && *spawns < 4096 && *vehicles >= 0 && *vehicles < 4096;
 				}
 			}
@@ -1259,8 +1408,10 @@ static void add_custom_campaign_entries(
 from the Xbox's map list (the Chupathingy menus' Select Map, as the Gearbox
 menus' map list offers them): named as the server browser names them, with
 the level select menus' picture of each. Counted apart from the maps:
-only that list shows them (ui_map_list_count_with_campaign) */
-#ifdef HALO_GAME_BROWSER
+only that list shows them (ui_map_list_count_with_campaign). A console
+without the game browser has them for its ONLINE CO-OP
+(HALO_CONSOLE_NETWORK_COOP) */
+#if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_NETWORK_COOP)
 char const *main_get_solo_level_name(short level_index);
 long tag_loaded(long group_tag, char const *name);
 struct bitmap_data *bitmap_group_get_bitmap_from_sequence(long bitmap_group_index, short sequence_index,
@@ -1276,7 +1427,7 @@ static wchar_t const *const campaign_level_names[] =
 static void add_campaign_entries(
 	void)
 {
-#ifdef HALO_GAME_BROWSER
+#if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_NETWORK_COOP)
 	short level;
 
 	for (level = 0; level < (short)NUMBEROF(campaign_level_names); level++)
@@ -1315,6 +1466,8 @@ static struct
 	char search[48];
 	unsigned long serial;
 	boolean present[NUMBER_OF_UI_MAP_LIST_SOURCES];
+	/* (ui_map_list_coop_only) the campaign's levels alone */
+	boolean coop_only;
 	long package_text_count;
 	struct
 	{
@@ -1476,10 +1629,21 @@ static boolean view_item_entry(struct ui_map_entry const *entry)
 	return entry->source == _ui_map_list_source_mcc && mcc_maps_level_first(entry->map_name);
 }
 
-static boolean view_matches(struct ui_map_entry const *entry)
+/* whether the view's search (none: every entry) matches an entry */
+static boolean view_search_matches(struct ui_map_entry const *entry)
 {
 	char name[DISPLAY_NAME_LENGTH * 2];
 
+	if (!view.search[0])
+		return TRUE;
+	view_entry_name(entry, name, sizeof(name));
+	if (view_contains(name, view.search) || view_contains(entry->map_name, view.search))
+		return TRUE;
+	return entry->source == _ui_map_list_source_mcc && view_contains(view_package_text(entry->map_name), view.search);
+}
+
+static boolean view_matches(struct ui_map_entry const *entry)
+{
 	if (entry->source == _ui_map_list_source_mcc && !ui_map_list_mcc_offered())
 		return FALSE;
 	/* (the item's maps: shown whatever the view, and nothing else) */
@@ -1487,12 +1651,7 @@ static boolean view_matches(struct ui_map_entry const *entry)
 		return view_item_entry(entry);
 	if (view.source != _ui_map_list_source_all && entry->source != view.source)
 		return FALSE;
-	if (!view.search[0])
-		return TRUE;
-	view_entry_name(entry, name, sizeof(name));
-	if (view_contains(name, view.search) || view_contains(entry->map_name, view.search))
-		return TRUE;
-	return entry->source == _ui_map_list_source_mcc && view_contains(view_package_text(entry->map_name), view.search);
+	return view_search_matches(entry);
 }
 
 /* when an entry's file was written, as a number that grows with it (0: not known) */
@@ -1562,15 +1721,18 @@ static int view_compare(void const *a, void const *b)
 	return order ? order : *(short const *)a - *(short const *)b;
 }
 
-/* the rows: the view's multiplayer maps, the campaign's co-op levels, the
-multiplayer maps the view leaves out, then the MCC campaign maps */
+/* the rows: the view's multiplayer maps, the campaign's co-op levels its
+search matches, the multiplayer maps and co-op levels the view leaves out,
+then the MCC campaign maps */
 static boolean view_mcc_offered = TRUE;
 
 static boolean view_campaign_row(struct ui_map_entry const *entry)
 {
 	if (entry->source == _ui_map_list_source_mcc && !ui_map_list_mcc_offered())
 		return FALSE;
-	return !view_item_only || view_item_entry(entry);
+	if (view_item_only)
+		return view_item_entry(entry);
+	return view_search_matches(entry);
 }
 
 static void view_apply(void)
@@ -1588,7 +1750,7 @@ static void view_apply(void)
 	{
 		view.present[_ui_map_list_source_all] = TRUE;
 		view.present[ui_map_list[entry].source] = TRUE;
-		if (view_matches(&ui_map_list[entry]))
+		if (!view.coop_only && view_matches(&ui_map_list[entry]))
 			ui_map_list_view[rows++] = (short)entry;
 	}
 	shown = rows;
@@ -1609,8 +1771,8 @@ static void view_apply(void)
 			}
 		}
 	}
-	/* (the campaign's rows, less MCC's while they aren't offered, and only
-	the item's with its maps alone) */
+	/* (the campaign's rows, less MCC's while they aren't offered, only
+	the item's with its maps alone, and only those the search matches) */
 	for (entry = ui_map_list_found_multiplayer; entry < ui_map_list_found_campaign_end; entry++)
 	{
 		if (view_campaign_row(&ui_map_list[entry]))
@@ -1651,6 +1813,22 @@ static void view_refresh(
 	{
 		view_apply();
 	}
+}
+
+void ui_map_list_coop_only(
+	boolean only)
+{
+	if (!only == !view.coop_only)
+		return;
+	view.coop_only = only ? TRUE : FALSE;
+	if (ui_map_list_count_value)
+		view_apply();
+}
+
+boolean ui_map_list_coop_only_shown(
+	void)
+{
+	return view.coop_only;
 }
 
 void ui_map_list_view_set(
@@ -1974,7 +2152,7 @@ NULL for any other */
 struct bitmap_data *ui_map_list_picture(
 	short frame_index)
 {
-#ifdef HALO_GAME_BROWSER
+#if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_NETWORK_COOP)
 	if (frame_index >= UI_MAP_LIST_CAMPAIGN_PICTURE_BASE &&
 		frame_index < UI_MAP_LIST_CAMPAIGN_PICTURE_BASE + (short)NUMBEROF(campaign_level_names))
 	{

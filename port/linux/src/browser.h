@@ -155,7 +155,7 @@ void browser_server_badge_proven(const char *invite, const struct server_badge *
 
 /* the note a screen of listed games shows while the list is down and its
 games are those found directly (browser_list_status: BROWSER_LIST_FAILED) */
-#define BROWSER_LIST_OFFLINE_NOTE "The game list is offline; showing games found directly."
+#define BROWSER_LIST_OFFLINE_NOTE "The game list is offline. Showing games found directly."
 
 /* one player's line of a finished game's carnage report */
 struct browser_report_player
@@ -231,10 +231,6 @@ if not (no list server, reports of joined games off, or a game not joined
 through an invite). */
 int browser_client_report(int teams, int red_score, int blue_score, int duration_seconds,
 	const struct browser_report_player *players, int count, const char *extra);
-
-/* a player's name as a JSON string, appended to out (UTF-8, quoted and
-escaped); returns its length */
-int browser_json_name(char *out, int size, const unsigned short *name, int length);
 
 /* the hosted game's Steam Workshop item (an MCC map's: its id and title, ""
 for none), for the announcement's workshop_id and workshop_title, and the
@@ -367,21 +363,17 @@ invite in code (BROWSER_INVITE_LENGTH + 1 at least) when password is its
 own. 1 opened, 0 the wrong password, -1 its listing is no longer heard */
 int browser_unlock_game(const char *invite, const char *password, char *code, int size);
 
-/* whether a listed game's host is an internet play peer of this machine
-(joining it, or joined): its address in the game's network then */
-int browser_game_peer(const char *invite, unsigned long *address);
-
 /* joins a listed game: its invite, as an invite link would (p2p.c). open:
 the listing is a public game's without a password (not one a password
 opened), whose invite a player in it shares on Discord too */
 int browser_join(const char *invite, int open);
 
-/* whether this copy is the dedicated server (server/src/dedicated.c:
+/* whether this copy is the dedicated server (port/linux/host/dedicated.c:
 HALO_DEDICATED names its playlist): it joins no invite, leaves the clipboard
 alone and plays no sound */
 int browser_dedicated(void);
 
-/* the invite this copy probes (server/src/probe.c: HALO_PROBE names it,
+/* the invite this copy probes (port/linux/host/probe.c: HALO_PROBE names it,
 its digits), NULL if it is not a probe: it reads the game the invite leads
 to, prints it, and quits */
 const char *browser_probe(void);
@@ -593,6 +585,21 @@ if the text was one */
 int browser_party_link(const char *text);
 /* the party link waiting (its code), taken: 1, or 0 for none */
 int browser_party_take_link(char *code, int size);
+
+/* matchmaking (social.h's /v1/match): the site's playlists and this copy's
+search as last heard into match, when its serial is not *serial; 1 when the
+site has matchmaking (FIND GAME shows), else 0 */
+struct social_match;
+int browser_match_get(struct social_match *match, int *serial);
+/* the playlists asked for again soon (the Guide opened) */
+void browser_match_list(void);
+/* an action ("search" a playlist ID, "cancel", "joined" or "failed" a match
+ID), with the local players and a copy with no profile's game name; one at a
+time (0 if one is waiting to go). Its result as browser_social_result's */
+int browser_match_act(const char *action, const char *value, int players, const char *name);
+/* the map sets this copy has ("xbox,ce"), sent with every POST from now */
+void browser_match_set_has(const char *has);
+void browser_match_result(struct browser_social_result *result);
 
 /* Delta Profile in the game (port/linux/game/profile_screen.c;
 delta_profile.h): this copy's own profile, as the site has it, kept in

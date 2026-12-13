@@ -16,6 +16,8 @@ Plain C89.
 #ifndef HALO_JOIN_REASONS_H
 #define HALO_JOIN_REASONS_H
 
+#include "../game/game_assets.h"
+
 enum join_reason
 {
 	_join_reason_none = 0,
@@ -60,7 +62,7 @@ enum join_reason
 #define JOIN_REASON_MAP_MISSING "Map not installed: %s."
 #define JOIN_REASON_MAP_DOWNLOAD "Map not installed: %s. Join to download it."
 /* %s: one of Halo PC's own maps ("bloodgulch.map"), never downloaded */
-#define JOIN_REASON_MAP_FROM_HALO_PC "Map not installed: %s. Copy it from Halo PC into maps_pc or maps_ce."
+#define JOIN_REASON_MAP_FROM_HALO_PC "Map not installed: %s. Copy it from Halo PC into " GAME_ASSETS_SHOWN_PC " or " GAME_ASSETS_SHOWN_CE "."
 /* %s: the family, "Halo PC" or "HaloMD" */
 #define JOIN_REASON_MAPS_UNSUPPORTED "%s maps don't work on this build."
 /* %s: the game type's name */
@@ -92,8 +94,8 @@ place (Halo PC's own): the lists' short reason, and what the player is told
 when the map is picked, hosted or joined (map_family_resources_ready), then
 what to do on a desktop build (its setup screen imports the installer) or on
 another */
-#define JOIN_REASON_CE_RESOURCES "Needs Custom Edition's bitmaps.map, sounds.map and loc.map in maps_ce."
-#define MAP_REASON_CE_RESOURCES "This map needs Halo Custom Edition's bitmaps.map, sounds.map and loc.map in maps_ce."
+#define JOIN_REASON_CE_RESOURCES "Needs Custom Edition's bitmaps.map, sounds.map and loc.map in " GAME_ASSETS_SHOWN_CE "."
+#define MAP_REASON_CE_RESOURCES "This map needs Halo Custom Edition's bitmaps.map, sounds.map and loc.map in " GAME_ASSETS_SHOWN_CE "."
 #define MAP_REASON_CE_RESOURCES_SETUP "Use the setup screen to import the Custom Edition installer."
 #define MAP_REASON_CE_RESOURCES_COPY "Copy them from a Custom Edition install."
 
@@ -119,6 +121,9 @@ state: -1 older, 1 newer) */
 #define JOIN_HINT_UPDATE "Update Chupathingy to join this game."
 #define JOIN_HINT_HOST_UPDATE "Ask the host to update."
 #define JOIN_HINT_NO_CONNECTION "The host can forward its UDP port or turn on UPnP."
+/* another project's game this build doesn't play (network_rules.h, "other
+projects' hosts": the reason is its own sentence), whose plain games it does */
+#define JOIN_HINT_FORK_PLAIN "Ask the host for a plain game."
 /* a failed connection's reason and hint, as one line */
 #define JOIN_REASON_NO_CONNECTION_LINE JOIN_REASON_NO_CONNECTION " " JOIN_HINT_NO_CONNECTION
 

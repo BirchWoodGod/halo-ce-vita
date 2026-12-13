@@ -107,14 +107,6 @@ long hud_hires_asset_mcc(long asset)
 	return asset >= 0 && asset < hud_hires_asset_count() && hud_hires_embedded[asset].mcc;
 }
 
-long hud_hires_asset_fits_mcc(long asset, long width, long height)
-{
-	const struct hud_hires_embedded *embedded = &hud_hires_embedded[asset];
-
-	return hud_hires_asset_mcc(asset) && width > 0 && height > 0 && embedded->width % width == 0 &&
-		embedded->height % height == 0 && embedded->width / width == embedded->height / height;
-}
-
 static int hud_enabled, titles_enabled, titles_cyborg, titles_from_files;
 static unsigned long settings_changes;
 
@@ -511,13 +503,20 @@ unsigned int hud_hires_png_texture(const void *png, unsigned long size, unsigned
 	return png_pixels_texture(pixels, width, height, levels);
 }
 
-#ifdef HALO_CONSOLE_HOST_ART
 unsigned char *hud_hires_png_pixels(const void *png, unsigned long size, unsigned long *width, unsigned long *height)
 {
 	*width = *height = 0;
 	return png_decode(png, size, width, height);
 }
-#endif
+
+unsigned char *hud_hires_override_pixels(long asset, unsigned long *width, unsigned long *height)
+{
+	*width = *height = 0;
+	if (asset < 0 || asset >= hud_hires_asset_count())
+		return NULL;
+	return png_decode((const unsigned char *)hud_hires_embedded[asset].png, hud_hires_embedded[asset].png_size, width,
+		height);
+}
 
 unsigned int hud_hires_override_texture(long asset, unsigned long *levels)
 {

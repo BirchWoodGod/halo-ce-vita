@@ -22,8 +22,8 @@ import java.util.Map;
  * Android checks the list's signature where it has Ed25519 (Android 13 and
  * later); before that, the list's SHA-256 is checked and, as for every
  * update, Android installs the new app only when it is signed with the same
- * app key as the one installed. Nothing here needs Android, so its tests run
- * on a desktop Java (tools/test_update_manifest.py).
+ * app key as the one installed. Nothing here needs Android, so it runs
+ * on a desktop Java.
  *
  * The testing and nightly channels' feeds (update_manifest.h, the lists at
  * testing/updates.json and nightly/updates.json) are read as the desktop
@@ -260,6 +260,40 @@ final class UpdateManifest {
         Integer order = compare(version, current);
 
         return order != null && order > 0;
+    }
+
+    /**
+     * whether release (a release's version) is newer than current
+     * (update_release_newer): as newer, except from a test build or a
+     * nightly, which is offered a release of its version or a newer one only
+     * when made (the release's created_at, its commit's date,
+     * 2026-11-26T02:15:07Z) is after the build's serial; without a made time,
+     * by the order alone
+     */
+    static boolean releaseNewer(String release, String made, String current) {
+        if (!newer(release, current))
+            return false;
+        java.util.regex.Matcher build = version(current);
+        java.util.regex.Matcher time = made == null ? null
+            : java.util.regex.Pattern.compile("(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}).*").matcher(made);
+
+        if (!release(release) || build == null || build.group(5) == null || time == null || !time.matches())
+            return true;
+        String serial = time.group(1) + time.group(2) + time.group(3) + time.group(4) + time.group(5);
+        if (!serialValid(serial))
+            return true;
+        return Long.parseLong(serial) > Long.parseLong(build.group(6));
+    }
+
+    /**
+     * whether a channel's feed's build (feed) goes before the latest release (release, made as above), on a
+     * build of version current (update_feed_newer, but as this updater always has, never a feed that is not
+     * a version): when it is newer; and on a test build or a nightly (never a release's build, which decides
+     * by the order alone), also when the release is not newer than the feed's build by releaseNewer
+     */
+    static boolean feedNewer(String feed, String release, String made, String current) {
+        return newer(feed, release)
+            || (compare(feed, release) != null && !release(current) && !releaseNewer(release, made, feed));
     }
 
     /** a test build's or a nightly's label (testing, nightly), else null */

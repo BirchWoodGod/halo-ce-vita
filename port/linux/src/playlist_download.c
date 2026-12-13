@@ -29,6 +29,7 @@ no player's), each file's checks and the result.
 */
 
 #include "platform.h"
+#include "../game/game_assets.h"
 #include "port_config.h"
 #include "map_download.h"
 #include "playlist_download.h"
@@ -68,9 +69,12 @@ enum
 
 /* ---------- globals */
 
+/* (playlist's lock, apart from it: its initializer is not zeros, and
+would put the whole of it in the data segment instead of bss) */
+static pthread_mutex_t playlist_lock = PTHREAD_MUTEX_INITIALIZER;
+
 static struct
 {
-	pthread_mutex_t lock;
 	struct playlist_status status;
 	volatile int cancel;
 	int running;
@@ -81,7 +85,7 @@ static struct
 	thread (playlist_get) */
 	int remember_count;
 	char remember[PLAYLIST_MANIFEST_FILES][PLAYLIST_MANIFEST_MAP_SIZE];
-} playlist = { PTHREAD_MUTEX_INITIALIZER };
+} playlist;
 
 /* ---------- private code */
 
@@ -89,11 +93,11 @@ static struct
 
 static void finish(int state, const char *message)
 {
-	pthread_mutex_lock(&playlist.lock);
+	pthread_mutex_lock(&playlist_lock);
 	playlist.status.state = state;
 	snprintf(playlist.status.message, sizeof(playlist.status.message), "%s", message ? message : "");
 	playlist.running = 0;
-	pthread_mutex_unlock(&playlist.lock);
+	pthread_mutex_unlock(&playlist_lock);
 }
 
 /* a file's place: the Xbox's maps folder (the game's, by its language), or
@@ -236,9 +240,9 @@ static void *check_thread(void *argument)
 	int index;
 
 	(void)argument;
-	pthread_mutex_lock(&playlist.lock);
+	pthread_mutex_lock(&playlist_lock);
 	snprintf(id, sizeof(id), "%s", playlist.status.playlist);
-	pthread_mutex_unlock(&playlist.lock);
+	pthread_mutex_unlock(&playlist_lock);
 	if (!fetch_manifest(id, error, (int)sizeof(error)))
 	{
 		platform_log("playlist maps: %s: %s", id, error);
@@ -299,23 +303,23 @@ static void *check_thread(void *argument)
 	}
 	platform_log("playlist maps: %s: %d maps; %d files missing (%llu bytes), %d of the player's own, %d other versions",
 		id, status.maps, status.missing, status.missing_bytes, status.own_missing, status.other_versions);
-	pthread_mutex_lock(&playlist.lock);
+	pthread_mutex_lock(&playlist_lock);
 	snprintf(status.playlist, sizeof(status.playlist), "%s", id);
 	snprintf(status.name, sizeof(status.name), "%s", playlist.manifest.name);
 	status.state = PLAYLIST_READY;
 	playlist.status = status;
 	playlist.running = 0;
-	pthread_mutex_unlock(&playlist.lock);
+	pthread_mutex_unlock(&playlist_lock);
 	return NULL;
 }
 
 static void set_progress(const char *name, unsigned int received, unsigned int total)
 {
-	pthread_mutex_lock(&playlist.lock);
+	pthread_mutex_lock(&playlist_lock);
 	snprintf(playlist.status.current, sizeof(playlist.status.current), "%s", name);
 	playlist.status.received = received;
 	playlist.status.current_total = total;
-	pthread_mutex_unlock(&playlist.lock);
+	pthread_mutex_unlock(&playlist_lock);
 }
 
 /* a file from Chupathingy's mirror into partial (its size and hash checked
@@ -345,11 +349,14 @@ static int receive_mirror(const struct playlist_file *file, const char *partial,
 	handle = CreateFileA(partial, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (!buffer || handle == INVALID_HANDLE_VALUE)
 	{
+		char shown[GAME_ASSETS_NAME_LENGTH * 2 + 2];
+
 		posix_browser_download_close(download);
 		free(buffer);
 		if (handle != INVALID_HANDLE_VALUE)
 			CloseHandle(handle);
-		snprintf(error, (size_t)error_size, "could not write into %s", file->folder);
+		snprintf(error, (size_t)error_size, "could not write into %s",
+			game_assets_shown(file->folder, shown, sizeof(shown)));
 		return 0;
 	}
 	playlist_sha256_begin(&context);
@@ -381,7 +388,10 @@ static int receive_mirror(const struct playlist_file *file, const char *partial,
 		}
 		if (!WriteFile(handle, buffer, (DWORD)count, &written, NULL) || written != (DWORD)count)
 		{
-			snprintf(error, (size_t)error_size, "could not write into %s (is the disk full?)", file->folder);
+			char shown[GAME_ASSETS_NAME_LENGTH * 2 + 2];
+
+			snprintf(error, (size_t)error_size, "could not write into %s (is the disk full?)",
+				game_assets_shown(file->folder, shown, sizeof(shown)));
 			ok = 0;
 			break;
 		}
@@ -486,8 +496,10 @@ static void *download_thread(void *argument)
 			/* (in place, never over a file that is there: MoveFileA refuses one) */
 			if (ok && !MoveFileA(partial, path))
 			{
-				snprintf(error, sizeof(error), "%s/%s could not be put in place (is it there already?)", file->folder,
-					file->file);
+				char shown[GAME_ASSETS_NAME_LENGTH * 2 + 2];
+
+				snprintf(error, sizeof(error), "%s/%s could not be put in place (is it there already?)",
+					game_assets_shown(file->folder, shown, sizeof(shown)), file->file);
 				ok = 0;
 			}
 			if (!ok)
@@ -504,9 +516,9 @@ static void *download_thread(void *argument)
 			/* (a Custom Edition map: marked as downloaded on the game's thread) */
 			if (!strcmp(file->folder, "maps_ce") && file->map[0])
 			{
-				pthread_mutex_lock(&playlist.lock);
+				pthread_mutex_lock(&playlist_lock);
 				snprintf(playlist.remember[playlist.remember_count++], PLAYLIST_MANIFEST_MAP_SIZE, "%s", file->map);
-				pthread_mutex_unlock(&playlist.lock);
+				pthread_mutex_unlock(&playlist_lock);
 			}
 			done++;
 		}
@@ -516,9 +528,9 @@ static void *download_thread(void *argument)
 			if (!failed++)
 				snprintf(skipped, sizeof(skipped), "%s", error);
 		}
-		pthread_mutex_lock(&playlist.lock);
+		pthread_mutex_lock(&playlist_lock);
 		playlist.status.done = done + failed;
-		pthread_mutex_unlock(&playlist.lock);
+		pthread_mutex_unlock(&playlist_lock);
 	}
 	if (playlist.cancel)
 	{
@@ -557,14 +569,18 @@ static int start(void *(*procedure)(void *))
 
 /* ---------- public code */
 
+/* (MAP DOWNLOADS, network.map_downloads, as a missing map's: an older
+file's network.playlist_downloads while it isn't set, port_config.c's
+config_playlist_downloads) */
 int playlist_download_setting(void)
 {
-	return map_archive_setting(config_string("network.playlist_downloads"));
+	return map_archive_setting(config_playlist_downloads());
 }
 
+/* (Don't ask again: MAP DOWNLOADS, the one setting for both) */
 void playlist_download_set_setting(int setting)
 {
-	config_write("network.playlist_downloads", map_archive_setting_word(setting));
+	config_map_downloads_choose(map_archive_setting_word(setting));
 }
 
 int playlist_download_possible(void)
@@ -581,10 +597,10 @@ int playlist_check_start(const char *id)
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_SERVER)
 	if (!playlist_manifest_id_valid(id))
 		return 0;
-	pthread_mutex_lock(&playlist.lock);
+	pthread_mutex_lock(&playlist_lock);
 	if (playlist.running)
 	{
-		pthread_mutex_unlock(&playlist.lock);
+		pthread_mutex_unlock(&playlist_lock);
 		return 0;
 	}
 	memset(&playlist.status, 0, sizeof(playlist.status));
@@ -592,7 +608,7 @@ int playlist_check_start(const char *id)
 	snprintf(playlist.status.playlist, sizeof(playlist.status.playlist), "%s", id);
 	playlist.cancel = 0;
 	playlist.running = 1;
-	pthread_mutex_unlock(&playlist.lock);
+	pthread_mutex_unlock(&playlist_lock);
 	return start(check_thread);
 #else
 	(void)id;
@@ -603,10 +619,10 @@ int playlist_check_start(const char *id)
 int playlist_download_start(void)
 {
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_SERVER)
-	pthread_mutex_lock(&playlist.lock);
+	pthread_mutex_lock(&playlist_lock);
 	if (playlist.running || playlist.status.state != PLAYLIST_READY || !playlist.status.missing)
 	{
-		pthread_mutex_unlock(&playlist.lock);
+		pthread_mutex_unlock(&playlist_lock);
 		return 0;
 	}
 	playlist.status.state = PLAYLIST_DOWNLOADING;
@@ -614,7 +630,7 @@ int playlist_download_start(void)
 	playlist.status.total = playlist.status.missing;
 	playlist.cancel = 0;
 	playlist.running = 1;
-	pthread_mutex_unlock(&playlist.lock);
+	pthread_mutex_unlock(&playlist_lock);
 	platform_log("playlist maps: downloading %s's %d missing files", playlist.status.playlist, playlist.status.total);
 	return start(download_thread);
 #else
@@ -632,20 +648,20 @@ void playlist_get(struct playlist_status *status)
 	char remember[PLAYLIST_MANIFEST_FILES][PLAYLIST_MANIFEST_MAP_SIZE];
 	int count, index;
 
-	pthread_mutex_lock(&playlist.lock);
+	pthread_mutex_lock(&playlist_lock);
 	*status = playlist.status;
 	count = playlist.remember_count;
 	memcpy(remember, playlist.remember, sizeof(remember[0]) * (size_t)count);
 	playlist.remember_count = 0;
-	pthread_mutex_unlock(&playlist.lock);
+	pthread_mutex_unlock(&playlist_lock);
 	for (index = 0; index < count; index++)
 		map_downloaded_remember(remember[index]);
 }
 
 void playlist_reset(void)
 {
-	pthread_mutex_lock(&playlist.lock);
+	pthread_mutex_lock(&playlist_lock);
 	if (!playlist.running)
 		memset(&playlist.status, 0, sizeof(playlist.status));
-	pthread_mutex_unlock(&playlist.lock);
+	pthread_mutex_unlock(&playlist_lock);
 }

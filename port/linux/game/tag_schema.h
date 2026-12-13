@@ -338,6 +338,8 @@ extern struct tag_schema_group const tag_schema_scenario_groups[];
 
 /* the Xbox's maps' layout (tag_schema_groups.c): tag_schema_group_lists */
 extern struct tag_schema_layout const tag_schema_xbox_layout;
+/* Stubbs mode's maps, rewritten in the Xbox layout (tag_schema_groups.c) */
+extern struct tag_schema_layout const tag_schema_stubbs_layout;
 
 #ifdef HALO_CUSTOM_EDITION
 /* Halo PC's (Custom Edition's and HaloMD's maps), tag_schema_pc.c: its own
@@ -373,6 +375,17 @@ reads them; corrections are made in place */
 boolean tag_validate_tags(
 	void *tag_header,
 	long tag_data_size,
+	long file_length,
+	char const *map_name);
+
+/* the same, for tags linked for a tag cache of tag_cache_size bytes (an
+Xbox map's build's: cache_files.c, cache_files_build_tag_cache_size), which
+their structure bsps are then checked against too; tag_validate_tags is
+this with the Xbox's */
+boolean tag_validate_tags_in(
+	void *tag_header,
+	long tag_data_size,
+	unsigned long tag_cache_size,
 	long file_length,
 	char const *map_name);
 

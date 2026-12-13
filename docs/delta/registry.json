@@ -1,6 +1,6 @@
 {
   "registry": 1,
-  "description": "Every number Delta assigns. registry.md explains each one. Numbers are assigned by pull request to this repository and never reused (CONTRIBUTING.md). Chupathingy's game repository checks its code against its own copy of this registry (docs/delta/registry.json there, kept in step with this file; tools/test_delta_registry.py there), not yet against this file.",
+  "description": "Every number Delta assigns. registry.md explains each one. Numbers are assigned by pull request to this repository and never reused (CONTRIBUTING.md). Chupathingy's game repository keeps its code in step with its own copy of this registry (docs/delta/registry.json there, kept in step with this file).",
   "platforms": [
     {
       "number": 0,
@@ -374,6 +374,26 @@
       "name": "lobby_ready",
       "status": "in use",
       "ports_never_send": false
+    },
+    {
+      "bit": 27,
+      "name": "grenade_counts",
+      "status": "in use",
+      "ports_never_send": false
+    },
+    {
+      "bit": 28,
+      "name": "biped_seats",
+      "status": "proposal",
+      "ports_never_send": false,
+      "note": "OpenSauce's seats on bipeds; no message of its own. A host lets units take a biped's seat only while every machine in its game has it; built in Chupathingy, not released"
+    },
+    {
+      "bit": 29,
+      "name": "match_ticket",
+      "status": "proposal",
+      "ports_never_send": false,
+      "note": "matchmaking: a client shows its host the network's signed ticket for its place in the match (MATCH_TICKET, 43); a host offers it only in matchmaking mode. Built in Chupathingy, not released"
     }
   ],
   "wires": {
@@ -458,6 +478,51 @@
         "oldest_compatible": "chupa-28a",
         "newest_network_version": 44,
         "builds": "0.9.2 (in development)"
+      }
+    ]
+  },
+  "projects": {
+    "description": "whose game code a host runs, as a layout 2 Delta tag names it (peer.md, The tag). A host of Chupathingy's code writes layout 1 (its wire) and never layout 2, so a layout 2 tag names 2 or later; 0 and 1 there are no tag. Numbers are per project, never reused; the version after the number is the project's own",
+    "tag_layouts": [
+      {
+        "layout": 1,
+        "name": "wire",
+        "meaning": "a build of Chupathingy's game code: its wire and its oldest compatible wire (Wire IDs)"
+      },
+      {
+        "layout": 2,
+        "name": "project",
+        "meaning": "a host of another project's code: its project number, that project's own version (2 bytes, little-endian), a reserved byte (0); joined by its network version alone"
+      }
+    ],
+    "list": [
+      {
+        "number": 0,
+        "key": "none",
+        "name": "",
+        "for": "",
+        "status": "never in a tag"
+      },
+      {
+        "number": 1,
+        "key": "chupathingy",
+        "name": "Chupathingy",
+        "for": "Chupathingy",
+        "status": "in use: writes layout 1 alone"
+      },
+      {
+        "number": 2,
+        "key": "content_evolved",
+        "name": "Content Evolved",
+        "for": "Content Evolved (Watanoge)",
+        "status": "in use"
+      },
+      {
+        "number": 3,
+        "key": "gulchce",
+        "name": "GulchCE",
+        "for": "GulchCE (chester)",
+        "status": "in progress"
       }
     ]
   },
@@ -761,7 +826,7 @@
           "name": "mcc",
           "meaning": "the host plays the MCC network protocol's join and settings record (peer.md, MCC games)",
           "for": "the MCC network protocol (from GulchCE)",
-          "status": "in use, in no Chupathingy release"
+          "status": "reserved: used by older GulchCE builds; no current build sets them"
         }
       ],
       "bytes": [
@@ -800,7 +865,7 @@
           "name": "mcc_version",
           "meaning": "with the flag 0x08, the MCC network protocol's version",
           "for": "the MCC network protocol (from GulchCE)",
-          "status": "in use, in no Chupathingy release"
+          "status": "reserved: used by older GulchCE builds; no current build sets them"
         },
         {
           "bytes": [
@@ -818,7 +883,7 @@
             25
           ],
           "name": "delta_tag",
-          "meaning": "the Delta tag (peer.md, The tag)",
+          "meaning": "the Delta tag (peer.md, The tag): layout 1 a build of Chupathingy's code and its wire, layout 2 another project's host (Projects)",
           "for": "Delta",
           "status": "in use"
         }
@@ -954,9 +1019,10 @@
         },
         {
           "byte": 2,
-          "name": null,
-          "meaning": "none yet: a host sends 0",
-          "status": "reserved"
+          "name": "map_source",
+          "meaning": "Content Evolved's map source: where the host's map comes from, in Content Evolved's own numbering (its documentation is the reference); 0 from every other host",
+          "for": "Content Evolved (Watanoge)",
+          "status": "in use"
         },
         {
           "byte": 3,
@@ -1237,6 +1303,18 @@
       "name": "LOBBY_STATE",
       "direction": "host to client",
       "capability": "lobby_ready"
+    },
+    {
+      "type": 42,
+      "name": "GRENADE_COUNTS",
+      "direction": "host to client",
+      "capability": "grenade_counts"
+    },
+    {
+      "type": 43,
+      "name": "MATCH_TICKET",
+      "direction": "client to host",
+      "capability": "match_ticket"
     }
   ],
   "map_families": [
@@ -1409,6 +1487,23 @@
       "value": 32,
       "name": "devices",
       "meaning": "approve another device's code, revoke another device of the account"
+    }
+  ],
+  "device_account_marks": [
+    {
+      "value": 16777216,
+      "name": "developer",
+      "meaning": "a developer of the issuing network's project"
+    },
+    {
+      "value": 33554432,
+      "name": "tester",
+      "meaning": "a tester of the issuing network's project"
+    },
+    {
+      "value": 67108864,
+      "name": "owner",
+      "meaning": "the issuing network's project lead"
     }
   ],
   "report_reasons": [

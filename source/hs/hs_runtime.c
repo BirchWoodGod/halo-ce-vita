@@ -294,6 +294,10 @@ symbols in this file:
 /* port: bipeds.c's; cheats.c's (hs_evaluate_set) */
 extern boolean rider_ejection;
 void cheats_map_set_rider_ejection(boolean value);
+void cheats_map_set_player_autoaim(boolean value);
+void cheats_map_set_player_magnetism(boolean value);
+extern boolean player_autoaim_flag;
+extern boolean player_magnetism_flag;
 
 /* ---------- constants */
 
@@ -1071,6 +1075,12 @@ boolean hs_runtime_waiting_on_call(
 	return !TEST_FLAG(caller->flags, _hs_syntax_node_script_bit) && caller->function_index == _hs_function_sleep_until;
 }
 
+boolean hs_runtime_thread_is_console(
+	long thread_index)
+{
+	return thread_index != NONE && hs_thread_get(thread_index)->type==_hs_thread_type_console_command;
+}
+
 /* port: a map's own script global by its name (the case kept), for a Lua
 script's get_global and set_global (port/linux/game/lua_chimera_api.c, as
 Chimera's read_global): its type, _hs_unparsed for none, and where its
@@ -1730,6 +1740,18 @@ static long hs_find_thread_by_name(
 	}
 
 	return NONE;
+}
+
+/* port: whether a map's script has started (H1A's script_started, hs.c): its
+thread there and, a dormant script's, woken (a dormant one's sleeps until
+NONE-1 until it is: hs_runtime_initialize_for_new_map); a finished one has
+started too */
+boolean hs_script_started(
+	short script_index)
+{
+	long thread_index = script_index != NONE ? hs_find_thread_by_script(script_index) : NONE;
+
+	return thread_index != NONE && hs_thread_get(thread_index)->sleep_until != NONE-1;
 }
 
 static long hs_find_thread_by_script(
@@ -2473,10 +2495,17 @@ void hs_evaluate_set(
 		client in another's game keeps (cheats_network_client_enforce); the
 		console's sets are the player's, not the map's */
 		if (thread->type!=_hs_thread_type_console_command &&
-			HS_GLOBAL_DESIGNATOR_IS_EXTERNAL(variable->data) &&
-			hs_global_external_get(HS_GLOBAL_DESIGNATOR_TO_INDEX((short)variable->data))->address==&rider_ejection)
+			HS_GLOBAL_DESIGNATOR_IS_EXTERNAL(variable->data))
 		{
-			cheats_map_set_rider_ejection(rider_ejection);
+			void *address = hs_global_external_get(HS_GLOBAL_DESIGNATOR_TO_INDEX((short)variable->data))->address;
+
+			/* (and player_autoaim and player_magnetism, likewise) */
+			if (address==&rider_ejection)
+				cheats_map_set_rider_ejection(rider_ejection);
+			else if (address==&player_autoaim_flag)
+				cheats_map_set_player_autoaim(player_autoaim_flag);
+			else if (address==&player_magnetism_flag)
+				cheats_map_set_player_magnetism(player_magnetism_flag);
 		}
 
 		hs_return(thread_index, hs_global_evaluate((short)variable->data));
@@ -2631,10 +2660,17 @@ void hs_evaluate_object_cast_up(
 	}
 	else if (*object_index!=NONE)
 	{
-		struct object_datum *object = object_get(*object_index);
+		/* port: an object a script kept after it was deleted casts to
+		none, as a none object does, rather than halting the game
+		(#1829); a live object is cast as before */
+		struct object_datum *object = object_try_and_get(*object_index);
 		short object_type = function_index-_hs_function_inspect;
 
-		if (TEST_FLAG((short)hs_object_type_masks[object_type], object->object.type))
+		if (!object)
+		{
+			hs_return(thread_index, NONE);
+		}
+		else if (TEST_FLAG((short)hs_object_type_masks[object_type], object->object.type))
 		{
 			hs_return(thread_index, *object_index);
 		}

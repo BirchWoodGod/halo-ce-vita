@@ -39,7 +39,7 @@ boolean mcc_main_campaign_won(void)
     state = mcc_maps_next_mission(current, next);
     if (state < 0) {
         error(_error_silent, "mcc campaign: next mission for %s is unavailable: %s", current, next);
-        mcc_error_text(current, "The next campaign mission is missing or invalid. Install the complete package; no mission was skipped.", text, 512);
+        mcc_error_text(current, "The next campaign mission is missing or invalid. Install the complete package. No mission was skipped.", text, 512);
         display_error_text_deferred(text, 0);
     }
     if (server) {

@@ -1,0 +1,7 @@
+{
+  "about": "a Custom Edition map's checksum (the join's answer): the cache file's header, tag data, scenario and BSP list followed from a map file anyone may have made",
+  "harness": "port/linux/tests/ce_map_checksum_fuzz.c",
+  "sources": ["port/linux/src/ce_map_checksum.c"],
+  "flags": ["-std=gnu11"],
+  "max_len": 8192
+}

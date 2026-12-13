@@ -23,6 +23,7 @@ const char *steam_content_error_text(int error)
 	case STEAM_CONTENT_CANCELLED: return "Cancelled";
 	case STEAM_CONTENT_TOO_LARGE: return "Too large";
 	case STEAM_CONTENT_DISK_FULL: return "Disk full";
+	case STEAM_CONTENT_SERVERS: return "Steam busy";
 	default: return "Failed";
 	}
 }

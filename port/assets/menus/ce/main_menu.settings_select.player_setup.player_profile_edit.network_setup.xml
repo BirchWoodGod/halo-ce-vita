@@ -312,7 +312,7 @@
 		<string text=""/>
 		<string text="Host and join games over the internet."/>
 		<string text="Ask the router to forward the game's port."/>
-		<string text="Download missing Custom Edition maps."/>
+		<string text="Download missing maps, for games and playlists."/>
 		<string text="From the host, not us, and we haven't checked them."/>
 		<string text="Join a game from an invite link on the clipboard."/>
 		<string text="Copy your game's invite link when you host."/>
@@ -321,7 +321,7 @@
 		<string text="Text chat and the word filter."/>
 		<string text="What stats and reports are sent."/>
 		<string text="Check for a new version at startup."/>
-		<string text="Testing gets new features first and may have bugs. Going back waits for the next release."/>
+		<string text="Testing gets new features first and may have bugs.\nGoing back waits for the next release."/>
 		<string text="Download the new version. Chupathingy restarts."/>
 		<string text="Text chat with other players."/>
 		<string text="Choose whose chat lines show."/>

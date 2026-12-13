@@ -8,6 +8,7 @@
 #include "errors.h"
 #include "mcc_runtime.h"
 #include "mcc_recordings.h"
+#include "ce_effect_flags.h"
 #include <float.h>
 #include <string.h>
 
@@ -160,6 +161,7 @@ int mcc_tags_prepare(struct mcc_runtime *r)
         case 'DeLa': size = 0x60; break;
         case 'scnr': size = 0x5B0; break;
         case 'jpt!': size = 0x2A0; break;
+        case 'effe': size = 4; break;
         default: break;
         }
         if (shader >= 0) size = group == 'scex' ? 0x78 : 0x28;
@@ -170,6 +172,12 @@ int mcc_tags_prepare(struct mcc_runtime *r)
             return FALSE;
         }
         if (shader >= 0) memcpy(p + 0x24, &shader, 2);
+        if (group == 'effe') {
+            /* MCC keeps Gearbox's effect flags: read them as the Xbox does,
+             * as Custom Edition maps' are (ce_effect_flags.h). */
+            uint32_t flags = (uint32_t)ce_effect_flags_from_gearbox(mcc_word(p));
+            memcpy(p, &flags, 4);
+        }
         if (group == 'jpt!' && (mcc_word(p + 0x1C8) & 0x30000u)) {
             unsigned j, count = mcc_word(p + 0x1C8) & 0x10000u ? 3 : 1;
             for (j = 0; j < count; ++j) {

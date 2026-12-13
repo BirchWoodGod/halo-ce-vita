@@ -278,6 +278,18 @@ before its objects and at each co-op revert), unit state parts a reader
 passes over, and the height of a vehicle's up that throws its riders. A
 game whose version's layout has none of them plays as before.
 
+Version 45 (OpenCE 1.0.9) changes no message, record or size: it is 44's
+layout and rules. Its hosts set the advertisement's flag 0x08 (also when
+they advertise 43 or 44), and only to such a host does an OpenCE client of
+45 set feature bits in its join request's version word: bit 14 for UTF-8
+chat, bit 15 for enemy vehicle entry. A host of 45 reads the number with
+those bits masked off (`HALO_PORT_JOIN_VERSION`) and records the features
+for that connection. A plain 43, 44 or 45 offers neither. This build plays
+neither feature: its hosts never set 0x08, so OpenCE's clients of 45 join
+them with a plain number, and its clients put their host's number alone in
+the word, so a host of 45 treats them as players without either feature
+(`tools/test_opence_join_features.py`).
+
 A host plays by the number it announces (`delta_legacy_announce()`: the
 built-in one, or a legacy table's), which is the number of every OpenCE
 machine in its game, as they join only their own. From 34 a host takes
@@ -401,7 +413,8 @@ as hex only. A player dropped for cheating (on its stream's word, as
 above), and one the host bans with the
 console's `ban <player name>` (Tab completes the name; the host's alone), is
 added to `bans.txt` beside `debug.txt` (a line each, as in `cheaters.txt`,
-with `ip=` and `hwid=`): the host refuses a machine joining whose address or
+with `ip=`, the address as a keyed hash on a computer, and `hwid=`): the
+host refuses a machine joining whose address or
 hardware id is in it (a line taken out unbans). Both are as the player's
 machine tells them: anyone with administrator or root access can change
 them, and players behind one address share it. The console's `kick <player
@@ -627,12 +640,21 @@ a pregame keep-alive every five seconds from the host
      unit or vehicle: the host keeps a second of where they were) or of
      where it is (more for a fast one; also for one that is no longer a
      player's, a body or a vehicle left); a line of sight to the target
-     where the shooter saw it (`network.hit_line_of_sight`, on by default):
-     for a shot, from where the host had the shooter between the tick the
-     report was made at and now, and before that for as long as the
-     projectile flies (their view, their head, or the gun of the vehicle
-     seat they drive or gun, each tick of the history and every third of
-     the trail; a little to either side and above too), to the target's
+     where the shooter saw it (`network.hit_line_of_sight`; off by default since
+     0.9.3, when a hit without one is dealt and logged, not refused):
+     for a shot, from where the host had the shooter when the client fired:
+     the client fires from its own player, which it drives a round trip
+     ahead of the host's copy, so the host rewinds the shooter to the
+     report's stamp plus the round trip it measures for that client (to the
+     nearest tick; the host keeps it from the client's input messages, the
+     same stamp and the same clock), and looks at the ticks around that one
+     as far as twice the round trip's jitter and a tick more, never before
+     the stamp nor after now, then back for as long as the projectile flies
+     (their view, their head, or the gun of the vehicle seat they drive or
+     gun, each tick of the history and every third of the trail, and the
+     host's copy as it is now when the report comes before this tick's is
+     noted; a little to either side and above too, where the line from the
+     point itself there is clear), to the target's
      center, the impact or the edges of its bounding sphere and a little
      more; for an explosion, from its epicenter to the target's center or
      sphere's edges, or from a point its core reaches (as the game spreads
@@ -654,7 +676,8 @@ a pregame keep-alive every five seconds from the host
      not looked at, nor hits on the map's scenery and devices (a light set
      in a wall). A ricochet around a corner is refused. Each report takes
      a thousand collision tests at most (a refused one a few hundred); one
-     the tests run out on is taken. The host's log counts these refusals
+     the tests run out on is taken, as is one with no point of the
+     shooter's kept for those ticks. The host's log counts these refusals
      with the others ("N with no line of sight"); no message changes, and
      a client of any build is checked the same way;
      and no more reports than the weapon that deals them fires (its rate of
@@ -824,7 +847,11 @@ swap the bots' wandering does not reach (`debug.network_test_pickup_weapon`
 picks the weapon: the first whose tag name has it in it, as "sniper"), and `debug.network_test_score`
 shortens the game, to test the next (`host:<map>:<variant>,<variant>...`
 plays the variants in turn, the next once a game is over, as the host's
-button on the scores does). `debug.network_latency` and
+button on the scores does). `local:<map>[:<variant>...]` sets up a split
+screen game instead, as Multiplayer, Split Screen does: no other machine
+joins it. `debug.network_test_elevator` rides a campaign
+level's elevator in co-op, each machine logging its riders' heights over its
+own floor every tick. `debug.network_latency` and
 `debug.network_loss` hold back what a machine receives and drop some of its
 datagrams, to test as over the internet. `debug.network_corrupt` damages
 that share of the datagrams a machine receives at random (bytes changed,

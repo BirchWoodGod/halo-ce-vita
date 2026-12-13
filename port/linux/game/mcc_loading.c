@@ -14,12 +14,34 @@
 #include <string.h>
 
 int config_boolean(char const *name);
+boolean loading_screen_skip_pressed(void); /* loading_screen.c */
 
 static struct {
     int active, drawing, stage;
     DWORD last_frame;
     real progress;
+    /* the least time the screen stays up, from when it began (mcc_loading_hold) */
+    DWORD hold, hold_start;
 } mcc_loading;
+
+/* the next load's hold, taken by mcc_loading_begin */
+static DWORD mcc_loading_next_hold;
+
+void mcc_loading_hold(unsigned long milliseconds)
+{
+    mcc_loading_next_hold = (DWORD)milliseconds;
+}
+
+/* the progress shown: the load's, or the time held, whichever is slower (as
+ * game.c's timed loading screen moves) */
+static real mcc_loading_shown(void)
+{
+    real held;
+    if (!mcc_loading.hold) return mcc_loading.progress;
+    held = (real)(GetTickCount() - mcc_loading.hold_start) / (real)mcc_loading.hold;
+    if (held < 0.001f) held = 0.001f;
+    return held < mcc_loading.progress ? held : mcc_loading.progress;
+}
 
 /* Stage weights describe completed work, not an estimate of seconds left. */
 static real const mcc_loading_limits[] = {0.001f, 0.12f, 0.16f, 0.22f,
@@ -55,7 +77,7 @@ void mcc_loading_pulse(void)
     viewport.MaxZ = 1.f;
     IDirect3DDevice8_SetViewport(global_d3d_device, &viewport);
     IDirect3DDevice8_BeginScene(global_d3d_device);
-    progress_bar_display(mcc_loading.progress);
+    progress_bar_display(mcc_loading_shown());
     IDirect3DDevice8_EndScene(global_d3d_device);
     IDirect3DDevice8_Present(global_d3d_device, NULL, NULL, NULL, NULL);
     /* The next game window installs its own viewport. The loading renderer
@@ -66,10 +88,14 @@ void mcc_loading_pulse(void)
 
 int mcc_loading_begin(char const *name)
 {
+    DWORD hold = mcc_loading_next_hold;
+    mcc_loading_next_hold = 0;
     if (mcc_loading.active || !mcc_level_name(name) || !global_d3d_device ||
         config_boolean("debug.null_renderer") || progress_bar_is_active()) return 0;
     memset(&mcc_loading, 0, sizeof(mcc_loading));
     mcc_loading.active = 1;
+    mcc_loading.hold = hold;
+    mcc_loading.hold_start = GetTickCount();
     mcc_loading.stage = -1;
     mcc_loading.progress = mcc_loading_limits[0];
     mcc_loading.last_frame = GetTickCount() - 50;
@@ -110,6 +136,14 @@ void mcc_loading_end(int success)
         mcc_loading.progress = 1.f;
         mcc_loading.last_frame = GetTickCount() - 50;
         mcc_loading_pulse();
+        /* held for the rest of its least time (A skips it, as it does the
+         * timed screen) */
+        while (mcc_loading.hold &&
+               (DWORD)(GetTickCount() - mcc_loading.hold_start) < mcc_loading.hold) {
+            if (loading_screen_skip_pressed()) break;
+            mcc_loading_pulse();
+            Sleep(10);
+        }
     }
     progress_bar_end();
     progress_bar_eachframe();

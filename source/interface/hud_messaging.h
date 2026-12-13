@@ -94,6 +94,9 @@ void hud_render_large_count(
 	short local_player_index,
 	long value);
 #endif
+/* port: the characters a HUD message line keeps: hud_print_message copies
+at most 63 with ustrncpy, so a longer message would have no terminator */
+#define HUD_MESSAGE_MAXIMUM_LENGTH 62
 void hud_print_message(
 	short local_player_index,
 	wchar_t const *message);
@@ -110,6 +113,10 @@ void hud_messaging_update(
 void hud_set_state_message(
 	short local_player_index,
 	short message_index);
+/* port: a state message text's string index drawn as "vehicle": a vehicle
+prompt's name where the map's hud icon text has none for it (#1376) */
+#define HUD_STATE_TEXT_GENERIC_VEHICLE ((short)-2)
+
 void hud_set_state_message_text(
 	short local_player_index,
 	short custom_icon_index,

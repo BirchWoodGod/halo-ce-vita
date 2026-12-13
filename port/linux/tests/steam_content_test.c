@@ -476,6 +476,40 @@ static void test_secret_store(void)
 	CHECK(!sc_secret_get("test-account", token, sizeof(token)));
 }
 
+/* the desktop keyring through the stand-in library (steam_content/fake_libsecret.c):
+a store and lookup that work, then a keyring that aborts, which must read as
+"not in the store" and leave this process running (#2469) */
+static void test_secret_child(void)
+{
+#if !defined(__APPLE__) && !defined(_WIN32) && !defined(__ANDROID__)
+	const char *mode = getenv("STEAM_CONTENT_TEST_FAKE_SECRET");
+	char token[64];
+
+	if (!mode)
+		return;
+	CHECK(sc_secret_store_name() != NULL);
+	if (!strcmp(mode, "works"))
+	{
+		CHECK(sc_secret_put("test-account", "token-123.abc"));
+		memset(token, 0, sizeof(token));
+		CHECK(sc_secret_get("test-account", token, sizeof(token)) && !strcmp(token, "token-123.abc"));
+		/* (too long for the caller's buffer: not found, not cut short) */
+		CHECK(!sc_secret_get("test-account", token, 8));
+		sc_secret_delete("test-account");
+		CHECK(!sc_secret_get("test-account", token, sizeof(token)));
+		printf("fake keyring: works\n");
+	}
+	else if (!strcmp(mode, "aborts"))
+	{
+		token[0] = 0;
+		CHECK(!sc_secret_put("test-account", "token-123.abc"));
+		CHECK(!sc_secret_get("test-account", token, sizeof(token)) && !token[0]);
+		sc_secret_delete("test-account");
+		printf("fake keyring: aborts, still running\n");
+	}
+#endif
+}
+
 int main(void)
 {
 	test_proto();
@@ -486,6 +520,7 @@ int main(void)
 	test_logon();
 	test_errors();
 	test_secret_store();
+	test_secret_child();
 	test_prune();
 	if (failures)
 	{

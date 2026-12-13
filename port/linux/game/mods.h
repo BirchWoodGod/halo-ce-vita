@@ -85,8 +85,7 @@ byte *mods_tag_file_read(long file, unsigned long *size, char const **reason);
 boolean mods_memory_take(unsigned long size);
 void mods_memory_give(unsigned long size);
 unsigned long mods_memory_left(void);
-/* the map loaded's name ("a10"), and whether its tags are loaded */
-char const *mods_map_name(void);
+/* whether the map loaded's tags are loaded */
 boolean mods_map_loaded(void);
 
 /* ---------- prototypes/MOD_SOUNDS.C */

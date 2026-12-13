@@ -74,6 +74,12 @@ long breakable_surface_port_break(void);
 long breakable_surface_port_break(void) { return 0; }
 long build_message_header(void);
 long build_message_header(void) { return 0; }
+void ce_replay_check_tick(void);
+void ce_replay_check_tick(void) { }
+long ce_session_active(void);
+long ce_session_active(void) { return 0; }
+void ce_session_tick(void);
+void ce_session_tick(void) { }
 long chat_bridge_message(void);
 long chat_bridge_message(void) { return 0; }
 long chat_host_console_notice(void);
@@ -98,6 +104,8 @@ long conduct_input_active(void);
 long conduct_input_active(void) { return 0; }
 long config_boolean(void);
 long config_boolean(void) { return 0; }
+char const *config_string(void);
+char const *config_string(void) { return ""; }
 long config_integer(void);
 long config_integer(void) { return 0; }
 long coop_enemies_new_game(void);
@@ -236,8 +244,16 @@ long hud_weapon_port_set_script_flags(void);
 long hud_weapon_port_set_script_flags(void) { return 0; }
 long line_of_sight_explosion(void);
 long line_of_sight_explosion(void) { return 0; }
+long line_of_sight_rewind_window(void);
+long line_of_sight_rewind_window(void) { return 0; }
+long line_of_sight_log_allowed(void);
+long line_of_sight_log_allowed(void) { return 0; }
 long line_of_sight_shot(void);
 long line_of_sight_shot(void) { return 0; }
+long line_of_sight_summary_due(void);
+long line_of_sight_summary_due(void) { return 0; }
+long line_of_sight_verdict(void);
+long line_of_sight_verdict(void) { return 0; }
 long main_get_window_count(void);
 long main_get_window_count(void) { return 0; }
 long main_menu_is_active(void);
@@ -314,6 +330,8 @@ long network_distributed_server_send_to_machine_reliably(void);
 long network_distributed_server_send_to_machine_reliably(void) { return 0; }
 long network_game_client_host_network_version(void);
 long network_game_client_host_network_version(void) { return 0; }
+int network_game_client_host_fork_get(void);
+int network_game_client_host_fork_get(void) { return -1; }
 long network_game_server_kick_machine(void);
 long network_game_server_kick_machine(void) { return 0; }
 long network_game_server_machine_address(void);
@@ -334,6 +352,8 @@ long object_claim_scenario_name(void);
 long object_claim_scenario_name(void) { return 0; }
 long object_damage_update(void);
 long object_damage_update(void) { return 0; }
+long object_deactivate(void);
+long object_deactivate(void) { return 0; }
 long object_delete(void);
 long object_delete(void) { return 0; }
 long object_delete_immediately(void);
@@ -366,6 +386,8 @@ long object_set_garbage(void);
 long object_set_garbage(void) { return 0; }
 long object_set_position(void);
 long object_set_position(void) { return 0; }
+long object_compute_node_matrices_recursive(void);
+long object_compute_node_matrices_recursive(void) { return 0; }
 long object_set_visibility(void);
 long object_set_visibility(void) { return 0; }
 long objects_get_activating_cluster_index(void);
@@ -536,6 +558,8 @@ void *matrix4x3_transform_vector(void);
 void *matrix4x3_transform_vector(void) { return distributed_stubs_zero; }
 void *mcc_seat_parent(void);
 void *mcc_seat_parent(void) { return 0; }
+void *opensauce_units_seat_parent(void);
+void *opensauce_units_seat_parent(void) { return 0; }
 void *network_game_get_game(void);
 void *network_game_get_game(void) { return distributed_stubs_zero; }
 void *network_game_server_machine_hardware_id(void);
@@ -583,3 +607,17 @@ long mcc_identity_host_admission(void);
 long mcc_identity_host_admission(void) { return 0; }
 long network_game_server_map_share_machine(void);
 long network_game_server_map_share_machine(void) { return 0; }
+/* (network_damage.c asks whether Stubbs mode is on: stubbs_mode.c) */
+unsigned char stubbs_mode_active(void);
+unsigned char stubbs_mode_active(void) { return 0; }
+/* (bans' addresses, kept as a keyed hash: no key here) */
+long platform_translate_path(void);
+long platform_translate_path(void) { return 0; }
+long posix_browser_ban_key(void);
+long posix_browser_ban_key(void) { return 0; }
+long content_sha256_begin(void);
+long content_sha256_begin(void) { return 0; }
+long content_sha256_add(void);
+long content_sha256_add(void) { return 0; }
+long content_sha256_end(void);
+long content_sha256_end(void) { return 0; }

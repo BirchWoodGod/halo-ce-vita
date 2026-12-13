@@ -116,7 +116,7 @@ symbols in this file:
 #include "shaders/shader_definitions.h"
 #include "shaders/shaders.h"
 
-#include <xtl.h>
+#include "rasterizer/render_device_d3d8.h"
 
 #include "interface/progress_bar_internal.h"
 #include "rasterizer/rasterizer_model_types.h"
@@ -136,6 +136,7 @@ long rasterizer_frame_statistics_count_static_vertices(
 
 #include "needler_lighting.h" /* port: port/linux/game/needler_lighting.c */
 #include "ammo_counter_lighting.h" /* port: port/linux/game/ammo_counter_lighting.c */
+#include "opensauce_shader_extensions.h" /* port: port/linux/game/opensauce_shader_extensions.c */
 
 /* ---------- constants */
 
@@ -558,6 +559,25 @@ static boolean local_environment_fog_screen_flag = FALSE;
 static boolean local_do_not_change_z_stencil_states = FALSE;
 static boolean local_reported_too_many_transparent_geometry_groups = FALSE;
 static boolean local_pixel_shader_dirty_flag = TRUE;
+/* (the parts a map's sampler sets: its addressing (and a cube map's third
+way) and its filters; and the blend's: all four) */
+#define MODELS_SAMPLER_PARTS (_rd_sampler_address_u_bit | _rd_sampler_address_v_bit | _rd_sampler_magnify_bit | \
+	_rd_sampler_minify_bit | _rd_sampler_mip_bit)
+#define MODELS_SAMPLER_CUBE_PARTS (MODELS_SAMPLER_PARTS | _rd_sampler_address_w_bit)
+#define MODELS_BLEND_PARTS (_rd_blend_enable_bit | _rd_blend_source_bit | _rd_blend_destination_bit | \
+	_rd_blend_operation_bit)
+/* (the maps' samplers: wrapped, or clamped (a cube map's three ways), and
+linear) */
+static struct rd_sampler const models_wrap_linear =
+{
+	RD_SIZE(struct rd_sampler), { 0 }, { _rd_address_wrap, _rd_address_wrap, 0 },
+	_rd_filter_linear, _rd_filter_linear, _rd_filter_linear, 0, 0, 0, 0.0f, 0
+};
+static struct rd_sampler const models_clamp_linear =
+{
+	RD_SIZE(struct rd_sampler), { 0 }, { _rd_address_clamp, _rd_address_clamp, _rd_address_clamp },
+	_rd_filter_linear, _rd_filter_linear, _rd_filter_linear, 0, 0, 0, 0.0f, 0
+};
 extern boolean rasterizer_model_cortana_hack;
 
 #ifdef HALO_CUSTOM_EDITION
@@ -1050,58 +1070,19 @@ static void set_environment_shader_pixel_shader(
 	}
 	else
 	{
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSCONSTANT0_1,
-			pixel_shader.constant_0[1]);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSCONSTANT0_2,
-			pixel_shader.constant_0[2]);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSCONSTANT0_5,
-			pixel_shader.constant_0[5]);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSCONSTANT1_5,
-			pixel_shader.constant_1[5]);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSRGBINPUTS3,
-			pixel_shader.rgb_inputs[3]);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSRGBINPUTS6,
-			pixel_shader.rgb_inputs[6]);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSRGBOUTPUTS6,
-			pixel_shader.rgb_outputs[6]);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSRGBINPUTS7,
-			pixel_shader.rgb_inputs[7]);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSRGBOUTPUTS7,
-			pixel_shader.rgb_outputs[7]);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSFINALCOMBINERCONSTANT0,
-			pixel_shader.final_combiner_constant_0);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSFINALCOMBINERCONSTANT1,
-			pixel_shader.final_combiner_constant_1);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSFINALCOMBINERINPUTSABCD,
-			pixel_shader.final_combiner_inputs_abcd);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSFINALCOMBINERINPUTSEFG,
-			pixel_shader.final_combiner_inputs_efg);
+		rd_set_pixel_word(D3DRS_PSCONSTANT0_1, pixel_shader.constant_0[1]);
+		rd_set_pixel_word(D3DRS_PSCONSTANT0_2, pixel_shader.constant_0[2]);
+		rd_set_pixel_word(D3DRS_PSCONSTANT0_5, pixel_shader.constant_0[5]);
+		rd_set_pixel_word(D3DRS_PSCONSTANT1_5, pixel_shader.constant_1[5]);
+		rd_set_pixel_word(D3DRS_PSRGBINPUTS3, pixel_shader.rgb_inputs[3]);
+		rd_set_pixel_word(D3DRS_PSRGBINPUTS6, pixel_shader.rgb_inputs[6]);
+		rd_set_pixel_word(D3DRS_PSRGBOUTPUTS6, pixel_shader.rgb_outputs[6]);
+		rd_set_pixel_word(D3DRS_PSRGBINPUTS7, pixel_shader.rgb_inputs[7]);
+		rd_set_pixel_word(D3DRS_PSRGBOUTPUTS7, pixel_shader.rgb_outputs[7]);
+		rd_set_pixel_word(D3DRS_PSFINALCOMBINERCONSTANT0, pixel_shader.final_combiner_constant_0);
+		rd_set_pixel_word(D3DRS_PSFINALCOMBINERCONSTANT1, pixel_shader.final_combiner_constant_1);
+		rd_set_pixel_word(D3DRS_PSFINALCOMBINERINPUTSABCD, pixel_shader.final_combiner_inputs_abcd);
+		rd_set_pixel_word(D3DRS_PSFINALCOMBINERINPUTSEFG, pixel_shader.final_combiner_inputs_efg);
 
 		if (rasterizer_debug_options.statistics_mode ==
 			_rasterizer_statistics_mode_enabled)
@@ -1166,67 +1147,21 @@ void rasterizer_model_draw_environment_shader(
 				local_parameters->geometry_flags,
 				_rasterizer_geometry_no_zbuffer_bit))
 		{
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZENABLE,
-				FALSE);
+			rd_set_depth_parts(_rd_depth_test_bit, FALSE, FALSE, 0);
 		}
 		else
 		{
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZENABLE,
-				TRUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZWRITEENABLE,
-				TRUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZFUNC,
-				D3DCMP_LESSEQUAL);
+			rd_set_depth_parts(_rd_depth_test_bit | _rd_depth_write_bit | _rd_depth_compare_bit,
+				TRUE, TRUE, _rd_compare_less_equal);
 		}
 
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZBIAS,
-			0);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_CULLMODE,
-			D3DCULL_CCW);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_COLORWRITEENABLE,
-			D3DCOLORWRITEENABLE_RED |
-			D3DCOLORWRITEENABLE_GREEN |
-			D3DCOLORWRITEENABLE_BLUE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ALPHABLENDENABLE,
-			FALSE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_SRCBLEND,
-			D3DBLEND_SRCALPHA);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_DESTBLEND,
-			D3DBLEND_INVSRCALPHA);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_BLENDOP,
-			D3DBLENDOP_ADD);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ALPHATESTENABLE,
-			TEST_FLAG(
-				shader_environment->environment.flags,
-				_shader_environment_alpha_tested_bit));
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ALPHAREF,
-			0x7F);
+		rd_set_z_bias(0);
+		rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
+		rd_set_color_write(0x7);
+		rd_set_blend_parts(MODELS_BLEND_PARTS,
+			FALSE, _rd_blend_source_alpha, _rd_blend_inverse_source_alpha, _rd_blend_add);
+		rd_set_alpha_test_parts(_rd_alpha_test_enable_bit | _rd_alpha_test_reference_bit,
+			TEST_FLAG(shader_environment->environment.flags, _shader_environment_alpha_tested_bit), 0, 0x7F);
 
 		rasterizer_set_texture(
 			0,
@@ -1234,16 +1169,7 @@ void rasterizer_model_draw_environment_shader(
 			1,
 			shader_environment->environment.diffuse.base_map.index,
 			shader_permutation_index);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 0, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 0, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 0, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 0, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+		rd_set_sampler_parts(0, MODELS_SAMPLER_PARTS, &models_wrap_linear);
 
 		rasterizer_set_texture(
 			1,
@@ -1251,16 +1177,7 @@ void rasterizer_model_draw_environment_shader(
 			2,
 			shader_environment->environment.diffuse.primary_detail_map.index,
 			shader_permutation_index);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 1, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 1, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 1, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 1, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 1, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+		rd_set_sampler_parts(1, MODELS_SAMPLER_PARTS, &models_wrap_linear);
 
 		rasterizer_set_texture(
 			2,
@@ -1272,16 +1189,7 @@ void rasterizer_model_draw_environment_shader(
 				shader_environment->environment.diffuse.bump_map.index :
 				NONE,
 			shader_permutation_index);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 2, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 2, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 2, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 2, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 2, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+		rd_set_sampler_parts(2, MODELS_SAMPLER_PARTS, &models_wrap_linear);
 
 		rasterizer_set_texture(
 			3,
@@ -1289,18 +1197,7 @@ void rasterizer_model_draw_environment_shader(
 			0,
 			shader_environment->environment.reflection.cube_map.index,
 			shader_permutation_index);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 3, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 3, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 3, D3DTSS_ADDRESSW, D3DTADDRESS_CLAMP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 3, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 3, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device, 3, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+		rd_set_sampler_parts(3, MODELS_SAMPLER_CUBE_PARTS, &models_clamp_linear);
 
 		if (!TEST_FLAG(
 				shader_environment->environment.flags,
@@ -1401,16 +1298,8 @@ void rasterizer_model_draw_environment_shader(
 		specular_constants[1][1] = parallel_color.green;
 		specular_constants[1][2] = parallel_color.blue;
 		specular_constants[1][3] = parallel_brightness;
-		IDirect3DDevice8_SetVertexShaderConstant(
-			global_d3d_device,
-			-84,
-			vertex_constants,
-			3);
-		IDirect3DDevice8_SetVertexShaderConstant(
-			global_d3d_device,
-			-81,
-			specular_constants,
-			2);
+		rd_set_constants(-84, (float const *)vertex_constants, 3);
+		rd_set_constants(-81, (float const *)specular_constants, 2);
 
 		match_assert(
 			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_models.c",
@@ -1568,29 +1457,20 @@ void rasterizer_model_draw_environment_shader(
 				shader_environment->environment.flags,
 				_shader_environment_true_atmospheric_fog_bit));
 
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_CULLMODE,
-			D3DCULL_CCW);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSRGBINPUTS0,
+		rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
+		rd_set_pixel_word(D3DRS_PSRGBINPUTS0,
 			PS_COMBINERINPUTS(
 				PS_REGISTER_T2,
 				PS_REGISTER_C1,
 				PS_REGISTER_T0 | PS_CHANNEL_ALPHA,
 				PS_REGISTER_T1 | PS_CHANNEL_ALPHA));
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSRGBOUTPUTS0,
+		rd_set_pixel_word(D3DRS_PSRGBOUTPUTS0,
 			PS_COMBINEROUTPUTS(
 				PS_REGISTER_R0,
 				PS_REGISTER_R1,
 				PS_REGISTER_DISCARD,
 				PS_COMBINEROUTPUT_AB_DOT_PRODUCT));
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSFINALCOMBINERINPUTSEFG,
+		rd_set_pixel_word(D3DRS_PSFINALCOMBINERINPUTSEFG,
 			PS_COMBINERINPUTS(
 				PS_REGISTER_R0,
 				PS_REGISTER_C0 | PS_CHANNEL_ALPHA,
@@ -1605,26 +1485,19 @@ void rasterizer_model_draw_environment_shader(
 			vertex_buffer,
 			dynamic_vertex_buffer_index);
 
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSRGBINPUTS0,
+		rd_set_pixel_word(D3DRS_PSRGBINPUTS0,
 			PS_COMBINERINPUTS(
 				PS_REGISTER_T2,
 				PS_REGISTER_C1,
 				PS_REGISTER_T2,
 				PS_REGISTER_C0));
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSRGBOUTPUTS0,
+		rd_set_pixel_word(D3DRS_PSRGBOUTPUTS0,
 			PS_COMBINEROUTPUTS(
 				PS_REGISTER_R0,
 				PS_REGISTER_R1,
 				PS_REGISTER_DISCARD,
-				PS_COMBINEROUTPUT_AB_DOT_PRODUCT |
-					PS_COMBINEROUTPUT_CD_DOT_PRODUCT));
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_PSFINALCOMBINERINPUTSEFG,
+				PS_COMBINEROUTPUT_AB_DOT_PRODUCT | PS_COMBINEROUTPUT_CD_DOT_PRODUCT));
+		rd_set_pixel_word(D3DRS_PSFINALCOMBINERINPUTSEFG,
 			PS_COMBINERINPUTS(
 				PS_REGISTER_R0,
 				PS_REGISTER_C0 | PS_CHANNEL_ALPHA,
@@ -1816,74 +1689,23 @@ void _rasterizer_model_draw(
 						local_parameters->geometry_flags,
 						_rasterizer_geometry_no_zbuffer_bit))
 				{
-					IDirect3DDevice8_SetRenderState(
-						global_d3d_device,
-						D3DRS_ZENABLE,
-						FALSE);
-					IDirect3DDevice8_SetRenderState(
-						global_d3d_device,
-						D3DRS_ZBIAS,
-						0);
+					rd_set_depth_parts(_rd_depth_test_bit, FALSE, FALSE, 0);
+					rd_set_z_bias(0);
 				}
 				else
 				{
-					IDirect3DDevice8_SetRenderState(
-						global_d3d_device,
-						D3DRS_ZENABLE,
-						TRUE);
-					IDirect3DDevice8_SetRenderState(
-						global_d3d_device,
-						D3DRS_ZWRITEENABLE,
-						!alpha_blended_decal);
-					IDirect3DDevice8_SetRenderState(
-						global_d3d_device,
-						D3DRS_ZFUNC,
-						D3DCMP_LESSEQUAL);
-					IDirect3DDevice8_SetRenderState(
-						global_d3d_device,
-						D3DRS_ZBIAS,
-						alpha_blended_decal ?
-							rasterizer_debug_options.zbias :
-							0);
+					rd_set_depth_parts(_rd_depth_test_bit | _rd_depth_write_bit | _rd_depth_compare_bit,
+						TRUE, !alpha_blended_decal, _rd_compare_less_equal);
+					rd_set_z_bias(alpha_blended_decal ? rasterizer_debug_options.zbias : 0);
 				}
 
-				IDirect3DDevice8_SetRenderState(
-					global_d3d_device,
-					D3DRS_CULLMODE,
-					D3DCULL_CCW);
-				IDirect3DDevice8_SetRenderState(
-					global_d3d_device,
-					D3DRS_COLORWRITEENABLE,
-					D3DCOLORWRITEENABLE_RED |
-					D3DCOLORWRITEENABLE_GREEN |
-					D3DCOLORWRITEENABLE_BLUE);
-				IDirect3DDevice8_SetRenderState(
-					global_d3d_device,
-					D3DRS_ALPHABLENDENABLE,
-					alpha_blended_decal);
-				IDirect3DDevice8_SetRenderState(
-					global_d3d_device,
-					D3DRS_SRCBLEND,
-					D3DBLEND_SRCALPHA);
-				IDirect3DDevice8_SetRenderState(
-					global_d3d_device,
-					D3DRS_DESTBLEND,
-					D3DBLEND_INVSRCALPHA);
-				IDirect3DDevice8_SetRenderState(
-					global_d3d_device,
-					D3DRS_BLENDOP,
-					D3DBLENDOP_ADD);
-				IDirect3DDevice8_SetRenderState(
-					global_d3d_device,
-					D3DRS_ALPHATESTENABLE,
-					!alpha_blended_decal &&
-					!TEST_FLAG(
-						shader_model->model.flags,
-						_shader_model_not_alpha_tested_bit));
-				IDirect3DDevice8_SetRenderState(
-					global_d3d_device,
-					D3DRS_ALPHAREF,
-					0x7F);
+				rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
+				rd_set_color_write(0x7);
+				rd_set_blend_parts(MODELS_BLEND_PARTS,
+					alpha_blended_decal, _rd_blend_source_alpha, _rd_blend_inverse_source_alpha, _rd_blend_add);
+				rd_set_alpha_test_parts(_rd_alpha_test_enable_bit | _rd_alpha_test_reference_bit,
+					!alpha_blended_decal && !TEST_FLAG(shader_model->model.flags, _shader_model_not_alpha_tested_bit),
+					0, 0x7F);
 
 				rasterizer_set_texture(
 					0,
@@ -1891,16 +1713,7 @@ void _rasterizer_model_draw(
 					1,
 					shader_model->model.base_map.index,
 					shader_permutation_index);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device, 0, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device, 0, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device, 0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device, 0, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device, 0, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+				rd_set_sampler_parts(0, MODELS_SAMPLER_PARTS, &models_wrap_linear);
 
 				rasterizer_set_texture(
 					1,
@@ -1908,16 +1721,7 @@ void _rasterizer_model_draw(
 					2,
 					shader_model->model.detail_map.index,
 					shader_permutation_index);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device, 1, D3DTSS_ADDRESSU, D3DTADDRESS_WRAP);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device, 1, D3DTSS_ADDRESSV, D3DTADDRESS_WRAP);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device, 1, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device, 1, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
-				IDirect3DDevice8_SetTextureStageState(
-					global_d3d_device, 1, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+				rd_set_sampler_parts(1, MODELS_SAMPLER_PARTS, &models_wrap_linear);
 
 #ifdef HALO_CUSTOM_EDITION
 				/* port: a Custom Edition map's multipurpose map whose bitmap is
@@ -2205,16 +2009,8 @@ void _rasterizer_model_draw(
 					&vertex_constants[2]);
 				vertex_constants[2].n[2] = shader_model->model.translucency;
 
-				IDirect3DDevice8_SetVertexShaderConstant(
-					global_d3d_device,
-					-84,
-					vertex_constants,
-					3);
-				IDirect3DDevice8_SetVertexShaderConstant(
-					global_d3d_device,
-					-81,
-					specular_constants,
-					2);
+				rd_set_constants(-84, (float const *)vertex_constants, 3);
+				rd_set_constants(-81, (float const *)specular_constants, 2);
 
 				if (global_rasterizer_model_ambient_reflection_tint &&
 					(global_rasterizer_model_ambient_reflection_tint->alpha>0.0f ||
@@ -2235,11 +2031,7 @@ void _rasterizer_model_draw(
 					specular_constants[1][3] =
 						global_rasterizer_model_ambient_reflection_tint->blue;
 
-					IDirect3DDevice8_SetVertexShaderConstant(
-						global_d3d_device,
-						-81,
-						specular_constants,
-						2);
+					rd_set_constants(-81, (float const *)specular_constants, 2);
 				}
 
 				match_assert(
@@ -2397,11 +2189,11 @@ void _rasterizer_model_draw(
 
 				/* port: the Assault Rifle screen's draw brighter (Light effects) */
 				ammo_counter_lighting_draw_begin(shader, pixel_shader.rgb_outputs[7]);
+				/* port: an OpenSauce map's normal maps, specular maps and
+				specular lighting for this shader (bgfx) */
+				opensauce_shader_extensions_model_begin(shader);
 
-				IDirect3DDevice8_SetRenderState(
-					global_d3d_device,
-					D3DRS_CULLMODE,
-					D3DCULL_CCW);
+				rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
 
 				rasterizer_draw(
 					triangle_buffer,
@@ -2459,11 +2251,7 @@ void _rasterizer_model_draw(
 					vertex_constants[2].n[2] =
 						shader_model->model.translucency;
 
-					IDirect3DDevice8_SetVertexShaderConstant(
-						global_d3d_device,
-						-84,
-						vertex_constants,
-						3);
+					rd_set_constants(-84, (float const *)vertex_constants, 3);
 					SetRenderStateSmart(D3DRS_CULLMODE, D3DCULL_CW);
 
 					rasterizer_draw(
@@ -2488,6 +2276,7 @@ void _rasterizer_model_draw(
 				}
 				/* port: the screen's output as it was, before the fog or the next material */
 				ammo_counter_lighting_draw_end();
+				opensauce_shader_extensions_model_end();
 			}
 
 			if (local_environment_fog_screen_flag)

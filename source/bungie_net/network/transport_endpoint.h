@@ -93,6 +93,10 @@ short set_endpoint_blocking(
 socket of the computer (a bind to one in use fails, _transport_error_bind_endpoint) */
 void set_endpoint_exclusive(
 	struct transport_endpoint *endpoint);
+/* port: the port the endpoint is bound to on this computer (0: not bound,
+or not known), whether or not it is connected */
+word get_endpoint_local_port(
+	struct transport_endpoint *endpoint);
 short bind_endpoint(
 	struct transport_endpoint *endpoint,
 	struct transport_address *address);

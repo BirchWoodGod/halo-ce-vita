@@ -101,6 +101,7 @@ symbols in this file:
 #include "console.h"
 #include "game_state.h"
 #include "game.h"
+#include "cutscene/cinematics.h"
 #include "tag_files.h"
 #include "cache_files.h"
 #include "scenario.h"
@@ -126,7 +127,9 @@ symbols in this file:
 #include "mcc_cache.h"
 #include "mcc_checkpoint.h"
 #include "stubbs_regions.h"
+#include "opensauce_bsp_sets.h"
 #include "opensauce_scripts.h"
+#include "opensauce_transforms.h"
 #include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
 /* port: object_bounds_cache.c's */
 void object_bounds_cache_invalidate(void);
@@ -229,7 +232,16 @@ static game_state_after_load_proc after_load_procs[] =
 	scripted_hud_messages_clear,
 	/* port: Stubbs mode's region rows start again from the objects put back
 	(port/linux/game/stubbs_regions.c) */
-	stubbs_regions_forget
+	stubbs_regions_forget,
+	/* port: an OpenSauce map's transforms under way end where they stood
+	(port/linux/game/opensauce_transforms.c) */
+	opensauce_transforms_game_state_loaded,
+	/* port: an OpenSauce map's lightmap and sky sets as they were saved
+	(port/linux/game/opensauce_bsp_sets.c) */
+	opensauce_bsp_sets_game_state_loaded,
+	/* port: an OpenSauce map's scripts' runtime values as they were saved
+	(port/linux/game/opensauce_scripts.c) */
+	opensauce_scripts_game_state_loaded
 };
 
 /* ---------- public code */
@@ -430,6 +442,8 @@ void game_state_revert(
 		main_reset_map();
 	}
 	game_state_call_after_load_procs();
+	/* port: a skippable cutscene's checkpoint back (cinematics.c) */
+	cinematic_port_skip_note_loaded();
 
 	return;
 }
@@ -1243,6 +1257,15 @@ void game_state_try_and_load_from_persistent_storage(
 	return;
 }
 
+boolean game_state_core_loadable(
+	const char *name)
+{
+	struct game_state_header header;
+
+	return game_state_read_core_header(name, &header, sizeof(header)) &&
+		game_state_header_valid(&header, FALSE);
+}
+
 void game_state_load_core(
 	const char *name)
 {
@@ -1259,6 +1282,7 @@ void game_state_load_core(
 			GAME_STATE_SIZE);
 		console_printf(FALSE, "loaded '%s'", name);
 		game_state_call_after_load_procs();
+		cinematic_port_skip_note_loaded();
 	}
 	else
 	{

@@ -98,7 +98,7 @@ signed by the issuer over `"chupathingy device cert v1\n"` + bytes 0 to
 | 24 | 8 | the issuer's key ID |
 | 32 | 16 | account: the profile's player ID; the copy ID while it has no profile |
 | 48 | 32 | the device's public key |
-| 80 | 4 | capabilities |
+| 80 | 4 | capabilities (bits 0 to 23) and account marks (bits 24 to 31) |
 | 84 | L | the handle, lowercase `a-z 0-9 _ -` |
 | 84 + L | 64 | signature |
 
@@ -114,8 +114,36 @@ pass down a chain: not a device enrolled with a player key, not one
 another device approved. A device of another app (a Delta client,
 [clients.md](clients.md)) gets only the scopes it asked for
 that its app has, and never `devices`. Unknown bits and flags are ignored. A certificate lasts 7 days on desktops and Android and 14 on
-consoles, and the device refreshes it at half its life. The display name,
+consoles (2 days when it carries an account mark, below), and the device
+refreshes it at half its life. The display name,
 emblem and clan aren't in it; they change, and peers fetch them as today.
+
+**Account marks.** The capabilities field's top byte (bits 24 to 31,
+0xFF000000) holds account marks: facts the issuing network vouches for about
+the account: 0x01000000 `developer`, a developer of the issuing network's
+project; 0x02000000 `tester`, a tester of it; and 0x04000000 `owner`, its
+project lead ([registry.md](registry.md#device-certificates)). A
+certificate may carry more than one; Chupathingy draws the highest (owner,
+then developer, then tester) as a black, red or blue flame on the helmet.
+- A mark grants nothing: no capability, no permission, and never a role for
+  moderation or bans. It is display data, like the handle it rides with.
+- A mark means something only together with the network whose root keys
+  signed the certificate's issuer. A client draws a mark as its own only
+  from a certificate of its home network (chained to the home network's
+  root keys) that passed the checks of "Verified names"
+  ([peer.md](peer.md#verified-names)) on that client, in a bound proof, and
+  only while its player shows by their verified name. Another network's
+  marks are ignored: its `developer` is that network's own developers, never
+  the home network's (a client could show them labeled with that network
+  instead; Chupathingy ignores them).
+- An issuer sets marks only on a certificate that has `play`. Tokens and
+  scopes never carry them.
+- A certificate that carries a mark lasts 2 days on every platform, so a
+  mark the network takes away is gone from every device of the account
+  within 2 days (and the 10 minutes of grace): a device that doesn't refresh
+  keeps its marked certificate until it expires. Revoking the device is the
+  fast path: it takes the mark away at the next revocation list.
+- Unknown marks are ignored, as unknown bits are. Format 1 is unchanged.
 
 A certificate checks when its issuer's key ID is a trusted CISS's, the
 issuer signed it, it was issued inside the CISS's validity, and now is
@@ -500,16 +528,16 @@ stops a device, and nobody is locked out:
   falls back to the old Link Profile with the key only when the site's
   `/v1/identity/nonce` is a 404.
 
-**More than one account on a copy.** Each Halo profile on a copy may sign
-in to its own Delta profile. A copy has one device key per account it signs
-in to: the copy's own (`delta_device.key`, the one stage A enrolls) and,
-for each Halo profile that signs in elsewhere, its own
-(`delta_device_<n>.key` and `.cert`, n from 1), signed in by code with no
-copy. The site needs nothing more, since each key is a device of its own
-account, and two accounts can't be tied together by a shared key.
-`delta_accounts.txt` in the save root maps a Halo profile (by its save
-folder's name) to n; a Halo profile not in it uses the copy's own. Builds of
-0.9.1 keep the file and its parsing, and show one account per copy.
+**More than one account on a copy (planned, not built).** A copy signs in
+to one Delta account: every Halo profile on it uses the copy's own device
+key (`delta_device.key`). The plan is for each Halo profile to be able to
+sign in to its own Delta profile, with a device key per account the copy
+signs in to: the copy's own (the one stage A enrolls) and, for each Halo
+profile that signs in elsewhere, its own (`delta_device_<n>.key` and
+`.cert`, n from 1), signed in by code with no copy. The site needs nothing
+more, since each key is a device of its own account, and two accounts can't
+be tied together by a shared key. No build reads or writes a file mapping
+Halo profiles to those keys yet.
 
 **Test vectors** (the device of "Device identity", its nonce as the code
 nonce and the nonce, handle `milenko`):
@@ -598,9 +626,7 @@ on the connections it keeps to our own brokers, the
   Consoles keep polling (they have no Delta friends yet).
 - **The code:** `p2p_signal.c` (`p2p_signal_doorbell`), `p2p.c`
   (`p2p_doorbell`, `p2p_doorbell_rings`), `browser.c` and `social.c` (the
-  ring's poll), and the site's `doorbell.py`. Tests: `tools/test_doorbell.py`
-  (signalling against a local mosquitto with the brokers' ACL, when
-  installed), `tools/test_social.py`, and puma's `test_doorbell.py`.
+  ring's poll), and the site's `doorbell.py`. Puma's `test_doorbell.py` tests the site's side.
 
 ## Clans
 

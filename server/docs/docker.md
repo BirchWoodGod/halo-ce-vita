@@ -17,6 +17,10 @@ x64 and arm64 Linux. Docker picks the right one for your machine.
 
 The image has no game files. You bring your own maps.
 
+The image is public: pulling it needs no account or `docker login`. A
+pull that fails with `denied` means the name or tag is wrong, or the image
+isn't public. Check the name, and if it's right, tell us on Discord.
+
 You need a Linux machine that stays on, with Docker and Docker Compose.
 A small VPS or a home server works. Many one-click cloud hosts (the kind
 that run a container for you) only pass web traffic and have no UDP, so

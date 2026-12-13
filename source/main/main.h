@@ -139,6 +139,9 @@ void main_set_game_connection_to_film_playback(
 short main_get_current_solo_level(
 	void);
 
+boolean main_current_map_is_campaign(
+	void);
+
 char const *main_get_solo_level_name(
 	short level);
 

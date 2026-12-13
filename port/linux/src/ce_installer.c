@@ -4,7 +4,7 @@ CE_INSTALLER.C
 Writes the maps of Halo PC's Custom Edition, from its installer
 (halocesetup_en_1.00.exe: Microsoft's "Games AutoRun/Setup" of 2004, a
 self-extracting program, its files packed into it),
-into maps_ce beside the maps folder, for the desktop ports' optional import
+into assets_halo/ce beside the Xbox maps, for the desktop ports' optional import
 of Custom Edition's maps (sdl_platform.c). Custom Edition's resource maps
 (bitmaps.map, sounds.map, loc.map) are what its maps, HaloMD's and Halo
 PC's are read with (halo_map_families.h); the game itself needs only the
@@ -113,7 +113,7 @@ int ce_installer_extract_maps(const char *installer_path, const char *destinatio
 	}
 	if (!find_cabinet(&import, &offset))
 	{
-		cabinet_fail(&import, "This is not Custom Edition's installer (halocesetup_en_1.00.exe).%s", NULL);
+		cabinet_fail(&import, "This is not Custom Edition's installer, halocesetup_en_1.00.exe.%s", NULL);
 		goto done;
 	}
 	platform_log("the Custom Edition installer has %d maps, %d of them already in %s", import.found, import.kept,

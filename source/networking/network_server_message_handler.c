@@ -860,7 +860,8 @@ machine takes the record of its own newest version (its HELLO's) or the
 host's, whichever is older: a build before 35 the old record whatever this
 host announces. Which machine is which is known only once its HELLO has
 come, so while this host speaks Delta and announces 35 or later a machine is
-sent no record until its HELLO or the handshake's window (4 s) is over; then
+sent no record until its HELLO or the handshake's window (4 s; 1.5 s for a
+machine whose join had no mark) is over; then
 the size is the machine's for as long as it is connected. Under 35 every
 machine takes the old record at once, as before. The further options are
 the defaults: this host plays none of OpenCE's own game types. A version
@@ -900,6 +901,14 @@ enum
 	/* how long a machine's record waits for its HELLO (delta_peer.h's
 	DELTA_PEER_HANDSHAKE_TIME) */
 	NETWORK_GAME_SERVER_SETTINGS_HELLO_WAIT = 4000,
+	/* ... and an unmarked machine's (a Delta build from before the join
+	mark, or OpenCE's, which never says HELLO): such a build says HELLO the
+	first frame after the host's acceptance reaches it, and again every
+	DELTA_PEER_HELLO_INTERVAL (500 ms), so its HELLO comes a round trip and
+	a frame or two after the record was first asked for. 1.5 s still hears
+	it with one HELLO lost on a link of up to about 900 ms round trip, or
+	two lost up to about 400 ms, and holds an OpenCE player no longer */
+	NETWORK_GAME_SERVER_SETTINGS_UNMARKED_WAIT = 1500,
 };
 
 typedef char network_game_server_settings_size_assert[
@@ -1041,11 +1050,13 @@ static long network_game_server_settings_layout(
 		is OpenCE's, or a Delta build from before the mark, waited for only
 		if a HELLO it may say could change its record: the oldest version a
 		Delta build reading this host's advertisement says, from the tag
-		on, takes the host's record unless the host announces newer) */
+		on, takes the host's record unless the host announces newer; the
+		unmarked wait is the shorter one) */
 		waiting = delta_peer_hosting_delta() &&
-			now - entry->since < NETWORK_GAME_SERVER_SETTINGS_HELLO_WAIT &&
-			(entry->marked || network_rules_host_hello_matters(announce,
-				delta_peer_advertised_old_layout() ? 0 : DELTA_TAG_OLDEST_LEGACY));
+			(entry->marked ? now - entry->since < NETWORK_GAME_SERVER_SETTINGS_HELLO_WAIT :
+				now - entry->since < NETWORK_GAME_SERVER_SETTINGS_UNMARKED_WAIT &&
+				network_rules_host_hello_matters(announce,
+					delta_peer_advertised_old_layout() ? 0 : DELTA_TAG_OLDEST_LEGACY));
 #endif
 	}
 	entry->size = network_rules_host_settings_size(announce, delta_version, waiting);
@@ -1124,17 +1135,9 @@ boolean network_game_server_send_game_settings_to_client_machine(
 	void const *game,
 	long game_size)
 {
-#ifdef HALO_MCC_NETWORK
-	struct network_game mcc_settings; /* port: fingerprint extension, no host record mutation */
-#endif
 	long options = 0;
 	long size = network_game_server_settings_layout(server, machine, &options);
 	long slot;
-
-#ifdef HALO_MCC_NETWORK
-	game = mcc_identity_host_settings(game, game_size, &mcc_settings); /* port: MCC admission */
-	if (!game) return FALSE;
-#endif
 
 	/* (waited for: sent once its size is known) */
 	if (!size)
@@ -1479,18 +1482,10 @@ boolean network_game_server_send_game_settings_to_all_machines(
 	void const *game,
 	long game_size)
 {
-#ifdef HALO_MCC_NETWORK
-	struct network_game mcc_settings; /* port: fingerprint extension, no host record mutation */
-#endif
 	long machine_index;
 	long wire_size = game_size;
 	void const *wire;
 	boolean result = TRUE;
-
-#ifdef HALO_MCC_NETWORK
-	game = mcc_identity_host_settings(game, game_size, &mcc_settings); /* port: MCC admission */
-	if (!game) return FALSE;
-#endif
 
 	match_assert(
 		"c:\\halo\\SOURCE\\networking\\network_server_message_handler.c",
@@ -1997,21 +1992,39 @@ boolean network_game_server_handle_datagram(
 						if (network_game_server_get_state(server, NULL) == _network_game_server_state_ingame)
 						{
 							struct network_game_server_client_machine *client_machine =
-								network_game_server_get_client_machine_at_address(
+								network_game_server_get_client_machine_at_datagram_source(
 									server,
-									source_address->address.long_words[0]);
+									source_address->address.long_words[0],
+									source_address->port);
+							struct message_client_game_update game_update;
 
-							if (client_machine)
+							/* port: decoded from any port of a machine's address: a
+							port proves its own by its updates, and only an update
+							in sequence keeps the machine heard
+							(network_game_server_take_datagram_port, #2521) */
+							if (decode_network_game_message(
+								&game_update,
+								message + 1,
+								&datagram_size,
+								&packet_type,
+								&packet_version,
+								_network_game_packet_class_client_ingame))
 							{
-								struct message_client_game_update game_update;
-
-								if (decode_network_game_message(
-									&game_update,
-									message + 1,
-									&datagram_size,
-									&packet_type,
-									&packet_version,
-									_network_game_packet_class_client_ingame))
+								if (!client_machine)
+								{
+									client_machine = network_game_server_take_datagram_port(
+										server,
+										source_address->address.long_words[0],
+										source_address->port,
+										game_update.update_number);
+								}
+								else if (!network_game_server_datagram_update_in_band(
+									server, client_machine, game_update.update_number))
+								{
+									/* (stale, or a guess: dropped) */
+									client_machine = NULL;
+								}
+								if (client_machine)
 								{
 									network_game_server_client_machine_heard(server, client_machine);
 									network_game_server_note_datagram_port(server, client_machine, source_address->port);
@@ -2020,10 +2033,10 @@ boolean network_game_server_handle_datagram(
 										client_machine,
 										&game_update);
 								}
-								else
-								{
-									network_event("failed to decode a message_client_game_update packet");
-								}
+							}
+							else if (client_machine)
+							{
+								network_event("failed to decode a message_client_game_update packet");
 							}
 						}
 						break;
@@ -2047,15 +2060,16 @@ boolean network_game_server_handle_datagram(
 				if (network_game_server_get_state(server, NULL) == _network_game_server_state_ingame)
 				{
 					struct network_game_server_client_machine *client_machine =
-						network_game_server_get_client_machine_at_address(server, source_address->address.long_words[0]);
+						network_game_server_get_client_machine_at_datagram_source(server,
+							source_address->address.long_words[0], source_address->port);
 
-					/* (and has loaded it, as for its reliable messages) */
+					/* (and has loaded it, as for its reliable messages; from
+					a port its game updates proved, which alone keep it heard:
+					the game update's case above) */
 					if (client_machine && network_game_server_client_machine_is_loaded(server, client_machine))
 					{
 						long machine_index;
 
-						network_game_server_client_machine_heard(server, client_machine);
-						network_game_server_note_datagram_port(server, client_machine, source_address->port);
 						network_game_server_get_client_machine(server, client_machine, &machine_index);
 						network_distributed_handle_message(machine_index, message, datagram_size);
 					}

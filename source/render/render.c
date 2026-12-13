@@ -93,6 +93,11 @@ symbols in this file:
 #include "halo_perf_log.h" /* port: console.perf_log */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_player.h" /* port: port/linux/game/stubbs_image_effects.c */
+#include "opensauce_postprocess.h" /* port: port/linux/game/opensauce_postprocess.c */
+#ifdef HALO_DEVELOPER_FLAMES
+/* port: a verified developer's blue flame (port/linux/game/developer_flames.c) */
+void developer_flames_render(void);
+#endif
 #ifdef HALO_CONSOLE_PERFORMANCE_MODE
 #include "cutscene/cinematics.h"
 #endif
@@ -737,6 +742,53 @@ struct rendered_cluster *rendered_cluster_get(
 	return &render.rendered_clusters[rendered_cluster_index];
 }
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+/* (the device's, d3d8_gl.c, or the console renderer's: the scene's draws
+marking the pixels they colour, then the sky's draws on the others; and
+whether it can) */
+enum
+{
+	_sky_late_off,
+	_sky_late_cover,
+	_sky_late_sky
+};
+
+void halo_d3d_sky_late(int phase);
+int halo_d3d_sky_late_supported(void);
+
+/* (render_sky.c: the sky's two parts) */
+void render_sky_lens_flares(void);
+void render_sky_model(void);
+void render_sky_model_in_box(void);
+/* (d3d8_gl.c: the draws that follow kept to a box, the viewport's -1 to 1,
+y down, or not) */
+void halo_d3d_sky_box(const float *rectangle);
+/* (first_person_weapons.c) */
+boolean first_person_weapon_screen_box(struct render_frustum const *frustum, real *box);
+
+/* port: the late sky (render_window), unless HALO_SKY_LATE=0 */
+static boolean render_sky_late_enabled(
+	void)
+{
+	static int enabled = -1;
+
+	if (enabled < 0)
+	{
+		/* (the switch is the desktop's: a console has no environment) */
+#if !(defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE))
+		char const *setting = getenv("HALO_SKY_LATE");
+#else
+		char const *setting = NULL;
+#endif
+
+		enabled = halo_d3d_sky_late_supported() && (!setting || atoi(setting) != 0);
+	}
+
+	return enabled > 0;
+}
+
+#endif
 static void render_window(
 	short local_player_index,
 	const struct render_camera *camera,
@@ -778,10 +830,58 @@ static void render_window(
 
 	if (!bink_playback_in_progress())
 	{
+#ifdef HALO_CONSOLE_FILL_SAVERS
+		/* port: the sky drawn after the opaque scene (the objects and the
+		structure's lightmaps, which cover every pixel they colour),
+		colouring only the pixels the scene left uncoloured: the device
+		marks the ones it colours as they are drawn (halo_d3d_sky_late; not
+		by depth: far terrain at the far plane's edge leaves the cleared 1
+		too). Drawn first without depth, as the Xbox drew it, its blended
+		layers were shaded under the whole scene, one to two
+		screens of pixels a frame outdoors. The passes between its two places
+		colour no pixel the sky is seen on, so every pixel ends as before; its
+		lens flares are still queued in its first place, before
+		lights_preprocess_scene submits the frame's (render_sky_lens_flares). Mirrors (the
+		secondary target), and a renderer without the hook, draw it
+		first. HALO_SKY_LATE=0: first, as before */
+		boolean sky_late = render_sky_late_enabled() && rasterizer_target == _render_target_primary;
+#endif
+
 		build_sprite_prepare_for_window();
+#ifdef HALO_CONSOLE_FILL_SAVERS
+		if (sky_late)
+		{
+			render_sky_lens_flares();
+			halo_d3d_sky_late(_sky_late_cover);
+		}
+		else
+#endif
 		render_sky();
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
 		first_person_weapon_render_update();
+#ifdef HALO_CONSOLE_FILL_SAVERS
+		/* port: the first-person weapon's transparent parts are drawn
+		among the opaque scene, blended over the sky where nothing else is:
+		inside their screen box the sky is drawn first, as before (its
+		pixels marked like the scene's, so the late sky leaves them) */
+		if (sky_late)
+		{
+			real box[4];
+
+			if (first_person_weapon_screen_box(rasterizer_frustum, box))
+			{
+				float rectangle[4];
+
+				rectangle[0] = (float)box[0];
+				rectangle[1] = (float)box[1];
+				rectangle[2] = (float)box[2];
+				rectangle[3] = (float)box[3];
+				halo_d3d_sky_box(rectangle);
+				render_sky_model_in_box();
+				halo_d3d_sky_box(NULL);
+			}
+		}
+#endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		lights_preprocess_scene();
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
@@ -793,10 +893,21 @@ static void render_window(
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		structure_render_preprocess();
 		structure_render_lightmaps();
+#ifdef HALO_CONSOLE_FILL_SAVERS
+		if (sky_late)
+		{
+			halo_d3d_sky_late(_sky_late_sky);
+			render_sky_model();
+			halo_d3d_sky_late(_sky_late_off);
+		}
+#endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_lens_flares);
 		rasterizer_lens_flares_submit_occlusion_tests();
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
-		render_object_shadows();
+		/* port: display.ray_tracing's
+		traced shadows take the projected ones' place */
+		if (!modern_lighting_replaces_object_shadows())
+			render_object_shadows();
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		lights_render_diffuse();
 
@@ -850,19 +961,30 @@ static void render_window(
 			rasterizer_decals_end();
 		}
 
+		/* port: the lighting passes over
+		the opaque surfaces (port/linux/game/modern_lighting_scene.c) */
+		if (rasterizer_target == _render_target_primary)
+			modern_lighting_opaque(rasterizer_camera);
+
 		/* port: (tuning.effects = "reduced" leaves the shine and the
 		reflections out) */
 		if (render_tuning_draws(_render_tuning_specular_bit))
-		{
 			lights_render_specular();
+		/* port: the view before the
+		level's shine, for the traced reflections (the dynamic lights' shine,
+		a muzzle flash's, is not a surface's) */
+		if (rasterizer_target == _render_target_primary)
+			modern_lighting_shine(rasterizer_camera);
+		if (render_tuning_draws(_render_tuning_specular_bit))
 			structure_render_specular_lightmaps();
-		}
 		if (render_tuning_draws(_render_tuning_reflections_bit))
 		{
 			structure_render_reflection_lightmap_masks();
 			structure_render_reflection_mirrors();
 			structure_render_reflections();
 		}
+		if (rasterizer_target == _render_target_primary)
+			modern_lighting_reflections(rasterizer_camera);
 		HALO_PERF_RENDER_PART(_halo_perf_render_transparent);
 		structure_render_transparent_geometry();
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
@@ -878,10 +1000,22 @@ static void render_window(
 		}
 #endif
 		HALO_PERF_RENDER_PART(_halo_perf_render_effects);
+		/* port: an OpenSauce map's post-processing before what is alpha
+		blended (port/linux/game/opensauce_postprocess.c; a no-op on every
+		other map) */
+		if (rasterizer_target == _render_target_primary)
+		{
+			opensauce_postprocess_render_stage(_opensauce_pp_stage_pre_alpha_blended, rasterizer_frustum,
+				rasterizer_camera->viewport_bounds.x0, rasterizer_camera->viewport_bounds.y0,
+				rasterizer_camera->viewport_bounds.x1, rasterizer_camera->viewport_bounds.y1);
+		}
 		/* (port: the weather's sprites left out in weather_particle_systems.c,
 		after its update) */
 		weather_particle_systems_render();
 		render_particles();
+#ifdef HALO_DEVELOPER_FLAMES
+		developer_flames_render();
+#endif
 		particle_systems_render();
 		render_contrails_normal();
 #ifdef HALO_SHADER_PREP
@@ -922,6 +1056,10 @@ static void render_window(
 		(display.anti_aliasing), before the HUD and menus are drawn over it */
 		if (rasterizer_target == _render_target_primary)
 		{
+			/* (and its post-processing before the HUD) */
+			opensauce_postprocess_render_stage(_opensauce_pp_stage_pre_hud, rasterizer_frustum,
+				rasterizer_camera->viewport_bounds.x0, rasterizer_camera->viewport_bounds.y0,
+				rasterizer_camera->viewport_bounds.x1, rasterizer_camera->viewport_bounds.y1);
 			halo_screen_tone_map(
 				rasterizer_camera->viewport_bounds.x0,
 				rasterizer_camera->viewport_bounds.y0,
@@ -940,10 +1078,30 @@ static void render_window(
 			/* (the HUD in the interface's units: interface_draw_screen) */
 			interface_draw_screen();
 			rasterizer_screen_flash();
+			/* port: an OpenSauce map's post-processing after the HUD, and after
+			the menus */
+			if (rasterizer_target == _render_target_primary)
+			{
+				opensauce_postprocess_render_stage(_opensauce_pp_stage_pre_ui, rasterizer_frustum,
+					rasterizer_camera->viewport_bounds.x0, rasterizer_camera->viewport_bounds.y0,
+					rasterizer_camera->viewport_bounds.x1, rasterizer_camera->viewport_bounds.y1);
+			}
 			render_interface_bounds(&rasterizer_camera->viewport_bounds, &bounds);
 			render_interface_begin(TRUE);
+#if !defined(HALO_CONSOLE_ANAMORPHIC_SCREEN) && !defined(HALO_XBOX_CONSOLE)
+			/* port: a quarter of three or four players' split screen has its
+			menus (a pause menu made for a quarter) centered in the quarter,
+			not shifted by the whole screen's margin (#1419) */
+			halo_screen_ui_offset_view(bounds.x1 - bounds.x0);
+#endif
 			render_ui_widgets(local_player_index, &bounds);
 			render_interface_end(TRUE);
+			if (rasterizer_target == _render_target_primary)
+			{
+				opensauce_postprocess_render_stage(_opensauce_pp_stage_post_ui, rasterizer_frustum,
+					rasterizer_camera->viewport_bounds.x0, rasterizer_camera->viewport_bounds.y0,
+					rasterizer_camera->viewport_bounds.x1, rasterizer_camera->viewport_bounds.y1);
+			}
 		}
 	}
 

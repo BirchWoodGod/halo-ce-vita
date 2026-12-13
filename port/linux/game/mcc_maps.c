@@ -21,7 +21,6 @@ list, loader, resource directory or display index is used here.
 #include "mcc_package.h"
 #include "mcc_workshop.h"
 #include "../src/steam_workshop.h"
-#include "../src/workshop_collections.h"
 #include "../src/port_config.h"
 #include "../src/workshop_decisions.h"
 #include "../src/mcc_manifest.h"
@@ -117,6 +116,7 @@ static char const *mcc_map_register(char const *name, char const **detail)
 	char const *display;
 	unsigned char header[MCC_CACHE_HEADER_BYTES];
 	struct mcc_cache_identity identity;
+	char cache_name[sizeof(identity.name) + 1];
 	struct mcc_menu_map *map;
 	struct mcc_workshop_item item;
 	FILE *file;
@@ -185,6 +185,22 @@ static char const *mcc_map_register(char const *name, char const **detail)
 	map->campaign = identity.scenario_type == 0;
 	display = strrchr(name, '\\');
 	display = display ? display + 1 : name;
+	/* (a file that is just a number, as a Workshop item may name its map,
+	20.map: the cache's own name for the level, when it has a printable one
+	that is more than a number) */
+	if (!display[strspn(display, "0123456789")])
+	{
+		size_t length = 0;
+
+		while (length < sizeof(identity.name) && identity.name[length] >= 32 && identity.name[length] < 127)
+		{
+			cache_name[length] = identity.name[length];
+			length++;
+		}
+		cache_name[length] = 0;
+		if ((length == sizeof(identity.name) || !identity.name[length]) && cache_name[strspn(cache_name, "0123456789 ")])
+			display = cache_name;
+	}
 	for (index = 0; display[index]; index++)
 	{
 		unsigned char character = (unsigned char)display[index];
@@ -561,12 +577,20 @@ char const *mcc_maps_folder(void)
     return mcc_maps_directory()==MCC_MAPS_FALLBACK_FOLDER ? "mcc_maps" : "maps_mcc";
 }
 
+static unsigned long mcc_maps_rescans;
+
 void mcc_maps_rescan(void)
 {
+	mcc_maps_rescans++;
 	mcc_menu_preview_clear();
 	mcc_cache_precache_clear();
 	steam_workshop_scan();
 	mcc_menu_catalog.scanned = FALSE;
+}
+
+unsigned long mcc_maps_rescan_count(void)
+{
+	return mcc_maps_rescans;
 }
 
 short mcc_maps_count(boolean multiplayer_only)
@@ -580,21 +604,6 @@ short mcc_maps_count(boolean multiplayer_only)
 			count++;
 	}
 	return count;
-}
-
-short mcc_maps_index(short row, boolean multiplayer_only)
-{
-	short index;
-
-	mcc_maps_scan();
-	if (row < 0)
-		return NONE;
-	for (index = 0; index < mcc_menu_catalog.count; index++)
-	{
-		if ((!multiplayer_only || !mcc_menu_catalog.maps[index].campaign) && row-- == 0)
-			return index;
-	}
-	return NONE;
 }
 
 /* the Workshop item the Guide's PLAY handed to the menus (pc_menu_workshop_play):
@@ -713,271 +722,6 @@ boolean mcc_maps_campaign(short index)
 boolean mcc_maps_level_campaign(char const *level_name)
 {
 	return mcc_maps_campaign(mcc_maps_find(level_name));
-}
-
-static void mcc_map_package(short index, char package[64])
-{
-	char const *name = mcc_menu_catalog.maps[index].file_name;
-	char const *separator = strchr(name, '\\');
-	size_t length = separator ? (size_t)(separator - name) : 0;
-
-	memcpy(package, name, length);
-	package[length] = 0;
-}
-
-/* The collections that hold a map: those of its Workshop item (workshop_collections.h); none for any other map. */
-static int mcc_map_collections(short index, int collections[WORKSHOP_COLLECTION_MAXIMUM_PER_ITEM])
-{
-	if (!config_boolean("game.mcc_collections"))
-		return 0;
-	return workshop_collections_of_item(mcc_menu_catalog.maps[index].item_id,
-		collections, WORKSHOP_COLLECTION_MAXIMUM_PER_ITEM);
-}
-
-static boolean mcc_map_in_collection(short index, short group)
-{
-	int collections[WORKSHOP_COLLECTION_MAXIMUM_PER_ITEM], count = mcc_map_collections(index, collections), at;
-
-	for (at = 0; at < count; at++)
-	{
-		if (collections[at] == group)
-			return TRUE;
-	}
-	return FALSE;
-}
-
-static boolean mcc_map_in_a_collection(short index)
-{
-	int collections[WORKSHOP_COLLECTION_MAXIMUM_PER_ITEM];
-
-	return mcc_map_collections(index, collections) > 0;
-}
-
-/* A folder row's name: its collection's, or its package's. */
-static void mcc_map_folder_name(struct mcc_map_browser const *browser, short row, char name[64])
-{
-	if (browser->groups[row] != NONE)
-		snprintf(name, 64, "%s", workshop_collection_name(browser->groups[row]));
-	else
-		mcc_map_package(browser->entries[row], name);
-}
-
-static void mcc_map_browser_key(struct mcc_map_browser const *browser, short row, char key[64])
-{
-	if (browser->folders[row])
-		mcc_map_folder_name(browser, row, key);
-	else
-		snprintf(key, 64, "%s", mcc_maps_level_name(browser->entries[row]));
-}
-
-void mcc_map_browser_select(struct mcc_map_browser *browser, short row)
-{
-	if (row < 0 || row >= browser->count)
-		return;
-	browser->chosen = row;
-	browser->selected_folder = browser->folders[row];
-	browser->selected_group = browser->groups[row];
-	mcc_map_browser_key(browser, row, browser->selected);
-}
-
-static boolean mcc_map_browser_selected(struct mcc_map_browser const *browser, short row, char const *key)
-{
-	return browser->selected_folder == browser->folders[row] &&
-		(!browser->folders[row] || browser->selected_group == browser->groups[row]) &&
-		!csstrcasecmp(browser->selected, key);
-}
-
-/* Adds a folder row, once: `group` is its collection, or NONE for the package of map `index`. */
-static void mcc_map_browser_add_folder(struct mcc_map_browser *browser, short index, short group)
-{
-	char name[64], other[64];
-	short row;
-
-	if (group != NONE)
-		snprintf(name, sizeof(name), "%s", workshop_collection_name(group));
-	else
-		mcc_map_package(index, name);
-	for (row = 0; row < browser->count; row++)
-	{
-		if (browser->folders[row] && browser->groups[row] == group)
-		{
-			mcc_map_folder_name(browser, row, other);
-			if (!csstrcasecmp(name, other))
-				return;
-		}
-	}
-	if (browser->count >= MCC_MAP_BROWSER_MAXIMUM)
-		return;
-	browser->entries[browser->count] = index;
-	browser->groups[browser->count] = group;
-	browser->folders[browser->count++] = TRUE;
-}
-
-void mcc_map_browser_open(struct mcc_map_browser *browser, boolean campaign)
-{
-	char package[64], key[64];
-	short index, pass, row;
-
-	mcc_maps_scan();
-	browser->campaign = campaign;
-	browser->count = browser->chosen = 0;
-	/* At the top, folder rows (a Workshop collection's, or a package's: an item in no collection is its own
-	folder) precede loose maps. In a folder, its maps. The catalog already sorts package/map identities
-	case-insensitively and admits only one package depth. */
-	if (!browser->package[0])
-	{
-		/* the collections the player has an item of, in the table's order, come first */
-		short group;
-
-		for (group = 0; group < workshop_collection_count(); group++)
-		{
-			for (index = 0; index < mcc_menu_catalog.count; index++)
-			{
-				if (mcc_menu_catalog.maps[index].campaign == campaign && mcc_map_in_collection(index, group))
-				{
-					mcc_map_browser_add_folder(browser, index, group);
-					break;
-				}
-			}
-		}
-	}
-	for (pass = 0; pass < 2; pass++)
-	{
-		for (index = 0; index < mcc_menu_catalog.count; index++)
-		{
-			if (mcc_menu_catalog.maps[index].campaign != campaign)
-				continue;
-			mcc_map_package(index, package);
-			if (browser->package[0])
-			{
-				if (pass || (browser->collection ? !mcc_map_in_collection(index, browser->group) :
-					(csstrcasecmp(browser->package, package) || mcc_map_in_a_collection(index))))
-					continue;
-			}
-			else if (package[0])
-			{
-				if (pass || mcc_map_in_a_collection(index))
-					continue;
-				mcc_map_browser_add_folder(browser, index, NONE);
-				continue;
-			}
-			else if (!pass)
-				continue;
-			if (browser->count >= MCC_MAP_BROWSER_MAXIMUM)
-				continue;
-			row = browser->count++;
-			browser->entries[row] = index;
-			browser->groups[row] = NONE;
-			browser->folders[row] = FALSE;
-			mcc_map_browser_key(browser, row, key);
-			if (mcc_map_browser_selected(browser, row, key))
-				browser->chosen = row;
-		}
-		if (!pass && !browser->package[0])
-		{
-			/* the folder rows are in, find the selected one among them */
-			for (row = 0; row < browser->count; row++)
-			{
-				mcc_map_browser_key(browser, row, key);
-				if (mcc_map_browser_selected(browser, row, key))
-					browser->chosen = row;
-			}
-		}
-	}
-	/* A removed/now-empty package returns safely to its parent. */
-	if (!browser->count && browser->package[0])
-	{
-		browser->package[0] = 0;
-		browser->collection = FALSE;
-		mcc_map_browser_open(browser, campaign);
-		return;
-	}
-	if (browser->count)
-		mcc_map_browser_select(browser, browser->chosen);
-	else
-		browser->selected[0] = 0;
-}
-
-boolean mcc_map_browser_enter(struct mcc_map_browser *browser, short row)
-{
-	if (row < 0 || row >= browser->count || !browser->folders[row])
-		return FALSE;
-	mcc_map_folder_name(browser, row, browser->package);
-	browser->collection = browser->groups[row] != NONE;
-	browser->group = browser->groups[row];
-	browser->selected[0] = 0;
-	mcc_map_browser_open(browser, browser->campaign);
-	return TRUE;
-}
-
-boolean mcc_map_browser_back(struct mcc_map_browser *browser)
-{
-	if (!browser->package[0])
-		return FALSE;
-	snprintf(browser->selected, sizeof(browser->selected), "%s", browser->package);
-	browser->selected_folder = TRUE;
-	browser->selected_group = browser->collection ? browser->group : NONE;
-	browser->package[0] = 0;
-	browser->collection = FALSE;
-	mcc_map_browser_open(browser, browser->campaign);
-	return TRUE;
-}
-
-short mcc_map_browser_index(struct mcc_map_browser const *browser, short row)
-{
-	return row >= 0 && row < browser->count && !browser->folders[row] ? browser->entries[row] : NONE;
-}
-
-void mcc_map_browser_text(struct mcc_map_browser const *browser, short row, wchar_t text[64])
-{
-	short used = 0, index;
-	char package[64];
-	wchar_t const *name;
-	size_t length;
-
-	text[0] = 0;
-	if (row < 0 || row >= browser->count)
-		return;
-	index = browser->entries[row];
-	if (browser->folders[row])
-	{
-		mcc_map_folder_name(browser, row, package);
-		text[used++] = '[';
-		if (browser->groups[row] == NONE && mcc_map_package_is_item(package))
-		{
-			char title[STEAM_WORKSHOP_TITLE_SIZE];
-
-			/* a Workshop item's folder is named by its title */
-			if (steam_workshop_item_title(package, title, sizeof(title)) && title[0])
-				snprintf(package, sizeof(package), "%s", title);
-		}
-		if (browser->groups[row] == NONE && mcc_menu_catalog.maps[index].campaign_title[0])
-			snprintf(package, sizeof(package), "%s", mcc_menu_catalog.maps[index].campaign_title);
-		else if (browser->groups[row] == NONE && mcc_menu_catalog.maps[index].package_title[0])
-			snprintf(package, sizeof(package), "%s", mcc_menu_catalog.maps[index].package_title);
-		else if (browser->groups[row] == NONE && mcc_map_package_is_item(package))
-			snprintf(package, sizeof(package), "MCC package");
-		for (length = 0; package[length] && used < 62; length++)
-		{
-			unsigned char c = (unsigned char)package[length];
-			text[used++] = c >= 32 && c < 127 ? c : '?';
-		}
-		text[used++] = ']';
-	}
-	else
-	{
-		char const *base = strrchr(mcc_menu_catalog.maps[index].file_name, '\\');
-
-		base = base ? base + 1 : mcc_menu_catalog.maps[index].file_name;
-		length = mcc_menu_catalog.maps[index].titled ? 63 : strlen(base);
-		name = mcc_maps_name(index);
-		while (used < 63 && (size_t)used < length && name[used])
-		{
-			text[used] = name[used];
-			used++;
-		}
-	}
-	text[used] = 0;
 }
 
 boolean mcc_maps_workshop_title(char const *item_id, char *title, unsigned size)

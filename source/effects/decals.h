@@ -32,6 +32,8 @@ void decals_unlock(
 	boolean permanent);
 void decal_delete(
 	long decal_index);
+void decal_delete_permanent(
+	long decal_index);
 long decal_get_first_decal_index(
 	short cluster_index,
 	short layer);

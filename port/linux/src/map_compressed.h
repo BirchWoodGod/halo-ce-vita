@@ -10,8 +10,7 @@ The format is Chimera's, by Snowy Mouse and its contributors (GPL-3.0,
 github.com/SnowyMouse/chimera: compressor/main.cpp and
 src/chimera/map_loading/compression.cpp). This reader is written from it.
 
-No file, network or game dependency (zstd only): the tests build it by
-itself (tools/test_compressed_maps.py). The desktop builds alone have it
+No file, network or game dependency (zstd only). The desktop builds alone have it
 (HALO_COMPRESSED_MAPS); the consoles play no Halo PC maps.
 
 Plain types only: the game's units (64-bit builds rewrite their long) and
@@ -65,10 +64,6 @@ int map_compressed_expand(const struct map_compressed_io *io, unsigned int maxim
 /* ---------- the game's files (map_compressed_files.c)
 
 Game paths (d:\maps_ce\..., z:\...), any thread. */
-
-/* the version the map file at path has once expanded
-(map_compressed_version), or 0: not a compressed map, or not read */
-unsigned int map_compressed_file_version(const char *path);
 
 /* the compressed map at source expanded into destination (made, or
 replaced): 1, or 0 with why in error and no destination left */

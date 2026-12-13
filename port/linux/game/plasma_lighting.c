@@ -67,10 +67,15 @@ void plasma_model_lighting_slot(long light_index, short slot)
 		plasma_model_mask |= 1U << slot;
 }
 
+int plasma_model_lighting_on(void)
+{
+	return lighting_config_boolean("display.plasma_lighting") || lighting_config_boolean("display.muzzle_lighting") ||
+		covenant_emitter_lighting_enabled() || authored_emitter_lighting_enabled();
+}
+
 unsigned int plasma_model_lighting_mask(void)
 {
-	return (lighting_config_boolean("display.plasma_lighting") || lighting_config_boolean("display.muzzle_lighting") ||
-		covenant_emitter_lighting_enabled() || authored_emitter_lighting_enabled()) ? plasma_model_mask : 0;
+	return plasma_model_lighting_on() ? plasma_model_mask : 0;
 }
 
 void plasma_lighting_prepare(long light_index, long object_index, long definition_index)

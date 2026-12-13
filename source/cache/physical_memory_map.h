@@ -14,6 +14,19 @@ header included in hcex build.
 structure bsps against (cache_files.c) */
 #define TAG_CACHE_SIZE 0x1600000
 
+/* port: the most a released build's maps use of it, at the same address:
+the Japanese release's (01.03.14.0009), whose executable made it 0x48000
+bytes (288 KB) larger, its maps' structure bsps loading to the top of that
+(cache_files.c, cache_files_build_tag_cache_size). The desktops and Android
+commit it, which ends below their game state (halo_port_capacity.h); the
+consoles keep the Xbox's 22 MB (HALO_CONSOLE_XBOX_TAG_CACHE,
+halo_console_features.h), and refuse those maps plainly */
+#ifdef HALO_CONSOLE_XBOX_TAG_CACHE
+#define TAG_CACHE_MAXIMUM_SIZE TAG_CACHE_SIZE
+#else
+#define TAG_CACHE_MAXIMUM_SIZE 0x1648000
+#endif
+
 /* port: the sound cache's size (the Xbox's 4 MB); a platform may define its
 own, and the cache's pages follow it (xbox_sound_cache.c). A console that
 answers for its memory class (halo_console_memory.h) has it at run time:
@@ -23,8 +36,18 @@ unsigned long physical_memory_get_sound_cache_size(void);
 
 #define SOUND_CACHE_SIZE physical_memory_get_sound_cache_size()
 #endif
+#if !defined(SOUND_CACHE_SIZE) && defined(HALO_PORT_SOUND_CACHE_SIZE)
+/* (the desktop builds': halo_port_capacity.h) */
+#define SOUND_CACHE_SIZE HALO_PORT_SOUND_CACHE_SIZE
+#endif
 #ifndef SOUND_CACHE_SIZE
-#define SOUND_CACHE_SIZE 0x400000
+#define SOUND_CACHE_SIZE HALO_PORT_XBOX_SOUND_CACHE_SIZE
+#endif
+/* (and the sounds it holds at once: the Xbox's 512, or the platform's) */
+#ifdef HALO_PORT_SOUND_CACHE_SOUNDS
+#define SOUND_CACHE_MAXIMUM_SOUNDS HALO_PORT_SOUND_CACHE_SOUNDS
+#else
+#define SOUND_CACHE_MAXIMUM_SOUNDS HALO_PORT_XBOX_SOUND_CACHE_SOUNDS
 #endif
 
 /* ---------- macros */

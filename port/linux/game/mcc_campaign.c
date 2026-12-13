@@ -77,18 +77,6 @@ extern real object_light_ambient_base,object_light_ambient_scale;
 extern boolean loud_dialog_hack;
 extern short const hs_external_global_count;
 
-boolean mcc_campaign_global_settable(short index)
-{
-    char const *name;
-    if (!mcc_cache_tags_loaded() || index<0 || index>=hs_external_global_count) return FALSE;
-    name=hs_global_external_get(index)->name;
-    return mcc_script_effect_global(name) || mcc_skull_global(name) || !csstrcasecmp(name,"sound_gain_under_dialog") || !csstrcasecmp(name,"cheat_infinite_ammo") ||
-        !csstrcasecmp(name,"object_light_ambient_base") || !csstrcasecmp(name,"object_light_ambient_scale") ||
-        !csstrcasecmp(name,"loud_dialog_hack") || !csstrcasecmp(name,"ai_debug_ignore_player") ||
-        !csstrcasecmp(name,"rasterizer_screen_flashes") ||
-        !csstrcasecmp(name,"rasterizer_model_lighting_ambient");
-}
-
 static int mcc_campaign_real(real value) { return value>=-1000000.0f && value<=1000000.0f; }
 static real mcc_campaign_argument(long value)
 {
@@ -346,6 +334,17 @@ static void mcc_effects_gain_set_evaluate(short function, long thread, boolean i
 }
 
 /* The map's music multiplier does not overwrite the player's volume setting. */
+/* MCC's music gain, as its own sound_set_music_gain sets it (H1A's hs_doc:
+the game's music gain): 1 on any other map, where the map's music gain is
+the Halo PC function's (hs.c) */
+static void mcc_music_gain_get_evaluate(short function, long thread, boolean initialize)
+{
+    union { real number; long bits; } result;
+    (void)function;(void)initialize;
+    result.number=mcc_cache_tags_loaded() && mcc_campaign_owned ? mcc_campaign.music_gain : 1.0f;
+    hs_return(thread,result.bits);
+}
+
 static void mcc_music_gain_set_evaluate(short function, long thread, boolean initialize)
 {
     long *args=hs_macro_function_evaluate(function,thread,initialize);
@@ -721,7 +720,8 @@ static struct mcc_campaign_definition mcc_campaign_functions[]={
     {{_hs_type_boolean,0,"unit_get_current_flashlight_state",hs_macro_function_parse,mcc_flashlight_evaluate,NULL,NULL,1,{_hs_type_unit}},{0}},
     {{_hs_type_void,0,"sound_set_music_gain",hs_macro_function_parse,mcc_music_gain_set_evaluate,NULL,NULL,1,{_hs_type_real}},{0}},
     {{_hs_type_object_list,0,"players_on_multiplayer_team",hs_macro_function_parse,mcc_team_players_evaluate,NULL,NULL,1,{_hs_type_short_integer}},{0}},
-    {{_hs_type_void,0,"cheat_all_weapons",hs_macro_function_parse,mcc_spawn_weapons_evaluate,NULL,NULL,0,{0}},{0}}
+    {{_hs_type_void,0,"cheat_all_weapons",hs_macro_function_parse,mcc_spawn_weapons_evaluate,NULL,NULL,0,{0}},{0}},
+    {{_hs_type_real,0,"sound_get_music_gain",hs_macro_function_parse,mcc_music_gain_get_evaluate,NULL,NULL,0,{0}},{0}}
 };
 
 struct hs_function_definition *mcc_campaign_function(short index)

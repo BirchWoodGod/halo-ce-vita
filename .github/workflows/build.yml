@@ -1,87 +1,36 @@
 name: Build
 
-# Debug and release builds of the native ports (Linux and Windows, 32- and
-# 64-bit, Android (native 64-bit), macOS, FreeBSD), and release builds of the dedicated server (Linux
-# x86, x64 and arm64, and Windows x64) and its container, for every pushed commit and pull
-# request, uploaded as artifacts: whether a change builds. tools/ci_build.py does each build; see it for the options.
+# Every platform's build: Linux (32- and 64-bit), Windows (32- and 64-bit),
+# macOS, Android (64-bit), FreeBSD (64-bit), and the dedicated server (Linux
+# x86, x64 and arm64, its container, and Windows x64), uploaded as
+# artifacts. tools/ci_build.py does each build. Pull requests are not built
+# here: pr.yml has their quick checks (docs/ci.md).
 #
-# These builds are VERSION's -dev, and never look for updates. Releases and
-# nightlies are built here too, by hand or by ChupathingyCE's release
-# workflows (ChupathingyCE/command), which run this workflow on main with a
-# commit and its version (tools/version.py): the builds are that commit's,
-# as that version, and a release's look for newer releases. Those workflows
-# then sign the Android app with ChupathingyCE's key (this repository has no
-# key: the debug app has the runner's debug key, the release app is
-# unsigned) and publish the builds to this repository's Releases. Each run
-# also uploads chupathingyce-build-info: the commit and version it built.
+# When it runs (pushes to main build nothing):
+# - ChupathingyCE/command's nightly, test builds and releases: started with
+#   a commit (on main or a release branch: the gate job) and a version
+#   (tools/version.py), with debug builds (the debug input) and symbols.
+#   Never canceled. They restore no cache: what gets signed is built from
+#   a clean checkout. command checks every job before it publishes
+#   anything (its tools/public_build.py), so the job names stay. The
+#   nightly is main's full build: when it fails, someone looks into it;
+# - every push to a release branch, and any branch started by hand
+#   (gh workflow run build.yml --ref <branch>; on main with no commit and
+#   no version, a newer one cancels an older one still going).
 #
-# What runs when (docs/ci.md):
-# - a pull request gets the fast check: linux, linux-tests, linux-big-endian
-#   (the console gate tests are in tools/ci_tests.txt, so they run here),
-#   plus each platform job whose own files it changes (the plan job);
-# - the full matrix (every job) runs for a pull request labeled "ci: full",
-#   a pull request from a batch/* branch, one that changes the build's
-#   plumbing (configure.py, tools/ci_build.py and the like: the plan job),
-#   every push to main or a release branch, and every run started with
-#   workflow_dispatch (the nightly, test builds and releases);
-# - ci-ok sums the run up in one check: green when every job that had to
-#   run passed. It is not required to merge; a release's run is checked
-#   job by job before anything ships (ChupathingyCE/command).
+# The caches (compiles, downloads, Ubuntu's packages) that the other runs
+# restore are saved by the nightly, at the end of each job that passed,
+# and by a run started by hand on main's head; cache-prune then drops
+# main's older ones.
 #
-# Kept cheap:
-# - one job per platform builds both configurations, so its set-up (tools,
-#   downloads, caches) is paid once;
-# - compiles go through ccache, whose cache carries over from run to run, so
-#   a commit only recompiles what it changed; downloads (SDL, musl, Gradle,
-#   the Linux builds' system roots) are cached too, and so are the Ubuntu
-#   packages the Linux jobs install (CI_APT_INSTALL, in the linux job: one Ubuntu
-#   mirror that stalls has cost runs their toolchain step);
-# - the 32-bit Linux build is built once (linux) and tested beside the other
-#   builds (linux-tests): its tree goes to runners that split the tests
-#   (tools/ci_tests.txt, tools/ci_test_scripts.txt, one file a line, so that
-#   pull requests adding tests do not collide) and run them with
-#   pytest-xdist; the big-endian tests need no build and start at once;
-# - pushes build main and release branches, never tags (the nightly, the
-#   releases and the test builds start their own run with workflow_dispatch
-#   before they tag anything); every other branch builds through its pull
-#   request;
-# - debug builds only in runs started with workflow_dispatch; pull requests
-#   and pushes build release only (BUILD_DEBUG);
-# - a newer commit to a pull request, main or a release branch cancels that
-#   ref's run still going: only the newest head matters. Runs started with
-#   workflow_dispatch are never canceled;
-# - changes that only touch documentation do not build (no check is
-#   required to merge, so a pull request without a Build is not blocked);
-# - the caches (compiles, downloads) are saved only by a run of main's own
-#   head that builds no version: each push to main, and a test build
-#   started on main without a commit. Pull requests and other branches
-#   restore main's newest and keep nothing of their own, so they do not
-#   crowd main's out of the repository's 10 GB of caches. After a push to
-#   main, cache-prune deletes main's older generations of each cache (never
-#   the newest) and whatever pull requests left;
-# - a release's, a testing build's or a nightly's run (one started with a
-#   version: what gets signed) restores no cache and saves none: it builds
-#   from a clean checkout and fresh downloads, whatever a cache holds;
-# - a run started with a commit builds it only when that commit is on main
-#   or on a release branch (the gate job), never another commit of the
-#   repository's network (a fork's pull request, say), so a run on main
-#   never builds code that is not ChupathingyCE's own;
-# - Windows, whose minutes cost twice Linux's, builds only Windows;
-# - the symbols are uploaded only by runs started with workflow_dispatch,
-#   the only runs a release takes;
-# - artifacts are kept for three days.
+# The steps the jobs share are actions in .github/actions/, taken from this
+# workflow's own commit (checked out to .ci), so a run that builds an older
+# commit still has them.
 on:
   push:
     branches:
-      - main
       - "release-*"
       - "release/**"
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-  # (adding the "ci: full" label re-runs a pull request's latest Build:
-  # full-build-label.yml)
-  pull_request:
     paths-ignore:
       - "**.md"
       - "docs/**"
@@ -103,16 +52,22 @@ on:
         description: An ID that the caller finds this run by (in its name)
         type: string
         default: ""
+      debug:
+        description: Debug builds too (the nightly's and the test builds')
+        type: boolean
+        default: true
 
 # (a run started with a version is named for it, so that the release
-# workflows find their run; the others keep GitHub's name)
-run-name: ${{ inputs.version && format('Build {0} at {1} {2}', inputs.version, inputs.commit, inputs.request) || '' }}
+# workflows find their run; a run by hand on main is named so that
+# rerun-unacquired.yml tells it apart)
+run-name: ${{ inputs.version && format('Build {0} at {1} {2}', inputs.version, inputs.commit, inputs.request) || (github.event_name == 'workflow_dispatch' && inputs.commit == '' && github.ref == 'refs/heads/main') && 'Full build of main' || '' }}
 
-# (a run started by hand is never canceled by a push, and cancels none; a
-# pull request's, main's or a release branch's newer run cancels the last)
+# (runs by hand on main with no commit and no version share a group, and so
+# do a release branch's pushes: the newer cancels the older. A run started with a commit or a version, or on
+# another branch, has a group of its own)
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && format('build-dispatch-{0}', github.run_id) || format('build-{0}', github.ref) }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  group: ${{ (github.event_name == 'workflow_dispatch' && (inputs.version != '' || inputs.commit != '' || github.ref != 'refs/heads/main')) && format('build-dispatch-{0}', github.run_id) || format('build-{0}', github.ref) }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -121,30 +76,25 @@ env:
   # (empty unless started with a version: VERSION's -dev, tools/version.py)
   HALO_VERSION: ${{ inputs.version }}
   HALO_RELEASE_BUILD: ${{ inputs.release && '1' || '0' }}
-  # debug builds only for releases, nightlies and test builds (a run started
-  # with workflow_dispatch, as ChupathingyCE/command does); pull requests
-  # and pushes build release only
-  BUILD_DEBUG: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}
+  BUILD_DEBUG: ${{ github.event_name == 'workflow_dispatch' && inputs.debug && 'true' || 'false' }}
   CI_COMPILER_LAUNCHER: ccache
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   CCACHE_BASEDIR: ${{ github.workspace }}
   CCACHE_MAXSIZE: 1G
-  # the caches (README of this file, "Kept cheap"): restored by every run
-  # that builds no version; saved only by a run on main that builds main's
-  # own head (no commit given, or that commit) and no version
+  # (restored by every run that builds no version; saved by a run on main
+  # of main's own head that is the nightly or has no version. The nightly
+  # restores nothing: it only saves, at the end)
   CACHE_RESTORE: ${{ inputs.version == '' && 'true' || 'false' }}
-  CACHE_SAVE: ${{ github.ref == 'refs/heads/main' && inputs.version == '' && (inputs.commit == '' || inputs.commit == github.sha) && 'true' || 'false' }}
-  # apt.llvm.org's signing key (6084F3CF814B57C1CF12EFD515CF4D18AF4F7421)
-  # as it was when pinned: a changed key stops the run
-  LLVM_KEY_SHA256: 8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d
+  CACHE_SAVE: ${{ github.ref == 'refs/heads/main' && (inputs.version == '' || contains(inputs.version, '-nightly.')) && (inputs.commit == '' || inputs.commit == github.sha) && 'true' || 'false' }}
 
 jobs:
   gate:
-    # A run started with a commit (workflow_dispatch's inputs.commit) builds
-    # it only when it is a full SHA in the history of main or of a release
-    # branch (release-*) of this repository. GitHub checks out
-    # any commit of the repository's network, a fork's unmerged pull request
-    # included, and every other job waits for this one.
+    # A run started with a commit builds it only when it is a full SHA in
+    # the history of main or of a release branch: GitHub checks out any
+    # commit of the repository's network, a fork's unmerged pull request
+    # included. Every other job waits for this one. A run started with
+    # workflow_dispatch also uploads chupathingyce-build-info (the commit and
+    # version it built), which the release workflows check.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -177,86 +127,13 @@ jobs:
           echo "::error::$COMMIT is not on main or a release branch: this workflow builds only ChupathingyCE's own commits"
           exit 1
 
-  plan:
-    needs: gate
-    # Which platform jobs this run has (README of this file, "What runs
-    # when"). Every one, except on a pull request that is not from a batch/*
-    # branch, has no "ci: full" label and changes none of the build's
-    # plumbing: then each platform job runs only when the pull request
-    # changes that platform's own files (the areas of .github/labeler.yml).
-    # linux, linux-tests and linux-big-endian always run. The labels and
-    # files are read from GitHub when the job runs, not from the event, so
-    # that a re-run after "ci: full" is added (full-build-label.yml) sees it.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      full: ${{ steps.plan.outputs.full }}
-      windows: ${{ steps.plan.outputs.windows }}
-      android: ${{ steps.plan.outputs.android }}
-      macos: ${{ steps.plan.outputs.macos }}
-      freebsd: ${{ steps.plan.outputs.freebsd }}
-      server: ${{ steps.plan.outputs.server }}
-      linux64: ${{ steps.plan.outputs.linux64 }}
-      server_archs: ${{ steps.plan.outputs.server_archs }}
-    steps:
-      - name: Plan
-        id: plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          HEAD_REF: ${{ github.head_ref }}
-          NUMBER: ${{ github.event.pull_request.number }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          set -uo pipefail
-          out() { echo "$1=$2" >> "$GITHUB_OUTPUT"; echo "$1=$2"; }
-          everything() {
-            echo "the full matrix: $1"
-            for area in full windows android macos freebsd server linux64; do out "$area" true; done
-            out server_archs '["x86","x64","arm64"]'
-            exit 0
-          }
-          [ "$EVENT" = pull_request ] || everything "$EVENT"
-          case "$HEAD_REF" in batch/*) everything "a batch ($HEAD_REF)" ;; esac
-          # (GitHub not answering is no reason to build less)
-          labels=$(gh api "repos/$REPOSITORY/pulls/$NUMBER" --jq '.labels[].name') \
-            || everything "the pull request's labels could not be read"
-          grep -qxF 'ci: full' <<< "$labels" && everything "labeled ci: full"
-          files=$(gh api --paginate "repos/$REPOSITORY/pulls/$NUMBER/files?per_page=100" \
-            --jq '.[] | .filename, (.previous_filename // empty)') \
-            || everything "the pull request's files could not be read"
-          echo "$files"
-          has() { grep -qE "$1" <<< "$files" && echo true || echo false; }
-          # (what changes how every platform builds)
-          [ "$(has '^(configure\.py|VERSION|tools/(ci_build|version|download|ffmpeg_build|bgfx_build|third_party_notices)\.py)$')" = true ] \
-            && everything "the build's plumbing changed"
-          out full false
-          out windows "$(has '^(port/windows/|server/windows/|tools/windows_build\.py$)')"
-          out android "$(has '^(port/android/|tools/android)')"
-          out macos "$(has '^(port/macos/|port/ios/|tools/macos_build\.py$)')"
-          out freebsd "$(has '^(port/unix/|tools/unix64_build\.py$)')"
-          out server "$(has '^(server/|tools/server_build\.py$)')"
-          out linux64 "$(has '^(tools/linux64_build\.py$|tools/linux_sysroot\.py$|tools/bgfx-patches/|port/linux/src/(d3d8_bgfx|bgfx_))')"
-          # (a pull request of the server's alone builds x64)
-          out server_archs '["x64"]'
-
-  info:
-    needs: gate
-    # what this run builds: the commit (inputs.commit, else the run's) and
-    # the version, which the release workflows check before they publish
-    # its builds (only theirs: runs started with workflow_dispatch)
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
       - uses: actions/checkout@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           ref: ${{ inputs.commit }}
 
       - name: Build info
+        if: github.event_name == 'workflow_dispatch'
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
@@ -279,219 +156,58 @@ jobs:
           cat dist/chupathingyce-build-info/build-info.json
 
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: chupathingyce-build-info
           path: dist/chupathingyce-build-info
           retention-days: 3
 
   linux:
+    # 32-bit, with clang 22 from apt.llvm.org (pgo/'s profiles need that
+    # major version), linked against Debian 11's glibc 2.31
+    # (tools/linux_sysroot.py) so it starts on older distributions
     needs: gate
-    # Ubuntu 24.04 with clang 22 from apt.llvm.org (the profile-guided
-    # optimisation in pgo/ needs that major version; its bin directory goes
-    # first on PATH, so that clang, ld.lld and llvm-profdata are clang 22's
-    # rather than the runner's), and CMake, pkg-config and wayland-scanner
-    # for the SDL 3 that the portable build brings. The build links against
-    # Debian 11's 32-bit glibc 2.31 (tools/linux_sysroot.py), not Ubuntu's,
-    # so that it starts on older distributions; Ubuntu's 32-bit glibc
-    # (gcc-multilib) is for the tests.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    env:
-      LLVM_MAJOR: 22
-      APT_PACKAGES: >-
-        clang-22 lld-22 llvm-22 libclang-rt-22-dev gcc gcc-multilib libc6-dev-i386 cmake pkg-config
-        libwayland-bin ninja-build ccache python3-pytest zstd
     steps:
-      # The Linux jobs' Ubuntu packages: CI_APT_INSTALL, written once here
-      # (&ci-apt-install) and named by the others' steps (*ci-apt-install),
-      # so that only the steps that use it print it, and a release branch's
-      # commit built with main's workflow has it. APT_PACKAGES is what to
-      # install; APT_CACHE the folder the job's actions/cache steps keep:
-      # apt's package lists and the .debs of the last install on this runner
-      # image (the key has the image's version, the packages and this
-      # script); APT_CACHE_HIT is true when the cache restored is that key's
-      # own; LLVM_MAJOR, when set, adds apt.llvm.org's clang of that major
-      # version (its key checked against LLVM_KEY_SHA256).
-      # - with the key's own cache: the .debs are installed as they are, with
-      #   the lists they came with, and nothing is downloaded;
-      # - otherwise (no cache, another image's, or one that lacks a package):
-      #   apt's lists are fetched fresh and the .debs downloaded first (those
-      #   the cache has already are kept, and the ones no longer listed
-      #   dropped), each try cut off by timeout; a try that fails starts the
-      #   next with another Ubuntu mirror first, and the .debs a try finished
-      #   stay for the next, so a slow mirror's progress is kept. Only then is
-      #   anything installed, offline.
-      - name: The packages' cache key
-        id: apt
-        env:
-          CI_APT_INSTALL: &ci-apt-install |
-            set -euo pipefail
-            cache=${APT_CACHE:?}
-            read -r -d '' -a packages <<< "${APT_PACKAGES:?}" || true
-            mkdir -p "$cache/debs/partial" "$cache/lists/partial"
-            sudo chown _apt "$cache/debs/partial" "$cache/lists/partial" 2> /dev/null || true
-            printf '%s\n' 'Acquire::Retries "2";' 'Acquire::http::Timeout "20";' 'Acquire::https::Timeout "20";' \
-              'Acquire::Languages "none";' "Dir::Cache::archives \"$cache/debs/\";" "Dir::State::lists \"$cache/lists/\";" \
-              | sudo tee /etc/apt/apt.conf.d/80-ci > /dev/null
-            if [ -n "${LLVM_MAJOR:-}" ]; then
-              [ -s "$cache/apt.llvm.org.asc" ] \
-                || curl -fsSL --retry 3 --max-time 60 -o "$cache/apt.llvm.org.asc" https://apt.llvm.org/llvm-snapshot.gpg.key
-              echo "${LLVM_KEY_SHA256:?}  $cache/apt.llvm.org.asc" | sha256sum -c -
-              sudo install -d -m 0755 /etc/apt/keyrings
-              sudo install -m 0644 "$cache/apt.llvm.org.asc" /etc/apt/keyrings/apt.llvm.org.asc
-              echo "deb [signed-by=/etc/apt/keyrings/apt.llvm.org.asc] http://apt.llvm.org/noble/ llvm-toolchain-noble-$LLVM_MAJOR main" \
-                | sudo tee /etc/apt/sources.list.d/llvm.list > /dev/null
-            fi
-            apt_install() { sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "$@" "${packages[@]}"; }
-            keep() { sudo rm -rf "$cache/debs/partial" "$cache/lists/partial" "$cache/debs/lock" "$cache/lists/lock"; sudo chown -R "$(id -u):$(id -g)" "$cache"; }
-            if [ "${APT_CACHE_HIT:-}" = true ] && compgen -G "$cache/lists/*Packages*" > /dev/null; then
-              if apt_install --no-download; then echo "apt: installed from the cache"; keep; exit 0; fi
-              echo "::notice::apt: the cache lacks some of the packages; downloading them"
-            fi
-            # (the runner's mirror list, then two more; each try puts the next first)
-            mirrors=${APT_MIRRORS:-/etc/apt/apt-mirrors.txt}
-            list=()
-            if [ -f "$mirrors" ]; then
-              while read -r uri _; do case "$uri" in "" | "#"*) ;; *) list+=("$uri") ;; esac; done < "$mirrors"
-              for uri in http://archive.ubuntu.com/ubuntu/ http://azure.archive.ubuntu.com/ubuntu/; do
-                case " ${list[*]:-} " in *" $uri "*) ;; *) list+=("$uri") ;; esac
-              done
-            fi
-            updated=0 downloaded=0
-            for try in 1 2 3 4; do
-              if [ "$try" -gt 1 ] && [ "${#list[@]}" -gt 1 ]; then
-                for ((i = 0; i < ${#list[@]}; i++)); do
-                  printf '%s\tpriority:%d\n' "${list[(i + try - 1) % ${#list[@]}]}" $((i + 1))
-                done | sudo tee "$mirrors" > /dev/null
-                echo "apt: try $try, from ${list[(try - 1) % ${#list[@]}]} first"
-              fi
-              if [ "$updated" = 0 ]; then sudo timeout 120 apt-get update -q && updated=1; fi
-              if [ "$updated" = 1 ] && sudo timeout 90 apt-get install -y -q --no-install-recommends --download-only "${packages[@]}"; then
-                downloaded=1; break
-              fi
-              echo "apt: try $try of 4 failed" >&2
-              sleep 5
-            done
-            [ "$downloaded" = 1 ] || { echo "::error::apt: could not download the packages"; exit 1; }
-            sudo apt-get autoclean -q
-            apt_install --no-download
-            keep
-        run: |
-          echo "key=apt-linux32-$(printf '%s\n' "$ImageOS" "$ImageVersion" "${LLVM_MAJOR:-}" "$APT_PACKAGES" "$CI_APT_INSTALL" \
-            | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/cache/restore@v4
-        id: apt-cache
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: ${{ runner.temp }}/apt
-          key: ${{ steps.apt.outputs.key }}
-          # (another image's: its .debs that still match are kept)
-          restore-keys: apt-linux32-
-
-      - name: Install the toolchain
-        timeout-minutes: 20
-        env:
-          APT_CACHE: ${{ runner.temp }}/apt
-          APT_CACHE_HIT: ${{ steps.apt-cache.outputs.cache-hit }}
-          CI_APT_INSTALL: *ci-apt-install
-        run: |
-          bash -c "$CI_APT_INSTALL"
-          echo "/usr/lib/llvm-$LLVM_MAJOR/bin" >> "$GITHUB_PATH"
-
-      - name: Toolchain versions
-        run: |
-          clang --version | head -n 1
-          ld.lld --version
-          llvm-profdata --version | head -n 2
-          cmake --version | head -n 1
-          ccache --version | head -n 1
-
-      - uses: actions/checkout@v4
+      - &checkout-commit
+        uses: actions/checkout@v4
         with:
           ref: ${{ inputs.commit }}
-
-      # (restored by a run without a version, saved only by main's head:
-      # other branches' and pull requests' runs start from main's and keep
-      # nothing of their own)
-      - uses: actions/cache/restore@v4
-        if: env.CACHE_RESTORE == 'true'
+      # (this workflow's own .github/actions, whatever commit is built)
+      - &ci-actions
+        uses: actions/checkout@v4
         with:
-          path: .ccache
-          key: ccache-linux-ubuntu-clang22-${{ github.sha }}
-          restore-keys: ccache-linux-ubuntu-clang22-
-
-      # the FFmpeg source tarball (tools/download.py): kept so most runs fetch nothing
-      - uses: actions/cache/restore@v4
-        id: cache-1
-        if: env.CACHE_RESTORE == 'true'
+          ref: ${{ github.sha }}
+          path: .ci
+          sparse-checkout: .github/actions
+      - uses: ./.ci/.github/actions/apt
         with:
-          path: build/downloads
-          key: ffmpeg-source-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      # the system root and SDL's source, which the build downloads
-      - uses: actions/cache/restore@v4
-        id: cache-2
-        if: env.CACHE_RESTORE == 'true'
+          preset: linux32
+      - uses: ./.ci/.github/actions/caches
         with:
-          path: build/linux/third_party
-          key: linux-third-party-${{ hashFiles('tools/linux_sysroot.py') }}
-
-      # bgfx's sources, which the configure fetches although this job does
-      # not build the renderer (the linux64, windows64 and macos jobs save
-      # them)
-      - uses: actions/cache/restore@v4
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/bgfx
-          key: bgfx-source-${{ runner.os }}-${{ hashFiles('tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
-          restore-keys: bgfx-source-${{ runner.os }}-
-
+          name: linux-ubuntu-clang22
+          downloads: |
+            build/downloads
+            build/linux/third_party
+            build/bgfx
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
       - name: Debug
         if: env.BUILD_DEBUG == 'true'
         run: python3 tools/ci_build.py linux debug
-
       - name: Release
         run: python3 tools/ci_build.py linux release
-
-      # (no executable or library that needs a newer glibc than the system
-      # root's: tools/linux_glibc_check.py)
       - name: glibc 2.31
         run: python3 tools/linux_glibc_check.py $([ "$BUILD_DEBUG" = true ] && echo dist/chupathingyce-linux-debug) dist/chupathingyce-linux-release
-
-      - name: Compile cache
-        run: ccache --show-stats
-
-      - uses: actions/upload-artifact@v4
-        if: env.BUILD_DEBUG == 'true'
+      - uses: ./.ci/.github/actions/upload
         with:
-          name: chupathingyce-linux-debug
-          path: dist/chupathingyce-linux-debug
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: chupathingyce-linux-release
-          path: dist/chupathingyce-linux-release
-          retention-days: 3
-
-      # (kept by ChupathingyCE's release, not a download: only its runs upload them)
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          name: symbols-linux-release
-          path: dist/chupathingyce-linux-release-symbols
-          if-no-files-found: ignore
-          retention-days: 3
-
-      # (the configured and built tree, for linux-tests: build.ninja, ninja's
-      # log and dependencies, and build/; kept a day, not a download)
+          name: linux
+      # (the configured and built tree, for linux-tests: kept a day)
       - name: Pack the build for the tests
         run: |
           tar -cf "$RUNNER_TEMP/linux-build-tree.tar.zst" -I 'zstd -T0 -3' \
             build.ninja $(ls -d .ninja_log .ninja_deps 2>/dev/null) build
           ls -lh "$RUNNER_TEMP/linux-build-tree.tar.zst"
-
       - uses: actions/upload-artifact@v4
         with:
           name: ci-linux-build-tree
@@ -499,111 +215,23 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-1.outputs.cache-hit != 'true' }}
-        with:
-          path: build/downloads
-          key: ffmpeg-source-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-2.outputs.cache-hit != 'true' }}
-        with:
-          path: build/linux/third_party
-          key: linux-third-party-${{ hashFiles('tools/linux_sysroot.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.apt-cache.outputs.cache-hit != 'true' }}
-        with:
-          path: ${{ runner.temp }}/apt
-          key: ${{ steps.apt.outputs.key }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' }}
-        with:
-          path: .ccache
-          key: ccache-linux-ubuntu-clang22-${{ github.sha }}
-
   linux-tests:
+    # the tests (.github/actions/linux-tests) against the linux job's tree
     needs: [gate, linux]
-    # The tests, against the linux job's build (its tree: build.ninja, ninja's
-    # log, build/), in parallel: the pytest files of tools/ci_tests.txt split
-    # into shards, each on its own runner with pytest-xdist's workers (one a
-    # processor); and one runner for the engine's harness (tools/harness),
-    # the tests written as scripts (tools/ci_test_scripts.txt) and the
-    # self-updater from end to end. The lists are read from this workflow's
-    # own commit, so that a release branch's commit built with main's
-    # workflow runs the tests it has (the others are left out with a notice).
-    # Same toolchain as the linux job.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ["pytest 1 3", "pytest 2 3", "pytest 3 3", "other"]
-    name: linux-tests (${{ matrix.part }})
-    env:
-      LLVM_MAJOR: 22
-      APT_PACKAGES: >-
-        clang-22 lld-22 llvm-22 libclang-rt-22-dev gcc gcc-multilib libc6-dev-i386 cmake pkg-config
-        libwayland-bin ninja-build ccache python3-pytest python3-pytest-xdist python3-numpy python3-pil zstd
     steps:
-      # (the Ubuntu packages: CI_APT_INSTALL, in the linux job; the key
-      # changes with the runner image, the packages and the script)
-      - name: The packages' cache key
-        id: apt
-        env:
-          CI_APT_INSTALL: *ci-apt-install
-        run: |
-          echo "key=apt-linux-tests-$(printf '%s\n' "$ImageOS" "$ImageVersion" "${LLVM_MAJOR:-}" "$APT_PACKAGES" "$CI_APT_INSTALL" \
-            | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/cache/restore@v4
-        id: apt-cache
-        if: env.CACHE_RESTORE == 'true'
+      - *checkout-commit
+      - *ci-actions
+      - uses: ./.ci/.github/actions/apt
         with:
-          path: ${{ runner.temp }}/apt
-          key: ${{ steps.apt.outputs.key }}
-          # (another image's: its .debs that still match are kept)
-          restore-keys: apt-linux-tests-
-
-      - name: Install the toolchain
-        timeout-minutes: 20
-        env:
-          APT_CACHE: ${{ runner.temp }}/apt
-          APT_CACHE_HIT: ${{ steps.apt-cache.outputs.cache-hit }}
-          CI_APT_INSTALL: *ci-apt-install
-        run: |
-          bash -c "$CI_APT_INSTALL"
-          echo "/usr/lib/llvm-$LLVM_MAJOR/bin" >> "$GITHUB_PATH"
-
-      - uses: actions/cache/save@v4
-        if: ${{ env.CACHE_SAVE == 'true' && steps.apt-cache.outputs.cache-hit != 'true' && matrix.part == 'other' }}
-        with:
-          path: ${{ runner.temp }}/apt
-          key: ${{ steps.apt.outputs.key }}
-
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.commit }}
-
-      # (the test lists, from this workflow's commit)
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.workflow_sha }}
-          path: .ci-lists
-          sparse-checkout: |
-            tools/ci_tests.txt
-            tools/ci_test_scripts.txt
-          sparse-checkout-cone-mode: false
-
+          preset: linux32
       - uses: actions/download-artifact@v4
         with:
           name: ci-linux-build-tree
           path: ${{ runner.temp }}
-
-      # (the tree as the linux job left it; the checkout's files dated before
-      # it, so that ninja finds the build up to date instead of compiling it
-      # again: what ninja's log recorded is newer)
+      # (the checkout's files dated before the tree's, so that ninja finds
+      # the build up to date instead of compiling it again)
       - name: Unpack the build
         run: |
           tar -I zstd -xf "$RUNNER_TEMP/linux-build-tree.tar.zst"
@@ -611,379 +239,82 @@ jobs:
           git ls-files -z | xargs -0 touch -h -d '2000-01-01 00:00:00 UTC'
           # (and the checkout's HEAD log, which build.ninja is configured from)
           touch -d '2000-01-01 00:00:00 UTC' "$(git rev-parse --git-path logs/HEAD)"
-          # (and build.ninja newer than the checkout's folders, source/units
-          # among them: the tar keeps the files' times but not the folders',
-          # which are the checkout's, so ninja would configure again and the
-          # "would rebuild" check below warned on every part; #1125)
+          # (and build.ninja newer than the checkout's folders, which the tar
+          # does not keep the times of, so that ninja does not configure again)
           touch build.ninja
-          left=$(ninja -n linux | grep -c '^\[' || true)
-          if [ "$left" -gt 0 ]; then
-            echo "::warning::ninja would rebuild $left steps of the unpacked build"
-            ninja -n -d explain linux 2>&1 | head -n 20
-          fi
-
-      # (HALO_SANITIZERS_REQUIRED: a test without its sanitizers' runtime or
-      # libFuzzer fails here, where clang's runtimes are installed, instead of
-      # building unsanitized or skipping; tools/fuzz_support.py)
-      - name: Test
-        env:
-          HALO_SANITIZERS_REQUIRED: "1"
-          PART: ${{ matrix.part }}
-          HALO_UPDATE_TEST_SDL: build/linux
-          UPDATE_INSTALL_REQUIRED: "1"
-        run: |
-          # (a list's files that are in this commit: a release branch's commit,
-          # built with main's workflow, may not have every test main has yet)
-          present() {
-            grep -v -e '^#' -e '^[[:space:]]*$' "$1" | while read -r test; do
-              if [ -f "$test" ]; then echo "$test"; else echo "::notice::$test: not in this commit" >&2; fi
-            done
-          }
-          set -- $PART
-          case "$1" in
-            pytest)
-              # (shard $2 of $3: the files dealt out longest first to the
-              # shard with the least so far; the few long ones, the fuzzers,
-              # weighed by their seconds on a runner, every other file as 2)
-              tests=$(present .ci-lists/tools/ci_tests.txt | awk -v shard="$2" -v shards="$3" '
-                BEGIN {
-                  weight["tools/test_map_fuzz.py"] = 200; weight["tools/test_host_fuzz.py"] = 180
-                  weight["tools/test_steam_content.py"] = 160; weight["tools/test_server_control.py"] = 90
-                  weight["tools/test_delta_peer.py"] = 70; weight["tools/test_workshop_list.py"] = 25
-                  weight["tools/test_steam_bridge.py"] = 20
-                }
-                { files[NR] = $0; w[NR] = ($0 in weight) ? weight[$0] : 2 }
-                END {
-                  for (i = 1; i <= NR; i++) order[i] = i
-                  for (i = 1; i <= NR; i++) for (j = i + 1; j <= NR; j++)
-                    if (w[order[j]] > w[order[i]]) { t = order[i]; order[i] = order[j]; order[j] = t }
-                  for (i = 1; i <= NR; i++) {
-                    best = 1
-                    for (k = 2; k <= shards; k++) if (load[k] < load[best]) best = k
-                    load[best] += w[order[i]]
-                    if (best == shard) print files[order[i]]
-                  }
-                }')
-              echo "$tests"
-              # (a shard dealt no file runs nothing: a bare pytest would
-              # collect the whole tree; #1125)
-              if [ -z "$tests" ]; then
-                echo "::notice::shard $2 of $3: no test files in this commit"
-              else
-                python3 -m pytest -q -n auto --durations=15 $tests
-              fi
-              ;;
-            other)
-              # (the self-updater from end to end, against the 32-bit SDL 3 the
-              # linux job built in build/linux: tools/test_update_install.py;
-              # UPDATE_INSTALL_REQUIRED, so that a missing piece fails, never skips)
-              if [ -f tools/test_update_install.py ]; then
-                python3 -m pytest -q -rs tools/test_update_install.py
-              else
-                echo "::notice::tools/test_update_install.py: not in this commit"
-              fi
-              # (the asset-free tests of the engine's own functions, tools/harness;
-              # the three left out were written against code of ours that has
-              # changed since, and wait to be brought up to date)
-              if [ -f tools/harness/__init__.py ]; then
-                python3 -m pytest -q -n auto tools/harness \
-                  --ignore=tools/harness/tests/test_elevator_prediction.py \
-                  --ignore=tools/harness/tests/test_server_teardown.py \
-                  --ignore=tools/harness/tests/test_stale_player_damage.py
-              fi
-              for test in $(present .ci-lists/tools/ci_test_scripts.txt); do
-                echo "== $test"
-                python3 "$test"
-              done
-              ;;
-          esac
-
-  linux-big-endian:
-    needs: gate
-    # Delta's wire on a big-endian machine, as the Xbox 360 and Wii U are
-    # (tools/test_delta_big_endian.py, under QEMU), and structure culling's
-    # reads of the map's vertices there. Needs no build: it runs beside them.
-    # (32-bit headers and libraries without gcc-multilib, which the s390x
-    # cross compiler conflicts with: the shader key test builds with -m32)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      APT_PACKAGES: >-
-        gcc-s390x-linux-gnu libc6-dev-s390x-cross qemu-user libc6-dev-i386 lib32gcc-13-dev python3-pytest
-    steps:
-      # (the Ubuntu packages: CI_APT_INSTALL, in the linux job; the key
-      # changes with the runner image, the packages and the script)
-      - name: The packages' cache key
-        id: apt
-        env:
-          CI_APT_INSTALL: *ci-apt-install
-        run: |
-          echo "key=apt-big-endian-$(printf '%s\n' "$ImageOS" "$ImageVersion" "${LLVM_MAJOR:-}" "$APT_PACKAGES" "$CI_APT_INSTALL" \
-            | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/cache/restore@v4
-        id: apt-cache
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: ${{ runner.temp }}/apt
-          key: ${{ steps.apt.outputs.key }}
-          # (another image's: its .debs that still match are kept)
-          restore-keys: apt-big-endian-
-
-      - name: Install the toolchain
-        timeout-minutes: 20
-        env:
-          APT_CACHE: ${{ runner.temp }}/apt
-          APT_CACHE_HIT: ${{ steps.apt-cache.outputs.cache-hit }}
-          CI_APT_INSTALL: *ci-apt-install
-        run: |
-          bash -c "$CI_APT_INSTALL"
-
-      - uses: actions/cache/save@v4
-        if: ${{ env.CACHE_SAVE == 'true' && steps.apt-cache.outputs.cache-hit != 'true' }}
-        with:
-          path: ${{ runner.temp }}/apt
-          key: ${{ steps.apt.outputs.key }}
-
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.commit }}
-
-      - name: Delta on big-endian
-        timeout-minutes: 10
-        run: |
-          DELTA_BE_REQUIRED=1 python3 -m pytest -q tools/test_delta_big_endian.py tools/test_vertex_byte_order.py -rs
-          # (the shader key lists read the same on a big-endian machine)
-          if [ -f tools/test_shader_keys.py ]; then
-            DELTA_BE_REQUIRED=1 python3 -m pytest -q tools/test_shader_keys.py -rs
-          fi
-          # (structure culling from the Xbox's vertex bytes, #925)
-          if [ -f tools/harness/tests/test_structure_culling_byte_order.py ]; then
-            DELTA_BE_REQUIRED=1 python3 -m pytest -q tools/harness/tests/test_structure_culling_byte_order.py -rs
-          fi
+      - uses: ./.ci/.github/actions/linux-tests
 
   linux64:
-    needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.linux64 == 'true'
-    # The native 64-bit Linux build (ninja linux64), on Ubuntu with clang 22
-    # as the 32-bit one, and portable as it is: against Debian 11's amd64
-    # glibc 2.31, with the SDL 3 it brings (tools/linux_sysroot.py --arch
-    # amd64).
+    # 64-bit, the bgfx renderer's main Linux build
+    needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    env:
-      LLVM_MAJOR: 22
-      APT_PACKAGES: >-
-        clang-22 lld-22 llvm-22 gcc cmake pkg-config libwayland-bin ninja-build ccache zstd
     steps:
-      # (the Ubuntu packages: CI_APT_INSTALL, in the linux job; the key
-      # changes with the runner image, the packages and the script)
-      - name: The packages' cache key
-        id: apt
-        env:
-          CI_APT_INSTALL: *ci-apt-install
-        run: |
-          echo "key=apt-linux64-$(printf '%s\n' "$ImageOS" "$ImageVersion" "${LLVM_MAJOR:-}" "$APT_PACKAGES" "$CI_APT_INSTALL" \
-            | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/cache/restore@v4
-        id: apt-cache
-        if: env.CACHE_RESTORE == 'true'
+      - *checkout-commit
+      - *ci-actions
+      - uses: ./.ci/.github/actions/apt
         with:
-          path: ${{ runner.temp }}/apt
-          key: ${{ steps.apt.outputs.key }}
-          # (another image's: its .debs that still match are kept)
-          restore-keys: apt-linux64-
-
-      - name: Install the toolchain
-        timeout-minutes: 20
-        env:
-          APT_CACHE: ${{ runner.temp }}/apt
-          APT_CACHE_HIT: ${{ steps.apt-cache.outputs.cache-hit }}
-          CI_APT_INSTALL: *ci-apt-install
-        run: |
-          bash -c "$CI_APT_INSTALL"
-          echo "/usr/lib/llvm-$LLVM_MAJOR/bin" >> "$GITHUB_PATH"
-
-      - name: Toolchain versions
-        run: |
-          clang --version | head -n 1
-          ld.lld --version
-          llvm-profdata --version | head -n 2
-          cmake --version | head -n 1
-          ccache --version | head -n 1
-
-      - uses: actions/checkout@v4
+          preset: linux64
+      - uses: ./.ci/.github/actions/caches
         with:
-          ref: ${{ inputs.commit }}
-
-      # (restored by a run without a version, saved only by main's head:
-      # other branches' and pull requests' runs start from main's and keep
-      # nothing of their own)
-      - uses: actions/cache/restore@v4
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: .ccache
-          key: ccache-linux64-ubuntu-clang22-${{ github.sha }}
-          restore-keys: ccache-linux64-ubuntu-clang22-
-
-      # the FFmpeg source tarball (tools/download.py): kept so most runs fetch nothing
-      - uses: actions/cache/restore@v4
-        id: cache-1
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/downloads
-          key: ffmpeg-source-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      # the system root and SDL's source, which the build downloads
-      - uses: actions/cache/restore@v4
-        id: cache-2
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/linux64/third_party
-          key: linux64-third-party-${{ hashFiles('tools/linux_sysroot.py') }}
-
-      # bgfx's, bx's and bimg's sources, which the build fetches for the bgfx
-      # renderer (tools/bgfx_build.py): kept so most runs fetch nothing
-      - uses: actions/cache/restore@v4
-        id: cache-3
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/bgfx
-          key: bgfx-source-${{ runner.os }}-${{ hashFiles('tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
-          # (a changed pin or patch starts from the last sources:
-          # tools/bgfx_build.py fetches and patches what differs)
-          restore-keys: bgfx-source-${{ runner.os }}-
-
+          name: linux64-ubuntu-clang22
+          downloads: |
+            build/downloads
+            build/linux64/third_party
+            build/bgfx
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
       - name: Debug
         if: env.BUILD_DEBUG == 'true'
         run: python3 tools/ci_build.py linux64 debug
-
       - name: Release
         run: python3 tools/ci_build.py linux64 release
-
       - name: glibc 2.31
         run: python3 tools/linux_glibc_check.py $([ "$BUILD_DEBUG" = true ] && echo dist/chupathingyce-linux64-debug) dist/chupathingyce-linux64-release
-
-      - name: Compile cache
-        run: ccache --show-stats
-
-      - uses: actions/upload-artifact@v4
-        if: env.BUILD_DEBUG == 'true'
+      - name: bgfx shaders
+        run: python3 tools/bgfx_shader_check.py --binary dist/chupathingyce-linux64-release/chupathingy --out build/bgfx-shaders
+      - name: Player files
+        run: python3 tools/package_check.py $([ "$BUILD_DEBUG" = true ] && echo dist/chupathingyce-linux64-debug) dist/chupathingyce-linux64-release
+      - &shaders-on-failure
+        uses: actions/upload-artifact@v4
+        if: failure()
         with:
-          name: chupathingyce-linux64-debug
-          path: dist/chupathingyce-linux64-debug
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: chupathingyce-linux64-release
-          path: dist/chupathingyce-linux64-release
-          retention-days: 3
-
-      # (kept by ChupathingyCE's release, not a download: only its runs upload them)
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          name: symbols-linux64-release
-          path: dist/chupathingyce-linux64-release-symbols
+          name: bgfx-shaders-${{ github.job }}
+          path: build/bgfx-shaders
           if-no-files-found: ignore
           retention-days: 3
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-1.outputs.cache-hit != 'true' }}
+      - uses: ./.ci/.github/actions/upload
         with:
-          path: build/downloads
-          key: ffmpeg-source-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-2.outputs.cache-hit != 'true' }}
-        with:
-          path: build/linux64/third_party
-          key: linux64-third-party-${{ hashFiles('tools/linux_sysroot.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-3.outputs.cache-hit != 'true' }}
-        with:
-          path: build/bgfx
-          key: bgfx-source-${{ runner.os }}-${{ hashFiles('tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.apt-cache.outputs.cache-hit != 'true' }}
-        with:
-          path: ${{ runner.temp }}/apt
-          key: ${{ steps.apt.outputs.key }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' }}
-        with:
-          path: .ccache
-          key: ccache-linux64-ubuntu-clang22-${{ github.sha }}
+          name: linux64
 
   freebsd64:
-    needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.freebsd == 'true'
-    # The native 64-bit FreeBSD build (ninja freebsd64, port/unix: Renkoto's
-    # port), built on FreeBSD 15.1 itself, in a virtual machine on Ubuntu
-    # (vmactions/freebsd-vm, pinned to a commit: QEMU with the runner's KVM;
-    # the checkout synced in with rsync and dist/ back out). Cross-compiling
-    # from Linux would need a FreeBSD system root with the ports' SDL3 and a
-    # build that names its host apart from the machine it runs on; the
-    # virtual machine builds as a FreeBSD player does, with the base
-    # system's clang and the packages, for a few minutes of start-up. Its
-    # SDL3 is the system's package, not brought along.
-    #
-    # A release's or a nightly's run (started by hand) does not fail when
-    # this job does: the other platforms are still published, without
-    # FreeBSD's (ChupathingyCE/command takes it when it is there). A commit
-    # from before the port has none.
+    # in a FreeBSD virtual machine on GitHub's Linux runner (vmactions),
+    # which sometimes fails to start: a run started by hand (the nightly's,
+    # a release's) goes on without FreeBSD then (continue-on-error)
+    needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}
     env:
       FREEBSD_RELEASE: "15.1"
     steps:
-      - uses: actions/checkout@v4
+      - *checkout-commit
+      - *ci-actions
+      # (the virtual machine's checkout has no git history to read it from)
+      - run: echo "HALO_COMMIT=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_ENV"
+      - uses: ./.ci/.github/actions/caches
         with:
-          ref: ${{ inputs.commit }}
-
-      - name: Has it
-        id: has
-        run: |
-          if [ -f tools/unix64_build.py ]; then
-            echo "freebsd64=true" >> "$GITHUB_OUTPUT"
-            # (git in the virtual machine may not read the synced checkout)
-            echo "HALO_COMMIT=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_ENV"
-          else
-            echo "::notice::no FreeBSD build at this commit (ninja freebsd64): skipped"
-          fi
-
-      # (restored and saved as the other jobs' are)
-      - uses: actions/cache/restore@v4
-        if: env.CACHE_RESTORE == 'true' && steps.has.outputs.freebsd64 == 'true'
-        with:
-          path: .ccache
-          key: ccache-freebsd64-${{ env.FREEBSD_RELEASE }}-${{ github.sha }}
-          restore-keys: ccache-freebsd64-${{ env.FREEBSD_RELEASE }}-
-
-      # the FFmpeg source tarball (tools/download.py)
-      - uses: actions/cache/restore@v4
-        id: cache-1
-        if: env.CACHE_RESTORE == 'true' && steps.has.outputs.freebsd64 == 'true'
-        with:
-          path: build/downloads
-          key: ffmpeg-source-${{ hashFiles('tools/ffmpeg_build.py') }}
-
+          name: freebsd64-${{ env.FREEBSD_RELEASE }}
+          downloads: build/downloads
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py') }}
       - name: Debug and release, on FreeBSD
-        if: steps.has.outputs.freebsd64 == 'true'
-        uses: vmactions/freebsd-vm@c46abacb49f09938ca4e1702d15d836285d694cc # v1.5.9
+        uses: vmactions/freebsd-vm@c46abacb49f09938ca4e1702d15d836285d694cc
         with:
           release: ${{ env.FREEBSD_RELEASE }}
           usesh: true
           sync: rsync
           envs: "BUILD_DEBUG HALO_VERSION HALO_RELEASE_BUILD HALO_COMMIT CI_COMPILER_LAUNCHER CCACHE_DIR CCACHE_BASEDIR CCACHE_MAXSIZE"
           prepare: |
-            pkg install -y python3 ninja pkgconf sdl3 gmake llvm ccache
+            pkg install -y python3 ninja pkgconf sdl3 gmake llvm ccache git libxcb libX11 wayland
           run: |
             set -e
             freebsd-version
@@ -993,169 +324,60 @@ jobs:
             ccache --show-stats
             # (only dist/, the compile cache and the downloads come back)
             rm -rf build/freebsd64
-
-      - uses: actions/upload-artifact@v4
-        if: steps.has.outputs.freebsd64 == 'true' && env.BUILD_DEBUG == 'true'
+      - uses: ./.ci/.github/actions/upload
         with:
-          name: chupathingyce-freebsd64-debug
-          path: dist/chupathingyce-freebsd64-debug
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        if: steps.has.outputs.freebsd64 == 'true'
-        with:
-          name: chupathingyce-freebsd64-release
-          path: dist/chupathingyce-freebsd64-release
-          retention-days: 3
-
-      # (kept by ChupathingyCE's release, not a download: only its runs upload them)
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && steps.has.outputs.freebsd64 == 'true'
-        with:
-          name: symbols-freebsd64-release
-          path: dist/chupathingyce-freebsd64-release-symbols
-          if-no-files-found: ignore
-          retention-days: 3
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-1.outputs.cache-hit != 'true' && steps.has.outputs.freebsd64 == 'true' }}
-        with:
-          path: build/downloads
-          key: ffmpeg-source-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && steps.has.outputs.freebsd64 == 'true' && env.CACHE_SAVE == 'true' }}
-        with:
-          path: .ccache
-          key: ccache-freebsd64-${{ env.FREEBSD_RELEASE }}-${{ github.sha }}
+          name: freebsd64
 
   server:
-    needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.server == 'true'
-    # The dedicated server (tools/server_build.py): one static program for
-    # each architecture, built against musl in Alpine Linux's container of
-    # that architecture (tools/ci_build.py --alpine; x86 on the x86-64
-    # runner, arm64 on GitHub's arm64 one), then started on the runner's
-    # Ubuntu, which it shares nothing with: it prints its version, refuses
-    # to start without a playlist, and stops with a clear error without maps.
-    # (the three on a full run; x64 alone for a pull request of the
-    # server's: the plan job)
+    # The dedicated server: one static program per architecture, built
+    # against musl in Alpine Linux's container (tools/ci_build.py --alpine),
+    # then started on the runner (.github/actions/server-start)
+    needs: gate
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(needs.plan.outputs.server_archs) }}
+        arch: [x86, x64, arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - *checkout-commit
+      - *ci-actions
+      - uses: ./.ci/.github/actions/caches
         with:
-          ref: ${{ inputs.commit }}
-
-      # (restored by a run without a version, saved only by main's head:
-      # other branches' and pull requests' runs start from main's and keep
-      # nothing of their own)
-      - uses: actions/cache/restore@v4
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: .ccache
-          key: ccache-server-${{ matrix.arch }}-${{ github.sha }}
-          restore-keys: ccache-server-${{ matrix.arch }}-
-
-      # SDL's headers, which configure.py fetches
-      - uses: actions/cache/restore@v4
-        id: cache-1
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/server/third_party
-          key: server-third-party-${{ matrix.arch }}-${{ hashFiles('tools/server_build.py') }}
-
+          name: server-${{ matrix.arch }}
+          downloads: build/server/third_party
+          downloads-key: ${{ hashFiles('tools/server_build.py', 'tools/sdl_headers.py') }}
       - name: Release
         run: python3 tools/ci_build.py server-${{ matrix.arch }} release --alpine
-
-      # (static, against musl: no glibc version, and no library, to need)
       - name: glibc 2.31
         run: python3 tools/linux_glibc_check.py --static dist/chupathingyce-server-linux-${{ matrix.arch }}
-
-      - name: Start it
-        run: |
-          smoke="$RUNNER_TEMP/smoke"
-          server="$smoke/chupathingyce-server"
-          mkdir -p "$smoke/data/playlists"
-          cp dist/chupathingyce-server-linux-${{ matrix.arch }}/chupathingyce-server "$server"
-          file "$server"
-          # (a release's download is without its debug information)
-          if file "$server" | grep -q "with debug_info"; then echo "not stripped"; exit 1; fi
-          "$server" --version
-          # no playlist: how to start one, and status 2
-          status=0; "$server" || status=$?
-          test "$status" = 2
-          # a playlist, but no maps: a clear error, and status 1
-          echo "bloodgulch slayer" > "$smoke/data/playlists/test.txt"
-          status=0
-          HALO_DATA_ROOT="$smoke/data" HALO_SAVE_ROOT="$smoke/saves" HALO_DEDICATED=playlists/test.txt \
-            HALO_NET_ONLINE=false HALO_NET_LIST_GAMES=false \
-            timeout 60 "$server" 2> "$smoke/error.txt" || status=$?
-          cat "$smoke/error.txt"
-          test "$status" = 1
-          grep -q "no maps" "$smoke/error.txt"
-
-      - uses: actions/upload-artifact@v4
+      - uses: ./.ci/.github/actions/server-start
         with:
-          name: chupathingyce-server-linux-${{ matrix.arch }}
-          path: dist/chupathingyce-server-linux-${{ matrix.arch }}
-          retention-days: 3
-
-      # (kept by ChupathingyCE's release, not a download: only its runs upload them)
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
+          arch: ${{ matrix.arch }}
+      - uses: ./.ci/.github/actions/upload
         with:
-          name: symbols-server-linux-${{ matrix.arch }}-release
-          path: dist/chupathingyce-server-linux-${{ matrix.arch }}-release-symbols
-          if-no-files-found: ignore
-          retention-days: 3
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-1.outputs.cache-hit != 'true' }}
-        with:
-          path: build/server/third_party
-          key: server-third-party-${{ matrix.arch }}-${{ hashFiles('tools/server_build.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' }}
-        with:
-          path: .ccache
-          key: ccache-server-${{ matrix.arch }}-${{ github.sha }}
+          name: server-linux-${{ matrix.arch }}
+          release-artifact: chupathingyce-server-linux-${{ matrix.arch }}
+          release-path: dist/chupathingyce-server-linux-${{ matrix.arch }}
 
   server-container:
-    # The server's container (server/deploy/Dockerfile) for the three
-    # architectures at once, from the server job's programs, as buildx makes
-    # it (nothing runs while it builds); then each started once, as above
-    # (arm64 emulated). Not pushed anywhere: server-image.yml pushes each
-    # release's and the nightly's, from their published servers.
-    # (full runs only: it repackages the server job's three programs)
-    needs: [gate, plan, server]
-    if: needs.plan.outputs.full == 'true'
+    # the servers in server/deploy/Dockerfile's image, for each architecture
+    # (arm64 emulated): each starts, not as root, with its notices. Not
+    # pushed anywhere: server-image.yml pushes each release's
+    needs: [gate, server]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.commit }}
-
+      - *checkout-commit
       - uses: actions/download-artifact@v4
         with:
           pattern: chupathingyce-server-linux-*
           path: artifacts
-
-      # (no cache of QEMU's image: it kept 30 MB for every pull request, which
-      # crowded main's compile caches out of the repository's 10 GB)
       - uses: docker/setup-qemu-action@v3
         with:
           platforms: arm64
           cache-image: false
-
       - uses: docker/setup-buildx-action@v3
-
       - name: Build
         run: |
           context="$RUNNER_TEMP/context"
@@ -1172,7 +394,6 @@ jobs:
           docker buildx build --platform linux/386,linux/amd64,linux/arm64 \
             --output type=oci,dest="$RUNNER_TEMP/chupathingyce-server.oci.tar" "$context"
           ls -l "$RUNNER_TEMP/chupathingyce-server.oci.tar"
-
       - name: Start each
         run: |
           for platform in 386 amd64 arm64; do
@@ -1188,85 +409,25 @@ jobs:
           docker image ls chupathingyce-server
 
   server-windows:
-    needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.windows == 'true'
-    # The dedicated server for 64-bit Windows (ninja server-windows64;
-    # tools/windows_build.py), a console program with no SDL, packaged as
-    # chupathingyce-server-windows-x64 with start-server.bat and its README
-    # (server/windows); then started as the server job starts the Linux
-    # ones, and installed, started and taken out once as a Windows service
-    # (the runner's user is an administrator). Release only, as the Linux
-    # servers.
+    needs: gate
     runs-on: windows-2025
     timeout-minutes: 40
     defaults:
       run:
         shell: bash
     steps:
-      - name: Install the toolchain
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -OutFile ninja.zip https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-win.zip
-          Invoke-WebRequest -OutFile ccache.zip https://github.com/ccache/ccache/releases/download/v4.10.2/ccache-4.10.2-windows-x86_64.zip
-          # (each download checked against the hash it had when it was pinned)
-          if ((Get-FileHash ninja.zip -Algorithm SHA256).Hash -ne "F550FEC705B6D6FF58F2DB3C374C2277A37691678D6ABA463ADCBB129108467A") { throw "ninja.zip: unexpected SHA-256" }
-          if ((Get-FileHash ccache.zip -Algorithm SHA256).Hash -ne "6252F081876A9A9F700FAE13A5AEC5D0D486B28261D7F1F72AC11C7AD9DF4DA9") { throw "ccache.zip: unexpected SHA-256" }
-          Expand-Archive ninja.zip -DestinationPath "$env:RUNNER_TEMP\tools"
-          Expand-Archive ccache.zip -DestinationPath $env:RUNNER_TEMP
-          Copy-Item "$env:RUNNER_TEMP\ccache-4.10.2-windows-x86_64\ccache.exe" "$env:RUNNER_TEMP\tools"
-          Remove-Item ninja.zip, ccache.zip
-          "$env:RUNNER_TEMP\tools" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-          # clang 22, as the Linux jobs have it from apt.llvm.org: the image's
-          # LLVM (20) is older than the STL of Visual Studio 18 (MSVC 14.52)
-          # accepts (error STL1000), and the committed profiles need 22
-          $ProgressPreference = "SilentlyContinue"
-          Invoke-WebRequest -OutFile llvm.exe https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe
-          if ((Get-FileHash llvm.exe -Algorithm SHA256).Hash -ne "16E5709785FEF73C854646241C4A92C5CD574318D1B33C63330DD7721903E55C") { throw "llvm.exe: unexpected SHA-256" }
-          Start-Process -Wait -FilePath .\llvm.exe -ArgumentList "/S", "/D=$env:RUNNER_TEMP\llvm"
-          Remove-Item llvm.exe
-          & "$env:RUNNER_TEMP\llvm\bin\clang.exe" --version
-          if ($LASTEXITCODE -ne 0) { throw "clang 22 did not install" }
-          "$env:RUNNER_TEMP\llvm\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-
-      - uses: actions/checkout@v4
+      - *checkout-commit
+      - *ci-actions
+      - uses: ./.ci/.github/actions/windows-toolchain
+      - uses: ./.ci/.github/actions/caches
         with:
-          ref: ${{ inputs.commit }}
-
-      # (restored by a run without a version, saved only by main's head:
-      # other branches' and pull requests' runs start from main's and keep
-      # nothing of their own)
-      - uses: actions/cache/restore@v4
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: .ccache
-          key: ccache-server-windows64-${{ github.sha }}
-          restore-keys: ccache-server-windows64-
-
-      # SDL's development package, which configure.py fetches (its headers
-      # only, for the server)
-      - uses: actions/cache/restore@v4
-        id: cache-1
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/windows/third_party
-          key: windows-third-party-${{ hashFiles('tools/windows_build.py') }}
-
-      # bgfx's sources, which the configure fetches although this job does
-      # not build the renderer (the linux64, windows64 and macos jobs save
-      # them)
-      - uses: actions/cache/restore@v4
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/bgfx
-          key: bgfx-source-${{ runner.os }}-${{ hashFiles('tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
-          restore-keys: bgfx-source-${{ runner.os }}-
-
+          name: server-windows64
+          downloads: |
+            build/windows/third_party
+            build/bgfx
+          downloads-key: ${{ hashFiles('tools/windows_build.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
       - name: Release
         run: python tools/ci_build.py server-windows64 release
-
-      - name: Compile cache
-        run: ccache --show-stats
-
       - name: Start it
         run: |
           smoke="$RUNNER_TEMP/smoke"
@@ -1295,7 +456,8 @@ jobs:
           cat "$smoke/error.txt"
           test "$status" = 1
           grep -q "no maps" "$smoke/error.txt"
-
+      # (installed as a Windows service under its own account, it runs the
+      # server, which says so in its output file; then it is removed)
       - name: As a service
         shell: pwsh
         run: |
@@ -1321,42 +483,19 @@ jobs:
           sc.exe query ChupathingySmoke
           if ($LASTEXITCODE -eq 0) { throw "the service is still there" }
           exit 0
-
-      - uses: actions/upload-artifact@v4
+      - uses: ./.ci/.github/actions/upload
         with:
-          name: chupathingyce-server-windows-x64
-          path: dist/chupathingyce-server-windows-x64
-          retention-days: 3
-
-      # (kept by ChupathingyCE's release, not a download: only its runs upload them)
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          name: symbols-server-windows-x64-release
-          path: dist/chupathingyce-server-windows-x64-release-symbols
-          retention-days: 3
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-1.outputs.cache-hit != 'true' }}
-        with:
-          path: build/windows/third_party
-          key: windows-third-party-${{ hashFiles('tools/windows_build.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' }}
-        with:
-          path: .ccache
-          key: ccache-server-windows64-${{ github.sha }}
+          name: server-windows-x64
+          release-artifact: chupathingyce-server-windows-x64
+          release-path: dist/chupathingyce-server-windows-x64
 
   android64:
-    needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.android == 'true'
-    # The native 64-bit Android app (ninja android64; tools/android64_build.py):
-    # the Android download (the 32-bit-address app is no longer built here;
-    # its code stays in port/android).
+    needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
+      - *checkout-commit
+      - *ci-actions
       - name: Install the toolchain
         run: |
           mkdir -p "$RUNNER_TEMP/tools"
@@ -1370,445 +509,99 @@ jobs:
           unzip -q ninja.zip -d "$RUNNER_TEMP/tools" && rm ninja.zip
           tar -xJf ccache.tar.xz -C "$RUNNER_TEMP/tools" --strip-components=1 ccache-4.10.2-linux-x86_64/ccache && rm ccache.tar.xz
           echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
-
-      - uses: actions/checkout@v4
+      - uses: ./.ci/.github/actions/caches
         with:
-          ref: ${{ inputs.commit }}
-
-      # (restored by a run without a version, saved only by main's head:
-      # other branches' and pull requests' runs start from main's and keep
-      # nothing of their own)
-      - uses: actions/cache/restore@v4
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: .ccache
-          key: ccache-android64-${{ github.sha }}
-          restore-keys: ccache-android64-
-
-      # the FFmpeg source tarball (tools/download.py): kept so most runs fetch nothing
-      - uses: actions/cache/restore@v4
-        id: cache-1
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/downloads
-          key: ffmpeg-source-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      # musl and SDL, which configure.py fetches
-      - uses: actions/cache/restore@v4
-        id: cache-2
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/android/third_party
-          key: android-third-party-${{ hashFiles('tools/android_build.py') }}
-
-      - uses: actions/cache/restore@v4
-        id: cache-3
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: |
+          name: android64
+          downloads: |
+            build/downloads
+            build/android/third_party
+            build/bgfx
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('port/android/**/*.gradle*', 'port/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: gradle-
-
-      # bgfx's sources, which the configure fetches although this job does
-      # not build the renderer (the linux64, windows64 and macos jobs save
-      # them)
-      - uses: actions/cache/restore@v4
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/bgfx
-          key: bgfx-source-${{ runner.os }}-${{ hashFiles('tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
-          restore-keys: bgfx-source-${{ runner.os }}-
-
-      # (no keystore.properties here, as in the android job: the debug app
-      # has the runner's debug key, the release app is unsigned)
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/android_build.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**', 'port/android/**/*.gradle*', 'port/android/gradle/wrapper/gradle-wrapper.properties') }}
       - name: Debug
         if: env.BUILD_DEBUG == 'true'
         run: python3 tools/ci_build.py android64 debug
-
       - name: Release
         run: python3 tools/ci_build.py android64 release
-
-      - name: Compile cache
-        run: ccache --show-stats
-
-      - uses: actions/upload-artifact@v4
-        if: env.BUILD_DEBUG == 'true'
+      # (the debug app has the runner's debug key, the release app is
+      # unsigned: ChupathingyCE/command signs both)
+      - uses: ./.ci/.github/actions/upload
         with:
-          name: chupathingyce-android64-debug-testkey
-          path: dist/chupathingyce-android64-debug
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: chupathingyce-android64-release-unsigned
-          path: dist/chupathingyce-android64-release
-          retention-days: 3
-
-      # (kept by ChupathingyCE's release, not a download: only its runs upload them)
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          name: symbols-android64-release
-          path: dist/chupathingyce-android64-release-symbols
-          if-no-files-found: ignore
-          retention-days: 3
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-1.outputs.cache-hit != 'true' }}
-        with:
-          path: build/downloads
-          key: ffmpeg-source-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-2.outputs.cache-hit != 'true' }}
-        with:
-          path: build/android/third_party
-          key: android-third-party-${{ hashFiles('tools/android_build.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-3.outputs.cache-hit != 'true' }}
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ hashFiles('port/android/**/*.gradle*', 'port/android/gradle/wrapper/gradle-wrapper.properties') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' }}
-        with:
-          path: .ccache
-          key: ccache-android64-${{ github.sha }}
+          name: android64
+          debug-artifact: chupathingyce-android64-debug-testkey
+          release-artifact: chupathingyce-android64-release-unsigned
 
   windows:
-    needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.windows == 'true'
-    # The runner image has LLVM, Python, MSYS2 (the movies' FFmpeg builds
-    # under its shell) and Visual Studio's x86 libraries and Windows SDK.
+    needs: gate
     runs-on: windows-2025
     timeout-minutes: 40
     defaults:
       run:
         shell: bash
     steps:
-      - name: Install the toolchain
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -OutFile ninja.zip https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-win.zip
-          Invoke-WebRequest -OutFile ccache.zip https://github.com/ccache/ccache/releases/download/v4.10.2/ccache-4.10.2-windows-x86_64.zip
-          # (each download checked against the hash it had when it was pinned)
-          if ((Get-FileHash ninja.zip -Algorithm SHA256).Hash -ne "F550FEC705B6D6FF58F2DB3C374C2277A37691678D6ABA463ADCBB129108467A") { throw "ninja.zip: unexpected SHA-256" }
-          if ((Get-FileHash ccache.zip -Algorithm SHA256).Hash -ne "6252F081876A9A9F700FAE13A5AEC5D0D486B28261D7F1F72AC11C7AD9DF4DA9") { throw "ccache.zip: unexpected SHA-256" }
-          Expand-Archive ninja.zip -DestinationPath "$env:RUNNER_TEMP\tools"
-          Expand-Archive ccache.zip -DestinationPath $env:RUNNER_TEMP
-          Copy-Item "$env:RUNNER_TEMP\ccache-4.10.2-windows-x86_64\ccache.exe" "$env:RUNNER_TEMP\tools"
-          Remove-Item ninja.zip, ccache.zip
-          "$env:RUNNER_TEMP\tools" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-          # clang 22, as the Linux jobs have it from apt.llvm.org: the image's
-          # LLVM (20) is older than the STL of Visual Studio 18 (MSVC 14.52)
-          # accepts (error STL1000), and the committed profiles need 22
-          $ProgressPreference = "SilentlyContinue"
-          Invoke-WebRequest -OutFile llvm.exe https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe
-          if ((Get-FileHash llvm.exe -Algorithm SHA256).Hash -ne "16E5709785FEF73C854646241C4A92C5CD574318D1B33C63330DD7721903E55C") { throw "llvm.exe: unexpected SHA-256" }
-          Start-Process -Wait -FilePath .\llvm.exe -ArgumentList "/S", "/D=$env:RUNNER_TEMP\llvm"
-          Remove-Item llvm.exe
-          & "$env:RUNNER_TEMP\llvm\bin\clang.exe" --version
-          if ($LASTEXITCODE -ne 0) { throw "clang 22 did not install" }
-          "$env:RUNNER_TEMP\llvm\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-
-      - uses: actions/checkout@v4
+      - *checkout-commit
+      - *ci-actions
+      - uses: ./.ci/.github/actions/windows-toolchain
+      - uses: ./.ci/.github/actions/caches
         with:
-          ref: ${{ inputs.commit }}
-
-      # (restored by a run without a version, saved only by main's head:
-      # other branches' and pull requests' runs start from main's and keep
-      # nothing of their own)
-      - uses: actions/cache/restore@v4
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: .ccache
-          key: ccache-windows-${{ github.sha }}
-          restore-keys: ccache-windows-
-
-      # the FFmpeg source tarball (tools/download.py): kept so most runs fetch nothing
-      - uses: actions/cache/restore@v4
-        id: cache-1
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/downloads
-          key: ffmpeg-source-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      # SDL's development package, which configure.py fetches
-      - uses: actions/cache/restore@v4
-        id: cache-2
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/windows/third_party
-          key: windows-third-party-${{ hashFiles('tools/windows_build.py') }}
-
-      # the movies' FFmpeg (tools/ffmpeg_build.py), built once and cached:
-      # its configure and make run under the runner's MSYS2, which needs make
-      - name: MSYS2 make
-        run: /c/msys64/usr/bin/pacman.exe -S --noconfirm --needed make diffutils
-
-      - uses: actions/cache/restore@v4
-        id: cache-3
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/windows/ffmpeg
-          key: windows-ffmpeg-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      # bgfx's sources, which the configure fetches although this job does
-      # not build the renderer (the linux64, windows64 and macos jobs save
-      # them)
-      - uses: actions/cache/restore@v4
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/bgfx
-          key: bgfx-source-${{ runner.os }}-${{ hashFiles('tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
-          restore-keys: bgfx-source-${{ runner.os }}-
-
+          name: windows
+          downloads: |
+            build/downloads
+            build/windows/third_party
+            build/windows/ffmpeg
+            build/bgfx
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/windows_build.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
       - name: Debug
         if: env.BUILD_DEBUG == 'true'
         run: python tools/ci_build.py windows debug
-
       - name: Release
         run: python tools/ci_build.py windows release
-
-      - name: Test light storage
-        run: |
-          python tools/test_light_storage.py
-          python tools/test_rendered_lights_storage.py
-
-      - name: Compile cache
-        run: ccache --show-stats
-
-      - uses: actions/upload-artifact@v4
-        if: env.BUILD_DEBUG == 'true'
+      - uses: ./.ci/.github/actions/upload
         with:
-          name: chupathingyce-windows-debug
-          path: dist/chupathingyce-windows-debug
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: chupathingyce-windows-release
-          path: dist/chupathingyce-windows-release
-          retention-days: 3
-
-      # (halo.exe's symbols and map, which ChupathingyCE's release keeps
-      # privately for the crash reports; not published)
-      - uses: actions/upload-artifact@v4
-        if: env.BUILD_DEBUG == 'true'
-        with:
-          name: symbols-windows-debug
-          path: dist/chupathingyce-windows-debug-symbols
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          name: symbols-windows-release
-          path: dist/chupathingyce-windows-release-symbols
-          retention-days: 3
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-1.outputs.cache-hit != 'true' }}
-        with:
-          path: build/downloads
-          key: ffmpeg-source-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-2.outputs.cache-hit != 'true' }}
-        with:
-          path: build/windows/third_party
-          key: windows-third-party-${{ hashFiles('tools/windows_build.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-3.outputs.cache-hit != 'true' }}
-        with:
-          path: build/windows/ffmpeg
-          key: windows-ffmpeg-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' }}
-        with:
-          path: .ccache
-          key: ccache-windows-${{ github.sha }}
+          name: windows
+          debug-symbols: "true"
 
   windows64:
-    needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.windows == 'true'
-    # The native 64-bit Windows build (ninja windows64), on the same runner
-    # image as the 32-bit one, with Visual Studio's x64 libraries.
+    needs: gate
     runs-on: windows-2025
     timeout-minutes: 40
     defaults:
       run:
         shell: bash
     steps:
-      - name: Install the toolchain
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -OutFile ninja.zip https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-win.zip
-          Invoke-WebRequest -OutFile ccache.zip https://github.com/ccache/ccache/releases/download/v4.10.2/ccache-4.10.2-windows-x86_64.zip
-          # (each download checked against the hash it had when it was pinned)
-          if ((Get-FileHash ninja.zip -Algorithm SHA256).Hash -ne "F550FEC705B6D6FF58F2DB3C374C2277A37691678D6ABA463ADCBB129108467A") { throw "ninja.zip: unexpected SHA-256" }
-          if ((Get-FileHash ccache.zip -Algorithm SHA256).Hash -ne "6252F081876A9A9F700FAE13A5AEC5D0D486B28261D7F1F72AC11C7AD9DF4DA9") { throw "ccache.zip: unexpected SHA-256" }
-          Expand-Archive ninja.zip -DestinationPath "$env:RUNNER_TEMP\tools"
-          Expand-Archive ccache.zip -DestinationPath $env:RUNNER_TEMP
-          Copy-Item "$env:RUNNER_TEMP\ccache-4.10.2-windows-x86_64\ccache.exe" "$env:RUNNER_TEMP\tools"
-          Remove-Item ninja.zip, ccache.zip
-          "$env:RUNNER_TEMP\tools" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-          # clang 22, as the Linux jobs have it from apt.llvm.org: the image's
-          # LLVM (20) is older than the STL of Visual Studio 18 (MSVC 14.52)
-          # accepts (error STL1000), and the committed profiles need 22
-          $ProgressPreference = "SilentlyContinue"
-          Invoke-WebRequest -OutFile llvm.exe https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe
-          if ((Get-FileHash llvm.exe -Algorithm SHA256).Hash -ne "16E5709785FEF73C854646241C4A92C5CD574318D1B33C63330DD7721903E55C") { throw "llvm.exe: unexpected SHA-256" }
-          Start-Process -Wait -FilePath .\llvm.exe -ArgumentList "/S", "/D=$env:RUNNER_TEMP\llvm"
-          Remove-Item llvm.exe
-          & "$env:RUNNER_TEMP\llvm\bin\clang.exe" --version
-          if ($LASTEXITCODE -ne 0) { throw "clang 22 did not install" }
-          "$env:RUNNER_TEMP\llvm\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-
-      - uses: actions/checkout@v4
+      - *checkout-commit
+      - *ci-actions
+      - uses: ./.ci/.github/actions/windows-toolchain
+      - uses: ./.ci/.github/actions/caches
         with:
-          ref: ${{ inputs.commit }}
-
-      # (restored by a run without a version, saved only by main's head:
-      # other branches' and pull requests' runs start from main's and keep
-      # nothing of their own)
-      - uses: actions/cache/restore@v4
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: .ccache
-          key: ccache-windows64-${{ github.sha }}
-          restore-keys: ccache-windows64-
-
-      # the FFmpeg source tarball (tools/download.py): kept so most runs fetch nothing
-      - uses: actions/cache/restore@v4
-        id: cache-1
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/downloads
-          key: ffmpeg-source-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      # SDL's development package, which configure.py fetches (the 32-bit
-      # job's: it holds both builds' libraries)
-      - uses: actions/cache/restore@v4
-        id: cache-2
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/windows/third_party
-          key: windows-third-party-${{ hashFiles('tools/windows_build.py') }}
-
-      # bgfx's, bx's and bimg's sources, which the build fetches for the bgfx
-      # renderer (tools/bgfx_build.py): kept so most runs fetch nothing
-      - uses: actions/cache/restore@v4
-        id: cache-3
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/bgfx
-          key: bgfx-source-${{ runner.os }}-${{ hashFiles('tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
-          # (a changed pin or patch starts from the last sources:
-          # tools/bgfx_build.py fetches and patches what differs)
-          restore-keys: bgfx-source-${{ runner.os }}-
-
-      # the movies' FFmpeg (tools/ffmpeg_build.py), built once and cached:
-      # its configure and make run under the runner's MSYS2, which needs make
-      - name: MSYS2 make
-        run: /c/msys64/usr/bin/pacman.exe -S --noconfirm --needed make diffutils
-
-      - uses: actions/cache/restore@v4
-        id: cache-4
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/windows64/ffmpeg
-          key: windows64-ffmpeg-${{ hashFiles('tools/ffmpeg_build.py') }}
-
+          name: windows64
+          downloads: |
+            build/downloads
+            build/windows/third_party
+            build/windows64/ffmpeg
+            build/bgfx
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/windows_build.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
       - name: Debug
         if: env.BUILD_DEBUG == 'true'
         run: python tools/ci_build.py windows64 debug
-
       - name: Release
         run: python tools/ci_build.py windows64 release
-
-      - name: Compile cache
-        run: ccache --show-stats
-
-      - uses: actions/upload-artifact@v4
-        if: env.BUILD_DEBUG == 'true'
+      - name: bgfx shaders
+        run: python tools/bgfx_shader_check.py --binary dist/chupathingyce-windows64-release/chupathingy.exe --out build/bgfx-shaders
+      - name: Player files
+        run: python tools/package_check.py $([ "$BUILD_DEBUG" = true ] && echo dist/chupathingyce-windows64-debug) dist/chupathingyce-windows64-release
+      - *shaders-on-failure
+      - uses: ./.ci/.github/actions/upload
         with:
-          name: chupathingyce-windows64-debug
-          path: dist/chupathingyce-windows64-debug
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: chupathingyce-windows64-release
-          path: dist/chupathingyce-windows64-release
-          retention-days: 3
-
-      # (halo.exe's symbols and map, which ChupathingyCE's release keeps
-      # privately for the crash reports; not published)
-      - uses: actions/upload-artifact@v4
-        if: env.BUILD_DEBUG == 'true'
-        with:
-          name: symbols-windows64-debug
-          path: dist/chupathingyce-windows64-debug-symbols
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          name: symbols-windows64-release
-          path: dist/chupathingyce-windows64-release-symbols
-          retention-days: 3
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-1.outputs.cache-hit != 'true' }}
-        with:
-          path: build/downloads
-          key: ffmpeg-source-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-2.outputs.cache-hit != 'true' }}
-        with:
-          path: build/windows/third_party
-          key: windows-third-party-${{ hashFiles('tools/windows_build.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-3.outputs.cache-hit != 'true' }}
-        with:
-          path: build/bgfx
-          key: bgfx-source-${{ runner.os }}-${{ hashFiles('tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-4.outputs.cache-hit != 'true' }}
-        with:
-          path: build/windows64/ffmpeg
-          key: windows64-ffmpeg-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' }}
-        with:
-          path: .ccache
-          key: ccache-windows64-${{ github.sha }}
+          name: windows64
+          debug-symbols: "true"
 
   macos:
-    needs: [gate, plan]
-    if: needs.plan.outputs.full == 'true' || needs.plan.outputs.macos == 'true'
-    # Apple silicon, with Xcode's clang: the universal application (Apple
-    # silicon and Intel, self-contained: tools/macos_build.py, --portable),
-    # with its own SDL3 and the movies' FFmpeg, built once and cached. The application goes up as
-    # a tar, which keeps its symbolic links and permissions (its signature
-    # needs them).
+    needs: gate
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      # (Homebrew as the runner image has it: no update of its own first)
       - name: Install the toolchain
         timeout-minutes: 10
         env:
@@ -1816,147 +609,45 @@ jobs:
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
           HOMEBREW_NO_ANALYTICS: "1"
         run: brew install ninja ccache
-
-      - uses: actions/checkout@v4
+      - *checkout-commit
+      - *ci-actions
+      - uses: ./.ci/.github/actions/caches
         with:
-          ref: ${{ inputs.commit }}
-
-      # (restored by a run without a version, saved only by main's head:
-      # other branches' and pull requests' runs start from main's and keep
-      # nothing of their own)
-      - uses: actions/cache/restore@v4
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: .ccache
-          key: ccache-macos-${{ github.sha }}
-          restore-keys: ccache-macos-
-
-      # the FFmpeg source tarball (tools/download.py): kept so most runs fetch nothing
-      - uses: actions/cache/restore@v4
-        id: cache-1
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/downloads
-          key: ffmpeg-source-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      - uses: actions/cache/restore@v4
-        id: cache-2
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/macos/third_party
-          key: macos-sdl3-${{ hashFiles('tools/android_build.py', 'tools/macos_build.py', 'tools/ffmpeg_build.py') }}
-
-      # bgfx's, bx's and bimg's sources, which the build fetches for the bgfx
-      # renderer (tools/bgfx_build.py): kept so most runs fetch nothing
-      - uses: actions/cache/restore@v4
-        id: cache-3
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: build/bgfx
-          key: bgfx-source-${{ runner.os }}-${{ hashFiles('tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
-          # (a changed pin or patch starts from the last sources:
-          # tools/bgfx_build.py fetches and patches what differs)
-          restore-keys: bgfx-source-${{ runner.os }}-
-
+          name: macos
+          downloads: |
+            build/downloads
+            build/macos/third_party
+            build/bgfx
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/android_build.py', 'tools/macos_build.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
       - name: Debug
         if: env.BUILD_DEBUG == 'true'
         run: python3 tools/ci_build.py macos debug
-
       - name: Release
         run: python3 tools/ci_build.py macos release
-
+      - name: bgfx shaders
+        run: python3 tools/bgfx_shader_check.py --binary dist/chupathingyce-macos-release/ChupathingyCE.app/Contents/MacOS/chupathingy --out build/bgfx-shaders
+      - *shaders-on-failure
+      # (tarred, so that the applications keep their links and modes)
       - name: Package
         run: |
           if [ "$BUILD_DEBUG" = true ]; then tar -C dist -cf chupathingyce-macos-debug.tar chupathingyce-macos-debug; fi
           tar -C dist -cf chupathingyce-macos-release.tar chupathingyce-macos-release
-
-      - uses: actions/upload-artifact@v4
-        if: env.BUILD_DEBUG == 'true'
+      - name: Player files
+        run: python3 tools/package_check.py $([ "$BUILD_DEBUG" = true ] && echo chupathingyce-macos-debug.tar) chupathingyce-macos-release.tar
+      - uses: ./.ci/.github/actions/upload
         with:
-          name: chupathingyce-macos-debug
-          path: chupathingyce-macos-debug.tar
-          retention-days: 3
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: chupathingyce-macos-release
-          path: chupathingyce-macos-release.tar
-          retention-days: 3
-
-      # (kept by ChupathingyCE's release, not a download: only its runs upload them)
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          name: symbols-macos-release
-          path: dist/chupathingyce-macos-release-symbols
-          if-no-files-found: ignore
-          retention-days: 3
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-1.outputs.cache-hit != 'true' }}
-        with:
-          path: build/downloads
-          key: ffmpeg-source-${{ hashFiles('tools/ffmpeg_build.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-2.outputs.cache-hit != 'true' }}
-        with:
-          path: build/macos/third_party
-          key: macos-sdl3-${{ hashFiles('tools/android_build.py', 'tools/macos_build.py', 'tools/ffmpeg_build.py') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' && steps.cache-3.outputs.cache-hit != 'true' }}
-        with:
-          path: build/bgfx
-          key: bgfx-source-${{ runner.os }}-${{ hashFiles('tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
-
-      - uses: actions/cache/save@v4
-        if: ${{ success() && env.CACHE_SAVE == 'true' }}
-        with:
-          path: .ccache
-          key: ccache-macos-${{ github.sha }}
-
-  ci-ok:
-    # The run in one check: green when every job that had to run passed. A
-    # platform job left out by the plan job counts as passed on a fast
-    # check, never on a full run; FreeBSD's may fail on a run started with
-    # workflow_dispatch, as its job allows (continue-on-error). Not required
-    # to merge: a release's run is checked job by job before anything ships
-    # (ChupathingyCE/command, tools/public_build.py).
-    needs: [gate, plan, info, linux, linux-tests, linux-big-endian, linux64, freebsd64, server, server-container,
-            server-windows, android64, windows, windows64, macos]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: Every job that had to run passed
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-          FULL: ${{ needs.plan.outputs.full }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          echo "full matrix: ${FULL:-unknown}"
-          jq -e --arg full "$FULL" --arg event "$EVENT" '
-            ["linux64", "freebsd64", "server", "server-container", "server-windows", "android64",
-             "windows", "windows64", "macos"] as $platforms
-            | to_entries | all(
-                .value.result == "success"
-                or (.key == "info" and $event != "workflow_dispatch" and .value.result == "skipped")
-                or ($full == "false" and .value.result == "skipped" and (.key | IN($platforms[])))
-                or (.key == "freebsd64" and $event == "workflow_dispatch" and .value.result == "failure"))' \
-            <<< "$NEEDS" > /dev/null
+          name: macos
+          debug-path: chupathingyce-macos-debug.tar
+          release-path: chupathingyce-macos-release.tar
 
   cache-prune:
-    # After a push to main, once its jobs have saved their caches: main's
-    # older generations of each cache (a key that ends in a commit or a
-    # file hash, ccache-linux-ubuntu-clang22-<commit> say) are deleted, and
-    # every cache a pull request left (refs/pull/...). main's newest of
-    # each is always kept, and any other cache (a release branch's, a key
-    # without a hash) is left alone, so the repository stays under its
-    # 10 GB and main's compile caches are not the ones evicted.
-    needs: [gate, linux, linux64, freebsd64, server, server-windows, android64, windows, windows64, macos]
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'ChupathingyCE/chupathingyce' }}
+    # After a run that saved main's caches (the nightly's, or one by hand on
+    # main's head): main's older generations of each cache (a
+    # key that ends in a commit or a file hash) are deleted, and every cache
+    # a pull request left. main's newest of each is always kept, so the
+    # repository stays under its 10 GB and main's are not the ones evicted.
+    needs: [linux, linux-tests, linux64, freebsd64, server, server-windows, android64, windows, windows64, macos]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.version == '' || contains(inputs.version, '-nightly.')) && (inputs.commit == '' || inputs.commit == github.sha) && github.repository == 'ChupathingyCE/chupathingyce' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -1,0 +1,145 @@
+name: iOS
+
+# The iOS port (port/ios), not shipped yet: the iPhone and iPad app (the
+# Vision Pro runs the iPad app) and the Apple TV's, built unsigned, so the
+# port doesn't rot. The game as a static library (port/ios/build.py: ninja
+# ios, ninja tvos) with its own SDL3, linked into the app that XcodeGen makes
+# of port/ios/app/project.yml. The .ipa is for a sideloading tool to sign
+# (port/ios/README.md).
+#
+# When it runs: a pull request that changes port/ios/, and any branch by
+# hand (gh workflow run ios.yml --ref <branch>). Never on main, a nightly, a
+# test build or a release, and it's not part of pr.yml's ci-ok or build.yml,
+# so a red run holds nothing up (docs/ci.md).
+#
+# SDL3 is the one tools/android_build.py pins, built each run: no cache, as
+# caches are main's and this never runs there. No ccache: the game's build
+# takes a few minutes.
+on:
+  pull_request:
+    paths:
+      - "port/ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ios
+            scheme: ChupathingyCE
+            sdk: iphoneos
+            destination: generic/platform=iOS
+            lib: lib
+            system: iOS
+          - platform: tvos
+            scheme: ChupathingyCE-tvOS
+            sdk: appletvos
+            destination: generic/platform=tvOS
+            lib: lib-tvos
+            system: tvOS
+    env:
+      IOS_MINIMUM: "16.4"
+    steps:
+      - name: Install the toolchain
+        timeout-minutes: 10
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+        run: brew install ninja xcodegen
+
+      - uses: actions/checkout@v4
+
+      # (SDL3's tag and commit, from where the Android build pins them)
+      - name: The SDL3 pin
+        run: |
+          python3 - >> "$GITHUB_ENV" <<'PIN'
+          import re
+          source = open("tools/android_build.py").read()
+          for name in ("SDL_TAG", "SDL_COMMIT"):
+              match = re.search("^" + name + ' = "([^"]+)"', source, re.M)
+              print(name + "=" + match.group(1))
+          PIN
+
+      # (without SDL's camera: the game has no use for one, and it needs a
+      # camera usage description)
+      - name: SDL3
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          mkdir -p build
+          git clone -q --depth 1 --branch "$SDL_TAG" https://github.com/libsdl-org/SDL.git build/SDL3
+          test "$(git -C build/SDL3 rev-parse HEAD)" = "$SDL_COMMIT"
+          cmake -S build/SDL3 -B "build/sdl3-$PLATFORM-build" -G Ninja \
+            -DCMAKE_SYSTEM_NAME="$SYSTEM" -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_MINIMUM" -DCMAKE_BUILD_TYPE=Release \
+            -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
+            -DSDL_CAMERA=OFF -DCMAKE_INSTALL_PREFIX="$PWD/build/sdl3-$PLATFORM"
+          ninja -C "build/sdl3-$PLATFORM-build" install
+          ls -l "build/sdl3-$PLATFORM/lib"
+
+      # (the runner's Android SDK left out: configure.py would set up the
+      # Android builds too)
+      - name: Game
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          env -u ANDROID_HOME -u ANDROID_SDK_ROOT -u ANDROID_NDK_HOME -u ANDROID_NDK_ROOT -u ANDROID_NDK_LATEST_HOME \
+            python3 configure.py --release --console-port port/ios "--$PLATFORM-sdl" "build/sdl3-$PLATFORM"
+          grep -q "^build $PLATFORM:" build.ninja
+          ninja "$PLATFORM"
+
+      # internet play's brokers, and the certificate authorities its HTTPS is
+      # checked against (curl's copy of Mozilla's, checked against the digest
+      # curl publishes beside it): port/ios/src/ios_main.c
+      - name: The app
+        working-directory: port/ios/app
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          SCHEME: ${{ matrix.scheme }}
+          SDK: ${{ matrix.sdk }}
+          DESTINATION: ${{ matrix.destination }}
+          LIB: ${{ matrix.lib }}
+        run: |
+          mkdir -p "$LIB"
+          cp "../../../build/$PLATFORM/libhalo.a" "../../../build/sdl3-$PLATFORM/lib/libSDL3.a" "$LIB/"
+          cp ../../assets/network/brokers.txt Resources/
+          curl -fsSL https://curl.se/ca/cacert.pem -o Resources/cacert.pem
+          curl -fsSL https://curl.se/ca/cacert.pem.sha256 | awk '{ print $1 "  Resources/cacert.pem" }' | shasum -a 256 -c -
+          xcodegen generate
+          xcodebuild -project ChupathingyCE.xcodeproj -scheme "$SCHEME" -configuration Release \
+            -sdk "$SDK" -destination "$DESTINATION" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > xcodebuild.log 2>&1 \
+            || { grep -E 'error:|\*\* BUILD' xcodebuild.log | tail -60
+                 grep -E -A30 'Undefined symbols|duplicate symbol' xcodebuild.log | head -120; exit 1; }
+          mkdir -p Payload
+          cp -R "build/Build/Products/Release-$SDK/ChupathingyCE.app" Payload/
+          zip -qry "../../../chupathingyce-$PLATFORM-release.ipa" Payload
+          ls -lh "../../../chupathingyce-$PLATFORM-release.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chupathingyce-${{ matrix.platform }}-release
+          path: chupathingyce-${{ matrix.platform }}-release.ipa
+          retention-days: 3
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: logs-${{ matrix.platform }}
+          path: port/ios/app/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 3

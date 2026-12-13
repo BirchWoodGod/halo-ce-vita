@@ -4,12 +4,76 @@ What changed in the ChupathingyCE Dedicated Server. The server is released
 with the game and has its version; the game's own changes are in its
 release notes.
 
+New entries go under Unreleased. When a release is made, they move under a
+heading for its version, newest first, and a release with nothing to list
+gets "No server changes listed." Each version with release notes in
+`docs/release-notes` has a heading.
+
 ## Unreleased
+
+- Lua scripts written for SAPP run on the server: put them in `sapp/lua`
+  and load them with `lua_load` (on the console, or in `sapp/init.txt`).
+  Nothing runs until you load one. See [docs/lua.md](docs/lua.md).
+- The server also reads the game's new folders, `assets_halo/maps`,
+  `assets_halo/ce`, `assets_halo/<pack>` and the rest, where a data folder
+  has them. It never moves a data folder's maps: `maps`, `maps_ce` and the
+  others stay where they are and still play, so a data folder shared with
+  older servers keeps working.
+
+## 0.9.2c
+
+- Custom Edition 1.0.10 players: the internet list shows the server with
+  its Rules, the scoreboard shows everyone's ping, other players move at
+  Custom Edition's rates, items no one took stay put, and a join between
+  games is held the way Custom Edition's own server holds it. The server
+  handles their disconnects and handshakes more carefully.
+- `bans.txt` and `cheaters.txt` keep addresses as a keyed hash, with the
+  key in `ban_addresses.key`. Lines with a plain address still work.
+- The control panel's second-factor secrets are sealed with a key in
+  `control_totp.key` (`HALO_DEDICATED_CONTROL_TOTP_KEY_FILE` can put it
+  elsewhere). Older files are sealed at the next start.
+- A linked site's roles hold for 72 hours at most without the site
+  answering, and bans sent through the link are limited to 10 at once,
+  then one a minute.
+- The start-up line says the control panel is on by default, and how to
+  turn it off.
+- OpenSauce multiplayer maps can be hosted (`opensauce_maps`, off by
+  default): maps in `maps_os` that ask for OpenSauce's memory upgrades
+  play online, for Chupathingy players whose copy of the map is the
+  server's. Anyone else is dropped with one line, "This map needs
+  Chupathingy".
+- Hits through walls are only logged now, not refused: the check also
+  refused some clear shots. Each one it would have refused is one line in
+  the log (shooter and target slot, shot or explosion, distance).
+  `HALO_NET_HIT_LINE_OF_SIGHT=true` refuses them again.
+- `bans.txt` takes name rules: a line with `name=<player name>` bans a
+  player who joins under that name (any case, with color codes or spaces
+  in it; the whole name only, so `name=ifty` never catches `nifty`). Their
+  machine is banned the way `sv_ban` does it, and its own line is added to
+  `bans.txt` under a comment naming the rule, so it stays out under any
+  name.
+
+## 0.9.2b
+
+- No server changes listed.
+
+## 0.9.2a
+
+- No server changes listed.
+
+## 0.9.2
 
 - `opence_welcome` (off by default): each OpenCE player gets one line in
   their chat once they join, that this is a Chupathingy server.
   `opence_welcome_text` sets the line, up to 63 characters. Chupathingy
   players never see it.
+
+## 0.9.1a
+
+- No server changes listed.
+
+## 0.9.1
+
 - A playlist entry whose map isn't installed on the server is skipped,
   and a playlist with no installed map at all isn't hosted (the console
   and the log say so) instead of the game ending at the switch.
@@ -33,6 +97,21 @@ release notes.
   lists you pick on My servers come back as `sv_banlist`'s S entries
   (`sv_ban_lists`, `sv_unban S<ref>` for an exception here).
   `sv_ban_account` bans a Delta account that isn't in the game.
+
+## 0.9.0d
+
+- No server changes listed.
+
+## 0.9.0c
+
+- No server changes listed.
+
+## 0.9.0b
+
+- No server changes listed.
+
+## 0.9.0a
+
 - The control panel is on by default, at `http://127.0.0.1:8080` (this
   machine only). New hosts get the one-time setup link on the console and in
   `control_setup_code.txt`; on Windows the server also opens it in the
@@ -45,6 +124,9 @@ release notes.
   map to the next, as on Custom Edition's own servers. The development
   switch `HALO_DEDICATED_CE_ACCEPT` is gone. See "Custom Edition join
   attempts" in server/docs/settings.md for what works and what doesn't yet.
+
+## 0.9.0
+
 - Host rules, off by default as on the Xbox: `allow_player_names`
   (`HALO_DEDICATED_ALLOW_PLAYER_NAMES`) lets Chupathingy players show names
   above heads, and `allow_follow_camera`
@@ -124,22 +206,6 @@ release notes.
   service that starts with Windows, restarts after a crash and runs as its
   own account, not SYSTEM; `--uninstall-service` takes it out. Both keep
   the server's saves in `saves` in the data folder, apart from the game's.
-- Map names as Halo PC takes them: commas, brackets, spaces and the rest a
-  Windows file name can have (`bigassv2,104@ce`, `[h3]_sandtrap@ce`), in
-  `sv_map`, `sv_maps` and playlists. A name with a space goes in double
-  quotes (`sv_map "skedar v2@ce" slayer`, and the same in a playlist file).
-  A playlist entry that cannot be played (a missing or damaged map, a
-  campaign level, an unknown game type, or a lobby that closed before its
-  game started) is skipped with the reason in the log, `sv_status` and the
-  panel, instead of being hosted again every 5 seconds or stopping the
-  server on the damaged disc error. When every entry is skipped, the server
-  waits 5 seconds, then twice as long each round, up to 5 minutes.
-- GameSpy status queries, off by default (`gamespy_listing`,
-  `HALO_DEDICATED_GAMESPY_*`): the server answers `\basic\` and QR2 status
-  queries on UDP 2302 and sends QR2 heartbeats to the masters Halo Custom
-  Edition 1.0.10 reports to, with Xbox maps named `xbox_<map>` (naming from
-  the Custom Edition community, via ugoboom). It reports its own version, so
-  Custom Edition 1.0.10's browser does not show it.
 - Halo Custom Edition 1.0.10 join attempts, off by default (`ce_joins`,
   `HALO_DEDICATED_CE_JOINS`, with `gamespy_listing` on): the GameSpy port
   answers a Custom Edition client's connection (its handshake, key
@@ -169,6 +235,33 @@ release notes.
   vehicles and seats, a welcome line in their chat (`ce_welcome`), and
   `sv_say`, `sv_kick` and `sv_ban` reaching them. Bans, the limit on
   players from one address and the betrayal and AFK limits apply to them.
+
+## 0.8.1d
+
+- No server changes listed.
+
+## 0.8.1c
+
+- No server changes listed.
+
+## 0.8.1b
+
+- Map names as Halo PC takes them: commas, brackets, spaces and the rest a
+  Windows file name can have (`bigassv2,104@ce`, `[h3]_sandtrap@ce`), in
+  `sv_map`, `sv_maps` and playlists. A name with a space goes in double
+  quotes (`sv_map "skedar v2@ce" slayer`, and the same in a playlist file).
+  A playlist entry that cannot be played (a missing or damaged map, a
+  campaign level, an unknown game type, or a lobby that closed before its
+  game started) is skipped with the reason in the log, `sv_status` and the
+  panel, instead of being hosted again every 5 seconds or stopping the
+  server on the damaged disc error. When every entry is skipped, the server
+  waits 5 seconds, then twice as long each round, up to 5 minutes.
+- GameSpy status queries, off by default (`gamespy_listing`,
+  `HALO_DEDICATED_GAMESPY_*`): the server answers `\basic\` and QR2 status
+  queries on UDP 2302 and sends QR2 heartbeats to the masters Halo Custom
+  Edition 1.0.10 reports to, with Xbox maps named `xbox_<map>` (naming from
+  the Custom Edition community, via ugoboom). It reports its own version, so
+  Custom Edition 1.0.10's browser does not show it.
 - Control panel hardening: `sv_welcome` needs the settings permission (an
   admin's) and is in the audit file; a command missing from the permission
   table is the console's alone. Wrong logins lock an account only for the
@@ -181,9 +274,27 @@ release notes.
   8 at most from one address. The log hides IPv4-mapped IPv6 addresses;
   `sv_link_status`'s JSON is escaped; `HALO_DEDICATED_LINK_URL`'s plain-HTTP
   exception is this machine's exact address only.
+
+## 0.8.0h
+
+- No server changes listed.
+
+## 0.8.0g
+
+- No server changes listed.
+
+## 0.8.0f
+
+- No server changes listed.
+
+## 0.8.0e
+
 - Bomb and Grifball game types for playlists (`bomb`, `grifball`,
   `grifball_open_pitch`, `bomb.*` fields), played only with Chupathingy
   clients; standard game types are unchanged.
+
+## 0.8.0d
+
 - Xbox map packs: each pack's maps in its own `maps_<pack>` folder of the
   data folder (Halo CE+'s in `maps_cex`), named `<name>@<pack>` in
   playlists, `sv_map` and `sv_maps` (`wizard@cex`); `/v1/maps` adds
@@ -191,6 +302,21 @@ release notes.
   pack's map ("Gothra", Halo CE+) for players without it. Deploy: a CE+
   server needs the pack's `maps` folder copied to `data/maps_cex` and a
   playlist naming `@cex` maps; nothing changes for the other servers.
+
+## 0.8.0c
+
+- No server changes listed.
+
+## 0.8.0b
+
+- No server changes listed.
+
+## 0.8.0a
+
+- No server changes listed.
+
+## 0.8.0
+
 - Network versions 30, 31 and 32. Announces 32 and joins as a client hosts
   of 11 through 33. Redeploy: a legacy table can't follow this one (wire
   `chupa-32a`).
@@ -199,6 +325,14 @@ release notes.
   server; clients are told when they join and when it changes.
 - Riders of an elevator are carried by its movement of the same tick, and a
   second game on one computer can play (a client takes any free port).
+
+## 0.7.5d
+
+- No server changes listed.
+
+## 0.7.5c
+
+- No server changes listed.
 
 ## 0.7.5b
 

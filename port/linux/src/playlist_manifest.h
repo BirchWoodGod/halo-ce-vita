@@ -9,14 +9,16 @@ copy). playlist_manifest.c checks its signature (Delta's keys, delta_key.h,
 over PLAYLIST_MANIFEST_CONTEXT and the document) and reads it strictly;
 playlist_download.c fetches it and installs what it names.
 
-No file, network or game dependency (Monocypher's Ed25519 alone): the tests
-build it by itself (tools/test_playlist_maps.py). Plain types only.
+No file, network or game dependency (Monocypher's Ed25519 alone). Plain
+types only.
 */
 
 #ifndef PLAYLIST_MANIFEST_H
 #define PLAYLIST_MANIFEST_H
 
 #include <stddef.h>
+
+#include "../game/content_sha256.h"
 
 /* what is signed: this, then the document's exact bytes */
 #define PLAYLIST_MANIFEST_CONTEXT "chupathingy-playlist-maps 1\n"
@@ -108,10 +110,7 @@ int playlist_manifest_path_valid(const char *text);
 /* SHA-256 in pieces, for files too large to hold */
 struct playlist_sha256
 {
-	unsigned int state[8];
-	unsigned long long length;
-	unsigned char block[64];
-	unsigned int used;
+	struct content_sha256 content;
 };
 
 void playlist_sha256_begin(struct playlist_sha256 *context);

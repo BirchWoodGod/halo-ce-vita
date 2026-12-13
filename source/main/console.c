@@ -63,6 +63,11 @@ symbols in this file:
 #include "interface/terminal.h"
 #include "math/real_math.h"
 #include "lua_scripting.h"
+#include "script_rcon.h"
+#include "spv3_mode.h" /* port: SPV3's initc.txt (port/linux/game/spv3_mode.c) */
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+#include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
+#endif
 #ifdef HALO_GAME_BROWSER
 /* port: connect (port/linux/game/direct_join.c) */
 void direct_join_console(char const *arguments);
@@ -263,8 +268,7 @@ private/console_history.txt, oldest first (read when the console first
 opens, written after each command) */
 #define CONSOLE_PERSISTENT_HISTORY
 /* port/linux/src/platform.h's, and port_folders.h's _port_folder_private
-(the save root's private/; port/linux/tests/port_folders_test.c checks the
-number) */
+(the save root's private/) */
 const char *platform_folder(int folder);
 #define CONSOLE_HISTORY_FOLDER 3
 /* port/linux/src/xbox_files.c's: a host path opened as it is (this unit's
@@ -549,6 +553,13 @@ static boolean console_process_command(
 		}
 	}
 #endif
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+	/* port: ce_connect <address>[:port] and ce_disconnect, a Halo Custom
+	Edition 1.0.10 server's game (port/linux/game/ce_session.c): only with
+	network.ce_servers on */
+	if (ce_session_command(command))
+		return TRUE;
+#endif
 	newest_previous_command_index = (console_globals.newest_previous_command_index + 1) % MAXIMUM_NUMBER_OF_PREVIOUS_COMMANDS;
 
 	console_globals.newest_previous_command_index = newest_previous_command_index;
@@ -571,6 +582,22 @@ static boolean console_process_command(
 	(port/linux/game/lua_scripting.c, its "command" callback) */
 	if (!lua_scripting_command(command))
 		return TRUE;
+#ifdef HALO_LUA
+	/* port: rcon <password> <command>, Halo PC's: to the host's scripts
+	(port/linux/game/script_rcon.c), as a Custom Edition server's take it */
+	{
+		char const *trimmed = command;
+
+		while (*trimmed == ' ' || *trimmed == '(')
+			trimmed++;
+		if (!strncmp(trimmed, "rcon", 4) && (trimmed[4] == ' ' || trimmed[4] == '\t' || !trimmed[4]))
+		{
+			if (!script_rcon_send(trimmed + 4))
+				terminal_printf(NULL, "rcon: usage rcon <password> <command>, in a game whose host takes it");
+			return TRUE;
+		}
+	}
+#endif
 #ifdef CONSOLE_SHELL
 	/* port: the drop-down console's shell: its own commands, then the line
 	made the scripts' expression (console_shell.h) */
@@ -809,27 +836,64 @@ static short console_later_count;
 static long console_later_frames;
 #endif
 
-void console_startup(
-	void)
+/* port: one line of init.txt, without its end, which is "\r\n", '\n' or a
+lone '\r' (a classic Mac file's: fgets split only at '\n', so such a file
+was one line and only its first command ran); FALSE at the file's end. A
+line too long for the buffer is read to its end and *too_long set, rather
+than split into two commands */
+static boolean console_read_init_line(
+	FILE *file,
+	char *buffer,
+	short size,
+	boolean *too_long)
+{
+	int character = fgetc(file);
+	short length = 0;
+
+	if (character == EOF)
+		return FALSE;
+
+	*too_long = FALSE;
+	while (character != EOF && character != '\n' && character != '\r')
+	{
+		if (length < size - 1)
+			buffer[length++] = (char)character;
+		else
+			*too_long = TRUE;
+		character = fgetc(file);
+	}
+	if (character == '\r')
+	{
+		character = fgetc(file);
+		if (character != '\n' && character != EOF)
+			ungetc(character, file);
+	}
+	buffer[length] = '\0';
+
+	return TRUE;
+}
+
+/* port: a file of console commands, one a line, run as init.txt's are
+(console_startup; SPV3's initc.txt, spv3_mode.c). No file, nothing run */
+void console_execute_initial_commands(
+	char const *path)
 {
 	char buffer[200];
-	FILE *file;
+	FILE *file = fopen(path, "r");
 	short newest_previous_command_index;
-
-	if (!game_in_editor())
-	{
-		file = fopen("d:\\init.txt", "r");
-	}
-	else
-	{
-		file = fopen("editor_d:\\init.txt", "r");
-	}
 
 	if (file)
 	{
-		while (fgets(buffer, NUMBEROF(buffer)-1, file))
+		boolean too_long;
+
+		while (console_read_init_line(file, buffer, NUMBEROF(buffer), &too_long))
 		{
-			strtok(buffer, "\r\n\t");
+			if (too_long)
+			{
+				error(_error_log, "init: line too long, ignored: %.40s...", buffer);
+				continue;
+			}
+			strtok(buffer, "\t");
 #ifndef CONSOLE_PERSISTENT_HISTORY
 			/* (port: on the desktop, where the history is the player's own
 			commands kept across restarts, init.txt's lines stay out of it) */
@@ -857,6 +921,12 @@ void console_startup(
 				continue;
 			}
 #endif
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+			/* port: ce_connect in init.txt too (ce_session.c), for a test
+			run that joins a Custom Edition server unattended */
+			if (ce_session_command(buffer))
+				continue;
+#endif
 			if (hs_compile_and_evaluate(buffer))
 			{
 				error(_error_log, "init: %s", buffer);
@@ -865,6 +935,19 @@ void console_startup(
 
 		fclose(file);
 	}
+
+	return;
+}
+
+void console_startup(
+	void)
+{
+	console_execute_initial_commands(!game_in_editor() ? "d:\\init.txt" : "editor_d:\\init.txt");
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE)
+	/* port: in SPV3 mode, SPV3's initc.txt after it, with its launcher's
+	resume (spv3_mode.c) */
+	spv3_mode_run_initc();
+#endif
 
 	return;
 }

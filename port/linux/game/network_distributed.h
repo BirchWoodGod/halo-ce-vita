@@ -123,9 +123,9 @@ enum
 	a client when it has loaded and once each game: 12 bytes, the header and
 	a 16-bit value (0 stock to 6, 6 each machine's own look from version
 	38) and 16 bits of 0, network_rules.c. 91 as in OpenCE's network version
-	36; a client takes and keeps it, and draws stock, the one this build has
-	(network_shield_effects). A host announcing 36 or later sends it: stock,
-	or from 38 each machine's own (6) */
+	36; a client takes and keeps it, and draws stock, the one this build
+	has. A host announcing 36 or later sends it: stock, or from 38 each
+	machine's own (6) */
 	_distributed_message_shield_effects = 91,
 
 	NUMBER_OF_DISTRIBUTED_MESSAGES
@@ -248,6 +248,9 @@ short distributed_client_machines(long *machine_indices, short maximum);
 /* (the host) how long a message takes that client and its answer back, in
 ticks (and its jitter), as its players' input messages tell */
 real distributed_machine_round_trip_ticks(long machine_index);
+/* (the host) that client's round trip, in ticks, smoothed, and its jitter
+apart (the default's, and half of it, before it is measured) */
+void distributed_machine_round_trip(long machine_index, real *average, real *deviation);
 /* (a client) the host's latest tick it has had a message of, NONE for none */
 long distributed_latest_host_time(void);
 /* (a client) how long the host takes to have this machine's players and
@@ -282,7 +285,6 @@ boolean distributed_axes_make_valid(real_vector3d *forward, real_vector3d *up);
 /* the vectors in 16 bits a part (struct distributed_vector) */
 void distributed_vector_pack(real_vector3d const *vector, real scale, struct distributed_vector *result);
 void distributed_vector_unpack(struct distributed_vector const *vector, real scale, real_vector3d *result);
-void distributed_unit_vector_unpack(struct distributed_vector const *vector, real_vector3d *result);
 #define DISTRIBUTED_UNIT_SCALE 32767.0f
 #define DISTRIBUTED_VELOCITY_SCALE 1024.0f
 #define DISTRIBUTED_ANGULAR_VELOCITY_SCALE 4096.0f
@@ -304,9 +306,6 @@ later one: a client by its host's advertised version (one not known plays
 by the older rules), a host by the number it announces
 (delta_legacy_announce) */
 boolean network_rules_of_version(unsigned int version);
-/* a client: the host's shield effects (0 stock to 6, message 91), stock
-until it says; this build draws stock whatever they are */
-short network_shield_effects(void);
 
 /* ---------- prototypes/NETWORK_ACTORS.C */
 
@@ -384,14 +383,22 @@ void network_objects_apply_vehicle_predictions(void);
 word network_objects_entry_size(byte type);
 /* whether this client has the host's object at this index */
 boolean network_objects_client_has(long object_index);
-/* moves the object where the host has it, drawn gliding from where it was */
-void network_objects_correct(long object_index, real_point3d const *position, real_vector3d const *forward,
-	real_vector3d const *up, real_vector3d const *velocity, real_vector3d const *angular_velocity);
 /* ... or, within blend_distance of it, half of the way there (drawn as it
 moves); TRUE when it was put there */
 boolean network_objects_reconcile(long object_index, real_point3d const *position, real_vector3d const *forward,
 	real_vector3d const *up, real_vector3d const *velocity, real_vector3d const *angular_velocity,
 	real blend_distance);
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+/* a Custom Edition server's objects (port/linux/game/ce_objects.c): one
+made as the host's (NONE: it couldn't be), one deleted on its word, and each
+tick the others of the server's kinds removed */
+struct object_placement_data;
+long network_objects_foreign_new(struct object_placement_data *placement);
+void network_objects_foreign_delete(long object_index);
+void network_objects_foreign_tick(void);
+/* the unit's weapon slot holds this weapon (NONE: none), as the server says */
+void network_objects_foreign_set_weapon(long unit_index, short weapon_slot, long weapon_index);
+#endif
 /* a unit in the vehicle's seat as the host has it (NONE: in none) */
 void network_objects_set_seat(long unit_index, long vehicle_index, short seat_index);
 /* (the host) the ticks between sends to a machine of a unit at position, by
@@ -464,7 +471,16 @@ byte *distributed_wire_put(byte *cursor, void const *data, short size, short par
 boolean distributed_wire_take(byte const **cursor, byte const *end, void *data, short size, short part);
 #endif
 
-#if defined(HALO_BIG_ENDIAN) || defined(HALO_NETWORK_WIRE_CAPTURE)
+/* the wire's samples are in a little-endian build made to capture them
+(HALO_NETWORK_WIRE_CAPTURE) and in a big-endian one with its developer tools
+(HALO_CONSOLE_DEBUG_TOOLS, configure.py --console-debug-tools), whose
+network_wire_self_test compares them; a big-endian build without them has
+the self-test alone, which says so */
+#if defined(HALO_NETWORK_WIRE_CAPTURE) || (defined(HALO_BIG_ENDIAN) && defined(HALO_CONSOLE_DEBUG_TOOLS))
+#define HALO_NETWORK_WIRE_SAMPLES
+#endif
+
+#ifdef HALO_NETWORK_WIRE_SAMPLES
 /* ---------- the wire's samples (network_distributed.c's
 network_wire_self_test)
 

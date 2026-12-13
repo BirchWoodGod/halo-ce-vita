@@ -94,8 +94,35 @@ def test_steam_content(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_steam_content_keyring_child(tmp_path):
+    """the desktop keyring (libsecret) called in a child process: a stand-in
+    library that stores and looks up, then one that aborts like glib does on
+    some desktops (#2469): the test process keeps running and reads it as
+    not in the store"""
+    import pytest
+
+    cc = compiler()
+    if not cc or not sys.platform.startswith(("linux", "freebsd")):
+        pytest.skip("the keyring path is Linux and BSD only")
+    library_dir = tmp_path / "libs"
+    library_dir.mkdir()
+    fake = TESTS / "steam_content" / "fake_libsecret.c"
+    for name in ("libsecret-1.so.0", "libglib-2.0.so.0"):
+        result = subprocess.run([cc, "-shared", "-fPIC", "-O1", "-Wall", "-Werror", str(fake), "-o",
+                                 str(library_dir / name)], capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+    binary = tmp_path / "steam_content_test"
+    build(cc, [TESTS / "steam_content_test.c"], binary, tmp_path / "objects", [])
+    for mode, abort_now, expected in (("works", "0", "fake keyring: works"),
+                                      ("aborts", "1", "fake keyring: aborts, still running")):
+        env = dict(os.environ, STEAM_CONTENT_TEST_FAKE_SECRET=mode, FAKE_SECRET_ABORT=abort_now,
+                   FAKE_SECRET_FILE=str(tmp_path / "stored"), LD_LIBRARY_PATH=str(library_dir))
+        result = subprocess.run([str(binary)], capture_output=True, text=True, cwd=TESTS, timeout=120, env=env)
+        assert result.returncode == 0 and expected in result.stdout, result.stdout + result.stderr
+
+
 def test_steam_content_fuzz(tmp_path):
-    """the fuzz target, from seeds of the fixtures, for a short while"""
+    """the fuzz target on seeds of the fixtures (and fuzzing from them, with HALO_FUZZ_SECONDS)"""
     cc = fuzz_support.libfuzzer_compiler()
     if not cc:
         fuzz_support.skip("no clang with libFuzzer")
@@ -110,14 +137,14 @@ def test_steam_content_fuzz(tmp_path):
     for name, size in (("chunk_lzma.bin", 6000), ("chunk_zstd.bin", 3000)):
         (seeds / name).write_bytes(b"\x03" + bytes([size & 255, size >> 8]) + (fixtures / name).read_bytes())
     (seeds / "proto").write_bytes(b"\x00\x0a\x04\x08\x96\x01\x10\x05")
-    result = fuzz_support.run_fuzzer(binary, tmp_path, int(os.environ.get("HALO_FUZZ_SECONDS", "20")), seeds=[seeds],
+    result = fuzz_support.run_fuzzer(binary, tmp_path, fuzz_support.fuzz_seconds(), seeds=[seeds],
                                      max_len=65536)
     assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-4000:]
 
 
 def test_steam_net_fuzz(tmp_path):
     """the HTTP and WebSocket readers under libFuzzer, fed over a local
-    socket pair, for a short while"""
+    socket pair, on its seeds (and fuzzing from them, with HALO_FUZZ_SECONDS)"""
     cc = fuzz_support.libfuzzer_compiler()
     if not cc or os.name == "nt":
         fuzz_support.skip("no clang with libFuzzer")
@@ -132,7 +159,7 @@ def test_steam_net_fuzz(tmp_path):
     (seeds / "frames").write_bytes(b"\x02\x82\x05hello\x82\x7e\x00\x04abcd\x88\x00")
     (seeds / "upgrade").write_bytes(b"\x01HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
                                     b"Connection: Upgrade\r\nSec-WebSocket-Accept: x\r\n\r\n\x82\x01a")
-    result = fuzz_support.run_fuzzer(binary, tmp_path, int(os.environ.get("HALO_FUZZ_SECONDS", "20")), seeds=[seeds],
+    result = fuzz_support.run_fuzzer(binary, tmp_path, fuzz_support.fuzz_seconds(), seeds=[seeds],
                                      max_len=8192)
     assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-4000:]
 

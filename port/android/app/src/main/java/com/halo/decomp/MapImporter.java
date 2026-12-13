@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
+import android.view.WindowManager;
 import android.widget.TextView;
 
 import java.io.BufferedInputStream;
@@ -24,19 +25,32 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Imports Halo PC maps the player picks with the system's file picker (no
- * storage permission): .map files, or .zip archives of them. On recent
- * Android versions file managers cannot open the app's folder, so this is
- * how maps get in without a computer.
+ * Imports maps the player picks with the system's file picker (no storage
+ * permission): .map files, or .zip archives of them. On recent Android
+ * versions file managers cannot open the app's folder, so this is how maps
+ * get in without a computer.
  *
- * Each map goes in its family's folder beside maps/ (map_families.c), by its
- * header: a Custom Edition map (cache version 609) in maps_ce; a Halo PC
- * 1.0 map (version 7) in maps_md if it is named as HaloMD's are
- * (<name>_<number>.map), else in maps_pc. Custom Edition's resource maps
- * (bitmaps.map, sounds.map, loc.map) go in maps_ce. Xbox maps (version 5)
- * are left out: they come from the disc image. A map replaces a file of the
+ * Each map goes in its family's folder in assets_halo (map_families.c,
+ * game_assets.h), by its header: a Custom Edition map (cache version 609) in
+ * assets_halo/ce; a Halo PC 1.0 map (version 7) in assets_halo/md if it is
+ * named as HaloMD's are (<name>_<number>.map), else in assets_halo/pc. Custom
+ * Edition's resource maps (bitmaps.map, sounds.map, loc.map) go in
+ * assets_halo/ce. An OpenSauce map (a .yelo file, or a Custom Edition map
+ * with OpenSauce's header at 0x70) goes in assets_halo/os, in the 64-bit
+ * build that plays them. An Xbox map (version 5) goes in assets_halo/maps,
+ * as the disc image's do (LauncherActivity: a maps folder copied from a
+ * console or a computer, picked as files or as a .zip). A map replaces a file of the
  * same name in its folder; it is written under another name first and
  * renamed once whole, so the game never reads a half-copied map.
+ *
+ * Two more kinds go through the same picker. SPV3's release zip
+ * (SPV3.3.0.zip) is installed by the game's own installer (Spv3Installer),
+ * read where it is. Chimera's Lua scripts (.lua files, or .zip archives
+ * with them) go where the game looks for them, as Chimera lays them out:
+ * chimera/lua/scripts/global, or chimera/lua/scripts/map for a zip's
+ * scripts under a map folder, and chimera/lua/modules for a zip's modules
+ * (port/linux/game/lua_scripting.c). A map's own script needs nothing:
+ * it is in the map.
  */
 final class MapImporter {
     static final int REQUEST_CODE = 403;
@@ -45,6 +59,11 @@ final class MapImporter {
     private static final int XBOX_VERSION = 5;
     private static final int HALO_PC_VERSION = 7;
     private static final int CUSTOM_EDITION_VERSION = 609;
+    /** OpenSauce's header in the cache header's padding: its signature, 'yelo' */
+    private static final int OPENSAUCE_HEADER = 0x70;
+    private static final int OPENSAUCE_SIGNATURE = 0x79656C6F;
+    /** what is read of a map's header to place it */
+    private static final int HEADER_SIZE = 0x80;
     /** a map file, at most (the largest community maps are a few hundred MB) */
     private static final long MAXIMUM_MAP_SIZE = 2048L << 20;
 
@@ -62,7 +81,7 @@ final class MapImporter {
             activity.startActivityForResult(intent, REQUEST_CODE);
             return true;
         } catch (android.content.ActivityNotFoundException e) {
-            new AlertDialog.Builder(activity).setTitle("Import maps")
+            new AlertDialog.Builder(activity).setTitle("Import")
                 .setMessage("No document picker is available.").setPositiveButton("OK", null).show();
             return false;
         }
@@ -96,9 +115,11 @@ final class MapImporter {
         int padding = (int) (24 * activity.getResources().getDisplayMetrics().density);
         text.setPadding(padding, padding / 2, padding, 0);
         text.setText("Starting...");
-        AlertDialog progress = new AlertDialog.Builder(activity).setTitle("Importing maps")
+        AlertDialog progress = new AlertDialog.Builder(activity).setTitle("Importing")
             .setView(text).setCancelable(false).show();
         Handler handler = new Handler(Looper.getMainLooper());
+        // (an SPV3 install takes minutes: the screen stays on through it)
+        activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         new Thread(() -> {
             Report report = new Report();
@@ -108,8 +129,10 @@ final class MapImporter {
             handler.post(() -> {
                 if (activity.isFinishing() || activity.isDestroyed())
                     return;
+                if (!(activity instanceof HaloActivity))
+                    activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 progress.dismiss();
-                new AlertDialog.Builder(activity).setTitle("Import maps").setMessage(report.summary())
+                new AlertDialog.Builder(activity).setTitle("Import").setMessage(report.summary())
                     .setPositiveButton("OK", null)
                     .setOnDismissListener(d -> { if (done != null) done.run(); }).show();
             });
@@ -123,19 +146,27 @@ final class MapImporter {
     /** what an import did, for the player */
     private static final class Report {
         final List<String> imported = new ArrayList<>();
+        final List<String> scripts = new ArrayList<>();
         final List<String> skipped = new ArrayList<>();
+        String spv3;
 
         String summary() {
             StringBuilder text = new StringBuilder();
-            if (imported.isEmpty())
-                text.append("No maps were imported.");
-            else
+            if (spv3 != null)
+                text.append(spv3).append("\n\n");
+            if (!scripts.isEmpty())
+                text.append("Imported ").append(scripts.size()).append(scripts.size() == 1 ? " script:\n" : " scripts:\n")
+                    .append(String.join("\n", scripts)).append("\n\nThey run the next time the game starts.\n\n");
+            if (imported.isEmpty()) {
+                if (spv3 == null && scripts.isEmpty())
+                    text.append("No maps were imported.");
+            } else
                 text.append("Imported ").append(imported.size()).append(imported.size() == 1 ? " map:\n" : " maps:\n")
                     .append(String.join("\n", imported))
                     .append("\n\nThey are listed in the multiplayer map list the next time it opens.");
             if (!skipped.isEmpty())
                 text.append("\n\nLeft out:\n").append(String.join("\n", skipped));
-            return text.toString();
+            return text.toString().trim();
         }
     }
 
@@ -163,6 +194,17 @@ final class MapImporter {
 
     private static void importDocument(Activity activity, Uri uri, File dataRoot, Report report, Status status) {
         String name = baseName(displayName(activity, uri));
+        if (endsWith(name, ".zip") && Spv3Installer.isRelease(activity, uri)) {
+            status.show("Installing SPV3 from " + name);
+            String error = Spv3Installer.install(activity, uri, dataRoot, (file, done, total) ->
+                status.show("Installing SPV3: " + file + (total > 0 ? " (" + (done >> 20) + " of " + (total >> 20)
+                    + " MB)" : "")));
+            if (error == null)
+                report.spv3 = "SPV3 is installed. Start the game again and choose SPV3.";
+            else
+                report.skipped.add(name + ": " + error);
+            return;
+        }
         try (InputStream input = activity.getContentResolver().openInputStream(uri)) {
             if (input == null)
                 throw new IOException("it could not be opened");
@@ -171,7 +213,16 @@ final class MapImporter {
                 try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(input))) {
                     for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
                         String entryName = baseName(entry.getName());
-                        if (entry.isDirectory() || !endsWith(entryName, ".map"))
+                        if (!entry.isDirectory() && endsWith(entryName, ".lua")) {
+                            found++;
+                            try {
+                                importScript(zip, entry.getName(), dataRoot, report);
+                            } catch (IOException e) {
+                                report.skipped.add(name + ": " + entryName + ": " + e.getMessage());
+                            }
+                            continue;
+                        }
+                        if (entry.isDirectory() || !(endsWith(entryName, ".map") || endsWith(entryName, ".yelo")))
                             continue;
                         found++;
                         try {
@@ -182,15 +233,91 @@ final class MapImporter {
                     }
                 }
                 if (found == 0)
-                    report.skipped.add(name + ": no .map files in it");
-            } else if (endsWith(name, ".map")) {
+                    report.skipped.add(name + ": no .map or .lua files in it");
+            } else if (endsWith(name, ".map") || endsWith(name, ".yelo")) {
                 importMap(input, name, dataRoot, report, status, "");
+            } else if (endsWith(name, ".lua")) {
+                importScript(input, name, dataRoot, report);
             } else {
-                report.skipped.add(name + ": not a .map or .zip file");
+                report.skipped.add(name + ": not a .map, .lua or .zip file");
             }
         } catch (IOException | RuntimeException e) {
             report.skipped.add(name + ": " + e.getMessage());
         }
+    }
+
+    /** the most a script, or a module, may be (the game reads 4 MB at most) */
+    private static final long MAXIMUM_SCRIPT_SIZE = 4L << 20;
+
+    /**
+     * the folder under the data folder a script goes in, by its path in a
+     * zip (or its name alone): a module under modules/ keeps its folders
+     * after it; a script under a map/ folder is a map's; any other is
+     * global. Null for a path that would leave the folder.
+     */
+    static String scriptTarget(String path) {
+        String[] parts = path.replace('\\', '/').split("/");
+        List<String> kept = new ArrayList<>();
+        for (String part : parts) {
+            if (part.isEmpty() || part.equals("."))
+                continue;
+            if (part.equals("..") || part.contains(":"))
+                return null;
+            kept.add(part);
+        }
+        if (kept.isEmpty())
+            return null;
+        String leaf = kept.get(kept.size() - 1);
+        for (int index = kept.size() - 2; index >= 0; index--) {
+            String folder = kept.get(index).toLowerCase(Locale.ROOT);
+            if (folder.equals("modules")) {
+                List<String> rest = kept.subList(index + 1, kept.size());
+                if (rest.size() > 8)
+                    return null;
+                return "chimera/lua/modules/" + String.join("/", rest);
+            }
+            if (folder.equals("map"))
+                return "chimera/lua/scripts/map/" + leaf;
+            if (folder.equals("global"))
+                break;
+        }
+        return "chimera/lua/scripts/global/" + leaf;
+    }
+
+    private static void importScript(InputStream input, String path, File dataRoot, Report report)
+            throws IOException {
+        String target = scriptTarget(path);
+        if (target == null) {
+            report.skipped.add(baseName(path) + ": not a script's place");
+            return;
+        }
+        File file = new File(dataRoot, target);
+        File directory = file.getParentFile();
+        if (directory == null || (!directory.isDirectory() && !directory.mkdirs()))
+            throw new IOException("could not make " + target);
+        File partial = new File(directory, file.getName() + ".part");
+        long written = 0;
+        try (OutputStream output = new FileOutputStream(partial)) {
+            byte[] buffer = new byte[1 << 16];
+            for (int size; (size = input.read(buffer)) > 0; ) {
+                output.write(buffer, 0, size);
+                written += size;
+                if (written > MAXIMUM_SCRIPT_SIZE)
+                    throw new IOException("larger than a script may be");
+            }
+        } catch (IOException e) {
+            partial.delete();
+            throw e;
+        }
+        if (file.exists() && !file.delete()) {
+            partial.delete();
+            throw new IOException("could not replace " + target);
+        }
+        if (!partial.renameTo(file)) {
+            partial.delete();
+            throw new IOException("could not write " + target);
+        }
+        report.scripts.add(target);
     }
 
     private static int littleEndian(byte[] bytes, int offset) {
@@ -209,27 +336,34 @@ final class MapImporter {
     private static String folderFor(String name, byte[] header, int headerSize) {
         String lower = name.toLowerCase(Locale.ROOT);
         if (lower.equals("bitmaps.map") || lower.equals("sounds.map") || lower.equals("loc.map"))
-            return "maps_ce";
+            return "assets_halo/ce";
         if (headerSize < 8 || littleEndian(header, 0) != CACHE_SIGNATURE)
             return null;
         int version = littleEndian(header, 4);
+        boolean openSauce = lower.endsWith(".yelo") || (headerSize >= OPENSAUCE_HEADER + 4
+            && littleEndian(header, OPENSAUCE_HEADER) == OPENSAUCE_SIGNATURE);
+        // (a mod's own menus need its own folder, with its maps: not here)
+        if (version == CUSTOM_EDITION_VERSION && openSauce)
+            return Updater.native64() && !lower.equals("ui.yelo") ? "assets_halo/os" : null;
         if (version == CUSTOM_EDITION_VERSION)
-            return "maps_ce";
+            return "assets_halo/ce";
         if (version == HALO_PC_VERSION)
-            return lower.matches(".*_[0-9]+\\.map") ? "maps_md" : "maps_pc";
+            return lower.matches(".*_[0-9]+\\.map") ? "assets_halo/md" : "assets_halo/pc";
+        if (version == XBOX_VERSION)
+            return "assets_halo/maps";
         return null;
     }
 
     private static void importMap(InputStream input, String name, File dataRoot, Report report, Status status,
             String from) throws IOException {
-        byte[] header = new byte[8];
+        byte[] header = new byte[HEADER_SIZE];
         int headerSize = readFully(input, header);
         String folder = folderFor(name, header, headerSize);
         if (folder == null) {
-            boolean xbox = headerSize >= 8 && littleEndian(header, 0) == CACHE_SIGNATURE
-                && littleEndian(header, 4) == XBOX_VERSION;
-            report.skipped.add(from + name + (xbox ? ": an Xbox map (those come from the disc image)"
-                : ": not a Halo PC map"));
+            boolean yelo = endsWith(name, ".yelo") || (headerSize >= OPENSAUCE_HEADER + 4
+                && littleEndian(header, OPENSAUCE_HEADER) == OPENSAUCE_SIGNATURE);
+            report.skipped.add(from + name + (yelo ? ": an OpenSauce map this app can't play (or a mod's menus)"
+                : ": not a Halo map"));
             return;
         }
 

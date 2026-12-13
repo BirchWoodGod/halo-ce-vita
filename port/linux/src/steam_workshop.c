@@ -14,6 +14,7 @@ The subscribed Steam Workshop items' Halo CE maps, found in place (steam_worksho
 #include "mcc_json.h" /* port: our own JSON lookups, json_reader.h */
 #include "port_config.h"
 #include "posix.h"
+#include "../game/game_assets.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,7 +47,7 @@ listed; the game's own library's (what its Workshop got) always are, with
 WORKSHOP_OWN_ITEMS_ALWAYS_LISTED (workshop_decisions.h) */
 static int steam_folders_enabled(void)
 {
-#if defined(HALO_ANDROID) || defined(HALO_WEB)
+#if defined(HALO_ANDROID)
 	return 0;
 #else
 	return config_boolean("game.workshop_maps");
@@ -56,7 +57,7 @@ static int steam_folders_enabled(void)
 /* (1: Steam's folders too; 2: the game's own library alone; 0: none) */
 static int discovery_enabled(void)
 {
-#if defined(HALO_ANDROID) || defined(HALO_WEB)
+#if defined(HALO_ANDROID)
 	return 0;
 #else
 	return steam_folders_enabled() ? 1 : WORKSHOP_OWN_ITEMS_ALWAYS_LISTED ? 2 : 0;
@@ -780,39 +781,6 @@ int steam_workshop_scan(void)
 	return catalog.count;
 }
 
-/* the maps folders of the Workshop items found (steam_workshop_scan's,
-scanned now if not yet), each once, with its item's id: their count, at
-most maximum; 0 when game.workshop_maps is off. For the map lists and their
-folder watcher: these are the folders to watch */
-int steam_workshop_map_folders(char (*folders)[STEAM_WORKSHOP_PATH_SIZE],
-	char (*item_ids)[STEAM_WORKSHOP_ID_SIZE], int maximum)
-{
-	int index, count = 0, other;
-
-	if (!catalog.scanned)
-		steam_workshop_scan();
-	for (index = 0; index < catalog.count && count < maximum; index++)
-	{
-		char folder[STEAM_WORKSHOP_PATH_SIZE], *separator;
-
-		snprintf(folder, sizeof(folder), "%s", catalog.maps[index].path);
-		slashes(folder);
-		separator = strrchr(folder, '/');
-		if (!separator)
-			continue;
-		*separator = 0;
-		for (other = 0; other < count && strcmp(folders[other], folder); other++)
-			;
-		if (other < count)
-			continue;
-		snprintf(folders[count], STEAM_WORKSHOP_PATH_SIZE, "%s", folder);
-		if (item_ids)
-			snprintf(item_ids[count], STEAM_WORKSHOP_ID_SIZE, "%s", catalog.maps[index].item_id);
-		count++;
-	}
-	return count;
-}
-
 int steam_workshop_count(void)
 {
 	if (!catalog.scanned || catalog.enabled != discovery_enabled())
@@ -857,14 +825,15 @@ int steam_workshop_package_folder(const char *item_id, char *folder, unsigned lo
 /* Only the two resource names in MCC package/shared namespaces are redirected.
  * Keep validation, complete-reference matching and fingerprints in mcc_resources.c. */
 /* port: the data root's own copy of relative (and resource in it, when
-named) in maps_mcc or GulchCE's mcc_maps (mcc_maps.h) */
+named) in assets_halo/mcc (game_assets.h), maps_mcc as before 0.9.3, or
+GulchCE's mcc_maps (mcc_maps.h) */
 static int local_mcc(const char *data_root, const char *relative, const char *resource, char *found, unsigned size)
 {
-	static const char *const folders[] = { "maps_mcc", "mcc_maps" };
+	static const char *const folders[] = { GAME_ASSETS_HALO "/mcc", "maps_mcc", "mcc_maps" };
 	char local[200];
 	int index;
 
-	for (index = 0; index < 2; index++)
+	for (index = 0; index < (int)(sizeof(folders) / sizeof(folders[0])); index++)
 	{
 		if (resource)
 			snprintf(local, sizeof(local), "%s/%s/%s", folders[index], relative, resource);
@@ -1016,6 +985,28 @@ int steam_workshop_resource_path(const char *request, const char *data_root, cha
 		shared_missing = 1;
 	return result;
 }
+
+#ifdef HALO_ARK
+int steam_workshop_mcc_install(int which, char *path, unsigned long size)
+{
+	char (*paths)[STEAM_WORKSHOP_PATH_SIZE];
+	int count, library, seen = 0, result = 0;
+
+	if (which < 0 || !path || !size)
+		return 0;
+	paths = malloc(sizeof(*paths) * 2 * STEAM_WORKSHOP_MAXIMUM_LIBRARIES);
+	if (!paths)
+		return 0;
+	count = libraries(paths, 2 * STEAM_WORKSHOP_MAXIMUM_LIBRARIES);
+	for (library = 0; library < count && !result; library++)
+	{
+		if (mcc_install_folder(paths[library], path, (unsigned)size) && is_directory(path) && seen++ == which)
+			result = 1;
+	}
+	free(paths);
+	return result;
+}
+#endif
 
 int steam_workshop_shared_missing(void)
 {

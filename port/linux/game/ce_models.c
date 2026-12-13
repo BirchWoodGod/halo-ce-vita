@@ -59,11 +59,12 @@ listed, with a cache block, a texture and channels of its own
 #include "bitmaps/bitmap_group.h"
 #include "rasterizer/rasterizer_geometry.h"
 #include "ce_map_checks.h"
-#include "mcc_sha256.h"
+#include "content_sha256.h"
 
 #include <xtl.h>
 #include <stdlib.h>
 #include <string.h>
+#include "content_bytes.h"
 
 /* ---------- constants */
 
@@ -787,12 +788,13 @@ boolean ce_model_data_begin(
 
 boolean ce_model_data_digest(
 	struct ce_model_data *data,
-	byte digest[CE_DIGEST_SIZE])
+	byte digest[CE_DIGEST_SIZE],
+	unsigned long *crc)
 {
-	struct mcc_sha256 context;
+	struct content_sha256 context;
 	unsigned long offset = 0;
 
-	mcc_sha256_begin(&context);
+	content_sha256_begin(&context);
 	while (offset < data->size)
 	{
 		unsigned long chunk = MIN(data->size - offset, (unsigned long)CE_MODEL_DATA_WINDOW_SIZE);
@@ -808,10 +810,12 @@ boolean ce_model_data_digest(
 				return FALSE;
 			at = data->windows;
 		}
-		mcc_sha256_add(&context, at, (int)chunk);
+		content_sha256_add(&context, at, chunk);
+		if (crc)
+			*crc = ce_map_crc32_add(*crc, at, chunk);
 		offset += chunk;
 	}
-	mcc_sha256_end(&context, digest);
+	content_sha256_end(&context, digest);
 	return TRUE;
 }
 
@@ -852,7 +856,7 @@ boolean ce_models_tags_loaded(
 		byte digest[CE_DIGEST_SIZE];
 
 		if (CE_MAP_HASHED &&
-			(!ce_model_data_digest(&data, digest) || !ce_map_loaded_model_data_unchanged(digest)))
+			(!ce_model_data_digest(&data, digest, NULL) || !ce_map_loaded_model_data_unchanged(digest)))
 		{
 			return FALSE;
 		}
@@ -886,7 +890,7 @@ boolean ce_models_tags_loaded_read(
 		byte digest[CE_DIGEST_SIZE];
 
 		if (CE_MAP_HASHED &&
-			(!ce_model_data_digest(&data, digest) || !ce_map_loaded_model_data_unchanged(digest)))
+			(!ce_model_data_digest(&data, digest, NULL) || !ce_map_loaded_model_data_unchanged(digest)))
 		{
 			ce_model_data_end(&data);
 			return FALSE;
@@ -1092,15 +1096,6 @@ typedef char verify_ce_largest_conversion_allocation[
 	CE_ALIGNED((CE_MAXIMUM_PART_TRIANGLES + 2) * 2) <= CE_LARGEST_CONVERSION_ALLOCATION &&
 	CE_ALIGNED(CE_MAXIMUM_GEOMETRY_PARTS * XBOX_PART_SIZE) <= CE_LARGEST_CONVERSION_ALLOCATION ? 1 : -1];
 
-static long ce_read_long32(
-	byte const *at)
-{
-	long value;
-
-	memcpy(&value, at, sizeof(value));
-	return value;
-}
-
 static boolean ce_is_shader(
 	struct ce_tag_instance const *instance)
 {
@@ -1181,12 +1176,12 @@ static boolean ce_part_check(
 	unsigned long model_data_size = data->size;
 	unsigned long vertex_data_size = data->vertex_data_size;
 	short triangle_type = ce_read_short(part + PART_TRIANGLE_BUFFER_OFFSET);
-	long triangle_count = ce_read_long32(part + PART_TRIANGLE_BUFFER_OFFSET + 4);
-	unsigned long triangle_offset = (unsigned long)ce_read_long32(part + PART_TRIANGLE_BUFFER_OFFSET + 8);
-	long vertex_count = ce_read_long32(part + PART_VERTEX_BUFFER_OFFSET + 4);
-	unsigned long vertex_offset = (unsigned long)ce_read_long32(part + PART_VERTEX_BUFFER_OFFSET + 16);
+	long triangle_count = content_s32(part + PART_TRIANGLE_BUFFER_OFFSET + 4);
+	unsigned long triangle_offset = (unsigned long)content_s32(part + PART_TRIANGLE_BUFFER_OFFSET + 8);
+	long vertex_count = content_s32(part + PART_VERTEX_BUFFER_OFFSET + 4);
+	unsigned long vertex_offset = (unsigned long)content_s32(part + PART_VERTEX_BUFFER_OFFSET + 16);
 	byte local_node_count = part[CE_PART_LOCAL_NODE_COUNT_OFFSET];
-	boolean local_nodes = (ce_read_long32(part) & CE_PART_LOCAL_NODES_FLAG) && local_node_count;
+	boolean local_nodes = (content_s32(part) & CE_PART_LOCAL_NODES_FLAG) && local_node_count;
 	unsigned long index_count;
 	byte const *span = NULL;
 	long index;
@@ -1322,7 +1317,7 @@ boolean ce_models_check(
 		/* (the shaders: each a shader's tag, as tag_get asserts) */
 		for (item = 0; item < shader_count; item++)
 		{
-			unsigned long shader_index = (unsigned long)ce_read_long32(shaders + item * MODEL_SHADER_SIZE + 0xc);
+			unsigned long shader_index = (unsigned long)content_s32(shaders + item * MODEL_SHADER_SIZE + 0xc);
 			struct ce_tag_instance const *shader = (struct ce_tag_instance const *)((byte const *)tag_instances +
 				(shader_index & 0xffff) * CE_TAG_INSTANCE_SIZE);
 

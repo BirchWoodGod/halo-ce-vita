@@ -20,8 +20,7 @@ The controller's own names for the buttons (an Xbox pad's RB is a
 DualSense's R1 and the Duke's black button) are by its kind, as SDL tells
 it (xinput_sdl.c's platform_gamepad_describe).
 
-No SDL or game types, so that the build machine can test it
-(port/linux/tests/controller_layout_test.c).
+No SDL or game types.
 */
 
 #ifndef CONTROLLER_LAYOUT_H
@@ -124,16 +123,12 @@ int controller_layout_assign(unsigned char layout[CONTROLLER_ACTION_COUNT], int 
 int controller_layout_movable_action(int action);
 int controller_layout_movable_button(int button);
 
-/* the names: an action's in config.toml ("switch_weapon") and as the
-screens show it ("SWITCH WEAPON"); a button's in config.toml ("RB") */
-const char *controller_layout_action_key(int action);
+/* an action's name as the screens show it ("SWITCH WEAPON") */
 const char *controller_layout_action_title(int action);
-const char *controller_layout_button_key(int button);
 /* a preset's name as the screens show it */
 const char *controller_layout_preset_title(int preset);
-/* a button as a kind of controller labels it: short ("RB", "R1", "Black")
-and long ("Right bumper", "R1", "Black button") */
-const char *controller_layout_button_glyph(int kind, int button);
+/* a button as a kind of controller labels it ("Right bumper", "R1",
+"Black button") */
 const char *controller_layout_button_name(int kind, int button);
 /* a kind's name ("Xbox 360 Controller"), for a pad that names itself
 nothing better */

@@ -32,7 +32,6 @@ once the builds in use have it, and drop the old key a few releases later.
 #ifndef DELTA_KEY_H
 #define DELTA_KEY_H
 
-#ifndef HALO_DELTA_TEST_KEY
 static const unsigned char delta_public_keys[][32] =
 {
 	/* primary (d51bd85346bf889b...) */
@@ -49,12 +48,6 @@ static const unsigned char delta_public_keys[][32] =
 /* each key's last epoch, in the keys' order: the primary's 0, the recovery's
 every one */
 static const unsigned char delta_key_last_epochs[] = { 0, 255 };
-#else
-/* (a test's keys, given by the test's build: HALO_DELTA_TEST_KEY is its
-primary's bytes, HALO_DELTA_TEST_RECOVERY_KEY its recovery key's) */
-static const unsigned char delta_public_keys[][32] = { { HALO_DELTA_TEST_KEY }, { HALO_DELTA_TEST_RECOVERY_KEY } };
-static const unsigned char delta_key_last_epochs[] = { 0, 255 };
-#endif
 _Static_assert(sizeof(delta_key_last_epochs) == sizeof(delta_public_keys) / sizeof(*delta_public_keys),
 	"a last epoch for each key");
 

@@ -126,7 +126,7 @@ solo multiplayer) play them. The log says which.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `game.mods` (MODS in the audio settings and the Guide) | `true` | Play the mods in the mods folder. Nothing happens while the folder is empty. |
+| `game.mods` (MODS in the audio settings, MODS FOLDER on the MODS page of the Guide's SETTINGS and the setup screen's Settings) | `true` | Play the mods in the mods folder. Nothing happens while the folder is empty. |
 
 | Command | What it does |
 | --- | --- |

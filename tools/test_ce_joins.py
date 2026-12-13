@@ -1,5 +1,5 @@
 """Tests the dedicated server's answer to Halo Custom Edition 1.0.10's join
-wire (server/platform/ce_transport.c) through server/tests/gamespy_harness.c
+wire (port/linux/host/ce_transport.c) through port/linux/host/tests/gamespy_harness.c
 on the loopback address: a stand-in client written here from the same
 description (the transport's handshake, its key agreement, the cipher and
 the message framing) connects, is told the server's map, asks to join and
@@ -210,13 +210,15 @@ class Client:
 
 
 def test_cipher_matches_capture():
-    # (from our capture of Custom Edition 1.0.10's own server: the key the
-    # exchange agreed, and its first reliable payload, the new client challenge)
-    key = tea_key(0x3DDB)
-    sealed = bytes.fromhex("4415bc6d7582ea0930f02cae716bc99af1f54237ebd407f70399a0e1914401f787b5387c3d43")
+    # (made-up values, sealed by our client's C cipher (port/linux/src/
+    # ce_wire.c, written apart from this one): an agreed secret and a new
+    # client challenge's payload, laid out as our captures of Custom
+    # Edition 1.0.10's own server have it)
+    key = tea_key(0x2B7E)
+    sealed = bytes.fromhex("db876670334ab18ecb7608d86e49258852a9e2546cb19e1f0ed9d9fed14ad735e779")
     plain = open_sealed(key, sealed)
-    assert plain.hex() == "22c02010402787568697160700000000000000000020c6f6f6467656c73686064000"
-    assert unframe(plain) == [bytes.fromhex("017472686578697100000000000000000000626c6f6f6467756c636800") + b"\x04"]
+    assert plain.hex() == "1ec01c10a087376627e6d606000000000000000000005747075747074000"
+    assert unframe(plain) == [bytes.fromhex("017a786376626e6d00000000000000000000707574707574") + b"\x00\x04"]
     assert frame(unframe(plain)) == plain
     assert seal(key, plain) == sealed
 
@@ -285,7 +287,7 @@ def test_weapon_switch_from_capture(harness):  # noqa: F811
 def test_weapons_follow_the_client():
     """A Custom Edition player's weapon, zoom and grenade choices reach the
     game, and a weapon put away is still its holder's (not dropped)"""
-    source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
     action = _function(source, "static void client_action")
     assert "server_ce_choices(client, player_index, &update, action);" in action
     choices = _function(source, "static void server_ce_choices")
@@ -304,7 +306,7 @@ def test_weapons_follow_the_client():
     assert "grenade_counts[update->grenade] > 0" in choices
     # the biped messages carry the plasma count first (a 1.0.10 client's
     # HUD: frags only showed as plasmas before)
-    messages = (ROOT / "server/platform/ce_messages.c").read_text(encoding="utf-8")
+    messages = (ROOT / "port/linux/host/ce_messages.c").read_text(encoding="utf-8")
     assert messages.count("grenades[1], 3);\n\tput_bits(payload, (unsigned int)") == 2
     items = _function(source, "static void update_items")
     assert items.count("weapon_holder(") >= 3
@@ -365,6 +367,19 @@ def test_keep_alive_matches_capture(harness):  # noqa: F811
     out = subprocess.run([str(harness), "keepalive"], capture_output=True, text=True, check=True).stdout.strip()
     # (the first keep-alive Custom Edition 1.0.10's server sent after a join)
     assert out == "08a8060000000000"
+    # (later ones carry the players' pings: our capture of Custom Edition
+    # 1.0.10's server, player 0 at 599 and 102 milliseconds; its last byte's
+    # unused bits are whatever its buffer held, so 63 bits are compared)
+    for player, ping, captured in ((0, 599, "08a806802b010080"), (0, 102, "08a8060033000000")):
+        out = subprocess.run([str(harness), "keepalive", str(player), str(ping)], capture_output=True, text=True,
+                             check=True).stdout.strip()
+        assert bits_of(out)[:63] == bits_of(captured)[:63]
+    # (and one entry each for more players, the count less one in 4 bits)
+    out = subprocess.run([str(harness), "keepalive", "0", "40", "3", "125"], capture_output=True, text=True,
+                         check=True).stdout.strip()
+    bits = bits_of(out)
+    assert bits[19:23] == "1000" and int(bits[23:31][::-1], 2) == 0 and int(bits[31:63][::-1], 2) == 40
+    assert int(bits[63:71][::-1], 2) == 3 and int(bits[71:103][::-1], 2) == 125
 
 
 def bits_of(hex_text):
@@ -554,6 +569,172 @@ def test_join_is_refused_cleanly(harness):  # noqa: F811
         server.stop()
 
 
+def test_reliable_packets_out_of_order(harness):  # noqa: F811
+    """a client's reliable packet that comes early (packets reorder on the
+    way) is kept and the expected one asked for again (FE FE 65 and its
+    sequence), as Custom Edition's own server does (our capture of it with
+    40 +- 20 ms of delay); when the missing one comes, both are taken in
+    order and acknowledged together. Before, the early one was dropped and
+    acknowledged short, and a client on a jittery link resent its window
+    again and again (about 270 packets a second on the rig). The server
+    also sends one of its own again at once when the client asks"""
+    server = JoinServer(harness)
+    client = Client(server.port)
+    try:
+        client.handshake()
+        assert client.reliable()[0][-1] == 4
+        # (an unknown message: taken and ignored)
+        payload = seal(client.key, frame([b"\x01\x7f"]))
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 3, client.in_sequence) + payload)
+        assert client.receive() == b"\xfe\xfe\x65\x00\x02"
+        # (the same early one again within a quarter second: no second ask)
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 3, client.in_sequence) + payload)
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 2, client.in_sequence) + payload)
+        assert client.receive() == b"\xfe\xfe\x64\x00\x04"
+        # (one already had: acknowledged again)
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 2, client.in_sequence) + payload)
+        assert client.receive() == b"\xfe\xfe\x64\x00\x04"
+    finally:
+        server.stop()
+    # (and one of ours the client asks for again goes again at once, if it
+    # is still waiting for its acknowledgement)
+    transport = (ROOT / "port/linux/host/ce_transport.c").read_text(encoding="utf-8")
+    assert "case TYPE_RESEND:" in transport and "resend(peer, ce_read_u16(packet + 3), now_milliseconds);" in transport
+
+
+def test_reliable_window_edges(harness):  # noqa: F811
+    """the early packets' edges: a 17th early one isn't kept (16 places);
+    one 64 or more ahead isn't kept or asked for (acknowledged short, the
+    client sends it again); one behind the expected one, across the wrap
+    of the 16-bit sequence (0xffff, 1), is one already had; junk that
+    doesn't open with the connection's key keeps no place"""
+    import socket as socket_module
+    server = JoinServer(harness)
+    client = Client(server.port)
+    try:
+        client.handshake()
+        assert client.reliable()[0][-1] == 4
+        payload = seal(client.key, frame([b"\x01\x7f"]))
+
+        def send(sequence, body=payload):
+            client.send(b"\xfe\xfe\x00" + struct.pack(">HH", sequence, client.in_sequence) + body)
+
+        def quiet(seconds=0.3):
+            client.sock.settimeout(seconds)
+            try:
+                return client.receive()
+            except socket_module.timeout:
+                return None
+            finally:
+                client.sock.settimeout(2.0)
+
+        # (behind the expected 2, across the wrap: had already)
+        for sequence in (0xffff, 1):
+            send(sequence)
+            assert client.receive() == b"\xfe\xfe\x64\x00\x02"
+        # (64 ahead: not kept, not asked for, acknowledged short)
+        send(2 + 64)
+        assert client.receive() == b"\xfe\xfe\x64\x00\x02"
+        # (junk 1 ahead: no place, no ask)
+        send(3, b"\x00" * 24)
+        assert quiet() is None
+        # (16 early ones, 3 to 18, asked for once; a 17th, 19, not kept)
+        for sequence in range(3, 20):
+            send(sequence)
+        assert client.receive() == b"\xfe\xfe\x65\x00\x02"
+        assert quiet() is None
+        # (the missing one: it and the 16 kept taken, acknowledged up to 19)
+        send(2)
+        assert client.receive() == b"\xfe\xfe\x64\x00\x13"
+    finally:
+        server.stop()
+
+
+def test_resend_asks_are_limited(harness):  # noqa: F811
+    """the client's "send me this one again" (FE FE 65, unsealed: anyone can
+    send one) is honored only for one of ours still waiting, at least 250 ms
+    after it went, three times at most; and neither it nor a bare
+    acknowledgement counts as hearing from the client"""
+    import time
+    server = JoinServer(harness)
+    client = Client(server.port)
+    try:
+        client.handshake()
+        first = client.receive()
+        assert first[:5] == b"\xfe\xfe\x00\x00\x02"
+        client.sock.settimeout(0.15)
+
+        def ask():
+            client.send(b"\xfe\xfe\x65\x00\x02")
+            try:
+                return client.receive()
+            except Exception:
+                return None
+
+        # (at once after it went: not honored)
+        assert ask() is None
+        sent_again = 0
+        for _ in range(5):
+            time.sleep(0.3)
+            if ask() == first:
+                sent_again += 1
+        assert sent_again == 3
+    finally:
+        server.stop()
+    transport = (ROOT / "port/linux/host/ce_transport.c").read_text(encoding="utf-8")
+    # (only a packet that opens with the key counts as hearing from the
+    # client: test_loading_clients_are_kept)
+    assert "peer->heard_time = now_milliseconds;" not in transport
+
+
+def test_loading_clients_are_kept():
+    """how long a silent client is kept (its behavior is tested on a made-up
+    clock in port/linux/tests/ce_client_test.c, test_silent_clients): 120 s
+    while it loads, once it acknowledged its settings and begin game; 15 s
+    before that, as Custom Edition's own server; 30 s otherwise. Only a
+    packet that opens with the connection's key counts as hearing from it
+    (acknowledgements, resend asks and closes are unsealed: anyone can
+    forge them)"""
+    transport = (ROOT / "port/linux/host/ce_transport.c").read_text(encoding="utf-8")
+    assert "LOADING_IDLE_MILLISECONDS = 120000," in transport
+    assert "UNACKNOWLEDGED_IDLE_MILLISECONDS = 15000," in transport
+    assert "now_milliseconds - peer->heard_time > idle_limit(peer)" in transport
+    assert transport.count("peer->heard_time = now_milliseconds;") == 0
+
+
+def test_pings_are_answered(harness):  # noqa: F811
+    """A client's ping (message 1: its time, unreliable) is answered at once
+    with a pong (message 3: its time back and the server's), as our
+    capture of Custom Edition 1.0.10's server shows (01 4f40411c 01 ->
+    01 4f40411c 4f4041b6 03), before a join is taken too."""
+    import time
+    server = JoinServer(harness)
+    client = Client(server.port)
+    try:
+        client.handshake()
+        assert client.reliable()[0][-1] == 4
+        client.send(b"\xfe\xfe\x64" + struct.pack(">H", client.in_sequence))
+        pongs = []
+        for attempt in range(3):
+            ping = bytes.fromhex("014f40411c01")
+            sealed = seal(client.key, frame([ping]))
+            client.send(b"\xfe\xfe" + sealed if sealed[:2] == b"\xfe\xfe" else sealed)
+            deadline = time.time() + 2
+            while time.time() < deadline and not pongs:
+                packet = client.receive()
+                if packet[:2] == b"\xfe\xfe" and packet[2:4] != b"\xfe\xfe":
+                    continue
+                body = packet[2:] if packet[:2] == b"\xfe\xfe" else packet
+                pongs += [m for m in unframe(open_sealed(client.key, body)) if m[-1] == 3]
+            if pongs:
+                break
+            time.sleep(0.3)
+        assert pongs and len(pongs[0]) == 10
+        assert pongs[0][:5] == bytes.fromhex("014f40411c") and pongs[0][0] == 1
+    finally:
+        server.stop()
+
+
 def test_wrong_answer_closes(harness):  # noqa: F811
     server = JoinServer(harness)
     client = Client(server.port)
@@ -617,15 +798,15 @@ def _function(source, name):
 
 
 def test_server_side_off_without_the_setting():
-    """the game side (server/src/server_ce.c) does nothing unless ce_joins
+    """the game side (port/linux/host/server_ce.c) does nothing unless ce_joins
     (and the GameSpy listing whose port takes the joins) is on: no events
     read, no player's input taken, no player found to kick, tell or time.
     No development switch is left"""
-    source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
     update = _function(source, "void server_ce_update")
     assert "ce.enabled = server_gamespy_enabled() && server_gamespy_joins();" in update
     assert update.index("if (!ce.enabled)\n\t{") < update.index("ce_transport_next_event(")
-    for path in ("server/src/server_ce.c", "server/platform/gamespy_listing.c", "server/platform/ce_transport.c"):
+    for path in ("port/linux/host/server_ce.c", "port/linux/host/gamespy_listing.c", "port/linux/host/ce_transport.c"):
         assert "HALO_DEDICATED_CE_ACCEPT" not in (ROOT / path).read_text(encoding="utf-8")
     assert "if (!ce.enabled)\n\t\treturn;" in _function(source, "void server_ce_take_actions")
     assert "if (!ce.enabled)\n\t\treturn NULL;" in _function(source, "static struct ce_client *client_for_player")
@@ -634,7 +815,7 @@ def test_server_side_off_without_the_setting():
 def test_joins_held_to_host_limits():
     """a Custom Edition join is checked against the join lock, the bans and
     the limit on the machines of one address before it takes a seat"""
-    source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
     join = _function(source, "static boolean join")
     # (and none new while joins are locked: sv_lock keeps Custom Edition
     # players out as it does Chupathingy machines; a client back for the
@@ -654,6 +835,34 @@ def test_joins_held_to_host_limits():
     assert "if (game->player_count >= 16 && server_ce_players_present())" in manager
 
 
+def test_join_between_games_holds_up():
+    """a Custom Edition join while a game's end shows (or the next map
+    loads) is answered at once, as Custom Edition's own server answers it:
+    "the game is ending, hold up" (message 7, four zero bytes; our capture of
+    its server: 010000000007), and the connection closed. A client back for
+    the next game (told to reconnect) and a join to an empty server's lobby
+    are not: they wait for their game, as before"""
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    join = _function(source, "static boolean join")
+    between = join[join.index("status.state != _dedicated_state_in_game && status.state != _dedicated_state_lobby"):]
+    assert between.index("ce_transport_hold_up(event->peer);") < between.index("return TRUE;")
+    assert join.index("CE_PHASE_RECONNECTING") < join.index("ce_transport_hold_up(event->peer);")
+    transport = (ROOT / "port/linux/host/ce_transport.c").read_text(encoding="utf-8")
+    assert "MESSAGE_GAME_IS_ENDING_HOLDUP = 7," in transport
+    assert "{ MESSAGE_VERSION, 0, 0, 0, 0, MESSAGE_GAME_IS_ENDING_HOLDUP }" in transport
+    # (a connection between games is told so in place of the challenge, and
+    # closed 6.6 seconds later: our capture of Custom Edition's own server,
+    # idle after its game: accept, message 7, close at 6.7 s)
+    start = transport.index("static void client_response(struct peer *peer")
+    respond = transport[start:transport.index("\n}\n", start)]
+    assert respond.index("if (transport.hold_up && ") < respond.index("ce_message_new_client_challenge(")
+    assert "HOLD_UP_MILLISECONDS = 6600," in transport
+    assert "ce_transport_set_hold_up(status.state != _dedicated_state_in_game && " \
+        "status.state != _dedicated_state_lobby,\n\t\t\treturning, count);" in source
+    # (never a client told to reconnect, back from its address)
+    assert "if (transport.hold_up && !returning(ntohl(peer->address.sin_addr.s_addr)))" in transport
+
+
 def test_lone_player_starts_a_team_game():
     """a Custom Edition player alone in an empty team game's lobby gets a
     game: its client gives up on a join in about 15 seconds, so the lobby
@@ -669,7 +878,7 @@ def test_lone_player_starts_a_team_game():
     # (the countdown asks it)
     assert "boolean teams_full = !server_needs_more_teams(server);" in _function(source, "boolean server_ok_to_countdown")
     # (and the lobby's join is answered once that game plays)
-    ce = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
+    ce = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
     assert "dedicated_server_start_soon();" in _function(ce, "static boolean join")
 
 
@@ -696,8 +905,8 @@ def test_between_games_messages_match_capture():
     Edition 1.0.10's server sent them in our capture: game over (25), the
     scores' keep-alive (13) and the reconnect (33: zero, then 1000 big-endian:
     the client closes its connection and connects again a second later)"""
-    source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
-    header = (ROOT / "server/platform/ce_messages.h").read_text(encoding="utf-8")
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    header = (ROOT / "port/linux/host/ce_messages.h").read_text(encoding="utf-8")
     between = _function(source, "static boolean between_games")
     assert "game_over[] = { 1, 0, 0, 0, 0, CE_MESSAGE_GAME_OVER };" in between
     assert "keep_alive[] = { 1, 0, 0, CE_MESSAGE_POSTGAME_KEEP_ALIVE };" in between
@@ -716,12 +925,20 @@ def test_between_games_messages_match_capture():
     manager = (ROOT / "source/networking/network_server_manager.c").read_text(encoding="utf-8")
     countdown = _function(manager, "void network_game_server_update_countdown")
     assert "if (server_ce_players_present())\n\t\t\t\t\t\t\tother_players = TRUE;" in countdown
+    # (and no "game over" sound with the game's end: its client plays it
+    # itself as it is told, and Custom Edition's own server sends none, so
+    # it was heard twice; #2293)
+    sound = _function(source, "void server_ce_multiplayer_sound")
+    assert "SOUND_GAME_OVER = 0x01," in sound
+    assert "if (sound_index == SOUND_GAME_OVER)\n\t\treturn;" in sound
+    sounds = (ROOT / "source/game/game_engine_multiplayer_sounds.c").read_text(encoding="utf-8")
+    assert "\t_multiplayer_sound_play_ball,\n\t_multiplayer_sound_game_over,\n" in sounds
 
 
 def test_only_custom_edition_maps():
     """Custom Edition players join and stay only while a Custom Edition map
     plays (the same .map file on both sides)"""
-    source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
     assert '!strcmp(at + 1, "ce")' in _function(source, "static boolean map_playable")
     assert "map_playable(status.map)" in _function(source, "static boolean join")
     assert "map_playable(status->map)" in _function(source, "static boolean between_games")
@@ -732,8 +949,8 @@ def test_team_slayer():
     over Custom Edition's Slayer, each player's team in the roster (sent
     again as players come, go or change teams), and a second client told
     its own machine number, so it finds its player in that roster"""
-    source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
-    variant = _function(source, "static void settings_from_variant")
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    variant = _function(source, "static void settings_from")
     assert "settings->universal[0] = universal->teams ? 1 : 0;" in variant
     assert "settings->universal[15] = (unsigned int)universal->score_to_win;" in variant
     assert "!engine_told(variant->game_engine_index)" in variant
@@ -742,10 +959,10 @@ def test_team_slayer():
     assert "settings->random_seed = ce.random_seed;" in roster
     assert "send_roster(client);" in _function(source, "static void update_client")
     assert "client->announced_team[absolute] != player->team_index" in source
-    transport = (ROOT / "server/platform/ce_transport.c").read_text(encoding="utf-8")
+    transport = (ROOT / "port/linux/host/ce_transport.c").read_text(encoding="utf-8")
     assert "out[13] = (unsigned char)machine;" in transport
     assert "ce_message_new_client_challenge(challenge_text, peer_number(peer)," in transport
-    messages = (ROOT / "server/platform/ce_messages.c").read_text(encoding="utf-8")
+    messages = (ROOT / "port/linux/host/ce_messages.c").read_text(encoding="utf-8")
     assert "put_bits(payload, (unsigned int)team, 32);" in messages
 
 
@@ -773,10 +990,10 @@ def test_ctf_reaches_custom_edition():
     """Capture the Flag is shown as it is: the game type and its own settings,
     the flags' teams, its state as it changes, the HUD's messages and the
     game's sounds, and a carrier's drop"""
-    source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
     assert "engine == game_engine_slayer || engine == game_engine_ctf" in _function(source, "static boolean engine_told")
     assert "csmemcpy(settings->engine_variant, &variant->game_engine_variant," in _function(
-        source, "static void settings_from_variant")
+        source, "static void settings_from")
     assert "object->object.owner_team_index == NONE ? 0xffff" in _function(source, "static void put_object_start")
     assert "ce_payload_put_ctf_update(&payload" in _function(source, "static void send_scores")
     assert "ce_payload_put_unit_drop_weapon(reliable" in _function(source, "static void update_items")
@@ -812,7 +1029,7 @@ def test_roster_players_get_their_numbers():
     """a roster takes the first 15 other players in the game's order,
     whatever their index: each one's numbers reach its client, and a player
     the client's updates can't carry is not listed"""
-    source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
     assert "struct ce_player_statistics statistics_sent[TRACKED_PLAYERS];" in source
     scores = _function(source, "static void send_scores")
     assert "absolute >= TRACKED_PLAYERS || client->announced[absolute] != iterator.datum_index" in scores
@@ -836,7 +1053,7 @@ def test_game_types_match_captures(harness):  # noqa: F811
         assert bits[11:19] == "10" + "".join(str((kind >> i) & 1) for i in range(6))
         assert int(bits[:11][::-1], 2) == (11 + 8 + length + 7) // 8
         assert set(bits[19:19 + length]) == {"0"}
-    source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
     told = _function(source, "static boolean engine_told")
     for engine in ("game_engine_oddball", "game_engine_king", "game_engine_race"):
         assert engine in told
@@ -877,7 +1094,7 @@ def test_custom_edition_clients_are_machines():
     split-screen seat of the server's machine (4 at most, the controller
     index every client checks): 16 of them fit a game. Nothing new on the
     wire: the other machines see one more machine and player"""
-    source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
     assert "CE_CLIENTS = CE_MAXIMUM_PEERS," in source
     assert "local_player_get_player_index" not in source
     assert "network_game_client_add_named_player" not in source
@@ -935,7 +1152,7 @@ def test_custom_edition_clients_are_machines():
 def test_welcome_line():
     """the default welcome line fits Custom Edition's chat, and comes once,
     a minute into a player's first game"""
-    source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
     body = _function(source, "void server_ce_set_welcome")
     text = "".join(part for part in __import__("re").findall(r'"((?:[^"\\]|\\.)*)"', body.split("snprintf")[0]))
     assert text == "Playing on Chupathingy: free, runs Halo PC and Xbox maps. chupathingy.org"
@@ -943,6 +1160,30 @@ def test_welcome_line():
     assert "WELCOME_DELAY_MILLISECONDS = 60000" in source
     assert "system_milliseconds() - client->joined_time >= WELCOME_DELAY_MILLISECONDS" in source
     assert "client->welcomed = kept.welcomed;" in source
+
+
+def test_custom_edition_pings_everywhere():
+    """a Custom Edition player's ping, their client's round trip timed from
+    its acknowledgements, is the one every reader of a player's ping gets on
+    the server (distributed_player_ping: our clients' scoreboards, the net
+    health log line, the status page), not 0 or none: its virtual machine has
+    no connection of its own to time (#2334)"""
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    machine = _function(source, "long server_ce_machine_ping")
+    assert "!network_game_server_port_machine_is_virtual(machine_index)" in machine
+    assert "client->machine_index == machine_index" in machine
+    assert "ce_transport_ping(client->peer)" in machine
+    assert "return ping < 0 ? NONE : ping;" in machine
+    distributed = (ROOT / "port/linux/game/network_distributed.c").read_text(encoding="utf-8")
+    ping = _function(distributed, "long distributed_player_ping")
+    # (asked by the player's own machine, before the client machines' list:
+    # a virtual machine is not on it, and a player on none is the host's own,
+    # 0)
+    asked = "server_ce_machine_ping(distributed_player(player_index)->network_player_data.machine_index)"
+    assert ping.index("#ifdef HALO_SERVER") < ping.index(asked) < ping.index("if (machine_index == NONE)\n\t\treturn 0;") < \
+        ping.index("distributed_round_trips[machine_index].valid")
+    # (and both send it: our clients' pings message and the log read it)
+    assert "long ping = distributed_player_ping(player_index);" in _function(distributed, "static void distributed_send_pings")
 
 
 class JoinServer(Server):
@@ -959,3 +1200,35 @@ class JoinServer(Server):
                 return True
             time.sleep(0.05)
         return False
+
+
+def test_other_players_places_at_custom_editions_rates(harness):  # noqa: F811
+    """another player's place goes to a Custom Edition client once a second
+    (a vehicle it drives: twice a second), each with its own 3-bit sequence
+    number, as Custom Edition's own server sends them
+    (remote_player_position_update_rate 30, remote_player_vehicle_update_rate
+    15); its actions still go every tick, and its client moves that player by
+    them in between. At once for a new unit, one that gets in or out or
+    changes seats, and one moved further in a tick than running or driving
+    can (a teleporter). A passenger's place is the vehicle's, not told"""
+    import subprocess
+    out = subprocess.run([str(harness), "places"], capture_output=True, text=True, check=True).stdout.split()
+    told = [(int(tick), int(sequence)) for tick, sequence in zip(out[0::2], out[1::2])]
+    ticks = [tick for tick, _ in told]
+    # (on foot every 30; the teleport at 70 at once, then 30 on from it;
+    # driving from 100 every 15; the passenger seat from 130 tells nothing;
+    # out at 160 and a new unit at 175 at once; then every 30)
+    # (the vehicle's teleport at 110 at once too, then 15 on from it)
+    assert ticks == [0, 30, 60, 70, 100, 110, 125, 160, 175, 205, 235]
+    # (one sequence number a place, 0 to 7 and round again)
+    assert [sequence for _, sequence in told] == [0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2]
+    source = (ROOT / "port/linux/host/server_ce.c").read_text(encoding="utf-8")
+    update = _function(source, "static void update_client")
+    assert "ce_place_due(&client->place[absolute]" in update
+    # (the place the jump is judged by is the unit's in the world, not its
+    # seat's, which is relative to the vehicle)
+    assert "object_get_origin(player->unit_index, &origin);" in update
+    # (marked told only once the payload carrying it was made)
+    assert update.index("length = ce_payload_end(&payload);") < update.index("ce_place_told(")
+    assert "for (index = 0; length > 0 && index < told_count; index++)" in update
+    assert "client->sequence" not in source

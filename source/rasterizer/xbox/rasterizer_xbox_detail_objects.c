@@ -82,7 +82,7 @@ symbols in this file:
 #include "scenario/scenario_definitions.h"
 #include "structures/structure_bsp_definitions.h"
 #include "tag_files/tag_groups.h"
-#include <xtl.h>
+#include "rasterizer/render_device_d3d8.h"
 
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
@@ -237,9 +237,9 @@ static void detail_object_data_error(
 
 /* ---------- globals */
 
-static D3DVertexBuffer *bss_0045e904 = NULL;
-
-#define local_d3d_vertex_buffer bss_0045e904
+/* (a ring: rebuilt whole from a start at each new cell, and drawn from
+until the next) */
+static rd_buffer local_vertex_buffer = { 0 };
 
 /* ---------- private code */
 
@@ -333,29 +333,24 @@ boolean rasterizer_detail_objects_initialize(
 	void)
 {
 	boolean success;
-	long result;
 
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_detail_objects.c",
 		0x62,
 		global_d3d_device);
-	result = IDirect3DDevice8_CreateVertexBuffer(
-		global_d3d_device,
+	/* (the failed call's line goes to the log from the backend) */
+	local_vertex_buffer = rd_buffer_make(
+		_rd_buffer_ring,
+		_rd_buffer_vertices,
 		DETAIL_OBJECT_VERTEX_BUFFER_SIZE,
-		D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY,
-		0,
-		D3DPOOL_DEFAULT,
-		&local_d3d_vertex_buffer);
-	if (result >= 0)
+		NULL);
+	if (local_vertex_buffer.id)
 	{
 		success = TRUE;
 	}
 	else
 	{
 		success = FALSE;
-		rasterizer_error(
-			result,
-			"IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, RASTERIZER_MAXIMUM_DETAIL_OBJECTS_PER_FRAME*NUMBER_OF_VERTICES_PER_QUADRILATERAL*sizeof(struct detail_object_vertex), RASTERIZER_DYNAMIC_BUFFER_USAGE, 0, RASTERIZER_DYNAMIC_BUFFER_POOL, &local_d3d_vertex_buffer)");
 		error(
 			_error_silent,
 			"### ERROR rasterizer_detail_objects_initialize failed");
@@ -380,26 +375,21 @@ void _rasterizer_detail_objects_begin(
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_detail_objects.c",
 		0x88,
-		local_d3d_vertex_buffer);
+		local_vertex_buffer.id);
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_detail_objects.c",
 		0x89,
 		global_d3d_device);
 
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_CULLMODE, D3DCULL_NONE);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_COLORWRITEENABLE,
-		D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHABLENDENABLE, TRUE);
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_BLENDOP, D3DBLENDOP_ADD);
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHATESTENABLE, FALSE);
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZENABLE, TRUE);
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZWRITEENABLE, FALSE);
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZBIAS, 0);
+	rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_none, 0);
+	rd_set_color_write(0x7);
+	rd_set_blend_parts(_rd_blend_enable_bit | _rd_blend_source_bit | _rd_blend_destination_bit |
+		_rd_blend_operation_bit, TRUE, _rd_blend_source_alpha, _rd_blend_inverse_source_alpha, _rd_blend_add);
+	rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, FALSE, 0, 0);
+	/* (the compare before the writes, as before) */
+	rd_set_depth_parts(_rd_depth_test_bit | _rd_depth_compare_bit, TRUE, FALSE, _rd_compare_less_equal);
+	rd_set_depth_parts(_rd_depth_write_bit, TRUE, FALSE, _rd_compare_less_equal);
+	rd_set_z_bias(0);
 
 	{
 		float vertex_constants[24] =
@@ -429,11 +419,7 @@ void _rasterizer_detail_objects_begin(
 			0.5f,
 			1.0f,
 		};
-		IDirect3DDevice8_SetVertexShaderConstant(
-			global_d3d_device,
-			-0x51,
-			vertex_constants,
-			6);
+		rd_set_constants(-0x51, vertex_constants, 6);
 	}
 
 	csmemset(&pixel_shader, 0, sizeof(pixel_shader));
@@ -447,11 +433,29 @@ void _rasterizer_detail_objects_begin(
 	pixel_shader.final_combiner_inputs_efg = 0x1C00;
 	rasterizer_set_pixel_shader(&pixel_shader);
 
-	IDirect3DDevice8_SetStreamSource(
-		global_d3d_device,
-		0,
-		local_d3d_vertex_buffer,
-		8);
+	{
+		/* (a detail object's vertex: its position and color as three
+		normalized bytes each, and its sprite, as the vertex shader's
+		declaration reads them) */
+		static struct rd_vertex_element const elements[3] =
+		{
+			{ 0, 0, _rd_vertex_ubyte3n, 0, offsetof(struct detail_object_vertex, position), 0 },
+			{ 9, 0, _rd_vertex_ubyte3n, 0, offsetof(struct detail_object_vertex, color), 0 },
+			{ 8, 0, _rd_vertex_short1, 0, offsetof(struct detail_object_vertex, sprite), 0 },
+		};
+		static rd_layout layout;
+		struct rd_stream stream;
+
+		if (!layout.id)
+		{
+			layout = rd_layout_make(elements, NUMBEROF(elements));
+		}
+		csmemset(&stream, 0, sizeof(stream));
+		stream.buffer = local_vertex_buffer;
+		stream.stride = sizeof(struct detail_object_vertex);
+		rd_set_layout(layout);
+		rd_set_streams(&stream, 1);
+	}
 
 	return;
 }
@@ -466,7 +470,7 @@ void _rasterizer_detail_objects_rebuild_vertices(
 	struct detail_object_cell_data *cell;
 	struct scenario_detail_object_collection_palette_entry *palette_entry;
 	struct detail_object_collection_definition *collection;
-	BYTE *locked_vertices;
+	void *locked_vertices;
 	long vertex_index;
 	long submitted_count;
 	long detail_object_count;
@@ -492,19 +496,21 @@ void _rasterizer_detail_objects_rebuild_vertices(
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_detail_objects.c",
 		0xD8,
-		local_d3d_vertex_buffer);
+		local_vertex_buffer.id);
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_detail_objects.c",
 		0xD9,
 		global_d3d_device);
 
 	rasterizer_globals.current_lock_operation = _rasterizer_lock_detail_objects;
-	IDirect3DVertexBuffer8_Lock(
-		local_d3d_vertex_buffer,
+	/* (rebuilt whole: a start) */
+	rd_buffer_map_as(
+		local_vertex_buffer,
+		_rd_buffer_vertices,
 		0,
 		DETAIL_OBJECT_VERTEX_BUFFER_SIZE,
-		&locked_vertices,
-		0);
+		_rd_map_discard,
+		&locked_vertices);
 	rasterizer_globals.current_lock_operation = _rasterizer_lock_none;
 	if (!locked_vertices)
 	{
@@ -524,7 +530,7 @@ void _rasterizer_detail_objects_rebuild_vertices(
 	/* port: a BSP without detail object data has no objects to build */
 	if (!detail_object_data)
 	{
-		IDirect3DVertexBuffer8_Unlock(local_d3d_vertex_buffer);
+		rd_buffer_unmap(local_vertex_buffer, _rd_buffer_vertices);
 		return;
 	}
 	detail_objects = TAG_BLOCK_GET_ELEMENT(
@@ -598,7 +604,7 @@ void _rasterizer_detail_objects_rebuild_vertices(
 		while ((short)layer_index < detail_object_view_data->layer_count);
 	}
 
-	IDirect3DVertexBuffer8_Unlock(local_d3d_vertex_buffer);
+	rd_buffer_unmap(local_vertex_buffer, _rd_buffer_vertices);
 
 	return;
 }
@@ -627,9 +633,7 @@ void _rasterizer_detail_objects_draw(
 	long frame_count;
 	long cell_index;
 	long type_count;
-	boolean success;
 
-	success = TRUE;
 	if (!rasterizer_debug_options.draw_detail_objects)
 	{
 		return;
@@ -675,31 +679,17 @@ void _rasterizer_detail_objects_draw(
 				1,
 				collection->map.index,
 				0);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_ADDRESSU,
-				D3DTADDRESS_CLAMP);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_ADDRESSV,
-				D3DTADDRESS_CLAMP);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_MAGFILTER,
-				D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_MINFILTER,
-				D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_MIPFILTER,
-				D3DTEXF_LINEAR);
+			{
+				/* (clamped, linear) */
+				static struct rd_sampler const sampler =
+				{
+					RD_SIZE(struct rd_sampler), { 0 }, { _rd_address_clamp, _rd_address_clamp, 0 },
+					_rd_filter_linear, _rd_filter_linear, _rd_filter_linear, 0, 0, 0, 0.0f, 0
+				};
+
+				rd_set_sampler_parts(0, _rd_sampler_address_u_bit | _rd_sampler_address_v_bit |
+					_rd_sampler_magnify_bit | _rd_sampler_minify_bit | _rd_sampler_mip_bit, &sampler);
+			}
 			if (collection->collection_type != NONE)
 			{
 				rasterizer_set_vertex_shader_permutation(
@@ -805,36 +795,11 @@ void _rasterizer_detail_objects_draw(
 				while (sequence_index < state.bitmap->sequences.count);
 			}
 
-			if (IDirect3DDevice8_SetVertexShaderConstant(
-				global_d3d_device,
-				-0x4B,
-				type_data,
-				type_count) >= 0 && success)
-			{
-				success = TRUE;
-			}
-			else
-			{
-				success = FALSE;
-				rasterizer_error(
-					0,
-					"IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device, VSH_CONSTANTS__DETAILOBJ_TYPEDATA_OFFSET, vsh_constants__detailobj_typedata, collection_definition->type_definitions.count)");
-			}
-			if (IDirect3DDevice8_SetVertexShaderConstant(
-				global_d3d_device,
-				-0x24,
-				frame_data,
-				(short)frame_count) >= 0 && success)
-			{
-				success = TRUE;
-			}
-			else
-			{
-				success = FALSE;
-				rasterizer_error(
-					0,
-					"IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device, VSH_CONSTANTS__DETAILOBJ_FRAMEDATA_OFFSET, vsh_constants__detailobj_framedata, frame_count)");
-			}
+			/* (Direct3D 8's constants, vertex data and draws gave S_OK
+			whatever happened, so the checks that followed each never
+			failed: the interface's calls give nothing back) */
+			rd_set_constants(-0x4B, &type_data[0][0], type_count);
+			rd_set_constants(-0x24, &frame_data[0][0], (short)frame_count);
 
 			cell_index = 0;
 			if (layer->cell_count > 0)
@@ -846,57 +811,23 @@ void _rasterizer_detail_objects_draw(
 						"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_detail_objects.c",
 						0x18A,
 						cell->z_reference_vector);
-					if (IDirect3DDevice8_SetVertexData4f(
-						global_d3d_device,
-						2,
-						(real)(cell->cell_x * DETAIL_OBJECT_CELL_SIZE),
-						(real)(cell->cell_y * DETAIL_OBJECT_CELL_SIZE),
-						(cell->cell_z * (real)DETAIL_OBJECT_CELL_SIZE),
-						1.0f) >= 0 && success)
 					{
-						success = TRUE;
-					}
-					else
-					{
-						success = FALSE;
-						rasterizer_error(
-							0,
-							"IDirect3DDevice8_SetVertexData4f(global_d3d_device, 2, (real)(cell->cell_x*DETAIL_OBJECT_CELL_SIZE), (real)(cell->cell_y*DETAIL_OBJECT_CELL_SIZE), (cell->cell_z*(real)DETAIL_OBJECT_CELL_SIZE), 1.0f)");
+						/* (four values, as the game gave them: SetVertexData4f) */
+						real cell_position[4];
+
+						cell_position[0] = (real)(cell->cell_x * DETAIL_OBJECT_CELL_SIZE);
+						cell_position[1] = (real)(cell->cell_y * DETAIL_OBJECT_CELL_SIZE);
+						cell_position[2] = cell->cell_z * (real)DETAIL_OBJECT_CELL_SIZE;
+						cell_position[3] = 1.0f;
+						rd_set_vertex_attribute_as(2, _rd_vertex_float4, cell_position);
 					}
 					z_reference_vector = cell->z_reference_vector;
-					if (IDirect3DDevice8_SetVertexData4f(
-						global_d3d_device,
-						3,
-						z_reference_vector->i,
-						z_reference_vector->j,
-						z_reference_vector->k,
-						z_reference_vector->l) >= 0 && success)
-					{
-						success = TRUE;
-					}
-					else
-					{
-						success = FALSE;
-						rasterizer_error(
-							0,
-							"IDirect3DDevice8_SetVertexData4f(global_d3d_device, 3, cell->z_reference_vector->i, cell->z_reference_vector->j, cell->z_reference_vector->k, cell->z_reference_vector->l)");
-					}
+					rd_set_vertex_attribute_as(3, _rd_vertex_float4, z_reference_vector);
 					HALO_PERF_COUNT(_halo_perf_draws, 1);
-					if (IDirect3DDevice8_DrawVertices(
-						global_d3d_device,
-						D3DPT_QUADLIST,
+					rd_draw(
+						_rd_primitive_quads,
 						cell->first_vertex_index,
-						cell->detail_object_count * NUMBER_OF_VERTICES_PER_QUADRILATERAL) >= 0 && success)
-					{
-						success = TRUE;
-					}
-					else
-					{
-						success = FALSE;
-						rasterizer_error(
-							0,
-							"IDirect3DDevice8_DrawVertices(global_d3d_device, D3DPT_QUADLIST, cell->internal__first_vertex_index, cell->detail_object_count*NUMBER_OF_VERTICES_PER_QUADRILATERAL)");
-					}
+						cell->detail_object_count * NUMBER_OF_VERTICES_PER_QUADRILATERAL);
 					cell_index++;
 				}
 				while ((short)cell_index < layer->cell_count);
@@ -905,12 +836,6 @@ void _rasterizer_detail_objects_draw(
 			layer_index++;
 		}
 		while ((short)layer_index < detail_object_view_data->layer_count);
-		if (!success)
-		{
-			error(
-				_error_silent,
-				"### ERROR rasterizer_detail_objects_draw failed");
-		}
 	}
 
 	return;
@@ -929,15 +854,15 @@ void rasterizer_detail_objects_dispose(
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_detail_objects.c",
 		0x77,
-		local_d3d_vertex_buffer);
+		local_vertex_buffer.id);
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_detail_objects.c",
 		0x78,
 		global_d3d_device);
-	if (local_d3d_vertex_buffer)
+	if (local_vertex_buffer.id)
 	{
-		IDirect3DVertexBuffer8_Release(local_d3d_vertex_buffer);
-		local_d3d_vertex_buffer = NULL;
+		rd_buffer_free(local_vertex_buffer);
+		local_vertex_buffer.id = 0;
 	}
 
 	return;

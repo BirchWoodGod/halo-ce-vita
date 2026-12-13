@@ -19,6 +19,10 @@ scratch folder, never copied into the repository):
     python3 tools/test_map_fuzz.py --target ce --seconds 1800 --base maps_ce/foo.map --resources maps_ce [--xbox-ui maps/ui.map]
     python3 tools/test_map_fuzz.py --target vorbis --seconds 600 --corpus DIR
 
+A Custom Edition resource map can be the input instead, read with a map
+that takes from it (MAP_FUZZ_CE_RESOURCE names which, MAP_FUZZ_CE_MAP the map;
+test_resource_maps_fuzzed).
+
 With --base, each input is a list of changes to that map (map_fuzz.c), which
 reaches far deeper into a real map than whole-file mutations. A crash leaves
 its input in the working folder (crash-*); a regression input goes in
@@ -74,10 +78,14 @@ CUSTOM_EDITION = [
     "port/linux/game/ce_hud.c",
     "port/linux/game/ce_repairs.c",
     "port/linux/game/ce_functions.c",
+    # (Chimera's list of maps made for Halo PC's look: ce_hud.c)
+    "port/linux/game/ce_gearbox_maps.c",
+    # (an OpenSauce map's mod data set: its name, ce_map_checks.c)
+    "port/linux/game/opensauce_mod_sets.c",
     # (Halo PC's tag schema, which the tags go through as they load)
     *VALIDATOR,
     # (what the checks read, hashed: ce_map_checks.c)
-    "port/linux/game/mcc_sha256.c",
+    "port/linux/game/content_sha256.c",
     "source/bitmaps/bitmaps.c",
     "source/rasterizer/rasterizer_geometry.c",
     "source/rasterizer/rasterizer_swizzle.c",
@@ -87,7 +95,7 @@ CUSTOM_EDITION = [
 TARGETS = {
     "xbox": ("MAP_FUZZ_XBOX", VALIDATOR),
     "ce": ("MAP_FUZZ_CE", CUSTOM_EDITION),
-    "vorbis": ("MAP_FUZZ_VORBIS", ["port/linux/game/ce_vorbis.c"]),
+    "vorbis": ("MAP_FUZZ_VORBIS", ["port/linux/game/content_vorbis.c"]),
     # (a campaign map read for Forge's AI characters: forge_ai_tags.c)
     "forge_ai": ("MAP_FUZZ_FORGE_AI", [
         "port/linux/game/forge_ai_tags.c",
@@ -143,13 +151,16 @@ def build(target, directory, cc):
 # ---------- maps made here: whole and small, of no game's data
 
 TAG_CACHE = {"xbox": 0x803A6000, "ce": 0x40440000}
+# the Xbox tag cache's size by the map's build (cache_files.c,
+# cache_files_build_tag_cache_size): the Japanese release's is 288 KB larger
+XBOX_TAG_CACHE_SIZE = {b"01.10.12.2276": 0x1600000, b"01.03.14.0009": 0x1648000}
 
 
-def header(version, file_length, tag_data_offset, tag_data_size, name=b"fuzz"):
+def header(version, file_length, tag_data_offset, tag_data_size, name=b"fuzz", build=b"01.10.12.2276"):
     data = bytearray(0x800)
     struct.pack_into("<4sii I ii", data, 0, b"daeh", version, file_length, 0, tag_data_offset, tag_data_size)
     data[0x20:0x20 + len(name)] = name
-    data[0x40:0x40 + 12] = b"01.10.12.2276"[:12]
+    data[0x40:0x40 + len(build)] = build
     struct.pack_into("<4s", data, 0x7FC, b"toof")
     return data
 
@@ -166,6 +177,36 @@ def xbox_map(name=b"fuzz"):
     struct.pack_into("<4s4s4sIIIII", tags, 0x24, b"rncs", b"\xff\xff\xff\xff", b"\xff\xff\xff\xff", 0xE1740000,
                      base + 0x44, base + root, 0, 0)
     data = header(5, 0x800 + len(tags), 0x800, len(tags)) + tags
+    return bytes(data)
+
+
+def xbox_map_with_bsp(build, load_top):
+    """an Xbox map of build build: a scenario tag naming one structure bsp
+    of 0x800 bytes, linked to end at load_top (the top of the build's tag
+    cache, as a retail map's bsps do)"""
+    base = TAG_CACHE["xbox"]
+    scenario_size = 0x5B0 + 0x200
+    tags = bytearray(0x24 + 2 * 0x20)
+    names = len(tags)
+    tags += b"fuzz\0\0\0\0fuzz_bsp\0\0\0\0\0\0\0\0"
+    root = len(tags)
+    tags += bytes(scenario_size)
+    reference = len(tags)
+    tags += bytes(0x20)
+    bsp_size = 0x800
+    load = load_top - bsp_size
+    file_offset = 0x800 + len(tags)
+    struct.pack_into("<IIIiiIiI4s", tags, 0, base + 0x24, 0xE1740000, 0, 2, 0, 0, 0, 0, b"sgat")
+    struct.pack_into("<4s4s4sIIIII", tags, 0x24, b"rncs", b"\xff\xff\xff\xff", b"\xff\xff\xff\xff", 0xE1740000,
+                     base + names, base + root, 0, 0)
+    struct.pack_into("<4s4s4sIIIII", tags, 0x44, b"psbs", b"\xff\xff\xff\xff", b"\xff\xff\xff\xff", 0xE1750001,
+                     base + names + 8, 0, 0, 0)
+    struct.pack_into("<iII", tags, root + 0x5A4, 1, base + reference, 0)
+    struct.pack_into("<iiII4sIiI", tags, reference, file_offset, bsp_size, load, 0, b"psbs", base + names + 8, 8,
+                     0xE1750001)
+    bsp = bytearray(bsp_size)
+    struct.pack_into("<IiIiI4s", bsp, 0, load + 0x18, 0, load + 0x18, 0, load + 0x18, b"psbs")
+    data = header(5, file_offset + bsp_size, 0x800, len(tags), build=build) + tags + bsp
     return bytes(data)
 
 
@@ -348,11 +389,28 @@ def ce_map_of_tags(extra):
     return bytearray(data), {"instances": 0x800 + instances, "tags": [0x800 + data for data in datas]}
 
 
+def with_mod_set(data, name=b"fuzz_set", flags=2):
+    """a Custom Edition map given OpenSauce's header, asking for a mod data
+    set (flag bit 1) of that name (its 32 bytes at +0x40)"""
+    data = bytearray(data)
+    struct.pack_into("<4shH", data, 0x70, b"oley", 2, flags)
+    data[0x70 + 0x40:0x70 + 0x60] = (name + bytes(32))[:32]
+    return bytes(data)
+
+
 def seeds(target):
     if target == "xbox":
-        return {"minimal_xbox.map": xbox_map()}
+        # (and a Japanese release's map, its bsp at the top of its larger
+        # tag cache)
+        build = b"01.03.14.0009"
+        return {"minimal_xbox.map": xbox_map(),
+                "japanese_bsp_xbox.map": xbox_map_with_bsp(build, TAG_CACHE["xbox"] + XBOX_TAG_CACHE_SIZE[build])}
     if target == "ce":
-        return {"minimal_ce.map": ce_map()}
+        # (and maps that name a mod data set, for its header's and its name's
+        # bytes: one of a name that can be one, one that can't)
+        return {"minimal_ce.map": ce_map(),
+                "mod_set_ce.map": with_mod_set(ce_map_with_model_data_and_string()[0]),
+                "mod_set_name_ce.map": with_mod_set(ce_map(), name=b"a" * 32)}
     if target == "forge_ai":
         return {"minimal_xbox.map": xbox_map()}
     return {"empty.ogg": b"OggS"}
@@ -410,6 +468,28 @@ def test_minimal_maps_are_accepted(built, tmp_path):
         result = run(binaries[target], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
         assert result.returncode == 0, result.stderr[-4000:]
         assert "refused" not in result.stderr and "damaged" not in result.stderr, result.stderr[-4000:]
+
+
+def test_japanese_build_bsp_at_the_top_of_its_tag_cache(built, tmp_path):
+    """a structure bsp linked to the top of the Japanese release's tag cache
+    (01.03.14.0009, 288 KB past the Xbox's 22 MB) loads there and is checked
+    on a map of that build (whatever its made-up contents get: it has no
+    collision), and is outside the tag cache on a map of another"""
+    binaries, _ = built
+    japanese = b"01.03.14.0009"
+    top = TAG_CACHE["xbox"] + XBOX_TAG_CACHE_SIZE[japanese]
+    for build, loads in ((japanese, True), (b"01.10.12.2276", False)):
+        path = tmp_path / f"bsp_{build.decode()}.map"
+        path.write_bytes(xbox_map_with_bsp(build, top))
+        result = run(binaries["xbox"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+        assert result.returncode == 0, result.stderr[-4000:]
+        if loads:
+            assert "structure bsp 0 is not loaded" not in result.stderr, result.stderr[-4000:]
+            assert "outside the tag cache" not in result.stderr, result.stderr[-4000:]
+            assert ("structure bsp 0 checked" in result.stderr or
+                    "structure bsp 0 refused" in result.stderr), result.stderr[-4000:]
+        else:
+            assert "structure bsp 0 is not loaded" in result.stderr, result.stderr[-4000:]
 
 
 def test_long_tag_names(built, tmp_path):
@@ -749,8 +829,8 @@ def test_retail_sounds_from_halo_pc_sounds_map(built, tmp_path):
         ("elsewhere", [(b"fuzz_sound__0__0", 36, offset + 4)], 0x1000, "1 sounds silent", None),
         ("past_its_end", [(b"fuzz_sound__0__0", 36, offset)], offset + 20, "1 sounds silent", None),
         ("custom_edition", [(b"fuzz_sound__permutations", 36, offset)], 0x1000,
-         "HUD 0: The sounds.map in maps_pc isn't Halo PC's.", read),
-        ("missing", None, 0, "HUD 0: Copy Halo PC's sounds.map to maps_pc.\nHUD 0: Some sounds in this "
+         "HUD 0: The sounds.map in assets_halo/pc isn't Halo PC's.", read),
+        ("missing", None, 0, "HUD 0: Copy Halo PC's sounds.map to assets_halo/pc.\nHUD 0: Some sounds in this "
          "map are silent.", read),
     )
     for name, resources, size, expected, unexpected in cases:
@@ -960,6 +1040,48 @@ def test_map_changed_after_the_checks(built, tmp_path):
         assert f"refused as it loaded: {what} changed since the map was checked" in result.stderr, \
             (part, result.stderr[-4000:])
         assert f"the load found its {part} changed" in result.stderr, (part, result.stderr[-4000:])
+
+
+def resource_map_cases():
+    """(name, the map, the resource map that is the input, its seeds): a
+    Custom Edition map whose sound's samples are in sounds.map, one whose
+    string is a tag indexed in loc.map, and a HaloMD map whose stock sound is
+    in Halo PC's own sounds.map; none of a game's data"""
+    adpcm, external = 1, 1
+    sounds_map = ce_map(sound=[(adpcm, 36, external, 0x400)])
+    loc_map, loc = ce_map_with_model_data_and_string()
+    retail = bytearray(ce_map(sound=[(adpcm, 36, external, 0x400)]))
+    struct.pack_into("<i", retail, 4, 7)
+    return (
+        ("sounds", sounds_map, {"sounds.map": struct.pack("<IIII", 2, 16, 16, 0) + bytes(0x1000)}),
+        ("loc", loc_map, {"loc.map": loc}),
+        ("pc_sounds", bytes(retail), {
+            "sounds.map": halo_pc_resource_map(2, [(b"fuzz_sound__0__0", 36, 0x400)], 0x1000),
+            "other.map": halo_pc_resource_map(2, [(b"fuzz_sound__0__0", 72, 0x400), (b"a", 4, 0x20)], 0x800),
+        }),
+    )
+
+
+@pytest.mark.parametrize("name", [case[0] for case in resource_map_cases()])
+def test_resource_maps_fuzzed(built, name, tmp_path):
+    """a resource map as the input (MAP_FUZZ_CE_RESOURCE), read with a map
+    that takes from it, through the checks and the load: each seed, then a
+    bounded run of fuzzing from them"""
+    binaries, _ = built
+    _, data, resource_seeds = next(case for case in resource_map_cases() if case[0] == name)
+    path = tmp_path / "map.map"
+    path.write_bytes(data)
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    for seed_name, seed in resource_seeds.items():
+        (corpus / seed_name).write_bytes(seed)
+    environment = {"MAP_FUZZ_CE_RESOURCE": name, "MAP_FUZZ_CE_MAP": str(path)}
+    result = run(binaries["ce"], sorted(corpus.iterdir()), environment={**environment, "MAP_FUZZ_VERBOSE": "1"})
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "fuzz: checked" in result.stderr, result.stderr[-4000:]
+    result = run(binaries["ce"], [corpus], f"-runs={FUZZ_RUNS}", "-seed=1", "-max_len=16384",
+                 f"-artifact_prefix={tmp_path}/", environment=environment)
+    assert result.returncode == 0, result.stderr[-6000:]
 
 
 def test_halomd_tag_data_size_given_as_file_length(built, tmp_path):
@@ -1776,6 +1898,95 @@ def test_pc_actor_variant_grenade_type_past_the_games(built, tmp_path):
         assert (f"grenade_combat.grenade_type is {grenade_type}, OpenSauce's, past the game's 2: 0"
                 in result.stderr) == corrected, \
             result.stderr[-4000:]
+
+
+def test_mod_set_read_with_the_stock_files(built, tmp_path):
+    """an OpenSauce map that names a mod data set (flag bit 1) the game never
+    reads: it plays with the stock resource maps when every resource it
+    takes from them is theirs, an indexed tag's at its own index and of its
+    own name (never found elsewhere by its path, as a repacked file's are),
+    one line said; one that isn't refused, saying which set it needs"""
+    binaries, _ = built
+    data, loc = ce_map_with_model_data_and_string()
+    resources = tmp_path / "resources"
+    resources.mkdir()
+    (resources / "loc.map").write_bytes(loc)
+    environment = {"MAP_FUZZ_VERBOSE": "1", "MAP_FUZZ_CE_RESOURCES": str(resources)}
+    path = tmp_path / "mod_set.map"
+    path.write_bytes(with_mod_set(data))
+    result = run(binaries["ce"], [path], environment=environment)
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "its mod data set fuzz_set isn't read" in result.stderr, result.stderr[-4000:]
+    assert "the map loaded" in result.stderr, result.stderr[-4000:]
+    assert "refused" not in result.stderr, result.stderr[-4000:]
+
+    # (its string another's at its index, its own after: a Custom Edition
+    # map finds it by its path, a mod data set's map is refused)
+    name = b"fuzz\0\0\0\0"
+    other = b"other\0\0\0"
+    table = 16 + len(other) + len(name)
+    resource = table + 24
+    mismatched = (struct.pack("<IIII", 3, 16, table, 2) + other + name +
+                  struct.pack("<IIIIII", 0, 12, resource, len(other), 12, resource) + bytes(12))
+    (resources / "loc.map").write_bytes(mismatched)
+    result = run(binaries["ce"], [path], environment=environment)
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "This map needs its fuzz_set data files." in result.stderr, result.stderr[-4000:]
+    assert "fuzz is not at its index in the stock loc.map" in result.stderr, result.stderr[-4000:]
+    assert "the map loaded" not in result.stderr, result.stderr[-4000:]
+    path.write_bytes(data)
+    result = run(binaries["ce"], [path], environment=environment)
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "the map loaded" in result.stderr and "refused" not in result.stderr, result.stderr[-4000:]
+
+    # (an unnamed set, which OpenSauce reads the stock files for too)
+    (resources / "loc.map").write_bytes(loc)
+    path.write_bytes(with_mod_set(data, name=b""))
+    result = run(binaries["ce"], [path], environment=environment)
+    assert "its mod data set (unnamed) isn't read" in result.stderr, result.stderr[-4000:]
+    assert "the map loaded" in result.stderr, result.stderr[-4000:]
+
+
+def test_mod_set_samples_in_a_stock_resource(built, tmp_path):
+    """a mod data set's map's own sound whose samples are in sounds.map, by
+    offset: they must be one of its resources there (a set's own go after
+    the stock ones)"""
+    binaries, _ = built
+    adpcm, external = 1, 1
+    map_size = len(ce_map(sound=[(adpcm, 36, external, 0)]))
+    offset = map_size + 0x1000
+    resources = tmp_path / "resources"
+    resources.mkdir()
+    environment = {"MAP_FUZZ_VERBOSE": "1", "MAP_FUZZ_CE_RESOURCES": str(resources)}
+    path = tmp_path / "mod_set_sound.map"
+    path.write_bytes(with_mod_set(ce_map(sound=[(adpcm, 36, external, offset)]), name=b"killzone"))
+    for name, entries, loaded in (("held", [(b"stock__permutations", 64, offset - 8)], True),
+                                  ("past", [(b"stock__permutations", 32, offset)], False),
+                                  ("none", [], False)):
+        (resources / "sounds.map").write_bytes(halo_pc_resource_map(2, entries, map_size + 0x2000))
+        result = run(binaries["ce"], [path], environment=environment)
+        assert result.returncode == 0, (name, result.stderr[-4000:])
+        assert ("the map loaded" in result.stderr) == loaded, (name, result.stderr[-4000:])
+        assert ("This map needs its killzone data files." in result.stderr) == (not loaded), \
+            (name, result.stderr[-4000:])
+
+
+def test_mod_set_name_that_cannot_be_one_refused(built, tmp_path):
+    """a set's name that is not letters, digits, '_' and '-' (31 at most) is
+    refused as any OpenSauce ask the game can't meet is"""
+    binaries, _ = built
+    data, loc = ce_map_with_model_data_and_string()
+    resources = tmp_path / "resources"
+    resources.mkdir()
+    (resources / "loc.map").write_bytes(loc)
+    for name in (b"..\\loc", b"a" * 32, b"a b"):
+        path = tmp_path / "mod_set_name.map"
+        path.write_bytes(with_mod_set(data, name=name))
+        result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1",
+                                                          "MAP_FUZZ_CE_RESOURCES": str(resources)})
+        assert result.returncode == 0, (name, result.stderr[-4000:])
+        assert "It needs OpenSauce." in result.stderr, (name, result.stderr[-4000:])
+        assert "the map loaded" not in result.stderr, (name, result.stderr[-4000:])
 
 
 if __name__ == "__main__":

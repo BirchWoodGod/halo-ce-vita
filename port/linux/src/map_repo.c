@@ -743,22 +743,3 @@ int map_repo_download(const struct map_repo_transport *transport, const char *na
 		*refused = MAP_REPO_REFUSED_MISMATCH;
 	return fail(why, why_size, "no mirror gave it (%s)", detail);
 }
-
-void map_repo_reset(void)
-{
-	pthread_mutex_lock(&map_repo_lock);
-	free(map_repo.index);
-	map_repo.index = NULL;
-	map_repo.index_size = 0;
-	memset(&map_repo.info, 0, sizeof(map_repo.info));
-	map_repo.fetched = 0;
-	map_repo.failed = 0;
-	map_repo.retry = 0;
-	map_repo.index_only = 0;
-	map_repo.mirrors_failed = 0;
-	map_repo.mirrors_retry = 0;
-	map_repo.has_mirrors = 0;
-	memset(&map_repo.index_floor, 0, sizeof(map_repo.index_floor));
-	memset(&map_repo.mirrors_floor, 0, sizeof(map_repo.mirrors_floor));
-	pthread_mutex_unlock(&map_repo_lock);
-}
