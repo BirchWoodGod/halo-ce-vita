@@ -87,8 +87,8 @@ played instead of HALO_DEDICATED's until HALO_DEDICATED is changed.
 /* (the server program's control unit, built with the host's ABI: plain
 types only) */
 #include "server_control.h"
-#include "networking/opence_wire.h" /* OpenCE's optional rules */
 #endif
+#include "networking/opence_wire.h" /* OpenCE's optional rules */
 #ifdef HALO_GAME_BROWSER
 /* (text chat's, port/linux/game/chat.h) */
 void chat_host_set(int mode, int filter);
