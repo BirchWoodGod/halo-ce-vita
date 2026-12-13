@@ -192,7 +192,7 @@ def ports_free(address):
 def play(binary, maps, work, name, mode, inputs, game_map, ticks, seed, local_players=1, bot=True, extra_env=None):
     """Runs one copy to the end of its ticks. Returns the path of its hashes.
     A recording's player is the scripted bot unless bot is False (no input
-    at all: tools/test_tricks.py writes its own actions over the recording's);
+    at all: a trick's test writes its own actions over the recording's);
     extra_env adds settings (debug.determinism_positions)."""
     folder = os.path.join(work, name)
     address = loopback_address()

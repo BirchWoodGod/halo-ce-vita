@@ -12,6 +12,12 @@ downloads it.
 
 #include "cabinet.h"
 
+/* on Android, a zip open already, as a path for the two below: "fd:<number>" (its
+file picker gives a descriptor, which can't be opened again by its path:
+port/android/native64/android64_spv3.c); the descriptor is read, never
+closed */
+#define SPV3_DESCRIPTOR_PREFIX "fd:"
+
 /* whether the path is SPV3's release: its zip, the folder it was unpacked to,
 or that folder's data folder or data/manifest.bin (any version: which one is
 told when it is installed) */

@@ -251,6 +251,8 @@ long object_iterator_new(void);
 long object_iterator_new(void) { return 0; }
 long object_iterator_next(void);
 long object_iterator_next(void) { return 0; }
+long opensauce_maps_join_refusal(void);
+long opensauce_maps_join_refusal(void) { return 0; }
 long p2p_hardware_id(void);
 long p2p_hardware_id(void) { return 0; }
 long p2p_joining_host(void);

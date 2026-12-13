@@ -6,9 +6,7 @@ The game lobby's layout (port/linux/game/lobby_screen.c), in the menus'
 on each side when the players don't fit one), the map card, the facts and
 the menu go for a screen of a given width (640 at 4:3, wider for the
 widescreen margins) and a given number of players, and which rows show.
-No game types, so the build machine can test it
-(port/linux/tests/lobby_layout_test.c): every piece stays inside the
-screen and apart from the others at every width and count.
+No game types.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -103,8 +101,5 @@ struct lobby_rect lobby_layout_menu_row(const struct lobby_layout *layout, int i
 row in it (NONE, -1, when scrolled out of view) */
 void lobby_layout_place(const struct lobby_layout *layout, const struct lobby_layout_inputs *inputs, int order,
 	int *column, int *row);
-/* whether two rects overlap, and whether inner lies wholly in outer */
-int lobby_rect_overlap(struct lobby_rect a, struct lobby_rect b);
-int lobby_rect_inside(struct lobby_rect inner, struct lobby_rect outer);
 
 #endif

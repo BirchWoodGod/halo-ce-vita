@@ -578,13 +578,10 @@ static int crash_ask(void)
 	typedef int (WINAPI *message_box_timeout_proc)(HWND, LPCWSTR, LPCWSTR, UINT, WORD, DWORD);
 	static const wchar_t text[] =
 		L"Chupathingy crashed.\n\n"
-		L"Do you want to send crash reports to the developers? They help us find and fix crashes.\n\n"
-		L"A report holds the game's version, where in the game it crashed and the calls that led there, the state "
-		L"of the game when it crashed (the call stacks and registers of its threads, and the list of its program "
-		L"files) and the end of its log, halo.log, with IP addresses taken out. Reports go to the Chupathingy "
-		L"site (network.browser_url) and its developers.\n\n"
-		L"The answer is kept in config.toml (crash_reports.upload): Yes sends the report of this crash and of "
-		L"every later one, No never sends one.";
+		L"Send crash reports to the developers?\n\n"
+		L"A report holds the game's version, where it crashed, its threads' call stacks and registers, its list "
+		L"of program files and the end of halo.log, with IP addresses removed. It goes to the Chupathingy site.\n\n"
+		L"Yes sends this report and later ones. No never sends one.";
 	/* (user32's MessageBoxTimeoutW, which Windows and Wine have and do not
 	document) */
 	message_box_timeout_proc message_box_timeout =

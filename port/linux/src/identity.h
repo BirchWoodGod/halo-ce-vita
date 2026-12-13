@@ -8,8 +8,7 @@ issuer certificate (CISS) the identity root keys vouch for
 and when to enroll, refresh and get a token (browser.c's thread does the
 asking).
 
-No SDL and no game here, so its tests build anywhere
-(port/linux/tests/identity_test.c, tools/test_identity.py). Every binary
+No SDL and no game here, so it builds anywhere. Every binary
 form is read and written byte by byte, little-endian, so big-endian hosts
 read them the same. Times are Unix seconds.
 */
@@ -47,9 +46,9 @@ Chupathingy's own builds; a fork registers its own at the site's
 /delta/clients and builds with -DIDENTITY_CLIENT_ID='"its-id"'. Printable
 ASCII, no quotes. A fork also needs a device key of its own: change the save
 root's folder (save_folder_default) or the key's file name
-(identity_slot_files). The site keeps a device key with the app it first
-signed in through, so a fork that finds Chupathingy's key is refused (409
-other_client) */
+(delta_device.key, browser.c). The site keeps a device key with the app it
+first signed in through, so a fork that finds Chupathingy's key is refused
+(409 other_client) */
 #ifndef IDENTITY_CLIENT_ID
 #define IDENTITY_CLIENT_ID "chupathingy"
 #endif
@@ -77,9 +76,13 @@ player shows by their verified name. Unknown marks are ignored */
 #define IDENTITY_MARK_BITS 0xFF000000UL
 enum
 {
-	/* a developer of the network's project: a blue flame on the helmet
+	/* a developer of the network's project: a red flame on the helmet
 	(port/linux/game/developer_flames.c) */
 	IDENTITY_MARK_DEVELOPER = 0x01000000,
+	/* a tester of the network's project: a blue flame */
+	IDENTITY_MARK_TESTER = 0x02000000,
+	/* the network's project lead: a black flame */
+	IDENTITY_MARK_OWNER = 0x04000000,
 };
 
 /* sign-in by code (Quick Connect): the code's characters (as a console's
@@ -212,10 +215,6 @@ int identity_signout_message(const char *audience, const unsigned char *nonce, c
 /* the code a device shows (ABCD-EFGH) for its key and the site's code
 nonce: IDENTITY_CODE_TEXT bytes into code */
 void identity_device_code(const unsigned char *public_key, const unsigned char *code_nonce, char *code);
-/* a code as typed (any case, a dash or spaces or not): its 8 characters in
-the code alphabet into code (IDENTITY_CODE_TEXT, shown with the dash): 1,
-or 0 for one that isn't */
-int identity_clean_code(const char *typed, char *code);
 /* a code another device approves (Link a device): a device's or console's
 (8 characters) or an older copy's Link Profile code (6), as typed; its
 characters without the dash into code (IDENTITY_CODE_LENGTH + 1): 1, or 0
@@ -354,15 +353,6 @@ enum
 	IDENTITY_SENT_UNKNOWN_TOKEN,
 };
 int identity_token_sent(struct identity_state *state, int status, const char *response, unsigned long now);
-/* more than one account on a copy (docs/delta/link.md, Devices): each Halo
-profile that signs in to its own account has a device key of its own,
-delta_device_<n>.key and .cert (n from 1); delta_accounts.txt in the save
-root maps a Halo profile (its save folder's name) to n, one "name n" a
-line. The n of a Halo profile in that text, 0 for the copy's own key
-(delta_device.key). Builds of 0.9.1 read it and show one account a copy */
-int identity_account_slot(const char *text, const char *profile);
-/* a slot's file names (n 0: the copy's own): its key's and certificate's */
-void identity_slot_files(int slot, char *key_name, char *cert_name, int size);
 
 /* whether a request may go with the player key now (stage C): only with no
 certificate and not signed out, or to a site that doesn't speak identity */

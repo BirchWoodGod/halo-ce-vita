@@ -26,6 +26,21 @@ threads, asynchronous procedure calls, time, memory and debug output.
 
 /* ---------- logging */
 
+/* while on (platform_log_durable), each line is on the disk before
+platform_log returns, not only handed to the system: for the lines before a
+step that can hang the computer or reset its graphics (bgfx's Vulkan start,
+game issue #2206), which a restart would otherwise lose. The desktops' and
+Android's (posix_sync); elsewhere the lines are written as always */
+#if defined(_WIN32) || defined(__APPLE__) || defined(__linux__) || defined(__FreeBSD__)
+#define PLATFORM_LOG_CAN_SYNC 1
+#endif
+static int platform_log_sync_lines;
+
+void platform_log_durable(int on)
+{
+	platform_log_sync_lines = on;
+}
+
 void platform_log(const char *format, ...)
 {
 	va_list arguments;
@@ -126,6 +141,10 @@ void platform_log(const char *format, ...)
 	if (handle)
 	{
 		fprintf(handle, PLATFORM_LOG_PREFIX "%s\n", buffer);
+#ifdef PLATFORM_LOG_CAN_SYNC
+		if (platform_log_sync_lines && fflush(handle) == 0)
+			posix_sync(fileno(handle));
+#endif
 		fclose(handle);
 	}
 #endif
@@ -841,8 +860,53 @@ microsecond counter instead: coarse enough that 32-bit intermediate
 arithmetic in the game stays in range, fine enough for frame timing. */
 #define PLATFORM_PERFORMANCE_FREQUENCY 1000000ULL
 
+/* debug.fixed_step (HALO_FIXED_STEP): a repeatable run, for the draw hash
+(debug.draw_hash, tools/draw_hash.py). The performance counter, which the
+game times its frames by (main.c's main_update_time_unthrottled, with
+display.interpolation on), stands still between frames and moves a
+thirtieth of a second at each one presented (platform_fixed_step_frame,
+d3d8_gl.c): every frame is one tick of game time however long it took to
+draw, so frame n of two runs is the same moment, and what the renderer
+keeps from frame to frame (an object's lighting eased toward its new one)
+is the same too (each game also starts from the same random numbers:
+determinism_check.c). The counter is otherwise used only for the game's
+profiling. From Lord BirchWood's Vita port (its HALO_FIXED_DT). A console
+has it with its developer tools only (HALO_CONSOLE_NO_DRAW_HASH) */
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+static int fixed_step = -1;
+/* (a count of frames in a word every build has atomics for: the 32-bit
+consoles have none of 64 bits, and the count wraps after 4 years) */
+static unsigned long fixed_step_frames;
+
+int platform_fixed_step(void)
+{
+	if (fixed_step < 0)
+		fixed_step = config_boolean("debug.fixed_step") ? 1 : 0;
+	return fixed_step;
+}
+
+void platform_fixed_step_frame(void)
+{
+	if (platform_fixed_step())
+		__atomic_add_fetch(&fixed_step_frames, 1, __ATOMIC_RELAXED);
+}
+#endif
+
 BOOL WINAPI QueryPerformanceCounter(LARGE_INTEGER *count)
 {
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (platform_fixed_step())
+	{
+		/* (33334 microseconds a frame, every frame: a thirtieth rounded
+		down to whole microseconds came as 33333 or 33334, and the game's
+		ticks then fell one, none or two to a frame, in a pattern that
+		depended on the frames before the map. A frame a hair longer than
+		a tick is one tick, until the extra adds up to a whole one, every
+		50,000 frames) */
+		count->QuadPart = (LONGLONG)((unsigned long long)__atomic_load_n(&fixed_step_frames, __ATOMIC_RELAXED) * 33334ULL);
+		return TRUE;
+	}
+#endif
 	count->QuadPart = (LONGLONG)(platform_clock_nanoseconds() / (1000000000ULL / PLATFORM_PERFORMANCE_FREQUENCY));
 	return TRUE;
 }

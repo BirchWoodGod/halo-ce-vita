@@ -13,7 +13,7 @@ It takes server_control.c's settings (HALO_DEDICATED_CONTROL,
 HALO_DEDICATED_CONSOLE), HARNESS_DATA (the data folder) and
 HARNESS_SITE_ROLES (set: a site role list, as if from the role cache),
 HARNESS_STDERR_LINES (a number n: a line on standard error every n frames,
-as platform_log writes the server's log; tools/test_server_terminal.py) and
+as platform_log writes the server's log) and
 HARNESS_SETUP_MODE (set: started as a server with no playlist, for the
 first-run setup; "harness: waiting 1" and "harness: waiting 0" tell when
 the hold starts and ends). On its standard
@@ -38,9 +38,9 @@ runs until it is killed.
 #include <string.h>
 #include <time.h>
 
-#include "../platform/server_control.h"
+#include "../../port/linux/host/server_control.h"
 
-#include "../src/server_roles.h"
+#include "../../port/linux/host/server_roles.h"
 
 /* ---------- the platform layer's, stood in for */
 

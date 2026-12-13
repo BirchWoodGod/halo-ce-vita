@@ -1,7 +1,8 @@
 /*
 CONTENT_AUDIO.C
 
-IMA ADPCM's step and its tables (content_audio.h).
+IMA ADPCM's step and its tables, and the Xbox ADPCM block decoder
+(content_audio.h).
 */
 
 #include "content_audio.h"
@@ -40,4 +41,46 @@ int content_ima_expand(int code, int *value, int *step)
 	if (*step < 0) *step = 0;
 	if (*step > 88) *step = 88;
 	return *value;
+}
+
+unsigned content_ima_quantize(int sample, int *value, int *step)
+{
+	int error = sample - *value, divisor = content_ima_steps[*step];
+	unsigned code = error < 0 ? 8 : 0, bit;
+
+	if (error < 0) error = -error;
+	for (bit = 4; bit; bit >>= 1, divisor >>= 1)
+	{
+		if (error >= divisor)
+		{
+			code |= bit;
+			error -= divisor;
+		}
+	}
+	content_ima_expand((int)code, value, step);
+	return code;
+}
+
+void content_xbox_adpcm_decode(const unsigned char *block, int channels, int channel, short *out, long stride)
+{
+	const unsigned char *header = block + channel * 4;
+	int predictor = (short)(header[0] | (header[1] << 8));
+	int index = header[2] > 88 ? 88 : header[2];
+	int group, byte;
+
+	out[0] = (short)predictor;
+	for (group = 0; group < 8; group++)
+	{
+		const unsigned char *nibbles = block + 4 * channels + (group * channels + channel) * 4;
+
+		for (byte = 0; byte < 4; byte++)
+		{
+			/* (nibble n codes sample n + 1) */
+			int sample = group * 8 + byte * 2 + 1;
+
+			out[sample * stride] = (short)content_ima_expand(nibbles[byte] & 0xf, &predictor, &index);
+			if (sample + 1 < CONTENT_XBOX_ADPCM_BLOCK_SAMPLES)
+				out[(sample + 1) * stride] = (short)content_ima_expand(nibbles[byte] >> 4, &predictor, &index);
+		}
+	}
 }

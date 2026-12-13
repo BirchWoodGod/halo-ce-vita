@@ -213,6 +213,53 @@ int posix_rename_directory(const char *from, const char *to)
 	return MoveFileA(from, to) ? 0 : fail();
 }
 
+int posix_move_link(const char *from, const char *to, int levels)
+{
+	/* (a link or junction here stays where it is, and is read there: the
+	data root's move leaves it, xbox_files.c) */
+	(void)from;
+	(void)to;
+	(void)levels;
+	return 0;
+}
+
+#ifndef SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE
+#define SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE 0x2
+#endif
+
+int posix_make_directory_link(const char *target, const char *path)
+{
+	char windows_target[MAX_PATH];
+	char *cursor;
+
+	if (strlen(target) >= sizeof(windows_target))
+		return -1;
+	strcpy(windows_target, target);
+	for (cursor = windows_target; *cursor; cursor++)
+	{
+		if (*cursor == '/')
+			*cursor = '\\';
+	}
+	/* (Developer Mode's, without the right to make links; Windows before
+	1703 knows only the first flag) */
+	if (CreateSymbolicLinkA(path, windows_target,
+			SYMBOLIC_LINK_FLAG_DIRECTORY | SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE))
+	{
+		return 0;
+	}
+	if (GetLastError() == ERROR_INVALID_PARAMETER && CreateSymbolicLinkA(path, windows_target, SYMBOLIC_LINK_FLAG_DIRECTORY))
+		return 0;
+	return fail();
+}
+
+int posix_remove_link(const char *path)
+{
+	/* (a directory link is taken away as a folder is, leaving its target) */
+	if (RemoveDirectoryA(path) || DeleteFileA(path))
+		return 0;
+	return fail();
+}
+
 int posix_sync(int descriptor)
 {
 	/* (_commit is FlushFileBuffers on the descriptor's handle) */
@@ -386,3 +433,12 @@ void posix_describe_address(void *address, char *buffer, posix_ulong size)
 	buffer[size - 1] = 0;
 }
 #endif
+
+/* (GetThreadTimes moves only at the scheduler's interval, about 16 ms, too
+coarse to time a 20 ms budget; and QueryThreadCycleTime's cycles aren't
+time: the caller keeps its wall clock) */
+int posix_thread_processor_microseconds(posix_ulong *microseconds)
+{
+	*microseconds = 0;
+	return 0;
+}

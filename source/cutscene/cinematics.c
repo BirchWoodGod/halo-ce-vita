@@ -55,6 +55,7 @@ symbols in this file:
 #include "cseries.h"
 #include "cseries/errors.h"
 #include "cinematics.h"
+#include "map_kind.h" /* port: port/linux/include/map_kind.h */
 #include "ai/ai.h"
 #include "bitmaps/bitmaps.h"
 #include "bitmaps/bitmap_group.h"
@@ -161,10 +162,50 @@ void cinematic_initialize_for_new_map(
 	return;
 }
 
+/* port: whether the checkpoint a skip goes back to exists. A skip reverts to
+the checkpoint cinematic_skip_start's script takes; any game_save during the
+cutscene replaced it (a level's "save whenever safe" loop, a50's and b40's
+general_save, c20's, d20's and d40's), and a skip then came back past the
+script's game_reverted test, partway into the cutscene, and the rest of it
+played again (OpenCE #684: Mercury Rising's intro). Once that checkpoint
+exists, other saves are held until the cutscene ends (main_save_map_private).
+Not kept in the game state: a revert or a load while the cutscene can be
+skipped is its checkpoint coming back */
+static boolean cinematic_skip_checkpoint_taken = FALSE;
+
 void cinematic_skip_start(
 	void)
 {
 	cinematic_globals->can_be_skipped = TRUE;
+	/* port: (the next cutscene's own checkpoint is never held) */
+	cinematic_skip_checkpoint_taken = FALSE;
+
+	return;
+}
+
+/* port: whether the save asked for is held: in a skippable cutscene whose
+checkpoint exists. Xbox content keeps the retail game's saves (keep-it-halo),
+but in network co-op, which the Xbox never had */
+boolean cinematic_port_skip_holds_saves(
+	void)
+{
+	return cinematic_globals && cinematic_globals->can_be_skipped && cinematic_skip_checkpoint_taken &&
+		(!map_kind_is(MAP_KIND_XBOX) || network_coop_active());
+}
+
+void cinematic_port_skip_note_saved(
+	void)
+{
+	if (cinematic_globals && cinematic_globals->can_be_skipped)
+		cinematic_skip_checkpoint_taken = TRUE;
+
+	return;
+}
+
+void cinematic_port_skip_note_loaded(
+	void)
+{
+	cinematic_skip_checkpoint_taken = cinematic_globals && cinematic_globals->can_be_skipped;
 
 	return;
 }
@@ -491,19 +532,18 @@ void cinematic_render(
 					wide_bounds.x1 += cinematic_title_edge_shift(title_bounds->x1, extra);
 					/* port: MCC title layout uses the final screen anchor. */
 					mcc_hud_title_bounds(&wide_bounds, title->justification, title->text_flags);
-					/* port: an MCC title past the bottom moves up to fit */
-					mcc_hud_title_fit(&wide_bounds, unicode_string_list_get_string(
-						help_text_tag_index, title->text_index));
 					title_bounds = &wide_bounds;
 				}
+				/* port: an MCC title's line breaks as MCC counts them
+				(mcc_hud_title_text) */
 				rasterizer_draw_unicode_string(
 					title_bounds,
 					NULL,
 					NULL,
 					0,
-					unicode_string_list_get_string(
+					mcc_hud_title_text(unicode_string_list_get_string(
 						help_text_tag_index,
-						title->text_index));
+						title->text_index)));
 
 				rasterizer_text_set_shadow_color(0);
 			}
@@ -523,6 +563,26 @@ void cinematic_render(
 	}
 
 	return;
+}
+
+/* port: a chapter title's fade in, up and fade out times (Stubbs mode's
+cinematic_clear_title: port/linux/game/stubbs_functions.c); FALSE for none */
+boolean cinematic_title_get_times(
+	short title_index,
+	real *fade_in_time,
+	real *up_time,
+	real *fade_out_time)
+{
+	struct scenario *scenario = global_scenario_index != NONE ? global_scenario_get() : NULL;
+	struct scenario_cutscene_title const *title;
+
+	if (!scenario || !VALID_INDEX(title_index, scenario->cutscene_chapter_titles.count))
+		return FALSE;
+	title = TAG_BLOCK_GET_ELEMENT(&scenario->cutscene_chapter_titles, title_index, struct scenario_cutscene_title);
+	*fade_in_time = title->fade_in_time;
+	*up_time = title->up_time;
+	*fade_out_time = title->fade_out_time;
+	return TRUE;
 }
 
 void cinematic_set_title(

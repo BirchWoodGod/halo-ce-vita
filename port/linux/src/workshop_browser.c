@@ -282,6 +282,18 @@ static void libraries_look(int force)
 	free(found);
 }
 
+/* the game's own Steam library's folder (own_library's) */
+static char own_library_path[STEAM_WORKSHOP_PATH_SIZE];
+
+/* whether the game's own download has the item under way or waiting its turn */
+static int own_download_running(const char *id)
+{
+	unsigned long long done = 0, total = 0;
+	int state = steam_link_progress(id, &done, &total, NULL, 0);
+
+	return state == STEAM_BRIDGE_ITEM_QUEUED || state == STEAM_BRIDGE_ITEM_DOWNLOADING;
+}
+
 /* where an item's folders stand, in any library */
 static int item_state(const char *id)
 {
@@ -303,7 +315,16 @@ static int item_state(const char *id)
 		if (join(folder, sizeof(folder), workshop.libraries[library], DOWNLOADS_FOLDER) &&
 			join(item, sizeof(item), folder, id) && is_directory(item))
 		{
-			state = WORKSHOP_ITEM_INSTALLING;
+			/* (the game's own library: a part its own download left, stopped
+			unless that download is running; any other: Steam installing it) */
+			if (own_library_path[0] && !strcmp(workshop.libraries[library], own_library_path) &&
+				!own_download_running(id))
+			{
+				if (state == WORKSHOP_ITEM_NOT_INSTALLED)
+					state = WORKSHOP_ITEM_STOPPED;
+			}
+			else
+				state = WORKSHOP_ITEM_INSTALLING;
 		}
 	}
 	return state;
@@ -463,8 +484,7 @@ static void page_row_make(void)
 	snprintf(item->id, sizeof(item->id), "page");
 	snprintf(item->title, sizeof(item->title), "More items");
 	snprintf(item->kind, sizeof(item->kind), "Page %d", workshop.page > 0 ? workshop.page : 1);
-	snprintf(item->description, sizeof(item->description), "Steam's list, a page at a time. NEXT PAGE shows the "
-		"next; the pages seen are kept for ten minutes.");
+	snprintf(item->description, sizeof(item->description), "Press NEXT PAGE for more.");
 	item->size = -1;
 	item->setup = WORKSHOP_ROW_PAGE;
 	item->step = -1;
@@ -718,6 +738,7 @@ static int bridge_state(struct workshop_browser_item *item, int folder_state)
 
 	item->steam_subscribed = 0;
 	item->downloaded = item->total = 0;
+	item->retrying = 0;
 	item->steam_error[0] = 0;
 	/* (a GET or UPDATE the game's own download refused: its word stays
 	until asked again) */
@@ -747,6 +768,7 @@ static int bridge_state(struct workshop_browser_item *item, int folder_state)
 	case STEAM_BRIDGE_ITEM_DOWNLOADING:
 		item->downloaded = known.downloaded;
 		item->total = known.total;
+		item->retrying = known.retrying;
 		return folder_state == WORKSHOP_ITEM_INSTALLED ? folder_state : WORKSHOP_ITEM_DOWNLOADING;
 	case STEAM_BRIDGE_ITEM_QUEUED:
 		return folder_state == WORKSHOP_ITEM_NOT_INSTALLED ? WORKSHOP_ITEM_WAITING : folder_state;
@@ -1284,6 +1306,9 @@ static void *preview_thread(void *context)
 	unsigned char *data, *pixels = NULL, *small = NULL;
 	int size = 0, width = 0, height = 0, small_width = 0, small_height = 0;
 	struct preview_failure failure;
+#ifdef HALO_GAME_BROWSER
+	char sized[256];
+#endif
 
 	memset(&failure, 0, sizeof(failure));
 	/* (the item's own picture first, then the cache, then Steam's: one that
@@ -1321,7 +1346,11 @@ static void *preview_thread(void *context)
 		free(answer);
 	}
 	data = NULL;
-	if (!pixels && job->url[0] && !(data = download(job->url, &size, &failure)) && failure.transient && job->cache[0])
+	/* (Steam's picture host asked for it at the size it is shown: the
+	pictures larger than the decoder takes come too) */
+	if (job->url[0] && !workshop_browser_picture_url(job->url, sized, sizeof(sized)))
+		snprintf(sized, sizeof(sized), "%s", job->url);
+	if (!pixels && job->url[0] && !(data = download(sized, &size, &failure)) && failure.transient && job->cache[0])
 	{
 		/* (cut off or no answer: nothing half kept, the next try starts clean) */
 		remove(job->cache);
@@ -2116,8 +2145,6 @@ static void list_take(void)
 
 /* ---------- public code */
 
-/* the game's own Steam library's folder (own_library's) */
-static char own_library_path[STEAM_WORKSHOP_PATH_SIZE];
 
 /* (own_library's: set, or set again once WORKSHOP FOLDER changed it) */
 static int own_library_set;
@@ -2748,7 +2775,7 @@ int workshop_browser_subscribe(int index)
 		return 0;
 	/* (OPEN: an item Steam has, or is fetching: its page, nothing asked;
 	the game's own download shows its progress instead) */
-	if (workshop.items[index].state != WORKSHOP_ITEM_NOT_INSTALLED)
+	if (workshop.items[index].state != WORKSHOP_ITEM_NOT_INSTALLED && workshop.items[index].state != WORKSHOP_ITEM_STOPPED)
 	{
 		if (!link_offered() && !config_boolean("debug.workshop_no_steam"))
 			platform_open_url(url);
@@ -2909,12 +2936,48 @@ int workshop_browser_cancel(int index)
 			pending_gets[slot][0] = 0;
 	}
 	/* (the Steam client's subscription undone if the GET made it: the
-	client stops downloading as the game's own download does) */
+	client stops downloading as the game's own download does, which keeps
+	its part for a GET to go on from) */
 	if (bridge_ready())
 		steam_bridge_cancel(item->id);
-	steam_link_cancel_get(item->id);
+	steam_link_stop(item->id);
 	failed_clear(item->id);
-	platform_log("Workshop: item %s's GET cancelled", item->id);
+	platform_log("Workshop: item %s's GET stopped", item->id);
+	item->subscribed = 0;
+	item->steam_error[0] = 0;
+	item->downloaded = item->total = 0;
+	item->state = WORKSHOP_ITEM_NOT_INSTALLED;
+	/* (the watcher's next look finds the part: Stopped) */
+	workshop.watch_time = 0;
+	return 1;
+}
+
+/* the item's part in the game's own library: 1 if it is there */
+static int own_part(const char *id, char *path, int size)
+{
+	return own_library_path[0] && workshop_browser_id_valid(id) &&
+		snprintf(path, (size_t)size, "%s/" DOWNLOADS_FOLDER "/%s", own_library_path, id) < size && is_directory(path);
+}
+
+int workshop_browser_part_kept(int index)
+{
+	const struct workshop_browser_item *item = workshop_browser_item(index);
+	char path[STEAM_WORKSHOP_PATH_SIZE];
+
+	return item && !item->setup && item->state != WORKSHOP_ITEM_INSTALLED && link_offered() &&
+		own_part(item->id, path, sizeof(path)) && !own_download_running(item->id);
+}
+
+int workshop_browser_discard(int index)
+{
+	const struct workshop_browser_item *shown = workshop_browser_item(index);
+	struct workshop_browser_item *item = shown && !shown->setup ? item_by_id(shown->id) : NULL;
+
+	if (!item || !workshop_browser_part_kept(index))
+		return 0;
+	/* (deleted once nothing holds its files: steam_link_discard_follow) */
+	steam_link_discard(item->id);
+	failed_clear(item->id);
 	item->subscribed = 0;
 	item->steam_error[0] = 0;
 	item->downloaded = item->total = 0;
@@ -3054,11 +3117,20 @@ static void *check_thread(void *context)
 			snprintf(checking.title, sizeof(checking.title), "%s", found.title);
 			checking.size = found.size;
 		}
+		/* (an item Steam doesn't show, result 9 and no fields: private,
+		friends-only or removed, not "not a Halo CE item") */
+		else if (status == 200 && count >= 0)
+		{
+			long long result = workshop_browser_read_details_result(response, (int)strlen(response));
+
+			checking.state = result > 1 ? WORKSHOP_CHECK_HIDDEN : WORKSHOP_CHECK_REFUSED;
+		}
 		else
-			checking.state = status == 200 && count >= 0 ? WORKSHOP_CHECK_REFUSED : WORKSHOP_CHECK_FAILED;
+			checking.state = WORKSHOP_CHECK_FAILED;
 		platform_log("Workshop: the join's item %s checked with Steam: %s", id,
 			checking.state == WORKSHOP_CHECK_OK ? "a Halo CE item" : checking.state == WORKSHOP_CHECK_REFUSED ?
-			"not a Halo CE item of MCC's" : "no answer");
+			"not a Halo CE item of MCC's" : checking.state == WORKSHOP_CHECK_HIDDEN ?
+			"Steam doesn't show it to everyone (private, friends-only or removed)" : "no answer");
 	}
 	pthread_mutex_unlock(&checking.lock);
 	free(response);
@@ -3301,15 +3373,14 @@ void workshop_join_cancel(void)
 	{
 		/* (asked of Steam: the Steam client's subscription undone if this
 		join made it, so the client stops downloading too, and the game's
-		own download stopped and its part deleted, as the tab's CANCEL;
-		the item was missing when the join asked, so this is never an
-		update's copy) */
+		own download stopped with its part kept, as the tab's STOP: the
+		Workshop tab shows it Stopped, to get or delete) */
 		if (joining.asked)
 		{
 			if (bridge_ready())
 				steam_bridge_cancel(joining.id);
 			if (link_offered())
-				steam_link_cancel_get(joining.id);
+				steam_link_stop(joining.id);
 			platform_log("Workshop: the join's item %s cancelled", joining.id);
 		}
 		if (!workshop.tab_open)

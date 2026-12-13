@@ -52,6 +52,13 @@ the baseline; posix_ui_font_free frees it; NULL for an empty glyph */
 unsigned char *posix_ui_font_glyph(int font, float pixel_height, unsigned int codepoint, int *width, int *height,
 	int *x_offset, int *y_offset);
 void posix_ui_font_free(unsigned char *bitmap);
+/* a glyph's coverage drawn scale_x and scale_y pixels a font unit (the
+high-res text's measures: text_hires.c), its pen shift_x and shift_y of a
+pixel right and down of the pixel it is in; and a glyph's advance in font
+units */
+unsigned char *posix_ui_font_glyph_scaled(int font, float scale_x, float scale_y, float shift_x, float shift_y,
+	unsigned int codepoint, int *width, int *height, int *x_offset, int *y_offset);
+float posix_ui_font_advance_units(int font, unsigned int codepoint);
 /* a font drawn from a file (a TrueType or OpenType font, whole path) in
 place of its built-in face, or from its built-in face again (NULL or ""):
 1 when the file is drawn; 0 when it cannot be read or is no font (the

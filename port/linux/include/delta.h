@@ -8,8 +8,8 @@ which stays OpenCE's byte for byte. This header holds Delta Peer's numbers
 number's compatibility table, this build's wire, and the signed legacy
 table's calls (port/linux/src/delta.c).
 
-The compatibility table documents the legacy numbers and checks
-halo_port_limits.h against them (tools/test_delta.py). Delta Peer's wire
+The compatibility table documents the legacy numbers; halo_port_limits.h
+follows them. Delta Peer's wire
 format is port/linux/src/delta_wire.h; its sessions are delta_peer.c.
 
 Plain C89 (no // comments, no stdint.h): Warthog (the Xbox build, MSVC 7.1)
@@ -58,8 +58,7 @@ whose 26 bytes are all its own (docs/delta/registry.md, "Network versions"):
 no project tag is read from it */
 #define DELTA_ADVERTISED_MODDED_VERSION 0xFF00
 
-/* The projects a layout 2 tag names (docs/delta/registry.md, "Projects";
-tools/test_delta_registry.py checks them): X(symbol, number, key, name).
+/* The projects a layout 2 tag names (docs/delta/registry.md, "Projects"): X(symbol, number, key, name).
 1 is ours, which writes layout 1 alone. New numbers come from the
 registry. */
 #define DELTA_PROJECT_OURS 1
@@ -238,6 +237,36 @@ enum delta_capability
 	without it (OpenCE's, an older build) counts as ready. A player host
 	offers it while its lobby is up; a dedicated server never does */
 	_delta_capability_lobby_ready = 26,
+	/* a game's third and fourth grenade counts (docs/delta/peer.md, Grenade
+	counts): an OpenSauce map's globals may list four grenade types (SPV3's
+	cluster and anti-matter grenades), and the game's messages carry two
+	counts a unit. The host sends every unit's third and fourth counts
+	(GRENADE_COUNTS) to each client that agreed to it; a machine without it
+	plays as it always did, and its third and fourth counts stay its own */
+	_delta_capability_grenade_counts = 27,
+	/* OpenSauce's seats on bipeds (docs/delta/peer.md, Biped seats): on an
+	OpenSauce map a unit may ride a biped's seat, which the game's seat
+	messages name as they name a vehicle's. A machine without it drops such
+	a seat entry, so a host lets units take a biped's seat, and sends its AI
+	into one, only while every machine in its game has it. No message of
+	its own */
+	_delta_capability_biped_seats = 28,
+	/* matchmaking's tickets (docs/delta/peer.md, Match tickets): a client
+	the network matched into a game shows its host the ticket the network
+	signed for its machine (MATCH_TICKET), and a host in matchmaking mode
+	lets in only machines with a good ticket for its match. A host offers
+	it only in matchmaking mode */
+	_delta_capability_match_ticket = 29,
+	/* the scripts' rcon (server/docs/lua.md, Scripts' rcon): a server's Lua
+	scripts (SAPP's API) and its players' Chimera scripts talk as they do on
+	Custom Edition, over rcon. The host sends a script's line for a player
+	(SAPP's rprint) to that player's machine (SCRIPT_LINE), where its
+	scripts' "rcon message" callback reads it; a client sends its scripts'
+	rcon command (SCRIPT_COMMAND), which the host's scripts get as
+	EVENT_COMMAND. A dedicated server with Lua offers it, and so does a
+	player's game with Lua; a machine without it gets the line as the
+	server's chat line, as before */
+	_delta_capability_script_rcon = 30,
 
 	NUMBER_OF_DELTA_CAPABILITIES
 };
@@ -291,7 +320,7 @@ one table every place that names a platform reads (a new platform gets its
 row here): its number, its key on the wire and the list (never changed),
 its short tag on an Online Games row, its name in Online Games' details, and
 its name in the PC menus' capitals. The unknown platform's tag and names are
-empty. delta_test.c checks the rows against the registry. */
+empty. The rows follow the registry. */
 #define DELTA_PLATFORM_NAMES(X) \
 	X(_delta_platform_unknown, "unknown", "", "", "") \
 	X(_delta_platform_pc_windows, "pc_windows", "WIN", "Windows", "WINDOWS") \
@@ -359,8 +388,9 @@ a game it joins (unless its player opted in: network.platform_limits =
 and whether it plays network co-op (a host offers no co-op while a machine
 that does not is in its game: delta_peer_room_coop). One row a platform, in
 the registry's order. The consoles' rows are placeholders until their ports
-play (the original Xbox's is the owner's: it hosts 16 and joins 32, no
-co-op; a stock build of 16 players claims 16 in its key; the Xbox 360's and
+play (the original Xbox's: it hosts 16 and joins 32, and plays network co-op
+of up to 4 players, which its own build holds to: HALO_CONSOLE_COOP_PLAYERS;
+a stock build of 16 players claims 16 in its key; the Xbox 360's and
 the Wii U's hold 32, as their builds do), as are the
 other ports' (docs/delta/peer.md, "Platform numbers"); the signed
 legacy table's "platform_policy" section is to tune them without a release
@@ -372,7 +402,7 @@ legacy table's "platform_policy" section is to tune them without a release
 	X(_delta_platform_pc_linux, 128, 128, 128, 12, 1) \
 	X(_delta_platform_android, 128, 128, 128, 11, 1) \
 	X(_delta_platform_steam_deck, 128, 128, 128, 14, 1) \
-	X(_delta_platform_xbox, 16, 32, 128, 6, 0) \
+	X(_delta_platform_xbox, 16, 32, 128, 6, 1) \
 	X(_delta_platform_xbox360, 32, 32, 128, 9, 1) \
 	X(_delta_platform_wiiu, 32, 32, 128, 10, 1) \
 	X(_delta_platform_switch, 16, 16, 128, 12, 1) \
@@ -443,7 +473,7 @@ wire a build advertised is DELTA_WIRE_FIRST_ADVERTISED: what a host of the
 old layout put in the advertisement's old wire slot was its oldest compatible
 wire from there on, as released clients compare it for an exact match
 (delta_compat.h). Every row from DELTA_WIRE_CONSOLE_FLOOR on reaches back to
-it (tools/test_delta.py fails otherwise): the oldest wire a console build in
+it: the oldest wire a console build in
 the wild plays, so that every Chupathingy platform stays in one pool
 (docs/delta/versioning.md, "The console floor"). Raise it only when every console port
 has shipped a newer wire. */
@@ -462,8 +492,8 @@ has shipped a newer wire. */
 /* Each wire's newest OpenCE network version that every build of it plays by
 its own rules (DELTA_LEGACY_NEWEST when it was made): the most a signed
 table's row may widen that wire's builds to safely, without layouts. A row is
-added with the wire and never changed (tools/test_delta.py holds the released
-ones); DELTA_WIRE's is DELTA_LEGACY_NEWEST, so a build that learns a newer
+added with the wire and never changed (the released
+ones stay as they were); DELTA_WIRE's is DELTA_LEGACY_NEWEST, so a build that learns a newer
 version's rules has a new wire. */
 #define DELTA_WIRE_LEGACY_NEWEST(X) \
 	X("chupa-28a", 28) \
@@ -487,7 +517,7 @@ below, and the one announced, the newest this build or the signed table has
 proven as a host) are presumed additive: a client joins their hosts from the
 day OpenCE raises, before a table follows. The built-in maximum
 (HALO_PORT_NETWORK_VERSION_MAXIMUM) is at least the table's newest version
-plus this (tools/test_delta.py), and a signed table's row at least its
+plus this, and a signed table's row at least its
 announce plus this, and never below the built-in maximum (delta.c). Such a host's game is played as an additive
 raise is: what the client does not know it drops, and content it can't
 match (a map of another version) ends its join rather than playing on. A
@@ -496,7 +526,7 @@ raise that changes an existing message is breaking: a release follows it
 #define DELTA_LEGACY_PRESUMED 1
 
 /* the newest OpenCE network version whose rules this build plays as a
-client (DELTA_LEGACY_VERSIONS' newest row: tools/test_delta.py). A Delta
+client (DELTA_LEGACY_VERSIONS' newest row). A Delta
 client says it in its HELLO, and a host goes by it, with the number it
 announces, for what that client reads: the game settings record of 35's
 layout, and whether it reports a static target's own damage
@@ -656,7 +686,7 @@ in the build that enforces it, as a host and a dedicated server alike.
 tools/delta_table.py refuses a row that requires a name not listed here. */
 #define DELTA_HOST_PROTECTIONS(X) \
 	X(hit_report_checks, 1) /* each client's hit report checked before the host deals it (network_damage.c): the reporter's own player, damage of a weapon they hold or lately held, a grenade the host saw them throw or the vehicle they drive, the target near where the host had it when the shooter saw it (a second back at most), within the weapon's reach, no more hits than the weapon fires */ \
-	X(hit_line_of_sight, 1) /* a reported hit refused when the host sees the shot blocked between shooter and target (network_damage.c, network.hit_line_of_sight, on by default on hosts and dedicated servers): from 0.9.0 */ \
+	X(hit_line_of_sight, 1) /* each reported hit checked for a line between shooter and target (network_damage.c): from 0.9.0. Until the check's rewrite (#2022) it is checked and logged; refused only when network.hit_line_of_sight enforces (off by default). Counted as had either way, so hosts announce what the table proves as before */ \
 	X(address_machine_limit, 0) /* a limit on the machines joined from one address (OpenCE's refusal 13): 0.9.0 has it (network.max_machines_per_address), off by default on a player's host, so 0 until hosts and dedicated servers alike enforce it */ \
 	X(map_votes, 0) /* the host runs OpenCE's map votes (messages 94 and 95): in no build yet */
 /* the most names a row's "requires" may give */

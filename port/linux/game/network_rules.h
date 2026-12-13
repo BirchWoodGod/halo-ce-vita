@@ -11,9 +11,7 @@ message, how near a static target's copy must be), and the layouts those
 versions' facts make, which a signed legacy table extends for newer versions
 (delta.h, "layouts"), a host's budget for its client machines' lobby
 messages, and which machines a host's limit on machines of one address
-refuses. network_distributed.c asks, the unit tests (port/linux/tests/
-network_rules_test.c, lobby_budget_test.c, address_limit_test.c) check the
-answers byte for byte. Nothing here has
+refuses. network_distributed.c asks. Nothing here has
 a dependency but the C library and delta.h's numbers; multi-byte values are
 little-endian, as on every machine the game runs on.
 */
@@ -63,9 +61,11 @@ the 32-byte action and the buttons of four ticks (52 bytes in all) */
 /* ---------- prototypes/NETWORK_RULES.C */
 
 /* whether a biped is in floor contact with its elevator: not in the air,
-with a support surface, and its elevator counter just set (an elevator it
-remembers after a jump or a step off is not contact) */
-int network_rules_floor_contact(int airborne, int has_support_surface, int elevator_ticks);
+and its elevator counter just set (an elevator it remembers after a jump or
+a step off is not contact). A support surface is not asked for: that is a
+structure BSP's surface, and a biped standing on a machine's floor has none,
+so asking for one left every rider out. */
+int network_rules_floor_contact(int airborne, int elevator_ticks);
 
 /* (the host) whether a unit rides an elevator, for taking a client's word on
 where it is: its biped has an elevator that is a machine, and either that is
@@ -280,10 +280,6 @@ int network_rules_settings_size(unsigned version);
 version sends: of a known version only its own size, of one not known
 either size */
 int network_rules_settings_size_taken(unsigned version, unsigned total_size);
-/* a record of version 35 on (NETWORK_RULES_SETTINGS_EXTENDED_SIZE bytes, as
-the wire has it) made the older layout in place: the 16 further option bytes
-into extended, and the local data moved up after the first 0x1C */
-void network_rules_settings_fold_options(uint8_t *record, uint8_t *extended);
 
 /* the further options of a gametype that has none of its own (an older
 host's, an older saved file's) */
@@ -371,13 +367,6 @@ host of 34 on does not, nor a Delta machine that takes 35's record from the
 host (one that may be of 34 alone, joined by an invitation, is taken to
 report: then the damage is lost, never dealt twice) */
 int network_rules_host_static_damage_reported(unsigned announce, unsigned delta_version);
-/* the bytes offset to offset + length of the record of 35's layout made
-from the older one (record, NETWORK_RULES_SETTINGS_SIZE bytes as the wire
-has it) and the 16 further option bytes (extended), into out: the older
-record's bytes but its last 4, then the further ones, then those 4 (its
-local data) */
-void network_rules_settings_extended_copy(uint8_t const *record, uint8_t const *extended, int offset, int length,
-	uint8_t *out);
 
 /* ---------- layouts: a host's version's facts, built in and from the table
 
@@ -556,10 +545,6 @@ own machine (hosting), which joined its game at home, always the number
 it announces, whose record its server writes it at every send; another
 machine its host's (joined, NETWORK_RULES_VERSION_UNKNOWN when not known) */
 unsigned network_rules_client_settings_version(unsigned joined, int hosting, unsigned announce);
-/* ... and what joined becomes when a record of the newer options came
-(at_least, 35): a host not known is at least that, but never on the host's
-own machine, whose version is its announced one */
-unsigned network_rules_client_noted_version(unsigned joined, int hosting, unsigned at_least);
 /* (a client) the version to send its join request again as, once, when the
 host was not told it (joined NETWORK_RULES_VERSION_UNKNOWN: an address
 joined without an advertisement), it is not its own host's machine, and the

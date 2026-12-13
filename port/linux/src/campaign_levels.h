@@ -6,7 +6,7 @@ order: a level's place is its frame in the menus' level pictures
 (ui\shell\bitmaps\sp_levels, as the level select menus draw them) and its
 name's in their strings. For the co-op games Online Games lists
 (browser_screen.c) and the site's pictures of them (map_art.c). Plain C, no
-game dependency: port/linux/tests/campaign_levels_test.c tests it.
+game dependency.
 */
 
 #ifndef __CAMPAIGN_LEVELS_H

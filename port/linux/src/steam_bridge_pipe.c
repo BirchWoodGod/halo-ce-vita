@@ -55,8 +55,9 @@ unsigned long system_milliseconds(void);
 without Steam, for the Workshop's screenshot runs (never in a release
 build). Its words: "linked" (else not linked at first), "link=offline" or
 "link=expire" (else the scan goes through), "get=ok", "get=offline",
-"get=notowned", "get=diskfull", "get=toolarge" or "get=failed" (else ok).
-A fake GET counts up for eight seconds; an ok one moves
+"get=notowned", "get=diskfull", "get=toolarge", "get=busy" or "get=failed"
+(else ok), or "get=retry" (ok, held at Retrying for a few seconds on the
+way). A fake GET counts up for eight seconds; an ok one moves
 <folder>/steamapps/workshop/fake/976730/<id> in as the item, if it's there */
 #ifndef HALO_RELEASE
 static struct
@@ -181,16 +182,23 @@ int steam_bridge_platform_merge_folder(const char *from, const char *to);
 
 /* an item's fake progress: 1 if known (state as STEAM_CONTENT_ITEM_*) */
 static int fake_progress(unsigned long long id, int *state, unsigned long long *done, unsigned long long *total,
-	const char **error)
+	int *retrying, const char **error)
 {
 	int index = fake_find(id);
 	unsigned long elapsed;
 	const char *outcome = fake.get_outcome;
 
 	*error = "";
+	*retrying = 0;
 	if (index < 0)
 		return 0;
 	elapsed = system_milliseconds() - fake.items[index].started;
+	/* (get=retry: held at 25% and Retrying from 3.5 to 8.5 seconds, the rest after) */
+	if (!strcmp(outcome, "retry"))
+	{
+		*retrying = elapsed >= 3500 && elapsed < 8500;
+		elapsed = elapsed < 3500 ? elapsed : elapsed < 8500 ? 3500 : elapsed - 5000;
+	}
 	*total = 145ull << 20;
 	*done = 0;
 	if (elapsed < 1500)
@@ -199,11 +207,12 @@ static int fake_progress(unsigned long long id, int *state, unsigned long long *
 		return 1;
 	}
 	if ((!strcmp(outcome, "notowned") && elapsed >= 2500) || (outcome[0] && strcmp(outcome, "ok") &&
-		strcmp(outcome, "notowned") && elapsed >= 4500))
+		strcmp(outcome, "notowned") && strcmp(outcome, "retry") && elapsed >= 4500))
 	{
 		*state = STEAM_CONTENT_ITEM_FAILED;
 		*error = !strcmp(outcome, "notowned") ? "Not owned" : !strcmp(outcome, "offline") ? "Offline" :
-			!strcmp(outcome, "diskfull") ? "Disk full" : !strcmp(outcome, "toolarge") ? "Too large" : "Failed";
+			!strcmp(outcome, "diskfull") ? "Disk full" : !strcmp(outcome, "toolarge") ? "Too large" :
+			!strcmp(outcome, "busy") ? "Steam busy" : "Failed";
 		return 1;
 	}
 	if (elapsed < 9500)
@@ -327,7 +336,7 @@ static int content_progress(unsigned long long id, struct steam_content_progress
 	if (fake_on())
 	{
 		memset(progress, 0, sizeof(*progress));
-		return fake_progress(id, &progress->state, &progress->done, &progress->total, error);
+		return fake_progress(id, &progress->state, &progress->done, &progress->total, &progress->retrying, error);
 	}
 #endif
 	if (!steam_content_progress(id, progress))
@@ -361,6 +370,7 @@ static int pipe_query(unsigned long long id, struct steam_bridge_item *item)
 	}
 	item->downloaded = progress.done;
 	item->total = progress.total;
+	item->retrying = progress.state == STEAM_CONTENT_ITEM_DOWNLOADING && progress.retrying;
 	if (progress.state == STEAM_CONTENT_ITEM_FAILED)
 		snprintf(item->error, sizeof(item->error), "%s", error);
 	return 1;
@@ -479,12 +489,21 @@ int steam_link_get(const char *id_text)
 	return steam_content_get_item(id, pipe_folder);
 }
 
-/* ---------- CANCEL on a GET: stopped, and once the download has let go of
-its files, what it had put together deleted (only a GET's: an update's
-downloads folder holds the installed copy) */
+/* ---------- STOP on a GET: stopped, what it had put together kept (a GET
+goes on from it: steam_content.c keeps each chunk already there) */
+void steam_link_stop(const char *id_text)
+{
+	unsigned long long id;
+
+	if (id_of(id_text, &id))
+		content_cancel(id);
+}
+
+/* DELETE on a stopped GET: stopped if it isn't, and once the download has
+let go of its files, what it had put together deleted */
 static unsigned long long discard_ids[8];
 
-void steam_link_cancel_get(const char *id_text)
+void steam_link_discard(const char *id_text)
 {
 	unsigned long long id;
 	int slot;
@@ -655,12 +674,6 @@ int steam_link_armed(void)
 	return armed;
 }
 
-const char *steam_link_store(void)
-{
-	pipe_init();
-	return steam_content_store();
-}
-
 int steam_link_store_secure(void)
 {
 	pipe_init();
@@ -737,9 +750,9 @@ int steam_link_poll(char *qr_text, int size, char *error, int error_size)
 	return STEAM_LINK_IDLE;
 }
 void steam_link_cancel(void) {}
-void steam_link_cancel_get(const char *id_text) { (void)id_text; }
+void steam_link_stop(const char *id_text) { (void)id_text; }
+void steam_link_discard(const char *id_text) { (void)id_text; }
 void steam_link_discard_follow(void) {}
-const char *steam_link_store(void) { return ""; }
 int steam_link_store_secure(void) { return 1; }
 void steam_link_set_armed(int value) { (void)value; }
 int steam_link_armed(void) { return 0; }

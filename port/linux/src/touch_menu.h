@@ -11,8 +11,7 @@ wheel, counted from the edge of the slop. No tap and no hover come from a
 scroll, so the focus does not follow the finger. Other fingers are
 ignored while one is down, and a new finger stops the steps still waiting.
 
-No SDL or game types, so that the build machine can test it
-(port/linux/tests/touch_menu_test.c).
+No SDL or game types, so that the build machine can build it alone.
 */
 
 #ifndef TOUCH_MENU_H

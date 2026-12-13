@@ -25,8 +25,7 @@ program it runs is this one, another copy of this game (in the same folder,
 or named chupathingy...), or gone.
 
 A link opened while the game runs goes to the running copy (p2p.c's
-p2p_hand_off_invite). No SDL or game dependency, so its tests build anywhere
-(port/linux/tests/link_register_test.c).
+p2p_hand_off_invite). No SDL or game dependency.
 */
 
 #ifndef LINK_REGISTER_H

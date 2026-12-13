@@ -116,6 +116,7 @@ static char const *mcc_map_register(char const *name, char const **detail)
 	char const *display;
 	unsigned char header[MCC_CACHE_HEADER_BYTES];
 	struct mcc_cache_identity identity;
+	char cache_name[sizeof(identity.name) + 1];
 	struct mcc_menu_map *map;
 	struct mcc_workshop_item item;
 	FILE *file;
@@ -184,6 +185,22 @@ static char const *mcc_map_register(char const *name, char const **detail)
 	map->campaign = identity.scenario_type == 0;
 	display = strrchr(name, '\\');
 	display = display ? display + 1 : name;
+	/* (a file that is just a number, as a Workshop item may name its map,
+	20.map: the cache's own name for the level, when it has a printable one
+	that is more than a number) */
+	if (!display[strspn(display, "0123456789")])
+	{
+		size_t length = 0;
+
+		while (length < sizeof(identity.name) && identity.name[length] >= 32 && identity.name[length] < 127)
+		{
+			cache_name[length] = identity.name[length];
+			length++;
+		}
+		cache_name[length] = 0;
+		if ((length == sizeof(identity.name) || !identity.name[length]) && cache_name[strspn(cache_name, "0123456789 ")])
+			display = cache_name;
+	}
 	for (index = 0; display[index]; index++)
 	{
 		unsigned char character = (unsigned char)display[index];
@@ -560,12 +577,20 @@ char const *mcc_maps_folder(void)
     return mcc_maps_directory()==MCC_MAPS_FALLBACK_FOLDER ? "mcc_maps" : "maps_mcc";
 }
 
+static unsigned long mcc_maps_rescans;
+
 void mcc_maps_rescan(void)
 {
+	mcc_maps_rescans++;
 	mcc_menu_preview_clear();
 	mcc_cache_precache_clear();
 	steam_workshop_scan();
 	mcc_menu_catalog.scanned = FALSE;
+}
+
+unsigned long mcc_maps_rescan_count(void)
+{
+	return mcc_maps_rescans;
 }
 
 short mcc_maps_count(boolean multiplayer_only)

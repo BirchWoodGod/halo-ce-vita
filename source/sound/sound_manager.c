@@ -2822,7 +2822,19 @@ boolean sound_refresh_looping(
 				0x30E,
 				loop->definition_index==definition_index);
 
-			loop->source = *source;
+			/* port: all of the owner's source but its obstruction and
+			occlusion, which the owner never sets (they are worked out for a
+			sound heard, in range: source_audible). Copied too, a loop fading
+			out of range took whatever they held into its sounds' gains, not
+			a number at times (a crash). It keeps its own, 0 for a new one */
+			{
+				real obstruction = new_looping_sound ? 0.0f : loop->source.obstruction;
+				real occlusion = new_looping_sound ? 0.0f : loop->source.occlusion;
+
+				loop->source = *source;
+				loop->source.obstruction = obstruction;
+				loop->source.occlusion = occlusion;
+			}
 			loop->flip_flop = sound_manager_globals.flip_flop;
 
 			if ((refresh_state == _looping_sound_refresh_stop ||
@@ -3505,18 +3517,35 @@ static short source_audible(
 			}
 		}
 
+		/* port: the obstruction (a ray through the map) worked out only for
+		a sound in range of its nearest listener: every sound of the map, an
+		earlier room's too, cast one every frame before its distance was
+		looked at (long missions, d40's escape run). One out of range is
+		inaudible whatever it would be; it keeps the obstruction it last had */
+		if (nearest_listener_index != NONE &&
+			nearest_distance_squared > maximum_distance * maximum_distance)
+		{
+			nearest_listener_index = NONE;
+		}
+		/* (a sound never in range has had none worked out: its source's
+		obstruction and occlusion are whatever its maker left there, which
+		the sound's fade out of range takes into its gain. Kept between 0 and
+		1, so not a number is none) */
+		if (nearest_listener_index == NONE)
+		{
+			if (!(source->obstruction >= 0.f && source->obstruction <= 1.f))
+				source->obstruction = 0.f;
+			if (!(source->occlusion >= 0.f && source->occlusion <= 1.f))
+				source->occlusion = 0.f;
+		}
 		if (nearest_listener_index != NONE)
 		{
 			compute_sound_obstruction(
 				nearest_listener_index,
 				source,
 				square_root(nearest_distance_squared));
-		}
-
-		if (nearest_distance_squared > maximum_distance * maximum_distance ||
-			source->occlusion == 1.f)
-		{
-			nearest_listener_index = NONE;
+			if (source->occlusion == 1.f)
+				nearest_listener_index = NONE;
 		}
 	}
 
@@ -3980,6 +4009,49 @@ void sound_idle(
 	return;
 }
 
+/* port: a local player who leaves a game under way (split screen's Quit:
+the others play on) takes their listener with them, and a sound they were
+the nearest listener of kept that listener's index: its next use
+(update_channels, source_distance_squared as another sound looks for a
+channel) asserted the listener valid. When the listeners change, such a
+sound goes to the first listener still valid, and refresh_sounds then
+gives it the nearest; with none valid, nothing is moved, as before */
+static void sounds_leave_invalid_listeners(
+	void)
+{
+	static long valid_listeners = 0;
+	long valid = 0;
+	short first_valid = NONE;
+	short listener_index;
+	long sound_index;
+
+	for (listener_index = MAXIMUM_NUMBER_OF_LOCAL_PLAYERS - 1; listener_index >= 0; listener_index--)
+	{
+		if (listener_get(listener_index)->valid)
+		{
+			valid |= 1L << listener_index;
+			first_valid = listener_index;
+		}
+	}
+	if (valid == valid_listeners)
+		return;
+	valid_listeners = valid;
+	if (first_valid == NONE)
+		return;
+	for (sound_index = data_next_index(sound_data, NONE);
+		sound_index != NONE;
+		sound_index = data_next_index(sound_data, sound_index))
+	{
+		struct sound_datum *sound = sound_get(sound_index);
+
+		if (sound->listener_index >= 0 && sound->listener_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS &&
+			!listener_get(sound->listener_index)->valid)
+		{
+			sound->listener_index = first_valid;
+		}
+	}
+}
+
 static void refresh_listener(
 	void)
 {
@@ -4097,6 +4169,8 @@ static void refresh_listener(
 			listener->valid = FALSE;
 		}
 	}
+	/* port: (sounds_leave_invalid_listeners) */
+	sounds_leave_invalid_listeners();
 
 	properties.forward = *global_forward3d;
 	properties.up = *global_up3d;
@@ -4258,6 +4332,104 @@ static short sound_voices_count(
 	return count;
 }
 
+#ifdef HALO_XBOX_CONSOLE
+/* port: the original Xbox (warthog-xbox #209, gunfire and explosions not
+heard): the sounds not played for want of a voice, by sound class, said
+when the map is left; and the first time in a map a weapon's fire or a
+detonation is not played, what every voice of its type holds then (by
+sound class, how near the nearest is, and how many are out of range) */
+enum
+{
+	SOUND_VOICES_CLASS_COUNT = 51, /* (sound_classes.c's NUMBER_OF_SOUND_CLASSES) */
+	SOUND_VOICES_HOLDERS_PRIORITY = 4 /* (weapon_fire's; projectile_detonation's is 5) */
+};
+
+extern char const *sound_class_names[];
+
+static long sound_voices_class_dropped[SOUND_VOICES_CLASS_COUNT];
+static boolean sound_voices_holders_told;
+
+static char const *sound_voices_class_name(
+	short class_index)
+{
+	return class_index >= 0 && class_index < SOUND_VOICES_CLASS_COUNT && sound_class_names[class_index][0] ?
+		sound_class_names[class_index] : "?";
+}
+
+static void sound_voices_holders_log(
+	long sound_index,
+	short channel_type_flags)
+{
+	struct sound_datum *sound = sound_get(sound_index);
+	struct sound_definition *definition = sound_definition_get(sound->definition_index);
+	short class_counts[SOUND_VOICES_CLASS_COUNT];
+	real class_nearest[SOUND_VOICES_CLASS_COUNT];
+	char text[512];
+	short channel_index;
+	short class_index;
+	short inaudible = 0;
+	short count = 0;
+	long length;
+
+	if (sound_voices_holders_told ||
+		sound_class_get(definition->sound_class)->priority < SOUND_VOICES_HOLDERS_PRIORITY)
+	{
+		return;
+	}
+	sound_voices_holders_told = TRUE;
+	csmemset(class_counts, 0, sizeof(class_counts));
+	for (class_index = 0; class_index < SOUND_VOICES_CLASS_COUNT; class_index++)
+	{
+		class_nearest[class_index] = REAL_MAX;
+	}
+	for (channel_index = 0; channel_index < sound_manager_globals.channel_count; channel_index++)
+	{
+		struct sound_channel_datum *channel = channel_get(channel_index);
+		struct sound_datum *holder;
+
+		if (channel->type_flags != channel_type_flags || channel->sound_index == NONE)
+		{
+			continue;
+		}
+		holder = sound_get(channel->sound_index);
+		class_index = sound_definition_get(holder->definition_index)->sound_class;
+		count++;
+		if (TEST_FLAG(holder->flags, _sound_inaudible_bit))
+		{
+			inaudible++;
+		}
+		if (class_index >= 0 && class_index < SOUND_VOICES_CLASS_COUNT)
+		{
+			real distance = square_root(source_distance_squared(holder->listener_index, &holder->source));
+
+			class_counts[class_index]++;
+			if (distance < class_nearest[class_index])
+			{
+				class_nearest[class_index] = distance;
+			}
+		}
+	}
+	length = sprintf(text, "sound: %.96s (%s, %.1f wu away) not played: the %d %s voices hold",
+		tag_get_name(sound->definition_index), sound_voices_class_name(definition->sound_class),
+		square_root(source_distance_squared(sound->listener_index, &sound->source)), count,
+		sound_voices_type_name(channel_type_flags));
+	for (class_index = 0; class_index < SOUND_VOICES_CLASS_COUNT; class_index++)
+	{
+		if (class_counts[class_index] && length < (long)sizeof(text) - 72)
+		{
+			length += sprintf(text + length, " %s %d (priority %d, nearest %.1f wu)",
+				sound_voices_class_name(class_index), class_counts[class_index],
+				sound_class_get(class_index)->priority, class_nearest[class_index]);
+		}
+	}
+	if (length < (long)sizeof(text) - 32)
+	{
+		sprintf(text + length, "; %d out of range", inaudible);
+	}
+	error(_error_silent, "%s", text);
+}
+#endif
+
 static void sound_voices_full_log(
 	long sound_index,
 	long victim_sound_index)
@@ -4314,6 +4486,13 @@ static void sound_voices_full_log(
 	else
 	{
 		sound_voices_log[channel_type_flags].dropped++;
+#ifdef HALO_XBOX_CONSOLE
+		if (definition->sound_class >= 0 && definition->sound_class < SOUND_VOICES_CLASS_COUNT)
+		{
+			sound_voices_class_dropped[definition->sound_class]++;
+		}
+		sound_voices_holders_log(sound_index, channel_type_flags);
+#endif
 	}
 
 	now = (long)system_milliseconds();
@@ -4400,6 +4579,28 @@ static void sound_voices_peak_log(
 		}
 	}
 	csmemset(sound_voices_log, 0, sizeof(sound_voices_log));
+#ifdef HALO_XBOX_CONSOLE
+	{
+		char text[512];
+		long length = 0;
+		short class_index;
+
+		for (class_index = 0; class_index < SOUND_VOICES_CLASS_COUNT; class_index++)
+		{
+			if (sound_voices_class_dropped[class_index] && length < (long)sizeof(text) - 48)
+			{
+				length += sprintf(text + length, "%s%s %ld", length ? ", " : "",
+					sound_voices_class_name(class_index), sound_voices_class_dropped[class_index]);
+			}
+		}
+		if (length)
+		{
+			error(_error_silent, "sound: not played this map for want of a voice, by class: %s", text);
+		}
+	}
+	csmemset(sound_voices_class_dropped, 0, sizeof(sound_voices_class_dropped));
+	sound_voices_holders_told = FALSE;
+#endif
 }
 #endif
 

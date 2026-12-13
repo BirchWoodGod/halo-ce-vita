@@ -1,0 +1,91 @@
+name: Compile flags
+
+# Every unit's compile flags against tools/compile_flags/
+# (tools/compile_flags.py), on the systems whose targets pr.yml's flags job
+# can't configure: macOS (macos) and Windows (windows, windows64,
+# server-windows64). configure.py only, nothing compiled. A pull request
+# that touches the builds' inputs gets it; any branch by hand
+# (gh workflow run compile-flags.yml --ref <branch>), Linux included. Each
+# run uploads its flags (compile-flags-<system>): a change meant to change
+# flags commits them to tools/compile_flags/ (docs/ci.md).
+on:
+  pull_request:
+    paths:
+      - configure.py
+      - tools/*.py
+      - tools/modules.txt
+      - tools/compile_flags/**
+      - port/linux/port.json
+      - port/*/port.json
+      - .github/workflows/compile-flags.yml
+  workflow_dispatch:
+    inputs:
+      linux:
+        description: Linux too (pr.yml's flags job checks it on every pull request)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compile-flags-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CACHE_RESTORE: "true"
+  CACHE_SAVE: "false"
+
+jobs:
+  flags:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: macos
+            runs-on: macos-15
+            cache: macos
+          - system: windows
+            runs-on: windows-2025
+            cache: windows64
+          - system: linux
+            runs-on: ubuntu-24.04
+            cache: linux-ubuntu-clang22
+    name: flags (${{ matrix.system }})
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Skip
+        id: skip
+        run: echo "skip=${{ matrix.system == 'linux' && (github.event_name != 'workflow_dispatch' || !inputs.linux) }}" >> "$GITHUB_OUTPUT"
+      - if: steps.skip.outputs.skip != 'true'
+        uses: actions/checkout@v4
+      - if: steps.skip.outputs.skip != 'true' && matrix.system == 'linux'
+        uses: ./.github/actions/apt
+        with:
+          preset: linux32
+      - if: steps.skip.outputs.skip != 'true' && matrix.system == 'windows'
+        uses: ./.github/actions/windows-toolchain
+      - if: steps.skip.outputs.skip != 'true'
+        uses: ./.github/actions/caches
+        with:
+          name: ${{ matrix.cache }}
+          downloads: |
+            build/downloads
+            build/linux/third_party
+            build/macos/third_party
+            build/windows/third_party
+            build/bgfx
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/windows_build.py', 'tools/macos_build.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
+      - name: Compile flags
+        if: steps.skip.outputs.skip != 'true'
+        run: ${{ matrix.system == 'windows' && 'python' || 'python3' }} tools/compile_flags.py check
+      - if: always() && steps.skip.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: compile-flags-${{ matrix.system }}
+          path: build/compile-flags
+          retention-days: 7

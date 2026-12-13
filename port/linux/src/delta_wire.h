@@ -189,6 +189,30 @@ enum
 	DELTA_WIRE_HOST_TEAM_CHANGE_ALLOW = 2,
 	DELTA_WIRE_HOST_TEAM_CHANGE_MAXIMUM_MARGIN = 16,
 
+	/* grenade counts (docs/delta/peer.md, Grenade counts): GRENADE_COUNTS's
+	count and reserved bytes, then 8-byte entries, as many as a datagram
+	holds; a count is at most 127 (a unit's grenade count is a signed byte) */
+	DELTA_WIRE_GRENADE_COUNTS_SIZE = 4,
+	DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE = 8,
+	/* (148) */
+	DELTA_WIRE_MAXIMUM_GRENADE_COUNTS =
+		(DELTA_WIRE_MAXIMUM_PAYLOAD - DELTA_WIRE_GRENADE_COUNTS_SIZE) / DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE,
+	DELTA_WIRE_MAXIMUM_GRENADE_COUNT = 127,
+
+	/* matchmaking (docs/delta/peer.md, Match tickets): MATCH_TICKET's
+	payload, the network's signed ticket (CMTK) as it gave it */
+	DELTA_WIRE_MATCH_TICKET_SIZE = 128,
+
+	/* the scripts' rcon (server/docs/lua.md, Scripts' rcon): SCRIPT_LINE's
+	length and reserved bytes, then its text; SCRIPT_COMMAND's password
+	length, command length and reserved byte, then the password and the
+	command. Text is printable ASCII (a script's line as Custom Edition's
+	rcon carries it: SAPP's |n codes and all), a password has no space */
+	DELTA_WIRE_SCRIPT_LINE_SIZE = 4,
+	DELTA_WIRE_SCRIPT_COMMAND_SIZE = 4,
+	DELTA_WIRE_SCRIPT_TEXT_SIZE = 255,
+	DELTA_WIRE_SCRIPT_PASSWORD_SIZE = 31,
+
 	/* object sync (docs/delta/peer.md, Object sync): UNIT_VITALS's count and
 	reserved bytes, then 12-byte entries, as many as a datagram holds */
 	DELTA_WIRE_UNIT_VITALS_SIZE = 4,
@@ -545,7 +569,21 @@ enum delta_message_type
 	_delta_message_lobby_ready = 40,
 	/* host to client: who is ready, and whether the host started the
 	countdown, whenever it changes and every few seconds */
-	_delta_message_lobby_state = 41
+	_delta_message_lobby_state = 41,
+	/* host to client, if both agreed to grenade_counts: units' third and
+	fourth grenade counts, as they change and every second */
+	_delta_message_grenade_counts = 42,
+	/* client to host, if both agreed to match_ticket: the ticket the
+	network signed for this machine's place in the host's match, at once
+	and every few seconds while it has one */
+	_delta_message_match_ticket = 43,
+	/* the scripts' rcon (both agreed to script_rcon): host to client, a
+	line the host's scripts sent this machine's player (SAPP's rprint), for
+	its scripts' "rcon message" */
+	_delta_message_script_line = 44,
+	/* client to host: its scripts' (or its player's) rcon command, for the
+	host's scripts' EVENT_COMMAND */
+	_delta_message_script_command = 45
 };
 
 /* voice's channels: who a player talks to (VOICE_UP, VOICE_DOWN); a number
@@ -974,6 +1012,22 @@ struct delta_wire_chat_line
 	char text[DELTA_WIRE_CHAT_TEXT_SIZE + 1];
 };
 
+/* a script's line (SCRIPT_LINE), and a script's rcon command
+(SCRIPT_COMMAND): their text ended with a 0 here, never on the wire */
+struct delta_wire_script_line
+{
+	int length;
+	char text[DELTA_WIRE_SCRIPT_TEXT_SIZE + 1];
+};
+
+struct delta_wire_script_command
+{
+	int password_length;
+	char password[DELTA_WIRE_SCRIPT_PASSWORD_SIZE + 1];
+	int length;
+	char text[DELTA_WIRE_SCRIPT_TEXT_SIZE + 1];
+};
+
 struct delta_wire_chat_refused
 {
 	/* the CHAT_SAY's */
@@ -1115,6 +1169,21 @@ struct delta_wire_report_result
 	clip, which the site takes it by: its report names it. Without the flag,
 	or from a host before it, zeros (and no clip goes) */
 	unsigned char clip_token[DELTA_WIRE_REPORT_CLIP_TOKEN_SIZE];
+};
+
+/* a unit's third and fourth grenade counts (GRENADE_COUNTS) */
+struct delta_wire_grenade_count
+{
+	/* the host's object (its datum index: a client's copy has the same) */
+	delta_u32 object;
+	/* the third and fourth grenade types' counts, 0 to 127 */
+	unsigned char counts[2];
+};
+
+struct delta_wire_grenade_counts
+{
+	int count;
+	struct delta_wire_grenade_count entries[DELTA_WIRE_MAXIMUM_GRENADE_COUNTS];
 };
 
 /* a unit's shield and health (UNIT_VITALS) */
@@ -1287,6 +1356,22 @@ int delta_wire_write_team_result(unsigned char *data, delta_u32 session, const s
 as far as this build knows) */
 int delta_wire_read_party_tag(const unsigned char *payload, int size, unsigned char *tag);
 int delta_wire_write_party_tag(unsigned char *data, delta_u32 session, const unsigned char *tag);
+/* a match ticket (DELTA_WIRE_MATCH_TICKET_SIZE bytes, read as they are: the
+host checks the ticket itself; a longer payload is read as far as this
+build knows) */
+int delta_wire_read_match_ticket(const unsigned char *payload, int size, unsigned char *ticket);
+int delta_wire_write_match_ticket(unsigned char *data, delta_u32 session, const unsigned char *ticket);
+
+/* the scripts' rcon: an empty line or command, one past
+DELTA_WIRE_SCRIPT_TEXT_SIZE, a password past DELTA_WIRE_SCRIPT_PASSWORD_SIZE
+or with a space, or a byte that is not printable ASCII, is refused; the
+reserved bytes are ignored */
+int delta_wire_read_script_line(const unsigned char *payload, int size, struct delta_wire_script_line *line);
+int delta_wire_read_script_command(const unsigned char *payload, int size, struct delta_wire_script_command *command);
+/* (0 for what the reader would refuse) */
+int delta_wire_write_script_line(unsigned char *data, delta_u32 session, const struct delta_wire_script_line *line);
+int delta_wire_write_script_command(unsigned char *data, delta_u32 session,
+	const struct delta_wire_script_command *command);
 
 /* reports: an unknown reason, or unknown flags, are refused; a clip token
 without the clip flag is read as zeros */
@@ -1333,6 +1418,11 @@ int delta_wire_write_voice_config(unsigned char *data, delta_u32 session, const 
 /* the most bytes a frame may be at a quality (kbps): twice a 20 ms frame's
 average share, and 16 more, never past DELTA_WIRE_VOICE_PACKET_SIZE */
 int delta_wire_voice_packet_cap(int kbps);
+/* GRENADE_COUNTS. A count of entries past what the datagram holds, or a
+grenade count past 127, is refused; the reserved bytes are ignored */
+int delta_wire_read_grenade_counts(const unsigned char *payload, int size, struct delta_wire_grenade_counts *counts);
+/* (0 for what the reader would refuse) */
+int delta_wire_write_grenade_counts(unsigned char *data, delta_u32 session, const struct delta_wire_grenade_counts *counts);
 /* object sync's messages. A count past what the datagram holds, unknown
 flags, or names past DELTA_WIRE_MAXIMUM_OBJECT_NAMES are refused */
 int delta_wire_read_unit_vitals(const unsigned char *payload, int size, struct delta_wire_unit_vitals *vitals);

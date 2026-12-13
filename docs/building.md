@@ -44,10 +44,9 @@ nightlies or releases yet.
 The version being made is in `VERSION`. Releases are built and published by
 the project's release workflow; the builds on this repository's Actions page
 are for checking changes. A pull request gets a quick check (the Linux
-build, the tests, the 64-bit Linux server, and the platforms whose own files
-it changes); the merge queue adds the desktop platforms and Android; every
-platform builds on pushes to `main` and on batches. Debug builds are made
-only for releases, nightlies and test builds. See [ci.md](ci.md).
+build, the tests and the 64-bit Linux server); every platform builds on
+`main` a few times a day, once for however many merges landed. Debug builds
+are made only for nightlies, test builds and releases. See [ci.md](ci.md).
 
 ## Console ports
 
@@ -58,7 +57,7 @@ the build's generic side (`tools/console_build.py`).
 
 | Repository | Console | Status | Maintained by |
 | --- | --- | --- | --- |
-| [ChupathingyCE/warthog-xbox](https://github.com/ChupathingyCE/warthog-xbox) | original Xbox | Test builds: plays online, joins games of up to 32 and hosts up to 16, with Halo CE+ maps, and Custom Edition maps from its Map Browser; [releases](https://github.com/ChupathingyCE/warthog-xbox/releases) | Milenko |
+| [ChupathingyCE/warthog-xbox](https://github.com/ChupathingyCE/warthog-xbox) | original Xbox | Test builds: plays online, joins games of up to 32 and hosts up to 16, with Halo CE+ Xbox maps, and Custom Edition maps from its Map Browser; [releases](https://github.com/ChupathingyCE/warthog-xbox/releases) | Milenko |
 | [ChupathingyCE/warthog-360](https://github.com/ChupathingyCE/warthog-360) | Xbox 360 | Test builds: RGH/JTAG or a softmod (BadUpdate, BadAvatar); testers play them on real consoles, multiplayer first, up to 32 players; [releases](https://github.com/ChupathingyCE/warthog-360/releases) | Milenko |
 | [ChupathingyCE/warthog-switch](https://github.com/ChupathingyCE/warthog-switch) | Switch | Working: boots and plays on Switch hardware; [releases](https://github.com/ChupathingyCE/warthog-switch/releases) | [thelinkin3000](https://github.com/thelinkin3000) |
 | [ChupathingyCE/warthog-wiiu](https://github.com/ChupathingyCE/warthog-wiiu) | Wii U | Plays on hardware and joins servers online; [public test builds](https://github.com/ChupathingyCE/warthog-wiiu/releases) | Milenko |
@@ -106,8 +105,10 @@ adds the console's targets to the desktop ones.
 
 `port` is a `ConsolePort` (`tools/console_build.py`): `port.game` and
 `port.root` are the game's and the port's folders as `build.ninja` names
-them, and it lists the game's sources, defines and include folders
-(`port/linux/port.json`) under the game's folder. `sln` holds
+them, and it lists the game's sources (the module manifest,
+`tools/modules.txt`: `port.manifest()` finds any of the game's units by
+set, tag or name, wherever it is; [modules.md](modules.md)), defines and
+include folders (`port/linux/port.json`) under the game's folder. `sln` holds
 `configure.py`'s settings: `sln.build_dir`, `sln.port_release`, the console
 options below, and every option by name in `sln.args`. While
 `configure.py` runs, `build.py` can import the game's build modules
@@ -159,6 +160,8 @@ and what each hook asks of the port, or on its compile lines:
 | `HALO_BIG_ENDIAN` | a big-endian console: the maps' headers and tags byte-swapped as they load (`port/console/game`, `tools/tag_swap_generate.py`) |
 | `HALO_WINDOW_TRANSLATED` | with `HALO_64BIT`, a 32-bit console's Xbox addresses in a window placed wherever it has room (`source/cseries/xbox_address.h`) |
 | `HALO_CONSOLE_WINDOW_LOW` | with `HALO_WINDOW_TRANSLATED`, where a console with less memory starts that window (set in the port's own build; 0x7D000000 gives a 48 MB game heap), its heap's room logged at start and a full heap stopping the game with a message |
+| `HALO_CONSOLE_FILL_SAVERS` | lights and shadows drawn only in the screen rectangle they can reach. On by default where a port turns it on (Wii U, Xbox 360); on a build with an environment, `HALO_LIGHT_SCISSOR=0` and `HALO_SHADOW_SCISSOR=0` draw them unclipped again, to rule them out when a light or shadow ends in a straight edge |
+| `HALO_CONSOLE_COLLISION_CACHES` | the collision tests' caches, with the same answers (`halo_console_features.h`). On a build with an environment, `HALO_POINT_LEAF_CACHE=0` turns off the particles' and contrails' leaf cache, and `HALO_POINT_LEAF_CACHE_VERIFY=1` walks as well and logs any difference |
 
 ### Link Profile on a console
 
@@ -171,8 +174,7 @@ plain HTTP request to the console list's host, and later an HTTPS one; a
 thread; a lock; random bytes; the clock; the log; where the key and the
 link are kept), calls `console_link_initialize` at the start, opens the
 panel with Start on its Online Games, and defines `console_profile_id`
-with `-DHALO_CONSOLE_PROFILE_ID`. `tools/test_console_link.py` runs it on
-the host.
+with `-DHALO_CONSOLE_PROFILE_ID`. The pure parts also build on the host.
 
 A console's name stays in the shared code only for what is that console's
 alone: `HALO_XBOX_CONSOLE` is the original Xbox's own target (the game as

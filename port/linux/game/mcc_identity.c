@@ -119,7 +119,7 @@ int mcc_identity_prepare_host(char const *map)
         if (mcc_validation_request(name,NULL,digest)!=1) return 0;
         if (!mcc_precache_snapshot(name,&after) ||
             memcmp(&before,&after,sizeof(before))) {
-            mcc_identity_error("Couldn't check this MCC map: its files changed while it was checked. Try again once it has finished installing.");
+            mcc_identity_error("Couldn't check this MCC map. Try again once it has finished installing.");
             return 0;
         }
         mcc_identity_host_set(name,digest,&after);

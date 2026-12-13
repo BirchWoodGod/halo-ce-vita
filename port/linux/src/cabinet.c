@@ -194,7 +194,11 @@ int cabinet_import_open(struct cabinet_import *import, const char *path, const c
 	import->error_size = error_size;
 	import->progress = progress;
 	import->context = context;
-	snprintf(import->folder, sizeof(import->folder), "%s/%s", destination, folder);
+	/* (by the name the game's paths give it, maps_ce: in its game's folder,
+	assets_halo/ce, game_assets.h) */
+	snprintf(import->destination, sizeof(import->destination), "%s", destination);
+	snprintf(import->folder_name, sizeof(import->folder_name), "%s", folder);
+	platform_assets_folder(destination, folder, import->folder, sizeof(import->folder));
 	import->descriptor = open(path, O_RDONLY | O_LARGEFILE | O_CLOEXEC);
 	if (import->descriptor < 0)
 		return cabinet_fail(import, "Could not open %s.", path);
@@ -218,7 +222,7 @@ void cabinet_import_close(struct cabinet_import *import)
 it says so) */
 static int folder_make(struct cabinet_import *import)
 {
-	posix_make_directory(import->folder);
+	platform_assets_folder_make(import->destination, import->folder_name, import->folder, sizeof(import->folder));
 	return 1;
 }
 
@@ -359,7 +363,7 @@ static int cabinet_open(struct cabinet *cabinet, struct cabinet_import *import, 
 	file_count = content_u16le(header + 28);
 	flags = content_u16le(header + 30);
 	if (flags & (FLAG_PREVIOUS | FLAG_NEXT))
-		return cabinet_fail(import, "Its maps are split across cabinets, which this cannot read.%s", NULL);
+		return cabinet_fail(import, "Its maps are split across cabinets. Those can't be read yet.%s", NULL);
 	position = HEADER_SIZE;
 	if (flags & FLAG_RESERVE)
 	{
@@ -1021,7 +1025,7 @@ static int output_write(struct cabinet_import *import, struct map_output *output
 		ssize_t result = write(output->descriptor, bytes + written, count - written);
 
 		if (result <= 0)
-			return cabinet_fail(import, "Could not write %s (is the disk full?).", output->partial);
+			return cabinet_fail(import, "Could not write %s. Is the disk full?", output->partial);
 		written += (unsigned int)result;
 	}
 	output->written += count;
@@ -1037,7 +1041,7 @@ static int output_finish(struct cabinet_import *import, struct map_output *outpu
 
 	output->descriptor = -1;
 	if (closed != 0)
-		return cabinet_fail(import, "Could not write %s (is the disk full?).", output->partial);
+		return cabinet_fail(import, "Could not write %s. Is the disk full?", output->partial);
 	if (rename(output->partial, output->final) != 0)
 		return cabinet_fail(import, "Could not create %s.", output->final);
 	return 1;
@@ -1234,7 +1238,7 @@ int cabinet_copy_plain_map(struct cabinet_import *import, const char *name, unsi
 
 		if (!cabinet_read(import, offset, buffer, count))
 		{
-			cabinet_fail(import, "Could not read %s (is the file complete?).", name);
+			cabinet_fail(import, "Could not read %s. Is the file complete?", name);
 			goto done;
 		}
 		if (!output_write(import, &output, buffer, count, name))

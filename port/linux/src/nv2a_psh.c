@@ -20,6 +20,7 @@ Register values are clamped to [-1, 1] between stages, as on the hardware.
 #include "xgpu_tone_map.h"
 #include "port_config.h"
 #include "mcc_environment_shader.h"
+#include "opensauce_shader_extensions.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -181,7 +182,8 @@ static const char *output_mapping(unsigned long flags)
 
 /* ---------- one general combiner stage */
 
-static void combiner_stage(struct xgpu_text *text, const DWORD *state, int stage, BOOL mcc_bump)
+static void combiner_stage(struct xgpu_text *text, const DWORD *state, int stage, BOOL mcc_bump,
+	BOOL directional_lightmap)
 {
 	DWORD combiner_count = state[D3DRS_PSCOMBINERCOUNT];
 	BOOL unique_c0 = (combiner_count & 0x1000) != 0;
@@ -213,6 +215,11 @@ static void combiner_stage(struct xgpu_text *text, const DWORD *state, int stage
 
 		if (mcc_bump && !alpha && inputs == 0x484B0A01 && (flags & 0x02))
 			mcc_environment_shader_emit(text);
+		/* (an OpenSauce map's directional lightmaps: the lightmap pass's
+		bump map against the light's incident direction left out, the
+		directions standing for it: opensauce_lightmap) */
+		else if (directional_lightmap && !alpha && inputs == 0x484B0A01 && (flags & 0x02))
+			xgpu_text_append(text, "\t\tvec3 cAB = vec3(1.0);\n");
 		else if (!alpha && (flags & 0x02))
 			xgpu_text_append(text, "\t\tvec3 cAB = vec3(dot(cA, cB));\n");
 		else
@@ -657,6 +664,238 @@ static void model_lighting(struct xgpu_text *text, BOOL point_lights, BOOL plasm
 	xgpu_text_append(text, "\treturn clamp(light, 0.0, 1.0);\n}\n");
 }
 
+/* ---------- OpenSauce's model shader extensions
+
+An OpenSauce map's model shader may have a base normal map, two detail
+normal maps, a specular color map and specular lighting
+(opensauce_shader_extensions.c, which says what each does: OpenSauce's,
+Kornner Studios, GPL-3.0-or-later, its model pixel shaders read as facts).
+The draw is lit for each pixel as model_lighting lights it, by the normal
+the maps bend:
+- the surface's directions along the base map's u and v from the change of
+  the world position and of the coordinates across the pixel (the
+  cotangent frame), as Halo's tangent and binormal run (along u and v);
+- the base normal map's x and y along them, its z along the normal; the
+  detail normal maps' added to x and y;
+- the reflection's tint across and along the surface (the model draw's
+  c[-81] and c[-80]) by that normal toward the eye, tinted by the specular
+  color map, in the diffuse color v1 the combiners tint the reflection by,
+  and the reflection's cube map looked up about that normal;
+- each light's highlight, its reflection about that normal toward the eye
+  raised to the exponent (the specular color map's alpha masking it),
+  scaled by the coefficient and its own light, tinted by that color and
+  masked by the multipurpose map's specular mask (texture 2's red, where
+  the combiners read it), added to the combiners' result.
+os_model's rows: opensauce_shader_extensions.h's, then the camera's
+position and the two tints (d3d8_bgfx.inl's bg_opensauce_model_update). */
+
+static void opensauce_model_declarations(struct xgpu_text *text, const struct nv2a_pixel_shader_key *key)
+{
+	unsigned char features = key->opensauce_model;
+	BOOL point_lights = key->per_pixel_lighting == 2;
+	int light;
+
+	xgpu_text_append(text, "uniform vec4 os_model[8];\n");
+	if (features & (OPENSAUCE_MODEL_FLAG(_opensauce_model_normal_map_bit) | OPENSAUCE_MODEL_FLAG(_opensauce_model_detail_normal_bit)))
+		xgpu_text_append(text, "uniform sampler2D os_tex0;\nuniform sampler2D os_tex1;\nuniform sampler2D os_tex2;\n");
+	if (features & OPENSAUCE_MODEL_FLAG(_opensauce_model_specular_map_bit))
+		xgpu_text_append(text, "uniform sampler2D os_tex3;\n");
+	/* (model_lighting declares the world position with the point lights) */
+	if (!point_lights)
+		xgpu_text_append(text, "in vec3 xWorldPosition;\n");
+	if (point_lights && key->plasma_model)
+		plasma_model_emit_pixel(text);
+	xgpu_text_append(text,
+		"uniform vec4 model_lights[%d];\n"
+		"in vec4 xWorldNormal;\n"
+		"%s"
+		"vec3 os_specular_sum = vec3(0.0);\n"
+		/* the normal the maps bend */
+		"vec3 opensauce_normal()\n"
+		"{\n"
+		"\tvec3 n = xWorldNormal.xyz * (xWorldNormal.w * inversesqrt(max(dot(xWorldNormal.xyz, xWorldNormal.xyz), 1.0e-24)));\n",
+		XGPU_MODEL_LIGHT_COUNT, point_lights ? "in vec3 xWorldPosition;\n" : "");
+	if (features & (OPENSAUCE_MODEL_FLAG(_opensauce_model_normal_map_bit) | OPENSAUCE_MODEL_FLAG(_opensauce_model_detail_normal_bit)))
+	{
+		xgpu_text_append(text,
+			"\tvec3 axis = normalize(n);\n"
+			"\tvec3 dp1 = dFdx(xWorldPosition), dp2 = dFdy(xWorldPosition);\n"
+			"\tvec2 duv1 = dFdx(xT0.xy), duv2 = dFdy(xT0.xy);\n"
+			"\tvec3 dp2perp = cross(dp2, axis), dp1perp = cross(axis, dp1);\n"
+			"\tvec3 tangent = dp2perp * duv1.x + dp1perp * duv2.x;\n"
+			"\tvec3 binormal = dp2perp * duv1.y + dp1perp * duv2.y;\n"
+			/* (the frame's sign from its determinant: the screen's axes,
+			the back faces' pass) */
+			"\tfloat frame = (dot(dp1, dp2perp) < 0.0 ? -1.0 : 1.0) *\n"
+			"\t\tinversesqrt(max(max(dot(tangent, tangent), dot(binormal, binormal)), 1.0e-30));\n"
+			"\tvec4 bump = vec4(0.0, 0.0, 1.0, 1.0);\n");
+		if (features & OPENSAUCE_MODEL_FLAG(_opensauce_model_normal_map_bit))
+		{
+			xgpu_text_append(text,
+				"\tvec4 base = texture(os_tex0, xT0.xy);\n"
+				"\tbump = vec4((base.xyz * 2.0 - 1.0) * vec3(os_model[0].x, os_model[0].x, os_model[0].y), base.w);\n");
+		}
+		if (features & OPENSAUCE_MODEL_FLAG(_opensauce_model_detail_normal_bit))
+		{
+			xgpu_text_append(text,
+				"\tvec2 detail = (texture(os_tex1, xT0.xy * os_model[3].xy).xy * 2.0 - 1.0) * os_model[1].x * os_model[1].z;\n");
+			if (features & OPENSAUCE_MODEL_FLAG(_opensauce_model_normal_map_bit))
+			{
+				/* (the base's alpha: none, the first, the second, none) */
+				xgpu_text_append(text,
+					"\tvec2 detail2 = (texture(os_tex2, xT0.xy * os_model[3].zw).xy * 2.0 - 1.0) * os_model[1].y * os_model[1].w;\n"
+					"\tfloat blend = bump.w * 3.0;\n"
+					"\tdetail = mix(vec2(0.0), detail, clamp(blend, 0.0, 1.0));\n"
+					"\tdetail = mix(detail, detail2, clamp(blend - 1.0, 0.0, 1.0));\n"
+					"\tdetail = mix(detail, vec2(0.0), clamp(blend - 2.0, 0.0, 1.0));\n");
+			}
+			xgpu_text_append(text, "\tbump.xy += detail;\n");
+		}
+		xgpu_text_append(text, "\tn = tangent * (frame * bump.x) + binormal * (frame * bump.y) + n * bump.z;\n");
+	}
+	xgpu_text_append(text,
+		"\treturn n;\n"
+		"}\n"
+		/* the lights by that normal, as model_lighting's, their highlights
+		summed in os_specular_sum (by the exponent, its mask, the
+		coefficient) */
+		"vec3 opensauce_lighting(vec3 n, vec3 eye, float exponent)\n"
+		"{\n"
+		"\tfloat facing = dot(n, -model_lights[7].xyz);\n"
+		"\tfloat first = min(max(max(facing, -facing * model_lights[0].z), 0.0), 1.0);\n"
+		"\tfloat second = clamp(dot(n, -model_lights[9].xyz), 0.0, 1.0);\n"
+		"\tvec3 light = model_lights[11].xyz + first * model_lights[8].xyz + second * model_lights[10].xyz;\n");
+	if (features & OPENSAUCE_MODEL_FLAG(_opensauce_model_specular_lighting_bit))
+	{
+		xgpu_text_append(text,
+			"\tvec3 l = -model_lights[7].xyz;\n"
+			"\tos_specular_sum += pow(max(dot(2.0 * dot(l, n) * n - l, eye), 1.0e-6), exponent) * first * model_lights[8].xyz;\n"
+			"\tl = -model_lights[9].xyz;\n"
+			"\tos_specular_sum += pow(max(dot(2.0 * dot(l, n) * n - l, eye), 1.0e-6), exponent) * second * model_lights[10].xyz;\n");
+	}
+	for (light = 0; point_lights && light < 2; light++)
+	{
+		int first = 1 + light * 3;
+
+		xgpu_text_append(text,
+			"\t{\n"
+			"\t\tvec3 to_light = model_lights[%d].xyz - xWorldPosition;\n"
+			"\t\tfloat distance_squared = dot(to_light, to_light);\n"
+			"\t\tvec3 l = to_light * inversesqrt(max(distance_squared, 1.0e-12));\n", first);
+		if (key->plasma_model)
+			xgpu_text_append(text,
+				"\t\tfloat a = plasma_model_falloff(max(1.0 - distance_squared * model_lights[%d].w, 0.0), "
+				"plasma_model_slots[%d], %d, xWorldPosition) * clamp(dot(l, n), 0.0, 1.0) *\n",
+				first, light, light);
+		else
+			xgpu_text_append(text,
+				"\t\tfloat a = max(1.0 - distance_squared * model_lights[%d].w, 0.0) * clamp(dot(l, n), 0.0, 1.0) *\n",
+				first);
+		xgpu_text_append(text,
+			"\t\t\tclamp(dot(l, -model_lights[%d].xyz) * model_lights[%d].w + model_lights[%d].w, 0.0, 1.0);\n"
+			"\t\tlight += a * model_lights[%d].xyz;\n",
+			first + 1, first + 1, first + 2, first + 2);
+		if (features & OPENSAUCE_MODEL_FLAG(_opensauce_model_specular_lighting_bit))
+			xgpu_text_append(text,
+				"\t\tos_specular_sum += pow(max(dot(2.0 * dot(l, n) * n - l, eye), 1.0e-6), exponent) * min(a, 1.0) *\n"
+				"\t\t\tmodel_lights[%d].xyz;\n", first + 2);
+		xgpu_text_append(text, "\t}\n");
+	}
+	xgpu_text_append(text, "\treturn clamp(light, 0.0, 1.0);\n}\n");
+}
+
+/* in main, before the texture stages: the normal, the specular color, the
+diffuse light, the highlights */
+static void opensauce_model_begin(struct xgpu_text *text, const struct nv2a_pixel_shader_key *key)
+{
+	unsigned char features = key->opensauce_model;
+
+	xgpu_text_append(text,
+		"\tvec3 os_normal = opensauce_normal();\n"
+		"\tvec3 os_eye = os_model[4].xyz - xWorldPosition;\n"
+		"\tvec3 os_eye_direction = normalize(os_eye);\n"
+		"\tvec4 os_specular_map = vec4(1.0);\n");
+	if (features & OPENSAUCE_MODEL_FLAG(_opensauce_model_specular_map_bit))
+	{
+		xgpu_text_append(text,
+			"\tos_specular_map = texture(os_tex3, xT0.xy);\n"
+			"\tos_specular_map.rgb = clamp(pow(max(os_specular_map.rgb, vec3(1.0e-6)), vec3(os_model[2].x)) * os_model[2].y, 0.0, 1.0);\n"
+			"\tos_specular_map.a = mix(1.0, os_specular_map.a, os_model[0].z);\n");
+	}
+	xgpu_text_append(text,
+		"\tvec4 os_specular_color = dot(os_eye_direction, os_normal) * os_model[5] + os_model[6];\n"
+		"\tos_specular_color.rgb *= os_specular_map.rgb;\n"
+		"\tv1 = os_specular_color;\n"
+		"\tv0.rgb = opensauce_lighting(os_normal, os_eye_direction, os_model[2].z * os_specular_map.a);\n");
+}
+
+/* after the texture stages: the reflection about the bent normal */
+static void opensauce_model_reflection(struct xgpu_text *text, const struct nv2a_pixel_shader_key *key)
+{
+	if (!(key->opensauce_model & (OPENSAUCE_MODEL_FLAG(_opensauce_model_normal_map_bit) | OPENSAUCE_MODEL_FLAG(_opensauce_model_detail_normal_bit))) ||
+		stage_mode(key, 3) != _mode_cubemap || key->sampler_type[3] != _xgpu_sampler_cube)
+	{
+		return;
+	}
+	xgpu_text_append(text, "\tt3 = ");
+	sample(text, key, 3, "vec4(2.0 * dot(os_eye, os_normal) * os_normal - os_eye, 1.0)");
+	xgpu_text_append(text, ";\n");
+}
+
+/* after the combiners: the highlights */
+static void opensauce_model_end(struct xgpu_text *text, const struct nv2a_pixel_shader_key *key)
+{
+	if (!(key->opensauce_model & OPENSAUCE_MODEL_FLAG(_opensauce_model_specular_lighting_bit)))
+		return;
+	xgpu_text_append(text, "\tr0.rgb += clamp(os_specular_color.rgb * os_specular_sum * os_model[2].w, 0.0, 1.0) * %s;\n",
+		key->sampler_type[2] != _xgpu_sampler_none && stage_mode(key, 2) != _mode_none ? "t2.r" : "1.0");
+}
+
+/* ---------- OpenSauce's directional lightmaps
+
+An OpenSauce map's BSP may have, in its lightmap set, three directional
+lightmaps besides the standard one, which an environment shader asking for
+them draws its lightmap pass from (opensauce_shader_extensions.c says how,
+from OpenSauce's environment_lightmap_normal.fx): texture 2's lightmap is
+their sum, each weighed by how the normal faces its direction (Half-Life 2's
+basis, y turned), the weights squared and summed to one; the normal the
+shader's bump map (texture 0), its x and y scaled by os_model[0].x and its z
+by os_model[0].y, or the surface's. The lightmap pass's own dot product of
+the bump map and the incident direction is left out (combiner_stage). */
+
+static void opensauce_lightmap_declarations(struct xgpu_text *text)
+{
+	xgpu_text_append(text,
+		"uniform vec4 os_model[8];\n"
+		"uniform sampler2D os_tex0;\nuniform sampler2D os_tex1;\nuniform sampler2D os_tex2;\n"
+		"vec3 opensauce_directional_lightmap(vec3 n, vec2 uv)\n"
+		"{\n"
+		"\tn.y = -n.y;\n"
+		"\tvec3 weight = clamp(vec3(dot(vec3(0.81649658, 0.0, 0.57735027), n),\n"
+		"\t\tdot(vec3(-0.40824829, 0.70710678, 0.57735027), n), dot(vec3(-0.40824829, -0.70710678, 0.57735027), n)),\n"
+		"\t\t0.0, 1.0);\n"
+		"\tweight *= weight;\n"
+		"\treturn (texture(os_tex0, uv).rgb * weight.x + texture(os_tex1, uv).rgb * weight.y +\n"
+		"\t\ttexture(os_tex2, uv).rgb * weight.z) / max(dot(weight, vec3(1.0)), 1.0e-6);\n"
+		"}\n");
+}
+
+/* after the texture stages: texture 2's lightmap from the three */
+static void opensauce_lightmap_stage(struct xgpu_text *text, const struct nv2a_pixel_shader_key *key)
+{
+	xgpu_text_append(text, "\t{\n\t\tvec3 n = vec3(0.0, 0.0, 1.0);\n");
+	if ((key->opensauce_lightmap & OPENSAUCE_MODEL_FLAG(_opensauce_model_normal_map_bit)) &&
+		key->sampler_type[0] != _xgpu_sampler_none && stage_mode(key, 0) != _mode_none)
+	{
+		xgpu_text_append(text,
+			"\t\tn = normalize(t0.rgb * 2.0 - 1.0) * vec3(os_model[0].x, os_model[0].x, os_model[0].y);\n");
+	}
+	/* (the lightmap's coordinates as texture 2's lookup reads them) */
+	xgpu_text_append(text,
+		"\t\tt2.rgb = opensauce_directional_lightmap(n, xT2.xy / (xT2.w != 0.0 ? xT2.w : 1.0) * texture_scale[2].xy);\n"
+		"\t}\n");
+}
+
 char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 {
 	const DWORD *state = key->combiner_state;
@@ -702,7 +941,11 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 #endif
 	for (stage = 0; stage < 4; stage++)
 		xgpu_text_append(&text, "uniform %s tex%d;\n", sampler_declaration(key->sampler_type[stage]), stage);
-	if (key->per_pixel_lighting)
+	if (key->opensauce_lightmap)
+		opensauce_lightmap_declarations(&text);
+	if (key->opensauce_model && key->per_pixel_lighting)
+		opensauce_model_declarations(&text, key);
+	else if (key->per_pixel_lighting)
 		model_lighting(&text, key->per_pixel_lighting == 2, key->plasma_model);
 	/* (display.hdr's glow: xgpu_tone_map.h) */
 	if (key->hdr)
@@ -724,13 +967,19 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 		"\tvec4 v1 = xD1;\n"
 		"\tvec4 t0 = vec4(0.0), t1 = vec4(0.0), t2 = vec4(0.0), t3 = vec4(0.0);\n"
 		"\tfloat dot0 = 0.0, dot1 = 0.0, dot2 = 0.0, dot3 = 0.0;\n");
-	if (key->per_pixel_lighting)
+	if (key->opensauce_model && key->per_pixel_lighting)
+		opensauce_model_begin(&text, key);
+	else if (key->per_pixel_lighting)
 		xgpu_text_append(&text, "\tv0.rgb = model_lighting();\n");
 	if (replaces_depth(key))
 		xgpu_text_append(&text, "\tfloat replaced_depth = 1.0;\n");
 
 	for (stage = 0; stage < 4; stage++)
 		texture_stage(&text, key, stage);
+	if (key->opensauce_model && key->per_pixel_lighting)
+		opensauce_model_reflection(&text, key);
+	if (key->opensauce_lightmap && stage_mode(key, 2) == _mode_project2d)
+		opensauce_lightmap_stage(&text, key);
 
 	/* the fog register: rgb is the fog color, alpha the fog factor */
 	if (key->fog_enable)
@@ -761,7 +1010,10 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 		"\tvec4 r1 = vec4(0.0);\n");
 
 	for (stage = 0; stage < (int)combiner_count; stage++)
-		combiner_stage(&text, state, stage, key->mcc_bump_attenuation);
+		combiner_stage(&text, state, stage, key->mcc_bump_attenuation,
+			key->opensauce_lightmap && stage_mode(key, 2) == _mode_project2d);
+	if (key->opensauce_model && key->per_pixel_lighting)
+		opensauce_model_end(&text, key);
 
 	if (final_abcd == 0 && final_efg == 0)
 	{

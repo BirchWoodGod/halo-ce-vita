@@ -31,8 +31,8 @@ Chupathingy dedicated server program, which it is given by path.
 | `docs/delta.md`, `docs/delta-compatibility.md` | short pages that send old links to the spec |
 | `docs/online.md` | the players' page on playing online |
 | `tools/delta_ref_capture/` | makes `golden.h` from the game's own `delta_wire.c`, `delta_compat.c` and `browser.c`, checks `peer.md`'s hex examples against it, and runs the reference client against the game's real host |
-| `tools/test_delta_ref.py`, `tools/test_delta_registry.py`, `tools/test_delta_docs.py`, `tools/test_delta_layouts.py` | the game's checks of the kit, of `registry.json` against `delta.h`, of these pages' links, and of `layouts.json` and the kit's layout converter against `network_rules.c` |
+| `tools/test_delta_docs.py` | the check of these pages' links |
 
-Wherever the spec lives, the game keeps checking `golden.h` and
-`registry.json` against its own code, so a change to the game's wire shows
+Wherever the spec lives, the game keeps `golden.h` (checked by
+`tools/delta_ref_capture/`) and `registry.json` in step with its own code, so a change to the game's wire shows
 up as a change to the spec.

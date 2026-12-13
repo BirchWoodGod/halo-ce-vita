@@ -2804,7 +2804,8 @@ symbols in this file:
 #include "networking/network_game_globals.h"
 #ifdef HALO_CUSTOM_EDITION
 #include "game/game_engine.h"
-#include "halo_map_families.h" /* port: map_is_downloaded */
+#include "halo_map_families.h"
+#include "map_kind.h" /* port: whether the map was downloaded */
 #endif
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h"
@@ -3403,7 +3404,7 @@ struct hs_function_table_storage
 {
 #ifdef HALO_CUSTOM_EDITION
 	/* port: and Halo PC's functions the Xbox's have none of (below) */
-	struct hs_function_definition const *functions[418 + 3 + 24 + HS_MODS_FUNCTIONS];
+	struct hs_function_definition const *functions[418 + 3 + 24 + 93 + 4 + HS_MODS_FUNCTIONS];
 #else
 	struct hs_function_definition const *functions[418];
 #endif
@@ -3686,6 +3687,11 @@ for them */
 #include "spv3_mode.h"
 #include "opensauce_maps.h"
 #include "opensauce_survey.h"
+#ifdef HALO_CUSTOM_EDITION
+/* port: Halo PC's movement settings and sound gains (the Halo PC functions) */
+#include "input/input_abstraction.h"
+#include "opensauce.h"
+#endif
 /* port: the console's stand-in array (hs_allocate) */
 #define HS_SYNTAX_STAND_IN_NODES 2048
 /* port: the size of the "hs globals" array (hs_runtime_initialize), which
@@ -11819,9 +11825,9 @@ static void hs_halo_pc_unsupported_evaluate(
 	long thread_index,
 	boolean initialize)
 {
-	static unsigned long logged[BIT_VECTOR_SIZE_IN_LONGS(512)];
+	static unsigned long logged[BIT_VECTOR_SIZE_IN_LONGS(1024)];
 
-	if (function_index >= 0 && function_index < 512 && !BIT_VECTOR_TEST_FLAG(logged, function_index))
+	if (function_index >= 0 && function_index < 1024 && !BIT_VECTOR_TEST_FLAG(logged, function_index))
 	{
 		BIT_VECTOR_SET_FLAG(logged, function_index, TRUE);
 		error(_error_silent, "a script called Halo PC's %s, which does nothing here",
@@ -12163,6 +12169,1657 @@ static struct hs_function_definition const sound_eax_enabled_definition=
 	0,
 };
 
+/* port: and the rest of Halo PC's (haloce.exe 1.0.10's: riat's list of
+Custom Edition's functions, Snowy's definition.json) that the Xbox's engine
+has none of. What each does here, from haloce.exe's own:
+- cheat_spawn_warthog drops a warthog near the player, as Halo PC's does
+(the first vehicle of the cheats' list named a warthog);
+- the master, music and effects gains are this map's (opensauce_map.c);
+- the digital throttles and gamepad thresholds move the local player as
+Halo PC's do (input_abstraction.c), until the next map;
+- get_yaw_rate and get_pitch_rate are the player's look rates;
+- what Halo PC's does nothing with does nothing here too: its profiling,
+network test and debug commands, a gamepad's yaw and pitch scales;
+- the rest does nothing here (hs_halo_pc_unsupported_evaluate): a
+server's commands (a server here is run from the game's menus and its own
+settings), the player's own settings of sound, keys, mouse and look rates
+(config.toml's), Halo PC's joysticks, its network graph and dumps, its
+profiles and files of saved games, joining and leaving a server, and its
+fixed-function renderer's light */
+static void hs_cheat_spawn_warthog(
+	void)
+{
+	cheat_spawn_warthog();
+	return;
+}
+
+HS_EVALUATE_NO_ARGUMENTS(hs_cheat_spawn_warthog_evaluate, hs_cheat_spawn_warthog)
+
+static void hs_halo_pc_sound_gain_set(
+	short function_index,
+	long thread_index,
+	boolean initialize,
+	short gain_index)
+{
+	union hs_evaluation_argument const *arguments =
+		(union hs_evaluation_argument const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		opensauce_map_set_sound_gain(gain_index, arguments[0].real_value);
+		hs_return(thread_index, 0);
+	}
+	return;
+}
+
+static void hs_halo_pc_sound_gain_get(
+	long thread_index,
+	short gain_index)
+{
+	union hs_real_value result;
+
+	result.real_value = opensauce_map_script_sound_gain(gain_index);
+	hs_return(thread_index, result.long_value);
+	return;
+}
+
+#define HS_HALO_PC_SOUND_GAIN(name, gain_index) \
+static void hs_sound_set_##name##_gain_evaluate( \
+	short function_index, \
+	long thread_index, \
+	boolean initialize) \
+{ \
+	hs_halo_pc_sound_gain_set(function_index, thread_index, initialize, gain_index); \
+} \
+static void hs_sound_get_##name##_gain_evaluate( \
+	short function_index, \
+	long thread_index, \
+	boolean initialize) \
+{ \
+	hs_halo_pc_sound_gain_get(thread_index, gain_index); \
+}
+
+HS_HALO_PC_SOUND_GAIN(master, _opensauce_sound_gain_master)
+HS_HALO_PC_SOUND_GAIN(music, _opensauce_sound_gain_music)
+HS_HALO_PC_SOUND_GAIN(effects, _opensauce_sound_gain_effects)
+
+/* (a local player's index as Halo PC takes it: 0 to 3, any other none) */
+static void hs_halo_pc_look_rate_get(
+	short function_index,
+	long thread_index,
+	boolean initialize,
+	real const *rates)
+{
+	union hs_evaluation_argument const *arguments =
+		(union hs_evaluation_argument const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		union hs_real_value result;
+		short local_player_index = arguments[0].short_value;
+
+		result.real_value = local_player_index >= 0 && local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS ?
+			rates[local_player_index] : 0.f;
+		hs_return(thread_index, result.long_value);
+	}
+	return;
+}
+
+static void hs_get_yaw_rate_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	hs_halo_pc_look_rate_get(function_index, thread_index, initialize, player_look_yaw_rate);
+}
+
+static void hs_get_pitch_rate_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	hs_halo_pc_look_rate_get(function_index, thread_index, initialize, player_look_pitch_rate);
+}
+
+static void hs_halo_pc_movement_get(
+	short function_index,
+	long thread_index,
+	boolean initialize,
+	short setting)
+{
+	union hs_evaluation_argument const *arguments =
+		(union hs_evaluation_argument const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		union hs_real_value result;
+
+		result.real_value = input_abstraction_script_movement_get(arguments[0].short_value, setting);
+		hs_return(thread_index, result.long_value);
+	}
+	return;
+}
+
+static void hs_halo_pc_movement_set(
+	short function_index,
+	long thread_index,
+	boolean initialize,
+	short setting)
+{
+	union hs_evaluation_argument const *arguments =
+		(union hs_evaluation_argument const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		input_abstraction_script_movement_set(arguments[0].short_value, setting, arguments[1].real_value);
+		hs_return(thread_index, 0);
+	}
+	return;
+}
+
+#define HS_HALO_PC_MOVEMENT(name, setting) \
+static void hs_get_##name##_evaluate( \
+	short function_index, \
+	long thread_index, \
+	boolean initialize) \
+{ \
+	hs_halo_pc_movement_get(function_index, thread_index, initialize, setting); \
+} \
+static void hs_set_##name##_evaluate( \
+	short function_index, \
+	long thread_index, \
+	boolean initialize) \
+{ \
+	hs_halo_pc_movement_set(function_index, thread_index, initialize, setting); \
+}
+
+HS_HALO_PC_MOVEMENT(digital_forward_throttle, _input_script_digital_forward_throttle)
+HS_HALO_PC_MOVEMENT(digital_strafe_throttle, _input_script_digital_strafe_throttle)
+HS_HALO_PC_MOVEMENT(gamepad_forward_threshold, _input_script_gamepad_forward_threshold)
+HS_HALO_PC_MOVEMENT(gamepad_strafe_threshold, _input_script_gamepad_strafe_threshold)
+
+static struct hs_function_definition const cheat_spawn_warthog_definition=
+{
+	_hs_type_void,
+	0,
+	"cheat_spawn_warthog",
+	hs_macro_function_parse,
+	hs_cheat_spawn_warthog_evaluate,
+	"Halo PC's: drops a warthog near the player.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition const sound_cache_dump_to_file_definition=
+{
+	_hs_type_void,
+	0,
+	"sound_cache_dump_to_file",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, writes the sound cache to a file; does nothing here.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition const cinematic_abort_definition=
+{
+	_hs_type_void,
+	0,
+	"cinematic_abort",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, aborts a cinematic; does nothing here.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_1_parameter const sound_set_master_gain_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sound_set_master_gain",
+		hs_macro_function_parse,
+		hs_sound_set_master_gain_evaluate,
+		"Halo PC's: sets this map's master gain, 0 to 1.",
+		NULL,
+		1,
+		{ _hs_type_real },
+	},
+};
+
+static struct hs_function_definition const sound_get_master_gain_definition=
+{
+	_hs_type_real,
+	0,
+	"sound_get_master_gain",
+	hs_macro_function_parse,
+	hs_sound_get_master_gain_evaluate,
+	"Halo PC's: this map's master gain.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_1_parameter const sound_set_music_gain_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sound_set_music_gain",
+		hs_macro_function_parse,
+		hs_sound_set_music_gain_evaluate,
+		"Halo PC's: sets this map's music gain, 0 to 1.",
+		NULL,
+		1,
+		{ _hs_type_real },
+	},
+};
+
+static struct hs_function_definition const sound_get_music_gain_definition=
+{
+	_hs_type_real,
+	0,
+	"sound_get_music_gain",
+	hs_macro_function_parse,
+	hs_sound_get_music_gain_evaluate,
+	"Halo PC's: this map's music gain.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_1_parameter const sound_set_effects_gain_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sound_set_effects_gain",
+		hs_macro_function_parse,
+		hs_sound_set_effects_gain_evaluate,
+		"Halo PC's: sets this map's effects gain, 0 to 1.",
+		NULL,
+		1,
+		{ _hs_type_real },
+	},
+};
+
+static struct hs_function_definition const sound_get_effects_gain_definition=
+{
+	_hs_type_real,
+	0,
+	"sound_get_effects_gain",
+	hs_macro_function_parse,
+	hs_sound_get_effects_gain_evaluate,
+	"Halo PC's: this map's effects gain.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_2_parameters const sound_enable_hardware_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sound_enable_hardware",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, the player's sound hardware setting; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_boolean },
+	},
+	{ _hs_type_boolean },
+};
+
+static struct hs_function_definition_with_2_parameters const sound_set_supplementary_buffers_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sound_set_supplementary_buffers",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, the player's sound buffers setting; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_boolean },
+};
+
+static struct hs_function_definition const sound_get_supplementary_buffers_definition=
+{
+	_hs_type_short_integer,
+	0,
+	"sound_get_supplementary_buffers",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, the player's sound buffers setting; 0 here.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_1_parameter const sound_set_rolloff_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sound_set_rolloff",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, DirectSound's rolloff; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_real },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const sound_set_factor_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sound_set_factor",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, DirectSound's doppler factor; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_real },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const get_yaw_rate_definition=
+{
+	{
+		_hs_type_real,
+		0,
+		"get_yaw_rate",
+		hs_macro_function_parse,
+		hs_get_yaw_rate_evaluate,
+		"Halo PC's: a local player's look yaw rate.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const get_pitch_rate_definition=
+{
+	{
+		_hs_type_real,
+		0,
+		"get_pitch_rate",
+		hs_macro_function_parse,
+		hs_get_pitch_rate_evaluate,
+		"Halo PC's: a local player's look pitch rate.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_2_parameters const set_yaw_rate_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"set_yaw_rate",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, sets a local player's look yaw rate, the player's own setting; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_real },
+};
+
+static struct hs_function_definition_with_2_parameters const set_pitch_rate_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"set_pitch_rate",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, sets a local player's look pitch rate, the player's own setting; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_real },
+};
+
+static struct hs_function_definition_with_3_parameters const bind_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"bind",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, binds a key, the player's own setting; does nothing here.",
+		NULL,
+		3,
+		{ _hs_type_string },
+	},
+	{ _hs_type_string, _hs_type_string },
+};
+
+static struct hs_function_definition_with_2_parameters const unbind_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"unbind",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, unbinds a key, the player's own setting; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_string },
+	},
+	{ _hs_type_string },
+};
+
+static struct hs_function_definition const print_binds_definition=
+{
+	_hs_type_void,
+	0,
+	"print_binds",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, lists the key bindings; does nothing here.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_1_parameter const profile_load_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"profile_load",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, loads a player profile; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition const checkpoint_save_definition=
+{
+	_hs_type_void,
+	0,
+	"checkpoint_save",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, saves a copy of the game to a file; does nothing here.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_1_parameter const checkpoint_load_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"checkpoint_load",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, loads a saved copy of the game from a file; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition const profile_service_clear_timers_definition=
+{
+	_hs_type_void,
+	0,
+	"profile_service_clear_timers",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, a profiling timer command; does nothing, as on Halo PC.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition const profile_service_dump_timers_definition=
+{
+	_hs_type_void,
+	0,
+	"profile_service_dump_timers",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, a profiling timer command; does nothing, as on Halo PC.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_2_parameters const connect_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"connect",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, joins a server; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_string },
+	},
+	{ _hs_type_string },
+};
+
+static struct hs_function_definition const disconnect_definition=
+{
+	_hs_type_void,
+	0,
+	"disconnect",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, leaves a server; does nothing here.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_5_parameters const hammer_begin_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"hammer_begin",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a network stress test; does nothing, as on Halo PC.",
+		NULL,
+		5,
+		{ _hs_type_string },
+	},
+	{ _hs_type_string, _hs_type_long_integer, _hs_type_short_integer, _hs_type_short_integer },
+};
+
+static struct hs_function_definition const hammer_stop_definition=
+{
+	_hs_type_void,
+	0,
+	"hammer_stop",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, a network stress test; does nothing, as on Halo PC.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition const network_server_dump_definition=
+{
+	_hs_type_void,
+	0,
+	"network_server_dump",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, a network debug dump; does nothing, as on Halo PC.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition const network_client_dump_definition=
+{
+	_hs_type_void,
+	0,
+	"network_client_dump",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, a network debug dump; does nothing, as on Halo PC.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition const net_graph_clear_definition=
+{
+	_hs_type_void,
+	0,
+	"net_graph_clear",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, clears the network graph; does nothing here.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_2_parameters const net_graph_show_definition=
+{
+	{
+		_hs_type_boolean,
+		0,
+		"net_graph_show",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, shows the network graph; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_string },
+	},
+	{ _hs_type_string },
+};
+
+static struct hs_function_definition_with_2_parameters const play_update_history_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"play_update_history",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a network debug replay; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_long_integer },
+	},
+	{ _hs_type_boolean },
+};
+
+static struct hs_function_definition const show_player_update_stats_definition=
+{
+	_hs_type_void,
+	0,
+	"show_player_update_stats",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, network debug statistics; does nothing, as on Halo PC.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition const message_metrics_clear_definition=
+{
+	_hs_type_void,
+	0,
+	"message_metrics_clear",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, network debug statistics; does nothing, as on Halo PC.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_1_parameter const message_metrics_dump_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"message_metrics_dump",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, writes network statistics to a file; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const rasterizer_fixed_function_ambient_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"rasterizer_fixed_function_ambient",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, the fixed-function renderer's ambient light; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_long_integer },
+	},
+};
+
+static struct hs_function_definition const input_get_joy_count_definition=
+{
+	_hs_type_short_integer,
+	0,
+	"input_get_joy_count",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, its joysticks; 0 here.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_1_parameter const input_is_joy_active_definition=
+{
+	{
+		_hs_type_boolean,
+		0,
+		"input_is_joy_active",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, its joysticks; false here.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_2_parameters const input_activate_joy_definition=
+{
+	{
+		_hs_type_boolean,
+		0,
+		"input_activate_joy",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, its joysticks; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_short_integer },
+};
+
+static struct hs_function_definition_with_1_parameter const input_deactivate_joy_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"input_deactivate_joy",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, its joysticks; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const input_find_joystick_definition=
+{
+	{
+		_hs_type_short_integer,
+		0,
+		"input_find_joystick",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, its joysticks; 0 here.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition const input_show_joystick_info_definition=
+{
+	_hs_type_void,
+	0,
+	"input_show_joystick_info",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, its joysticks; does nothing here.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_1_parameter const input_find_default_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"input_find_default",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, its controls' defaults; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const config_one_control_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"config_one_control",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, sets up a control; does nothing, as on Halo PC.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const get_digital_forward_throttle_definition=
+{
+	{
+		_hs_type_real,
+		0,
+		"get_digital_forward_throttle",
+		hs_macro_function_parse,
+		hs_get_digital_forward_throttle_evaluate,
+		"Halo PC's: how far the movement keys move a local player forward, 0 to 1.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_2_parameters const set_digital_forward_throttle_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"set_digital_forward_throttle",
+		hs_macro_function_parse,
+		hs_set_digital_forward_throttle_evaluate,
+		"Halo PC's: sets how far the movement keys move a local player forward, 0 to 1.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_real },
+};
+
+static struct hs_function_definition_with_1_parameter const get_digital_strafe_throttle_definition=
+{
+	{
+		_hs_type_real,
+		0,
+		"get_digital_strafe_throttle",
+		hs_macro_function_parse,
+		hs_get_digital_strafe_throttle_evaluate,
+		"Halo PC's: how far the movement keys move a local player sideways, 0 to 1.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_2_parameters const set_digital_strafe_throttle_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"set_digital_strafe_throttle",
+		hs_macro_function_parse,
+		hs_set_digital_strafe_throttle_evaluate,
+		"Halo PC's: sets how far the movement keys move a local player sideways, 0 to 1.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_real },
+};
+
+static struct hs_function_definition_with_1_parameter const get_digital_yaw_increment_definition=
+{
+	{
+		_hs_type_real,
+		0,
+		"get_digital_yaw_increment",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, the player's own digital setting; 0 here.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_2_parameters const set_digital_yaw_increment_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"set_digital_yaw_increment",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, the player's own digital setting; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_real },
+};
+
+static struct hs_function_definition_with_1_parameter const get_digital_pitch_increment_definition=
+{
+	{
+		_hs_type_real,
+		0,
+		"get_digital_pitch_increment",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, the player's own digital setting; 0 here.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_2_parameters const set_digital_pitch_increment_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"set_digital_pitch_increment",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, the player's own digital setting; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_real },
+};
+
+static struct hs_function_definition_with_1_parameter const get_mouse_forward_threshold_definition=
+{
+	{
+		_hs_type_real,
+		0,
+		"get_mouse_forward_threshold",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, the player's own mouse setting; 0 here.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_2_parameters const set_mouse_forward_threshold_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"set_mouse_forward_threshold",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, the player's own mouse setting; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_real },
+};
+
+static struct hs_function_definition_with_1_parameter const get_mouse_strafe_threshold_definition=
+{
+	{
+		_hs_type_real,
+		0,
+		"get_mouse_strafe_threshold",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, the player's own mouse setting; 0 here.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_2_parameters const set_mouse_strafe_threshold_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"set_mouse_strafe_threshold",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, the player's own mouse setting; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_real },
+};
+
+static struct hs_function_definition_with_1_parameter const get_mouse_yaw_scale_definition=
+{
+	{
+		_hs_type_real,
+		0,
+		"get_mouse_yaw_scale",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, the player's own mouse setting; 0 here.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_2_parameters const set_mouse_yaw_scale_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"set_mouse_yaw_scale",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, the player's own mouse setting; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_real },
+};
+
+static struct hs_function_definition_with_1_parameter const get_mouse_pitch_scale_definition=
+{
+	{
+		_hs_type_real,
+		0,
+		"get_mouse_pitch_scale",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, the player's own mouse setting; 0 here.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_2_parameters const set_mouse_pitch_scale_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"set_mouse_pitch_scale",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, the player's own mouse setting; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_real },
+};
+
+static struct hs_function_definition_with_1_parameter const get_gamepad_forward_threshold_definition=
+{
+	{
+		_hs_type_real,
+		0,
+		"get_gamepad_forward_threshold",
+		hs_macro_function_parse,
+		hs_get_gamepad_forward_threshold_evaluate,
+		"Halo PC's: how far a local player's stick moves it forward at full speed, 0 to 1.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_2_parameters const set_gamepad_forward_threshold_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"set_gamepad_forward_threshold",
+		hs_macro_function_parse,
+		hs_set_gamepad_forward_threshold_evaluate,
+		"Halo PC's: sets how far a local player's stick moves it forward at full speed, 0 to 1.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_real },
+};
+
+static struct hs_function_definition_with_1_parameter const get_gamepad_strafe_threshold_definition=
+{
+	{
+		_hs_type_real,
+		0,
+		"get_gamepad_strafe_threshold",
+		hs_macro_function_parse,
+		hs_get_gamepad_strafe_threshold_evaluate,
+		"Halo PC's: how far a local player's stick moves it sideways at full speed, 0 to 1.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_2_parameters const set_gamepad_strafe_threshold_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"set_gamepad_strafe_threshold",
+		hs_macro_function_parse,
+		hs_set_gamepad_strafe_threshold_evaluate,
+		"Halo PC's: sets how far a local player's stick moves it sideways at full speed, 0 to 1.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_real },
+};
+
+static struct hs_function_definition_with_1_parameter const get_gamepad_yaw_scale_definition=
+{
+	{
+		_hs_type_real,
+		0,
+		"get_gamepad_yaw_scale",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a gamepad setting; 0, as on Halo PC.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_2_parameters const set_gamepad_yaw_scale_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"set_gamepad_yaw_scale",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a gamepad setting; does nothing, as on Halo PC.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_real },
+};
+
+static struct hs_function_definition_with_1_parameter const get_gamepad_pitch_scale_definition=
+{
+	{
+		_hs_type_real,
+		0,
+		"get_gamepad_pitch_scale",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a gamepad setting; 0, as on Halo PC.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_2_parameters const set_gamepad_pitch_scale_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"set_gamepad_pitch_scale",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a gamepad setting; does nothing, as on Halo PC.",
+		NULL,
+		2,
+		{ _hs_type_short_integer },
+	},
+	{ _hs_type_real },
+};
+
+static struct hs_function_definition const sv_mapcycle_definition=
+{
+	_hs_type_void,
+	0,
+	"sv_mapcycle",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, a server's: lists its map cycle; does nothing here.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_2_parameters const sv_mapcycle_add_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sv_mapcycle_add",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: adds to its map cycle; does nothing here.",
+		NULL,
+		2,
+		{ _hs_type_string },
+	},
+	{ _hs_type_string },
+};
+
+static struct hs_function_definition_with_1_parameter const sv_mapcycle_del_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sv_mapcycle_del",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: takes from its map cycle; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_long_integer },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const sv_rcon_password_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sv_rcon_password",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: sets its remote console password; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition const sv_banlist_definition=
+{
+	_hs_type_void,
+	0,
+	"sv_banlist",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, a server's: lists its bans; does nothing here.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_1_parameter const sv_unban_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sv_unban",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: lifts a ban; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_long_integer },
+	},
+};
+
+static struct hs_function_definition const sv_parameters_reload_definition=
+{
+	_hs_type_void,
+	0,
+	"sv_parameters_reload",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, a server's: reloads its settings; does nothing here.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition const sv_parameters_dump_definition=
+{
+	_hs_type_void,
+	0,
+	"sv_parameters_dump",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, a server's: writes its settings to a file; does nothing here.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition const sv_status_definition=
+{
+	_hs_type_void,
+	0,
+	"sv_status",
+	hs_macro_function_parse,
+	hs_halo_pc_unsupported_evaluate,
+	"Halo PC's, a server's: shows its status; does nothing here.",
+	NULL,
+	0,
+};
+
+static struct hs_function_definition_with_1_parameter const sv_log_file_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sv_log_file",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: names its log file; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const sv_log_enabled_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sv_log_enabled",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: turns its log on or off; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const sv_log_rotation_threshold_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sv_log_rotation_threshold",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: sets its log size; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const sv_log_echo_chat_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sv_log_echo_chat",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: puts chat in its log; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_short_integer },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const track_remote_player_position_updates_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"track_remote_player_position_updates",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: network debugging; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const remote_player_stats_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"remote_player_stats",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: network debugging; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const sv_get_player_action_queue_length_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sv_get_player_action_queue_length",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: network debugging; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const sv_maplist_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sv_maplist",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: lists its maps; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const sv_gamelist_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sv_gamelist",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: lists its game types; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition_with_4_parameters const sv_ban_penalty_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sv_ban_penalty",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: sets its ban times; does nothing here.",
+		NULL,
+		4,
+		{ _hs_type_string },
+	},
+	{ _hs_type_string, _hs_type_string, _hs_type_string },
+};
+
+static struct hs_function_definition_with_1_parameter const sv_tk_grace_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sv_tk_grace",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: sets its team kill grace time; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const sv_tk_cooldown_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sv_tk_cooldown",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: sets its team kill cooldown; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition_with_1_parameter const sv_banlist_file_definition=
+{
+	{
+		_hs_type_void,
+		0,
+		"sv_banlist_file",
+		hs_macro_function_parse,
+		hs_halo_pc_unsupported_evaluate,
+		"Halo PC's, a server's: names its ban list file; does nothing here.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+/* port: H1A's (MCC's Halo: CE Anniversary) functions an MCC map's scripts
+may call that neither the Xbox's engine nor Halo PC has, as its hs_doc has
+them (c20's hs_doc_standalone.txt), on any map. Its other bitwise functions
+and script_finished are MCC's (mcc_campaign.c) */
+static long hs_bitwise_xor(
+	long value,
+	long other)
+{
+	return (long)((unsigned long)value ^ (unsigned long)other);
+}
+
+static void hs_bitwise_xor_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+	if (arguments)
+		hs_return(thread_index, hs_bitwise_xor(arguments[0], arguments[1]));
+	return;
+}
+
+/* (the value with the flags set, or cleared) */
+static void hs_bitwise_flags_toggle_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_evaluation_argument const *arguments =
+		(union hs_evaluation_argument const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		unsigned long value = (unsigned long)arguments[0].long_value;
+		unsigned long flags = (unsigned long)arguments[1].long_value;
+
+		hs_return(thread_index, (long)(arguments[2].boolean_value ? value | flags : value & ~flags));
+	}
+	return;
+}
+
+/* (whether the map's continuous, dormant or startup script of the name has
+started: hs_script_started; false for a name that is none of its scripts) */
+static void hs_script_started_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_evaluation_argument const *arguments =
+		(union hs_evaluation_argument const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		char const *name = (char const *)xbox_pointer(arguments[0].string_value);
+		short script_index = name ? hs_find_script_by_name(name) : NONE;
+
+		hs_return(thread_index, script_index != NONE && hs_script_started(script_index));
+	}
+	return;
+}
+
+/* (the gravity as a scale of Halo's own, physics.c's starting global_gravity,
+which physics_set_gravity scales on MCC's and OpenSauce's maps) */
+#define HS_STANDARD_GRAVITY 0.0035651792f
+extern real global_gravity;
+static void hs_physics_get_gravity_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_real_value result;
+
+	result.real_value = global_gravity / HS_STANDARD_GRAVITY;
+	hs_return(thread_index, result.long_value);
+	return;
+}
+
+static struct hs_function_definition_with_2_parameters const bitwise_xor_definition=
+{
+	{
+		_hs_type_long_integer,
+		0,
+		"bitwise_xor",
+		hs_macro_function_parse,
+		hs_bitwise_xor_evaluate,
+		"H1A's: <lhs> XOR <rhs>.",
+		NULL,
+		2,
+		{ _hs_type_long_integer },
+	},
+	{ _hs_type_long_integer },
+};
+
+static struct hs_function_definition_with_3_parameters const bitwise_flags_toggle_definition=
+{
+	{
+		_hs_type_long_integer,
+		0,
+		"bitwise_flags_toggle",
+		hs_macro_function_parse,
+		hs_bitwise_flags_toggle_evaluate,
+		"H1A's: <value> with <flags> on, or (false) off.",
+		NULL,
+		3,
+		{ _hs_type_long_integer },
+	},
+	{ _hs_type_long_integer, _hs_type_boolean },
+};
+
+static struct hs_function_definition_with_1_parameter const script_started_definition=
+{
+	{
+		_hs_type_boolean,
+		0,
+		"script_started",
+		hs_macro_function_parse,
+		hs_script_started_evaluate,
+		"H1A's: whether the continuous, dormant or startup script has started.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition const physics_get_gravity_definition=
+{
+	_hs_type_real,
+	0,
+	"physics_get_gravity",
+	hs_macro_function_parse,
+	hs_physics_get_gravity_evaluate,
+	"H1A's: the gravity, as a scale of Halo's own.",
+	NULL,
+	0,
+};
+
 #ifdef HALO_MODS
 /* port: the mods' tags played over the map's on this machine (the mods
 folder: port/linux/game/mods.c), at the console */
@@ -12214,7 +13871,7 @@ static struct hs_function_definition const mods_list_definition=
 };
 #endif
 
-long const hs_function_table_count= 418 + 3 + 24 + HS_MODS_FUNCTIONS;
+long const hs_function_table_count= 418 + 3 + 24 + 93 + 4 + HS_MODS_FUNCTIONS;
 #else
 long const hs_function_table_count= 418;
 #endif
@@ -12694,6 +14351,103 @@ struct hs_function_table_storage hs_function_table=
 		&sound_set_env_definition.definition,
 		&sound_enable_eax_definition.definition,
 		&sound_eax_enabled_definition,
+		&cheat_spawn_warthog_definition,
+		&sound_cache_dump_to_file_definition,
+		&cinematic_abort_definition,
+		&sound_set_master_gain_definition.definition,
+		&sound_get_master_gain_definition,
+		&sound_set_music_gain_definition.definition,
+		&sound_get_music_gain_definition,
+		&sound_set_effects_gain_definition.definition,
+		&sound_get_effects_gain_definition,
+		&sound_enable_hardware_definition.definition,
+		&sound_set_supplementary_buffers_definition.definition,
+		&sound_get_supplementary_buffers_definition,
+		&sound_set_rolloff_definition.definition,
+		&sound_set_factor_definition.definition,
+		&get_yaw_rate_definition.definition,
+		&get_pitch_rate_definition.definition,
+		&set_yaw_rate_definition.definition,
+		&set_pitch_rate_definition.definition,
+		&bind_definition.definition,
+		&unbind_definition.definition,
+		&print_binds_definition,
+		&profile_load_definition.definition,
+		&checkpoint_save_definition,
+		&checkpoint_load_definition.definition,
+		&profile_service_clear_timers_definition,
+		&profile_service_dump_timers_definition,
+		&connect_definition.definition,
+		&disconnect_definition,
+		&hammer_begin_definition.definition,
+		&hammer_stop_definition,
+		&network_server_dump_definition,
+		&network_client_dump_definition,
+		&net_graph_clear_definition,
+		&net_graph_show_definition.definition,
+		&play_update_history_definition.definition,
+		&show_player_update_stats_definition,
+		&message_metrics_clear_definition,
+		&message_metrics_dump_definition.definition,
+		&rasterizer_fixed_function_ambient_definition.definition,
+		&input_get_joy_count_definition,
+		&input_is_joy_active_definition.definition,
+		&input_activate_joy_definition.definition,
+		&input_deactivate_joy_definition.definition,
+		&input_find_joystick_definition.definition,
+		&input_show_joystick_info_definition,
+		&input_find_default_definition.definition,
+		&config_one_control_definition.definition,
+		&get_digital_forward_throttle_definition.definition,
+		&set_digital_forward_throttle_definition.definition,
+		&get_digital_strafe_throttle_definition.definition,
+		&set_digital_strafe_throttle_definition.definition,
+		&get_digital_yaw_increment_definition.definition,
+		&set_digital_yaw_increment_definition.definition,
+		&get_digital_pitch_increment_definition.definition,
+		&set_digital_pitch_increment_definition.definition,
+		&get_mouse_forward_threshold_definition.definition,
+		&set_mouse_forward_threshold_definition.definition,
+		&get_mouse_strafe_threshold_definition.definition,
+		&set_mouse_strafe_threshold_definition.definition,
+		&get_mouse_yaw_scale_definition.definition,
+		&set_mouse_yaw_scale_definition.definition,
+		&get_mouse_pitch_scale_definition.definition,
+		&set_mouse_pitch_scale_definition.definition,
+		&get_gamepad_forward_threshold_definition.definition,
+		&set_gamepad_forward_threshold_definition.definition,
+		&get_gamepad_strafe_threshold_definition.definition,
+		&set_gamepad_strafe_threshold_definition.definition,
+		&get_gamepad_yaw_scale_definition.definition,
+		&set_gamepad_yaw_scale_definition.definition,
+		&get_gamepad_pitch_scale_definition.definition,
+		&set_gamepad_pitch_scale_definition.definition,
+		&sv_mapcycle_definition,
+		&sv_mapcycle_add_definition.definition,
+		&sv_mapcycle_del_definition.definition,
+		&sv_rcon_password_definition.definition,
+		&sv_banlist_definition,
+		&sv_unban_definition.definition,
+		&sv_parameters_reload_definition,
+		&sv_parameters_dump_definition,
+		&sv_status_definition,
+		&sv_log_file_definition.definition,
+		&sv_log_enabled_definition.definition,
+		&sv_log_rotation_threshold_definition.definition,
+		&sv_log_echo_chat_definition.definition,
+		&track_remote_player_position_updates_definition.definition,
+		&remote_player_stats_definition.definition,
+		&sv_get_player_action_queue_length_definition.definition,
+		&sv_maplist_definition.definition,
+		&sv_gamelist_definition.definition,
+		&sv_ban_penalty_definition.definition,
+		&sv_tk_grace_definition.definition,
+		&sv_tk_cooldown_definition.definition,
+		&sv_banlist_file_definition.definition,
+		&bitwise_xor_definition.definition,
+		&bitwise_flags_toggle_definition.definition,
+		&script_started_definition.definition,
+		&physics_get_gravity_definition,
 #ifdef HALO_MODS
 		/* (the port's mods: mods.c) */
 		&mods_reload_definition,
@@ -12728,516 +14482,6 @@ struct hs_function_table_storage hs_function_table=
 		hs_enumerate_hud_messages,
 	},
 };
-
-/* port: the functions a map's scripts may call, by the function table's
-index (hs_scenario_functions_check). The console's expressions may call
-any. Allowed are gameplay's: AI, objects, units, devices, cinematics,
-the camera, sound, the HUD, and the game progress and checkpoints the
-shipped campaign uses. Not allowed are files, raw game state (core\),
-the console's and the developer's tools (debug, profiling, cheats,
-crash), switching maps or the game engine, the network, and the
-player's own settings. Every function the shipped maps' scripts call is
-allowed (291 of them). A function added to the table is not allowed until
-it is listed here */
-static boolean const hs_function_allowed_in_maps[]=
-{
-	/* the language: forms, logic, arithmetic, threads, casts */
-	TRUE, /* begin */
-	TRUE, /* begin_random */
-	TRUE, /* if */
-	FALSE, /* cond: compiled to if, it has no evaluator */
-	TRUE, /* set */
-	TRUE, /* and */
-	TRUE, /* or */
-	TRUE, /* + */
-	TRUE, /* - */
-	TRUE, /* * */
-	TRUE, /* / */
-	TRUE, /* min */
-	TRUE, /* max */
-	TRUE, /* = */
-	TRUE, /* != */
-	TRUE, /* > */
-	TRUE, /* < */
-	TRUE, /* >= */
-	TRUE, /* <= */
-	TRUE, /* sleep */
-	TRUE, /* sleep_until */
-	TRUE, /* wake */
-	TRUE, /* inspect */
-	TRUE, /* unit */
-	FALSE, /* ai_debug_communication_suppress: AI debugging */
-	FALSE, /* ai_debug_communication_ignore: AI debugging */
-	FALSE, /* ai_debug_communication_focus: AI debugging */
-	TRUE, /* not */
-	TRUE, /* print */
-
-	/* players, trigger volumes, objects, effects, damage */
-	TRUE, /* players */
-	TRUE, /* volume_teleport_players_not_inside */
-	TRUE, /* volume_test_object */
-	TRUE, /* volume_test_objects */
-	TRUE, /* volume_test_objects_all */
-	TRUE, /* object_teleport */
-	TRUE, /* object_set_facing */
-	TRUE, /* object_set_shield */
-	TRUE, /* object_set_permutation */
-	TRUE, /* object_create */
-	TRUE, /* object_destroy */
-	TRUE, /* object_create_anew */
-	TRUE, /* object_create_containing */
-	TRUE, /* object_create_anew_containing */
-	TRUE, /* object_destroy_containing */
-	TRUE, /* object_destroy_all */
-	TRUE, /* list_get */
-	TRUE, /* list_count */
-	TRUE, /* effect_new */
-	TRUE, /* effect_new_on_object_marker */
-	TRUE, /* damage_new */
-	TRUE, /* damage_object */
-	TRUE, /* objects_can_see_object */
-	TRUE, /* objects_can_see_flag */
-	TRUE, /* objects_delete_by_definition */
-
-	/* sound gain; the console */
-	FALSE, /* sound_set_gain: the master gain, the player's setting */
-	FALSE, /* sound_get_gain: the master gain, the player's setting */
-	FALSE, /* script_recompile: the console */
-	FALSE, /* script_doc: writes hs_doc.txt */
-	FALSE, /* help: the console */
-
-	/* random numbers, the countdown timer, recordings, objects */
-	TRUE, /* random_range */
-	TRUE, /* real_random_range */
-	TRUE, /* numeric_countdown_timer_set */
-	TRUE, /* numeric_countdown_timer_get */
-	TRUE, /* numeric_countdown_timer_stop */
-	TRUE, /* numeric_countdown_timer_restart */
-	TRUE, /* breakable_surfaces_enable */
-	TRUE, /* recording_play */
-	TRUE, /* recording_play_and_delete */
-	TRUE, /* recording_play_and_hover */
-	TRUE, /* recording_kill */
-	TRUE, /* recording_time */
-	TRUE, /* object_set_ranged_attack_inhibited */
-	TRUE, /* object_set_melee_attack_inhibited */
-	FALSE, /* objects_dump_memory: a debug dump */
-	TRUE, /* object_set_collideable */
-	TRUE, /* object_set_scale */
-	TRUE, /* objects_attach */
-	TRUE, /* objects_detach */
-	TRUE, /* garbage_collect_now */
-	TRUE, /* object_cannot_take_damage */
-	TRUE, /* object_can_take_damage */
-	TRUE, /* object_beautify */
-	TRUE, /* objects_predict */
-	TRUE, /* object_type_predict */
-	TRUE, /* object_pvs_activate */
-	TRUE, /* object_pvs_set_object */
-	TRUE, /* object_pvs_set_camera */
-	TRUE, /* object_pvs_clear */
-	TRUE, /* render_lights */
-
-	/* scenery */
-	TRUE, /* scenery_get_animation_time */
-	TRUE, /* scenery_animation_start */
-	TRUE, /* scenery_animation_start_at_frame */
-	FALSE, /* render_effects: a render debug toggle */
-
-	/* units and vehicles */
-	TRUE, /* unit_can_blink */
-	TRUE, /* unit_open */
-	TRUE, /* unit_close */
-	TRUE, /* unit_kill */
-	TRUE, /* unit_kill_silent */
-	TRUE, /* unit_get_custom_animation_time */
-	TRUE, /* unit_stop_custom_animation */
-	TRUE, /* unit_custom_animation_at_frame */
-	TRUE, /* custom_animation */
-	TRUE, /* custom_animation_list */
-	TRUE, /* unit_is_playing_custom_animation */
-	TRUE, /* unit_aim_without_turning */
-	TRUE, /* unit_set_emotion */
-	TRUE, /* unit_set_enterable_by_player */
-	TRUE, /* unit_enter_vehicle */
-	TRUE, /* vehicle_test_seat_list */
-	TRUE, /* vehicle_test_seat */
-	TRUE, /* unit_set_emotion_animation */
-	TRUE, /* unit_exit_vehicle */
-	TRUE, /* unit_set_maximum_vitality */
-	TRUE, /* units_set_maximum_vitality */
-	TRUE, /* unit_set_current_vitality */
-	TRUE, /* units_set_current_vitality */
-	TRUE, /* vehicle_load_magic */
-	TRUE, /* vehicle_unload */
-	TRUE, /* magic_seat_name */
-	TRUE, /* unit_set_seat */
-	TRUE, /* magic_melee_attack */
-	TRUE, /* vehicle_riders */
-	TRUE, /* vehicle_driver */
-	TRUE, /* vehicle_gunner */
-	TRUE, /* unit_get_health */
-	TRUE, /* unit_get_shield */
-	TRUE, /* unit_get_total_grenade_count */
-	TRUE, /* unit_has_weapon */
-	TRUE, /* unit_has_weapon_readied */
-	TRUE, /* unit_doesnt_drop_items */
-	TRUE, /* unit_impervious */
-	TRUE, /* unit_suspended */
-	TRUE, /* unit_solo_player_integrated_night_vision_is_active */
-	TRUE, /* units_set_desired_flashlight_state */
-	TRUE, /* unit_set_desired_flashlight_state */
-	TRUE, /* unit_get_current_flashlight_state */
-
-	/* devices, breakable surfaces */
-	TRUE, /* device_set_never_appears_locked */
-	TRUE, /* device_get_power */
-	TRUE, /* device_set_power */
-	TRUE, /* device_set_position */
-	TRUE, /* device_get_position */
-	TRUE, /* device_set_position_immediate */
-	TRUE, /* device_group_get */
-	TRUE, /* device_group_set */
-	TRUE, /* device_group_set_immediate */
-	TRUE, /* device_one_sided_set */
-	TRUE, /* device_operates_automatically_set */
-	TRUE, /* device_group_change_only_once_more_set */
-	TRUE, /* breakable_surfaces_reset */
-
-	/* cheats */
-	FALSE, /* cheat_all_powerups: a cheat */
-	FALSE, /* cheat_all_weapons: a cheat */
-	FALSE, /* cheat_all_vehicles: a cheat */
-	FALSE, /* cheat_teleport_to_camera: a cheat */
-	FALSE, /* cheat_active_camouflage: a cheat */
-	FALSE, /* cheat_active_camouflage_local_player: a cheat */
-	FALSE, /* cheats_load: reads cheats.txt */
-
-	/* AI */
-	TRUE, /* ai_free */
-	TRUE, /* ai_free_units */
-	TRUE, /* ai_attach */
-	TRUE, /* ai_attach_free */
-	TRUE, /* ai_detach */
-	TRUE, /* ai_place */
-	TRUE, /* ai_kill */
-	TRUE, /* ai_kill_silent */
-	TRUE, /* ai_erase */
-	TRUE, /* ai_erase_all */
-	FALSE, /* ai_select: AI debugging (the debug selection) */
-	FALSE, /* ai_deselect: AI debugging (the debug selection) */
-	TRUE, /* ai_spawn_actor */
-	TRUE, /* ai_set_respawn */
-	TRUE, /* ai_set_deaf */
-	TRUE, /* ai_set_blind */
-	TRUE, /* ai_magically_see_encounter */
-	TRUE, /* ai_magically_see_players */
-	TRUE, /* ai_magically_see_unit */
-	TRUE, /* ai_timer_start */
-	TRUE, /* ai_timer_expire */
-	TRUE, /* ai_attack */
-	TRUE, /* ai_defend */
-	TRUE, /* ai_retreat */
-	TRUE, /* ai_maneuver */
-	TRUE, /* ai_maneuver_enable */
-	TRUE, /* ai_migrate */
-	TRUE, /* ai_migrate_and_speak */
-	TRUE, /* ai_migrate_by_unit */
-	TRUE, /* ai_allegiance */
-	TRUE, /* ai_allegiance_remove */
-	TRUE, /* ai_living_count */
-	TRUE, /* ai_living_fraction */
-	TRUE, /* ai_strength */
-	TRUE, /* ai_swarm_count */
-	TRUE, /* ai_nonswarm_count */
-	TRUE, /* ai_actors */
-	TRUE, /* ai_go_to_vehicle */
-	TRUE, /* ai_go_to_vehicle_override */
-	TRUE, /* ai_going_to_vehicle */
-	TRUE, /* ai_exit_vehicle */
-	TRUE, /* ai_braindead */
-	TRUE, /* ai_braindead_by_unit */
-	TRUE, /* ai_disregard */
-	TRUE, /* ai_prefer_target */
-	TRUE, /* ai_teleport_to_starting_location */
-	TRUE, /* ai_teleport_to_starting_location_if_unsupported */
-	TRUE, /* ai_renew */
-	TRUE, /* ai_try_to_fight_nothing */
-	TRUE, /* ai_try_to_fight */
-	TRUE, /* ai_try_to_fight_player */
-	TRUE, /* ai_command_list */
-	TRUE, /* ai_command_list_by_unit */
-	TRUE, /* ai_command_list_advance */
-	TRUE, /* ai_command_list_advance_by_unit */
-	TRUE, /* ai_command_list_status */
-	TRUE, /* ai_is_attacking */
-	TRUE, /* ai_force_active */
-	TRUE, /* ai_force_active_by_unit */
-	TRUE, /* ai_set_return_state */
-	TRUE, /* ai_set_current_state */
-	TRUE, /* ai_playfight */
-	TRUE, /* ai_status */
-	TRUE, /* ai_reconnect */
-	TRUE, /* ai_vehicle_encounter */
-	TRUE, /* ai_vehicle_enterable_distance */
-	TRUE, /* ai_vehicle_enterable_team */
-	TRUE, /* ai_vehicle_enterable_actor_type */
-	TRUE, /* ai_vehicle_enterable_actors */
-	TRUE, /* ai_vehicle_enterable_disable */
-	TRUE, /* ai_look_at_object */
-	TRUE, /* ai_stop_looking */
-	TRUE, /* ai_automatic_migration_target */
-	TRUE, /* ai_follow_target_disable */
-	TRUE, /* ai_follow_target_players */
-	TRUE, /* ai_follow_target_unit */
-	TRUE, /* ai_follow_target_ai */
-	TRUE, /* ai_follow_distance */
-	TRUE, /* ai_conversation */
-	TRUE, /* ai_conversation_stop */
-	TRUE, /* ai_conversation_advance */
-	TRUE, /* ai_conversation_line */
-	TRUE, /* ai_conversation_status */
-	TRUE, /* ai_link_activation */
-	TRUE, /* ai_berserk */
-	TRUE, /* ai_set_team */
-	TRUE, /* ai_allow_charge */
-	TRUE, /* ai_allow_dormant */
-	TRUE, /* ai_allegiance_broken */
-
-	/* the camera */
-	TRUE, /* camera_control */
-	TRUE, /* camera_set */
-	TRUE, /* camera_set_relative */
-	TRUE, /* camera_set_animation */
-	TRUE, /* camera_set_first_person */
-	TRUE, /* camera_set_dead */
-	TRUE, /* camera_time */
-
-	/* the game: speed, time, difficulty, map, BSP; developer tools */
-	FALSE, /* debug_camera_load: reads the saved camera file */
-	FALSE, /* debug_camera_save: writes the saved camera file */
-	TRUE, /* game_speed */
-	TRUE, /* game_time */
-	FALSE, /* game_variant: sets the game engine */
-	TRUE, /* game_difficulty_get */
-	TRUE, /* game_difficulty_get_real */
-	FALSE, /* map_reset: restarts the map */
-	FALSE, /* map_name: switches map */
-	FALSE, /* multiplayer_map_name: switches map */
-	FALSE, /* game_difficulty_set: the next map's difficulty */
-	FALSE, /* crash: crashes */
-	TRUE, /* switch_bsp */
-	TRUE, /* structure_bsp_index */
-	FALSE, /* version: the console */
-	FALSE, /* playback: film playback */
-	FALSE, /* texture_cache_flush: a developer tool */
-	FALSE, /* sound_cache_flush: a developer tool */
-	FALSE, /* debug_memory: a debug dump */
-	FALSE, /* debug_memory_by_file: a debug dump */
-	FALSE, /* debug_memory_for_file: a debug dump */
-	FALSE, /* debug_tags: writes tag_dump.txt */
-	FALSE, /* profile_reset: profiling */
-	FALSE, /* profile_dump: profiling */
-	FALSE, /* profile_activate: profiling */
-	FALSE, /* profile_deactivate: profiling */
-	FALSE, /* profile_graph_toggle: profiling */
-	FALSE, /* debug_pvs: a render debug toggle */
-	FALSE, /* radiosity_start: a lighting tool */
-	FALSE, /* radiosity_save: a lighting tool, writes files */
-	FALSE, /* radiosity_debug_point: a lighting tool */
-
-	/* AI globals; AI debugging */
-	TRUE, /* ai */
-	TRUE, /* ai_dialogue_triggers */
-	TRUE, /* ai_grenades */
-	FALSE, /* ai_lines: AI debugging */
-	FALSE, /* ai_debug_sound_point_set: AI debugging */
-	FALSE, /* ai_debug_vocalize: AI debugging */
-	FALSE, /* ai_debug_teleport_to: AI debugging */
-	FALSE, /* ai_debug_speak: AI debugging */
-	FALSE, /* ai_debug_speak_list: AI debugging */
-
-	/* cinematics */
-	TRUE, /* fade_in */
-	TRUE, /* fade_out */
-	TRUE, /* cinematic_start */
-	TRUE, /* cinematic_stop */
-	TRUE, /* cinematic_skip_start_internal */
-	TRUE, /* cinematic_skip_stop_internal */
-	TRUE, /* cinematic_show_letterbox */
-	TRUE, /* cinematic_set_title */
-	TRUE, /* cinematic_set_title_delayed */
-	TRUE, /* cinematic_suppress_bsp_object_creation */
-	FALSE, /* attract_mode_start: leaves the game for the attract movie */
-
-	/* game progress and checkpoints (the saved-game system scripts use) */
-	TRUE, /* game_won */
-	TRUE, /* game_lost */
-	TRUE, /* game_safe_to_save */
-	TRUE, /* game_all_quiet */
-	TRUE, /* game_safe_to_speak */
-	TRUE, /* game_is_cooperative */
-	TRUE, /* game_save */
-	TRUE, /* game_save_cancel */
-	TRUE, /* game_save_no_timeout */
-	TRUE, /* game_save_totally_unsafe */
-	TRUE, /* game_saving */
-	TRUE, /* game_revert */
-	TRUE, /* game_reverted */
-
-	/* core files: raw game state */
-	FALSE, /* core_save: writes raw game state under core */
-	FALSE, /* core_save_name: writes raw game state under core */
-	FALSE, /* core_load: loads raw game state from under core */
-	FALSE, /* core_load_at_startup: loads raw game state from under core */
-	FALSE, /* core_load_name: loads raw game state from under core */
-	FALSE, /* core_load_name_at_startup: loads raw game state from under core */
-
-	/* skipping ticks, sound */
-	TRUE, /* game_skip_ticks */
-	TRUE, /* sound_impulse_start */
-	TRUE, /* sound_impulse_time */
-	TRUE, /* sound_impulse_stop */
-	TRUE, /* sound_looping_predict */
-	TRUE, /* sound_looping_start */
-	TRUE, /* sound_looping_stop */
-	TRUE, /* sound_looping_set_scale */
-	TRUE, /* sound_looping_set_alternate */
-	FALSE, /* debug_sounds_enable: sound debugging */
-	FALSE, /* debug_sounds_distances: sound debugging */
-	FALSE, /* debug_sounds_wet: sound debugging */
-	FALSE, /* sound_enable: all sound, the player's setting */
-	TRUE, /* sound_class_set_gain */
-
-	/* vehicles, players, player input tests */
-	TRUE, /* vehicle_hover */
-	TRUE, /* players_unzoom_all */
-	TRUE, /* player_enable_input */
-	TRUE, /* player_camera_control */
-	TRUE, /* player_action_test_reset */
-	TRUE, /* player_action_test_jump */
-	TRUE, /* player_action_test_primary_trigger */
-	TRUE, /* player_action_test_grenade_trigger */
-	TRUE, /* player_action_test_zoom */
-	TRUE, /* player_action_test_action */
-	TRUE, /* player_action_test_accept */
-	TRUE, /* player_action_test_back */
-	TRUE, /* player_action_test_look_relative_up */
-	TRUE, /* player_action_test_look_relative_down */
-	TRUE, /* player_action_test_look_relative_left */
-	TRUE, /* player_action_test_look_relative_right */
-	TRUE, /* player_action_test_look_relative_all_directions */
-	TRUE, /* player_action_test_move_relative_all_directions */
-	TRUE, /* player_add_equipment */
-	FALSE, /* debug_teleport_player: a debug teleport */
-
-	/* the HUD, nav points, the console, player effects, the time code */
-	TRUE, /* show_hud */
-	TRUE, /* show_hud_help_text */
-	TRUE, /* enable_hud_help_flash */
-	TRUE, /* hud_help_flash_restart */
-	TRUE, /* activate_nav_point_flag */
-	TRUE, /* activate_nav_point_object */
-	TRUE, /* activate_team_nav_point_flag */
-	TRUE, /* activate_team_nav_point_object */
-	TRUE, /* deactivate_nav_point_flag */
-	TRUE, /* deactivate_nav_point_object */
-	TRUE, /* deactivate_team_nav_point_flag */
-	TRUE, /* deactivate_team_nav_point_object */
-	TRUE, /* cls */
-	FALSE, /* error_overflow_suppression: the error log's own state */
-	FALSE, /* structure_lens_flares_place: an editing tool */
-	TRUE, /* player_effect_set_max_translation */
-	TRUE, /* player_effect_set_max_rotation */
-	TRUE, /* player_effect_set_max_rumble */
-	TRUE, /* player_effect_start */
-	TRUE, /* player_effect_stop */
-	TRUE, /* hud_show_health */
-	TRUE, /* hud_blink_health */
-	TRUE, /* hud_show_shield */
-	TRUE, /* hud_blink_shield */
-	TRUE, /* hud_show_motion_sensor */
-	TRUE, /* hud_blink_motion_sensor */
-	TRUE, /* hud_show_crosshair */
-	TRUE, /* hud_clear_messages */
-	TRUE, /* hud_set_help_text */
-	TRUE, /* hud_set_objective_text */
-	TRUE, /* hud_set_timer_time */
-	TRUE, /* hud_set_timer_warning_time */
-	TRUE, /* hud_set_timer_position */
-	TRUE, /* show_hud_timer */
-	TRUE, /* pause_hud_timer */
-	TRUE, /* hud_get_timer_ticks */
-	TRUE, /* time_code_show */
-	TRUE, /* time_code_start */
-	TRUE, /* time_code_reset */
-
-	/* the rasterizer, screen effects */
-	TRUE, /* rasterizer_decals_flush */
-	FALSE, /* rasterizer_fps_accumulate: the frame rate display */
-	TRUE, /* rasterizer_model_ambient_reflection_tint */
-	TRUE, /* rasterizer_lights_reset_for_new_map */
-	TRUE, /* script_screen_effect_set_value */
-	TRUE, /* cinematic_screen_effect_start */
-	TRUE, /* cinematic_screen_effect_set_convolution */
-	TRUE, /* cinematic_screen_effect_set_filter */
-	TRUE, /* cinematic_screen_effect_set_filter_desaturation_tint */
-	TRUE, /* cinematic_screen_effect_set_video */
-	TRUE, /* cinematic_screen_effect_stop */
-	TRUE, /* cinematic_set_near_clip_distance */
-
-	/* saved-game devices, profiles, the network, menus, help */
-	FALSE, /* enumerate_memory_units: the saved-game devices */
-	FALSE, /* delete_save_game_files: deletes profiles and saved games */
-	FALSE, /* fast_setup_network_server: starts a network game */
-	FALSE, /* profile_unlock_solo_levels: the player's profile */
-	TRUE, /* player0_look_invert_pitch */
-	TRUE, /* player0_look_pitch_is_inverted */
-	TRUE, /* player0_joystick_set_is_normal */
-	FALSE, /* ui_widget_show_path: a menu debug toggle */
-	TRUE, /* display_scenario_help */
-	FALSE, /* network_game_start_now: starts a network game */
-	FALSE, /* xbox_set_machine_name: the machine's name */
-#ifdef HALO_CUSTOM_EDITION
-	/* Halo PC's, which Custom Edition maps' scripts call: each shows a message,
-	ends the game as a Halo PC server's script does, or does nothing */
-	TRUE, /* sv_say */
-	TRUE, /* quit */
-	TRUE, /* sound_impulse_predict */
-	TRUE, /* sv_end_game */
-	TRUE, /* sv_map_next */
-	TRUE, /* sv_map_reset */
-	TRUE, /* sv_map */
-	TRUE, /* sv_mapcycle_begin */
-	TRUE, /* sv_timelimit */
-	TRUE, /* sv_friendly_fire */
-	TRUE, /* sv_maxplayers */
-	TRUE, /* sv_name */
-	TRUE, /* sv_password */
-	TRUE, /* sv_motd */
-	TRUE, /* sv_log_note */
-	TRUE, /* sv_players */
-	TRUE, /* sv_kick */
-	TRUE, /* sv_ban */
-	TRUE, /* sv_single_flag_force_reset */
-	TRUE, /* rcon */
-	TRUE, /* change_team */
-	TRUE, /* set_gamma */
-	TRUE, /* player_effect_set_max_vibrate */
-	TRUE, /* thread_sleep */
-	TRUE, /* sound_set_env */
-	TRUE, /* sound_enable_eax */
-	TRUE, /* sound_eax_enabled */
-#ifdef HALO_MODS
-	/* the port's, for this machine's mods */
-	FALSE, /* mods_reload */
-	FALSE, /* mods_enable */
-	FALSE, /* mods_list */
-#endif
-#endif
-};
-typedef char verify_hs_function_allowed_in_maps_size[
-	NUMBEROF(hs_function_allowed_in_maps) == NUMBEROF(hs_function_table.functions) ? 1 : -1];
 
 /* port: the arguments the special forms' evaluators read (hs_runtime.c), by
 the function table's index; NONE is any number (hs_syntax_node_refusal). The
@@ -13554,21 +14798,72 @@ static boolean hs_syntax_node_linked_twice(
 	return twice;
 }
 
+/* port: what no map's scripts may call. A map's scripts may call any other
+function, as on the Xbox and in Halo PC, where no function is kept from a
+map (hs_syntax_node_refusal; the console may call any). These are the ones
+that reach past the map's own game: they write files, crash the game, start
+a network game, or change the player's saved games, profile or machine.
+Each call is skipped where it is (hs_scenario_node_skipped) */
+static char const *const hs_functions_denied_to_maps[]=
+{
+	/* (compiled to if: it has no evaluator) */
+	"cond",
+	/* files: hs_doc.txt, a memory dump, tag_dump.txt, profile.txt, the
+	radiosity solution */
+	"script_doc",
+	"objects_dump_memory",
+	"debug_memory",
+	"debug_memory_by_file",
+	"debug_memory_for_file",
+	"debug_tags",
+	"profile_dump",
+	"radiosity_save",
+	/* recompiles the scripts from their source files, under the map's own
+	running threads */
+	"script_recompile",
+	/* reads cheats.txt into the controller's buttons */
+	"cheats_load",
+	/* crashes the game */
+	"crash",
+	/* leaves the game for the last recorded film */
+	"playback",
+	/* loads raw game state into the next map, not this one (core_load is
+	the map's own slot: hs_map_core_name) */
+	"core_load_at_startup",
+	"core_load_name_at_startup",
+	/* the player's saved games and profile */
+	"delete_save_game_files",
+	"profile_unlock_solo_levels",
+	/* starts a network game from the player's machine */
+	"fast_setup_network_server",
+	"network_game_start_now",
+	/* the machine's name and its mods */
+	"xbox_set_machine_name",
+	"mods_reload",
+	"mods_enable",
+	"mods_list",
+	NULL
+};
+
 /* port: what a downloaded map's scripts (map_is_downloaded: one a map
 download brought, or game.downloaded_maps names) may not call or set, on top
-of what no map's may (hs_function_allowed_in_maps,
+of what no map's may (hs_functions_denied_to_maps,
 hs_external_global_settable_by_maps): what changes the player's settings
 (their profile's), other players' games (ending a game for everyone, the
-HUD text every player sees), a cheat (deathless players), and the camera's
+HUD text every player sees), a cheat (deathless players), the camera's
 clip distances (what the player sees of the world, kept into the maps
-played after it). The gameplay settings Halo PC lets a map set for its own
-games, rider_ejection and stun_enable, it may set: they are put back as
-they were when the map is unloaded (hs_downloaded_map_settings_restore) */
+played after it), and a file written (the debug camera's, a core save). The
+gameplay settings Halo PC lets a map set for its own games, rider_ejection
+and stun_enable, it may set: they are put back as they were when the map is
+unloaded (hs_map_settings_restore), as any map's are */
 static char const *const hs_functions_denied_to_downloaded_maps[]=
 {
 	"player0_look_invert_pitch",
 	"sv_end_game",
 	"sv_say",
+	"debug_camera_save",
+	"core_save",
+	"core_save_name",
 	NULL
 };
 
@@ -13587,9 +14882,13 @@ static char const *const hs_globals_denied_to_downloaded_maps[]=
 static boolean hs_scenario_downloaded = FALSE;
 
 #ifdef HALO_CUSTOM_EDITION
-/* port: the gameplay settings a downloaded map may set, as they were before
-it was loaded: put back when it is unloaded, so the maps played after it play
-as they would have (hs_globals_denied_to_downloaded_maps) */
+/* port: the gameplay settings a map's scripts may set (rider_ejection,
+stun_enable), as they were before the map was loaded (the console's or the
+config's): put back when it is unloaded, so the maps played after it play as
+they would have. Any map's, not only a downloaded one's: Extinction's and
+Hugeass's scripts turn rider_ejection off, and a host kept it off for every
+map after them while its clients started each map with it on, so a flipped
+vehicle's riders were thrown out on the clients and kept in on the host */
 extern boolean rider_ejection;
 extern boolean stun_enable;
 static struct
@@ -13597,37 +14896,31 @@ static struct
 	boolean saved;
 	boolean rider_ejection;
 	boolean stun_enable;
-} hs_downloaded_map_settings;
+} hs_map_settings;
 
-static void hs_downloaded_map_settings_save(
+static void hs_map_settings_save(
 	void)
 {
-	hs_downloaded_map_settings.saved = TRUE;
-	hs_downloaded_map_settings.rider_ejection = rider_ejection;
-	hs_downloaded_map_settings.stun_enable = stun_enable;
+	hs_map_settings.saved = TRUE;
+	hs_map_settings.rider_ejection = rider_ejection;
+	hs_map_settings.stun_enable = stun_enable;
 
 	return;
 }
 
-static void hs_downloaded_map_settings_restore(
+static void hs_map_settings_restore(
 	void)
 {
-	if (!hs_downloaded_map_settings.saved)
+	if (!hs_map_settings.saved)
 		return;
-	hs_downloaded_map_settings.saved = FALSE;
-	rider_ejection = hs_downloaded_map_settings.rider_ejection;
-	stun_enable = hs_downloaded_map_settings.stun_enable;
+	hs_map_settings.saved = FALSE;
+	rider_ejection = hs_map_settings.rider_ejection;
+	stun_enable = hs_map_settings.stun_enable;
 
 	return;
 }
 #endif
 
-/* port: whether the map whose scripts are checked is a known map pack's own
-ui.map, played with game.pack_menus (port/linux/game/map_packs.c): its menus
-may switch levels with map_name, as the pack's own release's do (the bonus
-level its menu opens), which no other map's scripts may. What it names goes
-through main_set_map_name, a level only the pack has being the pack's */
-static boolean hs_scenario_pack_menus = FALSE;
 /* port: whether the map whose scripts are checked is SPV3's own ui.yelo
 (spv3_mode_own_ui_open), whose map_name names only maps_spv3's levels
 (hs_map_name_set) */
@@ -13650,7 +14943,7 @@ static boolean hs_name_listed(
 it may), and the function or global it names. A map may not have:
 - a link (to the next argument, or a call's first node) that isn't a node:
 the runtime goes through it (hs_syntax_get);
-- a call to a function a map may not call (hs_function_allowed_in_maps), or
+- a call to a function a map may not call (hs_functions_denied_to_maps), or
 with arguments its evaluator would read past (hs_arguments_evaluate, the
 special forms', begin_random's bit vector of 32);
 - a set whose variable isn't a global's name (hs_evaluate_set takes its index
@@ -13695,25 +14988,12 @@ static short hs_syntax_node_refusal(
 			return mcc_script_call_valid(expression, hs_syntax_data) ? _hs_node_refusal_none : _hs_node_refusal_damaged;
 		}
 	}
-	if (function_index<0 || (function_index>=(short)NUMBEROF(hs_function_allowed_in_maps) &&
-		function_index>=(short)HS_FUNCTION_COUNT()))
-	{
+	if (function_index<0 || function_index>=(short)HS_FUNCTION_COUNT())
 		return _hs_node_refusal_damaged;
-	}
 	function = hs_function_get(function_index);
 	*name = function->name;
-	/* (Stubbs mode's functions, past Halo's, a map may call) */
-	if (function_index<(short)NUMBEROF(hs_function_allowed_in_maps) &&
-		!hs_function_allowed_in_maps[function_index] &&
-		!(hs_scenario_pack_menus && !csstrcmp(function->name, "map_name"))
-#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-		/* (Stubbs mode's levels, port/linux/game/stubbs_campaign.c) */
-		&& !(stubbs_mode_active() && !csstrcmp(function->name, "map_name") && stubbs_campaign_map_name_allowed())
-#endif
-		)
-	{
+	if (hs_name_listed(function->name, hs_functions_denied_to_maps))
 		return _hs_node_refusal_function;
-	}
 	if (hs_scenario_downloaded && hs_name_listed(function->name, hs_functions_denied_to_downloaded_maps))
 		return _hs_node_refusal_downloaded_function;
 
@@ -14015,32 +15295,24 @@ static void hs_scenario_functions_check(
 	csmemset(hs_scenario_skipped_nodes, 0, sizeof(hs_scenario_skipped_nodes));
 
 #ifdef HALO_CUSTOM_EDITION
-	/* (a downloaded map's are held to tighter rules: halo_map_families.h) */
-	hs_scenario_downloaded = map_is_downloaded(cache_file_loaded_map_name());
+	/* (a downloaded map's are held to tighter rules: halo_map_families.h;
+	whether it is one is its kind, map_kind.h) */
+	hs_scenario_downloaded = map_kind_is(MAP_KIND_DOWNLOADED);
 	if (hs_scenario_downloaded)
 	{
 		error(_error_silent, "%s is a downloaded map: its scripts may call and set less", cache_file_loaded_map_name());
-		hs_downloaded_map_settings_restore();
-		hs_downloaded_map_settings_save();
 	}
 #endif
 #ifdef HALO_MAP_LIST
 	{
-		/* (a known pack's own ui.map, never an OpenSauce mod's ui.yelo,
-		whatever ui.map of a known pack sits in another of its folders; or
-		SPV3's own ui.yelo, whose map_name names only maps_spv3's levels,
-		hs_map_name_set: opensauce_maps.c, spv3_mode.c) */
+		/* (SPV3's own ui.yelo, whose map_name names only maps_spv3's levels,
+		hs_map_name_set: opensauce_maps.c, spv3_mode.c. A known pack's own
+		ui.map names its levels through main_set_map_name) */
 		short rule = opensauce_maps_menus_level_rule(cache_file_loaded_map_name());
 
-		hs_scenario_pack_menus = rule == _opensauce_menus_known_pack;
-		if (hs_scenario_pack_menus)
-			error(_error_silent, "ui is a known map pack's menus: its scripts may call map_name");
 		hs_scenario_spv3_ui = rule == _opensauce_menus_spv3;
 		if (hs_scenario_spv3_ui)
-		{
-			hs_scenario_pack_menus = TRUE;
-			spv3_mode_log("ui: its scripts may call map_name for maps_spv3's levels");
-		}
+			spv3_mode_log("ui: its scripts' map_name names maps_spv3's levels");
 	}
 #endif
 	csmemset(hs_syntax_nodes_marked, 0, sizeof(hs_syntax_nodes_marked));
@@ -14558,6 +15830,15 @@ void hs_initialize_for_new_map(
 
 	scripted_multiplayer_bsp = NONE;
 	scripted_multiplayer_bsp_reported = FALSE;
+#ifdef HALO_CUSTOM_EDITION
+	/* port: Halo PC's movement settings the last map's scripts set, put
+	back (input_abstraction.c) */
+	input_abstraction_script_movement_reset();
+	/* port: the settings a map's scripts may set, kept before its scripts
+	run, put back when it is unloaded (hs_dispose_from_old_map) */
+	hs_map_settings_restore();
+	hs_map_settings_save();
+#endif
 	scenario = global_scenario_index != NONE ? global_scenario_get() : NULL;
 	hs_allocate();
 	if (scenario && scenario->hs_syntax_data.size)
@@ -14588,7 +15869,7 @@ void hs_dispose_from_old_map(
 	csmemset(hs_scenario_disabled_globals, 0, sizeof(hs_scenario_disabled_globals));
 	csmemset(hs_scenario_skipped_nodes, 0, sizeof(hs_scenario_skipped_nodes));
 #ifdef HALO_CUSTOM_EDITION
-	hs_downloaded_map_settings_restore();
+	hs_map_settings_restore();
 #endif
 	hs_runtime_dispose_from_old_map();
 	object_lists_dispose_from_old_map();
@@ -14669,6 +15950,9 @@ short hs_find_global_by_name(
 {
 	short global_index;
 
+	/* port: nor a global it may not name (lua_scripting.h) */
+	if (lua_scripting_hs_function_refused(name))
+		return NONE;
 	for (global_index = 0; global_index<hs_external_global_count; global_index++)
 	{
 		if (_stricmp(name, hs_global_external_get(global_index)->name) == 0)
@@ -14789,6 +16073,10 @@ short hs_find_function_by_name(
 {
 	short function_index;
 
+	/* port: a function a Lua script's execute_script may not name
+	(lua_scripting.h) is none */
+	if (lua_scripting_hs_function_refused(name))
+		return NONE;
 	{
 		short mcc_index = mcc_script_find(name);
 		if (mcc_index != NONE)
@@ -14811,15 +16099,10 @@ short hs_find_function_by_name(
 		if (stubbs_index != NONE)
 			return (short)(hs_function_table_count + stubbs_index);
 	}
-#endif
-	for (function_index = 0; function_index<hs_function_table_count; function_index++)
-	{
-		if (_stricmp(hs_function_table.functions[function_index]->name, name) == 0)
-			return function_index;
-	}
-#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-	/* (OpenSauce's after Halo's, on an OpenSauce map only: none shares a
-	name with one of Halo's) */
+	/* (OpenSauce's before Halo's, on an OpenSauce map only: a few share a
+	name with the H1A or Halo PC ones Halo's table has, and an OpenSauce
+	map's scripts mean OpenSauce's, as physics_get_gravity, whose H1A
+	answer is a scale and OpenSauce's the gravity itself) */
 	{
 		long opensauce_index = opensauce_script_function_find(name);
 
@@ -14827,6 +16110,11 @@ short hs_find_function_by_name(
 			return (short)(hs_function_table_count + stubbs_function_count() + opensauce_index);
 	}
 #endif
+	for (function_index = 0; function_index<hs_function_table_count; function_index++)
+	{
+		if (_stricmp(hs_function_table.functions[function_index]->name, name) == 0)
+			return function_index;
+	}
 
 	return NONE;
 }
@@ -15461,9 +16749,122 @@ HS_EVALUATE_NO_ARGUMENTS(main_save_cancel_evaluate, main_save_cancel)
 HS_EVALUATE_NO_ARGUMENTS(main_save_map_no_timeout_evaluate, main_save_map_no_timeout)
 HS_EVALUATE_NO_ARGUMENTS(main_save_map_nonsafe_evaluate, main_save_map_nonsafe)
 HS_EVALUATE_NO_ARGUMENTS(main_revert_map_evaluate, main_revert_map)
-HS_EVALUATE_NO_ARGUMENTS(main_load_core_evaluate, main_load_core)
+/* port: the core file a map's own scripts save and load with core_save and
+core_load (and their _name forms): one per map, map_<its name>.bin in the
+core folder, so a map's checkpoints never replace the console's core.bin or
+another map's, and no name a script gives reaches outside that folder. The
+console's calls name the file as before. A map loads its file only in a
+local game (raw game state is the machine's own, not a network game's) and
+only one this map's game would take (game_state_core_loadable) */
+static void hs_map_core_name(
+	char name[64])
+{
+	char const *map_name = cache_file_loaded_map_name();
+	long length;
+
+	csstrcpy(name, "map_");
+	length = (long)csstrlen(name);
+	for (; map_name && *map_name && length<64 - 1 - 4; map_name++)
+	{
+		char character = *map_name;
+
+		name[length++] = (char)(isalnum((unsigned char)character) || character == '-' ? character : '_');
+	}
+	name[length] = 0;
+	csstrcat(name, ".bin");
+
+	return;
+}
+
+static void hs_core_save(
+	long thread_index)
+{
+	char name[64];
+
+	if (hs_runtime_thread_is_console(thread_index))
+	{
+		main_save_core();
+		return;
+	}
+	hs_map_core_name(name);
+	main_save_core_name(name);
+
+	return;
+}
+
+static void hs_core_save_name(
+	long thread_index,
+	char const *core_name)
+{
+	if (hs_runtime_thread_is_console(thread_index))
+	{
+		main_save_core_name(core_name);
+		return;
+	}
+	hs_core_save(thread_index);
+
+	return;
+}
+
+static void hs_core_load(
+	long thread_index)
+{
+	char name[64];
+
+	if (hs_runtime_thread_is_console(thread_index))
+	{
+		main_load_core();
+		return;
+	}
+	hs_map_core_name(name);
+	if (game_connection() != _game_connection_local)
+	{
+		error(_error_silent, "a map's script loads its core save only in a local game: %s not loaded", name);
+		return;
+	}
+	if (!game_state_core_loadable(name))
+	{
+		error(_error_silent, "a map's script has no core save to load: %s", name);
+		return;
+	}
+	main_load_core_name(name);
+
+	return;
+}
+
+static void hs_core_load_name(
+	long thread_index,
+	char const *core_name)
+{
+	if (hs_runtime_thread_is_console(thread_index))
+	{
+		main_load_core_name(core_name);
+		return;
+	}
+	hs_core_load(thread_index);
+
+	return;
+}
+
+static void main_load_core_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	hs_core_load(thread_index);
+	hs_return(thread_index, 0);
+	return;
+}
 HS_EVALUATE_NO_ARGUMENTS(main_load_core_at_startup_evaluate, main_load_core_at_startup)
-HS_EVALUATE_NO_ARGUMENTS(main_save_core_evaluate, main_save_core)
+static void main_save_core_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	hs_core_save(thread_index);
+	hs_return(thread_index, 0);
+	return;
+}
 HS_EVALUATE_NO_ARGUMENTS(scripted_hud_restart_flashing_evaluate, scripted_hud_restart_flashing)
 HS_EVALUATE_NO_ARGUMENTS(terminal_clear_evaluate, terminal_clear)
 HS_EVALUATE_NO_ARGUMENTS(structure_lens_flares_place_evaluate, structure_lens_flares_place)
@@ -16207,11 +17608,11 @@ HS_EVALUATE_VOID_LONG_BOOLEAN(ai_scripting_berserk_evaluate, ai_scripting_berser
 HS_EVALUATE_VOID_LONG_UNSIGNED_SHORT(ai_scripting_set_team_evaluate, ai_scripting_set_team)
 HS_EVALUATE_VOID_LONG_BOOLEAN(ai_scripting_allow_charge_evaluate, ai_scripting_allow_charge)
 HS_EVALUATE_VOID_LONG_BOOLEAN(ai_scripting_allow_dormant_evaluate, ai_scripting_allow_dormant)
-HS_EVALUATE_VOID_FROM_ARGUMENTS(director_script_camera_evaluate, struct hs_arguments_boolean, (director_script_camera(arguments->value)))
-HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_absolute_evaluate, struct hs_arguments_short_word, (scripted_camera_set_absolute(arguments->value0, arguments->value1)))
-HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_evaluate, struct hs_arguments_word_word_long, (scripted_camera_set(arguments->value0, arguments->value1, arguments->value2)))
-HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_animation_evaluate, struct hs_arguments_long_string, (scripted_camera_set_animation(arguments->value0, xbox_pointer(arguments->value1))))
-HS_EVALUATE_VOID_LONG(scripted_camera_set_first_person_evaluate, scripted_camera_set_first_person)
+HS_EVALUATE_VOID_FROM_ARGUMENTS(director_script_camera_evaluate, struct hs_arguments_boolean, (scripted_camera_control_from_script(arguments->value)))
+HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_absolute_evaluate, struct hs_arguments_short_word, (scripted_camera_set_absolute_from_script(arguments->value0, arguments->value1)))
+HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_evaluate, struct hs_arguments_word_word_long, (scripted_camera_set_from_script(arguments->value0, arguments->value1, arguments->value2)))
+HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_animation_evaluate, struct hs_arguments_long_string, (scripted_camera_set_animation_from_script(arguments->value0, xbox_pointer(arguments->value1))))
+HS_EVALUATE_VOID_LONG(scripted_camera_set_first_person_evaluate, scripted_camera_set_first_person_from_script)
 HS_EVALUATE_VOID_LONG(scripted_camera_set_dead_evaluate, scripted_camera_set_dead)
 HS_EVALUATE_VOID_FROM_ARGUMENTS(game_time_set_speed_evaluate, struct hs_arguments_real, (game_time_set_speed(arguments->value)))
 HS_EVALUATE_VOID_STRING(game_set_game_variant_from_name_evaluate, game_set_game_variant_from_name)
@@ -16316,9 +17717,33 @@ HS_EVALUATE_VOID_STRING(ai_debug_speak_list_evaluate, ai_debug_speak_list)
 HS_EVALUATE_VOID_BOOLEAN(cinematic_show_letterbox_evaluate, cinematic_show_letterbox)
 HS_EVALUATE_VOID_UNSIGNED_SHORT(cinematic_set_title_evaluate, cinematic_set_title)
 HS_EVALUATE_VOID_BOOLEAN(cinematic_suppress_bsp_object_creation_evaluate, cinematic_suppress_bsp_object_creation)
-HS_EVALUATE_VOID_STRING(main_load_core_name_evaluate, main_load_core_name)
+static void main_load_core_name_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	struct hs_arguments_string *arguments = (struct hs_arguments_string *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (arguments)
+	{
+		hs_core_load_name(thread_index, xbox_pointer(arguments->value)); /* an Xbox address */
+		hs_return(thread_index, 0);
+	}
+	return;
+}
 HS_EVALUATE_VOID_STRING(main_load_core_name_at_startup_evaluate, main_load_core_name_at_startup)
-HS_EVALUATE_VOID_STRING(main_save_core_name_evaluate, main_save_core_name)
+static void main_save_core_name_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	struct hs_arguments_string *arguments = (struct hs_arguments_string *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+	if (arguments)
+	{
+		hs_core_save_name(thread_index, xbox_pointer(arguments->value)); /* an Xbox address */
+		hs_return(thread_index, 0);
+	}
+	return;
+}
 HS_EVALUATE_VOID_UNSIGNED_SHORT(main_skip_evaluate, main_skip)
 HS_EVALUATE_VOID_LONG(scripted_sound_stop_evaluate, scripted_sound_stop)
 HS_EVALUATE_VOID_LONG(scripted_foley_predict_evaluate, scripted_foley_predict)
@@ -16462,6 +17887,10 @@ boolean hs_scenario_postprocess(
 
 	scenario = global_scenario_get();
 	saved_syntax_data = hs_syntax_data;
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	/* port: the last map's Halo PC globals let go of (opensauce_scripts.c) */
+	opensauce_script_globals_reset();
+#endif
 	/* port: the last map's are let go of (hs_scenario_functions_check) */
 	csmemset(hs_scenario_disabled_scripts, 0, sizeof(hs_scenario_disabled_scripts));
 	csmemset(hs_scenario_disabled_globals, 0, sizeof(hs_scenario_disabled_globals));
@@ -16532,6 +17961,17 @@ boolean hs_scenario_postprocess(
 	hs_syntax_data = (struct data_array *)scenario->hs_syntax_data.address;
 	hs_syntax_data->data = (char *)hs_syntax_data+sizeof(struct data_array);
 #endif
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	/* port: the Halo PC globals the map's scripts name, as they load, while
+	the "hs globals" array has room after the map's and OpenSauce's */
+	if (!recompile && scenario->hs_globals.count >= 0)
+	{
+		long room = MAXIMUM_HS_GLOBALS - hs_external_global_count - scenario->hs_globals.count -
+			opensauce_script_global_count();
+
+		opensauce_script_globals_collect((short)MAX(room, 0));
+	}
+#endif
 	if (!recompile && hs_compile_postprocess(&error_message, &error_source))
 	{
 		/* port: in debug.txt, what the map's scripts are */
@@ -16580,6 +18020,10 @@ boolean hs_scenario_postprocess(
 		hs_scenario_scripts_disable(scenario);
 		success = FALSE;
 	}
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	/* (no more taken: the console finds only the map's) */
+	opensauce_script_globals_collect(NONE);
+#endif
 	if (restore_syntax_data)
 		hs_syntax_data = saved_syntax_data;
 
@@ -16769,6 +18213,30 @@ static boolean hs_compile_and_evaluate_command(
 				name[length++] = *text++;
 			name[length] = 0;
 			capture_request_screenshot_named(name);
+			return TRUE;
+		}
+	}
+#endif
+#if defined(HALO_CAPTURE) && !defined(HALO_CONSOLE_NO_GPU_TRACE)
+	/* port: "draw_list" and "draw_list <name>": the next frame's draws
+	written out, a line each, with debug.gpu_draw_list on (d3d8_gl.c's draw
+	list; tools/draw_hash.py lists). It changes nothing of the game */
+	{
+		char const *text = hs_host_player_command(expression, "draw_list");
+
+		if (text)
+		{
+			const char *xgpu_draw_list_request(const char *name);
+			char name[64];
+			long length = 0;
+
+			while (*text == ' ' || *text == '\t' || *text == '"')
+				text++;
+			while (*text && *text != ' ' && *text != '\t' && *text != '"' && *text != ')' &&
+				length < (long)sizeof(name) - 1)
+				name[length++] = *text++;
+			name[length] = 0;
+			console_printf(FALSE, "%s", xgpu_draw_list_request(name));
 			return TRUE;
 		}
 	}

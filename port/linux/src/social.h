@@ -8,8 +8,7 @@ site's friends polling and what its answer holds (browser.c's thread asks,
 delta_profile.c reads it), and when this copy tells the site it is playing
 (presence: POST /v1/presence, browser.c's thread sends it).
 
-No SDL, no drawing and no game here, so its tests build anywhere
-(port/linux/tests/social_test.c, tools/test_c_units.py). Times are a
+No SDL, no drawing and no game here, so it builds anywhere. Times are a
 millisecond clock's (p2p_now, system_milliseconds), compared by difference
 so that they may wrap.
 */
@@ -98,11 +97,6 @@ void social_list_clear(struct social_list *list);
 /* a row added at the end: its index, or -1 when the list is full. The
 row's texts are cut to fit, never past a character */
 int social_list_add(struct social_list *list, const struct social_row *row);
-/* the row with a key, or -1 */
-int social_list_find(const struct social_list *list, int key);
-/* the rows sorted: in a game first, then online, then the rest, each by
-tag (ASCII letters' case ignored) */
-void social_list_sort(struct social_list *list);
 /* fresh's rows into the cache, its serial raised if they differ: 1 if they
 did */
 int social_list_commit(struct social_list *cache, const struct social_list *fresh);
@@ -514,12 +508,10 @@ and the party's QR code holds (the page opens halo://party/CODE in the game) */
 page's https://stats.chupathingy.org/party/ABCDEF) in its 6 capitals into
 code (SOCIAL_PARTY_CODE_SIZE): 1, or 0 if it can't be one */
 int social_party_code_clean(const char *text, char *code);
-/* a code as shown ("ABC-DEF"); its link to share, the party page
-(SOCIAL_PARTY_PAGE "ABCDEF"); and the game's own link ("halo://party/ABCDEF"),
-which the page opens */
+/* a code as shown ("ABC-DEF"); and its link to share, the party page
+(SOCIAL_PARTY_PAGE "ABCDEF") */
 void social_party_code_shown(const char *code, char *text, int size);
 int social_party_link(const char *code, char *link, int size);
-int social_party_app_link(const char *code, char *link, int size);
 /* whether a 16-digit tag (Delta Peer's party_teams) reads as 8 bytes */
 int social_party_tag_bytes(const char *tag, unsigned char *bytes);
 /* the party's leader (NULL: none) */
@@ -732,7 +724,6 @@ enum
 	SOCIAL_PRESENCE_NO_ANSWER,
 };
 
-void social_presence_reset(struct social_presence *presence);
 /* whether one is sent now; with 1, the request is counted as out (the
 answer comes to social_presence_answer). The wait the site's last answer
 asked for holds across gaps in the game (a map loading, the next game), so
@@ -750,5 +741,111 @@ int social_presence_invite_valid(const char *invite);
 them: the game's invite; -1 for an invite the site would not take, or when
 it does not fit */
 int social_presence_fields(char *fields, int size, const char *invite);
+
+/* ---------- matchmaking (the site's /v1/match: FIND GAME on PARTY)
+
+GET /v1/match lists the playlists (no answer, or 404: no FIND GAME);
+POST /v1/match searches, cancels, says joined or failed, and is polled every
+SOCIAL_MATCH_POLL while searching or found. Only counts of players are
+shown, never a stranger's name.
+
+Map sets: every POST says the sets of maps this copy has ("has": "xbox",
+and "ce" with Custom Edition's stock maps), sets and never map names. The
+site plays an entry of a playlist only when every player of the match has
+its set; a playlist whose every entry needs a set lists them ("needs"), and
+the pick greys it when this copy has none of them. */
+
+enum
+{
+	SOCIAL_MATCH_PLAYLISTS = 8,
+	SOCIAL_MATCH_ID_SIZE = 40,
+	SOCIAL_MATCH_NAME_SIZE = 48,
+	/* a playlist's sets ("needs"), each a name of 1 to 16 letters, digits
+	and _; this copy's sets as text ("xbox,ce") */
+	SOCIAL_MATCH_SETS = 4,
+	SOCIAL_MATCH_SET_SIZE = 17,
+	SOCIAL_MATCH_HAS_SIZE = 64,
+	/* the CMTK ticket's bytes, and its 256 hexadecimal digits */
+	SOCIAL_MATCH_TICKET_BYTES = 128,
+	SOCIAL_MATCH_TICKET_SIZE = 2 * 128 + 1,
+	SOCIAL_MATCH_POLL = 3000,
+	/* (a party's member while not searching: whether its leader did) */
+	SOCIAL_MATCH_POLL_PARTY = 5000,
+	/* (a join's failure read only this long after it started) */
+	SOCIAL_MATCH_JOIN_SETTLE = 10000,
+	/* the playlists asked for again this often (and when the Guide opens) */
+	SOCIAL_MATCH_PLAYLISTS_AGAIN = 5 * 60000,
+	/* a found game not reached in this long: failed */
+	SOCIAL_MATCH_JOIN_TIME = 30000,
+};
+
+/* the state the site says */
+enum
+{
+	SOCIAL_MATCH_IDLE = 0,
+	SOCIAL_MATCH_SEARCHING,
+	SOCIAL_MATCH_FOUND,
+	SOCIAL_MATCH_NO_GAME,
+};
+
+struct social_match_playlist
+{
+	char id[SOCIAL_MATCH_ID_SIZE];
+	char name[SOCIAL_MATCH_NAME_SIZE];
+	/* 0: free for all */
+	int teams;
+	int minimum;
+	int maximum;
+	int largest_party;
+	/* players searching it now */
+	int searching;
+	/* the map sets one of which a player needs to play it (none: anyone) */
+	int need_count;
+	char needs[SOCIAL_MATCH_SETS][SOCIAL_MATCH_SET_SIZE];
+};
+
+struct social_match
+{
+	int playlist_count;
+	struct social_match_playlist playlists[SOCIAL_MATCH_PLAYLISTS];
+	/* (a POST's answer) SOCIAL_MATCH_*; has_state 0 for a GET's */
+	int has_state;
+	int state;
+	/* searching: the playlist, seconds, whether this copy leads the search,
+	the players searching, and no server free yet */
+	char playlist[SOCIAL_MATCH_ID_SIZE];
+	int seconds;
+	int leader;
+	int searching;
+	int looking;
+	/* found */
+	char match[SOCIAL_MATCH_ID_SIZE];
+	char map[SOCIAL_MATCH_NAME_SIZE];
+	char game_type[SOCIAL_MATCH_NAME_SIZE];
+	/* 0 red, 1 blue, -1 none */
+	int team;
+	char join[SOCIAL_PARTY_LINK_SIZE];
+	char ticket[SOCIAL_MATCH_TICKET_SIZE];
+	long long expires;
+	int poll_seconds;
+};
+
+/* the playlist of that ID in match, or NULL */
+const struct social_match_playlist *social_match_playlist(const struct social_match *match, const char *id);
+/* whether a copy with the map sets has ("xbox,ce") can play the playlist:
+it needs no set, or has one of those it needs */
+int social_match_playable(const struct social_match_playlist *playlist, const char *has);
+/* the members of POST /v1/match besides the key: action ("" a poll,
+"search" with value a playlist ID, "cancel", "joined" and "failed" with
+value the match ID), the local players (1 to 4), the name and platform as
+the party's, and the map sets this copy has ("xbox,ce"; a name that is not
+one left out); -1 when something is not what the site could take */
+int social_match_fields(char *fields, int size, const char *action, const char *value, int players, const char *name,
+	const char *platform, const char *has);
+/* a ticket's hexadecimal digits as its SOCIAL_MATCH_TICKET_BYTES bytes: 1,
+else 0 */
+int social_match_ticket_bytes(const char *hex, unsigned char *bytes);
+/* "m:ss" of seconds into text */
+void social_match_time(int seconds, char *text, int size);
 
 #endif

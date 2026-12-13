@@ -661,11 +661,6 @@ static int read_mirror(struct json *json, struct map_mirror *mirror, char *why, 
 
 /* ---------- public code */
 
-int map_index_parse(const char *document, size_t size, struct map_index_info *info, char *why, int why_size)
-{
-	return read_index(document, size, info, NULL, why, why_size);
-}
-
 int map_index_check(const char *document, size_t size, const char *signature, size_t signature_length, long long now,
 	struct map_index_info *info, char *why, int why_size)
 {

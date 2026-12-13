@@ -47,8 +47,14 @@ or Custom Edition map has (MCC's or Halo PC's own, a keyboard and a mouse).
 #include "halo_menus.h"
 #include "halo_keyboard.h"
 #include "halo_map_packs.h"
+#include "halo_menu_screens.h"
 #ifdef HALO_GAME_BROWSER
 #include "../src/ui_overlay.h"
+#include "hud_buttons.h" /* port: hud_buttons_view_origin */
+#include "halo_port_features.h"
+#ifdef HALO_PORT_MODERN_LIGHTING
+#include "../src/modern_lighting.h"
+#endif
 #ifdef HALO_GAME_BROWSER
 #include "gametype_files.h"
 #endif
@@ -360,70 +366,30 @@ of levels, the difficulty list itself) */
 static char const *const port_function_names[] =
 {
 	"port quit game", "port setting load", "port setting save", "unwired",
-	"exit gracefully to xbox dashboard", "pause game invert pitch", "start new coop game",
-	"pause game invert spinner get", "pause game invert spinner set", "main menu quit game",
-	"mouse emit accept event", "mouse emit back event", "mouse emit dpad left event",
-	"mouse emit dpad right event", "mouse spinner 3wide click", "controls screen init", "video screen init",
-	"controls begin binding", "gamespy screen init", "gamespy screen dispose", "gamespy select header",
-	"gamespy select item", "gamespy select button", "plr prof init mouse set", "plr prof change mouse set",
-	"plr prof init audio set", "plr prof change audio set", "plr prof change video set",
-	"controls screen dispose", "controls screen change set", "mouse emit x event", "gamepad screen init",
-	"gamepad screen dispose", "gamepad screen change gamepads", "gamepad screen select item",
-	"mouse screen defaults", "audio screen defaults", "video screen defaults", "controls screen defaults",
-	"profile set edit begin", "profile manager delete", "profile manager select", "gamespy dismiss error",
-	"server settings init", "ss edit server name", "ss edit server password", "ss start game",
-	"video test dialog init", "video test dialog dispose", "video test dialog accept",
-	"gamespy dismiss filters", "gamespy update filter settings", "gamespy back handler",
-	"mouse spinner 1wide click", "controls back handler", "controls advanced launch", "controls advanced ok",
-	"mp pause menu open", "mp game options open", "mp choose team", "mp prof init vehicle options",
-	"mp prof save vehicle options", "single prev cl item activated", "mp prof init teamplay options",
-	"mp prof save teamplay options", "mp game options choose", "emit custom activation event",
-	"plr prof cancel audio set", "plr prof init network options", "plr prof save network options",
-	"difficulty item select",
-	"gamespy get patch", "video screen dispose", "campaign menu init", "campaign menu continue",
-	"load game menu init", "load game menu dispose", "load game menu activated", "solo menu save checkpoint",
-	"mp type set mode", "direct ip connect init",
-	"direct ip connect go", "direct ip edit field", "network settings edit a port", "network settings defaults",
-	"load game menu delete request", "load game menu delete finish",
-	"initialize sp level list solo", "dispose sp level list", "solo level set map", "set difficulty",
+	"main menu quit game",
+	"mouse emit accept event", "mouse emit back event",
+	"controls begin binding",
+	"profile set edit begin", "profile manager select",
+	"single prev cl item activated",
+	"emit custom activation event",
+	"direct ip connect init",
+	"direct ip connect go", "direct ip edit field",
 	"port settings save", "port settings defaults", "controls binding slot",
 	"color picker menu initialize", "color picker menu dispose", "color picker select color",
 	"player profile list initialize", "player profile list dispose", "request del player profile",
 	"final del player profile",
-	"ss copy invite", "join controller to mp game", "mp level list initialize", "mp level list dispose",
-	"mp level select", "mp profiles list initialize", "mp profiles list dispose", "mp profile set for game",
-	"port lobby preview join",
-	"port setup edit",
-	"port map list back",
 	"port pause end game",
 	"port pause change teams",
 	"port pause moderation",
-	"port pause controls", "port pause guide", "port about open", "port delta open", "controller screen init", "controller screen defaults", "controller begin binding",
-	"port coop begin", "port coop player 2 list initialize", "port coop player 2",
-	"port lobby open", "port lobby add player", "port lobby join", "port lobby leave",
-	"port lobby player list initialize", "port lobby player choose",
-	"port lobby preview add", "port lobby preview leave",
-	/* (the gametype editor's: the Xbox's walk their rows by place, which the
-	PC version's screens changed) */
-	"mp profile begin editing", "mp profile save changes", "request del playlist profile", "final del playlist profile",
-	"mp profile init game engine", "mp profile set game engine", "mp profile init ctf rules",
-	"mp profile init koth rules", "mp profile init slayer rules", "mp profile init oddball rules",
-	"mp profile init racing rules", "mp profile init player opts", "mp profile init item options",
-	"mp profile init indicator opts", "mp profile set ctf rules", "mp profile set koth rules",
-	"mp profile set slayer rules", "mp profile set oddball rules", "mp profile set racing rules",
-	"mp profile set player options", "mp profile set item options", "mp profile set indicator opts",
+	"port pause controls", "port pause guide", "port about open", "port delta open", "controller begin binding",
 	/* (Settings' OK: the Xbox's fails when the profile has no changes, the
 	settings' screens having written theirs to config.toml) */
 	"player profile save changes",
-	/* (the server browser's password screen) */
-	"port password init", "port password edit", "port password join", "port password back",
 	/* (the Chupathingy menus' GAME SETUP and game type editor) */
 	"port host init", "port host row a", "port host row left", "port host row right", "port host defaults",
 	"port host edit", "port host back", "port host page previous", "port host page next", "port host page",
-	/* (Delta Profile: its sections' A, B, Y and X, and Gearbox's Select
-	Profile's DELTA) */
+	/* (Delta Profile: its sections' A, B, Y and X) */
 	"port delta profile choose", "port delta profile back", "port delta profile refresh", "port delta profile copies",
-	"port delta profile open",
 	/* (the settings screens' nested lists, and Controls Setup's) */
 	"port settings views init", "port settings view", "port settings back", "port settings accept",
 	"port controls init", "port controls defaults", "port controls accept", "port controls closed",
@@ -438,17 +404,9 @@ PC_MENU_FUNCTION_BASE (menu_functions.c) */
 static char const *const port_game_data_input_names[] =
 {
 	"unwired",
-	"pause game set textbox inverted", "dim unless two controllers", "controls update menu",
-	"video menu update", "gamespy screen update", "common button bar update", "gamepad update menu",
-	"server settings update", "audio menu update", "mp prof vehicles update", "solo map list update",
-	"mp map list update", "gt select list update", "gt edit list update", "load game list update",
-	"direct ip connect update", "network settings update",
-	"port settings help", "controller update menu", "color picker update", "3wide player profile list update",
-	"port lobby update", "port lobby preview update",
-	/* (the gametype editor's: the Xbox's stops the game on the buttons'
-	row; the Xbox's read only player_ui's gametype, not Server Setup's) */
-	"game settings lists text update", "get edit game settings name", "mp edit profile set rule text",
-	"port password update",
+	"common button bar update",
+	"direct ip connect update",
+	"port settings help", "color picker update", "3wide player profile list update",
 	/* (the profile settings' picture: the Xbox's of the button settings,
 	on CONTROLS' row) */
 	"port gamepad layout preview",
@@ -894,6 +852,22 @@ static long spinner_split(struct halo_menu_widget const *widget, boolean values,
 	long widths[MAXIMUM_STRINGS], heights[MAXIMUM_STRINGS];
 	long added, index;
 
+#ifdef HALO_PORT_MODERN_LIGHTING
+	/* (Video Setup's RAY TRACING rows while bgfx draws: one choice,
+	UNAVAILABLE, whose value is the setting's own, so that it keeps it for
+	OpenGL; the help line says why, modern_lighting.c) */
+	if (widget->setting && halo_ml_setting_unavailable(widget->setting))
+	{
+		char const *own = values ? config_string(widget->setting) : "UNAVAILABLE";
+		char *piece = allocate((long)strlen(own) + 1);
+
+		if (!piece)
+			return count;
+		strcpy(piece, own);
+		pieces[0] = piece;
+		return 1;
+	}
+#endif
 	if (widget->setting && !strcmp(widget->setting, "audio.device"))
 	{
 		char const *names[MAXIMUM_STRINGS];
@@ -1808,15 +1782,10 @@ pieces, and the campaign's objectives box beside it), the box is drawn as
 much taller, centred where it was, with what is in it, and what is below
 the list moved down; on a custom map's, what is below the list moves down. */
 
-#define PAUSE_SETTINGS_SCREEN "main_menu/settings_select/player_setup/player_profile_edit/player_profile_edit_screen"
-/* (the Chupathingy menus': their own, in the Xbox's look) */
-#define PAUSE_SETTINGS_SCREEN_CHUPATHINGY "chupathingy/settings/profile_edit_screen"
-/* CONTROLS': Controls Setup (tools/port_settings.py's CONTROLS_SCREEN), the
-Gearbox menus' own */
-#define PAUSE_CONTROLS_SCREEN \
-	"main_menu/settings_select/player_setup/player_profile_edit/controls_setup/controls_settings_screen"
-/* (the Chupathingy menus': their own, in the Xbox's look) */
-#define PAUSE_CONTROLS_SCREEN_CHUPATHINGY "chupathingy/settings/controls_setup_screen"
+/* SETTINGS' and CONTROLS' screens: the Chupathingy menus' own, in the Xbox's
+look */
+#define PAUSE_SETTINGS_SCREEN "chupathingy/settings/profile_edit_screen"
+#define PAUSE_CONTROLS_SCREEN "chupathingy/settings/controls_setup_screen"
 #define PAUSE_BUTTON_SPACING 35
 
 /* display.menus: the Xbox's menus or Chupathingy's (the
@@ -2004,6 +1973,14 @@ static boolean pause_coop_joined;
 /* (a screen whose list only loses those rows, gaining none of the menus':
 two players' split screen pause screen in a joined co-op game) */
 static boolean pause_rows_only;
+/* (a multiplayer game's pause screens with this machine's players in split
+screen: their lists are for a view half the screen high or less, and
+SETTINGS and CONTROLS open screens made for the whole screen, which would be
+cut to the player's view; those rows are left out, #1419) */
+static boolean pause_split_views;
+
+/* (menu_functions.c's) */
+unsigned char pc_menu_split_players(void);
 
 /* whether the button is one of the campaign's pause rows that restart:
 REVERT TO SAVED and RESTART LEVEL, one player's or two players' (split
@@ -2100,17 +2077,17 @@ static boolean pause_list_patch(struct cache_file_tag_instance *instances, struc
 	boolean moderation = !pause_rows_only && pause_moderation_offered(end_game);
 	struct ui_widget_child_reference *children = xbox_pointer(list->child_widgets.address);
 	long count = list->child_widgets.count, child;
-	boolean controls = !pause_rows_only && pause_controls_offered();
+	boolean controls = !pause_rows_only && !pause_split_views && pause_controls_offered();
 	/* (the Xbox's menus have none of ours: the Controls screen, by code) */
 	long controls_widget = !controls || !build.menus ? NONE :
-		widget_named(menus_chosen() == _menus_chupathingy ? PAUSE_CONTROLS_SCREEN_CHUPATHINGY : PAUSE_CONTROLS_SCREEN);
+		widget_named(PAUSE_CONTROLS_SCREEN);
 	boolean guide_row = !pause_rows_only && pause_guide_offered();
 	long everyday = (change_teams != FALSE) + (settings != FALSE) + (controls != FALSE) + (guide_row != FALSE);
 	long added = everyday + (end_game != FALSE) + (moderation != FALSE);
 	struct ui_widget_child_reference *grown = allocate((count + added) * sizeof(struct ui_widget_child_reference));
 	struct ui_widget_definition const *model = tag_get(UI_WIDGET_DEFINITION_TAG, children[resume].widget_tag.index);
 	long settings_widget = !settings ? NONE :
-		widget_named(menus_chosen() == _menus_chupathingy ? PAUSE_SETTINGS_SCREEN_CHUPATHINGY : PAUSE_SETTINGS_SCREEN);
+		widget_named(PAUSE_SETTINGS_SCREEN);
 	short spacing = count >= 2 ? (short)(children[count - 1].vertical_offset - children[count - 2].vertical_offset) :
 		PAUSE_BUTTON_SPACING;
 	long quit = quit_function != NONE ? pause_quit_button(list, quit_function) : NONE;
@@ -2571,6 +2548,9 @@ static void pause_patch(struct cache_file_tag_instance *instances, boolean setti
 		struct tag_block const *screens = tag_get('Soul', collection);
 		long screen;
 
+		pause_split_views = pc_menu_split_players() != 0;
+		if (pause_split_views)
+			settings = FALSE;
 		for (screen = 0; screen < screens->count; screen++)
 		{
 			long screen_tag = XBOX_POINTER(struct tag_reference const, screens->address)[screen].index;
@@ -2581,11 +2561,13 @@ static void pause_patch(struct cache_file_tag_instance *instances, boolean setti
 					&box_grown);
 			}
 		}
+		pause_split_views = FALSE;
 	}
 	if (patched_list != NONE)
 	{
 		platform_log("menus: the pause menu has%s%s%s%s%s%s", change_teams ? " CHANGE TEAMS" : "",
-			settings ? " SETTINGS" : "", pause_controls_offered() ? " CONTROLS" : "",
+			settings ? " SETTINGS" : "",
+			pause_controls_offered() && (solo_screen != NONE || !pc_menu_split_players()) ? " CONTROLS" : "",
 			pause_guide_offered() ? " DELTA" : "",
 			solo_screen == NONE && pause_moderation_offered(host) ? " MODERATION" : "",
 			host && solo_screen == NONE ? " END GAME" : "");
@@ -2820,10 +2802,12 @@ System Link's list ends with a DIRECT IP row, and X opens it too: the
 Custom Edition menus' DIRECT IP screen, a game joined by its address
 (port/linux/game/direct_join.c). X's prompt, "X =DIRECT IP"
 (chupathingy/prompts.xml), sits left of CREATE GAME's in the screen's
-button bar. A handler and a child are added to the Xbox's screen as it
-loads; the Xbox menus keep it as it is (display.menus "xbox"). The handler
-goes where the screen's Y (CREATE GAME) is handled. The row is the list's
-code, for the list pc_menus_direct_ip_list names: its text and place
+button bar where the list has no DIRECT IP row (where it has, the row says
+it, and a fourth prompt ran off a 4:3 screen with the keyboard's key caps).
+A handler, and that child, are added to the Xbox's screen as it loads; the
+Xbox menus keep it as it is (display.menus "xbox"). The handler goes where
+the screen's Y (CREATE GAME) is handled. The row is the list's code, for
+the list pc_menus_direct_ip_list names: its text and place
 (ui_widget_game_data_input_functions.c, server_list_menu_update) and its A
 (ui_widget_event_handler_functions.c). */
 
@@ -2849,6 +2833,20 @@ static boolean handles_event(struct ui_widget_definition const *definition, shor
 	for (index = 0; index < definition->event_handlers.count; index++)
 	{
 		if (handlers[index].event_type == event_type)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* definition's handler of event_type opens the widget widget_tag */
+static boolean handler_opens(struct ui_widget_definition const *definition, short event_type, long widget_tag)
+{
+	struct ui_widget_event_handler_reference const *handlers = xbox_pointer(definition->event_handlers.address);
+	long index;
+
+	for (index = 0; index < definition->event_handlers.count; index++)
+	{
+		if (handlers[index].event_type == event_type && handlers[index].widget_tag.index == widget_tag)
 			return TRUE;
 	}
 	return FALSE;
@@ -2900,11 +2898,8 @@ static void system_link_direct_ip_patch(void)
 		menu_tags.system_link_direct_ip_screen = direct_ip;
 	}
 	/* (added already: this map's tags were patched) */
-	for (index = 0; index < screen->child_widgets.count; index++)
-	{
-		if (children[index].widget_tag.index == prompt)
-			return;
-	}
+	if (handler_opens(handler_owner, SYSTEM_LINK_EVENT_X, direct_ip))
+		return;
 	/* "Looking for games..." a row lower, under the DIRECT IP row, which is
 	the list's first while no game is found */
 	if (menu_tags.system_link_direct_ip && handler_owner->extended_description_widget.index != NONE)
@@ -2928,8 +2923,7 @@ static void system_link_direct_ip_patch(void)
 	}
 	handlers = xbox_pointer(handler_owner->event_handlers.address);
 	grown_handlers = allocate((handler_owner->event_handlers.count + 1) * (long)sizeof(*grown_handlers));
-	grown_children = allocate((screen->child_widgets.count + 1) * (long)sizeof(*grown_children));
-	if (!grown_handlers || !grown_children)
+	if (!grown_handlers)
 		return;
 	if (handler_owner->event_handlers.count)
 		memcpy(grown_handlers, handlers, handler_owner->event_handlers.count * sizeof(*grown_handlers));
@@ -2944,6 +2938,15 @@ static void system_link_direct_ip_patch(void)
 	}
 	handler_owner->event_handlers.address = XBOX_ADDRESS(grown_handlers);
 	handler_owner->event_handlers.count++;
+	/* (the prompt: only without the row) */
+	if (menu_tags.system_link_direct_ip)
+	{
+		platform_log("menus: System Link has DIRECT IP (its row and X)");
+		return;
+	}
+	grown_children = allocate((screen->child_widgets.count + 1) * (long)sizeof(*grown_children));
+	if (!grown_children)
+		return;
 	memcpy(grown_children, children, screen->child_widgets.count * sizeof(*grown_children));
 	{
 		struct ui_widget_child_reference *added = &grown_children[screen->child_widgets.count];
@@ -2956,7 +2959,7 @@ static void system_link_direct_ip_patch(void)
 	}
 	screen->child_widgets.address = XBOX_ADDRESS(grown_children);
 	screen->child_widgets.count++;
-	platform_log("menus: System Link has DIRECT IP (%s)", menu_tags.system_link_direct_ip ? "its row and X" : "X");
+	platform_log("menus: System Link has DIRECT IP (X and its prompt)");
 }
 
 /* System Link's list that ends with a DIRECT IP row (the Chupathingy menus'),
@@ -3428,10 +3431,9 @@ void menu_tags_loaded(
 		/* (those it made) */
 		cache_files_set_tag_instances(instances, build.first_index + build.next);
 	}
-	else if (widget_named(menus_chosen() == _menus_chupathingy ? CHUPATHINGY_ROOT : menus->root) != NONE)
+	else if (widget_named(CHUPATHINGY_ROOT) != NONE)
 	{
-		snprintf(menu_tags.root, sizeof(menu_tags.root), "%s%s", PC_MENU_TAG_PREFIX,
-			menus_chosen() == _menus_chupathingy ? CHUPATHINGY_ROOT : menus->root);
+		snprintf(menu_tags.root, sizeof(menu_tags.root), "%s%s", PC_MENU_TAG_PREFIX, CHUPATHINGY_ROOT);
 		for (index = 0; menu_tags.root[index]; index++)
 		{
 			if (menu_tags.root[index] == '/')
@@ -3440,7 +3442,7 @@ void menu_tags_loaded(
 	}
 	else
 	{
-		platform_log("menus: there is no widget named %s, the main menu", menus->root);
+		platform_log("menus: there is no widget named %s, the main menu", CHUPATHINGY_ROOT);
 	}
 	menu_tags.loaded = TRUE;
 	menu_tags.chupathingy = menus_chosen() == _menus_chupathingy;
@@ -3640,38 +3642,6 @@ short pc_menu_string_index(
 	return definition ? definition->string_list_index : NONE;
 }
 
-/* the screen the engine opens by name after a network game (the Xbox's),
-or ours where the PC version's menus are up: the host's map select, the
-lobby. The Chupathingy menus keep the Xbox's pregame screen's name: their
-game lobby (port/linux/game/lobby_screen.c) is drawn over it whenever it is
-up, whichever way it was reached (a join, GAME SETUP's START GAME, System
-Link, the end of a game) */
-char const *pc_menus_screen(
-	char const *name)
-{
-	static struct
-	{
-		char const *game_name;
-		char const *menu_name;
-	} const screens[] =
-	{
-		{ "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper",
-			"pc\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper" },
-		{ "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
-			"pc\\main_menu\\multiplayer_type_select\\lobby\\lobby_screen" },
-	};
-	short index;
-
-	if (!menu_tags.loaded || menu_tags.chupathingy)
-		return name;
-	for (index = 0; index < NUMBEROF(screens); index++)
-	{
-		if (!strcmp(name, screens[index].game_name))
-			return screens[index].menu_name;
-	}
-	return name;
-}
-
 char const *pc_menu_game_data_input_name(
 	long function_index)
 {
@@ -3706,9 +3676,12 @@ where the picture ends, so that the words after it stay clear. */
 
 #ifdef HALO_GAME_BROWSER
 /* the button (UI_BUTTON_A...) a prompt's picture is drawn as a key cap
-for, or -1 when it is drawn as it is */
+for, or -1 when it is drawn as it is; size (when not NULL) the cap's size:
+UI_PROMPT_BUTTON_SIZE_SMALL for the smaller pictures (the pause menu's and
+the questions', "a_butn_sm"), UI_PROMPT_BUTTON_SIZE for the rest */
 static int pc_menu_key_cap_button(
-	long bitmap_tag_index)
+	long bitmap_tag_index,
+	float *size)
 {
 	static struct
 	{
@@ -3750,7 +3723,11 @@ static int pc_menu_key_cap_button(
 		size_t length = strlen(buttons[index].name);
 
 		if (!strncmp(last, buttons[index].name, length) && (!last[length] || !strcmp(last + length, "_sm")))
+		{
+			if (size)
+				*size = last[length] ? UI_PROMPT_BUTTON_SIZE_SMALL : UI_PROMPT_BUTTON_SIZE;
 			return buttons[index].button;
+		}
 	}
 	return -1;
 }
@@ -3766,7 +3743,8 @@ boolean pc_menu_button_key_cap(
 {
 #ifdef HALO_GAME_BROWSER
 	extern boolean moderation_screen_active(void);
-	int button = pc_menu_key_cap_button(bitmap_tag_index);
+	float size = UI_PROMPT_BUTTON_SIZE;
+	int button = pc_menu_key_cap_button(bitmap_tag_index, &size);
 
 	(void)x0;
 	/* (the Moderation screen over the menu: the menu's key caps hidden with
@@ -3775,12 +3753,13 @@ boolean pc_menu_button_key_cap(
 		return TRUE;
 	if (button >= 0)
 	{
-		float size = (float)(y1 - y0) * 0.62f;
 		float width = ui_overlay_button_width(button, size);
 		unsigned int shade = (unsigned int)(alpha < 0.f ? 0.f : alpha > 1.f ? 255.f : alpha * 255.f);
+		float x = (float)x1 - width, y = (float)y0 + ((float)(y1 - y0) - size) * 0.5f;
 
-		ui_overlay_button(button, size, (float)x1 - width,
-			(float)y0 + ((float)(y1 - y0) - size) * 0.5f, 0xFFFFFF00 | shade);
+		/* (in the player's own view: split screen) */
+		hud_buttons_view_origin(&x, &y);
+		ui_overlay_button(button, size, x, y, 0xFFFFFF00 | shade);
 		return TRUE;
 	}
 #else
@@ -3819,9 +3798,14 @@ boolean pc_menu_keyboard_prompt(
 		return FALSE;
 	if (which == NONE || moderation_screen_active())
 		return TRUE;
-	size = (float)(y1 - y0) * 0.62f;
+	size = UI_PROMPT_BUTTON_SIZE;
 	width = ui_overlay_button_width(button, size);
-	ui_overlay_button(button, size, (float)x1 - width, (float)y0 + ((float)(y1 - y0) - size) * 0.5f, 0xFFFFFFFF);
+	{
+		float x = (float)x1 - width, y = (float)y0 + ((float)(y1 - y0) - size) * 0.5f;
+
+		hud_buttons_view_origin(&x, &y);
+		ui_overlay_button(button, size, x, y, 0xFFFFFFFF);
+	}
 	return TRUE;
 #else
 	(void)which;
@@ -3833,11 +3817,29 @@ boolean pc_menu_keyboard_prompt(
 #endif
 }
 
+/* the width pc_menu_keyboard_prompt draws which's prompt at (0 for B, 1
+for A), or 0 where the menus' prompts do not stand for the pictures */
+short pc_menu_keyboard_prompt_width(
+	long which)
+{
+#ifdef HALO_GAME_BROWSER
+	boolean modern = menu_tags.loaded && menu_tags.chupathingy;
+
+	if (!halo_keyboard_prompts() && !modern)
+		return 0;
+	return (short)ceilf(ui_overlay_button_width(which == 0 ? UI_BUTTON_B : UI_BUTTON_A, UI_PROMPT_BUTTON_SIZE));
+#else
+	(void)which;
+	return 0;
+#endif
+}
+
 /* the keyboard's key in a menu text's prompt ("Press [Enter] to Join",
 input_abstraction_port_icon_key's text) drawn as a key cap, as the footers'
 pictures are, at x on the line from y0 (its top) to y1 (its bottom), centered
 on its capital letters: its width, or 0 when it is written as text (no key
-caps here, or a name the menus' font may not have) */
+caps here, or a name the menus' font may not have). An alpha below 0
+draws nothing: the width alone */
 short pc_menu_text_key_cap(
 	wchar_t const *key_text,
 	short x,
@@ -3871,10 +3873,15 @@ short pc_menu_text_key_cap(
 	size = height * 0.9f;
 	width = ui_overlay_key_width(label, size);
 	/* (hidden with the menu under the Moderation screen) */
-	if (moderation_screen_active())
+	if (moderation_screen_active() || alpha < 0.f)
 		return (short)ceilf(width);
 	shade = (unsigned int)(alpha < 0.f ? 0.f : alpha > 1.f ? 255.f : alpha * 255.f);
-	ui_overlay_key(label, size, (float)x, (float)y0 + height * 0.47f - size * 0.5f, 0xFFFFFF00 | shade);
+	{
+		float key_x = (float)x, key_y = (float)y0 + height * 0.47f - size * 0.5f;
+
+		hud_buttons_view_origin(&key_x, &key_y);
+		ui_overlay_key(label, size, key_x, key_y, 0xFFFFFF00 | shade);
+	}
 	return (short)ceilf(width);
 #else
 	(void)key_text;
@@ -3883,6 +3890,22 @@ short pc_menu_text_key_cap(
 	(void)y1;
 	(void)alpha;
 	return 0;
+#endif
+}
+
+/* whether the key cap pc_menu_button_key_cap draws for a prompt's picture
+is the smaller one (the pause menu's and the questions', which sit in a
+panel: ui_widget.c keeps their line inside it) */
+boolean pc_menu_button_key_cap_small(
+	long bitmap_tag_index)
+{
+#ifdef HALO_GAME_BROWSER
+	float size = UI_PROMPT_BUTTON_SIZE;
+
+	return pc_menu_key_cap_button(bitmap_tag_index, &size) >= 0 && size == UI_PROMPT_BUTTON_SIZE_SMALL;
+#else
+	(void)bitmap_tag_index;
+	return FALSE;
 #endif
 }
 
@@ -3897,11 +3920,12 @@ short pc_menu_button_key_cap_left(
 	short y1)
 {
 #ifdef HALO_GAME_BROWSER
-	int button = pc_menu_key_cap_button(bitmap_tag_index);
+	float size = UI_PROMPT_BUTTON_SIZE;
+	int button = pc_menu_key_cap_button(bitmap_tag_index, &size);
 
 	if (button >= 0)
 	{
-		float left = (float)x1 - ui_overlay_button_width(button, (float)(y1 - y0) * 0.62f);
+		float left = (float)x1 - ui_overlay_button_width(button, size);
 
 		return (short)floorf(left);
 	}
@@ -3912,4 +3936,154 @@ short pc_menu_button_key_cap_left(
 	(void)y1;
 #endif
 	return x0;
+}
+
+/* ---------- a widget's look, for the screens drawn on the overlay
+
+menu_screens.c and the screens in its table draw what a screen of widgets
+drew from its widgets' own definitions: their bounds, pictures, fonts,
+colors and offsets (halo_menu_screens.h's menu_widget_look). */
+
+real_argb_color get_ui_argb_white(void);
+
+static struct ui_widget_definition *look_definition(
+	char const *name)
+{
+	long tag = name ? tag_loaded(UI_WIDGET_DEFINITION_TAG, name) : NONE;
+
+	return tag != NONE ? (struct ui_widget_definition *)tag_get(UI_WIDGET_DEFINITION_TAG, tag) : NULL;
+}
+
+/* (the game's 0..1 color as the overlay's RGBA) */
+static unsigned int look_color(
+	real_argb_color const *color)
+{
+	real const parts[4] = { color->red, color->green, color->blue, color->alpha };
+	unsigned int rgba = 0;
+	short part;
+
+	for (part = 0; part < 4; part++)
+	{
+		real value = parts[part] < 0.0f ? 0.0f : parts[part] > 1.0f ? 1.0f : parts[part];
+
+		rgba = (rgba << 8) | (unsigned int)(value * 255.0f + 0.5f);
+	}
+	return rgba;
+}
+
+static char const *look_tag_name(
+	long tag_index)
+{
+	return tag_index != NONE ? tag_get_name(tag_index) : NULL;
+}
+
+/* (wide text as UTF-8) */
+static void look_utf8(
+	wchar_t const *text,
+	char *out,
+	int size)
+{
+	int length = 0;
+
+	while (text && *text && length < size - 4)
+	{
+		unsigned long code = (unsigned long)*text++;
+
+		if (code < 0x80)
+			out[length++] = (char)code;
+		else if (code < 0x800)
+		{
+			out[length++] = (char)(0xC0 | (code >> 6));
+			out[length++] = (char)(0x80 | (code & 0x3F));
+		}
+		else
+		{
+			out[length++] = (char)(0xE0 | (code >> 12));
+			out[length++] = (char)(0x80 | ((code >> 6) & 0x3F));
+			out[length++] = (char)(0x80 | (code & 0x3F));
+		}
+	}
+	if (size > 0)
+		out[length] = 0;
+}
+
+boolean pc_menu_widget_string(
+	char const *name,
+	short index,
+	char *text,
+	int size)
+{
+	struct ui_widget_definition const *definition = look_definition(name);
+
+	if (size > 0)
+		text[0] = 0;
+	if (!definition || definition->text_label_string_list.index == NONE || index < 0)
+		return FALSE;
+	look_utf8(unicode_string_list_get_string(definition->text_label_string_list.index, index), text, size);
+	return TRUE;
+}
+
+boolean pc_menu_widget_look(
+	char const *name,
+	struct menu_widget_look *look)
+{
+	struct ui_widget_definition const *definition = look_definition(name);
+
+	memset(look, 0, sizeof(*look));
+	if (!definition)
+		return FALSE;
+	look->x0 = definition->bounds.x0;
+	look->y0 = definition->bounds.y0;
+	look->x1 = definition->bounds.x1;
+	look->y1 = definition->bounds.y1;
+	look->bitmap = look_tag_name(definition->background_bitmap.index);
+	look->font = look_tag_name(definition->text_font.index);
+	/* (as ui_widget.c draws a text: white is its menus' white, as is the
+	text of the widget with the focus) */
+	{
+		real_argb_color white = get_ui_argb_white();
+
+		white.alpha = definition->text_color.alpha;
+		look->focus_color = look_color(&white);
+		look->text_color = definition->text_color.red == 1.0f && definition->text_color.green == 1.0f &&
+			definition->text_color.blue == 1.0f ? look->focus_color : look_color(&definition->text_color);
+	}
+	look->justification = definition->justification;
+	look->text_x = definition->horizontal_offset;
+	look->text_y = definition->vertical_offset;
+	look->header_bitmap = look_tag_name(definition->list_header_bitmap.index);
+	look->footer_bitmap = look_tag_name(definition->list_footer_bitmap.index);
+	look->header[0] = definition->list_header_bounds.x0;
+	look->header[1] = definition->list_header_bounds.y0;
+	look->header[2] = definition->list_header_bounds.x1;
+	look->header[3] = definition->list_header_bounds.y1;
+	look->footer[0] = definition->list_footer_bounds.x0;
+	look->footer[1] = definition->list_footer_bounds.y0;
+	look->footer[2] = definition->list_footer_bounds.x1;
+	look->footer[3] = definition->list_footer_bounds.y1;
+	look->child_count = (short)definition->child_widgets.count;
+	look->text[0] = 0;
+	if (definition->text_label_string_list.index != NONE)
+		look_utf8(unicode_string_list_get_string(definition->text_label_string_list.index,
+			MAX(definition->string_list_index, 0)), look->text, (int)sizeof(look->text));
+	return TRUE;
+}
+
+boolean pc_menu_widget_child(
+	char const *name,
+	short index,
+	char const **child,
+	short *x,
+	short *y)
+{
+	struct ui_widget_definition const *definition = look_definition(name);
+	struct ui_widget_child_reference const *reference;
+
+	if (!definition || index < 0 || index >= definition->child_widgets.count)
+		return FALSE;
+	reference = TAG_BLOCK_GET_ELEMENT(&definition->child_widgets, index, struct ui_widget_child_reference);
+	*child = look_tag_name(reference->widget_tag.index);
+	*x = reference->horizontal_offset;
+	*y = reference->vertical_offset;
+	return *child != NULL;
 }

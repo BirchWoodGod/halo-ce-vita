@@ -170,7 +170,7 @@ final class TVLauncherViewController: UIViewController {
       if GameData.ready {
         views = [
           label("Ready", size: 38, color: Colors.text, weight: .semibold),
-          label("The game's data is in place. Play with a controller (pair it in Settings, Remotes and Devices).",
+          label("The game's data is in place. Pair a controller in Settings, Remotes and Devices.",
                 size: 29, color: Colors.muted),
         ]
         if let error { views.append(label(error, size: 29, color: Colors.error)) }
@@ -178,8 +178,8 @@ final class TVLauncherViewController: UIViewController {
       } else {
         views = [
           label("The game's data is not here yet", size: 38, color: Colors.text, weight: .semibold),
-          label("Send an Xbox disc image of Halo: Combat Evolved (.iso or .xiso), or a .zip of its maps folder, from "
-                + "a phone or computer on the same network. Bring your own copy: the app comes with none of the "
+          label("Send an Xbox disc image of Halo: Combat Evolved, .iso or .xiso, or a .zip of its maps folder, from "
+                + "a phone or computer on this network. Bring your own copy. The app comes with none of the "
                 + "game's files.", size: 29, color: Colors.muted),
         ]
         if let error { views.append(label(error, size: 29, color: Colors.error)) }
@@ -192,7 +192,7 @@ final class TVLauncherViewController: UIViewController {
       stack.addArrangedSubview(card(views))
     }
 
-    let footer = label("The Apple TV may clear the game's data when it runs short of room: send it again then.",
+    let footer = label("The Apple TV may clear the game's data when it's low on space. Send it again if it does.",
                        size: 23, color: Colors.muted)
     footer.textAlignment = .center
     stack.addArrangedSubview(footer)
@@ -265,7 +265,7 @@ final class TVLauncherViewController: UIViewController {
   private func askForLink() {
     let prompt = UIAlertController(
       title: "Download from a link",
-      message: "The address of a .zip of maps (a maps folder, or Halo PC maps), or of a .map.",
+      message: "A link to a .zip of maps or a .map file.",
       preferredStyle: .alert)
     prompt.addTextField { field in
       field.placeholder = "https://example.com/maps.zip"

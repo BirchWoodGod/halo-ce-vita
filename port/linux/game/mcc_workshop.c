@@ -5,9 +5,12 @@
 #include <stddef.h>
 #include "cseries.h"
 #include "mcc_workshop.h"
+#include "game_assets.h"
 #include "mcc_maps.h"
 #include "mcc_package.h"
+#include "../src/mcc_json.h" /* port: our own JSON lookups */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int mcc_workshop_digits(char const *text, unsigned length)
@@ -42,6 +45,41 @@ int mcc_workshop_parse_sidecar(char const *text, struct mcc_workshop_item *item)
     while (text[title_start+title_length] && text[title_start+title_length]!='\r' &&
         text[title_start+title_length]!='\n') title_length++;
     mcc_workshop_title_copy(text+title_start,title_length,item->title);
+    return 1;
+}
+
+static char const *const mcc_workshop_engine_path[] = { "Engine", NULL };
+static char const *const mcc_workshop_id_path[] = { "ModIdentifier", "HostedModIds", "SteamWorkshopId", NULL };
+static char const *const mcc_workshop_title_path[] = { "Title", "Neutral", NULL };
+
+int mcc_workshop_parse_modinfo(char const *text, int length, struct mcc_workshop_item *item)
+{
+    struct json json;
+    char engine[32],id[MCC_WORKSHOP_ID_SIZE],title[MCC_WORKSHOP_TITLE_SIZE*4];
+    unsigned id_length=0;
+    memset(item,0,sizeof(*item));
+    if (!mcc_json_string(text,length,mcc_workshop_engine_path,engine,sizeof(engine)) || strcmp(engine,"Halo1"))
+        return 0;
+    if (!mcc_json_find(text,length,mcc_workshop_id_path,&json)) return 0;
+    if (peek(&json,'"')) {
+        if (!json_string(&json,id,sizeof(id))) return 0;
+        id_length=(unsigned)strlen(id);
+    } else {
+        /* (a number's digits as written: an id may be past what a double
+         * holds exactly; no sign, fraction or exponent) */
+        while (json.at<json.end && *json.at>='0' && *json.at<='9' && id_length<sizeof(id)-1)
+            id[id_length++]=*json.at++;
+        id[id_length]=0;
+        if (json.at<json.end && ((*json.at>='0' && *json.at<='9') || *json.at=='.' || *json.at=='e' ||
+            *json.at=='E'))
+        {
+            return 0;
+        }
+    }
+    if (!mcc_workshop_digits(id,id_length) || id[0]=='0') return 0;
+    memcpy(item->id,id,id_length+1);
+    if (mcc_json_string(text,length,mcc_workshop_title_path,title,sizeof(title)))
+        mcc_workshop_title_copy(title,(unsigned)strlen(title),item->title);
     return 1;
 }
 
@@ -80,6 +118,27 @@ int mcc_workshop_local_item(char const *name, struct mcc_workshop_item *item)
             mcc_workshop_title_copy(title,(unsigned)strlen(title),item->title);
         if (!item->title[0]) mcc_workshop_title_from_level(name,item->title);
         return 1;
+    }
+    /* a package copied in by hand under a name of the player's own: the id
+     * MCC's tools wrote into its ModInfo.json (read again each time: the
+     * file may change) */
+    snprintf(path,sizeof(path),"%s%s\\ModInfo.json",MCC_MAPS_DIRECTORY,folder);
+    file=fopen(path,"rb");
+    if (file) {
+        enum { MODINFO_LIMIT = 256*1024 };
+        char *json=(char *)malloc(MODINFO_LIMIT);
+        int found=0;
+        if (json) {
+            length=fread(json,1,MODINFO_LIMIT,file);
+            /* (one that fills the buffer is not read whole: none is that big) */
+            if (length<MODINFO_LIMIT) found=mcc_workshop_parse_modinfo(json,(int)length,item);
+            free(json);
+        }
+        fclose(file);
+        if (found) {
+            if (!item->title[0]) mcc_workshop_title_from_level(name,item->title);
+            return 1;
+        }
     }
     memset(item,0,sizeof(*item));
     return 0;
@@ -144,18 +203,18 @@ void mcc_workshop_refusal_text(enum mcc_workshop_refusal kind, struct mcc_worksh
     case MCC_WORKSHOP_MISSING:
         /* (said when the Workshop download is not offered: network.workshop_downloads
          * "never", or a build without the Workshop) */
-        snprintf(text,size,"You don't have %s (Steam Workshop item %s). "
+        snprintf(text,size,"You don't have %s, Steam Workshop item %s. "
             "Get it in the Delta Guide's Workshop, or turn Workshop downloads on when you join.",title,item->id);
         break;
     case MCC_WORKSHOP_DIFFERS:
-        snprintf(text,size,"Your copy of %s (Steam Workshop item %s) doesn't match the host's. "
+        snprintf(text,size,"Your copy of %s, Steam Workshop item %s, doesn't match the host's. "
             "Update it in the Delta Guide's Workshop, or get the host's version.",
             title,item->id);
         break;
     default:
         /* (the host's package carries no Workshop item: nothing to fetch) */
-        snprintf(text,size,"The host's MCC map %s isn't on the Steam Workshop, so it can't be fetched for you. "
-            "You need the same package in mcc_maps (its folder name may differ).",level);
+        snprintf(text,size,"The host's MCC map %s isn't on the Steam Workshop. "
+            "You need the same package in " GAME_ASSETS_SHOWN_MCC ".",level);
         break;
     }
 }

@@ -1,0 +1,8 @@
+{
+  "about": "how our client reads a Custom Edition server's object and player deltas (new objects, updates, deletions, other players' actions) behind the payload reader: every number put in range or refused",
+  "harness": "port/linux/tests/ce_objects_read_fuzz.c",
+  "sources": ["port/linux/src/ce_objects_read.c", "port/linux/src/ce_reader.c", "port/linux/src/ce_deltas.c", "port/linux/src/ce_wire.c"],
+  "flags": ["-std=gnu11"],
+  "libraries": ["-lm"],
+  "max_len": 1400
+}

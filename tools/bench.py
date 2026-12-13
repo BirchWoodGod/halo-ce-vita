@@ -133,6 +133,9 @@ def run(binary, maps, work, name, inputs, renderer, ticks, seed, size, settings=
         "HALO_NO_VSYNC": "1",
         "HALO_MAX_FPS": "-1",
         "HALO_VRR": "off",
+        # (a real window, so a copy on Metal would otherwise stop at the
+        # question whether to stay on it, sdl_platform.c's metal_testing_offer)
+        "HALO_METAL_ASKED": "true",
         **(settings or {}),
     }
     # (a real window: the determinism check's copies draw nowhere)
@@ -168,7 +171,7 @@ def main():
     parser.add_argument("--maps", required=True, help="a folder of the stock Xbox maps (NTSC)")
     parser.add_argument("--map", default=determinism.DEFAULT_MAP,
         help="the Xbox multiplayer map the game is played on (default bloodgulch)")
-    parser.add_argument("--renderer", action="append", choices=["gl", "bgfx", "d3d11"],
+    parser.add_argument("--renderer", action="append", choices=["gl", "bgfx", "d3d11", "d3d12", "bgfx-gl"],
         help="the renderer(s) to measure (default: gl and bgfx)")
     parser.add_argument("--runs", type=int, default=1)
     parser.add_argument("--ticks", type=int, default=DEFAULT_TICKS)

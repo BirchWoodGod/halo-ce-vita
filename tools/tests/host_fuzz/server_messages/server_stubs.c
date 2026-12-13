@@ -133,6 +133,8 @@ long display_error_text_when_main_menu_loaded(void);
 long display_error_text_when_main_menu_loaded(void) { return 0; }
 long display_error_when_main_menu_loaded(void);
 long display_error_when_main_menu_loaded(void) { return 0; }
+long distributed_send_notice_to_machine(void);
+long distributed_send_notice_to_machine(void) { return 0; }
 long game_connection(void);
 long game_connection(void) { return 0; }
 long game_connection_set(void);
@@ -174,6 +176,10 @@ unsigned char const *player_ui_get_game_mode_options(void);
 unsigned char const *player_ui_get_game_mode_options(void) { return stub_mode_options; }
 unsigned char const *network_game_client_mode_options(void);
 unsigned char const *network_game_client_mode_options(void) { return stub_mode_options; }
+long opensauce_maps_host_needs_delta(void);
+long opensauce_maps_host_needs_delta(void) { return 0; }
+long opensauce_maps_join_refusal(void);
+long opensauce_maps_join_refusal(void) { return 0; }
 long p2p_set_game_kind(void);
 long p2p_set_game_kind(void) { return 0; }
 long game_time_end(void);
@@ -227,6 +233,8 @@ long mcc_maps_find(void);
 long mcc_maps_find(void) { return -1; }
 long mcc_maps_name(void);
 long mcc_maps_name(void) { return 0; }
+unsigned long mcc_maps_rescan_count(void);
+unsigned long mcc_maps_rescan_count(void) { return 0; }
 long mcc_main_network_load_failed(void);
 long mcc_main_network_load_failed(void) { return 0; }
 long mcc_ui_team_request(void);
@@ -249,6 +257,8 @@ long network_connection_connected(void);
 long network_connection_connected(void) { return 0; }
 long network_connection_delete(void);
 long network_connection_delete(void) { return 0; }
+long network_connection_get_datagram_port(void);
+long network_connection_get_datagram_port(void) { return 0; }
 long network_connection_idle(void);
 long network_connection_idle(void) { return 0; }
 long network_connection_new(void);
@@ -285,6 +295,8 @@ long network_distributed_lobby_budget_reset(void);
 long network_distributed_lobby_budget_reset(void) { return 0; }
 long network_distributed_machine_gone(void);
 long network_distributed_machine_gone(void) { return 0; }
+long network_game_client_get_connection(void);
+long network_game_client_get_connection(void) { return 0; }
 long network_game_client_get_game(void);
 long network_game_client_get_game(void) { return 0; }
 long network_game_client_get_local_machine_index(void);
@@ -333,6 +345,8 @@ long player_ui_local_player_wants_to_play_multiplayer(void);
 long player_ui_local_player_wants_to_play_multiplayer(void) { return 0; }
 long profile_names_local_game_name(void);
 long profile_names_local_game_name(void) { return 0; }
+long server_matchmaking_pregame(void);
+long server_matchmaking_pregame(void) { return 0; }
 long team_change_late_joiner(void);
 long team_change_late_joiner(void) { return 0; }
 long transport_get_key(void);

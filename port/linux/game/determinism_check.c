@@ -25,8 +25,8 @@ vitality (raw bits: the same build on the same machine must match exactly);
 scores: the game type's score of each player and whether it can score.
 
 With debug.determinism_positions, each player's unit also gets a line after
-each tick (for tools/test_tricks.py, which checks that movement tricks such
-as a grenade jump still work):
+each tick (for checking that movement tricks such as a grenade jump still
+work):
 
     <tick> <player> <unit> <x> <y> <z> <vx> <vy> <vz> <body> <shield> <frags> <plasmas>
 
@@ -48,6 +48,27 @@ the tick loop (game_time.c).
 #include "interface/ui_widget.h"
 #include "host_rules.h"
 #include "math/real_math.h"
+
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+/* debug.fixed_step (xbox_kernel.c, for debug.draw_hash): each game of a
+repeatable run starts from the same random numbers: the game's seed
+(debug.determinism_seed, as a determinism check's games) and the effects'
+local seed, which the game takes from the clock when it starts
+(random_math.c) and the menus and loading screens then use up over a number
+of frames that differs from run to run */
+static void determinism_fixed_step_seeds(
+	unsigned long *random_seed)
+{
+	extern int platform_fixed_step(void);
+	extern unsigned long *get_global_local_random_seed_address(void);
+	extern long config_integer(char const *name);
+
+	if (!platform_fixed_step())
+		return;
+	*random_seed = (unsigned long)config_integer("debug.determinism_seed");
+	*get_global_local_random_seed_address() = 0x2342;
+}
+#endif
 
 #ifndef HALO_CONSOLE_NO_NETWORK_TEST
 
@@ -259,8 +280,21 @@ static boolean determinism_active(
 void determinism_check_game_load(
 	unsigned long *random_seed)
 {
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	determinism_fixed_step_seeds(random_seed);
+#endif
 	if (determinism_active())
+	{
+		void network_game_set_random_seed(long random_seed);
+
 		*random_seed = determinism_globals.seed;
+		/* (and the network game's, which the host took from the clock: the
+		multiplayer bots seed their own numbers from it as they join the
+		game (mpbots.c's bot->random), and a replay's bots otherwise chose
+		otherwise - a recording with bots went its own way from the bots'
+		first random choice, about 5 s in on Guardian) */
+		network_game_set_random_seed((long)determinism_globals.seed);
+	}
 }
 
 /* players_update_before_game: the tick's actions recorded, or the
@@ -480,6 +514,9 @@ boolean determinism_check_replaying(
 void determinism_check_game_load(
 	unsigned long *random_seed)
 {
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	determinism_fixed_step_seeds(random_seed);
+#endif
 	(void)random_seed;
 }
 

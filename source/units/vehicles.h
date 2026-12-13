@@ -54,6 +54,8 @@ void vehicles_dispose(
 	void);
 boolean vehicle_moving_near_any_player(
 	void);
+boolean vehicle_moving_near_unit(
+	long unit_index);
 boolean vehicle_stuck(
 	long vehicle_index,
 	real_vector3d *direction);

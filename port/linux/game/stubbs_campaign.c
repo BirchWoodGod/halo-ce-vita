@@ -58,6 +58,24 @@ static char const *const stubbs_levels[STUBBS_CAMPAIGN_LEVEL_COUNT] =
 	"levels\\c50_end\\c50_end",
 };
 
+/* each level's GAMEPLAY HELP screen, in the levels' order: Stubbs's own
+table, one screen a level (Halo's picks ten of its own by name) */
+static char const *const stubbs_help_screens[STUBBS_CAMPAIGN_LEVEL_COUNT] =
+{
+	"ui\\shell\\solo_game\\player_help\\player_help_screen_a10",
+	"ui\\shell\\solo_game\\player_help\\player_help_screen_a30",
+	"ui\\shell\\solo_game\\player_help\\player_help_screen_a40",
+	"ui\\shell\\solo_game\\player_help\\player_help_screen_a45",
+	"ui\\shell\\solo_game\\player_help\\player_help_screen_a50",
+	"ui\\shell\\solo_game\\player_help\\player_help_screen_a60",
+	"ui\\shell\\solo_game\\player_help\\player_help_screen_b10",
+	"ui\\shell\\solo_game\\player_help\\player_help_screen_b30",
+	"ui\\shell\\solo_game\\player_help\\player_help_screen_c10",
+	"ui\\shell\\solo_game\\player_help\\player_help_screen_c30",
+	"ui\\shell\\solo_game\\player_help\\player_help_screen_c40",
+	"ui\\shell\\solo_game\\player_help\\player_help_screen_c50",
+};
+
 /* the profiles' finished levels (on Stubbs's own drives): a line
 "<profile> <level> <difficulty flags>" for each, the profile by its name (in
 hexadecimal, four digits a character) */
@@ -123,11 +141,12 @@ short stubbs_campaign_level_from_name(
 	return NONE;
 }
 
-boolean stubbs_campaign_map_name_allowed(
-	void)
+char const *stubbs_campaign_help_screen(
+	char const *scenario_name)
 {
-	/* (a Stubbs level's own scripts, which name only Stubbs's levels) */
-	return stubbs_campaign_level_from_name(cache_file_loaded_map_name(), NONE) != NONE;
+	short level = stubbs_campaign_level_from_name(scenario_name, NONE);
+
+	return level != NONE ? stubbs_help_screens[level] : NULL;
 }
 
 /* ---------- the profiles' finished levels */

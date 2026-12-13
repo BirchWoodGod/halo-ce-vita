@@ -48,7 +48,7 @@ runs it alone on a map file.
 #include "cseries/errors.h"
 #include "cache/physical_memory_map.h"
 #include "tag_schema.h"
-#include "stubbs_mode.h"
+#include "map_kind.h"
 #include "mcc_tag_validate.h" /* MCC callbacks have an independent context. */
 
 #include <stdarg.h>
@@ -85,14 +85,15 @@ enum
 
 	/* the claims: a bit for each byte of the largest tag cache a layout
 	has (a Custom Edition map's: cache_files.c's CE_TAG_CACHE_SIZE; on a
-	64-bit desktop, OpenSauce's, 0x02280000: tag_schema_opensauce.c) */
+	64-bit desktop, OpenSauce's, 0x02280000: tag_schema_opensauce.c; an
+	Xbox map's is at most physical_memory_map.h's TAG_CACHE_MAXIMUM_SIZE) */
 	CLAIM_BITS = 32,
 #if defined(HALO_CUSTOM_EDITION) && defined(HALO_64BIT) && !defined(HALO_CONSOLE)
-	CLAIM_CACHE_SIZE = TAG_CACHE_SIZE > 0x02280000 ? TAG_CACHE_SIZE : 0x02280000,
+	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE > 0x02280000 ? TAG_CACHE_MAXIMUM_SIZE : 0x02280000,
 #elif defined(HALO_CUSTOM_EDITION)
-	CLAIM_CACHE_SIZE = TAG_CACHE_SIZE > 0x01700000 ? TAG_CACHE_SIZE : 0x01700000,
+	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE > 0x01700000 ? TAG_CACHE_MAXIMUM_SIZE : 0x01700000,
 #else
-	CLAIM_CACHE_SIZE = TAG_CACHE_SIZE,
+	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE,
 #endif
 	CLAIM_WORDS = CLAIM_CACHE_SIZE / CLAIM_BITS,
 
@@ -1451,9 +1452,9 @@ static void validate_data_extent(
 		}
 		return;
 	}
-	/* (Stubbs mode: animation frame data the port read from the map file
-	into a block of its own, stubbs_mode.c) */
-	if (data->size && stubbs_mode_owns_data(xbox_pointer(data->address), data->size))
+	/* (a mode's own block: Stubbs mode's animation frame data the port read
+	from the map file, stubbs_mode.c) */
+	if (data->size && map_kind_owns_data(xbox_pointer(data->address), data->size))
 		return;
 	/* (Halo PC retail's tools left some data pointing past the tags, which
 	its engine read whatever was there: none, _tag_schema_layout_overlaps_walked_bit) */
@@ -1952,8 +1953,27 @@ boolean tag_validate_tags(
 	long file_length,
 	char const *map_name)
 {
-	return tag_validate_tags_layout(stubbs_mode_active() ? &tag_schema_stubbs_layout : &tag_schema_xbox_layout,
-		tag_header, tag_data_size, file_length, map_name);
+	return tag_validate_tags_in(tag_header, tag_data_size, TAG_CACHE_SIZE, file_length, map_name);
+}
+
+boolean tag_validate_tags_in(
+	void *tag_header,
+	long tag_data_size,
+	unsigned long tag_cache_size,
+	long file_length,
+	char const *map_name)
+{
+	/* (the layout, with the map's tag cache: kept, as the checks of its
+	structure bsps read it after this returns) */
+	static struct tag_schema_layout sized_layout;
+	struct tag_schema_layout const *layout = map_kind_mode_on(MAP_KIND_STUBBS) ? &tag_schema_stubbs_layout : &tag_schema_xbox_layout;
+
+	if (tag_cache_size == layout->tag_cache_size)
+		return tag_validate_tags_layout(layout, tag_header, tag_data_size, file_length, map_name);
+	sized_layout = *layout;
+	sized_layout.tag_cache_size = tag_cache_size < (unsigned long)CLAIM_CACHE_SIZE ?
+		tag_cache_size : (unsigned long)CLAIM_CACHE_SIZE;
+	return tag_validate_tags_layout(&sized_layout, tag_header, tag_data_size, file_length, map_name);
 }
 
 static boolean validate_tags_once(
@@ -2079,7 +2099,7 @@ boolean tag_validate_other_tags(
 	memcpy(kept->claims, tag_validate_claims, sizeof(kept->claims));
 	memcpy(kept->shared_roots, tag_validate_shared_roots, sizeof(kept->shared_roots));
 	kept->copies = tag_validate_copies;
-	valid = tag_validate_tags_layout(stubbs_mode_active() ? &tag_schema_stubbs_layout : &tag_schema_xbox_layout,
+	valid = tag_validate_tags_layout(map_kind_mode_on(MAP_KIND_STUBBS) ? &tag_schema_stubbs_layout : &tag_schema_xbox_layout,
 		tag_header, tag_data_size, file_length, map_name);
 	tag_validate_globals = kept->globals;
 	memcpy(tag_validate_shared_tags, kept->shared_tags, sizeof(kept->shared_tags));

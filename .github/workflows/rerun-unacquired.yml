@@ -3,12 +3,14 @@ name: No runner
 # A Build job that no runner took: GitHub cancels a job it could not give a
 # runner ("The job was not acquired by Runner of type hosted even after
 # multiple attempts"), after 15 to 20 minutes in the queue. macOS's Apple
-# silicon runners have been short at busy hours, and ci-ok then fails a run
-# in which nothing failed. Such a Build's failed and canceled jobs are run
-# again, once (its first attempt only); a run canceled by a newer commit is
-# left alone, and so is a merge queue's run (the queue has already taken
-# the pull request out; queuing it again starts a new run). It runs no code
-# from the run: only GitHub's API.
+# silicon runners have been short at busy hours. Such a Build's failed and
+# canceled jobs are run again, once (its first attempt only), so a nightly,
+# test build, release or full build of main doesn't need a rerun by hand; a
+# run canceled by a newer one is left alone, and so is a full build of main
+# that a newer one replaced. Build runs only for those and for release
+# branches now (pull requests have pr.yml, Linux only), so this runs a few
+# times a day, not once per pull request push. It runs no code from the
+# run: only GitHub's API.
 on:
   workflow_run:
     workflows: [Build]
@@ -19,7 +21,7 @@ permissions:
 
 jobs:
   rerun:
-    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.event != 'merge_group'
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -34,6 +36,7 @@ jobs:
           WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
           EVENT: ${{ github.event.workflow_run.event }}
+          TITLE: ${{ github.event.workflow_run.display_title }}
         run: |
           set -euo pipefail
           # (canceled jobs that never had a runner, and why: their annotations)
@@ -53,9 +56,13 @@ jobs:
           fi
           # (a branch's runs share a concurrency group that cancels the one in
           # progress: a run again of an older commit would cancel its newer run)
-          if [ "$EVENT" != workflow_dispatch ]; then
+          # (and so do main's full builds, started by hand with no version:
+          # build.yml's concurrency; the others started by hand never cancel)
+          if [ "$EVENT" != workflow_dispatch ] || [ "$TITLE" = "Full build of main" ]; then
+            # shellcheck disable=SC2016
             newest=$(gh api -X GET "repos/$REPOSITORY/actions/workflows/$WORKFLOW/runs" \
-              -f branch="$BRANCH" -f event="$EVENT" -F per_page=1 --jq '.workflow_runs[0].id')
+              -f branch="$BRANCH" -f event="$EVENT" -F per_page=30 \
+              --jq '[.workflow_runs[] | select($ENV.EVENT != "workflow_dispatch" or .display_title == $ENV.TITLE)][0].id')
             if [ "$newest" != "$RUN" ]; then
               echo "no runner took:$unacquired; run $newest is newer on $BRANCH: nothing to do"
               exit 0

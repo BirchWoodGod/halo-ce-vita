@@ -237,6 +237,27 @@ void cheats_map_set_rider_ejection(
 	return;
 }
 
+/* port: the same for player_autoaim and player_magnetism, which a map's
+scripts may turn off for its own games: a client kept forcing them back on */
+static boolean cheats_map_player_autoaim = TRUE;
+static boolean cheats_map_player_magnetism = TRUE;
+
+void cheats_map_set_player_autoaim(
+	boolean value)
+{
+	cheats_map_player_autoaim = value;
+
+	return;
+}
+
+void cheats_map_set_player_magnetism(
+	boolean value)
+{
+	cheats_map_player_magnetism = value;
+
+	return;
+}
+
 /* port: what the machine draws of the world put back as it draws it for
 everyone: nothing seen through walls (wireframe, a drawing mode, the
 environment or its parts left out), past fog, or under grass and water;
@@ -300,11 +321,11 @@ void cheats_network_client_enforce(
 		host = TRUE;
 	}
 	changed = csmemcmp(&cheat, &none, sizeof(cheat)) != 0 || rider_ejection != cheats_map_rider_ejection ||
-		!player_autoaim_flag || !player_magnetism_flag;
+		player_autoaim_flag != cheats_map_player_autoaim || player_magnetism_flag != cheats_map_player_magnetism;
 	csmemset(&cheat, 0, sizeof(cheat));
 	rider_ejection = cheats_map_rider_ejection;
-	player_autoaim_flag = TRUE;
-	player_magnetism_flag = TRUE;
+	player_autoaim_flag = cheats_map_player_autoaim;
+	player_magnetism_flag = cheats_map_player_magnetism;
 	changed |= game_time_reset_speed();
 	changed |= cheats_network_client_rasterizer_enforce();
 	if (changed && host)
@@ -438,6 +459,8 @@ void cheats_initialize_for_new_map(
 {
 	/* port: (the new map's scripts set their own) */
 	cheats_map_rider_ejection = TRUE;
+	cheats_map_player_autoaim = TRUE;
+	cheats_map_player_magnetism = TRUE;
 	/* port: (each game's console objects counted anew) */
 	cheats_console_objects_made = 0;
 	cheats_console_objects_refusal_logged = FALSE;
@@ -650,3 +673,37 @@ void cheat_all_vehicles(
 
 	return;
 }
+
+#ifdef HALO_CUSTOM_EDITION
+/* port: Halo PC's cheat_spawn_warthog (haloce.exe 1.0.10): the first of the
+vehicles cheat_all_vehicles drops (the globals' multiplayer information's)
+whose tag's name has "warthog" in it, dropped by the player; none when the
+list has none */
+void cheat_spawn_warthog(
+	void)
+{
+	struct game_globals *globals = scenario_get_game_globals();
+	struct tag_block const *vehicles;
+	long index;
+
+	if (globals->multiplayer_information.count <= 0 || !globals->multiplayer_information.address)
+		return;
+	vehicles = &TAG_BLOCK_GET_ELEMENT(&globals->multiplayer_information, 0,
+		struct game_globals_multiplayer_information)->vehicles;
+	if (vehicles->count <= 0 || !vehicles->address)
+		return;
+	for (index = 0; index < vehicles->count; index++)
+	{
+		struct tag_reference *reference = XBOX_POINTER(struct tag_reference, vehicles->address) + index;
+		char const *name = reference->index != NONE ? tag_get_name(reference->index) : NULL;
+
+		if (name && strstr(name, "warthog"))
+		{
+			cheat_objects(reference, 1);
+			break;
+		}
+	}
+
+	return;
+}
+#endif

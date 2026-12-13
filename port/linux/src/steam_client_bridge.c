@@ -739,28 +739,4 @@ int steam_bridge_platform_remove_folder(const char *path) { (void)path; return 0
 int steam_bridge_platform_is_folder(const char *path) { (void)path; return 0; }
 #endif
 
-#ifdef STEAM_BRIDGE_TESTS
-/* the tests' fresh start (the backend looked for again) */
-void steam_bridge_test_reset(void)
-{
-	pthread_mutex_lock(&bridge_lock);
-	bridge.backend_looked = 0;
-	bridge.status = STEAM_BRIDGE_OFF;
-	bridge.count = 0;
-	bridge.install_wanted = 0;
-	bridge.mcc_state = 0;
-	subscribed_here_count = 0;
-	pthread_mutex_unlock(&bridge_lock);
-}
-
-int steam_bridge_test_running(void)
-{
-	int running;
-
-	pthread_mutex_lock(&bridge_lock);
-	running = bridge.running;
-	pthread_mutex_unlock(&bridge_lock);
-	return running;
-}
-#endif
 #endif /* HALO_MCC */

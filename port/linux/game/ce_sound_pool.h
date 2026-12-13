@@ -5,8 +5,7 @@ into (ce_resources.c, z:\ce_sounds.pcm), which holds no more than its
 budget: each sound one piece of the file, in it or not. A sound to be put
 in it goes in the lowest gap it fits; while none is big enough, the sound
 read longest ago that is not busy (playing, or with a read of it still in
-flight) is moved out, and its piece is free again. Whole in this header, so that its test
-(port/linux/tests/ce_sound_pool_test.c) builds it alone.
+flight) is moved out, and its piece is free again. Whole in this header.
 */
 #ifndef CE_SOUND_POOL_H
 #define CE_SOUND_POOL_H

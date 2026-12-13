@@ -87,6 +87,7 @@ the right button is B.
 #include "halo_map_families.h"
 #include "mcc_cache.h"
 #include "mcc_maps.h"
+#include "mcc_workshop.h"
 #include "input/input.h"
 #include "interface/event_manager.h"
 #include "interface/interface.h"
@@ -106,6 +107,7 @@ the right button is B.
 #include "delta.h"
 #include "halo_port_limits.h"
 #include "halo_join_reasons.h"
+#include "game_assets.h"
 #include "network_rules.h"
 #include "../src/browser_ping.h"
 #include "../src/campaign_levels.h"
@@ -459,6 +461,8 @@ static char const *campaign_name(
 	return level >= 0 ? campaign_names[level] : NULL;
 }
 
+static boolean mcc_map_item(char const *map, char *id, long size);
+
 /* a game's map as players name it: an Xbox map's name in the menus, or a
 Custom Edition map's as the menus' map list names it */
 static char const *map_display_name(
@@ -470,26 +474,40 @@ static char const *map_display_name(
 	long index;
 	short family = map_file(path, file, sizeof(file));
 
-	/* (an MCC map, mcc_maps\<package>\<map>: as the map list names it with
-	its [MCC] mark, or its file's name with the mark when this machine has
-	not got it) */
+	/* (an MCC map, mcc_maps\<package>\<map>: this machine's catalog's name
+	for it (a Workshop item's title, "Blood Gulch" for 20.map) or its Steam
+	item's, else as the map list names it, or its file's name with the [MCC]
+	mark when this machine has not got it; a file that is just a number, "20"
+	for mcc_maps\3477809506\20, names nothing, so it says what it is) */
 	if (mcc_level_name(path))
 	{
 		wchar_t name[48];
 		unsigned short characters[48];
 		char const *last = path;
+		char item_id[24], item_title[64] = "";
+		short catalog = mcc_maps_find(path);
 		long length;
 
+		if (mcc_map_item(path, item_id, sizeof(item_id)) &&
+			!mcc_maps_workshop_title(item_id, item_title, sizeof(item_title)))
+		{
+			item_title[0] = 0;
+		}
+		if (mcc_workshop_map_title(path, catalog != NONE ? mcc_maps_name(catalog) : NULL, item_title, text,
+			(unsigned)size))
+		{
+			return text;
+		}
 		ui_map_list_map_name(path, name, NUMBEROF(name));
 		for (length = 0; length < NUMBEROF(name) && name[length]; length++)
 			characters[length] = (unsigned short)name[length];
 		utf8_text(characters, length, text, size);
-		if (!text[0])
-		{
-			while (strpbrk(last, "\\/"))
-				last = strpbrk(last, "\\/") + 1;
+		while (strpbrk(last, "\\/"))
+			last = strpbrk(last, "\\/") + 1;
+		if (text[0] ? !text[strspn(text, "0123456789")] : last[0] && !last[strspn(last, "0123456789")])
+			snprintf(text, (size_t)size, "Workshop map");
+		else if (!text[0])
 			snprintf(text, (size_t)size, "%s [MCC]", last);
-		}
 		return text;
 	}
 	if (family != _map_family_xbox)
@@ -533,25 +551,12 @@ static char const *game_map_display_name(
 		return text;
 	}
 	/* (an MCC map this machine hasn't got: its name as the host or the
-	list says it, "Blood Gulch", in place of its file's; a file that is
-	just a number, "20" for mcc_maps\3477809506\20, names nothing, so it
-	says what it is. Its MCC badge shows beside it) */
-	if (mcc_level_name(game->map) && mcc_maps_find(game->map) == NONE)
+	list says it, "Blood Gulch", in place of its file's. Its MCC badge
+	shows beside it) */
+	if (mcc_level_name(game->map) && mcc_maps_find(game->map) == NONE && game->map_title[0])
 	{
-		char const *last = game->map;
-
-		while (strpbrk(last, "\\/"))
-			last = strpbrk(last, "\\/") + 1;
-		if (game->map_title[0])
-		{
-			snprintf(text, (size_t)size, "%s", game->map_title);
-			return text;
-		}
-		if (last[0] && !last[strspn(last, "0123456789")])
-		{
-			snprintf(text, (size_t)size, "Workshop map");
-			return text;
-		}
+		snprintf(text, (size_t)size, "%s", game->map_title);
+		return text;
 	}
 	return map_display_name(game->map, text, size);
 }
@@ -732,7 +737,6 @@ static boolean ce_map_stock(
 		ce_map_state(game, FALSE) == _ce_map_missing && map_archive_stock_name(file);
 }
 
-static boolean mcc_map_item(char const *map, char *id, long size);
 
 /* whether a game's missing MCC map is a Steam Workshop item this machine can
 get through the player's own Steam (network.workshop_downloads): the list
@@ -874,10 +878,10 @@ static char const *workshop_why_sentence(
 	switch (workshop_why_kind(why))
 	{
 	case _workshop_why_not_owned:
-		return "This Steam account doesn't own Halo: The Master Chief Collection, which Workshop maps need. "
+		return "This Steam account doesn't own Halo: The Master Chief Collection. "
 			"The Delta Guide's Workshop has the store link.";
 	case _workshop_why_not_linked:
-		return "Link Steam first: the Delta Guide's Workshop shows a code to scan with the Steam app.";
+		return "Link Steam in the Delta Guide's Workshop.";
 	default:
 		return why && why[0] ? why : "Steam didn't answer.";
 	}
@@ -1184,7 +1188,7 @@ static void follow_workshop_check(
 	if (state != WORKSHOP_CHECK_OK)
 	{
 		char const *why = state == WORKSHOP_CHECK_REFUSED ? "Steam says it isn't a Halo CE item." :
-			"Steam didn't answer.";
+			state == WORKSHOP_CHECK_HIDDEN ? "This Workshop map is private or removed." : "Steam didn't answer.";
 
 		csstrncpy(browser_screen.offer_workshop_why, why, sizeof(browser_screen.offer_workshop_why) - 1);
 		if (browser_screen.rejoin_pending)
@@ -1240,7 +1244,7 @@ static void offer_given_up(
 	{
 		char file[BROWSER_MAP_LENGTH + 16];
 
-		snprintf(file, sizeof(file), "maps_ce/%s.map", browser_screen.offer_display);
+		snprintf(file, sizeof(file), GAME_ASSETS_SHOWN_CE "/%s.map", browser_screen.offer_display);
 		snprintf(text, sizeof(text), JOIN_REASON_MAP_MISSING, file);
 		set_status(text);
 	}
@@ -1505,7 +1509,7 @@ static void password_open(struct browser_game const *game);
 static void fetch_games(void);
 
 /* a game's playlist's map set checked, if it has one this run has not
-answered and network.playlist_downloads is not "never": TRUE while it is
+answered and MAP DOWNLOADS is not "never": TRUE while it is
 (the join waits) */
 static boolean playlist_offer_begin(
 	struct browser_game const *game)
@@ -1619,7 +1623,7 @@ static void playlist_offer_follow(
 
 /* the offer's buttons: while checking, B skips it; while asking, A
 downloads, B joins without, Y ticks "Don't ask again" (kept with the
-answer: network.playlist_downloads); while downloading, B cancels; once
+answer: network.map_downloads); while downloading, B cancels; once
 done with some not installed, A joins and B goes back */
 static void playlist_offer_button(
 	short button)
@@ -2014,15 +2018,17 @@ static void wait_for_host(
 	joined = network_game_client_join_invite_host(browser_screen.connecting_invite);
 	if (joined > 0)
 	{
-		extern char const *pc_menus_screen(char const *name);
-
+		platform_log("online games: joined; the pregame screen asks the host for P1 %d, P2 %d, P3 %d, P4 %d "
+			"(1: joining)", (int)player_ui_local_player_wants_to_play_multiplayer(0),
+			(int)player_ui_local_player_wants_to_play_multiplayer(1),
+			(int)player_ui_local_player_wants_to_play_multiplayer(2),
+			(int)player_ui_local_player_wants_to_play_multiplayer(3));
 		browser_screen.connecting = FALSE;
 		browser_screen.active = FALSE;
 		ui_widgets_close_all();
 		lobby_screen_joined_from_list();
-		/* (the PC menus' lobby, when they are the menus) */
 		ui_widget_load_by_name_or_tag(
-			pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"),
+			"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
 			NONE, NULL, NONE, NONE, NONE, NONE);
 	}
 	else if (joined < 0)
@@ -2370,12 +2376,12 @@ static char const *ce_map_blocker(
 				;
 			/* (A gets it through the player's Steam: offer_workshop_item) */
 			if (mcc_workshop_offerable(game))
-				snprintf(text, (size_t)size, "Not installed: JOIN gets it from the Steam Workshop.");
+				snprintf(text, (size_t)size, "Not installed. JOIN gets it from the Steam Workshop.");
 			else if (digits && index == digits && digits < 24)
 				snprintf(text, (size_t)size, "Missing: Steam Workshop item %.*s", (int)digits, package);
 			else
 			{
-				snprintf(path, sizeof(path), "maps_mcc/%s.map", package);
+				snprintf(path, sizeof(path), GAME_ASSETS_SHOWN_MCC "/%s.map", package);
 				snprintf(text, (size_t)size, JOIN_REASON_MAP_MISSING, path);
 			}
 			return text;
@@ -2395,13 +2401,14 @@ static char const *ce_map_blocker(
 			snprintf(path, sizeof(path), "%s/%s.map", map_family_folder(family), display);
 			snprintf(text, (size_t)size, JOIN_REASON_MAP_DOWNLOAD, path);
 		}
-		/* (a pack's map: its pack's folder, maps_<pack>) */
+		/* (a pack's map: its pack's folder, assets_halo/<pack>) */
 		else if (family == _map_family_pack)
 		{
-			char pack[MAP_PACK_ID_LENGTH + 1], path[MAP_PACK_ID_LENGTH + BROWSER_MAP_LENGTH + 16];
+			char pack[MAP_PACK_ID_LENGTH + 1], path[GAME_ASSETS_NAME_LENGTH + BROWSER_MAP_LENGTH + 16];
+			char folder[GAME_ASSETS_NAME_LENGTH + 1];
 
 			map_family_pack_id(game->map, pack, sizeof(pack));
-			snprintf(path, sizeof(path), "maps_%s/%s.map", pack, file);
+			snprintf(path, sizeof(path), "%s/%s.map", game_assets_pack_shown(pack, folder, sizeof(folder)), file);
 			snprintf(text, (size_t)size, JOIN_REASON_MAP_MISSING, path);
 		}
 		else
@@ -2514,7 +2521,8 @@ static void link_profile_button(
 boolean browser_screen_active(
 	void)
 {
-	return browser_screen.active;
+	/* (the preview's SELECT PROFILE is up in its place: lobby_screen.c) */
+	return browser_screen.active && !lobby_screen_adding_players();
 }
 
 /* the screen opened (the Multiplayer menu's ONLINE GAMES, interface/ui_widget.c) */
@@ -3261,7 +3269,7 @@ enum
 /* the map's family tag (map_family_tag): its text's size */
 #define BADGE_SIZE 6.0f
 /* the prompt bar's buttons and words, and the smaller prompts' */
-#define PROMPT_BUTTON 18.0f
+#define PROMPT_BUTTON UI_PROMPT_BUTTON_SIZE
 #define PROMPT_TEXT 13.0f
 #define SMALL_BUTTON 14.0f
 #define SMALL_TEXT 9.5f
@@ -4200,23 +4208,28 @@ static float draw_fitted_lines(
 	return y;
 }
 
-/* the offer's "Don't ask again" at y, ticked or not (Y, or a click on it) */
+/* (the tick of the map offers and the playlist offer, whose answer is MAP
+DOWNLOADS's for both: config_map_downloads_choose) */
+#define DONT_ASK_MAPS "DON'T ASK AGAIN FOR MAPS"
+
+/* the offer's "Don't ask again" (label) at y, ticked or not (Y, or a click on it) */
 static void draw_dont_ask(
-	float y)
+	float y,
+	char const *label)
 {
 	float center = CONNECT_X + CONNECT_WIDTH / 2;
 	float glyph = 15.0f, box = 10.0f;
 	float width, x;
 
 	width = ui_overlay_button_width(UI_BUTTON_Y, glyph) + 6 + box + 6 +
-		ui_overlay_text_width(UI_FONT_MENU, 11.0f, "DON'T ASK AGAIN");
+		ui_overlay_text_width(UI_FONT_MENU, 11.0f, label);
 	x = center - width / 2;
 	x += ui_overlay_button(UI_BUTTON_Y, glyph, x, y, 0xFFFFFFFF) + 6;
 	ui_overlay_outline(x, y + (glyph - box) / 2, box, box, 2, 1.0f, COLOR_PROMPT);
 	if (browser_screen.offer_dont_ask)
 		ui_overlay_rect(x + 2.5f, y + (glyph - box) / 2 + 2.5f, box - 5, box - 5, 1, COLOR_PROMPT);
 	ui_overlay_text_glow(UI_FONT_MENU, 11.0f, x + box + 6, y + (glyph - 11.0f) / 2 + 0.5f, UI_ALIGN_LEFT,
-		COLOR_PROMPT, 0x3D8BFF60, "DON'T ASK AGAIN");
+		COLOR_PROMPT, 0x3D8BFF60, label);
 	add_target(center - width / 2 - 6, y - 6, center + width / 2 + 6, y + glyph + 6, UI_BUTTON_Y);
 }
 
@@ -4347,7 +4360,7 @@ static void draw_map_offer(
 				dialog_prompts(NUMBEROF(workshop_buttons), workshop_buttons, workshop_words);
 				break;
 			}
-			draw_dont_ask(y);
+			draw_dont_ask(y, "DON'T ASK AGAIN");
 			dialog_prompts(NUMBEROF(buttons), buttons, words);
 			break;
 		}
@@ -4358,7 +4371,7 @@ static void draw_map_offer(
 		ui_overlay_text_glow(UI_FONT_MENU, 15.0f, center, CONNECT_Y + 86, UI_ALIGN_CENTER, 0xFFFFFFFF, 0x3D8BFF90, text);
 		ui_overlay_text_glow(UI_FONT_MENU, 15.0f, center, CONNECT_Y + 106, UI_ALIGN_CENTER, 0xFFFFFFFF, 0x3D8BFF90,
 			browser_screen.offer_ours ? "HaloNet or " MAP_REPO_TITLE "?" : "community map repository?");
-		draw_dont_ask(y);
+		draw_dont_ask(y, DONT_ASK_MAPS);
 		dialog_prompts(NUMBEROF(buttons), buttons, words);
 		break;
 	}
@@ -4378,7 +4391,7 @@ static void draw_map_offer(
 			MAP_HOST_DISCLAIMER_FIRST);
 		ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, center, CONNECT_Y + 144, UI_ALIGN_CENTER, COLOR_WARN,
 			MAP_HOST_DISCLAIMER_SECOND);
-		draw_dont_ask(CONNECT_Y + 196);
+		draw_dont_ask(CONNECT_Y + 196, "DON'T ASK AGAIN");
 		dialog_prompts(NUMBEROF(buttons), buttons, words);
 		break;
 	}
@@ -4581,14 +4594,14 @@ static void draw_playlist_offer(
 				"Download from Chupathingy?");
 			y = CONNECT_Y + 262;
 			width = ui_overlay_button_width(UI_BUTTON_Y, glyph) + 6 + box + 6 +
-				ui_overlay_text_width(UI_FONT_MENU, 11.0f, "DON'T ASK AGAIN");
+				ui_overlay_text_width(UI_FONT_MENU, 11.0f, DONT_ASK_MAPS);
 			x = center - width / 2;
 			x += ui_overlay_button(UI_BUTTON_Y, glyph, x, y, 0xFFFFFFFF) + 6;
 			ui_overlay_outline(x, y + (glyph - box) / 2, box, box, 2, 1.0f, COLOR_PROMPT);
 			if (browser_screen.playlist_dont_ask)
 				ui_overlay_rect(x + 2.5f, y + (glyph - box) / 2 + 2.5f, box - 5, box - 5, 1, COLOR_PROMPT);
 			ui_overlay_text_glow(UI_FONT_MENU, 11.0f, x + box + 6, y + (glyph - 11.0f) / 2 + 0.5f, UI_ALIGN_LEFT,
-				COLOR_PROMPT, 0x3D8BFF60, "DON'T ASK AGAIN");
+				COLOR_PROMPT, 0x3D8BFF60, DONT_ASK_MAPS);
 			add_target(center - width / 2 - 6, y - 6, center + width / 2 + 6, y + glyph + 6, UI_BUTTON_Y);
 			dialog_prompts(NUMBEROF(buttons), buttons, download_words);
 		}
@@ -4613,8 +4626,6 @@ static void draw_playlist_offer(
 		snprintf(text, sizeof(text), "File %d of %d, %.1f of %.1f MB", status->done + 1 > status->total ? status->total :
 			status->done + 1, status->total, status->received / 1048576.0, status->current_total / 1048576.0);
 		ui_overlay_text(UI_FONT_MENU, 10.0f, center, CONNECT_Y + 150, UI_ALIGN_CENTER, COLOR_TEXT, text);
-		ui_overlay_text(UI_FONT_MENU_SMALL, 9.5f, center, CONNECT_Y + 176, UI_ALIGN_CENTER, COLOR_DIM,
-			"Each file is checked against Chupathingy's signed list.");
 		dialog_prompt(UI_BUTTON_B, "=CANCEL");
 		break;
 	}
@@ -5125,10 +5136,12 @@ static void draw_map_picture(
 				drawn = TRUE;
 			}
 		}
+		/* (an MCC map's card says MCC, as its badge does, not its family's
+		word) */
 		if (!drawn)
 		{
-			draw_card(map_label, map_family_kind(family), map_family_color(family), x, y,
-				width, height);
+			draw_card(map_label, mcc_level_name(map) ? MAP_FAMILY_TAG_MCC : map_family_kind(family),
+				map_family_color(family), x, y, width, height);
 		}
 	}
 	ui_overlay_outline(x - 1, y - 1, width + 2, height + 2, 2, 1.0f, 0x4F9DFFC0);
@@ -5144,6 +5157,21 @@ void browser_screen_map_picture(
 	char map_name[64];
 
 	draw_map_picture(map, map_display_name(map, map_name, sizeof(map_name)), x, y, width, height);
+}
+
+/* a listed game's map's name as players know it (game_map_display_name:
+the host's word on a map this machine hasn't got), for the game lobby's
+preview */
+char const *browser_screen_game_map_name(
+	struct browser_game const *game,
+	char *text,
+	long size)
+{
+	char const *name = game_map_display_name(game, text, size);
+
+	if (name != text && size > 0)
+		snprintf(text, (size_t)size, "%s", name);
+	return text;
 }
 
 /* a map's name as players know it (map_display_name), for the game lobby */
@@ -5163,7 +5191,6 @@ char const *browser_screen_map_name(
 static void draw_details(
 	struct browser_game const *selected)
 {
-	short map_frame = NUMBEROF(map_picture_order);
 	char file[BROWSER_MAP_LENGTH], map_name[64], text[160], name[64];
 	char const *map_label;
 	char item_id[24];

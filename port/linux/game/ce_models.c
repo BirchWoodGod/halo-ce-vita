@@ -788,7 +788,8 @@ boolean ce_model_data_begin(
 
 boolean ce_model_data_digest(
 	struct ce_model_data *data,
-	byte digest[CE_DIGEST_SIZE])
+	byte digest[CE_DIGEST_SIZE],
+	unsigned long *crc)
 {
 	struct content_sha256 context;
 	unsigned long offset = 0;
@@ -810,6 +811,8 @@ boolean ce_model_data_digest(
 			at = data->windows;
 		}
 		content_sha256_add(&context, at, chunk);
+		if (crc)
+			*crc = ce_map_crc32_add(*crc, at, chunk);
 		offset += chunk;
 	}
 	content_sha256_end(&context, digest);
@@ -853,7 +856,7 @@ boolean ce_models_tags_loaded(
 		byte digest[CE_DIGEST_SIZE];
 
 		if (CE_MAP_HASHED &&
-			(!ce_model_data_digest(&data, digest) || !ce_map_loaded_model_data_unchanged(digest)))
+			(!ce_model_data_digest(&data, digest, NULL) || !ce_map_loaded_model_data_unchanged(digest)))
 		{
 			return FALSE;
 		}
@@ -887,7 +890,7 @@ boolean ce_models_tags_loaded_read(
 		byte digest[CE_DIGEST_SIZE];
 
 		if (CE_MAP_HASHED &&
-			(!ce_model_data_digest(&data, digest) || !ce_map_loaded_model_data_unchanged(digest)))
+			(!ce_model_data_digest(&data, digest, NULL) || !ce_map_loaded_model_data_unchanged(digest)))
 		{
 			ce_model_data_end(&data);
 			return FALSE;

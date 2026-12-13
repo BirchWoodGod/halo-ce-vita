@@ -1909,10 +1909,11 @@ void rasterizer_debug_model_vertices(
 	the compiler inlines it there: on the stack, the Windows build probed
 	the 128 KB the debug display rarely uses a page at a time (_chkstk) for
 	every model drawn */
-#ifdef HALO_XBOX_CONSOLE
-	/* (the console: never on the stack, whose 64 KB this would overrun on
-	every model drawn, and never static, which a 64 MB console can't spare:
-	made the first time the debug display asks for it, and only then) */
+#if defined(HALO_XBOX_CONSOLE) || defined(HALO_CONSOLE)
+	/* (a console: never on the stack, whose 64 KB this would overrun on
+	every model drawn, and never static, 128 KB that a console's memory
+	can't spare for a debug display that is off: made the first time the
+	debug display asks for it, and only then) */
 	static struct rasterizer_debug_model_vertex *debug_vertices = NULL;
 #else
 	static struct rasterizer_debug_model_vertex debug_vertices[MAXIMUM_RASTERIZER_DEBUG_MODEL_VERTICES];
@@ -1923,7 +1924,7 @@ void rasterizer_debug_model_vertices(
 		830,
 		part);
 
-#ifdef HALO_XBOX_CONSOLE
+#if defined(HALO_XBOX_CONSOLE) || defined(HALO_CONSOLE)
 	if (rasterizer_debug_model_vertices_enabled && !debug_vertices)
 	{
 		debug_vertices = match_malloc("c:\\halo\\SOURCE\\rasterizer\\rasterizer.c", 0,

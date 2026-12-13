@@ -29,6 +29,14 @@ OpenSauce's map log (opensauce_survey.c), which logs any OpenSauce map: the
 survey, the scripts the game lacks, resource misses and the loader's
 corrections.
 
+SPV3 mode keeps its profiles and saved games apart from Halo's campaign, as
+Stubbs mode does: the Xbox drives (u:\, z:\ ...) are <save root>/spv3/ while
+it is on (platform_save_drive_folder). A profile has a single savegame.bin,
+so with one folder an SPV3 checkpoint would take the place of a Halo
+campaign game in progress, and the other way round. A first start in SPV3
+mode finds no profiles there and SPV3's menus make one; Halo's own profiles
+stay where they are, untouched.
+
 OpenSauce's formats and limits are read from its source (GPL-3.0) as facts
 (cache_files_structures_yelo.hpp, blam_memory_upgrades.hpp); no code of it
 is here.
@@ -38,6 +46,7 @@ is here.
 #include "cseries/cseries_windows.h"
 #include "errors.h"
 #include "halo_map_packs.h"
+#include "map_kind.h"
 #include "opensauce_survey.h"
 #include "spv3_mode.h"
 
@@ -69,6 +78,20 @@ consoles, the original Xbox among them, have map packs but never this) */
 #endif
 }
 
+void spv3_mode_initialize_saves(
+	void)
+{
+#if defined(HALO_MAP_LIST) && defined(HALO_64BIT) && !defined(HALO_WINDOW_TRANSLATED) && \
+	!defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE)
+	void platform_save_drive_folder(char const *folder);
+
+	if (!spv3_mode_active())
+		return;
+	/* (said in the log by spv3_mode_run_initc, once the log is up) */
+	platform_save_drive_folder(SPV3_MODE_SAVE_FOLDER);
+#endif
+}
+
 void spv3_mode_log(
 	char const *format,
 	...)
@@ -95,7 +118,8 @@ static boolean spv3_file_exists(
 	return TRUE;
 }
 
-boolean spv3_mode_pack_present(
+/* whether the folder of a pack is SPV3's and has its ui.yelo */
+static boolean spv3_mode_pack_present(
 	char const *pack)
 {
 	char path[256];
@@ -106,7 +130,9 @@ boolean spv3_mode_pack_present(
 	return spv3_file_exists(path);
 }
 
-boolean spv3_mode_map_path(
+/* the path of maps_spv3\<file>.yelo (or .map) into path: FALSE if SPV3 mode
+is off or it is not there */
+static boolean spv3_mode_map_path(
 	char const *file,
 	char *path,
 	long size)
@@ -125,6 +151,24 @@ boolean spv3_mode_map_path(
 		}
 	}
 	path[0] = 0;
+	return FALSE;
+}
+
+/* SPV3's own resource map (maps_spv3\bitmaps.map and the rest, which its
+maps' resources are offsets into) into path, in SPV3 mode: FALSE, said in
+the log, when it isn't there, and Custom Edition's places are read instead
+(map_families.c) */
+static boolean spv3_mode_resource_path(
+	char const *name,
+	char *path,
+	long size)
+{
+	if (!spv3_mode_active())
+		return FALSE;
+	snprintf(path, (size_t)size, "d:\\%s\\%s.map", SPV3_MODE_FOLDER, name);
+	if (spv3_file_exists(path))
+		return TRUE;
+	spv3_mode_log("%s.map is not in %s: Custom Edition's places are read instead", name, SPV3_MODE_FOLDER);
 	return FALSE;
 }
 
@@ -212,4 +256,21 @@ void spv3_mode_note_correction(
 {
 	if (spv3_mode_active())
 		opensauce_survey_note_correction(what);
+}
+
+/* ---------- its hooks in the map code (map_kind.h) */
+
+void spv3_mode_register(
+	void)
+{
+	static struct map_kind_mode mode;
+
+	mode.kind = MAP_KIND_SPV3;
+	mode.active = spv3_mode_active;
+	/* (its maps first, maps_spv3\<file>.yelo, and its own resource maps) */
+	mode.map_path_first = spv3_mode_map_path;
+	mode.resource_path = spv3_mode_resource_path;
+	/* (its menus are its ui.yelo, a Custom Edition map) */
+	mode.pack_present = spv3_mode_pack_present;
+	map_kind_mode_register(&mode);
 }

@@ -237,6 +237,78 @@ static void keyboard_hold_ticks(
 
 static boolean local_player_is_seated(short controller_index);
 
+#ifdef HALO_CUSTOM_EDITION
+/* port: Halo PC's movement settings, as a map's scripts set them
+(input_abstraction.h), by local player. Halo PC keeps them in the player's
+profile (haloce.exe 1.0.10: four reals at 0x6ABB38 on, 0x85C a player); here
+they are the map's and start over with each map */
+static real input_script_movement[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS][NUMBER_OF_INPUT_SCRIPT_MOVEMENT_SETTINGS] =
+{
+	{ 1.f, 1.f, 1.f, 1.f }, { 1.f, 1.f, 1.f, 1.f }, { 1.f, 1.f, 1.f, 1.f }, { 1.f, 1.f, 1.f, 1.f },
+};
+
+void input_abstraction_script_movement_set(
+	short local_player_index,
+	short setting,
+	real value)
+{
+	if (local_player_index < 0 || local_player_index >= MAXIMUM_NUMBER_OF_LOCAL_PLAYERS ||
+		setting < 0 || setting >= NUMBER_OF_INPUT_SCRIPT_MOVEMENT_SETTINGS)
+	{
+		return;
+	}
+	/* (0 to 1, as Halo PC pins them; NaN taken as 0) */
+	if (!(value >= 0.f))
+		value = 0.f;
+	input_script_movement[local_player_index][setting] = MIN(value, 1.f);
+
+	return;
+}
+
+real input_abstraction_script_movement_get(
+	short local_player_index,
+	short setting)
+{
+	if (local_player_index < 0 || local_player_index >= MAXIMUM_NUMBER_OF_LOCAL_PLAYERS ||
+		setting < 0 || setting >= NUMBER_OF_INPUT_SCRIPT_MOVEMENT_SETTINGS)
+	{
+		return 0.f;
+	}
+
+	return input_script_movement[local_player_index][setting];
+}
+
+void input_abstraction_script_movement_reset(
+	void)
+{
+	short local_player_index;
+	short setting;
+
+	for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
+	{
+		for (setting = 0; setting < NUMBER_OF_INPUT_SCRIPT_MOVEMENT_SETTINGS; setting++)
+			input_script_movement[local_player_index][setting] = 1.f;
+	}
+
+	return;
+}
+
+/* a stick's movement with Halo PC's threshold: pushed that far (or further)
+it moves at full speed, and less in proportion (1, the whole push, is the
+stick as it is; 0 any push at all) */
+static real input_script_stick_movement(
+	real movement,
+	real threshold)
+{
+	if (threshold >= 1.f)
+		return movement;
+	if (threshold <= 0.f)
+		return movement > 0.f ? 1.f : movement < 0.f ? -1.f : 0.f;
+
+	return PIN(movement / threshold, -1.f, 1.f);
+}
+#endif
+
 static void keyboard_controls_update(
 	long controller_index,
 	struct game_input_state *state)
@@ -286,6 +358,14 @@ static void keyboard_controls_update(
 #endif
 		state->forward_movement = y * length;
 		state->strafe = -x * length;
+#ifdef HALO_CUSTOM_EDITION
+		/* (Halo PC's digital throttles a map's scripts set: the keys move
+		that far) */
+		state->forward_movement *= input_abstraction_script_movement_get((short)controller_index,
+			_input_script_digital_forward_throttle);
+		state->strafe *= input_abstraction_script_movement_get((short)controller_index,
+			_input_script_digital_strafe_throttle);
+#endif
 	}
 	return;
 }
@@ -986,6 +1066,17 @@ void input_abstraction_update(
 					error(_error_silent, "unknown joystick preset");
 					break;
 			}
+#ifdef HALO_CUSTOM_EDITION
+			/* port: Halo PC's gamepad thresholds a map's scripts set (1, the
+			stick as it is, unless they do) */
+			if (controller_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
+			{
+				state->forward_movement = input_script_stick_movement(state->forward_movement,
+					input_script_movement[controller_index][_input_script_gamepad_forward_threshold]);
+				state->strafe = input_script_stick_movement(state->strafe,
+					input_script_movement[controller_index][_input_script_gamepad_strafe_threshold]);
+			}
+#endif
 			keyboard_controls_update(controller_index, state);
 			input_abstraction_globals.controller_available[controller_index] = TRUE;
 		}

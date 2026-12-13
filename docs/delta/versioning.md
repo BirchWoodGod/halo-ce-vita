@@ -88,7 +88,11 @@ and sends it the record of the older of that and
   machine name, which the host clears), or any machine when a build that
   may still join without the mark could say an older version with another
   record (a host that also advertises the old layout, or one announcing
-  past its own built-in number with a longer record). An OpenCE player
+  past its own built-in number with a longer record). Such an unmarked
+  machine is held for 1.5 seconds at most, not 4: a build from before the
+  mark says HELLO as soon as the host's acceptance reaches it and again
+  every 500 ms, so 1.5 seconds hears it even with a HELLO lost, and an
+  OpenCE player waits no longer than that. An OpenCE player
   joining a host of ours otherwise starts at once. To serve OpenCE players of an older number
   and a newer one at once, run two hosts, one announcing each: a local
   table (`network.legacy_table`, below) sets a server's number.
@@ -162,8 +166,7 @@ the floor: `DELTA_WIRE_CONSOLE_FLOOR` in `delta.h`, `chupa-32a` on
 2026-10-27, the oldest wire a console build in the wild plays (the original
 Xbox's, the Xbox 360's, the Wii U's and the Switch's). Every row of `DELTA_WIRE_COMPATIBILITY` from the
 floor on must reach back to it, and `DELTA_WIRE`'s row must reach every
-console wire in the wild; `tools/test_delta.py` (`test_console_floor`, in
-CI) fails otherwise. Raise the floor only when every console port has
+console wire in the wild; `DELTA_WIRE_COMPATIBILITY` is kept to it by hand. Raise the floor only when every console port has
 shipped a newer wire.
 
 That floor is for our own builds, the ones with a wire. A port of other
@@ -357,7 +360,7 @@ is the newest breaking one.
 | 42 | the record is 13,200 (the 64 trailing bytes); the join request's extra bytes are 236, with the host's version as a big-endian 16-bit word at 234 of them (`00 2A`); every distributed message header has 4 more bytes after its 8 (the checkpoint epoch; in a batch, the batch's and each message's); message 96 is the host's checkpoint boundary; unit state part bit 6 (scripted pose, 30 bytes, last); drop MCC-only messages 97 to 100 and 103 to 106 |
 | 43 | unit state part bit 7 (deck, 28 bytes, after the up); drop message 107 (riding); riders leave a vehicle on the ground whose up's height is below 0.200 |
 | 44 | the number alone: 43's layout and rules (the version word is `00 2C`) |
-| 45 | presumed additive: 44's layout, one past the newest known (`DELTA_LEGACY_PRESUMED`) |
+| 45 | 44's layout and rules (OpenCE 1.0.9). Its hosts set the advertisement's flag 0x08, which says they read bits 14 (UTF-8 chat) and 15 (enemy vehicle entry) of the join request's version word as features the client plays; a client that plays neither sends the host's number alone (`00 2D`), as to any host. Presumed additive (`DELTA_LEGACY_PRESUMED`) until a signed table's row names it |
 
 The epoch's rules (how a host counts it and what a client takes) are in
 "Layouts" (`epoch_kind`, below). A version past 45 has no built-in facts:
@@ -485,9 +488,8 @@ For a client that already plays 44 (Content Evolved, OpenCE's own), steps
 3, 5 and 6 are the whole change: the extra versions' records, join request
 lengths and header sizes.
 
-The game's own checks (`tools/test_delta_layouts.py`) hold `layouts.json`
-and the reference converter to the game's `network_rules.c`, so a change to
-the game's layout code shows up as a change to this page.
+`layouts.json` and the reference converter follow the game's
+`network_rules.c`, so a change to the game's layout code is a change to this page.
 
 ## The signed table
 
@@ -813,8 +815,9 @@ the newest version a Delta client's
 HELLO says it reads (the table's newest fact past 38), so that our hosts send
 it that version's record, the largest shield effects value a client takes,
 and which unknown kinds are expected (a kind neither the build nor the table
-knows is dropped too, and said in the log once a game, as the sign of a
-change the table has not caught up with). The table only adds: nothing in it
+knows is dropped too, and said in the log, once a game from a client and
+once a run from a host, as the sign of a change the table has not caught up
+with). The table only adds: nothing in it
 can make a build read past a buffer, shrink what it reads, or handle a kind
 it handles differently, and a layout the host doesn't actually have ends the
 join cleanly rather than playing on.
@@ -837,8 +840,8 @@ legacy layout or behavior**: a newer `DELTA_LEGACY_NEWEST`, a row added to
 (`chupa-32a`'s is 33: 0.8.0e and the Xbox build of 2026-10-21 said
 `chupa-32a` and play 32, its one co-op bit the host's, while 0.8.0f and 0.8.0g
 said it too and play to 38, so no row could widen `chupa-32a` past 33), and
-`tools/test_delta.py` fails when `DELTA_LEGACY_NEWEST` or the version table's
-newest row passes the current wire's entry, or a released entry changes. A
+`DELTA_LEGACY_NEWEST` and the version table's
+newest row never pass the current wire's entry, nor does a released entry change. A
 new wire gets a `DELTA_WIRE_COMPATIBILITY` row (usually the same oldest wire
 as the one before) so it keeps playing with the builds before it, and its own
 row in the table once its gate passes.
@@ -913,12 +916,16 @@ So a row can say what hosting it takes:
 
 - **The names** are `DELTA_HOST_PROTECTIONS` in `delta.h`, each with
   whether the build has it. A build marks a name as had when its hosts
-  and dedicated servers enforce it by default. 0.9.0 marks two:
+  and dedicated servers enforce it by default (`hit_line_of_sight` aside
+  until #2022, below). 0.9.0 marks two:
   `hit_report_checks` (the host checks each client's hit report: its own
   player, a weapon of theirs, the target where the host had it, within
   reach, no faster than the weapon fires; `network_damage.c`) and
-  `hit_line_of_sight` (the host refuses hits with no line of sight,
-  `network.hit_line_of_sight`, on by default). `address_machine_limit` and
+  `hit_line_of_sight` (the host checks hits for a line of sight). Until
+  the check's rewrite (#2022), `hit_line_of_sight` is checked and logged;
+  refused only when `network.hit_line_of_sight` enforces (off by default
+  from 0.9.3). The build still counts it as had, so a row that requires it
+  is hosted as before: a 0.9.3 host on `chupa-44b` announces 44, not 32. `address_machine_limit` and
   `map_votes` are named so a row can require them, and no build marks them
   as had yet. 0.9.0 can limit the machines from one address,
 but that is off by default on a
@@ -940,7 +947,7 @@ but that is off by default on a
   that also read `requires` follow. Wires from `chupa-42a` on can raise
   `announce` freely. `tools/delta_table.py` refuses a row that breaks this,
   a `requires` on a wire older than `chupa-41a`, and any name `delta.h`
-  doesn't list, so `tools/test_delta.py` fails on an unknown name.
+  doesn't list.
 - **Adding one**: `delta_table.py make --requires chupa-41a=hit_line_of_sight`
   (`delta-table.yml`'s `requires` input). A make only ever adds to the list.
   Taking a name away is a hand edit, and a person approving it.
@@ -1143,4 +1150,4 @@ next epoch for that ("Epochs", above).
   installed:...", "Game is full.", "Password needed." and the rest), used by
   Online Games, the PC Server Browser and the failed-join message. The site's
   list has the same ones (puma `web/site.js`, `JOIN_REASONS`), and
-  `tools/test_join_reasons.py` holds the list both follow.
+  the two lists must match.

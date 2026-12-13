@@ -16,7 +16,13 @@ finger down (host_gesture_insets).
 #include <stdlib.h>
 #include <string.h>
 
-#ifdef HALO_ANDROID
+/* (the phone's gyroscope is 64-bit Android's: Chupathingy32's host reads
+only the swipe, delta[0..1], in host_touch_look_read) */
+#if defined(HALO_ANDROID) && defined(HALO_PORT_GYRO_AIM)
+#include "gyro_aim.h"
+#endif
+
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 /* port/android/guest/runtime/guest_host.h */
 void host_gesture_insets(int *insets);
 void host_touch_read(int *state);
@@ -24,11 +30,18 @@ void host_touch_look_read(float *delta);
 void host_touch_rumble(unsigned int low, unsigned int high);
 void host_touch_scene(int scene);
 #endif
+#ifdef HALO_ANDROID
+/* (64-bit Android and iOS only: Chupathingy32's host has no overlay pause) */
+int host_touch_overlay_open(void);
+#endif
 
 /* the game's (port/linux/game/touch_game.c) */
 int touch_game_cinematic_skippable(void);
 int touch_game_cinematic_playing(void);
 int touch_game_playing(void);
+#ifdef HALO_ANDROID
+void touch_game_overlay_pause(int open);
+#endif
 
 /* a tap moves at most this far; a drag of this length is one wheel step */
 #define TOUCH_TAP_SLOP_DP 12.0f
@@ -86,7 +99,7 @@ static void menu_setup(void)
 and zones matter only at a down, so changing them between two fingers is safe */
 static void refresh_zones(int width, int height)
 {
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 	int insets[4];
 
 	host_gesture_insets(insets);
@@ -185,7 +198,7 @@ void touch_input_gamepad(XINPUT_GAMEPAD *pad)
 	}
 }
 
-#ifdef HALO_ANDROID
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 /* ---------- the on-screen touch controls
 
 The overlay (port/android/app/.../TouchControls.java) draws and reads its
@@ -258,6 +271,10 @@ void touch_input_controls(XINPUT_GAMEPAD *pad, int menus)
 		last_scene = scene;
 	}
 	host_touch_scene(scene);
+#ifdef HALO_ANDROID
+	/* (the overlay's Options or layout editor pauses the game) */
+	touch_game_overlay_pause(host_touch_overlay_open());
+#endif
 	sticks[0] = &pad->sThumbLX;
 	sticks[1] = &pad->sThumbLY;
 	sticks[2] = &pad->sThumbRX;
@@ -293,11 +310,38 @@ void touch_input_controls(XINPUT_GAMEPAD *pad, int menus)
 
 void touch_input_look(float scale, float *yaw, float *pitch)
 {
-	float delta[2];
+	float delta[4] = { 0 };
 
 	host_touch_look_read(delta);
 	*yaw -= delta[0] * scale;
 	*pitch -= delta[1] * scale;
+#ifdef HALO_ANDROID
+	if (delta[2] != 0.0f || delta[3] != 0.0f)
+	{
+		float gyro_yaw = delta[2], gyro_pitch = delta[3];
+
+#if defined(HALO_ANDROID) && defined(HALO_PORT_GYRO_AIM)
+		/* the phone's gyroscope turns the view by input.gyro_sensitivity_*
+		and input.gyro_invert_*, as a controller's does (xinput_sdl.c);
+		not by the touch controls' Look sensitivity, which is the swipe's */
+		static struct gyro_aim_settings settings;
+		static unsigned long read_at = (unsigned long)-1;
+
+		if (read_at != config_changes())
+		{
+			read_at = config_changes();
+			/* (aim and axis are the controllers': the overlay's switch turns
+			the phone's on, and its axis is its own) */
+			gyro_aim_settings_parse(&settings, NULL, NULL, config_real("input.gyro_sensitivity_horizontal"),
+				config_real("input.gyro_sensitivity_vertical"), config_boolean("input.gyro_invert_horizontal"),
+				config_boolean("input.gyro_invert_vertical"), GYRO_AIM_DEADZONE_DEFAULT);
+		}
+		gyro_aim_turn(&settings, delta[2], delta[3], &gyro_yaw, &gyro_pitch);
+#endif
+		*yaw += gyro_yaw;
+		*pitch += gyro_pitch;
+	}
+#endif
 }
 
 void touch_input_rumble(unsigned int left, unsigned int right)

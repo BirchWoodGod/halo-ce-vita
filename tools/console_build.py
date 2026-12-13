@@ -41,41 +41,31 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, Dict, Iterator, List, Tuple
 
+from .modules import manifest
+
 # the game's root, where this file's tools/ is
 GAME_ROOT = Path(__file__).resolve().parent.parent
 
-# the directories whose asserts a console's release-style build (configure.py
-# --console-no-debug-asserts) keeps: the data arrays, memory pools, caches and
-# packet codecs, and the memory and string functions (cseries.h's
-# HALO_CONSOLE_KEEP_ASSERTS)
-KEEP_ASSERTS_DIRECTORIES = ("source/memory/", "source/cseries/")
-# the game's sources a console builds only with its developer tools
-# (--console-debug-tools): libtiff, whose only caller is the screenshots'
-# export (tiff_file.c)
-DEBUG_TOOLS_DIRECTORIES = ("source/bitmaps/libtiff/",)
-# the game's busiest units, where a console's release-style build reads tag
-# blocks, tags, datums and objects inline (HALO_CONSOLE_HOT_UNIT:
-# halo_port_features.h's HALO_CONSOLE_INLINE_ACCESSORS). Counted on a 4-player
-# Beaver Creek game, they make most of the accessors' calls a tick; inline in
-# every unit the original Xbox's code would be about 380 KB larger, in these
-# 51 KB (warthog-xbox #109)
-INLINE_ACCESSOR_SOURCES = (
-    "source/bitmaps/bitmap_group.c",
-    "source/cache/xbox_texture_cache.c",
-    "source/memory/lruv_cache.c",
-    "source/models/models.c",
-    "source/objects/object_lights.c",
-    "source/objects/object_types.c",
-    "source/objects/objects.c",
-    "source/physics/bsp3d.c",
-    "source/physics/collision_bsp.c",
-    "source/rasterizer/xbox/rasterizer_xbox.c",
-    "source/render/render_objects.c",
-    "source/structures/cluster_partitions.c",
-    "source/structures/structure_render.c",
-    "source/structures/structure_visibility.c",
-    "source/structures/structures.c",
-)
+# what a console does differently for some of the game's sources, as the
+# module manifest's tags have it (tools/modules.txt):
+# - console-keep-asserts: the units whose asserts a console's release-style
+#   build (configure.py --console-no-debug-asserts) keeps: the data arrays,
+#   memory pools, caches and packet codecs, and the memory and string
+#   functions (source/memory, source/cseries: cseries.h's
+#   HALO_CONSOLE_KEEP_ASSERTS)
+# - console-debug-tools: the units a console builds only with its developer
+#   tools (--console-debug-tools): libtiff, whose only caller is the
+#   screenshots' export (tiff_file.c)
+# - console-hot-unit: the game's busiest units, where a console's
+#   release-style build reads tag blocks, tags, datums and objects inline
+#   (HALO_CONSOLE_HOT_UNIT: halo_port_features.h's
+#   HALO_CONSOLE_INLINE_ACCESSORS). Counted on a 4-player Beaver Creek game,
+#   they make most of the accessors' calls a tick; inline in every unit the
+#   original Xbox's code would be about 380 KB larger, in these 51 KB
+#   (warthog-xbox #109). The campaign adds the AI's path finding (path.c)
+#   and the objects' damage update (damage.c), next on b30's Pelican ride
+#   in (warthog-360 #67)
+INLINE_ACCESSOR_SOURCES = tuple(path.as_posix() for path in manifest().tagged("console-hot-unit"))
 
 
 def relative(path: Path) -> Path:
@@ -125,16 +115,16 @@ class ConsolePort:
         with open(GAME_ROOT / "port" / "linux" / "port.json", "r", encoding="utf-8") as f:
             return json.load(f)
 
+    def manifest(self):
+        """the module manifest (tools/modules.txt), its paths under the
+        game's directory: a port asks it for the game's units by set, tag or
+        name (units, tagged, find), wherever they are"""
+        return manifest(self.game)
+
     def game_sources(self, config: Dict[str, Any]) -> List[Path]:
-        """the game's C sources (port.json "game", as tools/linux_build.py's
-        game_sources), under the game's directory"""
-        game = config["game"]
-        excluded = set(game.get("exclude", []))
-        root = GAME_ROOT / game["root"]
-        return sorted(
-            self.game / source.relative_to(GAME_ROOT) for source in root.rglob("*.c")
-            if source.relative_to(GAME_ROOT).as_posix() not in excluded
-        )
+        """the game's C sources (the manifest's game set, as
+        tools/linux_build.py's game_sources), under the game's directory"""
+        return self.manifest().units("game")
 
     def game_defines_and_includes(self, config: Dict[str, Any], quote=lambda text: str(text)) -> str:
         """the game sources' defines and include directories (port.json
@@ -151,12 +141,12 @@ class ConsolePort:
         checks a release-style build keeps (HALO_CONSOLE_KEEP_ASSERTS), and the
         busiest units' inline accessors (HALO_CONSOLE_HOT_UNIT)"""
         debug_tools = getattr(sln, "console_debug_tools", False)
+        modules = self.manifest()
         for source in self.game_sources(config):
-            name = self.game_relative(source)
-            if not debug_tools and name.startswith(DEBUG_TOOLS_DIRECTORIES):
+            if not debug_tools and modules.has(source, "console-debug-tools"):
                 continue
-            flags = ["-DHALO_CONSOLE_KEEP_ASSERTS"] if name.startswith(KEEP_ASSERTS_DIRECTORIES) else []
-            if name in INLINE_ACCESSOR_SOURCES:
+            flags = ["-DHALO_CONSOLE_KEEP_ASSERTS"] if modules.has(source, "console-keep-asserts") else []
+            if modules.has(source, "console-hot-unit"):
                 flags.append("-DHALO_CONSOLE_HOT_UNIT")
             yield source, flags
 
@@ -199,8 +189,9 @@ def console_https_sources() -> List[Path]:
     """the client's and Mbed TLS's sources, relative to the game's root (the
     library's every unit: the configuration leaves out what it does not
     need, and those units compile to nothing)"""
-    own = [CONSOLE_HTTPS_DIR / name for name in ("console_https.c", "console_https_trust.c", "console_https_roots.c",
-                                                 "console_pins.c")]
+    modules = manifest()
+    own = [modules.find(name, "console-https") for name in ("console_https.c", "console_https_trust.c",
+                                                            "console_https_roots.c", "console_pins.c")]
     library = sorted(MBEDTLS_DIR / "library" / path.name for path in (GAME_ROOT / MBEDTLS_DIR / "library").glob("*.c"))
     return own + library
 

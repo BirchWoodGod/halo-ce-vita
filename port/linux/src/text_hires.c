@@ -819,6 +819,21 @@ static void fields_drain(void)
 	pthread_mutex_unlock(&work.lock);
 }
 
+/* debug.fixed_step (the draw hash's repeatable runs, tools/draw_hash.py):
+every field made as its glyph is first drawn, none ahead on the worker nor
+left to it past the frame's budget, so that each lands at the same place in
+the atlas, and is drawn as a field from the same frame, in every run. The
+worker and the budget go by the clock: on a busy machine two runs of one
+build drew a10's first ticks' text with other texture coordinates */
+static int fields_in_draw_order(void)
+{
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	return platform_fixed_step();
+#else
+	return 0;
+#endif
+}
+
 /* a font's common glyphs (ASCII and Latin-1) queued for the worker, as
 the font is loaded, so that the text's first draw finds them made */
 static void fields_prewarm(long font)
@@ -827,7 +842,7 @@ static void fields_prewarm(long font)
 	float scale = stbtt_ScaleForMappingEmToPixels(info, (float)FIELD_EM);
 	unsigned long code;
 
-	if (!fields_wanted())
+	if (!fields_wanted() || fields_in_draw_order())
 		return;
 	pthread_mutex_lock(&work.lock);
 	for (code = 33; code < 256; code++)
@@ -884,7 +899,7 @@ static struct field *glyph_field(long font, int index)
 	if (queued)
 		return NULL;
 	scale = stbtt_ScaleForMappingEmToPixels(info, (float)FIELD_EM);
-	if (fields_budget())
+	if (fields_in_draw_order() || fields_budget())
 	{
 		struct timespec from;
 		unsigned char *rgba = NULL;
@@ -1091,6 +1106,20 @@ long text_hires_font(char const *tag_name, float cap_height, short const *letter
 	fonts[font].letters_width = letters_width;
 	font_load(font);
 	return fonts[font].scale > 0.0f ? font : -1;
+}
+
+int text_hires_font_measures(long font, float *scale, float *width, int *large)
+{
+	const struct text_hires_embedded *embedded;
+
+	player_fonts_check();
+	if (font < 0 || font >= font_count || fonts[font].scale <= 0.0f)
+		return 0;
+	embedded = embedded_font(fonts[font].tag);
+	*scale = fonts[font].scale;
+	*width = fonts[font].width;
+	*large = embedded && embedded->role && !strcmp(embedded->role, "large");
+	return 1;
 }
 
 int text_hires_covers(long font, unsigned long code)

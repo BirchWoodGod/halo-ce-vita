@@ -68,7 +68,7 @@ treats an Xbox address as a pointer, or the reverse, does not compile.
 - Apple silicon has 16 KB pages; page protection works in host pages
   (`xbox_memory.c`, `memory_watch.c`).
 - The first start's disc extraction copies the disc's `bink/` folder (the
-  `.bik` movies) beside `maps/`, only the files that are missing. The game
+  `.bik` movies) beside `assets_halo`, only the files that are missing. The game
   reads `d:\bink\<name>.bik` there, and falls back to `assets/bink/`.
 - Bink video (the intro, attract and credits movies) is decoded with FFmpeg
   behind the Bink calls the game makes (`port/linux/src/bink_ffmpeg.c`, the

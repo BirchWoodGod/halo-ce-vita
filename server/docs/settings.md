@@ -31,6 +31,7 @@ the file.
 | `HALO_DEDICATED_ALLOW_FOLLOW_CAMERA` | `false` | `true`: Chupathingy players may watch a living player's view while they wait to respawn (their `display.follow_camera`). `false` plays as the Xbox did: the death camera alone (`allow_follow_camera`). |
 | `HALO_DEDICATED_LATE_JOIN_HOLD` | `false` | `true`: a player who joins a game in progress watches through the follow camera until the next game starts (everyone, OpenCE players too). `false` spawns them at once, as Halo does (`late_join_hold`). |
 | `HALO_DEDICATED_AIR_TURN_AIM` | `false` | `true`: a shot fired while turned around in mid-air goes where the player aims (the "180 glitch" fixed) for Chupathingy players, who are told over Delta Peer. OpenCE, Custom Edition, console and older Chupathingy players fire as on the Xbox (Chupathingy players' games draw their turned shots as fixed; hits follow each shooter's own game). It also lifts aim holding on the ground. `false` plays as the Xbox did (`air_turn_aim`). |
+| `HALO_DEDICATED_OPENSAUCE_MAPS` | `false` | `true`: the server hosts OpenSauce multiplayer maps from `maps_os` that ask for OpenSauce's memory upgrades (the x64 server only). A game on one is played by Chupathingy players whose copy of the map is the server's: anyone else is dropped with one line, "This map needs Chupathingy", and a Chupathingy player with another copy is told "You need <map> (this exact version)". Other maps play as before (`opensauce_maps`). |
 | `HALO_DEDICATED_BAN_SHARE` | `false` | `true`: while linked, your bans that name a Delta account or device go to your shared ban list on the site (`ban_share`). Never an address. |
 | `HALO_DEDICATED_WELCOME` | (none) | A welcome: a server message each Chupathingy player gets in their chat as they join, up to 127 printable ASCII characters (`sv_welcome` sets it). OpenCE players get it as the host's notice in their chat, while they may chat. |
 | `HALO_DEDICATED_OPENCE_WELCOME` | `false` | `true`: each OpenCE player (no Delta) gets one line in their chat, a few seconds after they first spawn, once each time they join: that this is a Chupathingy server (`opence_welcome`). It goes as the host's notice, which OpenCE's client shows in its chat even where its own chat is off. Chupathingy players never see it. |
@@ -53,18 +54,20 @@ the file.
 | `HALO_DEDICATED_CONTROL` | `127.0.0.1:8080` (`off` in our Docker image) | The [control API](admin.md#the-control-api)'s address, or `off` for none: a port (`8080`, on 127.0.0.1 only) or an address and port (`127.0.0.1:8080`, `[::1]:8080`, `0.0.0.0:8443`). Its token is made and printed the first time, and the first owner's setup link. The [control panel](moderation.md#the-control-panel) is on the same address: plain HTTP on the loopback address, HTTPS beyond it. |
 | `HALO_DEDICATED_CONTROL_TLS` | `auto` | `auto`: HTTPS beyond the loopback address; `on`: always; `off`: never (refused on a public address). [moderation.md](moderation.md#remote-access-safely) |
 | `HALO_DEDICATED_CONTROL_TRUSTED_PROXY` | (none) | The reverse proxies in front of the control panel (their addresses, comma separated: `127.0.0.1`): their `X-Forwarded-For` names the client, so the login limits count each client and not the proxy. [admin.md](admin.md#reaching-it-safely) |
+| `HALO_DEDICATED_CONTROL_TOTP_KEY_FILE` | `control_totp.key` in the data folder | The file with the key the control panel's second factors are sealed with in `control_accounts.txt` (made there, readable by the server's user only, if there is none). Point it outside the data folder to keep it out of the data folder's backups. Set this way, the key is never made: make it yourself (64 hex digits, `openssl rand -hex 32`), and if it can't be read, the server says so and refuses account changes until it's back. [moderation.md](moderation.md) |
 | `HALO_DEDICATED_CONTROL_HOSTS` | (none: any) | The names the control panel answers to (comma separated: `admin.example.org`; with a port, only that port), besides the machine's own (`localhost`, `127.0.0.1`, `[::1]`, an SSH tunnel's). A request for any other name, or with an `X-Forwarded-Host` not listed, is refused (421): another site's page whose name was pointed at this machine (DNS rebinding) reaches nothing. [admin.md](admin.md#reaching-it-safely) |
 | `HALO_DEDICATED_CONTROL_CERT`, `HALO_DEDICATED_CONTROL_KEY` | (the server's own) | Your own certificate and key for the control panel's HTTPS (PEM, as certbot writes them; a path in the data folder or absolute). A renewal is taken within a minute. |
 | `HALO_DEDICATED_LINK` | `true` | `false` turns the [link to the Chupathingy site](moderation.md#the-link-to-the-chupathingy-site-optional) off for good. Until `sv_link`, it does nothing either way. |
 | `HALO_DEDICATED_LINK_URL` | `HALO_NET_BROWSER` if set, else `https://stats.chupathingy.org` | The site the server links to (HTTPS). |
+| `HALO_DEDICATED_MATCHMAKING` | (none) | A proposal, for testing: the playlists of the site's matchmaking this server plays (`team_slayer,ffa`). The server is then on no list and plays only the site's matches, letting in only players with a ticket for the match. Needs the server linked (`sv_link`) to a site that runs matchmaking. [docs/delta/control.md](../../docs/delta/control.md#matchmaking) |
 | `HALO_DEDICATED_LINK_ROLE` | `admin` | The most a role from the site may be on this server: `admin` or `moderator`. |
-| `HALO_DEDICATED_LINK_ROLE_HOURS` | `24` | How long the site's roles hold without the site answering (1 to 720 hours), kept in `delta_roles.cache` across restarts ([moderation.md](moderation.md#who-can-moderate)). |
+| `HALO_DEDICATED_LINK_ROLE_HOURS` | `24` | How long the site's roles hold without the site answering (1 to 72 hours; more is taken as 72), kept in `delta_roles.cache` across restarts ([moderation.md](moderation.md#who-can-moderate)). |
 
 The settings file's keys (`sv_settings` lists them, with where each value
 comes from): `name`, `maximum_players`, `minimum_players`, `idle_limit`,
 `public` (from the next start), `name_filter`, `chat`, `chat_filter`,
 `welcome`, `postgame_seconds`, `skip_lobby`, `chat_cooldown`, `team_change`
-(0 off, 1 balanced, 2 allow), `team_change_margin`, `playlist_shuffle`, `chat_legacy`, `gamespy_listing`, `gamespy_port`, `ce_joins`, `allow_player_names`, `allow_follow_camera`, `max_machines_per_address`, `betrayal_kick`, `afk_kick_minutes`, `keep_parties_together`, `late_join_hold`, `ban_share`, `voice`, `voice_team`, `voice_proximity`, `voice_everyone`, `voice_party`, `voice_lobby`, `voice_range`, `voice_kbps`, `opence_welcome`, `opence_welcome_text`, `air_turn_aim`, and the playlist
+(0 off, 1 balanced, 2 allow), `team_change_margin`, `playlist_shuffle`, `chat_legacy`, `gamespy_listing`, `gamespy_port`, `ce_joins`, `allow_player_names`, `allow_follow_camera`, `max_machines_per_address`, `betrayal_kick`, `afk_kick_minutes`, `keep_parties_together`, `late_join_hold`, `ban_share`, `voice`, `voice_team`, `voice_proximity`, `voice_everyone`, `voice_party`, `voice_lobby`, `voice_range`, `voice_kbps`, `opence_welcome`, `opence_welcome_text`, `air_turn_aim`, `opensauce_maps`, and the playlist
 `sv_playlist_use` chose. `sv_set welcome Hello and welcome` takes
 the rest of the line as the value (quotes optional).
 
@@ -194,7 +197,8 @@ What works:
   has them.
 - Shield and health on their HUD, deaths and the respawn countdown.
 - The scoreboard: kills, assists, betrayals, deaths, suicides and each game
-  type's scores, each team's in a team game.
+  type's scores, each team's in a team game, and every player's ping (a
+  Custom Edition player's is their connection's round trip).
 - Slayer, Capture the Flag, Oddball, King of the Hill and Race, free for
   all or in teams, with the game type's own settings (score, respawn, radar
   and the rest), and its HUD messages and announcer sounds (a flag taken
@@ -204,7 +208,8 @@ What works:
   Custom Edition client's game holds). Each of them is a machine of its own
   in the game, so the other players see them as any other player.
 - Weapon and grenade switching and zoom.
-- Weapons and equipment on the ground, picking them up and dropping them.
+- Weapons and equipment on the ground, picking them up and dropping them,
+  and their coming back on their spawns: an item no one took stays put.
 - Vehicles: getting in and out of seats, and driving.
 - A welcome line in their chat a minute into their first game (`ce_welcome`), and `sv_say`.
 - The end of a game and the next one: the scores come up on their screen,
@@ -212,6 +217,11 @@ What works:
   client reconnects, as it does on Custom Edition's own servers) and keep
   their place. They are let go when the next map is not a Custom Edition
   map, or when they don't come back within 45 seconds.
+- A join between games (the scores showing, the next map loading) is
+  answered as Custom Edition's own server answers it: their game shows
+  "Waiting for new game..." and the connection closes a few seconds later,
+  so they join again once the next game plays. On an empty server, their
+  player goes into the lobby and a game starts after a short countdown.
 - `sv_kick` and `sv_ban` (a ban is by their address). The bans, the limit
   on players from one address (`max_machines_per_address`) and the
   betrayal and AFK limits apply to them too: warnings go in their chat. The
@@ -224,11 +234,6 @@ Not yet:
 - Oddball, King of the Hill and Race are not yet played with a real Custom
   Edition client on our server (their messages are checked against
   captures of Custom Edition's own server).
-- Every player's ping shows as 0 on their scoreboard.
-- A join between games waits up to 12 seconds for the next one. On an
-  empty server, their player goes into the lobby and a game starts after a
-  short countdown.
-- Weapons and equipment coming back (respawning) on the ground.
 - Checked live only in part: a Chupathingy player in a vehicle as Custom
   Edition players see it, and swapping weapons.
 
@@ -271,7 +276,7 @@ settings is left as it is and still works.
 | `HALO_NET_BROADCAST` | (the local network's) | Comma-separated addresses system link announces games to, instead of the local network's broadcast. |
 | `HALO_NET_PROTOCOL` | `auto` | Delta Peer ([docs/delta/peer.md](../../docs/delta/peer.md)), Chupathingy's messages beside OpenCE's protocol, on UDP port 5160 beside the game's 5150: `auto` speaks it with the machines that do (the rest play plain OpenCE); `opence` turns it off; `delta` is `auto` for now. |
 | `HALO_NET_HOST_PLATFORM_LIMITS` | `true` | Keep the game to the players its Delta machines' platforms take (an original Xbox joins up to 32, unless its player opted out); `false` ignores them, for testing. |
-| `HALO_NET_HIT_LINE_OF_SIGHT` | `true` | Refuse a client's reported hit through a wall: the shot needs a clear line to its target from where the server had the shooter (their view, head or vehicle seat's gun), or, for an explosion, from where it went off. Glass, what the projectile passes through, and homing or arcing projectiles are allowed for; melee and vehicle hits are not checked. `false` turns it off if good hits are refused (`network.hit_line_of_sight`). Players need nothing new. |
+| `HALO_NET_HIT_LINE_OF_SIGHT` | `false` | Hits through walls are checked and logged; refused only when this is `true`. `true`: refuse a client's reported hit through a wall: the shot needs a clear line to its target from where the server had the shooter (their view, head or vehicle seat's gun), or, for an explosion, from where it went off. Glass, what the projectile passes through, and homing or arcing projectiles are allowed for; melee and vehicle hits are not checked. `false` (the default for now, as the check refused some good hits): those hits count, and the server logs one line for each (shooter and target slot, shot or explosion, distance; at most 5 each 30 seconds, the rest counted in the 30-second summary) (`network.hit_line_of_sight`). Players need nothing new. |
 | `HALO_NET_MAP_SHARE` | `false` | `true`: a player who joins without the server's Custom Edition map, and asks for it, gets it from the server: only the map it is on now, only the map file, only to machines in the game, over TCP port 5153 (open it as you open the game's port). A machine downloading is not dropped for having no player. Off by default; our [C] servers turn it on after the map bot's first invite test. `network.map_share`. Refer to "Map sharing" in [port/linux/README.md](../../port/linux/README.md#map-sharing). |
 | `HALO_NET_MAP_SHARE_UPLOAD` | `1024` | The most map sharing sends, in KB a second, for everyone downloading at once (16 to 20480). `network.map_share_upload`. |
 | `HALO_NET_LATE_JOIN_WAIT` | `5` | How many seconds a machine that joins a game in progress waits after its first player is in, so the players on its other controllers can join too (split screen), 0 to 30. It starts sooner when the machine has four players; 0 starts it at once. |

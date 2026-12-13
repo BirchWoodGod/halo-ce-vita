@@ -113,6 +113,7 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include "bink/bink_playback.h"
 #include "../src/about.h"
 #include "../src/browser.h"
+#include "halo_map_families.h"
 #include "../src/delta_peer.h"
 #include "../src/clan_emblem.h"
 #include "../src/delta_profile.h"
@@ -159,10 +160,13 @@ int config_write(char const *name, char const *value);
 int config_write_boolean(char const *name, int value);
 double config_real(char const *name);
 void platform_log(char const *format, ...);
+#ifdef SETTINGS_ALL_IN_GUIDE
+/* port_config.c's: the table's settings in order (NULL past the last) */
+char const *config_setting_name(int index);
+#endif
 /* delta_peer_game.c's */
 int delta_peer_game_on_delta(void);
 int delta_peer_player_platform(int player_index);
-int delta_peer_player_profile(int player_index, unsigned char *player_id);
 /* discord_game.c's */
 boolean discord_game_get(struct discord_activity_game *game);
 /* virtual_keyboard.c's */
@@ -172,6 +176,7 @@ link joined */
 int p2p_hosting_invite(char *text, int size);
 int p2p_joined_invite(char *text, int size);
 int p2p_join_invite(char const *text);
+int p2p_join_failure(void);
 /* menu_tags.c's: the pause menu's DELTA text (NONE: none in this map) */
 long pc_menu_pause_guide_label(void);
 /* ui_widget.c's: the game paused as a menu pauses it */
@@ -492,6 +497,8 @@ enum
 	_party_item_invite,
 	_party_item_voice,
 	_party_item_action,
+	/* FIND GAME's pick: a playlist (its index in the site's list) */
+	_party_item_playlist,
 };
 
 enum
@@ -508,7 +515,11 @@ enum
 	/* the leader's on a member */
 	_party_action_make_leader,
 	_party_action_kick,
-	MAXIMUM_PARTY_ITEMS = SOCIAL_PARTY_LARGEST + SOCIAL_MAXIMUM_PARTY_INVITES + 8
+	/* matchmaking: FIND GAME (SEARCH AGAIN after a game), and the leader's
+	CANCEL while searching */
+	_party_action_find_game,
+	_party_action_match_cancel,
+	MAXIMUM_PARTY_ITEMS = SOCIAL_PARTY_LARGEST + SOCIAL_MAXIMUM_PARTY_INVITES + SOCIAL_MATCH_PLAYLISTS + 8
 };
 
 struct party_item
@@ -694,6 +705,31 @@ static struct
 	long long follow_seen;
 	char follow_party[SOCIAL_PARTY_CODE_SIZE];
 
+	/* matchmaking (FIND GAME on PARTY): the site's playlists and this copy's
+	search (browser_match_get) and its serial, whether the site has it, when
+	the search's seconds were last heard; the pick open; an action out; the
+	game found being joined (its match ID, since when, reached), the last
+	match acted on (never joined twice), a game played (SEARCH AGAIN), and
+	the test hook's search and dodge done */
+	struct social_match match;
+	int match_serial;
+	boolean match_known;
+	unsigned long match_heard;
+	boolean match_pick;
+	boolean match_acting;
+	int match_result_seen;
+	char match_joining[SOCIAL_MATCH_ID_SIZE];
+	/* the ticket last given to Delta Peer (hex, as the site said it) */
+	char match_ticket[SOCIAL_MATCH_TICKET_SIZE];
+	unsigned long match_join_time;
+	boolean match_joined;
+	char match_done[SOCIAL_MATCH_ID_SIZE];
+	boolean match_played;
+	boolean match_test_searched;
+	char match_test_dodged[SOCIAL_MATCH_ID_SIZE];
+	/* the map sets this copy has ("xbox,ce": match_has_refresh) */
+	char match_has[SOCIAL_MATCH_HAS_SIZE];
+
 	/* CLAN: the profile's state (browser_profile_get) and serial, when it
 	was last looked at, its items and the chosen one (by what it is), and
 	an action out (browser_profile_clan*) */
@@ -736,6 +772,9 @@ static struct social_state friends_fresh;
 
 static boolean party_act(char const *action, char const *value);
 static void party_update(void);
+static void match_update(void);
+static void match_open_pick(void);
+static short party_items(struct party_item *items);
 static void party_where(void);
 static boolean party_has_leader(void);
 static void party_link_offer(void);
@@ -1185,10 +1224,81 @@ static short shared_settings_count(void)
 	return count;
 }
 
-/* the settings' rows: the shared ones, then voice's */
+#ifdef SETTINGS_ALL_IN_GUIDE
+/* ALL's rows (settings_rows.h's settings_all_*: the settings no other page
+has, the setup screen's list where there is no setup screen), by section in
+the table's order, as listed now; read again as SETTINGS opens and after a
+change (a row it shows only with another on: HDR's) */
+enum
+{
+	MAXIMUM_ALL_ROWS = 320,
+	MAXIMUM_ALL_SECTIONS = 24,
+	ALL_SECTION_SIZE = 24,
+};
+
+static struct
+{
+	short count;
+	char const *keys[MAXIMUM_ALL_ROWS];
+	/* the section a row starts, NULL for one in its row before's */
+	char const *captions[MAXIMUM_ALL_ROWS];
+	char sections[MAXIMUM_ALL_SECTIONS][ALL_SECTION_SIZE];
+} all_rows;
+
+static void all_rows_read(void)
+{
+	char const *name;
+	short sections = 0;
+	int index;
+	size_t last = 0;
+
+	all_rows.count = 0;
+	for (index = 0; (name = config_setting_name(index)) != NULL && all_rows.count < MAXIMUM_ALL_ROWS; index++)
+	{
+		char const *dot = strchr(name, '.');
+		size_t length = dot ? (size_t)(dot - name) : strlen(name);
+
+		if (!settings_all_listed(name))
+			continue;
+		all_rows.captions[all_rows.count] = NULL;
+		if (!all_rows.count || length != last || strncmp(all_rows.keys[all_rows.count - 1], name, length))
+		{
+			if (sections < MAXIMUM_ALL_SECTIONS)
+			{
+				char section[ALL_SECTION_SIZE];
+
+				snprintf(section, sizeof(section), "%.*s", (int)length, name);
+				settings_all_section_name(section, all_rows.sections[sections], ALL_SECTION_SIZE);
+				all_rows.captions[all_rows.count] = all_rows.sections[sections++];
+			}
+			last = length;
+		}
+		all_rows.keys[all_rows.count++] = name;
+	}
+}
+#endif
+
+/* the settings' rows: the shared ones, then voice's, then ALL's */
 static short settings_count(void)
 {
+#ifdef SETTINGS_ALL_IN_GUIDE
+	return (short)(shared_settings_count() + NUMBER_OF_VOICE_SETTINGS + all_rows.count);
+#else
 	return (short)(shared_settings_count() + NUMBER_OF_VOICE_SETTINGS);
+#endif
+}
+
+/* a SETTINGS row's place in ALL's; NONE for one that isn't ALL's */
+static short all_setting_of(short row)
+{
+#ifdef SETTINGS_ALL_IN_GUIDE
+	short all = (short)(row - shared_settings_count() - NUMBER_OF_VOICE_SETTINGS);
+
+	return all >= 0 && all < all_rows.count ? all : NONE;
+#else
+	(void)row;
+	return NONE;
+#endif
 }
 
 #ifdef HALO_PORT_VOICE_AUDIO
@@ -1271,7 +1381,23 @@ static void voice_setting_change(short setting, short direction)
 
 static void setting_change(short setting, short direction)
 {
-	struct settings_row const *row = settings_row_at(SETTINGS_GROUP_GUIDE, setting);
+	struct settings_row const *row = setting < shared_settings_count() ? settings_row_at(SETTINGS_GROUP_GUIDE, setting) :
+		NULL;
+
+#ifdef SETTINGS_ALL_IN_GUIDE
+	if (all_setting_of(setting) != NONE)
+	{
+		char const *key = all_rows.keys[all_setting_of(setting)];
+		struct settings_row const *shared = settings_row_for_key(key);
+
+		settings_all_change(key, direction < 0 ? -1 : 1);
+		/* (what shows with it: HDR's rows) */
+		all_rows_read();
+		if (shared && settings_row_restart_in_game(shared))
+			message_set("Takes effect next time Chupathingy starts");
+		return;
+	}
+#endif
 
 #ifdef HALO_PORT_VOICE_AUDIO
 	if (voice_setting_of(setting) != NONE)
@@ -1421,7 +1547,12 @@ rows in blocks under a caption */
 
 enum
 {
+	/* (ALL's: its rows and their sections' captions) */
+#ifdef SETTINGS_ALL_IN_GUIDE
+	MAXIMUM_SETTINGS_LINES = 360,
+#else
 	MAXIMUM_SETTINGS_LINES = 72,
+#endif
 	SETTINGS_CAPTION_HEIGHT = 18,
 	SETTINGS_PAGE_TABS_HEIGHT = 20,
 	SETTINGS_INFO_HEIGHT = 22,
@@ -1475,6 +1606,10 @@ static char const *settings_row_name(short row, char *text, int size)
 	if (voice_setting_of(row) != NONE)
 		return voice_setting_keys[voice_setting_of(row)];
 #endif
+#ifdef SETTINGS_ALL_IN_GUIDE
+	if (all_setting_of(row) != NONE)
+		return all_rows.keys[all_setting_of(row)];
+#endif
 	if (row == about_row())
 		return "@about";
 	if (is_setup_row(row))
@@ -1524,6 +1659,26 @@ static short settings_lines(short page, struct settings_line *lines)
 	char const *caption = NULL;
 	short count = 0;
 
+#ifdef SETTINGS_ALL_IN_GUIDE
+	if (page == SETTINGS_PAGE_ALL)
+	{
+		short all, first = (short)(shared_settings_count() + NUMBER_OF_VOICE_SETTINGS);
+
+		for (all = 0; all < all_rows.count && count < MAXIMUM_SETTINGS_LINES - 1; all++)
+		{
+			if (all_rows.captions[all])
+			{
+				lines[count].kind = GUIDE_LINE_CAPTION;
+				lines[count].row = NONE;
+				lines[count++].caption = all_rows.captions[all];
+			}
+			lines[count].kind = GUIDE_LINE_ACTION;
+			lines[count].row = (short)(first + all);
+			lines[count++].caption = NULL;
+		}
+		return count;
+	}
+#endif
 	for (entry = settings_page_lines(page); *entry && count < MAXIMUM_SETTINGS_LINES - 1; entry++)
 	{
 		short row;
@@ -1554,7 +1709,7 @@ static short settings_lines(short page, struct settings_line *lines)
 
 		for (row = 0; row < rows && count < MAXIMUM_SETTINGS_LINES; row++)
 		{
-			if (settings_key_listed(settings_row_name(row, text, sizeof(text))))
+			if (all_setting_of(row) != NONE || settings_key_listed(settings_row_name(row, text, sizeof(text))))
 				continue;
 			lines[count].kind = GUIDE_LINE_ACTION;
 			lines[count].row = row;
@@ -1572,6 +1727,10 @@ static short settings_row_page(short row)
 	short page;
 	char const *const *line;
 
+#ifdef SETTINGS_ALL_IN_GUIDE
+	if (all_setting_of(row) != NONE)
+		return SETTINGS_PAGE_ALL;
+#endif
 	for (page = 0; page < NUMBER_OF_SETTINGS_PAGES; page++)
 	{
 		for (line = settings_page_lines(page); *line; line++)
@@ -2323,6 +2482,7 @@ static void friends_update(void)
 		party_link_offer();
 	}
 	party_update();
+	match_update();
 	if (debug_sample())
 	{
 		guide.friends_status = BROWSER_SOCIAL_LOADED;
@@ -2718,11 +2878,496 @@ static void party_invite_answer(struct browser_social_result const *result)
 	message_ok_set(line);
 }
 
+/* ---------- matchmaking (FIND GAME on PARTY: browser.c's /v1/match)
+
+FIND GAME shows when the site answers /v1/match: alone, or as the party's
+leader. It opens the pick, the playlists with the players searching each;
+A on one searches. While searching, PARTY shows SEARCHING, the playlist, the
+time and the players searching (Looking for a server once a game is made
+but no server is free), and the leader's CANCEL (B too). GAME FOUND joins on
+its own: the ticket goes to Delta Peer (delta_peer_game_set_match_ticket),
+the game's link is joined, and the site is told joined, or failed when it
+isn't reached in SOCIAL_MATCH_JOIN_TIME. Back from the game, SEARCH AGAIN.
+A playlist that needs maps this copy hasn't got (social_match_playable)
+shows Missing maps, greyed, as one the party is too big for.
+
+HALO_MATCH_PREVIEW (none, pick, searching, looking, found, no_game) shows
+sample data instead of the site's, for screenshots; HALO_TEST_MATCHMAKING
+(<playlist>[,dodge]) searches that playlist once the menus are up, and with
+dodge cancels as soon as a game is found. */
+
+enum
+{
+	_match_preview_off,
+	_match_preview_none,
+	_match_preview_pick,
+	_match_preview_searching,
+	_match_preview_looking,
+	_match_preview_found,
+	_match_preview_no_game,
+};
+
+static short match_preview(void)
+{
+	static short preview = -1;
+
+	if (preview < 0)
+	{
+		char const *text = getenv("HALO_MATCH_PREVIEW");
+
+		preview = _match_preview_off;
+		if (text && !strcmp(text, "none"))
+			preview = _match_preview_none;
+		else if (text && !strcmp(text, "pick"))
+			preview = _match_preview_pick;
+		else if (text && !strcmp(text, "searching"))
+			preview = _match_preview_searching;
+		else if (text && !strcmp(text, "looking"))
+			preview = _match_preview_looking;
+		else if (text && !strcmp(text, "found"))
+			preview = _match_preview_found;
+		else if (text && !strcmp(text, "no_game"))
+			preview = _match_preview_no_game;
+	}
+	return preview;
+}
+
+static void match_sample(struct social_match *match, short preview)
+{
+	static char const *const ids[] = { "team_slayer", "ffa", "big_team" };
+	static char const *const names[] = { "Team Slayer", "Free for All", "Custom Edition Big Team" };
+	short index;
+
+	csmemset(match, 0, sizeof(*match));
+	match->playlist_count = 3;
+	for (index = 0; index < 3; index++)
+	{
+		social_copy_text(match->playlists[index].id, sizeof(match->playlists[index].id), ids[index]);
+		social_copy_text(match->playlists[index].name, sizeof(match->playlists[index].name), names[index]);
+		match->playlists[index].teams = index ? 0 : 2;
+		match->playlists[index].minimum = index ? 2 : 4;
+		match->playlists[index].maximum = 8;
+		match->playlists[index].largest_party = index ? 8 : 4;
+		match->playlists[index].searching = index ? 3 : 7;
+	}
+	/* (one that needs Custom Edition's maps: greyed on a copy without them) */
+	match->playlists[2].teams = 2;
+	match->playlists[2].minimum = 8;
+	match->playlists[2].maximum = 16;
+	match->playlists[2].largest_party = 8;
+	match->playlists[2].need_count = 1;
+	social_copy_text(match->playlists[2].needs[0], sizeof(match->playlists[2].needs[0]), "ce");
+	match->team = -1;
+	match->has_state = TRUE;
+	social_copy_text(match->playlist, sizeof(match->playlist), "team_slayer");
+	match->leader = TRUE;
+	match->searching = 7;
+	match->seconds = 42;
+	if (preview == _match_preview_searching || preview == _match_preview_looking)
+	{
+		match->state = SOCIAL_MATCH_SEARCHING;
+		match->looking = preview == _match_preview_looking;
+	}
+	else if (preview == _match_preview_found)
+	{
+		match->state = SOCIAL_MATCH_FOUND;
+		social_copy_text(match->match, sizeof(match->match), "0123456789abcdef0123456789abcdef");
+		social_copy_text(match->map, sizeof(match->map), "bloodgulch");
+		social_copy_text(match->game_type, sizeof(match->game_type), "team_slayer");
+		match->team = 1;
+	}
+	else if (preview == _match_preview_no_game)
+		match->state = SOCIAL_MATCH_NO_GAME;
+}
+
+/* the state as PARTY shows it: a game found that this copy already joined
+and left, or dodged, is no game found any more (the site says found while
+the match plays, for a player who drops to come back) */
+static int match_state(void)
+{
+	if (!guide.match_known || !guide.match.has_state)
+		return SOCIAL_MATCH_IDLE;
+	if (guide.match.state == SOCIAL_MATCH_FOUND && !guide.match_joining[0] &&
+		!strcmp(guide.match_done, guide.match.match))
+	{
+		return SOCIAL_MATCH_IDLE;
+	}
+	return guide.match.state;
+}
+
+/* searching, or a game found */
+static boolean match_busy(void)
+{
+	return match_state() == SOCIAL_MATCH_SEARCHING || match_state() == SOCIAL_MATCH_FOUND;
+}
+
+/* this copy says where the party goes: alone, or its leader */
+static boolean match_leads(void)
+{
+	return !guide.party.has || guide.party.leader;
+}
+
+/* FIND GAME shows */
+static boolean match_offered(void)
+{
+	return guide.match_known && guide.match.playlist_count > 0 && match_leads() && !match_busy() &&
+		guide.party_member == NONE;
+}
+
+/* the map sets this copy has, found again (when the Guide or the pick
+opens: maps copied in since count): the Xbox's maps always (every build has
+them), and "ce" when Custom Edition's resource maps and all six of Halo PC's
+own multiplayer maps are there. Sets alone go to the site, never a map's
+name */
+static void match_has_refresh(void)
+{
+	char has[SOCIAL_MATCH_HAS_SIZE] = "xbox";
+#ifdef HALO_CUSTOM_EDITION
+	static char const *const custom_edition[] =
+	{
+		"dangercanyon", "deathisland", "gephyrophobia", "icefields", "infinity", "timberland",
+	};
+	char path[512];
+	short index;
+	boolean all = map_family_resources_ready(NULL, 0);
+
+	for (index = 0; all && index < (short)NUMBEROF(custom_edition); index++)
+		all = map_family_find(_map_family_custom_edition, custom_edition[index], path, (long)sizeof(path));
+	if (all)
+		social_copy_text(has, sizeof(has), "xbox,ce");
+#endif
+	social_copy_text(guide.match_has, sizeof(guide.match_has), has);
+	browser_match_set_has(has);
+}
+
+/* the players on this machine, as /v1/match's "players" says them (the
+site counts the party from its members, each machine its own players):
+one, until split-screen plays online */
+static int match_players(void)
+{
+	return 1;
+}
+
+/* the players a search by this copy brings, for the pick's "party too big"
+(each member one) */
+static int match_party_players(void)
+{
+	return guide.party.has ? guide.party.member_count : match_players();
+}
+
+/* a playlist's name, or its ID */
+static char const *match_playlist_name(char const *id)
+{
+	struct social_match_playlist const *playlist = social_match_playlist(&guide.match, id);
+
+	return playlist ? playlist->name : id;
+}
+
+/* a map's name as the menus show it ("bloodgulch": Blood Gulch), or as it is */
+static char const *match_map_name(char const *map)
+{
+	static char const *const maps[][2] =
+	{
+		{ "bloodgulch", "Blood Gulch" }, { "prisoner", "Prisoner" }, { "damnation", "Damnation" },
+		{ "hangemhigh", "Hang 'Em High" }, { "sidewinder", "Sidewinder" }, { "chillout", "Chill Out" },
+		{ "boardingaction", "Boarding Action" }, { "wizard", "Wizard" }, { "ratrace", "Rat Race" },
+		{ "longest", "Longest" }, { "beavercreek", "Battle Creek" }, { "carousel", "Derelict" },
+		{ "putput", "Chiron TL-34" },
+	};
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(maps); index++)
+	{
+		if (!strcmp(maps[index][0], map))
+			return maps[index][1];
+	}
+	return map;
+}
+
+static char const *match_game_type_name(char const *game_type)
+{
+	if (!strcmp(game_type, "team_slayer"))
+		return "Team Slayer";
+	if (!strcmp(game_type, "slayer"))
+		return "Slayer";
+	return game_type;
+}
+
+/* an action on the search (browser_match_act), one at a time */
+static boolean match_act(char const *action, char const *value)
+{
+	struct browser_social_result result;
+
+	if (match_preview() != _match_preview_off)
+		return TRUE;
+	if (guide.match_acting || !browser_match_act(action, value, match_players(), guide.name))
+	{
+		party_message_set(STILL_SENDING);
+		return FALSE;
+	}
+	browser_match_result(&result);
+	guide.match_acting = TRUE;
+	guide.match_result_seen = result.serial;
+	guide.party_message[0] = 0;
+	return TRUE;
+}
+
+/* the ticket let go: no game is this copy's match any more */
+static void match_ticket_clear(void)
+{
+	delta_peer_game_set_match_ticket(NULL);
+}
+
+/* the game found joined, once a match */
+static void match_join(void)
+{
+	unsigned char ticket[SOCIAL_MATCH_TICKET_BYTES];
+
+	if (!social_match_ticket_bytes(guide.match.ticket, ticket))
+		return;
+	social_copy_text(guide.match_joining, sizeof(guide.match_joining), guide.match.match);
+	social_copy_text(guide.match_done, sizeof(guide.match_done), guide.match.match);
+	social_copy_text(guide.match_ticket, sizeof(guide.match_ticket), guide.match.ticket);
+	guide.match_join_time = system_milliseconds();
+	guide.match_joined = FALSE;
+	delta_peer_game_set_match_ticket(ticket);
+	csmemset(ticket, 0, sizeof(ticket));
+	platform_log("Matchmaking: joining the game found (%s, %s)", guide.match.map, guide.match.game_type);
+	/* (in the menus, Online Games joins it as a pasted link does, as a
+	party follows its leader; elsewhere the link alone) */
+	if (guide.open)
+		guide_close();
+	if (!browser_screen_join_link(guide.match.join, "the match") && !p2p_join_invite(guide.match.join))
+	{
+		platform_log("Matchmaking: couldn't reach the game (the link didn't read)");
+		browser_match_act("failed", guide.match_joining, match_players(), guide.name);
+		guide.match_joining[0] = 0;
+		match_ticket_clear();
+	}
+}
+
+/* each frame: the site's word read, a game found joined, the join's end
+told, the test hook */
+static void match_update(void)
+{
+	struct browser_social_result result;
+	int serial = guide.match_serial;
+	short preview = match_preview();
+
+	if (!guide.match_has[0])
+		match_has_refresh();
+	if (preview != _match_preview_off)
+	{
+		static boolean picked;
+
+		if (!guide.match_known)
+		{
+			match_sample(&guide.match, preview);
+			guide.match_known = TRUE;
+			guide.match_heard = system_milliseconds();
+		}
+		/* (the pick opened once PARTY shows) */
+		if (preview == _match_preview_pick && !picked && guide.open && guide.section == SOCIAL_SECTION_PARTY)
+		{
+			picked = TRUE;
+			match_open_pick();
+		}
+		return;
+	}
+	guide.match_known = browser_match_get(&guide.match, &serial) != 0;
+	if (serial != guide.match_serial)
+	{
+		guide.match_serial = serial;
+		guide.match_heard = system_milliseconds();
+		if (match_busy())
+			guide.match_pick = FALSE;
+	}
+	browser_match_result(&result);
+	if (result.serial == guide.match_result_seen && guide.match_acting && result.state != BROWSER_SOCIAL_BUSY)
+	{
+		guide.match_acting = FALSE;
+		if (result.state == BROWSER_SOCIAL_REFUSED)
+			party_message_set(result.message);
+	}
+	/* (the test hook: a search once the menus are up and the playlist is
+	listed; a dodge as soon as a game is found) */
+	{
+		static char const *test = NULL;
+		static boolean read = FALSE;
+		char playlist[SOCIAL_MATCH_ID_SIZE];
+		char const *comma;
+
+		if (!read)
+		{
+			read = TRUE;
+			test = getenv("HALO_TEST_MATCHMAKING");
+		}
+		/* (party:CODE: this copy joins that party, and waits for its
+		leader's search) */
+		if (test && !strncmp(test, "party:", 6))
+		{
+			if (!guide.match_test_searched && main_menu_is_active() && !guide.party.has && !guide.party_acting)
+			{
+				static unsigned long joined_time;
+
+				if (!joined_time || system_milliseconds() - joined_time >= 15000)
+				{
+					joined_time = system_milliseconds() | 1;
+					platform_log("Matchmaking: test party join");
+					party_act("join", test + 6);
+				}
+			}
+		}
+		else if (test && test[0])
+		{
+			comma = strchr(test, ',');
+			snprintf(playlist, sizeof(playlist), "%.*s", comma ? (int)(comma - test) : (int)strlen(test), test);
+			if (!guide.match_test_searched && guide.match_known && main_menu_is_active() && !in_game() &&
+				match_leads() && social_match_playlist(&guide.match, playlist) && !match_busy() && !guide.match_acting &&
+				(!guide.party.has || guide.party.member_count >= 1))
+			{
+				/* (a party's leader waits for its members a few seconds) */
+				static unsigned long listed_time;
+
+				if (!listed_time)
+					listed_time = system_milliseconds() | 1;
+				if (system_milliseconds() - listed_time >= 5000 && match_act("search", playlist))
+				{
+					guide.match_test_searched = TRUE;
+					platform_log("Matchmaking: test search of %s", playlist);
+				}
+			}
+			if (comma && !strcmp(comma + 1, "dodge") && guide.match.has_state &&
+				guide.match.state == SOCIAL_MATCH_FOUND && strcmp(guide.match_test_dodged, guide.match.match))
+			{
+				social_copy_text(guide.match_test_dodged, sizeof(guide.match_test_dodged), guide.match.match);
+				social_copy_text(guide.match_done, sizeof(guide.match_done), guide.match.match);
+				platform_log("Matchmaking: test dodge");
+				browser_match_act("cancel", "", match_players(), guide.name);
+			}
+		}
+	}
+	/* (a game found: joined, once a match) */
+	if (guide.match.has_state && guide.match.state == SOCIAL_MATCH_FOUND && guide.match.match[0] &&
+		strcmp(guide.match_done, guide.match.match) && !guide.match_joining[0])
+	{
+		match_join();
+	}
+	/* (the site makes the ticket again while the match is on: the newest to
+	Delta Peer, so a drop and a join back later still shows a good one) */
+	if (guide.match_joining[0] && guide.match.has_state && guide.match.state == SOCIAL_MATCH_FOUND &&
+		!strcmp(guide.match.match, guide.match_joining) && strcmp(guide.match.ticket, guide.match_ticket))
+	{
+		unsigned char ticket[SOCIAL_MATCH_TICKET_BYTES];
+
+		if (social_match_ticket_bytes(guide.match.ticket, ticket))
+		{
+			social_copy_text(guide.match_ticket, sizeof(guide.match_ticket), guide.match.ticket);
+			delta_peer_game_set_match_ticket(ticket);
+		}
+		csmemset(ticket, 0, sizeof(ticket));
+	}
+	if (guide.match_joining[0])
+	{
+		char invite[160];
+		boolean reached = global_network_game_client_get() != NULL && !global_network_game_server_get() &&
+			p2p_joined_invite(invite, sizeof(invite)) && strstr(guide.match.join, invite) != NULL;
+
+		if (!guide.match_joined && reached)
+		{
+			guide.match_joined = TRUE;
+			guide.match_played = TRUE;
+			platform_log("Matchmaking: joined the game");
+			browser_match_act("joined", guide.match_joining, match_players(), guide.name);
+		}
+		/* (a join failure is the last invite's until this one has had a
+		few seconds) */
+		else if (!guide.match_joined && ((p2p_join_failure() &&
+			system_milliseconds() - guide.match_join_time >= SOCIAL_MATCH_JOIN_SETTLE) ||
+			system_milliseconds() - guide.match_join_time >= SOCIAL_MATCH_JOIN_TIME))
+		{
+			platform_log("Matchmaking: couldn't reach the game");
+			browser_match_act("failed", guide.match_joining, match_players(), guide.name);
+			guide.match_joining[0] = 0;
+			match_ticket_clear();
+			party_message_set("Couldn't reach the game.");
+		}
+		else if (guide.match_joined && !global_network_game_client_get())
+		{
+			/* (back from the game: the ticket was for that one alone) */
+			platform_log("Matchmaking: left the game");
+			guide.match_joining[0] = 0;
+			guide.match_joined = FALSE;
+			match_ticket_clear();
+		}
+	}
+}
+
+/* FIND GAME: the pick opened, the playlists asked for again */
+static void match_open_pick(void)
+{
+	struct party_item items[MAXIMUM_PARTY_ITEMS];
+	short count, index;
+
+	guide.match_pick = TRUE;
+	guide.party_armed = NONE;
+	match_has_refresh();
+	browser_match_list();
+	count = party_items(items);
+	for (index = 0; index < count && items[index].kind != _party_item_playlist; index++)
+		;
+	guide.row[SOCIAL_SECTION_PARTY] = index < count ? index : 0;
+}
+
+/* a playlist the party is too big for */
+static boolean match_party_too_big(struct social_match_playlist const *playlist)
+{
+	return playlist->largest_party > 0 && match_party_players() > playlist->largest_party;
+}
+
+/* A on a playlist: searched */
+static void match_search(short index)
+{
+	struct social_match_playlist const *playlist;
+
+	if (index < 0 || index >= guide.match.playlist_count)
+		return;
+	playlist = &guide.match.playlists[index];
+	if (match_party_too_big(playlist))
+	{
+		party_message_set("Party too big");
+		return;
+	}
+	if (!social_match_playable(playlist, guide.match_has))
+	{
+		party_message_set("Missing maps");
+		return;
+	}
+	if (match_act("search", playlist->id))
+	{
+		guide.match_pick = FALSE;
+		guide.match_played = FALSE;
+		guide.row[SOCIAL_SECTION_PARTY] = 0;
+	}
+}
+
 /* the party's own buttons, in the order they show */
 static short party_actions(short *actions)
 {
 	short count = 0;
 
+	/* (the pick: its playlists alone; searching or found: the leader's
+	CANCEL alone) */
+	if (guide.match_pick)
+		return 0;
+	if (match_busy())
+	{
+		if (match_leads() && match_state() == SOCIAL_MATCH_SEARCHING)
+			actions[count++] = _party_action_match_cancel;
+		return count;
+	}
+	if (match_offered())
+		actions[count++] = _party_action_find_game;
 	if (!guide.party.has)
 	{
 		actions[count++] = _party_action_start;
@@ -2769,7 +3414,7 @@ static boolean party_voice_shown(void)
 VOICE first */
 static short party_items(struct party_item *items)
 {
-	short actions[8], count = 0, index, action_count = party_actions(actions);
+	short actions[10], count = 0, index, action_count = party_actions(actions);
 
 	if (guide.party.has)
 	{
@@ -2797,13 +3442,19 @@ static short party_items(struct party_item *items)
 		items[count].kind = _party_item_action;
 		items[count++].index = actions[index];
 	}
+	/* (FIND GAME's pick: the playlists, as buttons) */
+	for (index = 0; guide.match_pick && index < guide.match.playlist_count; index++)
+	{
+		items[count].kind = _party_item_playlist;
+		items[count++].index = index;
+	}
 	return count;
 }
 
 /* whether an item is in the button column (VOICE and the buttons) */
 static boolean party_item_button(struct party_item const *item)
 {
-	return item->kind == _party_item_action || item->kind == _party_item_voice;
+	return item->kind == _party_item_action || item->kind == _party_item_voice || item->kind == _party_item_playlist;
 }
 
 /* the first button's row */
@@ -2932,6 +3583,9 @@ static char const *party_action_label(short action)
 	case _party_action_start: return "START A PARTY";
 	case _party_action_join_code: return "JOIN WITH A CODE";
 	case _party_action_make_leader: return party_has_leader() ? "MAKE LEADER" : "CHOOSE AS LEADER";
+	case _party_action_find_game: return guide.match_played || match_state() == SOCIAL_MATCH_NO_GAME ?
+		"SEARCH AGAIN" : "FIND GAME";
+	case _party_action_match_cancel: return "CANCEL";
 	default: return guide.party_armed == _party_action_kick ? "CONFIRM KICK" : "KICK";
 	}
 }
@@ -2951,6 +3605,8 @@ static char const *party_action_word(short action)
 	case _party_action_leave: return guide.party_armed == _party_action_leave ? "CONFIRM" : "LEAVE";
 	case _party_action_start: return "START";
 	case _party_action_make_leader: return party_has_leader() ? "MAKE LEADER" : "CHOOSE";
+	case _party_action_find_game: return "OPEN";
+	case _party_action_match_cancel: return "CANCEL";
 	default: return guide.party_armed == _party_action_kick ? "CONFIRM" : "KICK";
 	}
 }
@@ -2959,7 +3615,8 @@ static char const *party_action_word(short action)
 and JOIN WITH A CODE (the code's letters) */
 static boolean party_action_opens(short action)
 {
-	return action == _party_action_invite_friends || action == _party_action_join_code;
+	return action == _party_action_invite_friends || action == _party_action_join_code ||
+		action == _party_action_find_game;
 }
 
 /* the party's line on a member (LEADER, YOU); a member with no Delta
@@ -3070,8 +3727,19 @@ static void party_activate(void)
 		party_act("accept", friends_state.party_invites[item.index].party);
 		return;
 	}
+	if (item.kind == _party_item_playlist)
+	{
+		match_search(item.index);
+		return;
+	}
 	switch (item.index)
 	{
+	case _party_action_find_game:
+		match_open_pick();
+		break;
+	case _party_action_match_cancel:
+		match_act("cancel", "");
+		break;
 	case _party_action_invite_friends:
 		section_go(SOCIAL_SECTION_FRIENDS);
 		break;
@@ -3826,6 +4494,7 @@ static void section_go(short section)
 	guide.party_member = NONE;
 	guide.party_armed = NONE;
 	guide.code_entry = FALSE;
+	guide.match_pick = FALSE;
 	/* (a report left half-made is dropped) */
 	while (report_player_step() != _report_step_none)
 		report_player_back();
@@ -4501,7 +5170,7 @@ static char const *voice_help(short setting)
 		return "The microphone isn't allowed. You can still listen.";
 	if (setting == _setting_voice_chat && voice_microphone() == _voice_microphone_missing)
 		return "No microphone found. You can still listen.";
-	return "Voice goes through the game's host. Nothing is recorded.";
+	return "Nothing is recorded.";
 }
 
 /* a voice setting's row (the channel tagged when it can't be used now) */
@@ -4866,8 +5535,11 @@ static void render_settings(void)
 			char value[96];
 
 			settings_row_value(row, value, sizeof(value));
-			/* (STEAM ACCOUNT and WORKSHOP FOLDER open something: a chevron) */
-			if (!settings_row_arrows(row))
+			/* (STEAM ACCOUNT and WORKSHOP FOLDER open something: a chevron;
+			one that can't be changed now, UNAVAILABLE: no arrows) */
+			if (settings_row_unavailable(row))
+				ui_style_setting_plain();
+			else if (!settings_row_arrows(row))
 				ui_style_setting_opens();
 			/* (a change that shows after a restart says so, as the setup
 			screen's rows do) */
@@ -4877,6 +5549,19 @@ static void render_settings(void)
 #ifdef HALO_PORT_VOICE_AUDIO
 		else if (voice_setting_of(setting) != NONE)
 			render_voice_row(voice_setting_of(setting), y, on);
+#endif
+#ifdef SETTINGS_ALL_IN_GUIDE
+		else if (all_setting_of(setting) != NONE)
+		{
+			char const *key = all_rows.keys[all_setting_of(setting)];
+			struct settings_row const *shared = settings_row_for_key(key);
+			char value[96];
+
+			settings_all_value(key, value, sizeof(value));
+			ui_style_setting(CONTENT_LEFT, y, CONTENT_RIGHT - CONTENT_LEFT, SETTING_HEIGHT, 1.0f,
+				settings_all_label(key), shared && settings_row_restart_in_game(shared) ? "NEEDS A RESTART" : NULL,
+				value, on);
+		}
 #endif
 		else
 		{
@@ -4909,6 +5594,11 @@ static void render_settings(void)
 	}
 	if (guide.message[0] && system_milliseconds() - guide.message_time < MESSAGE_TIME)
 		ui_style_text(UI_TEXT_LINE, CONTENT_LEFT + 12, y + 4, UI_ALIGN_LEFT, guide.message);
+	/* (a row that can't be on here: why, RAY TRACING's NO RAY TRACING ON
+	THIS GPU and so on) */
+	else if (settings_row_at(SETTINGS_GROUP_GUIDE, chosen) && settings_row_note(settings_row_at(SETTINGS_GROUP_GUIDE, chosen)))
+		ui_style_text(UI_TEXT_WARNING, CONTENT_LEFT, BODY_BOTTOM - 14, UI_ALIGN_LEFT,
+			settings_row_note(settings_row_at(SETTINGS_GROUP_GUIDE, chosen)));
 	/* (STEAM ACCOUNT's: where its sign-in is kept, when that's worth saying) */
 	else if (settings_row_at(SETTINGS_GROUP_GUIDE, chosen) &&
 		!strcmp(settings_row_key(settings_row_at(SETTINGS_GROUP_GUIDE, chosen)), "game.workshop_steam") &&
@@ -4919,6 +5609,12 @@ static void render_settings(void)
 #ifdef HALO_PORT_VOICE_AUDIO
 	else if (voice_setting_of(chosen) != NONE)
 		ui_style_text(UI_TEXT_LINE, CONTENT_LEFT, BODY_BOTTOM - 14, UI_ALIGN_LEFT, voice_help(voice_setting_of(chosen)));
+#endif
+#ifdef SETTINGS_ALL_IN_GUIDE
+	/* (an ALL row's help line, as the setup screen's ALL shows it) */
+	else if (all_setting_of(chosen) != NONE && settings_all_help(all_rows.keys[all_setting_of(chosen)]))
+		ui_style_text(UI_TEXT_LINE, CONTENT_LEFT, BODY_BOTTOM - 14, UI_ALIGN_LEFT,
+			settings_all_help(all_rows.keys[all_setting_of(chosen)]));
 #endif
 }
 
@@ -5022,6 +5718,59 @@ static void party_row_line(float x, float y, float right, char const *name, char
 		ui_style_text(UI_TEXT_LABEL, x + name_width + gap, name_y + (name_size - note_size) * 0.8f, UI_ALIGN_LEFT, note);
 }
 
+/* the search's lines under MATCHMAKING: SEARCHING (the playlist, the time,
+who's searching, Looking for a server), GAME FOUND (the map and game type)
+or No game found; where the buttons go after them */
+static float render_match_status(float x, float y, float width)
+{
+	char line[96], time[16];
+	float const name_size = ui_style_text_size(UI_TEXT_NAME), line_size = ui_style_text_size(UI_TEXT_LINE);
+	int seconds = guide.match.seconds + (int)((system_milliseconds() - guide.match_heard) / 1000);
+
+	(void)width;
+	if (match_preview() != _match_preview_off)
+		seconds = guide.match.seconds;
+	if (match_state() == SOCIAL_MATCH_SEARCHING)
+	{
+		ui_style_text(UI_TEXT_NAME, x, y, UI_ALIGN_LEFT, "SEARCHING");
+		y += name_size + 6;
+		social_match_time(seconds, time, sizeof(time));
+		snprintf(line, sizeof(line), "%s \xC2\xB7 %s", match_playlist_name(guide.match.playlist), time);
+		ui_style_text(UI_TEXT_LINE, x, y, UI_ALIGN_LEFT, line);
+		y += line_size + 4;
+		snprintf(line, sizeof(line), "%d searching", guide.match.searching);
+		ui_style_text(UI_TEXT_LABEL, x, y, UI_ALIGN_LEFT, line);
+		y += line_size + 4;
+		if (guide.match.looking)
+		{
+			ui_style_text(UI_TEXT_LABEL, x, y, UI_ALIGN_LEFT, "Looking for a server");
+			y += line_size + 4;
+		}
+	}
+	else if (match_state() == SOCIAL_MATCH_FOUND)
+	{
+		ui_style_text(UI_TEXT_NAME, x, y, UI_ALIGN_LEFT, "GAME FOUND");
+		y += name_size + 6;
+		snprintf(line, sizeof(line), "%s \xC2\xB7 %s", match_map_name(guide.match.map),
+			match_game_type_name(guide.match.game_type));
+		ui_style_text(UI_TEXT_LINE, x, y, UI_ALIGN_LEFT, line);
+		y += line_size + 4;
+		if (guide.match.team == 0 || guide.match.team == 1)
+		{
+			ui_style_text(UI_TEXT_LABEL, x, y, UI_ALIGN_LEFT, guide.match.team ? "Blue team" : "Red team");
+			y += line_size + 4;
+		}
+		ui_style_text(UI_TEXT_LABEL, x, y, UI_ALIGN_LEFT, guide.match_joined ? "Joined" : "Joining");
+		y += line_size + 4;
+	}
+	else if (match_state() == SOCIAL_MATCH_NO_GAME)
+	{
+		ui_style_text(UI_TEXT_LINE, x, y, UI_ALIGN_LEFT, "No game found");
+		y += line_size + 6;
+	}
+	return y + 8;
+}
+
 static void render_party(void)
 {
 	struct party_item items[MAXIMUM_PARTY_ITEMS];
@@ -5110,8 +5859,17 @@ static void render_party(void)
 	/* (the buttons, or the code being picked) */
 	if (guide.party_member != NONE && guide.party_member < guide.party.member_count)
 		ui_style_text(UI_TEXT_HEADING, x, BODY_Y, UI_ALIGN_LEFT, guide.party.members[guide.party_member].name);
+	else if (guide.match_pick || match_busy() || match_state() == SOCIAL_MATCH_NO_GAME)
+	{
+		ui_style_text(UI_TEXT_HEADING, x, BODY_Y, UI_ALIGN_LEFT, "MATCHMAKING");
+	}
 	else
 		ui_style_text(UI_TEXT_HEADING, x, BODY_Y, UI_ALIGN_LEFT, "PARTY");
+	/* (the search: its state, the playlist, the time and who's searching) */
+	if (!guide.code_entry && !guide.match_pick && match_state() != SOCIAL_MATCH_IDLE)
+	{
+		action_y = render_match_status(x, action_y, width);
+	}
 	if (guide.code_entry)
 	{
 		render_code_entry(x, action_y, width);
@@ -5130,7 +5888,26 @@ static void render_party(void)
 			if (!party_item_button(&items[index]))
 				continue;
 			label = items[index].kind == _party_item_voice ? "VOICE" : party_action_label(action);
-			if (items[index].kind == _party_item_voice)
+			if (items[index].kind == _party_item_playlist)
+			{
+				struct social_match_playlist const *playlist = &guide.match.playlists[action];
+				static char searching[32];
+
+				label = playlist->name;
+				if (match_party_too_big(playlist) || !social_match_playable(playlist, guide.match_has))
+				{
+					value = match_party_too_big(playlist) ? "Party too big" : "Missing maps";
+					value_color = COLOR_DIMMED;
+					color = fade(color, 0.55f);
+				}
+				else
+				{
+					snprintf(searching, sizeof(searching), "%d searching", playlist->searching);
+					value = searching;
+					value_color = ui_style_color(UI_COLOR_LABEL);
+				}
+			}
+			else if (items[index].kind == _party_item_voice)
 			{
 #ifdef HALO_PORT_VOICE_AUDIO
 				/* (the channel talked on; dimmed when it can't be used now,
@@ -5140,7 +5917,7 @@ static void render_party(void)
 					value_color = COLOR_DIMMED;
 #endif
 			}
-			else if (action == _party_action_bring)
+			else if (items[index].kind == _party_item_action && action == _party_action_bring)
 				value = config_boolean("delta.bring_party") ? "ON" : "OFF";
 			else if (action == _party_action_follow)
 			{
@@ -5155,7 +5932,7 @@ static void render_party(void)
 				if (!guide.party.leader)
 					color = fade(color, 0.55f);
 			}
-			if (guide.party_acting)
+			if (guide.party_acting || guide.match_acting)
 				color = fade(color, 0.5f);
 			ui_style_row(x, action_y, width, OPTION_HEIGHT, on);
 			ui_overlay_text(UI_FONT_MENU, 10.0f, x + 10, action_y + 7, UI_ALIGN_LEFT, color, label);
@@ -5167,7 +5944,7 @@ static void render_party(void)
 			action_y += OPTION_HEIGHT + OPTION_GAP;
 		}
 	}
-	if (guide.party_acting)
+	if (guide.party_acting || guide.match_acting)
 		ui_style_text(UI_TEXT_LINE, x, action_y + 4, UI_ALIGN_LEFT, "Sending");
 	else if (guide.party_message[0] && system_milliseconds() - guide.party_message_time < MESSAGE_TIME)
 		ui_style_text(UI_TEXT_WARNING, x, action_y + 4, UI_ALIGN_LEFT, guide.party_message);
@@ -5321,7 +6098,7 @@ static short prompts_build(struct ui_style_prompt *prompts)
 {
 	char const *word = NULL;
 	short count = 0;
-	boolean back = FALSE, add_friend = FALSE;
+	boolean back = FALSE, add_friend = FALSE, cancel = FALSE;
 
 	/* (the sections down the left: into one, or close the Guide) */
 	if (guide.sidebar && !guide.about)
@@ -5465,12 +6242,20 @@ static short prompts_build(struct ui_style_prompt *prompts)
 			}
 			else if (item.kind == _party_item_voice)
 				word = "CHANGE";
+			else if (item.kind == _party_item_playlist)
+				word = "SEARCH";
 			else if (item.kind == _party_item_action)
 				word = party_action_word(item.index);
 			else if (!party_has_leader() || (guide.party.leader && !guide.party.members[item.index].you))
 				word = "OPTIONS";
 		}
-		back = back || guide.party_member != NONE || guide.party_armed != NONE;
+		back = back || guide.party_member != NONE || guide.party_armed != NONE || guide.match_pick;
+		if (match_busy() && match_leads() && match_state() == SOCIAL_MATCH_SEARCHING)
+		{
+			/* (B cancels: one prompt says it, not A's on CANCEL too) */
+			cancel = TRUE;
+			word = NULL;
+		}
 		break;
 	}
 	default:
@@ -5487,7 +6272,8 @@ static short prompts_build(struct ui_style_prompt *prompts)
 	if (shortcut_option(GUIDE_INPUT_X) != NONE)
 		prompt_add(prompts, &count, UI_BUTTON_X, "M", "INVITE");
 	prompt_add(prompts, &count, UI_BUTTON_B, "ESC", guide.signing_in && signing_in_here() &&
-		guide.connect.state == BROWSER_CONNECT_CONFIRM && !guide.connect.answered ? "NO" : back ? "BACK" : "CLOSE");
+		guide.connect.state == BROWSER_CONNECT_CONFIRM && !guide.connect.answered ? "NO" : cancel ? "CANCEL" : back ? "BACK" :
+		"CLOSE");
 	return count;
 }
 
@@ -5749,6 +6535,10 @@ void guide_open(void)
 	if (guide.follow_active)
 		follow_end(FALSE);
 	guide.open = TRUE;
+	/* (the playlists asked for again: FIND GAME as the site has it now; and
+	the map sets found again) */
+	match_has_refresh();
+	browser_match_list();
 	guide.opened_time = system_milliseconds();
 	/* (the section has the d-pad, as it had) */
 	guide.sidebar = FALSE;
@@ -5773,6 +6563,9 @@ void guide_open(void)
 	guide.paused_game = pauses_game();
 	if (guide.paused_game)
 		ui_widgets_port_pause_game(TRUE);
+#ifdef SETTINGS_ALL_IN_GUIDE
+	all_rows_read();
+#endif
 	platform_log("DELTA: opened");
 }
 
@@ -6320,6 +7113,16 @@ static void handle_pressed(unsigned int pressed)
 		{
 			guide.recent_options = FALSE;
 			guide.recent_armed = NONE;
+		}
+		else if (guide.section == SOCIAL_SECTION_PARTY && guide.match_pick)
+		{
+			guide.match_pick = FALSE;
+			guide.row[SOCIAL_SECTION_PARTY] = 0;
+		}
+		else if (guide.section == SOCIAL_SECTION_PARTY && match_busy() && match_leads() &&
+			guide.match.state == SOCIAL_MATCH_SEARCHING)
+		{
+			match_act("cancel", "");
 		}
 		else if (guide.section == SOCIAL_SECTION_PARTY && (guide.party_member != NONE || guide.party_armed != NONE))
 		{

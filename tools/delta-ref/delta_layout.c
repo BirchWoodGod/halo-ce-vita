@@ -6,7 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 DELTA_LAYOUT.C
 
 The layout facts and record converter of delta_layout.h. The facts are
-versioning.md's ("Layout facts by network version") and layouts.json's;
+docs/delta/versioning.md's ("Layout facts by network version") and docs/delta/layouts.json's;
 the tests (delta_layout_test.c) hold them to the file.
 */
 

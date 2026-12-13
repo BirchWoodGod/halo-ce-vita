@@ -98,10 +98,6 @@ int steam_workshop_libraries(char (*paths)[STEAM_WORKSHOP_PATH_SIZE], int maximu
 and the libraries their libraryfolders.vdf names). Returns how many maps were found. Each item once, by its id */
 int steam_workshop_scan(void);
 /* the same, the first time only; then the last scan's count */
-/* the Workshop items' maps folders, each once, with their item ids (item_ids
-may be NULL): their count, at most maximum; 0 with game.workshop_maps off */
-int steam_workshop_map_folders(char (*folders)[STEAM_WORKSHOP_PATH_SIZE],
-	char (*item_ids)[STEAM_WORKSHOP_ID_SIZE], int maximum);
 int steam_workshop_count(void);
 const struct steam_workshop_map *steam_workshop_map(int index);
 /* the folder holding the .map files of an item (the package folder of mcc_maps\<item id>); 1 and the path, or 0
@@ -113,6 +109,9 @@ int steam_workshop_resource_path(const char *request, const char *data_root, cha
 /* whether a map has needed MCC's own shared files (halo1/maps) and they
 weren't found this run: the Workshop tab then offers them */
 int steam_workshop_shared_missing(void);
+/* the which-th Steam library's MCC install folder (0 first): 1 and its host path, read in place and never
+written (Project Ark's finder, ark_files.c); 0 past the last */
+int steam_workshop_mcc_install(int which, char *path, unsigned long size);
 /* a map of an item (map "": the whole item) that can't be listed: reason is a word or two for the item's
 Workshop page ("Map missing"), detail the log's own words, file names and all. Logged once a scan and kept
 (the scan's own, and mcc_maps.c's for a map file it can't use) */

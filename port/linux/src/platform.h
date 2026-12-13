@@ -36,6 +36,10 @@ the SDK headers are read, exactly as game code sees them. */
 /* prints PLATFORM_LOG_PREFIX <message> to stderr (build_identity.h) */
 void platform_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
 
+/* nonzero: each line platform_log writes is on the disk before it returns,
+until 0 (xbox_kernel.c) */
+void platform_log_durable(int on);
+
 /* reports an SDK entry point the Linux port does not implement, once per
 name; the caller then behaves as a failing or empty call */
 void platform_unimplemented(const char *name);
@@ -142,7 +146,13 @@ struct platform_maps_folder
 	int state;
 	/* the data root, whole */
 	char root[1024];
+	/* its folder of the Xbox maps, whole, where it is: assets_halo/maps, or
+	maps where that stayed (game_assets.h) */
+	char maps_folder[1100];
+	/* its ui.map's version as its header has it (0: none), and its family
+	(content_map_header.h's content_map_family) */
 	long ui_version;
+	int ui_family;
 	/* Halo PC maps in maps/ itself (not named <name>@ce.map, <name>@md.map
 	or <name>@pc.map): how many, and the first PLATFORM_MAPS_FOLDER_NAMED's
 	names */
@@ -153,6 +163,14 @@ struct platform_maps_folder
 	long pc_maps_beside;
 };
 void platform_maps_folder_check(struct platform_maps_folder *maps);
+/* a folder of a data root (root) by the name the game's paths give it
+(maps, maps_ce, maps_<pack>: port/linux/game/game_assets.h): its path, in
+its game's folder (assets_halo/ce), else in its old place when only that is
+there (a console's: root/<name>), into path; 1 if it is there. The game's
+paths (d:\maps_ce\...) find it so themselves (platform_translate_path) */
+int platform_assets_folder(const char *root, const char *name, char *path, unsigned long size);
+/* ... made, with its game's folder, when it isn't there: 1 if it is now */
+int platform_assets_folder_make(const char *root, const char *name, char *path, unsigned long size);
 /* the older folders of Halo PC maps that can be moved into their new ones
 beside maps (maps/ce to maps_ce, md_maps to maps_md: halo_map_families.h),
 each one's move described on a line of description (size bytes): how many.
@@ -268,7 +286,7 @@ whose window is in their own Xbox address space and backed only where it is
 written (xbox_memory.c): the 64-bit desktop clients and Android's, not the
 dedicated server, iOS and tvOS (their memory limits) or a console port; the
 same test as halo_port_capacity.h's texture cache, and
-port/windows/src/win32_memory_watch.c has the same (tools/test_texture_cache_platforms.py) */
+port/windows/src/win32_memory_watch.c has the same */
 #if defined(HALO_64BIT) && !defined(HALO_SERVER) && !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE) && \
 	!defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_IOS) && !defined(HALO_TVOS)
 #define PLATFORM_CONTIGUOUS_SIZE 0x40000000U
@@ -334,6 +352,9 @@ unsigned long platform_contiguous_block_size(const void *address);
 #endif
 /* write guest memory like DMA does, ignoring its page protection */
 void platform_contiguous_write(void *destination, const void *source, size_t size);
+/* whether a physical address is in a vertex buffer the game made as dynamic
+(D3DUSAGE_DYNAMIC: rewritten each frame; d3d8_resources.c) */
+BOOL d3d8_dynamic_vertex_data(unsigned long address);
 #ifdef HALO_WINDOW_REBASE
 /* A physical address is an offset into the window, but the game also hands
 these the window's addresses, as the data was linked or as they are where
@@ -361,7 +382,12 @@ leaves one already moved. */
 void *xbox_heap_allocate(size_t size, BOOL zero);
 void xbox_heap_free(void *pointer);
 size_t xbox_heap_capacity(void *pointer);
-BOOL xbox_heap_contains(const void *pointer);
+
+/* debug.fixed_step (xbox_kernel.c): whether the performance counter moves a
+thirtieth of a second at each frame presented, and the present that moves
+it (d3d8_gl.c) */
+int platform_fixed_step(void);
+void platform_fixed_step_frame(void);
 
 /* ---------- guest memory write tracking (memory_watch.c)
 

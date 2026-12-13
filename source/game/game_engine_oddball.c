@@ -238,7 +238,7 @@ static struct oddball_globals oddball_globals = { 0 };
 
 #ifdef HALO_SERVER
 /* port: Oddball's scores and the balls' carriers, as Custom Edition's
-clients are told them (server/src/server_ce.c): by absolute player index,
+clients are told them (port/linux/host/server_ce.c): by absolute player index,
 by team, and by ball (a player's handle, NONE for none) */
 void game_engine_oddball_get_state(
 	long const **individual_scores,
@@ -1614,5 +1614,30 @@ void game_engine_oddball_network_state_byte_swap(
 	if (size != (long)sizeof(*state))
 		return;
 	GAME_ENGINE_NETWORK_STATE_SWAP(state, team_score, ball_spawn_timer, sizeof(long));
+}
+#endif
+
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+/* port: a Custom Edition server's Oddball state (port/linux/game/
+ce_game.c): scores (ticks) by team and by absolute player index, count of
+each, and the balls' carriers (player indices, NONE: none; NULL: as they
+are) */
+void game_engine_oddball_set_state(
+	long const *team_scores,
+	long const *individual_scores,
+	long count,
+	long const ball_owners[MAXIMUM_ODDBALLS])
+{
+	long index;
+
+	for (index = 0; index < count && index < (long)NUMBEROF(oddball_globals.team_score); index++)
+	{
+		if (team_scores)
+			oddball_globals.team_score[index] = team_scores[index];
+		if (individual_scores)
+			oddball_globals.individual_score[index] = individual_scores[index];
+	}
+	if (ball_owners)
+		csmemcpy(oddball_globals.current_ball_owner, ball_owners, sizeof(oddball_globals.current_ball_owner));
 }
 #endif

@@ -60,14 +60,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 /* The game's data folder: the app's Documents folder, which iOS keeps and
 the Files app shows, laid out as the Android build's (chupathingyce's
-port/android/README.md, "Game data"): maps and bink from the disc, maps_ce,
-maps_md and maps_pc for Halo PC maps, save, logs and config.toml.
+port/android/README.md, "Game data"): assets_halo with the disc's maps in
+maps, the disc's movies in bink and the Halo PC maps in ce, md and pc;
+save, logs and config.toml.
 
 tvOS gives an app no Documents folder to keep: there it is a folder in the
 app's caches, which the system may empty when the TV runs short of room
 (never while the app runs), and the maps are imported again. */
 enum GameData {
-  static let folders = ["maps", "maps_ce", "maps_md", "maps_pc", "save", "logs"]
+  static let folders = ["assets_halo/maps", "assets_halo/ce", "assets_halo/md", "assets_halo/pc", "save", "logs"]
 
   /* what a disc's maps and movies take, with room to spare */
   static let spaceNeeded: Int64 = 2_200_000_000
@@ -87,10 +88,11 @@ enum GameData {
     }
   }
 
-  /* whether the disc's maps are in place: maps/ui.map is the one the game
-  needs first */
+  /* whether the disc's maps are in place: assets_halo/maps/ui.map is the one
+  the game needs first (maps/ui.map before 0.9.3, which the game moves) */
   static var ready: Bool {
-    FileManager.default.fileExists(atPath: root.appendingPathComponent("maps/ui.map").path)
+    FileManager.default.fileExists(atPath: root.appendingPathComponent("assets_halo/maps/ui.map").path)
+      || FileManager.default.fileExists(atPath: root.appendingPathComponent("maps/ui.map").path)
   }
 
   static var availableSpace: Int64 {

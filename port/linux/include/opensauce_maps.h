@@ -29,6 +29,7 @@ desktop's (spv3_mode_active, launcher.c and xbox_heap.c's list) */
 mapped: by the heap at its first allocation (port/linux/src/xbox_heap.c) */
 extern int opensauce_tag_window;
 
+
 /* the folder of OpenSauce maps beside maps_ce: <name>.yelo (or .map) is
 <name>@ce, found after Custom Edition's own places */
 #define OPENSAUCE_MAPS_FOLDER "maps_os"
@@ -42,9 +43,10 @@ it */
 boolean opensauce_maps_window_mapped(void);
 
 /* whether a Custom Edition cache whose OpenSauce header asks for flags may
-be read: memory upgrades with the window mapped, and nothing else (each
-other flag logged and refused). Its answer is the map being checked's
-(opensauce_maps_check_started) */
+be read: memory upgrades with the window mapped, a mod data set whose name
+can be one (read with the stock resource maps: opensauce_mod_sets.h), and
+nothing else (each other flag logged and refused). Its answer is the map
+being checked's (opensauce_maps_check_started) */
 boolean opensauce_maps_accepts_header(char const *map_name, unsigned short flags);
 
 /* a Custom Edition map's checks start, and end (ce_map_checks.c): while
@@ -90,33 +92,54 @@ into path: FALSE if none is played or it has none of that name */
 boolean opensauce_maps_pack_resource(char const *name, char *path, long size);
 
 /* the network session a map loads in: hosted (and whether the internet may
-join it), or joined (and whether the host is on this machine's LAN, not an
-internet peer reached through the tunnel) */
+join it, and whether OpenSauce's multiplayer maps may be hosted online), or
+joined (and whether the host is on this machine's LAN, not an internet peer
+reached through the tunnel, and whether its map is this machine's file) */
 struct opensauce_maps_session
 {
 	boolean hosting;
 	boolean hosting_internet;
 	boolean joined;
 	boolean host_on_lan;
+	/* (hosted) whether this machine hosts OpenSauce's multiplayer maps
+	online: a dedicated server whose operator turned it on
+	(opensauce_maps_set_online_hosting) */
+	boolean online_hosting;
+	/* (joined) the host's map, as Delta Peer's MAP names it, against this
+	machine's file: _opensauce_host_map_* */
+	short host_map;
 };
 
-/* whether a session is an online one: a game hosted for the internet
-(Online Games, online co-op, a dedicated server), or one joined from the
-internet. Offline play and system link are not */
-boolean opensauce_maps_session_is_online(struct opensauce_maps_session const *session);
-
 /* whether a Custom Edition map whose OpenSauce header asks for flags may
-load in the session played now: never in an online session, for now,
-outside SPV3 mode (which keeps its own rules). FALSE said in the log */
-boolean opensauce_maps_online_allows(char const *map_name, unsigned short flags,
+load in a session (opensauce_maps_online_rule): anywhere offline and over
+system link; online, a multiplayer map alone, in a game played only between
+Chupathingy machines with the host's file: hosted by a dedicated server
+whose operator turned it on (its machines without Delta dropped:
+opensauce_maps_host_needs_delta), or joined from a Delta host whose map is
+this machine's file (Delta Peer's MAP). Campaigns (online co-op) play
+offline and over system link alone, for now. SPV3 mode keeps its own
+rules. Anything but _opensauce_online_allowed is said in the log, but a
+wait */
+enum
+{
+	_opensauce_online_allowed,
+	_opensauce_online_refused,
+	/* (joined) the host's map not known yet: asked again, not refused for
+	good */
+	_opensauce_online_wait,
+	/* (joined) the host's file is another than this machine's */
+	_opensauce_online_needs_host_file,
+};
+short opensauce_maps_online_rule(char const *map_name, unsigned short flags, boolean multiplayer,
 	struct opensauce_maps_session const *session);
 
 /* the session played now (opensauce_session.c: the network game's) */
 void opensauce_maps_session_now(struct opensauce_maps_session *session);
 
-/* opensauce_maps_online_allows for a cache's header in hand (its first 0x78
-bytes at least) and the session played now: for a map already open, which
-is not checked again (cache_files_windows.c) */
+/* opensauce_maps_online_rule for a cache's header in hand (its first 0x78
+bytes at least: its scenario type too) and the session played now, TRUE
+when allowed: for a map already open, which is not checked again
+(cache_files_windows.c) */
 boolean opensauce_maps_header_online_allows(char const *map_name, void const *cache_header);
 
 /* whether a cache's header (its first 0x78 bytes at least) is a map for
@@ -128,20 +151,35 @@ boolean opensauce_maps_header_local_only(void const *cache_header);
 
 #else
 
+enum
+{
+	_opensauce_online_allowed,
+	_opensauce_online_refused,
+	_opensauce_online_wait,
+	_opensauce_online_needs_host_file,
+};
 struct opensauce_maps_session
 {
 	boolean hosting;
 	boolean hosting_internet;
 	boolean joined;
 	boolean host_on_lan;
+	/* (hosted) whether this machine hosts OpenSauce's multiplayer maps
+	online: a dedicated server whose operator turned it on
+	(opensauce_maps_set_online_hosting) */
+	boolean online_hosting;
+	/* (joined) the host's map, as Delta Peer's MAP names it, against this
+	machine's file: _opensauce_host_map_* */
+	short host_map;
 };
-static __inline boolean opensauce_maps_online_allows(char const *map_name, unsigned short flags,
+static __inline short opensauce_maps_online_rule(char const *map_name, unsigned short flags, boolean multiplayer,
 	struct opensauce_maps_session const *session)
 {
 	(void)map_name;
 	(void)flags;
+	(void)multiplayer;
 	(void)session;
-	return TRUE;
+	return _opensauce_online_allowed;
 }
 static __inline boolean opensauce_maps_header_online_allows(char const *map_name, void const *cache_header)
 {
@@ -152,6 +190,8 @@ static __inline boolean opensauce_maps_header_online_allows(char const *map_name
 static __inline void opensauce_maps_session_now(struct opensauce_maps_session *session)
 {
 	session->hosting = session->hosting_internet = session->joined = session->host_on_lan = FALSE;
+	session->online_hosting = FALSE;
+	session->host_map = 0;
 }
 static __inline boolean opensauce_maps_header_local_only(void const *cache_header)
 {
@@ -213,7 +253,56 @@ static __inline unsigned long opensauce_maps_header_tag_cache_size(void const *c
 
 #endif
 
-/* whose menus' scripts may call map_name (hs.c): a known map pack's own
+/* the joined host's map against this machine's file (opensauce_maps_session's
+host_map): no Delta with the host (or not joined), not known yet, the same
+file, another file (or none here) */
+enum
+{
+	_opensauce_host_map_none,
+	_opensauce_host_map_pending,
+	_opensauce_host_map_same,
+	_opensauce_host_map_different,
+};
+
+/* (every build: port/linux/game/opensauce_session.c, empty where OpenSauce
+maps are not read or there is no internet play) */
+
+/* whether this machine hosts OpenSauce's multiplayer maps online: a
+dedicated server's opensauce_maps setting (port/linux/host/dedicated.c), off
+unless set */
+void opensauce_maps_set_online_hosting(int on);
+int opensauce_maps_online_hosting(void);
+
+/* (the host) whether the game on a map is played only between Delta
+machines: an OpenSauce map whose header asks for something, hosted for the
+internet with the setting on (opensauce_maps_set_online_hosting; off, never). A machine without Delta is dropped from it once its handshake's
+window is over (network_server_manager.c, network_game_server_delta_refusals),
+each with one line: OPENSAUCE_MAPS_NEEDS_CHUPATHINGY */
+int opensauce_maps_host_needs_delta(char const *map_name);
+#define OPENSAUCE_MAPS_NEEDS_CHUPATHINGY "This map needs Chupathingy"
+
+/* whether this machine's file of a Halo PC map (<file>@ce, ...) is an
+OpenSauce map whose header asks for something (delta_peer_game.c: what a
+map that differs from the host's is told) */
+int opensauce_maps_named_flagged(char const *map_name);
+
+/* (the host) whether a level refused for co-op as no campaign level of the
+game's (a Halo PC map's) is let through: network.opensauce_coop on (off by
+default), and the map's file an OpenSauce campaign map's (OpenSauce's
+header, a solo scenario). Said in the log when it is. Only the level check:
+what co-op needs kept in step on such a map (its scripts' own state, actor
+transforms, the third and fourth grenade counts) is not all done yet */
+int opensauce_maps_cooperative_level(char const *map_name);
+
+/* (a client) what a game joined from the internet whose map can't be loaded
+tells the player, when the host is a Delta one and this machine's file of
+the map is an OpenSauce map whose header asks for something, not the
+host's (Delta Peer's MAP): "You need <map> (this exact version)." into
+text, 1; else 0 (the game's own words, a missing map's among them) */
+int opensauce_maps_join_refusal(char const *map_name, char *text, int size);
+
+/* whose menus' scripts may call map_name (hs.c; opensauce_map.c, on every
+build that has the menus' map list): a known map pack's own
 ui.map (map_pack_menus_known), never an OpenSauce mod's ui.yelo whatever
 ui.map of a known pack sits in another of its folders; or SPV3's own
 ui.yelo (spv3_mode_own_ui_open), for its levels alone. Any other map's,

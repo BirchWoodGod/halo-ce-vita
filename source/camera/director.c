@@ -506,8 +506,8 @@ desktops it is the player's, in the save root (port/linux/src/xbox_files.c),
 not beside the maps. Saving and loading act on the first local player, the
 one whose view is shown (the active player need not be the first slot: a
 game started from a controller in another port), and do nothing with none
-(a dedicated server). Map scripts can't call either
-(hs_function_allowed_in_maps): a map must not write files. */
+(a dedicated server). A downloaded map's scripts can't save it
+(hs_functions_denied_to_downloaded_maps): such a map must not write files. */
 void director_save_camera(
 	void)
 {

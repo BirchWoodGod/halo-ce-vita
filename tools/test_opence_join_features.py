@@ -1,0 +1,126 @@
+"""OpenCE's network version 45 and its optional features (halo_port_limits.h).
+
+A host of 45 sets the advertisement's flag 0x08, and only to such a host does
+an OpenCE client of 45 set feature bits (14 for UTF-8 chat, 15 for enemy
+vehicle entry) in its join request's version word. This build plays neither
+feature, so:
+
+- no host of ours sets the flag (OpenCE's clients then send us a plain
+  version and expect neither feature);
+- our join request carries the host's number alone, which a host of 45 reads
+  as a join with no features;
+- a host of 45 is played by 44's layout, built in, with no table.
+
+Needs a C compiler; no game assets.
+"""
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+
+PROGRAM = r"""
+#include "port/linux/include/halo_port_limits.h"
+#include "port/linux/game/network_rules.h"
+#include "port/linux/include/delta.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int failures;
+
+#define CHECK(condition, text) do { if (!(condition)) { printf("FAIL: %s\n", text); failures++; } } while (0)
+
+static int same_layout(unsigned a, unsigned b)
+{
+	struct network_rules_layout one, two;
+
+	network_rules_layout(a, &one);
+	network_rules_layout(b, &two);
+	one.version = two.version = 0;
+	return !memcmp(&one, &two, sizeof(one));
+}
+
+int main(void)
+{
+	unsigned char tail[512];
+	unsigned version;
+
+	CHECK(HALO_PORT_JOIN_FEATURES == 0, "this build offers a feature it does not play");
+	CHECK((HALO_PORT_JOIN_MASK & 0xFF) == 0 && (HALO_PORT_JOIN_MASK & 45) == 0, "feature bits overlap the number");
+	CHECK(HALO_PORT_JOIN_VERSION(45 | HALO_PORT_JOIN_MASK) == 45, "an extended 45 is not 45");
+	CHECK(HALO_PORT_JOIN_VERSION(45 | HALO_PORT_JOIN_UTF8) == 45, "45 with chat is not 45");
+	CHECK(HALO_PORT_JOIN_VERSION(44 | HALO_PORT_JOIN_UTF8) != 44, "an extended 44 taken as 44");
+	CHECK(HALO_PORT_ADVERTISED_CAPABILITIES_FLAG != HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG &&
+		HALO_PORT_ADVERTISED_CAPABILITIES_FLAG != HALO_PORT_ADVERTISED_IN_PROGRESS_FLAG &&
+		HALO_PORT_ADVERTISED_CAPABILITIES_FLAG != HALO_PORT_ADVERTISED_DEDICATED_FLAG &&
+		HALO_PORT_ADVERTISED_CAPABILITIES_FLAG != DELTA_ADVERTISED_FLAG, "the flag is one of ours");
+	/* (a client of 45 is joined by the client's window as it is) */
+	CHECK(HALO_PORT_NETWORK_VERSION_MAXIMUM >= 45, "a host of 45 is not joined");
+	for (version = 42; version <= 46; version++)
+	{
+		int extra = network_rules_join_request_tail(version, tail, (int)sizeof(tail));
+		unsigned word;
+
+		CHECK(extra == 236, "the join request's length");
+		if (extra != 236)
+			continue;
+		word = (unsigned)tail[234] << 8 | tail[235];
+		CHECK(word == version, "the join word is not the host's number");
+		CHECK(!(word & HALO_PORT_JOIN_MASK), "the join word offers a feature");
+		CHECK(HALO_PORT_JOIN_VERSION(word) == version, "a host of 45 reads another number");
+	}
+	CHECK(same_layout(45, 44), "45 is not 44's layout");
+	CHECK(same_layout(46, 44), "46 (presumed) is not 44's layout");
+	printf("%d failures\n", failures);
+	return failures != 0;
+}
+"""
+
+
+def test_join_word_and_layout_of_45(tmp_path):
+    cc = shutil.which("clang") or shutil.which("cc") or shutil.which("gcc")
+    if not cc:
+        pytest.skip("no C compiler")
+    source = tmp_path / "opence_45.c"
+    source.write_text(PROGRAM)
+    binary = tmp_path / "opence_45"
+    subprocess.run([cc, "-std=c11", "-Wall", "-I", str(ROOT), "-I", str(ROOT / "port/linux/game"), str(source),
+                    str(ROOT / "port/linux/game/network_rules.c"), "-o", str(binary)], check=True)
+    result = subprocess.run([str(binary)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout
+
+
+def code_files():
+    for folder in ("source", "port/linux/src", "port/linux/game", "port/linux/include"):
+        for path in (ROOT / folder).rglob("*"):
+            if path.suffix in (".c", ".h", ".inl", ".cpp") and path.is_file():
+                yield path
+
+
+def test_no_host_of_ours_offers_the_features():
+    """the flag and the feature bits are named in halo_port_limits.h alone:
+    nothing sets the flag in an advertisement or a bit in a join word, and
+    the advertisement's flags are set from the three known ones (and Delta's,
+    the dedicated flag's value)"""
+    names = re.compile(r"\bHALO_PORT_(ADVERTISED_CAPABILITIES_FLAG|JOIN_UTF8|JOIN_ENEMY_ENTRY|JOIN_FEATURES|"
+                       r"JOIN_MASK|JOIN_VERSION|CHAT_CAPABILITIES|VEHICLE_CAPABILITIES)\b")
+    limits = ROOT / "port/linux/include/halo_port_limits.h"
+    users = sorted(str(path.relative_to(ROOT)) for path in code_files()
+                   if path != limits and names.search(path.read_text(encoding="latin-1")))
+    assert not users, users
+    handler = (ROOT / "source/networking/network_server_message_handler.c").read_text(encoding="latin-1")
+    sets = re.findall(r"reserved\[HALO_PORT_ADVERTISED_FLAGS_OFFSET\]\s*\|?=\s*([^;]+);", handler)
+    assert sets, "no advertisement flags found"
+    for value in sets:
+        assert re.fullmatch(r"\s*(HALO_PORT_ADVERTISED_(DISTRIBUTED|IN_PROGRESS)_FLAG|delta_peer_advertised_flags\(\))\s*",
+                            value), value
+    peer = (ROOT / "port/linux/src/delta_peer_game.c").read_text(encoding="latin-1")
+    body = re.search(r"unsigned char delta_peer_advertised_flags\(void\)\s*\{(.*?)\n\}", peer, re.S)
+    assert body, "delta_peer_advertised_flags not found"
+    returns = re.findall(r"return ([^;]+);", body.group(1))
+    assert returns and all(value.strip() in ("0", "HALO_PORT_ADVERTISED_DEDICATED_FLAG") for value in returns), returns

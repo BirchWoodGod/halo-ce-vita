@@ -40,7 +40,7 @@ static void texture_decode_fuzz_level(const struct xgpu_texture_description *des
 	case _texel_dxt5:
 		/* (the OpenGL ES upload's and the Guide's decoder; the others send
 		DXT as it is) */
-		dxt_decode_level(kind, source, width, height, depth, destination);
+		dxt_decode_level(kind, source, width, height, depth, dxt_rounding(description), destination);
 		break;
 	default:
 #if defined(HALO_BGFX) || defined(HALO_CONSOLE_NATIVE_RENDERER)

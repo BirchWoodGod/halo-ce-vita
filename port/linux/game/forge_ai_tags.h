@@ -88,4 +88,46 @@ unsigned long forge_ai_tags_data_bytes(
 unsigned long forge_ai_tags_load_milliseconds(
 	void);
 
+/* ---------- other maps' objects (game.forge_full_list) */
+
+/* an object another map has, by its group and tag path */
+struct forge_ai_catalog_entry
+{
+	unsigned long group_tag;
+	char path[128];
+};
+
+/* (the Forge menu's OTHER MAPS) the objects a map in the maps folder has
+that Forge could bring in (map: its short name, "b40"), read from its file
+the first time and kept until another map's are asked for: how many, and
+the entries (NULL with none). Only the Xbox's maps are read */
+long forge_ai_tags_catalog(
+	char const *map,
+	struct forge_ai_catalog_entry const **entries);
+void forge_ai_tags_catalog_forget(
+	void);
+/* whether a map (its short name) is in the maps folder and is one Forge can
+read objects from (an Xbox map) */
+boolean forge_ai_tags_map_readable(
+	char const *map);
+
+/* (forge.c, a Forge game, between ticks) an object of another map brought
+into this one now: its tag, and every tag it reaches (models, shaders,
+bitmaps, sounds, effects, projectiles...), read from that map's file as the
+factions' are, added to the table after the tags already there; its pixels
+and samples in a data file of the cache folder. Its tag index, or NONE
+(why says why). A tag this map already has of that group and path is the
+map's, and nothing is read */
+long forge_ai_tags_import(
+	char const *map,
+	unsigned long group_tag,
+	char const *path,
+	char *why,
+	int why_size);
+
+/* whether a tag is an object brought in from another map by
+forge_ai_tags_import (not a faction's or a tag it reaches) */
+boolean forge_ai_tags_imported(
+	long tag_index);
+
 #endif

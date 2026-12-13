@@ -29,6 +29,7 @@ MCC prompts draw the stock style (2) and no controller glyphs */
 long halo_screen_width(void);
 int config_boolean(char const *name);
 long hud_hires_asset_count(void);
+long hud_hires_mcc_asset(void const *bitmap);
 char const *hud_hires_asset_tag(long asset);
 /* port: GulchCE's high-res HUD registers these buttons as placeholders,
 which ours does not do yet: MCC maps keep their own button art here */
@@ -75,6 +76,18 @@ void mcc_hud_weapon_frame_begin(long hud_index)
 void mcc_hud_weapon_frame_end(void)
 {
     mcc_weapon_frame=NONE;
+}
+
+/* Whether a meter's sheet is point sampled: an MCC map's own sheet (not one
+ * the high-res HUD stands in for, hud_hires_mcc_asset). A meter's fill order
+ * is in its texels' color; filtered, a texel at the edge of one of its rows
+ * mixes in the row next to it or the gap between them, and the fill there
+ * runs on past the meter's value as a thin line (Crash Site's minigun: a
+ * line along the top of its third ammunition bar, #2494). Its edges are a
+ * little rougher point sampled, as the Xbox's were drawn larger. */
+boolean mcc_hud_meter_point_sampled(struct bitmap_data const *bitmap)
+{
+    return mcc_cache_tags_loaded() && bitmap && hud_hires_mcc_asset(bitmap) == NONE;
 }
 
 void mcc_hud_glyphs_dispose(void)
@@ -283,11 +296,18 @@ boolean mcc_hud_anchor_point(short anchor, struct hud_placement_definition const
      * player's frame from its viewport; leave the small split-screen seam
      * inset alone. Cap the correction at 5% of the 480p screen so zoom
      * layouts retain their extra inset. Centre anchors use the native path. */
-    frame=*window;
-    frame.x0-=mcc_hud_frame_inset(window->x0-viewport->x0,horizontal_inset);
-    frame.x1+=mcc_hud_frame_inset(viewport->x1-window->x1,horizontal_inset);
-    frame.y0-=mcc_hud_frame_inset(window->y0-viewport->y0,24);
-    frame.y1+=mcc_hud_frame_inset(viewport->y1-window->y1,24);
+    /* With display.mcc_hud_safe_zone (off by default), the corners and edge
+     * centers sit in display.hud_safe_zone's frame instead, as a stock map's
+     * corners do (hud_safe_zone_bounds). */
+    if (config_boolean("display.mcc_hud_safe_zone")) {
+        hud_safe_zone_bounds(&frame);
+    } else {
+        frame=*window;
+        frame.x0-=mcc_hud_frame_inset(window->x0-viewport->x0,horizontal_inset);
+        frame.x1+=mcc_hud_frame_inset(viewport->x1-window->x1,horizontal_inset);
+        frame.y0-=mcc_hud_frame_inset(window->y0-viewport->y0,24);
+        frame.y1+=mcc_hud_frame_inset(viewport->y1-window->y1,24);
+    }
     if (anchor<4) {
         x=(anchor&1 ? frame.x1 : frame.x0)+placement->offset.x*scale*(anchor&1 ? -1 : 1);
         y=(anchor&2 ? frame.y1 : frame.y0)+placement->offset.y*scale*(anchor&2 ? -1 : 1);
@@ -348,23 +368,32 @@ void mcc_hud_title_bounds(rectangle2d *bounds, short justification, unsigned lon
     }
 }
 
-/* An MCC title whose last line would fall past the bottom of the 480-line
- * interface is moved up until it fits (never above the top). Some Workshop
- * campaigns place titles lower than the screen holds; the text is shown
- * instead of cut off. Needs the title's draw mode set first. */
-void mcc_hud_title_fit(rectangle2d *bounds, wchar_t const *text)
+/* An MCC title's text as MCC lays it out: a line break that follows
+ * another, with nothing between them, starts no new line. Workshop
+ * campaigns break their titles' lines with "\r\n\r\n" (Lumoria, Crash
+ * Site, Combat Revolved), and make a blank line with a space between two
+ * breaks; read as one line each, their text ran past its box and the
+ * bottom of the screen. Each run of breaks ('\r', '\n' or "|n") is one
+ * '\r' here. Any other map's text is given back as it is. */
+wchar_t const *mcc_hud_title_text(wchar_t const *text)
 {
-    rectangle2d layout, text_bounds, cursor_bounds;
-    long overflow;
-    if (!mcc_cache_tags_loaded() || !bounds || !text) return;
-    layout = *bounds;
-    layout.y1 = SHORT_MAX;
-    draw_unicode_string_compute_bounds(&layout, text, &text_bounds, &cursor_bounds);
-    overflow = (long)text_bounds.y1 - 480;
-    if (overflow <= 0) return;
-    if (overflow > bounds->y0) overflow = bounds->y0;
-    if (overflow <= 0) return;
-    bounds->y0 = (short)(bounds->y0 - overflow);
-    bounds->y1 = (short)(bounds->y1 - overflow);
+    static wchar_t collapsed[4096];
+    long in, out = 0;
+    boolean breaking = FALSE;
+    if (!mcc_cache_tags_loaded() || !text) return text;
+    for (in = 0; text[in]; in++) {
+        boolean line_break = text[in] == L'\r' || text[in] == L'\n' || (text[in] == L'|' && text[in + 1] == L'n');
+        if (out >= (long)NUMBEROF(collapsed) - 1) return text;
+        if (line_break) {
+            if (text[in] == L'|') in++;
+            if (!breaking) collapsed[out++] = L'\r';
+            breaking = TRUE;
+            continue;
+        }
+        breaking = FALSE;
+        collapsed[out++] = text[in];
+    }
+    collapsed[out] = 0;
+    return collapsed;
 }
 #endif /* HALO_MCC */

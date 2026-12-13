@@ -98,6 +98,7 @@ symbols in this file:
 #include "mcc_main.h" /* port: mcc_main_network_load_failed */
 #include "mcc_cache.h" /* port: mcc_level_name */
 #include "cache/cache_files.h" /* port: cache_files_map_loadable */
+#include "opensauce_maps.h" /* port: opensauce_maps_join_refusal */
 #include "interface/ui_widget.h" /* port: display_error_text_when_main_menu_loaded */
 
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
@@ -458,7 +459,7 @@ boolean network_game_has_free_player_slot(
 #endif
 #ifdef HALO_SERVER
 	/* port: a dedicated server with Custom Edition players takes 16 players,
-	the most a Custom Edition client's game holds (server/src/server_ce.c);
+	the most a Custom Edition client's game holds (port/linux/host/server_ce.c);
 	without them, its own limit */
 	{
 		boolean server_ce_players_present(void);
@@ -829,9 +830,17 @@ static void network_game_map_load_failed(
 	if (mcc_main_network_load_failed(map_name))
 		return;
 	error(_error_silent, "network game: can't load map '%s': leaving the game", map_name);
-	snprintf(message, sizeof(message),
-		"Couldn't load the game's map \"%.63s\". It's missing from the maps folder or damaged.",
-		strrchr(map_name, '\\') ? strrchr(map_name, '\\') + 1 : map_name);
+	/* port: an OpenSauce map joined from a Delta host whose file this
+	machine lacks or has another of: the file it needs (opensauce_maps.h) */
+#ifdef HALO_GAME_BROWSER
+	if (!opensauce_maps_join_refusal(strrchr(map_name, '\\') ? strrchr(map_name, '\\') + 1 : map_name, message,
+		(int)sizeof(message)))
+#endif
+	{
+		snprintf(message, sizeof(message),
+			"Couldn't load the game's map \"%.63s\". It's missing from the maps folder or damaged.",
+			strrchr(map_name, '\\') ? strrchr(map_name, '\\') + 1 : map_name);
+	}
 	for (index = 0; message[index] && index < NUMBEROF(text) - 1; index++)
 		text[index] = (wchar_t)(unsigned char)message[index];
 	text[index] = 0;

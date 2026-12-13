@@ -708,6 +708,91 @@ short hud_get_nav_point_render_type(
 	return render_type;
 }
 
+#ifdef HALO_CUSTOM_EDITION
+#include "opensauce.h"
+
+boolean hud_numbers_unscaled_size(short characters, real *width, real *height);
+
+/* port: an OpenSauce map's waypoints (SPV3's), often several close
+together, stacked their distance labels into one block no one could read.
+On those maps alone, a frame's labels are held while its waypoints are drawn
+(hud_render_nav_points), then drawn nearest first, leaving out each that
+would cover one already drawn. Every other map draws each label with its
+arrow, as the Xbox did. */
+enum
+{
+	HUD_NAV_POINT_LABELS_MAXIMUM = MAXIMUM_NUMBER_OF_NAV_POINTS,
+	/* (three digits, the point, one more digit and the "m") */
+	HUD_NAV_POINT_LABEL_CHARACTERS = 6,
+};
+
+struct hud_nav_point_label
+{
+	struct hud_absolute_placement_definition placement;
+	struct number_hud_element_definition numbers;
+	short value;
+	short decimal_value;
+	real distance;
+};
+
+static struct
+{
+	boolean holding;
+	short count;
+	struct hud_nav_point_label labels[HUD_NAV_POINT_LABELS_MAXIMUM];
+} hud_nav_point_labels;
+
+static void hud_nav_point_labels_draw(
+	short local_player_index)
+{
+	struct hud_nav_point_label *labels = hud_nav_point_labels.labels;
+	short count = hud_nav_point_labels.count;
+	short drawn[HUD_NAV_POINT_LABELS_MAXIMUM];
+	short drawn_count = 0;
+	short index;
+	real width = 0.0f;
+	real height = 0.0f;
+	boolean sized = hud_numbers_unscaled_size(HUD_NAV_POINT_LABEL_CHARACTERS, &width, &height);
+
+	hud_nav_point_labels.holding = FALSE;
+	hud_nav_point_labels.count = 0;
+	/* (nearest first) */
+	for (index = 1; index < count; index++)
+	{
+		struct hud_nav_point_label label = labels[index];
+		short at = index;
+
+		while (at > 0 && labels[at - 1].distance > label.distance)
+		{
+			labels[at] = labels[at - 1];
+			at--;
+		}
+		labels[at] = label;
+	}
+	for (index = 0; index < count; index++)
+	{
+		struct hud_nav_point_label const *label = &labels[index];
+		short other;
+
+		for (other = 0; sized && other < drawn_count; other++)
+		{
+			struct hud_nav_point_label const *shown = &labels[drawn[other]];
+
+			if (fabs((real)(label->numbers.placement.offset.x - shown->numbers.placement.offset.x)) < width &&
+				fabs((real)(label->numbers.placement.offset.y - shown->numbers.placement.offset.y)) < height)
+			{
+				break;
+			}
+		}
+		if (sized && other < drawn_count)
+			continue;
+		hud_draw_numbers(local_player_index, &label->placement, &label->numbers, label->value,
+			label->decimal_value, 0, 0, 0.0f);
+		drawn[drawn_count++] = index;
+	}
+}
+#endif
+
 void custom_render_nav_point(
 	short local_player_index,
 	real_point3d const *position,
@@ -927,6 +1012,23 @@ void custom_render_nav_point(
 							fabs(decimal_modulus*distance),
 							decimal_modulus));
 
+#ifdef HALO_CUSTOM_EDITION
+					if (hud_nav_point_labels.holding)
+					{
+						if (hud_nav_point_labels.count < HUD_NAV_POINT_LABELS_MAXIMUM)
+						{
+							struct hud_nav_point_label *label =
+								&hud_nav_point_labels.labels[hud_nav_point_labels.count++];
+
+							label->placement = placement;
+							label->numbers = numbers;
+							label->value = (short)fast_ftol_C(distance);
+							label->decimal_value = decimal_value;
+							label->distance = distance;
+						}
+					}
+					else
+#endif
 					hud_draw_numbers(
 						local_player_index,
 						&placement,
@@ -957,7 +1059,10 @@ void hud_render_nav_points(
 	{
 		struct hud_nav_point_player_datum *datum = get_nav_point_datum(local_player_index);
 		short nav_point_index;
-
+#ifdef HALO_CUSTOM_EDITION
+		hud_nav_point_labels.holding = opensauce_map_active();
+		hud_nav_point_labels.count = 0;
+#endif
 		for (nav_point_index = 0; nav_point_index<MAXIMUM_NUMBER_OF_NAV_POINTS; nav_point_index++)
 		{
 			struct hud_nav_point_datum *nav_point = &datum->nav_points[nav_point_index];
@@ -1043,6 +1148,10 @@ void hud_render_nav_points(
 				nav_point->nav_index,
 				nav_point->screen_type);
 		}
+#ifdef HALO_CUSTOM_EDITION
+		if (hud_nav_point_labels.holding)
+			hud_nav_point_labels_draw(local_player_index);
+#endif
 	}
 
 	game_engine_render_nav_points(local_player_index);

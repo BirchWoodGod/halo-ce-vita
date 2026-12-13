@@ -21,6 +21,13 @@ Conventions carried over from the Xbox:
 - Vertex data is read from guest memory at draw time.
 */
 
+/* (the call trace's alone: tools/test_render_device_calltrace.py links its
+own stand-in in place of this file. A game build that defined it would log
+through functions only that stand-in has) */
+#ifdef D3D8_CALLTRACE
+#error "D3D8_CALLTRACE is for the renderer interface's call trace only, never a game build"
+#endif
+
 #include "plasma_model_shader.h" /* the Light effects (port/linux/src/plasma_model_shader.c) */
 #include "plasma_occlusion.h"
 #include "xgpu.h"
@@ -32,6 +39,8 @@ Conventions carried over from the Xbox:
 #include "port_config.h"
 #include "thread_stop.h"
 #include "xgpu_tone_map.h"
+#include "modern_lighting.h"
+#include "opensauce_shader_extensions.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -56,6 +65,9 @@ static void prep_vertex_program_made(struct vertex_shader_object *object);
 static void prep_note(unsigned long *noted, struct vertex_shader_object *object, BOOL immediate, BOOL lit,
 	BOOL plasma, BOOL depth_bias, unsigned long packed_mask, const struct nv2a_pixel_shader_key *pixel);
 static void prep_present(void);
+static void prep_note_pipeline(struct vertex_shader_object *object, BOOL immediate, BOOL lit, BOOL plasma,
+	BOOL depth_bias, unsigned long packed_mask, const struct nv2a_pixel_shader_key *pixel,
+	unsigned long long state, unsigned long long stencil, unsigned long target);
 #endif
 
 #ifdef HALO_BGFX
@@ -72,6 +84,7 @@ static void bg_draw_indexed(D3DPRIMITIVETYPE type, unsigned long count, const WO
 static void bg_draw_immediate(D3DPRIMITIVETYPE type, unsigned long count);
 static void bg_clear(DWORD count, const D3DRECT *rectangles, DWORD flags, D3DCOLOR color, float z, DWORD stencil);
 static void bg_present(void);
+static void bg_draw_picture(const unsigned char *rgba, long width, long height);
 static void bg_frame_account(char *text, size_t size);
 static void bg_mcc_texture_forget(const DWORD *resource);
 static void bg_visibility_begin(void);
@@ -85,6 +98,15 @@ is HDR10 */
 static BOOL bg_hdr_targets(void);
 static void bg_tone_map(short x0, short y0, short x1, short y1);
 static BOOL bg_hdr10(void);
+/* display.glow's bloom over a window's 3D view (modern_lighting.c's
+halo_ml_bloom, drawn by bgfx) */
+static void bg_glow(short x0, short y0, short x1, short y1);
+#ifndef HALO_CONSOLE_NO_GPU_TRACE
+/* the draw list's frame (the tracing section): 0 its start, 1 its end, 2
+the next frame's end */
+static void bg_draw_list_frame(int phase);
+static struct bg_target *bg_target_find(DWORD data);
+#endif
 #endif
 #ifdef HALO_VULKAN
 /* the Android app's Vulkan backend in place of OpenGL ES (display.renderer =
@@ -125,6 +147,20 @@ static BOOL console_native_renderer_chosen(void)
 {
 	return !strcmp(config_string("display.renderer"), "native");
 }
+#endif
+
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+/* debug.draw_hash: every draw, clear and frame hashed as the game hands it
+over (d3d8_draw_hash.inl, at the end of this file; draw_hash.h) */
+#include "draw_hash.h"
+struct render_target_entry;
+static int draw_hash_enabled(void);
+static void draw_hash_draw(int kind, D3DPRIMITIVETYPE primitive_type, unsigned long first, unsigned long count,
+	const WORD *indices);
+static void draw_hash_clear(DWORD count, CONST D3DRECT *rectangles, DWORD flags, D3DCOLOR color, float z,
+	DWORD stencil);
+static uint64_t draw_hash_picture(const struct render_target_entry *back_buffer);
+static void draw_hash_present(const uint64_t *picture);
 #endif
 
 void d3d8_surface_initialize(D3DSurface *surface, D3DFORMAT format, unsigned long width, unsigned long height);
@@ -702,6 +738,22 @@ void halo_screen_ui_offset(unsigned char centered)
 	ui_offset = centered ? (halo_screen_width() - 640) / 2 : 0;
 }
 
+long halo_screen_ui_view_offset(long view_width)
+{
+	long width = halo_screen_width();
+
+	if (width <= 640)
+		return 0;
+	if (view_width <= 0 || view_width >= width)
+		return (width - 640) / 2;
+	return (width - 640) * view_width / width / 2;
+}
+
+void halo_screen_ui_offset_view(long view_width)
+{
+	ui_offset = halo_screen_ui_view_offset(view_width);
+}
+
 /* ---------- state the XDK header's inline functions read and write */
 
 DWORD D3D__RenderState[D3DRS_MAX];
@@ -762,8 +814,10 @@ struct vertex_shader_object
 	unsigned char plasma_tried;
 #ifdef HALO_BGFX
 	/* as shader[], lit_shader[] and their Light effects forms, the bgfx
-	backend's (d3d8_bgfx.inl): [immediate + lit * 2 + plasma * 4] */
-	void *bg_shader[8];
+	backend's (d3d8_bgfx.inl): [immediate + lit * 2 + plasma * 4 + world * 8],
+	world the lit form that hands on the world position for OpenSauce's
+	shader extensions too */
+	void *bg_shader[16];
 #endif
 #ifdef HALO_VULKAN
 	/* the Vulkan backend's name for its program: a hash of its instructions
@@ -1205,6 +1259,31 @@ static struct
 	const char *dump_shaders;
 	BOOL statistics;
 } debug_settings;
+
+/* (read as the renderer starts: gl_initialize, bg_initialize) */
+static void debug_settings_read(void)
+{
+	debug_settings.skip_vertex_shaders = config_string("debug.gpu_skip_vertex_shaders");
+	debug_settings.dump_shaders = *config_string("debug.gpu_dump_shaders") ?
+		config_string("debug.gpu_dump_shaders") : NULL;
+	debug_settings.statistics = config_boolean("debug.gpu_stats");
+}
+
+/* whether debug.gpu_skip_vertex_shaders names the vertex shader */
+static BOOL debug_skip_vertex_shader(unsigned long id)
+{
+	const char *skip = debug_settings.skip_vertex_shaders;
+
+	while (skip && *skip)
+	{
+		if ((unsigned long)atol(skip) == id)
+			return TRUE;
+		skip = strchr(skip, ',');
+		if (skip)
+			skip++;
+	}
+	return FALSE;
+}
 
 /* ---------- GL state cache
 
@@ -2188,8 +2267,8 @@ static void program_adopt(GLuint vertex_shader, GLuint fragment_shader, GLuint p
 /* The visibility tests' query objects (lens flares, light glows: the game's
 rasterizer_lights.c). Desktop OpenGL 4.5 creates them typed and at once
 (glCreateQueries): AMD's driver was seen handing out zero and repeated names
-from glGenQueries. Any name zero falls back to glGenQueries. Based on work by
-chester (GulchCE). */
+from glGenQueries. Any name zero falls back to glGenQueries. Following
+chester's findings in GulchCE. */
 static void visibility_queries_create(void)
 {
 #if !defined(HALO_GL_ES) && !defined(__APPLE__) && !defined(HALO_CONSOLE_GL_LAYER)
@@ -2222,8 +2301,8 @@ loses results delivered through the mapped buffer: no sun lens flares,
 flashlight or light object glows. Only NVIDIA's driver takes the buffer, for
 its throughput in scenes with hundreds of tests (The Library); every other
 desktop driver reads each available query. debug.gpu_visibility_readback
-("cpu", "buffer") overrides. A console's GL layer keeps the buffer. Based on
-work by chester (GulchCE). */
+("cpu", "buffer") overrides. A console's GL layer keeps the buffer. Following
+chester's findings in GulchCE. */
 static BOOL visibility_results_buffered(void)
 {
 #ifdef HALO_CONSOLE_GL_LAYER
@@ -2446,10 +2525,7 @@ static void gl_initialize(void)
 		glVertexAttrib4fv(index, device.attributes[index]);
 	}
 	memory_watch_initialize();
-	debug_settings.skip_vertex_shaders = config_string("debug.gpu_skip_vertex_shaders");
-	debug_settings.dump_shaders = *config_string("debug.gpu_dump_shaders") ?
-		config_string("debug.gpu_dump_shaders") : NULL;
-	debug_settings.statistics = config_boolean("debug.gpu_stats");
+	debug_settings_read();
 #ifdef HALO_CONSOLE_GL_LAYER
 	visibility_run.draw_again = (void (*)(GLenum, GLint, GLsizei))gl_function_extra("console_gl_draw_again");
 	visibility_run.enabled = visibility_run.draw_again && config_boolean("console.visibility_test_runs");
@@ -2761,26 +2837,33 @@ HRESULT WINAPI Direct3D_CreateDevice(UINT adapter, D3DDEVTYPE device_type, void 
 		backends, and the game stops, before any window: CI's check) */
 		bg_shader_check_if_asked();
 #endif
-		/* (the dedicated server and a probe draw nothing: server/src) */
+		/* (the dedicated server and a probe draw nothing: port/linux/host) */
 		if (!config_boolean("debug.null_renderer") &&
 #ifdef HALO_GAME_BROWSER
 			!browser_headless() &&
 #endif
 			platform_video_initialize(width, height))
+#if defined(HALO_BGFX) || defined(HALO_VULKAN)
+		{
+			/* (OpenGL, or OpenGL ES, when bgfx or Android's Vulkan renderer
+			does not start: a window of its own. Android has both, chosen
+			apart, game issue #1800) */
 #ifdef HALO_BGFX
-		{
-			/* (OpenGL when bgfx does not start: a window of its own) */
-			if (!xgpu_bgfx)
-				gl_initialize();
-			else if (!bg_initialize() && platform_video_reopen_for_gl())
-				gl_initialize();
-		}
-#elif defined(HALO_VULKAN)
-		{
-			/* (OpenGL ES when Vulkan does not start: a window of its own) */
-			if (!xgpu_vulkan)
-				gl_initialize();
-			else if (!vk_initialize() && platform_video_reopen_for_gl())
+			if (xgpu_bgfx)
+			{
+				if (!bg_initialize() && platform_video_reopen_for_gl())
+					gl_initialize();
+			}
+			else
+#endif
+#ifdef HALO_VULKAN
+			if (xgpu_vulkan)
+			{
+				if (!vk_initialize() && platform_video_reopen_for_gl())
+					gl_initialize();
+			}
+			else
+#endif
 				gl_initialize();
 		}
 #elif defined(HALO_CONSOLE_NATIVE_RENDERER)
@@ -2804,10 +2887,12 @@ HRESULT WINAPI Direct3D_CreateDevice(UINT adapter, D3DDEVTYPE device_type, void 
 #ifdef HALO_BGFX
 			if (xgpu_bgfx)
 				renderer = bg_renderer_name();
-#elif defined(HALO_VULKAN)
+#endif
+#ifdef HALO_VULKAN
 			if (vk_active())
 				renderer = vk_renderer_name();
-#elif defined(HALO_CONSOLE_NATIVE_RENDERER)
+#endif
+#if defined(HALO_CONSOLE_NATIVE_RENDERER) && !defined(HALO_BGFX) && !defined(HALO_VULKAN)
 			if (cr_active())
 				renderer = "native";
 #endif
@@ -2908,7 +2993,9 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 	memset(&state, 0, sizeof(state));
 	platform_menus_set_active(menus_active != 0);
 	platform_ui_pointer_set_active(menus_active != 0);
-#ifdef HALO_BGFX
+#if defined(HALO_BGFX) && defined(HALO_VULKAN)
+	if (!menus_active || !(device.gl_ready || bg_active() || vk_active()) || !platform_ui_pointer_read(&state))
+#elif defined(HALO_BGFX)
 	if (!menus_active || !(device.gl_ready || bg_active()) || !platform_ui_pointer_read(&state))
 #elif defined(HALO_VULKAN)
 	if (!menus_active || !(device.gl_ready || vk_active()) || !platform_ui_pointer_read(&state))
@@ -3038,8 +3125,14 @@ HRESULT WINAPI D3DDevice_GetDepthStencilSurface(D3DSurface **result)
 left out of a console's build without them) */
 #define trace_frame() FALSE
 #define trace_draw(kind, type, count, first_vertex) ((void)0)
+#define draw_list_skip(reason) ((void)0)
 #else
 static BOOL trace_frame(void);
+/* why the renderer left out the draw in hand, for the draw list (the
+tracing section below; NULL: drawn): each renderer notes it where it drops
+a draw */
+static const char *draw_list_skipped;
+#define draw_list_skip(reason) ((void)(draw_list_skipped = (reason)))
 #endif
 
 void WINAPI D3DDevice_SetRenderTarget(D3DSurface *render_target, D3DSurface *depth_stencil)
@@ -3152,9 +3245,13 @@ void WINAPI D3DDevice_BeginVisibilityTest(void)
 
 		device.counter_next = (device.counter_next + 1) % VISIBILITY_TEST_SLOTS;
 		device.counter_active = device.counter_next;
+		/* (zeroed in the command stream, before this test's draws and after
+		the slot's last ones: not through host_gl_buffer_write's
+		unsynchronized mapping, whose write the CPU makes at once, which
+		some drivers (#2472) lose under the counts their GPU still holds) */
 		glBindBuffer(GL_ATOMIC_COUNTER_BUFFER, device.visibility_counters);
-		host_gl_buffer_write(GL_ATOMIC_COUNTER_BUFFER, (unsigned int)(device.counter_active * sizeof(GLuint)),
-			sizeof(zero), &zero);
+		glBufferSubData(GL_ATOMIC_COUNTER_BUFFER, (GLintptr)(device.counter_active * sizeof(GLuint)), sizeof(zero),
+			&zero);
 		glBindBuffer(GL_ATOMIC_COUNTER_BUFFER, 0);
 		return;
 	}
@@ -4625,6 +4722,102 @@ static GLenum blend_equation(DWORD operation)
 	}
 }
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+/* the sky drawn after the opaque scene (render_window, render.c), on the
+pixels nothing in that scene coloured, the ones the sky's own draws,
+drawn first without depth, would have been seen on. A pixel's depth can't
+tell those apart: far terrain at the far plane's edge writes the cleared
+depth (1, the depth buffer's last step) as well, and a sky tested at that
+depth drew over it (d40's distant ridge). So a stencil bit the game never
+uses marks them: while the scene is drawn (HALO_SKY_LATE_COVER), every
+draw that writes colour sets it on each pixel it passes on, along with the
+game's own stencil writes; the sky (HALO_SKY_LATE_SKY) is then drawn where
+it is still clear. The window's clear (rasterizer_set_target) clears the
+stencil with the depth, to 0. Applied after the draw's own states. From
+Lord BirchWood's Vita port (its GXM device has its own) */
+enum
+{
+	HALO_SKY_LATE_OFF,
+	HALO_SKY_LATE_COVER,
+	HALO_SKY_LATE_SKY
+};
+
+/* (the game's stencil masks are 1 and 3: rasterizer_set_stencil_mode) */
+#define SKY_COVERED_STENCIL_BIT 0x80u
+
+static int device_sky_late;
+/* the depth and stencil surface the scene is drawn into (others: the
+draws as they are) */
+static const D3DSurface *device_sky_surface;
+
+/* the first-person weapon's box (render_window): the sky drawn first
+inside it, scissored, the rectangle normalized (-1 to 1, y down) within the
+viewport */
+static BOOL device_sky_box_on;
+static float device_sky_box[4];
+
+void halo_d3d_sky_box(const float *rectangle)
+{
+	device_sky_box_on = rectangle != NULL;
+	if (rectangle)
+		memcpy(device_sky_box, rectangle, sizeof(device_sky_box));
+}
+
+void halo_d3d_sky_late(int phase)
+{
+	device_sky_late = phase;
+	if (phase == HALO_SKY_LATE_COVER)
+		device_sky_surface = device.depth_stencil;
+}
+
+/* (this OpenGL renderer's draws only: the bgfx and native renderers draw
+the sky first) */
+int halo_d3d_sky_late_supported(void)
+{
+#ifdef HALO_BGFX
+	if (bg_active())
+		return 0;
+#endif
+#ifdef HALO_CONSOLE_NATIVE_RENDERER
+	if (cr_active())
+		return 0;
+#endif
+	return 1;
+}
+
+/* whether a stencil test passes on a stencil of 0, the cleared one the sky
+drawn first met: (reference & mask) compared with 0 */
+static BOOL stencil_passes_on_clear(GLenum function, GLuint reference, GLuint mask)
+{
+	GLuint value = reference & mask;
+
+	switch (function)
+	{
+	case GL_EQUAL:
+	case GL_LEQUAL: return value == 0;
+	case GL_NOTEQUAL:
+	case GL_GREATER: return value != 0;
+	case GL_GEQUAL:
+	case GL_ALWAYS: return TRUE;
+	default: return FALSE;
+	}
+}
+
+/* the game's scissor for the draws that follow (the dynamic lights' and the
+object shadows' passes over the structure: rasterizer_xbox_environment.c,
+rasterizer_xbox_shadows.c): the rectangle, normalized (-1 to 1, y down)
+within the viewport, or none. From Lord BirchWood's Vita port */
+static BOOL device_scissor_on;
+static float device_scissor[4];
+
+void halo_d3d_scissor(const float *rectangle)
+{
+	device_scissor_on = rectangle != NULL;
+	if (rectangle)
+		memcpy(device_scissor, rectangle, sizeof(device_scissor));
+}
+#endif
+
 static void apply_raster_state(BOOL has_depth)
 {
 	DWORD *rs = D3D__RenderState;
@@ -4649,12 +4842,66 @@ static void apply_raster_state(BOOL has_depth)
 	what keeps a split-screen window's geometry from bleeding across the divider */
 	/* (glScissor takes the corner and the size, as glViewport does) */
 	memcpy(scissor, viewport, sizeof(scissor));
+#ifdef HALO_CONSOLE_FILL_SAVERS
+	if (device_sky_box_on)
+	{
+		/* (rounded outward two whole pixels, then within the viewport) */
+		float width = (float)device.viewport.Width, height = (float)device.viewport.Height;
+		GLint x0 = target_pixel((float)floor(device.viewport.X + (device_sky_box[0] + 1.0f) * 0.5f * width) - 2.0f, 0);
+		GLint y0 = target_pixel((float)floor(device.viewport.Y + (device_sky_box[1] + 1.0f) * 0.5f * height) - 2.0f, 1);
+		GLint x1 = target_pixel((float)ceil(device.viewport.X + (device_sky_box[2] + 1.0f) * 0.5f * width) + 2.0f, 0);
+		GLint y1 = target_pixel((float)ceil(device.viewport.Y + (device_sky_box[3] + 1.0f) * 0.5f * height) + 2.0f, 1);
+		GLint low_y = y0 < y1 ? y0 : y1, high_y = y0 < y1 ? y1 : y0;
+
+		if (x0 < viewport[0])
+			x0 = viewport[0];
+		if (low_y < viewport[1])
+			low_y = viewport[1];
+		if (x1 > viewport[0] + viewport[2])
+			x1 = viewport[0] + viewport[2];
+		if (high_y > viewport[1] + viewport[3])
+			high_y = viewport[1] + viewport[3];
+		scissor[0] = x0;
+		scissor[1] = low_y;
+		scissor[2] = x1 > x0 ? x1 - x0 : 0;
+		scissor[3] = high_y > low_y ? high_y - low_y : 0;
+	}
+	/* (never with the sky's box: that one is set only around the sky's
+	draws, this one only around the lights' and shadows' passes) */
+	if (device_scissor_on)
+	{
+		/* (the rectangle in the viewport's units, rounded outward a whole
+		pixel, then within the viewport: an empty one draws nothing) */
+		float width = (float)device.viewport.Width, height = (float)device.viewport.Height;
+		GLint x0 = target_pixel((float)floor(device.viewport.X + (device_scissor[0] + 1.0f) * 0.5f * width) - 1.0f, 0);
+		GLint y0 = target_pixel((float)floor(device.viewport.Y + (device_scissor[1] + 1.0f) * 0.5f * height) - 1.0f, 1);
+		GLint x1 = target_pixel((float)ceil(device.viewport.X + (device_scissor[2] + 1.0f) * 0.5f * width) + 1.0f, 0);
+		GLint y1 = target_pixel((float)ceil(device.viewport.Y + (device_scissor[3] + 1.0f) * 0.5f * height) + 1.0f, 1);
+
+		if (x0 < viewport[0])
+			x0 = viewport[0];
+		if (y0 < viewport[1])
+			y0 = viewport[1];
+		if (x1 > viewport[0] + viewport[2])
+			x1 = viewport[0] + viewport[2];
+		if (y1 > viewport[1] + viewport[3])
+			y1 = viewport[1] + viewport[3];
+		scissor[0] = x0;
+		scissor[1] = y0;
+		scissor[2] = x1 > x0 ? x1 - x0 : 0;
+		scissor[3] = y1 > y0 ? y1 - y0 : 0;
+	}
+#endif
 	if (memcmp(gl_state.scissor, scissor, sizeof(scissor)))
 	{
 		memcpy(gl_state.scissor, scissor, sizeof(scissor));
 		glScissor(scissor[0], scissor[1], scissor[2], scissor[3]);
 	}
+#ifdef HALO_CONSOLE_FILL_SAVERS
+	state_enable(&gl_state.scissor_test, GL_SCISSOR_TEST, (scissor[2] > 0 && scissor[3] > 0) || device_sky_box_on || device_scissor_on);
+#else
 	state_enable(&gl_state.scissor_test, GL_SCISSOR_TEST, scissor[2] > 0 && scissor[3] > 0);
+#endif
 	depth_range[0] = device.viewport.MinZ;
 	depth_range[1] = device.viewport.MaxZ;
 	if (memcmp(gl_state.depth_range, depth_range, sizeof(depth_range)))
@@ -4684,6 +4931,76 @@ static void apply_raster_state(BOOL has_depth)
 		}
 	}
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+	{
+		BOOL stencil = has_depth && rs[D3DRS_STENCILENABLE];
+		GLenum function = GL_ALWAYS;
+		GLuint reference = 0, value_mask = 0, write_mask = 0;
+		GLenum operations[3] = {GL_KEEP, GL_KEEP, GL_KEEP};
+
+		if (stencil)
+		{
+			function = rs[D3DRS_STENCILFUNC] ? (GLenum)rs[D3DRS_STENCILFUNC] : GL_NEVER;
+			reference = rs[D3DRS_STENCILREF];
+			value_mask = rs[D3DRS_STENCILMASK];
+			operations[0] = stencil_operation(rs[D3DRS_STENCILFAIL]);
+			operations[1] = stencil_operation(rs[D3DRS_STENCILZFAIL]);
+			operations[2] = stencil_operation(rs[D3DRS_STENCILPASS]);
+			write_mask = rs[D3DRS_STENCILWRITEMASK];
+		}
+		if (device_sky_late != HALO_SKY_LATE_OFF && has_depth && device.depth_stencil == device_sky_surface)
+		{
+			if (device_sky_late == HALO_SKY_LATE_SKY)
+			{
+				/* the sky: on the pixels not covered, if its own test
+				passed on the cleared stencil it was drawn first on */
+				function = !stencil || stencil_passes_on_clear(function, reference, value_mask) ? GL_EQUAL : GL_NEVER;
+				reference = 0;
+				value_mask = SKY_COVERED_STENCIL_BIT;
+				operations[0] = operations[1] = operations[2] = GL_KEEP;
+				write_mask = 0;
+				stencil = TRUE;
+			}
+			else if (write && operations[0] == GL_KEEP && operations[1] == GL_KEEP &&
+				(operations[2] == GL_KEEP || operations[2] == GL_REPLACE))
+			{
+				/* the scene: the bit set where the draw passes, with the
+				game's own stencil written as it says (its modes keep the
+				stencil on a failed test, and keep or replace it on a
+				passing one) */
+				if (operations[2] == GL_KEEP)
+					write_mask = 0;
+				value_mask &= ~SKY_COVERED_STENCIL_BIT;
+				reference = (reference & ~SKY_COVERED_STENCIL_BIT) | SKY_COVERED_STENCIL_BIT;
+				write_mask = (write_mask & ~SKY_COVERED_STENCIL_BIT) | SKY_COVERED_STENCIL_BIT;
+				operations[2] = GL_REPLACE;
+				stencil = TRUE;
+			}
+		}
+		state_enable(&gl_state.stencil_test, GL_STENCIL_TEST, stencil);
+		if (stencil)
+		{
+			if (gl_state.stencil_function != function || gl_state.stencil_reference != (GLint)reference ||
+				gl_state.stencil_value_mask != value_mask)
+			{
+				gl_state.stencil_function = function;
+				gl_state.stencil_reference = (GLint)reference;
+				gl_state.stencil_value_mask = value_mask;
+				glStencilFunc(function, (GLint)reference, value_mask);
+			}
+			if (memcmp(gl_state.stencil_operations, operations, sizeof(operations)))
+			{
+				memcpy(gl_state.stencil_operations, operations, sizeof(operations));
+				glStencilOp(operations[0], operations[1], operations[2]);
+			}
+			if (gl_state.stencil_write_mask != write_mask)
+			{
+				gl_state.stencil_write_mask = write_mask;
+				glStencilMask(write_mask);
+			}
+		}
+	}
+#else
 	state_enable(&gl_state.stencil_test, GL_STENCIL_TEST, has_depth && rs[D3DRS_STENCILENABLE]);
 	if (has_depth && rs[D3DRS_STENCILENABLE])
 	{
@@ -4712,6 +5029,7 @@ static void apply_raster_state(BOOL has_depth)
 			glStencilMask(rs[D3DRS_STENCILWRITEMASK]);
 		}
 	}
+#endif
 
 	state_enable(&gl_state.blend, GL_BLEND, rs[D3DRS_ALPHABLENDENABLE] != 0);
 	if (rs[D3DRS_ALPHABLENDENABLE])
@@ -4890,6 +5208,46 @@ static BOOL per_pixel_lighting(void)
 	return enabled;
 }
 
+/* an OpenSauce map's model shader extensions for the model draws until the
+next call (opensauce_shader_extensions.h): drawn by bgfx alone
+(d3d8_bgfx.inl's bg_opensauce_model), never by OpenGL */
+static struct
+{
+	BOOL active;
+	struct opensauce_model_draw draw;
+} xgpu_opensauce_model;
+
+void xgpu_opensauce_model_draw(struct opensauce_model_draw const *draw)
+{
+	xgpu_opensauce_model.active = draw != NULL;
+	if (draw)
+		xgpu_opensauce_model.draw = *draw;
+}
+
+/* the same for an environment shader's lightmap draws: a BSP's directional
+lightmaps (d3d8_bgfx.inl's bg_opensauce_lightmap) */
+static struct
+{
+	BOOL active;
+	struct opensauce_model_draw draw;
+} xgpu_opensauce_lightmap;
+
+void xgpu_opensauce_lightmap_draw(struct opensauce_model_draw const *draw)
+{
+	xgpu_opensauce_lightmap.active = draw != NULL;
+	if (draw)
+		xgpu_opensauce_lightmap.draw = *draw;
+}
+
+int xgpu_opensauce_model_supported(void)
+{
+#ifdef HALO_BGFX
+	return xgpu_bgfx ? 1 : 0;
+#else
+	return 0;
+#endif
+}
+
 /* the vertex constant register of each of the per-pixel lighting's
 (XGPU_MODEL_LIGHT_COUNT) */
 static unsigned long model_light_register(int light)
@@ -4915,19 +5273,13 @@ static struct program_entry *prepare_draw(BOOL immediate)
 	if (!device.gl_ready || !program || !device.vertex_shader || !program->instructions)
 	{
 		stats.skipped_no_program++;
+		draw_list_skip("no program");
 		return NULL;
 	}
+	if (debug_skip_vertex_shader(program->id))
 	{
-		const char *skip = debug_settings.skip_vertex_shaders;
-
-		while (skip && *skip)
-		{
-			if ((unsigned long)atol(skip) == program->id)
-				return NULL;
-			skip = strchr(skip, ',');
-			if (skip)
-				skip++;
-		}
+		draw_list_skip("skip list");
+		return NULL;
 	}
 	memset(&key, 0, sizeof(key));
 	memcpy(key.combiner_state, D3D__RenderState, sizeof(key.combiner_state));
@@ -4946,6 +5298,7 @@ static struct program_entry *prepare_draw(BOOL immediate)
 	if (!bind_targets(&has_depth))
 	{
 		stats.skipped_no_target++;
+		draw_list_skip("no target");
 		return NULL;
 	}
 	apply_raster_state(has_depth);
@@ -5013,6 +5366,7 @@ static struct program_entry *prepare_draw(BOOL immediate)
 	if (!entry)
 	{
 		stats.skipped_link++;
+		draw_list_skip("shader failed");
 		gl_check_errors("program");
 		return NULL;
 	}
@@ -5313,6 +5667,326 @@ static void trace_draw(const char *kind, D3DPRIMITIVETYPE type, unsigned long co
 				platform_log("    v%d = %g %g %g %g", reg, v[0], v[1], v[2], v[3]);
 		}
 	}
+}
+#endif
+#ifndef HALO_CONSOLE_NO_GPU_TRACE
+/* ---------- the draw list (debug.gpu_draw_list's draw_list command, and
+debug.gpu_trace_frame)
+
+One frame's draws and clears, a line each, in the order the game handed
+them over, with what the renderer did with each: drawn, or left out and
+why. OpenGL and bgfx write it in the same form from the same Direct3D
+state, so two lists of the same camera spot (debug_camera_load) differ only
+where the renderers did, or where the game drew something else:
+
+    python3 tools/draw_hash.py lists draw-list-opengl.txt draw-list-bgfx.txt
+
+names the first draw that differs. A line:
+
+    <op> <kind> <primitive> prims <n> vs <id> <code> ps <combiners> t<stage> <format> <w>x<h> <pixels> ...
+    rt <format> <w>x<h> ds <w>x<h> vp <x>,<y> <w>x<h> z ... blend ... at ... cull ... fill ... -> drawn
+
+(one line). code, combiners and pixels are hashes of the vertex shader's
+instructions, the pixel shader's combiner stages without their constants
+(draw_hash.h's) and the texture's pixels (debug.draw_hash's), so two runs
+agree on them wherever their memory is laid out differently. Lines that
+start with # are a renderer's own notes (bgfx's views and their times) and
+are not compared. The list goes to the logs folder, draw-list-<name>.txt;
+nothing is done for it unless asked. */
+
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+static uint64_t draw_hash_texture_pixels(const D3DBaseTexture *texture);
+#endif
+/* (the game's: the list's tick) */
+unsigned char game_time_initialized(void);
+long game_time_get(void);
+
+static struct
+{
+	/* asked for (xgpu_draw_list_request): the next frame is written */
+	BOOL wanted;
+	/* its frame's draws are being written; the file stays open a frame more
+	for bgfx's times of it */
+	BOOL listing;
+	FILE *file;
+	char name[64];
+	char path[1024];
+	unsigned long frame, operations, skipped;
+	/* the draw in hand, described before the renderer has it */
+	char line[1536];
+	/* bgfx's view last noted (bg_view_set) */
+	long view;
+} draw_list;
+
+static const char *draw_list_renderer(void)
+{
+#ifdef HALO_BGFX
+	if (bg_active())
+		return "bgfx";
+#endif
+#ifdef HALO_VULKAN
+	if (vk_active())
+		return "vulkan";
+#endif
+#ifdef HALO_CONSOLE_NATIVE_RENDERER
+	if (cr_active())
+		return "native";
+#endif
+	return "opengl";
+}
+
+/* the draw_list command (hs.c): the next frame's list, to
+draw-list-<name>.txt in the logs folder (draw-list-<renderer>-<frame>.txt
+without a name); what to answer */
+const char *xgpu_draw_list_request(const char *name)
+{
+	static char answer[1200];
+	unsigned long length = 0;
+
+	if (!config_boolean("debug.gpu_draw_list"))
+		return "draw_list needs debug.gpu_draw_list = true in config.toml (or HALO_GPU_DRAW_LIST=1)";
+	for (; name && *name && length + 1 < sizeof(draw_list.name); name++)
+	{
+		char c = *name;
+
+		if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_')
+			draw_list.name[length++] = c;
+	}
+	draw_list.name[length] = 0;
+	draw_list.wanted = TRUE;
+	snprintf(answer, sizeof(answer), "the next frame's draws go to %s/draw-list-%s.txt",
+		platform_folder(_port_folder_logs), length ? draw_list.name : "<renderer>-<frame>");
+	return answer;
+}
+
+/* at a frame's start (D3DDevice_Present, after the last): the list opened
+if it is asked for, or debug.gpu_trace_frame names this frame */
+static void draw_list_frame_start(void)
+{
+	static long trace = -2;
+
+	if (trace == -2)
+		trace = config_integer("debug.gpu_trace_frame");
+	if (draw_list.file || (!draw_list.wanted && !(trace >= 0 && device.frame == (unsigned long)trace)))
+		return;
+	draw_list.wanted = FALSE;
+	if (!*draw_list.name)
+		snprintf(draw_list.name, sizeof(draw_list.name), "%s-%lu", draw_list_renderer(), device.frame);
+	snprintf(draw_list.path, sizeof(draw_list.path), "%s/draw-list-%s.txt", platform_folder(_port_folder_logs),
+		draw_list.name);
+	*draw_list.name = 0;
+	draw_list.file = fopen(draw_list.path, "w");
+	if (!draw_list.file)
+	{
+		platform_log("draw list: cannot write %s", draw_list.path);
+		return;
+	}
+	draw_list.listing = TRUE;
+	draw_list.frame = device.frame;
+	draw_list.operations = draw_list.skipped = 0;
+	draw_list.view = -1;
+	fprintf(draw_list.file, "# draw list: frame %lu, tick %ld, renderer %s\n", device.frame,
+		(long)(game_time_initialized() ? game_time_get() : -1), draw_list_renderer());
+#ifdef HALO_BGFX
+	if (bg_active())
+		bg_draw_list_frame(0);
+#endif
+}
+
+/* at its end (D3DDevice_Present, once the renderer has the frame), and
+bgfx's a frame later (its times of a frame come with the next) */
+static void draw_list_frame_end(void)
+{
+	if (!draw_list.file)
+		return;
+	if (draw_list.listing)
+	{
+		draw_list.listing = FALSE;
+		fprintf(draw_list.file, "# %lu operations, %lu left out\n", draw_list.operations, draw_list.skipped);
+#ifdef HALO_BGFX
+		if (bg_active())
+		{
+			bg_draw_list_frame(1);
+			return;
+		}
+#endif
+	}
+#ifdef HALO_BGFX
+	else if (bg_active())
+		bg_draw_list_frame(2);
+#endif
+	fclose(draw_list.file);
+	draw_list.file = NULL;
+	platform_log("draw list: frame %lu, %lu operations (%lu left out), in %s", draw_list.frame,
+		draw_list.operations, draw_list.skipped, draw_list.path);
+}
+
+static unsigned long draw_list_primitives(D3DPRIMITIVETYPE type, unsigned long count)
+{
+	switch (type)
+	{
+	case D3DPT_POINTLIST: return count;
+	case D3DPT_LINELIST: return count / 2;
+	case D3DPT_LINELOOP: return count;
+	case D3DPT_LINESTRIP: return count > 1 ? count - 1 : 0;
+	case D3DPT_TRIANGLELIST: return count / 3;
+	case D3DPT_TRIANGLESTRIP:
+	case D3DPT_TRIANGLEFAN:
+	case D3DPT_POLYGON: return count > 2 ? count - 2 : 0;
+	case D3DPT_QUADLIST: return count / 4;
+	case D3DPT_QUADSTRIP: return count > 3 ? (count - 2) / 2 : 0;
+	default: return 0;
+	}
+}
+
+static const char *draw_list_compare(DWORD function)
+{
+	static const char *const names[] = { "never", "less", "equal", "lessequal", "greater", "notequal",
+		"greaterequal", "always" };
+
+	return function >= D3DCMP_NEVER && function <= D3DCMP_ALWAYS ? names[function - D3DCMP_NEVER] : "?";
+}
+
+static int draw_list_print(int used, const char *format, ...)
+{
+	va_list arguments;
+	int written;
+
+	if (used < 0 || used >= (int)sizeof(draw_list.line))
+		return used;
+	va_start(arguments, format);
+	written = vsnprintf(draw_list.line + used, sizeof(draw_list.line) - (size_t)used, format, arguments);
+	va_end(arguments);
+	return written < 0 ? used : used + written;
+}
+
+/* the target, viewport and states, as the draw and clear lines end */
+static int draw_list_targets(int used)
+{
+	unsigned long width = 0, height = 0;
+	BOOL depth;
+
+	if (device.render_target)
+	{
+		surface_dimensions(device.render_target, &width, &height, &depth);
+		used = draw_list_print(used, " rt %02lx %lux%lu", (unsigned long)((device.render_target->Format >>
+			D3DFORMAT_FORMAT_SHIFT) & 0xff), width, height);
+	}
+	else
+		used = draw_list_print(used, " rt -");
+	if (device.depth_stencil)
+	{
+		surface_dimensions(device.depth_stencil, &width, &height, &depth);
+		used = draw_list_print(used, " ds %lux%lu", width, height);
+	}
+	else
+		used = draw_list_print(used, " ds -");
+	return draw_list_print(used, " vp %lu,%lu %lux%lu z %g-%g", (unsigned long)device.viewport.X,
+		(unsigned long)device.viewport.Y, (unsigned long)device.viewport.Width, (unsigned long)device.viewport.Height,
+		device.viewport.MinZ, device.viewport.MaxZ);
+}
+
+/* a draw, before the renderer has it: kind "draw", "indexed" or "immediate" */
+static void draw_list_describe(const char *kind, D3DPRIMITIVETYPE type, unsigned long count)
+{
+	static const char *const primitives[] = { "?", "points", "lines", "lineloop", "linestrip", "triangles",
+		"tristrip", "trifan", "quads", "quadstrip", "polygon" };
+	const struct vertex_shader_object *program = current_program();
+	DWORD *rs = D3D__RenderState;
+	uint32_t combiners[DRAW_HASH_PS_STATES];
+	uint64_t hash;
+	int used, stage;
+
+	draw_list_skipped = NULL;
+	used = draw_list_print(0, "%04lu %s %s prims %lu", draw_list.operations, kind,
+		type > 0 && type < D3DPT_MAX ? primitives[type] : "?", draw_list_primitives(type, count));
+	if (program && program->instructions)
+		used = draw_list_print(used, " vs %lu %08lx", program->id, (unsigned long)(draw_hash_bytes(DRAW_HASH_SEED,
+			program->instructions, program->instruction_count * 4 * sizeof(DWORD)) & 0xffffffffUL));
+	else
+		used = draw_list_print(used, " vs -");
+	/* (the pixel shader: its combiner stages, the constants left out, which
+	are its inputs, as the renderers' keys leave them out) */
+	draw_hash_canonical_combiners((const uint32_t *)rs, combiners);
+	memset(&combiners[DRAW_HASH_PS_CONSTANT0], 0, 8 * sizeof(uint32_t));
+	memset(&combiners[DRAW_HASH_PS_CONSTANT1], 0, 8 * sizeof(uint32_t));
+	combiners[DRAW_HASH_PS_FINAL_CONSTANT0] = combiners[DRAW_HASH_PS_FINAL_CONSTANT1] = 0;
+	hash = draw_hash_word(draw_hash_bytes(DRAW_HASH_SEED, combiners, sizeof(combiners)), rs[D3DRS_PSTEXTUREMODES]);
+	used = draw_list_print(used, " ps %08lx", (unsigned long)(hash & 0xffffffffUL));
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+	{
+		const D3DBaseTexture *texture = device.textures[stage];
+		struct xgpu_texture_description description;
+		unsigned long mode = stage_texture_mode(stage);
+
+		if (!mode || !texture || !texture->Data)
+			continue;
+		xgpu_texture_describe(texture->Format, texture->Size, &description);
+		used = draw_list_print(used, " t%d %02lx %lux%lu", stage, (unsigned long)description.format,
+			description.width, description.height);
+		/* (a render target: each renderer keeps its own) */
+		if (xgpu_render_target_find(texture->Data)
+#ifdef HALO_BGFX
+			|| (bg_active() && bg_target_find(texture->Data))
+#endif
+			)
+		{
+			used = draw_list_print(used, " target");
+		}
+		else if (texture->Data == 0xffffffffUL)
+			used = draw_list_print(used, " mcc");
+		else
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+			used = draw_list_print(used, " %08lx", (unsigned long)(draw_hash_texture_pixels(texture) & 0xffffffffUL));
+#else
+			used = draw_list_print(used, " @%08lx", (unsigned long)texture->Data);
+#endif
+	}
+	used = draw_list_targets(used);
+	if (rs[D3DRS_ZENABLE])
+		used = draw_list_print(used, " depth %s%s", draw_list_compare(rs[D3DRS_ZFUNC]),
+			rs[D3DRS_ZWRITEENABLE] ? "+write" : "");
+	else
+		used = draw_list_print(used, " depth off");
+	if (rs[D3DRS_ALPHABLENDENABLE])
+		used = draw_list_print(used, " blend %lx/%lx/%lx", (unsigned long)rs[D3DRS_SRCBLEND],
+			(unsigned long)rs[D3DRS_DESTBLEND], (unsigned long)rs[D3DRS_BLENDOP]);
+	else
+		used = draw_list_print(used, " blend off");
+	if (rs[D3DRS_ALPHATESTENABLE])
+		used = draw_list_print(used, " at %s %lu", draw_list_compare(rs[D3DRS_ALPHAFUNC]),
+			(unsigned long)rs[D3DRS_ALPHAREF]);
+	else
+		used = draw_list_print(used, " at off");
+	if (rs[D3DRS_STENCILENABLE])
+		used = draw_list_print(used, " stencil %s %lu", draw_list_compare(rs[D3DRS_STENCILFUNC]),
+			(unsigned long)rs[D3DRS_STENCILREF]);
+	used = draw_list_print(used, " write %lx cull %s fill %s%s%s", (unsigned long)rs[D3DRS_COLORWRITEENABLE],
+		rs[D3DRS_CULLMODE] == D3DCULL_CW ? "cw" : rs[D3DRS_CULLMODE] == D3DCULL_CCW ? "ccw" : "none",
+		rs[D3DRS_FILLMODE] == D3DFILL_WIREFRAME ? "wire" : rs[D3DRS_FILLMODE] == D3DFILL_POINT ? "point" : "solid",
+		rs[D3DRS_SOLIDOFFSETENABLE] ? " offset" : "", rs[D3DRS_FOGENABLE] ? " fog" : "");
+	(void)used;
+}
+
+/* a clear, before the renderer has it */
+static void draw_list_describe_clear(DWORD count, DWORD flags, D3DCOLOR color, float z, DWORD stencil)
+{
+	int used;
+
+	draw_list_skipped = NULL;
+	used = draw_list_print(0, "%04lu clear flags %lx color %08lx z %g stencil %lu rects %lu", draw_list.operations,
+		(unsigned long)flags, (unsigned long)color, z, (unsigned long)stencil, (unsigned long)count);
+	(void)draw_list_targets(used);
+}
+
+/* the line, with what the renderer did (empty: nothing to draw) */
+static void draw_list_finish(BOOL empty)
+{
+	fprintf(draw_list.file, "%s -> %s%s%s\n", draw_list.line, empty ? "empty" : draw_list_skipped ? "skipped (" :
+		"drawn", !empty && draw_list_skipped ? draw_list_skipped : "", !empty && draw_list_skipped ? ")" : "");
+	if (!empty && draw_list_skipped)
+		draw_list.skipped++;
+	draw_list.operations++;
 }
 #endif
 
@@ -6100,7 +6774,19 @@ static void draw_vertices_untimed(D3DPRIMITIVETYPE primitive_type, UINT start_ve
 void WINAPI D3DDevice_DrawVertices(D3DPRIMITIVETYPE primitive_type, UINT start_vertex, UINT vertex_count)
 {
 	RENDER_TIME_BEGIN();
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (draw_hash_enabled())
+		draw_hash_draw(0, primitive_type, start_vertex, vertex_count, NULL);
+#endif
+#ifndef HALO_CONSOLE_NO_GPU_TRACE
+	if (draw_list.listing)
+		draw_list_describe("draw", primitive_type, vertex_count);
+#endif
 	draw_vertices_untimed(primitive_type, start_vertex, vertex_count);
+#ifndef HALO_CONSOLE_NO_GPU_TRACE
+	if (draw_list.listing)
+		draw_list_finish(!vertex_count);
+#endif
 	RENDER_TIME_END();
 }
 
@@ -6202,7 +6888,19 @@ static void draw_indexed_vertices_untimed(D3DPRIMITIVETYPE primitive_type, UINT 
 void WINAPI D3DDevice_DrawIndexedVertices(D3DPRIMITIVETYPE primitive_type, UINT vertex_count, CONST WORD *index_data)
 {
 	RENDER_TIME_BEGIN();
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (draw_hash_enabled())
+		draw_hash_draw(1, primitive_type, 0, vertex_count, index_data);
+#endif
+#ifndef HALO_CONSOLE_NO_GPU_TRACE
+	if (draw_list.listing)
+		draw_list_describe("indexed", primitive_type, vertex_count);
+#endif
 	draw_indexed_vertices_untimed(primitive_type, vertex_count, index_data);
+#ifndef HALO_CONSOLE_NO_GPU_TRACE
+	if (draw_list.listing)
+		draw_list_finish(!vertex_count || !index_data);
+#endif
 	RENDER_TIME_END();
 }
 
@@ -6381,7 +7079,22 @@ static void end_untimed(void)
 void WINAPI D3DDevice_End(void)
 {
 	RENDER_TIME_BEGIN();
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (draw_hash_enabled())
+		draw_hash_draw(2, device.immediate_type, 0, device.immediate_count, NULL);
+#endif
+#ifndef HALO_CONSOLE_NO_GPU_TRACE
+	/* (the count before end_untimed takes it) */
+	BOOL draw_list_empty = !device.immediate_count;
+
+	if (draw_list.listing)
+		draw_list_describe("immediate", device.immediate_type, device.immediate_count);
+#endif
 	end_untimed();
+#ifndef HALO_CONSOLE_NO_GPU_TRACE
+	if (draw_list.listing)
+		draw_list_finish(draw_list_empty);
+#endif
 	RENDER_TIME_END();
 }
 
@@ -6464,7 +7177,10 @@ static void clear_untimed(DWORD count, CONST D3DRECT *rectangles, DWORD flags, D
 	}
 #endif
 	if (!device.gl_ready || !bind_targets(&has_depth))
+	{
+		draw_list_skip("no target");
 		return;
+	}
 	if (trace_frame())
 		platform_log("clear flags %lx color %08lx z %g count %lu target %08lx depth %08lx", (unsigned long)flags,
 			(unsigned long)color, z, (unsigned long)count,
@@ -6536,7 +7252,19 @@ static void clear_untimed(DWORD count, CONST D3DRECT *rectangles, DWORD flags, D
 void WINAPI D3DDevice_Clear(DWORD count, CONST D3DRECT *rectangles, DWORD flags, D3DCOLOR color, float z, DWORD stencil)
 {
 	RENDER_TIME_BEGIN();
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (draw_hash_enabled())
+		draw_hash_clear(count, rectangles, flags, color, z, stencil);
+#endif
+#ifndef HALO_CONSOLE_NO_GPU_TRACE
+	if (draw_list.listing)
+		draw_list_describe_clear(count, flags, color, z, stencil);
+#endif
 	clear_untimed(count, rectangles, flags, color, z, stencil);
+#ifndef HALO_CONSOLE_NO_GPU_TRACE
+	if (draw_list.listing)
+		draw_list_finish(FALSE);
+#endif
 	RENDER_TIME_END();
 }
 
@@ -6590,14 +7318,21 @@ void halo_screen_tone_map(short x0, short y0, short x1, short y1)
 	GLint corners[4];
 
 #ifdef HALO_BGFX
-	/* (bgfx's: a pass of its own, d3d8_bgfx.inl) */
+	/* (bgfx's: passes of its own, d3d8_bgfx.inl; display.glow's bloom first,
+	over the light past white, or over the 8-bit view without display.hdr) */
 	if (bg_active())
 	{
+		if (halo_ml_glow_on())
+			bg_glow(x0, y0, x1, y1);
 		if (hdr.active)
 			bg_tone_map(x0, y0, x1, y1);
 		return;
 	}
 #endif
+	/* Display.glow's bloom over an 8-bit
+	view */
+	if (device.gl_ready && !hdr.active)
+		halo_ml_glow_sdr(x0, y0, x1, y1);
 	if (!device.gl_ready || !hdr.active)
 		return;
 	target = render_target_get(&device.back_buffer);
@@ -6611,6 +7346,14 @@ void halo_screen_tone_map(short x0, short y0, short x1, short y1)
 	/* (both found first: making a framebuffer binds it) */
 	source = framebuffer_get(target->target.texture, 0);
 	destination = target->target.samples ? framebuffer_find(target->target.multisample, 0, TRUE) : source;
+	/* display.glow's bloom (modern_lighting.c) over the light past white,
+	into the resolved texture the tone mapping reads */
+	{
+		int ml_corners[4] = { corners[0], corners[1], corners[2], corners[3] };
+
+		halo_ml_bloom(target->target.texture, source, (int)target->target.gl_width, (int)target->target.gl_height,
+			ml_corners);
+	}
 	if (xgpu_post_tone_map(source, destination, target->target.gl_width, target->target.gl_height, corners,
 		&hdr.tone_mapping) && target->target.samples)
 	{
@@ -6620,6 +7363,84 @@ void halo_screen_tone_map(short x0, short y0, short x1, short y1)
 	xgpu_gl_state_invalidate();
 }
 #endif
+
+/* ---------- the back buffer's GL objects
+for modern_lighting.c's passes over a window's 3D view, in the middle of the
+frame (source/render/render.c): the depth buffer resolved into its texture,
+the color too if asked, the framebuffer to draw over the view in (color
+and depth-stencil, multisampled with multisampling, so that a stencil test
+can leave out the first-person weapon), and the view's rectangle in the
+target's pixels */
+/* (modern_lighting.c: ray tracing is OpenGL's alone) whether OpenGL draws,
+and whether bgfx does */
+int halo_ml_renderer_ready(void)
+{
+#ifdef HALO_BGFX
+	if (bg_active())
+		return FALSE;
+#endif
+	return device.gl_ready ? TRUE : FALSE;
+}
+
+int halo_ml_renderer_bgfx(void)
+{
+#ifdef HALO_BGFX
+	return bg_active() ? TRUE : FALSE;
+#else
+	return FALSE;
+#endif
+}
+
+int halo_ml_targets_get(short x0, short y0, short x1, short y1, int resolve_color, struct halo_ml_targets *out)
+{
+	struct render_target_entry *color, *depth;
+
+	memset(out, 0, sizeof(*out));
+#ifdef HALO_BGFX
+	if (bg_active())
+		return FALSE;
+#endif
+	if (!device.gl_ready || !device.depth_stencil)
+		return FALSE;
+	color = render_target_get(&device.back_buffer);
+	depth = render_target_get(device.depth_stencil);
+	if (!color || !depth || color->target.gl_width != depth->target.gl_width ||
+		color->target.gl_height != depth->target.gl_height)
+	{
+		return FALSE;
+	}
+	out->corners[0] = scaled_pixel(x0, color->target.scale[0]);
+	out->corners[1] = scaled_pixel(y0, color->target.scale[1]);
+	out->corners[2] = scaled_pixel(x1, color->target.scale[0]);
+	out->corners[3] = scaled_pixel(y1, color->target.scale[1]);
+	render_target_resolve(&depth->target);
+	if (resolve_color)
+		render_target_resolve(&color->target);
+	out->color_texture = color->target.texture;
+	out->depth_texture = depth->target.texture;
+	out->width = (int)color->target.gl_width;
+	out->height = (int)color->target.gl_height;
+	out->samples = color->target.samples;
+	out->hdr = color->target.format == GL_RGBA16F;
+	/* (both found first: making a framebuffer binds it) */
+	out->read_framebuffer = framebuffer_get(color->target.texture, 0);
+	out->draw_framebuffer = color->target.samples ?
+		framebuffer_find(color->target.multisample, depth->target.multisample, TRUE) :
+		framebuffer_get(color->target.texture, depth->target.texture);
+	return TRUE;
+}
+
+/* after a pass drew into draw_framebuffer: its texture's pixels are old
+again with multisampling, and the game's state is the cache's no longer */
+void halo_ml_targets_drawn(int drew)
+{
+	struct render_target_entry *color = render_target_get(&device.back_buffer);
+
+	if (drew && color && color->target.samples)
+		color->target.unresolved = TRUE;
+	glBindVertexArray(device.vertex_array);
+	xgpu_gl_state_invalidate();
+}
 
 /* ---------- display.hdr's settings, and its present */
 
@@ -6644,7 +7465,7 @@ static void hdr_read(void)
 #endif
 	if (!device.gl_ready)
 		return;
-	if (hdr.read && hdr.read_at == config_changes())
+	if (hdr.read && hdr.read_at == config_changes() + halo_ml_lab_generation())
 	{
 		/* (the display's numbers matter only while the picture is HDR, or
 		the window is: not every frame of an SDR game) */
@@ -6661,12 +7482,12 @@ static void hdr_read(void)
 		hdr.tone_mapping.ui = 1.0f;
 	}
 	hdr.read = TRUE;
-	hdr.read_at = config_changes();
+	hdr.read_at = config_changes() + halo_ml_lab_generation();
 	curve = config_string("display.hdr_tone_mapping");
 	exposure = config_real("display.hdr_exposure");
 	wanted = FALSE;
 #if !defined(HALO_GL_ES) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_CONSOLE_GLES2)
-	wanted = config_boolean("display.hdr");
+	wanted = halo_ml_lab_hdr(config_boolean("display.hdr"));
 #endif
 	for (value = NUMBER_OF_XGPU_TONE_MAPPINGS - 1; value > 0 && strcmp(curve, tone_mapping_names[value]); value--)
 	{
@@ -6948,6 +7769,15 @@ void halo_draw_picture(const unsigned char *rgba, long width, long height)
 	static long texture_width, texture_height;
 	struct render_target_entry *back_buffer;
 
+#ifdef HALO_BGFX
+	/* (bgfx's back buffer is its own: d3d8_bgfx.inl, game issue #2614) */
+	if (bg_active())
+	{
+		if (rgba && width > 0 && height > 0)
+			bg_draw_picture(rgba, width, height);
+		return;
+	}
+#endif
 	if (!device.gl_ready || !rgba || width <= 0 || height <= 0)
 		return;
 	back_buffer = render_target_get(&device.back_buffer);
@@ -7321,6 +8151,10 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 	static long screenshot_every = -1;
 	static int screenshot_window = -1;
 	struct render_target_entry *back_buffer;
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	uint64_t draw_hash_pixels = 0;
+	BOOL draw_hash_read = FALSE;
+#endif
 
 	RENDER_TIME_BEGIN();
 
@@ -7379,6 +8213,13 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		render_target_resolve(&back_buffer->target);
 #ifndef HALO_GL_ES
 		visibility_copy_batch();
+#endif
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+		if (draw_hash_enabled())
+		{
+			draw_hash_pixels = draw_hash_picture(back_buffer);
+			draw_hash_read = TRUE;
+		}
 #endif
 		if (screenshot_every > 0 && !screenshot_window && device.frame % (unsigned long)screenshot_every == 0)
 			write_screenshot(back_buffer);
@@ -7549,9 +8390,17 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 			unsigned long test;
 
 			/* the GPU has passed that frame's fence: its copy is complete,
-			and the slot is free for this frame's tests */
-			host_gl_read_buffer(device.counter_snapshots[ring], 0, VISIBILITY_TEST_SLOTS * sizeof(GLuint),
-				device.counter_values);
+			and the slot is free for this frame's tests. A driver that
+			won't map the copy (#2472: the counts all 0, no lens flares or
+			light glows) counts with the queries from now on, as an ES 3.0
+			GPU does: whether any pixel passed */
+			if (!host_gl_read_buffer(device.counter_snapshots[ring], 0, VISIBILITY_TEST_SLOTS * sizeof(GLuint),
+				device.counter_values))
+			{
+				platform_log("GPU: the visibility counts can't be read back; lens flares use queries");
+				xgpu_capabilities.atomic_counters = FALSE;
+				memset(device.ring_test_count, 0, sizeof(device.ring_test_count));
+			}
 			for (test = 0; test < device.ring_test_count[ring]; test++)
 			{
 				device.visibility_latest[device.ring_tests[ring][test][0]] = visibility_unscaled(
@@ -7586,7 +8435,20 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 #ifdef HALO_SHADER_PREP
 	prep_present();
 #endif
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	if (draw_hash_enabled())
+		draw_hash_present(draw_hash_read ? &draw_hash_pixels : NULL);
+#endif
+#ifndef HALO_CONSOLE_NO_GPU_TRACE
+	draw_list_frame_end();
+#endif
 	device.frame++;
+#ifndef HALO_CONSOLE_NO_GPU_TRACE
+	draw_list_frame_start();
+#endif
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	platform_fixed_step_frame();
+#endif
 	stats.presents++;
 #ifdef HALO_BGFX
 	if (debug_settings.statistics)
@@ -7688,3 +8550,6 @@ HRESULT WINAPI D3DDevice_PersistDisplay(void)
 #endif
 /* OpenSauce maps' post-processing (port/linux/game/opensauce_postprocess.c) */
 #include "opensauce_postprocess_gl.inl"
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+#include "d3d8_draw_hash.inl"
+#endif

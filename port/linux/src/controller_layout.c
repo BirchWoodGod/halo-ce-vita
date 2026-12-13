@@ -26,7 +26,7 @@ The controller's buttons for the game's actions (controller_layout.h).
 #define RS CONTROLLER_BUTTON_RIGHT_STICK
 
 /* the presets' layouts, as player_ui.c's set_local_player_controls_from_player_profile
-has them (tools/test_controller_layout.py checks the two agree) */
+has them (the two must agree) */
 static const unsigned char preset_layouts[CONTROLLER_PRESET_CUSTOM][CONTROLLER_ACTION_COUNT] =
 {
 	/* jump, switch grenade, action, switch weapon, melee, flashlight, grenade, fire, start, back, crouch, zoom */
@@ -283,13 +283,6 @@ static const char *const kind_titles[CONTROLLER_KIND_COUNT] =
 	"Xbox Wireless Controller", "Xbox 360 Controller", "Xbox Controller (Duke)", "Xbox Controller S", "DualSense",
 	"DualShock 4", "Nintendo Switch Pro Controller", "Wii U Pro Controller", "Steam Deck", "Controller",
 };
-
-const char *controller_layout_button_glyph(int kind, int button)
-{
-	if (kind < 0 || kind >= CONTROLLER_KIND_COUNT)
-		kind = CONTROLLER_KIND_GENERIC;
-	return button >= 0 && button < CONTROLLER_BUTTON_COUNT ? glyphs[kind][0][button] : "";
-}
 
 const char *controller_layout_button_name(int kind, int button)
 {

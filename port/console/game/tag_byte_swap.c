@@ -43,8 +43,8 @@ static unsigned long swap32(unsigned long value)
 }
 
 #ifdef TAG_BYTE_SWAP_EMULATE_BIG_ENDIAN
-/* host-side test: a little-endian machine reading and writing words as the
-big-endian console does (port/console/tests/tag_byte_swap_test.c) */
+/* host-side test build: a little-endian machine reading and writing words as
+the big-endian console does */
 static unsigned long read32(const unsigned char *at)
 {
 	return ((unsigned long)at[0] << 24) | ((unsigned long)at[1] << 16) | ((unsigned long)at[2] << 8) | at[3];

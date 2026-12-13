@@ -232,6 +232,8 @@ BOOL nv2a_vertex_shader_lighting(const DWORD *instructions, unsigned long instru
 			break;
 	}
 	diffuse = distant[0] = distant[1] = point[0] = point[1] = count;
+	lighting->world_found = lighting->world_wanted = FALSE;
+	lighting->world_instruction = lighting->world_register = 0;
 	for (index = 0; index < count; index++)
 	{
 		const DWORD *instruction = instructions + index * 4;
@@ -290,6 +292,16 @@ BOOL nv2a_vertex_shader_lighting(const DWORD *instructions, unsigned long instru
 			!field(instruction, 3, 1, 1) && constant == XGPU_VERTEX_CONSTANT_BIAS - 82 && b.swizzle[0] == 2)
 		{
 			translucency = TRUE;
+		}
+		/* the world position: the first row of the world-to-clip product
+		(a dph, or a dp4), from a temporary unswizzled */
+		if (!lighting->world_found && (mac == _mac_dph || mac == _mac_dp4) && b.mux == _mux_constant &&
+			!field(instruction, 3, 1, 1) && constant == (unsigned long)(XGPU_VERTEX_CONSTANT_BIAS - 96) &&
+			a.mux == _mux_temporary && a.index < 12 && !a.negate && xyz_unswizzled(&a))
+		{
+			lighting->world_found = TRUE;
+			lighting->world_instruction = index;
+			lighting->world_register = a.index;
 		}
 		if ((a.mux == _mux_constant || b.mux == _mux_constant || c.mux == _mux_constant) &&
 			!field(instruction, 3, 1, 1) && constant >= XGPU_VERTEX_CONSTANT_BIAS - 79 &&
@@ -418,7 +430,7 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 	/* (the pixel shader's model_lighting; the normal's length in w) */
 	if (lighting)
 		xgpu_text_append(&text, "out vec4 xWorldNormal;\n");
-	if (lighting && lighting->lights == 2)
+	if (lighting && (lighting->lights == 2 || (lighting->world_wanted && lighting->world_found)))
 		xgpu_text_append(&text, "out vec3 xWorldPosition;\n");
 	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
 	{
@@ -474,6 +486,11 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 		}
 		if (lighting && lighting->lights == 2 && index == lighting->position_instruction)
 			xgpu_text_append(&text, "\txWorldPosition = r%lu.xyz;\n", lighting->position_register);
+		if (lighting && lighting->lights != 2 && lighting->world_wanted && lighting->world_found &&
+			index == lighting->world_instruction)
+		{
+			xgpu_text_append(&text, "\txWorldPosition = r%lu.xyz;\n", lighting->world_register);
+		}
 		xgpu_text_append(&text, "\tA = "); operand(&text, instruction, 'A', relative); xgpu_text_append(&text, ";\n");
 		xgpu_text_append(&text, "\tB = "); operand(&text, instruction, 'B', relative); xgpu_text_append(&text, ";\n");
 		xgpu_text_append(&text, "\tC = "); operand(&text, instruction, 'C', relative); xgpu_text_append(&text, ";\n");

@@ -43,9 +43,21 @@ public class HaloActivity extends SDLActivity {
     private static final int EXPORT_LAYOUT = 401, IMPORT_LAYOUT = 402;
     private String pendingLayoutExport;
 
+    /** the way to play the launcher picked: "spv3", or "vanilla" for the game's own menus */
+    static final String EXTRA_MODE = "dev.horrible.chupathingyce.MODE";
+
     @Override
     protected String[] getLibraries() {
         return new String[] { "SDL3", "main" };
+    }
+
+    /** the launcher's pick, for the game (android64_main.c): --mode <id> */
+    @Override
+    protected String[] getArguments() {
+        String mode = getIntent() != null ? getIntent().getStringExtra(EXTRA_MODE) : null;
+        if (mode == null || !mode.matches("[a-z0-9_]{1,16}"))
+            return new String[0];
+        return new String[] { "--mode", mode };
     }
 
     @Override

@@ -37,8 +37,7 @@ stack holds the TLS session (CONSOLE_HTTPS_STACK_SIZE). The port may refuse
 it when memory is short (memory_ok). One report is sent at a time; a game
 that ends while one is still being sent is not reported.
 
-Plain C over the port's hooks; port/console/tests/console_reports_test.c
-builds it on the host.
+Plain C over the port's hooks; it builds on the host.
 */
 
 #ifndef __CONSOLE_REPORTS_H
@@ -103,7 +102,7 @@ int console_reports_joined_game(int teams, int red_score, int blue_score, int du
 /* the build's name for the report's "build" (the port's) */
 const char *console_reports_build(void);
 
-/* ---------- the pure parts (console_reports_test.c) */
+/* ---------- the pure parts */
 
 /* the body of a report sent with a player key: {"key", "platform", then
 the report's members}, into body (size bytes): its length, or 0 if it

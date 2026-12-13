@@ -473,6 +473,7 @@ symbols in this file:
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
 #include "units/unit_definitions.h"
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 
 /* ---------- constants */
 
@@ -2775,6 +2776,18 @@ void ai_scripting_allegiance_remove(
 			team2_index);
 	}
 
+#ifdef HALO_STUBBS_LIMITS
+	/* port: a team past Halo's ten (Stubbs mode's) has no place in the
+	allegiance tables: none, so the allegiance does nothing */
+	if (team1_index >= NUMBER_OF_SOLO_CAMPAIGN_TEAMS)
+	{
+		team1_index = NONE;
+	}
+	if (team2_index >= NUMBER_OF_SOLO_CAMPAIGN_TEAMS)
+	{
+		team2_index = NONE;
+	}
+#endif
 	if (team1_index != NONE && team2_index != NONE)
 		game_allegiance_remove(team1_index, team2_index);
 
@@ -3338,6 +3351,18 @@ void ai_scripting_allegiance(
 			team_index1);
 	}
 
+#ifdef HALO_STUBBS_LIMITS
+	/* port: a team past Halo's ten (Stubbs mode's) has no place in the
+	allegiance tables: none, so the allegiance does nothing */
+	if (team_index0 >= NUMBER_OF_SOLO_CAMPAIGN_TEAMS)
+	{
+		team_index0 = NONE;
+	}
+	if (team_index1 >= NUMBER_OF_SOLO_CAMPAIGN_TEAMS)
+	{
+		team_index1 = NONE;
+	}
+#endif
 	if (team_index0 != NONE && team_index1 != NONE)
 	{
 		short special_team_index = NONE;
@@ -4550,19 +4575,21 @@ static void ai_scripting_go_to_vehicle_internal(
 	if (ai_reference == NONE || vehicle == NULL)
 		return;
 #ifdef HALO_CUSTOM_EDITION
-	/* port: an OpenSauce map's scripts send AI into a biped's seats
-	(OpenSauce lets bipeds have seats: SPV3's d30); the AI's vehicle code
-	here takes vehicles only, so the order is passed over and said once,
-	until biped seats are supported (port/linux/game/opensauce_map.c) */
-	if (!TEST_FLAG(_object_mask_vehicle, vehicle->object.type) && cache_file_tags_are_ce())
+	/* port: OpenSauce lets bipeds have seats, and an OpenSauce map's
+	scripts send AI into them (SPV3's d30): on an OpenSauce map they go,
+	while every machine in the game takes a biped's seats
+	(port/linux/game/opensauce_units.c). Otherwise the order to a biped is
+	passed over and said once */
+	if (!TEST_FLAG(_object_mask_vehicle, vehicle->object.type) && cache_file_tags_are_ce() &&
+		!opensauce_units_biped_seats_allowed())
 	{
 		static boolean logged = FALSE;
 
 		if (!logged)
 		{
 			logged = TRUE;
-			error(_error_silent, "AI sent into the seats of a unit that isn't a vehicle (a biped's seats): not "
-				"supported yet, passed over");
+			error(_error_silent, "AI sent into the seats of a unit that isn't a vehicle (a biped's seats): passed "
+				"over (not an OpenSauce map, or a machine in the game without biped seats)");
 		}
 		return;
 	}

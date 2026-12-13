@@ -225,8 +225,12 @@ static boolean path_find(
  * first-party record names these two file statics (the feature is debug-only and
  * compiled out of every build whose symbols record statics). their storage, types
  * and January offsets (+0, +0x1538 of 0x00319D08) are January-proven. */
+#ifndef HALO_CONSOLE_NO_DEBUG_TOOLS
+/* port: (a console's build without its developer tools never draws them,
+render_debug_obstacle_path below, so it keeps no copy: 8 KB of its image) */
 static struct obstacle_path debug_path;
 static struct obstacles debug_obstacles;
+#endif
 
 boolean debug_obstacle_path_on_failure= FALSE;
 
@@ -1051,8 +1055,10 @@ boolean path_avoid_obstacles(
 				debug_obstacle_path_radius= radius;
 				debug_obstacle_path_finishing= finishing;
 				debug_ignore_broken_surfaces= state->input.ignore_broken_surfaces;
+#ifndef HALO_CONSOLE_NO_DEBUG_TOOLS
 				debug_obstacles= *obstacles;
 				debug_path= *obstacle_path;
+#endif
 			}
 
 			result= FALSE;
@@ -1066,6 +1072,7 @@ boolean path_avoid_obstacles(
 void render_debug_obstacle_path(
 	void)
 {
+#ifndef HALO_CONSOLE_NO_DEBUG_TOOLS
 	if (debug_obstacle_path)
 	{
 		if (!console_is_active())
@@ -1107,6 +1114,7 @@ void render_debug_obstacle_path(
 		render_debug_obstacles(&debug_obstacles, debug_obstacle_path_radius);
 		render_debug_path(&debug_path);
 	}
+#endif
 
 	return;
 }

@@ -178,6 +178,12 @@ void hs_print(
 	print typed at the console, always) */
 	if (terminal_shows(terminal_command_running ? _terminal_message_serious : _terminal_message_chatter))
 		terminal_printf(global_real_argb_green, "%s", message);
+#ifdef HALO_CUSTOM_EDITION
+	/* (and, as Halo PC's print does, always while developer_mode is 4 or
+	more: Custom Edition maps' scripts set it to show their prints) */
+	else if (hs_developer_mode() >= 4)
+		terminal_printf(global_real_argb_green, "%s", message);
+#endif
 
 	return;
 }

@@ -1,6 +1,6 @@
 # Bomb: the cut game type, and Grifball
 
-Status (October 14, 2026): built (branch `grifball`). Bomb is the game type
+Status: shipped in 0.8.0e. Bomb is the game type
 Bungie cut from Halo, finished here. Grifball and Open Pitch are presets of
 it, with player traits. Nothing here changes the game protocol OpenCE
 defines: Bomb is played only between Chupathingy machines that agree on
@@ -378,15 +378,6 @@ first).
 
 ## Tests
 
-- `tools/test_delta.py`: bit 11's name and the registry (the existing
-  checks cover the new bit).
-- `tools/test_delta_peer.py` (`port/linux/tests/delta_test.c`): TRAITS's
-  layout, round trip and refusals (`test_wire_traits`); `test_bomb`: the
-  machine that agreed, one that didn't (lacks it at once), a silent one
-  (pending, then lacking after 4 seconds), a new machine at an old index
-  (a new window), the room-wide check, TRAITS sent to the agreeing client
-  alone and again after a lost datagram, strangers' TRAITS dropped, the
-  kill switch. The random-input test reads TRAITS too.
 - `network_test.c`: `debug.network_test_bomb` (`HALO_NETWORK_TEST_BOMB`)
   stands the last player on the bomb and, 3 seconds later, in the goal
   its team attacks, again every so often; every machine logs `network

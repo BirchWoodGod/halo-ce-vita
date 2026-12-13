@@ -38,6 +38,8 @@ symbols in this file:
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
+#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
 
 /* ---------- prototypes */
 
@@ -118,7 +120,16 @@ int main(
 {
 #ifdef HALO_XBOX_CONSOLE
 	boolean preinitialized;
+#endif
 
+	/* port: the modes' hooks in the map code, before anything lists or
+	opens a map, on every build: SPV3's, OpenSauce's and Stubbs', asked in
+	that order (port/linux/include/map_kind.h) */
+	spv3_mode_register();
+	opensauce_map_register();
+	stubbs_mode_register();
+
+#ifdef HALO_XBOX_CONSOLE
 	xbox_memory_startup();
 	/* (the stack's use, measured from here: port/xbox/src/xbox_stack.c) */
 	xbox_stack_startup();
@@ -131,10 +142,12 @@ int main(
 	fuck_code_in_the_eye();
 	rasterizer_preinitialize__fill_you_up_with_the_devils_cock();
 	physical_memory_allocate();
-	/* port: Stubbs mode's profiles and saved games in a folder of their own,
-	before the game opens any of its files (port/linux/game/stubbs_campaign.c) */
+	/* port: Stubbs mode's and SPV3 mode's profiles and saved games in a
+	folder of their own, before the game opens any of its files
+	(port/linux/game/stubbs_campaign.c, spv3_mode.c) */
 	if (stubbs_mode_active())
 		stubbs_campaign_initialize();
+	spv3_mode_initialize_saves();
 #endif
 
 	__try

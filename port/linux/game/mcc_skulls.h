@@ -35,8 +35,6 @@ enum mcc_skull {
 
 /* The globals themselves, mcc_skull_definitions[MCC_SKULL_COUNT], are
 declared where the engine's table lists them (source/hs/hs_globals_external.c). */
-/* TRUE for a skull global's name (mcc_campaign_global_settable). */
-boolean mcc_skull_global(char const *name);
 
 /* Level start and end (mcc_campaign_begin, mcc_campaign_dispose): every
 skull off, then the ones game.mcc_skulls names on, as MCC's menu would. */

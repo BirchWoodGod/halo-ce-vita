@@ -4,7 +4,7 @@ DELTA_PEER.C
 Delta Peer's sessions (delta_peer.h): the host's handshakes and roster, the
 client's handshake, and what each knows of the game's machines. No sockets
 and no platform here: struct delta_peer_env sends, logs and draws random
-numbers, so the tests (tools/test_delta_peer.py) run a host and clients in
+numbers, so a host and clients can run in
 one process.
 */
 
@@ -107,6 +107,13 @@ static delta_u32 offered(const struct delta_peer *peer)
 	/* (nor a badge without one) */
 	if (peer->mode == _mode_host && !peer->badge_host)
 		capabilities &= ~CAPABILITY(_delta_capability_server_badge);
+	/* (nor the scripts' rcon without its scripts: a host's server
+	scripts, a client's Chimera scripts) */
+	if ((peer->mode == _mode_host && !peer->script_host) || (peer->mode == _mode_client && !peer->script_client))
+		capabilities &= ~CAPABILITY(_delta_capability_script_rcon);
+	/* (nor match tickets outside matchmaking mode) */
+	if (peer->mode == _mode_host && !peer->match_host)
+		capabilities &= ~CAPABILITY(_delta_capability_match_ticket);
 	if (!peer->env.capability_disabled)
 		return capabilities;
 	for (capability = 0; capability < NUMBER_OF_DELTA_CAPABILITIES; capability++)
@@ -245,6 +252,9 @@ static void forget_all(struct delta_peer *peer)
 	memset(&peer->client_chat, 0, sizeof(peer->client_chat));
 	memset(peer->voice_talking_until, 0, sizeof(peer->voice_talking_until));
 	memset(peer->voice_rates, 0, sizeof(peer->voice_rates));
+	memset(peer->script_rates, 0, sizeof(peer->script_rates));
+	memset(&peer->client_script_line_rate, 0, sizeof(peer->client_script_line_rate));
+	memset(&peer->client_script_command_rate, 0, sizeof(peer->client_script_command_rate));
 	memset(&peer->voice_world, 0, sizeof(peer->voice_world));
 	peer->client_voice_has_config = 0;
 	memset(&peer->client_voice_config, 0, sizeof(peer->client_voice_config));
@@ -2221,6 +2231,114 @@ delta_u32 delta_peer_client_report_result(const struct delta_peer *peer, struct 
 	return peer->report_results;
 }
 
+/* ---------- the scripts' rcon */
+
+void delta_peer_set_script_host(struct delta_peer *peer, const struct delta_peer_script_host *host)
+{
+	peer->script_host = host && host->command ? host : NULL;
+}
+
+int delta_peer_script_capable(const struct delta_peer *peer, int machine_index)
+{
+	return peer->mode == _mode_host && peer->script_host && valid_machine(machine_index) &&
+		peer->peers[machine_index].used &&
+		(peer->peers[machine_index].agreed & offered(peer) & CAPABILITY(_delta_capability_script_rcon));
+}
+
+int delta_peer_send_script_line(struct delta_peer *peer, int machine_index, const struct delta_wire_script_line *line)
+{
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	struct delta_peer_host_peer *client;
+	int size;
+
+	if (!delta_peer_script_capable(peer, machine_index))
+		return 0;
+	client = &peer->peers[machine_index];
+	size = delta_wire_write_script_line(data, client->session, line);
+	if (!size)
+		return 0;
+	peer_send(peer, client->ipv4, client->port, data, size);
+	return 1;
+}
+
+void delta_peer_set_script_client(struct delta_peer *peer, const struct delta_peer_script_client *client)
+{
+	peer->script_client = client && client->line ? client : NULL;
+}
+
+int delta_peer_client_script_ready(const struct delta_peer *peer)
+{
+	return peer->script_client && client_chatting(peer, _delta_capability_script_rcon);
+}
+
+int delta_peer_client_script_command(struct delta_peer *peer, delta_u32 now,
+	const struct delta_wire_script_command *command)
+{
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	int size;
+
+	if (!delta_peer_client_script_ready(peer) || !command)
+		return 0;
+	size = delta_wire_write_script_command(data, peer->session, command);
+	if (!size || !delta_rate_take(&peer->client_script_command_rate, now, DELTA_PEER_SCRIPT_RATE,
+		DELTA_PEER_SCRIPT_BURST))
+	{
+		return 0;
+	}
+	peer_send(peer, peer->host_ipv4, peer->host_port, data, size);
+	return 1;
+}
+
+/* ---------- grenade counts */
+
+/* (whether a client's session takes grenade counts) */
+static int host_grenades_client(const struct delta_peer *peer, const struct delta_peer_host_peer *client)
+{
+	return peer->mode == _mode_host && client->used &&
+		(client->agreed & offered(peer) & CAPABILITY(_delta_capability_grenade_counts));
+}
+
+int delta_peer_grenades_clients(const struct delta_peer *peer)
+{
+	int count = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		if (host_grenades_client(peer, &peer->peers[index]))
+			count++;
+	}
+	return count;
+}
+
+int delta_peer_send_grenade_counts(struct delta_peer *peer, int machine_index,
+	const struct delta_wire_grenade_counts *counts)
+{
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	int sent = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		struct delta_peer_host_peer *client = &peer->peers[index];
+		int size;
+
+		if ((machine_index >= 0 && index != machine_index) || !host_grenades_client(peer, client))
+			continue;
+		size = delta_wire_write_grenade_counts(data, client->session, counts);
+		if (!size)
+			return sent;
+		peer_send(peer, client->ipv4, client->port, data, size);
+		sent++;
+	}
+	return sent;
+}
+
+void delta_peer_set_grenades_client(struct delta_peer *peer, const struct delta_peer_grenades_client *client)
+{
+	peer->grenades_client = client;
+}
+
 /* ---------- object sync */
 
 /* (whether a client's session takes object sync) */
@@ -2373,9 +2491,10 @@ static void host_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv4,
 	/* (a voice frame takes from its own machine's voice budget, once its
 	session names the machine: two players behind one address each talk at
 	the full rate. 50 frames a second would take a machine's messages'
-	budget, so voice never touches it) */
+	budget, so voice never touches it; nor do the scripts' commands, which
+	have a budget of their own the same way) */
 	if (!valid_machine(first) ||
-		(!(size > 3 && data[3] == _delta_message_voice_up) &&
+		(!(size > 3 && (data[3] == _delta_message_voice_up || data[3] == _delta_message_script_command)) &&
 			!delta_rate_take(&peer->rates[first], now, DELTA_PEER_HOST_RATE, DELTA_PEER_HOST_BURST)))
 	{
 		peer->dropped++;
@@ -2495,6 +2614,37 @@ static void host_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv4,
 		}
 		break;
 	}
+	case _delta_message_match_ticket:
+	{
+		int machine_index = host_find_session(peer, ipv4, header.session);
+		struct delta_peer_host_peer *client;
+		unsigned char ticket[DELTA_WIRE_MATCH_TICKET_SIZE];
+
+		if (machine_index < 0 ||
+			!(peer->peers[machine_index].agreed & offered(peer) & CAPABILITY(_delta_capability_match_ticket)) ||
+			!delta_wire_read_match_ticket(payload, header.length, ticket))
+		{
+			peer->dropped++;
+			break;
+		}
+		client = &peer->peers[machine_index];
+		if (!client->has_match_ticket || memcmp(client->match_ticket, ticket, sizeof(ticket)))
+		{
+			/* (a change soon after the last one: dropped, the client sends it
+			again every DELTA_PEER_MATCH_TICKET_INTERVAL) */
+			if (client->match_ticket_serial &&
+				(delta_u32)(now - client->match_ticket_time) < (delta_u32)DELTA_PEER_MATCH_TICKET_HOLD)
+			{
+				break;
+			}
+			client->match_ticket_serial++;
+			client->match_ticket_time = now;
+			client->has_match_ticket = 1;
+			memcpy(client->match_ticket, ticket, sizeof(ticket));
+			say(peer, "Delta Peer: machine %d showed a match ticket", machine_index);
+		}
+		break;
+	}
 	case _delta_message_lobby_ready:
 	{
 		int machine_index = host_find_session(peer, ipv4, header.session);
@@ -2529,6 +2679,29 @@ static void host_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv4,
 			break;
 		}
 		host_report(peer, now, machine_index, &header, payload);
+		break;
+	}
+	case _delta_message_script_command:
+	{
+		int machine_index = host_find_session(peer, ipv4, header.session);
+		static struct delta_wire_script_command command;
+
+		/* (a command of no session takes from the address's messages, as
+		anything else unknown does) */
+		if (machine_index < 0)
+		{
+			delta_rate_take(&peer->rates[first], now, DELTA_PEER_HOST_RATE, DELTA_PEER_HOST_BURST);
+			peer->dropped++;
+			break;
+		}
+		if (!delta_rate_take(&peer->script_rates[machine_index], now, DELTA_PEER_SCRIPT_RATE, DELTA_PEER_SCRIPT_BURST) ||
+			!delta_peer_script_capable(peer, machine_index) ||
+			!delta_wire_read_script_command(payload, header.length, &command))
+		{
+			peer->dropped++;
+			break;
+		}
+		peer->script_host->command(peer->script_host->context, machine_index, &command);
 		break;
 	}
 	case _delta_message_voice_up:
@@ -3190,6 +3363,62 @@ int delta_peer_machine_party_tag(const struct delta_peer *peer, int machine_inde
 	return 1;
 }
 
+/* (client) the match ticket to the host, if it has one and both agreed to
+match_ticket */
+static void client_send_match_ticket(struct delta_peer *peer, delta_u32 now)
+{
+	unsigned char data[DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_MATCH_TICKET_SIZE];
+
+	if (!peer->has_match_ticket || !(peer->agreed & offered(peer) & CAPABILITY(_delta_capability_match_ticket)))
+		return;
+	peer_send(peer, peer->host_ipv4, peer->host_port, data, delta_wire_write_match_ticket(data, peer->session,
+		peer->match_ticket));
+	peer->match_ticket_time = now;
+	if (peer->match_ticket_sent < DELTA_PEER_MATCH_TICKET_QUICK)
+		peer->match_ticket_sent++;
+}
+
+void delta_peer_client_set_match_ticket(struct delta_peer *peer, const unsigned char *ticket)
+{
+	if (!ticket)
+	{
+		peer->has_match_ticket = 0;
+		memset(peer->match_ticket, 0, sizeof(peer->match_ticket));
+		return;
+	}
+	if (!peer->has_match_ticket || memcmp(peer->match_ticket, ticket, DELTA_WIRE_MATCH_TICKET_SIZE))
+	{
+		memcpy(peer->match_ticket, ticket, DELTA_WIRE_MATCH_TICKET_SIZE);
+		peer->has_match_ticket = 1;
+		/* (sent at the next frame) */
+		peer->match_ticket_sent = 0;
+	}
+}
+
+void delta_peer_set_match_host(struct delta_peer *peer, int on)
+{
+	peer->match_host = on != 0;
+}
+
+int delta_peer_machine_match_ticket(const struct delta_peer *peer, int machine_index, unsigned char *ticket,
+	unsigned int *serial)
+{
+	const struct delta_peer_host_peer *client;
+
+	if (peer->mode != _mode_host || !valid_machine(machine_index))
+		return 0;
+	client = &peer->peers[machine_index];
+	if (!client->used || !client->has_match_ticket ||
+		!(client->agreed & offered(peer) & CAPABILITY(_delta_capability_match_ticket)))
+	{
+		return 0;
+	}
+	memcpy(ticket, client->match_ticket, DELTA_WIRE_MATCH_TICKET_SIZE);
+	if (serial)
+		*serial = client->match_ticket_serial;
+	return 1;
+}
+
 static void client_send_profile(struct delta_peer *peer)
 {
 	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
@@ -3309,6 +3538,14 @@ void delta_peer_client_frame(struct delta_peer *peer, delta_u32 now, int joined,
 			{
 				client_send_party_tag(peer, now);
 			}
+		}
+		/* (the match ticket: at once, again soon a few times, then now and
+		then while it has one) */
+		if (peer->has_match_ticket && (!peer->match_ticket_sent ||
+			elapsed(now, peer->match_ticket_time, peer->match_ticket_sent < DELTA_PEER_MATCH_TICKET_QUICK ?
+				DELTA_PEER_MATCH_TICKET_SOON : DELTA_PEER_MATCH_TICKET_INTERVAL)))
+		{
+			client_send_match_ticket(peer, now);
 		}
 		client_voice_frame(peer, now);
 		/* (a bind the player did not answer in time) */
@@ -3552,9 +3789,12 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 
 	if ((peer->client_state != _delta_peer_client_waiting && peer->client_state != _delta_peer_client_delta) ||
 		ipv4 != peer->host_ipv4 || port != peer->host_port ||
-		/* (voice frames take from a budget of their own) */
+		/* (voice frames and the scripts' lines take from budgets of their own) */
 		(size > 3 && data[3] == _delta_message_voice_down ?
 			!delta_rate_take(&peer->client_voice_rate, now, DELTA_PEER_VOICE_DOWN_RATE, DELTA_PEER_VOICE_DOWN_BURST) :
+		size > 3 && data[3] == _delta_message_script_line ?
+			!delta_rate_take(&peer->client_script_line_rate, now, DELTA_PEER_SCRIPT_LINE_RATE,
+				DELTA_PEER_SCRIPT_LINE_BURST) :
 			!delta_rate_take(&peer->host_rate, now, DELTA_PEER_CLIENT_RATE, DELTA_PEER_CLIENT_BURST)) ||
 		!delta_wire_read_header(data, size, &header) || header.session != peer->session)
 	{
@@ -3610,6 +3850,8 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 		relay_start(peer, &peer->host_relay, now, welcome.legacy_table_serial);
 		client_send_profile(peer);
 		client_send_party_tag(peer, now);
+		peer->match_ticket_sent = 0;
+		client_send_match_ticket(peer, now);
 		break;
 	}
 	case _delta_message_legacy:
@@ -3794,6 +4036,33 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 			else if (peer->objects_client->names)
 				peer->objects_client->names(peer->objects_client->context, &names);
 		}
+		break;
+	}
+	case _delta_message_script_line:
+	{
+		static struct delta_wire_script_line line;
+
+		if (!delta_peer_client_script_ready(peer) || !delta_wire_read_script_line(payload, header.length, &line))
+		{
+			peer->dropped++;
+			break;
+		}
+		peer->script_client->line(peer->script_client->context, &line);
+		break;
+	}
+	case _delta_message_grenade_counts:
+	{
+		static struct delta_wire_grenade_counts counts;
+
+		if (peer->client_state != _delta_peer_client_delta || !peer->grenades_client ||
+			!(peer->agreed & offered(peer) & CAPABILITY(_delta_capability_grenade_counts)) ||
+			!delta_wire_read_grenade_counts(payload, header.length, &counts))
+		{
+			peer->dropped++;
+			break;
+		}
+		if (peer->grenades_client->counts)
+			peer->grenades_client->counts(peer->grenades_client->context, &counts);
 		break;
 	}
 	case _delta_message_traits:
@@ -4583,17 +4852,6 @@ int delta_peer_machine(const struct delta_peer *peer, int machine_index, struct 
 	if (machine)
 		*machine = peer->machines[machine_index];
 	return 1;
-}
-
-int delta_peer_room_has(const struct delta_peer *peer, int capability)
-{
-	if (capability < 0 || capability >= 32)
-		return 0;
-	if (peer->mode == _mode_client && peer->client_state != _delta_peer_client_delta)
-		return 0;
-	if (peer->mode == _mode_off)
-		return 0;
-	return (peer->room_capabilities & CAPABILITY(capability)) != 0;
 }
 
 int delta_peer_room_coop(const struct delta_peer *peer)
