@@ -7917,6 +7917,12 @@ static void widget_instance_render_spinner_list(
 	return;
 }
 
+/* port: the width of the view the widgets are drawn in (render_ui_widgets'
+window), in the screen's units; 0 outside a player's view. A quarter of three
+or four players' split screen is narrower than the screen, and its menus'
+dims widen to the quarter's edges, not the screen's (#1419) */
+static long ui_widget_view_width = 0;
+
 #ifndef HALO_XBOX_CONSOLE
 #include "../../port/linux/src/ui_point.h"
 
@@ -7996,12 +8002,6 @@ mirror (render.c), and a second render would note the same widgets again
 and widen the values once more, which moves their split off the arrows.
 Cleared with the targets, by ui_widgets_process_mouse */
 static boolean ui_mouse_targets_settled = FALSE;
-
-/* port: the width of the view the widgets are drawn in (render_ui_widgets'
-window), in the screen's units; 0 outside a player's view. A quarter of three
-or four players' split screen is narrower than the screen, and its menus'
-dims widen to the quarter's edges, not the screen's (#1419) */
-static long ui_widget_view_width = 0;
 
 /* The presses the mouse makes, posted one a frame: the event queue keeps
 only the latest event posted between two frames (queue_event). What they
