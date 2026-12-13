@@ -105,7 +105,8 @@ def code_files():
 
 # the OpenCE compatibility wire: the one place besides halo_port_limits.h
 # that names the flag and the feature bits
-COMPAT_WIRE = {"source/networking/opence_wire.c", "source/networking/opence_wire.h"}
+COMPAT_WIRE = {"source/networking/opence_wire.c", "source/networking/opence_wire.h",
+               "source/networking/opence_wire_game.c"}
 
 
 def test_only_the_wire_offers_the_features():

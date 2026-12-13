@@ -16,6 +16,8 @@ is on for the round being played.
 #include "networking/network_server_manager.h"
 #include "networking/network_server_manager_internal.h"
 
+#include "../../port/linux/include/halo_port_limits.h"
+
 #include "opence_wire.h"
 
 /* (the round bit in the rules table is the network game's) */
@@ -100,9 +102,19 @@ unsigned opence_wire_host_advertised_version(unsigned announce)
 
 void opence_wire_host_join_features(int word)
 {
+	unsigned value = (unsigned)word & 0xFFFF;
+
 	opence_wire_host.joining = 0;
-	if (word >= 0)
-		opence_wire_join_word_read((unsigned)word, opence_wire_host_takes_features(), &opence_wire_host.joining);
+	if (word < 0)
+		return;
+	opence_wire_join_word_read(value, opence_wire_host_takes_features(), &opence_wire_host.joining);
+	/* (a word of 45 with feature bits: what it offered, and what of it this
+	host plays, the rest masked off) */
+	if ((value & ~HALO_PORT_JOIN_MASK) == OPENCE_WIRE_FEATURES_VERSION && (value & HALO_PORT_JOIN_MASK))
+	{
+		network_event("a join request offers OpenCE's join features 0x%04X; this host plays 0x%04X of them",
+			value & HALO_PORT_JOIN_MASK, opence_wire_host.joining);
+	}
 }
 
 int opence_wire_host_admission_refused(long machine_index, int local)
