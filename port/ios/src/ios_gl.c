@@ -41,8 +41,9 @@ int host_gl_has_extension(const char *name)
 /* copies size bytes of a buffer object (the snapshots of the visibility
 tests' counters, d3d8_gl.c); ES has no glGetBufferSubData. Binds
 GL_COPY_READ_BUFFER, which the renderer uses only for its copies, and leaves
-it unbound. */
-void host_gl_read_buffer(unsigned int buffer, unsigned int offset, unsigned int size, void *data)
+it unbound. Returns 0, the bytes zeroed, where it can't be mapped: the
+renderer then counts with its queries instead (host_gl.c) */
+int host_gl_read_buffer(unsigned int buffer, unsigned int offset, unsigned int size, void *data)
 {
 	const void *mapping;
 
@@ -52,12 +53,12 @@ void host_gl_read_buffer(unsigned int buffer, unsigned int offset, unsigned int 
 	{
 		memcpy(data, mapping, size);
 		glUnmapBuffer(GL_COPY_READ_BUFFER);
+		glBindBuffer(GL_COPY_READ_BUFFER, 0);
+		return 1;
 	}
-	else
-	{
-		memset(data, 0, size);
-	}
+	memset(data, 0, size);
 	glBindBuffer(GL_COPY_READ_BUFFER, 0);
+	return 0;
 }
 
 /* A fence marks the end of each frame's work in the renderer's ring of

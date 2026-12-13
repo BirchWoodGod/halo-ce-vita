@@ -15,8 +15,6 @@ bundle the distribution keeps for OpenSSL, curl and the rest) and name the
 host; nothing is sent before that is checked. The file SSL_CERT_FILE names
 is used only on a system with no bundle, with a warning on stderr: whatever
 sets the environment would otherwise choose whom updates are trusted from.
-(A build for the updater's test, HALO_UPDATE_TEST, which no release is,
-trusts only the certificate HALO_UPDATE_TEST_CA names: tools/test_update_install.py.)
 
 Built with the host's ABI, as the other posix_*.c.
 */
@@ -95,12 +93,6 @@ static void load_certificates(void)
 #endif
 	crypto_ready = psa_crypto_init() == PSA_SUCCESS;
 	mbedtls_x509_crt_init(&certificates);
-#ifdef HALO_UPDATE_TEST
-	environment = getenv("HALO_UPDATE_TEST_CA");
-	certificates_loaded = environment && *environment && mbedtls_x509_crt_parse_file(&certificates, environment) >= 0 &&
-		certificates.version;
-	return;
-#endif
 #ifdef HALO_CONSOLE_APP_CERTIFICATES
 	/* a console whose own bundle is too old for today's servers: the app's,
 	which its launch script names in SSL_CERT_FILE, trusted ahead of the

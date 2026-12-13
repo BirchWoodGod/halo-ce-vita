@@ -53,6 +53,22 @@ void scripted_camera_set_camera_point_relative(
 	long relative_object_index);
 short scripted_camera_time(
 	void);
+/* port: the scripts' camera commands, which mark the cuts they make
+(render_interpolation.c) */
+void scripted_camera_control_from_script(
+	boolean scripted);
+void scripted_camera_set_from_script(
+	short camera_point_index,
+	word transition_time,
+	long relative_object_index);
+void scripted_camera_set_absolute_from_script(
+	short camera_point_index,
+	word transition_time);
+void scripted_camera_set_animation_from_script(
+	long animation_graph_index,
+	char const *animation_name);
+void scripted_camera_set_first_person_from_script(
+	long unit_index);
 long scripted_camera_object_relative_to(
 	void);
 void scripted_camera_update(

@@ -28,8 +28,10 @@ is this game's:
     chosen when it was saved. A map starts with set 0 chosen for every BSP
     (OpenSauce's state starts zeroed), and a BSP with no set 0 keeps its
     own;
-  - OpenSauce's directional lightmaps (its own lighting shader) are not
-    drawn here: only the standard lightmap.
+  - a set's three directional lightmaps are handed to the bgfx renderer for
+    the surfaces whose shaders ask for them
+    (opensauce_bsp_sets_directional_lightmaps, through
+    opensauce_shader_extensions.c); everything else draws the standard one.
 The choices ride in the game state's unused tail (game_state_port_cpu_region,
 past every allocation, as the MCC checkpoint data does), claimed only while an
 OpenSauce map with sets is loaded and given back as it was when it unloads,
@@ -77,6 +79,9 @@ enum
 	MODIFIER_SKY_SETS_OFFSET = 0x10,
 	LIGHTMAP_SET_SIZE = 0x7C,
 	LIGHTMAP_SET_STANDARD_OFFSET = 0x24,
+	/* its three directional lightmaps, after the standard one */
+	LIGHTMAP_SET_DIRECTIONAL_OFFSET = 0x34,
+	TAG_REFERENCE_SIZE = 0x10,
 	SKY_SET_SIZE = 0x2C,
 	SKY_SET_SKIES_OFFSET = 0x20,
 	SKY_SET_SKY_SIZE = 0x14,
@@ -95,7 +100,7 @@ enum
 	/* the choices' place in the game state: a mark, then a lightmap set and
 	a sky set for each BSP (0 to start, as OpenSauce's) */
 	GAME_STATE_MARK = 0x6F736273, /* 'osbs' */
-	GAME_STATE_BYTES = 80,
+	GAME_STATE_BYTES = OPENSAUCE_GAME_STATE_BSP_SETS_BYTES,
 };
 
 struct bsp_sets_game_state
@@ -238,7 +243,7 @@ static void bsp_sets_state_claim(
 	unsigned long used = 0, capacity = 0, offset;
 	byte *image = game_state_port_cpu_region(&used, &capacity);
 
-	offset = (used + 15) & ~15UL;
+	offset = ((used + 15) & ~15UL) + OPENSAUCE_GAME_STATE_BSP_SETS_OFFSET;
 	if (image && offset + GAME_STATE_BYTES <= capacity)
 	{
 		bsp_sets.state = (struct bsp_sets_game_state *)(image + offset);
@@ -421,6 +426,27 @@ void opensauce_bsp_sets_structure_bsp_loaded(
 	bsp_sets_apply_skies(modifier);
 }
 
+void opensauce_bsp_sets_initialize_for_new_map(
+	void)
+{
+	short structure_bsp_index;
+
+	if (!bsp_sets.modifier_count || !bsp_sets.state)
+		return;
+	memset(bsp_sets.state, 0, sizeof(*bsp_sets.state));
+	bsp_sets.state->mark = GAME_STATE_MARK;
+	/* (a BSP still loaded from the game before, as Restart Level keeps it:
+	set 0 put back for it; one loaded later takes its sets as it loads) */
+	structure_bsp_index = global_structure_bsp_index_get();
+	if (structure_bsp_index != NONE)
+	{
+		struct bsp_modifier const *modifier = bsp_sets_modifier(structure_bsp_index);
+
+		bsp_sets_apply_lightmap(modifier);
+		bsp_sets_apply_skies(modifier);
+	}
+}
+
 void opensauce_bsp_sets_game_state_loaded(
 	void)
 {
@@ -466,6 +492,32 @@ boolean opensauce_bsp_sets_set_lightmap_set(
 	bsp_sets_log("bsp %d: lightmap set '%.32s'", (int)structure_bsp_index, name);
 	if (structure_bsp_index == global_structure_bsp_index_get())
 		bsp_sets_apply_lightmap(modifier);
+	return TRUE;
+}
+
+boolean opensauce_bsp_sets_directional_lightmaps(
+	long bitmaps[3])
+{
+	struct bsp_modifier const *modifier;
+	short set;
+	int index;
+
+	if (!bsp_sets.modifier_count)
+		return FALSE;
+	modifier = bsp_sets_modifier(global_structure_bsp_index_get());
+	set = bsp_sets_chosen(modifier, FALSE);
+	if (set == NONE || !modifier->lightmap_sets)
+		return FALSE;
+	for (index = 0; index < 3; index++)
+	{
+		byte const *reference = modifier->lightmap_sets + set * LIGHTMAP_SET_SIZE + LIGHTMAP_SET_DIRECTIONAL_OFFSET +
+			index * TAG_REFERENCE_SIZE;
+		unsigned long bitmap_index = content_u32(reference + 0x0C);
+
+		if (!bsp_sets_tag_get(bitmap_index, 'bitm', sizeof(struct bitmap_group)))
+			return FALSE;
+		bitmaps[index] = (long)bitmap_index;
+	}
 	return TRUE;
 }
 

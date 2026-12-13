@@ -25,8 +25,47 @@ the C library (the test's SDL3/SDL.h and platform.h declare them).
 	port_config_test tuning                  prints "tuning_summary=<summary>"
 	                                         (config_tuning_summary), the
 	                                         "tuning: at=map" line, and the
-	                                         Potato preset's knobs
+	                                         Performance preset's knobs
+	port_config_test preset [word]           chooses the preset (with a
+	                                         word), then prints
+	                                         "preset_shown=<word or custom>"
+	                                         and each "preset_setting=<key>"
 	                                         ("potato.<setting>=<value>")
+	port_config_test rows <command>...       built with settings_rows.c
+	                                         (SETTINGS_ROWS_TEST): its rows,
+	                                         tools/tests/settings_rows_test.c
+	port_config_test window                  prints "display_mode=<word>" and
+	                                         "window_size=<size>"
+	                                         (config_display_mode,
+	                                         config_window_size)
+	port_config_test opensauce               prints "opensauce_effects=<0|1>"
+	                                         (config_opensauce_effects)
+	port_config_test hdr [level]             chooses the HDR row's level
+	                                         (with a word), then prints
+	                                         "hdr_shown=<level>"
+	port_config_test frame [rate|reset]      FRAME RATE picked
+	                                         (config_frame_rate_choose) or
+	                                         reset (config_frame_rate_reset),
+	                                         then prints "interpolation=<0|1>"
+	                                         (config_interpolation)
+	port_config_test vsync [level]           chooses the V-SYNC row's level
+	                                         (with a word), then prints
+	                                         "vsync_shown=<level>"
+	port_config_test playlist [word|reset]   MAP DOWNLOADS chosen
+	                                         (config_map_downloads_choose) or
+	                                         reset (config_map_downloads_reset),
+	                                         then prints "playlist_downloads=<word>"
+	                                         (config_playlist_downloads)
+	port_config_test spatial [word|reset]    3D AUDIO picked (config_audio_spatial_choose)
+	                                         or reset, then prints "audio_hrtf=",
+	                                         "audio_reverb=" and "audio_spatial=" (the
+	                                         row's word, config_audio_spatial_word)
+	port_config_test launcher [mode]         how the game starts chosen (with a
+	                                         mode or "ask",
+	                                         config_launcher_mode_choose), then
+	                                         prints "launcher_asks=<0|1>",
+	                                         "launcher_named=<mode>" and
+	                                         "launcher_answered=<0|1>"
 */
 
 #include "platform.h"
@@ -41,6 +80,9 @@ the C library (the test's SDL3/SDL.h and platform.h declare them).
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+
+/* (port_config.c, built with HALO_PORT_CONFIG_TEST for this test) */
+int config_duplicate_setting(char *name, size_t size);
 
 void platform_log(const char *format, ...)
 {
@@ -168,10 +210,20 @@ void SDL_free(void *memory)
 	free(memory);
 }
 
+#ifdef SETTINGS_ROWS_TEST
+/* (settings_rows_test.c: "rows" and its commands) */
+int settings_rows_test_main(int argc, char **argv);
+#endif
+
 int main(int argc, char **argv)
 {
 	int index = 2;
 	char text[600];
+
+#ifdef SETTINGS_ROWS_TEST
+	if (argc >= 2 && !strcmp(argv[1], "rows"))
+		return settings_rows_test_main(argc - 1, argv + 1);
+#endif
 
 	if (argc >= 4 && !strcmp(argv[1], "write"))
 	{
@@ -198,11 +250,137 @@ int main(int argc, char **argv)
 		config_tuning_log("map");
 		for (knob_index = 0; (knob = config_tuning_knob(knob_index)) != NULL; knob_index++)
 		{
-			const char *value = *knob ? config_tuning_preset_value("potato", knob) : NULL;
+			const char *value = *knob ? config_tuning_preset_value("performance", knob) : NULL;
 
 			if (value)
-				printf("potato.%s=%s\n", knob, value);
+				printf("performance.%s=%s\n", knob, value);
 		}
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "look"))
+	{
+		char summary[600];
+		const char *names[] = { "display.shadow_resolution", "display.doors_block_light", "display.scoreboard_background",
+			"display.particle_limit" };
+		size_t name;
+
+		config_look_summary(summary, sizeof(summary));
+		printf("look_summary=%s\n", summary);
+		config_look_log("map");
+		for (name = 0; name < sizeof(names) / sizeof(names[0]); name++)
+		{
+			const char *value = config_look_value(names[name]);
+
+			printf("look_value.%s=%s\n", names[name], value ? value : "(none)");
+		}
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "preset"))
+	{
+		const char *shown, *name;
+		int setting;
+
+		/* (with a word: that preset chosen, as the PRESET row does) */
+		if (argc >= 3 && !config_preset_choose(argv[2]))
+			printf("choose failed\n");
+		shown = config_preset_shown();
+		printf("preset_shown=%s\n", shown ? shown : "(none)");
+		for (setting = 0; (name = config_preset_setting(setting)) != NULL; setting++)
+			printf("preset_setting=%s\n", name);
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "lighting"))
+	{
+		const char *shown, *name;
+		int knob;
+
+		/* (with a word: that level chosen, as the LIGHTING row does) */
+		if (argc >= 3 && !config_lighting_choose(argv[2]))
+			printf("choose failed\n");
+		shown = config_lighting_shown();
+		printf("lighting_shown=%s\n", shown ? shown : "(none)");
+		shown = config_preset_shown();
+		printf("preset_shown=%s\n", shown ? shown : "(none)");
+		for (knob = 0; (name = config_lighting_knob(knob)) != NULL; knob++)
+		{
+			if (*name)
+				printf("lighting_knob=%s\n", name);
+		}
+		config_look_log("map");
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "window"))
+	{
+		char size[48];
+
+		config_window_size(size, sizeof(size));
+		printf("display_mode=%s\nwindow_size=%s\n", config_display_mode(), size);
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "opensauce"))
+	{
+		printf("opensauce_effects=%d\n", config_opensauce_effects());
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "hdr"))
+	{
+		const char *shown;
+
+		/* (with a word: that level chosen, as the HDR row does) */
+		if (argc >= 3 && !config_hdr_choose(argv[2]))
+			printf("choose failed\n");
+		shown = config_hdr_shown();
+		printf("hdr_shown=%s\n", shown ? shown : "(none)");
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "frame"))
+	{
+		if (argc >= 3 && !strcmp(argv[2], "reset"))
+			config_frame_rate_reset();
+		else if (argc >= 3 && !config_frame_rate_choose(argv[2]))
+			printf("choose failed\n");
+		printf("interpolation=%d\n", config_interpolation());
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "vsync"))
+	{
+		const char *shown;
+
+		/* (with a word: that level chosen, as the V-SYNC row does) */
+		if (argc >= 3 && !config_vsync_choose(argv[2]))
+			printf("choose failed\n");
+		shown = config_vsync_shown();
+		printf("vsync_shown=%s\n", shown ? shown : "(none)");
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "playlist"))
+	{
+		if (argc >= 3 && !strcmp(argv[2], "reset"))
+			config_map_downloads_reset();
+		else if (argc >= 3 && !config_map_downloads_choose(argv[2]))
+			printf("choose failed\n");
+		printf("playlist_downloads=%s\n", config_playlist_downloads());
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "launcher"))
+	{
+		if (argc >= 3 && !config_launcher_mode_choose(argv[2]))
+			printf("choose failed\n");
+		printf("launcher_asks=%d\nlauncher_named=%s\nlauncher_answered=%d\n", config_launcher_mode_asks(),
+			config_launcher_mode_named(), config_launcher_mode_answered());
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "spatial"))
+	{
+		const char *word;
+
+		if (argc >= 3 && !strcmp(argv[2], "reset"))
+			config_audio_spatial_reset();
+		else if (argc >= 3 && !config_audio_spatial_choose(argv[2]))
+			printf("choose failed\n");
+		word = config_audio_spatial_word();
+		printf("audio_hrtf=%s\naudio_reverb=%d\naudio_spatial=%s\n", config_audio_hrtf(), config_audio_reverb(),
+			word ? word : "(none)");
 		return 0;
 	}
 	else if (argc >= 2 && !strcmp(argv[1], "pending"))
@@ -290,7 +468,7 @@ int main(int argc, char **argv)
 	}
 	else if (argc < 2 || strcmp(argv[1], "get"))
 	{
-		fprintf(stderr, "usage: port_config_test get <setting>... | write <setting> <value> | reset <setting> | tuning | pending | answer <new|keep> | menus_retired | menus_retired_seen\n");
+		fprintf(stderr, "usage: port_config_test get <setting>... | write <setting> <value> | reset <setting> | tuning | look | preset [word] | pending | answer <new|keep> | menus_retired | menus_retired_seen\n");
 		return 2;
 	}
 	for (; index < argc; index++)

@@ -39,13 +39,17 @@ it is here.
 #include "opensauce_postprocess.h"
 #include "opensauce_transforms.h"
 #include "opensauce_bsp_sets.h"
+#include "opensauce_shader_extensions.h"
 #include "game/game_globals.h"
+#include "game/players.h"
 #include "scenario/scenario.h"
 
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include "content_bytes.h"
+#include "content_map_header.h"
+#include "map_kind.h"
 
 /* ---------- constants */
 
@@ -65,9 +69,21 @@ enum
 	YELO_SCRIPTED_WIDGETS_OFFSET = 0x68,
 	YELO_GRAVITY_SCALE_OFFSET = 0x84,
 	YELO_PLAYER_SPEED_SCALE_OFFSET = 0x88,
+	YELO_NETWORKING_FLAGS_OFFSET = 0xA0,
 	YELO_GAMEPLAY_FLAGS_OFFSET = 0xB8,
+	/* its gameplay flags': prohibit multi-team vehicles */
+	_yelo_gameplay_prohibit_multiteam_vehicles_bit = 0,
 	YELO_SIZE = 0x138,
 	GELO_FLAGS_OFFSET = 0x02,
+	/* its flags (project_yellow_globals_flags): the HUD's three hidden
+	when zoomed, the stun jumping penalty, and grenade chain reactions in
+	multiplayer, which OpenSauce's own code leaves undone (a TODO there),
+	so here too */
+	_gelo_hide_health_when_zoomed_bit = 0,
+	_gelo_hide_shield_when_zoomed_bit,
+	_gelo_hide_motion_sensor_when_zoomed_bit,
+	_gelo_stun_jumping_penalty_bit,
+	_gelo_grenade_chain_reactions_in_multiplayer_bit,
 	GELO_SCRIPTED_WIDGETS_OFFSET = 0x98,
 	GELO_PLAYER_UNITS_OFFSET = 0xA4,
 	GELO_SCRIPTING_OFFSET = 0xC4,
@@ -198,6 +214,17 @@ static long opensauce_block_count(
 	return (long)content_u32(root + offset);
 }
 
+/* the map's project_yellow_globals' flags (0 for none) */
+static word opensauce_gelo_flags(
+	void)
+{
+	word flags = 0;
+
+	if (opensauce_globals.active && opensauce_globals.gelo_root)
+		memcpy(&flags, opensauce_globals.gelo_root + GELO_FLAGS_OFFSET, sizeof(flags));
+	return flags;
+}
+
 static void opensauce_gravity_restore(
 	void)
 {
@@ -220,7 +247,7 @@ boolean opensauce_header_read(
 	byte const *yelo = (byte const *)cache_header + OPENSAUCE_HEADER_OFFSET;
 	unsigned short flags;
 
-	if (content_u32(yelo) != (unsigned long)OPENSAUCE_HEADER_SIGNATURE)
+	if (!content_map_has_opensauce(cache_header))
 		return FALSE;
 	if (header)
 	{
@@ -249,15 +276,11 @@ void opensauce_map_opened(
 	char const *map_name)
 {
 	opensauce_gravity_restore();
-#ifdef HALO_CONSOLE_NO_TAG_VALIDATE
-	/* (a build without the tag validator, a console's, can't check a map's
-	tags against OpenSauce's layout: its OpenSauce maps play as Custom
-	Edition maps, as they did before this module) */
-	(void)cache_header;
-	opensauce_globals.active = FALSE;
-#else
-	opensauce_globals.active = opensauce_header_read(cache_header, &opensauce_globals.header);
-#endif
+	/* (whether it is OpenSauce's is the map's kind, decided as it opened:
+	map_kind.c, which leaves it Custom Edition's in a build without the tag
+	validator, a console's) */
+	opensauce_globals.active = map_kind_is(MAP_KIND_OPENSAUCE) &&
+		opensauce_header_read(cache_header, &opensauce_globals.header);
 	snprintf(opensauce_globals.map_name, sizeof(opensauce_globals.map_name), "%s", map_name ? map_name : "");
 	if (opensauce_globals.active)
 	{
@@ -272,7 +295,7 @@ void opensauce_map_opened(
 boolean opensauce_map_active(
 	void)
 {
-	return opensauce_globals.active;
+	return map_kind_is(MAP_KIND_OPENSAUCE);
 }
 
 struct opensauce_header const *opensauce_map_header(
@@ -295,6 +318,8 @@ void opensauce_map_tags_loaded(
 		return;
 	/* (its post-processing tags: opensauce_postprocess.c) */
 	opensauce_postprocess_tags_loaded(tag_instances, tag_count);
+	/* (its scripts' runtime values: opensauce_scripts.c) */
+	opensauce_scripts_map_loaded();
 #ifdef OPENSAUCE_TRANSFORMS
 	/* (its actor variant transforms: opensauce_transforms.c) */
 	opensauce_transforms_tags_loaded(tag_instances, tag_count);
@@ -302,6 +327,10 @@ void opensauce_map_tags_loaded(
 #ifdef OPENSAUCE_BSP_SETS
 	/* (its BSPs' lightmap and sky sets: opensauce_bsp_sets.c) */
 	opensauce_bsp_sets_tags_loaded(tag_instances, tag_count, scenario_tag_index);
+#endif
+#ifdef OPENSAUCE_SHADER_EXTENSIONS
+	/* (its model shaders' extensions: opensauce_shader_extensions.c) */
+	opensauce_shader_extensions_tags_loaded(tag_instances, tag_count);
 #endif
 	/* (the scenario's first reference, its unused structure bsp's, is
 	OpenSauce's project_yellow: not in the scenario's schema, so checked
@@ -320,13 +349,23 @@ void opensauce_map_tags_loaded(
 	opensauce_globals.yelo_root = yelo_root;
 	memcpy(&gravity_scale, yelo_root + YELO_GRAVITY_SCALE_OFFSET, sizeof(gravity_scale));
 	memcpy(&player_speed_scale, yelo_root + YELO_PLAYER_SPEED_SCALE_OFFSET, sizeof(player_speed_scale));
-	opensauce_log("project_yellow v%d: %ld scripted widgets, gameplay flags 0x%lx, "
+	/* (the gameplay flags' one, prohibit multi-team vehicles, is this game's
+	rule whatever the map asks: a player never boards a vehicle an enemy is
+	in, units.c's unit_can_enter_seat. The networking flags have none
+	OpenSauce defines, and the player speed scale only its tools check) */
+	opensauce_log("project_yellow v%d: %ld scripted widgets, gameplay flags 0x%lx%s, networking flags 0x%lx%s, "
 		"game globals override %s (built into the map by OpenSauce's tools), player speed scale %.3f%s",
 		(int)*(short const *)(yelo_root + YELO_VERSION_OFFSET),
 		opensauce_block_count(yelo_root, YELO_SCRIPTED_WIDGETS_OFFSET),
 		(unsigned long)content_u32(yelo_root + YELO_GAMEPLAY_FLAGS_OFFSET),
+		TEST_FLAG(content_u32(yelo_root + YELO_GAMEPLAY_FLAGS_OFFSET), _yelo_gameplay_prohibit_multiteam_vehicles_bit) ?
+			" (prohibit multi-team vehicles: always so here)" : "",
+		(unsigned long)content_u32(yelo_root + YELO_NETWORKING_FLAGS_OFFSET),
+		content_u32(yelo_root + YELO_NETWORKING_FLAGS_OFFSET) ? " (none OpenSauce defines: nothing to do)" : "",
 		opensauce_reference_index(yelo_root, YELO_GAME_GLOBALS_OFFSET) != 0xFFFFFFFFUL ? "set" : "none",
-		(double)player_speed_scale, player_speed_scale != 1.0f ? " (not honored: OpenSauce reads none at run time)" : "");
+		(double)player_speed_scale,
+		player_speed_scale != 1.0f ? " (OpenSauce's game reads none at run time: its tools check it, so neither does "
+		"this one)" : "");
 
 	/* the gravity scale, as OpenSauce honors it: above 0 and not 1, up to
 	its tag's 2 */
@@ -349,9 +388,11 @@ void opensauce_map_tags_loaded(
 		gelo_root = xbox_pointer(gelo->address);
 		opensauce_globals.gelo_root = gelo_root;
 		scripting_count = opensauce_block_count(gelo_root, GELO_SCRIPTING_OFFSET);
-		opensauce_log("project_yellow_globals: flags 0x%04x (not honored yet), %ld scripted widgets, "
-			"%ld multiplayer player units (not used), %s OpenSauce script definitions (scripts resolve by name)",
-			(unsigned int)*(word const *)(gelo_root + GELO_FLAGS_OFFSET),
+		opensauce_log("project_yellow_globals: flags 0x%04x (the HUD hidden when zoomed and the stun jumping "
+			"penalty honored; grenade chain reactions in multiplayer left undone, as OpenSauce leaves them), "
+			"%ld scripted widgets, %ld multiplayer player units (not used), %s OpenSauce script definitions "
+			"(scripts resolve by name)",
+			(unsigned int)opensauce_gelo_flags(),
 			opensauce_block_count(gelo_root, GELO_SCRIPTED_WIDGETS_OFFSET),
 			opensauce_block_count(gelo_root, GELO_PLAYER_UNITS_OFFSET),
 			scripting_count > 0 ? "has" : "no");
@@ -370,6 +411,33 @@ void opensauce_map_set_gravity_scale(
 	}
 	global_gravity = OPENSAUCE_STOCK_GRAVITY * scale;
 	opensauce_log("gravity scaled by %.3f by its scripts (physics_set_gravity)", (double)scale);
+}
+
+long opensauce_map_hud_hidden_when_zoomed(
+	short local_player_index)
+{
+	word flags = opensauce_gelo_flags();
+	long hidden = 0;
+
+	if (!(flags & (FLAG(_gelo_hide_health_when_zoomed_bit) | FLAG(_gelo_hide_shield_when_zoomed_bit) |
+		FLAG(_gelo_hide_motion_sensor_when_zoomed_bit))))
+	{
+		return 0;
+	}
+	/* (zoomed: any zoom level, as OpenSauce reads the player's) */
+	if (local_player_index == NONE || player_control_get_zoom_level(local_player_index) < 0)
+		return 0;
+	SET_FLAG(hidden, _opensauce_hud_hidden_health_bit, TEST_FLAG(flags, _gelo_hide_health_when_zoomed_bit));
+	SET_FLAG(hidden, _opensauce_hud_hidden_shield_bit, TEST_FLAG(flags, _gelo_hide_shield_when_zoomed_bit));
+	SET_FLAG(hidden, _opensauce_hud_hidden_motion_sensor_bit,
+		TEST_FLAG(flags, _gelo_hide_motion_sensor_when_zoomed_bit));
+	return hidden;
+}
+
+boolean opensauce_map_stun_jumping_penalty(
+	void)
+{
+	return TEST_FLAG(opensauce_gelo_flags(), _gelo_stun_jumping_penalty_bit) != 0;
 }
 
 float opensauce_map_drawn_camouflage(
@@ -433,6 +501,24 @@ long opensauce_map_scripted_widget(
 	if (tag_index == NONE)
 		tag_index = opensauce_scripted_widget_in(opensauce_globals.gelo_root, GELO_SCRIPTED_WIDGETS_OFFSET, name);
 	return tag_index;
+}
+
+boolean opensauce_map_tag_is_group(
+	long tag_index,
+	unsigned long group_tag)
+{
+	if (!opensauce_globals.active || !opensauce_globals.tag_instances || tag_index == NONE)
+		return FALSE;
+	return opensauce_tag_get(opensauce_globals.tag_instances, opensauce_globals.tag_count,
+		(unsigned long)tag_index, group_tag, 4) != NULL;
+}
+
+unsigned long opensauce_map_gameplay_flags(
+	void)
+{
+	if (!opensauce_globals.active || !opensauce_globals.yelo_root)
+		return 0;
+	return content_u32(opensauce_globals.yelo_root + YELO_GAMEPLAY_FLAGS_OFFSET);
 }
 
 boolean opensauce_map_four_grenades(
@@ -506,9 +592,182 @@ void opensauce_map_unloaded(
 #ifdef OPENSAUCE_BSP_SETS
 		opensauce_bsp_sets_map_unloaded();
 #endif
+#ifdef OPENSAUCE_SHADER_EXTENSIONS
+		opensauce_shader_extensions_map_unloaded();
+#endif
 	}
 	opensauce_globals.active = FALSE;
 	opensauce_globals.camouflage_logged = FALSE;
 }
 
 #endif
+
+/* ---------- its hooks in the map code (map_kind.h), and its menus' scripts
+
+On every build, whether or not it reads OpenSauce maps: the map code asks
+these hooks (map_kind.c, map_families.c, map_packs.c, ce_map_checks.c,
+ce_resources.c) rather than OpenSauce by name, and what a build without
+OpenSauce's maps says of them (opensauce_maps.h's, opensauce_survey.h's and
+opensauce_mod_sets.h's calls, fixed there) is the same as before. */
+
+#include "cseries.h"
+#include "halo_map_packs.h"
+#include "map_kind.h"
+#include "opensauce.h"
+#include "opensauce_maps.h"
+#include "opensauce_mod_sets.h"
+#include "opensauce_survey.h"
+#include "spv3_mode.h"
+
+#include <string.h>
+
+#ifdef HALO_CUSTOM_EDITION
+#ifndef HALO_CONSOLE_NO_TAG_VALIDATE
+/* whether a verified Halo PC cache's header has OpenSauce's: a build
+without the tag validator, a console's, can't check a map's tags against
+OpenSauce's layout, and plays its OpenSauce maps as Custom Edition maps */
+static boolean opensauce_map_kind_header_is(
+	void const *cache_header)
+{
+	return opensauce_header_read(cache_header, NULL);
+}
+#endif
+
+/* a Custom Edition map's checks start (ce_map_checks.c): the tag cache's
+size is this map's while it is checked, and no mod data set is asked for
+until its header names one */
+static void opensauce_map_kind_check_started(
+	char const *map_name)
+{
+	opensauce_maps_check_started();
+	opensauce_mod_set_check_started(map_name);
+}
+
+/* whether what the map's OpenSauce header asks for can be met: a mod data
+set's name, for the stock resource maps' check (opensauce_mod_sets.c), and
+the memory upgrades, read with the larger tag window, and nothing else
+(opensauce_maps.c) */
+static boolean opensauce_map_kind_header_accepts(
+	char const *map_name,
+	void const *header,
+	unsigned long size,
+	unsigned short flags)
+{
+	if ((flags & (1 << _opensauce_header_uses_mod_data_files_bit)) &&
+		!opensauce_mod_set_header((unsigned char const *)header, size))
+	{
+		return FALSE;
+	}
+	return opensauce_maps_accepts_header(map_name, flags);
+}
+
+/* whether a map whose OpenSauce header asks for flags may load in the
+session played now (opensauce_maps_online_rule) */
+static short opensauce_map_kind_online_rule(
+	char const *map_name,
+	unsigned short flags,
+	boolean multiplayer)
+{
+	struct opensauce_maps_session session;
+
+	opensauce_maps_session_now(&session);
+	switch (opensauce_maps_online_rule(map_name, flags, multiplayer, &session))
+	{
+	case _opensauce_online_allowed:
+		return _map_kind_online_allowed;
+	case _opensauce_online_wait:
+		return _map_kind_online_wait;
+	case _opensauce_online_needs_host_file:
+		return _map_kind_online_needs_host_file;
+	default:
+		return _map_kind_online_refused;
+	}
+}
+
+/* the checks end: the tag cache's size is the map loaded's again, and the
+map's mod data set its own if it passed */
+static void opensauce_map_kind_check_done(
+	boolean passed)
+{
+	opensauce_maps_check_done();
+	opensauce_mod_set_check_done(passed);
+}
+
+static void opensauce_map_kind_checked(
+	char const *map_name,
+	char const *refusal)
+{
+	opensauce_survey_checked(map_name, refusal);
+}
+
+static unsigned long opensauce_map_kind_tag_cache_size(
+	unsigned long size)
+{
+	return opensauce_maps_tag_cache_size(size);
+}
+
+static char const *opensauce_map_kind_stock_resource_set(
+	void)
+{
+	return opensauce_mod_set_stock();
+}
+
+static void opensauce_map_kind_resource_miss(
+	char const *kind,
+	char const *tag_name)
+{
+	opensauce_survey_note_resource_miss(kind, tag_name);
+}
+#endif
+
+void opensauce_map_register(
+	void)
+{
+	static struct map_kind_mode mode;
+
+	mode.kind = MAP_KIND_OPENSAUCE;
+#ifdef HALO_CUSTOM_EDITION
+#ifndef HALO_CONSOLE_NO_TAG_VALIDATE
+	mode.header_is = opensauce_map_kind_header_is;
+#endif
+#ifdef OPENSAUCE_MAPS
+	/* (with an OpenSauce mod's menus, its maps and resource maps first:
+	maps_<pack>; and any OpenSauce map's, maps_os, after Custom Edition's
+	own places, its campaigns listed too) */
+	mode.map_path_first = opensauce_maps_pack_map_path;
+	mode.map_path_last = opensauce_maps_folder_map_path;
+	mode.campaign_folder = OPENSAUCE_MAPS_FOLDER;
+	mode.resource_path = opensauce_maps_pack_resource;
+	mode.header_local_only = opensauce_maps_header_local_only;
+	mode.pack_present = opensauce_maps_pack_present;
+#endif
+	mode.tag_cache_size = opensauce_map_kind_tag_cache_size;
+	mode.check_started = opensauce_map_kind_check_started;
+	mode.header_accepts = opensauce_map_kind_header_accepts;
+	mode.online_rule = opensauce_map_kind_online_rule;
+	mode.check_done = opensauce_map_kind_check_done;
+	mode.checked = opensauce_map_kind_checked;
+#ifdef OPENSAUCE_SURVEY
+	mode.survey_tags_limit = OPENSAUCE_TAG_CACHE_SIZE;
+	mode.survey_wanted = opensauce_survey_wanted;
+	mode.survey = opensauce_survey_map;
+#endif
+	mode.stock_resource_set = opensauce_map_kind_stock_resource_set;
+	mode.resource_miss = opensauce_map_kind_resource_miss;
+#endif
+	map_kind_mode_register(&mode);
+}
+
+short opensauce_maps_menus_level_rule(
+	char const *map_name)
+{
+	if (!map_name || strcmp(map_name, "ui"))
+		return _opensauce_menus_may_not_change_level;
+	/* (the known pack's fingerprinted ui.map is the menus played only when
+	no OpenSauce mod's ui.yelo is: opensauce_maps.c) */
+	if (map_pack_menus_known() && !opensauce_maps_pack())
+		return _opensauce_menus_known_pack;
+	if (spv3_mode_own_ui_open(map_name))
+		return _opensauce_menus_spv3;
+	return _opensauce_menus_may_not_change_level;
+}

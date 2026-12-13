@@ -17,8 +17,7 @@ The service record is ours (the site's since September, and the Delta
 Guide's), counted by our medals and our site's rules (a win as the site
 counts one).
 
-The platform layer's C, nothing of the game's: the unit tests
-(port/linux/tests/medal_rules_test.c) build it as it is.
+The platform layer's C, nothing of the game's.
 */
 
 #ifndef SERVICE_RECORD_H

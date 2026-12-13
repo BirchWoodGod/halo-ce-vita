@@ -16,6 +16,8 @@ window:
   each SPIR-V then checked by spirv-val when it is on the PATH (or
   --spirv-val names it);
 - Direct3D 11 (Windows): SPIRV-Cross's HLSL compiled by d3dcompiler_47.dll;
+- OpenGL (Linux, Windows): bgfx's own OpenGL renderer's GLSL 4.10, checked
+  by glslang (no driver compiles it here);
 - Metal (macOS): SPIRV-Cross's Metal source compiled by the Metal device.
 
 It needs no maps and no GPU but a Mac's Metal device. The run has its own

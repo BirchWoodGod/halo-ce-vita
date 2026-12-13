@@ -393,8 +393,6 @@ void console_link_panel_render(
 				sprintf(line, "%s%s%s%s", view.tag[0] ? "[" : "", view.tag, view.tag[0] ? "] " : "", view.display);
 				y = paragraph(font, &text_color, x0, x1, y, line);
 			}
-			y = paragraph(font, &dim_color, x0, x1, (short)(y + 6),
-				"Your games on this console count toward your Delta profile, and players see your Delta name.");
 			paragraph(font, &dim_color, x0, x1, (short)(y + 6),
 				"To unlink it, sign in at " CONSOLE_LINK_SITE " and open your profile's linked copies.");
 			prompt(font, &text_color, L"%a-button Link to another profile     %b-button Back");
@@ -403,8 +401,8 @@ void console_link_panel_render(
 		{
 			y = paragraph(font, &text_color, x0, x1, y, "This console isn't linked to a Delta profile.");
 			paragraph(font, &dim_color, x0, x1, (short)(y + 6),
-				"Link it to count your games toward your profile on " CONSOLE_LINK_SITE
-				" and show your Delta name to other players. You'll get a code to enter on your phone or computer.");
+				"Link it to your Delta profile on " CONSOLE_LINK_SITE
+				". You'll get a code to enter on your phone or computer.");
 			prompt(font, &text_color, L"%a-button Get a code     %b-button Back");
 		}
 		break;

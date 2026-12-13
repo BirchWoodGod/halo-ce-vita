@@ -3,8 +3,7 @@ ARK_NAMES.H
 
 The one place Project Ark's name is spelled for players: the setup screen's
 Play list, its tag there, and its messages all use these. Renaming the mode
-is a change to these lines alone (tools/test_ark_mode.py checks no other
-file spells it).
+is a change to these lines alone (no other file spells it).
 */
 
 #ifndef ARK_NAMES_H

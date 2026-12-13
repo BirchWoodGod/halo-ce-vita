@@ -127,6 +127,7 @@ symbols in this file:
 #include "units/unit_definitions.h"
 #include "units/units.h"
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
+#include "lua_scripting.h" /* port: mods' Lua scripts (port/linux/game/lua_scripting.c) */
 
 /* ---------- constants */
 
@@ -982,7 +983,10 @@ static void hud_draw_friendly_indicator(
 			interface_get_tag_index(_interface_bitmap_multiplayer_hud),
 			0,
 			0);
-		if (_texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE))
+		/* port: a map whose multiplayer HUD bitmap has none (a Halo PC
+		campaign map's, SPV3's) draws no indicator: the original read the
+		missing bitmap and crashed the moment a co-op teammate was in view */
+		if (bitmap && _texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE))
 		{
 			position.x =
 				(short)fast_ftol(screen_position.x) - render.camera.viewport_bounds.x0;
@@ -1533,8 +1537,10 @@ void hud_draw_screen(
 		if (cinematic_in_progress())
 			coop_skip_vote_draw(render.local_player_index);
 #ifdef HALO_PORT_CHAT
-		/* port: text chat's lines (port/linux/game/chat.c) */
-		if (!cinematic_in_progress())
+		/* port: text chat's lines (port/linux/game/chat.c); in network co-op
+		through cinematics too, so the players can talk over a cutscene (only
+		a menu hides them there) */
+		if (!cinematic_in_progress() || network_coop_active())
 			chat_draw(render.local_player_index);
 #endif
 #ifndef HALO_CONSOLE_NO_FORGE
@@ -1589,6 +1595,8 @@ void hud_draw_screen(
 		}
 
 		hud_messaging_update(render.local_player_index);
+		/* port: mods' Lua scripts' draw_text (port/linux/game/lua_chimera_text.c) */
+		lua_scripting_draw_text(render.local_player_index);
 	}
 
 	rasterizer_hud_end();

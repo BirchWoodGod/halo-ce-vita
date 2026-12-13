@@ -105,7 +105,11 @@ enum
 	PROGRESS_INTERVAL = 2000,
 	KEEP_ALIVE_INTERVAL = 10000,
 	LEAVE_DELAY = 1000,
-	OUTSTANDING = 2,
+	/* the pieces asked of the host at once: a piece comes about a round trip
+	after it is asked for, so with 2 a download topped out near 15 MB a second
+	at 60 frames a second, far less at 30; the host queues up to 8 of a
+	stream's (map_share_host.c, REQUESTS_PER_STREAM) */
+	OUTSTANDING = 8,
 	MAXIMUM_HELD = 64,
 	/* the most a map may be (the clients' cap, 768 MiB) */
 	MAP_LIMIT = 0x30000000,

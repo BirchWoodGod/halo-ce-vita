@@ -203,7 +203,7 @@ int line_of_sight_shot(
 	int clear;
 
 	if (start_count <= 0)
-		return 1;
+		return -1;
 	/* each point to the center, then to the rest */
 	for (index = 0; index < start_count; index++)
 	{
@@ -236,8 +236,15 @@ int line_of_sight_shot(
 		jittered[2] = point_offset(&starts[index], up, LINE_OF_SIGHT_SHOOTER_TOLERANCE);
 		for (jitter = 0; jitter < 3; jitter++)
 		{
-			int count = line_of_sight_target_points(target, &jittered[jitter], points);
+			int count;
 
+			/* (not from the far side of a wall the shooter stands by) */
+			clear = line_of_sight_segment_clear(query, &starts[index], &jittered[jitter]);
+			if (clear < 0)
+				return clear;
+			if (!clear)
+				continue;
+			count = line_of_sight_target_points(target, &jittered[jitter], points);
 			for (point_index = 0; point_index < count; point_index++)
 			{
 				clear = line_of_sight_segment_clear(query, &jittered[jitter], &points[point_index]);
@@ -344,6 +351,36 @@ int line_of_sight_explosion(
 		}
 	}
 	return 0;
+}
+
+void line_of_sight_rewind_window(
+	long stamp,
+	long now,
+	float round_trip,
+	float jitter,
+	float flight_ticks,
+	long oldest,
+	struct line_of_sight_rewind *window)
+{
+	long spread = (long)ceilf(2.0f * (jitter > 0.0f ? jitter : 0.0f)) + LINE_OF_SIGHT_REWIND_SLACK_TICKS;
+	long flight = flight_ticks > 0.0f ? (long)ceilf(flight_ticks) : 0;
+	long rewound = stamp + (long)((round_trip > 0.0f ? round_trip : 0.0f) + 0.5f);
+
+	/* (a report that came sooner than its round trip: now and back) */
+	window->center = rewound < now ? rewound : now;
+	window->last = rewound + spread < now ? rewound + spread : now;
+	window->core_first = window->center - spread;
+	if (window->core_first < stamp)
+		window->core_first = stamp < window->center ? stamp : window->center;
+	if (flight > now - oldest)
+		flight = now - oldest;
+	window->first = window->core_first - flight;
+	if (window->first < oldest)
+		window->first = oldest;
+	if (window->core_first < oldest)
+		window->core_first = oldest;
+	if (window->center < oldest)
+		window->center = oldest;
 }
 
 enum line_of_sight_verdict line_of_sight_verdict(

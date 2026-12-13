@@ -131,11 +131,7 @@ symbols in this file:
 #include "memory/lruv_cache.h"
 #include "rasterizer/rasterizer.h"
 #include "rasterizer/rasterizer_console_vars.h"
-/* The XDK's stock D3DINLINE (static __forceinline) definitions supply both the
- * inline expansions used below and the out-of-line wrapper bodies January
- * retains in this object. Do not redefine D3DINLINE, take a wrapper's address
- * or hand-write a wrapper body: any of those changes the emitted ABI. */
-#include <xtl.h>
+#include "rasterizer/render_device_d3d8.h"
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
 #include "saved games/game_state.h"
@@ -278,12 +274,11 @@ static boolean rasterizer_decal_vertices_locked_proc(
 /* ---------- globals */
 
 extern struct data_array *global_decal_data;
-extern D3DDevice *global_d3d_device;
 static short local_layer = 0;
 static long rasterizer_decal_cached_bitmap_group_index = 0;
 static short rasterizer_decal_cached_bitmap_index = 0;
 static short local_framebuffer_blend_function = 0;
-static D3DVertexBuffer *local_d3d_vertex_buffer = NULL;
+static rd_buffer local_vertex_buffer = { 0 };
 static struct lruv_cache *local_vertex_cache = NULL;
 static boolean locked_decal_reported = FALSE;
 static boolean permanent_decal_reported = FALSE;
@@ -304,7 +299,7 @@ void *_rasterizer_decal_vertices_lock(
 	long cache_index,
 	long cache_size)
 {
-	byte *vertex_data = NULL;
+	void *vertex_data = NULL;
 	unsigned long vertex_data_offset;
 
 	match_assert(
@@ -327,12 +322,14 @@ void *_rasterizer_decal_vertices_lock(
 		local_vertex_cache,
 		cache_index);
 	rasterizer_globals.current_lock_operation = _rasterizer_lock_decal_vertices;
-	IDirect3DVertexBuffer8_Lock(
-		local_d3d_vertex_buffer,
+	/* (a cache block's room, which no draw already made reads) */
+	rd_buffer_map_as(
+		local_vertex_buffer,
+		_rd_buffer_vertices,
 		vertex_data_offset,
 		cache_size,
-		&vertex_data,
-		D3DLOCK_READONLY);
+		_rd_map_no_overwrite,
+		&vertex_data);
 	rasterizer_globals.current_lock_operation = _rasterizer_lock_none;
 
 	return vertex_data;
@@ -341,7 +338,7 @@ void *_rasterizer_decal_vertices_lock(
 void _rasterizer_decal_vertices_unlock(
 	void)
 {
-	IDirect3DVertexBuffer8_Unlock(local_d3d_vertex_buffer);
+	rd_buffer_unmap(local_vertex_buffer, _rd_buffer_vertices);
 
 	return;
 }
@@ -395,35 +392,24 @@ void _rasterizer_decals_initialize(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_decals.c",
 		89,
 		global_d3d_device);
-	local_d3d_vertex_buffer = match_malloc(
-		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_decals.c",
-		91,
-		sizeof(D3DVertexBuffer));
-	match_assert(
-		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_decals.c",
-		92,
-		local_d3d_vertex_buffer);
-	local_d3d_vertex_buffer->Common = 1;
-#ifdef HALO_64BIT
-	local_d3d_vertex_buffer->Data = xbox_address(game_state_gpu_malloc(
-#else
-	local_d3d_vertex_buffer->Data = (unsigned long)game_state_gpu_malloc(
-#endif
-		"decal vertices",
-		NULL,
-#ifdef HALO_64BIT
-		DECAL_VERTEX_CACHE_SIZE));
-#else
-		DECAL_VERTEX_CACHE_SIZE);
-#endif
-	local_d3d_vertex_buffer->Lock = 0;
-	match_assert(
-		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_decals.c",
-		96,
-		local_d3d_vertex_buffer->Data);
-	IDirect3DVertexBuffer8_Register(
-		local_d3d_vertex_buffer,
-		NULL);
+	{
+		/* (the vertex cache's memory in the game state's, and a buffer over
+		it, where it is) */
+		void *vertices = game_state_gpu_malloc(
+			"decal vertices",
+			NULL,
+			DECAL_VERTEX_CACHE_SIZE);
+
+		match_assert(
+			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_decals.c",
+			96,
+			vertices);
+		local_vertex_buffer = rd_buffer_register(_rd_buffer_vertices, vertices, DECAL_VERTEX_CACHE_SIZE);
+		match_assert(
+			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_decals.c",
+			92,
+			local_vertex_buffer.id);
+	}
 	local_vertex_cache = game_state_lruv_cache_new(
 		"decal vertex cache",
 		DECAL_VERTEX_CACHE_PAGE_COUNT,
@@ -461,15 +447,15 @@ void _rasterizer_decals_dispose(
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_decals.c",
 		0x9A,
-		local_d3d_vertex_buffer);
+		local_vertex_buffer.id);
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_decals.c",
 		0x9B,
 		global_d3d_device);
-	if (local_d3d_vertex_buffer)
+	if (local_vertex_buffer.id)
 	{
-		IDirect3DVertexBuffer8_Release(local_d3d_vertex_buffer);
-		local_d3d_vertex_buffer = NULL;
+		rd_buffer_free(local_vertex_buffer);
+		local_vertex_buffer.id = 0;
 	}
 #ifdef HALO_CONSOLE_FEWER_WALKS
 	lruv_set_search_window(local_vertex_cache, 0);
@@ -547,65 +533,25 @@ void _rasterizer_decals_begin(
 	rasterizer_decal_cached_bitmap_group_index = NONE;
 	local_filthy_decal_fog_hack_enabled = FALSE;
 	rasterizer_set_texture(0, 0, 1, NONE, 0);
-	IDirect3DDevice8_SetTextureStageState(
-		global_d3d_device,
-		0,
-		D3DTSS_ADDRESSU,
-		D3DTADDRESS_CLAMP);
-	IDirect3DDevice8_SetTextureStageState(
-		global_d3d_device,
-		0,
-		D3DTSS_ADDRESSV,
-		D3DTADDRESS_CLAMP);
-	IDirect3DDevice8_SetTextureStageState(
-		global_d3d_device,
-		0,
-		D3DTSS_MAGFILTER,
-		D3DTEXF_LINEAR);
-	IDirect3DDevice8_SetTextureStageState(
-		global_d3d_device,
-		0,
-		D3DTSS_MINFILTER,
-		D3DTEXF_LINEAR);
-	IDirect3DDevice8_SetTextureStageState(
-		global_d3d_device,
-		0,
-		D3DTSS_MIPFILTER,
-		D3DTEXF_LINEAR);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_CULLMODE,
-		D3DCULL_CCW);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_ALPHABLENDENABLE,
-		TRUE);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_ZENABLE,
-		TRUE);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_ZWRITEENABLE,
-		FALSE);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_ZFUNC,
-		D3DCMP_LESSEQUAL);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_ZBIAS,
-		rasterizer_debug_options.zbias);
+	{
+		/* (clamped, linear) */
+		static struct rd_sampler const sampler =
+		{
+			RD_SIZE(struct rd_sampler), { 0 }, { _rd_address_clamp, _rd_address_clamp, 0 },
+			_rd_filter_linear, _rd_filter_linear, _rd_filter_linear, 0, 0, 0, 0.0f, 0
+		};
+
+		rd_set_sampler_parts(0, _rd_sampler_address_u_bit | _rd_sampler_address_v_bit | _rd_sampler_magnify_bit |
+			_rd_sampler_minify_bit | _rd_sampler_mip_bit, &sampler);
+	}
+	rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
+	rd_set_blend_parts(_rd_blend_enable_bit, TRUE, 0, 0, 0);
+	rd_set_depth_parts(_rd_depth_test_bit | _rd_depth_write_bit | _rd_depth_compare_bit, TRUE, FALSE,
+		_rd_compare_less_equal);
+	rd_set_z_bias(rasterizer_debug_options.zbias);
 	if (layer == _decal_layer_alpha_tested)
 	{
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ALPHATESTENABLE,
-			TRUE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ALPHAREF,
-			0x7f);
+		rd_set_alpha_test_parts(_rd_alpha_test_enable_bit | _rd_alpha_test_reference_bit, TRUE, 0, 0x7f);
 		rasterizer_set_stencil_mode(RASTERIZER_STENCIL_MODE_WRITE_ALPHA_TESTED_DECAL);
 	}
 	else
@@ -615,21 +561,11 @@ void _rasterizer_decals_begin(
 			local_filthy_decal_fog_hack_enabled = TRUE;
 		if (local_filthy_decal_fog_hack_enabled)
 		{
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHATESTENABLE,
-				TRUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHAREF,
-				0);
+			rd_set_alpha_test_parts(_rd_alpha_test_enable_bit | _rd_alpha_test_reference_bit, TRUE, 0, 0);
 		}
 		else
 		{
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHATESTENABLE,
-				FALSE);
+			rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, FALSE, 0, 0);
 		}
 	}
 	rasterizer_set_vertex_shader_permutation(1, 10, 0);
@@ -651,11 +587,27 @@ void _rasterizer_decals_begin(
 	}
 	pixel_shader.final_combiner_inputs_abcd = 0xc;
 	pixel_shader.final_combiner_inputs_efg = 0x1c00;
-	IDirect3DDevice8_SetStreamSource(
-		global_d3d_device,
-		0,
-		local_d3d_vertex_buffer,
-		sizeof(struct decal_vertex));
+	{
+		/* (the decal vertex: its position, and its texture coordinates as two
+		normalized shorts, as the vertex shader's declaration reads them) */
+		static struct rd_vertex_element const elements[2] =
+		{
+			{ 0, 0, _rd_vertex_float3, 0, offsetof(struct decal_vertex, position), 0 },
+			{ 4, 0, _rd_vertex_short2n, 0, offsetof(struct decal_vertex, texcoord), 0 },
+		};
+		static rd_layout layout;
+		struct rd_stream stream;
+
+		if (!layout.id)
+		{
+			layout = rd_layout_make(elements, NUMBEROF(elements));
+		}
+		csmemset(&stream, 0, sizeof(stream));
+		stream.buffer = local_vertex_buffer;
+		stream.stride = sizeof(struct decal_vertex);
+		rd_set_layout(layout);
+		rd_set_streams(&stream, 1);
+	}
 
 	return;
 }
@@ -691,17 +643,11 @@ void _rasterizer_decals_draw(
 			if (framebuffer_blend_function == _shader_framebuffer_blend_function_multiply ||
 				framebuffer_blend_function == _shader_framebuffer_blend_function_double_multiply)
 			{
-				IDirect3DDevice8_SetRenderState(
-					global_d3d_device,
-					D3DRS_COLORWRITEENABLE,
-					D3DCOLORWRITEENABLE_ALL);
+				rd_set_color_write(0xf);
 			}
 			else
 			{
-				IDirect3DDevice8_SetRenderState(
-					global_d3d_device,
-					D3DRS_COLORWRITEENABLE,
-					D3DCOLORWRITEENABLE_RED|D3DCOLORWRITEENABLE_GREEN|D3DCOLORWRITEENABLE_BLUE);
+				rd_set_color_write(0x7);
 			}
 			switch (local_framebuffer_blend_function)
 			{
@@ -781,19 +727,20 @@ void _rasterizer_decals_draw(
 			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_decals.c",
 			511,
 			vertex_data_offset%sizeof(struct decal_vertex)==0);
-		IDirect3DDevice8_SetVertexData4ub(
-			global_d3d_device,
-			9,
-			color >> 16,
-			color >> 8,
-			color,
-			PIXEL32_COMPONENT_MASK - intensity);
+		{
+			byte tint[4];
+
+			tint[0] = (byte)(color >> 16);
+			tint[1] = (byte)(color >> 8);
+			tint[2] = (byte)color;
+			tint[3] = (byte)(PIXEL32_COMPONENT_MASK - intensity);
+			rd_set_vertex_attribute_as(9, _rd_vertex_ubyte4n, tint);
+		}
 		HALO_PERF_COUNT(_halo_perf_draws, 1);
-		IDirect3DDevice8_DrawPrimitive(
-			global_d3d_device,
-			D3DPT_QUADLIST,
+		rd_draw(
+			_rd_primitive_quads,
 			vertex_data_offset/sizeof(struct decal_vertex),
-			decal->quad_count);
+			NUMBER_OF_VERTICES_PER_QUADRILATERAL*decal->quad_count);
 		if (rasterizer_debug_options.statistics_mode == _rasterizer_statistics_mode_geometry)
 		{
 			rasterizer_frame_statistics.decal_draw_count++;

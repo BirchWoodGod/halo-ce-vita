@@ -9,8 +9,8 @@ title or name is left blank: a Workshop item's number, a player's
 "Player", "?" for anything else.
 
 No game or font types: whether the font has a character is asked through
-a function the caller gives, so the build machine can test it
-(port/linux/tests/guide_layout_test.c). Header only: every build that
+a function the caller gives, so the build machine can build it alone.
+Header only: every build that
 draws the overlay has it without a source of its own.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors

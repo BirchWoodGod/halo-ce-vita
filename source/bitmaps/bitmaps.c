@@ -236,6 +236,9 @@ symbols in this file:
 #include "math/integer_math.h"
 #include "rasterizer/rasterizer_swizzle.h"
 #include "rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.h"
+#if defined(HALO_MCC) && HALO_MCC && defined(HALO_ADDRESS_TRANSLATED)
+#include "mcc_cache.h"
+#endif
 #ifdef HALO_BIG_ENDIAN
 /* port: a map's pixels in a big-endian console's byte order */
 #include "bitmap_byte_order.h"
@@ -1084,6 +1087,30 @@ long bitmap_mipmap_get_row_pitch(
 	return width*bitmap_format_get_bits_per_pixel(bitmap->format)/8;
 }
 
+#if defined(HALO_MCC) && HALO_MCC && defined(HALO_ADDRESS_TRANSLATED)
+/* port: a 2D bitmap's mipmap's place in its pixels, in bytes, as
+bitmap_2d_address finds it, for pixels its base address does not name
+(bitmap_2d_get_pixel's MCC pixels) */
+static long bitmap_2d_mipmap_offset(
+	struct bitmap_data const *bitmap,
+	short mipmap_index)
+{
+	long pixel_offset = 0;
+	short width = bitmap->width;
+	short height = bitmap->height;
+	short minimum_dimension = TEST_FLAG(bitmap->flags, _bitmap_compressed_bit) ? 4 : 1;
+	short i;
+
+	for (i = 0; i < mipmap_index; i++)
+	{
+		pixel_offset += width * height;
+		width = MAX(minimum_dimension, width >> 1);
+		height = MAX(minimum_dimension, height >> 1);
+	}
+	return pixel_offset * bitmap_format_get_bits_per_pixel(bitmap->format) / 8;
+}
+#endif
+
 pixel32 bitmap_2d_get_pixel(
 	struct bitmap_data *bitmap,
 	union real_point2d const *point,
@@ -1097,6 +1124,7 @@ pixel32 bitmap_2d_get_pixel(
 	void *mipmap_address;
 	long offset;
 	pixel32 pixel;
+	byte *base;
 
 	match_assert("c:\\halo\\SOURCE\\bitmaps\\bitmaps.c", 0x261, bitmap);
 	match_assert("c:\\halo\\SOURCE\\bitmaps\\bitmaps.c", 0x262, bitmap->type==_bitmap_type_2d);
@@ -1104,7 +1132,18 @@ pixel32 bitmap_2d_get_pixel(
 	match_assert("c:\\halo\\SOURCE\\bitmaps\\bitmaps.c", 0x264, point);
 	match_vassert("c:\\halo\\SOURCE\\bitmaps\\bitmaps.c", 0x265, lod>=0.0f && lod<=1.0f, "lod>=0.0f && lod<=1.0f");
 
-	if (bitmap->base_address)
+	/* port: the pixels where they are. An MCC map's are converted into
+	host memory (mcc_bitmaps.c), which a base address cannot name in a build
+	whose Xbox addresses are not its pointers (a 64-bit build:
+	mcc_texture_cache.c leaves it empty there), so those are read from MCC's
+	copy. Without them every read here was a white pixel, and an MCC map's
+	scenery was lit as if in full light (object_lights.c) */
+	base = (byte *)xbox_pointer(bitmap->base_address);
+#if defined(HALO_MCC) && HALO_MCC && defined(HALO_ADDRESS_TRANSLATED)
+	if (!base)
+		base = (byte *)mcc_cache_bitmap_pixels(bitmap, NULL, NULL);
+#endif
+	if (base)
 	{
 		if (lod < 1.0f && (short)bitmap->mipmap_count > 0)
 		{
@@ -1135,6 +1174,11 @@ pixel32 bitmap_2d_get_pixel(
 			y = (short)(((fast_ftol((real)height * point->y - 0.5f) % height) + height) % height);
 		}
 
+#if defined(HALO_MCC) && HALO_MCC && defined(HALO_ADDRESS_TRANSLATED)
+		if (!bitmap->base_address)
+			mipmap_address = base + bitmap_2d_mipmap_offset(bitmap, mipmap_index);
+		else
+#endif
 		mipmap_address = bitmap_mipmap_address(bitmap, mipmap_index);
 		if (TEST_FLAG(bitmap->flags, _bitmap_compressed_bit))
 		{
@@ -1153,11 +1197,11 @@ pixel32 bitmap_2d_get_pixel(
 			match_vassert(
 				"c:\\halo\\SOURCE\\bitmaps\\bitmaps.c",
 				0x2A0,
-				block_address >= (byte *)xbox_pointer(bitmap->base_address),
+				block_address >= base,
 				csprintf(
 					temporary,
 					"bitmap_2d_get_pixel tried to access compressed block @ -%d bytes from address start (w=%d, h=%d, m=%d, x=%d, y=%d, lod=%f)",
-					(byte *)xbox_pointer(bitmap->base_address) - block_address,
+					base - block_address,
 					bitmap->width,
 					bitmap->height,
 					(short)bitmap->mipmap_count,
@@ -1167,11 +1211,11 @@ pixel32 bitmap_2d_get_pixel(
 			match_vassert(
 				"c:\\halo\\SOURCE\\bitmaps\\bitmaps.c",
 				0x2A9,
-				block_address < (byte *)xbox_pointer(bitmap->base_address) + bitmap->pixels_size,
+				block_address < base + bitmap->pixels_size,
 				csprintf(
 					temporary,
 					"bitmap_2d_get_pixel tried to access compressed block @ -%d bytes from address end (w=%d, h=%d, m=%d, x=%d, y=%d, lod=%f)",
-					block_address - ((byte *)xbox_pointer(bitmap->base_address) + bitmap->pixels_size),
+					block_address - (base + bitmap->pixels_size),
 					bitmap->width,
 					bitmap->height,
 					(short)bitmap->mipmap_count,

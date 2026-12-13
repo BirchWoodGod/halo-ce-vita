@@ -112,18 +112,6 @@ static unsigned mcc_progress_read(FILE *file, char const *level, int *count, int
     return flags;
 }
 
-unsigned mcc_progress_flags(long profile, char const *level)
-{
-    char path[300];
-    FILE *file;
-    unsigned flags;
-    int count, valid;
-    if (!mcc_progress_level(level) || !mcc_progress_path(profile, path) || !(file = fopen(path, "rb"))) return 0;
-    flags = mcc_progress_read(file, level, &count, &valid);
-    fclose(file);
-    return flags;
-}
-
 static boolean mcc_progress_save(long profile, char const *level, short difficulty)
 {
     char path[300];

@@ -111,8 +111,7 @@ static unsigned short h2f_font_pixel(long alpha, long color)
 	return (unsigned short)((((alpha << 1) | (alpha & 1)) << 12) | color);
 }
 
-/* a glyph's run-length coded pixels to A4R4G4B4 (halo2-upstream-work's
-function_122610, as h2m_font_decode) */
+/* a glyph's run-length coded pixels to A4R4G4B4 (as h2m_font_decode) */
 static long h2f_font_decode(unsigned char const *source, long size, unsigned short *out, long out_count)
 {
 	long count = 0, color = 0xFFF;

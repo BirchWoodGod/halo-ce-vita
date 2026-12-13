@@ -646,6 +646,7 @@ symbols in this file:
 #include "cseries.h"
 #include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
 #include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #include "units.h"
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 
@@ -666,6 +667,7 @@ symbols in this file:
 #include "effects/material_effect_definitions.h"
 #include "game/cheats.h"
 #include "mcc_script_effects.h" /* port: MCC host-approved jetpack prediction */
+#include "map_kind.h" /* port: unit_align_facing's, outside Xbox content */
 #include "game/game_allegiance.h"
 #include "game/game_globals.h"
 #include "game/game_engine.h"
@@ -987,6 +989,7 @@ static boolean unit_animation_set_state(
 
 static boolean unit_vectors_are_valid(long unit_index);
 static void unit_throw_grenade_release(long unit_index, boolean premature);
+static boolean unit_weapon_prevents_grenade_throwing(long unit_index, long weapon_index);
 
 static void unit_seat_update(long object_index);
 
@@ -3105,11 +3108,18 @@ boolean unit_can_enter_seat(
 	short seat_index,
 	long *occupant_unit_index)
 {
-	struct unit_datum *unit = unit_get(unit_index);
-	struct unit_datum *target_unit = unit_get(target_unit_index);
+	struct unit_datum *unit;
+	struct unit_datum *target_unit;
 	long occupant_index = NONE;
 	boolean result = TRUE;
 	long child_object_index;
+
+	/* port: OpenSauce's seat access and boarding seats, on an OpenSauce map
+	only (port/linux/game/opensauce_units.c) */
+	if (opensauce_units_active())
+		return opensauce_units_can_enter_seat(unit_index, target_unit_index, seat_index, occupant_unit_index);
+	unit = unit_get(unit_index);
+	target_unit = unit_get(target_unit_index);
 
 	if (unit_index==target_unit_index)
 	{
@@ -4624,7 +4634,7 @@ boolean unit_throw_grenade_begin(
 			option), whose loadout of none throws grenades */
 			if ((weapon_index == NONE && unit->unit.parent_seat_index == NONE &&
 					game_engine_running() && game_variant_options_get()->loadout == _loadout_custom) ||
-				(weapon_index != NONE && !weapon_prevents_grenade_throwing(weapon_index)))
+				(weapon_index != NONE && !unit_weapon_prevents_grenade_throwing(unit_index, weapon_index)))
 			{
 				struct animation_graph *animation_graph;
 				struct animation *animation;
@@ -7860,6 +7870,22 @@ static void unit_ready_desired_weapon(
 	long desired_weapon_index = unit_get_desired_weapon_index(unit_index);
 	long current_weapon_index = unit_get_current_weapon_index(unit_index);
 
+	/* port: a current weapon no longer attached to the unit (a co-op
+	client's, which the host's updates gave to another unit or dropped) is
+	not put away: it was detached from a parent it doesn't have, an assert
+	in a debug build and its new parent's links undone in a release one. The
+	unit holds none, and readies the one it wants */
+	if (current_weapon_index!=NONE)
+	{
+		struct object_datum *current_weapon = object_try_and_get(current_weapon_index);
+
+		if (!current_weapon || current_weapon->object.parent_object_index!=unit_index)
+		{
+			unit->unit.current_weapon_index = NONE;
+			current_weapon_index = NONE;
+		}
+	}
+
 	if (current_weapon_index!=NONE && weapon_put_away(current_weapon_index, immediate))
 	{
 		object_detach(current_weapon_index);
@@ -8220,6 +8246,11 @@ static boolean unit_animation_state_interruptable(
 {
 	boolean result = TRUE;
 
+	/* port: OpenSauce's own states, past the game's (only on an OpenSauce
+	map: port/linux/game/opensauce_units.c) */
+	if (animation->state >= NUMBER_OF_UNIT_STATES)
+		return opensauce_units_state_property(animation->state, _opensauce_unit_state_interruptable, desired_state);
+
 	switch (animation->state)
 	{
 	case _unit_state_ai_impulse:
@@ -8279,6 +8310,11 @@ static boolean unit_animation_state_loops(
 {
 	boolean result = TRUE;
 
+	/* port: OpenSauce's own states, past the game's (only on an OpenSauce
+	map: port/linux/game/opensauce_units.c) */
+	if (animation->state >= NUMBER_OF_UNIT_STATES)
+		return opensauce_units_state_property(animation->state, _opensauce_unit_state_loops, NONE);
+
 	switch (animation->state)
 	{
 	case _unit_state_gesture:
@@ -8309,6 +8345,11 @@ static boolean unit_animation_weapon_ik(
 	struct unit_animation *animation)
 {
 	boolean result = animation->soft_ping_animation.index==NONE;
+
+	/* port: OpenSauce's own states, past the game's (only on an OpenSauce
+	map: port/linux/game/opensauce_units.c) */
+	if (animation->state >= NUMBER_OF_UNIT_STATES)
+		return opensauce_units_state_property(animation->state, _opensauce_unit_state_weapon_ik, NONE);
 
 	if (animation->action)
 	{
@@ -8351,6 +8392,11 @@ static boolean unit_animation_vehicle_ik(
 {
 	boolean result = TRUE;
 
+	/* port: OpenSauce's own states, past the game's (only on an OpenSauce
+	map: port/linux/game/opensauce_units.c) */
+	if (animation->state >= NUMBER_OF_UNIT_STATES)
+		return opensauce_units_state_property(animation->state, _opensauce_unit_state_vehicle_ik, NONE);
+
 	switch (animation->state)
 	{
 	case _unit_state_hard_ping:
@@ -8374,6 +8420,11 @@ static boolean unit_animation_busy(
 	struct unit_animation *animation)
 {
 	boolean result = FALSE;
+
+	/* port: OpenSauce's own states, past the game's (only on an OpenSauce
+	map: port/linux/game/opensauce_units.c) */
+	if (animation->state >= NUMBER_OF_UNIT_STATES)
+		return opensauce_units_state_property(animation->state, _opensauce_unit_state_busy, NONE);
 
 	switch (animation->state)
 	{
@@ -9605,6 +9656,21 @@ static void unit_align_facing(
 	real_vector2d const *alignment_vector)
 {
 	struct unit_datum *unit = unit_get(unit_index);
+	real_vector2d normal_alignment;
+
+	/* port: outside Xbox content, a facing that isn't one unit long made one.
+	Some of the game's alignments are the flat part of a facing that looks
+	up or down (a berserk actor's with no target, actor_moving.c), shorter
+	than one: the unit's forward was set to it, and every update after
+	asserted in unit_verify_vectors (an ODST marine in an MCC Workshop
+	campaign, #2617). Xbox content keeps the game's own (keep it Halo) */
+	if (!map_kind_is(MAP_KIND_XBOX) && !valid_real_normal2d(alignment_vector))
+	{
+		normal_alignment = *alignment_vector;
+		if (normalize2d(&normal_alignment) == 0.f)
+			return;
+		alignment_vector = &normal_alignment;
+	}
 
 	if (unit->object.parent_object_index==NONE)
 	{
@@ -10622,7 +10688,10 @@ short unit_update_animation(
 			switch (unit->unit.animation.state)
 			{
 			case _unit_state_throw_grenade:
-				unit_throw_grenade_release(unit_index, FALSE);
+				/* port: a seat's grenade planted, OpenSauce's seat damage
+				(only on an OpenSauce map: port/linux/game/opensauce_units.c) */
+				if (!opensauce_units_seated_grenade_release(unit_index))
+					unit_throw_grenade_release(unit_index, FALSE);
 				break;
 			case _unit_state_user_animation:
 				/* port: an OpenSauce transform's key frame actions (only on
@@ -10642,6 +10711,10 @@ short unit_update_animation(
 					FALSE);
 				break;
 			default:
+				/* port: OpenSauce's states' key frame actions (only on an
+				OpenSauce map: port/linux/game/opensauce_units.c) */
+				if (unit->unit.animation.state>=NUMBER_OF_UNIT_STATES)
+					opensauce_units_animation_key_frame(unit_index, FALSE);
 				break;
 			}
 		}
@@ -10751,6 +10824,10 @@ short unit_update_animation(
 				break;
 
 			default:
+				/* port: OpenSauce's states' final key frame (only on an
+				OpenSauce map: port/linux/game/opensauce_units.c) */
+				if (unit->unit.animation.state>=NUMBER_OF_UNIT_STATES)
+					opensauce_units_animation_key_frame(unit_index, TRUE);
 				break;
 			}
 
@@ -11780,6 +11857,20 @@ static void unit_throw_grenade_release(
 
 	if (unit->unit.grenade_throw_state==_unit_grenade_throw_in_hand)
 	{
+		/* port: a grenade in the unit's hand that is gone, or no longer
+		attached to it (a checkpoint, a script or a network update left the
+		unit throwing one it doesn't hold: #2607, an MCC Workshop campaign),
+		was detached from a parent it doesn't have, a crash. It is taken as
+		already let go */
+		if (unit->unit.grenade_object_index!=NONE)
+		{
+			struct object_datum *grenade = object_try_and_get(unit->unit.grenade_object_index);
+
+			if (!grenade || grenade->object.parent_object_index!=unit_index)
+			{
+				unit->unit.grenade_object_index = NONE;
+			}
+		}
 		if (unit->unit.grenade_object_index!=NONE)
 		{
 			long grenade_index = unit->unit.grenade_object_index;
@@ -12522,4 +12613,42 @@ boolean unit_release_item(
 	}
 
 	return FALSE;
+}
+
+/* port: whether a unit's weapon keeps it from throwing a grenade: the
+weapon's, or on an OpenSauce map a seated unit's seat's (OpenSauce's seat
+damage: port/linux/game/opensauce_units.c) */
+static boolean unit_weapon_prevents_grenade_throwing(
+	long unit_index,
+	long weapon_index)
+{
+	short seat_prevents = opensauce_units_seat_prevents_grenade(unit_index, weapon_index);
+
+	if (seat_prevents != NONE)
+		return seat_prevents ? TRUE : FALSE;
+	return weapon_prevents_grenade_throwing(weapon_index);
+}
+
+/* port: for OpenSauce's unit extensions (port/linux/game/opensauce_units.c),
+the animation functions of this file it needs */
+boolean unit_animation_state_interruptable_external(
+	long unit_index,
+	short desired_state)
+{
+	return unit_animation_state_interruptable(&unit_get(unit_index)->unit.animation, desired_state);
+}
+
+boolean unit_animation_set_state_external(
+	long unit_index,
+	short new_state)
+{
+	return unit_animation_set_state(unit_index, new_state);
+}
+
+void unit_set_animation_external(
+	long unit_index,
+	long animation_graph_index,
+	short animation_index)
+{
+	unit_set_animation(unit_index, animation_graph_index, animation_index);
 }

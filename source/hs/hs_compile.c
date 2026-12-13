@@ -428,6 +428,7 @@ symbols in this file:
 extern boolean cache_file_tags_are_ce(void);
 /* (port/linux/game/stubbs_mode.c) */
 extern boolean stubbs_mode_active(void);
+extern boolean stubbs_mode_script_types_pending(void);
 #endif
 /* port: an OpenSauce map's log of what its scripts name that the game lacks
 (port/linux/game/opensauce_survey.c) */
@@ -1548,10 +1549,19 @@ static boolean hs_parse_enum(
 			if (!_stricmp(hs_compile_globals.compiled_source + expression->source_offset, stubbs_teams[value_index]))
 				break;
 		}
-		/* (Stubbs's last two teams have no room among Halo's ten: they read
-		as none, so an allegiance made or broken with one does nothing,
-		ai_scripting_allegiance and ai_scripting_allegiance_remove, and the
-		rest of its script runs) */
+		/* (Stubbs's last two teams are past Halo's ten: where the build has
+		room for them, HALO_STUBBS_LIMITS, they are their own indices, which a
+		unit or an encounter takes, and an allegiance made or broken with one
+		does nothing, ai_script.c; else they read as none, and an
+		allegiance or ai_set_team with one does nothing; the rest of its
+		script runs) */
+#ifdef HALO_STUBBS_LIMITS
+		if (value_index >= enum_definition->count && value_index < (short)NUMBEROF(stubbs_teams))
+		{
+			expression->short_value = value_index;
+			return TRUE;
+		}
+#endif
 		if (value_index >= enum_definition->count && value_index < (short)NUMBEROF(stubbs_teams))
 		{
 			expression->short_value = NONE;
@@ -2861,8 +2871,9 @@ boolean hs_compile_postprocess(
 	long failed_count = 0;
 
 	/* port: Stubbs the Zombie's value types in Halo's numbering, in Stubbs
-	mode only (port/linux/game/stubbs_mode.c) */
-	if (stubbs_mode_active())
+	mode only, once for each map read (port/linux/game/stubbs_mode.c): a
+	reset or revert postprocesses the same nodes again */
+	if (stubbs_mode_active() && stubbs_mode_script_types_pending())
 		hs_stubbs_types_to_halo();
 #endif
 

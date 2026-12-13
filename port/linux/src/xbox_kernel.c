@@ -26,6 +26,21 @@ threads, asynchronous procedure calls, time, memory and debug output.
 
 /* ---------- logging */
 
+/* while on (platform_log_durable), each line is on the disk before
+platform_log returns, not only handed to the system: for the lines before a
+step that can hang the computer or reset its graphics (bgfx's Vulkan start,
+game issue #2206), which a restart would otherwise lose. The desktops' and
+Android's (posix_sync); elsewhere the lines are written as always */
+#if defined(_WIN32) || defined(__APPLE__) || defined(__linux__) || defined(__FreeBSD__)
+#define PLATFORM_LOG_CAN_SYNC 1
+#endif
+static int platform_log_sync_lines;
+
+void platform_log_durable(int on)
+{
+	platform_log_sync_lines = on;
+}
+
 void platform_log(const char *format, ...)
 {
 	va_list arguments;
@@ -126,6 +141,10 @@ void platform_log(const char *format, ...)
 	if (handle)
 	{
 		fprintf(handle, PLATFORM_LOG_PREFIX "%s\n", buffer);
+#ifdef PLATFORM_LOG_CAN_SYNC
+		if (platform_log_sync_lines && fflush(handle) == 0)
+			posix_sync(fileno(handle));
+#endif
 		fclose(handle);
 	}
 #endif
@@ -855,7 +874,9 @@ profiling. From Lord BirchWood's Vita port (its HALO_FIXED_DT). A console
 has it with its developer tools only (HALO_CONSOLE_NO_DRAW_HASH) */
 #ifndef HALO_CONSOLE_NO_DRAW_HASH
 static int fixed_step = -1;
-static unsigned long long fixed_step_frames;
+/* (a count of frames in a word every build has atomics for: the 32-bit
+consoles have none of 64 bits, and the count wraps after 4 years) */
+static unsigned long fixed_step_frames;
 
 int platform_fixed_step(void)
 {
@@ -882,7 +903,7 @@ BOOL WINAPI QueryPerformanceCounter(LARGE_INTEGER *count)
 		depended on the frames before the map. A frame a hair longer than
 		a tick is one tick, until the extra adds up to a whole one, every
 		50,000 frames) */
-		count->QuadPart = (LONGLONG)(__atomic_load_n(&fixed_step_frames, __ATOMIC_RELAXED) * 33334ULL);
+		count->QuadPart = (LONGLONG)((unsigned long long)__atomic_load_n(&fixed_step_frames, __ATOMIC_RELAXED) * 33334ULL);
 		return TRUE;
 	}
 #endif

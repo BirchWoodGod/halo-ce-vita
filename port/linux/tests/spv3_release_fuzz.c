@@ -57,7 +57,7 @@ static void sweep(const char *path, const char *relative, int depth)
 			rmdir(child);
 		}
 		else if (S_ISREG(information.st_mode) && (!strcmp(child_relative, "lua/spv3/modules/test.lua") ||
-			!strcmp(child_relative, "maps_spv3/test.yelo")))
+			!strcmp(child_relative, "assets_halo/spv3/test.yelo")))
 		{
 			remove(child);
 		}

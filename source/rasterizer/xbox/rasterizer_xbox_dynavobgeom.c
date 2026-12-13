@@ -79,16 +79,13 @@ symbols in this file:
 #include "rasterizer/rasterizer_transparent_geometry.h"
 #include "render/render_cameras.h"
 #include "shaders/shader_definitions.h"
-#include "rasterizer_xbox_pixel_shader.h"
+#include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
 
-/* The January translation unit retains the XDK's out-of-line D3D wrappers.
- * Keep the stock D3DINLINE definition: the real calls below make VC7 emit
- * the target's complete wrapper bodies. */
-#include <xtl.h>
+#include "rasterizer/render_device_d3d8.h"
 
-#include "rasterizer_xbox.h"
-#include "rasterizer_xbox_dynavobgeom.h"
-#include "rasterizer_xbox_pixel_shader.h"
+#include "rasterizer/xbox/rasterizer_xbox.h"
+#include "rasterizer/xbox/rasterizer_xbox_dynavobgeom.h"
+#include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
 
 /* ---------- constants */
 
@@ -150,6 +147,14 @@ enum
 	_screen_geometry_vertex_register_position = 0,
 	_screen_geometry_vertex_register_texcoord = 4,
 	_screen_geometry_vertex_register_color = 9,
+};
+
+/* a stage's alpha kill (the Xbox's values, which render_device.h's stage
+state takes) */
+enum
+{
+	_screen_geometry_alpha_kill_disable = 0,
+	_screen_geometry_alpha_kill_enable = 4,
 };
 
 /* ---------- macros */
@@ -235,8 +240,10 @@ typedef char rasterizer_dynamic_geometry_camera_offset_assert[
 	offsetof(struct rasterizer_window_begin_parameters, camera) == 0x8 ? 1 : -1];
 /* ---------- prototypes */
 
-static void submit_screen_vertex(
-	struct dynamic_screen_vertex const *vertex);
+static void screen_geometry_alpha_kill(
+	unsigned long alpha_kill);
+static void screen_geometry_draw_quad(
+	struct dynamic_screen_vertex const *vertices);
 
 #if defined(HALO_CUSTOM_EDITION) && defined(HALO_CONSOLE_CE_BITMAPS)
 /* the port's: whether a Custom Edition HUD meter's bitmap still has Halo
@@ -278,7 +285,6 @@ void _rasterizer_psuedo_dynamic_screen_quad_draw(
 	real_rgb_color const *tint;
 	short map_index;
 	short combiner_index;
-	long vertex_index;
 
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_dynavobgeom.c",
@@ -311,15 +317,12 @@ void _rasterizer_psuedo_dynamic_screen_quad_draw(
 		767,
 		!parameters->map[1] || !parameters->meter_parameters);
 
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_CULLMODE, D3DCULL_NONE);
-	IDirect3DDevice8_SetRenderState(
-		global_d3d_device,
-		D3DRS_COLORWRITEENABLE,
-		D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHABLENDENABLE, TRUE);
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHATESTENABLE, FALSE);
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZENABLE, FALSE);
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZBIAS, 0);
+	rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_none, 0);
+	rd_set_color_write(0x7);
+	rd_set_blend_parts(_rd_blend_enable_bit, TRUE, 0, 0, 0);
+	rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, FALSE, 0, 0);
+	rd_set_depth_parts(_rd_depth_test_bit, FALSE, FALSE, 0);
+	rd_set_z_bias(0);
 
 	rasterizer_set_framebuffer_blend_function(parameters->framebuffer_blend_function);
 
@@ -393,16 +396,8 @@ void _rasterizer_psuedo_dynamic_screen_quad_draw(
 		map_constants[22] = 0.0f;
 		map_constants[23] = 0.0f;
 
-		IDirect3DDevice8_SetVertexShaderConstant(
-			global_d3d_device,
-			SCREEN_GEOMETRY_TRANSFORM_CONSTANT,
-			vertex_constants,
-			5);
-		IDirect3DDevice8_SetVertexShaderConstant(
-			global_d3d_device,
-			SCREEN_GEOMETRY_MAP_CONSTANT,
-			map_constants,
-			6);
+		rd_set_constants(SCREEN_GEOMETRY_TRANSFORM_CONSTANT, vertex_constants, 5);
+		rd_set_constants(SCREEN_GEOMETRY_MAP_CONSTANT, map_constants, 6);
 	}
 
 	for (map_index = 0; map_index < NUMBER_OF_SCREEN_GEOMETRY_MAPS; map_index++)
@@ -413,35 +408,22 @@ void _rasterizer_psuedo_dynamic_screen_quad_draw(
 		}
 
 		rasterizer_set_texture_bitmap_data(map_index, parameters->map[map_index]);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			map_index,
-			D3DTSS_ADDRESSU,
+		{
+			struct rd_sampler sampler;
+
+			csmemset(&sampler, 0, sizeof(sampler));
+			sampler.size = RD_SIZE(struct rd_sampler);
 			/* port: 2, mirrored across (a full-screen HUD bitmap carried
 			past its 4:3 edges: hud_draw.c) */
-			parameters->map_wrapped[map_index] == 2 ? D3DTADDRESS_MIRROR :
-				parameters->map_wrapped[map_index] ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			map_index,
-			D3DTSS_ADDRESSV,
-			parameters->map_wrapped[map_index] == 2 ? D3DTADDRESS_CLAMP :
-				parameters->map_wrapped[map_index] ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			map_index,
-			D3DTSS_MAGFILTER,
-			parameters->point_sampled ? D3DTEXF_POINT : D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			map_index,
-			D3DTSS_MINFILTER,
-			parameters->point_sampled ? D3DTEXF_POINT : D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			map_index,
-			D3DTSS_MIPFILTER,
-			parameters->point_sampled ? D3DTEXF_POINT : D3DTEXF_LINEAR);
+			sampler.address[0] = parameters->map_wrapped[map_index] == 2 ? _rd_address_mirror :
+				parameters->map_wrapped[map_index] ? _rd_address_wrap : _rd_address_clamp;
+			sampler.address[1] = parameters->map_wrapped[map_index] == 2 ? _rd_address_clamp :
+				parameters->map_wrapped[map_index] ? _rd_address_wrap : _rd_address_clamp;
+			sampler.magnify = sampler.minify = sampler.mip =
+				parameters->point_sampled ? _rd_filter_point : _rd_filter_linear;
+			rd_set_sampler_parts(map_index, _rd_sampler_address_u_bit | _rd_sampler_address_v_bit |
+				_rd_sampler_magnify_bit | _rd_sampler_minify_bit | _rd_sampler_mip_bit, &sampler);
+		}
 	}
 
 	rasterizer_set_vertex_shader_permutation(
@@ -461,16 +443,12 @@ void _rasterizer_psuedo_dynamic_screen_quad_draw(
 			887,
 			meter->gradient==1.0f);
 
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHABLENDENABLE, TRUE);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_SRCBLEND, D3DBLEND_CONSTANTCOLOR);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_DESTBLEND, D3DBLEND_SRCALPHA);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_BLENDCOLOR, meter->tint_color);
-		IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_BLENDOP, D3DBLENDOP_ADD);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_ALPHAKILL,
-			D3DTALPHAKILL_ENABLE);
+		/* (the blend constant between the blend's factors and its operation) */
+		rd_set_blend_parts(_rd_blend_enable_bit | _rd_blend_source_bit | _rd_blend_destination_bit, TRUE,
+			_rd_blend_constant_color, _rd_blend_source_alpha, 0);
+		rd_set_blend_constant(meter->tint_color);
+		rd_set_blend_parts(_rd_blend_operation_bit, 0, 0, 0, _rd_blend_add);
+		screen_geometry_alpha_kill(_screen_geometry_alpha_kill_enable);
 
 		csmemset(&pixel_shader, 0, sizeof(pixel_shader));
 		pixel_shader.texture_modes = 1;
@@ -532,11 +510,7 @@ void _rasterizer_psuedo_dynamic_screen_quad_draw(
 			real minimum_alpha = meter->port_minimum_alpha ?
 				(real)meter->port_minimum_alpha / (real)UNSIGNED_CHAR_MAX : 1.0f;
 
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_ALPHAKILL,
-				D3DTALPHAKILL_DISABLE);
+			screen_geometry_alpha_kill(_screen_geometry_alpha_kill_disable);
 
 			pixel_shader.combiner_count = 0x00011106;
 			pixel_shader.alpha_inputs[0] = 0x12181218;
@@ -753,7 +727,7 @@ void _rasterizer_psuedo_dynamic_screen_quad_draw(
 
 	rasterizer_set_pixel_shader(&pixel_shader);
 
-	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_CULLMODE, D3DCULL_CCW);
+	rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
 	rasterizer_set_vertex_shader_permutation(
 		SCREEN_GEOMETRY_VERTEX_SHADER_INDEX,
 		SCREEN_GEOMETRY_VERTEX_TYPE,
@@ -763,12 +737,7 @@ void _rasterizer_psuedo_dynamic_screen_quad_draw(
 	(port/linux/src/d3d8_gl.c, xgpu_tone_map.h) */
 	halo_hdr_draw_kind(meter && (meter->flash_color & 0x00FFFFFF) && !meter->flash_color_is_negative ?
 		HALO_HDR_KIND_HUD_GLOW : HALO_HDR_KIND_NONE);
-	IDirect3DDevice8_Begin(global_d3d_device, D3DPT_TRIANGLEFAN);
-	for (vertex_index = 0; vertex_index < NUMBER_OF_VERTICES_PER_QUADRILATERAL; vertex_index++)
-	{
-		submit_screen_vertex(&vertices[vertex_index]);
-	}
-	IDirect3DDevice8_End(global_d3d_device);
+	screen_geometry_draw_quad(vertices);
 	halo_hdr_draw_kind(HALO_HDR_KIND_NONE);
 
 	/* port: a meter's stages past the Xbox's four (the smoothed edges' and a
@@ -789,11 +758,7 @@ void _rasterizer_psuedo_dynamic_screen_quad_draw(
 		}
 	}
 
-	IDirect3DDevice8_SetTextureStageState(
-		global_d3d_device,
-		0,
-		D3DTSS_ALPHAKILL,
-		D3DTALPHAKILL_DISABLE);
+	screen_geometry_alpha_kill(_screen_geometry_alpha_kill_disable);
 
 	return;
 }
@@ -986,23 +951,56 @@ void _rasterizer_dynamic_screen_geometry_add_multitexture_params_to_base(
 
 /* ---------- private code */
 
-static void submit_screen_vertex(
-	struct dynamic_screen_vertex const *vertex)
+/* stage 0's alpha kill, the stage's other state as it was */
+static void screen_geometry_alpha_kill(
+	unsigned long alpha_kill)
 {
-	IDirect3DDevice8_SetVertexDataColor(
-		global_d3d_device,
-		_screen_geometry_vertex_register_color,
-		vertex->color);
-	IDirect3DDevice8_SetVertexData2f(
-		global_d3d_device,
-		_screen_geometry_vertex_register_texcoord,
-		vertex->texture_coordinates.x,
-		vertex->texture_coordinates.y);
-	IDirect3DDevice8_SetVertexData2f(
-		global_d3d_device,
-		_screen_geometry_vertex_register_position,
-		vertex->position.x,
-		vertex->position.y);
+	struct rd_texture_stage texture_stage;
+
+	csmemset(&texture_stage, 0, sizeof(texture_stage));
+	texture_stage.size = RD_SIZE(struct rd_texture_stage);
+	texture_stage.alpha_kill = alpha_kill;
+	rd_set_texture_stage_parts(0, _rd_stage_alpha_kill_bit, &texture_stage);
+}
+
+/* a quad's four vertices from frame memory as a triangle fan, as the
+game's immediate mode had them: Begin, each vertex's color, its texture
+coordinates and its position, End */
+static void screen_geometry_draw_quad(
+	struct dynamic_screen_vertex const *vertices)
+{
+	static struct rd_vertex_element const elements[3] =
+	{
+		{ _screen_geometry_vertex_register_color, 0, _rd_vertex_color, 0,
+			offsetof(struct dynamic_screen_vertex, color), 0 },
+		{ _screen_geometry_vertex_register_texcoord, 0, _rd_vertex_float2, 0,
+			offsetof(struct dynamic_screen_vertex, texture_coordinates), 0 },
+		{ _screen_geometry_vertex_register_position, 0, _rd_vertex_float2, 0,
+			offsetof(struct dynamic_screen_vertex, position), 0 },
+	};
+	static rd_layout layout;
+	struct rd_stream stream;
+	uint32_t offset;
+	void *memory;
+
+	if (!layout.id)
+	{
+		layout = rd_layout_make(elements, NUMBEROF(elements));
+	}
+	memory = rd_frame_alloc(NUMBER_OF_VERTICES_PER_QUADRILATERAL * sizeof(*vertices), &offset);
+	if (!memory)
+	{
+		error(_error_silent, "### ERROR screen quad draw has no frame memory");
+		return;
+	}
+	csmemcpy(memory, vertices, NUMBER_OF_VERTICES_PER_QUADRILATERAL * sizeof(*vertices));
+	csmemset(&stream, 0, sizeof(stream));
+	stream.buffer.id = RD_FRAME_MEMORY;
+	stream.offset = offset;
+	stream.stride = sizeof(*vertices);
+	rd_set_layout(layout);
+	rd_set_streams(&stream, 1);
+	rd_draw(_rd_primitive_triangle_fan, 0, NUMBER_OF_VERTICES_PER_QUADRILATERAL);
 
 	return;
 }

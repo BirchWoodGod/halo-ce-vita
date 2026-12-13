@@ -49,7 +49,7 @@ the duration.
 | `sv_unban <ban>` | Takes a ban out, by its number in `sv_banlist`. |
 | `sv_banlist` | The bans: number, when, hardware id, how long is left, the players' names and why. Never their addresses. |
 | `sv_map <map> <game type>` | Plays that map and game type now: the game in progress ends at once (no carnage report), and after the new one the playlist goes on where it was. In the lobby it is set at once. Maps: `bloodgulch`, a Custom Edition map as `<name>@ce`, a HaloMD map as `<name>@md`, a Halo PC map as `<name>@pc`, an Xbox map pack's as `<name>@<pack>` (`wizard@cex`); a name with a space in double quotes, `sv_map "skedar v2@ce" slayer` ([Playlists](playlists.md)). Game types: `slayer`, `team_slayer`, `ctf`, `king`, `oddball`, `race`, ... |
-| `sv_maps` | The maps this server can play (its multiplayer maps: Xbox, `<name>@ce`, `<name>@md`, `<name>@pc`, the Xbox map packs' `<name>@<pack>`) and the game types `sv_map` takes. In JSON (the control API), `map_packs` names each pack's map: `{"wizard@cex": {"name": "Gothra", "pack": "Halo CE+", "tag": "CE+"}}`. |
+| `sv_maps` | The maps this server can play (its multiplayer maps: Xbox, `<name>@ce`, `<name>@md`, `<name>@pc`, the Xbox map packs' `<name>@<pack>`) and the game types `sv_map` takes. In JSON (the control API), `map_packs` names each pack's map: `{"wizard@cex": {"name": "Gothra", "pack": "Halo CE+ Xbox", "tag": "CE+X"}}`. |
 | `sv_mapcycle` | The playlist, and which entry is playing or next. |
 | `sv_mapcycle_next` | Skips to the playlist's next entry now (the game in progress ends without its carnage report). |
 | `sv_end_game` | Ends the game in progress, as its score limit would: the carnage report shows, then the next entry's lobby opens. |
@@ -110,13 +110,18 @@ A ban is a line in `bans.txt` in the data folder, the same file the game's
 own host ban command and its cheat detection write. Each line has the
 machine's hardware id (`hwid=`, a hash the game makes from the machine's
 own id; not a serial, and the same on every server) and its address
-(`ip=`); a machine with either is refused when it joins. A ban for a while
+(`ip=`); a machine with either is refused when it joins. The address is
+kept as a keyed hash (`ip=h1:...`), with the key in `ban_addresses.key`
+beside it (made the first time a ban needs it, readable by the server's user only), so
+the file names no one's address. A line you write by hand with a plain
+address (`ip=203.0.113.7`) still bans it. `cheaters.txt` keeps addresses
+the same way. A ban for a while
 has `until=` (seconds since 1970, UTC) and is ignored once that has passed.
 
 The file is read on every join, so editing it by hand takes effect at once,
 without a restart: delete a line to lift a ban, or add `#` before it.
-Keep the file private: it holds the banned players' addresses, which no
-command ever shows.
+Keep the file and the key private: with both, anyone could check guesses
+of a banned player's address.
 
 A machine that tells no hardware id (macOS builds have none today) is
 banned by its address alone; `sv_ban` says so.
@@ -198,6 +203,9 @@ sv_maxplayers 16
 sv_map ratrace slayer
 ```
 
+Lua scripts written for SAPP load with `lua_load`, here, on the console or
+from `sapp/init.txt` ([lua.md](lua.md)).
+
 ## The control API
 
 On this machine only unless `HALO_DEDICATED_CONTROL` says otherwise (our
@@ -254,7 +262,7 @@ Authorization: Bearer chce_4f0c...e91a
 | `POST /v1/command` with `{"command": "<command>"}` | `{"ok": true, "output": "..."}`: whether the command did what it was asked, and what it printed. Any command above. |
 | `GET /v1/bans` | `sv_banlist` as JSON: `{"bans": [{"number": 1, "when": "2026-10-05 02:18:03", "id": "c382...", "players": "Player", "reason": "...", "until": 1791182883, "seconds_left": 1793}], "count": 1}`. `until` and `seconds_left` are `null` for a ban for ever. |
 | `GET /v1/mapcycle` | `sv_mapcycle` as JSON: the playlist's `entries` (`number`, `map`, `game_type`), the `entry` playing, `state`, and what a command `chosen` now or set `next` (or `null`). |
-| `GET /v1/maps` | `sv_maps` as JSON: `{"maps": ["beavercreek", ..., "wizard@cex"], "game_types": ["slayer", ...], "map_packs": {"wizard@cex": {"name": "Gothra", "pack": "Halo CE+", "tag": "CE+"}}}` (`map_packs` since map packs: the Xbox map packs' maps' names). |
+| `GET /v1/maps` | `sv_maps` as JSON: `{"maps": ["beavercreek", ..., "wizard@cex"], "game_types": ["slayer", ...], "map_packs": {"wizard@cex": {"name": "Gothra", "pack": "Halo CE+ Xbox", "tag": "CE+X"}}}` (`map_packs` since map packs: the Xbox map packs' maps' names). |
 | `GET /v1/playlists`, `/v1/gametypes`, `/v1/settings`, `/v1/moderators`, `/v1/link` | `sv_playlists`, `sv_gametypes`, `sv_settings`, `sv_mod_list`, `sv_link_status` as JSON. |
 | `POST /v1/query` with `{"command": "sv_playlist big"}` | A read command's JSON (`sv_playlist`, `sv_gametype`, ...). |
 | `POST /v1/file` with `{"kind": "playlist", "name": "big", "text": "..."}` | A playlist's (or, `"gametype"`, a game type's) file, saved whole, checked first: `{"ok", "output"}`. |

@@ -19,8 +19,7 @@ lightmap tags; the block's own header has the structure BSP's address at +4,
 the lightmap's at +8 and 'sbsp' at +0xC. A resource reference's top two
 bits pick the file: 0 this map, 1 mainmenu.map, 2 shared.map,
 3 single_player_shared.map; its low 30 bits are the offset.
-(halo2-decomp: include/halo2/cache_layout.h, docs/CACHE-MAPS.md,
-docs/TAGS-OBJECTS.md.)
+(Read from the player's own MCC maps, every count and offset checked.)
 */
 
 /* ---------- headers */
@@ -1745,7 +1744,7 @@ H2_ALIGN struct h2_cache *h2_cache_open(
 	started = system_milliseconds();
 	cache = cache_open_fresh(maps_directory, name, why, why_size);
 	/* (test builds: HALO_H2_TAG_DUMP, the tag fields this port reads
-	written for h2ekref's verify.py; nothing in release builds) */
+	written for comparing against the H2EK's tags; nothing in release builds) */
 	if (cache)
 		h2_tag_dump_cache(cache);
 	if (cache && kept.window && game_thread)

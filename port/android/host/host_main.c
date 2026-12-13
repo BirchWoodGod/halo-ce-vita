@@ -98,11 +98,16 @@ void host_android_path(int which, char *buffer, uint32_t size)
 	snprintf(buffer, size, "%s", which ? save_root : data_root);
 }
 
+/* whether root holds the Xbox maps: assets_halo/maps/ui.map, or maps/ui.map
+as before 0.9.3 (the game moves it: port/linux/game/game_assets.h) */
 static int directory_has_maps(const char *root)
 {
 	char path[600];
 	struct stat information;
 
+	snprintf(path, sizeof(path), "%s/assets_halo/maps/ui.map", root);
+	if (stat(path, &information) == 0)
+		return 1;
 	snprintf(path, sizeof(path), "%s/maps/ui.map", root);
 	return stat(path, &information) == 0;
 }
@@ -265,8 +270,8 @@ static void *game_main(void *unused)
 	share_save_tree(save_root);
 	if (!directory_has_maps(data_root))
 	{
-		host_fatal("The Halo game data was not found.\n\nCopy the game data of an Xbox disc of Halo, "
-			"the folder that contains maps, into\n%s\nor import it from the launcher screen.", data_root);
+		host_fatal("The Halo game data was not found.\n\nCopy the maps folder of an Xbox disc of Halo "
+			"into\n%s/assets_halo\nor import it from the launcher screen.", data_root);
 	}
 
 	environment_set(&environment, "HOME", save_root);

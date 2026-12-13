@@ -42,6 +42,7 @@ the deleted unit), so co-op can follow the host's transforms.
 #include "cseries.h"
 #include "errors.h"
 #include "opensauce_transforms.h"
+#include "opensauce_scripts.h"
 
 #ifdef OPENSAUCE_TRANSFORMS
 
@@ -1332,7 +1333,10 @@ void opensauce_transforms_unit_damaged(
 	short instigator_squad = NONE;
 	short instigator_team;
 
-	if (!transforms_decide_here() || !damage)
+	/* (a script may turn off the transforms a unit's damage starts, as
+	OpenSauce's ai_transforms_enabled does: those it starts itself, and
+	those a unit's state starts, go on) */
+	if (!transforms_decide_here() || !damage || !opensauce_script_global_boolean("ai_transforms_enabled", TRUE))
 		return;
 	unit = transforms_unit_valid(unit_index);
 	if (!unit)

@@ -142,6 +142,29 @@ unsigned char *posix_ui_font_glyph(int font, float pixel_height, unsigned int co
 		width, height, x_offset, y_offset);
 }
 
+unsigned char *posix_ui_font_glyph_scaled(int font, float scale_x, float scale_y, float shift_x, float shift_y,
+	unsigned int codepoint, int *width, int *height, int *x_offset, int *y_offset)
+{
+	stbtt_fontinfo *info = face(font);
+
+	*width = *height = *x_offset = *y_offset = 0;
+	if (!info)
+		return NULL;
+	return stbtt_GetCodepointBitmapSubpixel(info, scale_x, scale_y, shift_x, shift_y, (int)codepoint, width, height,
+		x_offset, y_offset);
+}
+
+float posix_ui_font_advance_units(int font, unsigned int codepoint)
+{
+	stbtt_fontinfo *info = face(font);
+	int advance, bearing;
+
+	if (!info)
+		return 0.0f;
+	stbtt_GetCodepointHMetrics(info, (int)codepoint, &advance, &bearing);
+	return (float)advance;
+}
+
 void posix_ui_font_free(unsigned char *bitmap)
 {
 	stbtt_FreeBitmap(bitmap, NULL);

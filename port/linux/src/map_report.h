@@ -11,8 +11,8 @@ It is a JSON object, built here and sent in a Delta Stats batch as the
 game's "map_info", beside its "map" (game_events.c; docs/delta/stats.md, "Map
 facts"). Facts about the map only: no pictures, no file contents, nothing
 about players or machines. Plain C89 and plain types (the game's units, whose
-long 64-bit builds rewrite, fill it in), no game headers, so the tests build
-it alone (tools/test_map_report.py).
+long 64-bit builds rewrite, fill it in), no game headers, so it builds
+alone.
 */
 
 #ifndef HALO_MAP_REPORT_H

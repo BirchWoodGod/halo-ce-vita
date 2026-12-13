@@ -1,6 +1,6 @@
 {
   "registry": 1,
-  "description": "Every number Delta assigns. registry.md explains each one. Numbers are assigned by pull request to this repository and never reused (CONTRIBUTING.md). Chupathingy's game repository checks its code against its own copy of this registry (docs/delta/registry.json there, kept in step with this file; tools/test_delta_registry.py there), not yet against this file.",
+  "description": "Every number Delta assigns. registry.md explains each one. Numbers are assigned by pull request to this repository and never reused (CONTRIBUTING.md). Chupathingy's game repository keeps its code in step with its own copy of this registry (docs/delta/registry.json there, kept in step with this file).",
   "platforms": [
     {
       "number": 0,
@@ -374,6 +374,26 @@
       "name": "lobby_ready",
       "status": "in use",
       "ports_never_send": false
+    },
+    {
+      "bit": 27,
+      "name": "grenade_counts",
+      "status": "in use",
+      "ports_never_send": false
+    },
+    {
+      "bit": 28,
+      "name": "biped_seats",
+      "status": "proposal",
+      "ports_never_send": false,
+      "note": "OpenSauce's seats on bipeds; no message of its own. A host lets units take a biped's seat only while every machine in its game has it; built in Chupathingy, not released"
+    },
+    {
+      "bit": 29,
+      "name": "match_ticket",
+      "status": "proposal",
+      "ports_never_send": false,
+      "note": "matchmaking: a client shows its host the network's signed ticket for its place in the match (MATCH_TICKET, 43); a host offers it only in matchmaking mode. Built in Chupathingy, not released"
     }
   ],
   "wires": {
@@ -1283,6 +1303,18 @@
       "name": "LOBBY_STATE",
       "direction": "host to client",
       "capability": "lobby_ready"
+    },
+    {
+      "type": 42,
+      "name": "GRENADE_COUNTS",
+      "direction": "host to client",
+      "capability": "grenade_counts"
+    },
+    {
+      "type": 43,
+      "name": "MATCH_TICKET",
+      "direction": "client to host",
+      "capability": "match_ticket"
     }
   ],
   "map_families": [
@@ -1462,6 +1494,16 @@
       "value": 16777216,
       "name": "developer",
       "meaning": "a developer of the issuing network's project"
+    },
+    {
+      "value": 33554432,
+      "name": "tester",
+      "meaning": "a tester of the issuing network's project"
+    },
+    {
+      "value": 67108864,
+      "name": "owner",
+      "meaning": "the issuing network's project lead"
     }
   ],
   "report_reasons": [

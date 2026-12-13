@@ -54,6 +54,8 @@ static struct
 	char error[256];
 	char code[32];
 	char failed[256];
+	/* (the debug.txt sent held nothing of this run: log_send_stale) */
+	int stale;
 } log_send;
 
 struct text
@@ -190,6 +192,58 @@ static void form_field(struct text *body, const char *boundary, const char *name
 	text_string(body, "\r\n");
 }
 
+/* whether a log holds this run: its build's start line (build_identity_log,
+written as the game starts). A log the game could not write to (a folder
+it may not write in, a file another program holds) still has the runs
+before, and was sent as if it were this one's (#2620) */
+static int log_has_this_run(const char *path)
+{
+	const char *identity = build_identity();
+	size_t identity_length = strlen(identity), kept = 0, read;
+	char buffer[65536 + 512];
+	FILE *file;
+	int found = 0;
+
+	if (!identity_length || identity_length >= 512 || !(file = fopen(path, "rb")))
+		return 0;
+	while (!found && (read = fread(buffer + kept, 1, sizeof(buffer) - 512, file)) > 0)
+	{
+		size_t length = kept + read, index;
+
+		for (index = 0; index + identity_length <= length && !found; index++)
+			found = buffer[index] == identity[0] && !memcmp(buffer + index, identity, identity_length);
+		/* (the end kept, for a line read across two reads) */
+		kept = length < identity_length - 1 ? length : identity_length - 1;
+		memmove(buffer, buffer + length - kept, kept);
+	}
+	fclose(file);
+	return found;
+}
+
+/* the debug.txt to send: the logs folder's when it holds this run, else
+one of the places platform_log writes when it cannot open that one
+(xbox_kernel.c's, beside the game) that does, else the logs folder's all
+the same, marked stale */
+static int log_to_send(const char *logs_folder, char *path, size_t size)
+{
+	static const char *const fallbacks[] = { "assets/logs/debug.txt", "logs/debug.txt", "assets/debug.txt", "debug.txt" };
+	size_t index;
+
+	snprintf(path, size, "%s/debug.txt", logs_folder);
+	if (log_has_this_run(path))
+		return 1;
+	for (index = 0; index < sizeof(fallbacks) / sizeof(*fallbacks); index++)
+	{
+		if (log_has_this_run(fallbacks[index]))
+		{
+			snprintf(path, size, "%s", fallbacks[index]);
+			return 1;
+		}
+	}
+	snprintf(path, size, "%s/debug.txt", logs_folder);
+	return 0;
+}
+
 static int form_file(struct text *body, const char *boundary, const char *name, const char *path, size_t maximum)
 {
 	size_t length = 0;
@@ -306,12 +360,13 @@ int log_send_start(const char *logs_folder, int with_settings, char *error, int 
 	/* (the [tuning] knobs, in a field of their own and in the note the site
 	shows: config_tuning_summary, nothing of the player's) */
 	config_tuning_summary(tuning, sizeof(tuning));
-	snprintf(note, sizeof(note), "Sent from the game: %s\ntuning: %s", build_identity(), tuning);
+	log_send.stale = !log_to_send(logs_folder, path, sizeof(path));
+	snprintf(note, sizeof(note), "Sent from the game: %s\ntuning: %s%s", build_identity(), tuning,
+		log_send.stale ? "\ndebug.txt has nothing from this run: the game could not write to it" : "");
 	form_field(&body, boundary, "name", "Chupathingy player");
 	form_field(&body, boundary, "platform", dump_platform());
 	form_field(&body, boundary, "note", note);
 	form_field(&body, boundary, "tuning", tuning);
-	snprintf(path, sizeof(path), "%s/debug.txt", logs_folder);
 	files += form_file(&body, boundary, "debug.txt", path, LOG_SEND_LOG_TAIL);
 	if (newest_crash_report(logs_folder, path, sizeof(path)))
 		files += form_file(&body, boundary, "crash_report.txt", path, CRASH_REPORT_MAXIMUM_FILE);
@@ -355,7 +410,8 @@ int log_send_start(const char *logs_folder, int with_settings, char *error, int 
 	}
 	pthread_detach(thread);
 	log_send.state = LOG_SEND_SENDING;
-	platform_log("logs: sending (%d files%s)", files, with_settings ? ", with config.toml" : "");
+	platform_log("logs: sending (%d files%s)%s", files, with_settings ? ", with config.toml" : "",
+		log_send.stale ? "; debug.txt has nothing from this run" : "");
 	return LOG_SEND_SENDING;
 }
 
@@ -368,6 +424,11 @@ int log_send_poll(char *code, int code_size, char *error, int error_size)
 	if (error && error_size > 0)
 		snprintf(error, (size_t)error_size, "%s", log_send.state == LOG_SEND_FAILED ? log_send.failed : "");
 	return log_send.state;
+}
+
+int log_send_stale(void)
+{
+	return log_send.state == LOG_SEND_SENT && log_send.stale;
 }
 
 void log_send_forget(void)
@@ -432,6 +493,8 @@ int log_send_poll(char *code, int code_size, char *error, int error_size)
 	if (error && error_size > 0) error[0] = 0;
 	return LOG_SEND_IDLE;
 }
+
+int log_send_stale(void) { return 0; }
 
 void log_send_forget(void) { }
 

@@ -32,11 +32,10 @@ functions on it while the level runs (the runtime half):
   orders' endings, the AI script functions (ai_place, ai_living_count, ...)
   and command scripts (cs_run_command_script and the cs_ functions).
 
-Upstream behaviour: halo2-upstream-work's squads.cpp / unknown_272b70.cpp
-(the ai index: its type in the top two bits - squad, squad group, actor,
-starting location), the functions' semantics from their documentation
-(hs_doc.txt, H2EK, private) and field names from the H2EK's tag exports
-(private). No Havok code, no Bungie data kept here.
+Upstream behaviour: the Halo 2 decompilation's squads (the ai index: its
+type in the top two bits - squad, squad group, actor, starting location),
+the functions' semantics from their documentation (the H2EK's) and field
+names from the H2EK's tags. No Havok code, no Bungie data kept here.
 */
 
 #ifndef __H2_AI_H

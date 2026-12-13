@@ -24,12 +24,6 @@ static int const konami_code_presses[KONAMI_CODE_LENGTH] =
 
 /* ---------- public code */
 
-void konami_code_reset(
-	struct konami_code *code)
-{
-	code->matched = 0;
-}
-
 int konami_code_swallows(
 	struct konami_code const *code,
 	int press)

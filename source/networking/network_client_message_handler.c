@@ -907,6 +907,28 @@ static boolean network_game_client_handle_message_server_game_advertise(
 
 					xbox_winsock_tunnel_key(&advertisement.key_id);
 				}
+#ifdef HALO_CONSOLE_NETWORK_COOP
+#ifdef HALO_CONSOLE_COOP_PLAYERS
+				/* port: network co-op on the console, to its most players
+				(HALO_CONSOLE_COOP_PLAYERS): a co-op game that has as many
+				already is not listed, since this machine's player would be
+				one past them (a game between rounds has no engine either,
+				and is listed again with its next round's) */
+				if (xbox_coop_game(advertisement.engine_type) &&
+					advertisement.player_count >= HALO_CONSOLE_COOP_PLAYERS)
+				{
+					static boolean told = FALSE;
+
+					if (!told)
+					{
+						told = TRUE;
+						network_event("co-op: a host's co-op game of %d players left out of the list (the most this console plays is %d)",
+							(int)advertisement.player_count, (int)HALO_CONSOLE_COOP_PLAYERS);
+					}
+				}
+				else
+#endif
+#else
 				/* port: no network co-op on the console (port/xbox/game/
 				xbox_coop.c): a co-op game is not listed, so not joined */
 				if (xbox_coop_game(advertisement.engine_type))
@@ -920,6 +942,7 @@ static boolean network_game_client_handle_message_server_game_advertise(
 					}
 				}
 				else
+#endif
 #endif
 				{
 #ifdef HALO_GAME_BROWSER
@@ -1447,10 +1470,28 @@ static boolean network_game_client_receive_game_settings_piece(
 				{
 					return TRUE;
 				}
+#if defined(HALO_XBOX_CONSOLE) && defined(HALO_CONSOLE_NETWORK_COOP)
+#ifdef HALO_CONSOLE_COOP_PLAYERS
+				/* port: network co-op on the console, to its most players
+				(HALO_CONSOLE_COOP_PLAYERS, for its memory): a co-op game with
+				more, this machine's among them (it joined one listed with
+				fewer, and others came, or a listing missed it), is left, and
+				the player told */
+				if (xbox_coop_variant(network_game_client_settings_folded.variant.game_engine_index,
+					network_game_client_settings_folded.variant.human_readable_game_description) &&
+					network_game_client_settings_folded.player_count > HALO_CONSOLE_COOP_PLAYERS)
+				{
+					network_event("co-op: leaving the host's game: %d players, more than the %d this console plays in co-op",
+						(int)network_game_client_settings_folded.player_count, (int)HALO_CONSOLE_COOP_PLAYERS);
+					display_error_text_when_main_menu_loaded(L"This co-op game has more\r\nplayers than the original\r\nXbox can play.");
+					network_game_client_rejected_by_game(client, source_address, _rejection_code_game_is_closed);
+					return TRUE;
+				}
+#endif
+#elif defined(HALO_XBOX_CONSOLE)
 				/* port: no network co-op on the console (port/xbox/game/
 				xbox_coop.c): a game that turns co-op (its host set it in the
 				lobby, or a listing missed it) is left, and the player told */
-#ifdef HALO_XBOX_CONSOLE
 				if (xbox_coop_variant(network_game_client_settings_folded.variant.game_engine_index,
 					network_game_client_settings_folded.variant.human_readable_game_description))
 				{

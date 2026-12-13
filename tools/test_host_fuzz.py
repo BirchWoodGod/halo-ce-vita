@@ -159,6 +159,36 @@ if pytest:
         assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-8000:]
 
 
+# checks run on a fuzz target's stand-ins: each its program (which prints
+# PASS) and the target whose units and flags it is built with
+CHECKS = {"port/linux/tests/p2p_tunnel_check.c": "p2p_tunnel"}
+
+
+def build_check(source, directory, cc):
+    """a check (CHECKS), built in directory with the sanitizers but not
+    libFuzzer: its path"""
+    target = TARGETS[CHECKS[source]]
+    binary = Path(directory) / Path(source).stem
+    command = [cc, "-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer",
+               *target.get("flags", []), "-iquote", str(ROOT / "port" / "linux" / "include"),
+               *(f"-I{ROOT / folder}" for folder in target.get("includes", [])),
+               str(ROOT / source), *(str(ROOT / unit) for unit in target.get("sources", [])), "-o", str(binary)]
+    result = subprocess.run(command, capture_output=True, text=True, cwd=ROOT)
+    if result.returncode != 0:
+        raise RuntimeError(f"{source}: the build failed\n{result.stdout}{result.stderr}")
+    return binary
+
+
+if pytest:
+    @pytest.mark.parametrize("source", sorted(CHECKS))
+    def test_host_checks(source, tmp_path):
+        cc = fuzz_support.libfuzzer_compiler()
+        if not cc:
+            fuzz_support.skip("no clang with libFuzzer")
+        result = subprocess.run([str(build_check(source, tmp_path, cc))], capture_output=True, text=True, timeout=120)
+        assert result.returncode == 0 and "PASS" in result.stdout, result.stdout[-4000:] + result.stderr[-8000:]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--target", action="append", help="a target (every one if none)")

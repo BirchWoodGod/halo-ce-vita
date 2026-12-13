@@ -57,21 +57,23 @@ typedef char verify_heap_above_ce_tag_cache[PLATFORM_CE_TAG_CACHE_BASE + PLATFOR
 #if defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
 /* port: OpenSauce's maps (SPV3's) are linked to a tag cache 1.5 times Custom
 Edition's, 0x40440000 to 0x426C0000, their structure BSPs at its top. With an
-SPV3 install in the data folder (maps_spv3) at the first allocation, the heap
+SPV3 install in the data folder (assets_halo/spv3) at the first allocation, the heap
 starts above that and the room for the port's conversions above it, and the
 part of the window past Custom Edition's own is mapped here; an OpenSauce
 map asking for its memory upgrades is read with it
 (port/linux/game/opensauce_maps.c). On the builds that read those maps, an
-OpenSauce maps folder does the same: maps_os with a map in it, or an
-OpenSauce mod's own (maps_<pack> with its ui.yelo). Without one, nothing moves */
+OpenSauce maps folder does the same: assets_halo/os with a map in it, or an
+OpenSauce mod's own (assets_halo/<pack> with its ui.yelo). Without one, nothing moves */
 #include "posix.h"
 #include "opensauce_maps.h"
+#include "../game/game_assets.h"
 #include <stdio.h>
 #define OPENSAUCE_TAG_CACHE_TOP (PLATFORM_CE_TAG_CACHE_BASE + 0x02280000U)
 #define OPENSAUCE_HEAP_BASE 0x42C00000U
 typedef char verify_heap_above_opensauce_window[OPENSAUCE_TAG_CACHE_TOP + PLATFORM_CE_CONVERSION_ROOM_SIZE <=
 	OPENSAUCE_HEAP_BASE ? 1 : -1];
 const char *platform_data_root(void);
+int platform_assets_folder(const char *root, const char *name, char *path, unsigned long size);
 
 /* whether name starts with prefix (count characters of it, all when
 count < 0), in any case */
@@ -89,27 +91,59 @@ static int heap_name_starts(const char *name, const char *prefix, int count)
 }
 #define HEAP_IS_SPV3(name) heap_name_starts((name), "maps_spv3", -1)
 
-/* the OpenSauce maps folder in the data root that has the window mapped,
-into on_disk: maps_spv3 (SPV3's install), else maps_os or an OpenSauce mod's
-folder on the builds that read their maps; FALSE if there is none */
+/* an OpenSauce mod's folder (one with its menus, ui.yelo) among folder's
+folders: by the name the game's paths give it (maps_<pack>) into on_disk.
+in_game: folder is a game's (assets_halo, game_assets.h), whose folders are
+named without maps_ */
+#ifdef OPENSAUCE_MAPS_MEMORY_UPGRADES
+static int heap_opensauce_mod(const char *folder, int in_game, char *on_disk, size_t size)
+{
+	void *directory = posix_directory_open(folder);
+	char name[256], old[GAME_ASSETS_NAME_LENGTH + 1];
+	int found = 0;
+
+	while (!found && directory && posix_directory_next(directory, name, sizeof(name)))
+	{
+		char path[1100], ui[64];
+
+		if (in_game ? !game_assets_old_name(GAME_ASSETS_HALO, name, old) : !heap_name_starts(name, "maps_", 5))
+			continue;
+		snprintf(path, sizeof(path), "%s/%s", folder, name);
+		if (posix_find_entry_case_insensitive(path, "ui.yelo", ui, sizeof(ui)))
+		{
+			snprintf(on_disk, size, "%s", in_game ? old : name);
+			found = 1;
+		}
+	}
+	if (directory)
+		posix_directory_close(directory);
+	return found;
+}
+#endif
+
+/* the OpenSauce maps folder in the data root that has the window mapped, by
+the name the game's paths give it, into on_disk: maps_spv3 (SPV3's install,
+assets_halo/spv3), else maps_os or an OpenSauce mod's folder on the builds
+that read their maps; FALSE if there is none */
 static int heap_opensauce_folder(const char *root, char *on_disk, size_t size)
 {
+	char path[1100];
 #ifdef OPENSAUCE_MAPS_MEMORY_UPGRADES
 	void *directory;
 	char name[256];
 	int found = 0;
 #endif
 
-	if (posix_find_entry_case_insensitive(root, "maps_spv3", on_disk, size))
+	if (platform_assets_folder(root, "maps_spv3", path, sizeof(path)))
+	{
+		snprintf(on_disk, size, "maps_spv3");
 		return 1;
+	}
 #ifdef OPENSAUCE_MAPS_MEMORY_UPGRADES
 	/* (maps_os with a map in it: the folder Make the folders makes, empty,
 	maps nothing) */
-	if (posix_find_entry_case_insensitive(root, OPENSAUCE_MAPS_FOLDER, on_disk, size))
+	if (platform_assets_folder(root, OPENSAUCE_MAPS_FOLDER, path, sizeof(path)))
 	{
-		char path[1100];
-
-		snprintf(path, sizeof(path), "%s/%s", root, on_disk);
 		directory = posix_directory_open(path);
 		while (!found && directory && posix_directory_next(directory, name, sizeof(name)))
 		{
@@ -121,25 +155,19 @@ static int heap_opensauce_folder(const char *root, char *on_disk, size_t size)
 		if (directory)
 			posix_directory_close(directory);
 		if (found)
-			return 1;
-	}
-	directory = posix_directory_open(root);
-	while (!found && directory && posix_directory_next(directory, name, sizeof(name)))
-	{
-		char path[1100], ui[64];
-
-		if (!heap_name_starts(name, "maps_", 5))
-			continue;
-		snprintf(path, sizeof(path), "%s/%s", root, name);
-		if (posix_find_entry_case_insensitive(path, "ui.yelo", ui, sizeof(ui)))
 		{
-			snprintf(on_disk, size, "%s", name);
-			found = 1;
+			snprintf(on_disk, size, "%s", OPENSAUCE_MAPS_FOLDER);
+			return 1;
 		}
 	}
-	if (directory)
-		posix_directory_close(directory);
-	return found;
+	if (heap_opensauce_mod(root, 0, on_disk, size))
+		return 1;
+	if (posix_find_entry_case_insensitive(root, GAME_ASSETS_HALO, name, sizeof(name)))
+	{
+		snprintf(path, sizeof(path), "%s/%s", root, name);
+		return heap_opensauce_mod(path, 1, on_disk, size);
+	}
+	return 0;
 #else
 	return 0;
 #endif
@@ -350,16 +378,6 @@ BOOL xbox_heap_reserve_window(unsigned int address, unsigned int size)
 }
 
 #endif
-BOOL xbox_heap_contains(const void *pointer)
-{
-#ifdef HALO_WINDOW_TRANSLATED
-	unsigned int offset = (unsigned int)(uintptr_t)pointer - xbox_address_space_base;
-#else
-	unsigned long long offset = (unsigned long long)(uintptr_t)pointer - XBOX_ADDRESS_SPACE_BASE;
-#endif
-
-	return offset >= heap_base && offset < XBOX_HEAP_END;
-}
 
 void *xbox_heap_allocate(size_t size, BOOL zero)
 {

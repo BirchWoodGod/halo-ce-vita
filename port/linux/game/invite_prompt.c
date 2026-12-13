@@ -3,8 +3,9 @@ INVITE_PROMPT.C
 
 The question asked before joining the game of an invite link found on the
 clipboard (configure.py --game-browser; network.join_from_clipboard "ask",
-the default): when the game comes to the front with a halo://join/ link on
-the clipboard (port/linux/src/sdl_platform.c), a small dialog over the
+which is no longer the default: "never" has been since 0.8.0c): when the
+game comes to the front with a halo://join/ link on the clipboard
+(port/linux/src/sdl_platform.c), a small dialog over the
 menus asks "Join the game from your clipboard?", with the game's name and
 map when the game list knows them (browser_screen_invite_game), drawn and
 driven by code as Online Games is (browser_screen.c).

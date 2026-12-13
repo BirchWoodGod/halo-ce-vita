@@ -273,6 +273,20 @@ loaded tags) */
 #define HALO_CONSOLE_INLINE_ACCESSORS
 #endif
 
+/* a still object's node matrices kept from the last time they were
+computed (object_compute_node_matrices, source/objects/objects.c): an
+object of a type that never interpolates (scenery, machines, controls,
+light fixtures, sound scenery, placeholders, projectiles) with no animation
+graph, no parent and at most four nodes gets the same matrices from the
+same definition, position, forward, up, scale and mirroring, so when those
+are what they were the kept copy is used rather than computed again. The
+same bits as computing them. On b30 most of the 700 objects a tick are such
+scenery. Every build but the original Xbox's (512 KB for 2,048 objects,
+too much of its 64 MB) */
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_NO_NODE_MATRIX_MEMO)
+#define HALO_NODE_MATRIX_MEMO
+#endif
+
 /* a filtered HUD meter's darkening faded over its edge, in two more combiner
 stages (source/rasterizer/xbox/rasterizer_xbox_dynavobgeom.c): a console
 draws its meters with retail's four stages, scaled or not. Every console's
@@ -347,6 +361,20 @@ at 0 its source builds to nothing */
 #endif
 #endif
 
+/* the multiplayer bots (port/linux/game/mpbots*.c, port/linux/include/
+mpbots.h): the desktop builds' and Android's, on no console (any console's
+build, whichever switches it sets on its own). HALO_MPBOTS is 1 or 0; at 0
+the bots' sources build to nothing and the shared code's hooks are left
+out */
+#ifndef HALO_MPBOTS
+#if defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER)
+#define HALO_MPBOTS 0
+#else
+#define HALO_MPBOTS 1
+#endif
+#endif
+
 /* Halo MCC maps (port/linux/game/mcc_*.c, docs/mcc_maps.md): the desktop
 builds' and Android's, by a list of their systems, and on no console (any
 console's build, whichever switches it sets on its own: the original Xbox
@@ -377,15 +405,29 @@ HALO_CONSOLE_NO_RAGDOLLS */
 #define HALO_PORT_RAGDOLLS
 #endif
 
+/* Ray tracing and glow
+(port/linux/src/modern_lighting.c), their MODERN LIGHTING pages in Video
+Setup and the Guide's SETTINGS: the 64-bit desktop
+builds, where modern_lighting.c is (a machine without ray queries, or not
+on OpenGL, shows NOT SUPPORTED); not the Mac's or iOS's, whose OpenGL has
+none of it (modern_lighting.c's stubs) */
+#if defined(HALO_64BIT) && !defined(HALO_SERVER) && !defined(HALO_ANDROID) && !defined(__APPLE__) && \
+	!(defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER))
+#define HALO_PORT_MODERN_LIGHTING
+#endif
+
 /* a profile (blam.sav) written whole or not at all: to blam.sav.tmp, flushed
 to the disk, read back, and renamed over the old one in one step, with the
 last good one kept as blam.sav.bak and taken back when blam.sav is found
 damaged (source/saved games/player_profile.c, saved_game_files.c;
 port/linux/src/xbox_files.c's halo_file_write_whole). The desktop builds'
-and Android's; a console's file layer is its own, and keeps the Xbox's
-write in place until it has been checked there */
+and Android's, and a console's with HALO_CONSOLE_SAFE_SAVES
+(halo_console_features.h) but the original Xbox's, whose files are the
+XDK's: the Xbox's write in place there */
 #if !(defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
-	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER))
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER)) || \
+	(defined(HALO_CONSOLE_SAFE_SAVES) && !defined(HALO_XBOX_CONSOLE))
 #define HALO_PORT_SAFE_SAVES
 #endif
 

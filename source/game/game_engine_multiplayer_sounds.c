@@ -258,7 +258,7 @@ void game_engine_play_multiplayer_sound(
 {
 #ifdef HALO_SERVER
 	/* port: Custom Edition players' clients hear the game's sounds as
-	Custom Edition's own server sends them (server/src/server_ce.c) */
+	Custom Edition's own server sends them (port/linux/host/server_ce.c) */
 	void server_ce_multiplayer_sound(long sound_index);
 
 	server_ce_multiplayer_sound(sound_index);

@@ -44,6 +44,7 @@ upload, which have threads of their own.
 #include "log_send.h"
 #include "map_pack_folders.h"
 #include "../game/content_map_header.h"
+#include "../game/game_assets.h"
 
 #include <SDL3/SDL.h>
 #ifdef __APPLE__
@@ -153,6 +154,7 @@ enum
 	_tab_display,
 	_tab_sound,
 	_tab_game,
+	_tab_mods,
 	_tab_guide,
 	_tab_network,
 	_tab_paths,
@@ -161,8 +163,8 @@ enum
 	NUMBER_OF_TABS
 };
 
-static const char *const tab_names[NUMBER_OF_TABS] = { "DISPLAY", "SOUND", "GAME", "GUIDE", "NETWORK", "PATHS",
-	"UPDATES", "ALL" };
+static const char *const tab_names[NUMBER_OF_TABS] = { "DISPLAY", "SOUND", "GAME", "MODS", "GUIDE", "NETWORK",
+	"PATHS", "UPDATES", "ALL" };
 
 enum
 {
@@ -179,7 +181,6 @@ enum
 	_action_open_game_folder,
 	_action_open_family_folder,
 	_action_check_family,
-	_action_downloads,
 	_action_pick_folder,
 	_action_send_logs,
 	_action_open_logs,
@@ -214,7 +215,8 @@ enum
 struct family
 {
 	int kind;
-	/* its folder's name in the data root ("maps", "maps_ce", "maps_cex") */
+	/* its folder by the name the game's paths give it ("maps", "maps_ce",
+	"maps_cex": in assets_halo, game_assets.h) */
 	char folder[64];
 	char name[48];
 	char tag[8];
@@ -231,8 +233,8 @@ struct family
 	maps it doesn't have */
 	int missing;
 	char missing_names[160];
-	/* the Xbox's ui.map's cache version (0: none) */
-	long ui_version;
+	/* the Xbox's ui.map's family (content_map_header.h; unknown: none) */
+	int ui_family;
 };
 
 struct row
@@ -277,7 +279,7 @@ struct mode
 struct map_entry
 {
 	char name[96];
-	char state[32];
+	char state[48];
 	unsigned int color;
 };
 
@@ -343,6 +345,10 @@ static struct
 	int shown;
 	int open_on_maps;
 	int done;
+	/* the player did something here that changed what it shows: focus
+	moved, a screen or dialog opened, a setting changed (closing_from_setup;
+	a quit or a stray click is not that, used_check) */
+	int used;
 
 	/* the first start: the game folder, which may change ("I already have a
 	maps folder") */
@@ -501,15 +507,51 @@ static void make_directories(const char *path)
 		posix_make_directory(partial);
 }
 
-/* a folder in the data root by its name, in the case it has on disk (or as
-named, when there is none) */
+/* a folder in the data root by the name the game's paths give it (maps,
+maps_ce, maps_<pack>): in its game's folder (assets_halo/ce), else where it
+was when only that is there (platform_assets_folder, game_assets.h) */
 static void root_path(const char *name, char *path, size_t size)
 {
-	char on_disk[256];
+	platform_assets_folder(launcher.root, name, path, (unsigned long)size);
+}
 
-	if (!posix_find_entry_case_insensitive(launcher.root, name, on_disk, sizeof(on_disk)))
-		snprintf(on_disk, sizeof(on_disk), "%s", name);
-	snprintf(path, size, "%s/%s", launcher.root, on_disk);
+/* the data root's folders by the names the game's paths give them, each
+once: those in the root itself (maps_cex, as before 0.9.3), then those in
+each game's folder (assets_halo/cex is maps_cex): how many, into names */
+static int root_folder_names(char names[][64], int maximum)
+{
+	char name[256], game_path[PATH_SIZE + 64], old[GAME_ASSETS_NAME_LENGTH + 1];
+	int count = 0, game, index;
+	void *directory = posix_directory_open(launcher.root);
+
+	while (directory && count < maximum && posix_directory_next(directory, name, sizeof(name)))
+	{
+		if (strlen(name) < 64)
+			snprintf(names[count++], 64, "%s", name);
+	}
+	if (directory)
+		posix_directory_close(directory);
+	for (game = 0; game < GAME_ASSETS_GAME_COUNT; game++)
+	{
+		char on_disk[256];
+
+		if (!posix_find_entry_case_insensitive(launcher.root, game_assets_games[game], on_disk, sizeof(on_disk)))
+			continue;
+		snprintf(game_path, sizeof(game_path), "%s/%s", launcher.root, on_disk);
+		directory = posix_directory_open(game_path);
+		while (directory && count < maximum && posix_directory_next(directory, name, sizeof(name)))
+		{
+			if (!game_assets_old_name(game_assets_games[game], name, old))
+				continue;
+			for (index = 0; index < count && SDL_strcasecmp(names[index], old); index++)
+				;
+			if (index == count)
+				snprintf(names[count++], 64, "%s", old);
+		}
+		if (directory)
+			posix_directory_close(directory);
+	}
+	return count;
 }
 
 /* a path as the player's system writes it (Windows' separators) */
@@ -574,41 +616,39 @@ static void set_status(unsigned int color, const char *format, ...)
 
 /* ---------- the maps on disk */
 
-enum
-{
-	MAP_VERSION_XBOX = CONTENT_MAP_VERSION_XBOX,
-	MAP_VERSION_HALO_PC = CONTENT_MAP_VERSION_HALO_PC,
-	MAP_VERSION_MCC = CONTENT_MAP_VERSION_MCC,
-	MAP_VERSION_CUSTOM_EDITION = CONTENT_MAP_VERSION_CUSTOM_EDITION,
-};
-
 /* where Halo MCC's maps go, said when they are in another family's folder:
-maps_mcc, in a build that plays them (HALO_MCC: docs/mcc_maps.md). A player
-who copies MCC's halo1/maps into maps is told so, not that the disc's maps
-are damaged */
+assets_halo/mcc, in a build that plays them (HALO_MCC: docs/mcc_maps.md). A
+player who copies MCC's halo1/maps into the Xbox maps' folder is told so, not
+that the disc's maps are damaged */
 #if HALO_MCC
-#define MCC_MAP_STATE "MCC map: goes in maps_mcc"
-#define MCC_FILES_PICKED "Those are Halo MCC maps. They go in maps_mcc. Chupathingy needs the Xbox maps here."
-#define MCC_FILES_STATUS "Your maps folder has Halo MCC maps. They go in maps_mcc. Chupathingy needs the Xbox maps there."
+#define MCC_MAP_STATE "MCC map: goes in " GAME_ASSETS_SHOWN_MCC
+#define MCC_FILES_PICKED "Those are Halo MCC maps. They go in " GAME_ASSETS_SHOWN_MCC \
+	". Chupathingy needs the Xbox maps here."
+#define MCC_FILES_STATUS "Your maps folder has Halo MCC maps. They go in " GAME_ASSETS_SHOWN_MCC \
+	". Chupathingy needs the Xbox maps there."
 #else
 #define MCC_MAP_STATE "MCC map, not played here"
 #define MCC_FILES_PICKED "Those are Halo MCC maps. Chupathingy needs the Xbox maps."
 #define MCC_FILES_STATUS "Your maps folder has Halo MCC maps. Chupathingy needs the Xbox maps there."
 #endif
 
-/* a map file's cache version by its header (a compressed map's as its own);
-0 when it is not a cache file */
-static long map_version(const char *path)
+/* a map file's cache version by its header (a compressed map's as its own),
+0 when it is not a cache file; family its family (content_map_header.h) */
+static long map_version(const char *path, int *family)
 {
 	unsigned char header[8];
 	FILE *file = fopen(path, "rb");
 	struct content_map_info map;
 	long version = 0;
 
+	*family = CONTENT_MAP_FAMILY_UNKNOWN;
 	if (!file)
 		return 0;
 	if (fread(header, 1, sizeof(header), file) == sizeof(header) && content_map_probe(header, sizeof(header), &map))
+	{
 		version = (long)map.cache_version;
+		*family = map.family;
+	}
 	fclose(file);
 	return version;
 }
@@ -692,18 +732,19 @@ static int resource_map(const char *name)
 		!SDL_strcasecmp(name, "loc.map");
 }
 
-/* the version a family's maps have */
-static int family_version_good(const struct family *family, long version)
+/* whether a map's header family (content_map_header.h) is the one a
+folder's family's maps have */
+static int family_version_good(const struct family *family, int map_family)
 {
 	switch (family->kind)
 	{
 	case _family_custom_edition:
-		return version == MAP_VERSION_CUSTOM_EDITION;
+		return map_family == CONTENT_MAP_FAMILY_CUSTOM_EDITION;
 	case _family_halo_pc:
 	case _family_halomd:
-		return version == MAP_VERSION_HALO_PC;
+		return map_family == CONTENT_MAP_FAMILY_HALO_PC;
 	default:
-		return version == MAP_VERSION_XBOX;
+		return map_family == CONTENT_MAP_FAMILY_XBOX;
 	}
 }
 
@@ -776,14 +817,15 @@ static int resource_map_is_custom_edition(const char *path, uint32_t type, const
 }
 
 /* Custom Edition's resource maps a family's maps need: each one missing from
-maps_ce (and its older places, maps/ce and custom_maps), or not Custom
-Edition's, counted, named in the family's missing_names and, with list,
-given an entry */
+assets_halo/ce (and its older places, maps_ce, maps/ce and custom_maps), or
+not Custom Edition's, counted, named in the family's missing_names and, with
+list, given an entry */
 static void family_check_resources(struct family *family, int list)
 {
 	static const char *const resources[] = { "bitmaps.map", "sounds.map", "loc.map" };
 	static const char *const endings[] = { "__pixels", "__permutations", NULL };
-	static const char *const places[] = { "maps_ce", "maps/ce", "custom_maps" };
+	static const char *const places[] = { GAME_ASSETS_HALO "/ce", "maps_ce", GAME_ASSETS_HALO "/maps/ce", "maps/ce",
+		"custom_maps" };
 	size_t index, place;
 	int first_entry = launcher.map_entry_count;
 
@@ -832,7 +874,7 @@ static void family_scan(struct family *family, int list)
 	family->exists = 0;
 	family->good = family->broken = family->unsupported = family->stray = family->missing = 0;
 	family->missing_names[0] = '\0';
-	family->ui_version = 0;
+	family->ui_family = CONTENT_MAP_FAMILY_UNKNOWN;
 	if (list)
 		launcher.map_entry_count = 0;
 	root_path(family->folder, folder, sizeof(folder));
@@ -844,6 +886,7 @@ static void family_scan(struct family *family, int list)
 	{
 		char path[PATH_SIZE + 256];
 		long version;
+		int map_family;
 
 		if (!ends_with(name, ".map"))
 			continue;
@@ -853,10 +896,11 @@ static void family_scan(struct family *family, int list)
 		copies HaloMD and Halo PC keep beside their maps are not used) */
 		if (family_needs_resources(family) && resource_map(name))
 			continue;
-		version = map_version(path);
+		version = map_version(path, &map_family);
 		if (family->kind == _family_xbox && !SDL_strcasecmp(name, "ui.map"))
-			family->ui_version = version;
-		if (version == MAP_VERSION_XBOX && family_version_good(family, version) && !xbox_map_compressed(path))
+			family->ui_family = map_family;
+		if (map_family == CONTENT_MAP_FAMILY_XBOX && family_version_good(family, map_family) &&
+			!xbox_map_compressed(path))
 		{
 			/* (unpacked by a tool: the game can't load it) */
 			family->broken++;
@@ -867,21 +911,20 @@ static void family_scan(struct family *family, int list)
 					family->folder, name);
 			}
 		}
-		else if (family_version_good(family, version))
+		else if (family_version_good(family, map_family))
 		{
 			family->good++;
 			if (list)
 				map_entry_add(name, "Good", COLOR_GREEN);
 		}
-		else if (family->kind == _family_xbox &&
-			(version == MAP_VERSION_HALO_PC || version == MAP_VERSION_CUSTOM_EDITION))
+		else if (family->kind == _family_xbox && content_map_family_is_halo_pc(map_family))
 		{
 			/* (Halo PC's maps, which play from their own folders) */
 			family->stray++;
 			if (list)
 				map_entry_add(name, "Halo PC map", COLOR_AMBER);
 		}
-		else if (version == MAP_VERSION_MCC)
+		else if (map_family == CONTENT_MAP_FAMILY_MCC)
 		{
 			family->unsupported++;
 			if (list)
@@ -895,17 +938,17 @@ static void family_scan(struct family *family, int list)
 		{
 			/* (why, as far as the header says: shown on the row, and in the
 			log with the version found) */
-			char state[32];
+			char state[48];
 
 			family->broken++;
 			if (version == 0)
 				snprintf(state, sizeof(state), "Not a Halo map");
-			else if (version == MAP_VERSION_XBOX)
-				snprintf(state, sizeof(state), "Xbox map: goes in maps");
-			else if (version == MAP_VERSION_CUSTOM_EDITION)
-				snprintf(state, sizeof(state), "CE map: goes in maps_ce");
-			else if (version == MAP_VERSION_HALO_PC)
-				snprintf(state, sizeof(state), "Halo PC map: goes in maps_pc");
+			else if (map_family == CONTENT_MAP_FAMILY_XBOX)
+				snprintf(state, sizeof(state), "Xbox map: goes in " GAME_ASSETS_SHOWN_XBOX);
+			else if (map_family == CONTENT_MAP_FAMILY_CUSTOM_EDITION)
+				snprintf(state, sizeof(state), "CE map: goes in " GAME_ASSETS_SHOWN_CE);
+			else if (map_family == CONTENT_MAP_FAMILY_HALO_PC)
+				snprintf(state, sizeof(state), "Halo PC map: goes in " GAME_ASSETS_SHOWN_PC);
 			else
 				snprintf(state, sizeof(state), "Unknown format (v%ld)", version);
 			if (list)
@@ -972,18 +1015,19 @@ static int opensauce_mod_folder(const char *path)
 
 static void scan(void)
 {
-	void *directory;
-	char name[256];
-	int index;
+	char names[128][64];
+	int index, count, entry;
 
 	launcher.family_count = 0;
 	family_add(_family_xbox, "maps", "XBOX MAPS", "XBX");
 	family_add(_family_custom_edition, "maps_ce", "CUSTOM EDITION", "HCE");
 	family_add(_family_halo_pc, "maps_pc", "HALO PC", "GBX");
 	family_add(_family_halomd, "maps_md", "HALOMD", "HMD");
-	directory = posix_directory_open(launcher.root);
-	while (directory && posix_directory_next(directory, name, sizeof(name)))
+	/* (by the names the game's paths give them: maps_cex for assets_halo/cex) */
+	count = root_folder_names(names, 128);
+	for (entry = 0; entry < count; entry++)
 	{
+		const char *name = names[entry];
 		char path[PATH_SIZE + 256];
 		const char *id = name + 5;
 		const struct xbox_mod_pack *pack;
@@ -1003,7 +1047,7 @@ static void scan(void)
 		files these checks don't count; Make the folders makes them) */
 		if (!SDL_strcasecmp(id, "mcc") || !SDL_strcasecmp(id, "spv3") || !SDL_strcasecmp(id, "os"))
 			continue;
-		snprintf(path, sizeof(path), "%s/%s", launcher.root, name);
+		root_path(name, path, sizeof(path));
 		if (!is_directory(path))
 			continue;
 		/* (nor an OpenSauce mod's, its menus a ui.yelo: a mode in Play) */
@@ -1031,8 +1075,6 @@ static void scan(void)
 			family_add(_family_pack, name, title, tag);
 		}
 	}
-	if (directory)
-		posix_directory_close(directory);
 	for (index = 0; index < launcher.family_count; index++)
 		family_scan(&launcher.families[index], 0);
 	/* (Custom Edition's folder says so too when only HaloMD's or Halo PC's
@@ -1046,7 +1088,7 @@ static void scan(void)
 
 static int xbox_maps_ready(void)
 {
-	return launcher.family_count && launcher.families[0].ui_version == MAP_VERSION_XBOX;
+	return launcher.family_count && launcher.families[0].ui_family == CONTENT_MAP_FAMILY_XBOX;
 }
 
 /* a family's state, in words, and its color */
@@ -1055,14 +1097,14 @@ static void family_state(const struct family *family, char *text, size_t size, u
 	*color = COLOR_GREEN;
 	if (family->kind == _family_xbox)
 	{
-		if (family->ui_version == MAP_VERSION_XBOX)
+		if (family->ui_family == CONTENT_MAP_FAMILY_XBOX)
 			snprintf(text, size, "Ready");
-		else if (family->ui_version == MAP_VERSION_HALO_PC || family->ui_version == MAP_VERSION_CUSTOM_EDITION)
+		else if (content_map_family_is_halo_pc(family->ui_family))
 		{
 			snprintf(text, size, "Halo PC maps, not Xbox");
 			*color = COLOR_AMBER;
 		}
-		else if (family->ui_version == MAP_VERSION_MCC)
+		else if (family->ui_family == CONTENT_MAP_FAMILY_MCC)
 		{
 			snprintf(text, size, "Halo MCC maps, not Xbox");
 			*color = COLOR_AMBER;
@@ -1173,15 +1215,16 @@ static struct mode *mode_add(const char *id, const char *name, const char *tag, 
 
 static void modes_find(void)
 {
-	void *directory;
-	char name[256], on_disk[256];
+	char names[128][64], on_disk[256];
 	size_t index;
+	int count, entry;
 
 	launcher.mode_count = launcher.installed_modes = 0;
 	mode_add("vanilla", "Vanilla Halo", "XBX", "maps", 1);
-	directory = posix_directory_open(launcher.root);
-	while (directory && posix_directory_next(directory, name, sizeof(name)))
+	count = root_folder_names(names, 128);
+	for (entry = 0; entry < count; entry++)
 	{
+		const char *name = names[entry];
 		char path[PATH_SIZE + 256], id[16];
 		const char *suffix = name + 5;
 		const struct xbox_mod_pack *pack;
@@ -1199,15 +1242,20 @@ static void modes_find(void)
 		if (!SDL_strcasecmp(suffix, "ark"))
 			continue;
 #endif
-		snprintf(path, sizeof(path), "%s/%s", launcher.root, name);
-		/* (SPV3, early: its menus are its ui.yelo, a Custom Edition map read
+		/* (nor maps_mcc, Halo MCC's maps: its ui.map is MCC's, and MCC's
+		levels show in the menus as they are. A launcher.mode (or an older
+		launcher.default_mode) of mcc from before plays Vanilla: mode_default) */
+		if (!SDL_strcasecmp(suffix, "mcc"))
+			continue;
+		root_path(name, path, sizeof(path));
+		/* (SPV3: its menus are its ui.yelo, a Custom Edition map read
 		with OpenSauce's larger tag window, port/linux/game/spv3_mode.c; only
 		with the player's own install here, never a download) */
 		if (!SDL_strcasecmp(suffix, "spv3"))
 		{
 #if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
 			if (posix_find_entry_case_insensitive(path, "ui.yelo", on_disk, sizeof(on_disk)))
-				mode_add("spv3", "SPV3 (early)", "SPV3", name, 1);
+				mode_add("spv3", "SPV3", "SPV3", name, 1);
 #else
 			/* (only the 64-bit desktop builds map the larger tag window its
 			maps need: port/linux/src/xbox_heap.c) */
@@ -1262,8 +1310,6 @@ static void modes_find(void)
 			mode_add(id, suffix, tag, name, 1);
 		}
 	}
-	if (directory)
-		posix_directory_close(directory);
 #ifdef HALO_ARK
 	/* (Project Ark, early: port/linux/game/ark_mode.c. No ui.map: the menus
 	stay the game's own. Listed only with the player's own files here, in
@@ -1302,11 +1348,12 @@ static int mode_find(const char *id)
 	return -1;
 }
 
-/* the mode the game starts in without asking: launcher.default_mode, else
-the pack whose menus game.pack_menus asks for, else vanilla */
+/* the mode the game starts in without asking: the one launcher.mode names
+(config_launcher_mode_named), else the pack whose menus game.pack_menus
+asks for, else vanilla */
 static int mode_default(void)
 {
-	int index = config_chosen("launcher.default_mode") ? mode_find(config_string("launcher.default_mode")) : -1;
+	int index = mode_find(config_launcher_mode_named());
 
 	if (index < 0 || !launcher.modes[index].installed)
 		index = mode_find(config_string("game.pack_menus"));
@@ -1318,7 +1365,7 @@ static int mode_default(void)
 /* whether the player chose to be asked each time (or hasn't chosen yet) */
 static int mode_asks(void)
 {
-	return strcmp(config_string("launcher.mode_choice"), "default") != 0;
+	return config_launcher_mode_asks();
 }
 
 /* how to come back to this screen once a mode skips it (a pack's menus,
@@ -1337,19 +1384,17 @@ static void mode_apply(int index, int picked)
 	if (index < 0 || index >= launcher.mode_count || !launcher.modes[index].installed)
 		return;
 	/* (nor one HALO_PACK_MENUS gives for this run) */
-	if (!picked && (!config_chosen("launcher.default_mode") || getenv("HALO_PACK_MENUS")))
+	if (!picked && (!*config_launcher_mode_named() || getenv("HALO_PACK_MENUS")))
 		return;
 	config_set("game.pack_menus", index ? launcher.modes[index].id : "");
 	platform_log("launcher: playing %s", index ? launcher.modes[index].id : "vanilla");
 }
 
+/* the mode started in from now on, without asking: launcher.mode (the
+older two commented out, config_launcher_mode_choose) */
 static void mode_make_default(int index)
 {
-	config_write("launcher.mode_choice", "default");
-	config_write("launcher.default_mode", launcher.modes[index].id);
-	/* (chosen for this run too: config_write leaves config_chosen as the
-	file said at the start, and mode_default goes by it) */
-	config_set("launcher.default_mode", launcher.modes[index].id);
+	config_launcher_mode_choose(launcher.modes[index].id);
 }
 
 /* ---------- the rows of each screen */
@@ -1367,17 +1412,6 @@ static struct row *row_add(int action, const char *label)
 	row->tag_color = COLOR_TAG_BLUE;
 	snprintf(row->label, sizeof(row->label), "%s", label);
 	return row;
-}
-
-static const char *downloads_word(void)
-{
-	const char *setting = config_string("network.map_downloads");
-
-	if (!strcmp(setting, "always"))
-		return "ALWAYS";
-	if (!strcmp(setting, "never"))
-		return "NEVER";
-	return "ASK FIRST";
 }
 
 /* the newest crash report waiting in the logs folder: its time, 0 for none */
@@ -1408,75 +1442,50 @@ static time_t last_crash(void)
 
 /* ---------- Settings' rows */
 
-/* whether ALL lists a section: debug's only when one of its keys is set,
-the console's never on the desktop */
-static int section_listed(const char *section)
-{
-	const char *name;
-	int index;
-
-	if (!strcmp(section, "console"))
-		return 0;
-	if (strcmp(section, "debug"))
-		return 1;
-	for (index = 0; (name = config_setting_name(index)) != NULL; index++)
-	{
-		if (!strncmp(name, "debug.", 6) && config_chosen(name))
-			return 1;
-	}
-	return 0;
-}
-
-/* ALL: each section with its count, or one section's keys */
+/* ALL: each section of config.toml that has a setting no other tab shows,
+in the file's order, with their count; or one section's settings
+(settings_rows.h's settings_all_*: the settings table's, each with its
+label, values and help) */
 static void all_rows(void)
 {
-	char sections[24][32];
-	int counts[24], section_count = 0, index, section;
-	const char *name;
+	const char *section, *name;
+	int section_index, index;
 	struct row *row;
 
-	for (index = 0; (name = config_setting_name(index)) != NULL; index++)
+	for (section_index = 0; (section = config_section_name(section_index)) != NULL; section_index++)
 	{
-		const char *dot = strchr(name, '.');
-		char section_name[32];
+		size_t length = strlen(section);
+		int count = 0;
 
-		if (!name[0] || !dot || (size_t)(dot - name) >= sizeof(section_name))
+		if (launcher.screen == _screen_setting_keys && strcmp(section, launcher.setting_section))
 			continue;
-		snprintf(section_name, sizeof(section_name), "%.*s", (int)(dot - name), name);
-		if (launcher.screen == _screen_setting_keys)
+		for (index = 0; (name = config_setting_name(index)) != NULL; index++)
 		{
-			if (strcmp(section_name, launcher.setting_section))
+			const char *help;
+
+			if (strncmp(name, section, length) || name[length] != '.' || !settings_all_listed(name))
 				continue;
-			row = row_add(_action_setting_key, dot + 1);
+			count++;
+			if (launcher.screen != _screen_setting_keys)
+				continue;
+			row = row_add(_action_setting_key, settings_all_label(name));
 			snprintf(row->key, sizeof(row->key), "%s", name);
-			settings_key_value(name, row->value, sizeof(row->value));
-			row->cycles = config_setting_kind(name) != CONFIG_KIND_STRING || config_setting_word(name, 0) != NULL;
-			continue;
+			settings_all_value(name, row->value, sizeof(row->value));
+			help = settings_all_help(name);
+			if (help)
+				snprintf(row->help, sizeof(row->help), "%s", help);
+			row->cycles = 1;
 		}
-		for (section = 0; section < section_count && strcmp(sections[section], section_name); section++)
-			;
-		if (section == section_count && section_count < 24)
+		if (launcher.screen != _screen_setting_keys && count)
 		{
-			snprintf(sections[section_count], sizeof(sections[0]), "%s", section_name);
-			counts[section_count++] = 0;
+			char label[32];
+
+			settings_all_section_name(section, label, sizeof(label));
+			row = row_add(_action_settings_section, label);
+			snprintf(row->key, sizeof(row->key), "%s", section);
+			snprintf(row->value, sizeof(row->value), "%d", count);
+			row->value_color = COLOR_GREY;
 		}
-		if (section < section_count)
-			counts[section]++;
-	}
-	for (section = 0; section < section_count; section++)
-	{
-		if (!section_listed(sections[section]))
-			continue;
-		row = row_add(_action_settings_section, sections[section]);
-		upper(row->label);
-		for (index = 0; row->label[index]; index++)
-		{
-			if (row->label[index] == '_')
-				row->label[index] = ' ';
-		}
-		snprintf(row->key, sizeof(row->key), "%s", sections[section]);
-		snprintf(row->value, sizeof(row->value), "%d", counts[section]);
-		row->value_color = COLOR_GREY;
 	}
 }
 
@@ -1605,6 +1614,9 @@ static void settings_rows_build(void)
 		break;
 	case _tab_game:
 		page_rows(SETTINGS_PAGE_GAME, -1);
+		break;
+	case _tab_mods:
+		page_rows(SETTINGS_PAGE_MODS, -1);
 		break;
 	case _tab_guide:
 		page_rows(SETTINGS_PAGE_GUIDE, -1);
@@ -1811,12 +1823,14 @@ static void build_rows(void)
 			/* (the resource maps every Halo PC family reads are Custom
 			Edition's, in maps_ce, whichever family's page this is) */
 			if (family_needs_resources(family) && family->kind != _family_custom_edition)
-				snprintf(row->help, sizeof(row->help), "Missing in maps_ce: %s (Custom Edition's)", family->missing_names);
+				snprintf(row->help, sizeof(row->help), "Missing in " GAME_ASSETS_SHOWN_CE ": %s",
+					family->missing_names);
 			else
 				snprintf(row->help, sizeof(row->help), "Missing: %s", family->missing_names);
 		}
 		else if (family->stray)
-			snprintf(row->help, sizeof(row->help), "CE maps go in maps_ce, Halo PC maps in maps_pc, HaloMD in maps_md.");
+			snprintf(row->help, sizeof(row->help), "CE maps go in " GAME_ASSETS_SHOWN_CE ", Halo PC maps in "
+				GAME_ASSETS_SHOWN_PC ", HaloMD in " GAME_ASSETS_SHOWN_MD ".");
 		switch (family->kind)
 		{
 		case _family_xbox:
@@ -1824,9 +1838,6 @@ static void build_rows(void)
 			break;
 		case _family_custom_edition:
 			row_add(_action_add_halo_pc, "ADD THE CE INSTALLER");
-			row = row_add(_action_downloads, "DOWNLOADS");
-			row->cycles = 1;
-			snprintf(row->value, sizeof(row->value), "%s", downloads_word());
 			break;
 		case _family_halo_pc:
 			row_add(_action_add_halo_pc, "ADD FROM MY CD IMAGE");
@@ -2254,8 +2265,7 @@ static void draw_panel(float x0, float y0, float x1, float y1)
 		{
 			char section[40];
 
-			snprintf(section, sizeof(section), "%s", launcher.setting_section);
-			upper(section);
+			settings_all_section_name(launcher.setting_section, section, sizeof(section));
 			ui_style_text(UI_TEXT_HEADING, x + 1.0f, y + 1.0f, UI_ALIGN_LEFT, section);
 			y += 18.0f;
 		}
@@ -2685,8 +2695,8 @@ static void make_folders(void)
 	{
 		{ "maps", "Put the Xbox maps here: the files in the maps folder of your Halo disc, with ui.map.\n" },
 		{ "maps_ce", "Put Custom Edition maps here, with Custom Edition's bitmaps.map, sounds.map and loc.map.\n" },
-		{ "maps_pc", "Put the maps from your Halo PC disc here. They also need Custom Edition's bitmaps.map, sounds.map and loc.map in maps_ce.\n" },
-		{ "maps_md", "Put HaloMD maps here. They also need Custom Edition's bitmaps.map, sounds.map and loc.map in maps_ce.\n" },
+		{ "maps_pc", "Put the maps from your Halo PC disc here. They also need Custom Edition's bitmaps.map, sounds.map and loc.map in " GAME_ASSETS_SHOWN_CE ".\n" },
+		{ "maps_md", "Put HaloMD maps here. They also need Custom Edition's bitmaps.map, sounds.map and loc.map in " GAME_ASSETS_SHOWN_CE ".\n" },
 	};
 	size_t index;
 
@@ -2752,7 +2762,7 @@ static void choose(int purpose)
 	static const SDL_DialogFileFilter spv3_filters[] =
 	{
 		{ "SPV3's release", "zip" },
-		{ "SPV3's manifest (in its data folder)", "bin" },
+		{ "SPV3's manifest", "bin" },
 		{ "All files", "*" },
 	};
 
@@ -2760,7 +2770,7 @@ static void choose(int purpose)
 	never show, and the screen would wait for it) */
 	if (updater_gamescope())
 	{
-		set_status(COLOR_AMBER, "Do this in Desktop Mode. Game Mode can't show the file picker.");
+		set_status(COLOR_AMBER, "Do this in Desktop Mode.");
 		return;
 	}
 	launcher.chooser_generation++;
@@ -2791,12 +2801,27 @@ static void choose(int purpose)
 	}
 }
 
+/* a path's last part taken off (the folder above it), if it has one before
+it */
+static void path_up(char *path)
+{
+	char *slash = strrchr(path, '/');
+	char *backslash = strrchr(path, '\\');
+
+	if (backslash && (!slash || backslash > slash))
+		slash = backslash;
+	if (slash && slash != path)
+		*slash = '\0';
+}
+
 /* "I already have a maps folder": the folder picked, or the one above it
-when the player picked the maps folder itself */
+when the player picked the maps folder itself (assets_halo/maps, or maps as
+before 0.9.3), or assets_halo */
 static void folder_picked(const char *picked)
 {
-	char root[PATH_SIZE], maps[PATH_SIZE + 8], on_disk[256], ui[PATH_SIZE + 300];
-	long version;
+	char root[PATH_SIZE], maps[PATH_SIZE + 80], on_disk[256], ui[PATH_SIZE + 300];
+	int map_family;
+	size_t length;
 
 	snprintf(root, sizeof(root), "%s", picked);
 	while (strlen(root) > 1 && (root[strlen(root) - 1] == '/' || root[strlen(root) - 1] == '\\'))
@@ -2804,32 +2829,32 @@ static void folder_picked(const char *picked)
 	if (posix_find_entry_case_insensitive(root, "ui.map", on_disk, sizeof(on_disk)) &&
 		!posix_find_entry_case_insensitive(root, "maps", on_disk, sizeof(on_disk)))
 	{
-		char *slash = strrchr(root, '/');
-		char *backslash = strrchr(root, '\\');
-
-		if (backslash && (!slash || backslash > slash))
-			slash = backslash;
-		if (slash && slash != root)
-			*slash = '\0';
+		path_up(root);
 	}
-	if (!posix_find_entry_case_insensitive(root, "maps", on_disk, sizeof(on_disk)))
+	length = strlen(root);
+	if (length > strlen(GAME_ASSETS_HALO) && (root[length - strlen(GAME_ASSETS_HALO) - 1] == '/' ||
+		root[length - strlen(GAME_ASSETS_HALO) - 1] == '\\') &&
+		!SDL_strcasecmp(root + length - strlen(GAME_ASSETS_HALO), GAME_ASSETS_HALO))
+	{
+		path_up(root);
+	}
+	if (!platform_assets_folder(root, "maps", maps, sizeof(maps)))
 	{
 		message("NO MAPS THERE", COLOR_WHITE, "That folder has no maps folder. Pick the folder that holds maps.");
 		return;
 	}
-	snprintf(maps, sizeof(maps), "%s/%s", root, on_disk);
 	if (!posix_find_entry_case_insensitive(maps, "ui.map", on_disk, sizeof(on_disk)))
 	{
 		message("NO MAPS THERE", COLOR_WHITE, "That maps folder has no ui.map. Pick the one with your Xbox maps.");
 		return;
 	}
 	snprintf(ui, sizeof(ui), "%s/%s", maps, on_disk);
-	version = map_version(ui);
-	if (version != MAP_VERSION_XBOX)
+	map_version(ui, &map_family);
+	if (map_family != CONTENT_MAP_FAMILY_XBOX)
 	{
-		message("NOT THE XBOX MAPS", COLOR_WHITE, version == MAP_VERSION_HALO_PC ||
-			version == MAP_VERSION_CUSTOM_EDITION ? "Those are Halo PC maps. Chupathingy needs the Xbox maps." :
-			version == MAP_VERSION_MCC ? MCC_FILES_PICKED :
+		message("NOT THE XBOX MAPS", COLOR_WHITE, content_map_family_is_halo_pc(map_family) ?
+			"Those are Halo PC maps. Chupathingy needs the Xbox maps." :
+			map_family == CONTENT_MAP_FAMILY_MCC ? MCC_FILES_PICKED :
 			"That ui.map isn't one we can read. Pick the folder with your Xbox maps.");
 		return;
 	}
@@ -2927,9 +2952,9 @@ static void import_finished(int succeeded, const char *error)
 	if (!launcher.import_done)
 		set_status(COLOR_GREEN, "You had these maps already.");
 	else if (launcher.import_kind == PLATFORM_IMPORT_HALO_PC_DISC)
-		set_status(COLOR_GREEN, "The Halo PC maps are in maps_pc.");
+		set_status(COLOR_GREEN, "The Halo PC maps are in " GAME_ASSETS_SHOWN_PC ".");
 	else
-		set_status(COLOR_GREEN, "The Custom Edition maps are in maps_ce.");
+		set_status(COLOR_GREEN, "The Custom Edition maps are in " GAME_ASSETS_SHOWN_CE ".");
 	if (launcher.screen == _screen_welcome && !xbox_maps_ready())
 	{
 		size_t length = strlen(launcher.status);
@@ -2971,14 +2996,17 @@ static void send_logs(int with_settings)
 static void upload_finished(int state)
 {
 	char error[256];
+	int stale;
 
 	log_send_poll(launcher.sent_code, (int)sizeof(launcher.sent_code), error, (int)sizeof(error));
+	stale = log_send_stale();
 	log_send_forget();
 	if (state == LOG_SEND_SENT)
 	{
 		launcher.dialog = _dialog_sent;
 		snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "SENT");
-		snprintf(launcher.dialog_text, sizeof(launcher.dialog_text), "Paste this code in Discord with your report.");
+		snprintf(launcher.dialog_text, sizeof(launcher.dialog_text), "Paste this code in Discord with your report.%s",
+			stale ? " " LOG_SEND_STALE_TEXT : "");
 		return;
 	}
 	message("THAT DIDN'T SEND", COLOR_WHITE, error);
@@ -3017,16 +3045,29 @@ static int executable_path(char *path, size_t size)
 }
 
 /* this screen starts the game again for a setting that needs it (#1665):
-a bgfx Vulkan start it closes that way isn't taken for one that didn't get
-going. Only these restarts clear it: Quit, Welcome's QUIT (B, Escape) and
-the window closed leave the note, since a Vulkan window that never shows a
-picture is left those ways too, and its next start must still go to OpenGL
-(#1046) */
+a bgfx start it closes that way isn't taken for one that didn't get going.
+Quit, Welcome's QUIT (B, Escape) and the window closed clear it only when
+the player used this screen (closing_from_setup), since a window that never
+shows a picture is left those ways too, and its next start must still go
+without that backend (#1046) */
 static void closing_on_purpose(void)
 {
 #ifdef HALO_BGFX
 	if (xgpu_bgfx)
 		xgpu_bgfx_start_note_clear();
+#endif
+}
+
+/* this screen closes the game (Quit, Welcome's QUIT, the window closed): a
+bgfx start the player could see and move through is not one that didn't
+get going, so its note goes once the screen drew steadily (game issue
+#2323: a tester who sent their logs and quit here was moved off Vulkan at
+the next start). One the player never used still leaves it (#1046) */
+static void closing_from_setup(void)
+{
+#ifdef HALO_BGFX
+	if (xgpu_bgfx)
+		xgpu_bgfx_setup_closing(launcher.used);
 #endif
 }
 
@@ -3146,10 +3187,13 @@ static void act(const struct row *row)
 	case _action_play_mode:
 		if (!launcher.modes[row->argument].installed)
 		{
+			char shown[GAME_ASSETS_NAME_LENGTH * 2 + 2];
+
 			launcher.section = _section_maps;
 			enter_screen(_screen_maps);
 			set_status(COLOR_AMBER, "Put the %s maps in %s, with its ui.map, then check again.",
-				launcher.modes[row->argument].title, launcher.modes[row->argument].folder);
+				launcher.modes[row->argument].title,
+				game_assets_shown(launcher.modes[row->argument].folder, shown, sizeof(shown)));
 			break;
 		}
 		launcher.mode = row->argument;
@@ -3197,8 +3241,6 @@ static void act(const struct row *row)
 		set_status(color, "Checked: %s.", text);
 		break;
 	}
-	case _action_downloads:
-		break;
 	case _action_send_logs:
 		launcher.dialog = _dialog_send_ask;
 		launcher.dialog_selected = 1;
@@ -3281,8 +3323,6 @@ static void act(const struct row *row)
 /* a row's value changed with left (-1) or right (+1) */
 static void cycle(const struct row *row, int step)
 {
-	static const char *const words[] = { "ask", "always", "never" };
-	const char *setting;
 	int index;
 
 	if (row->action == _action_start_mode)
@@ -3303,7 +3343,7 @@ static void cycle(const struct row *row, int step)
 		}
 		index = ((current + step) % count + count) % count;
 		if (choices[index] < 0)
-			config_write("launcher.mode_choice", "ask");
+			config_launcher_mode_choose("ask");
 		else
 		{
 			mode_make_default(choices[index]);
@@ -3319,28 +3359,21 @@ static void cycle(const struct row *row, int step)
 		settings_row_change(row->setting, step);
 		if (settings_row_restart(row->setting))
 			launcher.restart_needed = 1;
-		if (!strcmp(settings_row_key(row->setting), "display.particle_limit"))
+		/* (display.preset: port_config.c's config_presets_apply) */
+		if (!strcmp(settings_row_key(row->setting), "display.preset"))
 		{
 			char now[72];
 
 			settings_row_value(row->setting, now, sizeof(now));
-			if (!strcmp(now, "POTATO"))
+			if (!strcmp(now, "PERFORMANCE"))
 				set_status(COLOR_WHITE, "Lower shadows, particles and lights, no anti-aliasing, drawn at 640x480.");
+			else if (!strcmp(now, "XBOX"))
+				set_status(COLOR_WHITE, "The original Xbox's shadows, lighting, HUD and scoreboard.");
 		}
 		return;
 	}
 	if (row->action == _action_setting_key)
-	{
-		settings_key_change(row->key, step);
-		return;
-	}
-	if (row->action != _action_downloads)
-		return;
-	setting = config_string("network.map_downloads");
-	for (index = 0; index < 3 && strcmp(setting, words[index]); index++)
-		;
-	index = ((index % 3) + step + 3) % 3;
-	config_write("network.map_downloads", words[index]);
+		settings_all_change(row->key, step);
 }
 
 static void back(void)
@@ -3349,6 +3382,7 @@ static void back(void)
 	{
 	case _screen_welcome:
 		platform_log("launcher: quit from Welcome");
+		closing_from_setup();
 		exit(EXIT_SUCCESS);
 	case _screen_map_list:
 		launcher.screen = _screen_family;
@@ -3463,7 +3497,7 @@ static void dialog_input(int button)
 		launcher.dialog = _dialog_none;
 		if (action == _action_ask_each_time)
 		{
-			config_write("launcher.mode_choice", "ask");
+			config_launcher_mode_choose("ask");
 			platform_log("launcher: the player picks a mode each time");
 		}
 		else if (action == _action_always_play)
@@ -3481,12 +3515,53 @@ static void dialog_input(int button)
 	}
 }
 
+static void input_taken(int button);
+
+/* what the screen shows, before an input: used_check compares it after */
+struct used_state
+{
+	int screen, section, in_panel, selected, dialog;
+	unsigned long changes;
+};
+
+static void used_state_read(struct used_state *state)
+{
+	/* (padding included: used_check compares the whole struct) */
+	memset(state, 0, sizeof(*state));
+	state->screen = launcher.screen;
+	state->section = launcher.section;
+	state->in_panel = launcher.in_panel;
+	state->selected = launcher.selected;
+	state->dialog = launcher.dialog;
+	state->changes = config_changes();
+}
+
+static void used_check(const struct used_state *before)
+{
+	struct used_state after;
+
+	used_state_read(&after);
+	if (memcmp(before, &after, sizeof(after)) != 0)
+		launcher.used = 1;
+}
+
 static void input(int button)
 {
-	const struct row *row;
+	struct used_state before;
 
 	if (button == _button_none)
 		return;
+	used_state_read(&before);
+	input_taken(button);
+	/* (B, Escape and a right click only go back: what a player facing a
+	window with no picture presses to get out, #1046) */
+	if (button != _button_b)
+		used_check(&before);
+}
+
+static void input_taken(int button)
+{
+	const struct row *row;
 	if (launcher.dialog)
 	{
 		dialog_input(button);
@@ -3515,6 +3590,7 @@ static void input(int button)
 				if (button == _button_a)
 				{
 					platform_log("launcher: quit");
+					closing_from_setup();
 					exit(EXIT_SUCCESS);
 				}
 				break;
@@ -3655,7 +3731,7 @@ static void input(int button)
 				launcher.restart_needed = 1;
 		}
 		else if (row && row->action == _action_setting_key)
-			config_reset(row->key);
+			settings_all_reset(row->key);
 		else if (row && row->action == _action_open_path && row->argument == _port_folder_data)
 			choose(_action_pick_folder);
 		break;
@@ -3803,6 +3879,7 @@ static void events(void)
 		{
 		case SDL_EVENT_QUIT:
 		case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+			closing_from_setup();
 			platform_exit_window_closed();
 			break;
 		case SDL_EVENT_KEY_DOWN:
@@ -3863,7 +3940,13 @@ static void events(void)
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
 			platform_input_scheme_used(NULL);
 			if (event.button.button == SDL_BUTTON_LEFT)
+			{
+				struct used_state before;
+
+				used_state_read(&before);
 				point_at(event.button.x, event.button.y, 1);
+				used_check(&before);
+			}
 			else if (event.button.button == SDL_BUTTON_RIGHT)
 				input(_button_b);
 			break;
@@ -4361,7 +4444,7 @@ void launcher_at_start(void)
 		show_at_start and "ask each time" play the default there, as before
 		0.9.1: launcher_opens_by_itself) */
 		int always = !strcmp(config_string("launcher.show_at_start"), "always");
-		int asked = launcher.installed_modes > 1 && !config_chosen("launcher.mode_choice");
+		int asked = launcher.installed_modes > 1 && !config_launcher_mode_answered();
 		int asks = launcher.installed_modes > 1 && mode_asks();
 
 		if ((always || asked || asks) && !launcher_opens_by_itself())
@@ -4391,7 +4474,7 @@ void launcher_at_start(void)
 		else if (asks)
 		{
 			open = 1;
-			because = "launcher.mode_choice asks each time";
+			because = "launcher.mode asks each time";
 		}
 	}
 	if (!open)
@@ -4410,10 +4493,9 @@ void launcher_at_start(void)
 		launcher.section = _section_maps;
 		enter_screen(_screen_maps);
 		scan();
-		if (launcher.families[0].ui_version == MAP_VERSION_HALO_PC ||
-			launcher.families[0].ui_version == MAP_VERSION_CUSTOM_EDITION)
+		if (content_map_family_is_halo_pc(launcher.families[0].ui_family))
 			set_status(COLOR_AMBER, "Your maps folder has Halo PC maps. Chupathingy needs the Xbox maps there.");
-		else if (launcher.families[0].ui_version == MAP_VERSION_MCC || launcher.families[0].unsupported)
+		else if (launcher.families[0].ui_family == CONTENT_MAP_FAMILY_MCC || launcher.families[0].unsupported)
 			set_status(COLOR_AMBER, MCC_FILES_STATUS);
 		else
 			set_status(COLOR_AMBER, "Add your Xbox maps to play.");

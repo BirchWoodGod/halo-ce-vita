@@ -196,6 +196,8 @@ byte game_engine_running(void) { return 1; }
 int game_time_get(void) { return fuzz_time; }
 byte network_connection_last_read_was_unreliable(void) { return fuzz_unreliable; }
 byte network_game_distributed_client(void) { return fuzz_connection == 1; }
+/* (no Chimera script: the host's console text is shown) */
+byte lua_scripting_rcon_message(const char *text) { (void)text; return 1; }
 int local_player_get_player_index(short local_player_index)
 {
 	return local_player_index == 0 ? distributed_messages_fuzz_local_player : NONE;

@@ -6,8 +6,7 @@ discord_activity.c): the SET_ACTIVITY command p2p_discord.c sends, built
 from what the game is doing (port/linux/game/discord_game.c) and the
 player's settings (discord.presence, discord.show_server_name,
 discord.show_join), and what Discord's events tell. Its pictures
-are the game list site's, by URL. No SDL or game dependency, so its tests
-build anywhere (port/linux/tests/discord_activity_test.c).
+are the game list site's, by URL. No SDL or game dependency.
 */
 
 #ifndef DISCORD_ACTIVITY_H

@@ -5,8 +5,7 @@ The bridge between Delta chat (docs/delta/peer.md, Chat) and OpenCE's in-game
 text chat: OpenCE's three distributed messages (their wire format as their
 CC0 version of 2026-10-18 has it), the text's conversion each way, and the
 host's checks of a line an OpenCE machine says. Plain C with no platform
-dependency and no allocation, as delta_chat.c, so the tests
-(port/linux/tests/delta_test.c) build it as it is; the game's side is
+dependency and no allocation, as delta_chat.c; the game's side is
 port/linux/game/chat.c.
 
 OpenCE's chat goes over the game's distributed messages: a client's line to

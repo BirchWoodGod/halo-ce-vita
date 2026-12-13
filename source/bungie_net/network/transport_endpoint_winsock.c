@@ -1144,6 +1144,23 @@ void set_endpoint_exclusive(
 	SET_FLAG(ep->flags, _transport_endpoint_exclusive_bit, TRUE);
 }
 
+word get_endpoint_local_port(
+	struct transport_endpoint *ep)
+{
+	struct sockaddr_in socket_address;
+	int address_length = sizeof(socket_address);
+	word network_port;
+
+	if (!ep || ep->socket == INVALID_SOCKET ||
+		getsockname(ep->socket, (struct sockaddr *)&socket_address, &address_length) != 0 ||
+		socket_address.sin_family != 2)
+	{
+		return 0;
+	}
+	network_port = socket_address.sin_port;
+	return !NETWORK_ORDER_SWAPPED ? network_port : (word)((network_port << 8) | (network_port >> 8));
+}
+
 short bind_endpoint(
 	struct transport_endpoint *ep,
 	struct transport_address *address)

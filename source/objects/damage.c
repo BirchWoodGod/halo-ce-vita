@@ -114,6 +114,9 @@ symbols in this file:
 #include "game/game_globals.h"
 #include "game/game_statistics_internal.h"
 #include "game/players.h"
+#if HALO_MPBOTS
+#include "mpbots.h" /* port: port/linux/game/mpbots.c */
+#endif
 #include "hs/object_lists.h"
 #include "input/input.h"
 #include "interface/hud_unit.h"
@@ -147,6 +150,8 @@ symbols in this file:
 #include "game/game_modes.h" /* port: SWAT's headshots (docs/modes.md) */
 #include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
 #include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
+#include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -602,7 +607,10 @@ void object_deplete_body(
 				unit = (struct unit_datum *)object_get(unit_index);
 				if (unit->object.type == _object_type_biped &&
 					(unit->unit.player_index == NONE || !cheat.deathless_player) &&
-					unit->unit.parent_seat_index != NONE)
+					unit->unit.parent_seat_index != NONE &&
+					/* port: unless its seat says it lives on, OpenSauce's
+					(only on an OpenSauce map: port/linux/game/opensauce_units.c) */
+					!opensauce_units_rider_survives(unit_index))
 				{
 					unit_kill(unit_index);
 				}
@@ -837,6 +845,27 @@ void object_set_melee_attack_inhibited(
 	return;
 }
 
+/* port: a shield's stun time in ticks, as the Xbox works it out: the
+product in the x87's wider precision, cut to a 64-bit integer by its _ftol
+(fistp qword), of which the short keeps the low 16 bits. A cast straight to
+short is undefined past 32767 ticks and differs by CPU: x86-64 gives 0, so a
+shield whose stun time is "never" (SPV3's Brute bosses, 1e10 seconds)
+recharged in full on the next tick and the Brute could not be hurt; arm64
+gave -1. Smaller values now agree with the Xbox too: the old float product
+could round a fraction of a second to one tick more (0.7 s gave 21, the Xbox
+20). Every stock map's stun times are whole seconds, which give the same
+ticks either way */
+static short damage_shield_stun_ticks(
+	real seconds)
+{
+	double ticks = (double)seconds * TICKS_PER_SECOND;
+
+	if (!(ticks > -9.2e18 && ticks < 9.2e18))
+		return 0;
+
+	return (short)(long long)ticks;
+}
+
 static void object_damage_shield(
 	long object_index,
 	struct damage_resistance const *damage_resistance,
@@ -1028,7 +1057,7 @@ static void object_damage_shield(
 		object->object.shield_vitality == 0.f)
 	{
 		object->object.shield_stun_ticks =
-			(short)(damage_resistance->shield_stun_time * TICKS_PER_SECOND);
+			damage_shield_stun_ticks(damage_resistance->shield_stun_time);
 	}
 
 	*shield_damage_reference = shield_damage;
@@ -1637,12 +1666,32 @@ void object_cause_damage(
 		total_damage *= game_engine_get_damage_multiplier(
 			get_player_index_from_object_or_parents(damage->owner_object_index),
 			get_player_index_from_object_or_parents(object_index));
+#if HALO_MPBOTS
+		/* port: the multiplayer bots (port/linux/game/mpbots.c): a bot's damage
+		to an enemy player and a player's to an enemy bot scaled by the bots'
+		skill, as Halo CE's difficulty scales an enemy's damage to the player
+		and its vitality (Normal: x1) */
+		mpbots_damage_dealt(
+			damage->owner_player_index != NONE ? damage->owner_player_index :
+				get_player_index_from_object_or_parents(damage->owner_object_index),
+			get_player_index_from_object_or_parents(object_index),
+			&total_damage);
+#endif
 	}
 	else if (damage->owner_team_index != NONE &&
 		game_team_is_enemy(damage->owner_team_index, _game_team_player))
 	{
 		total_damage *= game_difficulty_get_value(_game_difficulty_value_enemy_damage);
 		damage_was_modified = TRUE;
+	}
+
+	/* port: the dedicated server's Lua scripts' EVENT_DAMAGE_APPLICATION
+	(port/linux/game/lua_sapp.c), on a player's unit: the damage changed, or
+	none done; nothing in any other build */
+	if (!lua_sapp_damage(object_index, damage->definition_index, damage->owner_player_index,
+		damage->owner_object_index, &total_damage, NULL, FALSE))
+	{
+		return;
 	}
 
 	damaged_object_count = 0;

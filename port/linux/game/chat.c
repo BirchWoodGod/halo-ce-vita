@@ -63,6 +63,7 @@ keeps fewer lines. HALO_CONSOLE_NO_CHAT leaves all of it out.
 #include "cseries.h"
 #include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
+#include "cutscene/cinematics.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/players.h"
@@ -89,6 +90,7 @@ keeps fewer lines. HALO_CONSOLE_NO_CHAT leaves all of it out.
 #include "../src/delta_moderation.h"
 
 #include "chat.h"
+#include "lua_sapp.h"
 #ifdef HALO_GAME_BROWSER
 #include "../src/ui_overlay.h"
 #include "lobby_screen.h"
@@ -795,6 +797,10 @@ static int host_line(int machine_index, int scope, char const *text, int length)
 
 	if (player == NONE)
 		return _delta_chat_refused_off;
+	/* the dedicated server's Lua scripts' EVENT_CHAT, and their commands (a
+	line beginning with a slash or a backslash, which nobody hears): lua_sapp.c */
+	if (!lua_sapp_chat(player, scope, text, length))
+		return _delta_chat_refused_none;
 	if (chat.host_filtering)
 		blocked = delta_chat_filter_check(&chat.host_filter, text, length, NULL, 0) > 0;
 	reason = delta_chat_host_decide(chat.host_mode, scope, teams, FALSE, blocked);
@@ -1505,7 +1511,7 @@ static boolean command(char const *text, int length, int role)
 	}
 #endif
 	(void)role;
-	note("Only the host can mute players; the chat log (H) mutes one for you");
+	note("Only the host can mute players. Mute one for yourself in the chat log.");
 	return TRUE;
 }
 
@@ -2375,6 +2381,17 @@ void chat_draw(short local_player_index)
 	area.y0 = (short)(window.y0 - render.camera.viewport_bounds.y0);
 	area.y1 = (short)(window.y1 - render.camera.viewport_bounds.y0);
 	bottom = (short)(area.y1 - CHAT_ABOVE_BOTTOM);
+	/* (network co-op draws them through cinematics, hud_draw_screen: kept
+	above the letterbox's bottom bar, an eighth of the view at its fullest,
+	which is drawn over the HUD) */
+	if (cinematic_in_progress() && cinematic_globals && cinematic_globals->letterbox_amount > 0.f)
+	{
+		real viewport_height = (real)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+		short above_bar = (short)(viewport_height - cinematic_globals->letterbox_amount * 0.125f * viewport_height - 1.f);
+
+		if (bottom > above_bar)
+			bottom = above_bar;
+	}
 	/* (drawn CHAT_SCALE times the size about the lines' lower left: laid
 	out over the area as it is before the scale) */
 	anchor_x = (real)area.x0;

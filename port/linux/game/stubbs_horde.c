@@ -333,7 +333,8 @@ static long horde_zombie_variant_of_unit(
 	return zombie;
 }
 
-boolean stubbs_horde_unit_is_zombie(
+/* whether a unit is one of Stubbs's zombies (risen here) */
+static boolean stubbs_horde_unit_is_zombie(
 	long unit_index)
 {
 	long index;

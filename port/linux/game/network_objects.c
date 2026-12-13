@@ -58,6 +58,7 @@ same datum index (identifier and all), so that any message can name one:
 #include "units/units.h"
 #include "units/bipeds.h"
 #include "mcc_seats.h"
+#include "opensauce_units.h"
 #include "units/biped_definitions.h"
 #include "units/vehicle_definitions.h"
 #include "units/vehicle_datum.h"
@@ -968,6 +969,24 @@ static boolean distributed_object_follows_host(
 	return (network_coop_active() && cinematic_in_progress()) || distributed_vehicle_unsteered(object_index);
 }
 
+/* port: a netcode write of an object's place (a correction, a blend, a
+co-op transform) moves its own nodes only (object_set_position); its
+children's (a held weapon, the units seated in a vehicle, what is attached)
+waited for their next update, and a frame drawn before it showed them left
+behind, then jumping after. They are worked out again now, the whole chain */
+static void network_objects_children_follow(
+	long object_index)
+{
+	long child_index;
+
+	for (child_index = object_get(object_index)->object.first_child_object_index;
+		child_index != NONE;
+		child_index = object_get(child_index)->object.next_object_index)
+	{
+		object_compute_node_matrices_recursive(child_index);
+	}
+}
+
 /* (the transform checked) */
 static void distributed_object_move(
 	long object_index,
@@ -986,6 +1005,7 @@ static void distributed_object_move(
 	offset.k = object->object.position.z - position->z;
 	distributed_body_unfix_pose(object_index);
 	object_set_position(object_index, position, forward, up);
+	network_objects_children_follow(object_index);
 	if (velocity)
 		object->object.translational_velocity = *velocity;
 	if (angular_velocity)
@@ -996,7 +1016,8 @@ static void distributed_object_move(
 		SET_FLAG(object->object.flags, _object_at_rest_bit, TRUE);
 }
 
-void network_objects_correct(
+/* moves the object where the host has it, drawn gliding from where it was */
+static void network_objects_correct(
 	long object_index,
 	real_point3d const *position,
 	real_vector3d const *forward,
@@ -1057,6 +1078,7 @@ boolean network_objects_reconcile(
 		offset.k = object->object.position.z - blended.z;
 		distributed_body_unfix_pose(object_index);
 		object_set_position(object_index, &blended, &valid_forward, &valid_up);
+		network_objects_children_follow(object_index);
 		if (!distributed_object_follows_host(object_index))
 			render_interpolation_correct_object(object_index, &offset);
 	}
@@ -3162,6 +3184,24 @@ static void distributed_client_release_item(
 	}
 }
 
+/* an object a deleted unit let go of (a weapon it dropped, a rider it put
+out), put where the unit was: in a structure BSP this machine has not loaded
+(the host's unit was in another, a co-op client a BSP switch behind), it is
+in no cluster of this one, but still active, and the next update of it read
+the map it isn't in (a biped's physics asserts on its cluster). It waits,
+inactive, for the host's next word on it to put it right */
+static void distributed_client_rest_off_map(
+	long object_index)
+{
+	struct object_datum *object = object_try_and_get(object_index);
+
+	if (object && TEST_FLAG(object_header_get(object_index)->flags, _object_header_active_bit) &&
+		object->object.parent_object_index == NONE && object->object.location.cluster_index == NONE)
+	{
+		object_deactivate(object_index);
+	}
+}
+
 /* deletes an object (the host's, on its word, or one the host has not
 told of), undoing what refers to it first */
 static void distributed_client_delete(
@@ -3190,10 +3230,12 @@ static void distributed_client_delete(
 		with its unit) */
 		for (weapon_slot = 0; weapon_slot < MAXIMUM_WEAPONS_PER_UNIT; weapon_slot++)
 		{
-			if (unit->unit.weapon_object_indices[weapon_slot] != NONE &&
-				network_objects_client_has(unit->unit.weapon_object_indices[weapon_slot]))
+			long weapon_index = unit->unit.weapon_object_indices[weapon_slot];
+
+			if (weapon_index != NONE && network_objects_client_has(weapon_index))
 			{
 				unit_network_drop_weapon(object_index, weapon_slot);
+				distributed_client_rest_off_map(weapon_index);
 			}
 		}
 		child_index = unit->object.first_child_object_index;
@@ -3206,6 +3248,7 @@ static void distributed_client_delete(
 				unit_get(child_index)->unit.parent_seat_index != NONE)
 			{
 				unit_exit_seat_end(child_index);
+				distributed_client_rest_off_map(child_index);
 			}
 			child_index = next_index;
 		}
@@ -4297,6 +4340,10 @@ void network_objects_set_seat(
 		if (!vehicle)
 		{
 			vehicle = mcc_seat_parent(vehicle_index);
+			/* (and on an OpenSauce map a biped's seats, OpenSauce's:
+			opensauce_units.c) */
+			if (!vehicle)
+				vehicle = opensauce_units_seat_parent(vehicle_index);
 			if (vehicle && (TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ||
 				!unit_has_animation_to_enter_seat(unit_index, vehicle_index, seat_index)))
 				return;
@@ -4636,6 +4683,91 @@ void network_objects_new_game(
 		}
 	}
 }
+
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+/* ---------- a Custom Edition server's objects (ce_objects.c) */
+
+/* A Custom Edition server numbers its objects on the wire, not by our
+datum indices: its objects are made here in the client's own half, and kept
+as the host's (objects_client_has) so the game itself deletes none of them;
+the map's own of the kinds the server has go (network_objects_foreign_tick) */
+
+long network_objects_foreign_new(
+	struct object_placement_data *placement)
+{
+	long object_index;
+	long absolute_index;
+
+	objects_client_creating_index = NONE;
+	objects_client_creating = TRUE;
+	object_index = object_new(placement);
+	objects_client_creating = FALSE;
+	if (object_index == NONE)
+	{
+		objects_statistics.create_failures++;
+		return NONE;
+	}
+	objects_statistics.creates++;
+	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+	if (absolute_index >= 0 && absolute_index < MAXIMUM_TRACKED_OBJECTS)
+		objects_client_has[absolute_index] = object_index;
+	/* (a unit's grenades are the server's, which its messages bring) */
+	if (TEST_FLAG(_object_mask_unit, object_get(object_index)->object.type))
+		csmemset(unit_get(object_index)->unit.grenade_counts, 0, sizeof(unit_get(object_index)->unit.grenade_counts));
+	return object_index;
+}
+
+void network_objects_foreign_delete(
+	long object_index)
+{
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+
+	if (!object_try_and_get(object_index))
+		return;
+	objects_statistics.deletes++;
+	distributed_client_delete(object_index);
+	if (absolute_index >= 0 && absolute_index < MAXIMUM_TRACKED_OBJECTS && objects_client_has[absolute_index] == object_index)
+		objects_client_has[absolute_index] = NONE;
+}
+
+/* the unit's weapon slot holds weapon_index (NONE: none), as the server
+says: the one there dropped, the new one out of the world into its hand */
+void network_objects_foreign_set_weapon(
+	long unit_index,
+	short weapon_slot,
+	long weapon_index)
+{
+	struct unit_datum *unit = (struct unit_datum *)object_try_and_get_and_verify_type(unit_index, _object_mask_unit);
+
+	if (!unit || weapon_slot < 0 || weapon_slot >= MAXIMUM_WEAPONS_PER_UNIT ||
+		unit->unit.weapon_object_indices[weapon_slot] == weapon_index)
+	{
+		return;
+	}
+	if (weapon_index != NONE &&
+		(!network_objects_client_has(weapon_index) || !object_try_and_get_and_verify_type(weapon_index, _object_mask_weapon)))
+	{
+		return;
+	}
+	if (unit->unit.weapon_object_indices[weapon_slot] != NONE)
+		unit_network_drop_weapon(unit_index, weapon_slot);
+	if (weapon_index != NONE)
+	{
+		distributed_client_release_item(weapon_index, FALSE);
+		unit_network_add_weapon(unit_index, weapon_index, weapon_slot);
+	}
+}
+
+/* each tick: the objects of the server's kinds the server didn't make (the
+map's own, and any this machine made) go */
+void network_objects_foreign_tick(
+	void)
+{
+	if (objects_client_new_object_count >= MAXIMUM_CLIENT_NEW_OBJECTS)
+		objects_client_check_all = TRUE;
+	distributed_client_remove_own_objects();
+}
+#endif
 
 /* (effects.c's) */
 extern struct data_array *effect_data;

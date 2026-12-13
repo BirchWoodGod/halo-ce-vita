@@ -81,6 +81,18 @@ def channel() -> str:
     return "custom"
 
 
+# a bgfx tester build's version: <VERSION>-bgfx.<n>, made by hand from the
+# bgfx-testing branch for the bgfx testers (0.9.3-bgfx.1). It is a custom
+# build (no update channel), and it draws with bgfx by default and logs the
+# renderer's numbers (HALO_BGFX_TESTER: port/linux/src/port_config.c)
+BGFX_TESTER_VERSION = re.compile(r"^\d{1,9}\.\d{1,9}\.\d{1,9}[a-z]{0,15}-bgfx\.\d{1,9}$")
+
+
+def bgfx_tester() -> bool:
+    """whether this build is a bgfx tester build (never a release's)"""
+    return not release_build() and BGFX_TESTER_VERSION.match(version()) is not None
+
+
 def _git(*arguments: str) -> str:
     try:
         return subprocess.run(["git", "-C", str(ROOT), *arguments], capture_output=True, text=True,
@@ -126,10 +138,20 @@ def update_repository() -> str:
     return repository
 
 
+def _version_sources() -> Tuple[str, ...]:
+    try:
+        from .modules import manifest
+    except ImportError:  # (run as a script, or imported as a top-level module)
+        from modules import manifest  # type: ignore
+    return manifest().names("version")
+
+
 # the sources given the version's defines (identity_defines): the
 # self-updater, the build's identity for the logs, and the settings
-# (update.channel's default is the build's update channel)
-VERSION_SOURCES = ("updater.c", "build_identity.c", "port_config.c")
+# (update.channel's default is the build's update channel). Their file
+# names, from the module manifest's version tag (tools/modules.txt), for
+# the builds that test a name (the console ports')
+VERSION_SOURCES = _version_sources()
 
 
 def identity_defines() -> str:

@@ -121,6 +121,73 @@ int macos_metal_library_prepare(void *device, const char *source)
 	return macos_metal_library_compile(device, source, NULL, 0);
 }
 
+/* debug.gpu_capture (d3d8_bgfx.inl's draw list): the device's GPU work, from
+now to macos_metal_capture_stop, captured into a .gputrace document at path,
+which Xcode opens. Metal does it only with MTL_CAPTURE_ENABLED=1 set before
+its device was made. 1 if it started, else 0 with why */
+int macos_metal_capture_start(void *device, const char *path, char *why, unsigned long size)
+{
+	typedef void *(*object_message)(void *, SEL);
+	typedef void *(*string_message)(void *, SEL, const char *);
+	typedef void (*object_set_message)(void *, SEL, void *);
+	typedef void *(*object_argument_message)(void *, SEL, void *);
+	typedef void (*integer_set_message)(void *, SEL, long);
+	typedef signed char (*start_message)(void *, SEL, void *, void **);
+	Class manager_class = objc_getClass("MTLCaptureManager"), descriptor_class = objc_getClass("MTLCaptureDescriptor");
+	Class string_class = objc_getClass("NSString"), url_class = objc_getClass("NSURL");
+	void *pool, *manager, *descriptor, *string, *url, *error = NULL;
+	signed char started = 0;
+
+	if (!device || !path || !manager_class || !descriptor_class || !string_class || !url_class)
+	{
+		snprintf(why, size, "no Metal capture here");
+		return 0;
+	}
+	pool = objc_autoreleasePoolPush();
+	manager = ((object_message)objc_msgSend)((void *)manager_class, sel_registerName("sharedCaptureManager"));
+	descriptor = ((object_message)objc_msgSend)(((object_message)objc_msgSend)((void *)descriptor_class,
+		sel_registerName("alloc")), sel_registerName("init"));
+	string = ((string_message)objc_msgSend)(((object_message)objc_msgSend)((void *)string_class,
+		sel_registerName("alloc")), sel_registerName("initWithUTF8String:"), path);
+	url = string ? ((object_argument_message)objc_msgSend)((void *)url_class, sel_registerName("fileURLWithPath:"),
+		string) : NULL;
+	if (manager && descriptor && url)
+	{
+		((object_set_message)objc_msgSend)(descriptor, sel_registerName("setCaptureObject:"), device);
+		/* (MTLCaptureDestinationGPUTraceDocument) */
+		((integer_set_message)objc_msgSend)(descriptor, sel_registerName("setDestination:"), 2);
+		((object_set_message)objc_msgSend)(descriptor, sel_registerName("setOutputURL:"), url);
+		started = ((start_message)objc_msgSend)(manager, sel_registerName("startCaptureWithDescriptor:error:"),
+			descriptor, &error);
+	}
+	if (!started)
+	{
+		void *description = error ? ((object_message)objc_msgSend)(error, sel_registerName("localizedDescription")) :
+			NULL;
+		const char *text = description ? (const char *)((object_message)objc_msgSend)(description,
+			sel_registerName("UTF8String")) : NULL;
+
+		snprintf(why, size, "%s", text ? text : "Metal did not start it");
+	}
+	if (descriptor)
+		((object_message)objc_msgSend)(descriptor, sel_registerName("release"));
+	if (string)
+		((object_message)objc_msgSend)(string, sel_registerName("release"));
+	objc_autoreleasePoolPop(pool);
+	return started != 0;
+}
+
+void macos_metal_capture_stop(void)
+{
+	typedef void *(*object_message)(void *, SEL);
+	Class manager_class = objc_getClass("MTLCaptureManager");
+	void *manager = manager_class ? ((object_message)objc_msgSend)((void *)manager_class,
+		sel_registerName("sharedCaptureManager")) : NULL;
+
+	if (manager)
+		((object_message)objc_msgSend)(manager, sel_registerName("stopCapture"));
+}
+
 /* (Metal.framework's) */
 void *MTLCreateSystemDefaultDevice(void);
 

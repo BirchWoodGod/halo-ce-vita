@@ -145,11 +145,16 @@ static void log_mappings(void)
 
 /* ---------- storage */
 
+/* whether root holds the Xbox maps: assets_halo/maps/ui.map, or maps/ui.map
+as before 0.9.3 (the game moves it: port/linux/game/game_assets.h) */
 static int directory_has_maps(const char *root)
 {
 	char path[600];
 	struct stat information;
 
+	snprintf(path, sizeof(path), "%s/assets_halo/maps/ui.map", root);
+	if (stat(path, &information) == 0)
+		return 1;
 	snprintf(path, sizeof(path), "%s/maps/ui.map", root);
 	return stat(path, &information) == 0;
 }
@@ -195,15 +200,13 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 	pthread_attr_t attributes;
 	pthread_t thread;
 
-	(void)argc;
-	(void)argv;
 	log_to_logcat();
 	__android_log_print(ANDROID_LOG_INFO, HOST_LOG_TAG, "Halo for Android starting (native 64-bit, %ld-byte pages)",
 		sysconf(_SC_PAGESIZE));
 	if (platform_xbox_address_space_error[0])
 	{
 		log_mappings();
-		fatal("The game cannot start: Android gave it no room for its 4 GB address space (%s).\n\n"
+		fatal("The game can't start. Android gave it no room for its 4 GB address space (%s).\n\n"
 			"Please report it, with your device's model and Android version.",
 			platform_xbox_address_space_error);
 	}
@@ -220,12 +223,31 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 	nftw(save_root, share_entry, 16, FTW_PHYS);
 	if (!directory_has_maps(data_root))
 	{
-		fatal("The Halo game data was not found.\n\nCopy the game data of an Xbox disc of Halo, "
-			"the folder that contains maps, into\n%s\nor import it from the launcher screen.", data_root);
+		fatal("The Halo game data was not found.\n\nCopy the maps folder of an Xbox disc of Halo "
+			"into\n%s/assets_halo\nor import it from the launcher screen.", data_root);
 	}
 	setenv("HOME", save_root, 1);
 	setenv("HALO_DATA_ROOT", data_root, 1);
 	setenv("HALO_SAVE_ROOT", save_root, 1);
+	{
+		/* the way to play the launcher activity asked for (HaloActivity's
+		--mode <id>), for this run: "spv3", or "vanilla" for the game's own
+		menus, as the setup screen sets game.pack_menus on a computer
+		(launcher.c) */
+		int index;
+
+		for (index = 1; index + 1 < argc; index++)
+		{
+			if (!strcmp(argv[index], "--mode"))
+			{
+				const char *mode = argv[index + 1];
+
+				setenv("HALO_PACK_MENUS", strcmp(mode, "vanilla") ? mode : "", 1);
+				__android_log_print(ANDROID_LOG_INFO, HOST_LOG_TAG, "mode %s (the launcher's pick)", mode);
+				break;
+			}
+		}
+	}
 	{
 		/* the game renders 480 lines at the display's aspect ratio
 		(landscape) unless display.screen_width says otherwise (d3d8_gl.c) */

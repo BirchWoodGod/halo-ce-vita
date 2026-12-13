@@ -14,8 +14,8 @@ VRR is active: gamescope's word (the Steam Deck's Game Mode on a VRR
 display) or a Linux display's DRM output with VRR enabled. Elsewhere
 (Windows, the Mac) auto says nothing, and stays off.
 
-The rules have no SDL or game types, so the build machine tests them
-(port/linux/tests/vrr_test.c). Based on work by goatbutt and the OpenH1
+The rules have no SDL or game types, so the build machine builds them
+alone. Based on work by goatbutt and the OpenH1
 team.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors

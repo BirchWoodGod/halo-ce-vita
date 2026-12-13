@@ -1,0 +1,63 @@
+# Your maps
+
+Chupathingy plays the game from your own copy of Halo: Combat Evolved for the original Xbox. It never includes or downloads those files. You bring them, and they stay on your device.
+
+The easy way is the setup screen: it copies the maps from your disc image for you ([The first start](getting-started.md#the-first-start)). This page is for when you want to see where things are, or add other kinds of maps.
+
+## Where the folder is
+
+Everything goes in one folder, called `assets_halo`, inside the game's data folder:
+
+| Device | The data folder |
+| --- | --- |
+| Windows | the folder with `chupathingy.exe` |
+| Mac | `~/Library/Application Support/ChupathingyCE` |
+| Linux and Steam Deck (the AppImage) | `~/.local/share/chupathingyce` |
+| Linux (the zip) and FreeBSD | the folder with the `chupathingy` program |
+| Android | `Android/data/dev.horrible.chupathingyce/files` on the phone's storage |
+
+On a computer, the setup screen opens it for you: **MAPS**, pick a kind of map, then **OPEN FOLDER**. The **PATHS** tab under **SETTINGS** shows every folder the game uses.
+
+## What goes where
+
+| Folder | What goes in it |
+| --- | --- |
+| `assets_halo/maps` | the `maps` folder from your Xbox disc, with `ui.map` |
+| `assets_halo/ce` | Custom Edition maps, with Custom Edition's `bitmaps.map`, `sounds.map` and `loc.map` |
+| `assets_halo/pc` | the maps from your Halo PC disc, with its `bitmaps.map` and `sounds.map` |
+| `assets_halo/md` | HaloMD maps |
+| `assets_halo/cex` | the Halo CE+ Xbox map pack |
+| `assets_halo/mcc` | MCC custom maps you copy in yourself |
+| `assets_halo/spv3` | SPV3 |
+| `assets_halo/os` | OpenSauce maps |
+
+The `maps` folder must hold the Xbox maps. Halo PC and Custom Edition maps go in their own folders. If they end up in `maps`, the game opens the setup screen and says what's wrong.
+
+**MAKE THE FOLDERS** on the setup screen's MAPS page makes the empty folders for you.
+
+Older versions (before 0.9.3) used `maps`, `maps_ce`, `maps_pc` and `maps_md` side by side. The first start of 0.9.3 moves them into `assets_halo` for you. Maps you copy into the old folders are still found.
+
+## Check your maps
+
+On the setup screen, **MAPS** shows each kind of map and whether it's ready. Pick one, then **CHECK MY MAPS**. If something is missing, it names the file.
+
+## Halo PC and Custom Edition
+
+The setup screen can copy these too:
+
+- **CUSTOM EDITION**, then **ADD THE CE INSTALLER**: pick your Custom Edition installer.
+- **HALO PC**, then **ADD FROM MY CD IMAGE**: pick an image of your Halo PC disc.
+
+Or copy the `.map` files from your own install into `assets_halo/ce` or `assets_halo/pc`.
+
+Most Custom Edition maps don't need to be copied at all. When you join a game on one you don't have, the game offers to download it. See [Mods and custom maps](mods-and-custom-maps.md).
+
+## On Android
+
+The disc image is copied when you first start the app. To add Halo PC or Custom Edition maps, hold the app's icon and choose **Import maps**, or open the touch controls' **Options** and choose **Import maps**. Pick `.map` files or a `.zip` of them. The app puts each map in the right folder.
+
+## On a console
+
+Each console page says where the maps go: [Original Xbox](https://github.com/ChupathingyCE/warthog-xbox#readme), [Xbox 360](https://github.com/ChupathingyCE/warthog-360#readme), [Wii U](https://github.com/ChupathingyCE/warthog-wiiu#readme), [Switch](https://github.com/ChupathingyCE/warthog-switch#readme). The consoles keep the older folder names (`maps`, `maps_ce` and so on).
+
+The full details, with every folder and how the game reads them, are in [maps.md](../maps.md).

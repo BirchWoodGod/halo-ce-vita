@@ -10,8 +10,7 @@ The format is Chimera's, by Snowy Mouse and its contributors (GPL-3.0,
 github.com/SnowyMouse/chimera: compressor/main.cpp and
 src/chimera/map_loading/compression.cpp). This reader is written from it.
 
-No file, network or game dependency (zstd only): the tests build it by
-itself (tools/test_compressed_maps.py). The desktop builds alone have it
+No file, network or game dependency (zstd only). The desktop builds alone have it
 (HALO_COMPRESSED_MAPS); the consoles play no Halo PC maps.
 
 Plain types only: the game's units (64-bit builds rewrite their long) and

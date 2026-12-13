@@ -2804,7 +2804,8 @@ symbols in this file:
 #include "networking/network_game_globals.h"
 #ifdef HALO_CUSTOM_EDITION
 #include "game/game_engine.h"
-#include "halo_map_families.h" /* port: map_is_downloaded */
+#include "halo_map_families.h"
+#include "map_kind.h" /* port: whether the map was downloaded */
 #endif
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h"
@@ -3403,7 +3404,7 @@ struct hs_function_table_storage
 {
 #ifdef HALO_CUSTOM_EDITION
 	/* port: and Halo PC's functions the Xbox's have none of (below) */
-	struct hs_function_definition const *functions[418 + 3 + 24 + 93 + HS_MODS_FUNCTIONS];
+	struct hs_function_definition const *functions[418 + 3 + 24 + 93 + 4 + HS_MODS_FUNCTIONS];
 #else
 	struct hs_function_definition const *functions[418];
 #endif
@@ -13682,6 +13683,143 @@ static struct hs_function_definition_with_1_parameter const sv_banlist_file_defi
 	},
 };
 
+/* port: H1A's (MCC's Halo: CE Anniversary) functions an MCC map's scripts
+may call that neither the Xbox's engine nor Halo PC has, as its hs_doc has
+them (c20's hs_doc_standalone.txt), on any map. Its other bitwise functions
+and script_finished are MCC's (mcc_campaign.c) */
+static long hs_bitwise_xor(
+	long value,
+	long other)
+{
+	return (long)((unsigned long)value ^ (unsigned long)other);
+}
+
+static void hs_bitwise_xor_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	long *arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+	if (arguments)
+		hs_return(thread_index, hs_bitwise_xor(arguments[0], arguments[1]));
+	return;
+}
+
+/* (the value with the flags set, or cleared) */
+static void hs_bitwise_flags_toggle_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_evaluation_argument const *arguments =
+		(union hs_evaluation_argument const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		unsigned long value = (unsigned long)arguments[0].long_value;
+		unsigned long flags = (unsigned long)arguments[1].long_value;
+
+		hs_return(thread_index, (long)(arguments[2].boolean_value ? value | flags : value & ~flags));
+	}
+	return;
+}
+
+/* (whether the map's continuous, dormant or startup script of the name has
+started: hs_script_started; false for a name that is none of its scripts) */
+static void hs_script_started_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_evaluation_argument const *arguments =
+		(union hs_evaluation_argument const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
+
+	if (arguments)
+	{
+		char const *name = (char const *)xbox_pointer(arguments[0].string_value);
+		short script_index = name ? hs_find_script_by_name(name) : NONE;
+
+		hs_return(thread_index, script_index != NONE && hs_script_started(script_index));
+	}
+	return;
+}
+
+/* (the gravity as a scale of Halo's own, physics.c's starting global_gravity,
+which physics_set_gravity scales on MCC's and OpenSauce's maps) */
+#define HS_STANDARD_GRAVITY 0.0035651792f
+extern real global_gravity;
+static void hs_physics_get_gravity_evaluate(
+	short function_index,
+	long thread_index,
+	boolean initialize)
+{
+	union hs_real_value result;
+
+	result.real_value = global_gravity / HS_STANDARD_GRAVITY;
+	hs_return(thread_index, result.long_value);
+	return;
+}
+
+static struct hs_function_definition_with_2_parameters const bitwise_xor_definition=
+{
+	{
+		_hs_type_long_integer,
+		0,
+		"bitwise_xor",
+		hs_macro_function_parse,
+		hs_bitwise_xor_evaluate,
+		"H1A's: <lhs> XOR <rhs>.",
+		NULL,
+		2,
+		{ _hs_type_long_integer },
+	},
+	{ _hs_type_long_integer },
+};
+
+static struct hs_function_definition_with_3_parameters const bitwise_flags_toggle_definition=
+{
+	{
+		_hs_type_long_integer,
+		0,
+		"bitwise_flags_toggle",
+		hs_macro_function_parse,
+		hs_bitwise_flags_toggle_evaluate,
+		"H1A's: <value> with <flags> on, or (false) off.",
+		NULL,
+		3,
+		{ _hs_type_long_integer },
+	},
+	{ _hs_type_long_integer, _hs_type_boolean },
+};
+
+static struct hs_function_definition_with_1_parameter const script_started_definition=
+{
+	{
+		_hs_type_boolean,
+		0,
+		"script_started",
+		hs_macro_function_parse,
+		hs_script_started_evaluate,
+		"H1A's: whether the continuous, dormant or startup script has started.",
+		NULL,
+		1,
+		{ _hs_type_string },
+	},
+};
+
+static struct hs_function_definition const physics_get_gravity_definition=
+{
+	_hs_type_real,
+	0,
+	"physics_get_gravity",
+	hs_macro_function_parse,
+	hs_physics_get_gravity_evaluate,
+	"H1A's: the gravity, as a scale of Halo's own.",
+	NULL,
+	0,
+};
+
 #ifdef HALO_MODS
 /* port: the mods' tags played over the map's on this machine (the mods
 folder: port/linux/game/mods.c), at the console */
@@ -13733,7 +13871,7 @@ static struct hs_function_definition const mods_list_definition=
 };
 #endif
 
-long const hs_function_table_count= 418 + 3 + 24 + 93 + HS_MODS_FUNCTIONS;
+long const hs_function_table_count= 418 + 3 + 24 + 93 + 4 + HS_MODS_FUNCTIONS;
 #else
 long const hs_function_table_count= 418;
 #endif
@@ -14306,6 +14444,10 @@ struct hs_function_table_storage hs_function_table=
 		&sv_tk_grace_definition.definition,
 		&sv_tk_cooldown_definition.definition,
 		&sv_banlist_file_definition.definition,
+		&bitwise_xor_definition.definition,
+		&bitwise_flags_toggle_definition.definition,
+		&script_started_definition.definition,
+		&physics_get_gravity_definition,
 #ifdef HALO_MODS
 		/* (the port's mods: mods.c) */
 		&mods_reload_definition,
@@ -14713,7 +14855,7 @@ clip distances (what the player sees of the world, kept into the maps
 played after it), and a file written (the debug camera's, a core save). The
 gameplay settings Halo PC lets a map set for its own games, rider_ejection
 and stun_enable, it may set: they are put back as they were when the map is
-unloaded (hs_downloaded_map_settings_restore) */
+unloaded (hs_map_settings_restore), as any map's are */
 static char const *const hs_functions_denied_to_downloaded_maps[]=
 {
 	"player0_look_invert_pitch",
@@ -14740,9 +14882,13 @@ static char const *const hs_globals_denied_to_downloaded_maps[]=
 static boolean hs_scenario_downloaded = FALSE;
 
 #ifdef HALO_CUSTOM_EDITION
-/* port: the gameplay settings a downloaded map may set, as they were before
-it was loaded: put back when it is unloaded, so the maps played after it play
-as they would have (hs_globals_denied_to_downloaded_maps) */
+/* port: the gameplay settings a map's scripts may set (rider_ejection,
+stun_enable), as they were before the map was loaded (the console's or the
+config's): put back when it is unloaded, so the maps played after it play as
+they would have. Any map's, not only a downloaded one's: Extinction's and
+Hugeass's scripts turn rider_ejection off, and a host kept it off for every
+map after them while its clients started each map with it on, so a flipped
+vehicle's riders were thrown out on the clients and kept in on the host */
 extern boolean rider_ejection;
 extern boolean stun_enable;
 static struct
@@ -14750,26 +14896,26 @@ static struct
 	boolean saved;
 	boolean rider_ejection;
 	boolean stun_enable;
-} hs_downloaded_map_settings;
+} hs_map_settings;
 
-static void hs_downloaded_map_settings_save(
+static void hs_map_settings_save(
 	void)
 {
-	hs_downloaded_map_settings.saved = TRUE;
-	hs_downloaded_map_settings.rider_ejection = rider_ejection;
-	hs_downloaded_map_settings.stun_enable = stun_enable;
+	hs_map_settings.saved = TRUE;
+	hs_map_settings.rider_ejection = rider_ejection;
+	hs_map_settings.stun_enable = stun_enable;
 
 	return;
 }
 
-static void hs_downloaded_map_settings_restore(
+static void hs_map_settings_restore(
 	void)
 {
-	if (!hs_downloaded_map_settings.saved)
+	if (!hs_map_settings.saved)
 		return;
-	hs_downloaded_map_settings.saved = FALSE;
-	rider_ejection = hs_downloaded_map_settings.rider_ejection;
-	stun_enable = hs_downloaded_map_settings.stun_enable;
+	hs_map_settings.saved = FALSE;
+	rider_ejection = hs_map_settings.rider_ejection;
+	stun_enable = hs_map_settings.stun_enable;
 
 	return;
 }
@@ -15149,13 +15295,12 @@ static void hs_scenario_functions_check(
 	csmemset(hs_scenario_skipped_nodes, 0, sizeof(hs_scenario_skipped_nodes));
 
 #ifdef HALO_CUSTOM_EDITION
-	/* (a downloaded map's are held to tighter rules: halo_map_families.h) */
-	hs_scenario_downloaded = map_is_downloaded(cache_file_loaded_map_name());
+	/* (a downloaded map's are held to tighter rules: halo_map_families.h;
+	whether it is one is its kind, map_kind.h) */
+	hs_scenario_downloaded = map_kind_is(MAP_KIND_DOWNLOADED);
 	if (hs_scenario_downloaded)
 	{
 		error(_error_silent, "%s is a downloaded map: its scripts may call and set less", cache_file_loaded_map_name());
-		hs_downloaded_map_settings_restore();
-		hs_downloaded_map_settings_save();
 	}
 #endif
 #ifdef HALO_MAP_LIST
@@ -15689,6 +15834,10 @@ void hs_initialize_for_new_map(
 	/* port: Halo PC's movement settings the last map's scripts set, put
 	back (input_abstraction.c) */
 	input_abstraction_script_movement_reset();
+	/* port: the settings a map's scripts may set, kept before its scripts
+	run, put back when it is unloaded (hs_dispose_from_old_map) */
+	hs_map_settings_restore();
+	hs_map_settings_save();
 #endif
 	scenario = global_scenario_index != NONE ? global_scenario_get() : NULL;
 	hs_allocate();
@@ -15720,7 +15869,7 @@ void hs_dispose_from_old_map(
 	csmemset(hs_scenario_disabled_globals, 0, sizeof(hs_scenario_disabled_globals));
 	csmemset(hs_scenario_skipped_nodes, 0, sizeof(hs_scenario_skipped_nodes));
 #ifdef HALO_CUSTOM_EDITION
-	hs_downloaded_map_settings_restore();
+	hs_map_settings_restore();
 #endif
 	hs_runtime_dispose_from_old_map();
 	object_lists_dispose_from_old_map();
@@ -15801,6 +15950,9 @@ short hs_find_global_by_name(
 {
 	short global_index;
 
+	/* port: nor a global it may not name (lua_scripting.h) */
+	if (lua_scripting_hs_function_refused(name))
+		return NONE;
 	for (global_index = 0; global_index<hs_external_global_count; global_index++)
 	{
 		if (_stricmp(name, hs_global_external_get(global_index)->name) == 0)
@@ -15921,6 +16073,10 @@ short hs_find_function_by_name(
 {
 	short function_index;
 
+	/* port: a function a Lua script's execute_script may not name
+	(lua_scripting.h) is none */
+	if (lua_scripting_hs_function_refused(name))
+		return NONE;
 	{
 		short mcc_index = mcc_script_find(name);
 		if (mcc_index != NONE)
@@ -15943,15 +16099,10 @@ short hs_find_function_by_name(
 		if (stubbs_index != NONE)
 			return (short)(hs_function_table_count + stubbs_index);
 	}
-#endif
-	for (function_index = 0; function_index<hs_function_table_count; function_index++)
-	{
-		if (_stricmp(hs_function_table.functions[function_index]->name, name) == 0)
-			return function_index;
-	}
-#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
-	/* (OpenSauce's after Halo's, on an OpenSauce map only: none shares a
-	name with one of Halo's) */
+	/* (OpenSauce's before Halo's, on an OpenSauce map only: a few share a
+	name with the H1A or Halo PC ones Halo's table has, and an OpenSauce
+	map's scripts mean OpenSauce's, as physics_get_gravity, whose H1A
+	answer is a scale and OpenSauce's the gravity itself) */
 	{
 		long opensauce_index = opensauce_script_function_find(name);
 
@@ -15959,6 +16110,11 @@ short hs_find_function_by_name(
 			return (short)(hs_function_table_count + stubbs_function_count() + opensauce_index);
 	}
 #endif
+	for (function_index = 0; function_index<hs_function_table_count; function_index++)
+	{
+		if (_stricmp(hs_function_table.functions[function_index]->name, name) == 0)
+			return function_index;
+	}
 
 	return NONE;
 }
@@ -17452,11 +17608,11 @@ HS_EVALUATE_VOID_LONG_BOOLEAN(ai_scripting_berserk_evaluate, ai_scripting_berser
 HS_EVALUATE_VOID_LONG_UNSIGNED_SHORT(ai_scripting_set_team_evaluate, ai_scripting_set_team)
 HS_EVALUATE_VOID_LONG_BOOLEAN(ai_scripting_allow_charge_evaluate, ai_scripting_allow_charge)
 HS_EVALUATE_VOID_LONG_BOOLEAN(ai_scripting_allow_dormant_evaluate, ai_scripting_allow_dormant)
-HS_EVALUATE_VOID_FROM_ARGUMENTS(director_script_camera_evaluate, struct hs_arguments_boolean, (director_script_camera(arguments->value)))
-HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_absolute_evaluate, struct hs_arguments_short_word, (scripted_camera_set_absolute(arguments->value0, arguments->value1)))
-HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_evaluate, struct hs_arguments_word_word_long, (scripted_camera_set(arguments->value0, arguments->value1, arguments->value2)))
-HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_animation_evaluate, struct hs_arguments_long_string, (scripted_camera_set_animation(arguments->value0, xbox_pointer(arguments->value1))))
-HS_EVALUATE_VOID_LONG(scripted_camera_set_first_person_evaluate, scripted_camera_set_first_person)
+HS_EVALUATE_VOID_FROM_ARGUMENTS(director_script_camera_evaluate, struct hs_arguments_boolean, (scripted_camera_control_from_script(arguments->value)))
+HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_absolute_evaluate, struct hs_arguments_short_word, (scripted_camera_set_absolute_from_script(arguments->value0, arguments->value1)))
+HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_evaluate, struct hs_arguments_word_word_long, (scripted_camera_set_from_script(arguments->value0, arguments->value1, arguments->value2)))
+HS_EVALUATE_VOID_FROM_ARGUMENTS(scripted_camera_set_animation_evaluate, struct hs_arguments_long_string, (scripted_camera_set_animation_from_script(arguments->value0, xbox_pointer(arguments->value1))))
+HS_EVALUATE_VOID_LONG(scripted_camera_set_first_person_evaluate, scripted_camera_set_first_person_from_script)
 HS_EVALUATE_VOID_LONG(scripted_camera_set_dead_evaluate, scripted_camera_set_dead)
 HS_EVALUATE_VOID_FROM_ARGUMENTS(game_time_set_speed_evaluate, struct hs_arguments_real, (game_time_set_speed(arguments->value)))
 HS_EVALUATE_VOID_STRING(game_set_game_variant_from_name_evaluate, game_set_game_variant_from_name)
@@ -18057,6 +18213,30 @@ static boolean hs_compile_and_evaluate_command(
 				name[length++] = *text++;
 			name[length] = 0;
 			capture_request_screenshot_named(name);
+			return TRUE;
+		}
+	}
+#endif
+#if defined(HALO_CAPTURE) && !defined(HALO_CONSOLE_NO_GPU_TRACE)
+	/* port: "draw_list" and "draw_list <name>": the next frame's draws
+	written out, a line each, with debug.gpu_draw_list on (d3d8_gl.c's draw
+	list; tools/draw_hash.py lists). It changes nothing of the game */
+	{
+		char const *text = hs_host_player_command(expression, "draw_list");
+
+		if (text)
+		{
+			const char *xgpu_draw_list_request(const char *name);
+			char name[64];
+			long length = 0;
+
+			while (*text == ' ' || *text == '\t' || *text == '"')
+				text++;
+			while (*text && *text != ' ' && *text != '\t' && *text != '"' && *text != ')' &&
+				length < (long)sizeof(name) - 1)
+				name[length++] = *text++;
+			name[length] = 0;
+			console_printf(FALSE, "%s", xgpu_draw_list_request(name));
 			return TRUE;
 		}
 	}

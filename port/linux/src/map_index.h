@@ -16,8 +16,8 @@ The index never says where a file is; the mirror list never says what a
 file is. A file is taken only when its SHA-256 is the index's, and never
 when its SHA-256 or map hash is on the blacklist, from any source.
 
-No file, network or game dependency (Monocypher's Ed25519 alone): the tests
-build it by itself (tools/test_map_repo.py). Plain types only.
+No file, network or game dependency (Monocypher's Ed25519 alone). Plain
+types only.
 */
 
 #ifndef MAP_INDEX_H
@@ -149,9 +149,6 @@ int map_index_check(const char *document, size_t size, const char *signature, si
 whose blacklist outlives it: map_repo.c) */
 int map_index_verify(const char *document, size_t size, const char *signature, size_t signature_length,
 	struct map_index_info *info, char *why, int why_size);
-/* the index alone read (its signature and expiry not checked: the tests'
-and map_index_check's) */
-int map_index_parse(const char *document, size_t size, struct map_index_info *info, char *why, int why_size);
 
 /* a map of kind in a checked index: the one named name (its name or one of
 its aliases, any case) whose version (or header checksum, an older host's)

@@ -151,6 +151,12 @@ builds the whole file read once and checked, then taken
 boolean game_state_read_persistent_storage_header(
 	void *header,
 	long header_size);
+/* port: the same, of the saved game in a profile's folder given
+(game_state_xbox.c) */
+boolean game_state_read_persistent_storage_header_in(
+	char const *directory,
+	void *header,
+	long header_size);
 #ifndef HALO_XBOX_CONSOLE
 /* the block a saved game, a revert or a core is read into, let go (a map
 that is not a campaign's, and the end) */

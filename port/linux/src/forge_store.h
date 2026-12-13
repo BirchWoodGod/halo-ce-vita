@@ -12,8 +12,7 @@ taken from it. A file is written whole or not at all: to a temporary file
 first, read back and checked, then renamed over the old one.
 
 No SDL or game dependency: the game gives the folder
-(platform_folder(_port_folder_forge)), and the tests
-(port/linux/tests/forge_files_test.c) their scratch folder's.
+(platform_folder(_port_folder_forge)).
 
 SPDX-FileCopyrightText: 2026 BirchWoodGod
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors

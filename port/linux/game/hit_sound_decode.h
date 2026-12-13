@@ -1,11 +1,11 @@
 /*
 HIT_SOUND_DECODE.H
 
-The hit tone's samples (hit_sound.c), whole in this header so that its test
-(port/linux/tests/hit_sound_test.c) builds it alone: Custom Edition's ting
+The hit tone's samples (hit_sound.c), whole in this header so that it builds alone: Custom Edition's ting
 found in its sounds.map (the resource sound\sfx\impulse\ting\ting: the
 sound, its pitch ranges and its permutations, laid out as ce_resources.c
-reads them, the samples at the file offset the first permutation gives), a
+reads them, the samples at the file offset the first permutation gives) or
+Halo PC retail's (the samples alone, as Halo PC's maps' tag says they are), a
 WAV file's 16-bit PCM (its start: a long file is read only as far as the
 tone needs), Xbox ADPCM decoded, and any of them made one channel at the
 mixer's rate. Everything read is anyone's file: every size and offset is
@@ -52,9 +52,9 @@ enum
 	HIT_SOUND_PERMUTATION_COMPRESSION_OFFSET = 0x28,
 	HIT_SOUND_PERMUTATION_SAMPLES_OFFSET = 0x40,
 
-	/* (dsound_sdl.c's Xbox ADPCM block: 36 bytes a channel, 64 samples) */
-	HIT_SOUND_ADPCM_BLOCK_BYTES = 36,
-	HIT_SOUND_ADPCM_BLOCK_SAMPLES = 64,
+	/* (content_audio.h's Xbox ADPCM block: 36 bytes a channel, 64 samples) */
+	HIT_SOUND_ADPCM_BLOCK_BYTES = CONTENT_XBOX_ADPCM_BLOCK_BYTES,
+	HIT_SOUND_ADPCM_BLOCK_SAMPLES = CONTENT_XBOX_ADPCM_BLOCK_SAMPLES,
 };
 
 /* where a sound's samples are, and how they are kept */
@@ -93,6 +93,47 @@ static inline int hit_sound_ting_path(const char *path)
 			return 0;
 	}
 	return !path[index];
+}
+
+/* whether a resource's path is the ting's samples in Halo PC retail's own
+sounds.map (maps_pc), which holds samples alone, named
+<path>__<range>__<permutation>: sound\sfx\impulse\ting\ting__0__0, any
+case */
+static inline int hit_sound_halo_pc_ting_path(const char *path)
+{
+	static const char ending[] = "__0__0";
+	char name[64];
+	size_t length;
+
+	if (!path)
+		return 0;
+	length = strlen(path);
+	if (length < sizeof(ending) - 1 || length - (sizeof(ending) - 1) >= sizeof(name) ||
+		strcmp(path + length - (sizeof(ending) - 1), ending))
+	{
+		return 0;
+	}
+	memcpy(name, path, length - (sizeof(ending) - 1));
+	name[length - (sizeof(ending) - 1)] = 0;
+	return hit_sound_ting_path(name);
+}
+
+/* the ting's samples in Halo PC retail's sounds.map (a resource of size
+bytes at offset): as every Halo PC map's tag gives them, one channel of Xbox
+ADPCM at 22050 Hz (the map's sound\sfx\impulse\ting\ting: 3276 bytes,
+91 blocks). 0 if they are not whole blocks of it */
+static inline int hit_sound_halo_pc_samples(unsigned long offset, unsigned long size,
+	struct hit_sound_samples *samples)
+{
+	memset(samples, 0, sizeof(*samples));
+	if (!size || size > HIT_SOUND_MAXIMUM_BYTES || size % HIT_SOUND_ADPCM_BLOCK_BYTES)
+		return 0;
+	samples->compression = HIT_SOUND_COMPRESSION_XBOX_ADPCM;
+	samples->channels = 1;
+	samples->rate = 22050;
+	samples->offset = offset;
+	samples->size = size;
+	return 1;
 }
 
 /* a Custom Edition sound resource's first permutation's samples (offset:
@@ -208,28 +249,7 @@ static inline long hit_sound_mono(const unsigned char *data, unsigned long size,
 			int channel, sample;
 
 			for (channel = 0; channel < channels; channel++)
-			{
-				const unsigned char *header = at + channel * 4;
-				int predictor = (short)hit_sound_u16(header);
-				int index = header[2] > 88 ? 88 : header[2];
-				int group, byte;
-
-				decoded[channel][0] = (short)predictor;
-				for (group = 0; group < 8; group++)
-				{
-					const unsigned char *nibbles = at + 4 * channels + (group * channels + channel) * 4;
-
-					for (byte = 0; byte < 4; byte++)
-					{
-						/* (nibble n codes sample n + 1) */
-						sample = group * 8 + byte * 2 + 1;
-						decoded[channel][sample] = (short)content_ima_expand(nibbles[byte] & 0xf, &predictor, &index);
-						if (sample + 1 < HIT_SOUND_ADPCM_BLOCK_SAMPLES)
-							decoded[channel][sample + 1] =
-								(short)content_ima_expand(nibbles[byte] >> 4, &predictor, &index);
-					}
-				}
-			}
+				content_xbox_adpcm_decode(at, channels, channel, decoded[channel], 1);
 			for (sample = 0; sample < HIT_SOUND_ADPCM_BLOCK_SAMPLES && frames < maximum; sample++)
 				out[frames++] = (short)(channels == 2 ? (decoded[0][sample] + decoded[1][sample]) / 2 : decoded[0][sample]);
 		}

@@ -26,7 +26,7 @@ against the owner's 01a_tutorial.map; the cache itself: h2_cache.c):
   own), 0x1F lightmap coordinates (two signed 16-bit fractions);
 - a collision BSP (0x40 bytes: eight blocks): 3D nodes of 8 bytes (a plane,
   then the back and front children as 24-bit indices, a leaf's with the top
-  bit, 0xFFFFFF none - halo2-decomp src/collision.c h2_collision_leaf),
+  bit, 0xFFFFFF none),
   planes, leaves of 4 bytes, 2D references and nodes, surfaces of 8 bytes,
   edges of 12, vertices of 16: this engine's, with 16-bit indices whose top
   bit is the flag this engine keeps in its 32-bit indices' top bit;
@@ -34,9 +34,8 @@ against the owner's 01a_tutorial.map; the cache itself: h2_cache.c):
   each, BGRA), its bitmap (0x18), each cluster's page and palette (0x28,
   4 bytes each) and each instance's (0x48); a page is P8, swizzled as the
   Xbox swizzles.
-A lightmap texel's colour is its palette's entry, its channels in 0..1:
-halo2-decomp src/bitmap.c h2_bitmap_lightmap_rgb (the retail XBE's scale
-there is 1/255); the scale the environment shaders give it on top is the
+A lightmap texel's colour is its palette's entry, its channels in 0..1
+(each byte over 255); the scale the environment shaders give it on top is the
 lightmap scale below (HALO_H2_LIGHTMAP_SCALE, 4: lightmaps_begin).
 */
 
@@ -510,8 +509,7 @@ struct bitmap
 /* a Halo 2 decal tag made this engine's (decals_gather): Halo 2's decal
 (0xAC bytes: flags 0, type 2, layer 4, next decal in chain 8, radius
 bounds 0x10, colour bounds 0x1C and 0x28, lifetime 0x34, decay time 0x3C,
-bitmap 0x88 - the layout halo2-decomp unknown_17d9a0.cpp and
-unknown_180d80.cpp read) and its bitmap */
+bitmap 0x88 - the layout of the player's MCC maps) and its bitmap */
 struct decal_made
 {
 	long h2_tag;
@@ -12393,8 +12391,7 @@ H2_ALIGN static void collision_translate(struct region *r, unsigned long field, 
 /* the yaw, pitch and roll a scenario object's placement holds for forward,
 left and up: the inverse of the matrix this engine's
 vectors3d_from_euler_angles3d builds (matrix4x3_rotation_from_angles), the
-same as Halo 2's (0x141ce0, halo2-decomp src/unknown_141590.cpp; its
-vectors' row order forward, left, up). There forward's z is not the sine of
+same as Halo 2's (its vectors' row order forward, left, up). There forward's z is not the sine of
 pitch but up's -x is: reading forward as (cos yaw cos pitch, sin yaw cos
 pitch, sin pitch) turned every instance both yawed and tilted to another
 place than the structure drew it (Gemini's and Sweeper's by up to 250 world
@@ -13880,12 +13877,10 @@ H2_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 	/* the clusters' PVS (this engine's cluster data: a bit vector of the
 	clusters each cluster sees, players.c's combined PVS, which activates
 	the objects in view and deactivates the rest - objects.c): Halo 2's own,
-	from its BSP's "cluster data" (0x54; h2ekref/tags/scenario_structure_bsp.md
-	"cluster data"; the data is two tables of clusters x ceil(clusters/32)
+	from its BSP's "cluster data" (0x54; the data is two tables of clusters x ceil(clusters/32)
 	longs, 2 x 1744 bytes for 01b's 109 clusters: the PVS with every door
 	portal open first, then the PVS with every door closed, a subset of the
-	first - halo2-decomp draw_queue.c h2_visibility_build_sector_mask: a
-	cluster without the door flag reads the first; one with it starts from
+	first - a cluster without the door flag reads the first; one with it starts from
 	the second and adds what its open doors show). The first table: exactly
 	Halo 2's for a cluster without doors, and what its door-aware PVS can
 	reach at most for one with (doors are not tracked here; keeping more
@@ -16901,11 +16896,10 @@ rotation (radians) at 0x14; palettes 0x28 each, the object at 0 */
 made this engine's decal tags, a bitmap each (its first image, the whole of
 it a sprite). The structure BSPs place them: their runtime decals (0xF4,
 16 bytes each, this engine's layout) and each cluster's first and count
-(0x7C, 0x7E) - bsp_write (halo2-decomp unknown_23aa70.cpp: Halo 2 makes a
-cluster's when it comes into view, as structure_runtime_decals.c does) */
+(0x7C, 0x7E) - bsp_write (Halo 2 makes a cluster's when it comes into
+view, as structure_runtime_decals.c does) */
 /* (h2/render-accuracy) a scenario decal whose bitmap is a sprite group
-(its tag's type 3) sized as Halo 2 sizes a sprite decal (halo2-decomp
-unknown_17cb00.cpp 0x17cb00: the sprite's bitmap's width and height times
+(its tag's type 3) sized as Halo 2 sizes a sprite decal (the sprite's bitmap's width and height times
 radius / the decal's +0xA4 - its "maximum sprite extent", 16 in every MCC
 decal -, about its registration point); a 2D bitmap's is +-radius, as this
 engine's decals.c draws a decal whose bitmap has no sprites. This engine's
@@ -16971,8 +16965,7 @@ H2_ALIGN static void decal_sprite_size(struct build *build, struct decal_made *d
 
 /* one of the scenario's decal tags made this engine's (build->decals'
 index, NONE if it cannot be), its "next decal in chain" (0x08) made after it
-and named: Halo 2 places the whole chain (halo2-decomp unknown_17d9a0.cpp
-0x17ee20), as this engine's decals.c does */
+and named: Halo 2 places the whole chain, as this engine's decals.c does */
 H2_ALIGN static short decals_gather_one(struct build *build, long tag, int depth)
 {
 	struct h2_cache *cache = build->cache;

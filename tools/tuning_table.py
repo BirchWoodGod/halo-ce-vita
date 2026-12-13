@@ -2,7 +2,7 @@
 """The [tuning] knobs' table, made from the code so it can't drift.
 
 Reads port/linux/src/port_config.c: the knobs (config_tuning_knobs), the
-presets' values (the PC's, and the original Xbox's own column), each knob's
+Performance preset's values (the PC's, and the original Xbox's own column), each knob's
 setting (its builds and default) and the original Xbox's defaults and
 ranges (the build's own macros, through the C preprocessor), and applies
 config_tuning_apply's rule (a preset never raises a build's own limit, and
@@ -10,7 +10,7 @@ a value that is the default sets nothing). The Xbox's table has only the
 knobs that are the console's settings: one that isn't changes nothing
 there, so it isn't listed.
 What each knob costs is written here, in COSTS: a knob added without a line
-there fails (tools/test_tuning_table.py).
+there is missing from the table.
 
     python3 tools/tuning_table.py                  the table for docs/settings.md
     python3 tools/tuning_table.py --xbox           the original Xbox's, for warthog-xbox's README
@@ -32,7 +32,6 @@ INCLUDE = os.path.join(ROOT, "port", "linux", "include")
 
 BEGIN = "<!-- tuning table: made by tools/tuning_table.py, don't edit by hand -->"
 END = "<!-- end of tuning table -->"
-PRESETS = ("retail", "lan-party", "potato")
 
 # What each knob costs or saves, and where: the simulation (the CPU's game
 # tick: never changed by a knob), the drawing (the CPU's render and the
@@ -71,26 +70,24 @@ def strip_quotes(text):
     return text[1:-1] if len(text) >= 2 and text[0] == '"' and text[-1] == '"' else text
 
 
-def preset_values(name, text):
-    presets = [None if value.strip() == "NULL" else strip_quotes(value.strip()) for value in text.split(",")]
-    if len(presets) != len(PRESETS):
-        raise ValueError(f"{name}: {len(presets)} preset values")
-    return presets
+def preset_value(text):
+    """Performance's value for a knob: None for NULL (the default)."""
+    return None if text.strip() == "NULL" else strip_quotes(text.strip())
 
 
 def knobs(source):
-    """config_tuning_knobs' rows: dicts of name, short, flags, minimum, maximum, presets (the PC's) and
-    xbox_presets (the original Xbox's column)."""
+    """config_tuning_knobs' rows: dicts of name, short, flags, minimum, maximum, performance (the PC's) and
+    xbox_performance (the original Xbox's column)."""
     table = source[source.index("} config_tuning_knobs[] =") :]
     table = table[: table.index("};")]
     rows = []
-    for match in re.finditer(r'\{\s*"([^"]+)",\s*"([^"]+)",\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*\{([^}]*)\},'
-                             r'\s*\{([^}]*)\}\s*\}', table):
+    for match in re.finditer(r'\{\s*"([^"]+)",\s*"([^"]+)",\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*(NULL|"[^"]*"),'
+                             r'\s*(NULL|"[^"]*")\s*\}', table):
         rows.append({
             "name": match.group(1), "short": match.group(2), "flags": match.group(3).strip(),
             "minimum": match.group(4).strip(), "maximum": match.group(5).strip(),
-            "presets": preset_values(match.group(1), match.group(6)),
-            "xbox_presets": preset_values(match.group(1), match.group(7)),
+            "performance": preset_value(match.group(6)),
+            "xbox_performance": preset_value(match.group(7)),
         })
     if not rows:
         raise ValueError("no knobs found in port_config.c")
@@ -148,7 +145,7 @@ def xbox_macros(source, names):
 
 
 def rows():
-    """Each knob: its name, builds, the Xbox's default and range, and what each preset sets there."""
+    """Each knob: its name, builds, the Xbox's default and range, and what Performance sets there."""
     source = read(PORT_CONFIG)
     table = knobs(source)
     missing = [knob["name"] for knob in table if knob["name"] not in COSTS]
@@ -175,21 +172,20 @@ def rows():
             words = re.search(r'\{\s*"' + re.escape(knob["name"]) + r'",\s*\{([^}]*)\}', source)
             xbox_range = " or ".join(f"`{strip_quotes(word.strip())}`" for word in words.group(1).split(",")
                                      if word.strip() != "NULL") if words else "its words"
-        on_xbox_presets = []
-        for value in knob["xbox_presets"]:
-            if value is None:
-                on_xbox_presets.append(None)
-            elif not on_xbox:
-                on_xbox_presets.append("-")
-            elif "_tuning_limit" in knob["flags"] and 0 < int(xbox_default or 0) <= int(value):
-                on_xbox_presets.append(None)
-            elif value == xbox_default:
-                on_xbox_presets.append(None)
-            else:
-                on_xbox_presets.append(value)
+        value = knob["xbox_performance"]
+        if value is None:
+            on_xbox_performance = None
+        elif not on_xbox:
+            on_xbox_performance = "-"
+        elif "_tuning_limit" in knob["flags"] and 0 < int(xbox_default or 0) <= int(value):
+            on_xbox_performance = None
+        elif value == xbox_default:
+            on_xbox_performance = None
+        else:
+            on_xbox_performance = value
         result.append({
             "name": knob["name"], "on_xbox": on_xbox, "xbox_default": xbox_default if on_xbox else "",
-            "xbox_range": xbox_range, "presets": knob["presets"], "xbox_presets": on_xbox_presets,
+            "xbox_range": xbox_range, "performance": knob["performance"], "xbox_performance": on_xbox_performance,
             "cost": COSTS[knob["name"]],
         })
     return result
@@ -203,23 +199,22 @@ def table(xbox=False):
     lines = [BEGIN, ""]
     if xbox:
         lines += [
-            "| Setting | Default and range | lan-party sets | potato sets | What it costs or saves |",
-            "| --- | --- | --- | --- | --- |",
+            "| Setting | Default and range | performance sets | What it costs or saves |",
+            "| --- | --- | --- | --- |",
         ]
         for row in rows():
             if row["on_xbox"]:
                 lines.append(f"| `{row['name']}` | `{row['xbox_default']}`; {row['xbox_range']} | "
-                             f"{preset_cell(row['xbox_presets'][1])} | {preset_cell(row['xbox_presets'][2])} | {row['cost']} |")
+                             f"{preset_cell(row['xbox_performance'])} | {row['cost']} |")
     else:
         lines += [
-            "| Setting | lan-party sets | potato sets | On the original Xbox | Xbox default and range | lan-party on the Xbox | potato on the Xbox | What it costs or saves |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- |",
+            "| Setting | performance sets | On the original Xbox | Xbox default and range | performance on the Xbox | What it costs or saves |",
+            "| --- | --- | --- | --- | --- | --- |",
         ]
         for row in rows():
-            xbox = (f"yes | `{row['xbox_default']}`; {row['xbox_range']} | {preset_cell(row['xbox_presets'][1])} | "
-                    f"{preset_cell(row['xbox_presets'][2])}") if row["on_xbox"] else "no | | |"
-            lines.append(f"| `{row['name']}` | {preset_cell(row['presets'][1])} | {preset_cell(row['presets'][2])} | "
-                         f"{xbox} | {row['cost']} |")
+            xbox = (f"yes | `{row['xbox_default']}`; {row['xbox_range']} | "
+                    f"{preset_cell(row['xbox_performance'])}") if row["on_xbox"] else "no | |"
+            lines.append(f"| `{row['name']}` | {preset_cell(row['performance'])} | {xbox} | {row['cost']} |")
     lines += ["", END]
     return "\n".join(lines)
 

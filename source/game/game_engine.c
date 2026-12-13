@@ -541,6 +541,12 @@ symbols in this file:
 #include "errors.h"
 #include "aim_assist.h"
 #include "game_engine.h"
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+#include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
+#define GAME_ENGINE_CE_SESSION() ce_session_active()
+#else
+#define GAME_ENGINE_CE_SESSION() FALSE
+#endif
 #include "game_engine_list.h"
 #include "game_engine_place.h"
 
@@ -630,8 +636,12 @@ boolean cache_file_tags_are_ce(void);
 #include "mcc_ui_teams.h"
 #include "game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "game_engine_playlist.h" /* port: the built-ins' builders */
+#include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge.c */
+#endif
+#if HALO_MPBOTS
+#include "mpbots.h" /* port: port/linux/game/mpbots.c */
 #endif
 
 /* network_game_globals.c's */
@@ -1018,7 +1028,7 @@ long game_engine_get_team_score(
 
 #ifdef HALO_GAME_BROWSER
 /* every player's score added up: the dedicated server's sign that a game is
-being played (server/src/dedicated.c) */
+being played (port/linux/host/dedicated.c) */
 long game_engine_total_score(
 	void)
 {
@@ -1989,9 +1999,31 @@ static void scoreboard_draw_mark(
 	return;
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port/linux/src/delta_peer_game.c's */
+int delta_peer_game_machine_is_bot(int machine_index);
+#endif
+
+/* port: whether a player is a computer player (the multiplayer bots, port/
+linux/game/mpbots.c): this machine's own, or in a game it joined, one its
+host's Delta roster marks (a host that says nothing, OpenCE's or an older
+build's, has none here) */
+static boolean scoreboard_player_bot(
+	struct player_datum const *player)
+{
+#ifdef HALO_GAME_BROWSER
+	return player && player->local_player_index == NONE &&
+		delta_peer_game_machine_is_bot(player->network_player_data.machine_index);
+#else
+	(void)player;
+	return FALSE;
+#endif
+}
+
 /* port: the name a scoreboard shows a player by: their Delta profile's when
 they share it (port/linux/game/profile_names.c; in buffer, as long as the
-column), else their own */
+column), else their own; a bot's with BOT after it (its name cut short to
+fit) */
 static wchar_t const *scoreboard_player_name(
 	long player_index,
 	struct player_datum const *player,
@@ -2003,9 +2035,22 @@ static wchar_t const *scoreboard_player_name(
 		return buffer;
 #else
 	(void)player_index;
-	(void)buffer;
-	(void)size;
 #endif
+	if (scoreboard_player_bot(player) && size > 5)
+	{
+		static wchar_t const mark[] = { ' ', 'B', 'O', 'T', 0 };
+		long length = 0;
+		long index;
+
+		while (length < size - 5 && length < (long)NUMBEROF(player->name) && player->name[length])
+			length++;
+		for (index = 0; index < length; index++)
+			buffer[index] = player->name[index];
+		for (index = 0; mark[index]; index++)
+			buffer[length + index] = mark[index];
+		buffer[length + index] = 0;
+		return buffer;
+	}
 	return player->name;
 }
 
@@ -2679,9 +2724,10 @@ static void drawline(
 /* port: the carnage report's prompt, kept inside the 4:3 screen. Retail's
 start where the Xbox's buttons fit; the keyboard's keys ("[Space] =pick
 game") and wider buttons ran past the screen's right edge into a wide
-screen's sides. A prompt that would end past POSTGAME_PROMPT_RIGHT starts
-that much further left (measured by drawing it unseen first); one that
-fits is where retail drew it */
+screen's sides. A prompt that would end past POSTGAME_PROMPT_RIGHT, or
+past the window's safe area where that is narrower (a 4:3 window's ends at
+592), starts that much further left (measured by drawing it unseen first);
+one that fits is where retail drew it */
 enum
 {
 	POSTGAME_PROMPT_RIGHT = 610
@@ -2804,17 +2850,23 @@ static void postgame_draw_prompt(
 {
 	rectangle2d drawn = *bounds;
 	real_argb_color unseen = *color;
+	/* (the text is cut at the bounds' right, the window's safe area: at
+	4:3 that is short of POSTGAME_PROMPT_RIGHT) */
+	short right = (short)MIN(POSTGAME_PROMPT_RIGHT, bounds->x1);
 
 	/* (the keys that work here: the carnage report takes the buttons as the
 	menus do, Backspace to quit, not the game's controls on them) */
 	draw_string_and_hack_in_icons_for_menus(TRUE);
 	unseen.alpha = 0.0f;
 	draw_string_set_color(&unseen);
+	/* (measured on one line: within the bounds, a prompt past their right
+	wraps there, and its end would be the wrapped line's) */
+	drawn.x1 = SHORT_MAX;
 	draw_string_and_hack_in_icons(&drawn, NULL, NULL, 0, prompt, FALSE);
 	drawn = *bounds;
-	if (draw_string_and_hack_in_icons_end_x > POSTGAME_PROMPT_RIGHT)
-		drawn.x0 = (short)MAX(0, drawn.x0 - (draw_string_and_hack_in_icons_end_x - POSTGAME_PROMPT_RIGHT));
-	postgame_prompt_note(&drawn, prompt, (short)MIN(draw_string_and_hack_in_icons_end_x, POSTGAME_PROMPT_RIGHT));
+	if (draw_string_and_hack_in_icons_end_x > right)
+		drawn.x0 = (short)MAX(0, drawn.x0 - (draw_string_and_hack_in_icons_end_x - right));
+	postgame_prompt_note(&drawn, prompt, (short)MIN(draw_string_and_hack_in_icons_end_x, right));
 	draw_string_set_color(color);
 	draw_string_and_hack_in_icons(&drawn, NULL, NULL, 0, prompt, FALSE);
 	draw_string_and_hack_in_icons_for_menus(FALSE);
@@ -2865,14 +2917,32 @@ void game_engine_post_rasterize_post_game(
 				interface_get_tag_index(_interface_hud_globals));
 		rectangle2d bounds;
 
+		struct bitmap_data *bitmap = bitmap_group_try_and_get_bitmap(hud_definition->carnage_report_bitmap.index, 0);
+#ifdef HALO_PORT_WIDE_INTERFACE
+		/* port: on a wide screen an Xbox map's picture is carried on to the
+		screen's edges, as the other screens' bands are, rather than ending
+		at the 640 columns with black beside it (#2278): a column near each
+		of its edges, the band's and its lines' alone, stretched over that
+		side, as the name entry's picture is (virtual_keyboard.c). The
+		picture ends a column short of 640: its last column drawn to the
+		edge blends with the bitmap's empty columns past it, a dark line. A
+		Halo PC map's picture is stretched to the edges instead, as Chimera
+		draws it (draw_bitmap_in_rect) */
+		boolean wide = bitmap && halo_screen_width() > 640 && bitmap->width > 16 && !CACHE_FILE_TAGS_ARE_CE();
+#endif
+
 		bounds.x0 = 0;
 		bounds.y0 = 0;
 		bounds.x1 = 640;
 		bounds.y1 = 480;
-		if (bitmap_group_try_and_get_bitmap(hud_definition->carnage_report_bitmap.index, 0))
+#ifdef HALO_PORT_WIDE_INTERFACE
+		if (wide)
+			bounds.x1 = 639;
+#endif
+		if (bitmap)
 		{
 			draw_bitmap_in_rect(
-				bitmap_group_try_and_get_bitmap(hud_definition->carnage_report_bitmap.index, 0),
+				bitmap,
 				&bounds,
 				&bounds,
 				NULL,
@@ -2880,6 +2950,31 @@ void game_engine_post_rasterize_post_game(
 				NULL,
 				TRUE);
 		}
+#ifdef HALO_PORT_WIDE_INTERFACE
+		if (wide)
+		{
+			short extra = (short)((halo_screen_width() - 640) / 2);
+			short side;
+
+			for (side = 0; side < 2; side++)
+			{
+				rectangle2d side_bounds = bounds;
+				rectangle2d texels;
+
+				side_bounds.x0 = side ? bounds.x1 : (short)-extra;
+				side_bounds.x1 = side ? (short)(640 + extra) : 0;
+				texels.x0 = 0;
+				texels.y0 = 0;
+				texels.x1 = 1;
+				texels.y1 = bounds.y1 - bounds.y0;
+				/* (the picture is the bitmap's first 640 columns, of a power
+				of two wider) */
+				draw_bitmap_texel_x = side ? (short)(MIN(bitmap->width, 640) - 9) : 8;
+				draw_bitmap_in_rect(bitmap, &side_bounds, &texels, NULL, NONE, NULL, TRUE);
+				draw_bitmap_texel_x = 0;
+			}
+		}
+#endif
 	}
 
 	if (global_variant.universal_variant.teams)
@@ -3434,7 +3529,7 @@ static void game_show_score_one_player(
 {
 #ifdef HALO_SERVER
 	/* port: a Custom Edition player's client is told the message, as Custom
-	Edition's own server tells it (server/src/server_ce.c); the sounds the
+	Edition's own server tells it (port/linux/host/server_ce.c); the sounds the
 	message plays as it is shown here (a double kill's) are its client's
 	to play, not everyone's */
 	void server_ce_multiplayer_message(long player_index, long message, long message_data);
@@ -3607,6 +3702,31 @@ static boolean goal_matches_player(
 
 	return result;
 }
+
+#if HALO_MPBOTS
+/* port: the nav points a player is shown (goal_matches_player), up to
+maximum of them: where the multiplayer bots go (port/linux/game/mpbots.c): the
+flag to take or the base to bring it to, the hill, the ball, the race's
+next point. How many. */
+long game_engine_port_player_goals(
+	long player_index,
+	real_point3d *positions,
+	long maximum)
+{
+	struct player_datum *player = player_try_and_get(player_index);
+	long goal_index;
+	long count = 0;
+
+	if (!player)
+		return 0;
+	for (goal_index = 0; goal_index < (long)NUMBEROF(global_goal) && count < maximum; goal_index++)
+	{
+		if (goal_matches_player(player, player_index, goal_index))
+			positions[count++] = global_goal[goal_index].position;
+	}
+	return count;
+}
+#endif
 
 static boolean nearby_vehicle(
 	long player_index,
@@ -4341,7 +4461,7 @@ boolean game_engine_showing_postgame(
 
 /* port: where the game is past its end (0 playing, 1 the delay before the
 scores, 2 and 3 the scores coming up and shown), for the server's Custom
-Edition players (server/src/server_ce.c) */
+Edition players (port/linux/host/server_ce.c) */
 long game_engine_postgame_mode(
 	void)
 {
@@ -5359,6 +5479,10 @@ void game_engine_player_killed(
 	if (!team_change)
 		game_stats_player_killed(killing_player_index, dead_player_index, friendly_fire);
 #endif
+	/* port: the dedicated server's Lua scripts' EVENT_KILL and EVENT_DIE
+	(port/linux/game/lua_sapp.c); nothing in any other build */
+	if (!team_change)
+		lua_sapp_player_killed(killing_player_index, killing_object_index, dead_player_index, friendly_fire);
 	/* the host's kill of a player who quit, ahead of this client's clock
 	(game_update_quit_players has not come to its time yet) */
 	if (network_game_distributed_client() && dead_player->quit_out_of_game_time != NONE &&
@@ -6265,6 +6389,17 @@ static void game_engine_report_game(
 	/* (a game everyone left, the dedicated server's to end: no report) */
 	if (count == 0)
 		return;
+#if HALO_MPBOTS
+	/* port: nor a game the multiplayer bots played in (port/linux/game/
+	mpbots.c): the game list keeps the scores of people */
+	if (mpbots_game_has_bots())
+	{
+		void platform_log(char const *format, ...);
+
+		platform_log("Game list: no report of the game (bots played in it)");
+		return;
+	}
+#endif
 	game_stats_game_extra(TRUE, extra, sizeof(extra));
 	browser_report_game(
 		teams,
@@ -8243,7 +8378,9 @@ void game_engine_player_added(
 
 		if (global_variant.universal_variant.teams)
 		{
-			if (global_network_game_client_get())
+			/* port: a client's team is its host's, a Custom Edition
+			server's too (ce_session.c) */
+			if (global_network_game_client_get() || GAME_ENGINE_CE_SESSION())
 			{
 				player->team_index =
 					PIN((signed char)player->network_player_data.team_index % 2, 0, 1);

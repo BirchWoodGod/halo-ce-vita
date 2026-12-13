@@ -790,6 +790,32 @@ void ui_widget_game_data_function_invoke(
 		game_data_input_function_list[(short)function](widget);
 		return;
 	}
+	/* port: the PC version numbers its own game data inputs on from the
+	Xbox's 41 (port/linux/game/menu_tags.c names them), and a Custom Edition
+	map's menus use them: SPV3's runs "common button bar update" (46) on
+	every button bar, every frame. The port's own of those names work on its
+	own menus' widgets, not a map's, so a map's are left alone: said once
+	each, not as an invalid function every frame */
+	if (function >= NUMBEROF(game_data_input_function_list) && function < PC_MENU_FUNCTION_BASE)
+	{
+		static unsigned long reported[(PC_MENU_FUNCTION_BASE + 31) / 32];
+#ifndef HALO_XBOX_CONSOLE
+		extern char const *pc_menu_game_data_input_name(long function_index);
+		char const *name = pc_menu_game_data_input_name((long)function - (NUMBEROF(game_data_input_function_list) - 1));
+#else
+		/* (the original Xbox builds none of the desktop's menus, nor their
+		names) */
+		char const *name = NULL;
+#endif
+
+		if (!(reported[function / 32] & (1UL << (function % 32))))
+		{
+			reported[function / 32] |= 1UL << (function % 32);
+			error(_error_silent, "game data input %d (the PC version's \"%s\") isn't run on a map's own menus",
+				function, name ? name : "unknown");
+		}
+		return;
+	}
 
 	error(2, "invalid game_data_input_reference_function");
 	return;
@@ -805,10 +831,15 @@ static void widget_function_null(
 /* port: a list whose extended description isn't laid out as the stock
 menus' (a map's own menus: SPV3's ui.yelo hangs one on a list of its own) has
 none drawn: the asserts below stopped the game for good. The stock maps'
-lists all pass, so nothing changes for them. Logged once per function */
+lists all pass, so nothing changes for them. Logged once per function. With
+more_children, one with more than the two it uses fits too: SPV3's level,
+skull and difficulty lists' descriptions are a picture, a text box and the
+profile's name, and the PC version, without the Xbox's asserts, sets the
+first two as it does a stock one's */
 static boolean extended_description_fits(
 	struct widget_instance *list_widget,
 	char const *function_name,
+	boolean more_children,
 	boolean *reported)
 {
 	struct widget_instance *description;
@@ -817,7 +848,8 @@ static boolean extended_description_fits(
 	description = list_widget ? list_widget->parameters.list.extended_description : NULL;
 	description_definition = description ? ui_widget_definition_get(description->definition_tag_index) : NULL;
 	if (list_widget && list_widget->focused_child && description && description_definition &&
-		description_definition->child_count == 2 && description->child && description->child->next)
+		(description_definition->child_count == 2 || (more_children && description_definition->child_count > 2)) &&
+		description->child && description->child->next)
 	{
 		return TRUE;
 	}
@@ -841,7 +873,7 @@ static void settings_menu_update_extended_description(
 	short index;
 	static boolean reported = FALSE;
 
-	if (!extended_description_fits(list_widget, "settings_menu_update_extended_description", &reported))
+	if (!extended_description_fits(list_widget, "settings_menu_update_extended_description", TRUE, &reported))
 		return;
 	description_definition = ui_widget_definition_get(
 		list_widget->parameters.list.extended_description->definition_tag_index);
@@ -854,7 +886,7 @@ static void settings_menu_update_extended_description(
 	match_vassert(
 		"c:\\halo\\SOURCE\\interface\\ui_widget_game_data_input_functions.c",
 		0x12D,
-		description_definition->child_count == 2,
+		description_definition->child_count >= 2, /* port: (extended_description_fits) */
 		"this doesn't look like the settings select widget to me");
 
 	description_picture = list_widget->parameters.list.extended_description->child;
@@ -903,7 +935,7 @@ static void playlist_settings_menu_update_extended_description(
 	static boolean reported = FALSE;
 
 	/* port: (extended_description_fits) */
-	if (!extended_description_fits(list_widget, "playlist_settings_menu_update_extended_description", &reported))
+	if (!extended_description_fits(list_widget, "playlist_settings_menu_update_extended_description", FALSE, &reported))
 		return;
 	match_vassert(
 		"c:\\halo\\SOURCE\\interface\\ui_widget_game_data_input_functions.c",
@@ -942,7 +974,8 @@ static void playlist_gametype_select_menu_update_extended_description(
 	static boolean reported = FALSE;
 
 	/* port: (extended_description_fits) */
-	if (!extended_description_fits(list_widget, "playlist_gametype_select_menu_update_extended_description", &reported))
+	if (!extended_description_fits(list_widget, "playlist_gametype_select_menu_update_extended_description", FALSE,
+		&reported))
 		return;
 	match_vassert(
 		"c:\\halo\\SOURCE\\interface\\ui_widget_game_data_input_functions.c",
@@ -1204,6 +1237,18 @@ static void server_list_menu_update(
 		{
 			widget->parameters.list.selected_list_item_index = 0;
 		}
+		/* port: the row drawn lit (the focused one) is the row chosen, the one
+		A takes. As games came and went, DIRECT IP stayed chosen while the
+		row lit stayed where it was, over a game that had come above it */
+		if (direct_ip_row && widget->focused_child &&
+			widget->parameters.list.selected_list_item_index >= 0)
+		{
+			struct widget_instance *chosen = widget_instance_get_nth_child(widget,
+				widget->parameters.list.selected_list_item_index);
+
+			if (chosen)
+				widget->focused_child = chosen;
+		}
 
 		milliseconds_since_creation = system_milliseconds() - widget->creation_time;
 		match_vassert(
@@ -1270,6 +1315,19 @@ static void server_list_menu_update(
 				score_limit_type_text &&
 					score_limit_type_text->type == _ui_widget_type_text_box,
 				"expected 'score limit type' textbox");
+#if defined(HALO_MAP_LIST) && defined(HALO_GAME_BROWSER)
+			/* port: the lines as the game's, a co-op game's changes (below)
+			undone: every line and the game type's picture shown, Number of
+			Players on its own line, between Mode's and Score Limit's */
+			game_type_bitmap->visible = TRUE;
+			teams_text->visible = TRUE;
+			score_limit_text->visible = TRUE;
+			score_limit_type_text->visible = TRUE;
+			number_of_players_text->vertical_offset = (short)(
+				(teams_text->vertical_offset + score_limit_text->vertical_offset) / 2);
+			if (message_text->next)
+				ui_widget_port_text_override_clear(message_text->next);
+#endif
 
 			/* port: (not DIRECT IP's row, which has no game) */
 			if (widget->parameters.list.selected_list_item_index >= 0 &&
@@ -1410,6 +1468,19 @@ static void server_list_menu_update(
 					{
 						ruleset_text->parameters.text_box.string_list_index =
 							ui_map_list_string_index(row, _ui_map_list_string_game_type);
+						/* (no Mode or Score Limit, which a co-op game has
+						not, and no game type's picture, which would be the
+						unknown one: Number of Players in Mode's line) */
+						game_type_bitmap->visible = FALSE;
+						teams_text->visible = FALSE;
+						score_limit_text->visible = FALSE;
+						score_limit_type_text->visible = FALSE;
+						number_of_players_text->vertical_offset = teams_text->vertical_offset;
+						if (message_text->next)
+						{
+							ui_widget_port_text_override_set(message_text->next,
+								L"Game Status:\r\nMap:\r\nGame Rules:\r\nNumber of Players:");
+						}
 					}
 				}
 #endif
@@ -2251,9 +2322,9 @@ static void set_textbox_to_build_number(
 	instead (main.c's main_version_watermark_render), while this box is (the
 	main menu's alone), and the box stays empty */
 	{
-		extern unsigned long main_version_box_shown;
+		extern void main_version_box_drawn(void);
 
-		main_version_box_shown = system_milliseconds();
+		main_version_box_drawn();
 	}
 
 	if (!widget->parameters.text_box.text)

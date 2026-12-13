@@ -2,8 +2,7 @@
 
 Every number Delta assigns, written down in one place. The same data is in
 [registry.json](registry.json), which other projects can read and test
-against. Chupathingy's game repository has a test
-(`tools/test_delta_registry.py`) that fails if its code disagrees with the
+against. Chupathingy's game repository keeps its code in step with the
 game's own copy of this registry (`docs/delta/registry.json` and
 `registry.md` there), which is kept in step with this one. The test doesn't
 read this repository's files yet.
@@ -105,6 +104,9 @@ never carries: retired ones, and the game list's own.
 | 24 | `mcc_maps` | in use |  | a room-wide content gate for MCC maps, plus HOST_NUMBER (39). No map identity on the wire: MAP (17) carries families 0 to 4 only, so an MCC map is never identified by hash over Delta Peer |
 | 25 | `game_modes` | in use |  |  |
 | 26 | `lobby_ready` | in use |  |  |
+| 27 | `grenade_counts` | in use |  |  |
+| 28 | `biped_seats` | proposal |  | OpenSauce's seats on bipeds; no message of its own. A host lets units take a biped's seat only while every machine in its game has it; built in Chupathingy, not released |
+| 29 | `match_ticket` | proposal |  | matchmaking: a client shows its host the network's signed ticket for its place in the match (MATCH_TICKET, 43); a host offers it only in matchmaking mode. Built in Chupathingy, not released |
 
 ## Wire IDs
 
@@ -342,6 +344,8 @@ sent; none means any Delta session.
 | 39 | HOST_NUMBER | host to client | `mcc_maps` |
 | 40 | LOBBY_READY | client to host | `lobby_ready` |
 | 41 | LOBBY_STATE | host to client | `lobby_ready` |
+| 42 | GRENADE_COUNTS | host to client | `grenade_counts` |
+| 43 | MATCH_TICKET | client to host | `match_ticket` |
 
 ## Map families
 
@@ -427,6 +431,8 @@ for a certificate that chains to the root keys of the network that set it.
 | Mark | Name | Meaning |
 | --- | --- | --- |
 | 0x01000000 | `developer` | a developer of the issuing network's project |
+| 0x02000000 | `tester` | a tester of the issuing network's project |
+| 0x04000000 | `owner` | the issuing network's project lead |
 
 ## Report reasons
 

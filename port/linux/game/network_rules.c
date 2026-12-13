@@ -15,9 +15,9 @@ typedef char network_rules_layout_kinds_fit[sizeof(((struct network_rules_layout
 	DELTA_LAYOUT_KIND_BYTES ? 1 : -1];
 typedef char network_rules_layout_head_fits[NETWORK_RULES_SETTINGS_HEAD_SIZE == 0x3320 ? 1 : -1];
 
-int network_rules_floor_contact(int airborne, int has_support_surface, int elevator_ticks)
+int network_rules_floor_contact(int airborne, int elevator_ticks)
 {
-	return !airborne && has_support_surface && elevator_ticks == NETWORK_RULES_ELEVATOR_CONTACT_TICKS;
+	return !airborne && elevator_ticks == NETWORK_RULES_ELEVATOR_CONTACT_TICKS;
 }
 
 int network_rules_riding_elevator(int elevator_is_machine, int elevator_moving, int floor_contact)
@@ -169,12 +169,6 @@ int network_rules_settings_size_taken(unsigned version, unsigned total_size)
 	if (size)
 		return total_size == (unsigned)size;
 	return total_size == NETWORK_RULES_SETTINGS_SIZE || total_size == NETWORK_RULES_SETTINGS_EXTENDED_SIZE;
-}
-
-void network_rules_settings_fold_options(uint8_t *record, uint8_t *extended)
-{
-	network_rules_settings_fold(record, NETWORK_RULES_SETTINGS_EXTENDED_SIZE, NETWORK_RULES_OPTIONS_EXTENDED_SIZE,
-		extended);
 }
 
 void network_rules_settings_fold(uint8_t *record, int total_size, int options_size, uint8_t *extended)
@@ -536,12 +530,6 @@ int network_rules_host_static_damage_reported(unsigned announce, unsigned delta_
 		return !(delta_version >= NETWORK_RULES_EXTENDED_OPTIONS_VERSION &&
 			announce >= NETWORK_RULES_EXTENDED_OPTIONS_VERSION);
 	return announce < NETWORK_RULES_STATIC_SHIELDS_VERSION;
-}
-
-void network_rules_settings_extended_copy(uint8_t const *record, uint8_t const *extended, int offset, int length,
-	uint8_t *out)
-{
-	network_rules_settings_layout_copy(record, extended, NETWORK_RULES_OPTIONS_EXTENDED_SIZE, offset, length, out);
 }
 
 void network_rules_settings_layout_copy(uint8_t const *record, uint8_t const *extended, int options_size,
@@ -1252,11 +1240,6 @@ int network_rules_revert_boundary_to(int client, int local, int ready)
 unsigned network_rules_client_settings_version(unsigned joined, int hosting, unsigned announce)
 {
 	return hosting ? announce : joined;
-}
-
-unsigned network_rules_client_noted_version(unsigned joined, int hosting, unsigned at_least)
-{
-	return !hosting && joined == NETWORK_RULES_VERSION_UNKNOWN ? at_least : joined;
 }
 
 unsigned network_rules_join_retry_version(unsigned joined, int hosting, unsigned long waited)

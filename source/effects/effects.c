@@ -1315,6 +1315,68 @@ void effect_stop(
 	return;
 }
 
+/* port: whether one of the effect's places is inside its danger radius of the
+unit (dangerous_effects_near_player's test, for one unit) */
+static boolean effect_dangerous_near_unit(
+	struct effect_datum *effect,
+	struct effect_definition const *definition,
+	long unit_index)
+{
+	struct object_datum *unit = object_get(unit_index);
+	long location_datum_index = effect->location_datum_indices[0];
+	struct effect_location_datum *instance;
+
+	while ((instance = effect_location_get_next_instance(
+		effect,
+		&location_datum_index,
+		_effect_camera_mode_independent_of_camera_mode)) != NULL)
+	{
+		real_point3d position;
+
+		if (instance->node_designator != NONE)
+		{
+			real_matrix4x3 *node_matrix;
+
+			if (TEST_FLAG(
+				instance->node_designator,
+				_effect_location_first_person_bit))
+			{
+				node_matrix = first_person_weapon_get_node_matrix(
+					effect->local_player_index,
+					(short)(instance->node_designator &
+						(FLAG(_effect_location_first_person_bit) - 1)));
+			}
+			else
+			{
+				node_matrix = object_get_node_matrix(
+					effect->object_index,
+					(short)(instance->node_designator &
+						(FLAG(_effect_location_first_person_bit) - 1)));
+			}
+
+			matrix4x3_transform_point(
+				node_matrix,
+				&instance->matrix.position,
+				&position);
+		}
+		else
+		{
+			position = instance->matrix.position;
+		}
+
+		if (point_in_sphere(
+			&unit->object.bounding_sphere_center,
+			&position,
+			unit->object.bounding_sphere_radius +
+				definition->runtime_danger_radius))
+		{
+			return TRUE;
+		}
+	}
+
+	return FALSE;
+}
+
 boolean dangerous_effects_near_player(
 	void)
 {
@@ -1337,61 +1399,38 @@ boolean dangerous_effects_near_player(
 			data_iterator_new(&iterator, player_data);
 			while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 			{
-				if (player->unit_index != NONE)
+				if (player->unit_index != NONE &&
+					effect_dangerous_near_unit(effect, definition, player->unit_index))
 				{
-					struct object_datum *unit = object_get(player->unit_index);
-					long location_datum_index = effect->location_datum_indices[0];
-					struct effect_location_datum *instance;
-
-					while ((instance = effect_location_get_next_instance(
-						effect,
-						&location_datum_index,
-						_effect_camera_mode_independent_of_camera_mode)) != NULL)
-					{
-						real_point3d position;
-
-						if (instance->node_designator != NONE)
-						{
-							real_matrix4x3 *node_matrix;
-
-							if (TEST_FLAG(
-								instance->node_designator,
-								_effect_location_first_person_bit))
-							{
-								node_matrix = first_person_weapon_get_node_matrix(
-									effect->local_player_index,
-									(short)(instance->node_designator &
-										(FLAG(_effect_location_first_person_bit) - 1)));
-							}
-							else
-							{
-								node_matrix = object_get_node_matrix(
-									effect->object_index,
-									(short)(instance->node_designator &
-										(FLAG(_effect_location_first_person_bit) - 1)));
-							}
-
-							matrix4x3_transform_point(
-								node_matrix,
-								&instance->matrix.position,
-								&position);
-						}
-						else
-						{
-							position = instance->matrix.position;
-						}
-
-						if (point_in_sphere(
-							&unit->object.bounding_sphere_center,
-							&position,
-							unit->object.bounding_sphere_radius +
-								definition->runtime_danger_radius))
-						{
-							return TRUE;
-						}
-					}
+					return TRUE;
 				}
 			}
+		}
+	}
+
+	return FALSE;
+}
+
+/* port: dangerous_effects_near_player for one unit, for the network co-op
+checkpoint rule (players_coop_safe_to_save) */
+boolean dangerous_effects_near_unit(
+	long unit_index)
+{
+	long effect_index;
+
+	for (effect_index = data_next_index(effect_data, NONE);
+		effect_index != NONE;
+		effect_index = data_next_index(effect_data, effect_index))
+	{
+		struct effect_datum *effect = effect_get(effect_index);
+		struct effect_definition *definition =
+			effect_definition_get(effect->definition_index);
+
+		if (!TEST_FLAG(effect->header.flags, _effect_stopped_bit) &&
+			definition->runtime_danger_radius != 0.0f &&
+			effect_dangerous_near_unit(effect, definition, unit_index))
+		{
+			return TRUE;
 		}
 	}
 
@@ -2229,7 +2268,7 @@ static void effect_generate_particles(
 }
 
 /* whether an effect that need not be deterministic is seen where it plays:
-by the local players' view; port: a dedicated server (server/src/dedicated.c)
+by the local players' view; port: a dedicated server (port/linux/host/dedicated.c)
 has no local player, so that view is empty and such effects would never run
 their parts there, their damage included (Custom Edition maps such as
 ugoboom's Coldsnap set up their game types by effect damage); it judges them

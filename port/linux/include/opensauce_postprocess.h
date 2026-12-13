@@ -12,7 +12,7 @@ and drawn by the OpenGL renderer (port/linux/src/opensauce_postprocess_gl.inl).
 
 Only a map with an OpenSauce header (opensauce.h) and these tags has any of
 it: every other map draws as it did, and the render stages return at once.
-display.opensauce_post_processing turns it off.
+display.opensauce_effects turns it off (config_opensauce_effects).
 */
 
 #ifndef OPENSAUCE_POSTPROCESS_H
@@ -146,9 +146,32 @@ void opensauce_postprocess_set_variable_integer(short effect, short variable, lo
 void opensauce_postprocess_set_variable_real(short effect, short variable, const float values[4], float time);
 void opensauce_postprocess_bloom_set_maximum_color(const float color[3], float time);
 void opensauce_postprocess_bloom_set_exposure(float exposure, float time);
+void opensauce_postprocess_bloom_set_size(float size, float time);
+void opensauce_postprocess_bloom_set_mix_amount(float mix_amount, float time);
+void opensauce_postprocess_bloom_set_minimum_color(const float color[3], float time);
+/* an effect's or an effect instance's index by its name in the collection
+(NONE for none); a script variable's of an effect by its name (NONE) */
+short opensauce_postprocess_effect_index(const char *name);
+short opensauce_postprocess_instance_index(const char *name);
+short opensauce_postprocess_variable_index(short effect, const char *name);
+/* an instance's fade: -1 none under way, 1 fading in, 0 fading out (0 for
+no instance, as OpenSauce answers) */
+short opensauce_postprocess_instance_fade_direction(short instance);
+/* whether an effect's shaders loaded and it can be drawn */
+int opensauce_postprocess_effect_valid(short effect);
+void opensauce_postprocess_set_variable_boolean(short effect, short variable, int value, float time);
+/* a shader of an effect's turned on or off */
+void opensauce_postprocess_set_shader_instance_active(short effect, short shader_instance, int active);
+/* pp_load and pp_unload: the map's post-processing drawn again, or not */
+void opensauce_postprocess_set_loaded(int loaded);
 /* whether a map's post-processing is drawn (for the script functions'
 logging) */
 int opensauce_postprocess_active(void);
+/* whether the map carries post-processing and it is drawn here
+(display.opensauce_effects, and a renderer that draws it):
+display.glow steps aside then (modern_lighting.c), so that the map's own
+bloom is not doubled */
+int opensauce_postprocess_drawn(void);
 
 #else
 
@@ -159,6 +182,7 @@ static __inline void opensauce_postprocess_tags_loaded(void *tag_instances, long
 }
 static __inline void opensauce_postprocess_map_unloaded(void) { }
 #define opensauce_postprocess_render_stage(stage, frustum, x0, y0, x1, y1) ((void)0)
+static __inline int opensauce_postprocess_drawn(void) { return 0; }
 
 #endif
 

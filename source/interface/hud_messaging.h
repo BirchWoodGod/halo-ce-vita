@@ -94,6 +94,9 @@ void hud_render_large_count(
 	short local_player_index,
 	long value);
 #endif
+/* port: the characters a HUD message line keeps: hud_print_message copies
+at most 63 with ustrncpy, so a longer message would have no terminator */
+#define HUD_MESSAGE_MAXIMUM_LENGTH 62
 void hud_print_message(
 	short local_player_index,
 	wchar_t const *message);
