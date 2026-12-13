@@ -81,7 +81,8 @@ unsigned opence_wire_join_word(unsigned host_version, int flags_known, unsigned 
 /* a host's reading of a client's join word: its number, and its features
 (*features) when the host reads feature bits (reads_features: it advertises
 0x08) and the rest is OPENCE_WIRE_FEATURES_VERSION; otherwise the word as it
-is, with no features (a 44 with a bit set is no 44) */
+is, with no features (a 44 with a bit set is no 44). Bits of features this
+build doesn't play (UTF-8 chat) are masked off, as if not offered */
 unsigned opence_wire_join_word_read(unsigned word, int reads_features, unsigned *features);
 
 /* whether a host announcing announce takes a client's join word: its number
@@ -139,16 +140,18 @@ next round's decision; loading or playing, the round's bit
 (cooperative_flags); 0 for no host */
 unsigned opence_wire_host_needs_now(struct network_game_server *server);
 /* whether this machine's games, as a host, read feature bits (advertise
-0x08, and 45 while the rule is on): while a rule is needed now
-(opence_wire_host_needs_now), as an OpenCE 45 host does; never on a host
-that hosts no rules */
+0x08): always, on every host of ours, a player's host and a dedicated
+server alike, whether or not a rule is on, so OpenCE 45 players offer their
+features to it. The features it doesn't play are masked off; a rule only
+acts in a round the host turns it on for, and only then refuses a machine
+that didn't offer it */
 int opence_wire_host_reads_features(void);
 /* whether the host's join check takes a word with feature bits (45 with
-them, to a host of 43 to 45): on any host that hosts rules, whatever it
-advertises now, so a join begun on an older advertisement is not dropped */
+them, to a host of 43 to 45): always, as every host of ours reads them */
 int opence_wire_host_takes_features(void);
-/* the version the host advertises: 45 while it reads feature bits
-(OPENCE_WIRE_FEATURES_VERSION), else announce */
+/* the version the host advertises: 45 (OPENCE_WIRE_FEATURES_VERSION) while
+a rule is needed now (opence_wire_host_needs_now), as an OpenCE 45 host with
+the rule on does, else announce */
 unsigned opence_wire_host_advertised_version(unsigned announce);
 /* (the host's join handler) the features of the join request being
 handled, from its word (-1: none), kept for the machine it admits */

@@ -125,8 +125,9 @@ cleanly. Every wire from `chupa-29a` on plays with `chupa-28a` and newer
 - `chupa-45a` (0.9.3: the OpenCE compatibility wire,
   [opence-compat.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/opence-compat.md)) offers OpenCE's join features it plays
   (enemy vehicle entry) to their hosts that read them, and plays enemy vehicle
-  entry when such a host turns it on. Our hosts turn it on for no one, so it
-  sends the game's messages as `chupa-44b`'s.
+  entry when such a host turns it on. Its hosts always advertise OpenCE's flag
+  0x08 and read those features (UTF-8 chat masked off); a dedicated server can
+  turn the rule on. Otherwise it sends the game's messages as `chupa-44b`'s.
 - `chupa-44b` (0.9.2: the game modes layer) sends the game's messages as
   `chupa-44a`'s; a game of a mode refuses older wires with a notice rather
   than desyncing.

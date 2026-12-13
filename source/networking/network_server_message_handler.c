@@ -277,9 +277,9 @@ int network_rules_join_request_refused(unsigned version, unsigned char const *ta
 int network_rules_join_request_word(unsigned version, unsigned char const *tail, int tail_size);
 /* port: whether a join request's version word has the host drop it (the
 layout of the number it announces has a word, and the request lacks it or
-says another number); a host that hosts OpenCE's optional rules also takes a
-word of 45, with or without feature bits, while it announces 43 to 45, as
-OpenCE's hosts of 45 do (opence_wire.h) */
+says another number); every host of ours also takes a word of 45, with or
+without feature bits, while it announces 43 to 45, as OpenCE's hosts of 45
+do, since it advertises their flag 0x08 (opence_wire.h) */
 static boolean network_game_server_join_word_dropped(
 	unsigned announce,
 	unsigned char const *tail,
@@ -2277,9 +2277,10 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			delta_legacy_hold) */
 			delta_legacy_hold(network_game_server_get_state(server, NULL) != _network_game_server_state_pregame ||
 				network_game_server_game_is_loading(server));
-			/* (port: while the game needs one of OpenCE's optional rules, 45
-			and their flag 0x08, so OpenCE's clients of 45 offer it in their
-			join: opence_wire.h; otherwise as ever) */
+			/* (port: OpenCE's flag 0x08 always, so OpenCE's clients of 45
+			offer their features in their join; and while the game needs one
+			of their optional rules, 45: opence_wire.h; otherwise the number
+			as ever) */
 			{
 				unsigned int advertised = opence_wire_host_advertised_version((unsigned int)delta_legacy_announce());
 

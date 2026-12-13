@@ -3015,7 +3015,7 @@ void network_test_update(
 				network_test.setup_seconds = 0.0f;
 			}
 			/* (debug.network_test_enemy_entry_rule: the host hosts the rule,
-			on for every round, as a dedicated server's override does: 0x08
+			on for every round, as a dedicated server's override does: 45
 			advertised, the round's bit, and the admission) */
 			if (network_test.enemy_entry_rule && !network_test.enemy_entry_rule_set && global_network_game_server_get() &&
 				network_test.map_set)

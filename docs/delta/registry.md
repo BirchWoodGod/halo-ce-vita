@@ -220,7 +220,7 @@ A version word below 0xFF00: a network version.
 | 2 | 0x01 | `distributed` | the distributed netcode (always set) | the game protocol | in use |
 | 2 | 0x02 | `in_progress` | the game is under way | the game protocol | in use |
 | 2 | 0x04 | `dedicated` | a dedicated server (version 39 and later); the old Delta layout's flag before that | the game protocol | in use |
-| 2 | 0x08 | `mcc` | the host plays the MCC network protocol's join and settings record ([peer.md](peer.md#mcc-games)) | the MCC network protocol (from GulchCE) | reserved: used by older GulchCE builds; no current build sets them |
+| 2 | 0x08 | `mcc` | from OpenCE's network version 45: the host reads the feature bits of a join word (OpenCE's; hosts of wire `chupa-45a` and later set it always). From older GulchCE hosts: the host plays the MCC network protocol's join and settings record ([peer.md](peer.md#mcc-games)) | OpenCE's join features; the MCC network protocol (from GulchCE) | in use: OpenCE 45 hosts and Chupathingy hosts from `chupa-45a` set it; the MCC meaning only from older GulchCE builds |
 | 3 |  | `kind` | the game's kind (version 37 and later), 0 before | the game protocol | in use |
 | 4 |  | `mcc_version` | with the flag 0x08, the MCC network protocol's version | the MCC network protocol (from GulchCE) | reserved: used by older GulchCE builds; no current build sets them |
 | 5 to 16 |  |  | zero, but for the old Delta layout ([peer.md](peer.md#the-old-layout)) |  | reserved |

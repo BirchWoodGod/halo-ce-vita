@@ -53,7 +53,9 @@ unsigned opence_wire_join_word_read(unsigned word, int reads_features, unsigned 
 	word &= 0xFFFF;
 	if (reads_features && (word & ~HALO_PORT_JOIN_MASK) == OPENCE_WIRE_FEATURES_VERSION)
 	{
-		found = word & HALO_PORT_JOIN_MASK;
+		/* (a feature this build doesn't play, UTF-8 chat today, is masked
+		off: the host reads it as not offered) */
+		found = word & HALO_PORT_JOIN_MASK & opence_wire_features_played();
 		word = OPENCE_WIRE_FEATURES_VERSION;
 	}
 	if (features)

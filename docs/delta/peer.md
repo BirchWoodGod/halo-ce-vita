@@ -456,7 +456,7 @@ The stock layout:
 | Bytes | Meaning |
 | --- | --- |
 | 0, 1 | the network version the host announces (little-endian) |
-| 2 | flags: 0x01 the distributed netcode (always set), 0x02 the game is under way, 0x04 a dedicated server (version 39 and later), 0x08 the MCC network protocol ([below](#mcc-games)) |
+| 2 | flags: 0x01 the distributed netcode (always set), 0x02 the game is under way, 0x04 a dedicated server (version 39 and later), 0x08 the host reads OpenCE's join features (from their version 45; hosts of wire `chupa-45a` and later always set it), or from an older GulchCE host the MCC network protocol ([below](#mcc-games)) |
 | 3 | the game's kind (version 37 and later: a game type in the low seven bits, 0 none, 1 SWAT, 2 Infection, 3 Gun Game; Hardcore in bit 7); 0 before 37 |
 | 4 | with the flag 0x08, the MCC network protocol's version; otherwise zero, but for the old layout below |
 | 5 to 16 | zero, but for the old layout below |
@@ -589,11 +589,15 @@ GulchCE: the flag says the host plays an MCC map's game with that
 protocol's join and settings record, and byte 4 is the protocol's version
 (65 in Chupathingy's copy). Chupathingy carries that code but builds it
 into none of its releases: its MCC games go over Delta Peer (`mcc_maps`,
-HOST_NUMBER), so its hosts never set the flag or the byte, and its clients
-don't read them. A reader that doesn't play that protocol ignores both.
+HOST_NUMBER), and its clients don't read the flag or the byte as that
+protocol's. A reader that doesn't play that protocol ignores both.
 Current GulchCE builds no longer set them either; only older GulchCE
-hosts do. Both stay reserved, never given another meaning, so a reader
-still reads those older hosts safely.
+hosts do. Byte 4 stays reserved. The flag has a second meaning since
+OpenCE's network version 45: the host reads the feature bits of a join
+word (OpenCE's; [opence-compat.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/opence-compat.md)).
+OpenCE 45 hosts set it, and so do Chupathingy's hosts from wire
+`chupa-45a`, always. Byte 4 tells the two apart: only the MCC protocol
+puts a version there.
 
 ### Content Evolved's modded games
 

@@ -403,7 +403,7 @@ struct network_game_server;
 int opence_wire_host_takes_features(void);
 int opence_wire_host_takes_features(void) { return 1; }
 int opence_wire_host_reads_features(void);
-int opence_wire_host_reads_features(void) { return 0; }
+int opence_wire_host_reads_features(void) { return 1; }
 unsigned opence_wire_host_advertised_version(unsigned announce);
 unsigned opence_wire_host_advertised_version(unsigned announce) { return announce; }
 static int opence_wire_stub_word;

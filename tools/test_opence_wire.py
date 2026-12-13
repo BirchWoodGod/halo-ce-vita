@@ -2,7 +2,8 @@
 
 Its rules, built alone with network_rules.c: the join word a client of ours
 sends (OpenCE's 45 feature bits only to a host that advertises 0x08), how a
-host reads one, admission for a round that needs a rule, the seat rule of
+host reads one (every host of ours advertises 0x08 and masks off UTF-8 chat,
+which this build doesn't play), admission for a round that needs a rule, the seat rule of
 enemy vehicle entry, and the join request's bytes on the wire. A model of an
 OpenCE 45 host's reading (written from our spec, docs/opence-compat.md)
 checks that it takes our word as a 45 that plays enemy vehicle entry.
@@ -73,7 +74,11 @@ int main(void)
 	/* a host's reading */
 	CHECK(opence_wire_join_word_read(0x802D, 0, &features) == 0x802D && features == 0, "a host without 0x08 strips nothing");
 	CHECK(opence_wire_join_word_read(0x802D, 1, &features) == 45 && features == 0x8000, "45 with enemy vehicle entry");
-	CHECK(opence_wire_join_word_read(0xC02D, 1, &features) == 45 && features == 0xC000, "45 with both");
+	CHECK(opence_wire_join_word_read(0xC02D, 1, &features) == 45 && features == 0x8000, "45 with both: UTF-8 chat masked off");
+	CHECK(opence_wire_join_word_read(0x402D, 1, &features) == 45 && features == 0, "45 with UTF-8 chat alone: no feature");
+	CHECK(opence_wire_join_word_taken(0x402D, 44, 1), "an OpenCE 45 client offering chat: taken by a host of 44");
+	CHECK(!opence_wire_admission_refused(0, features, 0), "and admitted while no rule is on");
+	CHECK(opence_wire_admission_refused(0x8000, features, 0), "chat alone, the rule on: refused");
 	CHECK(opence_wire_join_word_read(0x402B, 1, &features) == 0x402B && features == 0, "43 with a bit is no 43");
 	CHECK(opence_wire_join_word_read(44, 1, &features) == 44 && features == 0, "a plain 44");
 	CHECK(opence_wire_join_word_taken(44, 44, 0) && opence_wire_join_word_taken(44, 44, 1), "a plain match taken");
@@ -136,16 +141,16 @@ int main(void)
 	}
 	CHECK(network_rules_join_request_tail_word(39, 0x802D, tail, (int)sizeof(tail)) == 0, "a host of 39: the Xbox's request");
 	CHECK(network_rules_join_request_tail_word(44, 0x802D, tail, 100) == -1, "no room");
-	/* a host of ours (no flag) refuses bits as before; a host of 45 with
-	the same layout reads the number off them */
+	/* the layout alone refuses bits, as before; the wire (every host of ours
+	reads them) takes the number off them */
 	network_rules_join_request_tail_word(44, 0x802D, tail, (int)sizeof(tail));
 	CHECK(network_rules_join_request_refused(44, tail, 236), "our hosts refuse a word with bits, as before");
 	CHECK(network_rules_join_request_word(44, tail, 236) == 0x802D, "the host reads the word back");
 	CHECK(network_rules_join_request_word(44, tail, 234) == -1, "a request of another length has none");
 	CHECK(network_rules_join_request_word(41, tail, 234) == -1, "a host of 41 reads none");
-	/* (a host that hosts rules takes it: 45 with the bit, to a host of 44) */
+	/* (every host of ours takes it: 45 with the bit, to a host of 44) */
 	CHECK(opence_wire_join_word_taken((unsigned)network_rules_join_request_word(44, tail, 236), 44, 1),
-		"a host that hosts rules takes it");
+		"a host of ours takes it");
 	CHECK(opence_wire_join_word_taken(45, 44, 1), "and a plain 45, refused later by the rule if it needs one");
 
 	printf("%d failures\n", failures);
@@ -185,10 +190,28 @@ def test_round_bit_is_the_network_games():
     assert re.search(r"X\(enemy_vehicle_entry, 0x8000, 4, 7, 45\)", rules)
 
 
+def test_every_host_reads_feature_bits():
+    """every host of ours advertises OpenCE's flag 0x08 and takes a word of
+    45 with feature bits, always (a player's host too, with no rule on); it
+    advertises 45 only while a round needs a rule"""
+    game = read("source/networking/opence_wire_game.c")
+    reads = re.search(r"int opence_wire_host_reads_features\(void\)\s*\{(.*?)\n\}", game, re.S).group(1)
+    assert reads.strip() == "return 1;"
+    takes = re.search(r"int opence_wire_host_takes_features\(void\)\s*\{(.*?)\n\}", game, re.S).group(1)
+    assert takes.strip() == "return opence_wire_host_reads_features();"
+    advertised = re.search(r"unsigned opence_wire_host_advertised_version\(unsigned announce\)\s*\{(.*?)\n\}",
+                           game, re.S).group(1)
+    assert "opence_wire_host_needs_now(global_network_game_server_get()) != 0" in advertised
+    assert "opence_wire_host_reads_features" not in advertised
+    handler = read("source/networking/network_server_message_handler.c")
+    assert re.search(r"HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG\s*\|\s*\(byte\)opence_wire_advertised_flags\("
+                     r"opence_wire_host_reads_features\(\)\)", handler)
+
+
 def test_only_operators_turn_hosting_on():
-    """a host reads feature bits and turns the rule on only once something
-    configures it: the dedicated server (its settings) and the network test;
-    a player's host never does, whatever its gametype says"""
+    """a host turns the rule on only once something configures it: the
+    dedicated server (its settings) and the network test; a player's host
+    never does, whatever its gametype says"""
     callers = []
     for folder in ("source", "port/linux/game", "port/linux/src", "port/linux/host"):
         for path in (ROOT / folder).rglob("*.c"):

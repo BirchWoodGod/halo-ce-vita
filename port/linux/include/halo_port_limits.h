@@ -170,8 +170,9 @@ A plain 43, 44 or 45 promises no extensions. */
 /* (OpenCE's 45, as this build plays it: enemy vehicle entry, not UTF-8
 chat. A client of ours offers it (45 | 0x8000) only to a host whose
 advertisement carries the flag; to any other it says its host's number alone
-(network_rules_join_request_tail). No host of ours sets the flag yet, so
-OpenCE's clients of 45 send it a plain number. All of it goes through the
+(network_rules_join_request_tail). Every host of ours sets the flag, so
+OpenCE's clients of 45 offer it their features; it masks off UTF-8 chat,
+which this build doesn't play. All of it goes through the
 OpenCE compatibility wire, source/networking/opence_wire.h;
 tools/test_opence_join_features.py and tools/test_opence_wire.py check it.) */
 

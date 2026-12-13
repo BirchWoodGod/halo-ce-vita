@@ -47,9 +47,14 @@ What this build does:
   whose advertisement has 0x08 it sends `45 | 0x8000` (0x802D). To any other
   host it sends the host's number alone, as before
   (`opence_wire_join_word`).
-- **As a host**, it sets 0x08 only while a game needs one of their rules,
-  which only a dedicated server's operator can turn on ("Hosting a rule").
-  Otherwise OpenCE's clients send it a plain number, as they do today.
+- **As a host**, it always sets 0x08, a player's host and a dedicated
+  server alike, while it still announces its own number (44 today). OpenCE's
+  clients of 45 then offer their features in a join word of 45, which it
+  takes while it announces 43 to 45. It masks off the bits it doesn't play:
+  UTF-8 chat (bit 14) is read as not offered, so chat and admission are as
+  before, and no one is refused for it. Enemy vehicle entry (bit 15) is kept
+  for each machine, but it only matters in a round the host turns the rule on
+  for, which only a dedicated server's operator can do ("Hosting a rule").
 
 ## Enemy vehicle entry
 
@@ -88,7 +93,8 @@ turned away from those games and no update could help them.
 ### Hosting a rule
 
 Only a dedicated server hosts the rule. A player's host never does, whatever
-its gametype's flag says: its rounds play stock, and it never sets 0x08.
+its gametype's flag says: its rounds play stock (it still sets 0x08, as every
+host of ours does, and never refuses anyone for a rule).
 The operator turns it on with a game type's `vehicles.enemy_vehicle_entry`,
 or with the server's `enemy_vehicle_entry_override_gametype` and
 `enemy_vehicle_entry` settings (both off by default), which take the place of
@@ -98,16 +104,17 @@ the game types' rule from the next map. A host with the rule:
    the override's value if set, else the gametype's flag; never in co-op.
    It writes bit 4 and keeps it for the round, late joiners too.
 2. While the rule is needed now (in the lobby, the next round's decision;
-   loading or playing, the round's bit), advertises 45 with flag 0x08,
-   whatever it announces otherwise.
+   loading or playing, the round's bit), advertises 45 (with flag 0x08, as
+   always), whatever it announces otherwise.
 3. Takes a join word of 45, with or without feature bits, while it announces
-   43 to 45, and keeps each machine's features.
+   43 to 45, and keeps each machine's features (as every host of ours does).
 4. Refuses a join without bit 15 while the rule is needed now ("version too
    old", OpenCE's refusal 0), direct joins and late joins alike.
 5. As a round with the rule starts, drops every joined remote machine that
    didn't offer bit 15, and waits up to 2 seconds for them to go before
    sending the round's settings. The host's own players stay.
-6. With the rule off, it advertises and admits exactly as before.
+6. With the rule off, it advertises its own number and admits as any host
+   of ours does.
 
 This drops older Chupathingy builds and our consoles too, as OpenCE drops
 their own older clients. A Delta notice for them would be nicer; for now
@@ -153,14 +160,17 @@ advertisements (Delta on) sends the feature bits to a 0x08 host. One that
 doesn't keeps sending the plain number. Either way it plays enemy vehicle
 entry when its host turns it on. Console builds of the new wire need a
 release, as any wire change does. Older console builds keep playing with
-every host of ours, as no host of ours turns the rule on.
+every host of ours while the rule is off: they read no advertisement flag
+and send the plain number, which every host of ours takes.
 
 ## Tests
 
 - `tools/test_opence_wire.py`: the rules alone (join word both ways,
-  admission, the seat rule, the rules table), the join request's bytes on
-  the wire, and checks that the client and `units.c` go through the wire,
-  that only the dedicated server and the network test turn hosting on, and
+  admission, UTF-8 chat masked off, the seat rule, the rules table), the
+  join request's bytes on the wire, and checks that the client and `units.c`
+  go through the wire, that every host advertises 0x08 (and 45 only while a
+  rule is needed), that only the dedicated server and the network test turn
+  hosting on, and
   that the round bit is written before a round's settings go out.
 - `tools/test_opence_join_features.py`: the join word to hosts of 42 to 46
   without the flag, 45 and 46 played by 44's layout.
@@ -173,7 +183,7 @@ every host of ours, as no host of ours turns the rule on.
 | OpenCE 45 dedicated, enemy vehicle entry on | 0.9.2c | refused, "version too old" (known; fixed by updating) |
 | OpenCE 45 dedicated, rule off | this build | joins and plays |
 | OpenCE 45 player host | this build, 0.9.2c | joins and plays |
-| this build | OpenCE 45 | joins and plays (plain number) |
+| this build | OpenCE 45 | joins and plays (it offers its features to our 0x08; UTF-8 chat masked off) |
 | this build's dedicated server | OpenCE 45 and this build | both join and play |
 | this build's dedicated server, the rule on | OpenCE 45, this build | both join (they offer bit 15) and play |
 | this build's dedicated server, the rule on | 0.9.2c | refused, "version too old" |

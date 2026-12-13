@@ -291,9 +291,11 @@ OpenCE compatibility wire (`source/networking/opence_wire.h`,
 send `45 | 0x8000`, and to any other host its number alone. When the host
 turns the rule on for a round (the network game's `cooperative_flags` bit 4),
 a player may take an empty seat of a vehicle an opponent rides in. Its hosts
-never set 0x08 and never turn the rule on, so OpenCE's clients of 45 join them
-with a plain number (`tools/test_opence_join_features.py`,
-`tools/test_opence_wire.py`).
+always set 0x08 and take a word of 45 with feature bits while they announce
+43 to 45, so OpenCE's clients of 45 offer their features; UTF-8 chat is
+masked off (read as not offered). Only a dedicated server turns the rule on,
+and only then does a host advertise 45 and refuse a join without bit 15
+(`tools/test_opence_join_features.py`, `tools/test_opence_wire.py`).
 
 A host plays by the number it announces (`delta_legacy_announce()`: the
 built-in one, or a legacy table's), which is the number of every OpenCE

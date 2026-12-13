@@ -705,9 +705,9 @@ static void initialize(
 	/* OpenCE's optional rules (source/networking/opence_wire.h): a
 	dedicated server hosts them, by its game types' enemy_vehicle_entry or,
 	with enemy_vehicle_entry_override_gametype, by enemy_vehicle_entry alone
-	(both off unless set). While a round needs the rule the server
-	advertises 45 with OpenCE's flag 0x08 and refuses machines that do not
-	play it; otherwise it advertises and admits as ever */
+	(both off unless set). Like every host of ours it advertises OpenCE's
+	flag 0x08; while a round needs the rule it also advertises 45 and
+	refuses machines that do not play it; otherwise it admits as ever */
 	{
 		boolean override = setting_flag("HALO_DEDICATED_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE", &settings,
 			SERVER_SETTING_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE, FALSE);

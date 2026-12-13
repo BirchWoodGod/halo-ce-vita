@@ -83,17 +83,18 @@ unsigned opence_wire_host_needs_now(struct network_game_server *server)
 
 int opence_wire_host_reads_features(void)
 {
-	return opence_wire_host_needs_now(global_network_game_server_get()) != 0;
+	return 1;
 }
 
 int opence_wire_host_takes_features(void)
 {
-	return opence_wire_host.hosts_rules;
+	return opence_wire_host_reads_features();
 }
 
 unsigned opence_wire_host_advertised_version(unsigned announce)
 {
-	return opence_wire_host_reads_features() && announce >= OPENCE_WIRE_FEATURES_OLDEST_HOST &&
+	return opence_wire_host_needs_now(global_network_game_server_get()) != 0 &&
+		announce >= OPENCE_WIRE_FEATURES_OLDEST_HOST &&
 		announce <= OPENCE_WIRE_FEATURES_VERSION ? OPENCE_WIRE_FEATURES_VERSION : announce;
 }
 
