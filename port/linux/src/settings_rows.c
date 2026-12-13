@@ -248,8 +248,14 @@ static const char *const resolution_limit_choices[] = { "480", "720", "900", "10
 static const char *const resolution_limit_names[] = { "480 (XBOX)", "720", "900", "1080", "NATIVE", NULL };
 /* (display.max_fps: 30 the Xbox's own frames, the others smooth, 0 the
 display's refresh rate, -1 no limit: port_config.c's config_interpolation) */
+#ifdef HALO_CONSOLE
+/* (a console's: the Xbox's or the TV's, as its page of widgets has them) */
+static const char *const max_fps_choices[] = { "30", "0", NULL };
+static const char *const max_fps_names[] = { "30 (XBOX)", "DISPLAY", NULL };
+#else
 static const char *const max_fps_choices[] = { "30", "60", "120", "144", "0", "-1", NULL };
 static const char *const max_fps_names[] = { "30 (XBOX)", "60", "120", "144", "DISPLAY", "UNLIMITED", NULL };
+#endif
 static const char *const field_of_view_choices[] = { "60", "65", "70", "75", "80", "85", "90", "95", "100", "105",
 	"110", "120", NULL };
 static const char *const field_of_view_names[] = { "60", "65", "70 (XBOX)", "75", "80", "85", "90", "95", "100", "105",
@@ -1864,8 +1870,16 @@ static const struct
 	  "none|normal|overshield", NULL, NULL },
 	{ "game.bomb_open_pitch_fumble", "FUMBLE", "Grifball Open Pitch: a melee knocks the bomb loose.", NULL, NULL,
 	  NULL },
+	/* (forge.h's FORGE_BUILD_MAXIMUM_OBJECTS and _AI: a build with the
+	console's tables, configure.py --console-limits, stops at the console's
+	numbers, as port_config.c's help says) */
+#ifdef HALO_CONSOLE_LIMITS
+	{ "game.forge_objects", "FORGE OBJECTS", "The most objects a layout holds.", "64|128|256", NULL, NULL },
+	{ "game.forge_ai", "FORGE AI", "The most AI alive at once.", "8|16|32", NULL, NULL },
+#else
 	{ "game.forge_objects", "FORGE OBJECTS", "The most objects a layout holds.", "64|128|256|512", NULL, NULL },
 	{ "game.forge_ai", "FORGE AI", "The most AI alive at once.", "8|16|32|64|128", NULL, NULL },
+#endif
 	{ "game.forge_hold_to_delete", "HOLD TO DELETE", "Off deletes at a press.", "off|controller|all", NULL,
 	  NULL },
 	{ "game.forge_grab_range", "FORGE REACH", "How far Forge's crosshair grabs.", "near|medium|far", NULL, NULL },
@@ -2281,6 +2295,23 @@ static int all_found(const struct values *values, const char *value)
 	}
 	return -1;
 }
+
+#ifdef SETTINGS_ROWS_TEST
+/* (tools/tests/settings_rows_test.c's valuelists) ALL's own values of a
+key, "a|b|c": none for a key ALL shows a page's row of, or has no row of */
+void settings_all_value_list(const char *key, char *text, int size)
+{
+	struct values values;
+	int index, length = 0;
+
+	text[0] = '\0';
+	if (all_page_row(key) >= 0 || all_index(key) < 0)
+		return;
+	all_values(key, &values);
+	for (index = 0; index < values.count && length < size; index++)
+		length += snprintf(text + length, (size_t)(size - length), "%s%s", index ? "|" : "", values.value[index]);
+}
+#endif
 
 void settings_all_value(const char *key, char *text, int size)
 {

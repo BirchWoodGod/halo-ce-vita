@@ -185,6 +185,10 @@ DEFINES = {
 	# wherever the test runs: test_lighting_older_values)
 	"wiiu": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_WIIU_CONSOLE", "-DHALO_CONSOLE_GL_LAYER"],
 	"desktop_glow": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA"],
+	# (configure.py --console-limits: a desktop build with the console's
+	# tables, never a release: test_value_lists_agree's Forge caps)
+	"desktop_console_limits": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA",
+		"-DHALO_CONSOLE_LIMITS", "-Wno-unused-function"],
 }
 
 STUB_PLATFORM = """#include <stddef.h>
@@ -2837,6 +2841,10 @@ def test_rows_frame_rate(program, directory, kind):
 	check(rows["display.interpolation"] is None, f"rows/frame: SMOOTH MOTION {rows}")
 	if "\n# max_fps = " not in text:
 		return
+	# (a console's: 30 (XBOX) and DISPLAY, as its page of widgets has them)
+	if kind == "console":
+		check(rows["display.max_fps"] == ("DISPLAY", 1, 1, 2), f"rows/frame: {rows}")
+		return
 	check(rows["display.max_fps"] == ("DISPLAY", 4, 4, 6), f"rows/frame: {rows}")
 	# (30 picked: display.max_fps 30 alone, the game's own frames)
 	_, output = case.run("rows", "choose", "display.max_fps", "0")
@@ -3763,6 +3771,110 @@ def test_menus_one_home():
 				check(len(where) == 1, f"menus/{engine}/{platform}: {key} in {where}")
 
 
+# the settings whose homes list values that differ on purpose
+VALUE_LISTS_APART = {
+	# (the display's own sizes: menu_tags.c and the platform list them)
+	"display.resolution": "the display's resolutions",
+	"display.window_size": "the display's window sizes",
+	# (the Guide's row is display.hdr and display.hdr_output as one; the
+	# menus' page has display.hdr alone, and HDR DISPLAY a row of its own)
+	"display.hdr": "two settings in one row",
+}
+
+
+def menu_controls_lists():
+	"""port/linux/game/menu_controls.c's settings (the overlay's Controls
+	page): key -> its values ("%25:200:5" a percent's, as fractions)"""
+	text = (ROOT / "port/linux/game/menu_controls.c").read_text()
+	macros = dict(re.findall(r'^#define (\w+) "([^"]*)"$', text, re.M))
+	body = text[text.index("static struct setting const settings[] ="):]
+	body = body[:body.index("\n};")]
+	lists = {}
+	for key, values in re.findall(r'\{ _setting_\w+, "[^"]*", "([a-z_]+\.[a-z_0-9]+)",\s*"[^"]*",\s*([^,]+),', body):
+		joined = "".join(macros[part] if part in macros else part.strip('"') for part in
+			re.findall(r'"[^"]*"|\w+', values))
+		items = []
+		for item in joined.split("|"):
+			percent = re.fullmatch(r"%(\d+):(\d+):(\d+)", item)
+			if percent:
+				first, last, step = map(int, percent.groups())
+				items += [f"{value / 100:g}" for value in range(first, last + 1, step)]
+			else:
+				items.append(item)
+		lists[key] = items
+	return lists
+
+
+def test_value_lists_agree(program, directory, kind):
+	"""#2563: a setting offers the same values wherever it has a row: the
+	Guide's and the setup screen's rows (settings_rows.c), ALL's own list,
+	the menus' pages of widgets (tools/port_settings.py) on the build's
+	platform, and the overlay's Controls page (menu_controls.c). Numbers
+	compare as numbers, ON/OFF as true/false; the lists apart on purpose are
+	VALUE_LISTS_APART's. A --console-limits build's Forge rows stop at its
+	caps (forge.h)."""
+	case = Case(program, directory / "value_lists")
+	fresh_file(case, kind)
+	_, output = case.run("rows", "valuelists")
+	homes = {}
+	for key, home, values in re.findall(r"^([a-z_]+\.[a-z_0-9]+)\.(row|all)values=(.*)$", output, re.M):
+		homes.setdefault(key, {})[f"settings_rows.c's {home}"] = values.split("|")
+	check(homes, f"value_lists/{kind}: none: {output[-400:]}")
+	platform = {"android": "android", "console": "console"}.get(kind, "desktop")
+	sys.path.insert(0, str(ROOT / "tools"))
+	import port_settings
+	widget_rows = []
+	for name, spec in [*port_settings.SCREENS.items(), *port_settings.CHUPATHINGY_ONLY.items()]:
+		widget_rows += [(name, row) for row in spec["rows"]]
+		widget_rows += [(f"{name}/{view}", row) for view, _, _, view_rows in spec.get("views", []) for row in view_rows]
+	for view, view_rows in (("mouse", port_settings.MOUSE_ROWS), ("gamepad", port_settings.GAMEPAD_ROWS),
+			("gyro", port_settings.GYRO_ROWS)):
+		widget_rows += [(f"controls_setup/{view}", row) for row in view_rows]
+	for where, row in widget_rows:
+		if row[1] and isinstance(row[2], list) and (not row[4] or platform in row[4].split()):
+			homes.setdefault(row[1], {})[f"port_settings.py's {where}"] = [value for _, value in row[2]]
+	if platform != "console":
+		for key, values in menu_controls_lists().items():
+			homes.setdefault(key, {})["menu_controls.c"] = values
+
+	def normal(value):
+		value = {"on": "true", "off": "false", "yes": "true", "no": "false"}.get(value.lower(), value.lower())
+		try:
+			return f"{float(value):g}"
+		except ValueError:
+			return value
+
+	compared = 0
+	for key, where in sorted(homes.items()):
+		if len(where) < 2 or key in VALUE_LISTS_APART or key.startswith("profile."):
+			continue
+		compared += 1
+		lists = {home: {normal(value) for value in values} for home, values in where.items()}
+		# (V-SYNC's ADAPTIVE: only where the build has tuning.present_mode;
+		# the menus' page leaves it out there at run time, setting_load)
+		if key == "display.vsync" and "adaptive" not in lists.get("settings_rows.c's row", {"adaptive"}):
+			lists = {home: values - {"adaptive"} for home, values in lists.items()}
+		first = next(iter(lists))
+		for home, values in lists.items():
+			check(values == lists[first], f"value_lists/{kind}: {key}: {first} has {sorted(lists[first])}, "
+				f"{home} {sorted(values)}")
+	check(compared >= 10, f"value_lists/{kind}: only {compared} settings with two homes compared")
+	forge = (ROOT / "port/linux/game/forge.h").read_text()
+	limits = forge[forge.index("#ifdef HALO_CONSOLE_LIMITS"):]
+	limits = limits[:limits.index("#endif")]
+	console, desktop = limits.split("#else")
+	caps = console if "-DHALO_CONSOLE_LIMITS" in DEFINES[kind] else desktop
+	for key, name in (("game.forge_objects", "OBJECTS"), ("game.forge_ai", "AI")):
+		values = homes.get(key, {}).get("settings_rows.c's all")
+		if not values:
+			continue
+		cap = int(re.search(rf"FORGE_BUILD_MAXIMUM_{name} (\d+)", caps).group(1))
+		least = int(re.search(rf"#define FORGE_MINIMUM_{name} (\d+)", forge).group(1))
+		numbers = [int(value) for value in values]
+		check(min(numbers) == least and max(numbers) == cap,
+			f"value_lists/{kind}: {key} offers {values}, the build takes {least} to {cap}")
+
+
 def test_all_table_keys():
 	"""settings_rows.c's ALL tables name settings the table has, and each
 setting's section is one of config.toml's (ALL lists by them)."""
@@ -3821,13 +3933,20 @@ def main():
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
 				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
-				test_rows_all, test_rows_clips):
+				test_rows_all, test_rows_clips, test_value_lists_agree):
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", kind)
 					print(f"ok   {kind}: {test.__name__}")
 				except AssertionError as error:
 					print(f"FAIL {kind}: {test.__name__}: {error}")
 					failures += 1
+		program = build(arguments.cc, "desktop_console_limits", directory / "desktop_console_limits_rows", rows=True)
+		try:
+			test_value_lists_agree(program, directory / "desktop_console_limits_rows" / "cases", "desktop_console_limits")
+			print("ok   desktop_console_limits: test_value_lists_agree")
+		except AssertionError as error:
+			print(f"FAIL desktop_console_limits: test_value_lists_agree: {error}")
+			failures += 1
 		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "xbox", "x360", "wiiu"):
 			program = build(arguments.cc, kind, directory / f"{kind}_lighting")
 			for test in (test_lighting_older_values, test_retired_values):
