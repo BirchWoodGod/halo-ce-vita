@@ -941,7 +941,7 @@ static void rejoin_given_up(
 			map_download_refusal_label(refusal));
 	else
 		snprintf(text, sizeof(text), "You don't have the %s map %.31s. Copy %.31s.map into %s.",
-			map_family_badge(_map_family_custom_edition), browser_screen.offer_file, browser_screen.offer_file,
+			map_family_kind(_map_family_custom_edition), browser_screen.offer_file, browser_screen.offer_file,
 			map_family_folder(_map_family_custom_edition));
 	browser_screen.offer_workshop = FALSE;
 	for (index = 0; text[index] && index < NUMBEROF(message) - 1; index++)
