@@ -124,7 +124,7 @@ the account: 0x01000000 `developer`, a developer of the issuing network's
 project; 0x02000000 `tester`, a tester of it; and 0x04000000 `owner`, its
 project lead ([registry.md](registry.md#device-certificates)). A
 certificate may carry more than one; Chupathingy draws the highest (owner,
-then developer, then tester) as a black, red or blue flame on the helmet.
+then developer, then tester) as a white, red or blue flame on the helmet.
 - A mark grants nothing: no capability, no permission, and never a role for
   moderation or bans. It is display data, like the handle it rides with.
 - A mark means something only together with the network whose root keys

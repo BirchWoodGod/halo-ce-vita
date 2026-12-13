@@ -5,7 +5,7 @@ A flame on a verified Chupathingy tester's, developer's or project lead's
 helmet, as the Halo 2 flaming helmets were for Bungie's staff
 (display.developer_flames, on by default; a viewer can turn them off, and a
 player can turn their own off on the site): blue for a tester, red for a
-developer, black for the project lead. Whose it is is
+developer, white for the project lead. Whose it is is
 profile_names_flame_role's: a card this copy checked from a bound proof, of
 this build's own network, its player shown by their verified name, whose
 device certificate carries an account mark (docs/delta/link.md, "Device
@@ -18,11 +18,7 @@ map's tags load (effects\particles\flash\bitmaps\burning flame, else ...\fire
 cloud; a map with neither shows none, said once), drawn from copies of its
 bitmaps, one a color, whose pixels are put on that color's ramp as the
 texture cache loads them (developer_flames_bitmap_loaded), so the map's own
-fire stays orange. The blue and red are added, as the map's fire is; adding
-can't darken, so the black one is drawn over what's behind it (its copy's
-alpha made from the sprite's brightness: a dark flame with a faint ember
-edge), or, when the sprite has no alpha to carry that (the stock maps'
-DXT1), taken away from it, and its ember edge added after.
+fire stays orange. Each is added to what's behind it, as the map's fire is.
 A sprite whose format has no color of its own (a luminance format) is
 tinted instead. The flame's sprites are this file's own, not the game's
 particles (which are game state): moved and drawn from the render with
@@ -99,16 +95,9 @@ enum
 	/* the fewest free transparent groups and vertex buffers left to the
 	map's effects drawn after these */
 	FREE_GROUPS_KEPT = 16,
-	/* the effect shaders' framebuffer blend functions
-	(rasterizer_set_framebuffer_blend_function's): added, taken away, and
-	alpha blended with premultiplied color */
+	/* the effect shaders' framebuffer blend function
+	(rasterizer_set_framebuffer_blend_function's): added */
 	FLAME_BLEND_ADD = 3,
-	FLAME_BLEND_SUBTRACT = 4,
-	FLAME_BLEND_PREMULTIPLIED = 7,
-	/* the copies of the map's sprite: a role's (its index), and the black
-	flame's ember edge when it is taken away */
-	FLAME_EMBER_COPIES = NUMBER_OF_DEVELOPER_FLAMES_ROLES,
-	NUMBER_OF_FLAME_COPIES,
 };
 
 /* each helmet's: sprites started a second, their life (seconds), their
@@ -184,10 +173,8 @@ static struct
 	/* recolored: each role's copies drawn in its place, their pixels on its
 	ramp; else the map's own, tinted */
 	boolean recolored;
-	/* every bitmap's format has an alpha channel the black flame's edge can
-	be put in (developer_flames_has_alpha): drawn over, else taken away */
-	boolean all_alpha;
-	struct bitmap_data copies[NUMBER_OF_FLAME_COPIES][MAXIMUM_FLAME_BITMAPS];
+	/* each role's copies (by its index) */
+	struct bitmap_data copies[NUMBER_OF_DEVELOPER_FLAMES_ROLES][MAXIMUM_FLAME_BITMAPS];
 	/* the sequences with sprites */
 	short sequence_count;
 	short sequences[8];
@@ -196,9 +183,8 @@ static struct
 static struct developer_flame flames[DEVELOPER_FLAMES_MOST];
 static short flames_live;
 static struct developer_flames_wearer_state wearers[DEVELOPER_FLAMES_WEARERS];
-/* each copy's (its blend function, developer_flames_draw_mode's; the ember
-edge added) */
-static struct shader_effect_definition flame_shaders[NUMBER_OF_FLAME_COPIES];
+/* the flames' shader: the game's additive effect, added */
+static struct shader_effect_definition flame_shader;
 static unsigned long flames_random_state = 0x9E3779B9UL;
 static long flames_frame = NONE;
 static unsigned long flames_time;
@@ -587,7 +573,6 @@ void developer_flames_tags_loaded(
 	flame_art.bitmap_count = 0;
 	flame_art.bitmaps = NULL;
 	flame_art.recolored = FALSE;
-	flame_art.all_alpha = FALSE;
 	flame_art.sequence_count = 0;
 	/* (an MCC map's particles are its own: mcc_particles.c) */
 	if (mcc_cache_tags_loaded())
@@ -604,7 +589,6 @@ void developer_flames_tags_loaded(
 		long index;
 		short role;
 		boolean recolorable = group->bitmaps.count > 0 && group->bitmaps.count <= MAXIMUM_FLAME_BITMAPS;
-		boolean all_alpha = recolorable;
 
 		for (index = 0; index < group->sequences.count && flame_art.sequence_count < (short)NUMBEROF(flame_art.sequences);
 			index++)
@@ -630,11 +614,10 @@ void developer_flames_tags_loaded(
 			bitmap's pixels must be the cache's, not the tag's) */
 			recolorable = TEST_FLAG(bitmap->flags, FLAME_BITMAP_CACHED_BIT) &&
 				developer_flames_recolorable(bitmap->format);
-			all_alpha = all_alpha && developer_flames_has_alpha(bitmap->format);
 		}
 		if (recolorable)
 		{
-			for (role = DEVELOPER_FLAMES_NONE + 1; role < NUMBER_OF_FLAME_COPIES; role++)
+			for (role = DEVELOPER_FLAMES_NONE + 1; role < NUMBER_OF_DEVELOPER_FLAMES_ROLES; role++)
 			{
 				for (index = 0; index < group->bitmaps.count; index++)
 				{
@@ -645,22 +628,12 @@ void developer_flames_tags_loaded(
 			}
 		}
 		flame_art.recolored = recolorable;
-		flame_art.all_alpha = recolorable && all_alpha;
-		/* (each role's blend: the black flame over, or taken away; its
-		ember edge added) */
-		for (role = 0; role < NUMBER_OF_FLAME_COPIES; role++)
-		{
-			int mode = role == FLAME_EMBER_COPIES ? DEVELOPER_FLAMES_ADD :
-				developer_flames_draw_mode(role, flame_art.all_alpha);
-
-			flame_shaders[role] = global_shader_effect_additive;
-			flame_shaders[role].framebuffer_blend_function = mode == DEVELOPER_FLAMES_OVER ? FLAME_BLEND_PREMULTIPLIED :
-				mode == DEVELOPER_FLAMES_SUBTRACT ? FLAME_BLEND_SUBTRACT : FLAME_BLEND_ADD;
-		}
+		flame_shader = global_shader_effect_additive;
+		flame_shader.framebuffer_blend_function = FLAME_BLEND_ADD;
 		flame_group_index = group_index;
-		platform_log("developer flames: %s, %ld bitmaps (format %d), %s, the black one %s",
+		platform_log("developer flames: %s, %ld bitmaps (format %d), %s",
 			flame_bitmap_names[name_index - 1], (long)group->bitmaps.count, (int)flame_art.bitmaps[0].format,
-			recolorable ? "colored copies" : "tinted", flame_art.all_alpha ? "drawn over" : "taken away, its edge added");
+			recolorable ? "colored copies" : "tinted");
 	}
 }
 
@@ -672,7 +645,6 @@ void developer_flames_tags_unloaded(
 	flame_art.bitmap_count = 0;
 	flame_art.bitmaps = NULL;
 	flame_art.recolored = FALSE;
-	flame_art.all_alpha = FALSE;
 	flame_art.sequence_count = 0;
 }
 
@@ -685,28 +657,25 @@ void developer_flames_bitmap_loaded(
 
 	if (!flame_art.recolored)
 		return;
-	for (role = DEVELOPER_FLAMES_NONE + 1; role < NUMBER_OF_FLAME_COPIES; role++)
+	for (role = DEVELOPER_FLAMES_NONE + 1; role < NUMBER_OF_DEVELOPER_FLAMES_ROLES; role++)
 	{
 		if (bitmap >= flame_art.copies[role] && bitmap < flame_art.copies[role] + flame_art.bitmap_count)
 			break;
 	}
-	if (role == NUMBER_OF_FLAME_COPIES)
+	if (role == NUMBER_OF_DEVELOPER_FLAMES_ROLES)
 		return;
-	if (!developer_flames_recolor(role == FLAME_EMBER_COPIES ? DEVELOPER_FLAMES_OWNER : role,
-		role == FLAME_EMBER_COPIES ? DEVELOPER_FLAMES_EMBER : developer_flames_draw_mode(role, flame_art.all_alpha),
-		bitmap->format, (unsigned char *)xbox_pointer(bitmap->base_address), bitmap->pixels_size))
+	if (!developer_flames_recolor(role, bitmap->format, (unsigned char *)xbox_pointer(bitmap->base_address),
+		bitmap->pixels_size))
 	{
 		platform_log("developer flames: bitmap %ld's pixels (format %d, %ld bytes) can't be recolored (flame %d)",
 			(long)(bitmap - flame_art.copies[role]), (int)bitmap->format, (long)bitmap->pixels_size, (int)role);
 	}
 }
 
-/* (one role's flames in this view, as one run of sprites drawn from a set of
-copies (the role's, or the black flame's ember edge): shown, how many of
-its sprites show) */
+/* (one role's flames in this view, as one run of sprites drawn from its
+copies: shown, how many of its sprites show) */
 static void flames_render_role(
 	short role,
-	short copy_set,
 	real const view_fade[DEVELOPER_FLAMES_WEARERS],
 	short shown)
 {
@@ -725,7 +694,7 @@ static void flames_render_role(
 	if (flame_art.recolored)
 	{
 		for (index = 0; index < flame_art.bitmap_count; index++)
-			_texture_cache_bitmap_get_hardware_format(&flame_art.copies[copy_set][index], TRUE, TRUE);
+			_texture_cache_bitmap_get_hardware_format(&flame_art.copies[role][index], TRUE, TRUE);
 	}
 	else
 	{
@@ -736,7 +705,7 @@ static void flames_render_role(
 		tint_green = g;
 		tint_blue = b;
 	}
-	build_sprites_begin(&sprite_data, shown, flame_group_index, &flame_shaders[copy_set], 0);
+	build_sprites_begin(&sprite_data, shown, flame_group_index, &flame_shader, 0);
 	for (index = 0; index < DEVELOPER_FLAMES_MOST; index++)
 	{
 		struct developer_flame const *flame = &flames[index];
@@ -786,7 +755,7 @@ static void flames_render_role(
 			long bitmap_index = (long)(sprite_data.groups[index].bitmap - flame_art.bitmaps);
 
 			if (bitmap_index >= 0 && bitmap_index < flame_art.bitmap_count)
-				sprite_data.groups[index].bitmap = &flame_art.copies[copy_set][bitmap_index];
+				sprite_data.groups[index].bitmap = &flame_art.copies[role][bitmap_index];
 		}
 	}
 	build_sprites_end(&sprite_data);
@@ -842,18 +811,11 @@ void developer_flames_render(
 				shown[role]++;
 		}
 	}
-	/* (a run of sprites a role: each its own copies and blend; the black
-	flame taken away, then its ember edge added) */
+	/* (a run of sprites a role, each from its own copies) */
 	for (role = DEVELOPER_FLAMES_NONE + 1; role < NUMBER_OF_DEVELOPER_FLAMES_ROLES; role++)
 	{
-		if (!shown[role])
-			continue;
-		flames_render_role(role, role, view_fade, shown[role]);
-		if (flame_art.recolored &&
-			developer_flames_draw_mode(role, flame_art.all_alpha) == DEVELOPER_FLAMES_SUBTRACT)
-		{
-			flames_render_role(role, FLAME_EMBER_COPIES, view_fade, shown[role]);
-		}
+		if (shown[role])
+			flames_render_role(role, view_fade, shown[role]);
 	}
 }
 

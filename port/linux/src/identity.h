@@ -81,7 +81,7 @@ enum
 	IDENTITY_MARK_DEVELOPER = 0x01000000,
 	/* a tester of the network's project: a blue flame */
 	IDENTITY_MARK_TESTER = 0x02000000,
-	/* the network's project lead: a black flame */
+	/* the network's project lead: a white flame */
 	IDENTITY_MARK_OWNER = 0x04000000,
 };
 
