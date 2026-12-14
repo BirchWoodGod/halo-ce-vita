@@ -1176,6 +1176,40 @@ int halo2_mode_hud_shown(void)
 	return halo2_mode_hud_last;
 }
 
+/* (rfix5, render-lighting.md RL-10: the environment's texture pass doubled where the level's lightmap was baked at half
+its light - a Halo 2 level's, and a Halo 3 level's made for the overbright pass (h2_lighting_h3_overbright: the texel
+sqrt(light x exposure) / 2, h3_level.c light_texel). Halo 3's never took the doubling (this asked Halo 2's game alone),
+so its static light reached the frame at a quarter - two stops under the lightmap's own scale. HALO_H3_LIGHT_ROUND5=0:
+not doubled, as rfix4) */
+#ifdef HALO_HALO2
+int halo2_mode_environment_overbright(void)
+{
+	boolean h2_lighting_overbright(void);
+	static int round5 = -1;
+
+	if (round5 < 0)
+	{
+		char const *setting = getenv("HALO_H3_LIGHT_ROUND5");
+
+		round5 = !(setting && *setting && !atoi(setting));
+	}
+	/* (not the main menu's level: its light's stand-ins - menu rounds 10-24 - were fitted to Xenia's captures through
+	the quarter; doubled it came out +0.94 stop over the live golden frames, +0.44 undoubled) */
+	/* (STAND-IN, review L1: the main menu keeps the quarter. On the 360 the menu and the levels share one output path
+	(h3_frame.c round 22); it stays out until the menu's light - fitted at the quarter in menu rounds 10-24 - is redone.
+	Review M4: and only where the frame pass draws this frame (one window, the pass on) - split screen and
+	HALO_H3_FRAME=0 have no exposure, tone curve or transfer to take the doubled light back) */
+	if (halo2_mode_game() == 3)
+	{
+		boolean h3_menu_scene(void);
+		int h3_frame_pass_drawing(void);
+
+		return round5 && !h3_menu_scene() && h3_frame_pass_drawing() && h2_lighting_overbright();
+	}
+	return halo2_mode_lighting_overbright();
+}
+#endif
+
 int halo2_mode_lighting_overbright(void)
 {
 #ifdef HALO_HALO2

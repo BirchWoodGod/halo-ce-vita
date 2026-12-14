@@ -1772,6 +1772,14 @@ static boolean gp_test_command(char const *command)
 
 		/* ("tp X Y YAW Z", fix1: the ground under X Y Z+2 - a floor under a
 		roof - rather than the highest one) */
+		/* (rfix5, review M2: a player in a seat - The Storm starts him in a Warthog - gets out first: the factory's
+		first-person views are on foot) */
+		if (unit->object.parent_object_index != NONE)
+		{
+			void unit_exit_seat_end(long unit_index);
+
+			unit_exit_seat_end(unit_index);
+		}
 		top.x = at.x = x;
 		top.y = at.y = y;
 		top.z = given >= 4 ? z + 2.0f : 150.0f;
