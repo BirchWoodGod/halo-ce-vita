@@ -1921,10 +1921,9 @@ static void s4_update(long tick)
   grenades on (ai.c ai_initialize_for_new_map) while the mission had them
   off; a new mission starts on;
 - AIB-10b a task that inhibits grenades: none from its actors;
-- AIB-10c the difficulty's grenade timer (Easy 3, Normal 1.25, Heroic 1.1,
-  Legendary 0.5) on the character's delay between throws (the engine
-  scales only the chance). The ranges and the 1 enemy near the aim point
-  stay the engine's (the characters' own values, h3_characters.c).
+- AIB-10c/10f the throw decision as measured (h3_ai1_grenades_allowed):
+  fighting a seen target in range, no friend within 2 wu of it, its own
+  delay x the difficulty's timer, a chance per second.
 HALO_H3_AI1_GRENADES=0: none of it. */
 
 static struct
@@ -1933,7 +1932,7 @@ static struct
 	int mission;            /* -1 not set by the mission, 0 off, 1 on */
 	long last_throw[MAXIMUM_ACTORS];
 	long actor_of[MAXIMUM_ACTORS];
-	long refused_task, refused_timer, held;
+	long refused_task, refused_timer, refused_collateral, refused_test, decided, held;
 } g5 = { .mission = -1 };
 
 /* (h3_campaign.c, ai_grenades walked) */
@@ -1946,7 +1945,6 @@ static void g5_update(long tick)
 {
 	static char mission[128];
 
-	(void)tick;
 	if (g5.scenario != (void const *)global_scenario_get())
 	{
 		long k;
@@ -1960,6 +1958,10 @@ static void g5_update(long tick)
 		for (k = 0; k < MAXIMUM_ACTORS; k++)
 			g5.actor_of[k] = NONE;
 	}
+	if (tick % 1800 == 0 && tick > 0)
+		platform_log("h3 ai1: grenades: %ld throws decided; refused: %ld by task, %ld by delay, %ld friend near the target, %ld no "
+			"trajectory; the mission's switch %d (held %ld times)", g5.decided, g5.refused_task, g5.refused_timer, g5.refused_collateral,
+			g5.refused_test, g5.mission, g5.held);
 	if (g5.mission >= 0 && ai_globals && ai_globals->grenades_enabled != (g5.mission != 0))
 	{
 		ai_globals->grenades_enabled = g5.mission != 0;
@@ -1967,23 +1969,69 @@ static void g5_update(long tick)
 	}
 }
 
-/* (actions.c actor_action_consider_grenade) whether this actor may throw now */
+/* (actions.c actor_action_consider_grenade, after the mission's switch) AIB-10f (batch 2, answers Q10-10), the measured
+decision, made here in place of the engine's (its own check runs once per delay with the chance per check):
+- only an actor fighting a target it sees (the engine's status "visible" or better, its target an enemy);
+- the target within the character's grenade range (its variant's lower..upper bounds, from the disc's block);
+- no friend of the actor within 2 wu of the target (the collateral radius; INFERRED from the stop, AIB-10f);
+- its own last throw at least delay x the difficulty's grenade timer ago (Normal 12 s x 1.25 = 15 s);
+- then a chance per SECOND = the character's chance x the difficulty's grenade chance scale (Normal 0.25 x 0.5),
+  rolled each update as 1 - (1 - c)^(1/30); the throw is the engine's (actor_action_test_grenade's trajectory and its
+  enemy count - the target counts - , then actor_action_try_to_throw_grenade);
+- a task that inhibits grenades: none; the grenades carried (1..2) do not limit throws (the engine gives the actor its
+  grenade to throw).
+Returns FALSE when it decided (thrown or not); TRUE (the engine's own check) only with step 5 off. */
+extern boolean actor_action_test_grenade(long actor_index);
+extern boolean actor_action_try_to_throw_grenade(long actor_index, boolean known_trajectory);
+
 H2_ALIGN boolean h3_ai1_grenades_allowed(long actor_index)
 {
 	static float const timer_scale[4] = { 3.0f, 1.25f, 1.1f, 0.5f };
+	static float const chance_scale[4] = { 0.0f, 0.5f, 0.85f, 1.5f };
 	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
 	struct actor_datum *actor;
-	long tick;
+	struct actor_variant_definition const *variant;
+	struct prop_datum *prop;
+	real_point3d target_at;
+	long tick, target;
 	short difficulty;
+	real distance, chance, per_update;
+	struct data_iterator iterator;
+	struct actor_datum *other;
 
 	if (!h3_ai1_step(5) || absolute < 0 || absolute >= MAXIMUM_ACTORS || !(actor = actor_try_and_get(actor_index)))
 		return TRUE;
+	if (actor->meta.variant_definition_index == NONE)
+		return FALSE;
+	variant = actor_variant_definition_get(actor->meta.variant_definition_index);
+	if (variant->grenade_combat.grenade_type == NONE || variant->grenade_combat.trajectory_type == NONE)
+		return FALSE;
 	if (h3_ai1_step(2) && t1.loaded && t1.actor_of[absolute] == actor_index && t1.actor_task[absolute] != NONE &&
 		(t1.tasks[t1.actor_task[absolute]].inhibit & T1_INHIBIT_GRENADES))
 	{
 		g5.refused_task++;
 		return FALSE;
 	}
+	/* (fighting a target it sees) */
+	if (actor->state.combat_status < 7 || actor->target.target_prop_index == NONE)
+		return FALSE;
+	prop = prop_get(actor->target.target_prop_index);
+	target = prop->unit_index;
+	if (!prop->enemy || target == NONE || !object_try_and_get(target) || actor->meta.unit_index == NONE ||
+		!object_try_and_get(actor->meta.unit_index))
+	{
+		return FALSE;
+	}
+	object_get_origin(target, &target_at);
+	{
+		real_point3d origin;
+
+		object_get_origin(actor->meta.unit_index, &origin);
+		distance = (real)sqrt(distance_squared3d(&origin, &target_at));
+	}
+	if (distance < variant->grenade_combat.grenade_range_lower_bound || distance > variant->grenade_combat.grenade_range_upper_bound)
+		return FALSE;
+	/* (its own delay) */
 	tick = (long)game_time_get();
 	if (g5.actor_of[absolute] != actor_index)
 	{
@@ -1993,18 +2041,50 @@ H2_ALIGN boolean h3_ai1_grenades_allowed(long actor_index)
 	difficulty = game_difficulty_level_get();
 	if (difficulty < 0 || difficulty > 3)
 		difficulty = 1;
-	if (g5.last_throw[absolute] != NONE && tick >= g5.last_throw[absolute] && actor->meta.variant_definition_index != NONE)
+	if (g5.last_throw[absolute] != NONE && tick >= g5.last_throw[absolute] &&
+		(real)(tick - g5.last_throw[absolute]) < variant->grenade_combat.throw_grenade_delay * timer_scale[difficulty] * (real)TICKS_PER_SECOND)
 	{
-		struct actor_variant_definition const *variant = actor_variant_definition_get(actor->meta.variant_definition_index);
-		real wait = variant->grenade_combat.throw_grenade_delay * timer_scale[difficulty] * (real)TICKS_PER_SECOND;
+		g5.refused_timer++;
+		return FALSE;
+	}
+	/* (no friend within 2 wu of the target) */
+	data_iterator_new(&iterator, actor_data);
+	while ((other = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		real_point3d at;
 
-		if ((real)(tick - g5.last_throw[absolute]) < wait)
+		if (iterator.datum_index == actor_index || other->meta.unit_index == NONE || !object_try_and_get(other->meta.unit_index) ||
+			game_team_is_enemy(actor->meta.team_index, other->meta.team_index) ||
+			TEST_FLAG(object_get(other->meta.unit_index)->object.damage_flags, _object_dead_bit))
 		{
-			g5.refused_timer++;
+			continue;
+		}
+		object_get_origin(other->meta.unit_index, &at);
+		if (distance_squared3d(&at, &target_at) < 2.0f * 2.0f)
+		{
+			g5.refused_collateral++;
 			return FALSE;
 		}
 	}
-	return TRUE;
+	/* (the chance a second) */
+	chance = variant->grenade_combat.throw_grenade_chance * chance_scale[difficulty];
+	if (chance <= 0.0f)
+		return FALSE;
+	if (chance >= 1.0f)
+		chance = 0.999f;
+	per_update = 1.0f - (real)pow(1.0 - (double)chance, 1.0 / (double)TICKS_PER_SECOND);
+	if (real_seed_random(get_global_random_seed_address()) >= per_update)
+		return FALSE;
+	if (!actor_action_test_grenade(actor_index))
+	{
+		g5.refused_test++;
+		return FALSE;
+	}
+	actor->control.grenade_trying_to_throw = TRUE;
+	actor->control.grenade_last_check_time = tick;
+	actor_action_try_to_throw_grenade(actor_index, TRUE);
+	g5.decided++;
+	return FALSE;
 }
 
 /* (units.c through m1: a throw begun) */
