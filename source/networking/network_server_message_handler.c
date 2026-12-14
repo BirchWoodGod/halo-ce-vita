@@ -300,6 +300,7 @@ int delta_legacy_announce(void);
 void network_distributed_handle_message(long machine_index, word const *message, word size);
 void network_distributed_handle_stream_message(long machine_index, word const *message, word size);
 boolean network_distributed_lobby_message(long machine_index, void const *message, word size, boolean from_stream);
+boolean network_distributed_is_chat_line(void const *message, word size);
 boolean network_distributed_mcc_share_message(long machine_index, void const *message, word size);
 boolean network_distributed_mcc_admission_message(long machine_index, void const *message, word size);
 /* (the host's budget for a client machine's lobby messages) */
@@ -1881,9 +1882,13 @@ boolean network_game_server_handle_client_message(
 					}
 				}
 				/* (in game, from a machine that has loaded it, as a datagram
-				is: else dropped) */
+				is: else dropped. port: at the carnage report, a chat line
+				alone, from a machine that loaded the round: OpenCE's clients
+				say theirs there with the round's message) */
 				if (network_game_server_client_machine_is_joined_to_game(server, machine) &&
-					network_game_server_get_state(server, NULL) == _network_game_server_state_ingame &&
+					(network_game_server_get_state(server, NULL) == _network_game_server_state_ingame ||
+						(network_game_server_get_state(server, NULL) == _network_game_server_state_postgame &&
+							network_distributed_is_chat_line(message, message_buffer_size))) &&
 					network_game_server_client_machine_is_loaded(server, machine))
 				{
 					long machine_index;

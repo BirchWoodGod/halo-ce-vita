@@ -1391,6 +1391,14 @@ checkpoint (the header's further bytes of the game's layout, the epoch 0),
 reliably over the sender's stream, as OpenCE's builds send them. A message
 of ours (its header's 8 bytes, then the entry) to the machine, or the host
 (NONE): the size sent, 0 for none */
+boolean network_distributed_is_chat_line(
+	void const *message,
+	word size)
+{
+	return size >= sizeof(struct distributed_message_header) &&
+		((byte const *)message)[2] == _distributed_message_chat_up;
+}
+
 boolean network_distributed_between_rounds(
 	void)
 {

@@ -542,6 +542,11 @@ int network_distributed_lobby_send(long machine_index, byte type, void const *bo
 (the main menu's scene runs behind it as a game) or loading the next: no
 round is played */
 boolean network_distributed_between_rounds(void);
+/* (the host's message handler) whether a client's message is one of
+OpenCE's chat lines (_distributed_message_chat_up): the one kind taken at
+the carnage report, where OpenCE's clients say theirs with the round's
+message */
+boolean network_distributed_is_chat_line(void const *message, word size);
 boolean network_distributed_lobby_message(long machine_index, void const *message, word size, boolean from_stream);
 
 #endif // __NETWORK_DISTRIBUTED_H
