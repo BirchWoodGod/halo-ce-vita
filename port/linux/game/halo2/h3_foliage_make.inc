@@ -735,7 +735,7 @@ void h3_foliage_level_frame(struct h3_foliage_view const *view)
 	{
 		budget = getenv("HALO_H3_FOLIAGE_LIGHT_BUDGET") ? atol(getenv("HALO_H3_FOLIAGE_LIGHT_BUDGET")) : 600;
 		fade_factor = env_float("HALO_H3_FOLIAGE_FADE_FACTOR", 1.274f);
-		front_cw = getenv("HALO_H3_FOLIAGE_FRONT_CW") ? atoi(getenv("HALO_H3_FOLIAGE_FRONT_CW")) : 1;
+		front_cw = getenv("HALO_H3_FOLIAGE_FRONT_CW") ? atoi(getenv("HALO_H3_FOLIAGE_FRONT_CW")) : 0;   /* (counter-clockwise: clockwise showed Valhalla's rocks from inside) */
 	}
 	if (!halo_h3_foliage_draw || !foliage.lock_made)
 		return;
@@ -941,14 +941,88 @@ void h3_foliage_level_frame(struct h3_foliage_view const *view)
 }
 
 /* (RF-4, round 1; after the object kinds' slots are given) an instanced plant or rock whose (mesh, scale) kind got no
-slot of the 300 - drawn nowhere before - placed as the kind of the same mesh at the scale nearest its own that has
-one: every instance drawn. Its size is that kind's, not its own (Sierra 117's bsp_010: a few placements used once,
-within a few percent - logged): a STAND-IN until instances have a path of their own (the spec's other way) */
+slot of the 300 - drawn nowhere before (Sierra 117's bsp_010: 318 kinds) - is drawn: the slots are first shared out
+again while that helps (a left-out kind takes the slot of the kind that loses least - whose placements' size
+changes least going to their own mesh's next kind), then each left-out placement is placed as its mesh's kind of the
+nearest scale. Its size is that kind's, not its own (logged: the worst ratio): a STAND-IN until instances have a
+path of their own (the spec's other way: keyed by mesh, the scale per placement) */
+/* the size ratio (>= 1) from a key to the nearest other key of its mesh that has a slot (skip: a key left out of the
+search; 1e9 none) */
+H3_ALIGN static float foliage_key_nearest(struct build const *build, struct object_key const *key, long skip)
+{
+	long k;
+	float best = 1e9f;
+
+	for (k = 0; k < build->key_count; k++)
+	{
+		struct object_key const *other = &build->keys[k];
+		float ratio;
+
+		if (k == skip || other == key || other->slot == NONE || other->definition != key->definition || other->model == NONE ||
+			other->prop != NONE || other->equipment || other->scale <= 0 || key->scale <= 0)
+		{
+			continue;
+		}
+		ratio = (float)other->scale / (float)key->scale;
+		if (ratio < 1.0f)
+			ratio = 1.0f / ratio;
+		if (ratio < best)
+			best = ratio;
+	}
+	return best;
+}
+
+H3_ALIGN static boolean foliage_key_plain(struct object_key const *key)
+{
+	return key->model != NONE && !key->equipment && key->prop == NONE;
+}
+
 H3_ALIGN static void foliage_keys_alias(struct build *build)
 {
-	long i, moved = 0, still = 0;
+	long i, moved = 0, still = 0, traded = 0, round;
 	float worst = 1.0f;
 
+	/* (first the slots shared out again while it helps: the left-out kind farthest from its mesh's nearest kind with
+	a slot (a mesh with none: the farthest of all) takes the slot of the kind whose placements lose least going to
+	their own mesh's nearest other kind) */
+	for (round = 0; round < 400; round++)
+	{
+		long worst_key = NONE, donor = NONE;
+		float worst_ratio = 1.05f, donor_cost = 1e9f;
+
+		for (i = 0; i < build->key_count; i++)
+		{
+			struct object_key const *key = &build->keys[i];
+			float ratio;
+
+			if (key->slot != NONE || !foliage_key_plain(key) || !key->uses)
+				continue;
+			ratio = foliage_key_nearest(build, key, NONE);
+			if (ratio > worst_ratio)
+				worst_key = i, worst_ratio = ratio;
+		}
+		if (worst_key == NONE)
+			break;
+		for (i = 0; i < build->key_count; i++)
+		{
+			struct object_key const *key = &build->keys[i];
+			float cost;
+
+			if (key->slot == NONE || !foliage_key_plain(key))
+				continue;
+			cost = foliage_key_nearest(build, key, NONE);
+			if (cost < donor_cost)
+				donor = i, donor_cost = cost;
+		}
+		if (donor == NONE || donor_cost >= worst_ratio)
+			break;
+		build->keys[worst_key].slot = build->keys[donor].slot;
+		build->slot_key[build->keys[worst_key].slot] = worst_key;
+		build->keys[donor].slot = NONE;
+		traded++;
+	}
+	if (traded)
+		platform_log("h3 foliage: instances: %ld object kinds' slots given to left-out kinds farther from their mesh's nearest", traded);
 	for (i = 0; i < build->instance_count; i++)
 	{
 		struct instance *instance = &build->instances[i];

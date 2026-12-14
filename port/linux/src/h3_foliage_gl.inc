@@ -95,11 +95,13 @@ static const char h3_foliage_fragment_source[] =
 	"	vec3 albedo = lin(t.rgb) * v_colour;\n"
 	"	if (params.y > 4.5)\n"
 	"	{\n"
-	/* (shaded: the face's normal - the meshes carry none -, the side toward the camera; the sun's side bright, the
-	other dark. INFERRED: render-foliage RF-6 names the two factors and the sun, not the blend between them) */
+	/* (shaded: the face's normal - the meshes carry none we read -, the side toward the camera; the light x
+	(dark + bright x the sun's cosine on it). INFERRED: render-foliage RF-6 names "shaded dark" and "shaded bright"
+	and the sun; the sets hold them as a floor and a sun share - Sierra's rhododendron 0.3 / 1.3, ivy 0.5 / 1.1,
+	Valhalla's rocks 0.9 / 0.5, thistle 0.9 / 0.2 -, read so (questions.md Q-FO-5)) */
 	"		vec3 n = normalize(cross(dFdx(v_world), dFdy(v_world)));\n"
 	"		if (dot(n, camera.xyz - v_world) < 0.0) n = -n;\n"
-	"		albedo *= mix(params.z, params.w, clamp(dot(n, sun.xyz) * 0.5 + 0.5, 0.0, 1.0));\n"
+	"		albedo *= params.z + params.w * clamp(dot(n, sun.xyz), 0.0, 1.0);\n"
 	"	}\n"
 	"	if (sun.w > 0.5 && sun.w < 1.5) { color = vec4(v_light * 0.5, 1.0); return; }\n"
 	"	if (sun.w > 1.5 && sun.w < 2.5) { color = vec4(sqrt(lin(t.rgb)), 1.0); return; }\n"

@@ -221,6 +221,16 @@ void h3_foliage_render(int primary)
 			view.sun[2] = 1.0f;
 	}
 	view.debug = debug;
+	if (debug < 0)
+	{
+		static float logged[3];
+
+		if (fabsf(logged[0] - view.sun[0]) + fabsf(logged[1] - view.sun[1]) + fabsf(logged[2] - view.sun[2]) > 0.01f)
+		{
+			platform_log("h3 foliage: the sun (toward it) %.3f %.3f %.3f", view.sun[0], view.sun[1], view.sun[2]);
+			memcpy(logged, view.sun, sizeof(logged));
+		}
+	}
 	h3_foliage_level_frame(&view);
 }
 
