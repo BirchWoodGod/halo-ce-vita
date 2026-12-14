@@ -1714,6 +1714,14 @@ H2_ALIGN static boolean h3_vehicles_replaces(long kind)
 	return FALSE;
 }
 
+/* (vehphys1) whether the Halo 3 Ghost is made on every Halo 3 level that holds it: HALO_H3_VEHPHYS1 (on unless 0) */
+H2_ALIGN static boolean h3v_vehphys1_ghost(void)
+{
+	char const *value = getenv("HALO_H3_VEHPHYS1");
+
+	return !(value && !atoi(value));
+}
+
 static struct h3v_vehicle h3v_made[H2V_MAXIMUM_VEHICLES];
 static long h3v_made_kind[H2V_MAXIMUM_VEHICLES];
 static long h3v_made_count;
@@ -1756,8 +1764,11 @@ H2_ALIGN static void h3_vehicles_gather(struct build *build)
 		{
 			continue;
 		}
+		/* (vehphys1: Halo 3's own Ghost on every Halo 3 multiplayer level whose map holds it - Sandtrap's palettes do not name it, so
+		none was made and a Ghost asked for there came out as the kit's stand-in; HALO_H3_VEHPHYS1=0 as before) */
 		if (!getenv("HALO_H2_ALL_VEHICLES") &&
-			(h3w_level.on ? !h3w_level_names(h3v_kind_path(k)) : !h2v_placed(build->cache, h2v_kinds[k].collection)))
+			(h3w_level.on ? !h3w_level_names(h3v_kind_path(k)) && !(h3v_vehphys1_ghost() && !h3_sandbox_mission_level && !strcmp(h2v_kinds[k].collection, "ghost")) :
+				!h2v_placed(build->cache, h2v_kinds[k].collection)))
 		{
 			continue;
 		}

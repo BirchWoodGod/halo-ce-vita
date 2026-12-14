@@ -1015,11 +1015,25 @@ static void gp3_trace(long tick)
 			move.k = (vehicle->object.position.z - gp3.veh_last.z) * TICKS_PER_SECOND;
 			h.k = 0.0f;
 			normalize3d(&h);
-			platform_log("gp %ld veh: %s pos %.3f %.3f %.3f yaw %.2f up %.3f | moved %.3f fwd %.3f side %.3f up %.3f wu/s | stick %.2f %.2f | body %.4f | driver flags %lx",
+			/* (vehphys1: the body's whole orientation - pitch (nose up +), roll (left side up +: the left vector's
+			height over the up vector's), both vectors, the yaw rate and the camera's yaw - so slip, body roll and pitch
+			can be read; appended, the older fields as they were) */
+			real_vector3d const *fv = &vehicle->object.forward, *uv = &vehicle->object.up;
+			real_vector3d lv;
+			struct player_control *player_control_get(short local_player_index);
+			struct player_control *pc = player_control_get(0);
+			long h2_vehicle_physics_contacts(long vehicle_index);
+
+			cross_product3d(uv, fv, &lv);
+			platform_log("gp %ld veh: %s pos %.3f %.3f %.3f yaw %.2f up %.3f | moved %.3f fwd %.3f side %.3f up %.3f wu/s | stick %.2f %.2f | body %.4f | driver flags %lx"
+				" | pitch %.2f roll %.2f wz %.1f cam %.2f | f %.4f %.4f %.4f u %.4f %.4f %.4f | contacts %ld",
 				tick, gp_short_name(vehicle->definition_index), vehicle->object.position.x, vehicle->object.position.y,
 				vehicle->object.position.z, atan2f(h.j, h.i) * 57.29578f, vehicle->object.up.k, magnitude3d(&move),
 				move.i * h.i + move.j * h.j, -move.i * h.j + move.j * h.i, move.k, ((struct unit_datum *)vehicle)->unit.throttle.i,
-				((struct unit_datum *)vehicle)->unit.throttle.j, vehicle->object.body_vitality, (unsigned long)unit->unit.control_flags);
+				((struct unit_datum *)vehicle)->unit.throttle.j, vehicle->object.body_vitality, (unsigned long)unit->unit.control_flags,
+				asinf(PIN(fv->k, -1.0f, 1.0f)) * 57.29578f, atan2f(lv.k, uv->k) * 57.29578f,
+				vehicle->object.angular_velocity.k * TICKS_PER_SECOND * 57.29578f, pc ? pc->desired_angles.yaw * 57.29578f : 0.0f,
+				fv->i, fv->j, fv->k, uv->i, uv->j, uv->k, h2_vehicle_physics_contacts(unit->object.parent_object_index));
 		}
 		gp3.veh_last_index = unit->object.parent_object_index;
 		gp3.veh_last_tick = tick;
@@ -1777,14 +1791,19 @@ static boolean gp_test_command(char const *command)
 		long tag_index, found = NONE;
 
 		tag_iterator_new(&tags, 'vehi');
-		while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+		while ((tag_index = tag_iterator_next(&tags)) != NONE)
 		{
 			char const *name = tag_get_name(tag_index), *slash = name ? strrchr(name, '\\') : NULL;
 			size_t length = strcspn(command + 8, " ");
 
 			/* (build round 4: "vehicle NAME SEAT" - that seat, not the driver's) */
-			if (slash && strlen(slash + 1) == length && !strncmp(slash + 1, command + 8, length))
+			/* (vehphys1: the level's made Halo 3 vehicle, h2\vehicles\NAME, before the kit's stand-in of the same name -
+			"vehicle warthog" made the kit's vehicles\warthog\warthog, which a Halo 3 level never places) */
+			if (slash && strlen(slash + 1) == length && !strncmp(slash + 1, command + 8, length) &&
+				(found == NONE || !strncmp(name, "h2\\", 3)))
+			{
 				found = tag_index;
+			}
 		}
 		if (found == NONE)
 			platform_log("gp: vehicle %s: none", command + 8);
@@ -2297,10 +2316,20 @@ static boolean gp_test_command(char const *command)
 		static real_point3d saved_position;
 		static real_vector3d saved_forward, saved_up;
 		static boolean saved;
+		static long saved_vehicle = NONE;
 		long vehicle_index = unit->object.parent_object_index;
 
+		/* (vehphys1: thrown out by a flip, the player is put back in the saved vehicle's driver's seat first, righted) */
+		if (vehicle_index == NONE && saved && !strcmp(command, "vehload") && saved_vehicle != NONE && object_try_and_get(saved_vehicle))
+		{
+			object_set_position(saved_vehicle, &saved_position, &saved_forward, &saved_up);
+			if (unit_enter_seat(unit_index, saved_vehicle, 0))
+				vehicle_index = saved_vehicle;
+			platform_log("gp %ld vehload: back in %lx: %s", (long)game_time_get(), (unsigned long)saved_vehicle, vehicle_index != NONE ? "yes" : "no");
+		}
 		if (vehicle_index != NONE && !strcmp(command, "vehsave"))
 		{
+			saved_vehicle = vehicle_index;
 			struct object_datum *vehicle = object_get(vehicle_index);
 
 			saved_position = vehicle->object.position;
@@ -2312,11 +2341,41 @@ static boolean gp_test_command(char const *command)
 		{
 			struct object_datum *vehicle = object_get(vehicle_index);
 
+			void h2_vehicle_physics_forget(long vehicle_index);
+
 			object_set_position(vehicle_index, &saved_position, &saved_forward, &saved_up);
 			vehicle->object.translational_velocity.i = vehicle->object.translational_velocity.j = vehicle->object.translational_velocity.k = 0.0f;
 			vehicle->object.angular_velocity.i = vehicle->object.angular_velocity.j = vehicle->object.angular_velocity.k = 0.0f;
+			/* (vehphys1: its force model's own state - engine, gear, steering, wheels - as a vehicle just boarded, so every
+			phase starts the same; the spec's phases left the vehicle and boarded it again) */
+			h2_vehicle_physics_forget(vehicle_index);
+			vehicle->object.flags &= ~FLAG(_object_at_rest_bit);
 		}
 		platform_log("gp %ld %s: %s", (long)game_time_get(), command, vehicle_index != NONE ? "done" : "not in a vehicle");
+	}
+	else if (!strncmp(command, "vehlift ", 8))
+	{
+		/* ("vehlift DZ", vehphys1: the vehicle the player sits in lifted DZ wu straight up, level, at rest, its force
+		model's state forgotten - the spec's drop tests (VP-7: lifted 1 / 2 / 4 wu above rest and let go)) */
+		long vehicle_index = unit->object.parent_object_index;
+
+		if (vehicle_index != NONE)
+		{
+			void h2_vehicle_physics_forget(long vehicle_index);
+			struct object_datum *vehicle = object_get(vehicle_index);
+			real_point3d at = vehicle->object.position;
+			real_vector3d forward = vehicle->object.forward, up = { 0.0f, 0.0f, 1.0f };
+
+			forward.k = 0.0f;
+			normalize3d(&forward);
+			at.z += (real)atof(command + 8);
+			object_set_position(vehicle_index, &at, &forward, &up);
+			vehicle->object.translational_velocity.i = vehicle->object.translational_velocity.j = vehicle->object.translational_velocity.k = 0.0f;
+			vehicle->object.angular_velocity.i = vehicle->object.angular_velocity.j = vehicle->object.angular_velocity.k = 0.0f;
+			h2_vehicle_physics_forget(vehicle_index);
+			vehicle->object.flags &= ~FLAG(_object_at_rest_bit);
+			platform_log("gp %ld vehlift: %.2f to z %.3f", (long)game_time_get(), (double)atof(command + 8), at.z);
+		}
 	}
 	else if (!strncmp(command, "vehyaw ", 7))
 	{

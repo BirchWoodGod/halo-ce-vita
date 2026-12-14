@@ -211,11 +211,22 @@ static void probe_line(long tick, long unit_index)
 				}
 				pr.last_vehicle_position = *p;
 				pr.have_vehicle_position = TRUE;
-				snprintf(vtext, sizeof(vtext), " | veh %s seat %d spd %.3f fwd %.3f moved %.3f mfwd %.3f vz %.3f yaw %.2f rate %.1f wz %.1f up %.2f fk %.2f body %.4f dead %d",
+				/* (vehphys1: the body's whole orientation appended - pitch (nose up +), roll (left side up +), the
+				sideways speed, the forward and up vectors - so slip and roll can be read) */
+				real_vector3d const *fv = &vehicle->object.forward, *uv = &vehicle->object.up;
+				real_vector3d lv;
+				long h2_vehicle_physics_contacts(long vehicle_index);
+
+				cross_product3d(uv, fv, &lv);
+				snprintf(vtext, sizeof(vtext), " | veh %s seat %d spd %.3f fwd %.3f moved %.3f mfwd %.3f vz %.3f yaw %.2f rate %.1f wz %.1f up %.2f fk %.2f body %.4f dead %d"
+					" | pitch %.2f roll %.2f side %.3f f %.4f %.4f %.4f u %.4f %.4f %.4f contacts %ld",
 					probe_short_name(vehicle->definition_index), (int)unit->unit.parent_seat_index,
 					sqrtf(v->i * v->i + v->j * v->j + v->k * v->k) * TICKS_PER_SECOND, vforward, dall, dfwd, v->k * TICKS_PER_SECOND, yaw, rate,
 					vehicle->object.angular_velocity.k * TICKS_PER_SECOND * 57.29578f, vehicle->object.up.k, vehicle->object.forward.k,
-					vehicle->object.body_vitality, TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ? 1 : 0);
+					vehicle->object.body_vitality, TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ? 1 : 0,
+					asinf(fv->k < -1.0f ? -1.0f : fv->k > 1.0f ? 1.0f : fv->k) * 57.29578f, atan2f(lv.k, uv->k) * 57.29578f,
+					(v->i * lv.i + v->j * lv.j + v->k * lv.k) * TICKS_PER_SECOND, fv->i, fv->j, fv->k, uv->i, uv->j, uv->k,
+					h2_vehicle_physics_contacts(unit->object.parent_object_index));
 			}
 		}
 	}
@@ -607,6 +618,55 @@ static void probe_command(long tick, long unit_index, char const *text)
 				platform_log("h2 probe: nearveh: the player %.2f wu (level) from %lx's centre", distance, (unsigned long)pr.vehicle);
 			}
 		}
+	}
+	else if (!strcmp(word, "vsave") || !strcmp(word, "vload") || !strcmp(word, "vlift") || !strcmp(word, "vlook"))
+	{
+		/* (vehphys1) the vehicle the player sits in: "vsave" its place kept, "vload" put back there at rest, "vlift DZ"
+		lifted DZ wu straight up, level, at rest (drops, VP-7), each with its force model's state forgotten (a vehicle
+		just boarded); "vlook" the player's look turned to its heading (the spec's "look along the lane") */
+		static real_point3d saved_position;
+		static real_vector3d saved_forward, saved_up;
+		static boolean saved;
+		struct unit_datum *unit = unit_try_and_get(unit_index);
+		long vehicle_index = unit ? unit->object.parent_object_index : NONE;
+		struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
+		void h2_vehicle_physics_forget(long vehicle_index);
+
+		if (vehicle && !strcmp(word, "vsave"))
+		{
+			saved_position = vehicle->object.position;
+			saved_forward = vehicle->object.forward;
+			saved_up = vehicle->object.up;
+			saved = TRUE;
+		}
+		else if (vehicle && !strcmp(word, "vlook"))
+		{
+			real_vector3d facing = vehicle->object.forward;
+
+			facing.k = 0.0f;
+			if (normalize3d(&facing) > 0.01f)
+				player_control_set_facing(0, &facing);
+		}
+		else if (vehicle && (saved || !strcmp(word, "vlift")))
+		{
+			real_point3d at = vehicle->object.position;
+			real_vector3d forward = vehicle->object.forward, up = { 0.0f, 0.0f, 1.0f };
+
+			if (!strcmp(word, "vload"))
+				at = saved_position, forward = saved_forward, up = saved_up;
+			else
+			{
+				forward.k = 0.0f;
+				normalize3d(&forward);
+				at.z += (real)atof(text + used);
+			}
+			object_set_position(vehicle_index, &at, &forward, &up);
+			vehicle->object.translational_velocity.i = vehicle->object.translational_velocity.j = vehicle->object.translational_velocity.k = 0.0f;
+			vehicle->object.angular_velocity.i = vehicle->object.angular_velocity.j = vehicle->object.angular_velocity.k = 0.0f;
+			h2_vehicle_physics_forget(vehicle_index);
+			vehicle->object.flags &= ~FLAG(_object_at_rest_bit);
+		}
+		platform_log("h2 probe %ld: %s: %s", tick, word, vehicle ? "done" : "not in a vehicle");
 	}
 	else if (!strcmp(word, "lookveh"))
 	{

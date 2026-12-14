@@ -896,6 +896,12 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 	real forward, limit, reverse, rate, yaw_limit, boost, before, off = 0.0f;
 	int k;
 
+	boolean vehphys1_handles(long vehicle_index);
+
+	/* (vehphys1: the Warthog and the Ghost handle by h2_vehphys1.inc's tyres and controller - no caps here;
+	HALO_H2_VEHPHYS1=0 as before) */
+	if (vehphys1_handles(vehicle_index))
+		return;
 	if (!spec_level() || !sw.caps || !(vehicle = unit_try_and_get(vehicle_index)) || vehicle->object.type != _object_type_vehicle ||
 		vehicle->unit.driver_object_index == NONE || !(driver = unit_try_and_get(vehicle->unit.driver_object_index)) ||
 		driver->unit.player_index == NONE || TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit))
