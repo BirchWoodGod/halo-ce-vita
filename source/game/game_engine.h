@@ -268,6 +268,16 @@ enum
 	VARIANT_VEHICLE_SET_CUSTOM = 0xFF
 };
 
+/* port: a gametype's starting grenades of a kind (its further options,
+game_modes.h): the game's own, else one more than the count, so that the
+zero an older build leaves in that byte is the game's own */
+enum
+{
+	_starting_grenades_game = 0,
+	MAXIMUM_STARTING_GRENADES = 4,
+	NUMBER_OF_STARTING_GRENADES_VALUES = MAXIMUM_STARTING_GRENADES + 2
+};
+
 /* (the starting equipment, generic or the map's, is the variant's own:
 _game_variant_generic_starting_equipment_bit) */
 struct game_variant_options
