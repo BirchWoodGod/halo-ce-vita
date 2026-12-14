@@ -283,6 +283,56 @@ boolean h3_gameplay_nearest_seat(void)
 	return !off && h3_gameplay_boarding_level_any();
 }
 
+/* (units.c's unit_find_nearby_seat, campaign round 10) on a Halo 3 level a
+driver's seat in reach wins over a passenger's seat in reach however near
+that one is: spec h3/devices.md DV-4 - at a landed Hornet's front-left and
+front-right 45 degrees, 1.6 wu, both the pilot's entry marker (0.79 ahead,
+centre) and a passenger's (0.60 ahead, 0.11 aside) are within their 1.25,
+the passenger's nearer, and the pilot's seat was entered (2 of 2). The
+nearest-seat rule above gave the passenger's (the camp rounds' "Hornet
+boarded as a passenger"). Where only a passenger's seat is in reach (a
+Warthog's passenger door, a Hornet's side at 1.0) nothing changes. The
+other Halo 3 vehicles' pairs were not measured: the Hornet's rule taken for
+all (INFERRED; see the near-tie limit below). distance_scale: the engine's; 0 takes this seat, a huge one
+never. HALO_H3_SEAT_DRIVER_FIRST=0: as before */
+/* (the camp10 audit M2: only on a NEAR-TIE - the two entries' distances within 0.25 wu - and only between seats in the same
+state (free against free; an occupied driver's seat whose marine would be evicted does not beat a free passenger seat),
+until Q10-1/Q10-8 are measured: DV-4's corner placements differ by 0.03 wu. Elsewhere the nearer seat wins, as B.2.
+HALO_H3_SEAT_DRIVER_TIE=n: the tie width, 0 the driver whenever in reach as n1/n2) */
+real h3_gameplay_seat_scale(real distance_scale, boolean seat_is_driver, boolean best_is_driver, real distance, real best_distance,
+	boolean same_state)
+{
+	static int off = -1;
+	static float tie = -1.0f;
+
+	if (off < 0)
+	{
+		off = getenv("HALO_H3_SEAT_DRIVER_FIRST") && !atoi(getenv("HALO_H3_SEAT_DRIVER_FIRST"));
+		/* (spec DV-13 answers Q10-1/Q10-8: among the candidates - radius and cone, h3_gameplay_seat_candidate - the driver's seat
+		wins, no tie width. HALO_H3_SEAT_DRIVER_TIE=n: the camp10 audit's near-tie stand-in) */
+		tie = getenv("HALO_H3_SEAT_DRIVER_TIE") ? (float)atof(getenv("HALO_H3_SEAT_DRIVER_TIE")) : 0.0f;
+	}
+	if (off || !h3_gameplay_boarding_level_any() || seat_is_driver == best_is_driver || !same_state)
+		return distance_scale;
+	if (tie > 0.0f && fabsf(distance - best_distance) > tie)
+		return distance_scale;
+	return seat_is_driver ? 0.0f : 1.0e30f;
+}
+
+/* (game_engine.c's starting equipment, h3-camp10, the bug hunt's M-01) a Halo 3 level's starting weapon made where its player
+stands: the engine made it at the world's origin, then gave it only if that place is in the map (unit_add_weapon_to_inventory's
+"connected to the map" test). Guardian's origin is outside its map: the weapon was never given and was deleted a tick later -
+the player spawned with no weapon. HALO_H3_START_WEAPON_AT_PLAYER=0: at the origin, as before */
+void h3_gameplay_starting_weapon_place(long unit_index, struct object_placement_data *placement)
+{
+	struct object_datum *unit;
+
+	if ((getenv("HALO_H3_START_WEAPON_AT_PLAYER") && !atoi(getenv("HALO_H3_START_WEAPON_AT_PLAYER"))) || !h3_gameplay_boarding_level_any() ||
+		unit_index == NONE || !(unit = object_try_and_get(unit_index)))
+		return;
+	placement->position = unit->object.bounding_sphere_center;
+}
+
 void h3_gameplay_map_loaded(void)
 {
 	/* (gameplay round 2: the grenades' damage table multipliers on the
@@ -347,6 +397,90 @@ boolean h3_gameplay_seat_faced(long unit_index, struct unit_seat const *seat, re
 	if (d < 0.15f || f < 0.01f)
 		return TRUE;
 	return (dx * fx + dy * fy) / (d * f) >= c;
+}
+
+/* (units.c's unit_find_nearby_seat, campaign round 10, spec DV-13) a Halo 3 seat is a candidate only when the unit's middle is
+within its entry radius of its entry marker AND inside that marker's cone (the angle between the marker's forward and the line from
+the marker to the unit, at most the cone). Warthog: each side its own door, the bonnet nothing, the rear the gunner; Mongoose: the
+driver from all round. The marker is the vehicle's own (its name as the made model keeps it - '_' as ' ' too); a seat whose marker
+is not found: -1 (the engine's entrance, as before). The answer: the distance to its entry marker when a candidate (it then stands
+for the engine's entrance distance: the made model's enter animation puts that elsewhere), a huge one when not. HALO_H3_SEAT_CONE=0:
+not tested */
+#define UNIT_SEAT_H3_ENTRY_MAGIC 0x48334545UL   /* (also in h2_vehicles.c) */
+boolean h3_seat_entry_get(long index, char const **marker, float *cone, float *radius, float *place, float *forward);
+
+real h3_gameplay_seat_candidate(long unit_index, long vehicle_index, struct unit_seat const *seat)
+{
+	static int off = -1;
+	char const *marker;
+	float cone, radius, place[3], forward[3];
+	real_matrix4x3 const *root;
+	struct object_datum *unit;
+	real_point3d at;
+	real_vector3d to, facing;
+	real d, f, c;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SEAT_CONE") && !atoi(getenv("HALO_H3_SEAT_CONE"));
+	if (off || (unsigned long)seat->unused[7] != UNIT_SEAT_H3_ENTRY_MAGIC || !h3_gameplay_boarding_level_any() ||
+		!h3_seat_entry_get(seat->unused[6], &marker, &cone, &radius, place, forward) || !(unit = object_try_and_get(unit_index)) ||
+		!object_try_and_get(vehicle_index))
+		return -1.0f;
+	/* (the marker in the world: the vehicle's root node's matrix on its place and forward in the made model's frame) */
+	root = object_get_node_matrix(vehicle_index, 0);
+	at.x = root->position.x + root->forward.i * place[0] + root->left.i * place[1] + root->up.i * place[2];
+	at.y = root->position.y + root->forward.j * place[0] + root->left.j * place[1] + root->up.j * place[2];
+	at.z = root->position.z + root->forward.k * place[0] + root->left.k * place[1] + root->up.k * place[2];
+	facing.i = root->forward.i * forward[0] + root->left.i * forward[1] + root->up.i * forward[2];
+	facing.j = root->forward.j * forward[0] + root->left.j * forward[1] + root->up.j * forward[2];
+	facing.k = root->forward.k * forward[0] + root->left.k * forward[1] + root->up.k * forward[2];
+	to.i = unit->object.bounding_sphere_center.x - at.x;
+	to.j = unit->object.bounding_sphere_center.y - at.y;
+	to.k = unit->object.bounding_sphere_center.z - at.z;
+	d = magnitude3d(&to);
+	if (!(cone > 0.0f) || cone >= 3.14f || d < 0.05f)
+		return radius > 0.0f && d > radius ? 1.0e30f : d;
+	f = magnitude3d(&facing);
+	c = f > 0.0f ? (to.i * facing.i + to.j * facing.j + to.k * facing.k) / (d * f) : 1.0f;
+	{
+		/* (HALO_H3_SEAT_LOG=2: a player's tests, once a second a seat) */
+		static long last[64];
+		long e = seat->unused[6];
+
+		if (getenv("HALO_H3_SEAT_LOG") && atoi(getenv("HALO_H3_SEAT_LOG")) >= 2 && e >= 0 && e < 64 &&
+			game_time_get() - last[e] >= 30 && ((struct unit_datum *)unit)->unit.player_index != NONE)
+		{
+			last[e] = game_time_get();
+			platform_log("h3 seats: the player %.2f from %s's entry (radius %.2f), %.0f deg off its forward (cone %.0f): %s", d, seat->label,
+				radius, acosf(c < -1.0f ? -1.0f : c > 1.0f ? 1.0f : c) * 57.29578f, cone * 57.29578f, c >= cosf(cone) && !(radius > 0.0f && d > radius) ? "a candidate" : "not");
+		}
+	}
+	return c >= cosf(cone) && !(radius > 0.0f && d > radius) ? d : 1.0e30f;
+}
+
+/* (the play harness, h3-camp10 DV-13) where a walker stands to take a Halo 3 seat: its entry marker moved half its entry radius
+along the marker's forward - inside its radius and its cone. FALSE: not a Halo 3 seat with its marker (the engine's entrance) */
+boolean h3_gameplay_seat_entry_point(long vehicle_index, struct unit_seat const *seat, real_point3d *at)
+{
+	char const *marker;
+	float cone, radius, place[3], forward[3], f;
+	real_matrix4x3 const *root;
+	real_vector3d facing;
+
+	if ((getenv("HALO_H3_SEAT_CONE") && !atoi(getenv("HALO_H3_SEAT_CONE"))) || (unsigned long)seat->unused[7] != UNIT_SEAT_H3_ENTRY_MAGIC ||
+		!h3_seat_entry_get(seat->unused[6], &marker, &cone, &radius, place, forward) || !object_try_and_get(vehicle_index))
+		return FALSE;
+	root = object_get_node_matrix(vehicle_index, 0);
+	facing.i = root->forward.i * forward[0] + root->left.i * forward[1] + root->up.i * forward[2];
+	facing.j = root->forward.j * forward[0] + root->left.j * forward[1] + root->up.j * forward[2];
+	facing.k = 0.0f;
+	f = magnitude3d(&facing);
+	if (f > 0.01f)
+		facing.i /= f, facing.j /= f;
+	at->x = root->position.x + root->forward.i * place[0] + root->left.i * place[1] + root->up.i * place[2] + facing.i * 0.5f * radius;
+	at->y = root->position.y + root->forward.j * place[0] + root->left.j * place[1] + root->up.j * place[2] + facing.j * 0.5f * radius;
+	at->z = root->position.z + root->forward.k * place[0] + root->left.k * place[1] + root->up.k * place[2];
+	return TRUE;
 }
 
 /* ---------- the body's recharge (Halo 3's: h2_damage.c's rule for Halo 2) */
@@ -2741,6 +2875,45 @@ static volatile long gp_tick_now;
 
 void h3_gameplay_update(void)
 {
+	/* (h3-camp10 TEST, HALO_H3_SPAWN_LOG=1: every second, the local player's unit, its weapons and the object pool's use - the bug
+	hunt's M-01, Guardian's player spawning with no weapon) */
+	/* (and each tick of the first 60, the unit's first weapon: where, whose, whether it is still there) */
+	if (getenv("HALO_H3_SPAWN_LOG") && game_time_get() < 60)
+	{
+		static long watched = NONE;
+		long player = local_player_get_player_index(0);
+		long unit = player != NONE ? player_get(player)->unit_index : NONE;
+		struct unit_datum *u = unit != NONE ? (struct unit_datum *)object_try_and_get(unit) : NULL;
+
+		if (u && watched == NONE && u->unit.weapon_object_indices[0] != NONE)
+			watched = u->unit.weapon_object_indices[0];
+		if (watched != NONE)
+		{
+			struct object_datum *w = object_try_and_get(watched);
+
+			platform_log("h3 spawn: tick %ld weapon %08lx %s parent %08lx at %.2f %.2f %.2f; unit at %.2f %.2f %.2f", (long)game_time_get(),
+				(unsigned long)watched, w ? "there" : "GONE", w ? (unsigned long)w->object.parent_object_index : 0UL, w ? w->object.position.x : 0.0f,
+				w ? w->object.position.y : 0.0f, w ? w->object.position.z : 0.0f, u ? u->object.position.x : 0.0f, u ? u->object.position.y : 0.0f,
+				u ? u->object.position.z : 0.0f);
+			if (!w)
+				watched = NONE;
+		}
+	}
+	if (getenv("HALO_H3_SPAWN_LOG") && game_time_get() % 30 == 0)
+	{
+		struct objects_information info;
+		long player = local_player_get_player_index(0);
+		long unit = player != NONE ? player_get(player)->unit_index : NONE;
+		struct unit_datum *u = unit != NONE ? (struct unit_datum *)object_try_and_get(unit) : NULL;
+		int k, weapons = 0;
+
+		objects_information_get(&info);
+		for (k = 0; u && k < MAXIMUM_WEAPONS_PER_UNIT; k++)
+			weapons += u->unit.weapon_object_indices[k] != NONE;
+		platform_log("h3 spawn: tick %ld unit %08lx weapons %d; objects %d (%d active), object memory %.3f used",
+			(long)game_time_get(), (unsigned long)unit, weapons, (int)info.object_count, (int)info.active_object_count,
+			(double)info.used_memory);
+	}
 	/* (gameplay round 2: the grenades' damage table multipliers on the
 	Spartan, h3_weapons.c - once a level, on its first tick, the level made
 	and its globals loaded by then) */

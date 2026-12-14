@@ -706,6 +706,10 @@ struct h2v_vehicle
 		float maximum_relative_velocity;
 		float entry_radius;         /* (0x98) how near a unit is to enter it (Halo 2's 1.25..2; this engine's 1) */
 		float facing_angle;         /* (Halo 3's, radians; 0 none) how far from the unit's facing its entrance may be */
+		char entry_marker[32];      /* (h3-camp10, Halo 3's: its entry marker's name, 0xC - spec DV-13) */
+		float cone_angle;           /* (Halo 3's: the entry marker's cone, radians: how far off its forward the unit may stand) */
+		boolean entry_found;        /* (h3-camp10: the entry marker's place and forward in the made model's frame - h3_vehicles.c) */
+		float entry_place[3], entry_forward[3];
 		unsigned long flags;
 		char camera_marker[32];     /* (0x60, as h2w_name writes it) its camera's marker */
 		float camera_pitch[2];      /* (0x6C, 0x70) its camera's pitch range */
@@ -4200,6 +4204,42 @@ static struct
 
 static short h2v_seat_text_gunner = NONE, h2v_seat_text_passenger = NONE;
 
+/* (h3-camp10, spec DV-13) the Halo 3 seats' entry markers: name, cone (radians), entry radius - a seat's unused[6] its index here,
+unused[7] UNIT_SEAT_H3_ENTRY_MAGIC; read by h3_gameplay.c's h3_gameplay_seat_candidate */
+#define UNIT_SEAT_H3_ENTRY_MAGIC 0x48334545UL   /* (also in h3_gameplay.c) */
+struct h3_seat_entry { char marker[32]; float cone, radius, place[3], forward[3]; };
+static struct h3_seat_entry h3_seat_entries[64];
+static long h3_seat_entry_count;
+
+static long h3_seat_entry_register(char const *marker, float cone, float radius, float const *place, float const *forward)
+{
+	long k;
+
+	for (k = 0; k < h3_seat_entry_count; k++)
+		if (!strcmp(h3_seat_entries[k].marker, marker) && h3_seat_entries[k].cone == cone && h3_seat_entries[k].radius == radius &&
+			!memcmp(h3_seat_entries[k].place, place, sizeof(h3_seat_entries[k].place)))
+			return k;
+	if (h3_seat_entry_count >= 64)
+		return NONE;
+	snprintf(h3_seat_entries[k].marker, sizeof(h3_seat_entries[k].marker), "%s", marker);
+	h3_seat_entries[k].cone = cone, h3_seat_entries[k].radius = radius;
+	memcpy(h3_seat_entries[k].place, place, sizeof(h3_seat_entries[k].place));
+	memcpy(h3_seat_entries[k].forward, forward, sizeof(h3_seat_entries[k].forward));
+	platform_log("h3 vehicles: seat entry %ld: marker '%s', cone %.1f deg, radius %.2f, at %.2f %.2f %.2f facing %.2f %.2f %.2f", k, marker,
+		cone * 57.29578f, radius, place[0], place[1], place[2], forward[0], forward[1], forward[2]);
+	return h3_seat_entry_count++;
+}
+
+boolean h3_seat_entry_get(long index, char const **marker, float *cone, float *radius, float *place, float *forward)
+{
+	if (index < 0 || index >= h3_seat_entry_count)
+		return FALSE;
+	*marker = h3_seat_entries[index].marker, *cone = h3_seat_entries[index].cone, *radius = h3_seat_entries[index].radius;
+	memcpy(place, h3_seat_entries[index].place, 3 * sizeof(float));
+	memcpy(forward, h3_seat_entries[index].forward, 3 * sizeof(float));
+	return TRUE;
+}
+
 /* (port, Halo 3 mode, gameplay round 3) a Halo 3 seat's entry marker facing
 angle - the disc's: "angle from unit facing the marker must be", the
 Warthog driver's 70 degrees, the Mongoose's 50 - kept in the seat's unused
@@ -4506,6 +4546,18 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 			/* (and its entry radius: units.c's unit_find_nearby_seat) */
 			memcpy(&seats[i].unused[3], &v->seats[k].entry_radius, sizeof(float));
 			h2v_seat_facing_write(&seats[i], v->seats[k].facing_angle);
+			/* (h3-camp10, spec DV-13: a Halo 3 seat's entry marker and cone, for units.c's unit_find_nearby_seat) */
+			if (h2v_kinds[v->kind].h3 && v->seats[k].entry_marker[0] && v->seats[k].entry_found)
+			{
+				long e = h3_seat_entry_register(v->seats[k].entry_marker, v->seats[k].cone_angle, v->seats[k].entry_radius,
+					v->seats[k].entry_place, v->seats[k].entry_forward);
+
+				if (e != NONE)
+				{
+					seats[i].unused[6] = e;
+					seats[i].unused[7] = (long)UNIT_SEAT_H3_ENTRY_MAGIC;
+				}
+			}
 		}
 		/* (round 3: a Halo 3 gunner's seat is its turret's - a child's -: the
 		chaingun's 1.4) */
