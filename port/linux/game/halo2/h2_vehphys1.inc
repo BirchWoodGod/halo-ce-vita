@@ -139,7 +139,7 @@ height: the body rolls only 2-3 deg at up to 20 wu/s^2 sideways and never tips i
 #define VP1_ROLL_ARM_DEFAULT 0.8f
 #define VP1_ROLL_ARM vp1_tuned(7, VP1_ROLL_ARM_DEFAULT)
 /* (VP-12a stand-ins) */
-#define VP1_IMPACT_LOSS 1.2f
+#define VP1_IMPACT_LOSS 1.5f
 #define VP1_IMPACT_SPIN 1.2f
 #define VP1_IMPACT_KEEP 0.12f
 /* (VP-14 Ghost: yaw gain (1/s) so the hull trails a 90 deg/s camera by ~4 deg; the hull's turn limit; the speed kept
@@ -798,7 +798,10 @@ static void vp1_impact(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, re
 		return;
 	along_after = h2vp_dot(&vehicle->object.translational_velocity, &travel);
 	loss = (speed_before - along_after) * TICKS_PER_SECOND;
-	if (hull_touching && loss > VP1_IMPACT_LOSS && s->vp1_impact_ticks == 0)
+	/* (Halo 3 only (VP-12a; Halo 2's spec measured no wall hits): a hull hit taking a quarter or more of the speed - a
+	scrape over Coagulation's bumps had stopped its Warthog dead) */
+	if (halo3_mode_active() && hull_touching && loss > VP1_IMPACT_LOSS && loss > 0.25f * speed_before * TICKS_PER_SECOND &&
+		s->vp1_impact_ticks == 0)
 	{
 		/* (a dead stop: 7.09 -> 0.83 -> 0.07 wu/s in the spec's trial - the horizontal speed kept x VP1_IMPACT_KEEP for two
 		updates, no rebound) */
