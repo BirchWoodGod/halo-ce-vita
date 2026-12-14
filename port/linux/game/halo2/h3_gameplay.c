@@ -409,12 +409,42 @@ not tested */
 #define UNIT_SEAT_H3_ENTRY_MAGIC 0x48334545UL   /* (also in h2_vehicles.c) */
 boolean h3_seat_entry_get(long index, char const **marker, float *cone, float *radius, float *place, float *forward);
 
+/* (vehphys2, the B.3 Elephant regression) a place and a direction in the made model's frame - where h3_vehicles.c reads the
+entry markers (h2v_marker_place) - into the world by the vehicle OBJECT's own frame (its position, forward, up). camp10 took
+the root node's matrix, which carries that node's default place and turn on top: the Elephant's root sits far from the
+model's origin, so its entries came out ~4.5 wu off (the player at its driver's door 4.5 wu from the entry, radius 1.5: no
+seat); the Warthog's root is near its origin, so it passed. HALO_H3_SEAT_ROOT_NODE=1: camp10's (tests) */
+static void h3_seat_model_to_world(long vehicle_index, float const *place, float const *forward, real_point3d *at, real_vector3d *facing)
+{
+	struct object_datum *vehicle = object_get(vehicle_index);
+	real_vector3d left;
+
+	if (getenv("HALO_H3_SEAT_ROOT_NODE") && atoi(getenv("HALO_H3_SEAT_ROOT_NODE")))
+	{
+		real_matrix4x3 const *root = object_get_node_matrix(vehicle_index, 0);
+
+		at->x = root->position.x + root->forward.i * place[0] + root->left.i * place[1] + root->up.i * place[2];
+		at->y = root->position.y + root->forward.j * place[0] + root->left.j * place[1] + root->up.j * place[2];
+		at->z = root->position.z + root->forward.k * place[0] + root->left.k * place[1] + root->up.k * place[2];
+		facing->i = root->forward.i * forward[0] + root->left.i * forward[1] + root->up.i * forward[2];
+		facing->j = root->forward.j * forward[0] + root->left.j * forward[1] + root->up.j * forward[2];
+		facing->k = root->forward.k * forward[0] + root->left.k * forward[1] + root->up.k * forward[2];
+		return;
+	}
+	cross_product3d(&vehicle->object.up, &vehicle->object.forward, &left);
+	at->x = vehicle->object.position.x + vehicle->object.forward.i * place[0] + left.i * place[1] + vehicle->object.up.i * place[2];
+	at->y = vehicle->object.position.y + vehicle->object.forward.j * place[0] + left.j * place[1] + vehicle->object.up.j * place[2];
+	at->z = vehicle->object.position.z + vehicle->object.forward.k * place[0] + left.k * place[1] + vehicle->object.up.k * place[2];
+	facing->i = vehicle->object.forward.i * forward[0] + left.i * forward[1] + vehicle->object.up.i * forward[2];
+	facing->j = vehicle->object.forward.j * forward[0] + left.j * forward[1] + vehicle->object.up.j * forward[2];
+	facing->k = vehicle->object.forward.k * forward[0] + left.k * forward[1] + vehicle->object.up.k * forward[2];
+}
+
 real h3_gameplay_seat_candidate(long unit_index, long vehicle_index, struct unit_seat const *seat)
 {
 	static int off = -1;
 	char const *marker;
 	float cone, radius, place[3], forward[3];
-	real_matrix4x3 const *root;
 	struct object_datum *unit;
 	real_point3d at;
 	real_vector3d to, facing;
@@ -426,14 +456,8 @@ real h3_gameplay_seat_candidate(long unit_index, long vehicle_index, struct unit
 		!h3_seat_entry_get(seat->unused[6], &marker, &cone, &radius, place, forward) || !(unit = object_try_and_get(unit_index)) ||
 		!object_try_and_get(vehicle_index))
 		return -1.0f;
-	/* (the marker in the world: the vehicle's root node's matrix on its place and forward in the made model's frame) */
-	root = object_get_node_matrix(vehicle_index, 0);
-	at.x = root->position.x + root->forward.i * place[0] + root->left.i * place[1] + root->up.i * place[2];
-	at.y = root->position.y + root->forward.j * place[0] + root->left.j * place[1] + root->up.j * place[2];
-	at.z = root->position.z + root->forward.k * place[0] + root->left.k * place[1] + root->up.k * place[2];
-	facing.i = root->forward.i * forward[0] + root->left.i * forward[1] + root->up.i * forward[2];
-	facing.j = root->forward.j * forward[0] + root->left.j * forward[1] + root->up.j * forward[2];
-	facing.k = root->forward.k * forward[0] + root->left.k * forward[1] + root->up.k * forward[2];
+	/* (the marker in the world: the vehicle object's frame on its place and forward in the made model's frame) */
+	h3_seat_model_to_world(vehicle_index, place, forward, &at, &facing);
 	to.i = unit->object.bounding_sphere_center.x - at.x;
 	to.j = unit->object.bounding_sphere_center.y - at.y;
 	to.k = unit->object.bounding_sphere_center.z - at.z;
@@ -464,22 +488,18 @@ boolean h3_gameplay_seat_entry_point(long vehicle_index, struct unit_seat const 
 {
 	char const *marker;
 	float cone, radius, place[3], forward[3], f;
-	real_matrix4x3 const *root;
 	real_vector3d facing;
 
 	if ((getenv("HALO_H3_SEAT_CONE") && !atoi(getenv("HALO_H3_SEAT_CONE"))) || (unsigned long)seat->unused[7] != UNIT_SEAT_H3_ENTRY_MAGIC ||
 		!h3_seat_entry_get(seat->unused[6], &marker, &cone, &radius, place, forward) || !object_try_and_get(vehicle_index))
 		return FALSE;
-	root = object_get_node_matrix(vehicle_index, 0);
-	facing.i = root->forward.i * forward[0] + root->left.i * forward[1] + root->up.i * forward[2];
-	facing.j = root->forward.j * forward[0] + root->left.j * forward[1] + root->up.j * forward[2];
+	h3_seat_model_to_world(vehicle_index, place, forward, at, &facing);
 	facing.k = 0.0f;
 	f = magnitude3d(&facing);
 	if (f > 0.01f)
 		facing.i /= f, facing.j /= f;
-	at->x = root->position.x + root->forward.i * place[0] + root->left.i * place[1] + root->up.i * place[2] + facing.i * 0.5f * radius;
-	at->y = root->position.y + root->forward.j * place[0] + root->left.j * place[1] + root->up.j * place[2] + facing.j * 0.5f * radius;
-	at->z = root->position.z + root->forward.k * place[0] + root->left.k * place[1] + root->up.k * place[2];
+	at->x += facing.i * 0.5f * radius;
+	at->y += facing.j * 0.5f * radius;
 	return TRUE;
 }
 
@@ -750,6 +770,8 @@ static struct
 	long watch_last_parent;
 	short watch_last_result, watch_last_seat;
 	real board_out;             /* ("board"'s stand-off from the entrance: "boardout D") */
+	boolean board_entry;        /* (vehphys2, "boardentry 1": "board" stands at a Halo 3 seat's DV-13 entry point, as the play
+	                            walker does - inside its entry radius and cone - instead of the engine's entrance) */
 	float hold_sticks[4];       /* ("hold B N LX LY RX RY": the sticks held with the buttons) */
 	long rider;                 /* (round 4: "hijack"'s rider, for "riderlog") */
 	boolean board_direct;       /* (round 4: "hijack": gp_board's hold started by the caller) */
@@ -1463,7 +1485,13 @@ static void gp_board(long unit_index, struct unit_datum *unit, long n, short sea
 		platform_log("gp board: no vehicle %ld", n);
 		return;
 	}
-	if (seat_index >= 0 && unit_get_seat_entrance_point(unit_index, vehicle_index, seat_index, &entry, &exit_point, NULL))
+	if (gp.board_entry && seat_index >= 0 && seat_index < unit_definition_get(vehicle->definition_index)->unit.seats.count &&
+		h3_gameplay_seat_entry_point(vehicle_index, TAG_BLOCK_GET_ELEMENT(&unit_definition_get(vehicle->definition_index)->unit.seats,
+			seat_index, struct unit_seat), &at))
+	{
+		platform_log("gp board: %ld seat %d: at its Halo 3 entry point", n, (int)seat_index);
+	}
+	else if (seat_index >= 0 && unit_get_seat_entrance_point(unit_index, vehicle_index, seat_index, &entry, &exit_point, NULL))
 	{
 		/* (standing outside it: the entrance point moved OUT units away from
 		the vehicle's centre, on the level - the player walked up to it) */
@@ -2317,6 +2345,8 @@ static boolean gp_test_command(char const *command)
 		platform_log("gp %ld phase %s", (long)game_time_get(), command + 6);
 	else if (sscanf(command, "boardout %f", &points) == 1)
 		gp.board_out = points;
+	else if (sscanf(command, "boardentry %ld", &n) == 1)
+		gp.board_entry = n != 0;
 	else if (!strncmp(command, "boardall", 8))
 	{
 		/* ("boardall [BUTTONS]": "board" every vehicle's every seat - not

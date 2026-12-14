@@ -97,6 +97,7 @@ rear lets go when its drive and its side load together ask more than its grip (p
 #define VP1_DRIVE_KEEP vp1_tuned(8, VP1_DRIVE_KEEP_DEFAULT)
 #define VP1_REGRIP_DEFAULT 0.4f
 #define VP1_REGRIP vp1_tuned(6, VP1_REGRIP_DEFAULT)
+#define VP1_H2_REGRIP vp1_tuned(6, 0.8f)
 /* (VP-11: Sandtrap's "beach" 0.85; per-surface friction is not read this round - INFERRED for every surface) */
 #define VP1_SURFACE_FRICTION 0.85f
 /* (the lateral tyre: the share of a wheel's sideways speed it removes in a second; INFERRED, a stiff tyre: slip
@@ -678,7 +679,11 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 				slip = braking && brake_control ? h2vp_length(&planar) : (real)fabs(across);
 				/* (once sliding, a wheel grips again only when its slip is well under the threshold: the swing past the
 				camera after a U-turn, VP-1b's 60-80 deg overshoot) */
-				sliding = TEST_FLAG(s->vp1_sliding, i) ? slip > VP1_REGRIP * f->moving_velocity_difference : slip > f->moving_velocity_difference;
+				/* (vehphys2: Halo 2's rear grips again sooner - at 80 % of its threshold: with the clamp's lock at speed it spun
+				to a stop in its 45 deg step at 6 wu/s (slip 90, 0.1 wu/s left); at 0.8 it slides 39 deg and keeps 4.8, H2 VP-2's
+				69 / 4.9; INFERRED) */
+				sliding = TEST_FLAG(s->vp1_sliding, i) ? slip > (halo3 ? VP1_REGRIP : VP1_H2_REGRIP) * f->moving_velocity_difference :
+					slip > f->moving_velocity_difference;
 				limit = (sliding ? slide_grip : grip) * slope_factor * normal;
 				/* (the tyre's wants: sideways, its speed off; along, the drive / brake / coast / parked hold) */
 				want_across = -across * VP1_LATERAL_STIFFNESS * share;
