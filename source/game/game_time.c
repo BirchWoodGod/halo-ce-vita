@@ -693,7 +693,7 @@ void game_time_update(
 							game_time_globals->leftover_dt = 0.f;
 							break;
 						}
-						HALO_PERF_BEGIN(_halo_perf_tick);
+						HALO_PERF_BEGIN(_halo_perf_tick); HALO2({ void halo2_test_commands_tick(void); halo2_test_commands_tick(); }) /* (port: the test commands' tick-exact dispatch, main.c halo2_test_commands_update) */
 						game_tick();
 						HALO_PERF_END(_halo_perf_tick);
 						HALO_PERF_COUNT(_halo_perf_ticks, 1);
