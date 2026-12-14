@@ -2833,6 +2833,20 @@ void h3_sound1_update(real dt)
 		s1.frame_count++;
 		if (us > s1.frame_us_max && s1.frame_count > 30)
 			s1.frame_us_max = us;
+		/* (the cost, every 1800 frames: the game thread's share; the decoding is the worker's) */
+		if (s1.frame_count % 1800 == 0)
+		{
+			long voices = 0, loops = 0;
+
+			for (i = 0; i < S1_VOICES; i++)
+				voices += s1.voices[i].used;
+			for (i = 0; i < S1_LOOPS; i++)
+				loops += s1.loops[i].used;
+			platform_log("h3 sound1: %s: %lu frames, update %.3f ms a frame on average (%.3f at most), %ld voices, %ld loops, "
+				"%lu KB decoded held, %lu sounds started, %lu permutations made, %lu engine sounds kept silent", s1.map, s1.frame_count,
+				(double)s1.frame_us_total / s1.frame_count / 1000.0, (double)s1.frame_us_max / 1000.0, voices, loops,
+				s1.decoded_bytes / 1024, s1.started, s1.made, s1.ce_silenced);
+		}
 	}
 }
 
