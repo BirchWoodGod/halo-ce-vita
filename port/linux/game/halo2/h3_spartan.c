@@ -1390,20 +1390,20 @@ H3_ALIGN static short illum_bitmap_make(struct h3_spartan *spartan, struct image
 		return NONE;
 	}
 	/* (hud1, spec h3/hud-weapon-screens.md HW-2: a weapon's on-gun screen - the assault rifle's backing glass, compass
-	and digits - is light added to the frame before its exposure, tone curve and bloom: emitted = the image x colour x
-	intensity (x its alpha, the compass's and the glass's), out = emitted x g_alt_exposure (0.927 measured; a
-	STAND-IN constant - this engine has no alternate exposure) x the live exposure. This engine's frame holds
-	sqrt(light x the bake's exposure) / 2 (h3_frame.c), the pass moving it to the live exposure: so the texel is
-	sqrt(emitted x 0.927 x bake) / 2 - the light in the frame's own terms, not a clamped colour, and the screen comes out
-	the saturated cyan of retail's frames, not white. The image's values taken back to light as texel^1.6 (a
-	STAND-IN fitted to retail's digit colours, mean R 90-106 / G 214-234 / B 234-246 on Valhalla: ours R 80-89 / G 197 /
-	B 211 with 1.6, R 104-118 with 1.3, R 61-69 / G 180 with 2.0; the 360's own texture read is not in the spec). HALO_H3_HUD1=0: the
-	clamped colour as before) */
+	and digits - is light added to the frame: emitted = the image x colour x intensity (x its alpha, the compass's and
+	the glass's) x g_alt_exposure (0.927 measured; this engine has none) - not a clamped colour, so the screen comes out
+	the saturated cyan of retail's frames, not white. Written in the frame's square-root terms (h3_frame.c: the frame
+	holds the root of light x exposure, /2 here as the level's light): sqrt(emitted x 3.78) / 2. The 3.78 and the
+	image's values taken back to light as texel^1.6 are a STAND-IN fitted to retail's Valhalla digits (mean R 90-106 /
+	G 214-234 / B 234-246; ours R 80-89 / G 197 / B 212): the level's own bake exposure in its place (the spec's chain
+	read literally) left the screen 1-2 stops dimmer on low-bake levels (Narrows) while these first-person pixels do
+	not come through the pass's bake -> live exposure step as the level's do - not traced further. HALO_H3_HUD1=0:
+	the clamped colour as before) */
 	{
 		boolean h3_hud1_enabled(void);
 		boolean screen = h3_hud1_enabled() && m->illum_only &&
 			(m->digit || !strcmp(m->name, "display") || !strcmp(m->name, "compass"));
-		float bake = h3_frame_level()->bake_exposure > 0.0f ? h3_frame_level()->bake_exposure : 1.0f;
+		float bake = 3.78f;   /* (STAND-IN scale: see above) */
 
 		for (i = 0; i < w * h; i++)
 		{
