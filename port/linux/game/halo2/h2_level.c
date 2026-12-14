@@ -802,7 +802,7 @@ a maker that makes more than one may leave out what that one does not need */
 	struct { long seed; float bounds[6]; short instance, local, definition; float position[3]; } breakables[H2_MAXIMUM_BREAKABLES];
 	short structure_breakable_count;
 	/* (their collision surfaces' polygons: breakables_read, pane_of_point) */
-	struct pane_polygon { short pane, count; float points[12][3]; } *pane_polygons;
+	struct pane_polygon { short pane, count; float points[12][3]; long surface; } *pane_polygons;
 	long pane_polygon_count;
 	/* (the instance geometry_add is adding: its index in the BSP's instances
 	+ 1, 0 the structure's own; its definition; that definition's breakable
@@ -1108,6 +1108,10 @@ static void bsp_select(struct build *build, long k)
 		bsp_state_put(build, &build->bsps[build->bsp_selected]);
 	bsp_state_take(build, &build->bsps[k]);
 	build->bsp_selected = k;
+	/* (h2-build10: its own breakable panes read again for bsp_write - the BSPs share one address, breakables_read's
+	guard kept the last BSP's: 03b's bsp 1 was written with bsp 2's empty pane table. HALO_H2_GLASS=0: as before) */
+	if (!(getenv("HALO_H2_GLASS") && atoi(getenv("HALO_H2_GLASS")) == 0))
+		build->breakables_sbsp = 0;
 	/* (a source whose BSPs are loaded one at a time - the Xbox's -: this
 	one's the cache's again, its addresses its) */
 	if (build->cache && !h2_map_source_has(build->cache, _h2_map_feature_bsps_as_tags))
@@ -11277,6 +11281,7 @@ H2_ALIGN static long pane_polygons_read(struct build *build, unsigned long bsp, 
 		first = edge = read16(q + 2);
 		p->pane = q[5];
 		p->count = 0;
+		p->surface = i;
 		do
 		{
 			unsigned char const *e = edge < edge_count ? h2_cache_at(cache, edges + 12 * (unsigned long)edge, 12) : NULL;
@@ -11325,8 +11330,28 @@ H2_ALIGN static void breakables_read(struct build *build)
 	memset(build->breakables, 0, sizeof(build->breakables));
 	for (i = 0; i < H2_MAXIMUM_BREAKABLES; i++)
 		build->breakables[i].instance = NONE;
-	if (getenv("HALO_H2_NO_BREAKABLE") || !h2_cache_block(build->cache, build->sbsp + 0x20C, 0x20, &count, &keys))
+	if (getenv("HALO_H2_NO_BREAKABLE"))
 		return;
+	/* (h2-build10: a BSP with no key table still has its surfaces' panes - below) */
+	if (!h2_cache_block(build->cache, build->sbsp + 0x20C, 0x20, &count, &keys))
+		count = 0;
+	if (getenv("HALO_H2_DEBUG"))
+	{
+		long surface_count = 0, flagged = 0, j;
+		unsigned long surfaces = 0, collision = h2_cache_read32(build->cache, build->sbsp + H2_SBSP_COLLISION_BSP + 4);
+
+		if (h2_cache_block(build->cache, collision + 8 * 5, 8, &surface_count, &surfaces))
+		{
+			for (j = 0; j < surface_count; j++)
+			{
+				unsigned char const *q = h2_cache_at(build->cache, surfaces + 8 * (unsigned long)j, 8);
+
+				flagged += q && (q[4] & 8);
+			}
+		}
+		platform_log("h2 level: breakables of sbsp %08lx: %ld keys, %ld of %ld collision surfaces flagged breakable", build->sbsp, count,
+			flagged, surface_count);
+	}
 	for (i = 0; i < count && build->breakable_count < H2_MAXIMUM_BREAKABLES; i++)
 	{
 		unsigned char const *p = h2_cache_at(build->cache, keys + 0x20 * (unsigned long)i, 0x20);
@@ -11350,6 +11375,72 @@ H2_ALIGN static void breakables_read(struct build *build)
 			fprintf(stderr, "h2 level: pane %d at %.2f..%.2f %.2f..%.2f %.2f..%.2f\n", (int)index, build->breakables[index].bounds[0],
 				build->breakables[index].bounds[1], build->breakables[index].bounds[2], build->breakables[index].bounds[3],
 				build->breakables[index].bounds[4], build->breakables[index].bounds[5]);
+	}
+	/* (h2-build10, spec h2/breakable-glass.md BG-2, P-1: a pane is the surfaces with flag 8 and one pane number. A BSP
+	whose key table names none of its own panes - 03b's bsp 1, 26 window_high_rise panes on its collision surfaces - lost
+	them here: their collision broke, their triangles were never split off and stayed drawn. Each structure pane number
+	the surfaces carry that no key named: a pane of its own, its seed its first surface, its bounds its polygons'.
+	HALO_H2_GLASS=0: as before) */
+	if (!(getenv("HALO_H2_GLASS") && atoi(getenv("HALO_H2_GLASS")) == 0))
+	{
+		char keyed[H2_MAXIMUM_BREAKABLES], made[H2_MAXIMUM_BREAKABLES];
+		long n, j, added = 0;
+
+		memset(keyed, 0, sizeof(keyed));
+		memset(made, 0, sizeof(made));
+		for (j = 0; j < build->breakable_count; j++)
+			keyed[j] = build->breakables[j].seed != 0 || build->breakables[j].bounds[1] > build->breakables[j].bounds[0];
+		n = pane_polygons_read(build, h2_cache_read32(build->cache, build->sbsp + H2_SBSP_COLLISION_BSP + 4), 255,
+			&build->pane_polygons);
+		for (j = 0; j < n; j++)
+		{
+			struct pane_polygon const *pp = &build->pane_polygons[j];
+			float *b;
+			int k, v;
+
+			if (pp->pane < 0 || pp->pane >= H2_MAXIMUM_BREAKABLES || keyed[pp->pane])
+				continue;
+			b = build->breakables[pp->pane].bounds;
+			if (!made[pp->pane])
+			{
+				made[pp->pane] = 1;
+				added++;
+				build->breakables[pp->pane].seed = pp->surface;
+				build->breakables[pp->pane].local = pp->pane;
+				build->breakables[pp->pane].instance = NONE;
+				for (k = 0; k < 3; k++)
+				{
+					b[2 * k] = 1e30f;
+					b[2 * k + 1] = -1e30f;
+				}
+				if (pp->pane >= build->breakable_count)
+					build->breakable_count = pp->pane + 1;
+			}
+			for (v = 0; v < pp->count; v++)
+			{
+				for (k = 0; k < 3; k++)
+				{
+					b[2 * k] = pp->points[v][k] < b[2 * k] ? pp->points[v][k] : b[2 * k];
+					b[2 * k + 1] = pp->points[v][k] > b[2 * k + 1] ? pp->points[v][k] : b[2 * k + 1];
+				}
+			}
+		}
+		/* (a pane number no surface carries, below the highest: an empty box, nothing in it) */
+		for (j = 0; j < build->breakable_count; j++)
+		{
+			if (!keyed[j] && !made[j])
+			{
+				int k;
+
+				for (k = 0; k < 6; k++)
+					build->breakables[j].bounds[k] = 0.0f;
+				build->breakables[j].seed = NONE;
+				build->breakables[j].local = (short)j;
+			}
+		}
+		if (added)
+			platform_log("h2 level: %ld structure panes from the collision surfaces (no key named them)", added);
+		build->pane_polygon_count = 0;
 	}
 	build->structure_breakable_count = build->breakable_count;
 	/* the instances' (HALO_H2_NO_INSTANCE_BREAKABLE: none, as before) */
@@ -11521,7 +11612,13 @@ H2_ALIGN static void geometry_add(struct build *build, struct section const *s, 
 		pane (its bounds, the polygon test claiming none of them), they went
 		with it as it broke, a whole rectangle of roof gone - insider.5
 		tester -; never on a pane now) */
-		if (part->type != 4)
+		/* (h2-build10, spec h2/breakable-glass.md P-1: a structure pane drawn by a part that is not of the transparent
+		type - 03b's window_high_rise - kept its triangles drawn when the pane broke. Such a part's triangles go with a pane
+		only where they lie on one of its collision polygons (pane_of_point), never by the bounds alone - the frames and
+		roofs about a pane stay. HALO_H2_GLASS=0: as before) */
+		boolean on_polygon_only = part->type != 4 && !matrix && !(getenv("HALO_H2_GLASS") && atoi(getenv("HALO_H2_GLASS")) == 0);
+
+		if (part->type != 4 && !on_polygon_only)
 		{
 			if (matrix && getenv("HALO_H2_DEBUG"))
 				platform_log("h2 level: instance %ld part %ld type %d: %ld triangles, not glass", instance, p, (int)part->type, count / 3);
@@ -11573,9 +11670,20 @@ H2_ALIGN static void geometry_add(struct build *build, struct section const *s, 
 					on = pane_of_point(polygons, polygon_count, centre);
 					if (on != NONE && matrix)
 						on = breakable_of_instance(build, instance, on);
+					if (on_polygon_only && on == NONE)
+						continue;
 					owner[t] = (short)((on != NONE ? on : pane) + 1);
 				}
 			}
+		}
+		if (!matrix && owner && getenv("HALO_H2_DEBUG"))
+		{
+			long claimed = 0;
+
+			for (t = 0; t < count / 3; t++)
+				claimed += owner[t] != 0;
+			if (claimed)
+				platform_log("h2 level: structure part %ld type %d: %ld of %ld triangles on panes", p, (int)part->type, claimed, count / 3);
 		}
 		/* (HALO_H2_DEBUG: an instance's part's triangles by pane) */
 		if (matrix && getenv("HALO_H2_DEBUG"))
@@ -19468,6 +19576,11 @@ H2_ALIGN static void bsps_gather(struct build *build)
 		/* (the BSP before's inflated chunks dropped: its state is copied out) */
 		if (!getenv("HALO_H2_NO_TRIM"))
 			h2_cache_trim(build->cache);
+		/* (h2-build10, spec h2/breakable-glass.md P-1: every BSP is loaded at the same address, so breakables_read took
+		BSP 1's and 2's panes for BSP 0's already read - 03b's bsp 1 windows, 01b's bsp 1 and 2 panes were never split off
+		and stayed drawn when broken. Read each BSP's own. HALO_H2_GLASS=0: as before) */
+		if (!(getenv("HALO_H2_GLASS") && atoi(getenv("HALO_H2_GLASS")) == 0))
+			build->breakables_sbsp = 0;
 		if (!h2_cache_structure_load(build->cache, k, &build->sbsp, &build->lightmap, why, sizeof(why)))
 		{
 			/* (for want of memory: the make fails - a level is never made

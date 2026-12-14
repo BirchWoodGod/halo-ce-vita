@@ -378,6 +378,40 @@ static void probe_command(long tick, long unit_index, char const *text)
 		pr.trace_until = tick + atol(text + used);
 	else if (!strcmp(word, "cmd"))
 		h2_range_inject(text + used, 0);
+	else if (!strcmp(word, "explode"))
+	{
+		/* (h2-build10, spec breakable-glass.md T-G2: "explode NAME X Y Z" - the damage effect named NAME (a Halo 2
+		level's own first) set off as area damage at the point, owned by no one) */
+		struct tag_iterator tags;
+		long tag_index, found = NONE;
+		char name[96] = "";
+		struct damage_data damage;
+		real_point3d at;
+
+		if (sscanf(text + used, "%95s %f %f %f", name, &at.x, &at.y, &at.z) == 4)
+		{
+			tag_iterator_new(&tags, 'jpt!');
+			while ((tag_index = tag_iterator_next(&tags)) != NONE)
+			{
+				char const *tag_name = tag_get_name(tag_index);
+
+				if (strstr(tag_name, name) && (found == NONE || !strncmp(tag_name, "h2\\", 3)))
+					found = tag_index;
+			}
+		}
+		if (found != NONE)
+		{
+			damage_data_new(&damage, found);
+			SET_FLAG(damage.flags, _damage_area_of_effect_bit, TRUE);
+			damage.epicenter = at;
+			damage.origin = at;
+			scenario_location_from_point(&damage.location, &at);
+			platform_log("h2 probe: explode %s at %.2f %.2f %.2f", tag_get_name(found), at.x, at.y, at.z);
+			area_of_effect_cause_damage(&damage, NONE);
+		}
+		else
+			platform_log("h2 probe: explode: no damage effect %s", name);
+	}
 	else if (!strcmp(word, "spawn"))
 	{
 		char name[64] = "";
