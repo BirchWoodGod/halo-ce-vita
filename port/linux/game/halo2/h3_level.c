@@ -497,8 +497,18 @@ struct bitmap
 	long native_record;          /* (native) its record (native.records) */
 };
 
+/* (rfix7) qsort's order of floats */
+static int h3o8_float_compare(void const *a, void const *b)
+{
+	float x = *(float const *)a, y = *(float const *)b;
+
+	return x < y ? -1 : x > y;
+}
+
 /* (rfix4, h3_tex4.inc) */
 struct build;
+/* (rfix7, h3_object_light.c: HALO_H3_OBJ_MATERIALS and a part's switch) */
+int h3_obj8_on(char const *name);
 H3_ALIGN static boolean h3t4_wanted(void);
 H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name);
 H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name,
@@ -13411,6 +13421,7 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 }
 
 #include "h3_tex4.inc"
+#include "h3_obj8.inc"
 
 H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
 {
@@ -22413,6 +22424,8 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		if (modelled[definition])
 		{
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+			long probes_before = build->instance_probe_count;
+
 			/* (the object's light, h3_object_light.c: Halo 3 lights the
 			instance by its own per-vertex lighting - the mean of its
 			vertices' intensity and coefficients kept, the light field they
@@ -22441,6 +22454,51 @@ H3_ALIGN static boolean level_gather(struct build *build)
 						for (n = 0; n < s->vertex_count; n++)
 							for (k = 0; k < 15; k++)
 								o[3 + k] += sh[15 * n + k] / (float)s->vertex_count;
+						/* (rfix7) the mean of its lit half: an instance's per-vertex light includes the faces it hides - a
+						stacked crate's bottom, its back to the wall, the faces against its neighbours, near black - and their
+						mean dragged the one light an object takes down to the shade's (The Storm's cage crates 0.2-0.3 where
+						the faces seen are lit 0.8). The coefficients averaged over the vertices whose own light is at or over
+						the median - the faces that show - and no further scale. A STAND-IN for Halo 3's light a vertex (this
+						engine's model path has one light an object). HALO_H3_INSTANCE_LIT_MEAN=0: the whole mean, as rfix6 */
+						if (h3_obj8_on("HALO_H3_INSTANCE_LIT_MEAN") && s->vertex_count >= 4)
+						{
+							float *lum = malloc((size_t)s->vertex_count * sizeof(float)), *sorted = malloc((size_t)s->vertex_count * sizeof(float));
+
+							if (lum && sorted)
+							{
+								float median;
+								long kept = 0;
+
+								for (n = 0; n < s->vertex_count; n++)
+								{
+									float normal[3], turned[3], one[3];
+
+									unpack_vector(s->packed[3 * n], normal);
+									for (k = 0; k < 3; k++)
+										turned[k] = normal[0] * instance->matrix[k] + normal[1] * instance->matrix[3 + k] + normal[2] * instance->matrix[6 + k];
+									vertex_light(sh + 15 * n, turned, one);
+									lum[n] = sorted[n] = 0.2126f * one[0] + 0.7152f * one[1] + 0.0722f * one[2];
+								}
+								qsort(sorted, (size_t)s->vertex_count, sizeof(float), h3o8_float_compare);
+								median = sorted[s->vertex_count / 2];
+								for (k = 0; k < 15; k++)
+									o[3 + k] = 0.0f;
+								for (n = 0; n < s->vertex_count; n++)
+								{
+									if (lum[n] < median)
+										continue;
+									for (k = 0; k < 15; k++)
+										o[3 + k] += sh[15 * n + k];
+									kept++;
+								}
+								for (k = 0; k < 15; k++)
+									o[3 + k] /= (float)(kept ? kept : 1);
+							}
+							free(lum);
+							free(sorted);
+							if (lum && sorted)
+								continue;
+						}
 						/* (one light an object where Halo 3 has one a vertex: a
 						tree's lit crown would brighten its shaded trunk. The mean
 						is scaled so that it draws as bright as the vertices do on
@@ -22472,6 +22530,61 @@ H3_ALIGN static boolean level_gather(struct build *build)
 								for (k = 0; k < 15; k++)
 									o[3 + k] *= scale;
 							}
+						}
+					}
+				}
+			}
+			/* (rfix7) an instance Halo 3 lights per pixel by its own lightmap coordinates (the Lbsp's instance texcoords
+			list: The Storm's stacked crates in the cage) has no per-vertex lighting: placed as an object it fell to the
+			nearest air probes or to whatever lightprobe texel lies under it (the crate below it, a black gap) and drew
+			near black (render-lighting.md RL-7: an object is lit by its own light, Halo 3's own data). Its light is
+			the lightprobe texels at its own coordinates, averaged over its vertices - order 2 with the dominant
+			light, as the per-vertex mean above. HALO_H3_INSTANCE_OWN_PROBE=0: as rfix6 */
+			if (build->instance_probe_count == probes_before && s->vertex_count && h3_obj8_on("HALO_H3_INSTANCE_OWN_PROBE") && build->lightprobe.whole)
+			{
+				short block = index < instance_count ? h3_cache_read16(cache, instances + H3_INSTANCE_SIZE * index + 0x38) : NONE;
+				long list_count = 0;
+				unsigned long list = 0;
+
+				if (block >= 0 && h3_cache_block(cache, build->lbsp + H3_LBSP_INSTANCE_TEXCOORDS, 0x10, &list_count, &list) &&
+					block < list_count)
+				{
+					long vb = h3_cache_read16(cache, list + 0x10 * block + 0xC);
+					struct vertex_buffer const *b = vb >= 0 && vb < build->bsp_geometry.vertex_buffer_count ?
+						&build->bsp_geometry.vertex_buffers[vb] : NULL;
+					float *grown = b && b->data && b->stride == 4 && b->count >= s->vertex_count ?
+						realloc(build->instance_probes, (size_t)(build->instance_probe_count + 1) * 18 * sizeof(float)) : NULL;
+
+					if (grown)
+					{
+						float *o = grown + 18 * build->instance_probe_count;
+						long counted = 0;
+
+						build->instance_probes = grown;
+						memset(o, 0, 18 * sizeof(float));
+						for (v = 0; v < s->vertex_count; v++)
+						{
+							float sh[4][3], intensity[3];
+							float u = (float)(unsigned short)read16(b->data + 4 * v) / 65535.0f;
+							float w = (float)(unsigned short)read16(b->data + 4 * v + 2) / 65535.0f;
+
+							if (!lightprobe_sample(build, u, w, sh, intensity))
+								continue;
+							for (k = 0; k < 3; k++)
+								o[3 + k] += intensity[k];
+							for (k = 0; k < 12; k++)
+								o[6 + k] += sh[k / 3][k % 3];
+							counted++;
+						}
+						if (counted)
+						{
+							for (k = 3; k < 18; k++)
+								o[k] /= (float)counted;
+							memcpy(o, instance->matrix + 9, 12);
+							build->instance_probe_count++;
+							if (getenv("HALO_H3_INSTANCE_LOG"))
+								platform_log("h3 level: instance %ld (definition %d, an object) lit by its own lightmap coordinates: L0 %.4f %.4f %.4f, dominant %.4f %.4f %.4f",
+									index, (int)definition, o[6], o[7], o[8], o[3], o[4], o[5]);
 						}
 					}
 				}
@@ -25655,6 +25768,8 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		unsigned char *o;
 
 		write32(region_at(wr->ti, instances + XBOX_TAG_INSTANCE_SIZE * (L->soso_first + i) + 20), wr->pt->link + root);
+		/* (rfix7, h3_obj8.inc: its material's record named) */
+		h3o8_soso_write(region_at(wr->pt, root), sh);
 		region_reference(wr->pt, root + 0xA4, 'bitm', sh->model_glow != NONE ? tag_id(bitmap_first + sh->model_glow) :
 			sh->bitmap != NONE ? tag_id(bitmap_first + sh->bitmap) : 0xFFFFFFFFUL);
 		region_reference(wr->pt, root + 0xBC, 'bitm', 0xFFFFFFFFUL);

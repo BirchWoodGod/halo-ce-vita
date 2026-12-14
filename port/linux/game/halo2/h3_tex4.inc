@@ -150,6 +150,8 @@ long (*halo_h3t4_vram_mb)(void) = NULL;
 
 H3_ALIGN static void h3t4_render_tick(void);
 H3_ALIGN static boolean h3t4_halo3(void);
+struct h3t4_record;
+H3_ALIGN static void h3o8_read(struct build *build, struct h3t4_record *r, long index, unsigned long postprocess, long template_tag);
 
 /* (tests: the process's address space in use, MB - it is a 32-bit process) */
 H3_ALIGN static long h3t4_vm_mb(void)
@@ -794,6 +796,8 @@ H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned 
 	}
 	r->base_scale[0] = s->base_scale[0] != 0.0f ? s->base_scale[0] : 1.0f;
 	r->base_scale[1] = s->base_scale[1] != 0.0f ? s->base_scale[1] : 1.0f;
+	/* (rfix7, h3_obj8.inc: its material model's constants, for the model path's draws of it) */
+	h3o8_read(build, r, h3t4.record_count, postprocess, template_tag);
 	s->t4_record_plus_one = (short)(h3t4.record_count + 1);
 	pthread_mutex_lock(&h3t4.lock);
 	h3t4.record_count++;

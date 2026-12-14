@@ -194,6 +194,18 @@ draw's colour times 4 into the float frame (d3d8_gl.c, nv2a_psh.c's _xgpu_hdr_ta
 		(self_illumination).blue *= h3_s_; (perpendicular).alpha *= h3_s_; (parallel).alpha *= h3_s_; } } \
 	HALO3_HOOK_MODEL_DRAW_FLAG(1)
 #define HALO3_HOOK_MODEL_DRAW_FLAG(on) { extern void h3_model_scale_draw(int); h3_model_scale_draw(on); }
+/* (rfix7, render-textures.md RT-8: a Halo 3 material drawn through the model path per pixel - h3_obj8.inc) before the
+model draw's vertex program is chosen: its reflection permutation where the draw is drawn there; before it draws: its
+program and textures; after: the translated programs again. environment: the shader is an environment shader (the
+Scarab's hull drawn as a model) */
+#define HALO3_HOOK_OBJ8_PERMUTATION(shader, environment, permutation) \
+	{ extern int h3_obj8_wanted(void const *, int); if (h3_obj8_wanted((shader), (environment))) \
+		(permutation) = _model_vertex_shader_permutation_reflection; }
+#define HALO3_HOOK_OBJ8_BEGIN(shader, environment, lighting, alpha_tested, blended) \
+	{ extern void h3_obj8_begin(void const *, int, void const *, void const *, void const *, int, int); \
+	h3_obj8_begin((shader), (environment), (lighting), &global_window_parameters.camera, &global_window_parameters.frustum, \
+		(alpha_tested) ? 1 : 0, (blended) ? 1 : 0); }
+#define HALO3_HOOK_OBJ8_END() { extern void h3_obj8_end(void); h3_obj8_end(); }
 #define HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment) \
 	{ extern void h3_tex4_draw_begin(void const *); h3_tex4_draw_begin(shader_environment); }
 /* (rfix4, rasterizer_xbox.c rasterizer_set_texture_bitmap_data) a Halo 3 level's bitmap set at a stage drawn from its
@@ -522,6 +534,9 @@ void platform_log(const char *format, ...);
 #define HALO3_HOOK_MODEL_LIGHTING(c)
 #define HALO3_HOOK_MODEL_DRAW(self_illumination, perpendicular, parallel)
 #define HALO3_HOOK_MODEL_DRAW_FLAG(on)
+#define HALO3_HOOK_OBJ8_PERMUTATION(shader, environment, permutation)
+#define HALO3_HOOK_OBJ8_BEGIN(shader, environment, lighting, alpha_tested, blended)
+#define HALO3_HOOK_OBJ8_END()
 #define HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment)
 #define HALO3_HOOK_TEX4_STAGE(stage, bitmap, texture)
 #define HALO2_HOOK_MATERIAL_LIGHTMAP(shader_environment, pixel_shader, lightmap_ok)
