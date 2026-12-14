@@ -621,6 +621,12 @@ static real ph_biped_scale(long definition_index, real fallback)
 	return fallback;
 }
 
+/* (h3_objphys.c: a corpse's push, spec h3/physics-objects.md PO-10) the biped's acceleration scale */
+real h3_phys_biped_scale(long definition_index, real fallback)
+{
+	return ph_biped_scale(definition_index, fallback);
+}
+
 static int ph_not_blast_depth; /* (h3_phys_not_blast: a melee blow is under way) */
 static long ph_ram_vehicle = NONE; /* (h3_phys_ram: a vehicle running into a biped is under way) */
 

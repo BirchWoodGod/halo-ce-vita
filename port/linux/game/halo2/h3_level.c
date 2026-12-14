@@ -70,6 +70,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h3_frame.h"
 #include "h3_object_light.h"
 #include "h3_equipment.h"
+#include "h3_objphys.h"
 #include "h3_gameplay.h"
 #include "math/real_math.h"
 #include "h3_water.h"
@@ -840,6 +841,8 @@ struct build
 		/* (round 15: an equipment's deployed object animated, prop_animate - its model's nodes,
 		this engine's, and its graph's animations; NULL none) */
 		struct prop_nodes *animated;
+		/* (object physics round 1, h3_objphys_make.inc: a crate's - the scenario's crate block's - Halo 3 object tag; 0 none) */
+		long crate_object;
 	} *props;
 	long prop_count;
 
@@ -11289,6 +11292,29 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		if (shader == NONE)
 			shader = 0;
 		region_reference(r, field + 20 * i, build->shaders[shader].group, ids->first_shader + ((unsigned long)shader << 16) + shader);
+		/* (object physics round 1b: the material's friction for the crates - its global material's, physics-objects.md
+		PO-8a: the collision material's global material index at 0x10 into matg's global materials (0x464, 0x170 each, the
+		name first, h3_weapons.c) - in the made collision material's pad word, 0x8000 + thousandths; HALO_H3_OBJPHYS on only) */
+		if (i < count && h3_objphys_wanted())
+		{
+			short global = (short)h3_cache_read16(cache, elements + H3_COLLISION_MATERIAL_SIZE * i + 0x10);
+			long matg = h3_cache_find_tag(cache, 'matg', NULL), materials = 0;
+			unsigned long materials_at = 0;
+			struct h3_cache_tag mt;
+			char const *material = NULL;
+			float friction;
+
+			if (global >= 0 && matg != NONE && h3_cache_tag_get(cache, matg, &mt) && mt.address &&
+				h3_cache_block(cache, mt.address + 0x464, 0x170, &materials, &materials_at) && global < materials)
+			{
+				material = h3_cache_string(cache, h3_cache_read32(cache, materials_at + 0x170 * (unsigned long)global));
+			}
+			friction = h3_objphys_material_friction(material);
+			write16(region_at(r, field + 20 * i + 16), (unsigned short)(0x8000u | (unsigned)(friction * 1000.0f + 0.5f)));
+			if (getenv("HALO_H3_OBJPHYS_DUMP") && atoi(getenv("HALO_H3_OBJPHYS_DUMP")))
+				platform_log("h3 objphys: collision material %ld: global material %d %s, friction %.2f", i, (int)global,
+					material ? material : "(none)", friction);
+		}
 	}
 
 	/* the collision BSP */
@@ -17989,6 +18015,7 @@ H3_ALIGN static void props_find(struct build *build)
 	build->props = NULL;
 	build->prop_count = 0;
 	h3_equipment_clear();
+	h3_objphys_kinds_clear(h3_cache_name(cache));
 	if (getenv("HALO_H3_NO_PROPS"))
 		return;
 	for (b = 0; b < sizeof(blocks) / sizeof(blocks[0]); b++)
@@ -18125,6 +18152,8 @@ H3_ALIGN static void props_find(struct build *build)
 				memset(prop, 0, sizeof(*prop));
 				prop->object_tag = object;
 				snprintf(prop->name, sizeof(prop->name), "%s", tag_short_name(h3_cache_tag_name(cache, object)));
+				if (blocks[b].placements == 0x5BC)
+					prop->crate_object = object;
 				if (blocks[b].placements != H3_SCNR_EQUIPMENT)
 				{
 					prop_collision_machine = blocks[b].placements == H3_SCNR_MACHINES;
@@ -20697,6 +20726,7 @@ H3_ALIGN static short cluster_of_room(struct build *build, float const centre[3]
 }
 
 #include "h3_level_neighbours.inc"
+#include "h3_objphys_make.inc"
 
 struct instance_order { long index; float size; };
 
@@ -23847,6 +23877,24 @@ model_nodes_done:
 		write16(region_at(tags, root + 0x13C), -1);
 		write16(region_at(tags, root + 0x13E), -1);
 		kind_count[group == 'scen' ? 0 : group == 'lifi' ? 1 : 2]++;
+		/* (object physics round 1: a crate kind's physics, read for h3_objphys.c) */
+		if (key->prop != NONE && build->props[key->prop].crate_object && group == 'scen')
+		{
+			char name[64];
+
+			int kind;
+
+			snprintf(name, sizeof(name), "h3\\instances\\object %ld", i);
+			kind = objphys_kind_make(build, build->props[key->prop].crate_object, name, key_collision(build, key));
+			/* (the mark h3_objphys.c knows the kind by: H3_OBJPHYS_TAG_MAGIC, the kind, in the object's unused words) */
+			if (kind >= 0)
+			{
+				write32(region_at(tags, root + H3_OBJPHYS_TAG_MARK_OFFSET), H3_OBJPHYS_TAG_MAGIC);
+				write32(region_at(tags, root + H3_OBJPHYS_TAG_MARK_OFFSET + 4), (unsigned long)kind);
+			}
+			else if (h3_objphys_wanted())
+				write32(region_at(tags, root + H3_OBJPHYS_TAG_MARK_OFFSET), H3_OBJPHYS_TAG_FIXED_MAGIC);
+		}
 		if (key->prop != NONE && build->props[key->prop].equipment_kind)
 		{
 			char name[64];
