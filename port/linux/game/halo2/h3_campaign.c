@@ -1110,6 +1110,9 @@ scenario (MCC's layout, Assembly's Halo3MCC scnr plugin names the fields:
 AI Objectives 0x6D8, their Tasks and the tasks' Areas, Zones 0x390 and
 their Firing Positions' area index). HALO_H3_MIGRATE=0: none (as before) */
 
+/* (h3-ai1 step 1: the objectives' task trees read whole - h3_ai_round1.c) */
+void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scenario);
+
 static void objective_places_gather(struct h3_cache *cache, unsigned long scenario)
 {
 	long objective_count = 0, zone_count = 0, o, t, a, f;
@@ -1180,6 +1183,13 @@ static void squad_migrate(long squad, short objective, char const *who)
 		q->encounter >= scenario->ai_encounters.count)
 	{
 		return;
+	}
+	/* (h3-ai1 step 3: a squad's firing positions are its tasks' areas', written by h3_ai_round1.c) */
+	{
+		boolean h3_ai1_writes_positions(void);
+
+		if (h3_ai1_writes_positions())
+			return;
 	}
 	first = h3s.objective_places[objective].first;
 	count = h3s.objective_places[objective].count;
@@ -2998,6 +3008,13 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		if (!ai || (get16(ai + 6) & 0xFF) != H3S_EXPRESSION_VALUE)
 			return FALSE;
 		ai_value = get32(ai + 0x10);
+		/* (h3-ai1 step 2: a task's value - its actors, the whole subtree's, as h3_ai_round1.c's task tree holds them) */
+		{
+			boolean h3_ai1_task_value(unsigned long ai_value, int what, float *value);
+
+			if ((ai_value >> 29) == 5 && h3_ai1_task_value(ai_value, function == _h3s_ai_living_fraction ? 2 : function == _h3s_ai_spawn_count ? 1 : 0, value))
+				return TRUE;
+		}
 		{
 			long named = 0, real = 0;
 
@@ -5099,6 +5116,12 @@ static void script_run_steps(long script, long tick)
 				evaluate((unsigned long)step->a, &value, 0))
 			{
 				ai_globals_grenades_enabled(value != 0.0f);
+				/* (h3-ai1 step 5: the mission's switch held - h3_ai_round1.c) */
+				{
+					void h3_ai1_grenades_set(boolean on);
+
+					h3_ai1_grenades_set(value != 0.0f);
+				}
 				platform_log("h3 campaign: %s: the AI's grenades %s (ai_grenades)", s->name, value != 0.0f ? "on" : "off");
 			}
 			s->pc++;
@@ -6072,6 +6095,7 @@ void h3_campaign_gather(
 	}
 	totals_gather();
 	objective_places_gather(cache, scenario);
+	h3_ai1_objectives_load(cache, scenario);
 	vehicles_gather(cache, scenario);
 	h3s.gathered = TRUE;
 	functions_inventory();
@@ -9317,6 +9341,105 @@ boolean h3_campaign_point_killed(real_point3d const *point)
 	for (k = 0; k < h3k.count; k++)
 		if (h3k.index[k] >= 0 && h3k.index[k] < H3S_MAXIMUM_VOLUMES && !h3s.kill_volume_off[h3k.index[k]] && kill_volume_holds(&h3k.volumes[k], point))
 			return TRUE;
+	return FALSE;
+}
+
+/* ---------- (h3-ai1, h3_ai_round1.c: Halo 3's objectives and tasks, spec h3/ai-behaviours.md) the mission's squads,
+its scripts' values and its trigger volumes as this file has them */
+
+long h3_campaign_squad_count(void)
+{
+	return h3s.squads ? h3s.squad_count : 0;
+}
+
+/* a squad: its name, this engine's encounter (NONE), Halo 3's objective it is under as the scripts last set it (NONE),
+its squad group, whether it is placed */
+boolean h3_campaign_squad_get(long squad, char const **name, short *encounter, short *objective, short *group, boolean *placed)
+{
+	struct h3s_squad const *q;
+
+	if (!h3s.squads || squad < 0 || squad >= h3s.squad_count)
+		return FALSE;
+	q = &h3s.squads[squad];
+	*name = q->name;
+	*encounter = q->encounter;
+	*objective = q->objective;
+	*group = q->parent;
+	*placed = q->placed;
+	return TRUE;
+}
+
+/* a squad group's parent group (NONE) */
+short h3_campaign_group_parent(long group)
+{
+	return group >= 0 && group < h3s.group_count ? h3s.group_parent[group] : (short)NONE;
+}
+
+/* the value of a script of the scenario's (a task's activation condition: its root expression evaluated as the
+mission's waits evaluate theirs); FALSE: not known here */
+boolean h3_campaign_script_value(long script, float *value)
+{
+	*value = 0.0f;
+	if (!h3s.scripts || script < 0 || script >= h3s.script_count)
+		return FALSE;
+	return evaluate(h3s.scripts[script].root, value, 0);
+}
+
+/* a script's name (the log's) */
+char const *h3_campaign_script_name(long script)
+{
+	return h3s.scripts && script >= 0 && script < h3s.script_count ? h3s.scripts[script].name : "-";
+}
+
+/* whether an expression tree calls a function whose name holds a word (a task's command script: Brute berserk) */
+static boolean expression_mentions(unsigned long datum, char const *word, int depth)
+{
+	int guard = 0;
+
+	for (; datum != 0xFFFFFFFFUL && depth < 24 && guard < 4096; guard++)
+	{
+		unsigned char const *e = expression_at(datum);
+
+		if (!e)
+			return FALSE;
+		if (expression_is_group(e))
+		{
+			unsigned char const *name = expression_at(get32(e + 0x10));
+
+			if (name && strstr(expression_text(name), word))
+				return TRUE;
+			if (name && expression_mentions(expression_next(name), word, depth + 1))
+				return TRUE;
+		}
+		datum = expression_next(e);
+	}
+	return FALSE;
+}
+
+/* (h3_ai_round1.c) whether a script calls a function whose name holds the word */
+boolean h3_campaign_script_mentions(long script, char const *word)
+{
+	if (!h3s.scripts || script < 0 || script >= h3s.script_count)
+		return FALSE;
+	return expression_mentions(h3s.scripts[script].root, word, 0);
+}
+
+/* the middle of a trigger volume by name (tests: put the player in it); FALSE none */
+boolean h3_campaign_volume_middle(char const *name, real_point3d *middle)
+{
+	long i;
+
+	for (i = 0; i < h3s.volume_count; i++)
+	{
+		struct h3s_volume const *v = &h3s.volumes[i];
+
+		if (strcmp(v->name, name))
+			continue;
+		middle->x = v->corner[0] + 0.5f * (v->extents[0] * v->forward[0] + v->extents[1] * v->left[0] + v->extents[2] * v->up[0]);
+		middle->y = v->corner[1] + 0.5f * (v->extents[0] * v->forward[1] + v->extents[1] * v->left[1] + v->extents[2] * v->up[1]);
+		middle->z = v->corner[2] + 0.5f * (v->extents[0] * v->forward[2] + v->extents[1] * v->left[2] + v->extents[2] * v->up[2]);
+		return TRUE;
+	}
 	return FALSE;
 }
 

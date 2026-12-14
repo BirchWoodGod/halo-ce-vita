@@ -1624,6 +1624,37 @@ static boolean gp_test_command(char const *command)
 		}
 		platform_log("gp %ld: killai %s: %ld killed", (long)game_time_get(), command + 7, killed);
 	}
+	else if (!strncmp(command, "vol ", 4))
+	{
+		/* ("vol NAME YAW", h3-ai1: the player put on the ground at the middle of the mission's trigger volume NAME - the spec's
+		ai2-010-gates teleports into tv_jw_01..08 -, as "tp") */
+		boolean h3_campaign_volume_middle(char const *name, real_point3d *middle);
+		char name[64] = "", again[160];
+		float yaw = 0.0f;
+		real_point3d middle;
+
+		sscanf(command + 4, "%63s %f", name, &yaw);
+		if (h3_campaign_volume_middle(name, &middle))
+		{
+			char x[24], y[24], z[24];
+			float const v[3] = { middle.x, middle.y, middle.z };
+			char *out[3] = { x, y, z };
+			int k;
+
+			/* (fixed point by hand: this build's -malign-double passes doubles to the C library's printf where it does not look) */
+			for (k = 0; k < 3; k++)
+			{
+				long c = (long)floorf(fabsf(v[k]) * 100.0f + 0.5f);
+
+				snprintf(out[k], 24, "%s%ld.%02ld", v[k] < 0.0f ? "-" : "", c / 100, c % 100);
+			}
+			snprintf(again, sizeof(again), "@equip gp tp %s %s %ld %s", x, y, (long)yaw, z);
+			platform_log("gp %ld: vol %s: middle at %ld %ld %ld", (long)game_time_get(), name, (long)middle.x, (long)middle.y, (long)middle.z);
+			gp_test_command(again);
+		}
+		else
+			platform_log("gp: vol %s: no such trigger volume", name);
+	}
 	else if (!strncmp(command, "tp ", 3))
 	{
 		/* ("tp X Y YAW", build round 2: the player put on the ground at X Y,

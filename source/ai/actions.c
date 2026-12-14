@@ -3364,7 +3364,7 @@ boolean actor_action_consider_grenade(
 	{
 		result = TRUE;
 	}
-	else if (ai_globals->grenades_enabled &&
+	else if (ai_globals->grenades_enabled && HALO2(({ extern boolean h3_ai1_grenades_allowed(long actor_index); h3_ai1_grenades_allowed(actor_index); }) &&)
 		variant_definition->grenade_combat.grenade_type != NONE &&
 		variant_definition->grenade_combat.trajectory_type != NONE)
 	{

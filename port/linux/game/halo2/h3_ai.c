@@ -680,6 +680,12 @@ static void h3r_point_resolve(real_point3d const *point, short *cluster_index, l
 	}
 }
 
+/* (h3_ai_round1.c, step 3: a firing position written from a task's area) */
+H2_ALIGN void h3_ai1_point_resolve(real_point3d const *point, short *cluster_index, long *surface_index)
+{
+	h3r_point_resolve(point, cluster_index, surface_index);
+}
+
 /* (as h3_campaign.c's encounter_prepare) */
 static void h3r_encounter_prepare(struct encounter_definition *encounter)
 {
@@ -899,6 +905,14 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 	h3t_actor_mark();
 	if (!h3a_allies_on())
 		return;
+	/* (h3-ai1 step 2/3, spec h3/ai-behaviours.md AIB-6: an ally held by a task with areas moves by its task - never this
+	ring, never put beside the player) */
+	{
+		boolean h3_ai1_actor_tasked(long actor_index);
+
+		if (h3_ai1_actor_tasked(actor_index))
+			return;
+	}
 	actor = actor_get(actor_index);
 	absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
 	if (absolute < 0 || absolute >= H3A_ALLIES_MAXIMUM)
