@@ -6916,6 +6916,9 @@ static boolean console_host_cooperative_choose(
 		ui_play_audio_feedback_sound(4);
 		return FALSE;
 	}
+	/* (and private, unless network.coop_public is on: a computer's GAME
+	SETUP starts co-op so too, menu_functions.c's host_starts_private) */
+	p2p_set_hosting_public(config_boolean("network.coop_public"));
 	ui_play_audio_feedback_sound(2);
 	return ui_widget_port_open(widget,
 		"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",

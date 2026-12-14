@@ -1693,7 +1693,8 @@ static const struct config_setting config_settings[] =
 		"more than four answers a second). Off, only your local network's and\n"
 		"internet play's searches are answered." },
 	{ "network.coop_public", _config_boolean, "false", "HALO_NET_COOP_PUBLIC", _environment_value, _platform_all,
-		"New online co-op games start as PUBLIC. false starts them as PRIVATE." },
+		"New online co-op games start as PUBLIC. false starts them as PRIVATE.\n"
+		"PUBLIC in a co-op game's GAME SETUP writes its choice here." },
 	{ "network.host_cheats", _config_boolean, "false", "HALO_NET_HOST_CHEATS", _environment_value,
 		_platform_all | _platform_server, HOST_CHEATS_HELP },
 	{ "network.host_console_objects", _config_integer, "32", "HALO_NET_HOST_CONSOLE_OBJECTS", _environment_value,
