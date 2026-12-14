@@ -1102,6 +1102,12 @@ char *nv2a_pixel_shader_to_glsl(const struct nv2a_pixel_shader_key *key)
 	else if (key->hdr == _xgpu_hdr_tag_light)
 		xgpu_text_append(&text, "\tfragment_color.rgb = hdr_glow(fragment_color.rgb, " XGPU_HDR_LIGHT_KNEE ", "
 			XGPU_HDR_LIGHT_CEILING ");\n");
+#ifdef HALO_HALO2
+	/* (rfix6: a Halo 3 level's model drawn with its light at a quarter, into the float frame - RL-4, not capped;
+	the tag after xgpu_tone_map.h's, d3d8_gl.c's h3 model scale) */
+	else if (key->hdr == NUMBER_OF_XGPU_HDR_TAGS)
+		xgpu_text_append(&text, "\tfragment_color.rgb *= 4.0;\n");
+#endif
 	xgpu_text_append(&text, "}\n");
 	return text.buffer;
 }

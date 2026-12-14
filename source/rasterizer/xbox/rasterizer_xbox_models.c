@@ -695,7 +695,7 @@ void _rasterizer_model_end(
 			rasterizer_set_stencil_mode(RASTERIZER_STENCIL_MODE_REJECT);
 			rasterizer_set_frustum_z(0.0f, 0.0f);
 		}
-		local_parameters = NULL;
+		HALO3_HOOK_MODEL_END() local_parameters = NULL;
 	}
 
 	return;
@@ -726,7 +726,7 @@ void _rasterizer_model_begin(
 				rasterizer_globals.first_person_weapon_far_clip_distance);
 		}
 
-		local_parameters = parameters;
+		local_parameters = parameters; HALO3_HOOK_MODEL_BEGIN(local_sky_flag, parameters)
 		local_parameters_queued_flag = FALSE;
 		local_do_not_change_z_stencil_states =
 			do_not_change_z_stencil_states;
@@ -1539,7 +1539,7 @@ void _rasterizer_model_draw(
 	struct vertex_buffer const *vertex_buffer,
 	long dynamic_vertex_buffer_index)
 {
-	HALO2(HALO2_DRAW_LABEL("model", shader))
+	HALO2(HALO2_DRAW_LABEL("model", shader)) HALO3_HOOK_MODEL_DRAW_FLAG(0)
 	struct shader_transparent_plasma_definition const *plasma;
 	short intensity_exponent_source;
 	struct transparent_geometry_group *group;
@@ -1650,7 +1650,7 @@ void _rasterizer_model_draw(
 		else if (local_model_effect_type == _render_model_effect_type_none)
 		{
 			if (shader->base.type == _shader_type_environment)
-			{
+			{ HALO3_HOOK_MODEL_DRAW_FLAG(1)
 				rasterizer_model_draw_environment_shader(
 					shader,
 					shader_permutation_index,
@@ -1996,7 +1996,7 @@ void _rasterizer_model_draw(
 				vertex_constants[2].n[1] = 1.0f;
 				vertex_constants[2].n[2] = 0.0f;
 				vertex_constants[2].n[3] = 0.0f;
-				specular_constants[0][0] = perpendicular.red - parallel.red;
+				HALO3_HOOK_MODEL_DRAW(self_illumination_color, perpendicular, parallel) specular_constants[0][0] = perpendicular.red - parallel.red;
 				specular_constants[0][1] = perpendicular.green - parallel.green;
 				specular_constants[0][2] = perpendicular.blue - parallel.blue;
 				specular_constants[0][3] = perpendicular.alpha - parallel.alpha;

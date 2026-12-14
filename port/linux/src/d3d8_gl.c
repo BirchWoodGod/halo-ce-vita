@@ -5313,6 +5313,16 @@ static struct program_entry *prepare_draw(BOOL immediate)
 	key.texture_modes = D3D__RenderState[D3DRS_PSTEXTUREMODES];
 	key.mcc_bump_attenuation = mcc_environment_shader_active();
 	key.hdr = hdr_draw_tag();
+#ifdef HALO_HALO2
+	/* (rfix6) a Halo 3 level's model draw with its light at a quarter: its colour times 4 (nv2a_psh.c; h3_object_light.c)
+	- opaque, or blended over by its alpha; an additive draw is left as it is */
+	extern int halo_h3_model_scale_draw;
+	if (halo_h3_model_scale_draw && key.hdr == _xgpu_hdr_tag_none && (!D3D__RenderState[D3DRS_ALPHABLENDENABLE] ||
+		(D3D__RenderState[D3DRS_SRCBLEND] == D3DBLEND_SRCALPHA && D3D__RenderState[D3DRS_DESTBLEND] == D3DBLEND_INVSRCALPHA)))
+	{
+		key.hdr = NUMBER_OF_XGPU_HDR_TAGS;
+	}
+#endif
 	/* the textures before the targets: a render target the draw samples
 	has its multisampled pixels resolved by a blit (render_target_resolve),
 	which binds framebuffers of its own, and the back buffer can be both
@@ -9339,6 +9349,9 @@ static void h3t4_release_id(int id)
 	if (id >= 0 && id < H3T4_GL_TEXTURES && device.gl_ready)
 		h3t4_gl_forget(id);
 }
+
+/* (rfix6) set by h3_object_light.c's h3_model_scale_draw: the draws now are a Halo 3 level's model's, lit at a quarter */
+int halo_h3_model_scale_draw;
 
 /* (rfix5, review M7) the video memory the driver reports free, MB: GL_NVX_gpu_memory_info's current available, else
 GL_ATI_meminfo's texture free memory; -1 neither */

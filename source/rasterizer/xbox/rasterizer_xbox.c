@@ -1311,7 +1311,7 @@ void rasterizer_set_model_lighting(
 				&lighting_constants);
 		lighting_constants.ambient_color = lighting->ambient_color;
 	}
-	D3DDevice_SetVertexShaderConstant(
+	HALO3_HOOK_MODEL_LIGHTING(lighting_constants) D3DDevice_SetVertexShaderConstant(
 		-79,
 		&lighting_constants,
 		NUMBER_OF_MODEL_LIGHTING_CONSTANTS);

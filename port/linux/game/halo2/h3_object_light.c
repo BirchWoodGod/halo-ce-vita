@@ -223,6 +223,57 @@ struct render_lighting *h3_first_person_lighting(long unit_index, struct render_
 	return &lighting;
 }
 
+/* (rfix6, RL-4) HALO_H3_OBJECT_UNCAPPED: an object's light past 1 (on) */
+static int uncapped_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_OBJECT_UNCAPPED") && !atoi(getenv("HALO_H3_OBJECT_UNCAPPED")));
+	return on;
+}
+
+/* (rfix6, RL-4) a model's draws: on a Halo 3 level whose frame pass draws (a float frame), not the sky's, not the main
+menu's (its lights were fitted capped - a STAND-IN kept), without an effect - its lights, reflection and
+self-illumination at a quarter (rasterizer_set_model_lighting, _rasterizer_model_draw) and the draw's colour times 4
+(d3d8_gl.c): the light reaches 4 where the NV2A's vertex colours and combiners stop at 1 */
+static int model_scale_active;
+extern int halo_h3_model_scale_draw;
+
+/* whether this level's objects may take light past 1 now */
+static int model_scale_on(void)
+{
+	int h3_frame_pass_drawing(void);
+	boolean h3_menu_scene(void);
+
+	return uncapped_on() && globals.ready && h3_frame_pass_drawing() && !h3_menu_scene();
+}
+
+void h3_model_scale_begin(int sky, int effect_type, int first_person)
+{
+	int halo2_mode_game(void);
+
+	(void)first_person;
+	model_scale_active = !sky && effect_type == 0 && halo2_mode_game() == 3 && model_scale_on();
+	halo_h3_model_scale_draw = 0;
+}
+
+void h3_model_scale_end(void)
+{
+	model_scale_active = 0;
+	halo_h3_model_scale_draw = 0;
+}
+
+float h3_model_scale_light(void)
+{
+	return model_scale_active ? 0.25f : 1.0f;
+}
+
+void h3_model_scale_draw(int on)
+{
+	halo_h3_model_scale_draw = model_scale_active && on;
+}
+
 boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
 	float u, float v)
 {
@@ -553,9 +604,13 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 		float ambient = drawn[1][k] < square ? 0.5f * (square + drawn[1][k]) : square;
 		float front = drawn[0][k] - ambient, back = drawn[1][k] - ambient;
 
-		lighting->ambient_color.n[k] = PIN(ambient, 0.0f, 1.0f);
-		lighting->distant_lights[0].color.n[k] = PIN(front, 0.0f, 1.0f);
-		lighting->distant_lights[1].color.n[k] = PIN(back, 0.0f, 1.0f);
+		/* (rfix6, render-lighting.md RL-4: not capped at 1 - the model draws take a quarter of these and give the
+		colour back times 4 into the float frame, h3_model_scale_begin; HALO_H3_OBJECT_UNCAPPED=0: capped, as rfix5) */
+		float most = model_scale_on() ? 4.0f : 1.0f;
+
+		lighting->ambient_color.n[k] = PIN(ambient, 0.0f, most);
+		lighting->distant_lights[0].color.n[k] = PIN(front, 0.0f, most);
+		lighting->distant_lights[1].color.n[k] = PIN(back, 0.0f, most);
 		/* (a distant light's direction is the way its light travels) */
 		lighting->distant_lights[0].direction.n[k] = -d[k];
 		lighting->distant_lights[1].direction.n[k] = d[k];
@@ -601,5 +656,9 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 	(void)object_index; (void)lighting; (void)sampled; (void)lightmap_bitmap; (void)u; (void)v;
 	return FALSE;
 }
+void h3_model_scale_begin(int sky, int effect_type, int first_person) { (void)sky; (void)effect_type; (void)first_person; }
+void h3_model_scale_end(void) { }
+float h3_model_scale_light(void) { return 1.0f; }
+void h3_model_scale_draw(int on) { (void)on; }
 
 #endif
