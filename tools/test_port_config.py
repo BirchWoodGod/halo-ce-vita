@@ -62,6 +62,9 @@ DEFAULTS = {
 		"audio.loudness": "xbox",
 		"lua.scripts": "true",
 		"display.menus_engine": "overlay",
+		"game.forge": "true",
+		"display.anisotropic_filtering": "16",
+		"display.full_model_detail": "true",
 	},
 	"desktop32": {
 		"display.anti_aliasing": "off",
@@ -76,6 +79,9 @@ DEFAULTS = {
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
 		"display.menus_engine": "overlay",
+		"game.forge": "true",
+		"display.anisotropic_filtering": "0",
+		"display.full_model_detail": "false",
 	},
 	"android": {
 		"display.anti_aliasing": "off",
@@ -99,6 +105,9 @@ DEFAULTS = {
 		"display.player_names": "none",
 		"display.follow_camera": "off",
 		"network.team_change": "off",
+		"game.forge": "false",
+		"display.anisotropic_filtering": "0",
+		"display.full_model_detail": "false",
 	},
 	# (a console's build, one on the shared GL layer: Headphone 3D stays off,
 	# the original Xbox having its own hardware path, and the port random)
@@ -114,6 +123,9 @@ DEFAULTS = {
 		"display.follow_camera": "off",
 		"network.team_change": "off",
 		"display.menus_engine": "widgets",
+		"game.forge": "false",
+		"display.anisotropic_filtering": "0",
+		"display.full_model_detail": "false",
 	},
 }
 
@@ -136,10 +148,13 @@ OLD = {
 	"audio.loudness": "louder",
 	"lua.scripts": "false",
 	"display.menus_engine": "widgets",
+	"game.forge": "false",
+	"display.anisotropic_filtering": "0",
+	"display.full_model_detail": "false",
 }
 CHANGED = {
-	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine"],
-	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine"],
+	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine", "game.forge", "display.anisotropic_filtering", "display.full_model_detail"],
+	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine", "game.forge"],
 	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine"],
 	"server": [],
 	"console": ["display.menus", "display.shadow_resolution", "game.start_with_one_player", "display.follow_camera", "network.team_change",
@@ -153,7 +168,8 @@ SECOND = ["network.tunnel_port"]
 THIRD = ["game.start_with_one_player"]
 FOURTH = ["audio.hrtf"]
 FIFTH = ["display.player_names", "display.follow_camera", "network.team_change"]
-LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine"]
+LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine", "game.forge",
+	"display.anisotropic_filtering", "display.full_model_detail"]
 # (the seventh, the original Xbox's 4:3 picture, is the Xbox's only, which
 # asks nothing: test_xbox_follows_new_defaults; the sixth, audio.resampling,
 # the eighth, audio.loudness, the tenth, lua.scripts (the builds with Lua's
@@ -163,8 +179,10 @@ LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer
 # went unused; the fifteenth, the menus' settings pages on the overlay, the
 # Guide's builds' only, and not a file that names the Xbox menus:
 # test_menus_engine_xbox_set; the sixteenth, display.glow's retired
-# "shafts", where OpenGL draws them: test_retired_values)
-GENERATION = "16"
+# "shafts", where OpenGL draws them: test_retired_values; the seventeenth,
+# Forge, push to talk, anisotropic filtering and full model detail on the
+# computers, after the fifth)
+GENERATION = "17"
 NEW = {"display.menus": "chupathingy"}
 
 # the macros each kind of build is compiled with; the others are not macOS

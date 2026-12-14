@@ -1409,10 +1409,9 @@ static void setting_change(short setting, short direction)
 		neither counts until let go) */
 		if (!strcmp(settings_row_key(row), "delta.confirm_button"))
 			guide.held |= GUIDE_INPUT_A | GUIDE_INPUT_B;
-		/* (the menus' DELTA rows, and the Multiplayer menu's FORGE, are put in
-		as the menus load) */
-		if (!strcmp(settings_row_key(row), "delta.menu_item") || !strcmp(settings_row_key(row), "display.menus") ||
-			!strcmp(settings_row_key(row), "game.forge"))
+		/* (the menus' DELTA rows are put in as the menus load; the Multiplayer
+		menu's FORGE as it opens: ui_widget.c's online_games_refresh) */
+		if (!strcmp(settings_row_key(row), "delta.menu_item") || !strcmp(settings_row_key(row), "display.menus"))
 			message_set("Takes effect next time the menus load");
 	}
 }
