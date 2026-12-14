@@ -18,6 +18,14 @@ These steps use the Chupathingy menus, the default. The Xbox menus have the same
 
 You can also see every game on [stats.chupathingy.org](https://stats.chupathingy.org) and press **Join** there.
 
+## Find a game (matchmaking)
+
+1. From the main menu, pick **MULTIPLAYER**, then **FIND GAME**.
+2. Pick a playlist. The game searches for players and joins the match it finds.
+3. Pick **CANCEL** to stop searching. **B** goes back, and the search goes on.
+
+In a party, the leader searches for everyone. FIND GAME is on the Delta Guide's **PARTY** page too. When matchmaking can't be used, the line beside FIND GAME says why.
+
 ## Host a game
 
 1. In **ONLINE GAMES**, press **Y** (**Tab**) for **CREATE GAME**. Or pick **MULTIPLAYER > CREATE GAME > INTERNET**.

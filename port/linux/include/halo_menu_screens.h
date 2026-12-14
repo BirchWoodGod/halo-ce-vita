@@ -57,6 +57,16 @@ struct menu_screen_class
 };
 
 void menu_screens_close(void);
+/* a screen of the table, or one not standing in for a widget (FIND GAME's),
+opened by code over the screen of widgets up, in either menu set; FALSE
+without the overlay */
+boolean menu_screens_open_class(struct menu_screen_class const *class);
+
+/* ---------- FIND GAME (menu_find_game.c): the Multiplayer menu's row opens
+its screen (FALSE: it can't search now, nor shows a search; the row's
+description says why, menu_find_game_description) */
+boolean menu_find_game_open(void);
+wchar_t const *menu_find_game_description(void);
 /* a screen of widgets (one not drawn on the overlay yet)
 opened from the screen of the table up, over the menus under it; the screen
 comes back when it closes. FALSE if it didn't open */

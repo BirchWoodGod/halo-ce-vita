@@ -2888,7 +2888,9 @@ A playlist that needs maps this copy hasn't got (social_match_playable)
 shows Missing maps, greyed, as one the party is too big for.
 
 HALO_MATCH_PREVIEW (none, pick, searching, looking, found, no_game) shows
-sample data instead of the site's, for screenshots; HALO_TEST_MATCHMAKING
+sample data instead of the site's, for screenshots (member: as a party's
+member, whose leader searches; down: no playlists heard, on a copy signed
+in: the Multiplayer menu's FIND GAME says why); HALO_TEST_MATCHMAKING
 (<playlist>[,dodge]) searches that playlist once the menus are up, and with
 dodge cancels as soon as a game is found. */
 
@@ -2901,6 +2903,8 @@ enum
 	_match_preview_looking,
 	_match_preview_found,
 	_match_preview_no_game,
+	_match_preview_member,
+	_match_preview_down,
 };
 
 static short match_preview(void)
@@ -2924,6 +2928,10 @@ static short match_preview(void)
 			preview = _match_preview_found;
 		else if (text && !strcmp(text, "no_game"))
 			preview = _match_preview_no_game;
+		else if (text && !strcmp(text, "member"))
+			preview = _match_preview_member;
+		else if (text && !strcmp(text, "down"))
+			preview = _match_preview_down;
 	}
 	return preview;
 }
@@ -3156,7 +3164,8 @@ static void match_update(void)
 	{
 		static boolean picked;
 
-		if (!guide.match_known)
+		/* (down: nothing heard) */
+		if (!guide.match_known && preview != _match_preview_down)
 		{
 			match_sample(&guide.match, preview);
 			guide.match_known = TRUE;
@@ -3321,30 +3330,206 @@ static boolean match_party_too_big(struct social_match_playlist const *playlist)
 	return playlist->largest_party > 0 && match_party_players() > playlist->largest_party;
 }
 
-/* A on a playlist: searched */
-static void match_search(short index)
+/* A on a playlist: searched (FALSE: not, its reason on PARTY) */
+static boolean match_search(short index)
 {
 	struct social_match_playlist const *playlist;
 
 	if (index < 0 || index >= guide.match.playlist_count)
-		return;
+		return FALSE;
 	playlist = &guide.match.playlists[index];
 	if (match_party_too_big(playlist))
 	{
 		party_message_set("Party too big");
-		return;
+		return FALSE;
 	}
 	if (!social_match_playable(playlist, guide.match_has))
 	{
 		party_message_set("Missing maps");
-		return;
+		return FALSE;
 	}
-	if (match_act("search", playlist->id))
+	if (!match_act("search", playlist->id))
+		return FALSE;
+	guide.match_pick = FALSE;
+	guide.match_played = FALSE;
+	guide.row[SOCIAL_SECTION_PARTY] = 0;
+	return TRUE;
+}
+
+/* a playlist's value beside its name: how many search it, or why it can't
+be searched (Party too big, Missing maps); whether it can be */
+static boolean match_playlist_value(struct social_match_playlist const *playlist, char *value, int size)
+{
+	if (match_party_too_big(playlist) || !social_match_playable(playlist, guide.match_has))
 	{
-		guide.match_pick = FALSE;
-		guide.match_played = FALSE;
-		guide.row[SOCIAL_SECTION_PARTY] = 0;
+		social_copy_text(value, size, match_party_too_big(playlist) ? "Party too big" : "Missing maps");
+		return FALSE;
 	}
+	snprintf(value, (size_t)size, "%d searching", playlist->searching);
+	return TRUE;
+}
+
+/* the search's lines (render_match_status, and the menus' FIND GAME) */
+enum
+{
+	_match_line_heading,
+	_match_line_text,
+	_match_line_label,
+	/* (No game found: a line with nothing after it) */
+	_match_line_alone,
+};
+
+struct match_line
+{
+	short kind;
+	char text[GUIDE_MATCH_LINE_SIZE];
+};
+
+static void match_line_add(struct match_line *lines, short *count, short maximum, short kind, char const *text)
+{
+	if (*count >= maximum)
+		return;
+	lines[*count].kind = kind;
+	social_copy_text(lines[*count].text, sizeof(lines[*count].text), text);
+	(*count)++;
+}
+
+static short match_status_lines(struct match_line *lines, short maximum)
+{
+	char line[GUIDE_MATCH_LINE_SIZE], time[16];
+	int seconds = guide.match.seconds + (int)((system_milliseconds() - guide.match_heard) / 1000);
+	short count = 0;
+
+	if (match_preview() != _match_preview_off)
+		seconds = guide.match.seconds;
+	if (match_state() == SOCIAL_MATCH_SEARCHING)
+	{
+		match_line_add(lines, &count, maximum, _match_line_heading, "SEARCHING");
+		social_match_time(seconds, time, sizeof(time));
+		snprintf(line, sizeof(line), "%s \xC2\xB7 %s", match_playlist_name(guide.match.playlist), time);
+		match_line_add(lines, &count, maximum, _match_line_text, line);
+		snprintf(line, sizeof(line), "%d searching", guide.match.searching);
+		match_line_add(lines, &count, maximum, _match_line_label, line);
+		if (guide.match.looking)
+			match_line_add(lines, &count, maximum, _match_line_label, "Looking for a server");
+	}
+	else if (match_state() == SOCIAL_MATCH_FOUND)
+	{
+		match_line_add(lines, &count, maximum, _match_line_heading, "GAME FOUND");
+		snprintf(line, sizeof(line), "%s \xC2\xB7 %s", match_map_name(guide.match.map),
+			match_game_type_name(guide.match.game_type));
+		match_line_add(lines, &count, maximum, _match_line_text, line);
+		if (guide.match.team == 0 || guide.match.team == 1)
+			match_line_add(lines, &count, maximum, _match_line_label, guide.match.team ? "Blue team" : "Red team");
+		match_line_add(lines, &count, maximum, _match_line_label, guide.match_joined ? "Joined" : "Joining");
+	}
+	else if (match_state() == SOCIAL_MATCH_NO_GAME)
+		match_line_add(lines, &count, maximum, _match_line_alone, "No game found");
+	return count;
+}
+
+/* ---------- the Multiplayer menu's FIND GAME (guide.h)
+
+The same search as PARTY's, from the menus' own screen (menu_find_game.c):
+its pick is the playlists, its A match_search, its CANCEL the leader's,
+and a game found is joined by match_update as it is from PARTY. */
+
+/* whether this copy is signed in to Delta: asked again at most every few
+seconds (the Guide's own guide.linked is read as it opens) */
+static boolean match_signed_in(void)
+{
+	static unsigned long asked_time;
+	static boolean linked;
+
+	if (debug_sample())
+		return TRUE;
+	if (!asked_time || system_milliseconds() - asked_time >= 5000)
+	{
+		char handle[64];
+
+		asked_time = system_milliseconds() | 1;
+		linked = browser_profile_linked(handle, sizeof(handle)) != 0;
+	}
+	return linked;
+}
+
+short guide_match_access(void)
+{
+	short preview = match_preview();
+
+	if (match_busy())
+		return _guide_match_busy;
+	if (preview == _match_preview_member || (guide.party.has && !guide.party.leader))
+		return _guide_match_leader_searches;
+	if (preview == _match_preview_down)
+		return _guide_match_not_answering;
+	if (!guide.match_known || guide.match.playlist_count <= 0)
+		return match_signed_in() ? _guide_match_not_answering : _guide_match_signed_out;
+	return _guide_match_open;
+}
+
+void guide_match_refresh(void)
+{
+	match_has_refresh();
+	browser_match_list();
+}
+
+short guide_match_playlist_count(void)
+{
+	return guide.match_known ? (short)MAX(0, MIN(guide.match.playlist_count, SOCIAL_MATCH_PLAYLISTS)) : 0;
+}
+
+boolean guide_match_playlist(short index, char *name, int name_size, char *value, int value_size)
+{
+	if (index < 0 || index >= guide_match_playlist_count())
+	{
+		social_copy_text(name, name_size, "");
+		social_copy_text(value, value_size, "");
+		return FALSE;
+	}
+	social_copy_text(name, name_size, guide.match.playlists[index].name);
+	return match_playlist_value(&guide.match.playlists[index], value, value_size);
+}
+
+boolean guide_match_search(short index)
+{
+	if (guide_match_access() != _guide_match_open)
+		return FALSE;
+	return match_search(index);
+}
+
+boolean guide_match_can_cancel(void)
+{
+	return match_busy() && match_leads() && match_state() == SOCIAL_MATCH_SEARCHING;
+}
+
+boolean guide_match_cancel(void)
+{
+	return guide_match_can_cancel() && match_act("cancel", "");
+}
+
+short guide_match_status(char lines[][GUIDE_MATCH_LINE_SIZE], short maximum)
+{
+	struct match_line status[GUIDE_MATCH_MAXIMUM_LINES];
+	short count = match_status_lines(status, (short)MIN(maximum, GUIDE_MATCH_MAXIMUM_LINES)), index;
+
+	for (index = 0; index < count; index++)
+		social_copy_text(lines[index], GUIDE_MATCH_LINE_SIZE, status[index].text);
+	return count;
+}
+
+char const *guide_match_message(void)
+{
+	if (guide.match_acting)
+		return "Sending";
+	if (guide.party_message[0] && system_milliseconds() - guide.party_message_time < MESSAGE_TIME)
+		return guide.party_message;
+	return "";
+}
+
+boolean guide_match_joining(void)
+{
+	return guide.match_joining[0] != 0;
 }
 
 /* the party's own buttons, in the order they show */
@@ -5719,50 +5904,29 @@ who's searching, Looking for a server), GAME FOUND (the map and game type)
 or No game found; where the buttons go after them */
 static float render_match_status(float x, float y, float width)
 {
-	char line[96], time[16];
+	struct match_line lines[GUIDE_MATCH_MAXIMUM_LINES];
 	float const name_size = ui_style_text_size(UI_TEXT_NAME), line_size = ui_style_text_size(UI_TEXT_LINE);
-	int seconds = guide.match.seconds + (int)((system_milliseconds() - guide.match_heard) / 1000);
+	short count = match_status_lines(lines, GUIDE_MATCH_MAXIMUM_LINES), index;
 
 	(void)width;
-	if (match_preview() != _match_preview_off)
-		seconds = guide.match.seconds;
-	if (match_state() == SOCIAL_MATCH_SEARCHING)
+	for (index = 0; index < count; index++)
 	{
-		ui_style_text(UI_TEXT_NAME, x, y, UI_ALIGN_LEFT, "SEARCHING");
-		y += name_size + 6;
-		social_match_time(seconds, time, sizeof(time));
-		snprintf(line, sizeof(line), "%s \xC2\xB7 %s", match_playlist_name(guide.match.playlist), time);
-		ui_style_text(UI_TEXT_LINE, x, y, UI_ALIGN_LEFT, line);
-		y += line_size + 4;
-		snprintf(line, sizeof(line), "%d searching", guide.match.searching);
-		ui_style_text(UI_TEXT_LABEL, x, y, UI_ALIGN_LEFT, line);
-		y += line_size + 4;
-		if (guide.match.looking)
+		switch (lines[index].kind)
 		{
-			ui_style_text(UI_TEXT_LABEL, x, y, UI_ALIGN_LEFT, "Looking for a server");
+		case _match_line_heading:
+			ui_style_text(UI_TEXT_NAME, x, y, UI_ALIGN_LEFT, lines[index].text);
+			y += name_size + 6;
+			break;
+		case _match_line_alone:
+			ui_style_text(UI_TEXT_LINE, x, y, UI_ALIGN_LEFT, lines[index].text);
+			y += line_size + 6;
+			break;
+		default:
+			ui_style_text(lines[index].kind == _match_line_text ? UI_TEXT_LINE : UI_TEXT_LABEL, x, y, UI_ALIGN_LEFT,
+				lines[index].text);
 			y += line_size + 4;
+			break;
 		}
-	}
-	else if (match_state() == SOCIAL_MATCH_FOUND)
-	{
-		ui_style_text(UI_TEXT_NAME, x, y, UI_ALIGN_LEFT, "GAME FOUND");
-		y += name_size + 6;
-		snprintf(line, sizeof(line), "%s \xC2\xB7 %s", match_map_name(guide.match.map),
-			match_game_type_name(guide.match.game_type));
-		ui_style_text(UI_TEXT_LINE, x, y, UI_ALIGN_LEFT, line);
-		y += line_size + 4;
-		if (guide.match.team == 0 || guide.match.team == 1)
-		{
-			ui_style_text(UI_TEXT_LABEL, x, y, UI_ALIGN_LEFT, guide.match.team ? "Blue team" : "Red team");
-			y += line_size + 4;
-		}
-		ui_style_text(UI_TEXT_LABEL, x, y, UI_ALIGN_LEFT, guide.match_joined ? "Joined" : "Joining");
-		y += line_size + 4;
-	}
-	else if (match_state() == SOCIAL_MATCH_NO_GAME)
-	{
-		ui_style_text(UI_TEXT_LINE, x, y, UI_ALIGN_LEFT, "No game found");
-		y += line_size + 6;
 	}
 	return y + 8;
 }
@@ -5890,18 +6054,14 @@ static void render_party(void)
 				static char searching[32];
 
 				label = playlist->name;
-				if (match_party_too_big(playlist) || !social_match_playable(playlist, guide.match_has))
+				value = searching;
+				if (!match_playlist_value(playlist, searching, (int)sizeof(searching)))
 				{
-					value = match_party_too_big(playlist) ? "Party too big" : "Missing maps";
 					value_color = COLOR_DIMMED;
 					color = fade(color, 0.55f);
 				}
 				else
-				{
-					snprintf(searching, sizeof(searching), "%d searching", playlist->searching);
-					value = searching;
 					value_color = ui_style_color(UI_COLOR_LABEL);
-				}
 			}
 			else if (items[index].kind == _party_item_voice)
 			{
