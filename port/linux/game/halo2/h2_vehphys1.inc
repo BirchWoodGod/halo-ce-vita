@@ -76,7 +76,7 @@ enum
 #define VP1_DEG (H2VP_PI / 180.0f)
 /* (VP-2c inferred: full lock is reached at 25-30 deg of camera off the nose - 18 here: the yaw it gives at 4-5.5 wu/s
 (80 / 123 deg/s at 10-20 / 20-40 deg off) needs the larger angle, slip lowers the yaw; Halo 2's 44 deg steps turn at ~60 deg/s
-at 3.4 wu/s against Halo 3's 125 - its wheels turn less for the same look: full lock at ~45 deg, INFERRED) */
+at 3.4 wu/s against Halo 3's 125 - its wheels turn less for the same look: full lock at 60 deg off, INFERRED) */
 #define VP1_FULL_LOCK_ANGLE (18.0f * VP1_DEG)
 #define VP1_H2_FULL_LOCK_ANGLE (60.0f * VP1_DEG)
 /* (VP-2a: the highest yaw rate by speed is the tyres' grip over the speed (167 / 145 / 114 / 70 deg/s at 3.25 / 4.75 /
@@ -89,12 +89,10 @@ reach 16-25 wu/s^2 and fishtail (VP-15a/b), Halo 2's Warthog slides 30-80 deg in
 #define VP1_H3_MONGOOSE_STEER_GRIP vp1_tuned(3, VP1_H3_MONGOOSE_STEER_GRIP_DEFAULT)
 #define VP1_H2_WARTHOG_STEER_GRIP_DEFAULT 1.4f
 #define VP1_H2_WARTHOG_STEER_GRIP vp1_tuned(4, VP1_H2_WARTHOG_STEER_GRIP_DEFAULT)
-#define VP1_BIG_TURN_FROM (40.0f * VP1_DEG)
-#define VP1_BIG_TURN_TO (110.0f * VP1_DEG)
-#define VP1_BIG_TURN_LET_GO_DEFAULT 0.95f
-#define VP1_BIG_TURN_SLIDE 0.45f
+/* (vehphys2, audit M3: round 1's "big turn" - full lock whenever the camera was 40-110 deg off, the driven rear letting go
+by the camera's angle, the sliding grip cut 45 % - is gone: a turn is the grip's at every camera angle, and a driven
+rear lets go when its drive and its side load together ask more than its grip (power oversteer, below)) */
 #define VP1_H2_DRIVE_GAIN 1.15f
-#define VP1_BIG_TURN_LET_GO vp1_tuned(5, VP1_BIG_TURN_LET_GO_DEFAULT)
 #define VP1_DRIVE_KEEP_DEFAULT 0.6f
 #define VP1_DRIVE_KEEP vp1_tuned(8, VP1_DRIVE_KEEP_DEFAULT)
 #define VP1_REGRIP_DEFAULT 0.4f
@@ -108,7 +106,9 @@ angles of a few degrees in ordinary driving, VP-3a) */
 /* (VP-3/VP-15: the sliding grip, as g: the disc's ground moving friction x this; INFERRED - the spec gives the
 numbers 0.0395 (H3 Warthog), 0.039 (Mongoose), 0.014 (H2 Warthog) and the rule "a drop to the moving friction", not
 its scale; fitted so Halo 3 scrubs speed in a U-turn and Halo 2 keeps 3-5 wu/s, Q-VP1-1) */
-#define VP1_SLIDE_SCALE_DEFAULT 25.0f
+/* (vehphys2: 45 - with the big-turn rule gone, 25 let the U-turns at speed spin at 230-270 deg/s against 160-180; 45 gives
+176-201 and keeps a 45 deg step at 8 wu/s to 5 deg of slip (R4 <= 15); 55 tipped it off Sandtrap's west dunes) */
+#define VP1_SLIDE_SCALE_DEFAULT 45.0f
 #define VP1_SLIDE_SCALE vp1_tuned(1, VP1_SLIDE_SCALE_DEFAULT)
 /* (H2: the Warthog's grip in g; INFERRED - Halo 2's disc stores 0.85 on another scale; the spec measured 8.5-11.7
 wu/s^2 at 5 wu/s, 17-21 sliding over bumps, Q-VP1-H2-1) */
@@ -121,13 +121,25 @@ first contact" 0.10-0.22). The damping ratio of each wheel's spring; past VP1_TR
 own collision takes its speed into the ground at its centre - no turn - giving back VP1_*_BOTTOM_RESTITUTION of it
 (retail's rebound 1.0-2.1 wu/s stays near constant from 1 to 4 wu drops; the stand-in's hull points, hit instead, flung
 a 4 wu drop nose down at 78 deg/s). Q-VP1-3) */
+/* (vehphys2, audit 1b / M6: the damping ratio from the disc's ground damp factor, ratio = this x damp^2 - Halo 3's
+Warthog 1.15 -> 0.177 (a spring that does not bottom returns exp(-pi z / sqrt(1 - z^2)) = 0.57 of the impact, VP-7's 1 wu
+drop), the Mongoose 1.2 -> 0.193, Halo 2's Warthog 1.5 -> 0.30 (its 0.36 share, H2 VP-7); the square is a two-point fit,
+INFERRED, Q-VP2-1) */
+#define VP1_DAMPING_PER_DAMP2 0.134f
 #define VP1_H3_DAMPING 0.15f
 #define VP1_H2_DAMPING 0.20f
 #define VP1_TRAVEL 0.10f
-#define VP1_H3_BOTTOM_RESTITUTION 0.60f
+/* (vehphys2, audit 1b: each wheel's own bump stop VP1_TRAVEL past the ground depth - a stiff spring, this many times the
+wheel's, and half the wheel's speed into the ground taken in an update, at the wheel - so one side cannot sink to the hull
+on a side slope. Only while the body's own stop (below, level drops) does not act: one side sinking; INFERRED) */
+#define VP1_BUMP_STOP 4.0f
+/* (vehphys2: 0.5 - the 1 wu drop's rebound 1.52 against 1.48; 0.6 gave 1.71) */
+#define VP1_H3_BOTTOM_RESTITUTION 0.50f
 #define VP1_H2_BOTTOM_RESTITUTION 0.45f
 /* (and never more than this back, wu/s: the rebound stays near 1.5 (Halo 3) / 1.0-1.6 (Halo 2) whatever the drop) */
 #define VP1_H3_BOTTOM_REBOUND 1.5f
+#define VP1_MONGOOSE_BOTTOM_RESTITUTION 0.4f
+#define VP1_MONGOOSE_BOTTOM_REBOUND 1.0f
 #define VP1_H2_BOTTOM_REBOUND 1.25f
 
 /* (a tyre's sideways and lengthwise pushes act this share of the way up from the contact to the centre of mass's
@@ -136,7 +148,8 @@ height: the body rolls only 2-3 deg at up to 20 wu/s^2 sideways and never tips i
 /* (Halo 2's Warthog: 0.014 x 100 = 1.4 g sliding, half its grip - it slides 30-80 deg and keeps 3-5 wu/s, H2 VP-3a) */
 #define VP1_H2_SLIDE_SCALE 100.0f
 #define VP1_MONGOOSE_SLIDE_SCALE vp1_tuned(9, 55.0f)
-#define VP1_ROLL_ARM_DEFAULT 0.8f
+/* (vehphys2: 0.9, with the sliding grip raised) */
+#define VP1_ROLL_ARM_DEFAULT 0.9f
 #define VP1_ROLL_ARM vp1_tuned(7, VP1_ROLL_ARM_DEFAULT)
 /* (VP-12a stand-ins) */
 #define VP1_IMPACT_LOSS 1.5f
@@ -146,9 +159,21 @@ height: the body rolls only 2-3 deg at up to 20 wu/s^2 sideways and never tips i
 at the full turn; the acceleration available to change its velocity; its bank, radians of roll per rad/s of yaw
 (13 deg at 150 deg/s) - INFERRED fits of VP-14a..c, VP-9b */
 #define VP1_GHOST_YAW_GAIN 22.0f
+/* (vehphys2, audit M7: Halo 2's Ghost lags its look ~4.5 updates through a swing - 50 % of a 44 deg step at 13-14
+updates, 90 % at 18-19, a 150 deg U-turn's 90 % at 40-41 against the look's 37 (H2 VP-2c): a gain of ~7 a second;
+INFERRED) */
+#define VP1_H2_GHOST_YAW_GAIN 7.0f
 #define VP1_H3_GHOST_YAW_LIMIT (147.0f * VP1_DEG)
 #define VP1_H2_GHOST_YAW_LIMIT (150.0f * VP1_DEG)
 #define VP1_GHOST_TURN_KEEP 0.37f
+/* (vehphys2, audit M7: the forward target is cut only near the turn limit - none at 70 % of it (VP-14a keeps 5.0 in a
+90 deg/s swing), the whole cut at 95 % (VP-14c: 1.85 wu/s in the 150 deg/s circle; round 1's power 6 held 2.48) -, and
+the speed the cut takes goes at VP1_GHOST_CUT_RATE: VP-14b's 5.3 -> 3.0 within 1.5 s; INFERRED) */
+#define VP1_GHOST_CUT_FROM 0.70f
+#define VP1_GHOST_CUT_TO 0.95f
+/* (the speed the cut takes goes at this rate, wu/s^2: the disc's slide acceleration 3 took the U-turn's 5.0 to 2.2;
+VP-14b's ~3.0 wants ~2; INFERRED, Q-VP2-3) */
+#define VP1_GHOST_CUT_RATE 2.0f
 #define VP1_GHOST_ACCELERATION_LIMIT 8.5f
 /* (the hover's own damping of its up and down speed while its pads hold it, a second's: a landing bounces only 0.05-0.17
 wu and settles in 54-83 updates, VP-14h; INFERRED) */
@@ -210,6 +235,9 @@ struct vp1_ghost_rates
 	float brake;
 	float coast;
 };
+/* (vehphys2, audit M6: the disc's acceleration (Halo 3 6, Halo 2 as read) takes the place of the acceleration below when
+it is read; the brake stays the fitted one: the disc's deceleration 8 as a straight ramp stops 5.07 wu/s in 19 updates
+over 1.6 wu where VP-14f measured 25 updates and 2.1 wu - INFERRED, Q-VP2-3) */
 static struct vp1_ghost_rates const vp1_h3_ghost = { 5.6f, 6.1f, 7.6f };
 static struct vp1_ghost_rates const vp1_h2_ghost = { 3.9f, 5.6f, 8.0f };
 
@@ -217,8 +245,9 @@ static struct vp1_ghost_rates const vp1_h2_ghost = { 3.9f, 5.6f, 8.0f };
 grip3w, grip3m, grip2w, letgo, regrip, rollarm - for fitting runs; the defaults otherwise) */
 static real vp1_tuned(int which, real value)
 {
-	static char const *const keys[] = { "lateral", "slide", "grip3w", "grip3m", "grip2w", "letgo", "regrip", "rollarm", "drivekeep", "mslide" };
-	static real values[10];
+	static char const *const keys[] = { "lateral", "slide", "grip3w", "grip3m", "grip2w", "letgo", "regrip", "rollarm", "drivekeep", "mslide",
+		"oversteer", "mrebound", "rest", "mrest" };
+	static real values[14];
 	static int read = 0;
 	static unsigned int have = 0;
 
@@ -228,7 +257,7 @@ static real vp1_tuned(int which, real value)
 		int k;
 
 		read = 1;
-		for (k = 0; text && k < 10; k++)
+		for (k = 0; text && k < 14; k++)
 		{
 			char const *at = strstr(text, keys[k]);
 
@@ -240,7 +269,7 @@ static real vp1_tuned(int which, real value)
 			}
 		}
 	}
-	return which >= 0 && which < 10 && (have & (1u << which)) ? values[which] : value;
+	return which >= 0 && which < 14 && (have & (1u << which)) ? values[which] : value;
 }
 
 static int vp1_switch(boolean halo3)
@@ -451,17 +480,26 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 	real forward_speed, angle, target, maximum, rate, cosine, sine, total_share = 0.0f, powered_share = 0.0f;
 	real grip, slide_grip, damping, omega, drive_acceleration = 0.0f, brake_acceleration = 0.0f, coast_acceleration = 0.0f;
 	real front_x = 0.0f, rear_x = 0.0f, front_n = 0.0f, rear_n = 0.0f, wheelbase, steer_grip, grip_lock;
-	real compression_sum = 0.0f, last_compression = 0.0f, depth, big = 0.0f, big_slide = 0.0f;
+	real compression_sum = 0.0f, last_compression = 0.0f, depth, normal_cap;
+	/* (each wheel past its bump stop: where, its ground's normal, its compression, its speed into the ground, its share) */
+	struct { real_vector3d radius, n; real compression, into, share; } stops[H2VP_MAXIMUM_POINTS];
+	long stop_count = 0;
 	long compressed = 0;
-	boolean reversing, braking, parked, touching = FALSE, has_driver = vehicle->unit.driver_object_index != NONE;
+	boolean reversing, braking, parked, touching = FALSE;
 	long i;
 
 	{
 		static long logged[4] = { NONE, NONE, NONE, NONE };
 
-		if (logged[kind] != (long)(size_t)s->definition && vp1_log_level())
+		if (logged[kind] != (long)(size_t)s->definition)
 		{
 			logged[kind] = (long)(size_t)s->definition;
+			platform_log("vehphys2: %s: ground friction %.3f depth %.3f damp %.3f moving %.4f maximum normal force %.2f, %ld wheels",
+				tag_get_name(vehicle->definition_index), d->ground_friction, d->ground_depth, d->ground_damp, d->ground_moving_friction,
+				d->maximum_normal_force, d->friction_count);
+		}
+		if (vp1_log_level() && logged[kind] == (long)(size_t)s->definition && (game_time_get() % 900) == 0)
+		{
 			platform_log("vehphys1: %s: hull mass %.1f shapes %ld inertia / mass %.4f %.4f %.4f (off %.4f %.4f %.4f) centre %.3f %.3f %.3f",
 				tag_get_name(vehicle->definition_index), d->hull_mass, d->hull_shape_count, d->hull_inertia[0] / MAX(d->hull_mass, 1.0f),
 				d->hull_inertia[4] / MAX(d->hull_mass, 1.0f), d->hull_inertia[8] / MAX(d->hull_mass, 1.0f), d->hull_inertia[1] / MAX(d->hull_mass, 1.0f),
@@ -496,16 +534,11 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 	steer_grip = !halo3 ? VP1_H2_WARTHOG_STEER_GRIP : kind == VP1_MONGOOSE ? VP1_H3_MONGOOSE_STEER_GRIP : VP1_H3_WARTHOG_STEER_GRIP;
 	grip_lock = (real)atan(steer_grip * grip * gravity * wheelbase / MAX(forward_speed * forward_speed, 0.01f));
 	{
-		/* (a big turn - the camera far off the nose - turns the wheels past the grip's lock up to full lock: the U-turns at
-		speed spin and scrub (VP-2 167-176 deg/s, slip 60-70, VP-3b); VP1_BIG_TURN_* INFERRED) */
+		/* (vehphys2, audit H1: the wheels turn with the angle at full lock's gain at every speed and stop at the grip's lock -
+		round 1 scaled the gain down with the lock, so a step at speed ended on a long tail) */
 		real lock = MIN(maximum, grip_lock);
 
-		big = PIN(((real)fabs(angle) - VP1_BIG_TURN_FROM) / (VP1_BIG_TURN_TO - VP1_BIG_TURN_FROM), 0.0f, 1.0f);
-		/* (Halo 2's Warthog slides in its big turns but keeps 3-5 wu/s (H2 VP-3a): its rear does not let go sooner and its
-		slide does not fall further - only the lock opens) */
-		big_slide = halo3 ? big : 0.0f;
-		lock += (maximum - lock) * big;
-		target = PIN(angle / (halo3 ? VP1_FULL_LOCK_ANGLE : VP1_H2_FULL_LOCK_ANGLE), -1.0f, 1.0f) * lock * (reversing ? -1.0f : 1.0f);
+		target = PIN(angle / (halo3 ? VP1_FULL_LOCK_ANGLE : VP1_H2_FULL_LOCK_ANGLE) * maximum, -lock, lock) * (reversing ? -1.0f : 1.0f);
 	}
 	rate = (d->turn_rate > 1.0f ? d->turn_rate : 540.0f) * VP1_DEG * H2VP_DT;
 	if (target > s->steering_angle + rate)
@@ -526,7 +559,8 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 		brake_acceleration = drive->brake;
 	else if (throttle > 0.005f)
 	{
-		real plateau = vp1_table(drive->plateau, drive->plateau_count, MIN(throttle, 1.0f));
+		/* (vehphys2, audit L1: never past the curve's last speed - downhill at a full stick the coast takes it back) */
+		real plateau = MIN(vp1_table(drive->plateau, drive->plateau_count, MIN(throttle, 1.0f)), drive->curve[drive->curve_count - 1][1]);
 		real a = vp1_curve_acceleration(drive->curve, drive->curve_count, MAX(forward_speed, 0.0f));
 
 		/* (faded over the last 0.3 wu/s below the plateau; none above it: the coast takes it back down) */
@@ -545,7 +579,13 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 	else if (!parked)
 		coast_acceleration = drive->coast;
 
-	damping = halo3 ? VP1_H3_DAMPING : VP1_H2_DAMPING;
+	s->vp1_depth = MAX(d->ground_depth, 0.05f);
+	damping = d->ground_damp > 0.5f && d->ground_damp < 3.0f ? VP1_DAMPING_PER_DAMP2 * d->ground_damp * d->ground_damp :
+		halo3 ? VP1_H3_DAMPING : VP1_H2_DAMPING;
+	/* (vehphys2, audit M6: no wheel's spring pushes more than the disc's maximum normal force contribution x its share of
+	the weight (Warthog 2.2, Mongoose 2.0); past it the wheel's bump stop and the body's take the rest. Not read (0) or not
+	plausible: no cap) */
+	normal_cap = d->maximum_normal_force > 1.0f && d->maximum_normal_force < 10.0f ? d->maximum_normal_force * gravity : 1e9f;
 	depth = MAX(d->ground_depth, 0.05f);
 	omega = (real)sqrt(gravity / depth);
 	for (i = 0; i < d->friction_count; i++)
@@ -597,7 +637,18 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 			last_compression = compression;
 			/* (the damper takes at most half the point's speed into the ground in an update) */
 			damp = PIN(damp, -0.5f * (real)fabs(normal_velocity) * TICKS_PER_SECOND, 0.5f * (real)fabs(normal_velocity) * TICKS_PER_SECOND);
-			normal = share * (gravity * compression / depth - damp);
+			/* (the cap on the spring's push alone: capping the damper too let a landing keep its speed - the drops came back
+			livelier, 0.70 of a 1 wu drop's impact against 0.57) */
+			normal = share * (MIN(gravity * compression / depth, normal_cap) - damp);
+			if (compression > depth + VP1_TRAVEL && stop_count < H2VP_MAXIMUM_POINTS)
+			{
+				stops[stop_count].radius = radius;
+				stops[stop_count].n = *n;
+				stops[stop_count].compression = compression;
+				stops[stop_count].into = normal_velocity;
+				stops[stop_count].share = share;
+				stop_count++;
+			}
 
 			if (normal > 0.0f)
 			{
@@ -620,18 +671,10 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 				/* (sliding past the point's threshold - sideways, or the whole speed with the wheels locked; back to grip
 				under 80 % of it) */
 				slip = braking && brake_control ? h2vp_length(&planar) : (real)fabs(across);
-				{
-					/* (in a big turn the driven rear lets go sooner - power oversteer: the U-turns' 167-176 deg/s, slip 60-70 and
-					overshoots; INFERRED, Q-VP1-1) */
-					real threshold = f->moving_velocity_difference * (powered && !TEST_FLAG(f->flags, _h2vp_friction_front_turning_bit) ?
-						1.0f - VP1_BIG_TURN_LET_GO * big_slide : 1.0f);
-
-					/* (once sliding, a wheel grips again only when its slip is well under the threshold: the swing past the
-					camera after a U-turn, VP-1b's 60-80 deg overshoot) */
-					sliding = TEST_FLAG(s->vp1_sliding, i) ? slip > VP1_REGRIP * f->moving_velocity_difference : slip > threshold;
-				}
-				/* (a big turn's sliding wheels hold less still: the U-turns at speed spin to a stand, VP-3b; INFERRED) */
-				limit = (sliding ? slide_grip * (1.0f - VP1_BIG_TURN_SLIDE * big_slide) : grip) * slope_factor * normal;
+				/* (once sliding, a wheel grips again only when its slip is well under the threshold: the swing past the
+				camera after a U-turn, VP-1b's 60-80 deg overshoot) */
+				sliding = TEST_FLAG(s->vp1_sliding, i) ? slip > VP1_REGRIP * f->moving_velocity_difference : slip > f->moving_velocity_difference;
+				limit = (sliding ? slide_grip : grip) * slope_factor * normal;
 				/* (the tyre's wants: sideways, its speed off; along, the drive / brake / coast / parked hold) */
 				want_across = -across * VP1_LATERAL_STIFFNESS * share;
 				if (parked)
@@ -647,10 +690,24 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 				/* (the friction circle, sideways first: a tyre turning hard has little left to drive with - the speed a big
 				turn scrubs, VP-3b) */
 				{
-					/* (a driven wheel keeps up to VP1_DRIVE_KEEP of its grip for the drive: the forward U-turn from rest
-					gains speed as it turns, VP-1b 0.4 / 1.4 / 2.4 / 3.1 wu/s) */
-					real keep = powered && drive_acceleration != 0.0f ? MIN((real)fabs(want_along), VP1_DRIVE_KEEP * limit) : 0.0f;
+					/* (a gripping driven wheel keeps up to VP1_DRIVE_KEEP of its grip for the drive: the forward U-turn from
+					rest gains speed as it turns, VP-1b 0.4 / 1.4 / 2.4 / 3.1 wu/s; a sliding one none - its slide is sideways
+					first, so a full stick does not push the car through the slide (vehphys2, audit 1b)) */
+					real keep = powered && !sliding && drive_acceleration != 0.0f ? MIN((real)fabs(want_along), VP1_DRIVE_KEEP * limit) : 0.0f;
 					real side_room = (real)sqrt(MAX(limit * limit - keep * keep, 0.0f));
+
+					/* (vehphys2, audit M3 / 1b: power oversteer - a driven rear wheel whose drive and side load together ask
+					more than its grip lets go, onto the sliding grip; it grips again under VP1_REGRIP of its threshold.
+					Halo 3 only: Halo 2's Warthog slides 30-80 deg in its U-turns but keeps 3-5 wu/s (H2 VP-3a) - with the
+					let-go it spun to a stop. INFERRED, Q-VP1-1) */
+					if (halo3 && !sliding && powered && !TEST_FLAG(f->flags, _h2vp_friction_front_turning_bit) && drive_acceleration > 0.0f &&
+						(real)fabs(want_across) > side_room * vp1_tuned(10, 1.0f))
+					{
+						sliding = TRUE;
+						limit = slide_grip * slope_factor * normal;
+						keep = 0.0f;
+						side_room = limit;
+					}
 
 					want_across = PIN(want_across, -side_room, side_room);
 					magnitude = (real)sqrt(MAX(limit * limit - want_across * want_across, 0.0f));
@@ -680,6 +737,7 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 			}
 		}
 		SET_FLAG(s->vp1_sliding, i, sliding);
+		s->vp1_compression[i] = wheel_touching ? last_compression : 0.0f;
 		if (wheel_touching)
 			compression_sum += last_compression, compressed++;
 		if (!wheel_touching || sliding)
@@ -693,14 +751,87 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 		/* (by where this update takes it: the stand-in's hull points are 0.16 under the wheels' spheres' bottoms) */
 		if (into < 0.0f && compression_sum / compressed - into * H2VP_DT > depth + VP1_TRAVEL)
 		{
-			real back = MIN(-into * (halo3 ? VP1_H3_BOTTOM_RESTITUTION : VP1_H2_BOTTOM_RESTITUTION),
-				halo3 ? VP1_H3_BOTTOM_REBOUND : VP1_H2_BOTTOM_REBOUND);
+			stop_count = 0;
+			/* (vehphys2: the Mongoose its own - VP-15f's rebound 1.19 / 1.35 / 1.44 wu/s from 1 / 2 / 4 wu, below the
+			Warthog's 1.48 / 1.65; INFERRED) */
+			real restitution = !halo3 ? VP1_H2_BOTTOM_RESTITUTION : kind == VP1_MONGOOSE ? vp1_tuned(13, VP1_MONGOOSE_BOTTOM_RESTITUTION) :
+				vp1_tuned(12, VP1_H3_BOTTOM_RESTITUTION);
+			real rebound = !halo3 ? VP1_H2_BOTTOM_REBOUND : kind == VP1_MONGOOSE ? vp1_tuned(11, VP1_MONGOOSE_BOTTOM_REBOUND) : VP1_H3_BOTTOM_REBOUND;
+			real back = MIN(-into * restitution, rebound);
 
 			h2vp_add_scaled(&step->force, &step->up, (back - into) * TICKS_PER_SECOND);
 		}
 	}
+	/* (the wheels' own bump stops, while the body's did not act and the wheels' mean is short of the stop: one side
+	sinking, not a level landing) */
+	if (compressed > 0 && compression_sum / compressed > depth + VP1_TRAVEL)
+		stop_count = 0;
+	for (i = 0; i < stop_count; i++)
+	{
+		real stop = gravity * VP1_BUMP_STOP * (stops[i].compression - depth - VP1_TRAVEL) / depth;
+		real_vector3d push = stops[i].n;
+
+		if (stops[i].into < 0.0f)
+			stop -= stops[i].into * TICKS_PER_SECOND * 0.5f;
+		h2vp_scale(&push, stops[i].share * stop);
+		vp1_apply(step, d, &stops[i].radius, &push);
+	}
 	*wheel_speed = forward_speed;
 	return touching;
+}
+
+/* vehphys2 (the owner: the Mongoose's animations broken - its arms never moved): a Halo 3 Warthog's or Mongoose's
+suspension overlays (h2_vehicles.c gives them no stand-in mass point) from its own wheels: each overlay's wheel by its
+animation's name (left / right, front / back) - the friction point on that side and end -, its frame the wheel's spring
+compression over twice the ground depth (at rest half way; off the ground the first frame, hanging), eased as
+vehicles.c eases its own (INFERRED: the overlay's frames span its arm's travel) */
+static void vp1_suspension_write(struct vehicle_datum *vehicle, struct h2vp_vehicle const *s)
+{
+	struct object_definition *definition;
+	struct animation_graph *graph;
+	struct h2vp_definition const *d = s->definition;
+	/* (vehicles.c's vehicle block: the steering screen 0x18, 0x44 unused, the animations' and the suspensions' blocks) */
+	struct vp1_vehicle_animation { byte screen[0x18]; byte unused[0x44]; struct tag_block animations; struct tag_block suspensions; } *block;
+	struct vp1_vehicle_suspension { short mass_point_index; short animation_index; real extension; real compression; byte unused[8]; } *suspension;
+	long k, i;
+
+	if (!h2vp.halo3 || !d || d->type != H2VP_VEHICLE_TYPE_JEEP || vp1_kind(vehicle->definition_index, d) == VP1_NONE)
+		return;
+	definition = object_definition_get(vehicle->definition_index);
+	if (definition->object.animation_graph.index == NONE)
+		return;
+	graph = animation_graph_definition_get(definition->object.animation_graph.index);
+	if (graph->vehicle_animations.count < 1 || !(block = TAG_BLOCK_GET_ELEMENT(&graph->vehicle_animations, 0, struct vp1_vehicle_animation)))
+		return;
+	for (k = 0; k < block->suspensions.count && k < (long)NUMBEROF(vehicle->vehicle.suspension); k++)
+	{
+		char const *name;
+		int left, front;
+		long best = NONE;
+		real value, current;
+
+		suspension = TAG_BLOCK_GET_ELEMENT(&block->suspensions, k, struct vp1_vehicle_suspension);
+		if (!suspension || suspension->mass_point_index != NONE || suspension->animation_index < 0 ||
+			suspension->animation_index >= graph->animations.count)
+		{
+			continue;
+		}
+		name = TAG_BLOCK_GET_ELEMENT(&graph->animations, suspension->animation_index, struct animation)->name;
+		left = strstr(name, "left") ? 1 : strstr(name, "right") ? 0 : -1;
+		front = strstr(name, "front") ? 1 : strstr(name, "back") ? 0 : -1;
+		if (left < 0 || front < 0)
+			continue;
+		for (i = 0; i < d->friction_count; i++)
+		{
+			if ((d->friction[i].position[1] > 0.0f) == (left != 0) && (d->friction[i].position[0] > 0.0f) == (front != 0))
+				best = i;
+		}
+		if (best == NONE)
+			continue;
+		value = PIN(s->vp1_compression[best] / (2.0f * MAX(s->vp1_depth, 0.05f)), 0.0f, 1.0f);
+		current = vehicle->vehicle.suspension[k] == 0xFF ? 1.0f : vehicle->vehicle.suspension[k] * (1.0f / 255.0f);
+		vehicle->vehicle.suspension[k] = (byte)PIN((value + current) * 0.5f * 255.0f + 0.5f, 0.0f, 255.0f);
+	}
 }
 
 /* VP-14 (H2 VP-2c): the Ghost's controller - its forces and yaw */
@@ -711,16 +842,20 @@ static void vp1_ghost(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, str
 	struct vp1_ghost_rates const *rates = halo3 ? &vp1_h3_ghost : &vp1_h2_ghost;
 	real ground = s->ground, angle, yaw_limit, yaw_rate, yaw_target, turn, boost, power = vehicle->unit.seat_power[0];
 	real forward_speed, left_speed, stick_forward, stick_left, target_forward, target_left, a_forward, a_left, a_length, limit;
-	real cosine, sine;
+	real cosine, sine, cut, acceleration, slide_gain, slide_loss;
 
 	(void)vehicle_index;
+	/* (vehphys2, audit M6: the disc's acceleration and slide acceleration / deceleration where read) */
+	acceleration = d->speed[2] > 1.0f && d->speed[2] < 30.0f ? d->speed[2] : rates->acceleration;
+	slide_gain = d->slide[2] > 0.5f && d->slide[2] < 30.0f ? d->slide[2] : 3.0f;
+	slide_loss = d->slide[3] > 0.5f && d->slide[3] < 30.0f ? d->slide[3] : VP1_GHOST_ACCELERATION_LIMIT;
 	if (ground <= 0.0f || step->up.k < 0.2f)
 		return;
 	/* the yaw: toward the camera, at most its limit, parked too (VP-14a/d) */
 	angle = vp1_camera_angle(vehicle, step);
 	yaw_limit = halo3 ? VP1_H3_GHOST_YAW_LIMIT : VP1_H2_GHOST_YAW_LIMIT;
 	yaw_rate = h2vp_dot(&step->angular_velocity, &step->up);
-	yaw_target = vehicle->unit.driver_object_index != NONE ? PIN(angle * VP1_GHOST_YAW_GAIN, -yaw_limit, yaw_limit) : 0.0f;
+	yaw_target = vehicle->unit.driver_object_index != NONE ? PIN(angle * (halo3 ? VP1_GHOST_YAW_GAIN : VP1_H2_GHOST_YAW_GAIN), -yaw_limit, yaw_limit) : 0.0f;
 	h2vp_add_scaled(&step->angular_acceleration, &step->up, (yaw_target - yaw_rate) / H2VP_DT * ground * power);
 	/* its bank into the turn (VP-9b: 12-20 deg in its circle; INFERRED spring toward it) */
 	{
@@ -750,8 +885,9 @@ static void vp1_ghost(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, str
 		}
 	}
 	turn = PIN((real)fabs(yaw_rate) / yaw_limit, 0.0f, 1.0f);
-	/* (the cut grows steeply near the hull's turn limit: 5.0 kept in a 90 deg/s swing (VP-14a), ~1.9 at the full turn) */
-	target_forward = stick_forward * (stick_forward >= 0.0f ? d->speed[0] * boost * (1.0f - (1.0f - VP1_GHOST_TURN_KEEP) * (real)pow(turn, 6.0)) : d->speed[1]);
+	/* (the cut only near the hull's turn limit: 5.0 kept in a 90 deg/s swing (VP-14a), ~1.9 at the full turn) */
+	cut = PIN((turn - VP1_GHOST_CUT_FROM) / (VP1_GHOST_CUT_TO - VP1_GHOST_CUT_FROM), 0.0f, 1.0f);
+	target_forward = stick_forward * (stick_forward >= 0.0f ? d->speed[0] * boost * (1.0f - (1.0f - VP1_GHOST_TURN_KEEP) * cut) : d->speed[1]);
 	target_left = stick_left * (stick_left >= 0.0f ? d->slide[0] : d->slide[1]);
 	if (braking_control)
 		target_forward = target_left = 0.0f;
@@ -762,18 +898,22 @@ static void vp1_ghost(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, str
 	/* (its rates: speeding up at its acceleration - more for a boost -, slowing at its brake against the stick, its
 	coast released; the whole push at most VP1_GHOST_ACCELERATION_LIMIT (its slide)) */
 	if (fabs(target_forward) > fabs(forward_speed) && target_forward * forward_speed >= 0.0f)
-		limit = rates->acceleration * (boost > 1.01f ? 1.6f : 1.0f);
+		limit = acceleration * (boost > 1.01f ? 1.6f : 1.0f);
 	else if (fabs(vehicle->unit.throttle.i) < 0.05f && fabs(vehicle->unit.throttle.j) < 0.05f)
 		limit = rates->coast;
+	else if (cut > 0.0f && stick_forward > 0.0f && !braking_control)
+		limit = VP1_GHOST_CUT_RATE;
 	else
 		limit = rates->brake;
 	a_forward = PIN(a_forward, -limit, limit);
-	a_left = PIN(a_left, -VP1_GHOST_ACCELERATION_LIMIT, VP1_GHOST_ACCELERATION_LIMIT);
+	/* (sideways: gaining a strafe at the disc's slide acceleration, losing a slide at its slide deceleration) */
+	a_left = fabs(target_left) > fabs(left_speed) && target_left * left_speed >= 0.0f ? PIN(a_left, -slide_gain, slide_gain) :
+		PIN(a_left, -slide_loss, slide_loss);
 	a_length = (real)sqrt(a_forward * a_forward + a_left * a_left);
-	if (turn > 0.2f && a_length > VP1_GHOST_ACCELERATION_LIMIT)
+	if (turn > 0.2f && a_length > slide_loss)
 	{
-		a_forward *= VP1_GHOST_ACCELERATION_LIMIT / a_length;
-		a_left *= VP1_GHOST_ACCELERATION_LIMIT / a_length;
+		a_forward *= slide_loss / a_length;
+		a_left *= slide_loss / a_length;
 	}
 	h2vp_add_scaled(&step->force, &step->forward, a_forward * ground * power);
 	h2vp_add_scaled(&step->force, &step->left, a_left * ground * power);
@@ -784,7 +924,7 @@ static void vp1_ghost(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, str
 static void vp1_impact(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, real_vector3d const *before_velocity,
 	real_vector3d const *before_angular, boolean hull_touching)
 {
-	real_vector3d travel = *before_velocity, after_h, before_h, gained;
+	real_vector3d travel = *before_velocity, after_h, before_h;
 	real speed_before, along_after, loss;
 
 	if (!vp1_part("HALO_VEHPHYS1_IMPACT"))
@@ -830,8 +970,6 @@ static void vp1_impact(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, re
 		h2vp_add_scaled(&after_h, up, -h2vp_dot(&after_h, up));
 		before_h = *before_angular;
 		h2vp_add_scaled(&before_h, up, -h2vp_dot(&before_h, up));
-		gained = after_h;
-		h2vp_add_scaled(&gained, &before_h, -1.0f);
 		length = h2vp_length(&after_h);
 		if (length > limit && length > h2vp_length(&before_h))
 		{
@@ -839,7 +977,6 @@ static void vp1_impact(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, re
 
 			h2vp_add_scaled(&vehicle->object.angular_velocity, &after_h, keep - 1.0f);
 		}
-		(void)gained;
 	}
 }
 

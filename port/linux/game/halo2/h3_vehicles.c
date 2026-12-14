@@ -315,12 +315,24 @@ H2_ALIGN static void h3v_gears_read(struct h3_cache *cache, unsigned long block_
 }
 
 /* a rigid body's place (its node's space, or the model's for node -1) in
-the model's space: the model's node's inverse (h3w_model_add copied it) */
-H2_ALIGN static void h3v_body_place(struct h2w_model const *m, long node, float const *local, float *place)
+the model's space: the model's node's inverse (h3w_model_add copied it).
+vehphys2: the rig may be unturned by now (h3v_model_unturn_root) - a node
+turned in its bind pose then has its bind turn in v->native[node].W (taken
+before the unturn), its place the unturned inverse's: place = W local + the
+node's place */
+H2_ALIGN static void h3v_body_place(struct h2v_vehicle const *v, long node, float const *local, float *place)
 {
+	struct h2w_model const *m = &v->model;
 	int c;
 
-	if (node >= 0 && node < m->node_count)
+	if (node >= 0 && node < m->node_count && v->unturned_all)
+	{
+		float const *W = v->native[node].W, *inv = m->nodes[node].inverse;
+
+		for (c = 0; c < 3; c++)
+			place[c] = W[3 * c] * local[0] + W[3 * c + 1] * local[1] + W[3 * c + 2] * local[2] - inv[9 + c];
+	}
+	else if (node >= 0 && node < m->node_count)
 	{
 		float const *inv = m->nodes[node].inverse;
 		float d[3];
@@ -377,7 +389,7 @@ H2_ALIGN static void h3v_hull_shape_read(struct h3_cache *cache, struct h2v_vehi
 
 			for (c = 0; c < 3; c++)
 				local[c] = axes[c] * x + axes[3 + c] * y + axes[6 + c] * z + move[c];
-			h3v_body_place(&v->model, node, local, out[used + corner]);
+			h3v_body_place(v, node, local, out[used + corner]);
 		}
 		shape->vertex_count = 8;
 	}
@@ -411,7 +423,7 @@ H2_ALIGN static void h3v_hull_shape_read(struct h3_cache *cache, struct h2v_vehi
 			for (c = 0; c < 3; c++)
 				local[c] = h3_cache_readf(cache, rows + H3V_FOUR_VECTOR_SIZE * (unsigned long)(first_row + k / 4) + 0x10 * (unsigned long)c +
 					4 * (unsigned long)(k % 4));
-			h3v_body_place(&v->model, node, local, out[used + k]);
+			h3v_body_place(v, node, local, out[used + k]);
 		}
 		shape->vertex_count = vertices;
 	}
@@ -478,7 +490,7 @@ H2_ALIGN static void h3v_phmo_read(struct h3_cache *cache, struct h2v_vehicle *v
 			continue;
 		for (c = 0; c < 3; c++)
 			local[c] = h3_cache_readf(cache, at + H3V_BODY_CENTER + 4 * (unsigned long)c);
-		h3v_body_place(&v->model, node, local, place);
+		h3v_body_place(v, node, local, place);
 		for (c = 0; c < 3; c++)
 			sum[c] += place[c] * mass;
 		total += mass;
@@ -633,7 +645,8 @@ H2_ALIGN static boolean h3v_collision_write(struct region *r, unsigned long inst
 				float const *inv;
 
 				n = h3_node >= 0 && h3_node < node_count ? coll_node[h3_node] : NONE;
-				inv = n != NONE ? model->nodes[n].inverse : NULL;
+				/* (vehphys2: a node turned in its bind pose by its bind turn, the rig unturned or not) */
+				inv = n != NONE ? (v->unturned_all ? v->native[n].W : model->nodes[n].inverse) : NULL;
 				if (n == NONE || fabsf(inv[0] - 1.0f) > 1e-3f || fabsf(inv[4] - 1.0f) > 1e-3f || fabsf(inv[8] - 1.0f) > 1e-3f)
 				{
 					left_out++;
@@ -692,8 +705,16 @@ markers moved with them), its markers' turns into the model's frame too.
 Kept turned, h2v_native_finish took each place as its inverse's position
 (right only for a node not turned) and the turned defaults stayed: the
 body drew 0.65 low and to its left, the cab and fins away from it (the
-"detached cab"). Only a turned root: every other vehicle's draws right as
-it is. HALO_H3_UNTURN=0: as before; =all: every Halo 3 vehicle */
+"detached cab"). vehphys2 (the owner: "the Halo 3 Ghost is broken with its
+wings on the side", the Mongoose's animations broken): any node turned, not
+only the root - the Ghost's flaps are turned 90+ degrees in their bind pose
+(both drew on its left, as loose slabs: h2v_native_finish's places), the
+Mongoose's steering and ramp; h3v_graph_make turns every animation into an
+unturned rig, so a rig left turned drew each turned node by its bind turn
+twice. The bind turns stay in v->native[].W for the physics bodies and the
+collision BSPs (h3v_body_place, h3v_collision_write).
+HALO_H3_UNTURN=0: none; =root: a turned root only (B.2); =all: every Halo 3
+vehicle; default: any turned node */
 H2_ALIGN static void h3v_model_unturn_root(struct h2v_vehicle *v)
 {
 	struct h2w_model *m = &v->model;
@@ -704,8 +725,27 @@ H2_ALIGN static void h3v_model_unturn_root(struct h2v_vehicle *v)
 	if (m->node_count < 1 || (setting && !strcmp(setting, "0")))
 		return;
 	memcpy(inv, m->nodes[0].inverse, sizeof(inv));
-	if (!(setting && !strcmp(setting, "all")) && fabsf(inv[0] - 1.0f) < 1e-3f && fabsf(inv[4] - 1.0f) < 1e-3f && fabsf(inv[8] - 1.0f) < 1e-3f)
-		return;
+	if (setting && !strcmp(setting, "root"))
+	{
+		if (fabsf(inv[0] - 1.0f) < 1e-3f && fabsf(inv[4] - 1.0f) < 1e-3f && fabsf(inv[8] - 1.0f) < 1e-3f)
+			return;
+	}
+	else if (!(setting && !strcmp(setting, "all")))
+	{
+		long turned = 0;
+
+		for (i = 0; i < m->node_count; i++)
+		{
+			float const *w = m->nodes[i].inverse;
+
+			turned += fabsf(w[0] - 1.0f) > 1e-3f || fabsf(w[4] - 1.0f) > 1e-3f || fabsf(w[8] - 1.0f) > 1e-3f;
+		}
+		if (!turned)
+			return;
+		platform_log("h3 vehicles: %s: %ld of its %ld nodes turned in its bind pose", v->name, turned, m->node_count);
+	}
+	/* (a turned root - the Banshee, the Chopper - keeps B.2's bodies and collision: their hulls were fitted so) */
+	v->unturned_all = fabsf(inv[0] - 1.0f) < 1e-3f && fabsf(inv[4] - 1.0f) < 1e-3f && fabsf(inv[8] - 1.0f) < 1e-3f;
 	/* (each marker's turn: its node's local-to-model turn times its own) */
 	for (i = 0; i < m->marker_count; i++)
 	{
@@ -979,6 +1019,7 @@ H2_ALIGN static void h3v_physics_read(struct h3_cache *cache, struct h2v_vehicle
 	p->ground_moving_friction = h3_cache_readf(cache, physics + 0x10);
 	p->slope[0] = h3_cache_readf(cache, physics + 0x14);
 	p->slope[1] = h3_cache_readf(cache, physics + 0x18);
+	p->maximum_normal_force = h3_cache_readf(cache, physics + 0x1C);
 	p->bank_lift = h3_cache_readf(cache, physics + 0x20);
 	p->bank_reaction = h3_cache_readf(cache, physics + 0x24);
 	p->gravity_scale = h3_cache_readf(cache, physics + 0x28);
@@ -1289,6 +1330,28 @@ H2_ALIGN static struct h2w_graph *h3v_graph_make(struct build *build, struct h3_
 			}
 			memset(&kept, 0, sizeof(kept));
 			kept.frames = s.frames;
+			/* (vehphys2: a wheel's ground speed overlay holds a whole turn with its last frame the first again - the
+			Mongoose's 5, 0 and 360 degrees -; this engine plays a ground speed overlay round from its last frame to its
+			first (vehicles.c's wheel value x the frame count), so that frame is left out - kept, the wheels stood still
+			a fifth of each turn. HALO_H3_WHEEL_FRAMES=0: kept) */
+			if (strstr(h3_name, "vehicle:ground_speed") && s.frames > 2 && !(getenv("HALO_H3_WHEEL_FRAMES") && !atoi(getenv("HALO_H3_WHEEL_FRAMES"))))
+			{
+				boolean whole = TRUE;
+
+				for (n = 0; n < node_count; n++)
+				{
+					float const *q = s.rotation[n];
+					long last = s.frames - 1;
+
+					if (q && s.rotation_animated[n] &&
+						fabsf(fabsf(q[0] * q[4 * last] + q[1] * q[4 * last + 1] + q[2] * q[4 * last + 2] + q[3] * q[4 * last + 3]) - 1.0f) > 1e-3f)
+					{
+						whole = FALSE;
+					}
+				}
+				if (whole)
+					kept.frames = s.frames - 1;
+			}
 			for (n = 0; n < node_count; n++)
 			{
 				short m = map[n];
@@ -1714,10 +1777,12 @@ H2_ALIGN static boolean h3_vehicles_replaces(long kind)
 	return FALSE;
 }
 
-/* (vehphys1) whether the Halo 3 Ghost is made on every Halo 3 level that holds it: HALO_H3_VEHPHYS1 (on unless 0) */
+/* (vehphys1) whether the Halo 3 Ghost is made on every Halo 3 level that holds it. vehphys2, audit M5: always - it
+hung on HALO_H3_VEHPHYS1, so a host and a client with different settings built different tag tables; a test may still
+leave it out with HALO_H3_ALL_GHOSTS=0 (both machines alike) */
 H2_ALIGN static boolean h3v_vehphys1_ghost(void)
 {
-	char const *value = getenv("HALO_H3_VEHPHYS1");
+	char const *value = getenv("HALO_H3_ALL_GHOSTS");
 
 	return !(value && !atoi(value));
 }

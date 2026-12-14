@@ -290,6 +290,7 @@ static void game_state_call_after_load_procs(
 		(*proc)();
 	}
 	HALO2({ void h3_spec_game_state_loaded(void); /* port: the Halo 3 spec rules' own tables forgotten at a load (h3_spec_rules.c) */ h3_spec_game_state_loaded(); })
+	HALO2({ void h2_vehicle_physics_game_state_loaded(void); /* port: the vehicle force model's state put back with its checkpoint (h2_vehicle_physics.c) */ h2_vehicle_physics_game_state_loaded(); })
 
 	return;
 }
@@ -370,6 +371,7 @@ void game_state_save(
 	void)
 {
 	game_state_call_before_save_procs();
+	HALO2({ void h2_vehicle_physics_game_state_saved(void); /* port: the vehicle force model's state kept with the checkpoint (h2_vehicle_physics.c) */ h2_vehicle_physics_game_state_saved(); })
 	/* MCC extra slots occupy only proven-unused CPU bytes in this image. */
 	if (mcc_cache_tags_loaded() && !mcc_checkpoint_capture(game_state_globals.base_address,
 		GAME_STATE_SIZE, game_state_globals.cpu_allocation_size, GAME_STATE_CPU_SIZE))

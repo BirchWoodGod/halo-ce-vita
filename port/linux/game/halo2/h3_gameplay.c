@@ -1798,9 +1798,10 @@ static boolean gp_test_command(char const *command)
 
 			/* (build round 4: "vehicle NAME SEAT" - that seat, not the driver's) */
 			/* (vehphys1: the level's made Halo 3 vehicle, h2\vehicles\NAME, before the kit's stand-in of the same name -
-			"vehicle warthog" made the kit's vehicles\warthog\warthog, which a Halo 3 level never places) */
+			"vehicle warthog" made the kit's vehicles\warthog\warthog, which a Halo 3 level never places; vehphys2, audit L3: the
+			first h2\ match, not the last) */
 			if (slash && strlen(slash + 1) == length && !strncmp(slash + 1, command + 8, length) &&
-				(found == NONE || !strncmp(name, "h2\\", 3)))
+				(found == NONE || (!strncmp(name, "h2\\", 3) && strncmp(tag_get_name(found), "h2\\", 3))))
 			{
 				found = tag_index;
 			}

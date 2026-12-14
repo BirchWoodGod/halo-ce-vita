@@ -757,6 +757,8 @@ struct h2v_vehicle
 	{
 		float W[9], Wp[9], Dt[3], t[3];
 	} native[H2W_MAXIMUM_NODES];
+	/* (vehphys2, h3_vehicles.c: a Halo 3 rig made unturned - native[].W its bind turns) */
+	boolean unturned_all;
 	int convention;
 	struct h2w_graph *graph;
 	/* (its animations' blend screens: Halo 2's aiming screen bounds - right
@@ -2091,6 +2093,9 @@ H2_ALIGN static void h2v_physics_read(struct h2_cache *cache, struct h2v_vehicle
 	p->ground_moving_friction = h2w_read_real(cache, physics + 0x10);
 	p->slope[0] = h2w_read_real(cache, physics + 0x14);
 	p->slope[1] = h2w_read_real(cache, physics + 0x18);
+	/* (vehphys2: +0x1C as Halo 3's "maximum normal force contribution" - logged by h2_vehphys1.inc, used only if it reads
+	as one, INFERRED) */
+	p->maximum_normal_force = h2w_read_real(cache, physics + 0x1C);
 	p->bank_lift = h2w_read_real(cache, physics + 0x2C);
 	p->bank_reaction = h2w_read_real(cache, physics + 0x30);
 	p->gravity_scale = h2w_read_real(cache, physics + 0x34);
@@ -4925,6 +4930,15 @@ static struct
 	{ "suspension right back", ":suspension:right_back" },
 	{ "suspension left front", ":suspension:left_front" },
 	{ "suspension right front", ":suspension:right_front" },
+	/* (vehphys2: Halo 3's names - "suspension:left:back", the wheels' "vehicle:ground_speed", the Ghost's seat
+	"vehicle:suspension"; none of them was found, so the Mongoose's and Warthog's arms and wheels never moved. Halo 3
+	kinds only) */
+	{ "suspension left back", ":suspension:left:back" },
+	{ "suspension right back", ":suspension:right:back" },
+	{ "suspension left front", ":suspension:left:front" },
+	{ "suspension right front", ":suspension:right:front" },
+	{ "vehicle ground-speed", ":vehicle:ground_speed" },
+	{ "suspension", ":vehicle:suspension" },
 };
 
 /* the vehicle's animation whose name ends so, NONE none */
@@ -5006,7 +5020,7 @@ H2_ALIGN static void h2v_graph_write_from(struct region *r, unsigned long instan
 		for (k = 0; k < (long)(sizeof(h2v_graph_names) / sizeof(h2v_graph_names[0])) && map[i] == NONE; k++)
 		{
 			/* (Halo 3's turrets' name: a Halo 3 kind's alone) */
-			if (!strcmp(h2v_graph_names[k].h2, ":any:any:aim_still_up") && !h2v_kinds[v->kind].h3)
+			if ((!strcmp(h2v_graph_names[k].h2, ":any:any:aim_still_up") || k >= 12) && !h2v_kinds[v->kind].h3)
 				continue;
 			if (!strcmp(name, h2v_graph_names[k].stand_in))
 				map[i] = h2v_graph_find(v->graph, h2v_graph_names[k].h2);
@@ -5132,6 +5146,14 @@ H2_ALIGN static void h2v_graph_write_from(struct region *r, unsigned long instan
 			short old = (short)read16(region_at(r, at));
 
 			write16(region_at(r, at), (unsigned short)(old >= 0 && old < old_count ? map[old] : NONE));
+			/* (vehphys2: a Halo 3 Warthog's or Mongoose's arms follow its own wheels on the force model
+			(h2_vehphys1.inc vp1_suspension_write), not the stand-in's mass points: no mass point here. HALO_H3_VEHPHYS1=0
+			as B.2) */
+			if (h2v_kinds[v->kind].h3 && (!strncmp(v->name, "warthog", 7) || !strncmp(v->name, "mongoose", 8)) &&
+				!(getenv("HALO_H3_VEHPHYS1") && !atoi(getenv("HALO_H3_VEHPHYS1"))))
+			{
+				write16(region_at(r, at - 2), (unsigned short)NONE);
+			}
 		}
 	}
 	region_reference(r, vehicle_root + offsetof(struct unit_definition, object.animation_graph), 'antr', tag_id(index));

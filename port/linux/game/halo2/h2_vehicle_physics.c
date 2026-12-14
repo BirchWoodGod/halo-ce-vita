@@ -113,6 +113,7 @@ HALO_H2_VEHICLE_LOG: each driven vehicle's state every 5 ticks.
 #include "text/text_group.h"
 #include "units/units.h"
 #include "units/vehicle_datum.h"
+#include "models/model_animation_definitions.h"
 #include "h2_vehicle_physics.h"
 #include "h2_collision_damage.h"
 #include "h2_jolt_hull.h"
@@ -220,6 +221,9 @@ struct h2vp_vehicle
 	/* (vehphys1, tests: the last update's wheels / pads touching, the hull's touch: h3_gameplay.c's trace line) */
 	unsigned char vp1_contacts;
 	unsigned char vp1_hull;
+	/* (vehphys2: each friction point's spring compression this update, 0 off the ground - the suspension overlays') */
+	float vp1_compression[H2VP_MAXIMUM_POINTS];
+	float vp1_depth;
 };
 
 /* the state the step fills (VPH-1), a tick's */
@@ -405,6 +409,53 @@ void h2_vehicle_physics_forget(
 	vehphys1_forget(vehicle_index);
 }
 
+/* (vehphys2, audit M4) the force model's state goes with the game state: a checkpoint saved keeps a copy of every
+vehicle's slot (steering, sliding wheels, impact hold, the Ghost's ground, the engine), and a load of that checkpoint
+puts it back; any other load (a core load, a saved game from disk, another level's) starts every vehicle afresh as one
+just boarded. While a game's vehphys switch is off (HALO_H2_VEHPHYS1=0 / HALO_H3_VEHPHYS1=0) as B.2: nothing */
+static struct
+{
+	boolean valid;
+	long tick;
+	long scenario;
+	unsigned long generation;
+	struct h2vp_vehicle vehicles[H2VP_MAXIMUM_VEHICLES];
+} h2vp_saved;
+
+static int vp1_switch(boolean halo3);
+
+void h2_vehicle_physics_game_state_saved(
+	void)
+{
+	h2vp_saved.valid = FALSE;
+	if (h2vp.scenario == NONE || h2vp.scenario != global_scenario_index || (!h2vp.halo2 && !h2vp.halo3) || !vp1_switch(h2vp.halo3))
+		return;
+	h2vp_saved.valid = TRUE;
+	h2vp_saved.tick = (long)game_time_get();
+	h2vp_saved.scenario = h2vp.scenario;
+	h2vp_saved.generation = h2vp.generation;
+	memcpy(h2vp_saved.vehicles, h2vp.vehicles, sizeof(h2vp_saved.vehicles));
+}
+
+void h2_vehicle_physics_game_state_loaded(
+	void)
+{
+	long i;
+
+	if (h2vp.scenario == NONE || (!h2vp.halo2 && !h2vp.halo3) || !vp1_switch(h2vp.halo3))
+		return;
+	if (h2vp_saved.valid && h2vp_saved.scenario == h2vp.scenario && h2vp_saved.generation == h2vp.generation &&
+		h2vp_saved.tick == (long)game_time_get())
+	{
+		memcpy(h2vp.vehicles, h2vp_saved.vehicles, sizeof(h2vp.vehicles));
+		platform_log("vehphys2: force model state put back with the checkpoint of tick %ld", h2vp_saved.tick);
+		return;
+	}
+	for (i = 0; i < H2VP_MAXIMUM_VEHICLES; i++)
+		h2vp.vehicles[i].vehicle = NONE;
+	platform_log("vehphys2: a game state load at tick %ld: the force model's vehicles start afresh", (long)game_time_get());
+}
+
 static struct h2vp_definition const *h2vp_definition_of(long definition_index)
 {
 	return h2vp_definition_find(definition_index, FALSE);
@@ -437,7 +488,18 @@ static struct h2vp_vehicle *h2vp_vehicle_get(long vehicle_index, struct h2vp_def
 			free_slot = i;
 	}
 	if (!create || free_slot == NONE)
+	{
+		/* (vehphys2, audit L6: said once) */
+		static boolean said;
+
+		if (create && !said)
+		{
+			said = TRUE;
+			platform_log("h2 vehicle physics: more than %d force model vehicles - vehicle %lx on the engine's own", H2VP_MAXIMUM_VEHICLES,
+				(unsigned long)vehicle_index);
+		}
 		return NULL;
+	}
 	if (HALO_PTICK_GUARDED(_ptick_abort_other, "h2 vehicle physics"))
 		return NULL;
 	csmemset(&h2vp.vehicles[free_slot], 0, sizeof(h2vp.vehicles[free_slot]));
@@ -1598,6 +1660,10 @@ boolean h2_vehicle_physics_update(
 	if (!d)
 		return FALSE;
 	vp1 = vp1_kind(vehicle->definition_index, d);
+	/* (vehphys2, audit L2: on a Halo 3 level only this round's vehicles are the force model's - a name that matched with
+	the wrong type stays on the engine's jeep, not Halo 2's model) */
+	if (h2vp.halo3 && vp1 == VP1_NONE)
+		return FALSE;
 	object_definition = object_definition_get(vehicle->definition_index);
 	if (object_definition->object.physics.index == NONE)
 		return FALSE;
@@ -2158,6 +2224,7 @@ void h2_vehicle_physics_ground_ticks(
 
 	if (!(h2vp.halo2 || h2vp.halo3) || h2vp.scenario != global_scenario_index || (s = h2vp_vehicle_get(vehicle_index, NULL, FALSE)) == NULL)
 		return;
+	vp1_suspension_write(vehicle, s);
 	if (s->touching)
 	{
 		vehicle->vehicle.airborne_ticks = 0;
