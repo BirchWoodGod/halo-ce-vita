@@ -16843,6 +16843,12 @@ H2_ALIGN void h2_ai_update(
 		h2_ai_game_state_reverted();
 	rt.last_update_time = game_time_get();
 	activation_watch();
+	{
+		/* (h2-build10, spec h2/combat-damage.md section 9: AI strikes, h2_ai_melee.c) */
+		void h2_ai_melee_update(void);
+
+		h2_ai_melee_update();
+	}
 	/* (tests) HALO_H2_AI_TEST_PLACE="tick:squad,squad;tick:...": those squads
 	placed as ai_place places them, at that tick of the level */
 	if (HALO_ENV_ONCE("HALO_H2_AI_TEST_PLACE"))

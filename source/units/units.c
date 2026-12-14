@@ -10690,7 +10690,7 @@ short unit_update_animation(
 			case _unit_state_melee_attack:
 			case _unit_state_melee_airborne:
 			case _unit_state_leap_melee:
-				HALO2(if (__extension__ ({ boolean h3_ai3_blow_owns(long); /* port: spec h3/ai-brute.md B-23d: a Halo 3 Brute's blow is area damage over five updates (h3_spec_ai3.c) */ h3_ai3_blow_owns(unit_index); })) { unit->unit.melee_attack_state = 0; break; })
+				HALO2(if (__extension__ ({ boolean h3_ai3_blow_owns(long); boolean h2_ai_melee_owns(long); /* port: spec h3/ai-brute.md B-23d: a Halo 3 Brute's blow is area damage over five updates (h3_spec_ai3.c); h2-build10, spec h2/combat-damage.md section 9: a Halo 2 AI's strike is its weapon's, applied by h2_ai_melee.c */ h3_ai3_blow_owns(unit_index) || h2_ai_melee_owns(unit_index); })) { unit->unit.melee_attack_state = 0; break; })
 				unit_cause_melee_damage(
 					unit_index,
 					FALSE,
