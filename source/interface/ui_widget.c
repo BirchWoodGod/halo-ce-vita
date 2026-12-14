@@ -4216,13 +4216,21 @@ enum
 	ONLINE_GAMES_SYSTEM_LINK = 2,
 	ONLINE_GAMES_POSITION = 3,
 	ONLINE_GAMES_MENU_ITEMS = 4,
+#ifdef HALO_GUIDE
+	/* FIND GAME, a copy right under ONLINE GAMES in every menu set:
+	matchmaking's search (port/linux/game/menu_find_game.c, the Guide's
+	PARTY's own); the builds with the Guide, which has it */
+	FIND_GAME_POSITION = ONLINE_GAMES_POSITION + 1,
+	ONLINE_GAMES_FIND_GAME_ADDED = 1,
+#else
+	ONLINE_GAMES_FIND_GAME_ADDED = 0,
+#endif
 #ifdef UI_WIDGET_COOP_ITEM
-	/* ONLINE CO-OP, a copy under ONLINE GAMES with the Chupathingy menus,
-	which host network co-op (as it is when the tags load: online_games.coop):
-	the host flow, on the campaign (menu_functions.c's pc_menus_coop_online);
-	and on a console that plays network co-op (HALO_CONSOLE_NETWORK_COOP), in
-	the Xbox's menus it has */
-	COOP_ITEM_POSITION = ONLINE_GAMES_POSITION + 1,
+	/* ONLINE CO-OP, a copy under ONLINE GAMES (and FIND GAME) with the
+	Chupathingy menus, which host network co-op (as it is when the tags
+	load: online_games.coop): the host flow, on the campaign
+	(menu_functions.c's pc_menus_coop_online); and on a console that plays
+	network co-op (HALO_CONSOLE_NETWORK_COOP), in the Xbox's menus it has */
 	ONLINE_GAMES_COOP_MOST = 1,
 #else
 	ONLINE_GAMES_COOP_MOST = 0,
@@ -4245,7 +4253,8 @@ enum
 #ifdef HALO_GUIDE
 	/* DELTA (port/linux/game/guide.c), another copy, last, with
 	delta.menu_item (as it is when the tags load: online_games.added) */
-	ONLINE_GAMES_ITEMS_MOST = 2 + ONLINE_GAMES_MAP_BROWSER_ADDED + ONLINE_GAMES_COOP_MOST + ONLINE_GAMES_FORGE_MOST,
+	ONLINE_GAMES_ITEMS_MOST = 2 + ONLINE_GAMES_FIND_GAME_ADDED + ONLINE_GAMES_MAP_BROWSER_ADDED + ONLINE_GAMES_COOP_MOST +
+		ONLINE_GAMES_FORGE_MOST,
 #else
 	ONLINE_GAMES_ITEMS_MOST = 1 + ONLINE_GAMES_MAP_BROWSER_ADDED + ONLINE_GAMES_COOP_MOST,
 #endif
@@ -4266,8 +4275,10 @@ static struct
 	boolean delta_described;
 	/* the DELTA row is in the list */
 	boolean delta;
+	boolean find_game_described;
 #endif
-	/* the items added (ONLINE GAMES, ONLINE CO-OP, MAP BROWSER, FORGE, DELTA) */
+	/* the items added (ONLINE GAMES, FIND GAME, ONLINE CO-OP, MAP BROWSER,
+	FORGE, DELTA) */
 	short added;
 	/* the ONLINE CO-OP row is in the list (the Chupathingy menus') */
 	boolean coop;
@@ -4278,11 +4289,16 @@ static struct
 } online_games = { NONE, NONE, NULL, FALSE };
 
 #define ONLINE_GAMES_ITEMS_ADDED online_games.added
-/* (the places after ONLINE GAMES: ONLINE CO-OP's, if it is there, first) */
-#define MAP_BROWSER_POSITION (ONLINE_GAMES_POSITION + 1 + online_games.coop)
-#define FORGE_ITEM_POSITION (ONLINE_GAMES_POSITION + 1 + online_games.coop + ONLINE_GAMES_MAP_BROWSER_ADDED)
-#define DELTA_ITEM_POSITION (ONLINE_GAMES_POSITION + 1 + online_games.coop + ONLINE_GAMES_MAP_BROWSER_ADDED + \
-	online_games.forge)
+/* (the places after ONLINE GAMES: FIND GAME's first, then ONLINE CO-OP's,
+if it is there) */
+#ifdef UI_WIDGET_COOP_ITEM
+#define COOP_ITEM_POSITION (ONLINE_GAMES_POSITION + 1 + ONLINE_GAMES_FIND_GAME_ADDED)
+#endif
+#define MAP_BROWSER_POSITION (ONLINE_GAMES_POSITION + 1 + ONLINE_GAMES_FIND_GAME_ADDED + online_games.coop)
+#define FORGE_ITEM_POSITION (ONLINE_GAMES_POSITION + 1 + ONLINE_GAMES_FIND_GAME_ADDED + online_games.coop + \
+	ONLINE_GAMES_MAP_BROWSER_ADDED)
+#define DELTA_ITEM_POSITION (ONLINE_GAMES_POSITION + 1 + ONLINE_GAMES_FIND_GAME_ADDED + online_games.coop + \
+	ONLINE_GAMES_MAP_BROWSER_ADDED + online_games.forge)
 
 #ifdef HALO_GAME_BROWSER
 static void ui_widget_setup_entry_tags_loaded(void);
@@ -4355,6 +4371,9 @@ void ui_widget_online_games_tags_loaded(
 	old_children = (struct ui_widget_child_reference *)xbox_pointer(list->child_widgets.address);
 	csmemcpy(children, old_children, ONLINE_GAMES_POSITION * sizeof(*children));
 	children[ONLINE_GAMES_POSITION] = old_children[ONLINE_GAMES_SYSTEM_LINK];
+#ifdef HALO_GUIDE
+	children[FIND_GAME_POSITION] = old_children[ONLINE_GAMES_SYSTEM_LINK];
+#endif
 #ifdef UI_WIDGET_COOP_ITEM
 	if (online_games.coop)
 		children[COOP_ITEM_POSITION] = old_children[ONLINE_GAMES_SYSTEM_LINK];
@@ -4636,6 +4655,15 @@ static boolean ui_widget_forge_item(
 #endif
 
 #ifdef HALO_GUIDE
+/* the Multiplayer menu's FIND GAME (a copy of System Link's item) */
+static boolean ui_widget_find_game_item(
+	struct widget_instance *widget)
+{
+	return online_games.list_tag != NONE && widget && widget->parent &&
+		widget->parent->definition_tag_index == online_games.list_tag &&
+		ui_widget_list_position(widget) == FIND_GAME_POSITION;
+}
+
 /* the Multiplayer menu's DELTA (a copy of System Link's item) */
 boolean ui_widget_delta_item(
 	struct widget_instance *widget)
@@ -4750,6 +4778,7 @@ short ui_widget_online_games_description(
 #endif
 #ifdef HALO_GUIDE
 	online_games.delta_described = FALSE;
+	online_games.find_game_described = FALSE;
 #endif
 	online_games.coop_described = FALSE;
 	online_games.forge_described = FALSE;
@@ -4774,6 +4803,13 @@ short ui_widget_online_games_description(
 		online_games.described = TRUE;
 		return ONLINE_GAMES_SYSTEM_LINK;
 	}
+#ifdef HALO_GUIDE
+	if (index == FIND_GAME_POSITION)
+	{
+		online_games.find_game_described = TRUE;
+		return ONLINE_GAMES_SYSTEM_LINK;
+	}
+#endif
 #ifdef HALO_CONSOLE_MAP_BROWSER
 	if (index == MAP_BROWSER_POSITION)
 	{
@@ -4924,6 +4960,20 @@ static void event_handler_dispatch(
 	}
 #endif
 #ifdef HALO_GUIDE
+	/* FIND GAME (System Link's item copied): matchmaking's screen over the
+	menu, when it can search or shows a search; else the error sound (its
+	description says why), and none of System Link's other buttons */
+	if (ui_widget_find_game_item(widget))
+	{
+		if (handler->event_type == _gamepad_analog_button_a || handler->event_type == _gamepad_binary_button_start)
+		{
+			extern boolean menu_find_game_open(void);
+
+			ui_play_audio_feedback_sound(menu_find_game_open() ? _ui_audio_feedback_forward :
+				_ui_audio_feedback_flag_failure);
+		}
+		return;
+	}
 	/* DELTA (System Link's item copied): DELTA over the menu, on PARTY */
 	if (ui_widget_delta_item(widget) &&
 		(handler->event_type == _gamepad_analog_button_a || handler->event_type == _gamepad_binary_button_start))
@@ -7406,6 +7456,14 @@ static void widget_instance_render_text_box(
 			string = L"Build a layout of a \r\nmultiplayer map, or play \r\none you saved.";
 #endif
 #ifdef HALO_GUIDE
+		else if (ui_widget_find_game_item(widget))
+			string = L"FIND GAME";
+		else if (online_games.find_game_described && widget->definition_tag_index == online_games.description_text_tag)
+		{
+			extern wchar_t const *menu_find_game_description(void);
+
+			string = (wchar_t *)menu_find_game_description();
+		}
 		else if (ui_widget_delta_item(widget))
 			string = L"DELTA";
 		else if (online_games.delta_described && widget->definition_tag_index == online_games.description_text_tag)

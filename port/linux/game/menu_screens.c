@@ -1645,6 +1645,15 @@ void menu_screens_close(
 	close_screen();
 }
 
+boolean menu_screens_open_class(
+	struct menu_screen_class const *class)
+{
+	if (!class || !ui_overlay_available())
+		return FALSE;
+	open_class(class);
+	return TRUE;
+}
+
 boolean menu_screens_open_widget(
 	char const *name)
 {

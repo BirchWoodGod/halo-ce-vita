@@ -289,6 +289,7 @@ port/linux/game/medal_hud.c                                         ui          
 port/linux/game/menu_controls.c                                     ui                port-game
 port/linux/game/menu_delta_profile.c                                ui                port-game
 port/linux/game/menu_direct_ip.c                                    ui                port-game
+port/linux/game/menu_find_game.c                                    ui                port-game
 port/linux/game/menu_functions.c                                    ui                port-game
 port/linux/game/menu_game_setup.c                                   ui                port-game
 port/linux/game/menu_main.c                                         ui                port-game
