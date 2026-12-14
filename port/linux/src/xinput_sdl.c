@@ -2994,7 +2994,7 @@ static void sdl_gamepad_state(SDL_Gamepad *gamepad, XINPUT_GAMEPAD *pad)
 		int button;
 		BOOL used = left_trigger > 64 || right_trigger > 64 ||
 			abs(SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTX)) > 16000 ||
-			abs(SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTY)) > 16000;
+			abs(SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTY)) > 16000 HALO2(|| (__extension__ ({ int h2_bugfix1_pad_look_used(int, int); /* port: Halo 2 mode, the look stick a use too (h2_bugfix1.c) */ h2_bugfix1_pad_look_used(SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_RIGHTX), SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_RIGHTY)); })));
 
 		for (button = 0; button < SDL_GAMEPAD_BUTTON_COUNT && !used; button++)
 			used = SDL_GetGamepadButton(gamepad, (SDL_GamepadButton)button);

@@ -869,7 +869,26 @@ real game_loading_screen_h2_origin(void)
 /* (source/game/game_engine.c) */
 long game_engine_time_left_seconds(void)
 {
-	return 0;
+	/* (h2-bugfix1, bugs.md H-06: the stand-in's 0 drew the Halo 2 HUD's game clock ":00" all match; the gametype's
+	time limit's seconds left now, as game_engine.c's own timer reads them - its minutes less the game's time -,
+	NONE where it has none; HALO_H2_GAME_CLOCK=0: 0, as before) */
+	struct game_variant_options;
+	struct game_variant_options const *game_variant_options_get(void);
+	long game_time_get(void);
+	int h2_bugfix1_switch(char const *name);
+	long h2_bugfix1_time_limit_minutes(void);
+	static int on = -1;
+	long minutes, left;
+
+	if (on < 0)
+		on = h2_bugfix1_switch("GAME_CLOCK");
+	if (!on)
+		return 0;
+	minutes = h2_bugfix1_time_limit_minutes();
+	if (minutes <= 0)
+		return NONE;
+	left = minutes * 60L * 30L - game_time_get();
+	return left > 0 ? (left + 29) / 30 : 0;
 }
 
 /* (source/game/game_engine.c) */
