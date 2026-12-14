@@ -395,6 +395,8 @@ extern struct menu_screen_class const menu_main_screen;
 boolean menu_main_should_open(void);
 extern struct menu_screen_class const menu_game_setup_screen;
 boolean menu_game_setup_should_open(void);
+extern struct menu_screen_class const menu_map_select_screen;
+boolean menu_map_select_should_open(void);
 boolean virtual_keyboard_active(void);
 #ifndef HALO_CONSOLE_NO_CONTROLS
 extern struct menu_screen_class const menu_controls_screen;
@@ -1703,7 +1705,8 @@ boolean menu_screens_over_menus(
 boolean menu_screens_widgets_shown(
 	void)
 {
-	return menu_screens.active && menu_screens.class == &menu_game_setup_screen;
+	return menu_screens.active &&
+		(menu_screens.class == &menu_game_setup_screen || menu_screens.class == &menu_map_select_screen);
 }
 
 boolean menu_screens_active(
@@ -1751,6 +1754,8 @@ void menu_screens_update(
 			open_class(&menu_main_screen);
 		else if (menu_game_setup_should_open())
 			open_class(&menu_game_setup_screen);
+		else if (menu_map_select_should_open())
+			open_class(&menu_map_select_screen);
 	}
 	if (menu_screens.debug_opened || !menu_open)
 		return;
