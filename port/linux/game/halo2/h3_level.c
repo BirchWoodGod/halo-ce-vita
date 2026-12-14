@@ -70,6 +70,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h3_frame.h"
 #include "h3_object_light.h"
 #include "h3_equipment.h"
+#include "h3_objphys.h"
 #include "h3_gameplay.h"
 #include "math/real_math.h"
 #include "h3_water.h"
@@ -411,6 +412,8 @@ struct shader
 	(build->bitmaps' + 1, 0 none) and Halo 3's specular_coefficient x environment_map_specular_contribution, env_tint */
 	long env_cube_plus_one;
 	float env_reflection[4];
+	/* (rfix4, h3_tex4.inc) its record + 1 (0 none): drawn per pixel from its textures as stored */
+	short t4_record_plus_one;
 };
 
 struct bitmap
@@ -494,6 +497,23 @@ struct bitmap
 	boolean stats_alpha;         /* its made texels' alpha under 250 somewhere: made DXT5 (image_encode's choice) */
 	long native_record;          /* (native) its record (native.records) */
 };
+
+/* (rfix7) qsort's order of floats */
+static int h3o8_float_compare(void const *a, void const *b)
+{
+	float x = *(float const *)a, y = *(float const *)b;
+
+	return x < y ? -1 : x > y;
+}
+
+/* (rfix4, h3_tex4.inc) */
+struct build;
+/* (rfix7, h3_object_light.c: HALO_H3_OBJ_MATERIALS and a part's switch) */
+int h3_obj8_on(char const *name);
+H3_ALIGN static boolean h3t4_wanted(void);
+H3_ALIGN static void h3t4_terrain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name);
+H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned long postprocess, long template_tag, char const *name,
+	unsigned long group_tag, int albedo);
 
 struct material
 {
@@ -840,6 +860,8 @@ struct build
 		/* (round 15: an equipment's deployed object animated, prop_animate - its model's nodes,
 		this engine's, and its graph's animations; NULL none) */
 		struct prop_nodes *animated;
+		/* (object physics round 1, h3_objphys_make.inc: a crate's - the scenario's crate block's - Halo 3 object tag; 0 none) */
+		long crate_object;
 	} *props;
 	long prop_count;
 
@@ -1421,6 +1443,10 @@ static boolean model_sources_wanted;
 static boolean model_nodes_wanted;
 static float (*section_skin)[7];
 static long section_skin_count;
+/* (h3-camp10: a giant prop's render model nodes - its rigid meshes put at their nodes' default places) */
+static unsigned long section_rigid_nodes;
+static long section_rigid_node_count, section_rigid_moved;
+H3_ALIGN static boolean node_place(struct h3_cache *cache, unsigned long nodes, short node, float turn[3][3], float offset[3], boolean *turned);
 
 H3_ALIGN static void pose_turn(float const *q, float const *v, float *out)
 {
@@ -1617,6 +1643,34 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 		{
 			s->lightmap_coordinates[2 * n] = (float)(unsigned short)read16(lb->data + 4 * n) / 65535.0f;
 			s->lightmap_coordinates[2 * n + 1] = (float)(unsigned short)read16(lb->data + 4 * n + 2) / 65535.0f;
+		}
+	}
+	/* (h3-camp10: a giant's rigid mesh - the Scarab's hull, its legs' pieces - holds its vertices in its node's space: put in
+	the model's at the node's default place, as its collision BSPs are (node_place). Before, every rigid piece was drawn at
+	the model's origin: the hull lay on the ground turned 90 degrees beside its legs (s1-040). HALO_H3_GIANT_RIGID_NODES=0:
+	as before) */
+	if (section_rigid_nodes && !section_skin && vb->declaration == 2)
+	{
+		long node = (long)(signed char)mesh[0x2D];
+		float turn[3][3], offset[3];
+		boolean turned;
+
+		if (node >= 0 && node < section_rigid_node_count &&
+			node_place(cache, section_rigid_nodes, (short)node, turn, offset, &turned) && (turned || offset[0] != 0.0f || offset[1] != 0.0f ||
+			offset[2] != 0.0f))
+		{
+			for (n = 0; n < s->vertex_count; n++)
+			{
+				float x[3], *v = s->positions + 3 * n;
+				int j;
+
+				x[0] = v[0], x[1] = v[1], x[2] = v[2];
+				for (j = 0; j < 3; j++)
+					v[j] = turn[j][0] * x[0] + turn[j][1] * x[1] + turn[j][2] * x[2] + offset[j];
+			}
+			free(s->stored);
+			s->stored = NULL;
+			section_rigid_moved++;
 		}
 	}
 	if (section_skin && vb->declaration != 1)
@@ -2031,18 +2085,22 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 	it is full - the later ones at half the side, not less than 256: the
 	scenario's objects', planned last; the Vita's 256 are not touched) */
 	if (limit > 256 && build->bitmap_planned > (getenv("HALO_H3_TEXTURE_BUDGET") ?
-		(unsigned long)atol(getenv("HALO_H3_TEXTURE_BUDGET")) : 64UL << 20))
+		(unsigned long)atol(getenv("HALO_H3_TEXTURE_BUDGET")) : 64UL << 20) && !(h3t4_wanted() && !h3_odst && !getenv("HALO_H3_TEXTURE_BUDGET")))
 	{
+		/* (rfix4: not by the order they are planned in - RT-4; HALO_H3_TEX_ROUND4=0 as before) */
 		limit /= 2;
 	}
 	if (mode == 4)
 		limit = 128;
 	if (mode == 6)
 		limit = 64;
+	/* (rfix4: h3_tex4.inc's store - the top level as stored, any size) */
+	if (mode == 8)
+		limit = 8192;
 	/* (a bump map: this engine's P8 bump, a byte a texel, 512 a side at most) */
 	if (mode == 7 && limit > 512)
 		limit = 512;
-	convert = !(format >= 14 && format <= 16) || !is_power_of_two(top_w) || !is_power_of_two(top_h) || mode != 0;
+	convert = mode != 8 && (!(format >= 14 && format <= 16) || !is_power_of_two(top_w) || !is_power_of_two(top_h) || mode != 0);
 	/* (h3/env: an add by the texels' alpha is made on decoded texels) */
 	if ((mode == 0 || mode == 3) && bitmap_tint_key && bitmap_add_wanted > 0.0f && bitmap_add_by_alpha)
 		convert = TRUE;
@@ -2228,10 +2286,11 @@ planned:
 	b->curve = image[0x15];
 	b->scale_source = NONE;
 	/* (what it will be: a DXT5's bytes at its made sides, its mips a third) */
-	build->bitmap_planned += convert ? mip_bytes(16, b->made_width, b->made_height) * 4 / 3 : b->size;
+	if (mode != 8)
+		build->bitmap_planned += convert ? mip_bytes(16, b->made_width, b->made_height) * 4 / 3 : b->size;
 	snprintf(b->path, sizeof(b->path), "h3\\bitmaps\\%s%s", tag_short_name(h3_cache_tag_name(cache, tag)),
 		mode == 1 ? " detail" : mode == 2 ? " source" : mode == 6 ? " mean" : mode == 3 ? " lit" : mode == 4 ? " ripples" : mode == 5 ? " bright" :
-		mode == 7 ? " bump" : "");
+		mode == 7 ? " bump" : mode == 8 ? " t4" : "");
 	if (b->tint_key)
 	{
 		size_t length = strlen(b->path);
@@ -4084,6 +4143,9 @@ H3_ALIGN static long shader_texture(struct build *build, unsigned long postproce
 
 			if (!texture)
 				return NONE;
+			if (getenv("HALO_H3_TEXTURE_ENTRY_LOG"))
+				platform_log("h3 entry: %s bytes 10..17: %02x %02x %02x %02x %02x %02x %02x %02x (constants %ld)", name, texture[0x10], texture[0x11],
+					texture[0x12], texture[0x13], texture[0x14], texture[0x15], texture[0x16], texture[0x17], (long)constant_count);
 			if (transform >= 0 && transform < constant_count)
 			{
 				scale[0] = h3_cache_readf(cache, constants + 0x10 * transform);
@@ -5427,6 +5489,8 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 				s->bitmap = composite;
 				s->blended = TRUE;
 				s->rendered = TRUE;
+				h3t4_terrain(build, s, postprocess, template_tag, name);
+				s = &build->shaders[build->shader_count];
 				snprintf(s->path, sizeof(s->path), "h3\\shaders\\%s", name);
 				if (getenv("HALO_H3_SHADER_AUDIT"))
 					platform_log("h3 audit: rmtr %s terrain blend %ld %s", tag_short_name(h3_cache_tag_name(cache, template_tag)), blend_mode,
@@ -7065,6 +7129,9 @@ flash_done:
 		}
 	}
 	s->rendered = s->bitmap != NONE || s->group == 'swat';
+	if (s->rendered && template_tag != NONE && h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0)
+		h3t4_plain(build, s, postprocess, template_tag, name, t.group_tag, template_option(build, template_tag, 0));
+	s = &build->shaders[build->shader_count];
 	snprintf(s->path, sizeof(s->path), "h3\\shaders\\%s", name);
 	if (getenv("HALO_H3_DEBUG"))
 	{
@@ -11289,6 +11356,29 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		if (shader == NONE)
 			shader = 0;
 		region_reference(r, field + 20 * i, build->shaders[shader].group, ids->first_shader + ((unsigned long)shader << 16) + shader);
+		/* (object physics round 1b: the material's friction for the crates - its global material's, physics-objects.md
+		PO-8a: the collision material's global material index at 0x10 into matg's global materials (0x464, 0x170 each, the
+		name first, h3_weapons.c) - in the made collision material's pad word, 0x8000 + thousandths; HALO_H3_OBJPHYS on only) */
+		if (i < count && h3_objphys_wanted())
+		{
+			short global = (short)h3_cache_read16(cache, elements + H3_COLLISION_MATERIAL_SIZE * i + 0x10);
+			long matg = h3_cache_find_tag(cache, 'matg', NULL), materials = 0;
+			unsigned long materials_at = 0;
+			struct h3_cache_tag mt;
+			char const *material = NULL;
+			float friction;
+
+			if (global >= 0 && matg != NONE && h3_cache_tag_get(cache, matg, &mt) && mt.address &&
+				h3_cache_block(cache, mt.address + 0x464, 0x170, &materials, &materials_at) && global < materials)
+			{
+				material = h3_cache_string(cache, h3_cache_read32(cache, materials_at + 0x170 * (unsigned long)global));
+			}
+			friction = h3_objphys_material_friction(material);
+			write16(region_at(r, field + 20 * i + 16), (unsigned short)(0x8000u | (unsigned)(friction * 1000.0f + 0.5f)));
+			if (getenv("HALO_H3_OBJPHYS_DUMP") && atoi(getenv("HALO_H3_OBJPHYS_DUMP")))
+				platform_log("h3 objphys: collision material %ld: global material %d %s, friction %.2f", i, (int)global,
+					material ? material : "(none)", friction);
+		}
 	}
 
 	/* the collision BSP */
@@ -12935,6 +13025,13 @@ wanted: b->mean and b->stats_alpha set, as the whole make would have them,
 nothing encoded. scale_mean: a lit base's (mode 3) detail's mean lightness,
 NULL none. The make's (bitmap_got) and a native bitmap's read where it is
 used (native_bitmap_read) are this one code, so the two are the same bytes */
+/* (rfix4, h3_tex4.inc's substitutes) set: bitmap_made keeps its made texels (RGBA, before they are encoded) in
+h3t4_captured and encodes nothing */
+/* (thread-local: a part's make runs bitmap_made on its own thread while the render thread makes a substitute) */
+static __thread boolean h3t4_capturing;
+static __thread unsigned char *h3t4_captured;
+static __thread unsigned long h3t4_captured_width, h3t4_captured_height;
+
 H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_mean, boolean stats, unsigned char *p,
 	unsigned long *got_out, unsigned char **made_out)
 {
@@ -13243,6 +13340,13 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 					made = NULL;
 				}
 			}
+			else if (resized && h3t4_capturing)
+			{
+				h3t4_captured = resized;
+				h3t4_captured_width = b->made_width;
+				h3t4_captured_height = b->made_height;
+				resized = NULL;
+			}
 			else if (resized && image_encode(resized, b->made_width, b->made_height, &made, &made_size, &format, &mipmaps))
 			{
 				b->width = b->made_width;
@@ -13374,6 +13478,9 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 	free(tiled);
 }
 
+#include "h3_tex4.inc"
+#include "h3_obj8.inc"
+
 H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
 {
 	struct stream *stream = build->stream;
@@ -13383,11 +13490,13 @@ H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned 
 
 	bitmap_untile(b, p);
 
+	h3t4_substitute_keep(build, b, p, b->scale_source != NONE ? &scale_mean : NULL);
 	bytes = bitmap_made(b, b->scale_source != NONE ? &scale_mean : NULL, FALSE, p, &got, &made);
 	if (!bytes)
 		return;
 	stream_pad(stream, 0x80);
 	b->file_offset = stream_offset(stream);
+	h3t4_substitute_offset(build, b, b->file_offset);
 	b->file_size = got;
 	stream_put(stream, bytes, got);
 	free(made);
@@ -16319,6 +16428,7 @@ enum
 	REQUEST_NEIGHBOUR_GEOMETRY,     /* (round 6: h3_level_neighbours.inc) */
 	REQUEST_NEIGHBOUR_LIGHTPROBE,
 	REQUEST_NEIGHBOUR_INTENSITY,
+	REQUEST_T4,                     /* (rfix4: h3_tex4.inc's store) */
 };
 
 H3_ALIGN static void neighbour_got(struct build *build, long kind, long index, struct h3_page_request *r);
@@ -16388,6 +16498,11 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 			r->out = NULL;
 			break;
 		}
+		case REQUEST_T4:
+			h3t4_texture_read(c->index, r->out);
+			free(r->out);
+			r->out = NULL;
+			break;
 		case REQUEST_BITMAP:
 		{
 			unsigned long long at = vita_host_time_us();
@@ -17989,6 +18104,7 @@ H3_ALIGN static void props_find(struct build *build)
 	build->props = NULL;
 	build->prop_count = 0;
 	h3_equipment_clear();
+	h3_objphys_kinds_clear(h3_cache_name(cache));
 	if (getenv("HALO_H3_NO_PROPS"))
 		return;
 	for (b = 0; b < sizeof(blocks) / sizeof(blocks[0]); b++)
@@ -18125,6 +18241,8 @@ H3_ALIGN static void props_find(struct build *build)
 				memset(prop, 0, sizeof(*prop));
 				prop->object_tag = object;
 				snprintf(prop->name, sizeof(prop->name), "%s", tag_short_name(h3_cache_tag_name(cache, object)));
+				if (blocks[b].placements == 0x5BC)
+					prop->crate_object = object;
 				if (blocks[b].placements != H3_SCNR_EQUIPMENT)
 				{
 					prop_collision_machine = blocks[b].placements == H3_SCNR_MACHINES;
@@ -18793,6 +18911,14 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 	build->material_count = material_count;
 	section_skin = prop->skin;
 	section_skin_count = prop->skin ? prop->skin_count : 0;
+	section_rigid_nodes = 0, section_rigid_node_count = 0, section_rigid_moved = 0;
+	if (prop->dropship_palette > 1000 && !(getenv("HALO_H3_GIANT_RIGID_NODES") && !atoi(getenv("HALO_H3_GIANT_RIGID_NODES"))))
+	{
+		struct h3_cache_tag mt;
+
+		if (h3_cache_tag_get(cache, mo, &mt))
+			h3_cache_block(cache, mt.address + H3_MODE_NODES, 0x60, &section_rigid_node_count, &section_rigid_nodes);
+	}
 	/* (round 15: an equipment's deployed object of nodes, prop_animate - its vertices' nodes read
 (an identity skin: the vertices stay where they are) and written; at its own scale alone) */
 	if (prop->animated && !prop->skin && fabsf(scale - 1.0f) < 0.001f)
@@ -19156,6 +19282,9 @@ theirs, found by a first pass) */
 	}
 	build->material_shader = saved_shaders;
 	build->material_count = saved_count;
+	if (section_rigid_nodes)
+		platform_log("h3 level: giant %s: %ld rigid meshes put at their nodes' default places", prop->name, section_rigid_moved);
+	section_rigid_nodes = 0, section_rigid_node_count = 0;
 	section_skin = NULL;
 	section_skin_count = 0;
 	model_nodes_wanted = FALSE;
@@ -20193,6 +20322,23 @@ H3_ALIGN static boolean level_read(struct build *build)
 		q->tag = REQUEST_BITMAP;
 		q->context = (void *)i;
 	}
+	/* (rfix4: the store's textures not read yet - h3_tex4.inc) */
+	for (i = 0; h3t4.textures && i < h3t4.texture_count; i++)
+	{
+		struct h3_page_request *q;
+		struct h3t4_texture const *t = &h3t4.textures[i];
+
+		if (t->raw || t->resident || t->failed || t->read_done || t->source.page == NONE || !t->source.size)
+			continue;
+		q = request_add(&requests, &request_count, &request_capacity);
+		if (!q)
+			break;
+		q->page = t->source.page;
+		q->offset = t->source.offset;
+		q->size = t->source.size;
+		q->tag = REQUEST_T4;
+		q->context = (void *)i;
+	}
 
 	/* every request's context, then the pages read */
 	contexts = calloc(request_count + 1, sizeof(*contexts));
@@ -20697,6 +20843,7 @@ H3_ALIGN static short cluster_of_room(struct build *build, float const centre[3]
 }
 
 #include "h3_level_neighbours.inc"
+#include "h3_objphys_make.inc"
 
 struct instance_order { long index; float size; };
 
@@ -22350,6 +22497,8 @@ H3_ALIGN static boolean level_gather(struct build *build)
 		if (modelled[definition])
 		{
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+			long probes_before = build->instance_probe_count;
+
 			/* (the object's light, h3_object_light.c: Halo 3 lights the
 			instance by its own per-vertex lighting - the mean of its
 			vertices' intensity and coefficients kept, the light field they
@@ -22378,6 +22527,54 @@ H3_ALIGN static boolean level_gather(struct build *build)
 						for (n = 0; n < s->vertex_count; n++)
 							for (k = 0; k < 15; k++)
 								o[3 + k] += sh[15 * n + k] / (float)s->vertex_count;
+						/* (rfix7) the mean of its lit half: an instance's per-vertex light includes the faces it hides - a
+						stacked crate's bottom, its back to the wall, the faces against its neighbours, near black - and their
+						mean dragged the one light an object takes down to the shade's (The Storm's cage crates 0.2-0.3 where
+						the faces seen are lit 0.8). The coefficients averaged over the vertices whose own light is at or over
+						the median - the faces that show - and no further scale. A STAND-IN for Halo 3's light a vertex (this
+						engine's model path has one light an object). HALO_H3_INSTANCE_LIT_MEAN=0: the whole mean, as rfix6 */
+						/* (small props only - a definition of a radius under HALO_H3_INSTANCE_LIT_RADIUS (3 wu): a tree
+						taken by its lit half drew its trunk too bright - Sierra 117's sie-p0-y140 +0.27 -> +0.79 stop) */
+						if (h3_obj8_on("HALO_H3_INSTANCE_LIT_MEAN") && s->vertex_count >= 4 && definition < build->definition_count &&
+							build->definition_radius[definition] * instance->matrix[12] < env_float("HALO_H3_INSTANCE_LIT_RADIUS", 3.0f))
+						{
+							float *lum = malloc((size_t)s->vertex_count * sizeof(float)), *sorted = malloc((size_t)s->vertex_count * sizeof(float));
+
+							if (lum && sorted)
+							{
+								float median;
+								long kept = 0;
+
+								for (n = 0; n < s->vertex_count; n++)
+								{
+									float normal[3], turned[3], one[3];
+
+									unpack_vector(s->packed[3 * n], normal);
+									for (k = 0; k < 3; k++)
+										turned[k] = normal[0] * instance->matrix[k] + normal[1] * instance->matrix[3 + k] + normal[2] * instance->matrix[6 + k];
+									vertex_light(sh + 15 * n, turned, one);
+									lum[n] = sorted[n] = 0.2126f * one[0] + 0.7152f * one[1] + 0.0722f * one[2];
+								}
+								qsort(sorted, (size_t)s->vertex_count, sizeof(float), h3o8_float_compare);
+								median = sorted[s->vertex_count / 2];
+								for (k = 0; k < 15; k++)
+									o[3 + k] = 0.0f;
+								for (n = 0; n < s->vertex_count; n++)
+								{
+									if (lum[n] < median)
+										continue;
+									for (k = 0; k < 15; k++)
+										o[3 + k] += sh[15 * n + k];
+									kept++;
+								}
+								for (k = 0; k < 15; k++)
+									o[3 + k] /= (float)(kept ? kept : 1);
+							}
+							free(lum);
+							free(sorted);
+							if (lum && sorted)
+								continue;
+						}
 						/* (one light an object where Halo 3 has one a vertex: a
 						tree's lit crown would brighten its shaded trunk. The mean
 						is scaled so that it draws as bright as the vertices do on
@@ -22409,6 +22606,61 @@ H3_ALIGN static boolean level_gather(struct build *build)
 								for (k = 0; k < 15; k++)
 									o[3 + k] *= scale;
 							}
+						}
+					}
+				}
+			}
+			/* (rfix7) an instance Halo 3 lights per pixel by its own lightmap coordinates (the Lbsp's instance texcoords
+			list: The Storm's stacked crates in the cage) has no per-vertex lighting: placed as an object it fell to the
+			nearest air probes or to whatever lightprobe texel lies under it (the crate below it, a black gap) and drew
+			near black (render-lighting.md RL-7: an object is lit by its own light, Halo 3's own data). Its light is
+			the lightprobe texels at its own coordinates, averaged over its vertices - order 2 with the dominant
+			light, as the per-vertex mean above. HALO_H3_INSTANCE_OWN_PROBE=0: as rfix6 */
+			if (build->instance_probe_count == probes_before && s->vertex_count && h3_obj8_on("HALO_H3_INSTANCE_OWN_PROBE") && build->lightprobe.whole)
+			{
+				short block = index < instance_count ? h3_cache_read16(cache, instances + H3_INSTANCE_SIZE * index + 0x38) : NONE;
+				long list_count = 0;
+				unsigned long list = 0;
+
+				if (block >= 0 && h3_cache_block(cache, build->lbsp + H3_LBSP_INSTANCE_TEXCOORDS, 0x10, &list_count, &list) &&
+					block < list_count)
+				{
+					long vb = h3_cache_read16(cache, list + 0x10 * block + 0xC);
+					struct vertex_buffer const *b = vb >= 0 && vb < build->bsp_geometry.vertex_buffer_count ?
+						&build->bsp_geometry.vertex_buffers[vb] : NULL;
+					float *grown = b && b->data && b->stride == 4 && b->count >= s->vertex_count ?
+						realloc(build->instance_probes, (size_t)(build->instance_probe_count + 1) * 18 * sizeof(float)) : NULL;
+
+					if (grown)
+					{
+						float *o = grown + 18 * build->instance_probe_count;
+						long counted = 0;
+
+						build->instance_probes = grown;
+						memset(o, 0, 18 * sizeof(float));
+						for (v = 0; v < s->vertex_count; v++)
+						{
+							float sh[4][3], intensity[3];
+							float u = (float)(unsigned short)read16(b->data + 4 * v) / 65535.0f;
+							float w = (float)(unsigned short)read16(b->data + 4 * v + 2) / 65535.0f;
+
+							if (!lightprobe_sample(build, u, w, sh, intensity))
+								continue;
+							for (k = 0; k < 3; k++)
+								o[3 + k] += intensity[k];
+							for (k = 0; k < 12; k++)
+								o[6 + k] += sh[k / 3][k % 3];
+							counted++;
+						}
+						if (counted)
+						{
+							for (k = 3; k < 18; k++)
+								o[k] /= (float)counted;
+							memcpy(o, instance->matrix + 9, 12);
+							build->instance_probe_count++;
+							if (getenv("HALO_H3_INSTANCE_LOG"))
+								platform_log("h3 level: instance %ld (definition %d, an object) lit by its own lightmap coordinates: L0 %.4f %.4f %.4f, dominant %.4f %.4f %.4f",
+									index, (int)definition, o[6], o[7], o[8], o[3], o[4], o[5]);
 						}
 					}
 				}
@@ -22524,7 +22776,8 @@ H3_ALIGN static boolean level_gather(struct build *build)
 			unsigned long list = 0;
 			short block = index < instance_count ? h3_cache_read16(cache, instances + H3_INSTANCE_SIZE * index + 0x38) : NONE;
 
-			if (block >= 0 && build->lightprobe.whole && build->lightprobe.atlas != NONE &&
+			if (block >= 0 && build->lightprobe.whole && build->lightprobe.atlas != NONE && !(getenv("HALO_H3_INSTANCE_OWN_COORDINATES") &&
+				!atoi(getenv("HALO_H3_INSTANCE_OWN_COORDINATES"))) &&
 				h3_cache_block(cache, build->lbsp + H3_LBSP_INSTANCE_TEXCOORDS, 0x10, &list_count, &list) && block < list_count)
 			{
 				long vb = h3_cache_read16(cache, list + 0x10 * block + 0xC);
@@ -22586,8 +22839,29 @@ H3_ALIGN static boolean level_gather(struct build *build)
 				}
 			}
 			if (getenv("HALO_H3_INSTANCE_LOG"))
-				platform_log("h3 level: instance %ld (definition %d): lit by %s", index, (int)definition,
-					page == &build->lightprobe ? "the lightprobe atlas (its own coordinates)" : per_vertex_sh ? "its per-vertex light" : "a patch");
+			{
+				/* (rfix6: its centre and, lit per vertex, its vertices' mean light) */
+				float mean[3] = { 0.0f, 0.0f, 0.0f };
+
+				if (per_vertex_sh && page != &build->lightprobe)
+				{
+					for (v = 0; v < s->vertex_count; v++)
+					{
+						float normal[3], turned[3], one[3];
+
+						unpack_vector(s->packed[3 * v], normal);
+						for (k = 0; k < 3; k++)
+							turned[k] = normal[0] * instance->matrix[k] + normal[1] * instance->matrix[3 + k] + normal[2] * instance->matrix[6 + k];
+						vertex_light(per_vertex_sh + 15 * v, turned, one);
+						for (k = 0; k < 3; k++)
+							mean[k] += (one[k] > 0.0f ? one[k] : 0.0f) / (float)s->vertex_count;
+					}
+				}
+				platform_log("h3 level: instance %ld (definition %d) at %.1f %.1f %.1f: lit by %s, mean %.4f %.4f %.4f", index, (int)definition,
+					centre[0], centre[1], centre[2],
+					page == &build->lightprobe ? "the lightprobe atlas (its own coordinates)" : per_vertex_sh ? "its per-vertex light" : "a patch",
+					mean[0], mean[1], mean[2]);
+			}
 			if (!(page != &build->lightprobe && per_vertex_sh &&
 				geometry_add_per_vertex(build, s, cluster_of_room(build, centre, s->index_count / 3), instance->matrix, per_vertex_sh)))
 			{
@@ -23847,6 +24121,24 @@ model_nodes_done:
 		write16(region_at(tags, root + 0x13C), -1);
 		write16(region_at(tags, root + 0x13E), -1);
 		kind_count[group == 'scen' ? 0 : group == 'lifi' ? 1 : 2]++;
+		/* (object physics round 1: a crate kind's physics, read for h3_objphys.c) */
+		if (key->prop != NONE && build->props[key->prop].crate_object && group == 'scen')
+		{
+			char name[64];
+
+			int kind;
+
+			snprintf(name, sizeof(name), "h3\\instances\\object %ld", i);
+			kind = objphys_kind_make(build, build->props[key->prop].crate_object, name, key_collision(build, key));
+			/* (the mark h3_objphys.c knows the kind by: H3_OBJPHYS_TAG_MAGIC, the kind, in the object's unused words) */
+			if (kind >= 0)
+			{
+				write32(region_at(tags, root + H3_OBJPHYS_TAG_MARK_OFFSET), H3_OBJPHYS_TAG_MAGIC);
+				write32(region_at(tags, root + H3_OBJPHYS_TAG_MARK_OFFSET + 4), (unsigned long)kind);
+			}
+			else if (h3_objphys_wanted())
+				write32(region_at(tags, root + H3_OBJPHYS_TAG_MARK_OFFSET), H3_OBJPHYS_TAG_FIXED_MAGIC);
+		}
 		if (key->prop != NONE && build->props[key->prop].equipment_kind)
 		{
 			char name[64];
@@ -25570,6 +25862,8 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		unsigned char *o;
 
 		write32(region_at(wr->ti, instances + XBOX_TAG_INSTANCE_SIZE * (L->soso_first + i) + 20), wr->pt->link + root);
+		/* (rfix7, h3_obj8.inc: its material's record named) */
+		h3o8_soso_write(region_at(wr->pt, root), sh);
 		region_reference(wr->pt, root + 0xA4, 'bitm', sh->model_glow != NONE ? tag_id(bitmap_first + sh->model_glow) :
 			sh->bitmap != NONE ? tag_id(bitmap_first + sh->bitmap) : 0xFFFFFFFFUL);
 		region_reference(wr->pt, root + 0xBC, 'bitm', 0xFFFFFFFFUL);
@@ -25761,6 +26055,8 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		}
 		shader_write(wr->pt, root, bitmap, s->detail != NONE ? tag_id(bitmap_first + s->detail) : 0xFFFFFFFFUL, s->detail_scale,
 			s->detail2 != NONE ? tag_id(bitmap_first + s->detail2) : 0xFFFFFFFFUL, s->detail2_scale);
+		if (!wr->pt->b.failed)
+			h3t4_shader_write(region_at(wr->pt, root), s);
 		/* (round 14: two_detail's second detail as the micro detail - senv 0xF4 its function, 0
 		biased multiply; 0xF8 its scale; 0xFC the map) */
 		if (s->micro_plus_one > 0 && !wr->pt->b.failed)
@@ -25902,6 +26198,7 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		unsigned short flags = b->format >= 14 && b->format <= 16 ? 0x83 : b->format == 17 ? 0x8D : 0x89;
 
 		write32(region_at(wr->ti, instances + XBOX_TAG_INSTANCE_SIZE * (bitmap_first + i) + 20), wr->pt->link + root);
+		h3t4_substitute_datum(i, tag_id(bitmap_first + i));
 		if (b->native && make_part.active && b->native_record >= 0 && b->native_record < make_part.record_count)
 			make_part.records[b->native_record].tag_datum = tag_id(bitmap_first + i);
 		else if (b->native && b->native_record >= 0 && b->native_record < native.count)
@@ -26124,6 +26421,9 @@ H3_ALIGN static boolean level_make(
 	make_frame = part_only ? &make_part.part->frame : h3_frame_level();
 	if (!part_only)
 		parts_clear();
+	if (!part_only)
+		h3t4_reset();
+	h3t4_make_begin();
 	heap_base = heap_peak = heap_in_use();
 	if (!build)
 		return FALSE;
@@ -26444,7 +26744,7 @@ part_things_done:
 	build->stream = stream;
 	/* (a part's: its window of the virtual file, past the level's) */
 	if (part_only)
-		stream->base = parts.window_first + parts.window_size * (unsigned long)make_part.bsp;
+		stream->base = parts.window_first + parts.window_size * (unsigned long)parts_window_of(make_part.bsp);
 	kit_data_offset = stream_offset(stream);
 	if (!part_only)
 		stream_put_pack(stream, kit_info.data_offset, kit_info.data_size);
@@ -27466,12 +27766,24 @@ part_sandbox_done:
 	if (parts_mode)
 	{
 		parts.window_first = (stream_offset(stream) + 0xFFFFFFUL) & ~0xFFFFFFUL;
-		parts.window_size = parts.window_first < 0x7F000000UL ? ((0x7F000000UL - parts.window_first) / (unsigned long)parts.bsp_count) & ~0xFFFFFFUL : 0;
+		/* (h3-camp10, the bug hunt's S-03: a window a BSP gave 100's 16 BSPs 112 MB each, and its BSPs 0 and 2 need 121 and 115:
+		"NOT made on the worker ... more than its window", the level made again instead - the multi-second freezes while
+		walking. Now 6 windows shared by the parts made at a time (a part takes a free one when asked for and gives it back
+		when let go), 256 MB each at most. HALO_H3_PART_WINDOWS=0: a window a BSP, as before; =n: n windows) */
+		parts.window_slots = getenv("HALO_H3_PART_WINDOWS") ? atol(getenv("HALO_H3_PART_WINDOWS")) : 6;
+		if (parts.window_slots < 0 || parts.window_slots > 31)
+			parts.window_slots = 6;
+		if (parts.window_slots >= parts.bsp_count)
+			parts.window_slots = 0;
+		parts.window_used = 0;
+		parts.window_size = parts.window_first < 0x7F000000UL ? ((0x7F000000UL - parts.window_first) /
+			(unsigned long)(parts.window_slots ? parts.window_slots : parts.bsp_count)) & ~0xFFFFFFUL : 0;
 		if (parts.window_size > 0x10000000UL)
 			parts.window_size = 0x10000000UL;
 		platform_log("h3 parts: the parts' windows of the virtual file: %lu MB each from %lu MB", parts.window_size >> 20, parts.window_first >> 20);
 	}
-	write32(header + 8, parts_mode ? parts.window_first + parts.window_size * (unsigned long)parts.bsp_count : stream_offset(stream));
+	write32(header + 8, parts_mode ? parts.window_first + parts.window_size * (unsigned long)(parts.window_slots ? parts.window_slots :
+		parts.bsp_count) : stream_offset(stream));
 	write32(header + 0x10, CACHE_HEADER_SIZE);
 	write32(header + 0x14, tags.b.size);
 	strncpy((char *)header + 0x20, name, 31);

@@ -2935,7 +2935,7 @@ void unit_died(
 	unit->unit.speech.queued.priority = 0;
 	/* port: MCC's Famine skull halves what an AI's weapons drop with (mcc_skulls.c) */
 	mcc_skulls_unit_dropping_weapons(unit_index);
-	unit_drop_inventory_weapons(unit_index);
+	unit_drop_inventory_weapons(unit_index); HALO2({ void h2_dual_wield_unit_died(long); /* port: h2-build9, a dual wielder drops its left weapon too (h2_dual_wield.c) */ h2_dual_wield_unit_died(unit_index); })
 	fresh_unit = unit_get(unit_index);
 	if (fresh_unit->unit.equipment_object_index != NONE)
 	{
@@ -5355,7 +5355,7 @@ short unit_find_nearby_seat(
 				real seat_distance = distance3d(
 					&seat_position,
 					&unit->object.bounding_sphere_center);
-				real distance = MIN(entrance_distance, seat_distance); HALO2({ extern boolean h3_gameplay_seat_by_entrance(void) __attribute__((weak)); if (h3_gameplay_seat_by_entrance && h3_gameplay_seat_by_entrance()) distance = entrance_distance; /* (port, Halo 3 mode, vehicles round 2: a Halo 3 seat is near by its entry marker alone, as the disc's entry radius is the entry marker's - the seat's own place counted too, a player at the Warthog's back was nearer the driver's seat in the middle than the turret's entrance, and got the driver's) */ }) HALO2({ extern boolean h3_gameplay_seat_faced(long, struct unit_seat const *, real_point3d const *) __attribute__((weak)); if (h3_gameplay_seat_faced && !h3_gameplay_seat_faced(unit_index, seat, &unit_entrance_position)) distance = REAL_MAX; /* (port, gameplay round 3: a Halo 3 seat is offered only if its entrance is within its facing angle of the unit's facing, as the disc's) */ }) HALO2(if (h2_boarding_rules() && unit_seat_occupant(target_unit_index, seat_index) != NONE) { short h2_boarding_index = unit_seat_boarding_seat_nearest(unit_index, target_unit_index, seat_index); real_point3d h2_boarding_entrance, h2_boarding_seat_position; if (h2_boarding_index != NONE && unit_get_seat_entrance_point(unit_index, target_unit_index, h2_boarding_index, &h2_boarding_entrance, &h2_boarding_seat_position, NULL)) distance = MIN(distance, distance3d(&h2_boarding_entrance, &unit->object.bounding_sphere_center) * unit_seat_entry_radius_h2(seat) / unit_seat_entry_radius_h2(TAG_BLOCK_GET_ELEMENT(&target_unit_definition->unit.seats, h2_boarding_index, struct unit_seat))); /* (port, vehicles round 2: within the boarding seat's own entry radius - a Halo 3 Banshee's 2.5 -, measured against the seat's; the same on a Halo 2 level, whose boarding seats carry their target's) */ })
+				real distance = MIN(entrance_distance, seat_distance); HALO2({ extern boolean h3_gameplay_seat_by_entrance(void) __attribute__((weak)); if (h3_gameplay_seat_by_entrance && h3_gameplay_seat_by_entrance()) distance = entrance_distance; /* (port, Halo 3 mode, vehicles round 2: a Halo 3 seat is near by its entry marker alone, as the disc's entry radius is the entry marker's - the seat's own place counted too, a player at the Warthog's back was nearer the driver's seat in the middle than the turret's entrance, and got the driver's) */ }) HALO2({ extern boolean h3_gameplay_seat_faced(long, struct unit_seat const *, real_point3d const *) __attribute__((weak)); extern real h3_gameplay_seat_candidate(long, long, struct unit_seat const *) __attribute__((weak)); real h3_entry = h3_gameplay_seat_candidate ? h3_gameplay_seat_candidate(unit_index, target_unit_index, seat) : -1.f; if (h3_entry >= 0.f) distance = h3_entry; if (h3_gameplay_seat_faced && !h3_gameplay_seat_faced(unit_index, seat, &unit_entrance_position)) distance = REAL_MAX; /* (port, gameplay round 3: a Halo 3 seat is offered only if its entrance is within its facing angle of the unit's facing, as the disc's) */ }) HALO2(if (h2_boarding_rules() && unit_seat_occupant(target_unit_index, seat_index) != NONE) { short h2_boarding_index = unit_seat_boarding_seat_nearest(unit_index, target_unit_index, seat_index); real_point3d h2_boarding_entrance, h2_boarding_seat_position; if (h2_boarding_index != NONE && unit_get_seat_entrance_point(unit_index, target_unit_index, h2_boarding_index, &h2_boarding_entrance, &h2_boarding_seat_position, NULL)) distance = MIN(distance, distance3d(&h2_boarding_entrance, &unit->object.bounding_sphere_center) * unit_seat_entry_radius_h2(seat) / unit_seat_entry_radius_h2(TAG_BLOCK_GET_ELEMENT(&target_unit_definition->unit.seats, h2_boarding_index, struct unit_seat))); /* (port, vehicles round 2: within the boarding seat's own entry radius - a Halo 3 Banshee's 2.5 -, measured against the seat's; the same on a Halo 2 level, whose boarding seats carry their target's) */ })
 
 				if (distance < HALO2_ELSE(unit_seat_entry_radius_h2(seat), 1.f) &&
 					(!TEST_FLAG(seat->flags, _unit_seat_requires_driver_bit) ||
@@ -5405,7 +5405,7 @@ short unit_find_nearby_seat(
 						seat - at a Warthog's passenger door "Hold RB to ride in Warthog",
 						Xenia -, not the driver's from 1.5 times as far; HALO_H3_NEAREST_SEAT=0:
 						as before) */
-						HALO2({ extern boolean h3_gameplay_nearest_seat(void) __attribute__((weak)); if (h3_gameplay_nearest_seat && h3_gameplay_nearest_seat()) distance_scale = 1.f; })
+						HALO2({ extern boolean h3_gameplay_nearest_seat(void) __attribute__((weak)); extern real h3_gameplay_seat_scale(real, boolean, boolean, real, real, boolean) __attribute__((weak)); if (h3_gameplay_nearest_seat && h3_gameplay_nearest_seat()) distance_scale = 1.f; if (h3_gameplay_seat_scale) distance_scale = h3_gameplay_seat_scale(distance_scale, seat_is_driver, best_seat_index != NONE && best_seat_is_driver, distance, best_distance, best_seat_index != NONE && seat_state == best_state); /* (port, Halo 3 mode, campaign round 10: a Halo 3 driver's seat in reach wins over a passenger's nearer one - spec h3/devices.md DV-4) */ })
 
 						if (best_seat_index == NONE ||
 							HALO2_ELSE(!h2_damage_rules_fast() && seat_state > best_state, seat_state > best_state) ||
@@ -6137,7 +6137,7 @@ boolean unit_update(
 
 		if (!jetpack_cheat_active)
 		{
-			boolean throw_grenade = TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit); HALO2({ extern boolean h2_burst_holds_grenade(long, boolean); if (h2_burst_holds_grenade(unit_index, throw_grenade)) throw_grenade = FALSE; })
+			boolean throw_grenade = TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit); HALO2({ extern boolean h2_burst_holds_grenade(long, boolean); if (h2_burst_holds_grenade(unit_index, throw_grenade)) throw_grenade = FALSE; }) HALO2({ extern boolean h2_dual_wield_holds_grenade(long); /* port: h2-build9, spec h2/animation.md AN-D: no grenades while dual wielding, LT fires the left weapon (h2_dual_wield.c) */ if (h2_dual_wield_holds_grenade(unit_index)) throw_grenade = FALSE; })
 
 			switch (unit->unit.grenade_throw_state)
 			{
@@ -6229,7 +6229,7 @@ boolean unit_update(
 	}
 
 
-	match_assert_valid_real_vector3d_axes2("c:\\halo\\SOURCE\\units\\units.c", 1155, &unit->object.forward, &unit->object.up);
+	HALO2({ void h2_dual_wield_unit_update(long); /* port: h2-build9, Halo 2's left weapon's controls after the right one's (h2_dual_wield.c) */ h2_dual_wield_unit_update(unit_index); }) match_assert_valid_real_vector3d_axes2("c:\\halo\\SOURCE\\units\\units.c", 1155, &unit->object.forward, &unit->object.up);
 	match_assert_valid_real_normal3d("c:\\halo\\SOURCE\\units\\units.c", 1156, &unit->unit.aiming_vector);
 	match_assert_valid_real_normal3d("c:\\halo\\SOURCE\\units\\units.c", 1157, &unit->unit.looking_vector);
 
@@ -10529,7 +10529,7 @@ static char const *unit_get_current_weapon_label(
 	}
 	else
 	{
-		weapon_label = weapon_get_label(weapon_index);
+		weapon_label = weapon_get_label(weapon_index); HALO2({ char const *h2_dual_wield_label(long, char const *); /* port: h2-build9, a dual wielder's "dual <label>" type (h2_dual_wield.c) */ weapon_label = h2_dual_wield_label(unit_index, weapon_label); })
 	}
 
 	return weapon_label;
@@ -12118,7 +12118,7 @@ static void unit_drop_item(
 	}
 
 	return;
-}
+} HALO2(void unit_drop_item_h2(long unit_index, long item_index) { /* port: h2-build9, the left weapon dropped (h2_dual_wield.c) */ unit_drop_item(unit_index, item_index); }) HALO2(boolean unit_set_or_test_seat_and_weapon_label_h2(long unit_index, char const *seat_label, char const *weapon_label, boolean change_flag) { /* port: h2-build9 (h2_dual_wield.c) */ return unit_set_or_test_seat_and_weapon_label(unit_index, seat_label, weapon_label, change_flag); })
 
 // TODO: Fix
 static void unit_cause_continuous_melee_damage(

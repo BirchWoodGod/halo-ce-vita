@@ -2695,6 +2695,40 @@ H2_ALIGN static void class_fill(struct h2_graph *graph, struct ce_seat *seat, ch
 				break;
 			}
 		}
+		/* (h2-build9, spec answers.md R7-9 / ai-model.md R-DW1: a dual wielder's stance type stays its weapon's - a Ranger's
+		two plasma rifles are dual/pr - and each action missing from that type falls back to the class's any (animation.md
+		AN-S). A dual-wieldable weapon's label (data-weapons.md DW-13: pr, pp, ne, smg, hp) whose type this graph's dual
+		class lacks, or holds only a few overlays of, gets its type here: its own actions where the graph has them, the
+		class's any for the rest. HALO_H2_DUAL_WIELD=0: not made) */
+		if (type_any && !(getenv("HALO_H2_DUAL_WIELD") && !atoi(getenv("HALO_H2_DUAL_WIELD"))))
+		{
+			static char const *const pairing[] = { "pr", "pp", "ne", "smg", "hp" };
+			int p;
+
+			for (p = 0; p < (int)(sizeof(pairing) / sizeof(pairing[0])) && class->type_count < TYPES_LIMIT; p++)
+			{
+				char label[sizeof(class->types[0].label)];
+				struct ce_type *type;
+				boolean have = FALSE;
+				long u;
+				unsigned long own;
+
+				snprintf(label, sizeof(label), "dual %s", pairing[p]);
+				for (u = 0; u < class->type_count; u++)
+					have |= !strcmp(class->types[u].label, label);
+				if (have)
+					continue;
+				own = type_named(graph, class_address, pairing[p]);
+				type = &class->types[class->type_count++];
+				snprintf(type->label, sizeof(type->label), "%s", label);
+				for (u = 0; u < CE_TYPE_ANIMATIONS; u++)
+					type->animations[u] = NONE;
+				slots_fill(graph, type_any, own, type->animations, own ? CE_TYPE_ANIMATIONS : TYPE_OWN_FIRST, type_names,
+					(long)(sizeof(type_names) / sizeof(type_names[0])), idle_graph, idle_index);
+				slots_fill(graph, type_any, 0, type->animations, TYPE_OWN_FIRST, type_names,
+					(long)(sizeof(type_names) / sizeof(type_names[0])), idle_graph, idle_index);
+			}
+		}
 	}
 	graph->report.classes++;
 	if (getenv("HALO_H2_DEBUG"))

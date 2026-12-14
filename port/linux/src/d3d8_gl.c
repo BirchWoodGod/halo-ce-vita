@@ -3574,10 +3574,24 @@ void WINAPI D3DDevice_SetTextureState_BumpEnv(DWORD stage, D3DTEXTURESTAGESTATET
 		D3D__TextureState[stage][type] = value;
 }
 
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+/* (rfix4) Halo 3 mode's substitutes (port/linux/game/halo2/h3_tex4.inc): a stage's texture header drawn from a texture
+of the store instead (h3t4_stage_set), until another is set there (D3DDevice_SetTexture) */
+static struct
+{
+	D3DBaseTexture *texture;
+	GLuint name;
+} h3t4_stages[D3DTSS_MAXSTAGES];
+#endif
+
 void WINAPI D3DDevice_SetTexture(DWORD stage, D3DBaseTexture *texture)
 {
 	if (stage < D3DTSS_MAXSTAGES)
 		device.textures[stage] = texture;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	if (stage < D3DTSS_MAXSTAGES && h3t4_stages[stage].texture != texture)
+		h3t4_stages[stage].texture = NULL;
+#endif
 }
 
 /* Unload can happen before a later draw replaces every texture stage. */
@@ -4627,6 +4641,17 @@ static void bind_textures(struct nv2a_pixel_shader_key *key, float texture_scale
 				const D3DCOLOR *palette = device.palettes[stage] && device.palettes[stage]->Data ?
 					(const D3DCOLOR *)PLATFORM_PHYSICAL_TO_VIRTUAL(device.palettes[stage]->Data) : NULL;
 
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+				if (h3t4_stages[stage].texture == texture && h3t4_stages[stage].name)
+				{
+					memset(&description, 0, sizeof(description));
+					description.levels = 2;
+					description.width = description.height = 1;
+					gl_target = GL_TEXTURE_2D;
+					gl_texture = h3t4_stages[stage].name;
+				}
+				else
+#endif
 				gl_texture = xgpu_texture_get((const DWORD *)texture, palette, &gl_target, &description);
 				/* port: a Halo PC map's linear bitmap is sampled as Halo PC samples every
 				texture, its coordinates 0 to 1 (the game's draws of its bitmaps give
@@ -5288,6 +5313,16 @@ static struct program_entry *prepare_draw(BOOL immediate)
 	key.texture_modes = D3D__RenderState[D3DRS_PSTEXTUREMODES];
 	key.mcc_bump_attenuation = mcc_environment_shader_active();
 	key.hdr = hdr_draw_tag();
+#ifdef HALO_HALO2
+	/* (rfix6) a Halo 3 level's model draw with its light at a quarter: its colour times 4 (nv2a_psh.c; h3_object_light.c)
+	- opaque, or blended over by its alpha; an additive draw is left as it is */
+	extern int halo_h3_model_scale_draw;
+	if (halo_h3_model_scale_draw && key.hdr == _xgpu_hdr_tag_none && (!D3D__RenderState[D3DRS_ALPHABLENDENABLE] ||
+		(D3D__RenderState[D3DRS_SRCBLEND] == D3DBLEND_SRCALPHA && D3D__RenderState[D3DRS_DESTBLEND] == D3DBLEND_INVSRCALPHA)))
+	{
+		key.hdr = NUMBER_OF_XGPU_HDR_TAGS;
+	}
+#endif
 	/* the textures before the targets: a render target the draw samples
 	has its multisampled pixels resolved by a blit (render_target_resolve),
 	which binds framebuffers of its own, and the back buffer can be both
@@ -8974,17 +9009,20 @@ here once from its first level: a cube this engine holds one level of) or,
 stage -1, a copy of the scene's depth as it stands (clamped, unfiltered: 0
 near to 1 far). Slot -1: none again. Bound while a custom fragment program
 is set (halo2_custom_uniforms); only Halo 3 mode's water asks for them */
-#define HALO2_CUSTOM_EXTRA_TEXTURES 6
+/* (rfix4: 16 - Halo 3 mode's terrain draws a blend map and up to four layers' maps at once, h3_tex4.inc) */
+#define HALO2_CUSTOM_EXTRA_TEXTURES 16
 static struct
 {
 	GLenum target;
 	GLuint texture;
 	int wrap;
+	GLuint sampler;      /* (rfix5: a sampler of h3t4_sampler_get's in wrap's place; 0 none) */
 } halo2_custom_extra[HALO2_CUSTOM_EXTRA_TEXTURES];
 static struct
 {
-	GLuint texture, samplers[3];
+	GLuint texture, samplers[8];
 	GLsizei width, height;
+	DWORD anisotropy;
 } halo2_custom_extra_state;
 
 static void halo2_custom_extra_set(int slot, int stage, int wrap)
@@ -8995,13 +9033,14 @@ static void halo2_custom_extra_set(int slot, int stage, int wrap)
 		return;
 	}
 	halo2_custom_extra[slot].texture = 0;
+	halo2_custom_extra[slot].sampler = 0;
 	if (!device.gl_ready)
 		return;
 	if (!halo2_custom_extra_state.samplers[0])
 	{
 		int i;
 
-		glGenSamplers(3, halo2_custom_extra_state.samplers);
+		glGenSamplers(8, halo2_custom_extra_state.samplers);
 		for (i = 0; i < 3; i++)
 		{
 			GLenum address = i == 0 ? GL_REPEAT : GL_CLAMP_TO_EDGE;
@@ -9012,6 +9051,19 @@ static void halo2_custom_extra_set(int slot, int stage, int wrap)
 			glSamplerParameteri(halo2_custom_extra_state.samplers[i], GL_TEXTURE_MAG_FILTER, i == 2 ? GL_NEAREST : GL_LINEAR);
 			glSamplerParameteri(halo2_custom_extra_state.samplers[i], GL_TEXTURE_MIN_FILTER,
 				i == 2 ? GL_NEAREST : i == 0 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+		}
+		/* (rfix4, Halo 3's material textures - h3_tex4.inc: 3 trilinear repeating, 4 point (mips too) repeating,
+		5 trilinear clamped, 6 trilinear mirrored along u, repeating along v; anisotropy set as they are used) */
+		for (i = 3; i < 8; i++)
+		{
+			GLenum u = i == 5 ? GL_CLAMP_TO_EDGE : i == 6 ? GL_MIRRORED_REPEAT : GL_REPEAT;
+			GLenum v = i == 5 ? GL_CLAMP_TO_EDGE : GL_REPEAT;
+
+			glSamplerParameteri(halo2_custom_extra_state.samplers[i], GL_TEXTURE_WRAP_S, u);
+			glSamplerParameteri(halo2_custom_extra_state.samplers[i], GL_TEXTURE_WRAP_T, v);
+			glSamplerParameteri(halo2_custom_extra_state.samplers[i], GL_TEXTURE_MAG_FILTER, i == 4 ? GL_NEAREST : GL_LINEAR);
+			glSamplerParameteri(halo2_custom_extra_state.samplers[i], GL_TEXTURE_MIN_FILTER,
+				i == 4 ? GL_NEAREST_MIPMAP_NEAREST : i == 7 ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR);
 		}
 	}
 	if (stage < 0)
@@ -9086,6 +9138,248 @@ static void halo2_custom_extra_set(int slot, int stage, int wrap)
 	}
 }
 
+#include "../game/halo2/h3_tex4_gl.h"
+/* (rfix4) Halo 3 mode's material textures as the disc stores them (port/linux/game/halo2/h3_tex4.inc,
+h3_tex4_gl.h): texture id of the level's store (its generation: a new level's ids are new textures), made from the
+caller's levels in their GL format (the disc's BC blocks, or 8-bit texels), bound at a custom program's extra slot or
+in a stage's texture's place */
+#define H3T4_GL_TEXTURES 8192
+static struct
+{
+	GLuint names[H3T4_GL_TEXTURES];
+	unsigned long generation[H3T4_GL_TEXTURES];
+	unsigned long bytes_of[H3T4_GL_TEXTURES];
+	unsigned long long bytes;
+	long count;
+} h3t4_gl;
+
+#ifndef GL_COMPRESSED_RGB_S3TC_DXT1_EXT
+#define GL_COMPRESSED_RGB_S3TC_DXT1_EXT 0x83f0
+#endif
+#define H3T4_GL_SRGB_DXT1 0x8c4c
+#define H3T4_GL_SRGB_ALPHA_DXT1 0x8c4d
+#define H3T4_GL_SRGB_ALPHA_DXT3 0x8c4e
+#define H3T4_GL_SRGB_ALPHA_DXT5 0x8c4f
+#define H3T4_GL_RED_RGTC1 0x8dbb
+#define H3T4_GL_RG_RGTC2 0x8dbd
+#define H3T4_GL_SRGB8_ALPHA8 0x8c43
+#define H3T4_GL_SWIZZLE_RGBA 0x8e46
+
+static void h3t4_gl_forget(int id)
+{
+	if (h3t4_gl.names[id])
+	{
+		int stage;
+
+		glDeleteTextures(1, &h3t4_gl.names[id]);
+		for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+			if (h3t4_stages[stage].name == h3t4_gl.names[id])
+				h3t4_stages[stage].texture = NULL, h3t4_stages[stage].name = 0;
+		h3t4_gl.names[id] = 0;
+		h3t4_gl.bytes -= h3t4_gl.bytes_of[id];
+		h3t4_gl.bytes_of[id] = 0;
+		h3t4_gl.count--;
+		xgpu_gl_state_invalidate();
+	}
+}
+
+static int h3t4_texture_make(int id, unsigned long generation, struct h3t4_gl_upload const *upload)
+{
+	GLuint name;
+	GLenum internal = 0, error;
+	int base, srgb, level;
+	unsigned long bytes = 0;
+
+	if (id < 0 || id >= H3T4_GL_TEXTURES || !device.gl_ready || !upload || upload->level_count < 1)
+		return 0;
+	h3t4_gl_forget(id);
+	base = upload->format % _h3t4_gl_srgb_offset;
+	srgb = upload->format >= _h3t4_gl_srgb_offset;
+	switch (base)
+	{
+		case _h3t4_gl_rgba8: internal = srgb ? H3T4_GL_SRGB8_ALPHA8 : GL_RGBA8; break;
+		case _h3t4_gl_rg8: internal = GL_RG8; break;
+		case _h3t4_gl_bc1: internal = srgb ? H3T4_GL_SRGB_DXT1 : GL_COMPRESSED_RGB_S3TC_DXT1_EXT; break;
+		case _h3t4_gl_bc1a: internal = srgb ? H3T4_GL_SRGB_ALPHA_DXT1 : GL_COMPRESSED_RGBA_S3TC_DXT1_EXT; break;
+		case _h3t4_gl_bc2: internal = srgb ? H3T4_GL_SRGB_ALPHA_DXT3 : GL_COMPRESSED_RGBA_S3TC_DXT3_EXT; break;
+		case _h3t4_gl_bc3: internal = srgb ? H3T4_GL_SRGB_ALPHA_DXT5 : GL_COMPRESSED_RGBA_S3TC_DXT5_EXT; break;
+		case _h3t4_gl_bc4: internal = H3T4_GL_RED_RGTC1; break;
+		case _h3t4_gl_bc5: internal = H3T4_GL_RG_RGTC2; break;
+		default: return 0;
+	}
+	while (glGetError() != GL_NO_ERROR)
+		;
+	glGenTextures(1, &name);
+	glBindTexture(GL_TEXTURE_2D, name);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, upload->level_count - 1);
+	for (level = 0; level < upload->level_count; level++)
+	{
+		struct h3t4_gl_level const *l = &upload->levels[level];
+
+		if (base == _h3t4_gl_rgba8)
+			glTexImage2D(GL_TEXTURE_2D, level, internal, l->width, l->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, l->data);
+		else if (base == _h3t4_gl_rg8)
+			glTexImage2D(GL_TEXTURE_2D, level, internal, l->width, l->height, 0, GL_RG, GL_UNSIGNED_BYTE, l->data);
+		else
+			glCompressedTexImage2D(GL_TEXTURE_2D, level, internal, l->width, l->height, 0, (GLsizei)l->size, l->data);
+		bytes += l->size;
+	}
+	if (upload->swizzle)
+	{
+		static GLint const swizzles[4][4] =
+		{
+			{ GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA },
+			{ GL_RED, GL_RED, GL_RED, GL_GREEN },
+			{ GL_RED, GL_RED, GL_RED, GL_ONE },
+			{ GL_ZERO, GL_ZERO, GL_ZERO, GL_RED },
+		};
+
+		glTexParameteriv(GL_TEXTURE_2D, H3T4_GL_SWIZZLE_RGBA, swizzles[upload->swizzle & 3]);
+	}
+	error = glGetError();
+	xgpu_gl_state_invalidate();
+	if (error != GL_NO_ERROR)
+	{
+		static int told;
+
+		glDeleteTextures(1, &name);
+		if (told++ < 16)
+			platform_log("h3 tex4: GL refused a texture (%dx%d format %d, %d levels): error 0x%x", upload->levels[0].width,
+				upload->levels[0].height, upload->format, upload->level_count, (unsigned)error);
+		return 0;
+	}
+	h3t4_gl.names[id] = name;
+	h3t4_gl.generation[id] = generation;
+	h3t4_gl.bytes_of[id] = bytes;
+	h3t4_gl.bytes += bytes;
+	h3t4_gl.count++;
+	return 1;
+}
+
+/* (rfix5, render-textures.md RT-7a) a material texture entry's sampler: code = filter x 9 + address u x 3 + address v
+(filter 0 trilinear, 1 point - mips too -, 2 bilinear - no mip blending; address 0 wrap, 1 clamp, 2 mirror), made once;
+trilinear and bilinear take the player's anisotropy (a higher PC anisotropy is RT-7's allowed option) */
+static GLuint h3t4_sampler_get(int code)
+{
+	static GLuint samplers[27];
+	static DWORD anisotropy_of[27];
+	DWORD anisotropy = forced_anisotropy();
+	int filter, u, v;
+	static GLenum const address[3] = { GL_REPEAT, GL_CLAMP_TO_EDGE, GL_MIRRORED_REPEAT };
+
+	if (code < 0 || code >= 27)
+		code = 0;
+	filter = code / 9;
+	u = code / 3 % 3;
+	v = code % 3;
+	if (!samplers[code])
+	{
+		glGenSamplers(1, &samplers[code]);
+		glSamplerParameteri(samplers[code], GL_TEXTURE_WRAP_S, address[u]);
+		glSamplerParameteri(samplers[code], GL_TEXTURE_WRAP_T, address[v]);
+		glSamplerParameteri(samplers[code], GL_TEXTURE_MAG_FILTER, filter == 1 ? GL_NEAREST : GL_LINEAR);
+		glSamplerParameteri(samplers[code], GL_TEXTURE_MIN_FILTER,
+			filter == 1 ? GL_NEAREST_MIPMAP_NEAREST : filter == 2 ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR);
+		anisotropy_of[code] = (DWORD)-1;
+	}
+	if (filter != 1 && anisotropy_of[code] != anisotropy)
+	{
+		glSamplerParameterf(samplers[code], GL_TEXTURE_MAX_ANISOTROPY, anisotropy ? (float)anisotropy : 1.0f);
+		anisotropy_of[code] = anisotropy;
+	}
+	return samplers[code];
+}
+
+static int h3t4_texture_bind(int slot, int id, unsigned long generation, int sampler)
+{
+	if (slot < 0 || slot >= HALO2_CUSTOM_EXTRA_TEXTURES || id < 0 || id >= H3T4_GL_TEXTURES || !device.gl_ready)
+		return 0;
+	halo2_custom_extra_set(slot, D3DTSS_MAXSTAGES, 1);   /* (the samplers made; the slot cleared) */
+	if (!h3t4_gl.names[id] || h3t4_gl.generation[id] != generation)
+		return 0;
+	{
+		DWORD anisotropy = forced_anisotropy();
+
+		if (anisotropy != halo2_custom_extra_state.anisotropy)
+		{
+			int i;
+
+			for (i = 3; i < 8; i++)
+				if (i != 4)
+					glSamplerParameterf(halo2_custom_extra_state.samplers[i], GL_TEXTURE_MAX_ANISOTROPY, anisotropy ? (float)anisotropy : 1.0f);
+			halo2_custom_extra_state.anisotropy = anisotropy;
+		}
+	}
+	halo2_custom_extra[slot].target = GL_TEXTURE_2D;
+	halo2_custom_extra[slot].texture = h3t4_gl.names[id];
+	halo2_custom_extra[slot].wrap = 3;
+	halo2_custom_extra[slot].sampler = h3t4_sampler_get(sampler);
+	return 1;
+}
+
+static void h3t4_stage_set(int stage, void const *texture, int id, unsigned long generation)
+{
+	if (stage < 0 || stage >= D3DTSS_MAXSTAGES)
+		return;
+	h3t4_stages[stage].texture = NULL;
+	h3t4_stages[stage].name = 0;
+	if (!texture || id < 0 || id >= H3T4_GL_TEXTURES || !h3t4_gl.names[id] || h3t4_gl.generation[id] != generation)
+		return;
+	h3t4_stages[stage].texture = (D3DBaseTexture *)texture;
+	h3t4_stages[stage].name = h3t4_gl.names[id];
+}
+
+/* (M4) every texture not of keep_generation let go (keep 0: all) */
+static void h3t4_release(unsigned long keep_generation)
+{
+	int id;
+
+	if (!device.gl_ready)
+		return;
+	for (id = 0; id < H3T4_GL_TEXTURES; id++)
+		if (h3t4_gl.names[id] && (!keep_generation || h3t4_gl.generation[id] != keep_generation))
+			h3t4_gl_forget(id);
+}
+
+static void h3t4_release_id(int id)
+{
+	if (id >= 0 && id < H3T4_GL_TEXTURES && device.gl_ready)
+		h3t4_gl_forget(id);
+}
+
+/* (rfix6) set by h3_object_light.c's h3_model_scale_draw: the draws now are a Halo 3 level's model's, lit at a quarter */
+int halo_h3_model_scale_draw;
+
+/* (rfix5, review M7) the video memory the driver reports free, MB: GL_NVX_gpu_memory_info's current available, else
+GL_ATI_meminfo's texture free memory; -1 neither */
+static long h3t4_vram_mb(void)
+{
+	GLint v[4] = { 0, 0, 0, 0 };
+
+	if (!device.gl_ready)
+		return -1;
+	while (glGetError() != GL_NO_ERROR)
+		;
+	glGetIntegerv(0x9049, v);   /* (GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX, KB) */
+	if (glGetError() == GL_NO_ERROR && v[0] > 0)
+		return v[0] / 1024;
+	v[0] = 0;
+	glGetIntegerv(0x87fc, v);   /* (TEXTURE_FREE_MEMORY_ATI: KB free, largest block, ...) */
+	if (glGetError() == GL_NO_ERROR && v[0] > 0)
+		return v[0] / 1024;
+	return -1;
+}
+
+/* (rfix4, tests) the store's textures made and their bytes (h3_tex4.inc logs them) */
+static void h3t4_texture_stats(long *count, unsigned long long *bytes)
+{
+	*count = h3t4_gl.count;
+	*bytes = h3t4_gl.bytes;
+}
+
 /* (the bound program's tex4..tex9 to their units, each texture there) */
 static void halo2_custom_extra_bind(struct program_entry *entry)
 {
@@ -9105,7 +9399,8 @@ static void halo2_custom_extra_bind(struct program_entry *entry)
 		glUniform1i(location, D3DTSS_MAXSTAGES + i);
 		glActiveTexture(GL_TEXTURE0 + D3DTSS_MAXSTAGES + (GLenum)i);
 		glBindTexture(halo2_custom_extra[i].target, halo2_custom_extra[i].texture);
-		glBindSampler(D3DTSS_MAXSTAGES + (GLuint)i, halo2_custom_extra_state.samplers[halo2_custom_extra[i].wrap]);
+		glBindSampler(D3DTSS_MAXSTAGES + (GLuint)i, halo2_custom_extra[i].sampler ? halo2_custom_extra[i].sampler :
+			halo2_custom_extra_state.samplers[halo2_custom_extra[i].wrap]);
 		gl_state.active_texture = GL_TEXTURE0 + D3DTSS_MAXSTAGES + (GLenum)i;
 	}
 }
@@ -9358,6 +9653,13 @@ __attribute__((constructor)) static void halo2_custom_fragment_install(void)
 	halo_custom_fragment_image = halo2_custom_extra_image;
 	halo_custom_billboards = halo2_custom_billboards;
 	h2_materials_custom_program = halo2_custom_pair_set;
+	halo_h3t4_texture_make = h3t4_texture_make;
+	halo_h3t4_texture_bind = h3t4_texture_bind;
+	halo_h3t4_texture_stats = h3t4_texture_stats;
+	halo_h3t4_stage_set = h3t4_stage_set;
+	halo_h3t4_release = h3t4_release;
+	halo_h3t4_release_id = h3t4_release_id;
+	halo_h3t4_vram_mb = h3t4_vram_mb;
 }
 
 struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *program, BOOL immediate)
@@ -10172,6 +10474,8 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform int debug;\n"
 		"uniform vec4 screen_effect, screen_filter, screen_floor;\n"   /* (a screen effect: on, desaturation, the screen's power or 0, -; filter; floor) */
 		"uniform float bloom_alpha;\n"
+		"uniform vec4 ramp[9];\n"           /* (rfix5, RL-9: the game's gamma ramp at v = 0, 32 .. 992, and 1 at 1024) */
+		"float ramp_at(int i) { return ramp[i >> 2][i & 3]; }\n"
 		"out vec4 color;\n"
 		"void main()\n"
 		"{\n"
@@ -10184,7 +10488,9 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		intensity. h3_frame.c says where this is read from) */
 		"	float frame_share = 1.0;\n"
 		"	if (bloom_alpha > 0.0) { vec4 s = texture(small, texcoord); bloom = s.rgb; frame_share = s.a / tone.x; }\n"
-		"	if (debug == 2) c = bloom; else if (debug == 0 || debug == 3) c = c * frame_share + bloom;\n"
+		/* (rfix5, review L4: with the 360's transfer each surface's light is clipped at white before the bloom is added,
+		RL-4's visible frame) */
+		"	if (debug == 2) c = bloom; else if (debug == 0 || debug == 3) c = (display.x < -2.5 ? min(c, tone.xxx) : c) * frame_share + bloom;\n"
 		"	if (debug == 0 || debug == 2 || debug == 3)\n"
 		"	{\n"
 		/* (a screen effect, in the order of the 360's own final_composite pixel shader - its
@@ -10213,7 +10519,20 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		encoded; h3_frame.c says where the power is from) */
 		"		if (screen_effect.x > 0.0 && screen_effect.z > 0.0) c = pow(c, vec3(screen_effect.z));\n"
 		/* (display.x < -1.5: BT.709's encode, round 21 - h3_frame.c) */
-		"		if (display.x < -1.5) c = mix(4.5 * c, 1.099 * pow(c, vec3(0.45)) - 0.099, step(vec3(0.018), c));\n"
+		/* (rfix5, display.x < -2.5: the 360's output transfer, render-lighting.md RL-9 - the toned value times 32 in its
+		10-bit float target (3-bit exponent biased 3, 7-bit mantissa, under 0.25 without the hidden bit), those 10 bits read
+		as 0..1023, then the game's gamma ramp (the spec's 32-step table, linear between) - no sRGB encode) */
+		"		if (display.x < -2.5)\n"
+		"		{\n"
+		"			vec3 y = clamp(c, 0.0, 1.0) * 32.0;\n"
+		"			vec3 e = min(floor(log2(max(y, vec3(0.25)))), vec3(4.0));\n"
+		"			vec3 v = mix(128.0 * (e + 3.0) + min((y / exp2(e) - 1.0) * 128.0, vec3(127.0)), y * 512.0, step(y, vec3(0.25)));\n"
+		"			vec3 t = min(v, vec3(1023.0)) / 32.0;\n"
+		"			ivec3 i = ivec3(min(floor(t), vec3(31.0)));\n"
+		"			vec3 f = t - vec3(i);\n"
+		"			c = vec3(mix(ramp_at(i.x), ramp_at(i.x + 1), f.x), mix(ramp_at(i.y), ramp_at(i.y + 1), f.y), mix(ramp_at(i.z), ramp_at(i.z + 1), f.z));\n"
+		"		}\n"
+		"		else if (display.x < -1.5) c = mix(4.5 * c, 1.099 * pow(c, vec3(0.45)) - 0.099, step(vec3(0.018), c));\n"
 		"		else if (display.x < 0.0) c = min(min(c * 4.01176, c * 2.00588 + 0.12451), min(c * 1.00294 + 0.24951, c * 0.501471 + 0.500245));\n"
 		"		else if (display.x > 0.0) c = pow(c, vec3(display.x));\n"
 		"		else c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));\n"
@@ -10594,6 +10913,13 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	}
 	glUniform4fv(glGetUniformLocation(program, "tone"), 1, parameters->tone);
 	glUniform2f(glGetUniformLocation(program, "display"), parameters->display_power, parameters->bloom_intensity);
+	{
+		static float const ramp[36] = { 0.0000f, 0.0137f, 0.0205f, 0.0274f, 0.0342f, 0.0401f, 0.0459f, 0.0528f, 0.0587f, 0.0714f, 0.0841f,
+			0.0958f, 0.1075f, 0.1281f, 0.1466f, 0.1632f, 0.1799f, 0.2102f, 0.2366f, 0.2620f, 0.2854f, 0.3294f, 0.3685f, 0.4057f, 0.4399f,
+			0.5044f, 0.5630f, 0.6178f, 0.6676f, 0.7615f, 0.8465f, 0.9267f, 1.0f, 1.0f, 1.0f, 1.0f };
+
+		glUniform4fv(glGetUniformLocation(program, "ramp"), 9, ramp);
+	}
 	glUniform4fv(glGetUniformLocation(program, "screen_effect"), 1, parameters->screen_effect);
 	glUniform4fv(glGetUniformLocation(program, "screen_filter"), 1, parameters->screen_filter);
 	glUniform4fv(glGetUniformLocation(program, "screen_floor"), 1, parameters->screen_floor);

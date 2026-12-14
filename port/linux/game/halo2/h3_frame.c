@@ -104,7 +104,9 @@ range's top - measured against Xenia's frames of the menu: h3_frame_render */
 static struct
 {
 	boolean read;
-	boolean on, atmosphere, bloom, tone, automatic, instant, log, at_least;
+	boolean on, atmosphere, bloom, tone, automatic, instant, log, at_least, round5, snapped;
+	float snap_values[5];
+	int snap_count;
 	boolean stops_set;
 	float stops_fixed;
 	float display_power, exposure_follow, meter_center, bloom_scale, sky_white;
@@ -198,7 +200,11 @@ static void frame_settings_read(void)
 	frame_state.tone = setting_on("HALO_H3_FRAME_TONE", TRUE);
 	frame_state.automatic = setting_on("HALO_H3_FRAME_AUTO", TRUE);
 	frame_state.instant = setting_on("HALO_H3_EXPOSURE_INSTANT", FALSE);
-	frame_state.at_least = setting_on("HALO_H3_EXPOSURE_AT_LEAST", TRUE);
+	/* (rfix5, render-lighting.md RL-8..RL-13: HALO_H3_LIGHT_ROUND5=0 rfix4's frame) */
+	frame_state.round5 = setting_on("HALO_H3_LIGHT_ROUND5", TRUE);
+	/* (RL-8: the exposure is live - the meter's, within the map's range, every view; rfix2's settling at the range's
+	least was fitted to golden frames whose meter result never reached the CPU. On with round 5 off) */
+	frame_state.at_least = setting_on("HALO_H3_EXPOSURE_AT_LEAST", !frame_state.round5);
 	frame_state.log = setting_on("HALO_H3_FRAME_LOG", FALSE);
 	frame_state.stops_set = getenv("HALO_H3_EXPOSURE_STOPS") != NULL;
 	frame_state.stops_fixed = setting_float("HALO_H3_EXPOSURE_STOPS", 0.0f);
@@ -241,6 +247,14 @@ int h3_frame_enabled(void)
 #else
 	return frame_state.on;
 #endif
+}
+
+/* (rfix5, review M4) whether this frame goes through the frame pass - on, one window (no split screen): the doubled
+texture pass (halo2_mode_environment_overbright) is for a frame the pass takes back to light, as h3_frame_render
+draws it */
+int h3_frame_pass_drawing(void)
+{
+	return h3_frame_enabled() && main_get_window_count() <= 1;
 }
 
 int h3_frame_atmosphere_enabled(void)
@@ -497,6 +511,8 @@ void h3_frame_render(void)
 		frame_state.stops = frame_state.at_least ? least : bake_stops < least ? least : bake_stops > most ? most : bake_stops;
 		frame_state.last_time = frame_seconds();
 		frame_state.history_count = frame_state.history_next = 0;
+		frame_state.snapped = FALSE;
+		frame_state.snap_count = 0;
 		frame_state.atmosphere_setting = -1;
 		frame_state.atmosphere_valid = FALSE;
 		platform_log("h3 frame: on: the light made at %.2f stops, exposure %.2f..%.2f toward %.2f, sky light %.3f (ceiling %.2f stops), atmosphere %s%s, bloom %s, tone curve %s, exposure %s",
@@ -782,6 +798,11 @@ void h3_frame_render(void)
 	if (h3_menu_scene() && parameters.screen_effect[0] > 0.0f && parameters.screen_effect[2] <= 0.0f && frame_state.display_power == 0.0f &&
 		setting_on("HALO_H3_MENU_BT709", h3_frame_menu_from_data()))
 		parameters.display_power = -2.0f;
+	/* (rfix5, RL-9: a level's frame leaves as the 360's does - tone curve, x 32 into the 10-bit float target read as
+	0..1023, the game's gamma ramp; no sRGB encode. The menu keeps its own. HALO_H3_OUTPUT_360=0: sRGB as rfix4) */
+	if (frame_state.round5 && !h3_menu_scene() && frame_state.display_power == 0.0f && parameters.display_power == 0.0f &&
+		setting_on("HALO_H3_OUTPUT_360", TRUE))
+		parameters.display_power = -3.0f;
 	parameters.meter_center = frame_state.meter_center;
 	parameters.debug = frame_state.debug;
 	memcpy(parameters.visr, visr_on, sizeof(parameters.visr));
@@ -875,6 +896,28 @@ void h3_frame_render(void)
 			wanted = least;
 		if (frame_state.automatic && !fixed_by_tag && !frame_state.stops_set && measured[1] > -15.0f)
 		{
+			/* (rfix5, RL-8: a level's first lit frames set the exposure at once - the median of the first five lit
+			frames' wanted stops (one frame may be sky alone or a part still loading) - the live exposure from the start,
+			not climbing from the bake's for seconds. INFERRED: the 360's first frames were not captured.
+			HALO_H3_EXPOSURE_FIRST_SNAP=0: from the bake's, as rfix4) */
+			if (frame_state.round5 && !frame_state.snapped && frame_scene_lit && setting_on("HALO_H3_EXPOSURE_FIRST_SNAP", TRUE))
+			{
+				frame_state.snap_values[frame_state.snap_count++] = wanted;
+				if (frame_state.snap_count >= 5)
+				{
+					float v[5], t;
+					int a, b;
+
+					memcpy(v, frame_state.snap_values, sizeof(v));
+					for (a = 0; a < 5; a++)
+						for (b = a + 1; b < 5; b++)
+							if (v[b] < v[a])
+								t = v[a], v[a] = v[b], v[b] = t;
+					frame_state.snapped = TRUE;
+					frame_state.stops = v[2];
+					frame_state.history_count = frame_state.history_next = 0;
+				}
+			}
 			if (frame_state.instant)
 				frame_state.stops = wanted;
 			else

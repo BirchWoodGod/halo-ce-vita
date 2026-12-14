@@ -2221,7 +2221,7 @@ static void ragdoll_world_machines(
 					continue;
 				memset(&mesh, 0, sizeof(mesh));
 				for (bsp_index = 0; bsp_index < node->bsps.count; bsp_index++)
-					ragdoll_mesh_add_bsp(&mesh, TAG_BLOCK_GET_ELEMENT(&node->bsps, bsp_index, struct collision_bsp), NULL, -2);
+					ragdoll_mesh_add_bsp(&mesh, TAG_BLOCK_GET_ELEMENT(&node->bsps, bsp_index, struct collision_bsp), NULL, -2); HALO2(/* (Halo 2/3 builds: a machine node with no triangles - a Halo 3 one on Sandtrap - is left out; its empty mesh's free(NULL) halted the game) */ if (!mesh.vertices || !mesh.triangles || mesh.triangle_count <= 0) { if (mesh.vertices) free(mesh.vertices); if (mesh.triangles) free(mesh.triangles); continue; })
 				slot = ragdoll_world.machine_part_count++;
 				ragdoll_world.machine_parts[slot].object_index = iterator.index;
 				ragdoll_world.machine_parts[slot].node = node_index;
@@ -3315,7 +3315,7 @@ static void ragdoll_watch(
 	}
 	else if (pending->have_previous)
 	{
-		short key = animation->private_key_frame_index;
+		short key = animation->private_key_frame_index; HALO2(short h3_due = __extension__ ({ short h3_objphys_ragdoll_due(long, char const *); /* (a Halo 3 Spartan's bullet death: its ragdoll due that many updates after the death by the side hit - spec h3/animation.md AN-12/AN-46, h3_objphys.c; NONE: the rules below) */ h3_objphys_ragdoll_due(pending->object_index, animation->name); }); if (h3_due != NONE) { if (ragdoll_ticks - pending->tick >= (unsigned long)h3_due) handoff = _ragdoll_handoff_time; else if (ragdoll_meets_level(pending, object, live, node_count)) handoff = _ragdoll_handoff_impact; /* (audit L-6: a fall into a wall still hands over at once) */ } else)
 
 		if (frame >= animation->frame_count - 1)
 			handoff = _ragdoll_handoff_animation_over;
