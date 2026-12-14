@@ -80,6 +80,9 @@ int h3_obj8_drew(void)
 static void const *h3o8_colours;
 static boolean h3o8_colours_set;
 /* (rfix9, M6) a sandbox object's per-view area/environment term's most (linear luminance): HALO_H3_OBJ8_ENV_BOUND */
+#ifndef H3O8_VIEW_SHARE_PROPS_DEFAULT
+#define H3O8_VIEW_SHARE_PROPS_DEFAULT 0
+#endif
 #ifndef H3O8_ENV_BOUND_DEFAULT
 #define H3O8_ENV_BOUND_DEFAULT 0.08f
 #endif
@@ -235,10 +238,51 @@ H3_ALIGN static void h3o8_change_read(struct build *build, struct h3t4_record *r
 	r->texture[6] = (short)h3t4_slot(build, postprocess, template_tag, "change_color_map", FALSE, transform, &sampler);
 	memcpy(r->transform[6], transform, sizeof(transform));
 	r->sampler[6] = sampler;
-	for (i = 0; i < 4; i++)
-		if (shader_constant(build, postprocess, template_tag, colour_names[i], value))
-			for (k = 0; k < 3; k++)
-				r->change_default[i][k] = value[k] >= 0.0f && value[k] <= 4.0f ? value[k] : 1.0f;
+	{
+		/* (rfix9: a material that names no change colours of its own - The Ark's Covenant storage cases' cov_storage_shell /
+		_metal, white - takes those of the object whose model asked it (h3o8_asking_object): its change colours block (obje
+		0xD4, 0x18 each), the first initial permutation's colour (0x20 each: a weight, then the colour at 4) - so a level
+		object drawn as one keeps the colour it is placed in. Before: white, the crate grey and the folded environment's
+		desert orange over it. INFERRED as Q-R8-1 (which permutation, and whether the lower or upper bound) */
+		float own[4][3];
+		int own_count = 0;
+		long colour_count = 0;
+		unsigned long colours_at = 0;
+		struct h3_cache_tag ot;
+
+		if (h3o8_asking_object != NONE && h3_cache_tag_get(build->cache, h3o8_asking_object, &ot) &&
+			h3_cache_block(build->cache, ot.address + 0xD4, 0x18, &colour_count, &colours_at))
+		{
+			for (i = 0; i < 4 && i < colour_count; i++)
+			{
+				long permutation_count = 0;
+				unsigned long permutations_at = 0;
+
+				if (!h3_cache_block(build->cache, colours_at + 0x18 * (unsigned long)i, 0x20, &permutation_count, &permutations_at) ||
+					permutation_count < 1)
+					break;
+				for (k = 0; k < 3; k++)
+				{
+					float c = h3_cache_readf(build->cache, permutations_at + 4 + 4 * (unsigned long)k);
+
+					own[i][k] = c >= 0.0f && c <= 4.0f ? c : 1.0f;
+				}
+				own_count = i + 1;
+			}
+		}
+		for (i = 0; i < 4; i++)
+		{
+			if (shader_constant(build, postprocess, template_tag, colour_names[i], value))
+				for (k = 0; k < 3; k++)
+					r->change_default[i][k] = value[k] >= 0.0f && value[k] <= 4.0f ? value[k] : 1.0f;
+			else if (i < own_count && h3_obj8_on("HALO_H3_OBJ8_PROP_COLOURS"))
+				for (k = 0; k < 3; k++)
+					r->change_default[i][k] = own[i][k];
+		}
+		if (own_count && getenv("HALO_H3_OBJ8_LOG"))
+			platform_log("h3 obj8: %s: its object %s's own change colours (%d)", r->name,
+				h3_cache_tag_name(build->cache, h3o8_asking_object), own_count);
+	}
 	if (getenv("HALO_H3_OBJ8_LOG"))
 		platform_log("h3 obj8: %s: change colour map %d, own colours %.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f", r->name,
 			(int)r->texture[6], r->change_default[0][0], r->change_default[0][1], r->change_default[0][2], r->change_default[1][0],
@@ -797,7 +841,15 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 	/* (rfix8: the change colours - the object's own as this engine's model draw has them (A..D), or, a character's - its
 	actor gives C and D, A and B white (h3_characters.c) - C and D; the material's own where the object has none) */
 	u[30][0] = (float)r->albedo;
-	u[30][1] = r->object_tag_plus_one && h3_obj8_on("HALO_H3_OBJ8_VIEW_SHARE") ? 1.0f : 0.0f;
+	/* (rfix9: HALO_H3_OBJ8_VIEW_SHARE_PROPS=1 - a level material drawn as an object (a scenery prop, an instance placed as
+	one) takes the per-view term too, its bound with it) */
+	{
+		static int props = -1;
+
+		if (props < 0)
+			props = getenv("HALO_H3_OBJ8_VIEW_SHARE_PROPS") ? atoi(getenv("HALO_H3_OBJ8_VIEW_SHARE_PROPS")) : H3O8_VIEW_SHARE_PROPS_DEFAULT;
+		u[30][1] = (r->object_tag_plus_one || (props && !environment)) && h3_obj8_on("HALO_H3_OBJ8_VIEW_SHARE") ? 1.0f : 0.0f;
+	}
 	for (i = 0; i < 3; i++)
 		u[36][i] = m->env_tint[i];
 	/* (rfix9, M5: the caller says which colours the object has - h3_obj8_colour_mode: 0 none, the material's own; 1 A..D;
@@ -836,7 +888,7 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 		u[30][3] = h3_obj8_on("HALO_H3_OBJ8_POINT_LIGHTS") ? (float)count : 0.0f;
 	}
 	/* (rfix9, M4: the dominant light's intensity, the probe's) */
-	u[37][0] = r->object_tag_plus_one ? env_bound : 0.0f;
+	u[37][0] = u[30][1] > 0.5f ? env_bound : 0.0f;
 	u[37][1] = dominant_on;
 	/* (rfix9, H2: the fog kind - 1 the model shader's constants, 2 the true atmospheric fog's register; 0 none - and the
 	scale its constants were quartered by) */

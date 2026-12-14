@@ -8004,13 +8004,19 @@ H3_ALIGN static boolean instance_probe_fit(float const *normals, float const *ve
 			float intensity = probe[c], l0 = probe[3 + c];
 			float l1[3] = { probe[3 + 9 + c], probe[3 + 3 + c], -probe[3 + 6 + c] };
 			long n;
-			int i, j, r;
+			int i, j, r, attempt;
+			double solution[P];
 
 			/* (the mean probe in the fit's terms, at this d: the pull's target) */
 			prior[0] = 0.886227 * (l0 - 0.2820948 * intensity) / 3.1415926535;
 			for (k = 0; k < 3; k++)
 				prior[1 + k] = -1.023328 * (l1[k] + 0.4886025 * d[k] * intensity) / 3.1415926535;
 			prior[4] = 0.281 * intensity;
+			/* (a negative dominant share: fitted again with none - the other terms refitted without it) */
+			for (attempt = 0; attempt < 2; attempt++)
+			{
+			if (attempt == 1)
+				prior[4] = 0.0;
 			memset(m, 0, sizeof(m));
 			for (n = 0; n < count; n++)
 			{
@@ -8021,7 +8027,7 @@ H3_ALIGN static boolean instance_probe_fit(float const *normals, float const *ve
 				basis[1] = nn[0];
 				basis[2] = nn[1];
 				basis[3] = nn[2];
-				basis[4] = cosine > 0.0 ? cosine : 0.0;
+				basis[4] = attempt == 0 && cosine > 0.0 ? cosine : 0.0;
 				for (i = 0; i < P; i++)
 				{
 					for (j = 0; j < P; j++)
@@ -8060,14 +8066,16 @@ H3_ALIGN static boolean instance_probe_fit(float const *normals, float const *ve
 						m[r][j] -= t * m[i][j];
 				}
 			}
+			for (i = 0; i < P; i++)
+				solution[i] = m[i][P] / m[i][i];
+			if (solution[4] >= 0.0)
+				break;
+			}
 			{
-				double a = m[0][P] / m[0][0], b[3], dominant = m[4][P] / m[4][4];
+				double a = solution[0], b[3], dominant = solution[4] > 0.0 ? solution[4] : 0.0;
 
 				for (k = 0; k < 3; k++)
-					b[k] = m[1 + k][P] / m[1 + k][1 + k];
-				/* (a negative dominant share: none, the rest as fitted) */
-				if (dominant < 0.0)
-					dominant = 0.0;
+					b[k] = solution[1 + k];
 				intensity = (float)(dominant / 0.281);
 				fitted[c] = intensity;
 				fitted[3 + c] = (float)(a * 3.1415926535 / 0.886227 + 0.2820948 * intensity);
@@ -13545,6 +13553,8 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 }
 
 #include "h3_tex4.inc"
+/* (rfix9) the object whose model's materials are being asked (prop_shaders_ask) */
+static long h3o8_asking_object = NONE;
 #include "h3_obj8.inc"
 
 H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
@@ -17235,12 +17245,17 @@ H3_ALIGN static short prop_character_variant(struct build *build, struct prop co
 	return 0;
 }
 
+/* (rfix9, the owner's "covenant crate textures look off") the object whose model's materials are being asked: its tag, for
+h3_obj8.inc's change colour materials (h3o8_change_read: the object's own change colours where the material names none) */
+
 H3_ALIGN static void prop_shaders_ask(struct build *build, long model)
 {
 	long material_count, k;
 	unsigned long materials;
 	struct h3_cache_tag r;
 
+	/* (the prop made last is the one asking: every caller makes its prop, then asks) */
+	h3o8_asking_object = build->prop_count > 0 ? build->props[build->prop_count - 1].object_tag : NONE;
 	if (h3_cache_tag_get(build->cache, model, &r) &&
 		h3_cache_block(build->cache, r.address + H3_MODE_MATERIALS, 0x24, &material_count, &materials))
 	{
@@ -22584,8 +22599,12 @@ H3_ALIGN static boolean level_gather(struct build *build)
 							for (k = 0; k < 15; k++)
 								o[3 + k] += sh[15 * n + k] / (float)s->vertex_count;
 						/* (rfix9, M1: the probe fitted to its vertices' light by least squares - instance_probe_fit - in place of
-						the lit-half mean and the mean's scale below. HALO_H3_INSTANCE_FIT=0: as rfix8) */
-						if (h3_obj8_on("HALO_H3_INSTANCE_FIT") && s->vertex_count >= 4)
+						the lit-half mean and the mean's scale below. OFF by default: on the factory (construct, guardian, sierra,
+						storm, 30 views) it scored 0.615 st against the lit-half mean's 0.565 - one probe for a tree's crown and
+						trunk takes the crown's many lit vertices (con-s90 -0.12 -> +0.77, sie-p0-y140 +0.34 -> +0.75).
+						HALO_H3_INSTANCE_FIT=1: on) */
+						if (h3_obj8_on(NULL) && getenv("HALO_H3_INSTANCE_FIT") && atoi(getenv("HALO_H3_INSTANCE_FIT")) == 1 &&
+							s->vertex_count >= 4)
 						{
 							float *normals = malloc((size_t)s->vertex_count * 3 * sizeof(float));
 							float *lights = malloc((size_t)s->vertex_count * 3 * sizeof(float));

@@ -835,7 +835,9 @@ H3_ALIGN static void h3t4_shader_write(unsigned char *senv, struct shader const 
 rfix7), 1 a record the level's texture pass draws too (as rfix8: base x detail, without the change colour), 2 a record for
 the model path only (an instance placed as an object draws it with its colours; the level's own draws keep the old path) */
 #ifndef H3T4_LEVEL_CHANGE_DEFAULT
-#define H3T4_LEVEL_CHANGE_DEFAULT 1
+/* (2: the A/B on Sierra and The Pit - 0 0.550, 1 0.553, 2 0.554 st, all within noise - did not show the level's draws
+better with the record, so the level keeps its old path and the model path its colours) */
+#define H3T4_LEVEL_CHANGE_DEFAULT 2
 #endif
 H3_ALIGN static int h3t4_level_change_mode(void)
 {
