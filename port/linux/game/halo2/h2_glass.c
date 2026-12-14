@@ -65,6 +65,7 @@ HALO_H2_GLASS_LOG=1: a line per test and per break.
 
 #include <math.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #ifdef HALO_LINUX
 #include "render_epoch.h" /* HALO_ENV_ONCE */
@@ -122,6 +123,19 @@ static boolean glass_entry_is_instance(struct structure_breakable_surface const 
 	return entry && (unsigned long)entry->unused[0] == GLASS_INSTANCE_MARK;
 }
 
+/* (audit M6) a log's words naming an instance pane's placement - its instance number in the BSP's placements (the
+level file's 0x2C; level files before 322 carry none) and its pane among the instance's - so retail's bit can be read */
+static char const *glass_instance_text(short index)
+{
+	static char text[64];
+	struct structure_breakable_surface const *entry = glass_entry(index);
+
+	if (!glass_entry_is_instance(entry))
+		return "";
+	snprintf(text, sizeof(text), " (instance %ld, its pane %ld)", (long)entry->unused[6], (long)entry->unused[1]);
+	return text;
+}
+
 static short glass_pane_count(void)
 {
 	struct structure_bsp *bsp = global_structure_bsp_get();
@@ -170,13 +184,10 @@ static struct
 	long object_index;
 	short bsp;
 	unsigned long generation;
-	unsigned long resets;
 	short count;                       /* (its local panes + 1 past the last; 0 none) */
 	short pane[GLASS_MAXIMUM_LOCAL];   /* (NONE: no entry) */
 	byte flags[GLASS_MAXIMUM_LOCAL / 8];
 } glass_objects[GLASS_OBJECT_SLOTS];
-
-static unsigned long glass_resets = 1;
 
 static short glass_object_panes(long object_index, short **panes)
 {
@@ -186,7 +197,7 @@ static short glass_object_panes(long object_index, short **panes)
 	short count = 0, i, n;
 
 	if (glass_objects[slot].object_index == object_index && glass_objects[slot].bsp == global_structure_bsp_index &&
-		glass_objects[slot].generation == halo_map_generation && glass_objects[slot].resets == glass_resets)
+		glass_objects[slot].generation == halo_map_generation)
 	{
 		*panes = glass_objects[slot].pane;
 		return glass_objects[slot].count;
@@ -194,7 +205,6 @@ static short glass_object_panes(long object_index, short **panes)
 	glass_objects[slot].object_index = object_index;
 	glass_objects[slot].bsp = global_structure_bsp_index;
 	glass_objects[slot].generation = halo_map_generation;
-	glass_objects[slot].resets = glass_resets;
 	glass_objects[slot].count = 0;
 	for (i = 0; i < GLASS_MAXIMUM_LOCAL; i++)
 		glass_objects[slot].pane[i] = NONE;
@@ -244,8 +254,9 @@ H2_ALIGN short h2_glass_object_pane_count(long object_index)
 intact (the BSP's bit for that pane) */
 H2_ALIGN byte const *h2_glass_object_pane_flags(long object_index)
 {
-	static byte all[GLASS_MAXIMUM_LOCAL / 8] = { 0xFF, 0xFF, 0xFF, 0xFF };
-	static __thread byte flags[GLASS_MAXIMUM_LOCAL / 8];
+	/* (audit L11: read as a long by the collision filter - long-aligned) */
+	static byte all[GLASS_MAXIMUM_LOCAL / 8] __attribute__((aligned(4))) = { 0xFF, 0xFF, 0xFF, 0xFF };
+	static __thread byte flags[GLASS_MAXIMUM_LOCAL / 8] __attribute__((aligned(4)));
 	short *panes, count, k;
 
 	if (object_index == NONE || !h2_glass_on() || (count = glass_object_panes(object_index, &panes)) == 0)
@@ -731,13 +742,15 @@ H2_ALIGN boolean h2_glass_area(struct damage_data const *damage)
 		real distance = nearest[index], s, points;
 
 		if (glass_log() && distance > outer && distance <= outer + 1.0f && breakable_surface_extant(index))
-			platform_log("h2 glass: pane %d nearest %.3f wu of the blast: out of reach (outer %.2f)", (int)index, distance, outer);
+			platform_log("h2 glass: pane %d nearest %.3f wu of the blast: out of reach (outer %.2f)%s", (int)index, distance, outer,
+				glass_instance_text(index));
 		if (distance > outer || !breakable_surface_extant(index))
 			continue;
 		s = outer > inner ? PIN((outer - distance) / (outer - inner), 0.0f, 1.0f) : 1.0f;
 		points = (lower + (upper - lower) * s) * damage->multiplier;
 		if (glass_log())
-			platform_log("h2 glass: pane %d nearest %.3f wu of the blast, outer %.2f inner %.2f", (int)index, distance, outer, inner);
+			platform_log("h2 glass: pane %d nearest %.3f wu of the blast, outer %.2f inner %.2f%s", (int)index, distance, outer, inner,
+				glass_instance_text(index));
 		if (glass_test(damage, points, material[index], index, "blast"))
 			glass_break(index, &damage->epicenter, &damage->direction, "blast");
 	}

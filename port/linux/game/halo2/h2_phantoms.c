@@ -258,6 +258,14 @@ static boolean h2_phantoms_breacher(void)
 	return on != 0;
 }
 
+/* (audit M3) the glide is Halo 2's alone: this file serves Halo 3's man cannons too */
+static boolean h2_phantoms_glide_level(void)
+{
+	boolean h2_rules_level(void);
+
+	return h2_rules_level();
+}
+
 static real h2_phantoms_read_real(struct h2_cache const *cache, unsigned long address)
 {
 	unsigned long bits = h2_cache_read32(cache, address);
@@ -1565,6 +1573,20 @@ void h2_phantoms_tick(
 		h2_phantoms_objects_find();
 		h2_phantoms.objects_found_at = game_time_get();
 	}
+	/* (audit L10: a glider erased or given a parent in the air is let go here, not only when it is next iterated) */
+	for (o = 0; o < h2_phantoms.glider_count; o++)
+	{
+		struct object_datum const *glider = object_try_and_get(h2_phantoms.gliders[o]);
+
+		if (!glider || glider->object.parent_object_index != NONE)
+		{
+			h2_phantoms.gliders[o] = h2_phantoms.gliders[h2_phantoms.glider_count - 1];
+			h2_phantoms.glider_velocity[o][0] = h2_phantoms.glider_velocity[h2_phantoms.glider_count - 1][0];
+			h2_phantoms.glider_velocity[o][1] = h2_phantoms.glider_velocity[h2_phantoms.glider_count - 1][1];
+			h2_phantoms.glider_count--;
+			o--;
+		}
+	}
 	/* (perf/cairo-30fps-2) each owner looked up and its frame made once a
 	tick, not once for each unit and item: the loop below writes only the
 	riders' velocities and flags, nothing of a frame (HALO_PHANTOM_FRAMES=0:
@@ -1869,8 +1891,11 @@ void h2_phantoms_tick(
 				h2_phantoms_pull(&velocity, &axis_offset, type->axis_acceleration, type->axis_maximum, type->dead_radius);
 				h2_phantoms_accelerate(&velocity, &direction, type->direction_acceleration, type->direction_maximum);
 				/* (h2-build10, BC-3: a push along the ground in a box that negates gravity - the ejector - is a glide) */
+				/* (audit M3: Halo 2 levels only, a near-level push only - the ejector's is level -, an AI's biped only:
+				a player keeps build9's push) */
 				if ((type->flags & FLAG(_h2_phantom_negates_gravity_bit)) && type->direction_acceleration > 0.f &&
-					fabsf(direction.k) < 0.7f && h2_phantoms_breacher())
+					fabsf(direction.k) < 0.2f && h2_phantoms_breacher() && h2_phantoms_glide_level() &&
+					!(TEST_FLAG(_object_mask_unit, object->object.type) && ((struct unit_datum *)object)->unit.player_index != NONE))
 				{
 					glide = TRUE;
 				}

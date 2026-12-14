@@ -13770,7 +13770,8 @@ static void describe_object(long object_index, char *text, long size)
 			return;
 		}
 	}
-	snprintf(text, (size_t)size, "object %lx", object_index);
+	/* (h2-build10: and what it is - the audit's 05a "killed by object" deaths) */
+	snprintf(text, (size_t)size, "object %lx (%s)", object_index, tag_get_name(object->definition_index));
 }
 
 /* the unit's attacker that did it the most harm (NONE) */

@@ -14260,6 +14260,9 @@ H2_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 				place - 03a's 507 and 508, a building's two sides -; their
 				objects' collision models name it, "breakable D") */
 				write32(o + 0x28, (unsigned long)(long)build->breakables[i].definition);
+				/* (h2-build10 audit M6: the instance's own number in the BSP's placements - its key's - for the log, so a
+				pane can be checked against retail's per-instance bit) */
+				write32(o + 0x2C, (unsigned long)(long)build->breakables[i].instance);
 			}
 		}
 	}

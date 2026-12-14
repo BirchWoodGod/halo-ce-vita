@@ -21,9 +21,9 @@ eligible actor to h2_guard_wander (one HALO2 hook on an existing line), which
 drives the guard's own "go to a point" (guard location type 2:
 action_guard_control walks there with actor_move_to_point and halts inside
 the radius):
-- stand: halted (guard location type 1) for 100-129 updates, then (the
-  next leg's turn in place, AM-R10, adds ~20-30 still updates: 122-151 in
-  all, INFERRED split), then
+- stand: halted (guard location type 1) for 72-101 updates, then (the
+  next leg's turn in place, AM-R10, the guard's timeslice and the slow start
+  add ~50 still updates: 122-151 in all, INFERRED split; audit L4), then
 - pick: one of the actor's order-area firing positions (the guard search's
   group mask, Halo 2's allowed and non-search positions, h2_ai.c) whose
   straight-line distance is 1.0-4.9 wu and which is not the place it stands
@@ -32,11 +32,13 @@ the radius):
   8 wu; none at all: stand again; only points within 1.2 wu of its feet's
   height (INFERRED: its floor or a step off it);
 - walk: until within 0.35 wu of the point (INFERRED radius), or 20 s
-  (INFERRED: a point it cannot reach), or no progress for 2.5 s; arrived: stand; not arrived: pick another at
-  once and skip that point for 20 s.
-The draws are a hash of the actor and the tick (the game's random numbers are
-not touched, so nothing else in the game changes when the switch is on until
-an actor moves). Not in the saved game: after a revert each actor picks again
+  (INFERRED: a point it cannot reach), or 2.5 s without moving 0.1 wu (audit L6); arrived: stand; not arrived:
+  pick another at once and skip that point for 20 s - after four in a row,
+  a full stand first (audit L5).
+The draws are a hash of the actor and the tick and draw none of the game's
+random numbers - but the engine's guard search this replaces did draw them
+(action_guard.c), so with the switch on the game's random sequence differs
+from the first idle actor on (audit L12; deterministic). Not in the saved game: after a revert each actor picks again
 at once (INFERRED). Alerted, targeting, cowering, post-combat, seated, swarm
 and scripted actors are left to the engine as before (AM-R21 builder plan 3).
 
@@ -70,8 +72,9 @@ boolean h2_ai_firing_position_search_area(struct firing_position_definition cons
 enum
 {
 	WANDER_SLOTS = 1024,
-	WANDER_STAND_MIN = 100,
-	WANDER_STAND_SPREAD = 30,       /* (100..129 standing, then AM-R10's turn in place: ~20-30 more still - 122..151 in all) */
+	WANDER_STAND_MIN = 72,
+	WANDER_STAND_SPREAD = 30,       /* (72..101 standing; the turn in place (AM-R10), the guard's timeslice and the slow start add ~50: 122..151 still in all, audit L4 - measured 144-183 with 100..129) */
+	WANDER_FAILED_RUN = 4,          /* (audit L5: after four points in a row it could not reach, a full stand before the next) */
 	WANDER_TRIP_LIMIT = 600,        /* (20 s: INFERRED) */
 	WANDER_STALL_LIMIT = 75,        /* (2.5 s without 0.1 wu of progress - a first trip's AM-R20 wait and turn included: INFERRED) */
 	WANDER_FAILED = 4,              /* (points it could not reach, skipped for 20 s) */
@@ -92,6 +95,9 @@ static struct wander_slot
 	long until;                 /* (stand: the tick it picks; walk: the trip's start) */
 	long stall_tick;
 	real stall_distance;
+	real_point3d stall_at;          /* (audit L6: where it last made 0.1 wu of headway) */
+	unsigned long generation;       /* (audit L7) */
+	short failed_run;
 	short phase;
 	short position_index;
 	short failed[WANDER_FAILED];
@@ -233,9 +239,17 @@ H2_ALIGN boolean h2_guard_wander(
 		return FALSE;
 	}
 	/* (new to the wander, or the game went back in time - a revert, a new level: a pick at once; AM-R20's gate in h2_ai.c holds a placed actor 16+ updates) */
-	if (w->actor_index != actor_index || now < w->last_tick || now > w->last_tick + 30)
+	if (w->actor_index != actor_index || w->generation != halo_scenario_generation || now < w->last_tick || now > w->last_tick + 30)
 	{
+		/* (audit L8: the firing position the engine's guard had claimed let go, so others may take it) */
+		if (g->guard_location_type == 3 && actor->firing_positions.current_position_index != NONE)
+		{
+			actor_discard_firing_position(actor_index, actor->firing_positions.current_position_index, FALSE);
+			actor->firing_positions.current_position_index = NONE;
+		}
 		w->actor_index = actor_index;
+		w->generation = halo_scenario_generation;
+		w->failed_run = 0;
 		w->phase = WANDER_STAND;
 		w->until = now;
 		w->position_index = NONE;
@@ -247,8 +261,9 @@ H2_ALIGN boolean h2_guard_wander(
 	{
 		real d = wander_distance2d(&actor->input.position.body_position, &w->goal);
 
-		if (d < w->stall_distance - 0.1f)
-			w->stall_distance = d, w->stall_tick = now;
+		/* (audit L6: headway is distance moved - a route round an obstacle closes no distance for a while) */
+		if (wander_distance2d(&actor->input.position.body_position, &w->stall_at) > 0.1f)
+			w->stall_at = actor->input.position.body_position, w->stall_tick = now;
 		if (d < WANDER_ARRIVED || now - w->until > WANDER_TRIP_LIMIT || now - w->stall_tick > WANDER_STALL_LIMIT)
 		{
 			if (wander_log())
@@ -264,8 +279,13 @@ H2_ALIGN boolean h2_guard_wander(
 				w->failed[w->failed_next] = w->position_index;
 				w->failed_tick[w->failed_next] = now;
 				w->failed_next = (short)((w->failed_next + 1) % WANDER_FAILED);
-				w->until = now;
+				if (++w->failed_run < WANDER_FAILED_RUN)
+					w->until = now;
+				else
+					w->failed_run = 0;
 			}
+			else
+				w->failed_run = 0;
 		}
 	}
 	if (w->phase == WANDER_STAND && now >= w->until)
@@ -290,6 +310,7 @@ H2_ALIGN boolean h2_guard_wander(
 			w->from = actor->input.position.body_position;
 			w->until = now;
 			w->stall_tick = now;
+			w->stall_at = w->from;
 			w->stall_distance = wander_distance2d(&w->from, &w->goal);
 			if (wander_log())
 				platform_log("h2 wander: tick %ld actor %lx (status %d) walks to position %d at %.2f %.2f %.2f, %.2f wu straight",
