@@ -223,6 +223,7 @@ enum
 	_h3s_ai_set_objective,
 	_h3s_game_won,
 	_h3s_bink_on,           /* (h3-camp10: play_credits_unskippable / play_bink_movie - a movie this port does not play) */
+	_h3s_zone_volume_enable, /* (h3-camp10, spec DV-12: zone_set_trigger_volume_enable) */
 	_h3s_bink_off,          /* (stop_bink_movie) */
 	_h3s_ai_combat_status,
 	_h3s_vignette_running,  /* (vs_running_atom..: no vignette runs here - none is running) */
@@ -305,7 +306,7 @@ static struct
 	{ "ai_combat_status", _h3s_ai_combat_status }, { "vs_running_atom", _h3s_vignette_running },
 	{ "vs_running_atom_movement", _h3s_vignette_running }, { "vs_running_atom_action", _h3s_vignette_running },
 	{ "vs_running_atom_dialogue", _h3s_vignette_running },
-	{ "ai_task_count", _h3s_ai_task_count }, { "ai_set_objective", _h3s_ai_set_objective }, { "game_won", _h3s_game_won }, { "play_credits_unskippable", _h3s_bink_on }, { "play_bink_movie", _h3s_bink_on }, { "stop_bink_movie", _h3s_bink_off },
+	{ "ai_task_count", _h3s_ai_task_count }, { "ai_set_objective", _h3s_ai_set_objective }, { "game_won", _h3s_game_won }, { "play_credits_unskippable", _h3s_bink_on }, { "play_bink_movie", _h3s_bink_on }, { "stop_bink_movie", _h3s_bink_off }, { "zone_set_trigger_volume_enable", _h3s_zone_volume_enable },
 	{ "game_save", _h3s_game_save }, { "game_save_immediate", _h3s_game_save }, { "game_save_no_timeout", _h3s_game_save },
 	{ "game_save_unsafe", _h3s_game_save },
 	{ "game_saving", _h3s_zero }, { "game_reverted", _h3s_zero },
@@ -393,6 +394,7 @@ enum
 	_step_objective,        /* a: the AI value, b: the objective */
 	_step_won,              /* (game_won: the mission's end) */
 	_step_bink,             /* (h3-camp10: a: 1 a movie begins, 0 it ends) */
+	_step_zone_volume,      /* (h3-camp10, DV-12: a: the volume name's expression, b: the value's) */
 	_step_save,             /* (game_save: a: 1 game_save_no_timeout/immediate, 0 the safe kind) */
 	_step_device,           /* (device_set_position: a: the object name's index, b: the expression of its position) */
 	_step_object,           /* (object_create/destroy: a: the object name's index - or the _containing kinds' text expression -, b: H3S_OBJECT_*) */
@@ -546,7 +548,7 @@ static struct
 	unsigned long zone_set_bsps[H3S_MAXIMUM_ZONE_SETS];
 	char zone_set_names[H3S_MAXIMUM_ZONE_SETS][32];
 	long zone_set_count;
-	struct { short volume, zone_set; boolean inside, ever; long entered_clock; } zone_set_volumes[H3S_MAXIMUM_ZONE_SET_VOLUMES];
+	struct { short volume, zone_set; boolean inside, ever; long entered_clock; boolean disabled; } zone_set_volumes[H3S_MAXIMUM_ZONE_SET_VOLUMES];
 	long zone_set_volume_count;
 	long zone_set;
 	/* (the scripts as they were when the player came into this structure
@@ -576,6 +578,7 @@ static struct
 		unsigned char object_state[H3S_MAXIMUM_DEVICES];
 		float group_value[H3S_MAXIMUM_DEVICE_GROUPS];
 		unsigned char group_known[H3S_MAXIMUM_DEVICE_GROUPS];
+		unsigned char zone_volume_disabled[H3S_MAXIMUM_ZONE_SET_VOLUMES];   /* (h3-camp10, DV-12) */
 		unsigned long saves_seen, reverts_seen;
 		long asked, saved, restored;
 		/* (round 6) the encounters' tag data as it was: what a migration
@@ -2659,9 +2662,15 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 			static int any = -1;
 			static unsigned char told[64][64];
 
+			/* (spec DV-12 answers Q10-7: one current zone set, compared exactly - the scripts' zone_set_trigger_volume_enable keeps
+			overlapping volumes apart. The stand-in only with HALO_H3_ZONE_SUBSET=1 (the 10 s rule) or =2 (round 9's any)) */
+			static int mode = -1;
+
+			if (mode < 0)
+				mode = getenv("HALO_H3_ZONE_SUBSET") ? atoi(getenv("HALO_H3_ZONE_SUBSET")) : 0;
 			if (any < 0)
-				any = getenv("HALO_H3_ZONE_SUBSET_RECENT") && !atoi(getenv("HALO_H3_ZONE_SUBSET_RECENT"));
-			if (group_function(first, &inner) == _h3s_current_zone_set && (long)b != h3s.zone_set &&
+				any = mode == 2;
+			if (mode && group_function(first, &inner) == _h3s_current_zone_set && (long)b != h3s.zone_set &&
 				(h3s.zone_set_bsps[(long)b] & ~h3s.zone_set_bsps[h3s.zone_set]) == 0)
 			{
 				boolean recent = any;
@@ -3477,6 +3486,14 @@ static void flatten(unsigned long datum, int depth)
 	case _h3s_game_won:
 		step_add(_step_won, 0, 0);
 		break;
+	case _h3s_zone_volume_enable:
+	{
+		unsigned char const *name = expression_at(argument);
+
+		if (name && expression_at(expression_next(name)))
+			step_add(_step_zone_volume, (long)argument, (long)expression_next(name));
+		break;
+	}
 	case _h3s_bink_on:
 	case _h3s_bink_off:
 		step_add(_step_bink, function == _h3s_bink_on, 0);
@@ -4790,6 +4807,37 @@ static void script_run_steps(long script, long tick)
 			s->pc++;
 			break;
 		}
+		case _step_zone_volume:
+			/* (h3-camp10, spec DV-12/DV-12b: a zone-set switch volume - "zone_set:<set>" commit, "begin_zone_set:<set>" begin, a
+			trailing ":*" every one of that set's - turned on or off; only enabled volumes switch the zone set (segment_check).
+			020: sets 1, 3, 4, 8, 9, 10 switched off at the start, set 10's on only after set 9 is active. HALO_H3_ZONE_VOLUME_ENABLE=0:
+			ignored, as before) */
+			if (!(getenv("HALO_H3_ZONE_VOLUME_ENABLE") && !atoi(getenv("HALO_H3_ZONE_VOLUME_ENABLE"))) && evaluate((unsigned long)step->b, &value, 0))
+			{
+				char const *pattern = expression_text(expression_at((unsigned long)step->a));
+				size_t length = strlen(pattern);
+				boolean any = length >= 2 && !strcmp(pattern + length - 2, ":*");
+				long k, changed = 0;
+
+				for (k = 0; k < h3s.zone_set_volume_count; k++)
+				{
+					long v = h3s.zone_set_volumes[k].volume;
+					char const *name = v >= 0 && v < h3s.volume_count ? h3s.volumes[v].name : "";
+					boolean match = any ? (!strncmp(name, pattern, length - 1) || (strlen(name) == length - 2 && !strncmp(name, pattern, length - 2))) :
+						!strcmp(name, pattern);
+
+					if (match && h3s.zone_set_volumes[k].disabled != (value == 0.0f))
+					{
+						h3s.zone_set_volumes[k].disabled = value == 0.0f;
+						changed++;
+					}
+				}
+				if (changed || h3s.log)
+					run_event("zone", "%s turns %s the zone-set volume%s %s (%ld changed)", s->name, value != 0.0f ? "on" : "off", any ? "s" : "", pattern,
+						changed);
+			}
+			s->pc++;
+			break;
 		case _step_bink:
 			/* (h3-camp10, the bug hunt's S-02: 130's ending credits are a Bink movie (play_credits_unskippable, then a sleep of its
 			length, about 351 s, then stop_bink_movie and 130lc_epilogue). Movies are not played here: the player stood in the
@@ -5674,6 +5722,12 @@ static void checkpoint_take(void)
 	memcpy(h3s.checkpoint.object_state, h3s.object_state, sizeof(h3s.object_state));
 	memcpy(h3s.checkpoint.group_value, h3s.group_value, sizeof(h3s.group_value));
 	memcpy(h3s.checkpoint.group_known, h3s.group_known, sizeof(h3s.group_known));
+	{
+		long k;
+
+		for (k = 0; k < H3S_MAXIMUM_ZONE_SET_VOLUMES; k++)
+			h3s.checkpoint.zone_volume_disabled[k] = (unsigned char)h3s.zone_set_volumes[k].disabled;
+	}
 	giants_checkpoint(FALSE);
 	h3s.checkpoint.taken = TRUE;
 	h3s.checkpoint.saved++;
@@ -5734,6 +5788,12 @@ static boolean checkpoint_restore(void)
 	memcpy(h3s.object_state, h3s.checkpoint.object_state, sizeof(h3s.object_state));
 	memcpy(h3s.group_value, h3s.checkpoint.group_value, sizeof(h3s.group_value));
 	memcpy(h3s.group_known, h3s.checkpoint.group_known, sizeof(h3s.group_known));
+	{
+		long k;
+
+		for (k = 0; k < H3S_MAXIMUM_ZONE_SET_VOLUMES; k++)
+			h3s.zone_set_volumes[k].disabled = h3s.checkpoint.zone_volume_disabled[k] != 0;
+	}
 	h3s.outside_checks = 0;
 	memcpy(h3s.kill_volume_off, h3s.checkpoint.kill_volume_off, sizeof(h3s.kill_volume_off));
 	/* (the objects may be the saved game's or made again by the switch back: the machines found again and set to their
@@ -6156,6 +6216,7 @@ void h3_campaign_gather(
 			h3s.zone_set_volumes[h3s.zone_set_volume_count].volume = volume;
 			h3s.zone_set_volumes[h3s.zone_set_volume_count].zone_set = zone_set;
 			h3s.zone_set_volumes[h3s.zone_set_volume_count].inside = FALSE;
+			h3s.zone_set_volumes[h3s.zone_set_volume_count].disabled = FALSE;
 			h3s.zone_set_volume_count++;
 		}
 	}
@@ -6864,6 +6925,9 @@ static void segment_check(real_point3d const *point)
 	{
 		boolean inside = volume_holds(h3s.zone_set_volumes[k].volume, point);
 
+		/* (h3-camp10, DV-12: a volume the scripts turned off switches nothing) */
+		if (h3s.zone_set_volumes[k].disabled)
+			inside = FALSE;
 		if (inside && !h3s.zone_set_volumes[k].inside)
 		{
 			h3s.zone_set_volumes[k].ever = TRUE;
@@ -7041,6 +7105,10 @@ static void bipeds_debug(void)
 	}
 }
 
+/* (h3-camp10: whether wait_volume answers a zone-set wait with that set's volume - the walker's last resort, after every plain
+volume wait: t29-020 went for zone_set:020_00_01_encounter through cave_a_door_command, shut, for 700 s) */
+static boolean wait_volume_zone_sets;
+
 /* the first trigger volume an expression tests the players in that was not walked to yet (NONE) */
 static long wait_volume(unsigned long datum, unsigned char const *walked, int depth)
 {
@@ -7057,6 +7125,31 @@ static long wait_volume(unsigned long datum, unsigned char const *walked, int de
 		long index = volume ? (long)(short)(get32(volume + 0x10) & 0xFFFF) : NONE;
 
 		return index >= 0 && index < h3s.volume_count && !walked[index] ? index : NONE;
+	}
+	/* (h3-camp10, spec DV-12: a wait on the current zone set being N - 020's 020_04_hangar_a: (= (current_zone_set_fully_active)
+	2) - is a wait on the player being in an enabled trigger volume of zone set N: that volume. t27-020 stood 4 units off
+	zone_set:020_01_03_encounter from 405 s, goal none, once set 9's and 3's volumes stayed off. HALO_H3_PLAY_ZONE_WAIT=0: not) */
+	if (wait_volume_zone_sets && (function == _h3s_equal || function == _h3s_greater_equal) && argument != 0xFFFFFFFFUL && expression_at(argument) &&
+		!(getenv("HALO_H3_PLAY_ZONE_WAIT") && !atoi(getenv("HALO_H3_PLAY_ZONE_WAIT"))))
+	{
+		unsigned long first = argument, second = expression_next(expression_at(argument)), constant = NONE;
+		unsigned long inner;
+		float n;
+		long k;
+
+		if (expression_is_group(expression_at(first)) && group_function(expression_at(first), &inner) == _h3s_current_zone_set)
+			constant = second;
+		else if (second != 0xFFFFFFFFUL && expression_at(second) && expression_is_group(expression_at(second)) &&
+			group_function(expression_at(second), &inner) == _h3s_current_zone_set)
+			constant = first;
+		if (constant != (unsigned long)NONE && constant != 0xFFFFFFFFUL && evaluate(constant, &n, depth + 1) &&
+			(long)n != h3s.zone_set)
+		{
+			for (k = 0; k < h3s.zone_set_volume_count; k++)
+				if (h3s.zone_set_volumes[k].zone_set == (long)n && !h3s.zone_set_volumes[k].disabled &&
+					!h3s.zone_set_volumes[k].inside && !walked[h3s.zone_set_volumes[k].volume])
+					return h3s.zone_set_volumes[k].volume;
+		}
 	}
 	for (; argument != 0xFFFFFFFFUL && expression_at(argument); argument = expression_next(expression_at(argument)))
 	{
@@ -9040,7 +9133,7 @@ remake_later:
 		/* (h3-camp3: no size given, so the check below catches a step kind added without its name - the AI merge left
 		ai_grenades' NULL in the thread dump) */
 		static char const *const kinds[] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
-			"zone set", "allegiance", "objective", "won", "bink", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
+			"zone set", "allegiance", "objective", "won", "bink", "zone volume", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
 			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit", "vignette", "reserve seat", "device flag",
 			"kill volume", "ai grenades", "sleep other", "shield", "equipment" };
 		typedef char kinds_names_every_step_kind[NUMBEROF(kinds) == NUMBER_OF_STEP_KINDS ? 1 : -1];

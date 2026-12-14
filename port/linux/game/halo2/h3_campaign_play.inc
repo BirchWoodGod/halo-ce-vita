@@ -272,6 +272,7 @@ static void play_path_search(long unit, real_point3d const *here)
 			float score;
 
 			if (volume < 0 || volume >= h3s.volume_count || zone_set < 0 || zone_set >= h3s.zone_set_count || zone_set == h3s.zone_set ||
+				h3s.zone_set_volumes[k].disabled ||
 				!(h3s.zone_set_bsps[zone_set] & (1UL << goal_bsp)) || h3p.volume_given_up[volume] || player_in_volume(volume))
 				continue;
 			volume_centre(volume, 0.5f, &middle);
@@ -543,6 +544,12 @@ static boolean play_seat_entrance(long unit, long vehicle, real_point3d const *h
 		if ((unit_seat_filled(vehicle, k) && !(TEST_FLAG(seat->flags, _unit_seat_driver_bit) && play_seat_ai_held(vehicle, k))) ||
 			!seat->label[0] || !unit_get_seat_entrance_point(unit, vehicle, k, &entrance, &position, NULL))
 			continue;
+		/* (h3-camp10, spec DV-13: a Halo 3 seat is taken from inside its entry marker's radius and cone - stand there) */
+		{
+			extern boolean h3_gameplay_seat_entry_point(long, struct unit_seat const *, real_point3d *);
+
+			h3_gameplay_seat_entry_point(vehicle, seat, &entrance);
+		}
 		d = sqrtf(distance_squared3d(&entrance, here)) - (TEST_FLAG(seat->flags, _unit_seat_driver_bit) ? 1000.0f : 0.0f) -
 			(play_wanted_seat[0] && vehicle_seat_is(seat, play_wanted_seat) ? 5000.0f : 0.0f);
 		if (d < best)
@@ -1019,9 +1026,13 @@ static void play_choose(long unit, real_point3d const *here)
 		float best_score = 0.0f;
 		static int keep = -1;
 
+		int pass;
+
 		if (keep < 0)
 			keep = getenv("HALO_H3_PLAY_GOAL_KEEP") ? (atoi(getenv("HALO_H3_PLAY_GOAL_KEEP")) == 1 ? 30 : atoi(getenv("HALO_H3_PLAY_GOAL_KEEP"))) : 30;
-		for (i = 0; i < h3s.script_count; i++)
+		/* (h3-camp10: pass 1 the zone-set waits' volumes, only when no plain volume wait gave a goal) */
+		for (pass = 0; pass < 2 && best == NONE; pass++)
+		for (wait_volume_zone_sets = pass == 1, i = 0; i < h3s.script_count; i++)
 		{
 			struct h3s_script const *t = &h3s.scripts[i];
 			long volume;
@@ -1052,6 +1063,7 @@ static void play_choose(long unit, real_point3d const *here)
 			if (best == NONE || score < best_score)
 				best = volume, best_score = score, by = i;
 		}
+		wait_volume_zone_sets = FALSE;
 		/* (h3-camp6: a volume goal still waited for is kept 10 s - h-030 went between tv_drive_vista and tv_drive_oc4 every
 		1.5 s from 285 s to 405 s (the fight-first rule took vista out within 20 units of it, back in beyond), so the headway
 		clock never ran out and nothing was reached: 120 s and a forced wait. HALO_H3_PLAY_GOAL_KEEP=0: as before) */
@@ -2248,7 +2260,7 @@ static void play_update(long unit)
 							core = spot;
 							aim = rear = TRUE;
 							h3p.goal.x = spot.x + dx * 7.0f / d, h3p.goal.y = spot.y + dy * 7.0f / d;
-							h3p.goal.z = v->position[2] - 6.0f * v->gs.buckle;
+							h3p.goal.z = v->position[2] - giant_kneel_depth() * v->gs.buckle;
 						}
 					}
 				}
@@ -2336,7 +2348,7 @@ static void play_update(long unit)
 				{
 					real_point3d deck = core;
 					long k, top = NONE, c;
-					float base = v->position[2] - 6.0f * v->gs.buckle;
+					float base = v->position[2] - giant_kneel_depth() * v->gs.buckle;
 					char const *where = "over its core";
 
 					for (k = 0; k < h3s.volume_count && top == NONE; k++)

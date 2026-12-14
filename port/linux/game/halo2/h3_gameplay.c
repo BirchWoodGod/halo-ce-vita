@@ -308,7 +308,9 @@ real h3_gameplay_seat_scale(real distance_scale, boolean seat_is_driver, boolean
 	if (off < 0)
 	{
 		off = getenv("HALO_H3_SEAT_DRIVER_FIRST") && !atoi(getenv("HALO_H3_SEAT_DRIVER_FIRST"));
-		tie = getenv("HALO_H3_SEAT_DRIVER_TIE") ? (float)atof(getenv("HALO_H3_SEAT_DRIVER_TIE")) : 0.25f;
+		/* (spec DV-13 answers Q10-1/Q10-8: among the candidates - radius and cone, h3_gameplay_seat_candidate - the driver's seat
+		wins, no tie width. HALO_H3_SEAT_DRIVER_TIE=n: the camp10 audit's near-tie stand-in) */
+		tie = getenv("HALO_H3_SEAT_DRIVER_TIE") ? (float)atof(getenv("HALO_H3_SEAT_DRIVER_TIE")) : 0.0f;
 	}
 	if (off || !h3_gameplay_boarding_level_any() || seat_is_driver == best_is_driver || !same_state)
 		return distance_scale;
@@ -395,6 +397,90 @@ boolean h3_gameplay_seat_faced(long unit_index, struct unit_seat const *seat, re
 	if (d < 0.15f || f < 0.01f)
 		return TRUE;
 	return (dx * fx + dy * fy) / (d * f) >= c;
+}
+
+/* (units.c's unit_find_nearby_seat, campaign round 10, spec DV-13) a Halo 3 seat is a candidate only when the unit's middle is
+within its entry radius of its entry marker AND inside that marker's cone (the angle between the marker's forward and the line from
+the marker to the unit, at most the cone). Warthog: each side its own door, the bonnet nothing, the rear the gunner; Mongoose: the
+driver from all round. The marker is the vehicle's own (its name as the made model keeps it - '_' as ' ' too); a seat whose marker
+is not found: -1 (the engine's entrance, as before). The answer: the distance to its entry marker when a candidate (it then stands
+for the engine's entrance distance: the made model's enter animation puts that elsewhere), a huge one when not. HALO_H3_SEAT_CONE=0:
+not tested */
+#define UNIT_SEAT_H3_ENTRY_MAGIC 0x48334545UL   /* (also in h2_vehicles.c) */
+boolean h3_seat_entry_get(long index, char const **marker, float *cone, float *radius, float *place, float *forward);
+
+real h3_gameplay_seat_candidate(long unit_index, long vehicle_index, struct unit_seat const *seat)
+{
+	static int off = -1;
+	char const *marker;
+	float cone, radius, place[3], forward[3];
+	real_matrix4x3 const *root;
+	struct object_datum *unit;
+	real_point3d at;
+	real_vector3d to, facing;
+	real d, f, c;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SEAT_CONE") && !atoi(getenv("HALO_H3_SEAT_CONE"));
+	if (off || (unsigned long)seat->unused[7] != UNIT_SEAT_H3_ENTRY_MAGIC || !h3_gameplay_boarding_level_any() ||
+		!h3_seat_entry_get(seat->unused[6], &marker, &cone, &radius, place, forward) || !(unit = object_try_and_get(unit_index)) ||
+		!object_try_and_get(vehicle_index))
+		return -1.0f;
+	/* (the marker in the world: the vehicle's root node's matrix on its place and forward in the made model's frame) */
+	root = object_get_node_matrix(vehicle_index, 0);
+	at.x = root->position.x + root->forward.i * place[0] + root->left.i * place[1] + root->up.i * place[2];
+	at.y = root->position.y + root->forward.j * place[0] + root->left.j * place[1] + root->up.j * place[2];
+	at.z = root->position.z + root->forward.k * place[0] + root->left.k * place[1] + root->up.k * place[2];
+	facing.i = root->forward.i * forward[0] + root->left.i * forward[1] + root->up.i * forward[2];
+	facing.j = root->forward.j * forward[0] + root->left.j * forward[1] + root->up.j * forward[2];
+	facing.k = root->forward.k * forward[0] + root->left.k * forward[1] + root->up.k * forward[2];
+	to.i = unit->object.bounding_sphere_center.x - at.x;
+	to.j = unit->object.bounding_sphere_center.y - at.y;
+	to.k = unit->object.bounding_sphere_center.z - at.z;
+	d = magnitude3d(&to);
+	if (!(cone > 0.0f) || cone >= 3.14f || d < 0.05f)
+		return radius > 0.0f && d > radius ? 1.0e30f : d;
+	f = magnitude3d(&facing);
+	c = f > 0.0f ? (to.i * facing.i + to.j * facing.j + to.k * facing.k) / (d * f) : 1.0f;
+	{
+		/* (HALO_H3_SEAT_LOG=2: a player's tests, once a second a seat) */
+		static long last[64];
+		long e = seat->unused[6];
+
+		if (getenv("HALO_H3_SEAT_LOG") && atoi(getenv("HALO_H3_SEAT_LOG")) >= 2 && e >= 0 && e < 64 &&
+			game_time_get() - last[e] >= 30 && ((struct unit_datum *)unit)->unit.player_index != NONE)
+		{
+			last[e] = game_time_get();
+			platform_log("h3 seats: the player %.2f from %s's entry (radius %.2f), %.0f deg off its forward (cone %.0f): %s", d, seat->label,
+				radius, acosf(c < -1.0f ? -1.0f : c > 1.0f ? 1.0f : c) * 57.29578f, cone * 57.29578f, c >= cosf(cone) && !(radius > 0.0f && d > radius) ? "a candidate" : "not");
+		}
+	}
+	return c >= cosf(cone) && !(radius > 0.0f && d > radius) ? d : 1.0e30f;
+}
+
+/* (the play harness, h3-camp10 DV-13) where a walker stands to take a Halo 3 seat: its entry marker moved half its entry radius
+along the marker's forward - inside its radius and its cone. FALSE: not a Halo 3 seat with its marker (the engine's entrance) */
+boolean h3_gameplay_seat_entry_point(long vehicle_index, struct unit_seat const *seat, real_point3d *at)
+{
+	char const *marker;
+	float cone, radius, place[3], forward[3], f;
+	real_matrix4x3 const *root;
+	real_vector3d facing;
+
+	if ((getenv("HALO_H3_SEAT_CONE") && !atoi(getenv("HALO_H3_SEAT_CONE"))) || (unsigned long)seat->unused[7] != UNIT_SEAT_H3_ENTRY_MAGIC ||
+		!h3_seat_entry_get(seat->unused[6], &marker, &cone, &radius, place, forward) || !object_try_and_get(vehicle_index))
+		return FALSE;
+	root = object_get_node_matrix(vehicle_index, 0);
+	facing.i = root->forward.i * forward[0] + root->left.i * forward[1] + root->up.i * forward[2];
+	facing.j = root->forward.j * forward[0] + root->left.j * forward[1] + root->up.j * forward[2];
+	facing.k = 0.0f;
+	f = magnitude3d(&facing);
+	if (f > 0.01f)
+		facing.i /= f, facing.j /= f;
+	at->x = root->position.x + root->forward.i * place[0] + root->left.i * place[1] + root->up.i * place[2] + facing.i * 0.5f * radius;
+	at->y = root->position.y + root->forward.j * place[0] + root->left.j * place[1] + root->up.j * place[2] + facing.j * 0.5f * radius;
+	at->z = root->position.z + root->forward.k * place[0] + root->left.k * place[1] + root->up.k * place[2];
+	return TRUE;
 }
 
 /* ---------- the body's recharge (Halo 3's: h2_damage.c's rule for Halo 2) */

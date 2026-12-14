@@ -65,6 +65,18 @@ enum
 
 /* (h3-camp9, spec campaign-giants.md) a giant's state - its parts' damage, its buckle, its core's death -: kept with a
 checkpoint and put back whole by a revert (GI-16) */
+/* (h3-camp10, spec GI-20: the kneel lowers the hull 3.6 wu (5.57 -> 1.97 over the origin) - round 9's stand-in 6. The model is
+one rigid piece here, so its legs go down with it (the nodes are not posed: a rendering/animation gap). HALO_H3_GIANT_KNEEL_DEPTH=n:
+another depth, 6 as round 9) */
+static float giant_kneel_depth(void)
+{
+	static float depth = -1.0f;
+
+	if (depth < 0.0f)
+		depth = getenv("HALO_H3_GIANT_KNEEL_DEPTH") ? (float)atof(getenv("HALO_H3_GIANT_KNEEL_DEPTH")) : 3.6f;
+	return depth;
+}
+
 struct h3sv_giant_state
 {
 	boolean destroyed;              /* (its core destroyed: object_model_target_destroyed X indirect_engine, GI-9) */
@@ -73,7 +85,8 @@ struct h3sv_giant_state
 	float part_damage[H3SV_GIANT_SECTIONS];
 	long part_broken_at[H3SV_GIANT_SECTIONS];
 	boolean shield_broken;
-	short buckle_phase;             /* (0 standing, 1 lowering, 2 down, 3 rising, 4 dying) */
+	short buckle_phase;             /* (0 standing, 1 lowering, 2 down, 3 rising, 4 dying, 5 finishing its walk cycle before the kneel) */
+	float walk_frame;               /* (h3-camp10, GI-19/20: the frame of its 60-frame walk cycle) */
 	long buckle_since;
 	float buckle;                   /* (0 standing .. 1 down) */
 	float buckle_at_death;
@@ -1173,7 +1186,7 @@ static long vehicle_object_make(struct h3sv_vehicle *v)
 	placement.position.z = v->position[2] + (v->dropship ? 0.0f : 0.25f);
 	/* (the camp9 audit L-3: a kneeling or dead giant made again stays down) */
 	if (v->palette >= H3SV_GIANT_FIRST)
-		placement.position.z -= 6.0f * v->gs.buckle;
+		placement.position.z -= giant_kneel_depth() * v->gs.buckle;
 	placement.forward.i = (float)cos(v->facing);
 	placement.forward.j = (float)sin(v->facing);
 	placement.forward.k = 0.0f;
@@ -2857,8 +2870,8 @@ static void giant_camera_update(void)
 				real_vector3d line;
 				struct collision_result hit;
 
-				from.x = v->position[0] + d * cosf(b), from.y = v->position[1] + d * sinf(b), from.z = v->position[2] - 6.0f * v->gs.buckle + h;
-				mid.x = v->position[0], mid.y = v->position[1], mid.z = v->position[2] - 6.0f * v->gs.buckle + 5.0f;
+				from.x = v->position[0] + d * cosf(b), from.y = v->position[1] + d * sinf(b), from.z = v->position[2] - giant_kneel_depth() * v->gs.buckle + h;
+				mid.x = v->position[0], mid.y = v->position[1], mid.z = v->position[2] - giant_kneel_depth() * v->gs.buckle + 5.0f;
 				line.i = (mid.x - from.x) * 0.85f, line.j = (mid.y - from.y) * 0.85f, line.k = (mid.z - from.z) * 0.85f;
 				real_vector3d back;
 				struct location where;
@@ -2892,9 +2905,9 @@ static void giant_camera_update(void)
 	}
 	a = (float)v->facing + a * 0.01745329f;
 	at.x = v->position[0] + d * cosf(a), at.y = v->position[1] + d * sinf(a);
-	at.z = v->position[2] - 6.0f * v->gs.buckle + h;
+	at.z = v->position[2] - giant_kneel_depth() * v->gs.buckle + h;
 	{
-		float tx = v->position[0] - at.x, ty = v->position[1] - at.y, tz = v->position[2] - 6.0f * v->gs.buckle + 5.0f - at.z;
+		float tx = v->position[0] - at.x, ty = v->position[1] - at.y, tz = v->position[2] - giant_kneel_depth() * v->gs.buckle + 5.0f - at.z;
 
 		yaw = atan2f(ty, tx), pitch = atan2f(tz, sqrtf(tx * tx + ty * ty));
 	}
@@ -3028,7 +3041,7 @@ static boolean giant_player_on(struct h3sv_vehicle const *v, real_point3d const 
 	{
 		float dx = here->x - v->position[0], dy = here->y - v->position[1];
 
-		float deck = v->position[2] + 8.1f - 6.0f * v->gs.buckle;
+		float deck = v->position[2] + 8.1f - giant_kneel_depth() * v->gs.buckle;
 
 		/* (within 1.5 under its deck's height or over it: kneeling, the ground beside it is not its deck - q-040) */
 		if (dx * dx + dy * dy < 14.0f * 14.0f && here->z > deck - 1.5f && here->z < deck + 6.0f)
@@ -3296,12 +3309,24 @@ static void giant_hit(struct h3sv_vehicle *v, long g, long t, float damage, bool
 	case H3SV_PART_LEG:
 		v->gs.part_broken_at[section] = h3s.clock ? h3s.clock : 1;
 		v->gs.leg_broken_ever = TRUE;
-		v->flying = FALSE;
-		if (v->gs.buckle_phase == 0 || v->gs.buckle_phase == 3)
-			v->gs.buckle_phase = 1, v->gs.buckle_since = h3s.clock - (long)(v->gs.buckle * 225.0f);
+		/* (h3-camp10, spec GI-20: walking, the current walk cycle plays to its end first (60 frames, a frame an update here), then
+		the kneel. HALO_H3_GIANT_FINISH_CYCLE=0: at once, as round 9) */
+		if (v->gs.buckle_phase == 0 && v->flying && !(getenv("HALO_H3_GIANT_FINISH_CYCLE") && !atoi(getenv("HALO_H3_GIANT_FINISH_CYCLE"))))
+			v->gs.buckle_phase = 5, v->gs.buckle_since = h3s.clock + (long)(60.0f - v->gs.walk_frame);
+		else
+			v->flying = FALSE;
+		if (v->gs.buckle_phase == 0)
+			v->gs.buckle_phase = 1, v->gs.buckle_since = h3s.clock;
+		else if (v->gs.buckle_phase == 3)
+		{
+			/* (rising: lowered again from the amount it has - the lowering curve's u for it) */
+			float u = 1.0f - sqrtf(1.0f - (v->gs.buckle < 1.0f ? v->gs.buckle : 1.0f));
+
+			v->gs.buckle_phase = 1, v->gs.buckle_since = h3s.clock - (long)(u * 227.0f);
+		}
 		else if (v->gs.buckle_phase == 2)
 			v->gs.buckle_since = h3s.clock;
-		run_event("giant", "%s's %s broken: it buckles (down in 7.5 s)", h3s.squads[v->squad].name, h3sv.giants[g].section_name[section]);
+		run_event("giant", "%s's %s broken: it buckles (its walk cycle finished first, then down in 7.6 s)", h3s.squads[v->squad].name, h3sv.giants[g].section_name[section]);
 		return;
 	case H3SV_PART_SHIELD:
 		v->gs.shield_broken = TRUE;
@@ -3406,7 +3431,7 @@ static void giants_checkpoint(boolean restore)
 			real_point3d p;
 			real_vector3d forward, up = { 0.0f, 0.0f, 1.0f };
 
-			p.x = v->position[0], p.y = v->position[1], p.z = v->position[2] - v->gs.buckle * 6.0f;
+			p.x = v->position[0], p.y = v->position[1], p.z = v->position[2] - v->gs.buckle * giant_kneel_depth();
 			forward.i = (float)cos(v->facing), forward.j = (float)sin(v->facing), forward.k = 0.0f;
 			object_set_position(v->object, &p, &forward, &up);
 		}
@@ -3557,17 +3582,32 @@ static void giants_update(void)
 		for (n = 0; n < h3sv.giants[g].section_count && !v->gs.destroyed; n++)
 			if (h3sv.giants[g].section_kind[n] == H3SV_PART_LEG && v->gs.part_broken_at[n] && h3s.clock - v->gs.part_broken_at[n] >= 15 * 30)
 				v->gs.part_damage[n] = 0.0f, v->gs.part_broken_at[n] = 0;
+		/* (h3-camp10: its walk cycle's frame, a frame an update while it walks) */
+		if (v->flying && (v->gs.buckle_phase == 0 || v->gs.buckle_phase == 5))
+			v->gs.walk_frame = fmodf(v->gs.walk_frame + 1.0f, 60.0f);
 		switch (v->gs.buckle_phase)
 		{
-		case 1: /* (lowering: 225 updates, GI-7) */
-			v->gs.buckle = age >= 225 ? 1.0f : (float)age / 225.0f;
-			if (age >= 225)
+		case 5: /* (h3-camp10, GI-20: the walk cycle under way played to its end) */
+			if (h3s.clock >= v->gs.buckle_since)
+			{
+				v->flying = FALSE;
+				v->gs.buckle_phase = 1, v->gs.buckle_since = h3s.clock;
+				run_event("giant", "%s's walk cycle ended: it kneels", h3s.squads[v->squad].name);
+			}
+			break;
+		case 1: /* (lowering: h3-camp10, spec GI-20 - 227 updates on 1 - (1 - u)^2; round 9: 225 linear) */
+		{
+			float u = age >= 227 ? 1.0f : (float)age / 227.0f;
+
+			v->gs.buckle = 1.0f - (1.0f - u) * (1.0f - u);
+			if (age >= 227)
 			{
 				v->gs.buckle_phase = 2, v->gs.buckle_since = h3s.clock;
 				run_event("giant", "%s is down (buckled; %ld s at this difficulty)", h3s.squads[v->squad].name, pause[difficulty] / 30);
 				giant_test_shot("kneel");
 			}
 			break;
+		}
 		case 2: /* (down: the difficulty's pause, from the last leg broken) */
 			if (age >= pause[difficulty])
 			{
@@ -3575,11 +3615,15 @@ static void giants_update(void)
 				run_event("giant", "%s rises", h3s.squads[v->squad].name);
 			}
 			break;
-		case 3: /* (rising: 168 updates) */
-			v->gs.buckle = age >= 168 ? 0.0f : 1.0f - (float)age / 168.0f;
-			if (age >= 168)
-				v->gs.buckle_phase = 0;
+		case 3: /* (rising: h3-camp10, spec GI-20 - 173 updates on a cubic ease in-out; round 9: 168 linear) */
+		{
+			float u = age >= 173 ? 1.0f : (float)age / 173.0f, e = u < 0.5f ? 4.0f * u * u * u : 1.0f - 4.0f * (1.0f - u) * (1.0f - u) * (1.0f - u);
+
+			v->gs.buckle = 1.0f - e;
+			if (age >= 173)
+				v->gs.buckle_phase = 0, v->gs.buckle = 0.0f;
 			break;
+		}
 		case 4: /* (dying: it sinks for good from +87 to +297; +448 the death explosion, its crew dead) */
 			/* (the camp9 audit L-2: from the depth it had when the core died, not compounded tick by tick) */
 			v->gs.buckle = age < 87 ? v->gs.buckle_at_death : age >= 297 ? 1.0f :
@@ -3600,7 +3644,7 @@ static void giants_update(void)
 			real_point3d p;
 			real_vector3d forward, up = { 0.0f, 0.0f, 1.0f };
 
-			p.x = v->position[0], p.y = v->position[1], p.z = v->position[2] - v->gs.buckle * 6.0f;
+			p.x = v->position[0], p.y = v->position[1], p.z = v->position[2] - v->gs.buckle * giant_kneel_depth();
 			forward.i = (float)cos(v->facing), forward.j = (float)sin(v->facing), forward.k = 0.0f;
 			object_set_position(v->object, &p, &forward, &up);
 		}
