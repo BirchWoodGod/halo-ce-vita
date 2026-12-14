@@ -2551,6 +2551,14 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 				}
 			}
 		}
+		/* (h3-ai1: ai_task_status_exhausted - the value h3_ai1_task_value answers for an exhausted task, INFERRED numbering:
+		0 inactive, 1 active, 3 exhausted; Q-AI1-9) */
+		if (index >= (unsigned long)h3s.global_count && !strcmp(expression_text(e), "ai_task_status_exhausted") &&
+			__extension__ ({ boolean h3_ai1_step(int step); h3_ai1_step(2); }))
+		{
+			*value = 3.0f;
+			return TRUE;
+		}
 		if (index >= (unsigned long)h3s.global_count || !h3s.globals[index].known || h3s.globals[index].unknowable)
 			return FALSE;
 		*value = h3s.globals[index].value;
@@ -2578,6 +2586,16 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		return FALSE;
 	}
 	function = group_function(e, &argument);
+	/* (h3-ai1, the audit's M5: ai_task_status of a task value - h3_ai_round1.c's run; compared with ai_task_status_exhausted,
+	the only constant the missions use, below) */
+	if (function == _h3s_unknown && expression_at(get32(e + 0x10)) && !strcmp(expression_text(expression_at(get32(e + 0x10))), "ai_task_status"))
+	{
+		unsigned char const *ai = expression_at(argument);
+		boolean h3_ai1_task_value(unsigned long ai_value, int what, float *value);
+
+		return ai && (get16(ai + 6) & 0xFF) == H3S_EXPRESSION_VALUE && (get32(ai + 0x10) >> 29) == 5 &&
+			h3_ai1_task_value(get32(ai + 0x10), 3, value);
+	}
 	switch (function)
 	{
 	case _h3s_begin:
@@ -5752,6 +5770,12 @@ static void checkpoint_take(void)
 			h3s.checkpoint.zone_volume_disabled[k] = (unsigned char)h3s.zone_set_volumes[k].disabled;
 	}
 	giants_checkpoint(FALSE);
+	{
+		void h3_ai1_checkpoint(boolean restore);
+
+		/* (h3-ai1, the audit's H2: the AI tasks' run state kept with the checkpoint) */
+		h3_ai1_checkpoint(FALSE);
+	}
 	h3s.checkpoint.taken = TRUE;
 	h3s.checkpoint.saved++;
 	run_event("save", "checkpoint saved (game tick %ld, %ld beats)", h3s.checkpoint.tick, h3s.beats);
@@ -5824,6 +5848,11 @@ static boolean checkpoint_restore(void)
 	h3s.segments++;
 	devices_checkpoint(TRUE);
 	giants_checkpoint(TRUE);
+	{
+		void h3_ai1_checkpoint(boolean restore);
+
+		h3_ai1_checkpoint(TRUE);
+	}
 	/* (h3-camp10: a revert ends a pending safe save's watch and a lift rider's hold - the camp10 audit L4) */
 	safe_wait_report("a revert");
 	h3s_safe_wait.pending = FALSE;
