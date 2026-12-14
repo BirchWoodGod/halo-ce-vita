@@ -173,6 +173,9 @@ struct h3_spartan
 	/* (a weapon's counter: its numbers bitmap's ten images, tinted; NONE each
 	when it has none) */
 	short digit_bitmaps[10];
+	/* (hud1, HW-4: the assault rifle's compass - its bitmap's eight images, made as its own, picked by the facing;
+	NONE each when there is none) */
+	short compass_bitmaps[8];
 };
 
 /* the armour a model offers (h3_spartan_catalog): each region's permutations
