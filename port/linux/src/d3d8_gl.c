@@ -11095,4 +11095,6 @@ __attribute__((constructor)) static void halo3_screen_blur_install(void)
 	halo_screen_blur_pass = screen_blur_pass;
 	halo_screen_hold_pass = screen_hold_pass;
 }
+/* (h3-foliage1) a Halo 3 level's decorators */
+#include "h3_foliage_gl.inc"
 #endif

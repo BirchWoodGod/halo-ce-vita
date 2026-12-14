@@ -19224,6 +19224,9 @@ theirs, found by a first pass) */
 
 /* ---------- private code: decorators */
 
+/* (h3-foliage1: every set drawn instanced, not baked - h3_foliage_make.inc; HALO_H3_FOLIAGE_ROUND1=0 the below) */
+#include "h3_foliage_make.inc"
+
 /* The structure BSP's decorators (its clusters' decorator groups at 0xE8,
 0x3C each: placement count at 0, set at 2, placement buffer at 3, its first
 placement's byte at 4, position minimum at 8, a placement's step at 0x18; the sets
@@ -19253,6 +19256,7 @@ H3_ALIGN static void decorators_find(struct build *build)
 	unsigned long sets;
 	long total = getenv("HALO_H3_DECORATOR_TRIANGLES") ? atol(getenv("HALO_H3_DECORATOR_TRIANGLES")) : 6000;
 
+	if (foliage_wanted(build)) { foliage_find(build); return; }   /* (h3-foliage1) */
 	build->decorators = NULL;
 	build->decorator_count = 0;
 	if (total <= 0 || !h3_cache_block(cache, build->sbsp + H3_SBSP_DECORATOR_SETS, 0x10, &set_count, &sets))
@@ -21518,6 +21522,7 @@ H3_ALIGN static void decorators_add(struct build *build)
 	float light[3];
 	struct placed_page page;
 
+	if (foliage_wanted(build)) { foliage_collect(build); return; }   /* (h3-foliage1) */
 	if (!build->decorator_count || !build->decorator_buffers_open ||
 		!h3_cache_block(cache, build->sbsp + H3_SBSP_CLUSTERS, H3_CLUSTER_SIZE, &cluster_count, &clusters))
 	{
@@ -22983,6 +22988,8 @@ of Halo 3's angles, which instance_angles gives back) */
 		build->keys[best].slot = build->slot_count;
 		build->slot_key[build->slot_count++] = best;
 	}
+	if (foliage_wanted(build))   /* (h3-foliage1, RF-4: no instance left out for want of a slot) */
+		foliage_keys_alias(build);
 	/* the keys a placement of which this engine would not place as scenery
 	or a light fixture (object_types_place_objects: its origin and centre
 	outside the level's leaves - a palm tree's foot in the ground, a brace's
