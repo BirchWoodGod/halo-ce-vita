@@ -2362,6 +2362,33 @@ static boolean line_start(char const *line)
 		}
 		return FALSE;
 	}
+	/* (h2-bugfix1, tests: "blastplayer EFFECT dx dy dz" - a blast beside the player, for the damage flash) */
+	if (!strcmp(word, "blastplayer"))
+	{
+		char what[160] = "", *plus;
+		float dx = 0.0f, dy = 0.0f, dz = 0.0f;
+		long effect, unit = player_unit_get() ? R.player_unit : NONE;
+
+		if (sscanf(line, "%*s %159s %f %f %f", what, &dx, &dy, &dz) >= 1 && unit != NONE)
+		{
+			struct damage_data damage;
+			real_point3d at = object_get(unit)->object.position;
+
+			for (plus = what; (plus = strchr(plus, '+')) != NULL; )
+				*plus = ' ';
+			if ((effect = tag_find_named('jpt!', what)) == NONE)
+				return FALSE;
+			at.x += dx, at.y += dy, at.z += dz;
+			damage_data_new(&damage, effect);
+			damage.origin = at;
+			damage.epicenter = at;
+			scenario_location_from_point(&damage.location, &at);
+			area_of_effect_cause_damage(&damage, NONE);
+			platform_log("range: blastplayer %s at %.3f %.3f %.3f: shield %.3f body %.3f", tag_get_name(effect), at.x, at.y, at.z,
+				object_get(unit)->object.shield_vitality, object_get(unit)->object.body_vitality);
+		}
+		return FALSE;
+	}
 	if (!strcmp(word, "blastat"))
 	{
 		char what[160] = "", name[32] = "", *plus;

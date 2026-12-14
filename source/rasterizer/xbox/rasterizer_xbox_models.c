@@ -695,7 +695,7 @@ void _rasterizer_model_end(
 			rasterizer_set_stencil_mode(RASTERIZER_STENCIL_MODE_REJECT);
 			rasterizer_set_frustum_z(0.0f, 0.0f);
 		}
-		local_parameters = NULL;
+		HALO3_HOOK_MODEL_END() local_parameters = NULL;
 	}
 
 	return;
@@ -726,7 +726,7 @@ void _rasterizer_model_begin(
 				rasterizer_globals.first_person_weapon_far_clip_distance);
 		}
 
-		local_parameters = parameters;
+		local_parameters = parameters; HALO3_HOOK_MODEL_BEGIN(local_sky_flag, parameters)
 		local_parameters_queued_flag = FALSE;
 		local_do_not_change_z_stencil_states =
 			do_not_change_z_stencil_states;
@@ -1236,7 +1236,7 @@ void rasterizer_model_draw_environment_shader(
 				_model_vertex_shader_permutation_reflection;
 		}
 
-		rasterizer_set_vertex_shader_permutation(
+		HALO3_HOOK_OBJ8_PERMUTATION(shader, 1, vertex_shader_permutation) rasterizer_set_vertex_shader_permutation(
 			_rasterizer_vertex_shader_model,
 			vertex_buffer ?
 				vertex_buffer->type :
@@ -1487,7 +1487,7 @@ void rasterizer_model_draw_environment_shader(
 				PS_REGISTER_T2 | PS_CHANNEL_ALPHA,
 				0));
 
-		rasterizer_draw(
+		HALO3_HOOK_OBJ8_BEGIN(shader, 1, &local_parameters->lighting, TEST_FLAG(shader_environment->environment.flags, _shader_environment_alpha_tested_bit), FALSE) rasterizer_draw(
 			triangle_buffer,
 			dynamic_triangle_buffer_index,
 			0,
@@ -1495,7 +1495,7 @@ void rasterizer_model_draw_environment_shader(
 			vertex_buffer,
 			dynamic_vertex_buffer_index);
 
-		rd_set_pixel_word(D3DRS_PSRGBINPUTS0,
+		HALO3_HOOK_OBJ8_END() rd_set_pixel_word(D3DRS_PSRGBINPUTS0,
 			PS_COMBINERINPUTS(
 				PS_REGISTER_T2,
 				PS_REGISTER_C1,
@@ -1539,7 +1539,7 @@ void _rasterizer_model_draw(
 	struct vertex_buffer const *vertex_buffer,
 	long dynamic_vertex_buffer_index)
 {
-	HALO2(HALO2_DRAW_LABEL("model", shader))
+	HALO2(HALO2_DRAW_LABEL("model", shader)) HALO3_HOOK_MODEL_DRAW_FLAG(0)
 	struct shader_transparent_plasma_definition const *plasma;
 	short intensity_exponent_source;
 	struct transparent_geometry_group *group;
@@ -1650,7 +1650,7 @@ void _rasterizer_model_draw(
 		else if (local_model_effect_type == _render_model_effect_type_none)
 		{
 			if (shader->base.type == _shader_type_environment)
-			{
+			{ HALO3_HOOK_MODEL_DRAW_FLAG(1)
 				rasterizer_model_draw_environment_shader(
 					shader,
 					shader_permutation_index,
@@ -1940,7 +1940,7 @@ void _rasterizer_model_draw(
 						_model_vertex_shader_permutation_reflection;
 				}
 
-				rasterizer_set_vertex_shader_permutation(
+				HALO3_HOOK_OBJ8_PERMUTATION(shader, 0, vertex_shader_permutation) rasterizer_set_vertex_shader_permutation(
 					_rasterizer_vertex_shader_model,
 					vertex_buffer ?
 						vertex_buffer->type :
@@ -1996,7 +1996,7 @@ void _rasterizer_model_draw(
 				vertex_constants[2].n[1] = 1.0f;
 				vertex_constants[2].n[2] = 0.0f;
 				vertex_constants[2].n[3] = 0.0f;
-				specular_constants[0][0] = perpendicular.red - parallel.red;
+				HALO3_HOOK_MODEL_DRAW(self_illumination_color, perpendicular, parallel) specular_constants[0][0] = perpendicular.red - parallel.red;
 				specular_constants[0][1] = perpendicular.green - parallel.green;
 				specular_constants[0][2] = perpendicular.blue - parallel.blue;
 				specular_constants[0][3] = perpendicular.alpha - parallel.alpha;
@@ -2207,7 +2207,7 @@ void _rasterizer_model_draw(
 				ammo_counter_lighting_draw_begin(shader, pixel_shader.rgb_outputs[7]);
 				/* port: an OpenSauce map's normal maps, specular maps and
 				specular lighting for this shader (bgfx) */
-				opensauce_shader_extensions_model_begin(shader);
+				opensauce_shader_extensions_model_begin(shader); HALO3_HOOK_OBJ8_BEGIN(shader, 0, &local_parameters->lighting, !alpha_blended_decal && !TEST_FLAG(shader_model->model.flags, _shader_model_not_alpha_tested_bit), alpha_blended_decal)
 
 				rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
 
@@ -2292,7 +2292,7 @@ void _rasterizer_model_draw(
 				}
 				/* port: the screen's output as it was, before the fog or the next material */
 				ammo_counter_lighting_draw_end();
-				opensauce_shader_extensions_model_end(); HALO2_MODEL_PASS(shader_model, shader_permutation_index, triangle_buffer, dynamic_triangle_buffer_index, triangle_count, vertex_buffer, dynamic_vertex_buffer_index, alpha_blended_decal)
+				opensauce_shader_extensions_model_end(); HALO3_HOOK_OBJ8_END() HALO2_MODEL_PASS(shader_model, shader_permutation_index, triangle_buffer, dynamic_triangle_buffer_index, triangle_count, vertex_buffer, dynamic_vertex_buffer_index, alpha_blended_decal)
 			}
 
 			if (local_environment_fog_screen_flag)

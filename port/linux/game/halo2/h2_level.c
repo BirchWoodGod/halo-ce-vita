@@ -464,8 +464,12 @@ enum
 	_derived_recipe_weapon_masked,       /* h2w_plasma_masked(args[0], args[1]) */
 	_derived_recipe_weapon_reduced,      /* a weapon's image: textures.dat's (args[0] reference, args[1] bytes, args[2] w | h << 16)
 	                                        halved to args[3] and made DXT1 - h2w_texture_reduced */
-	_derived_recipe_effect_dxt3          /* an effect's sheet image: textures.dat's DXT3 (args[0] reference, args[1] bytes)
+	_derived_recipe_effect_dxt3,         /* an effect's sheet image: textures.dat's DXT3 (args[0] reference, args[1] bytes)
 	                                        made DXT5 - h2_effects.c h2fx_image_dxt3 */
+	_derived_recipe_effect_premultiplied /* (h2-bugfix1) an additive user's copy of an effect's sheet image on an Xbox map:
+	                                        the cache's DXT3/DXT5/A8Y8/A4R4G4B4/A8R8G8B8 (args[0] reference, args[1] bytes,
+	                                        args[2] its format) with its colour times its alpha - h2_effects.c
+	                                        h2fx_image_premultiplied_copy, h2fx_premultiply_pixels */
 };
 
 /* (h2_weapons.c) a maker's shaders made once a build: its own list */
@@ -500,6 +504,7 @@ struct bitmap
 	unsigned short usage;       /* this engine's usage (5: a bump map, vector map); 0 default */
 	unsigned char *pixels;      /* (made here, not Halo 2's: written as they are) */
 	unsigned long pixels_size;
+	boolean premultiplied;      /* (h2-bugfix1) an additive users' copy, its colour times its alpha: h2fx_image_premultiplied_copy */
 	boolean pixels_put;         /* (h3vita, h3_sandbox_pixels_flush) its pixels already in the level's file at file_offset, size */
 	unsigned char *sidecar_pixels;   /* (made ones) full-size pixels for the PC tier's sidecar, the same format */
 	struct derived_recipe sidecar_recipe;  /* (a direct level) how those are made again, when not by recipe's maker */
@@ -21008,6 +21013,8 @@ H2_ALIGN static boolean bitmap_pixels(struct build *build, struct bitmap *b, uns
 H2_ALIGN static long derived_biped_multipurpose(struct build *build, char const *path, unsigned long const *args);
 H2_ALIGN static short h2w_digit_shader(struct build *build, long shader_tag, int place);
 H2_ALIGN static void h2fx_dxt3_to_dxt5(unsigned char *block);
+H2_ALIGN static void h2fx_dxt5_premultiply(unsigned char *block);
+H2_ALIGN static int h2fx_premultiply_pixels(unsigned char *p, unsigned long size, int format);
 H2_ALIGN static boolean h2w_texture_reduced(unsigned char *p, unsigned long w, unsigned long h, unsigned long limit,
 	unsigned char **out, unsigned long *total, long *levels, unsigned long *out_w, unsigned long *out_h);
 H2_ALIGN static short h2w_meter_shader(struct build *build, long shader_tag, char const *name);
@@ -21086,6 +21093,25 @@ H2_ALIGN static boolean derived_make(struct h2_cache *cache, unsigned long flags
 			for (i = 0; i + 16 <= got; i += 16)
 				h2fx_dxt3_to_dxt5(out + i);
 			*pixels = out, *size = got, found = TRUE;
+		}
+		if (p)
+			h2_cache_texture_free(cache, p);
+		free(build);
+		return found;
+	}
+	/* (h2-bugfix1: an additive effect's sheet image premultiplied: h2_effects.c's h2fx_image_premultiply) */
+	if (kind == _derived_recipe_effect_premultiplied)
+	{
+		unsigned long got = 0, i;
+		unsigned char *p = h2_cache_texture_read(cache, recipe->args[0], recipe->args[1], &got), *out = p ? malloc(got ? got : 1) : NULL;
+
+		if (out)
+		{
+			memcpy(out, p, got);
+			if (h2fx_premultiply_pixels(out, got, (int)recipe->args[2]) != NONE)
+				*pixels = out, *size = got, found = TRUE;
+			else
+				free(out);
 		}
 		if (p)
 			h2_cache_texture_free(cache, p);
@@ -29754,16 +29780,20 @@ without it, nor one made without them by a run with one. A direct level
 (h2-build4, the Fable milestone A audit's A-7 and B-6: the switches the
 level's make reads too)
   4 HALO_H2_AI_SPEC=0 (h2_vehicles.c's turret gun and vehicle gun bound)
-  8 HALO_H2_XBOX_CONSTANTS_OLD (h2_materials.c)   16 HALO_H2_XBOX_SKY_TINT_OLD (h2_level.c) */
+  8 HALO_H2_XBOX_CONSTANTS_OLD (h2_materials.c)   16 HALO_H2_XBOX_SKY_TINT_OLD (h2_level.c)
+(h2-bugfix1, its audit M-3)
+  32 the additive sheets' premultiplied copies off (HALO_H2_ADDITIVE_PREMULTIPLY=0 or HALO_H2_BUGFIX1=0, h2_effects.c) */
 unsigned long h2_level_build_switches(void)
 {
 	char const *spec = getenv("HALO_H2_AI_SPEC");
+	int h2_bugfix1_switch(char const *name);
 
 	return (getenv("HALO_H2_INSTANCE_POINT_PER_DEFINITION") ? 1UL : 0UL) |
 		(getenv("HALO_H2_INSTANCE_TOP_OLD") ? 2UL : 0UL) |
 		(spec && *spec && !atoi(spec) ? 4UL : 0UL) |
 		(getenv("HALO_H2_XBOX_CONSTANTS_OLD") ? 8UL : 0UL) |
-		(getenv("HALO_H2_XBOX_SKY_TINT_OLD") ? 16UL : 0UL);
+		(getenv("HALO_H2_XBOX_SKY_TINT_OLD") ? 16UL : 0UL) |
+		(!h2_bugfix1_switch("ADDITIVE_PREMULTIPLY") ? 32UL : 0UL);
 }
 
 /* this build's Halo 2 compatibility, as a join and a listing say it

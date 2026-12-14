@@ -97,9 +97,11 @@ by name there, in place of this engine's postprocess */
 level's lightmap holds half its light: the texture pass doubles it, the
 source's colour times the destination's added to itself
 (port/linux/game/halo2/h2_lighting.c h2_lighting_overbright) */
+/* (rfix5, review L5: the doubled blend doubles the alpha too - the specular mask the later passes read reaches 2 on a
+Halo 3 level, in step with the doubled diffuse; it rests on the frame being a float target there, h3_frame.c) */
 #define HALO2_HOOK_ENVIRONMENT_OVERBRIGHT(normal) \
-	{ extern int halo2_mode_lighting_overbright(void); \
-	if ((normal) && halo2_mode_lighting_overbright()) D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR); }
+	{ extern int halo2_mode_environment_overbright(void); \
+	if ((normal) && halo2_mode_environment_overbright()) D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR); }
 
 /* (hud.c) a Halo 2 level's own HUD (port/linux/game/halo2/h2_hud.c) drawn
 in place of this engine's weapon and unit HUD and its damage chevrons:
@@ -157,6 +159,60 @@ lightmap as Halo 2's (port/linux/game/halo2/h2_render_port.c) */
 	halo2_mode_material_lightmap((shader_environment), (pixel_shader), \
 	(shader_environment)->environment.self_illumination.map.index, \
 	TEST_FLAG((shader_environment)->environment.flags, _shader_environment_alpha_tested_bit) ? 1 : 0, (lightmap_ok)); }
+
+/* (rfix4, rasterizer_xbox_environment.c's texture and lightmap passes) a Halo 3 level's material drawn per pixel by
+its own program from its textures as the disc stores them (port/linux/game/halo2/h3_tex4.inc); HALO3_HOOK_TEX4_END
+after the draw gives the translated programs back */
+#define HALO3_HOOK_TEX4_TEXTURE_PASS(shader_environment, normal_mode) \
+	{ extern boolean h3_tex4_texture_pass(void const *, int, float); \
+	h3_tex4_texture_pass((shader_environment), (normal_mode), global_frame_parameters.game_time_sec); }
+#define HALO3_HOOK_TEX4_LIGHTMAP_PASS(shader_environment, material_color, bump_scale, self_illumination_map, lightmap_ok) \
+	{ extern boolean h3_tex4_lightmap_pass(void const *, unsigned long, float const *, short, int, float); \
+	h3_tex4_lightmap_pass((shader_environment), (material_color), (bump_scale), (self_illumination_map), (lightmap_ok), \
+	global_frame_parameters.game_time_sec); }
+#define HALO3_HOOK_TEX4_END() { extern void h3_tex4_pass_end(void); h3_tex4_pass_end(); }
+/* (rfix6, render-lighting.md RL-4: an object's light is not capped) a Halo 3 level's model draws - not the sky's - with
+their lights, reflection and self-illumination at a quarter (the NV2A's vertex colours and combiners stop at 1) and the
+draw's colour times 4 into the float frame (d3d8_gl.c, nv2a_psh.c's _xgpu_hdr_tag_h3_object): h3_object_light.c */
+#define HALO3_HOOK_MODEL_BEGIN(sky, parameters) \
+	{ extern void h3_model_scale_begin(int, int, int); h3_model_scale_begin((sky), (parameters)->effect.type, \
+	TEST_FLAG((parameters)->geometry_flags, _rasterizer_geometry_first_person_bit) ? 1 : 0); }
+#define HALO3_HOOK_MODEL_END() { extern void h3_model_scale_end(void); h3_model_scale_end(); }
+#define HALO3_HOOK_MODEL_LIGHTING(c) \
+	{ extern float h3_model_scale_light(void); float h3_s_ = h3_model_scale_light(); int h3_i_; \
+	if (h3_s_ != 1.0f) { \
+		for (h3_i_ = 0; h3_i_ < MAXIMUM_RENDERED_POINT_LIGHTS; h3_i_++) { \
+			(c).point_lights[h3_i_].color.red *= h3_s_; (c).point_lights[h3_i_].color.green *= h3_s_; \
+			(c).point_lights[h3_i_].color.blue *= h3_s_; } \
+		for (h3_i_ = 0; h3_i_ < MAXIMUM_RENDERED_DISTANT_LIGHTS; h3_i_++) { \
+			(c).distant_lights[h3_i_].color.red *= h3_s_; (c).distant_lights[h3_i_].color.green *= h3_s_; \
+			(c).distant_lights[h3_i_].color.blue *= h3_s_; } \
+		(c).ambient_color.red *= h3_s_; (c).ambient_color.green *= h3_s_; (c).ambient_color.blue *= h3_s_; } }
+#define HALO3_HOOK_MODEL_DRAW(self_illumination, perpendicular, parallel) \
+	{ extern float h3_model_scale_light(void); float h3_s_ = h3_model_scale_light(); \
+	if (h3_s_ != 1.0f) { (self_illumination).red *= h3_s_; (self_illumination).green *= h3_s_; \
+		(self_illumination).blue *= h3_s_; (perpendicular).alpha *= h3_s_; (parallel).alpha *= h3_s_; } } \
+	HALO3_HOOK_MODEL_DRAW_FLAG(1)
+#define HALO3_HOOK_MODEL_DRAW_FLAG(on) { extern void h3_model_scale_draw(int); h3_model_scale_draw(on); }
+/* (rfix7, render-textures.md RT-8: a Halo 3 material drawn through the model path per pixel - h3_obj8.inc) before the
+model draw's vertex program is chosen: its reflection permutation where the draw is drawn there; before it draws: its
+program and textures; after: the translated programs again. environment: the shader is an environment shader (the
+Scarab's hull drawn as a model) */
+#define HALO3_HOOK_OBJ8_PERMUTATION(shader, environment, permutation) \
+	{ extern int h3_obj8_wanted(void const *, int); if (h3_obj8_wanted((shader), (environment))) \
+		(permutation) = _model_vertex_shader_permutation_reflection; }
+#define HALO3_HOOK_OBJ8_BEGIN(shader, environment, lighting, alpha_tested, blended) \
+	{ extern void h3_obj8_begin(void const *, int, void const *, void const *, void const *, int, int); \
+	h3_obj8_begin((shader), (environment), (lighting), &global_window_parameters.camera, &global_window_parameters.frustum, \
+		(alpha_tested) ? 1 : 0, (blended) ? 1 : 0); }
+#define HALO3_HOOK_OBJ8_END() { extern void h3_obj8_end(void); h3_obj8_end(); }
+#define HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment) \
+	{ extern void h3_tex4_draw_begin(void const *); h3_tex4_draw_begin(shader_environment); }
+/* (rfix4, rasterizer_xbox.c rasterizer_set_texture_bitmap_data) a Halo 3 level's bitmap set at a stage drawn from its
+texels at the size the disc stores (h3_tex4.inc's substitutes) */
+#define HALO3_HOOK_TEX4_STAGE(stage, bitmap, texture) \
+	{ extern void h3_tex4_stage(short, long, short, short, long, void const *); \
+	h3_tex4_stage((stage), (bitmap)->tag_index, (bitmap)->width, (bitmap)->height, (bitmap)->pixels_offset, (texture)); }
 
 /* (structure_render.c, after the environment's texture pass) a Halo 3
 level's self-illumination added, unlit and not times the base map, as Halo 3
@@ -470,6 +526,19 @@ void platform_log(const char *format, ...);
 
 #define HALO2_HOOK_DETAIL_ASPECT(shader_environment, constants)
 #define HALO2_HOOK_TEXTURE_PASS(shader_environment, pixel_shader, normal_mode)
+#define HALO3_HOOK_TEX4_TEXTURE_PASS(shader_environment, normal_mode)
+#define HALO3_HOOK_TEX4_LIGHTMAP_PASS(shader_environment, material_color, bump_scale, self_illumination_map, lightmap_ok)
+#define HALO3_HOOK_TEX4_END()
+#define HALO3_HOOK_MODEL_BEGIN(sky, parameters)
+#define HALO3_HOOK_MODEL_END()
+#define HALO3_HOOK_MODEL_LIGHTING(c)
+#define HALO3_HOOK_MODEL_DRAW(self_illumination, perpendicular, parallel)
+#define HALO3_HOOK_MODEL_DRAW_FLAG(on)
+#define HALO3_HOOK_OBJ8_PERMUTATION(shader, environment, permutation)
+#define HALO3_HOOK_OBJ8_BEGIN(shader, environment, lighting, alpha_tested, blended)
+#define HALO3_HOOK_OBJ8_END()
+#define HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment)
+#define HALO3_HOOK_TEX4_STAGE(stage, bitmap, texture)
 #define HALO2_HOOK_MATERIAL_LIGHTMAP(shader_environment, pixel_shader, lightmap_ok)
 #define HALO2_HOOK_OBJECT_LIGHTMAP(color)
 #define HALO2_HOOK_OBJECT_SKY(position, structure_bsp)

@@ -43,6 +43,8 @@ no lights (a test of the model path's scale).
 #include "objects/objects.h"
 #include "units/units.h"
 #include "render/render.h"
+#include "render/render_cameras.h"
+#include "render/render_cameras_internal.h"
 #include "tag_files/tag_groups.h"
 
 #include <math.h>
@@ -223,6 +225,118 @@ struct render_lighting *h3_first_person_lighting(long unit_index, struct render_
 	return &lighting;
 }
 
+/* (rfix7) HALO_H3_OBJ_MATERIALS (on): Halo 3's object and instance materials drawn per pixel and their light found
+(h3_obj8.inc, h3_level.c); 0: all of it off, as rfix6. h3_obj8_on(name): that and the part's own switch name (on unless
+0) */
+int h3_obj8_on(char const *name)
+{
+	static int master = -1;
+	char const *setting;
+
+	if (master < 0)
+		master = !(getenv("HALO_H3_OBJ_MATERIALS") && !atoi(getenv("HALO_H3_OBJ_MATERIALS")));
+	if (!master)
+		return 0;
+	setting = name ? getenv(name) : NULL;
+	return !(setting && *setting && !atoi(setting));
+}
+
+static int model_scale_active;
+
+/* (rfix7, h3_obj8.inc) the view's rays at the screen's centre, right edge and top, from the camera, world space */
+void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3])
+{
+	real_point2d screen;
+	real_point3d origin;
+	real_vector3d centre, right, up;
+	int k;
+
+	screen.x = 0.0f, screen.y = 0.0f;
+	render_camera_screen_to_world(camera, frustum, &screen, &origin, &centre);
+	screen.x = 1.0f, screen.y = 0.0f;
+	render_camera_screen_to_world(camera, frustum, &screen, &origin, &right);
+	screen.x = 0.0f, screen.y = -1.0f;
+	render_camera_screen_to_world(camera, frustum, &screen, &origin, &up);
+	for (k = 0; k < 3; k++)
+	{
+		rays[0][k] = centre.n[k];
+		rays[1][k] = right.n[k] - centre.n[k];
+		rays[2][k] = up.n[k] - centre.n[k];
+	}
+}
+
+/* (rfix7, h3_obj8.inc) a model draw's light: its ambient, its first distant light's travel and colour, its second's */
+void h3_obj8_lighting(void const *lighting_data, float out[5][3])
+{
+	struct render_lighting const *lighting = lighting_data;
+	int k;
+
+	for (k = 0; k < 3; k++)
+	{
+		out[0][k] = lighting->ambient_color.n[k];
+		out[1][k] = lighting->distant_light_count > 0 ? lighting->distant_lights[0].direction.n[k] : 0.0f;
+		out[2][k] = lighting->distant_light_count > 0 ? lighting->distant_lights[0].color.n[k] : 0.0f;
+		out[3][k] = lighting->distant_light_count > 1 ? lighting->distant_lights[1].direction.n[k] : 0.0f;
+		out[4][k] = lighting->distant_light_count > 1 ? lighting->distant_lights[1].color.n[k] : 0.0f;
+	}
+}
+
+/* (rfix7) whether this model draw is one rfix6 lights uncapped (a Halo 3 level's, not the sky's, menu's or an effect's) */
+int h3_model_scale_is_active(void)
+{
+	return model_scale_active;
+}
+
+/* (rfix6, RL-4) HALO_H3_OBJECT_UNCAPPED: an object's light past 1 (on) */
+static int uncapped_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_OBJECT_UNCAPPED") && !atoi(getenv("HALO_H3_OBJECT_UNCAPPED")));
+	return on;
+}
+
+/* (rfix6, RL-4) a model's draws: on a Halo 3 level whose frame pass draws (a float frame), not the sky's, not the main
+menu's (its lights were fitted capped - a STAND-IN kept), without an effect - its lights, reflection and
+self-illumination at a quarter (rasterizer_set_model_lighting, _rasterizer_model_draw) and the draw's colour times 4
+(d3d8_gl.c): the light reaches 4 where the NV2A's vertex colours and combiners stop at 1 (model_scale_active above) */
+extern int halo_h3_model_scale_draw;
+
+/* whether this level's objects may take light past 1 now */
+static int model_scale_on(void)
+{
+	int h3_frame_pass_drawing(void);
+	boolean h3_menu_scene(void);
+
+	return uncapped_on() && globals.ready && h3_frame_pass_drawing() && !h3_menu_scene();
+}
+
+void h3_model_scale_begin(int sky, int effect_type, int first_person)
+{
+	int halo2_mode_game(void);
+
+	(void)first_person;
+	model_scale_active = !sky && effect_type == 0 && halo2_mode_game() == 3 && model_scale_on();
+	halo_h3_model_scale_draw = 0;
+}
+
+void h3_model_scale_end(void)
+{
+	model_scale_active = 0;
+	halo_h3_model_scale_draw = 0;
+}
+
+float h3_model_scale_light(void)
+{
+	return model_scale_active ? 0.25f : 1.0f;
+}
+
+void h3_model_scale_draw(int on)
+{
+	halo_h3_model_scale_draw = model_scale_active && on;
+}
+
 boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
 	float u, float v)
 {
@@ -363,15 +477,20 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 			lighting->distant_lights[0].color.n[k] = lighting->distant_lights[1].color.n[k] = 0.0f;
 		return TRUE;
 	}
-	/* a placed scenery's own probe */
-	if (object->object.type == _object_type_scenery)
+	/* a placed scenery's own probe (rfix7: and an instance placed as an object of another type - the level's makes
+	place some as machines, The Storm's cage crates among them - its own instance probe: h3_level.c gives every one
+	placed as an object its light, per vertex or by its own lightmap coordinates; HALO_H3_INSTANCE_OWN_PROBE=0 or
+	HALO_H3_OBJ_MATERIALS=0: scenery only, as rfix6) */
+	if (object->object.type == _object_type_scenery || h3_obj8_on("HALO_H3_INSTANCE_OWN_PROBE"))
 	{
+		boolean scenery_type = object->object.type == _object_type_scenery;
+
 		for (i = 0; i < globals.count; i++)
 		{
 			struct probe const *p = &globals.probes[i];
 			float dx, dy, dz;
 
-			if (p->kind != _h3_object_light_probe_scenery && p->kind != _h3_object_light_probe_instance)
+			if ((p->kind != _h3_object_light_probe_scenery || !scenery_type) && p->kind != _h3_object_light_probe_instance)
 				continue;
 			dx = p->position[0] - object->object.position.x;
 			dy = p->position[1] - object->object.position.y;
@@ -553,9 +672,13 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 		float ambient = drawn[1][k] < square ? 0.5f * (square + drawn[1][k]) : square;
 		float front = drawn[0][k] - ambient, back = drawn[1][k] - ambient;
 
-		lighting->ambient_color.n[k] = PIN(ambient, 0.0f, 1.0f);
-		lighting->distant_lights[0].color.n[k] = PIN(front, 0.0f, 1.0f);
-		lighting->distant_lights[1].color.n[k] = PIN(back, 0.0f, 1.0f);
+		/* (rfix6, render-lighting.md RL-4: not capped at 1 - the model draws take a quarter of these and give the
+		colour back times 4 into the float frame, h3_model_scale_begin; HALO_H3_OBJECT_UNCAPPED=0: capped, as rfix5) */
+		float most = model_scale_on() ? 4.0f : 1.0f;
+
+		lighting->ambient_color.n[k] = PIN(ambient, 0.0f, most);
+		lighting->distant_lights[0].color.n[k] = PIN(front, 0.0f, most);
+		lighting->distant_lights[1].color.n[k] = PIN(back, 0.0f, most);
 		/* (a distant light's direction is the way its light travels) */
 		lighting->distant_lights[0].direction.n[k] = -d[k];
 		lighting->distant_lights[1].direction.n[k] = d[k];
@@ -601,5 +724,13 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 	(void)object_index; (void)lighting; (void)sampled; (void)lightmap_bitmap; (void)u; (void)v;
 	return FALSE;
 }
+void h3_model_scale_begin(int sky, int effect_type, int first_person) { (void)sky; (void)effect_type; (void)first_person; }
+void h3_model_scale_end(void) { }
+int h3_obj8_on(char const *name) { (void)name; return 0; }
+void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3]) { (void)camera; (void)frustum; memset(rays, 0, sizeof(float[3][3])); }
+void h3_obj8_lighting(void const *lighting, float out[5][3]) { (void)lighting; memset(out, 0, sizeof(float[5][3])); }
+int h3_model_scale_is_active(void) { return 0; }
+float h3_model_scale_light(void) { return 1.0f; }
+void h3_model_scale_draw(int on) { (void)on; }
 
 #endif

@@ -9996,7 +9996,7 @@ static void handle_custom_starting_equipment(
 						&placement_data,
 						definition_index,
 						NONE);
-					weapon_index = object_new(&placement_data);
+					HALO2({ extern void h3_gameplay_starting_weapon_place(long, struct object_placement_data *) __attribute__((weak)); if (h3_gameplay_starting_weapon_place) h3_gameplay_starting_weapon_place(unit_index, &placement_data); /* port: a Halo 3 level's starting weapon made where its player stands - at the origin, outside Guardian's map, it was not connected and not given (h3_gameplay.c) */ }) weapon_index = object_new(&placement_data);
 					if (weapon_index != NONE)
 					{
 						struct object_datum *weapon = object_get_and_verify_type(
@@ -10093,7 +10093,7 @@ static void game_engine_give_loadout(
 		if (definition_index == NONE)
 			continue;
 		object_placement_data_new(&placement_data, definition_index, NONE);
-		weapon_index = object_new(&placement_data);
+		HALO2({ extern void h3_gameplay_starting_weapon_place(long, struct object_placement_data *) __attribute__((weak)); if (h3_gameplay_starting_weapon_place) h3_gameplay_starting_weapon_place(unit_index, &placement_data); /* port: a Halo 3 level's starting weapon made where its player stands - at the origin, outside Guardian's map, it was not connected and not given (h3_gameplay.c) */ }) weapon_index = object_new(&placement_data);
 		if (weapon_index == NONE)
 			continue;
 		if (!first && unit_has_weapon_definition_index(unit_index, definition_index))

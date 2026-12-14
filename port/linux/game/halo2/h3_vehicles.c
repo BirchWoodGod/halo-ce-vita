@@ -253,6 +253,13 @@ H2_ALIGN static boolean h3v_seat_read(struct h3_cache *cache, unsigned long at, 
 	seat->entry_radius = h3_cache_readf(cache, at + H3V_SEAT_ENTRY_RADIUS);
 	/* (round 3: the entry marker's facing angle, after its cone angle) */
 	seat->facing_angle = h3_cache_readf(cache, at + H3V_SEAT_ENTRY_RADIUS + 8);
+	/* (h3-camp10, spec DV-13: its entry marker (0xC) and that marker's cone (after the entry radius); a cone over 2 pi read as
+	degrees) */
+	text = h3_cache_string(cache, h3_cache_read32(cache, at + 0xC));
+	snprintf(seat->entry_marker, sizeof(seat->entry_marker), "%s", text ? text : "");
+	seat->cone_angle = h3_cache_readf(cache, at + H3V_SEAT_ENTRY_RADIUS + 4);
+	if (seat->cone_angle > 6.3f)
+		seat->cone_angle *= 0.01745329f;
 	h3w_name(cache, h3_cache_read32(cache, at + H3V_SEAT_CAMERA_MARKER), seat->camera_marker, sizeof(seat->camera_marker));
 	text = h3_cache_string(cache, h3_cache_read32(cache, at + H3V_SEAT_CAMERA_MARKER));
 	if (!text || !text[0])
@@ -1607,6 +1614,15 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 			}
 		}
 	}
+	/* (h3-camp10, DV-13 test: HALO_H3_SEAT_LOG=1 lists the made model's entry markers) */
+	if (getenv("HALO_H3_SEAT_LOG") && atoi(getenv("HALO_H3_SEAT_LOG")))
+	{
+		long c;
+
+		for (c = 0; c < v->model.marker_count; c++)
+			if (strstr(v->model.markers[c].name, "enter"))
+				platform_log("h3 vehicles: %s marker '%s' (node %d)", v->name, v->model.markers[c].name, (int)v->model.markers[c].node);
+	}
 	h2v_native_begin(v);
 	h3v_model_unturn_root(v);
 	h2v_native_finish(v);
@@ -1675,6 +1691,42 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 	{
 		if (v->seats[i].camera_point_count > 0)
 			v->seats[i].track_slot = v->seat_track_count++;
+	}
+	/* (h3-camp10, spec DV-13) each seat's entry marker in the made model's frame: its place, and its forward - the quaternion's
+	row or column, whichever points out from the model's middle (the convention not checked: INFERRED, logged) */
+	for (i = 0; i < v->seat_count; i++)
+	{
+		struct h2v_seat *seat = &v->seats[i];
+		char name[40];
+		long c;
+		int q;
+
+		snprintf(name, sizeof(name), "%s", seat->entry_marker);
+		for (q = 0; name[q]; q++)
+			if (name[q] == '_')
+				name[q] = ' ';
+		if (!name[0] || !h2v_marker_place(&v->model, name, seat->entry_place))
+			continue;
+		for (c = 0; c < v->model.marker_count; c++)
+		{
+			struct h2w_marker const *mk = &v->model.markers[c];
+			float r[9], a[3], b[3];
+			float const *inv;
+
+			if (strcmp(mk->name, name) || mk->node < 0 || mk->node >= v->model.node_count)
+				continue;
+			inv = v->model.nodes[mk->node].inverse;
+			h2v_quaternion_matrix(mk->rotation, v->convention, r);
+			for (q = 0; q < 3; q++)
+			{
+				a[q] = inv[3 * q] * r[0] + inv[3 * q + 1] * r[1] + inv[3 * q + 2] * r[2];
+				b[q] = inv[3 * q] * r[0] + inv[3 * q + 1] * r[3] + inv[3 * q + 2] * r[6];
+			}
+			memcpy(seat->entry_forward, a[0] * seat->entry_place[0] + a[1] * seat->entry_place[1] >=
+				b[0] * seat->entry_place[0] + b[1] * seat->entry_place[1] ? a : b, sizeof(seat->entry_forward));
+			seat->entry_found = TRUE;
+			break;
+		}
 	}
 	/* its physics (the model's markers placed: after the model) */
 	h3v_physics_read(cache, v, h3, vt.address);

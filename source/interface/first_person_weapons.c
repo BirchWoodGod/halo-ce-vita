@@ -641,7 +641,7 @@ void first_person_weapon_draw(
 							0.0f,
 							model_node_matrices,
 							NULL,
-							object_get_change_colors(first_person_weapon->weapon_index),
+							object_get_change_colors(HALO2_ELSE(__extension__ ({ long halo2_first_person_colour_object(long, long); /* port: a Halo 2 model's arms in the player's colours (h2_bugfix1.c) */ halo2_first_person_colour_object(first_person_weapon->weapon_index, unit_index); }), first_person_weapon->weapon_index)),
 							object_get_function_values(first_person_weapon->weapon_index),
 							lighting,
 							&render.camera.position,
@@ -2681,8 +2681,8 @@ void halo2_first_person_offset(
 	as much about the camera */
 	{
 		boolean halo3_mode_active(void);
-		float h3_first_person_view_pitch(short local_player_index);
-		real pitch= halo3_mode_active() ? h3_first_person_view_pitch(render.local_player_index) : 0.0f;
+		float halo2_first_person_view_pitch(short local_player_index);   /* (h2-bugfix1: Halo 2's too, h2_bugfix1.c) */
+		real pitch= halo2_first_person_view_pitch(render.local_player_index);
 
 		if (pitch!=0.0f)
 		{

@@ -61,6 +61,8 @@ physical test: rays through its middle along its forward and side axes
 #include "units/unit_definitions.h"
 #include "units/bipeds.h"
 #include "devices/devices.h"
+#include "items/weapons.h"
+#include "items/weapon_definitions.h"
 #include "physics/collisions.h"
 #include "cutscene/cinematics.h"
 #include "math/real_math.h"
@@ -183,6 +185,7 @@ static struct
 	int given_up_next;
 	/* fight */
 	long enemy, enemy_since, last_grenade, last_melee;
+	long last_switch;        /* (h2-build9: the last Y for an empty weapon) */
 	/* (h2-play3) fighting as a player does: back off out of the enemy's sight while his shield is down, side-steps while
 	firing, no walking into a fight on a low shield; his ground every half second for the last 16 s (where he backs off to) */
 	boolean retreating;
@@ -196,6 +199,7 @@ static struct
 	/* stalls */
 	unsigned long beats;
 	long beat_time;
+	long held_logged;         /* (h2-build9: the held-step line, at most every 10 s) */
 	long stalls;
 	boolean stall_logged;
 	long stall_relogged;
@@ -356,6 +360,40 @@ static void volume_middle(long index, real_point3d *middle)
 	matrix4x3_transform_point(&matrix, &local, middle);
 }
 
+/* (h2-build9) a volume's middle in the loaded BSP: its floor's middle (volume_middle) when that is in the BSP, else the
+first of the points higher up its middle (a quarter, a half, three quarters of its height) that is - 05a's vol_lz_in_yard_01
+and vol_lz_all have their floors under the ground, and the walker took them for "another BSP" and went for a switch
+volume through the yard's Elites after every revert. Still none: the floor's middle (another BSP indeed).
+HALO_H2_PLAY_NEGATED_OLD=1: the floor's middle, as before */
+static void volume_middle_here(long index, real_point3d *middle)
+{
+	struct scenario_trigger_volume *volume = volume_get(index);
+	int step;
+
+	volume_middle(index, middle);
+	if (!volume || HALO_ENV_ONCE("HALO_H2_PLAY_NEGATED_OLD") || scenario_leaf_index_from_point(middle) != NONE ||
+		*(unsigned short const *)volume->unused == 0xB7B7)
+	{
+		return;
+	}
+	for (step = 1; step <= 3; step++)
+	{
+		real_matrix4x3 matrix;
+		real_point3d local, at;
+
+		local.x = volume->extents.i / 2.0f;
+		local.y = volume->extents.j / 2.0f;
+		local.z = volume->extents.k * (real)step / 4.0f;
+		matrix4x3_from_point_and_vectors(&matrix, &volume->position, &volume->forward, &volume->up);
+		matrix4x3_transform_point(&matrix, &local, &at);
+		if (scenario_leaf_index_from_point(&at) != NONE)
+		{
+			*middle = at;
+			return;
+		}
+	}
+}
+
 static char const *volume_name(long index)
 {
 	struct scenario_trigger_volume *volume = volume_get(index);
@@ -505,9 +543,77 @@ static long enemy_seen(long unit, real_point3d const *eye)
 			;
 		if (k < 32 || !sees(eye, &object->object.bounding_sphere_center, unit))
 			continue;
+		/* (h2-build9: and no machine, scenery or other object between - before, only the structure counted, and the walker
+		fired at 01b's waiting wave through the shut bulkhead: its gunfire told the wave where he was (P-H1).
+		HALO_H2_PLAY_SEES_OLD set: as before) */
+		if (!HALO_ENV_ONCE("HALO_H2_PLAY_SEES_OLD"))
+		{
+			struct collision_result hit;
+			real_vector3d to;
+
+			vector_from_points3d(eye, &object->object.bounding_sphere_center, &to);
+			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) |
+				FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_vehicles_bit) | FLAG(_collision_test_front_facing_surfaces_bit),
+				eye, &to, unit, &hit) && !(hit.type == _collision_result_object && object_get_ultimate_parent(hit.object_index) == iterator.index))
+			{
+				continue;
+			}
+		}
 		best = iterator.index, best_d = d;
 	}
 	return best;
+}
+
+/* (h2-build9 walker combat) the kind of an enemy by its tag: 1 Grunt, 2 Jackal, 3 Elite, 0 other */
+static int enemy_kind(long object_index)
+{
+	char const *name = object_try_and_get(object_index) ? tag_get_name(object_get(object_index)->definition_index) : "";
+
+	return strstr(name, "grunt") ? 1 : strstr(name, "jackal") ? 2 : strstr(name, "elite") ? 3 : 0;
+}
+
+/* an Elite with its shield up: not to be charged in the open */
+static boolean enemy_shielded_elite(long object_index)
+{
+	return enemy_kind(object_index) == 3 && object_get(object_index)->object.shield_vitality > 0.25f;
+}
+
+/* where to aim: a Grunt's or Jackal's head (its "head" marker, else the top of its sphere), else the body's middle */
+static void enemy_aim_point(long object_index, real_point3d *at)
+{
+	struct object_datum *o = object_get(object_index);
+	int kind = enemy_kind(object_index);
+
+	*at = o->object.bounding_sphere_center;
+	if (kind == 1 || kind == 2)
+	{
+		struct object_marker marker;
+
+		if (object_get_marker_by_name(object_index, "head", &marker, 1) > 0 && marker.matrix.position.z > o->object.position.z + 0.2f)
+			*at = marker.matrix.position;
+		else
+			at->z += o->object.bounding_sphere_radius * 0.5f;
+	}
+}
+
+/* living enemies within `radius` of a point (a group for a grenade) */
+static int enemies_near_point(long unit, real_point3d const *point, real radius)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	short team = object_get(unit)->object.owner_team_index;
+	int n = 0;
+
+	object_iterator_new(&iterator, _object_mask_biped, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		if (iterator.index == unit || TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
+			!game_team_is_enemy(team, object->object.owner_team_index))
+			continue;
+		if (distance_squared3d(&object->object.position, point) <= radius * radius)
+			n++;
+	}
+	return n;
 }
 
 /* what a ray ahead of him meets, and how high it is (the stuck line) */
@@ -765,6 +871,55 @@ static boolean volume_wait_held(char const *script, char const *volume)
 		}
 	}
 	return FALSE;
+}
+
+/* (h2-build9) whether a script waits for the players to be OUT of a volume only: "(= (volume_test_objects V (players))
+#-256)" - false, 05a's ally_order_monitor on vol_lz_all, the whole landing zone - or "(not (volume_test_objects V ...":
+no reason to walk into it. Before, the walker took vol_lz_all for a goal (its middle out of the BSP: "another BSP", by
+the switch volume) and walked into the yard's Elites after every revert (B.1 / B.2 death loops at -282 -252).
+HALO_H2_PLAY_NEGATED_OLD=1: as before */
+static boolean volume_wait_negated(char const *script, char const *volume)
+{
+	int w;
+	boolean negated = FALSE;
+
+	if (HALO_ENV_ONCE("HALO_H2_PLAY_NEGATED_OLD"))
+		return FALSE;
+	for (w = 0; w < wait_text_count; w++)
+	{
+		char needle[96];
+		char const *at, *text = wait_texts[w].text;
+
+		if (strcmp(wait_texts[w].script, script ? script : ""))
+			continue;
+		/* (the runtime's text: "(= (volume_test_objects vol_lz_all (players ) ) false )") */
+		snprintf(needle, sizeof(needle), "(volume_test_objects %s ", volume);
+		for (at = strstr(text, needle); at; at = strstr(at + 1, needle))
+		{
+			char const *p = at;
+			int depth = 0;
+			boolean false_test, not_test;
+
+			/* (past the volume test's own closing parenthesis) */
+			do
+			{
+				if (*p == '(')
+					depth++;
+				else if (*p == ')')
+					depth--;
+				p++;
+			} while (*p && depth > 0);
+			while (*p == ' ')
+				p++;
+			false_test = at - text >= 3 && !strncmp(at - 3, "(= ", 3) && (!strncmp(p, "false", 5) || !strncmp(p, "0 ", 2));
+			not_test = at - text >= 5 && !strncmp(at - 5, "(not ", 5);
+			if (false_test || not_test)
+				negated = TRUE;
+			else
+				return FALSE;
+		}
+	}
+	return negated;
 }
 
 /* (gathered at most every 10 ticks - writing out every sleeping wait is costly, and the harness asks many times a frame:
@@ -1523,10 +1678,53 @@ static void choose(long unit, real_point3d const *here)
 	real best_score = 1.0e12f;
 	char text[128];
 	boolean seated = object_get(unit)->object.parent_object_index != NONE;
+	char const *held_script;
+	short held_volume;
 
 	wait_texts_gather();
 	if (leave_goal(unit, here) || prompt_goal(unit, here))
 		return;
+	/* (h2-build9 walker combat: ammunition - his weapon's reserve under one magazine and no enemy in sight: a weapon of
+	the same kind lying within 10 units is walked over (this engine gives its rounds by walking over it).
+	HALO_H2_PLAY_COMBAT_OLD set: not) */
+	if (!HALO_ENV_ONCE("HALO_H2_PLAY_COMBAT_OLD") && hp.enemy == NONE && !seated)
+	{
+		struct unit_datum *u = (struct unit_datum *)object_get(unit);
+		long held = u->unit.current_weapon_index != NONE ? unit_inventory_get_weapon(unit, u->unit.current_weapon_index) : NONE;
+		struct weapon_datum *w = held != NONE ? weapon_try_and_get(held) : NULL;
+		struct weapon_definition *wd = w ? weapon_definition_get(w->definition_index) : NULL;
+
+		if (wd && wd->weapon.magazines.count > 0 &&
+			w->weapon.magazines[0].rounds_total < TAG_BLOCK_GET_ELEMENT(&wd->weapon.magazines, 0, struct weapon_magazine_definition)->rounds_loaded_maximum)
+		{
+			struct object_iterator iterator;
+			struct object_datum *o;
+			long best = NONE;
+			real best_d = 10.0f * 10.0f;
+
+			object_iterator_new(&iterator, _object_mask_weapon, 0);
+			while ((o = object_iterator_next(&iterator)) != NULL)
+			{
+				real d;
+
+				if (o->object.parent_object_index != NONE || o->definition_index != w->definition_index || iterator.index == held ||
+					given_up(GOAL_POINT, 300000 + DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index)) ||
+					!((struct weapon_datum *)o)->weapon.magazines[0].rounds_total)
+					continue;
+				d = distance_squared3d(&o->object.position, here);
+				if (d < best_d)
+					best_d = d, best = iterator.index;
+			}
+			if (best != NONE)
+			{
+				real_point3d at;
+
+				object_get_origin(best, &at);
+				goal_set(GOAL_POINT, 300000 + DATUM_INDEX_TO_ABSOLUTE_INDEX(best), &at, "ammunition: a weapon of his kind lying here");
+				return;
+			}
+		}
+	}
 	/* (P-C9: a control of a device group a wait names, within 10 units and powered: before any volume - 06a's piston
 	control 3 units from the spawn, 05a's bridge switch) */
 	if (!getenv("HALO_H2_PLAY_CONTROLS_OLD") && control_goal(here, 10.0f))
@@ -1582,6 +1780,81 @@ static void choose(long unit, real_point3d const *here)
 		if (lowest < 1000 && hunt_goal(unit, here, lowest))
 			return;
 	}
+	/* (h2-build9: a mission step held by its own event - 01b's 1st_mission waits for "(and mark_1st_blast (volume_test_objects
+	tv_1st_exit (players)))" while the boarding waves come: the step in front of him is not done. A later area's volume, one
+	whose thread has waited longer than the held one - 01b's atr2_mission waits on the security room from the level's start -,
+	and a BSP switch are no goal then until the mission has stood still a minute: he stays in the fight in front of him. Before,
+	the walker went for the security room through the shut bulkhead, stood at it when the boarders blew it (shield 0, body 0.6)
+	and died to the second wave every run (B.2: tick 1808). HALO_H2_PLAY_HELD_OLD=1: as before) */
+	held_script = NULL;
+	held_volume = NONE;
+	/* (a revert sends the tick back past the last beat: the hold's minute counts from the revert; and a revert gathers
+	every wait afresh, so equal ages count as later - before, every life after the first went for the later area
+	again: 01b's walker back at the bulkhead at its blast) */
+	if (!HALO_ENV_ONCE("HALO_H2_PLAY_HELD_OLD") && now_tick() < hp.beat_time)
+		hp.beat_time = now_tick();
+	if (!HALO_ENV_ONCE("HALO_H2_PLAY_HELD_OLD") && now_tick() - hp.beat_time < 1800 && now_tick() >= hp.beat_time)
+	{
+		for (k = 0; k < count && !held_script; k++)
+		{
+			char const *script = scripts[k] ? scripts[k] : "";
+
+			if (volumes[k] >= 0 && volumes[k] < scenario->trigger_volumes.count && script[0] && !script_is_housekeeping(script) &&
+				!given_up(GOAL_VOLUME, volumes[k]) && volume_wait_held(script, volume_name(volumes[k])))
+			{
+				held_script = script;
+				held_volume = volumes[k];
+			}
+		}
+		if (held_script && (now_tick() - hp.held_logged > 300 || now_tick() < hp.held_logged))
+		{
+			hp.held_logged = now_tick();
+			h2_run_log("play", "goal: %s's step is held by its own event (%ld s waited): no later area's goal - he stays in the fight in front of him",
+				held_script, wait_age(held_script) / 30);
+		}
+		/* (and its volume is where that event comes - 01b's room behind the bulkhead, blown open by the boarders -: outside it,
+		within 7 units, he steps back to 8 units from its middle first - the latest of his places that far, else straight away
+		from it onto a floor -; inside it he stays, the step is his to finish) */
+		if (held_script && held_volume != NONE && !scenario_trigger_volume_test_object(held_volume, unit) && !given_up(GOAL_POINT, 200000 + held_volume))
+		{
+			real_point3d middle, away;
+			boolean found = FALSE;
+			int t;
+
+			volume_middle(held_volume, &middle);
+			if (play_distance2d(here, &middle) < 7.0f)
+			{
+				for (t = 1; t <= hp.trail_count && !found; t++)
+				{
+					real_point3d *p = &hp.trail[(hp.trail_next - t + 64) % 32];
+
+					if (play_distance2d(p, &middle) >= 8.0f && fabsf(p->z - here->z) < 1.5f)
+						away = *p, found = TRUE;
+				}
+				for (t = 0; t < 7 && !found; t++)
+				{
+					static real const turns[7] = { 0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.5f, -1.5f };
+					real angle = atan2f(here->y - middle.y, here->x - middle.x) + turns[t];
+					struct collision_result below;
+					real_point3d from;
+					real_vector3d down = { 0.0f, 0.0f, -2.5f };
+
+					from.x = middle.x + 8.5f * cosf(angle), from.y = middle.y + 8.5f * sinf(angle), from.z = here->z + 1.0f;
+					if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &from, &down,
+						unit, &below) && below.point.z > here->z - 1.0f && scenario_leaf_index_from_point(&from) != NONE)
+					{
+						away = below.point, away.z += 0.1f, found = TRUE;
+					}
+				}
+				if (found)
+				{
+					snprintf(text, sizeof(text), "8 units from %s, where %s's held step comes (its event to come)", volume_name(held_volume), held_script);
+					goal_set(GOAL_POINT, 200000 + held_volume, &away, text);
+					return;
+				}
+			}
+		}
+	}
 	/* (a trigger volume: an encounter's own before the mission thread's, the nearest first, the encounter in play's first) */
 	for (k = 0; k < count; k++)
 	{
@@ -1595,6 +1868,10 @@ static void choose(long unit, real_point3d const *here)
 		if (volumes[k] < 0 || volumes[k] >= scenario->trigger_volumes.count || script_is_housekeeping(script) ||
 			given_up(GOAL_VOLUME, volumes[k]) || volume_wait_held(script, volume_name(volumes[k])))
 			continue;
+		if (held_script && strcmp(script, held_script) && wait_age(script) >= wait_age(held_script))
+			continue;
+		if (volume_wait_negated(script, volume_name(volumes[k])))
+			continue;
 		/* (one he stands in, its wait not yet met - something else in it to come: 01b's bulkhead waits for the blast too -:
 		he stays there first, 20 s, before he goes elsewhere; before, he walked between it and the next for good) */
 		inside = scenario_trigger_volume_test_object(volumes[k], unit);
@@ -1602,7 +1879,7 @@ static void choose(long unit, real_point3d const *here)
 		him - 03a's walker left e1's rooftop for e3's door) */
 		if (number > hp.encounter_in_play && hp.encounter_in_play < 1000 && now_tick() - hp.beat_time < 1800)
 			continue;
-		volume_middle(volumes[k], &middle);
+		volume_middle_here(volumes[k], &middle);
 		score = (inside ? -1000.0f : 0.0f) + sqrtf(distance_squared3d(&middle, here)) + (!strncmp(script, "mission", 7) ? 400.0f : 0.0f) +
 			/* (half a unit for each second the thread has waited on it, at most 300) */
 			(real)MIN(wait_age(script), 600L * 30L) / 60.0f +
@@ -1615,7 +1892,7 @@ static void choose(long unit, real_point3d const *here)
 	{
 		real_point3d middle;
 
-		volume_middle(volumes[best], &middle);
+		volume_middle_here(volumes[best], &middle);
 		/* (in another BSP: the switch volume toward it first) */
 		if (scenario_leaf_index_from_point(&middle) == NONE)
 		{
@@ -1637,8 +1914,8 @@ static void choose(long unit, real_point3d const *here)
 		hp.goal_encounter = encounter_number(scripts[best]);
 		return;
 	}
-	/* (a structure BSP a script waits for: its switch volume) */
-	for (k = 0; k < count; k++)
+	/* (a structure BSP a script waits for: its switch volume; not while the step in front of him is held) */
+	for (k = 0; k < count && !held_script; k++)
 	{
 		short wanted = (short)(-2 - volumes[k]);
 		long via;
@@ -2698,16 +2975,24 @@ void h2_play_update(void)
 	{
 		real_point3d at = object_get(hp.enemy)->object.bounding_sphere_center;
 		real d = sqrtf(distance_squared3d(&at, &eye));
+		/* (h2-build9 walker combat, HALO_H2_PLAY_COMBAT_OLD set: as before) the aim at a Grunt's or Jackal's head; a
+		grenade only at a group (2 or more within 3 units of the target) or a shielded Elite, 6-20 units off; melee a
+		Grunt or Jackal within 2 units, never a shielded Elite */
+		boolean careful = !HALO_ENV_ONCE("HALO_H2_PLAY_COMBAT_OLD");
+		int kind = enemy_kind(hp.enemy);
 
+		if (careful)
+			enemy_aim_point(hp.enemy, &at);
 		face(&eye, &at);
 		buttons |= PAD_FIRE;
-		if (d > 6.0f && d < 20.0f && now - hp.last_grenade > 240 && !seated && !(getenv("HALO_H2_PLAY_GRENADES") && !atoi(getenv("HALO_H2_PLAY_GRENADES"))))
+		if (d > 6.0f && d < 20.0f && now - hp.last_grenade > 240 && !seated && !(getenv("HALO_H2_PLAY_GRENADES") && !atoi(getenv("HALO_H2_PLAY_GRENADES"))) &&
+			(!careful || enemies_near_point(unit, &object_get(hp.enemy)->object.position, 3.0f) >= 2 || enemy_shielded_elite(hp.enemy)))
 		{
 			hp.last_grenade = now;
 			hp.grenades++;
 			buttons = PAD_GRENADE;
 		}
-		else if (d < 2.0f && now - hp.last_melee > 30 && !seated)
+		else if (d < 2.0f && now - hp.last_melee > 30 && !seated && (!careful || kind == 1 || kind == 2 || !enemy_shielded_elite(hp.enemy)))
 		{
 			hp.last_melee = now;
 			hp.melees++;
@@ -2721,7 +3006,7 @@ void h2_play_update(void)
 				if (hp.goal_kind == GOAL_ENEMY)
 					hp.goal_kind = GOAL_NONE;
 			}
-			else if (d > 12.0f)
+			else if (d > 12.0f && !(!HALO_ENV_ONCE("HALO_H2_PLAY_COMBAT_OLD") && enemy_shielded_elite(hp.enemy)))
 				goal_set(GOAL_ENEMY, hp.enemy, &object_get(hp.enemy)->object.position, "an enemy he sees");
 			else if (hp.goal_kind == GOAL_ENEMY)
 				hp.goal_kind = GOAL_NONE;
@@ -3347,7 +3632,13 @@ pad:
 			real d = sqrtf(distance_squared3d(&enemy_eye, &here));
 			real yaw = control ? (real)control->desired_angles.yaw : 0.0f;
 
-			if (!hp.retreating && shield < 0.25f && object->object.maximum_shield_vitality > 0.0f)
+			/* (h2-build9 walker combat: against a shielded Elite he backs off at half a shield; and with his body under half
+			whatever the shield - Halo 2's body comes back too) */
+			boolean careful = !HALO_ENV_ONCE("HALO_H2_PLAY_COMBAT_OLD");
+			real back_at = careful && enemy_shielded_elite(hp.enemy) ? 0.5f : 0.25f;
+
+			if (!hp.retreating && object->object.maximum_shield_vitality > 0.0f &&
+				(shield < back_at || (careful && object->object.body_vitality < 0.5f && shield < 0.5f)))
 			{
 				hp.retreating = TRUE;
 				hp.retreat_since = now;
@@ -3405,7 +3696,10 @@ pad:
 				else
 					lx = 0.0f, ly = 0.0f;
 			}
-			else if (hp.goal_kind == GOAL_NONE || hp.goal_kind == GOAL_ENEMY)
+			/* (h2-build9: a shielded Elite within 15 units in front of him: he does not walk on at it - he holds his ground,
+			side-stepping, whatever his goal) */
+			else if (hp.goal_kind == GOAL_NONE || hp.goal_kind == GOAL_ENEMY ||
+				(careful && enemy_shielded_elite(hp.enemy) && d < 15.0f && hp.goal_kind != GOAL_VEHICLE))
 			{
 				/* (h2-r4: a side-step only onto a floor - on 07b's ramp and 04b's ledges round 3's stepped him off them -,
 				the other way if that side has none, none if neither; and none within 4 units of the enemy - 08a's Brutes
@@ -3468,6 +3762,34 @@ pad:
 	/* (leaving a vehicle: X held half a second, no stick) */
 	if (seated && now < hp.exit_hold_until)
 		buttons = PAD_ACTION, lx = ly = 0.0f;
+	/* (h2-build9 walker combat: his weapon empty - magazine and reserve - and another carried with rounds: Y, at most every
+	2 s. HALO_H2_PLAY_COMBAT_OLD set: not) */
+	if (!seated && !HALO_ENV_ONCE("HALO_H2_PLAY_COMBAT_OLD") && (now - hp.last_switch > 60 || now < hp.last_switch))
+	{
+		struct unit_datum *u = (struct unit_datum *)object_get(unit);
+		long held = u->unit.current_weapon_index != NONE ? unit_inventory_get_weapon(unit, u->unit.current_weapon_index) : NONE;
+		struct weapon_datum *w = held != NONE ? weapon_try_and_get(held) : NULL;
+
+		if (w && !w->weapon.magazines[0].rounds_loaded && !w->weapon.magazines[0].rounds_total)
+		{
+			short slot;
+
+			for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+			{
+				long other = u->unit.weapon_object_indices[slot];
+				struct weapon_datum *o = other != NONE && other != held ? weapon_try_and_get(other) : NULL;
+
+				if (o && (o->weapon.magazines[0].rounds_loaded || o->weapon.magazines[0].rounds_total ||
+					weapon_definition_get(o->definition_index)->weapon.magazines.count == 0))
+				{
+					hp.last_switch = now;
+					buttons |= 64; /* (Y) */
+					h2_run_log("play", "weapon: %s empty - switching to %s", tag_get_name(w->definition_index), tag_get_name(o->definition_index));
+					break;
+				}
+			}
+		}
+	}
 	if (lx != 0.0f || ly != 0.0f || buttons)
 		test_input_hold_pad(lx, ly, 0.0f, 0.0f, buttons, 3);
 }

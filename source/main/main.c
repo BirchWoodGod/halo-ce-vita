@@ -1738,7 +1738,7 @@ void set_window_camera_values(
 				&window->rasterizer_camera.position,
 				&window->rasterizer_camera.forward,
 				&window->rasterizer_camera.up);
-		} /* port (rfix2): a Halo 3 level's first-person view - its field of view across the width, the camera over the aim (h3_frame.c) */ HALO2({ boolean halo3_mode_active(void); void h3_first_person_view(short, boolean, float, real *, real_vector3d *, real_vector3d *); if (halo3_mode_active() && window->local_player_index != NONE) { rectangle2d const *v = &window->rasterizer_camera.viewport_bounds; h3_first_person_view(window->local_player_index, director_get_perspective(window->local_player_index) == _director_perspective_first_person && !local_player_seated(window->local_player_index) && player_control_get_zoom_level(window->local_player_index) == NONE, v->y1 > v->y0 ? (float)(v->x1 - v->x0) / (float)(v->y1 - v->y0) : 0.0f, &window->rasterizer_camera.vertical_field_of_view, &window->rasterizer_camera.forward, &window->rasterizer_camera.up); } })
+		} /* port (rfix2): a Halo 3 level's first-person view - its field of view across the width, the camera over the aim (h3_frame.c) */ HALO2({ boolean halo3_mode_active(void); void h3_first_person_view(short, boolean, float, real *, real_vector3d *, real_vector3d *); if (halo3_mode_active() && window->local_player_index != NONE) { rectangle2d const *v = &window->rasterizer_camera.viewport_bounds; h3_first_person_view(window->local_player_index, director_get_perspective(window->local_player_index) == _director_perspective_first_person && !local_player_seated(window->local_player_index) && player_control_get_zoom_level(window->local_player_index) == NONE, v->y1 > v->y0 ? (float)(v->x1 - v->x0) / (float)(v->y1 - v->y0) : 0.0f, &window->rasterizer_camera.vertical_field_of_view, &window->rasterizer_camera.forward, &window->rasterizer_camera.up); } else if (window->local_player_index != NONE) { /* port: a Halo 2 level's first-person view, spec h2/render.md RV-1..RV-4 (h2_bugfix1.c) */ void h2_first_person_view(short, boolean, boolean, float, real *, real_vector3d *, real_vector3d *); rectangle2d const *v = &window->rasterizer_camera.viewport_bounds; h2_first_person_view(window->local_player_index, director_get_perspective(window->local_player_index) == _director_perspective_first_person, !local_player_seated(window->local_player_index) && player_control_get_zoom_level(window->local_player_index) == NONE, v->y1 > v->y0 ? (float)(v->x1 - v->x0) / (float)(v->y1 - v->y0) : 0.0f, &window->rasterizer_camera.vertical_field_of_view, &window->rasterizer_camera.forward, &window->rasterizer_camera.up); } })
 	}
 	else
 	{
@@ -8074,7 +8074,7 @@ only (not the main menu's), "M<tick>:" in the next map loaded after the one
 before ran; "@h2run fast|real [seconds]", "@waitscript|@waitsquad|@waitlog
 what [s]", "@clear name", "@autoplay", "@autoplayevery N", "@difficulty N",
 "@shot name", "@skip", "@exit"; anything else the console's */
-void halo2_test_commands_update(
+static void halo2_test_commands_service(
 	void)
 {
 	extern unsigned long halo_map_generation;
@@ -8120,6 +8120,33 @@ void halo2_test_commands_update(
 	{
 		seen_generation = halo_map_generation;
 		main_test_maps_loaded++;
+	}
+	/* (tick-exact dispatch: in a game, the list - its harness, waits and
+	commands - is serviced once for each game tick value, whatever the frame
+	rate: at the first main loop pass that sees the tick, or, when a pass
+	runs several ticks, just before each of them (halo2_test_commands_tick,
+	game_time.c). A pass that runs no tick - a fast GPU - changes nothing; it
+	used to run the harness again at the same tick, so that a scenario's
+	harness started one tick earlier than on a slow display.
+	HALO_TEST_DISPATCH_OLD=1: the old per-pass dispatch) */
+	{
+		static int old_dispatch = -1;
+		static long serviced_tick;
+		static unsigned long serviced_generation;
+		static boolean serviced;
+
+		if (old_dispatch < 0)
+			old_dispatch = getenv("HALO_TEST_DISPATCH_OLD") && atoi(getenv("HALO_TEST_DISPATCH_OLD")) ? 1 : 0;
+		if (!old_dispatch && game_in_progress())
+		{
+			long tick_now = (long)game_time_get();
+
+			if (serviced && serviced_tick == tick_now && serviced_generation == halo_map_generation)
+				return;
+			serviced = TRUE;
+			serviced_tick = tick_now;
+			serviced_generation = halo_map_generation;
+		}
 	}
 	main_test_h2run_update();
 #if !defined(HALO_RELEASE) && !defined(HALO_VITA)
@@ -8549,6 +8576,20 @@ void halo2_test_commands_update(
 		else
 			hs_compile_and_evaluate(command);
 	}
+}
+
+/* (each pass of the main loop: halo2_hooks.h) */
+void halo2_test_commands_update(
+	void)
+{
+	halo2_test_commands_service();
+}
+
+/* (game_time.c, before each game tick) the same, once a tick value */
+void halo2_test_commands_tick(
+	void)
+{
+	halo2_test_commands_service();
 }
 #endif
 
