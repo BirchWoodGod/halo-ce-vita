@@ -518,6 +518,12 @@ void halo2_mode_level_sounds_unloaded(
 #ifdef HALO_HALO2
 	if (halo2_mode_sources_open)
 		h2_sounds_unloaded();
+	/* (a Halo 3 level's own sound stopped: h3_sound1.c) */
+	{
+		void h3_sound1_level_unloaded(void);
+
+		h3_sound1_level_unloaded();
+	}
 #endif
 }
 

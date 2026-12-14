@@ -38,6 +38,7 @@ HALO_H3_SOUND=0: the stand-ins as before.
 #include "h3_sound.h"
 #include "h2_sound.h"
 #include "xbox_adpcm_encoder.h"
+#include "h3_sound1.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -377,6 +378,30 @@ void h3_sounds_map_loaded(char const *map_name)
 		h3_sounds_unloaded();
 		return;
 	}
+	/* (h3-sound1: a Halo 3 level's own sound played natively - h3_sound1.c -,
+	no stand-in given Halo 3's; the main menu as before. HALO_H3_SOUND1=0: B.3) */
+	if (strcmp(map_name, "mainmenu") && h3_sound1_wanted())
+	{
+		/* (but the vehicles' engine loops: the engine's looping sounds keep
+		B.3's Halo 3 samples until h3_sound1 plays the engines' left/right
+		pairs itself - spec S-7, the next round) */
+		for (row = 0; h3_sound_rows[row].stand_in; row++)
+		{
+			char const *stand_in = h3_sound_rows[row].stand_in;
+
+			if (!strstr(stand_in, "\\vehicles\\") || strstr(stand_in, "start") || strstr(stand_in, "stop") ||
+				strstr(stand_in, "_in") || strstr(stand_in, "_out"))
+			{
+				continue;
+			}
+			before = h3_sound.count;
+			row_apply(stand_in, h3_sound_rows[row].h3);
+			sounds += h3_sound.count > before;
+		}
+		platform_log("h3 sound: %s: %ld engine loops given Halo 3's as B.3 (the rest played by h3_sound1)", map_name, sounds);
+		h3_sound1_level_loaded(h3_sound.cache, map_name);
+		return;
+	}
 	for (row = 0; h3_sound_rows[row].stand_in; row++)
 	{
 		before = h3_sound.count;
@@ -421,6 +446,8 @@ float h3_sound_stand_in_seconds(char const *stand_in)
 
 void h3_sounds_unloaded(void)
 {
+	/* (its cache is h3_sound1's while a level plays) */
+	h3_sound1_level_unloaded();
 	if (h3_sound.cache)
 		h3_cache_close(h3_sound.cache);
 	h3_sound.cache = NULL;
@@ -452,8 +479,12 @@ static boolean decode(struct h3_sound_permutation const *s, unsigned char *buffe
 	unsigned long mask = s->channels == 2 ? 3 : 4;
 	const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_XMA2);
 
+	h3_sound1_cache_lock(TRUE);
 	if (!codec || !h3_cache_resource_get(h3_sound.cache, s->resource, &r))
+	{
+		h3_sound1_cache_lock(FALSE);
 		return FALSE;
+	}
 	if (getenv("HALO_H3_SOUND_LOG"))
 		platform_log("h3 sound: decoding resource %ld page %ld at %lu+%lu (%lu bytes)", s->resource, r.page[0], r.offset[0], s->offset, s->size);
 	/* (a sound's data its required part's, then its optional part's: The
@@ -461,8 +492,10 @@ static boolean decode(struct h3_sound_permutation const *s, unsigned char *buffe
 	second) */
 	if (!(stream = malloc(s->size)) || !h3_resource_data_read(h3_sound.cache, &r, s->offset, s->size, stream))
 	{
+		h3_sound1_cache_lock(FALSE);
 		goto done;
 	}
+	h3_sound1_cache_lock(FALSE);
 	/* XMA2WAVEFORMATEX's extension: one stream, its channel mask, its samples,
 	the block's bytes, play and loop ranges none, encoder version 4, blocks */
 	memset(extra, 0, sizeof(extra));

@@ -4529,7 +4529,7 @@ boolean unit_melee_attack_begin(
 					if (unit->unit.player_index == NONE)
 						network_actors_note_melee(unit_index, alignment_vector);
 				}
-				result = TRUE;
+				result = TRUE; HALO2({ extern void h3_sound1_unit_event(long, short); /* port: a Halo 3 weapon's own melee sound (h3_sound1.c, spec h3/sound.md S-5) */ h3_sound1_unit_event(unit_index, 11); })
 			}
 		}
 		break;
