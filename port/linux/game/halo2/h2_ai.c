@@ -11109,6 +11109,22 @@ H2_ALIGN boolean h2_ai_actor_follows_player(
 	return (rt.orders[s->order].flags & H2_ORDER_FOLLOW_CLOSEST_PLAYER) != 0;
 }
 
+/* (h2-build10, h2_ai_wander.c, spec ai-movement.md AM-R21) whether an actor may wander its order's area: a squad with
+an order that is not a follow order, and no command script running */
+H2_ALIGN boolean h2_ai_actor_may_wander(
+	long actor_index)
+{
+	short h2_squad = rt.loaded ? actor_h2_squad(actor_index) : NONE;
+	struct rt_squad const *s;
+
+	if (h2_squad == NONE || command_script_of_actor(actor_index))
+		return FALSE;
+	s = &rt.squads[h2_squad];
+	if (s->order < 0 || s->order >= rt.order_count)
+		return FALSE;
+	return (rt.orders[s->order].flags & (H2_ORDER_FOLLOW_CLOSEST_PLAYER | H2_ORDER_FOLLOW_SQUAD)) == 0;
+}
+
 H2_ALIGN short h2_ai_actor_forced_combat_status(
 	long actor_index)
 {
