@@ -144,9 +144,11 @@ on a side slope. Only while the body's own stop (below, level drops) does not ac
 
 /* (a tyre's sideways and lengthwise pushes act this share of the way up from the contact to the centre of mass's
 height: the body rolls only 2-3 deg at up to 20 wu/s^2 sideways and never tips in a turn (VP-9a); INFERRED, Q-VP1-4) */
-#define VP1_MONGOOSE_ROLL_ARM 0.95f
+/* (vehphys2: 1.0 - at 0.95 the Mongoose rolled over in the 7.7 wu/s U-turn with the sliding grip raised; VP-15g's trip
+is a collision's) */
+#define VP1_MONGOOSE_ROLL_ARM vp1_tuned(15, 1.0f)
 /* (Halo 2's Warthog: 0.014 x 100 = 1.4 g sliding, half its grip - it slides 30-80 deg and keeps 3-5 wu/s, H2 VP-3a) */
-#define VP1_H2_SLIDE_SCALE 100.0f
+#define VP1_H2_SLIDE_SCALE vp1_tuned(14, 100.0f)
 #define VP1_MONGOOSE_SLIDE_SCALE vp1_tuned(9, 55.0f)
 /* (vehphys2: 0.9, with the sliding grip raised) */
 #define VP1_ROLL_ARM_DEFAULT 0.9f
@@ -246,8 +248,8 @@ grip3w, grip3m, grip2w, letgo, regrip, rollarm - for fitting runs; the defaults 
 static real vp1_tuned(int which, real value)
 {
 	static char const *const keys[] = { "lateral", "slide", "grip3w", "grip3m", "grip2w", "letgo", "regrip", "rollarm", "drivekeep", "mslide",
-		"oversteer", "mrebound", "rest", "mrest" };
-	static real values[14];
+		"oversteer", "mrebound", "rest", "mrest", "h2slide", "mroll" };
+	static real values[16];
 	static int read = 0;
 	static unsigned int have = 0;
 
@@ -257,10 +259,13 @@ static real vp1_tuned(int which, real value)
 		int k;
 
 		read = 1;
-		for (k = 0; text && k < 14; k++)
+		for (k = 0; text && k < 16; k++)
 		{
 			char const *at = strstr(text, keys[k]);
 
+			/* (vehphys2: a whole key - "slide" is not "h2slide"'s or "mslide"'s tail) */
+			while (at && at > text && at[-1] != ',')
+				at = strstr(at + 1, keys[k]);
 			if (at && at[strlen(keys[k])] == ':')
 			{
 				values[k] = (real)atof(at + strlen(keys[k]) + 1);
@@ -269,7 +274,7 @@ static real vp1_tuned(int which, real value)
 			}
 		}
 	}
-	return which >= 0 && which < 14 && (have & (1u << which)) ? values[which] : value;
+	return which >= 0 && which < 16 && (have & (1u << which)) ? values[which] : value;
 }
 
 static int vp1_switch(boolean halo3)
