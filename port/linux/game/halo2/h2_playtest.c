@@ -61,6 +61,8 @@ physical test: rays through its middle along its forward and side axes
 #include "units/unit_definitions.h"
 #include "units/bipeds.h"
 #include "devices/devices.h"
+#include "items/weapons.h"
+#include "items/weapon_definitions.h"
 #include "physics/collisions.h"
 #include "cutscene/cinematics.h"
 #include "math/real_math.h"
@@ -183,6 +185,7 @@ static struct
 	int given_up_next;
 	/* fight */
 	long enemy, enemy_since, last_grenade, last_melee;
+	long last_switch;        /* (h2-build9: the last Y for an empty weapon) */
 	/* (h2-play3) fighting as a player does: back off out of the enemy's sight while his shield is down, side-steps while
 	firing, no walking into a fight on a low shield; his ground every half second for the last 16 s (where he backs off to) */
 	boolean retreating;
@@ -1681,6 +1684,47 @@ static void choose(long unit, real_point3d const *here)
 	wait_texts_gather();
 	if (leave_goal(unit, here) || prompt_goal(unit, here))
 		return;
+	/* (h2-build9 walker combat: ammunition - his weapon's reserve under one magazine and no enemy in sight: a weapon of
+	the same kind lying within 10 units is walked over (this engine gives its rounds by walking over it).
+	HALO_H2_PLAY_COMBAT_OLD set: not) */
+	if (!HALO_ENV_ONCE("HALO_H2_PLAY_COMBAT_OLD") && hp.enemy == NONE && !seated)
+	{
+		struct unit_datum *u = (struct unit_datum *)object_get(unit);
+		long held = u->unit.current_weapon_index != NONE ? unit_inventory_get_weapon(unit, u->unit.current_weapon_index) : NONE;
+		struct weapon_datum *w = held != NONE ? weapon_try_and_get(held) : NULL;
+		struct weapon_definition *wd = w ? weapon_definition_get(w->definition_index) : NULL;
+
+		if (wd && wd->weapon.magazines.count > 0 &&
+			w->weapon.magazines[0].rounds_total < TAG_BLOCK_GET_ELEMENT(&wd->weapon.magazines, 0, struct weapon_magazine_definition)->rounds_loaded_maximum)
+		{
+			struct object_iterator iterator;
+			struct object_datum *o;
+			long best = NONE;
+			real best_d = 10.0f * 10.0f;
+
+			object_iterator_new(&iterator, _object_mask_weapon, 0);
+			while ((o = object_iterator_next(&iterator)) != NULL)
+			{
+				real d;
+
+				if (o->object.parent_object_index != NONE || o->definition_index != w->definition_index || iterator.index == held ||
+					given_up(GOAL_POINT, 300000 + DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index)) ||
+					!((struct weapon_datum *)o)->weapon.magazines[0].rounds_total)
+					continue;
+				d = distance_squared3d(&o->object.position, here);
+				if (d < best_d)
+					best_d = d, best = iterator.index;
+			}
+			if (best != NONE)
+			{
+				real_point3d at;
+
+				object_get_origin(best, &at);
+				goal_set(GOAL_POINT, 300000 + DATUM_INDEX_TO_ABSOLUTE_INDEX(best), &at, "ammunition: a weapon of his kind lying here");
+				return;
+			}
+		}
+	}
 	/* (P-C9: a control of a device group a wait names, within 10 units and powered: before any volume - 06a's piston
 	control 3 units from the spawn, 05a's bridge switch) */
 	if (!getenv("HALO_H2_PLAY_CONTROLS_OLD") && control_goal(here, 10.0f))
@@ -3718,6 +3762,34 @@ pad:
 	/* (leaving a vehicle: X held half a second, no stick) */
 	if (seated && now < hp.exit_hold_until)
 		buttons = PAD_ACTION, lx = ly = 0.0f;
+	/* (h2-build9 walker combat: his weapon empty - magazine and reserve - and another carried with rounds: Y, at most every
+	2 s. HALO_H2_PLAY_COMBAT_OLD set: not) */
+	if (!seated && !HALO_ENV_ONCE("HALO_H2_PLAY_COMBAT_OLD") && (now - hp.last_switch > 60 || now < hp.last_switch))
+	{
+		struct unit_datum *u = (struct unit_datum *)object_get(unit);
+		long held = u->unit.current_weapon_index != NONE ? unit_inventory_get_weapon(unit, u->unit.current_weapon_index) : NONE;
+		struct weapon_datum *w = held != NONE ? weapon_try_and_get(held) : NULL;
+
+		if (w && !w->weapon.magazines[0].rounds_loaded && !w->weapon.magazines[0].rounds_total)
+		{
+			short slot;
+
+			for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+			{
+				long other = u->unit.weapon_object_indices[slot];
+				struct weapon_datum *o = other != NONE && other != held ? weapon_try_and_get(other) : NULL;
+
+				if (o && (o->weapon.magazines[0].rounds_loaded || o->weapon.magazines[0].rounds_total ||
+					weapon_definition_get(o->definition_index)->weapon.magazines.count == 0))
+				{
+					hp.last_switch = now;
+					buttons |= 64; /* (Y) */
+					h2_run_log("play", "weapon: %s empty - switching to %s", tag_get_name(w->definition_index), tag_get_name(o->definition_index));
+					break;
+				}
+			}
+		}
+	}
 	if (lx != 0.0f || ly != 0.0f || buttons)
 		test_input_hold_pad(lx, ly, 0.0f, 0.0f, buttons, 3);
 }
