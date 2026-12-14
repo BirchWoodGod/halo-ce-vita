@@ -706,22 +706,6 @@ static const struct config_setting config_settings[] =
 	{ "display.duct_tape_logo", _config_boolean, "false", "HALO_DUCT_TAPE_LOGO", _environment_value, _platform_all,
 		"Tape over the main menu's logo, in the Chupathingy menus. A certain\n"
 		"code on the main menu changes it." },
-	{ "display.map_show_new_game", _config_string, "\"all\"", "HALO_MAP_SHOW_NEW_GAME", _environment_value,
-		_platform_all,
-		"Which maps New Game's multiplayer list shows: \"all\", \"xbox\", \"ce\",\n"
-		"\"md\" or \"mcc\". Show in the list changes it." },
-	{ "display.map_sort_new_game", _config_string, "\"default\"", "HALO_MAP_SORT_NEW_GAME", _environment_value,
-		_platform_all,
-		"The order of New Game's multiplayer list: \"default\", \"az\" or\n"
-		"\"recent\" (recently added first). Sort in the list changes it." },
-	{ "display.map_show_create_game", _config_string, "\"all\"", "HALO_MAP_SHOW_CREATE_GAME", _environment_value,
-		_platform_all,
-		"Which maps Create Game's map list shows: \"all\", \"xbox\", \"ce\",\n"
-		"\"md\" or \"mcc\". Show in the list changes it." },
-	{ "display.map_sort_create_game", _config_string, "\"default\"", "HALO_MAP_SORT_CREATE_GAME",
-		_environment_value, _platform_all,
-		"The order of Create Game's map list: \"default\", \"az\" or \"recent\"\n"
-		"(recently added first). Sort in the list changes it." },
 	{ "display.theme", _config_string, "\"blue\"", "HALO_THEME", _environment_value, _platform_all,
 		"The colors of the Delta Guide and the setup screen: \"blue\" (Halo\n"
 		"Blue), \"green\" (Dashboard Green), \"orange\" (Visor Orange),\n"
@@ -2226,9 +2210,6 @@ static const struct config_setting config_settings[] =
 		"Empty is steam/ in the data folder. Use a big drive for MCC's files." },
 	{ "paths.steam_api", _config_string, "\"\"", "HALO_STEAM_API", _environment_value, _platform_desktop,
 		"A steam_api library for the Workshop to use. Empty uses MCC's own on Windows." },
-	{ "game.mcc_collections", _config_boolean, "false", "HALO_MCC_COLLECTIONS", _environment_value, _platform_all,
-		"Group identified MCC packages into the bundled Workshop collections.\n"
-		"Works with imported packages without Steam; reopen the map list after changing." },
 	{ "display.mcc_texture_prepare_mb", _config_integer, "0", "HALO_MCC_TEXTURE_PREPARE_MB", _environment_value,
 		_platform_desktop,
 		"OpenGL only: MB of an MCC map's largest textures to send to the GPU while\n"
@@ -4425,6 +4406,14 @@ static const struct
 	and its other words ("retail", "lan-party") leave the look's */
 	{ "display.look", "display.preset", OLD_DEFAULT_LOOK, 0 },
 	{ "tuning.preset", NULL, NULL, 0 },
+	/* the retired map lists' SHOW and SORT, and the Workshop's MCC
+	collections, which nothing reads since v0.9.3: an older file's lines are
+	taken out */
+	{ "display.map_show_new_game", NULL, NULL, 0 },
+	{ "display.map_sort_new_game", NULL, NULL, 0 },
+	{ "display.map_show_create_game", NULL, NULL, 0 },
+	{ "display.map_sort_create_game", NULL, NULL, 0 },
+	{ "game.mcc_collections", NULL, NULL, 0 },
 };
 
 #define NUMBER_OF_CONFIG_RENAMED (sizeof(config_renamed) / sizeof(config_renamed[0]))
