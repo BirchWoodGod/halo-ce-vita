@@ -627,13 +627,25 @@ static void probe_command(long tick, long unit_index, char const *text)
 		static real_point3d saved_position;
 		static real_vector3d saved_forward, saved_up;
 		static boolean saved;
+		static long saved_vehicle = NONE;
 		struct unit_datum *unit = unit_try_and_get(unit_index);
 		long vehicle_index = unit ? unit->object.parent_object_index : NONE;
 		struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
 		void h2_vehicle_physics_forget(long vehicle_index);
 
+		/* (thrown out by a flip: back in the saved vehicle's driver's seat, put back first) */
+		if (!vehicle && unit && saved && !strcmp(word, "vload") && saved_vehicle != NONE && object_try_and_get(saved_vehicle))
+		{
+			object_set_position(saved_vehicle, &saved_position, &saved_forward, &saved_up);
+			if (unit_enter_seat(unit_index, saved_vehicle, 0))
+			{
+				vehicle_index = saved_vehicle;
+				vehicle = object_get(saved_vehicle);
+			}
+		}
 		if (vehicle && !strcmp(word, "vsave"))
 		{
+			saved_vehicle = vehicle_index;
 			saved_position = vehicle->object.position;
 			saved_forward = vehicle->object.forward;
 			saved_up = vehicle->object.up;
