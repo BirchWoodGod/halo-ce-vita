@@ -11934,6 +11934,19 @@ H2_ALIGN static boolean driver_order_goal(long actor_index, struct actor_datum *
 	return TRUE;
 }
 
+/* (actor_perception.c) whether a unit's constant sound - this engine's passive hearing of a unit that does nothing:
+footsteps, its idle noise - gives an actor its position. Not on a Halo 2 level (h2-build9): the spec's hearing is
+gunfire (ai-perception.md P-H1..P-H4) and a death; answers.md R8-1 measured 01b's wave 1 with no target with the player
+standing at the shut bulkhead or 8 wu back, where this engine's AI heard the standing player through it (audibility 3,
+never visible) and set off at once. Whether retail hears footsteps at all is spec question 11 (INFERRED: not).
+HALO_H2_CONSTANT_SOUND_OLD set: as before */
+boolean h2_ai_constant_sound_heard(void)
+{
+	boolean h2_scripts_level(void);
+
+	return !rt.loaded || !h2_scripts_level() || HALO_ENV_ONCE("HALO_H2_CONSTANT_SOUND_OLD") != NULL;
+}
+
 static void h2_ai_actor_output_main(long actor_index);
 
 /* (h2-build9, AM-R20 / answers.md R8-1) a freshly placed actor that is idle - no target, no command script - stands
@@ -11960,6 +11973,16 @@ static void h2_ai_first_move_gate(long actor_index)
 	}
 	if (now < rt_first_move_at[absolute])
 	{
+		/* (log: a target during the wait - how this engine perceives it) */
+		if (HALO_ENV_ONCE("HALO_H2_FIRST_MOVE_LOG") && actor->target.target_prop_index != NONE)
+		{
+			struct prop_datum *prop = prop_get(actor->target.target_prop_index);
+
+			platform_log("h2 ai: tick %ld actor %lx waiting has a target: unit %08lx (%s) state %d perception %d visibility %d audibility %d line_of_sight %d last visible %ld last perceived %ld",
+				now, (unsigned long)actor_index, (unsigned long)prop->unit_index, prop->unit_index != NONE && object_try_and_get(prop->unit_index) ?
+				tag_get_name(object_get(prop->unit_index)->definition_index) : "-", (int)prop->state, (int)prop->perception, (int)prop->visibility,
+				(int)prop->audibility, (int)prop->line_of_sight, prop->last_visible_time, prop->last_perceived_time);
+		}
 		actor->output.throttle.i = actor->output.throttle.j = actor->output.throttle.k = 0.0f;
 		return;
 	}
