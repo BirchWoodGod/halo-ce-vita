@@ -90,6 +90,9 @@ void server_gametype_variant_apply(
 		case SERVER_GAMETYPE_SUICIDE_PENALTY: universal->suicide_penalty = value * GAMETYPE_TICKS_PER_SECOND; break;
 		case SERVER_GAMETYPE_ODD_MAN_OUT: universal->odd_man_out = value ? TRUE : FALSE; break;
 		case SERVER_GAMETYPE_INVISIBLE: set_variant_flag(variant, _game_variant_always_invisible_bit, value != 0); break;
+		case SERVER_GAMETYPE_ENEMY_VEHICLE_ENTRY:
+			set_variant_flag(variant, _game_variant_enemy_vehicle_entry_bit, value != 0);
+			break;
 		case SERVER_GAMETYPE_WEAPON_SET: universal->weapon_set = value; break;
 		case SERVER_GAMETYPE_STARTING_EQUIPMENT:
 			set_variant_flag(variant, _game_variant_generic_starting_equipment_bit, value != 0);
@@ -202,6 +205,7 @@ long server_gametype_variant_value(
 	case SERVER_GAMETYPE_SUICIDE_PENALTY: return universal->suicide_penalty / GAMETYPE_TICKS_PER_SECOND;
 	case SERVER_GAMETYPE_ODD_MAN_OUT: return universal->odd_man_out != 0;
 	case SERVER_GAMETYPE_INVISIBLE: return TEST_FLAG(flags, _game_variant_always_invisible_bit);
+	case SERVER_GAMETYPE_ENEMY_VEHICLE_ENTRY: return TEST_FLAG(flags, _game_variant_enemy_vehicle_entry_bit);
 	case SERVER_GAMETYPE_WEAPON_SET: return universal->weapon_set;
 	case SERVER_GAMETYPE_STARTING_EQUIPMENT: return TEST_FLAG(flags, _game_variant_generic_starting_equipment_bit);
 	case SERVER_GAMETYPE_MAP_WEAPONS: return !options->no_map_weapons;

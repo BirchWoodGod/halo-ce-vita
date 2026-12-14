@@ -69,7 +69,15 @@ next with their weapon's projectile: a client's through its report to the
 host) and debug.network_test_vehicle (the host seats the last player as a
 vehicle's driver that many seconds in, takes them out 15 seconds on, and 5
 seconds later stands them at a vehicle's driver's entrance, where a joining
-machine's player holds the action button, as getting in does)
+machine's player holds the action button, as getting in does) and
+debug.network_test_enemy_entry (OpenCE's enemy vehicle entry, in a team
+game: the host seats the first player as a vehicle's driver that many
+seconds in, both machines stand the last player at another of its seats 5
+seconds on, where a joining machine's player holds the action button for
+six seconds, and every machine logs where the last player is 8 seconds later; with
+debug.network_test_enemy_entry_rule the host hosts the rule, on for every
+round as a dedicated server's override has it, so the last player gets in,
+else it stays out)
 and debug.network_test_pickup (the last player stands on a weapon lying
 about that many seconds in, and a joining machine's player holds the action
 button a second later, to pick it up; debug.network_test_pickup_every
@@ -126,6 +134,7 @@ network_test_update, which does nothing there */
 #include "networking/network_game_globals.h"
 #include "networking/network_client_manager.h"
 #include "networking/network_server_manager.h"
+#include "networking/opence_wire.h"
 #include "game/game.h"
 #include "halo_port_features.h"
 #include "ai_nav.h" /* port: port/linux/game/ai_nav.c (HALO_AI_NAV_TEST) */
@@ -280,6 +289,13 @@ static struct
 		long fired_host_time;
 	} shots_in_flight[16];
 	real vehicle_time;
+	/* debug.network_test_enemy_entry, _rule; and the vehicle the first
+	player drives */
+	real enemy_entry_time;
+	boolean enemy_entry_rule;
+	boolean enemy_entry_rule_set;
+	long enemy_entry_vehicle;
+	long enemy_entry_stood_at;
 	real pickup_time;
 	/* debug.network_test_pickup_every, debug.network_test_items; and the
 	game time the host's item spawns were logged at */
@@ -521,6 +537,10 @@ static void network_test_read_settings(
 			network_test.shots_in_flight[shot].player_index = NONE;
 	}
 	network_test.vehicle_time = (real)config_real("debug.network_test_vehicle");
+	network_test.enemy_entry_time = (real)config_real("debug.network_test_enemy_entry");
+	network_test.enemy_entry_rule = config_boolean("debug.network_test_enemy_entry_rule") != 0;
+	network_test.enemy_entry_vehicle = NONE;
+	network_test.enemy_entry_stood_at = -1;
 	network_test.pickup_time = (real)config_real("debug.network_test_pickup");
 	network_test.pickup_every = (real)config_real("debug.network_test_pickup_every");
 	network_test.items_interval = (real)config_real("debug.network_test_items");
@@ -1228,6 +1248,156 @@ static void network_test_vehicle(
 			}
 		}
 		platform_log("network test: the last player cannot drive vehicle %lx", nearest_index);
+	}
+}
+
+/* debug.network_test_enemy_entry: the first player's and the last's, by
+the players' order, which every machine has alike */
+static void network_test_first_and_last(
+	struct player_datum **first,
+	struct player_datum **last)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	*first = *last = NULL;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (!*first)
+			*first = player;
+		*last = player;
+	}
+}
+
+/* ... the vehicle nearest the first player no one rides, the same on every
+machine (the lowest index) */
+static long network_test_enemy_entry_find_vehicle(
+	void)
+{
+	struct object_iterator vehicles;
+	long found = NONE;
+
+	object_iterator_new(&vehicles, _object_mask_vehicle, 0);
+	while (object_iterator_next(&vehicles))
+	{
+		struct unit_datum *vehicle = unit_get(vehicles.index);
+
+		if (vehicle->unit.driver_object_index != NONE || TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ||
+			unit_definition_get(object_get(vehicles.index)->definition_index)->unit.seats.count < 2)
+		{
+			continue;
+		}
+		if (found == NONE || DATUM_INDEX_TO_ABSOLUTE_INDEX(vehicles.index) < DATUM_INDEX_TO_ABSOLUTE_INDEX(found))
+			found = vehicles.index;
+	}
+	return found;
+}
+
+/* ... the host seats the first player as its driver */
+static void network_test_enemy_entry_drive(
+	void)
+{
+	struct player_datum *first, *last;
+	long vehicle_index = network_test_enemy_entry_find_vehicle();
+	short seat_index;
+
+	network_test_first_and_last(&first, &last);
+	if (!first || first == last || first->unit_index == NONE || vehicle_index == NONE)
+	{
+		platform_log("network test: enemy entry: no players or no vehicle");
+		return;
+	}
+	for (seat_index = 0; seat_index < unit_definition_get(object_get(vehicle_index)->definition_index)->unit.seats.count;
+		seat_index++)
+	{
+		if (unit_seat_is_driver(vehicle_index, seat_index) && unit_enter_seat(first->unit_index, vehicle_index, seat_index))
+		{
+			platform_log("network test: enemy entry: the first player (team %ld) drives vehicle %lx; the last is of team %ld",
+				(long)first->team_index, vehicle_index, (long)last->team_index);
+			return;
+		}
+	}
+	platform_log("network test: enemy entry: the first player cannot drive vehicle %lx", vehicle_index);
+}
+
+/* ... every machine stands the last player at the entrance of the first
+player's vehicle's first seat no one sits in (not the driver's) */
+static void network_test_enemy_entry_approach(
+	void)
+{
+	struct player_datum *first, *last;
+	long vehicle_index;
+	short seat_index;
+
+	network_test_first_and_last(&first, &last);
+	if (!first || !last || first == last || first->unit_index == NONE || last->unit_index == NONE ||
+		(vehicle_index = object_get(first->unit_index)->object.parent_object_index) == NONE)
+	{
+		platform_log("network test: enemy entry: the first player drives nothing");
+		return;
+	}
+	/* (once a window, as the update calls it each frame of one; and not
+	once the last player is in) */
+	if (object_get(last->unit_index)->object.parent_object_index != NONE ||
+		network_test.enemy_entry_stood_at == game_time_get() / TICKS_PER_SECOND)
+	{
+		return;
+	}
+	network_test.enemy_entry_stood_at = game_time_get() / TICKS_PER_SECOND;
+	network_test.enemy_entry_vehicle = vehicle_index;
+	for (seat_index = 0; seat_index < unit_definition_get(object_get(vehicle_index)->definition_index)->unit.seats.count;
+		seat_index++)
+	{
+		real_point3d entrance, seat;
+		long occupant = NONE;
+
+		if (unit_seat_is_driver(vehicle_index, seat_index))
+			continue;
+		unit_can_enter_seat(last->unit_index, vehicle_index, seat_index, &occupant);
+		if (occupant == NONE && unit_get_seat_entrance_point(last->unit_index, vehicle_index, seat_index, &entrance, &seat, NULL))
+		{
+			object_set_position(last->unit_index, &entrance, NULL, NULL);
+			platform_log("network test: enemy entry: the last player stands at seat %d (%s) of vehicle %lx (the rule %s, "
+				"the seat %s)", (int)seat_index,
+				TAG_BLOCK_GET_ELEMENT(&unit_definition_get(object_get(vehicle_index)->definition_index)->unit.seats, seat_index,
+					struct unit_seat)->label, vehicle_index,
+				opence_wire_rule_in_play(_opence_wire_rule_enemy_vehicle_entry) ? "on" : "off",
+				unit_can_enter_seat(last->unit_index, vehicle_index, seat_index, NULL) ? "open" : "refused");
+			return;
+		}
+	}
+	platform_log("network test: enemy entry: vehicle %lx has no free seat", vehicle_index);
+}
+
+/* ... and logs where the last player is */
+static void network_test_enemy_entry_result(
+	void)
+{
+	struct player_datum *first, *last;
+	long parent;
+
+	network_test_first_and_last(&first, &last);
+	if (!last || last->unit_index == NONE)
+		return;
+	parent = object_get(last->unit_index)->object.parent_object_index;
+	if (parent == NONE && network_test.enemy_entry_vehicle != NONE)
+	{
+		short seat_index = NONE;
+		short state = unit_find_nearby_seat(last->unit_index, network_test.enemy_entry_vehicle, &seat_index);
+
+		platform_log("network test: enemy entry: the seat nearby: state %d, seat %d", (int)state, (int)seat_index);
+	}
+	if (parent != NONE && parent == network_test.enemy_entry_vehicle)
+	{
+		platform_log("network test: enemy entry: the last player rides the first player's vehicle (seat %d; the rule %s)",
+			(int)unit_get(last->unit_index)->unit.parent_seat_index,
+			opence_wire_rule_in_play(_opence_wire_rule_enemy_vehicle_entry) ? "on" : "off");
+	}
+	else
+	{
+		platform_log("network test: enemy entry: the last player is not in the first player's vehicle (the rule %s)",
+			opence_wire_rule_in_play(_opence_wire_rule_enemy_vehicle_entry) ? "on" : "off");
 	}
 }
 
@@ -2446,6 +2616,39 @@ void network_test_update(
 					game_time_get() < approach_time + 4 * TICKS_PER_SECOND);
 			}
 		}
+		/* debug.network_test_enemy_entry: the first player drives, the last
+		gets in beside them 5 seconds on (the button held for six), and
+		8 seconds after that every machine says where the last player is */
+		if (network_test.enemy_entry_time > 0.0f)
+		{
+			long drive_time = (long)(network_test.enemy_entry_time * TICKS_PER_SECOND);
+			long approach_time = drive_time + 5 * TICKS_PER_SECOND;
+			long result_time = approach_time + 8 * TICKS_PER_SECOND;
+
+			if (network_test.mode == _network_test_host && game_time_get() >= drive_time &&
+				game_time_get() - drive_time < TICKS_PER_SECOND)
+			{
+				network_test_enemy_entry_drive();
+			}
+			/* (again 2 and 4 seconds on while the last player is still out: a
+			stand that slid off the entrance) */
+			if ((game_time_get() >= approach_time && game_time_get() - approach_time < TICKS_PER_SECOND) ||
+				(network_test.enemy_entry_vehicle != NONE &&
+					((game_time_get() >= approach_time + 2 * TICKS_PER_SECOND &&
+						game_time_get() - approach_time - 2 * TICKS_PER_SECOND < TICKS_PER_SECOND) ||
+					(game_time_get() >= approach_time + 4 * TICKS_PER_SECOND &&
+						game_time_get() - approach_time - 4 * TICKS_PER_SECOND < TICKS_PER_SECOND))))
+			{
+				network_test_enemy_entry_approach();
+			}
+			if (network_test.mode == _network_test_join)
+			{
+				test_input_hold_action(game_time_get() >= approach_time + TICKS_PER_SECOND &&
+					game_time_get() < approach_time + 7 * TICKS_PER_SECOND);
+			}
+			if (game_time_get() >= result_time && game_time_get() - result_time < TICKS_PER_SECOND)
+				network_test_enemy_entry_result();
+		}
 		/* debug.network_test_pause: the first player's pause menu opened
 		that many seconds in, as START opens it (to see it) */
 		if (network_test.pause_time > 0.0f && !network_test.paused &&
@@ -2810,6 +3013,16 @@ void network_test_update(
 				network_game_server_change_map_name(global_network_game_server_get(), network_test.lobby_map);
 				platform_log("network test: the lobby's map changed to %s", network_test.lobby_map);
 				network_test.setup_seconds = 0.0f;
+			}
+			/* (debug.network_test_enemy_entry_rule: the host hosts the rule,
+			on for every round, as a dedicated server's override does: 45
+			advertised, the round's bit, and the admission) */
+			if (network_test.enemy_entry_rule && !network_test.enemy_entry_rule_set && global_network_game_server_get() &&
+				network_test.map_set)
+			{
+				network_test.enemy_entry_rule_set = TRUE;
+				opence_wire_host_configure(1, 1, 1);
+				platform_log("network test: enemy vehicle entry on for the round");
 			}
 			if (network_test.setup_seconds >= network_test.start_delay && network_test.map_set &&
 				(!network_test.lobby_map[0] || network_test.lobby_map_set))

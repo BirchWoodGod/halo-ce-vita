@@ -403,6 +403,7 @@ symbols in this file:
 #include "net_monitor.h" /* port: the server monitor (port/linux/game/net_monitor.c) */
 #endif
 #include "coop_progress.h" /* port: port/linux/game/coop_progress.c */
+#include "opence_wire.h" /* port: the OpenCE compatibility wire */
 
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
 /* port: port/linux/game/profile_names.c's */
@@ -875,6 +876,12 @@ static unsigned int network_game_client_joined_version = 0xFFFF;
 with no advertisement: its number is read again as the request goes out,
 since the host may change it as its game starts, for an MCC map) */
 static boolean network_game_client_joined_home = FALSE;
+/* port: the joined game's advertised flags (HALO_PORT_ADVERTISED_FLAGS_OFFSET),
+and whether they are known (an advertised game, or this machine's own): a
+host with the flag 0x08 reads the features its join word offers (the OpenCE
+compatibility wire, opence_wire.h) */
+static byte network_game_client_joined_flags;
+static boolean network_game_client_joined_flags_known = FALSE;
 #ifdef HALO_GAME_BROWSER
 /* port: the last refusal of a join, for the map bot's fetch: 1 full, 2 any other */
 static short network_game_client_fetch_rejection;
@@ -885,6 +892,7 @@ int network_rules_join_request_extra(unsigned version);
 /* ... and its bytes: zeros, and a version word where the host's layout has
 one (a table's chupa-43a facts) */
 int network_rules_join_request_tail(unsigned version, unsigned char *tail, int room);
+int network_rules_join_request_tail_word(unsigned version, unsigned word, unsigned char *tail, int room);
 unsigned network_rules_join_retry_version(unsigned joined, int hosting, unsigned long waited);
 /* port: when the join request went, and whether it went again (to a host
 whose number this client was not told: network_rules_join_retry_version) */
@@ -2381,6 +2389,10 @@ boolean network_game_client_initiate_join_game(
 		network_game_client_joined_version = advertised_index >= 0 && advertised_index < MAXIMUM_NETWORK_ADVERTISED_GAMES ?
 			network_game_client_advertised_versions[advertised_index].version : 0xFFFF;
 		network_game_client_joined_home = FALSE;
+		network_game_client_joined_flags_known = advertised_index >= 0 &&
+			advertised_index < MAXIMUM_NETWORK_ADVERTISED_GAMES;
+		network_game_client_joined_flags = network_game_client_joined_flags_known ?
+			network_game_client_advertised_versions[advertised_index].flags : 0;
 		/* (a host of a wire before the policies of version 32 cannot speak
 		them, whatever number it announces) */
 		if (advertised_index >= 0 && advertised_index < MAXIMUM_NETWORK_ADVERTISED_GAMES)
@@ -2398,6 +2410,9 @@ boolean network_game_client_initiate_join_game(
 		{
 			network_game_client_joined_version = (unsigned int)delta_legacy_announce();
 			network_game_client_joined_home = TRUE;
+			/* (this host's own flags: the features it reads) */
+			network_game_client_joined_flags_known = TRUE;
+			network_game_client_joined_flags = (byte)opence_wire_advertised_flags(opence_wire_host_reads_features());
 		}
 	}
 	/* (whether an advertised game's host speaks Delta; the host's own game, joined through
@@ -3432,9 +3447,14 @@ static void network_game_client_send_join_request(
 	request: a pass and a proof for OpenCE's own servers, which
 	this build never has. A host of an older or unknown version
 	takes the request as the Xbox's was, 0x70 bytes) */
+	/* (port: and in its version word, to a host that reads them, the
+	features of OpenCE's this build plays: 45 with their bits, the OpenCE
+	compatibility wire's, opence_wire.h; any other host, its number alone) */
 	{
 		static unsigned char tail[1024];
-		int extra = network_rules_join_request_tail(version, tail,
+		unsigned int word = opence_wire_join_word(version, network_game_client_joined_flags_known,
+			network_game_client_joined_flags, (unsigned int)delta_legacy_maximum());
+		int extra = network_rules_join_request_tail_word(version, word, tail,
 			(int)sizeof(tail));
 
 		if (extra < 0)
@@ -3444,6 +3464,8 @@ static void network_game_client_send_join_request(
 			network_event("joining a host of network version %u: the join request carries %d more bytes",
 				version, extra);
 		}
+		if (extra && word != version)
+			network_event("the host reads OpenCE's join features: the version word offers them (0x%04X)", word);
 		message = create_network_game_message_with_tail_bytes(
 			_message_client_join_game_request,
 			&join_game_request,

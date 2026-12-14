@@ -28,7 +28,15 @@ enum
 	_game_variant_always_invisible_bit,
 	/* (the starting equipment: generic, else the map's) */
 	_game_variant_generic_starting_equipment_bit,
+	/* port: OpenCE's vehicle riding (43), kept as a saved gametype has it
+	and not played by this build */
+	_game_variant_vehicle_riding_bit,
+	/* port: OpenCE's enemy vehicle entry (45; source/networking/
+	opence_wire.h): a local game plays it as the gametype says; a network
+	game by its host's round decision (cooperative_flags bit 4) alone */
+	_game_variant_enemy_vehicle_entry_bit,
 };
+typedef char game_variant_enemy_vehicle_entry_bit_assert[_game_variant_enemy_vehicle_entry_bit == 7 ? 1 : -1];
 
 enum game_engine_type
 {

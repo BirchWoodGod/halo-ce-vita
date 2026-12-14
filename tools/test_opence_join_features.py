@@ -2,13 +2,14 @@
 
 A host of 45 sets the advertisement's flag 0x08, and only to such a host does
 an OpenCE client of 45 set feature bits (14 for UTF-8 chat, 15 for enemy
-vehicle entry) in its join request's version word. This build plays neither
-feature, so:
+vehicle entry) in its join request's version word. This build plays enemy
+vehicle entry, not UTF-8 chat (the OpenCE compatibility wire,
+source/networking/opence_wire.h; tools/test_opence_wire.py tests it), so:
 
-- no host of ours sets the flag (OpenCE's clients then send us a plain
-  version and expect neither feature);
-- our join request carries the host's number alone, which a host of 45 reads
-  as a join with no features;
+- every host of ours sets the flag, through the wire alone (OpenCE's clients
+  of 45 then offer their features; UTF-8 chat is masked off);
+- our join request carries the host's number alone to any host without the
+  flag, which a host of 45 reads as a join with no features;
 - a host of 45 is played by 44's layout, built in, with no table.
 
 Needs a C compiler; no game assets.
@@ -50,7 +51,7 @@ int main(void)
 	unsigned char tail[512];
 	unsigned version;
 
-	CHECK(HALO_PORT_JOIN_FEATURES == 0, "this build offers a feature it does not play");
+	CHECK(HALO_PORT_JOIN_FEATURES == HALO_PORT_JOIN_ENEMY_ENTRY, "this build offers a feature it does not play");
 	CHECK((HALO_PORT_JOIN_MASK & 0xFF) == 0 && (HALO_PORT_JOIN_MASK & 45) == 0, "feature bits overlap the number");
 	CHECK(HALO_PORT_JOIN_VERSION(45 | HALO_PORT_JOIN_MASK) == 45, "an extended 45 is not 45");
 	CHECK(HALO_PORT_JOIN_VERSION(45 | HALO_PORT_JOIN_UTF8) == 45, "45 with chat is not 45");
@@ -102,23 +103,34 @@ def code_files():
                 yield path
 
 
-def test_no_host_of_ours_offers_the_features():
-    """the flag and the feature bits are named in halo_port_limits.h alone:
-    nothing sets the flag in an advertisement or a bit in a join word, and
-    the advertisement's flags are set from the three known ones (and Delta's,
-    the dedicated flag's value)"""
+# the OpenCE compatibility wire: the one place besides halo_port_limits.h
+# that names the flag and the feature bits
+COMPAT_WIRE = {"source/networking/opence_wire.c", "source/networking/opence_wire.h",
+               "source/networking/opence_wire_game.c"}
+
+
+def test_only_the_wire_offers_the_features():
+    """the flag and the feature bits are named in halo_port_limits.h and the
+    OpenCE compatibility wire alone: nothing else sets the flag in an
+    advertisement or a bit in a join word, and the advertisement's flags are
+    set from the three known ones (and Delta's, the dedicated flag's value),
+    plus the wire's own (always, opence_wire_host_reads_features)"""
     names = re.compile(r"\bHALO_PORT_(ADVERTISED_CAPABILITIES_FLAG|JOIN_UTF8|JOIN_ENEMY_ENTRY|JOIN_FEATURES|"
                        r"JOIN_MASK|JOIN_VERSION|CHAT_CAPABILITIES|VEHICLE_CAPABILITIES)\b")
     limits = ROOT / "port/linux/include/halo_port_limits.h"
     users = sorted(str(path.relative_to(ROOT)) for path in code_files()
-                   if path != limits and names.search(path.read_text(encoding="latin-1")))
+                   if path != limits and str(path.relative_to(ROOT)) not in COMPAT_WIRE
+                   and names.search(path.read_text(encoding="latin-1")))
     assert not users, users
     handler = (ROOT / "source/networking/network_server_message_handler.c").read_text(encoding="latin-1")
     sets = re.findall(r"reserved\[HALO_PORT_ADVERTISED_FLAGS_OFFSET\]\s*\|?=\s*([^;]+);", handler)
     assert sets, "no advertisement flags found"
     for value in sets:
-        assert re.fullmatch(r"\s*(HALO_PORT_ADVERTISED_(DISTRIBUTED|IN_PROGRESS)_FLAG|delta_peer_advertised_flags\(\))\s*",
-                            value), value
+        # (the flag 0x08 only through the compatibility wire:
+        # opence_wire_host_reads_features, always on)
+        assert re.fullmatch(r"\s*(HALO_PORT_ADVERTISED_(DISTRIBUTED|IN_PROGRESS)_FLAG|delta_peer_advertised_flags\(\)|"
+                            r"HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG\s*\|\s*\(byte\)opence_wire_advertised_flags\("
+                            r"opence_wire_host_reads_features\(\)\))\s*", value), value
     peer = (ROOT / "port/linux/src/delta_peer_game.c").read_text(encoding="latin-1")
     body = re.search(r"unsigned char delta_peer_advertised_flags\(void\)\s*\{(.*?)\n\}", peer, re.S)
     assert body, "delta_peer_advertised_flags not found"

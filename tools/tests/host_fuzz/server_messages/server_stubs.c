@@ -395,3 +395,23 @@ void *system_malloc(long size);
 void *system_malloc(long size) { return malloc((size_t)size); }
 void system_free(void *pointer);
 void system_free(void *pointer) { free(pointer); }
+/* the OpenCE compatibility wire's game side (opence_wire_game.c): a host
+that hosts its rules, so the join word's reading with feature bits is
+fuzzed too; none needed now, so every machine is admitted */
+struct game_variant;
+struct network_game_server;
+int opence_wire_host_takes_features(void);
+int opence_wire_host_takes_features(void) { return 1; }
+int opence_wire_host_reads_features(void);
+int opence_wire_host_reads_features(void) { return 1; }
+unsigned opence_wire_host_advertised_version(unsigned announce);
+unsigned opence_wire_host_advertised_version(unsigned announce) { return announce; }
+static int opence_wire_stub_word;
+void opence_wire_host_join_features(int word);
+void opence_wire_host_join_features(int word) { opence_wire_stub_word = word; }
+int opence_wire_host_admission_refused(long machine_index, int local);
+int opence_wire_host_admission_refused(long machine_index, int local) { (void)machine_index; (void)local; return 0; }
+unsigned opence_wire_host_machine_features(long machine_index);
+unsigned opence_wire_host_machine_features(long machine_index) { (void)machine_index; return 0; }
+int opence_wire_host_round_rule(struct game_variant const *variant);
+int opence_wire_host_round_rule(struct game_variant const *variant) { (void)variant; return 0; }

@@ -1,0 +1,256 @@
+"""The OpenCE compatibility wire (source/networking/opence_wire.h).
+
+Its rules, built alone with network_rules.c: the join word a client of ours
+sends (OpenCE's 45 feature bits only to a host that advertises 0x08), how a
+host reads one (every host of ours advertises 0x08 and masks off UTF-8 chat,
+which this build doesn't play), admission for a round that needs a rule, the seat rule of
+enemy vehicle entry, and the join request's bytes on the wire. A model of an
+OpenCE 45 host's reading (written from our spec, docs/opence-compat.md)
+checks that it takes our word as a 45 that plays enemy vehicle entry.
+
+Needs a C compiler; no game assets.
+"""
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+
+PROGRAM = r"""
+#include "port/linux/include/halo_port_limits.h"
+#include "port/linux/game/network_rules.h"
+#include "source/networking/opence_wire.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int failures;
+
+#define CHECK(condition, text) do { if (!(condition)) { printf("FAIL: %s\n", text); failures++; } } while (0)
+
+/* an OpenCE 45 host's reading of a join word (our spec of it): the two bits
+masked off only when the rest is 45, then 43 to 45 taken; the bits kept */
+static int their_host_takes(unsigned word, unsigned *features)
+{
+	unsigned version = word;
+
+	*features = 0;
+	if ((word & ~0xC000u) == 45)
+	{
+		*features = word & 0xC000u;
+		version = 45;
+	}
+	return version >= 43 && version <= 45;
+}
+
+int main(void)
+{
+	unsigned char tail[512];
+	unsigned features, word, version;
+	int extra, index;
+
+	/* what this build plays */
+	CHECK(opence_wire_features_played() == 0x8000, "the features played are enemy vehicle entry alone");
+	CHECK(!(opence_wire_features_played() & 0x4000), "UTF-8 chat offered, but not played");
+
+	/* the client's word */
+	CHECK(opence_wire_join_word(44, 0, 0, 45) == 44, "no advertisement: the number alone");
+	CHECK(opence_wire_join_word(44, 1, 0x01, 45) == 44, "no flag 0x08: the number alone");
+	CHECK(opence_wire_join_word(44, 1, 0x01 | 0x04, 45) == 44, "a dedicated server without 0x08: the number alone");
+	CHECK(opence_wire_join_word(45, 1, 0x05, 45) == 45, "a 45 without 0x08: the number alone");
+	for (version = 43; version <= 45; version++)
+	{
+		word = opence_wire_join_word(version, 1, 0x01 | 0x08, 45);
+		CHECK(word == 0x802D, "to a host with 0x08: 45 with enemy vehicle entry, whatever it advertised");
+		CHECK(their_host_takes(word, &features) && features == 0x8000, "their host takes our word");
+	}
+	CHECK(opence_wire_join_word(44, 1, 0x08, 44) == 44, "a build that does not join 45 offers nothing");
+	CHECK(opence_wire_join_word(0xFFFF, 0, 0, 45) == 0xFFFF, "an unknown host: as before");
+
+	/* a host's reading */
+	CHECK(opence_wire_join_word_read(0x802D, 0, &features) == 0x802D && features == 0, "a host without 0x08 strips nothing");
+	CHECK(opence_wire_join_word_read(0x802D, 1, &features) == 45 && features == 0x8000, "45 with enemy vehicle entry");
+	CHECK(opence_wire_join_word_read(0xC02D, 1, &features) == 45 && features == 0x8000, "45 with both: UTF-8 chat masked off");
+	CHECK(opence_wire_join_word_read(0x402D, 1, &features) == 45 && features == 0, "45 with UTF-8 chat alone: no feature");
+	CHECK(opence_wire_join_word_taken(0x402D, 44, 1), "an OpenCE 45 client offering chat: taken by a host of 44");
+	CHECK(!opence_wire_admission_refused(0, features, 0), "and admitted while no rule is on");
+	CHECK(opence_wire_admission_refused(0x8000, features, 0), "chat alone, the rule on: refused");
+	CHECK(opence_wire_join_word_read(0x402B, 1, &features) == 0x402B && features == 0, "43 with a bit is no 43");
+	CHECK(opence_wire_join_word_read(44, 1, &features) == 44 && features == 0, "a plain 44");
+	CHECK(opence_wire_join_word_taken(44, 44, 0) && opence_wire_join_word_taken(44, 44, 1), "a plain match taken");
+	CHECK(!opence_wire_join_word_taken(0x802D, 44, 0), "bits to a host that does not read them: not taken");
+	CHECK(opence_wire_join_word_taken(0x802D, 44, 1) && opence_wire_join_word_taken(0x802D, 43, 1) &&
+		opence_wire_join_word_taken(0x802D, 45, 1), "45 with bits taken by a reading host of 43 to 45");
+	CHECK(!opence_wire_join_word_taken(0x802D, 42, 1), "nor by one of 42");
+	CHECK(!opence_wire_join_word_taken(0x402C, 44, 1), "44 with a bit: not taken");
+	CHECK(opence_wire_advertised_flags(1) == HALO_PORT_ADVERTISED_CAPABILITIES_FLAG && opence_wire_advertised_flags(0) == 0,
+		"the advertisement's flag");
+
+	/* the rules table */
+	CHECK(NUMBER_OF_OPENCE_WIRE_RULES == 1, "one rule");
+	CHECK(opence_wire_rule_join_bit(_opence_wire_rule_enemy_vehicle_entry) == HALO_PORT_JOIN_ENEMY_ENTRY, "its join bit");
+	CHECK(opence_wire_rule_round_mask(_opence_wire_rule_enemy_vehicle_entry) == 0x10, "its round bit, cooperative_flags bit 4");
+	CHECK(opence_wire_rule_first_version(_opence_wire_rule_enemy_vehicle_entry) == 45, "its first version");
+	CHECK(opence_wire_rule_join_bit(-1) == 0 && opence_wire_rule_round_mask(NUMBER_OF_OPENCE_WIRE_RULES) == 0, "no rule");
+	CHECK(opence_wire_round_needs(0x10) == 0x8000, "a round with enemy vehicle entry needs its bit");
+	CHECK(opence_wire_round_needs(0x01 | 0x02 | 0x04 | 0x08) == 0, "co-op's bits and vehicle riding need nothing");
+
+	/* admission */
+	CHECK(opence_wire_admission_refused(0x8000, 0, 0), "a machine without the bit, the rule on: refused");
+	CHECK(opence_wire_admission_refused(0x8000, 0x4000, 0), "chat alone is not enough");
+	CHECK(!opence_wire_admission_refused(0x8000, 0x8000, 0), "a machine with the bit: taken");
+	CHECK(!opence_wire_admission_refused(0x8000, 0, 1), "the host's own machine: never refused");
+	CHECK(!opence_wire_admission_refused(0, 0, 0), "the rule off: everyone");
+
+	/* the seat rule */
+	CHECK(opence_wire_enemy_seat_allowed(1, 1), "the rule on, a vehicle: allowed");
+	CHECK(!opence_wire_enemy_seat_allowed(1, 0), "the rule on, a biped: stock");
+	CHECK(!opence_wire_enemy_seat_allowed(0, 1), "the rule off: stock");
+
+	/* the join request on the wire: the word at 234 of the 236 bytes past 0x70, big-endian */
+	for (version = 42; version <= 46; version++)
+	{
+		word = opence_wire_join_word(version, 1, 0x08, 45);
+		extra = network_rules_join_request_tail_word(version, word, tail, (int)sizeof(tail));
+		CHECK(extra == 236, "the join request's length with a word");
+		CHECK(tail[234] == 0x80 && tail[235] == 0x2D, "the word on the wire");
+		for (index = 0; index < 234; index++)
+		{
+			if (tail[index])
+			{
+				CHECK(0, "the bytes before the word are zeros");
+				break;
+			}
+		}
+		extra = network_rules_join_request_tail(version, tail, (int)sizeof(tail));
+		CHECK(extra == 236 && tail[234] == 0 && tail[235] == version, "the plain request as before");
+	}
+	extra = network_rules_join_request_tail_word(41, 0x802D, tail, (int)sizeof(tail));
+	CHECK(extra == 234, "a host of 41: no word");
+	for (index = 0; index < extra; index++)
+	{
+		if (tail[index])
+		{
+			CHECK(0, "a host of 41's bytes are zeros");
+			break;
+		}
+	}
+	CHECK(network_rules_join_request_tail_word(39, 0x802D, tail, (int)sizeof(tail)) == 0, "a host of 39: the Xbox's request");
+	CHECK(network_rules_join_request_tail_word(44, 0x802D, tail, 100) == -1, "no room");
+	/* the layout alone refuses bits, as before; the wire (every host of ours
+	reads them) takes the number off them */
+	network_rules_join_request_tail_word(44, 0x802D, tail, (int)sizeof(tail));
+	CHECK(network_rules_join_request_refused(44, tail, 236), "our hosts refuse a word with bits, as before");
+	CHECK(network_rules_join_request_word(44, tail, 236) == 0x802D, "the host reads the word back");
+	CHECK(network_rules_join_request_word(44, tail, 234) == -1, "a request of another length has none");
+	CHECK(network_rules_join_request_word(41, tail, 234) == -1, "a host of 41 reads none");
+	/* (every host of ours takes it: 45 with the bit, to a host of 44) */
+	CHECK(opence_wire_join_word_taken((unsigned)network_rules_join_request_word(44, tail, 236), 44, 1),
+		"a host of ours takes it");
+	CHECK(opence_wire_join_word_taken(45, 44, 1), "and a plain 45, refused later by the rule if it needs one");
+
+	printf("%d failures\n", failures);
+	return failures != 0;
+}
+"""
+
+
+def compiler():
+    cc = shutil.which("clang") or shutil.which("cc") or shutil.which("gcc")
+    if not cc:
+        pytest.skip("no C compiler")
+    return cc
+
+
+def test_opence_wire_rules(tmp_path):
+    source = tmp_path / "opence_wire_test.c"
+    source.write_text(PROGRAM)
+    binary = tmp_path / "opence_wire_test"
+    subprocess.run([compiler(), "-std=c11", "-Wall", "-Werror", "-I", str(ROOT), "-I", str(ROOT / "port/linux/game"),
+                    str(source), str(ROOT / "port/linux/game/network_rules.c"),
+                    str(ROOT / "source/networking/opence_wire.c"), "-o", str(binary)], check=True)
+    result = subprocess.run([str(binary)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding="latin-1")
+
+
+def test_round_bit_is_the_network_games():
+    """the rules table's round bit is network_game_manager.h's"""
+    header = read("source/networking/network_game_manager.h")
+    match = re.search(r"_network_game_cooperative_enemy_vehicle_entry_bit\s*=\s*(\d+)", header)
+    assert match and int(match.group(1)) == 4
+    rules = read("source/networking/opence_wire.h")
+    assert re.search(r"X\(enemy_vehicle_entry, 0x8000, 4, 7, 45\)", rules)
+
+
+def test_every_host_reads_feature_bits():
+    """every host of ours advertises OpenCE's flag 0x08 and takes a word of
+    45 with feature bits, always (a player's host too, with no rule on); it
+    advertises 45 only while a round needs a rule"""
+    game = read("source/networking/opence_wire_game.c")
+    reads = re.search(r"int opence_wire_host_reads_features\(void\)\s*\{(.*?)\n\}", game, re.S).group(1)
+    assert reads.strip() == "return 1;"
+    takes = re.search(r"int opence_wire_host_takes_features\(void\)\s*\{(.*?)\n\}", game, re.S).group(1)
+    assert takes.strip() == "return opence_wire_host_reads_features();"
+    advertised = re.search(r"unsigned opence_wire_host_advertised_version\(unsigned announce\)\s*\{(.*?)\n\}",
+                           game, re.S).group(1)
+    assert "opence_wire_host_needs_now(global_network_game_server_get()) != 0" in advertised
+    assert "opence_wire_host_reads_features" not in advertised
+    handler = read("source/networking/network_server_message_handler.c")
+    assert re.search(r"HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG\s*\|\s*\(byte\)opence_wire_advertised_flags\("
+                     r"opence_wire_host_reads_features\(\)\)", handler)
+
+
+def test_only_operators_turn_hosting_on():
+    """a host turns the rule on only once something configures it: the
+    dedicated server (its settings) and the network test; a player's host
+    never does, whatever its gametype says"""
+    callers = []
+    for folder in ("source", "port/linux/game", "port/linux/src", "port/linux/host"):
+        for path in (ROOT / folder).rglob("*.c"):
+            if re.search(r"opence_wire_host_configure\(\s*(?!int)\S", path.read_text(encoding="latin-1")):
+                callers.append(str(path.relative_to(ROOT)))
+    assert sorted(callers) == ["port/linux/game/network_test.c", "port/linux/host/dedicated.c",
+                               "port/linux/host/server_admin.c"], callers
+    game = read("source/networking/opence_wire_game.c")
+    rule = re.search(r"int opence_wire_host_round_rule\(.*?\n\}", game, re.S).group(0)
+    assert "if (!opence_wire_host.hosts_rules)\n\t\treturn 0;" in rule
+    # the round bit is written at round start alone, before the settings go out
+    manager = read("source/networking/network_server_manager.c")
+    sets = [m.start() for m in re.finditer(r"SET_FLAG\([^;]*_network_game_cooperative_enemy_vehicle_entry_bit", manager)]
+    assert len(sets) == 1
+    start = manager.index("boolean network_game_server_start_network_game(")
+    assert manager.index("network_game_server_opence_round_start(server)", start) < \
+        manager.index("network_game_server_send_game_settings_to_all_machines", start)
+
+
+def test_seat_rule_is_wired():
+    """units.c's seat check asks the compatibility wire, only for the enemy
+    refusal"""
+    units = read("source/units/units.c")
+    check = units[units.index("boolean unit_can_enter_seat("):]
+    check = check[:check.index("\n}\n")]
+    assert "game_team_is_enemy(" in check
+    assert re.search(r"!opence_wire_enemy_seat_allowed\(\s*opence_wire_rule_in_play\(_opence_wire_rule_enemy_vehicle_entry\),"
+                     r"\s*target_unit->object\.type==_object_type_vehicle\)", check)
+    # the occupant of the seat itself blocks it first, friend or foe, and the
+    # enemy test is for a player's unit alone (an AI's entry is as stock)
+    occupant = check.index("child_unit->unit.parent_seat_index==seat_index")
+    enemy = check.index("unit->unit.player_index!=NONE")
+    assert occupant < enemy
+    # no exception for OpenSauce maps beyond their own seat rules
+    assert "opensauce_units_can_enter_seat" in check
+
+
+def test_client_word_goes_through_the_wire():
+    """the client's join request takes its word from the compatibility wire"""
+    client = read("source/networking/network_client_manager.c")
+    assert re.search(r"opence_wire_join_word\(version, network_game_client_joined_flags_known,", client)
+    assert "network_rules_join_request_tail_word(version, word, tail," in client

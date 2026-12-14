@@ -122,6 +122,12 @@ lacks is dropped or unused with it, and content it can't play ends the join
 cleanly. Every wire from `chupa-29a` on plays with `chupa-28a` and newer
 ([registry.md](registry.md#wire-ids) lists each wire's builds):
 
+- `chupa-45a` (0.9.3: the OpenCE compatibility wire,
+  [opence-compat.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/opence-compat.md)) offers OpenCE's join features it plays
+  (enemy vehicle entry) to their hosts that read them, and plays enemy vehicle
+  entry when such a host turns it on. Its hosts always advertise OpenCE's flag
+  0x08 and read those features (UTF-8 chat masked off); a dedicated server can
+  turn the rule on. Otherwise it sends the game's messages as `chupa-44b`'s.
 - `chupa-44b` (0.9.2: the game modes layer) sends the game's messages as
   `chupa-44a`'s; a game of a mode refuses older wires with a notice rather
   than desyncing.
@@ -523,7 +529,7 @@ check it too):
 - **`serial`**: 1 to 4294967294 (0xFFFFFFFF says "takes no tables" on the wire); each table published gets a higher one.
   **`issued`**: when it was made (Unix seconds), for people; optional.
 - **Rows by wire, not by build.** Each build has a wire ID (`DELTA_WIRE` in
-  `delta.h`, `chupa-44b` today, from the build with the game modes layer ([modes.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/modes.md)); `chupa-44a` was the build that follows OpenCE's 44 (0.9.1); `chupa-43a` came before it; `chupa-41a` from 0.8.1d; `chupa-39a` was 0.8.1b's and 0.8.1c's, `chupa-38a` 0.8.0h's; `chupa-32a` was 0.8.0's to 0.8.0g's and the original Xbox build of 2026-10-21's; `chupa-29a` came before it; `chupa-28a` was 0.7.4e's and 0.7.5's, `chupa-26a` was 0.7.2e's and 0.7.3e's, `chupa-24a` was 0.7.1e's, `chupa-23a` 0.7.1b's, `chupa-20a` 0.7.0b's): the revision of the game protocol it
+  `delta.h`, `chupa-45a` today, from the build with the OpenCE compatibility wire ([opence-compat.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/opence-compat.md)); `chupa-44b` was 0.9.2's to 0.9.2c's, with the game modes layer ([modes.md](https://github.com/ChupathingyCE/chupathingyce/blob/main/docs/modes.md)); `chupa-44a` was the build that follows OpenCE's 44 (0.9.1); `chupa-43a` came before it; `chupa-41a` from 0.8.1d; `chupa-39a` was 0.8.1b's and 0.8.1c's, `chupa-38a` 0.8.0h's; `chupa-32a` was 0.8.0's to 0.8.0g's and the original Xbox build of 2026-10-21's; `chupa-29a` came before it; `chupa-28a` was 0.7.4e's and 0.7.5's, `chupa-26a` was 0.7.2e's and 0.7.3e's, `chupa-24a` was 0.7.1e's, `chupa-23a` 0.7.1b's, `chupa-20a` 0.7.0b's): the revision of the game protocol it
   actually speaks. A row says which network numbers that wire was proven to
   play with: the number a host announces, and the range of hosts' numbers a
   client joins (each 1 to 65535, `minimum <= announce <= maximum`). An old

@@ -484,6 +484,7 @@ symbols in this file:
 #include "../../port/linux/game/party_teams.h"
 #endif
 #include "../../port/linux/game/network_rules.h" /* port: the game modes' rules (docs/modes.md; every build's) */
+#include "opence_wire.h" /* port: the OpenCE compatibility wire */
 #include "interface/player_ui.h"
 #include "tag_files/tag_files.h"
 
@@ -634,6 +635,8 @@ enum
 
 	NUMBER_OF_NETWORK_GAME_SERVER_STATES
 };
+/* port: (opence_wire_game.c's OPENCE_WIRE_SERVER_STATE_PREGAME) */
+typedef char network_game_server_pregame_state_assert[_network_game_server_state_pregame == 0 ? 1 : -1];
 
 /* ---------- macros */
 
@@ -2413,6 +2416,61 @@ void network_game_server_open_game(
 	return;
 }
 
+/* port: OpenCE's enemy vehicle entry decided as a round starts
+(opence_wire.h): the host's decision (a dedicated server's override, else
+the gametype's flag; never on a host that hosts no rules) written to the
+round's settings, cooperative_flags bit 4, fixed for the round. With it on,
+every joined machine but the host's own whose join did not offer the rule is
+dropped as "version too old" first; the start waits for them to go (2
+seconds at most), so none is sent the round's settings. Whether to wait */
+static boolean network_game_server_opence_round_start(
+	struct network_game_server *server)
+{
+	static unsigned long waiting_since;
+	boolean on = (boolean)opence_wire_host_round_rule(&server->game.variant);
+	boolean dropping = FALSE;
+	long index;
+
+	/* (co-op, a game of no engine, plays no rule) */
+	if (server->game.variant.game_engine_index == game_engine_none)
+		on = FALSE;
+	if (TEST_FLAG(server->game.cooperative_flags, _network_game_cooperative_enemy_vehicle_entry_bit) != on)
+		network_event("OpenCE's enemy vehicle entry %s for this round", on ? "on" : "off");
+	SET_FLAG(server->game.cooperative_flags, _network_game_cooperative_enemy_vehicle_entry_bit, on);
+	if (on)
+	{
+		for (index = 0; index < MAXIMUM_NETWORK_MACHINE_COUNT; index++)
+		{
+			struct network_game_server_client_machine *machine = &server->client_machines[index];
+
+			if (machine->machine_index == NONE || !network_game_server_client_machine_is_joined_to_game(server, machine) ||
+				network_game_server_client_machine_is_local(server, machine) ||
+				!opence_wire_admission_refused(opence_wire_rule_join_bit(_opence_wire_rule_enemy_vehicle_entry),
+					opence_wire_host_machine_features(machine->machine_index), FALSE))
+			{
+				continue;
+			}
+			if (network_game_server_drop_machine(machine->machine_index, _rejection_code_version_too_old))
+			{
+				network_event("dropping client machine %lx: the round plays OpenCE's enemy vehicle entry, which it did "
+					"not offer", (long)machine->machine_index);
+				dropping = TRUE;
+			}
+		}
+	}
+	if (!dropping)
+	{
+		waiting_since = 0;
+		return FALSE;
+	}
+	if (!waiting_since)
+		waiting_since = system_milliseconds() | 1;
+	if (system_milliseconds() - waiting_since < 2000)
+		return TRUE;
+	waiting_since = 0;
+	return FALSE;
+}
+
 boolean network_game_server_start_network_game(
 	struct network_game_server *server)
 {
@@ -2423,6 +2481,11 @@ boolean network_game_server_start_network_game(
 	connection. Keep the countdown pending until its validated settings are sent. */
 	if (mcc_ui_network_map_pending(server)) return TRUE;
 
+	/* port: OpenCE's optional rules decided for the round, before its
+	settings go out; the machines that cannot play them dropped first
+	(network_game_server_opence_round_start) */
+	if (server->sent_start_game_message == FALSE && network_game_server_opence_round_start(server))
+		return TRUE;
 	if (server->sent_start_game_message == FALSE)
 	{
 		struct message_server_begin_game begin_game = { 0 };
@@ -2805,6 +2868,17 @@ boolean network_game_server_accept_client_machine_into_game(
 				return FALSE;
 			}
 		}
+	}
+	/* port: OpenCE's optional rules (source/networking/opence_wire.h): while
+	the game needs one (the next round's decision in the lobby, the round's
+	once it starts), a machine whose join word did not offer it is refused
+	as "version too old", as an OpenCE host of 45 does; the host's own
+	machine never */
+	if (opence_wire_host_admission_refused(machine_index, network_game_server_client_machine_is_local(server, machine)))
+	{
+		network_event("refusing a machine: the game plays OpenCE's enemy vehicle entry, which its join did not offer");
+		network_game_server_refusal_code = _rejection_code_version_too_old;
+		return FALSE;
 	}
 	/* (a kick asked for the slot's machine before is not this one's) */
 	if (VALID_INDEX(machine_index, MAXIMUM_NETWORK_MACHINE_COUNT))

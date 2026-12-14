@@ -284,11 +284,18 @@ they advertise 43 or 44), and only to such a host does an OpenCE client of
 45 set feature bits in its join request's version word: bit 14 for UTF-8
 chat, bit 15 for enemy vehicle entry. A host of 45 reads the number with
 those bits masked off (`HALO_PORT_JOIN_VERSION`) and records the features
-for that connection. A plain 43, 44 or 45 offers neither. This build plays
-neither feature: its hosts never set 0x08, so OpenCE's clients of 45 join
-them with a plain number, and its clients put their host's number alone in
-the word, so a host of 45 treats them as players without either feature
-(`tools/test_opence_join_features.py`).
+for that connection. A plain 43, 44 or 45 offers neither. From wire
+`chupa-45a` this build plays enemy vehicle entry, not UTF-8 chat, through the
+OpenCE compatibility wire (`source/networking/opence_wire.h`,
+`docs/opence-compat.md`): to a host whose advertisement has 0x08 its clients
+send `45 | 0x8000`, and to any other host its number alone. When the host
+turns the rule on for a round (the network game's `cooperative_flags` bit 4),
+a player may take an empty seat of a vehicle an opponent rides in. Its hosts
+always set 0x08 and take a word of 45 with feature bits while they announce
+43 to 45, so OpenCE's clients of 45 offer their features; UTF-8 chat is
+masked off (read as not offered). Only a dedicated server turns the rule on,
+and only then does a host advertise 45 and refuse a join without bit 15
+(`tools/test_opence_join_features.py`, `tools/test_opence_wire.py`).
 
 A host plays by the number it announces (`delta_legacy_announce()`: the
 built-in one, or a legacy table's), which is the number of every OpenCE

@@ -270,9 +270,30 @@ symbols in this file:
 /* system_milliseconds(), for the settings update interval */
 #include "cseries/cseries_windows.h"
 #include "mcc_ui_teams.h"
+#include "opence_wire.h" /* port: the OpenCE compatibility wire */
 
 /* port/linux/game/network_distributed.c's */
 int network_rules_join_request_refused(unsigned version, unsigned char const *tail, int tail_size);
+int network_rules_join_request_word(unsigned version, unsigned char const *tail, int tail_size);
+/* port: whether a join request's version word has the host drop it (the
+layout of the number it announces has a word, and the request lacks it or
+says another number); every host of ours also takes a word of 45, with or
+without feature bits, while it announces 43 to 45, as OpenCE's hosts of 45
+do, since it advertises their flag 0x08 (opence_wire.h) */
+static boolean network_game_server_join_word_dropped(
+	unsigned announce,
+	unsigned char const *tail,
+	int tail_size)
+{
+	int word;
+
+	if (!network_rules_join_request_refused(announce, tail, tail_size))
+		return FALSE;
+	if (!opence_wire_host_takes_features())
+		return TRUE;
+	word = network_rules_join_request_word(announce, tail, tail_size);
+	return word < 0 || !opence_wire_join_word_taken((unsigned)word, announce, 1);
+}
 int delta_legacy_announce(void);
 void network_distributed_handle_message(long machine_index, word const *message, word size);
 void network_distributed_handle_stream_message(long machine_index, word const *message, word size);
@@ -2256,10 +2277,19 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			delta_legacy_hold) */
 			delta_legacy_hold(network_game_server_get_state(server, NULL) != _network_game_server_state_pregame ||
 				network_game_server_game_is_loading(server));
-			advertisement.reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET] = (byte)(delta_legacy_announce() & 0xFF);
-			advertisement.reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET + 1] = (byte)(delta_legacy_announce() >> 8);
+			/* (port: OpenCE's flag 0x08 always, so OpenCE's clients of 45
+			offer their features in their join; and while the game needs one
+			of their optional rules, 45: opence_wire.h; otherwise the number
+			as ever) */
+			{
+				unsigned int advertised = opence_wire_host_advertised_version((unsigned int)delta_legacy_announce());
+
+				advertisement.reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET] = (byte)(advertised & 0xFF);
+				advertisement.reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET + 1] = (byte)(advertised >> 8);
+			}
 			advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] =
-				HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG;
+				HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG |
+				(byte)opence_wire_advertised_flags(opence_wire_host_reads_features());
 #ifdef HALO_GAME_BROWSER
 			/* (and a dedicated server's flag, version 39's, which released
 			Delta clients read as Delta's; the game's kind, 0; and while this
@@ -2424,12 +2454,19 @@ static boolean network_game_server_handle_message_client_join_game_request(
 		struct message_client_join_game_request join_game_request;
 		short packet_type = _message_client_join_game_request;
 		short packet_version = NETWORK_GAME_MESSAGE_VERSION;
+		int join_word;
 
 		/* (port: the request of 0x70 bytes, or OpenCE's of 40 on, 234 bytes
 		longer: the decoder reads the first 0x70 and leaves the rest, a pass
 		and a proof for OpenCE's own servers, which this host never reads,
 		logs or keeps) */
 		message_size -= sizeof(word);
+		/* (port: its version word, read before the decoder takes the size:
+		the features it offers, for the admission of OpenCE's optional
+		rules: opence_wire.h) */
+		join_word = message_size >= 2 + 0x70 ?
+			network_rules_join_request_word((unsigned)delta_legacy_announce(),
+				(unsigned char const *)(message + 1) + 1 + 0x70, message_size - 2 - 0x70) : -1;
 		if (network_game_server_client_machine_is_joined_to_game(server, server_client_machine))
 		{
 			network_event("ignoring redundant join request from machine");
@@ -2441,8 +2478,8 @@ static boolean network_game_server_handle_message_client_join_game_request(
 		/* (the host's own machine joins at home with a request made for
 		the number it announces: network_game_client_initiate_join_game) */
 		else if (message_size >= 2 + 0x70 &&
-			network_rules_join_request_refused((unsigned)delta_legacy_announce(), (unsigned char const *)(message + 1) + 1 + 0x70,
-				message_size - 2 - 0x70))
+			network_game_server_join_word_dropped((unsigned)delta_legacy_announce(),
+				(unsigned char const *)(message + 1) + 1 + 0x70, message_size - 2 - 0x70))
 		{
 			network_event("ignoring a join request of another network version than this host's");
 		}
@@ -2505,6 +2542,9 @@ static boolean network_game_server_handle_message_client_join_game_request(
 					/* (the Xbox game refused a machine not named in the
 					development kit's d:\hosts.txt: a stray file of that name
 					on a PC refused machines) */
+					/* (port: the features its join word offers, for the
+					admission of OpenCE's optional rules: opence_wire.h) */
+					opence_wire_host_join_features(join_word);
 					if (network_game_server_accept_client_machine_into_game(server, server_client_machine))
 					{
 						struct message_server_machine_accepted acceptance;

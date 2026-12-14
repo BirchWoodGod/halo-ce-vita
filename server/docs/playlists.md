@@ -141,6 +141,17 @@ own fields: `bomb.arm_time`, `bomb.reset_time` and `bomb.round_time`
 (seconds), `bomb.new_round_on_score`, `bomb.melee_only`, and `bomb.traits`
 (`"none"`, `"grifball"`, `"open_pitch"`).
 
+### Enemy vehicle entry
+
+A game type file can set `vehicles.enemy_vehicle_entry = true`, OpenCE
+1.0.9's rule: players may take an empty seat of a vehicle an opponent rides
+in. Occupied seats stay closed, and only vehicles are affected. The server's
+`enemy_vehicle_entry_override_gametype` and `enemy_vehicle_entry` settings
+can set it for every map instead. While a game has the rule on, players
+whose build doesn't play it are refused or dropped as it starts, with
+"version too old" (OpenCE 1.0.8 and older, Chupathingy 0.9.2c and older, the
+consoles until their next build).
+
 ### SWAT and Hardcore
 
 The game modes ([docs/modes.md](../../docs/modes.md)) are OpenCE's game

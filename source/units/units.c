@@ -649,6 +649,7 @@ symbols in this file:
 #include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #include "units.h"
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#include "networking/opence_wire.h" /* port: OpenCE's optional rules */
 
 #include "bipeds.h"
 #include "biped_definitions.h"
@@ -3144,7 +3145,13 @@ boolean unit_can_enter_seat(
 			else if (unit->unit.player_index!=NONE &&
 				game_team_is_enemy(
 					unit->object.owner_team_index,
-					child_object->object.owner_team_index))
+					child_object->object.owner_team_index) &&
+				/* port: OpenCE's enemy vehicle entry, when the host turns it
+				on for the round: an empty seat of a vehicle an opponent
+				rides in may be taken (source/networking/opence_wire.h) */
+				!opence_wire_enemy_seat_allowed(
+					opence_wire_rule_in_play(_opence_wire_rule_enemy_vehicle_entry),
+					target_unit->object.type==_object_type_vehicle))
 			{
 				result = FALSE;
 			}

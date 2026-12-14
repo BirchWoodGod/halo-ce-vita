@@ -295,3 +295,9 @@ long errors_clear(void);
 long errors_clear(void) { return 0; }
 long main_goto_main_menu(void);
 long main_goto_main_menu(void) { return 0; }
+/* the OpenCE compatibility wire's game side (opence_wire_game.c): no host
+of this harness reads join features, and the round's note is a log line */
+int opence_wire_host_reads_features(void);
+int opence_wire_host_reads_features(void) { return 1; }
+void opence_wire_note_round(void);
+void opence_wire_note_round(void) { }

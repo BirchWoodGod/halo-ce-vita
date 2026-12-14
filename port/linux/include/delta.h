@@ -459,8 +459,14 @@ and as a host (its real mode bytes in a 35+ record, the kind byte when
 announcing 37 or later), the game_modes capability (25) and the HELLO's and
 WELCOME's modes field; the game's messages as chupa-44a's. A mode game is
 content an older wire cannot play, so its machines are refused with a
-notice (network_game_server_delta_refusals) rather than desynced. */
-#define DELTA_WIRE "chupa-44b"
+notice (network_game_server_delta_refusals) rather than desynced. chupa-45a:
+the OpenCE compatibility wire (source/networking/opence_wire.h,
+docs/opence-compat.md): a client offers OpenCE's join features it plays
+(enemy vehicle entry, 45 | 0x8000) to a host whose advertisement carries the
+flag 0x08, and plays enemy vehicle entry when such a host turns it on for a
+round (the network game's cooperative_flags bit 4); no host of ours turns it
+on, so the game's messages are chupa-44b's with every older wire. */
+#define DELTA_WIRE "chupa-45a"
 
 /* Wire compatibility ranges: the oldest wire each one plays the game with,
 without a desync and without losing what the older wire has (a feature the
@@ -487,7 +493,8 @@ has shipped a newer wire. */
 	X("chupa-41a", "chupa-28a") /* the longer join request to hosts of 40 on; the game's messages as chupa-39a's */ \
 	X("chupa-43a", "chupa-28a") /* chupa-43a's facts, used only with a host of a version a table's layout gives them; the game's messages as chupa-41a's */ \
 	X("chupa-44a", "chupa-28a") /* OpenCE's 44 built in (43's layout), MCC games at the newest proven number, 103 declined; the game's messages as chupa-43a's */ \
-	X("chupa-44b", "chupa-28a") /* the game modes layer (SWAT, Hardcore): a mode game refuses older wires with a notice; the game's messages as chupa-44a's */
+	X("chupa-44b", "chupa-28a") /* the game modes layer (SWAT, Hardcore): a mode game refuses older wires with a notice; the game's messages as chupa-44a's */ \
+	X("chupa-45a", "chupa-28a") /* the OpenCE compatibility wire: OpenCE's join features offered to their hosts that read them, enemy vehicle entry played when their host turns it on; our hosts turn it on for no one, so the game's messages as chupa-44b's */
 
 /* Each wire's newest OpenCE network version that every build of it plays by
 its own rules (DELTA_LEGACY_NEWEST when it was made): the most a signed
@@ -504,7 +511,8 @@ version's rules has a new wire. */
 	X("chupa-41a", 41) \
 	X("chupa-43a", 43) \
 	X("chupa-44a", 44) \
-	X("chupa-44b", 44)
+	X("chupa-44b", 44) \
+	X("chupa-45a", 44)
 
 /* the oldest network version a build that reads the tagged advertisement
 says in its HELLO: chupa-39a's row above, the first such wire. A host whose

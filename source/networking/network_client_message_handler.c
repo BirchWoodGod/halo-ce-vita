@@ -211,6 +211,7 @@ symbols in this file:
 unsigned delta_peer_game_host_number(void); /* port/linux/src/delta_peer_game.c */
 int delta_peer_game_host_agreed_mcc_maps(void); /* port/linux/src/delta_peer_game.c */
 #include "mcc_identity.h" /* port: the host's MCC content digest in a 43 record */
+#include "networking/opence_wire.h" /* port: the OpenCE compatibility wire */
 
 /* port/linux/game/network_distributed.c's */
 void network_distributed_handle_message(long machine_index, word const *message, word size);
@@ -1513,6 +1514,10 @@ static boolean network_game_client_receive_game_settings_piece(
 				}
 				result = network_game_client_game_settings_updated(client, &network_game_client_settings_staging.game);
 #endif
+				/* (port: OpenCE's optional rules the host turned on for the
+				round, said once as they change: opence_wire.h) */
+				if (result)
+					opence_wire_note_round();
 				if (!result)
 				{
 					network_event("network_game_client_game_settings_updated() failed");

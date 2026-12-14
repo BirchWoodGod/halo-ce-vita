@@ -981,6 +981,8 @@ source/networking/network_game_ui.c                                 decomp      
 source/networking/network_messages.c                                decomp            game
 source/networking/network_server_manager.c                          decomp            game
 source/networking/network_server_message_handler.c                  decomp            game
+source/networking/opence_wire.c                                     decomp            game
+source/networking/opence_wire_game.c                                decomp            game
 source/networking/telnet_console.c                                  decomp            game            variadic-prototypes
 source/objects/damage.c                                             decomp            game            console-hot-unit
 source/objects/damage_effect_definitions.c                          decomp            game

@@ -162,17 +162,19 @@ A plain 43, 44 or 45 promises no extensions. */
 #define HALO_PORT_CHAT_CAPABILITIES 0
 
 #define HALO_PORT_JOIN_ENEMY_ENTRY 0x8000
-#define HALO_PORT_VEHICLE_CAPABILITIES 0
+#define HALO_PORT_VEHICLE_CAPABILITIES HALO_PORT_JOIN_ENEMY_ENTRY
 
 #define HALO_PORT_JOIN_FEATURES (HALO_PORT_CHAT_CAPABILITIES | HALO_PORT_VEHICLE_CAPABILITIES)
 #define HALO_PORT_JOIN_MASK (HALO_PORT_JOIN_UTF8 | HALO_PORT_JOIN_ENEMY_ENTRY)
 #define HALO_PORT_JOIN_VERSION(value) (((value) & ~HALO_PORT_JOIN_MASK) == 45 ? 45 : (value))
-/* (OpenCE's 45, as this build plays it: it offers neither feature, so
-HALO_PORT_JOIN_FEATURES stays 0. No host of ours sets the flag, and OpenCE's
-clients of 45 send it a plain number; a client of ours says its host's
-number alone in the join word (network_rules_join_request_tail), which a host
-of 45 takes as a join with no features; and no host of ours reads a client's
-word. tools/test_opence_join_features.py checks all three.) */
+/* (OpenCE's 45, as this build plays it: enemy vehicle entry, not UTF-8
+chat. A client of ours offers it (45 | 0x8000) only to a host whose
+advertisement carries the flag; to any other it says its host's number alone
+(network_rules_join_request_tail). Every host of ours sets the flag, so
+OpenCE's clients of 45 offer it their features; it masks off UTF-8 chat,
+which this build doesn't play. All of it goes through the
+OpenCE compatibility wire, source/networking/opence_wire.h;
+tools/test_opence_join_features.py and tools/test_opence_wire.py check it.) */
 
 /* a message header's 12-bit length allows messages of up to 0xFFF bytes,
 header included; the per-tick update of 128 players is 3,857 */

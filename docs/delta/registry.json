@@ -397,7 +397,7 @@
     }
   ],
   "wires": {
-    "current": "chupa-44b",
+    "current": "chupa-45a",
     "console_floor": "chupa-32a",
     "first_advertised": "chupa-29a",
     "list": [
@@ -477,7 +477,13 @@
         "wire": "chupa-44b",
         "oldest_compatible": "chupa-28a",
         "newest_network_version": 44,
-        "builds": "0.9.2 (in development)"
+        "builds": "0.9.2 to 0.9.2c"
+      },
+      {
+        "wire": "chupa-45a",
+        "oldest_compatible": "chupa-28a",
+        "newest_network_version": 44,
+        "builds": "0.9.3 (in development)"
       }
     ]
   },
@@ -824,9 +830,9 @@
         {
           "value": 8,
           "name": "mcc",
-          "meaning": "the host plays the MCC network protocol's join and settings record (peer.md, MCC games)",
-          "for": "the MCC network protocol (from GulchCE)",
-          "status": "reserved: used by older GulchCE builds; no current build sets them"
+          "meaning": "from OpenCE's network version 45: the host reads the feature bits of a join word (OpenCE's; hosts of wire chupa-45a and later set it always). From older GulchCE hosts: the host plays the MCC network protocol's join and settings record (peer.md, MCC games)",
+          "for": "OpenCE's join features; the MCC network protocol (from GulchCE)",
+          "status": "in use: OpenCE 45 hosts and Chupathingy hosts from chupa-45a set it; the MCC meaning only from older GulchCE builds"
         }
       ],
       "bytes": [

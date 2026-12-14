@@ -88,6 +88,7 @@ boolean party_teams_host_on(void);
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "networking/opence_wire.h" /* OpenCE's optional rules */
 
 /* ---------- constants */
 
@@ -1756,6 +1757,11 @@ static void setting_now(
 	case SERVER_SETTING_OPENSAUCE_MAPS:
 		snprintf(text, (size_t)size, "%s", opensauce_maps_online_hosting() ? "true" : "false");
 		break;
+	case SERVER_SETTING_ENEMY_VEHICLE_ENTRY:
+	case SERVER_SETTING_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE:
+		snprintf(text, (size_t)size, "%s", (setting == SERVER_SETTING_ENEMY_VEHICLE_ENTRY ?
+			opence_wire_host_override_value() : opence_wire_host_overrides()) ? "true" : "false");
+		break;
 	default: text[0] = 0; break;
 	}
 }
@@ -2027,6 +2033,14 @@ boolean server_admin_set(
 	case SERVER_SETTING_LATE_JOIN_HOLD: host_rules_set_late_join_hold(change.values[setting] ? TRUE : FALSE); break;
 	case SERVER_SETTING_AIR_TURN_AIM: host_rules_set_air_turn_aim(change.values[setting] ? TRUE : FALSE); break;
 	case SERVER_SETTING_OPENSAUCE_MAPS: opensauce_maps_set_online_hosting(change.values[setting] ? 1 : 0); break;
+	case SERVER_SETTING_ENEMY_VEHICLE_ENTRY:
+	case SERVER_SETTING_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE:
+		/* (from the next round: the round's decision is fixed as it starts) */
+		opence_wire_host_configure(1,
+			setting == SERVER_SETTING_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE ? change.values[setting] != 0 :
+				opence_wire_host_overrides(),
+			setting == SERVER_SETTING_ENEMY_VEHICLE_ENTRY ? change.values[setting] != 0 : opence_wire_host_override_value());
+		break;
 	}
 	error(_error_silent, "dedicated: a command sets %s to %s", server_settings_table[setting].key, line->words[2]);
 	command_output_printf(output, "%s is %s, saved in %s (%s)\n", server_settings_table[setting].key, line->words[2],
