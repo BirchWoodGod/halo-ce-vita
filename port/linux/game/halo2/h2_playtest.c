@@ -540,9 +540,77 @@ static long enemy_seen(long unit, real_point3d const *eye)
 			;
 		if (k < 32 || !sees(eye, &object->object.bounding_sphere_center, unit))
 			continue;
+		/* (h2-build9: and no machine, scenery or other object between - before, only the structure counted, and the walker
+		fired at 01b's waiting wave through the shut bulkhead: its gunfire told the wave where he was (P-H1).
+		HALO_H2_PLAY_SEES_OLD set: as before) */
+		if (!HALO_ENV_ONCE("HALO_H2_PLAY_SEES_OLD"))
+		{
+			struct collision_result hit;
+			real_vector3d to;
+
+			vector_from_points3d(eye, &object->object.bounding_sphere_center, &to);
+			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) |
+				FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_vehicles_bit) | FLAG(_collision_test_front_facing_surfaces_bit),
+				eye, &to, unit, &hit) && !(hit.type == _collision_result_object && object_get_ultimate_parent(hit.object_index) == iterator.index))
+			{
+				continue;
+			}
+		}
 		best = iterator.index, best_d = d;
 	}
 	return best;
+}
+
+/* (h2-build9 walker combat) the kind of an enemy by its tag: 1 Grunt, 2 Jackal, 3 Elite, 0 other */
+static int enemy_kind(long object_index)
+{
+	char const *name = object_try_and_get(object_index) ? tag_get_name(object_get(object_index)->definition_index) : "";
+
+	return strstr(name, "grunt") ? 1 : strstr(name, "jackal") ? 2 : strstr(name, "elite") ? 3 : 0;
+}
+
+/* an Elite with its shield up: not to be charged in the open */
+static boolean enemy_shielded_elite(long object_index)
+{
+	return enemy_kind(object_index) == 3 && object_get(object_index)->object.shield_vitality > 0.25f;
+}
+
+/* where to aim: a Grunt's or Jackal's head (its "head" marker, else the top of its sphere), else the body's middle */
+static void enemy_aim_point(long object_index, real_point3d *at)
+{
+	struct object_datum *o = object_get(object_index);
+	int kind = enemy_kind(object_index);
+
+	*at = o->object.bounding_sphere_center;
+	if (kind == 1 || kind == 2)
+	{
+		struct object_marker marker;
+
+		if (object_get_marker_by_name(object_index, "head", &marker, 1) > 0 && marker.matrix.position.z > o->object.position.z + 0.2f)
+			*at = marker.matrix.position;
+		else
+			at->z += o->object.bounding_sphere_radius * 0.5f;
+	}
+}
+
+/* living enemies within `radius` of a point (a group for a grenade) */
+static int enemies_near_point(long unit, real_point3d const *point, real radius)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	short team = object_get(unit)->object.owner_team_index;
+	int n = 0;
+
+	object_iterator_new(&iterator, _object_mask_biped, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		if (iterator.index == unit || TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
+			!game_team_is_enemy(team, object->object.owner_team_index))
+			continue;
+		if (distance_squared3d(&object->object.position, point) <= radius * radius)
+			n++;
+	}
+	return n;
 }
 
 /* what a ray ahead of him meets, and how high it is (the stuck line) */
@@ -2863,16 +2931,24 @@ void h2_play_update(void)
 	{
 		real_point3d at = object_get(hp.enemy)->object.bounding_sphere_center;
 		real d = sqrtf(distance_squared3d(&at, &eye));
+		/* (h2-build9 walker combat, HALO_H2_PLAY_COMBAT_OLD set: as before) the aim at a Grunt's or Jackal's head; a
+		grenade only at a group (2 or more within 3 units of the target) or a shielded Elite, 6-20 units off; melee a
+		Grunt or Jackal within 2 units, never a shielded Elite */
+		boolean careful = !HALO_ENV_ONCE("HALO_H2_PLAY_COMBAT_OLD");
+		int kind = enemy_kind(hp.enemy);
 
+		if (careful)
+			enemy_aim_point(hp.enemy, &at);
 		face(&eye, &at);
 		buttons |= PAD_FIRE;
-		if (d > 6.0f && d < 20.0f && now - hp.last_grenade > 240 && !seated && !(getenv("HALO_H2_PLAY_GRENADES") && !atoi(getenv("HALO_H2_PLAY_GRENADES"))))
+		if (d > 6.0f && d < 20.0f && now - hp.last_grenade > 240 && !seated && !(getenv("HALO_H2_PLAY_GRENADES") && !atoi(getenv("HALO_H2_PLAY_GRENADES"))) &&
+			(!careful || enemies_near_point(unit, &object_get(hp.enemy)->object.position, 3.0f) >= 2 || enemy_shielded_elite(hp.enemy)))
 		{
 			hp.last_grenade = now;
 			hp.grenades++;
 			buttons = PAD_GRENADE;
 		}
-		else if (d < 2.0f && now - hp.last_melee > 30 && !seated)
+		else if (d < 2.0f && now - hp.last_melee > 30 && !seated && (!careful || kind == 1 || kind == 2 || !enemy_shielded_elite(hp.enemy)))
 		{
 			hp.last_melee = now;
 			hp.melees++;
@@ -2886,7 +2962,7 @@ void h2_play_update(void)
 				if (hp.goal_kind == GOAL_ENEMY)
 					hp.goal_kind = GOAL_NONE;
 			}
-			else if (d > 12.0f)
+			else if (d > 12.0f && !(!HALO_ENV_ONCE("HALO_H2_PLAY_COMBAT_OLD") && enemy_shielded_elite(hp.enemy)))
 				goal_set(GOAL_ENEMY, hp.enemy, &object_get(hp.enemy)->object.position, "an enemy he sees");
 			else if (hp.goal_kind == GOAL_ENEMY)
 				hp.goal_kind = GOAL_NONE;
@@ -3512,7 +3588,13 @@ pad:
 			real d = sqrtf(distance_squared3d(&enemy_eye, &here));
 			real yaw = control ? (real)control->desired_angles.yaw : 0.0f;
 
-			if (!hp.retreating && shield < 0.25f && object->object.maximum_shield_vitality > 0.0f)
+			/* (h2-build9 walker combat: against a shielded Elite he backs off at half a shield; and with his body under half
+			whatever the shield - Halo 2's body comes back too) */
+			boolean careful = !HALO_ENV_ONCE("HALO_H2_PLAY_COMBAT_OLD");
+			real back_at = careful && enemy_shielded_elite(hp.enemy) ? 0.5f : 0.25f;
+
+			if (!hp.retreating && object->object.maximum_shield_vitality > 0.0f &&
+				(shield < back_at || (careful && object->object.body_vitality < 0.5f && shield < 0.5f)))
 			{
 				hp.retreating = TRUE;
 				hp.retreat_since = now;
@@ -3570,7 +3652,10 @@ pad:
 				else
 					lx = 0.0f, ly = 0.0f;
 			}
-			else if (hp.goal_kind == GOAL_NONE || hp.goal_kind == GOAL_ENEMY)
+			/* (h2-build9: a shielded Elite within 15 units in front of him: he does not walk on at it - he holds his ground,
+			side-stepping, whatever his goal) */
+			else if (hp.goal_kind == GOAL_NONE || hp.goal_kind == GOAL_ENEMY ||
+				(careful && enemy_shielded_elite(hp.enemy) && d < 15.0f && hp.goal_kind != GOAL_VEHICLE))
 			{
 				/* (h2-r4: a side-step only onto a floor - on 07b's ramp and 04b's ledges round 3's stepped him off them -,
 				the other way if that side has none, none if neither; and none within 4 units of the enemy - 08a's Brutes
