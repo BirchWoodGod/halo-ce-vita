@@ -602,7 +602,9 @@ H2_ALIGN void h3_ai_fire_log_burst(long actor_index, real distance, real origin_
 H2_ALIGN void h3_ai_fire_log_shot(long actor_index)
 {
 	struct actor_datum *actor;
+	void h3_ai1_metric_shot(long actor_index);
 
+	h3_ai1_metric_shot(actor_index);
 	if (!h3a_log() || !h3_level_direct_loaded())
 		return;
 	actor = actor_get(actor_index);
@@ -614,7 +616,9 @@ H2_ALIGN void h3_ai_fire_log_hit(long object_index, long owner_object_index, lon
 {
 	struct object_datum *object, *owner;
 	real_point3d a, b;
+	void h3_ai1_metric_hit(long object_index, long owner_object_index);
 
+	h3_ai1_metric_hit(object_index, owner_object_index);
 	if (!h3a_log() || !h3_level_direct_loaded() || !(object = object_try_and_get(object_index)) ||
 		object->object.type != _object_type_biped)
 	{
@@ -1435,6 +1439,13 @@ H2_ALIGN static void h3a_allies_awake_update(void)
 
 	if (wanted < 0)
 		wanted = !(getenv("HALO_H3_ALLY_ACTIVE") && !atoi(getenv("HALO_H3_ALLY_ACTIVE")));
+	/* (h3-ai1 step 0, spec h3/ai-behaviours.md AIB-13: h3_ai_round1.c keeps the squads active - level-wide for allies) */
+	{
+		boolean h3_ai1_keeps_awake(void);
+
+		if (h3_ai1_keeps_awake())
+			return;
+	}
 	/* (h3-camp3: another level - its encounters are not the ones this file forced) */
 	if (h3a_allies.scenario != (void const *)scenario)
 	{
@@ -1628,6 +1639,11 @@ H2_ALIGN static void h3_ai_update_body(void)
 			platform_log("h3 ai: switches: %s (defaults: allies awake within %.0f wu, join %.0f, ledge drop provoked, berserk enemies only, "
 				"rolls by tick)", text[0] ? text : "none set", H3A_AWAKE_NEAR, H3A_JOIN);
 		}
+	}
+	{
+		void h3_ai1_update(void);
+
+		h3_ai1_update();
 	}
 	h3a_berserk_update();
 	h3a_ledge_update();
