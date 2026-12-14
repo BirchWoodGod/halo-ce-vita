@@ -4284,7 +4284,7 @@ void prop_status_refresh(
 							&prop->body_location,
 							sound_unit_definition->unit.constant_sound,
 							1.0f,
-							prop->line_of_sight);
+							prop->line_of_sight); HALO2({ extern boolean h2_ai_constant_sound_heard(void); /* port: h2-build9, spec h2/ai-perception.md P-H / answers.md R8-1: a unit's constant sound (footsteps, breathing) is not heard on a Halo 2 level - only gunfire and death are (h2_ai.c) */ if (!h2_ai_constant_sound_heard()) prop->audibility = _actor_perception_none; })
 				}
 
 				prop->ineffability = _actor_perception_none;

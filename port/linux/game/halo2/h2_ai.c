@@ -2318,6 +2318,7 @@ H2_ALIGN boolean h2_ai_write(
 #include "physics/collisions.h"
 #include "scenario/scenario.h"
 #include "units/units.h"
+#include "units/dual_wield.h"
 #include "game/game_globals.h"
 #include "cache/cache_files.h"
 #include "devices/devices.h"
@@ -2904,6 +2905,8 @@ static struct
 	long go_to_arrived, go_to_timed_out, go_to_glides;
 	long location_variants_applied;
 	long turrets_deployed, script_grenades, units_attached, follow_updates, follow_positions_cleared, secondary_sets, player_vehicle_boardings;
+	long dual_wielders; /* (h2-build9: actors placed holding a left weapon) */
+	long walk_door_waits; /* (h2-build9, AM-R17: walks that stopped at a door not fully open) */
 	long actor_index_counts, actor_index_actions; /* (calls naming one actor: ai_index_names_actor) */
 	/* (HALO_H2_AI_STUCK: actors on foot that mean to move and do not, by place) */
 	struct { real_point3d at; long time; short stuck; } stuck_watch[RT_MAXIMUM_ACTORS];
@@ -3097,6 +3100,12 @@ static struct
 } rt_variant_bipeds[RT_VARIANT_BIPEDS];
 
 static long rt_variants_applied;
+/* (h2-build9, AM-R20 / answers.md R8-1) each placed actor's first move: the update it may pick its first destination
+(placement + 16 + its place in the placement), and the update it set off (the slow start); 0 = no gate */
+static long rt_first_move_at[RT_MAXIMUM_ACTORS];
+static long rt_first_move_actor[RT_MAXIMUM_ACTORS];
+static long rt_first_move_started[RT_MAXIMUM_ACTORS];
+static long rt_first_move_batch_tick, rt_first_move_batch_count;
 
 H2_ALIGN static void variants_dispose(void)
 {
@@ -4108,6 +4117,8 @@ H2_ALIGN void h2_ai_map_loaded(
 	long count, i, weapon_palette_count = 0;
 	unsigned long elements, weapon_palette = 0;
 
+	/* (h2-build9, audit H-1: no left weapon carried from the last map, whatever this one is - h2_dual_wield.c) */
+	dual_wield_reset();
 	h2_ai_dispose_from_old_map();
 	/* (the spec layer's per-actor and per-shot state, h2_ai_spec.inc: none carried from the last level) */
 	spec_reset();
@@ -4706,6 +4717,13 @@ H2_ALIGN void h2_ai_map_loaded(
 		"this engine's berserk rules, a stand-in (TO RE-DERIVE)", map_name);
 	rt.pending_bsp = NONE;
 	h2_scripts_set_bsp_switcher(bsp_switcher, bsp_current);
+	/* (h2-build9: no left weapon is held on a new level - h2_dual_wield.c) */
+	{
+		void h2_dual_wield_rebuild(void);
+
+		h2_dual_wield_rebuild();
+		rt.dual_wielders = 0;
+	}
 	rt.loaded = rt.squad_count > 0;
 	h2_ai_loaded = rt.loaded;
 	rt.cs_in_actor = HALO_ENV_ONCE("HALO_H2_CS_IN_ACTOR") && atoi(HALO_ENV_ONCE("HALO_H2_CS_IN_ACTOR")) != 0;
@@ -5118,6 +5136,17 @@ H2_ALIGN static void secondary_weapon_give(long unit_index, long h2_weapon, char
 		weapon_index = object_new(&data);
 		if (weapon_index == NONE)
 			return;
+		/* (h2-build9, spec answers.md "Initial weapon - exceptions" 4: the primary's weapon again, one that pairs (DW-13) -
+		held in the left hand, dual wielded; HALO_H2_DUAL_WIELD=0: in the inventory as before) */
+		if (primary_slot != NONE && __extension__ ({ boolean h2_dual_wield_starting_pair(long, long); struct weapon_datum *h2_primary =
+			weapon_try_and_get(unit->unit.weapon_object_indices[primary_slot]); h2_primary &&
+			h2_dual_wield_starting_pair(h2_primary->definition_index, weapon_tag); }) && dual_wield_give_left(unit_index, weapon_index))
+		{
+			rt.dual_wielders++;
+			if (HALO_ENV_ONCE("HALO_H2_INITIAL_WEAPON_LOG"))
+				platform_log("h2 initial weapon: %s: secondary %s in the left hand (dual wield)", squad_name, name);
+			return;
+		}
 		if (!unit_add_weapon_to_inventory(unit_index, weapon_index, _unit_add_weapon_normal))
 		{
 			object_delete(weapon_index);
@@ -5333,6 +5362,17 @@ H2_ALIGN static void squad_place(short h2_squad, short count, short location)
 		if (absolute >= RT_MAXIMUM_ACTORS || (before[absolute / 32] & (1UL << (absolute % 32))))
 			continue;
 		placed++;
+		/* (h2-build9, AM-R20: an idle actor placed now stands 16 updates, then the actors placed in this update pick
+		their first destinations one per update in placement order) */
+		{
+			long tick = (long)game_time_get();
+
+			if (rt_first_move_batch_tick != tick)
+				rt_first_move_batch_tick = tick, rt_first_move_batch_count = 0;
+			rt_first_move_actor[absolute] = iterator.actor_index;
+			rt_first_move_at[absolute] = tick + 16 + rt_first_move_batch_count++;
+			rt_first_move_started[absolute] = 0;
+		}
 		/* (a new actor is not disposable: AI-4) */
 		rt.actor_disposable[absolute] = NONE;
 		if (actor->meta.unit_index == NONE)
@@ -5385,6 +5425,31 @@ H2_ALIGN static void squad_place(short h2_squad, short count, short location)
 		/* (h2-fix-unarmed: its secondary weapon, created with it - spec R-IW1; 01b's Johnson's battle rifle) */
 		if (location != NONE && s->location_secondaries[location] != NONE && !HALO_ENV_ONCE("HALO_H2_INITIAL_WEAPON_OLD"))
 			secondary_weapon_give(actor->meta.unit_index, s->location_secondaries[location], s->name);
+		/* (h2-build9, tests only: HALO_H2_DUAL_WIELD_TEST=1 - every placed actor whose weapon pairs is given a second one in
+		its left hand, to see dual wielders fight on a level that has none early) */
+		if (HALO_ENV_ONCE("HALO_H2_DUAL_WIELD_TEST") && (atoi(HALO_ENV_ONCE("HALO_H2_DUAL_WIELD_TEST")) == 1 || atoi(HALO_ENV_ONCE("HALO_H2_DUAL_WIELD_TEST")) == 3) && dual_wield_left_weapon(actor->meta.unit_index) == NONE)
+		{
+			struct unit_datum *u = unit_get(actor->meta.unit_index);
+			long held = NONE;
+			struct weapon_datum *w;
+			short q;
+
+			for (q = 0; q < MAXIMUM_WEAPONS_PER_UNIT && held == NONE; q++)
+				held = u->unit.weapon_object_indices[q];
+			w = held != NONE ? weapon_try_and_get(held) : NULL;
+
+			if (w && dual_wield_weapon_pairs(held))
+			{
+				struct object_placement_data data;
+				long copy;
+
+				object_placement_data_new(&data, w->definition_index, NONE);
+				object_get_origin(actor->meta.unit_index, &data.position);
+				copy = object_new(&data);
+				if (copy != NONE && !dual_wield_give_left(actor->meta.unit_index, copy))
+					object_delete(copy);
+			}
+		}
 		/* (log: the weapons each placed actor's unit holds - HALO_H2_INITIAL_WEAPON_LOG=1) */
 		if (HALO_ENV_ONCE("HALO_H2_INITIAL_WEAPON_LOG"))
 		{
@@ -11869,7 +11934,85 @@ H2_ALIGN static boolean driver_order_goal(long actor_index, struct actor_datum *
 	return TRUE;
 }
 
+/* (actor_perception.c) whether a unit's constant sound - this engine's passive hearing of a unit that does nothing:
+footsteps, its idle noise - gives an actor its position. Not on a Halo 2 level (h2-build9): the spec's hearing is
+gunfire (ai-perception.md P-H1..P-H4) and a death; answers.md R8-1 measured 01b's wave 1 with no target with the player
+standing at the shut bulkhead or 8 wu back, where this engine's AI heard the standing player through it (audibility 3,
+never visible) and set off at once. Whether retail hears footsteps at all is spec question 11 (INFERRED: not).
+HALO_H2_CONSTANT_SOUND_OLD set: as before */
+boolean h2_ai_constant_sound_heard(void)
+{
+	boolean h2_scripts_level(void);
+
+	return !rt.loaded || !h2_scripts_level() || HALO_ENV_ONCE("HALO_H2_CONSTANT_SOUND_OLD") != NULL;
+}
+
+static void h2_ai_actor_output_main(long actor_index);
+
+/* (h2-build9, AM-R20 / answers.md R8-1) a freshly placed actor that is idle - no target, no command script - stands
+still until its first-move update, then sets off from rest with a slow start: its throttle a quarter for the first 5
+updates, then rising to full by the 12th (the measured 0.2-0.3 wu/s, then 1.0-1.5 wu/s; the ramp's shape INFERRED). A
+target seen meanwhile does not shorten it (R8-1: with the player at the bulkhead or 8 wu back the wave moved the same;
+this engine's perception gave 01b's wave a target through the shut bulkhead after a revert, retail's had none). An
+actor given a command script is let go at once (INFERRED). HALO_H2_FIRST_MOVE=0: as before */
+static void h2_ai_first_move_gate(long actor_index)
+{
+	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index), now = (long)game_time_get();
+	struct actor_datum *actor;
+	real scale;
+
+	if (absolute < 0 || absolute >= RT_MAXIMUM_ACTORS || rt_first_move_actor[absolute] != actor_index || !rt_first_move_at[absolute])
+		return;
+	if (getenv("HALO_H2_FIRST_MOVE") && !atoi(getenv("HALO_H2_FIRST_MOVE")))
+		return;
+	actor = actor_get(actor_index);
+	if (now < rt_first_move_at[absolute] - 32 || command_script_of_actor(actor_index))
+	{
+		rt_first_move_at[absolute] = 0;
+		return;
+	}
+	if (now < rt_first_move_at[absolute])
+	{
+		/* (log: a target during the wait - how this engine perceives it) */
+		if (HALO_ENV_ONCE("HALO_H2_FIRST_MOVE_LOG") && actor->target.target_prop_index != NONE)
+		{
+			struct prop_datum *prop = prop_get(actor->target.target_prop_index);
+
+			platform_log("h2 ai: tick %ld actor %lx waiting has a target: unit %08lx (%s) state %d perception %d visibility %d audibility %d line_of_sight %d last visible %ld last perceived %ld",
+				now, (unsigned long)actor_index, (unsigned long)prop->unit_index, prop->unit_index != NONE && object_try_and_get(prop->unit_index) ?
+				tag_get_name(object_get(prop->unit_index)->definition_index) : "-", (int)prop->state, (int)prop->perception, (int)prop->visibility,
+				(int)prop->audibility, (int)prop->line_of_sight, prop->last_visible_time, prop->last_perceived_time);
+		}
+		actor->output.throttle.i = actor->output.throttle.j = actor->output.throttle.k = 0.0f;
+		return;
+	}
+	if (!rt_first_move_started[absolute])
+	{
+		if (actor->output.throttle.i * actor->output.throttle.i + actor->output.throttle.j * actor->output.throttle.j < 0.0025f)
+			return;
+		rt_first_move_started[absolute] = now;
+		if (HALO_ENV_ONCE("HALO_H2_FIRST_MOVE_LOG"))
+			platform_log("h2 ai: tick %ld actor %lx sets off (its first destination; placed %ld updates before)", now,
+				(unsigned long)actor_index, now - (rt_first_move_at[absolute] - 16));
+	}
+	scale = now - rt_first_move_started[absolute] < 5 ? 0.25f : 0.25f + 0.75f * (real)(now - rt_first_move_started[absolute] - 5) / 7.0f;
+	if (scale >= 1.0f)
+	{
+		rt_first_move_at[absolute] = 0;
+		return;
+	}
+	actor->output.throttle.i *= scale, actor->output.throttle.j *= scale, actor->output.throttle.k *= scale;
+}
+
 H2_ALIGN void h2_ai_actor_output(
+	long actor_index)
+{
+	h2_ai_actor_output_main(actor_index);
+	if (rt.loaded)
+		h2_ai_first_move_gate(actor_index);
+}
+
+static void h2_ai_actor_output_main(
 	long actor_index)
 {
 	struct rt_command_script *c;
@@ -16530,6 +16673,12 @@ H2_ALIGN void h2_ai_game_state_reverted(
 	if (!rt.loaded)
 		return;
 	rt.reverts++;
+	/* (h2-build9: the left weapons held, found again from the objects - h2_dual_wield.c) */
+	{
+		void h2_dual_wield_rebuild(void);
+
+		h2_dual_wield_rebuild();
+	}
 	for (i = 0; i < rt.scene_table_count; i++)
 		rt.scene_table[i].fired = FALSE;
 	for (i = 0; i < rt.squad_count; i++)

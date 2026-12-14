@@ -2935,7 +2935,7 @@ void unit_died(
 	unit->unit.speech.queued.priority = 0;
 	/* port: MCC's Famine skull halves what an AI's weapons drop with (mcc_skulls.c) */
 	mcc_skulls_unit_dropping_weapons(unit_index);
-	unit_drop_inventory_weapons(unit_index);
+	unit_drop_inventory_weapons(unit_index); HALO2({ void h2_dual_wield_unit_died(long); /* port: h2-build9, a dual wielder drops its left weapon too (h2_dual_wield.c) */ h2_dual_wield_unit_died(unit_index); })
 	fresh_unit = unit_get(unit_index);
 	if (fresh_unit->unit.equipment_object_index != NONE)
 	{
@@ -6137,7 +6137,7 @@ boolean unit_update(
 
 		if (!jetpack_cheat_active)
 		{
-			boolean throw_grenade = TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit); HALO2({ extern boolean h2_burst_holds_grenade(long, boolean); if (h2_burst_holds_grenade(unit_index, throw_grenade)) throw_grenade = FALSE; })
+			boolean throw_grenade = TEST_FLAG(unit->unit.control_flags, _unit_control_throw_grenade_bit); HALO2({ extern boolean h2_burst_holds_grenade(long, boolean); if (h2_burst_holds_grenade(unit_index, throw_grenade)) throw_grenade = FALSE; }) HALO2({ extern boolean h2_dual_wield_holds_grenade(long); /* port: h2-build9, spec h2/animation.md AN-D: no grenades while dual wielding, LT fires the left weapon (h2_dual_wield.c) */ if (h2_dual_wield_holds_grenade(unit_index)) throw_grenade = FALSE; })
 
 			switch (unit->unit.grenade_throw_state)
 			{
@@ -6229,7 +6229,7 @@ boolean unit_update(
 	}
 
 
-	match_assert_valid_real_vector3d_axes2("c:\\halo\\SOURCE\\units\\units.c", 1155, &unit->object.forward, &unit->object.up);
+	HALO2({ void h2_dual_wield_unit_update(long); /* port: h2-build9, Halo 2's left weapon's controls after the right one's (h2_dual_wield.c) */ h2_dual_wield_unit_update(unit_index); }) match_assert_valid_real_vector3d_axes2("c:\\halo\\SOURCE\\units\\units.c", 1155, &unit->object.forward, &unit->object.up);
 	match_assert_valid_real_normal3d("c:\\halo\\SOURCE\\units\\units.c", 1156, &unit->unit.aiming_vector);
 	match_assert_valid_real_normal3d("c:\\halo\\SOURCE\\units\\units.c", 1157, &unit->unit.looking_vector);
 
@@ -10529,7 +10529,7 @@ static char const *unit_get_current_weapon_label(
 	}
 	else
 	{
-		weapon_label = weapon_get_label(weapon_index);
+		weapon_label = weapon_get_label(weapon_index); HALO2({ char const *h2_dual_wield_label(long, char const *); /* port: h2-build9, a dual wielder's "dual <label>" type (h2_dual_wield.c) */ weapon_label = h2_dual_wield_label(unit_index, weapon_label); })
 	}
 
 	return weapon_label;
@@ -12118,7 +12118,7 @@ static void unit_drop_item(
 	}
 
 	return;
-}
+} HALO2(void unit_drop_item_h2(long unit_index, long item_index) { /* port: h2-build9, the left weapon dropped (h2_dual_wield.c) */ unit_drop_item(unit_index, item_index); }) HALO2(boolean unit_set_or_test_seat_and_weapon_label_h2(long unit_index, char const *seat_label, char const *weapon_label, boolean change_flag) { /* port: h2-build9 (h2_dual_wield.c) */ return unit_set_or_test_seat_and_weapon_label(unit_index, seat_label, weapon_label, change_flag); })
 
 // TODO: Fix
 static void unit_cause_continuous_melee_damage(
