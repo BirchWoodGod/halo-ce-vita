@@ -164,7 +164,7 @@ static boolean wander_eligible(long actor_index, struct actor_datum *actor, stru
 }
 
 /* a point of its order's area for the next trip, NONE for none */
-static short wander_pick(long actor_index, struct actor_datum *actor, struct wander_slot *w, long now)
+static short wander_pick_pass(long actor_index, struct actor_datum *actor, struct wander_slot *w, long now, boolean skip_failed)
 {
 	struct encounter_definition *encounter = TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->ai_encounters,
 		DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index), struct encounter_definition);
@@ -188,6 +188,7 @@ static short wander_pick(long actor_index, struct actor_datum *actor, struct wan
 			continue;
 		if (fabsf(p->position.z - object_get(actor->meta.unit_index)->object.position.z) > 1.2f)
 			continue;
+		if (skip_failed)
 		{
 			short f;
 
@@ -207,6 +208,15 @@ static short wander_pick(long actor_index, struct actor_datum *actor, struct wan
 	if (band_count > 0)
 		return band[wander_hash(actor_index, now, 1, (unsigned long)band_count)];
 	return nearest;
+}
+
+/* (after the audit's L5 change, measured on 46d11bc8c: an actor whose four skipped points were all its area offered
+stood out their 20 s - 455-799 still updates. Nothing else left: the skipped points again) */
+static short wander_pick(long actor_index, struct actor_datum *actor, struct wander_slot *w, long now)
+{
+	short k = wander_pick_pass(actor_index, actor, w, now, TRUE);
+
+	return k != NONE ? k : wander_pick_pass(actor_index, actor, w, now, FALSE);
 }
 
 /* (action_guard.c, action_guard_perform) TRUE: the actor's guard is driven here this tick (the engine's own
