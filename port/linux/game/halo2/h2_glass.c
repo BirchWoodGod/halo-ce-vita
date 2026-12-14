@@ -730,6 +730,8 @@ H2_ALIGN boolean h2_glass_area(struct damage_data const *damage)
 	{
 		real distance = nearest[index], s, points;
 
+		if (glass_log() && distance > outer && distance <= outer + 1.0f && breakable_surface_extant(index))
+			platform_log("h2 glass: pane %d nearest %.3f wu of the blast: out of reach (outer %.2f)", (int)index, distance, outer);
 		if (distance > outer || !breakable_surface_extant(index))
 			continue;
 		s = outer > inner ? PIN((outer - distance) / (outer - inner), 0.0f, 1.0f) : 1.0f;

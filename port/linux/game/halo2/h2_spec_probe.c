@@ -410,7 +410,15 @@ static void probe_command(long tick, long unit_index, char const *text)
 			area_of_effect_cause_damage(&damage, NONE);
 		}
 		else
-			platform_log("h2 probe: explode: no damage effect %s", name);
+		{
+			platform_log("h2 probe: explode: no damage effect %s; the level's explosions:", name);
+			tag_iterator_new(&tags, 'jpt!');
+			while ((tag_index = tag_iterator_next(&tags)) != NONE)
+			{
+				if (strstr(tag_get_name(tag_index), "xplosion"))
+					platform_log("h2 probe:   jpt! %s", tag_get_name(tag_index));
+			}
+		}
 	}
 	else if (!strcmp(word, "spawn"))
 	{
