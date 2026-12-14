@@ -1114,6 +1114,20 @@ static long vehicle_definition(short palette)
 			found = tag_loaded((long)groups[g], name);
 		return found;
 	}
+	/* (rfix6: Halo 3's own vehicle first - h3_vehicles.c makes it as "h2\\vehicles\\<name>" -, before the kit's Halo CE
+	stand-in of the same last name: "vehicles\\warthog\\warthog" came first in the tags, and The Storm's squads rode
+	Halo CE's Warthog. HALO_H3_SQUAD_VEHICLE_KIT=1: by tag order, as before) */
+	if (!(getenv("HALO_H3_SQUAD_VEHICLE_KIT") && atoi(getenv("HALO_H3_SQUAD_VEHICLE_KIT"))))
+	{
+		tag_iterator_new(&iterator, 'vehi');
+		while ((tag = tag_iterator_next(&iterator)) != NONE)
+		{
+			char const *tag_name = tag_get_name(tag);
+
+			if (tag_name && !strncmp(tag_name, "h2\\vehicles\\", 12) && !strcmp(tag_name + 12, want))
+				return tag;
+		}
+	}
 	tag_iterator_new(&iterator, 'vehi');
 	while ((tag = tag_iterator_next(&iterator)) != NONE)
 	{

@@ -22587,7 +22587,8 @@ H3_ALIGN static boolean level_gather(struct build *build)
 			unsigned long list = 0;
 			short block = index < instance_count ? h3_cache_read16(cache, instances + H3_INSTANCE_SIZE * index + 0x38) : NONE;
 
-			if (block >= 0 && build->lightprobe.whole && build->lightprobe.atlas != NONE &&
+			if (block >= 0 && build->lightprobe.whole && build->lightprobe.atlas != NONE && !(getenv("HALO_H3_INSTANCE_OWN_COORDINATES") &&
+				!atoi(getenv("HALO_H3_INSTANCE_OWN_COORDINATES"))) &&
 				h3_cache_block(cache, build->lbsp + H3_LBSP_INSTANCE_TEXCOORDS, 0x10, &list_count, &list) && block < list_count)
 			{
 				long vb = h3_cache_read16(cache, list + 0x10 * block + 0xC);
@@ -22649,8 +22650,29 @@ H3_ALIGN static boolean level_gather(struct build *build)
 				}
 			}
 			if (getenv("HALO_H3_INSTANCE_LOG"))
-				platform_log("h3 level: instance %ld (definition %d): lit by %s", index, (int)definition,
-					page == &build->lightprobe ? "the lightprobe atlas (its own coordinates)" : per_vertex_sh ? "its per-vertex light" : "a patch");
+			{
+				/* (rfix6: its centre and, lit per vertex, its vertices' mean light) */
+				float mean[3] = { 0.0f, 0.0f, 0.0f };
+
+				if (per_vertex_sh && page != &build->lightprobe)
+				{
+					for (v = 0; v < s->vertex_count; v++)
+					{
+						float normal[3], turned[3], one[3];
+
+						unpack_vector(s->packed[3 * v], normal);
+						for (k = 0; k < 3; k++)
+							turned[k] = normal[0] * instance->matrix[k] + normal[1] * instance->matrix[3 + k] + normal[2] * instance->matrix[6 + k];
+						vertex_light(per_vertex_sh + 15 * v, turned, one);
+						for (k = 0; k < 3; k++)
+							mean[k] += (one[k] > 0.0f ? one[k] : 0.0f) / (float)s->vertex_count;
+					}
+				}
+				platform_log("h3 level: instance %ld (definition %d) at %.1f %.1f %.1f: lit by %s, mean %.4f %.4f %.4f", index, (int)definition,
+					centre[0], centre[1], centre[2],
+					page == &build->lightprobe ? "the lightprobe atlas (its own coordinates)" : per_vertex_sh ? "its per-vertex light" : "a patch",
+					mean[0], mean[1], mean[2]);
+			}
 			if (!(page != &build->lightprobe && per_vertex_sh &&
 				geometry_add_per_vertex(build, s, cluster_of_room(build, centre, s->index_count / 3), instance->matrix, per_vertex_sh)))
 			{
