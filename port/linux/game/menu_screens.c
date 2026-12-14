@@ -255,7 +255,7 @@ static struct screen_page const network_pages[] =
 	{ "updates", "UPDATES", "Update checks, and which builds you get.", network_updates },
 	{ "chat", "CHAT", "Text chat and the word filter.", network_chat },
 	{ "privacy", "PRIVACY", "What stats and reports are sent.", network_privacy },
-	{ "bots", "BOTS", "Computer players in split screen and system link games.", network_bots },
+	{ "bots", "BOTS", "Bots for split screen and System Link games.", network_bots },
 };
 
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
