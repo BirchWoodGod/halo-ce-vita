@@ -22460,7 +22460,10 @@ H3_ALIGN static boolean level_gather(struct build *build)
 						the faces seen are lit 0.8). The coefficients averaged over the vertices whose own light is at or over
 						the median - the faces that show - and no further scale. A STAND-IN for Halo 3's light a vertex (this
 						engine's model path has one light an object). HALO_H3_INSTANCE_LIT_MEAN=0: the whole mean, as rfix6 */
-						if (h3_obj8_on("HALO_H3_INSTANCE_LIT_MEAN") && s->vertex_count >= 4)
+						/* (small props only - a definition of a radius under HALO_H3_INSTANCE_LIT_RADIUS (3 wu): a tree
+						taken by its lit half drew its trunk too bright - Sierra 117's sie-p0-y140 +0.27 -> +0.79 stop) */
+						if (h3_obj8_on("HALO_H3_INSTANCE_LIT_MEAN") && s->vertex_count >= 4 && definition < build->definition_count &&
+							build->definition_radius[definition] * instance->matrix[12] < env_float("HALO_H3_INSTANCE_LIT_RADIUS", 3.0f))
 						{
 							float *lum = malloc((size_t)s->vertex_count * sizeof(float)), *sorted = malloc((size_t)s->vertex_count * sizeof(float));
 
