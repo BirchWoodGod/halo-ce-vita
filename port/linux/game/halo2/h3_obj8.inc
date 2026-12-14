@@ -45,8 +45,9 @@ enum
 {
 	H3O8_MAGIC = 0x68336F38,            /* 'h3o8' */
 	H3O8_SOSO_OFFSET = 0x1AC,           /* (shader_model's reserved174: 0x44 bytes no reader uses; its last 12) */
-	H3O8_UNIFORMS = 39,
-	H3O8_SLOTS = 7,                     /* base, detail, detail 2, bump, detail bump, self-illumination, change colour map */
+	H3O8_UNIFORMS = 47,
+	H3O8_SLOTS = 8,                     /* base, detail, detail 2, bump, detail bump, self-illumination, change colour map,
+	                                       (rfix9) self-illumination detail */
 };
 
 /* a record's material (h3t4.records' index) */
@@ -63,15 +64,38 @@ struct h3o8_material
 static struct h3o8_material *h3o8_materials;
 static float h3o8_uniforms[H3O8_UNIFORMS][4];
 static boolean h3o8_on_now;
+/* (rfix9) the draw's permutation is planar fog's (L3: not drawn here); the last draw was drawn here (L9) */
+static boolean h3o8_planar, h3o8_drew;
+
+void h3_obj8_planar_fog(int planar)
+{
+	h3o8_planar = planar != 0;
+}
+
+int h3_obj8_drew(void)
+{
+	return h3o8_drew;
+}
 /* (rfix8, HALO3_HOOK_OBJ8_COLOURS: the model draw's change colours, four rgb, before its begin; NULL none) */
 static void const *h3o8_colours;
 static boolean h3o8_colours_set;
+/* (rfix9, M6) a sandbox object's per-view area/environment term's most (linear luminance): HALO_H3_OBJ8_ENV_BOUND */
+#ifndef H3O8_ENV_BOUND_DEFAULT
+#define H3O8_ENV_BOUND_DEFAULT 0.08f
+#endif
 
 void h3_obj8_colours(void const *colours)
 {
 	h3o8_colours = colours;
 	h3o8_colours_set = colours != NULL;
 }
+
+/* (h3_object_light.c, rfix9) the model being drawn: its change colours' mode (M5), its dominant light (M4), its point
+lights (H3), whether RT-8 may draw it (L5) */
+int h3_obj8_colour_mode(void const *colours);
+int h3_obj8_dominant(float direction[3], float intensity[3]);
+void h3_obj8_point_lights_get(float out[2][12]);
+int h3_model_obj8_is_active(void);
 
 /* a constant's first value, else the fallback */
 H3_ALIGN static float h3o8_constant(struct build *build, unsigned long postprocess, long template_tag, char const *name, float fallback)
@@ -147,6 +171,15 @@ H3_ALIGN static void h3o8_read(struct build *build, struct h3t4_record *r, long 
 		r->sampler[5] = sampler;
 		if (t == NONE)
 			m->illumination = 0;
+		/* (rfix9, the rfix7 audit's L2: illum detail (5) - its detail map in slot 7; with none it draws as simple) */
+		if (m->illumination == 5)
+		{
+			long dt = h3t4_slot(build, postprocess, template_tag, "self_illum_detail_map", FALSE, transform, &sampler);
+
+			r->texture[7] = (short)dt;
+			memcpy(r->transform[7], transform, sizeof(transform));
+			r->sampler[7] = sampler;
+		}
 	}
 	else
 		m->illumination = 0;
@@ -424,9 +457,7 @@ H3_ALIGN static struct h3t4_record const *h3o8_record_of(void const *shader, int
 its vertex program the reflection permutation (xT3) */
 int h3_obj8_wanted(void const *shader, int environment)
 {
-	int h3_model_scale_is_active(void);
-
-	if (!h3t4_halo3() || !h3_model_scale_is_active() || !halo_custom_fragment_program || !halo_custom_fragment_extra)
+	if (!h3t4_halo3() || !h3_model_obj8_is_active() || !halo_custom_fragment_program || !halo_custom_fragment_extra)
 		return 0;
 	return h3o8_record_of(shader, environment) != NULL;
 }
@@ -442,9 +473,14 @@ static char const h3o8_source[] =
 	"in float xFog;\n"
 	"layout(location = 0) out vec4 fragment_color;\n"
 	"uniform vec4 texture_scale[4];\n"
-	"uniform vec4 h2u[40];\n"
+	"uniform vec4 fog_color;\n"
+	"uniform vec4 fog_parameters;\n"
+	"uniform vec4 ps_c0[8];\n"
+	"uniform vec4 ps_c1[8];\n"
+	"uniform vec4 ps_final_c0;\n"
+	"uniform vec4 h2u[47];\n"
 	"uniform sampler2D tex4;\nuniform sampler2D tex5;\nuniform sampler2D tex6;\nuniform sampler2D tex7;\nuniform sampler2D tex8;\n"
-	"uniform sampler2D tex9;\nuniform sampler2D tex10;\n"
+	"uniform sampler2D tex9;\nuniform sampler2D tex10;\nuniform sampler2D tex11;\n"
 	/* h2u: 0 the viewport; 1 debug, flip, -, alpha test; 2 3 4 the view's centre, right and up rays (w: detail multiplier,
 	mask from the diffuse, albedo_color's alpha); 5 the base scale (xy); 6 the albedo colour, material model; 7 the
 	ambient, environment kind; 8 9 the first distant light's travel and colour; 10 11 the second's; 12 specular
@@ -453,8 +489,12 @@ static char const h3o8_source[] =
 	mask); 17 normal tint; 18 glancing tint; 19 the
 	self-illumination's colour; 20..25 the slots' transforms; 26 27 their curves; 28 29 their present flags; 30 gains:
 	specular, environment, bump, bump green; (rfix8) 31 the albedo option; 32..35 the change colours (primary, secondary,
-	tertiary, quaternary); 36 the change colour map's transform; 37 the env tint */
-	"vec2 xf(int i, vec2 uv) { return i == 6 ? uv * h2u[36].xy + h2u[36].zw : uv * h2u[20 + i].xy + h2u[20 + i].zw; }\n"
+	tertiary, quaternary); 36 the change colour map's transform; 37 the env tint; (rfix9) 31.z the change colour mode (0
+	the material's own, 1 the object's A..D, 2 its C and D), 31.w the point lights' count, 15.w the self-illumination
+	option; 38 the environment bound (x), the dominant-light switch (y); 39 the dominant light's intensity (w: known);
+	40..45 the two point lights (place from the camera, 1 / radius squared; cone axis, falloff scale; colour, falloff
+	offset); 46 the self-illumination detail's transform */
+	"vec2 xf(int i, vec2 uv) { return i == 6 ? uv * h2u[36].xy + h2u[36].zw : i == 7 ? uv * h2u[46].xy + h2u[46].zw : uv * h2u[20 + i].xy + h2u[20 + i].zw; }\n"
 	"float curve_of(int i) { return h2u[26 + i / 4][i % 4]; }\n"
 	"float has(int i) { return h2u[28 + i / 4][i % 4]; }\n"
 	"vec3 lin(vec3 v, int i)\n"
@@ -466,8 +506,25 @@ static char const h3o8_source[] =
 	"	if (c < 1.5) return v;\n"
 	"	return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), v));\n"
 	"}\n"
-	/* (the object's fitted light - square-root units - at a normal, and as light) */
-	"vec3 drawn(vec3 n) { return max(h2u[7].rgb + h2u[9].rgb * max(dot(n, -h2u[8].xyz), 0.0) + h2u[11].rgb * max(dot(n, -h2u[10].xyz), 0.0), vec3(0.0)); }\n"
+	/* (the object's fitted light - square-root units - at a normal, and as light; rfix9: plus the draw's point lights as
+	the model lighting programs light by them (nv2a_psh.c model_lighting: falloff 1 - d^2/r^2, N.L, the cone), at the
+	pixel's place) */
+	"vec3 place;\n"
+	"vec3 points(vec3 n)\n"
+	"{\n"
+	"	vec3 sum = vec3(0.0);\n"
+	"	for (int j = 0; j < 2; j++)\n"
+	"	{\n"
+	"		if (float(j) + 0.5 > h2u[31].w) break;\n"
+	"		vec3 to_light = h2u[40 + 3 * j].xyz - place;\n"
+	"		float d2 = dot(to_light, to_light);\n"
+	"		vec3 l = to_light * inversesqrt(max(d2, 1e-12));\n"
+	"		sum += max(1.0 - d2 * h2u[40 + 3 * j].w, 0.0) * clamp(dot(l, n), 0.0, 1.0) *\n"
+	"			clamp(dot(l, -h2u[41 + 3 * j].xyz) * h2u[41 + 3 * j].w + h2u[42 + 3 * j].w, 0.0, 1.0) * h2u[42 + 3 * j].rgb;\n"
+	"	}\n"
+	"	return sum;\n"
+	"}\n"
+	"vec3 drawn(vec3 n) { return max(h2u[7].rgb + h2u[9].rgb * max(dot(n, -h2u[8].xyz), 0.0) + h2u[11].rgb * max(dot(n, -h2u[10].xyz), 0.0) + points(n), vec3(0.0)); }\n"
 	"vec3 light(vec3 n) { vec3 d = drawn(n); return d * d; }\n"
 	"void main()\n"
 	"{\n"
@@ -475,8 +532,11 @@ static char const h3o8_source[] =
 	"	if (h2u[1].y > 0.5) ndc.y = -ndc.y;\n"
 	"	vec3 ray = normalize(h2u[2].xyz + ndc.x * h2u[3].xyz + ndc.y * h2u[4].xyz);\n"
 	"	vec3 v = -ray;\n"
+	"	place = ray * (1.0 / gl_FragCoord.w) / max(dot(ray, normalize(h2u[2].xyz)), 0.01);\n"
 	"	float rl = length(xT3.xyz);\n"
-	"	vec3 n = rl > 1e-6 ? normalize(xT3.xyz / rl + v) : v;\n"
+	/* (rfix9, L1: at a silhouette the reflection is near -v and the sum near 0: the view ray then) */
+	"	vec3 rv = rl > 1e-6 ? xT3.xyz / rl + v : vec3(0.0);\n"
+	"	vec3 n = dot(rv, rv) > 1e-6 ? normalize(rv) : v;\n"
 	"	vec3 n0 = n;\n"
 	"	vec2 uv = xT0.xy / h2u[5].xy;\n"
 	"	vec4 bt = texture(tex4, xf(0, uv));\n"
@@ -499,7 +559,6 @@ static char const h3o8_source[] =
 	/* (the bump map and the detail bump: slopes added, z rebuilt from the bump's, in a frame from the screen derivatives) */
 	"	if (has(3) > 0.5 && h2u[30].z > 0.0)\n"
 	"	{\n"
-	"		vec3 place = ray * (1.0 / gl_FragCoord.w) / max(dot(ray, normalize(h2u[2].xyz)), 0.01);\n"
 	"		vec3 dp1 = dFdx(place), dp2 = dFdy(place);\n"
 	"		vec2 buv = xf(3, uv);\n"
 	"		vec2 e1 = dFdx(buv), e2 = dFdy(buv);\n"
@@ -519,10 +578,12 @@ static char const h3o8_source[] =
 	on an instance) */
 	"	vec3 added = h2u[16].rgb * h2u[30].y * (h2u[16].w > 0.5 ? mask : 1.0);\n"
 	"	vec3 colour = (albedo + added) * diffuse_light;\n"
-	/* (the analytical specular: the dominant light - the fit's first light - its share (ambient + front)^2 - ambient^2) */
+	/* (the analytical specular: the dominant light - its direction the fit's first light's; rfix9, M4, RL-7: its colour the
+	probe's dominant intensity (x the exposure, h3_object_light.c), where known and h2u[38].y; else the fit's share
+	(ambient + front)^2 - ambient^2 as rfix7) */
 	"	vec3 l = -h2u[8].xyz;\n"
 	"	vec3 a = h2u[7].rgb, c = h2u[9].rgb;\n"
-	"	vec3 dominant = max((a + c) * (a + c) - a * a, vec3(0.0));\n"
+	"	vec3 dominant = h2u[39].w > 0.5 && h2u[38].y > 0.5 ? h2u[39].rgb : max((a + c) * (a + c) - a * a, vec3(0.0));\n"
 	"	float nv = max(dot(n, v), 0.0), nl = max(dot(n, l), 0.0);\n"
 	"	int model = int(h2u[6].w + 0.5);\n"
 	"	vec3 specular = vec3(0.0);\n"
@@ -558,10 +619,23 @@ static char const h3o8_source[] =
 	"		if (model == 2) refl = mix(mix(h2u[17].rgb, h2u[18].rgb, edge), mix(h2u[17].rgb, h2u[18].rgb, edge) * albedo, h2u[13].y);\n"
 	"		else if (model == 1) { vec3 f1 = mix(h2u[14].rgb, albedo, h2u[13].y); refl = f1 + (h2u[15].rgb - f1) * pow(1.0 - nv, 5.0); }\n"
 	"		vec3 add2 = h2u[12].x * refl * (h2u[12].w + h2u[13].x * h2u[37].rgb) * h2u[30].y * (h2u[16].w > 0.5 ? mask : 1.0);\n"
+	/* (rfix9, M6: bounded - the term's luminance no more than h2u[38].x (HALO_H3_OBJ8_ENV_BOUND), its hue kept: Halo 3's
+	area and environment terms are x the vertex's occlusion (RL-7), which this path does not have; INFERRED) */
+	"		float al = dot(add2, vec3(0.2126, 0.7152, 0.0722));\n"
+	"		if (h2u[38].x > 0.0 && al > h2u[38].x) add2 *= h2u[38].x / al;\n"
 	"		colour = (albedo + add2) * diffuse_light;\n"
 	"	}\n"
 	"	colour += specular;\n"
-	"	if (h2u[15].w > 0.5 && has(5) > 0.5) colour += lin(texture(tex9, xf(5, uv)).rgb, 5) * h2u[19].rgb;\n"
+	/* (self-illumination: 1 simple - map x colour x intensity; rfix9, L2 (INFERRED, the spec gives no rule for these): 5 illum
+	detail - x its detail map through its curve x the detail multiplier, as an albedo detail; 7 times diffuse - x the
+	albedo) */
+	"	if (h2u[15].w > 0.5 && has(5) > 0.5)\n"
+	"	{\n"
+	"		vec3 illum = lin(texture(tex9, xf(5, uv)).rgb, 5) * h2u[19].rgb;\n"
+	"		if (h2u[15].w > 4.5 && h2u[15].w < 5.5 && has(7) > 0.5) illum *= lin(texture(tex11, xf(7, uv)).rgb, 7) * h2u[2].w;\n"
+	"		if (h2u[15].w > 6.5) illum *= albedo;\n"
+	"		colour += illum;\n"
+	"	}\n"
 	"	float dbg = h2u[1].x;\n"
 	"	if (dbg > 0.5)\n"
 	"	{\n"
@@ -570,12 +644,32 @@ static char const h3o8_source[] =
 	"		fragment_color = vec4(sqrt(max(o, vec3(0.0))), 1.0);\n"
 	"		return;\n"
 	"	}\n"
-	"	fragment_color = vec4(sqrt(max(colour, vec3(0.0))), 1.0);\n"
+	/* (rfix9, the audit's H2, RL-5: the fog as the model final combiner blends it, in the frame's units, so both model
+	paths agree - h2u[38].z 1: the model shader's (rasterizer_xbox_models.c: out = (1 - v0.a) r0 c0.a + v0.a c0 + c1[5] -
+	v0.a c0[5], the per-object atmospheric density and colour and the vertex's planar fog), its constants given at the
+	quarter of a scaled draw (HALO3_HOOK_MODEL_FOG) and taken back x h2u[38].w; 2: the true atmospheric fog's (the fog
+	register: (1 - f) r0 + f fog, f the vertex's fog through the table mode - d3d8_gl.c's fog_parameters.w = 1 + it) */
+	"	vec3 shown = sqrt(max(colour, vec3(0.0)));\n"
+	"	float fk = h2u[38].z, s = h2u[38].w;\n"
+	"	if (fk > 0.5 && fk < 1.5)\n"
+	"	{\n"
+	"		float pa = clamp(xD0.a, 0.0, 1.0);\n"
+	"		shown = (1.0 - pa) * shown * ps_final_c0.a + s * (pa * ps_final_c0.rgb + ps_c1[5].rgb - pa * ps_c0[5].rgb);\n"
+	"	}\n"
+	"	else if (fk > 1.5)\n"
+	"	{\n"
+	"		float fm = fog_parameters.w, ff = 0.0;\n"
+	"		if (fm > 0.5) ff = fm < 1.5 ? xFog : fm < 2.5 ? exp(-fog_parameters.z * xFog) : fm < 3.5 ? exp(-(fog_parameters.z * xFog) * (fog_parameters.z * xFog)) :\n"
+	"			(fog_parameters.y - xFog) / max(fog_parameters.y - fog_parameters.x, 1.0e-6);\n"
+	"		ff = clamp(ff, 0.0, 1.0);\n"
+	"		shown = (1.0 - ff) * shown + ff * fog_color.rgb;\n"
+	"	}\n"
+	"	fragment_color = vec4(shown, 1.0);\n"
 	"}\n";
 
 /* (h3_object_light.c: the view's rays for a camera and frustum; a render_lighting's ambient, first distant light's
 travel and colour, second's) */
-void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3]);
+void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3], float origin[3]);
 void h3_obj8_lighting(void const *lighting, float out[5][3]);
 
 H3_ALIGN static float h3o8_setting(char const *name, float fallback)
@@ -589,22 +683,26 @@ H3_ALIGN static float h3o8_setting(char const *name, float fallback)
 bound, when h3_obj8_wanted said so and the draw is opaque. lighting: the object's render_lighting (ambient, two
 distant lights) */
 void h3_obj8_begin(void const *shader, int environment, void const *lighting_data, void const *camera, void const *frustum,
-	int alpha_tested, int blended)
+	int alpha_tested, int blended, int true_fog)
 {
 	struct h3t4_record const *r;
 	struct h3o8_material const *m;
 	float (*u)[4] = h3o8_uniforms;
-	float rays[3][3], lights[5][3];
+	float rays[3][3], lights[5][3], origin[3], points[2][12], dominant_direction[3], dominant[3];
 	int i, unit;
 	static float gains[4] = { -1.0f, 0.0f, 0.0f, 0.0f }, debug, flip;
-	static float multiplier;
+	static float multiplier, env_bound, dominant_on, fog_on;
 
 	void const *colours = h3o8_colours_set ? h3o8_colours : NULL;
+
+	boolean planar = h3o8_planar;
 
 	h3o8_colours = NULL;
 	h3o8_colours_set = FALSE;
 	h3o8_on_now = FALSE;
-	if (blended || !lighting_data || !h3_obj8_wanted(shader, environment) || !(r = h3o8_record_of(shader, environment)))
+	h3o8_drew = FALSE;
+	h3o8_planar = FALSE;
+	if (blended || planar || !lighting_data || !h3_obj8_wanted(shader, environment) || !(r = h3o8_record_of(shader, environment)))
 		return;
 	m = &h3o8_materials[r - h3t4.records];
 	if (gains[0] < 0.0f)
@@ -616,6 +714,11 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 		debug = h3o8_setting("HALO_H3_OBJ8_DEBUG", 0.0f);
 		flip = h3o8_setting("HALO_H3_OBJ8_FLIP", 0.0f);
 		multiplier = env_float("HALO_H3_DETAIL_MULTIPLIER", 4.59479f);
+		/* (rfix9: M6's bound on a sandbox object's per-view area/environment term, linear luminance - 0 none; M4's dominant
+		light from the probe, 0: the fit's share as rfix7) */
+		env_bound = h3o8_setting("HALO_H3_OBJ8_ENV_BOUND", H3O8_ENV_BOUND_DEFAULT);
+		dominant_on = h3o8_setting("HALO_H3_OBJ8_DOMINANT", 1.0f);
+		fog_on = h3o8_setting("HALO_H3_OBJ8_FOG", 1.0f);
 	}
 	memset(h3o8_uniforms, 0, sizeof(h3o8_uniforms));
 	halo_custom_fragment_extra(-1, 0, 0);
@@ -639,9 +742,9 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 		}
 		u[27 + i / 4][i % 4] = 1.0f;
 		u[25 + i / 4][i % 4] = h3t4_curve(r->texture[i]);
-		memcpy(u[i == 6 ? 35 : 19 + i], r->transform[i], sizeof(u[19 + i]));
+		memcpy(u[i == 6 ? 35 : i == 7 ? 45 : 19 + i], r->transform[i], sizeof(u[19 + i]));
 	}
-	h3_obj8_view(camera, frustum, rays);
+	h3_obj8_view(camera, frustum, rays, origin);
 	h3_obj8_lighting(lighting_data, lights);
 	u[0][0] = debug;
 	u[0][1] = flip;
@@ -686,7 +789,7 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 	for (i = 0; i < 3; i++)
 		u[15][i] = r->add * r->add_colour[i];
 	u[15][3] = r->add_by_alpha ? 1.0f : 0.0f;
-	u[14][3] = m->illumination ? 1.0f : 0.0f;
+	u[14][3] = (float)m->illumination;
 	u[29][0] = gains[0];
 	u[29][1] = gains[1];
 	u[29][2] = gains[2];
@@ -697,22 +800,57 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 	u[30][1] = r->object_tag_plus_one && h3_obj8_on("HALO_H3_OBJ8_VIEW_SHARE") ? 1.0f : 0.0f;
 	for (i = 0; i < 3; i++)
 		u[36][i] = m->env_tint[i];
+	/* (rfix9, M5: the caller says which colours the object has - h3_obj8_colour_mode: 0 none, the material's own; 1 A..D;
+	2 an AI's C and D - instead of comparing the values to white: an all-white object is drawn white) */
 	if (r->albedo == 3 || r->albedo == 4)
 	{
 		float const (*c)[3] = (float const (*)[3])colours;
-		int first = 0, k;
+		int mode = c ? h3_obj8_colour_mode(colours) : 0, first = mode == 2 ? 2 : 0, k;
 
-		if (c && c[0][0] == 1.0f && c[0][1] == 1.0f && c[0][2] == 1.0f && c[1][0] == 1.0f && c[1][1] == 1.0f && c[1][2] == 1.0f &&
-			!(c[2][0] == 1.0f && c[2][1] == 1.0f && c[2][2] == 1.0f))
-			first = 2;
-		boolean any = FALSE;
-
-		for (i = 0; c && i < 4; i++)
-			for (k = 0; k < 3; k++)
-				any |= c[i][k] != 1.0f;
+		u[30][2] = (float)mode;
 		for (i = 0; i < 4; i++)
 			for (k = 0; k < 3; k++)
-				u[31 + i][k] = any && first + i < 4 ? c[first + i][k] : r->change_default[i][k];
+				u[31 + i][k] = mode && first + i < 4 ? c[first + i][k] : r->change_default[i][k];
+	}
+	/* (rfix9, H3: the draw's point lights, their places from the camera - the program's place is the pixel's from the
+	camera - in the fitted light's units: the model lighting programs add them to the vertex colour as they are) */
+	h3_obj8_point_lights_get(points);
+	{
+		int count = 0, k;
+
+		for (i = 0; i < 2; i++)
+		{
+			if (!(points[i][8] > 0.0f || points[i][9] > 0.0f || points[i][10] > 0.0f) || !(points[i][3] > 0.0f))
+				continue;
+			for (k = 0; k < 3; k++)
+			{
+				u[39 + 3 * count][k] = points[i][k] - origin[k];
+				u[40 + 3 * count][k] = points[i][4 + k];
+				u[41 + 3 * count][k] = points[i][8 + k];
+			}
+			u[39 + 3 * count][3] = points[i][3];
+			u[40 + 3 * count][3] = points[i][7];
+			u[41 + 3 * count][3] = points[i][11];
+			count++;
+		}
+		u[30][3] = h3_obj8_on("HALO_H3_OBJ8_POINT_LIGHTS") ? (float)count : 0.0f;
+	}
+	/* (rfix9, M4: the dominant light's intensity, the probe's) */
+	u[37][0] = r->object_tag_plus_one ? env_bound : 0.0f;
+	u[37][1] = dominant_on;
+	/* (rfix9, H2: the fog kind - 1 the model shader's constants, 2 the true atmospheric fog's register; 0 none - and the
+	scale its constants were quartered by) */
+	{
+		float h3_model_scale_light(void);
+
+		u[37][2] = fog_on ? (true_fog ? 2.0f : 1.0f) : 0.0f;
+		u[37][3] = 1.0f / h3_model_scale_light();
+	}
+	if (h3_obj8_dominant(dominant_direction, dominant))
+	{
+		for (i = 0; i < 3; i++)
+			u[38][i] = dominant[i];
+		u[38][3] = 1.0f;
 	}
 	halo_custom_fragment_program(h3o8_source, &h3o8_uniforms[0][0], H3O8_UNIFORMS - 1);
 	h3t4.in_record_draw = TRUE;
@@ -725,6 +863,7 @@ void h3_obj8_end(void)
 	if (!h3o8_on_now)
 		return;
 	h3o8_on_now = FALSE;
+	h3o8_drew = TRUE;
 	h3t4.in_record_draw = FALSE;
 	halo_custom_fragment_program(NULL, NULL, 0);
 	halo_custom_fragment_extra(-1, 0, 0);

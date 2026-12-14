@@ -544,6 +544,15 @@ H2_ALIGN static short h3w_shader(struct build *build, struct h3_spartan *sp, sho
 	}
 	if (build->shader_count >= BUILD_SHADER_ROOM(build))
 		return NONE;
+	/* (rfix9: a multiplied (2) or alpha-blended (3) material - a vehicle's wheel blur, a weapon's decal - was drawn here as
+	an opaque model shader: the Mongoose's, the Warthog's, the Chopper's wheels hidden under solid dark discs. Halo 3 blends
+	them by alpha its functions drive (a wheel blur shows only at speed); this engine's sandbox draws no blended material
+	yet, so they are not drawn - a STAND-IN. HALO_H3_SANDBOX_BLENDED=1: as before) */
+	if (!m->illum_only && (m->blend_mode == 2 || m->blend_mode == 3) &&
+		!(getenv("HALO_H3_SANDBOX_BLENDED") && atoi(getenv("HALO_H3_SANDBOX_BLENDED"))))
+	{
+		return NONE;
+	}
 	base = h3w_bitmap(build, sp, m->base_bitmap);
 	if (base == NONE)
 		return NONE;

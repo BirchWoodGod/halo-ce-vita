@@ -160,6 +160,7 @@ struct h3t4_record;
 H3_ALIGN static void h3o8_read(struct build *build, struct h3t4_record *r, long index, unsigned long postprocess, long template_tag);
 H3_ALIGN static void h3o8_change_read(struct build *build, struct h3t4_record *r, unsigned long postprocess, long template_tag);
 H3_ALIGN static boolean h3o8_objects_on(void);
+H3_ALIGN static int h3t4_level_change_mode(void);
 
 /* (tests: the process's address space in use, MB - it is a 32-bit process) */
 H3_ALIGN static long h3t4_vm_mb(void)
@@ -736,7 +737,8 @@ H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned 
 	if (!h3t4_wanted() || !h3t4_switch("HALO_H3_TEX4_PLAIN", TRUE) || build->menu_level || h3_odst || s->t4_record_plus_one)
 		return;
 	if ((group_tag != 'rmsh' && group_tag != 'rmtr') || s->water || s->dome || s->blended || s->blend || s->bitmap == NONE ||
-		s->group != 'senv' || (albedo != 0 && albedo != 7 && !((albedo == 3 || albedo == 4) && h3o8_objects_on())))
+		s->group != 'senv' || (albedo != 0 && albedo != 7 && !((albedo == 3 || albedo == 4) && h3o8_objects_on() &&
+		h3t4_level_change_mode() != 0)))
 	{
 		return;
 	}
@@ -828,6 +830,37 @@ H3_ALIGN static void h3t4_shader_write(unsigned char *senv, struct shader const 
 }
 
 /* ---------- where they are drawn (the render thread) */
+
+/* (rfix9, the rfix8 audit's M7) a level material with change colour albedo (3, 4): HALO_H3_OBJ8_LEVEL_CHANGE 0 no record (as
+rfix7), 1 a record the level's texture pass draws too (as rfix8: base x detail, without the change colour), 2 a record for
+the model path only (an instance placed as an object draws it with its colours; the level's own draws keep the old path) */
+#ifndef H3T4_LEVEL_CHANGE_DEFAULT
+#define H3T4_LEVEL_CHANGE_DEFAULT 1
+#endif
+H3_ALIGN static int h3t4_level_change_mode(void)
+{
+	static int mode = -1;
+
+	if (mode < 0)
+	{
+		char const *v = getenv("HALO_H3_OBJ8_LEVEL_CHANGE");
+
+		mode = v && *v ? atoi(v) : H3T4_LEVEL_CHANGE_DEFAULT;
+	}
+	return mode;
+}
+
+H3_ALIGN static struct h3t4_record const *h3t4_record_of(void const *shader_environment);
+
+/* the record a level draw of a material takes: not a change colour one kept for the model path (M7) */
+H3_ALIGN static struct h3t4_record const *h3t4_level_record_of(void const *shader_environment)
+{
+	struct h3t4_record const *r = h3t4_record_of(shader_environment);
+
+	if (r && (r->albedo == 3 || r->albedo == 4) && !r->object_tag_plus_one && h3t4_level_change_mode() == 2)
+		return NULL;
+	return r;
+}
 
 H3_ALIGN static struct h3t4_record const *h3t4_record_of(void const *shader_environment)
 {
@@ -1588,7 +1621,7 @@ boolean h3_tex4_texture_pass(void const *shader_environment, int normal_mode, fl
 	if (!h3t4_halo3())
 		return FALSE;
 	h3t4_render_tick();
-	if (!normal_mode || !halo_custom_fragment_program || !halo_custom_fragment_extra || !(r = h3t4_record_of(shader_environment)))
+	if (!normal_mode || !halo_custom_fragment_program || !halo_custom_fragment_extra || !(r = h3t4_level_record_of(shader_environment)))
 		return FALSE;
 	if (!h3t4_prepare(r, r->kind == _h3t4_terrain ? terrain_slots : plain_slots, r->kind == _h3t4_terrain ? 9 : 3, time))
 		return FALSE;
@@ -1615,7 +1648,7 @@ boolean h3_tex4_lightmap_pass(void const *shader_environment, unsigned long mate
 	h3t4_render_tick();
 	if (relief_on < 0)
 		relief_on = h3t4_switch("HALO_H3_TEX4_RELIEF", TRUE);
-	if (!relief_on || !lightmap_ok || !halo_custom_fragment_program || !halo_custom_fragment_extra || !(r = h3t4_record_of(shader_environment)) ||
+	if (!relief_on || !lightmap_ok || !halo_custom_fragment_program || !halo_custom_fragment_extra || !(r = h3t4_level_record_of(shader_environment)) ||
 		!(extension = h2_material_extension_get(shader_environment)) || !(extension->flags & _h2_material_relative_bump_bit) ||
 		h2_materials_tier() == _h2_materials_cheap)
 	{
@@ -1822,7 +1855,7 @@ void h3_tex4_stage(short stage, long tag_index, short width, short height, long 
 /* (the environment draws' start: HALO3_HOOK_TEX4_DRAW_BEGIN) whether this draw's material has a record (M3) */
 void h3_tex4_draw_begin(void const *shader_environment)
 {
-	h3t4.in_record_draw = h3t4.records && h3t4_record_of(shader_environment) != NULL;
+	h3t4.in_record_draw = h3t4.records && h3t4_level_record_of(shader_environment) != NULL;
 }
 
 /* (after the draw) the translated programs again */

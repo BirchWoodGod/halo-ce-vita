@@ -126,6 +126,7 @@ struct h3_spartan_material
 	boolean visor;               /* the player's visor colour tints its reflection */
 	boolean illuminated;         /* green of the multipurpose map glows */
 	boolean additive;            /* Halo 3 adds it: lights, drawn only by their glow */
+	unsigned char blend_mode;    /* (rfix9) its template's blend option: 0 opaque, 1 additive, 2 multiply, 3 alpha blend */
 	float detail_scale[2];
 	float bump_scale[2];
 	/* the highlight: its colour facing and glancing (0xRRGGBB), its curve

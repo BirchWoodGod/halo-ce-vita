@@ -4900,8 +4900,8 @@ H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float lig
 }
 
 /* a render method's albedo of maps made one map (a blended material - this
-engine's transparent shader takes one): Halo 3's albedo option (albedo.fx,
-read for its rules) of the base, detail and second detail at their scales
+engine's transparent shader takes one): Halo 3's albedo option (render-textures.md
+RT-3 for 0; the others INFERRED) of the base, detail and second detail at their scales
 over the base's; NONE when its option is not one of these: 0 default (base
 x detail x 4.59, alpha their product), 1 detail blend (the details blended
 by the base's alpha), 7 two detail and 9 two detail black point (base x
@@ -4989,7 +4989,8 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 /* a main menu lobby character's armour albedo made one map (product option 110): the base
 (times its detail, times the detail multiplier) times the player's primary colour where the
 change colour map's red is set and the secondary where its green is - Halo 3's albedo
-two_change_color (albedo.fx's rule: lerp(1, primary, map.r) x lerp(1, secondary, map.g)).
+two_change_color (rfix9: INFERRED, as h3_obj8.inc's - questions.md Q-R8-1 is open: lerp(1, primary, map.r) x
+lerp(1, secondary, map.g); the earlier citation of a shader source here was removed: not a source this work may use).
 The colours: HALO_H3_PLAYER_COLOR and HALO_H3_PLAYER_COLOR2 (RRGGBB; steel 5E6A73, Halo
 3's default, both - this engine's profile holds no Halo 3 colours: a STAND-IN), times
 HALO_H3_MENU_ARMOR (3: a STAND-IN for the armour's specular and environment light, which this
@@ -7960,6 +7961,129 @@ H3_ALIGN static void vertex_light(float const *vertex_sh, float const *normal, f
 		if (vertex_stats && vertex_stats_count < DOMINANT_STATS_MOST)
 			vertex_stats[vertex_stats_count++] = 0.2126f * light[0] + 0.7152f * light[1] + 0.0722f * light[2];
 	}
+}
+
+/* (rfix9, the rfix7 audit's M1) an instance placed as an object takes one probe (h3_object_light.c lights it as order 2 with
+the dominant light: E(n) = A + B.n + C max(n.d, 0), ravi_light's form). Its vertices each have their own light at their
+own normal (render-lighting.md RL-7: light at the normal x the vertex's visibility - the per-vertex bake holds both). The
+probe is fitted to the pairs (world normal, vertex light) by least squares, per channel, with the dominant direction d
+held at the probe's (refitted until the probe's own d stays): an up face takes the up-facing vertices' light, a hidden
+bottom pulls only the down direction - no median, no size limit. A small pull toward the mean probe keeps directions no
+vertex faces (a flat panel's back) at the mean's. vertex_lights: rgb a vertex, normals: world, unit; probe: 15 floats
+(intensity, then the order-2 terms) in: the mean, out: the fit. FALSE: not fitted (the mean kept) */
+H3_ALIGN static boolean instance_probe_fit(float const *normals, float const *vertex_lights, long count, float probe[15])
+{
+	enum { P = 5 };
+	double const pull = 0.02;
+	float d[3], next[3], fitted[15];
+	int iteration, c, k;
+
+	if (count < 4)
+		return FALSE;
+	memcpy(fitted, probe, sizeof(fitted));
+	for (iteration = 0; iteration < 4; iteration++)
+	{
+		float length;
+
+		/* (the probe's dominant direction: its linear terms' luminance - ravi_light's d) */
+		d[0] = -(fitted[3 + 9] * 0.212656f + fitted[3 + 10] * 0.715158f + fitted[3 + 11] * 0.0721856f);
+		d[1] = -(fitted[3 + 3] * 0.212656f + fitted[3 + 4] * 0.715158f + fitted[3 + 5] * 0.0721856f);
+		d[2] = fitted[3 + 6] * 0.212656f + fitted[3 + 7] * 0.715158f + fitted[3 + 8] * 0.0721856f;
+		length = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+		if (length < 1e-5f)
+			return FALSE;
+		for (k = 0; k < 3; k++)
+			d[k] /= length;
+		if (iteration > 0 && next[0] * d[0] + next[1] * d[1] + next[2] * d[2] > 0.99985f)
+			break;
+		for (k = 0; k < 3; k++)
+			next[k] = d[k];
+		for (c = 0; c < 3; c++)
+		{
+			double m[P][P + 1], prior[P];
+			float intensity = probe[c], l0 = probe[3 + c];
+			float l1[3] = { probe[3 + 9 + c], probe[3 + 3 + c], -probe[3 + 6 + c] };
+			long n;
+			int i, j, r;
+
+			/* (the mean probe in the fit's terms, at this d: the pull's target) */
+			prior[0] = 0.886227 * (l0 - 0.2820948 * intensity) / 3.1415926535;
+			for (k = 0; k < 3; k++)
+				prior[1 + k] = -1.023328 * (l1[k] + 0.4886025 * d[k] * intensity) / 3.1415926535;
+			prior[4] = 0.281 * intensity;
+			memset(m, 0, sizeof(m));
+			for (n = 0; n < count; n++)
+			{
+				float const *nn = normals + 3 * n;
+				double basis[P], cosine = nn[0] * d[0] + nn[1] * d[1] + nn[2] * d[2];
+
+				basis[0] = 1.0;
+				basis[1] = nn[0];
+				basis[2] = nn[1];
+				basis[3] = nn[2];
+				basis[4] = cosine > 0.0 ? cosine : 0.0;
+				for (i = 0; i < P; i++)
+				{
+					for (j = 0; j < P; j++)
+						m[i][j] += basis[i] * basis[j];
+					m[i][P] += basis[i] * vertex_lights[3 * n + c];
+				}
+			}
+			for (i = 0; i < P; i++)
+			{
+				m[i][i] += pull * (double)count;
+				m[i][P] += pull * (double)count * prior[i];
+			}
+			/* (Gaussian elimination, partial pivoting) */
+			for (i = 0; i < P; i++)
+			{
+				int best = i;
+				double t;
+
+				for (r = i + 1; r < P; r++)
+					if (fabs(m[r][i]) > fabs(m[best][i]))
+						best = r;
+				if (fabs(m[best][i]) < 1e-12)
+					return FALSE;
+				for (j = 0; j <= P; j++)
+				{
+					t = m[i][j];
+					m[i][j] = m[best][j];
+					m[best][j] = t;
+				}
+				for (r = 0; r < P; r++)
+				{
+					if (r == i)
+						continue;
+					t = m[r][i] / m[i][i];
+					for (j = i; j <= P; j++)
+						m[r][j] -= t * m[i][j];
+				}
+			}
+			{
+				double a = m[0][P] / m[0][0], b[3], dominant = m[4][P] / m[4][4];
+
+				for (k = 0; k < 3; k++)
+					b[k] = m[1 + k][P] / m[1 + k][1 + k];
+				/* (a negative dominant share: none, the rest as fitted) */
+				if (dominant < 0.0)
+					dominant = 0.0;
+				intensity = (float)(dominant / 0.281);
+				fitted[c] = intensity;
+				fitted[3 + c] = (float)(a * 3.1415926535 / 0.886227 + 0.2820948 * intensity);
+				for (k = 0; k < 3; k++)
+					l1[k] = (float)(-b[k] * 3.1415926535 / 1.023328 - 0.4886025 * d[k] * intensity);
+				fitted[3 + 9 + c] = l1[0];
+				fitted[3 + 3 + c] = l1[1];
+				fitted[3 + 6 + c] = -l1[2];
+			}
+		}
+	}
+	for (k = 0; k < 15; k++)
+		if (!(fitted[k] > -1e6f && fitted[k] < 1e6f))
+			return FALSE;
+	memcpy(probe, fitted, sizeof(fitted));
+	return TRUE;
 }
 
 H3_ALIGN static float detail_multiplier_drawn(void);
@@ -22459,16 +22583,53 @@ H3_ALIGN static boolean level_gather(struct build *build)
 						for (n = 0; n < s->vertex_count; n++)
 							for (k = 0; k < 15; k++)
 								o[3 + k] += sh[15 * n + k] / (float)s->vertex_count;
+						/* (rfix9, M1: the probe fitted to its vertices' light by least squares - instance_probe_fit - in place of
+						the lit-half mean and the mean's scale below. HALO_H3_INSTANCE_FIT=0: as rfix8) */
+						if (h3_obj8_on("HALO_H3_INSTANCE_FIT") && s->vertex_count >= 4)
+						{
+							float *normals = malloc((size_t)s->vertex_count * 3 * sizeof(float));
+							float *lights = malloc((size_t)s->vertex_count * 3 * sizeof(float));
+							boolean fitted = FALSE;
+
+							if (normals && lights)
+							{
+								for (n = 0; n < s->vertex_count; n++)
+								{
+									float normal[3], length;
+
+									unpack_vector(s->packed[3 * n], normal);
+									for (k = 0; k < 3; k++)
+										normals[3 * n + k] = normal[0] * instance->matrix[k] + normal[1] * instance->matrix[3 + k] +
+											normal[2] * instance->matrix[6 + k];
+									length = sqrtf(normals[3 * n] * normals[3 * n] + normals[3 * n + 1] * normals[3 * n + 1] +
+										normals[3 * n + 2] * normals[3 * n + 2]);
+									for (k = 0; k < 3; k++)
+										normals[3 * n + k] = length > 1e-6f ? normals[3 * n + k] / length : (k == 2 ? 1.0f : 0.0f);
+									vertex_light(sh + 15 * n, normals + 3 * n, lights + 3 * n);
+								}
+								fitted = instance_probe_fit(normals, lights, s->vertex_count, o + 3);
+								if (fitted && getenv("HALO_H3_INSTANCE_LOG"))
+									platform_log("h3 level: instance %ld (definition %d, an object) probe fitted to its %ld vertices: L0 %.4f %.4f %.4f, dominant %.4f %.4f %.4f",
+										index, (int)definition, s->vertex_count, o[6], o[7], o[8], o[3], o[4], o[5]);
+							}
+							free(normals);
+							free(lights);
+							if (fitted)
+								continue;
+						}
 						/* (rfix7) the mean of its lit half: an instance's per-vertex light includes the faces it hides - a
 						stacked crate's bottom, its back to the wall, the faces against its neighbours, near black - and their
 						mean dragged the one light an object takes down to the shade's (The Storm's cage crates 0.2-0.3 where
 						the faces seen are lit 0.8). The coefficients averaged over the vertices whose own light is at or over
 						the median - the faces that show - and no further scale. A STAND-IN for Halo 3's light a vertex (this
-						engine's model path has one light an object). HALO_H3_INSTANCE_LIT_MEAN=0: the whole mean, as rfix6 */
+						engine's model path has one light an object). HALO_H3_INSTANCE_LIT_MEAN=0: the whole mean, as rfix6.
+						rfix9: a TUNED STAND-IN (the rfix7 audit's M1: its 3 wu limit was set from two views, and it can only raise
+						an object's light) - used now only where the least-squares fit above is off or fails; do not build on it */
 						/* (small props only - a definition of a radius under HALO_H3_INSTANCE_LIT_RADIUS (3 wu): a tree
 						taken by its lit half drew its trunk too bright - Sierra 117's sie-p0-y140 +0.27 -> +0.79 stop) */
 						if (h3_obj8_on("HALO_H3_INSTANCE_LIT_MEAN") && s->vertex_count >= 4 && definition < build->definition_count &&
-							build->definition_radius[definition] * instance->matrix[12] < env_float("HALO_H3_INSTANCE_LIT_RADIUS", 3.0f))
+							build->definition_radius[definition] * (instance->matrix[12] > 0.0f ? instance->matrix[12] : 1.0f) <
+							env_float("HALO_H3_INSTANCE_LIT_RADIUS", 3.0f))
 						{
 							float *lum = malloc((size_t)s->vertex_count * sizeof(float)), *sorted = malloc((size_t)s->vertex_count * sizeof(float));
 

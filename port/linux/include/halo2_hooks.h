@@ -175,11 +175,13 @@ after the draw gives the translated programs back */
 their lights, reflection and self-illumination at a quarter (the NV2A's vertex colours and combiners stop at 1) and the
 draw's colour times 4 into the float frame (d3d8_gl.c, nv2a_psh.c's _xgpu_hdr_tag_h3_object): h3_object_light.c */
 #define HALO3_HOOK_MODEL_BEGIN(sky, parameters) \
-	{ extern void h3_model_scale_begin(int, int, int); h3_model_scale_begin((sky), (parameters)->effect.type, \
-	TEST_FLAG((parameters)->geometry_flags, _rasterizer_geometry_first_person_bit) ? 1 : 0); }
+	{ extern void h3_model_scale_begin(int, int, int, long); h3_model_scale_begin((sky), (parameters)->effect.type, \
+	TEST_FLAG((parameters)->geometry_flags, _rasterizer_geometry_first_person_bit) ? 1 : 0, (parameters)->unique_identifier); }
 #define HALO3_HOOK_MODEL_END() { extern void h3_model_scale_end(void); h3_model_scale_end(); }
 #define HALO3_HOOK_MODEL_LIGHTING(c) \
-	{ extern float h3_model_scale_light(void); float h3_s_ = h3_model_scale_light(); int h3_i_; \
+	{ extern float h3_model_scale_light(void); extern void h3_obj8_point_lights(void const *); \
+	float h3_s_ = h3_model_scale_light(); int h3_i_; \
+	h3_obj8_point_lights(&(c).point_lights[0]); \
 	if (h3_s_ != 1.0f) { \
 		for (h3_i_ = 0; h3_i_ < MAXIMUM_RENDERED_POINT_LIGHTS; h3_i_++) { \
 			(c).point_lights[h3_i_].color.red *= h3_s_; (c).point_lights[h3_i_].color.green *= h3_s_; \
@@ -194,17 +196,28 @@ draw's colour times 4 into the float frame (d3d8_gl.c, nv2a_psh.c's _xgpu_hdr_ta
 		(self_illumination).blue *= h3_s_; (perpendicular).alpha *= h3_s_; (parallel).alpha *= h3_s_; } } \
 	HALO3_HOOK_MODEL_DRAW_FLAG(1)
 #define HALO3_HOOK_MODEL_DRAW_FLAG(on) { extern void h3_model_scale_draw(int); h3_model_scale_draw(on); }
+/* (rfix9, the rfix6 audit's H1) a model draw's fog constants (the final combiner's planar colour, its error, the
+atmospheric colour x density: out = (1 - v0.a) r0 c0.a + v0.a c0 + c1[5] - v0.a c0[5]) at the quarter its lights are
+given, for the draw's colour x 4 (d3d8_gl.c, nv2a_psh.c) - fog no longer x4 at distance */
+#define HALO3_HOOK_MODEL_FOG(cc0, cc0_error, cc1) \
+	{ extern float h3_model_scale_light(void); float h3_f_ = h3_model_scale_light(); \
+	if (h3_f_ != 1.0f) { (cc0).red *= h3_f_; (cc0).green *= h3_f_; (cc0).blue *= h3_f_; \
+		(cc0_error).red *= h3_f_; (cc0_error).green *= h3_f_; (cc0_error).blue *= h3_f_; \
+		(cc1).red *= h3_f_; (cc1).green *= h3_f_; (cc1).blue *= h3_f_; } }
 /* (rfix7, render-textures.md RT-8: a Halo 3 material drawn through the model path per pixel - h3_obj8.inc) before the
 model draw's vertex program is chosen: its reflection permutation where the draw is drawn there; before it draws: its
 program and textures; after: the translated programs again. environment: the shader is an environment shader (the
 Scarab's hull drawn as a model) */
+/* (rfix9, the rfix7 audit's L3: a planar-fogged draw keeps its permutation and the translated programs) */
 #define HALO3_HOOK_OBJ8_PERMUTATION(shader, environment, permutation) \
-	{ extern int h3_obj8_wanted(void const *, int); if (h3_obj8_wanted((shader), (environment))) \
+	{ extern int h3_obj8_wanted(void const *, int); extern void h3_obj8_planar_fog(int); \
+	h3_obj8_planar_fog((permutation) == _model_vertex_shader_permutation_planar_fog); \
+	if ((permutation) != _model_vertex_shader_permutation_planar_fog && h3_obj8_wanted((shader), (environment))) \
 		(permutation) = _model_vertex_shader_permutation_reflection; }
-#define HALO3_HOOK_OBJ8_BEGIN(shader, environment, lighting, alpha_tested, blended) \
-	{ extern void h3_obj8_begin(void const *, int, void const *, void const *, void const *, int, int); \
+#define HALO3_HOOK_OBJ8_BEGIN(shader, environment, lighting, alpha_tested, blended, true_fog) \
+	{ extern void h3_obj8_begin(void const *, int, void const *, void const *, void const *, int, int, int); \
 	h3_obj8_begin((shader), (environment), (lighting), &global_window_parameters.camera, &global_window_parameters.frustum, \
-		(alpha_tested) ? 1 : 0, (blended) ? 1 : 0); }
+		(alpha_tested) ? 1 : 0, (blended) ? 1 : 0, (true_fog) ? 1 : 0); }
 #define HALO3_HOOK_OBJ8_END() { extern void h3_obj8_end(void); h3_obj8_end(); }
 /* (rfix8, h3_obj8.inc) a model draw's change colours (its render animation's four), before HALO3_HOOK_OBJ8_BEGIN */
 #define HALO3_HOOK_OBJ8_COLOURS(colours) { extern void h3_obj8_colours(void const *); h3_obj8_colours((colours)); }
@@ -268,10 +281,11 @@ savegame_h2.bin chosen until it is called again with FALSE */
 int halo2_checkpoint_to_profile(int begin);
 /* (rasterizer_xbox_models.c, an opaque model part drawn) a Halo 2
 material's per-pixel pass over it (bump, specular; the end of that file) */
+/* (rfix9, the rfix8 audit's L9: not over a part RT-8's program drew - h3_obj8.inc) */
 #define HALO2_MODEL_PASS(shader_model, permutation, triangles, dynamic_triangles, count, vertices, dynamic_vertices, \
 	decal) { void rasterizer_model_h2_pass_after_part(struct shader_model_definition const *, short, \
-	struct triangle_buffer const *, long, long, struct vertex_buffer const *, long, boolean); \
-	rasterizer_model_h2_pass_after_part((shader_model), (permutation), (triangles), (dynamic_triangles), (count), \
+	struct triangle_buffer const *, long, long, struct vertex_buffer const *, long, boolean); extern int h3_obj8_drew(void); \
+	if (!h3_obj8_drew()) rasterizer_model_h2_pass_after_part((shader_model), (permutation), (triangles), (dynamic_triangles), (count), \
 	(vertices), (dynamic_vertices), (decal)); }
 
 /* (rasterizer_xbox_water.c) a Halo 2 level's water: no depth written
@@ -541,8 +555,9 @@ void platform_log(const char *format, ...);
 #define HALO3_HOOK_MODEL_LIGHTING(c)
 #define HALO3_HOOK_MODEL_DRAW(self_illumination, perpendicular, parallel)
 #define HALO3_HOOK_MODEL_DRAW_FLAG(on)
+#define HALO3_HOOK_MODEL_FOG(cc0, cc0_error, cc1)
 #define HALO3_HOOK_OBJ8_PERMUTATION(shader, environment, permutation)
-#define HALO3_HOOK_OBJ8_BEGIN(shader, environment, lighting, alpha_tested, blended)
+#define HALO3_HOOK_OBJ8_BEGIN(shader, environment, lighting, alpha_tested, blended, true_fog)
 #define HALO3_HOOK_OBJ8_END()
 #define HALO3_HOOK_OBJ8_COLOURS(colours)
 #define HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment)
