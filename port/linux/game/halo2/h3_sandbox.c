@@ -488,6 +488,23 @@ boolean h3_sandbox_grenades_made(struct h3_sandbox const *sandbox)
 	return sandbox && sandbox->grenades;
 }
 
+long h3_sandbox_soso_count(struct h3_sandbox const *sandbox)
+{
+	return sandbox ? sandbox->soso_count : 0;
+}
+
+long h3_sandbox_soso_tag(struct h3_sandbox const *sandbox, long i)
+{
+	return sandbox && i >= 0 && i < sandbox->soso_count ? sandbox->soso_first + i : NONE;
+}
+
+long h3_sandbox_soso_method(struct h3_sandbox const *sandbox, long i)
+{
+	if (!sandbox || i < 0 || i >= sandbox->soso_count)
+		return NONE;
+	return sandbox->build->shaders[sandbox->soso_shader[i]].h3_method_plus_one - 1;
+}
+
 void h3_sandbox_free(struct h3_sandbox *sandbox)
 {
 	if (!sandbox)

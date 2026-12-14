@@ -26880,6 +26880,8 @@ part_things_done:
 		sandbox = h3_sandbox_gather(maps_directory, name, build->cache, &palettes, kit);
 		if (sandbox)
 			h3_sandbox_pixels_flush(sandbox, sandbox_pixels_put, stream);
+		/* (rfix8, h3_obj8.inc: the sandbox's materials' own records) */
+		h3o8_sandbox_records_make(build, sandbox);
 	}
 	make_times.sandbox = vita_host_time_us() - phase;
 	phase = vita_host_time_us();
@@ -27375,6 +27377,9 @@ part_sandbox_done:
 			}
 			goto done;
 		}
+		/* (rfix8, h3_obj8.inc: the sandbox's model shaders name their records) */
+		if (sandbox)
+			h3o8_sandbox_mark(&tags, instances, sandbox_first, sandbox);
 		/* the Spartan's Halo 3 graph: the kit's multiplayer cyborg plays it */
 		if (spartan_graph)
 		{

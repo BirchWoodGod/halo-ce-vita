@@ -45,8 +45,8 @@ enum
 {
 	H3O8_MAGIC = 0x68336F38,            /* 'h3o8' */
 	H3O8_SOSO_OFFSET = 0x1AC,           /* (shader_model's reserved174: 0x44 bytes no reader uses; its last 12) */
-	H3O8_UNIFORMS = 31,
-	H3O8_SLOTS = 6,                     /* base, detail, detail 2, bump, detail bump, self-illumination */
+	H3O8_UNIFORMS = 39,
+	H3O8_SLOTS = 7,                     /* base, detail, detail 2, bump, detail bump, self-illumination, change colour map */
 };
 
 /* a record's material (h3t4.records' index) */
@@ -63,6 +63,15 @@ struct h3o8_material
 static struct h3o8_material *h3o8_materials;
 static float h3o8_uniforms[H3O8_UNIFORMS][4];
 static boolean h3o8_on_now;
+/* (rfix8, HALO3_HOOK_OBJ8_COLOURS: the model draw's change colours, four rgb, before its begin; NULL none) */
+static void const *h3o8_colours;
+static boolean h3o8_colours_set;
+
+void h3_obj8_colours(void const *colours)
+{
+	h3o8_colours = colours;
+	h3o8_colours_set = colours != NULL;
+}
 
 /* a constant's first value, else the fallback */
 H3_ALIGN static float h3o8_constant(struct build *build, unsigned long postprocess, long template_tag, char const *name, float fallback)
@@ -163,6 +172,229 @@ H3_ALIGN static void h3o8_soso_write(unsigned char *soso, struct shader const *s
 	write32(soso + H3O8_SOSO_OFFSET + 8, h3t4.generation);
 }
 
+/* ---------- (rfix8) the sandbox's objects: vehicles, characters, weapons
+
+A Halo 3 level's sandbox (h3_sandbox.c: h3_weapons.c, h3_vehicles.c, h3_characters.c) reads its models from the level's
+own map - on the PC our Halo 3 levels are the 360 disc's maps (h3_cache.c reads them through h3_x360.h), so a vehicle's,
+a character's or a weapon's render model, its geometry and its materials' render methods (rmsh) are the disc's own. What
+it did not keep (rfix7) was the material itself: h3_spartan.c's material_for made each render method this engine's
+plain model shader (base map re-made with a tint, a multipurpose mask, a Halo 2 highlight). Now each model shader (soso)
+the sandbox writes names a record of its render method made here as a level material's is (h3t4_plain): its textures at
+the disc's size with their transforms and samplers, its albedo colour x diffuse coefficient, its environment/area share,
+its material model's constants (h3o8_read) - and the model draw takes RT-8's per-pixel program (render-textures.md RT-2,
+RT-3, RT-8, render-lighting.md RL-4). Change colour albedo (3 two_change_color, 4 four_change_color) adds the change
+colour map (slot 6) and the object's change colours (INFERRED, Q-R8-1). Alpha-blended materials keep rfix7's path.
+HALO_H3_OBJ_DISC_MATERIALS=0: none of this (rfix7). HALO_H3_OBJ8_LOG=1 logs each record. */
+
+/* a change colour material's (albedo 3, 4) map in slot 6 and its own change colours (white where it names none) */
+H3_ALIGN static void h3o8_change_read(struct build *build, struct h3t4_record *r, unsigned long postprocess, long template_tag)
+{
+	static char const *const colour_names[4] = { "primary_change_color", "secondary_change_color", "tertiary_change_color",
+		"quaternary_change_color" };
+	float transform[4], value[4];
+	unsigned char sampler;
+	int i, k;
+
+	for (i = 0; i < 4; i++)
+		r->change_default[i][0] = r->change_default[i][1] = r->change_default[i][2] = 1.0f;
+	if (r->albedo != 3 && r->albedo != 4)
+		return;
+	r->texture[6] = (short)h3t4_slot(build, postprocess, template_tag, "change_color_map", FALSE, transform, &sampler);
+	memcpy(r->transform[6], transform, sizeof(transform));
+	r->sampler[6] = sampler;
+	for (i = 0; i < 4; i++)
+		if (shader_constant(build, postprocess, template_tag, colour_names[i], value))
+			for (k = 0; k < 3; k++)
+				r->change_default[i][k] = value[k] >= 0.0f && value[k] <= 4.0f ? value[k] : 1.0f;
+	if (getenv("HALO_H3_OBJ8_LOG"))
+		platform_log("h3 obj8: %s: change colour map %d, own colours %.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f", r->name,
+			(int)r->texture[6], r->change_default[0][0], r->change_default[0][1], r->change_default[0][2], r->change_default[1][0],
+			r->change_default[1][1], r->change_default[1][2], r->change_default[2][0], r->change_default[2][1], r->change_default[2][2],
+			r->change_default[3][0], r->change_default[3][1], r->change_default[3][2]);
+}
+
+static long *h3o8_sandbox_records;
+static long h3o8_sandbox_record_count;
+
+H3_ALIGN static boolean h3o8_objects_on(void)
+{
+	return h3_obj8_on("HALO_H3_OBJ_DISC_MATERIALS") && h3_obj8_on("HALO_H3_OBJ8_DRAW");
+}
+
+/* a render method of the level's map made a record (as h3t4_plain makes a level material's, its own tint and share
+computed here: the sandbox's model shader has no level bitmap of it); its index, NONE none */
+H3_ALIGN static long h3o8_object_record(struct build *build, long method)
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_cache_tag t;
+	struct h3t4_record *r;
+	long count = 0, template_tag, base, i;
+	unsigned long postprocess = 0;
+	char const *name;
+	int albedo, blend, k;
+	float transform[4], value[4], share;
+	unsigned char sampler;
+
+	if (!h3t4_wanted() || !h3o8_objects_on() || build->menu_level || h3_odst || method == NONE || !h3t4.records)
+		return NONE;
+	for (i = 0; i < h3t4.record_count; i++)
+		if (h3t4.records[i].object_tag_plus_one == method + 1)
+			return i;
+	if (!h3_cache_tag_get(cache, method, &t) || t.group_tag != 'rmsh' || !h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) ||
+		count < 1)
+	{
+		return NONE;
+	}
+	template_tag = h3_cache_reference(cache, postprocess);
+	name = tag_short_name(h3_cache_tag_name(cache, method));
+	albedo = template_option(build, template_tag, 0);
+	blend = (int)h3_cache_read32(cache, postprocess + 0x68);
+	if (getenv("HALO_H3_OBJ8_LOG"))
+		platform_log("h3 obj8: object material %s: template %s, albedo %d, blend %d", h3_cache_tag_name(cache, method),
+			tag_short_name(h3_cache_tag_name(cache, template_tag)), albedo, blend);
+	if (blend != 0 || (albedo != 0 && albedo != 7 && albedo != 3 && albedo != 4))
+		return NONE;
+	base = h3t4_slot(build, postprocess, template_tag, "base_map", FALSE, transform, &sampler);
+	if (base == NONE || !(r = h3t4_record_new(NULL, _h3t4_plain, name)))
+		return NONE;
+	r->object_tag_plus_one = method + 1;
+	r->albedo = (unsigned char)albedo;
+	r->texture[0] = (short)base;
+	memcpy(r->transform[0], transform, sizeof(transform));
+	r->sampler[0] = sampler;
+	h3t4_slot_animation(build, postprocess, template_tag, "base_map", r->animation[0]);
+	{
+		static char const *const names[4] = { "detail_map", "detail_map2", "bump_map", "bump_detail_map" };
+
+		for (k = 0; k < 4; k++)
+		{
+			long tx = h3t4_slot(build, postprocess, template_tag, names[k], k >= 2, transform, &sampler);
+
+			if (k == 1 && albedo != 7)
+				tx = NONE;
+			r->texture[1 + k] = (short)tx;
+			memcpy(r->transform[1 + k], transform, sizeof(transform));
+			r->sampler[1 + k] = sampler;
+			if (tx != NONE)
+				h3t4_slot_animation(build, postprocess, template_tag, names[k], r->animation[1 + k]);
+		}
+	}
+	h3o8_change_read(build, r, postprocess, template_tag);
+	/* (the tint: albedo_color (default albedo only, as shader_index) x the diffuse coefficient) */
+	if (albedo == 0 && shader_constant(build, postprocess, template_tag, "albedo_color", value))
+		for (k = 0; k < 3; k++)
+			r->tint[k] = value[k] >= 0.0f && value[k] < 100.0f ? value[k] : 1.0f;
+	if (shader_constant(build, postprocess, template_tag, "diffuse_coefficient", value) && value[0] >= 0.0f && value[0] < 100.0f)
+		for (k = 0; k < 3; k++)
+			r->tint[k] *= value[0];
+	/* (the environment and area share as the level folds them: material_env_share; its static cube not taken) */
+	share = material_env_share(build, postprocess, template_tag);
+	material_env_reflection_tag = NONE;
+	r->add_by_alpha = share < 0.0f;
+	r->add = share < 0.0f ? -share : share;
+	if (r->add > 0.0f)
+		for (k = 0; k < 3; k++)
+			r->add_colour[k] = (float)(int)(material_share_colour[k] * 100.0f + 0.5f) / 100.0f;
+	{
+		float colour[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+		r->mask_from_diffuse = template_option(build, template_tag, 3) == 1;
+		r->albedo_alpha = albedo == 0 && shader_constant(build, postprocess, template_tag, "albedo_color", colour) ? colour[3] : 1.0f;
+		if (!(r->albedo_alpha >= 0.0f && r->albedo_alpha <= 1.0f))
+			r->albedo_alpha = 1.0f;
+	}
+	h3o8_read(build, r, h3t4.record_count, postprocess, template_tag);
+	if (!h3o8_materials || !h3o8_materials[h3t4.record_count].valid)
+		return NONE;
+	if (getenv("HALO_H3_OBJ8_LOG"))
+		platform_log("h3 obj8: object record %ld %s: tint %.3f %.3f %.3f add %.3f%s, mask %s x %.2f, textures %d %d %d %d %d %d %d", h3t4.record_count,
+			name, r->tint[0], r->tint[1], r->tint[2], r->add, r->add_by_alpha ? " by alpha" : "", r->mask_from_diffuse ? "diffuse" : "none",
+			r->albedo_alpha, (int)r->texture[0], (int)r->texture[1], (int)r->texture[2], (int)r->texture[3], (int)r->texture[4],
+			(int)r->texture[5], (int)r->texture[6]);
+	pthread_mutex_lock(&h3t4.lock);
+	i = h3t4.record_count++;
+	pthread_mutex_unlock(&h3t4.lock);
+	return i;
+}
+
+/* (the make, after the sandbox's gather) each of its model shaders' render methods made a record, then the store's
+textures they asked for read (the level's own read pass is done by now) */
+H3_ALIGN static void h3o8_sandbox_records_make(struct build *build, struct h3_sandbox const *sandbox)
+{
+	long i, n = 0, made = 0;
+	struct h3_page_request *q;
+	long *which;
+	char why[160];
+
+	free(h3o8_sandbox_records);
+	h3o8_sandbox_records = NULL;
+	h3o8_sandbox_record_count = 0;
+	if (!sandbox || !h3o8_objects_on() || !h3t4_wanted())
+		return;
+	h3o8_sandbox_record_count = h3_sandbox_soso_count(sandbox);
+	if (h3o8_sandbox_record_count <= 0 || !(h3o8_sandbox_records = malloc(sizeof(long) * (size_t)h3o8_sandbox_record_count)))
+	{
+		h3o8_sandbox_record_count = 0;
+		return;
+	}
+	for (i = 0; i < h3o8_sandbox_record_count; i++)
+	{
+		h3o8_sandbox_records[i] = h3o8_object_record(build, h3_sandbox_soso_method(sandbox, i));
+		made += h3o8_sandbox_records[i] != NONE;
+	}
+	q = calloc((size_t)h3t4.texture_count + 1, sizeof(*q));
+	which = calloc((size_t)h3t4.texture_count + 1, sizeof(*which));
+	for (i = 0; q && which && i < h3t4.texture_count; i++)
+	{
+		struct h3t4_texture const *t = &h3t4.textures[i];
+
+		if (t->raw || t->resident || t->failed || t->read_done || t->source.page == NONE || !t->source.size)
+			continue;
+		q[n].page = t->source.page;
+		q[n].offset = t->source.offset;
+		q[n].size = t->source.size;
+		which[n++] = i;
+	}
+	if (n && !h3_cache_pages_read(build->cache, q, n, why, sizeof(why), NULL))
+		platform_log("h3 obj8: the sandbox's textures not read: %s", why);
+	else
+		for (i = 0; i < n; i++)
+			if (q[i].got && q[i].out)
+				h3t4_texture_read(which[i], q[i].out);
+	for (i = 0; q && i < n; i++)
+		free(q[i].out);
+	free(q);
+	free(which);
+	platform_log("h3 obj8: the sandbox's %ld model shaders: %ld drawn with their render method's record, %ld textures read", h3o8_sandbox_record_count,
+		made, n);
+}
+
+/* (the make, after h3_sandbox_write) each of its model shaders that has a record names it, as h3o8_soso_write does */
+H3_ALIGN static void h3o8_sandbox_mark(struct region *tags, unsigned long instances, long sandbox_first, struct h3_sandbox const *sandbox)
+{
+	long i;
+
+	for (i = 0; h3o8_sandbox_records && i < h3o8_sandbox_record_count; i++)
+	{
+		long tag = h3_sandbox_soso_tag(sandbox, i);
+		unsigned long address;
+		unsigned char *soso;
+
+		if (h3o8_sandbox_records[i] == NONE || tag == NONE)
+			continue;
+		address = read32(region_at(tags, instances + XBOX_TAG_INSTANCE_SIZE * (unsigned long)(sandbox_first + tag) + 20));
+		if (address < tags->link)
+			continue;
+		soso = region_at(tags, address - tags->link);
+		write32(soso + H3O8_SOSO_OFFSET, H3O8_MAGIC);
+		write32(soso + H3O8_SOSO_OFFSET + 4, (unsigned long)h3o8_sandbox_records[i]);
+		write32(soso + H3O8_SOSO_OFFSET + 8, h3t4.generation);
+	}
+	free(h3o8_sandbox_records);
+	h3o8_sandbox_records = NULL;
+	h3o8_sandbox_record_count = 0;
+}
+
 /* ---------- where they are drawn (the render thread) */
 
 /* a model draw's shader's record (environment: the senv's own, else the model shader's), its material read; NULL none */
@@ -210,9 +442,9 @@ static char const h3o8_source[] =
 	"in float xFog;\n"
 	"layout(location = 0) out vec4 fragment_color;\n"
 	"uniform vec4 texture_scale[4];\n"
-	"uniform vec4 h2u[32];\n"
+	"uniform vec4 h2u[40];\n"
 	"uniform sampler2D tex4;\nuniform sampler2D tex5;\nuniform sampler2D tex6;\nuniform sampler2D tex7;\nuniform sampler2D tex8;\n"
-	"uniform sampler2D tex9;\n"
+	"uniform sampler2D tex9;\nuniform sampler2D tex10;\n"
 	/* h2u: 0 the viewport; 1 debug, flip, -, alpha test; 2 3 4 the view's centre, right and up rays (w: detail multiplier,
 	mask from the diffuse, albedo_color's alpha); 5 the base scale (xy); 6 the albedo colour, material model; 7 the
 	ambient, environment kind; 8 9 the first distant light's travel and colour; 10 11 the second's; 12 specular
@@ -220,8 +452,9 @@ static char const h3o8_source[] =
 	tint, glancing power; 15 fresnel colour, self-illumination; 16 the level's environment and area share (rgb; w: by the
 	mask); 17 normal tint; 18 glancing tint; 19 the
 	self-illumination's colour; 20..25 the slots' transforms; 26 27 their curves; 28 29 their present flags; 30 gains:
-	specular, environment, bump, bump green */
-	"vec2 xf(int i, vec2 uv) { return uv * h2u[20 + i].xy + h2u[20 + i].zw; }\n"
+	specular, environment, bump, bump green; (rfix8) 31 the albedo option; 32..35 the change colours (primary, secondary,
+	tertiary, quaternary); 36 the change colour map's transform; 37 the env tint */
+	"vec2 xf(int i, vec2 uv) { return i == 6 ? uv * h2u[36].xy + h2u[36].zw : uv * h2u[20 + i].xy + h2u[20 + i].zw; }\n"
 	"float curve_of(int i) { return h2u[26 + i / 4][i % 4]; }\n"
 	"float has(int i) { return h2u[28 + i / 4][i % 4]; }\n"
 	"vec3 lin(vec3 v, int i)\n"
@@ -251,7 +484,17 @@ static char const h3o8_source[] =
 	"	vec4 dt = has(1) > 0.5 ? texture(tex5, xf(1, uv)) : vec4(1.0);\n"
 	"	vec4 d2 = has(2) > 0.5 ? texture(tex6, xf(2, uv)) : vec4(1.0);\n"
 	"	vec3 detail = (has(1) > 0.5 ? lin(dt.rgb, 1) : vec3(has(1) > 0.1 ? 1.0 / h2u[2].w : 1.0)) * (has(2) > 0.5 ? lin(d2.rgb, 2) * h2u[2].w : vec3(1.0));\n"
-	"	vec3 albedo = clamp(lin(bt.rgb, 0) * detail * h2u[2].w * h2u[6].rgb, 0.0, 1.0);\n"
+	"	vec3 change = vec3(1.0);\n"
+	/* (rfix8: two / four change colours - INFERRED, questions.md Q-R8-1: each change colour map channel blends white
+	toward its colour, the products multiplied in: red the primary, green the secondary, blue the tertiary, alpha the
+	quaternary) */
+	"	if (h2u[31].x > 2.5 && has(6) > 0.5)\n"
+	"	{\n"
+	"		vec4 cc = texture(tex10, xf(6, uv));\n"
+	"		change = mix(vec3(1.0), h2u[32].rgb, cc.r) * mix(vec3(1.0), h2u[33].rgb, cc.g);\n"
+	"		if (h2u[31].x > 3.5) change *= mix(vec3(1.0), h2u[34].rgb, cc.b) * mix(vec3(1.0), h2u[35].rgb, cc.a);\n"
+	"	}\n"
+	"	vec3 albedo = clamp(lin(bt.rgb, 0) * detail * h2u[2].w * h2u[6].rgb * change, 0.0, 1.0);\n"
 	"	float mask = h2u[3].w > 0.5 ? clamp(bt.a * dt.a * d2.a * h2u[4].w, 0.0, 1.0) : 1.0;\n"
 	/* (the bump map and the detail bump: slopes added, z rebuilt from the bump's, in a frame from the screen derivatives) */
 	"	if (has(3) > 0.5 && h2u[30].z > 0.0)\n"
@@ -305,6 +548,18 @@ static char const h3o8_source[] =
 	"		specular = mix(tint, tint * albedo, h2u[13].y) * h2u[12].z * dominant * lobe;\n"
 	"	}\n"
 "	specular *= h2u[12].x * mask * h2u[30].x;\n"
+	/* (rfix8: a sandbox object's area and environment specular per pixel - its reflectance at this view (two-lobe phong:
+	normal to glancing tint by the edge; cook-torrance: specular tint to fresnel colour, Schlick) x specular coefficient x
+	(area + environment x env tint), the environment's light taken as the light on the surface (INFERRED, as the level
+	folds it; Q-R8-2) - not the level's mean over the views: the Wraith's violet is its glancing tint) */
+	"	if (h2u[31].y > 0.5)\n"
+	"	{\n"
+	"		vec3 refl = vec3(0.0);\n"
+	"		if (model == 2) refl = mix(mix(h2u[17].rgb, h2u[18].rgb, edge), mix(h2u[17].rgb, h2u[18].rgb, edge) * albedo, h2u[13].y);\n"
+	"		else if (model == 1) { vec3 f1 = mix(h2u[14].rgb, albedo, h2u[13].y); refl = f1 + (h2u[15].rgb - f1) * pow(1.0 - nv, 5.0); }\n"
+	"		vec3 add2 = h2u[12].x * refl * (h2u[12].w + h2u[13].x * h2u[37].rgb) * h2u[30].y * (h2u[16].w > 0.5 ? mask : 1.0);\n"
+	"		colour = (albedo + add2) * diffuse_light;\n"
+	"	}\n"
 	"	colour += specular;\n"
 	"	if (h2u[15].w > 0.5 && has(5) > 0.5) colour += lin(texture(tex9, xf(5, uv)).rgb, 5) * h2u[19].rgb;\n"
 	"	float dbg = h2u[1].x;\n"
@@ -344,6 +599,10 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 	static float gains[4] = { -1.0f, 0.0f, 0.0f, 0.0f }, debug, flip;
 	static float multiplier;
 
+	void const *colours = h3o8_colours_set ? h3o8_colours : NULL;
+
+	h3o8_colours = NULL;
+	h3o8_colours_set = FALSE;
 	h3o8_on_now = FALSE;
 	if (blended || !lighting_data || !h3_obj8_wanted(shader, environment) || !(r = h3o8_record_of(shader, environment)))
 		return;
@@ -380,7 +639,7 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 		}
 		u[27 + i / 4][i % 4] = 1.0f;
 		u[25 + i / 4][i % 4] = h3t4_curve(r->texture[i]);
-		memcpy(u[19 + i], r->transform[i], sizeof(u[19 + i]));
+		memcpy(u[i == 6 ? 35 : 19 + i], r->transform[i], sizeof(u[19 + i]));
 	}
 	h3_obj8_view(camera, frustum, rays);
 	h3_obj8_lighting(lighting_data, lights);
@@ -432,6 +691,29 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 	u[29][1] = gains[1];
 	u[29][2] = gains[2];
 	u[29][3] = gains[3];
+	/* (rfix8: the change colours - the object's own as this engine's model draw has them (A..D), or, a character's - its
+	actor gives C and D, A and B white (h3_characters.c) - C and D; the material's own where the object has none) */
+	u[30][0] = (float)r->albedo;
+	u[30][1] = r->object_tag_plus_one && h3_obj8_on("HALO_H3_OBJ8_VIEW_SHARE") ? 1.0f : 0.0f;
+	for (i = 0; i < 3; i++)
+		u[36][i] = m->env_tint[i];
+	if (r->albedo == 3 || r->albedo == 4)
+	{
+		float const (*c)[3] = (float const (*)[3])colours;
+		int first = 0, k;
+
+		if (c && c[0][0] == 1.0f && c[0][1] == 1.0f && c[0][2] == 1.0f && c[1][0] == 1.0f && c[1][1] == 1.0f && c[1][2] == 1.0f &&
+			!(c[2][0] == 1.0f && c[2][1] == 1.0f && c[2][2] == 1.0f))
+			first = 2;
+		boolean any = FALSE;
+
+		for (i = 0; c && i < 4; i++)
+			for (k = 0; k < 3; k++)
+				any |= c[i][k] != 1.0f;
+		for (i = 0; i < 4; i++)
+			for (k = 0; k < 3; k++)
+				u[31 + i][k] = any && first + i < 4 ? c[first + i][k] : r->change_default[i][k];
+	}
 	halo_custom_fragment_program(h3o8_source, &h3o8_uniforms[0][0], H3O8_UNIFORMS - 1);
 	h3t4.in_record_draw = TRUE;
 	h3o8_on_now = TRUE;

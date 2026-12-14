@@ -140,6 +140,18 @@ boolean h3_sandbox_friendly_start(
 boolean h3_sandbox_grenades_made(
 	struct h3_sandbox const *sandbox);
 
+/* (rfix8, h3_obj8.inc) its model shaders (soso): how many, the tag index of the i-th among the sandbox's (add the
+first the level gave h3_sandbox_write), and the render method (a tag of the level's map) its material was read from,
+NONE none */
+long h3_sandbox_soso_count(
+	struct h3_sandbox const *sandbox);
+long h3_sandbox_soso_tag(
+	struct h3_sandbox const *sandbox,
+	long i);
+long h3_sandbox_soso_method(
+	struct h3_sandbox const *sandbox,
+	long i);
+
 void h3_sandbox_free(
 	struct h3_sandbox *sandbox);
 

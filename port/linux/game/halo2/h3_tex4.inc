@@ -87,6 +87,12 @@ struct h3t4_record
 	float albedo_alpha;                /* its albedo_color's alpha (the mask's factor) */
 	float base_scale[2];               /* what the make put into the vertices' coordinates */
 	char name[64];
+	/* (rfix8, h3_obj8.inc: a sandbox object's material - a vehicle's, a character's, a weapon's) its render method's tag + 1
+	(0: a level material's), its albedo option (0 default, 7 two_detail, 3 two_change_color, 4 four_change_color), slot 6
+	its change colour map, and the material's own change colours (where it names them; white else) */
+	long object_tag_plus_one;
+	unsigned char albedo;
+	float change_default[4][3];
 };
 
 /* a substitute: one of the make's bitmaps made again (decoded, resized, encoded: bitmap_made) kept as it was read -
@@ -152,6 +158,8 @@ H3_ALIGN static void h3t4_render_tick(void);
 H3_ALIGN static boolean h3t4_halo3(void);
 struct h3t4_record;
 H3_ALIGN static void h3o8_read(struct build *build, struct h3t4_record *r, long index, unsigned long postprocess, long template_tag);
+H3_ALIGN static void h3o8_change_read(struct build *build, struct h3t4_record *r, unsigned long postprocess, long template_tag);
+H3_ALIGN static boolean h3o8_objects_on(void);
 
 /* (tests: the process's address space in use, MB - it is a 32-bit process) */
 H3_ALIGN static long h3t4_vm_mb(void)
@@ -625,7 +633,8 @@ H3_ALIGN static long h3t4_record_find(int kind, char const *name)
 	long i;
 
 	for (i = 0; h3t4.records && i < h3t4.record_count; i++)
-		if (h3t4.records[i].kind == kind && !strncmp(h3t4.records[i].name, name, sizeof(h3t4.records[i].name) - 1))
+		if (h3t4.records[i].kind == kind && !h3t4.records[i].object_tag_plus_one &&
+			!strncmp(h3t4.records[i].name, name, sizeof(h3t4.records[i].name) - 1))
 			return i;
 	return NONE;
 }
@@ -727,7 +736,7 @@ H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned 
 	if (!h3t4_wanted() || !h3t4_switch("HALO_H3_TEX4_PLAIN", TRUE) || build->menu_level || h3_odst || s->t4_record_plus_one)
 		return;
 	if ((group_tag != 'rmsh' && group_tag != 'rmtr') || s->water || s->dome || s->blended || s->blend || s->bitmap == NONE ||
-		s->group != 'senv' || (albedo != 0 && albedo != 7))
+		s->group != 'senv' || (albedo != 0 && albedo != 7 && !((albedo == 3 || albedo == 4) && h3o8_objects_on())))
 	{
 		return;
 	}
@@ -796,6 +805,10 @@ H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned 
 	}
 	r->base_scale[0] = s->base_scale[0] != 0.0f ? s->base_scale[0] : 1.0f;
 	r->base_scale[1] = s->base_scale[1] != 0.0f ? s->base_scale[1] : 1.0f;
+	/* (rfix8, h3_obj8.inc: a change colour material - a crate's panel_crate_multi -: its change colour map and colours, for
+	the model path's draws of it; the level's own texture pass draws base x detail as before) */
+	r->albedo = (unsigned char)albedo;
+	h3o8_change_read(build, r, postprocess, template_tag);
 	/* (rfix7, h3_obj8.inc: its material model's constants, for the model path's draws of it) */
 	h3o8_read(build, r, h3t4.record_count, postprocess, template_tag);
 	s->t4_record_plus_one = (short)(h3t4.record_count + 1);

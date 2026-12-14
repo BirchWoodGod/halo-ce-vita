@@ -2207,7 +2207,7 @@ void _rasterizer_model_draw(
 				ammo_counter_lighting_draw_begin(shader, pixel_shader.rgb_outputs[7]);
 				/* port: an OpenSauce map's normal maps, specular maps and
 				specular lighting for this shader (bgfx) */
-				opensauce_shader_extensions_model_begin(shader); HALO3_HOOK_OBJ8_BEGIN(shader, 0, &local_parameters->lighting, !alpha_blended_decal && !TEST_FLAG(shader_model->model.flags, _shader_model_not_alpha_tested_bit), alpha_blended_decal)
+				opensauce_shader_extensions_model_begin(shader); HALO3_HOOK_OBJ8_COLOURS(local_parameters->animation.colors) HALO3_HOOK_OBJ8_BEGIN(shader, 0, &local_parameters->lighting, !alpha_blended_decal && !TEST_FLAG(shader_model->model.flags, _shader_model_not_alpha_tested_bit), alpha_blended_decal)
 
 				rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
 

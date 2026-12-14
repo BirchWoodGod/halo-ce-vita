@@ -143,6 +143,9 @@ struct h3_spartan_material
 	a weapon's counter, the model's digit_bitmaps drawn by its rounds) */
 	boolean illum_only;
 	short digit;
+	/* (rfix8) its render method's tag (rmsh) in the cache it was read from, NONE none: a Halo 3 level's sandbox reads
+	from the level's own map - the 360 disc's -, so the level draws it with that material's own record (h3_obj8.inc) */
+	long render_method;
 };
 
 struct h3_spartan

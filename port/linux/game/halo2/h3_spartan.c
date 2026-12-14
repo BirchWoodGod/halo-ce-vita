@@ -1448,6 +1448,7 @@ H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *sp
 	memset(m, 0, sizeof(*m));
 	methods[i] = method;
 	snprintf(m->name, sizeof(m->name), "%s", name);
+	m->render_method = method;
 	m->base_bitmap = m->multipurpose_bitmap = m->detail_bitmap = m->bump_bitmap = NONE;
 	texture_tags[i][_material_base] = method_texture(cache, method, "base_map");
 	texture_tags[i][_material_change_colour] = method_texture(cache, method, "change_color_map");

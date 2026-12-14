@@ -206,6 +206,8 @@ Scarab's hull drawn as a model) */
 	h3_obj8_begin((shader), (environment), (lighting), &global_window_parameters.camera, &global_window_parameters.frustum, \
 		(alpha_tested) ? 1 : 0, (blended) ? 1 : 0); }
 #define HALO3_HOOK_OBJ8_END() { extern void h3_obj8_end(void); h3_obj8_end(); }
+/* (rfix8, h3_obj8.inc) a model draw's change colours (its render animation's four), before HALO3_HOOK_OBJ8_BEGIN */
+#define HALO3_HOOK_OBJ8_COLOURS(colours) { extern void h3_obj8_colours(void const *); h3_obj8_colours((colours)); }
 #define HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment) \
 	{ extern void h3_tex4_draw_begin(void const *); h3_tex4_draw_begin(shader_environment); }
 /* (rfix4, rasterizer_xbox.c rasterizer_set_texture_bitmap_data) a Halo 3 level's bitmap set at a stage drawn from its
@@ -537,6 +539,7 @@ void platform_log(const char *format, ...);
 #define HALO3_HOOK_OBJ8_PERMUTATION(shader, environment, permutation)
 #define HALO3_HOOK_OBJ8_BEGIN(shader, environment, lighting, alpha_tested, blended)
 #define HALO3_HOOK_OBJ8_END()
+#define HALO3_HOOK_OBJ8_COLOURS(colours)
 #define HALO3_HOOK_TEX4_DRAW_BEGIN(shader_environment)
 #define HALO3_HOOK_TEX4_STAGE(stage, bitmap, texture)
 #define HALO2_HOOK_MATERIAL_LIGHTMAP(shader_environment, pixel_shader, lightmap_ok)
