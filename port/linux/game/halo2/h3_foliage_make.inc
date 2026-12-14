@@ -884,7 +884,9 @@ void h3_foliage_level_frame(struct h3_foliage_view const *view)
 	for (k = 0; k < s->set_count; k++)
 	{
 		s->sets[k].texture_id = -1;
-		if (s->tex4[k] != NONE && h3t4_bind(0, s->tex4[k], 0))
+		/* (made the first time: h3t4_bind makes it and binds it at a custom program's slot 0 - once; after that only
+		its id is handed on, the custom slots left as their own passes set them) */
+		if (s->tex4[k] != NONE && s->tex4[k] < h3t4.texture_count && (h3t4.textures[s->tex4[k]].resident || h3t4_bind(0, s->tex4[k], 0)))
 		{
 			s->sets[k].texture_id = (int)s->tex4[k];
 			s->sets[k].texture_linear = h3t4_curve(s->tex4[k]) > 0.5f;
