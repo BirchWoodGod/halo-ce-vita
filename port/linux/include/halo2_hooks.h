@@ -337,6 +337,10 @@ the level but not the effects drawn over it (h3_frame.c) */
 #define HALO2_HOOK_EFFECTS_BEGIN(primary) \
 	{ boolean halo3_mode_active(void); void h3_frame_effects_begin(void); \
 	if ((primary) && halo3_mode_active()) h3_frame_effects_begin(); }
+/* (render.c, h3-foliage1: after the opaque surfaces' passes, before the level's transparent geometry) a Halo 3
+level's decorators (port/linux/game/halo2/h3_foliage.c) */
+#define HALO3_HOOK_FOLIAGE(primary) \
+	{ void h3_foliage_render(int); h3_foliage_render((primary) ? 1 : 0); }
 /* (render.c, rfix3: after the particles and contrails, before the sorted transparents) the frame as it stands
 kept again: what the particles added glows (h3_frame.c's effects_bloom) */
 #define HALO2_HOOK_PARTICLES_END(primary) \
@@ -511,6 +515,7 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_BLOOM(primary)
 #define HALO2_HOOK_EFFECTS_BEGIN(primary)
 #define HALO2_HOOK_PARTICLES_END(primary)
+#define HALO3_HOOK_FOLIAGE(primary)
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count)
 #define HALO2_DRAW_LABEL(pass, shader)
 #define HALO2_DRAW_LABEL_MODEL(model_index, lighting, flags, first_person)

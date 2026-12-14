@@ -1,0 +1,334 @@
+/*
+H3_FOLIAGE_GL.INC (h3-foliage1, included at the end of d3d8_gl.c) - a Halo 3 level's decorators drawn (h3_foliage.h).
+
+One slot's meshes (every set's variants, triangles) and placements in GL buffers, made again when the slot or its data
+changes; each placement's light in a buffer of its own (refilled as h3_foliage_make.inc samples more of them). A draw
+is a set's variant's run of placements, instanced (one vertex buffer of the meshes, one of the placements, base
+instance its first). Into the frame's targets as the level's own draws go (bind_targets, apply_raster_state: the
+frame's viewport, its float colour target and its depth), depth tested and written, opaque, alpha tested at 0.5 on the
+texture's alpha x the placement's fade (render-foliage RF-3, RF-5): no blending, no alpha to coverage; the two-sided
+sets not culled, the others' back faces culled.
+
+The colour written is the frame's (h3_frame.c): the root of the light x the bake's exposure - the placement's light
+(its lightmap texel, x 2: already that root) x the root of the texture's albedo in linear light x the placement's
+colour x the shaded sets' sun side (dark .. bright). The frame pass hazes it by its depth and exposes it as every
+level surface (render-foliage RF-6).
+*/
+
+#include "../game/halo2/h3_foliage.h"
+
+/* (GL 4.2's instancing, not in gl.h's table: looked up once here, through SDL as gl_functions.c does) */
+extern void (*SDL_GL_GetProcAddress(char const *proc))(void);
+static void (*h3_foliage_glVertexAttribDivisor)(GLuint index, GLuint divisor);
+static void (*h3_foliage_glDrawArraysInstancedBaseInstance)(GLenum mode, GLint first, GLsizei count, GLsizei instances, GLuint base);
+
+static struct
+{
+	GLuint program, vertex_array, vertices, instances, light;
+	BOOL failed;
+	int slot;
+	unsigned long generation, light_serial;
+	long vertex_count, instance_count;
+	GLint to_clip, camera, fade, params, sun, map;
+	GLuint query;
+	BOOL query_pending;
+	double gpu_ms_sum;
+	long gpu_frames;
+	long drawn, skipped, instances_drawn;
+} h3_foliage_gl = { 0, 0, 0, 0, 0, FALSE, -1, 0, 0, 0, 0, -1, -1, -1, -1, -1, -1, 0, FALSE, 0.0, 0, 0, 0, 0 };
+
+static const char h3_foliage_vertex_source[] =
+	"#version 450 core\n"
+	"layout(location = 0) in vec3 position;\n"
+	"layout(location = 1) in vec2 coordinate;\n"
+	"layout(location = 2) in vec4 at;\n"          /* the placement: position, scale */
+	"layout(location = 3) in vec4 turn;\n"        /* its quaternion */
+	"layout(location = 4) in vec4 colour;\n"      /* its colour */
+	"layout(location = 5) in vec3 light;\n"       /* its light (the frame's root) */
+	"uniform vec4 to_clip[4];\n"
+	"uniform vec4 camera;\n"                     /* xyz, the fade's distance factor */
+	"uniform vec4 fade;\n"                       /* start, end */
+	"out vec2 v_coordinate;\n"
+	"out vec3 v_colour;\n"
+	"out vec3 v_light;\n"
+	"out vec3 v_world;\n"
+	"out float v_fade;\n"
+	"vec3 turned(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }\n"
+	"void main()\n"
+	"{\n"
+	"	vec3 world = at.xyz + turned(turn, position * at.w);\n"
+	"	float d = distance(camera.xyz, at.xyz);\n"
+	"	float f = clamp(0.3 + 0.7 * (fade.y - d / camera.w) / max(fade.y - fade.x, 0.001), 0.0, 1.0);\n"
+	"	v_coordinate = coordinate;\n"
+	"	v_colour = colour.rgb;\n"
+	"	v_light = light;\n"
+	"	v_world = world;\n"
+	"	v_fade = f;\n"
+	/* (fade <= 0.3: the placement is not drawn - past 1.274 x its set's end fade) */
+	"	gl_Position = f <= 0.3 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4(dot(to_clip[0], vec4(world, 1.0)), dot(to_clip[1], vec4(world, 1.0)), dot(to_clip[2], vec4(world, 1.0)), dot(to_clip[3], vec4(world, 1.0)));\n"
+	"}\n";
+
+static const char h3_foliage_fragment_source[] =
+	"#version 450 core\n"
+	"uniform sampler2D map;\n"
+	"uniform vec4 params;\n"                     /* x 1: the map linear, 0: the 360's gamma curve; y shader; z shaded dark; w shaded bright */
+	"uniform vec4 sun;\n"                        /* xyz toward the sun; w debug */
+	"uniform vec4 camera;\n"
+	"in vec2 v_coordinate;\n"
+	"in vec3 v_colour;\n"
+	"in vec3 v_light;\n"
+	"in vec3 v_world;\n"
+	"in float v_fade;\n"
+	"out vec4 color;\n"
+	/* (h3_tex4.inc's: the 360's piecewise gamma curve, 10-bit) */
+	"vec3 lin(vec3 v)\n"
+	"{\n"
+	"	if (params.x > 0.5) return v;\n"
+	"	vec3 k = v * 255.0; vec3 s = mix(mix(vec3(1.0), vec3(2.0), step(vec3(64.0), k)), mix(vec3(4.0), vec3(8.0), step(vec3(192.0), k)), step(vec3(96.0), k));\n"
+	"	vec3 l = s * k - mix(mix(vec3(0.0), vec3(64.0), step(vec3(64.0), k)), mix(vec3(256.0), vec3(1024.0), step(vec3(192.0), k)), step(vec3(96.0), k));\n"
+	"	return (l + l * s / 1024.0) / 1023.0;\n"
+	"}\n"
+	"void main()\n"
+	"{\n"
+	"	vec4 t = texture(map, v_coordinate);\n"
+	"	if (t.a * v_fade < 0.5) discard;\n"
+	"	vec3 albedo = lin(t.rgb) * v_colour;\n"
+	"	if (params.y > 4.5)\n"
+	"	{\n"
+	/* (shaded: the face's normal - the meshes carry none we read -, the side toward the camera; the light x
+	(dark + bright x the sun's cosine on it). INFERRED: render-foliage RF-6 names "shaded dark" and "shaded bright"
+	and the sun; the sets hold them as a floor and a sun share - Sierra's rhododendron 0.3 / 1.3, ivy 0.5 / 1.1,
+	Valhalla's rocks 0.9 / 0.5, thistle 0.9 / 0.2 -, read so (questions.md Q-FO-5)) */
+	"		vec3 n = normalize(cross(dFdx(v_world), dFdy(v_world)));\n"
+	"		if (dot(n, camera.xyz - v_world) < 0.0) n = -n;\n"
+	"		albedo *= params.z + params.w * clamp(dot(n, sun.xyz), 0.0, 1.0);\n"
+	"	}\n"
+	"	if (sun.w > 0.5 && sun.w < 1.5) { color = vec4(v_light * 0.5, 1.0); return; }\n"
+	"	if (sun.w > 1.5 && sun.w < 2.5) { color = vec4(sqrt(lin(t.rgb)), 1.0); return; }\n"
+	"	if (sun.w > 2.5 && sun.w < 3.5) { color = vec4(v_fade, 1.0 - v_fade, 0.0, 1.0); return; }\n"
+	"	color = vec4(sqrt(max(albedo, vec3(0.0))) * v_light, 1.0);\n"
+	"}\n";
+
+static BOOL h3_foliage_gl_ready(void)
+{
+	GLuint vertex_shader, fragment_shader;
+	GLint linked = 0;
+
+	if (h3_foliage_gl.program || h3_foliage_gl.failed)
+		return h3_foliage_gl.program != 0;
+	h3_foliage_glVertexAttribDivisor = (__typeof__(h3_foliage_glVertexAttribDivisor))SDL_GL_GetProcAddress("glVertexAttribDivisor");
+	h3_foliage_glDrawArraysInstancedBaseInstance =
+		(__typeof__(h3_foliage_glDrawArraysInstancedBaseInstance))SDL_GL_GetProcAddress("glDrawArraysInstancedBaseInstance");
+	if (!h3_foliage_glVertexAttribDivisor || !h3_foliage_glDrawArraysInstancedBaseInstance)
+	{
+		h3_foliage_gl.failed = TRUE;
+		platform_log("h3 foliage: GL has no instanced drawing: no decorators drawn");
+		return FALSE;
+	}
+	vertex_shader = xgpu_compile_shader(GL_VERTEX_SHADER, h3_foliage_vertex_source, "h3 foliage vertex");
+	fragment_shader = xgpu_compile_shader(GL_FRAGMENT_SHADER, h3_foliage_fragment_source, "h3 foliage fragment");
+	if (vertex_shader && fragment_shader)
+	{
+		GLuint program = glCreateProgram();
+
+		glAttachShader(program, vertex_shader);
+		glAttachShader(program, fragment_shader);
+		glLinkProgram(program);
+		glGetProgramiv(program, GL_LINK_STATUS, &linked);
+		if (linked)
+			h3_foliage_gl.program = program;
+		else
+			glDeleteProgram(program);
+	}
+	if (vertex_shader)
+		glDeleteShader(vertex_shader);
+	if (fragment_shader)
+		glDeleteShader(fragment_shader);
+	if (!h3_foliage_gl.program)
+	{
+		h3_foliage_gl.failed = TRUE;
+		platform_log("h3 foliage: the program was not made: no decorators drawn");
+		return FALSE;
+	}
+	h3_foliage_gl.to_clip = glGetUniformLocation(h3_foliage_gl.program, "to_clip");
+	h3_foliage_gl.camera = glGetUniformLocation(h3_foliage_gl.program, "camera");
+	h3_foliage_gl.fade = glGetUniformLocation(h3_foliage_gl.program, "fade");
+	h3_foliage_gl.params = glGetUniformLocation(h3_foliage_gl.program, "params");
+	h3_foliage_gl.sun = glGetUniformLocation(h3_foliage_gl.program, "sun");
+	h3_foliage_gl.map = glGetUniformLocation(h3_foliage_gl.program, "map");
+	glGenVertexArrays(1, &h3_foliage_gl.vertex_array);
+	glGenBuffers(1, &h3_foliage_gl.vertices);
+	glGenBuffers(1, &h3_foliage_gl.instances);
+	glGenBuffers(1, &h3_foliage_gl.light);
+	glBindVertexArray(h3_foliage_gl.vertex_array);
+	glBindBuffer(GL_ARRAY_BUFFER, h3_foliage_gl.vertices);
+	glEnableVertexAttribArray(0);
+	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, H3_FOLIAGE_VERTEX_FLOATS * 4, (void *)0);
+	glEnableVertexAttribArray(1);
+	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, H3_FOLIAGE_VERTEX_FLOATS * 4, (void *)12);
+	glBindBuffer(GL_ARRAY_BUFFER, h3_foliage_gl.instances);
+	glEnableVertexAttribArray(2);
+	glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, H3_FOLIAGE_INSTANCE_FLOATS * 4, (void *)0);
+	h3_foliage_glVertexAttribDivisor(2, 1);
+	glEnableVertexAttribArray(3);
+	glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, H3_FOLIAGE_INSTANCE_FLOATS * 4, (void *)16);
+	h3_foliage_glVertexAttribDivisor(3, 1);
+	glEnableVertexAttribArray(4);
+	glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, H3_FOLIAGE_INSTANCE_FLOATS * 4, (void *)32);
+	h3_foliage_glVertexAttribDivisor(4, 1);
+	glBindBuffer(GL_ARRAY_BUFFER, h3_foliage_gl.light);
+	glEnableVertexAttribArray(5);
+	glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, 12, (void *)0);
+	h3_foliage_glVertexAttribDivisor(5, 1);
+	glBindVertexArray(device.vertex_array);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	xgpu_gl_state_invalidate();
+	return TRUE;
+}
+
+static void h3_foliage_gl_release(void)
+{
+	h3_foliage_gl.slot = -1;
+	h3_foliage_gl.generation = 0;
+	h3_foliage_gl.light_serial = 0;
+	if (!device.gl_ready || !h3_foliage_gl.program)
+		return;
+	/* (the buffers emptied: their storage let go, the names kept) */
+	glBindBuffer(GL_ARRAY_BUFFER, h3_foliage_gl.vertices);
+	glBufferData(GL_ARRAY_BUFFER, 0, NULL, GL_STATIC_DRAW);
+	glBindBuffer(GL_ARRAY_BUFFER, h3_foliage_gl.instances);
+	glBufferData(GL_ARRAY_BUFFER, 0, NULL, GL_STATIC_DRAW);
+	glBindBuffer(GL_ARRAY_BUFFER, h3_foliage_gl.light);
+	glBufferData(GL_ARRAY_BUFFER, 0, NULL, GL_DYNAMIC_DRAW);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	h3_foliage_gl.vertex_count = h3_foliage_gl.instance_count = 0;
+	xgpu_gl_state_invalidate();
+}
+
+static void h3_foliage_gl_draw(struct halo_h3_foliage_frame const *frame)
+{
+	BOOL has_depth = FALSE;
+	int i, last_set = -1;
+	GLuint sampler;
+
+	if (!device.gl_ready || !frame || !frame->draw_count || !h3_foliage_gl_ready())
+		return;
+	/* (the slot's data: uploaded again when it is another's or new) */
+	if (h3_foliage_gl.slot != frame->slot || h3_foliage_gl.generation != frame->generation)
+	{
+		glBindBuffer(GL_ARRAY_BUFFER, h3_foliage_gl.vertices);
+		glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)frame->vertex_count * H3_FOLIAGE_VERTEX_FLOATS * 4, frame->vertices, GL_STATIC_DRAW);
+		glBindBuffer(GL_ARRAY_BUFFER, h3_foliage_gl.instances);
+		glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)frame->instance_count * H3_FOLIAGE_INSTANCE_FLOATS * 4, frame->instances, GL_STATIC_DRAW);
+		glBindBuffer(GL_ARRAY_BUFFER, h3_foliage_gl.light);
+		glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)frame->instance_count * 12, frame->light, GL_DYNAMIC_DRAW);
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+		h3_foliage_gl.slot = frame->slot;
+		h3_foliage_gl.generation = frame->generation;
+		h3_foliage_gl.light_serial = frame->light_serial;
+		h3_foliage_gl.vertex_count = frame->vertex_count;
+		h3_foliage_gl.instance_count = frame->instance_count;
+		platform_log("h3 foliage: slot %d uploaded: %ld vertices, %ld placements (%.1f MB)", frame->slot, frame->vertex_count,
+			frame->instance_count, ((double)frame->vertex_count * H3_FOLIAGE_VERTEX_FLOATS * 4 +
+			(double)frame->instance_count * (H3_FOLIAGE_INSTANCE_FLOATS * 4 + 12)) / 1048576.0);
+	}
+	else if (h3_foliage_gl.light_serial != frame->light_serial)
+	{
+		glBindBuffer(GL_ARRAY_BUFFER, h3_foliage_gl.light);
+		glBufferSubData(GL_ARRAY_BUFFER, 0, (GLsizeiptr)frame->instance_count * 12, frame->light);
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+		h3_foliage_gl.light_serial = frame->light_serial;
+	}
+	if (!bind_targets(&has_depth))
+		return;
+	apply_raster_state(has_depth);
+	/* (the GPU's time for the draws, read a frame later: HALO_H3_FOLIAGE_LOG) */
+	if (frame->debug < 0)
+	{
+		if (!h3_foliage_gl.query)
+			glGenQueries(1, &h3_foliage_gl.query);
+		if (h3_foliage_gl.query_pending)
+		{
+			GLuint ns = 0;
+
+			glGetQueryObjectuiv(h3_foliage_gl.query, GL_QUERY_RESULT, &ns);
+			h3_foliage_gl.gpu_ms_sum += (double)ns / 1e6;
+			if (++h3_foliage_gl.gpu_frames >= 120)
+			{
+				platform_log("h3 foliage: GPU %.3f ms a frame (mean of %ld); draws %.1f a frame, %.1f skipped (no texture), %.0f placements",
+					h3_foliage_gl.gpu_ms_sum / h3_foliage_gl.gpu_frames, h3_foliage_gl.gpu_frames, (double)h3_foliage_gl.drawn / h3_foliage_gl.gpu_frames,
+					(double)h3_foliage_gl.skipped / h3_foliage_gl.gpu_frames, (double)h3_foliage_gl.instances_drawn / h3_foliage_gl.gpu_frames);
+				h3_foliage_gl.gpu_ms_sum = 0.0;
+				h3_foliage_gl.gpu_frames = 0;
+				h3_foliage_gl.drawn = h3_foliage_gl.skipped = h3_foliage_gl.instances_drawn = 0;
+			}
+		}
+		glBeginQuery(GL_TIME_ELAPSED, h3_foliage_gl.query);
+	}
+	glUseProgram(h3_foliage_gl.program);
+	glBindVertexArray(h3_foliage_gl.vertex_array);
+	glDisable(GL_BLEND);
+	glDisable(GL_STENCIL_TEST);
+	glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+	glEnable(GL_DEPTH_TEST);
+	glDepthFunc(GL_LEQUAL);
+	glDepthMask(GL_TRUE);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glFrontFace(frame->front_clockwise ? GL_CW : GL_CCW);
+	glUniform4fv(h3_foliage_gl.to_clip, 4, frame->world_to_clip);   /* (its rows, one after another) */
+	{ float h3_v_[4] = { frame->camera[0], frame->camera[1], frame->camera[2], frame->fade_factor }; glUniform4fv(h3_foliage_gl.camera, 1, h3_v_); }
+	{ float h3_v_[4] = { frame->sun[0], frame->sun[1], frame->sun[2], (float)(frame->debug > 0 ? frame->debug : 0) }; glUniform4fv(h3_foliage_gl.sun, 1, h3_v_); }
+	glUniform1i(h3_foliage_gl.map, 0);
+	glActiveTexture(GL_TEXTURE0);
+	sampler = h3t4_sampler_get(0);
+	glBindSampler(0, sampler);
+	for (i = 0; i < frame->draw_count; i++)
+	{
+		struct halo_h3_foliage_draw const *d = &frame->draws[i];
+		struct halo_h3_foliage_set const *s;
+
+		if (d->set < 0 || d->set >= frame->set_count || d->variant < 0 || d->variant >= H3_FOLIAGE_MAXIMUM_VARIANTS || d->count <= 0)
+			continue;
+		s = &frame->sets[d->set];
+		if (s->texture_id < 0 || s->texture_id >= H3T4_GL_TEXTURES || !h3t4_gl.names[s->texture_id] ||
+			h3t4_gl.generation[s->texture_id] != frame->texture_generation || s->variant_count[d->variant] <= 0)
+		{
+			h3_foliage_gl.skipped++;
+			continue;
+		}
+		h3_foliage_gl.drawn++;
+		h3_foliage_gl.instances_drawn += d->count;
+		if (d->set != last_set)
+		{
+			glBindTexture(GL_TEXTURE_2D, h3t4_gl.names[s->texture_id]);
+			if (s->two_sided)
+				glDisable(GL_CULL_FACE);
+			else
+			{
+				glEnable(GL_CULL_FACE);
+				glCullFace(GL_BACK);
+			}
+			{ float h3_v_[4] = { s->fade_start, s->fade_end, 0.0f, 0.0f }; glUniform4fv(h3_foliage_gl.fade, 1, h3_v_); }
+			{ float h3_v_[4] = { (float)s->texture_linear, (float)s->shader, s->shaded_dark, s->shaded_bright }; glUniform4fv(h3_foliage_gl.params, 1, h3_v_); }
+			last_set = d->set;
+		}
+		h3_foliage_glDrawArraysInstancedBaseInstance(GL_TRIANGLES, (GLint)s->variant_first[d->variant], (GLsizei)s->variant_count[d->variant],
+			(GLsizei)d->count, (GLuint)d->first);
+	}
+	if (frame->debug < 0)
+	{
+		glEndQuery(GL_TIME_ELAPSED);
+		h3_foliage_gl.query_pending = TRUE;
+	}
+	glBindSampler(0, 0);
+	glDisable(GL_CULL_FACE);
+	glFrontFace(GL_CCW);
+	glBindVertexArray(device.vertex_array);
+	xgpu_gl_state_invalidate();
+}
+
+__attribute__((constructor)) static void halo3_foliage_install(void)
+{
+	halo_h3_foliage_draw = h3_foliage_gl_draw;
+	halo_h3_foliage_release = h3_foliage_gl_release;
+}
