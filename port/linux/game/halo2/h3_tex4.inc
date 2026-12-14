@@ -92,6 +92,7 @@ struct h3t4_record
 	its change colour map, and the material's own change colours (where it names them; white else) */
 	long object_tag_plus_one;
 	unsigned char albedo;
+	boolean hidden;                    /* (rfix9) a blended sandbox material drawn opaque by the sandbox: not drawn (h3_obj8.inc) */
 	float change_default[4][3];
 };
 

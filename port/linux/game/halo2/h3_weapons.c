@@ -928,16 +928,6 @@ H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model
 	for (i = 0; i < sp->material_count; i++)
 	{
 		shaders[i] = skip && skip[0] && strstr(skip, sp->materials[i].name) ? NONE : h3w_shader(build, sp, (short)i);
-		/* (rfix9: a multiplied (2) or alpha-blended (3) material - a vehicle's wheel blur, a weapon's decal - was drawn as an
-		opaque model shader: the Mongoose's, the Warthog's, the Chopper's wheels hidden under solid dark discs. Halo 3 blends
-		them by alpha its functions drive (a wheel blur shows only at speed); this engine's sandbox draws no blended material
-		yet, so their parts are not drawn - a STAND-IN. The shader is still made: the level's tags keep their indices (the
-		replays' object hashes). HALO_H3_SANDBOX_BLENDED=1: drawn as before) */
-		if (!sp->materials[i].illum_only && (sp->materials[i].blend_mode == 2 || sp->materials[i].blend_mode == 3) &&
-			!(getenv("HALO_H3_SANDBOX_BLENDED") && atoi(getenv("HALO_H3_SANDBOX_BLENDED"))))
-		{
-			shaders[i] = NONE;
-		}
 		/* (a counter's digits: the weapon's rounds'; none made: not drawn - a
 		still digit would lie) */
 		if (sp->materials[i].digit)

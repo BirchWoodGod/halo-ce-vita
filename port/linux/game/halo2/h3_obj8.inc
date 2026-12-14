@@ -100,6 +100,14 @@ int h3_obj8_dominant(float direction[3], float intensity[3]);
 void h3_obj8_point_lights_get(float out[2][12]);
 int h3_model_obj8_is_active(void);
 
+/* (rfix9) the materials' table made (h3o8_read makes it with the first record) */
+H3_ALIGN static boolean h3o8_materials_ready(void)
+{
+	if (!h3o8_materials)
+		h3o8_materials = calloc(H3T4_MAXIMUM_RECORDS, sizeof(*h3o8_materials));
+	return h3o8_materials != NULL && h3t4.record_count < H3T4_MAXIMUM_RECORDS;
+}
+
 /* a constant's first value, else the fallback */
 H3_ALIGN static float h3o8_constant(struct build *build, unsigned long postprocess, long template_tag, char const *name, float fallback)
 {
@@ -329,6 +337,22 @@ H3_ALIGN static long h3o8_object_record(struct build *build, long method)
 	if (getenv("HALO_H3_OBJ8_LOG"))
 		platform_log("h3 obj8: object material %s: template %s, albedo %d, blend %d", h3_cache_tag_name(cache, method),
 			tag_short_name(h3_cache_tag_name(cache, template_tag)), albedo, blend);
+	/* (rfix9: a multiplied (2) or alpha-blended (3) material - a vehicle's wheel blur, a weapon's decal - the sandbox writes
+	as an opaque model shader: the Mongoose's, the Warthog's, the Chopper's wheels hidden under solid dark discs. Halo 3
+	blends them by alpha its functions drive (a wheel blur shows only at speed); this engine draws no blended sandbox
+	material yet, so their draws are discarded here - the geometry and the level's tags kept as they were (the replays'
+	object hashes). A STAND-IN. HALO_H3_SANDBOX_BLENDED=1: drawn as before) */
+	if ((blend == 2 || blend == 3) && !(getenv("HALO_H3_SANDBOX_BLENDED") && atoi(getenv("HALO_H3_SANDBOX_BLENDED"))) &&
+		h3o8_materials_ready() && (r = h3t4_record_new(NULL, _h3t4_plain, name)))
+	{
+		r->object_tag_plus_one = method + 1;
+		r->hidden = TRUE;
+		h3o8_materials[h3t4.record_count].valid = TRUE;
+		pthread_mutex_lock(&h3t4.lock);
+		i = h3t4.record_count++;
+		pthread_mutex_unlock(&h3t4.lock);
+		return i;
+	}
 	if (blend != 0 || (albedo != 0 && albedo != 7 && albedo != 3 && albedo != 4))
 		return NONE;
 	base = h3t4_slot(build, postprocess, template_tag, "base_map", FALSE, transform, &sampler);
@@ -572,6 +596,7 @@ static char const h3o8_source[] =
 	"vec3 light(vec3 n) { vec3 d = drawn(n); return d * d; }\n"
 	"void main()\n"
 	"{\n"
+	"	if (h2u[1].x < -0.5) discard;\n"
 	"	vec2 ndc = (gl_FragCoord.xy - h2u[0].xy) / max(h2u[0].zw, vec2(1.0)) * 2.0 - 1.0;\n"
 	"	if (h2u[1].y > 0.5) ndc.y = -ndc.y;\n"
 	"	vec3 ray = normalize(h2u[2].xyz + ndc.x * h2u[3].xyz + ndc.y * h2u[4].xyz);\n"
@@ -749,6 +774,17 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 	if (blended || planar || !lighting_data || !h3_obj8_wanted(shader, environment) || !(r = h3o8_record_of(shader, environment)))
 		return;
 	m = &h3o8_materials[r - h3t4.records];
+	/* (rfix9: a hidden record - every pixel discarded) */
+	if (r->hidden)
+	{
+		memset(h3o8_uniforms, 0, sizeof(h3o8_uniforms));
+		h3o8_uniforms[0][0] = -1.0f;
+		halo_custom_fragment_extra(-1, 0, 0);
+		halo_custom_fragment_program(h3o8_source, &h3o8_uniforms[0][0], H3O8_UNIFORMS - 1);
+		h3t4.in_record_draw = TRUE;
+		h3o8_on_now = TRUE;
+		return;
+	}
 	if (gains[0] < 0.0f)
 	{
 		gains[0] = h3o8_setting("HALO_H3_OBJ8_SPECULAR", 1.0f);
