@@ -366,6 +366,13 @@ void h3_sounds_map_loaded(char const *map_name)
 	h3_sounds_unloaded();
 	if (!map_name || (setting && !atoi(setting)))
 		return;
+#if !defined(HALO_BINK_FFMPEG)
+	/* (h3-sound2, the h3-sound1 audit M3: a build without FFmpeg decodes no
+	XMA2 - a stand-in given Halo 3's samples would play silence -: the
+	stand-ins keep their own sounds, as HALO_H3_SOUND=0) */
+	platform_log("h3 sound: %s: this build has no FFmpeg (no XMA2 decoder): the stand-in sounds play as they are", map_name);
+	return;
+#endif
 	h3_sound.cache = h3_cache_open(h3_maps_directory_of(map_name), map_name, why, sizeof(why));
 	if (!h3_sound.cache)
 	{
