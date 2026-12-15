@@ -26,7 +26,7 @@ enum
 	H3_FOLIAGE_SLOTS = 32,             /* (a slot a structure BSP of the map) */
 	H3_FOLIAGE_MAXIMUM_SETS = 64,
 	H3_FOLIAGE_MAXIMUM_VARIANTS = 16,
-	H3_FOLIAGE_VERTEX_FLOATS = 5,      /* position xyz, texture coordinate uv */
+	H3_FOLIAGE_VERTEX_FLOATS = 8,      /* position xyz, texture coordinate uv; (render11, RF-6a) the mesh normal xyz (unit, 0 unknown) */
 	H3_FOLIAGE_INSTANCE_FLOATS = 12,   /* position xyz, size; orientation quaternion xyzw (unit); 1 1 1, weight (rfix10) */
 };
 
@@ -71,6 +71,7 @@ struct halo_h3_foliage_frame
 	float camera[3];
 	float fade_factor;                 /* (1.274: render-foliage RF-3) */
 	float sun[3];                      /* (toward the sun) */
+	float sun_colour[3];               /* (render11, RF-6a: the sun sets' sun colour - INFERRED source, Q-R11-1) */
 	float bake_exposure;               /* (rfix10: the level's lightmap's - the frame holds the root of light x it) */
 	float display_scale;               /* (rfix10: 1 with the frame pass, 0.5 without - split screen) */
 	int debug;
@@ -109,6 +110,7 @@ struct h3_foliage_view
 	float camera[3];
 	float planes[6][4];                /* (inside: a x + b y + c z + d >= 0) */
 	float sun[3];
+	float sun_colour[3];
 	float bake_exposure, display_scale;
 	int debug;
 };

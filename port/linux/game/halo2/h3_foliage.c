@@ -132,6 +132,20 @@ void h3_foliage_render(int primary)
 		}
 		else
 			view.sun[2] = 1.0f;
+		/* (render11, RF-6a: the sun sets' sun colour - the level atmosphere's sun colour, its peak 1. INFERRED: RF-6a gives
+		The Ark's constant (0.844 0.722 0.571, toward -0.455 0.542 0.707) but not where the program's constant comes from -
+		questions.md Q-R11-1. render11 audit M4: off by default until Q-R11-1 is answered (the atmosphere's sun is 83 degrees
+		from RF-6a's on The Ark); HALO_H3_FOLIAGE_SUN_LIGHT=1: on) */
+		{
+			float most = 0.0f;
+
+			for (k = 0; k < 3; k++)
+				if (f && f->valid && f->level.sun_intensity[k] > most)
+					most = f->level.sun_intensity[k];
+			for (k = 0; k < 3; k++)
+				view.sun_colour[k] = most > 0.0f && getenv("HALO_H3_FOLIAGE_SUN_LIGHT") && atoi(getenv("HALO_H3_FOLIAGE_SUN_LIGHT")) ?
+					f->level.sun_intensity[k] / most : 0.0f;
+		}
 		view.bake_exposure = f && f->valid && f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f;
 		/* (rfix10, M2: split screen - no frame pass, so no doubling texture pass either: a level texel shows at half the
 		root the pass would take back to light; the decorators the same) */

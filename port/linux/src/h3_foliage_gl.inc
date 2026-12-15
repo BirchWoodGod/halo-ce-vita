@@ -30,7 +30,7 @@ static struct
 	int slot;
 	unsigned long generation, light_serial;
 	long vertex_count, instance_count;
-	GLint to_clip, camera, fade, params, sun, map, bake;
+	GLint to_clip, camera, fade, params, sun, sun_colour, map, bake;
 	GLuint query;
 	BOOL query_pending;
 	double gpu_ms_sum;
@@ -46,11 +46,13 @@ static const char h3_foliage_vertex_source[] =
 	"layout(location = 3) in vec4 turn;\n"        /* its quaternion, of unit length */
 	"layout(location = 4) in vec4 colour;\n"      /* white; w its weight (not used yet: wind, sun) */
 	"layout(location = 5) in vec3 light;\n"       /* its baked light, linear */
+	"layout(location = 6) in vec3 normal;\n"      /* (render11, RF-6a) the mesh normal, 0 unknown */
 	"uniform vec4 to_clip[4];\n"
 	"uniform vec4 camera;\n"                     /* xyz, the fade's distance factor */
 	"uniform vec4 fade;\n"                       /* start, end */
 	"uniform vec4 params;\n"                     /* x the map linear; y shader; z shaded dark; w shaded bright */
 	"uniform vec4 sun;\n"                        /* xyz toward the sun; w debug */
+	"uniform vec4 sun_colour;\n"                 /* (render11) the sun sets' sun colour */
 	"out vec2 v_coordinate;\n"
 	"out vec3 v_light;\n"
 	"out float v_fade;\n"
@@ -69,6 +71,10 @@ static const char h3_foliage_vertex_source[] =
 	"		float c = dot(sun.xyz, offset) / max(length(offset), 1e-6);\n"
 	"		l *= params.z + params.w * clamp(c, 0.0, 1.0);\n"
 	"	}\n"
+	/* (render11, render-foliage RF-6a: the "sun" sets (still + sun, shader 3): light += sun colour x weight x saturate(n . sun),
+	n the mesh normal turned by the placement, no wrap) */
+	"	if (abs(params.y - 3.0) < 0.5 && dot(normal, normal) > 0.5)\n"
+	"		l += sun_colour.rgb * colour.w * clamp(dot(normalize(turned(turn, normal)), sun.xyz), 0.0, 1.0);\n"
 	"	v_coordinate = coordinate;\n"
 	"	v_light = l;\n"
 	"	v_fade = f;\n"
@@ -158,6 +164,7 @@ static BOOL h3_foliage_gl_ready(void)
 	h3_foliage_gl.fade = glGetUniformLocation(h3_foliage_gl.program, "fade");
 	h3_foliage_gl.params = glGetUniformLocation(h3_foliage_gl.program, "params");
 	h3_foliage_gl.sun = glGetUniformLocation(h3_foliage_gl.program, "sun");
+	h3_foliage_gl.sun_colour = glGetUniformLocation(h3_foliage_gl.program, "sun_colour");
 	h3_foliage_gl.map = glGetUniformLocation(h3_foliage_gl.program, "map");
 	h3_foliage_gl.bake = glGetUniformLocation(h3_foliage_gl.program, "bake");
 	glGenVertexArrays(1, &h3_foliage_gl.vertex_array);
@@ -170,6 +177,8 @@ static BOOL h3_foliage_gl_ready(void)
 	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, H3_FOLIAGE_VERTEX_FLOATS * 4, (void *)0);
 	glEnableVertexAttribArray(1);
 	glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, H3_FOLIAGE_VERTEX_FLOATS * 4, (void *)12);
+	glEnableVertexAttribArray(6);
+	glVertexAttribPointer(6, 3, GL_FLOAT, GL_FALSE, H3_FOLIAGE_VERTEX_FLOATS * 4, (void *)20);
 	glBindBuffer(GL_ARRAY_BUFFER, h3_foliage_gl.instances);
 	glEnableVertexAttribArray(2);
 	glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, H3_FOLIAGE_INSTANCE_FLOATS * 4, (void *)0);
@@ -282,6 +291,7 @@ static void h3_foliage_gl_draw(struct halo_h3_foliage_frame const *frame)
 	glUniform4fv(h3_foliage_gl.to_clip, 4, frame->world_to_clip);   /* (its rows, one after another) */
 	{ float h3_v_[4] = { frame->camera[0], frame->camera[1], frame->camera[2], frame->fade_factor }; glUniform4fv(h3_foliage_gl.camera, 1, h3_v_); }
 	{ float h3_v_[4] = { frame->sun[0], frame->sun[1], frame->sun[2], (float)(frame->debug > 0 ? frame->debug : 0) }; glUniform4fv(h3_foliage_gl.sun, 1, h3_v_); }
+	{ float h3_c_[4] = { frame->sun_colour[0], frame->sun_colour[1], frame->sun_colour[2], 0.0f }; glUniform4fv(h3_foliage_gl.sun_colour, 1, h3_c_); }
 	{ float h3_v_[4] = { frame->bake_exposure > 0.0f ? frame->bake_exposure : 1.0f, frame->display_scale > 0.0f ? frame->display_scale : 1.0f, 0.0f, 0.0f }; glUniform4fv(h3_foliage_gl.bake, 1, h3_v_); }
 	glUniform1i(h3_foliage_gl.map, 0);
 	glActiveTexture(GL_TEXTURE0);

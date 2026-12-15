@@ -298,9 +298,10 @@ static struct
 {
 	pthread_mutex_t lock;
 	boolean lock_made;
-	struct h3o8_prop_colours { unsigned long definition; int count; float colour[4][3]; } *entries;
+	struct h3o8_prop_colours { unsigned long definition; int count; float colour[4][3]; boolean logged; char name[64]; } *entries;
 	long count, capacity;
-} h3o8_props;
+	long added, none;           /* (render11 audit M5: the level's objects added, those naming no colours) */
+} h3o8_props = { PTHREAD_MUTEX_INITIALIZER, TRUE };
 
 H3_ALIGN static void h3o8_props_lock(void)
 {
@@ -325,6 +326,7 @@ H3_ALIGN static void h3o8_props_forget(long first_index)
 			h3o8_props.entries[kept++] = h3o8_props.entries[i];
 	}
 	h3o8_props.count = kept;
+	h3o8_props.added = h3o8_props.none = 0;
 	pthread_mutex_unlock(&h3o8_props.lock);
 }
 
@@ -335,6 +337,8 @@ H3_ALIGN static void h3o8_props_add(struct build *build, unsigned long definitio
 	memset(&e, 0, sizeof(e));
 	e.definition = definition;
 	e.count = h3o8_object_colours(build->cache, object_tag, e.colour);
+	snprintf(e.name, sizeof(e.name), "%s", object_tag != NONE && h3_cache_tag_name(build->cache, object_tag) ?
+		tag_short_name(h3_cache_tag_name(build->cache, object_tag)) : "none");
 	h3o8_props_lock();
 	if (h3o8_props.count >= h3o8_props.capacity)
 	{
@@ -345,12 +349,16 @@ H3_ALIGN static void h3o8_props_add(struct build *build, unsigned long definitio
 			h3o8_props.entries = grown, h3o8_props.capacity = capacity;
 	}
 	if (h3o8_props.count < h3o8_props.capacity)
+	{
 		h3o8_props.entries[h3o8_props.count++] = e;
+		h3o8_props.added++;
+		h3o8_props.none += e.count == 0;
+	}
 	pthread_mutex_unlock(&h3o8_props.lock);
 }
 
 /* the drawn object's own colours (its definition's tag datum), their count; -1 not a level object's */
-H3_ALIGN static int h3o8_props_find(unsigned long definition, float out[4][3])
+H3_ALIGN static int h3o8_props_find(unsigned long definition, float out[4][3], char const *material)
 {
 	long i;
 	int count = -1;
@@ -364,6 +372,13 @@ H3_ALIGN static int h3o8_props_find(unsigned long definition, float out[4][3])
 		{
 			memcpy(out, h3o8_props.entries[i].colour, sizeof(float[4][3]));
 			count = h3o8_props.entries[i].count;
+			/* (render11 audit M5: each level object's first change-colour draw logged - RT-3b at work) */
+			if (!h3o8_props.entries[i].logged)
+			{
+				h3o8_props.entries[i].logged = TRUE;
+				platform_log("h3 obj8: RT-3b: %s (definition %08lx) drawn with %s: %d colours of its own, %d black", h3o8_props.entries[i].name,
+					definition, material, count, 4 - count);
+			}
 			break;
 		}
 	}
@@ -856,16 +871,19 @@ static char const h3o8_source[] =
 	"		float lobe = nl > 0.0 ? min(d * g / (4.0 * max(nv, 0.05)), 50.0) : 0.0;\n"
 	"		specular = fresnel * h2u[12].z * dominant * lobe;\n"
 	"	}\n"
-	/* (render11, the rfix10 audit's H1: two-lobe phong's lobe has no normalisation, so the probe's dominant intensity -
-	measured for cook-torrance alone (RL-7a item 2) - lit Construct's wall panels a stop over the real game: model 2 takes
-	rfix9's fitted share until questions.md Q-R10-2 gives its term. HALO_H3_OBJ8_PHONG_DOMINANT=1: the dominant
-	intensity, as rfix10 (h2u[38].y's fraction 0.25)) */
+	/* (render11, render-lighting.md RL-14 (MEASURED shares, Q-R10-2's answer): two-lobe phong's dominant-light lobes are
+	driven by the surface's own light - the same light the reflection and the diffuse take (here diffuse_light, the
+	probe's light at the pixel: this path's stand-in for the game's per-vertex light) - not by a full-strength dominant
+	light: at con-s90 they are about a tenth of the panel's light. The lobe shape (two powers, normal -> glancing tint)
+	is INFERRED from the parameter names, the second lobe's 0.5 share not separated. HALO_H3_OBJ8_PHONG_DOMINANT=1: the
+	probe's dominant intensity, as rfix10 (h2u[38].y's fraction 0.25); =2: rfix9's fitted share (0.5)) */
 	"	else if (model == 2)\n"
 	"	{\n"
 	"		vec3 tint = mix(h2u[17].rgb, h2u[18].rgb, edge);\n"
 	"		float power = max(mix(h2u[13].w, h2u[14].w, edge), 1.0);\n"
 	"		float lobe = nl > 0.0 ? pow(nh, power) * nl : 0.0;\n"
-	"		vec3 phong_light = fract(h2u[38].y) > 0.1 ? dominant : fitted;\n"
+	"		float pf = fract(h2u[38].y);\n"
+	"		vec3 phong_light = pf > 0.4 ? fitted : pf > 0.1 ? dominant : diffuse_light;\n"
 	"		specular = mix(tint, tint * albedo, h2u[13].y) * h2u[12].z * phong_light * lobe;\n"
 	"	}\n"
 "	specular *= h2u[12].x * mask * h2u[30].x;\n"
@@ -1007,7 +1025,9 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 			dominant_on = 2.0f;
 		/* (render11: two-lobe phong lit by the dominant intensity too - rfix10 - as a fraction: every reader of h2u[38].y
 		tests > 0.5 or > 1.5) */
-		if (dominant_on > 0.5f && h3o8_setting("HALO_H3_OBJ8_PHONG_DOMINANT", 0.0f) > 0.5f)
+		if (dominant_on > 0.5f && h3o8_setting("HALO_H3_OBJ8_PHONG_DOMINANT", 0.0f) > 1.5f)
+			dominant_on += 0.5f;
+		else if (dominant_on > 0.5f && h3o8_setting("HALO_H3_OBJ8_PHONG_DOMINANT", 0.0f) > 0.5f)
 			dominant_on += 0.25f;
 		fog_on = h3o8_setting("HALO_H3_OBJ8_FOG", 1.0f);
 		env_reflect = h3o8_setting("HALO_H3_OBJ8_ENV_REFLECT", H3O8_ENV_REFLECT_DEFAULT);
@@ -1113,7 +1133,7 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 		u[30][2] = (float)mode;
 		/* (render11, M3: a level object with no engine change colours - a prop - takes its own, black past its count) */
 		if (!mode && h3_obj8_on("HALO_H3_OBJ8_PROP_COLOURS") && h3_obj8_on("HALO_H3_OBJ8_PER_OBJECT") && h3_obj8_model_definition() != NONE)
-			own_count = h3o8_props_find((unsigned long)h3_obj8_model_definition(), own);
+			own_count = h3o8_props_find((unsigned long)h3_obj8_model_definition(), own, r->name);
 		for (i = 0; i < 4; i++)
 			for (k = 0; k < 3; k++)
 				u[31 + i][k] = mode && first + i < 4 ? c[first + i][k] : own_count < 0 || r->change_from_material[i] ? r->change_default[i][k] :
