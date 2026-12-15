@@ -435,6 +435,10 @@ static struct
 	long test_next;
 } s1;
 
+/* (the update's parts' worst times: update_locked's S1_PART) */
+enum { S1_PARTS = 5 };
+static unsigned long s1_part_max[S1_PARTS];
+
 /* the scripts' sound kept with the walker's checkpoint (the audit's M1) */
 enum
 {
@@ -3150,7 +3154,14 @@ void h3_sound1_level_unloaded(void)
 	s1.decoded_peak = 0;
 	s1.trimmed = 0;
 	memset(s1.frame_over, 0, sizeof(s1.frame_over));
+	memset(s1_part_max, 0, sizeof(s1_part_max));
 }
+
+/* (the update's parts timed: the worst of each, logged with the frame
+figures - where a hitch comes from: 0 bed and scenery, 1 loops, 2 voices
+opened, 3 voices fed, 4 the rest) */
+#define S1_PART(n, statement) do { unsigned long long part_t0 = vita_host_time_us(); statement; \
+	{ unsigned long part_us = (unsigned long)(vita_host_time_us() - part_t0); if (part_us > s1_part_max[n]) s1_part_max[n] = part_us; } } while (0)
 
 static void h3_sound1_update_locked(real dt)
 {
@@ -3192,11 +3203,11 @@ static void h3_sound1_update_locked(real dt)
 		}
 	}
 	if (!s1_test_switch("HALO_H3_SOUND1_NO_BED"))
-		background_update();
+		S1_PART(0, background_update());
 	if ((s1.scenery_timer -= dt) <= 0.0f && !s1_test_switch("HALO_H3_SOUND1_NO_BED"))
 	{
 		s1.scenery_timer = 0.25f;
-		scenery_update();
+		S1_PART(0, scenery_update());
 	}
 	if ((s1.weapons_timer -= dt) <= 0.0f)
 	{
@@ -3206,7 +3217,7 @@ static void h3_sound1_update_locked(real dt)
 	for (i = 0; i < S1_LOOPS; i++)
 	{
 		if (s1.loops[i].used)
-			loop_update(i, dt);
+			S1_PART(1, loop_update(i, dt));
 	}
 	lines_update();
 	for (i = 0; i < S1_WEAPONS && i < s1.weapon_count; i++)
@@ -3244,8 +3255,16 @@ static void h3_sound1_update_locked(real dt)
 			if (!permutation_ready(v->permutation))
 				continue;
 			v->waiting = FALSE;
-			if (!voice_open(v))
 			{
+				boolean opened;
+
+				S1_PART(2, opened = voice_open(v));
+				if (!opened)
+					v->waiting = TRUE;
+			}
+			if (v->waiting)
+			{
+				v->waiting = FALSE;
 				voice_free(i);
 				continue;
 			}
@@ -3284,7 +3303,7 @@ static void h3_sound1_update_locked(real dt)
 				continue;
 			}
 		}
-		voice_feed(i);
+		S1_PART(3, voice_feed(i));
 		if (voice_finished(v))
 		{
 			voice_free(i);
@@ -3307,11 +3326,13 @@ static void h3_sound1_update_locked(real dt)
 				loops += s1.loops[i].used;
 			platform_log("h3 sound1: %s: %lu frames, sound %.3f ms a frame on average (%.3f at most, %.3f in the first 300), lock wait "
 				"%.3f ms at most (%lu over 1 ms), frames over 1/2/4/8/16 ms %lu/%lu/%lu/%lu/%lu, %ld voices, %ld loops, %lu KB decoded held, "
-				"%lu sounds started, %lu permutations made, %lu engine sounds kept silent", s1.map, s1.frame_count,
+				"%lu sounds started, %lu permutations made, %lu engine sounds kept silent; worst parts ms: bed %.2f loops %.2f opens %.2f "
+				"feeds %.2f one hook %.2f", s1.map, s1.frame_count,
 				(double)s1.frame_us_total / s1.frame_count / 1000.0, (double)s1.frame_us_max / 1000.0,
 				(double)s1.first_frames_us_max / 1000.0, (double)s1.wait_us_max / 1000.0, s1.waits_over_1ms, s1.frame_over[0],
 				s1.frame_over[1], s1.frame_over[2], s1.frame_over[3], s1.frame_over[4], voices, loops,
-				s1.decoded_bytes / 1024, s1.started, s1.made, s1.ce_silenced);
+				s1.decoded_bytes / 1024, s1.started, s1.made, s1.ce_silenced, s1_part_max[0] / 1000.0, s1_part_max[1] / 1000.0,
+				s1_part_max[2] / 1000.0, s1_part_max[3] / 1000.0, s1_part_max[4] / 1000.0);
 		}
 	}
 }
@@ -3869,6 +3890,8 @@ static void entry_unlock(unsigned long long t0, boolean frame)
 	if (!frame)
 	{
 		s1.hook_us += us;
+		if (us > s1_part_max[4])
+			s1_part_max[4] = us;
 		return;
 	}
 	/* (a frame: the update and the hooks since the last one) */
@@ -3886,8 +3909,10 @@ static void entry_unlock(unsigned long long t0, boolean frame)
 	s1.frame_over[3] += us > 8000;
 	s1.frame_over[4] += us > 16000;
 	if (us > 4000 && s1_log(1))
-		platform_log("h3 sound1: hitch: the frame's sound took %.2f ms (lock wait at most %.2f so far) tick %ld", (double)us / 1000.0,
-			(double)s1.wait_us_max / 1000.0, s1.ticks);
+		platform_log("h3 sound1: hitch: the frame's sound took %.2f ms (lock wait at most %.2f so far; parts' worst so far: bed %.2f, "
+			"loops %.2f, opens %.2f, feeds %.2f, one hook %.2f) tick %ld", (double)us / 1000.0, (double)s1.wait_us_max / 1000.0,
+			s1_part_max[0] / 1000.0, s1_part_max[1] / 1000.0, s1_part_max[2] / 1000.0, s1_part_max[3] / 1000.0, s1_part_max[4] / 1000.0,
+			s1.ticks);
 }
 
 void h3_sound1_update(real dt)
