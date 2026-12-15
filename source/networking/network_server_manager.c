@@ -663,7 +663,11 @@ struct message_server_game_over
 
 struct message_server_begin_game
 {
-	long unused;
+	/* port: the host's game time, its low 16 bits (in place of an unused
+	long). The message carries the first two bytes as a short, which on a
+	big-endian machine are a long's high half, so it is a short here */
+	short unused;
+	short pad;
 };
 
 struct message_server_remove_player_ingame
@@ -3824,7 +3828,7 @@ static void network_game_server_start_late_joiner(
 
 	/* (the message carries 16 bits: the client has the rest from its first
 	game update; never 0, which is a game starting) */
-	begin_game.unused = MAX(game_time_get() & 0xFFFF, 1);
+	begin_game.unused = (short)MAX(game_time_get() & 0xFFFF, 1);
 	if (!network_game_server_send_game_settings_to_client_machine(server, machine, &server->game, sizeof(server->game)) ||
 		!(message = create_network_game_message(_message_server_begin_game, &begin_game, sizeof(begin_game))) ||
 		!network_game_server_send_message_to_client_machine(server, machine, message))
@@ -3842,7 +3846,7 @@ static void network_game_server_start_late_joiner(
 			sizeof(late_joiner_players[machine->machine_index]));
 	}
 	network_event("machine #%d joins the game in progress at game tick #%ld", machine->machine_index,
-		begin_game.unused);
+		(long)(unsigned short)begin_game.unused);
 }
 
 /* whether the machine is joining the game in progress and not started yet

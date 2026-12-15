@@ -343,7 +343,11 @@ struct message_server_postgame_keep_alive
 
 struct message_server_begin_game
 {
-	long unused;
+	/* port: the host's game time, its low 16 bits (in place of an unused
+	long). The message carries the first two bytes as a short, which on a
+	big-endian machine are a long's high half, so it is a short here */
+	short unused;
+	short pad;
 };
 
 struct message_server_graceful_game_exit_pregame
@@ -1725,7 +1729,7 @@ static boolean network_game_client_handle_message_server_begin_game(
 			short packet_type = _message_server_begin_game;
 			short packet_version = NETWORK_GAME_MESSAGE_VERSION;
 
-			/* (it decodes 16 bits of its long: the rest zero) */
+			/* (it decodes a short: the pad stays zero) */
 			csmemset(&begin_game, 0, sizeof(begin_game));
 			message_size -= sizeof(word);
 			if (decode_network_game_message(
@@ -1739,7 +1743,7 @@ static boolean network_game_client_handle_message_server_begin_game(
 				/* (a game in progress: the host's time, network_client_manager.c;
 				the message carries 16 bits of it: the rest from the first
 				game update, network_game_client_handle_game_update) */
-				network_game_client_late_join_time = (long)((unsigned long)begin_game.unused & 0xFFFF);
+				network_game_client_late_join_time = (long)(unsigned short)begin_game.unused;
 #ifdef HALO_GAME_BROWSER
 				/* port: a map fetch's machine never loads the game: it stays
 				in the lobby until it leaves (port/linux/game/map_share_client.c) */
