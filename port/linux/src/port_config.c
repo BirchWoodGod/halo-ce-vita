@@ -327,7 +327,9 @@ talk key. "off" also hears nobody. The consoles and the server keep it off */
 
 /* the 64-bit computers' sharper textures since v0.9.3: anisotropic
 filtering at 16X and every model at full detail at any distance, which the
-Xbox had neither of. The 32-bit builds, for older computers, Android, the
+Xbox had neither of. On an M-series Mac at 1920x1080 neither cost anything
+the frame times could show, on bgfx (Metal) or OpenGL, at b30's start or
+a10's first fight. The 32-bit builds, for older computers, Android, the
 consoles and the server keep the Xbox's (the Xbox preset sets them back,
 Performance as well) */
 #if defined(HALO_64BIT) && !defined(HALO_ANDROID) && !defined(HALO_SERVER) && !defined(CONSOLE_DEFAULTS)
