@@ -119,7 +119,7 @@ boolean h3_level_direct_odst(void);
 boolean h3_level_odst(void);
 
 /* a made level's Halo 3 water (shader_water, the map's own values): its
-options (water_shading.fx's categories), parameters and animation periods,
+options (the water template's categories, spec h3/render-frame.md PV-12), parameters and animation periods,
 and the maps this engine's water shader has no slot for. The shader's own
 slots hold the wave slope sheet (ripple map: the slope array's slices, 4
 across), the water colour texture (base map) and the environment cube

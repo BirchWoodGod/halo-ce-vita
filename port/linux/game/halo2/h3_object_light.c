@@ -3,9 +3,9 @@ H3_OBJECT_LIGHT.C
 
 A Halo 3 level's objects lit by Halo 3's own light probes.
 
-Halo 3 lights an object with spherical harmonics (the kit's entry_points.fx
-static_sh: the diffuse light ravi_order_3 of the object's coefficients at
-each normal - spherical_harmonics.fx, read for its rule). Where the
+Halo 3 lights an object with spherical harmonics (spec h3/render-lighting.md
+RL-7: the diffuse light of the object's nine coefficients at
+each normal). Where the
 coefficients come from:
 
 - a placed scenery: its own probe, baked with the lightmap - the scenario
@@ -14,10 +14,10 @@ coefficients come from:
   object here is found by that position);
 - anything else: the level's lightprobe texture at the lightmapped surface
   under it (the coefficients the level's own surfaces are lit by, order 2
-  with the dominant light - ravi_order_2_with_dominant_light), and, with no
+  with the dominant light, RL-3), and, with no
   such surface under it, the scenario lightmap's air probes nearest it
   (the two nearest, by distance). Which of these Halo 3 picks for a moving
-  object is its engine's, not in the kit's text: assumed.
+  object is its engine's, not in the spec: assumed (INFERRED).
 
 This engine lights an object by an ambient color and two distant lights
 that multiply its maps as they are on the screen, so the probe's light E(n)
@@ -107,7 +107,7 @@ void h3_object_light_end(float exposure, short lightprobe_atlas)
 }
 
 /* Halo 3's diffuse light at a normal from nine coefficients a channel
-(ravi_order_3 over pack_constants_texture_array's packing) */
+(spec RL-7; the coefficients' order and signs: INFERRED, PV-11 has not separated them) */
 static void order_3_light(float const terms[9][3], float const n[3], float light[3])
 {
 	static const float c1 = 0.429043f, c2 = 0.511664f, c4 = 0.886227f;
@@ -124,7 +124,7 @@ static void order_3_light(float const terms[9][3], float const n[3], float light
 }
 
 /* the level's surfaces' light at a normal: order 2 less the dominant light,
-and the dominant light's lobe (ravi_order_2_with_dominant_light) */
+and the dominant light's lobe (spec RL-3) */
 static void order_2_dominant_light(float const sh[4][3], float const direction[3], float const intensity[3], float const n[3],
 	float light[3])
 {
@@ -146,7 +146,7 @@ static void order_2_dominant_light(float const sh[4][3], float const direction[3
 }
 
 /* a probe's dominant light's direction: the linear coefficients' luminance
-(lightmap_sampling.fx) */
+(spec RL-3 step 1) */
 static boolean dominant_direction(float const terms[][3], float d[3])
 {
 	float length;
