@@ -12,6 +12,11 @@ source/networking/opence_wire.h; tools/test_opence_wire.py tests it), so:
   flag, which a host of 45 reads as a join with no features;
 - a host of 45 is played by 44's layout, built in, with no table.
 
+OpenCE's 46 hosts advertise 44 with the flags 0x08 and 0x10 (a roster
+preview, and bit 13 of the join word for lobby status). No host of ours sets
+0x10, and our clients offer 45 to any host with 0x08, 46's too, which takes
+it; a join word of 46 with its bits is none our hosts take.
+
 Needs a C compiler; no game assets.
 """
 
@@ -28,6 +33,7 @@ PROGRAM = r"""
 #include "port/linux/include/halo_port_limits.h"
 #include "port/linux/game/network_rules.h"
 #include "port/linux/include/delta.h"
+#include "source/networking/opence_wire.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -75,6 +81,21 @@ int main(void)
 		CHECK(!(word & HALO_PORT_JOIN_MASK), "the join word offers a feature");
 		CHECK(HALO_PORT_JOIN_VERSION(word) == version, "a host of 45 reads another number");
 	}
+	/* (OpenCE's 46: the flag and bit are theirs alone, and never offered) */
+	CHECK(HALO_PORT_ADVERTISED_PREVIEW_FLAG == 0x10 && HALO_PORT_JOIN_LOBBY == 0x2000, "46's flag or bit moved");
+	CHECK(!(HALO_PORT_ADVERTISED_PREVIEW_FLAG & (HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG |
+		HALO_PORT_ADVERTISED_IN_PROGRESS_FLAG | HALO_PORT_ADVERTISED_DEDICATED_FLAG |
+		HALO_PORT_ADVERTISED_CAPABILITIES_FLAG | DELTA_ADVERTISED_FLAG)), "the preview flag is one of ours");
+	CHECK(!(HALO_PORT_JOIN_FEATURES & HALO_PORT_JOIN_LOBBY), "this build offers lobby status");
+	CHECK(opence_wire_join_word(44, 1, 0x01 | 0x08 | 0x10, 46) == (45 | HALO_PORT_JOIN_ENEMY_ENTRY),
+		"a 46 host advertising 44 is not offered 45");
+	CHECK(opence_wire_join_word(46, 1, 0x01 | 0x08 | 0x10, 46) == (45 | HALO_PORT_JOIN_ENEMY_ENTRY),
+		"a 46 host advertising 46 is not offered 45");
+	CHECK(opence_wire_join_word(46, 1, 0x01 | 0x10, 46) == 46, "a host without 0x08 gets features");
+	CHECK(!opence_wire_join_word_taken(46 | HALO_PORT_JOIN_LOBBY | HALO_PORT_JOIN_UTF8 | HALO_PORT_JOIN_ENEMY_ENTRY,
+		44, 1), "a host of ours takes 46 with lobby status");
+	CHECK(opence_wire_join_word_taken(45 | HALO_PORT_JOIN_UTF8 | HALO_PORT_JOIN_ENEMY_ENTRY, 44, 1),
+		"a host of ours turns away a 46 client's word to it");
 	CHECK(same_layout(45, 44), "45 is not 44's layout");
 	CHECK(same_layout(46, 44), "46 (presumed) is not 44's layout");
 	printf("%d failures\n", failures);
@@ -91,7 +112,8 @@ def test_join_word_and_layout_of_45(tmp_path):
     source.write_text(PROGRAM)
     binary = tmp_path / "opence_45"
     subprocess.run([cc, "-std=c11", "-Wall", "-I", str(ROOT), "-I", str(ROOT / "port/linux/game"), str(source),
-                    str(ROOT / "port/linux/game/network_rules.c"), "-o", str(binary)], check=True)
+                    str(ROOT / "port/linux/game/network_rules.c"), str(ROOT / "source/networking/opence_wire.c"),
+                    "-o", str(binary)], check=True)
     result = subprocess.run([str(binary)], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout
 
@@ -116,7 +138,7 @@ def test_only_the_wire_offers_the_features():
     set from the three known ones (and Delta's, the dedicated flag's value),
     plus the wire's own (always, opence_wire_host_reads_features)"""
     names = re.compile(r"\bHALO_PORT_(ADVERTISED_CAPABILITIES_FLAG|JOIN_UTF8|JOIN_ENEMY_ENTRY|JOIN_FEATURES|"
-                       r"JOIN_MASK|JOIN_VERSION|CHAT_CAPABILITIES|VEHICLE_CAPABILITIES)\b")
+                       r"JOIN_MASK|JOIN_VERSION|CHAT_CAPABILITIES|VEHICLE_CAPABILITIES|ADVERTISED_PREVIEW_FLAG|JOIN_LOBBY)\b")
     limits = ROOT / "port/linux/include/halo_port_limits.h"
     users = sorted(str(path.relative_to(ROOT)) for path in code_files()
                    if path != limits and str(path.relative_to(ROOT)) not in COMPAT_WIRE

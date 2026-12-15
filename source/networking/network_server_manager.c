@@ -513,6 +513,10 @@ void p2p_set_game_listing(const char *name, const char *map, const char *gametyp
 /* port: and the listed game's kind (version 37: an OpenCE game type and
 Hardcore, the game modes layer's) */
 void p2p_set_game_kind(int kind);
+/* port: and its bots among its players (-1: not known) and its map's format
+(p2p.h's P2P_MAP_*: 0 not said, 1 Xbox, 2 Custom Edition, 3 MCC), which
+OpenCE's browsers of network version 46 show */
+void p2p_set_game_population(int bot_count, int map_format);
 /* (the modes the hosted game needs: below, with the gametype's further
 options) */
 static unsigned network_game_server_modes_needed(struct network_game_server *server);
@@ -1933,6 +1937,7 @@ newer one the legacy table proves is taken: port/linux/src/delta.c) */
 
 	p2p_set_game_player_counts(0, 0);
 #ifdef HALO_GAME_BROWSER
+	p2p_set_game_population(-1, 0);
 	delta_peer_game_stop(TRUE);
 #endif
 	network_event("network server disposed");
@@ -2013,6 +2018,55 @@ static void listing_gametype(struct network_game const *game, char *gametype, in
 	}
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port: the hosted game's players who are bots, the multiplayer bots' and a
+dedicated server's (the machines Delta's roster marks with its bot flag,
+0x08), for its listing */
+static int network_game_server_listing_bots(
+	struct network_game_server *server)
+{
+	int bots = 0;
+	long index;
+
+	for (index = 0; index < MAXIMUM_NETWORK_PLAYER_COUNT; index++)
+	{
+		struct network_player const *player = &server->game.players[index];
+
+		if (!network_player_is_valid(player) || !VALID_INDEX(player->machine_index, MAXIMUM_NETWORK_MACHINE_COUNT))
+			continue;
+#if HALO_MPBOTS
+		{
+			int mpbots_machine_is_bot(long machine_index);
+
+			if (mpbots_machine_is_bot(player->machine_index))
+			{
+				bots++;
+				continue;
+			}
+		}
+#endif
+		SERVER_BOTS(if (server_bots_machine_is_bot(player->machine_index)) bots++;)
+	}
+	return bots;
+}
+
+/* port: the listing's map format (p2p.h's P2P_MAP_*): an MCC map's 3, a
+Custom Edition map's 2, an Xbox map's 1; 0, not said, for HaloMD's, Halo
+PC's and a pack's, which OpenCE's browsers have no format for */
+static int network_game_server_listing_map_format(
+	char const *map_name)
+{
+	short family;
+
+	if (!map_name || !*map_name)
+		return 0;
+	if (mcc_level_name(map_name))
+		return 3;
+	family = map_family_parse(map_name, NULL, 0);
+	return family == _map_family_custom_edition ? 2 : family == _map_family_xbox ? 1 : 0;
+}
+#endif
+
 /* port: the server browser's listing of the game (shown only if hosted
 for the internet and public: p2p_lobby.c), as its advertisement has it
 (network_server_message_handler.c) */
@@ -2040,6 +2094,10 @@ static void network_game_server_list(
 
 		p2p_set_game_kind(network_rules_kind_byte(mode, hardcore));
 	}
+	/* (and its bots and map's format, OpenCE's version 46: their browsers
+	show people and bots apart, so a game with bots lists them as bots) */
+	p2p_set_game_population(network_game_server_listing_bots(server),
+		network_game_server_listing_map_format(game->map.name));
 #endif
 }
 

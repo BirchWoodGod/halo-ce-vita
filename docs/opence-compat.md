@@ -56,6 +56,39 @@ What this build does:
   for each machine, but it only matters in a round the host turns the rule on
   for, which only a dedicated server's operator can do ("Hosting a rule").
 
+## Lobby and listings (OpenCE network version 46)
+
+Version 46 changes no message, record or size either. Its hosts advertise
+44 by default, so OpenCE's clients of 44 and 45 still find and join them.
+What it adds is optional:
+
+- **Advertisement flag 0x10** (preview): the host answers a roster preview
+  of a game in progress (datagrams 126 and 127) and reads bit 13 (0x2000) of
+  the join word, lobby status (distributed messages 111 and 112). A client of
+  46 sends `46` with bits 13 to 15 only to a host that sets 0x08 and 0x10, or
+  0x08 and advertises 46. To 0x08 alone it sends `45` with bits 14 and 15, as
+  a client of 45 does.
+- **The public listing's stamp** (the 8 bytes after the game type's text):
+  byte 1 is the population's format (1: the players byte counts people and
+  byte 2 the bots), byte 3 the map's format (0 not said, 1 Xbox, 2 Custom
+  Edition, 3 MCC). Written whatever number the host advertises, never in a
+  tombstone. OpenCE's 46 browsers turn away a listing whose people and bots
+  are more than its most players, or whose most is 0 or over 128.
+
+What this build does:
+
+- **As a host**, it sets 0x08 and never 0x10, so OpenCE's clients of 46 join
+  it as clients of 45 do. Its listing says its bots apart (the multiplayer
+  bots' and a dedicated server's, the machines Delta's roster marks with 0x08)
+  and its map's format, when people and bots fit; otherwise the stamp stays
+  as before (`p2p_set_game_population`).
+- **As a client**, it offers `45 | 0x8000` to any host with 0x08, 46's too,
+  which takes it. The browser reads the stamp: a listing that says its bots
+  is shown with people and bots together, its bots on the game's details; a
+  count that doesn't fit is kept, its bots unknown.
+- A host advertising 46 is joined by the signed table's row (maximum 47,
+  layout `"46"` = `"44"`).
+
 ## Enemy vehicle entry
 
 OpenCE 1.0.9's gametype rule "ENEMY VEHICLE ENTRY" (off by default): with it
