@@ -108,6 +108,12 @@ char const *h3_cache_name(
 resources' page data big-endian (the makers swap it: h3x_swap_*) */
 boolean h3_cache_is_x360(
 	struct h3_cache const *cache);
+
+/* whether two caches of an Xbox 360 map read the one tag section
+translation (shared: none made again for the second) */
+boolean h3_cache_translation_shared(
+	struct h3_cache const *cache,
+	struct h3_cache const *other);
 char const *h3_cache_scenario_path(
 	struct h3_cache const *cache);
 

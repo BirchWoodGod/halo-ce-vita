@@ -5905,6 +5905,8 @@ static void checkpoint_take(void)
 			h3s.checkpoint.zone_volume_disabled[k] = (unsigned char)h3s.zone_set_volumes[k].disabled;
 	}
 	giants_checkpoint(FALSE);
+	/* (h3-sound2: the scripts' music, cues and class gains kept with it - the h3-sound1 audit M1) */
+	h3_sound1_checkpoint(H3_SOUND1_CHECKPOINT_TAKE);
 	h3s.checkpoint.taken = TRUE;
 	h3s.checkpoint.saved++;
 	run_event("save", "checkpoint saved (game tick %ld, %ld beats)", h3s.checkpoint.tick, h3s.beats);
@@ -5983,6 +5985,8 @@ static boolean checkpoint_restore(void)
 	h3s.remake_rider = FALSE;
 	h3s.part_save_at = 0;
 	h3s.checkpoint.restored++;
+	/* (h3-sound2: the scripts' sound as it was then, the lines asked for since dropped - the h3-sound1 audit M1) */
+	h3_sound1_checkpoint(H3_SOUND1_CHECKPOINT_RESTORE);
 	run_event("revert", "back to the checkpoint of game tick %ld: the scripts as they were then (saved in structure BSP %ld, made now %ld)",
 		h3s.checkpoint.tick, h3s.checkpoint.bsp, h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp());
 	platform_log("h3 campaign: reverted to the checkpoint of tick %ld: the scripts as they were then (clock %ld)", h3s.checkpoint.tick, h3s.clock);
@@ -5995,6 +5999,8 @@ static void campaign_start(void)
 	long i;
 
 	arrival_free();
+	/* (h3-sound2: the scripts begin again - their loops stopped, the classes' gains whole) */
+	h3_sound1_checkpoint(H3_SOUND1_CHECKPOINT_BEGIN);
 
 	for (i = 0; i < h3s.script_count; i++)
 	{

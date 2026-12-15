@@ -62,6 +62,24 @@ void h3_sound1_unit_event(
 
 /* ---------- the mission scripts (h3_campaign.c) */
 
+/* (h3_campaign.c's checkpoint_take / checkpoint_restore / campaign_start)
+the scripts' sound kept with the walker's checkpoint and put back with it:
+H3_SOUND1_CHECKPOINT_TAKE the sound clock, the scripts' looping sounds
+(music, cues) and the classes' script gains kept; _RESTORE those put back
+(a loop started since stopped, one stopped since started again), the
+mission lines queued or playing dropped, the line clock set to the
+checkpoint's tick; _BEGIN the scripts begin again (their loops stopped, the
+classes' gains whole) */
+enum
+{
+	H3_SOUND1_CHECKPOINT_TAKE = 0,
+	H3_SOUND1_CHECKPOINT_RESTORE,
+	H3_SOUND1_CHECKPOINT_BEGIN,
+};
+void h3_sound1_checkpoint(
+	int what);
+
+
 /* whether a script function is one of the sound calls played here */
 boolean h3_sound1_script_function(
 	char const *name);
