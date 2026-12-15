@@ -3858,6 +3858,12 @@ static void rasterizer_filthy_bitmap_defaults_initialize(
 	{
 		pixels[0] = DEFAULT_BITMAP_PIXEL0;
 		pixels[1] = DEFAULT_BITMAP_PIXEL1;
+#if defined(__BIG_ENDIAN__) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+		/* (port: the textures' texels are the map's byte order, little-endian,
+		as its bitmaps' are: rasterizer_text.c) */
+		pixels[0] = (word)((pixels[0] << 8) | (pixels[0] >> 8));
+		pixels[1] = (word)((pixels[1] << 8) | (pixels[1] >> 8));
+#endif
 		result = IDirect3DTexture8_LockRect(
 			default_2d_hardware_format,
 			0,
