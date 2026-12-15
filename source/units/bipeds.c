@@ -4549,7 +4549,7 @@ boolean biped_update(
 #endif
 					first_person_weapon_message_from_unit(
 						biped_index,
-						_first_person_weapon_message_melee);
+						_first_person_weapon_message_melee); HALO2({ extern void h3_sound1_unit_event(long, short); /* port: a Halo 3 weapon's own melee sound (h3_sound1.c, spec h3/sound.md S-5) */ h3_sound1_unit_event(weapon_index, 11); })
 					biped->biped.player_melee_ticks = weapon_get_first_person_animation_time(
 						weapon_index,
 						_weapon_first_person_animation_time_frame_count,

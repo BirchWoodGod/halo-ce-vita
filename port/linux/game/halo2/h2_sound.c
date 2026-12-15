@@ -4985,6 +4985,12 @@ void h2_sounds_update(
 {
 	long i;
 
+	/* (a Halo 3 level's own sound: h3_sound1.c) */
+	{
+		void h3_sound1_update(real dt);
+
+		h3_sound1_update(dt);
+	}
 	if (!h2_sound_globals.loaded || global_structure_bsp_tag_index_get() == NONE)
 		return;
 	/* (audit M2: a checkpoint revert - the game time goes back - stops every

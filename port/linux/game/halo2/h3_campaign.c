@@ -34,6 +34,7 @@ boolean h3_spec_rules(void);
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
 #include "h3_cache.h"
+#include "h3_sound1.h"
 #include "game/game.h"
 #include "game/players.h"
 #include "objects/objects.h"
@@ -420,6 +421,7 @@ enum
 	_step_sleep_other,      /* (h3-camp3: sleep_forever of a named script: a: the script) */
 	_step_shield,           /* (h3-camp7: object_set_shield: a: the object name's index, b: the expression of its value) */
 	_step_equipment,        /* (h3-camp7: unit_add_equipment of the player: a: the starting profile, b: the expression of its reset) */
+	_step_sound,            /* (h3-sound1: a sound call - sound_*, ai_play_line*, vs_play_line, cs_play_line -: a: the call, h3_sound1.c) */
 	NUMBER_OF_STEP_KINDS,
 };
 
@@ -3844,7 +3846,14 @@ static void flatten(unsigned long datum, int depth)
 		break;
 	}
 	default:
+	{
+		/* (h3-sound1: the sound calls played - h3_sound1.c; a step that takes no time) */
+		unsigned char const *name = expression_at(get32(e + 0x10));
+
+		if (function == _h3s_unknown && name && h3_sound1_script_function(expression_text(name)))
+			step_add(_step_sound, (long)datum, 0);
 		break;
+	}
 	}
 }
 
@@ -4596,6 +4605,158 @@ static void h3s_player_teleport(long flag, char const *who)
 	run_event("teleport", "%s: the player to the flag at %.1f %.1f %.1f", who, p[0], p[1], p[2]);
 }
 
+/* ---------- private code: h3-sound1's sound calls (h3_sound1.c plays them) */
+
+/* (an AI value's first living actor's unit, NONE none: expression_object_unit's walk) */
+static long ai_value_unit(unsigned long value)
+{
+	long squad;
+
+	for (squad = 0; squad < h3s.squad_count; squad++)
+	{
+		struct h3s_squad const *q = &h3s.squads[squad];
+		struct data_iterator iterator;
+		struct actor_datum *actor;
+
+		if (!ai_value_names(value, squad) || !q->placed || q->encounter == NONE)
+			continue;
+		data_iterator_new(&iterator, actor_data);
+		while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			struct object_datum *unit;
+
+			if ((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != q->encounter || actor->meta.unit_index == NONE ||
+				!(unit = object_try_and_get(actor->meta.unit_index)) || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+			{
+				continue;
+			}
+			return actor->meta.unit_index;
+		}
+	}
+	return NONE;
+}
+
+/* (a speaker not known here - a vignette's role -: the living actor nearest the player, INFERRED (Q-SND1-8)) */
+static long speaker_nearest(void)
+{
+	struct data_iterator iterator;
+	struct actor_datum *actor;
+	real_point3d here, there;
+	long best = NONE;
+	float best_d = 1.0e9f;
+
+	if (!player_position(&here))
+		return NONE;
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct object_datum *unit;
+		float d;
+
+		if (actor->meta.unit_index == NONE || !(unit = object_try_and_get(actor->meta.unit_index)) ||
+			TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+		{
+			continue;
+		}
+		object_get_origin(actor->meta.unit_index, &there);
+		d = (there.x - here.x) * (there.x - here.x) + (there.y - here.y) * (there.y - here.y) + (there.z - here.z) * (there.z - here.z);
+		if (d < best_d)
+			best_d = d, best = actor->meta.unit_index;
+	}
+	return best;
+}
+
+static boolean sound_waits(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+		wanted = getenv("HALO_H3_SOUND1_WAITS") && atoi(getenv("HALO_H3_SOUND1_WAITS"));
+	return wanted > 0;
+}
+
+/* a sound call (a group naming one) played: its length in ticks, -1 none */
+static long sound_call(unsigned long datum)
+{
+	unsigned char const *e = expression_at(datum), *name;
+	unsigned long argument;
+	struct h3_sound1_argument a[H3_SOUND1_ARGUMENTS];
+	char const *function;
+	long n = 0;
+	boolean line;
+
+	if (!e || !expression_is_group(e) || !(name = expression_at(get32(e + 0x10))))
+		return -1;
+	function = expression_text(name);
+	if (!h3_sound1_script_function(function))
+		return -1;
+	line = strstr(function, "play_line") != NULL;
+	for (argument = expression_next(name); argument != 0xFFFFFFFFUL && expression_at(argument) && n < H3_SOUND1_ARGUMENTS;
+		argument = expression_next(expression_at(argument)), n++)
+	{
+		unsigned char const *x = expression_at(argument);
+		struct h3_sound1_argument *p = &a[n];
+		char const *text = expression_text(x);
+		float number;
+		long unit;
+
+		memset(p, 0, sizeof(*p));
+		p->object = NONE;
+		snprintf(p->text, sizeof(p->text), "%s", text ? text : "");
+		if (text && !strcmp(text, "none"))
+			p->kind = H3_SOUND1_ARGUMENT_NONE;
+		else if (text && strchr(text, '\\') && (get16(x + 6) & 0xFF) == H3S_EXPRESSION_VALUE)
+		{
+			p->kind = H3_SOUND1_ARGUMENT_TAG;
+			p->datum = get32(x + 0x10);
+		}
+		else if ((get16(x + 6) & 0xFF) == H3S_EXPRESSION_VALUE && literal_number(x, &number))
+		{
+			p->kind = H3_SOUND1_ARGUMENT_NUMBER;
+			p->number = number;
+		}
+		else if (text && !strcmp(text, "none"))
+			p->kind = H3_SOUND1_ARGUMENT_NONE;
+		else if ((unit = expression_object_unit(x)) != NONE)
+		{
+			p->kind = H3_SOUND1_ARGUMENT_OBJECT;
+			p->object = unit;
+		}
+		else if (line && n == 0 && (get16(x + 6) & 0xFF) == H3S_EXPRESSION_VALUE && (unit = ai_value_unit(get32(x + 0x10))) != NONE)
+		{
+			p->kind = H3_SOUND1_ARGUMENT_OBJECT;
+			p->object = unit;
+		}
+		else if (line && n == 0 && !strcmp(function, "ai_play_line_on_object"))
+		{
+			/* (a named object: where the level places it) */
+			long index = expression_index(x);
+
+			if (index >= 0 && index < h3s.object_count && h3s.objects[index].has_position)
+			{
+				p->kind = H3_SOUND1_ARGUMENT_POINT;
+				memcpy(p->point, h3s.objects[index].position, sizeof(p->point));
+				p->point[2] += 0.6f;
+			}
+		}
+		else if (line && n == 0 && strcmp(function, "cs_play_line"))
+		{
+			/* (a vignette's role, an AI not placed: the nearest actor - INFERRED, Q-SND1-8) */
+			if ((unit = speaker_nearest()) != NONE)
+			{
+				p->kind = H3_SOUND1_ARGUMENT_OBJECT;
+				p->object = unit;
+			}
+		}
+		else
+			p->kind = H3_SOUND1_ARGUMENT_TEXT;
+	}
+	/* (the line's name: the last argument, a text - a string id) */
+	if (line && n > 0 && a[n - 1].kind != H3_SOUND1_ARGUMENT_TEXT)
+		a[n - 1].kind = H3_SOUND1_ARGUMENT_TEXT;
+	return h3_sound1_script_call(function, a, n);
+}
+
 static void script_run_steps(long script, long tick);
 
 static boolean continuous_on(void)
@@ -4717,8 +4878,23 @@ static void script_run_steps(long script, long tick)
 			s->pc++;
 			break;
 		}
+		case _step_sound:
+			sound_call((unsigned long)step->a);
+			s->pc++;
+			break;
 		case _step_sleep:
 			s->pc++;
+			/* (h3-sound1: a line or sound slept on - (sleep (ai_play_line ..)) - played; its length is waited only with
+			HALO_H3_SOUND1_WAITS=1: the walker's timing, and the game's state, stay B.3's) */
+			{
+				long length = sound_call((unsigned long)step->a);
+
+				if (length > 0 && sound_waits())
+				{
+					s->wake_tick = tick + length;
+					return;
+				}
+			}
 			if (evaluate((unsigned long)step->a, &value, 0) && value > 0.0f)
 			{
 				s->wake_tick = tick + (long)value;
@@ -5729,6 +5905,8 @@ static void checkpoint_take(void)
 			h3s.checkpoint.zone_volume_disabled[k] = (unsigned char)h3s.zone_set_volumes[k].disabled;
 	}
 	giants_checkpoint(FALSE);
+	/* (h3-sound2: the scripts' music, cues and class gains kept with it - the h3-sound1 audit M1) */
+	h3_sound1_checkpoint(H3_SOUND1_CHECKPOINT_TAKE);
 	h3s.checkpoint.taken = TRUE;
 	h3s.checkpoint.saved++;
 	run_event("save", "checkpoint saved (game tick %ld, %ld beats)", h3s.checkpoint.tick, h3s.beats);
@@ -5807,6 +5985,8 @@ static boolean checkpoint_restore(void)
 	h3s.remake_rider = FALSE;
 	h3s.part_save_at = 0;
 	h3s.checkpoint.restored++;
+	/* (h3-sound2: the scripts' sound as it was then, the lines asked for since dropped - the h3-sound1 audit M1) */
+	h3_sound1_checkpoint(H3_SOUND1_CHECKPOINT_RESTORE);
 	run_event("revert", "back to the checkpoint of game tick %ld: the scripts as they were then (saved in structure BSP %ld, made now %ld)",
 		h3s.checkpoint.tick, h3s.checkpoint.bsp, h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp());
 	platform_log("h3 campaign: reverted to the checkpoint of tick %ld: the scripts as they were then (clock %ld)", h3s.checkpoint.tick, h3s.clock);
@@ -5819,6 +5999,8 @@ static void campaign_start(void)
 	long i;
 
 	arrival_free();
+	/* (h3-sound2: the scripts begin again - their loops stopped, the classes' gains whole) */
+	h3_sound1_checkpoint(H3_SOUND1_CHECKPOINT_BEGIN);
 
 	for (i = 0; i < h3s.script_count; i++)
 	{
@@ -9135,7 +9317,7 @@ remake_later:
 		static char const *const kinds[] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
 			"zone set", "allegiance", "objective", "won", "bink", "zone volume", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
 			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit", "vignette", "reserve seat", "device flag",
-			"kill volume", "ai grenades", "sleep other", "shield", "equipment" };
+			"kill volume", "ai grenades", "sleep other", "shield", "equipment", "sound" };
 		typedef char kinds_names_every_step_kind[NUMBEROF(kinds) == NUMBER_OF_STEP_KINDS ? 1 : -1];
 
 		for (i = 0; i < h3s.script_count; i++)
