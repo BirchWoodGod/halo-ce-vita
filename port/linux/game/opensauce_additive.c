@@ -11,6 +11,13 @@ OpenSauce map is loaded, each with a player setting:
   the same, from display.opensauce_weapon_forward, _right and _up, one
   position for every weapon. Only what is drawn moves: where shots come
   from, and anything the game keeps, is the unit's, as before.
+- the motion blur: OpenSauce's post-processing's own (its MotionBlur
+  system and PP_MotionBlur.fx), off unless the player turns it on, with its
+  blur amount, 0 to 5, 1 at first. The scene is blurred along the camera's
+  motion since the last frame before anything alpha blended or the weapon
+  is drawn, its middle kept sharper while the player has control on foot
+  (opensauce_postprocess.c, and both renderers' passes). Only what is drawn
+  changes.
 
 The code is this game's; OpenSauce's is read for what it does.
 */
@@ -28,6 +35,8 @@ The code is this game's; OpenSauce's is read for what it does.
 
 /* (OpenSauce's sliders' range, a world unit each way) */
 #define OPENSAUCE_ADDITIVE_MAXIMUM_WEAPON_OFFSET 1.0f
+/* (its motion blur's slider: 0 to 5) */
+#define OPENSAUCE_ADDITIVE_MAXIMUM_BLUR_AMOUNT 5.0f
 
 /* ---------- private code */
 
@@ -72,6 +81,14 @@ void opensauce_additive_first_person_offset(
 		node_matrices[node_index].position.y += offset.j;
 		node_matrices[node_index].position.z += offset.k;
 	}
+}
+
+real opensauce_additive_motion_blur_amount(
+	void)
+{
+	if (!opensauce_map_active() || !config_boolean("display.opensauce_motion_blur"))
+		return 0.0f;
+	return (real)PIN(config_real("display.opensauce_motion_blur_amount"), 0.0f, OPENSAUCE_ADDITIVE_MAXIMUM_BLUR_AMOUNT);
 }
 
 #endif

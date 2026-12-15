@@ -583,6 +583,14 @@ static const struct config_setting config_settings[] =
 		_platform_all,
 		"On an OpenSauce map, move your weapon and arms up (or down, below 0)\n"
 		"by this many world units, -1 to 1. Only how it looks changes." },
+	{ "display.opensauce_motion_blur", _config_boolean, "false", "HALO_OPENSAUCE_MOTION_BLUR", _environment_value,
+		_platform_all,
+		"On an OpenSauce map, blur the view as the camera moves, as OpenSauce's\n"
+		"motion blur did (the OpenGL and bgfx renderers). Off at first." },
+	{ "display.opensauce_motion_blur_amount", _config_real, "1.0", "HALO_OPENSAUCE_MOTION_BLUR_AMOUNT",
+		_environment_value, _platform_all,
+		"How strong display.opensauce_motion_blur is, 0 to 5. 1 is OpenSauce's\n"
+		"own." },
 	/* (the two display.opensauce_effects took the place of, until v0.9.3:
 	read while it isn't set, config_opensauce_effects) */
 	{ "display.opensauce_post_processing", _config_boolean, "true", "HALO_OPENSAUCE_POST_PROCESSING",
