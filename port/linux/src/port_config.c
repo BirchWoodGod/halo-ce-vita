@@ -2177,7 +2177,7 @@ static const struct config_setting config_settings[] =
 		"while the folder is empty. Local games only: a network game plays the\n"
 		"map's own tags. See docs/mods.md." },
 #ifndef HALO_CONSOLE_NO_FORGE
-	{ "game.forge", _config_boolean, DEFAULT_FORGE, "HALO_FORGE", _environment_value, _platform_desktop,
+	{ "game.forge", _config_boolean, DEFAULT_FORGE, "HALO_FORGE", _environment_value, _platform_all,
 		"Forge, the layout editor of the multiplayer maps and the campaign\n"
 		"missions (their AI characters): FORGE in the Multiplayer menu, and the\n"
 		"console's forge commands. Local games only. On by default on the\n"
@@ -2185,39 +2185,39 @@ static const struct config_setting config_settings[] =
 	/* (forge.h FORGE_BUILD_MAXIMUM_OBJECTS and _AI: a build with the console's
 	tables keeps the console's numbers) */
 #ifdef HALO_CONSOLE_LIMITS
-	{ "game.forge_objects", _config_integer, "256", "HALO_FORGE_OBJECTS", _environment_value, _platform_desktop,
+	{ "game.forge_objects", _config_integer, "256", "HALO_FORGE_OBJECTS", _environment_value, _platform_all,
 		"Forge: the most objects and markers a layout holds (64 to 256 on this\n"
 		"build). A layout of more places what fits. See docs/forge.md." },
-	{ "game.forge_ai", _config_integer, "32", "HALO_FORGE_AI", _environment_value, _platform_desktop,
+	{ "game.forge_ai", _config_integer, "32", "HALO_FORGE_AI", _environment_value, _platform_all,
 		"Forge: the most AI characters alive at once (8 to 32 on this build).\n"
 		"Past it, the rest wait for room. See docs/forge.md." },
 #else
-	{ "game.forge_objects", _config_integer, "512", "HALO_FORGE_OBJECTS", _environment_value, _platform_desktop,
+	{ "game.forge_objects", _config_integer, "512", "HALO_FORGE_OBJECTS", _environment_value, _platform_all,
 		"Forge: the most objects and markers a layout holds (64 to 512). A\n"
 		"layout of more places what fits. See docs/forge.md." },
-	{ "game.forge_ai", _config_integer, "128", "HALO_FORGE_AI", _environment_value, _platform_desktop,
+	{ "game.forge_ai", _config_integer, "128", "HALO_FORGE_AI", _environment_value, _platform_all,
 		"Forge: the most AI characters alive at once (8 to 128). Past it, the\n"
 		"rest wait for room. See docs/forge.md." },
 #endif
 	{ "game.forge_hold_to_delete", _config_string, "\"off\"", "HALO_FORGE_HOLD_TO_DELETE", _environment_value,
-		_platform_desktop,
+		_platform_all,
 		"How Forge's monitor deletes: \"off\" at a press of Y or the delete key,\n"
 		"\"controller\" when the controller's Y is held half a second (the key\n"
 		"still at a press), \"all\" when either is held. DELETE in the Forge\n"
 		"menu's OPTIONS. See docs/forge.md." },
 	{ "game.forge_grab_range", _config_string, "\"far\"", "HALO_FORGE_GRAB_RANGE", _environment_value,
-		_platform_desktop,
+		_platform_all,
 		"How far Forge's crosshair reaches to grab, copy or delete: \"near\"\n"
 		"(20 world units, about 60 m), \"medium\" (35 world units, about 105 m)\n"
 		"or \"far\" (60 world units, about 180 m: the default). GRAB RANGE in the\n"
 		"Forge menu's OPTIONS. See docs/forge.md." },
-	{ "game.forge_full_list", _config_boolean, "false", "HALO_FORGE_FULL_LIST", _environment_value, _platform_desktop,
+	{ "game.forge_full_list", _config_boolean, "false", "HALO_FORGE_FULL_LIST", _environment_value, _platform_all,
 		"Forge's full object list: the Forge menu lists every object the map's\n"
 		"tags have (DEVICES and BIPEDS too), and OTHER MAPS brings objects in\n"
 		"from the other maps in your maps folder (a Banshee on Blood Gulch).\n"
 		"FULL OBJECT LIST in the Forge menu's OPTIONS. See docs/forge.md." },
 	{ "game.forge_held_facing", _config_string, "\"keep\"", "HALO_FORGE_HELD_FACING", _environment_value,
-		_platform_desktop,
+		_platform_all,
 		"What Forge's monitor holds: \"keep\" keeps the facing it was grabbed\n"
 		"with (the default); \"view\" turns it with the camera until you turn it\n"
 		"by hand. HELD FACING in the Forge menu's OPTIONS. See docs/forge.md." },

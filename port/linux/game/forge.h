@@ -293,6 +293,11 @@ commands say so and nothing else of Forge runs */
 boolean forge_enabled(
 	void);
 
+/* whether the Multiplayer menu offers FORGE: Forge on, and on 64-bit
+Android a controller in use (Forge has no touch controls yet) */
+boolean forge_offered(
+	void);
+
 /* a console command that starts with "forge" (hs.c): what follows the
 word. TRUE if it was understood */
 boolean forge_command(

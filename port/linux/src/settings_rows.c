@@ -34,6 +34,10 @@ a preset of its own the same way (config_lighting_shown).
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+/* (xinput_sdl.c's: a controller in use) */
+int platform_gamepad_in_use(void);
+#endif
 #ifdef HALO_LAUNCHER
 /* (sdl_platform.c's and dsound_sdl.c's: the desktop's) */
 int platform_display_resolutions(long *widths, long *heights, int maximum);
@@ -842,6 +846,12 @@ static int row_shown(int row)
 			return 0;
 	}
 #endif
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+	/* (Forge: with a controller, xinput_sdl.c; the touch controls have none
+	of its buttons yet) */
+	if (!strcmp(settings_rows[row].key, "game.forge") && !platform_gamepad_in_use())
+		return 0;
+#endif
 #ifdef HALO_PORT_MODERN_LIGHTING
 	/* (ray tracing: parked until bgfx draws it, its settings in config.toml
 	alone) */
@@ -863,7 +873,7 @@ static struct
 {
 	int made;
 	unsigned long changes;
-	int workshop_offered, steam_link;
+	int workshop_offered, steam_link, gamepad;
 	unsigned char shown[NUMBER_OF_SETTINGS_ROWS];
 	short counts[NUMBER_OF_SETTINGS_GROUPS];
 	short rows[NUMBER_OF_SETTINGS_GROUPS][NUMBER_OF_SETTINGS_ROWS];
@@ -873,9 +883,15 @@ static void shown_rows_check(void)
 {
 	unsigned long changes = config_changes();
 	int steam_link = steam_link_action != NULL, row, group;
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+	/* (FORGE's row: a controller in use) */
+	int gamepad = platform_gamepad_in_use();
+#else
+	int gamepad = 0;
+#endif
 
 	if (shown_rows.made && shown_rows.changes == changes && shown_rows.workshop_offered == workshop_offered &&
-		shown_rows.steam_link == steam_link)
+		shown_rows.steam_link == steam_link && shown_rows.gamepad == gamepad)
 	{
 		return;
 	}
@@ -883,6 +899,7 @@ static void shown_rows_check(void)
 	shown_rows.changes = changes;
 	shown_rows.workshop_offered = workshop_offered;
 	shown_rows.steam_link = steam_link;
+	shown_rows.gamepad = gamepad;
 	for (group = 0; group < NUMBER_OF_SETTINGS_GROUPS; group++)
 		shown_rows.counts[group] = 0;
 	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
