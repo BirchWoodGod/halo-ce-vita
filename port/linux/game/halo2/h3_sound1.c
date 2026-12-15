@@ -533,6 +533,7 @@ static char const *const s1_class_names[S1_CLASSES] =
 };
 
 static long h3_sound1_script_call_locked(char const *name, struct h3_sound1_argument const *a, long count);
+static long footstep_route(char const *name);
 
 /* ---------- private code: small things */
 
@@ -3348,7 +3349,67 @@ static long route_of_ce(long definition_index)
 			break;
 		}
 	}
+	if (name && s1_route_of_ce[definition_index] == NONE)
+		s1_route_of_ce[definition_index] = footstep_route(name);
 	return s1_route_of_ce[definition_index];
+}
+
+/* (h3-sound2, S-8) a Custom Edition footstep of the player's kit -
+sound\sfx\impulse\footsteps\cyborg\<material>\<gait> - not in the table:
+Chief's own of that material and gait where the map has them
+(characters\footsteps\chief\<material>\<gait>: the material's name, else
+its alias; the gait's name, else its alias). Played at the tag's own level
+(S-8's -8.5 .. -23.5 dB, S-10's random part). STAND-IN routing by name until
+the Halo 3 material under the foot is known here, INFERRED */
+static long footstep_route(char const *name)
+{
+	static char const *const materials[][2] =
+	{
+		{ "wood", "organic_wood" }, { "tree", "organic_wood" }, { "stone", "concrete_h3" }, { "cement", "concrete_h3" },
+		{ "grtcement", "concrete_h3" }, { "leaves", "underbrush" }, { "water", "water_multilayer" }, { "metal", "ductwork" },
+		{ "metal hollow", "ductwork" }, { "metal thin", "grating" }, { "metal thick", "grating" }, { "sand", "dirt" }, { NULL, NULL }
+	};
+	static char const *const gaits[][2] =
+	{
+		{ "shuffle", "shuf" }, { "shuf", "shuffle" }, { "walk", "run" }, { "jump", "jump_land" }, { "land", "jump_land" },
+		{ "land_hard", "land" }, { NULL, NULL }
+	};
+	char const *prefix = "sound\\sfx\\impulse\\footsteps\\cyborg\\";
+	char material[64], gait[64], path[200];
+	char const *at, *slash;
+	long m, g, sound = NONE;
+
+	if (strncmp(name, prefix, strlen(prefix)))
+		return NONE;
+	at = name + strlen(prefix);
+	if (!(slash = strchr(at, '\\')) || slash - at >= (long)sizeof(material) || strchr(slash + 1, '\\'))
+		return NONE;
+	memcpy(material, at, (size_t)(slash - at));
+	material[slash - at] = 0;
+	snprintf(gait, sizeof(gait), "%s", slash + 1);
+	for (m = -1; m < 0 || materials[m][0]; m++)
+	{
+		char const *mat = m < 0 ? material : materials[m][1];
+
+		if (m >= 0 && strcmp(materials[m][0], material))
+			continue;
+		for (g = -1; g < 0 || gaits[g][0]; g++)
+		{
+			char const *step = g < 0 ? gait : gaits[g][1];
+
+			if (g >= 0 && strcmp(gaits[g][0], gait))
+				continue;
+			snprintf(path, sizeof(path), "characters\\footsteps\\chief\\%s\\%s", mat, step);
+			if ((sound = sound_named(path)) != NONE)
+				break;
+		}
+		if (sound != NONE)
+			break;
+	}
+	if (s1_log(1))
+		platform_log("h3 sound1: footstep %s: %s", name, sound != NONE ? h3_cache_tag_name(s1.cache, s1.sounds[sound].tag) : "none here (the kit's)");
+	sound_preload(sound);
+	return sound;
 }
 
 /* (the engine's sound_source: sound_manager.c's, the fields read here) */
