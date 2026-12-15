@@ -13,9 +13,11 @@ source/networking/opence_wire.h; tools/test_opence_wire.py tests it), so:
 - a host of 45 is played by 44's layout, built in, with no table.
 
 OpenCE's 46 hosts advertise 44 with the flags 0x08 and 0x10 (a roster
-preview, and bit 13 of the join word for lobby status). No host of ours sets
-0x10, and our clients offer 45 to any host with 0x08, 46's too, which takes
-it; a join word of 46 with its bits is none our hosts take.
+preview, and bit 13 of the join word for lobby status). Our hosts set 0x10
+in the lobby alone (they answer no preview, which a client of 46 asks only
+of a game under way) and take a word of 46 with lobby status as 45's
+features and the lobby bit; our clients offer it to a host with 0x08 and
+0x10, or one that advertises 46, and 45's features to 0x08 alone.
 
 Needs a C compiler; no game assets.
 """
@@ -86,14 +88,16 @@ int main(void)
 	CHECK(!(HALO_PORT_ADVERTISED_PREVIEW_FLAG & (HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG |
 		HALO_PORT_ADVERTISED_IN_PROGRESS_FLAG | HALO_PORT_ADVERTISED_DEDICATED_FLAG |
 		HALO_PORT_ADVERTISED_CAPABILITIES_FLAG | DELTA_ADVERTISED_FLAG)), "the preview flag is one of ours");
-	CHECK(!(HALO_PORT_JOIN_FEATURES & HALO_PORT_JOIN_LOBBY), "this build offers lobby status");
-	CHECK(opence_wire_join_word(44, 1, 0x01 | 0x08 | 0x10, 46) == (45 | HALO_PORT_JOIN_ENEMY_ENTRY),
-		"a 46 host advertising 44 is not offered 45");
-	CHECK(opence_wire_join_word(46, 1, 0x01 | 0x08 | 0x10, 46) == (45 | HALO_PORT_JOIN_ENEMY_ENTRY),
-		"a 46 host advertising 46 is not offered 45");
+	CHECK(!(HALO_PORT_JOIN_FEATURES & HALO_PORT_JOIN_LOBBY), "lobby status among the round's features");
+	CHECK(opence_wire_join_word(44, 1, 0x01 | 0x08 | 0x10, 46) == (46 | HALO_PORT_JOIN_ENEMY_ENTRY | HALO_PORT_JOIN_LOBBY),
+		"a 46 host advertising 44 is not offered 46 with lobby status");
+	CHECK(opence_wire_join_word(46, 1, 0x01 | 0x08 | 0x10, 46) == (46 | HALO_PORT_JOIN_ENEMY_ENTRY | HALO_PORT_JOIN_LOBBY),
+		"a 46 host advertising 46 is not offered 46 with lobby status");
+	CHECK(opence_wire_join_word(44, 1, 0x01 | 0x08, 46) == (45 | HALO_PORT_JOIN_ENEMY_ENTRY),
+		"a 45 host is not offered 45");
 	CHECK(opence_wire_join_word(46, 1, 0x01 | 0x10, 46) == 46, "a host without 0x08 gets features");
-	CHECK(!opence_wire_join_word_taken(46 | HALO_PORT_JOIN_LOBBY | HALO_PORT_JOIN_UTF8 | HALO_PORT_JOIN_ENEMY_ENTRY,
-		44, 1), "a host of ours takes 46 with lobby status");
+	CHECK(opence_wire_join_word_taken(46 | HALO_PORT_JOIN_LOBBY | HALO_PORT_JOIN_UTF8 | HALO_PORT_JOIN_ENEMY_ENTRY,
+		44, 1), "a host of ours turns away a 46 client's word with lobby status");
 	CHECK(opence_wire_join_word_taken(45 | HALO_PORT_JOIN_UTF8 | HALO_PORT_JOIN_ENEMY_ENTRY, 44, 1),
 		"a host of ours turns away a 46 client's word to it");
 	CHECK(same_layout(45, 44), "45 is not 44's layout");
@@ -152,7 +156,7 @@ def test_only_the_wire_offers_the_features():
         # opence_wire_host_reads_features, always on)
         assert re.fullmatch(r"\s*(HALO_PORT_ADVERTISED_(DISTRIBUTED|IN_PROGRESS)_FLAG|delta_peer_advertised_flags\(\)|"
                             r"HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG\s*\|\s*\(byte\)opence_wire_advertised_flags\("
-                            r"opence_wire_host_reads_features\(\)\))\s*", value), value
+                            r"opence_wire_host_reads_features\(\),\s*opence_wire_host_lobby_status\(\)\))\s*", value), value
     peer = (ROOT / "port/linux/src/delta_peer_game.c").read_text(encoding="latin-1")
     body = re.search(r"unsigned char delta_peer_advertised_flags\(void\)\s*\{(.*?)\n\}", peer, re.S)
     assert body, "delta_peer_advertised_flags not found"

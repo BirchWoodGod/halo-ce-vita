@@ -411,6 +411,18 @@ laid out anew, 94 and 95 the map vote), none of which this build plays */
 #define NETWORK_RULES_VOTE_STATUS_KIND 79
 #define NETWORK_RULES_MAP_VOTE_STATUS_KIND 94
 #define NETWORK_RULES_MAP_VOTE_CHOICE_KIND 95
+/* OpenCE's lobby kinds, between a network game's rounds: its chat there (108
+a line up, 109 a line down, 110 the host's chat settings, which its hosts
+send every client in the lobby, of any version: the chat bridge's) and
+network version 46's lobby status (111 the host's, 112 a client's answer,
+only on a connection whose join word asked for them, bit 13:
+opence_wire_lobby.c). Each is one entry, the largest 111's */
+#define NETWORK_RULES_LOBBY_FIRST_KIND 108
+#define NETWORK_RULES_LOBBY_CHAT_LAST_KIND 110
+#define NETWORK_RULES_LOBBY_STATUS_KIND 111
+#define NETWORK_RULES_LOBBY_REPLY_KIND 112
+#define NETWORK_RULES_LOBBY_LAST_KIND 112
+#define NETWORK_RULES_LOBBY_ENTRY_LIMIT 264
 
 struct network_rules_layout
 {

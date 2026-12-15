@@ -297,6 +297,7 @@ static boolean network_game_server_join_word_dropped(
 int delta_legacy_announce(void);
 void network_distributed_handle_message(long machine_index, word const *message, word size);
 void network_distributed_handle_stream_message(long machine_index, word const *message, word size);
+boolean network_distributed_lobby_message(long machine_index, void const *message, word size, boolean from_stream);
 boolean network_distributed_mcc_share_message(long machine_index, void const *message, word size);
 boolean network_distributed_mcc_admission_message(long machine_index, void const *message, word size);
 /* (the host's budget for a client machine's lobby messages) */
@@ -1860,6 +1861,19 @@ boolean network_game_server_handle_client_message(
 						break;
 				}
 #endif
+				/* (port: OpenCE's lobby kinds, 108 to 112, from a machine that
+				joined: its lobby chat and lobby status between rounds,
+				network_distributed.h) */
+				if (network_game_server_client_machine_is_joined_to_game(server, machine))
+				{
+					long machine_index;
+
+					if (network_game_server_get_client_machine(server, machine, &machine_index) &&
+						network_distributed_lobby_message(machine_index, message, message_buffer_size, TRUE))
+					{
+						break;
+					}
+				}
 				/* (in game, from a machine that has loaded it, as a datagram
 				is: else dropped) */
 				if (network_game_server_client_machine_is_joined_to_game(server, machine) &&
@@ -2289,7 +2303,7 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			}
 			advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] =
 				HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG |
-				(byte)opence_wire_advertised_flags(opence_wire_host_reads_features());
+				(byte)opence_wire_advertised_flags(opence_wire_host_reads_features(), opence_wire_host_lobby_status());
 #ifdef HALO_GAME_BROWSER
 			/* (and a dedicated server's flag, version 39's, which released
 			Delta clients read as Delta's; the game's kind, 0; and while this
