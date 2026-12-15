@@ -2593,7 +2593,7 @@ static void trigger_create_projectiles(
 			}
 			else if (actor_index!=NONE)
 			{
-				target_object_index= actor_aim_projectile(actor_index, &origin, &forward, &error); HALO2({ extern void h2_ai_fire_log_shot(long actor_index); h2_ai_fire_log_shot(actor_index); })
+				target_object_index= actor_aim_projectile(actor_index, &origin, &forward, &error); HALO2({ extern void h2_ai_fire_log_shot(long actor_index); h2_ai_fire_log_shot(actor_index); }) HALO2({ extern boolean h3_ai3_round_unguided(long actor_index); /* port: h3-ai3, spec h3/ai-accuracy.md ACC-10/ACC-11: on a Halo 3 level an AI's rounds leave on their aim and do not home on the target */ if (h3_ai3_round_unguided(actor_index)) target_object_index= NONE; })
 			}
 		} HALO2({ extern void h2_ai_spec_shot(long unit_index, real_point3d const *origin, real_vector3d const *forward); h2_ai_spec_shot(owner_object_index, &origin, &forward); })
 
