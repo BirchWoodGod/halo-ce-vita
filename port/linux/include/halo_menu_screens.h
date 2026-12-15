@@ -178,6 +178,8 @@ struct menu_host_view
 	boolean cooperative;
 	/* GAME SETUP's HOST RULES open (its own title) */
 	boolean rules;
+	/* its BOTS open (its own title too) */
+	boolean bots;
 	boolean shown[MENU_HOST_SLOTS];
 	boolean arrows[MENU_HOST_SLOTS];
 	char label[MENU_HOST_SLOTS][64];

@@ -445,14 +445,15 @@ static void game_setup_render(
 	/* (the rows as the widgets were last filled: none until they are, for
 	this page) */
 	pc_menu_host_view(&view);
-	title = !setup ? "header_edit_game_type" : view.page == page && view.rules ? "header_host_rules" :
-		"header_game_setup";
+	title = !setup ? "header_edit_game_type" : view.page != page ? "header_game_setup" :
+		view.rules ? "header_host_rules" : view.bots ? "header_bots" : "header_game_setup";
 	if (page == NONE || !frame_render(page_screen_name(page), title))
 	{
 		if (!menu_picture("pc\\bitmaps\\gradient", 0, -400.0f, 0.0f, 1440.0f, 0.0f, 0xFFFFFFFF))
 			ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x000A2080);
 		menu_picture(!setup ? "pc\\main_menu\\multiplayer_type_select\\host_setup\\header_edit_game_type" :
 			view.page == page && view.rules ? "pc\\chupathingy\\host\\header_host_rules" :
+			view.page == page && view.bots ? "pc\\chupathingy\\host\\header_bots" :
 			"pc\\main_menu\\multiplayer_type_select\\host_setup\\header_game_setup", 0, 35.0f, 11.0f, 0.0f, 0.0f,
 			0xFFFFFFFF);
 	}
