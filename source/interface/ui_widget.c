@@ -4959,7 +4959,7 @@ static void online_games_create_back_update(
 	}
 	else if (up != tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_SCREEN))
 		online_games_create_back = _create_back_in_flow;
-	else if (online_games_create_back == _create_back_in_flow)
+	else if (online_games_create_back == _create_back_in_flow && !menu_screens_active())
 	{
 		online_games_create_back = _create_back_none;
 		browser_screen_open();
@@ -12132,6 +12132,11 @@ void process_ui_widgets(
 		return;
 	}
 #endif
+#ifdef ONLINE_GAMES_CREATE_BACK
+	/* (before the overlay's screens, which take the frame: Select Map's
+	is one) */
+	online_games_create_back_update();
+#endif
 #ifdef HALO_GUIDE
 	/* port: the Chupathingy menus' settings pages on the overlay, over the
 	settings or Delta Profile's screen they were opened from */
@@ -12157,9 +12162,6 @@ void process_ui_widgets(
 
 		return;
 	}
-#endif
-#ifdef ONLINE_GAMES_CREATE_BACK
-	online_games_create_back_update();
 #endif
 	if (browser_screen_active())
 	{
