@@ -2777,6 +2777,35 @@ which GAME SETUP's START GAME opens. */
 #define HOST_LOBBY "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"
 #define HOST_SETUP PC_MENU_TAG_PREFIX "chupathingy\\host\\setup_screen"
 
+/* the Multiplayer menu's EDIT GAMETYPES: the Xbox's list of the gametypes
+(its A edits one, its Y names a new one first, its X deletes one) opens the
+game type editor GAME SETUP's Y opens (host_setup.xml's, menu_functions.c's)
+in place of the Xbox's, on the gametype chosen: one editor everywhere. The
+gametypes it saves are files of the save folder's gametypes/ and saved
+gametypes alike (gametype_files.c), as the Xbox's editor's were */
+#define EDITOR_LIST "ui\\shell\\main_menu\\settings_select\\multiplayer_setup\\playlist_select\\gametype_select_screen"
+#define EDITOR_NEW "ui\\shell\\main_menu\\settings_select\\multiplayer_setup\\create_and_edit_new_gametype_screen"
+#define EDITOR_RETAIL "ui\\shell\\main_menu\\settings_select\\multiplayer_setup\\playlist_edit\\gametype_edit_screen"
+#define EDITOR_TABBED PC_MENU_TAG_PREFIX "chupathingy\\host\\edit_general"
+
+static long handlers_reopen(long widget_tag, long from, long to, short depth);
+
+static void gametype_editor_patch(void)
+{
+	long retail = tag_loaded(UI_WIDGET_DEFINITION_TAG, EDITOR_RETAIL);
+	long tabbed = tag_loaded(UI_WIDGET_DEFINITION_TAG, EDITOR_TABBED);
+	long count;
+
+	if (retail == NONE || tabbed == NONE)
+		return;
+	/* (and the Xbox's editor of a new gametype, which its Y opens once the
+	new gametype is named) */
+	count = handlers_reopen(tag_loaded(UI_WIDGET_DEFINITION_TAG, EDITOR_LIST), retail, tabbed, 3) +
+		handlers_reopen(tag_loaded(UI_WIDGET_DEFINITION_TAG, EDITOR_LIST),
+			tag_loaded(UI_WIDGET_DEFINITION_TAG, EDITOR_NEW), tabbed, 3);
+	platform_log("menus: EDIT GAMETYPES opens the game type editor (%ld handlers)", count);
+}
+
 /* each handler of the widget and its children (so far down) that opens
 from opens to instead: how many */
 static long handlers_reopen(long widget_tag, long from, long to, short depth)
@@ -2819,6 +2848,7 @@ static void host_setup_patch(void)
 	/* (Select Map's choice: GAME SETUP, with no Select Gametype between) */
 	if (!handlers_reopen(tag_loaded(UI_WIDGET_DEFINITION_TAG, HOST_MAP_SELECT), select, setup, 3))
 		platform_log("menus: Select Map does not open Select Gametype; GAME SETUP follows it as it is");
+	gametype_editor_patch();
 	definition = tag_get(UI_WIDGET_DEFINITION_TAG, select);
 	handlers = xbox_pointer(definition->event_handlers.address);
 	for (index = 0; index < definition->event_handlers.count; index++)
