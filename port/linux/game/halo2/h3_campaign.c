@@ -421,6 +421,7 @@ enum
 	_step_shield,           /* (h3-camp7: object_set_shield: a: the object name's index, b: the expression of its value) */
 	_step_equipment,        /* (h3-camp7: unit_add_equipment of the player: a: the starting profile, b: the expression of its reset) */
 	_step_disregard,        /* (h3-ai2: ai_disregard of AI - not the players -: a: the AI's expression, b: the boolean's) */
+	_step_migrate,          /* (h3-ai3: ai_migrate: a: the source AI's expression, b: the target AI's) */
 	NUMBER_OF_STEP_KINDS,
 };
 
@@ -478,6 +479,7 @@ struct h3s_squad
 	boolean deferred;       /* (a mission made in parts: placed by the scripts, its places in a BSP not in yet - placed as it comes in) */
 	boolean placed;         /* its encounter was created */
 	short spawned;          /* how many it was placed with */
+	short exited;           /* (h3-ai3, AL-14: its actors let out of their vehicle one by one so far) */
 	short objective;        /* Halo 3's objective it is under (NONE), as the scripts last set it */
 	short first_objective;  /* (the scenario's) */
 	boolean named;          /* (some script's ai_place names it) */
@@ -2620,8 +2622,11 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 
 		if (ai && (get16(ai + 6) & 0xFF) == H3S_EXPRESSION_VALUE && (get32(ai + 0x10) >> 29) == 5 && h3_ai1_task_value(get32(ai + 0x10), 3, value))
 			return TRUE;
-		/* (h3-ai2 step 6: a bad task reference -1) */
-		if (h3_ai2_task_status_numbering() && h3_ai1_step(2))
+		/* (h3-ai2 step 6: a bad task reference -1 - h3-ai3, the audit's M7: only a plain task value, not one held in a global
+		or an expression, nor when the objectives did not load) */
+		if (h3_ai2_task_status_numbering() && h3_ai1_step(2) && (!__extension__ ({ boolean h3_ai_round3_on(void); h3_ai_round3_on(); }) ||
+			(ai && (get16(ai + 6) & 0xFF) == H3S_EXPRESSION_VALUE && (get32(ai + 0x10) >> 29) == 5 &&
+			__extension__ ({ boolean h3_ai1_objectives_loaded(void); h3_ai1_objectives_loaded(); }))))
 		{
 			*value = -1.0f;
 			return TRUE;
@@ -3923,6 +3928,13 @@ static void flatten(unsigned long datum, int depth)
 			__extension__ ({ boolean h3_ai2_switch(int step); h3_ai2_switch(4); }) && argument != 0xFFFFFFFFUL && expression_at(argument))
 		{
 			step_add(_step_disregard, (long)argument, (long)expression_next(expression_at(argument)));
+		}
+		/* (h3-ai3, spec h3/ai-perception.md P-9: ai_migrate - the source squad goes under the target squad's objective (The
+		Ark's LZ ODSTs into obj_b1_allies, whose tasks take them to the bowl edge); walked only with HALO_H3_AI3_EXIT on) */
+		else if (function == _h3s_unknown && expression_at(get32(e + 0x10)) && !strcmp(expression_text(expression_at(get32(e + 0x10))), "ai_migrate") &&
+			__extension__ ({ boolean h3_ai2_switch(int step); h3_ai2_switch(12); }) && argument != 0xFFFFFFFFUL && expression_at(argument))
+		{
+			step_add(_step_migrate, (long)argument, (long)expression_next(expression_at(argument)));
 		}
 		break;
 	}
@@ -5417,6 +5429,32 @@ static void script_run_steps(long script, long tick)
 			ai_scripting_allegiance((short)step->a, (short)step->b);
 			s->pc++;
 			break;
+		case _step_migrate:
+		{
+			unsigned char const *from = expression_at((unsigned long)step->a), *to = expression_at((unsigned long)step->b);
+			unsigned long source = from ? ai_value_of(from) : 0, target = to ? ai_value_of(to) : 0;
+			long squad, into = NONE, moved = 0;
+
+			if (!source && from && (get16(from + 6) & 0xFF) == H3S_EXPRESSION_VALUE)
+				source = get32(from + 0x10);
+			if (!target && to && (get16(to + 6) & 0xFF) == H3S_EXPRESSION_VALUE)
+				target = get32(to + 0x10);
+			for (squad = 0; target && squad < h3s.squad_count && into == NONE; squad++)
+				if (ai_value_names(target, squad))
+					into = squad;
+			for (squad = 0; source && into != NONE && squad < h3s.squad_count; squad++)
+			{
+				if (!ai_value_names(source, squad) || squad == into || h3s.squads[into].objective == NONE)
+					continue;
+				h3s.squads[squad].objective = h3s.squads[into].objective;
+				squad_migrate(squad, h3s.squads[squad].objective, "ai_migrate");
+				moved++;
+			}
+			platform_log("h3 campaign: %s: ai_migrate: %ld squads under %s's objective (%d)", s->name, moved, into != NONE ? h3s.squads[into].name : "-",
+				into != NONE ? (int)h3s.squads[into].objective : -1);
+			s->pc++;
+			break;
+		}
 		case _step_disregard:
 		{
 			unsigned char const *who = expression_at((unsigned long)step->a);
@@ -5425,7 +5463,15 @@ static void script_run_steps(long script, long tick)
 
 			value = 1.0f;
 			if ((unsigned long)step->b != 0xFFFFFFFFUL && !evaluate((unsigned long)step->b, &value, 0))
+			{
+				/* (h3-ai3, the audit's L4: an unknowable boolean leaves the flags as they are) */
+				if (__extension__ ({ boolean h3_ai_round3_on(void); h3_ai_round3_on(); }))
+				{
+					s->pc++;
+					break;
+				}
 				value = 1.0f;
+			}
 			for (squad = 0; ai && squad < h3s.squad_count; squad++)
 			{
 				struct data_iterator iterator;
@@ -9278,7 +9324,7 @@ remake_later:
 		static char const *const kinds[] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
 			"zone set", "allegiance", "objective", "won", "bink", "zone volume", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
 			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit", "vignette", "reserve seat", "device flag",
-			"kill volume", "ai grenades", "sleep other", "shield", "equipment", "disregard" };
+			"kill volume", "ai grenades", "sleep other", "shield", "equipment", "disregard", "migrate" };
 		typedef char kinds_names_every_step_kind[NUMBEROF(kinds) == NUMBER_OF_STEP_KINDS ? 1 : -1];
 
 		for (i = 0; i < h3s.script_count; i++)
@@ -9870,6 +9916,20 @@ char const *h3_campaign_script_name(long script)
 }
 
 /* ---------- (h3-ai2) the actors' command scripts' threads (h3_ai_round2.c) */
+
+/* (h3-ai3, patrol points) a point of a scripting point set (the set's index, the point's in it); FALSE none */
+boolean h3_campaign_point_of(long set, long point, float *position)
+{
+	long k;
+
+	if (!h3sv.sets || set < 0 || set >= h3sv.set_count || point < 0 || point >= h3sv.sets[set].count)
+		return FALSE;
+	k = h3sv.sets[set].first + point;
+	if (k < 0 || k >= h3sv.point_count)
+		return FALSE;
+	memcpy(position, h3sv.points[k].position, sizeof(float) * 3);
+	return TRUE;
+}
 
 long h3_campaign_script_count(void)
 {

@@ -1157,8 +1157,23 @@ static char const *t1_vehicle_name(struct actor_datum const *actor)
 /* (t1_filter) the character of the actor being placed (computed once an actor - the audit's L10) */
 static char t1_char_now[48];
 
-/* (section 1b's filter list) whether an actor passes a task's filter */
+static boolean t1_filter_member(struct t1_task const *task, struct actor_datum const *actor, boolean squad_has_leader, long player_unit);
+/* (h3-ai3, AIB-17) each squad's race filters that one of its living members fails, and the squad of the actor filtered now */
+static unsigned long t1_squad_race_fail[T1_MAXIMUM_SQUADS];
+static short t1_squad_now = NONE;
+
+/* (section 1b's filter list) whether an actor passes a task's filter; h3-ai3, spec AIB-17 (INFERRED from the task counts):
+a race filter (20-33) admits a squad as a whole - only when every living member is of that race */
 static boolean t1_filter(struct t1_task const *task, struct actor_datum const *actor, boolean squad_has_leader, long player_unit)
+{
+	boolean h3_ai2_step(int step);
+
+	if (task->filter >= 20 && task->filter <= 33 && t1_squad_now != NONE && h3_ai2_step(15))
+		return !(t1_squad_race_fail[t1_squad_now] & (1UL << (task->filter - 20)));
+	return t1_filter_member(task, actor, squad_has_leader, player_unit);
+}
+
+static boolean t1_filter_member(struct t1_task const *task, struct actor_datum const *actor, boolean squad_has_leader, long player_unit)
 {
 	char const *character = t1_char_now;
 	char const *vehicle;
@@ -1424,6 +1439,7 @@ static void t1_run(long tick)
 		squad_objective[s] = NONE;
 		squad_group[s] = NONE;
 		squad_leader[s] = 0;
+		t1_squad_race_fail[s] = 0;
 		if (!h3_campaign_squad_get(s, &name, &encounter, &objective, &group, &placed) || !placed || encounter < 0 || encounter >= T1_ENCOUNTERS)
 			continue;
 		squad_objective[s] = t1_squad_objective(objective, group);
@@ -1464,6 +1480,23 @@ static void t1_run(long tick)
 			t1_character(actor, character, sizeof(character));
 			if (t1_leader_kind(character))
 				squad_leader[t1.actor_squad[absolute]] = 1;
+			/* (h3-ai3, spec AIB-17: the race filters 20-33 a member does not pass - a squad passes as a whole) */
+			{
+				struct t1_task probe;
+				short f;
+				char was[sizeof(t1_char_now)];
+
+				memcpy(was, t1_char_now, sizeof(was));
+				memset(&probe, 0, sizeof(probe));
+				snprintf(t1_char_now, sizeof(t1_char_now), "%s", character);
+				for (f = 20; f <= 33; f++)
+				{
+					probe.filter = f;
+					if (!t1_filter_member(&probe, actor, FALSE, player_unit))
+						t1_squad_race_fail[t1.actor_squad[absolute]] |= 1UL << (f - 20);
+				}
+				memcpy(t1_char_now, was, sizeof(was));
+			}
 		}
 	}
 	/* (the dead: a body in their task and every task above it - H3; an actor erased or gone with no dead unit is no
@@ -1512,6 +1545,7 @@ static void t1_run(long tick)
 				if (absolute < 0 || absolute >= MAXIMUM_ACTORS || actor->meta.swarm)
 					continue;
 				was = t1.actor_task[absolute];
+				t1_squad_now = squad;
 				if (pass == 0)
 				{
 					struct t1_task const *task = was != NONE ? &t1.tasks[was] : NULL;
@@ -1672,6 +1706,63 @@ H2_ALIGN boolean h3_ai1_task_value(unsigned long ai_value, int what, float *valu
 	}
 	else
 		*value = (float)t->subtree;
+	return TRUE;
+}
+
+/* (h3-ai3, h3_ai_round2.c) the mean point of the held task's area nearest a point (FALSE: no task with areas) */
+H2_ALIGN boolean h3_ai1_actor_area_point(long actor_index, real_point3d const *near, real_point3d *point)
+{
+	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index), k;
+	struct t1_task const *task;
+	float best = 1e30f;
+
+	if (!h3_ai1_step(2) || !t1.loaded || absolute < 0 || absolute >= MAXIMUM_ACTORS || t1.actor_of[absolute] != actor_index ||
+		t1.actor_task[absolute] == NONE)
+	{
+		return FALSE;
+	}
+	task = &t1.tasks[t1.actor_task[absolute]];
+	for (k = 0; k < task->area_count; k++)
+	{
+		struct t1_task_area const *ta = &t1.task_areas[task->area_first + k];
+		struct t1_area const *area;
+		float dx, dy, dz, d;
+
+		if (ta->area == NONE)
+			continue;
+		area = &t1.areas[ta->area];
+		dx = area->mean[0] - near->x;
+		dy = area->mean[1] - near->y;
+		dz = area->mean[2] - near->z;
+		d = dx * dx + dy * dy + dz * dz;
+		if (d < best)
+		{
+			best = d;
+			point->x = area->mean[0];
+			point->y = area->mean[1];
+			point->z = area->mean[2];
+		}
+	}
+	return best < 1e29f;
+}
+
+/* (h3-ai3, h3_campaign.c) whether the mission's objectives loaded */
+H2_ALIGN boolean h3_ai1_objectives_loaded(void)
+{
+	return t1.loaded;
+}
+
+/* (h3-ai3, h3_ai_round2.c) the flags of the task that holds an actor (0x10 suppress combat); FALSE none */
+H2_ALIGN boolean h3_ai1_actor_task_flags(long actor_index, unsigned short *flags)
+{
+	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
+
+	if (!h3_ai1_step(2) || !t1.loaded || absolute < 0 || absolute >= MAXIMUM_ACTORS || t1.actor_of[absolute] != actor_index ||
+		t1.actor_task[absolute] == NONE)
+	{
+		return FALSE;
+	}
+	*flags = t1.tasks[t1.actor_task[absolute]].flags;
 	return TRUE;
 }
 
@@ -2501,6 +2592,10 @@ void h3_ai1_checkpoint(boolean restore) { (void)restore; }
 void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scenario) { (void)cache; (void)scenario; }
 boolean h3_ai1_writes_positions(void) { return FALSE; }
 boolean h3_ai1_task_value(unsigned long ai_value, int what, float *value) { (void)ai_value; (void)what; (void)value; return FALSE; }
+struct real_point3d;
+boolean h3_ai1_actor_area_point(long actor_index, void const *near, void *point) { (void)actor_index; (void)near; (void)point; return FALSE; }
+boolean h3_ai1_objectives_loaded(void) { return FALSE; }
+boolean h3_ai1_actor_task_flags(long actor_index, unsigned short *flags) { (void)actor_index; (void)flags; return FALSE; }
 boolean h3_ai1_actor_tasked(long actor_index) { (void)actor_index; return FALSE; }
 long h3_ai1_position_groups(long actor_index, boolean searching, long engine_groups) { (void)actor_index; (void)searching; return engine_groups; }
 void h3_ai1_grenades_set(boolean on) { (void)on; }

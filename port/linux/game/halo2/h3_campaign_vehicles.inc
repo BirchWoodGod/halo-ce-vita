@@ -1961,11 +1961,85 @@ static void vehicle_unload(long vehicle, char const *seat, char const *who)
 	}
 }
 
+/* (h3-ai3, AL-14) one actor of a riding squad set down under its vehicle */
+static void vehicle_exit_one(long vehicle, long squad, char const *who)
+{
+	struct h3s_squad *s = &h3s.squads[squad];
+	struct h3sv_vehicle *v = &h3sv.vehicles[vehicle];
+	struct scenario *scenario = global_scenario_get();
+	struct encounter_definition *definition;
+	long before[64], before_count = 0, places = 1, k;
+	real_point3d here, ground;
+	struct data_iterator iterator;
+	struct actor_datum *actor;
+
+	if (!scenario || s->encounter >= scenario->ai_encounters.count)
+		return;
+	definition = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, s->encounter, struct encounter_definition);
+	if (definition->squads.count > 0)
+		places = TAG_BLOCK_GET_ELEMENT(&definition->squads, 0, struct squad_definition)->starting_locations.count;
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL && before_count < 64)
+		if ((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) == s->encounter)
+			before[before_count++] = iterator.datum_index;
+	encounter_prepare(s->encounter);
+	encounter_spawn_actor((long)s->encounter, 0);
+	s->placed = TRUE;
+	s->created = TRUE;
+	s->wanted = TRUE;
+	s->exited++;
+	if (vehicle_there(v))
+		object_get_origin(v->object, &here);
+	else
+		here.x = v->position[0], here.y = v->position[1], here.z = v->position[2];
+	if (!ground_under(&here, &ground))
+	{
+		ground = here;
+		ground.z -= 2.0f;
+	}
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		real_point3d at;
+		float angle = 1.1f * (float)s->exited;
+
+		if ((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != s->encounter || actor->meta.unit_index == NONE ||
+			!object_try_and_get(actor->meta.unit_index))
+			continue;
+		for (k = 0; k < before_count && before[k] != iterator.datum_index; k++)
+			;
+		if (k < before_count)
+			continue;
+		at.x = ground.x + 1.4f * (float)cos(angle);
+		at.y = ground.y + 1.4f * (float)sin(angle);
+		at.z = ground.z + 0.1f;
+		object_set_position(actor->meta.unit_index, &at, NULL, NULL);
+		h3sv.dropped++;
+		{
+			void h3_ai3_mark_unloaded(long actor_index);
+
+			h3_ai3_mark_unloaded(iterator.datum_index);
+		}
+	}
+	s->spawned = ai_scripting_living_count((long)s->encounter);
+	if (s->exited >= places)
+	{
+		s->riding = 0;
+		s->riding_seat[0] = 0;
+	}
+	if (s->objective != s->first_objective)
+		squad_migrate(squad, s->objective, "unloaded");
+	platform_log("h3 campaign: %s: one of %s out of the %s (%d of %ld) at tick %ld", who, s->name, vehicle_short_name(v->palette), (int)s->exited,
+		places, (long)game_time_get());
+}
+
 /* (ai_vehicle_exit) the squads an AI value names that ride a vehicle: unloaded from it */
 static void vehicles_exit(unsigned long ai, char const *who)
 {
 	long squad;
 
+	if (getenv("HALO_H3_AI2_LOG"))
+		platform_log("h3 campaign: %s: ai_vehicle_exit of ai value %08lx (kind %lu) at tick %ld", who, ai, ai >> 29, (long)game_time_get());
 	for (squad = 0; squad < h3s.squad_count; squad++)
 	{
 		struct h3s_squad *s = &h3s.squads[squad];
@@ -1974,6 +2048,14 @@ static void vehicles_exit(unsigned long ai, char const *who)
 
 		if (!s->riding || !ai_value_names(ai, squad) || vehicle < 0 || vehicle >= h3sv.vehicle_count)
 			continue;
+		/* (h3-ai3, spec h3/ai-allies.md AL-14: an actor's value - "squad/N", object_get_ai of ai_get_object - lets that one
+		actor out: one of the squad made under the dropship, the rest aboard; the squad stays riding until all its places
+		are out. HALO_H3_AI3_EXIT=0: the whole squad, as h3-ai2) */
+		if ((ai >> 29) == 4 && s->encounter != NONE && __extension__ ({ boolean h3_ai2_switch(int step); h3_ai2_switch(12); }))
+		{
+			vehicle_exit_one(vehicle, squad, who);
+			continue;
+		}
 		/* (that squad alone: its own seat) */
 		snprintf(seat, sizeof(seat), "%s", s->riding_seat[0] ? s->riding_seat : "");
 		{

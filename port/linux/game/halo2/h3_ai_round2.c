@@ -63,6 +63,10 @@ Tests (change nothing): HALO_H3_AI2_LOG=1 events logged.
 #include "scenario/scenario.h"
 #include "tag_files/tag_groups.h"
 #include "h3_cache.h"
+#include "physics/collisions.h"
+#include "items/weapons.h"
+#include "items/weapon_definitions.h"
+#include "items/projectile_definitions.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -92,6 +96,16 @@ boolean h3_campaign_set_global(unsigned long global_datum, unsigned long value_d
 long h3_campaign_squad_count(void);
 boolean h3_campaign_squad_get(long squad, char const **name, short *encounter, short *objective, short *group, boolean *placed);
 
+/* (h3_ai.c, round 3) the actor's ramps for its weapon: normal, heroic, legendary - each start, end, seconds; FALSE none */
+boolean h3_ai_fire_ramps_of(long actor_index, float const **ramps);
+
+boolean h3_ai1_actor_task_flags(long actor_index, unsigned short *flags);
+boolean h3_ai1_actor_area_point(long actor_index, real_point3d const *near, real_point3d *point);
+boolean h3_campaign_point_of(long set, long point, float *position);
+extern void h3_ai1_point_resolve(real_point3d const *point, short *cluster_index, long *surface_index);
+struct a2_actor;
+static boolean a3_patrol_target(struct a2_actor const *a, real_point3d *point);
+
 /* (the engine's) */
 extern void actor_berserk(long actor_index, boolean berserk);
 extern boolean actor_move_halt(long actor_index);
@@ -106,6 +120,16 @@ enum
 	A2_TARGETS,
 	A2_UNLOAD,
 	A2_TASK_STATUS,
+	/* (round 3, h3-ai3: HALO_H3_AI_ROUND3=0 - none of these, and round 2's fixes off - is h3-ai2 exactly) */
+	A3_MOVES,               /* audit H1/H2: a script's skipped move ends its thread */
+	A3_SIGHT,               /* audit M1-M3, P-9: sight by character and state, friends' shots, search >= idle */
+	A3_AIM,                 /* ACC-10/11: aim point, burst point in wu, per-round cone, the weapon's spread */
+	A3_PATROL,              /* AIB-14b: patrol points and their scripts */
+	A3_ASLEEP,              /* AIB-15: asleep by activity name */
+	A3_EXIT,                /* AL-14, P-9: ai_vehicle_exit of one actor, ai_migrate */
+	A3_SUPPRESS,            /* AL-15/P-9: a suppress-combat task holds fire until a shot is fired */
+	A3_FORCE,               /* AIB-16: cs_force_combat_status active: 3 one update, then 2, released */
+	A3_FILTERS,             /* AIB-17: race filters by the squad as a whole */
 	NUMBER_OF_A2_STEPS,
 
 	A2_MODE_ASLEEP = 1,
@@ -124,7 +148,7 @@ enum
 
 static struct
 {
-	int round;
+	int round, round3;
 	int steps[NUMBER_OF_A2_STEPS];
 	int log;
 } a2 = { .round = -1 };
@@ -132,17 +156,36 @@ static struct
 static void a2_switches(void)
 {
 	static char const *const names[NUMBER_OF_A2_STEPS] = { "HALO_H3_AI2_SCRIPTS", "HALO_H3_AI2_ALARM", "HALO_H3_AI2_PERCEPTION",
-		"HALO_H3_AI2_ACCURACY", "HALO_H3_AI2_TARGETS", "HALO_H3_AI2_UNLOAD", "HALO_H3_AI2_TASK_STATUS" };
+		"HALO_H3_AI2_ACCURACY", "HALO_H3_AI2_TARGETS", "HALO_H3_AI2_UNLOAD", "HALO_H3_AI2_TASK_STATUS", "HALO_H3_AI3_MOVES",
+		"HALO_H3_AI3_SIGHT", "HALO_H3_AI3_AIM", "HALO_H3_AI3_PATROL", "HALO_H3_AI3_ASLEEP", "HALO_H3_AI3_EXIT", "HALO_H3_AI3_SUPPRESS",
+		"HALO_H3_AI3_FORCE", "HALO_H3_AI3_FILTERS" };
 	int k;
 
 	if (a2.round >= 0)
 		return;
 	a2.round = !(getenv("HALO_H3_AI_ROUND2") && !atoi(getenv("HALO_H3_AI_ROUND2")));
+	a2.round3 = a2.round && !(getenv("HALO_H3_AI_ROUND3") && !atoi(getenv("HALO_H3_AI_ROUND3")));
 	for (k = 0; k < NUMBER_OF_A2_STEPS; k++)
-		a2.steps[k] = a2.round && !(getenv(names[k]) && !atoi(getenv(names[k])));
+		a2.steps[k] = (k < A3_MOVES ? a2.round : a2.round3) && !(getenv(names[k]) && !atoi(getenv(names[k])));
 	a2.log = getenv("HALO_H3_AI2_LOG") ? atoi(getenv("HALO_H3_AI2_LOG")) : 0;
+	platform_log("h3 ai3: round 3 %s: moves %d, sight %d, aim %d, patrol %d, asleep %d, exit %d, suppress %d, force %d, filters %d",
+		a2.round3 ? "on" : "off (h3-ai2)", a2.steps[A3_MOVES], a2.steps[A3_SIGHT], a2.steps[A3_AIM], a2.steps[A3_PATROL], a2.steps[A3_ASLEEP],
+		a2.steps[A3_EXIT], a2.steps[A3_SUPPRESS], a2.steps[A3_FORCE], a2.steps[A3_FILTERS]);
 	platform_log("h3 ai2: round 2 %s: scripts %d, alarm %d, perception %d, accuracy %d, targets %d, unload %d, task status %d",
 		a2.round ? "on" : "off (h3-ai1)", a2.steps[0], a2.steps[1], a2.steps[2], a2.steps[3], a2.steps[4], a2.steps[5], a2.steps[6]);
+}
+
+/* round 3 on (its fixes to round 2's steps: the audit's M4, M7, L1, L3, L4, L6, L8) */
+static boolean a3_on(void)
+{
+	a2_switches();
+	return a2.round3 != 0;
+}
+
+/* (h3_campaign.c) round 3's fixes on */
+H2_ALIGN boolean h3_ai_round3_on(void)
+{
+	return a3_on();
 }
 
 /* the step's switch alone (the level's make: no level loaded yet) */
@@ -184,12 +227,22 @@ struct a2_actor
 	/* (step 3) */
 	long hear_tick;             /* (searching from this tick, NONE none) */
 	long search_until;          /* (a heard shot's search: looking toward it until this tick) */
+	boolean heard_enemy;        /* (round 3, M2: the heard shot an enemy's) */
+	long shot_heard_tick;       /* (round 3, AL-15: the last shot it heard - any side's -, 0 none) */
+	boolean asleep_set;         /* (round 3, AIB-15) */
+	short patrol_location;      /* (round 3, AIB-14b: its starting location's index in a2_locations, NONE none) */
+	short patrol_point;
+	long patrol_wait_until;     /* (0 walking to the point) */
+	boolean patrol_done;
+	boolean unloaded;           /* (round 3, AL-14: set down from a dropship) */
+	real_point3d stuck_at;      /* (round 3, P-9: an ally's walk to its task's area that does not get there) */
+	long stuck_since;
 	long notice_unit;           /* (the enemy it is becoming aware of: its awareness kept across glimpses) */
 	float notice;
 	long notice_tick;
 	real_point3d heard_at;
 	/* (step 4) */
-	long accuracy_target, accuracy_since;
+	long accuracy_target, accuracy_since, accuracy_seen;
 };
 
 static struct
@@ -198,7 +251,7 @@ static struct
 	long last_tick;
 	void const *scenario;
 	/* (counts, the log) */
-	long scripts_started, scripts_aborted, scripts_ended, task_scripts, statements_skipped, berserks, forced;
+	long scripts_started, scripts_aborted, scripts_ended, task_scripts, statements_skipped, berserks, forced, moves_ended, suppressed, placed_asleep, patrol_arrivals, allies_placed;
 	long alarms, alarmed, heard_search, heard_wake, footsteps;
 	long last_logged;
 } a2s;
@@ -207,11 +260,17 @@ static struct a2_actor a2_keep[MAXIMUM_ACTORS];
 static long a2_keep_tick = NONE;
 
 /* the fire team's and starting locations' command scripts (the level's make) */
+enum { A3_PATROL_POINTS = 8, A3_ACTIVITY_NONE = 0, A3_ACTIVITY_ASLEEP, A3_ACTIVITY_PATROL };
 static struct
 {
 	short squad;
 	short script;
 	float position[3];
+	/* (round 3: AIB-15's activity - the location's name, else its fire team's -, AIB-14b's patrol points) */
+	short activity;
+	short point_set;
+	short patrol_count;
+	struct { short point; short script; float delay; } patrol[A3_PATROL_POINTS];
 } *a2_locations;
 static long a2_location_count;
 
@@ -235,6 +294,7 @@ static void a2_actors_reset(void)
 		a2s.actors[k].wake_tick_alarm = NONE;
 		a2s.actors[k].accuracy_target = NONE;
 		a2s.actors[k].notice_unit = NONE;
+		a2s.actors[k].patrol_location = NONE;
 	}
 }
 
@@ -258,6 +318,7 @@ static struct a2_actor *a2_actor(long actor_index)
 		a->wake_tick_alarm = NONE;
 		a->accuracy_target = NONE;
 		a->notice_unit = NONE;
+		a->patrol_location = NONE;
 		a->vitality = -1.0f;
 	}
 	return a;
@@ -305,7 +366,7 @@ cs_b1_wait_and_wake; the Jackal squads and cov_b1_grunts_reinf: cs_b1_reinf), a 
 (cov_b1_turrets: cs_b1_get_in_turret_0/1), the location's own winning; -1 none (Q-AI2-1). */
 H2_ALIGN void h3_ai2_load(struct h3_cache *cache, unsigned long scenario)
 {
-	long count = 0, i, with = 0, scripts = h3_campaign_script_count();
+	long count = 0, i, with = 0, scripts = h3_campaign_script_count(), asleep = 0, patrols = 0;
 	unsigned long squads = 0;
 
 	free(a2_locations);
@@ -343,6 +404,42 @@ H2_ALIGN void h3_ai2_load(struct h3_cache *cache, unsigned long scenario)
 					script = NONE;
 				a2_locations[a2_location_count].squad = (short)i;
 				a2_locations[a2_location_count].script = script;
+				/* (round 3, AIB-15 / AIB-14b, MEASURED fields: the activity name, a string id - the location's +0x70, else the
+				fire team's +0x3C; patrol points - the location's +0x7C, else the fire team's +0x48, 0x38 each: point 0, delay
+				4 (s), command script 0x34 -, of the location's point set +0x78) */
+				{
+					unsigned long cell = cells + 0x60UL * (unsigned long)c, block = 0;
+					unsigned long activity = h3_cache_read32(cache, at + 0x70);
+					char const *name;
+					long point_count = 0, k2;
+
+					if (!activity || !*h3_cache_string(cache, activity))
+						activity = h3_cache_read32(cache, cell + 0x3C);
+					name = activity ? h3_cache_string(cache, activity) : "";
+					a2_locations[a2_location_count].activity = !strcmp(name, "asleep") || !strcmp(name, "sleep") ? A3_ACTIVITY_ASLEEP :
+						!strcmp(name, "patrol") ? A3_ACTIVITY_PATROL : A3_ACTIVITY_NONE;
+					a2_locations[a2_location_count].point_set = h3_cache_read16(cache, at + 0x78);
+					a2_locations[a2_location_count].patrol_count = 0;
+					if (!h3_cache_block(cache, at + 0x7C, 0x38, &point_count, &block) || point_count < 1)
+					{
+						point_count = 0;
+						if (!h3_cache_block(cache, cell + 0x48, 0x38, &point_count, &block))
+							point_count = 0;
+					}
+					for (k2 = 0; k2 < point_count && k2 < A3_PATROL_POINTS; k2++)
+					{
+						unsigned long pa = block + 0x38UL * (unsigned long)k2;
+						short pscript = h3_cache_read16(cache, pa + 0x34);
+
+						a2_locations[a2_location_count].patrol[k2].point = h3_cache_read16(cache, pa);
+						a2_locations[a2_location_count].patrol[k2].delay = h3_cache_readf(cache, pa + 4);
+						a2_locations[a2_location_count].patrol[k2].script = pscript >= 0 && pscript < scripts &&
+							h3_campaign_script_type(pscript) == 4 ? pscript : (short)NONE;
+						a2_locations[a2_location_count].patrol_count++;
+					}
+					asleep += a2_locations[a2_location_count].activity == A3_ACTIVITY_ASLEEP;
+					patrols += a2_locations[a2_location_count].patrol_count > 0;
+				}
 				for (k = 0; k < 3; k++)
 					a2_locations[a2_location_count].position[k] = h3_cache_readf(cache, at + 8 + 4 * (unsigned long)k);
 				with += script != NONE;
@@ -350,7 +447,8 @@ H2_ALIGN void h3_ai2_load(struct h3_cache *cache, unsigned long scenario)
 			}
 		}
 	}
-	platform_log("h3 ai2: %ld starting locations read, %ld with a command script (theirs or their fire team's)", a2_location_count, with);
+	platform_log("h3 ai2: %ld starting locations read, %ld with a command script (theirs or their fire team's); %ld asleep, %ld with patrol "
+		"points", a2_location_count, with, asleep, patrols);
 }
 
 /* ---------- step 1: command scripts (P-6, AIB-5)
@@ -465,6 +563,22 @@ static boolean a2_boolean_argument(struct a2_actor const *a, unsigned long datum
 	return a2_value(a, datum, &value) ? value != 0.0f : fallback;
 }
 
+/* (round 3) a statement that moves its actor or its vehicle */
+static boolean a2_is_move(char const *name)
+{
+	static char const *const starts[] = { "cs_go_", "cs_fly_", "cs_move_", "cs_jump", "cs_teleport", "cs_land", "cs_approach",
+		"cs_custom_animation", "cs_follow", "cs_swarm", "cs_vehicle_speed", "cs_vehicle_boost", "cs_set_behavior", "ai_vehicle_enter",
+		"cs_posture_set", "cs_action", "unit_enter_vehicle", "vehicle_load", "cs_crouch", "cs_walk", "cs_deploy" };
+	unsigned long k;
+
+	for (k = 0; k < NUMBEROF(starts); k++)
+	{
+		if (!strncmp(name, starts[k], strlen(starts[k])))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* a statement; FALSE: the thread waits (its wake tick or its condition) */
 static boolean a2_cs_statement(long actor_index, struct a2_actor *a, unsigned long datum, long tick)
 {
@@ -550,6 +664,16 @@ static boolean a2_cs_statement(long actor_index, struct a2_actor *a, unsigned lo
 		{
 			a->force_status = (short)value;
 			a2s.forced++;
+			/* (round 3, AIB-16: status 3 in the next update - an asleep actor straight from 0 -, 2 (alert, no target, no
+			search) the update after; the actor is its task's again. Here: woken, this engine's wary for one update, "been
+			in combat" so that it reports 2 after) */
+			if (h3_ai2_step(A3_FORCE) && value >= 2.0f)
+			{
+				if (actor->state.mode < A2_MODE_COMBAT)
+					actor->state.mode = A2_MODE_COMBAT;
+				actor_stimulus_suspicion(actor_index, A2_STATUS_WARY, 2);
+				actor->state.been_in_combat = TRUE;
+			}
 		}
 	}
 	else if (strstr(name, "berserk") || ((!strcmp(name, "cs_action") || !strcmp(name, "cs_action_at_player") ||
@@ -576,6 +700,15 @@ static boolean a2_cs_statement(long actor_index, struct a2_actor *a, unsigned lo
 			a2_cs_log(actor, actor_index, "berserks by", tick);
 		}
 	}
+	else if (h3_ai2_step(A3_MOVES) && a2_is_move(name))
+	{
+		/* (round 3, the audit's H1/H2: a move this thread cannot make - cs_go_to, cs_fly_to, ai_vehicle_enter, a custom
+		animation ... - ends it here: the actor is released to its task and fights; no later wait holds it for good, no
+		later set flags early what the move was for. INFERRED stand-in for running the moves) */
+		a2s.moves_ended++;
+		a2_cs_end(actor_index, "ends at a move it does not make", tick);
+		return FALSE;
+	}
 	else
 		a2s.statements_skipped++;
 	return TRUE;
@@ -599,7 +732,7 @@ static void a2_cs_update(long actor_index, struct actor_datum *actor, struct a2_
 		a2_cs_end(actor_index, "ends on alert", tick);
 		return;
 	}
-	if (a->abort_damage && vitality < a->vitality - 1e-4f)
+	if ((a->abort_damage || h3_ai2_step(A3_MOVES)) && vitality < a->vitality - 1e-4f)
 	{
 		a2_cs_end(actor_index, "ends on damage", tick);
 		return;
@@ -671,6 +804,36 @@ H2_ALIGN void h3_ai2_actor_orders(long actor_index)
 		actor->orders.look.primary_direction.type = _direction_specification_point;
 		actor->orders.look.primary_direction.point = a->heard_at;
 	}
+	/* (round 3, AIB-14b: walking to its patrol point - not while a script holds it still) */
+	if (a->patrol_location != NONE && !a->patrol_done && !a->patrol_wait_until && (!a->running || a->moving) && h3_ai2_step(A3_PATROL))
+	{
+		real_point3d point;
+		short cluster;
+		long surface;
+
+		if (a3_patrol_target(a, &point))
+		{
+			extern boolean actor_move_to_point(long actor_index, real_point3d const *destination, long surface_index, long ignore_target_object_index);
+
+			h3_ai1_point_resolve(&point, &cluster, &surface);
+			actor_move_to_point(actor_index, &point, surface, NONE);
+		}
+	}
+	/* (round 3, AL-15 / P-9: a task flagged "suppress combat" - every ally task at The Ark's bowl and on Sierra 117 - lets
+	its actor see and attend enemies but not fire until a shot has been fired in the encounter: here, until it has heard
+	any shot, its side's or the enemy's (INFERRED from the three measured fights)) */
+	if (h3_ai2_step(A3_SUPPRESS) && !a->shot_heard_tick)
+	{
+		unsigned short flags;
+
+		if (h3_ai1_actor_task_flags(actor_index, &flags) && (flags & 0x10))
+		{
+			actor->orders.combat.shoot_at_target = FALSE;
+			actor->orders.combat.throw_grenade = FALSE;
+			actor->orders.combat.bombard_target = FALSE;
+			a2s.suppressed++;
+		}
+	}
 	if (!a->running || !h3_ai2_step(A2_SCRIPTS))
 		return;
 	if (!a->moving && actor->state.action != _actor_action_vehicle)
@@ -682,7 +845,7 @@ H2_ALIGN void h3_ai2_actor_orders(long actor_index)
 		actor->orders.combat.bombard_target = FALSE;
 	}
 	/* (cs_force_combat_status: alert or more - Halo 3's 3 "active": this engine's wary status, no target) */
-	if (a->force_status >= 2 && actor->state.mode == A2_MODE_COMBAT && actor->state.combat_status < A2_STATUS_WARY)
+	if (a->force_status >= 2 && !h3_ai2_step(A3_FORCE) && actor->state.mode == A2_MODE_COMBAT && actor->state.combat_status < A2_STATUS_WARY)
 		actor_stimulus_suspicion(actor_index, a->force_status >= 4 ? A2_STATUS_INVESTIGATE : A2_STATUS_WARY, 300);
 }
 
@@ -860,6 +1023,47 @@ static float a2_search_seconds(struct actor_datum const *actor)
 	return 8.0f;
 }
 
+/* P-2's idle rate (per update) at a distance and an angle off the look */
+static float a2_idle_rate(float d, float angle)
+{
+	if (d <= 4.0f && angle <= 52.5f)
+		return 1.0f / 30.0f;
+	if (angle <= 25.0f && d < 14.0f)
+	{
+		float fa = angle <= 10.0f ? 1.0f : (float)pow((25.0f - angle) / 15.0f, 4.0);
+		float fd = d <= 8.0f ? 1.0f : (float)pow((14.0f - d) / 6.0f, 1.34);
+
+		return fa * fd / 29.0f;
+	}
+	return 0.0f;
+}
+
+/* (round 3, M3) P-4's measured range of a still target's notice for the character, each actor its own place in it */
+static float a2_search_seconds_measured(struct actor_datum const *actor, long actor_index)
+{
+	char const *name = actor->meta.variant_definition_index != NONE ? tag_get_name(actor->meta.variant_definition_index) : "";
+	float u = (a2_jitter(actor_index) - 0.6f) / 0.8f;
+
+	if (strstr(name, "brute"))
+		return 5.1f + 3.2f * u;
+	if (strstr(name, "jackal"))
+		return 3.6f + 5.5f * u;
+	if (strstr(name, "grunt"))
+		return 11.8f + 1.8f * u;
+	return 6.0f + 4.0f * u;
+}
+
+/* the player's team (NONE) */
+static short a2_player_team(void)
+{
+	long player = local_player_get_player_index(0);
+	struct object_datum *unit;
+
+	if (player == NONE || player_get(player)->unit_index == NONE || !(unit = object_try_and_get(player_get(player)->unit_index)))
+		return NONE;
+	return unit->object.owner_team_index;
+}
+
 /* the awareness of one enemy kept across glimpses (INFERRED): the engine starts a prop's awareness from 0 each time it
 comes back into view, while P-2's idle actors look around (+-60 deg) and P-4's search sweeps - the measured times are the
 whole time to notice. It falls back by 1 every 60 s it is not seen; another enemy's begins once the last has not been
@@ -883,6 +1087,13 @@ static void a2_notice_keep(long actor_index, struct prop_datum const *prop, real
 		a->notice = MAX(0.0f, a->notice - (float)(tick - a->notice_tick - 1) / (60.0f * TICKS_PER_SECOND));
 	a->notice += *delta;
 	a->notice_tick = tick;
+	/* (round 3, the audit's L8: used up when it notices - a lost target is noticed again from the start) */
+	if (a->notice >= 1.0f && a3_on())
+	{
+		*delta = 1.0f - prop->awareness + 0.001f;
+		a->notice = 0.0f;
+		return;
+	}
 	if (a2.log >= 2 && prop->player && tick % 15 == 0)
 		platform_log("h3 ai2: notice %ld: actor %lx: +%.4f -> %.2f (awareness %.2f, visibility %d, status %d, suspicion %d)", tick,
 			(unsigned long)actor_index, *delta, a->notice, prop->awareness, (int)prop->visibility, (int)actor_get(actor_index)->state.combat_status,
@@ -931,8 +1142,50 @@ H2_ALIGN boolean h3_ai2_awareness(long actor_index, long prop_index, short knowl
 	look = length > 0.001f ? (to.i * actor->input.looking_vector.i + to.j * actor->input.looking_vector.j + to.k * actor->input.looking_vector.k) /
 		length : 1.0f;
 	angle = (float)acos(PIN(look, -1.0f, 1.0f)) * 57.29578f;
+	if (h3_ai2_step(A3_SIGHT))
+	{
+		/* (round 3, the audit's M1-M3, P-9) */
+		char const *variant = actor->meta.variant_definition_index != NONE ? tag_get_name(actor->meta.variant_definition_index) : "";
+		float scale = strstr(variant, "sniper") ? 1.5f : 1.0f;     /* (a sniper's sight block 45 wu, the others' 30: INFERRED) */
+		float idle = a2_idle_rate(d / scale, angle);
+		short player_team = a2_player_team();
+		boolean ally = player_team != NONE && !game_team_is_enemy(actor->meta.team_index, player_team);
+		boolean searching = knowledge_type == 2 || actor->state.combat_status >= A2_STATUS_INVESTIGATE ||
+			actor->state.suspicion_combat_status >= A2_STATUS_INVESTIGATE;
+		/* (enemies woken without a target - AIB-16's status 2 - notice "by ordinary sight" (AIB-16, P-9's 3310 notice): the
+		idle rule; the alert sight is the allies' - INFERRED split of P-9's "allies and woken enemies") */
+		boolean alert = ally;
+
+		/* (in a vehicle or on a turret: the engine's own - the perception block for it was not measured) */
+		if (actor->input.vehicle_index != NONE)
+			return FALSE;
+		if (searching)
+		{
+			float speed = (float)sqrt(prop->velocity.i * prop->velocity.i + prop->velocity.j * prop->velocity.j) * TICKS_PER_SECOND;
+			float search;
+
+			if (speed > 1.0f)
+			{
+				float f = d <= 10.0f ? 1.0f : d >= 25.0f ? 0.0f : (25.0f - d) / 15.0f;
+
+				search = (1.0f / 9.0f) * f * f;
+			}
+			else
+				search = d >= 30.0f ? 0.0f : 1.0f / (a2_search_seconds_measured(actor, actor_index) * TICKS_PER_SECOND);
+			/* (M3: never slower than the idle sight - P-4: 1 s at 5 wu) */
+			*delta = MAX(search, idle);
+		}
+		else if (alert)
+		{
+			/* (P-9: an alert actor - status 2-3: allies from their dropship on, woken enemies - sees an enemy in its view out to
+			at least 43 wu within a few seconds: 2 s here, INFERRED; the engine's cone and its 30 wu sight block bound it) */
+			*delta = MAX(idle, 1.0f / (2.0f * TICKS_PER_SECOND));
+		}
+		else
+			*delta = idle;
+	}
 	/* P-4: searching */
-	if (knowledge_type == 2 || actor->state.combat_status >= A2_STATUS_WARY || actor->state.suspicion_combat_status >= A2_STATUS_WARY)
+	else if (knowledge_type == 2 || actor->state.combat_status >= A2_STATUS_WARY || actor->state.suspicion_combat_status >= A2_STATUS_WARY)
 	{
 		float speed = (float)sqrt(prop->velocity.i * prop->velocity.i + prop->velocity.j * prop->velocity.j) * TICKS_PER_SECOND;
 
@@ -989,6 +1242,8 @@ H2_ALIGN boolean h3_ai2_deaf_to(long actor_index, long prop_index, short effect_
 		a2_units[slot].unit_index = prop->unit_index;
 		a2_units[slot].fired_tick = tick;
 	}
+	if (h3_ai2_step(A3_SUPPRESS) && (a = a2_actor(actor_index)) != NULL)
+		a->shot_heard_tick = tick;
 	if (!h3_ai2_step(A2_PERCEPTION) || actor->meta.swarm)
 		return FALSE;
 	if (a2.log >= 2)
@@ -1010,6 +1265,12 @@ H2_ALIGN boolean h3_ai2_deaf_to(long actor_index, long prop_index, short effect_
 		{
 			a->hear_tick = tick + 2;
 			a->heard_at = prop->body_position;
+			a->heard_enemy = prop->enemy;
+		}
+		else if (prop->enemy && !a->heard_enemy)
+		{
+			a->heard_at = prop->body_position;
+			a->heard_enemy = TRUE;
 		}
 	}
 	return TRUE;
@@ -1038,6 +1299,13 @@ static void a2_hearing_update(long tick)
 		}
 		if (actor->state.mode < A2_MODE_COMBAT)
 			actor->state.mode = A2_MODE_COMBAT;
+		/* (round 3, the audit's M2: a friend's shot alerts - no search toward it, no stare at the friend) */
+		if (!a->heard_enemy && h3_ai2_step(A3_SIGHT))
+		{
+			if (actor->state.combat_status < A2_STATUS_WARY)
+				actor_stimulus_suspicion(iterator.datum_index, A2_STATUS_WARY, A2_WARY_TICKS);
+			continue;
+		}
 		if (actor->state.combat_status < A2_STATUS_DEFINITE)
 		{
 			extern boolean actor_look_secondary(long actor_index, short type, short priority, struct direction_specification const *direction);
@@ -1093,6 +1361,15 @@ H2_ALIGN boolean h3_ai2_accuracy(long actor_index, real *accuracy)
 		return FALSE;
 	variant = actor->meta.variant_definition_index != NONE ? tag_get_name(actor->meta.variant_definition_index) : NULL;
 	bounds = variant && strstr(variant, "odst") ? a2_bounds_odst[difficulty] : a2_bounds[difficulty];
+	/* (round 3, the audit's M4: the character's own ramp for this weapon, as the disc gives it - Normal (Easy too), Heroic,
+	Legendary) */
+	if (a3_on())
+	{
+		float const *ramps;
+
+		if (h3_ai_fire_ramps_of(actor_index, &ramps) && ramps[3 * (difficulty <= 1 ? 0 : difficulty - 1) + 2] > 0.0f)
+			bounds = ramps + 3 * (difficulty <= 1 ? 0 : difficulty - 1);
+	}
 	if (actor->control.current_fire_target_type == 1 /* (_actor_fire_target_prop) */ && actor->control.current_fire_target_prop_index != NONE)
 	{
 		struct prop_datum *prop = prop_try_and_get(actor->control.current_fire_target_prop_index);
@@ -1101,6 +1378,11 @@ H2_ALIGN boolean h3_ai2_accuracy(long actor_index, real *accuracy)
 	}
 	else if (actor->target.target_prop_index != NONE)
 		target = prop_get(actor->target.target_prop_index)->unit_index;
+	/* (round 3, L3: a target gone NONE for under 1.5 s - the 8 <-> 6 flicker - keeps its time) */
+	if (a3_on() && target == NONE && a->accuracy_target != NONE && tick - a->accuracy_seen <= 45 && tick >= a->accuracy_seen)
+		target = a->accuracy_target;
+	else if (target != NONE)
+		a->accuracy_seen = tick;
 	if (target != a->accuracy_target || tick < a->accuracy_since)
 	{
 		a->accuracy_target = target;
@@ -1115,6 +1397,7 @@ H2_ALIGN boolean h3_ai2_accuracy(long actor_index, real *accuracy)
 angle, return length bounds and angle, burst duration and separation bounds, damage modifier, projectile error, angular
 velocity, maximum error angle); FALSE none */
 boolean h3_ai_fire_patterns_of(long actor_index, float const **pattern0, float const **pattern1);
+
 
 static float a2_lerp(float a, float b, float t)
 {
@@ -1134,6 +1417,121 @@ H2_ALIGN void h3_ai2_tracking(long actor_index, struct actor_variant_definition 
 	variant->ranged_combat.target_lead_fraction = a2_lerp(p0[2], p1[2], accuracy);
 }
 
+/* (round 3) the held weapon's own spread (deg, its trigger's error bounds' middle; 0 none) and its projectile's guidance */
+static float a3_weapon_spread(struct actor_datum const *actor, float *guided)
+{
+	struct unit_datum *unit = actor->meta.unit_index != NONE ? (struct unit_datum *)object_try_and_get(actor->meta.unit_index) : NULL;
+	short slot = unit ? unit->unit.current_weapon_index : NONE;
+	long weapon = unit && slot >= 0 && slot < MAXIMUM_WEAPONS_PER_UNIT ? unit->unit.weapon_object_indices[slot] : NONE;
+	struct weapon_definition const *definition;
+	struct weapon_trigger_definition const *trigger;
+
+	*guided = 0.0f;
+	if (weapon == NONE || !object_try_and_get(weapon))
+		return 0.0f;
+	definition = (struct weapon_definition const *)tag_get('weap', object_get(weapon)->definition_index);
+	if (!definition || definition->weapon.triggers.count < 1)
+		return 0.0f;
+	trigger = TAG_BLOCK_GET_ELEMENT(&definition->weapon.triggers, 0, struct weapon_trigger_definition);
+	if (a2.log >= 1)
+	{
+		static long logged[8];
+		long k;
+
+		for (k = 0; k < 8 && logged[k] && logged[k] != object_get(weapon)->definition_index + 1; k++)
+			;
+		if (k < 8 && !logged[k])
+		{
+			logged[k] = object_get(weapon)->definition_index + 1;
+			platform_log("h3 ai3: weapon %s: trigger flags %lx, error %.2f..%.2f deg, inner cone %.2f deg, projectiles a shot %d, control flags %lx",
+				tag_get_name(object_get(weapon)->definition_index), (unsigned long)trigger->flags, trigger->projectile_error_angle_lower_bound * 57.29578f,
+				trigger->projectile_error_angle_upper_bound * 57.29578f, trigger->projectile_error_inner_cone_angle * 57.29578f,
+				(int)trigger->projectiles_per_shot, (unsigned long)((struct weapon_datum *)object_get(weapon))->weapon.control_flags);
+		}
+	}
+	if (trigger->projectile.index != NONE)
+	{
+		struct projectile_definition const *projectile = (struct projectile_definition const *)tag_get('proj', trigger->projectile.index);
+
+		*guided = projectile ? projectile->projectile.guided_angular_velocity : 0.0f;
+	}
+	return 0.5f * (trigger->projectile_error_angle_lower_bound + trigger->projectile_error_angle_upper_bound);
+}
+
+/* (round 3) spec h3/ai-accuracy.md ACC-10 (answers Q-AI2-2): the burst's point in world units at the target - the
+pattern's origin radius at the accuracy, held to the maximum error angle at short range (INFERRED cap), walking the
+return length over the burst (this engine's burst geometry is already this: radius and walk in world units, within the
+origin / return angles of horizontal); each round's own turn inside a cone of the projectile error at the accuracy,
+even over the cone's area - this engine draws a round's angle evenly in [0, e], whose per-axis spread matches an
+even-area cone of half-angle c at e = 1.22 c (INFERRED equivalence) -; then the weapon's own spread (the spike rifle's)
+added the same way. No difficulty factor on these (the accuracy's bounds carry the difficulty). Aim: the engine's
+centre of mass (ACC-10a's body point ~0.45 wu up: not moved - its gap) */
+static void a3_burst_aim(long actor_index, struct actor_datum *actor, float const *p0, float const *p1, real accuracy)
+{
+	float cone = a2_lerp(p0[13], p1[13], accuracy), maximum = a2_lerp(p0[15], p1[15], accuracy);
+	float origin = a2_lerp(p0[3], p1[3], accuracy), back_low = a2_lerp(p0[5], p1[5], accuracy), back_high = a2_lerp(p0[6], p1[6], accuracy);
+	float guided, spread = a3_weapon_spread(actor, &guided), error, magnitude, distance, back, ticks;
+	real_vector3d *relative = &actor->control.burst_relative_position, *walk = &actor->control.burst_adjustment;
+	unsigned long h = (unsigned long)actor_index * 2654435761UL + (unsigned long)game_time_get() * 40503UL;
+
+	error = 1.2247f * (float)sqrt(cone * cone + spread * spread);
+	actor->control.burst_error = error;
+	distance = (float)sqrt(distance_squared3d(&actor->input.position.head_position, &actor->control.burst_initial_position));
+	if (maximum > 1e-6f && distance > 0.1f && origin > distance * (float)tan(maximum))
+		origin = distance * (float)tan(maximum);
+	magnitude = (float)sqrt(relative->i * relative->i + relative->j * relative->j + relative->k * relative->k);
+	if (magnitude > 1e-6f)
+	{
+		relative->i *= origin / magnitude;
+		relative->j *= origin / magnitude;
+		relative->k *= origin / magnitude;
+	}
+	back = back_low + (back_high - back_low) * (float)((h >> 16) & 0xFFFF) / 65535.0f;
+	ticks = actor->control.fire_state_timer > 0 ? (float)actor->control.fire_state_timer : 1.0f;
+	magnitude = (float)sqrt(walk->i * walk->i + walk->j * walk->j + walk->k * walk->k) * ticks;
+	if (magnitude > 1e-6f)
+	{
+		walk->i *= back / magnitude;
+		walk->j *= back / magnitude;
+		walk->k *= back / magnitude;
+	}
+	/* (ACC-10a: the aim at the body point ~0.45 wu above the target's feet, not its centre of mass - the burst's offset
+	carries the difference, so the engine's tracking toward the centre of mass keeps it. Feet: the lowest point of the
+	unit's bounding sphere, INFERRED) */
+	if (actor->control.current_fire_target_type == 1 /* (_actor_fire_target_prop) */ && actor->control.current_fire_target_prop_index != NONE)
+	{
+		struct prop_datum *prop = prop_try_and_get(actor->control.current_fire_target_prop_index);
+		struct object_datum *target = prop && prop->unit_index != NONE ? object_try_and_get(prop->unit_index) : NULL;
+
+		if (target && TEST_FLAG(_object_mask_unit, target->object.type) && target->object.parent_object_index == NONE)
+		{
+			float feet = target->object.bounding_sphere_center.z - target->object.bounding_sphere_radius;
+			float drop = actor->control.burst_initial_position.z - (feet + 0.45f);
+
+			if (drop > 0.0f && drop < 1.5f)
+				relative->k -= drop;
+			if (a2.log >= 2)
+				platform_log("h3 ai3: aim: centre of mass %.2f, feet %.2f, origin %.2f", actor->control.burst_initial_position.z, feet,
+					target->object.position.z);
+		}
+	}
+	add_vectors3d(&actor->control.burst_initial_position, relative, &actor->control.burst_target);
+	if (a2.log)
+		platform_log("h3 ai3: burst %ld: actor %lx (%s) accuracy %.2f at %.1f wu: origin %.2f wu, walk %.2f wu, round cone %.2f deg, weapon %.2f deg, "
+			"error drawn %.2f deg, its rounds' guidance %.2f deg/s", (long)game_time_get(), (unsigned long)actor_index, a2_short_name(actor), accuracy,
+			distance, origin, back, cone * 57.29578f, spread * 57.29578f, error * 57.29578f, guided * 57.29578f);
+}
+
+/* (weapons.c, an AI's round made) round 3: whether the round flies without homing on its target. The traced rounds of
+ACC-10/ACC-11 leave on their aim and miss a strafing player by the lead they lack; ours were all made guided at
+0.5 rad/s (x0.5 against the player on Normal) - the plasma bolt and the spike alike - which put them on the player
+whatever their aim error (the h3-ai2 finding: Brute hits 0.57-0.77 per round at 2-8 deg). INFERRED: the read
+guidance field is not retail's (Q-AI3-1) */
+H2_ALIGN boolean h3_ai3_round_unguided(long actor_index)
+{
+	return h3_ai2_step(A3_AIM) && actor_try_and_get(actor_index) != NULL;
+}
+
 /* (actor_combat.c actor_start_burst, the burst set: its error and geometry at the actor's accuracy) */
 H2_ALIGN void h3_ai2_burst_begin(long actor_index, real variant_origin_radius, real variant_error)
 {
@@ -1144,6 +1542,11 @@ H2_ALIGN void h3_ai2_burst_begin(long actor_index, real variant_origin_radius, r
 
 	if (!h3_ai2_accuracy(actor_index, &accuracy) || !h3_ai_fire_patterns_of(actor_index, &p0, &p1) || !(actor = actor_try_and_get(actor_index)))
 		return;
+	if (h3_ai2_step(A3_AIM))
+	{
+		a3_burst_aim(actor_index, actor, p0, p1, accuracy);
+		return;
+	}
 	/* (the engine's error from the variant: its difficulty and its pattern modifiers kept as a ratio) */
 	scale = variant_error > 1e-6f ? actor->control.burst_error / variant_error : 1.0f;
 	/* (INFERRED, Q-AI2-2: each round's spread the projectile error plus the maximum error angle - the aim's own wander -
@@ -1206,7 +1609,7 @@ H2_ALIGN void h3_ai2_target_weight(long actor_index, long prop_index, long *weig
 	fired = a2_fired_tick(prop->unit_index);
 	if (fired != NONE && fired <= (long)game_time_get() && (long)game_time_get() - fired < A2_ATTACKER_TICKS)
 		*weight += 2;
-	else if (prop->player)
+	else if (prop->player && !(a3_on() && prop->preferred_target))
 		*bonus = 0.0f;
 }
 
@@ -1238,6 +1641,136 @@ H2_ALIGN void h3_ai2_checkpoint(boolean restore)
 	else
 		memcpy(a2s.actors, a2_keep, sizeof(a2_keep));
 	a2s.last_tick = (long)game_time_get();
+}
+
+/* ---------- round 3: patrol points (AIB-14b)
+
+An actor placed with patrol points walks them in order (again from the first after the last - INFERRED), waits each
+point's delay there and runs its command script on arriving (The Ark: the Brute captain's point 20 runs
+cs_b1_chieftain_point, which sets b_b1_wake and so releases the wait-and-wake camp). It stops patrolling for good once
+alerted (a target, a suspicion, damage). The walk is the engine's move to the point (h3_ai2_actor_orders). */
+
+static boolean a3_patrol_target(struct a2_actor const *a, real_point3d *point)
+{
+	float xyz[3];
+
+	if (a->patrol_location == NONE || a->patrol_point < 0 || a->patrol_point >= a2_locations[a->patrol_location].patrol_count ||
+		!h3_campaign_point_of(a2_locations[a->patrol_location].point_set, a2_locations[a->patrol_location].patrol[a->patrol_point].point, xyz))
+	{
+		return FALSE;
+	}
+	point->x = xyz[0];
+	point->y = xyz[1];
+	point->z = xyz[2];
+	return TRUE;
+}
+
+static void a3_patrol_update(long actor_index, struct actor_datum *actor, struct a2_actor *a, long tick)
+{
+	real_point3d point, origin;
+	float dx, dy;
+
+	if (a2_alerted(actor) || actor->state.mode == A2_MODE_ASLEEP || !a3_patrol_target(a, &point))
+	{
+		a->patrol_done = TRUE;
+		return;
+	}
+	if (a->patrol_wait_until)
+	{
+		if (tick >= a->patrol_wait_until)
+		{
+			a->patrol_wait_until = 0;
+			a->patrol_point = (short)((a->patrol_point + 1) % a2_locations[a->patrol_location].patrol_count);
+		}
+		return;
+	}
+	object_get_origin(actor->meta.unit_index, &origin);
+	dx = point.x - origin.x;
+	dy = point.y - origin.y;
+	if (dx * dx + dy * dy > 1.2f * 1.2f)
+		return;
+	/* arrived: the point's script, its delay */
+	{
+		short script = a2_locations[a->patrol_location].patrol[a->patrol_point].script;
+
+		a->patrol_wait_until = tick + MAX(1L, (long)(a2_locations[a->patrol_location].patrol[a->patrol_point].delay * TICKS_PER_SECOND));
+		a2s.patrol_arrivals++;
+		if (script != NONE && !a->running)
+			a2_cs_start(actor_index, script, a->squad, FALSE, tick);
+		if (a2.log)
+			platform_log("h3 ai3: patrol %ld: actor %lx (%s) at its point %d (%s)", tick, (unsigned long)actor_index, a2_short_name(actor),
+				(int)a->patrol_point, script != NONE ? h3_campaign_script_name(script) : "no script");
+	}
+}
+
+/* (h3_campaign_vehicles.inc, AL-14) an actor set down from a dropship */
+H2_ALIGN void h3_ai3_mark_unloaded(long actor_index)
+{
+	struct a2_actor *a = actor_try_and_get(actor_index) ? a2_actor(actor_index) : NULL;
+
+	if (a)
+		a->unloaded = TRUE;
+}
+
+/* (round 3, P-9 / AL-15: The Ark's LZ ODSTs walk with their tasks to the bowl edge by ~2100. Ours are sent there but
+their walk does not get there (the engine's path from the landing zone); an ally of the player's side, with no enemy
+known, that has stayed within 2 wu of one spot for 20 s while 8 wu or more from its task's nearest area is put at that
+area's centre (on the ground under it) - INFERRED stand-in for the walk; only actors set down from a dropship by
+ai_vehicle_exit (AL-14), not every ally) */
+static void a3_ally_place(long actor_index, struct actor_datum *actor, struct a2_actor *a, long tick)
+{
+	short team = a2_player_team();
+	real_point3d origin, area, player_at;
+	long player = local_player_get_player_index(0);
+	float dx, dy, dz;
+
+	if (!a->unloaded || team == NONE || game_team_is_enemy(actor->meta.team_index, team) || actor->target.target_prop_index != NONE ||
+		actor->input.vehicle_index != NONE || actor->meta.unit_index == NONE || object_get(actor->meta.unit_index)->object.parent_object_index != NONE)
+	{
+		a->stuck_since = 0;
+		return;
+	}
+	object_get_origin(actor->meta.unit_index, &origin);
+	if (!h3_ai1_actor_area_point(actor_index, &origin, &area))
+	{
+		a->stuck_since = 0;
+		return;
+	}
+	dx = area.x - origin.x;
+	dy = area.y - origin.y;
+	dz = area.z - origin.z;
+	if (dx * dx + dy * dy + dz * dz < 8.0f * 8.0f)
+	{
+		a->stuck_since = 0;
+		return;
+	}
+	if (!a->stuck_since || distance_squared3d(&origin, &a->stuck_at) > 2.0f * 2.0f)
+	{
+		a->stuck_since = tick;
+		a->stuck_at = origin;
+		return;
+	}
+	if (tick - a->stuck_since < 20 * TICKS_PER_SECOND || player == NONE || player_get(player)->unit_index == NONE)
+		return;
+	object_get_origin(player_get(player)->unit_index, &player_at);
+	{
+		struct collision_result collision;
+		real_point3d start = area;
+		real_vector3d down = { 0.0f, 0.0f, -6.0f };
+
+		start.z += 1.0f;
+		if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit), &start, &down, NONE, &collision))
+		{
+			area = collision.point;
+			area.z += 0.2f;
+		}
+	}
+	object_set_position(actor->meta.unit_index, &area, NULL, NULL);
+	a->stuck_since = 0;
+	a2s.allies_placed++;
+	platform_log("h3 ai3: tick %ld: ally %lx (%s) put in its task's area at %.1f %.1f %.1f (its walk from %.1f %.1f %.1f did not get there)", tick,
+		(unsigned long)actor_index, a2_short_name(actor), area.x, area.y, area.z, origin.x, origin.y, origin.z);
+	(void)player_at;
 }
 
 /* ---------- each tick (h3_ai.c h3_ai_update) */
@@ -1301,9 +1834,24 @@ H2_ALIGN void h3_ai2_update(void)
 				}
 				if (best != NONE && a2_locations[best].script != NONE)
 					a2_cs_start(iterator.datum_index, a2_locations[best].script, squad, FALSE, tick);
+				/* (round 3, AIB-15: placed "asleep"/"sleep" - asleep from its first update) */
+				if (best != NONE && a2_locations[best].activity == A3_ACTIVITY_ASLEEP && h3_ai2_step(A3_ASLEEP) && !a2_alerted(actor))
+				{
+					actor->state.mode = A2_MODE_ASLEEP;
+					a2s.placed_asleep++;
+				}
+				/* (round 3, AIB-14b: its patrol points) */
+				a->patrol_location = best != NONE && a2_locations[best].patrol_count > 0 && h3_ai2_step(A3_PATROL) ? (short)best : (short)NONE;
+				a->patrol_point = 0;
+				a->patrol_wait_until = 0;
+				a->squad = squad;
 			}
 			if (a->running)
 				a2_cs_update(iterator.datum_index, actor, a, tick);
+			if (a->patrol_location != NONE && !a->patrol_done)
+				a3_patrol_update(iterator.datum_index, actor, a, tick);
+			if (h3_ai2_step(A3_EXIT) && tick % 30 == 0)
+				a3_ally_place(iterator.datum_index, actor, a, tick);
 		}
 	}
 	if (h3_ai2_step(A2_PERCEPTION))
@@ -1313,6 +1861,8 @@ H2_ALIGN void h3_ai2_update(void)
 	if (tick - a2s.last_logged >= 1800 || tick < a2s.last_logged)
 	{
 		a2s.last_logged = tick;
+		platform_log("h3 ai3: %ld threads ended at a move, %ld updates held by suppress combat, %ld placed asleep, %ld patrol point arrivals",
+			a2s.moves_ended, a2s.suppressed, a2s.placed_asleep, a2s.patrol_arrivals);
 		platform_log("h3 ai2: scripts: %ld begun (%ld by tasks), %ld ended, %ld cut short (alert, damage), %ld statements passed over, %ld berserk, %ld forced; "
 			"alarms: %ld actors into combat alerted %ld; hearing: %ld searched, %ld woken", a2s.scripts_started, a2s.task_scripts, a2s.scripts_ended,
 			a2s.scripts_aborted, a2s.statements_skipped, a2s.berserks, a2s.forced, a2s.alarms, a2s.alarmed, a2s.heard_search, a2s.heard_wake);
@@ -1352,6 +1902,9 @@ boolean h3_ai2_make_odsts(void) { return FALSE; }
 boolean h3_ai2_task_status_numbering(void) { return FALSE; }
 void h3_ai2_checkpoint(boolean restore) { (void)restore; }
 void h3_ai2_update(void) {}
+boolean h3_ai3_round_unguided(long actor_index) { (void)actor_index; return FALSE; }
+void h3_ai3_mark_unloaded(long actor_index) { (void)actor_index; }
+boolean h3_ai_round3_on(void) { return FALSE; }
 boolean h3_ai2_scripted(long actor_index) { (void)actor_index; return FALSE; }
 
 #endif

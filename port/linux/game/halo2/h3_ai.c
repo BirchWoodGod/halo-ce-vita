@@ -598,6 +598,23 @@ H2_ALIGN boolean h3_ai_fire_patterns_of(long actor_index, float const **pattern0
 	return TRUE;
 }
 
+/* (h3-ai3, h3_ai_round2.c) an actor's ramps for its weapon (the character's, as read: normal, heroic, legendary - start,
+end, seconds each); FALSE none */
+H2_ALIGN boolean h3_ai_fire_ramps_of(long actor_index, float const **ramps)
+{
+	struct actor_datum *actor = actor_try_and_get(actor_index);
+	struct actor_variant_definition const *variant;
+	short source;
+
+	if (!actor || !h3a.source_count || actor->meta.variant_definition_index == NONE)
+		return FALSE;
+	variant = actor_variant_definition_get(actor->meta.variant_definition_index);
+	if (variant->unused[0] != H3_AI_VARIANT_MARK || (source = (short)variant->unused[1]) < 0 || source >= h3a.source_count)
+		return FALSE;
+	*ramps = &h3a.sources[source].ramps[0][0];
+	return TRUE;
+}
+
 H2_ALIGN real const *h3_ai_fire_pattern(long actor_index)
 {
 	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
@@ -1999,6 +2016,7 @@ void h3_ai_fire_update(long actor_index, short state, boolean changed)
 	(void)changed;
 }
 
+boolean h3_ai_fire_ramps_of(long actor_index, float const **ramps) { (void)actor_index; (void)ramps; return FALSE; }
 boolean h3_ai_fire_patterns_of(long actor_index, float const **pattern0, float const **pattern1) { (void)actor_index; (void)pattern0; (void)pattern1; return FALSE; }
 real const *h3_ai_fire_pattern(long actor_index)
 {
