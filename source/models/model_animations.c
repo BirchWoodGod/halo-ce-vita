@@ -2842,6 +2842,11 @@ tag data (bytes to the tag system), laid out as the readers above read them:
 made the machine's as the map loads (port/console/game/tag_byte_swap.c),
 each part within the data's size. */
 
+/* port/console/game/tag_byte_swap.c's: an animation graph's animations can
+share one frame info or one frames' data (Halo CE+'s maps do), so each word
+is swapped once, as the first to reach it */
+int tag_byte_swap_mark(const void *at, unsigned long size);
+
 static void animation_swap_words(byte *data, long size, long offset, long count, long word_size)
 {
 	long index;
@@ -2853,6 +2858,10 @@ static void animation_swap_words(byte *data, long size, long offset, long count,
 	data += offset;
 	for (index = 0; index<count; index++, data += word_size)
 	{
+		if (tag_byte_swap_mark(data, (unsigned long)word_size))
+		{
+			continue;
+		}
 		if (word_size==2)
 		{
 			byte swap = data[0];
