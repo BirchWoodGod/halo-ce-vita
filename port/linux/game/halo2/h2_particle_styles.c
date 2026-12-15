@@ -293,3 +293,45 @@ float h2_particle_style_size_scale(void)
 
 	return scale > 0.0f ? scale : 1.0f;
 }
+
+/* (h2-sfx1, h2/effects.md H2EF-2) a Halo 2 particle drawn with its own
+colour, alpha and size over its life - the samples h2_effects.c wrote from
+its emitter's and particle's functions of its age (the 03a fires' dark
+smoke: dark, fading in and out, where it was drawn white and opaque: this
+engine's renderer had never read them). render_particles.c's HALO2 line
+asks for each particle drawn: its definition, its shader's framebuffer
+blend, its age and life; scale, fade and the colour (a, r, g, b) changed
+when it answers 1. HALO_H2_PARTICLE_LIFE: unset or 1 the alpha-blended
+particles (blend 0: smoke, dust, steam - the spec's rule), "all" every
+Halo 2 particle, 0 none (build10) */
+unsigned char h2_rules_level(void);
+#include <strings.h>
+/* (audit M5) the size over life: off by default - the spec names tint and alpha; 05a/06a sweeps too thin to judge sizes - HALO_H2_PARTICLE_LIFE_SIZE=1 adds it */
+#define H2_PARTICLE_LIFE_SIZE_DEFAULT 0
+
+int h2_particle_life_style(void const *definition, short blend, float age, float lifespan, float *scale, float *fade, float *argb)
+{
+	static int mode = -1, size = -1;
+	float unscaled = 1.0f;
+
+	if (mode < 0)
+	{
+		char const *v = getenv("HALO_H2_PARTICLE_LIFE");
+		char const *z = getenv("HALO_H2_PARTICLE_LIFE_SIZE");
+
+		/* (audit L2: case and the usual words) */
+		if (!v || !*v)
+			mode = 1;
+		else if (!strcasecmp(v, "all"))
+			mode = 2;
+		else if (!strcmp(v, "0") || !strcasecmp(v, "off") || !strcasecmp(v, "false") || !strcasecmp(v, "no"))
+			mode = 0;
+		else
+			mode = 1;
+		size = !z || !*z ? H2_PARTICLE_LIFE_SIZE_DEFAULT :
+			!(!strcmp(z, "0") || !strcasecmp(z, "off") || !strcasecmp(z, "false") || !strcasecmp(z, "no"));
+	}
+	if (!mode || (mode == 1 && blend != 0) || !h2_rules_level())
+		return 0;
+	return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, size ? scale : &unscaled, fade, argb + 1, 0.0f, 0.0f);
+}
