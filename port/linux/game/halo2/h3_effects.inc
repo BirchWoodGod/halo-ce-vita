@@ -158,6 +158,7 @@ static struct
 	long distortion_made, beams_made, contrails_made, volumes_made;     /* (round 6) */
 	long left_out_meshes, left_out_distortion, left_out_beams, left_out_contrails, left_out_volumes, left_out_lights;
 	long left_out_sheets, function_types[16];
+	long refused_sheets;        /* (render11, the h3-fx1 audit's H2: sheets the table's maximum refused - logged each) */
 	long lenses_made;           /* (round 14) lens flares made this engine's */
 	struct build *build;        /* (the make's, while h3fx_purposes runs: h3fx_light_parts' lens flares' sheets) */
 	/* (each emitter's look over its life as this engine's particle tag holds
@@ -378,6 +379,15 @@ H2_ALIGN static long h3fx_parameter_bitmap(unsigned long prt3, char const *name)
 	return h3fxt_rm_bitmap(h3fx.cache, prt3 + H3FXT_PRT3_DEFINITION, name);
 }
 
+/* (render11, the h3-fx1 audit's H2) a sheet the table's maximum (H2FX_MAXIMUM_SHEETS, or the decals' share of it) refused:
+counted and named in the log - before, nothing said so, and Snowbound's grenade scorches went unseen */
+H2_ALIGN static void h3fx_sheet_refused(long tag)
+{
+	h3fx.refused_sheets++;
+	platform_log("h3 effects: sheet %s refused: the sheet table is full (%ld of %d)", tag != NONE && h3fx.cache ?
+		h3_cache_tag_name(h3fx.cache, tag) : "none", h2fx.sheet_count, (int)H2FX_MAXIMUM_SHEETS);
+}
+
 /* (h3fx_sheet_for's strip, as made: its first row, rows, side) */
 static unsigned long h3fx_strip_first, h3fx_strip_rows, h3fx_strip_side;
 
@@ -435,10 +445,13 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 	}
 	/* (h3-fx1: h3fx.keys holds H2FX_MAXIMUM_SHEETS - h2fx_room grows the sheets in steps of 8 past it, 224, and the
 	221st sheet's key was written past the array, over the counters after it: Snowbound's crash once the decals'
-	sheets came) */
+	sheets came. render11: h2fx_room no longer overshoots; a refused sheet counted and logged) */
 	if (h2fx.sheet_count >= H2FX_MAXIMUM_SHEETS ||
 		!h2fx_room((void **)&h2fx.sheets, &h2fx.sheet_capacity, h2fx.sheet_count, 8, H2FX_MAXIMUM_SHEETS, sizeof(*h2fx.sheets)))
+	{
+		h3fx_sheet_refused(base);
 		return NONE;
+	}
 	tags[0] = base, tags[1] = palette, tags[2] = alpha;
 	h3_bitmaps_two_channel = albedo == H3FX_ALBEDO_DISTORTION;
 	h3_bitmaps_read_rgba(cache, tags, 3, pixels, widths, heights);
@@ -850,12 +863,13 @@ H2_ALIGN static short h3fx_model_sheet_for(struct build *build, long pmdf, long 
 		if (h3fx.keys[i].albedo == -1 && h3fx.keys[i].base == pmdf)
 			return (short)i;
 	}
-	/* (h3-fx1: h3fx.keys holds H2FX_MAXIMUM_SHEETS - h2fx_room grows the sheets in steps of 8 past it, 224, and the
-	221st sheet's key was written past the array, over the counters after it: Snowbound's crash once the decals'
-	sheets came) */
+	/* (h3-fx1: h3fx.keys holds H2FX_MAXIMUM_SHEETS; render11: a refused one counted and logged) */
 	if (h2fx.sheet_count >= H2FX_MAXIMUM_SHEETS ||
 		!h2fx_room((void **)&h2fx.sheets, &h2fx.sheet_capacity, h2fx.sheet_count, 8, H2FX_MAXIMUM_SHEETS, sizeof(*h2fx.sheets)))
+	{
+		h3fx_sheet_refused(pmdf);
 		return NONE;
+	}
 	/* (its colour: the base map's opaque texels' mean) */
 	if (base_map != NONE)
 	{
@@ -1514,6 +1528,29 @@ H2_ALIGN static short h3fx_light_for(long tag, float event_duration)
 		h2fx_rgb(&color, 0.0f, 0.5f, rgb);
 	else
 		rgb[0] = rgb[1] = rgb[2] = 1.0f;
+	/* (render11: a colour black at its input's start - the SMG's firing light, black to yellow by its input - its
+	brightest point over the input and range instead: h3-fx1 refused it as no light. INFERRED: which point the game
+	lights it at is not measured; the start is kept wherever it has a colour) */
+	if (color.present && h2fx_function_is_color(&color) && !(rgb[0] > 0.05f || rgb[1] > 0.05f || rgb[2] > 0.05f))
+	{
+		static float const at[3] = { 0.0f, 0.5f, 1.0f };
+		int a, b, c;
+
+		for (a = 0; a < 3; a++)
+		{
+			for (b = 0; b < 3; b++)
+			{
+				float x[3], peak, best;
+
+				h2fx_rgb(&color, at[a], at[b], x);
+				peak = x[0] > x[1] ? (x[0] > x[2] ? x[0] : x[2]) : (x[1] > x[2] ? x[1] : x[2]);
+				best = rgb[0] > rgb[1] ? (rgb[0] > rgb[2] ? rgb[0] : rgb[2]) : (rgb[1] > rgb[2] ? rgb[1] : rgb[2]);
+				if (peak > best)
+					for (c = 0; c < 3; c++)
+						rgb[c] = x[c];
+			}
+		}
+	}
 	h2fx_bounds(&intensity, 1.0f, bounds);
 	if (!(bounds[1] > 0.0f))
 		bounds[1] = intensity.present ? h2fx_scalar(&intensity, 0.0f, 1.0f, 1.0f) : 1.0f;
@@ -1539,7 +1576,11 @@ H2_ALIGN static short h3fx_light_for(long tag, float event_duration)
 	most = o->color[0] > o->color[1] ? o->color[0] : o->color[1];
 	most = most > o->color[2] ? most : o->color[2];
 	if (!(most > 0.001f))
+	{
+		if (h3fx.debug || getenv("HALO_H3_FX1_LOG"))
+			platform_log("h3 effects: light %s: no colour (black) - not made", h3_cache_tag_name(cache, tag));
 		return NONE;
+	}
 	o->strength = most;
 	for (i = 0; i < 3; i++)
 		o->color[i] = most > 1.0f ? o->color[i] / most : o->color[i] < 0.0f ? 0.0f : o->color[i];
@@ -1738,53 +1779,62 @@ H2_ALIGN static long h3fx_light_parts(struct h2fx_effect *e, short event, unsign
 
 /* ---------- private code: decals (h3-fx1) */
 
-/* a Halo 3 decal system (decs, the Assembly Halo3MCC plugin's layout: flags 0, maximum overlapping 4, its
-threshold 8, its decals 0x14 - 0x74 each: name sid 0, a render method at 8 (definition, options 0x10,
-parameters 0x1C, postprocess 0x28), radius 0x48, decay time 0x50, lifespan 0x58 -, its largest radius 0x20)
-made this engine's decal (build->decals', NONE): its first decal - a bullet hole, a scorch - of its base map,
-its blend mode's layer (alpha blend lit, double multiply, multiply, maximum, add), Halo 3's radius (the base
-map's largest sprite across: radius either side, EF-3), lifespan (removed then) and decay (its fade before
-that), its overlap rule; random rotation as its flag says. HALO_H3_FX1_DECALS=0: none made */
-H2_ALIGN static short h3fx1_decal_for(struct build *build, long tag)
+/* (render11) decal systems whose decal the sheet table refused (h3fx_sheet_refused): their effects keep has_decals off */
+static long h3fx1_decals_refused;
+
+/* one decal of a Halo 3 decal system (its entry at entry, 0x74 each - see h3fx1_decal_for) made this engine's decal
+(build->decals', NONE); flags the system's (its offset 0) */
+H2_ALIGN static short h3fx1_decal_one(struct build *build, long tag, struct h3_cache_tag const *t, unsigned long entry, long which, long count)
 {
 	struct h3_cache *cache = h3fx.cache;
-	struct h3_cache_tag t;
 	struct decal_made *d, *grown;
 	struct h2fx_sheet *sh;
-	long count, n;
-	unsigned long decals, rm;
-	long base, alpha;
-	short sheet, albedo = H3FX_ALBEDO_DIFFUSE, layer = 1;
+	unsigned long rm = entry + 8, flags;
+	long base, alpha, palette, n;
+	short sheet, albedo = H3FX_ALBEDO_DIFFUSE, layer = 1, bake = H3FX_BLEND_ALPHA_BLEND;
 	char const *blend_name = "", *albedo_name = "";
+	boolean palettized, alpha_mapped;
 	float extent = 0.0f;
-	unsigned long flags;
 	int c;
 
-	for (n = 0; n < build->decal_count; n++)
-	{
-		if (build->decals[n].h2_tag == tag && build->decals[n].effect)
-			return (short)n;
-	}
-	if (tag == NONE || build->decal_count >= 1024 || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'decs' || !t.address ||
-		!h3_cache_block(cache, t.address + 0x14, 0x74, &count, &decals) || count < 1)
-	{
+	if (build->decal_count >= 1024)
 		return NONE;
-	}
-	rm = decals + 8;
 	base = h3fx_rm_bitmap(rm, "base_map");
 	alpha = h3fx_rm_bitmap(rm, "alpha_map");
+	palette = h3fx_rm_bitmap(rm, "palette");
 	h3fx_rm_option(rm, "blend_mode", &blend_name);
 	h3fx_rm_option(rm, "albedo", &albedo_name);
-	if (alpha != NONE && strstr(albedo_name, "alpha"))
-		albedo = H3FX_ALBEDO_DIFFUSE_SPRITE_ALPHA;
+	/* (render11, the h3-fx1 audit's M4: palettized / palettized_plus_alpha - the blood splats, some impacts - looked up in
+	their palette, as a particle's: drawn from the index map alone they were grey. The palette's row: its middle (the
+	decal's palette parameter's value not read - INFERRED)) */
+	palettized = strstr(albedo_name, "palettized") != NULL && palette != NONE;
+	alpha_mapped = alpha != NONE && strstr(albedo_name, "alpha") != NULL;
+	albedo = palettized ? (alpha_mapped ? H3FX_ALBEDO_PALETTIZED_SPRITE_ALPHA : H3FX_ALBEDO_PALETTIZED) :
+		alpha_mapped ? H3FX_ALBEDO_DIFFUSE_SPRITE_ALPHA : H3FX_ALBEDO_DIFFUSE;
+	/* (render11, M4: add_src_times_srcalpha - the plasma grenade's glow - baked colour x alpha and added; pre_multiplied_alpha
+	drawn as alpha blend of the straight colour, the same picture) */
+	if (!strcmp(blend_name, "add_src_times_srcalpha"))
+		bake = H3FX_BLEND_ADD_SRC_TIMES_SRCALPHA;
 	/* (the last 20 sheets kept for particles: a level of many weapons - Snowbound - ran out of them) */
-	sheet = base != NONE && h2fx.sheet_count < H2FX_MAXIMUM_SHEETS - 20 ? h3fx_sheet_for(build, base, NONE, alpha, albedo, H3FX_BLEND_ALPHA_BLEND, 0.0f, 0.0f) : NONE;
+	if (base == NONE)
+		sheet = NONE;
+	else if (h2fx.sheet_count >= H2FX_MAXIMUM_SHEETS - 20)
+	{
+		h3fx_sheet_refused(base);
+		sheet = NONE;
+	}
+	else
+		sheet = h3fx_sheet_for(build, base, palettized ? palette : NONE, alpha, albedo, bake, 0.5f, 0.0f);
 	if (h3fx.debug || getenv("HALO_H3_FX1_LOG"))
-		platform_log("h3 fx1: decal system %s: %ld decals; the first's albedo '%s' blend '%s', base %s alpha %s: sheet %d",
-			h3_cache_tag_name(cache, tag), count, albedo_name, blend_name, base != NONE ? h3_cache_tag_name(cache, base) : "none",
-			alpha != NONE ? h3_cache_tag_name(cache, alpha) : "none", (int)sheet);
+		platform_log("h3 fx1: decal system %s: decal %ld of %ld: albedo '%s' blend '%s', base %s palette %s alpha %s: sheet %d",
+			h3_cache_tag_name(cache, tag), which, count, albedo_name, blend_name, base != NONE ? h3_cache_tag_name(cache, base) : "none",
+			palettized ? h3_cache_tag_name(cache, palette) : "none", alpha != NONE ? h3_cache_tag_name(cache, alpha) : "none", (int)sheet);
 	if (sheet == NONE)
+	{
+		if (base != NONE)
+			h3fx1_decals_refused++;
 		return NONE;
+	}
 	sh = &h2fx.sheets[sheet];
 	if (sh->real_sequence_count == 1 && sh->sequences[0].count > 1)
 		h2fx_sheet_split(sh, 0);
@@ -1805,13 +1855,14 @@ H2_ALIGN static short h3fx1_decal_for(struct build *build, long tag)
 	build->decals = grown;
 	d = &build->decals[build->decal_count];
 	memset(d, 0, sizeof(*d));
-	d->h2_tag = tag;
+	d->h2_tag = which == 0 ? tag : NONE;
 	d->bitmap = sh->images[0];
 	d->effect = TRUE;
 	d->extent = extent > 0.0f ? extent : (float)build->bitmaps[d->bitmap].width;
 	d->chain = NONE;
-	flags = h3_cache_read32(cache, decals + 4);
-	/* (this engine's bit 3: no random rotation - Halo 3's bit 0 random rotation) */
+	/* (render11, M4: the system's flags (offset 0), bit 0 random rotation - h3-fx1 read the decal's own flags at 4, which
+	have no named bits. This engine's bit 3: no random rotation) */
+	flags = h3_cache_read32(cache, t->address + 0);
 	d->flags = (unsigned short)(flags & 1 ? 0 : 1U << 3);
 	d->type = 3;
 	if (!strcmp(blend_name, "double_multiply"))
@@ -1820,32 +1871,33 @@ H2_ALIGN static short h3fx1_decal_for(struct build *build, long tag)
 		layer = 3;
 	else if (!strcmp(blend_name, "maximum"))
 		layer = 4;
-	else if (!strcmp(blend_name, "additive"))
+	else if (!strcmp(blend_name, "additive") || !strcmp(blend_name, "add_src_times_srcalpha"))
 		layer = 5;
+	/* (alpha_blend, pre_multiplied_alpha and the rest: lit alpha blend, 1) */
 	/* (HALO_H3_FX1_DECAL_LAYER=n: every one that layer - tests) */
 	if (getenv("HALO_H3_FX1_DECAL_LAYER"))
 		layer = (short)atoi(getenv("HALO_H3_FX1_DECAL_LAYER"));
-	/* (HALO_H3_FX1_DECAL_SCALE=x: every one x as wide - tests) */
 	d->layer = layer;
-	d->overlap_limit = (short)h3_cache_read32(cache, t.address + 4);
-	d->overlap_scale = h3_cache_readf(cache, t.address + 8);
-	d->radius[0] = h3_cache_readf(cache, decals + 0x48);
-	d->radius[1] = h3_cache_readf(cache, decals + 0x4C);
+	d->overlap_limit = (short)h3_cache_read32(cache, t->address + 4);
+	d->overlap_scale = h3_cache_readf(cache, t->address + 8);
+	d->radius[0] = h3_cache_readf(cache, entry + 0x48);
+	d->radius[1] = h3_cache_readf(cache, entry + 0x4C);
 	if (!(d->radius[0] > 0.0f) || d->radius[0] > 50.0f)
 		d->radius[0] = d->radius[1] > 0.0f && d->radius[1] < 50.0f ? d->radius[1] : 0.05f;
 	if (!(d->radius[1] >= d->radius[0]) || d->radius[1] > 50.0f)
 		d->radius[1] = d->radius[0];
 	for (c = 0; c < 3; c++)
 		d->color[0][c] = d->color[1][c] = 1.0f;
+	/* (HALO_H3_FX1_DECAL_SCALE=x: every one x as wide - tests) */
 	if (getenv("HALO_H3_FX1_DECAL_SCALE") && atof(getenv("HALO_H3_FX1_DECAL_SCALE")) > 0.0)
 	{
 		d->radius[0] *= (float)atof(getenv("HALO_H3_FX1_DECAL_SCALE"));
 		d->radius[1] *= (float)atof(getenv("HALO_H3_FX1_DECAL_SCALE"));
 	}
-	d->decay[0] = h3_cache_readf(cache, decals + 0x50);
-	d->decay[1] = h3_cache_readf(cache, decals + 0x54);
-	d->lifetime[0] = h3_cache_readf(cache, decals + 0x58);
-	d->lifetime[1] = h3_cache_readf(cache, decals + 0x5C);
+	d->decay[0] = h3_cache_readf(cache, entry + 0x50);
+	d->decay[1] = h3_cache_readf(cache, entry + 0x54);
+	d->lifetime[0] = h3_cache_readf(cache, entry + 0x58);
+	d->lifetime[1] = h3_cache_readf(cache, entry + 0x5C);
 	if (!(d->lifetime[0] >= 0.0f) || d->lifetime[0] > 3600.0f)
 		d->lifetime[0] = 0.0f;
 	if (!(d->lifetime[1] >= d->lifetime[0]) || d->lifetime[1] > 3600.0f)
@@ -1857,11 +1909,55 @@ H2_ALIGN static short h3fx1_decal_for(struct build *build, long tag)
 			d->decay[c] = d->lifetime[0];
 	}
 	if (getenv("HALO_H3_FX1_LOG") || h3fx.debug)
-		platform_log("h3 fx1: decal %ld %s: layer %d radius %.3f..%.3f life %.1f..%.1f s decay %.1f..%.1f s overlap %d x %.2f extent %.0f "
-			"(%ld sprites)", build->decal_count, h3_cache_tag_name(cache, tag), (int)d->layer, d->radius[0], d->radius[1], d->lifetime[0],
-			d->lifetime[1], d->decay[0], d->decay[1], (int)d->overlap_limit, d->overlap_scale, d->extent, sh->sprite_count);
+		platform_log("h3 fx1: decal %ld %s [%ld]: layer %d radius %.3f..%.3f life %.1f..%.1f s decay %.1f..%.1f s overlap %d x %.2f extent %.0f "
+			"(%ld sprites) random rotation %d", build->decal_count, h3_cache_tag_name(cache, tag), which, (int)d->layer, d->radius[0], d->radius[1],
+			d->lifetime[0], d->lifetime[1], d->decay[0], d->decay[1], (int)d->overlap_limit, d->overlap_scale, d->extent, sh->sprite_count,
+			(int)(flags & 1));
 	h2fx.effect_decal_count++;
 	return (short)build->decal_count++;
+}
+
+/* a Halo 3 decal system (decs, the Assembly Halo3MCC plugin's layout: flags 0 (bit 0 random rotation), maximum
+overlapping 4, its threshold 8, its decals 0x14 - 0x74 each: name sid 0, a render method at 8 (definition, options
+0x10, parameters 0x1C, postprocess 0x28), radius 0x48, decay time 0x50, lifespan 0x58 -, its largest radius 0x20)
+made this engine's decals (build->decals', NONE): its first decal - a bullet hole, a scorch - and (render11, the
+h3-fx1 audit's M4) every other one chained after it (this engine's "next decal in chain": decals.c places the whole
+chain, as the Halo 2 levels' chained decals) - a scorch and its ring. Each of its base map (looked up in its palette
+when palettized), its blend mode's layer (alpha blend lit, double multiply, multiply, maximum, add), Halo 3's radius
+(the base map's largest sprite across: radius either side, EF-3), lifespan (removed then) and decay (its fade before
+that), its overlap rule; random rotation as the system's flag says. HALO_H3_FX1_DECALS=0: none made */
+H2_ALIGN static short h3fx1_decal_for(struct build *build, long tag)
+{
+	struct h3_cache *cache = h3fx.cache;
+	struct h3_cache_tag t;
+	long count, n, k;
+	unsigned long decals;
+	short first, last, made;
+
+	for (n = 0; n < build->decal_count; n++)
+	{
+		if (build->decals[n].h2_tag == tag && build->decals[n].effect)
+			return (short)n;
+	}
+	if (tag == NONE || build->decal_count >= 1024 || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'decs' || !t.address ||
+		!h3_cache_block(cache, t.address + 0x14, 0x74, &count, &decals) || count < 1)
+	{
+		return NONE;
+	}
+	first = h3fx1_decal_one(build, tag, &t, decals, 0, count);
+	if (first == NONE)
+		return NONE;
+	/* (HALO_H3_FX1_DECAL_CHAIN=0: the first alone, as h3-fx1) */
+	last = first;
+	for (k = 1; k < count && k < 8 && h3fx1_on("HALO_H3_FX1_DECAL_CHAIN"); k++)
+	{
+		made = h3fx1_decal_one(build, tag, &t, decals + 0x74 * (unsigned long)k, k, count);
+		if (made == NONE)
+			continue;
+		build->decals[last].chain = made;
+		last = made;
+	}
+	return first;
 }
 
 /* an event's decal system parts made the effect's decal parts (as h3fx_light_parts' lights); how many */
@@ -1881,6 +1977,7 @@ H2_ALIGN static long h3fx1_decal_parts(struct build *build, struct h2fx_effect *
 
 		if (h3_cache_read32(cache, q + 0xC) != 'decs')
 			continue;
+		/* (render11: one refused by the sheet table counted in h3fx1_decals_refused - its effect keeps the stand-in's decal) */
 		index = h3fx1_decal_for(build, h3_cache_reference(cache, q + 0x10));
 		if (index == NONE || !h2fx_room((void **)&h2fx.parts, &h2fx.part_capacity, h2fx.part_count, 32, 2048, sizeof(*h2fx.parts)))
 			continue;
@@ -2146,7 +2243,26 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 	when it has none) */
 	float held = event_duration > 0.034f && event_duration < 10.0f ? event_duration : h3fx_contrails_ribbons ? 0.05f : 0.1f;
 	long k;
+	/* (render11, the h3-fx1 audit's M2, EF-5: an event with a first-person-only beam (its part's camera mode 1) and a
+	third-person-only one - the laser's firing_1p, 0.2 wu thick, and firing_3p, 0.5 wu -: this engine has no "third
+	person only" - its camera mode 2 places a part at the third-person model's markers in every view, so the first
+	person view drew the 3p ribbon from beside the eye as well, the red quad over the right of the frame for the shot's
+	0.45 s. The 3p beam left out and the 1p one made camera mode 3 (this engine's "both": the first-person weapon's
+	markers for the one local player, the third-person model's for everyone else). HALO_H3_FX_BEAM_VIEW=0: both, as
+	h3-fx1) */
+	boolean beam_view = FALSE;
 
+	if (h3fx_knob("HALO_H3_FX_BEAM_VIEW"))
+	{
+		for (k = 0; k < count; k++)
+		{
+			unsigned char camera = 0;
+			unsigned long q = parts + H3FXT_PART_SIZE * (unsigned long)k;
+
+			if (h3_cache_read32(cache, q + 0xC) == 'beam' && h3_cache_read(cache, q + 0xB, 1, &camera) && camera == 1)
+				beam_view = TRUE;
+		}
+	}
 	for (k = 0; k < count; k++)
 	{
 		unsigned long q = parts + H3FXT_PART_SIZE * (unsigned long)k, systems;
@@ -2156,6 +2272,15 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 		struct h3_cache_tag t;
 		long *left_out;
 
+		unsigned char camera = 0;
+
+		if (group == 'beam' && beam_view && h3_cache_read(cache, q + 0xB, 1, &camera) && camera == 2)
+		{
+			if (h3fx.debug)
+				platform_log("h3 effects: beam %s: third person only beside a first-person one - left out (the 1p one drawn in both)",
+					h3_cache_tag_name(cache, tag));
+			continue;
+		}
 		if (group == 'beam')
 			left_out = &h3fx.left_out_beams;
 		else if (group == 'cntl' && h3fx_contrails_ribbons)
@@ -2216,6 +2341,8 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 					m->velocity[0] = m->velocity[1] = 0.001f;
 					m->radius[0] = m->radius[1] = 0.5f * length / (float)pieces;
 					m->attached = TRUE;
+					if (beam_view && m->camera_mode == 1)
+						m->camera_mode = 3;
 					if (piece + 1 < pieces)
 						h2fx.emitter_count++;
 				}
@@ -2387,6 +2514,30 @@ H2_ALIGN static short h3fx_contrail_for(struct build *build, long tag)
 	return (short)h2fx.contrail_count++;
 }
 
+/* (render11) a Halo 3 light made for an attachment: a copy of its own, on while attached (duration 0) - h2fx.lights',
+NONE */
+H2_ALIGN static short h3fx1_held_light(long tag)
+{
+	short light = h3fx_light_for(tag, 0.0f);
+
+	if (light != NONE && h2fx_room((void **)&h2fx.lights, &h2fx.light_capacity, h2fx.light_count, 16, 256, sizeof(*h2fx.lights)))
+	{
+		struct h2fx_light copy = h2fx.lights[light];
+
+		copy.h2_tag = -2 - h2fx.light_count;
+		copy.duration = 0.0f;
+		h2fx.lights[h2fx.light_count] = copy;
+		light = (short)h2fx.light_count++;
+	}
+	return light;
+}
+
+/* (render11, the h3-fx1 audit's M1) set while a made Halo 3 weapon's projectile is made (h3fx_purposes,
+h3fx1_weapon_purposes): its own lights and lens flares (ligh, lens attachments - the charged plasma bolt's 0.5 wu, the
+rocket's, the flak bolt's) made; how many in h3fx1_projectile_lights_made */
+static boolean h3fx1_projectile_lights_wanted;
+static long h3fx1_projectile_lights_made;
+
 /* a Halo 3 projectile's attachments (obje's 0xBC: 0x20 each - type 0,
 marker sid 0x10) on this engine's projectile named name: an attached
 effect made (its particles, light volumes...) and its contrail parts this
@@ -2411,7 +2562,24 @@ H2_ALIGN static void h3fx_projectile_attachments(struct build *build, unsigned l
 		char marker[32];
 
 		snprintf(marker, sizeof(marker), "%s", h3_cache_string(cache, h3_cache_read32(cache, a + 0x10)));
-		if (group == 'cntl')
+		/* (render11, M1: its own lights and lens flares, on while it flies - HALO_H3_FX1_PROJECTILE_LIGHTS=0: none, as h3-fx1) */
+		if ((group == 'ligh' || group == 'lens') && h3fx1_projectile_lights_wanted && h3fx1_on("HALO_H3_FX1_PROJECTILE_LIGHTS"))
+		{
+			struct build *was = h3fx.build;
+			short light;
+
+			h3fx.build = build;
+			light = group == 'ligh' ? h3fx1_held_light(tag) : h3fx_lens_light_for(tag, 0.0f);
+			h3fx.build = was;
+			platform_log("h3 fx1: %s: its own %s %s at '%s': %s", name, group == 'ligh' ? "light" : "lens flare", h3_cache_tag_name(cache, tag),
+				marker, light != NONE ? "made" : "left out");
+			if (light != NONE)
+			{
+				h2fx_attachment_add(build, NONE, name, 'proj', NONE, NONE, light, NONE, marker, "");
+				h3fx1_projectile_lights_made++;
+			}
+		}
+		else if (group == 'cntl')
 		{
 			short contrail = h3fx_contrail_for(build, tag);
 
@@ -2484,7 +2652,7 @@ H2_ALIGN static short h3fx_effect_for(struct build *build, long tag)
 	struct h3_cache *cache = h3fx.cache;
 	struct h2fx_effect *e;
 	struct h3_cache_tag t;
-	long location_count, event_count, k, i, decals_made = 0;
+	long location_count, event_count, k, i, decals_made = 0, decals_refused = h3fx1_decals_refused;
 	unsigned long locations, events;
 	short location_map[H2FX_MAXIMUM_LOCATIONS];
 
@@ -2614,8 +2782,9 @@ H2_ALIGN static short h3fx_effect_for(struct build *build, long tag)
 			}
 		}
 	}
-	/* (h3-fx1: Halo 3's decals or none - the stand-in's never beside them) */
-	if (h3fx1_on("HALO_H3_FX1_DECALS") && !h3fx_contrails_ribbons)
+	/* (h3-fx1: Halo 3's decals or none - the stand-in's never beside them. render11, the h3-fx1 audit's H2: not where one
+	of Halo 3's decals was refused by the sheet table - the stand-in's then stays, as before the round) */
+	if (h3fx1_on("HALO_H3_FX1_DECALS") && !h3fx_contrails_ribbons && h3fx1_decals_refused == decals_refused)
 		e->has_decals = TRUE;
 	if (e->event_count == 0 || (h2fx.emitter_count == e->first_emitter && decals_made == 0))
 	{
@@ -3254,14 +3423,35 @@ H2_ALIGN static short h3fx1_effects_merged(short a, short b, char const *name)
 	return (short)h2fx.effect_count++;
 }
 
-/* (h3-fx1) "the stand-in's lights, lens flares and light volumes dropped" on this engine's object named name */
-H2_ALIGN static void h3fx1_strip(struct build *build, char const *name, unsigned long group)
+/* (h3-fx1) "the stand-in's lights, lens flares and light volumes dropped" on this engine's object named name; (render11)
+kind 2: its lens flares and light volumes alone, its lights kept */
+H2_ALIGN static void h3fx1_strip(struct build *build, char const *name, unsigned long group, int kind)
 {
 	long before = h2fx.target_count;
 
 	h2fx_attachment_add(build, NONE, name, group, NONE, NONE, NONE, NONE, "", "");
 	if (h2fx.target_count > before)
-		h2fx.targets[before].strip = TRUE;
+		h2fx.targets[before].strip = (boolean)kind;
+}
+
+/* (render11, the h3-fx1 audit's M1) a made Halo 3 weapon's projectile (h3fx_projectile_purposes) with its own lights:
+the stand-in's lights dropped only where Halo 3's were made - a plasma rifle's or plasma pistol's bolt, which has none
+of its own (a light volume only), keeps the stand-in's light and still lights the walls it passes; its lens flares
+and light volumes dropped as h3-fx1 */
+H2_ALIGN static void h3fx1_weapon_projectile(struct build *build, long tag, char const *name)
+{
+	h3fx1_projectile_lights_wanted = TRUE;
+	h3fx1_projectile_lights_made = 0;
+	h3fx_projectile_purposes(build, tag, name);
+	h3fx1_projectile_lights_wanted = FALSE;
+	if (h3fx1_projectile_lights_made > 0 || !h3fx1_on("HALO_H3_FX1_PROJECTILE_LIGHTS") ||
+		(getenv("HALO_H3_FX1_STRIP_ALWAYS") && atoi(getenv("HALO_H3_FX1_STRIP_ALWAYS"))))
+		h3fx1_strip(build, name, 'proj', 1);
+	else
+	{
+		h3fx1_strip(build, name, 'proj', 2);
+		platform_log("h3 fx1: %s: no light of Halo 3's own: the stand-in's lights kept", name);
+	}
 }
 
 /* (h3-fx1, HALO_H3_FX1_WEAPONS) a made Halo 3 weapon's own look in place of its stand-in's (EF-1 rule 1, EF-5,
@@ -3278,13 +3468,12 @@ H2_ALIGN static void h3fx1_weapon_purposes(struct build *build, struct h2w_weapo
 	long count, k, barrel_count;
 	unsigned long attachments, barrels, triggers;
 	short secondary = NONE;
+	long own_made = 0;
 
 	if (!h3fx1_on("HALO_H3_FX1_WEAPONS"))
 		return;
 	snprintf(name, sizeof(name), "h2\\weapons\\%s", w->name);
-	h3fx1_strip(build, name, 'weap');
-	snprintf(other, sizeof(other), "%s bullet", name);
-	h3fx1_strip(build, other, 'proj');
+	/* (the projectile's strip: h3fx_purposes, with its own lights) */
 	h3fx.build = build;
 	if (h3_cache_block(cache, address + 0xBC, 0x20, &count, &attachments))
 	{
@@ -3327,19 +3516,7 @@ H2_ALIGN static void h3fx1_weapon_purposes(struct build *build, struct h2w_weapo
 					scale = NULL;
 			}
 			if (scale && group == 'ligh')
-			{
-				light = h3fx_light_for(tag, 0.0f);
-				/* (a copy of its own: on while attached) */
-				if (light != NONE && h2fx_room((void **)&h2fx.lights, &h2fx.light_capacity, h2fx.light_count, 16, 256, sizeof(*h2fx.lights)))
-				{
-					struct h2fx_light copy = h2fx.lights[light];
-
-					copy.h2_tag = -2 - h2fx.light_count;
-					copy.duration = 0.0f;
-					h2fx.lights[h2fx.light_count] = copy;
-					light = (short)h2fx.light_count++;
-				}
-			}
+				light = h3fx1_held_light(tag);   /* (a copy of its own: on while attached) */
 			else if (scale && group == 'lens')
 				light = h3fx_lens_light_for(tag, 0.0f);
 			else if (scale && group == 'effe')
@@ -3348,9 +3525,18 @@ H2_ALIGN static void h3fx1_weapon_purposes(struct build *build, struct h2w_weapo
 				(int)(group >> 8 & 255), (int)(group & 255), h3_cache_tag_name(cache, tag), marker, scale_name,
 				light != NONE || effect != NONE ? scale : "left out");
 			if (light != NONE || effect != NONE)
+			{
 				h2fx_attachment_add(build, NONE, name, 'weap', effect, NONE, light, NONE, marker, scale);
+				own_made++;
+			}
 		}
 	}
+	/* (render11, the h3-fx1 audit's M1: the stand-in's lights, lens flares and light volumes dropped only where Halo 3's
+	own were put on - the Sentinel beam, with none, keeps the stand-in's. HALO_H3_FX1_STRIP_ALWAYS=1: as h3-fx1) */
+	if (own_made > 0 || (getenv("HALO_H3_FX1_STRIP_ALWAYS") && atoi(getenv("HALO_H3_FX1_STRIP_ALWAYS"))))
+		h3fx1_strip(build, name, 'weap', 1);
+	else
+		platform_log("h3 fx1: %s: none of Halo 3's own attachments made: the stand-in's lights kept", name);
 	/* its triggers' charging effects: none of the stand-in's (Halo 3's charge is its attachments) */
 	if (w->h3 && w->h3->charges)
 	{
@@ -3394,8 +3580,7 @@ H2_ALIGN static void h3fx1_weapon_purposes(struct build *build, struct h2w_weapo
 			h3_cache_tag_name(cache, h3_cache_reference(cache, b + H3W_BARREL_PROJECTILE)));
 		h2fx_target_add(_h2fx_target_weapon_firing, 1, name, 'weap', firing != NONE ? firing : h3fx1_empty_effect("h3\\fx1 nothing"));
 		snprintf(other, sizeof(other), "%s bullet 2", name);
-		h3fx1_strip(build, other, 'proj');
-		h3fx_projectile_purposes(build, h3_cache_reference(cache, b + H3W_BARREL_PROJECTILE), other);
+		h3fx1_weapon_projectile(build, h3_cache_reference(cache, b + H3W_BARREL_PROJECTILE), other);
 	}
 	h3fx.build = NULL;
 }
@@ -3440,7 +3625,10 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 			}
 		}
 		snprintf(name, sizeof(name), "h2\\weapons\\%s bullet", w->name);
-		h3fx_projectile_purposes(build, h3_cache_reference(cache, barrels + H3W_BARREL_PROJECTILE), name);
+		if (h3fx1_on("HALO_H3_FX1_WEAPONS"))
+			h3fx1_weapon_projectile(build, h3_cache_reference(cache, barrels + H3W_BARREL_PROJECTILE), name);
+		else
+			h3fx_projectile_purposes(build, h3_cache_reference(cache, barrels + H3W_BARREL_PROJECTILE), name);
 		/* (h3-fx1: its own attachments, charge and second barrel) */
 		h3fx1_weapon_purposes(build, w, t.address);
 	}
@@ -3756,6 +3944,12 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 		h3fx.function_types[1], h3fx.function_types[8], h3fx.function_types[0] + h3fx.function_types[2] + h3fx.function_types[3] +
 		h3fx.function_types[4] + h3fx.function_types[5] + h3fx.function_types[6] + h3fx.function_types[7] + h3fx.function_types[9] +
 		h3fx.function_types[10]);
+	/* (render11, the h3-fx1 audit's H2: every fixed table's use, so that a round that adds to one sees how full it is) */
+	platform_log("h3 effects: tables: sheets %ld of %d (%ld refused), effects %ld of %d, particles %ld of %d, places %ld of %d, lights %ld of 256, "
+		"lens flares %ld of 64, light volumes %ld of 64, contrails %ld of 32, parts %ld of 2048, decals %ld (effects' %ld) of 1024",
+		h2fx.sheet_count, (int)H2FX_MAXIMUM_SHEETS, h3fx.refused_sheets, h2fx.effect_count, (int)H2FX_MAXIMUM_EFFECTS, h2fx.emitter_count,
+		(int)H2FX_MAXIMUM_EMITTERS, h2fx.target_count, (int)H2FX_MAXIMUM_TARGETS, h2fx.light_count, h2fx.lens_count, h2fx.volume_count,
+		h2fx.contrail_count, h2fx.part_count, build->decal_count, h2fx.effect_decal_count);
 	h3fx_fingerprint(build, before);
 	if (!h2fx.target_count)
 	{
@@ -3828,7 +4022,9 @@ H2_ALIGN static void h3fx1_decals_write(struct build *build, struct region *r, u
 		if (r->b.failed)
 			break;
 		write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (unsigned long)(decal_first + i) + 20), r->link + root);
-		region_reference(r, root + 0x08, 'deca', 0xFFFFFFFFUL);
+		/* (render11, M4: a system's later decals chained after its first - decals.c places the chain) */
+		region_reference(r, root + 0x08, 'deca', d->chain != NONE && d->chain >= 0 && d->chain < build->decal_count ?
+			tag_id(decal_first + d->chain) : 0xFFFFFFFFUL);
 		region_reference(r, root + 0xD8, 'bitm', tag_id(bitmap_first + d->bitmap));
 		if (r->b.failed)
 			break;

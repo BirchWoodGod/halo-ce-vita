@@ -19401,17 +19401,41 @@ static struct { char const *name; float share; } const decorator_wanted[] = {
 	{ "vine_small_leaves", 0.10f },
 };
 
+/* (render11, the rfix10 audit's M2) tags_only: the baked sets' shaders and bitmaps made exactly as the baked path makes
+them - the same sets, in the same order, at the same point of the make - and nothing else (no geometry kept, no
+decorator, no grass set): the instanced draw's make calls it too, so a level's tag numbers (shaders, bitmaps, then
+every model and object after them) are the same on a GL 4.5 desktop, a legacy-GL / GL ES / macOS / Vita run and with
+HALO_H3_FRAME=0 - before, the fallback added a shader a set and moved every object's tag number on those machines.
+The shaders made and not drawn cost their bitmaps' memory alone */
+H3_ALIGN static void decorators_find_baked(struct build *build, boolean tags_only);
+
 H3_ALIGN static void decorators_find(struct build *build)
+{
+	if (foliage_draw_wanted(build))
+	{
+		/* (h3-foliage1; rfix10 M2: rfix6's below where it cannot draw; render11: their tags made here too) */
+		if (env_float("HALO_H3_FOLIAGE_SAME_TAGS", 1.0f) != 0.0f)
+			decorators_find_baked(build, TRUE);
+		foliage_find(build);
+		return;
+	}
+	decorators_find_baked(build, FALSE);
+}
+
+H3_ALIGN static void decorators_find_baked(struct build *build, boolean tags_only)
 {
 	struct h3_cache *cache = build->cache;
 	long set_count, i;
 	unsigned long sets;
 	long total = getenv("HALO_H3_DECORATOR_TRIANGLES") ? atol(getenv("HALO_H3_DECORATOR_TRIANGLES")) : 6000;
+	struct decorator_set scratch;
 
-	if (foliage_draw_wanted(build)) { foliage_find(build); return; }   /* (h3-foliage1; rfix10 M2: rfix6's below where it cannot draw) */
-	foliage_forget();   /* (rfix10: no slot of an earlier level's left to draw) */
-	build->decorators = NULL;
-	build->decorator_count = 0;
+	if (!tags_only)
+	{
+		foliage_forget();   /* (rfix10: no slot of an earlier level's left to draw) */
+		build->decorators = NULL;
+		build->decorator_count = 0;
+	}
 	if (total <= 0 || !h3_cache_block(cache, build->sbsp + H3_SBSP_DECORATOR_SETS, 0x10, &set_count, &sets))
 		return;
 	for (i = 0; i < set_count; i++)
@@ -19453,7 +19477,12 @@ H3_ALIGN static void decorators_find(struct build *build)
 			long texture_tag = h3_cache_reference(cache, t.address + 0x20);
 			long bitmap = texture_tag != NONE ? bitmap_for(build, texture_tag) : NONE;
 
-			if (bitmap != NONE)
+			if (bitmap != NONE && tags_only)
+			{
+				build->bitmaps[bitmap].needs_alpha = TRUE;
+				build->bitmaps[bitmap].sprite = TRUE;
+			}
+			else if (bitmap != NONE)
 			{
 				struct grass_set *grass = &build->grass_sets[build->grass_set_count++];
 
@@ -19471,11 +19500,16 @@ H3_ALIGN static void decorators_find(struct build *build)
 		texture = h3_cache_reference(cache, t.address + 0x20);
 		if (!h3_cache_tag_get(cache, model, &mt) || texture == NONE || build->shader_count >= MAXIMUM_SHADERS)
 			continue;
-		grown = realloc(build->decorators, (build->decorator_count + 1) * sizeof(*grown));
-		if (!grown)
-			continue;
-		build->decorators = grown;
-		d = &build->decorators[build->decorator_count];
+		if (tags_only)
+			d = &scratch;
+		else
+		{
+			grown = realloc(build->decorators, (build->decorator_count + 1) * sizeof(*grown));
+			if (!grown)
+				continue;
+			build->decorators = grown;
+			d = &build->decorators[build->decorator_count];
+		}
 		memset(d, 0, sizeof(*d));
 		d->set_index = i;
 		d->budget = (long)(total * share);
@@ -19547,9 +19581,14 @@ H3_ALIGN static void decorators_find(struct build *build)
 			build->bitmaps[sh->bitmap].needs_alpha = TRUE;
 			d->shader = (short)build->shader_count++;
 		}
+		if (tags_only)
+		{
+			geometry_close(&d->geometry);
+			continue;
+		}
 		build->decorator_count++;
 	}
-	if (!build->decorator_count && !build->grass_set_count)
+	if (tags_only || (!build->decorator_count && !build->grass_set_count))
 		return;
 	/* the placements' buffers */
 	build->decorator_buffers_open = geometry_open(build, &build->decorator_buffers, h3_cache_read32(cache, build->sbsp + H3_SBSP_DECORATOR_RESOURCE),
@@ -27159,6 +27198,16 @@ part_sandbox_done:
 			part_count, parts.tag_room);
 	}
 	result->tag_count = tag_count;
+	/* (render11, the rfix10 audit's M3) each level object's own change colours by its made definition's tag datum, for
+	h3_obj8.inc's draws (RT-3b per object): a level's make starts the table again, a part's replaces its tag room's */
+	h3o8_props_forget(make_part.active ? parts.tag_base : 0);
+	for (i = 0; i < build->slot_count; i++)
+	{
+		struct object_key const *key = &build->keys[build->slot_key[i]];
+
+		if (key->prop != NONE && key->prop >= 0 && key->prop < build->prop_count)
+			h3o8_props_add(build, tag_id(layout.object_first + i), build->props[key->prop].object_tag);
+	}
 	if (part_only)
 	{
 		/* (a part's: the level's table - its own entries written after its BSP, below) */

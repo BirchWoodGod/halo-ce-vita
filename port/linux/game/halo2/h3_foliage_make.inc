@@ -261,9 +261,10 @@ H3_ALIGN static void foliage_placement_read(unsigned char const *x, unsigned cha
 		p->light[c] = x[12 + c] * scale;
 }
 
-/* (rfix10) a placement's size: render-foliage A1's |q|^2 (q2, the default). HALO_H3_FOLIAGE_SIZE=q: |q|; e128: rfix9's
-exponent byte / 128 (withdrawn by A1; kept for the A/B the notes describe: on the disc |q|^2 is 0.24-0.87 a set, mean
-about 0.5, not the "near 1" A1 expects - questions.md Q-R10-1) */
+/* (rfix10) a placement's size. HALO_H3_FOLIAGE_SIZE=q2: render-foliage A1's |q|^2; q: |q|; e128: the exponent byte / 128.
+(render11, the rfix10 audit's M1) The default is e128, INFERRED: A1's |q|^2 is 0.24-0.87 a set on the disc (mean about
+0.5, not the "near 1" A1 expects) and draws Valhalla's rocks and The Storm's burnt grass at about half the golden
+frames' size, where e128 matches them by eye - until questions.md Q-R10-1 is answered; q2 kept as the switch */
 H3_ALIGN static float foliage_size_of(float q2, int exponent_byte)
 {
 	static int mode = -1;
@@ -272,7 +273,7 @@ H3_ALIGN static float foliage_size_of(float q2, int exponent_byte)
 	{
 		char const *setting = getenv("HALO_H3_FOLIAGE_SIZE");
 
-		mode = setting && !strcmp(setting, "q") ? 1 : setting && !strcmp(setting, "e128") ? 2 : 0;
+		mode = setting && !strcmp(setting, "q") ? 1 : setting && !strcmp(setting, "q2") ? 0 : 2;
 	}
 	return mode == 1 ? sqrtf(q2) : mode == 2 ? exponent_byte / 128.0f : q2;
 }

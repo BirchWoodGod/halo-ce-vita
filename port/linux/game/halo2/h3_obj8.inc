@@ -99,6 +99,7 @@ void h3_obj8_colours(void const *colours)
 /* (h3_object_light.c, rfix9) the model being drawn: its change colours' mode (M5), its dominant light (M4), its point
 lights (H3), whether RT-8 may draw it (L5) */
 int h3_obj8_colour_mode(void const *colours);
+long h3_obj8_model_definition(void);
 int h3_obj8_dominant(float direction[3], float intensity[3]);
 int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3]);
 void h3_obj8_point_lights_get(float out[2][12]);
@@ -255,6 +256,121 @@ RT-3, RT-8, render-lighting.md RL-4). Change colour albedo (3 two_change_color, 
 colour map (slot 6) and the object's change colours (INFERRED, Q-R8-1). Alpha-blended materials keep rfix7's path.
 HALO_H3_OBJ_DISC_MATERIALS=0: none of this (rfix7). HALO_H3_OBJ8_LOG=1 logs each record. */
 
+/* (rfix9) a Halo 3 object's own change colours (obje 0xD4, 0x18 each; the first initial permutation's colour, 0x20 each:
+a weight, then the colour at 4) into own, how many (0..4). INFERRED as Q-R8-1 (which permutation, which bound) */
+H3_ALIGN static int h3o8_object_colours(struct h3_cache *cache, long object_tag, float own[4][3])
+{
+	long colour_count = 0;
+	unsigned long colours_at = 0;
+	struct h3_cache_tag ot;
+	int i, k, own_count = 0;
+
+	if (object_tag == NONE || !h3_cache_tag_get(cache, object_tag, &ot) ||
+		!h3_cache_block(cache, ot.address + 0xD4, 0x18, &colour_count, &colours_at))
+		return 0;
+	for (i = 0; i < 4 && i < colour_count; i++)
+	{
+		long permutation_count = 0;
+		unsigned long permutations_at = 0;
+
+		if (!h3_cache_block(cache, colours_at + 0x18 * (unsigned long)i, 0x20, &permutation_count, &permutations_at) ||
+			permutation_count < 1)
+			break;
+		for (k = 0; k < 3; k++)
+		{
+			float c = h3_cache_readf(cache, permutations_at + 4 + 4 * (unsigned long)k);
+
+			own[i][k] = c >= 0.0f && c <= 4.0f ? c : 1.0f;
+		}
+		own_count = i + 1;
+	}
+	return own_count;
+}
+
+/* (render11, the rfix10 audit's M3: render-textures.md RT-3b per object, not per material) every level object's (a
+prop's slot: its made object definition's tag datum) own change colours and their count, filled at the make
+(h3o8_props_made) and read at each draw of a change colour material by an object that has no engine change colours
+(h3_obj8_colour_mode 0): its colours, black past its count - the material's record (one per material, its first
+asking prop's) gave a second prop sharing the material the first one's colours, or black where the first had more.
+A part's make (campaign zones) replaces its tag room's entries; the lock: a part is made on the worker while the
+level draws. HALO_H3_OBJ8_PER_OBJECT=0: the record's, as rfix10 */
+static struct
+{
+	pthread_mutex_t lock;
+	boolean lock_made;
+	struct h3o8_prop_colours { unsigned long definition; int count; float colour[4][3]; } *entries;
+	long count, capacity;
+} h3o8_props;
+
+H3_ALIGN static void h3o8_props_lock(void)
+{
+	if (!h3o8_props.lock_made)
+	{
+		pthread_mutex_init(&h3o8_props.lock, NULL);
+		h3o8_props.lock_made = TRUE;
+	}
+	pthread_mutex_lock(&h3o8_props.lock);
+}
+
+/* (the make: before a level's objects - first_index 0 - or a part's, from its tag room's first) the entries from that
+tag index on dropped */
+H3_ALIGN static void h3o8_props_forget(long first_index)
+{
+	long i, kept = 0;
+
+	h3o8_props_lock();
+	for (i = 0; i < h3o8_props.count; i++)
+	{
+		if ((long)(h3o8_props.entries[i].definition & 0xFFFF) < first_index)
+			h3o8_props.entries[kept++] = h3o8_props.entries[i];
+	}
+	h3o8_props.count = kept;
+	pthread_mutex_unlock(&h3o8_props.lock);
+}
+
+H3_ALIGN static void h3o8_props_add(struct build *build, unsigned long definition, long object_tag)
+{
+	struct h3o8_prop_colours e;
+
+	memset(&e, 0, sizeof(e));
+	e.definition = definition;
+	e.count = h3o8_object_colours(build->cache, object_tag, e.colour);
+	h3o8_props_lock();
+	if (h3o8_props.count >= h3o8_props.capacity)
+	{
+		long capacity = h3o8_props.capacity ? h3o8_props.capacity * 2 : 256;
+		struct h3o8_prop_colours *grown = realloc(h3o8_props.entries, (size_t)capacity * sizeof(*grown));
+
+		if (grown)
+			h3o8_props.entries = grown, h3o8_props.capacity = capacity;
+	}
+	if (h3o8_props.count < h3o8_props.capacity)
+		h3o8_props.entries[h3o8_props.count++] = e;
+	pthread_mutex_unlock(&h3o8_props.lock);
+}
+
+/* the drawn object's own colours (its definition's tag datum), their count; -1 not a level object's */
+H3_ALIGN static int h3o8_props_find(unsigned long definition, float out[4][3])
+{
+	long i;
+	int count = -1;
+
+	if (!h3o8_props.lock_made)
+		return -1;
+	pthread_mutex_lock(&h3o8_props.lock);
+	for (i = 0; i < h3o8_props.count; i++)
+	{
+		if (h3o8_props.entries[i].definition == definition)
+		{
+			memcpy(out, h3o8_props.entries[i].colour, sizeof(float[4][3]));
+			count = h3o8_props.entries[i].count;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&h3o8_props.lock);
+	return count;
+}
+
 /* a change colour material's (albedo 3, 4) map in slot 6 and its own change colours (white where it names none) */
 H3_ALIGN static void h3o8_change_read(struct build *build, struct h3t4_record *r, unsigned long postprocess, long template_tag,
 	long object_tag)
@@ -266,7 +382,10 @@ H3_ALIGN static void h3o8_change_read(struct build *build, struct h3t4_record *r
 	int i, k;
 
 	for (i = 0; i < 4; i++)
+	{
 		r->change_default[i][0] = r->change_default[i][1] = r->change_default[i][2] = 1.0f;
+		r->change_from_material[i] = 0;
+	}
 	if (r->albedo != 3 && r->albedo != 4)
 		return;
 	r->texture[6] = (short)h3t4_slot(build, postprocess, template_tag, "change_color_map", FALSE, transform, &sampler);
@@ -279,36 +398,16 @@ H3_ALIGN static void h3o8_change_read(struct build *build, struct h3t4_record *r
 		object drawn as one keeps the colour it is placed in. Before: white, the crate grey and the folded environment's
 		desert orange over it. INFERRED as Q-R8-1 (which permutation, and whether the lower or upper bound) */
 		float own[4][3];
-		int own_count = 0;
-		long colour_count = 0;
-		unsigned long colours_at = 0;
-		struct h3_cache_tag ot;
+		int own_count = h3o8_object_colours(build->cache, object_tag, own);
 
-		if (object_tag != NONE && h3_cache_tag_get(build->cache, object_tag, &ot) &&
-			h3_cache_block(build->cache, ot.address + 0xD4, 0x18, &colour_count, &colours_at))
-		{
-			for (i = 0; i < 4 && i < colour_count; i++)
-			{
-				long permutation_count = 0;
-				unsigned long permutations_at = 0;
-
-				if (!h3_cache_block(build->cache, colours_at + 0x18 * (unsigned long)i, 0x20, &permutation_count, &permutations_at) ||
-					permutation_count < 1)
-					break;
-				for (k = 0; k < 3; k++)
-				{
-					float c = h3_cache_readf(build->cache, permutations_at + 4 + 4 * (unsigned long)k);
-
-					own[i][k] = c >= 0.0f && c <= 4.0f ? c : 1.0f;
-				}
-				own_count = i + 1;
-			}
-		}
 		for (i = 0; i < 4; i++)
 		{
 			if (shader_constant(build, postprocess, template_tag, colour_names[i], value))
+			{
 				for (k = 0; k < 3; k++)
 					r->change_default[i][k] = value[k] >= 0.0f && value[k] <= 4.0f ? value[k] : 1.0f;
+				r->change_from_material[i] = 1;
+			}
 			else if (i < own_count && h3_obj8_on("HALO_H3_OBJ8_PROP_COLOURS"))
 				for (k = 0; k < 3; k++)
 					r->change_default[i][k] = own[i][k];
@@ -719,7 +818,8 @@ static char const h3o8_source[] =
 	(ambient + front)^2 - ambient^2 as rfix7) */
 	"	vec3 l = -h2u[8].xyz;\n"
 	"	vec3 a = h2u[7].rgb, c = h2u[9].rgb;\n"
-	"	vec3 dominant = h2u[39].w > 0.5 && h2u[38].y > 0.5 ? h2u[39].rgb : max((a + c) * (a + c) - a * a, vec3(0.0));\n"
+	"	vec3 fitted = max((a + c) * (a + c) - a * a, vec3(0.0));\n"
+	"	vec3 dominant = h2u[39].w > 0.5 && h2u[38].y > 0.5 ? h2u[39].rgb : fitted;\n"
 	"	float nv = max(dot(n, v), 0.0), nl = max(dot(n, l), 0.0);\n"
 	"	int model = int(h2u[6].w + 0.5);\n"
 	"	vec3 specular = vec3(0.0);\n"
@@ -756,12 +856,17 @@ static char const h3o8_source[] =
 	"		float lobe = nl > 0.0 ? min(d * g / (4.0 * max(nv, 0.05)), 50.0) : 0.0;\n"
 	"		specular = fresnel * h2u[12].z * dominant * lobe;\n"
 	"	}\n"
+	/* (render11, the rfix10 audit's H1: two-lobe phong's lobe has no normalisation, so the probe's dominant intensity -
+	measured for cook-torrance alone (RL-7a item 2) - lit Construct's wall panels a stop over the real game: model 2 takes
+	rfix9's fitted share until questions.md Q-R10-2 gives its term. HALO_H3_OBJ8_PHONG_DOMINANT=1: the dominant
+	intensity, as rfix10 (h2u[38].y's fraction 0.25)) */
 	"	else if (model == 2)\n"
 	"	{\n"
 	"		vec3 tint = mix(h2u[17].rgb, h2u[18].rgb, edge);\n"
 	"		float power = max(mix(h2u[13].w, h2u[14].w, edge), 1.0);\n"
 	"		float lobe = nl > 0.0 ? pow(nh, power) * nl : 0.0;\n"
-	"		specular = mix(tint, tint * albedo, h2u[13].y) * h2u[12].z * dominant * lobe;\n"
+	"		vec3 phong_light = fract(h2u[38].y) > 0.1 ? dominant : fitted;\n"
+	"		specular = mix(tint, tint * albedo, h2u[13].y) * h2u[12].z * phong_light * lobe;\n"
 	"	}\n"
 "	specular *= h2u[12].x * mask * h2u[30].x;\n"
 	/* (rfix8: a sandbox object's area and environment specular per pixel - its reflectance at this view (two-lobe phong:
@@ -900,6 +1005,10 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 		/* (rfix10: RL-7a's analytic lobe, h2u[38].y 2) */
 		if (dominant_on > 0.5f && h3o8_setting("HALO_H3_OBJ8_RL7A", 1.0f) > 0.5f)
 			dominant_on = 2.0f;
+		/* (render11: two-lobe phong lit by the dominant intensity too - rfix10 - as a fraction: every reader of h2u[38].y
+		tests > 0.5 or > 1.5) */
+		if (dominant_on > 0.5f && h3o8_setting("HALO_H3_OBJ8_PHONG_DOMINANT", 0.0f) > 0.5f)
+			dominant_on += 0.25f;
 		fog_on = h3o8_setting("HALO_H3_OBJ8_FOG", 1.0f);
 		env_reflect = h3o8_setting("HALO_H3_OBJ8_ENV_REFLECT", H3O8_ENV_REFLECT_DEFAULT);
 	}
@@ -998,10 +1107,17 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 		float const (*c)[3] = (float const (*)[3])colours;
 		int mode = c ? h3_obj8_colour_mode(colours) : 0, first = mode == 2 ? 2 : 0, k;
 
+		float own[4][3];
+		int own_count = -1;
+
 		u[30][2] = (float)mode;
+		/* (render11, M3: a level object with no engine change colours - a prop - takes its own, black past its count) */
+		if (!mode && h3_obj8_on("HALO_H3_OBJ8_PROP_COLOURS") && h3_obj8_on("HALO_H3_OBJ8_PER_OBJECT") && h3_obj8_model_definition() != NONE)
+			own_count = h3o8_props_find((unsigned long)h3_obj8_model_definition(), own);
 		for (i = 0; i < 4; i++)
 			for (k = 0; k < 3; k++)
-				u[31 + i][k] = mode && first + i < 4 ? c[first + i][k] : r->change_default[i][k];
+				u[31 + i][k] = mode && first + i < 4 ? c[first + i][k] : own_count < 0 || r->change_from_material[i] ? r->change_default[i][k] :
+					i < own_count ? own[i][k] : h3_obj8_on("HALO_H3_OBJ8_MISSING_BLACK") ? 0.0f : 1.0f;
 	}
 	/* (rfix9, H3: the draw's point lights, their places from the camera - the program's place is the pixel's from the
 	camera - in the fitted light's units: the model lighting programs add them to the vertex colour as they are) */

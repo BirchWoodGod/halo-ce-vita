@@ -122,7 +122,8 @@ enum
 	H2FX_MAXIMUM_EFFECTS = 420,         /* (160 was full on Coagulation: its objects' attachments left out; 224 with the vehicles' damage effects) */
 	H2FX_MAXIMUM_EMITTERS = 2400,   /* (each a particle tag; Containment makes 1305. The Vita's capped tier stops at 1200) */
 	H2FX_MAXIMUM_EMITTERS_CAPPED = 1200,
-	H2FX_MAXIMUM_SHEETS = 220,
+	H2FX_MAXIMUM_SHEETS = 300,          /* (render11: 220 was full on Snowbound and The Pit once h3-fx1's decals and weapons came - 224 wanted; the
+	                                    worst Halo 3 level, measured in the notes, with room) */
 	H2FX_MAXIMUM_SHEET_IMAGES = 8,
 	H2FX_MAXIMUM_SHEET_SEQUENCES = 96,
 	H2FX_MAXIMUM_SHEET_SPRITES = 64,
@@ -660,9 +661,15 @@ H2_ALIGN static boolean h2fx_room(void **array, long *capacity, long count, long
 {
 	void *grown;
 
+	/* (render11, the h3-fx1 audit's H2: "at the maximum" tested before "room left", and the last step cut to the
+	maximum - a maximum not a multiple of its step was overshot: sheets 220 -> 224, effects 420 -> 432) */
+	if (count >= maximum)
+		return FALSE;
 	if (count < *capacity)
 		return TRUE;
-	if (count >= maximum)
+	if (step > maximum - *capacity)
+		step = maximum - *capacity;
+	if (step <= 0)
 		return FALSE;
 	grown = realloc(*array, (unsigned long)(*capacity + step) * size);
 	if (!grown)
@@ -674,6 +681,16 @@ H2_ALIGN static boolean h2fx_room(void **array, long *capacity, long count, long
 }
 
 /* ---------- private code: reading */
+
+/* (render11) HALO_H3_FX1_LIGHT_CLAMP=1: a Halo 3 light's colour clamped per channel, as h3-fx1 (an A/B knob) */
+H2_ALIGN static boolean h2fx_light_clamp_old(void)
+{
+	static int setting = -1;
+
+	if (setting < 0)
+		setting = getenv("HALO_H3_FX1_LIGHT_CLAMP") && atoi(getenv("HALO_H3_FX1_LIGHT_CLAMP")) ? 1 : 0;
+	return setting != 0;
+}
 
 H2_ALIGN static float h2fx_clamp01(float x)
 {
@@ -5480,9 +5497,12 @@ H2_ALIGN static void h2fx_attachments_write(struct region *r, unsigned long root
 			own_lights |= h2fx.targets[i].light != NONE;
 			own_volumes |= h2fx.targets[i].volume != NONE;
 			lights_off |= h2fx.targets[i].off;
-			/* (h3-fx1: the stand-in's lights, light volumes and lens flares dropped) */
+			/* (h3-fx1: the stand-in's lights, light volumes and lens flares dropped; render11: strip 2 its lens flares and
+			light volumes alone - a Halo 3 projectile with no light of its own keeps the stand-in's) */
 			if (h2fx.targets[i].strip)
-				own_lights = own_volumes = own_lenses = TRUE;
+				own_volumes = own_lenses = TRUE;
+			if (h2fx.targets[i].strip == 1)
+				own_lights = TRUE;
 		}
 	}
 	old = read32(region_at(r, field + 4));
@@ -6024,9 +6044,13 @@ H2_ALIGN static void h2fx_light_write(struct region *r, unsigned long root, stru
 	for (k = 0; k < 3; k++)
 	{
 		writef(o + 0x3C + 4 * k, 0.0f);
-		/* (h3-fx1: a Halo 3 light's colour as bright as its intensity at the frame's exposure - at most white: this
-		engine's light colours are 0..1, bitmap_utilities.c's check - its radius never wider for it) */
-		writef(o + 0x4C + 4 * k, h2fx_clamp01(l->hdr > 0.0f ? l->color[k] * l->hdr : l->color[k]));
+		/* (h3-fx1: a Halo 3 light's colour as bright as its intensity at the frame's exposure - its radius never wider
+		for it. render11, the h3-fx1 audit's H1: this engine's light colours are 0..1 (bitmap_utilities.c's check), so the
+		colour (its peak 1) is scaled down, its hue kept - x min(1, intensity x exposure) - and never clamped per channel:
+		that turned every light over intensity 2 white, the frag's orange and the plasma grenade's blue.
+		HALO_H3_FX1_LIGHT_CLAMP=1: clamped per channel, as h3-fx1) */
+		writef(o + 0x4C + 4 * k, h2fx_clamp01(l->hdr > 0.0f ? (h2fx_light_clamp_old() ? l->color[k] * l->hdr :
+			l->color[k] * (l->hdr < 1.0f ? l->hdr : 1.0f)) : l->color[k]));
 	}
 	/* (the gel's animation periods: none, but never 0 - the rasterizer's
 	check) */

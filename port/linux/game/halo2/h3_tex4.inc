@@ -94,6 +94,7 @@ struct h3t4_record
 	unsigned char albedo;
 	boolean hidden;                    /* (rfix9) a blended sandbox material drawn opaque by the sandbox: not drawn (h3_obj8.inc) */
 	float change_default[4][3];
+	unsigned char change_from_material[4];   /* (render11) change_default[i] the material's own constant */
 };
 
 /* a substitute: one of the make's bitmaps made again (decoded, resized, encoded: bitmap_made) kept as it was read -

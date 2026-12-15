@@ -380,6 +380,17 @@ void h3_obj8_point_lights_get(float out[2][12])
 	memcpy(out, model_point_lights, sizeof(model_point_lights));
 }
 
+/* (render11, the rfix10 audit's M3) the definition (its tag datum) of the object whose model is being drawn - a
+first-person draw's none -, NONE: h3_obj8.inc's per-object change colours (RT-3b) */
+long h3_obj8_model_definition(void)
+{
+	struct object_datum *object;
+
+	if (model_first_person || model_object == NONE || !(object = object_try_and_get(model_object)))
+		return NONE;
+	return object->definition_index;
+}
+
 /* (rfix9, the rfix8 audit's M5) which change colours the model being drawn has, from what it is rather than its colours'
 values - 0 none (the material's own), 1 the object's A..D (a vehicle, a weapon, a unit with a definition that names
 them), 2 its C and D (an AI's unit: h3_characters.c gives its actor variant the biped's colours as C and D, A and B white).
@@ -949,6 +960,7 @@ int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3]) { (voi
 void h3_obj8_point_lights(void const *constants) { (void)constants; }
 void h3_obj8_point_lights_get(float out[2][12]) { memset(out, 0, sizeof(float[2][12])); }
 int h3_obj8_colour_mode(void const *colours) { (void)colours; return 0; }
+long h3_obj8_model_definition(void) { return -1; }
 int h3_obj8_on(char const *name) { (void)name; return 0; }
 void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3], float origin[3]) { (void)camera; (void)frustum; memset(rays, 0, sizeof(float[3][3])); memset(origin, 0, sizeof(float[3])); }
 void h3_obj8_lighting(void const *lighting, float out[5][3]) { (void)lighting; memset(out, 0, sizeof(float[5][3])); }
