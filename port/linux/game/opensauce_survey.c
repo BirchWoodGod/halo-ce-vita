@@ -79,7 +79,7 @@ static char const survey_stock_groups[][5] =
 	"hud#", "hudg", "item", "itmc", "jpt!", "lens", "lifi", "ligh", "lsnd", "mach", "matg", "metr", "mgs2", "mod2",
 	"mode", "mply", "ngpr", "obje", "part", "pctl", "phys", "plac", "pphy", "proj", "rain", "sbsp", "scen", "scex",
 	"schi", "scnr", "senv", "sgla", "shdr", "sky ", "smet", "snd!", "snde", "soso", "sotr", "Soul", "spla", "ssce",
-	"str#", "swat", "tagc", "trak", "udlg", "unhi", "unic", "unit", "ustr", "vcky", "vehi", "weap", "wind", "wphi",
+	"str#", "swat", "tagc", "trak", "udlg", "unhi", "unit", "ustr", "vcky", "vehi", "weap", "wind", "wphi",
 };
 
 /* OpenSauce's groups, by name, for the log */
@@ -92,7 +92,7 @@ static struct
 {
 	{ "yelo", "project_yellow", "checked; read: gravity honored, the rest logged (opensauce_map.c)" },
 	{ "gelo", "project_yellow_globals", "checked; read and logged (opensauce_map.c)" },
-	{ "gelc", "project_yellow_globals_cv", "not supported, not read" },
+	{ "gelc", "project_yellow_globals_cv", "held as it is: OpenSauce's game reads none of it (opensauce_map.c)" },
 	{ "shpp", "shader_postprocess", "the base of shader_postprocess_generic, its only kind: drawn as one "
 		"(opensauce_postprocess.c)" },
 	{ "shpg", "shader_postprocess_generic", "checked; drawn (its compiled effects translated: opensauce_postprocess.c)" },
@@ -104,10 +104,13 @@ static struct
 	{ "avtc", "actor_variant_transform_collection", "checked; actors transform (opensauce_transforms.c)" },
 	{ "avti", "actor_variant_transform_in", "checked; read by the transforms (opensauce_transforms.c)" },
 	{ "avto", "actor_variant_transform_out", "checked; read by the transforms (opensauce_transforms.c)" },
-	{ "magy", "model_animations_yelo", "not supported, not read" },
-	{ "eqhi", "equipment_hud_interface", "not supported, not read" },
-	{ "sidy", "string_id_yelo", "not supported, not read" },
-	{ "sily", "text_value_pair_definition", "not supported, not read" },
+	{ "magy", "model_animations_yelo", "checked; a kind of model_animations, taken wherever one is "
+		"(its own part is OpenSauce's tools', as in its game)" },
+	{ "eqhi", "equipment_hud_interface", "held as it is: OpenSauce's game reads none of it (opensauce_map.c)" },
+	{ "unic", "multilingual_unicode_string_list", "held as it is: OpenSauce's game reads none of it "
+		"(opensauce_map.c)" },
+	{ "sidy", "string_id_yelo", "held as it is: OpenSauce's game reads none of it (opensauce_map.c)" },
+	{ "sily", "text_value_pair_definition", "held as it is: OpenSauce's game reads none of it (opensauce_map.c)" },
 	{ "tag+", "tag_database", "not supported, not read" },
 	{ "memg", "cache_memory_gestalt", "not supported, not read" },
 	{ "meml", "cache_memory_layout_table", "not supported, not read" },
