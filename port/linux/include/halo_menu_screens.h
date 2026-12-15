@@ -176,6 +176,8 @@ struct menu_host_view
 	short focused;
 	/* co-op's GAME SETUP: no game type to edit (no Y) */
 	boolean cooperative;
+	/* GAME SETUP's HOST RULES open (its own title) */
+	boolean rules;
 	boolean shown[MENU_HOST_SLOTS];
 	boolean arrows[MENU_HOST_SLOTS];
 	char label[MENU_HOST_SLOTS][64];

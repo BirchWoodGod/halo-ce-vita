@@ -105,6 +105,7 @@ and its arrows just outside; a value with none, its text box) */
 #define COLOR_TAB_OFF 0x8FA6C8FF
 
 #define SCREENS "pc\\chupathingy\\host\\"
+#define PROMPTS "pc\\chupathingy\\prompts\\"
 
 static char const *const page_screens[NUMBER_OF_MENU_HOST_PAGES + 1] =
 {
@@ -309,8 +310,14 @@ static void help_render(
 					*button = 0;
 				if (*piece)
 				{
+					size_t piece_length = strlen(piece);
+
 					menu_text(look.font, x, y, look.x1, y + line, 0, FALSE, look.text_color, piece);
+					/* (the width measured is the glyphs' alone: a space
+					before the button, which it leaves out, added back) */
 					x += menu_text_width(look.font, piece);
+					if (button && piece[piece_length - 1] == ' ')
+						x += menu_text_width(look.font, "x x") - menu_text_width(look.font, "xx") + 2.0f;
 				}
 				if (!button)
 					break;
@@ -387,6 +394,42 @@ static char const *page_screen_name(
 	return name;
 }
 
+/* a screen of widgets' frame as menu_screens_widget_frame draws it (its own
+picture and its pictures alone), but of its titles only title: GAME SETUP
+has two, its own and HOST RULES' (the widgets show the one of them
+visible). FALSE when it has no picture */
+static boolean frame_render(
+	char const *tag_name,
+	char const *title)
+{
+	struct menu_widget_look look;
+	short child;
+
+	if (!tag_name || !pc_menu_widget_look(tag_name, &look) || !look.bitmap)
+		return FALSE;
+	menu_widget_picture(&look, 0, 0.0f, 0.0f, 0xFFFFFFFF);
+	for (child = 0; child < look.child_count; child++)
+	{
+		struct menu_widget_look child_look;
+		char const *name;
+		char const *base;
+		short x, y;
+
+		if (!pc_menu_widget_child(tag_name, child, &name, &x, &y) || !pc_menu_widget_look(name, &child_look) ||
+			!child_look.bitmap || child_look.font || child_look.child_count ||
+			!_strnicmp(name, PROMPTS, sizeof(PROMPTS) - 1))
+		{
+			continue;
+		}
+		base = strrchr(name, '\\');
+		base = base ? base + 1 : name;
+		if (!_strnicmp(base, "header_", 7) && _stricmp(base, title))
+			continue;
+		menu_widget_picture(&child_look, 0, x, y, 0xFFFFFFFF);
+	}
+	return TRUE;
+}
+
 static void game_setup_render(
 	void)
 {
@@ -395,15 +438,22 @@ static void game_setup_render(
 	boolean setup = page == _menu_host_page_setup;
 	float rows_y = setup ? SETUP_ROWS_Y : EDIT_ROWS_Y;
 	float spacing = setup ? SETUP_SPACING : EDIT_SPACING;
+	char const *title;
 	short slot;
 
 	menu_game_setup.target_count = 0;
-	if (page == NONE || !menu_screens_widget_frame(page_screen_name(page)))
+	/* (the rows as the widgets were last filled: none until they are, for
+	this page) */
+	pc_menu_host_view(&view);
+	title = !setup ? "header_edit_game_type" : view.page == page && view.rules ? "header_host_rules" :
+		"header_game_setup";
+	if (page == NONE || !frame_render(page_screen_name(page), title))
 	{
 		if (!menu_picture("pc\\bitmaps\\gradient", 0, -400.0f, 0.0f, 1440.0f, 0.0f, 0xFFFFFFFF))
 			ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x000A2080);
-		menu_picture(setup ? "pc\\main_menu\\multiplayer_type_select\\host_setup\\header_game_setup" :
-			"pc\\main_menu\\multiplayer_type_select\\host_setup\\header_edit_game_type", 0, 35.0f, 11.0f, 0.0f, 0.0f,
+		menu_picture(!setup ? "pc\\main_menu\\multiplayer_type_select\\host_setup\\header_edit_game_type" :
+			view.page == page && view.rules ? "pc\\chupathingy\\host\\header_host_rules" :
+			"pc\\main_menu\\multiplayer_type_select\\host_setup\\header_game_setup", 0, 35.0f, 11.0f, 0.0f, 0.0f,
 			0xFFFFFFFF);
 	}
 	if (page == NONE)
@@ -429,9 +479,6 @@ static void game_setup_render(
 				add_target(x, TABS_Y, x + TAB_WIDTH, TABS_Y + TAB_HEIGHT, NONE, slot, NONE);
 		}
 	}
-	/* (the rows as the widgets were last filled: none until they are, for
-	this page) */
-	pc_menu_host_view(&view);
 	if (view.page == page)
 	{
 		for (slot = 0; slot < view.slot_count; slot++)

@@ -4427,16 +4427,18 @@ byte const *player_ui_get_game_mode_options(void);
 /* ---------- the Chupathingy menus' GAME SETUP and game type editor
 (port/assets/menus/chupathingy/host_setup.xml)
 
-GAME SETUP comes between the Xbox's Select Gametype and its lobby when this
-machine hosts (menu_tags.c points the gametype's choice here): the game's
-name, its most players, its listing and password, the internet play port, the game type (left and right choose
-another, Y or A edits it), and the host's rules of config.toml
+GAME SETUP comes between the Xbox's Select Map and its lobby when this
+machine hosts (menu_tags.c points the map's choice here, with no Select
+Gametype between): the game's name (the player's "<name>'s game" to start
+with), its most players, its listing and password, the game type (left and
+right choose another, Y or A edits it), and the host's rules of config.toml
 (network.team_change and its margin, network.chat_filter,
 network.block_mouse_aim_assist, network.allow_player_names,
-network.allow_follow_camera, network.air_turn_aim, network.opence_welcome), written as START GAME (A)
-opens the lobby.
+network.allow_follow_camera, network.air_turn_aim, network.opence_welcome,
+and the internet play port, network.tunnel_port, last), written as START
+GAME (A) opens the lobby.
 The host's rules are a nested list, as the settings screens' are: HOST
-RULES opens it, and B goes back out of it. B leaves them as they were.
+RULES opens it, with its own title, and B goes back out of it. B leaves them as they were.
 
 The editor shows every setting of the game type, as the dedicated server's
 game type files have them (port/linux/host/server_config.c's table), a page at
@@ -4475,7 +4477,6 @@ enum
 	_host_row_maximum_players,
 	_host_row_public,
 	_host_row_password,
-	_host_row_port,
 	_host_row_game_type,
 	_host_row_team_change,
 	_host_row_team_change_margin,
@@ -4485,6 +4486,8 @@ enum
 	_host_row_follow_camera,
 	_host_row_air_turn_aim,
 	_host_row_opence_welcome,
+	/* (the host's rules' last: the internet play port, which few need) */
+	_host_row_port,
 	/* (the row that opens the host's rules, those above) */
 	_host_row_rules,
 	_host_row_start,
@@ -4493,9 +4496,9 @@ enum
 
 static wchar_t const *const host_row_labels[NUMBER_OF_HOST_ROWS] =
 {
-	L"GAME NAME:", L"MAX PLAYERS:", L"PUBLIC LOBBY:", L"PASSWORD:", L"PORT:", L"GAME TYPE:", L"TEAM SWITCHING:",
+	L"GAME NAME:", L"MAX PLAYERS:", L"PUBLIC LOBBY:", L"PASSWORD:", L"GAME TYPE:", L"TEAM SWITCHING:",
 	L"TEAM SWITCH MARGIN:", L"CHAT FILTER:", L"MOUSE AIM ASSIST:", L"PLAYER NAMES:",
-	L"FOLLOW CAMERA:", L"180 GLITCH:", L"LEGACY WELCOME:", L"HOST RULES", L"START GAME",
+	L"FOLLOW CAMERA:", L"180 GLITCH:", L"LEGACY WELCOME:", L"PORT:", L"HOST RULES", L"START GAME",
 };
 
 /* the editor's pages, by their screens' names */
@@ -4694,7 +4697,7 @@ static boolean host_listing_shown(void)
 /* whether a row is one of the host's rules (HOST RULES' nested list) */
 static boolean host_rules_row(short row)
 {
-	return row >= _host_row_team_change && row <= _host_row_opence_welcome;
+	return row >= _host_row_team_change && row <= _host_row_port;
 }
 
 static void host_setup_rows(void)
@@ -5486,6 +5489,46 @@ static boolean host_edit_save(struct widget_instance *widget, boolean *widget_de
 
 /* ---- the lists */
 
+/* the game's name to start with: "<player>'s game", the player's of this
+machine (the active profile, else player 1's last, else the first), or
+their name alone where that is too long; "Player's game" with none */
+static void host_default_game_name(void)
+{
+	struct player_profile profile;
+	long profile_index = player_ui_get_active_player_profile_index(0);
+	wchar_t name[NUMBEROF(profile.player_name) + 1];
+	size_t length;
+
+	if (profile_index == NONE || !player_profile_get(profile_index, &profile))
+	{
+		word count = 1;
+
+		profile_index = player_ui_get_player1_last_used_profile_index();
+		if (profile_index == NONE || !player_profile_get(profile_index, &profile))
+		{
+			profile_index = NONE;
+			player_profiles_enumerate_available_to_local_player_index(NONE, &count, &profile_index, FALSE);
+			if ((short)count <= 0 || profile_index == NONE || !player_profile_get(profile_index, &profile))
+				csmemset(&profile, 0, sizeof(profile));
+		}
+	}
+	ustrncpy(name, profile.player_name, NUMBEROF(name) - 1);
+	name[NUMBEROF(name) - 1] = 0;
+	length = ustrlen(name);
+	/* (a profile with no name, a built-in one's: the name the host gives
+	such a player, network_server_message_handler.c) */
+	if (!length)
+	{
+		ustrncpy(name, L"Player", NUMBEROF(name) - 1);
+		length = ustrlen(name);
+	}
+	if (length + 7 < NUMBEROF(multiplayer.game_name))
+		usnprintf(multiplayer.game_name, NUMBEROF(multiplayer.game_name) - 1, L"%s's game", name);
+	else
+		ustrncpy(multiplayer.game_name, name, NUMBEROF(multiplayer.game_name) - 1);
+	multiplayer.game_name[NUMBEROF(multiplayer.game_name) - 1] = 0;
+}
+
 /* "port host init" (a list's creation): GAME SETUP's choices for a new
 game; the game's gametype for the editor */
 static boolean host_initialize(struct widget_instance *list)
@@ -5509,12 +5552,16 @@ static boolean host_initialize(struct widget_instance *list)
 			p2p_check_network();
 			multiplayer.game_private = host_starts_private(hosting_cooperative());
 			multiplayer.game_password[0] = 0;
-			if (!multiplayer.game_name[0] && player_ui_get_active_player_profile_index(0) != NONE)
+			if (!multiplayer.game_name[0])
+				host_default_game_name();
+			/* (the game type the menus have, the new server's too: GAME
+			SETUP follows Select Map, with no Select Gametype between) */
+			if (!hosting_cooperative())
 			{
-				struct player_profile profile;
+				struct game_variant variant;
 
-				player_ui_get_active_player_profile(0, &profile);
-				ustrncpy(multiplayer.game_name, profile.player_name, NUMBEROF(multiplayer.game_name) - 1);
+				if (player_ui_game_variant_specified(&variant))
+					ui_widget_port_game_variant_set(&variant, player_ui_get_game_variant_options(), NULL);
 			}
 		}
 		/* (none chosen, as when the screen is opened on its own: the one used
@@ -5658,6 +5705,9 @@ static void host_update(struct widget_instance *list)
 	if (page == _host_page_setup)
 	{
 		host_setup_rows();
+		/* (HOST RULES' title while its nested list is open) */
+		visible_set(named(list->parent, "header_game_setup", 0), !host_setup.rules_open);
+		visible_set(named(list->parent, "header_host_rules", 0), host_setup.rules_open);
 		/* (co-op has no game type to edit: no Y) */
 		visible_set(named(list->parent, "y", 0), !hosting_cooperative());
 		visible_set(named(list->parent, "edit_game_type", 0), !hosting_cooperative());
@@ -5967,6 +6017,7 @@ void pc_menu_host_view(struct menu_host_view *view)
 	view->slot_count = (short)MIN(host_view.slot_count, MENU_HOST_SLOTS);
 	view->focused = host_view.focused;
 	view->cooperative = hosting_cooperative();
+	view->rules = host_setup.rules_open;
 	for (slot = 0; slot < view->slot_count; slot++)
 	{
 		struct host_slot const *shown = &host_view.slots[slot];
