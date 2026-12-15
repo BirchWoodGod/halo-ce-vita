@@ -91,7 +91,7 @@ A few people look for most:
 | `display.lobby` | The game lobby of the Chupathingy menus (on by default): the players with their teams and READY, the map and the host's menu, for a game you host or joined, for dedicated servers and for split screen, and a preview of a game under way before you join it. `false`: the Xbox's System Link and split screen screens, as the Xbox menus have them. |
 | `display.xbox_loading_picture` | `true` (the default) shows the Xbox's own loading picture, `xbox_loading.tga` in your maps folder, and Chupathingy's when that file isn't there. `false` always shows Chupathingy's. On the Xbox 360 and the Wii U too; not on the original Xbox. |
 | `game.unlock_all_levels` | `true` gives new profiles every campaign level. By default a new profile starts at The Pillar of Autumn, as on the Xbox. Profiles made by earlier versions had every level open; `profile_reset_campaign` in the console starts one over. |
-| `game.forge` | `false` (the default) leaves Forge out. `true` turns on Forge, the layout editor of the multiplayer maps and the campaign missions (their AI characters): FORGE in the Multiplayer menu (the Chupathingy menus) opens its lobby, where you build a layout of a map or play a saved one as a game. Also the console's `forge` commands. Local games only. FORGE in the Delta Guide's SETTINGS; the menu row shows the next time the menus load. See [forge.md](forge.md). |
+| `game.forge` | `true` (the default on the computers) turns on Forge, the layout editor of the multiplayer maps and the campaign missions (their AI characters): FORGE in the Multiplayer menu (the Chupathingy menus) opens its lobby, where you build a layout of a map or play a saved one as a game. Also the console's `forge` commands. Local games only. `false` leaves Forge out (the consoles' default). FORGE in the Delta Guide's SETTINGS; the Multiplayer menu's row comes and goes at once. See [forge.md](forge.md). |
 | `game.forge_objects` | `512` (the default): the most objects and markers a Forge layout holds, 64 to 512. A layout of more places what fits and says how many it left out. A build with the console's limits (`--console-limits`) has `256`, at most 256. See [forge.md](forge.md). |
 | `game.forge_ai` | `128` (the default): the most AI characters alive at once in Forge, 8 to 128. Past it, a character that should come back waits for room. A build with the console's limits has `32`, at most 32. See [forge.md](forge.md). |
 | `game.forge_hold_to_delete` | How Forge's monitor deletes. `"off"` (the default) deletes at a press of Y or the delete key. `"controller"` deletes when the controller's Y is held half a second, with a bar over the crosshair that fills as it's held; the keyboard's key still deletes at a press. `"all"` holds both. Any other value is `"off"`. DELETE in the Forge menu's OPTIONS. See [forge.md](forge.md). |
@@ -106,7 +106,7 @@ A few people look for most:
 | `audio.device` | The output the sound plays on, by name (Audio Setup lists them); `"default"` follows the system's default output. |
 | `audio.channels` | `"auto"` follows your output (5.1 on a 6-channel device, 7.1 on 8, else stereo); `"stereo"`, `"5.1"` or `"7.1"` set it. Desktop only; read at start. |
 | `audio.spatial` | 3D sound. `"headphones"` (the default): the Xbox's own, its HRTF as measured on an Xbox (a sound behind or above you is told from one ahead) and its reverb, on headphones or TV stereo. `"reverb"`: the reverb, with 3D sounds panned left and right, for speakers. `"auto"`: headphones when the output's name says headphones, else reverb. `"off"`: neither. `"hrtf"`: the HRTF without the reverb. Surround output has the reverb alone. An older file's `audio.hrtf` and `audio.reverb` count while it isn't set; picking 3D AUDIO comments them out. |
-| `audio.voice_chat` | Voice chat: `"off"` (the default), `"push_to_talk"` (hold V, or the D-pad right) or `"open_mic"`. The microphone opens only when you first talk. Voice goes through the game's host and is never recorded. |
+| `audio.voice_chat` | Voice chat: `"push_to_talk"` (the default: hold V, or the D-pad right), `"open_mic"` or `"off"`, which also hears nobody. The microphone opens only when you first talk. Voice goes through the game's host and is never recorded. |
 | `audio.voice_channel` | The channel you talk on: `"party"`, `"team"` (the default), `"proximity"` (players near you, who hear you from where you stand) or `"everyone"` (only where the host allows it). B, or the D-pad left, switches it. |
 | `audio.voice_volume`, `audio.voice_volume_party`, `_team`, `_proximity`, `_everyone` | Voices' volume, and each channel's, from 0.0 to 2.0. A channel at 0 is off: the host sends you none of it. |
 | `audio.voice_input_device`, `audio.voice_open_mic_level`, `audio.voice_positional` | The microphone (empty for the system's), how loud you must be for open mic to send, and whether proximity voices use the game's 3D sound (else a plain pan and fade). |
@@ -224,6 +224,8 @@ change nothing.
 | Setting | Builds | Default | Chupathingy sets | Xbox sets | What the Xbox preset shows |
 | --- | --- | --- | --- | --- | --- |
 | `display.shadow_resolution` | desktop, Android | `256` | the default | `128` | Objects' shadows drawn into the Xbox's 128-pixel maps, with their soft, stepped edges. |
+| `display.anisotropic_filtering` | desktop, Android | `16` | the default | `0` | Textures sampled as the Xbox did, blurrier on floors and walls seen at a slant. |
+| `display.full_model_detail` | desktop, Android | `true` | the default | `false` | Models drawn simpler in the distance, as on the Xbox. |
 | `display.lighting` | desktop, Android | `enhanced` | the default | `xbox` | The Xbox's lighting (the table below). |
 | `display.scoreboard_background` | desktop, Android, original Xbox | `true` | the default | `false` | No panel behind the scoreboard's text, as on the Xbox. |
 | `display.high_res_hud` | desktop, Android | `true` | the default | `false` | The HUD drawn from the maps' own pictures. |
@@ -413,6 +415,7 @@ The table is made from the code by `tools/tuning_table.py`.
 | `display.particle_ticks` | `true` | no | | | CPU a frame: moving loose particles once a tick saves two in three of their collision tests at 60 fps. |
 | `display.shadow_resolution` | `128` | no | | | Drawing and video memory: bigger shadow maps. |
 | `display.anisotropic_filtering` | `0` | no | | | Drawing: texture sampling on the GPU. |
+| `display.full_model_detail` | `false` | no | | | Drawing: every model's most detailed geometry at any distance. |
 | `display.anti_aliasing` | `off` | no | | | Drawing and video memory: extra samples or a filter pass. |
 | `display.per_pixel_lighting` | `false` | no | | | Drawing: lighting work for each pixel instead of each vertex. |
 | `display.light_effects` | `off` | no | | | Drawing: the projectile, muzzle and emitter lights, and their wall tests. |

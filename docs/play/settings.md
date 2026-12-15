@@ -109,7 +109,7 @@ What each privacy row sends is in [privacy.md](../privacy.md).
 On the Delta Guide's **GAME** page:
 
 - **CLIPS**: press **F10** to save the last 30 seconds of play. Off by default. **CLIP LENGTH** sets how long.
-- **FORGE**: the map layout editor ([forge.md](../forge.md)). Off by default.
+- **FORGE**: the map layout editor ([forge.md](../forge.md)). On by default on computers. Turning it off takes FORGE out of the Multiplayer menu at once.
 - **WORKSHOP** rows for MCC Workshop maps ([Mods and custom maps](mods-and-custom-maps.md#mcc-workshop)).
 
 The **MODS** page turns Chimera scripts, the mods folder and OpenSauce effects on and off.
