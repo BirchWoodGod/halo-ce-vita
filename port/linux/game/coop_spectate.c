@@ -6,8 +6,8 @@ until they respawn (players.c respawns them beside a teammate once it is
 safe). The campaign's dead camera would watch the body; instead this
 follows a teammate from behind, and A (jump on the keyboard) switches to
 the next one. First, for as long as the campaign's dead camera would wait
-before switching (3 seconds), the player sees their own body fall, as in
-retail. director.c and hud.c call in here.
+before switching, and a second more (4 seconds), the player sees their own
+body fall, as in retail. director.c and hud.c call in here.
 
 It also draws the line telling players about the vote to skip a cutscene
 (network_coop.c counts the votes).
@@ -55,9 +55,12 @@ in front, far enough back to see all of what holds them */
 #define SPECTATE_HELD_DISTANCE 2.0f
 #define SPECTATE_HELD_PITCH -0.1f
 
-/* how long the dead camera stays on the player's own body before watching a
-teammate (dead_camera.c's singleplayer switch timer) */
-#define SPECTATE_DEATH_TICKS (3 * TICKS_PER_SECOND)
+/* how long a dead player watches their own body before a teammate: longer
+than the host keeps the dead waiting (main_respawn's 92 ticks, then a
+safety test twice a second, and a client hears of it a moment later), so a
+safe respawn comes straight from the body, and only a player the fight
+keeps dead goes on to watch a teammate */
+#define SPECTATE_DEATH_TICKS (4 * TICKS_PER_SECOND)
 
 /* ---------- structures */
 
