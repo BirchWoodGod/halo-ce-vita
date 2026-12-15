@@ -37,7 +37,8 @@ Four states, from what the game says:
   screen pregame screen). START GAME and BOTS as hosted; each player's row says
   which player they are, X (or CHANGE TEAM) changes the team of the player
   whose controller pressed it, CHANGE MAP opens split screen's map select
-  and GAME SETUP its Select Gametype. A gamepad with no player joins with A
+  and GAME SETUP its game type and bots (GAME SETUP's own, without the
+  host's rows). A gamepad with no player joins with A
   or START (on the profile no other player here has, else player 1's), a
   guest's B takes them out, and player 1's B leaves for the Multiplayer
   menu, which ends the game. No READY, INVITE FRIENDS or host's crown.
@@ -170,8 +171,6 @@ and Select Gametype */
 	"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\pregame\\splitscreen_pregame_wrapper_normal"
 #define SPLIT_MAP_SELECT_SCREEN \
 	"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\splitscreen_map_select_postgame_wrapper"
-#define SPLIT_GAMETYPE_SCREEN \
-	"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\gametype_select_screen_wrapper"
 #define MAP_SELECT_SCREEN "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper"
 #define HOST_SETUP_SCREEN "pc\\chupathingy\\host\\setup_screen"
 /* System Link's SELECT PROFILE (ui.map's four quarters), and a quarter
@@ -2475,10 +2474,9 @@ static void menu_act(short controller)
 		}
 		break;
 	case _menu_game_setup:
-		/* (split screen's setup is its game type: Select Gametype, whose
-		pick comes back to a new lobby) */
+		/* (split screen's too: its game type, which Y edits, and its bots) */
 		if (!lobby.debug)
-			ui_widget_port_open_screen(lobby.state == _lobby_local ? SPLIT_GAMETYPE_SCREEN : HOST_SETUP_SCREEN);
+			ui_widget_port_open_screen(HOST_SETUP_SCREEN);
 		break;
 	case _menu_ready: toggle_ready(controller); break;
 	case _menu_start_sooner: start_sooner(); break;
