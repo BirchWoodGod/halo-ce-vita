@@ -621,6 +621,12 @@ static void guide_asks(const struct platform_input_state *input, SDL_Gamepad *ga
 		for (index = 0; index < count; index++)
 			button_down = button_down || (gamepads[index] && SDL_GetGamepadButton(gamepads[index], SDL_GAMEPAD_BUTTON_GUIDE));
 	}
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
+	/* (the touch controls' Guide: a button of its own, which the player can
+	hide, so not GUIDE BUTTON's, controls.delta_button) */
+	if (typing_free && !console_is_active())
+		button_down = button_down || touch_input_guide_held();
+#endif
 	if (button_down && !button_was)
 		guide_toggles++;
 	button_was = button_down;
