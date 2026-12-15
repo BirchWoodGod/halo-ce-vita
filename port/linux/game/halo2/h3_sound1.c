@@ -144,9 +144,11 @@ enum
 };
 
 /* the whole mix's calibration in dB (INFERRED, Q-SND1-1: the spec's mix
-levels - the Sandtrap bed -41 dBFS - against our capture; the port's 3D
-voices are 6 dB under its 2D ones, made up here so both share one scale) */
-#define H3S1_MIX_DB (7.0f)
+levels against our captures - Sandtrap's bed -41 dBFS for 2D sounds, the
+rifle's burst -31 dBFS for 3D ones; with the class gains (ambient and
+weapon_fire both -12 dB) the 3D sounds sit 15.5 dB under the 2D ones, the
+port's own 3D half included) */
+#define H3S1_MIX_DB (19.0f)
 #define H3S1_3D_MAKEUP_DB (-9.5f)
 /* a track's rear speakers' share (INFERRED, Q-SND1-3: the spec's rear -44 against the front's -36/-38 dBFS) */
 #define H3S1_REAR_DB (-7.0f)
@@ -1284,7 +1286,10 @@ static void voice_free(long index)
 	if (v->loop != NONE && v->track != NONE && s1.loops[v->loop].used && s1.loops[v->loop].tracks[v->track].voice == index)
 		s1.loops[v->loop].tracks[v->track].voice = NONE;
 	if (s1.line_voice == index)
+	{
 		s1.line_voice = NONE;
+		s1.line_ended = s1.ticks;
+	}
 	memset(v, 0, sizeof(*v));
 	v->loop = v->track = NONE;
 	v->permutation = NONE;
@@ -1447,15 +1452,18 @@ static void play_defaults(struct s1_play *p, long sound)
 	p->permutation = NONE;
 }
 
-/* whether the class's gain bounds are added to a play's level: not by
-default - the spec's per-play levels are the tags' own (the track's -11 dB,
-the rifle's -5 dB) without them (INFERRED, Q-SND1-1); HALO_H3_SOUND1_CLASS_GAIN=1 adds them */
+/* whether the class's gain bounds are added to a play's level: yes - the
+spec's per-play levels are the tags' own (the track's -11 dB, the rifle's -5
+dB), the class's a stage of its own: music (class gain 0) sits +10 dB over a
+bed (ambient -12) only with it (S-2), and the far frag's layer (-15) under
+the near one's (-12) (S-6). INFERRED, Q-SND1-1; HALO_H3_SOUND1_CLASS_GAIN=0 leaves them out
+(the mix then 12 dB lower than calibrated) */
 static boolean s1_class_gains(void)
 {
 	static int wanted = -1;
 
 	if (wanted < 0)
-		wanted = getenv("HALO_H3_SOUND1_CLASS_GAIN") && atoi(getenv("HALO_H3_SOUND1_CLASS_GAIN"));
+		wanted = !(getenv("HALO_H3_SOUND1_CLASS_GAIN") && !atoi(getenv("HALO_H3_SOUND1_CLASS_GAIN")));
 	return wanted > 0;
 }
 
@@ -2607,7 +2615,7 @@ void h3_sound1_level_loaded(struct h3_cache *cache, char const *map_name)
 		return;
 	for (i = 0; i < s1.tag_count; i++)
 		s1.sound_of_tag[i] = NONE - 1;
-	s1.decoded_limit = 160UL << 20;
+	s1.decoded_limit = 96UL << 20;
 	{
 		char const *limit = getenv("HALO_H3_SOUND1_MB");
 
