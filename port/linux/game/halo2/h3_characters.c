@@ -2516,13 +2516,15 @@ H2_ALIGN static void h3c_variant_write(struct h3c_character const *c, long weapo
 		/* (h3-gren1, ai-model.md AM-11 / data-characters DC-5: the kind an AI
 		throws is the one it carries - a Grunt plasma, a Brute spike grenades -,
 		not its grenades block's first (the Brute's reads the frag): its
-		general block's default grenade type (0x18; Halo 3's 0 frag .. 3
-		firebomb, -1 none), and the grenades block element of that type for
+		general block's default grenade type (0x18: 0 none, then 1 frag .. 4
+		firebomb - read off the disc's characters: Grunt 2, Brute 3, Jackal 0,
+		Brute stalker 4 -, so one less is the grenade type of the grenades
+		blocks and the globals), and the grenades block element of that type for
 		its chance, delay and ranges (AIB-10f: the Brute's spike block, 12 s),
 		else the first as before. STAND-IN: the squad's own grenade setting
 		(DC-5 says the squad decides) is not read. HALO_H3_GREN1_AI_TYPES=0:
 		the first block's) */
-		short carried = c->general ? (short)h3_cache_read16(cache, c->general + 0x18) : -1;
+		short carried = c->general ? (short)((short)h3_cache_read16(cache, c->general + 0x18) - 1) : -1;
 
 		if (g && h3_gren1_on("AI_TYPES") && carried >= 0 && carried <= 3)
 			g = h3c_grenades_of_type(cache, c, carried);
