@@ -1091,9 +1091,9 @@ static void game_state_image_rebase(
 			cache->blocks = game_state_image_rebase_pointer(cache->blocks, old_base);
 		}
 	}
-	error(_error_silent, "the saved game was saved with the game state elsewhere (%ld bytes away): "
+	error(_error_silent, "the saved game was saved with the game state elsewhere (%ld KB away): "
 		"its memory pools and caches moved with it",
-		(long)((byte const *)game_state_globals.base_address - old_base));
+		(long)(((byte const *)game_state_globals.base_address - old_base) / 1024));
 }
 
 boolean game_state_image_accept(

@@ -1398,8 +1398,8 @@ void hs_runtime_port_rebase_stacks(
 		}
 		moved++;
 	}
-	error(_error_silent, "scripts: %ld threads' stacks moved with the game state (%ld bytes)",
-		moved, (long)((byte const *)new_base - (byte const *)old_base));
+	error(_error_silent, "scripts: %ld threads' stacks moved with the game state (%ld KB)",
+		moved, (long)(((byte const *)new_base - (byte const *)old_base) / 1024));
 }
 
 #ifndef HALO_CONSOLE_NO_FORGE
