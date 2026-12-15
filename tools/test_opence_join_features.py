@@ -3,11 +3,11 @@
 A host of 45 sets the advertisement's flag 0x08, and only to such a host does
 an OpenCE client of 45 set feature bits (14 for UTF-8 chat, 15 for enemy
 vehicle entry) in its join request's version word. This build plays enemy
-vehicle entry, not UTF-8 chat (the OpenCE compatibility wire,
+vehicle entry and UTF-8 chat (the OpenCE compatibility wire,
 source/networking/opence_wire.h; tools/test_opence_wire.py tests it), so:
 
 - every host of ours sets the flag, through the wire alone (OpenCE's clients
-  of 45 then offer their features; UTF-8 chat is masked off);
+  of 45 then offer their features);
 - our join request carries the host's number alone to any host without the
   flag, which a host of 45 reads as a join with no features;
 - a host of 45 is played by 44's layout, built in, with no table.
@@ -59,7 +59,7 @@ int main(void)
 	unsigned char tail[512];
 	unsigned version;
 
-	CHECK(HALO_PORT_JOIN_FEATURES == HALO_PORT_JOIN_ENEMY_ENTRY, "this build offers a feature it does not play");
+	CHECK(HALO_PORT_JOIN_FEATURES == (HALO_PORT_JOIN_UTF8 | HALO_PORT_JOIN_ENEMY_ENTRY), "this build offers what it plays");
 	CHECK((HALO_PORT_JOIN_MASK & 0xFF) == 0 && (HALO_PORT_JOIN_MASK & 45) == 0, "feature bits overlap the number");
 	CHECK(HALO_PORT_JOIN_VERSION(45 | HALO_PORT_JOIN_MASK) == 45, "an extended 45 is not 45");
 	CHECK(HALO_PORT_JOIN_VERSION(45 | HALO_PORT_JOIN_UTF8) == 45, "45 with chat is not 45");
@@ -89,11 +89,11 @@ int main(void)
 		HALO_PORT_ADVERTISED_IN_PROGRESS_FLAG | HALO_PORT_ADVERTISED_DEDICATED_FLAG |
 		HALO_PORT_ADVERTISED_CAPABILITIES_FLAG | DELTA_ADVERTISED_FLAG)), "the preview flag is one of ours");
 	CHECK(!(HALO_PORT_JOIN_FEATURES & HALO_PORT_JOIN_LOBBY), "lobby status among the round's features");
-	CHECK(opence_wire_join_word(44, 1, 0x01 | 0x08 | 0x10, 46) == (46 | HALO_PORT_JOIN_ENEMY_ENTRY | HALO_PORT_JOIN_LOBBY),
+	CHECK(opence_wire_join_word(44, 1, 0x01 | 0x08 | 0x10, 46) == (46 | HALO_PORT_JOIN_FEATURES | HALO_PORT_JOIN_LOBBY),
 		"a 46 host advertising 44 is not offered 46 with lobby status");
-	CHECK(opence_wire_join_word(46, 1, 0x01 | 0x08 | 0x10, 46) == (46 | HALO_PORT_JOIN_ENEMY_ENTRY | HALO_PORT_JOIN_LOBBY),
+	CHECK(opence_wire_join_word(46, 1, 0x01 | 0x08 | 0x10, 46) == (46 | HALO_PORT_JOIN_FEATURES | HALO_PORT_JOIN_LOBBY),
 		"a 46 host advertising 46 is not offered 46 with lobby status");
-	CHECK(opence_wire_join_word(44, 1, 0x01 | 0x08, 46) == (45 | HALO_PORT_JOIN_ENEMY_ENTRY),
+	CHECK(opence_wire_join_word(44, 1, 0x01 | 0x08, 46) == (45 | HALO_PORT_JOIN_FEATURES),
 		"a 45 host is not offered 45");
 	CHECK(opence_wire_join_word(46, 1, 0x01 | 0x10, 46) == 46, "a host without 0x08 gets features");
 	CHECK(opence_wire_join_word_taken(46 | HALO_PORT_JOIN_LOBBY | HALO_PORT_JOIN_UTF8 | HALO_PORT_JOIN_ENEMY_ENTRY,

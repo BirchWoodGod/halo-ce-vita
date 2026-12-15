@@ -119,7 +119,7 @@ unsigned opence_wire_join_word(unsigned host_version, int flags_known, unsigned 
 OPENCE_WIRE_LOBBY_VERSION with lobby status (read as the features of
 OPENCE_WIRE_FEATURES_VERSION, its number, and HALO_PORT_JOIN_LOBBY);
 otherwise the word as it is, with no features (a 44 with a bit set is no
-44). Bits of features this build doesn't play (UTF-8 chat) are masked off,
+44). Bits of features this build doesn't play (none today) are masked off,
 as if not offered */
 unsigned opence_wire_join_word_read(unsigned word, int reads_features, unsigned *features);
 
@@ -209,8 +209,10 @@ void opence_wire_host_join_features(int word);
 /* (the host's admission) whether the machine joining is refused for a
 rule ("version too old"), and when not, its features kept by its index */
 int opence_wire_host_admission_refused(long machine_index, int local);
-/* a joined machine's features (0 for none, or a machine of no index) */
+/* a joined machine's features (0 for none, or a machine of no index), and
+whether they have UTF-8 chat (the chat bridge sends it its lines as UTF-8) */
 unsigned opence_wire_host_machine_features(long machine_index);
+int opence_wire_host_machine_utf8_chat(long machine_index);
 
 /* whether an optional rule is on for the round being played: a network
 multiplayer game (host or client), by the host's round decision
