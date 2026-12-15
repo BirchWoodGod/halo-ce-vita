@@ -323,8 +323,48 @@ boolean h3_level_direct_prepare(char const *maps_directory, char const *name, ch
 	(void)path;
 	(void)path_size;
 	if (why && why_size > 0)
-		snprintf(why, (size_t)why_size, "not in this build");
+		snprintf(why, (size_t)why_size, "Halo 3's levels are not made in this build yet");
 	return FALSE;
+}
+
+/* (the engine's direct level path, ark_mode.c: no Halo 3 level is prepared
+here, so none has a header, a virtual file or tags to make) */
+boolean h3_level_direct_header(char const *name, void *header)
+{
+	(void)name;
+	(void)header;
+	return FALSE;
+}
+
+boolean h3_level_direct_make(char const *name, unsigned char *tags, unsigned long room, void *header, char *why,
+	long why_size)
+{
+	(void)name;
+	(void)tags;
+	(void)room;
+	(void)header;
+	if (why && why_size > 0)
+		snprintf(why, (size_t)why_size, "Halo 3's levels are not made in this build yet");
+	return FALSE;
+}
+
+boolean h3_level_direct_read(unsigned long offset, unsigned long size, void *buffer)
+{
+	(void)offset;
+	(void)size;
+	(void)buffer;
+	return FALSE;
+}
+
+void h3_level_direct_unload_named(char const *name)
+{
+	(void)name;
+}
+
+void h3_level_direct_room_remember(char const *name, unsigned long room)
+{
+	(void)name;
+	(void)room;
 }
 
 struct h3_spartan *h3_model_read(

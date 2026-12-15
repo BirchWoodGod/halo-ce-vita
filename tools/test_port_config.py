@@ -308,6 +308,7 @@ def build(cc, kind, directory, rows=False):
 	shutil.copy(ROOT / "port/linux/src/packaged_install.h", source)
 	shutil.copy(ROOT / "port/linux/src/config_template_repair.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_limits.h", source)
+	shutil.copy(ROOT / "port/linux/include/ark_hooks.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_capacity.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_features.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_console_memory.h", source)

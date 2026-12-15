@@ -15,6 +15,8 @@ page.
   machines from elsewhere are refused, as in Project Ark (Halo 2).
 - A per-tick state trace, to check that a change still plays the same
   (below).
+- The engine asks the mode for a Halo 3 map's level when one is asked for by
+  name (below). No level is made yet.
 
 ## Build it
 
@@ -67,7 +69,18 @@ ark: Project Ark (Halo 3) is on (an early look: offline and split screen), its m
 ```
 
 or, without the maps, `ark: Project Ark (Halo 3) is picked, but its maps are
-not here`.
+not here`. The game itself plays Halo.
+
+To ask for a Halo 3 map by name (a split screen game on it, no menus):
+
+```sh
+HALO_PACK_MENUS=halo3 HALO_NETWORK_TEST=local:guardian@halo3 build/linux/chupathingy --play
+```
+
+The engine asks the mode for the map's level: a Halo 3 level has no cache
+file, it is made in memory from the player's map as it loads. No level is
+made yet, so the log says `ark: halo3: guardian could not be made playable:
+...` and the game stays on its menu.
 
 ## Test a change
 
@@ -99,6 +112,13 @@ not here`.
   `tools/test_determinism_local.py` (Halo's own replays).
 - Code under `source/` is also built for the consoles: a change there needs
   `ninja xbox` before it is merged.
+- **Hooks in the shared code.** A call from `source/` into the mode is one
+  line, `ARK(code)` or `ARK_ELSE(with_mode, without)`
+  (`port/linux/include/ark_hooks.h`): without `--ark` it is nothing, so each
+  unit compiles line for line as before. A hook needing more than a line is a
+  `#ifdef HALO_ARK` block calling into `port/linux/game/ark_mode.c`.
+  `python3 -m pytest tools/test_ark_hooks.py` checks the macros and that every
+  hook closes on its line.
 
 ## Where its Halo 3 knowledge comes from
 
