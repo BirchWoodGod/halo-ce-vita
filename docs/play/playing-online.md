@@ -143,12 +143,11 @@ Both are off until you turn them on.
 
 ## Voice chat
 
-Voice chat is off until you turn it on.
+Voice chat is on push to talk: you hear the other players, and they hear you only while you hold **V** or the D-pad right. Your microphone isn't opened until you first talk.
 
-1. Open the Delta Guide and go to **SETTINGS**, then **SOUND**.
-2. Set **VOICE CHAT** to **PUSH TO TALK** or **OPEN MIC**.
+To change it, open the Delta Guide and go to **SETTINGS**, then **SOUND**. **VOICE CHAT** has **PUSH TO TALK**, **OPEN MIC** and **OFF**, which also mutes everyone else.
 
-With push to talk, hold **V** or the D-pad right to talk. **B** or the D-pad left switches who hears you: your party, your team, players near you, or everyone if the host allows it. Voice is never recorded.
+Hold **V** or the D-pad right to talk. **B** or the D-pad left switches who hears you: your party, your team, players near you, or everyone if the host allows it. Voice is never recorded.
 
 Voice chat works on Windows, Mac, Linux and Android.
 
