@@ -39,8 +39,11 @@ settings (chat.enabled, chat.show, the filter, mutes) decide the rest, as for
 Delta's lines. An OpenCE machine's line
 passes the same checks as a Delta machine's (the budget, the text, the mute,
 the host's mode and filter), and a refusal is told it as the host's notice.
-Text goes to OpenCE as printable ASCII (delta_chat_bridge_to_ascii), at
-most 63 characters. A message of the wrong size is dropped, said in the log
+Text goes to OpenCE as UTF-8 where the other side takes it (their network
+version 45: a client that offered join bit 14, a host whose settings set
+their UTF-8 flag), else as printable ASCII (delta_chat_bridge_to_ascii); at
+most 63 bytes either way. Their text comes as UTF-8, checked
+(delta_chat_bridge_clean_utf8). A message of the wrong size is dropped, said in the log
 once.
 
 Between a network game's rounds, in its lobby, OpenCE's builds of
@@ -93,6 +96,7 @@ keeps fewer lines. HALO_CONSOLE_NO_CHAT leaves all of it out.
 #include "halo_keyboard.h"
 #include "network_coop.h"
 #include "network_distributed.h"
+#include "networking/opence_wire.h"
 #include "opence_welcome.h"
 #include "../src/delta_chat.h"
 #include "../src/delta_chat_bridge.h"
@@ -398,6 +402,22 @@ static boolean lobby_joined(void)
 {
 	return global_network_game_server_get() == NULL && global_network_game_client_get() != NULL &&
 		network_distributed_between_rounds();
+}
+
+/* (OpenCE's UTF-8 chat, network version 45) the host's: whether an
+OpenCE machine offered it in its join (join bit 14), so its lines go to it as
+UTF-8, else as ASCII; a client's: whether its host's settings, the round's or
+the lobby's, take it, so its lines go up as UTF-8, else as ASCII */
+#ifdef CHAT_HOST
+static boolean bridge_machine_utf8(short machine)
+{
+	return machine >= 0 && opence_wire_host_machine_utf8_chat(machine);
+}
+#endif
+
+static boolean bridge_host_utf8(void)
+{
+	return ((lobby_joined() ? chat.lobby_flags : chat.bridge_flags) & DELTA_CHAT_BRIDGE_UTF8) != 0;
 }
 
 static int chat_role(void)
@@ -709,7 +729,7 @@ static void bridge_notice(short machine, char const *text)
 
 	csmemset(&line, 0, sizeof(line));
 	line.flags = DELTA_CHAT_BRIDGE_NOTICE;
-	if (!delta_chat_bridge_to_ascii(text, (int)strlen(text), line.text))
+	if (!delta_chat_bridge_text_for(text, (int)strlen(text), bridge_machine_utf8(machine), line.text))
 		return;
 	if (lobby_hosting())
 		bridge_lobby_send(machine, &line);
@@ -761,7 +781,7 @@ static boolean bridge_line(short machine, struct delta_wire_chat_line const *lin
 		out.player = (unsigned char)player;
 		out.flags = (unsigned char)delta_chat_bridge_flags(line->scope);
 	}
-	if (!delta_chat_bridge_to_ascii(line->text, line->length, out.text))
+	if (!delta_chat_bridge_text_for(line->text, line->length, bridge_machine_utf8(machine), out.text))
 		return FALSE;
 	bridge_send(machine, &out);
 	return TRUE;
@@ -845,7 +865,7 @@ static boolean bridge_lobby_line(short machine, struct delta_wire_chat_line cons
 		if (line->speaker_machine == network_game_client_get_local_machine_index())
 			out.flags |= DELTA_CHAT_BRIDGE_HOST;
 	}
-	if (!delta_chat_bridge_to_ascii(line->text, line->length, out.text))
+	if (!delta_chat_bridge_text_for(line->text, line->length, bridge_machine_utf8(machine), out.text))
 		return FALSE;
 	bridge_lobby_send(machine, &out);
 	return TRUE;
@@ -1648,7 +1668,7 @@ static boolean bridge_say(short scope, char const *text, int length)
 		csmemset(&line, 0, sizeof(line));
 		line.player = (unsigned char)player;
 		line.flags = (unsigned char)delta_chat_bridge_flags(scope);
-		if (!delta_chat_bridge_to_ascii(text, length, line.text))
+		if (!delta_chat_bridge_text_for(text, length, bridge_host_utf8(), line.text))
 			return FALSE;
 		delta_chat_bridge_write_line(entry, &line);
 		return network_distributed_lobby_send(NONE, DELTA_CHAT_BRIDGE_LOBBY_UP, entry, (int)sizeof(entry)) > 0;
@@ -1660,7 +1680,7 @@ static boolean bridge_say(short scope, char const *text, int length)
 	csmemset(&line, 0, sizeof(line));
 	line.player = distributed_player_to_byte(player);
 	line.flags = (unsigned char)delta_chat_bridge_flags(scope);
-	if (!delta_chat_bridge_to_ascii(text, length, line.text))
+	if (!delta_chat_bridge_text_for(text, length, bridge_host_utf8(), line.text))
 		return FALSE;
 	csmemset(&message, 0, sizeof(message));
 	delta_chat_bridge_write_line(message.entry, &line);

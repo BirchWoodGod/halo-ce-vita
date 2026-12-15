@@ -43,18 +43,34 @@ optional features:
 
 What this build does:
 
-- **As a client**, it plays enemy vehicle entry, not UTF-8 chat. To a host
-  whose advertisement has 0x08 it sends `45 | 0x8000` (0x802D). To any other
-  host it sends the host's number alone, as before
-  (`opence_wire_join_word`).
+- **As a client**, it plays enemy vehicle entry and UTF-8 chat. To a host
+  whose advertisement has 0x08 it sends `45 | 0xC000` (0xC02D; to a host of
+  46, `46 | 0xE000` with lobby status). To any other host it sends the
+  host's number alone, as before (`opence_wire_join_word`).
 - **As a host**, it always sets 0x08, a player's host and a dedicated
   server alike, while it still announces its own number (44 today). OpenCE's
   clients of 45 then offer their features in a join word of 45, which it
-  takes while it announces 43 to 45. It masks off the bits it doesn't play:
-  UTF-8 chat (bit 14) is read as not offered, so chat and admission are as
-  before, and no one is refused for it. Enemy vehicle entry (bit 15) is kept
-  for each machine, but it only matters in a round the host turns the rule on
-  for, which only a dedicated server's operator can do ("Hosting a rule").
+  takes while it announces 43 to 45, and it keeps each machine's features.
+  UTF-8 chat (bit 14) decides how the chat bridge sends that machine its
+  lines (below); no one is refused for it. Enemy vehicle entry (bit 15) only
+  matters in a round the host turns the rule on for, which only a dedicated
+  server's operator can do ("Hosting a rule").
+
+### UTF-8 chat
+
+A chat line's 64-byte text field (the round's chat and the lobby's) holds
+UTF-8 from OpenCE's version 45, to a machine that takes it: a host takes it
+when its chat settings set flag 0x08, and a client when it offered bit 14
+in its join. Anyone else gets ASCII, as before.
+
+- Our hosts set the flag, and send each OpenCE machine that offered bit 14
+  its lines as UTF-8; the rest get ASCII (`delta_chat_bridge_to_ascii`:
+  accents dropped, anything else `?`).
+- Our clients offer bit 14, send UTF-8 to a host whose settings set the flag,
+  and ASCII to any other.
+- Text read from OpenCE is checked as UTF-8 (`delta_chat_bridge_clean_utf8`):
+  an invalid byte or sequence, a control and `|` each become `?`, and it is
+  cut to 63 bytes where a character ends.
 
 ## Lobby and listings (OpenCE network version 46)
 
@@ -238,7 +254,7 @@ and send the plain number, which every host of ours takes.
 ## Tests
 
 - `tools/test_opence_wire.py`: the rules alone (join word both ways,
-  admission, UTF-8 chat masked off, the seat rule, the rules table), the
+  admission, the seat rule, the rules table), the
   join request's bytes on the wire, and checks that the client and `units.c`
   go through the wire, that every host advertises 0x08 (and 45 only while a
   rule is needed), that only the dedicated server and the network test turn
@@ -255,7 +271,7 @@ and send the plain number, which every host of ours takes.
 | OpenCE 45 dedicated, enemy vehicle entry on | 0.9.2c | refused, "version too old" (known; fixed by updating) |
 | OpenCE 45 dedicated, rule off | this build | joins and plays |
 | OpenCE 45 player host | this build, 0.9.2c | joins and plays |
-| this build | OpenCE 45 | joins and plays (it offers its features to our 0x08; UTF-8 chat masked off) |
+| this build | OpenCE 45 | joins and plays (it offers its features to our 0x08) |
 | this build's dedicated server | OpenCE 45 and this build | both join and play |
 | this build's dedicated server, the rule on | OpenCE 45, this build | both join (they offer bit 15) and play |
 | this build's dedicated server, the rule on | 0.9.2c | refused, "version too old" |

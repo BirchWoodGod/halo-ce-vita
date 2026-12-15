@@ -58,8 +58,8 @@ enum
 	DELTA_CHAT_BRIDGE_ALLOWED = 1 << 0,
 	DELTA_CHAT_BRIDGE_LINKS = 1 << 1,
 	/* the entry's second byte is the machine running the game (a host that
-	doesn't set it leaves 0); and the host takes UTF-8 text (never set by
-	ours: lines go as ASCII) */
+	doesn't set it leaves 0); and the host takes UTF-8 text (OpenCE's
+	version 45: its clients send ASCII to a host without it) */
 	DELTA_CHAT_BRIDGE_HOST_MACHINE = 1 << 2,
 	DELTA_CHAT_BRIDGE_UTF8 = 1 << 3
 };
@@ -86,7 +86,8 @@ struct delta_chat_bridge_budget
 };
 
 /* a line's entry written (DELTA_CHAT_BRIDGE_LINE_SIZE bytes) and read: the
-text read is cleaned (delta_chat_bridge_clean); 0 if it is empty */
+text read is cleaned as UTF-8 (delta_chat_bridge_clean_utf8; ASCII is the
+same); 0 if it is empty */
 void delta_chat_bridge_write_line(unsigned char *entry, const struct delta_chat_bridge_line *line);
 int delta_chat_bridge_read_line(const unsigned char *entry, int size, struct delta_chat_bridge_line *line);
 /* the settings' entry (DELTA_CHAT_BRIDGE_CONFIG_SIZE bytes), and read: its
@@ -108,6 +109,17 @@ int delta_chat_bridge_clean(const char *text, int size, char *out);
 their accents, typographic quotes, dashes and spaces as ASCII's, anything
 else "?", then cleaned (and cut to 63 characters); its length */
 int delta_chat_bridge_to_ascii(const char *text, int length, char *out);
+
+/* OpenCE's UTF-8 text (network version 45: at most size bytes, ended or
+not) as it is shown: valid UTF-8, an invalid byte or sequence, a control
+(C0, DEL, C1) and "|" each "?", the spaces it begins and ends with dropped,
+at most DELTA_CHAT_BRIDGE_TEXT_SIZE - 1 bytes, cut where a character ends;
+ended in out, its length. Delta's text is UTF-8 too, so out goes on as it is */
+int delta_chat_bridge_clean_utf8(const char *text, int size, char *out);
+/* Delta's UTF-8 text for an OpenCE machine: as UTF-8 to one that takes it
+(utf8: a client that offered join bit 14, a host whose settings set
+DELTA_CHAT_BRIDGE_UTF8), else as ASCII (delta_chat_bridge_to_ascii) */
+int delta_chat_bridge_text_for(const char *text, int length, int utf8, char *out);
 
 /* a line's flags to Delta's scope (a vehicle's line is a team's: Delta has
 no narrower one) and back */

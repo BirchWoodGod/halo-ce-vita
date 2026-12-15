@@ -159,7 +159,7 @@ layout set 0x04 for Delta (delta.h's DELTA_ADVERTISED_FLAG) */
 A plain 43, 44 or 45 promises no extensions. */
 #define HALO_PORT_ADVERTISED_CAPABILITIES_FLAG 0x08
 #define HALO_PORT_JOIN_UTF8 0x4000
-#define HALO_PORT_CHAT_CAPABILITIES 0
+#define HALO_PORT_CHAT_CAPABILITIES HALO_PORT_JOIN_UTF8
 
 #define HALO_PORT_JOIN_ENEMY_ENTRY 0x8000
 #define HALO_PORT_VEHICLE_CAPABILITIES HALO_PORT_JOIN_ENEMY_ENTRY
@@ -180,12 +180,12 @@ of 46, which take it. Delta never gives 0x10 or bit 13 a meaning of its own
 #define HALO_PORT_ADVERTISED_PREVIEW_FLAG 0x10
 #define HALO_PORT_JOIN_LOBBY 0x2000
 
-/* (OpenCE's 45, as this build plays it: enemy vehicle entry, not UTF-8
-chat. A client of ours offers it (45 | 0x8000) only to a host whose
+/* (OpenCE's 45, as this build plays it: enemy vehicle entry and UTF-8
+chat. A client of ours offers them (45 | 0xC000) only to a host whose
 advertisement carries the flag; to any other it says its host's number alone
 (network_rules_join_request_tail). Every host of ours sets the flag, so
-OpenCE's clients of 45 offer it their features; it masks off UTF-8 chat,
-which this build doesn't play. All of it goes through the
+OpenCE's clients of 45 offer it their features, and those that offered UTF-8
+chat get the chat bridge's lines as UTF-8 (delta_chat_bridge.h). All of it goes through the
 OpenCE compatibility wire, source/networking/opence_wire.h;
 tools/test_opence_join_features.py and tools/test_opence_wire.py check it.) */
 
