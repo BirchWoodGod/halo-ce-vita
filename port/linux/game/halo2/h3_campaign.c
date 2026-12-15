@@ -420,6 +420,7 @@ enum
 	_step_sleep_other,      /* (h3-camp3: sleep_forever of a named script: a: the script) */
 	_step_shield,           /* (h3-camp7: object_set_shield: a: the object name's index, b: the expression of its value) */
 	_step_equipment,        /* (h3-camp7: unit_add_equipment of the player: a: the starting profile, b: the expression of its reset) */
+	_step_disregard,        /* (h3-ai2: ai_disregard of AI - not the players -: a: the AI's expression, b: the boolean's) */
 	NUMBER_OF_STEP_KINDS,
 };
 
@@ -740,6 +741,9 @@ static float getf(unsigned char const *p)
 parameter references name (script_run's, the harness's for a thread it
 looks at): NONE none */
 static long h3s_frame_script = NONE;
+/* (h3-ai2: a command script's actor, h3_ai_round2.c's thread - its squad answers ai_current_actor / ai_current_squad /
+(ai_get_squad ai_current_actor) while it evaluates; NONE none, as before) */
+static long h3s_current_squad = NONE;
 static unsigned char h3s_parameter_nodes[256][H3S_EXPRESSION_SIZE];
 static unsigned h3s_parameter_node_next;
 static long h3s_parameters_bound, h3s_parameters_unbound;
@@ -1119,6 +1123,8 @@ their Firing Positions' area index). HALO_H3_MIGRATE=0: none (as before) */
 
 /* (h3-ai1 step 1: the objectives' task trees read whole - h3_ai_round1.c) */
 void h3_ai1_objectives_load(struct h3_cache *cache, unsigned long scenario);
+/* (h3-ai2: the squads' starting locations' command scripts - h3_ai_round2.c) */
+void h3_ai2_load(struct h3_cache *cache, unsigned long scenario);
 
 static void objective_places_gather(struct h3_cache *cache, unsigned long scenario)
 {
@@ -2553,6 +2559,22 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		}
 		/* (h3-ai1: ai_task_status_exhausted - the value h3_ai1_task_value answers for an exhausted task, INFERRED numbering:
 		0 inactive, 1 active, 3 exhausted; Q-AI1-9) */
+		/* (h3-ai2 step 6, Q-AI1-9 answered: never 0, occupied 1, empty 2, inactive 3, exhausted 4) */
+		if (index >= (unsigned long)h3s.global_count && !strncmp(expression_text(e), "ai_task_status_", 15) &&
+			__extension__ ({ boolean h3_ai1_step(int step); boolean h3_ai2_task_status_numbering(void); h3_ai1_step(2) && h3_ai2_task_status_numbering(); }))
+		{
+			static char const *const names[5] = { "never", "occupied", "empty", "inactive", "exhausted" };
+			long k;
+
+			for (k = 0; k < 5; k++)
+			{
+				if (!strcmp(expression_text(e) + 15, names[k]))
+				{
+					*value = (float)k;
+					return TRUE;
+				}
+			}
+		}
 		if (index >= (unsigned long)h3s.global_count && !strcmp(expression_text(e), "ai_task_status_exhausted") &&
 			__extension__ ({ boolean h3_ai1_step(int step); h3_ai1_step(2); }))
 		{
@@ -2593,8 +2615,18 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		unsigned char const *ai = expression_at(argument);
 		boolean h3_ai1_task_value(unsigned long ai_value, int what, float *value);
 
-		return ai && (get16(ai + 6) & 0xFF) == H3S_EXPRESSION_VALUE && (get32(ai + 0x10) >> 29) == 5 &&
-			h3_ai1_task_value(get32(ai + 0x10), 3, value);
+		boolean h3_ai2_task_status_numbering(void);
+		boolean h3_ai1_step(int step);
+
+		if (ai && (get16(ai + 6) & 0xFF) == H3S_EXPRESSION_VALUE && (get32(ai + 0x10) >> 29) == 5 && h3_ai1_task_value(get32(ai + 0x10), 3, value))
+			return TRUE;
+		/* (h3-ai2 step 6: a bad task reference -1) */
+		if (h3_ai2_task_status_numbering() && h3_ai1_step(2))
+		{
+			*value = -1.0f;
+			return TRUE;
+		}
+		return FALSE;
 	}
 	switch (function)
 	{
@@ -3064,9 +3096,15 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		unsigned long ai_value;
 		long squad, living = 0, spawned = 0;
 
-		if (!ai || (get16(ai + 6) & 0xFF) != H3S_EXPRESSION_VALUE)
+		/* (h3-ai2: a command script's (ai_get_squad ai_current_actor) and the like - only while its thread evaluates) */
+		if (ai && h3s_current_squad != NONE && (get16(ai + 6) & 0xFF) != H3S_EXPRESSION_VALUE && (ai_value = ai_value_of(ai)) != 0)
+			;
+		else if (!ai || (get16(ai + 6) & 0xFF) != H3S_EXPRESSION_VALUE)
 			return FALSE;
-		ai_value = get32(ai + 0x10);
+		else
+			ai_value = get32(ai + 0x10);
+		if (h3s_current_squad != NONE && !strcmp(expression_text(ai), "ai_current_actor"))
+			ai_value = (1UL << 29) | (unsigned long)h3s_current_squad;
 		/* (h3-ai1 step 2: a task's value - its actors, the whole subtree's, as h3_ai_round1.c's task tree holds them) */
 		{
 			boolean h3_ai1_task_value(unsigned long ai_value, int what, float *value);
@@ -3879,6 +3917,13 @@ static void flatten(unsigned long datum, int depth)
 		break;
 	}
 	default:
+		/* (h3-ai2 step 5, spec h3/ai-perception.md P-6: ai_disregard of AI - The Ark's camp ignoring the player's allies;
+		walked only with HALO_H3_AI2_TARGETS on, else passed over as before) */
+		if (function == _h3s_unknown && expression_at(get32(e + 0x10)) && !strcmp(expression_text(expression_at(get32(e + 0x10))), "ai_disregard") &&
+			__extension__ ({ boolean h3_ai2_switch(int step); h3_ai2_switch(4); }) && argument != 0xFFFFFFFFUL && expression_at(argument))
+		{
+			step_add(_step_disregard, (long)argument, (long)expression_next(expression_at(argument)));
+		}
 		break;
 	}
 }
@@ -5372,6 +5417,40 @@ static void script_run_steps(long script, long tick)
 			ai_scripting_allegiance((short)step->a, (short)step->b);
 			s->pc++;
 			break;
+		case _step_disregard:
+		{
+			unsigned char const *who = expression_at((unsigned long)step->a);
+			unsigned long ai = who ? ai_value_of(who) : 0;
+			long squad, units = 0;
+
+			value = 1.0f;
+			if ((unsigned long)step->b != 0xFFFFFFFFUL && !evaluate((unsigned long)step->b, &value, 0))
+				value = 1.0f;
+			for (squad = 0; ai && squad < h3s.squad_count; squad++)
+			{
+				struct data_iterator iterator;
+				struct actor_datum *actor;
+
+				if (!ai_value_names(ai, squad) || h3s.squads[squad].encounter == NONE || !h3s.squads[squad].placed)
+					continue;
+				data_iterator_new(&iterator, actor_data);
+				while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+				{
+					struct unit_datum *unit;
+
+					if (actor->meta.encounter_index == NONE || (short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != h3s.squads[squad].encounter ||
+						actor->meta.unit_index == NONE || !(unit = (struct unit_datum *)object_try_and_get(actor->meta.unit_index)))
+					{
+						continue;
+					}
+					SET_FLAG(unit->unit.flags, _unit_ignored_by_actors_bit, value != 0.0f);
+					units++;
+				}
+			}
+			run_event("disregard", "%s: ai_disregard %s: %ld units", s->name, value != 0.0f ? "on" : "off", units);
+			s->pc++;
+			break;
+		}
 		case _step_ai_grenades:
 			/* (a value not known here leaves them as they are; HALO_H3_AI_GRENADES_SCRIPT=0: not walked, as before) */
 			if (!(getenv("HALO_H3_AI_GRENADES_SCRIPT") && !atoi(getenv("HALO_H3_AI_GRENADES_SCRIPT"))) &&
@@ -5775,6 +5854,11 @@ static void checkpoint_take(void)
 
 		/* (h3-ai1, the audit's H2: the AI tasks' run state kept with the checkpoint) */
 		h3_ai1_checkpoint(FALSE);
+		{
+			void h3_ai2_checkpoint(boolean restore);
+
+			h3_ai2_checkpoint(FALSE);
+		}
 	}
 	h3s.checkpoint.taken = TRUE;
 	h3s.checkpoint.saved++;
@@ -5852,6 +5936,11 @@ static boolean checkpoint_restore(void)
 		void h3_ai1_checkpoint(boolean restore);
 
 		h3_ai1_checkpoint(TRUE);
+		{
+			void h3_ai2_checkpoint(boolean restore);
+
+			h3_ai2_checkpoint(TRUE);
+		}
 	}
 	/* (h3-camp10: a revert ends a pending safe save's watch and a lift rider's hold - the camp10 audit L4) */
 	safe_wait_report("a revert");
@@ -6389,6 +6478,7 @@ void h3_campaign_gather(
 	totals_gather();
 	objective_places_gather(cache, scenario);
 	h3_ai1_objectives_load(cache, scenario);
+	h3_ai2_load(cache, scenario);
 	vehicles_gather(cache, scenario);
 	h3s.gathered = TRUE;
 	functions_inventory();
@@ -9188,7 +9278,7 @@ remake_later:
 		static char const *const kinds[] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
 			"zone set", "allegiance", "objective", "won", "bink", "zone volume", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
 			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit", "vignette", "reserve seat", "device flag",
-			"kill volume", "ai grenades", "sleep other", "shield", "equipment" };
+			"kill volume", "ai grenades", "sleep other", "shield", "equipment", "disregard" };
 		typedef char kinds_names_every_step_kind[NUMBEROF(kinds) == NUMBER_OF_STEP_KINDS ? 1 : -1];
 
 		for (i = 0; i < h3s.script_count; i++)
@@ -9777,6 +9867,85 @@ boolean h3_campaign_script_value(long script, float *value)
 char const *h3_campaign_script_name(long script)
 {
 	return h3s.scripts && script >= 0 && script < h3s.script_count ? h3s.scripts[script].name : "-";
+}
+
+/* ---------- (h3-ai2) the actors' command scripts' threads (h3_ai_round2.c) */
+
+long h3_campaign_script_count(void)
+{
+	return h3s.scripts ? h3s.script_count : 0;
+}
+
+/* a script's type (0 startup, 1 dormant, 2 continuous, 3 static, 4 command script), NONE */
+short h3_campaign_script_type(long script)
+{
+	return h3s.scripts && script >= 0 && script < h3s.script_count ? h3s.scripts[script].type : (short)NONE;
+}
+
+unsigned long h3_campaign_script_root(long script)
+{
+	return h3s.scripts && script >= 0 && script < h3s.script_count ? h3s.scripts[script].root : 0xFFFFFFFFUL;
+}
+
+/* a call's function name and its first argument (0xFFFFFFFF none); FALSE not a call */
+boolean h3_campaign_call(unsigned long datum, char *name, size_t size, unsigned long *first_argument)
+{
+	unsigned char const *e = datum != 0xFFFFFFFFUL ? expression_at(datum) : NULL, *f;
+
+	if (!e || !expression_is_group(e) || !(f = expression_at(get32(e + 0x10))))
+		return FALSE;
+	snprintf(name, size, "%s", expression_text(f));
+	*first_argument = expression_next(f);
+	return TRUE;
+}
+
+unsigned long h3_campaign_next(unsigned long datum)
+{
+	unsigned char const *e = datum != 0xFFFFFFFFUL ? expression_at(datum) : NULL;
+
+	return e ? expression_next(e) : 0xFFFFFFFFUL;
+}
+
+char const *h3_campaign_text(unsigned long datum)
+{
+	unsigned char const *e = datum != 0xFFFFFFFFUL ? expression_at(datum) : NULL;
+
+	return e ? expression_text(e) : "";
+}
+
+/* an expression's value with ai_current_actor the squad's (NONE none); FALSE not known */
+boolean h3_campaign_value_as(unsigned long datum, long squad, float *value)
+{
+	long was = h3s_current_squad;
+	boolean known;
+
+	*value = 0.0f;
+	if (datum == 0xFFFFFFFFUL || !expression_at(datum))
+		return FALSE;
+	h3s_current_squad = squad;
+	known = evaluate(datum, value, 0);
+	h3s_current_squad = was;
+	return known;
+}
+
+/* (set g v) of a command script's thread: the global known from here on */
+boolean h3_campaign_set_global(unsigned long global_datum, unsigned long value_datum, long squad)
+{
+	unsigned char const *global = global_datum != 0xFFFFFFFFUL ? expression_at(global_datum) : NULL;
+	unsigned long index;
+	float value;
+	long was = h3s_current_squad;
+
+	if (!global || (get16(global + 6) & 0xFF) != H3S_EXPRESSION_GLOBAL || (index = get32(global + 0x10)) >= (unsigned long)h3s.global_count)
+		return FALSE;
+	h3s_current_squad = squad;
+	h3s.globals[index].known = h3_campaign_value_as(value_datum, squad, &value);
+	h3s.globals[index].value = value;
+	h3s.globals[index].ai_value = ai_value_of(expression_at(value_datum));
+	h3s_current_squad = was;
+	if (h3s.globals[index].known)
+		h3s.globals[index].unknowable = FALSE;
+	return h3s.globals[index].known;
 }
 
 /* whether an expression tree calls a function whose name holds a word (a task's command script: Brute berserk) */

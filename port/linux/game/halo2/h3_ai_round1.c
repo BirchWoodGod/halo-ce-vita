@@ -529,9 +529,11 @@ static void w0_update(long tick)
 			w0.forced_actor[absolute] = 1;
 		}
 	}
-	/* the squads woken as a whole (M4: every squad of the source's objective, within W0_NEAR of the source) */
+	/* the squads woken as a whole (M4: every squad of the source's objective, within W0_NEAR of the source; h3-ai2 step 2,
+	P-5: not - the alarm by distance, h3_ai_round2.c) */
 	data_iterator_new(&iterator, actor_data);
-	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	while (!__extension__ ({ boolean h3_ai2_alarm_by_distance(void); h3_ai2_alarm_by_distance(); }) &&
+		(actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
 	{
 		struct object_datum *unit = actor->meta.unit_index != NONE ? object_try_and_get(actor->meta.unit_index) : NULL;
 		long g = a1_share_group(actor);
@@ -1558,10 +1560,18 @@ static void t1_run(long tick)
 							t1.objectives[objective].name, best != NONE ? t1.tasks[best].name : "-");
 				}
 				t1.actor_task[absolute] = best;
+				/* (h3-ai2 step 1, AIB-5: the task's command script run for the actor entering it - h3_ai_round2.c) */
+				if (best != NONE && best != was && t1.tasks[best].command_script >= 0)
+				{
+					boolean h3_ai2_task_entered(long actor_index, short script, boolean inhibit_berserk);
+
+					h3_ai2_task_entered(iterator.datum_index, t1.tasks[best].command_script, (t1.tasks[best].inhibit & T1_INHIBIT_BERSERK) != 0);
+				}
 				/* (AIB-5, a STAND-IN for the task's command script: a task whose command script calls a berserk function makes the
 				actor entering it berserk 1.5 s on - the measured "waits 1-2 s, makes the Brute berserk"; not with "inhibit
 				berserk"; the call's argument not read (L2: a Flood "berserk off" script counts too)) */
 				if (best != NONE && t1.tasks[best].berserk_script && !(t1.tasks[best].inhibit & T1_INHIBIT_BERSERK) &&
+					!__extension__ ({ boolean h3_ai2_runs_task_scripts(void); h3_ai2_runs_task_scripts(); }) &&
 					tick - t1.actor_entered[absolute] >= 45 && tick - t1.actor_entered[absolute] < 45 + T1_PERIOD && !actor->emotions.berserk)
 				{
 					actor_berserk(iterator.datum_index, TRUE);
@@ -1627,7 +1637,16 @@ H2_ALIGN boolean h3_ai1_task_value(unsigned long ai_value, int what, float *valu
 	}
 	t = &t1.tasks[t1.objectives[objective].first_task + task];
 	if (what == 3)
-		*value = t->exhausted ? 3.0f : t->active ? 1.0f : 0.0f;   /* (ai_task_status, INFERRED numbering; Q-AI1-9) */
+	{
+		boolean h3_ai2_task_status_numbering(void);
+
+		/* (h3-ai2 step 6, Q-AI1-9 answered: 0 never active, 1 occupied - active, holding actors (its subtree) -, 2 empty,
+		3 inactive, 4 exhausted; round 1's INFERRED 0 inactive, 1 active, 3 exhausted with HALO_H3_AI2_TASK_STATUS=0) */
+		if (h3_ai2_task_status_numbering())
+			*value = t->exhausted ? 4.0f : t->active ? (t->subtree > 0 ? 1.0f : 2.0f) : t->was_active ? 3.0f : 0.0f;
+		else
+			*value = t->exhausted ? 3.0f : t->active ? 1.0f : 0.0f;
+	}
 	else if (what == 1)
 		*value = (float)t->entered;
 	else if (what == 2)
@@ -2156,6 +2175,9 @@ static void s4_update(long tick)
 			continue;
 		}
 		if (e < 0 || e >= A1_SHARE_GROUPS || squad_enemy[e] == NONE || actor->state.combat_status >= S4_STATUS_CERTAIN)
+			continue;
+		/* (h3-ai2 step 2, P-5: no squad or objective share - the magic sight tasks above stay) */
+		if (__extension__ ({ boolean h3_ai2_alarm_by_distance(void); h3_ai2_alarm_by_distance(); }))
 			continue;
 		{
 			real_point3d origin;

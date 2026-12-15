@@ -11943,7 +11943,11 @@ HALO_H2_CONSTANT_SOUND_OLD set: as before */
 boolean h2_ai_constant_sound_heard(void)
 {
 	boolean h2_scripts_level(void);
+	boolean h3_ai2_footsteps_silent(void);
 
+	/* (h3-ai2: a Halo 3 level's footsteps are not heard either, spec h3/ai-perception.md P-3) */
+	if (h3_ai2_footsteps_silent())
+		return FALSE;
 	return !rt.loaded || !h2_scripts_level() || HALO_ENV_ONCE("HALO_H2_CONSTANT_SOUND_OLD") != NULL;
 }
 

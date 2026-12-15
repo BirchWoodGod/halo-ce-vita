@@ -352,6 +352,16 @@ H2_ALIGN static boolean h3c_unit_wanted(char const *path)
 				return TRUE;
 		}
 	}
+	/* (h3-ai2, Q-AI1-11 answered: The Ark's landing-zone ODSTs ride the
+	opening Pelicans - on a Halo 3 map the ODST unit made too, as on an ODST
+	map (the Marine's graph). HALO_H3_AI2_UNLOAD=0: not, as h3-ai1) */
+	if (!h3c_odst() && __extension__ ({ boolean h3_ai2_make_odsts(void); h3_ai2_make_odsts(); }))
+	{
+		size_t length = strlen(path), suffix = strlen("\\odst\\odst");
+
+		if (length >= suffix && !strcmp(path + length - suffix, "\\odst\\odst"))
+			return TRUE;
+	}
 	/* (ODST: the units that are a made model's with another role - the
 	jump pack Brute, the chieftain, the flak Hunter - and the ODSTs and
 	police officers, who play the Marine's graph; HALO_ODST_AI_UNITS=0: not these) */

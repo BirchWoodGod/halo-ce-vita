@@ -553,6 +553,17 @@ H2_ALIGN void h3_ai_fire_update(long actor_index, short state, boolean changed)
 	}
 	else
 		blend += seconds > 0.0f ? (end - start) / (TICKS_PER_SECOND * seconds) : end - start;
+	/* (h3-ai2 step 4, ACC-2: the accuracy by the time on this target, from the low bound again on a new one) */
+	{
+		boolean h3_ai2_accuracy(long actor_index, real *accuracy);
+		real accuracy;
+
+		if (h3_ai2_accuracy(actor_index, &accuracy))
+		{
+			blend = accuracy;
+			end = 1.0f;
+		}
+	}
 	if (blend < 0.0f)
 		blend = 0.0f;
 	else if (blend > end)
@@ -568,6 +579,23 @@ H2_ALIGN void h3_ai_fire_update(long actor_index, short state, boolean changed)
 		h3a.actors[absolute].pattern[i] = s->pattern_count < 2 ? s->patterns[0][i] :
 			s->patterns[0][i] * (1.0f - blend) + s->patterns[1][i] * blend;
 	}
+}
+
+/* (h3-ai2, h3_ai_round2.c) an actor's two disc patterns (its variant's source); FALSE none */
+H2_ALIGN boolean h3_ai_fire_patterns_of(long actor_index, float const **pattern0, float const **pattern1)
+{
+	struct actor_datum *actor = actor_try_and_get(actor_index);
+	struct actor_variant_definition const *variant;
+	short source;
+
+	if (!actor || !h3a.source_count || actor->meta.variant_definition_index == NONE)
+		return FALSE;
+	variant = actor_variant_definition_get(actor->meta.variant_definition_index);
+	if (variant->unused[0] != H3_AI_VARIANT_MARK || (source = (short)variant->unused[1]) < 0 || source >= h3a.source_count)
+		return FALSE;
+	*pattern0 = h3a.sources[source].patterns[0];
+	*pattern1 = h3a.sources[source].patterns[h3a.sources[source].pattern_count > 1 ? 1 : 0];
+	return TRUE;
 }
 
 H2_ALIGN real const *h3_ai_fire_pattern(long actor_index)
@@ -903,6 +931,12 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 	struct object_datum *unit, *player_object;
 
 	h3t_actor_mark();
+	/* (h3-ai2 step 1, P-6: a command script's hold on its actor - h3_ai_round2.c) */
+	{
+		void h3_ai2_actor_orders(long actor_index);
+
+		h3_ai2_actor_orders(actor_index);
+	}
 	if (!h3a_allies_on())
 		return;
 	/* (h3-ai1 step 2/3, spec h3/ai-behaviours.md AIB-6: an ally held by a task with areas moves by its task - never this
@@ -1659,6 +1693,11 @@ H2_ALIGN static void h3_ai_update_body(void)
 
 		h3_ai1_update();
 	}
+	{
+		void h3_ai2_update(void);
+
+		h3_ai2_update();
+	}
 	h3a_berserk_update();
 	h3a_ledge_update();
 	h3a_allies_awake_update();
@@ -1960,6 +1999,7 @@ void h3_ai_fire_update(long actor_index, short state, boolean changed)
 	(void)changed;
 }
 
+boolean h3_ai_fire_patterns_of(long actor_index, float const **pattern0, float const **pattern1) { (void)actor_index; (void)pattern0; (void)pattern1; return FALSE; }
 real const *h3_ai_fire_pattern(long actor_index)
 {
 	(void)actor_index;

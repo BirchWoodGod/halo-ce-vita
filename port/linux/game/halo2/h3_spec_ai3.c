@@ -1632,7 +1632,8 @@ H2_ALIGN void h3_ai3_update(void)
 		a3_stuck_update();
 	if (h3_ai3_on("pack") || h3_ai3_on("kamikaze"))
 		a3_packs_update(tick);
-	if (h3_ai3_on("accuracy"))
+	/* (h3-ai2 step 4: the accuracy is h3_ai_round2.c's - its error from the disc's two patterns at the actor's accuracy) */
+	if (h3_ai3_on("accuracy") && !__extension__ ({ boolean h3_ai2_accuracy_on(void); h3_ai2_accuracy_on(); }))
 		a3_accuracy_update(tick);
 	if (h3_ai3_on("jackal") && h3_ai3_on("jackalturn"))
 		a3_jackal_update();

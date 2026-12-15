@@ -1561,6 +1561,18 @@ static unsigned long ai_value_of(unsigned char const *e)
 
 	if (!e)
 		return 0;
+	/* (h3-ai2: a command script's actor - h3_ai_round2.c's thread evaluating -: ai_current_actor, ai_current_squad and
+	(ai_get_squad x) its squad's) */
+	if (h3s_current_squad != NONE)
+	{
+		if ((get16(e + 6) & 0xFF) != H3S_EXPRESSION_GROUP && (!strcmp(expression_text(e), "ai_current_actor") ||
+			!strcmp(expression_text(e), "ai_current_squad")))
+		{
+			return (1UL << 29) | (unsigned long)h3s_current_squad;
+		}
+		if (expression_is_group(e) && (name = expression_at(get32(e + 0x10))) != NULL && !strcmp(expression_text(name), "ai_get_squad"))
+			return ai_value_of(expression_at(expression_next(name)));
+	}
 	if ((get16(e + 6) & 0xFF) == H3S_EXPRESSION_VALUE)
 		return get16(e + 4) == H3S_TYPE_REAL || get16(e + 4) == H3S_TYPE_SHORT || get16(e + 4) == H3S_TYPE_LONG ||
 			get16(e + 4) == H3S_TYPE_BOOLEAN ? 0 : get32(e + 0x10);
