@@ -32,6 +32,7 @@ struct h3_sandbox
 	long shader_first, soso_first, bitmap_first, model_first, tag_count;
 	long characters_first;      /* h3_characters.c's tags (bipeds, collision models, graphs, actors, actor variants) */
 	long fx_first;              /* h3_effects.inc's: h2_effects.c's tags (effects, particles) */
+	long decal_first;           /* (h3-fx1) the effects' decals' (build->decals': Halo 3's decal systems made, h3_effects.inc) */
 	boolean effects;
 	struct h3_sandbox_palettes palettes;
 	char const *ai_weapons[32]; /* (the squads' weapons' paths, after the palettes') */
@@ -208,7 +209,10 @@ struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *nam
 	}
 	sb->characters_first = sb->model_first + build->model_count;
 	sb->fx_first = sb->characters_first + h3c_tag_count();
-	sb->tag_count = sb->fx_first + (sb->effects ? h2_effects_tag_count() : 0);
+	sb->decal_first = sb->fx_first + (sb->effects ? h2_effects_tag_count() : 0);
+	sb->tag_count = sb->decal_first + (sb->effects ? build->decal_count : 0);
+	if (sb->effects && build->decal_count)
+		platform_log("h3 sandbox: %ld decals of Halo 3's effects (h3-fx1)", build->decal_count);
 	platform_log("h3 sandbox: %s: %ld weapons, %ld vehicles%s made from the map: %ld tags (%ld h2_weapons', %ld shaders, %ld model "
 		"shaders, %ld bitmaps, %ld models), %.0f ms", name, weapons_before, h2v.count, sb->grenades ? ", the grenades" : "",
 		sb->tag_count, sb->shader_first, build->shader_count, sb->soso_count, build->bitmap_count, build->model_count,
@@ -248,8 +252,16 @@ void h3_sandbox_tag_name(struct h3_sandbox const *sandbox, long index, unsigned 
 		*group = 'mode', snprintf(text, (size_t)size, "h3\\models\\%ld", index - sandbox->model_first);
 	else if (index < sandbox->fx_first)
 		h3c_tag_name(index - sandbox->characters_first, group, text, size);
-	else
+	else if (index < sandbox->decal_first)
 		h2_effects_tag_name(index - sandbox->fx_first, group, text, size);
+	else
+		*group = 'deca', snprintf(text, (size_t)size, "h3\\decals\\%ld", index - sandbox->decal_first);
+}
+
+/* (h3-fx1) the level's bake exposure for the sandbox's lights (h3_effects.inc's h3fx1_bake_exposure) */
+void h3_sandbox_bake_exposure_set(float exposure)
+{
+	h3fx1_bake_exposure = exposure;
 }
 
 void h3_sandbox_tag_parents(unsigned long group, unsigned long *parent, unsigned long *grandparent)
@@ -403,10 +415,11 @@ boolean h3_sandbox_write(struct h3_sandbox *sandbox, struct region *r, unsigned 
 	found by name), the sheets' sequences in their bitmaps */
 	if (sandbox->effects && !r->b.failed)
 	{
-		h2_effects_write(build, r, instances, first + sandbox->fx_first, tag_count, first + sandbox->bitmap_first, first + sandbox->bitmap_first);
+		h2_effects_write(build, r, instances, first + sandbox->fx_first, tag_count, first + sandbox->bitmap_first, first + sandbox->decal_first);
 		h3_effects_native_write(r, instances, first + sandbox->fx_first);
 		h3_effects_targets_check(r, instances, tag_count);
 		h3_effects_bitmaps_write(r, instances, first + sandbox->bitmap_first);
+		h3fx1_decals_write(build, r, instances, first + sandbox->decal_first, first + sandbox->bitmap_first);
 	}
 	if (r->b.failed)
 	{

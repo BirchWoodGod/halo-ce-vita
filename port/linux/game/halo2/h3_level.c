@@ -27064,6 +27064,8 @@ part_things_done:
 		palettes.scenario = ng->multiplayer ? 0 : build->scenario;
 		palettes.in_level = parts_mode ? NULL : level_holds_point;
 		palettes.context = build;
+		/* (h3-fx1: its lights as bright as the frame's light, h3_effects.inc) */
+		h3_sandbox_bake_exposure_set(build->exposure);
 		sandbox = h3_sandbox_gather(maps_directory, name, build->cache, &palettes, kit);
 		if (sandbox)
 			h3_sandbox_pixels_flush(sandbox, sandbox_pixels_put, stream);

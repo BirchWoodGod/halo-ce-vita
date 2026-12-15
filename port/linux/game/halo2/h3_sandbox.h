@@ -70,6 +70,11 @@ struct h3_sandbox *h3_sandbox_gather(
 	struct h3_sandbox_palettes const *palettes,
 	unsigned char *kit);
 
+/* (h3-fx1) the level's bake exposure - the light its frame is drawn at - for the sandbox's lights, set before
+it is gathered */
+void h3_sandbox_bake_exposure_set(
+	float exposure);
+
 /* its tags (from the first index the level gives it) and its models' parts
 (the vertex and index buffer entries they take) */
 long h3_sandbox_tag_count(
