@@ -55,6 +55,9 @@ measure of what is left to compile in play.
 
 #include <ctype.h>
 
+/* (hud_hires.c) */
+long hud_hires_asset_count(void);
+
 /* a frame's time for the shaders while the loading screen is up, and during
 play (on a renderer that does not wait for them: bgfx, a parallel GL driver) */
 #define PREP_LOADING_BUDGET 0.025
@@ -482,6 +485,11 @@ static struct vertex_shader_object *prep_key_here(const struct xgpu_program_key 
 	they are drawn, never ahead) */
 	key->opensauce_model = 0;
 	key->opensauce_lightmap = 0;
+	/* (a high-res meter's exact thresholds only where the high-res HUD's
+	art is: a build without it, the Xbox 360's, never draws that form, and
+	its shader compiler has no texture size lookup for it) */
+	if (key->point_threshold && hud_hires_asset_count() <= 0)
+		return NULL;
 	/* (as prepare_draw draws it here: the Light effects' form only of a
 	program they light while one of their settings is on, per-pixel
 	lighting only where it is on) */
