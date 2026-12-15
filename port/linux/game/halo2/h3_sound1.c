@@ -407,6 +407,7 @@ static struct
 	struct s1_line line_queue[S1_LINES];
 	long line_count;
 	long line_voice;            /* (playing) */
+	struct s1_line line_playing; /* (the line line_voice plays: kept with a checkpoint) */
 	long line_ended;            /* (the tick the last one ended) */
 	long radio_loop;
 	long radio_static_tag;
@@ -435,9 +436,28 @@ static struct
 	long test_next;
 } s1;
 
-/* (the update's parts' worst times: update_locked's S1_PART) */
-enum { S1_PARTS = 5 };
+/* (the update's parts' worst times: update_locked's S1_PART - and this
+frame's sum of each, logged with a hitch: 0 bed and scenery, 1 loops, 2
+voices opened, 3 voices fed, 4 the hooks since the last frame, 5 weapons
+preloaded, 6 mission lines, 7 decoded samples let go; then two that sit
+inside the others: 8 voices freed or stopped (anywhere), 9 the log's
+writes. The h3-sound2 review's M3) */
+enum { S1_PARTS = 10, S1_PARTS_DISJOINT = 8 };
 static unsigned long s1_part_max[S1_PARTS];
+static unsigned long s1_part_frame[S1_PARTS];
+static unsigned long s1_frees_frame, s1_trims_frame, s1_hitches_logged;
+static int s1_free_depth;
+
+static void s1_part_add(int n, unsigned long us)
+{
+	s1_part_frame[n] += us;
+	if (us > s1_part_max[n])
+		s1_part_max[n] = us;
+}
+
+/* (the log's own writes timed: part 9) */
+#define platform_log(...) do { unsigned long long log_t0 = vita_host_time_us(); platform_log(__VA_ARGS__); \
+	s1_part_add(9, (unsigned long)(vita_host_time_us() - log_t0)); } while (0)
 
 /* the scripts' sound kept with the walker's checkpoint (the audit's M1) */
 enum
@@ -460,6 +480,11 @@ static struct
 	} loops[S1_SAVED_LOOPS];
 	long loop_count;
 	float gain[S1_CLASSES], target[S1_CLASSES], step[S1_CLASSES];
+	/* (the mission lines asked for and not yet over: the one playing first,
+	then the queue - the walker's scripts are past those calls and never ask
+	again, so a revert plays them from here; the h3-sound2 review's M1) */
+	struct s1_line lines[S1_LINES];
+	long line_count;
 	unsigned long taken_count, restored_count;
 } s1_checkpoint;
 
@@ -1056,6 +1081,7 @@ static void decoded_trim(void)
 			return;
 		pthread_mutex_lock(&s1.lock);
 		s1.trimmed++;
+		s1_trims_frame++;
 		s1.decoded_bytes -= s1.permutations[oldest].pcm_frames * (unsigned long)s1.permutations[oldest].channels * sizeof(short);
 		free(s1.permutations[oldest].pcm);
 		s1.permutations[oldest].pcm = NULL;
@@ -1364,7 +1390,30 @@ static boolean voice_open(struct s1_voice *v)
 	return TRUE;
 }
 
+static void voice_free_body(long index);
+
+/* (a voice freed: timed, part 8 - its stream flushed and let go takes the
+mixer's lock) */
 static void voice_free(long index)
+{
+	unsigned long long t0;
+
+	if (!s1.voices[index].used)
+		return;
+	if (s1_free_depth++)
+	{
+		voice_free_body(index);
+		s1_free_depth--;
+		return;
+	}
+	t0 = vita_host_time_us();
+	voice_free_body(index);
+	s1_frees_frame++;
+	s1_part_add(8, (unsigned long)(vita_host_time_us() - t0));
+	s1_free_depth--;
+}
+
+static void voice_free_body(long index)
 {
 	struct s1_voice *v = &s1.voices[index];
 
@@ -2619,6 +2668,7 @@ static void line_begin(struct s1_line const *line)
 			p.point.z += 0.0f;
 	}
 	s1.line_voice = play(&p);
+	s1.line_playing = *line;
 	if (s1.line_voice != NONE)
 	{
 		/* (a line's voice keeps its speaker's head: its origin raised) */
@@ -2826,9 +2876,16 @@ static void checkpoint_locked(int what)
 			s1_checkpoint.target[i] = s1.classes[i].script_target;
 			s1_checkpoint.step[i] = s1.classes[i].script_step;
 		}
+		/* (the lines: the playing one from its start, then the queue) */
+		s1_checkpoint.line_count = 0;
+		if (s1.line_voice != NONE && s1.voices[s1.line_voice].used)
+			s1_checkpoint.lines[s1_checkpoint.line_count++] = s1.line_playing;
+		for (i = 0; i < s1.line_count && s1_checkpoint.line_count < S1_LINES; i++)
+			s1_checkpoint.lines[s1_checkpoint.line_count++] = s1.line_queue[i];
 		s1_checkpoint.taken_count++;
 		if (s1_log(1))
-			platform_log("h3 sound1: checkpoint kept at tick %ld: %ld script loops, the classes' script gains", now, s1_checkpoint.loop_count);
+			platform_log("h3 sound1: checkpoint kept at tick %ld: %ld script loops, the classes' script gains, %ld mission lines",
+				now, s1_checkpoint.loop_count, s1_checkpoint.line_count);
 		return;
 	}
 	/* (the clock back to the checkpoint's: the stamps with it, the lines dropped) */
@@ -2901,10 +2958,25 @@ static void checkpoint_locked(int what)
 		s1.classes[i].script_target = s1_checkpoint.target[i];
 		s1.classes[i].script_step = s1_checkpoint.step[i];
 	}
+	/* (the lines the checkpoint had, queued again - the playing one first,
+	from its start - the next free to start now; a speaker gone since: the
+	line at the point it had) */
+	s1.line_count = 0;
+	for (k = 0; k < s1_checkpoint.line_count && s1.line_count < S1_LINES; k++)
+	{
+		struct s1_line line = s1_checkpoint.lines[k];
+
+		if (line.object != NONE && !object_alive(line.object))
+		{
+			line.object = NONE;
+			line.has_point = !line.radio;
+		}
+		s1.line_queue[s1.line_count++] = line;
+	}
 	s1_checkpoint.restored_count++;
 	if (s1_log(1))
-		platform_log("h3 sound1: back to the checkpoint of tick %ld: %ld script loops as they were, the classes' script gains, the line "
-			"clock (tick %ld)", s1_checkpoint.tick, s1_checkpoint.loop_count, now);
+		platform_log("h3 sound1: back to the checkpoint of tick %ld: %ld script loops as they were, the classes' script gains, %ld mission "
+			"lines queued again, the line clock (tick %ld)", s1_checkpoint.tick, s1_checkpoint.loop_count, s1.line_count, now);
 }
 
 /* ---------- public code */
@@ -3155,13 +3227,15 @@ void h3_sound1_level_unloaded(void)
 	s1.trimmed = 0;
 	memset(s1.frame_over, 0, sizeof(s1.frame_over));
 	memset(s1_part_max, 0, sizeof(s1_part_max));
+	memset(s1_part_frame, 0, sizeof(s1_part_frame));
+	s1_frees_frame = s1_trims_frame = s1_hitches_logged = 0;
 }
 
 /* (the update's parts timed: the worst of each, logged with the frame
 figures - where a hitch comes from: 0 bed and scenery, 1 loops, 2 voices
 opened, 3 voices fed, 4 the rest) */
 #define S1_PART(n, statement) do { unsigned long long part_t0 = vita_host_time_us(); statement; \
-	{ unsigned long part_us = (unsigned long)(vita_host_time_us() - part_t0); if (part_us > s1_part_max[n]) s1_part_max[n] = part_us; } } while (0)
+	s1_part_add(n, (unsigned long)(vita_host_time_us() - part_t0)); } while (0)
 
 static void h3_sound1_update_locked(real dt)
 {
@@ -3212,14 +3286,14 @@ static void h3_sound1_update_locked(real dt)
 	if ((s1.weapons_timer -= dt) <= 0.0f)
 	{
 		s1.weapons_timer = 0.5f;
-		weapons_preload_update();
+		S1_PART(5, weapons_preload_update());
 	}
 	for (i = 0; i < S1_LOOPS; i++)
 	{
 		if (s1.loops[i].used)
 			S1_PART(1, loop_update(i, dt));
 	}
-	lines_update();
+	S1_PART(6, lines_update());
 	for (i = 0; i < S1_WEAPONS && i < s1.weapon_count; i++)
 	{
 		struct s1_weapon *w = &s1.weapons[i];
@@ -3310,7 +3384,7 @@ static void h3_sound1_update_locked(real dt)
 			continue;
 		}
 	}
-	decoded_trim();
+	S1_PART(7, decoded_trim());
 	(void)t0;
 	{
 		/* (the cost, every 1800 frames: the game thread's share - counted in
@@ -3327,12 +3401,13 @@ static void h3_sound1_update_locked(real dt)
 			platform_log("h3 sound1: %s: %lu frames, sound %.3f ms a frame on average (%.3f at most, %.3f in the first 300), lock wait "
 				"%.3f ms at most (%lu over 1 ms), frames over 1/2/4/8/16 ms %lu/%lu/%lu/%lu/%lu, %ld voices, %ld loops, %lu KB decoded held, "
 				"%lu sounds started, %lu permutations made, %lu engine sounds kept silent; worst parts ms: bed %.2f loops %.2f opens %.2f "
-				"feeds %.2f one hook %.2f", s1.map, s1.frame_count,
+				"feeds %.2f one hook %.2f weapons %.2f lines %.2f trim %.2f one free %.2f one log write %.2f", s1.map, s1.frame_count,
 				(double)s1.frame_us_total / s1.frame_count / 1000.0, (double)s1.frame_us_max / 1000.0,
 				(double)s1.first_frames_us_max / 1000.0, (double)s1.wait_us_max / 1000.0, s1.waits_over_1ms, s1.frame_over[0],
 				s1.frame_over[1], s1.frame_over[2], s1.frame_over[3], s1.frame_over[4], voices, loops,
 				s1.decoded_bytes / 1024, s1.started, s1.made, s1.ce_silenced, s1_part_max[0] / 1000.0, s1_part_max[1] / 1000.0,
-				s1_part_max[2] / 1000.0, s1_part_max[3] / 1000.0, s1_part_max[4] / 1000.0);
+				s1_part_max[2] / 1000.0, s1_part_max[3] / 1000.0, s1_part_max[4] / 1000.0, s1_part_max[5] / 1000.0,
+				s1_part_max[6] / 1000.0, s1_part_max[7] / 1000.0, s1_part_max[8] / 1000.0, s1_part_max[9] / 1000.0);
 		}
 	}
 }
@@ -3890,8 +3965,7 @@ static void entry_unlock(unsigned long long t0, boolean frame)
 	if (!frame)
 	{
 		s1.hook_us += us;
-		if (us > s1_part_max[4])
-			s1_part_max[4] = us;
+		s1_part_add(4, us);
 		return;
 	}
 	/* (a frame: the update and the hooks since the last one) */
@@ -3908,11 +3982,25 @@ static void entry_unlock(unsigned long long t0, boolean frame)
 	s1.frame_over[2] += us > 4000;
 	s1.frame_over[3] += us > 8000;
 	s1.frame_over[4] += us > 16000;
-	if (us > 4000 && s1_log(1))
-		platform_log("h3 sound1: hitch: the frame's sound took %.2f ms (lock wait at most %.2f so far; parts' worst so far: bed %.2f, "
-			"loops %.2f, opens %.2f, feeds %.2f, one hook %.2f) tick %ld", (double)us / 1000.0, (double)s1.wait_us_max / 1000.0,
-			s1_part_max[0] / 1000.0, s1_part_max[1] / 1000.0, s1_part_max[2] / 1000.0, s1_part_max[3] / 1000.0, s1_part_max[4] / 1000.0,
-			s1.ticks);
+	/* (a hitch: this frame's parts - logged at any log level, the first 64) */
+	if (us > 4000 && s1_hitches_logged < 64)
+	{
+		unsigned long timed = 0;
+		int n;
+
+		for (n = 0; n < S1_PARTS_DISJOINT; n++)
+			timed += s1_part_frame[n];
+		s1_hitches_logged++;
+		platform_log("h3 sound1: hitch: the frame's sound took %.2f ms: bed %.2f loops %.2f opens %.2f feeds %.2f hooks %.2f weapons %.2f "
+			"lines %.2f trim %.2f (%lu let go), not in a part %.2f; inside those: frees %.2f (%lu), log %.2f; lock wait at most %.2f so "
+			"far, %lu KB decoded held, tick %ld", (double)us / 1000.0, s1_part_frame[0] / 1000.0, s1_part_frame[1] / 1000.0,
+			s1_part_frame[2] / 1000.0, s1_part_frame[3] / 1000.0, s1_part_frame[4] / 1000.0, s1_part_frame[5] / 1000.0,
+			s1_part_frame[6] / 1000.0, s1_part_frame[7] / 1000.0, s1_trims_frame,
+			(double)(us > timed ? us - timed : 0) / 1000.0, s1_part_frame[8] / 1000.0, s1_frees_frame, s1_part_frame[9] / 1000.0,
+			(double)s1.wait_us_max / 1000.0, s1.decoded_bytes / 1024, s1.ticks);
+	}
+	memset(s1_part_frame, 0, sizeof(s1_part_frame));
+	s1_frees_frame = s1_trims_frame = 0;
 }
 
 void h3_sound1_update(real dt)
