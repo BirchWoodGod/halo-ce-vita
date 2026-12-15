@@ -85,6 +85,17 @@ the list on the left and the details on the right */
 #define TAB_TEXT 14.5f
 #define TAB_PADDING 14.0f
 #define TAB_MINIMUM 74.0f
+/* (the smallest the tabs' words get when many sets don't fit) */
+#define TAB_TEXT_SMALLEST 11.5f
+#define TAB_KEY_GAP 8.0f
+#define TAB_MARK_GAP 20.0f
+#define TAB_RADIUS 5.0f
+#define COLOR_TAB_TOP 0x0E2650D8
+#define COLOR_TAB_BOTTOM 0x081834D8
+#define COLOR_TAB_EDGE 0x2E8BFF70
+#define COLOR_TAB_LIT_TOP 0x3F86E8FF
+#define COLOR_TAB_LIT_BOTTOM 0x1C4FA8FF
+#define COLOR_TAB_LIT_EDGE 0x9CCBFFFF
 #define LIST_X 54.0f
 #define LIST_Y 104.0f
 #define LIST_WIDTH 250.0f
@@ -542,29 +553,42 @@ static void details_render(
 	fact_render(y, "DOWNLOAD", value);
 }
 
-/* the sets as tabs, LB and RB beside them, the set shown lit and the tabs
-around it in view; or, with a search, what it looks for */
+/* the sets as tabs, LB and RB right beside the first and last, the row of
+them in the middle of the band; the set shown lit. Every tab is as tall as
+the others. Too many to fit at their size: their words a little smaller,
+then as many whole tabs as fit around the one shown, with a mark on the side
+that has more; never one cut. With a search, what it looks for. */
+static float tab_width(
+	char const *name,
+	float size,
+	float padding)
+{
+	return MAX(TAB_MINIMUM * size / TAB_TEXT, ui_overlay_text_width(UI_FONT_MENU, size, name) + padding * 2.0f);
+}
+
 static void tabs_render(
 	void)
 {
 	short sets[MAXIMUM_SETS], count = ui_widget_port_map_select_sets(sets, MAXIMUM_SETS);
-	short viewed = ui_map_list_set_viewed(), index, first = 0, last;
+	short viewed = ui_map_list_set_viewed(), index, chosen, first, last;
 	char const *search = ui_widget_port_map_select_search();
-	float widths[MAXIMUM_SETS], left, right, x;
+	float widths[MAXIMUM_SETS], size = TAB_TEXT, padding = TAB_PADDING, room, total, x, left_gap, right_gap, shown_room;
+	float left_key = ui_overlay_button_width(UI_BUTTON_LEFT_SHOULDER, UI_PROMPT_BUTTON_SIZE);
+	float right_key = ui_overlay_button_width(UI_BUTTON_RIGHT_SHOULDER, UI_PROMPT_BUTTON_SIZE);
 	char names[MAXIMUM_SETS][48], tag[16];
+	unsigned int key_color = count > 1 ? 0xFFFFFFFF : 0xFFFFFF60;
 
 	if (search[0])
 	{
 		char line[96];
 
 		snprintf(line, sizeof(line), "SEARCH: %s", search);
-		ui_overlay_text(UI_FONT_MENU, TAB_TEXT, TABS_X, TABS_Y + 3.0f, UI_ALIGN_LEFT, COLOR_LIT, line);
+		ui_overlay_text(UI_FONT_MENU, menu_screens_fitted_size(UI_FONT_MENU, TAB_TEXT, TABS_RIGHT - TABS_X, line), TABS_X,
+			TABS_Y + 3.0f, UI_ALIGN_LEFT, COLOR_LIT, line);
 		return;
 	}
 	if (!count)
 		return;
-	left = TABS_X + ui_overlay_button_width(UI_BUTTON_LEFT_SHOULDER, UI_PROMPT_BUTTON_SIZE) + 6.0f;
-	right = TABS_RIGHT - ui_overlay_button_width(UI_BUTTON_RIGHT_SHOULDER, UI_PROMPT_BUTTON_SIZE) - 6.0f;
 	for (index = 0; index < count; index++)
 	{
 		char *character;
@@ -575,40 +599,84 @@ static void tabs_render(
 			if (*character >= 'a' && *character <= 'z')
 				*character = (char)(*character - 'a' + 'A');
 		}
-		widths[index] = MAX(TAB_MINIMUM, ui_overlay_text_width(UI_FONT_MENU, TAB_TEXT, names[index]) + TAB_PADDING * 2.0f);
 	}
-	/* (the tabs that fit, the one shown among them) */
-	for (index = 0; index < count && sets[index] != viewed; index++)
-		;
-	if (index == count)
-		index = 0;
+	/* (the room between the bumpers at their widest; the tabs' words made
+	smaller, to a point, when all of them don't fit) */
+	room = TABS_RIGHT - TABS_X - left_key - right_key - TAB_KEY_GAP * 2.0f;
 	for (;;)
 	{
-		float width = 0.0f;
+		for (total = 0.0f, index = 0; index < count; index++)
+		{
+			widths[index] = tab_width(names[index], size, padding);
+			total += widths[index] + (index ? TAB_GAP : 0.0f);
+		}
+		if (total <= room || size <= TAB_TEXT_SMALLEST)
+			break;
+		size = MAX(TAB_TEXT_SMALLEST, size - 0.5f);
+		padding = TAB_PADDING * size / TAB_TEXT;
+	}
+	/* (still too many: the whole tabs that fit, the one shown among them) */
+	for (chosen = 0; chosen < count && sets[chosen] != viewed; chosen++)
+		;
+	if (chosen == count)
+		chosen = 0;
+	first = 0;
+	/* (room for the marks of the tabs not shown, when some aren't) */
+	shown_room = room - (total > room ? (TAB_MARK_GAP - TAB_KEY_GAP) * 2.0f : 0.0f);
+	for (;;)
+	{
 
-		for (last = first; last < count && width + widths[last] <= right - left; last++)
-			width += widths[last] + TAB_GAP;
-		if (index < last || first == index)
+		for (total = 0.0f, last = first; last < count && total + widths[last] <= shown_room; last++)
+			total += widths[last] + TAB_GAP;
+		total -= TAB_GAP;
+		if (chosen < last || first == chosen)
 			break;
 		first++;
 	}
-	ui_overlay_button(UI_BUTTON_LEFT_SHOULDER, UI_PROMPT_BUTTON_SIZE, TABS_X, TABS_Y + 2.0f, count > 1 ? 0xFFFFFFFF : 0xFFFFFF60);
-	add_target(TABS_X - 2.0f, TABS_Y, left, TABS_Y + TAB_HEIGHT, NONE, NONE, _gamepad_analog_button_white);
-	ui_overlay_button(UI_BUTTON_RIGHT_SHOULDER, UI_PROMPT_BUTTON_SIZE, right + 6.0f, TABS_Y + 2.0f,
-		count > 1 ? 0xFFFFFFFF : 0xFFFFFF60);
-	add_target(right, TABS_Y, TABS_RIGHT + 2.0f, TABS_Y + TAB_HEIGHT, NONE, NONE, _gamepad_analog_button_black);
-	for (x = left, index = first; index < last; index++)
+	/* (the bumpers right beside the tabs, all of it in the band's middle; a
+	side with more tabs than shown has room for its mark) */
+	left_gap = first > 0 ? TAB_MARK_GAP : TAB_KEY_GAP;
+	right_gap = last < count ? TAB_MARK_GAP : TAB_KEY_GAP;
+	x = TABS_X + (TABS_RIGHT - TABS_X - (left_key + left_gap + total + right_gap + right_key)) * 0.5f;
+	ui_overlay_button(UI_BUTTON_LEFT_SHOULDER, UI_PROMPT_BUTTON_SIZE, x, TABS_Y + (TAB_HEIGHT - UI_PROMPT_BUTTON_SIZE) * 0.5f,
+		key_color);
+	add_target(x - 2.0f, TABS_Y, x + left_key + 2.0f, TABS_Y + TAB_HEIGHT, NONE, NONE, _gamepad_analog_button_white);
+	if (first > 0)
 	{
-		boolean lit = sets[index] == viewed;
-
-		menu_picture_in_widget(lit ? "pc\\chupathingy\\host\\tab_on" : "pc\\chupathingy\\host\\tab_off", 0, x, TABS_Y,
-			x + widths[index], TABS_Y + TAB_HEIGHT, 0xFFFFFFFF);
-		ui_overlay_text(UI_FONT_MENU, menu_screens_fitted_size(UI_FONT_MENU, TAB_TEXT, widths[index] - 8.0f, names[index]),
-			x + widths[index] * 0.5f, TABS_Y + 3.0f, UI_ALIGN_CENTER, lit ? COLOR_VALUE : COLOR_DIM, names[index]);
-		if (!lit)
-			add_target(x, TABS_Y, x + widths[index], TABS_Y + TAB_HEIGHT, NONE, sets[index], NONE);
-		x += widths[index] + TAB_GAP;
+		ui_overlay_text(UI_FONT_MENU, TAB_TEXT, x + left_key + left_gap * 0.5f, TABS_Y + (TAB_HEIGHT - TAB_TEXT) * 0.5f,
+			UI_ALIGN_CENTER, COLOR_TEXT, "<");
 	}
+	x += left_key + left_gap;
+	for (index = first; index < last; index++)
+	{
+		boolean lit = index == chosen;
+
+		/* (each tab drawn alike, lit or not, so that all are as tall and
+		on one line) */
+		if (lit)
+		{
+			ui_overlay_gradient(x, TABS_Y, widths[index], TAB_HEIGHT, TAB_RADIUS, COLOR_TAB_LIT_TOP, COLOR_TAB_LIT_BOTTOM);
+			ui_overlay_outline(x, TABS_Y, widths[index], TAB_HEIGHT, TAB_RADIUS, 1.0f, COLOR_TAB_LIT_EDGE);
+		}
+		else
+		{
+			ui_overlay_gradient(x, TABS_Y, widths[index], TAB_HEIGHT, TAB_RADIUS, COLOR_TAB_TOP, COLOR_TAB_BOTTOM);
+			ui_overlay_outline(x, TABS_Y, widths[index], TAB_HEIGHT, TAB_RADIUS, 1.0f, COLOR_TAB_EDGE);
+			add_target(x, TABS_Y, x + widths[index], TABS_Y + TAB_HEIGHT, NONE, sets[index], NONE);
+		}
+		ui_overlay_text(UI_FONT_MENU, size, x + widths[index] * 0.5f, TABS_Y + (TAB_HEIGHT - size) * 0.5f, UI_ALIGN_CENTER,
+			lit ? COLOR_LIT : COLOR_DIM, names[index]);
+		x += widths[index] + (index + 1 < last ? TAB_GAP : 0.0f);
+	}
+	if (last < count)
+	{
+		ui_overlay_text(UI_FONT_MENU, TAB_TEXT, x + right_gap * 0.5f, TABS_Y + (TAB_HEIGHT - TAB_TEXT) * 0.5f,
+			UI_ALIGN_CENTER, COLOR_TEXT, ">");
+	}
+	x += right_gap;
+	ui_overlay_button(UI_BUTTON_RIGHT_SHOULDER, UI_PROMPT_BUTTON_SIZE, x, TABS_Y + (TAB_HEIGHT - UI_PROMPT_BUTTON_SIZE) * 0.5f,
+		key_color);
+	add_target(x - 2.0f, TABS_Y, x + right_key + 2.0f, TABS_Y + TAB_HEIGHT, NONE, NONE, _gamepad_analog_button_black);
 }
 
 static short rows_shown(
