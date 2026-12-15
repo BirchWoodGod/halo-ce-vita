@@ -1905,6 +1905,13 @@ static short object_loop_kind_of(long definition_index)
 	return kind;
 }
 
+/* a sound's maximum distance: its own, else (0: none of its own, as Halo 2's
+device sounds) its class's, which the sound manager then uses */
+static real sound_maximum_distance(struct sound_definition const *d)
+{
+	return d->maximum_distance > 0.f ? d->maximum_distance : sound_class_get(d->sound_class)->maximum_distance;
+}
+
 static void object_loop_voice_stop(struct object_loop_voice *v, char const *why)
 {
 	if (v->sound_index != NONE)
@@ -2067,7 +2074,7 @@ static void object_loops_update(void)
 			started again at once when the scale changes) */
 			scale = sound->when == _object_loop_always || (sound->when == _object_loop_moving && moving) ||
 				(sound->when == _object_loop_powered && powered) ? 1 : 0;
-			wanted = distance <= d->maximum_distance + (v ? 1.f : 0.f);
+			wanted = distance <= sound_maximum_distance(d) + (v ? 1.f : 0.f);
 			if (v)
 				v->seen = TRUE;
 			if (!wanted)
@@ -2103,7 +2110,7 @@ static void object_loops_update(void)
 				h2_object_loops.starts++;
 				if (object_loops_log())
 					platform_log("h2 objloop: start %s on %08lx (%s) at %.1f s, %.1f away (max %.1f), scale %d", sound->name, (unsigned long)iterator.index,
-						kind->short_name, h2_sound_globals.time, distance, d->maximum_distance, (int)scale);
+						kind->short_name, h2_sound_globals.time, distance, sound_maximum_distance(d), (int)scale);
 			}
 			if (h2_sound_globals.time >= v->next_time)
 			{
@@ -4986,7 +4993,7 @@ void h2_sounds_update(
 			struct sound_definition const *d = sound_definition_get(h2_sound_globals.vessels[e->vessel].tag_index);
 			real x = camera->position.x - e->position.x, y = camera->position.y - e->position.y, z = camera->position.z - e->position.z;
 
-			if (sqrt(x * x + y * y + z * z) > d->maximum_distance + 1.f)
+			if (sqrt(x * x + y * y + z * z) > sound_maximum_distance(d) + 1.f)
 			{
 				sound_stop_impulse(e->sound_index);
 				e->sound_index = NONE;
