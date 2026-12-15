@@ -27,6 +27,7 @@ groups are checked as their tags load and not used yet.
 #include "cseries.h"
 #include "tag_schema.h"
 #include "cache/predicted_resources.h"
+#include "models/model_animation_definitions.h"
 #include "units/units.h"
 #include "opensauce.h"
 #include "opensauce_postprocess_tags.h"
@@ -681,10 +682,37 @@ static struct tag_schema_definition const opensauce_shader_postprocess_globals_s
 	TAG_SCHEMA_DEFINITION(opensauce_shader_postprocess_globals, struct opensauce_shader_postprocess_globals,
 		opensauce_shader_postprocess_globals_fields);
 
+/* model_animations_yelo (magy, model_animation_definitions_yelo.hpp and
+model_animations_yelo.xml): a model_animations (antr) graph, then
+OpenSauce's own part, a reference to a stock graph and room for 13 blocks
+it never filled in. Its parent group is antr, so the game takes it wherever
+a graph is asked for, as OpenSauce's did; its own part is the tools'
+alone (OpenSauce's game reads none of it) */
+struct opensauce_model_animations_yelo
+{
+	struct animation_graph stock_graph;
+	struct tag_reference stock_animation;
+	byte pad[13 * sizeof(struct tag_block)];
+};
+typedef char verify_opensauce_animation_graph_size[sizeof(struct animation_graph) == 0x80 ? 1 : -1];
+typedef char verify_opensauce_model_animations_yelo_size[
+	sizeof(struct opensauce_model_animations_yelo) == 0x80 + 0xAC ? 1 : -1];
+
+static struct tag_schema_field const opensauce_model_animations_yelo_fields[] =
+{
+	TAG_SCHEMA_STRUCT(struct opensauce_model_animations_yelo, stock_graph, animation_graph_schema),
+	TAG_SCHEMA_REFERENCE(struct opensauce_model_animations_yelo, stock_animation, TAG_SCHEMA_GROUPS('antr')),
+	TAG_SCHEMA_END
+};
+
+static struct tag_schema_definition const opensauce_model_animations_yelo_schema =
+	TAG_SCHEMA_DEFINITION(opensauce_model_animations_yelo, struct opensauce_model_animations_yelo,
+		opensauce_model_animations_yelo_fields);
+
 /* ---------- globals */
 
 /* (first in its layout: OpenSauce's own groups; shpg and efpg are the only
-kinds of shpp and efpp there are) */
+kinds of shpp and efpp there are, and magy is a kind of antr) */
 static struct tag_schema_group const tag_schema_opensauce_groups[] =
 {
 	{ 'yelo', { NONE, NONE }, &opensauce_project_yellow_schema },
@@ -696,6 +724,7 @@ static struct tag_schema_group const tag_schema_opensauce_groups[] =
 	{ 'efpg', { 'efpp', NONE }, &opensauce_effect_postprocess_generic_schema },
 	{ 'efpc', { NONE, NONE }, &opensauce_effect_postprocess_collection_schema },
 	{ 'sppg', { NONE, NONE }, &opensauce_shader_postprocess_globals_schema },
+	{ 'magy', { 'antr', NONE }, &opensauce_model_animations_yelo_schema },
 	{ 0 }
 };
 

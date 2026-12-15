@@ -228,6 +228,12 @@ static const char *const button_look_choices[] = { "gem", "flat", NULL };
 static const char *const hud_buttons_choices[] = { "classic", "hd", NULL };
 #endif
 /* the reticle's size (display.reticle_scale), as Video Setup's View shows it */
+/* (OpenSauce's motion blur's amount: its slider's 0 to 5) */
+static const char *const opensauce_blur_choices[] = { "0.5", "1", "1.5", "2", "3", "4", "5", NULL };
+/* (OpenSauce's weapon position: a hundredth of a world unit at a time) */
+static const char *const opensauce_weapon_choices[] = { "-0.1", "-0.09", "-0.08", "-0.07", "-0.06", "-0.05",
+	"-0.04", "-0.03", "-0.02", "-0.01", "0", "0.01", "0.02", "0.03", "0.04", "0.05", "0.06", "0.07", "0.08", "0.09",
+	"0.1", NULL };
 static const char *const reticle_size_choices[] = { "0.5", "0.75", "1", "1.25", "1.5", "2", NULL };
 static const char *const reticle_size_names[] = { "50%", "75%", "100%", "125%", "150%", "200%", NULL };
 /* the crosshair's place (display.crosshair_position) */
@@ -402,6 +408,14 @@ static const struct settings_row settings_rows[] =
 	/* (OpenSauce's looks, drawn only on maps that carry them; a build
 	without the key leaves the row out) */
 	{ _in_guide, "OPENSAUCE EFFECTS", "display.opensauce_effects", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "MOTION BLUR", "display.opensauce_motion_blur", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "BLUR AMOUNT", "display.opensauce_motion_blur_amount", _kind_choices, opensauce_blur_choices, NULL,
+	  0, 0 },
+	{ _in_guide, "WEAPON FORWARD", "display.opensauce_weapon_forward", _kind_choices, opensauce_weapon_choices,
+	  NULL, 0, 0 },
+	{ _in_guide, "WEAPON RIGHT", "display.opensauce_weapon_right", _kind_choices, opensauce_weapon_choices, NULL,
+	  0, 0 },
+	{ _in_guide, "WEAPON UP", "display.opensauce_weapon_up", _kind_choices, opensauce_weapon_choices, NULL, 0, 0 },
 	{ _in_audio, "BUFFER SIZE", "audio.buffer_frames", _kind_choices, buffer_choices, NULL, 1, 0 },
 	{ _in_audio, "RESAMPLING", "audio.resampling", _kind_words, NULL, NULL, 0, 0 },
 
@@ -991,7 +1005,9 @@ folder, then OpenSauce's looks, which only its maps draw) */
 static const char *const mods_lines[] =
 {
 	"lua.scripts", "game.mods",
-	"#OPENSAUCE", "display.opensauce_effects",
+	"#OPENSAUCE", "display.opensauce_effects", "display.opensauce_motion_blur", "display.opensauce_motion_blur_amount",
+	"display.opensauce_weapon_forward", "display.opensauce_weapon_right",
+	"display.opensauce_weapon_up",
 	NULL
 };
 static const char *const guide_lines[] =

@@ -1811,19 +1811,21 @@ def main():
     sys.exit(subprocess.run([str(binary), *arguments, str(corpus)], env=env).returncode)
 
 
-def opensauce_map(header=True, widgets_outside=False, syntax_nodes=None, netgame_flags=None):
+def opensauce_map(header=True, widgets_outside=False, syntax_nodes=None, netgame_flags=None, more=()):
     """a Custom Edition map with OpenSauce's header (no flags: the checks
     take it as they take any Custom Edition map) and its project_yellow
     (yelo) and project_yellow_globals (gelo) tags, the scenario's first
     reference naming the yelo tag as OpenSauce's tools make it; its yelo's
     scripted widgets one element far outside the tags if widgets_outside;
     its scripts' syntax a data array of syntax_nodes nodes if given; its
-    scenario's netgame flags that many, in a tag of room for 250, if given"""
+    scenario's netgame flags that many, in a tag of room for 250, if given;
+    and the tags in more after them (each a group and its data's size, zeroed)"""
     base = TAG_CACHE["ce"]
     # (the syntax, if any, after the gelo tag's root, in no tag's root)
     extra = [(b"yelo", 0x138), (b"gelo", 0x120 + (0x38 + syntax_nodes * 0x14 if syntax_nodes else 0))]
     if netgame_flags is not None:
         extra.append((b"zzzz", 250 * 0x94))
+    extra += list(more)
     data, offsets = ce_map_of_tags(extra)
     yelo, gelo = offsets["tags"][:2]
     scenario = struct.unpack_from("<I", data, offsets["instances"] + 0x14)[0] - base + 0x800
@@ -1850,6 +1852,55 @@ def opensauce_map(header=True, widgets_outside=False, syntax_nodes=None, netgame
     if header:
         struct.pack_into("<4shH", data, 0x70, b"oley", 2, 0)
     return bytes(data)
+
+
+def opensauce_map_with_magy(stock_animation, parent=b"rtna"):
+    """an OpenSauce map with a model_animations_yelo (magy) tag, the fifth,
+    its parent group given, its own part's stock graph reference naming the
+    tag of that handle; and a multilingual_unicode_string_list (unic), the
+    sixth, which OpenSauce's game reads nothing of"""
+    data = bytearray(opensauce_map(more=[(b"magy", 0x12C), (b"unic", 0x10)]))
+    instances = 0x800 + 0x28
+    magy = struct.unpack_from("<I", data, instances + 0x20 * 4 + 0x14)[0] - TAG_CACHE["ce"] + 0x800
+    struct.pack_into("<4s", data, instances + 0x20 * 4 + 0x04, parent)
+    name = struct.unpack_from("<I", data, instances + 0x20 * 4 + 0x10)[0]
+    # (a reference's group is its tag's own, as the tools write it)
+    group = b"ygam" if stock_animation & 0xFFFF == 4 else b"rtna"
+    struct.pack_into("<4sIII", data, magy + 0x80, group, name, 4, stock_animation)
+    return bytes(data)
+
+
+def test_opensauce_model_animations_yelo_is_an_animation_graph(built, tmp_path):
+    """OpenSauce's model_animations_yelo (magy) is a kind of model_animations
+    (antr): in OpenSauce's layout its parent group is antr, so the game
+    takes it wherever a graph is asked for (a reference to one naming it is
+    kept), its stock graph part is walked as a graph's, and its own part's
+    reference is checked; the groups OpenSauce's game reads none of (unic
+    here) are left as they are and the map loads"""
+    binaries, _ = built
+    path = tmp_path / "opensauce_magy.map"
+    magy_handle = ((0xE174 + 4) << 16) | 4
+    # (its reference naming itself, a magy: a graph, kept)
+    path.write_bytes(opensauce_map_with_magy(magy_handle))
+    result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "OpenSauce's tag schema made" in result.stderr, result.stderr[-4000:]
+    assert "wrong parent groups for 'magy'" not in result.stderr, result.stderr[-4000:]
+    assert "(magy)" not in result.stderr, result.stderr[-4000:]
+    assert "the map loaded" in result.stderr, result.stderr[-4000:]
+    # (naming the scenario: not a graph, none)
+    path.write_bytes(opensauce_map_with_magy(0xE1740000))
+    result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "(magy): stock_animation names e1740000, not a tag of antr: none" in result.stderr, \
+        result.stderr[-4000:]
+    assert "the map loaded" in result.stderr, result.stderr[-4000:]
+    # (its parent group left out by a tool: given antr, said)
+    path.write_bytes(opensauce_map_with_magy(magy_handle, parent=b"\xff\xff\xff\xff"))
+    result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "wrong parent groups for 'magy'" in result.stderr, result.stderr[-4000:]
+    assert "the map loaded" in result.stderr, result.stderr[-4000:]
 
 
 def test_opensauce_netgame_flags_past_200(built, tmp_path):
