@@ -22,6 +22,12 @@ is used for a map without an OpenSauce header.
 
 /* ---------- constants */
 
+/* OpenSauce's groups its game reads none of (opensauce_map.c) */
+enum
+{
+	NUMBER_OF_OPENSAUCE_HELD_GROUPS = 5,
+};
+
 /* the game state's unused tail (game_state_port_cpu_region), past every
 allocation, as an OpenSauce map uses it: from its first 16-byte boundary,
 the lightmap and sky sets' choices (opensauce_bsp_sets.c), then the
@@ -163,6 +169,14 @@ unsigned long opensauce_map_gameplay_flags(
 game's checks don't walk) is a loaded tag of that group */
 boolean opensauce_map_tag_is_group(
 	long tag_index,
+	unsigned long group_tag);
+#endif
+
+/* how many tags of a group OpenSauce's game reads none of (gelc, eqhi,
+unic, sily, sidy) the loaded OpenSauce map has: they are held as they are,
+for what may read them later; 0 for any other group or map */
+#ifdef HALO_CUSTOM_EDITION
+long opensauce_map_held_tag_count(
 	unsigned long group_tag);
 #endif
 
