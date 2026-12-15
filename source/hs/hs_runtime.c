@@ -1347,6 +1347,61 @@ void hs_runtime_port_shift_sleep_times(
 	}
 }
 
+/* port: a saved game's script stacks hold addresses in the game state as it
+lay when it was saved: each thread's top frame, and each frame's previous
+frame and result. A game state loaded at another address (the Xbox 360's
+memory window can lie elsewhere in a later boot) moves them by as much, or
+the next step of every script fails valid_thread. An address outside the
+saved game state is left as it is (game_state.c, game_state_image_accept) */
+static void *hs_runtime_rebase_pointer(
+	void *pointer,
+	byte const *old_base,
+	byte const *new_base,
+	long size)
+{
+	__UINTPTR_TYPE__ address = POINTER_BITS(pointer);
+	__UINTPTR_TYPE__ old_first = POINTER_BITS(old_base);
+
+	if (!pointer || address < old_first || address - old_first >= (__UINTPTR_TYPE__)size)
+		return pointer;
+
+	return (void *)(new_base + (address - old_first));
+}
+
+void hs_runtime_port_rebase_stacks(
+	void const *old_base,
+	void const *new_base,
+	long size)
+{
+	struct data_iterator iterator;
+	struct hs_thread_datum *thread;
+	long moved = 0;
+
+	if (!hs_thread_data || old_base == new_base)
+		return;
+	data_iterator_new(&iterator, hs_thread_data);
+	while ((thread = data_iterator_next(&iterator)) != NULL)
+	{
+		struct hs_stack_frame *frame;
+		long frames = 0;
+
+		thread->stack = hs_runtime_rebase_pointer(thread->stack, old_base, new_base, size);
+		/* (a frame lies in the thread's own stack, below the one after it;
+		one that doesn't ends the walk, and valid_thread says so) */
+		for (frame = thread->stack;
+			frame && (byte *)frame >= thread->stack_data && (byte *)(frame + 1) <= mcc_hs_stack_end(thread) &&
+				frames < HS_THREAD_STACK_SIZE / (long)sizeof(*frame);
+			frame = frame->previous, frames++)
+		{
+			frame->previous = hs_runtime_rebase_pointer(frame->previous, old_base, new_base, size);
+			frame->result = hs_runtime_rebase_pointer(frame->result, old_base, new_base, size);
+		}
+		moved++;
+	}
+	error(_error_silent, "scripts: %ld threads' stacks moved with the game state (%ld bytes)",
+		moved, (long)((byte const *)new_base - (byte const *)old_base));
+}
+
 #ifndef HALO_CONSOLE_NO_FORGE
 /* port/linux/game/forge.h's */
 boolean forge_mission_off(void);

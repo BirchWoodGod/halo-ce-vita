@@ -131,6 +131,7 @@ symbols in this file:
 #include "opensauce_scripts.h"
 #include "opensauce_transforms.h"
 #include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
+#include "hs.h" /* port: hs_runtime_port_rebase_stacks (game_state_image_accept) */
 /* port: object_bounds_cache.c's */
 void object_bounds_cache_invalidate(void);
 /* port: hs_runtime.c's and hs_globals_external.c's (game_state_image_accept) */
@@ -323,6 +324,29 @@ static void game_state_note_event(
 
 static void game_state_data_arrays_new_map(void);
 
+/* port: where the game state lay when it was saved, in the header's unused
+longs (0 in a saved game from before this: taken as where it lies now).
+Script stacks hold addresses in it (hs_runtime_port_rebase_stacks) */
+typedef char game_state_header_base_fits[
+	sizeof(void *) <= sizeof(((struct game_state_header *)0)->unused) ? 1 : -1];
+
+static void game_state_header_set_base(
+	struct game_state_header *header,
+	void const *base)
+{
+	csmemcpy(header->unused, &base, sizeof(base));
+}
+
+static void const *game_state_header_get_base(
+	struct game_state_header const *header)
+{
+	void const *base;
+
+	csmemcpy(&base, header->unused, sizeof(base));
+
+	return base;
+}
+
 void game_state_initialize_for_new_map(
 	void)
 {
@@ -356,6 +380,7 @@ void game_state_initialize_for_new_map(
 	game_state_globals.header->difficulty = game_difficulty_level_get();
 	game_state_globals.header->cache_file_checksum = cache_files_get_checksum();
 	game_state_globals.header->allocation_size_checksum = game_state_globals.allocation_size_checksum;
+	game_state_header_set_base(game_state_globals.header, game_state_globals.base_address);
 
 	return;
 }
@@ -1054,6 +1079,18 @@ boolean game_state_image_accept(
 	/* (the console reads straight into the game state: nothing to copy) */
 	if (image != game_state_globals.base_address)
 		csmemcpy(game_state_globals.base_address, image, size);
+	/* port: a game state saved where it lies elsewhere now (the Xbox 360's
+	memory window can lie elsewhere in a later boot): the script stacks'
+	addresses move with it */
+	{
+		void const *saved_base = game_state_header_get_base(game_state_globals.header);
+
+		if (saved_base && saved_base != game_state_globals.base_address)
+			hs_runtime_port_rebase_stacks(saved_base, game_state_globals.base_address, size);
+		/* (and the next save says where it lies now, an older saved game's
+		too) */
+		game_state_header_set_base(game_state_globals.header, game_state_globals.base_address);
+	}
 	if (mcc_cache_tags_loaded() && !mcc_checkpoint_restore(game_state_globals.base_address, size,
 		game_state_globals.cpu_allocation_size, GAME_STATE_CPU_SIZE))
 		return FALSE;
