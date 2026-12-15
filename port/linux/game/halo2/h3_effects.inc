@@ -1182,10 +1182,12 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	{
 		/* (h3-gren1: its black point, the cut at the middle of its life when it
 		follows its age - a smoke's rises as it thins -, its bounds' middle
-		otherwise: one sheet a cut, not a cut a frame. HALO_H3_GREN1_BLACKPOINT=0:
-		none, as before) */
+		otherwise: one sheet a cut, not a cut a frame. OFF unless
+		HALO_H3_GREN1_BLACKPOINT=1: the spec does not state the rule (Q-GR1-8), and
+		on Sandtrap it took the frag's smoke and fire away whole, not only the
+		black - kept for the spec writer's answer) */
 		h3fx_black_cut = 0.0f;
-		if (h3fx_option(p.address, "black_point") > 0 && h3_gren1_on("BLACKPOINT"))
+		if (h3fx_option(p.address, "black_point") > 0 && h3_gren1_on("BLACKPOINT") && getenv("HALO_H3_GREN1_BLACKPOINT"))
 		{
 			struct h2fx_function black;
 			float bb[2];

@@ -12,7 +12,7 @@ Halo 3's material effects), COUNTS (frag/plasma carried at most 2),
 FIREBOMB (the thrown firebomb's own impact hit), CAMPAIGN (spike and
 firebomb made on campaign levels), AI_TYPES (an AI throws the kind it
 carries, none for "none"), SAVED (live grenades and fires in the saved game
-state), BLACKPOINT (particles' black point cut), FLASH (additive particles'
+state), BLACKPOINT (particles' black point cut - OFF unless =1, Q-GR1-8), FLASH (additive particles'
 colour times their alpha over life), CONTRAIL (a grenade's contrail from
 its release).
 
