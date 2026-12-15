@@ -3429,6 +3429,7 @@ boolean ui_widget_port_gametype_choose(long profile_index);
 boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *widget_deleted);
 void network_game_server_port_set_settings(wchar_t const *name, long maximum_players);
 boolean pc_menus_chupathingy(void);
+boolean pc_menus_host_setup(void);
 struct network_game_server;
 void network_game_server_port_set_cooperative(struct network_game_server *server, short difficulty);
 void network_game_server_port_set_cooperative_friendly_fire(short friendly_fire);
@@ -4638,7 +4639,7 @@ campaign's levels after the maps: when this machine hosts over the network
 menus' map list has them (map_list_update) */
 boolean pc_menus_host_cooperative_shown(void)
 {
-	return pc_menus_chupathingy() && global_network_game_server_get() != NULL && !network_game_is_splitscreen_local();
+	return pc_menus_host_setup() && global_network_game_server_get() != NULL && !network_game_is_splitscreen_local();
 }
 
 /* a campaign level chosen there: the network co-op game set up at the
@@ -5189,6 +5190,7 @@ static boolean host_setup_start(struct widget_instance *widget, boolean *widget_
 	/* (the Chupathingy menus' lobby over it: its countdown waits for
 	START GAME, lobby_screen.c, the game list's builds alone) */
 #ifdef HALO_GAME_BROWSER
+	if (pc_menus_chupathingy())
 	{
 		void lobby_screen_hosted_opened(void);
 

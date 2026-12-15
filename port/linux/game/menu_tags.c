@@ -2745,6 +2745,53 @@ static short menus_chosen(void)
 	return _menus_xbox;
 }
 
+/* the Xbox's main menu's QUIT (ui_widget.c's: its GAME DEMOS row, shown
+on the desktop): QUIT's picture, the PC version's, in GAME DEMOS' (the
+same size and frames, lit and not) */
+#define XBOX_MAIN_MENU_DEMOS "ui\\shell\\main_menu\\main_menu_item_game_demos"
+#define PC_MAIN_MENU_QUIT PC_MENU_TAG_PREFIX "main_menu\\menu_quit"
+
+static boolean xbox_menus_screens(void);
+
+static void main_menu_quit_patch(void)
+{
+	long row = tag_loaded(UI_WIDGET_DEFINITION_TAG, XBOX_MAIN_MENU_DEMOS);
+	long picture = tag_loaded(BITMAP_GROUP_TAG, PC_MAIN_MENU_QUIT);
+
+	if (row == NONE || picture == NONE || !xbox_menus_screens())
+	{
+		platform_log("menus: the Xbox's main menu has no QUIT (%s)", row == NONE ? "no GAME DEMOS row" :
+			picture == NONE ? "no QUIT picture" : "not in these menus");
+		return;
+	}
+	reference_set(&((struct ui_widget_definition *)tag_get(UI_WIDGET_DEFINITION_TAG, row))->background_bitmap,
+		BITMAP_GROUP_TAG, picture);
+}
+
+/* whether the Xbox's menus (display.menus "xbox") have our screens they
+use built too: GAME SETUP before the lobby of a game hosted, the one game
+type editor (EDIT GAMETYPES' and GAME SETUP's), System Link's DIRECT IP,
+in the builds with the Delta Guide (the desktop's). Not under a map pack's
+own menus, which stay as they are */
+static boolean xbox_menus_screens(void)
+{
+#ifdef HALO_GUIDE
+	return !map_pack_menus();
+#else
+	return FALSE;
+#endif
+}
+
+/* whether GAME SETUP (and co-op's host flow through it) is in the menus up:
+the Chupathingy menus, and the Xbox's in the builds that build it for
+them (xbox_menus_screens); from the settings, so known before the menus
+load */
+boolean pc_menus_host_setup(
+	void)
+{
+	return menus_chosen() == _menus_chupathingy || xbox_menus_screens();
+}
+
 /* which menus display.menus asks for: 0 the Xbox's, 2 the Chupathingy
 menus (1 was Gearbox's, which nothing chooses now) (for what follows them outside the menus: the
 scoreboard's platform logos) */
@@ -3384,7 +3431,10 @@ void menu_tags_loaded(
 		{
 			pause_patch_xbox();
 		}
-		return;
+		/* (ui.map: the Xbox's menus' own screens of ours, GAME SETUP and the
+		game type editor, System Link's DIRECT IP, built too) */
+		if (game_map || !xbox_menus_screens())
+			return;
 	}
 	menus = halo_menus_load();
 	if (!menus)
@@ -3494,6 +3544,11 @@ void menu_tags_loaded(
 		/* (those it made) */
 		cache_files_set_tag_instances(instances, build.first_index + build.next);
 	}
+	else if (menus_chosen() != _menus_chupathingy)
+	{
+		/* (the Xbox's menus: their own main menu) */
+		menu_tags.root[0] = 0;
+	}
 	else if (widget_named(CHUPATHINGY_ROOT) != NONE)
 	{
 		snprintf(menu_tags.root, sizeof(menu_tags.root), "%s%s", PC_MENU_TAG_PREFIX, CHUPATHINGY_ROOT);
@@ -3509,7 +3564,8 @@ void menu_tags_loaded(
 	}
 	menu_tags.loaded = TRUE;
 	menu_tags.chupathingy = menus_chosen() == _menus_chupathingy;
-	if (menu_tags.chupathingy && !game_map)
+	/* (GAME SETUP, the one game type editor and DIRECT IP: both sets) */
+	if (!game_map)
 	{
 		host_setup_patch();
 #ifdef HALO_GAME_BROWSER
@@ -3518,6 +3574,8 @@ void menu_tags_loaded(
 	}
 	if (menus_chosen() == _menus_chupathingy && !game_map)
 		main_menu_delta_patch();
+	if (menus_chosen() != _menus_chupathingy && !game_map)
+		main_menu_quit_patch();
 	platform_log("menus: %ld widgets, %ld string lists and %ld bitmaps added to the map's %ld tags",
 		widget_count, own_lists + menus->string_list_count, menus->bitmap_count, build.first_index);
 	goto done;
@@ -3769,15 +3827,17 @@ static int pc_menu_key_cap_button(
 	used, a pad's too) */
 	boolean modern = menu_tags.loaded && menu_tags.chupathingy;
 
-	if (bitmap_tag_index == NONE || (!halo_keyboard_prompts() && !modern))
+	if (bitmap_tag_index == NONE)
 		return -1;
 	name = tag_get_name(bitmap_tag_index);
 	if (!name)
 		return -1;
-	/* (ui.map's, and the Chupathingy menus' own: chupathingy/prompts.xml) */
-	if (!strncmp(name, "ui\\shell\\bitmaps\\", 17))
+	/* (ui.map's, with the keyboard's prompts or in the Chupathingy menus;
+	and our screens' own, chupathingy/prompts.xml, whichever menus show
+	them: the Xbox's show GAME SETUP's too) */
+	if (!strncmp(name, "ui\\shell\\bitmaps\\", 17) && (halo_keyboard_prompts() || modern))
 		last = name + 17;
-	else if (modern && !strncmp(name, CHUPATHINGY_PROMPTS, strlen(CHUPATHINGY_PROMPTS)))
+	else if (menu_tags.loaded && !strncmp(name, CHUPATHINGY_PROMPTS, strlen(CHUPATHINGY_PROMPTS)))
 		last = name + strlen(CHUPATHINGY_PROMPTS);
 	else
 		return -1;

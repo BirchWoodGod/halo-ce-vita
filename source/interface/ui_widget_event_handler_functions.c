@@ -2431,6 +2431,15 @@ static boolean disable_widget_if_no_xdemos(
 	struct event_record *event,
 	boolean *widget_deleted)
 {
+#ifdef HALO_GUIDE
+	/* port: the row is the Xbox's main menu's QUIT on the desktop (ui_widget.c) */
+	{
+		extern boolean ui_widget_main_quit_shown(void);
+
+		if (ui_widget_main_quit_shown())
+			return TRUE;
+	}
+#endif
 	if (!xbox_demos_available())
 	{
 		widget->disabled = TRUE;

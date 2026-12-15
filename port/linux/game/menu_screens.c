@@ -1738,11 +1738,12 @@ void menu_screens_update(
 	/* (the main menu, and GAME SETUP and the game type editor, on the
 	overlay whenever their screen of widgets is the screen up and nothing
 	else of the overlay's is: menu_main.c, menu_game_setup.c) */
+	/* (GAME SETUP's in the Xbox's menus too, which have it: menu_tags.c) */
 	if (!menu_screens.active && !menu_screens.suspended && menu_open &&
-		!strcmp(config_string("display.menus_engine"), "overlay") && pc_menus_chupathingy() && ui_overlay_available() &&
+		!strcmp(config_string("display.menus_engine"), "overlay") && ui_overlay_available() &&
 		!virtual_keyboard_active())
 	{
-		if (menu_main_should_open())
+		if (pc_menus_chupathingy() && menu_main_should_open())
 			open_class(&menu_main_screen);
 		else if (menu_game_setup_should_open())
 			open_class(&menu_game_setup_screen);
