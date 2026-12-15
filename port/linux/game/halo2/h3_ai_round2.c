@@ -105,6 +105,7 @@ boolean h3_campaign_point_of(long set, long point, float *position);
 extern void h3_ai1_point_resolve(real_point3d const *point, short *cluster_index, long *surface_index);
 struct a2_actor;
 static boolean a3_patrol_target(struct a2_actor const *a, real_point3d *point);
+static long a3_attention_pick(struct actor_datum const *actor);
 
 /* (the engine's) */
 extern void actor_berserk(long actor_index, boolean berserk);
@@ -235,6 +236,7 @@ struct a2_actor
 	long patrol_wait_until;     /* (0 walking to the point) */
 	boolean patrol_done;
 	boolean unloaded;           /* (round 3, AL-14: set down from a dropship) */
+	long attention_unit;        /* (round 3, P-7: the enemy unit it looks at, NONE none, 0 not chosen yet) */
 	real_point3d stuck_at;      /* (round 3, P-9: an ally's walk to its task's area that does not get there) */
 	long stuck_since;
 	long notice_unit;           /* (the enemy it is becoming aware of: its awareness kept across glimpses) */
@@ -803,6 +805,27 @@ H2_ALIGN void h3_ai2_actor_orders(long actor_index)
 		actor->orders.look.primary_priority = _primary_priority_aiming;
 		actor->orders.look.primary_direction.type = _direction_specification_point;
 		actor->orders.look.primary_direction.point = a->heard_at;
+	}
+	/* (round 3, spec P-7: attention - an awake actor with no target turns its look to the nearest enemy within ~25 wu, re-chosen
+	every 3 updates; attention is not awareness: the sight rules still decide the notice, but with the look on him. The Ark's
+	first contact (P-9) is such a notice: a woken Grunt 10.4 wu below an ODST at the bowl edge - outside a level look's cone,
+	inside its look's) */
+	if (h3_ai2_step(A3_SIGHT) && actor->target.target_prop_index == NONE && actor->state.mode != A2_MODE_ASLEEP && !actor->meta.swarm &&
+		actor->input.vehicle_index == NONE && actor->orders.look.primary_priority < _primary_priority_aiming &&
+		!(a->search_until != 0 && (long)game_time_get() < a->search_until) && actor->state.combat_status < A2_STATUS_INVESTIGATE)
+	{
+		if ((long)game_time_get() % 3 == 0 || a->attention_unit == 0)
+			a->attention_unit = a3_attention_pick(actor);
+		if (a->attention_unit != NONE && a->attention_unit != 0 && object_try_and_get(a->attention_unit))
+		{
+			real_point3d at;
+
+			object_get_origin(a->attention_unit, &at);
+			at.z += 0.6f;
+			actor->orders.look.primary_priority = _primary_priority_aiming;
+			actor->orders.look.primary_direction.type = _direction_specification_point;
+			actor->orders.look.primary_direction.point = at;
+		}
 	}
 	/* (round 3, AIB-14b: walking to its patrol point - not while a script holds it still) */
 	if (a->patrol_location != NONE && !a->patrol_done && !a->patrol_wait_until && (!a->running || a->moving) && h3_ai2_step(A3_PATROL))
@@ -1720,6 +1743,50 @@ H2_ALIGN void h3_ai3_mark_unloaded(long actor_index)
 		a->unloaded = TRUE;
 }
 
+/* (round 3, P-7) the nearest living enemy unit within 25 wu of an actor (players and actors), NONE none */
+static long a3_attention_pick(struct actor_datum const *actor)
+{
+	struct data_iterator iterator;
+	struct actor_datum *other;
+	real_point3d origin, at;
+	float best = 25.0f * 25.0f;
+	long result = NONE, player = local_player_get_player_index(0);
+
+	if (actor->meta.unit_index == NONE || !object_try_and_get(actor->meta.unit_index))
+		return NONE;
+	object_get_origin(actor->meta.unit_index, &origin);
+	if (player != NONE && player_get(player)->unit_index != NONE && object_try_and_get(player_get(player)->unit_index))
+	{
+		struct object_datum *unit = object_get(player_get(player)->unit_index);
+
+		if (game_team_is_enemy(actor->meta.team_index, unit->object.owner_team_index) && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+		{
+			object_get_origin(player_get(player)->unit_index, &at);
+			if (distance_squared3d(&origin, &at) < best)
+			{
+				best = distance_squared3d(&origin, &at);
+				result = player_get(player)->unit_index;
+			}
+		}
+	}
+	data_iterator_new(&iterator, actor_data);
+	while ((other = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct object_datum *unit = other->meta.unit_index != NONE ? object_try_and_get(other->meta.unit_index) : NULL;
+
+		if (!unit || other == actor || other->meta.swarm || TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ||
+			!game_team_is_enemy(actor->meta.team_index, other->meta.team_index))
+			continue;
+		object_get_origin(other->meta.unit_index, &at);
+		if (distance_squared3d(&origin, &at) < best)
+		{
+			best = distance_squared3d(&origin, &at);
+			result = other->meta.unit_index;
+		}
+	}
+	return result;
+}
+
 /* (round 3, P-9 / AL-15: The Ark's LZ ODSTs walk with their tasks to the bowl edge by ~2100. Ours are sent there but
 their walk does not get there (the engine's path from the landing zone); an ally of the player's side, with no enemy
 known, that has stayed within 2 wu of one spot for 20 s while 8 wu or more from its task's nearest area is put at that
@@ -1779,6 +1846,69 @@ static void a3_ally_place(long actor_index, struct actor_datum *actor, struct a2
 	platform_log("h3 ai3: tick %ld: ally %lx (%s) put in its task's area at %.1f %.1f %.1f (its walk from %.1f %.1f %.1f did not get there)", tick,
 		(unsigned long)actor_index, a2_short_name(actor), area.x, area.y, area.z, origin.x, origin.y, origin.z);
 	(void)player_at;
+}
+
+/* (tests, round 3) HALO_H3_AI3_HIT_WIDTH=TICK: at that tick, rays from 10 wu in front of the player (along -x then +y, level)
+at heights 0.45, 0.9 and 1.4 above his feet, offset sideways 0..0.8 wu in 0.02 steps: which hit his unit - the width a round
+(collision radius 0) can hit him at. Logged; changes nothing */
+static void a3_hit_width_probe(long tick)
+{
+	static long when = -2;
+	long player = local_player_get_player_index(0), unit;
+	struct object_datum *object;
+	float heights[3] = { 0.45f, 0.9f, 1.4f };
+	long h, dir;
+
+	if (when == -2)
+		when = getenv("HALO_H3_AI3_HIT_WIDTH") ? atol(getenv("HALO_H3_AI3_HIT_WIDTH")) : -1;
+	if (when < 0 || tick != when || player == NONE || (unit = player_get(player)->unit_index) == NONE || !(object = object_try_and_get(unit)))
+		return;
+	for (dir = 0; dir < 2; dir++)
+	{
+		for (h = 0; h < 3; h++)
+		{
+			char row[64];
+			float feet = object->object.bounding_sphere_center.z - object->object.bounding_sphere_radius, first = -1.0f, last = -1.0f, off;
+			int k = 0;
+
+			for (off = -0.8f; off <= 0.801f && k < 63; off += 0.02f)
+			{
+				struct collision_result collision;
+				real_point3d start;
+				real_vector3d along;
+				boolean hit;
+
+				start = object->object.bounding_sphere_center;
+				start.z = feet + heights[h];
+				if (dir == 0)
+				{
+					start.x -= 10.0f;
+					start.y += off;
+					along.i = 20.0f, along.j = 0.0f, along.k = 0.0f;
+				}
+				else
+				{
+					start.y -= 10.0f;
+					start.x += off;
+					along.i = 0.0f, along.j = 20.0f, along.k = 0.0f;
+				}
+				hit = collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) |
+					FLAG(_collision_test_objects_bipeds_bit), &start, &along, NONE, &collision) && collision.object_index == unit;
+				if (hit)
+				{
+					if (first < -0.9f)
+						first = off;
+					last = off;
+				}
+				if ((k & 3) == 0)
+					row[k / 4] = hit ? '#' : '.';
+				k++;
+			}
+			row[MIN(k / 4 + 1, 63)] = 0;
+			platform_log("h3 ai3: hit width %s at %.2f wu above the feet: hit from %.2f to %.2f wu sideways (%.2f wide) %s",
+				dir == 0 ? "along x" : "along y", heights[h], first, last, first > -0.9f ? last - first + 0.02f : 0.0f, row);
+		}
+	}
 }
 
 /* ---------- each tick (h3_ai.c h3_ai_update) */
@@ -1871,6 +2001,7 @@ H2_ALIGN void h3_ai2_update(void)
 			}
 		}
 	}
+	a3_hit_width_probe(tick);
 	if (h3_ai2_step(A2_PERCEPTION))
 		a2_hearing_update(tick);
 	if (h3_ai2_step(A2_ALARM))
