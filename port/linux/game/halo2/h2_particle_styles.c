@@ -293,3 +293,30 @@ float h2_particle_style_size_scale(void)
 
 	return scale > 0.0f ? scale : 1.0f;
 }
+
+/* (h2-sfx1, h2/effects.md H2EF-2) a Halo 2 particle drawn with its own
+colour, alpha and size over its life - the samples h2_effects.c wrote from
+its emitter's and particle's functions of its age (the 03a fires' dark
+smoke: dark, fading in and out, where it was drawn white and opaque: this
+engine's renderer had never read them). render_particles.c's HALO2 line
+asks for each particle drawn: its definition, its shader's framebuffer
+blend, its age and life; scale, fade and the colour (a, r, g, b) changed
+when it answers 1. HALO_H2_PARTICLE_LIFE: unset or 1 the alpha-blended
+particles (blend 0: smoke, dust, steam - the spec's rule), "all" every
+Halo 2 particle, 0 none (build10) */
+unsigned char h2_rules_level(void);
+
+int h2_particle_life_style(void const *definition, short blend, float age, float lifespan, float *scale, float *fade, float *argb)
+{
+	static int mode = -1;
+
+	if (mode < 0)
+	{
+		char const *v = getenv("HALO_H2_PARTICLE_LIFE");
+
+		mode = !v || !*v ? 1 : !strcmp(v, "all") ? 2 : atoi(v) == 0 ? 0 : 1;
+	}
+	if (!mode || (mode == 1 && blend != 0) || !h2_rules_level())
+		return 0;
+	return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, scale, fade, argb + 1, 0.0f, 0.0f);
+}

@@ -686,7 +686,7 @@ void render_particles(
 											remaining_life / definition->fade_out_time;
 									}
 
-									flags = 0;
+									flags = 0; HALO2(real_argb_color const *h2_color = &particle->color; real_argb_color h2_styled = particle->color; { extern int h2_particle_life_style(void const *definition, short blend, float age, float lifespan, float *scale, float *fade, float *argb); /* (h2-sfx1 H2EF-2: Halo 2's particles' colour, alpha and size over their life - h2_particle_styles.c) */ if (h2_particle_life_style(definition, definition->shader.framebuffer_blend_function, particle->age, particle->lifespan, &scale, &fade, &h2_styled.alpha)) h2_color = &h2_styled; })
 									particle_flags = particle->flags;
 									SET_FLAG(
 										flags,
@@ -721,7 +721,7 @@ void render_particles(
 											&direction,
 											particle->rotation,
 											scale,
-											&particle->color,
+											HALO2_ELSE(h2_color, &particle->color),
 											fade,
 											flags);
 									}

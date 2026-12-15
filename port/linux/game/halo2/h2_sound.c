@@ -108,6 +108,9 @@ tag of the level (name, class, permutations, rate) and each row's outcome.
 #include "structures/structure_bsp_definitions.h"
 #include "game/players.h"
 #include "objects/objects.h"
+#include "objects/object_definitions.h"
+#include "objects/object_types.h"
+#include "devices/devices.h"
 #include "sound/sound_manager.h"
 #include "camera/observer.h"
 #include "h2_sound.h"
@@ -1486,6 +1489,610 @@ static void plan_clear(struct emitter_plan *plan)
 	memset(plan, 0, sizeof(*plan));
 }
 
+/* ---------- (h2-sfx1, h2/sound.md H2S-1) the radio's static
+
+A script's sound_impulse_start_effect of radio_default_in (radio_covy_in)
+plays the radio's static "in" with the line, unspatialized, and of
+radio_default_out (radio_covy_out) its "out" as the line ends (the line
+itself has the radio filter, h2_sound_radio_mark). The sounds are the maps'
+radio static loops' in and out, picked by their names (INFERRED: the spec
+names the effects and what they are heard as, not their sounds; question
+Q-SFX1-1). HALO_H2_RADIO_STATIC=0: none (build10). */
+
+static char const *const radio_static_sounds[4] =
+{
+	"dsp_effects\\radio_static\\radio_loop\\in",
+	"dsp_effects\\radio_static\\radio_loop\\out",
+	"dsp_effects\\covy_radio\\covy_radio\\in",
+	"dsp_effects\\covy_radio\\covy_radio\\out",
+};
+
+static struct
+{
+	double at;
+	short sound;
+} radio_static_queue[8];
+
+static boolean h2_sound_radio_static_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H2_RADIO_STATIC") && atoi(getenv("HALO_H2_RADIO_STATIC")) == 0);
+	return on;
+}
+
+static double vessel_fire(long tag_index, real_point3d const *position, boolean unspatialized, real gain);
+
+/* (h2_scripts.c) a line played with a radio effect, its length */
+void h2_sound_radio_effect(char const *effect, real seconds)
+{
+	size_t n = effect ? strlen(effect) : 0;
+	boolean covy = effect && strstr(effect, "covy") != NULL;
+	short sound;
+	long k;
+
+	if (!h2_sound_radio_static_on() || !h2_sound_globals.loaded || n < 4)
+		return;
+	if (!strcmp(effect + n - 3, "_in"))
+		sound = covy ? 2 : 0;
+	else if (!strcmp(effect + n - 4, "_out"))
+		sound = covy ? 3 : 1;
+	else
+		return;
+	for (k = 0; k < (long)NUMBEROF(radio_static_queue); k++)
+	{
+		if (radio_static_queue[k].sound == 0 && radio_static_queue[k].at == 0.0)
+		{
+			radio_static_queue[k].sound = (short)(sound + 1);
+			radio_static_queue[k].at = h2_sound_globals.time + ((sound & 1) ? (double)seconds : 0.0);
+			if (HALO_ENV_ONCE("HALO_H2_CINEMATIC_LOG"))
+				platform_log("h2 sound: radio static %s for %s at %.2f s (now %.2f)", radio_static_sounds[sound], effect,
+					radio_static_queue[k].at, h2_sound_globals.time);
+			return;
+		}
+	}
+}
+
+static void radio_static_update(void)
+{
+	long k;
+
+	for (k = 0; k < (long)NUMBEROF(radio_static_queue); k++)
+	{
+		if (radio_static_queue[k].sound && h2_sound_globals.time >= radio_static_queue[k].at)
+		{
+			char const *name = radio_static_sounds[radio_static_queue[k].sound - 1];
+			long tag_index = h2_sound_vessel(name);
+			double length = tag_index != NONE ? vessel_fire(tag_index, NULL, TRUE, 1.f) : 0.0;
+
+			if (HALO_ENV_ONCE("HALO_H2_CINEMATIC_LOG"))
+				platform_log("h2 sound: radio static %s at %.2f s: %s", name, h2_sound_globals.time,
+					tag_index == NONE ? "NOT CARRIED" : length > 0.0 ? "played" : "not played");
+			radio_static_queue[k].sound = 0;
+			radio_static_queue[k].at = 0.0;
+		}
+	}
+}
+
+/* ---------- (h2-sfx1, h2/sound.md H2S-2) the objects' looping sounds
+
+An object whose Halo 2 tag carries a looping sound among its attachments (a
+door's, a gun rack's, a klaxon's, a fire's, a computer's, the Pelican's
+engines; or an attached effect's looping sound: the shield charger's) has
+it attached to the object as this engine's object sound: it follows the
+object (at the attachment's marker), stops when the object is deleted, and
+starts when the object comes within the sound's maximum distance of the
+listener, stopping beyond it. Each loop is its track's loop sound played as
+an impulse started again as it ends (the vessels, as the scenery's). Its
+attachment's scale function decides when it is heard: none, "shield",
+"engine_audio", "hover_audio" always (INFERRED for the last three: the
+Phantom's and Pelican's are flown by scripts); "change_in_position" and
+"audio_elevator" while the device moves; "power" while the device has
+power; any other (a vehicle's banking, a weapon's trigger) left to the
+stand-in. A vehicle whose made definition carries looping sounds of its own
+(the Warthog's and Ghost's stand-ins' engines) keeps those and gets none
+here. HALO_H2_OBJECT_LOOPS=0: build10's (no object loops, the scenery's
+impulses silent as the stubs left them); HALO_H2_OBJECT_LOOPS_LOG=1 logs
+each kind, start and stop. */
+
+enum
+{
+	OBJECT_LOOP_KINDS = 128,
+	OBJECT_LOOP_SOUNDS = 192,
+	OBJECT_LOOP_VOICES = 64,
+	OBJECT_LOOP_DEFINITIONS = 1024,
+	_object_loop_always = 0,
+	_object_loop_moving,
+	_object_loop_powered
+};
+
+struct object_loop_sound
+{
+	char name[160];          /* the Halo 2 sound (without "sound\\") */
+	char marker[32];         /* this engine's marker name (spaced), "" the origin */
+	float gain_db;
+	short when;
+	long vessel;             /* NONE: not carried */
+};
+
+struct object_loop_kind
+{
+	char short_name[64];
+	char folder[64];
+	unsigned long group;
+	short first, count;
+	/* (a vehicle) its made definition's stand-in plays its own engines
+	(the Warthog's, Ghost's, Banshee's: no loops here), or another
+	vehicle's, which are taken off it for these (the Pelican's and the
+	Phantom's stand-in is the Ghost) */
+	boolean stand_in_own;
+};
+
+struct object_loop_voice
+{
+	boolean used;
+	boolean seen;
+	long object_index;
+	short sound;
+	long sound_index;
+	double next_time;
+	/* its scale function's value now (0 or 1): the impulse playing was started at it */
+	short scale;
+};
+
+static struct
+{
+	struct object_loop_kind kinds[OBJECT_LOOP_KINDS];
+	long kind_count;
+	struct object_loop_sound sounds[OBJECT_LOOP_SOUNDS];
+	long sound_count;
+	struct object_loop_voice voices[OBJECT_LOOP_VOICES];
+	/* this engine's definitions seen: their kind + 1, 0 none */
+	long definitions[OBJECT_LOOP_DEFINITIONS];
+	short definition_kinds[OBJECT_LOOP_DEFINITIONS];
+	long definition_count;
+	long starts, stops;
+	/* the devices seen: their position, and when it last changed (a door's
+	moving - this engine's machine animation leaves the position's velocity 0) */
+	struct { long object_index; real position; double changed_at; } devices[256];
+	long device_count;
+} h2_object_loops;
+
+static int h2_object_loops_switch = -1;
+
+boolean h2_sound_object_loops(void)
+{
+	if (h2_object_loops_switch < 0)
+	{
+		char const *v = getenv("HALO_H2_OBJECT_LOOPS");
+
+		h2_object_loops_switch = !(v && atoi(v) == 0);
+	}
+	return h2_object_loops_switch;
+}
+
+/* (game_sound.c's HALO2 line: the impulses at a gain play; off, they answer
+0 as the stubs did) */
+boolean h2_sound_gain_impulses(void)
+{
+	return h2_sound_object_loops();
+}
+
+static boolean object_loops_log(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = getenv("HALO_H2_OBJECT_LOOPS_LOG") && atoi(getenv("HALO_H2_OBJECT_LOOPS_LOG")) != 0;
+	return on;
+}
+
+static void object_loops_read(struct h2_cache *cache)
+{
+	long count = h2_cache_tag_count(cache), i;
+
+	memset(&h2_object_loops, 0, sizeof(h2_object_loops));
+	for (i = 0; i < count && h2_object_loops.kind_count < OBJECT_LOOP_KINDS; i++)
+	{
+		struct h2_cache_tag t;
+		long attachment_count = 0, a;
+		unsigned long attachments;
+		struct object_loop_kind *kind = &h2_object_loops.kinds[h2_object_loops.kind_count];
+		char const *name, *slash;
+
+		if (!h2_cache_tag_get(cache, i, &t) || !t.address ||
+			(t.group_tag != 'scen' && t.group_tag != 'mach' && t.group_tag != 'ctrl' && t.group_tag != 'lifi' &&
+			t.group_tag != 'bloc' && t.group_tag != 'vehi') ||
+			!h2_cache_block(cache, t.address + 0x94, 0x18, &attachment_count, &attachments) || attachment_count <= 0)
+		{
+			continue;
+		}
+		kind->first = (short)h2_object_loops.sound_count;
+		kind->count = 0;
+		kind->group = t.group_tag;
+		name = h2_cache_tag_name(cache, i);
+		slash = strrchr(name, '\\');
+		snprintf(kind->short_name, sizeof(kind->short_name), "%s", slash ? slash + 1 : name);
+		kind->folder[0] = 0;
+		if (slash)
+		{
+			char const *start;
+
+			for (start = slash; start > name && start[-1] != '\\'; start--)
+				;
+			snprintf(kind->folder, sizeof(kind->folder), "%.*s", (int)(slash - start), start);
+		}
+		for (a = 0; a < attachment_count && a < 16; a++)
+		{
+			unsigned long q = attachments + 0x18UL * (unsigned long)a;
+			long type = h2_cache_reference(cache, q), lsnd = NONE, track_count, k;
+			struct h2_cache_tag at;
+			struct lsnd_track tracks[4];
+			char scale[64] = "", marker[64] = "", *p;
+			short when;
+
+			if (type == NONE || !h2_cache_tag_get(cache, type, &at))
+				continue;
+			if (at.group_tag == 'lsnd')
+				lsnd = type;
+			else if (at.group_tag == 'effe')
+			{
+				long found[1];
+
+				if (tag_references(cache, type, 'lsnd', found, 1) == 1)
+					lsnd = found[0];
+			}
+			if (lsnd == NONE)
+				continue;
+			if (h2_cache_read32(cache, q + 0x10) && !h2_cache_string(cache, h2_cache_read32(cache, q + 0x10), scale, sizeof(scale)))
+				scale[0] = 0;
+			if (h2_cache_read32(cache, q + 8) && !h2_cache_string(cache, h2_cache_read32(cache, q + 8), marker, sizeof(marker)))
+				marker[0] = 0;
+			for (p = marker; *p; p++)
+			{
+				if (*p == '_')
+					*p = ' ';
+			}
+			if (!scale[0] || !strcmp(scale, "shield") || !strcmp(scale, "engine_audio") || !strcmp(scale, "hover_audio"))
+				when = _object_loop_always;
+			else if (!strcmp(scale, "change_in_position") || !strcmp(scale, "audio_elevator"))
+				when = _object_loop_moving;
+			else if (!strcmp(scale, "power"))
+				when = _object_loop_powered;
+			else
+			{
+				if (object_loops_log())
+					platform_log("h2 objloop: %s: %s by \"%s\" left out", name, h2_cache_tag_name(cache, lsnd), scale);
+				continue;
+			}
+			track_count = lsnd_tracks_read(cache, lsnd, tracks, 4);
+			for (k = 0; k < track_count && h2_object_loops.sound_count < OBJECT_LOOP_SOUNDS; k++)
+			{
+				char const *sound_name = h2_cache_tag_name(cache, tracks[k].sound);
+				struct object_loop_sound *s = &h2_object_loops.sounds[h2_object_loops.sound_count];
+
+				if (strncmp(sound_name, "sound\\", 6))
+					continue;
+				snprintf(s->name, sizeof(s->name), "%s", sound_name + 6);
+				snprintf(s->marker, sizeof(s->marker), "%s", marker);
+				s->gain_db = tracks[k].gain_db;
+				s->when = when;
+				s->vessel = NONE;
+				h2_object_loops.sound_count++;
+				kind->count++;
+				if (object_loops_log())
+					platform_log("h2 objloop: kind %ld %s (%c%c%c%c): %s at '%s', %.1f dB, %s", h2_object_loops.kind_count, kind->short_name,
+						(int)(t.group_tag >> 24), (int)(t.group_tag >> 16 & 255), (int)(t.group_tag >> 8 & 255), (int)(t.group_tag & 255),
+						s->name, s->marker, s->gain_db, when == _object_loop_moving ? "while moving" : when == _object_loop_powered ? "while powered" : "always");
+			}
+		}
+		if (kind->count > 0)
+			h2_object_loops.kind_count++;
+	}
+}
+
+/* (at the load) each vehicle kind's made definition (h2\\vehicles\\NAME): when
+its stand-in's looping sounds are its own vehicle's (their tags' names have
+its name), it keeps them; else they are taken off the definition (before
+any object of it is made) and the Halo 2 loops play instead */
+static void object_loops_stand_ins(void)
+{
+	long i;
+
+	for (i = 0; i < h2_object_loops.kind_count; i++)
+	{
+		struct object_loop_kind *kind = &h2_object_loops.kinds[i];
+		struct object_definition *definition;
+		char name[128];
+		long tag_index, k;
+		boolean own = FALSE, other = FALSE;
+
+		if (kind->group != 'vehi')
+			continue;
+		snprintf(name, sizeof(name), "h2\\vehicles\\%s", kind->short_name);
+		tag_index = tag_loaded('vehi', name);
+		if (tag_index == NONE || !(definition = object_definition_get(tag_index)))
+		{
+			kind->stand_in_own = TRUE;
+			continue;
+		}
+		for (k = 0; k < definition->object.attachments.count; k++)
+		{
+			struct object_attachment_definition const *attachment =
+				TAG_BLOCK_GET_ELEMENT(&definition->object.attachments, k, struct object_attachment_definition);
+
+			if (attachment->type.group_tag == LOOPING_SOUND_DEFINITION_TAG && attachment->type.index != NONE)
+			{
+				char const *loop_name = tag_get_name(attachment->type.index);
+
+				if (loop_name && strstr(loop_name, kind->short_name))
+					own = TRUE;
+				else
+					other = TRUE;
+			}
+		}
+		kind->stand_in_own = own;
+		if (!own && other)
+		{
+			for (k = 0; k < definition->object.attachments.count; k++)
+			{
+				struct object_attachment_definition *attachment =
+					TAG_BLOCK_GET_ELEMENT(&definition->object.attachments, k, struct object_attachment_definition);
+
+				if (attachment->type.group_tag == LOOPING_SOUND_DEFINITION_TAG && attachment->type.index != NONE)
+				{
+					if (object_loops_log())
+						platform_log("h2 objloop: %s: the stand-in's %s taken off", name, tag_get_name(attachment->type.index));
+					attachment->type.index = NONE;
+				}
+			}
+		}
+		if (object_loops_log())
+			platform_log("h2 objloop: vehicle %s: %s", name, own ? "its stand-in's own engines kept" : "Halo 2's loops");
+	}
+}
+
+/* this engine's definition's kind (NONE none): its tag's name's last part is
+the Halo 2 tag's (h2_level.c), or that and a space and the folder's or a
+variant's name */
+static short object_loop_kind_of(long definition_index)
+{
+	long i;
+	short kind = NONE;
+	char const *name, *last;
+
+	for (i = 0; i < h2_object_loops.definition_count; i++)
+	{
+		if (h2_object_loops.definitions[i] == definition_index)
+			return h2_object_loops.definition_kinds[i];
+	}
+	name = tag_get_name(definition_index);
+	last = name ? strrchr(name, '\\') : NULL;
+	last = last ? last + 1 : (name ? name : "");
+	for (i = 0; i < h2_object_loops.kind_count && kind == NONE; i++)
+	{
+		if (!strcmp(last, h2_object_loops.kinds[i].short_name))
+			kind = (short)i;
+	}
+	for (i = 0; i < h2_object_loops.kind_count && kind == NONE; i++)
+	{
+		size_t n = strlen(h2_object_loops.kinds[i].short_name);
+
+		if (!strncmp(last, h2_object_loops.kinds[i].short_name, n) && last[n] == ' ' &&
+			!strcmp(last + n + 1, h2_object_loops.kinds[i].folder))
+		{
+			kind = (short)i;
+		}
+	}
+	for (i = 0; i < h2_object_loops.kind_count && kind == NONE; i++)
+	{
+		size_t n = strlen(h2_object_loops.kinds[i].short_name);
+
+		if (!strncmp(last, h2_object_loops.kinds[i].short_name, n) && last[n] == ' ')
+			kind = (short)i;
+	}
+	/* (a vehicle whose stand-in plays its own engines: those) */
+	if (kind != NONE && h2_object_loops.kinds[kind].group == 'vehi' && h2_object_loops.kinds[kind].stand_in_own)
+		kind = NONE;
+	if (h2_object_loops.definition_count < OBJECT_LOOP_DEFINITIONS)
+	{
+		h2_object_loops.definitions[h2_object_loops.definition_count] = definition_index;
+		h2_object_loops.definition_kinds[h2_object_loops.definition_count++] = kind;
+		if (object_loops_log())
+			platform_log("h2 objloop: definition %s: %s", name ? name : "?", kind != NONE ? h2_object_loops.kinds[kind].short_name : "none");
+	}
+	return kind;
+}
+
+static void object_loop_voice_stop(struct object_loop_voice *v, char const *why)
+{
+	if (v->sound_index != NONE)
+		sound_stop_impulse(v->sound_index);
+	if (object_loops_log())
+		platform_log("h2 objloop: stop %s on %08lx at %.1f s (%s)", h2_object_loops.sounds[v->sound].name, (unsigned long)v->object_index,
+			h2_sound_globals.time, why);
+	h2_object_loops.stops++;
+	memset(v, 0, sizeof(*v));
+	v->sound_index = NONE;
+}
+
+/* one of an object's loops started (again) on it, at its marker: its length (0 not played) */
+static double object_loop_fire(struct object_loop_voice *v)
+{
+	struct object_loop_sound const *s = &h2_object_loops.sounds[v->sound];
+	long tag_index = h2_sound_globals.vessels[s->vessel].tag_index;
+	struct sound_definition *d = (struct sound_definition *)tag_get(SOUND_DEFINITION_TAG, tag_index);
+	struct sound_pitch_range *range;
+	real_point3d position = { 0.0f, 0.0f, 0.0f };
+	real_vector3d forward = { 1.0f, 0.0f, 0.0f };
+	short node_index = 0;
+	struct object_marker marker;
+	real gain = db_to_gain(s->gain_db);
+	long k;
+
+	v->sound_index = NONE;
+	if (d->pitch_ranges.count < 1)
+		return 0.0;
+	range = TAG_BLOCK_GET_ELEMENT(&d->pitch_ranges, 0, struct sound_pitch_range);
+	if (range->permutations.count < 1)
+		return 0.0;
+	if (s->marker[0] && object_get_marker_by_name(v->object_index, s->marker, &marker, 1))
+	{
+		node_index = marker.node_index;
+		position = marker.node_matrix.position;
+	}
+	k = (long)(random_unit() * (double)range->permutations.count);
+	if (k >= range->permutations.count)
+		k = range->permutations.count - 1;
+	range->forced_permutation_index = (short)k;
+	v->sound_index = object_impulse_sound_new_gain(v->object_index, tag_index, node_index, &position, &forward, 1.f,
+		(gain > 1.f ? 1.f : gain) * (real)v->scale);
+	if (v->sound_index == NONE)
+	{
+		range->forced_permutation_index = NONE;
+		return 0.0;
+	}
+	return permutation_seconds(d, k);
+}
+
+static void object_loops_update(void)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	struct observer_result const *camera;
+	long i;
+
+	if (!h2_sound_object_loops() || !h2_object_loops.kind_count || local_player_get_player_index(0) == NONE)
+		return;
+	camera = observer_get_camera(0);
+	for (i = 0; i < OBJECT_LOOP_VOICES; i++)
+		h2_object_loops.voices[i].seen = FALSE;
+	object_iterator_new(&iterator, _object_mask_scenery | _object_mask_device | _object_mask_vehicle, 0);
+	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		short kind_index = object_loop_kind_of(object->definition_index);
+		struct object_loop_kind const *kind;
+		real dx, dy, dz, distance;
+		boolean moving = FALSE, powered = FALSE;
+		long s;
+
+		if (kind_index == NONE)
+			continue;
+		kind = &h2_object_loops.kinds[kind_index];
+		dx = object->object.position.x - camera->position.x;
+		dy = object->object.position.y - camera->position.y;
+		dz = object->object.position.z - camera->position.z;
+		distance = (real)sqrt(dx * dx + dy * dy + dz * dz);
+		if (TEST_FLAG(_object_mask_device, FLAG(object->object.type)))
+		{
+			struct device_datum const *device = (struct device_datum const *)object;
+
+			long d;
+
+			powered = device->device.power > 0.f;
+			for (d = 0; d < h2_object_loops.device_count && h2_object_loops.devices[d].object_index != iterator.index; d++)
+				;
+			if (d >= h2_object_loops.device_count && d < (long)NUMBEROF(h2_object_loops.devices))
+			{
+				h2_object_loops.device_count++;
+				h2_object_loops.devices[d].object_index = iterator.index;
+				h2_object_loops.devices[d].position = device->device.position;
+				h2_object_loops.devices[d].changed_at = -10.0;
+			}
+			if (d < h2_object_loops.device_count)
+			{
+				if (h2_object_loops.devices[d].position != device->device.position)
+				{
+					if (object_loops_log() && h2_sound_globals.time - h2_object_loops.devices[d].changed_at > 1.0)
+						platform_log("h2 objloop: %s %08lx moves (%.2f -> %.2f) at %.1f s, %.1f away", kind->short_name, (unsigned long)iterator.index,
+							h2_object_loops.devices[d].position, device->device.position, h2_sound_globals.time, distance);
+					h2_object_loops.devices[d].position = device->device.position;
+					h2_object_loops.devices[d].changed_at = h2_sound_globals.time;
+				}
+				moving = h2_sound_globals.time - h2_object_loops.devices[d].changed_at < 0.25;
+			}
+			moving = moving || device->device.position_velocity != 0.f;
+		}
+		for (s = kind->first; s < kind->first + kind->count; s++)
+		{
+			struct object_loop_sound const *sound = &h2_object_loops.sounds[s];
+			struct object_loop_voice *v = NULL, *free_voice = NULL;
+			struct sound_definition const *d;
+			boolean wanted;
+			short scale;
+			long n;
+
+			if (sound->vessel == NONE)
+				continue;
+			for (n = 0; n < OBJECT_LOOP_VOICES; n++)
+			{
+				struct object_loop_voice *w = &h2_object_loops.voices[n];
+
+				if (w->used && w->object_index == iterator.index && w->sound == (short)s)
+					v = w;
+				else if (!w->used && !free_voice)
+					free_voice = w;
+			}
+			d = sound_definition_get(h2_sound_globals.vessels[sound->vessel].tag_index);
+			/* (started on range whatever its scale - Halo 2's loop plays on, at
+			its scale function's gain: a still door's silent -; the impulse
+			started again at once when the scale changes) */
+			scale = sound->when == _object_loop_always || (sound->when == _object_loop_moving && moving) ||
+				(sound->when == _object_loop_powered && powered) ? 1 : 0;
+			wanted = distance <= d->maximum_distance + (v ? 1.f : 0.f);
+			if (v)
+				v->seen = TRUE;
+			if (!wanted)
+			{
+				if (v)
+					object_loop_voice_stop(v, "out of range");
+				continue;
+			}
+			if (v && v->scale != scale)
+			{
+				if (v->sound_index != NONE)
+					sound_stop_impulse(v->sound_index);
+				v->sound_index = NONE;
+				v->scale = scale;
+				v->next_time = h2_sound_globals.time;
+				if (object_loops_log())
+					platform_log("h2 objloop: %s on %08lx scale %d at %.1f s", sound->name, (unsigned long)iterator.index, (int)scale,
+						h2_sound_globals.time);
+			}
+			if (!v)
+			{
+				if (!free_voice)
+					continue;
+				v = free_voice;
+				memset(v, 0, sizeof(*v));
+				v->used = TRUE;
+				v->seen = TRUE;
+				v->object_index = iterator.index;
+				v->sound = (short)s;
+				v->sound_index = NONE;
+				v->next_time = h2_sound_globals.time;
+				v->scale = scale;
+				h2_object_loops.starts++;
+				if (object_loops_log())
+					platform_log("h2 objloop: start %s on %08lx (%s) at %.1f s, %.1f away (max %.1f), scale %d", sound->name, (unsigned long)iterator.index,
+						kind->short_name, h2_sound_globals.time, distance, d->maximum_distance, (int)scale);
+			}
+			if (h2_sound_globals.time >= v->next_time)
+			{
+				double length = object_loop_fire(v);
+
+				v->next_time = h2_sound_globals.time + (length > 0.0 ? length - 0.04 : 0.3);
+			}
+		}
+	}
+	for (i = 0; i < OBJECT_LOOP_VOICES; i++)
+	{
+		if (h2_object_loops.voices[i].used && !h2_object_loops.voices[i].seen)
+			object_loop_voice_stop(&h2_object_loops.voices[i], "deleted");
+	}
+}
+
 static long emitter_plans_read(struct h2_cache const *cache, struct emitter_plan *plans, long maximum, boolean dump)
 {
 	struct h2_cache_tag scenario;
@@ -1612,7 +2219,7 @@ static long emitter_plans_read(struct h2_cache const *cache, struct emitter_plan
 		};
 		int k;
 
-		for (k = 0; k < (int)(sizeof(kinds) / sizeof(kinds[0])); k++)
+		for (k = 0; k < (int)(sizeof(kinds) / sizeof(kinds[0])) && !h2_sound_object_loops(); k++)
 		{
 			long kind_palette_count, kind_count;
 			unsigned long kind_palette, placements;
@@ -2835,6 +3442,11 @@ void h2_sounds_map_loaded(
 		}
 	}
 	plan_count = emitter_plans_read(caches.cache[0], plans, MAXIMUM_EMITTERS, dump);
+	/* (h2-sfx1 H2S-2: the objects' looping sounds, their sounds vessel rows after the scenery's) */
+	memset(&h2_object_loops, 0, sizeof(h2_object_loops));
+	memset(radio_static_queue, 0, sizeof(radio_static_queue));
+	if (h2_sound_object_loops() && caches.cache[0])
+		object_loops_read(caches.cache[0]);
 	h2_load_step("sounds: the rows");
 	/* the looping sounds (the scripts', the clusters') and the sounds their
 	tracks play, each a row of its own (ROW_MUSIC: the music sound tags) */
@@ -2887,6 +3499,35 @@ void h2_sounds_map_loaded(
 				rows[row_count].key = plans[p].key;
 				rows[row_count].distance_minimum = plans[p].distance_minimum;
 				rows[row_count].distance_maximum = plans[p].distance_maximum;
+				row_count++;
+			}
+		}
+	}
+	{
+		long q, r;
+
+		/* (h2-sfx1 H2S-1: the radio's static in and out, a campaign level's) */
+		if (h2_sound_radio_static_on() && caches.cache[0] && strstr(h2_cache_scenario_path(caches.cache[0]), "\\solo\\"))
+		{
+			for (q = 0; q < 4 && row_count < MAXIMUM_ROWS - 1; q++)
+			{
+				memset(&rows[row_count], 0, sizeof(rows[row_count]));
+				rows[row_count].kind = ROW_VESSEL;
+				rows[row_count].h2 = radio_static_sounds[q];
+				row_count++;
+			}
+		}
+		for (q = 0; q < h2_object_loops.sound_count; q++)
+		{
+			boolean known = FALSE;
+
+			for (r = 0; r < row_count && !known; r++)
+				known = rows[r].kind == ROW_VESSEL && rows[r].h2 && !strcmp(rows[r].key ? rows[r].key : bare(rows[r].h2), h2_object_loops.sounds[q].name);
+			if (!known && row_count < MAXIMUM_ROWS - 1)
+			{
+				memset(&rows[row_count], 0, sizeof(rows[row_count]));
+				rows[row_count].kind = ROW_VESSEL;
+				rows[row_count].h2 = h2_object_loops.sounds[q].name;
 				row_count++;
 			}
 		}
@@ -3664,6 +4305,29 @@ void h2_sounds_map_loaded(
 			}
 		}
 	}
+	/* (h2-sfx1) the objects' loops' vessels */
+	{
+		long q, v;
+
+		for (q = 0; q < h2_object_loops.sound_count; q++)
+		{
+			h2_object_loops.sounds[q].vessel = NONE;
+			for (v = 0; v < h2_sound_globals.vessel_count; v++)
+			{
+				if (!strcmp(h2_sound_globals.vessels[v].name, h2_object_loops.sounds[q].name))
+				{
+					h2_object_loops.sounds[q].vessel = v;
+					break;
+				}
+			}
+			if (object_loops_log())
+				platform_log("h2 objloop: sound %s %s", h2_object_loops.sounds[q].name,
+					h2_object_loops.sounds[q].vessel != NONE ? tag_get_name(h2_sound_globals.vessels[h2_object_loops.sounds[q].vessel].tag_index) : "NOT CARRIED");
+		}
+		object_loops_stand_ins();
+		if (h2_object_loops.kind_count)
+			platform_log("h2 sound: %ld object kinds with %ld looping sounds (H2S-2)", h2_object_loops.kind_count, h2_object_loops.sound_count);
+	}
 	/* the looping sounds: each plan given a looping sound tag of the level,
 	its tracks the music sound tags carrying their sounds */
 	h2_sound_globals.loop_count = 0;
@@ -3956,6 +4620,7 @@ void h2_sounds_unloaded(void)
 	h2_sound_globals.palette_loop_count = 0;
 	h2_sound_globals.palette_environment_count = 0;
 	h2_sound_globals.loaded = FALSE;
+	memset(&h2_object_loops, 0, sizeof(h2_object_loops));
 	radio_permutation_count = 0;
 	h2_sound_classes_halo2(FALSE);
 }
@@ -4085,6 +4750,9 @@ static double object_fire(long tag_index, long object_index, real gain, long *so
 	return permutation_seconds(d, k);
 }
 
+/* (h2-sfx1) the sound vessel_fire started last (NONE none) */
+static long vessel_fire_sound = NONE;
+
 static double vessel_fire(long tag_index, real_point3d const *position, boolean unspatialized, real gain)
 {
 	struct sound_definition *d;
@@ -4125,6 +4793,7 @@ static double vessel_fire(long tag_index, real_point3d const *position, boolean 
 		}
 		sound = unattached_impulse_sound_new_gain(tag_index, &location, 1.f, gain);
 	}
+	vessel_fire_sound = sound;
 	if (sound == NONE)
 	{
 		range->forced_permutation_index = NONE;
@@ -4224,6 +4893,8 @@ void h2_sounds_update(
 			test_cue++;
 		}
 	}
+	object_loops_update();
+	radio_static_update();
 	if (!h2_sound_globals.emitter_count)
 	{
 		h2_sound_globals.time += (double)dt;
@@ -4280,9 +4951,28 @@ void h2_sounds_update(
 			e->next_time = h2_sound_globals.time + (length > 0.0 ? length - 0.04 : 0.3);
 			continue;
 		}
+		/* (h2-sfx1 H2S-2: a sound scenery's loop stopped when the listener goes
+		beyond its maximum distance, not left to run out) */
+		if (e->loop && e->sound_index != NONE && h2_sound_object_loops() && !e->unspatialized)
+		{
+			struct observer_result const *camera = observer_get_camera(0);
+			struct sound_definition const *d = sound_definition_get(h2_sound_globals.vessels[e->vessel].tag_index);
+			real x = camera->position.x - e->position.x, y = camera->position.y - e->position.y, z = camera->position.z - e->position.z;
+
+			if (sqrt(x * x + y * y + z * z) > d->maximum_distance + 1.f)
+			{
+				sound_stop_impulse(e->sound_index);
+				e->sound_index = NONE;
+				e->next_time = h2_sound_globals.time + 0.3;
+				if (object_loops_log())
+					platform_log("h2 objloop: stop scenery %s at %.1f s (out of range)", h2_sound_globals.vessels[e->vessel].name, h2_sound_globals.time);
+				continue;
+			}
+		}
 		if (h2_sound_globals.time < e->next_time)
 			continue;
 		length = vessel_fire(h2_sound_globals.vessels[e->vessel].tag_index, &e->position, e->unspatialized, e->gain);
+		e->sound_index = length > 0.0 ? vessel_fire_sound : NONE;
 		/* (HALO_H2_SOUND_DUMP=2: each start, with the camera's distance) */
 		if (setting("HALO_H2_SOUND_DUMP", 0) >= 2)
 		{

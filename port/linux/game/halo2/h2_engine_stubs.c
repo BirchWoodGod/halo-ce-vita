@@ -441,24 +441,9 @@ real weapon_illumination_get(long weapon_index)
 	return 0.0f;
 }
 
-/* (source/sound/game_sound.c) */
-long unspatialized_impulse_sound_new_gain(long definition_index, real scale, real gain)
-{
-	(void)definition_index;
-	(void)scale;
-	(void)gain;
-	return 0;
-}
+/* (source/sound/game_sound.c) unspatialized_impulse_sound_new_gain: h2-sfx1 made it game_sound.c's own (a HALO2 line) */
 
-/* (source/sound/game_sound.c) */
-long unattached_impulse_sound_new_gain(long definition_index, struct sound_location const *location, real scale, real gain)
-{
-	(void)definition_index;
-	(void)location;
-	(void)scale;
-	(void)gain;
-	return 0;
-}
+/* (source/sound/game_sound.c) unattached_impulse_sound_new_gain: h2-sfx1 made it game_sound.c's own (a HALO2 line) */
 
 /* (port/linux/game/tag_validate.c) */
 void tag_validate_reserve_after_tags(unsigned long bytes)
@@ -706,18 +691,7 @@ unsigned long platform_contiguous_block_size(const void *address)
 
 /* (source/physics/physics.c) */
 
-/* (source/sound/game_sound.c) */
-long object_impulse_sound_new_gain(long object_index, long definition_index, short node_index, union real_point3d const *position, union real_vector3d const *forward, real scale, real gain)
-{
-	(void)object_index;
-	(void)definition_index;
-	(void)node_index;
-	(void)position;
-	(void)forward;
-	(void)scale;
-	(void)gain;
-	return 0;
-}
+/* (source/sound/game_sound.c) object_impulse_sound_new_gain: h2-sfx1 made it game_sound.c's own (a HALO2 line) */
 
 /* (port/linux/game/network_coop.c) */
 void network_coop_names_log(char const *who)
