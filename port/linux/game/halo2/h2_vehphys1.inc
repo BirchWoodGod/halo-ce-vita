@@ -54,7 +54,9 @@ and the Ghost on Halo 2 and Halo 3 levels:
 - the seated camera (R1, Halo 3): a driver's full look stick 2.0 deg in the
   first update, +0.13 an update, at most 5.0 (150 deg/s) - h2_spec_play.c
   already does it on Halo 2 levels.
-Switches: HALO_H3_VEHPHYS1=0 / HALO_H2_VEHPHYS1=0: B.2 exactly for that game
+Switches: HALO_H3_VEHPHYS1=0: B.2's handling for Halo 3 (the rig/animation fixes of vehphys2 stay: HALO_H3_UNTURN=root
+for B.2's rigs); Halo 2 is OFF (B.2) unless HALO_H2_VEHPHYS1=1 (vehphys2 audit H1); HALO_H3_VEHPHYS1_AI=1 puts Halo 3
+AI drivers on this model too (off: they keep B.2's)
 (nothing here acts). Parts (tests): HALO_VEHPHYS1_IMPACT=0, _LOOK=0.
 Log: HALO_VEHPHYS1_LOG=1 (a line every 5 updates for each driven vehicle),
 2 (each wheel too).
@@ -249,8 +251,8 @@ grip3w, grip3m, grip2w, letgo, regrip, rollarm - for fitting runs; the defaults 
 static real vp1_tuned(int which, real value)
 {
 	static char const *const keys[] = { "lateral", "slide", "grip3w", "grip3m", "grip2w", "letgo", "regrip", "rollarm", "drivekeep", "mslide",
-		"oversteer", "mrebound", "rest", "mrest", "h2slide", "mroll" };
-	static real values[16];
+		"oversteer", "mrebound", "rest", "mrest", "h2slide", "mroll", "h2scaled" };
+	static real values[17];
 	static int read = 0;
 	static unsigned int have = 0;
 
@@ -260,7 +262,7 @@ static real vp1_tuned(int which, real value)
 		int k;
 
 		read = 1;
-		for (k = 0; text && k < 16; k++)
+		for (k = 0; text && k < 17; k++)
 		{
 			char const *at = strstr(text, keys[k]);
 
@@ -275,7 +277,7 @@ static real vp1_tuned(int which, real value)
 			}
 		}
 	}
-	return which >= 0 && which < 16 && (have & (1u << which)) ? values[which] : value;
+	return which >= 0 && which < 17 && (have & (1u << which)) ? values[which] : value;
 }
 
 static int vp1_switch(boolean halo3)
@@ -287,7 +289,10 @@ static int vp1_switch(boolean halo3)
 	{
 		char const *value = getenv(halo3 ? "HALO_H3_VEHPHYS1" : "HALO_H2_VEHPHYS1");
 
-		on[k] = !(value && !atoi(value));
+		/* (vehphys2 audit H1: Halo 2 OFF by default - with the steering clamp its Warthog swaps ends in an ordinary turn at
+		speed (36 deg look step at 6.1 wu/s: slip 87, 0.13 wu/s left; U-turns to 0.06-0.08), and neither round 1's gain nor a
+		steer grip of 1.0 / 0.8 cured it (runs d1-h2-*). HALO_H2_VEHPHYS1=1 turns it on; Halo 3 stays on unless 0) */
+		on[k] = halo3 ? !(value && !atoi(value)) : (value && atoi(value) != 0);
 		platform_log("vehphys1: %s handling %s", halo3 ? "Halo 3" : "Halo 2", on[k] ? "ON" : "OFF (B.2)");
 	}
 	return on[k];
@@ -354,6 +359,24 @@ static int vp1_kind(long definition_index, struct h2vp_definition const *d)
 	return kind;
 }
 
+/* (vehphys2 audit H2) a Halo 3 vehicle driven by an AI stays on B.2's handling (the engine's jeep, the governor): no
+Halo 3 AI driver has run on this model yet (the tests reached none). Player-driven and empty vehicles are this file's.
+HALO_H3_VEHPHYS1_AI=1: AI drivers too */
+static boolean vp1_ai_driven(long vehicle_index)
+{
+	static int ai = -1;
+	struct unit_datum *vehicle, *driver;
+
+	if (ai < 0)
+		ai = getenv("HALO_H3_VEHPHYS1_AI") && atoi(getenv("HALO_H3_VEHPHYS1_AI"));
+	if (ai || !halo3_mode_active() || !(vehicle = (struct unit_datum *)object_try_and_get(vehicle_index)) ||
+		vehicle->unit.driver_object_index == NONE || !(driver = (struct unit_datum *)object_try_and_get(vehicle->unit.driver_object_index)))
+	{
+		return FALSE;
+	}
+	return driver->unit.player_index == NONE;
+}
+
 /* (h3_spec_vehicles.c's governor, h2_spec_play.c's caps) whether a vehicle's handling is this file's: those layers
 leave it alone */
 boolean vehphys1_handles(long vehicle_index)
@@ -362,7 +385,7 @@ boolean vehphys1_handles(long vehicle_index)
 
 	if (!object || object->object.type != _object_type_vehicle)
 		return FALSE;
-	return vp1_kind(object->definition_index, h2vp_definition_find(object->definition_index, TRUE)) != VP1_NONE;
+	return !vp1_ai_driven(vehicle_index) && vp1_kind(object->definition_index, h2vp_definition_find(object->definition_index, TRUE)) != VP1_NONE;
 }
 
 /* (h2_vehicle_physics_forget) nothing kept outside the force model's own slot */
@@ -545,6 +568,9 @@ static boolean vp1_jeep(struct h2vp_vehicle *s, struct vehicle_datum *vehicle, s
 		real lock = MIN(maximum, grip_lock);
 
 		target = PIN(angle / (halo3 ? VP1_FULL_LOCK_ANGLE : VP1_H2_FULL_LOCK_ANGLE) * maximum, -lock, lock) * (reversing ? -1.0f : 1.0f);
+		/* (tests, vehphys2 audit H1: HALO_VEHPHYS1_TUNE=h2scaled:1 - Halo 2 on round 1's gain, the lock's share of the angle) */
+		if (!halo3 && vp1_tuned(16, 0.0f) > 0.5f)
+			target = PIN(angle / VP1_H2_FULL_LOCK_ANGLE, -1.0f, 1.0f) * lock * (reversing ? -1.0f : 1.0f);
 	}
 	rate = (d->turn_rate > 1.0f ? d->turn_rate : 540.0f) * VP1_DEG * H2VP_DT;
 	if (target > s->steering_angle + rate)

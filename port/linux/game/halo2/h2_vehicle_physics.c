@@ -1659,7 +1659,7 @@ boolean h2_vehicle_physics_update(
 
 	if (!d)
 		return FALSE;
-	vp1 = vp1_kind(vehicle->definition_index, d);
+	vp1 = vp1_ai_driven(vehicle_index) ? VP1_NONE : vp1_kind(vehicle->definition_index, d);
 	/* (vehphys2, audit L2: on a Halo 3 level only this round's vehicles are the force model's - a name that matched with
 	the wrong type stays on the engine's jeep, not Halo 2's model) */
 	if (h2vp.halo3 && vp1 == VP1_NONE)

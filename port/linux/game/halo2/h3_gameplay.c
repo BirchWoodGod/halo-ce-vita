@@ -419,7 +419,11 @@ static void h3_seat_model_to_world(long vehicle_index, float const *place, float
 	struct object_datum *vehicle = object_get(vehicle_index);
 	real_vector3d left;
 
-	if (getenv("HALO_H3_SEAT_ROOT_NODE") && atoi(getenv("HALO_H3_SEAT_ROOT_NODE")))
+	static int root_node = -1;
+
+	if (root_node < 0)
+		root_node = getenv("HALO_H3_SEAT_ROOT_NODE") && atoi(getenv("HALO_H3_SEAT_ROOT_NODE"));
+	if (root_node)
 	{
 		real_matrix4x3 const *root = object_get_node_matrix(vehicle_index, 0);
 
@@ -431,13 +435,20 @@ static void h3_seat_model_to_world(long vehicle_index, float const *place, float
 		facing->k = root->forward.k * forward[0] + root->left.k * forward[1] + root->up.k * forward[2];
 		return;
 	}
-	cross_product3d(&vehicle->object.up, &vehicle->object.forward, &left);
-	at->x = vehicle->object.position.x + vehicle->object.forward.i * place[0] + left.i * place[1] + vehicle->object.up.i * place[2];
-	at->y = vehicle->object.position.y + vehicle->object.forward.j * place[0] + left.j * place[1] + vehicle->object.up.j * place[2];
-	at->z = vehicle->object.position.z + vehicle->object.forward.k * place[0] + left.k * place[1] + vehicle->object.up.k * place[2];
-	facing->i = vehicle->object.forward.i * forward[0] + left.i * forward[1] + vehicle->object.up.i * forward[2];
-	facing->j = vehicle->object.forward.j * forward[0] + left.j * forward[1] + vehicle->object.up.j * forward[2];
-	facing->k = vehicle->object.forward.k * forward[0] + left.k * forward[1] + vehicle->object.up.k * forward[2];
+	/* (vehphys2 audit M2: the object's WORLD matrix - its position/forward/up are its parent's node's frame when it is
+	attached to one, a turret carried by a dropship) */
+	{
+		real_matrix4x3 m;
+
+		object_get_world_matrix(vehicle_index, &m);
+		(void)vehicle; (void)left;
+		at->x = m.position.x + m.forward.i * place[0] + m.left.i * place[1] + m.up.i * place[2];
+		at->y = m.position.y + m.forward.j * place[0] + m.left.j * place[1] + m.up.j * place[2];
+		at->z = m.position.z + m.forward.k * place[0] + m.left.k * place[1] + m.up.k * place[2];
+		facing->i = m.forward.i * forward[0] + m.left.i * forward[1] + m.up.i * forward[2];
+		facing->j = m.forward.j * forward[0] + m.left.j * forward[1] + m.up.j * forward[2];
+		facing->k = m.forward.k * forward[0] + m.left.k * forward[1] + m.up.k * forward[2];
+	}
 }
 
 real h3_gameplay_seat_candidate(long unit_index, long vehicle_index, struct unit_seat const *seat)
