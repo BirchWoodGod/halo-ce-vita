@@ -38,10 +38,10 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import renderer_gate  # noqa: E402
 
-# (two places for the window: whole multiples of its 128 MB contiguous part,
-# 0x80000000 being where it is linked)
+# (two places for the window: whole multiples of its size, 512 MB on this
+# build, 0x80000000 being where it is linked; the log says where it went)
 FIRST_BASE = "0x80000000"
-SECOND_BASE = "0x90000000"
+SECOND_BASE = "0xa0000000"
 SAVE_TICK = 300
 RUN_SECONDS = 20
 BAD = ("corrupted stack", "EXCEPTION", "halted", "game state has been corrupted", "the saved game is not taken")
@@ -90,6 +90,9 @@ def main():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(cores[0], target)
                 game.command("core_load", wait=3.0)
+                # (the core was saved at the first copy's frozen tick, its
+                # game speed 0: debug.freeze_at_tick)
+                game.command("game_speed 1", wait=1.0)
                 loaded = game_time(game)
                 time.sleep(RUN_SECONDS)
                 later = game_time(game)
@@ -98,6 +101,8 @@ def main():
                 elif loaded is None or later is None or later <= loaded:
                     failures.append(f"the game didn't go on after the core loaded (tick {loaded}, then {later})")
             text = logs(load)
+            if f"contiguous window at {SECOND_BASE[2:]}" not in text:
+                failures.append(f"the second copy's window isn't at {SECOND_BASE}: nothing moved")
             if "loaded 'core.bin'" not in text and "the saved game is taken" not in text:
                 failures.append("the core was not taken")
             if "stacks moved with the game state" not in text:
