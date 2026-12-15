@@ -401,7 +401,11 @@ confused with the retail ones:
 
 To install a pack, copy the contents of the pack's `maps` folder, its
 `maplist.txt` included, into its folder: for Halo CE+ Xbox, into `assets_halo/cex`. Leave
-your retail maps in `assets_halo/maps`. Chupathingy doesn't host or ship pack files: get
+your retail maps in `assets_halo/maps`. On Android, pick the pack's `.zip` (or its map files
+and `maplist.txt` together) in **Import maps, SPV3, Lua**: a pack the game
+knows goes in its own folder (`assets_halo/cex`), and another pack's maps
+go in a folder named for its `.zip` when it has a `maplist.txt`, not over
+your retail maps. Chupathingy doesn't host or ship pack files: get
 the pack from its release page. A pack isn't its folder's name: a map the
 library knows is its pack's in any pack folder, so players whose folders
 are called differently still play together.
