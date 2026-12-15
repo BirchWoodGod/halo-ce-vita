@@ -1474,6 +1474,7 @@ H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *sp
 	memset(m, 0, sizeof(*m));
 	methods[i] = method;
 	snprintf(m->name, sizeof(m->name), "%s", name);
+	m->render_method = method;
 	m->base_bitmap = m->multipurpose_bitmap = m->detail_bitmap = m->bump_bitmap = NONE;
 	texture_tags[i][_material_base] = method_texture(cache, method, "base_map");
 	texture_tags[i][_material_change_colour] = method_texture(cache, method, "change_color_map");
@@ -1504,6 +1505,7 @@ H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *sp
 	m->change_colour = texture_tags[i][_material_change_colour] != NONE;
 	m->visor = strstr(name, "visor") != NULL;
 	m->additive = method_option(cache, method, 7) == 1;
+	m->blend_mode = (unsigned char)method_option(cache, method, 7);
 	m->detail_scale[0] = m->detail_scale[1] = 1.0f;
 	m->bump_scale[0] = m->bump_scale[1] = 1.0f;
 	if (method_argument(cache, method, "detail_map", value))

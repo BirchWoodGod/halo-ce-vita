@@ -70,6 +70,11 @@ struct h3_sandbox *h3_sandbox_gather(
 	struct h3_sandbox_palettes const *palettes,
 	unsigned char *kit);
 
+/* (h3-fx1) the level's bake exposure - the light its frame is drawn at - for the sandbox's lights, set before
+it is gathered */
+void h3_sandbox_bake_exposure_set(
+	float exposure);
+
 /* its tags (from the first index the level gives it) and its models' parts
 (the vertex and index buffer entries they take) */
 long h3_sandbox_tag_count(
@@ -139,6 +144,18 @@ boolean h3_sandbox_friendly_start(
 /* whether the kit's frag and plasma grenades carry Halo 3's models and values */
 boolean h3_sandbox_grenades_made(
 	struct h3_sandbox const *sandbox);
+
+/* (rfix8, h3_obj8.inc) its model shaders (soso): how many, the tag index of the i-th among the sandbox's (add the
+first the level gave h3_sandbox_write), and the render method (a tag of the level's map) its material was read from,
+NONE none */
+long h3_sandbox_soso_count(
+	struct h3_sandbox const *sandbox);
+long h3_sandbox_soso_tag(
+	struct h3_sandbox const *sandbox,
+	long i);
+long h3_sandbox_soso_method(
+	struct h3_sandbox const *sandbox,
+	long i);
 
 void h3_sandbox_free(
 	struct h3_sandbox *sandbox);

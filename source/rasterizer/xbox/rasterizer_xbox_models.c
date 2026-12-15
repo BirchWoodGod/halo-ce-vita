@@ -1443,7 +1443,7 @@ void rasterizer_model_draw_environment_shader(
 				486,
 				cc0_error.blue >=0.0f && cc0_error.blue <=1.0f);
 
-			cc0_pixel = real_argb_color_to_pixel32(&cc0);
+			HALO3_HOOK_MODEL_FOG(cc0, cc0_error, cc1) cc0_pixel = real_argb_color_to_pixel32(&cc0);
 			cc0_error_pixel = real_rgb_color_to_pixel32(&cc0_error.rgb);
 			cc1_pixel = real_rgb_color_to_pixel32(&cc1);
 		}
@@ -1487,7 +1487,7 @@ void rasterizer_model_draw_environment_shader(
 				PS_REGISTER_T2 | PS_CHANNEL_ALPHA,
 				0));
 
-		HALO3_HOOK_OBJ8_BEGIN(shader, 1, &local_parameters->lighting, TEST_FLAG(shader_environment->environment.flags, _shader_environment_alpha_tested_bit), FALSE) rasterizer_draw(
+		HALO3_HOOK_OBJ8_BEGIN(shader, 1, &local_parameters->lighting, TEST_FLAG(shader_environment->environment.flags, _shader_environment_alpha_tested_bit), FALSE, TEST_FLAG(shader_environment->environment.flags, _shader_environment_true_atmospheric_fog_bit)) rasterizer_draw(
 			triangle_buffer,
 			dynamic_triangle_buffer_index,
 			0,
@@ -2177,7 +2177,7 @@ void _rasterizer_model_draw(
 						1123,
 						cc0_error.blue >=0.0f && cc0_error.blue <=1.0f);
 
-					cc0_pixel = real_argb_color_to_pixel32(&cc0);
+					HALO3_HOOK_MODEL_FOG(cc0, cc0_error, cc1) cc0_pixel = real_argb_color_to_pixel32(&cc0);
 					cc0_error_pixel = real_rgb_color_to_pixel32(&cc0_error);
 					cc1_pixel = real_rgb_color_to_pixel32(&cc1);
 				}
@@ -2207,7 +2207,7 @@ void _rasterizer_model_draw(
 				ammo_counter_lighting_draw_begin(shader, pixel_shader.rgb_outputs[7]);
 				/* port: an OpenSauce map's normal maps, specular maps and
 				specular lighting for this shader (bgfx) */
-				opensauce_shader_extensions_model_begin(shader); HALO3_HOOK_OBJ8_BEGIN(shader, 0, &local_parameters->lighting, !alpha_blended_decal && !TEST_FLAG(shader_model->model.flags, _shader_model_not_alpha_tested_bit), alpha_blended_decal)
+				opensauce_shader_extensions_model_begin(shader); HALO3_HOOK_OBJ8_COLOURS(local_parameters->animation.colors) HALO3_HOOK_OBJ8_BEGIN(shader, 0, &local_parameters->lighting, !alpha_blended_decal && !TEST_FLAG(shader_model->model.flags, _shader_model_not_alpha_tested_bit), alpha_blended_decal, TEST_FLAG(shader_model->model.flags, _shader_model_true_atmospheric_fog_bit))
 
 				rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
 

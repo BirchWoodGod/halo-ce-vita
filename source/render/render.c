@@ -999,7 +999,7 @@ static void render_window(
 		}
 		if (rasterizer_target == _render_target_primary)
 			modern_lighting_reflections(rasterizer_camera);
-		HALO_PERF_RENDER_PART(_halo_perf_render_transparent);
+		HALO_PERF_RENDER_PART(_halo_perf_render_transparent); HALO3_HOOK_FOLIAGE(rasterizer_target == _render_target_primary);
 		structure_render_transparent_geometry();
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		structure_render_fog();

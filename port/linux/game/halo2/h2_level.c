@@ -341,6 +341,7 @@ struct shader
 	long specular_multipurpose; /* (a model's) its base map's alpha as a multipurpose map's red (the reflection's mask), or NONE */
 	boolean change_colour;      /* (a model's) its multipurpose map's blue and alpha Halo 2's change colour masks */
 	boolean h3_change_colour;   /* (h3pc5: a Halo 3 model's, h3_weapons.c) its multipurpose map's blue the change color's mask */
+	long h3_method_plus_one;    /* (rfix8: a Halo 3 model's, h3_weapons.c) its render method's tag in the level's map + 1; 0 none */
 	/* (schi: a scope's screen, h2w_scope_camera_shader) its bitmap the
 	screen's copy's stand-in (H2_SCOPE_CAMERA_BITMAP), times this one's */
 	boolean scope_camera;

@@ -4937,8 +4937,8 @@ H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float lig
 boolean h3_pv1_enabled(void);
 
 /* a render method's albedo of maps made one map (a blended material - this
-engine's transparent shader takes one): Halo 3's albedo option (spec
-h3/render-textures.md PV-7 for option 9) of the base, detail and second detail at their scales
+engine's transparent shader takes one): Halo 3's albedo option (spec h3/render-textures.md
+RT-3 for 0, PV-7 for option 9; the others INFERRED) of the base, detail and second detail at their scales
 over the base's; NONE when its option is not one of these: 0 default (base
 x detail x 4.59, alpha their product), 1 detail blend (the details blended
 by the base's alpha), 7 two detail and 9 two detail black point (base x
@@ -5026,7 +5026,8 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 /* a main menu lobby character's armour albedo made one map (product option 110): the base
 (times its detail, times the detail multiplier) times the player's primary colour where the
 change colour map's red is set and the secondary where its green is - Halo 3's albedo
-two_change_color (albedo.fx's rule: lerp(1, primary, map.r) x lerp(1, secondary, map.g)).
+two_change_color (rfix9: INFERRED, as h3_obj8.inc's - questions.md Q-R8-1 is open: lerp(1, primary, map.r) x
+lerp(1, secondary, map.g); the earlier citation of a shader source here was removed: not a source this work may use).
 The colours: HALO_H3_PLAYER_COLOR and HALO_H3_PLAYER_COLOR2 (RRGGBB; steel 5E6A73, Halo
 3's default, both - this engine's profile holds no Halo 3 colours: a STAND-IN), times
 HALO_H3_MENU_ARMOR (3: a STAND-IN for the armour's specular and environment light, which this
@@ -7997,6 +7998,137 @@ H3_ALIGN static void vertex_light(float const *vertex_sh, float const *normal, f
 		if (vertex_stats && vertex_stats_count < DOMINANT_STATS_MOST)
 			vertex_stats[vertex_stats_count++] = 0.2126f * light[0] + 0.7152f * light[1] + 0.0722f * light[2];
 	}
+}
+
+/* (rfix9, the rfix7 audit's M1) an instance placed as an object takes one probe (h3_object_light.c lights it as order 2 with
+the dominant light: E(n) = A + B.n + C max(n.d, 0), ravi_light's form). Its vertices each have their own light at their
+own normal (render-lighting.md RL-7: light at the normal x the vertex's visibility - the per-vertex bake holds both). The
+probe is fitted to the pairs (world normal, vertex light) by least squares, per channel, with the dominant direction d
+held at the probe's (refitted until the probe's own d stays): an up face takes the up-facing vertices' light, a hidden
+bottom pulls only the down direction - no median, no size limit. A small pull toward the mean probe keeps directions no
+vertex faces (a flat panel's back) at the mean's. vertex_lights: rgb a vertex, normals: world, unit; probe: 15 floats
+(intensity, then the order-2 terms) in: the mean, out: the fit. FALSE: not fitted (the mean kept) */
+H3_ALIGN static boolean instance_probe_fit(float const *normals, float const *vertex_lights, long count, float probe[15])
+{
+	enum { P = 5 };
+	double const pull = 0.02;
+	float d[3], next[3], fitted[15];
+	int iteration, c, k;
+
+	if (count < 4)
+		return FALSE;
+	memcpy(fitted, probe, sizeof(fitted));
+	for (iteration = 0; iteration < 4; iteration++)
+	{
+		float length;
+
+		/* (the probe's dominant direction: its linear terms' luminance - ravi_light's d) */
+		d[0] = -(fitted[3 + 9] * 0.212656f + fitted[3 + 10] * 0.715158f + fitted[3 + 11] * 0.0721856f);
+		d[1] = -(fitted[3 + 3] * 0.212656f + fitted[3 + 4] * 0.715158f + fitted[3 + 5] * 0.0721856f);
+		d[2] = fitted[3 + 6] * 0.212656f + fitted[3 + 7] * 0.715158f + fitted[3 + 8] * 0.0721856f;
+		length = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+		if (length < 1e-5f)
+			return FALSE;
+		for (k = 0; k < 3; k++)
+			d[k] /= length;
+		if (iteration > 0 && next[0] * d[0] + next[1] * d[1] + next[2] * d[2] > 0.99985f)
+			break;
+		for (k = 0; k < 3; k++)
+			next[k] = d[k];
+		for (c = 0; c < 3; c++)
+		{
+			double m[P][P + 1], prior[P];
+			float intensity = probe[c], l0 = probe[3 + c];
+			float l1[3] = { probe[3 + 9 + c], probe[3 + 3 + c], -probe[3 + 6 + c] };
+			long n;
+			int i, j, r, attempt;
+			double solution[P];
+
+			/* (the mean probe in the fit's terms, at this d: the pull's target) */
+			prior[0] = 0.886227 * (l0 - 0.2820948 * intensity) / 3.1415926535;
+			for (k = 0; k < 3; k++)
+				prior[1 + k] = -1.023328 * (l1[k] + 0.4886025 * d[k] * intensity) / 3.1415926535;
+			prior[4] = 0.281 * intensity;
+			/* (a negative dominant share: fitted again with none - the other terms refitted without it) */
+			for (attempt = 0; attempt < 2; attempt++)
+			{
+			if (attempt == 1)
+				prior[4] = 0.0;
+			memset(m, 0, sizeof(m));
+			for (n = 0; n < count; n++)
+			{
+				float const *nn = normals + 3 * n;
+				double basis[P], cosine = nn[0] * d[0] + nn[1] * d[1] + nn[2] * d[2];
+
+				basis[0] = 1.0;
+				basis[1] = nn[0];
+				basis[2] = nn[1];
+				basis[3] = nn[2];
+				basis[4] = attempt == 0 && cosine > 0.0 ? cosine : 0.0;
+				for (i = 0; i < P; i++)
+				{
+					for (j = 0; j < P; j++)
+						m[i][j] += basis[i] * basis[j];
+					m[i][P] += basis[i] * vertex_lights[3 * n + c];
+				}
+			}
+			for (i = 0; i < P; i++)
+			{
+				m[i][i] += pull * (double)count;
+				m[i][P] += pull * (double)count * prior[i];
+			}
+			/* (Gaussian elimination, partial pivoting) */
+			for (i = 0; i < P; i++)
+			{
+				int best = i;
+				double t;
+
+				for (r = i + 1; r < P; r++)
+					if (fabs(m[r][i]) > fabs(m[best][i]))
+						best = r;
+				if (fabs(m[best][i]) < 1e-12)
+					return FALSE;
+				for (j = 0; j <= P; j++)
+				{
+					t = m[i][j];
+					m[i][j] = m[best][j];
+					m[best][j] = t;
+				}
+				for (r = 0; r < P; r++)
+				{
+					if (r == i)
+						continue;
+					t = m[r][i] / m[i][i];
+					for (j = i; j <= P; j++)
+						m[r][j] -= t * m[i][j];
+				}
+			}
+			for (i = 0; i < P; i++)
+				solution[i] = m[i][P] / m[i][i];
+			if (solution[4] >= 0.0)
+				break;
+			}
+			{
+				double a = solution[0], b[3], dominant = solution[4] > 0.0 ? solution[4] : 0.0;
+
+				for (k = 0; k < 3; k++)
+					b[k] = solution[1 + k];
+				intensity = (float)(dominant / 0.281);
+				fitted[c] = intensity;
+				fitted[3 + c] = (float)(a * 3.1415926535 / 0.886227 + 0.2820948 * intensity);
+				for (k = 0; k < 3; k++)
+					l1[k] = (float)(-b[k] * 3.1415926535 / 1.023328 - 0.4886025 * d[k] * intensity);
+				fitted[3 + 9 + c] = l1[0];
+				fitted[3 + 3 + c] = l1[1];
+				fitted[3 + 6 + c] = -l1[2];
+			}
+		}
+	}
+	for (k = 0; k < 15; k++)
+		if (!(fitted[k] > -1e6f && fitted[k] < 1e6f))
+			return FALSE;
+	memcpy(probe, fitted, sizeof(fitted));
+	return TRUE;
 }
 
 H3_ALIGN static float detail_multiplier_drawn(void);
@@ -13480,6 +13612,8 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 	free(tiled);
 }
 
+/* (rfix9) the object whose model's materials are being asked (prop_shaders_ask; NONE outside it, rfix10) */
+static long h3o8_asking_object = NONE;
 #include "h3_tex4.inc"
 #include "h3_obj8.inc"
 
@@ -17174,12 +17308,17 @@ H3_ALIGN static short prop_character_variant(struct build *build, struct prop co
 	return 0;
 }
 
+/* (rfix9, the owner's "covenant crate textures look off") the object whose model's materials are being asked: its tag, for
+h3_obj8.inc's change colour materials (h3o8_change_read: the object's own change colours where the material names none) */
+
 H3_ALIGN static void prop_shaders_ask(struct build *build, long model)
 {
 	long material_count, k;
 	unsigned long materials;
 	struct h3_cache_tag r;
 
+	/* (the prop made last is the one asking: every caller makes its prop, then asks) */
+	h3o8_asking_object = build->prop_count > 0 ? build->props[build->prop_count - 1].object_tag : NONE;
 	if (h3_cache_tag_get(build->cache, model, &r) &&
 		h3_cache_block(build->cache, r.address + H3_MODE_MATERIALS, 0x24, &material_count, &materials))
 	{
@@ -17196,6 +17335,8 @@ H3_ALIGN static void prop_shaders_ask(struct build *build, long model)
 		}
 		shader_asked_by_prop = FALSE;
 	}
+	/* (rfix10, the rfix9 audit's M1: no later material - the sandbox's, the level's - takes this prop's colours) */
+	h3o8_asking_object = NONE;
 }
 
 /* the scenario's static objects found (scenery at 0xB4, palette 0xC0, 0xB4
@@ -19312,6 +19453,9 @@ theirs, found by a first pass) */
 
 /* ---------- private code: decorators */
 
+/* (h3-foliage1: every set drawn instanced, not baked - h3_foliage_make.inc; HALO_H3_FOLIAGE_ROUND1=0 the below) */
+#include "h3_foliage_make.inc"
+
 /* The structure BSP's decorators (its clusters' decorator groups at 0xE8,
 0x3C each: placement count at 0, set at 2, placement buffer at 3, its first
 placement's byte at 4, position minimum at 8, a placement's step at 0x18; the sets
@@ -19334,15 +19478,41 @@ static struct { char const *name; float share; } const decorator_wanted[] = {
 	{ "vine_small_leaves", 0.10f },
 };
 
+/* (render11, the rfix10 audit's M2) tags_only: the baked sets' shaders and bitmaps made exactly as the baked path makes
+them - the same sets, in the same order, at the same point of the make - and nothing else (no geometry kept, no
+decorator, no grass set): the instanced draw's make calls it too, so a level's tag numbers (shaders, bitmaps, then
+every model and object after them) are the same on a GL 4.5 desktop, a legacy-GL / GL ES / macOS / Vita run and with
+HALO_H3_FRAME=0 - before, the fallback added a shader a set and moved every object's tag number on those machines.
+The shaders made and not drawn cost their bitmaps' memory alone */
+H3_ALIGN static void decorators_find_baked(struct build *build, boolean tags_only);
+
 H3_ALIGN static void decorators_find(struct build *build)
+{
+	if (foliage_draw_wanted(build))
+	{
+		/* (h3-foliage1; rfix10 M2: rfix6's below where it cannot draw; render11: their tags made here too) */
+		if (env_float("HALO_H3_FOLIAGE_SAME_TAGS", 1.0f) != 0.0f)
+			decorators_find_baked(build, TRUE);
+		foliage_find(build);
+		return;
+	}
+	decorators_find_baked(build, FALSE);
+}
+
+H3_ALIGN static void decorators_find_baked(struct build *build, boolean tags_only)
 {
 	struct h3_cache *cache = build->cache;
 	long set_count, i;
 	unsigned long sets;
 	long total = getenv("HALO_H3_DECORATOR_TRIANGLES") ? atol(getenv("HALO_H3_DECORATOR_TRIANGLES")) : 6000;
+	struct decorator_set scratch;
 
-	build->decorators = NULL;
-	build->decorator_count = 0;
+	if (!tags_only)
+	{
+		foliage_forget();   /* (rfix10: no slot of an earlier level's left to draw) */
+		build->decorators = NULL;
+		build->decorator_count = 0;
+	}
 	if (total <= 0 || !h3_cache_block(cache, build->sbsp + H3_SBSP_DECORATOR_SETS, 0x10, &set_count, &sets))
 		return;
 	for (i = 0; i < set_count; i++)
@@ -19384,7 +19554,12 @@ H3_ALIGN static void decorators_find(struct build *build)
 			long texture_tag = h3_cache_reference(cache, t.address + 0x20);
 			long bitmap = texture_tag != NONE ? bitmap_for(build, texture_tag) : NONE;
 
-			if (bitmap != NONE)
+			if (bitmap != NONE && tags_only)
+			{
+				build->bitmaps[bitmap].needs_alpha = TRUE;
+				build->bitmaps[bitmap].sprite = TRUE;
+			}
+			else if (bitmap != NONE)
 			{
 				struct grass_set *grass = &build->grass_sets[build->grass_set_count++];
 
@@ -19402,11 +19577,16 @@ H3_ALIGN static void decorators_find(struct build *build)
 		texture = h3_cache_reference(cache, t.address + 0x20);
 		if (!h3_cache_tag_get(cache, model, &mt) || texture == NONE || build->shader_count >= MAXIMUM_SHADERS)
 			continue;
-		grown = realloc(build->decorators, (build->decorator_count + 1) * sizeof(*grown));
-		if (!grown)
-			continue;
-		build->decorators = grown;
-		d = &build->decorators[build->decorator_count];
+		if (tags_only)
+			d = &scratch;
+		else
+		{
+			grown = realloc(build->decorators, (build->decorator_count + 1) * sizeof(*grown));
+			if (!grown)
+				continue;
+			build->decorators = grown;
+			d = &build->decorators[build->decorator_count];
+		}
 		memset(d, 0, sizeof(*d));
 		d->set_index = i;
 		d->budget = (long)(total * share);
@@ -19478,9 +19658,14 @@ H3_ALIGN static void decorators_find(struct build *build)
 			build->bitmaps[sh->bitmap].needs_alpha = TRUE;
 			d->shader = (short)build->shader_count++;
 		}
+		if (tags_only)
+		{
+			geometry_close(&d->geometry);
+			continue;
+		}
 		build->decorator_count++;
 	}
-	if (!build->decorator_count && !build->grass_set_count)
+	if (tags_only || (!build->decorator_count && !build->grass_set_count))
 		return;
 	/* the placements' buffers */
 	build->decorator_buffers_open = geometry_open(build, &build->decorator_buffers, h3_cache_read32(cache, build->sbsp + H3_SBSP_DECORATOR_RESOURCE),
@@ -21607,6 +21792,7 @@ H3_ALIGN static void decorators_add(struct build *build)
 	float light[3];
 	struct placed_page page;
 
+	if (foliage_draw_wanted(build)) { foliage_collect(build); return; }   /* (h3-foliage1; rfix10 M2) */
 	if (!build->decorator_count || !build->decorator_buffers_open ||
 		!h3_cache_block(cache, build->sbsp + H3_SBSP_CLUSTERS, H3_CLUSTER_SIZE, &cluster_count, &clusters))
 	{
@@ -22532,16 +22718,57 @@ H3_ALIGN static boolean level_gather(struct build *build)
 						for (n = 0; n < s->vertex_count; n++)
 							for (k = 0; k < 15; k++)
 								o[3 + k] += sh[15 * n + k] / (float)s->vertex_count;
+						/* (rfix9, M1: the probe fitted to its vertices' light by least squares - instance_probe_fit - in place of
+						the lit-half mean and the mean's scale below. OFF by default: on the factory (construct, guardian, sierra,
+						storm, 30 views) it scored 0.615 st against the lit-half mean's 0.565 - one probe for a tree's crown and
+						trunk takes the crown's many lit vertices (con-s90 -0.12 -> +0.77, sie-p0-y140 +0.34 -> +0.75).
+						HALO_H3_INSTANCE_FIT=1: on) */
+						if (h3_obj8_on(NULL) && getenv("HALO_H3_INSTANCE_FIT") && atoi(getenv("HALO_H3_INSTANCE_FIT")) == 1 &&
+							s->vertex_count >= 4)
+						{
+							float *normals = malloc((size_t)s->vertex_count * 3 * sizeof(float));
+							float *lights = malloc((size_t)s->vertex_count * 3 * sizeof(float));
+							boolean fitted = FALSE;
+
+							if (normals && lights)
+							{
+								for (n = 0; n < s->vertex_count; n++)
+								{
+									float normal[3], length;
+
+									unpack_vector(s->packed[3 * n], normal);
+									for (k = 0; k < 3; k++)
+										normals[3 * n + k] = normal[0] * instance->matrix[k] + normal[1] * instance->matrix[3 + k] +
+											normal[2] * instance->matrix[6 + k];
+									length = sqrtf(normals[3 * n] * normals[3 * n] + normals[3 * n + 1] * normals[3 * n + 1] +
+										normals[3 * n + 2] * normals[3 * n + 2]);
+									for (k = 0; k < 3; k++)
+										normals[3 * n + k] = length > 1e-6f ? normals[3 * n + k] / length : (k == 2 ? 1.0f : 0.0f);
+									vertex_light(sh + 15 * n, normals + 3 * n, lights + 3 * n);
+								}
+								fitted = instance_probe_fit(normals, lights, s->vertex_count, o + 3);
+								if (fitted && getenv("HALO_H3_INSTANCE_LOG"))
+									platform_log("h3 level: instance %ld (definition %d, an object) probe fitted to its %ld vertices: L0 %.4f %.4f %.4f, dominant %.4f %.4f %.4f",
+										index, (int)definition, s->vertex_count, o[6], o[7], o[8], o[3], o[4], o[5]);
+							}
+							free(normals);
+							free(lights);
+							if (fitted)
+								continue;
+						}
 						/* (rfix7) the mean of its lit half: an instance's per-vertex light includes the faces it hides - a
 						stacked crate's bottom, its back to the wall, the faces against its neighbours, near black - and their
 						mean dragged the one light an object takes down to the shade's (The Storm's cage crates 0.2-0.3 where
 						the faces seen are lit 0.8). The coefficients averaged over the vertices whose own light is at or over
 						the median - the faces that show - and no further scale. A STAND-IN for Halo 3's light a vertex (this
-						engine's model path has one light an object). HALO_H3_INSTANCE_LIT_MEAN=0: the whole mean, as rfix6 */
+						engine's model path has one light an object). HALO_H3_INSTANCE_LIT_MEAN=0: the whole mean, as rfix6.
+						rfix9: a TUNED STAND-IN (the rfix7 audit's M1: its 3 wu limit was set from two views, and it can only raise
+						an object's light) - used now only where the least-squares fit above is off or fails; do not build on it */
 						/* (small props only - a definition of a radius under HALO_H3_INSTANCE_LIT_RADIUS (3 wu): a tree
 						taken by its lit half drew its trunk too bright - Sierra 117's sie-p0-y140 +0.27 -> +0.79 stop) */
 						if (h3_obj8_on("HALO_H3_INSTANCE_LIT_MEAN") && s->vertex_count >= 4 && definition < build->definition_count &&
-							build->definition_radius[definition] * instance->matrix[12] < env_float("HALO_H3_INSTANCE_LIT_RADIUS", 3.0f))
+							build->definition_radius[definition] * (instance->matrix[12] > 0.0f ? instance->matrix[12] : 1.0f) <
+							env_float("HALO_H3_INSTANCE_LIT_RADIUS", 3.0f))
 						{
 							float *lum = malloc((size_t)s->vertex_count * sizeof(float)), *sorted = malloc((size_t)s->vertex_count * sizeof(float));
 
@@ -23177,6 +23404,8 @@ of Halo 3's angles, which instance_angles gives back) */
 		build->keys[best].slot = build->slot_count;
 		build->slot_key[build->slot_count++] = best;
 	}
+	if (foliage_wanted(build))   /* (h3-foliage1, RF-4: no instance left out for want of a slot) */
+		foliage_keys_alias(build);
 	/* the keys a placement of which this engine would not place as scenery
 	or a light fixture (object_types_place_objects: its origin and centre
 	outside the level's leaves - a palm tree's foot in the ground, a brace's
@@ -26973,9 +27202,13 @@ part_things_done:
 		palettes.scenario = ng->multiplayer ? 0 : build->scenario;
 		palettes.in_level = parts_mode ? NULL : level_holds_point;
 		palettes.context = build;
+		/* (h3-fx1: its lights as bright as the frame's light, h3_effects.inc) */
+		h3_sandbox_bake_exposure_set(build->exposure);
 		sandbox = h3_sandbox_gather(maps_directory, name, build->cache, &palettes, kit);
 		if (sandbox)
 			h3_sandbox_pixels_flush(sandbox, sandbox_pixels_put, stream);
+		/* (rfix8, h3_obj8.inc: the sandbox's materials' own records) */
+		h3o8_sandbox_records_make(build, sandbox);
 	}
 	make_times.sandbox = vita_host_time_us() - phase;
 	phase = vita_host_time_us();
@@ -27061,6 +27294,18 @@ part_sandbox_done:
 			part_count, parts.tag_room);
 	}
 	result->tag_count = tag_count;
+	/* (render11, the rfix10 audit's M3) each level object's own change colours by its made definition's tag datum, for
+	h3_obj8.inc's draws (RT-3b per object): a level's make starts the table again, a part's replaces its tag room's */
+	h3o8_props_forget(make_part.active ? parts.tag_base : 0);
+	for (i = 0; i < build->slot_count; i++)
+	{
+		struct object_key const *key = &build->keys[build->slot_key[i]];
+
+		if (key->prop != NONE && key->prop >= 0 && key->prop < build->prop_count)
+			h3o8_props_add(build, tag_id(layout.object_first + i), build->props[key->prop].object_tag);
+	}
+	platform_log("h3 obj8: RT-3b: %ld level objects' own change colours kept (%ld name none: black where a change colour "
+		"material masks them)", h3o8_props.added, h3o8_props.none);
 	if (part_only)
 	{
 		/* (a part's: the level's table - its own entries written after its BSP, below) */
@@ -27471,6 +27716,9 @@ part_sandbox_done:
 			}
 			goto done;
 		}
+		/* (rfix8, h3_obj8.inc: the sandbox's model shaders name their records) */
+		if (sandbox)
+			h3o8_sandbox_mark(&tags, instances, sandbox_first, sandbox);
 		/* the Spartan's Halo 3 graph: the kit's multiplayer cyborg plays it */
 		if (spartan_graph)
 		{

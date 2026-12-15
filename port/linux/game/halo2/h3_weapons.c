@@ -607,6 +607,8 @@ H2_ALIGN static short h3w_shader(struct build *build, struct h3_spartan *sp, sho
 	sh->material.shader_specular_type = (signed char)m->specular_type;
 	sh->material.shader_lightmap_type = -1;
 	sh->material.lightmap_specular_brightness = -1.0f;
+	/* (rfix8: its render method, for the level's record of it - h3_obj8.inc) */
+	sh->h3_method_plus_one = m->render_method != NONE ? m->render_method + 1 : 0;
 	snprintf(sh->path, sizeof(sh->path), "%s", path);
 	return (short)build->shader_count++;
 }
