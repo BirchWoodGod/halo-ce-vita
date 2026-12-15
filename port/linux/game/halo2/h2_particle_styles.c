@@ -306,8 +306,8 @@ particles (blend 0: smoke, dust, steam - the spec's rule), "all" every
 Halo 2 particle, 0 none (build10) */
 unsigned char h2_rules_level(void);
 #include <strings.h>
-/* (audit M5) the size over life with the colour and alpha: HALO_H2_PARTICLE_LIFE_SIZE=1/0 */
-#define H2_PARTICLE_LIFE_SIZE_DEFAULT 1
+/* (audit M5) the size over life: off by default - the spec names tint and alpha; 05a/06a sweeps too thin to judge sizes - HALO_H2_PARTICLE_LIFE_SIZE=1 adds it */
+#define H2_PARTICLE_LIFE_SIZE_DEFAULT 0
 
 int h2_particle_life_style(void const *definition, short blend, float age, float lifespan, float *scale, float *fade, float *argb)
 {

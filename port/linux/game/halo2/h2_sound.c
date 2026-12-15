@@ -2048,8 +2048,16 @@ nearest -; a large number with none */
 static real listeners_distance(real_point3d const *point)
 {
 	real nearest = 1.0e9f;
-	short k;
+	short k, listeners = 0;
+	static short said_listeners = -1;
 
+	for (k = 0; k < MAXIMUM_LOCAL_PLAYERS; k++)
+		listeners += local_player_get_player_index(k) != NONE;
+	if (listeners != said_listeners && object_loops_log())
+	{
+		platform_log("h2 objloop: %d local players' cameras are the listeners", (int)listeners);
+		said_listeners = listeners;
+	}
 	for (k = 0; k < MAXIMUM_LOCAL_PLAYERS; k++)
 	{
 		struct observer_result const *camera;
