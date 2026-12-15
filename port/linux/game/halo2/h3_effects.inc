@@ -1494,6 +1494,18 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 
 /* ---------- private code: lights */
 
+/* (render11) set while h3fx1_held_light asks for a light: a weapon's or projectile's attachment */
+static boolean h3fx1_light_held;
+
+H2_ALIGN static int h3fx1_brightest_setting(void)
+{
+	static int setting = -1;
+
+	if (setting < 0)
+		setting = getenv("HALO_H3_FX1_LIGHT_BRIGHTEST") ? atoi(getenv("HALO_H3_FX1_LIGHT_BRIGHTEST")) : 1;
+	return setting;
+}
+
 /* a Halo 3 light (ligh) made this engine's (h2fx.lights' index), NONE: its
 layout (Assembly's Halo3 ligh.xml) - flags 0, type 4 (0 sphere, 1
 frustum), maximum distance 8, colour (its input and range sids 0x18/0x1C,
@@ -1531,7 +1543,11 @@ H2_ALIGN static short h3fx_light_for(long tag, float event_duration)
 	/* (render11: a colour black at its input's start - the SMG's firing light, black to yellow by its input - its
 	brightest point over the input and range instead: h3-fx1 refused it as no light. INFERRED: which point the game
 	lights it at is not measured; the start is kept wherever it has a colour) */
-	if (color.present && h2fx_function_is_color(&color) && !(rgb[0] > 0.05f || rgb[1] > 0.05f || rgb[2] > 0.05f))
+	/* (render11 audit L1: HALO_H3_FX1_LIGHT_BRIGHTEST 1 (default): a held weapon/projectile light only (the SMG's, scaled by
+	the weapon's illumination); 2: every light (as the round first built it - the wrecks' trans_hull_destroyed and the
+	grav lift's lights, which fade in from black, then on at their brightest for their whole life); 0: none (h3-fx1) */
+	if (color.present && h2fx_function_is_color(&color) && !(rgb[0] > 0.05f || rgb[1] > 0.05f || rgb[2] > 0.05f) &&
+		(h3fx1_brightest_setting() >= 2 || (h3fx1_brightest_setting() == 1 && h3fx1_light_held)))
 	{
 		static float const at[3] = { 0.0f, 0.5f, 1.0f };
 		int a, b, c;
@@ -1587,7 +1603,12 @@ H2_ALIGN static short h3fx_light_for(long tag, float event_duration)
 	/* (h3-fx1: its intensity an HDR value under the frame's exposure, its radius the tag's) */
 	if (h3fx1_on("HALO_H3_FX1_LIGHTS"))
 	{
-		o->hdr = (most > 1.0f ? most : 1.0f) * (h3fx1_bake_exposure > 0.0f ? h3fx1_bake_exposure : 1.0f);
+		/* (render11 audit M1: the hue normalised in every case - a light under intensity 1 kept colour x intensity and
+		lost the exposure: the rifles' muzzle lights 1.41-2.35 x too dim) */
+		if (most < 1.0f)
+			for (i = 0; i < 3; i++)
+				o->color[i] /= most;
+		o->hdr = most * (h3fx1_bake_exposure > 0.0f ? h3fx1_bake_exposure : 1.0f);
 		o->strength = 1.0f;
 	}
 	if (h3fx.debug)
@@ -1934,12 +1955,14 @@ H2_ALIGN static short h3fx1_decal_for(struct build *build, long tag)
 	unsigned long decals;
 	short first, last, made;
 
+	if (tag == NONE)
+		return NONE;
 	for (n = 0; n < build->decal_count; n++)
 	{
 		if (build->decals[n].h2_tag == tag && build->decals[n].effect)
 			return (short)n;
 	}
-	if (tag == NONE || build->decal_count >= 1024 || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'decs' || !t.address ||
+	if (build->decal_count >= 1024 || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'decs' || !t.address ||
 		!h3_cache_block(cache, t.address + 0x14, 0x74, &count, &decals) || count < 1)
 	{
 		return NONE;
@@ -2252,7 +2275,9 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 	h3-fx1) */
 	boolean beam_view = FALSE;
 
-	if (h3fx_knob("HALO_H3_FX_BEAM_VIEW"))
+	/* (render11 audit M2: off by default - this engine already hides a camera-mode-2 part in its owner's first-person view
+	(dont_draw_first_person), and the A/B showed the 3p beam was not the overshoot; HALO_H3_FX_BEAM_VIEW=1: as 04aa0ec0d) */
+	if (getenv("HALO_H3_FX_BEAM_VIEW") && atoi(getenv("HALO_H3_FX_BEAM_VIEW")))
 	{
 		for (k = 0; k < count; k++)
 		{
@@ -2330,7 +2355,7 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 				of the thickness, the rest as tagged. INFERRED - retail's near-eye look of the 1p beam is not measured; EF-1's
 				shot frame warms by +7 red only) */
 				unsigned char part_camera = 0;
-				float near = beam_view && h3_cache_read(cache, q + 0xB, 1, &part_camera) && part_camera == 1 ?
+				float near = h3fx_knob("HALO_H3_FX_BEAM_NEAR_THIN") && h3_cache_read(cache, q + 0xB, 1, &part_camera) && part_camera == 1 ?
 					(getenv("HALO_H3_FX_BEAM_NEAR") ? (float)atof(getenv("HALO_H3_FX_BEAM_NEAR")) : 2.0f) : 0.0f;
 				float near_scale = getenv("HALO_H3_FX_BEAM_NEAR_SCALE") ? (float)atof(getenv("HALO_H3_FX_BEAM_NEAR_SCALE")) : 0.15f;
 				float rest;
@@ -2536,8 +2561,11 @@ H2_ALIGN static short h3fx_contrail_for(struct build *build, long tag)
 NONE */
 H2_ALIGN static short h3fx1_held_light(long tag)
 {
-	short light = h3fx_light_for(tag, 0.0f);
+	short light;
 
+	h3fx1_light_held = TRUE;
+	light = h3fx_light_for(tag, 0.0f);
+	h3fx1_light_held = FALSE;
 	if (light != NONE && h2fx_room((void **)&h2fx.lights, &h2fx.light_capacity, h2fx.light_count, 16, 256, sizeof(*h2fx.lights)))
 	{
 		struct h2fx_light copy = h2fx.lights[light];
@@ -3479,7 +3507,8 @@ H2_ALIGN static void h3fx1_weapon_projectile(struct build *build, long tag, char
 	h3fx1_projectile_lights_wanted = FALSE;
 	/* (the stand-in's light kept only for a glowing bolt with no light of its own - not for the laser's beams, whose
 	stand-in's light is the kit plasma pistol's green) */
-	if (h3fx1_projectile_lights_made > 0 || !h3fx1_projectile_glows || !h3fx1_on("HALO_H3_FX1_PROJECTILE_LIGHTS") ||
+	if (h3fx1_projectile_lights_made > 0 || !h3fx1_projectile_glows || !(getenv("HALO_H3_FX1_GLOW_STANDIN_LIGHT") &&
+		atoi(getenv("HALO_H3_FX1_GLOW_STANDIN_LIGHT"))) || !h3fx1_on("HALO_H3_FX1_PROJECTILE_LIGHTS") ||
 		(getenv("HALO_H3_FX1_STRIP_ALWAYS") && atoi(getenv("HALO_H3_FX1_STRIP_ALWAYS"))))
 		h3fx1_strip(build, name, 'proj', 1);
 	else

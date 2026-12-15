@@ -27208,6 +27208,8 @@ part_sandbox_done:
 		if (key->prop != NONE && key->prop >= 0 && key->prop < build->prop_count)
 			h3o8_props_add(build, tag_id(layout.object_first + i), build->props[key->prop].object_tag);
 	}
+	platform_log("h3 obj8: RT-3b: %ld level objects' own change colours kept (%ld name none: black where a change colour "
+		"material masks them)", h3o8_props.added, h3o8_props.none);
 	if (part_only)
 	{
 		/* (a part's: the level's table - its own entries written after its BSP, below) */
