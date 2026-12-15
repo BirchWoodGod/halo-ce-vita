@@ -113,6 +113,7 @@ HALO_H2_VEHICLE_LOG: each driven vehicle's state every 5 ticks.
 #include "text/text_group.h"
 #include "units/units.h"
 #include "units/vehicle_datum.h"
+#include "models/model_animation_definitions.h"
 #include "h2_vehicle_physics.h"
 #include "h2_collision_damage.h"
 #include "h2_jolt_hull.h"
@@ -214,6 +215,15 @@ struct h2vp_vehicle
 	real_vector3d last_velocity, outside_change, physics_change;
 	unsigned long hull_mask;
 	real last_wheel_speed;
+	/* (vehphys1, h2_vehphys1.inc: each friction point sliding; ticks of an impact's hold) */
+	unsigned long vp1_sliding;
+	unsigned char vp1_impact_ticks;
+	/* (vehphys1, tests: the last update's wheels / pads touching, the hull's touch: h3_gameplay.c's trace line) */
+	unsigned char vp1_contacts;
+	unsigned char vp1_hull;
+	/* (vehphys2: each friction point's spring compression this update, 0 off the ground - the suspension overlays') */
+	float vp1_compression[H2VP_MAXIMUM_POINTS];
+	float vp1_depth;
 };
 
 /* the state the step fills (VPH-1), a tick's */
@@ -240,6 +250,8 @@ static struct
 {
 	long scenario;
 	boolean halo2;
+	/* (vehphys1: a Halo 3 level - its Warthog, Mongoose and Ghost on this force model, h2_vehphys1.inc) */
+	boolean halo3;
 	struct
 	{
 		long definition_index;
@@ -277,6 +289,11 @@ static void h2vp_level(void)
 	h2vp.generation = halo_map_generation;
 	name = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : "";
 	h2vp.halo2 = name && !strncmp(name, "h2\\", 3) && !getenv("HALO_H2_STOCK_VEHICLE_PHYSICS");
+	{
+		boolean halo3_mode_active(void);
+
+		h2vp.halo3 = !h2vp.halo2 && global_scenario_index != NONE && halo3_mode_active() && !getenv("HALO_H2_STOCK_VEHICLE_PHYSICS");
+	}
 	h2vp.definition_count = 0;
 	for (i = 0; i < H2VP_MAXIMUM_VEHICLES; i++)
 		h2vp.vehicles[i].vehicle = NONE;
@@ -284,14 +301,17 @@ static void h2vp_level(void)
 
 /* the force model's values of a vehicle's definition (its string list
 "<definition's name> physics"), NULL if it has none */
-static struct h2vp_definition const *h2vp_definition_of(long definition_index)
+static boolean vp1_wants(long definition_index);
+
+/* (vehphys1: vehphys1 TRUE - also a Halo 3 level's Warthog, Mongoose or Ghost while its handling is this round's) */
+static struct h2vp_definition const *h2vp_definition_find(long definition_index, boolean vehphys1)
 {
 	struct h2vp_definition const *physics = NULL;
 	char name[256];
 	long i, list;
 
 	h2vp_level();
-	if (!h2vp.halo2)
+	if (!h2vp.halo2 && (!vehphys1 || !h2vp.halo3 || !vp1_wants(definition_index)))
 		return NULL;
 	for (i = 0; i < h2vp.definition_count; i++)
 	{
@@ -372,6 +392,75 @@ static struct h2vp_definition const *h2vp_definition_of(long definition_index)
 	return physics;
 }
 
+/* (vehphys1, tests: h3_gameplay.c's "vehload" / "vehlift", h2_spec_probe.c's
+"vreset") a vehicle's force model state forgotten - its engine, gear,
+steering and wheels start again as a vehicle just boarded */
+void h2_vehicle_physics_forget(
+	long vehicle_index)
+{
+	long i;
+	void vehphys1_forget(long vehicle_index);
+
+	for (i = 0; i < H2VP_MAXIMUM_VEHICLES; i++)
+	{
+		if (h2vp.vehicles[i].vehicle == vehicle_index)
+			h2vp.vehicles[i].vehicle = NONE;
+	}
+	vehphys1_forget(vehicle_index);
+}
+
+/* (vehphys2, audit M4) the force model's state goes with the game state: a checkpoint saved keeps a copy of every
+vehicle's slot (steering, sliding wheels, impact hold, the Ghost's ground, the engine), and a load of that checkpoint
+puts it back; any other load (a core load, a saved game from disk, another level's) starts every vehicle afresh as one
+just boarded. While a game's vehphys switch is off (HALO_H2_VEHPHYS1=0 / HALO_H3_VEHPHYS1=0) as B.2: nothing */
+static struct
+{
+	boolean valid;
+	long tick;
+	long scenario;
+	unsigned long generation;
+	struct h2vp_vehicle vehicles[H2VP_MAXIMUM_VEHICLES];
+} h2vp_saved;
+
+static int vp1_switch(boolean halo3);
+
+void h2_vehicle_physics_game_state_saved(
+	void)
+{
+	h2vp_saved.valid = FALSE;
+	if (h2vp.scenario == NONE || h2vp.scenario != global_scenario_index || (!h2vp.halo2 && !h2vp.halo3) || !vp1_switch(h2vp.halo3))
+		return;
+	h2vp_saved.valid = TRUE;
+	h2vp_saved.tick = (long)game_time_get();
+	h2vp_saved.scenario = h2vp.scenario;
+	h2vp_saved.generation = h2vp.generation;
+	memcpy(h2vp_saved.vehicles, h2vp.vehicles, sizeof(h2vp_saved.vehicles));
+}
+
+void h2_vehicle_physics_game_state_loaded(
+	void)
+{
+	long i;
+
+	if (h2vp.scenario == NONE || (!h2vp.halo2 && !h2vp.halo3) || !vp1_switch(h2vp.halo3))
+		return;
+	if (h2vp_saved.valid && h2vp_saved.scenario == h2vp.scenario && h2vp_saved.generation == h2vp.generation &&
+		h2vp_saved.tick == (long)game_time_get())
+	{
+		memcpy(h2vp.vehicles, h2vp_saved.vehicles, sizeof(h2vp.vehicles));
+		platform_log("vehphys2: force model state put back with the checkpoint of tick %ld", h2vp_saved.tick);
+		return;
+	}
+	for (i = 0; i < H2VP_MAXIMUM_VEHICLES; i++)
+		h2vp.vehicles[i].vehicle = NONE;
+	platform_log("vehphys2: a game state load at tick %ld: the force model's vehicles start afresh", (long)game_time_get());
+}
+
+static struct h2vp_definition const *h2vp_definition_of(long definition_index)
+{
+	return h2vp_definition_find(definition_index, FALSE);
+}
+
 /* (h2_vehicle_boost.c) a vehicle definition's force model values, NULL if
 it has none */
 struct h2vp_definition const *h2_vehicle_physics_definition(long definition_index)
@@ -399,7 +488,18 @@ static struct h2vp_vehicle *h2vp_vehicle_get(long vehicle_index, struct h2vp_def
 			free_slot = i;
 	}
 	if (!create || free_slot == NONE)
+	{
+		/* (vehphys2, audit L6: said once) */
+		static boolean said;
+
+		if (create && !said)
+		{
+			said = TRUE;
+			platform_log("h2 vehicle physics: more than %d force model vehicles - vehicle %lx on the engine's own", H2VP_MAXIMUM_VEHICLES,
+				(unsigned long)vehicle_index);
+		}
 		return NULL;
+	}
 	if (HALO_PTICK_GUARDED(_ptick_abort_other, "h2 vehicle physics"))
 		return NULL;
 	csmemset(&h2vp.vehicles[free_slot], 0, sizeof(h2vp.vehicles[free_slot]));
@@ -1518,7 +1618,22 @@ static void h2vp_point_impulse(long vehicle_index, real_point3d const *at, real_
 	add_vectors3d(&vehicle->object.angular_velocity, &turn, &vehicle->object.angular_velocity);
 }
 
+/* (vehphys1: this round's handling of the Warthog, Mongoose and Ghost, from the specs) */
+#include "h2_vehphys1.inc"
+
 /* ---------- public code */
+
+/* (vehphys1, tests: h3_gameplay.c's vehicle trace) the last update's wheels or pads touching the ground and whether
+its hull touched (hull x 100 + points); -1 not a force model vehicle */
+long h2_vehicle_physics_contacts(
+	long vehicle_index)
+{
+	struct h2vp_vehicle *s;
+
+	if (!(h2vp.halo2 || h2vp.halo3) || h2vp.scenario != global_scenario_index || (s = h2vp_vehicle_get(vehicle_index, NULL, FALSE)) == NULL)
+		return -1;
+	return (long)s->vp1_hull * 100 + s->vp1_contacts;
+}
 
 /* (vehicles.c) whether the vehicle moves by Halo 2's force model (and has,
 this tick): its update in place of its vehicle type's */
@@ -1528,7 +1643,7 @@ boolean h2_vehicle_physics_update(
 	struct mass_point_datum *mass_points)
 {
 	struct vehicle_datum *vehicle = vehicle_datum_get(vehicle_index);
-	struct h2vp_definition const *d = h2vp_definition_of(vehicle->definition_index);
+	struct h2vp_definition const *d = h2vp_definition_find(vehicle->definition_index, TRUE);
 	struct object_definition *object_definition;
 	struct physics_definition *physics;
 	struct h2vp_vehicle *s;
@@ -1538,8 +1653,16 @@ boolean h2_vehicle_physics_update(
 	unsigned long passive = 0, touching_mask = 0;
 	long driver = vehicle->unit.driver_object_index, i;
 	real_vector3d force, torque, last_angular_velocity;
+	/* (vehphys1: this round's kind, its velocities before the physics' step) */
+	int vp1 = VP1_NONE;
+	real_vector3d vp1_before_velocity, vp1_before_angular;
 
 	if (!d)
+		return FALSE;
+	vp1 = vp1_ai_driven(vehicle_index) ? VP1_NONE : vp1_kind(vehicle->definition_index, d);
+	/* (vehphys2, audit L2: on a Halo 3 level only this round's vehicles are the force model's - a name that matched with
+	the wrong type stays on the engine's jeep, not Halo 2's model) */
+	if (h2vp.halo3 && vp1 == VP1_NONE)
 		return FALSE;
 	object_definition = object_definition_get(vehicle->definition_index);
 	if (object_definition->object.physics.index == NONE)
@@ -1694,9 +1817,27 @@ boolean h2_vehicle_physics_update(
 	/* (a fighter brakes but while it does a trick or boosts, VPH-1) */
 	if (d->type == H2VP_VEHICLE_TYPE_FIGHTER && (h2vp_trick_fraction(s) > 0.0f || h2_vehicle_boost_scale(vehicle_index) > 1.0f))
 		braking = FALSE;
-	step.steering = h2vp_controls_update(s, vehicle, steering_angle, braking);
+	if (vp1 == VP1_NONE)
+		step.steering = h2vp_controls_update(s, vehicle, steering_angle, braking);
 
-	if (d->type == H2VP_VEHICLE_TYPE_JEEP)
+	if (vp1 != VP1_NONE && d->type == H2VP_VEHICLE_TYPE_JEEP)
+	{
+		/* (vehphys1: steering, tyres, springs and drive from the specs; no parking brake of the force model's) */
+		h2vp_wheel_log = FALSE;
+		grips = vp1_jeep(s, vehicle, &step, vehicle_index, vp1, brake_control, &wheel_speed);
+		s->e_brake = FALSE;
+		brake = 0.0f;
+		s->last_wheel_speed = wheel_speed;
+	}
+	else if (vp1 != VP1_NONE)
+	{
+		/* (vehphys1: the Ghost's controller from the specs, its lift the anti-gravity points') */
+		h2vp_wheel_log = FALSE;
+		step.steering = vp1_camera_angle(vehicle, &step);
+		vp1_ghost(s, vehicle, &step, vehicle_index, braking);
+		h2vp_antigrav(s, vehicle, &step, vehicle_index, power);
+	}
+	else if (d->type == H2VP_VEHICLE_TYPE_JEEP)
 	{
 		/* (VPH-1: the engine, the wheels' speed, the steering) */
 		boolean locked = h2vp_braking(s, brake_control);
@@ -1865,17 +2006,28 @@ boolean h2_vehicle_physics_update(
 	{
 		real_vector3d before = vehicle->object.translational_velocity;
 
-		h2_collision_damage_hull(vehicle_index, passive);
+		vp1_before_velocity = vehicle->object.translational_velocity;
+		vp1_before_angular = vehicle->object.angular_velocity;
+		if (h2vp.halo2)
+			h2_collision_damage_hull(vehicle_index, passive);
 		physics_update_with_forces(vehicle_index, mass_points, passive, touching_mask, H2VP_HULL_FRICTION, &force, &torque);
 		vector_from_points3d((real_point3d *)&before, (real_point3d *)&vehicle->object.translational_velocity, &s->physics_change);
 		/* (Halo 2's collision damage over this tick's contacts, its speed
 		the one before its physics: h2_collision_damage.c) */
-		h2_collision_damage_tick(vehicle_index, d->has_collision ? d->collision : NULL, magnitude3d(&before) * (real)TICKS_PER_SECOND);
+		if (h2vp.halo2)
+			h2_collision_damage_tick(vehicle_index, d->has_collision ? d->collision : NULL, magnitude3d(&before) * (real)TICKS_PER_SECOND);
 	}
 
 	/* (the body's damping, its heaviest rigid body's: a second's fraction
 	off its velocities; a rigid hull's is its solver's) */
-	if (!rigid_hull)
+	if (!rigid_hull && vp1 != VP1_NONE)
+	{
+		/* (vehphys1, VP-8: no linear damping - the speed is kept in the air, the ground's losses are the tyres'; the
+		body's angular damping only while it touches: in the air the spin is kept) */
+		if (step.touching_friction || step.touching_antigrav)
+			h2vp_scale(&vehicle->object.angular_velocity, (real)exp(-vp1_angular_damping(d) * H2VP_DT));
+	}
+	else if (!rigid_hull)
 	{
 		real linear = (real)exp(-d->linear_damping * H2VP_DT), angular = (real)exp(-d->angular_damping * H2VP_DT);
 
@@ -1960,7 +2112,7 @@ boolean h2_vehicle_physics_update(
 		else
 			s->ground = grounded;
 		vehicle->vehicle.hover = s->ground;
-		vehicle->vehicle.speed = s->speed / TICKS_PER_SECOND;
+		vehicle->vehicle.speed = vp1 != VP1_NONE ? h2vp_dot(&vehicle->object.translational_velocity, &vehicle->object.forward) : s->speed / TICKS_PER_SECOND;
 	}
 
 	/* (VPH-1: ticks off the ground, touching anything - the model's points
@@ -2003,6 +2155,11 @@ boolean h2_vehicle_physics_update(
 			s->upside_down_ticks = 0;
 		}
 		s->touching = s->touching || hull;
+		s->vp1_contacts = (unsigned char)MIN(step.touching_friction + step.touching_antigrav, 0xFF);
+		s->vp1_hull = hull ? 1 : 0;
+		/* (vehphys1, VP-12a: an impact keeps no rebound, gains no tumbling spin) */
+		if (vp1 != VP1_NONE && !rigid_hull)
+			vp1_impact(s, vehicle, &vp1_before_velocity, &vp1_before_angular, hull);
 	}
 	s->gripping = step.gripping;
 	s->sliding = step.sliding;
@@ -2029,6 +2186,17 @@ boolean h2_vehicle_physics_update(
 		(void)u;
 	}
 
+	if (vp1 != VP1_NONE && vp1_log_level() && (game_time_get() % 5) == 0 && (driver != NONE || h2vp_length(&step.velocity) > 0.05f))
+	{
+		real_vector3d const *v = &vehicle->object.translational_velocity;
+
+		platform_log("vehphys1 %lx %s t%ld speed %.2f fwd %.2f side %.2f yawrate %.1f up %.3f thr %.2f %.2f steer %.1f cam %.1f grip %ld slide %ld touch %ld ag %ld hull %ld g %.2f",
+			(unsigned long)vehicle_index, tag_get_name(vehicle->definition_index), (long)game_time_get(), h2vp_length(v) * TICKS_PER_SECOND,
+			h2vp_dot(v, &vehicle->object.forward) * TICKS_PER_SECOND, h2vp_dot(v, &step.left) * TICKS_PER_SECOND,
+			RADIANS_TO_DEGREES(vehicle->object.angular_velocity.k * TICKS_PER_SECOND), vehicle->object.up.k, throttle, vehicle->unit.throttle.j,
+			RADIANS_TO_DEGREES(s->steering_angle), RADIANS_TO_DEGREES(vp1_camera_angle(vehicle, &step)), step.gripping, step.sliding,
+			step.touching_friction, step.touching_antigrav, s->hull_points, s->ground);
+	}
 	if (getenv("HALO_H2_VEHICLE_LOG") && (game_time_get() % 5) == 0 && (driver != NONE || h2vp_length(&step.velocity) > 0.05f))
 	{
 		real_vector3d const *v = &vehicle->object.translational_velocity;
@@ -2054,8 +2222,9 @@ void h2_vehicle_physics_ground_ticks(
 	struct vehicle_datum *vehicle = vehicle_datum_get(vehicle_index);
 	struct h2vp_vehicle *s;
 
-	if (!h2vp.halo2 || h2vp.scenario != global_scenario_index || (s = h2vp_vehicle_get(vehicle_index, NULL, FALSE)) == NULL)
+	if (!(h2vp.halo2 || h2vp.halo3) || h2vp.scenario != global_scenario_index || (s = h2vp_vehicle_get(vehicle_index, NULL, FALSE)) == NULL)
 		return;
+	vp1_suspension_write(vehicle, s);
 	if (s->touching)
 	{
 		vehicle->vehicle.airborne_ticks = 0;

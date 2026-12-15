@@ -896,6 +896,12 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 	real forward, limit, reverse, rate, yaw_limit, boost, before, off = 0.0f;
 	int k;
 
+	boolean vehphys1_handles(long vehicle_index);
+	/* (vehphys1: the Warthog and the Ghost handle by h2_vehphys1.inc's tyres and controller - no caps here;
+	HALO_H2_VEHPHYS1=0 as before. vehphys2, audit M1: but the Warthog's reverse rules below - WARTHOG_CONTACT,
+	WARTHOG_SLOPE and the measured reverse curve - still act, as they did on B.2) */
+	boolean handled = vehphys1_handles(vehicle_index);
+
 	if (!spec_level() || !sw.caps || !(vehicle = unit_try_and_get(vehicle_index)) || vehicle->object.type != _object_type_vehicle ||
 		vehicle->unit.driver_object_index == NONE || !(driver = unit_try_and_get(vehicle->unit.driver_object_index)) ||
 		driver->unit.player_index == NONE || TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit))
@@ -912,7 +918,7 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 	}
 	if (!cap && sw.gears && (!strcmp(name, "warthog") || !strncmp(name, "warthog_", 8)) && grounded)
 		spec_warthog_reverse(vehicle_index, vehicle);
-	if (!cap)
+	if (!cap || handled)
 		return;
 	if ((!cap->flies && !grounded) || vehicle->object.up.k <= 0.0f)
 		return;
