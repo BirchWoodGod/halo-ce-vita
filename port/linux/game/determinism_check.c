@@ -400,6 +400,11 @@ void determinism_check_tick_end(
 	long object_count = 0;
 	long tick;
 
+#ifdef HALO_ARK
+	/* (Project Ark's builds: the per-tick state trace, HALO_STATE_TRACE, with
+	or without the check - port/linux/game/ark/ark_state_trace.c) */
+	{ void ark_state_trace_tick(void); ark_state_trace_tick(); }
+#endif
 	if (!determinism_active() || !determinism_globals.started || main_menu_is_active())
 		return;
 	/* (the tick just run: game_time_get has moved past it) */

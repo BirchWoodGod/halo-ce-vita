@@ -75,6 +75,7 @@ port/linux/game/ambient_emitter_lighting.c                          render      
 port/linux/game/ammo_counter_falloff.c                              render            port-game
 port/linux/game/ammo_counter_lighting.c                             render            port-game
 port/linux/game/ark/ark_left_out.c                                  modes/ark         ark
+port/linux/game/ark/ark_state_trace.c                               modes/ark         ark
 port/linux/game/ark/fsb5.c                                          modes/ark         ark
 port/linux/game/ark/h2_ai.c                                         modes/ark         ark
 port/linux/game/ark/h2_ai_budget.c                                  modes/ark         ark
