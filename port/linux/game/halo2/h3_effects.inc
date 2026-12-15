@@ -433,7 +433,11 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 			fabsf(k->palette_v - palette_v) < 0.01f && fabsf(k->strip - strip) < 0.001f)
 			return (short)i;
 	}
-	if (!h2fx_room((void **)&h2fx.sheets, &h2fx.sheet_capacity, h2fx.sheet_count, 8, H2FX_MAXIMUM_SHEETS, sizeof(*h2fx.sheets)))
+	/* (h3-fx1: h3fx.keys holds H2FX_MAXIMUM_SHEETS - h2fx_room grows the sheets in steps of 8 past it, 224, and the
+	221st sheet's key was written past the array, over the counters after it: Snowbound's crash once the decals'
+	sheets came) */
+	if (h2fx.sheet_count >= H2FX_MAXIMUM_SHEETS ||
+		!h2fx_room((void **)&h2fx.sheets, &h2fx.sheet_capacity, h2fx.sheet_count, 8, H2FX_MAXIMUM_SHEETS, sizeof(*h2fx.sheets)))
 		return NONE;
 	tags[0] = base, tags[1] = palette, tags[2] = alpha;
 	h3_bitmaps_two_channel = albedo == H3FX_ALBEDO_DISTORTION;
@@ -846,7 +850,11 @@ H2_ALIGN static short h3fx_model_sheet_for(struct build *build, long pmdf, long 
 		if (h3fx.keys[i].albedo == -1 && h3fx.keys[i].base == pmdf)
 			return (short)i;
 	}
-	if (!h2fx_room((void **)&h2fx.sheets, &h2fx.sheet_capacity, h2fx.sheet_count, 8, H2FX_MAXIMUM_SHEETS, sizeof(*h2fx.sheets)))
+	/* (h3-fx1: h3fx.keys holds H2FX_MAXIMUM_SHEETS - h2fx_room grows the sheets in steps of 8 past it, 224, and the
+	221st sheet's key was written past the array, over the counters after it: Snowbound's crash once the decals'
+	sheets came) */
+	if (h2fx.sheet_count >= H2FX_MAXIMUM_SHEETS ||
+		!h2fx_room((void **)&h2fx.sheets, &h2fx.sheet_capacity, h2fx.sheet_count, 8, H2FX_MAXIMUM_SHEETS, sizeof(*h2fx.sheets)))
 		return NONE;
 	/* (its colour: the base map's opaque texels' mean) */
 	if (base_map != NONE)
@@ -1769,7 +1777,8 @@ H2_ALIGN static short h3fx1_decal_for(struct build *build, long tag)
 	h3fx_rm_option(rm, "albedo", &albedo_name);
 	if (alpha != NONE && strstr(albedo_name, "alpha"))
 		albedo = H3FX_ALBEDO_DIFFUSE_SPRITE_ALPHA;
-	sheet = base != NONE ? h3fx_sheet_for(build, base, NONE, alpha, albedo, H3FX_BLEND_ALPHA_BLEND, 0.0f, 0.0f) : NONE;
+	/* (the last 20 sheets kept for particles: a level of many weapons - Snowbound - ran out of them) */
+	sheet = base != NONE && h2fx.sheet_count < H2FX_MAXIMUM_SHEETS - 20 ? h3fx_sheet_for(build, base, NONE, alpha, albedo, H3FX_BLEND_ALPHA_BLEND, 0.0f, 0.0f) : NONE;
 	if (h3fx.debug || getenv("HALO_H3_FX1_LOG"))
 		platform_log("h3 fx1: decal system %s: %ld decals; the first's albedo '%s' blend '%s', base %s alpha %s: sheet %d",
 			h3_cache_tag_name(cache, tag), count, albedo_name, blend_name, base != NONE ? h3_cache_tag_name(cache, base) : "none",
