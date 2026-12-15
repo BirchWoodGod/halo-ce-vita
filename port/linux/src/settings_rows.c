@@ -1940,7 +1940,6 @@ static const struct
 	  "1024|2048|4096|8192|16384|32768", NULL, " MB" },
 	{ "game.workshop_file_limit_mb", "WORKSHOP FILE LIMIT", "The largest file in a Workshop item.",
 	  "1024|2048|4096|8192|16384", NULL, " MB" },
-	{ "game.mcc_collections", "MCC COLLECTIONS", "Group MCC packages into Workshop collections.", NULL, NULL, NULL },
 
 	/* ---- mpbots */
 	{ "mpbots.count", "BOTS", "Bots in split screen and system link games you host.", "0:15:1", "0=NONE", NULL },
@@ -2067,11 +2066,6 @@ static const struct
 	{ "display.metal_asked", "the game's own record" },
 	{ "game.defaults_answered", "the game's own record" },
 	{ "delta.hint_shown", "the game's own record" },
-	/* (set where they're used) */
-	{ "display.map_show_new_game", "the map list's SHOW sets it" },
-	{ "display.map_sort_new_game", "the map list's SORT sets it" },
-	{ "display.map_show_create_game", "the map list's SHOW sets it" },
-	{ "display.map_sort_create_game", "the map list's SORT sets it" },
 	{ "display.duct_tape_logo", "a main menu secret" },
 	/* (the Steam Link's performance mode: PRESET's) */
 	{ "display.performance_mode", "PRESET sets it" },
