@@ -50,6 +50,7 @@ void platform_show_message(char const *title, char const *text);
 	"Pick another mode in the setup screen to play online."
 
 int ark_files_halo3_folder(char *path, unsigned long size);
+void h3_cache_check_folder(char const *host_folder, char const *maps_directory);
 
 int ark_mode_game(
 	void)
@@ -85,6 +86,9 @@ int ark_mode_game(
 				game = _ark_game_halo3;
 				platform_log("ark: " ARK_HALO3_DISPLAY_NAME " is on (an early look: offline and split screen), "
 					"its maps in %s", folder);
+				/* (HALO_ARK_H3_CHECK=1: each of its maps read once, a line on
+				what was read - h3_cache_check.c) */
+				h3_cache_check_folder(folder, ARK_MODE_HALO3_MAPS_PATH);
 			}
 			else
 				platform_log("ark: " ARK_HALO3_DISPLAY_NAME " is picked, but its maps are not here (a "
@@ -177,7 +181,10 @@ static char const *ark_mode_file_name(
 static boolean ark_mode_halo3_format(
 	char const *source)
 {
-	return map_format_of_file(source) == _map_format_halo3_mcc;
+	short format = map_format_of_file(source);
+
+	/* (MCC's, or the Xbox 360 disc's: read as MCC's, h3_x360.h) */
+	return format == _map_format_halo3_mcc || format == _map_format_halo3_xbox360;
 }
 
 /* a cache header's name (0x20, 32 bytes) the map's as the game names it:
