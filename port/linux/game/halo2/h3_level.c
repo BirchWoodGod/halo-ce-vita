@@ -16035,7 +16035,8 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 					float black = c[3], alpha = d[3] * d2[3], middle = (black + 1.0f) / 2.0f, t;
 
 					/* (PV-7: a base alpha of 1 leaves nothing - the division by middle - black yields 0, the layer fully
-					clear for every detail alpha; before 1. HALO_H3_PV1=0: as before) */
+					clear for every detail alpha; before 1. Measured on Halo 3; ODST's maps take it too, INFERRED there.
+					Baked when the level is made: a change of HALO_H3_PV1 needs a level reload. HALO_H3_PV1=0: as before) */
 					t = middle - black > 1e-4f ? (alpha - black) / (middle - black) : h3_pv1_enabled() ? 0.0f : 1.0f;
 					t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
 					o[3] = middle * t + (alpha - middle > 0.0f ? (alpha - middle < 1.0f ? alpha - middle : 1.0f) : 0.0f);
