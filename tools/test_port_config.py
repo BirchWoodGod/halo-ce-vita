@@ -80,8 +80,7 @@ DEFAULTS = {
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
 		"display.menus_engine": "overlay",
-		# (no game.forge: built here on the Mac with __APPLE__ taken away,
-		# this build has no HALO_MCC, which Forge's settings are under)
+		# (game.forge: added below where this build has it)
 		"audio.voice_chat": "push_to_talk",
 		"display.anisotropic_filtering": "0",
 		"display.full_model_detail": "false",
@@ -129,6 +128,11 @@ DEFAULTS = {
 	},
 }
 
+# (desktop32 built on the Mac, __APPLE__ taken away and no __linux__, has no
+# HALO_MCC, which Forge's settings are under; on Linux it has them)
+if sys.platform.startswith("linux"):
+	DEFAULTS["desktop32"]["game.forge"] = "true"
+
 # the settings an existing file would see change, for each kind of build, with
 # the value the previous release had (the dedicated server is not asked: its
 # defaults are its own)
@@ -161,6 +165,8 @@ CHANGED = {
 	"console": ["display.menus", "display.shadow_resolution", "game.start_with_one_player", "display.follow_camera", "network.team_change",
 		"audio.resampling", "audio.loudness"],
 }
+if sys.platform.startswith("linux"):
+	CHANGED["desktop32"].append("game.forge")
 # the changes of the second question (game.defaults_answered = 2), the
 # third (3), the fourth (4), the fifth (5) and the latest
 # (CONFIG_DEFAULTS_GENERATION): a file answered for an earlier one is asked
@@ -1703,7 +1709,8 @@ def test_tuning(program, directory, defaults, kind):
 	check(knobs["preset"] == ("performance", "") and knobs["particles"] == ("512", "(hand)"), f"tuning/potato: {knobs}")
 	check(knobs["shadows"] == ("128", "(preset)"), f"tuning/potato: {knobs}")
 	check(lines[1].startswith("tuning: differs from the defaults: preset=performance ") and "particles=512(hand)" in lines[1]
-		and "aniso=" not in lines[1], f"tuning/potato: {lines[1]!r}")
+		and ("aniso=" in lines[1]) == (DEFAULTS[kind].get("display.anisotropic_filtering", "0") != "0"),
+		f"tuning/potato: {lines[1]!r}")
 	# (potato sets knobs here: nothing to own up to)
 	check(not any("changes nothing" in line for line in lines), f"tuning/potato: {lines}")
 	# (each potato knob this build has is at the preset's value but the one set by hand)
