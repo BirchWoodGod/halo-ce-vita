@@ -212,7 +212,10 @@ enum h2fx_target_kind
 	_h2fx_target_biped_region,          /* a biped's collision model's region (marker: its name) destroyed effect */
 	_h2fx_target_object_stage,          /* a level object's damage stage's looping effect (material: the stage) */
 	_h2fx_target_object_destroyed,      /* a level object's collision model's body destroyed effect (an explosive's) */
-	_h2fx_target_object_shield          /* a level object's collision model's shield damaged (material 0), depleted (1), recharging (2) effect */
+	_h2fx_target_object_shield,         /* a level object's collision model's shield damaged (material 0), depleted (1), recharging (2) effect */
+	/* (h3-fx1, Halo 3's weapons alone - h3_effects.inc) */
+	_h2fx_target_weapon_firing,         /* a weapon's trigger's (material: its index) firing effects */
+	_h2fx_target_weapon_charging        /* a weapon's trigger's (material: its index) charging effect */
 };
 
 /* this engine's material types and Halo 2's material names that stand for
@@ -288,6 +291,10 @@ struct h2fx_target
 	char marker[32];            /* (an attachment) its marker */
 	char scale[32];             /* (an attachment) Halo 2's scale function's name, "" none */
 	char markers[256];          /* (a level object's attachment) its model's markers, ";name;name;" (h2_level.c writes them) */
+	/* (h3-fx1, an attachment target of no effect, contrail, light or volume: none of its own written - it
+	stands for "the stand-in's lights, lens flares and light volumes dropped" on that object, h3_effects.inc's
+	Halo 3 weapons and their projectiles) */
+	boolean strip;
 };
 
 /* a Halo 2 contrail (cont) made this engine's: its bitmap a sheet */
@@ -334,6 +341,9 @@ struct h2fx_light
 	float animation_range[2], animation_data[8];
 	long animation_count;
 	float brightness;           /* (the brightness the colour was made at) */
+	/* (h3-fx1, a Halo 3 light - h3_effects.inc, HALO_H3_FX1_LIGHTS -: > 0 its colour times this (white at most) - its
+	intensity times the level's bake exposure, the light as the frame is drawn - at its own radius, never wider) */
+	float hdr;
 };
 
 /* a Halo 2 lens flare (lens) made this engine's (0xF0): its bitmap a sheet,
@@ -3004,6 +3014,7 @@ H2_ALIGN static void h2fx_target_add(short kind, short material, char const *nam
 	t->contrail = NONE;
 	t->light = t->volume = NONE;
 	t->marker[0] = 0;
+	t->strip = FALSE;
 }
 
 /* a material effects (foot) tag's effect of an event for a material name:
@@ -4885,6 +4896,8 @@ event by event at their locations, Halo 2's particles; its root */
 /* (h2fx_effect_write: the effect looped from its first event whatever
 Halo 2's loop - an object's attachment) */
 static boolean h2fx_loop_all;
+/* (h3-fx1) the attachment being written is a Halo 3 weapon's (its looped systems' counts as alive at once) */
+static boolean h2fx_steady;
 /* (set while a level object's attachment is written: its locations at the
 object's origin - h2_level.c writes the level objects' models without
 Halo 2's markers, so a location named for one (the fires' "marker") found
@@ -5151,6 +5164,20 @@ H2_ALIGN static unsigned long h2fx_effect_write(struct region *r, short index, u
 				write16(o + 0x6E, 1);
 				writef(o + 0x7C, m->chance);
 			}
+			/* (h3-fx1: a Halo 3 weapon's attachment's looped systems - its charge's glow -: as many alive at once as
+			its count, not that many made again each tick it loops - a tick's chance of one, its life's share) */
+			if (h2fx_steady && (h2fx_loop_all || e->loop_start != NONE) && m->count[1] > 0)
+			{
+				float ticks = 15.0f * (m->life[0] + m->life[1]), alive = 0.5f * (float)(m->count[0] + m->count[1]) * (float)m->repeat;
+				float chance = ticks > 1.0f ? alive / ticks : alive;
+
+				if (chance < 1.0f)
+				{
+					write16(o + 0x6C, 1);
+					write16(o + 0x6E, 1);
+					writef(o + 0x7C, chance > 0.01f ? chance : 0.01f);
+				}
+			}
 			if (h2fx_scale_counts)
 				write32(o + 0xE0, 1UL << 5);   /* (count scaled by A: the attachment's scale) */
 			writef(o + 0x70, m->emission_radius[0]);
@@ -5232,6 +5259,201 @@ H2_ALIGN static void h2fx_contrail_write(struct region *r, unsigned long root, s
 /* a projectile's attachments made again: its lights, sounds and light
 volumes kept, Halo 2's effects and contrails (the targets so named, from
 first) instead of the rest */
+/* (h3-fx1) what of a weapon's object functions and exports is in use while its attachments are rewritten: the
+functions the attachments kept refer to (their scales, change colour), the functions those refer to, the exports
+(function_modes' inputs) those are scaled by, and what this rewrite has taken */
+struct h2fx_weapon_functions
+{
+	boolean function_used[4], input_used[4];
+};
+
+H2_ALIGN static void h2fx_weapon_functions_begin(struct region *r, unsigned long root, unsigned char (*kept)[72], long kept_count,
+	struct h2fx_weapon_functions *u)
+{
+	unsigned long field = root + offsetof(struct weapon_definition, object.functions);
+	long count = (long)read32(region_at(r, field)), k, n;
+	unsigned long block = read32(region_at(r, field + 4));
+	boolean grew = TRUE;
+
+	memset(u, 0, sizeof(*u));
+	for (k = 0; k < kept_count; k++)
+	{
+		for (n = 0; n < 3; n++)
+		{
+			short f = (short)read16(kept[k] + 0x30 + 2 * n);
+
+			if (f >= 1 && f <= 4)
+				u->function_used[f - 1] = TRUE;
+		}
+	}
+	/* (and what a used function refers to, until nothing more is) */
+	while (grew)
+	{
+		grew = FALSE;
+		for (k = 0; k < count && k < 4 && block; k++)
+		{
+			struct object_function_definition *f = (struct object_function_definition *)region_at(r, block - r->link +
+				sizeof(struct object_function_definition) * (unsigned long)k);
+			short refs[3];
+
+			if (!u->function_used[k])
+				continue;
+			refs[0] = (short)read16(&f->add_function_index);
+			refs[1] = (short)read16(&f->scale_result_by_function_index);
+			refs[2] = (short)read16(&f->turn_off_with_function_index);
+			for (n = 0; n < 3; n++)
+			{
+				if (refs[n] >= 1 && refs[n] <= 4 && !u->function_used[refs[n] - 1])
+					u->function_used[refs[n] - 1] = grew = TRUE;
+			}
+		}
+	}
+	for (k = 0; k < count && k < 4 && block; k++)
+	{
+		struct object_function_definition *f = (struct object_function_definition *)region_at(r, block - r->link +
+			sizeof(struct object_function_definition) * (unsigned long)k);
+		short by = (short)read16(&f->scale_function_by_function_index), period = (short)read16(&f->scale_period_by_function_index);
+
+		if (!u->function_used[k])
+			continue;
+		if (by >= 1 && by <= 4)
+			u->input_used[by - 1] = TRUE;
+		if (period >= 1 && period <= 4)
+			u->input_used[period - 1] = TRUE;
+	}
+}
+
+/* (h3-fx1) a weapon's (its weap root) object function on one of its exports (function_modes: an A..D in that is
+that export, else one free - none, or no used function's -, taken for it): a plain one of the stand-in's on it, else
+made at the end of its functions (an object's four at most), else in place of one nothing kept uses (the stand-in's
+dropped lights'); its number (1..4: an attachment's scale), 0 none can be */
+H2_ALIGN static short h2fx_weapon_export_function(struct region *r, unsigned long root, short mode, char const *usage,
+	struct h2fx_weapon_functions *u)
+{
+	unsigned long modes = root + offsetof(struct weapon_definition, weapon.function_modes);
+	unsigned long field = root + offsetof(struct weapon_definition, object.functions), old, block;
+	long count = (long)read32(region_at(r, field)), k, slot = NONE;
+	short input = NONE;
+
+	for (k = 0; k < 4 && input == NONE; k++)
+	{
+		if ((short)read16(region_at(r, modes + 2 * k)) == mode)
+			input = (short)k;
+	}
+	for (k = 0; k < 4 && input == NONE; k++)
+	{
+		if ((short)read16(region_at(r, modes + 2 * k)) == _weapon_function_none || !u->input_used[k])
+		{
+			write16(region_at(r, modes + 2 * k), mode);
+			input = (short)k;
+		}
+	}
+	if (input == NONE || count < 0)
+		return 0;
+	u->input_used[input] = TRUE;
+	old = read32(region_at(r, field + 4));
+	for (k = 0; k < count && k < 4 && old; k++)
+	{
+		struct object_function_definition *f = (struct object_function_definition *)region_at(r, old - r->link +
+			sizeof(struct object_function_definition) * (unsigned long)k);
+
+		if ((short)read16(&f->scale_function_by_function_index) == input + 1 && (short)read16(&f->function_type) == 0 &&
+			(short)read16(&f->add_function_index) == 0 && (short)read16(&f->scale_result_by_function_index) == 0 &&
+			(short)read16(&f->scale_period_by_function_index) == 0 && readf(&f->wobble_magnitude) == 0.0f &&
+			readf(&f->lower_bound) == 0.0f && readf(&f->upper_bound) == 1.0f &&
+			(short)read16(&f->map_result_to_transition_function) == 0)
+		{
+			u->function_used[k] = TRUE;
+			return (short)(k + 1);
+		}
+	}
+	if (count < 4)
+	{
+		block = region_block(r, field, count + 1, sizeof(struct object_function_definition));
+		if (r->b.failed)
+			return 0;
+		if (count && old)
+			memcpy(region_at(r, block), region_at(r, old - r->link), sizeof(struct object_function_definition) * (unsigned long)count);
+		slot = count;
+	}
+	else
+	{
+		for (k = 0; k < 4 && slot == NONE; k++)
+		{
+			if (!u->function_used[k])
+				slot = k;
+		}
+		if (slot == NONE)
+		{
+			if (getenv("HALO_H3_FX1_LOG"))
+			{
+				for (k = 0; k < count && old; k++)
+				{
+					struct object_function_definition *f = (struct object_function_definition *)region_at(r, old - r->link +
+						sizeof(struct object_function_definition) * (unsigned long)k);
+					short by = (short)read16(&f->scale_function_by_function_index);
+
+					platform_log("h3 fx1: function %ld: type %d by %d (mode %d) add %d result %d wobble %.2f bounds %.2f..%.2f usage '%.31s'", k,
+						(short)read16(&f->function_type), by, by >= 1 && by <= 4 ? (short)read16(region_at(r, modes + 2 * (by - 1))) : -1,
+						(short)read16(&f->add_function_index), (short)read16(&f->scale_result_by_function_index), readf(&f->wobble_magnitude),
+						readf(&f->lower_bound), readf(&f->upper_bound), f->usage);
+				}
+			}
+			return 0;
+		}
+		block = old;
+	}
+	{
+		struct object_function_definition *f = (struct object_function_definition *)region_at(r, block - (slot < count ? r->link : 0) +
+			sizeof(struct object_function_definition) * (unsigned long)slot);
+
+		memset(f, 0, sizeof(*f));
+		write16(&f->function_type, 0);                       /* (one) */
+		write16(&f->scale_function_by_function_index, (short)(input + 1));
+		write16(&f->map_result_to_transition_function, 0);   /* (linear) */
+		writef(&f->lower_bound, 0.0f);
+		writef(&f->upper_bound, 1.0f);
+		writef(&f->runtime_reciprocal_bounds_range, 1.0f);
+		write16(&f->turn_off_with_function_index, NONE);
+		snprintf(f->usage, sizeof(f->usage), "%s", usage);
+	}
+	u->function_used[slot] = TRUE;
+	return (short)(slot + 1);
+}
+
+/* (h3-fx1) a Halo 3 weapon's attachment's scale ("h3w:charged", "h3w:illumination", "h3w:on") made this
+weapon's object function: its charge the trigger that charges (primary or secondary charged), its illumination;
+0 always on, -1 none can be (the attachment left out) */
+H2_ALIGN static short h2fx_weapon_scale(struct region *r, unsigned long root, char const *scale, struct h2fx_weapon_functions *u)
+{
+	if (!strcmp(scale, "h3w:illumination"))
+	{
+		short made = h2fx_weapon_export_function(r, root, _weapon_function_illumination, "h3 illumination", u);
+
+		return made ? made : -1;
+	}
+	if (!strcmp(scale, "h3w:charged"))
+	{
+		long count = (long)read32(region_at(r, root + offsetof(struct weapon_definition, weapon.triggers)));
+		unsigned long triggers = read32(region_at(r, root + offsetof(struct weapon_definition, weapon.triggers) + 4));
+		long k;
+
+		for (k = 0; k < count && k < 2 && triggers; k++)
+		{
+			if (readf(region_at(r, triggers - r->link + sizeof(struct weapon_trigger_definition) * (unsigned long)k +
+				offsetof(struct weapon_trigger_definition, charging_time))) > 0.0f)
+			{
+				short made = h2fx_weapon_export_function(r, root, (short)(k ? _weapon_function_secondary_charged :
+					_weapon_function_primary_charged), "h3 charged", u);
+
+				return made ? made : -1;
+			}
+		}
+		return -1;
+	}
+	return 0;
+}
+
 H2_ALIGN static void h2fx_attachments_write(struct region *r, unsigned long root, long first, long target_first, long contrail_first,
 	char const *name)
 {
@@ -5245,7 +5467,11 @@ H2_ALIGN static void h2fx_attachments_write(struct region *r, unsigned long root
 	memset(light_scales, 0, sizeof(light_scales));
 	memset(contrail_scales, 0, sizeof(contrail_scales));
 	memset(effect_scales, 0, sizeof(effect_scales));
-	boolean own_lights = FALSE, own_volumes = FALSE, lights_off = FALSE;
+	boolean own_lights = FALSE, own_volumes = FALSE, lights_off = FALSE, own_lenses = FALSE;
+	short weapon_scales[64];
+	long weapon_scale_count = 0;
+	struct h2fx_weapon_functions weapon_functions;
+	boolean weapon_functions_known = FALSE;
 
 	for (i = first; i < h2fx.target_count; i++)
 	{
@@ -5254,6 +5480,9 @@ H2_ALIGN static void h2fx_attachments_write(struct region *r, unsigned long root
 			own_lights |= h2fx.targets[i].light != NONE;
 			own_volumes |= h2fx.targets[i].volume != NONE;
 			lights_off |= h2fx.targets[i].off;
+			/* (h3-fx1: the stand-in's lights, light volumes and lens flares dropped) */
+			if (h2fx.targets[i].strip)
+				own_lights = own_volumes = own_lenses = TRUE;
 		}
 	}
 	old = read32(region_at(r, field + 4));
@@ -5262,7 +5491,7 @@ H2_ALIGN static void h2fx_attachments_write(struct region *r, unsigned long root
 		unsigned char *e = region_at(r, old - r->link + 72 * (unsigned long)i);
 		unsigned long group = read32(e);
 
-		if (getenv("HALO_H2_DEBUG"))
+		if (getenv("HALO_H2_DEBUG") || getenv("HALO_H3_FX1_LOG"))
 			fprintf(stderr, "h2 effects: %s stand-in attachment %c%c%c%c at '%.31s' scales %d %d color %d\n", name, (int)(group >> 24) & 0xFF,
 				(int)(group >> 16) & 0xFF, (int)(group >> 8) & 0xFF, (int)group & 0xFF, (char const *)e + 0x10, read16(e + 0x30), read16(e + 0x32),
 				read16(e + 0x34));
@@ -5270,8 +5499,13 @@ H2_ALIGN static void h2fx_attachments_write(struct region *r, unsigned long root
 			memcpy(light_scales, e + 0x30, 8);
 		/* (the stand-in's lights and light volumes: not where Halo 2's
 		object has its own) */
-		if ((group == 'ligh' && own_lights) || (group == 'mgs2' && own_volumes))
+		if ((group == 'ligh' && own_lights) || (group == 'mgs2' && own_volumes) || (group == 'lens' && own_lenses))
+		{
+			if (own_lenses)
+				platform_log("h3 fx1: %s: the stand-in's %c%c%c%c attachment at '%.31s' dropped", name, (int)(group >> 24) & 0xFF,
+					(int)(group >> 16) & 0xFF, (int)(group >> 8) & 0xFF, (int)group & 0xFF, (char const *)e + 0x10);
 			continue;
+		}
 		/* (the stand-in's headlights, off with Halo 2's) */
 		if (group == 'ligh' && lights_off && strstr((char const *)e + 0x10, "headlight"))
 			continue;
@@ -5285,9 +5519,33 @@ H2_ALIGN static void h2fx_attachments_write(struct region *r, unsigned long root
 	for (i = first; i < h2fx.target_count; i++)
 	{
 		if (h2fx.targets[i].kind == _h2fx_target_projectile_attachments && !strcmp(h2fx.targets[i].name, name) &&
-			h2fx.targets[i].volume == NONE && !h2fx.targets[i].off)
+			h2fx.targets[i].volume == NONE && !h2fx.targets[i].off && !h2fx.targets[i].strip)
+		{
+			/* (h3-fx1: a Halo 3 weapon's attachment on its weapon's export - made now, before its block: one
+			that none can be made for is left out) */
+			if (h2fx.targets[i].group == 'weap' && !strncmp(h2fx.targets[i].scale, "h3w:", 4) && weapon_scale_count < 64)
+			{
+				short scale;
+
+				if (!weapon_functions_known)
+				{
+					h2fx_weapon_functions_begin(r, root, kept_entries, kept, &weapon_functions);
+					weapon_functions_known = TRUE;
+				}
+				scale = h2fx_weapon_scale(r, root, h2fx.targets[i].scale, &weapon_functions);
+
+				weapon_scales[weapon_scale_count++] = scale;
+				if (scale < 0)
+				{
+					platform_log("h3 fx1: %s: an attachment at '%s' by '%s' left out (no object function free)", name, h2fx.targets[i].marker,
+						h2fx.targets[i].scale);
+					continue;
+				}
+			}
 			added++;
+		}
 	}
+	weapon_scale_count = 0;
 	/* (no more than an object holds - 8: the tag check cut the rest
 	anyway, the last ones; Delta Towers' gondola has 9 - the stand-in's
 	lights and sounds first, then Halo 2's in their order) */
@@ -5307,8 +5565,16 @@ H2_ALIGN static void h2fx_attachments_write(struct region *r, unsigned long root
 		struct h2fx_target const *t = &h2fx.targets[i];
 		unsigned long o;
 
-		if (t->kind != _h2fx_target_projectile_attachments || strcmp(t->name, name) || t->volume != NONE || t->off)
+		short weapon_scale = 0;
+
+		if (t->kind != _h2fx_target_projectile_attachments || strcmp(t->name, name) || t->volume != NONE || t->off || t->strip)
 			continue;
+		if (t->group == 'weap' && !strncmp(t->scale, "h3w:", 4) && weapon_scale_count < 64)
+		{
+			weapon_scale = weapon_scales[weapon_scale_count++];
+			if (weapon_scale < 0)
+				continue;
+		}
 		o = block + 72 * (unsigned long)n++;
 		if (getenv("HALO_H2_DEBUG"))
 			fprintf(stderr, "h2 effects: %s attachment at '%s' by '%s': effect %d contrail %d light %d\n", name, t->marker, t->scale, t->effect,
@@ -5334,6 +5600,13 @@ H2_ALIGN static void h2fx_attachments_write(struct region *r, unsigned long root
 		on here, the stand-in's light's function is its firing) */
 		if (t->group == 'weap')
 			memset(region_at(r, o + 0x30), 0, 6);
+		/* (h3-fx1: a Halo 3 weapon's, on its export - its charge, its illumination) */
+		if (t->group == 'weap' && weapon_scale > 0)
+			write16(region_at(r, o + 0x30), weapon_scale);
+		if (t->group == 'weap' && !strncmp(t->scale, "h3w:", 4))
+			platform_log("h3 fx1: %s: attachment %ld %s at '%s' by '%s' (object function %d)", name, n - 1,
+				t->contrail != NONE ? "contrail" : t->light != NONE ? (h2fx.lights[t->light].lens_only ? "lens flare" : "light") : "effect",
+				t->marker, t->scale, (int)weapon_scale);
 		/* (a boost's - the Ghost's plasma vent flash and contrail -: by the
 		vehicle's C out, its boost power: h2_vehicles.c, vehicles.c's mode
 		13; none while it does not boost) */
@@ -5432,11 +5705,21 @@ H2_ALIGN static void h2fx_target_write(struct region *r, unsigned long instances
 			/* (a vehicle's: looping while it exists - Halo 2 starts an
 			attachment's effect again as it ends) */
 			h2fx_loop_all = t->group == 'vehi' || t->group == 'weap' || t->group == 'scen' || t->group == 'mach';
+			/* (h3-fx1, HALO_H3_FX1_ATTACH_LOOP=1: a Halo 3 weapon's attachment loops from its loop start alone - a test:
+			retail's first-person charge glow lasts the charge, so its events all loop, as before) */
+			if (t->group == 'weap' && !strncmp(t->scale, "h3w:", 4) && h2fx.effects[t->effect].loop_start != NONE &&
+				getenv("HALO_H3_FX1_ATTACH_LOOP"))
+				h2fx_loop_all = FALSE;
+			h2fx_steady = t->group == 'weap' && !strncmp(t->scale, "h3w:", 4) && !getenv("HALO_H3_FX1_ATTACH_BURST");
 			h2fx_origin_locations = (t->group == 'scen' || t->group == 'mach') && !getenv("HALO_H2_OBJECT_MARKERS_OLD");
 			h2fx_origin_markers = getenv("HALO_H2_NO_OBJECT_MARKERS") ? NULL : t->markers;
 			h2fx_scale_counts = t->group == 'vehi' && t->scale[0];
+			/* (and its counts by its scale - the charge: the glow grows with it, EF-6) */
+			if (h2fx_steady && strcmp(t->scale, "h3w:on"))
+				h2fx_scale_counts = TRUE;
 			effect_root = h2fx_effect_write(r, t->effect, 0, particle_first, FALSE);
 			h2fx_loop_all = FALSE;
+			h2fx_steady = FALSE;
 			h2fx_origin_locations = FALSE;
 			h2fx_origin_markers = NULL;
 			h2fx_scale_counts = FALSE;
@@ -5517,6 +5800,49 @@ H2_ALIGN static void h2fx_target_write(struct region *r, unsigned long instances
 						fields[field_count++] = response + offsetof(struct projectile_material_response_definition, detonation_effect);
 					}
 				}
+			}
+			break;
+		case _h2fx_target_weapon_firing:
+		case _h2fx_target_weapon_charging:
+			/* (h3-fx1) a Halo 3 weapon's trigger's firing effects (their effect, each element's at 0x24) or its
+			charging effect */
+			if (root)
+			{
+				long count = (long)read32(region_at(r, root + offsetof(struct weapon_definition, weapon.triggers)));
+				unsigned long triggers = read32(region_at(r, root + offsetof(struct weapon_definition, weapon.triggers) + 4));
+
+				if (t->material >= 0 && t->material < count && triggers)
+				{
+					unsigned long trigger = triggers - r->link + sizeof(struct weapon_trigger_definition) * (unsigned long)t->material;
+
+					/* (a charging effect where the stand-in has one alone) */
+					if (t->kind == _h2fx_target_weapon_charging)
+					{
+						if (h2fx_referenced(r, trigger + offsetof(struct weapon_trigger_definition, charging_effect)) != NONE)
+							fields[field_count++] = trigger + offsetof(struct weapon_trigger_definition, charging_effect);
+					}
+					else
+					{
+						unsigned long field = trigger + offsetof(struct weapon_trigger_definition, firing_effects);
+						long effect_count = (long)read32(region_at(r, field));
+						unsigned long effects = read32(region_at(r, field + 4));
+
+						for (i = 0; i < effect_count && effects && field_count < 64; i++)
+						{
+							fields[field_count++] = effects - r->link + 0x84 * (unsigned long)i + 0x24;
+							/* (and its firing damage none: the stand-in's - the kit plasma pistol's overcharge's - flashed
+							the screen green; Halo 3's shot's screen effect is the effect's own) */
+							if (h2fx_referenced(r, effects - r->link + 0x84 * (unsigned long)i + 0x54) != NONE)
+							{
+								platform_log("h3 fx1: %s: trigger %d's firing damage (the stand-in's) taken away", t->name, (int)t->material);
+								region_reference(r, effects - r->link + 0x84 * (unsigned long)i + 0x54, 'jpt!', 0xFFFFFFFFUL);
+							}
+						}
+					}
+				}
+				platform_log("h3 fx1: %s: trigger %d's %s: %ld fields, the stand-in's %ld", t->name, (int)t->material,
+					t->kind == _h2fx_target_weapon_charging ? "charging effect" : "firing effects", field_count,
+					field_count ? h2fx_referenced(r, fields[0]) : (long)NONE);
 			}
 			break;
 		case _h2fx_target_biped_shield:
@@ -5676,8 +6002,8 @@ H2_ALIGN static void h2fx_light_write(struct region *r, unsigned long root, stru
 	/* (dynamic: it lights the world and objects; a lens flare's alone
 	not) */
 	write32(o + 0x00, l->lens_only || l->radius <= 0.0f ? 0 : 1);
-	/* (Halo 2's brighter than white: a wider light, at most twice) */
-	writef(o + 0x04, l->radius * (l->strength > 1.0f ? (l->strength > 4.0f ? 2.0f : sqrtf(l->strength)) : 1.0f));
+	/* (Halo 2's brighter than white: a wider light, at most twice; h3-fx1's Halo 3 light its own radius) */
+	writef(o + 0x04, l->hdr > 0.0f ? l->radius : l->radius * (l->strength > 1.0f ? (l->strength > 4.0f ? 2.0f : sqrtf(l->strength)) : 1.0f));
 	writef(o + 0x08, 1.0f);
 	writef(o + 0x0C, 1.0f);
 	/* (a sphere: every way) */
@@ -5698,7 +6024,9 @@ H2_ALIGN static void h2fx_light_write(struct region *r, unsigned long root, stru
 	for (k = 0; k < 3; k++)
 	{
 		writef(o + 0x3C + 4 * k, 0.0f);
-		writef(o + 0x4C + 4 * k, h2fx_clamp01(l->color[k]));
+		/* (h3-fx1: a Halo 3 light's colour as bright as its intensity at the frame's exposure - at most white: this
+		engine's light colours are 0..1, bitmap_utilities.c's check - its radius never wider for it) */
+		writef(o + 0x4C + 4 * k, h2fx_clamp01(l->hdr > 0.0f ? l->color[k] * l->hdr : l->color[k]));
 	}
 	/* (the gel's animation periods: none, but never 0 - the rasterizer's
 	check) */
