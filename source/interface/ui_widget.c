@@ -4721,6 +4721,56 @@ boolean ui_widget_online_games_create_game(
 	return ui_widget_online_games_create_game_at(ONLINE_GAMES_POSITION);
 }
 
+#ifdef HALO_GAME_BROWSER
+/* the game list's CREATE GAME (browser_screen.c's Y): B back out of the host
+flow (Select Map, GAME SETUP) to the Multiplayer menu opens the game list
+again, where CREATE GAME was pressed; the lobby opened (the game made), it
+doesn't */
+static enum
+{
+	_create_back_none,
+	/* (Select Map asked for, still to open over the Multiplayer menu) */
+	_create_back_opening,
+	_create_back_in_flow,
+} online_games_create_back;
+
+long ui_widget_port_active_screen_tag(void);
+
+boolean ui_widget_online_games_create_game_from_list(
+	void)
+{
+	boolean created = ui_widget_online_games_create_game();
+
+	online_games_create_back = created ? _create_back_opening : _create_back_none;
+	return created;
+}
+
+/* each frame, before the game list's own */
+static void online_games_create_back_update(
+	void)
+{
+	long up;
+
+	if (online_games_create_back == _create_back_none || browser_screen_active())
+		return;
+	up = ui_widget_port_active_screen_tag();
+	if (up == NONE)
+		return;
+	if (up == tag_loaded(UI_WIDGET_DEFINITION_TAG,
+		"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"))
+	{
+		online_games_create_back = _create_back_none;
+	}
+	else if (up != tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_SCREEN))
+		online_games_create_back = _create_back_in_flow;
+	else if (online_games_create_back == _create_back_in_flow)
+	{
+		online_games_create_back = _create_back_none;
+		browser_screen_open();
+	}
+}
+#endif
+
 #ifdef UI_WIDGET_COOP_ITEM
 /* ONLINE CO-OP's: the same, with the Multiplayer menu under it on ONLINE
 CO-OP, which Select Map's B goes back to */
@@ -11903,6 +11953,9 @@ void process_ui_widgets(
 
 		return;
 	}
+#endif
+#ifdef HALO_GAME_BROWSER
+	online_games_create_back_update();
 #endif
 	if (browser_screen_active())
 	{

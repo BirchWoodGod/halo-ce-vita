@@ -2765,14 +2765,44 @@ boolean pc_menus_chupathingy(
 
 /* ---------- the Chupathingy menus' GAME SETUP
 
-The host's gametype, chosen on the Xbox's Select Gametype for a new game
-(System Link's and Online Games'), goes on to GAME SETUP
-(chupathingy/host_setup.xml, menu_functions.c) rather than straight to the
-lobby, which its START GAME opens. */
+The host's map, chosen on the Xbox's Select Map for a new game (System
+Link's and Online Games'), goes on to GAME SETUP (chupathingy/host_setup.xml,
+menu_functions.c), whose GAME TYPE row chooses the gametype, rather than to
+the Xbox's Select Gametype; and a gametype chosen there (where anything else
+opens it) goes on to GAME SETUP too, rather than straight to the lobby,
+which GAME SETUP's START GAME opens. */
 
+#define HOST_MAP_SELECT "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper"
 #define HOST_GAMETYPE_SELECT "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\gametype_select_screen_wrapper"
 #define HOST_LOBBY "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"
 #define HOST_SETUP PC_MENU_TAG_PREFIX "chupathingy\\host\\setup_screen"
+
+/* each handler of the widget and its children (so far down) that opens
+from opens to instead: how many */
+static long handlers_reopen(long widget_tag, long from, long to, short depth)
+{
+	struct ui_widget_definition *definition;
+	struct ui_widget_event_handler_reference *handlers;
+	struct ui_widget_child_reference const *children;
+	long index, count = 0;
+
+	if (widget_tag == NONE || depth < 0)
+		return 0;
+	definition = tag_get(UI_WIDGET_DEFINITION_TAG, widget_tag);
+	handlers = xbox_pointer(definition->event_handlers.address);
+	for (index = 0; index < definition->event_handlers.count; index++)
+	{
+		if (handlers[index].widget_tag.index == from)
+		{
+			reference_set(&handlers[index].widget_tag, UI_WIDGET_DEFINITION_TAG, to);
+			count++;
+		}
+	}
+	children = xbox_pointer(definition->child_widgets.address);
+	for (index = 0; index < definition->child_widgets.count; index++)
+		count += handlers_reopen(children[index].widget_tag.index, from, to, (short)(depth - 1));
+	return count;
+}
 
 static void host_setup_patch(void)
 {
@@ -2786,6 +2816,9 @@ static void host_setup_patch(void)
 
 	if (select == NONE || lobby == NONE || setup == NONE || function == NONE)
 		return;
+	/* (Select Map's choice: GAME SETUP, with no Select Gametype between) */
+	if (!handlers_reopen(tag_loaded(UI_WIDGET_DEFINITION_TAG, HOST_MAP_SELECT), select, setup, 3))
+		platform_log("menus: Select Map does not open Select Gametype; GAME SETUP follows it as it is");
 	definition = tag_get(UI_WIDGET_DEFINITION_TAG, select);
 	handlers = xbox_pointer(definition->event_handlers.address);
 	for (index = 0; index < definition->event_handlers.count; index++)
