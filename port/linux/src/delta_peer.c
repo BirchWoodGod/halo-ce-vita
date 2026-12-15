@@ -513,17 +513,27 @@ static void relay_table(struct delta_peer *peer, struct delta_peer_relay *relay,
 		in->from = from;
 		in->serial = piece.serial;
 		in->total = piece.total;
-		in->pieces = 0;
+		memset(in->pieces, 0, sizeof(in->pieces));
 	}
 	in->time = now;
-	bit = (delta_u32)1 << (piece.offset / DELTA_WIRE_TABLE_CHUNK);
-	if (!(in->pieces & bit))
 	{
-		memcpy(in->data + piece.offset, piece.data, (size_t)piece.length);
-		in->pieces |= bit;
+		int chunk = (int)(piece.offset / DELTA_WIRE_TABLE_CHUNK);
+		int chunks = (int)((in->total + DELTA_WIRE_TABLE_CHUNK - 1) / DELTA_WIRE_TABLE_CHUNK);
+		int index;
+
+		bit = (delta_u32)1 << (chunk % 32);
+		if (!(in->pieces[chunk / 32] & bit))
+		{
+			memcpy(in->data + piece.offset, piece.data, (size_t)piece.length);
+			in->pieces[chunk / 32] |= bit;
+		}
+		/* (every piece in: the whole table) */
+		for (index = 0; index < chunks; index++)
+		{
+			if (!(in->pieces[index / 32] & ((delta_u32)1 << (index % 32))))
+				return;
+		}
 	}
-	if (in->pieces != ((delta_u32)1 << ((in->total + DELTA_WIRE_TABLE_CHUNK - 1) / DELTA_WIRE_TABLE_CHUNK)) - 1)
-		return;
 	in->active = 0;
 	relay_name(from, name, (int)sizeof(name));
 	/* (a signature check a minute a machine: a later pass brings it again;
