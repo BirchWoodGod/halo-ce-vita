@@ -165,6 +165,20 @@ static boolean unit_is_passenger(
 
 /* ---------- public code */
 
+/* a restored unit can die again with the same index and a later time */
+void coop_spectate_reset(
+	void)
+{
+	short index;
+
+	for (index = 0; index < MAXIMUM_LOCAL_PLAYERS; index++)
+	{
+		coop_spectate_watched[index] = NONE;
+		coop_spectate_deaths[index].dead_unit_index = NONE;
+		coop_spectate_deaths[index].dead_since = NONE;
+	}
+}
+
 boolean coop_spectating(
 	void)
 {

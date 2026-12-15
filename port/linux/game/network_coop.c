@@ -2239,6 +2239,7 @@ void network_coop_new_game(
 	skip_vote.cooldown_until = 0;
 	skip_vote.skip_save_written = FALSE;
 	coop_enemies_new_game();
+	coop_spectate_reset();
 }
 
 /* (a client of a layout with a checkpoint epoch: network_distributed.c) the
@@ -2252,6 +2253,7 @@ void network_coop_checkpoint_reset(
 		return;
 	client_stop_script_sounds();
 	client_cinematic_end();
+	coop_spectate_reset();
 	csmemset(&coop_presentation, 0, sizeof(coop_presentation));
 	csmemset(&coop_events, 0, sizeof(coop_events));
 	csmemset(&client_devices, 0, sizeof(client_devices));
@@ -2916,6 +2918,9 @@ void network_coop_reverted(
 
 	if (!coop_host())
 		return;
+	/* (the host keeps its clock moving forward: a restored unit can die
+	again with the same index and a later time) */
+	coop_spectate_reset();
 	/* (a game whose layout has a checkpoint epoch: the next, said to every
 	loaded client before anything of the reverted game) */
 	network_distributed_checkpoint_boundary();
