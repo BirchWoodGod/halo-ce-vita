@@ -3486,7 +3486,8 @@ static struct
 	short cooperative_maximum_players_index;
 	boolean cooperative_maximum_players_set;
 	/* GAME SETUP's LISTING: PRIVATE (each new game starts with
-	network.host_public's choice: PUBLIC unless set otherwise) */
+	host_starts_private's choice: a multiplayer game PUBLIC and a co-op game
+	PRIVATE, unless set otherwise) */
 	boolean game_private;
 	/* GAME SETUP's PASSWORD (a public internet game's; empty: none), kept
 	while the game runs, never written down */
@@ -3654,6 +3655,28 @@ static boolean hosting_cooperative(void)
 
 /* the most players a co-op game hosted starts with (maximum_players') */
 #define COOPERATIVE_DEFAULT_PLAYERS 16
+
+/* whether a new game this machine hosts starts PRIVATE (only players with
+its invite join): a co-op game unless network.coop_public is on, a
+multiplayer game only with network.host_public off */
+static boolean host_starts_private(boolean cooperative)
+{
+	return !config_boolean(cooperative ? "network.coop_public" : "network.host_public");
+}
+
+/* GAME SETUP's PUBLIC changed: the game's listing at once, and co-op's
+choice kept for the next co-op game (network.coop_public); a multiplayer
+game's is this game's only */
+static void host_private_set(boolean private_game)
+{
+	multiplayer.game_private = private_game;
+	p2p_set_hosting_public(!private_game);
+	if (hosting_cooperative() && host_starts_private(TRUE) != private_game &&
+		!config_write("network.coop_public", private_game ? "false" : "true"))
+	{
+		platform_log("menus: could not write network.coop_public to config.toml");
+	}
+}
 
 /* co-op's FRIENDLY FIRE's choices (network.coop_friendly_fire's values, in
 this order) */
@@ -4648,6 +4671,7 @@ boolean pc_menus_host_cooperative_choose(struct widget_instance *widget, char co
 	boolean *widget_deleted)
 {
 	short difficulty = (short)PIN(main_get_difficulty(), 0, NUMBER_OF_GAME_DIFFICULTY_LEVELS - 1);
+	boolean was_cooperative = hosting_cooperative();
 
 	/* (no co-op while a machine that does not play it, the original Xbox,
 	is in the game: Delta's platform policy) */
@@ -4658,6 +4682,14 @@ boolean pc_menus_host_cooperative_choose(struct widget_instance *widget, char co
 	}
 	if (!ui_widget_port_cooperative_level_choose(map_name, difficulty))
 		return campaign_fail();
+	/* (a game becoming co-op: private from now, unless network.coop_public
+	is on; Create Game made it public as a multiplayer game. Another level
+	keeps what GAME SETUP chose) */
+	if (!was_cooperative)
+	{
+		multiplayer.game_private = host_starts_private(TRUE);
+		p2p_set_hosting_public(!multiplayer.game_private);
+	}
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 	return ui_widget_port_open(widget, HOST_SETUP_SCREEN, widget_deleted);
 }
@@ -5026,8 +5058,7 @@ static boolean host_setup_change(short row, short direction)
 		return TRUE;
 	}
 	case _host_row_public:
-		multiplayer.game_private = !multiplayer.game_private;
-		p2p_set_hosting_public(!multiplayer.game_private);
+		host_private_set(!multiplayer.game_private);
 		return TRUE;
 	case _host_row_port:
 		for (index = 0; index < NUMBEROF(host_ports) - 1 && host_ports[index] < host_setup.port; index++)
@@ -5228,7 +5259,7 @@ static void host_setup_defaults(void)
 	host_setup.port = config_default("network.tunnel_port", text, sizeof(text)) ? atol(text) : 0;
 	host_bots_read(TRUE);
 	multiplayer.maximum_players_index = HOST_DEFAULT_MAXIMUM_PLAYERS_INDEX;
-	multiplayer.game_private = !config_boolean("network.host_public");
+	multiplayer.game_private = host_starts_private(hosting_cooperative());
 	p2p_set_hosting_public(!multiplayer.game_private);
 }
 
@@ -5780,7 +5811,7 @@ static boolean host_initialize(struct widget_instance *list)
 			is known before the game starts) */
 			if (!host_local())
 				p2p_check_network();
-			multiplayer.game_private = !config_boolean("network.host_public");
+			multiplayer.game_private = host_starts_private(hosting_cooperative());
 			multiplayer.game_password[0] = 0;
 			if (!multiplayer.game_name[0])
 				host_default_game_name();

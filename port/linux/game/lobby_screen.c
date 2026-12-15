@@ -1241,11 +1241,13 @@ static void menu_add(short action, char const *label, char const *note, boolean 
 }
 
 /* the BOTS row (the multiplayer bots, mpbots_lobby.c): how many join a game
-hosted here, or why this one takes none */
+hosted here between the arrows that change it (left and right, and A one
+more), or why this one takes none */
 static void menu_add_bots(boolean on)
 {
 #if HALO_MPBOTS
 	char note[40];
+	char count_text[16];
 	char const *refused = lobby.debug ? NULL : mpbots_lobby_refusal();
 	long count = config_integer("mpbots.count");
 
@@ -1256,30 +1258,54 @@ static void menu_add_bots(boolean on)
 		if (note[0] >= 'a' && note[0] <= 'z')
 			note[0] = (char)(note[0] - 'a' + 'A');
 	}
-	else if (count <= 0)
-		copy_text(note, sizeof(note), "Off");
 	else
-		snprintf(note, sizeof(note), "%ld", count);
+	{
+		if (count <= 0)
+			copy_text(count_text, sizeof(count_text), "Off");
+		else
+			snprintf(count_text, sizeof(count_text), "%ld", count);
+		/* (the arrows while it can be changed: \xE2\x80\xB9 and \xE2\x80\xBA,
+		as the settings' rows have them) */
+		if (on)
+			snprintf(note, sizeof(note), "\xE2\x80\xB9  %s  \xE2\x80\xBA", count_text);
+		else
+			copy_text(note, sizeof(note), count_text);
+	}
 	menu_add(_menu_bots, "BOTS", note, on && !refused);
 #else
 	(void)on;
 #endif
 }
 
-/* BOTS' A: one more bot, past the most none (written to config.toml, as
-Settings' BOTS row is) */
-static void next_bots(void)
+/* BOTS changed by step (written to config.toml, as Settings' BOTS row is):
+A one more, past the most none (wrap); left and right one fewer or more,
+held at none and the most */
+static void change_bots(short step, boolean wrap)
 {
 #if HALO_MPBOTS
 	char text[8];
-	long count = config_integer("mpbots.count") + 1;
+	long was = config_integer("mpbots.count");
+	long count = was + step;
 
 	if (count < 0 || count > MPBOTS_MAXIMUM)
-		count = 0;
+		count = wrap ? 0 : PIN(count, 0, MPBOTS_MAXIMUM);
+	if (count == was)
+		return;
 	snprintf(text, sizeof(text), "%ld", count);
 	config_write("mpbots.count", text);
 	platform_log("lobby: BOTS %ld", count);
+#else
+	(void)step;
+	(void)wrap;
 #endif
+}
+
+/* whether left and right change the selected menu row (BOTS) rather than
+move between the panes */
+static boolean menu_row_steps(void)
+{
+	return lobby.pane == _pane_menu && lobby.menu_selected >= 0 && lobby.menu_selected < lobby.menu_count &&
+		lobby.menu[lobby.menu_selected].action == _menu_bots && lobby.menu[lobby.menu_selected].on && !lobby.debug;
 }
 
 static short not_ready_count(void)
@@ -2481,7 +2507,7 @@ static void menu_act(short controller)
 		break;
 	case _menu_bots:
 		if (!lobby.debug)
-			next_bots();
+			change_bots(1, TRUE);
 		break;
 	default:
 		break;
@@ -2634,8 +2660,18 @@ static void held_step(short button)
 	{
 	case _gamepad_binary_button_dpad_up: step(-1); break;
 	case _gamepad_binary_button_dpad_down: step(1); break;
-	case _gamepad_binary_button_dpad_left: step_pane(-1); break;
-	case _gamepad_binary_button_dpad_right: step_pane(1); break;
+	case _gamepad_binary_button_dpad_left:
+		if (menu_row_steps())
+			change_bots(-1, FALSE);
+		else
+			step_pane(-1);
+		break;
+	case _gamepad_binary_button_dpad_right:
+		if (menu_row_steps())
+			change_bots(1, FALSE);
+		else
+			step_pane(1);
+		break;
 	default: break;
 	}
 }

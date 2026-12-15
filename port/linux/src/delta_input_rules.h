@@ -70,16 +70,16 @@ void delta_back_hold_cancel(struct delta_back_hold *hold);
 
 /* ---------- the hint on reaching the main menu (with delta.menu_item off):
 "Press F3 for the Delta Guide" (its line: friends, party and settings), by the
-device used last, the first
-DELTA_HINT_TIMES times the main menu is reached (delta.hint_shown counts) */
+device used last, the first DELTA_HINT_TIMES times the main menu is reached
+each time the game starts */
 
 enum
 {
-	DELTA_HINT_TIMES = 3,
+	DELTA_HINT_TIMES = 1,
 };
 
-/* whether it shows now: fewer than DELTA_HINT_TIMES shown, and no DELTA row
-in the menus */
+/* whether it shows now: fewer than DELTA_HINT_TIMES shown since the game
+started, and no DELTA row in the menus */
 int delta_hint_due(int shown, int menu_item);
 /* its title: with a pad used last (pad: its prompt scheme,
 halo_prompt_schemes.h's, the buttons it draws; 0 the keyboard's), "Hold
