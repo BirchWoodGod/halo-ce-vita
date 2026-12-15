@@ -117,9 +117,10 @@ enum
 	S1_TRACKS = 4,
 	S1_DETAILS = 12,
 	S1_RANGES = 8,
-	S1_PACKETS = 16,            /* a voice's packets in flight */
+	S1_PACKETS = 48,            /* a voice's packets in flight */
 	S1_PACKET_FRAMES = 4096,
 	S1_AHEAD_FRAMES = 53000,    /* (~1.2 s queued ahead at 44.1 kHz: a game-thread stall does not starve it) */
+	S1_TRACK_AHEAD_FRAMES = 154000, /* (a loop's track: ~3.5 s - the bed survives a level's start-up stall) */
 	S1_SCENERY = 512,
 	S1_WEAPONS = 40,
 	S1_WEAPON_SOUNDS = 48,
@@ -353,7 +354,9 @@ static struct
 	boolean active;
 	struct h3_cache *cache;
 	char map[64];
-	pthread_mutex_t lock;       /* (the cache, the permutations' states) */
+	pthread_mutex_t lock;       /* (the jobs, the permutations' states) */
+	pthread_mutex_t cache_lock; /* (the map's reads: recursive; the game's thread, the worker, h3_sound.c's decoding thread) */
+	boolean locks_made;
 	pthread_t thread;
 	boolean thread_running;
 	volatile int quit;
@@ -454,6 +457,8 @@ static struct
 	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\wood\\run", "characters\\footsteps\\chief\\organic_wood\\run" },
 	{ "sound\\sfx\\vehicles\\warthog_engine_start", "vehicles\\warthog\\new_warthog_left\\track1\\in" },
 	{ "sound\\sfx\\vehicles\\warthog_engine_stop", "vehicles\\warthog\\new_warthog_left\\track1\\out" },
+	{ "sound\\sfx\\vehicles\\warthog_7_in", "vehicles\\warthog\\new_warthog_right\\track1\\in" },
+	{ "sound\\sfx\\vehicles\\warthog_7_out", "vehicles\\warthog\\new_warthog_right\\track1\\out" },
 	{ "sound\\sfx\\vehicles\\ghost_in", "vehicles\\ghost\\ghost_left\\track1\\in" },
 	{ "sound\\sfx\\vehicles\\ghost_out", "vehicles\\ghost\\ghost_left\\track1\\out" },
 	{ "sound\\sfx\\ui\\shield_hit", "game_sfx\\ui\\shield_hit" },
@@ -485,6 +490,8 @@ static char const *const s1_class_names[S1_CLASSES] =
 	"no_pad_stationary", "mission_unused0", "cortana_mission", "cortana_gravemind_channel", "mission_dialog",
 	"cinematic_dialog", "scripted_cinematic_foley", "game_event", "ui", "test", "multilingual_test",
 };
+
+static long h3_sound1_script_call_locked(char const *name, struct h3_sound1_argument const *a, long count);
 
 /* ---------- private code: small things */
 
@@ -768,7 +775,7 @@ static boolean permutation_decode(struct s1_permutation *q, short **out, unsigne
 
 	if (!codec)
 		return FALSE;
-	pthread_mutex_lock(&s1.lock);
+	pthread_mutex_lock(&s1.cache_lock);
 	if (h3_cache_resource_get(s1.cache, q->resource, &r))
 	{
 		have_resource = TRUE;
@@ -779,7 +786,7 @@ static boolean permutation_decode(struct s1_permutation *q, short **out, unsigne
 		}
 		h3_resource_free(&r);
 	}
-	pthread_mutex_unlock(&s1.lock);
+	pthread_mutex_unlock(&s1.cache_lock);
 	if (!have_resource || !stream)
 		goto done;
 	/* XMA2WAVEFORMATEX's extension (as h3_sound.c gives it) */
@@ -1107,6 +1114,28 @@ static LONG millibels(float gain)
 	return mb < -10000.0f ? -10000 : mb > 2400.0f ? 2400 : (LONG)mb;
 }
 
+/* a voice on speakers off the front pair only (the back pair, the
+subwoofer): the port mixes nothing of a 2D voice whose front gains are
+silent (dsound_sdl.c's mix_voice "turned all the way down"), so its stream
+plays at 0 dB with the front pair at -56 dB (under the quiet floor's knee: out
+at about -96 dB) and its level in its own bins */
+static void voice_bins_level(struct s1_voice *v, float gain)
+{
+	LONG level = millibels(gain);
+	DWORD mask = v->role == _role_lfe ? 0xB : (DSMIXBIN_FRONT_LEFT | DSMIXBIN_FRONT_RIGHT | DSMIXBIN_BACK_LEFT | DSMIXBIN_BACK_RIGHT);
+	LONG volumes[4];
+
+	volumes[0] = volumes[1] = -5600;
+	volumes[2] = volumes[3] = level <= -10000 ? -10000 : level - (v->channels == 1 && v->role != _role_lfe ? 301 : 0);
+	IDirectSoundStream_SetVolume(v->stream, 0);
+	IDirectSoundStream_SetMixBinVolumes(v->stream, mask, volumes);
+}
+
+static boolean voice_off_front(struct s1_voice const *v)
+{
+	return !v->three_d && (v->role == _role_lfe || (v->bins == 1 && s1.surround));
+}
+
 /* the voice's place, volume and bins sent to its stream */
 static void voice_apply(struct s1_voice *v)
 {
@@ -1120,19 +1149,27 @@ static void voice_apply(struct s1_voice *v)
 		real_point3d p;
 		float d, lfe = 0.0f;
 
-		/* (the subwoofer's share of an explosion: its level at the listener
-		less 17.5 dB, none past 20 units - INFERRED from S-6's two
-		explosions, Q-SND1-5) */
+		/* (the subwoofer's share of an explosion: 17.5 dB under the front
+		speakers' level of it - its gain at the listener less 30 dB here -,
+		none past 20 units - INFERRED from S-6's two explosions, Q-SND1-5) */
 		if (of && of->used)
 		{
 			voice_source_point(of, &p);
 			d = distance_to_listener(&p);
-			lfe = voice_gain(of) * db_to_gain(-17.5f - H3S1_3D_MAKEUP_DB) *
+			lfe = voice_gain(of) * db_to_gain(-30.0f - H3S1_3D_MAKEUP_DB) *
 				(d <= of->distance[0] ? 1.0f : of->distance[0] / d);
 			if (d > 20.0f)
 				lfe = 0.0f;
 		}
-		IDirectSoundStream_SetVolume(v->stream, millibels(lfe));
+		voice_bins_level(v, lfe);
+		if (s1_log(2) && (s1.ticks % 15) == 0)
+			platform_log("h3 sound1: LFE voice %lu of %ld: %.4f (%ld mB) cursor %lu ending %d", v->id, v->lfe_of, lfe, (long)millibels(lfe), v->cursor,
+				(int)v->ending);
+		return;
+	}
+	if (voice_off_front(v))
+	{
+		voice_bins_level(v, gain);
 		return;
 	}
 	IDirectSoundStream_SetVolume(v->stream, millibels(gain));
@@ -1199,12 +1236,11 @@ static boolean voice_open(struct s1_voice *v)
 		DWORD mask = v->role == _role_lfe ? 0x8 : (v->bins == 1 && s1.surround) ? (DSMIXBIN_BACK_LEFT | DSMIXBIN_BACK_RIGHT) :
 			(DSMIXBIN_FRONT_LEFT | DSMIXBIN_FRONT_RIGHT);
 
-		if (v->role == _role_lfe && v->channels == 2)
+		if (voice_off_front(v))
 		{
-			LONG volumes[1] = { 0 };
-
-			IDirectSoundStream_SetMixBins(stream, 0x8);
-			IDirectSoundStream_SetMixBinVolumes(stream, 0x8, volumes);
+			/* (the back pair or the subwoofer: voice_bins_level, from voice_apply) */
+			IDirectSoundStream_SetMixBins(stream, v->role == _role_lfe ? 0xB :
+				(DSMIXBIN_FRONT_LEFT | DSMIXBIN_FRONT_RIGHT | DSMIXBIN_BACK_LEFT | DSMIXBIN_BACK_RIGHT));
 		}
 		else if (v->channels == 1)
 		{
@@ -1217,6 +1253,8 @@ static boolean voice_open(struct s1_voice *v)
 			IDirectSoundStream_SetMixBins(stream, mask);
 	}
 	voice_apply(v);
+	if (v->role == _role_lfe && s1_log(1))
+		platform_log("h3 sound1: LFE voice of %ld opened (%d ch)", v->lfe_of, v->channels);
 	return TRUE;
 }
 
@@ -1309,7 +1347,7 @@ static void voice_feed(long index)
 		if (v->next_permutation != NONE)
 			permutation_ready(v->next_permutation);
 	}
-	while (pending < S1_AHEAD_FRAMES && !v->ending)
+	while (pending < (v->role == _role_track ? S1_TRACK_AHEAD_FRAMES : S1_AHEAD_FRAMES) && !v->ending)
 	{
 		struct s1_permutation *q = &s1.permutations[v->permutation];
 		unsigned long count;
@@ -1744,17 +1782,15 @@ static void loop_stop(long index, boolean immediately)
 		/* (no out: a fade - the track's fade out time, else 1 s, INFERRED) */
 		if (t->sound[_part_out] == NONE)
 			voice_stop(t->voice, t->fade_out > 0.0f ? t->fade_out : 1.0f);
-		else if (v->part == _part_in)
-		{
-			/* (still in its in: the out starts now) */
-			voice_stop(t->voice, 0.05f);
-			track_start_part(index, k, _part_out, 0.0f);
-		}
 		else
 		{
-			/* (the out starts as the loop's permutation ends: the voice
-			queues it next, track_next - chosen again now) */
-			v->next_permutation = NONE;
+			/* (the out starts now, the loop fading under it in 0.3 s - its
+			samples queued ahead are not waited out; INFERRED: S-2 says the
+			out plays when the script stops it) */
+			short out = v->part == _part_alt && t->sound[_part_alt_out] != NONE ? _part_alt_out : _part_out;
+
+			voice_stop(t->voice, v->part == _part_in ? 0.05f : 0.3f);
+			track_start_part(index, k, out, 0.0f);
 		}
 	}
 	if (s1_log(1))
@@ -2522,12 +2558,12 @@ boolean h3_sound1_wanted(void)
 
 void h3_sound1_cache_lock(boolean take)
 {
-	if (!s1.thread_running)
+	if (!s1.locks_made)
 		return;
 	if (take)
-		pthread_mutex_lock(&s1.lock);
+		pthread_mutex_lock(&s1.cache_lock);
 	else
-		pthread_mutex_unlock(&s1.lock);
+		pthread_mutex_unlock(&s1.cache_lock);
 }
 
 boolean h3_sound1_active(void)
@@ -2548,10 +2584,17 @@ void h3_sound1_level_loaded(struct h3_cache *cache, char const *map_name)
 	snprintf(s1.map, sizeof(s1.map), "%s", map_name ? map_name : "");
 	s1.rng = 0x9E3779B9UL;
 	s1.tag_count = h3_cache_tag_count(cache);
-	if (!s1.thread_running)
+	if (!s1.locks_made)
 	{
+		pthread_mutexattr_t recursive;
+
 		pthread_mutex_init(&s1.lock, NULL);
 		pthread_cond_init(&s1.work, NULL);
+		pthread_mutexattr_init(&recursive);
+		pthread_mutexattr_settype(&recursive, PTHREAD_MUTEX_RECURSIVE_NP);
+		pthread_mutex_init(&s1.cache_lock, &recursive);
+		pthread_mutexattr_destroy(&recursive);
+		s1.locks_made = TRUE;
 	}
 	if (!gestalt_read())
 	{
@@ -2699,7 +2742,7 @@ void h3_sound1_level_unloaded(void)
 	s1.frame_us_total = s1.frame_count = s1.frame_us_max = 0;
 }
 
-void h3_sound1_update(real dt)
+static void h3_sound1_update_locked(real dt)
 {
 	long i;
 	unsigned long long t0;
@@ -2896,7 +2939,7 @@ struct s1_ce_source
 	struct sound_location location;
 };
 
-boolean h3_sound1_ce_impulse(long definition_index, struct sound_source const *source_in, long source_identifier)
+static boolean h3_sound1_ce_impulse_locked(long definition_index, struct sound_source const *source_in, long source_identifier)
 {
 	struct s1_ce_source const *source = (struct s1_ce_source const *)source_in;
 	struct sound_definition const *definition;
@@ -2966,7 +3009,7 @@ boolean h3_sound1_ce_impulse(long definition_index, struct sound_source const *s
 	return TRUE;
 }
 
-void h3_sound1_weapon_round(long weapon_index, short trigger_index, short kind)
+static void h3_sound1_weapon_round_locked(long weapon_index, short trigger_index, short kind)
 {
 	long weapon_object = NONE, k;
 	struct s1_weapon *w;
@@ -3047,7 +3090,7 @@ weapon in hand. A weapon with several of the class: the first its
 first-person animations name (INFERRED: which reload/melee take of a
 weapon plays - the empty or the full reload, the left or right of a dual
 pair - is not in the spec, Q-SND1-10) */
-void h3_sound1_unit_event(long object_index, short sound_class)
+static void h3_sound1_unit_event_locked(long object_index, short sound_class)
 {
 	long weapon_object = NONE;
 	struct s1_weapon *w;
@@ -3164,7 +3207,7 @@ static long ticks_of(long sound, long voice)
 	return sound != NONE ? (long)ceilf(30.0f * s1.sounds[sound].longest) : 0;
 }
 
-long h3_sound1_script_call(char const *name, struct h3_sound1_argument const *a, long count)
+static long h3_sound1_script_call_locked(char const *name, struct h3_sound1_argument const *a, long count)
 {
 	if (!s1.active || !name)
 		return -1;
@@ -3297,3 +3340,59 @@ long h3_sound1_script_call(char const *name, struct h3_sound1_argument const *a,
 	}
 	return -1;
 }
+
+void h3_sound1_update(real dt)
+{
+	if (!s1.active)
+		return;
+	pthread_mutex_lock(&s1.cache_lock);
+	h3_sound1_update_locked(dt);
+	pthread_mutex_unlock(&s1.cache_lock);
+}
+
+
+boolean h3_sound1_ce_impulse(long definition_index, struct sound_source const *source_in, long source_identifier)
+{
+	boolean result;
+
+	if (!s1.active)
+		return FALSE;
+	pthread_mutex_lock(&s1.cache_lock);
+	result = h3_sound1_ce_impulse_locked(definition_index, source_in, source_identifier);
+	pthread_mutex_unlock(&s1.cache_lock);
+	return result;
+}
+
+
+void h3_sound1_weapon_round(long weapon_index, short trigger_index, short kind)
+{
+	if (!s1.active)
+		return;
+	pthread_mutex_lock(&s1.cache_lock);
+	h3_sound1_weapon_round_locked(weapon_index, trigger_index, kind);
+	pthread_mutex_unlock(&s1.cache_lock);
+}
+
+
+void h3_sound1_unit_event(long object_index, short sound_class)
+{
+	if (!s1.active)
+		return;
+	pthread_mutex_lock(&s1.cache_lock);
+	h3_sound1_unit_event_locked(object_index, sound_class);
+	pthread_mutex_unlock(&s1.cache_lock);
+}
+
+
+long h3_sound1_script_call(char const *name, struct h3_sound1_argument const *a, long count)
+{
+	long result;
+
+	if (!s1.active)
+		return -1;
+	pthread_mutex_lock(&s1.cache_lock);
+	result = h3_sound1_script_call_locked(name, a, count);
+	pthread_mutex_unlock(&s1.cache_lock);
+	return result;
+}
+
