@@ -5449,6 +5449,19 @@ static void script_run_steps(long script, long tick)
 				h3s.squads[squad].objective = h3s.squads[into].objective;
 				squad_migrate(squad, h3s.squads[squad].objective, "ai_migrate");
 				moved++;
+				/* (its actors may be put in their new task's areas if their walk does not get them there: h3_ai_round2.c) */
+				if (h3s.squads[squad].encounter != NONE)
+				{
+					struct data_iterator iterator;
+					struct actor_datum *actor;
+					void h3_ai3_mark_unloaded(long actor_index);
+
+					data_iterator_new(&iterator, actor_data);
+					while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+						if (actor->meta.encounter_index != NONE &&
+							(short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) == h3s.squads[squad].encounter)
+							h3_ai3_mark_unloaded(iterator.datum_index);
+				}
 			}
 			platform_log("h3 campaign: %s: ai_migrate: %ld squads under %s's objective (%d)", s->name, moved, into != NONE ? h3s.squads[into].name : "-",
 				into != NONE ? (int)h3s.squads[into].objective : -1);
@@ -5489,7 +5502,11 @@ static void script_run_steps(long script, long tick)
 					{
 						continue;
 					}
-					SET_FLAG(unit->unit.flags, _unit_ignored_by_actors_bit, value != 0.0f);
+					/* (h3-ai3, spec P-9: retail's disregard did not stop a woken Grunt noticing an ODST 10.4 wu away (3310),
+					which started the fight - the flag kept here does not hide the units; INFERRED: it hides them from
+					nothing we model. HALO_H3_AI_ROUND3=0: hidden from every actor, as h3-ai2) */
+					if (!__extension__ ({ boolean h3_ai_round3_on(void); h3_ai_round3_on(); }))
+						SET_FLAG(unit->unit.flags, _unit_ignored_by_actors_bit, value != 0.0f);
 					units++;
 				}
 			}

@@ -1475,6 +1475,14 @@ static void a3_burst_aim(long actor_index, struct actor_datum *actor, float cons
 	unsigned long h = (unsigned long)actor_index * 2654435761UL + (unsigned long)game_time_get() * 40503UL;
 
 	error = 1.2247f * (float)sqrt(cone * cone + spread * spread);
+	/* (tests: HALO_H3_AI3_ERROR_X=x scales the drawn error - to see what the error does to the hits) */
+	{
+		static float x = -1.0f;
+
+		if (x < 0.0f)
+			x = getenv("HALO_H3_AI3_ERROR_X") ? (float)atof(getenv("HALO_H3_AI3_ERROR_X")) : 1.0f;
+		error *= x;
+	}
 	actor->control.burst_error = error;
 	distance = (float)sqrt(distance_squared3d(&actor->input.position.head_position, &actor->control.burst_initial_position));
 	if (maximum > 1e-6f && distance > 0.1f && origin > distance * (float)tan(maximum))
@@ -1716,7 +1724,7 @@ H2_ALIGN void h3_ai3_mark_unloaded(long actor_index)
 their walk does not get there (the engine's path from the landing zone); an ally of the player's side, with no enemy
 known, that has stayed within 2 wu of one spot for 20 s while 8 wu or more from its task's nearest area is put at that
 area's centre (on the ground under it) - INFERRED stand-in for the walk; only actors set down from a dropship by
-ai_vehicle_exit (AL-14), not every ally) */
+ai_vehicle_exit (AL-14) or moved to another objective by ai_migrate (The Ark: into obj_b1_allies), not every ally) */
 static void a3_ally_place(long actor_index, struct actor_datum *actor, struct a2_actor *a, long tick)
 {
 	short team = a2_player_team();
@@ -1852,6 +1860,15 @@ H2_ALIGN void h3_ai2_update(void)
 				a3_patrol_update(iterator.datum_index, actor, a, tick);
 			if (h3_ai2_step(A3_EXIT) && tick % 30 == 0)
 				a3_ally_place(iterator.datum_index, actor, a, tick);
+			/* (round 3, P-9 / AL-15: the LZ ODSTs sit at status 3 - alert, no target - from the dropship on: this engine's wary
+			suspicion, renewed; only the actors set down or migrated by the scripts (INFERRED scope)) */
+			if (a->unloaded && h3_ai2_step(A3_SIGHT) && tick % 30 == 0 && actor->target.target_prop_index == NONE &&
+				actor->state.combat_status < A2_STATUS_WARY)
+			{
+				if (actor->state.mode < A2_MODE_COMBAT)
+					actor->state.mode = A2_MODE_COMBAT;
+				actor_stimulus_suspicion(iterator.datum_index, A2_STATUS_WARY, 60);
+			}
 		}
 	}
 	if (h3_ai2_step(A2_PERCEPTION))
