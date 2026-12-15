@@ -1763,7 +1763,7 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 	waves and the water's depth there, then its colour and shape maps'
 	coordinates -, zeros for a corner that is not water's; the buffer's own
 	stride says 36) - the coordinates' fit to the world's x y gathered
-	(h3_water_fit: water_shading.fx reads the maps at them) */
+	(h3_water_fit; spec h3/render-frame.md PV-12, RF-4: where the maps are read - INFERRED fit) */
 	if (g == &build->bsp_geometry && ib->type == 3)
 	{
 		short wi = read16(mesh + 0x18 + 2 * 7);
@@ -4934,9 +4934,11 @@ H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float lig
 	return TRUE;
 }
 
+boolean h3_pv1_enabled(void);
+
 /* a render method's albedo of maps made one map (a blended material - this
-engine's transparent shader takes one): Halo 3's albedo option (albedo.fx,
-read for its rules) of the base, detail and second detail at their scales
+engine's transparent shader takes one): Halo 3's albedo option (spec
+h3/render-textures.md PV-7 for option 9) of the base, detail and second detail at their scales
 over the base's; NONE when its option is not one of these: 0 default (base
 x detail x 4.59, alpha their product), 1 detail blend (the details blended
 by the base's alpha), 7 two detail and 9 two detail black point (base x
@@ -6083,7 +6085,7 @@ flash_done:
 	fusion coils' glow. "simple" (1) and "illum detail" (5): the
 	illumination map (times its detail) times its colour and intensity.
 	"plasma" (3) is bands where two scrolling noise maps meet, each colour
-	sharper by its thinness (self_illumination.fx, H3EK): drawn still, its
+	sharper by its thinness (INFERRED, PV-10 leaves plasma open): drawn still, its
 	alpha mask (else its first noise) times its intensity times each
 	colour over its thinness - the bands' mean. Sky layers are left as they
 	are (lightning flashes by functions). HALO_H3_ADDED_ILLUM=0: not drawn */
@@ -6345,7 +6347,7 @@ flash_done:
 	3 channel 15 on the 11 MP maps - Epitaph's light strips and panels,
 	Construct's and The Pit's light panels, consoles). Halo 3 adds
 	map x self_illum_color x self_illum_intensity after the light
-	(self_illumination.fx, H3EK); this engine's environment shader has
+	(spec h3/render-lighting.md PV-10 and RL-7a step 5); this engine's environment shader has
 	self-illumination as light in its lightmap pass, its map's red times
 	the primary colour and green times the secondary, times the base map
 	after - the nearest it has: the map read as it is (its red), the colour
@@ -15102,7 +15104,7 @@ H3_ALIGN static boolean bitmap_image_header(struct build *build, long tag, unsig
 }
 
 /* Halo 3's water's environment map (a cube, A8R8G8B8: its alpha the
-sun's spot, water_shading.fx's sunspot_cut) as this engine's cube: the six
+sun's spot, spec h3/render-frame.md PV-12 and RF-4's sun-spot cut) as this engine's cube: the six
 faces in D3D's order, as Halo 3 looks them up, each swizzled */
 H3_ALIGN static void bitmap_water_cube_write(struct build *build, struct bitmap *b)
 {
@@ -16009,7 +16011,7 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 				break;
 			case 100:
 			case 101:
-				/* (self_illumination.fx: the illumination map times its detail
+				/* (INFERRED, PV-10 / Q-R9-1 open for these options: the illumination map times its detail
 				times the detail multiplier, times its colour and intensity; added) */
 				for (k = 0; k < 3; k++)
 					o[k] = c[k] * d[k] * (b->product_option == 100 ? m : 1.0f) * b->product_tint[k];
@@ -16029,10 +16031,13 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 					o[3] = c[3] * d[3] * d2[3];
 				else
 				{
-					/* (apply_black_point: the base's alpha the black point) */
+					/* (PV-7: the base's alpha the black point) */
 					float black = c[3], alpha = d[3] * d2[3], middle = (black + 1.0f) / 2.0f, t;
 
-					t = middle - black > 1e-4f ? (alpha - black) / (middle - black) : 1.0f;
+					/* (PV-7: a base alpha of 1 leaves nothing - the division by middle - black yields 0, the layer fully
+					clear for every detail alpha; before 1. Measured on Halo 3; ODST's maps take it too, INFERRED there.
+					Baked when the level is made: a change of HALO_H3_PV1 needs a level reload. HALO_H3_PV1=0: as before) */
+					t = middle - black > 1e-4f ? (alpha - black) / (middle - black) : h3_pv1_enabled() ? 0.0f : 1.0f;
 					t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
 					o[3] = middle * t + (alpha - middle > 0.0f ? (alpha - middle < 1.0f ? alpha - middle : 1.0f) : 0.0f);
 				}
@@ -25991,8 +25996,8 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 				/* (this engine's water's flags: Halo 3's pass, bit 9; which water, bits 12 to 14) */
 				write16(region_at(wr->pt, root + 0x28), (1 << 2) | (1 << 9) | ((s->h3_water - 1) << 12));
 				w->exposure = build->exposure > 0.0f ? build->exposure : 1.0f;
-				/* (the lightmap's light on the water: water_shading.fx reads
-				the lightprobe's first coefficient at each pixel, saturated;
+				/* (the lightmap's light on the water: INFERRED, PV-12 has not
+				separated it - the lightprobe's first coefficient at each pixel, saturated;
 				here its mean over the water's vertices) */
 				{
 					double sum[3] = { 0.0, 0.0, 0.0 };

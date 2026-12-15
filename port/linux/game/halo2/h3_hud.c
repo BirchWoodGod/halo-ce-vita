@@ -7,7 +7,7 @@ player's MCC Halo 3 map as the level's HUD is first drawn - nothing of them is
 kept in any file.
 
 What is read (MCC's layouts, checked against the owner's guardian.map and
-010_jungle.map with ~/halo-test-out/h3pc3-out/hud/tools/chud.py; the field
+010_jungle.map with a local tag dump; the field
 names are Assembly's Halo 3 plugins', a reference, where they still hold):
 - chud_definition ('chdt'): widgets 0 (0x50 each: name string id, special HUD
   type 4, state data 8, placement data 0x14, animation data 0x20, render data
@@ -40,15 +40,18 @@ names are Assembly's Halo 3 plugins', a reference, where they still hold):
   each - left 8, right 0xC, top 0x10, bottom 0x14 of the image).
 
 How it is drawn: what each of Halo 3's chud shaders does to a sprite's texels
-(the H3EK's own shader text, tags\shaders\chud_*.hlsl_include - a private
-reference, read for its rules: simple, meter, shield meter, gradient meter,
-crosshair, text) is worked out here on the processor into a small texture a
+(simple, meter, shield meter, gradient meter, crosshair, text: spec
+h3/render-hud.md PV-2..PV-5 where measured, the rest INFERRED) is worked out here on the processor into a small texture a
 sprite - made again when its meter's value changes - and drawn as this
-engine's screen quads, alpha blended. The numbers are this engine's stroke
+engine's screen quads. PV-1 (h3-pv1 round 2): the 360 blends the HUD in the target's stored values (32 x c,
+linear); this engine draws the HUD on the finished screen, so it is a STAND-IN: each sprite is made premultiplied in
+stored space (its colour x its alpha, x 32, then the output ramp) and drawn src x 1 + dst x (1 - alpha). Exact over
+black; over a lit scene the screen value under the sprite is used as it is, not taken back to the stored space first
+(known gap: a HUD target of its own composited at the end would fix it). ODST keeps the square root and plain
+alpha blending (no ODST measurement). The numbers are this engine's stroke
 font (h2_hud_font.inc): Halo 3's fonts are not in the maps.
 
-The helmet's curve is chud_util.fx's chud_transform (h3_hud_warp, which says
-what of it is the shader's rule and what was fitted to the tag test).
+The helmet's curve is spec h3/render-hud.md PV-6 (h3_hud_warp).
 
 Not Halo 3's (stated): the widgets' animations (flashes, the sensor's ping,
 the dimming); scopes; the scoreboard, medals, messages, waypoints; the numbers'
@@ -107,6 +110,24 @@ boolean h3_hud1_enabled(void)
 	if (seen != halo_settings_generation)
 	{
 		char const *value = getenv("HALO_H3_HUD1");
+
+		seen = halo_settings_generation;
+		on = !(value && *value && atoi(value) == 0);
+	}
+	return on;
+}
+
+/* (pv1, spec h3/render-hud.md PV-1..PV-6 and render-textures.md PV-7: the HUD colour stored x 32 and shown through the
+game's output ramp, the helmet curve's numbers, the albedo option 9's black point; HALO_H3_PV1=0 leaves all of it as before) */
+boolean h3_pv1_enabled(void)
+{
+	static unsigned long seen = ~0UL;
+	static boolean on = TRUE;
+	extern volatile unsigned long halo_settings_generation;
+
+	if (seen != halo_settings_generation)
+	{
+		char const *value = getenv("HALO_H3_PV1");
 
 		seen = halo_settings_generation;
 		on = !(value && *value && atoi(value) == 0);
@@ -285,6 +306,7 @@ struct chud_item
 	long made_width, made_height, texture_width, texture_height;
 	float made_key[4];
 	boolean made;
+	boolean premultiplied;      /* (PV-1 stand-in) its texels made premultiplied in stored space: drawn src x 1 */
 };
 
 struct chud_widget
@@ -349,8 +371,7 @@ static struct
 	data 0x48 (a scissor rectangle added), the globals' skin 0x20C (grenade
 	anchor position 0x1E4, spacing 0x1EC), its curvature block 0x110: nine
 	curvature points, the screen transform basis 0x4C (nine pairs: the
-	coefficients of chud_transform's biquadratic, the ODST kit's
-	chud_util_fx text), the virtual size 0x94, the sensor 0x9C, the safe
+	coefficients of a biquadratic of the canvas point, INFERRED), the virtual size 0x94, the sensor 0x9C, the safe
 	frame 0xAC */
 	boolean odst;
 	/* (an Xbox 360 map's chud tags: h3_cache.c gives them in MCC's layout,
@@ -698,9 +719,16 @@ static long definition_read(struct h3_cache *cache, long tag)
 				placement_read(cache, ia + 0x14, &item->placement);
 				item->hidden = animation_hides(cache, ia + 0x20);
 				item->rest_alpha = 1.0f;
-				if (h3_hud.odst)
+				/* (PV-2: a widget's alpha scale (constant c31.w, 0.25 on the helmet's edges) scales the sprite's alpha.
+				INFERRED: that c31.w is the last key of the alpha block of the item's second animation, as ODST's
+				reading - it gives 0.25 on the edges and 1 on the tracker, the two measured points; it also gives
+				motion_tracker/voice_broadcast2 0.6 and vip_info/in_vip_aura 0.3, unmeasured (Q-PV-9). Read at the
+				level's load: a change of HALO_H3_PV1 needs a level reload. HALO_H3_PV1=0: ODST's only) */
+				if (h3_hud.odst || h3_pv1_enabled())
 					animation_rest_read(cache, ia + 0x20, item);
 				render_read(cache, ia + 0x2C, &item->render);
+				if (!h3_hud.odst && item->rest_alpha != 1.0f && h3_hud_setting("HALO_H3_HUD_STATE_LOG"))
+					platform_log("h3 hud: item %s/%s rest alpha %.3f shader %d", w->name, item->name, item->rest_alpha, (int)item->render.shader);
 				item->flags = h3_cache_read32(cache, ia + 0x3C);
 				item->bitmap_tag = NONE;
 				if (pass)
@@ -1074,32 +1102,28 @@ static void h3_hud_load(void)
 
 /* ---------- private code: where things go */
 
-/* ---------- the helmet's curve
+/* ---------- the helmet's curve (spec h3/render-hud.md PV-6)
 
-chud_util.fx's chud_transform: a point of the canvas (0..1 across and down)
-is a direction between four basis vectors - the canvas's corners -, turned
-from one to the next along great circles (its normals_interpolate), and is seen
-from a point chud_project_scale_and_offset.z behind the sphere's middle:
-x = centre.x * scale / (offset_z + centre.z). The shader has the rule; the
-basis vectors and the projection's numbers are the game's own, made from the
-globals' HUD attributes in code this has not seen. What is used for them,
-found by fitting the rule to the tag test's frames at 1280x720 (17 points of
-the HUD, ~/halo-test-out/h3pc3-out/NOTES-hud.md): the corners yawed by the warp
-angle times the warp amount (0.0785 x 1.2 = 0.0942 rad; the fit alone gave
-0.0938) and pitched by that times the canvas's height over its width, the
-offset the warp direction (-0.95), and the whole scaled so that the canvas's
-corners land on the globals' horizontal and vertical scale (0.87) of the
-view. HALO_H3_HUD_WARP=0: flat (the corners where they are, straight between) */
+A point of the canvas (0..1 across and down) is a direction between four corner
+directions, turned from one to the next along great circles (top row, bottom row,
+then top to bottom), and is seen from a point 0.95 behind the sphere's middle:
+x = centre.x * scale / (offset_z + centre.z). With HALO_H3_PV1 (the default) the
+corners are PV-6's numbers (+-0.0938208, +-0.078113, 0.99252), the normalisers
+0.453206 and 0.544341, the offset -0.95. HALO_H3_PV1=0 keeps what this had before:
+corners made from the globals' warp angle x amount (0.0942 rad) pitched by the
+canvas's height over its width (0.053 - the aspect-scaled guess PV-6 corrects), fitted to
+17 points of the HUD at 1280x720. HALO_H3_HUD_WARP=0: flat (the corners where they
+are, straight between) */
 
 static struct
 {
-	boolean made, flat;
+	boolean made, flat, pv1;
 	unsigned long serial;
 	float corners[4][3];        /* top left, top right, bottom left, bottom right */
 	float offset_z, project[2];
 } h3_hud_curve;
 
-static void chud_normals_interpolate(float const *a, float const *b, float t, float *out)
+static void hud_corner_slerp(float const *a, float const *b, float t, float *out)
 {
 	float aa = a[0] * a[0] + a[1] * a[1] + a[2] * a[2], bb = b[0] * b[0] + b[1] * b[1] + b[2] * b[2], ab = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 	float c = 2.0f * ab * ab / (aa * bb) - 1.0f, angle, sine, cosine, n[3], length, dot;
@@ -1128,13 +1152,14 @@ static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 {
 	float w = h3_hud.view_width, h = h3_hud.resolution[1];
 
-	if (!h3_hud_curve.made || h3_hud_curve.serial != h3_hud_load_serial)
+	if (!h3_hud_curve.made || h3_hud_curve.serial != h3_hud_load_serial || h3_hud_curve.pv1 != h3_pv1_enabled())
 	{
 		char const *setting = h3_hud_setting("HALO_H3_HUD_WARP");
 		float yaw = h3_hud.warp_angle * h3_hud.warp_amount, pitch = yaw * h3_hud.resolution[1] / h3_hud.resolution[0];
 		int k;
 
 		h3_hud_curve.made = TRUE;
+		h3_hud_curve.pv1 = h3_pv1_enabled();
 		h3_hud_curve.serial = h3_hud_load_serial;
 		h3_hud_curve.flat = (setting && !atoi(setting)) || yaw <= 0.0f || yaw > 1.0f;
 		for (k = 0; k < 4; k++)
@@ -1144,9 +1169,23 @@ static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 			h3_hud_curve.corners[k][2] = cosf(yaw) * cosf(pitch);
 		}
 		h3_hud_curve.offset_z = h3_hud.warp_direction;
-		if (!h3_hud_curve.flat && fabsf(h3_hud_curve.offset_z + h3_hud_curve.corners[1][2]) < 1.0e-4f)
+		if (h3_hud_curve.pv1 && !h3_hud.odst)
+		{
+			/* (PV-6: the corner directions and the normalisers as measured) */
+			h3_hud_curve.flat = setting && !atoi(setting);
+			for (k = 0; k < 4; k++)
+			{
+				h3_hud_curve.corners[k][0] = (k & 1 ? 1.0f : -1.0f) * 0.0938208f;
+				h3_hud_curve.corners[k][1] = (k & 2 ? -1.0f : 1.0f) * 0.078113f;
+				h3_hud_curve.corners[k][2] = 0.99252f;
+			}
+			h3_hud_curve.offset_z = -0.95f;
+			h3_hud_curve.project[0] = 0.453206f;
+			h3_hud_curve.project[1] = 0.544341f;
+		}
+		else if (!h3_hud_curve.flat && fabsf(h3_hud_curve.offset_z + h3_hud_curve.corners[1][2]) < 1.0e-4f)
 			h3_hud_curve.flat = TRUE;
-		if (!h3_hud_curve.flat)
+		if (!h3_hud_curve.flat && !(h3_hud_curve.pv1 && !h3_hud.odst))
 		{
 			h3_hud_curve.project[0] = (h3_hud_curve.offset_z + h3_hud_curve.corners[1][2]) / h3_hud_curve.corners[1][0];
 			h3_hud_curve.project[1] = (h3_hud_curve.offset_z + h3_hud_curve.corners[1][2]) / h3_hud_curve.corners[1][1];
@@ -1154,7 +1193,7 @@ static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 	}
 	if (h3_hud.odst && !((h3_hud_setting("HALO_H3_HUD_WARP") && !atoi(h3_hud_setting("HALO_H3_HUD_WARP")))))
 	{
-		/* (ODST's chud_transform: the canvas's point, -1..1 across and down, a
+		/* (ODST's HUD transform, INFERRED - no spec: the canvas's point, -1..1 across and down, a
 		biquadratic of the globals' nine basis pairs - x2y2, x2y, x2, xy2, xy,
 		x, y2, y, 1 -, then the safe frame's share of the view about its middle) */
 		float nx = 2.0f * x / w - 1.0f, ny = 2.0f * y / h - 1.0f, xx = nx * nx, yy = ny * ny, o[2];
@@ -1177,9 +1216,9 @@ static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 	{
 		float top[3], bottom[3], centre[3], length, denominator;
 
-		chud_normals_interpolate(h3_hud_curve.corners[0], h3_hud_curve.corners[1], x / w, top);
-		chud_normals_interpolate(h3_hud_curve.corners[2], h3_hud_curve.corners[3], x / w, bottom);
-		chud_normals_interpolate(top, bottom, y / h, centre);
+		hud_corner_slerp(h3_hud_curve.corners[0], h3_hud_curve.corners[1], x / w, top);
+		hud_corner_slerp(h3_hud_curve.corners[2], h3_hud_curve.corners[3], x / w, bottom);
+		hud_corner_slerp(top, bottom, y / h, centre);
 		length = sqrtf(centre[0] * centre[0] + centre[1] * centre[1] + centre[2] * centre[2]);
 		denominator = h3_hud_curve.offset_z + centre[2] / length;
 		if (fabsf(denominator) < 1.0e-5f)
@@ -1344,8 +1383,57 @@ static boolean h3_hud_gamma(void)
 	return on;
 }
 
-/* a texel through the item's shader (the H3EK's chud_*.hlsl): t the sprite's
-RGBA (0..1), u its place across the sprite; out its colour and alpha */
+/* (PV-1: a HUD colour c is stored 32 x c, linearly, in the 10-bit float target of RL-9 (3-bit exponent, bias 3, 7-bit
+mantissa, below 0.25 without the hidden bit; 1 and over clip at code 1023); the screen shows its 10 bits as a plain
+0..1023 number through the game's gamma ramp (RL-9's table, linear between). So c reaches the screen as
+ramp(code(32 c)): 1 -> 1.0, 0.5 -> 0.668, 0.25 -> 0.440, 0.125 -> 0.285. HALO_H3_PV1=0: the square root, as before.
+ODST: the square root too - PV-1 was measured on Halo 3 only) */
+static float hud_encode(float c)
+{
+	static float const ramp[34] = { 0.0000f, 0.0137f, 0.0205f, 0.0274f, 0.0342f, 0.0401f, 0.0459f, 0.0528f, 0.0587f, 0.0714f, 0.0841f,
+		0.0958f, 0.1075f, 0.1281f, 0.1466f, 0.1632f, 0.1799f, 0.2102f, 0.2366f, 0.2620f, 0.2854f, 0.3294f, 0.3685f, 0.4057f, 0.4399f,
+		0.5044f, 0.5630f, 0.6178f, 0.6676f, 0.7615f, 0.8465f, 0.9267f, 1.0f, 1.0f };
+	float y, v, t, f;
+	int e, i;
+
+	if (!h3_pv1_enabled() || h3_hud.odst)
+		return sqrtf(c > 0.0f ? c : 0.0f);
+	y = (c < 0.0f ? 0.0f : c > 1.0f ? 1.0f : c) * 32.0f;
+	if (y < 0.25f)
+		v = y * 512.0f;
+	else
+	{
+		e = (int)floorf(log2f(y));
+		e = e > 4 ? 4 : e;
+		v = 128.0f * (float)(e + 3) + fminf((y / exp2f((float)e) - 1.0f) * 128.0f, 127.0f);
+	}
+	/* (code 1023, the top: the ramp's last entry, 1.0 - so white is 255, not 254) */
+	if (v >= 1023.0f)
+		return 1.0f;
+	t = v / 32.0f;
+	i = (int)t > 31 ? 31 : (int)t;
+	f = t - (float)i;
+	return ramp[i] + (ramp[i + 1] - ramp[i]) * f;
+}
+
+/* (PV-1's third point: sprites blend in the stored space. STAND-IN, see the header: the sprite's colour x its alpha is
+encoded, and drawn src x 1 + dst x (1 - alpha); over black that is what the 360 shows. Halo 3 with PV1 and the gamma on) */
+static boolean hud_premultiplied(void)
+{
+	return h3_hud_gamma() && h3_pv1_enabled() && !h3_hud.odst;
+}
+
+/* a quad's vertex colour: white at this alpha; premultiplied, the alpha in every channel (a fade of the whole sprite
+scales its encoded colour too - INFERRED: the 360 fades the stored value, so ramp(code(32 c a f)), not f x ramp(..)) */
+static pixel32 hud_vertex_color(float alpha, boolean premultiplied)
+{
+	pixel32 a = (pixel32)(255.0f * (alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha) + 0.5f);
+
+	return premultiplied ? (a << 24) | (a << 16) | (a << 8) | a : (a << 24) | 0xFFFFFFUL;
+}
+
+/* a texel through the item's shader (spec h3/render-hud.md PV-2..PV-5 where measured, INFERRED where a case says so): t the sprite's
+RGBA (0..1), u its place across the sprite; out its colour and alpha (premultiplied: not encoded - item_bake encodes) */
 static void shade(struct chud_render const *render, float const scalar[6], float const *t, float u, float out[4])
 {
 	float const *a = output_color(render, 0), *b = output_color(render, 1), *c = output_color(render, 2), *d = output_color(render, 3);
@@ -1354,9 +1442,10 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 	switch (render->shader)
 	{
 	case CHUD_SHADER_METER:
-		/* (chud_meter: blue the texel's meter value - a round's number; filled
-		under the amount: the primary and secondary colours by green, else the
-		empty colour; scalar C the filled alpha's scale, D the empty's) */
+		/* (PV-3: blue the texel's meter value - a round's number; filled
+		when the amount >= it: the primary and secondary colours by green, else the
+		empty colour at t.a x the empty alpha scalar (D here). INFERRED: the filled
+		part's alpha t.a x scalar C - PV-3 gives no filled alpha, Q-PV-8) */
 		if (255.0f * t[2] - scalar[0] < 0.5f)
 		{
 			for (k = 0; k < 3; k++)
@@ -1372,10 +1461,12 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 		break;
 	case CHUD_SHADER_METER_SHIELD:
 	{
-		/* (chud_meter_shield: the meter's value across the sprite; up to the
+		/* (PV-4, colour only: the meter's value across the sprite; up to the
 		amount the primary and secondary colours, from there to the amount it
 		had - the damage just taken - the flash colour coming in over a quarter
-		of the gap, past that the empty colour at scalar D's alpha) */
+		of the gap, past that the empty colour D.
+		INFERRED (PV-4: "alpha not separated", Q-PV-8): both alpha formulas below,
+		the empty part's second colour E and its blend by scalar E (flash_amount)) */
 		float const *e = output_color(render, 4);
 		float value = 255.0f * u, regular = scalar[0], previous = scalar[1], radius = 0.25f * (previous - regular);
 		float flash = 0.0f, flash_amount = scalar[4];
@@ -1398,7 +1489,7 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 	}
 	case CHUD_SHADER_METER_GRADIENT:
 	{
-		/* (chud_meter_gradient: the value across the sprite to scalar E, the
+		/* (INFERRED, no rule yet: the value across the sprite to scalar E, the
 		meter's most; a gradient of scalar B's width up to the amount in the
 		gradient colour, the empty colour past it) */
 		float most = scalar[4] > 0.0f ? scalar[4] : 255.0f, value = most * u, edge = scalar[0], width = scalar[1];
@@ -1428,7 +1519,7 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 		across the sprite. Round 14, as Halo 3's own budget meter shows (MCC's Halo 3 Forge, public
 		pictures: an opaque bar in the primary colour, the spent share at its left lightened towards
 		white): the whole sprite in the primary colour at its own alpha, the spent part lightened.
-		The meter shader's exact rule is still not read) */
+		INFERRED, no rule measured yet - to measure on the 360 referee) */
 		if (255.0f * u <= scalar[0])
 		{
 			for (k = 0; k < 3; k++)
@@ -1443,15 +1534,16 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 		}
 		break;
 	case CHUD_SHADER_CROSSHAIR:
-		/* (chud_crosshair: the neutral colour, the hostile at 1, the friendly at -1) */
+		/* (PV-5: the neutral colour, else the friendly one - which state value picks which is INFERRED: the
+		hostile at 1, the friendly at -1; PV-5 did not hit the hostile pattern, Q-PV-10) */
 		a = scalar[0] >= 1.0f ? b : scalar[0] <= -1.0f ? c : a;
 		for (k = 0; k < 3; k++)
 			out[k] = a[k];
 		out[3] = t[3];
 		break;
 	default:
-		/* (chud_simple: the primary and secondary background colours by green,
-		the highlight colour by blue) */
+		/* (PV-2, measured on Simple and Really Simple: the primary and secondary colours by green,
+		the highlight colour by blue. INFERRED: the same for every other shader type that lands here) */
 		for (k = 0; k < 3; k++)
 			out[k] = a[k] * t[1] + b[k] * (1.0f - t[1]) + c[k] * t[2];
 		out[3] = t[3];
@@ -1459,12 +1551,12 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 	}
 	for (k = 0; k < 4; k++)
 		out[k] = out[k] < 0.0f ? 0.0f : out[k] > 1.0f ? 1.0f : out[k];
-	/* (chud_compute_result_pixel: the colour goes to the gamma 2 frame as its
-	square root - render_target.fx; HALO_H3_HUD_GAMMA=0: as it is) */
-	if (h3_hud_gamma())
+	/* (PV-1: the colour is stored 32 x c and shown through the output ramp, hud_encode; before it was the square root
+	into the gamma 2 frame. HALO_H3_HUD_GAMMA=0: as it is) */
+	if (h3_hud_gamma() && !hud_premultiplied())
 	{
 		for (k = 0; k < 3; k++)
-			out[k] = sqrtf(out[k]);
+			out[k] = hud_encode(out[k]);
 	}
 }
 
@@ -1475,6 +1567,7 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	float scalar[6], key[4];
 	long tw = 4, th = 4, x, y;
 	int k;
+	boolean premultiplied = hud_premultiplied();
 	boolean dynamic = item->render.shader == CHUD_SHADER_METER || item->render.shader == CHUD_SHADER_METER_SHIELD ||
 		item->render.shader == CHUD_SHADER_METER_SINGLE ||
 		item->render.shader == CHUD_SHADER_METER_GRADIENT || item->render.shader == CHUD_SHADER_CROSSHAIR;
@@ -1492,7 +1585,8 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	key[1] = dynamic ? floorf(scalar[1] + 0.5f) : 0.0f;
 	key[2] = dynamic ? floorf(scalar[4] * 16.0f + 0.5f) : 0.0f;
 	key[3] = 0.0f;
-	if (item->made && item->made_width == width && item->made_height == height && !memcmp(key, item->made_key, sizeof(key)))
+	if (item->made && item->made_width == width && item->made_height == height && !memcmp(key, item->made_key, sizeof(key)) &&
+		item->premultiplied == premultiplied)
 		return item->texture != NULL;
 	scalar[0] = dynamic ? key[0] : scalar[0];
 	scalar[1] = dynamic ? key[1] : scalar[1];
@@ -1548,9 +1642,19 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 			{
 				float n = (float)((sy1 - sy0) * (sx1 - sx0));
 
-				o[0] = (unsigned char)(255.0f * sum[2] / sum[3] + 0.5f);
-				o[1] = (unsigned char)(255.0f * sum[1] / sum[3] + 0.5f);
-				o[2] = (unsigned char)(255.0f * sum[0] / sum[3] + 0.5f);
+				if (premultiplied)
+				{
+					/* (PV-1 stand-in: the mean of colour x alpha, linear as the stored value is, then encoded) */
+					o[0] = (unsigned char)(255.0f * hud_encode(sum[2] / n) + 0.5f);
+					o[1] = (unsigned char)(255.0f * hud_encode(sum[1] / n) + 0.5f);
+					o[2] = (unsigned char)(255.0f * hud_encode(sum[0] / n) + 0.5f);
+				}
+				else
+				{
+					o[0] = (unsigned char)(255.0f * sum[2] / sum[3] + 0.5f);
+					o[1] = (unsigned char)(255.0f * sum[1] / sum[3] + 0.5f);
+					o[2] = (unsigned char)(255.0f * sum[0] / sum[3] + 0.5f);
+				}
 				o[3] = (unsigned char)(255.0f * sum[3] / n + 0.5f);
 				/* (hud1, HZ-3: a scope mask's black is blended in linear light on the 360 - its frame a gamma target -,
 				this engine's HUD in the screen's encoded values: the alpha that darkens the encoded value as much,
@@ -1566,6 +1670,7 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	else
 		texture_update(item->texture, item->texels);
 	item->made = TRUE;
+	item->premultiplied = premultiplied;
 	item->made_width = width;
 	item->made_height = height;
 	memcpy(item->made_key, key, sizeof(key));
@@ -1574,7 +1679,8 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 
 /* ---------- private code: drawing */
 
-static void quad_draw(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color)
+static void quad_draw(struct bitmap_data *bitmap, float const (*corners)[2], float u0, float v0, float u1, float v1, pixel32 color,
+	boolean premultiplied)
 {
 	struct dynamic_screen_vertex vertices[4];
 	struct rasterizer_dynamic_screen_geometry_parameters parameters;
@@ -1592,7 +1698,8 @@ static void quad_draw(struct bitmap_data *bitmap, float const (*corners)[2], flo
 	csmemset(&parameters, 0, sizeof(parameters));
 	parameters.map_texture_scale[0].i = parameters.map_texture_scale[0].j = 1.0f;
 	parameters.map_scale[0].i = parameters.map_scale[0].j = 1.0f;
-	parameters.framebuffer_blend_function = 0;
+	/* (0 alpha blend; 7 src x 1 + dst x (1 - src alpha), for the PV-1 stand-in) */
+	parameters.framebuffer_blend_function = premultiplied ? 7 : 0;
 	parameters.map[0] = bitmap;
 	rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
 }
@@ -1604,7 +1711,7 @@ static void item_draw_rectangle(struct chud_item const *item, float x0, float y0
 {
 	long strips = (long)(fabsf(x1 - x0) / 48.0f) + 1, s;
 	float u_most = (float)item->made_width / (float)item->texture_width, v_most = (float)item->made_height / (float)item->texture_height;
-	pixel32 color = ((pixel32)(255.0f * (alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha) + 0.5f) << 24) | 0xFFFFFFUL;
+	pixel32 color = hud_vertex_color(alpha, item->premultiplied);
 
 	if (strips > 16)
 		strips = 16;
@@ -1619,7 +1726,7 @@ static void item_draw_rectangle(struct chud_item const *item, float x0, float y0
 		h3_hud_warp(xb, y0, &corners[1][0], &corners[1][1]);
 		h3_hud_warp(xb, y1, &corners[2][0], &corners[2][1]);
 		h3_hud_warp(xa, y1, &corners[3][0], &corners[3][1]);
-		quad_draw(item->texture, (float const (*)[2])corners, ua, mirror_y ? v_most : 0.0f, ub, mirror_y ? 0.0f : v_most, color);
+		quad_draw(item->texture, (float const (*)[2])corners, ua, mirror_y ? v_most : 0.0f, ub, mirror_y ? 0.0f : v_most, color, item->premultiplied);
 	}
 }
 
@@ -1629,7 +1736,7 @@ texture that wraps: the window's middle at `middle` of the sprite across
 static void item_draw_window(struct chud_item const *item, float x0, float y0, float x1, float y1, float middle, float alpha)
 {
 	float u_most = (float)item->made_width / (float)item->texture_width, v_most = (float)item->made_height / (float)item->texture_height;
-	pixel32 color = ((pixel32)(255.0f * (alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha) + 0.5f) << 24) | 0xFFFFFFUL;
+	pixel32 color = hud_vertex_color(alpha, item->premultiplied);
 	float start = middle - 0.5f * item->window[0], v0 = 0.5f * (1.0f - item->window[1]) * v_most, v1 = 0.5f * (1.0f + item->window[1]) * v_most;
 	float f = 0.0f;
 	int guard = 0;
@@ -1655,7 +1762,7 @@ static void item_draw_window(struct chud_item const *item, float x0, float y0, f
 		h3_hud_warp(xb, y0, &corners[1][0], &corners[1][1]);
 		h3_hud_warp(xb, y1, &corners[2][0], &corners[2][1]);
 		h3_hud_warp(xa, y1, &corners[3][0], &corners[3][1]);
-		quad_draw(item->texture, (float const (*)[2])corners, ua, v0, ub, v1, color);
+		quad_draw(item->texture, (float const (*)[2])corners, ua, v0, ub, v1, color, item->premultiplied);
 		f = f1;
 	}
 }
@@ -1674,7 +1781,7 @@ static void item_draw_beyond(struct chud_item const *item, float x0, float y0, f
 	/* (the texel at the sprite's corner away from the point: the box's far corner, half a texel in) */
 	float u = (x0 >= 0.5f * twice_x ? item->made_width - 0.5f : 0.5f) / (float)item->texture_width;
 	float v = (y0 >= 0.5f * twice_y ? item->made_height - 0.5f : 0.5f) / (float)item->texture_height;
-	pixel32 color = ((pixel32)(255.0f * (alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha) + 0.5f) << 24) | 0xFFFFFFUL;
+	pixel32 color = hud_vertex_color(alpha, item->premultiplied);
 	float boxes[4][4];
 	int b;
 
@@ -1700,7 +1807,7 @@ static void item_draw_beyond(struct chud_item const *item, float x0, float y0, f
 			h3_hud_warp(xb, boxes[b][1], &corners[1][0], &corners[1][1]);
 			h3_hud_warp(xb, boxes[b][3], &corners[2][0], &corners[2][1]);
 			h3_hud_warp(xa, boxes[b][3], &corners[3][0], &corners[3][1]);
-			quad_draw(item->texture, (float const (*)[2])corners, u, v, u, v, color);
+			quad_draw(item->texture, (float const (*)[2])corners, u, v, u, v, color, item->premultiplied);
 		}
 	}
 }
@@ -1708,7 +1815,7 @@ static void item_draw_beyond(struct chud_item const *item, float x0, float y0, f
 /* a line of the stroke font: its cap top at the canvas's (x, y), its cap
 height (canvas units) */
 /* one stroke of the stroke font, (ax, ay) to (bx, by) on the canvas, half its width either side */
-static void stroke_draw(float ax, float ay, float bx, float by, float half, pixel32 color)
+static void stroke_draw(float ax, float ay, float bx, float by, float half, pixel32 color, boolean premultiplied)
 {
 	float dx = bx - ax, dy = by - ay, length = sqrtf(dx * dx + dy * dy), nx, ny;
 	float corners[4][2];
@@ -1731,7 +1838,7 @@ static void stroke_draw(float ax, float ay, float bx, float by, float half, pixe
 		memcpy(swap, corners[0], sizeof(swap)), memcpy(corners[0], corners[3], sizeof(swap)), memcpy(corners[3], swap, sizeof(swap));
 		memcpy(swap, corners[1], sizeof(swap)), memcpy(corners[1], corners[2], sizeof(swap)), memcpy(corners[2], swap, sizeof(swap));
 	}
-	quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, color);
+	quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, color, premultiplied);
 }
 
 /* a line's width in the stroke font ('$' as its S) */
@@ -1758,9 +1865,11 @@ static float text_width(char const *text, float height)
 
 static void text_draw(char const *text, float x, float y, float height, float const *rgb, float alpha)
 {
-	boolean gamma = h3_hud_gamma();
-	pixel32 color = ((pixel32)(255.0f * alpha + 0.5f) << 24) | ((pixel32)(255.0f * (gamma ? sqrtf(rgb[0]) : rgb[0]) + 0.5f) << 16) |
-		((pixel32)(255.0f * (gamma ? sqrtf(rgb[1]) : rgb[1]) + 0.5f) << 8) | (pixel32)(255.0f * (gamma ? sqrtf(rgb[2]) : rgb[2]) + 0.5f);
+	boolean gamma = h3_hud_gamma(), premultiplied = hud_premultiplied();
+	/* (PV-1 stand-in: premultiplied, the encoded colour is of colour x alpha) */
+	float f = premultiplied ? (alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha) : 1.0f;
+	pixel32 color = ((pixel32)(255.0f * alpha + 0.5f) << 24) | ((pixel32)(255.0f * (gamma ? hud_encode(f * rgb[0]) : rgb[0]) + 0.5f) << 16) |
+		((pixel32)(255.0f * (gamma ? hud_encode(f * rgb[1]) : rgb[1]) + 0.5f) << 8) | (pixel32)(255.0f * (gamma ? hud_encode(f * rgb[2]) : rgb[2]) + 0.5f);
 	float half = 0.5f * H2_FONT_STROKE * height;
 
 	if (!h3_hud.white)
@@ -1787,14 +1896,14 @@ static void text_draw(char const *text, float x, float y, float height, float co
 			{
 				float const *a = h2_font_points[h2_font_strokes[s].first + p], *b = h2_font_points[h2_font_strokes[s].first + (p + 1) % n];
 
-				stroke_draw(x + a[0] * height, y + a[1] * height, x + b[0] * height, y + b[1] * height, half, color);
+				stroke_draw(x + a[0] * height, y + a[1] * height, x + b[0] * height, y + b[1] * height, half, color, premultiplied);
 			}
 		}
 		if (dollar)
 		{
 			float middle = x + 0.5f * (h2_font_glyphs[glyph].advance - H2_FONT_STROKE) * height;
 
-			stroke_draw(middle, y - 0.08f * height, middle, y + 1.08f * height, half, color);
+			stroke_draw(middle, y - 0.08f * height, middle, y + 1.08f * height, half, color, premultiplied);
 		}
 		x += h2_font_glyphs[glyph].advance * height;
 	}
@@ -1814,7 +1923,7 @@ static void rectangle_draw(float x0, float y0, float x1, float y1, pixel32 color
 	h3_hud_warp(x1, y0, &corners[1][0], &corners[1][1]);
 	h3_hud_warp(x1, y1, &corners[2][0], &corners[2][1]);
 	h3_hud_warp(x0, y1, &corners[3][0], &corners[3][1]);
-	quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, color);
+	quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, color, FALSE);
 }
 
 /* the score meter (multiplayer: Slayer, CTF and the others): Halo 3's sits
@@ -1991,6 +2100,13 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				alpha = 0.35f;
 			if (h3_hud.odst)
 				alpha *= item->rest_alpha;
+			/* (PV-2: the widget's alpha scale on Simple and Really Simple sprites - the helmet's edges 0.25; where the scale is
+			read from is INFERRED, see animation_rest_read's caller. INFERRED: the meters keep none (PV-3 / PV-4 name no scale,
+			Q-PV-8); not the scopes' items (hud1's), not an item whose rest is clear: those are the flashes, whose animations
+			this HUD does not play) */
+			else if (h3_pv1_enabled() && item->rest_alpha > 0.0f && !h3_hud1_scope_item(widget, item) &&
+				(item->render.shader == CHUD_SHADER_SIMPLE || item->render.shader == 24))
+				alpha *= item->rest_alpha;
 			if (item->kind == CHUD_ITEM_TEXT)
 			{
 				char text[16];
@@ -2116,7 +2232,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 							h3_hud_warp(cx + size, cy - size, &corners[1][0], &corners[1][1]);
 							h3_hud_warp(cx + size, cy + size, &corners[2][0], &corners[2][1]);
 							h3_hud_warp(cx - size, cy + size, &corners[3][0], &corners[3][1]);
-							quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, 0xE0FF3020UL);
+							quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, 0xE0FF3020UL, FALSE);
 						}
 					}
 				}
@@ -2330,8 +2446,7 @@ int h3_hud_draw(
 	}
 
 	/* (tests: HALO_H3_HUD_BACKDROP=RRGGBB, the view filled with a colour
-	under the HUD - two of them give the HUD's own colour and alpha a pixel,
-	~/halo-test-out/h3pc3-out/hud/tools/hudlayer.py) */
+	under the HUD - two of them give the HUD's own colour and alpha a pixel) */
 	{
 		char const *backdrop = h3_hud_setting("HALO_H3_HUD_BACKDROP");
 
@@ -2341,7 +2456,7 @@ int h3_hud_draw(
 
 			corners[1][0] = corners[2][0] = width;
 			corners[2][1] = corners[3][1] = height;
-			quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, 0xFF000000UL | (strtoul(backdrop, NULL, 16) & 0xFFFFFFUL));
+			quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, 0xFF000000UL | (strtoul(backdrop, NULL, 16) & 0xFFFFFFUL), FALSE);
 		}
 	}
 	if (h3_hud_setting("HALO_H3_HUD_LOG") && (game_time_get() % 60) == 0)
