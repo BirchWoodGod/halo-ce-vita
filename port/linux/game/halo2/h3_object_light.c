@@ -279,12 +279,16 @@ static struct h3_dominant
 {
 	long object;
 	float direction[3], intensity[3];
+	/* (rfix9, RL-7: the probe itself where it is order 2 with the dominant light - its four terms x the exposure - for
+	RT-8 to light each pixel by it; has_sh FALSE: an order 3 probe, the fit's lights used) */
+	boolean has_sh;
+	float sh[4][3];
 } dominants[H3_DOMINANT_SLOTS], dominant_first_person;
 
-static void dominant_keep(long object_index, float const d[3], float const intensity[3], float exposure)
+static void dominant_keep(long object_index, float const d[3], float const intensity[3], float exposure, float const (*sh)[3])
 {
 	struct h3_dominant *k = h3_first_person_light_pass ? &dominant_first_person : &dominants[object_index & (H3_DOMINANT_SLOTS - 1)];
-	int i;
+	int i, c;
 
 	k->object = h3_first_person_light_pass ? -2 : object_index;
 	for (i = 0; i < 3; i++)
@@ -292,6 +296,30 @@ static void dominant_keep(long object_index, float const d[3], float const inten
 		k->direction[i] = d[i];
 		k->intensity[i] = intensity[i] > 0.0f ? intensity[i] * exposure : 0.0f;
 	}
+	k->has_sh = sh != NULL;
+	for (c = 0; sh && c < 4; c++)
+		for (i = 0; i < 3; i++)
+			k->sh[c][i] = sh[c][i] * exposure;
+}
+
+/* (h3_obj8.inc) the model being drawn's order-2 probe (x the exposure, light units) and its dominant direction and
+intensity: TRUE when known */
+int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3])
+{
+	struct h3_dominant const *k;
+
+	if (model_first_person)
+		k = &dominant_first_person;
+	else if (model_object >= 0)
+		k = &dominants[model_object & (H3_DOMINANT_SLOTS - 1)];
+	else
+		return 0;
+	if (k->object != (model_first_person ? -2 : model_object) || !k->has_sh)
+		return 0;
+	memcpy(sh, k->sh, sizeof(k->sh));
+	memcpy(direction, k->direction, sizeof(k->direction));
+	memcpy(intensity, k->intensity, sizeof(k->intensity));
+	return 1;
 }
 
 /* (h3_obj8.inc) the dominant light of the model being drawn: TRUE and its direction (toward the light) and intensity */
@@ -475,6 +503,11 @@ void h3_model_scale_end(void)
 int h3_model_obj8_is_active(void)
 {
 	return model_obj8_active;
+}
+
+int h3_model_first_person(void)
+{
+	return model_first_person;
 }
 
 float h3_model_scale_light(void)
@@ -820,7 +853,8 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 	}
 	/* (rfix9, M4: the dominant light kept for RT-8's analytic specular - the probe's own intensity: the scenery and air
 	probes' as baked, the lightprobe's and the per-vertex mean's as read) */
-	dominant_keep(object_index, d, order_3 ? blended.intensity : intensity, globals.exposure * gain * gain * menu_gain * menu_gain);
+	dominant_keep(object_index, d, order_3 ? blended.intensity : intensity, globals.exposure * gain * gain * menu_gain * menu_gain,
+		order_3 ? NULL : (float const (*)[3])sh);
 	lighting->distant_light_count = 2;
 	for (k = 0; k < 3; k++)
 	{
@@ -883,7 +917,9 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 void h3_model_scale_begin(int sky, int effect_type, int first_person, long unique_identifier) { (void)sky; (void)effect_type; (void)first_person; (void)unique_identifier; }
 void h3_model_scale_end(void) { }
 int h3_model_obj8_is_active(void) { return 0; }
+int h3_model_first_person(void) { return 0; }
 int h3_obj8_dominant(float direction[3], float intensity[3]) { (void)direction; (void)intensity; return 0; }
+int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3]) { (void)sh; (void)direction; (void)intensity; return 0; }
 void h3_obj8_point_lights(void const *constants) { (void)constants; }
 void h3_obj8_point_lights_get(float out[2][12]) { memset(out, 0, sizeof(float[2][12])); }
 int h3_obj8_colour_mode(void const *colours) { (void)colours; return 0; }

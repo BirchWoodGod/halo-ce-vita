@@ -8983,7 +8983,7 @@ static struct
 {
 	const char *source;
 	GLuint fragment;
-	float uniforms[48][4];   /* (Halo 3 mode's water: 42) */
+	float uniforms[56][4];   /* (Halo 3 mode's water: 42; rfix9 RT-8: 52) */
 	int uniform_count;
 } halo2_custom_fragment;
 
@@ -9002,7 +9002,7 @@ static struct
 	GLint uniforms;
 	/* (rfix9, the rfix8 audit's M8: a fragment-only program's h2u as last uploaded - not uploaded again when the same -, and
 	its extra samplers' locations, looked up and set to their units once: a sampler uniform keeps its unit) */
-	float last[48][4];
+	float last[56][4];
 	int last_count;
 	BOOL samplers_known;
 	GLint sampler_locations[16];
@@ -9015,8 +9015,8 @@ static void halo2_custom_fragment_set(const char *source, const float *uniforms,
 
 	halo2_custom_fragment.source = source;
 	halo2_custom_fragment.fragment = 0;
-	if (vec4_count > 47)
-		vec4_count = 47;
+	if (vec4_count > 55)
+		vec4_count = 55;
 	halo2_custom_fragment.uniform_count = source ? vec4_count + 1 : 0;
 	if (source && uniforms && vec4_count > 0)
 		memcpy(&halo2_custom_fragment.uniforms[1][0], uniforms, sizeof(float) * 4 * (size_t)vec4_count);
