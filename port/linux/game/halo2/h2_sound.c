@@ -1968,6 +1968,33 @@ static void object_loops_update(void)
 	camera = observer_get_camera(0);
 	for (i = 0; i < OBJECT_LOOP_VOICES; i++)
 		h2_object_loops.voices[i].seen = FALSE;
+	/* (the log: every 10 s each kind's nearest object) */
+	{
+		static double said_at;
+		boolean say = object_loops_log() && h2_sound_globals.time - said_at >= 10.0;
+		static float nearest[OBJECT_LOOP_KINDS];
+
+		if (say)
+		{
+			for (i = 0; i < h2_object_loops.kind_count; i++)
+			{
+				if (nearest[i] < 1.0e8f && nearest[i] > 0.f)
+					platform_log("h2 objloop: nearest %s %.1f at %.1f s", h2_object_loops.kinds[i].short_name, nearest[i], h2_sound_globals.time);
+				nearest[i] = 1.0e9f;
+			}
+			said_at = h2_sound_globals.time;
+		}
+		object_iterator_new(&iterator, _object_mask_scenery | _object_mask_device | _object_mask_vehicle, 0);
+		while (object_loops_log() && (object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+		{
+			short k = object_loop_kind_of(object->definition_index);
+			real x = object->object.position.x - camera->position.x, y = object->object.position.y - camera->position.y,
+				z = object->object.position.z - camera->position.z, dd = (real)sqrt(x * x + y * y + z * z);
+
+			if (k != NONE && (nearest[k] <= 0.f || dd < nearest[k]))
+				nearest[k] = dd;
+		}
+	}
 	object_iterator_new(&iterator, _object_mask_scenery | _object_mask_device | _object_mask_vehicle, 0);
 	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
 	{
