@@ -11,6 +11,10 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- As a game starts, the log says how long each machine took to load the
+  map, then the whole wait and which machine everyone waited for (the server
+  itself when it took longest). A machine left out for still loading is
+  named too. The lines begin with `load times:`.
 - Lua scripts written for SAPP run on the server: put them in `sapp/lua`
   and load them with `lua_load` (on the console, or in `sapp/init.txt`).
   Nothing runs until you load one. See [docs/lua.md](docs/lua.md).

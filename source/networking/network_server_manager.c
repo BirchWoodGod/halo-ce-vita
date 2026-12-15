@@ -2529,6 +2529,135 @@ static boolean network_game_server_opence_round_start(
 	return FALSE;
 }
 
+/* port: a dedicated server says in its log how long each machine took to
+load a game's map, counted from the start sent to the machines, then how long
+the whole wait was and which machine the others waited for, and a machine
+left out of the game for still loading. Nothing is sent: only the log says it */
+static struct
+{
+	/* when the start was sent (system_milliseconds, 0: no wait timed) */
+	unsigned long started;
+	unsigned long slowest;
+	/* the machine that took longest so far (NONE: none yet), and whether it
+	was the server's own */
+	long slowest_machine;
+	boolean slowest_local;
+} network_game_server_load_times = { 0, 0, NONE, FALSE };
+
+static void network_game_server_load_times_start(
+	void)
+{
+	network_game_server_load_times.started = system_milliseconds() | 1;
+	network_game_server_load_times.slowest = 0;
+	network_game_server_load_times.slowest_machine = NONE;
+	network_game_server_load_times.slowest_local = FALSE;
+}
+
+static real network_game_server_load_times_seconds(
+	unsigned long milliseconds)
+{
+	return (real)milliseconds / 1000.0f;
+}
+
+static unsigned long network_game_server_load_times_elapsed(
+	void)
+{
+	return network_game_server_load_times.started ? system_milliseconds() - network_game_server_load_times.started : 0;
+}
+
+/* the machine's players' names, ", " between them, else "machine <n>" */
+static void network_game_server_load_times_names(
+	struct network_game_server *server,
+	long machine_index,
+	char *text,
+	long size)
+{
+	long index;
+	long length = 0;
+
+	text[0] = 0;
+	for (index = 0; index < MAXIMUM_NETWORK_PLAYER_COUNT && length < size - 1; index++)
+	{
+		struct network_player const *player = &server->game.players[index];
+		char name[NETWORK_GAME_SERVER_NAME_TEXT_SIZE];
+		int written;
+
+		if (!network_player_is_valid(player) || player->machine_index != machine_index)
+			continue;
+		network_game_server_player_name_text(player, name, sizeof(name));
+		written = snprintf(text + length, (size_t)(size - length), "%s%s", length ? ", " : "", name);
+		if (written < 0)
+			break;
+		length += written;
+	}
+	if (!text[0])
+		snprintf(text, (size_t)size, "machine %ld", machine_index);
+}
+
+static void network_game_server_load_times_machine_loaded(
+	struct network_game_server *server,
+	struct network_game_server_client_machine *machine,
+	long still_loading)
+{
+	unsigned long elapsed = network_game_server_load_times_elapsed();
+	boolean local = network_game_server_client_machine_is_local(server, machine);
+	char names[128];
+
+	if (!network_game_server_load_times.started)
+		return;
+	/* (the slowest is weighed for every machine, the server's too, before
+	anything is said) */
+	if (network_game_server_load_times.slowest_machine == NONE || elapsed >= network_game_server_load_times.slowest)
+	{
+		network_game_server_load_times.slowest = elapsed;
+		network_game_server_load_times.slowest_machine = machine->machine_index;
+		network_game_server_load_times.slowest_local = local;
+	}
+	if (local)
+		csstrncpy(names, "the server", sizeof(names) - 1);
+	else
+		network_game_server_load_times_names(server, machine->machine_index, names, sizeof(names));
+	names[sizeof(names) - 1] = 0;
+	if (local)
+		network_event("load times: %s loaded the map in %.1f s%s", names,
+			network_game_server_load_times_seconds(elapsed), still_loading ? "" : ", the last");
+	else
+		network_event("load times: %s (machine %ld) loaded the map in %.1f s%s", names, (long)machine->machine_index,
+			network_game_server_load_times_seconds(elapsed), still_loading ? "" : ", the last");
+}
+
+static void network_game_server_load_times_done(
+	struct network_game_server *server)
+{
+	char names[128] = "";
+
+	if (!network_game_server_load_times.started)
+		return;
+	if (network_game_server_load_times.slowest_local)
+		csstrncpy(names, "the server", sizeof(names) - 1);
+	else if (network_game_server_load_times.slowest_machine != NONE)
+		network_game_server_load_times_names(server, network_game_server_load_times.slowest_machine, names,
+			sizeof(names));
+	names[sizeof(names) - 1] = 0;
+	network_event("load times: the machines took %.1f s to load%s%s%s",
+		network_game_server_load_times_seconds(network_game_server_load_times_elapsed()),
+		names[0] ? " (the slowest: " : "", names, names[0] ? ")" : "");
+	network_game_server_load_times.started = 0;
+}
+
+static void network_game_server_load_times_left_out(
+	struct network_game_server *server,
+	long machine_index)
+{
+	char names[128];
+
+	if (!network_game_server_load_times.started)
+		return;
+	network_game_server_load_times_names(server, machine_index, names, sizeof(names));
+	network_event("load times: %s (machine %ld) still hadn't loaded the map after %.1f s: left out of the game",
+		names, machine_index, network_game_server_load_times_seconds(network_game_server_load_times_elapsed()));
+}
+
 boolean network_game_server_start_network_game(
 	struct network_game_server *server)
 {
@@ -2565,6 +2694,9 @@ boolean network_game_server_start_network_game(
 			else
 				network_event("signalling client machines to begin loading for network game (some machines missed it)");
 			server->sent_start_game_message = TRUE;
+			/* port: a dedicated server times each machine's load */
+			if (dedicated_server_active())
+				network_game_server_load_times_start();
 			csmemcpy(network_game_server_start_players, server->game.players,
 				sizeof(network_game_server_start_players));
 			success = TRUE;
@@ -3059,6 +3191,7 @@ void network_game_server_all_machines_have_loaded(
 	long client_machine_index;
 
 	network_event("all machines have successfully loaded");
+	network_game_server_load_times_done(server);
 
 	server->state = _network_game_server_state_ingame;
 	server->time_of_first_client_loading_completion = 0;
@@ -3133,6 +3266,7 @@ void network_game_server_client_machine_game_loading_complete(
 	{
 		network_event("still waiting for machines to finish loading (%ld left)", loading_machine_count);
 	}
+	network_game_server_load_times_machine_loaded(server, machine, loading_machine_count);
 
 	if (all_machines_loaded == TRUE)
 		network_game_server_all_machines_have_loaded(server);
@@ -6708,6 +6842,7 @@ static boolean network_game_server_idle_pregame_tasks(
 							sizeof(ascii_name))
 							? ascii_name
 							: "<unknown name>");
+					network_game_server_load_times_left_out(server, server->client_machines[i].machine_index);
 					removed = network_game_server_remove_client_machine_from_game(
 						server,
 						&server->client_machines[i]);
