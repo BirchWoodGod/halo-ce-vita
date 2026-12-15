@@ -339,6 +339,20 @@ H3_ALIGN static boolean h3o8_objects_on(void)
 	return h3_obj8_on("HALO_H3_OBJ_DISC_MATERIALS") && h3_obj8_on("HALO_H3_OBJ8_DRAW");
 }
 
+/* (rfix10, M4) whether a blended sandbox material (its short name) is hidden: HALO_H3_SANDBOX_BLENDED unset/0 the wheel
+blurs only, 1 none, 2 all */
+H3_ALIGN static boolean h3o8_blended_hidden(char const *name)
+{
+	char const *setting = getenv("HALO_H3_SANDBOX_BLENDED");
+	int mode = setting && *setting ? atoi(setting) : 0;
+
+	if (mode == 1)
+		return FALSE;
+	if (mode == 2)
+		return TRUE;
+	return name && strstr(name, "blur") != NULL;
+}
+
 /* a render method of the level's map made a record (as h3t4_plain makes a level material's, its own tint and share
 computed here: the sandbox's model shader has no level bitmap of it); its index, NONE none */
 H3_ALIGN static long h3o8_object_record(struct build *build, long method)
@@ -374,9 +388,13 @@ H3_ALIGN static long h3o8_object_record(struct build *build, long method)
 	as an opaque model shader: the Mongoose's, the Warthog's, the Chopper's wheels hidden under solid dark discs. Halo 3
 	blends them by alpha its functions drive (a wheel blur shows only at speed); this engine draws no blended sandbox
 	material yet, so their draws are discarded here - the geometry and the level's tags kept as they were (the replays'
-	object hashes). A STAND-IN. HALO_H3_SANDBOX_BLENDED=1: drawn as before) */
-	if ((blend == 2 || blend == 3) && !(getenv("HALO_H3_SANDBOX_BLENDED") && atoi(getenv("HALO_H3_SANDBOX_BLENDED"))) &&
-		h3o8_materials_ready() && (r = h3t4_record_new(NULL, _h3t4_plain, name)))
+	object hashes). A STAND-IN. HALO_H3_SANDBOX_BLENDED=1: drawn as before.
+	(rfix10, the rfix9 audit's M4) Only the wheel blurs - the materials named *blur* (mongoose_blur, blur,
+	brute_chopper_blur, hornet_blur: questions.md Q-R9-3) - are hidden: a vehicle's glass, a scope's lens, a weapon's
+	decal are blended too and were hidden with them; they draw as rfix8 drew them until the blended sandbox path exists.
+	HALO_H3_SANDBOX_BLENDED=2: every blended material hidden, as rfix9) */
+	if ((blend == 2 || blend == 3) && h3o8_blended_hidden(name) && h3o8_materials_ready() &&
+		(r = h3t4_record_new(NULL, _h3t4_plain, name)))
 	{
 		r->object_tag_plus_one = method + 1;
 		r->hidden = TRUE;
