@@ -2537,6 +2537,7 @@ h3fx1_weapon_purposes): its own lights and lens flares (ligh, lens attachments -
 rocket's, the flak bolt's) made; how many in h3fx1_projectile_lights_made */
 static boolean h3fx1_projectile_lights_wanted;
 static long h3fx1_projectile_lights_made;
+static boolean h3fx1_projectile_glows;   /* (its attached effect has a light volume: a plasma bolt, a needle, a spike) */
 
 /* a Halo 3 projectile's attachments (obje's 0xBC: 0x20 each - type 0,
 marker sid 0x10) on this engine's projectile named name: an attached
@@ -2593,6 +2594,19 @@ H2_ALIGN static void h3fx_projectile_attachments(struct build *build, unsigned l
 			unsigned long events, parts;
 			short effect;
 
+			/* (render11: whether it glows - a light volume part in its effect) */
+			if (h3fx1_projectile_lights_wanted && h3_cache_tag_get(cache, tag, &t) &&
+				h3_cache_block(cache, t.address + H3FXT_EFFE_EVENTS, H3FXT_EVENT_SIZE, &event_count, &events))
+			{
+				for (e = 0; e < event_count; e++)
+				{
+					if (!h3_cache_block(cache, events + H3FXT_EVENT_SIZE * (unsigned long)e + H3FXT_EVENT_PARTS, H3FXT_PART_SIZE, &part_count, &parts))
+						continue;
+					for (j = 0; j < part_count; j++)
+						if (h3_cache_read32(cache, parts + H3FXT_PART_SIZE * (unsigned long)j + 0xC) == 'ltvl')
+							h3fx1_projectile_glows = TRUE;
+				}
+			}
 			/* (its contrails: ribbons at the attachment's marker) */
 			if (h3_cache_tag_get(cache, tag, &t) && h3_cache_block(cache, t.address + H3FXT_EFFE_EVENTS, H3FXT_EVENT_SIZE, &event_count, &events) &&
 				h3fx_knob("HALO_H3_FX_CONTRAILS"))
@@ -3436,15 +3450,18 @@ H2_ALIGN static void h3fx1_strip(struct build *build, char const *name, unsigned
 
 /* (render11, the h3-fx1 audit's M1) a made Halo 3 weapon's projectile (h3fx_projectile_purposes) with its own lights:
 the stand-in's lights dropped only where Halo 3's were made - a plasma rifle's or plasma pistol's bolt, which has none
-of its own (a light volume only), keeps the stand-in's light and still lights the walls it passes; its lens flares
+of its own (a light volume only: it glows), keeps the stand-in's light and still lights the walls it passes; its lens flares
 and light volumes dropped as h3-fx1 */
 H2_ALIGN static void h3fx1_weapon_projectile(struct build *build, long tag, char const *name)
 {
 	h3fx1_projectile_lights_wanted = TRUE;
 	h3fx1_projectile_lights_made = 0;
+	h3fx1_projectile_glows = FALSE;
 	h3fx_projectile_purposes(build, tag, name);
 	h3fx1_projectile_lights_wanted = FALSE;
-	if (h3fx1_projectile_lights_made > 0 || !h3fx1_on("HALO_H3_FX1_PROJECTILE_LIGHTS") ||
+	/* (the stand-in's light kept only for a glowing bolt with no light of its own - not for the laser's beams, whose
+	stand-in's light is the kit plasma pistol's green) */
+	if (h3fx1_projectile_lights_made > 0 || !h3fx1_projectile_glows || !h3fx1_on("HALO_H3_FX1_PROJECTILE_LIGHTS") ||
 		(getenv("HALO_H3_FX1_STRIP_ALWAYS") && atoi(getenv("HALO_H3_FX1_STRIP_ALWAYS"))))
 		h3fx1_strip(build, name, 'proj', 1);
 	else
