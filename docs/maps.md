@@ -475,7 +475,10 @@ builds and the 64-bit Android app (its Import maps, SPV3, Lua puts them there):
   refused, and the log says why;
 - a mod with its own menus (its `ui.yelo`) goes in its own folder,
   `assets_halo/<name>`, with its maps and resource maps, and shows as a mode in
-  Play, like a map pack. Its menus' scripts may do no more than any map's.
+  Play, like a map pack. Its menus' scripts may do no more than any map's;
+- an `initc.txt` in `assets_halo/os` (or in a mod's own folder, when you play
+  that mod) runs at startup right after `init.txt`, the way OpenSauce runs it.
+  It's your own file, like `init.txt`: no download or import ever writes one.
 
 SPV3 goes in `assets_halo/spv3` (above). Bring your own copies, and report what
 breaks with your debug.txt.

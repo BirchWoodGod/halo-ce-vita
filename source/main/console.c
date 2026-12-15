@@ -65,6 +65,7 @@ symbols in this file:
 #include "lua_scripting.h"
 #include "script_rcon.h"
 #include "spv3_mode.h" /* port: SPV3's initc.txt (port/linux/game/spv3_mode.c) */
+#include "opensauce_initc.h" /* port: OpenSauce's initc.txt (port/linux/game/opensauce_initc.c) */
 #if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 #include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
 #endif
@@ -947,6 +948,9 @@ void console_startup(
 	/* port: in SPV3 mode, SPV3's initc.txt after it, with its launcher's
 	resume (spv3_mode.c) */
 	spv3_mode_run_initc();
+	/* port: and outside SPV3 mode, OpenSauce's initc.txt from where its maps
+	are, its player settings only (opensauce_initc.c) */
+	opensauce_initc_run();
 #endif
 
 	return;
