@@ -2591,6 +2591,19 @@ static void platform_renderer_record_clear(void)
 }
 #endif
 
+#ifdef HALO_ARK
+/* Project Ark (port/linux/game/ark_mode.c): which of its games is picked,
+asked once the window is up and the launcher has applied this run's mode
+(--mode, launcher.mode, a Play list pick), so the log says so before
+anything loads. ark_mode_game keeps its first answer for the run */
+static void platform_ark_game_logged(void)
+{
+	int ark_mode_game(void);
+
+	ark_mode_game();
+}
+#endif
+
 BOOL platform_video_initialize(unsigned long width, unsigned long height)
 {
 	int version;
@@ -2781,6 +2794,9 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	{
 		platform_event_thread = SDL_GetCurrentThreadID();
 		platform_log("renderer: vulkan (the window is made; the backend starts with the device)");
+#ifdef HALO_ARK
+		platform_ark_game_logged();
+#endif
 		return TRUE;
 	}
 #endif
@@ -2793,6 +2809,9 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 #ifdef HALO_LAUNCHER
 		/* (the launcher starts bgfx itself to draw: xgpu_bgfx_launcher_frame) */
 		launcher_at_start();
+#endif
+#ifdef HALO_ARK
+		platform_ark_game_logged();
 #endif
 		return TRUE;
 	}
@@ -2917,6 +2936,9 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	/* the launcher, before the game draws or loads anything, when it was
 	asked for (--setup, a key held, the maps not right) */
 	launcher_at_start();
+#endif
+#ifdef HALO_ARK
+	platform_ark_game_logged();
 #endif
 	return TRUE;
 }

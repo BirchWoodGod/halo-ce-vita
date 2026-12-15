@@ -2,9 +2,9 @@
 
 Forge is a layout editor for the multiplayer maps and the campaign missions. You fly the map as a monitor, place, move, turn and delete objects, put down your own spawn points, teleporters and game type objects (CTF flags, hill points, oddball spawns, race checkpoints), place AI characters (from your own campaign maps), and save the result as a layout. A saved layout can then be played as a normal game of any game type.
 
-It's off by default. Turn it on with FORGE in the Delta Guide's SETTINGS, or `game.forge = true` in `config.toml` (`HALO_FORGE=1`). The Multiplayer menu shows FORGE the next time the menus load. Forge is local only: a Forge game is a game you play alone, and a layout is played as a local game. Nothing of it is sent over the network.
+It's on by default on the computers. Turn it off or on with FORGE in the Delta Guide's SETTINGS, or `game.forge` in `config.toml` (`HALO_FORGE=1`). The Multiplayer menu shows or hides FORGE at once. Forge is local only: a Forge game is a game you play alone, and a layout is played as a local game. Nothing of it is sent over the network.
 
-On Android, Forge needs a controller: FORGE shows in the Guide's SETTINGS and in the Multiplayer menu while one is connected. The touch controls don't have Forge's buttons yet.
+On Android, Forge needs a controller: FORGE shows in the Guide's SETTINGS and in the Multiplayer menu while one is in use. The touch controls don't have Forge's buttons yet.
 
 ## Starting from the menus
 

@@ -299,6 +299,47 @@ dedicated server keeps waiting for a second player: it never needs this. */
 #define DEFAULT_START_ALONE "true"
 #endif
 
+/* the console builds (the original Xbox, the Xbox 360, the Wii U, the
+Switch, the other ports of console_build.py) and the Steam Link, whose
+defaults below stay as they were */
+#if defined(HALO_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER) || defined(HALO_SWITCH_CONSOLE) || \
+	defined(HALO_WIIU_CONSOLE) || defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || \
+	defined(HALO_STEAMLINK)
+#define CONSOLE_DEFAULTS 1
+#endif
+
+/* Forge (game.forge) on by default on the computers since v0.9.3: FORGE in
+the Multiplayer menu. The consoles and the server keep it off */
+#if defined(CONSOLE_DEFAULTS) || defined(HALO_SERVER)
+#define DEFAULT_FORGE "false"
+#else
+#define DEFAULT_FORGE "true"
+#endif
+
+/* voice chat (audio.voice_chat): push to talk by default since v0.9.3, so
+that other players are heard and nothing is sent until the player holds the
+talk key. "off" also hears nobody. The consoles and the server keep it off */
+#if defined(CONSOLE_DEFAULTS) || defined(HALO_SERVER)
+#define DEFAULT_VOICE_CHAT "\"off\""
+#else
+#define DEFAULT_VOICE_CHAT "\"push_to_talk\""
+#endif
+
+/* the 64-bit computers' sharper textures since v0.9.3: anisotropic
+filtering at 16X and every model at full detail at any distance, which the
+Xbox had neither of. On an M-series Mac at 1920x1080 neither cost anything
+the frame times could show, on bgfx (Metal) or OpenGL, at b30's start or
+a10's first fight. The 32-bit builds, for older computers, Android, the
+consoles and the server keep the Xbox's (the Xbox preset sets them back,
+Performance as well) */
+#if defined(HALO_64BIT) && !defined(HALO_ANDROID) && !defined(HALO_SERVER) && !defined(CONSOLE_DEFAULTS)
+#define DEFAULT_ANISOTROPIC_FILTERING "16"
+#define DEFAULT_FULL_MODEL_DETAIL "true"
+#else
+#define DEFAULT_ANISOTROPIC_FILTERING "0"
+#define DEFAULT_FULL_MODEL_DETAIL "false"
+#endif
+
 /* What draws the Chupathingy menus' Video, Audio and Network Setup and
 Delta Privacy: the overlay where the build has it (the Guide's builds,
 menu_screens.c), the pages of widgets elsewhere (the consoles, which show
@@ -599,10 +640,10 @@ static const struct config_setting config_settings[] =
 		"them sharp (best with a higher display.shadow_resolution). The\n"
 		"rasterizer_shadows_convolution console global sets it until this\n"
 		"changes." },
-	{ "display.anisotropic_filtering", _config_integer, "0", "HALO_ANISOTROPIC_FILTERING", _environment_value,
-		_platform_all,
+	{ "display.anisotropic_filtering", _config_integer, DEFAULT_ANISOTROPIC_FILTERING, "HALO_ANISOTROPIC_FILTERING",
+		_environment_value, _platform_all,
 		"Sharper textures seen at an angle: 0, 2, 4, 8 or 16.\n"
-		"0 is off, as on the Xbox." },
+		"0 is off, as on the Xbox. 16 by default on the 64-bit computers." },
 	{ "display.field_of_view", _config_real, "70.0", "HALO_FIELD_OF_VIEW", _environment_value, _platform_all | _platform_xbox,
 		"The first-person field of view in degrees, from 50 to 120.\n"
 		"The Xbox used 70." },
@@ -916,9 +957,10 @@ static const struct config_setting config_settings[] =
 		_platform_all,
 		"Draw Custom Edition and HaloMD maps to 2250, as Chimera does.\n"
 		"Off keeps 1024, as Halo PC did. The Xbox's maps keep theirs." },
-	{ "display.full_model_detail", _config_boolean, "false", "HALO_FULL_MODEL_DETAIL", _environment_value,
-		_platform_all,
-		"Draw every model at full detail at any distance." },
+	{ "display.full_model_detail", _config_boolean, DEFAULT_FULL_MODEL_DETAIL, "HALO_FULL_MODEL_DETAIL",
+		_environment_value, _platform_all,
+		"Draw every model at full detail at any distance. On by default on the\n"
+		"64-bit computers; the Xbox lowered the detail with distance." },
 	{ "display.per_pixel_lighting", _config_boolean, "false", "HALO_PER_PIXEL_LIGHTING", _environment_value,
 		_platform_all,
 		"Light models for each pixel instead of each vertex." },
@@ -1252,11 +1294,11 @@ static const struct config_setting config_settings[] =
 		"between neighboring samples, the brightest and harshest." },
 #ifdef HALO_PORT_VOICE_AUDIO
 	/* ---- voice chat (port/linux/src/voice.c, port/linux/game/voice_game.c) */
-	{ "audio.voice_chat", _config_string, "\"off\"", "HALO_VOICE_CHAT", _environment_value, _platform_all,
-		"Voice chat: \"off\" (the default), \"push_to_talk\" (hold V, or the\n"
-		"D-pad right) or \"open_mic\" (talks while you speak). The microphone\n"
-		"opens only when you first talk. Voice goes through the game's host and\n"
-		"is never recorded." },
+	{ "audio.voice_chat", _config_string, DEFAULT_VOICE_CHAT, "HALO_VOICE_CHAT", _environment_value, _platform_all,
+		"Voice chat: \"push_to_talk\" (the default: hold V, or the D-pad\n"
+		"right), \"open_mic\" (talks while you speak) or \"off\" (you neither\n"
+		"talk nor hear anyone). The microphone opens only when you first talk.\n"
+		"Voice goes through the game's host and is never recorded." },
 	{ "audio.voice_channel", _config_string, "\"team\"", "HALO_VOICE_CHANNEL", _environment_value, _platform_all,
 		"The channel you talk on: \"party\", \"team\", \"proximity\" (players\n"
 		"near you, heard from where you are) or \"everyone\" (if the host\n"
@@ -2135,11 +2177,11 @@ static const struct config_setting config_settings[] =
 		"while the folder is empty. Local games only: a network game plays the\n"
 		"map's own tags. See docs/mods.md." },
 #ifndef HALO_CONSOLE_NO_FORGE
-	{ "game.forge", _config_boolean, "false", "HALO_FORGE", _environment_value, _platform_all,
+	{ "game.forge", _config_boolean, DEFAULT_FORGE, "HALO_FORGE", _environment_value, _platform_all,
 		"Forge, the layout editor of the multiplayer maps and the campaign\n"
 		"missions (their AI characters): FORGE in the Multiplayer menu, and the\n"
-		"console's forge commands. Local games only.\n"
-		"FORGE in the Delta Guide's SETTINGS. See docs/forge.md." },
+		"console's forge commands. Local games only. On by default on the\n"
+		"computers. FORGE in the Delta Guide's SETTINGS. See docs/forge.md." },
 	/* (forge.h FORGE_BUILD_MAXIMUM_OBJECTS and _AI: a build with the console's
 	tables keeps the console's numbers) */
 #ifdef HALO_CONSOLE_LIMITS
@@ -3535,9 +3577,10 @@ kept for display.glow's retired values and never used; 15, the Chupathingy
 menus' settings pages on the overlay (display.menus_engine, v0.9.3), asked
 of the files with the Chupathingy menus only (config_find_new_defaults);
 16, the glow without the sun's light shafts, display.glow "shafts" retired
-(config_glow_shafts_pending, v0.9.3). A file answered for an earlier
-generation is asked about the later ones only */
-#define CONFIG_DEFAULTS_GENERATION 16
+(config_glow_shafts_pending, v0.9.3); 17, Forge, push to talk, anisotropic
+filtering and full model detail on the computers (v0.9.3). A file answered
+for an earlier generation is asked about the later ones only */
+#define CONFIG_DEFAULTS_GENERATION 17
 /* (generation 13's question: config_frame_rate_pending) */
 #define CONFIG_FRAME_RATE_GENERATION 13
 /* (generation 16's: config_glow_shafts_pending) */
@@ -4361,6 +4404,22 @@ static const struct
 	Network Setup and Delta Privacy on the overlay (a file that names
 	"widgets" keeps them) */
 	{ "display.menus_engine", "\"widgets\"", 0, "The new Video, Audio and Network pages", 15 },
+#endif
+#if !defined(CONSOLE_DEFAULTS) && !defined(HALO_SERVER) && !defined(HALO_CONSOLE_NO_FORGE)
+	/* Forge off, the default until 0.9.3 put FORGE in the computers'
+	Multiplayer menu (a file that names false keeps it off) */
+	{ "game.forge", "false", 0, "Forge in the Multiplayer menu", 17 },
+#endif
+#if !defined(CONSOLE_DEFAULTS) && !defined(HALO_SERVER) && defined(HALO_PORT_VOICE_AUDIO)
+	/* voice chat off, hearing nobody, the default until 0.9.3 made it push
+	to talk (a file that names "off" keeps it) */
+	{ "audio.voice_chat", "\"off\"", 0, "Voice chat: hear others, hold V or the D-pad right to talk", 17 },
+#endif
+#if defined(HALO_64BIT) && !defined(HALO_ANDROID) && !defined(HALO_SERVER) && !defined(CONSOLE_DEFAULTS)
+	/* the Xbox's texture sampling and model detail, the defaults until
+	0.9.3 (a file that names 0 or false keeps them) */
+	{ "display.anisotropic_filtering", "0", 0, "Sharper textures at an angle (16X anisotropic filtering)", 17 },
+	{ "display.full_model_detail", "false", 0, "Full model detail at any distance", 17 },
 #endif
 };
 
@@ -5988,6 +6047,7 @@ static const struct
 	{ "display.particle_ticks", "particle_ticks", 0, 0, 0, "true", NULL },
 	{ "display.shadow_resolution", "shadows", 0, 0, 0, "128", NULL },
 	{ "display.anisotropic_filtering", "aniso", 0, 0, 0, "0", NULL },
+	{ "display.full_model_detail", "model_detail", 0, 0, 0, "false", NULL },
 	{ "display.anti_aliasing", "aa", 0, 0, 0, "off", NULL },
 	{ "display.per_pixel_lighting", "per_pixel", 0, 0, 0, "false", NULL },
 	{ "display.light_effects", "light_effects", 0, 0, 0, "off", NULL },
@@ -6178,6 +6238,8 @@ static const struct
 } config_look_knobs[] =
 {
 	{ "display.shadow_resolution", "shadows", { NULL, "128" } },
+	{ "display.anisotropic_filtering", "aniso", { NULL, "0" } },
+	{ "display.full_model_detail", "model_detail", { NULL, "false" } },
 	/* (the light effects, the doors and the rest: the lighting's level,
 	config_lighting_knobs) */
 	{ "display.lighting", "lighting", { NULL, "xbox" } },

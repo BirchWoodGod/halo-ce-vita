@@ -604,6 +604,24 @@ static void translate_ark(const char *cursor, char *resolved, unsigned long size
 	snprintf(resolved, size, "%s", found);
 	*rest = cursor + length;
 }
+
+/* maps_halo3\... the same way, for the mode's Halo 3: MCC's halo3/maps in place where the data root has no
+maps_halo3 with Halo 3's maps (ark_files.h) */
+static void translate_ark_halo3(const char *cursor, char *resolved, unsigned long size, const char **rest)
+{
+	static const char folder[] = ARK_FILES_HALO3_FOLDER;
+	char found[1024];
+	unsigned long length = sizeof(folder) - 1;
+
+	while (*cursor == '\\' || *cursor == '/')
+		cursor++;
+	if (strncasecmp(cursor, folder, length) || (cursor[length] && cursor[length] != '\\' && cursor[length] != '/'))
+		return;
+	if (ark_files_halo3_local() || !ark_files_halo3_folder(found, sizeof(found)) || strlen(found) >= size)
+		return;
+	snprintf(resolved, size, "%s", found);
+	*rest = cursor + length;
+}
 #endif
 
 /* the save root's folder of the drives (platform_save_drive_folder) */
@@ -1354,6 +1372,9 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 		/* port: Project Ark's files in MCC's install, in place (ark_files.c) */
 		if (drive == 'd')
 			translate_ark(cursor, resolved, sizeof(resolved), &cursor);
+		/* (and the mode's Halo 3 maps) */
+		if (drive == 'd')
+			translate_ark_halo3(cursor, resolved, sizeof(resolved), &cursor);
 #endif
 	}
 	else

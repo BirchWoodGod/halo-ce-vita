@@ -4415,8 +4415,10 @@ enum
 #endif
 #ifdef UI_WIDGET_COOP_ITEM
 	/* ONLINE CO-OP, a copy under ONLINE GAMES (and FIND GAME) with the
-	Chupathingy menus, which host network co-op (as it is when the tags
-	load: online_games.coop): the host flow, on the campaign
+	menus that have GAME SETUP (the Chupathingy menus, and the Xbox's on
+	the desktop: menu_tags.c's pc_menus_host_setup), which host network
+	co-op (as it is when the tags load: online_games.coop): the host flow,
+	on the campaign
 	(menu_functions.c's pc_menus_coop_online); and on a console that plays
 	network co-op (HALO_CONSOLE_NETWORK_COOP), in the Xbox's menus it has */
 	ONLINE_GAMES_COOP_MOST = 1,
@@ -4474,6 +4476,11 @@ static struct
 	/* the FORGE row is in the list (game.forge) */
 	boolean forge;
 	boolean forge_described;
+	/* the menu as its tags have it (the list's own items, the screen and
+	its line), for the rows to be put in again: online_games_refresh */
+	struct ui_widget_child_reference *original_children;
+	long screen_tag;
+	long line_tag;
 } online_games = { NONE, NONE, NULL, FALSE };
 
 #define ONLINE_GAMES_ITEMS_ADDED online_games.added
@@ -4491,24 +4498,25 @@ if it is there) */
 #ifdef HALO_GAME_BROWSER
 static void ui_widget_setup_entry_tags_loaded(void);
 #endif
+#ifdef HALO_GUIDE
+static void ui_widget_main_quit_tags_loaded(void);
+#endif
 
-void ui_widget_online_games_tags_loaded(
-	void)
+/* the Multiplayer menu's list with the rows added: the items after ONLINE
+GAMES as they are now (the tags' own list: ui_widget_online_games_tags_loaded
+with each map, and online_games_refresh) */
+static void online_games_items_add(
+	long list_tag,
+	long screen_tag,
+	long line_tag)
 {
-	long list_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_LIST);
-	long screen_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_SCREEN);
-	long line_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_LINE);
 	struct ui_widget_definition *list;
 	struct ui_widget_child_reference *old_children;
 	struct ui_widget_child_reference *children;
 	long index;
 
 	online_games.list_tag = NONE;
-	online_games.description_text_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_DESCRIPTION_TEXT);
-#ifdef HALO_GAME_BROWSER
-	/* (and the Xbox's EDIT PROFILE SETTINGS' SETUP, below) */
-	ui_widget_setup_entry_tags_loaded();
-#endif
+	online_games.original_children = NULL;
 	if (list_tag == NONE)
 		return;
 	list = tag_get(UI_WIDGET_DEFINITION_TAG, list_tag);
@@ -4531,9 +4539,11 @@ void ui_widget_online_games_tags_loaded(
 #endif
 #ifdef HALO_GAME_BROWSER
 	{
-		extern boolean pc_menus_chupathingy(void);
+		/* (the menus with GAME SETUP, which co-op's host flow goes
+		through: the Chupathingy menus', and the Xbox's on the desktop) */
+		extern boolean pc_menus_host_setup(void);
 
-		online_games.coop = pc_menus_chupathingy();
+		online_games.coop = pc_menus_host_setup();
 		if (!online_games.coop)
 			online_games.added--;
 	}
@@ -4586,6 +4596,9 @@ void ui_widget_online_games_tags_loaded(
 	list->child_widgets.address = XBOX_ADDRESS(children);
 	list->child_widgets.count = ONLINE_GAMES_MENU_ITEMS + ONLINE_GAMES_ITEMS_ADDED;
 	online_games.list_tag = list_tag;
+	online_games.original_children = old_children;
+	online_games.screen_tag = screen_tag;
+	online_games.line_tag = line_tag;
 
 	/* the line under the items, a row lower */
 	if (screen_tag != NONE && line_tag != NONE)
@@ -4602,6 +4615,61 @@ void ui_widget_online_games_tags_loaded(
 	}
 }
 
+void ui_widget_online_games_tags_loaded(
+	void)
+{
+	online_games.description_text_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_DESCRIPTION_TEXT);
+#ifdef HALO_GAME_BROWSER
+	/* (and the Xbox's EDIT PROFILE SETTINGS' SETUP, below) */
+	ui_widget_setup_entry_tags_loaded();
+#endif
+#ifdef HALO_GUIDE
+	/* (and the Xbox's main menu's QUIT) */
+	ui_widget_main_quit_tags_loaded();
+#endif
+	online_games_items_add(tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_LIST),
+		tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_SCREEN), tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_LINE));
+}
+
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
+/* the Multiplayer menu about to open (tag_index, a screen loaded): its FORGE
+row put in or taken out again when game.forge changed since the tags
+loaded, so the Guide's FORGE shows at once (no copy of the menu is up as it
+opens). The tags' own list and line are put back, then the rows added as
+they are now (DELTA's too) */
+static void online_games_refresh(
+	long tag_index)
+{
+	extern boolean pc_menus_chupathingy(void);
+	extern void platform_log(char const *format, ...);
+	struct ui_widget_definition *list;
+
+	if (online_games.list_tag == NONE || !online_games.original_children || tag_index != online_games.screen_tag ||
+		(forge_offered() && pc_menus_chupathingy()) == online_games.forge)
+	{
+		return;
+	}
+	list = tag_get(UI_WIDGET_DEFINITION_TAG, online_games.list_tag);
+	list->child_widgets.address = XBOX_ADDRESS(online_games.original_children);
+	list->child_widgets.count = ONLINE_GAMES_MENU_ITEMS;
+	if (online_games.screen_tag != NONE && online_games.line_tag != NONE)
+	{
+		struct ui_widget_definition *screen = tag_get(UI_WIDGET_DEFINITION_TAG, online_games.screen_tag);
+		struct ui_widget_child_reference *screen_children =
+			(struct ui_widget_child_reference *)xbox_pointer(screen->child_widgets.address);
+		long index;
+
+		for (index = 0; index < screen->child_widgets.count; index++)
+		{
+			if (screen_children[index].widget_tag.index == online_games.line_tag)
+				screen_children[index].vertical_offset -= ONLINE_GAMES_ROW * ONLINE_GAMES_ITEMS_ADDED;
+		}
+	}
+	online_games_items_add(online_games.list_tag, online_games.screen_tag, online_games.line_tag);
+	platform_log("menus: FORGE %s the Multiplayer menu", online_games.forge ? "added to" : "taken out of");
+}
+#endif
+
 static short ui_widget_list_position(
 	struct widget_instance *widget)
 {
@@ -4612,6 +4680,55 @@ static short ui_widget_list_position(
 		position++;
 	return child ? position : NONE;
 }
+
+#ifdef HALO_GUIDE
+/* ---------- the Xbox's main menu's QUIT (the desktop's)
+
+The Xbox's main menu (CAMPAIGN, MULTIPLAYER, SETTINGS) gets a QUIT row
+under SETTINGS on the desktop, as the Chupathingy menus' main menu has
+one: its last row, GAME DEMOS (which the Xbox hid with no demos on the
+disc, and the port never had), is shown with QUIT's picture (menu_tags.c's
+main_menu_quit_patch), and its A is this code's (the question box,
+port/linux/game/menu_quit.c). The Xbox's menus alone; not in a game's tags,
+nor under a map pack's own menus. */
+
+#define MAIN_QUIT_ROW "ui\\shell\\main_menu\\main_menu_item_game_demos"
+
+static struct
+{
+	long row_tag;
+} main_quit = { NONE };
+
+static void ui_widget_main_quit_tags_loaded(
+	void)
+{
+	extern short pc_menus_set(void);
+	extern char const *map_pack_menus(void);
+
+	main_quit.row_tag = pc_menus_set() == 0 && !map_pack_menus() ?
+		tag_loaded(UI_WIDGET_DEFINITION_TAG, MAIN_QUIT_ROW) : NONE;
+}
+
+/* whether the Xbox's main menu's GAME DEMOS is QUIT (disable_widget_if_no_
+xdemos leaves it shown) */
+boolean ui_widget_main_quit_shown(
+	void)
+{
+	return main_quit.row_tag != NONE;
+}
+
+static boolean ui_widget_main_quit_row(
+	struct widget_instance *widget)
+{
+	return main_quit.row_tag != NONE && widget && widget->definition_tag_index == main_quit.row_tag;
+}
+
+static boolean ui_widget_main_quit_item(
+	struct widget_instance *widget)
+{
+	return ui_widget_main_quit_row(widget);
+}
+#endif
 
 #ifdef HALO_GAME_BROWSER
 /* ---------- MORE SETTINGS and SETUP (the Xbox's menus)
@@ -5210,6 +5327,19 @@ static void event_handler_dispatch(
 	/* FIND GAME (System Link's item copied): matchmaking's screen over the
 	menu, when it can search or shows a search; else the error sound (its
 	description says why), and none of System Link's other buttons */
+	/* QUIT (the Xbox's main menu's SETTINGS copied): the question over the
+	menu, as the Chupathingy menus' QUIT asks it; none of SETTINGS' buttons */
+	if (ui_widget_main_quit_item(widget))
+	{
+		if (handler->event_type == _gamepad_analog_button_a || handler->event_type == _gamepad_binary_button_start)
+		{
+			extern boolean menu_quit_open(void);
+
+			ui_play_audio_feedback_sound(menu_quit_open() ? _ui_audio_feedback_forward :
+				_ui_audio_feedback_flag_failure);
+		}
+		return;
+	}
 	if (ui_widget_find_game_item(widget))
 	{
 		if (handler->event_type == _gamepad_analog_button_a || handler->event_type == _gamepad_binary_button_start)
@@ -5927,6 +6057,11 @@ struct widget_instance *ui_widget_load_by_name_or_tag(
 		(widget_stack>=0) && (widget_stack<MAXIMUM_GAMEPADS));
 	if (tag_index == NONE)
 		tag_index = tag_loaded(UI_WIDGET_DEFINITION_TAG, name);
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
+	/* port: the Multiplayer menu as game.forge is now */
+	if (tag_index != NONE && !parent)
+		online_games_refresh(tag_index);
+#endif
 	if (tag_index != NONE)
 	{
 		definition = ui_widget_definition_get(tag_index);

@@ -43,6 +43,7 @@ COSTS = {
     "display.particle_ticks": "CPU a frame: moving loose particles once a tick saves two in three of their collision tests at 60 fps.",
     "display.shadow_resolution": "Drawing and video memory: bigger shadow maps.",
     "display.anisotropic_filtering": "Drawing: texture sampling on the GPU.",
+    "display.full_model_detail": "Drawing: every model's most detailed geometry at any distance.",
     "display.anti_aliasing": "Drawing and video memory: extra samples or a filter pass.",
     "display.per_pixel_lighting": "Drawing: lighting work for each pixel instead of each vertex.",
     "display.light_effects": "Drawing: the projectile, muzzle and emitter lights, and their wall tests.",
