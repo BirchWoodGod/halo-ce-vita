@@ -270,6 +270,8 @@ struct foliage_dump
 	unsigned char lo[16], hi[16];
 	double sum[16];
 	double length_err[2], up[2][2];
+	double size_sum, size_lo, size_hi;          /* (rfix10: |q|^2, signed bytes / 127) */
+	double exponent_sum;
 };
 
 H3_ALIGN static void foliage_dump_add(struct foliage_dump *d, unsigned char const *x)
@@ -277,8 +279,23 @@ H3_ALIGN static void foliage_dump_add(struct foliage_dump *d, unsigned char cons
 	int b, way, order;
 
 	if (!d->n)
+	{
 		memset(d->lo, 0xFF, sizeof(d->lo));
+		d->size_lo = 1e9, d->size_hi = 0.0;
+	}
 	d->n++;
+	{
+		double q2 = 0.0;
+
+		for (b = 8; b < 12; b++)
+			q2 += ((signed char)x[b] / 127.0) * ((signed char)x[b] / 127.0);
+		d->size_sum += q2;
+		if (q2 < d->size_lo)
+			d->size_lo = q2;
+		if (q2 > d->size_hi)
+			d->size_hi = q2;
+		d->exponent_sum += x[15];
+	}
 	for (b = 0; b < 16; b++)
 	{
 		if (x[b] < d->lo[b])
@@ -649,6 +666,8 @@ H3_ALIGN static void foliage_collect(struct build *build)
 			platform_log("h3 foliage: dump %s quaternion: |len-1| signed %.3f biased %.3f; up z signed %.2f/%.2f biased %.2f/%.2f (order 8..11 / 11..8)",
 				made.names[d], u->length_err[0] / u->n, u->length_err[1] / u->n, u->up[0][0] / u->n, u->up[0][1] / u->n, u->up[1][0] / u->n,
 				u->up[1][1] / u->n);
+			platform_log("h3 foliage: dump %s size |q|^2 mean %.3f (%.3f..%.3f), exponent byte mean %.1f, mesh radius %.2f",
+				made.names[d], u->size_sum / u->n, u->size_lo, u->size_hi, u->exponent_sum / u->n, made.mesh_radius[d]);
 		}
 	}
 	free(dumps);
