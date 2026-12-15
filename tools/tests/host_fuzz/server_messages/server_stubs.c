@@ -182,6 +182,10 @@ long opensauce_maps_join_refusal(void);
 long opensauce_maps_join_refusal(void) { return 0; }
 long p2p_set_game_kind(void);
 long p2p_set_game_kind(void) { return 0; }
+long p2p_set_game_population(void);
+long p2p_set_game_population(void) { return 0; }
+long mpbots_machine_is_bot(void);
+long mpbots_machine_is_bot(void) { return 0; }
 long game_time_end(void);
 long game_time_end(void) { return 0; }
 long game_unload(void);
