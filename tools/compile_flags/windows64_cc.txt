@@ -738,6 +738,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\network_test.c -> build\windows64\obj\port\linux\game\network_test.o
   port\linux\game\object_bounds_cache.c -> build\windows64\obj\port\linux\game\object_bounds_cache.o
   port\linux\game\opence_welcome.c -> build\windows64\obj\port\linux\game\opence_welcome.o
+  port\linux\game\opensauce_additive.c -> build\windows64\obj\port\linux\game\opensauce_additive.o
   port\linux\game\opensauce_bsp_sets.c -> build\windows64\obj\port\linux\game\opensauce_bsp_sets.o
   port\linux\game\opensauce_initc.c -> build\windows64\obj\port\linux\game\opensauce_initc.o
   port\linux\game\opensauce_map.c -> build\windows64\obj\port\linux\game\opensauce_map.o

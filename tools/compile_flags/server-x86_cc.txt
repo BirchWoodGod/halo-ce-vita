@@ -431,6 +431,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/network_test.c -> build/server-x86/obj/port/linux/game/network_test.o
   port/linux/game/object_bounds_cache.c -> build/server-x86/obj/port/linux/game/object_bounds_cache.o
   port/linux/game/opence_welcome.c -> build/server-x86/obj/port/linux/game/opence_welcome.o
+  port/linux/game/opensauce_additive.c -> build/server-x86/obj/port/linux/game/opensauce_additive.o
   port/linux/game/opensauce_bsp_sets.c -> build/server-x86/obj/port/linux/game/opensauce_bsp_sets.o
   port/linux/game/opensauce_initc.c -> build/server-x86/obj/port/linux/game/opensauce_initc.o
   port/linux/game/opensauce_map.c -> build/server-x86/obj/port/linux/game/opensauce_map.o

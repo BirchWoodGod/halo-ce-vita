@@ -373,6 +373,7 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/network_test.c -> build/android64/obj/port/linux/game/network_test.o
   build/android64/lp64/port/linux/game/object_bounds_cache.c -> build/android64/obj/port/linux/game/object_bounds_cache.o
   build/android64/lp64/port/linux/game/opence_welcome.c -> build/android64/obj/port/linux/game/opence_welcome.o
+  build/android64/lp64/port/linux/game/opensauce_additive.c -> build/android64/obj/port/linux/game/opensauce_additive.o
   build/android64/lp64/port/linux/game/opensauce_bsp_sets.c -> build/android64/obj/port/linux/game/opensauce_bsp_sets.o
   build/android64/lp64/port/linux/game/opensauce_initc.c -> build/android64/obj/port/linux/game/opensauce_initc.o
   build/android64/lp64/port/linux/game/opensauce_map.c -> build/android64/obj/port/linux/game/opensauce_map.o

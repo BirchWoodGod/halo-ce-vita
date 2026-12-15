@@ -368,6 +368,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/network_test.c -> build/server-x64/obj/port/linux/game/network_test.o
   build/server-x64/lp64/port/linux/game/object_bounds_cache.c -> build/server-x64/obj/port/linux/game/object_bounds_cache.o
   build/server-x64/lp64/port/linux/game/opence_welcome.c -> build/server-x64/obj/port/linux/game/opence_welcome.o
+  build/server-x64/lp64/port/linux/game/opensauce_additive.c -> build/server-x64/obj/port/linux/game/opensauce_additive.o
   build/server-x64/lp64/port/linux/game/opensauce_bsp_sets.c -> build/server-x64/obj/port/linux/game/opensauce_bsp_sets.o
   build/server-x64/lp64/port/linux/game/opensauce_initc.c -> build/server-x64/obj/port/linux/game/opensauce_initc.o
   build/server-x64/lp64/port/linux/game/opensauce_map.c -> build/server-x64/obj/port/linux/game/opensauce_map.o

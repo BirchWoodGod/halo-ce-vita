@@ -365,6 +365,7 @@ flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target
   port/linux/game/network_test.c -> build/android/guest/obj/port/linux/game/network_test.o
   port/linux/game/object_bounds_cache.c -> build/android/guest/obj/port/linux/game/object_bounds_cache.o
   port/linux/game/opence_welcome.c -> build/android/guest/obj/port/linux/game/opence_welcome.o
+  port/linux/game/opensauce_additive.c -> build/android/guest/obj/port/linux/game/opensauce_additive.o
   port/linux/game/opensauce_bsp_sets.c -> build/android/guest/obj/port/linux/game/opensauce_bsp_sets.o
   port/linux/game/opensauce_initc.c -> build/android/guest/obj/port/linux/game/opensauce_initc.o
   port/linux/game/opensauce_map.c -> build/android/guest/obj/port/linux/game/opensauce_map.o
