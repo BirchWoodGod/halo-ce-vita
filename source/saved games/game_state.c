@@ -1024,6 +1024,78 @@ static boolean game_state_image_hs_globals_valid(
 	return image_count == external_count + scenario_count;
 }
 
+/* port: an address the image holds that was in the game state where it lay
+when it was saved, where it lies now (others as they are) */
+static void *game_state_image_rebase_pointer(
+	void *pointer,
+	byte const *old_base)
+{
+	__UINTPTR_TYPE__ address = POINTER_BITS(pointer);
+	__UINTPTR_TYPE__ old_first = POINTER_BITS(old_base);
+
+	if (!pointer || address < old_first || address - old_first >= (__UINTPTR_TYPE__)GAME_STATE_SIZE)
+		return pointer;
+
+	return (byte *)game_state_globals.base_address + (address - old_first);
+}
+
+/* port: a saved game's memory pools and caches, written where the game state
+lay then (the Xbox 360's window can lie elsewhere in a later boot, as iOS's
+and Android's): their real addresses (each pool's place and blocks, each
+block's neighbours and the element pointing at it, each cache's blocks) moved
+to where it lies now, before they are checked. The script stacks move once
+it is copied (hs_runtime_port_rebase_stacks) */
+static void game_state_image_rebase(
+	byte *image,
+	byte const *old_base)
+{
+	long index;
+
+	for (index = 0; index < game_state_allocation_count; index++)
+	{
+		struct game_state_allocation const *allocation = &game_state_allocations[index];
+
+		if (allocation->kind == _game_state_allocation_memory_pool)
+		{
+			struct memory_pool *pool = game_state_image_pointer(image, allocation->address);
+			struct memory_pool_block *block_live;
+			long count = 0;
+
+			pool->base_address = game_state_image_rebase_pointer(pool->base_address, old_base);
+			pool->first_block = game_state_image_rebase_pointer(pool->first_block, old_base);
+			pool->last_block = game_state_image_rebase_pointer(pool->last_block, old_base);
+			/* (a block outside the game state ends the walk: the check says so) */
+			for (block_live = pool->first_block;
+				block_live && game_state_image_contains(block_live, sizeof(*block_live)) &&
+					count < allocation->size / (long)sizeof(*block_live);
+				count++)
+			{
+				struct memory_pool_block *block = game_state_image_pointer(image, block_live);
+
+				block->reference = game_state_image_rebase_pointer(block->reference, old_base);
+				block->next_block = game_state_image_rebase_pointer(block->next_block, old_base);
+				block->previous_block = game_state_image_rebase_pointer(block->previous_block, old_base);
+				if (game_state_image_contains(block->reference, sizeof(*block->reference)))
+				{
+					void **element = game_state_image_pointer(image, block->reference);
+
+					*element = game_state_image_rebase_pointer(*element, old_base);
+				}
+				block_live = block->next_block;
+			}
+		}
+		else if (allocation->kind == _game_state_allocation_lruv_cache)
+		{
+			struct lruv_cache *cache = game_state_image_pointer(image, allocation->address);
+
+			cache->blocks = game_state_image_rebase_pointer(cache->blocks, old_base);
+		}
+	}
+	error(_error_silent, "the saved game was saved with the game state elsewhere (%ld KB away): "
+		"its memory pools and caches moved with it",
+		(long)(((byte const *)game_state_globals.base_address - old_base) / 1024));
+}
+
 boolean game_state_image_accept(
 	void *image,
 	long size)
@@ -1032,6 +1104,12 @@ boolean game_state_image_accept(
 
 	if (size != GAME_STATE_SIZE)
 		return game_state_image_refuse("the image", "is of another size");
+	void const *saved_base = game_state_header_get_base(game_state_image_pointer(image, game_state_globals.header));
+
+	if (size != GAME_STATE_SIZE)
+		return game_state_image_refuse("the image", "is of another size");
+	if (saved_base && saved_base != game_state_globals.base_address)
+		game_state_image_rebase(image, saved_base);
 	for (index = 0; index < game_state_allocation_count; index++)
 	{
 		struct game_state_allocation const *allocation = &game_state_allocations[index];
@@ -1083,8 +1161,6 @@ boolean game_state_image_accept(
 	memory window can lie elsewhere in a later boot): the script stacks'
 	addresses move with it */
 	{
-		void const *saved_base = game_state_header_get_base(game_state_globals.header);
-
 		if (saved_base && saved_base != game_state_globals.base_address)
 			hs_runtime_port_rebase_stacks(saved_base, game_state_globals.base_address, size);
 		/* (and the next save says where it lies now, an older saved game's
