@@ -215,6 +215,7 @@ int delta_peer_game_host_agreed_mcc_maps(void); /* port/linux/src/delta_peer_gam
 
 /* port/linux/game/network_distributed.c's */
 void network_distributed_handle_message(long machine_index, word const *message, word size);
+boolean network_distributed_lobby_message(long machine_index, void const *message, word size, boolean from_stream);
 boolean network_distributed_mcc_share_message(long machine_index, void const *message, word size);
 
 /* ---------- constants */
@@ -763,6 +764,13 @@ boolean network_game_client_handle_message(
 				address */
 				if (network_game_client_address_matches_server(client, source_address))
 				{
+					/* port: OpenCE's lobby kinds (108 to 112), between rounds:
+					its lobby chat and lobby status (network_distributed.h) */
+					if (network_distributed_lobby_message(NONE, message, message_size,
+						!network_connection_last_read_was_unreliable()))
+					{
+						break;
+					}
 #ifdef HALO_GAME_BROWSER
 					/* port: map sharing's (83 to 86), to a map fetch alone
 					(port/linux/game/map_share_client.c); anything else's

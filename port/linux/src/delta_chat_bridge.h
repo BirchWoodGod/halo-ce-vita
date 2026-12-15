@@ -26,6 +26,17 @@ enum
 	DELTA_CHAT_BRIDGE_UP = 87,
 	DELTA_CHAT_BRIDGE_DOWN = 88,
 	DELTA_CHAT_BRIDGE_CONFIG = 89,
+	/* ... and the lobby's between rounds (OpenCE's builds of 2026-12-14 on,
+	whatever their network version): the same entries, a line's player its
+	place in the network game's list (no round's player is there), sent over
+	the sender's stream with a header of no tick and no checkpoint. Their
+	hosts send the settings to every client in the lobby every
+	DELTA_CHAT_BRIDGE_LOBBY_CONFIG_TIME, and their clients say nothing there
+	before them */
+	DELTA_CHAT_BRIDGE_LOBBY_UP = 108,
+	DELTA_CHAT_BRIDGE_LOBBY_DOWN = 109,
+	DELTA_CHAT_BRIDGE_LOBBY_CONFIG = 110,
+	DELTA_CHAT_BRIDGE_LOBBY_CONFIG_TIME = 3000,
 
 	/* the entries' sizes: a line (the player's absolute index, flags, two
 	bytes of 0, and 64 bytes of text, ended or not) and the settings (flags,
@@ -39,10 +50,18 @@ enum
 	DELTA_CHAT_BRIDGE_TEAM = 1 << 0,
 	DELTA_CHAT_BRIDGE_VEHICLE = 1 << 1,
 	DELTA_CHAT_BRIDGE_NOTICE = 1 << 2,
+	/* (the host sets it on a line it sends on) its speaker plays at the
+	machine running the game: their clients draw the name white */
+	DELTA_CHAT_BRIDGE_HOST = 1 << 3,
 
 	/* the settings' flags: its players may chat, and send links */
 	DELTA_CHAT_BRIDGE_ALLOWED = 1 << 0,
-	DELTA_CHAT_BRIDGE_LINKS = 1 << 1
+	DELTA_CHAT_BRIDGE_LINKS = 1 << 1,
+	/* the entry's second byte is the machine running the game (a host that
+	doesn't set it leaves 0); and the host takes UTF-8 text (never set by
+	ours: lines go as ASCII) */
+	DELTA_CHAT_BRIDGE_HOST_MACHINE = 1 << 2,
+	DELTA_CHAT_BRIDGE_UTF8 = 1 << 3
 };
 
 struct delta_chat_bridge_line
@@ -74,6 +93,11 @@ int delta_chat_bridge_read_line(const unsigned char *entry, int size, struct del
 flags, or -1 when too short */
 void delta_chat_bridge_write_config(unsigned char *entry, int flags);
 int delta_chat_bridge_read_config(const unsigned char *entry, int size);
+/* ... the settings with the machine running the game (DELTA_CHAT_BRIDGE_HOST_MACHINE
+and the byte after the flags; host_machine < 0: not said), and the machine
+read back (-1 when the settings don't say it) */
+void delta_chat_bridge_write_config_host(unsigned char *entry, int flags, int host_machine);
+int delta_chat_bridge_read_config_host(const unsigned char *entry, int size);
 
 /* OpenCE's text (at most size bytes, ended or not) as it is shown: printable
 ASCII, "|" as "?", anything else "?", the spaces it begins and ends with

@@ -2412,7 +2412,7 @@ boolean network_game_client_initiate_join_game(
 			network_game_client_joined_home = TRUE;
 			/* (this host's own flags: the features it reads) */
 			network_game_client_joined_flags_known = TRUE;
-			network_game_client_joined_flags = (byte)opence_wire_advertised_flags(opence_wire_host_reads_features());
+			network_game_client_joined_flags = (byte)opence_wire_advertised_flags(opence_wire_host_reads_features(), 0);
 		}
 	}
 	/* (whether an advertised game's host speaks Delta; the host's own game, joined through
@@ -3456,6 +3456,9 @@ static void network_game_client_send_join_request(
 			network_game_client_joined_flags, (unsigned int)delta_legacy_maximum());
 		int extra = network_rules_join_request_tail_word(version, word, tail,
 			(int)sizeof(tail));
+
+		/* (port: whether it offered OpenCE's lobby status, version 46) */
+		opence_wire_client_joined(extra ? word : version);
 
 		if (extra < 0)
 			extra = 0;

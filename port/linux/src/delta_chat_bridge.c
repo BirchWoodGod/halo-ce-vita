@@ -45,6 +45,23 @@ int delta_chat_bridge_read_config(const unsigned char *entry, int size)
 	return size < DELTA_CHAT_BRIDGE_CONFIG_SIZE ? -1 : entry[0];
 }
 
+void delta_chat_bridge_write_config_host(unsigned char *entry, int flags, int host_machine)
+{
+	delta_chat_bridge_write_config(entry, flags & ~DELTA_CHAT_BRIDGE_HOST_MACHINE);
+	if (host_machine >= 0 && host_machine <= 255)
+	{
+		entry[0] |= DELTA_CHAT_BRIDGE_HOST_MACHINE;
+		entry[1] = (unsigned char)host_machine;
+	}
+}
+
+int delta_chat_bridge_read_config_host(const unsigned char *entry, int size)
+{
+	if (size < DELTA_CHAT_BRIDGE_CONFIG_SIZE || !(entry[0] & DELTA_CHAT_BRIDGE_HOST_MACHINE))
+		return -1;
+	return entry[1];
+}
+
 /* ---------- the text */
 
 int delta_chat_bridge_clean(const char *text, int size, char *out)

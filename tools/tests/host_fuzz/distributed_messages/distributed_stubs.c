@@ -82,6 +82,10 @@ void ce_session_tick(void);
 void ce_session_tick(void) { }
 long chat_bridge_message(void);
 long chat_bridge_message(void) { return 0; }
+long chat_bridge_lobby_message(void);
+long chat_bridge_lobby_message(void) { return 0; }
+long opence_wire_lobby_message(void);
+long opence_wire_lobby_message(void) { return 0; }
 long chat_host_console_notice(void);
 long chat_host_console_notice(void) { return 0; }
 long chat_host_notice_to_machine(void);

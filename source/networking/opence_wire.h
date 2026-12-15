@@ -16,7 +16,11 @@ What it owns:
   flag 0x08 says a host reads them, and a client offers the features it plays
   in the top bits of its join request's version word;
 - their optional rules: game rules an OpenCE host may turn on for a round,
-  which a client must play the same way (OPENCE_WIRE_RULES).
+  which a client must play the same way (OPENCE_WIRE_RULES);
+- their lobby status (network version 46): the advertisement's flag 0x10
+  says a host reads bit 13 of the join word, and to a client that set it the
+  host sends each machine's round trip and its co-op extra enemies once a
+  second in the lobby (message 111), which the client answers (112).
 
 The first half is plain rules (no game state), tested on their own
 (tools/test_opence_wire.py); the second reads the game.
@@ -43,6 +47,35 @@ no 44) */
 OPENCE_WIRE_FEATURES_VERSION at: 43 to 45 share one layout and rules
 (network_rules.h, 44 is 43's, 45 is 44's) */
 #define OPENCE_WIRE_FEATURES_OLDEST_HOST 43
+
+/* OpenCE's network version 46: a client offers lobby status (bit 13) with
+its features in a join word of exactly this number, and only to a host whose
+advertisement has 0x08 and 0x10 (or 0x08 and says 46). A host of ours reads
+such a word as 45's features and the lobby bit (it plays 46 by 44's layout) */
+#define OPENCE_WIRE_LOBBY_VERSION 46
+
+/* the lobby status (111) and its answer (112), one entry each, laid out
+little-endian: the host's sample time (4), each machine's round trip in
+milliseconds (OPENCE_WIRE_LOBBY_MACHINES of 2, -1 not known), the co-op
+extra enemies' percent per player and multiplier (1 each, both 0 for none)
+and 2 bytes of 0; the answer the sample time alone. A client takes a status
+only with every round trip -1 to OPENCE_WIRE_LOBBY_PING_LIMIT - 1, a percent
+of 0 or 25 to 200 with no multiplier, and a multiplier of 0 or 2 to 32 */
+#define OPENCE_WIRE_LOBBY_MACHINES 128
+#define OPENCE_WIRE_LOBBY_STATUS_SIZE (4 + 2 * OPENCE_WIRE_LOBBY_MACHINES + 4)
+#define OPENCE_WIRE_LOBBY_REPLY_SIZE 4
+#define OPENCE_WIRE_LOBBY_PING_LIMIT 1000
+/* once a second, a sample stale after 3 */
+#define OPENCE_WIRE_LOBBY_INTERVAL 1000
+#define OPENCE_WIRE_LOBBY_STALE 3000
+
+struct opence_wire_lobby_status
+{
+	unsigned long sent_at;
+	short pings[OPENCE_WIRE_LOBBY_MACHINES];
+	unsigned char percent;
+	unsigned char multiplier;
+};
 
 /* OpenCE's optional rules: X(name, join_bit, round_bit, variant_bit,
 first_version).
@@ -75,14 +108,19 @@ unsigned opence_wire_features_played(void);
 unless the host's advertisement carried the flag 0x08 (flags_known: there was
 an advertisement, or it is this machine's own game, whose flags are this
 host's) and this build plays a feature and joins OPENCE_WIRE_FEATURES_VERSION
-(maximum: delta_legacy_maximum): then that number with the features played */
+(maximum: delta_legacy_maximum): then that number with the features played;
+or, to a host that also sets 0x10 or advertises OPENCE_WIRE_LOBBY_VERSION,
+that number with the features and lobby status (HALO_PORT_JOIN_LOBBY) */
 unsigned opence_wire_join_word(unsigned host_version, int flags_known, unsigned flags, unsigned maximum);
 
 /* a host's reading of a client's join word: its number, and its features
 (*features) when the host reads feature bits (reads_features: it advertises
-0x08) and the rest is OPENCE_WIRE_FEATURES_VERSION; otherwise the word as it
-is, with no features (a 44 with a bit set is no 44). Bits of features this
-build doesn't play (UTF-8 chat) are masked off, as if not offered */
+0x08) and the rest is OPENCE_WIRE_FEATURES_VERSION, or
+OPENCE_WIRE_LOBBY_VERSION with lobby status (read as the features of
+OPENCE_WIRE_FEATURES_VERSION, its number, and HALO_PORT_JOIN_LOBBY);
+otherwise the word as it is, with no features (a 44 with a bit set is no
+44). Bits of features this build doesn't play (UTF-8 chat) are masked off,
+as if not offered */
 unsigned opence_wire_join_word_read(unsigned word, int reads_features, unsigned *features);
 
 /* whether a host announcing announce takes a client's join word: its number
@@ -91,8 +129,20 @@ while announce is one it plays as that (OPENCE_WIRE_FEATURES_OLDEST_HOST on) */
 int opence_wire_join_word_taken(unsigned word, unsigned announce, int reads_features);
 
 /* the advertisement's flags a host adds: HALO_PORT_ADVERTISED_CAPABILITIES_FLAG
-when it reads feature bits, else none */
-unsigned opence_wire_advertised_flags(int reads_features);
+when it reads feature bits, else none; and HALO_PORT_ADVERTISED_PREVIEW_FLAG
+with it when it sends lobby status (lobby_status: opence_wire_host_lobby_status) */
+unsigned opence_wire_advertised_flags(int reads_features, int lobby_status);
+
+/* the lobby status's entry (OPENCE_WIRE_LOBBY_STATUS_SIZE bytes) written
+and read (0: not one a client takes), and the answer's
+(OPENCE_WIRE_LOBBY_REPLY_SIZE: the sample time; 0 when too short) */
+void opence_wire_lobby_status_write(unsigned char *entry, struct opence_wire_lobby_status const *status);
+int opence_wire_lobby_status_read(unsigned char const *entry, int size, struct opence_wire_lobby_status *status);
+void opence_wire_lobby_reply_write(unsigned char *entry, unsigned long sent_at);
+int opence_wire_lobby_reply_read(unsigned char const *entry, int size, unsigned long *sent_at);
+/* a round trip as the status says it: -1 not known, else at most
+OPENCE_WIRE_LOBBY_PING_LIMIT - 1 */
+short opence_wire_lobby_ping_clamp(long milliseconds);
 
 /* a rule's join bit, its round bit's mask in cooperative_flags, and its first
 version; 0 for no rule */
@@ -168,6 +218,24 @@ multiplayer game (host or client), by the host's round decision
 gametype's flag; never in the campaign or co-op, the editor, a film, or with
 no game engine running; 0 otherwise */
 int opence_wire_rule_in_play(int rule);
+
+/* lobby status (version 46), between a network game's rounds:
+- (the host's advertisement) whether it says 0x10: in the lobby, not while
+  a game is under way (a client of 46 asks a host with 0x10 for a roster
+  preview of a game under way, which ours don't answer);
+- (the host, each frame) the status to each machine that offered the lobby
+  bit, once a second, and their answers timed;
+- (network_distributed_lobby_message) a status (a client's, from its host)
+  or an answer (the host's, from the machine);
+- what the lobby shows: a machine's round trip as the status says it (-1:
+  not known, or no status), and the host's co-op extra enemies (0: not said) */
+int opence_wire_host_lobby_status(void);
+void opence_wire_lobby_host_frame(void);
+/* (a client, joining) the join word it sends: whether it offered the lobby bit */
+void opence_wire_client_joined(unsigned word);
+void opence_wire_lobby_message(long machine_index, int type, void const *entry, int size);
+short opence_wire_lobby_ping(long machine_index);
+int opence_wire_lobby_enemies(int *percent, int *multiplier);
 
 /* (a client, as the host's settings come) logs the optional rules the host
 turned on for the round when they change: "OpenCE's enemy vehicle entry is on

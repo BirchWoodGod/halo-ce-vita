@@ -77,17 +77,56 @@ What it adds is optional:
 
 What this build does:
 
-- **As a host**, it sets 0x08 and never 0x10, so OpenCE's clients of 46 join
-  it as clients of 45 do. Its listing says its bots apart (the multiplayer
+- **As a host**, it sets 0x08, and 0x10 only in the lobby (lobby status,
+  below); OpenCE's clients of 46 that join a game under way join as clients
+  of 45 do. Its listing says its bots apart (the multiplayer
   bots' and a dedicated server's, the machines Delta's roster marks with 0x08)
   and its map's format, when people and bots fit; otherwise the stamp stays
   as before (`p2p_set_game_population`).
-- **As a client**, it offers `45 | 0x8000` to any host with 0x08, 46's too,
-  which takes it. The browser reads the stamp: a listing that says its bots
+- **As a client**, it offers `45 | 0x8000` to a host with 0x08, and
+  `46 | 0x8000 | 0x2000` to one with 0x10 as well (lobby status, below). The browser reads the stamp: a listing that says its bots
   is shown with people and bots together, its bots on the game's details; a
   count that doesn't fit is kept, its bots unknown.
 - A host advertising 46 is joined by the signed table's row (maximum 47,
   layout `"46"` = `"44"`).
+
+### Lobby chat and lobby status
+
+OpenCE's builds chat in the lobby between rounds (from their build of
+2026-12-14, whatever the network version), and their 46 hosts send lobby
+status. Both are distributed messages of one entry, sent reliably over the
+sender's stream with a header of no tick and no checkpoint (the header's 4
+further bytes, the epoch, 0). Our side of each is in the compatibility layer:
+the chat in the chat bridge (`delta_chat_bridge.h`, `chat.c`), the status in
+the wire (`opence_wire.h`), both reached through
+`network_distributed_lobby_message`.
+
+- **Lobby chat** (108 a line up, 109 a line down, 110 the host's settings):
+  the round's chat entries (68 and 4 bytes), a line's player its place in
+  the network game's list. The host sends its settings to every client every
+  3 seconds; the settings' flag 0x04 says the byte after them is the machine
+  running the game, and a line's flag 0x08 marks its speaker as playing
+  there. Their clients say nothing before the settings come.
+  - A host of ours sends its OpenCE machines its settings in the lobby and
+    the lobby's lines as 109, and takes their 108 with the same checks as a
+    round's line (the player one of that machine's, budget, mute, text, the
+    host's mode and filter). Delta machines hear the lines over Delta.
+  - A client of ours with an OpenCE host takes 110 and 109, shows the lines
+    in the lobby, and says its own as 108 once the settings allow it.
+- **Lobby status** (111 the host's, 112 the answer), only on a connection
+  whose join word set bit 13: once a second the host sends its sample time,
+  each machine's round trip in milliseconds (128 of them, -1 not known, at
+  most 999) and its co-op extra enemies (a percent a player, 25 to 200, or a
+  multiplier, 2 to 32); the client echoes the sample time.
+  - A host of ours sets 0x10 in the lobby only (a client of 46 asks a host
+    with 0x10 for a roster preview of a game under way, which ours don't
+    answer), takes `46 | 0x2000` with features as 45's features and the
+    lobby bit, sends the status to those machines and times their answers.
+  - A client of ours offers `46 | 0x8000 | 0x2000` to a host with 0x08 and
+    0x10 (or 0x08 and 46 advertised), answers the status, and shows each
+    machine's round trip under its name in the lobby.
+  - Our READY (Delta's lobby state) has no counterpart in their status: an
+    OpenCE player still counts as ready, as before.
 
 ## Enemy vehicle entry
 

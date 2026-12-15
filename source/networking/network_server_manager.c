@@ -2145,6 +2145,11 @@ boolean network_game_server_idle(
 	p2p_set_game_player_counts(server->game.player_count, server->game.maximum_players);
 	network_game_server_list(server);
 #ifdef HALO_GAME_BROWSER
+	/* (port: OpenCE's lobby status to its clients of 46, in the lobby:
+	opence_wire.h) */
+	opence_wire_lobby_host_frame();
+#endif
+#ifdef HALO_GAME_BROWSER
 	network_game_server_delta_frame(server);
 #endif
 	/* (the settings record to machines it waited for: network version 35's) */
