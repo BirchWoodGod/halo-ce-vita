@@ -3723,7 +3723,6 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 	on it while it flies, the stand-in's dropped: the kit plasma grenade's
 	glow light is Custom Edition's. HALO_H3_GREN1_LIGHTS=0: the stand-in's
 	kept as before) */
-	h3fx.build = build;
 	h3fx_gren1_grenade = TRUE;
 	if (h3_gren1_on("LIGHTS"))
 	{
@@ -3777,8 +3776,12 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 		{
 			short made = h3fx_effect_made(build, throwing);
 
-			h2fx_target_add(_h2fx_target_effect, 0, "weapons\\frag grenade\\effects\\throw", 'effe', made);
-			platform_log("h3 gren1: the throw's effect %s (%s) in place of the kit's", h3_cache_tag_name(cache, throwing), made != NONE ? "made" : "none drawn");
+			/* (one with nothing drawn - the disc's is sound\weapons\frag_grenade\frag_throw, a sound alone - leaves
+			the kit's, whose throw sound h3_sound.c already plays as Halo 3's frag_throw) */
+			if (made != NONE)
+				h2fx_target_add(_h2fx_target_effect, 0, "weapons\\frag grenade\\effects\\throw", 'effe', made);
+			platform_log("h3 gren1: the throw's effect %s (%s)", h3_cache_tag_name(cache, throwing), made != NONE ? "made, in place of the kit's" :
+				"nothing drawn: the kit's kept, its sound Halo 3's");
 		}
 		else
 			platform_log("h3 gren1: no throwing effect in Halo 3's globals (%lx): the kit's kept", (unsigned long)throwing);
