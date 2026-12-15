@@ -418,6 +418,8 @@ static void cached_map_file_set_modification_date(
 	short map_file_index);
 static void cached_map_file_read_header(
 	short map_file_index);
+static boolean cached_map_file_write_blank_header(
+	short map_file_index);
 static void cached_map_file_name_family(
 	short map_file_index,
 	char const *map_name);
@@ -1131,6 +1133,24 @@ boolean cache_files_precache_map_begin(
 			{
 				error(_error_silent, "no cache file can hold map '%s' (%08x bytes, type %d)",
 					cache_map_name, header.file_length, header.scenario_type);
+				if (copy_map)
+				{
+					display_error_damaged_media();
+				}
+
+				return FALSE;
+			}
+			/* port: the slot names no map on its drive until the copy is
+			done. The copy writes the map's header last; one stopped before
+			that (cache_files_precache_map_end, when another map is asked
+			for) left the header of the map the slot held before over data
+			partly overwritten, and that map was then found in the slot
+			again (cached_map_file_read_header, cached_map_files_find_map)
+			and its load failed as damaged */
+			if (!cached_map_file_write_blank_header(map_file_index))
+			{
+				error(_error_silent, "cache file %d couldn't be cleared for map '%s': not copied",
+					map_file_index, cache_map_name);
 				if (copy_map)
 				{
 					display_error_damaged_media();
@@ -2187,7 +2207,10 @@ find_in_range:
 		{
 			struct cached_map_file *map_file = cached_map_file_get(map_file_index);
 
-			if (cached_map_file_get_size(map_file_index) > file_length)
+			/* port: a slot whose file was closed (a failed write,
+			cached_map_file_invalidate) takes no copy until the next run */
+			if (map_file->file != INVALID_HANDLE_VALUE && map_file->file != NULL &&
+				cached_map_file_get_size(map_file_index) > file_length)
 			{
 				if (best_map_file_index == NONE ||
 					cached_map_file_get_size(map_file_index) < cached_map_file_get_size(best_map_file_index) ||
@@ -2220,7 +2243,8 @@ find_in_range:
 	match_assert(
 		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
 		1200,
-		cache_file_globals.open_map_file_index!=best_map_file_index);
+		/* port: or no slot can take the map */
+		best_map_file_index == NONE || cache_file_globals.open_map_file_index!=best_map_file_index);
 
 	return best_map_file_index;
 }
@@ -2493,6 +2517,38 @@ static void cached_map_file_read_header(
 	}
 
 	return;
+}
+
+/* port: a slot's header cleared on its drive and in memory, as a new cache
+file's is (cache_files_open_cache_files): the slot then holds no map. A
+slot whose header can't be written is closed and takes no copy */
+static boolean cached_map_file_write_blank_header(
+	short map_file_index)
+{
+	struct cached_map_file *map_file = cached_map_file_get(map_file_index);
+	OVERLAPPED overlapped;
+	volatile boolean completion_flag;
+
+	memset(&map_file->header, 0, sizeof(struct cache_file_header));
+	if (map_file->file == INVALID_HANDLE_VALUE || map_file->file == NULL)
+		return FALSE;
+	completion_flag = FALSE;
+	if (!cached_map_block_on_async_request(
+		cached_map_issue_async_write(
+			map_file->file,
+			&overlapped,
+			&map_file->header,
+			sizeof(struct cache_file_header),
+			0,
+			&completion_flag,
+			cache_file_blocking_io_completion_routine),
+		&completion_flag))
+	{
+		cached_map_file_invalidate(map_file_index);
+		return FALSE;
+	}
+
+	return TRUE;
 }
 
 /* port: a slot that a pack's map (<file>@<pack>: halo_map_families.h) was
