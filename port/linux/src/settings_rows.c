@@ -260,6 +260,9 @@ static const char *const field_of_view_choices[] = { "60", "65", "70", "75", "80
 	"110", "120", NULL };
 static const char *const field_of_view_names[] = { "60", "65", "70 (XBOX)", "75", "80", "85", "90", "95", "100", "105",
 	"110", "120", NULL };
+/* (input.mouse_sensitivity: the setup screen's ALL steps, settings_all) */
+static const char *const mouse_sensitivity_choices[] = { "0.1", "0.15", "0.25", "0.4", "0.5", "0.75", "1", "1.25",
+	"1.5", "1.75", "2", "2.5", "3", "4", NULL };
 static const char *const vehicle_fov_choices[] = { "0", "60", "65", "70", "75", "80", "85", "90", "95", "100", "105",
 	"110", "120", NULL };
 static const char *const vehicle_fov_names[] = { "SAME", "60", "65", "70", "75", "80", "85", "90", "95", "100", "105",
@@ -453,12 +456,16 @@ static const struct settings_row settings_rows[] =
 	/* (the Chupathingy menus' settings pages' rows that are in no group:
 	menu_screens.c lists them by key, as the Guide's pages do theirs) */
 	{ 0, "RESOLUTION", "display.resolution_limit", _kind_choices, resolution_limit_choices, resolution_limit_names, 0, 0 },
-	{ 0, "FRAME RATE", "display.max_fps", _kind_choices, max_fps_choices, max_fps_names, 0, 0 },
-	{ 0, "FIELD OF VIEW", "display.field_of_view", _kind_choices, field_of_view_choices, field_of_view_names, 0, 0 },
+	{ _in_guide, "FRAME RATE", "display.max_fps", _kind_choices, max_fps_choices, max_fps_names, 0, 0 },
+	{ _in_guide, "FIELD OF VIEW", "display.field_of_view", _kind_choices, field_of_view_choices, field_of_view_names, 0, 0 },
 	{ 0, "VEHICLE FOV", "display.vehicle_field_of_view", _kind_choices, vehicle_fov_choices, vehicle_fov_names, 0, 0 },
 	{ 0, "VIEWMODEL FOV", "display.viewmodel_field_of_view", _kind_choices, viewmodel_fov_choices, viewmodel_fov_names,
 	  0, 0 },
 	{ 0, "RETICLE FOLLOWS FOV", "display.reticle_scales_with_fov", _kind_toggle, NULL, NULL, 0, 0 },
+	/* (the Guide's GAME page's, for every menu set, as FRAME RATE and FIELD
+	OF VIEW are its DISPLAY page's: the Chupathingy menus' Controls Setup
+	has its own) */
+	{ _in_guide, "MOUSE SENSITIVITY", "input.mouse_sensitivity", _kind_choices, mouse_sensitivity_choices, NULL, 0, 0 },
 	{ 0, "RESOLUTION SCALING", "display.resolution_scaling", _kind_choices, resolution_scaling_choices, NULL, 0, 0 },
 	{ 0, "SHADOW RESOLUTION", "display.shadow_resolution", _kind_choices, shadow_resolution_choices, NULL, 0, 0 },
 	{ 0, "SOFT SHADOWS", "display.shadow_filtering", _kind_toggle, NULL, NULL, 0, 0 },
@@ -933,6 +940,7 @@ static const char *const display_lines[] =
 {
 	"#MENUS", "display.menus", "display.menus_engine", "display.theme", "delta.guide_background",
 	"#BUTTONS", "input.button_style", "input.button_look", "input.hud_buttons",
+	"#VIEW", "display.field_of_view", "display.max_fps",
 	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.scoreboard_icons",
 	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks", "display.ragdolls",
 	"display.developer_flames",
@@ -951,6 +959,7 @@ static const char *const sound_lines[] =
 static const char *const game_lines[] =
 {
 	"game.forge",
+	"#MOUSE", "input.mouse_sensitivity",
 	"#CAPTURE", "clips.enabled", "clips.seconds",
 	"#WORKSHOP", "game.workshop_steam", "paths.steam_downloads", "game.workshop_maps", "network.workshop_downloads",
 	"game.mcc_campaigns",
@@ -1865,6 +1874,7 @@ static const struct
 	{ "input.mouse_vertical_sensitivity", "VERTICAL SENSITIVITY", "Up and down with the mouse.",
 	  "0|0.1|0.15|0.25|0.4|0.5|0.75|1|1.25|1.5|1.75|2|2.5|3|4", "0=SAME", NULL },
 	{ "input.invert_mouse", "INVERT MOUSE", "Moving the mouse forward looks down.", NULL, NULL, NULL },
+	{ "input.controller_vibration", "CONTROLLER VIBRATION", "Let the game shake the controller.", NULL, NULL, NULL },
 	{ "input.mouse_aim_assist", "MOUSE AIM ASSIST", "Controller aim assist with the mouse.", NULL, NULL, NULL },
 	{ "input.mouse_zoom_sensitivity", "MOUSE ZOOM SPEED", "How fast the mouse turns while zoomed in.", "0.25:2:0.05",
 	  NULL, "%" },
@@ -1939,7 +1949,6 @@ static const struct
 	  "1024|2048|4096|8192|16384|32768", NULL, " MB" },
 	{ "game.workshop_file_limit_mb", "WORKSHOP FILE LIMIT", "The largest file in a Workshop item.",
 	  "1024|2048|4096|8192|16384", NULL, " MB" },
-	{ "game.mcc_collections", "MCC COLLECTIONS", "Group MCC packages into Workshop collections.", NULL, NULL, NULL },
 
 	/* ---- mpbots */
 	{ "mpbots.count", "BOTS", "Bots in split screen and system link games you host.", "0:15:1", "0=NONE", NULL },
@@ -2066,11 +2075,6 @@ static const struct
 	{ "display.metal_asked", "the game's own record" },
 	{ "game.defaults_answered", "the game's own record" },
 	{ "delta.hint_shown", "the game's own record" },
-	/* (set where they're used) */
-	{ "display.map_show_new_game", "the map list's SHOW sets it" },
-	{ "display.map_sort_new_game", "the map list's SORT sets it" },
-	{ "display.map_show_create_game", "the map list's SHOW sets it" },
-	{ "display.map_sort_create_game", "the map list's SORT sets it" },
 	{ "display.duct_tape_logo", "a main menu secret" },
 	/* (the Steam Link's performance mode: PRESET's) */
 	{ "display.performance_mode", "PRESET sets it" },

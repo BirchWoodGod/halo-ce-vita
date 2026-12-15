@@ -113,6 +113,20 @@ static int picture_key(
 	return picture + 1;
 }
 
+static boolean bitmap_part(
+	struct bitmap_data *bitmap,
+	long tag,
+	short index,
+	float u0,
+	float v0,
+	float u1,
+	float v1,
+	float x,
+	float y,
+	float width,
+	float height,
+	unsigned int color);
+
 boolean menu_picture_part(
 	char const *name,
 	short index,
@@ -127,8 +141,6 @@ boolean menu_picture_part(
 	unsigned int color)
 {
 	struct bitmap_data *bitmap = picture_bitmap(name, index);
-	void const *texture;
-	int key, kind, texture_width = 0, texture_height = 0;
 
 	if (!bitmap)
 	{
@@ -145,7 +157,48 @@ boolean menu_picture_part(
 		}
 		return FALSE;
 	}
-	key = picture_key(tag_loaded(BITMAP_GROUP_TAG, name), index, bitmap);
+	return bitmap_part(bitmap, tag_loaded(BITMAP_GROUP_TAG, name), index, u0, v0, u1, v1, x, y, width, height, color);
+}
+
+/* (a bitmap of the menus' own picture lists, past ui.map's tags: a key of
+its own, apart from every tag's) */
+#define BITMAP_OF_ITS_OWN 0x7FFE0000L
+
+boolean menu_picture_bitmap(
+	struct bitmap_data *bitmap,
+	short key,
+	short art_width,
+	short art_height,
+	float x,
+	float y,
+	float width,
+	float height,
+	unsigned int color)
+{
+	if (!bitmap || bitmap->width <= 0 || bitmap->height <= 0)
+		return FALSE;
+	return bitmap_part(bitmap, BITMAP_OF_ITS_OWN, key, 0.0f, 0.0f, MIN(1.0f, (float)art_width / bitmap->width),
+		MIN(1.0f, (float)art_height / bitmap->height), x, y, width, height, color);
+}
+
+static boolean bitmap_part(
+	struct bitmap_data *bitmap,
+	long tag,
+	short index,
+	float u0,
+	float v0,
+	float u1,
+	float v1,
+	float x,
+	float y,
+	float width,
+	float height,
+	unsigned int color)
+{
+	void const *texture;
+	int key, kind, texture_width = 0, texture_height = 0;
+
+	key = picture_key(tag, index, bitmap);
 	if (width <= 0.0f)
 		width = (float)bitmap->width * (u1 - u0);
 	if (height <= 0.0f)

@@ -68,7 +68,7 @@ On the **INTERFACE** page of VIDEO SETUP:
 | MATCH TIMER | A clock in multiplayer games. |
 | FOLLOW CAMERA | Watch a teammate while you wait to respawn. Only where the host allows it. |
 
-The Delta Guide's **DISPLAY** page also has **THEME** (the Guide's colors), **CROSSHAIR** (**XBOX** or **LOWERED**, like later Halo games) and **HELMET FLAMES**.
+The Delta Guide's **DISPLAY** page also has **FIELD OF VIEW** and **FRAME RATE**, which change at once in either menu set, **THEME** (the Guide's colors), **CROSSHAIR** (**XBOX** or **LOWERED**, like later Halo games) and **HELMET FLAMES**. Its **GAME** page has **MOUSE SENSITIVITY**. A controller's **LOOK SENSITIVITY** belongs to your profile: it's in the profile's controller settings in both menu sets.
 
 ## Renderer
 

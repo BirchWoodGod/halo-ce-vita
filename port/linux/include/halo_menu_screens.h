@@ -56,6 +56,11 @@ struct menu_screen_class
 	boolean (*process)(void);
 };
 
+/* SELECT MAP's set and Y=SEARCH drawn over the Xbox's menus' cards, and a
+click on them (TRUE: taken), menu_map_select.c */
+void menu_map_select_xbox_render(void);
+boolean menu_map_select_xbox_pointer(struct halo_ui_pointer const *pointer);
+
 void menu_screens_close(void);
 /* a screen of the table, or one not standing in for a widget (FIND GAME's),
 opened by code over the screen of widgets up, in either menu set; FALSE
@@ -288,6 +293,13 @@ boolean menu_picture(char const *name, short index, float x, float y, float widt
 boolean menu_picture_part(char const *name, short index, float u0, float v0, float u1, float v1, float x, float y,
 	float width, float height, unsigned int color);
 boolean menu_picture_size(char const *name, short index, short *width, short *height);
+/* a bitmap the menus have past ui.map's tags (a map list's picture:
+ui_map_list_picture), under a key of its own (its frame): its picture, the
+art_width by art_height at its top left (the rest is its margin), drawn as
+menu_picture_part draws one */
+struct bitmap_data;
+boolean menu_picture_bitmap(struct bitmap_data *bitmap, short key, short art_width, short art_height, float x,
+	float y, float width, float height, unsigned int color);
 /* as a widget from x0, y0 to x1, y1 draws its bitmap: one to a texel from
 its top left, cut at the widget's edges, or stretched to them where the
 widget is the larger (draw_bitmap_in_rect) (a frame of ui.map's the menus scale:
