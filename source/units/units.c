@@ -9320,7 +9320,7 @@ void unit_cause_player_melee_damage(
 
 	unit = unit_get(unit_index);
 	unit_definition = unit_definition_get(unit->definition_index);
-	best_object_index = NONE;
+	best_object_index = NONE; HALO2({ void h2_glass_melee_begin(void); /* port: h2-build10, an instance's pane the strike meets (h2_glass.c) */ h2_glass_melee_begin(); })
 	hit_material_type = NONE;
 	breakable_surface_index = NONE;
 	melee_response_effect_index = NONE;
@@ -9401,7 +9401,7 @@ void unit_cause_player_melee_damage(
 						}
 						break;
 
-					case _collision_result_object:
+					case _collision_result_object: HALO2({ void h2_glass_melee_ray(struct collision_result const *, long); h2_glass_melee_ray(&collision, inner_index * inner_index + outer_index * outer_index); })
 					{
 						long hit_object_index = collision.object_index;
 						struct object_datum *hit_object = object_get(hit_object_index);
@@ -9531,7 +9531,7 @@ void unit_cause_player_melee_damage(
 			damage_data.origin = ray_origin;
 			damage_data.epicenter = unit->object.bounding_sphere_center;
 			damage_data.direction = unit->unit.aiming_vector;
-			damage_data.material_type = hit_material_type;
+			damage_data.material_type = hit_material_type; HALO2({ void h2_glass_melee_apply(struct damage_data const *, long); h2_glass_melee_apply(&damage_data, best_object_index); })
 
 			if (best_object_index==NONE)
 			{
@@ -10690,7 +10690,7 @@ short unit_update_animation(
 			case _unit_state_melee_attack:
 			case _unit_state_melee_airborne:
 			case _unit_state_leap_melee:
-				HALO2(if (__extension__ ({ boolean h3_ai3_blow_owns(long); /* port: spec h3/ai-brute.md B-23d: a Halo 3 Brute's blow is area damage over five updates (h3_spec_ai3.c) */ h3_ai3_blow_owns(unit_index); })) { unit->unit.melee_attack_state = 0; break; })
+				HALO2(if (__extension__ ({ boolean h3_ai3_blow_owns(long); boolean h2_ai_melee_owns(long); /* port: spec h3/ai-brute.md B-23d: a Halo 3 Brute's blow is area damage over five updates (h3_spec_ai3.c); h2-build10, spec h2/combat-damage.md section 9: a Halo 2 AI's strike is its weapon's, applied by h2_ai_melee.c */ h3_ai3_blow_owns(unit_index) || h2_ai_melee_owns(unit_index); })) { unit->unit.melee_attack_state = 0; break; })
 				unit_cause_melee_damage(
 					unit_index,
 					FALSE,

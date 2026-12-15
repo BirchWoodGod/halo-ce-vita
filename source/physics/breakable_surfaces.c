@@ -204,7 +204,7 @@ void breakable_surface_damage(
 {
 	match_assert("c:\\halo\\SOURCE\\physics\\breakable_surfaces.c", 163, globals);
 
-	if (globals->enabled)
+	if (globals->enabled HALO2(&& !__extension__ ({ boolean h2_glass_damage(short, struct damage_data *, long); /* port: h2-build10, Halo 2's one test a hit (h2_glass.c) */ h2_glass_damage(breakable_surface_index, damage_data, seed_surface_index); })))
 	{
 		/* port: and a breakable surface that fits the globals, of a material
 		type (from the map) that is one (it indexes the damage's modifiers) */
@@ -263,7 +263,7 @@ void breakable_surface_damage_area_of_effect(
 		return;
 	damage_effect_definition = damage_effect_definition_get(damage_data->definition_index);
 
-	if (globals->enabled &&
+	if (globals->enabled && HALO2(!__extension__ ({ boolean h2_glass_area(struct damage_data const *); /* port: h2-build10, a blast by the pane's nearest point (h2_glass.c) */ h2_glass_area(damage_data); }) &&)
 		(damage_effect_definition->damage.damage_lower_bound != 0.0f || damage_effect_definition->damage.damage_upper_bound != 0.0f))
 	{
 		short breakable_surface_index;
@@ -328,7 +328,7 @@ void breakable_surface_port_break(
 	scenario_location_from_point(&damage.location, epicenter);
 	breakable_surface_get(breakable_surface_index)->vitality = 0.0f;
 	BIT_VECTOR_SET_FLAG((long *)breakable_surface_flags_get(), breakable_surface_index, FALSE);
-	breakable_surface_effect(breakable_surface_index, &damage, breakable_surface->collision_surface_index);
+	HALO2(if (!__extension__ ({ boolean h2_glass_break_effect(short, struct damage_data const *); /* port: h2-build10, Halo 2's shards (h2_glass.c) */ h2_glass_break_effect(breakable_surface_index, &damage); }))) breakable_surface_effect(breakable_surface_index, &damage, breakable_surface->collision_surface_index);
 }
 
 /* ---------- private code */
