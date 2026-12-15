@@ -183,6 +183,10 @@ struct a2_actor
 	long alarm_tick, wake_tick_alarm;
 	/* (step 3) */
 	long hear_tick;             /* (searching from this tick, NONE none) */
+	long search_until;          /* (a heard shot's search: looking toward it until this tick) */
+	long notice_unit;           /* (the enemy it is becoming aware of: its awareness kept across glimpses) */
+	float notice;
+	long notice_tick;
 	real_point3d heard_at;
 	/* (step 4) */
 	long accuracy_target, accuracy_since;
@@ -230,6 +234,7 @@ static void a2_actors_reset(void)
 		a2s.actors[k].alarm_tick = NONE;
 		a2s.actors[k].wake_tick_alarm = NONE;
 		a2s.actors[k].accuracy_target = NONE;
+		a2s.actors[k].notice_unit = NONE;
 	}
 }
 
@@ -252,6 +257,7 @@ static struct a2_actor *a2_actor(long actor_index)
 		a->alarm_tick = NONE;
 		a->wake_tick_alarm = NONE;
 		a->accuracy_target = NONE;
+		a->notice_unit = NONE;
 		a->vitality = -1.0f;
 	}
 	return a;
@@ -653,12 +659,20 @@ H2_ALIGN void h3_ai2_actor_orders(long actor_index)
 	struct a2_actor *a;
 	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
 
-	if (absolute < 0 || absolute >= MAXIMUM_ACTORS || a2s.actors[absolute].actor_index != actor_index || !a2s.actors[absolute].running ||
-		!h3_ai2_step(A2_SCRIPTS) || !(actor = actor_try_and_get(actor_index)))
-	{
+	if (absolute < 0 || absolute >= MAXIMUM_ACTORS || a2s.actors[absolute].actor_index != actor_index || !(actor = actor_try_and_get(actor_index)))
 		return;
-	}
 	a = &a2s.actors[absolute];
+	/* (step 3, P-3/P-4: a heard shot's search looks toward the sound - the engine's own search walks off it - while the
+	actor has no target; INFERRED: 15 s) */
+	if (a->search_until != 0 && (long)game_time_get() < a->search_until && actor->target.target_prop_index == NONE &&
+		h3_ai2_step(A2_PERCEPTION))
+	{
+		actor->orders.look.primary_priority = _primary_priority_aiming;
+		actor->orders.look.primary_direction.type = _direction_specification_point;
+		actor->orders.look.primary_direction.point = a->heard_at;
+	}
+	if (!a->running || !h3_ai2_step(A2_SCRIPTS))
+		return;
 	if (!a->moving && actor->state.action != _actor_action_vehicle)
 		actor_move_halt(actor_index);
 	if (!a->shoot)
@@ -812,6 +826,7 @@ engine hears it. Footsteps (a unit's constant sound) not heard. */
 #define A2_HEAR_AWAKE 22.0f
 #define A2_HEAR_ASLEEP 10.0f
 #define A2_SEARCH_TICKS 900
+#define A2_SEARCH_LOOK_TICKS (15 * TICKS_PER_SECOND)
 
 H2_ALIGN boolean h3_ai2_full_sight(long actor_index)
 {
@@ -835,6 +850,7 @@ static float a2_search_seconds(struct actor_datum const *actor)
 {
 	char const *name = actor->meta.variant_definition_index != NONE ? tag_get_name(actor->meta.variant_definition_index) : "";
 
+	/* (P-4's medians from the shot: the actor looks toward the shot while it searches, h3_ai2_actor_orders) */
 	if (strstr(name, "brute"))
 		return 6.5f;
 	if (strstr(name, "jackal"))
@@ -842,6 +858,36 @@ static float a2_search_seconds(struct actor_datum const *actor)
 	if (strstr(name, "grunt"))
 		return 12.5f;
 	return 8.0f;
+}
+
+/* the awareness of one enemy kept across glimpses (INFERRED): the engine starts a prop's awareness from 0 each time it
+comes back into view, while P-2's idle actors look around (+-60 deg) and P-4's search sweeps - the measured times are the
+whole time to notice. It falls back by 1 every 60 s it is not seen; another enemy's begins once the last has not been
+seen for 3 s */
+static void a2_notice_keep(long actor_index, struct prop_datum const *prop, real *delta)
+{
+	struct a2_actor *a = a2_actor(actor_index);
+	long tick = (long)game_time_get();
+
+	if (!a || prop->unit_index == NONE)
+		return;
+	if (a->notice_unit != prop->unit_index)
+	{
+		if (a->notice_unit != NONE && tick - a->notice_tick <= 90 && tick >= a->notice_tick)
+			return;
+		a->notice_unit = prop->unit_index;
+		a->notice = 0.0f;
+		a->notice_tick = tick;
+	}
+	if (tick > a->notice_tick + 1)
+		a->notice = MAX(0.0f, a->notice - (float)(tick - a->notice_tick - 1) / (60.0f * TICKS_PER_SECOND));
+	a->notice += *delta;
+	a->notice_tick = tick;
+	if (a2.log >= 2 && prop->player && tick % 15 == 0)
+		platform_log("h3 ai2: notice %ld: actor %lx: +%.4f -> %.2f (awareness %.2f, visibility %d, status %d, suspicion %d)", tick,
+			(unsigned long)actor_index, *delta, a->notice, prop->awareness, (int)prop->visibility, (int)actor_get(actor_index)->state.combat_status,
+			(int)actor_get(actor_index)->state.suspicion_combat_status);
+	*delta = a->notice - prop->awareness;
 }
 
 /* (actor_perception.c, an acknowledging prop's awareness each update) the delta to add; FALSE the engine's */
@@ -855,7 +901,9 @@ H2_ALIGN boolean h3_ai2_awareness(long actor_index, long prop_index, short knowl
 	if (!h3_ai2_step(A2_PERCEPTION) || !(actor = actor_try_and_get(actor_index)) || actor->meta.swarm)
 		return FALSE;
 	prop = prop_get(prop_index);
-	if (!prop->enemy || *delta >= 1.0f)
+	/* (a bump, or a hit from it: the engine's at once. Not its "instant" for a full sight while searching - P-4's
+	seconds) */
+	if (!prop->enemy || prop->ineffability > 0 || prop->currently_damaging_me)
 		return FALSE;
 	/* P-1: asleep, blind */
 	if (actor->state.mode == A2_MODE_ASLEEP)
@@ -869,6 +917,9 @@ H2_ALIGN boolean h3_ai2_awareness(long actor_index, long prop_index, short knowl
 		return FALSE;
 	if (prop->visibility <= 0)
 	{
+		if (a2.log >= 2 && prop->player && (long)game_time_get() % 15 == 0)
+			platform_log("h3 ai2: notice %ld: actor %lx: not visible (perception %d, state %d)", (long)game_time_get(), (unsigned long)actor_index,
+				(int)prop->perception, (int)prop->state);
 		*delta = 0.0f;
 		return TRUE;
 	}
@@ -893,10 +944,9 @@ H2_ALIGN boolean h3_ai2_awareness(long actor_index, long prop_index, short knowl
 		}
 		else
 			*delta = d >= 30.0f ? 0.0f : 1.0f / (a2_search_seconds(actor) * a2_jitter(actor_index) * TICKS_PER_SECOND);
-		return TRUE;
 	}
 	/* P-2: idle */
-	if (d <= 4.0f && angle <= 52.5f)
+	else if (d <= 4.0f && angle <= 52.5f)
 		*delta = 1.0f / 30.0f;
 	else if (angle <= 25.0f && d < 14.0f)
 	{
@@ -907,6 +957,7 @@ H2_ALIGN boolean h3_ai2_awareness(long actor_index, long prop_index, short knowl
 	}
 	else
 		*delta = 0.0f;
+	a2_notice_keep(actor_index, prop, delta);
 	return TRUE;
 }
 
@@ -989,8 +1040,17 @@ static void a2_hearing_update(long tick)
 			actor->state.mode = A2_MODE_COMBAT;
 		if (actor->state.combat_status < A2_STATUS_DEFINITE)
 		{
+			extern boolean actor_look_secondary(long actor_index, short type, short priority, struct direction_specification const *direction);
+			struct direction_specification direction;
+
 			actor_stimulus_suspicion(iterator.datum_index, A2_STATUS_INVESTIGATE, A2_SEARCH_TICKS);
 			a2s.heard_search++;
+			a->search_until = tick + A2_SEARCH_LOOK_TICKS;
+			/* (its head toward the sound, as the engine's own hearing turns it) */
+			memset(&direction, 0, sizeof(direction));
+			direction.type = _direction_specification_point;
+			direction.point = a->heard_at;
+			actor_look_secondary(iterator.datum_index, _secondary_look_detonation, _secondary_look_priority_default, &direction);
 		}
 		if (a2.log)
 			platform_log("h3 ai2: heard %ld: actor %lx (%s) searches toward a shot", tick, (unsigned long)iterator.datum_index, a2_short_name(actor));
@@ -1093,13 +1153,13 @@ H2_ALIGN void h3_ai2_burst_begin(long actor_index, real variant_origin_radius, r
 	maximum = a2_lerp(p0[15], p1[15], accuracy);
 	if (!(getenv("HALO_H3_AI2_ERROR_CAP") && atoi(getenv("HALO_H3_AI2_ERROR_CAP"))))
 	{
-		/* (and x2: this engine draws a round's angle uniformly in [0, error] - most rounds near the centre -; fitted to the
+		/* (and x3: this engine draws a round's angle uniformly in [0, error] - most rounds near the centre -; fitted to the
 		bowl edge's retail hits per round, Brute 0.33, Grunt 0.17, Jackal 0.08 (ai-accuracy.md section 1) - INFERRED, Q-AI2-2.
 		HALO_H3_AI2_ERROR_SCALE=x another factor) */
 		static float factor = -1.0f;
 
 		if (factor < 0.0f)
-			factor = getenv("HALO_H3_AI2_ERROR_SCALE") ? (float)atof(getenv("HALO_H3_AI2_ERROR_SCALE")) : 2.0f;
+			factor = getenv("HALO_H3_AI2_ERROR_SCALE") ? (float)atof(getenv("HALO_H3_AI2_ERROR_SCALE")) : 3.0f;
 		error = (error + maximum) * factor;
 	}
 	else if (maximum > 1e-6f && error > maximum)
