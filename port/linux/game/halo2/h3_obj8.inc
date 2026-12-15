@@ -727,7 +727,26 @@ static char const h3o8_source[] =
 	"	float edge = pow(1.0 - nv, steep);\n"
 	"	vec3 h = normalize(v + l);\n"
 	"	float nh = max(dot(n, h), 0.001), vh = max(dot(v, h), 0.001);\n"
-	"	if (model == 1)\n"
+	/* (rfix10, render-lighting.md RL-7a item 2, measured 12-14 - live on every object since the rfix9 audit's H1:
+	F0 = (1 - albedo_blend) fresnel_color + albedo_blend albedo, the full dielectric Fresnel at v.h with eta from F0, Beckmann
+	exp(-tan^2/m^2) / (m^2 cos^4) with m = max(roughness, 0.05), G = min(1, 2 n.h min(n.v, n.l) / v.h), all / (pi n.v), capped
+	at 1 (the spec's 1 + a per-vertex PRT value this path does not have), then x the dominant colour, the specular tint, the
+	analytical contribution (and below the coefficient and the mask). h2u[38].y 2 (HALO_H3_OBJ8_RL7A, on); 1 rfix9's lobe) */
+	"	if (model == 1 && h2u[38].y > 1.5)\n"
+	"	{\n"
+	"		vec3 f0 = clamp(mix(h2u[15].rgb, albedo, h2u[13].y), vec3(0.0), vec3(0.999));\n"
+	"		vec3 sf = sqrt(f0), eta = (1.0 + sf) / max(1.0 - sf, vec3(0.001));\n"
+	"		vec3 gg = sqrt(max(eta * eta - 1.0 + vh * vh, vec3(0.0)));\n"
+	"		vec3 fa = (gg - vh) / max(gg + vh, vec3(1e-4)), fb = (vh * (gg + vh) - 1.0) / max(vh * (gg - vh) + 1.0, vec3(1e-4));\n"
+	"		vec3 fresnel = 0.5 * fa * fa * (1.0 + fb * fb);\n"
+	"		float m = max(h2u[12].y, 0.05), m2 = m * m, c2 = nh * nh;\n"
+	"		float d = exp((c2 - 1.0) / (m2 * c2)) / (m2 * c2 * c2);\n"
+	"		float nvr = dot(n, v), nlr = dot(n, l);\n"
+	"		float g = min(1.0, 2.0 * nh * min(max(nvr, 0.0), max(nlr, 0.0)) / vh);\n"
+	"		vec3 lobe = nlr > 0.0 && nvr > 0.0 ? min(fresnel * d * g / (3.14159 * nvr), vec3(1.0)) : vec3(0.0);\n"
+	"		specular = lobe * dominant * h2u[14].rgb * h2u[12].z;\n"
+	"	}\n"
+	"	else if (model == 1)\n"
 	"	{\n"
 	"		vec3 f0 = mix(h2u[14].rgb, albedo, h2u[13].y);\n"
 	"		vec3 fresnel = f0 + (h2u[15].rgb - f0) * pow(1.0 - vh, 5.0);\n"
@@ -878,6 +897,9 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 		light from the probe, 0: the fit's share as rfix7) */
 		env_bound = h3o8_setting("HALO_H3_OBJ8_ENV_BOUND", H3O8_ENV_BOUND_DEFAULT);
 		dominant_on = h3o8_setting("HALO_H3_OBJ8_DOMINANT", 1.0f);
+		/* (rfix10: RL-7a's analytic lobe, h2u[38].y 2) */
+		if (dominant_on > 0.5f && h3o8_setting("HALO_H3_OBJ8_RL7A", 1.0f) > 0.5f)
+			dominant_on = 2.0f;
 		fog_on = h3o8_setting("HALO_H3_OBJ8_FOG", 1.0f);
 		env_reflect = h3o8_setting("HALO_H3_OBJ8_ENV_REFLECT", H3O8_ENV_REFLECT_DEFAULT);
 	}
