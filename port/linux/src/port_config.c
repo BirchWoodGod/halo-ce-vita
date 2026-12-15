@@ -504,7 +504,7 @@ static const struct config_setting config_settings[] =
 		"the pixels. \"low\": one of each 3x3 block (4x4 at 1920x1080), one\n"
 		"and one. \"auto\" (the default): medium on an integrated GPU (an\n"
 		"APU), high on others. Live, drawing only." },
-	{ "display.glow", _config_string, "\"off\"", "HALO_GLOW", _environment_value, _platform_desktop,
+	{ "display.glow", _config_string, "\"off\"", "HALO_GLOW", _environment_value, _platform_all,
 		"A bloom (OpenGL and bgfx). \"off\" (the default) draws as the Xbox\n"
 		"does. \"on\": the lights, the self-lit surfaces, plasma and muzzle\n"
 		"flashes glow, seven levels wide (past white with display.hdr, from\n"
@@ -512,10 +512,10 @@ static const struct config_setting config_settings[] =
 		"retired in v0.9.3, added the sky's light streaked toward the sun\n"
 		"(OpenGL): a file that has it is asked once about \"on\" where it\n"
 		"drew them." },
-	{ "display.glow_intensity", _config_real, "0.45", "HALO_GLOW_INTENSITY", _environment_value, _platform_desktop,
+	{ "display.glow_intensity", _config_real, "0.45", "HALO_GLOW_INTENSITY", _environment_value, _platform_all,
 		"display.glow's strength, 0 to 4 (0.45, the default: subtle). Set here\n"
 		"only; display.lighting's \"max\" turns the glow on." },
-	{ "display.glow_threshold", _config_real, "0.6", "HALO_GLOW_THRESHOLD", _environment_value, _platform_desktop,
+	{ "display.glow_threshold", _config_real, "0.6", "HALO_GLOW_THRESHOLD", _environment_value, _platform_all,
 		"The brightness (linear, 1 is white) display.glow starts from." },
 	{ "display.lighting_unit_floor", _config_real, "0.8", "HALO_LIGHTING_UNIT_FLOOR", _environment_value,
 		_platform_desktop,
@@ -923,7 +923,7 @@ static const struct config_setting config_settings[] =
 		_platform_all,
 		"Light models for each pixel instead of each vertex." },
 	{ "display.light_effects", _config_string, "\"auto\"", "HALO_LIGHT_EFFECTS", _environment_value,
-		_platform_desktop,
+		_platform_all,
 		"Light from projectiles, muzzle flashes, glowing emitters and held\n"
 		"weapons, with soft falloff, and blocked by walls. \"high\" is all of\n"
 		"it, \"low\" only the shots and muzzle flashes, \"off\" the game's own\n"
@@ -6210,7 +6210,8 @@ is "xbox", config_look_knobs); Performance's own values for the light
 effects and per-pixel lighting come first, unless the player chose the
 level (config_tuning_apply). A setting a build has not, or that draws
 nothing there, is left out: the Light effects on the consoles, and the glow
-where there is no modern lighting (halo_port_features.h). The log says the
+where neither modern lighting (halo_port_features.h) nor Android's bgfx
+draws it. The log says the
 level and its settings at the start and at each map ("lighting: at=boot")
 and each change ("lighting: change"). */
 
@@ -6237,7 +6238,7 @@ static const struct
 #endif
 	{ "display.doors_block_light", "doors_block_light", { "false", NULL, NULL } },
 	{ "display.per_pixel_lighting", "per_pixel", { NULL, NULL, "true" } },
-#ifdef HALO_PORT_MODERN_LIGHTING
+#if defined(HALO_PORT_MODERN_LIGHTING) || defined(HALO_ANDROID)
 	{ "display.glow", "glow", { NULL, NULL, "on" } },
 #endif
 };

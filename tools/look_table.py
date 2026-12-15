@@ -55,7 +55,7 @@ SHOWS = {
 # console's own, under a HALO_CONSOLE_* define).
 BUILDS = {
     "display.performance_mode": "Steam Link (HALO_CONSOLE_PERFORMANCE_MODE)",
-    "display.glow": "64-bit Windows and Linux (HALO_PORT_MODERN_LIGHTING)",
+    "display.glow": "64-bit Windows and Linux (HALO_PORT_MODERN_LIGHTING), 64-bit Android with bgfx",
 }
 
 
