@@ -2324,22 +2324,40 @@ H2_ALIGN static void h3fx_system_parts(struct build *build, short event, unsigne
 				side = (float)(h3fx.sheet_side >= 32 ? h3fx.sheet_side : 32);
 				pieces = (long)ceilf(2.0f / side * length / thickness);
 				pieces = pieces < 1 ? 1 : pieces > 8 ? 8 : pieces;
-				sheet = h3fx_system_sheet(build, b + 4, b + 0x198, thickness * (float)pieces / length > 1.0f ? 1.0f :
-					thickness * (float)pieces / length, &blend);
+				/* (render11, EF-5 / the h3-fx1 audit's M2: the first-person beam (camera mode 1 beside a 3p twin) starts at the
+				first-person muzzle, a hand's breadth from the eye: at its tag's thickness its first metres filled the right of the
+				frame with a red wedge. Its first near wu (HALO_H3_FX_BEAM_NEAR, 2) one piece at HALO_H3_FX_BEAM_NEAR_SCALE (0.15)
+				of the thickness, the rest as tagged. INFERRED - retail's near-eye look of the 1p beam is not measured; EF-1's
+				shot frame warms by +7 red only) */
+				unsigned char part_camera = 0;
+				float near = beam_view && h3_cache_read(cache, q + 0xB, 1, &part_camera) && part_camera == 1 ?
+					(getenv("HALO_H3_FX_BEAM_NEAR") ? (float)atof(getenv("HALO_H3_FX_BEAM_NEAR")) : 2.0f) : 0.0f;
+				float near_scale = getenv("HALO_H3_FX_BEAM_NEAR_SCALE") ? (float)atof(getenv("HALO_H3_FX_BEAM_NEAR_SCALE")) : 0.15f;
+				float rest;
+				short near_sheet = NONE;
+
+				if (!(near > 0.0f) || near > 0.5f * length)
+					near = 0.0f;
+				rest = length - near;
+				sheet = h3fx_system_sheet(build, b + 4, b + 0x198, thickness * (float)pieces / rest > 1.0f ? 1.0f :
+					thickness * (float)pieces / rest, &blend);
 				if (sheet == NONE)
 					continue;
+				if (near > 0.0f)
+					near_sheet = h3fx_system_sheet(build, b + 4, b + 0x198, thickness * near_scale / near > 1.0f ? 1.0f :
+						thickness * near_scale / near, &blend);
 				h3fx_system_colour(b + 0x138, b + 0x1B8, b + 0x158, rgb, &alpha);
-				for (piece = 0; piece < pieces; piece++)
+				for (piece = near_sheet != NONE ? -1 : 0; piece < pieces; piece++)
 				{
-					m = h3fx_system_emitter(event, tag, sheet, blend, q, location, held, rgb, alpha, 0.3f);
+					m = h3fx_system_emitter(event, tag, piece < 0 ? near_sheet : sheet, blend, q, location, held, rgb, alpha, 0.3f);
 					if (!m)
 						break;
 					/* (each a sprite a piece of the beam long, its middle out
 					along its location's forward, parallel to it) */
 					m->orientation = 1;
-					m->offset[0] = ((float)piece + 0.5f) * length / (float)pieces;
+					m->offset[0] = piece < 0 ? 0.5f * near : near + ((float)piece + 0.5f) * rest / (float)pieces;
 					m->velocity[0] = m->velocity[1] = 0.001f;
-					m->radius[0] = m->radius[1] = 0.5f * length / (float)pieces;
+					m->radius[0] = m->radius[1] = piece < 0 ? 0.5f * near : 0.5f * rest / (float)pieces;
 					m->attached = TRUE;
 					if (beam_view && m->camera_mode == 1)
 						m->camera_mode = 3;
