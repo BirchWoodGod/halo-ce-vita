@@ -31,6 +31,9 @@ Every count and offset is checked: the file is anyone's.
 /* ---------- headers */
 
 #include "h3_spartan.h"
+#include "h3_frame.h"
+
+boolean h3_hud1_enabled(void);
 #include "h3_cache.h"
 #include "h3_x360.h"
 
@@ -1386,19 +1389,42 @@ H3_ALIGN static short illum_bitmap_make(struct h3_spartan *spartan, struct image
 		free(rgba);
 		return NONE;
 	}
-	for (i = 0; i < w * h; i++)
+	/* (hud1, spec h3/hud-weapon-screens.md HW-2: a weapon's on-gun screen - the assault rifle's backing glass, compass
+	and digits - is light added to the frame: emitted = the image x colour x intensity (x its alpha, the compass's and
+	the glass's) x g_alt_exposure (0.927 measured; this engine has none) - not a clamped colour, so the screen comes out
+	the saturated cyan of retail's frames, not white. Written in the frame's square-root terms (h3_frame.c: the frame
+	holds the root of light x exposure, /2 here as the level's light): sqrt(emitted x 3.78) / 2. The 3.78 and the
+	image's values taken back to light as texel^1.6 are a STAND-IN fitted to retail's Valhalla digits (mean R 90-106 /
+	G 214-234 / B 234-246; ours R 80-89 / G 197 / B 212): the level's own bake exposure in its place (the spec's chain
+	read literally) left the screen 1-2 stops dimmer on low-bake levels (Narrows) while these first-person pixels do
+	not come through the pass's bake -> live exposure step as the level's do - not traced further. HALO_H3_HUD1=0:
+	the clamped colour as before) */
 	{
-		unsigned char *t = rgba + 4 * i;
-		float alpha = m->specular_type ? t[3] / 255.0f : 1.0f;
-		int c;
+		boolean h3_hud1_enabled(void);
+		boolean screen = h3_hud1_enabled() && m->illum_only &&
+			(m->digit || !strcmp(m->name, "display") || !strcmp(m->name, "compass"));
+		float bake = 3.78f;   /* (STAND-IN scale: see above) */
 
-		for (c = 0; c < 3; c++)
+		for (i = 0; i < w * h; i++)
 		{
-			float v = t[c] * m->illum_color[c] * alpha;
+			unsigned char *t = rgba + 4 * i;
+			float alpha = m->specular_type ? t[3] / 255.0f : 1.0f;
+			int c;
 
-			t[c] = (unsigned char)(v > 255.0f ? 255.0f : v + 0.5f);
+			for (c = 0; c < 3; c++)
+			{
+				float v = t[c] * m->illum_color[c] * alpha;
+
+				if (screen)
+				{
+					float texel = t[c] / 255.0f, light = powf(texel, 1.6f) * m->illum_color[c] * alpha * 0.927f * bake;
+
+					v = 255.0f * 0.5f * sqrtf(light);
+				}
+				t[c] = (unsigned char)(v > 255.0f ? 255.0f : v + 0.5f);
+			}
+			t[3] = 255;
 		}
-		t[3] = 255;
 	}
 	/* (block-compressed where the sandbox's maps are: the texture cache's room) */
 	if (sandbox_setting("HALO_H3_SPARTAN_DXT"))
@@ -2353,6 +2379,7 @@ H3_ALIGN static struct h3_spartan *model_read(struct h3_cache *cache, long tag, 
 	short *part_materials[MAXIMUM_MESHES];
 	long image_count = 0;
 	short digit_images[10] = { NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE }, digit_material = NONE;
+	short compass_images[8] = { NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE }, compass_material = NONE;
 	float bounds[10];
 	long i, j, wanted = 0;
 	boolean ok = FALSE;
@@ -2397,6 +2424,7 @@ H3_ALIGN static struct h3_spartan *model_read(struct h3_cache *cache, long tag, 
 	}
 	memset(spartan, 0, sizeof(*spartan));
 	memset(spartan->digit_bitmaps, 0xFF, sizeof(spartan->digit_bitmaps));
+	memset(spartan->compass_bitmaps, 0xFF, sizeof(spartan->compass_bitmaps));
 	memset(requests, 0, MAXIMUM_REQUESTS * sizeof(*requests));
 	memset(images, 0, H3_SPARTAN_MAXIMUM_BITMAPS * sizeof(*images));
 	/* the nodes rebound: by name, else the nearest ancestor the skeleton has */
@@ -2690,6 +2718,23 @@ mesh's subparts 0xC, 8 each: index start, count, part) on its node */
 					}
 				}
 				digit_material = before;
+			}
+			/* (hud1, HW-4: a compass's eight images - the assault rifle's - once; made with HALO_H3_HUD1=0 too, so the switch never shifts tag indices - off, the first alone is drawn) */
+			if (spartan->material_count > before && spartan->materials[before].illum_only && !strcmp(spartan->materials[before].name, "compass") &&
+				compass_images[0] == NONE && texture_tags[before][_material_illum] != NONE)
+			{
+				long d;
+
+				for (d = 0; d < 8; d++)
+				{
+					if (image_count < H3_SPARTAN_MAXIMUM_BITMAPS && request_count + 2 <= MAXIMUM_REQUESTS &&
+						image_plan_index(cache, texture_tags[before][_material_illum], d, base_side_limit(), &images[image_count], requests,
+							&request_count, &image_resource_count, image_resources, H3_SPARTAN_MAXIMUM_BITMAPS))
+					{
+						compass_images[d] = (short)image_count++;
+					}
+				}
+				compass_material = before;
 			}
 			/* (no base map to be had, a tag's one-texel default: not drawn - but a
 			material of its illumination alone, by that map) */
@@ -3050,6 +3095,20 @@ reads it, for its fingers: fingers_held) */
 
 				snprintf(name, sizeof(name), "digit %ld", (long)i);
 				spartan->digit_bitmaps[i] = illum_bitmap_make(spartan, &images[digit_images[i]], &spartan->materials[digit_material], name);
+			}
+		}
+	}
+	/* (hud1: the compass's eight bitmaps) */
+	if (compass_material != NONE)
+	{
+		for (i = 0; i < 8; i++)
+		{
+			if (compass_images[i] != NONE)
+			{
+				char name[32];
+
+				snprintf(name, sizeof(name), "compass %ld", (long)i);
+				spartan->compass_bitmaps[i] = illum_bitmap_make(spartan, &images[compass_images[i]], &spartan->materials[compass_material], name);
 			}
 		}
 	}

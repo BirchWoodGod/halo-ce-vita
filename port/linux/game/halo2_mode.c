@@ -1526,8 +1526,23 @@ void halo3_mode_update(
 	void h3_kill_volumes_update(void);
 	void h3_water_update(void);
 
+	/* (hud1: each local player's zoom followed, both modes - hud1_zoom.c) */
+	{
+		void hud1_zoom_tick(void);
+
+		hud1_zoom_tick();
+	}
 	if (!halo3_mode_active())
+	{
+		/* (hud1, tests only: the Halo 3 test pad's hold counted in Halo 2
+		mode too - h3_gameplay.c; HALO_H2_HUD1=0 leaves it as before) */
+		void h3_gameplay_h2_tick(void);
+		boolean h2_hud1_enabled(void);
+
+		if (halo2_mode_active() && h2_hud1_enabled())
+			h3_gameplay_h2_tick();
 		return;
+	}
 	h3_campaign_update();
 	h3_ai_update();
 	h3_equipment_update();

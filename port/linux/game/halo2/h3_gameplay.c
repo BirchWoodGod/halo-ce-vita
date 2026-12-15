@@ -1304,14 +1304,10 @@ static void gp_spec_watch(long tick)
 	}
 }
 
-static void gp_update(void)
+/* (a hold kept up a game tick at a time: the pad's own hold counts its
+reads, several a tick and fewer when the frame rate falls) */
+static void gp_hold_update(long tick)
 {
-	long unit_index, tick = (long)game_time_get();
-	struct unit_datum *unit;
-	boolean changed;
-
-	/* (a hold kept up a game tick at a time: the pad's own hold counts its
-	reads, several a tick and fewer when the frame rate falls) */
 	if (gp.hold_delay > 0 && --gp.hold_delay == 0)
 	{
 		gp.hold_ticks = 45;
@@ -1326,6 +1322,15 @@ static void gp_update(void)
 		if (!gp.hold_ticks)
 			platform_log("gp %ld: hold %ld ends", tick, gp.hold_buttons);
 	}
+}
+
+static void gp_update(void)
+{
+	long unit_index, tick = (long)game_time_get();
+	struct unit_datum *unit;
+	boolean changed;
+
+	gp_hold_update(tick);
 	if (gp.shield_ticks > 0)
 	{
 		long held_unit;
@@ -1614,6 +1619,13 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "script ", 7))
 		gp_script(command + 7);
+	else if (!strcmp(command, "revert"))
+	{
+		/* (tests, hud1: the pause menu's REVERT TO LAST SAVE) */
+		void main_revert_map(void);
+
+		main_revert_map();
+	}
 	else if (sscanf(command, "hold %ld %ld", &gp.hold_buttons, &n) == 2)
 	{
 		/* (buttons as "@aim pad"'s: 1 RT, 2 LT, 8 A, 16 B, 64 Y, 128 X, 256 white/LB, 512 black/RB;
@@ -3079,6 +3091,18 @@ boolean h3_gameplay_test_command(char const *command)
 	return gp_test_command(command);
 }
 
+/* (hud1, tests only: Halo 2 mode's tick - "gp hold"'s count and the virtual
+pad's "waittick" tick. h3_gameplay_update runs only on a Halo 3 level, so in
+Halo 2 mode a "gp hold 32 6" never let go: the right stick stayed down for
+the pad's 1000 reads and every later hold kept it down, so the zoom took its
+first press and no other - spec h2/render.md RZ "ours" 3. The game's own
+zoom is not changed) */
+void h3_gameplay_h2_tick(void)
+{
+	gp_hold_update((long)game_time_get());
+	gp_tick_now = (long)game_time_get();
+}
+
 /* (test_virtual_pad.c's "waittick", tests only - the pad's own thread) the game's tick as the game thread last set it,
 -1 before a Halo 3 level's first tick (the game's globals are not read from that thread) */
 static volatile long gp_tick_now = -1;
@@ -3091,6 +3115,10 @@ long test_virtual_pad_game_tick(void)
 #else
 
 void h3_gameplay_update(void)
+{
+}
+
+void h3_gameplay_h2_tick(void)
 {
 }
 

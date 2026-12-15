@@ -96,6 +96,24 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 
 int h3_hud_draw(short local_player_index, long unit_index);
 
+/* (hud1, spec h3/hud-zoom.md HZ-1..8 and hud-weapon-screens.md HW-1..7: the scopes, the zoom's view and timing, the
+assault rifle's screen; HALO_H3_HUD1=0 leaves all of it as before) */
+boolean h3_hud1_enabled(void)
+{
+	static unsigned long seen = ~0UL;
+	static boolean on = TRUE;
+	extern volatile unsigned long halo_settings_generation;
+
+	if (seen != halo_settings_generation)
+	{
+		char const *value = getenv("HALO_H3_HUD1");
+
+		seen = halo_settings_generation;
+		on = !(value && *value && atoi(value) == 0);
+	}
+	return on;
+}
+
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
 /* (the Vita and the null build: Halo 3 levels are the desktop's) */
@@ -721,8 +739,9 @@ static boolean item_wanted(struct chud_widget const *w, struct chud_item const *
 
 	if (item->hidden || !item->render.present)
 		return FALSE;
-	/* (a scope's: the zoomed states alone) */
-	if ((w->state[CHUD_STATE_ZOOM] && !(w->state[CHUD_STATE_ZOOM] & 1)) || (item->state[CHUD_STATE_ZOOM] && !(item->state[CHUD_STATE_ZOOM] & 1)))
+	/* (a scope's: the zoomed states alone - drawn with hud1's scopes, HZ-3) */
+	if (!h3_hud1_enabled() &&
+		((w->state[CHUD_STATE_ZOOM] && !(w->state[CHUD_STATE_ZOOM] & 1)) || (item->state[CHUD_STATE_ZOOM] && !(item->state[CHUD_STATE_ZOOM] & 1))))
 		return FALSE;
 	if (w->state[CHUD_STATE_SCREEN] && !(w->state[CHUD_STATE_SCREEN] & 1))
 		return FALSE;
@@ -740,7 +759,6 @@ static void sprites_read(struct h3_cache *cache)
 	long tags[CHUD_MAXIMUM_SOURCES], count = 0, d, w, i, k;
 	unsigned char *pixels[CHUD_MAXIMUM_SOURCES];
 	unsigned long widths[CHUD_MAXIMUM_SOURCES], heights[CHUD_MAXIMUM_SOURCES];
-
 	for (d = 0; d < h3_hud.definition_count; d++)
 	{
 		for (w = h3_hud.definitions[d].first_widget; w < h3_hud.definitions[d].first_widget + h3_hud.definitions[d].widget_count; w++)
@@ -1534,6 +1552,12 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 				o[1] = (unsigned char)(255.0f * sum[1] / sum[3] + 0.5f);
 				o[2] = (unsigned char)(255.0f * sum[0] / sum[3] + 0.5f);
 				o[3] = (unsigned char)(255.0f * sum[3] / n + 0.5f);
+				/* (hud1, HZ-3: a scope mask's black is blended in linear light on the 360 - its frame a gamma target -,
+				this engine's HUD in the screen's encoded values: the alpha that darkens the encoded value as much,
+				1 - (1 - a)^(1/2) for the 360's gamma ramp taken as 2.0 (INFERRED; the masks' alphas 0.52 / 0.88 give
+				x0.69 battle rifle / x0.35 sniper outside, measured x0.70 / x0.28-0.29)) */
+				if (h3_hud1_enabled() && (item->flags & 7) == 7)
+					o[3] = (unsigned char)(255.0f * (1.0f - sqrtf(1.0f - (float)o[3] / 255.0f)) + 0.5f);
 			}
 		}
 	}
@@ -1633,6 +1657,51 @@ static void item_draw_window(struct chud_item const *item, float x0, float y0, f
 		h3_hud_warp(xa, y1, &corners[3][0], &corners[3][1]);
 		quad_draw(item->texture, (float const (*)[2])corners, ua, v0, ub, v1, color);
 		f = f1;
+	}
+}
+
+/* (hud1, HZ-3) a scope mask's darkening past its four mirrored quarters: the canvas round the box x0..x0+wide by
+y0..y0+high and its mirror about (twice_x / 2, twice_y / 2) drawn with the sprite's corner texel away from the point,
+out past the screen's edges (the warp's curve too) */
+static void item_draw_beyond(struct chud_item const *item, float x0, float y0, float wide, float high, float twice_x, float twice_y,
+	float alpha)
+{
+	float u_most = (float)item->made_width / (float)item->texture_width, v_most = (float)item->made_height / (float)item->texture_height;
+	float left = x0 < twice_x - x0 - wide ? x0 : twice_x - x0 - wide, top = y0 < twice_y - y0 - high ? y0 : twice_y - y0 - high;
+	float right = left + 2.0f * wide, bottom = top + 2.0f * high;
+	float far_x0 = -0.5f * h3_hud.view_width, far_x1 = 1.5f * h3_hud.view_width;
+	float far_y0 = -0.5f * h3_hud.resolution[1], far_y1 = 1.5f * h3_hud.resolution[1];
+	/* (the texel at the sprite's corner away from the point: the box's far corner, half a texel in) */
+	float u = (x0 >= 0.5f * twice_x ? item->made_width - 0.5f : 0.5f) / (float)item->texture_width;
+	float v = (y0 >= 0.5f * twice_y ? item->made_height - 0.5f : 0.5f) / (float)item->texture_height;
+	pixel32 color = ((pixel32)(255.0f * (alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha) + 0.5f) << 24) | 0xFFFFFFUL;
+	float boxes[4][4];
+	int b;
+
+	(void)u_most;
+	(void)v_most;
+	boxes[0][0] = far_x0, boxes[0][1] = far_y0, boxes[0][2] = far_x1, boxes[0][3] = top;
+	boxes[1][0] = far_x0, boxes[1][1] = bottom, boxes[1][2] = far_x1, boxes[1][3] = far_y1;
+	boxes[2][0] = far_x0, boxes[2][1] = top, boxes[2][2] = left, boxes[2][3] = bottom;
+	boxes[3][0] = right, boxes[3][1] = top, boxes[3][2] = far_x1, boxes[3][3] = bottom;
+	for (b = 0; b < 4; b++)
+	{
+		long strips = (long)(fabsf(boxes[b][2] - boxes[b][0]) / 48.0f) + 1, k;
+
+		if (strips > 48)
+			strips = 48;
+		for (k = 0; k < strips; k++)
+		{
+			float xa = boxes[b][0] + (boxes[b][2] - boxes[b][0]) * (float)k / (float)strips;
+			float xb = boxes[b][0] + (boxes[b][2] - boxes[b][0]) * (float)(k + 1) / (float)strips;
+			float corners[4][2];
+
+			h3_hud_warp(xa, boxes[b][1], &corners[0][0], &corners[0][1]);
+			h3_hud_warp(xb, boxes[b][1], &corners[1][0], &corners[1][1]);
+			h3_hud_warp(xb, boxes[b][3], &corners[2][0], &corners[2][1]);
+			h3_hud_warp(xa, boxes[b][3], &corners[3][0], &corners[3][1]);
+			quad_draw(item->texture, (float const (*)[2])corners, u, v, u, v, color);
+		}
 	}
 }
 
@@ -1862,6 +1931,21 @@ static boolean state_holds(unsigned short const *wanted, unsigned short const *s
 	return TRUE;
 }
 
+/* (hud1, HZ-3) a zoomed weapon's scope drawn this frame: the shield bar, the motion tracker and the score's corner
+gone, as retail's zoomed frames - none of their widgets carries a zoom state, so the rule is the special HUD types
+(3 the shield meter, 6 the motion tracker; INFERRED that it is by type) */
+static boolean h3_hud1_zoomed;
+/* (hud1) the scope under the rest of the HUD: 1 its zoom-only items alone (drawn first), 2 the rest; 0 all */
+static int h3_hud1_pass;
+
+/* whether an item is a scope's - drawn in the zoomed states alone */
+static boolean h3_hud1_scope_item(struct chud_widget const *widget, struct chud_item const *item)
+{
+	unsigned short zoom = item->state[CHUD_STATE_ZOOM] ? item->state[CHUD_STATE_ZOOM] : widget->state[CHUD_STATE_ZOOM];
+
+	return zoom && !(zoom & 1);
+}
+
 /* a HUD's widgets drawn for the player's values */
 static void definition_draw(short local_player_index, long definition, struct chud_values *values)
 {
@@ -1885,6 +1969,8 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				platform_log("h3 hud: %s/%s: not in this state", d->name, widget->name);
 			continue;
 		}
+		if (h3_hud1_zoomed && (widget->special == 3 || widget->special == 6))
+			continue;
 		values->grenade = widget->placement.present && widget->placement.anchor >= CHUD_ANCHOR_GRENADE_A &&
 			widget->placement.anchor <= CHUD_ANCHOR_GRENADE_D ? (short)(widget->placement.anchor - CHUD_ANCHOR_GRENADE_A) : NONE;
 		for (i = widget->first_item; i < widget->first_item + widget->item_count; i++)
@@ -1893,6 +1979,11 @@ static void definition_draw(short local_player_index, long definition, struct ch
 			float x, y, scale[2], alpha = 1.0f;
 
 			if (!item_wanted(widget, item) || !state_holds(item->state, values->state) || !item_point(widget, item, &x, &y, scale))
+				continue;
+			if (h3_hud1_pass && (h3_hud1_pass == 1) != h3_hud1_scope_item(widget, item))
+				continue;
+			/* (hud1, tests only: HALO_HUD1_NO_MASK=1 the scopes' masks not drawn - their darkening measured against it) */
+			if ((item->flags & 7) == 7 && h3_hud_setting("HALO_HUD1_NO_MASK"))
 				continue;
 			/* (a grenade kind the player has none of: dimmed - Halo 3's
 			"dim_lines" animation, here a plain third) */
@@ -1925,6 +2016,20 @@ static void definition_draw(short local_player_index, long definition, struct ch
 						output_color(&item->render, 0), alpha);
 					if (log)
 						platform_log("h3 hud: %s/%s/%s: \"%s\" at %.0f %.0f", d->name, widget->name, item->name, words, x, y);
+					continue;
+				}
+				/* (hud1, HZ-3: a scope's words - "5x", "10x", "DIST / ELEV" - its string's, the map's English, in its
+				output colour; right-justified at its point where its origin is its right, else from it) */
+				if (h3_hud1_enabled() && item->render.input == CHUD_INPUT_ZERO && item->string_id &&
+					(item->state[CHUD_STATE_ZOOM] & 6) && !(item->state[CHUD_STATE_ZOOM] & 1))
+				{
+					char words[48];
+					float tall = 9.0f * fabsf(scale[1]);
+
+					if (!h3_forge_ui_string(item->string_id, words, sizeof(words)))
+						continue;
+					text_draw(words, item->placement.origin[0] > 0.0f ? x - text_width(words, tall) : x, y - 0.5f * tall, tall,
+						output_color(&item->render, 0), alpha);
 					continue;
 				}
 				if (item->render.input == CHUD_INPUT_PICKUP || item->render.input == CHUD_INPUT_ZERO)
@@ -1966,6 +2071,20 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				other corner) */
 				if (item->flags & 1)
 					item_draw_rectangle(item, 2.0f * x - x0 - wide, y0, 2.0f * x - x0, y0 + high, !(scale[0] < 0.0f), scale[1] < 0.0f, alpha);
+				/* (hud1, HZ-3: flag 1 drawn again mirrored about its point up and down - with flag 0 into all four quarters,
+				a scope's mask -; flag 2 the sprite's far corner texel out to the screen's edges round them - the mask's
+				darkening past the bitmap. INFERRED meanings of the flags: what the scope items carry, 7 the masks, 1 and 2
+				their paired marks) */
+				if (h3_hud1_enabled() && (item->flags & 2))
+				{
+					float my0 = 2.0f * y - y0 - high;
+
+					item_draw_rectangle(item, x0, my0, x0 + wide, my0 + high, scale[0] < 0.0f, !(scale[1] < 0.0f), alpha);
+					if (item->flags & 1)
+						item_draw_rectangle(item, 2.0f * x - x0 - wide, my0, 2.0f * x - x0, my0 + high, !(scale[0] < 0.0f), !(scale[1] < 0.0f), alpha);
+				}
+				if (h3_hud1_enabled() && (item->flags & 7) == 7)
+					item_draw_beyond(item, x0, y0, wide, high, 2.0f * x, 2.0f * y, alpha);
 				if (log)
 					platform_log("h3 hud: %s/%s/%s: shader %d at %.1f %.1f, %.0f x %.0f (sprite %ldx%ld), input %d range %d scalars %d %d %d %d %d %d",
 						d->name, widget->name, item->name, (int)item->render.shader, x0, y0, wide, high, item->crop_width, item->crop_height,
@@ -2073,6 +2192,30 @@ static boolean weapon_draw(short local_player_index, long weapon_index, struct c
 	return TRUE;
 }
 
+/* (hud1) whether a weapon's Halo 3 HUD has scope items of its own (drawn in the zoomed states) - the stand-in screen
+effect of the weapon's tag is left off only where they are */
+boolean h3_hud1_weapon_has_scope(long weapon_index)
+{
+	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
+	long hud, w, i;
+	struct chud_definition const *d;
+
+	if (!h3_hud.loaded || !weapon || (hud = weapon_definition(weapon->definition_index)) == NONE)
+		return FALSE;
+	d = &h3_hud.definitions[hud];
+	for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
+	{
+		struct chud_widget const *widget = &h3_hud.widgets[w];
+
+		for (i = widget->first_item; i < widget->first_item + widget->item_count; i++)
+		{
+			if (h3_hud1_scope_item(widget, &h3_hud.items[i]))
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /* ---------- public code */
 
 int h3_hud_draw(
@@ -2147,6 +2290,18 @@ int h3_hud_draw(
 	nothing drawn while zoomed) */
 	values.state[CHUD_STATE_ZOOM] = (unsigned short)(unit->unit.current_zoom_level == NONE || !h3_hud_setting("HALO_H3_HUD_ZOOM_STATE") ? 1 :
 		unit->unit.current_zoom_level == 0 ? 2 : 4);
+	/* (hud1, HZ-3, HZ-5: Halo 3's zoom states - the scope and its marks drawn, the shield bar and the motion tracker
+	gone - from the update after next after the press, as hud1_zoom.c times them) */
+	h3_hud1_zoomed = FALSE;
+	if (h3_hud1_enabled())
+	{
+		boolean hud1_zoom_scope_level(short local_player_index, short *level);
+		short level = unit->unit.current_zoom_level;
+
+		hud1_zoom_scope_level(local_player_index, &level);
+		values.state[CHUD_STATE_ZOOM] = (unsigned short)(level == NONE ? 1 : level == 0 ? 2 : 4);
+		h3_hud1_zoomed = level != NONE;
+	}
 	/* (bit 0 no weapon in hand - the unarmed crosshair -, bit 1 one) */
 	values.state[CHUD_STATE_HANDS] = (unsigned short)(weapon_index != NONE ? 2 : 1);
 	/* (the unit: the sensor, the grenade chosen, shields; bit 7 is set of
@@ -2194,6 +2349,14 @@ int h3_hud_draw(
 			values.shield, values.shield_previous, values.body, (int)values.grenade_counts[0], (int)values.grenade_counts[1],
 			(int)values.grenade_counts[2], (int)values.grenade_counts[3], (int)unit->unit.current_grenade_index,
 			mcc_grenades_active() ? (int)mcc_grenades_type_count() : 2, values.state[CHUD_STATE_UNIT], values.state[CHUD_STATE_GRENADES]);
+	/* (hud1, HZ-3: the scope - mask and marks - under the HUD it keeps: the grenades and the weapon's panel drawn
+	over its darkening, as retail's zoomed frames show them) */
+	if (h3_hud1_zoomed)
+	{
+		h3_hud1_pass = 1;
+		weapon_draw(local_player_index, weapon_index, &values, 0x0001);
+		h3_hud1_pass = 2;
+	}
 	definition_draw(local_player_index, h3_hud.unit_definition, &values);
 	weapon_drawn = weapon_draw(local_player_index, weapon_index, &values, 0x0001);
 	if (left_weapon_index != NONE)
@@ -2213,7 +2376,7 @@ int h3_hud_draw(
 			}
 		}
 	}
-	if (!campaign && !h3_hud.odst)
+	if (!campaign && !h3_hud.odst && !h3_hud1_zoomed)
 		score_meter_draw(local_player_index);
 	/* (the equipment carried, h3_equipment.c: its pickup's own HUD - its icon) */
 	{
@@ -2231,6 +2394,7 @@ int h3_hud_draw(
 			}
 		}
 	}
+	h3_hud1_pass = 0;
 	/* (2: the weapon in hand has no Halo 3 HUD - this engine's weapon HUD,
 	its crosshair, is drawn for it) */
 	return weapon_drawn || weapon_index == NONE ? 1 : 2;

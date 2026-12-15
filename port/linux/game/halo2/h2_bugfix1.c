@@ -375,6 +375,28 @@ void h2_first_person_view(short local_player_index, boolean first_person, boolea
 	/* (the vertical tangent 0.46947 = tan(25.145 deg) where this engine's is 0.75 x 0.85 x tan(35 deg) = 0.44638 -
 	the CE adjustment of the units' 70 deg; display.field_of_view and zoom scale it as before) */
 	half = tanf(0.5f * *vertical_field_of_view) * (0.46947f / 0.44638f);
+	/* (hud1, spec h2/render.md RZ-2, RZ-3, RZ-8: a zoom's view - its own field of view per level, moved over the
+	update after the press, the aim kept 0.092 of the height under the middle; hud1_zoom.c. HALO_H2_HUD1=0: as before,
+	the engine's zoom unpitched) */
+	{
+		boolean hud1_zoom_view(short local_player_index, float unzoomed_half, float aspect, float *half, float *pitch);
+		boolean hud1_zoom_first_person_on_foot(short local_player_index);
+		float zoom_half, zoom_pitch;
+
+		if (hud1_zoom_first_person_on_foot(local_player_index) &&
+			hud1_zoom_view(local_player_index, on_foot_unzoomed ? half : 0.0f, aspect, &zoom_half, &zoom_pitch))
+		{
+			float c = cosf(zoom_pitch), s = sinf(zoom_pitch);
+			real_vector3d f = *forward, u = *up;
+
+			*vertical_field_of_view = 2.0f * atanf(zoom_half);
+			h2bf_view_half_tangent[local_player_index] = zoom_half;
+			forward->i = f.i * c + u.i * s, forward->j = f.j * c + u.j * s, forward->k = f.k * c + u.k * s;
+			up->i = u.i * c - f.i * s, up->j = u.j * c - f.j * s, up->k = u.k * c - f.k * s;
+			h2bf_view_pitch[local_player_index] = zoom_pitch;
+			return;
+		}
+	}
 	*vertical_field_of_view = 2.0f * atanf(half);
 	h2bf_view_half_tangent[local_player_index] = half;
 	if (on_foot_unzoomed)

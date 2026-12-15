@@ -266,7 +266,7 @@ static void probe_line(long tick, long unit_index)
 		platform_log("h2 probe %ld: grenade %lx gone (%ld ticks after it was made)", tick, (unsigned long)pr.grenade, tick - pr.grenade_since);
 		pr.grenade = NONE;
 	}
-	platform_log("probe %ld: pos %.3f %.3f %.3f spd %.3f fwd %.3f thr %.2f %.2f ctl %lx | base %s act %s ov %s | w%d %s ld %d tot %d st %d/%d ms %d/%d | gr %d %d th %d | sh %.3f bo %.3f dead %d crouch %.2f%s | pvz %.3f | lk %.3f",
+	platform_log("probe %ld: pos %.3f %.3f %.3f spd %.3f fwd %.3f thr %.2f %.2f ctl %lx | base %s act %s ov %s | w%d %s ld %d tot %d st %d/%d ms %d/%d | gr %d %d th %d | sh %.3f bo %.3f dead %d crouch %.2f%s | pvz %.3f | lk %.3f | zoom %d %d %d",
 		tick, unit->object.position.x, unit->object.position.y, unit->object.position.z, speed, forward_speed, unit->unit.throttle.i,
 		unit->unit.throttle.j, (unsigned long)unit->unit.control_flags, base, action, overlay, (int)slot,
 		weapon ? probe_short_name(weapon->definition_index) : "-", weapon ? (int)weapon->weapon.magazines[0].rounds_loaded : -1,
@@ -278,7 +278,9 @@ static void probe_line(long tick, long unit_index)
 		unit->object.type == _object_type_biped ? ((struct biped_datum *)unit)->biped.crouch : 0.0f, vtext,
 		unit->object.translational_velocity.k * TICKS_PER_SECOND,
 		/* (h2-build7: the camera's yaw, degrees - the look rate per update at any frame rate) */
-		player_control_get(0)->desired_angles.yaw * 57.29578f);
+		player_control_get(0)->desired_angles.yaw * 57.29578f,
+		/* (hud1: the zoom - the player's control's level, the unit's desired and current) */
+		(int)player_control_get(0)->zoom_level, (int)unit->unit.desired_zoom_level, (int)unit->unit.current_zoom_level);
 }
 
 static void probe_spawn(long unit_index, char const *name, real distance, tag group)
@@ -384,6 +386,13 @@ static void probe_command(long tick, long unit_index, char const *text)
 		sscanf(text + used, "%ld %ld %f %f %f %f", &buttons, &n, &s[0], &s[1], &s[2], &s[3]);
 		test_input_hold_pad(s[0], s[1], s[2], s[3], (int)buttons, n > 0 ? 100000 : 0);
 		pr.hold_until = n > 0 ? tick + n : NONE;
+	}
+	else if (!strcmp(word, "revert"))
+	{
+		/* (tests, hud1: the pause menu's REVERT TO LAST SAVE) */
+		void main_revert_map(void);
+
+		main_revert_map();
 	}
 	else if (!strcmp(word, "trace"))
 		pr.trace_until = tick + atol(text + used);

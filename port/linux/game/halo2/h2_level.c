@@ -1035,6 +1035,8 @@ a maker that makes more than one may leave out what that one does not need */
 	short h2w_plasma_plus1[3];
 	boolean h2w_digit_tried;
 	short h2w_digit_first;
+	boolean h3w_compass_tried;   /* (hud1: h3_weapons.c h3w_compass_shader) */
+	short h3w_compass_first;
 	boolean making_heavy;       /* (since the last bitmap made: a big source decoded - derived_heavy_bytes) */
 	/* (a build with room for fewer shaders than MAXIMUM_SHADERS - derived_make's:
 	that many; 0 MAXIMUM_SHADERS) */
