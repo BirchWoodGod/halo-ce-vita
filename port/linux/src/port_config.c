@@ -1515,7 +1515,8 @@ static const struct config_setting config_settings[] =
 #endif
 	{ "delta.hint_shown", _config_integer, "0", "HALO_DELTA_HINT_SHOWN", _environment_value, _platform_all,
 		"How many times the main menu has said how to open the Delta Guide\n"
-		"(it says so three times, then no more)." },
+		"(it says so once each time Chupathingy starts, while delta.menu_item\n"
+		"is off)." },
 	{ "delta.guide_background", _config_string, "\"auto\"", "HALO_DELTA_GUIDE_BACKGROUND", _environment_value,
 		_platform_all,
 		"What the Delta Guide draws behind its panel: \"plain\" (a dark\n"
