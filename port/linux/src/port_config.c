@@ -570,6 +570,19 @@ static const struct config_setting config_settings[] =
 		"rest), and its model shaders' normal and specular maps and its BSPs'\n"
 		"directional lightmaps (the bgfx renderer). Only maps that have them\n"
 		"change; false draws them without, for performance." },
+	{ "display.opensauce_weapon_forward", _config_real, "0.0", "HALO_OPENSAUCE_WEAPON_FORWARD", _environment_value,
+		_platform_all,
+		"On an OpenSauce map, move your weapon and arms forward (or back, below\n"
+		"0) by this many world units, -1 to 1, as OpenSauce's weapon position\n"
+		"did. Only how it looks changes. 0 leaves it where the map has it." },
+	{ "display.opensauce_weapon_right", _config_real, "0.0", "HALO_OPENSAUCE_WEAPON_RIGHT", _environment_value,
+		_platform_all,
+		"On an OpenSauce map, move your weapon and arms right (or left, below 0)\n"
+		"by this many world units, -1 to 1. Only how it looks changes." },
+	{ "display.opensauce_weapon_up", _config_real, "0.0", "HALO_OPENSAUCE_WEAPON_UP", _environment_value,
+		_platform_all,
+		"On an OpenSauce map, move your weapon and arms up (or down, below 0)\n"
+		"by this many world units, -1 to 1. Only how it looks changes." },
 	/* (the two display.opensauce_effects took the place of, until v0.9.3:
 	read while it isn't set, config_opensauce_effects) */
 	{ "display.opensauce_post_processing", _config_boolean, "true", "HALO_OPENSAUCE_POST_PROCESSING",

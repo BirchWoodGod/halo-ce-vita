@@ -326,6 +326,7 @@ port/linux/game/network_rules.c                                     online-core 
 port/linux/game/network_test.c                                      debug-tools       port-game
 port/linux/game/object_bounds_cache.c                               render            port-game
 port/linux/game/opence_welcome.c                                    online-core       port-game
+port/linux/game/opensauce_additive.c                                modes/opensauce   port-game
 port/linux/game/opensauce_bsp_sets.c                                modes/opensauce   port-game
 port/linux/game/opensauce_map.c                                     modes/opensauce   port-game
 port/linux/game/opensauce_maps.c                                    modes/opensauce   port-game
