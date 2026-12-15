@@ -1566,6 +1566,13 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strncmp(command, "script ", 7))
 		gp_script(command + 7);
+	else if (!strcmp(command, "revert"))
+	{
+		/* (tests, hud1: the pause menu's REVERT TO LAST SAVE) */
+		void main_revert_map(void);
+
+		main_revert_map();
+	}
 	else if (sscanf(command, "hold %ld %ld", &gp.hold_buttons, &n) == 2)
 	{
 		/* (buttons as "@aim pad"'s: 1 RT, 2 LT, 8 A, 16 B, 64 Y, 128 X, 256 white/LB, 512 black/RB;

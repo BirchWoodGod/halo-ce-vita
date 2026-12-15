@@ -29,6 +29,8 @@ think ... is a tag index" halt, Oct 23). HALO_H2_NO_WEAPON_COUNTERS: none
 #include <stdlib.h>
 #include <string.h>
 
+boolean h3_hud1_enabled(void);
+
 /* (render_epoch.c: changes with every map and game state replaced; the
 shader images' and the digits' tags looked up for that one) */
 extern unsigned long halo_map_generation;
@@ -314,7 +316,7 @@ long h2_weapon_counter_shader(long object_index, long shader)
 	/* (hud1, spec h3/hud-weapon-screens.md HW-4: a Halo 3 assault rifle's compass - one of its eight images by the
 	holder's facing, yaw degrees from +x counter-clockwise: image = floor(((yaw - 87) mod 360) / 40) mod 8 - nine
 	40 degree slots, image 0 two -, each frame) */
-	if (shader == h2wc.compass[0])
+	if (shader == h2wc.compass[0] && h3_hud1_enabled())
 	{
 		struct object_datum *holder;
 		real yaw;

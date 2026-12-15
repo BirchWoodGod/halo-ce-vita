@@ -376,6 +376,13 @@ static void probe_command(long tick, long unit_index, char const *text)
 		test_input_hold_pad(s[0], s[1], s[2], s[3], (int)buttons, n > 0 ? 100000 : 0);
 		pr.hold_until = n > 0 ? tick + n : NONE;
 	}
+	else if (!strcmp(word, "revert"))
+	{
+		/* (tests, hud1: the pause menu's REVERT TO LAST SAVE) */
+		void main_revert_map(void);
+
+		main_revert_map();
+	}
 	else if (!strcmp(word, "trace"))
 		pr.trace_until = tick + atol(text + used);
 	else if (!strcmp(word, "cmd"))

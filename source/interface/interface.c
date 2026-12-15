@@ -610,7 +610,7 @@ void interface_draw_screen(
 		struct weapon_hud_interface_definition *hud_definition =
 			weapon_hud_interface_definition_get(weapon_hud_index);
 
-		if (hud_definition->screen_effects.count > 0 HALO2(&& __extension__ ({ int hud1_zoom_game(void); /* port (hud1): a Halo 2 / Halo 3 level's scope is its own HUD's (h2_hud.c, h3_hud.c) - no stand-in weapon's mask, blur or night vision over it (spec h2/render.md RZ-5, h3/hud-zoom.md HZ-3: no blur, no tint) */ !hud1_zoom_game(); })))
+		if (hud_definition->screen_effects.count > 0 HALO2(&& __extension__ ({ boolean hud1_zoom_scope_owned(short local_player_index); /* port (hud1): a Halo 2 / Halo 3 level's scope, where its own HUD draws one (h2_hud.c, h3_hud.c), is that HUD's - no stand-in weapon's mask, blur or night vision over it (spec h2/render.md RZ-5, h3/hud-zoom.md HZ-3: no blur, no tint) */ !hud1_zoom_scope_owned(render.local_player_index); })))
 		{
 			struct hud_screen_effect_definition *screen_effect = TAG_BLOCK_GET_ELEMENT(
 				&hud_definition->screen_effects,

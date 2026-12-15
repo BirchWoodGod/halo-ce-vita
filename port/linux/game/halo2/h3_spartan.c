@@ -2719,9 +2719,9 @@ mesh's subparts 0xC, 8 each: index start, count, part) on its node */
 				}
 				digit_material = before;
 			}
-			/* (hud1, HW-4: a compass's eight images - the assault rifle's - once; HALO_H3_HUD1=0 its first alone) */
+			/* (hud1, HW-4: a compass's eight images - the assault rifle's - once; made with HALO_H3_HUD1=0 too, so the switch never shifts tag indices - off, the first alone is drawn) */
 			if (spartan->material_count > before && spartan->materials[before].illum_only && !strcmp(spartan->materials[before].name, "compass") &&
-				compass_images[0] == NONE && texture_tags[before][_material_illum] != NONE && h3_hud1_enabled())
+				compass_images[0] == NONE && texture_tags[before][_material_illum] != NONE)
 			{
 				long d;
 

@@ -2192,6 +2192,30 @@ static boolean weapon_draw(short local_player_index, long weapon_index, struct c
 	return TRUE;
 }
 
+/* (hud1) whether a weapon's Halo 3 HUD has scope items of its own (drawn in the zoomed states) - the stand-in screen
+effect of the weapon's tag is left off only where they are */
+boolean h3_hud1_weapon_has_scope(long weapon_index)
+{
+	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
+	long hud, w, i;
+	struct chud_definition const *d;
+
+	if (!h3_hud.loaded || !weapon || (hud = weapon_definition(weapon->definition_index)) == NONE)
+		return FALSE;
+	d = &h3_hud.definitions[hud];
+	for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
+	{
+		struct chud_widget const *widget = &h3_hud.widgets[w];
+
+		for (i = widget->first_item; i < widget->first_item + widget->item_count; i++)
+		{
+			if (h3_hud1_scope_item(widget, &h3_hud.items[i]))
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /* ---------- public code */
 
 int h3_hud_draw(
