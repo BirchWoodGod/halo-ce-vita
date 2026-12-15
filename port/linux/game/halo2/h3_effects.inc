@@ -151,6 +151,7 @@ static struct
 		short albedo, blend;
 		float palette_v;
 		float strip;            /* (a beam's: its thickness over its length - h3fx_sheet_for's strip, 0 none) */
+		float black;            /* (h3-gren1: its black point's cut, 0 none - h3fx_black_cut) */
 		boolean rows_known;
 		float rows[16][3];      /* (a palettized one: its palette's rows' mean colours, v 0..1 in 16) */
 	} keys[H2FX_MAXIMUM_SHEETS];
@@ -388,6 +389,9 @@ H2_ALIGN static void h3fx_sheet_refused(long tag)
 		h3_cache_tag_name(h3fx.cache, tag) : "none", h2fx.sheet_count, (int)H2FX_MAXIMUM_SHEETS);
 }
 
+/* (h3-gren1) the black point cut the next sheet is baked with (h3fx_emitter_make sets it around its sheet; 0 none) */
+static float h3fx_black_cut;
+
 /* (h3fx_sheet_for's strip, as made: its first row, rows, side) */
 static unsigned long h3fx_strip_first, h3fx_strip_rows, h3fx_strip_side;
 
@@ -440,7 +444,7 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 		struct h3fx_sheet_key const *k = &h3fx.keys[i];
 
 		if (k->base == base && k->palette == palette && k->alpha == alpha && k->albedo == albedo && k->blend == blend &&
-			fabsf(k->palette_v - palette_v) < 0.01f && fabsf(k->strip - strip) < 0.001f)
+			fabsf(k->palette_v - palette_v) < 0.01f && fabsf(k->strip - strip) < 0.001f && fabsf(k->black - h3fx_black_cut) < 0.01f)
 			return (short)i;
 	}
 	/* (h3-fx1: h3fx.keys holds H2FX_MAXIMUM_SHEETS - h2fx_room grows the sheets in steps of 8 past it, 224, and the
@@ -600,6 +604,13 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 		/* (and pre_multiplied_alpha's: this engine's alpha multiply add adds
 		its colour as it is over the frame darkened by its alpha - the
 		explosions' rolling smoke drew as squares) */
+		/* (h3-gren1 audit, the black frag smoke: the particle's black point - its
+		emitter's "alpha black point" (h3_fx_tags.c reads it; h3fx_black_cut) on a
+		render method whose black_point option is on: what is under it gone, the
+		rest stretched, as h3_menu_effects.inc's cut - INFERRED from the option's
+		name, not in the spec: Q-GR1-8) */
+		if (h3fx_black_cut > 0.001f)
+			a = h3fx_black_cut >= 0.999f ? 0.0f : h2fx_clamp01((a - h3fx_black_cut) / (1.0f - h3fx_black_cut));
 		if (blend == H3FX_BLEND_ADD_SRC_TIMES_SRCALPHA || blend == H3FX_BLEND_PRE_MULTIPLIED_ALPHA)
 		{
 			p[0] = (unsigned char)((float)p[0] * a + 0.5f);
@@ -801,6 +812,7 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 	h3fx.keys[h2fx.sheet_count].blend = blend;
 	h3fx.keys[h2fx.sheet_count].palette_v = palette_v;
 	h3fx.keys[h2fx.sheet_count].strip = strip;
+	h3fx.keys[h2fx.sheet_count].black = h3fx_black_cut;
 	if (h3fx.debug)
 		platform_log("h3 effects: sheet %ld: %s (albedo %d, blend %d, palette %s v %.2f, alpha %s, strip %.3f): %lux%lu, %ld sequences, %ld sprites",
 			h2fx.sheet_count, h3_cache_tag_name(cache, base), (int)albedo, (int)blend, palette != NONE ? h3_cache_tag_name(cache, palette) : "none",
@@ -1167,8 +1179,33 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	else if (distortion_map != NONE)
 		m->sheet = h3fx_sheet_for(build, distortion_map, NONE, NONE, albedo, blend_mode, 0.0f, 0.0f);
 	else
+	{
+		/* (h3-gren1: its black point, the cut at the middle of its life when it
+		follows its age - a smoke's rises as it thins -, its bounds' middle
+		otherwise: one sheet a cut, not a cut a frame. HALO_H3_GREN1_BLACKPOINT=0:
+		none, as before) */
+		h3fx_black_cut = 0.0f;
+		if (h3fx_option(p.address, "black_point") > 0 && h3_gren1_on("BLACKPOINT"))
+		{
+			struct h2fx_function black;
+			float bb[2];
+
+			h3fx_function_made(&read_emitter.black_point, &black);
+			if (black.present && h2fx_over_life(&black))
+				h3fx_black_cut = h2fx_clamp01(h2fx_scalar(&black, 0.5f, 0.5f, 0.0f));
+			else if (black.present)
+			{
+				h2fx_bounds(&black, 0.0f, bb);
+				h3fx_black_cut = h2fx_clamp01(0.5f * (bb[0] + bb[1]));
+			}
+			h3fx_black_cut = (float)(long)(h3fx_black_cut * 20.0f + 0.5f) / 20.0f;   /* (in 20ths: few sheets) */
+			if (h3fx.debug || getenv("HALO_H3_GREN1_LOG"))
+				platform_log("h3 gren1: particle %s: black point cut %.2f", h3_cache_tag_name(cache, prt3), h3fx_black_cut);
+		}
 		m->sheet = h3fx_sheet_for(build, h3fx_parameter_bitmap(p.address, "base_map"), h3fx_parameter_bitmap(p.address, "palette"),
 			h3fx_parameter_bitmap(p.address, "alpha_map"), albedo, blend_mode, palette_v, 0.0f);
+		h3fx_black_cut = 0.0f;
+	}
 	if (m->sheet == NONE)
 		return h3fx_emitter_refused = 5, FALSE;
 	m->shape = read_emitter.shape <= 10 ? read_emitter.shape : 0;
@@ -1287,6 +1324,18 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		}
 		for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
 			m->style.scale[s] = peak > 0.0f ? m->style.scale[s] / peak : 0.0f;
+		/* (h3-gren1 audit, the white detonation flash: an additive particle adds
+		its colour times its alpha (spec render-effects RE-2/RE-3: "additive x
+		alpha", the frag's fire flash gone by +5); this engine's additive blend
+		adds the colour alone, so the alpha over its life - the fade - was
+		lost and the flash drew at its peak for its whole life: the alpha
+		folded into the colour. HALO_H3_GREN1_FLASH=0: as before) */
+		if (h3fx_blend(blend_mode) == 3 && h3_gren1_on("FLASH"))
+		{
+			for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+				for (i = 0; i < 3; i++)
+					m->style.color[s][i] *= m->style.alpha[s];
+		}
 		/* (Halo 3's size: world units across - this engine's radius half
 		of it, Halo 2's rule kept: h2_particle_style_size_scale) */
 		if (h2fx_over_life(&size))
@@ -3001,7 +3050,13 @@ H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, cha
 		if (getenv("HALO_H3_FX_TEST_IMPACT") && h3fx_find_named('effe', getenv("HALO_H3_FX_TEST_IMPACT")) != NONE)
 			effect = h3fx_find_named('effe', getenv("HALO_H3_FX_TEST_IMPACT"));
 		if (effect == NONE)
+		{
+			/* (h3-gren1 audit M4: said, not silent - the stand-in's Custom Edition effect stays there) */
+			if (h3fx_gren1_grenade)
+				platform_log("h3 gren1: %s: no Halo 3 impact/detonation effect for material %d (%s): the stand-in's kept", name,
+					(int)h2fx_materials[m].ce, h2fx_materials[m].h2[0]);
 			continue;
+		}
 		k = h2fx.target_count;
 		h2fx_target_add(_h2fx_target_projectile_material, h2fx_materials[m].ce, name, 'proj', h3fx_effect_made(build, effect));
 		if (h2fx.target_count > k)
@@ -3030,7 +3085,11 @@ H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, cha
 				if (effect == NONE)
 					effect = h3fx_material_effect(foot, events[e], "default_material");
 				if (effect == NONE)
+				{
+					platform_log("h3 gren1: %s: no Halo 3 %s effect for material %d (%s): the stand-in's kept", name,
+						events[e] == 19 ? "bounce" : "stick", (int)h2fx_materials[m].ce, h2fx_materials[m].h2[0]);
 					continue;
+				}
 				k = h2fx.target_count;
 				h2fx_target_add(_h2fx_target_projectile_material, h2fx_materials[m].ce, name, 'proj', h3fx_effect_made(build, effect));
 				if (h2fx.target_count > k)

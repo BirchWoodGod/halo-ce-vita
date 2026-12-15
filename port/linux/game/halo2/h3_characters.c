@@ -2528,6 +2528,17 @@ H2_ALIGN static void h3c_variant_write(struct h3c_character const *c, long weapo
 
 		if (g && h3_gren1_on("AI_TYPES") && carried >= 0 && carried <= 3)
 			g = h3c_grenades_of_type(cache, c, carried);
+		/* (h3-gren1 audit H1: a character whose disc default is "none" - Jackals,
+		Hunters, Drones, the Flood, Johnson, the Monitor, Sentinels - carries and
+		throws none, whatever grenades block its parents hold) */
+		if (c->general && carried < 0 && h3_gren1_on("AI_TYPES"))
+		{
+			v->grenade_combat.grenade_type = NONE;
+			v->grenade_combat.throw_grenade_chance = 0.0f;
+			v->items.grenades_lower_bound = v->items.grenades_upper_bound = 0;
+			platform_log("h3 gren1: %s carries no grenades (its default grenade type none)", h3_cache_tag_name(cache, c->chain[0]));
+			g = 0;
+		}
 		float abort_range = h3c_real(cache, c->charge ? c->charge + 0x10 : 0, 0.0f);
 
 		if (abort_range > r->melee_range)
@@ -2550,12 +2561,13 @@ H2_ALIGN static void h3c_variant_write(struct h3c_character const *c, long weapo
 
 			if (lower >= 0 && upper >= lower && upper > 0 && upper <= 8 && h3c_real(cache, g + 0x24, 0.0f) > 0.0f)
 			{
-				n->grenade_type = type == 0 ? 0 : 1;
 				/* (h3-gren1, ai-model.md AM-11: a Brute throws spike grenades - Halo 3's
 				type 2, the firebomb 3 - when the level made them (h3_weapons.c); else
-				plasma as before. HALO_H3_GREN1_AI_TYPES=0: plasma always) */
+				plasma as before. HALO_H3_GREN1_AI_TYPES=0: the block's type, as before.
+				Audit H1: the carried type chosen before the engine's type is set) */
 				if (h3_gren1_on("AI_TYPES") && carried >= 0 && carried <= 3)
 					type = carried;
+				n->grenade_type = type == 0 ? 0 : 1;
 				if (type >= 2 && type < 2 + h3_weapons_extra_grenade_count() && h3_gren1_on("AI_TYPES"))
 					n->grenade_type = type;
 				platform_log("h3 gren1: %s throws grenade type %d (carried %d, its block's %d)", h3_cache_tag_name(cache, c->chain[0]),
