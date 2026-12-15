@@ -256,7 +256,8 @@ colour map (slot 6) and the object's change colours (INFERRED, Q-R8-1). Alpha-bl
 HALO_H3_OBJ_DISC_MATERIALS=0: none of this (rfix7). HALO_H3_OBJ8_LOG=1 logs each record. */
 
 /* a change colour material's (albedo 3, 4) map in slot 6 and its own change colours (white where it names none) */
-H3_ALIGN static void h3o8_change_read(struct build *build, struct h3t4_record *r, unsigned long postprocess, long template_tag)
+H3_ALIGN static void h3o8_change_read(struct build *build, struct h3t4_record *r, unsigned long postprocess, long template_tag,
+	long object_tag)
 {
 	static char const *const colour_names[4] = { "primary_change_color", "secondary_change_color", "tertiary_change_color",
 		"quaternary_change_color" };
@@ -273,7 +274,7 @@ H3_ALIGN static void h3o8_change_read(struct build *build, struct h3t4_record *r
 	r->sampler[6] = sampler;
 	{
 		/* (rfix9: a material that names no change colours of its own - The Ark's Covenant storage cases' cov_storage_shell /
-		_metal, white - takes those of the object whose model asked it (h3o8_asking_object): its change colours block (obje
+		_metal, white - takes those of the object whose model asked it (object_tag): its change colours block (obje
 		0xD4, 0x18 each), the first initial permutation's colour (0x20 each: a weight, then the colour at 4) - so a level
 		object drawn as one keeps the colour it is placed in. Before: white, the crate grey and the folded environment's
 		desert orange over it. INFERRED as Q-R8-1 (which permutation, and whether the lower or upper bound) */
@@ -283,7 +284,7 @@ H3_ALIGN static void h3o8_change_read(struct build *build, struct h3t4_record *r
 		unsigned long colours_at = 0;
 		struct h3_cache_tag ot;
 
-		if (h3o8_asking_object != NONE && h3_cache_tag_get(build->cache, h3o8_asking_object, &ot) &&
+		if (object_tag != NONE && h3_cache_tag_get(build->cache, object_tag, &ot) &&
 			h3_cache_block(build->cache, ot.address + 0xD4, 0x18, &colour_count, &colours_at))
 		{
 			for (i = 0; i < 4 && i < colour_count; i++)
@@ -311,10 +312,17 @@ H3_ALIGN static void h3o8_change_read(struct build *build, struct h3t4_record *r
 			else if (i < own_count && h3_obj8_on("HALO_H3_OBJ8_PROP_COLOURS"))
 				for (k = 0; k < 3; k++)
 					r->change_default[i][k] = own[i][k];
+			/* (rfix10, render-textures.md RT-3b: "an object that defines fewer colours than the template reads gets black
+			(0,0,0) for the missing ones ... do not substitute white" - for a prop's material whose object is known and
+			names some colours; HALO_H3_OBJ8_MISSING_BLACK=0: white, as rfix9) */
+			else if (object_tag != NONE && own_count > 0 && h3_obj8_on("HALO_H3_OBJ8_PROP_COLOURS") &&
+				h3_obj8_on("HALO_H3_OBJ8_MISSING_BLACK"))
+				for (k = 0; k < 3; k++)
+					r->change_default[i][k] = 0.0f;
 		}
 		if (own_count && getenv("HALO_H3_OBJ8_LOG"))
 			platform_log("h3 obj8: %s: its object %s's own change colours (%d)", r->name,
-				h3_cache_tag_name(build->cache, h3o8_asking_object), own_count);
+				h3_cache_tag_name(build->cache, object_tag), own_count);
 	}
 	if (getenv("HALO_H3_OBJ8_LOG"))
 		platform_log("h3 obj8: %s: change colour map %d, own colours %.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f", r->name,
@@ -405,7 +413,8 @@ H3_ALIGN static long h3o8_object_record(struct build *build, long method)
 				h3t4_slot_animation(build, postprocess, template_tag, names[k], r->animation[1 + k]);
 		}
 	}
-	h3o8_change_read(build, r, postprocess, template_tag);
+	/* (rfix10, M1: a sandbox record has no asking object) */
+	h3o8_change_read(build, r, postprocess, template_tag, NONE);
 	/* (the tint: albedo_color (default albedo only, as shader_index) x the diffuse coefficient) */
 	if (albedo == 0 && shader_constant(build, postprocess, template_tag, "albedo_color", value))
 		for (k = 0; k < 3; k++)

@@ -9,10 +9,11 @@ frame's viewport, its float colour target and its depth), depth tested and writt
 texture's alpha x the placement's fade (render-foliage RF-3, RF-5): no blending, no alpha to coverage; the two-sided
 sets not culled, the others' back faces culled.
 
-The colour written is the frame's (h3_frame.c): the root of the light x the bake's exposure - the placement's light
-(its lightmap texel, x 2: already that root) x the root of the texture's albedo in linear light x the placement's
-colour x the shaded sets' sun side (dark .. bright). The frame pass hazes it by its depth and exposes it as every
-level surface (render-foliage RF-6).
+The colour written is the frame's (h3_frame.c): the root of (albedo x light x the bake's exposure) - the texture's albedo
+in linear light, the placement's baked light (rfix10, render-foliage RF-2 / RF-6 with the 12-14 answers A1, A3: its
+own bytes, no lightmap), x the shaded sets' dark + bright x saturate(cos), cos per vertex between the sun and the
+vertex's turned offset from the placement's origin (A5: no mesh normal). The frame pass hazes it by its depth and
+exposes it as every level surface.
 */
 
 #include "../game/halo2/h3_foliage.h"
@@ -29,40 +30,47 @@ static struct
 	int slot;
 	unsigned long generation, light_serial;
 	long vertex_count, instance_count;
-	GLint to_clip, camera, fade, params, sun, map;
+	GLint to_clip, camera, fade, params, sun, map, bake;
 	GLuint query;
 	BOOL query_pending;
 	double gpu_ms_sum;
 	long gpu_frames;
 	long drawn, skipped, instances_drawn;
-} h3_foliage_gl = { 0, 0, 0, 0, 0, FALSE, -1, 0, 0, 0, 0, -1, -1, -1, -1, -1, -1, 0, FALSE, 0.0, 0, 0, 0, 0 };
+} h3_foliage_gl = { 0, 0, 0, 0, 0, FALSE, -1, 0, 0, 0, 0, -1, -1, -1, -1, -1, -1, -1, 0, FALSE, 0.0, 0, 0, 0, 0 };
 
 static const char h3_foliage_vertex_source[] =
 	"#version 450 core\n"
 	"layout(location = 0) in vec3 position;\n"
 	"layout(location = 1) in vec2 coordinate;\n"
-	"layout(location = 2) in vec4 at;\n"          /* the placement: position, scale */
-	"layout(location = 3) in vec4 turn;\n"        /* its quaternion */
-	"layout(location = 4) in vec4 colour;\n"      /* its colour */
-	"layout(location = 5) in vec3 light;\n"       /* its light (the frame's root) */
+	"layout(location = 2) in vec4 at;\n"          /* the placement: position, size (|q|^2) */
+	"layout(location = 3) in vec4 turn;\n"        /* its quaternion, of unit length */
+	"layout(location = 4) in vec4 colour;\n"      /* white; w its weight (not used yet: wind, sun) */
+	"layout(location = 5) in vec3 light;\n"       /* its baked light, linear */
 	"uniform vec4 to_clip[4];\n"
 	"uniform vec4 camera;\n"                     /* xyz, the fade's distance factor */
 	"uniform vec4 fade;\n"                       /* start, end */
+	"uniform vec4 params;\n"                     /* x the map linear; y shader; z shaded dark; w shaded bright */
+	"uniform vec4 sun;\n"                        /* xyz toward the sun; w debug */
 	"out vec2 v_coordinate;\n"
-	"out vec3 v_colour;\n"
 	"out vec3 v_light;\n"
-	"out vec3 v_world;\n"
 	"out float v_fade;\n"
 	"vec3 turned(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }\n"
 	"void main()\n"
 	"{\n"
-	"	vec3 world = at.xyz + turned(turn, position * at.w);\n"
+	"	vec3 offset = turned(turn, position * at.w);\n"
+	"	vec3 world = at.xyz + offset;\n"
 	"	float d = distance(camera.xyz, at.xyz);\n"
 	"	float f = clamp(0.3 + 0.7 * (fade.y - d / camera.w) / max(fade.y - fade.x, 0.001), 0.0, 1.0);\n"
+	"	vec3 l = light;\n"
+	/* (shaded sets, A5: light x (dark + bright x saturate(cos)), cos = the sun's direction . the vertex's offset from the
+	placement's origin, turned, normalised - per vertex, as the spec's program does) */
+	"	if (params.y > 4.5)\n"
+	"	{\n"
+	"		float c = dot(sun.xyz, offset) / max(length(offset), 1e-6);\n"
+	"		l *= params.z + params.w * clamp(c, 0.0, 1.0);\n"
+	"	}\n"
 	"	v_coordinate = coordinate;\n"
-	"	v_colour = colour.rgb;\n"
-	"	v_light = light;\n"
-	"	v_world = world;\n"
+	"	v_light = l;\n"
 	"	v_fade = f;\n"
 	/* (fade <= 0.3: the placement is not drawn - past 1.274 x its set's end fade) */
 	"	gl_Position = f <= 0.3 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4(dot(to_clip[0], vec4(world, 1.0)), dot(to_clip[1], vec4(world, 1.0)), dot(to_clip[2], vec4(world, 1.0)), dot(to_clip[3], vec4(world, 1.0)));\n"
@@ -73,11 +81,9 @@ static const char h3_foliage_fragment_source[] =
 	"uniform sampler2D map;\n"
 	"uniform vec4 params;\n"                     /* x 1: the map linear, 0: the 360's gamma curve; y shader; z shaded dark; w shaded bright */
 	"uniform vec4 sun;\n"                        /* xyz toward the sun; w debug */
-	"uniform vec4 camera;\n"
+	"uniform vec4 bake;\n"                       /* x the bake's exposure */
 	"in vec2 v_coordinate;\n"
-	"in vec3 v_colour;\n"
 	"in vec3 v_light;\n"
-	"in vec3 v_world;\n"
 	"in float v_fade;\n"
 	"out vec4 color;\n"
 	/* (h3_tex4.inc's: the 360's piecewise gamma curve, 10-bit) */
@@ -92,22 +98,19 @@ static const char h3_foliage_fragment_source[] =
 	"{\n"
 	"	vec4 t = texture(map, v_coordinate);\n"
 	"	if (t.a * v_fade < 0.5) discard;\n"
-	"	vec3 albedo = lin(t.rgb) * v_colour;\n"
-	"	if (params.y > 4.5)\n"
-	"	{\n"
-	/* (shaded: the face's normal - the meshes carry none we read -, the side toward the camera; the light x
-	(dark + bright x the sun's cosine on it). INFERRED: render-foliage RF-6 names "shaded dark" and "shaded bright"
-	and the sun; the sets hold them as a floor and a sun share - Sierra's rhododendron 0.3 / 1.3, ivy 0.5 / 1.1,
-	Valhalla's rocks 0.9 / 0.5, thistle 0.9 / 0.2 -, read so (questions.md Q-FO-5)) */
-	"		vec3 n = normalize(cross(dFdx(v_world), dFdy(v_world)));\n"
-	"		if (dot(n, camera.xyz - v_world) < 0.0) n = -n;\n"
-	"		albedo *= params.z + params.w * clamp(dot(n, sun.xyz), 0.0, 1.0);\n"
-	"	}\n"
-	"	if (sun.w > 0.5 && sun.w < 1.5) { color = vec4(v_light * 0.5, 1.0); return; }\n"
+	"	vec3 lit = max(v_light, vec3(0.0)) * bake.x;\n"
+	"	if (sun.w > 0.5 && sun.w < 1.5) { color = vec4(sqrt(lit) * 0.5, 1.0); return; }\n"
 	"	if (sun.w > 1.5 && sun.w < 2.5) { color = vec4(sqrt(lin(t.rgb)), 1.0); return; }\n"
 	"	if (sun.w > 2.5 && sun.w < 3.5) { color = vec4(v_fade, 1.0 - v_fade, 0.0, 1.0); return; }\n"
-	"	color = vec4(sqrt(max(albedo, vec3(0.0))) * v_light, 1.0);\n"
+	"	color = vec4(sqrt(max(lin(t.rgb), vec3(0.0)) * lit), 1.0);\n"
 	"}\n";
+
+/* (rfix10, the rfix9 audit's M2) whether this GL can draw the decorators: a 4.5 core context - the legacy (3.3/4.1) path
+and GL ES cannot compile the program; the make keeps rfix6's baked decorators there */
+static int h3_foliage_gl_capable(void)
+{
+	return !XGPU_GL_LEGACY && !h3_foliage_gl.failed;
+}
 
 static BOOL h3_foliage_gl_ready(void)
 {
@@ -156,6 +159,7 @@ static BOOL h3_foliage_gl_ready(void)
 	h3_foliage_gl.params = glGetUniformLocation(h3_foliage_gl.program, "params");
 	h3_foliage_gl.sun = glGetUniformLocation(h3_foliage_gl.program, "sun");
 	h3_foliage_gl.map = glGetUniformLocation(h3_foliage_gl.program, "map");
+	h3_foliage_gl.bake = glGetUniformLocation(h3_foliage_gl.program, "bake");
 	glGenVertexArrays(1, &h3_foliage_gl.vertex_array);
 	glGenBuffers(1, &h3_foliage_gl.vertices);
 	glGenBuffers(1, &h3_foliage_gl.instances);
@@ -278,6 +282,7 @@ static void h3_foliage_gl_draw(struct halo_h3_foliage_frame const *frame)
 	glUniform4fv(h3_foliage_gl.to_clip, 4, frame->world_to_clip);   /* (its rows, one after another) */
 	{ float h3_v_[4] = { frame->camera[0], frame->camera[1], frame->camera[2], frame->fade_factor }; glUniform4fv(h3_foliage_gl.camera, 1, h3_v_); }
 	{ float h3_v_[4] = { frame->sun[0], frame->sun[1], frame->sun[2], (float)(frame->debug > 0 ? frame->debug : 0) }; glUniform4fv(h3_foliage_gl.sun, 1, h3_v_); }
+	{ float h3_v_[4] = { frame->bake_exposure > 0.0f ? frame->bake_exposure : 1.0f, 0.0f, 0.0f, 0.0f }; glUniform4fv(h3_foliage_gl.bake, 1, h3_v_); }
 	glUniform1i(h3_foliage_gl.map, 0);
 	glActiveTexture(GL_TEXTURE0);
 	sampler = h3t4_sampler_get(0);
@@ -331,4 +336,5 @@ __attribute__((constructor)) static void halo3_foliage_install(void)
 {
 	halo_h3_foliage_draw = h3_foliage_gl_draw;
 	halo_h3_foliage_release = h3_foliage_gl_release;
+	halo_h3_foliage_capable = h3_foliage_gl_capable;
 }

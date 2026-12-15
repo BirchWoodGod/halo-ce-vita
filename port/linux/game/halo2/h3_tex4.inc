@@ -159,7 +159,8 @@ H3_ALIGN static void h3t4_render_tick(void);
 H3_ALIGN static boolean h3t4_halo3(void);
 struct h3t4_record;
 H3_ALIGN static void h3o8_read(struct build *build, struct h3t4_record *r, long index, unsigned long postprocess, long template_tag);
-H3_ALIGN static void h3o8_change_read(struct build *build, struct h3t4_record *r, unsigned long postprocess, long template_tag);
+H3_ALIGN static void h3o8_change_read(struct build *build, struct h3t4_record *r, unsigned long postprocess, long template_tag,
+	long object_tag);
 H3_ALIGN static boolean h3o8_objects_on(void);
 H3_ALIGN static int h3t4_level_change_mode(void);
 
@@ -811,7 +812,9 @@ H3_ALIGN static void h3t4_plain(struct build *build, struct shader *s, unsigned 
 	/* (rfix8, h3_obj8.inc: a change colour material - a crate's panel_crate_multi -: its change colour map and colours, for
 	the model path's draws of it; the level's own texture pass draws base x detail as before) */
 	r->albedo = (unsigned char)albedo;
-	h3o8_change_read(build, r, postprocess, template_tag);
+	/* (rfix10, the rfix9 audit's M1: the asking object only while a prop's model asks - shader_index's other callers, the
+	level's own materials, get none) */
+	h3o8_change_read(build, r, postprocess, template_tag, shader_asked_by_prop ? h3o8_asking_object : NONE);
 	/* (rfix7, h3_obj8.inc: its material model's constants, for the model path's draws of it) */
 	h3o8_read(build, r, h3t4.record_count, postprocess, template_tag);
 	s->t4_record_plus_one = (short)(h3t4.record_count + 1);

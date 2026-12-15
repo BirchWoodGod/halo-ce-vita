@@ -9,11 +9,13 @@ set's distances, alpha tested, instanced.
 Three parts:
 - h3_foliage_make.inc (in h3_level.c, the level's make): the sets, their meshes and textures (the rfix4 store's), every
   group's placements, kept for the BSP they are of;
-- h3_foliage.c (the engine's side, each frame of the player's window): the camera, the light at a placement (the
-  level's lightmap under it), the switch; it asks h3_foliage_make.inc's h3_foliage_level_frame for the frame's draws;
+- h3_foliage.c (the engine's side, each frame of the player's window): the camera, the sun, the bake's exposure, the
+  switch; it asks h3_foliage_make.inc's h3_foliage_level_frame for the frame's draws;
 - h3_foliage_gl.inc (in d3d8_gl.c): the meshes and placements in GL buffers, one program, the draws.
 
-HALO_H3_FOLIAGE_ROUND1=0: none of it (rfix6's level: the four named sets baked as geometry, no fade).
+HALO_H3_FOLIAGE_ROUND1=0: none of it (rfix6's level: the four named sets baked as geometry, no fade). (rfix10, the rfix9
+audit's M2) rfix6's baked sets are also kept where this draw cannot run: no GL side (Vita, GXM), a GL without 4.5,
+the frame pass off (HALO_H3_FRAME=0), or more than one window when the level is made (split screen).
 */
 
 #ifndef H3_FOLIAGE_H
@@ -25,7 +27,7 @@ enum
 	H3_FOLIAGE_MAXIMUM_SETS = 64,
 	H3_FOLIAGE_MAXIMUM_VARIANTS = 16,
 	H3_FOLIAGE_VERTEX_FLOATS = 5,      /* position xyz, texture coordinate uv */
-	H3_FOLIAGE_INSTANCE_FLOATS = 12,   /* position xyz, scale; orientation quaternion xyzw; colour rgb, 0 */
+	H3_FOLIAGE_INSTANCE_FLOATS = 12,   /* position xyz, size; orientation quaternion xyzw (unit); 1 1 1, weight (rfix10) */
 };
 
 /* the set's render shader (the decorator set's own field) */
@@ -69,6 +71,7 @@ struct halo_h3_foliage_frame
 	float camera[3];
 	float fade_factor;                 /* (1.274: render-foliage RF-3) */
 	float sun[3];                      /* (toward the sun) */
+	float bake_exposure;               /* (rfix10: the level's lightmap's - the frame holds the root of light x it) */
 	int debug;
 	int front_clockwise;               /* (one-sided sets: which winding faces out) */
 	int set_count;
@@ -78,7 +81,7 @@ struct halo_h3_foliage_frame
 	long vertex_count;
 	float const *instances;
 	long instance_count;
-	/* each placement's light (rgb: the light x exposure the frame holds the root of), uploaded when light_serial is new */
+	/* each placement's baked light (rgb, linear: render-foliage RF-2 / A3), uploaded when light_serial is new */
 	float const *light;
 	unsigned long light_serial;
 	int draw_count;
@@ -89,13 +92,14 @@ struct halo_h3_foliage_frame
 extern void (*halo_h3_foliage_draw)(struct halo_h3_foliage_frame const *frame);
 /* (d3d8_gl.c) every slot's GL buffers let go */
 extern void (*halo_h3_foliage_release)(void);
+/* (rfix10, d3d8_gl.c, NULL elsewhere) whether the GL side can draw at all: a 4.5 core context (not the legacy path) */
+extern int (*halo_h3_foliage_capable)(void);
 
 /* (h3_foliage.c) whether the round is on: HALO_H3_FOLIAGE_ROUND1 (1) */
 int h3_foliage_round1(void);
-/* (h3_foliage.c) the light at a placement: the lightmap texel under it, as the frame holds it (x 2 overbright: its
-square is light x the bake's exposure) and (normal not NULL) that surface's face normal, up - FALSE: nothing
-lightmapped under it */
-int h3_foliage_light_at(float const position[3], float light[3], float normal[3]);
+/* (rfix10, h3_foliage.c; the rfix9 audit's M2) whether the instanced draw can run for a level made now: the round on,
+the GL side there and able, the frame pass on, one window. FALSE: the make keeps rfix6's baked decorators */
+int h3_foliage_draw_possible(void);
 
 /* (h3_foliage_make.inc, the engine's frame) the view: draws what it sees. Called by h3_foliage.c */
 struct h3_foliage_view
@@ -104,6 +108,7 @@ struct h3_foliage_view
 	float camera[3];
 	float planes[6][4];                /* (inside: a x + b y + c z + d >= 0) */
 	float sun[3];
+	float bake_exposure;
 	int debug;
 };
 void h3_foliage_level_frame(struct h3_foliage_view const *view);

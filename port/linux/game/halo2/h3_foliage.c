@@ -6,13 +6,13 @@ HALO3_HOOK_FOLIAGE): the view (the world-to-clip matrix the vertex shaders are g
 it; its six planes; the camera), the sun of the level's atmosphere, handed to h3_foliage_make.inc's
 h3_foliage_level_frame, which culls the BSP's decorator groups and draws them (h3_foliage_gl.inc).
 
-The light at a placement (render-foliage RF-6, round 1): the level's lightmap texel under it - the ray down from just
-above it to the first lightmapped surface, as an object's or a particle's light is sampled (object_lights.c) - as the
-frame holds it: x 2 where the lightmap holds half its light (rfix5's overbright), so its square is the light x the
-bake's exposure. Read only: nothing here writes the game's state.
+The light at a placement (render-foliage RF-2 / RF-6, rfix10 from the 12-14 answers A1/A3): its own baked light, read at
+the make from its bytes (no lightmap is read); here only the bake's exposure is handed on, the frame holding the root of
+light x it. Read only: nothing here writes the game's state.
 
 Only where the frame pass draws (h3_frame_pass_drawing: a float frame, one window) and on a Halo 3 level.
-HALO_H3_FOLIAGE_ROUND1=0: nothing drawn here (and the make keeps rfix6's decorators).
+HALO_H3_FOLIAGE_ROUND1=0: nothing drawn here (and the make keeps rfix6's decorators). (rfix10, M2) The make keeps them too
+when h3_foliage_draw_possible says this draw cannot run.
 */
 
 #include "cseries.h"
@@ -20,6 +20,7 @@ HALO_H3_FOLIAGE_ROUND1=0: nothing drawn here (and the make keeps rfix6's decorat
 
 void (*halo_h3_foliage_draw)(struct halo_h3_foliage_frame const *frame) = NULL;
 void (*halo_h3_foliage_release)(void) = NULL;
+int (*halo_h3_foliage_capable)(void) = NULL;
 
 int h3_foliage_round1(void)
 {
@@ -39,13 +40,7 @@ int h3_foliage_round1(void)
 #include "math/real_math.h"
 #include "rasterizer/rasterizer.h"
 #include "render/render.h"
-#include "structures/structure_bsp_definitions.h"
-#include "structures/structures.h"
-#include "structures/structure_vector_tests.h"
-#include "bitmaps/bitmap_group.h"
-#include "cache/texture_cache.h"
 #include "h3_frame.h"
-#include "h2_lighting.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -54,97 +49,11 @@ int h3_foliage_round1(void)
 void platform_log(char const *format, ...);
 boolean halo3_mode_active(void);
 int h3_frame_pass_drawing(void);
-void sample_lightmap(struct structure_material *material, struct bitmap_data *bitmap, struct structure_surface const *surface, real s,
-	real t, real_rgb_color *color);
 
-/* (a lightmapped surface's vertex as the material stores it: position, packed normal, binormal, tangent, coordinate) */
-struct foliage_environment_vertex
+int h3_foliage_draw_possible(void)
 {
-	real_point3d position;
-	unsigned long normal, binormal, tangent;
-	real_point2d texcoord;
-};
-
-int h3_foliage_light_at(float const position[3], float light[3], float normal[3])
-{
-	static real_vector3d const downs[2] = { { 0.0f, 0.0f, -3.0f }, { 0.0f, 0.0f, -12.0f } };
-	struct structure_bsp *structure = global_structure_bsp_get();
-	int attempt;
-
-	if (!structure || structure->lightmap_group.index == NONE)
-		return FALSE;
-	for (attempt = 0; attempt < 2; attempt++)
-	{
-		real_point3d from, at;
-		short lightmap_index, material_index;
-		long surface_index;
-		real s, t;
-		struct structure_lightmap *lightmap;
-		struct structure_material *material;
-		struct bitmap_data *bitmap;
-		real_rgb_color color;
-		float scale;
-
-		from.x = position[0];
-		from.y = position[1];
-		from.z = position[2] + 0.3f;
-		if (!structure_test_vector(&from, &downs[attempt], &at, &lightmap_index, &material_index, &surface_index, &s, &t))
-			continue;
-		if (lightmap_index < 0 || lightmap_index >= structure->lightmaps.count)
-			continue;
-		lightmap = TAG_BLOCK_GET_ELEMENT(&structure->lightmaps, lightmap_index, struct structure_lightmap);
-		if (lightmap->bitmap_index == NONE || material_index < 0 || material_index >= lightmap->materials.count || surface_index < 0 ||
-			surface_index >= structure->surfaces.count)
-		{
-			continue;
-		}
-		material = TAG_BLOCK_GET_ELEMENT(&lightmap->materials, material_index, struct structure_material);
-		if (material->lightmap_vertices.type != _rasterizer_vertex_type_environment_lightmap_uncompressed &&
-			material->lightmap_vertices.type != _rasterizer_vertex_type_environment_lightmap_compressed)
-		{
-			continue;
-		}
-		bitmap = bitmap_group_try_and_get_bitmap(structure->lightmap_group.index, lightmap->bitmap_index);
-		if (!bitmap || !texture_cache_bitmap_load(bitmap))
-			continue;
-		sample_lightmap(material, bitmap, TAG_BLOCK_GET_ELEMENT(&structure->surfaces, surface_index, struct structure_surface), s, t, &color);
-		/* (the surface's face normal: its triangle's corners - the orientation check's, HALO_H3_FOLIAGE_DUMP) */
-		if (normal)
-		{
-			struct structure_surface const *surface = TAG_BLOCK_GET_ELEMENT(&structure->surfaces, surface_index, struct structure_surface);
-			struct foliage_environment_vertex const *v = (struct foliage_environment_vertex const *)xbox_pointer(material->compressed_vertex_data.address);
-			float a[3], b[3], length;
-			int k;
-
-			normal[0] = normal[1] = normal[2] = 0.0f;
-			if (v && surface->vertex_indices[0] < material->vertices.count && surface->vertex_indices[1] < material->vertices.count &&
-				surface->vertex_indices[2] < material->vertices.count)
-			{
-				for (k = 0; k < 3; k++)
-				{
-					a[k] = v[surface->vertex_indices[1]].position.n[k] - v[surface->vertex_indices[0]].position.n[k];
-					b[k] = v[surface->vertex_indices[2]].position.n[k] - v[surface->vertex_indices[0]].position.n[k];
-				}
-				normal[0] = a[1] * b[2] - a[2] * b[1];
-				normal[1] = a[2] * b[0] - a[0] * b[2];
-				normal[2] = a[0] * b[1] - a[1] * b[0];
-				length = sqrtf(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
-				if (length > 1e-9f)
-					for (k = 0; k < 3; k++)
-						normal[k] /= length;
-				/* (facing up: the ray came down onto it) */
-				if (normal[2] < 0.0f)
-					for (k = 0; k < 3; k++)
-						normal[k] = -normal[k];
-			}
-		}
-		scale = h2_lighting_h3_overbright() ? 2.0f : 1.0f;
-		light[0] = color.red * scale;
-		light[1] = color.green * scale;
-		light[2] = color.blue * scale;
-		return TRUE;
-	}
-	return FALSE;
+	return h3_foliage_round1() && halo_h3_foliage_draw && halo_h3_foliage_capable && halo_h3_foliage_capable() &&
+		h3_frame_pass_drawing();
 }
 
 void h3_foliage_render(int primary)
@@ -219,6 +128,7 @@ void h3_foliage_render(int primary)
 		}
 		else
 			view.sun[2] = 1.0f;
+		view.bake_exposure = f && f->valid && f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f;
 	}
 	view.debug = debug;
 	if (debug < 0)
@@ -236,11 +146,8 @@ void h3_foliage_render(int primary)
 
 #else
 
-int h3_foliage_light_at(float const position[3], float light[3], float normal[3])
+int h3_foliage_draw_possible(void)
 {
-	(void)position;
-	(void)light;
-	(void)normal;
 	return 0;
 }
 

@@ -6,20 +6,20 @@ At the make (decorators_find, decorators_add - every make: the level's, a part's
 (no name list, no triangle budget, no thinning, not baked into the level), each set's model's variants (one mesh, a
 subpart a variant: an unindexed strip, made triangles), its texture (the rfix4 store's: read at the disc's size and
 format), and every cluster's decorator groups' placements (16 bytes each, RF-2): position (three 16-bit steps from
-the group's minimum), variant, orientation (a quaternion of four bytes), colour (three bytes), scale (one byte). Kept
+the group's minimum), variant, orientation (a quaternion of four bytes, not of unit length: its squared length is the
+placement's size), its baked light (three colour bytes and a shared exponent: 2^((e - 127) / 4) x RGB / 255). Kept
 in a slot of the BSP's, sorted by set, variant and group, so that a visible group's placements of one variant are one
-run of the slot's placements.
+run of the slot's placements. (rfix10: the 12-14 answers A1-A3 - before, the exponent was read as a size, the colour
+bytes as B G R and the light taken from the lightmap under each placement)
 
 Each frame (h3_foliage_level_frame, from h3_foliage.c): the slot of the BSP in, its groups culled - by the view's
 planes, and by distance: a group is skipped whole when its sphere lies past its set's cut-off, 1.274 x end fade (RF-3) -
-the placements of the groups seen given their light (the lightmap under each, h3_foliage_light_at, the first time they
-are seen), their runs merged, handed to the GL side (h3_foliage_gl.inc), a draw a set's variant's run.
+their runs merged, handed to the GL side (h3_foliage_gl.inc), a draw a set's variant's run.
 
 Switches: HALO_H3_FOLIAGE_ROUND1=0 (rfix6's decorators), HALO_H3_FOLIAGE_LOG=1 (the sets and groups read, each
 second's counts: groups, placements, draws - RF-11's), HALO_H3_FOLIAGE_DEBUG=n (1 light, 2 albedo, 3 fade),
-HALO_H3_FOLIAGE_SCALE=pow|linear (the scale byte: s / 128 by default, or the spec's 2^((s - 127) / 4)), HALO_H3_FOLIAGE_DUMP=1
-(the placements' bytes' statistics per set: the layout check), HALO_H3_FOLIAGE_LIGHT_BUDGET=n (placements lit a frame,
-600), HALO_H3_FOLIAGE_FADE_FACTOR=x (1.274), HALO_H3_FOLIAGE_FRONT_CW=0|1 (one-sided sets' outward winding).
+HALO_H3_FOLIAGE_DUMP=1 (the placements' bytes' statistics per set: the layout check), HALO_H3_FOLIAGE_FADE_FACTOR=x
+(1.274), HALO_H3_FOLIAGE_FRONT_CW=0|1 (one-sided sets' outward winding).
 */
 
 #include "h3_foliage.h"
@@ -31,8 +31,6 @@ struct foliage_group
 	long first[H3_FOLIAGE_MAXIMUM_VARIANTS], count[H3_FOLIAGE_MAXIMUM_VARIANTS];
 	long placements;
 	float centre[3], radius;
-	unsigned char lit;                          /* 0 not yet, 1 its first placement's light for all, 2 each its own */
-	long refined;                               /* (lit 1: its placements given their own light so far) */
 };
 
 /* a BSP's decorators */
@@ -68,7 +66,7 @@ static struct
 	long draw_capacity;
 	double log_time;
 	long log_frames;
-	double sum_groups, sum_placements, sum_draws, sum_lit, sum_us;
+	double sum_groups, sum_placements, sum_draws, sum_us;
 	unsigned long long worst_us;
 } foliage = { .single_slot = 0 };
 
@@ -108,6 +106,38 @@ H3_ALIGN static void foliage_slot_free(struct foliage_slot *s)
 H3_ALIGN static boolean foliage_wanted(struct build const *build)
 {
 	return !build->menu_level && h3_foliage_round1();
+}
+
+/* (rfix10) a level's make that keeps rfix6's decorators: every slot let go (a part's make leaves them) */
+H3_ALIGN static void foliage_forget(void)
+{
+	long i;
+
+	if (make_part.active || !foliage.lock_made)
+		return;
+	foliage_lock();
+	for (i = 0; i < H3_FOLIAGE_SLOTS; i++)
+		foliage_slot_free(&foliage.slot[i]);
+	foliage.generation++;
+	foliage_unlock();
+}
+
+/* (rfix10, the rfix9 audit's M2) whether the make keeps the decorators for the instanced draw - else rfix6's baked sets:
+the round on, the draw able to run (h3_foliage_draw_possible: the GL side there with a 4.5 context, the frame pass on,
+one window as the level is made) and a 360 map (the placement layout read). The instanced plants' slots (RF-4,
+foliage_keys_alias) follow foliage_wanted alone, so the level's object kinds do not depend on the window count */
+H3_ALIGN static boolean foliage_draw_wanted(struct build const *build)
+{
+	static int logged = -1;
+	boolean wanted = foliage_wanted(build) && h3_cache_is_x360(build->cache) && h3_foliage_draw_possible();
+
+	if (foliage_wanted(build) && logged != (int)wanted)
+	{
+		platform_log("h3 foliage: %s", wanted ? "decorators drawn instanced" :
+			"the instanced draw cannot run here (no GL 4.5 side, the frame pass off, or more than one window): rfix6's baked decorators kept");
+		logged = (int)wanted;
+	}
+	return wanted;
 }
 
 H3_ALIGN static boolean foliage_logging(void)
@@ -197,82 +227,38 @@ H3_ALIGN static void foliage_find(struct build *build)
 }
 
 /* a placement's record (16 bytes, the 360's 32-bit words turned by h3_x360.c) read: its position (in the group),
-variant, quaternion (x y z w), colour (0..1), scale byte */
+variant, quaternion (x y z w, as stored: not of unit length), baked light (linear), weight */
 struct foliage_placement
 {
 	float position[3];
 	int variant;
 	float q[4];
-	float colour[3];
-	int scale_byte;
+	float light[3];
+	float weight;
 };
 
-/* (the layout: the 360's big-endian record - x, y, z (16 bits each), the variant's 16 bits, the quaternion's four bytes,
-the colour's three bytes and the scale byte - with each 32-bit word's bytes turned; MCC's as stored) */
-/* (HALO_H3_FOLIAGE_COLOUR: rgb - the colour's bytes as a D3D colour's R G B, the default -, bgr the other way, none
-all white) */
-H3_ALIGN static int foliage_colour_order(void)
+/* (render-foliage RF-2 with the 12-14 answers A1-A3; x = the record with each 32-bit word turned: turned byte i of a
+word = stored byte 3 - i of it) x, y, z at turned 2, 0, 6 (stored 0-5, big-endian 16-bit steps from the group's
+minimum); the variant = the 4th 16-bit word's high byte (stored 6 = turned 5), the weight its low byte / 256 (stored 7 =
+turned 4: the wind sets' sway, the sun sets' sun share); the quaternion x y z w = stored 11, 10, 9, 8 = turned 8, 9, 10,
+11, signed bytes / 127, not normalised (|q|^2 is the size, A1); the light: red, green, blue = stored 15, 14, 13 = turned
+12, 13, 14, the shared exponent e = stored 12 = turned 15, light = 2^((e - 127) / 4) x RGB / 255 (A1, A3: the bytes are
+the light itself). rfix9 read the colour bytes the other way round (B G R), took e as the size (s / 128) and multiplied
+the colour by the lightmap's light under the placement: all withdrawn by the spec */
+H3_ALIGN static void foliage_placement_read(unsigned char const *x, unsigned char const *group, struct foliage_placement *p)
 {
-	static int order = -1;
-
-	if (order < 0)
-	{
-		char const *setting = getenv("HALO_H3_FOLIAGE_COLOUR");
-
-		order = setting && !strcmp(setting, "bgr") ? 1 : setting && !strcmp(setting, "none") ? 2 : 0;
-	}
-	return order;
-}
-
-H3_ALIGN static void foliage_placement_read(boolean x360, unsigned char const *x, unsigned char const *group, struct foliage_placement *p)
-{
+	float scale = exp2f((x[15] - 127) / 4.0f) / 255.0f;
 	int c;
 
-	if (x360)
-	{
-		/* (turned words: x at 2, y at 0, z at 6; the variant at 5 - the variant word's first byte as stored, the byte
-		whose values run 0 .. the set's variants less one on every set of Sierra 117 (HALO_H3_FOLIAGE_DUMP), byte 4
-		being something else -; the quaternion x y z w at 8 9 10 11, signed bytes (the reading that stands the grass
-		up: its up axis's height 0.94-0.99 on Sierra's grass, ferns, leaf litter and roots, where (b - 128) / 127.5
-		gives 0.3-0.5); the scale at 15, the word's first byte as stored (values 83..130); the colour r g b at 14 13 12,
-		the word's other three (a D3D colour's ARGB, the scale its A)) */
-		p->position[0] = readf(group + 8) + (unsigned short)read16(x + 2) * readf(group + 0x18);
-		p->position[1] = readf(group + 12) + (unsigned short)read16(x) * readf(group + 0x1C);
-		p->position[2] = readf(group + 16) + (unsigned short)read16(x + 6) * readf(group + 0x20);
-		p->variant = x[5];
-		for (c = 0; c < 4; c++)
-			p->q[c] = (signed char)x[8 + c] / 127.0f;
-		for (c = 0; c < 3; c++)
-			p->colour[c] = x[foliage_colour_order() == 1 ? 12 + c : 14 - c] / 255.0f;
-		if (foliage_colour_order() == 2)
-			p->colour[0] = p->colour[1] = p->colour[2] = 1.0f;
-		p->scale_byte = x[15];
-	}
-	else
-	{
-		for (c = 0; c < 3; c++)
-			p->position[c] = readf(group + 8 + 4 * c) + (unsigned short)read16(x + 2 * c) * readf(group + 0x18 + 4 * c);
-		p->variant = x[6];
-		for (c = 0; c < 4; c++)
-			p->q[c] = (x[8 + c] - 128.0f) / 127.5f;
-		for (c = 0; c < 3; c++)
-			p->colour[c] = x[12 + c] / 255.0f;
-		p->scale_byte = x[15];
-	}
-}
-
-/* the scale byte's size. RF-2 gives two readings to try against the golden frames: s / 128 (this build's before) and
-2^((s - 127) / 4). On the disc the byte runs 83..130 (mean about 104) on every Sierra 117 set: the power reading makes
-a mean placement 0.02 of its mesh - nothing at all is seen in sie-p0-y140 / y230 (frames fo1-2p) -, s / 128 makes it
-0.6..1.0 and puts the ivy, bushes and grass where the golden frames have them (fo1-2l). s / 128 by default;
-HALO_H3_FOLIAGE_SCALE=pow the other (questions.md Q-FO-1) */
-H3_ALIGN static float foliage_scale_of(int s)
-{
-	static int pow_reading = -1;
-
-	if (pow_reading < 0)
-		pow_reading = getenv("HALO_H3_FOLIAGE_SCALE") && !strcmp(getenv("HALO_H3_FOLIAGE_SCALE"), "pow");
-	return pow_reading ? exp2f((s - 127) / 4.0f) : s / 128.0f;
+	p->position[0] = readf(group + 8) + (unsigned short)read16(x + 2) * readf(group + 0x18);
+	p->position[1] = readf(group + 12) + (unsigned short)read16(x) * readf(group + 0x1C);
+	p->position[2] = readf(group + 16) + (unsigned short)read16(x + 6) * readf(group + 0x20);
+	p->variant = x[5];
+	p->weight = x[4] / 256.0f;
+	for (c = 0; c < 4; c++)
+		p->q[c] = (signed char)x[8 + c] / 127.0f;
+	for (c = 0; c < 3; c++)
+		p->light[c] = x[12 + c] * scale;
 }
 
 /* (HALO_H3_FOLIAGE_DUMP) the placements' bytes per set: each byte's least, most and mean; the quaternion's length as
@@ -332,6 +318,7 @@ struct foliage_sorted
 {
 	long set, variant, group;
 	float data[H3_FOLIAGE_INSTANCE_FLOATS];
+	float light[3];
 };
 
 H3_ALIGN static int foliage_sorted_compare(void const *a, void const *b)
@@ -355,6 +342,7 @@ H3_ALIGN static void foliage_collect(struct build *build)
 	unsigned long clusters;
 	struct foliage_slot made;
 	boolean x360 = h3_cache_is_x360(cache), dump = getenv("HALO_H3_FOLIAGE_DUMP") != NULL;
+	double light_sum[3] = { 0.0, 0.0, 0.0 }, size_sum = 0.0;
 	long slot = foliage_make_slot();
 	long vertex_capacity = 0, total = 0;
 	int variants[H3_FOLIAGE_MAXIMUM_SETS];
@@ -555,13 +543,15 @@ H3_ALIGN static void foliage_collect(struct build *build)
 
 				if (dumps)
 					foliage_dump_add(&dumps[set_of], x);
-				foliage_placement_read(x360, x, e, &p);
+				foliage_placement_read(x, e, &p);
+				/* (A1: the mesh turned by the quaternion as stored, so sized by its squared length; the program is
+				given it of unit length and the size apart) */
 				for (c = 0; c < 4; c++)
 					length += p.q[c] * p.q[c];
+				scale = length;
 				length = sqrtf(length);
 				if (length < 0.01f)
-					p.q[0] = p.q[1] = p.q[2] = 0.0f, p.q[3] = 1.0f, length = 1.0f;
-				scale = foliage_scale_of(p.scale_byte);
+					p.q[0] = p.q[1] = p.q[2] = 0.0f, p.q[3] = 1.0f, length = 1.0f, scale = 0.0f;
 				if (item_count >= item_capacity)
 				{
 					long capacity = item_capacity ? 2 * item_capacity : 8192;
@@ -580,8 +570,13 @@ H3_ALIGN static void foliage_collect(struct build *build)
 				it->data[3] = scale;
 				for (c = 0; c < 4; c++)
 					it->data[4 + c] = p.q[c] / length;
-				memcpy(it->data + 8, p.colour, 12);
-				it->data[11] = 0.0f;
+				/* (the colour slot: white - the light is the placement's own, kept in the light buffer - and the weight) */
+				it->data[8] = it->data[9] = it->data[10] = 1.0f;
+				it->data[11] = p.weight;
+				memcpy(it->light, p.light, sizeof(p.light));
+				for (c = 0; c < 3; c++)
+					light_sum[c] += p.light[c];
+				size_sum += scale;
 				for (c = 0; c < 3; c++)
 				{
 					if (p.position[c] < lo[c])
@@ -621,8 +616,7 @@ H3_ALIGN static void foliage_collect(struct build *build)
 		int v = (int)items[i].variant;
 
 		memcpy(made.instances + (size_t)i * H3_FOLIAGE_INSTANCE_FLOATS, items[i].data, sizeof(items[i].data));
-		/* (until it is sampled: a mid grey's root) */
-		made.light[3 * i] = made.light[3 * i + 1] = made.light[3 * i + 2] = 0.7f;
+		memcpy(made.light + 3 * i, items[i].light, sizeof(items[i].light));
 		if (!group->count[v])
 			group->first[v] = i;
 		group->count[v]++;
@@ -658,8 +652,10 @@ H3_ALIGN static void foliage_collect(struct build *build)
 		}
 	}
 	free(dumps);
-	platform_log("h3 foliage: slot %ld: %d sets, %ld groups, %ld placements, %ld vertices", slot, made.set_count, made.group_count,
-		made.instance_count, made.vertex_count);
+	platform_log("h3 foliage: slot %ld: %d sets, %ld groups, %ld placements, %ld vertices; mean baked light %.3f %.3f %.3f, mean size %.2f",
+		slot, made.set_count, made.group_count, made.instance_count, made.vertex_count, item_count ? light_sum[0] / item_count : 0.0,
+		item_count ? light_sum[1] / item_count : 0.0, item_count ? light_sum[2] / item_count : 0.0, item_count ? size_sum / item_count : 0.0);
+	made.light_serial = 1;
 	made.ready = TRUE;
 	foliage_lock();
 	foliage_slot_free(&foliage.slot[slot]);
@@ -668,42 +664,6 @@ H3_ALIGN static void foliage_collect(struct build *build)
 	if (!make_part.active)
 		foliage.single_slot = slot;
 	foliage_unlock();
-}
-
-/* (the frame's) a group whose placements are still to get their own light: nearest first */
-struct foliage_refine
-{
-	long group;
-	float distance;
-};
-
-H3_ALIGN static int foliage_refine_compare(void const *a, void const *b)
-{
-	struct foliage_refine const *x = a, *y = b;
-
-	return x->distance < y->distance ? -1 : x->distance > y->distance ? 1 : 0;
-}
-
-/* (HALO_H3_FOLIAGE_DUMP) a placement's up axis against the ground's normal under it, for four readings of its
-quaternion's bytes: as read, x and y changed, z and w changed, both */
-static double foliage_up_sum[4];
-static long foliage_up_count;
-
-H3_ALIGN static void foliage_up_check(float const *instance, float const normal[3])
-{
-	int way;
-
-	for (way = 0; way < 4; way++)
-	{
-		float x = instance[way & 1 ? 5 : 4], y = instance[way & 1 ? 4 : 5], z = instance[way & 2 ? 7 : 6], w = instance[way & 2 ? 6 : 7];
-		float up[3] = { 2.0f * (x * z + w * y), 2.0f * (y * z - w * x), 1.0f - 2.0f * (x * x + y * y) };
-
-		foliage_up_sum[way] += up[0] * normal[0] + up[1] * normal[1] + up[2] * normal[2];
-	}
-	if (++foliage_up_count % 2000 == 0)
-		platform_log("h3 foliage: orientation check over %ld placements: up . ground normal %.3f as read, %.3f x<->y, %.3f z<->w, %.3f both",
-			foliage_up_count, foliage_up_sum[0] / foliage_up_count, foliage_up_sum[1] / foliage_up_count, foliage_up_sum[2] / foliage_up_count,
-			foliage_up_sum[3] / foliage_up_count);
 }
 
 H3_ALIGN static int foliage_draw_compare(void const *a, void const *b)
@@ -722,18 +682,14 @@ void h3_foliage_level_frame(struct h3_foliage_view const *view)
 {
 	struct foliage_slot *s;
 	struct halo_h3_foliage_frame frame;
-	long slot, g, draw_count = 0, placements = 0, groups_seen = 0, lit = 0;
-	static long budget = -1;
+	long slot, g, draw_count = 0, placements = 0, groups_seen = 0;
 	static float fade_factor = -1.0f;
 	static int front_cw = -1;
 	unsigned long long began = vita_host_time_us();
 	int k;
-	struct foliage_refine refine[1024];
-	long refine_count = 0;
 
-	if (budget < 0)
+	if (fade_factor < 0.0f)
 	{
-		budget = getenv("HALO_H3_FOLIAGE_LIGHT_BUDGET") ? atol(getenv("HALO_H3_FOLIAGE_LIGHT_BUDGET")) : 600;
 		fade_factor = env_float("HALO_H3_FOLIAGE_FADE_FACTOR", 1.274f);
 		front_cw = getenv("HALO_H3_FOLIAGE_FRONT_CW") ? atoi(getenv("HALO_H3_FOLIAGE_FRONT_CW")) : 0;   /* (counter-clockwise: clockwise showed Valhalla's rocks from inside) */
 	}
@@ -767,38 +723,6 @@ void h3_foliage_level_frame(struct h3_foliage_view const *view)
 			continue;
 		groups_seen++;
 		placements += group->placements;
-		/* (its light, the first time it is seen: one placement's for all - the first that has a lightmapped surface
-		under it -, then each placement its own, the nearest groups first, under the frame's budget) */
-		if (group->lit == 0)
-		{
-			long i, n = 0;
-			float light[3] = { 0.7f, 0.7f, 0.7f };
-
-			for (v = 0; v < H3_FOLIAGE_MAXIMUM_VARIANTS && n < 4; v++)
-			{
-				for (i = group->first[v]; i < group->first[v] + group->count[v] && n < 4; i++, n++)
-				{
-					lit++;
-					if (h3_foliage_light_at(s->instances + (size_t)i * H3_FOLIAGE_INSTANCE_FLOATS, light, NULL))
-					{
-						n = 4;
-						break;
-					}
-				}
-			}
-			for (v = 0; v < H3_FOLIAGE_MAXIMUM_VARIANTS; v++)
-				for (i = group->first[v]; i < group->first[v] + group->count[v]; i++)
-					memcpy(s->light + 3 * i, light, sizeof(light));
-			group->lit = 1;
-			group->refined = 0;
-			s->light_serial++;
-		}
-		if (group->lit == 1 && refine_count < (long)(sizeof(refine) / sizeof(refine[0])))
-		{
-			refine[refine_count].group = g;
-			refine[refine_count].distance = distance;
-			refine_count++;
-		}
 		for (v = 0; v < H3_FOLIAGE_MAXIMUM_VARIANTS; v++)
 		{
 			if (!group->count[v])
@@ -818,49 +742,6 @@ void h3_foliage_level_frame(struct h3_foliage_view const *view)
 			foliage.draws[draw_count].first = group->first[v];
 			foliage.draws[draw_count].count = group->count[v];
 			draw_count++;
-		}
-	}
-	/* (each placement its own light: the nearest groups first, under the budget) */
-	if (refine_count && lit < budget)
-	{
-		long r;
-		static int dump = -1;
-
-		if (dump < 0)
-			dump = getenv("HALO_H3_FOLIAGE_DUMP") != NULL;
-		qsort(refine, (size_t)refine_count, sizeof(*refine), foliage_refine_compare);
-		for (r = 0; r < refine_count && lit < budget; r++)
-		{
-			struct foliage_group *group = &s->groups[refine[r].group];
-			long seen = 0;
-			int v;
-
-			for (v = 0; v < H3_FOLIAGE_MAXIMUM_VARIANTS && lit < budget; v++)
-			{
-				long i;
-
-				for (i = group->first[v]; i < group->first[v] + group->count[v]; i++, seen++)
-				{
-					float light[3], normal[3];
-					float const *instance = s->instances + (size_t)i * H3_FOLIAGE_INSTANCE_FLOATS;
-
-					if (seen < group->refined)
-						continue;
-					if (lit >= budget)
-						break;
-					lit++;
-					group->refined++;
-					if (h3_foliage_light_at(instance, light, dump ? normal : NULL))
-					{
-						memcpy(s->light + 3 * i, light, sizeof(light));
-						if (dump && normal[2] > 0.0f)
-							foliage_up_check(instance, normal);
-					}
-				}
-			}
-			if (group->refined >= group->placements)
-				group->lit = 2;
-			s->light_serial++;
 		}
 	}
 	/* (runs that meet made one) */
@@ -899,6 +780,7 @@ void h3_foliage_level_frame(struct h3_foliage_view const *view)
 	memcpy(frame.world_to_clip, view->world_to_clip, sizeof(frame.world_to_clip));
 	memcpy(frame.camera, view->camera, sizeof(frame.camera));
 	memcpy(frame.sun, view->sun, sizeof(frame.sun));
+	frame.bake_exposure = view->bake_exposure;
 	frame.fade_factor = fade_factor;
 	frame.debug = view->debug;
 	frame.front_clockwise = front_cw;
@@ -924,19 +806,18 @@ void h3_foliage_level_frame(struct h3_foliage_view const *view)
 		foliage.sum_groups += groups_seen;
 		foliage.sum_placements += placements;
 		foliage.sum_draws += draw_count;
-		foliage.sum_lit += lit;
 		foliage.sum_us += (double)us;
 		if (us > foliage.worst_us)
 			foliage.worst_us = us;
 		foliage.log_frames++;
 		if (now - foliage.log_time >= 1.0)
 		{
-			platform_log("h3 foliage: slot %ld: a frame %.0f groups, %.0f placements, %.1f draws (%ld frames; %.0f lit), CPU %.3f ms (worst %.3f)",
+			platform_log("h3 foliage: slot %ld: a frame %.0f groups, %.0f placements, %.1f draws (%ld frames), CPU %.3f ms (worst %.3f)",
 				slot, foliage.sum_groups / foliage.log_frames, foliage.sum_placements / foliage.log_frames, foliage.sum_draws / foliage.log_frames,
-				foliage.log_frames, foliage.sum_lit, foliage.sum_us / foliage.log_frames / 1e3, foliage.worst_us / 1e3);
+				foliage.log_frames, foliage.sum_us / foliage.log_frames / 1e3, foliage.worst_us / 1e3);
 			foliage.log_time = now;
 			foliage.log_frames = 0;
-			foliage.sum_groups = foliage.sum_placements = foliage.sum_draws = foliage.sum_lit = foliage.sum_us = 0.0;
+			foliage.sum_groups = foliage.sum_placements = foliage.sum_draws = foliage.sum_us = 0.0;
 			foliage.worst_us = 0;
 		}
 	}

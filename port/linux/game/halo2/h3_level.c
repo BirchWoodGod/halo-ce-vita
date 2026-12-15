@@ -13552,9 +13552,9 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 	free(tiled);
 }
 
-#include "h3_tex4.inc"
-/* (rfix9) the object whose model's materials are being asked (prop_shaders_ask) */
+/* (rfix9) the object whose model's materials are being asked (prop_shaders_ask; NONE outside it, rfix10) */
 static long h3o8_asking_object = NONE;
+#include "h3_tex4.inc"
 #include "h3_obj8.inc"
 
 H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
@@ -17272,6 +17272,8 @@ H3_ALIGN static void prop_shaders_ask(struct build *build, long model)
 		}
 		shader_asked_by_prop = FALSE;
 	}
+	/* (rfix10, the rfix9 audit's M1: no later material - the sandbox's, the level's - takes this prop's colours) */
+	h3o8_asking_object = NONE;
 }
 
 /* the scenario's static objects found (scenery at 0xB4, palette 0xC0, 0xB4
@@ -19406,7 +19408,8 @@ H3_ALIGN static void decorators_find(struct build *build)
 	unsigned long sets;
 	long total = getenv("HALO_H3_DECORATOR_TRIANGLES") ? atol(getenv("HALO_H3_DECORATOR_TRIANGLES")) : 6000;
 
-	if (foliage_wanted(build)) { foliage_find(build); return; }   /* (h3-foliage1) */
+	if (foliage_draw_wanted(build)) { foliage_find(build); return; }   /* (h3-foliage1; rfix10 M2: rfix6's below where it cannot draw) */
+	foliage_forget();   /* (rfix10: no slot of an earlier level's left to draw) */
 	build->decorators = NULL;
 	build->decorator_count = 0;
 	if (total <= 0 || !h3_cache_block(cache, build->sbsp + H3_SBSP_DECORATOR_SETS, 0x10, &set_count, &sets))
@@ -21672,7 +21675,7 @@ H3_ALIGN static void decorators_add(struct build *build)
 	float light[3];
 	struct placed_page page;
 
-	if (foliage_wanted(build)) { foliage_collect(build); return; }   /* (h3-foliage1) */
+	if (foliage_draw_wanted(build)) { foliage_collect(build); return; }   /* (h3-foliage1; rfix10 M2) */
 	if (!build->decorator_count || !build->decorator_buffers_open ||
 		!h3_cache_block(cache, build->sbsp + H3_SBSP_CLUSTERS, H3_CLUSTER_SIZE, &cluster_count, &clusters))
 	{

@@ -73,10 +73,14 @@ static struct
 	boolean ready;
 } globals;
 
+static void dominants_clear(void);
+
 void h3_object_light_begin(void)
 {
 	globals.count = 0;
 	globals.ready = FALSE;
+	/* (rfix10, the rfix9 audit's L1: no probe entry carried from the last level) */
+	dominants_clear();
 }
 
 void h3_object_light_probe_add(int kind, float const position[3], float const direction[3], float const intensity[3],
@@ -267,8 +271,9 @@ program off (=0: the lights capped at 1, the translated draws not scaled, the pr
 static int model_obj8_active;
 
 /* (rfix9) the model being drawn (HALO3_HOOK_MODEL_BEGIN): its object (the model draw's unique identifier - the object's
-index; a first-person draw's is its weapon's) and whether first person */
-static long model_object = -1;
+index; a first-person draw's is its weapon's) and whether first person. (rfix10, the rfix9 audit's H1: a datum index has its
+identifier's top bit set, so every object's is negative: tested against NONE, never by sign) */
+static long model_object = NONE;
 static int model_first_person;
 
 /* (rfix9, the rfix7 audit's M4, render-lighting.md RL-7: "analytic specular from the dominant light") each object's probe's
@@ -302,6 +307,26 @@ static void dominant_keep(long object_index, float const d[3], float const inten
 			k->sh[c][i] = sh[c][i] * exposure;
 }
 
+static void dominants_clear(void)
+{
+	int i;
+
+	for (i = 0; i < H3_DOMINANT_SLOTS; i++)
+		dominants[i].object = NONE;
+	dominant_first_person.object = NONE;
+}
+
+/* (rfix10, the rfix9 audit's L1) an object's (or the first-person view's) entry dropped: every h3_object_light call starts
+with it, so an early return (no source, a lobby's light, the test light) leaves no stale probe from an earlier call or
+level; dominant_keep fills it again on the full path */
+static void dominant_forget(long object_index)
+{
+	struct h3_dominant *k = h3_first_person_light_pass ? &dominant_first_person : &dominants[object_index & (H3_DOMINANT_SLOTS - 1)];
+
+	if (h3_first_person_light_pass || k->object == object_index)
+		k->object = NONE;
+}
+
 /* (h3_obj8.inc) the model being drawn's order-2 probe (x the exposure, light units) and its dominant direction and
 intensity: TRUE when known */
 int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3])
@@ -310,7 +335,7 @@ int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3])
 
 	if (model_first_person)
 		k = &dominant_first_person;
-	else if (model_object >= 0)
+	else if (model_object != NONE)
 		k = &dominants[model_object & (H3_DOMINANT_SLOTS - 1)];
 	else
 		return 0;
@@ -329,7 +354,7 @@ int h3_obj8_dominant(float direction[3], float intensity[3])
 
 	if (model_first_person)
 		k = &dominant_first_person;
-	else if (model_object >= 0)
+	else if (model_object != NONE)
 		k = &dominants[model_object & (H3_DOMINANT_SLOTS - 1)];
 	else
 		return 0;
@@ -365,7 +390,7 @@ int h3_obj8_colour_mode(void const *colours)
 	struct object_datum *object;
 	struct object_definition const *definition;
 
-	if (!colours || index < 0 || !(object = object_try_and_get(index)))
+	if (!colours || index == NONE || !(object = object_try_and_get(index)))
 		return 0;
 	/* (a first-person draw whose colours are not its weapon's: the arms', its unit's - the weapon's owner) */
 	if (model_first_person && colours != (void const *)object_get_change_colors(index))
@@ -495,7 +520,7 @@ void h3_model_scale_end(void)
 {
 	model_scale_active = 0;
 	model_obj8_active = 0;
-	model_object = -1;
+	model_object = NONE;
 	model_first_person = 0;
 	halo_h3_model_scale_draw = 0;
 }
@@ -534,6 +559,7 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 	float nearest_distance[2] = { 1e30f, 1e30f }, scenery_nearest = 1e30f, menu_gain = 1.0f;
 	int k, s;
 
+	dominant_forget(object_index);
 	if (on < 0)
 	{
 		char const *setting = getenv("HALO_H3_OBJECT_LIGHT");
