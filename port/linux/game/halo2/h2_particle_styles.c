@@ -305,18 +305,33 @@ when it answers 1. HALO_H2_PARTICLE_LIFE: unset or 1 the alpha-blended
 particles (blend 0: smoke, dust, steam - the spec's rule), "all" every
 Halo 2 particle, 0 none (build10) */
 unsigned char h2_rules_level(void);
+#include <strings.h>
+/* (audit M5) the size over life with the colour and alpha: HALO_H2_PARTICLE_LIFE_SIZE=1/0 */
+#define H2_PARTICLE_LIFE_SIZE_DEFAULT 1
 
 int h2_particle_life_style(void const *definition, short blend, float age, float lifespan, float *scale, float *fade, float *argb)
 {
-	static int mode = -1;
+	static int mode = -1, size = -1;
+	float unscaled = 1.0f;
 
 	if (mode < 0)
 	{
 		char const *v = getenv("HALO_H2_PARTICLE_LIFE");
+		char const *z = getenv("HALO_H2_PARTICLE_LIFE_SIZE");
 
-		mode = !v || !*v ? 1 : !strcmp(v, "all") ? 2 : atoi(v) == 0 ? 0 : 1;
+		/* (audit L2: case and the usual words) */
+		if (!v || !*v)
+			mode = 1;
+		else if (!strcasecmp(v, "all"))
+			mode = 2;
+		else if (!strcmp(v, "0") || !strcasecmp(v, "off") || !strcasecmp(v, "false") || !strcasecmp(v, "no"))
+			mode = 0;
+		else
+			mode = 1;
+		size = !z || !*z ? H2_PARTICLE_LIFE_SIZE_DEFAULT :
+			!(!strcmp(z, "0") || !strcasecmp(z, "off") || !strcasecmp(z, "false") || !strcasecmp(z, "no"));
 	}
 	if (!mode || (mode == 1 && blend != 0) || !h2_rules_level())
 		return 0;
-	return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, scale, fade, argb + 1, 0.0f, 0.0f);
+	return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, size ? scale : &unscaled, fade, argb + 1, 0.0f, 0.0f);
 }
