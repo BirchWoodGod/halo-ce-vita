@@ -856,16 +856,19 @@ static char const h3o8_source[] =
 	"		float lobe = nl > 0.0 ? min(d * g / (4.0 * max(nv, 0.05)), 50.0) : 0.0;\n"
 	"		specular = fresnel * h2u[12].z * dominant * lobe;\n"
 	"	}\n"
-	/* (render11, the rfix10 audit's H1: two-lobe phong's lobe has no normalisation, so the probe's dominant intensity -
-	measured for cook-torrance alone (RL-7a item 2) - lit Construct's wall panels a stop over the real game: model 2 takes
-	rfix9's fitted share until questions.md Q-R10-2 gives its term. HALO_H3_OBJ8_PHONG_DOMINANT=1: the dominant
-	intensity, as rfix10 (h2u[38].y's fraction 0.25)) */
+	/* (render11, render-lighting.md RL-14 (MEASURED shares, Q-R10-2's answer): two-lobe phong's dominant-light lobes are
+	driven by the surface's own light - the same light the reflection and the diffuse take (here diffuse_light, the
+	probe's light at the pixel: this path's stand-in for the game's per-vertex light) - not by a full-strength dominant
+	light: at con-s90 they are about a tenth of the panel's light. The lobe shape (two powers, normal -> glancing tint)
+	is INFERRED from the parameter names, the second lobe's 0.5 share not separated. HALO_H3_OBJ8_PHONG_DOMINANT=1: the
+	probe's dominant intensity, as rfix10 (h2u[38].y's fraction 0.25); =2: rfix9's fitted share (0.5)) */
 	"	else if (model == 2)\n"
 	"	{\n"
 	"		vec3 tint = mix(h2u[17].rgb, h2u[18].rgb, edge);\n"
 	"		float power = max(mix(h2u[13].w, h2u[14].w, edge), 1.0);\n"
 	"		float lobe = nl > 0.0 ? pow(nh, power) * nl : 0.0;\n"
-	"		vec3 phong_light = fract(h2u[38].y) > 0.1 ? dominant : fitted;\n"
+	"		float pf = fract(h2u[38].y);\n"
+	"		vec3 phong_light = pf > 0.4 ? fitted : pf > 0.1 ? dominant : diffuse_light;\n"
 	"		specular = mix(tint, tint * albedo, h2u[13].y) * h2u[12].z * phong_light * lobe;\n"
 	"	}\n"
 "	specular *= h2u[12].x * mask * h2u[30].x;\n"
@@ -1007,7 +1010,9 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 			dominant_on = 2.0f;
 		/* (render11: two-lobe phong lit by the dominant intensity too - rfix10 - as a fraction: every reader of h2u[38].y
 		tests > 0.5 or > 1.5) */
-		if (dominant_on > 0.5f && h3o8_setting("HALO_H3_OBJ8_PHONG_DOMINANT", 0.0f) > 0.5f)
+		if (dominant_on > 0.5f && h3o8_setting("HALO_H3_OBJ8_PHONG_DOMINANT", 0.0f) > 1.5f)
+			dominant_on += 0.5f;
+		else if (dominant_on > 0.5f && h3o8_setting("HALO_H3_OBJ8_PHONG_DOMINANT", 0.0f) > 0.5f)
 			dominant_on += 0.25f;
 		fog_on = h3o8_setting("HALO_H3_OBJ8_FOG", 1.0f);
 		env_reflect = h3o8_setting("HALO_H3_OBJ8_ENV_REFLECT", H3O8_ENV_REFLECT_DEFAULT);

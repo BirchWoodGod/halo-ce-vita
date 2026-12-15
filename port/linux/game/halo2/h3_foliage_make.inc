@@ -261,10 +261,10 @@ H3_ALIGN static void foliage_placement_read(unsigned char const *x, unsigned cha
 		p->light[c] = x[12 + c] * scale;
 }
 
-/* (rfix10) a placement's size. HALO_H3_FOLIAGE_SIZE=q2: render-foliage A1's |q|^2; q: |q|; e128: the exponent byte / 128.
-(render11, the rfix10 audit's M1) The default is e128, INFERRED: A1's |q|^2 is 0.24-0.87 a set on the disc (mean about
-0.5, not the "near 1" A1 expects) and draws Valhalla's rocks and The Storm's burnt grass at about half the golden
-frames' size, where e128 matches them by eye - until questions.md Q-R10-1 is answered; q2 kept as the switch */
+/* (rfix10) a placement's size. (render11) render-foliage RF-2a (MEASURED): the game decodes the mesh with twice the
+render model's compression bounds and turns it by q v q* with q as stored, unnormalised - net 2 |q|^2 x the tag-decoded
+mesh (the default; the program is given q of unit length and this size apart). HALO_H3_FOLIAGE_SIZE=q2: A1's |q|^2
+alone; q: |q|; e128: the exponent byte / 128 (the withdrawn stand-in) - A/B switches only */
 H3_ALIGN static float foliage_size_of(float q2, int exponent_byte)
 {
 	static int mode = -1;
@@ -273,9 +273,9 @@ H3_ALIGN static float foliage_size_of(float q2, int exponent_byte)
 	{
 		char const *setting = getenv("HALO_H3_FOLIAGE_SIZE");
 
-		mode = setting && !strcmp(setting, "q") ? 1 : setting && !strcmp(setting, "q2") ? 0 : 2;
+		mode = setting && !strcmp(setting, "q") ? 1 : setting && !strcmp(setting, "q2") ? 0 : setting && !strcmp(setting, "e128") ? 2 : 3;
 	}
-	return mode == 1 ? sqrtf(q2) : mode == 2 ? exponent_byte / 128.0f : q2;
+	return mode == 1 ? sqrtf(q2) : mode == 2 ? exponent_byte / 128.0f : mode == 0 ? q2 : 2.0f * q2;
 }
 
 /* (HALO_H3_FOLIAGE_DUMP) the placements' bytes per set: each byte's least, most and mean; the quaternion's length as
@@ -506,6 +506,25 @@ H3_ALIGN static void foliage_collect(struct build *build)
 						corner[c][e] = bounds[2 * e] + (unsigned short)read16(x + o[e]) / 65535.0f * (bounds[2 * e + 1] - bounds[2 * e]);
 					for (e = 0; e < 2; e++)
 						corner[c][3 + e] = bounds[6 + 2 * e] + (unsigned short)read16(x + o[3 + e]) / 65535.0f * (bounds[7 + 2 * e] - bounds[6 + 2 * e]);
+					/* (render11, render-foliage RF-6a: the normal - bytes 12..15 one big-endian word (the 360's buffer is held
+					word-swapped here, so read as it reads): x bits 0..9 signed, y 10..20, z 21..31 signed, normalised. The
+					non-360 layout's is not known: 0, no sun term) */
+					corner[c][5] = corner[c][6] = corner[c][7] = 0.0f;
+					if (x360 && vb->stride >= 16)
+					{
+						unsigned long word = (unsigned long)read32(x + 12);
+						long nx = (long)(word & 0x3FF), ny = (long)((word >> 10) & 0x7FF), nz = (long)((word >> 21) & 0x7FF);
+						float n[3], len;
+
+						nx = nx >= 0x200 ? nx - 0x400 : nx;
+						ny = ny >= 0x400 ? ny - 0x800 : ny;
+						nz = nz >= 0x400 ? nz - 0x800 : nz;
+						n[0] = (float)nx / 511.0f, n[1] = (float)ny / 1023.0f, n[2] = (float)nz / 1023.0f;
+						len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+						if (len > 1e-6f)
+							for (e = 0; e < 3; e++)
+								corner[c][5 + e] = n[e] / len;
+					}
 				}
 				if (!memcmp(corner[0], corner[1], 12) || !memcmp(corner[1], corner[2], 12) || !memcmp(corner[0], corner[2], 12))
 					continue;
@@ -816,6 +835,7 @@ void h3_foliage_level_frame(struct h3_foliage_view const *view)
 	memcpy(frame.world_to_clip, view->world_to_clip, sizeof(frame.world_to_clip));
 	memcpy(frame.camera, view->camera, sizeof(frame.camera));
 	memcpy(frame.sun, view->sun, sizeof(frame.sun));
+	memcpy(frame.sun_colour, view->sun_colour, sizeof(frame.sun_colour));
 	frame.bake_exposure = view->bake_exposure;
 	frame.display_scale = view->display_scale;
 	frame.fade_factor = fade_factor;
