@@ -261,6 +261,22 @@ H3_ALIGN static void foliage_placement_read(unsigned char const *x, unsigned cha
 		p->light[c] = x[12 + c] * scale;
 }
 
+/* (rfix10) a placement's size: render-foliage A1's |q|^2 (q2, the default). HALO_H3_FOLIAGE_SIZE=q: |q|; e128: rfix9's
+exponent byte / 128 (withdrawn by A1; kept for the A/B the notes describe: on the disc |q|^2 is 0.24-0.87 a set, mean
+about 0.5, not the "near 1" A1 expects - questions.md Q-R10-1) */
+H3_ALIGN static float foliage_size_of(float q2, int exponent_byte)
+{
+	static int mode = -1;
+
+	if (mode < 0)
+	{
+		char const *setting = getenv("HALO_H3_FOLIAGE_SIZE");
+
+		mode = setting && !strcmp(setting, "q") ? 1 : setting && !strcmp(setting, "e128") ? 2 : 0;
+	}
+	return mode == 1 ? sqrtf(q2) : mode == 2 ? exponent_byte / 128.0f : q2;
+}
+
 /* (HALO_H3_FOLIAGE_DUMP) the placements' bytes per set: each byte's least, most and mean; the quaternion's length as
 read either way (signed bytes / 127, (b - 128) / 127.5) and its up axis's height for the two byte orders - the layout
 check RF-2 asks for */
@@ -565,7 +581,7 @@ H3_ALIGN static void foliage_collect(struct build *build)
 				given it of unit length and the size apart) */
 				for (c = 0; c < 4; c++)
 					length += p.q[c] * p.q[c];
-				scale = length;
+				scale = foliage_size_of(length, x[15]);
 				length = sqrtf(length);
 				if (length < 0.01f)
 					p.q[0] = p.q[1] = p.q[2] = 0.0f, p.q[3] = 1.0f, length = 1.0f, scale = 0.0f;
