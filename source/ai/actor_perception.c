@@ -1949,7 +1949,7 @@ short actor_perception_aiming_vector_test_blockage(
 	real projection;
 	real friend_distance;
 	real horizontal_error_squared;
-	short blockage = 0;
+	short blockage = 0; HALO2({ /* port: the friend's offset to the aiming line is written only when the friend stands in front of the shot (below); on the early outs it was left unset, and actor_emotion_update's moving-into-the-player's-line-of-fire test read the caller's uninitialised vector - stack garbage, so a Marine's stop differed between builds (no-LTO / LTO, 03a tick 1227). Now: far from the line (no stop) */ if (friend_direction_to_aiming_vector) friend_direction_to_aiming_vector->i = friend_direction_to_aiming_vector->j = friend_direction_to_aiming_vector->k = 1.0e6f; })
 
 	source_planar_direction.i = source_vector->i;
 	source_planar_direction.j = source_vector->j;
