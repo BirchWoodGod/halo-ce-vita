@@ -98,6 +98,7 @@ DEFAULTS = {
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
 		"display.menus_engine": "overlay",
+		"game.forge": "true",
 		"audio.voice_chat": "push_to_talk",
 	},
 	"server": {
@@ -160,7 +161,7 @@ OLD = {
 CHANGED = {
 	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine", "game.forge", "audio.voice_chat", "display.anisotropic_filtering", "display.full_model_detail"],
 	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine", "audio.voice_chat"],
-	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine", "audio.voice_chat"],
+	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine", "audio.voice_chat", "game.forge"],
 	"server": [],
 	"console": ["display.menus", "display.shadow_resolution", "game.start_with_one_player", "display.follow_camera", "network.team_change",
 		"audio.resampling", "audio.loudness"],
