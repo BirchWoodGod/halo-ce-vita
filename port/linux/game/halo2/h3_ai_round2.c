@@ -596,12 +596,12 @@ static void a2_cs_update(long actor_index, struct actor_datum *actor, struct a2_
 	/* (aborts) */
 	if (a->abort_alert && (a2_alerted(actor) || vitality < a->vitality - 1e-4f))
 	{
-		a2_cs_end(actor_index, "aborts on alert", tick);
+		a2_cs_end(actor_index, "ends on alert", tick);
 		return;
 	}
 	if (a->abort_damage && vitality < a->vitality - 1e-4f)
 	{
-		a2_cs_end(actor_index, "aborts on damage", tick);
+		a2_cs_end(actor_index, "ends on damage", tick);
 		return;
 	}
 	a->vitality = vitality;
@@ -1313,7 +1313,7 @@ H2_ALIGN void h3_ai2_update(void)
 	if (tick - a2s.last_logged >= 1800 || tick < a2s.last_logged)
 	{
 		a2s.last_logged = tick;
-		platform_log("h3 ai2: scripts: %ld begun (%ld by tasks), %ld ended, %ld aborted, %ld statements passed over, %ld berserk, %ld forced; "
+		platform_log("h3 ai2: scripts: %ld begun (%ld by tasks), %ld ended, %ld cut short (alert, damage), %ld statements passed over, %ld berserk, %ld forced; "
 			"alarms: %ld actors into combat alerted %ld; hearing: %ld searched, %ld woken", a2s.scripts_started, a2s.task_scripts, a2s.scripts_ended,
 			a2s.scripts_aborted, a2s.statements_skipped, a2s.berserks, a2s.forced, a2s.alarms, a2s.alarmed, a2s.heard_search, a2s.heard_wake);
 	}
