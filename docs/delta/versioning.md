@@ -585,7 +585,7 @@ written as 128 hex digits. The servers keep the two as files side by side:
 
 | File | What it is |
 | --- | --- |
-| `legacy.json` | the document, as signed (at most 16384 bytes) |
+| `legacy.json` | the document, as signed (at most 16384 bytes while older builds play: "Size and encoding") |
 | `legacy.json.sig` | the signature's 128 hex digits and a line feed |
 
 (The site keeps them in its data folder as `delta_legacy.json` and
@@ -683,7 +683,7 @@ the next serial, and `verify` checks the epoch against `delta_key.h`'s keys
 
 ### Checks
 
-- The size is checked first (16384 bytes of document), then the signature,
+- The size is checked first (65536 bytes of document; 16384 in builds before the layout aliases), then the signature,
   and only then is the document read, by a strict parser (bounded nesting,
   whole numbers only where numbers are read, no trailing bytes, no repeated
   keys) that skips what it doesn't know.
@@ -701,11 +701,21 @@ the next serial, and `verify` checks the epoch against `delta_key.h`'s keys
 
 ### Size and encoding
 
-A document is at most 16,384 bytes (`DELTA_LEGACY_DOCUMENT_SIZE`; a signed
-table, with the signature's 128 hex digits and the line feed, 16,513). Every
-build has room for that much and no more, on consoles too, so a bigger
-document is dropped whole before its signature is checked. The cap is fixed:
-raising it would leave every build already out unable to read the table.
+A document is at most 65,536 bytes (`DELTA_LEGACY_DOCUMENT_SIZE`; a signed
+table, with the signature's 128 hex digits and the line feed, 65,665), from
+the build that reads layout aliases (below). Builds before it have room for
+16,384 bytes and no more, on consoles too, and drop a bigger document whole
+before its signature is checked. So tables are published at 16,384 bytes at
+most (`tools/delta_table.py`'s `PUBLISH_SIZE`) until those builds are gone;
+the larger room is for later.
+
+A row's layout may name another of the row's versions instead of a fact
+(`"46": "44"`, an alias): it is that version's fact, which must be one of the
+row's own (not another alias, nor a version the row lacks). Repeated layouts
+then cost a few bytes each. Builds before this one refuse a row with an
+alias, so the tool writes one, and takes one, only in the row of a wire whose
+every build reads them: chupa-45b on (`ALIAS_WIRE`). For those wires `make`
+writes each layout equal to an earlier one of its row as an alias of it.
 
 So `tools/delta_table.py` writes the document compact: JSON with no
 whitespace between tokens (`separators=(",", ":")`), then a line feed.
