@@ -4725,7 +4725,11 @@ boolean ui_widget_online_games_create_game(
 /* the game list's CREATE GAME (browser_screen.c's Y): B back out of the host
 flow (Select Map, GAME SETUP) to the Multiplayer menu opens the game list
 again, where CREATE GAME was pressed; the lobby opened (the game made), it
-doesn't */
+doesn't. (The builds with the Guide's menus, which have the screens to
+follow: not the dedicated server) */
+#if defined(HALO_GUIDE) && (!defined(HALO_MCC) || HALO_MCC)
+#define ONLINE_GAMES_CREATE_BACK 1
+
 static enum
 {
 	_create_back_none,
@@ -4735,16 +4739,20 @@ static enum
 } online_games_create_back;
 
 long ui_widget_port_active_screen_tag(void);
+#endif
 
 boolean ui_widget_online_games_create_game_from_list(
 	void)
 {
 	boolean created = ui_widget_online_games_create_game();
 
+#ifdef ONLINE_GAMES_CREATE_BACK
 	online_games_create_back = created ? _create_back_opening : _create_back_none;
+#endif
 	return created;
 }
 
+#ifdef ONLINE_GAMES_CREATE_BACK
 /* each frame, before the game list's own */
 static void online_games_create_back_update(
 	void)
@@ -4769,6 +4777,7 @@ static void online_games_create_back_update(
 		browser_screen_open();
 	}
 }
+#endif
 #endif
 
 #ifdef UI_WIDGET_COOP_ITEM
@@ -11954,7 +11963,7 @@ void process_ui_widgets(
 		return;
 	}
 #endif
-#ifdef HALO_GAME_BROWSER
+#ifdef ONLINE_GAMES_CREATE_BACK
 	online_games_create_back_update();
 #endif
 	if (browser_screen_active())
