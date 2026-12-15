@@ -123,8 +123,8 @@ H3_ALIGN static void foliage_forget(void)
 }
 
 /* (rfix10, the rfix9 audit's M2) whether the make keeps the decorators for the instanced draw - else rfix6's baked sets:
-the round on, the draw able to run (h3_foliage_draw_possible: the GL side there with a 4.5 context, the frame pass on,
-one window as the level is made) and a 360 map (the placement layout read). The instanced plants' slots (RF-4,
+the round on, the draw able to run (h3_foliage_draw_possible: the GL side there with a 4.5 context, the frame pass
+switched on) and a 360 map (the placement layout read). The instanced plants' slots (RF-4,
 foliage_keys_alias) follow foliage_wanted alone, so the level's object kinds do not depend on the window count */
 H3_ALIGN static boolean foliage_draw_wanted(struct build const *build)
 {
@@ -134,7 +134,7 @@ H3_ALIGN static boolean foliage_draw_wanted(struct build const *build)
 	if (foliage_wanted(build) && logged != (int)wanted)
 	{
 		platform_log("h3 foliage: %s", wanted ? "decorators drawn instanced" :
-			"the instanced draw cannot run here (no GL 4.5 side, the frame pass off, or more than one window): rfix6's baked decorators kept");
+			"the instanced draw cannot run here (no GL 4.5 side, or the frame pass off): rfix6's baked decorators kept");
 		logged = (int)wanted;
 	}
 	return wanted;
@@ -816,6 +816,7 @@ void h3_foliage_level_frame(struct h3_foliage_view const *view)
 	memcpy(frame.camera, view->camera, sizeof(frame.camera));
 	memcpy(frame.sun, view->sun, sizeof(frame.sun));
 	frame.bake_exposure = view->bake_exposure;
+	frame.display_scale = view->display_scale;
 	frame.fade_factor = fade_factor;
 	frame.debug = view->debug;
 	frame.front_clockwise = front_cw;

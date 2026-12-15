@@ -81,7 +81,7 @@ static const char h3_foliage_fragment_source[] =
 	"uniform sampler2D map;\n"
 	"uniform vec4 params;\n"                     /* x 1: the map linear, 0: the 360's gamma curve; y shader; z shaded dark; w shaded bright */
 	"uniform vec4 sun;\n"                        /* xyz toward the sun; w debug */
-	"uniform vec4 bake;\n"                       /* x the bake's exposure */
+	"uniform vec4 bake;\n"                       /* x the bake's exposure, y the display scale (0.5 split screen) */
 	"in vec2 v_coordinate;\n"
 	"in vec3 v_light;\n"
 	"in float v_fade;\n"
@@ -102,7 +102,7 @@ static const char h3_foliage_fragment_source[] =
 	"	if (sun.w > 0.5 && sun.w < 1.5) { color = vec4(sqrt(lit) * 0.5, 1.0); return; }\n"
 	"	if (sun.w > 1.5 && sun.w < 2.5) { color = vec4(sqrt(lin(t.rgb)), 1.0); return; }\n"
 	"	if (sun.w > 2.5 && sun.w < 3.5) { color = vec4(v_fade, 1.0 - v_fade, 0.0, 1.0); return; }\n"
-	"	color = vec4(sqrt(max(lin(t.rgb), vec3(0.0)) * lit), 1.0);\n"
+	"	color = vec4(sqrt(max(lin(t.rgb), vec3(0.0)) * lit) * bake.y, 1.0);\n"
 	"}\n";
 
 /* (rfix10, the rfix9 audit's M2) whether this GL can draw the decorators: a 4.5 core context - the legacy (3.3/4.1) path
@@ -282,7 +282,7 @@ static void h3_foliage_gl_draw(struct halo_h3_foliage_frame const *frame)
 	glUniform4fv(h3_foliage_gl.to_clip, 4, frame->world_to_clip);   /* (its rows, one after another) */
 	{ float h3_v_[4] = { frame->camera[0], frame->camera[1], frame->camera[2], frame->fade_factor }; glUniform4fv(h3_foliage_gl.camera, 1, h3_v_); }
 	{ float h3_v_[4] = { frame->sun[0], frame->sun[1], frame->sun[2], (float)(frame->debug > 0 ? frame->debug : 0) }; glUniform4fv(h3_foliage_gl.sun, 1, h3_v_); }
-	{ float h3_v_[4] = { frame->bake_exposure > 0.0f ? frame->bake_exposure : 1.0f, 0.0f, 0.0f, 0.0f }; glUniform4fv(h3_foliage_gl.bake, 1, h3_v_); }
+	{ float h3_v_[4] = { frame->bake_exposure > 0.0f ? frame->bake_exposure : 1.0f, frame->display_scale > 0.0f ? frame->display_scale : 1.0f, 0.0f, 0.0f }; glUniform4fv(h3_foliage_gl.bake, 1, h3_v_); }
 	glUniform1i(h3_foliage_gl.map, 0);
 	glActiveTexture(GL_TEXTURE0);
 	sampler = h3t4_sampler_get(0);

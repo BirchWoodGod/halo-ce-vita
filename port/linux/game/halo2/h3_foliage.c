@@ -49,11 +49,15 @@ int h3_foliage_round1(void)
 void platform_log(char const *format, ...);
 boolean halo3_mode_active(void);
 int h3_frame_pass_drawing(void);
+int h3_frame_enabled(void);
 
+/* (rfix10, M2) the window count is not known yet when a level is made (the local players are made after it), so split
+screen is drawn here too (h3_foliage_render: every window, its colour as the level's there) and only the frame pass's
+switch decides with the GL side */
 int h3_foliage_draw_possible(void)
 {
 	return h3_foliage_round1() && halo_h3_foliage_draw && halo_h3_foliage_capable && halo_h3_foliage_capable() &&
-		h3_frame_pass_drawing();
+		h3_frame_enabled();
 }
 
 void h3_foliage_render(int primary)
@@ -63,7 +67,7 @@ void h3_foliage_render(int primary)
 	int column, row, k;
 	static int debug = -100;
 
-	if (!primary || !h3_foliage_round1() || !halo3_mode_active() || !halo_h3_foliage_draw || !h3_frame_pass_drawing() ||
+	if (!primary || !h3_foliage_round1() || !halo3_mode_active() || !halo_h3_foliage_draw || !h3_frame_enabled() ||
 		!frustum->projection_valid)
 	{
 		return;
@@ -129,6 +133,9 @@ void h3_foliage_render(int primary)
 		else
 			view.sun[2] = 1.0f;
 		view.bake_exposure = f && f->valid && f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f;
+		/* (rfix10, M2: split screen - no frame pass, so no doubling texture pass either: a level texel shows at half the
+		root the pass would take back to light; the decorators the same) */
+		view.display_scale = h3_frame_pass_drawing() ? 1.0f : 0.5f;
 	}
 	view.debug = debug;
 	if (debug < 0)

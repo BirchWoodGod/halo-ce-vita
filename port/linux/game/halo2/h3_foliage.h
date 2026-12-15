@@ -15,7 +15,7 @@ Three parts:
 
 HALO_H3_FOLIAGE_ROUND1=0: none of it (rfix6's level: the four named sets baked as geometry, no fade). (rfix10, the rfix9
 audit's M2) rfix6's baked sets are also kept where this draw cannot run: no GL side (Vita, GXM), a GL without 4.5,
-the frame pass off (HALO_H3_FRAME=0), or more than one window when the level is made (split screen).
+or the frame pass off (HALO_H3_FRAME=0). Split screen draws them in every window.
 */
 
 #ifndef H3_FOLIAGE_H
@@ -72,6 +72,7 @@ struct halo_h3_foliage_frame
 	float fade_factor;                 /* (1.274: render-foliage RF-3) */
 	float sun[3];                      /* (toward the sun) */
 	float bake_exposure;               /* (rfix10: the level's lightmap's - the frame holds the root of light x it) */
+	float display_scale;               /* (rfix10: 1 with the frame pass, 0.5 without - split screen) */
 	int debug;
 	int front_clockwise;               /* (one-sided sets: which winding faces out) */
 	int set_count;
@@ -108,7 +109,7 @@ struct h3_foliage_view
 	float camera[3];
 	float planes[6][4];                /* (inside: a x + b y + c z + d >= 0) */
 	float sun[3];
-	float bake_exposure;
+	float bake_exposure, display_scale;
 	int debug;
 };
 void h3_foliage_level_frame(struct h3_foliage_view const *view);
