@@ -289,9 +289,11 @@ port/linux/game/medal_hud.c                                         ui          
 port/linux/game/menu_controls.c                                     ui                port-game
 port/linux/game/menu_delta_profile.c                                ui                port-game
 port/linux/game/menu_direct_ip.c                                    ui                port-game
+port/linux/game/menu_find_game.c                                    ui                port-game
 port/linux/game/menu_functions.c                                    ui                port-game
 port/linux/game/menu_game_setup.c                                   ui                port-game
 port/linux/game/menu_main.c                                         ui                port-game
+port/linux/game/menu_map_select.c                                   ui                port-game
 port/linux/game/menu_pictures.c                                     ui                port-game
 port/linux/game/menu_profile_edit.c                                     ui                port-game
 port/linux/game/menu_profiles.c                                     ui                port-game
@@ -478,6 +480,7 @@ port/linux/src/map_art.c                                            content     
 port/linux/src/map_compressed.c                                     content           platform
 port/linux/src/map_compressed_files.c                               content           platform
 port/linux/src/map_download.c                                       downloads         platform
+port/linux/src/map_facts.c                                          content           platform
 port/linux/src/map_file_hash.c                                      content           platform
 port/linux/src/map_host_download.c                                  downloads         platform
 port/linux/src/map_index.c                                          content           platform

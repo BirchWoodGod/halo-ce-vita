@@ -1,5 +1,5 @@
 # linux-ark_cc: $linux_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1447 units, 23 sets of flags (tools/compile_flags.py)
+# 1450 units, 23 sets of flags (tools/compile_flags.py)
 
 flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double -fcommon -fno-pic -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -freg-struct-return -fno-omit-frame-pointer -ffp-contract=off -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -march=x86-64 --sysroot=build/linux/third_party/sysroot -isystem build/linux/third_party/SDL3/include -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_ARK -DHALO_BINK_FFMPEG -Ibuild/linux/ffmpeg/src -Ibuild/linux/ffmpeg/build -DHALO_CLIPS_VAAPI -Ibuild/linux/ffmpeg/va/include -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu11 -DZSTD_DISABLE_ASM=1 -DZSTD_LEGACY_SUPPORT=0 -DZSTD_TRACE=0 -DDEBUGLEVEL=0 -w
   port/third_party/zstd/lib/common/debug.c -> build/linux/obj/port/third_party/zstd/lib/common/debug.o
@@ -91,6 +91,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/src/map_compressed.c -> build/linux/obj/port/linux/src/map_compressed.o
   port/linux/src/map_compressed_files.c -> build/linux/obj/port/linux/src/map_compressed_files.o
   port/linux/src/map_download.c -> build/linux/obj/port/linux/src/map_download.o
+  port/linux/src/map_facts.c -> build/linux/obj/port/linux/src/map_facts.o
   port/linux/src/map_file_hash.c -> build/linux/obj/port/linux/src/map_file_hash.o
   port/linux/src/map_host_download.c -> build/linux/obj/port/linux/src/map_host_download.o
   port/linux/src/map_index.c -> build/linux/obj/port/linux/src/map_index.o
@@ -535,9 +536,11 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/menu_controls.c -> build/linux/obj/port/linux/game/menu_controls.o
   port/linux/game/menu_delta_profile.c -> build/linux/obj/port/linux/game/menu_delta_profile.o
   port/linux/game/menu_direct_ip.c -> build/linux/obj/port/linux/game/menu_direct_ip.o
+  port/linux/game/menu_find_game.c -> build/linux/obj/port/linux/game/menu_find_game.o
   port/linux/game/menu_functions.c -> build/linux/obj/port/linux/game/menu_functions.o
   port/linux/game/menu_game_setup.c -> build/linux/obj/port/linux/game/menu_game_setup.o
   port/linux/game/menu_main.c -> build/linux/obj/port/linux/game/menu_main.o
+  port/linux/game/menu_map_select.c -> build/linux/obj/port/linux/game/menu_map_select.o
   port/linux/game/menu_pictures.c -> build/linux/obj/port/linux/game/menu_pictures.o
   port/linux/game/menu_profile_edit.c -> build/linux/obj/port/linux/game/menu_profile_edit.o
   port/linux/game/menu_profiles.c -> build/linux/obj/port/linux/game/menu_profiles.o

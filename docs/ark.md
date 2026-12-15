@@ -1,11 +1,16 @@
 # Project Ark
 
-Project Ark is an early mode that plays Halo 2's maps from the player's own
-copy of Halo: The Master Chief Collection on this engine
+Project Ark is an early mode. Project Ark (Halo 2) plays Halo 2's maps from
+the player's own copy of Halo: The Master Chief Collection on this engine
 (`port/linux/game/ark_mode.c`, `port/linux/game/ark`). It is built only with
 `configure.py --ark` (the 32-bit Linux desktop build) and is not playable
 yet. Its code is BirchWoodGod's, relicensed to this project's license
 ([permissions.md](permissions.md)).
+
+Project Ark (Halo 3), the `halo3` id, finds the player's own Halo 3 maps
+(the Xbox 360 disc's or MCC's) but loads nothing of them yet: what is in, how
+to try it, and where its Halo 3 knowledge comes from:
+[ark-halo3.md](ark-halo3.md).
 
 ## Where its Halo 2 knowledge comes from
 

@@ -1858,7 +1858,12 @@ long ui_map_list_lookup(
 
 	if (!map_name)
 		return NONE;
+#ifdef HALO_GUIDE
+	/* (a list not filled yet: a set's view may have no map, the campaign's) */
+	if (!ui_map_list_count_all())
+#else
 	if (!ui_map_list_count())
+#endif
 		ui_map_list_refresh(event_handler_functions.multiplayer_levels);
 	row = ui_map_list_find(map_name);
 	if (row == NONE && strncmp(missing, map_name, sizeof(missing) - 1))
@@ -2431,6 +2436,15 @@ static boolean disable_widget_if_no_xdemos(
 	struct event_record *event,
 	boolean *widget_deleted)
 {
+#ifdef HALO_GUIDE
+	/* port: the row is the Xbox's main menu's QUIT on the desktop (ui_widget.c) */
+	{
+		extern boolean ui_widget_main_quit_shown(void);
+
+		if (ui_widget_main_quit_shown())
+			return TRUE;
+	}
+#endif
 	if (!xbox_demos_available())
 	{
 		widget->disabled = TRUE;
@@ -6916,6 +6930,9 @@ static boolean console_host_cooperative_choose(
 		ui_play_audio_feedback_sound(4);
 		return FALSE;
 	}
+	/* (and private, unless network.coop_public is on: a computer's GAME
+	SETUP starts co-op so too, menu_functions.c's host_starts_private) */
+	p2p_set_hosting_public(config_boolean("network.coop_public"));
 	ui_play_audio_feedback_sound(2);
 	return ui_widget_port_open(widget,
 		"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",

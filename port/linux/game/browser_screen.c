@@ -786,6 +786,7 @@ void game_connection_set(short connection);
 this machine's, as its Y makes one) */
 boolean ui_online_games_start_network(void);
 boolean ui_widget_online_games_create_game(void);
+boolean ui_widget_online_games_create_game_from_list(void);
 
 static void utf8_name(unsigned short const *name, char *text, long size);
 
@@ -2856,7 +2857,7 @@ static void create_game(
 	void)
 {
 	join_first_player();
-	if (ui_widget_online_games_create_game())
+	if (ui_widget_online_games_create_game_from_list())
 		browser_screen.active = FALSE;
 	else
 		set_status("Could not create a game.");

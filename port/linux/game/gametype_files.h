@@ -36,7 +36,7 @@ void gametype_files_profile_deleted(long profile_index);
 
 /* the folder's files that no saved gametype has, or that were changed by
 hand, made saved gametypes (as the menus' map loads): every gametype list
-then has them */
+then has them; and a file written for each saved gametype that has none */
 void gametype_files_import(void);
 
 #endif

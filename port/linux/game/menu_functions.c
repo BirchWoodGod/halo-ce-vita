@@ -3429,6 +3429,7 @@ boolean ui_widget_port_gametype_choose(long profile_index);
 boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *widget_deleted);
 void network_game_server_port_set_settings(wchar_t const *name, long maximum_players);
 boolean pc_menus_chupathingy(void);
+boolean pc_menus_host_setup(void);
 struct network_game_server;
 void network_game_server_port_set_cooperative(struct network_game_server *server, short difficulty);
 void network_game_server_port_set_cooperative_friendly_fire(short friendly_fire);
@@ -3486,7 +3487,8 @@ static struct
 	short cooperative_maximum_players_index;
 	boolean cooperative_maximum_players_set;
 	/* GAME SETUP's LISTING: PRIVATE (each new game starts with
-	network.host_public's choice: PUBLIC unless set otherwise) */
+	host_starts_private's choice: a multiplayer game PUBLIC and a co-op game
+	PRIVATE, unless set otherwise) */
 	boolean game_private;
 	/* GAME SETUP's PASSWORD (a public internet game's; empty: none), kept
 	while the game runs, never written down */
@@ -3654,6 +3656,28 @@ static boolean hosting_cooperative(void)
 
 /* the most players a co-op game hosted starts with (maximum_players') */
 #define COOPERATIVE_DEFAULT_PLAYERS 16
+
+/* whether a new game this machine hosts starts PRIVATE (only players with
+its invite join): a co-op game unless network.coop_public is on, a
+multiplayer game only with network.host_public off */
+static boolean host_starts_private(boolean cooperative)
+{
+	return !config_boolean(cooperative ? "network.coop_public" : "network.host_public");
+}
+
+/* GAME SETUP's PUBLIC changed: the game's listing at once, and co-op's
+choice kept for the next co-op game (network.coop_public); a multiplayer
+game's is this game's only */
+static void host_private_set(boolean private_game)
+{
+	multiplayer.game_private = private_game;
+	p2p_set_hosting_public(!private_game);
+	if (hosting_cooperative() && host_starts_private(TRUE) != private_game &&
+		!config_write("network.coop_public", private_game ? "false" : "true"))
+	{
+		platform_log("menus: could not write network.coop_public to config.toml");
+	}
+}
 
 /* co-op's FRIENDLY FIRE's choices (network.coop_friendly_fire's values, in
 this order) */
@@ -4404,16 +4428,18 @@ byte const *player_ui_get_game_mode_options(void);
 /* ---------- the Chupathingy menus' GAME SETUP and game type editor
 (port/assets/menus/chupathingy/host_setup.xml)
 
-GAME SETUP comes between the Xbox's Select Gametype and its lobby when this
-machine hosts (menu_tags.c points the gametype's choice here): the game's
-name, its most players, its listing and password, the internet play port, the game type (left and right choose
-another, Y or A edits it), and the host's rules of config.toml
+GAME SETUP comes between the Xbox's Select Map and its lobby when this
+machine hosts (menu_tags.c points the map's choice here, with no Select
+Gametype between): the game's name (the player's "<name>'s game" to start
+with), its most players, its listing and password, the game type (left and
+right choose another, Y or A edits it), and the host's rules of config.toml
 (network.team_change and its margin, network.chat_filter,
 network.block_mouse_aim_assist, network.allow_player_names,
-network.allow_follow_camera, network.air_turn_aim, network.opence_welcome), written as START GAME (A)
-opens the lobby.
+network.allow_follow_camera, network.air_turn_aim, network.opence_welcome,
+and the internet play port, network.tunnel_port, last), written as START
+GAME (A) opens the lobby.
 The host's rules are a nested list, as the settings screens' are: HOST
-RULES opens it, and B goes back out of it. B leaves them as they were.
+RULES opens it, with its own title, and B goes back out of it. B leaves them as they were.
 
 The editor shows every setting of the game type, as the dedicated server's
 game type files have them (port/linux/host/server_config.c's table), a page at
@@ -4445,6 +4471,20 @@ gametype's choice did) */
 static long const host_ports[] = { 0, 2302, 2303, 2304, 2305, 2306, 2307, 2308, 2309, 2310 };
 /* (network.team_change's words: off first, the default, as on the Xbox) */
 static char const *const host_team_changes[] = { "off", "balanced", "allow" };
+/* the bots' words (mpbots.skill's, mpbots.teams' and mpbots.routes', as
+port_config.c has them), and the most of them (mpbots.count) */
+static char const *const host_bot_skills[] = { "easy", "normal", "heroic", "legendary" };
+static char const *const host_bot_teams[] = { "even", "against" };
+static char const *const host_bot_routes[] = { "direct", "lanes", "mixed" };
+#define HOST_BOTS_MOST 15
+
+/* GAME SETUP's nested lists (none: its own rows) */
+enum
+{
+	_host_section_none,
+	_host_section_rules,
+	_host_section_bots,
+};
 
 enum
 {
@@ -4452,7 +4492,6 @@ enum
 	_host_row_maximum_players,
 	_host_row_public,
 	_host_row_password,
-	_host_row_port,
 	_host_row_game_type,
 	_host_row_team_change,
 	_host_row_team_change_margin,
@@ -4462,7 +4501,18 @@ enum
 	_host_row_follow_camera,
 	_host_row_air_turn_aim,
 	_host_row_opence_welcome,
-	/* (the row that opens the host's rules, those above) */
+	/* (the host's rules' last: the internet play port, which few need) */
+	_host_row_port,
+	/* the bots (BOTS' nested list: mpbots.count, mpbots.skill,
+	mpbots.teams, mpbots.vehicles, mpbots.routes, mpbots.public) */
+	_host_row_bot_count,
+	_host_row_bot_skill,
+	_host_row_bot_teams,
+	_host_row_bot_vehicles,
+	_host_row_bot_routes,
+	_host_row_bot_public,
+	/* (the rows that open the bots' and the host's rules, those above) */
+	_host_row_bots,
 	_host_row_rules,
 	_host_row_start,
 	NUMBER_OF_HOST_ROWS
@@ -4470,9 +4520,10 @@ enum
 
 static wchar_t const *const host_row_labels[NUMBER_OF_HOST_ROWS] =
 {
-	L"GAME NAME:", L"MAX PLAYERS:", L"PUBLIC LOBBY:", L"PASSWORD:", L"PORT:", L"GAME TYPE:", L"TEAM SWITCHING:",
+	L"GAME NAME:", L"MAX PLAYERS:", L"PUBLIC LOBBY:", L"PASSWORD:", L"GAME TYPE:", L"TEAM SWITCHING:",
 	L"TEAM SWITCH MARGIN:", L"CHAT FILTER:", L"MOUSE AIM ASSIST:", L"PLAYER NAMES:",
-	L"FOLLOW CAMERA:", L"180 GLITCH:", L"LEGACY WELCOME:", L"HOST RULES", L"START GAME",
+	L"FOLLOW CAMERA:", L"180 GLITCH:", L"LEGACY WELCOME:", L"PORT:", L"BOTS:", L"SKILL:", L"TEAMS:", L"VEHICLES:",
+	L"ROUTES:", L"PUBLIC GAMES:", L"BOTS:", L"HOST RULES", L"START GAME",
 };
 
 /* the editor's pages, by their screens' names */
@@ -4506,6 +4557,14 @@ static struct
 	boolean air_turn_aim;
 	boolean opence_welcome;
 	long port;
+	/* the bots: mpbots.count, and the places of mpbots.skill, mpbots.teams
+	and mpbots.routes in their words */
+	short bot_count;
+	short bot_skill;
+	short bot_teams;
+	boolean bot_vehicles;
+	short bot_routes;
+	boolean bot_public;
 	/* the rows shown, in their places */
 	short rows[64];
 	short row_count;
@@ -4514,17 +4573,19 @@ static struct
 	/* a message in place of the help, and when it was given */
 	wchar_t message[128];
 	unsigned long message_time;
-	/* whether GAME SETUP shows the host's rules (HOST RULES' nested list) */
-	boolean rules_open;
+	/* the nested list GAME SETUP shows (HOST RULES', BOTS'), if any */
+	short section;
 #ifdef HALO_GAME_BROWSER
-	/* the game type being edited, and its base's values */
+	/* the game type being edited, and its base's values; the saved
+	gametype EDIT GAMETYPES is editing (NONE: the game's) */
 	boolean editing;
+	long edited_profile;
 	struct server_gametype gametype;
 	int base_cached;
 	struct game_variant base_variant;
 	struct game_variant_options base_options;
 #endif
-} host_setup = { NULL, 0, 1, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, 0, { 0 }, 0, 0, 0, { 0 }, 0 };
+} host_setup = { NULL, 0, 1, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, 0, 0, 1, 0, TRUE, 0, FALSE };
 
 long config_integer(char const *name);
 
@@ -4601,7 +4662,7 @@ campaign's levels after the maps: when this machine hosts over the network
 menus' map list has them (map_list_update) */
 boolean pc_menus_host_cooperative_shown(void)
 {
-	return pc_menus_chupathingy() && global_network_game_server_get() != NULL && !network_game_is_splitscreen_local();
+	return pc_menus_host_setup() && global_network_game_server_get() != NULL && !network_game_is_splitscreen_local();
 }
 
 /* a campaign level chosen there: the network co-op game set up at the
@@ -4611,6 +4672,7 @@ boolean pc_menus_host_cooperative_choose(struct widget_instance *widget, char co
 	boolean *widget_deleted)
 {
 	short difficulty = (short)PIN(main_get_difficulty(), 0, NUMBER_OF_GAME_DIFFICULTY_LEVELS - 1);
+	boolean was_cooperative = hosting_cooperative();
 
 	/* (no co-op while a machine that does not play it, the original Xbox,
 	is in the game: Delta's platform policy) */
@@ -4621,12 +4683,57 @@ boolean pc_menus_host_cooperative_choose(struct widget_instance *widget, char co
 	}
 	if (!ui_widget_port_cooperative_level_choose(map_name, difficulty))
 		return campaign_fail();
+	/* (a game becoming co-op: private from now, unless network.coop_public
+	is on; Create Game made it public as a multiplayer game. Another level
+	keeps what GAME SETUP chose) */
+	if (!was_cooperative)
+	{
+		multiplayer.game_private = host_starts_private(TRUE);
+		p2p_set_hosting_public(!multiplayer.game_private);
+	}
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 	return ui_widget_port_open(widget, HOST_SETUP_SCREEN, widget_deleted);
 }
 #endif
 
 /* ---- GAME SETUP's rows */
+
+/* the place of a setting's word among words (else first) */
+static short host_word(char const *name, char const *const *words, short count, short first, boolean defaults)
+{
+	char text[32];
+	short index;
+
+	if (!(defaults ? config_default(name, text, sizeof(text)) : config_text(name, text, sizeof(text))))
+		return first;
+	for (index = 0; index < count; index++)
+	{
+		/* (a default's text is quoted) */
+		if (defaults ? strstr(text, words[index]) != NULL : !strcmp(text, words[index]))
+			return index;
+	}
+	return first;
+}
+
+/* the bots' choices of config.toml, or its defaults */
+static void host_bots_read(boolean defaults)
+{
+#if HALO_MPBOTS
+	char text[32];
+
+	host_setup.bot_count = (short)PIN(defaults ? (config_default("mpbots.count", text, sizeof(text)) ? atoi(text) : 0) :
+		config_integer("mpbots.count"), 0, HOST_BOTS_MOST);
+	host_setup.bot_skill = host_word("mpbots.skill", host_bot_skills, NUMBEROF(host_bot_skills), 1, defaults);
+	host_setup.bot_teams = host_word("mpbots.teams", host_bot_teams, NUMBEROF(host_bot_teams), 0, defaults);
+	host_setup.bot_routes = host_word("mpbots.routes", host_bot_routes, NUMBEROF(host_bot_routes), 0, defaults);
+	host_setup.bot_vehicles = defaults ? (!config_default("mpbots.vehicles", text, sizeof(text)) || !strcmp(text, "true")) :
+		config_boolean("mpbots.vehicles") != 0;
+	host_setup.bot_public = defaults ? (config_default("mpbots.public", text, sizeof(text)) && !strcmp(text, "true")) :
+		config_boolean("mpbots.public") != 0;
+#else
+	(void)defaults;
+#endif
+}
 
 /* the choices of config.toml (each new game: the settings' own) */
 static void host_setup_read(void)
@@ -4651,18 +4758,51 @@ static void host_setup_read(void)
 	host_setup.air_turn_aim = config_boolean("network.air_turn_aim") != 0;
 	host_setup.opence_welcome = config_boolean("network.opence_welcome") != 0;
 	host_setup.port = PIN(config_integer("network.tunnel_port"), 0, 65535);
+	host_bots_read(FALSE);
 }
 
 /* whether the game is listed (an internet game's choice) */
+static boolean host_local(void);
+
 static boolean host_listing_shown(void)
 {
-	return config_boolean("network.online") && config_boolean("network.public_lobby");
+	return !host_local() && config_boolean("network.online") && config_boolean("network.public_lobby");
 }
 
-/* whether a row is one of the host's rules (HOST RULES' nested list) */
-static boolean host_rules_row(short row)
+/* the nested list a row is in (HOST RULES', BOTS'), else none */
+static short host_row_section(short row)
 {
-	return row >= _host_row_team_change && row <= _host_row_opence_welcome;
+	if (row >= _host_row_team_change && row <= _host_row_port)
+		return _host_section_rules;
+	if (row >= _host_row_bot_count && row <= _host_row_bot_public)
+		return _host_section_bots;
+	return _host_section_none;
+}
+
+/* whether GAME SETUP is split screen's (its lobby's GAME SETUP): no game
+on the network to set up, only the game type and the bots */
+static boolean host_local(void)
+{
+	return network_game_is_splitscreen_local();
+}
+
+/* whether the game's game type is a team game */
+static boolean host_team_game(void)
+{
+	struct game_variant variant;
+
+	return player_ui_game_variant_specified(&variant) && variant.universal_variant.teams;
+}
+
+/* whether this game can have bots (a build with them, a game with a
+game type: not co-op) */
+static boolean host_bots_offered(void)
+{
+#if HALO_MPBOTS
+	return !hosting_cooperative();
+#else
+	return FALSE;
+#endif
 }
 
 static void host_setup_rows(void)
@@ -4672,7 +4812,15 @@ static void host_setup_rows(void)
 	host_setup.row_count = 0;
 	for (row = 0; row < NUMBER_OF_HOST_ROWS; row++)
 	{
-		if (host_rules_row(row) != host_setup.rules_open ||
+		if (host_row_section(row) != host_setup.section ||
+			(row == _host_row_bots && !host_bots_offered()) ||
+			/* (team games' alone, and public games' only where the game
+			list lists games) */
+			(row == _host_row_bot_teams && !host_team_game()) ||
+			(row == _host_row_bot_public && !host_listing_shown()) ||
+			/* (split screen's: the game type and the bots, no host's) */
+			(host_local() && (row == _host_row_name || row == _host_row_maximum_players || row == _host_row_rules ||
+				row == _host_row_bot_public)) ||
 			(row == _host_row_public && !host_listing_shown()) ||
 			(row == _host_row_password && (!host_listing_shown() || multiplayer.game_private)) ||
 			(row == _host_row_team_change_margin && host_setup.team_change != 1))
@@ -4764,6 +4912,36 @@ static boolean host_setup_value(short row, wchar_t *text)
 	case _host_row_opence_welcome:
 		ustrncpy(text, host_setup.opence_welcome ? L"ON" : L"OFF", ROW_TEXT_LENGTH - 1);
 		return TRUE;
+	case _host_row_bots:
+	case _host_row_bot_count:
+		if (host_setup.bot_count)
+			usnprintf(text, ROW_TEXT_LENGTH - 1, L"%d", host_setup.bot_count);
+		else
+			ustrncpy(text, L"OFF", ROW_TEXT_LENGTH - 1);
+		return TRUE;
+	case _host_row_bot_skill:
+	{
+		static wchar_t const *const names[] = { L"EASY", L"NORMAL", L"HEROIC", L"LEGENDARY" };
+
+		ustrncpy(text, names[PIN(host_setup.bot_skill, 0, NUMBEROF(names) - 1)], ROW_TEXT_LENGTH - 1);
+		return TRUE;
+	}
+	case _host_row_bot_teams:
+		ustrncpy(text, host_setup.bot_teams ? L"AGAINST YOU" : L"EVEN", ROW_TEXT_LENGTH - 1);
+		return TRUE;
+	case _host_row_bot_vehicles:
+		ustrncpy(text, host_setup.bot_vehicles ? L"ON" : L"OFF", ROW_TEXT_LENGTH - 1);
+		return TRUE;
+	case _host_row_bot_routes:
+	{
+		static wchar_t const *const names[] = { L"DIRECT", L"LANES", L"MIXED" };
+
+		ustrncpy(text, names[PIN(host_setup.bot_routes, 0, NUMBEROF(names) - 1)], ROW_TEXT_LENGTH - 1);
+		return TRUE;
+	}
+	case _host_row_bot_public:
+		ustrncpy(text, host_setup.bot_public ? L"ON" : L"OFF", ROW_TEXT_LENGTH - 1);
+		return TRUE;
 	case _host_row_name:
 		wide_to_text(multiplayer.game_name, ascii, sizeof(ascii));
 		for (index = 0; ascii[index] && index < ROW_TEXT_LENGTH - 1; index++)
@@ -4835,7 +5013,27 @@ static wchar_t const *host_setup_help(short row)
 			L"Legacy players get no line from you.";
 	case _host_row_rules:
 		return L"Team switching, chat filter, aim assist and more.";
+	case _host_row_bots:
+		return L"Computer players. %a-button sets their skill and more.";
+	case _host_row_bot_count:
+		return L"Computer players. One leaves as each person joins.";
+	case _host_row_bot_skill:
+		return L"How well the bots play, as the campaign's difficulty.";
+	case _host_row_bot_teams:
+		return host_setup.bot_teams ? L"All the bots play on the other team." :
+			L"The bots even out the teams.";
+	case _host_row_bot_vehicles:
+		return host_setup.bot_vehicles ? L"Bots drive and ride vehicles." : L"Bots stay on foot.";
+	case _host_row_bot_routes:
+		return host_setup.bot_routes == 1 ? L"Attackers spread over the side lanes." :
+			host_setup.bot_routes == 2 ? L"Most go the shortest way, a few the side lanes." :
+			L"Bots go the shortest way.";
+	case _host_row_bot_public:
+		return host_setup.bot_public ? L"Bots join public games you host too." :
+			L"Bots stay out of public games you host.";
 	case _host_row_start:
+		if (host_local())
+			return L"Back to the lobby.";
 		return host_help_with_status(L"Open the lobby.", with_status, NUMBEROF(with_status));
 	}
 	return L"";
@@ -4861,8 +5059,7 @@ static boolean host_setup_change(short row, short direction)
 		return TRUE;
 	}
 	case _host_row_public:
-		multiplayer.game_private = !multiplayer.game_private;
-		p2p_set_hosting_public(!multiplayer.game_private);
+		host_private_set(!multiplayer.game_private);
 		return TRUE;
 	case _host_row_port:
 		for (index = 0; index < NUMBEROF(host_ports) - 1 && host_ports[index] < host_setup.port; index++)
@@ -4915,6 +5112,25 @@ static boolean host_setup_change(short row, short direction)
 	case _host_row_opence_welcome:
 		host_setup.opence_welcome = !host_setup.opence_welcome;
 		return TRUE;
+	case _host_row_bots:
+	case _host_row_bot_count:
+		host_setup.bot_count = (short)PIN(host_setup.bot_count + direction, 0, HOST_BOTS_MOST);
+		return TRUE;
+	case _host_row_bot_skill:
+		host_setup.bot_skill = host_step(host_setup.bot_skill, NUMBEROF(host_bot_skills), direction);
+		return TRUE;
+	case _host_row_bot_teams:
+		host_setup.bot_teams = host_step(host_setup.bot_teams, NUMBEROF(host_bot_teams), direction);
+		return TRUE;
+	case _host_row_bot_vehicles:
+		host_setup.bot_vehicles = !host_setup.bot_vehicles;
+		return TRUE;
+	case _host_row_bot_routes:
+		host_setup.bot_routes = host_step(host_setup.bot_routes, NUMBEROF(host_bot_routes), direction);
+		return TRUE;
+	case _host_row_bot_public:
+		host_setup.bot_public = !host_setup.bot_public;
+		return TRUE;
 	}
 	return FALSE;
 }
@@ -4929,6 +5145,25 @@ static void host_write(char const *name, char const *value)
 		platform_log("menus: could not write %s to config.toml", name);
 }
 
+/* the bots' choices written to config.toml (the lobby's bots follow
+mpbots.count: mpbots_lobby.c) */
+static void host_bots_write(void)
+{
+#if HALO_MPBOTS
+	char text[16];
+
+	if (!host_bots_offered())
+		return;
+	snprintf(text, sizeof(text), "%d", host_setup.bot_count);
+	host_write("mpbots.count", text);
+	host_write("mpbots.skill", host_bot_skills[PIN(host_setup.bot_skill, 0, NUMBEROF(host_bot_skills) - 1)]);
+	host_write("mpbots.teams", host_bot_teams[PIN(host_setup.bot_teams, 0, NUMBEROF(host_bot_teams) - 1)]);
+	host_write("mpbots.vehicles", host_setup.bot_vehicles ? "true" : "false");
+	host_write("mpbots.routes", host_bot_routes[PIN(host_setup.bot_routes, 0, NUMBEROF(host_bot_routes) - 1)]);
+	host_write("mpbots.public", host_setup.bot_public ? "true" : "false");
+#endif
+}
+
 /* START GAME: the game's settings, the host's rules written, then the lobby */
 static boolean host_setup_start(struct widget_instance *widget, boolean *widget_deleted)
 {
@@ -4936,6 +5171,16 @@ static boolean host_setup_start(struct widget_instance *widget, boolean *widget_
 
 	if (text_field_editing(NULL))
 		text_field_end(TRUE);
+	/* (split screen's, from its lobby: the game type and the bots alone,
+	and back to the lobby) */
+	if (host_local())
+	{
+		host_bots_write();
+		ui_play_audio_feedback_sound(SOUND_FORWARD);
+		ui_widget_port_go_back(widget);
+		*widget_deleted = TRUE;
+		return TRUE;
+	}
 	if (!global_network_game_server_get())
 		return campaign_fail();
 	network_game_server_port_set_settings(multiplayer.game_name,
@@ -4956,6 +5201,7 @@ static boolean host_setup_start(struct widget_instance *widget, boolean *widget_
 	host_write("network.opence_welcome", host_setup.opence_welcome ? "true" : "false");
 	snprintf(text, sizeof(text), "%ld", host_setup.port);
 	host_write("network.tunnel_port", text);
+	host_bots_write();
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 	/* (opened from the Chupathingy menus' lobby (its GAME SETUP), whose
 	pregame screen is right under: back to it, not a second one over it) */
@@ -4975,6 +5221,7 @@ static boolean host_setup_start(struct widget_instance *widget, boolean *widget_
 	/* (the Chupathingy menus' lobby over it: its countdown waits for
 	START GAME, lobby_screen.c, the game list's builds alone) */
 #ifdef HALO_GAME_BROWSER
+	if (pc_menus_chupathingy())
 	{
 		void lobby_screen_hosted_opened(void);
 
@@ -5012,8 +5259,9 @@ static void host_setup_defaults(void)
 	host_setup.opence_welcome = config_default("network.opence_welcome", text, sizeof(text)) &&
 		!strcmp(text, "true");
 	host_setup.port = config_default("network.tunnel_port", text, sizeof(text)) ? atol(text) : 0;
+	host_bots_read(TRUE);
 	multiplayer.maximum_players_index = HOST_DEFAULT_MAXIMUM_PLAYERS_INDEX;
-	multiplayer.game_private = !config_boolean("network.host_public");
+	multiplayer.game_private = host_starts_private(hosting_cooperative());
 	p2p_set_hosting_public(!multiplayer.game_private);
 }
 
@@ -5331,14 +5579,43 @@ static void host_edit_set(short field, long value)
 		gametype->set[field] = TRUE;
 }
 
-/* the game's gametype edited: as a file of it has it */
+static boolean host_title_built_in(char const *title);
+
+/* the game's gametype edited: as a file of it has it; or, opened from the
+Multiplayer menu's EDIT GAMETYPES (the Xbox's list of them, whose A begins
+editing one: player_ui's edit profile), that gametype. A built-in one is
+copied: its name left empty, to be given one of its own */
 static void host_edit_begin(void)
 {
 	struct game_variant variant;
 	struct game_variant_options options;
 	char title[SERVER_GAMETYPE_TITLE_SIZE];
+	long edited = player_ui_get_edit_profile_index();
 	short index;
 
+	host_setup.edited_profile = NONE;
+	if (edited != NONE && player_ui_get_edit_playlist_profile())
+	{
+		host_setup.edited_profile = edited;
+		variant = *player_ui_get_edit_playlist_profile();
+		options = *player_ui_get_edit_playlist_options();
+		for (index = 0; index < SERVER_GAMETYPE_TITLE_SIZE - 1 && variant.human_readable_game_description[index];
+			index++)
+		{
+			wchar_t character = variant.human_readable_game_description[index];
+
+			title[index] = character >= 0x20 && character <= 0x7E ? (char)character : '?';
+		}
+		title[index] = 0;
+		if ((unsigned long)edited & PLAYLIST_READ_ONLY_BIT)
+			title[0] = 0;
+		server_gametype_variant_capture(&variant, &options, title, &host_setup.gametype);
+		server_gametype_variant_capture_modes(&host_setup.gametype, player_ui_get_edit_mode_options());
+		host_setup.gametype.set[SERVER_GAMETYPE_NAME] = title[0] != 0;
+		host_setup.base_cached = 0;
+		host_setup.editing = TRUE;
+		return;
+	}
 	/* (none chosen, as when the screen is opened on its own: the one used
 	last, else Slayer) */
 	if (!player_ui_game_variant_specified(&variant))
@@ -5363,7 +5640,12 @@ static void host_edit_begin(void)
 		title[index] = character >= 0x20 && character <= 0x7E ? (char)character : '?';
 	}
 	title[index] = 0;
+	/* (a built-in's settings, copied: its name left empty, to be given one of
+	its own, which saving asks for) */
+	if (host_title_built_in(title))
+		title[0] = 0;
 	server_gametype_variant_capture(&variant, &options, title, &host_setup.gametype);
+	host_setup.gametype.set[SERVER_GAMETYPE_NAME] = title[0] != 0;
 	/* (and its further options, the game modes layer's) */
 	server_gametype_variant_capture_modes(&host_setup.gametype, player_ui_get_game_mode_options());
 	host_setup.base_cached = 0;
@@ -5409,6 +5691,16 @@ static boolean host_title_built_in(char const *title)
 	return FALSE;
 }
 
+/* EDIT GAMETYPES' gametype no longer edited (saved or left) */
+static void host_edit_profile_done(void)
+{
+	if (host_setup.edited_profile == NONE)
+		return;
+	host_setup.edited_profile = NONE;
+	if (player_ui_get_edit_profile_index() != NONE)
+		player_ui_end_editing_profile();
+}
+
 /* SAVE: the file and the saved gametype, made the game's */
 static boolean host_edit_save(struct widget_instance *widget, boolean *widget_deleted)
 {
@@ -5443,7 +5735,11 @@ static boolean host_edit_save(struct widget_instance *widget, boolean *widget_de
 	}
 	for (; index < NUMBEROF(variant.human_readable_game_description); index++)
 		variant.human_readable_game_description[index] = 0;
-	ui_widget_port_game_variant_set(&variant, &options, modes);
+	/* (EDIT GAMETYPES' gametype: saved, back to its list; no game's) */
+	if (host_setup.edited_profile != NONE)
+		host_edit_profile_done();
+	else
+		ui_widget_port_game_variant_set(&variant, &options, modes);
 	host_setup.editing = FALSE;
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 	ui_widget_port_go_back(widget);
@@ -5455,6 +5751,46 @@ static boolean host_edit_save(struct widget_instance *widget, boolean *widget_de
 
 /* ---- the lists */
 
+/* the game's name to start with: "<player>'s game", the player's of this
+machine (the active profile, else player 1's last, else the first), or
+their name alone where that is too long; "Player's game" with none */
+static void host_default_game_name(void)
+{
+	struct player_profile profile;
+	long profile_index = player_ui_get_active_player_profile_index(0);
+	wchar_t name[NUMBEROF(profile.player_name) + 1];
+	size_t length;
+
+	if (profile_index == NONE || !player_profile_get(profile_index, &profile))
+	{
+		word count = 1;
+
+		profile_index = player_ui_get_player1_last_used_profile_index();
+		if (profile_index == NONE || !player_profile_get(profile_index, &profile))
+		{
+			profile_index = NONE;
+			player_profiles_enumerate_available_to_local_player_index(NONE, &count, &profile_index, FALSE);
+			if ((short)count <= 0 || profile_index == NONE || !player_profile_get(profile_index, &profile))
+				csmemset(&profile, 0, sizeof(profile));
+		}
+	}
+	ustrncpy(name, profile.player_name, NUMBEROF(name) - 1);
+	name[NUMBEROF(name) - 1] = 0;
+	length = ustrlen(name);
+	/* (a profile with no name, a built-in one's: the name the host gives
+	such a player, network_server_message_handler.c) */
+	if (!length)
+	{
+		ustrncpy(name, L"Player", NUMBEROF(name) - 1);
+		length = ustrlen(name);
+	}
+	if (length + 7 < NUMBEROF(multiplayer.game_name))
+		usnprintf(multiplayer.game_name, NUMBEROF(multiplayer.game_name) - 1, L"%s's game", name);
+	else
+		ustrncpy(multiplayer.game_name, name, NUMBEROF(multiplayer.game_name) - 1);
+	multiplayer.game_name[NUMBEROF(multiplayer.game_name) - 1] = 0;
+}
+
 /* "port host init" (a list's creation): GAME SETUP's choices for a new
 game; the game's gametype for the editor */
 static boolean host_initialize(struct widget_instance *list)
@@ -5465,7 +5801,7 @@ static boolean host_initialize(struct widget_instance *list)
 	host_setup.first = 0;
 	host_setup.focused = 0;
 	host_setup.message[0] = 0;
-	host_setup.rules_open = FALSE;
+	host_setup.section = _host_section_none;
 	if (page == _host_page_setup)
 	{
 		if (server != host_setup.server || !server)
@@ -5475,15 +5811,20 @@ static boolean host_initialize(struct widget_instance *list)
 			host_setup_read();
 			/* (the network looked at now: the reachability the help shows
 			is known before the game starts) */
-			p2p_check_network();
-			multiplayer.game_private = !config_boolean("network.host_public");
+			if (!host_local())
+				p2p_check_network();
+			multiplayer.game_private = host_starts_private(hosting_cooperative());
 			multiplayer.game_password[0] = 0;
-			if (!multiplayer.game_name[0] && player_ui_get_active_player_profile_index(0) != NONE)
+			if (!multiplayer.game_name[0])
+				host_default_game_name();
+			/* (the game type the menus have, the new server's too: GAME
+			SETUP follows Select Map, with no Select Gametype between) */
+			if (!hosting_cooperative())
 			{
-				struct player_profile profile;
+				struct game_variant variant;
 
-				player_ui_get_active_player_profile(0, &profile);
-				ustrncpy(multiplayer.game_name, profile.player_name, NUMBEROF(multiplayer.game_name) - 1);
+				if (player_ui_game_variant_specified(&variant))
+					ui_widget_port_game_variant_set(&variant, player_ui_get_game_variant_options(), NULL);
 			}
 		}
 		/* (none chosen, as when the screen is opened on its own: the one used
@@ -5501,9 +5842,15 @@ static boolean host_initialize(struct widget_instance *list)
 					ui_widget_port_gametype_choose(gametypes[last]);
 			}
 		}
-		/* (debug.menu_open's "...#view=rules": HOST RULES open, to look at it) */
+		/* (the bots as config.toml has them now: the lobby's BOTS row
+		changes their count) */
+		host_bots_read(FALSE);
+		/* (debug.menu_open's "...#view=rules" and "#view=bots": HOST RULES
+		or BOTS open, to look at it) */
 		if (strstr(config_string("debug.menu_open"), "#view=rules"))
-			host_setup.rules_open = TRUE;
+			host_setup.section = _host_section_rules;
+		else if (strstr(config_string("debug.menu_open"), "#view=bots"))
+			host_setup.section = _host_section_bots;
 		return TRUE;
 	}
 #ifdef HALO_GAME_BROWSER
@@ -5581,7 +5928,7 @@ static void host_view_build(short page, short slots, short focused)
 		if (page == _host_page_setup)
 		{
 			ustrncpy(view->label, shown == _host_row_game_type && hosting_cooperative() ? L"DIFFICULTY:" :
-				host_row_labels[shown], ROW_TEXT_LENGTH - 1);
+				shown == _host_row_start && host_local() ? L"DONE" : host_row_labels[shown], ROW_TEXT_LENGTH - 1);
 			view->label[ROW_TEXT_LENGTH - 1] = 0;
 			view->arrows = host_setup_value(shown, view->value);
 			if (slot == focused)
@@ -5627,6 +5974,10 @@ static void host_update(struct widget_instance *list)
 	if (page == _host_page_setup)
 	{
 		host_setup_rows();
+		/* (HOST RULES' title while its nested list is open) */
+		visible_set(named(list->parent, "header_game_setup", 0), host_setup.section == _host_section_none);
+		visible_set(named(list->parent, "header_host_rules", 0), host_setup.section == _host_section_rules);
+		visible_set(named(list->parent, "header_bots", 0), host_setup.section == _host_section_bots);
 		/* (co-op has no game type to edit: no Y) */
 		visible_set(named(list->parent, "y", 0), !hosting_cooperative());
 		visible_set(named(list->parent, "edit_game_type", 0), !hosting_cooperative());
@@ -5691,16 +6042,18 @@ static void host_update(struct widget_instance *list)
 		text_set_length(help, host_view.help, NUMBEROF(host_view.help));
 }
 
-/* HOST RULES' nested list opened (the focus on its first row) or closed
-(the focus back on HOST RULES) */
-static void host_rules_show(struct widget_instance *list, boolean open)
+/* a nested list (HOST RULES', BOTS') opened (the focus on its first row)
+or closed (_host_section_none: the focus back on the row that opened it) */
+static void host_section_show(struct widget_instance *list, short section)
 {
+	short opener = host_setup.section == _host_section_bots ? _host_row_bots : _host_row_rules;
+	boolean open = section != _host_section_none;
 	short slot = 0;
 
-	host_setup.rules_open = open;
+	host_setup.section = section;
 	host_setup.first = 0;
 	host_setup_rows();
-	while (!open && slot < host_setup.row_count - 1 && host_setup.rows[slot] != _host_row_rules)
+	while (!open && slot < host_setup.row_count - 1 && host_setup.rows[slot] != opener)
 		slot++;
 	if (list)
 		focus_row(list, slot);
@@ -5741,7 +6094,12 @@ static boolean host_row_a(struct widget_instance *row, boolean *widget_deleted)
 	}
 	if (setup && shown == _host_row_rules)
 	{
-		host_rules_show(row->parent, TRUE);
+		host_section_show(row->parent, _host_section_rules);
+		return TRUE;
+	}
+	if (setup && shown == _host_row_bots)
+	{
+		host_section_show(row->parent, _host_section_bots);
 		return TRUE;
 	}
 #ifdef HALO_GAME_BROWSER
@@ -5853,12 +6211,14 @@ static boolean host_back(struct widget_instance *widget, boolean *widget_deleted
 		text_field_end(FALSE);
 		return TRUE;
 	}
-	if (host_setup.rules_open && named(widget, "setup_list", 0))
+	if (host_setup.section != _host_section_none && named(widget, "setup_list", 0))
 	{
-		host_rules_show(named(widget, "setup_list", 0), FALSE);
+		host_section_show(named(widget, "setup_list", 0), _host_section_none);
 		return TRUE;
 	}
 #ifdef HALO_GAME_BROWSER
+	if (host_setup.editing)
+		host_edit_profile_done();
 	host_setup.editing = FALSE;
 #endif
 	ui_play_audio_feedback_sound(SOUND_BACK);
@@ -5936,6 +6296,8 @@ void pc_menu_host_view(struct menu_host_view *view)
 	view->slot_count = (short)MIN(host_view.slot_count, MENU_HOST_SLOTS);
 	view->focused = host_view.focused;
 	view->cooperative = hosting_cooperative();
+	view->rules = host_setup.section == _host_section_rules;
+	view->bots = host_setup.section == _host_section_bots;
 	for (slot = 0; slot < view->slot_count; slot++)
 	{
 		struct host_slot const *shown = &host_view.slots[slot];
