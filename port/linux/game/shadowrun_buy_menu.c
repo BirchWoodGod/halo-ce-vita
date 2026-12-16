@@ -327,7 +327,10 @@ static long shadowrun_buy_weapon_definition(
 {
 	byte const *unit_data = shadowrun_unit_data(unit_index);
 
-	return unit_data && entry->weapon_offset >= 0 ? *(long const *)(unit_data + entry->weapon_offset) : NONE;
+	/* (a weapon reference's: its group, 0xC before its index) */
+	return unit_data && entry->weapon_offset >= 0 &&
+		*(unsigned long const *)(unit_data + entry->weapon_offset - 0xC) == 0x77656170 /* 'weap' */ ?
+		*(long const *)(unit_data + entry->weapon_offset) : NONE;
 }
 
 /* whether the unit carries a weapon of the definition (its 0x15D2B0) */
@@ -496,7 +499,7 @@ static boolean shadowrun_buy_item(
 	long money, owned, price;
 	boolean refund = FALSE;
 
-	if (!VALID_INDEX(item, NUMBER_OF_SHADOWRUN_BUY_ITEMS) || player_index == NONE || unit_index == NONE ||
+	if (!shadowrun_buy_item_present(item) || player_index == NONE || unit_index == NONE ||
 		!shadowrun_unit_data(unit_index))
 	{
 		return FALSE;
@@ -1031,7 +1034,7 @@ static void shadowrun_test_plan(
 		{
 			for (item = 0; item < NUMBER_OF_SHADOWRUN_BUY_ITEMS; item++)
 			{
-				if (!strcmp(shadowrun_buy_items[item].name, text + 4))
+				if (!strcmp(shadowrun_buy_items[item].name, text + 4) && shadowrun_buy_item_present(item))
 					break;
 			}
 			if (item < NUMBER_OF_SHADOWRUN_BUY_ITEMS)
