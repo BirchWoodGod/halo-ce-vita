@@ -213,6 +213,10 @@ struct shadowrun_unit_abilities
 	/* (its 2005 throw: the grenade in the air, where it was, the cost and
 	the grenade in hand before) */
 	long tree_grenade_index;
+	/* (2005's Smartlink: its laser (its unit's 0x788) and a teammate in
+	its sight (0x783)) */
+	long laser_index;
+	boolean smartlink_friend;
 	boolean tree_thrown;
 	long tree_thrown_time;
 	real_point3d tree_grenade_position;
@@ -434,6 +438,7 @@ static void shadowrun_unit_abilities_clear(
 		csmemset(abilities, 0, sizeof(*abilities));
 		abilities->unit_index = unit_index;
 		abilities->tree_index = NONE;
+		abilities->laser_index = NONE;
 		abilities->looping_effect_index = NONE;
 		abilities->gravity_scale = 1.0f;
 		abilities->glider_index = NONE;
@@ -2124,6 +2129,76 @@ static void shadowrun_spirit_animal_end(
 	shadowrun_mode_log("spirit animal: unit %08lX is itself again", (unsigned long)unit_index);
 }
 
+/* the 2005 build's Smartlink while on (its unit update 0x163ED0 calls
+0x16F480 with the unit's 0x782 set): each tick its aim is followed 2000
+along; a living unit of its own team there (not a vehicle) holds its
+weapon's fire (0x783, read by the trigger 0xE1770); and its laser, the
+t1ed's 0x29C projectile ("weapons\laser\laser"), made anew at its eye
+along its aim, without speed (0x112720; FASA's hangs it from the weapon's
+marker, here from below and right of the eye) */
+static void shadowrun_smartlink_update(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities)
+{
+	byte const *tech = shadowrun_tech_tag(unit, 1);
+	long laser = tech && *(unsigned long const *)(tech + 0x29C) == 0x70726F6A /* 'proj' */ ?
+		*(long const *)(tech + 0x29C + 0xC) : NONE;
+	boolean on = unit->unit.player_index != NONE && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit) &&
+		shadowrun_abilities_tech_on(unit->unit.player_index, SHADOWRUN_TECH_SMARTLINK);
+	struct collision_result collision;
+	real_point3d eye;
+	real_vector3d reach;
+
+	if (abilities->laser_index != NONE && object_try_and_get(abilities->laser_index))
+		object_delete(abilities->laser_index);
+	abilities->laser_index = NONE;
+	abilities->smartlink_friend = FALSE;
+	if (!on || laser == NONE)
+		return;
+	unit_get_camera_position(unit_index, &eye);
+	scale_vector3d(&unit->unit.aiming_vector, 2000.0f, &reach);
+	if (collision_test_vector(SHADOWRUN_CAST_COLLISION_FLAGS, &eye, &reach, unit_index, &collision) &&
+		collision.type == _collision_result_object)
+	{
+		struct object_datum *hit = object_try_and_get(collision.object_index);
+
+		if (hit && hit->object.type == _object_type_biped && !TEST_FLAG(hit->object.damage_flags, _object_dead_bit) &&
+			hit->object.owner_team_index == unit->object.owner_team_index)
+		{
+			abilities->smartlink_friend = TRUE;
+		}
+	}
+	{
+		struct object_placement_data data;
+
+		real_vector3d right;
+		real_vector3d const up = { 0.0f, 0.0f, 1.0f };
+
+		/* (from below and right of the eye, where a weapon's barrel is,
+		so the beam is seen from the eye too) */
+		cross_product3d(&unit->unit.aiming_vector, &up, &right);
+		normalize3d(&right);
+		object_placement_data_new(&data, laser, unit_index);
+		data.position.x = eye.x + unit->unit.aiming_vector.i * 0.25f + right.i * 0.07f;
+		data.position.y = eye.y + unit->unit.aiming_vector.j * 0.25f + right.j * 0.07f;
+		data.position.z = eye.z + unit->unit.aiming_vector.k * 0.25f + right.k * 0.07f - 0.08f;
+		data.forward = unit->unit.aiming_vector;
+		perpendicular3d(&data.forward, &data.up);
+		normalize3d(&data.up);
+		data.translational_velocity.i = data.translational_velocity.j = data.translational_velocity.k = 0.0f;
+		abilities->laser_index = object_new(&data);
+	}
+	{
+		static boolean logged = FALSE;
+
+		if (!logged)
+			shadowrun_mode_log("smartlink: unit %08lX's laser (%s) %s", (unsigned long)unit_index, tag_get_name(laser),
+				abilities->laser_index != NONE ? "made" : "not made");
+		logged = TRUE;
+	}
+}
+
 /* Spirit Animal (its 0x1656C0): cast again, it ends; else, paid, the
 caster becomes its beast: a looping effect, and it grows */
 static void shadowrun_cast_spirit_animal(
@@ -2335,6 +2410,7 @@ static void shadowrun_other_magic_update(
 		shadowrun_ghost_update(unit_index, unit, abilities, magic3);
 		shadowrun_spirit_animal_update(unit_index, unit, abilities, magic3);
 	}
+	shadowrun_smartlink_update(unit_index, unit, abilities);
 }
 
 /* a test's switch (HALO_SHADOWRUN_TEST_SPELL=<slot>, logged): the first
@@ -3488,6 +3564,18 @@ void shadowrun_abilities_player_control(
 	long player_index,
 	word *control_flags)
 {
+	struct shadowrun_unit_abilities *abilities = shadowrun_mode_active() ? shadowrun_player_abilities(player_index) : NULL;
+
+	/* (2005's Smartlink: a teammate in its sight holds the fire) */
+	if (abilities && abilities->smartlink_friend && TEST_FLAG(*control_flags, _unit_control_weapon_primary_trigger_bit))
+	{
+		static long logged_time = NONE;
+
+		SET_FLAG(*control_flags, _unit_control_weapon_primary_trigger_bit, FALSE);
+		if (logged_time == NONE || game_time_get() - logged_time > 3 * TICKS_PER_SECOND)
+			shadowrun_mode_log("smartlink: player %08lX's fire held: a teammate in its sight", (unsigned long)player_index);
+		logged_time = game_time_get();
+	}
 	if (!shadowrun_mode_active() || !TEST_FLAG(*control_flags, _unit_control_throw_grenade_bit) ||
 		shadowrun_abilities_selected(player_index) == 0)
 	{
