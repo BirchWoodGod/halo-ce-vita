@@ -775,6 +775,8 @@ static void shadowrun_buy_menu_select(
 	if (money < price && price > 0)
 	{
 		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_cannot_pay);
+		shadowrun_mode_log("buy: player %08lX can't pay for %s ($%ld, has $%ld)", (unsigned long)player_index,
+			entry->name, price, money);
 		return;
 	}
 	menu->gifts = FALSE;
