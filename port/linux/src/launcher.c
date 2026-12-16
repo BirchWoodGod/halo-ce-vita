@@ -45,6 +45,7 @@ upload, which have threads of their own.
 #include "map_pack_folders.h"
 #include "../game/content_map_header.h"
 #include "../game/game_assets.h"
+#include "../game/content_sha256.h"
 
 #include <SDL3/SDL.h>
 #ifdef __APPLE__
@@ -182,6 +183,7 @@ enum
 	_action_open_family_folder,
 	_action_check_family,
 	_action_pick_folder,
+	_action_add_shadowrun,
 	_action_send_logs,
 	_action_open_logs,
 	_action_open_crashes,
@@ -1824,6 +1826,12 @@ static void build_rows(void)
 		row = row_add(_action_add_spv3, "ADD SPV3");
 		snprintf(row->help, sizeof(row->help), "Pick SPV3's release zip. Bring your own copy.");
 #endif
+#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
+		/* (the Shadowrun prototype's maps, from the player's own copy:
+		shadowrun_maps_picked) */
+		row = row_add(_action_add_shadowrun, "ADD SHADOWRUN MAPS");
+		snprintf(row->help, sizeof(row->help), "Pick a Shadowrun maps folder: 2004, 2005 or R6. Bring your own copy.");
+#endif
 		row_add(_action_make_folders, "MAKE THE FOLDERS");
 		row = row_add(_action_open_game_folder, "OPEN GAME FOLDER");
 		shown_path(launcher.root, row->help, sizeof(row->help));
@@ -2797,6 +2805,15 @@ static void choose(int purpose)
 	launcher.chooser_purpose = purpose;
 	launcher.dialog = _dialog_picking;
 	launcher.status[0] = '\0';
+	if (purpose == _action_add_shadowrun)
+	{
+		snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "PICK YOUR FOLDER");
+		snprintf(launcher.dialog_text, sizeof(launcher.dialog_text),
+			"Pick a Shadowrun maps folder (2004, 2005 or R6).");
+		if (!launcher.script[0])
+			SDL_ShowOpenFolderDialog(chosen, current_chooser(), platform_sdl_window(), launcher.root, false);
+		return;
+	}
 	if (purpose == _action_pick_folder)
 	{
 		snprintf(launcher.dialog_title, sizeof(launcher.dialog_title), "PICK YOUR FOLDER");
@@ -3241,6 +3258,7 @@ static void act(const struct row *row)
 	case _action_add_halo_pc:
 	case _action_add_spv3:
 	case _action_pick_folder:
+	case _action_add_shadowrun:
 		choose(row->action);
 		break;
 	case _action_make_folders:
@@ -3996,6 +4014,155 @@ static void events(void)
 	}
 }
 
+/* ---------- the Shadowrun prototype's maps (port/linux/game/shadowrun_mode.c)
+
+Its three sets, each in a folder of its own in the data root's game folders:
+assets_shadowrun (the 2004 build), assets_shadowrun_2005 and
+assets_shadowrun_r6 (Halo Classic Hub's RNA Yard R6). The player picks a
+folder of their own copy; each .map in it (or in its maps folder) whose
+SHA-256 is one of the known files below is copied into its set's maps
+folder. Nothing else is read or changed, and no file of the game ships. */
+
+struct shadowrun_known_map
+{
+	const char *folder;
+	const char *file;
+	const char *sha256;
+};
+
+static const struct shadowrun_known_map shadowrun_known_maps[] =
+{
+	{ "assets_shadowrun", "ui.map", "d689ab699a887e2ca6f22f07c6cf26045b243ac03741543f6575dd9df01f4ab8" },
+	{ "assets_shadowrun", "beavercreek.map", "2508c2443e20acaa58e464552bd7d6c783455f46a9981dc700c8337aab68703c" },
+	{ "assets_shadowrun", "bloodgulch.map", "63e5e63ff77ad25bf0d35efeb6e88d0e34480b730f4f41cf4e213c16c605d574" },
+	{ "assets_shadowrun", "boardingaction.map", "da706466fab6caa7097f4403c9bc824bc83c5ac5ce5344f2dc9aed2ad3f2be1f" },
+	{ "assets_shadowrun", "carousel.map", "7f9da01964c7ddd0f77c1cc5d5db20ca30409bc60915ff0ffb805bbf21ef30bb" },
+	{ "assets_shadowrun", "chillout.map", "ef981768a3483a3e92e28800bf587ed05f70fa217c44d051e52ef5199235e050" },
+	{ "assets_shadowrun", "damnation.map", "08a986c5e50757c862c0a2530fd06d3e32f8358ecbcfbb44dfa14de70fdf6d88" },
+	{ "assets_shadowrun", "hangemhigh.map", "09a06b7232f6b1a4a1d29de8a64bfe251677547b8db8c85199703cac24a12396" },
+	{ "assets_shadowrun", "longest.map", "20159c6325a7081d83af2927930ccc8f4b41538b5a1a1c9cd1d667b5950382fb" },
+	{ "assets_shadowrun", "prisoner.map", "64e220975d8025c7b69ea601981c41521a5cf8718687c1359b337d09f48c9564" },
+	{ "assets_shadowrun", "putput.map", "1630515ea81cafad92594c857897827376706203a14ebb086fbda499c4f4b9d4" },
+	{ "assets_shadowrun", "ratrace.map", "9bb912b17821601254587802fb11379375ef1671b8ed69799a0ce11eef225a52" },
+	{ "assets_shadowrun", "sidewinder.map", "88f22bf0fa3ee1939d3644d1336563b23d2f57ceeac4507d4e4b14f95abed498" },
+	{ "assets_shadowrun", "sp2.map", "b7ada6ff6c1ee6bc3b968bad91f5dc5d07c632a6fb37fc40a41bf86536713544" },
+	{ "assets_shadowrun", "wizard.map", "ce111ae4aa7165c6fb98fae6bc4a54e9bc0d99033d109e5df1a0330281157e0c" },
+	{ "assets_shadowrun_2005", "ui.map", "5602023d0e50a8bc8e88ec22623d199584c2b813fd9f962cf096b282b98896a3" },
+	{ "assets_shadowrun_2005", "missionlet.map", "6a106a6cb7033d479862bbc2016a94866e45000c531b004bf1f0ac3ab93bff2a" },
+	{ "assets_shadowrun_r6", "ui.map", "1b24280add230ca9826fa1ba20489eb67cdf49cb2c563ab71a0c36872ced3deb" },
+	{ "assets_shadowrun_r6", "carousel.map", "0a3e1e032eae607dcd8339406ceab13dd79cc28c380fd63bbcb3f905acb56dfb" },
+	{ "assets_shadowrun_r6", "missionlet.map", "6a106a6cb7033d479862bbc2016a94866e45000c531b004bf1f0ac3ab93bff2a" },
+};
+
+/* a file's SHA-256 in hexadecimal; 0 when it can't be read */
+static int shadowrun_file_sha256(const char *path, char hex[CONTENT_SHA256_SIZE * 2 + 1])
+{
+	static unsigned char buffer[1 << 16];
+	struct content_sha256 context;
+	unsigned char digest[CONTENT_SHA256_SIZE];
+	SDL_IOStream *stream = SDL_IOFromFile(path, "rb");
+	size_t read, index;
+
+	if (!stream)
+		return 0;
+	content_sha256_begin(&context);
+	while ((read = SDL_ReadIO(stream, buffer, sizeof(buffer))) > 0)
+		content_sha256_add(&context, buffer, read);
+	SDL_CloseIO(stream);
+	content_sha256_end(&context, digest);
+	for (index = 0; index < CONTENT_SHA256_SIZE; index++)
+		snprintf(hex + index * 2, 3, "%02x", digest[index]);
+	return 1;
+}
+
+/* the maps of a picked folder (or of its maps folder) copied into their
+sets' folders: what was added, as the status says */
+static void shadowrun_maps_picked(const char *picked)
+{
+	char folder[PATH_SIZE], on_disk[256];
+	char **files;
+	int count = 0, index, added = 0, already = 0, unknown = 0, failed = 0;
+	int sets[3] = { 0, 0, 0 };
+	const char *set = NULL;
+
+	snprintf(folder, sizeof(folder), "%s", picked);
+	if (posix_find_entry_case_insensitive(picked, "maps", on_disk, sizeof(on_disk)))
+		snprintf(folder, sizeof(folder), "%s/%s", picked, on_disk);
+	files = SDL_GlobDirectory(folder, "*.map", SDL_GLOB_CASEINSENSITIVE, &count);
+	/* (the set is its ui.map's: a map two sets share, as 2005's
+	missionlet is R6's, goes only into the picked one's) */
+	if (posix_find_entry_case_insensitive(folder, "ui.map", on_disk, sizeof(on_disk)))
+	{
+		char source[PATH_SIZE + 256], hex[CONTENT_SHA256_SIZE * 2 + 1];
+		size_t known;
+
+		snprintf(source, sizeof(source), "%s/%s", folder, on_disk);
+		for (known = 0; shadowrun_file_sha256(source, hex) &&
+			known < sizeof(shadowrun_known_maps) / sizeof(shadowrun_known_maps[0]); known++)
+		{
+			if (!strcmp(shadowrun_known_maps[known].file, "ui.map") && !strcmp(shadowrun_known_maps[known].sha256, hex))
+			{
+				set = shadowrun_known_maps[known].folder;
+				break;
+			}
+		}
+	}
+	for (index = 0; files && index < count; index++)
+	{
+		char source[PATH_SIZE + 256], hex[CONTENT_SHA256_SIZE * 2 + 1];
+		size_t known;
+		int matched = 0;
+
+		snprintf(source, sizeof(source), "%s/%s", folder, files[index]);
+		if (!shadowrun_file_sha256(source, hex))
+		{
+			failed++;
+			continue;
+		}
+		for (known = 0; known < sizeof(shadowrun_known_maps) / sizeof(shadowrun_known_maps[0]); known++)
+		{
+			const struct shadowrun_known_map *map = &shadowrun_known_maps[known];
+			char maps[PATH_SIZE], target[PATH_SIZE + 64], existing[CONTENT_SHA256_SIZE * 2 + 1];
+
+			if (strcmp(map->sha256, hex) || SDL_strcasecmp(map->file, files[index]) || (set && strcmp(set, map->folder)))
+				continue;
+			matched = 1;
+			snprintf(maps, sizeof(maps), "%s/%s/maps", launcher.root, map->folder);
+			snprintf(target, sizeof(target), "%s/%s", maps, map->file);
+			if (shadowrun_file_sha256(target, existing) && !strcmp(existing, hex))
+			{
+				already++;
+				continue;
+			}
+			make_directories(maps);
+			if (SDL_CopyFile(source, target))
+			{
+				added++;
+				sets[!strcmp(map->folder, "assets_shadowrun") ? 0 : !strcmp(map->folder, "assets_shadowrun_2005") ? 1 : 2] = 1;
+			}
+			else
+				failed++;
+		}
+		if (!matched)
+			unknown++;
+	}
+	SDL_free(files);
+	platform_log("launcher: Shadowrun maps: %d added, %d already there, %d not known, %d failed", added, already,
+		unknown, failed);
+	if (failed)
+		message("SOME MAPS DIDN'T COPY", COLOR_WHITE, "Some maps couldn't be read or copied. Check the folder and try again.");
+	else if (!added && !already)
+		message("NO SHADOWRUN MAPS THERE", COLOR_WHITE,
+			"No map in that folder is one we know. Pick the maps folder of the 2004, 2005 or R6 build.");
+	else
+	{
+		scan();
+		set_status(COLOR_GREEN, "Added %d Shadowrun map%s%s%s%s.%s", added, added == 1 ? "" : "s",
+			sets[0] ? " (2004)" : "", sets[1] ? " (2005)" : "", sets[2] ? " (R6)" : "",
+			already ? " Some were there already." : "");
+	}
+}
+
 /* ---------- the dialogs' work */
 
 static void poll_work(void)
@@ -4009,6 +4176,8 @@ static void poll_work(void)
 			return;
 		if (launcher.chooser_purpose == _action_pick_folder)
 			folder_picked(chooser->path);
+		else if (launcher.chooser_purpose == _action_add_shadowrun)
+			shadowrun_maps_picked(chooser->path);
 		else
 			import_file(chooser->path);
 		return;
