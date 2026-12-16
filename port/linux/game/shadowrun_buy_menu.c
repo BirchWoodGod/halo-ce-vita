@@ -2502,7 +2502,9 @@ slot_hud_done:
 				screen.x -= (real)render.camera.viewport_bounds.x0;
 				screen.y -= (real)render.camera.viewport_bounds.y0;
 				x = (short)PIN(screen.x, (real)(window.x0 + 12), (real)(window.x1 - 12));
-				y = (short)PIN(screen.y, (real)(window.y0 + 12), (real)(window.y1 - 2 * line_height - 4));
+				/* (pinned below the weapon and grenade panels, a third down) */
+				y = (short)PIN(screen.y, (real)(window.y0 + (window.y1 - window.y0) / 3),
+					(real)(window.y1 - 2 * line_height - 4));
 				/* (a small diamond: three stacked bars) */
 				box.x0 = (short)(x - 2); box.x1 = (short)(x + 3); box.y0 = (short)(y - 6); box.y1 = (short)(y + 7);
 				draw_quad(&box, fills[kind]);
