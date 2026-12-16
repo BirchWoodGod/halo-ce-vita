@@ -20,6 +20,8 @@ boolean menu_screens_open_in_place_of(char const *tag_name);
 /* whether one is up, taking the input; each frame: update (debug.menu_open's
 "settings/video" and so on, to look at one), process, the pointer, render */
 boolean menu_screens_active(void);
+/* the Chupathingy main menu itself is the screen up (not one opened from it) */
+boolean menu_screens_main_menu_up(void);
 void menu_screens_update(boolean menu_open);
 void menu_screens_process(void);
 void menu_screens_pointer(struct halo_ui_pointer const *pointer);
