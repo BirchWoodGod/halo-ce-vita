@@ -76,6 +76,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/units.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
+
+boolean game_engine_running(void); /* game/game_engine.c */
 #include "halo_port_limits.h"
 #include "shadowrun_mode.h"
 #include "shadowrun_abilities.h"
@@ -1082,7 +1084,9 @@ void shadowrun_buy_menu_player_input(
 	boolean toggle, wheel;
 	boolean new_tick;
 
-	if (!menu || !game_engine_shadowrun_running())
+	/* (in its campaign too, without a game type: the wheel, 2004 0x9B810;
+	the menu opens only with its game type, shadowrun_buy_menu_open) */
+	if (!menu || !shadowrun_mode_active() || (!game_engine_shadowrun_running() && game_engine_running()))
 		return;
 	player_index = shadowrun_local_player(local_player_index, &unit_index);
 	if (player_index == NONE)
@@ -1242,7 +1246,10 @@ void shadowrun_buy_menu_rasterize(
 	long essence_maximum;
 	char text[128];
 
-	if (!menu || !game_engine_shadowrun_running() || font_index == NONE)
+	/* (without its game type, in its campaign: the selected magic, the
+	essence meter and the wheel, as both its builds draw them there; the
+	game type's lines and the menu only with it) */
+	if (!menu || font_index == NONE || (!game_engine_shadowrun_running() && game_engine_running()))
 		return;
 	player_index = shadowrun_local_player(local_player_index, &unit_index);
 	if (player_index == NONE || unit_index == NONE)

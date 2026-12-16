@@ -4779,6 +4779,14 @@ void game_engine_post_rasterize(
 	{
 		game_engine_post_rasterize_in_game();
 	}
+	/* port: the Shadowrun prototype's HUD in its campaign, where both its
+	builds draw the selected magic, the essence meter and the wheel without
+	a game type (2004 0x90230 from 0x9032A, 2005 0x98E20 from 0x98F36)
+	(port/linux/game/shadowrun_buy_menu.c) */
+	else if (shadowrun_mode_active())
+	{
+		shadowrun_buy_menu_rasterize((short)render.local_player_index);
+	}
 
 	return;
 }
