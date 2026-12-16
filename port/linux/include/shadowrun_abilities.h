@@ -132,6 +132,8 @@ one given to a player, the console's cheats_loadout */
 long shadowrun_abilities_loadout_count(void);
 /* the slots' tech (2005): on and not turned off, a slot's press, its name */
 boolean shadowrun_abilities_tech_on(long player_index, long tech);
+/* Smartlink's: the player's weapon's spread scale (1 without) */
+real shadowrun_abilities_weapon_error_scale(long player_index, long weapon_index);
 void shadowrun_abilities_use_tech(long player_index, long tech);
 char const *shadowrun_abilities_tech_name(long tech);
 char const *shadowrun_abilities_loadout_name(long loadout);

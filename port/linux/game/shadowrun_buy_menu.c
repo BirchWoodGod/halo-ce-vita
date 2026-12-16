@@ -1271,6 +1271,7 @@ static void shadowrun_test_plan(
 	static char const *step = NULL;
 	static long next_time = 0;
 	static long cast_ticks = 0;
+	static long fire_ticks = 0;
 	char const *plan = getenv("HALO_SHADOWRUN_TEST_PLAN");
 	long now = game_time_get();
 	long player_index, unit_index;
@@ -1284,6 +1285,11 @@ static void shadowrun_test_plan(
 	{
 		cast_ticks--;
 		SET_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit, TRUE);
+	}
+	if (fire_ticks > 0)
+	{
+		fire_ticks--;
+		SET_FLAG(*unit_control_flags, _unit_control_weapon_primary_trigger_bit, TRUE);
 	}
 	if (!step)
 	{
@@ -1356,6 +1362,8 @@ static void shadowrun_test_plan(
 	}
 	else if (!strcmp(text, "cast"))
 		cast_ticks = 4;
+	else if (!strncmp(text, "fire:", 5))
+		fire_ticks = atol(text + 5);
 	else if (!strncmp(text, "race:", 5))
 	{
 		/* (the race page's pick, as its select button does) */

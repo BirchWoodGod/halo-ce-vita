@@ -3049,6 +3049,46 @@ boolean shadowrun_abilities_tech_on(
 		!TEST_FLAG(abilities->tech_off, tech);
 }
 
+/* Smartlink (2004's: its add 0x15EBA0 sets the unit's 0x72D, and its
+weapon data lookup 0x1642D0 then gives the weapon's smart weapon data, the
+srwd's 0x50C, for its own): the spread, the srwd's 0x120 (0x124 the same
+in every tag), as the smart one's over the weapon's own: half for the rifle
+and pistol, three quarters for the shotgun. The R6 maps carry the smart
+data too; the 2005 build's missionlet has none (its Smartlink is the laser
+sight, t1ed 0x29C, not here). Its other changes (0x104 3 to 4, 0x184 4 to
+5, 0x188 25 to 15) feed fields not ported */
+real shadowrun_abilities_weapon_error_scale(
+	long player_index,
+	long weapon_index)
+{
+	static long logged_weapon = NONE;
+	byte const *weapon_definition;
+	byte const *data;
+	byte const *smart;
+	long data_index, smart_index;
+	real scale;
+
+	if (!shadowrun_abilities_tech_on(player_index, SHADOWRUN_TECH_SMARTLINK))
+		return 1.0f;
+	weapon_definition = (byte const *)object_definition_get(object_get(weapon_index)->definition_index);
+	data_index = *(unsigned long const *)(weapon_definition + 0x364) == 0x73727764 /* 'srwd' */ ?
+		*(long const *)(weapon_definition + 0x364 + 0xC) : NONE;
+	data = data_index != NONE ? (byte const *)tag_get(0x73727764, data_index) : NULL;
+	smart_index = data && *(unsigned long const *)(data + 0x50C) == 0x73727764 ? *(long const *)(data + 0x50C + 0xC) : NONE;
+	smart = smart_index != NONE ? (byte const *)tag_get(0x73727764, smart_index) : NULL;
+	if (!smart || *(real const *)(data + 0x120) <= 0.0f)
+		return 1.0f;
+	scale = PIN(*(real const *)(smart + 0x120) / *(real const *)(data + 0x120), 0.0f, 1.0f);
+	if (logged_weapon != weapon_index)
+	{
+		logged_weapon = weapon_index;
+		shadowrun_mode_log("smartlink: player %08lX's %s fires with %s's spread (%.2f of its own)",
+			(unsigned long)player_index, tag_get_name(object_get(weapon_index)->definition_index),
+			tag_get_name(smart_index), scale);
+	}
+	return scale;
+}
+
 /* a tech's slot pressed (the 2005 build's slots take tech too, its
 0x948F0 with the slot's kind byte): Grapple fires (shadowrun_grapple.c);
 the rest turn on and off, as its Smartlink toggle (0x16ECC0) does */
