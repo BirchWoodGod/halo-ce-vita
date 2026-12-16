@@ -43,6 +43,7 @@ enum
 	/* the mode it is played in */
 	MAP_KIND_SPV3 = 1 << 8,            /* SPV3 mode (spv3_mode.h) */
 	MAP_KIND_STUBBS = 1 << 9,          /* Stubbs mode (stubbs_mode.h) */
+	MAP_KIND_SHADOWRUN = 1 << 10,      /* SPIKE: Shadowrun mode (shadowrun_mode.h) */
 
 	/* Halo PC's caches, both versions */
 	MAP_KIND_HALO_PC = MAP_KIND_CUSTOM_EDITION | MAP_KIND_HALOMD

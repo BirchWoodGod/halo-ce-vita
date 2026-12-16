@@ -200,6 +200,7 @@ static char const *map_kind_describe(
 		{ MAP_KIND_DOWNLOADED, "downloaded" },
 		{ MAP_KIND_SPV3, "spv3" },
 		{ MAP_KIND_STUBBS, "stubbs" },
+		{ MAP_KIND_SHADOWRUN, "shadowrun" },
 	};
 	long length = 0;
 	size_t index;

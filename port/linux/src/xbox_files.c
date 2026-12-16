@@ -624,6 +624,156 @@ static void translate_ark_halo3(const char *cursor, char *resolved, unsigned lon
 }
 #endif
 
+/* the games in folders of their own, assets_<game> (one folder per game:
+its maps in assets_<game>/maps), by the pack id their maps are read as
+(maps_<pack>, still read where assets_<game>/maps is not). Halo's and
+Stubbs' move here with their own change */
+static const struct
+{
+	const char *pack;
+	const char *game;
+} platform_game_assets[] =
+{
+	/* the Shadowrun prototype (port/linux/game/shadowrun_mode.c): one
+	folder per build of it, all read as its pack's (SPIKE): its 2004 build
+	(02.03.22.0274, the multiplayer arenas), its 2005 build (01.12.07.0132,
+	The Artifact) and Halo Classic Hub's RNA Yard R6 of the 2005 build (its
+	own carousel.map and ui.map). A file is taken from the first of them
+	that has it, in this order unless HALO_SHADOWRUN_BUILD (2005 or r6)
+	puts that build's first (its ui.map then the menus') */
+	{ "s", "shadowrun" },
+	{ "s", "shadowrun_2005" },
+	{ "s", "shadowrun_r6" },
+};
+
+#define PLATFORM_GAME_ASSETS_COUNT ((int)(sizeof(platform_game_assets) / sizeof(platform_game_assets[0])))
+
+const char *platform_game_assets_game(int index, const char **pack)
+{
+	if (index < 0 || index >= PLATFORM_GAME_ASSETS_COUNT)
+		return NULL;
+	if (pack)
+		*pack = platform_game_assets[index].pack;
+	return platform_game_assets[index].game;
+}
+
+/* the order a pack's folders are tried in: the table's, with the game
+HALO_SHADOWRUN_BUILD names (assets_shadowrun_<it>) first (SPIKE) */
+static int game_assets_order(int position)
+{
+	static int order[PLATFORM_GAME_ASSETS_COUNT];
+	static int ready = 0;
+
+	if (!ready)
+	{
+		const char *build = getenv("HALO_SHADOWRUN_BUILD");
+		char wanted[64];
+		int index, count = 0;
+
+		snprintf(wanted, sizeof(wanted), "shadowrun_%s", build ? build : "");
+		for (index = 0; index < PLATFORM_GAME_ASSETS_COUNT; index++)
+		{
+			if (build && build[0] && !strcasecmp(platform_game_assets[index].game, wanted))
+				order[count++] = index;
+		}
+		for (index = 0; index < PLATFORM_GAME_ASSETS_COUNT; index++)
+		{
+			if (!(build && build[0] && !strcasecmp(platform_game_assets[index].game, wanted)))
+				order[count++] = index;
+		}
+		if (build && build[0])
+			platform_log("Shadowrun: HALO_SHADOWRUN_BUILD %s: assets_%s first", build, wanted);
+		ready = 1;
+	}
+	return order[position];
+}
+
+/* the data root's assets_<game>/maps folder for a pack id, its host path
+in folder: FALSE where the pack is no such game's or no folder of it is
+there. Of a pack with several, the first (game_assets_order) whose folder
+has file (its first part: a name in the folder) when one is given, else
+the first there; its game in game */
+static int game_assets_maps_folder(const char *pack, unsigned long pack_length, const char *file,
+	char *folder, unsigned long size, const char **found_game)
+{
+	const char *game;
+	char name[64], on_disk[256], assets[1100], candidate[1400], file_name[256];
+	int position, index, found = 0;
+	unsigned long length;
+
+	file_name[0] = 0;
+	if (file)
+	{
+		while (*file == '\\' || *file == '/')
+			file++;
+		for (length = 0; file[length] && file[length] != '\\' && file[length] != '/' && length < sizeof(file_name) - 1;
+			length++)
+		{
+			file_name[length] = file[length];
+		}
+		file_name[length] = 0;
+	}
+	for (position = 0; position < PLATFORM_GAME_ASSETS_COUNT; position++)
+	{
+		index = game_assets_order(position);
+		game = platform_game_assets[index].game;
+		if (strlen(platform_game_assets[index].pack) != pack_length ||
+			strncasecmp(platform_game_assets[index].pack, pack, pack_length))
+		{
+			continue;
+		}
+		snprintf(name, sizeof(name), "assets_%s", game);
+		if (!posix_find_entry_case_insensitive(platform_data_root(), name, on_disk, sizeof(on_disk)))
+			continue;
+		snprintf(assets, sizeof(assets), "%s/%s", platform_data_root(), on_disk);
+		if (!posix_find_entry_case_insensitive(assets, "maps", on_disk, sizeof(on_disk)))
+			continue;
+		snprintf(candidate, sizeof(candidate), "%s/%s", assets, on_disk);
+		if (file_name[0] && !posix_find_entry_case_insensitive(candidate, file_name, on_disk, sizeof(on_disk)))
+		{
+			/* (the first there, should no folder have the file) */
+			if (!found)
+			{
+				found = snprintf(folder, size, "%s", candidate) < (int)size;
+				if (found && found_game)
+					*found_game = game;
+			}
+			continue;
+		}
+		if (found_game)
+			*found_game = game;
+		return snprintf(folder, size, "%s", candidate) < (int)size;
+	}
+	return found;
+}
+
+int platform_game_assets_present(const char *pack, char *game, unsigned long game_size)
+{
+	char folder[1200];
+	const char *found_game = NULL;
+
+	if (!pack || !game_assets_maps_folder(pack, (unsigned long)strlen(pack), NULL, folder, sizeof(folder), &found_game))
+		return 0;
+	snprintf(game, game_size, "%s", found_game ? found_game : "");
+	return 1;
+}
+
+/* d:\maps_<pack>\... of a game in assets_<game>: its assets_<game>/maps,
+where the data root has it. The rest of the path after the folder in rest */
+static void translate_game_assets(const char *cursor, char *resolved, unsigned long size, const char **rest)
+{
+	unsigned long length;
+
+	while (*cursor == '\\' || *cursor == '/')
+		cursor++;
+	if (strncasecmp(cursor, "maps_", 5))
+		return;
+	for (length = 5; cursor[length] && cursor[length] != '\\' && cursor[length] != '/'; length++)
+		;
+	if (game_assets_maps_folder(cursor + 5, length - 5, cursor + length, resolved, size, NULL))
+		*rest = cursor + length;
+}
+
 /* the save root's folder of the drives (platform_save_drive_folder) */
 static char save_drive_folder[32];
 
@@ -1365,6 +1515,9 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 				posix_make_directory(resolved);
 		}
 		cursor += 2;
+		/* port: a game's own folder, assets_<game> (platform_game_assets) */
+		if (drive == 'd')
+			translate_game_assets(cursor, resolved, sizeof(resolved), &cursor);
 		/* port: an MCC Workshop item's maps, in place (steam_workshop.c) */
 		if (drive == 'd')
 			translate_workshop(cursor, resolved, sizeof(resolved), &cursor);

@@ -24,6 +24,13 @@ symbols in this file:
 #include "game/players.h"
 #include "memory/data.h"
 #include "units/units.h"
+#ifdef HALO_GAME_BROWSER
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+/* (game_engine_shadowrun.c: its engine's 0x98 and 0x9C money) */
+void game_engine_shadowrun_creature_killed(long dead_unit_index, long killing_object_index);
+void game_engine_shadowrun_assist(long player_index);
+#endif
 
 /* ---------- constants */
 
@@ -93,7 +100,29 @@ void game_statistics_record_kill(
 	{
 		long dead_player_index = player_index_from_unit_index(dead_unit_index);
 		long statistic_index;
+		boolean magic_kill = FALSE;
 
+#ifdef HALO_GAME_BROWSER
+		/* port: the Shadowrun prototype's (its 0x98CC0): a kill by a caster's
+		creature (an elemental or a raised zombie) is its caster's, a magic
+		kill, counted apart from its kills (its player's 0xA8, not 0x98) */
+		if (shadowrun_mode_active())
+		{
+			long caster_player_index = shadowrun_abilities_creature_caster(killing_object_index);
+
+			shadowrun_mode_log("kill: unit %08lX by player %08lX, object %08lX (its caster %08lX)", (unsigned long)dead_unit_index,
+				(unsigned long)killing_player_index, (unsigned long)killing_object_index, (unsigned long)caster_player_index);
+
+			/* (its 0xA4A90: an enemy's creature killed pays, the engine's 0x98) */
+			game_engine_shadowrun_creature_killed(dead_unit_index, killing_object_index);
+			if (caster_player_index != NONE && player_try_and_get(caster_player_index))
+			{
+				killing_player_index = caster_player_index;
+				killing_team_index = (short)player_get(caster_player_index)->team_index;
+				magic_kill = TRUE;
+			}
+		}
+#endif
 		/* port: a unit keeps its attackers' player indices, and a player who
 		has left the game since has no player (a NULL from player_get) */
 		if (killing_player_index != NONE && !player_try_and_get(killing_player_index))
@@ -187,7 +216,8 @@ void game_statistics_record_kill(
 
 				if (game_team_is_enemy(dead_team_index, (short)credited_player->team_index))
 				{
-					credited_player->statistics.kills[statistic_index]++;
+					if (!magic_kill)
+						credited_player->statistics.kills[statistic_index]++;
 					credited_player->statistics.kills_in_a_row++;
 					if (credited_player->statistics.last_kill_time >= assist_time)
 						credited_player->statistics.multiple_kills++;
@@ -216,7 +246,14 @@ void game_statistics_record_kill(
 						struct player_datum *assisting_player = player_try_and_get(attacker->player_index);
 
 						if (assisting_player && game_team_is_enemy(dead_team_index, (short)assisting_player->team_index))
+						{
 							assisting_player->statistics.assists[statistic_index]++;
+#ifdef HALO_GAME_BROWSER
+							/* port: (Shadowrun) an assist pays, its engine's 0x9C */
+							if (shadowrun_mode_active())
+								game_engine_shadowrun_assist(attacker->player_index);
+#endif
+						}
 					}
 				}
 			}

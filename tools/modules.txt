@@ -358,6 +358,16 @@ port/linux/game/report_player.c                                     online-core 
 port/linux/game/rocket_lighting.c                                   render            port-game
 port/linux/game/script_rcon.c                                       lua               port-game
 port/linux/game/server_browser.c                                    online-core       port-game
+port/linux/game/shadowrun_abilities.c                               modes/shadowrun   port-game
+port/linux/game/shadowrun_buy_menu.c                                modes/shadowrun   port-game
+port/linux/game/shadowrun_content.c                                 modes/shadowrun   port-game
+port/linux/game/shadowrun_layouts.c                                 modes/shadowrun   port-game
+port/linux/game/shadowrun_test_carry.c                                 modes/shadowrun   port-game
+port/linux/game/shadowrun_grapple.c                                 modes/shadowrun   port-game
+port/linux/game/shadowrun_enemies.c                                 modes/shadowrun   port-game
+port/linux/game/shadowrun_functions.c                               modes/shadowrun   port-game
+port/linux/game/shadowrun_mode.c                                    modes/shadowrun   port-game
+port/linux/game/shadowrun_network.c                                 modes/shadowrun   port-game
 port/linux/game/spv3_initc.c                                        modes/spv3        port-game
 port/linux/game/spv3_mode.c                                         modes/spv3        port-game
 port/linux/game/stats_log.c                                         debug-tools       port-game
@@ -383,6 +393,7 @@ port/linux/game/tag_schema_opensauce.c                              modes/opensa
 port/linux/game/tag_schema_pc.c                                     content           port-game       validator
 port/linux/game/tag_schema_render.c                                 content           port-game       validator
 port/linux/game/tag_schema_scenario.c                               content           port-game       validator
+port/linux/game/tag_schema_shadowrun.c                              modes/shadowrun   port-game       validator
 port/linux/game/tag_validate.c                                      content           port-game       validator-main
 port/linux/game/tag_validate_report.c                               content           port-game
 port/linux/game/team_change.c                                       online-core       port-game
@@ -841,6 +852,7 @@ source/game/game_engine_list.c                                      decomp      
 source/game/game_engine_multiplayer_sounds.c                        decomp            game
 source/game/game_engine_oddball.c                                   decomp            game
 source/game/game_engine_race.c                                      decomp            game
+source/game/game_engine_shadowrun.c                                 decomp            game
 source/game/game_engine_slayer.c                                    decomp            game
 source/game/game_engine_stub.c                                      decomp            game
 source/game/game_engine_terminator.c                                decomp            game

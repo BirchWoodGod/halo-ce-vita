@@ -526,6 +526,17 @@ struct delta_peer_grenades_client
 	void (*counts)(void *context, const struct delta_wire_grenade_counts *counts);
 };
 
+/* the Shadowrun game type's (port/linux/game/shadowrun_network.c): a
+client's state from its host, a host's request from a machine (its bytes,
+as they come: the game type checks them). Set only in Shadowrun mode; a
+machine without it does not offer shadowrun */
+struct delta_peer_shadowrun
+{
+	void *context;
+	void (*state)(void *context, const unsigned char *bytes, int size);
+	void (*request)(void *context, int machine_index, const unsigned char *bytes, int size);
+};
+
 /* a host's server badge (the dedicated server's: its certificate and its
 link key, port/linux/host/server_link.h); a host with none does not offer
 server_badge */
@@ -989,6 +1000,8 @@ struct delta_peer
 	/* grenade counts: the client's (NULL: none, and GRENADE_COUNTS is
 	dropped) */
 	const struct delta_peer_grenades_client *grenades_client;
+	/* the Shadowrun game type's (NULL: none, not offered) */
+	const struct delta_peer_shadowrun *shadowrun;
 
 	/* voice: the host's rules (voice_hosting: it relays, and offers voice),
 	its game's players (voice_world), each machine's last frame's time
@@ -1364,6 +1377,22 @@ int delta_peer_send_grenade_counts(struct delta_peer *peer, int machine_index,
 /* (client) where what the host says goes (NULL: nowhere, dropped) */
 void delta_peer_set_grenades_client(struct delta_peer *peer, const struct delta_peer_grenades_client *client);
 
+/* ---------- the Shadowrun game type's (port/linux/game/shadowrun_network.c)
+
+Its host's state to every client that agreed to shadowrun, and a client's
+requests to its host. */
+
+/* where they go (NULL: nowhere, and shadowrun not offered) */
+void delta_peer_set_shadowrun(struct delta_peer *peer, const struct delta_peer_shadowrun *shadowrun);
+/* (host) the clients that agreed to it now */
+int delta_peer_shadowrun_clients(const struct delta_peer *peer);
+/* (host) its state to each of them (machine_index -1), or to one: how many
+it went to */
+int delta_peer_send_shadowrun_state(struct delta_peer *peer, int machine_index, const unsigned char *bytes, int size);
+/* (client) whether its host agreed to it; a request to it (1 sent) */
+int delta_peer_client_shadowrun_ready(const struct delta_peer *peer);
+int delta_peer_client_send_shadowrun_request(struct delta_peer *peer, const unsigned char *bytes, int size);
+
 /* ---------- voice (docs/delta/peer.md, Voice)
 
 A client says its player's frames on a channel (VOICE_UP); with no frame,
@@ -1675,6 +1704,15 @@ says goes */
 int delta_peer_game_grenades_clients(void);
 int delta_peer_game_send_grenade_counts(int machine_index, const struct delta_wire_grenade_counts *counts);
 void delta_peer_game_set_grenades_client(const struct delta_peer_grenades_client *client);
+
+/* the Shadowrun game type's (port/linux/game/shadowrun_network.c): where its
+messages go, the host's clients that agreed to it and its state to them,
+the client's word that its host did and its requests */
+void delta_peer_game_set_shadowrun(const struct delta_peer_shadowrun *shadowrun);
+int delta_peer_game_shadowrun_clients(void);
+int delta_peer_game_send_shadowrun_state(int machine_index, const unsigned char *bytes, int size);
+int delta_peer_game_shadowrun_ready(void);
+int delta_peer_game_send_shadowrun_request(const unsigned char *bytes, int size);
 
 /* voice (port/linux/game/voice_game.c): the host's rules (NULL: none),
 its game's players each frame, its own player's frames and what it hears;

@@ -47,6 +47,8 @@ and return none, 0 or false.
 #include "stubbs_player.h"
 #include "stubbs_horde.h"
 #include "stubbs_engine.h"
+#include "shadowrun_mode.h"
+#include "shadowrun_functions.h" /* SPIKE: the Shadowrun prototype's, in its mode */
 
 #include <string.h>
 
@@ -1281,12 +1283,16 @@ static void stubbs_functions_prepare(
 long stubbs_function_count(
 	void)
 {
+	if (shadowrun_mode_active())
+		return shadowrun_function_count();
 	return stubbs_mode_active() ? (long)(sizeof(stubbs_functions) / sizeof(*stubbs_functions)) : 0;
 }
 
 struct hs_function_definition *stubbs_function_get(
 	long index)
 {
+	if (shadowrun_mode_active())
+		return shadowrun_function_get(index);
 	if (index < 0 || index >= stubbs_function_count())
 		return NULL;
 	stubbs_functions_prepare();
@@ -1298,6 +1304,8 @@ long stubbs_function_find(
 {
 	long index;
 
+	if (shadowrun_mode_active())
+		return shadowrun_function_find(name);
 	for (index = 0; name && index < stubbs_function_count(); index++)
 	{
 		if (!_stricmp(stubbs_functions[index].definition.name, name))

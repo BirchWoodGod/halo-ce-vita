@@ -463,6 +463,20 @@ static void data_check_maps(void)
 #ifdef HALO_METAL_ASK
 	metal_testing_offer(quiet);
 #endif
+	/* port: a game in its own folder (assets_<game>/maps, xbox_files.c's
+	platform_game_assets_game) chosen by game.pack_menus plays from its own
+	ui.map: Halo's Xbox maps are not needed */
+	{
+		const char *pack = config_string("game.pack_menus");
+		char game[64];
+
+		if (pack && pack[0] && platform_game_assets_present(pack, game, sizeof(game)))
+		{
+			platform_log("maps folder: game.pack_menus \"%s\" plays from assets_%s/maps: Halo's maps not needed",
+				pack, game);
+			return;
+		}
+	}
 	platform_maps_folder_check(&maps);
 	snprintf(where, sizeof(where),
 		"Put the Xbox maps from your Halo: Combat Evolved disc image in %s. "

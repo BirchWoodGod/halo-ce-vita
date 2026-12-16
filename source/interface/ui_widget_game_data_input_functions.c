@@ -361,6 +361,7 @@ symbols in this file:
 #include "halo_menus.h" /* port: PC_MENU_FUNCTION_BASE */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 
 #ifdef HALO_MAP_LIST
 #include "halo_ui_map_list.h"
@@ -1603,12 +1604,75 @@ static void server_list_menu_update(
 	return;
 }
 
+/* port: (Shadowrun mode) whether the screen's first six parts are laid out
+as Halo's are: four machine panels of six parts (the local one's last four
+players of three: bitmap, text, spinner list), then the status and the
+countdown text */
+static boolean network_pregame_status_screen_shadowrun_layout(
+	struct widget_instance *widget)
+{
+	struct widget_instance *part = widget->child;
+	long index;
+
+	for (index = 0; index < 6; index++, part = part->next)
+	{
+		if (!part)
+			return FALSE;
+		if (index < 4 && ui_widget_definition_get(part->definition_tag_index)->child_count != 6)
+			return FALSE;
+		if (index >= 4 && part->type != _ui_widget_type_text_box)
+			return FALSE;
+	}
+	part = widget->child->child;
+	for (index = 0; index < 6; index++, part = part ? part->next : NULL)
+	{
+		struct widget_instance *bitmap;
+
+		if (!part)
+			return FALSE;
+		if (index < 2)
+			continue;
+		bitmap = part->child;
+		if (ui_widget_definition_get(part->definition_tag_index)->child_count != 3 ||
+			!bitmap || bitmap->type != _ui_widget_type_bitmap ||
+			!bitmap->next || bitmap->next->type != _ui_widget_type_text_box ||
+			!bitmap->next->next || bitmap->next->next->type != _ui_widget_type_spinner_list)
+		{
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
 static void network_pregame_status_screen_update(
 	struct widget_instance *widget)
 {
 	struct network_game *game = network_game_get_game();
 
-	match_vassert(
+	/* port: the Shadowrun prototype's ui.map (with Halo Classic Hub's 16
+	player lobby in it) has a seventh part past Halo's six. Its own
+	executable's filler (0xC0A20) is Halo's: it fills the first six as
+	Halo does (no count checked); Halo Classic Hub's code (0x404300) then
+	fills the seventh, their roster (shadowrun_lobby_roster_update). Any other layout is left
+	unfilled, never a halt */
+	if (shadowrun_mode_active() && ui_widget_definition_get(widget->definition_tag_index)->child_count != 6)
+	{
+		static boolean logged = FALSE;
+		boolean filled = ui_widget_definition_get(widget->definition_tag_index)->child_count > 6 &&
+			network_pregame_status_screen_shadowrun_layout(widget);
+
+		if (!logged)
+		{
+			shadowrun_mode_log("menus: the network pregame screen has %d parts, not Halo's 6: %s",
+				(int)ui_widget_definition_get(widget->definition_tag_index)->child_count,
+				filled ? "the first six filled as Halo's (its 0xC0A20), the seventh Halo Classic Hub's roster (their 0x404300)" :
+				"not laid out as Halo's, left unfilled");
+			logged = TRUE;
+		}
+		if (!filled)
+			return;
+	}
+	else match_vassert(
 		"c:\\halo\\SOURCE\\interface\\ui_widget_game_data_input_functions.c",
 		0x3FC,
 		ui_widget_definition_get(widget->definition_tag_index)->child_count == 6,
@@ -2015,6 +2079,10 @@ static void network_pregame_status_screen_update(
 			}
 		}
 	}
+	/* port: Halo Classic Hub's 16 player roster in Shadowrun's seventh
+	part (shadowrun_mode.c; their 0x404300 runs after 0xC0A20) */
+	if (shadowrun_mode_active() && ui_widget_definition_get(widget->definition_tag_index)->child_count > 6)
+		shadowrun_lobby_roster_update(widget);
 	return;
 }
 
@@ -3768,6 +3836,21 @@ static void mutliplayer_settings_select_list_update_displayed_items(
 			{
 				long string_index = (profile->flags >> 8) + 10;
 
+				/* port: the Shadowrun prototype's Assault (the 2005
+				build's rules), past its map's 27 */
+				if (shadowrun_mode_active() && (profile->flags >> 8) >= 27)
+				{
+					if (label_box->parameters.text_box.text)
+					{
+						ustrncpy(label_box->parameters.text_box.text,
+							(profile->flags >> 8) >= 28 ?
+								L"Red steals the\r\nartifact from Blue's\r\nroom and brings it\r\nback home." :
+								L"Red takes the\r\nartifact to the\r\ndelivery point.\r\nBlue defends it.", 0xFF);
+						label_box->parameters.text_box.text[0xFF] = 0;
+					}
+					description_container->visible = TRUE;
+					continue;
+				}
 #ifdef HALO_GAME_BROWSER
 				/* port: Bomb's built-in game types, past the map's
 				descriptions */

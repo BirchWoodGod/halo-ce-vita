@@ -123,6 +123,9 @@ enum
 	SETTINGS_PAGE_ALL,
 #endif
 	SETTINGS_PAGE_ABOUT,
+	/* (the Shadowrun prototype's mode's: shown only with it loaded,
+	settings_page_count) */
+	SETTINGS_PAGE_SHADOWRUN,
 	NUMBER_OF_SETTINGS_PAGES,
 
 	/* the page a row no page lists goes on, at its end */
@@ -131,6 +134,8 @@ enum
 
 /* the pages' names, in order ("DISPLAY", ...) */
 const char *const *settings_page_names(void);
+/* the pages shown: all but SHADOWRUN outside Shadowrun mode */
+int settings_page_count(void);
 /* a page's lines, NULL ended: "#" and a caption that heads a block, "="
 and a line of information (=version, =platform), else a row by its key (a
 setting's config.toml key, or one of the Guide's own: "@devices", "@link",

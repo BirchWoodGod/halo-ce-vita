@@ -2250,7 +2250,7 @@ long actor_new(
 			/* port: only an actor of a type the actor type tables have (a
 			map's type indexes their definitions and function pointers);
 			else no actor is made, as when the pool is full, said once */
-			if (!VALID_INDEX(actor_definition->type, NUMBER_OF_ACTOR_TYPES))
+			if (!VALID_INDEX(actor_definition->type, actor_type_count()))
 			{
 				static boolean reported = FALSE;
 
@@ -2259,7 +2259,7 @@ long actor_new(
 					error(_error_silent, "actor %s is of type %d (there are %d)",
 						tag_get_name(actor_definition_index),
 						actor_definition->type,
-						NUMBER_OF_ACTOR_TYPES);
+						actor_type_count());
 					reported = TRUE;
 				}
 				actor_index = NONE;

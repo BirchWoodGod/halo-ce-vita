@@ -714,6 +714,10 @@ symbols in this file:
 #include "halo_perf_log.h" /* port: console.perf_log */
 #ifdef HALO_GAME_BROWSER
 #include "host_rules.h" /* port: network.air_turn_aim */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "shadowrun_grapple.h" /* port: port/linux/game/shadowrun_grapple.c */
+#include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
 #endif
 
 /* port: the control and animation impulses the host's actors give their
@@ -1054,6 +1058,13 @@ void units_initialize_for_new_map(
 {
 	if (mcc_grenades_active()) mcc_grenades_reset();
 	memset(unit_globals, 0, offsetof(struct unit_globals, used_time));
+	/* port: the Shadowrun prototype's abilities (shadowrun_abilities.c) */
+	if (shadowrun_mode_active())
+	{
+		shadowrun_abilities_reset();
+		shadowrun_buy_menu_reset();
+		shadowrun_grapple_reset();
+	}
 
 	return;
 }
@@ -6499,6 +6510,15 @@ boolean unit_update(
 		}
 	}
 
+	/* port: the Shadowrun prototype's abilities, after the rest of the
+	unit's tick as its own executable has them (shadowrun_abilities.c) */
+	if (shadowrun_mode_active())
+	{
+		shadowrun_abilities_unit_update(unit_index);
+		/* (and its 2005 build's Grapple: shadowrun_grapple.c) */
+		shadowrun_grapple_unit_update(unit_index);
+	}
+
 	unit_verify_vectors(unit_index, "unit-update-end");
 	
 	HALO_PERF_END(_halo_perf_bipeds_unit);
@@ -9490,6 +9510,17 @@ void unit_cause_player_melee_damage(
 			}
 		}
 
+#ifdef HALO_GAME_BROWSER
+		/* port: the Shadowrun prototype's Spirit Animal: its blow while it
+		lasts (its 0x163B6F: its magic3 tag's 0x84 "spiritanimal") */
+		if (shadowrun_mode_active())
+		{
+			long spirit_damage_index = shadowrun_abilities_spirit_animal_melee(unit_index);
+
+			if (spirit_damage_index!=NONE)
+				melee_damage_effect_index = spirit_damage_index;
+		}
+#endif
 		if (melee_damage_effect_index==NONE)
 		{
 			melee_damage_effect_index = unit_definition->unit.melee_damage.index;
@@ -10689,6 +10720,13 @@ short unit_update_animation(
 			unit_index,
 			unit->object.animation.animation_graph_index,
 			&unit->object.animation.state);
+
+#ifdef HALO_GAME_BROWSER
+		/* port: the Shadowrun prototype's actors cast at their animation's
+		next key frame or end, as its 0x1793D0 has them (shadowrun_abilities.c) */
+		if (shadowrun_mode_active() && (animation_update_result==1 || animation_update_result==2))
+			shadowrun_abilities_unit_animation_event(unit_index);
+#endif
 
 		if (animation_update_result==1)
 		{
