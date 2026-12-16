@@ -1720,6 +1720,12 @@ boolean menu_screens_active(
 	return menu_screens.active;
 }
 
+boolean menu_screens_main_menu_up(
+	void)
+{
+	return menu_screens.active && menu_screens.class == &menu_main_screen;
+}
+
 /* each frame (ui_widget.c's process_ui_widgets), before the menus: the
 screen debug.menu_open names ("settings/video", with "#view=<page>" a
 nested page open), to look at it */
