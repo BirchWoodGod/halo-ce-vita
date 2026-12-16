@@ -1110,7 +1110,7 @@ static void shadowrun_hint_rasterize(
 	hint = string_list_get_string(list, (short)menu->hint_index);
 	if (!hint)
 		return;
-	/* (its lines: at its own line breaks, and between words past 56
+	/* (its lines: at its own line breaks, and between words past 44
 	characters: placed approximately, its 0x1292B0 wraps them) */
 	bounds.y0 = (short)(window->y0 + 4 * line_height);
 	bounds.x0 = (short)(window->x0 + 50);
@@ -1125,7 +1125,7 @@ static void shadowrun_hint_rasterize(
 		{
 			if (hint[length] == ' ')
 				last_space = length;
-			if (length >= 56 && last_space != NONE)
+			if (length >= 44 && last_space != NONE)
 			{
 				length = last_space;
 				break;
@@ -1690,7 +1690,7 @@ static void shadowrun_slot_hud_rasterize(
 		long weapon_index = unit->unit.current_weapon_index >= 0 ?
 			unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
 		short box_y = (short)(ys[3] + 6);
-		short left = (short)(box_xs[3] - 125);
+		short left = (short)(box_xs[3] - 160);
 		short right_edge = (short)(box_xs[3] - 6);
 
 		if (wheel_item != NONE)
@@ -2079,7 +2079,7 @@ slot_hud_done:
 				name[index] = (char)player->name[index];
 			name[index] = 0;
 			snprintf(text, sizeof(text), "%s: $%ld", name, money);
-			shadowrun_draw_text(font_index, 0, &hud_blue, 44, (short)(window.x0 + 222), window.y1,
+			shadowrun_draw_text(font_index, 0, &hud_blue, 140, (short)(window.x0 + 222), window.y1,
 				(short)(window.x1 - 40), text);
 			if (game_engine_shadowrun_menus_held())
 			{
@@ -2119,7 +2119,7 @@ slot_hud_done:
 		y = (real)(3 * line_height + line_height / 2);
 		if (shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005)
 		{
-			y = (real)(44 + line_height + line_height / 2);
+			y = (real)(140 + line_height + line_height / 2);
 			middle = (short)(window.x0 + 290);
 		}
 		for (row = first; row <= last; row++)
