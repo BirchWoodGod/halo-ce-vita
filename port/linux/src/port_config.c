@@ -2205,6 +2205,23 @@ static const struct config_setting config_settings[] =
 		"while the folder is empty. Local games only: a network game plays the\n"
 		"map's own tags. See docs/mods.md." },
 #ifndef HALO_CONSOLE_NO_FORGE
+	/* (the Shadowrun prototype's mode, port/linux/game/shadowrun_mode.c:
+	where its two builds differ, which one's look is used) */
+	{ "shadowrun.hud", _config_string, "\"2005\"", "HALO_SHADOWRUN_STYLE_HUD", _environment_value, _platform_desktop,
+		"Shadowrun mode only: the HUD, \"2004\" or \"2005\" (the 2005 build's\n"
+		"slots and columns)." },
+	{ "shadowrun.wheel", _config_string, "\"2004\"", "HALO_SHADOWRUN_STYLE_WHEEL", _environment_value, _platform_desktop,
+		"Shadowrun mode only: the item wheel, \"2004\" (names) or \"2005\" (the\n"
+		"pentagon of icons)." },
+	{ "shadowrun.buy_menu", _config_string, "\"2005\"", "HALO_SHADOWRUN_STYLE_BUY_MENU", _environment_value,
+		_platform_desktop,
+		"Shadowrun mode only: the buy menu, \"2004\" or \"2005\" (with its race\n"
+		"page)." },
+	{ "shadowrun.objective_marker", _config_boolean, "true", "HALO_SHADOWRUN_OBJECTIVE_MARKER", _environment_value,
+		_platform_desktop,
+		"Shadowrun mode only: a marker with its distance over the artifact's\n"
+		"carrier, the artifact where it lies, and the delivery point while you\n"
+		"carry it." },
 	{ "game.forge", _config_boolean, DEFAULT_FORGE, "HALO_FORGE", _environment_value, _platform_all,
 		"Forge, the layout editor of the multiplayer maps and the campaign\n"
 		"missions (their AI characters): FORGE in the Multiplayer menu, and the\n"
@@ -3099,6 +3116,8 @@ static const struct
 		"Computer players (bots) in split screen games and the system link\n"
 		"games you host. Off by default." },
 #endif
+	{ "shadowrun", 0,
+		"The Shadowrun prototype's mode: which build's look, where they differ." },
 #ifdef HALO_LUA
 	{ "lua", 0,
 		"Mods' Lua scripts made for Chimera." },
@@ -5794,6 +5813,9 @@ static const struct
 	{ "display.scoreboard_team_layout", { "teams", "score", NULL }, "\"teams\"" },
 	{ "display.scoreboard_platforms", { "auto", "on", "off", NULL }, "\"auto\"" },
 	{ "display.follow_camera", { "long_waits", "always", "off", NULL }, "\"off\"" },
+	{ "shadowrun.hud", { "2004", "2005", "map", "best", NULL }, "\"2005\"" },
+	{ "shadowrun.wheel", { "2004", "2005", "map", "best", NULL }, "\"2004\"" },
+	{ "shadowrun.buy_menu", { "2004", "2005", "map", "best", NULL }, "\"2005\"" },
 	{ "display.match_timer", { "off", "remaining", "elapsed", NULL }, "\"off\"" },
 	{ "display.match_timer_position", { "top", "bottom_right", NULL }, "\"top\"" },
 	{ "display.online_games_view", { "all", "public", "chupathingy", "opence", NULL }, "\"public\"" },

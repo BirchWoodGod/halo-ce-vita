@@ -299,6 +299,8 @@ static const char *const scoreboard_layout_choices[] = { "teams", "score", NULL 
 static const char *const scoreboard_layout_names[] = { "TEAMS", "BY SCORE", NULL };
 static const char *const match_timer_choices[] = { "off", "remaining", "elapsed", NULL };
 static const char *const follow_camera_choices[] = { "off", "long_waits", "always", NULL };
+/* (the Shadowrun prototype's mode: its two builds' looks) */
+static const char *const shadowrun_build_choices[] = { "2004", "2005", NULL };
 static const char *const exposure_choices[] = { "0.5", "0.75", "1", "1.25", "1.5", "2", NULL };
 static const char *const volume_choices[] = { "0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1",
 	NULL };
@@ -458,6 +460,10 @@ static const struct settings_row settings_rows[] =
 	  _restart_in_game, 0 },
 	{ _in_guide, "MISSION ORDER", "game.mcc_campaigns", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "FORGE", "game.forge", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "HUD", "shadowrun.hud", _kind_choices, shadowrun_build_choices, NULL, 0, 0 },
+	{ _in_guide, "WHEEL", "shadowrun.wheel", _kind_choices, shadowrun_build_choices, NULL, 0, 0 },
+	{ _in_guide, "BUY MENU", "shadowrun.buy_menu", _kind_choices, shadowrun_build_choices, NULL, 0, 0 },
+	{ _in_guide, "OBJECTIVE MARKER", "shadowrun.objective_marker", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "GUIDE BUTTON", "controls.delta_button", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "CONFIRM BUTTON", "delta.confirm_button", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_guide, "RUMBLE", "delta.rumble", _kind_toggle, NULL, NULL, 0, 0 },
@@ -967,7 +973,7 @@ static const char *const page_names[NUMBER_OF_SETTINGS_PAGES] =
 #ifdef SETTINGS_ALL_IN_GUIDE
 	"ALL",
 #endif
-	"ABOUT",
+	"ABOUT", "SHADOWRUN",
 };
 
 static const char *const display_lines[] =
@@ -1028,6 +1034,13 @@ static const char *const about_lines[] =
 	"#LOGS", "@logs0", "@logs1",
 	NULL
 };
+/* (the Shadowrun prototype's mode's, shown only with it loaded:
+settings_page_count) */
+static const char *const shadowrun_lines[] =
+{
+	"shadowrun.hud", "shadowrun.wheel", "shadowrun.buy_menu", "shadowrun.objective_marker",
+	NULL
+};
 #ifdef SETTINGS_ALL_IN_GUIDE
 /* (ALL's rows are the Guide's own: settings_all_*) */
 static const char *const all_lines[] = { NULL };
@@ -1038,8 +1051,20 @@ static const char *const *const page_lines[NUMBER_OF_SETTINGS_PAGES] =
 #ifdef SETTINGS_ALL_IN_GUIDE
 	all_lines,
 #endif
-	about_lines,
+	about_lines, shadowrun_lines,
 };
+
+#ifdef SETTINGS_ROWS_TEST
+static unsigned char shadowrun_mode_active(void) { return 0; }
+#else
+unsigned char shadowrun_mode_active(void);
+#endif
+
+int settings_page_count(void)
+{
+	/* (SHADOWRUN, the last, only in Shadowrun mode) */
+	return shadowrun_mode_active() ? NUMBER_OF_SETTINGS_PAGES : NUMBER_OF_SETTINGS_PAGES - 1;
+}
 
 const char *const *settings_page_names(void)
 {

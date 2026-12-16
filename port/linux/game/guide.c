@@ -1809,7 +1809,7 @@ static void settings_keep_on_page(void)
 /* another page (step -1 or 1, LT or RT; it wraps), on its first row */
 static void settings_page_go(short page)
 {
-	guide.settings_page = (short)((page + NUMBER_OF_SETTINGS_PAGES) % NUMBER_OF_SETTINGS_PAGES);
+	guide.settings_page = (short)((page + settings_page_count()) % settings_page_count());
 	guide.settings_first = 0;
 	guide.row[SOCIAL_SECTION_SETTINGS] = NONE;
 	settings_keep_on_page();
@@ -5738,8 +5738,8 @@ static void render_settings(void)
 	/* (its pages, LT and RT) */
 	ui_style_tabs_buttons(UI_BUTTON_LEFT_TRIGGER, UI_BUTTON_RIGHT_TRIGGER);
 	ui_style_tabs(CONTENT_LEFT, CONTENT_RIGHT, BODY_Y, SETTINGS_PAGE_TABS_HEIGHT, settings_page_names(),
-		NUMBER_OF_SETTINGS_PAGES, guide.settings_page, "PGUP", "PGDN", starts, ends);
-	for (line = 0; line < NUMBER_OF_SETTINGS_PAGES; line++)
+		settings_page_count(), guide.settings_page, "PGUP", "PGDN", starts, ends);
+	for (line = 0; line < settings_page_count(); line++)
 		target_add(starts[line], BODY_Y, ends[line], BODY_Y + SETTINGS_PAGE_TABS_HEIGHT, _target_settings_page, line);
 	settings_keep_on_page();
 	chosen = guide.row[SOCIAL_SECTION_SETTINGS];

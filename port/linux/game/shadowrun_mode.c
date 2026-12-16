@@ -153,7 +153,19 @@ short shadowrun_mode_style(
 
 	if (feature < 0 || feature >= NUMBER_OF_SHADOWRUN_FEATURES)
 		return _shadowrun_style_2004;
-	value = getenv(names[feature]);
+	/* (config.toml's [shadowrun], its environment variables the same:
+	the Guide's SHADOWRUN page) */
+	{
+		static char const *const keys[NUMBER_OF_SHADOWRUN_FEATURES] =
+		{
+			"shadowrun.hud", "shadowrun.wheel", "shadowrun.buy_menu",
+		};
+		char const *config_string(char const *name);
+
+		value = config_string(keys[feature]);
+		if (!value || !*value)
+			value = getenv(names[feature]);
+	}
 	if (value && !strcmp(value, "2004"))
 		return _shadowrun_style_2004;
 	if (value && !strcmp(value, "2005"))
