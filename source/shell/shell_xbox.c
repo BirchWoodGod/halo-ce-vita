@@ -129,7 +129,7 @@ int main(
 	spv3_mode_register();
 	opensauce_map_register();
 	stubbs_mode_register();
-	/* SPIKE: Shadowrun's, last */
+	/* port: Shadowrun's, last */
 	shadowrun_mode_register();
 
 #ifdef HALO_XBOX_CONSOLE

@@ -3953,7 +3953,7 @@ static void main_version_watermark_render(
 		shown = main_version_box_frame == render.frame_index;
 	else
 		shown = config_boolean("display.version_watermark") && !ui_widgets_active();
-	/* (SPIKE: not over the Shadowrun prototype's menus, which are its own:
+	/* (port: not over the Shadowrun prototype's menus, which are its own:
 	port/linux/game/shadowrun_mode.c) */
 	{
 		extern boolean shadowrun_mode_active(void);
@@ -4821,7 +4821,7 @@ void main_loop(
 			network_test_update(main_globals.main_menu_scenario_loaded, main_globals.seconds_elapsed);
 			/* changing teams during a game (port/linux/game/team_change.c) */
 			team_change_update(); SERVER_BOTS(server_bots_frame();)
-			/* SPIKE: the Shadowrun game type's Delta Peer messages, once, in
+			/* port: the Shadowrun game type's Delta Peer messages, once, in
 			Shadowrun mode only (port/linux/game/shadowrun_network.c) */
 			shadowrun_network_register();
 #endif

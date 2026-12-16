@@ -1413,7 +1413,7 @@ void game_state_initialize(
 	/* the native builds place their larger game state above the tag cache
 	(halo_port_capacity.h, cache/physical_memory_map.c) */
 #ifdef HALO_MAP_LIST
-	/* SPIKE: (the Shadowrun prototype's higher: stubbs_mode.c) */
+	/* port: (the Shadowrun prototype's higher: stubbs_mode.c) */
 	{
 		extern unsigned long stubbs_mode_game_state_base(unsigned long halo_base);
 

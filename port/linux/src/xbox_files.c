@@ -635,7 +635,7 @@ static const struct
 } platform_game_assets[] =
 {
 	/* the Shadowrun prototype (port/linux/game/shadowrun_mode.c): one
-	folder per build of it, all read as its pack's (SPIKE): its 2004 build
+	folder per build of it, all read as its pack's: its 2004 build
 	(02.03.22.0274, the multiplayer arenas), its 2005 build (01.12.07.0132,
 	The Artifact) and Halo Classic Hub's RNA Yard R6 of the 2005 build (its
 	own carousel.map and ui.map). A file is taken from the first of them
@@ -658,7 +658,7 @@ const char *platform_game_assets_game(int index, const char **pack)
 }
 
 /* the order a pack's folders are tried in: the table's, with the game
-HALO_SHADOWRUN_BUILD names (assets_shadowrun_<it>) first (SPIKE) */
+HALO_SHADOWRUN_BUILD names (assets_shadowrun_<it>) first */
 static int game_assets_order(int position)
 {
 	static int order[PLATFORM_GAME_ASSETS_COUNT];

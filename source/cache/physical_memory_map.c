@@ -64,7 +64,7 @@ typedef char physical_memory_tag_cache_below_game_state[
 port/linux/game/stubbs_mode.c) */
 #include "stubbs_mode.h"
 #define TAG_CACHE_BASE_ADDRESS stubbs_mode_tag_cache_base(0x803A6000)
-/* SPIKE: (the Shadowrun prototype's: both builds' caches, its game state
+/* port: (the Shadowrun prototype's: both builds' caches, its game state
 above them, and each map's cache at its build's address) */
 #define TAG_CACHE_REGION_SIZE stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE)
 #define TAG_CACHE_MAP_OFFSET stubbs_mode_tag_cache_offset()

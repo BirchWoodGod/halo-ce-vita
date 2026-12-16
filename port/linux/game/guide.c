@@ -4584,7 +4584,7 @@ static void hint_update(boolean menu_open)
 	unsigned long now = system_milliseconds();
 	int shown;
 
-	/* (SPIKE: none over the Shadowrun prototype's own main menu,
+	/* (port: none over the Shadowrun prototype's own main menu,
 	shadowrun_mode.c) */
 	if (!menu_open || !main_menu_is_active() || shadowrun_mode_active())
 	{

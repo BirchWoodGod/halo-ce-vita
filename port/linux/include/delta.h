@@ -271,8 +271,8 @@ enum delta_capability
 	its host's round, money and magic (SHADOWRUN_STATE) and a client's
 	purchases and magic selections (SHADOWRUN_REQUEST). Offered only by a
 	machine in Shadowrun mode (its handlers set); any other offers nothing
-	and its messages are unchanged. A local spike's number, not in the
-	registry */
+	and its messages are unchanged (docs/delta/registry.md: 31, messages 46
+	and 47) */
 	_delta_capability_shadowrun = 31,
 
 	NUMBER_OF_DELTA_CAPABILITIES

@@ -4621,7 +4621,7 @@ void ui_widget_online_games_tags_loaded(
 	void)
 {
 	online_games.description_text_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_DESCRIPTION_TEXT);
-	/* (SPIKE: the Shadowrun prototype's menus are its ui.map's as they are:
+	/* (port: the Shadowrun prototype's menus are its ui.map's as they are:
 	no ONLINE GAMES, no SETUP, port/linux/game/shadowrun_mode.c) */
 	if (shadowrun_mode_active())
 	{

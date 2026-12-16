@@ -1845,7 +1845,7 @@ static char *ui_single_player_level(
 	/* (Stubbs's twelve: the last two are past Halo's ten, never read) */
 	if (stubbs_mode_active())
 		return (char *)stubbs_campaign_level_name((short)level_index, NULL);
-	/* SPIKE: the Shadowrun prototype's one campaign level, its menus'
+	/* port: the Shadowrun prototype's one campaign level, its menus'
 	build's (shadowrun_mode.c): The Artifact (2005), or sp2 (2004) */
 	if (shadowrun_mode_active())
 		return (char *)shadowrun_mode_campaign_level();

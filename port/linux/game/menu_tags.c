@@ -3418,7 +3418,7 @@ void menu_tags_loaded(
 	if (menus_chosen() == _menus_xbox)
 	{
 #ifdef HALO_GAME_BROWSER
-		/* (ui.map: the game type editor's MODE and HARDCORE; SPIKE: not the
+		/* (ui.map: the game type editor's MODE and HARDCORE; port: not the
 		Shadowrun prototype's ui.map, shadowrun_mode.c) */
 		if (!game_map && !shadowrun_mode_active())
 			editor_rows_xbox();

@@ -48,7 +48,7 @@ and return none, 0 or false.
 #include "stubbs_horde.h"
 #include "stubbs_engine.h"
 #include "shadowrun_mode.h"
-#include "shadowrun_functions.h" /* SPIKE: the Shadowrun prototype's, in its mode */
+#include "shadowrun_functions.h" /* port: the Shadowrun prototype's, in its mode */
 
 #include <string.h>
 

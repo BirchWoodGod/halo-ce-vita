@@ -1490,7 +1490,7 @@ static void validate_data_extent(
 				data->address = XBOX_ADDRESS(copy);
 			return;
 		}
-		/* SPIKE: (Halo Classic Hub's RNA Yard R6, a 2005 Shadowrun map,
+		/* port: (Halo Classic Hub's RNA Yard R6, a 2005 Shadowrun map,
 		put new tags in the bytes of its scenario's script syntax, which
 		has no node in use (its data array's count, a short at +0x2E, is
 		0): none, as a map with no scripts has) */
