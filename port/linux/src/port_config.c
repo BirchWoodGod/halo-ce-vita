@@ -113,6 +113,10 @@ enum
 	out of a new file and never added to an older one, while an older file's
 	line and the environment variable still set it, as the server's are */
 	_platform_old = 128,
+	/* a game mode's own (Shadowrun mode's): left out of a new file and never
+	added to an older one, but written as any other once it is changed (its
+	settings page), so a player who never plays the mode has none of it */
+	_platform_when_used = 256,
 };
 
 /* where display.glow "shafts" draws the sun's light shafts: where
@@ -2207,10 +2211,12 @@ static const struct config_setting config_settings[] =
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* (the Shadowrun prototype's mode, port/linux/game/shadowrun_mode.c:
 	where its two builds differ, which one's look is used) */
-	{ "shadowrun.hud", _config_string, "\"2005\"", "HALO_SHADOWRUN_STYLE_HUD", _environment_value, _platform_desktop,
+	{ "shadowrun.hud", _config_string, "\"2005\"", "HALO_SHADOWRUN_STYLE_HUD", _environment_value,
+		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: the HUD, \"2004\" or \"2005\" (the 2005 build's\n"
 		"slots and columns)." },
-	{ "shadowrun.wheel", _config_string, "\"2004\"", "HALO_SHADOWRUN_STYLE_WHEEL", _environment_value, _platform_desktop,
+	{ "shadowrun.wheel", _config_string, "\"2004\"", "HALO_SHADOWRUN_STYLE_WHEEL", _environment_value,
+		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: the item wheel, \"2004\" (names) or \"2005\" (the\n"
 		"pentagon of icons). With the 2005 HUD, the 2005 build's assignment\n"
 		"schemes: \"2005\" its maps' own (6: held, the slot buttons assign),\n"
@@ -2219,37 +2225,37 @@ static const struct config_setting config_settings[] =
 		"radial (a slot held opens it for that slot), \"2005-5\" held, its item\n"
 		"used as it is let go." },
 	{ "shadowrun.buy_menu", _config_string, "\"2005\"", "HALO_SHADOWRUN_STYLE_BUY_MENU", _environment_value,
-		_platform_desktop,
+		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: the buy menu, \"2004\" or \"2005\" (with its race\n"
 		"page)." },
 	{ "shadowrun.campaign_loadout", _config_integer, "0", "HALO_SHADOWRUN_CAMPAIGN_LOADOUT", _environment_value,
-		_platform_desktop,
+		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: the loadout the 2005 campaign starts with, one of\n"
 		"its globals' five: 0 \"E3 demo\" (Enhanced Vision and Hologram, as its\n"
 		"own build), 1 \"Glider,Vision,Holo,Smoke\", 2 \"Glider,Vision,Tree,Teleport\",\n"
 		"3 \"Glider,Vision,Smoke,Elemental\", 4 \"Everything (testing only!)\"." },
 	{ "shadowrun.summon_elemental", _config_integer, "0", "HALO_SHADOWRUN_SUMMON_ELEMENTAL", _environment_value,
-		_platform_desktop,
+		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: what Summon Elemental brings on the 2005 maps: 0 the\n"
 		"elemental its build has and never summons (the default), 1 the spirit\n"
 		"bear the maps place." },
 	{ "shadowrun.tree_of_life", _config_integer, "0", "HALO_SHADOWRUN_TREE_OF_LIFE", _environment_value,
-		_platform_desktop,
+		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: how Tree of Life is cast: 0 thrown, as the 2005\n"
 		"build's grenade, where the map's globals have it (the default), 1 planted\n"
 		"where the aim meets the ground (the 2004 build's)." },
 	{ "shadowrun.dynamic_difficulty", _config_boolean, "true", "HALO_SHADOWRUN_DYNAMIC_DIFFICULTY", _environment_value,
-		_platform_desktop,
+		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: the 2005 campaign's dynamic difficulty, on as FASA\n"
 		"shipped it: enemies hit harder as encounters fall without a death, softer\n"
 		"after deaths." },
 	{ "shadowrun.objective_marker", _config_boolean, "true", "HALO_SHADOWRUN_OBJECTIVE_MARKER", _environment_value,
-		_platform_desktop,
+		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: a marker with its distance over the artifact's\n"
 		"carrier, the artifact where it lies, and the delivery point while you\n"
 		"carry it." },
 	{ "shadowrun.unused_enemies", _config_boolean, "false", "HALO_SHADOWRUN_UNUSED_ENEMIES", _environment_value,
-		_platform_desktop,
+		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: the enemies its maps have but never place: two\n"
 		"Ninjas in The Artifact, two teleporting marines in sp2's office." },
 	{ "game.forge", _config_boolean, DEFAULT_FORGE, "HALO_FORGE", _environment_value, _platform_all,
@@ -3208,7 +3214,7 @@ build's is, but on the dedicated server only those it reads
 (_platform_server) */
 static int config_setting_written(const struct config_setting *setting)
 {
-	if (setting->platforms & _platform_old)
+	if (setting->platforms & (_platform_old | _platform_when_used))
 		return 0;
 #ifdef HALO_SERVER
 	if (!(setting->platforms & _platform_server))
