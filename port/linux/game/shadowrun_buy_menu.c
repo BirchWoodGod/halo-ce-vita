@@ -81,6 +81,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "scenario/scenario.h"
 #include "text/font_group.h"
 #include "units/units.h"
+#include "hs/hs.h"
+#include "camera/director.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 
@@ -1261,6 +1263,48 @@ static void shadowrun_test_plan(
 	}
 	else if (!strcmp(text, "unwheel"))
 		menu->test_wheel = FALSE;
+	else if (!strncmp(text, "hs:", 3))
+		hs_compile_and_evaluate(text + 3);
+	else if (!strncmp(text, "look:", 5))
+	{
+		/* (the flying camera that far in front of the player's unit,
+		looking back at it: its head, its race's size) */
+		struct player_datum *player = player_try_and_get(player_index);
+		struct unit_datum *unit = player && player->unit_index != NONE ?
+			(struct unit_datum *)object_try_and_get(player->unit_index) : NULL;
+
+		if (unit)
+		{
+			real distance = (real)atof(text + 5);
+			real_point3d position = unit->object.position;
+			real_vector3d forward = unit->object.forward;
+
+			position.x += forward.i * distance;
+			position.y += forward.j * distance;
+			position.z += 0.55f;
+			forward.i = -forward.i;
+			forward.j = -forward.j;
+			forward.k = -0.2f;
+			normalize3d(&forward);
+			director_set_flying_camera(local_player_index, &position, &forward);
+		}
+	}
+	else if (!strncmp(text, "hurt:", 5))
+	{
+		/* (the player's unit hurt by that much of its health, as a hit
+		would: for the race's heal and rage) */
+		struct player_datum *player = player_try_and_get(player_index);
+		struct unit_datum *unit = player && player->unit_index != NONE ?
+			(struct unit_datum *)object_try_and_get(player->unit_index) : NULL;
+
+		if (unit && atof(text + 5) >= 1.0)
+			unit_kill(player->unit_index);
+		else if (unit)
+		{
+			unit->object.shield_vitality = 0.0f;
+			unit->object.body_vitality = MAX(unit->object.body_vitality - (real)atof(text + 5), 0.05f);
+		}
+	}
 	else if (!strncmp(text, "slot:", 5))
 	{
 		/* (a slot's button pressed: 0 LB, 1 RB, 2 LT) */

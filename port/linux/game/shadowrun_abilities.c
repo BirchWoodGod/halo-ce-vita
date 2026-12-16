@@ -231,6 +231,19 @@ struct shadowrun_unit_abilities
 	long glider_cooldown;
 	real gravity_scale;
 	long glider_index;
+	/* its race's (the 2005 build's unit_update_sr 0x17DF10): its head
+	(0xC18, its scenery's definition + 1 here, 0 none made), its heal's
+	tick count (0x79C), the troll's rage (0x7A4), its last 15 ticks'
+	damage (0x7BC, at 0x7B4) and its hold (0x7B8); the health and shield
+	the last tick */
+	long head_index;
+	long head_definition;
+	long heal_ticks;
+	real rage;
+	real rage_damage[15];
+	long rage_slot;
+	long rage_hold;
+	real last_vitality;
 };
 
 /* ---------- globals */
@@ -326,6 +339,7 @@ static long shadowrun_player_race(
 }
 
 static void shadowrun_race_apply(long unit_index);
+static void shadowrun_race_update(long unit_index, struct unit_datum *unit, struct shadowrun_unit_abilities *abilities);
 
 static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
 	long unit_index,
@@ -349,6 +363,8 @@ static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
 		abilities->looping_effect_index = NONE;
 		abilities->gravity_scale = 1.0f;
 		abilities->glider_index = NONE;
+		abilities->head_index = NONE;
+		abilities->last_vitality = -1.0f;
 		for (thorn = 0; thorn < MAXIMUM_SHADOWRUN_THORNS; thorn++)
 			abilities->thorn_indices[thorn] = NONE;
 		for (thorn = 0; thorn < MAXIMUM_SHADOWRUN_SUMMONS; thorn++)
@@ -2447,6 +2463,7 @@ void shadowrun_abilities_unit_update(
 	shadowrun_glider_update(unit_index, unit, abilities);
 	shadowrun_test_spell(unit_index, unit, abilities);
 	shadowrun_test_antimagic(unit_index, unit);
+	shadowrun_race_update(unit_index, unit, abilities);
 	teleport = shadowrun_teleport_definition(unit);
 	/* (the cast: its 0x169A87, the button with a magic selected) */
 	if (abilities->cast_requested && teleport &&
@@ -3057,8 +3074,7 @@ boolean shadowrun_abilities_biped_jump(
 /* its race applied to a unit (its 0x1740D0): its size (the race's 0x100)
 and its health's most (0x128, a real; a unit without its own, 0x1B8); its
 essence's most and rate follow its race's level (shadowrun_unit_level).
-Not yet: its head (0x104's scenery, 0x16C670), its 0x200 and 0x300 blocks
-(the troll's, the dwarf's antimagic), the elf's heal effect (0x13C) */
+Its head, heal and the troll's rage each tick: shadowrun_race_update */
 static void shadowrun_race_apply(
 	long unit_index)
 {
@@ -3074,6 +3090,143 @@ static void shadowrun_race_apply(
 		unit->object.scale = *(real const *)(race + 0x100);
 	if (*(real const *)(race + 0x128) > 0.0f)
 		unit->object.maximum_body_vitality = *(real const *)(race + 0x128);
+}
+
+/* its race each tick (the 2005 build's unit_update_sr 0x17DF10, at its
+0x17E4CF), from the race's flags (0xFC):
+- its head (0x1740D0 to 0x16C670): the race's scenery (0x104, its index
+  0x110) made and kept on the unit (FASA's sets the scenery's 0x1B4 to
+  the unit and its flag 0x4000000; here it rides the unit's head marker);
+- 1, the heal (0x170580): hurt (and, with 0x16C over 0.01, under that
+  much health), each second the race's essence 0x14C spent for its 0x120
+  health, with its effect (0x13C, index 0x148). The 2005 human (4 health a
+  second for no essence) and elf (5 for 0.4) have it; the 2004 data has
+  it for the elf only. Not here: its delay after a hit (0x7A0), its sound
+  (0x11A) and damage (0x12C);
+- 4, the troll's rage (0x170180, the damage side 0x1663D0 from the
+  damage 0x109520): its last 15 ticks' damage over 0x200 adds this tick's
+  to the rage (each spent as essence times 0x224 when that is over 0),
+  held a while (0x218 ticks here; FASA's a random count), then less by
+  0x214 a tick; its size grows from 0x100 to 0x228 with the rage's root,
+  0x22C a second. Not here: its colors and the 0x204..0x220 pairs it
+  also blends by the rage;
+- 8, the dwarf's antimagic field (0x1724D0, radius 0x320): not here (see
+  NOTES) */
+static void shadowrun_race_update(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities)
+{
+	byte const *race = shadowrun_unit_level(unit);
+	unsigned long flags = race ? *(unsigned long const *)(race + 0xFC) : 0;
+	long head_definition = race ? *(long const *)(race + 0x110) : NONE;
+	boolean dead = TEST_FLAG(unit->object.damage_flags, _object_dead_bit);
+	real vitality = unit->object.body_vitality + unit->object.shield_vitality;
+
+	if (!race)
+		return;
+	/* (its head) */
+	if (abilities->head_definition != head_definition + 1 ||
+		(abilities->head_index != NONE && !object_try_and_get(abilities->head_index)))
+	{
+		if (abilities->head_index != NONE && object_try_and_get(abilities->head_index))
+			object_delete(abilities->head_index);
+		abilities->head_index = NONE;
+		abilities->head_definition = head_definition + 1;
+		if (head_definition != NONE && !dead)
+		{
+			struct object_placement_data data;
+
+			object_placement_data_new(&data, head_definition, unit_index);
+			data.position = unit->object.position;
+			abilities->head_index = object_new(&data);
+			if (abilities->head_index != NONE)
+			{
+				struct object_marker marker;
+				short markers = object_get_marker_by_name(unit_index, "head", &marker, 1);
+
+				object_attach_to_marker(unit_index, "head", abilities->head_index, "");
+				shadowrun_mode_log("race: unit %08lX's %s head %08lX (%d head markers, at %.2f %.2f %.2f; the unit at %.2f %.2f %.2f)",
+					(unsigned long)unit_index,
+					shadowrun_abilities_race_name(shadowrun_player_race(unit->unit.player_index)),
+					(unsigned long)abilities->head_index, (int)markers,
+					marker.matrix.position.x, marker.matrix.position.y, marker.matrix.position.z,
+					unit->object.position.x, unit->object.position.y, unit->object.position.z);
+			}
+		}
+	}
+	if (dead)
+	{
+		abilities->last_vitality = -1.0f;
+		return;
+	}
+	/* (the heal) */
+	if (TEST_FLAG(flags, 0) && unit->object.body_vitality < 1.0f &&
+		(*(real const *)(race + 0x16C) <= 0.01f || unit->object.body_vitality < *(real const *)(race + 0x16C)))
+	{
+		if (abilities->heal_ticks == 0 && shadowrun_essence_spend(abilities, *(real const *)(race + 0x14C)))
+		{
+			long effect = *(long const *)(race + 0x148);
+
+			if (unit->object.maximum_body_vitality > 0.0f)
+			{
+				unit->object.body_vitality = PIN(unit->object.body_vitality +
+					*(real const *)(race + 0x120) / unit->object.maximum_body_vitality, 0.0f, 1.0f);
+			}
+			if (effect != NONE)
+				effect_new_from_object(effect, unit_index, unit_index, NONE, 0.0f, 0.0f, NULL, NULL);
+			shadowrun_mode_log("race: %s %08lX healed to %.2f (essence %.1f)",
+				shadowrun_abilities_race_name(shadowrun_player_race(unit->unit.player_index)),
+				(unsigned long)unit_index, unit->object.body_vitality, abilities->essence);
+		}
+		abilities->heal_ticks = abilities->heal_ticks == 0 ? TICKS_PER_SECOND : abilities->heal_ticks - 1;
+	}
+	/* (the troll's rage) */
+	if (TEST_FLAG(flags, 2))
+	{
+		real damage = abilities->last_vitality >= 0.0f ? MAX(abilities->last_vitality - vitality, 0.0f) : 0.0f;
+		real sum = 0.0f;
+		real scale;
+		real rise;
+		long slot;
+
+		abilities->rage_damage[abilities->rage_slot] = PIN(abilities->rage_damage[abilities->rage_slot] + damage, 0.0f, 1.0f);
+		for (slot = 0; slot < (long)NUMBEROF(abilities->rage_damage); slot++)
+			sum += abilities->rage_damage[slot];
+		if (damage > 0.0f && sum > *(real const *)(race + 0x200))
+			abilities->rage_hold = (long)*(real const *)(race + 0x218);
+		if (sum > *(real const *)(race + 0x200))
+		{
+			rise = abilities->rage_damage[abilities->rage_slot];
+			if (*(real const *)(race + 0x224) <= 0.0f ||
+				shadowrun_essence_spend(abilities, rise * *(real const *)(race + 0x224)))
+			{
+				abilities->rage += rise;
+			}
+		}
+		if (abilities->rage_hold > 0)
+			abilities->rage_hold--;
+		else
+			abilities->rage -= *(real const *)(race + 0x214);
+		abilities->rage = PIN(abilities->rage, 0.0f, 1.0f);
+		scale = *(real const *)(race + 0x100) + (*(real const *)(race + 0x228) - *(real const *)(race + 0x100)) *
+			(real)sqrt(abilities->rage);
+		rise = *(real const *)(race + 0x22C) / (real)TICKS_PER_SECOND;
+		if (unit->object.scale < scale)
+			unit->object.scale = MIN(unit->object.scale + rise, scale);
+		else if (unit->object.scale > scale)
+			unit->object.scale = MAX(unit->object.scale - rise, scale);
+		abilities->rage_slot = (abilities->rage_slot + 1) % (long)NUMBEROF(abilities->rage_damage);
+		abilities->rage_damage[abilities->rage_slot] = 0.0f;
+		{
+			static long logged_ticks = 0;
+
+			if (abilities->rage > 0.0f && ++logged_ticks % 30 == 1)
+				shadowrun_mode_log("race: troll %08lX's rage %.2f, its size %.2f", (unsigned long)unit_index,
+					abilities->rage, unit->object.scale);
+		}
+	}
+	abilities->last_vitality = vitality;
 }
 
 long shadowrun_abilities_race_count(
