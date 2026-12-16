@@ -2223,6 +2223,11 @@ static const struct config_setting config_settings[] =
 		"its globals' five: 0 \"E3 demo\" (Enhanced Vision and Hologram, as its\n"
 		"own build), 1 \"Glider,Vision,Holo,Smoke\", 2 \"Glider,Vision,Tree,Teleport\",\n"
 		"3 \"Glider,Vision,Smoke,Elemental\", 4 \"Everything (testing only!)\"." },
+	{ "shadowrun.summon_elemental", _config_integer, "0", "HALO_SHADOWRUN_SUMMON_ELEMENTAL", _environment_value,
+		_platform_desktop,
+		"Shadowrun mode only: what Summon Elemental brings on the 2005 maps: 0 the\n"
+		"elemental its build has and never summons (the default), 1 the spirit\n"
+		"bear the maps place." },
 	{ "shadowrun.objective_marker", _config_boolean, "true", "HALO_SHADOWRUN_OBJECTIVE_MARKER", _environment_value,
 		_platform_desktop,
 		"Shadowrun mode only: a marker with its distance over the artifact's\n"

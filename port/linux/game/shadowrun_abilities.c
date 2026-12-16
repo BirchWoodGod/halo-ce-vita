@@ -63,6 +63,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "ai/ai.h"
 #include "ai/actors.h"
 #include "ai/encounters.h"
+#include "ai/ai_scenario_definitions.h"
+#include "scenario/scenario_definitions.h"
 #include "ai/ai_script.h"
 #include "memory/data.h"
 #include "scenario/scenario.h"
@@ -1394,6 +1396,50 @@ static long shadowrun_actor_place(
 	return placed;
 }
 
+/* the elemental the 2005 build has and never summons: its actor
+"characters\elemental\elite commander\elite commander energy sword" sits in
+missionlet's actor palette (the 6th) with no squad, its "elemental"
+encounter never built, so its spell finds none (GOODIES 12). Ours places
+the "spirit" encounter's squad with that palette's actor in place of its
+bear, the encounter's places and team kept. The setting
+shadowrun.summon_elemental: "elemental" (that actor where the map has it,
+the default) or "spirit" (the bear, the map's own) */
+static long shadowrun_summon_place(
+	char const *name)
+{
+	long config_integer(char const *name);
+	struct scenario *scenario = global_scenario_get();
+	long reference = NONE;
+	long palette_index;
+	struct encounter_definition *encounter;
+	struct squad_definition *squad;
+	short saved;
+	long actor_index;
+
+	if (strcmp(name, "spirit") || config_integer("shadowrun.summon_elemental") == 1 ||
+		!ai_index_from_string(scenario, name, &reference) || reference == NONE)
+	{
+		return shadowrun_actor_place(name);
+	}
+	for (palette_index = 0; palette_index < scenario->ai_actor_palette.count; palette_index++)
+	{
+		struct tag_reference *entry = TAG_BLOCK_GET_ELEMENT(&scenario->ai_actor_palette, palette_index, struct tag_reference);
+
+		if (entry->index != NONE && strstr(tag_get_name(entry->index), "characters\\elemental\\"))
+			break;
+	}
+	encounter = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, reference & UNSIGNED_SHORT_MAX, struct encounter_definition);
+	if (palette_index >= scenario->ai_actor_palette.count || encounter->squads.count < 1)
+		return shadowrun_actor_place(name);
+	squad = TAG_BLOCK_GET_ELEMENT(&encounter->squads, 0, struct squad_definition);
+	saved = squad->actor_palette_index;
+	squad->actor_palette_index = (short)palette_index;
+	actor_index = shadowrun_actor_place(name);
+	squad->actor_palette_index = saved;
+	shadowrun_mode_log("summon elemental: the elemental, %s, from \"%s\"", tag_get_name(TAG_BLOCK_GET_ELEMENT(&scenario->ai_actor_palette, palette_index, struct tag_reference)->index), name);
+	return actor_index;
+}
+
 /* a caster's creature made the caster's: its actor and unit on the
 caster's team, its colors the caster's (its 0x84770), counted as the
 caster's for its kills */
@@ -1779,7 +1825,7 @@ static void shadowrun_cast_summon_elemental(
 			csstrncpy(name, "spirit", sizeof(name) - 1);
 		}
 	}
-	actor_index = shadowrun_actor_place(name);
+	actor_index = shadowrun_summon_place(name);
 	/* (its spell's projectile from the caster, 0x15FEB0) */
 	shadowrun_magic_projectile(unit_index, unit, magic, SUMMON_PROJECTILE);
 	summon_unit_index = actor_index != NONE ? actor_get(actor_index)->meta.unit_index : NONE;

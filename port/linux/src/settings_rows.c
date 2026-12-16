@@ -305,6 +305,8 @@ static const char *const shadowrun_build_choices[] = { "2004", "2005", NULL };
 static const char *const shadowrun_loadout_choices[] = { "0", "1", "2", "3", "4", NULL };
 static const char *const shadowrun_loadout_names[] = { "E3 DEMO", "GLIDER, VISION, HOLO, SMOKE",
 	"GLIDER, VISION, TREE, TELEPORT", "GLIDER, VISION, SMOKE, ELEMENTAL", "EVERYTHING", NULL };
+static const char *const shadowrun_summon_choices[] = { "0", "1", NULL };
+static const char *const shadowrun_summon_names[] = { "ELEMENTAL", "SPIRIT BEAR", NULL };
 static const char *const exposure_choices[] = { "0.5", "0.75", "1", "1.25", "1.5", "2", NULL };
 static const char *const volume_choices[] = { "0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1",
 	NULL };
@@ -470,6 +472,8 @@ static const struct settings_row settings_rows[] =
 	{ _in_guide, "OBJECTIVE MARKER", "shadowrun.objective_marker", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "CAMPAIGN LOADOUT", "shadowrun.campaign_loadout", _kind_choices, shadowrun_loadout_choices,
 		shadowrun_loadout_names, 0, 0 },
+	{ _in_guide, "SUMMON", "shadowrun.summon_elemental", _kind_choices, shadowrun_summon_choices,
+		shadowrun_summon_names, 0, 0 },
 	{ _in_guide, "GUIDE BUTTON", "controls.delta_button", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "CONFIRM BUTTON", "delta.confirm_button", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_guide, "RUMBLE", "delta.rumble", _kind_toggle, NULL, NULL, 0, 0 },
@@ -1045,7 +1049,7 @@ settings_page_count) */
 static const char *const shadowrun_lines[] =
 {
 	"shadowrun.hud", "shadowrun.wheel", "shadowrun.buy_menu", "shadowrun.objective_marker",
-	"shadowrun.campaign_loadout",
+	"shadowrun.campaign_loadout", "shadowrun.summon_elemental",
 	NULL
 };
 #ifdef SETTINGS_ALL_IN_GUIDE
