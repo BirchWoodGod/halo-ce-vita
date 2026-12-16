@@ -1621,24 +1621,32 @@ boolean game_engine_shadowrun_hud_state(
 	this update's stops early outside one, so it is read in one only) */
 	state->zombie = state->phase == 0 && round_player->zombie;
 	state->lives = shadowrun_globals.team_lives[shadowrun_team(player_get(player_index)->team_index)] + 1;
-	/* port: the objective markers (our own, after HCH's Team HUD 2 for the
-	2004 build: the carrier's in red over its head, a loose artifact's in
-	blue, and the carrier's own delivery points), for both teams; not
-	between rounds */
-	if (state->phase == 0)
+	/* port: the objective markers, our own code after HCH's Team HUD 2 and
+	Punny88's notes on it (learned from HCH's patched builds, so HCH's
+	behavior, not FASA's). The attackers (the artifact's other team) see
+	the artifact, and while one of them carries it, the delivery points.
+	The defenders see it loose or carried (on its carrier), not at home;
+	HCH shows them that only in the reversed game. Each 0.44 world units
+	up, as HCH's HUD lifts it. Not between rounds or after a capture */
+	if (state->phase == 0 && !shadowrun_globals.capturing)
 	{
+		long viewer_team = shadowrun_team(player_get(player_index)->team_index);
 		long artifact;
 
 		for (artifact = 0; artifact < MAXIMUM_SHADOWRUN_ARTIFACTS; artifact++)
 		{
 			long weapon_index = shadowrun_globals.artifacts[artifact];
+			struct weapon_datum *weapon;
 			long carrier;
+			boolean defender;
 			real_point3d position;
 
 			if (weapon_index == NONE || !object_try_and_get_and_verify_type(weapon_index, _object_mask_weapon))
 				continue;
+			weapon = weapon_get(weapon_index);
+			defender = shadowrun_team(weapon->object.owner_team_index) == viewer_team;
 			carrier = ctf_find_flag_carrier(weapon_index);
-			if (carrier == player_index)
+			if (!defender && carrier != NONE)
 			{
 				long point;
 
@@ -1647,25 +1655,21 @@ boolean game_engine_shadowrun_hud_state(
 					if (!shadowrun_globals.capture_points[point])
 						continue;
 					state->objectives[state->objective_count].position = shadowrun_globals.capture_points[point]->position;
-					state->objectives[state->objective_count].position.z += 0.6f;
+					state->objectives[state->objective_count].position.z += 0.44f;
 					state->objectives[state->objective_count++].kind = _shadowrun_objective_delivery;
 				}
 				continue;
 			}
-			if (state->objective_count >= NUMBEROF(state->objectives))
-				break;
+			if (state->objective_count >= NUMBEROF(state->objectives) ||
+				(defender && carrier == NONE && !TEST_FLAG(weapon->weapon.flags, _shadowrun_artifact_taken_bit)))
+			{
+				continue;
+			}
 			if (carrier != NONE && player_get(carrier)->unit_index != NONE)
-			{
-				struct object_datum *unit = object_get(player_get(carrier)->unit_index);
-
-				position = unit->object.bounding_sphere_center;
-				position.z += unit->object.bounding_sphere_radius + 0.2f;
-			}
+				object_get_origin(player_get(carrier)->unit_index, &position);
 			else
-			{
 				item_get_position_even_if_in_inventory(weapon_index, &position);
-				position.z += 0.4f;
-			}
+			position.z += carrier != NONE ? 0.44f + 0.7f : 0.44f;
 			state->objectives[state->objective_count].position = position;
 			state->objectives[state->objective_count++].kind = carrier != NONE ? _shadowrun_objective_carrier :
 				_shadowrun_objective_loose;

@@ -1637,7 +1637,11 @@ static void shadowrun_resurrection_raise(
 
 			vector_from_points3d(&unit->object.bounding_sphere_center, &object->object.bounding_sphere_center, &to_body);
 			if (to_body.i * unit->object.forward.i + to_body.j * unit->object.forward.j < 0.0f)
+			{
+				shadowrun_mode_log("resurrection: body %08lX behind the caster (forward %.2f %.2f, to it %.2f %.2f)",
+					(unsigned long)body_index, unit->object.forward.i, unit->object.forward.j, to_body.i, to_body.j);
 				continue;
+			}
 		}
 		/* (its tag's 0x104 on: any body of the team rises as the caster's
 		zombie, an actor, 0x158E70; off on its maps. The 2005 build's
