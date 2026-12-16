@@ -2228,6 +2228,11 @@ static const struct config_setting config_settings[] =
 		"Shadowrun mode only: what Summon Elemental brings on the 2005 maps: 0 the\n"
 		"elemental its build has and never summons (the default), 1 the spirit\n"
 		"bear the maps place." },
+	{ "shadowrun.tree_of_life", _config_integer, "0", "HALO_SHADOWRUN_TREE_OF_LIFE", _environment_value,
+		_platform_desktop,
+		"Shadowrun mode only: how Tree of Life is cast: 0 thrown, as the 2005\n"
+		"build's grenade, where the map's globals have it (the default), 1 planted\n"
+		"where the aim meets the ground (the 2004 build's)." },
 	{ "shadowrun.objective_marker", _config_boolean, "true", "HALO_SHADOWRUN_OBJECTIVE_MARKER", _environment_value,
 		_platform_desktop,
 		"Shadowrun mode only: a marker with its distance over the artifact's\n"

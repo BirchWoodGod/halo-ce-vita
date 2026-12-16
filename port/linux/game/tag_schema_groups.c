@@ -96,10 +96,12 @@ struct tag_schema_layout const tag_schema_stubbs_layout =
 Xbox layout, but for its actor types and its third grenade type, the anti-magic grenade (its
 globals' grenades and an equipment's or a unit's grenade type: its
 executable keeps three counts, its unit's 0x2E2..0x2E4), which the port's
-extra grenade types play (mcc_grenades.c) */
+extra grenade types play (mcc_grenades.c). A fourth: the 2005 build's
+globals' "tree of life grenade" (its Tree of Life is thrown: its 0x17A9B0
+sets the unit's 0x2E6 to 3); their fifth is empty */
 enum
 {
-	SHADOWRUN_NUMBER_OF_GRENADE_TYPES = 3,
+	SHADOWRUN_NUMBER_OF_GRENADE_TYPES = 4,
 };
 
 static long tag_schema_shadowrun_field_maximum(

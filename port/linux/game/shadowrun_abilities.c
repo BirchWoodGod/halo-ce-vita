@@ -74,6 +74,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_buy_menu.h"
 #include "shadowrun_network.h"
 #include "mcc_grenades.h"
+#include "game/game_globals.h"
 #include "items/weapons.h"
 #include "items/equipment.h"
 #include "interface/hud.h"
@@ -207,6 +208,14 @@ struct shadowrun_unit_abilities
 	real tree_scale;
 	long tree_grow_ticks;
 	long tree_effect_ticks;
+	/* (its 2005 throw: the grenade in the air, where it was, the cost and
+	the grenade in hand before) */
+	long tree_grenade_index;
+	boolean tree_thrown;
+	long tree_thrown_time;
+	real_point3d tree_grenade_position;
+	real tree_cost;
+	short tree_previous_grenade;
 	/* Strangle's thorns (0x53C, their scales 0x564) and its growth (0x590,
 	shared with Spirit Animal's) */
 	long thorn_indices[MAXIMUM_SHADOWRUN_THORNS];
@@ -1082,6 +1091,111 @@ static void shadowrun_cast_gust(
 		pushed);
 }
 
+/* the tree planted at a point, its cost spent (the cast's and the
+thrown grenade's end) */
+static boolean shadowrun_tree_plant(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic,
+	real_point3d const *point,
+	real cost)
+{
+	real scale = real_random_range(shadowrun_magic_real(magic, TREE_SCALE_MINIMUM),
+		shadowrun_magic_real(magic, TREE_SCALE_MAXIMUM));
+	long tree_index = shadowrun_magic_scenery_new(unit_index, unit, shadowrun_magic_reference(magic, TREE_SCENERY), point,
+		scale);
+
+	if (tree_index == NONE)
+		return FALSE;
+	abilities->grow_ticks = 0;
+	abilities->tree_index = tree_index;
+	abilities->tree_scale = scale;
+	abilities->tree_grow_ticks = shadowrun_magic_long(magic, TREE_GROW_TICKS);
+	abilities->tree_effect_ticks = 0;
+	shadowrun_essence_spend(abilities, cost);
+	shadowrun_mode_log("tree of life: unit %08lX planted a tree (%.2f) at (%.2f %.2f %.2f)", (unsigned long)unit_index,
+		scale, point->x, point->y, point->z);
+	return TRUE;
+}
+
+/* the 2005 build's Tree of Life is thrown (its dispatcher 0x17A9B0, case
+2: the unit's 0x2E6 set to grenade 3, its globals' "tree of life grenade",
+then its throw 0x1756F0); the tree stands where the grenade goes off. The
+setting shadowrun.tree_of_life: 0 thrown where the globals have that
+grenade (the default), 1 planted where the aim meets the ground (2004's) */
+static short shadowrun_tree_grenade_type(
+	void)
+{
+	long config_integer(char const *name);
+	struct game_globals *globals = scenario_get_game_globals();
+	struct game_globals_grenade *grenade;
+
+	if (config_integer("shadowrun.tree_of_life") == 1 || !globals)
+		return NONE;
+	if (mcc_grenades_type_count() < 4)
+	{
+		static boolean logged = FALSE;
+
+		if (!logged)
+			shadowrun_mode_log("tree of life: planted: the globals have %ld grenades, no fourth", (long)globals->grenades.count);
+		logged = TRUE;
+		return NONE;
+	}
+	grenade = TAG_BLOCK_GET_ELEMENT(&globals->grenades, 3, struct game_globals_grenade);
+	return grenade->item.index != NONE && strstr(tag_get_name(grenade->item.index), "tree of life grenade") ? 3 : NONE;
+}
+
+/* its thrown grenade followed: found in the air, the tree where it went off
+(a second without one found: given back) */
+static void shadowrun_tree_grenade_update(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic)
+{
+	struct object_datum *grenade;
+
+	if (!abilities->tree_thrown)
+		return;
+	if (abilities->tree_grenade_index == NONE)
+	{
+		struct game_globals_grenade *definition =
+			TAG_BLOCK_GET_ELEMENT(&scenario_get_game_globals()->grenades, 3, struct game_globals_grenade);
+		struct object_iterator iterator;
+		struct object_datum *object;
+
+		object_iterator_new(&iterator, _object_mask_projectile, 0);
+		while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+		{
+			if (object->definition_index == definition->projectile.index && object->object.owner_object_index == unit_index)
+			{
+				abilities->tree_grenade_index = iterator.index;
+				shadowrun_mode_log("tree of life: unit %08lX threw its tree", (unsigned long)unit_index);
+				break;
+			}
+		}
+		if (abilities->tree_grenade_index == NONE && game_time_get() - abilities->tree_thrown_time > 2 * TICKS_PER_SECOND)
+		{
+			abilities->tree_thrown = FALSE;
+			mcc_grenades_set(unit_index, 3, 0);
+			unit->unit.current_grenade_index = unit->unit.desired_grenade_index = abilities->tree_previous_grenade;
+			shadowrun_mode_log("tree of life: unit %08lX threw nothing", (unsigned long)unit_index);
+		}
+		return;
+	}
+	grenade = object_try_and_get(abilities->tree_grenade_index);
+	if (grenade)
+	{
+		abilities->tree_grenade_position = grenade->object.position;
+		return;
+	}
+	abilities->tree_thrown = FALSE;
+	abilities->tree_grenade_index = NONE;
+	unit->unit.current_grenade_index = unit->unit.desired_grenade_index = abilities->tree_previous_grenade;
+	shadowrun_tree_plant(unit_index, unit, abilities, magic, &abilities->tree_grenade_position, abilities->tree_cost);
+}
+
 /* Tree of Life (its 0x164660): a tree where the aim meets the ground near
 by, of a random size it grows to; one at a time */
 static void shadowrun_cast_tree_of_life(
@@ -1098,7 +1212,8 @@ static void shadowrun_cast_tree_of_life(
 	if (abilities->tree_index != NONE && object_try_and_get(abilities->tree_index))
 		return;
 	abilities->tree_index = NONE;
-	if (!shadowrun_magic_aim(unit_index, unit, shadowrun_magic_real(magic, TREE_RANGE), &origin, &collision))
+	if (shadowrun_tree_grenade_type() == NONE &&
+		!shadowrun_magic_aim(unit_index, unit, shadowrun_magic_real(magic, TREE_RANGE), &origin, &collision))
 	{
 		shadowrun_mode_log("tree of life: unit %08lX aims at nothing near", (unsigned long)unit_index);
 		return;
@@ -1115,23 +1230,34 @@ static void shadowrun_cast_tree_of_life(
 			shadowrun_cast_failed(unit);
 			return;
 		}
+		if (abilities->tree_thrown)
+			return;
+		if (shadowrun_tree_grenade_type() != NONE)
+		{
+			short previous = unit->unit.current_grenade_index;
+
+			unit_add_grenade_type_to_inventory(unit_index, 3, 1);
+			if (!unit_throw_grenade_begin(unit_index, NULL))
+			{
+				mcc_grenades_set(unit_index, 3, 0);
+				unit->unit.current_grenade_index = unit->unit.desired_grenade_index = previous;
+				shadowrun_mode_log("tree of life: unit %08lX can't throw now", (unsigned long)unit_index);
+				return;
+			}
+			shadowrun_magic_cast_effects(unit_index, magic, TREE_CAST_DAMAGE, TREE_CAST_EFFECT);
+			abilities->cooldown = shadowrun_magic_long(magic, TREE_COOLDOWN);
+			abilities->tree_thrown = TRUE;
+			abilities->tree_thrown_time = game_time_get();
+			abilities->tree_grenade_index = NONE;
+			abilities->tree_cost = cost;
+			abilities->tree_previous_grenade = previous;
+			return;
+		}
 		shadowrun_magic_projectile(unit_index, unit, magic, TREE_PROJECTILE);
 		shadowrun_magic_cast_effects(unit_index, magic, TREE_CAST_DAMAGE, TREE_CAST_EFFECT);
 		abilities->cooldown = shadowrun_magic_long(magic, TREE_COOLDOWN);
-		abilities->grow_ticks = 0;
-		scale = real_random_range(shadowrun_magic_real(magic, TREE_SCALE_MINIMUM), shadowrun_magic_real(magic, TREE_SCALE_MAXIMUM));
-		tree_index = shadowrun_magic_scenery_new(unit_index, unit, shadowrun_magic_reference(magic, TREE_SCENERY),
-			&collision.point, scale);
-		if (tree_index == NONE)
-			return;
-		abilities->tree_index = tree_index;
-		abilities->tree_scale = scale;
-		abilities->tree_grow_ticks = shadowrun_magic_long(magic, TREE_GROW_TICKS);
-		abilities->tree_effect_ticks = 0;
-		shadowrun_essence_spend(abilities, cost);
+		shadowrun_tree_plant(unit_index, unit, abilities, magic, &collision.point, cost);
 	}
-	shadowrun_mode_log("tree of life: unit %08lX planted a tree (%.2f) at (%.2f %.2f %.2f)", (unsigned long)unit_index,
-		scale, collision.point.x, collision.point.y, collision.point.z);
 }
 
 /* the tree's growth (its 0x157DA0) and its heal (0x157CA0, 0x157A50): each
@@ -2120,6 +2246,8 @@ static void shadowrun_other_magic_update(
 		case SHADOWRUN_MAGIC_GHOST: if (magic3) shadowrun_cast_ghost(unit_index, unit, abilities, magic3); break;
 		}
 	}
+	if (magic1)
+		shadowrun_tree_grenade_update(unit_index, unit, abilities, magic1);
 	if (magic1)
 		shadowrun_tree_update(abilities, magic1);
 	if (magic2)
