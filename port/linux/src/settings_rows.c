@@ -483,6 +483,7 @@ static const struct settings_row settings_rows[] =
 		shadowrun_summon_names, 0, 0 },
 	{ _in_guide, "TREE OF LIFE", "shadowrun.tree_of_life", _kind_choices, shadowrun_summon_choices,
 		shadowrun_tree_names, 0, 0 },
+	{ _in_guide, "DYNAMIC DIFFICULTY", "shadowrun.dynamic_difficulty", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "UNUSED ENEMIES", "shadowrun.unused_enemies", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "GUIDE BUTTON", "controls.delta_button", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "CONFIRM BUTTON", "delta.confirm_button", _kind_words, NULL, NULL, 0, 0 },
@@ -1060,7 +1061,7 @@ static const char *const shadowrun_lines[] =
 {
 	"shadowrun.hud", "shadowrun.wheel", "shadowrun.buy_menu", "shadowrun.objective_marker",
 	"shadowrun.campaign_loadout", "shadowrun.summon_elemental",
-	"shadowrun.tree_of_life", "shadowrun.unused_enemies", NULL
+	"shadowrun.tree_of_life", "shadowrun.dynamic_difficulty", "shadowrun.unused_enemies", NULL
 };
 #ifdef SETTINGS_ALL_IN_GUIDE
 /* (ALL's rows are the Guide's own: settings_all_*) */

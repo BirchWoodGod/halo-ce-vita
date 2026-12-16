@@ -18166,6 +18166,17 @@ static boolean hs_compile_and_evaluate_command(
 	(players.c; a client is told it is the host's) */
 	if (hs_host_player_command(expression, "bringto"))
 		return players_coop_bring_to_host();
+	/* port: the Shadowrun prototype's game_difficulty_set_ratio <r> and
+	game_difficulty_get_ratio (its 2005 build's: shadowrun_abilities.c) */
+	{
+		char const *text = hs_host_player_command(expression, "game_difficulty_set_ratio");
+		boolean shadowrun_abilities_difficulty_command(char const *command, char const *arguments);
+
+		if (text)
+			return shadowrun_abilities_difficulty_command("game_difficulty_set_ratio", text);
+		if (hs_host_player_command(expression, "game_difficulty_get_ratio"))
+			return shadowrun_abilities_difficulty_command("game_difficulty_get_ratio", NULL);
+	}
 	/* port: the Shadowrun prototype's "ai_drop_equipment_when_dead <ai>
 	<type>" (its 0xB0EE0: port/linux/game/shadowrun_abilities.c) */
 	{

@@ -76,6 +76,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_enemies.h"
 #include "mcc_grenades.h"
 #include "game/game_globals.h"
+#include "game/game_allegiance.h"
 #include "items/weapons.h"
 #include "items/equipment.h"
 #include "interface/hud.h"
@@ -2731,6 +2732,195 @@ boolean shadowrun_abilities_summon_label(
 	return FALSE;
 }
 
+/* ---------- the 2005 campaign's dynamic difficulty (FASA's: its
+dynamic_difficulty_enabled 0x297FF8, on; its ratio 0x297FF4, its encounter
+level 0x297108; its counts 0x2B8440 encounters, 0x2B8444 deaths, 0x2B8448
+the adjustment). An enemy encounter's first loss is a partial success
+(0x85910: encounters up, deaths none), its last a pass (0x858C0: deaths and
+the adjustment none); a player's death (0x859F0 from 0xAA330: deaths up,
+encounters none); after each, its update (0x85A30) moves the ratio and the
+level. The ratio scales the globals' difficulty values (0xA4870:
+shadowrun_abilities_difficulty_scale). Not here: its squads grown or cut to
+the level (0x4D0D0, encounter_adjust_difficulty_levels) and a per-value
+mask it reads at its globals' 0x930 (values kept from going over theirs) */
+enum { MAXIMUM_SHADOWRUN_DIFFICULTY_ENCOUNTERS = 256 };
+static struct
+{
+	boolean started;
+	real ratio;
+	short level;
+	long deaths;
+	long encounters;
+	long adjustment;
+	byte encounter_state[MAXIMUM_SHADOWRUN_DIFFICULTY_ENCOUNTERS]; /* (1 partial, 2 passed) */
+	boolean player_dead[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+} shadowrun_difficulty;
+
+static boolean shadowrun_difficulty_enabled(
+	void)
+{
+	boolean config_boolean(char const *name);
+
+	return shadowrun_mode_active() && !game_engine_running() && config_boolean("shadowrun.dynamic_difficulty");
+}
+
+static void shadowrun_difficulty_update_ratio(
+	char const *why)
+{
+	short base = game_difficulty_level_get();
+	short level = shadowrun_difficulty.level;
+	short next = level;
+	real ratio = shadowrun_difficulty.ratio;
+
+	if (shadowrun_difficulty.deaths == 0)
+	{
+		if (shadowrun_difficulty.adjustment <= 2 && shadowrun_difficulty.encounters >= 4)
+		{
+			ratio += 0.3f;
+			if (ratio >= 1.0f)
+				next = level + 1;
+			shadowrun_difficulty.adjustment = 3;
+		}
+		else if (shadowrun_difficulty.adjustment <= 1 && shadowrun_difficulty.encounters >= 2)
+		{
+			ratio += 0.2f;
+			if (ratio >= 1.0f)
+				next = level + 1;
+			shadowrun_difficulty.adjustment = 2;
+		}
+		else if (shadowrun_difficulty.adjustment < 1 && shadowrun_difficulty.encounters >= 1)
+		{
+			ratio += 0.1f;
+			if (level < base)
+				next = level + 1;
+			shadowrun_difficulty.adjustment = 1;
+		}
+	}
+	else
+	{
+		if (shadowrun_difficulty.adjustment >= -2 && shadowrun_difficulty.deaths >= 8)
+		{
+			shadowrun_difficulty.adjustment = -3;
+			ratio -= 0.3f;
+			next = level - 1;
+		}
+		else if (shadowrun_difficulty.adjustment >= -1 && shadowrun_difficulty.deaths >= 4)
+		{
+			shadowrun_difficulty.adjustment = -2;
+			ratio -= 0.2f;
+			next = level - 1;
+		}
+		else if (shadowrun_difficulty.deaths >= 2)
+		{
+			ratio -= 0.1f;
+			if (base < level)
+				next = level - 1;
+			shadowrun_difficulty.adjustment = -1;
+		}
+	}
+	/* (its setter 0xA47E0: 0.2 to 2) */
+	shadowrun_difficulty.ratio = PIN(ratio, 0.2f, 2.0f);
+	shadowrun_difficulty.level = (short)PIN(next, 0, 3);
+	shadowrun_mode_log("dynamic difficulty: %s; deaths %ld, encounters %ld, adjustment %ld: ratio %.2f, encounter level %d",
+		why, shadowrun_difficulty.deaths, shadowrun_difficulty.encounters, shadowrun_difficulty.adjustment,
+		shadowrun_difficulty.ratio, (int)shadowrun_difficulty.level);
+}
+
+static void shadowrun_difficulty_update(
+	void)
+{
+	struct data_iterator iterator;
+	struct encounter_datum *encounter;
+	short local_player_index;
+
+	if (!shadowrun_difficulty_enabled())
+		return;
+	if (!shadowrun_difficulty.started)
+	{
+		csmemset(&shadowrun_difficulty, 0, sizeof(shadowrun_difficulty));
+		shadowrun_difficulty.started = TRUE;
+		shadowrun_difficulty.ratio = 1.0f;
+		shadowrun_difficulty.level = game_difficulty_level_get();
+	}
+	data_iterator_new(&iterator, encounter_data);
+	while ((encounter = (struct encounter_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long index = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
+		byte *state;
+
+		if (index >= MAXIMUM_SHADOWRUN_DIFFICULTY_ENCOUNTERS || !game_team_is_enemy(_game_team_player, encounter->team_index) ||
+			encounter->original_count <= 0 || encounter->current_count >= encounter->original_count)
+		{
+			continue;
+		}
+		state = &shadowrun_difficulty.encounter_state[index];
+		if (*state >= 2 || (*state == 1 && encounter->current_count > 0))
+			continue;
+		if (*state == 0)
+		{
+			shadowrun_difficulty.encounters++;
+			shadowrun_difficulty.deaths = 0;
+		}
+		if (encounter->current_count == 0)
+		{
+			shadowrun_difficulty.deaths = 0;
+			shadowrun_difficulty.adjustment = 0;
+		}
+		shadowrun_difficulty_update_ratio(encounter->current_count == 0 ?
+			(*state == 0 ? "an encounter's first loss and its last" : "an encounter passed") : "an encounter's first loss");
+		*state = encounter->current_count == 0 ? 2 : 1;
+	}
+	for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
+	{
+		long player_index = local_player_get_player_index(local_player_index);
+		struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		struct object_datum *unit = player && player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+		boolean dead = player && (!unit || TEST_FLAG(unit->object.damage_flags, _object_dead_bit));
+
+		if (dead && !shadowrun_difficulty.player_dead[local_player_index])
+		{
+			shadowrun_difficulty.deaths++;
+			shadowrun_difficulty.encounters = 0;
+			shadowrun_difficulty_update_ratio("a player died");
+		}
+		shadowrun_difficulty.player_dead[local_player_index] = dead;
+	}
+}
+
+real shadowrun_abilities_difficulty_scale(
+	real value,
+	real lower,
+	real upper)
+{
+	if (!shadowrun_difficulty_enabled() || !shadowrun_difficulty.started)
+		return value;
+	/* (a value that grows with the difficulty by the ratio; one that
+	shrinks by two less the ratio) */
+	return lower < upper ? value * shadowrun_difficulty.ratio : value * (2.0f - shadowrun_difficulty.ratio);
+}
+
+boolean shadowrun_abilities_difficulty_command(
+	char const *command,
+	char const *arguments)
+{
+	if (!shadowrun_mode_active())
+		return FALSE;
+	if (!strcmp(command, "game_difficulty_set_ratio") && arguments)
+	{
+		if (!shadowrun_difficulty.started)
+		{
+			csmemset(&shadowrun_difficulty, 0, sizeof(shadowrun_difficulty));
+			shadowrun_difficulty.started = TRUE;
+			shadowrun_difficulty.level = game_difficulty_level_get();
+		}
+		shadowrun_difficulty.ratio = PIN((real)atof(arguments), 0.2f, 2.0f);
+	}
+	shadowrun_mode_log("dynamic difficulty: ratio %.2f, encounter level %d (%s)", shadowrun_difficulty.started ?
+		shadowrun_difficulty.ratio : 1.0f, (int)shadowrun_difficulty.level,
+		shadowrun_difficulty_enabled() ? "on" : "off");
+	return TRUE;
+}
+
 /* ---------- magic and tech pickups, and the AI's drops */
 
 /* the 2005 build's equipment pickup (0xAD010) gives magic for a powerup
@@ -2863,6 +3053,7 @@ static void shadowrun_drops_update(
 	if (last_time == game_time_get())
 		return;
 	last_time = game_time_get();
+	shadowrun_difficulty_update();
 
 	for (index = 0; index < shadowrun_drop_count; index++)
 	{
@@ -3444,6 +3635,7 @@ void shadowrun_abilities_reset(
 	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CREATURES; creature++)
 		shadowrun_creatures[creature].object_index = NONE;
 	shadowrun_drop_count = 0;
+	shadowrun_difficulty.started = FALSE;
 	csmemset(shadowrun_player_races, 0, sizeof(shadowrun_player_races));
 	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CLIMBERS; creature++)
 		shadowrun_climbers[creature].object_index = NONE;

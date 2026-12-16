@@ -2238,6 +2238,11 @@ static const struct config_setting config_settings[] =
 		"Shadowrun mode only: how Tree of Life is cast: 0 thrown, as the 2005\n"
 		"build's grenade, where the map's globals have it (the default), 1 planted\n"
 		"where the aim meets the ground (the 2004 build's)." },
+	{ "shadowrun.dynamic_difficulty", _config_boolean, "true", "HALO_SHADOWRUN_DYNAMIC_DIFFICULTY", _environment_value,
+		_platform_desktop,
+		"Shadowrun mode only: the 2005 campaign's dynamic difficulty, on as FASA\n"
+		"shipped it: enemies hit harder as encounters fall without a death, softer\n"
+		"after deaths." },
 	{ "shadowrun.objective_marker", _config_boolean, "true", "HALO_SHADOWRUN_OBJECTIVE_MARKER", _environment_value,
 		_platform_desktop,
 		"Shadowrun mode only: a marker with its distance over the artifact's\n"

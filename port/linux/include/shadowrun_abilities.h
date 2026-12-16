@@ -146,6 +146,11 @@ real shadowrun_abilities_weapon_error_scale(long player_index, long weapon_index
 boolean shadowrun_abilities_touch_item(long player_index, long item_index);
 /* "ai_drop_equipment_when_dead <ai> <5 health | 7 teleport>" */
 boolean shadowrun_abilities_drop_command(char const *arguments);
+/* the 2005 campaign's dynamic difficulty: a globals' difficulty value
+scaled (its levels' values below and at the difficulty), and the console's
+game_difficulty_set_ratio / game_difficulty_get_ratio */
+real shadowrun_abilities_difficulty_scale(real value, real lower, real upper);
+boolean shadowrun_abilities_difficulty_command(char const *command, char const *arguments);
 void shadowrun_abilities_use_tech(long player_index, long tech);
 char const *shadowrun_abilities_tech_name(long tech);
 char const *shadowrun_abilities_loadout_name(long loadout);
