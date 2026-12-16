@@ -167,6 +167,7 @@ enum
 {
 	SHADOWRUN_2005_SETTINGS_MONEY_SHARE = 0x934,  /* real: of a player's money, to its unit's master (0xA0550) */
 	SHADOWRUN_2005_SETTINGS_OVERTIME = 0x938,     /* long: seconds a round runs past its time with the artifact out */
+	SHADOWRUN_2005_SETTINGS_PLAY_ON = 0xEC,       /* byte: out of lives, one still spawns, out of it (0xA2270, its player's 0x90) */
 	SHADOWRUN_2005_SETTINGS_SIZE = 0x93C,
 };
 
@@ -193,11 +194,16 @@ struct shadowrun_player
 		playing on past its lives this round, with the settings' 0x08 on
 		(its HUD's "Z O M B I E") */
 	long quit_logged_round;     /* (the round its quit was logged in, + 1) */
+	/* (the 2005 build's Assault) its deaths in the game (its player's
+	0x10A, its kills 0xF0) and its extra lives this round (0x2B8E74) */
+	long game_deaths;
+	long extra_lives;
 };
 
 /* ---------- prototypes */
 
 long find_best_starting_location_index(long player_index);
+static void shadowrun_catch_up_lives(void);
 boolean network_game_distributed_client(void);
 
 /* ---------- globals */
@@ -231,6 +237,7 @@ static struct
 	long overtime_start_time;
 	long overtime_ticks;
 	real money_share;
+	boolean play_on;
 	boolean artifact_warning;   /* 0x2A2388: red has it, a sound each 600 ticks */
 	long artifact_warning_ticks;/* 0x2A238C */
 	boolean capturing;          /* 0x2A243C: a carrier reached a capture point */
@@ -281,6 +288,7 @@ static void shadowrun_read_settings(
 	shadowrun_globals.overtime = FALSE;
 	shadowrun_globals.overtime_ticks = 0;
 	shadowrun_globals.money_share = 0.0f;
+	shadowrun_globals.play_on = FALSE;
 	shadowrun_mode_log("game type: %s (the %s build's rules)", shadowrun_globals.build_2005 ? "Assault" : "ShadowRun",
 		shadowrun_globals.build_2005 ? "2005" : "2004");
 	if (block && block->count > 0 && block->address)
@@ -294,8 +302,10 @@ static void shadowrun_read_settings(
 			shadowrun_globals.overtime_ticks =
 				*(long const *)(element + SHADOWRUN_2005_SETTINGS_OVERTIME) * TICKS_PER_SECOND;
 			shadowrun_globals.money_share = *(real const *)(element + SHADOWRUN_2005_SETTINGS_MONEY_SHARE);
-			shadowrun_mode_log("2005 rules: overtime %ld s with the artifact out, money share %.2f",
-				shadowrun_globals.overtime_ticks / TICKS_PER_SECOND, shadowrun_globals.money_share);
+			shadowrun_globals.play_on = *(element + SHADOWRUN_2005_SETTINGS_PLAY_ON) != 0;
+			shadowrun_mode_log("2005 rules: overtime %ld s with the artifact out, money share %.2f%s",
+				shadowrun_globals.overtime_ticks / TICKS_PER_SECOND, shadowrun_globals.money_share,
+				shadowrun_globals.play_on ? ", out of lives play on" : "");
 		}
 		shadowrun_mode_log("rules from the globals: %ld rounds (%ld to win), %ld s each, buy %ld s, between %ld s, "
 			"lives red %ld blue %ld%s", shadowrun_globals.settings.round_count, shadowrun_globals.settings.rounds_to_win,
@@ -347,8 +357,25 @@ static void shadowrun_add_money(
 	struct shadowrun_player *player = shadowrun_player_get(player_index);
 
 	/* (a network client has its money from its host) */
-	if (player && !network_game_distributed_client())
-		player->money = MAX(player->money + amount, 0);
+	if (!player || network_game_distributed_client())
+		return;
+	/* (the 2005 build's Assault, its 0xA0550: a player whose unit is
+	another's creature (its unit's 0x5DC) gives that one the settings'
+	share of what it earns, 0x934; 0 on its maps) */
+	if (shadowrun_globals.build_2005 && shadowrun_globals.money_share > 0.0f && amount > 0 &&
+		player_get(player_index)->unit_index != NONE)
+	{
+		long master = shadowrun_abilities_creature_caster(player_get(player_index)->unit_index);
+
+		if (master != NONE && master != player_index && shadowrun_player_get(master))
+		{
+			long share = (long)((real)amount * PIN(shadowrun_globals.money_share, 0.0f, 1.0f));
+
+			amount -= share;
+			shadowrun_add_money(master, share);
+		}
+	}
+	player->money = MAX(player->money + amount, 0);
 }
 
 /* every player of a team given money (its 0x95520) */
@@ -613,8 +640,51 @@ static void shadowrun_new_round(
 		game_show_score_team(0, _shadowrun_message_you_are_on_attack);
 	}
 	shadowrun_globals.team_lives[0] = shadowrun_globals.team_lives[1] = 0;
+	if (shadowrun_globals.build_2005)
+		shadowrun_catch_up_lives();
 	shadowrun_globals.buy_menus_closed = FALSE;
 	shadowrun_mode_log("round %ld: the buy phase", shadowrun_globals.round + 1);
+}
+
+/* the 2005 build's Assault's lives for the behind (its new round,
+0xA2B30): the team with fewer rounds won gets up to its players times the
+rounds it is behind, at random (0x2B8E58/0x2B8E5C); each player with more
+deaths than kills in the game up to the difference (its player's 0x10A
+less 0xF0, 0x2B8E74). Ours: its random draws' ranges read from where its
+arguments are made, not traced through 0x1BDE50 */
+static void shadowrun_catch_up_lives(
+	void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	long players[NUMBER_OF_SHADOWRUN_TEAMS] = { 0, 0 };
+	long behind;
+	long team;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct shadowrun_player *round_player = shadowrun_player_get(iterator.datum_index);
+
+		if (player->quit_out_of_game)
+			continue;
+		players[shadowrun_team(player->team_index)]++;
+		if (round_player)
+		{
+			long owed = round_player->game_deaths - round_player->kills;
+
+			round_player->extra_lives = owed > 0 ? random_range(0, (short)MIN(owed, 100) + 1) : 0;
+		}
+	}
+	behind = shadowrun_globals.team_rounds[0] - shadowrun_globals.team_rounds[1];
+	team = behind > 0 ? 1 : 0;
+	behind = behind < 0 ? -behind : behind;
+	if (behind > 0)
+	{
+		shadowrun_globals.team_lives[team] = random_range(0, (short)MIN(behind * players[team], 100) + 1);
+		shadowrun_mode_log("Assault: team %ld, %ld rounds behind, gets %ld lives", team, behind,
+			shadowrun_globals.team_lives[team]);
+	}
 }
 
 /* whether a team has someone alive, or a life left to come back with */
@@ -646,7 +716,7 @@ static void shadowrun_teams_alive(
 			{
 				round_player->zombie = round_player->deaths >= lives &&
 					round_player->death_round == shadowrun_globals.round && !shadowrun_globals.between_rounds &&
-					shadowrun_globals.settings.no_elimination;
+					(shadowrun_globals.settings.no_elimination || (shadowrun_globals.build_2005 && shadowrun_globals.play_on));
 			}
 		}
 	}
@@ -1376,6 +1446,7 @@ static void shadowrun_engine_player_killed_player(
 	{
 		dead->death_round = shadowrun_globals.round;
 		dead->deaths++;
+		dead->game_deaths++;
 	}
 }
 
@@ -1432,8 +1503,25 @@ static boolean shadowrun_engine_player_may_spawn(
 		return FALSE;
 	if (round_player && round_player->death_round == shadowrun_globals.round && round_player->deaths >= lives)
 	{
+		/* (the 2005 build's Assault, its 0xA2270: its own extra lives
+		first, then the team's; out of both, with the settings' 0xEC on,
+		it plays on out of it, else it waits) */
+		if (shadowrun_globals.build_2005 && round_player->extra_lives > 0)
+		{
+			round_player->extra_lives--;
+			shadowrun_mode_log("player %08lX spawns on an extra life (%ld left)", (unsigned long)player_index,
+				round_player->extra_lives);
+			return TRUE;
+		}
 		if (shadowrun_globals.team_lives[team] < 1)
+		{
+			if (shadowrun_globals.build_2005 && shadowrun_globals.play_on)
+			{
+				round_player->zombie = TRUE;
+				return TRUE;
+			}
 			return FALSE;
+		}
 		shadowrun_globals.team_lives[team]--;
 	}
 	return TRUE;
@@ -1524,6 +1612,7 @@ boolean game_engine_shadowrun_hud_state(
 		end = shadowrun_globals.round_start_time + settings->round_seconds * TICKS_PER_SECOND;
 	}
 	state->ticks_left = end - game_time_get();
+	state->overtime = state->phase == 0 && shadowrun_globals.overtime;
 	state->artifact_taken = shadowrun_globals.artifact_taken;
 	state->capturing = shadowrun_globals.capturing;
 	state->capture_ticks = shadowrun_globals.capture_ticks;

@@ -3836,6 +3836,19 @@ static void mutliplayer_settings_select_list_update_displayed_items(
 			{
 				long string_index = (profile->flags >> 8) + 10;
 
+				/* port: the Shadowrun prototype's Assault (the 2005
+				build's rules), past its map's 27 */
+				if (shadowrun_mode_active() && (profile->flags >> 8) >= 27)
+				{
+					if (label_box->parameters.text_box.text)
+					{
+						ustrncpy(label_box->parameters.text_box.text,
+							L"Red takes the\r\nartifact to the\r\ndelivery point.\r\nBlue defends it.", 0xFF);
+						label_box->parameters.text_box.text[0xFF] = 0;
+					}
+					description_container->visible = TRUE;
+					continue;
+				}
 #ifdef HALO_GAME_BROWSER
 				/* port: Bomb's built-in game types, past the map's
 				descriptions */

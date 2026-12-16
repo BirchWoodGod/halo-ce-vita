@@ -2221,7 +2221,11 @@ void shadowrun_buy_menu_rasterize(
 					time_color.red = 0.5f;
 					time_color.green = seconds < 11 ? 0.0f : 0.5f;
 				}
-				if (minutes > 0 || seconds > 0 || !state.artifact_taken)
+				/* (the 2005 build's Assault's HUD, 0xA0D00: its overtime
+				counted down as "Sudden Death") */
+				if (state.overtime)
+					snprintf(text, sizeof(text), "Sudden Death: %ld:%02ld", minutes, seconds);
+				else if (minutes > 0 || seconds > 0 || !state.artifact_taken)
 					snprintf(text, sizeof(text), "%ld:%02ld", minutes, seconds);
 				else
 					snprintf(text, sizeof(text), "Sudden Death");

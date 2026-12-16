@@ -44,6 +44,7 @@ struct shadowrun_hud_state
 	boolean last_survivor;
 	long lives;
 	boolean zombie;   /* its player's 0x3F: "Z O M B I E" */
+	boolean overtime; /* the 2005 build's Assault: "Sudden Death: m:ss" (0xA0D00) */
 };
 boolean game_engine_shadowrun_hud_state(long player_index, struct shadowrun_hud_state *state);
 

@@ -253,14 +253,16 @@ static struct playlist_profile_data playlist_profile_default_data =
 #ifdef HALO_GAME_BROWSER
 /* port: the port's own built-in gametypes, after the map's 26 (their names
 are the port's: the map's string list has none) */
-static struct
+struct playlist_profile_port_default
 {
 	struct game_variant *(*build)(struct game_variant *variant);
 	wchar_t const *name;
 	/* (the game modes layer's built-ins: game_mode_builtin's index, whose
 	PC options and further options the file holds; NONE for the others) */
 	long mode_builtin;
-} const playlist_profile_port_defaults[] =
+};
+
+static struct playlist_profile_port_default const playlist_profile_port_defaults_list[] =
 {
 	{ build_game_variant_bomb, L"Bomb", NONE },
 	{ build_game_variant_grifball, L"Grifball", NONE },
@@ -272,7 +274,18 @@ static struct
 	{ build_game_variant_hc_king, L"HC King", 4 },
 };
 #define NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES \
-	(short)(sizeof(playlist_profile_port_defaults) / sizeof(playlist_profile_port_defaults[0]))
+	(short)(sizeof(playlist_profile_port_defaults_list) / sizeof(playlist_profile_port_defaults_list[0]))
+
+/* port: the Shadowrun prototype's own after its map's list (ShadowRun, the
+2004 build's rules, then Halo's 26): Assault, the 2005 build's rules
+(game_engine_shadowrun.c) */
+static struct playlist_profile_port_default const playlist_profile_shadowrun_defaults[] =
+{
+	{ build_game_variant_shadowrun_assault, L"Assault", NONE },
+};
+
+#define playlist_profile_port_defaults \
+	(shadowrun_mode_active() ? playlist_profile_shadowrun_defaults : playlist_profile_port_defaults_list)
 #else
 #define NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES 0
 #endif
@@ -287,12 +300,16 @@ static long playlist_profile_map_default_count(
 	return NUMBER_OF_DEFAULT_PLAYLIST_PROFILES + (shadowrun_mode_active() ? 1 : 0);
 }
 
-/* port: the port's own built-ins after them (none in Shadowrun mode: its
-executable has none, and Bomb's slot is its game type's) */
+/* port: the port's own built-ins after them (in Shadowrun mode its own
+one, Assault: Bomb's slot is its game type's) */
 static long playlist_profile_port_default_count(
 	void)
 {
+#ifdef HALO_GAME_BROWSER
+	return shadowrun_mode_active() ? (long)NUMBEROF(playlist_profile_shadowrun_defaults) : NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES;
+#else
 	return shadowrun_mode_active() ? 0 : NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES;
+#endif
 }
 
 /* port: the map's default profile_index, built */
