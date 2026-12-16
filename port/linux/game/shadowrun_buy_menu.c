@@ -1065,7 +1065,7 @@ player's steps, comma-separated, one each second and the next once it is
 done: buy:<item name> (bought through the open menu, as its select button
 does), round (waits for the round to be played), close (the menu shut),
 select:<slot> (the wheel's choice), cast (the grenade button, a few ticks),
-wait:<seconds>. Through the same calls as a player's buttons, so a network
+wait:<seconds>, grenades:<count>. Through the same calls as a player's buttons, so a network
 client's purchases and casts go to its host as a player's would */
 /* its hints (both builds, 30 of them): the globals tag's Shadowrun
 element's string list (0x9C, "shadowrunstuff\\deadcam", its index at 0xA8),
@@ -1290,7 +1290,8 @@ static void shadowrun_test_plan(
 	else if (!strncmp(text, "look:", 5))
 	{
 		/* (the flying camera that far in front of the player's unit,
-		looking back at it: its head, its race's size) */
+		looking back at it: its head, its race's size; negative, that far
+		behind it looking ahead) */
 		struct player_datum *player = player_try_and_get(player_index);
 		struct unit_datum *unit = player && player->unit_index != NONE ?
 			(struct unit_datum *)object_try_and_get(player->unit_index) : NULL;
@@ -1304,8 +1305,14 @@ static void shadowrun_test_plan(
 			position.x += forward.i * distance;
 			position.y += forward.j * distance;
 			position.z += 0.55f;
-			forward.i = -forward.i;
-			forward.j = -forward.j;
+			/* (a negative distance: behind it, looking past it) */
+			if (distance >= 0.0f)
+			{
+				forward.i = -forward.i;
+				forward.j = -forward.j;
+			}
+			else
+				position.z += 0.6f;
 			forward.k = -0.2f;
 			normalize3d(&forward);
 			director_set_flying_camera(local_player_index, &position, &forward);
@@ -1340,6 +1347,15 @@ static void shadowrun_test_plan(
 	}
 	else if (!strncmp(text, "wait:", 5))
 		next_time = now + atol(text + 5) * TICKS_PER_SECOND;
+	else if (!strncmp(text, "grenades:", 9))
+	{
+		/* (the player's unit given that many grenades: for the enemies'
+		dodges, shadowrun_enemies.c) */
+		struct player_datum *player = player_try_and_get(player_index);
+
+		if (player && player->unit_index != NONE && object_try_and_get(player->unit_index))
+			unit_get(player->unit_index)->unit.grenade_counts[0] = (char)atol(text + 9);
+	}
 	if (!done)
 		return;
 	shadowrun_mode_log("test: plan step \"%s\"", text);

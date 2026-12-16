@@ -464,6 +464,7 @@ static const struct settings_row settings_rows[] =
 	{ _in_guide, "WHEEL", "shadowrun.wheel", _kind_choices, shadowrun_build_choices, NULL, 0, 0 },
 	{ _in_guide, "BUY MENU", "shadowrun.buy_menu", _kind_choices, shadowrun_build_choices, NULL, 0, 0 },
 	{ _in_guide, "OBJECTIVE MARKER", "shadowrun.objective_marker", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "UNUSED ENEMIES", "shadowrun.unused_enemies", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "GUIDE BUTTON", "controls.delta_button", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "CONFIRM BUTTON", "delta.confirm_button", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_guide, "RUMBLE", "delta.rumble", _kind_toggle, NULL, NULL, 0, 0 },
@@ -1038,7 +1039,7 @@ static const char *const about_lines[] =
 settings_page_count) */
 static const char *const shadowrun_lines[] =
 {
-	"shadowrun.hud", "shadowrun.wheel", "shadowrun.buy_menu", "shadowrun.objective_marker",
+	"shadowrun.hud", "shadowrun.wheel", "shadowrun.buy_menu", "shadowrun.objective_marker", "shadowrun.unused_enemies",
 	NULL
 };
 #ifdef SETTINGS_ALL_IN_GUIDE

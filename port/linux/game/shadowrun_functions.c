@@ -22,6 +22,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_mode.h"
 #include "shadowrun_abilities.h"
 #include "shadowrun_functions.h"
+#include "shadowrun_enemies.h"
 
 #include <string.h>
 
@@ -45,6 +46,11 @@ static struct hs_function_definition shadowrun_functions[] =
 	id + 1 */
 	SHADOWRUN_FUNCTION("player_set_magic", _hs_type_void, 1, _hs_type_long_integer,
 		"selects the spell with this number for every player"),
+	/* port: ours, not FASA's: the map's unused enemies (The Artifact's
+	Ninja, sp2's claws marine) placed in front of the first player
+	(shadowrun_enemies.c) */
+	SHADOWRUN_FUNCTION("sr_place_ninjas", _hs_type_void, 1, _hs_type_short_integer,
+		"places this many of the map's unused enemies (the Ninja, the claws marine) in front of the player"),
 };
 
 #define SHADOWRUN_FUNCTION_COUNT ((long)(sizeof(shadowrun_functions) / sizeof(*shadowrun_functions)))
@@ -96,6 +102,15 @@ static void shadowrun_function_evaluate(
 	arguments = hs_macro_function_evaluate(function_index, thread_index, initialize);
 	if (!arguments)
 		return;
+	if (!strcmp(function->name, "sr_place_ninjas"))
+	{
+		short wanted = *(short *)arguments;
+
+		shadowrun_mode_log("script: (sr_place_ninjas %d) placed %ld", wanted,
+			shadowrun_enemies_place_near_player(wanted));
+		hs_return(thread_index, 0);
+		return;
+	}
 	magic = arguments[0];
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)

@@ -2222,6 +2222,10 @@ static const struct config_setting config_settings[] =
 		"Shadowrun mode only: a marker with its distance over the artifact's\n"
 		"carrier, the artifact where it lies, and the delivery point while you\n"
 		"carry it." },
+	{ "shadowrun.unused_enemies", _config_boolean, "false", "HALO_SHADOWRUN_UNUSED_ENEMIES", _environment_value,
+		_platform_desktop,
+		"Shadowrun mode only: the enemies its maps have but never place: two\n"
+		"Ninjas in The Artifact, two teleporting marines in sp2's office." },
 	{ "game.forge", _config_boolean, DEFAULT_FORGE, "HALO_FORGE", _environment_value, _platform_all,
 		"Forge, the layout editor of the multiplayer maps and the campaign\n"
 		"missions (their AI characters): FORGE in the Multiplayer menu, and the\n"
