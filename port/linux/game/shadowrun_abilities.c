@@ -309,6 +309,24 @@ static byte const *shadowrun_tech_tag(struct unit_datum *unit, long which);
 static real shadowrun_glider_scale(struct unit_datum *unit);
 
 /* the player's unit's abilities, started again for a new unit */
+/* its races (the srud's 0x160 block, 0xA00 each, both builds: human,
+troll, elf, dwarf, hologram; its executable's enum at 0x2AA308): each
+player's pick (the 2005 build's player 0x214, its unit's 0x794; the 2004
+build's unit 0x730, always 0 there), kept across its lives, forgotten
+with a new map */
+static long shadowrun_player_races[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+static char const *const shadowrun_race_names[] = { "human", "troll", "elf", "dwarf", "hologram" };
+
+static long shadowrun_player_race(
+	long player_index)
+{
+	long absolute_index = player_index == NONE ? NONE : DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+
+	return VALID_INDEX(absolute_index, HALO_PORT_MAXIMUM_NETWORK_PLAYERS) ? shadowrun_player_races[absolute_index] : 0;
+}
+
+static void shadowrun_race_apply(long unit_index);
+
 static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
 	long unit_index,
 	long player_index)
@@ -337,6 +355,7 @@ static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
 			abilities->summon_actor_indices[thorn] = NONE;
 		for (thorn = 0; thorn < MAXIMUM_SHADOWRUN_ZOMBIES; thorn++)
 			abilities->zombie_actor_indices[thorn] = NONE;
+		shadowrun_race_apply(unit_index);
 	}
 	return abilities;
 }
@@ -411,8 +430,16 @@ static byte const *shadowrun_unit_level(
 	if (unit_data_index == NONE)
 		return NULL;
 	unit_data = (byte const *)tag_get(SHADOWRUN_UNIT_DATA_TAG, unit_data_index);
-	return unit_data ? shadowrun_block_element((struct tag_block const *)(unit_data + SHADOWRUN_UNIT_DATA_LEVELS),
-		0, SHADOWRUN_UNIT_DATA_LEVEL_SIZE) : NULL;
+	if (!unit_data)
+		return NULL;
+	/* (its race's: the player's pick, else the first, human) */
+	{
+		struct tag_block const *races = (struct tag_block const *)(unit_data + SHADOWRUN_UNIT_DATA_LEVELS);
+		byte const *race = shadowrun_block_element(races, shadowrun_player_race(unit->unit.player_index),
+			SHADOWRUN_UNIT_DATA_LEVEL_SIZE);
+
+		return race ? race : shadowrun_block_element(races, 0, SHADOWRUN_UNIT_DATA_LEVEL_SIZE);
+	}
 }
 
 /* essence back (its 0x168B60): once the delay has passed since the last
@@ -2604,6 +2631,7 @@ void shadowrun_abilities_reset(
 
 	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CREATURES; creature++)
 		shadowrun_creatures[creature].object_index = NONE;
+	csmemset(shadowrun_player_races, 0, sizeof(shadowrun_player_races));
 	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CLIMBERS; creature++)
 		shadowrun_climbers[creature].object_index = NONE;
 	for (creature = 0; creature < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; creature++)
@@ -2974,5 +3002,92 @@ boolean shadowrun_abilities_biped_jump(
 	if ((climber = shadowrun_climber_get(biped_index)) != NULL)
 		climber->stun_ticks = 15;
 	*up = ground_plane->n;
+	return TRUE;
+}
+
+/* its race applied to a unit (its 0x1740D0): its size (the race's 0x100)
+and its health's most (0x128, a real; a unit without its own, 0x1B8); its
+essence's most and rate follow its race's level (shadowrun_unit_level).
+Not yet: its head (0x104's scenery, 0x16C670), its 0x200 and 0x300 blocks
+(the troll's, the dwarf's antimagic), the elf's heal effect (0x13C) */
+static void shadowrun_race_apply(
+	long unit_index)
+{
+	struct unit_datum *unit = unit_index != NONE ? (struct unit_datum *)object_try_and_get(unit_index) : NULL;
+	byte const *race;
+
+	if (!unit || unit->object.type != _object_type_biped)
+		return;
+	race = shadowrun_unit_level(unit);
+	if (!race)
+		return;
+	if (*(real const *)(race + 0x100) > 0.0f)
+		unit->object.scale = *(real const *)(race + 0x100);
+	if (*(real const *)(race + 0x128) > 0.0f)
+		unit->object.maximum_body_vitality = *(real const *)(race + 0x128);
+}
+
+long shadowrun_abilities_race_count(
+	long player_index)
+{
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+	struct unit_datum *unit;
+	byte const *biped_definition;
+	byte const *unit_data;
+	long unit_data_index;
+	long count;
+
+	if (!shadowrun_mode_active() || !player || player->unit_index == NONE)
+		return 0;
+	unit = (struct unit_datum *)object_try_and_get(player->unit_index);
+	if (!unit || unit->object.type != _object_type_biped)
+		return 0;
+	biped_definition = (byte const *)object_definition_get(unit->definition_index);
+	unit_data_index = *(long const *)(biped_definition + SHADOWRUN_BIPED_UNIT_DATA_INDEX);
+	unit_data = unit_data_index != NONE ? (byte const *)tag_get(SHADOWRUN_UNIT_DATA_TAG, unit_data_index) : NULL;
+	count = unit_data ? ((struct tag_block const *)(unit_data + SHADOWRUN_UNIT_DATA_LEVELS))->count : 0;
+	/* (its menu lists the four playable: the fifth is the hologram's) */
+	return MIN(count, 4);
+}
+
+char const *shadowrun_abilities_race_name(
+	long race)
+{
+	return race >= 0 && race < (long)NUMBEROF(shadowrun_race_names) ? shadowrun_race_names[race] : "";
+}
+
+long shadowrun_abilities_race(
+	long player_index)
+{
+	return shadowrun_player_race(player_index);
+}
+
+/* its race page's pick (its 0x93A90 with 0x413CF5 set): the race's money
+(0x154: 1500 a human's) given once, its unit made it now */
+boolean shadowrun_abilities_set_race(
+	long player_index,
+	long race)
+{
+	long absolute_index = player_index == NONE ? NONE : DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	if (!player || !VALID_INDEX(absolute_index, HALO_PORT_MAXIMUM_NETWORK_PLAYERS) ||
+		race < 0 || race >= shadowrun_abilities_race_count(player_index))
+	{
+		return FALSE;
+	}
+	shadowrun_player_races[absolute_index] = race;
+	shadowrun_race_apply(player->unit_index);
+	{
+		struct unit_datum *unit = (struct unit_datum *)object_try_and_get(player->unit_index);
+		byte const *level = unit ? shadowrun_unit_level(unit) : NULL;
+		long money = level ? *(long const *)(level + 0x154) : 0;
+
+		if (money > 0 && game_engine_shadowrun_running())
+			game_engine_shadowrun_set_money(player_index, game_engine_shadowrun_money(player_index) + money);
+		shadowrun_mode_log("race: player %08lX is a %s (%.2f size, %ld health, %ld money)", (unsigned long)player_index,
+			shadowrun_abilities_race_name(race), unit ? unit->object.scale : 0.0f,
+			unit ? (long)unit->object.maximum_body_vitality : 0L, money);
+	}
 	return TRUE;
 }

@@ -105,6 +105,7 @@ enum
 	_shadowrun_request_gift,
 	_shadowrun_request_rack,
 	_shadowrun_request_select,
+	_shadowrun_request_race,
 	NUMBER_OF_SHADOWRUN_REQUESTS
 };
 

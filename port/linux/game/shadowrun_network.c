@@ -280,6 +280,9 @@ static void shadowrun_network_host_request(
 			shadowrun_abilities_select(player_index, argument);
 			done = shadowrun_abilities_selected(player_index) == argument;
 			break;
+		case _shadowrun_request_race:
+			done = shadowrun_abilities_set_race(player_index, argument);
+			break;
 		}
 		shadowrun_mode_log("network: machine %d asks for player %08lX: request %u kind %ld (%ld): %s", machine_index,
 			(unsigned long)player_index, (unsigned)number, kind, argument, done ? "done" : "refused");

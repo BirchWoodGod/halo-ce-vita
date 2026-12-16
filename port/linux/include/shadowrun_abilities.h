@@ -118,4 +118,11 @@ boolean shadowrun_abilities_essence(long player_index, real *essence, long *maxi
 /* the HUD's name of a slot (its table at 0x28F3CC + 0x18) */
 char const *shadowrun_abilities_slot_name(long slot);
 
+/* its races (the srud's 0x160 block): how many the player may pick, a
+race's name, the player's, its pick (FALSE refused) */
+long shadowrun_abilities_race_count(long player_index);
+char const *shadowrun_abilities_race_name(long race);
+long shadowrun_abilities_race(long player_index);
+boolean shadowrun_abilities_set_race(long player_index, long race);
+
 #endif
