@@ -30,6 +30,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "errors.h"
 #include "halo_map_packs.h"
 #include "map_kind.h"
+#include "content_map_header.h"
 #include "shadowrun_mode.h"
 #include "interface/ui_widget.h"
 #include "interface/ui_widget_instance.h"
@@ -106,6 +107,25 @@ static boolean shadowrun_mode_pack_present(
 	(void)pack;
 	return FALSE;
 #endif
+}
+
+boolean shadowrun_mode_build(
+	char const *build,
+	unsigned long size)
+{
+	int kind = content_map_build_of(build, size);
+
+	return kind == CONTENT_MAP_BUILD_SHADOWRUN || kind == CONTENT_MAP_BUILD_SHADOWRUN_2005 ? TRUE : FALSE;
+}
+
+unsigned long shadowrun_mode_tag_cache_offset(
+	void)
+{
+	extern char const *cache_files_open_build(void);
+	char const *build = cache_files_open_build();
+
+	return build && content_map_build_of(build, 0x20) == CONTENT_MAP_BUILD_SHADOWRUN_2005 ?
+		CONTENT_MAP_TAG_BASE_SHADOWRUN_2005 - CONTENT_MAP_TAG_BASE_SHADOWRUN : 0;
 }
 
 void shadowrun_mode_register(

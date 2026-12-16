@@ -20,6 +20,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 /* the save root's folder its profiles, gametypes and saved games are in */
 #define SHADOWRUN_MODE_SAVE_FOLDER "shadowrun"
 
+/* its two builds' memory (content_map_header.h): one tag cache from the
+2004 build's tags (0x803B0000) to the top of the 2005 build's structure
+bsps (0x8201B000), each map's 0x197D000 bytes of it at its own build's
+address; and the game state above it (Halo's, 0x81E00000 here, is inside
+it). Only in this mode */
+#define SHADOWRUN_MODE_TAG_CACHE_REGION_SIZE 0x1C6B000UL
+#define SHADOWRUN_MODE_GAME_STATE_BASE 0x82100000UL
+
 /* the game types its maps' starting locations and equipment name: its own
 game type (6, the slot of Bungie's cut terminator game type; ours is
 game_engine_shadowrun), and every game type but it (15, past Halo's 12 to
@@ -32,6 +40,14 @@ enum
 
 /* whether Shadowrun mode is on: with the s pack's menus */
 boolean shadowrun_mode_active(void);
+
+/* whether a header's build (size bytes of it at most) is one of the
+prototype's: 2004's 02.03.22.0274 or 2005's 01.12.07.0132 */
+boolean shadowrun_mode_build(char const *build, unsigned long size);
+
+/* the open map's tag cache past the mode's (stubbs_mode_tag_cache_offset):
+0x2EE000 for a 2005 map, else 0 */
+unsigned long shadowrun_mode_tag_cache_offset(void);
 
 /* its hooks in the map code (map_kind.h: its kind, its menus in
 assets_shadowrun/maps, its levels its own campaign's), registered at the

@@ -483,6 +483,7 @@ unsigned long cache_files_build_tag_cache_size(
 	case CONTENT_MAP_BUILD_JAPANESE:
 		return CACHE_FILE_JAPANESE_TAG_CACHE_SIZE;
 	case CONTENT_MAP_BUILD_SHADOWRUN:
+	case CONTENT_MAP_BUILD_SHADOWRUN_2005:
 		return CACHE_FILE_SHADOWRUN_TAG_CACHE_SIZE;
 	default:
 		break;
@@ -707,6 +708,14 @@ void *cache_files_tag_cache(
 	*size = cache_file_tag_cache_size();
 
 	return physical_memory_get_tag_cache_base_address();
+}
+
+/* SPIKE: the open map's build (its header's, 0x20 bytes, not always ended),
+for the Shadowrun prototype's two builds' tag caches (shadowrun_mode.c) */
+char const *cache_files_open_build(
+	void)
+{
+	return cache_file_globals.header.build;
 }
 
 char const *cache_files_map_directory(
@@ -1023,7 +1032,8 @@ void cache_files_enable_writes(
 {
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: (Stubbs mode's tag cache is lower: port/linux/game/stubbs_mode.c) */
-	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000), TAG_CACHE_MAXIMUM_SIZE, PAGE_READWRITE);
+	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000),
+		stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE), PAGE_READWRITE);
 #else
 	/* port: (all of it: a map of a build with a larger one may load next) */
 	XPhysicalProtect((void *)0x803A6000, TAG_CACHE_MAXIMUM_SIZE, PAGE_READWRITE);
@@ -1037,7 +1047,8 @@ void cache_files_disable_writes(
 {
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: (Stubbs mode's tag cache is lower: port/linux/game/stubbs_mode.c) */
-	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000), TAG_CACHE_MAXIMUM_SIZE, PAGE_READONLY);
+	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000),
+		stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE), PAGE_READONLY);
 #else
 	/* port: (all of it: past the map's build's tag cache, nothing is
 	written either) */
@@ -1382,8 +1393,7 @@ char const *cache_files_multiplayer_region(
 	System Link menus in its own mode, as its maps play there
 	(cache_files_map_plays_multiplayer) */
 	if (shadowrun_mode_active() &&
-		content_map_build_of(cache_file_globals.header.build, sizeof(cache_file_globals.header.build)) ==
-			CONTENT_MAP_BUILD_SHADOWRUN)
+		shadowrun_mode_build(cache_file_globals.header.build, sizeof(cache_file_globals.header.build)))
 	{
 		return "NTSC";
 	}
@@ -1463,7 +1473,7 @@ boolean cache_files_map_plays_multiplayer(
 	/* port: the Shadowrun prototype's maps (build 02.03.22.0274) in its own
 	mode, whose machines all play its pack's files (shadowrun_mode.c) */
 	if (shadowrun_mode_active() &&
-		content_map_build_of(header.build, sizeof(header.build)) == CONTENT_MAP_BUILD_SHADOWRUN)
+		shadowrun_mode_build(header.build, sizeof(header.build)))
 	{
 		return TRUE;
 	}

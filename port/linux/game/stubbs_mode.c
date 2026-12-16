@@ -69,6 +69,24 @@ unsigned long stubbs_mode_tag_cache_base(
 	return stubbs_mode_active() ? STUBBS_XBOX_TAG_CACHE_BASE : halo_base;
 }
 
+unsigned long stubbs_mode_tag_cache_region_size(
+	unsigned long halo_size)
+{
+	return shadowrun_mode_active() ? SHADOWRUN_MODE_TAG_CACHE_REGION_SIZE : halo_size;
+}
+
+unsigned long stubbs_mode_tag_cache_offset(
+	void)
+{
+	return shadowrun_mode_active() ? shadowrun_mode_tag_cache_offset() : 0;
+}
+
+unsigned long stubbs_mode_game_state_base(
+	unsigned long halo_base)
+{
+	return shadowrun_mode_active() ? SHADOWRUN_MODE_GAME_STATE_BASE : halo_base;
+}
+
 void stubbs_mode_log(
 	char const *format,
 	...)
