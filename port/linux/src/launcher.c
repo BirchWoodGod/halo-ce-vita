@@ -3157,6 +3157,7 @@ int launcher_restart_to_setup(void)
 	if (update_start_in_place_with(path, "--setup"))
 	{
 		platform_log("launcher: SETUP: starting again on the setup screen in this same process");
+		platform_release_window();
 		exit(EXIT_SUCCESS);
 	}
 #endif
@@ -3166,6 +3167,7 @@ int launcher_restart_to_setup(void)
 		return 0;
 	}
 	platform_log("launcher: SETUP: starting again on the setup screen");
+	platform_release_window();
 	exit(EXIT_SUCCESS);
 	return 1;
 }
@@ -3186,6 +3188,7 @@ static void play(void)
 	if (launcher.restart_needed && restart_with(launcher.mode >= 0 && launcher.mode < launcher.mode_count ?
 		launcher.modes[launcher.mode].id : "vanilla"))
 	{
+		platform_release_window();
 		exit(EXIT_SUCCESS);
 	}
 	launcher.done = 1;
