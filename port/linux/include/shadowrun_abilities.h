@@ -37,6 +37,7 @@ enum
 	SHADOWRUN_TECH_ENHANCED_VISION = 1,
 	SHADOWRUN_TECH_SMARTLINK = 2,
 	SHADOWRUN_TECH_GECKO = 4,
+	SHADOWRUN_TECH_GRAPPLE = 5,
 	SHADOWRUN_TECH_GLIDER = 6,
 	SHADOWRUN_TECH_ZOOM = 11,
 	SHADOWRUN_TECH_HOLOGRAM = 12,
@@ -129,6 +130,10 @@ boolean shadowrun_abilities_set_race(long player_index, long race);
 /* the 2005 build's loadouts (its matg's 0x600 block): their count, a name,
 one given to a player, the console's cheats_loadout */
 long shadowrun_abilities_loadout_count(void);
+/* the slots' tech (2005): on and not turned off, a slot's press, its name */
+boolean shadowrun_abilities_tech_on(long player_index, long tech);
+void shadowrun_abilities_use_tech(long player_index, long tech);
+char const *shadowrun_abilities_tech_name(long tech);
 char const *shadowrun_abilities_loadout_name(long loadout);
 boolean shadowrun_abilities_apply_loadout(long player_index, long loadout);
 boolean shadowrun_abilities_loadout_command(char const *arguments);

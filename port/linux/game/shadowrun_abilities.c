@@ -184,6 +184,7 @@ struct shadowrun_unit_abilities
 	long unit_index;
 	long charges[NUMBER_OF_SHADOWRUN_ABILITIES]; /* 0x490 */
 	long tech[NUMBER_OF_SHADOWRUN_TECH];          /* 0x4D8 */
+	unsigned long tech_off;            /* (a slot's tech turned off: its 2005 toggles, 0x16ECC0) */
 	long selected_slot;                /* 0x534 */
 	boolean cast_requested;
 	real essence;                      /* 0xA74 */
@@ -2272,7 +2273,8 @@ static void shadowrun_glider_update(
 		return;
 	}
 	if (!TEST_FLAG(unit->unit.control_flags, _unit_control_jump_bit) ||
-		abilities->tech[SHADOWRUN_TECH_GLIDER] <= 0 || TEST_FLAG(unit->object.flags, _object_on_ground_bit))
+		abilities->tech[SHADOWRUN_TECH_GLIDER] <= 0 || TEST_FLAG(abilities->tech_off, SHADOWRUN_TECH_GLIDER) ||
+		TEST_FLAG(unit->object.flags, _object_on_ground_bit))
 	{
 		return;
 	}
@@ -2351,7 +2353,7 @@ static void shadowrun_vision_update(
 		struct player_datum *viewer = viewer_index != NONE ? player_try_and_get(viewer_index) : NULL;
 		boolean sees = viewer && viewer->unit_index != NONE &&
 			!TEST_FLAG(object_get(viewer->unit_index)->object.damage_flags, _object_dead_bit) &&
-			shadowrun_abilities_tech_level(viewer_index, SHADOWRUN_TECH_ENHANCED_VISION) > 0;
+			shadowrun_abilities_tech_on(viewer_index, SHADOWRUN_TECH_ENHANCED_VISION);
 		long wanted[MAXIMUM_SHADOWRUN_VISION_TARGETS];
 		long target;
 
@@ -3036,6 +3038,59 @@ long shadowrun_abilities_tech_level(
 	return abilities && VALID_INDEX(tech, NUMBER_OF_SHADOWRUN_TECH) ? abilities->tech[tech] : 0;
 }
 
+/* a tech owned and not turned off from its slot */
+boolean shadowrun_abilities_tech_on(
+	long player_index,
+	long tech)
+{
+	struct shadowrun_unit_abilities *abilities = shadowrun_player_abilities(player_index);
+
+	return abilities && VALID_INDEX(tech, NUMBER_OF_SHADOWRUN_TECH) && abilities->tech[tech] > 0 &&
+		!TEST_FLAG(abilities->tech_off, tech);
+}
+
+/* a tech's slot pressed (the 2005 build's slots take tech too, its
+0x948F0 with the slot's kind byte): Grapple fires (shadowrun_grapple.c);
+the rest turn on and off, as its Smartlink toggle (0x16ECC0) does */
+void shadowrun_abilities_use_tech(
+	long player_index,
+	long tech)
+{
+	struct shadowrun_unit_abilities *abilities = shadowrun_player_abilities(player_index);
+
+	if (!abilities || !VALID_INDEX(tech, NUMBER_OF_SHADOWRUN_TECH) || abilities->tech[tech] <= 0)
+		return;
+	if (tech == SHADOWRUN_TECH_GRAPPLE)
+	{
+		void shadowrun_grapple_request(long unit_index);
+
+		if (abilities->unit_index != NONE)
+			shadowrun_grapple_request(abilities->unit_index);
+		return;
+	}
+	SET_FLAG(abilities->tech_off, tech, !TEST_FLAG(abilities->tech_off, tech));
+	shadowrun_mode_log("player %08lX turned %s %s", (unsigned long)player_index, shadowrun_abilities_tech_name(tech),
+		TEST_FLAG(abilities->tech_off, tech) ? "off" : "on");
+}
+
+/* a tech's name, as its buy menu has it */
+char const *shadowrun_abilities_tech_name(
+	long tech)
+{
+	switch (tech)
+	{
+	case SHADOWRUN_TECH_ENHANCED_VISION: return "Enhanced Vision";
+	case SHADOWRUN_TECH_SMARTLINK: return "Smartlink";
+	case SHADOWRUN_TECH_GECKO: return "Gecko";
+	case SHADOWRUN_TECH_GRAPPLE: return "Grapple";
+	case SHADOWRUN_TECH_GLIDER: return "Glider";
+	case SHADOWRUN_TECH_ZOOM: return "Zoom";
+	case SHADOWRUN_TECH_HOLOGRAM: return "Hologram";
+	case SHADOWRUN_TECH_HEARING: return "Hearing";
+	}
+	return "Tech";
+}
+
 boolean shadowrun_abilities_give(
 	long player_index,
 	long ability)
@@ -3219,7 +3274,7 @@ static boolean shadowrun_gecko_allowed(
 	if (unit->unit.player_index == NONE)
 		return FALSE;
 	abilities = shadowrun_unit_abilities_get(biped_index, unit->unit.player_index);
-	if (!abilities || abilities->tech[SHADOWRUN_TECH_GECKO] <= 0)
+	if (!abilities || abilities->tech[SHADOWRUN_TECH_GECKO] <= 0 || TEST_FLAG(abilities->tech_off, SHADOWRUN_TECH_GECKO))
 		return FALSE;
 	weapon_index = unit->unit.current_weapon_index != NONE ?
 		unit_inventory_get_weapon(biped_index, unit->unit.current_weapon_index) : NONE;

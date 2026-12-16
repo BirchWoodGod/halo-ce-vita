@@ -181,6 +181,9 @@ struct shadowrun_buy_menu
 	long purchase_time;        /* 0x748 */
 	long wheel_slot;           /* 0x74C */
 	long wheel_place;
+	long wheel_page;           /* (ours: 0 the magic, 1 the tech; X turns it) */
+	boolean reload_held;
+	long grapple_ticks;        /* (a slot's Grapple: the light button held this long) */
 	/* (this port: a frame's input is taken once a tick, and the buttons'
 	presses as edges) */
 	long input_time;
@@ -202,6 +205,7 @@ struct shadowrun_buy_menu
 	long slot_cast_ticks;
 	boolean trigger_held;
 	boolean test_wheel; /* (HALO_SHADOWRUN_TEST_PLAN's wheel:, held until unwheel) */
+	boolean test_icons; /* (its icons: every hud_buy sprite drawn, numbered) */
 	/* its hints while dead (0x413CF0 the hint, from a random one with a
 	new map, 0x957F5; 0x413CF4 hidden) */
 	long hint_index;
@@ -263,6 +267,37 @@ static boolean shadowrun_buy_item_present(
 /* the magic wheel's places (0x280F04: the slot of each; none in the
 middle) */
 static long const shadowrun_wheel_slots[9] = { -1, 0, 3, 1, 6, 9, 4, 2, 5 };
+/* the wheel's tech page (ours: the 2005 build's slots take tech, its
+0x948F0's kind byte, but its wheel's tech pages are not read): a slot's
+item for a tech is this plus the tech's number */
+enum { SHADOWRUN_SLOT_TECH = 100 };
+static long const shadowrun_wheel_techs[9] = { -1, 1, 2, 4, 5, 6, 11, 12, 13 };
+
+/* a wheel place's item on a page */
+static long shadowrun_wheel_item(
+	long page,
+	long place)
+{
+	return page ? SHADOWRUN_SLOT_TECH + shadowrun_wheel_techs[place] : shadowrun_wheel_slots[place];
+}
+
+/* a slot's item owned (the grenade always) */
+static boolean shadowrun_slot_item_owned(
+	long player_index,
+	long item)
+{
+	if (item >= SHADOWRUN_SLOT_TECH)
+		return shadowrun_abilities_tech_level(player_index, item - SHADOWRUN_SLOT_TECH) > 0;
+	return item == 0 || (item > 0 && shadowrun_abilities_count(player_index, item - 1) > 0);
+}
+
+/* a slot's item's name */
+static char const *shadowrun_slot_item_name(
+	long item)
+{
+	return item >= SHADOWRUN_SLOT_TECH ? shadowrun_abilities_tech_name(item - SHADOWRUN_SLOT_TECH) :
+		shadowrun_abilities_slot_name(item);
+}
 
 static struct shadowrun_buy_menu shadowrun_buy_menus[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 
@@ -829,7 +864,9 @@ void shadowrun_buy_menu_open(
 	struct shadowrun_buy_menu *menu = shadowrun_buy_menu_get(local_player_index);
 	long unit_index;
 
-	if (!menu || menu->open || !game_engine_shadowrun_running())
+	/* (not under the wheel: it shuts the list, and the buy phase's
+	opening each tick waits for it to close) */
+	if (!menu || menu->open || menu->wheel_open || !game_engine_shadowrun_running())
 		return;
 	shadowrun_local_player(local_player_index, &unit_index);
 	shadowrun_buy_menu_prices(unit_index);
@@ -1256,15 +1293,21 @@ static void shadowrun_test_plan(
 			done = TRUE;
 		}
 	}
+	else if (!strcmp(text, "wpage"))
+		menu->wheel_page = !menu->wheel_page;
 	else if (!strncmp(text, "wheel:", 6))
 	{
 		/* (2005's wheel held open at an item, for its slots) */
 		menu->test_wheel = TRUE;
+		shadowrun_buy_menu_close(local_player_index);
 		menu->wheel_open = TRUE;
 		menu->wheel_slot = atol(text + 6);
 	}
 	else if (!strcmp(text, "unwheel"))
+	{
 		menu->test_wheel = FALSE;
+		menu->wheel_open = FALSE;
+	}
 	else if (!strncmp(text, "tp:", 3) || !strcmp(text, "tobody"))
 	{
 		/* (tp:<x> <y> <z> <yaw degrees>: the player's unit put there; tobody:
@@ -1337,6 +1380,8 @@ static void shadowrun_test_plan(
 		else
 			shadowrun_mode_log("test: %s: nowhere to go", text);
 	}
+	else if (!strcmp(text, "icons"))
+		menu->test_icons = !menu->test_icons;
 	else if (!strcmp(text, "gather"))
 	{
 		/* (every other player's unit put half a unit in front of this
@@ -1461,7 +1506,7 @@ static void shadowrun_slots_update(
 
 		menu->slot_held[slot] = slot_down[slot];
 		/* (an item no longer owned leaves its slot) */
-		if (item > 0 && shadowrun_abilities_count(player_index, item - 1) <= 0)
+		if (item > 0 && !shadowrun_slot_item_owned(player_index, item))
 			menu->slot_items[slot] = item = NONE;
 		if (!pressed)
 			continue;
@@ -1478,11 +1523,22 @@ static void shadowrun_slots_update(
 			menu->slot_items[slot] = menu->wheel_slot;
 			menu->slot_flash_time[slot] = game_time_get();
 			shadowrun_mode_log("slots: player %08lX put %s on %s", (unsigned long)player_index,
-				shadowrun_abilities_slot_name(menu->wheel_slot), slot == 0 ? "LB" : slot == 1 ? "RB" : "LT");
+				shadowrun_slot_item_name(menu->wheel_slot), slot == 0 ? "LB" : slot == 1 ? "RB" : "LT");
 			continue;
 		}
 		if (item == NONE)
 			continue;
+		if (item >= SHADOWRUN_SLOT_TECH)
+		{
+			/* (Grapple: the light button for a moment, which a network
+			client's host sees too; the rest turn on and off) */
+			if (item - SHADOWRUN_SLOT_TECH == SHADOWRUN_TECH_GRAPPLE)
+				menu->grapple_ticks = 2;
+			else
+				shadowrun_abilities_use_tech(player_index, item - SHADOWRUN_SLOT_TECH);
+			menu->slot_flash_time[slot] = game_time_get();
+			continue;
+		}
 		shadowrun_abilities_select(player_index, item);
 		if (shadowrun_network_client())
 			shadowrun_network_request(player_index, _shadowrun_request_select, item);
@@ -1589,17 +1645,31 @@ void shadowrun_buy_menu_player_input(
 				menu->wheel_open = TRUE;
 				menu->wheel_slot = shadowrun_abilities_selected(player_index);
 				menu->wheel_place = 0;
+				menu->wheel_page = 0;
+				/* (the buy list shut under it) */
+				if (menu->open)
+					shadowrun_buy_menu_close(local_player_index);
 			}
 			else if (wheel && menu->wheel_open)
 			{
 				long place = shadowrun_wheel_place(*throttle_forward, *throttle_left);
 
+				boolean reload = TEST_FLAG(*unit_control_flags, _unit_control_weapon_reload_bit);
+
+				/* (X turns the page: the magic, the tech) */
+				if (reload && !menu->reload_held)
+				{
+					menu->wheel_page = !menu->wheel_page;
+					menu->wheel_place = 0;
+				}
+				menu->reload_held = reload;
+				SET_FLAG(*unit_control_flags, _unit_control_weapon_reload_bit, FALSE);
 				if (place > 0 && place != menu->wheel_place)
 				{
-					long slot = shadowrun_wheel_slots[place];
+					long slot = shadowrun_wheel_item(menu->wheel_page, place);
 
 					menu->wheel_place = place;
-					if (slot == 0 || shadowrun_abilities_count(player_index, slot - 1) > 0)
+					if (shadowrun_slot_item_owned(player_index, slot))
 						menu->wheel_slot = slot;
 				}
 			}
@@ -1608,6 +1678,15 @@ void shadowrun_buy_menu_player_input(
 				/* (2005's: let go, it closes; its slots were assigned while
 				it was open) */
 				menu->wheel_open = FALSE;
+			}
+			else if (!wheel && menu->wheel_open && menu->wheel_slot >= SHADOWRUN_SLOT_TECH)
+			{
+				/* (2004's: a tech let go on is used) */
+				menu->wheel_open = FALSE;
+				if (menu->wheel_slot - SHADOWRUN_SLOT_TECH == SHADOWRUN_TECH_GRAPPLE)
+					menu->grapple_ticks = 2;
+				else
+					shadowrun_abilities_use_tech(player_index, menu->wheel_slot - SHADOWRUN_SLOT_TECH);
 			}
 			else if (!wheel && menu->wheel_open)
 			{
@@ -1627,7 +1706,14 @@ void shadowrun_buy_menu_player_input(
 
 			shadowrun_slots_update(player_index, menu, slot_down);
 			/* (RT with the wheel open: its item now, "Cast Now" / "Throw Now") */
-			if (menu->wheel_open && trigger && !menu->trigger_held &&
+			if (menu->wheel_open && trigger && !menu->trigger_held && menu->wheel_slot >= SHADOWRUN_SLOT_TECH)
+			{
+				if (menu->wheel_slot - SHADOWRUN_SLOT_TECH == SHADOWRUN_TECH_GRAPPLE)
+					menu->grapple_ticks = 2;
+				else
+					shadowrun_abilities_use_tech(player_index, menu->wheel_slot - SHADOWRUN_SLOT_TECH);
+			}
+			else if (menu->wheel_open && trigger && !menu->trigger_held &&
 				(menu->wheel_slot == 0 || shadowrun_abilities_count(player_index, menu->wheel_slot - 1) > 0))
 			{
 				shadowrun_abilities_select(player_index, menu->wheel_slot);
@@ -1645,6 +1731,13 @@ void shadowrun_buy_menu_player_input(
 	{
 		SET_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit, menu->slot_cast_ticks > 0);
 		SET_FLAG(*unit_control_flags, _unit_control_integrated_light_bit, FALSE);
+		/* (a slot's Grapple: the light button, as shadowrun_grapple.c reads it) */
+		if (menu->grapple_ticks > 0)
+		{
+			SET_FLAG(*unit_control_flags, _unit_control_integrated_light_bit, TRUE);
+			if (new_tick)
+				menu->grapple_ticks--;
+		}
 		if (menu->wheel_open)
 			SET_FLAG(*unit_control_flags, _unit_control_weapon_primary_trigger_bit, FALSE);
 		if (new_tick && menu->slot_cast_ticks > 0)
@@ -1747,6 +1840,43 @@ magic by its index (that bitmap is in both builds' maps) */
 static short const shadowrun_slot_icons[1 + 9] = { 4, 2, 29, 3, 18, 0, 1, 32, 16, 30 };
 /* a slot's item's essence cost, by its buy row (0 for the grenade) */
 static long const shadowrun_slot_buy_ids[1 + 9] = { 0, 0x09, 0x0E, 0x0A, 0x0F, 0x0C, 0x0B, 0x10, 0x07, 0x0D };
+
+/* a slot's item's hud_buy icon and buy row (its essence cost): the tech's
+icons by their look in that bitmap (eye, brain, gecko, hook, glider,
+crosshair, runner and shadow, struck horn) */
+static short shadowrun_slot_item_icon(
+	long item)
+{
+	switch (item - SHADOWRUN_SLOT_TECH)
+	{
+	case SHADOWRUN_TECH_ENHANCED_VISION: return 9;
+	case SHADOWRUN_TECH_SMARTLINK: return 14;
+	case SHADOWRUN_TECH_GECKO: return 7;
+	case SHADOWRUN_TECH_GRAPPLE: return 12;
+	case SHADOWRUN_TECH_GLIDER: return 8;
+	case SHADOWRUN_TECH_ZOOM: return 25;
+	case SHADOWRUN_TECH_HOLOGRAM: return 31;
+	case SHADOWRUN_TECH_HEARING: return 15;
+	}
+	return item >= 0 && item < (long)NUMBEROF(shadowrun_slot_icons) ? shadowrun_slot_icons[item] : NONE;
+}
+
+static long shadowrun_slot_item_buy_id(
+	long item)
+{
+	switch (item - SHADOWRUN_SLOT_TECH)
+	{
+	case SHADOWRUN_TECH_ENHANCED_VISION: return 0x12;
+	case SHADOWRUN_TECH_SMARTLINK: return 0x19;
+	case SHADOWRUN_TECH_GECKO: return 0x14;
+	case SHADOWRUN_TECH_GRAPPLE: return 0x23;
+	case SHADOWRUN_TECH_GLIDER: return 0x13;
+	case SHADOWRUN_TECH_ZOOM: return 0x15;
+	case SHADOWRUN_TECH_HOLOGRAM: return 0x16;
+	case SHADOWRUN_TECH_HEARING: return 0x17;
+	}
+	return item >= 0 && item < (long)NUMBEROF(shadowrun_slot_buy_ids) ? shadowrun_slot_buy_ids[item] : 0;
+}
 
 /* one of a bitmap tag's sprites at a point of the view, its top left (its
 0xD2390 then 0xD3360); FALSE when the tag or sprite is missing */
@@ -1861,10 +1991,11 @@ static void shadowrun_pentagon_wheel_rasterize(
 	long count = 0, place, index;
 	long chosen = NONE;
 
-	/* (its places: the magic, the grenade not on it, in 2004's order) */
+	/* (its places: the magic, the grenade not on it, in 2004's order; or
+	the tech page's) */
 	for (place = 1; place < 9; place++)
 	{
-		long slot = shadowrun_wheel_slots[place];
+		long slot = shadowrun_wheel_item(menu->wheel_page, place);
 
 		if (slot > 0 && count < (long)NUMBEROF(slots))
 			slots[count++] = slot;
@@ -1872,7 +2003,7 @@ static void shadowrun_pentagon_wheel_rasterize(
 	for (index = 0; index < count; index++)
 	{
 		long slot = slots[index];
-		boolean owned = shadowrun_abilities_count(player_index, slot - 1) > 0;
+		boolean owned = shadowrun_slot_item_owned(player_index, slot);
 		boolean taken = slot == menu->wheel_slot;
 		real angle = (real)(6.2831855f * (real)index / (real)count - 0.7853982f);
 		real x = center_x + ring * (real)cos(angle);
@@ -1889,7 +2020,7 @@ static void shadowrun_pentagon_wheel_rasterize(
 			shadowrun_draw_line(x + cell * (real)cos(a0), y + cell * (real)sin(a0),
 				x + cell * (real)cos(a1), y + cell * (real)sin(a1), color);
 		}
-		shadowrun_draw_sprite_centered(icons, shadowrun_slot_icons[slot], x, y,
+		shadowrun_draw_sprite_centered(icons, shadowrun_slot_item_icon(slot), x, y,
 			taken ? 0xFFB0D8FF : owned ? 0xC0B0D8FF : 0x50B0D8FF);
 		if (taken)
 			chosen = slot;
@@ -1897,11 +2028,11 @@ static void shadowrun_pentagon_wheel_rasterize(
 	if (chosen != NONE)
 	{
 		short top = (short)(center_y + ring + cell + 4);
-		long cost = labs(shadowrun_abilities_item_essence(player_index, shadowrun_slot_buy_ids[chosen]));
+		long cost = labs(shadowrun_abilities_item_essence(player_index, shadowrun_slot_item_buy_id(chosen)));
 		rectangle2d bar;
 
 		shadowrun_draw_text(font_index, 2, &hud_blue, top, 200, (short)(top + line_height), 440,
-			shadowrun_abilities_slot_name(chosen));
+			shadowrun_slot_item_name(chosen));
 		bar.y0 = (short)(top + line_height + 2);
 		bar.y1 = (short)(bar.y0 + 6);
 		bar.x0 = (short)(320 - cost * 6);
@@ -2059,13 +2190,15 @@ static void shadowrun_slot_hud_rasterize(
 			shadowrun_draw_sprite_cut(medium, (short)(sequences[slot] + 4), xs[slot], ys[slot], cut_left, keep_right, 0xFFFFFF40);
 		if (slot == 3)
 			continue;
-		if (item != NONE && item >= 0 && item < (long)NUMBEROF(shadowrun_slot_icons))
+		if (item != NONE && shadowrun_slot_item_icon(item) != NONE)
 		{
-			long cost = item > 0 ? labs(shadowrun_abilities_item_essence(player_index, shadowrun_slot_buy_ids[item])) : 0;
+			long cost = item > 0 ? labs(shadowrun_abilities_item_essence(player_index, shadowrun_slot_item_buy_id(item))) : 0;
 			long pip;
 
-			shadowrun_draw_sprite(icons, shadowrun_slot_icons[item], (short)(box_x0 + 3), (short)(box_y + 3), 1.0f,
-				0xFFFFFFFF);
+			/* (a tech turned off: dim) */
+			shadowrun_draw_sprite(icons, shadowrun_slot_item_icon(item), (short)(box_x0 + 3), (short)(box_y + 3), 1.0f,
+				item >= SHADOWRUN_SLOT_TECH && item - SHADOWRUN_SLOT_TECH != SHADOWRUN_TECH_GRAPPLE &&
+				!shadowrun_abilities_tech_on(player_index, item - SHADOWRUN_SLOT_TECH) ? 0x60FFFFFF : 0xFFFFFFFF);
 			/* (under its name: the grenades' count, or its cost as a bar) */
 			if (item == 0)
 			{
@@ -2096,7 +2229,7 @@ static void shadowrun_slot_hud_rasterize(
 		else if (item != NONE)
 		{
 			shadowrun_draw_text(small_font, justification, &hud_blue, top, text_x0, center, text_x1,
-				shadowrun_abilities_slot_name(item));
+				shadowrun_slot_item_name(item));
 		}
 	}
 
@@ -2438,6 +2571,22 @@ selected name and pips) */
 	}
 
 slot_hud_done:
+	if (menu->test_icons)
+	{
+		long icons = tag_loaded('bitm', "shadowrunstuff\\hud_buy");
+		short sequence;
+
+		for (sequence = 0; sequence < 40; sequence++)
+		{
+			short x = (short)(20 + (sequence % 10) * 60);
+			short y = (short)(60 + (sequence / 10) * 90);
+
+			shadowrun_draw_sprite(icons, sequence, x, y, 1.0f, 0xFFFFFFFF);
+			snprintf(text, sizeof(text), "%d", sequence);
+			shadowrun_draw_text(font_index, 0, &white, (short)(y + 50), x, (short)(y + 50 + line_height), (short)(x + 60), text);
+		}
+	}
+
 	/* its elementals' names over them while Summon Elemental is selected
 	(its nav points of type 5, 0xC99E7 -> 0xC9090 with the name; placed
 	approximately: centered a line above the point) */
@@ -2532,13 +2681,13 @@ slot_hud_done:
 
 		for (place = 1; place < 9; place++)
 		{
-			long slot = shadowrun_wheel_slots[place];
-			boolean owned = slot == 0 || shadowrun_abilities_count(player_index, slot - 1) > 0;
+			long slot = shadowrun_wheel_item(menu->wheel_page, place);
+			boolean owned = shadowrun_slot_item_owned(player_index, slot);
 			short x = (short)(middle + place_x[place] * 110);
 			short y = (short)(center_y + place_y[place] * 3 * line_height);
 
 			shadowrun_draw_text(font_index, 2, slot == menu->wheel_slot ? &white : owned ? &hud_blue : &grey,
-				y, (short)(x - 100), (short)(y + line_height), (short)(x + 100), shadowrun_abilities_slot_name(slot));
+				y, (short)(x - 100), (short)(y + line_height), (short)(x + 100), shadowrun_slot_item_name(slot));
 		}
 	}
 
