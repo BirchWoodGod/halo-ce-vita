@@ -3,8 +3,9 @@ D3D8_BGFX.INL
 
 A test renderer: the Xbox Direct3D 8 device drawn with bgfx instead of
 OpenGL, so that each platform can draw with its own API: Metal on macOS,
-Vulkan on Windows and Linux, and on Windows Direct3D 11 when display.renderer
-= "d3d11" asks for it (for testing). display.renderer = "bgfx" (HALO_RENDERER=bgfx)
+Direct3D 12 on Windows (display.renderer = "d3d12", the default there since
+0.9.3; "bgfx" is Vulkan, "d3d11" Direct3D 11) and Vulkan on Linux.
+display.renderer = "bgfx" (HALO_RENDERER=bgfx)
 chooses it at start-up, in every 64-bit desktop build (configure.py
 --without-bgfx leaves it out); when bgfx cannot start, the game draws with
 OpenGL as usual (platform_video_reopen_for_gl). It is part of
@@ -343,18 +344,9 @@ static BOOL bg_gl;
 #else
 #define bg_gl FALSE
 #endif
-/* the backends a start can try (bg_initialize): each has a start note of its
-own, bgfx-<word>.starting in the save root (bg_start_note_path), and its
-word in the record of those that did not get going (bg_failed_path). Not
-Metal: macOS has no other bgfx backend to go to */
-enum
-{
-	_bg_backend_vulkan,
-	_bg_backend_d3d11,
-	_bg_backend_d3d12,
-	_bg_backend_gl,
-	NUMBER_OF_BG_BACKENDS
-};
+/* the backends a start can try (bg_initialize), and their order:
+bgfx_backend_order.h */
+#include "bgfx_backend_order.h"
 
 static const char *const bg_backend_words[NUMBER_OF_BG_BACKENDS] = { "vulkan", "d3d11", "d3d12", "gl" };
 static const char *const bg_backend_names[NUMBER_OF_BG_BACKENDS] =
@@ -8410,8 +8402,9 @@ A note still there at the next start says the last one crashed, hung or
 looped before it got going: a driver that refused a pipeline, a GPU fault, a
 swap chain that never presented (#1046) or that was made again and again
 (#2206). That backend is written into a record (bgfx-failed.txt) and left
-out, and the start goes on to the next one (bg_initialize: Vulkan, then
-Direct3D 11 on Windows, then bgfx's OpenGL, then the OpenGL path). One in
+out, and the start goes on to the next one (bg_initialize: on Windows the
+one display.renderer names, then the rest of Direct3D 12, Vulkan and
+Direct3D 11; Vulkan elsewhere; then bgfx's OpenGL, then the OpenGL path). One in
 the record stays out at later starts too, rather than looping again every
 other start, and each of those starts asks again whether to try it
 (platform_offer_renderer: Try again). Any write of display.renderer, a pick
@@ -10362,10 +10355,11 @@ static BOOL bg_initialize(void)
 
 	{
 		/* the renderer: Metal on macOS; elsewhere the backends display.renderer
-		names, in order, each tried once (bg_start): Vulkan, then on Windows
-		Direct3D 11 in its place; Direct3D 11 or 12 alone with "d3d11" or
-		"d3d12", which are for testing; then bgfx's own OpenGL on Windows and
-		Linux, the only one with "bgfx-gl". A backend whose last start did not
+		names, in order, each tried once (bg_start): on Windows the one it
+		names first ("d3d12", the default, "bgfx" for Vulkan or "d3d11"), then
+		the others of Direct3D 12, Vulkan and Direct3D 11 in that order;
+		Vulkan on Linux; then bgfx's own OpenGL on Windows and Linux, the only
+		one with "bgfx-gl" (bgfx_backend_order.h). A backend whose last start did not
 		get going, or that the record of those holds, is left out
 		(bg_initialize's notes, above bg_start_note). When none starts, the
 		game draws with the OpenGL path (platform_video_reopen_for_gl), with
@@ -10383,29 +10377,29 @@ static BOOL bg_initialize(void)
 			};
 			const char *renderer = config_string("display.renderer");
 			BOOL noting = bg_start_note_wanted(), failed[NUMBER_OF_BG_BACKENDS];
-			int chain[NUMBER_OF_BG_BACKENDS], count = 0, index, offered = -1, earlier = -1;
+			int chain[NUMBER_OF_BG_BACKENDS], count, index, offered = -1, earlier = -1;
 
-			if (strcmp(renderer, "bgfx-gl") != 0)
-			{
 #ifdef _WIN32
-				if (strcmp(renderer, "d3d11") == 0)
-					chain[count++] = _bg_backend_d3d11;
-				else if (strcmp(renderer, "d3d12") == 0)
-					chain[count++] = _bg_backend_d3d12;
-				else
-				{
-					chain[count++] = _bg_backend_vulkan;
-					chain[count++] = _bg_backend_d3d11;
-				}
+			count = bg_backend_chain(renderer, 1, BG_HAS_GL, chain);
 #else
-				chain[count++] = _bg_backend_vulkan;
+			count = bg_backend_chain(renderer, 0, BG_HAS_GL, chain);
+#endif
+			{
+				/* (the order, for a report: "Direct3D 12, Vulkan, Direct3D
+				11, bgfx's OpenGL, then OpenGL") */
+				char order[160] = "";
+				size_t used = 0;
+
+				for (index = 0; index < count && used < sizeof(order); index++)
+					used += (size_t)snprintf(order + used, sizeof(order) - used, "%s, ",
+						bg_backend_names[chain[index]]);
+				platform_log("bgfx: display.renderer \"%s\": trying %sthen %s", renderer, order,
+#ifdef HALO_ANDROID
+					"OpenGL ES");
+#else
+					"OpenGL");
 #endif
 			}
-#if BG_HAS_GL
-			chain[count++] = _bg_backend_gl;
-#endif
-			if (!count)
-				chain[count++] = _bg_backend_vulkan;
 			if (noting)
 				bg_failed_read(failed);
 			else

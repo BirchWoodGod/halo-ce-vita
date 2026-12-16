@@ -1119,29 +1119,36 @@ static const struct config_setting config_settings[] =
 #ifdef HALO_BGFX
 /* (the phone's display.renderer is its own, above: one entry a build) */
 #ifndef HALO_VULKAN
-#ifdef HALO_BGFX_DEFAULT
+#if defined(HALO_BGFX_D3D12_DEFAULT)
+	/* (Windows: bgfx on Direct3D 12, its default since 0.9.3, port_config.h) */
+	{ "display.renderer", _config_string, "\"d3d12\"", "HALO_RENDERER", _environment_value, _platform_desktop,
+		"What draws the game. \"d3d12\", the default, is Direct3D 12. \"bgfx\" is\n"
+		"Vulkan and \"d3d11\" is Direct3D 11. \"gl\" is OpenGL, the default\n"
+		"before 0.9.3.\n"
+#elif defined(HALO_BGFX_DEFAULT)
 	/* (bgfx, the 64-bit desktops' default since 0.9.3 and a bgfx tester
 	build's, tools/version.py; OpenGL one choice away on the RENDERER row) */
 	{ "display.renderer", _config_string, "\"bgfx\"", "HALO_RENDERER", _environment_value, _platform_desktop,
 		"What draws the game. \"bgfx\", the default, is Metal on macOS and\n"
-		"Vulkan on Windows, Linux and FreeBSD. \"gl\" is OpenGL, the default\n"
-		"before 0.9.3.\n"
+		"Vulkan on Linux and FreeBSD. \"gl\" is OpenGL, the default before\n"
+		"0.9.3.\n"
 #else
 	{ "display.renderer", _config_string, "\"gl\"", "HALO_RENDERER", _environment_value, _platform_desktop,
 		"What draws the game. \"gl\" is OpenGL, the default. \"bgfx\" is a new\n"
 		"renderer we are testing: Metal on macOS, Vulkan on Windows and Linux\n"
 		"(the menu's VULKAN (BGFX, TESTING) or METAL (BGFX, TESTING)).\n"
 #endif
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(HALO_BGFX_D3D12_DEFAULT)
 		"On Windows, \"d3d11\" draws with Direct3D 11 instead, for testing on\n"
 		"computers whose Vulkan is missing or bad, and \"d3d12\" with Direct3D 12.\n"
 #endif
 #ifndef __APPLE__
 		"\"bgfx-gl\" draws with bgfx's own OpenGL renderer, for testing.\n"
 #endif
-#if defined(HALO_BGFX_DEFAULT) && defined(_WIN32)
-		"If Vulkan can't start, the game tries Direct3D 11, then bgfx's OpenGL,\n"
-		"then draws with OpenGL. Set \"gl\" to choose OpenGL.\n"
+#if defined(HALO_BGFX_D3D12_DEFAULT)
+		"If the one chosen can't start, the game tries the others in the order\n"
+		"Direct3D 12, Vulkan, Direct3D 11, then bgfx's OpenGL, then draws with\n"
+		"OpenGL. Set \"gl\" to choose OpenGL.\n"
 #elif defined(HALO_BGFX_DEFAULT) && !defined(__APPLE__)
 		"If Vulkan can't start, the game tries bgfx's OpenGL, then draws with\n"
 		"OpenGL. Set \"gl\" to choose OpenGL.\n"
@@ -4408,6 +4415,8 @@ static const struct
 	(a file that names "gl", or any other renderer, keeps it) */
 #if defined(HALO_VULKAN)
 	{ "display.renderer", "\"gl\"", 0, "Vulkan renderer", 11 },
+#elif defined(HALO_BGFX_D3D12_DEFAULT)
+	{ "display.renderer", "\"gl\"", 0, "Direct3D 12 renderer", 11 },
 #elif defined(__APPLE__)
 	{ "display.renderer", "\"gl\"", 0, "Metal renderer", 11 },
 #else
