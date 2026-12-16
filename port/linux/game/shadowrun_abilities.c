@@ -1639,6 +1639,26 @@ static void shadowrun_cast_summon_elemental(
 	shadowrun_magic_cast_effects(unit_index, magic, SUMMON_CAST_DAMAGE, SUMMON_CAST_EFFECT);
 	csstrncpy(name, (char const *)(magic + SUMMON_ENCOUNTER), sizeof(name) - 1);
 	name[TAG_STRING_LENGTH] = 0;
+	/* port: the 2005 build's maps (missionlet, the R6 carousel) name the
+	encounter "spirit" (their scenario's encounter 3), while its spell's
+	tag (shadowrunstuff\magic2 0x288, as the 2004 build's) still says
+	"elemental": its executable looks it up (0x46BF0 from 0x171A0C), finds
+	none and summons nothing. Here the encounter it was renamed to, where
+	the map has no "elemental" */
+	{
+		static boolean logged = FALSE;
+		long reference = NONE;
+
+		if (!strcmp(name, "elemental") &&
+			(!ai_index_from_string(global_scenario_get(), name, &reference) || reference == NONE) &&
+			ai_index_from_string(global_scenario_get(), "spirit", &reference) && reference != NONE)
+		{
+			if (!logged)
+				shadowrun_mode_log("summon elemental: the map has no \"elemental\" encounter: its \"spirit\" (the 2005 build's name)");
+			logged = TRUE;
+			csstrncpy(name, "spirit", sizeof(name) - 1);
+		}
+	}
 	actor_index = shadowrun_actor_place(name);
 	/* (its spell's projectile from the caster, 0x15FEB0) */
 	shadowrun_magic_projectile(unit_index, unit, magic, SUMMON_PROJECTILE);
