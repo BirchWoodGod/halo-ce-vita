@@ -716,6 +716,7 @@ symbols in this file:
 #include "host_rules.h" /* port: network.air_turn_aim */
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "shadowrun_grapple.h" /* port: port/linux/game/shadowrun_grapple.c */
 #include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
 #endif
 
@@ -1062,6 +1063,7 @@ void units_initialize_for_new_map(
 	{
 		shadowrun_abilities_reset();
 		shadowrun_buy_menu_reset();
+		shadowrun_grapple_reset();
 	}
 
 	return;
@@ -6511,7 +6513,11 @@ boolean unit_update(
 	/* port: the Shadowrun prototype's abilities, after the rest of the
 	unit's tick as its own executable has them (shadowrun_abilities.c) */
 	if (shadowrun_mode_active())
+	{
 		shadowrun_abilities_unit_update(unit_index);
+		/* (and its 2005 build's Grapple: shadowrun_grapple.c) */
+		shadowrun_grapple_unit_update(unit_index);
+	}
 
 	unit_verify_vectors(unit_index, "unit-update-end");
 	

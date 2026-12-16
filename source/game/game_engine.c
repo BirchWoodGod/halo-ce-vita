@@ -636,6 +636,7 @@ boolean cache_file_tags_are_ce(void);
 #include "mcc_ui_teams.h"
 #include "game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "game_engine_playlist.h" /* port: the built-ins' builders */
+#include "shadowrun_layouts.h" /* port: port/linux/game/shadowrun_layouts.c */
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
 #include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
@@ -8451,6 +8452,10 @@ void game_engine_initialize_for_new_map(
 {
 	if (game_engine)
 	{
+		/* port: (Shadowrun mode) The Artifact (2005) played as an arena: a
+		layout of Punny88's (shadowrun_layouts.c) */
+		if (shadowrun_mode_active())
+			shadowrun_layouts_apply();
 		shadowrun_starts_prepare();
 		game_engine_verify_current_map();
 		game_engine_intialize_queued_sounds();

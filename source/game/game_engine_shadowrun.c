@@ -134,12 +134,14 @@ struct shadowrun_settings
 	long money_artifact_scored; /* 0x34 the carrier's, the artifact brought in */
 	long money_artifact_grabbed;/* 0x38 its first grab of a round */
 	long money_artifact_returned;/* 0x3C a defender's return */
-	real unknown40[3];          /* 0x40 (its HUD's lives line picks a format by 0x40/0x48) */
+	real team_lives_per_player; /* 0x40 a team ahead in rounds: its lives, times its players (0.5) */
+	real team_lives_per_round;  /* 0x44 and times the rounds it leads by (0.5) */
+	real extra_lives_per_death; /* 0x48 a player's lives past its own, its deaths past its kills (0) */
 	real last_survivor_radius;  /* 0x4C the last defender this near the artifact */
 	long money_last_survivor;   /* 0x50 is paid this */
 	long last_survivor_seconds; /* 0x54 each this long */
-	long money_callback98;      /* 0x58 (its engine's 0x98: from a death, 0x96A00) */
-	long money_callback9C;      /* 0x5C (0x9C: 0x96A50) */
+	long money_callback98;      /* 0x58 an enemy's creature killed (its engine's 0x98: 0x96A00; 2005 0xA1AF0) */
+	long money_callback9C;      /* 0x5C an assist (0x9C: 0x96A50; 2005 0xA1B30) */
 	long money_magic_kill;      /* 0x60 a kill its magic made (the caster's) */
 	long money_magic_kill_again;/* 0x64 */
 	long team_money_kill;       /* 0x68 the killer's team's, a kill */
@@ -149,7 +151,7 @@ struct shadowrun_settings
 	long team_money_magic_kill_again; /* 0x78 */
 	long team_money_artifact_grabbed; /* 0x7C */
 	long team_money_team_kill;  /* 0x80 */
-	long team_money_callback98; /* 0x84 */
+	long team_money_callback98; /* 0x84 the creature killer's team's */
 	long team_money_artifact_returned; /* 0x88 */
 	long team_money_held_out;   /* 0x8C blue's, a round held to its time */
 	long controller_preset;     /* 0x90 its controller preset (15) */
@@ -194,16 +196,13 @@ struct shadowrun_player
 		playing on past its lives this round, with the settings' 0x08 on
 		(its HUD's "Z O M B I E") */
 	long quit_logged_round;     /* (the round its quit was logged in, + 1) */
-	/* (the 2005 build's Assault) its deaths in the game (its player's
-	0x10A, its kills 0xF0) and its extra lives this round (0x2B8E74) */
-	long game_deaths;
-	long extra_lives;
+	long extra_lives;           /* its engine's 0x2B8E74 (2005): this round's lives past its
+		own, (its deaths - its kills) times the settings' 0x48, at a new round */
 };
 
 /* ---------- prototypes */
 
 long find_best_starting_location_index(long player_index);
-static void shadowrun_catch_up_lives(void);
 boolean network_game_distributed_client(void);
 
 /* ---------- globals */
@@ -639,52 +638,41 @@ static void shadowrun_new_round(
 		game_show_score_team(1, _shadowrun_message_you_are_on_defense);
 		game_show_score_team(0, _shadowrun_message_you_are_on_attack);
 	}
-	shadowrun_globals.team_lives[0] = shadowrun_globals.team_lives[1] = 0;
-	if (shadowrun_globals.build_2005)
-		shadowrun_catch_up_lives();
-	shadowrun_globals.buy_menus_closed = FALSE;
-	shadowrun_mode_log("round %ld: the buy phase", shadowrun_globals.round + 1);
-}
-
-/* the 2005 build's Assault's lives for the behind (its new round,
-0xA2B30): the team with fewer rounds won gets up to its players times the
-rounds it is behind, at random (0x2B8E58/0x2B8E5C); each player with more
-deaths than kills in the game up to the difference (its player's 0x10A
-less 0xF0, 0x2B8E74). Ours: its random draws' ranges read from where its
-arguments are made, not traced through 0x1BDE50 */
-static void shadowrun_catch_up_lives(
-	void)
-{
-	struct data_iterator iterator;
-	struct player_datum *player;
-	long players[NUMBER_OF_SHADOWRUN_TEAMS] = { 0, 0 };
-	long behind;
-	long team;
-
-	data_iterator_new(&iterator, player_data);
-	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	/* (both builds' new round, 2004 0x97A10, 2005 0xA2B30: the team ahead in
+	rounds has lives to share, the rounds it leads by times the settings'
+	0x44, truncated, times its players times 0x40, truncated; a player
+	with more deaths than kills this game has its own extra lives, its
+	deaths past its kills times 0x48, truncated) */
 	{
-		struct shadowrun_player *round_player = shadowrun_player_get(iterator.datum_index);
+		struct shadowrun_settings const *settings = &shadowrun_globals.settings;
+		long players[NUMBER_OF_SHADOWRUN_TEAMS] = { 0, 0 };
+		long ahead = shadowrun_globals.team_rounds[0] > shadowrun_globals.team_rounds[1] ? 0 : 1;
+		long lead = labs(shadowrun_globals.team_rounds[0] - shadowrun_globals.team_rounds[1]);
 
-		if (player->quit_out_of_game)
-			continue;
-		players[shadowrun_team(player->team_index)]++;
-		if (round_player)
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 		{
-			long owed = round_player->game_deaths - round_player->kills;
+			struct shadowrun_player *round_player = shadowrun_player_get(iterator.datum_index);
 
-			round_player->extra_lives = owed > 0 ? random_range(0, (short)MIN(owed, 100) + 1) : 0;
+			players[shadowrun_team(player->team_index)]++;
+			if (round_player)
+			{
+				long behind = player->statistics.deaths - player->statistics.kills[0];
+
+				round_player->extra_lives = behind > 0 ? (long)((real)behind * settings->extra_lives_per_death) : 0;
+			}
+		}
+		shadowrun_globals.team_lives[0] = shadowrun_globals.team_lives[1] = 0;
+		shadowrun_globals.team_lives[ahead] = (long)((real)((long)((real)lead * settings->team_lives_per_round) *
+			players[ahead]) * settings->team_lives_per_player);
+		if (shadowrun_globals.team_lives[ahead] > 0)
+		{
+			shadowrun_mode_log("round %ld: %s, ahead by %ld, has %ld lives to share", shadowrun_globals.round + 1,
+				ahead == 0 ? "red" : "blue", lead, shadowrun_globals.team_lives[ahead]);
 		}
 	}
-	behind = shadowrun_globals.team_rounds[0] - shadowrun_globals.team_rounds[1];
-	team = behind > 0 ? 1 : 0;
-	behind = behind < 0 ? -behind : behind;
-	if (behind > 0)
-	{
-		shadowrun_globals.team_lives[team] = random_range(0, (short)MIN(behind * players[team], 100) + 1);
-		shadowrun_mode_log("Assault: team %ld, %ld rounds behind, gets %ld lives", team, behind,
-			shadowrun_globals.team_lives[team]);
-	}
+	shadowrun_globals.buy_menus_closed = FALSE;
+	shadowrun_mode_log("round %ld: the buy phase", shadowrun_globals.round + 1);
 }
 
 /* whether a team has someone alive, or a life left to come back with */
@@ -1446,7 +1434,6 @@ static void shadowrun_engine_player_killed_player(
 	{
 		dead->death_round = shadowrun_globals.round;
 		dead->deaths++;
-		dead->game_deaths++;
 	}
 }
 
@@ -1501,18 +1488,17 @@ static boolean shadowrun_engine_player_may_spawn(
 		return TRUE;
 	if (!should_spawn)
 		return FALSE;
-	if (round_player && round_player->death_round == shadowrun_globals.round && round_player->deaths >= lives)
+	/* (its 0xA2270: this round's extra lives go first, then its own, then
+	the team's) */
+	if (round_player && round_player->death_round == shadowrun_globals.round && round_player->extra_lives > 0)
 	{
-		/* (the 2005 build's Assault, its 0xA2270: its own extra lives
-		first, then the team's; out of both, with the settings' 0xEC on,
-		it plays on out of it, else it waits) */
-		if (shadowrun_globals.build_2005 && round_player->extra_lives > 0)
-		{
-			round_player->extra_lives--;
-			shadowrun_mode_log("player %08lX spawns on an extra life (%ld left)", (unsigned long)player_index,
-				round_player->extra_lives);
-			return TRUE;
-		}
+		round_player->extra_lives--;
+	}
+	else if (round_player && round_player->death_round == shadowrun_globals.round && round_player->deaths >= lives)
+	{
+		/* (the 2005 build's Assault, its 0xA2270: out of its lives and the
+		team's, with the settings' 0xEC on, it plays on out of it, else it
+		waits) */
 		if (shadowrun_globals.team_lives[team] < 1)
 		{
 			if (shadowrun_globals.build_2005 && shadowrun_globals.play_on)
@@ -1528,6 +1514,60 @@ static boolean shadowrun_engine_player_may_spawn(
 }
 
 /* ---------- public code */
+
+/* port: its engine's two callbacks past Halo's (the port's engine has no
+slots for them; game_statistics.c calls these). 0x98 (2005: 0xA1AF0, called
+from its 0xA4A90 as a unit dies): a caster's creature killed by a unit of
+another team pays that unit's player the settings' 0x58 and its team 0x84.
+0x9C (0xA1B30, from 0xA4A90's assists: an enemy that did more than 0.4 of
+the best damage) pays the assisting player 0x5C. Its 0xA0550 would give a
+share of each to the master of a unit someone else controls (its unit's
+0x5DC, master at 0x644, share at the 2005 settings' 0x934); the port has no
+controlled units, so each is paid whole */
+void game_engine_shadowrun_creature_killed(
+	long dead_unit_index,
+	long killing_object_index)
+{
+	struct unit_datum *dead = dead_unit_index != NONE ? (struct unit_datum *)object_try_and_get(dead_unit_index) : NULL;
+	struct unit_datum *killer = killing_object_index != NONE ? (struct unit_datum *)object_try_and_get(killing_object_index) : NULL;
+	long caster_player_index;
+	long killing_player_index;
+	struct player_datum *killing_player;
+
+	if (!game_engine_shadowrun_running() || !dead || !killer || shadowrun_globals.between_rounds ||
+		network_game_distributed_client())
+	{
+		return;
+	}
+	caster_player_index = shadowrun_abilities_creature_caster(dead_unit_index);
+	if (caster_player_index == NONE || !TEST_FLAG(_object_mask_unit, killer->object.type) ||
+		!player_try_and_get(caster_player_index))
+		return;
+	killing_player_index = killer->unit.player_index;
+	if (killing_player_index == NONE)
+		killing_player_index = shadowrun_abilities_creature_caster(killing_object_index);
+	killing_player = killing_player_index != NONE ? player_try_and_get(killing_player_index) : NULL;
+	if (!killing_player || killing_player->team_index == player_get(caster_player_index)->team_index)
+		return;
+	shadowrun_add_money(killing_player_index, shadowrun_globals.settings.money_callback98);
+	shadowrun_add_team_money(killing_player->team_index, shadowrun_globals.settings.team_money_callback98);
+	shadowrun_mode_log("creature kill: player %08lX killed player %08lX's creature %08lX (paid %ld, team %ld)",
+		(unsigned long)killing_player_index, (unsigned long)caster_player_index, (unsigned long)dead_unit_index,
+		shadowrun_globals.settings.money_callback98, shadowrun_globals.settings.team_money_callback98);
+}
+
+void game_engine_shadowrun_assist(
+	long player_index)
+{
+	if (!game_engine_shadowrun_running() || player_index == NONE || shadowrun_globals.between_rounds ||
+		network_game_distributed_client())
+	{
+		return;
+	}
+	shadowrun_add_money(player_index, shadowrun_globals.settings.money_callback9C);
+	shadowrun_mode_log("assist: player %08lX paid %ld", (unsigned long)player_index,
+		shadowrun_globals.settings.money_callback9C);
+}
 
 boolean game_engine_shadowrun_running(
 	void)

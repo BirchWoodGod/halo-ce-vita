@@ -345,6 +345,8 @@ extern struct tag_schema_layout const tag_schema_xbox_layout;
 extern struct tag_schema_layout const tag_schema_stubbs_layout;
 /* the Shadowrun prototype's maps: the Xbox layout with its three grenade types */
 extern struct tag_schema_layout const tag_schema_shadowrun_layout;
+/* its group lists: its own groups (tag_schema_shadowrun.c), then Halo's */
+extern struct tag_schema_group const *const tag_schema_shadowrun_group_lists[];
 extern struct tag_schema_field const *const tag_schema_actor_type_field;
 
 #ifdef HALO_CUSTOM_EDITION

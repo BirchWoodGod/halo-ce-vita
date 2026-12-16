@@ -27,6 +27,9 @@ symbols in this file:
 #ifdef HALO_GAME_BROWSER
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+/* (game_engine_shadowrun.c: its engine's 0x98 and 0x9C money) */
+void game_engine_shadowrun_creature_killed(long dead_unit_index, long killing_object_index);
+void game_engine_shadowrun_assist(long player_index);
 #endif
 
 /* ---------- constants */
@@ -110,6 +113,8 @@ void game_statistics_record_kill(
 			shadowrun_mode_log("kill: unit %08lX by player %08lX, object %08lX (its caster %08lX)", (unsigned long)dead_unit_index,
 				(unsigned long)killing_player_index, (unsigned long)killing_object_index, (unsigned long)caster_player_index);
 
+			/* (its 0xA4A90: an enemy's creature killed pays, the engine's 0x98) */
+			game_engine_shadowrun_creature_killed(dead_unit_index, killing_object_index);
 			if (caster_player_index != NONE && player_try_and_get(caster_player_index))
 			{
 				killing_player_index = caster_player_index;
@@ -241,7 +246,14 @@ void game_statistics_record_kill(
 						struct player_datum *assisting_player = player_try_and_get(attacker->player_index);
 
 						if (assisting_player && game_team_is_enemy(dead_team_index, (short)assisting_player->team_index))
+						{
 							assisting_player->statistics.assists[statistic_index]++;
+#ifdef HALO_GAME_BROWSER
+							/* port: (Shadowrun) an assist pays, its engine's 0x9C */
+							if (shadowrun_mode_active())
+								game_engine_shadowrun_assist(attacker->player_index);
+#endif
+						}
 					}
 				}
 			}
