@@ -112,7 +112,7 @@ enum
 	/* the srud's buym reference's index (its reference at 0x4F0) */
 	SHADOWRUN_UNIT_DATA_BUY_MENU_INDEX = 0x4FC,
 
-	NUMBER_OF_SHADOWRUN_BUY_ITEMS = 31,
+	NUMBER_OF_SHADOWRUN_BUY_ITEMS = 32,
 	/* one purchase each 30 ticks (0x748) */
 	SHADOWRUN_BUY_TICKS = 30,
 	/* the cursor's blink (0x73C + 15) */
@@ -258,6 +258,11 @@ static struct shadowrun_buy_item shadowrun_buy_items[NUMBER_OF_SHADOWRUN_BUY_ITE
 	stay in here (at that price, as its menu would show any) */
 	{ 0x22, 3, 100, "Rifle", 0, 0x5A4, -1, 0x4BC, TRUE },
 	{ 0x23, 1, 100, "Grapple", 0, 0x5B8, 0x5BC, -1, TRUE },
+	/* ours: Spirit Animal (magic 6, its slot 7), cast code in both builds
+	(2004's 0x1656C0, 2005's 0x178E50) but on neither's menu, table or
+	loadouts, its srud pricing nothing: Summon Elemental's price, the other
+	spell that brings a beast */
+	{ 0x30, 2, 100, "Spirit Animal", 0, 0x50C, -1, -1 },
 };
 
 /* an item's row is on the open map's menu */
@@ -276,13 +281,17 @@ static long const shadowrun_wheel_slots[9] = { -1, 0, 3, 1, 6, 9, 4, 2, 5 };
 item for a tech is this plus the tech's number */
 enum { SHADOWRUN_SLOT_TECH = 100 };
 static long const shadowrun_wheel_techs[9] = { -1, 1, 2, 4, 5, 6, 11, 12, 13 };
+/* (ours: a third page, past the eight of 2004's wheel, for Spirit
+Animal: slot 7, at its top) */
+static long const shadowrun_wheel_more[9] = { -1, 7, -1, -1, -1, -1, -1, -1, -1 };
 
 /* a wheel place's item on a page */
 static long shadowrun_wheel_item(
 	long page,
 	long place)
 {
-	return page ? SHADOWRUN_SLOT_TECH + shadowrun_wheel_techs[place] : shadowrun_wheel_slots[place];
+	return page == 2 ? shadowrun_wheel_more[place] : page ? SHADOWRUN_SLOT_TECH + shadowrun_wheel_techs[place] :
+		shadowrun_wheel_slots[place];
 }
 
 /* a slot's item owned (the grenade always) */
@@ -293,6 +302,17 @@ static boolean shadowrun_slot_item_owned(
 	if (item >= SHADOWRUN_SLOT_TECH)
 		return shadowrun_abilities_tech_level(player_index, item - SHADOWRUN_SLOT_TECH) > 0;
 	return item == 0 || (item > 0 && shadowrun_abilities_count(player_index, item - 1) > 0);
+}
+
+/* the wheel's next page: the magic, the tech, then the third only with
+Spirit Animal */
+static long shadowrun_wheel_next_page(
+	long player_index,
+	long page)
+{
+	if (page == 1 && player_index != NONE && shadowrun_abilities_count(player_index, _shadowrun_magic_spirit_animal) > 0)
+		return 2;
+	return page == 0 ? 1 : 0;
 }
 
 /* a slot's item's name */
@@ -437,6 +457,7 @@ static long shadowrun_buy_item_ability(
 	case 0x0D: return _shadowrun_magic_ghost;
 	case 0x0E: return _shadowrun_magic_gust;
 	case 0x0F: return _shadowrun_magic_resurrection;
+	case 0x30: return _shadowrun_magic_spirit_animal;
 	case 0x12: return 1;
 	case 0x13: return 6;
 	case 0x14: return 4;
@@ -1347,7 +1368,7 @@ static void shadowrun_test_plan(
 		}
 	}
 	else if (!strcmp(text, "wpage"))
-		menu->wheel_page = !menu->wheel_page;
+		menu->wheel_page = shadowrun_wheel_next_page(local_player_get_player_index(local_player_index), menu->wheel_page);
 	else if (!strncmp(text, "wheel:", 6))
 	{
 		/* (2005's wheel held open at an item, for its slots) */
@@ -1712,7 +1733,7 @@ void shadowrun_buy_menu_player_input(
 				/* (X turns the page: the magic, the tech) */
 				if (reload && !menu->reload_held)
 				{
-					menu->wheel_page = !menu->wheel_page;
+					menu->wheel_page = shadowrun_wheel_next_page(player_index, menu->wheel_page);
 					menu->wheel_place = 0;
 				}
 				menu->reload_held = reload;
@@ -2738,6 +2759,9 @@ slot_hud_done:
 			boolean owned = shadowrun_slot_item_owned(player_index, slot);
 			short x = (short)(middle + place_x[place] * 110);
 			short y = (short)(center_y + place_y[place] * 3 * line_height);
+
+			if (slot < 0)
+				continue;
 
 			shadowrun_draw_text(font_index, 2, slot == menu->wheel_slot ? &white : owned ? &hud_blue : &grey,
 				y, (short)(x - 100), (short)(y + line_height), (short)(x + 100), shadowrun_slot_item_name(slot));
