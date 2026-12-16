@@ -551,8 +551,9 @@ boolean server_gametype_resolve(
 	if (problem_size > 0)
 		problem[0] = 0;
 	/* (Shadowrun mode, HALO_PACK_MENUS=s: the prototype's own game types,
-	game_engine_shadowrun.c, by their names) */
-	if (shadowrun_mode_active() && (!strcmp(name, "shadowrun") || !strcmp(name, "assault")))
+	game_engine_shadowrun.c, by their names; steal: the reversed game, as
+	HCH's 2005 menus call Shadowrun) */
+	if (shadowrun_mode_active() && (!strcmp(name, "shadowrun") || !strcmp(name, "assault") || !strcmp(name, "steal")))
 	{
 		game_engine_get_variant_by_name(variant, name);
 		game_variant_options_default(variant, options);
