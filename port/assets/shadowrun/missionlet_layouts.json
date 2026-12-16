@@ -1,0 +1,57 @@
+{
+  "about": "Multiplayer layouts for the Shadowrun prototype's 2005 campaign map, The Artifact (levels\\test\\hangemhigh\\missionlet). Data only: the map file is never changed. Layouts and their anchors are from Punny88's (HCH) RNA Yard R6 build, his layout study and his second survey (December 2026). tools/shadowrun_layouts.py writes port/linux/game/shadowrun_layouts.h from this file.",
+  "credit": "Punny88 (HCH)",
+  "map": "missionlet",
+  "default": "rna_yard",
+  "layouts": [
+    {
+      "name": "rna_yard",
+      "title": "RNA Yard",
+      "players": "4v4",
+      "note": "Punny88's R6 layout: Red's pickup in the lower yard, Blue's landing up the stairs; pickup to goal 13.8 units.",
+      "pickup": [-0.71, -0.19, -2.75],
+      "goal": [-14.53, -0.62, 0.53],
+      "red": [
+        [-1.35, -1.04, -2.75, -2.86], [-1.33, -4.82, -2.75, 3.11], [-1.73, 3.32, -3.10, -2.62], [-1.93, 1.65, -2.75, -2.71],
+        [-1.93, 2.89, -2.89, -2.64], [-2.12, -6.00, -2.75, 3.02], [-2.17, -5.16, -2.75, 3.09], [-0.29, 1.07, -2.75, -2.79]
+      ],
+      "blue": [
+        [-15.21, -7.72, 0.53, 0.46], [-15.65, -7.07, 0.53, 0.41], [-14.56, -6.89, 0.53, 0.43], [-15.71, -7.52, 0.53, 0.44],
+        [-15.45, -2.61, 0.53, 0.12], [-14.79, -1.70, 0.53, 0.06], [-15.82, -1.25, 0.53, 0.02], [-14.53, -0.62, 0.53, -0.02]
+      ]
+    },
+    {
+      "name": "freight_exchange",
+      "title": "Freight Exchange",
+      "players": "4v4-5v5",
+      "note": "Punny88's medium footprint: Red's pickup at the open freight car on the tunnel approach, Blue keeps the R6 landing; pickup to goal 35.3 units. Red's starts are on the track past the car, on its narrow floor (to be checked in play).",
+      "pickup": [3.09, -31.22, -4.58],
+      "goal": [-14.53, -0.62, 0.53],
+      "red": [
+        [3.99, -34.81, -4.58, 2.07], [4.99, -34.15, -4.58, 2.10], [4.80, -36.07, -4.58, 2.07],
+        [5.81, -35.41, -4.58, 2.10], [5.62, -37.33, -4.58, 2.07], [6.63, -36.67, -4.58, 2.10]
+      ],
+      "blue": [
+        [-15.21, -7.72, 0.53, 0.46], [-15.65, -7.07, 0.53, 0.41], [-14.56, -6.89, 0.53, 0.43], [-15.71, -7.52, 0.53, 0.44],
+        [-15.45, -2.61, 0.53, 0.12], [-14.79, -1.70, 0.53, 0.06], [-15.82, -1.25, 0.53, 0.02], [-14.53, -0.62, 0.53, -0.02]
+      ]
+    },
+    {
+      "name": "freight_line",
+      "title": "Freight Line",
+      "players": "6v6, 8v8 later",
+      "note": "Punny88's large footprint: Red from the campaign start by the outer freight cars, Blue's goal on the upper elevator approach; pickup to goal 58.9 units. The goal is placed from his plan's scale (to be checked in play); RNA Yard is midfield.",
+      "pickup": [14.99, -48.43, -4.59],
+      "goal": [-28.30, -8.50, 0.53],
+      "red": [
+        [13.98, -49.08, -4.59, 2.38], [14.99, -48.43, -4.59, 2.40], [16.00, -47.78, -4.59, 2.42],
+        [13.17, -47.82, -4.59, 2.38], [14.17, -47.17, -4.59, 2.40], [15.18, -46.52, -4.59, 2.42]
+      ],
+      "blue": [
+        [-29.49, -5.36, 0.53, -0.77], [-30.51, -6.47, 0.53, -0.75], [-31.52, -7.57, 0.53, -0.72],
+        [-30.59, -4.35, 0.53, -0.77], [-31.61, -5.45, 0.53, -0.75], [-32.62, -6.55, 0.53, -0.72]
+      ]
+    }
+  ],
+  "not_placed": "Cathedral Court, Security Block, Pelican Apron, Mask Vault, Service Loop (Slayer footprints) and Vault Break (artifact, the vault by the campaign mask at -45.03 -37.32 -15.63) have no anchors measured yet."
+}

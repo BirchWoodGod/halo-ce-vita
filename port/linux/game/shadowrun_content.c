@@ -340,6 +340,41 @@ static long shadowrun_content_merge(
 	return merged;
 }
 
+/* The Artifact (the 2005 build's campaign map) has no multiplayer
+globals and no flag weapon to be its artifact: the 2004 build's (its
+weapons\flag\flag, from an arena of either the 2004 build or Punny88's
+R6) is brought in with all it reaches, for shadowrun_layouts.c to name in
+the globals it gives the map in a Shadowrun game */
+static char const *const shadowrun_content_artifact_roots[] =
+{
+	"weap weapons\\flag\\flag",
+};
+
+static void shadowrun_content_artifact(
+	char const *scenario_name)
+{
+	static char const *const sources[] = { "carousel", "beavercreek", "longest" };
+	char why[160];
+	short source;
+
+	if (!strstr(scenario_name, "missionlet") || tag_loaded(0x77656170 /* 'weap' */, "weapons\\flag\\flag") != NONE)
+		return;
+	for (source = 0; source < (short)NUMBEROF(sources); source++)
+	{
+		if (!forge_ai_tags_map_readable(sources[source]))
+			continue;
+		if (forge_ai_tags_import_pack(sources[source], shadowrun_content_artifact_roots,
+			(short)NUMBEROF(shadowrun_content_artifact_roots), NULL, why, sizeof(why)) > 0)
+		{
+			shadowrun_mode_log("content: %s: the artifact (weapons\\flag\\flag) brought in from %s.map",
+				scenario_name, sources[source]);
+			return;
+		}
+		shadowrun_mode_log("content: the artifact could not be brought in from %s.map: %s", sources[source], why);
+	}
+	shadowrun_mode_log("content: %s: no 2004 arena to bring the artifact from", scenario_name);
+}
+
 /* ---------- public code */
 
 void shadowrun_content_tags_loaded(
@@ -356,8 +391,13 @@ void shadowrun_content_tags_loaded(
 	for (name = 0; name < shadowrun_content.name_count; name++)
 		free(shadowrun_content.names[name]);
 	csmemset(&shadowrun_content, 0, sizeof(shadowrun_content));
-	if (!shadowrun_mode_active() || shadowrun_mode_open_map_2005())
+	if (!shadowrun_mode_active())
 		return;
+	if (shadowrun_mode_open_map_2005())
+	{
+		shadowrun_content_artifact(scenario_name);
+		return;
+	}
 	if (setting && !strcmp(setting, "2004"))
 	{
 		shadowrun_mode_log("content: %s keeps the 2004 build's alone (HALO_SHADOWRUN_CONTENT=2004)", scenario_name);

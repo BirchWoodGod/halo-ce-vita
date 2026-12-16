@@ -361,6 +361,7 @@ port/linux/game/server_browser.c                                    online-core 
 port/linux/game/shadowrun_abilities.c                               modes/shadowrun   port-game
 port/linux/game/shadowrun_buy_menu.c                                modes/shadowrun   port-game
 port/linux/game/shadowrun_content.c                                 modes/shadowrun   port-game
+port/linux/game/shadowrun_layouts.c                                 modes/shadowrun   port-game
 port/linux/game/shadowrun_grapple.c                                 modes/shadowrun   port-game
 port/linux/game/shadowrun_functions.c                               modes/shadowrun   port-game
 port/linux/game/shadowrun_mode.c                                    modes/shadowrun   port-game
