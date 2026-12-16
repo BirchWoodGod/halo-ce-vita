@@ -127,6 +127,40 @@ boolean shadowrun_mode_open_map_2005(
 	return build && content_map_build_of(build, 0x20) == CONTENT_MAP_BUILD_SHADOWRUN_2005 ? TRUE : FALSE;
 }
 
+/* each feature's default style: the better build's on every map (2005's
+slot HUD: every item on a button and the weapon's box, no label over the
+ammunition; the wheel stays 2004's until 2005's pentagon is drawn; the
+buy menu is the same text menu in both, 2005's race page included) */
+static short const shadowrun_style_defaults[NUMBER_OF_SHADOWRUN_FEATURES] =
+{
+	_shadowrun_style_2005,
+	_shadowrun_style_2004,
+	_shadowrun_style_2005,
+};
+
+short shadowrun_mode_style(
+	short feature)
+{
+	static char const *const names[NUMBER_OF_SHADOWRUN_FEATURES] =
+	{
+		"HALO_SHADOWRUN_STYLE_HUD",
+		"HALO_SHADOWRUN_STYLE_WHEEL",
+		"HALO_SHADOWRUN_STYLE_BUY_MENU",
+	};
+	char const *value;
+
+	if (feature < 0 || feature >= NUMBER_OF_SHADOWRUN_FEATURES)
+		return _shadowrun_style_2004;
+	value = getenv(names[feature]);
+	if (value && !strcmp(value, "2004"))
+		return _shadowrun_style_2004;
+	if (value && !strcmp(value, "2005"))
+		return _shadowrun_style_2005;
+	if (value && !strcmp(value, "map"))
+		return shadowrun_mode_open_map_2005() ? _shadowrun_style_2005 : _shadowrun_style_2004;
+	return shadowrun_style_defaults[feature];
+}
+
 unsigned long shadowrun_mode_tag_cache_offset(
 	void)
 {

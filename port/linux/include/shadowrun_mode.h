@@ -47,6 +47,26 @@ boolean shadowrun_mode_build(char const *build, unsigned long size);
 /* the open map is the 2005 build's (its layouts and rules) */
 boolean shadowrun_mode_open_map_2005(void);
 
+/* where its two builds draw or play a feature differently, both are kept
+as styles, one picked per feature (shadowrun_mode_style): its default
+the better one on every map (or the open map's own build, "map"); a
+switch per feature, HALO_SHADOWRUN_STYLE_<FEATURE> = 2004, 2005, map or
+best, until a settings page has them */
+enum
+{
+	_shadowrun_style_2004 = 0,
+	_shadowrun_style_2005,
+	NUMBER_OF_SHADOWRUN_STYLES
+};
+enum
+{
+	_shadowrun_feature_hud = 0,  /* 2004's slot name and pips; 2005's slot boxes */
+	_shadowrun_feature_wheel,    /* 2004's eight place wheel; 2005's pentagon */
+	_shadowrun_feature_buy_menu, /* the text menu (both); 2005's race page first */
+	NUMBER_OF_SHADOWRUN_FEATURES
+};
+short shadowrun_mode_style(short feature);
+
 /* the open map's tag cache past the mode's (stubbs_mode_tag_cache_offset):
 0x2EE000 for a 2005 map, else 0 */
 unsigned long shadowrun_mode_tag_cache_offset(void);
