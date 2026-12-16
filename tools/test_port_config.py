@@ -1625,7 +1625,7 @@ def test_renderer_round_trip(program, directory, defaults, kind):
 def test_windows_renderer_default(program, directory):
 	"""Windows' renderer default, Direct3D 12 since 0.9.3 (port_config.h's
 	HALO_BGFX_D3D12_DEFAULT; the "windows64" build of DEFINES): a new file
-	has it; a 0.9.2 file that followed OpenGL is asked once, in the words
+	has it; a 0.9.2 file (answered at 8) that followed OpenGL is asked once, in the words
 	"Direct3D 12 renderer"; a file that followed bgfx's old default (Vulkan,
 	commented out, the question answered) follows Direct3D 12 unasked; and a
 	renderer the player chose, Vulkan ("bgfx") among them, is kept."""
@@ -1639,7 +1639,7 @@ def test_windows_renderer_default(program, directory):
 		case = Case(program, directory / f"previous_{answer}")
 		text = fresh_file(case, "windows64")
 		text = text.replace('# renderer = "d3d12"', '# renderer = "gl"')
-		text = re.sub(r"^# defaults_answered = .*$", "defaults_answered = 16", text, flags=re.M)
+		text = re.sub(r"^# defaults_answered = .*$", "defaults_answered = 8", text, flags=re.M)
 		case.path.write_text(text)
 		values, _ = case.get("display.renderer")
 		check(values["display.renderer"] == "gl", f"windows/previous/{answer}: {values['display.renderer']} before the answer")
