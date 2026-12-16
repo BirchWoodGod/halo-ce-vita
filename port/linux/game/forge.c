@@ -359,6 +359,11 @@ enum
 #define FORGE_CAMERA_THRUST 4.f
 #define FORGE_CAMERA_LOOK_RATE 2.5f
 #define FORGE_PICK_RANGE 60.f
+/* (a Forge game's first view, forge_start_view) how far above the
+player's eyes it starts, and how far its look must reach before the
+structure for its way to the map's middle to stay */
+#define FORGE_START_RAISE 3.f
+#define FORGE_START_CLEAR 8.f
 /* (game.forge_grab_range) how far the crosshair takes an object or a
 marker: "near", "medium", or "far" (FORGE_PICK_RANGE, the default) */
 #define FORGE_GRAB_RANGE_NEAR 20.f
@@ -2292,6 +2297,76 @@ static real forge_structure_distance(
 		return collision.t * FORGE_PICK_RANGE;
 	}
 	return FORGE_PICK_RANGE;
+}
+
+/* a Forge game's first view, from the player's eyes as they spawned:
+above them (below a ceiling), looking a little down toward the map's
+middle (its structure's bounds'), or, if the structure is near that way (a
+wall, a cliff: Battle Creek's spawns), the way of the sixteen around that
+sees farthest */
+static void forge_start_view(
+	real_point3d *position,
+	real_vector3d *forward)
+{
+	/* (the sixteen ways around, a 22.5 degree step) */
+	static real const ways[16][2] =
+	{
+		{ 1.f, 0.f }, { 0.92388f, 0.38268f }, { 0.70711f, 0.70711f }, { 0.38268f, 0.92388f },
+		{ 0.f, 1.f }, { -0.38268f, 0.92388f }, { -0.70711f, 0.70711f }, { -0.92388f, 0.38268f },
+		{ -1.f, 0.f }, { -0.92388f, -0.38268f }, { -0.70711f, -0.70711f }, { -0.38268f, -0.92388f },
+		{ 0.f, -1.f }, { 0.38268f, -0.92388f }, { 0.70711f, -0.70711f }, { 0.92388f, -0.38268f },
+	};
+	struct collision_result collision;
+	real_vector3d up, level, best;
+	real reach, best_reach;
+	short way;
+
+	up.i = 0.f;
+	up.j = 0.f;
+	up.k = FORGE_START_RAISE;
+	position->z += collision_test_vector(FLAG(_collision_test_structure_bit) |
+		FLAG(_collision_test_front_facing_surfaces_bit), position, &up, NONE, &collision) ?
+		MAX(0.f, collision.t * FORGE_START_RAISE - 0.25f) : FORGE_START_RAISE;
+	best.i = forward->i;
+	best.j = forward->j;
+	best.k = 0.f;
+	{
+		struct structure_bsp *structure = global_structure_bsp_get();
+
+		if (structure)
+		{
+			real_vector3d middle;
+
+			middle.i = (structure->world_bounds.x0 + structure->world_bounds.x1) * 0.5f - position->x;
+			middle.j = (structure->world_bounds.y0 + structure->world_bounds.y1) * 0.5f - position->y;
+			middle.k = 0.f;
+			if (magnitude3d(&middle) > 1.f)
+				best = middle;
+		}
+	}
+	if (magnitude3d(&best) < 0.01f)
+	{
+		best.i = 1.f;
+		best.j = 0.f;
+	}
+	fast_normalize3d(&best);
+	best_reach = forge_structure_distance(position, &best);
+	for (way = 0; best_reach < FORGE_START_CLEAR && way < (short)NUMBEROF(ways); way++)
+	{
+		level.i = ways[way][0];
+		level.j = ways[way][1];
+		level.k = 0.f;
+		reach = forge_structure_distance(position, &level);
+		if (reach > best_reach)
+		{
+			best = level;
+			best_reach = reach;
+		}
+	}
+	/* (about 14 degrees down) */
+	forward->i = best.i * 0.97f;
+	forward->j = best.j * 0.97f;
+	forward->k = -0.243f;
 }
 
 /* the object under the crosshair: the first the camera's line meets - by
@@ -4370,7 +4445,18 @@ static void forge_session_update(
 		player_index = local_player_get_player_index(0);
 		if (player_index != NONE && player_get(player_index)->unit_index != NONE && forge_begin())
 		{
+			real_point3d position;
+			real_vector3d forward;
+
 			forge_globals.game_requested = FALSE;
+			/* (the monitor's first view: forge_start_view) */
+			if (forge_camera_get(&position, &forward))
+			{
+				forge_start_view(&position, &forward);
+				director_forge_camera(forge_globals.local_player_index, TRUE, &position, &forward);
+				platform_log("forge: the first view at %.2f %.2f %.2f, facing %.2f %.2f", position.x, position.y,
+					position.z, forward.i, forward.j);
+			}
 			platform_log("forge: the Forge game of %s starts", forge_globals.game_map);
 			/* (a multiplayer map: the AI characters its campaign maps gave,
 			said, and the factions none of whose campaign maps is there) */
