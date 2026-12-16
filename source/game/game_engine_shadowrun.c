@@ -133,7 +133,9 @@ struct shadowrun_settings
 	long money_artifact_scored; /* 0x34 the carrier's, the artifact brought in */
 	long money_artifact_grabbed;/* 0x38 its first grab of a round */
 	long money_artifact_returned;/* 0x3C a defender's return */
-	real unknown40[3];          /* 0x40 (its HUD's lives line picks a format by 0x40/0x48) */
+	real team_lives_per_player; /* 0x40 a team ahead in rounds: its lives, times its players (0.5) */
+	real team_lives_per_round;  /* 0x44 and times the rounds it leads by (0.5) */
+	real extra_lives_per_death; /* 0x48 a player's lives past its own, its deaths past its kills (0) */
 	real last_survivor_radius;  /* 0x4C the last defender this near the artifact */
 	long money_last_survivor;   /* 0x50 is paid this */
 	long last_survivor_seconds; /* 0x54 each this long */
@@ -192,6 +194,8 @@ struct shadowrun_player
 		playing on past its lives this round, with the settings' 0x08 on
 		(its HUD's "Z O M B I E") */
 	long quit_logged_round;     /* (the round its quit was logged in, + 1) */
+	long extra_lives;           /* its engine's 0x2B8E74 (2005): this round's lives past its
+		own, (its deaths - its kills) times the settings' 0x48, at a new round */
 };
 
 /* ---------- prototypes */
@@ -572,7 +576,39 @@ static void shadowrun_new_round(
 		game_show_score_team(1, _shadowrun_message_you_are_on_defense);
 		game_show_score_team(0, _shadowrun_message_you_are_on_attack);
 	}
-	shadowrun_globals.team_lives[0] = shadowrun_globals.team_lives[1] = 0;
+	/* (both builds' new round, 2004 0x97A10, 2005 0xA2B30: the team ahead in
+	rounds has lives to share, the rounds it leads by times the settings'
+	0x44, truncated, times its players times 0x40, truncated; a player
+	with more deaths than kills this game has its own extra lives, its
+	deaths past its kills times 0x48, truncated) */
+	{
+		struct shadowrun_settings const *settings = &shadowrun_globals.settings;
+		long players[NUMBER_OF_SHADOWRUN_TEAMS] = { 0, 0 };
+		long ahead = shadowrun_globals.team_rounds[0] > shadowrun_globals.team_rounds[1] ? 0 : 1;
+		long lead = labs(shadowrun_globals.team_rounds[0] - shadowrun_globals.team_rounds[1]);
+
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			struct shadowrun_player *round_player = shadowrun_player_get(iterator.datum_index);
+
+			players[shadowrun_team(player->team_index)]++;
+			if (round_player)
+			{
+				long behind = player->statistics.deaths - player->statistics.kills[0];
+
+				round_player->extra_lives = behind > 0 ? (long)((real)behind * settings->extra_lives_per_death) : 0;
+			}
+		}
+		shadowrun_globals.team_lives[0] = shadowrun_globals.team_lives[1] = 0;
+		shadowrun_globals.team_lives[ahead] = (long)((real)((long)((real)lead * settings->team_lives_per_round) *
+			players[ahead]) * settings->team_lives_per_player);
+		if (shadowrun_globals.team_lives[ahead] > 0)
+		{
+			shadowrun_mode_log("round %ld: %s, ahead by %ld, has %ld lives to share", shadowrun_globals.round + 1,
+				ahead == 0 ? "red" : "blue", lead, shadowrun_globals.team_lives[ahead]);
+		}
+	}
 	shadowrun_globals.buy_menus_closed = FALSE;
 	shadowrun_mode_log("round %ld: the buy phase", shadowrun_globals.round + 1);
 }
@@ -1390,7 +1426,13 @@ static boolean shadowrun_engine_player_may_spawn(
 		return TRUE;
 	if (!should_spawn)
 		return FALSE;
-	if (round_player && round_player->death_round == shadowrun_globals.round && round_player->deaths >= lives)
+	/* (its 0xA2270: this round's extra lives go first, then its own, then
+	the team's) */
+	if (round_player && round_player->death_round == shadowrun_globals.round && round_player->extra_lives > 0)
+	{
+		round_player->extra_lives--;
+	}
+	else if (round_player && round_player->death_round == shadowrun_globals.round && round_player->deaths >= lives)
 	{
 		if (shadowrun_globals.team_lives[team] < 1)
 			return FALSE;
