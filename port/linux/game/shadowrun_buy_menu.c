@@ -1408,6 +1408,8 @@ static void shadowrun_test_plan(
 	{
 		action_ticks--;
 		SET_FLAG(*unit_control_flags, _unit_control_action_bit, TRUE);
+		/* (a held X, as player_control makes it: a weapon picked up) */
+		SET_FLAG(*unit_control_flags, _unit_control_swap_weapons_bit, TRUE);
 	}
 	if (!step)
 	{
