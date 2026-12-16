@@ -285,6 +285,7 @@ symbols in this file:
 #include "halo_perf_log.h" /* port: console.perf_log */
 #include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
 #include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "shadowrun_grapple.h" /* port: port/linux/game/shadowrun_grapple.c */
 
 /* port: port/linux/game/network_objects.c's (a client deletes the host's
 objects on the host's word alone) */
@@ -4180,6 +4181,13 @@ static void biped_update_moving(
 
 		shadowrun_abilities_biped_physics(biped_index, TEST_FLAG(in_flags, _biped_physics_in_airborne_bit), &climbs);
 		SET_FLAG(in_flags, _biped_physics_in_climb_anything_bit, climbs);
+	}
+	/* port: (Shadowrun mode) its 2005 Grapple pulls the biped as it flies
+	(shadowrun_grapple.c) */
+	if (shadowrun_grapple_biped_physics(biped_index, TEST_FLAG(in_flags, _biped_physics_in_airborne_bit),
+		&physics.velocity, &physics.movement_desired))
+	{
+		SET_FLAG(in_flags, _biped_physics_in_flying_bit, TRUE);
 	}
 	physics.in_flags = in_flags;
 
