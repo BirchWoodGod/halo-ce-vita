@@ -551,6 +551,10 @@ static struct
 	boolean sidebar;
 	/* SETTINGS' page shown (settings_rows.h's SETTINGS_PAGE_*) */
 	short settings_page;
+	/* SETTINGS' chosen row as last seen, and its key: rows shown only at times
+	(Android's FORGE, with a controller) move the rows after them */
+	short settings_seen_row;
+	char settings_seen_key[64];
 	/* SETTINGS' scroll bar, as last drawn, for the mouse */
 	struct guide_scroll_bar settings_bar;
 	unsigned int held;
@@ -1756,15 +1760,36 @@ static short settings_line_kinds(struct settings_line const *lines, short count,
 	return at;
 }
 
+/* the chosen row followed by its key when the rows shown change under it (a
+controller plugged in): it stays on its page; gone, the page's first row */
+static void settings_follow_row(void)
+{
+	char text[16];
+	short row = guide.row[SOCIAL_SECTION_SETTINGS];
+
+	if (row >= 0 && row == guide.settings_seen_row && guide.settings_seen_key[0] &&
+		(row >= settings_rows() || strcmp(settings_row_name(row, text, sizeof(text)), guide.settings_seen_key)))
+	{
+		row = settings_row_named(guide.settings_seen_key);
+		guide.row[SOCIAL_SECTION_SETTINGS] = row;
+	}
+	guide.settings_seen_row = row;
+	guide.settings_seen_key[0] = 0;
+	if (row >= 0 && row < settings_rows())
+		snprintf(guide.settings_seen_key, sizeof(guide.settings_seen_key), "%s", settings_row_name(row, text, sizeof(text)));
+}
+
 /* the chosen row kept on the page shown: its first row when it isn't */
 static void settings_keep_on_page(void)
 {
 	struct settings_line lines[MAXIMUM_SETTINGS_LINES];
 	int kinds[MAXIMUM_SETTINGS_LINES];
-	short count = settings_lines(guide.settings_page, lines);
-	short at = settings_line_kinds(lines, count, kinds, guide.row[SOCIAL_SECTION_SETTINGS]);
+	short count, at, row;
 
-	short row = guide.row[SOCIAL_SECTION_SETTINGS];
+	settings_follow_row();
+	count = settings_lines(guide.settings_page, lines);
+	at = settings_line_kinds(lines, count, kinds, guide.row[SOCIAL_SECTION_SETTINGS]);
+	row = guide.row[SOCIAL_SECTION_SETTINGS];
 
 	if (at != NONE)
 		return;
