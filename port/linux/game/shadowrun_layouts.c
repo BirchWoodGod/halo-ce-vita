@@ -37,6 +37,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/players.h"
 #include "game/game_globals.h"
 #include "game/game_engine.h"
+#include "items/weapon_definitions.h"
 #include "shadowrun_mode.h"
 #include "shadowrun_layouts.h"
 
@@ -236,8 +237,29 @@ boolean shadowrun_layouts_apply(
 		layout_reference(&information->unit, 0x62697064 /* 'bipd' */, "characters\\sr_player\\sr_player");
 		globals->multiplayer_information.count = 1;
 		globals->multiplayer_information.address = XBOX_ADDRESS(information);
+		/* (no arena map to bring the 2004 build's artifact from,
+		shadowrun_content.c: the ninja's katana (no ninja in an arena; a player
+		can hold it, unit_can_use_weapon, as Halo's sword and the trolls' gun
+		can't) stands in,
+		made a flag for this map's load, weapon_is_flag's bit) */
 		if (information->flag.index == NONE)
-			shadowrun_mode_log("layout: no artifact weapon (weapons\\flag\\flag) in %s", name);
+		{
+			layout_reference(&information->flag, 0x77656170 /* 'weap' */, "shadowrunstuff\\katana\\ninja_katana");
+			if (information->flag.index != NONE)
+			{
+				struct weapon_definition *sword = (struct weapon_definition *)tag_get(0x77656170, information->flag.index);
+
+				sword->weapon.flags |= 1UL << 3;
+				/* (and it stays when dropped) */
+				SET_FLAG(sword->weapon.flags, _weapon_detonates_when_dropped_bit, FALSE);
+				/* (taken by touch, as a flag is: past the weapons' count) */
+				SET_FLAG(sword->weapon.flags, _weapon_must_be_picked_up_bit, FALSE);
+				SET_FLAG(sword->weapon.flags, _weapon_doesnt_count_toward_maximum_bit, TRUE);
+				shadowrun_mode_log("layout: no 2004 artifact to bring in: %s's ninja katana is the artifact", name);
+			}
+			else
+				shadowrun_mode_log("layout: no artifact weapon (weapons\\flag\\flag) in %s", name);
+		}
 	}
 	scenario->players.count = layout->red_count + layout->blue_count;
 	scenario->players.address = XBOX_ADDRESS(starts);

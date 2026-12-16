@@ -877,6 +877,15 @@ static void shadowrun_test_artifact_run(
 	{
 		target = &shadowrun_globals.artifact_homes[0]->position;
 	}
+	else if (game_time_get() % (2 * TICKS_PER_SECOND) == 0)
+	{
+		struct weapon_datum *artifact = weapon_get(shadowrun_globals.artifacts[0]);
+
+		shadowrun_mode_log("test: at the artifact: usable %d, its label \"%s\", parent %08lX, on the map %d",
+			(int)unit_can_use_weapon(player->unit_index, shadowrun_globals.artifacts[0]),
+			weapon_get_label(shadowrun_globals.artifacts[0]), (unsigned long)artifact->object.parent_object_index,
+			(int)TEST_FLAG(artifact->object.flags, _object_connected_to_map_bit));
+	}
 	if (target)
 	{
 		real_point3d position = *target;
