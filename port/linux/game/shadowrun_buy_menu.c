@@ -182,6 +182,14 @@ struct shadowrun_buy_menu
 	long wheel_slot;           /* 0x74C */
 	long wheel_place;
 	long wheel_page;           /* (ours: 0 the magic, 1 the tech; X turns it) */
+	/* (the 2005 assignment schemes: the wheel button held, the grid's
+	cursor and its stick's latch, the slots' hold ticks and the slot a
+	radio radial opened for) */
+	boolean wheel_held;
+	long grid_column, grid_row;
+	boolean grid_latch;
+	long slot_hold_ticks[3];
+	long radio_slot; /* (one more than the slot; 0 none) */
 	boolean reload_held;
 	long grapple_ticks;        /* (a slot's Grapple: the light button held this long) */
 	/* (this port: a frame's input is taken once a tick, and the buttons'
@@ -913,6 +921,75 @@ static long shadowrun_wheel_place(
 	return -1;
 }
 
+/* the 2005 build's grid schemes' items (ours by its tables): 1, the
+periodic table (0x297288, 7 columns by 3 rows: the magic; Vision,
+Smartlink, Hologram, Grapple, Glider; the grenades), 2, twin columns
+(0x2973D8: the magic; the tech and the grenade) */
+static long const shadowrun_periodic_table[3][7] =
+{
+	{ 3, 1, 6, 9, 4, 2, 5 },
+	{ SHADOWRUN_SLOT_TECH + 1, SHADOWRUN_SLOT_TECH + 2, SHADOWRUN_SLOT_TECH + 12, SHADOWRUN_SLOT_TECH + 5,
+		SHADOWRUN_SLOT_TECH + 6, -1, -1 },
+	{ 0, -1, -1, -1, -1, -1, -1 },
+};
+static long const shadowrun_twin_columns[2][7] =
+{
+	{ 3, 1, 6, 9, 4, 2, 5 },
+	{ SHADOWRUN_SLOT_TECH + 1, SHADOWRUN_SLOT_TECH + 2, SHADOWRUN_SLOT_TECH + 12, SHADOWRUN_SLOT_TECH + 5,
+		SHADOWRUN_SLOT_TECH + 6, 0, -1 },
+};
+
+static long shadowrun_grid_columns(short scheme) { return scheme == 1 ? 7 : 2; }
+static long shadowrun_grid_rows(short scheme) { return scheme == 1 ? 3 : 7; }
+
+static long shadowrun_grid_item(
+	short scheme,
+	long column,
+	long row)
+{
+	if (column < 0 || row < 0 || column >= shadowrun_grid_columns(scheme) || row >= shadowrun_grid_rows(scheme))
+		return -1;
+	return scheme == 1 ? shadowrun_periodic_table[row][column] : shadowrun_twin_columns[column][row];
+}
+
+/* the grid's cursor moved by the stick, a step a push, onto items only */
+static void shadowrun_grid_move(
+	struct shadowrun_buy_menu *menu,
+	long player_index,
+	short scheme,
+	real forward,
+	real left)
+{
+	long dx = left > 0.5f ? -1 : left < -0.5f ? 1 : 0;
+	long dy = forward > 0.5f ? -1 : forward < -0.5f ? 1 : 0;
+	long column = menu->grid_column, row = menu->grid_row;
+	long step;
+
+	if (!dx && !dy)
+	{
+		menu->grid_latch = FALSE;
+		return;
+	}
+	if (menu->grid_latch)
+		return;
+	menu->grid_latch = TRUE;
+	for (step = 0; step < 7; step++)
+	{
+		column += dx;
+		row += dy;
+		if (column < 0 || row < 0 || column >= shadowrun_grid_columns(scheme) || row >= shadowrun_grid_rows(scheme))
+			return;
+		if (shadowrun_grid_item(scheme, column, row) >= 0)
+			break;
+	}
+	if (step == 7)
+		return;
+	menu->grid_column = column;
+	menu->grid_row = row;
+	if (shadowrun_slot_item_owned(player_index, shadowrun_grid_item(scheme, column, row)))
+		menu->wheel_slot = shadowrun_grid_item(scheme, column, row);
+}
+
 /* ---------- public code */
 
 void shadowrun_buy_menu_open(
@@ -1275,6 +1352,9 @@ static void shadowrun_hint_rasterize(
 
 struct shadowrun_buy_menu;
 static void shadowrun_slots_update(long player_index, struct shadowrun_buy_menu *menu, boolean const *slot_down);
+/* (the test plan's hold:<slot> <ticks>: a slot's button held, the first
+local player's) */
+static long shadowrun_test_slot_hold[3];
 
 static void shadowrun_test_plan(
 	short local_player_index,
@@ -1409,14 +1489,17 @@ static void shadowrun_test_plan(
 	{
 		/* (2005's wheel held open at an item, for its slots) */
 		menu->test_wheel = TRUE;
+		menu->wheel_held = TRUE;
 		shadowrun_buy_menu_close(local_player_index);
 		menu->wheel_open = TRUE;
 		menu->wheel_slot = atol(text + 6);
 	}
 	else if (!strcmp(text, "unwheel"))
 	{
+		/* (scheme 5's is let go: its release uses the item) */
 		menu->test_wheel = FALSE;
-		menu->wheel_open = FALSE;
+		if (shadowrun_mode_wheel_scheme() != 5)
+			menu->wheel_open = FALSE;
 	}
 	else if (!strncmp(text, "tp:", 3) || !strcmp(text, "tobody"))
 	{
@@ -1577,6 +1660,19 @@ static void shadowrun_test_plan(
 		shadowrun_slots_update(player_index, menu, down);
 		menu->slot_held[slot] = FALSE;
 	}
+	else if (!strncmp(text, "hold:", 5))
+	{
+		long slot = 0, ticks = 20;
+
+		sscanf(text + 5, "%ld %ld", &slot, &ticks);
+		shadowrun_test_slot_hold[PIN(slot, 0, 2)] = ticks;
+	}
+	else if (!strncmp(text, "grid:", 5))
+	{
+		/* (the grid schemes' cursor put on a cell) */
+		sscanf(text + 5, "%ld %ld", &menu->grid_column, &menu->grid_row);
+		menu->wheel_slot = shadowrun_grid_item(shadowrun_mode_wheel_scheme(), menu->grid_column, menu->grid_row);
+	}
 	else if (!strncmp(text, "wait:", 5))
 		next_time = now + atol(text + 5) * TICKS_PER_SECOND;
 	if (!done)
@@ -1702,6 +1798,20 @@ void shadowrun_buy_menu_player_input(
 			gamepad->analog_buttons[_gamepad_analog_button_black] > gamepad->analog_button_thresholds[_gamepad_analog_button_black]) ||
 		(local_player_index == 0 && input_key_is_down(_key_2));
 	slot_down[2] = TEST_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit);
+	if (local_player_index == 0)
+	{
+		long slot;
+
+		for (slot = 0; slot < 3; slot++)
+		{
+			if (shadowrun_test_slot_hold[slot] > 0)
+			{
+				slot_down[slot] = TRUE;
+				if (new_tick)
+					shadowrun_test_slot_hold[slot]--;
+			}
+		}
+	}
 	wheel = TEST_FLAG(*unit_control_flags, _unit_control_use_equipment_bit) || menu->test_wheel;
 
 	/* (a press seen in any frame, acted on at the tick) */
@@ -1749,8 +1859,42 @@ void shadowrun_buy_menu_player_input(
 		}
 		else
 		{
+			short scheme = slot_style ? shadowrun_mode_wheel_scheme() : 6;
+			boolean wheel_pressed = wheel && !menu->wheel_held;
+
+			menu->wheel_held = wheel;
+			/* (the 2005 schemes: 0 no assignment, the wheel never opens; 1, 2
+			and 3 open and shut with a press; 4 opens for a slot held; 5 and 6
+			while held, 5 using its item as it is let go) */
+			if (slot_style && scheme == 0)
+				wheel = FALSE;
+			else if (slot_style && scheme >= 1 && scheme <= 3)
+			{
+				if (wheel_pressed && menu->wheel_open)
+				{
+					menu->wheel_open = FALSE;
+					wheel = FALSE;
+				}
+				else
+					wheel = menu->wheel_open || wheel_pressed;
+			}
+			else if (slot_style && scheme == 4)
+				wheel = menu->radio_slot != 0;
+			if (slot_style && (scheme == 1 || scheme == 2) && wheel)
+			{
+				if (!menu->wheel_open)
+				{
+					menu->wheel_open = TRUE;
+					menu->grid_column = menu->grid_row = 0;
+					menu->grid_latch = TRUE;
+					menu->wheel_slot = shadowrun_abilities_selected(player_index);
+					if (menu->open)
+						shadowrun_buy_menu_close(local_player_index);
+				}
+				shadowrun_grid_move(menu, player_index, scheme, *throttle_forward, *throttle_left);
+			}
 			/* (preset 15's wheel: melee held, its 0x9B810; the menu shut) */
-			if (wheel && !menu->wheel_open)
+			else if (wheel && !menu->wheel_open)
 			{
 				menu->wheel_open = TRUE;
 				menu->wheel_slot = shadowrun_abilities_selected(player_index);
@@ -1786,8 +1930,23 @@ void shadowrun_buy_menu_player_input(
 			else if (!wheel && menu->wheel_open && slot_style)
 			{
 				/* (2005's: let go, it closes; its slots were assigned while
-				it was open) */
+				it was open. Scheme 5: its item used as it closes) */
 				menu->wheel_open = FALSE;
+				if (scheme == 5 && menu->wheel_slot >= SHADOWRUN_SLOT_TECH)
+				{
+					if (menu->wheel_slot - SHADOWRUN_SLOT_TECH == SHADOWRUN_TECH_GRAPPLE)
+						menu->grapple_ticks = 2;
+					else
+						shadowrun_abilities_use_tech(player_index, menu->wheel_slot - SHADOWRUN_SLOT_TECH);
+				}
+				else if (scheme == 5 && (menu->wheel_slot == 0 ||
+					(menu->wheel_slot > 0 && shadowrun_abilities_count(player_index, menu->wheel_slot - 1) > 0)))
+				{
+					shadowrun_abilities_select(player_index, menu->wheel_slot);
+					if (shadowrun_network_client())
+						shadowrun_network_request(player_index, _shadowrun_request_select, menu->wheel_slot);
+					menu->slot_cast_ticks = 2;
+				}
 			}
 			else if (!wheel && menu->wheel_open && menu->wheel_slot >= SHADOWRUN_SLOT_TECH)
 			{
@@ -1814,7 +1973,55 @@ void shadowrun_buy_menu_player_input(
 		{
 			boolean trigger = TEST_FLAG(*unit_control_flags, _unit_control_weapon_primary_trigger_bit);
 
-			shadowrun_slots_update(player_index, menu, slot_down);
+			/* (scheme 4, the radio radial: a slot held a half second opens
+			the wheel for it, let go puts the item there; a tap uses it) */
+			if (shadowrun_mode_wheel_scheme() == 4)
+			{
+				boolean tapped[3];
+				long slot;
+
+				for (slot = 0; slot < 3; slot++)
+				{
+					tapped[slot] = FALSE;
+					if (slot_down[slot])
+					{
+						menu->slot_hold_ticks[slot]++;
+						if (menu->slot_hold_ticks[slot] == 15 && menu->radio_slot == 0)
+						{
+							menu->radio_slot = slot + 1;
+							menu->wheel_open = TRUE;
+							menu->wheel_place = 0;
+							menu->wheel_page = 0;
+							menu->wheel_slot = menu->slot_items[slot] != NONE ? menu->slot_items[slot] : 0;
+						}
+						continue;
+					}
+					if (menu->radio_slot == slot + 1)
+					{
+						long other;
+
+						for (other = 0; other < 3; other++)
+						{
+							if (menu->slot_items[other] == menu->wheel_slot)
+								menu->slot_items[other] = NONE;
+						}
+						menu->slot_items[slot] = menu->wheel_slot;
+						menu->slot_flash_time[slot] = game_time_get();
+						menu->wheel_open = FALSE;
+						menu->radio_slot = 0;
+						shadowrun_mode_log("slots: player %08lX put %s on %s (the radio radial)", (unsigned long)player_index,
+							shadowrun_slot_item_name(menu->wheel_slot), slot == 0 ? "LB" : slot == 1 ? "RB" : "LT");
+					}
+					else if (menu->slot_hold_ticks[slot] > 0 && menu->slot_hold_ticks[slot] < 15)
+						tapped[slot] = TRUE;
+					menu->slot_hold_ticks[slot] = 0;
+				}
+				if (menu->wheel_open)
+					tapped[0] = tapped[1] = tapped[2] = FALSE;
+				shadowrun_slots_update(player_index, menu, tapped);
+			}
+			else
+				shadowrun_slots_update(player_index, menu, slot_down);
 			/* (RT with the wheel open: its item now, "Cast Now" / "Throw Now") */
 			if (menu->wheel_open && trigger && !menu->trigger_held && menu->wheel_slot >= SHADOWRUN_SLOT_TECH)
 			{
@@ -2148,6 +2355,56 @@ static void shadowrun_pentagon_wheel_rasterize(
 		bar.x0 = (short)(320 - cost * 6);
 		bar.x1 = (short)(320 + cost * 6);
 		draw_quad(&bar, 0xC075BAFF);
+	}
+}
+
+/* the grid schemes' draw (1, the periodic table; 2, twin columns): their
+cells about the middle, each its item's icon, the cursor's outlined, its
+name below (ours: FASA's 0x96590 and 0x8DD00 lay them out by their
+tables; the spacing here) */
+static void shadowrun_grid_wheel_rasterize(
+	struct shadowrun_buy_menu *menu,
+	long player_index,
+	short scheme,
+	long font_index,
+	short line_height)
+{
+	static real_argb_color const hud_blue = { 0.9f, 0.45882353f, 0.7294118f, 1.0f };
+	long icons = tag_loaded('bitm', "shadowrunstuff\\hud_buy");
+	long columns = shadowrun_grid_columns(scheme), rows = shadowrun_grid_rows(scheme);
+	real const cell = scheme == 1 ? 44.0f : 36.0f;
+	real const left = 320.0f - cell * (real)(columns - 1) * 0.5f;
+	real const top = 250.0f - cell * (real)(rows - 1) * 0.5f;
+	long column, row;
+	long chosen = shadowrun_grid_item(scheme, menu->grid_column, menu->grid_row);
+
+	for (row = 0; row < rows; row++)
+	{
+		for (column = 0; column < columns; column++)
+		{
+			long item = shadowrun_grid_item(scheme, column, row);
+			real x = left + cell * (real)column, y = top + cell * (real)row;
+			boolean cursor = column == menu->grid_column && row == menu->grid_row;
+			boolean owned;
+			real half = cell * 0.45f;
+
+			if (item < 0)
+				continue;
+			owned = shadowrun_slot_item_owned(player_index, item);
+			shadowrun_draw_line(x - half, y - half, x + half, y - half, cursor ? 0xFFFFFF00 : 0x80B0D8FF);
+			shadowrun_draw_line(x + half, y - half, x + half, y + half, cursor ? 0xFFFFFF00 : 0x80B0D8FF);
+			shadowrun_draw_line(x + half, y + half, x - half, y + half, cursor ? 0xFFFFFF00 : 0x80B0D8FF);
+			shadowrun_draw_line(x - half, y + half, x - half, y - half, cursor ? 0xFFFFFF00 : 0x80B0D8FF);
+			shadowrun_draw_sprite_centered(icons, shadowrun_slot_item_icon(item), x, y,
+				cursor ? 0xFFB0D8FF : owned ? 0xC0B0D8FF : 0x50B0D8FF);
+		}
+	}
+	if (chosen >= 0)
+	{
+		short text_top = (short)(top + cell * (real)rows);
+
+		shadowrun_draw_text(font_index, 2, &hud_blue, text_top, 160, (short)(text_top + line_height), 480,
+			shadowrun_slot_item_name(chosen));
 	}
 }
 
@@ -2781,7 +3038,15 @@ slot_hud_done:
 	/* the magic wheel (its 0x88560, its art not read yet: the eight
 	places' names around the middle, the one taken in white) */
 	if (menu->wheel_open && shadowrun_mode_style(_shadowrun_feature_wheel) == _shadowrun_style_2005)
-		shadowrun_pentagon_wheel_rasterize(menu, player_index, font_index, line_height);
+	{
+		short scheme = shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005 ?
+			shadowrun_mode_wheel_scheme() : 6;
+
+		if (scheme == 1 || scheme == 2)
+			shadowrun_grid_wheel_rasterize(menu, player_index, scheme, font_index, line_height);
+		else
+			shadowrun_pentagon_wheel_rasterize(menu, player_index, font_index, line_height);
+	}
 	else if (menu->wheel_open)
 	{
 		static short const place_x[9] = { 0, 0, 1, 1, 1, 0, -1, -1, -1 };

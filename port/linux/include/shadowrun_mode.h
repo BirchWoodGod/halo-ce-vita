@@ -66,6 +66,8 @@ enum
 	NUMBER_OF_SHADOWRUN_FEATURES
 };
 short shadowrun_mode_style(short feature);
+/* the 2005 wheel's assignment scheme, 0 to 6 (6 its maps' own) */
+short shadowrun_mode_wheel_scheme(void);
 /* 2005's HUD style draws Halo's own weapon and unit HUD (ammunition,
 shields and health, motion sensor) and "Hold BACK for score" in none of
 their places: its slot boxes and columns take them (Punny88's frames of

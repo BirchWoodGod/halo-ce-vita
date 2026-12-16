@@ -2212,7 +2212,12 @@ static const struct config_setting config_settings[] =
 		"slots and columns)." },
 	{ "shadowrun.wheel", _config_string, "\"2004\"", "HALO_SHADOWRUN_STYLE_WHEEL", _environment_value, _platform_desktop,
 		"Shadowrun mode only: the item wheel, \"2004\" (names) or \"2005\" (the\n"
-		"pentagon of icons)." },
+		"pentagon of icons). With the 2005 HUD, the 2005 build's assignment\n"
+		"schemes: \"2005\" its maps' own (6: held, the slot buttons assign),\n"
+		"\"2005-0\" none, \"2005-1\" the periodic table, \"2005-2\" twin columns,\n"
+		"\"2005-3\" a radial opened and shut with a press, \"2005-4\" a radio\n"
+		"radial (a slot held opens it for that slot), \"2005-5\" held, its item\n"
+		"used as it is let go." },
 	{ "shadowrun.buy_menu", _config_string, "\"2005\"", "HALO_SHADOWRUN_STYLE_BUY_MENU", _environment_value,
 		_platform_desktop,
 		"Shadowrun mode only: the buy menu, \"2004\" or \"2005\" (with its race\n"
@@ -5799,7 +5804,7 @@ static const struct
 {
 	const char *name;
 	/* NULL ended; "" where empty is one */
-	const char *words[8];
+	const char *words[12];
 	/* what the game does with another, for the log (NULL: what reads the
 	setting says it) */
 	const char *otherwise;
@@ -5830,7 +5835,8 @@ static const struct
 	{ "display.scoreboard_platforms", { "auto", "on", "off", NULL }, "\"auto\"" },
 	{ "display.follow_camera", { "long_waits", "always", "off", NULL }, "\"off\"" },
 	{ "shadowrun.hud", { "2004", "2005", "map", "best", NULL }, "\"2005\"" },
-	{ "shadowrun.wheel", { "2004", "2005", "map", "best", NULL }, "\"2004\"" },
+	{ "shadowrun.wheel", { "2004", "2005", "2005-0", "2005-1", "2005-2", "2005-3", "2005-4", "2005-5", "map", "best",
+		NULL }, "\"2004\"" },
 	{ "shadowrun.buy_menu", { "2004", "2005", "map", "best", NULL }, "\"2005\"" },
 	{ "display.match_timer", { "off", "remaining", "elapsed", NULL }, "\"off\"" },
 	{ "display.match_timer_position", { "top", "bottom_right", NULL }, "\"top\"" },

@@ -168,11 +168,30 @@ short shadowrun_mode_style(
 	}
 	if (value && !strcmp(value, "2004"))
 		return _shadowrun_style_2004;
-	if (value && !strcmp(value, "2005"))
+	/* (the wheel's "2005-<n>": the 2005 build's with its assignment
+	scheme n) */
+	if (value && (!strcmp(value, "2005") || !strncmp(value, "2005-", 5)))
 		return _shadowrun_style_2005;
 	if (value && !strcmp(value, "map"))
 		return shadowrun_mode_open_map_2005() ? _shadowrun_style_2005 : _shadowrun_style_2004;
 	return shadowrun_style_defaults[feature];
+}
+
+/* the 2005 build's magic and tech assignment scheme (its
+game_set_assignment_scheme, 0xB1AC0 to 0xA4830, its globals' SR element
+0x90; its own documentation names 0 to 5, its maps ship 6): the wheel
+setting's "2005-<n>", 6 for "2005" */
+short shadowrun_mode_wheel_scheme(
+	void)
+{
+	char const *config_string(char const *name);
+	char const *value = config_string("shadowrun.wheel");
+
+	if (!value || !*value)
+		value = getenv("HALO_SHADOWRUN_STYLE_WHEEL");
+	if (value && !strncmp(value, "2005-", 5) && value[5] >= '0' && value[5] <= '6' && !value[6])
+		return (short)(value[5] - '0');
+	return 6;
 }
 
 static wchar_t shadowrun_map_message[128];

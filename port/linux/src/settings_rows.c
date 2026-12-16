@@ -301,6 +301,12 @@ static const char *const match_timer_choices[] = { "off", "remaining", "elapsed"
 static const char *const follow_camera_choices[] = { "off", "long_waits", "always", NULL };
 /* (the Shadowrun prototype's mode: its two builds' looks) */
 static const char *const shadowrun_build_choices[] = { "2004", "2005", NULL };
+/* (the wheel: 2004's, and the 2005 build's seven assignment schemes, its
+maps' own first) */
+static const char *const shadowrun_wheel_choices[] = { "2004", "2005", "2005-0", "2005-1", "2005-2", "2005-3", "2005-4",
+	"2005-5", NULL };
+static const char *const shadowrun_wheel_names[] = { "2004", "2005", "2005 NONE", "2005 TABLE", "2005 COLUMNS",
+	"2005 TOGGLE", "2005 RADIO", "2005 RELEASE", NULL };
 /* (its 2005 globals' loadouts, by their names there) */
 static const char *const shadowrun_loadout_choices[] = { "0", "1", "2", "3", "4", NULL };
 static const char *const shadowrun_loadout_names[] = { "E3 DEMO", "GLIDER, VISION, HOLO, SMOKE",
@@ -468,7 +474,7 @@ static const struct settings_row settings_rows[] =
 	{ _in_guide, "MISSION ORDER", "game.mcc_campaigns", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "FORGE", "game.forge", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "HUD", "shadowrun.hud", _kind_choices, shadowrun_build_choices, NULL, 0, 0 },
-	{ _in_guide, "WHEEL", "shadowrun.wheel", _kind_choices, shadowrun_build_choices, NULL, 0, 0 },
+	{ _in_guide, "WHEEL", "shadowrun.wheel", _kind_choices, shadowrun_wheel_choices, shadowrun_wheel_names, 0, 0 },
 	{ _in_guide, "BUY MENU", "shadowrun.buy_menu", _kind_choices, shadowrun_build_choices, NULL, 0, 0 },
 	{ _in_guide, "OBJECTIVE MARKER", "shadowrun.objective_marker", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "CAMPAIGN LOADOUT", "shadowrun.campaign_loadout", _kind_choices, shadowrun_loadout_choices,
