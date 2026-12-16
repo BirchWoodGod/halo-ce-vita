@@ -43,6 +43,7 @@ given both (dedicated.c). Nothing a client is sent is new.
 #include "server_conduct.h"
 #include "server_gametype_variant.h"
 #include "game/game_modes.h"
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 
 /* (text chat's, port/linux/game/chat.h) */
 void chat_host_set(int mode, int filter);
@@ -549,6 +550,15 @@ boolean server_gametype_resolve(
 
 	if (problem_size > 0)
 		problem[0] = 0;
+	/* (Shadowrun mode, HALO_PACK_MENUS=s: the prototype's own game type,
+	game_engine_shadowrun.c, by its name) */
+	if (shadowrun_mode_active() && !strcmp(name, "shadowrun"))
+	{
+		game_engine_get_variant_by_name(variant, name);
+		game_variant_options_default(variant, options);
+		csmemset(server_gametype_resolved_mode_bytes, 0, sizeof(server_gametype_resolved_mode_bytes));
+		return TRUE;
+	}
 	if (builtin >= 0)
 	{
 		long mode_builtin = game_mode_builtin_named(name);

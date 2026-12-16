@@ -391,7 +391,7 @@ void shadowrun_content_tags_loaded(
 	for (name = 0; name < shadowrun_content.name_count; name++)
 		free(shadowrun_content.names[name]);
 	csmemset(&shadowrun_content, 0, sizeof(shadowrun_content));
-	if (!shadowrun_mode_active())
+	if (!shadowrun_mode_active() || strstr(scenario_name, "levels\\ui\\"))
 		return;
 	if (shadowrun_mode_open_map_2005())
 	{
