@@ -467,7 +467,7 @@ enum
 	/* the Japanese release's (its executable makes and protects 0x1648000
 	bytes at 0x803A6000; the NTSC and PAL releases', 0x1600000) */
 	CACHE_FILE_JAPANESE_TAG_CACHE_SIZE = 0x1648000,
-	/* SPIKE: the Shadowrun prototype's (02.03.22.0274: tags at 0x803B0000,
+	/* port: the Shadowrun prototype's (02.03.22.0274: tags at 0x803B0000,
 	structure bsps load to 0x81D2D000) */
 	CACHE_FILE_SHADOWRUN_TAG_CACHE_SIZE = 0x197D000,
 };
@@ -493,14 +493,29 @@ unsigned long cache_files_build_tag_cache_size(
 	return TAG_CACHE_SIZE;
 }
 
+/* port: the largest tag cache a map can have here: TAG_CACHE_MAXIMUM_SIZE,
+or in Shadowrun mode its own larger region (port/linux/game/stubbs_mode.c),
+less where the open map's cache starts in it */
+static unsigned long cache_files_tag_cache_maximum_size(
+	boolean open_map)
+{
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	return stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE) - (open_map ? stubbs_mode_tag_cache_offset() : 0);
+#else
+	(void)open_map;
+	return TAG_CACHE_MAXIMUM_SIZE;
+#endif
+}
+
 /* the tag cache the open Xbox map's tags and structure bsps are checked
 against: its build's, never more than this build's tag cache */
 static unsigned long cache_file_tag_cache_size(
 	void)
 {
 	unsigned long size = cache_files_build_tag_cache_size(cache_file_globals.header.build);
+	unsigned long maximum = cache_files_tag_cache_maximum_size(TRUE);
 
-	return size < TAG_CACHE_MAXIMUM_SIZE ? size : TAG_CACHE_MAXIMUM_SIZE;
+	return size < maximum ? size : maximum;
 }
 
 /* port: whether count elements of element_size bytes at address all lie in
@@ -711,7 +726,7 @@ void *cache_files_tag_cache(
 	return physical_memory_get_tag_cache_base_address();
 }
 
-/* SPIKE: the open map's build (its header's, 0x20 bytes, not always ended),
+/* port: the open map's build (its header's, 0x20 bytes, not always ended),
 for the Shadowrun prototype's two builds' tag caches (shadowrun_mode.c) */
 char const *cache_files_open_build(
 	void)
@@ -889,8 +904,11 @@ void *cache_files_tag_room(
 	/* (the scenario: the game's once it has one, else, while the map is
 	still loading - Shadowrun mode's 2005 content: shadowrun_content.c -,
 	the tag header's) */
-	scenario_index = global_scenario_index != NONE ? global_scenario_index :
-		cache_file_globals.tags_loaded ? cache_file_globals.tag_header->scenario_tag_index : NONE;
+	scenario_index = global_scenario_index;
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	if (scenario_index == NONE && cache_file_globals.tags_loaded && shadowrun_mode_active())
+		scenario_index = cache_file_globals.tag_header->scenario_tag_index;
+#endif
 	if (!cache_file_globals.tags_loaded || mcc_cache_tags_loaded() || scenario_index == NONE
 #ifdef HALO_CUSTOM_EDITION
 		|| map_kind_is(MAP_KIND_HALO_PC)
@@ -1315,7 +1333,7 @@ boolean cache_file_header_verify(
 	one of a build whose tag cache is larger than this build's (the
 	Japanese release's, on a console) cannot load, and says so */
 	if (CACHE_FILE_VERSION_IS_XBOX(header->version) &&
-		cache_files_build_tag_cache_size(header->build) > TAG_CACHE_MAXIMUM_SIZE)
+		cache_files_build_tag_cache_size(header->build) > cache_files_tag_cache_maximum_size(FALSE))
 	{
 		error(
 			_error_silent,
@@ -1323,7 +1341,7 @@ boolean cache_file_header_verify(
 			scenario_name,
 			header->build,
 			cache_files_build_tag_cache_size(header->build) / 1024,
-			(unsigned long)TAG_CACHE_MAXIMUM_SIZE / 1024);
+			cache_files_tag_cache_maximum_size(FALSE) / 1024);
 
 		return FALSE;
 	}

@@ -24,7 +24,7 @@ halo_console_features.h), and refuse those maps plainly */
 #ifdef HALO_CONSOLE_XBOX_TAG_CACHE
 #define TAG_CACHE_MAXIMUM_SIZE TAG_CACHE_SIZE
 #else
-#define TAG_CACHE_MAXIMUM_SIZE 0x197D000 /* SPIKE: Shadowrun 02.03.22.0274 (was 0x1648000) */
+#define TAG_CACHE_MAXIMUM_SIZE 0x1648000
 #endif
 
 /* port: the sound cache's size (the Xbox's 4 MB); a platform may define its
