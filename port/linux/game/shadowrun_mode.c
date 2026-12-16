@@ -118,23 +118,26 @@ boolean shadowrun_mode_build(
 	return kind == CONTENT_MAP_BUILD_SHADOWRUN || kind == CONTENT_MAP_BUILD_SHADOWRUN_2005 ? TRUE : FALSE;
 }
 
-unsigned long shadowrun_mode_tag_cache_offset(
+boolean shadowrun_mode_open_map_2005(
 	void)
 {
 	extern char const *cache_files_open_build(void);
 	char const *build = cache_files_open_build();
 
-	return build && content_map_build_of(build, 0x20) == CONTENT_MAP_BUILD_SHADOWRUN_2005 ?
+	return build && content_map_build_of(build, 0x20) == CONTENT_MAP_BUILD_SHADOWRUN_2005 ? TRUE : FALSE;
+}
+
+unsigned long shadowrun_mode_tag_cache_offset(
+	void)
+{
+	return shadowrun_mode_open_map_2005() ?
 		CONTENT_MAP_TAG_BASE_SHADOWRUN_2005 - CONTENT_MAP_TAG_BASE_SHADOWRUN : 0;
 }
 
 char const *shadowrun_mode_campaign_level(
 	void)
 {
-	extern char const *cache_files_open_build(void);
-	char const *build = cache_files_open_build();
-
-	return build && content_map_build_of(build, 0x20) == CONTENT_MAP_BUILD_SHADOWRUN_2005 ?
+	return shadowrun_mode_open_map_2005() ?
 		"levels\\test\\hangemhigh\\missionlet" : "levels\\test\\longest\\sp2";
 }
 

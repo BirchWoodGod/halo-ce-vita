@@ -44,6 +44,8 @@ boolean shadowrun_mode_active(void);
 /* whether a header's build (size bytes of it at most) is one of the
 prototype's: 2004's 02.03.22.0274 or 2005's 01.12.07.0132 */
 boolean shadowrun_mode_build(char const *build, unsigned long size);
+/* the open map is the 2005 build's (its layouts and rules) */
+boolean shadowrun_mode_open_map_2005(void);
 
 /* the open map's tag cache past the mode's (stubbs_mode_tag_cache_offset):
 0x2EE000 for a 2005 map, else 0 */

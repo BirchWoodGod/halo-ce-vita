@@ -159,6 +159,16 @@ struct shadowrun_settings
 	boolean artifact_touch_return; /* 0xB0 a defender's touch sends it home */
 };
 
+/* the 2005 build's element is longer (its maps' globals: 0x93C at least):
+its engine's init (0xA08E0) reads the above and these two (its Slayer,
+0x900..0x92C, which this engine doesn't play) */
+enum
+{
+	SHADOWRUN_2005_SETTINGS_MONEY_SHARE = 0x934,  /* real: of a player's money, to its unit's master (0xA0550) */
+	SHADOWRUN_2005_SETTINGS_OVERTIME = 0x938,     /* long: seconds a round runs past its time with the artifact out */
+	SHADOWRUN_2005_SETTINGS_SIZE = 0x93C,
+};
+
 typedef char verify_shadowrun_settings_rounds_to_win[
 	offsetof(struct shadowrun_settings, rounds_to_win) == 0x98 ? 1 : -1];
 typedef char verify_shadowrun_settings_artifact_touch_return[
@@ -212,6 +222,14 @@ static struct
 	long artifacts[MAXIMUM_SHADOWRUN_ARTIFACTS];
 	struct scenario_netgame_flag *capture_points[MAXIMUM_SHADOWRUN_ARTIFACTS];
 	boolean artifact_taken;     /* 0x2A2434: its timeout waits (sudden death) */
+	/* the 2005 build's (its 0x2B8DA2, 0x2B8DC4, 0x2B8DC8): a round whose
+	time runs out with the artifact out runs on this long, then is blue's
+	(the 2004 build's waits for the artifact) */
+	boolean build_2005;
+	boolean overtime;
+	long overtime_start_time;
+	long overtime_ticks;
+	real money_share;
 	boolean artifact_warning;   /* 0x2A2388: red has it, a sound each 600 ticks */
 	long artifact_warning_ticks;/* 0x2A238C */
 	boolean capturing;          /* 0x2A243C: a carrier reached a capture point */
@@ -256,9 +274,24 @@ static void shadowrun_read_settings(
 		(struct tag_block const *)((byte const *)global_game_globals + SHADOWRUN_GLOBALS_SETTINGS_OFFSET) : NULL;
 
 	shadowrun_globals.settings = shadowrun_default_settings;
+	shadowrun_globals.build_2005 = shadowrun_mode_open_map_2005();
+	shadowrun_globals.overtime = FALSE;
+	shadowrun_globals.overtime_ticks = 0;
+	shadowrun_globals.money_share = 0.0f;
 	if (block && block->count > 0 && block->address)
 	{
 		shadowrun_globals.settings = *TAG_BLOCK_GET_ELEMENT(block, 0, struct shadowrun_settings);
+		/* (the 2005 build's maps: its longer element) */
+		if (shadowrun_globals.build_2005)
+		{
+			byte const *element = (byte const *)TAG_BLOCK_GET_ELEMENT(block, 0, struct shadowrun_settings);
+
+			shadowrun_globals.overtime_ticks =
+				*(long const *)(element + SHADOWRUN_2005_SETTINGS_OVERTIME) * TICKS_PER_SECOND;
+			shadowrun_globals.money_share = *(real const *)(element + SHADOWRUN_2005_SETTINGS_MONEY_SHARE);
+			shadowrun_mode_log("2005 rules: overtime %ld s with the artifact out, money share %.2f",
+				shadowrun_globals.overtime_ticks / TICKS_PER_SECOND, shadowrun_globals.money_share);
+		}
 		shadowrun_mode_log("rules from the globals: %ld rounds (%ld to win), %ld s each, buy %ld s, between %ld s, "
 			"lives red %ld blue %ld%s", shadowrun_globals.settings.round_count, shadowrun_globals.settings.rounds_to_win,
 			shadowrun_globals.settings.round_seconds, shadowrun_globals.settings.buy_seconds,
@@ -849,6 +882,7 @@ static void shadowrun_engine_update(
 		{
 			shadowrun_globals.buy_phase = FALSE;
 			shadowrun_globals.round_start_time = now;
+			shadowrun_globals.overtime = FALSE;
 			shadowrun_mode_log("round %ld starts", shadowrun_globals.round + 1);
 		}
 		return;
@@ -879,7 +913,39 @@ static void shadowrun_engine_update(
 	shadowrun_test_artifact_run();
 	/* blue holds out to the round's time, unless the artifact is out of its
 	home (sudden death: its HUD says so), and is paid for it (0x97D97) */
-	if (settings->round_seconds > 0 && !shadowrun_globals.artifact_taken &&
+	/* (the 2005 build's: the time runs out with it out, overtime for its
+	settings' 0x938, 0xA2F5E; then blue's as at the time) */
+	if (shadowrun_globals.build_2005 && settings->round_seconds > 0)
+	{
+		boolean ended = FALSE;
+
+		if (shadowrun_globals.overtime)
+		{
+			if (!shadowrun_globals.artifact_taken)
+				shadowrun_globals.overtime = FALSE;
+			else if (now > shadowrun_globals.overtime_start_time + shadowrun_globals.overtime_ticks)
+				ended = TRUE;
+		}
+		else if (now > shadowrun_globals.round_start_time + settings->round_seconds * TICKS_PER_SECOND)
+		{
+			if (shadowrun_globals.artifact_taken)
+			{
+				shadowrun_globals.overtime = TRUE;
+				shadowrun_globals.overtime_start_time = now;
+			}
+			else
+				ended = TRUE;
+		}
+		if (ended)
+		{
+			shadowrun_globals.overtime = FALSE;
+			shadowrun_add_team_money(1, settings->team_money_held_out);
+			shadowrun_globals.team_rounds[1]++;
+			shadowrun_round_ended(1);
+			return;
+		}
+	}
+	else if (settings->round_seconds > 0 && !shadowrun_globals.artifact_taken &&
 		now > shadowrun_globals.round_start_time + settings->round_seconds * TICKS_PER_SECOND)
 	{
 		shadowrun_add_team_money(1, settings->team_money_held_out);
@@ -1407,6 +1473,11 @@ boolean game_engine_shadowrun_hud_state(
 	{
 		state->phase = 2;
 		end = shadowrun_globals.phase_start_time + settings->between_rounds_seconds * TICKS_PER_SECOND;
+	}
+	else if (shadowrun_globals.overtime)
+	{
+		/* (the 2005 build's overtime: its HUD counts it down, 0xA0E63) */
+		end = shadowrun_globals.overtime_start_time + shadowrun_globals.overtime_ticks;
 	}
 	else
 	{
