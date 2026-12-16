@@ -1698,6 +1698,19 @@ static void shadowrun_cast_summon_elemental(
 		return;
 	}
 	shadowrun_essence_spend(abilities, cost);
+	/* (the 2005 build's guard_caster, its action 14 (0x161E0 on): an
+	elemental not fighting goes back to its caster's side (its path to the
+	caster's unit, 0x16370). Here Halo's following for the encounter: its
+	follow target the caster, near; on both builds' maps) */
+	{
+		long reference = NONE;
+
+		if (ai_index_from_string(global_scenario_get(), name, &reference) && reference != NONE)
+		{
+			ai_scripting_follow_target_unit(reference, unit_index);
+			ai_scripting_follow_distance(reference, 2.0f);
+		}
+	}
 	for (index = 0; index < MAXIMUM_SHADOWRUN_SUMMONS; index++)
 	{
 		if (abilities->summon_actor_indices[index] == NONE)
