@@ -9268,13 +9268,26 @@ long game_engine_remap_weapon(
 
 	/* (port: and the gravity rifle, a cut weapon, as the flamethrower,
 	which the Xbox's maps have unfinished: neither is a multiplayer weapon.
-	The Xbox's maps only: on a Halo PC map the flamethrower is one, and HaloMD
-	maps put weapons of their own in those slots, such as Halo 2's battle
-	rifle; MCC maps too, such as the Aerial pack's chaingun; and the Shadowrun
-	prototype's maps, whose slots hold its own, as R6's flechette pistol) */
-	if (!CACHE_FILE_TAGS_ARE_CE() && !mcc_cache_tags_loaded() && !shadowrun_mode_active() &&
-		(weapon_list_index == _weapon_list_flamethrower || weapon_list_index == _weapon_list_gravity_rifle))
+	Halo PC and HaloMD maps put weapons of their own in those slots, such as
+	Halo 2's battle rifle, and MCC maps too, such as the Aerial pack's
+	chaingun: the map's choice is kept unless the weapon set restricts it
+	(Normal, No Grenades and custom loadouts keep it; Classic, Covenant and
+	the other sets get the Xbox's replacement, then the set's own). The
+	Shadowrun prototype's maps keep theirs, as R6's flechette pistol, then
+	the set's) */
+	if ((weapon_list_index == _weapon_list_flamethrower || weapon_list_index == _weapon_list_gravity_rifle) &&
+		!shadowrun_mode_active())
+	{
+		long weapon_set = global_variant.universal_variant.weapon_set;
+
+		if ((CACHE_FILE_TAGS_ARE_CE() || mcc_cache_tags_loaded()) &&
+			(weapon_set == _game_engine_weapons_normal || weapon_set == _game_engine_weapons_no_grenades ||
+				game_variant_options_get()->loadout == _loadout_custom))
+		{
+			return weapon_definition_index;
+		}
 		weapon_list_index = _weapon_list_rocket_launcher;
+	}
 
 	/* port: a custom loadout (game_variant_options) has no weapon set */
 	if (game_variant_options_get()->loadout == _loadout_custom)
