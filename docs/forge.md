@@ -8,7 +8,7 @@ On Android, Forge needs a controller: FORGE shows in the Guide's SETTINGS and in
 
 ## Starting from the menus
 
-1. Main menu > MULTIPLAYER > FORGE. FORGE is in the Chupathingy menus (`display.menus = "chupathingy"`, the default); the Xbox menus stay as the Xbox has them.
+1. Main menu > MULTIPLAYER > FORGE. FORGE is in the Chupathingy menus (`display.menus = "chupathingy"`, the default). The Xbox menus have no FORGE row, by design: their Multiplayer menu stays as the Xbox has it. To use Forge with the Xbox menus, switch to the Chupathingy menus, or type `forge start <map>` in the console ([From the console](#from-the-console)).
 
    ![The Multiplayer menu with FORGE](screenshots/forge-multiplayer.jpg)
 
@@ -24,7 +24,7 @@ On Android, Forge needs a controller: FORGE shows in the Guide's SETTINGS and in
 
 ## Building
 
-You start as the monitor. The prompts at the bottom of the screen say what the buttons do right now. They show your controller's buttons (`input.button_style`, and `input.hud_buttons = "hd"` for the HD buttons) or, after you use the keyboard, its keys.
+You start as the monitor, a little above where you spawned, facing open ground (not a wall). The prompts at the bottom of the screen say what the buttons do right now. They show your controller's buttons (`input.button_style`, and `input.hud_buttons = "hd"` for the HD buttons) or, after you use the keyboard, its keys.
 
 ![The monitor holding a Warthog](screenshots/forge-monitor.jpg)
 
