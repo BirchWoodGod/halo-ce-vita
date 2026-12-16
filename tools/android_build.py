@@ -23,6 +23,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -225,13 +226,37 @@ def check_sdl_commit(directory: Path) -> None:
         raise SystemExit(f"SDL3 {SDL_TAG} is {commit}, not the pinned {SDL_COMMIT}")
 
 
+# (a download or clone tried this many times, FETCH_RETRY_SECONDS apart: a
+# server that drops one connection, as CI meets now and then, doesn't take
+# the Android targets out of the build)
+FETCH_ATTEMPTS = 3
+FETCH_RETRY_SECONDS = 10
+
+
+def _fetch(command: List[str], leftover: Optional[Path] = None) -> None:
+    """command run until it succeeds, FETCH_ATTEMPTS times at most; leftover
+    (a clone's folder) removed after a failed try"""
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        try:
+            subprocess.run(command, check=True)
+            return
+        except subprocess.CalledProcessError:
+            if leftover is not None and leftover.exists():
+                shutil.rmtree(leftover, ignore_errors=True)
+            if attempt == FETCH_ATTEMPTS:
+                raise
+            print(f"{command[0]} failed (try {attempt} of {FETCH_ATTEMPTS}): trying again in {FETCH_RETRY_SECONDS} s",
+                  file=sys.stderr)
+            time.sleep(FETCH_RETRY_SECONDS)
+
+
 def fetch_third_party() -> None:
     """Download musl and SDL3 (configure time, once)."""
     THIRD_PARTY.mkdir(parents=True, exist_ok=True)
     if not MUSL_DIR.is_dir():
         print(f"Downloading {MUSL_URL}")
         archive = THIRD_PARTY / f"musl-{MUSL_VERSION}.tar.gz"
-        subprocess.run(["curl", "-sSfL", "-o", str(archive), MUSL_URL], check=True)
+        _fetch(["curl", "-sSfL", "--connect-timeout", "30", "-o", str(archive), MUSL_URL])
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         if digest != MUSL_SHA256:
             archive.unlink()
@@ -240,8 +265,7 @@ def fetch_third_party() -> None:
         archive.unlink()
     if not SDL_DIR.is_dir():
         print(f"Cloning SDL3 {SDL_TAG}")
-        subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", SDL_TAG, SDL_URL, str(SDL_DIR)],
-                       check=True)
+        _fetch(["git", "clone", "-q", "--depth", "1", "--branch", SDL_TAG, SDL_URL, str(SDL_DIR)], SDL_DIR)
         check_sdl_commit(SDL_DIR)
     apply_sdl_patch(SDL_ANDROID_MOUSE_PATCH)
 
@@ -393,6 +417,7 @@ def generate_android_build(n: Writer, sln: Any) -> None:
         fetch_third_party()
     except (subprocess.CalledProcessError, OSError) as error:
         print(f"Android build disabled: cannot fetch musl/SDL3 ({error})", file=sys.stderr)
+        n.comment(f"Android build: cannot fetch musl/SDL3 ({error})")
         return
     import json
     config: Dict[str, Any] = json.loads(config_path.read_text(encoding="utf-8"))
