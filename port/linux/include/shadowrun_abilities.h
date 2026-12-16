@@ -88,10 +88,21 @@ boolean shadowrun_abilities_summon_label(short local_player_index, long summon, 
 /* an actor's unit casts a magic (its slot: an ability's index + 1) at a
 point (NULL: where it aims), as the 2005 build's AI asks its units to
 (0x167570 for Strangle, 0x170900 for Teleport; shadowrun_enemies.c): made
-in its next unit update, free of essence; FALSE, nothing asked, while its
+in its next unit update (Strangle and Summon at its animation's next key
+frame or end), free of essence; FALSE, nothing asked, while its
 last cast lasts or cools down. And whether one does */
 boolean shadowrun_abilities_actor_cast(long unit_index, long slot, real_point3d const *target);
 boolean shadowrun_abilities_actor_busy(long unit_index);
+/* an actor's unit that casts is counted from now (its essence comes back
+from its start, as its own executable's every unit's does) */
+void shadowrun_abilities_actor_prepare(long unit_index);
+/* an actor's unit dashes to a point with its tech (its t1ed's dash, the
+2005 build's 0x1676D0): FALSE when it has none or one lasts */
+boolean shadowrun_abilities_actor_dash(long unit_index, real_point3d const *target);
+
+/* a unit's animation reached a key frame or its end: an actor's held
+Strangle or Summon is cast (its 0x1793D0) */
+void shadowrun_abilities_unit_animation_event(long unit_index);
 
 /* every unit's abilities forgotten (a new map) */
 void shadowrun_abilities_reset(void);

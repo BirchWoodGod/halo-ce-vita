@@ -29,10 +29,14 @@ types are Halo's) its Teleport toward a new firing position, where its srac
 says (its 0x13D90 and 0x2E040; the 2004 build's 0x1D6F1, 0x39F42) */
 void shadowrun_enemies_decide_action(long actor_index);
 
-/* (danger avoidance, actions.c) whether the actor teleports out of danger
-instead of diving (its actor's 0x7C3: its srac's teleport, rolled per
-danger), and the teleport (its 0x1DC70): FALSE when it can't now */
+/* (danger avoidance, actions.c) whether the actor teleports or dashes out
+of danger instead of diving (its actor's 0x7C3 and 0x7CB: its srac's
+teleport and tech dash, rolled per danger), and the dodge (its 0x1DC70 and
+0x1DAD0): FALSE when it can't now */
 boolean shadowrun_enemies_teleport_dodges(long actor_index);
+/* how far its way out of danger is looked for (its 0x1C8F0): the
+teleport's least distance, untested, or the dash's; below 0 Halo's dive's */
+real shadowrun_enemies_escape_distance(long actor_index, boolean *untested);
 boolean shadowrun_enemies_teleport_dodge(long actor_index, short escape_direction, real escape_distance,
 	real_vector2d *alignment_vector, real ledge_avoidance_distance);
 

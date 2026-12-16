@@ -10,20 +10,33 @@ reference at 0x34): blocks of 0x200 and more, the first byte of each its
 switch.
 - Teleport (0x00): its minimum (0x0C) and most (0x10) distance, the
   seconds between two (0x14), the chance it teleports out of danger
-  instead of diving (0x20, rolled per danger: its 0x34E00, actor 0x7C3)
-  and the chance it teleports toward a new firing position (0x24, rolled
-  as it picks one: 0x13D90, actor 0x7C0). The dodge (0x1DC70, from danger
-  avoidance 0x1F050, where Halo would dive) teleports along the dive's
-  direction, only when the way out of the danger is between the minimum
-  and the most, and says Halo's "dive" line (communication 44); the move
-  (0x2E040, 0x3D040) teleports toward where its path ends while that is
-  between them.
+  instead of diving (0x20, actor 0x7C3) and the chances it teleports along
+  a new path: fight's (0x24, as it picks a firing position, 0x13D90),
+  flee's (0x30, 0x145E0), uncover's (0x3C, 0x1A2B0) and avoid's (0x48,
+  0x118B0), each the first of three (actor 0x7C0, 0x7C1, 0x7C2). The
+  dodges are rolled once a danger (0x34B20): unrolled, both on, for a
+  danger that is not an enemy's grenade. The way out of danger is looked
+  for as far as the teleport's minimum, untested (0x1C8F0: Halo's dive's
+  distance otherwise, 1 for most bipeds, which the teleport's range never
+  allowed), and the teleport (0x1DC70, from danger avoidance 0x1F050,
+  where Halo would dive) goes along it with Halo's "dive" line
+  (communication 44). The move (0x11E80, 0x3D040) teleports toward where
+  its path ends while that is between the minimum and the most. Its unit
+  pays the teleport's essence (0x170900), gained from its start as a
+  player's is.
+- The tech dash (0xC00, its alternate dodge, actor 0x7CB, rolled with
+  0xC20): its minimum (0xC0C), most (0xC10) and seconds between two
+  (0xC14), cast with its unit's t1ed (0x1DAD0, 0x1676D0, 0x167DD0). Its
+  switch is off in every srac of its maps, so no actor of theirs dashes;
+  one whose dash roll wins over its teleport's does not dive either.
 - Strangle (0x200): the seconds since its last (0x204, actor 0x7D8),
   the chance (0x20C) and the seconds between checks (0x210, actor 0x7DC)
   (its check 0x199B0, action 16 0x198C0, cast 0x3D260): at its target,
   seen, at least 3 away, a little ahead of where it moves, with FASA's
-  new line (communication 64, vocalization 216). Its unit casts at the
-  cast animation's key (0x1793D0, unit 0x554 = 4): ours casts at once.
+  new line (communication 64, vocalization 216). Its unit holds the cast
+  (unit 0x554 = 4, 0x167570) and makes it at its animation's next key
+  frame or end (0x1793D0); no animation of its own is started. Summon is
+  held the same way (0x554 = 5, 0x1681A0).
 - Resurrection (0x600): the seconds since its last (0x604, actor 0x7D0),
   the chance (0x608), the search radius (0x60C) and how long a body has
   lain (0x610) (check 0x18DC0 once a second, body 0x18C30, cast 0x3D140):
@@ -43,8 +56,9 @@ off, and its Resurrection and Summon blocks are empty. OURS, not FASA's
 (shadowrun_enemy_values, in our data, the maps untouched): the Shaman's
 Strangle switched on with FASA's own numbers; its Summon on (20 s after
 the last, a 0.25 chance, 30 s between checks: its elfmage m2ed has the
-spell). Its Resurrection stays off: the m2ed raises no actors (its 0x104
-off) and the 2005 guards' bodies do not stay.
+spell). Its Resurrection stays off: the m2ed's zombie switch (0x104) is
+off in both builds' maps, so its cast raises only players' bodies
+(0x1607F0, 0x17D950), never an actor's.
 
 The Firewall: the 2005 build's Strangle (0x177E40) where the m2ed has its
 wall (the Shaman's elfmage tag; the players' magic2 has none): ten pieces
@@ -64,7 +78,8 @@ shadowrun.unused_enemies (OURS: two Ninjas in The Artifact's Hall3, at two
 of its firing positions; two claws marines in sp2's office, the room the
 warehouse_floor encounter's "ninja" squad stands in, as members of that
 squad: the office encounter has no squad of its own; they wake when the
-script wakes that encounter). The command's are woken at once.
+script wakes that encounter). Each comes once its encounter has actors of
+its own, so with the script's ai_place, not before. The command's are woken at once.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -112,10 +127,16 @@ enum
 
 	SRAC_TELEPORT = 0x00, SRAC_TELEPORT_MINIMUM = 0x0C, SRAC_TELEPORT_MAXIMUM = 0x10, SRAC_TELEPORT_DELAY = 0x14,
 	SRAC_TELEPORT_DODGE_CHANCE = 0x20, SRAC_TELEPORT_MOVE_CHANCE = 0x24,
+	/* (the move's chance as its flee 0x145E0 and 0x14830, uncover 0x1A2B0
+	and avoid 0x118B0 pick their paths; 0x24 is fight's, 0x13D90. Each is
+	the first of three: the teleport's 0x7C0, then 0x7C1 and 0x7C2) */
+	SRAC_TELEPORT_FLEE_CHANCE = 0x30, SRAC_TELEPORT_UNCOVER_CHANCE = 0x3C, SRAC_TELEPORT_AVOID_CHANCE = 0x48,
 	SRAC_STRANGLE = 0x200, SRAC_STRANGLE_DELAY = 0x204, SRAC_STRANGLE_CHANCE = 0x20C, SRAC_STRANGLE_COOLDOWN = 0x210,
 	SRAC_RESURRECT = 0x600, SRAC_RESURRECT_DELAY = 0x604, SRAC_RESURRECT_CHANCE = 0x608, SRAC_RESURRECT_RADIUS = 0x60C,
 	SRAC_RESURRECT_DEAD = 0x610,
 	SRAC_SUMMON = 0xA00, SRAC_SUMMON_DELAY = 0xA04, SRAC_SUMMON_CHANCE = 0xA08, SRAC_SUMMON_COOLDOWN = 0xA0C,
+	SRAC_DASH = 0xC00, SRAC_DASH_MINIMUM = 0xC0C, SRAC_DASH_MAXIMUM = 0xC10, SRAC_DASH_DELAY = 0xC14,
+	SRAC_DASH_DODGE_CHANCE = 0xC20,
 
 	/* the m2ed's wall of fire (the 2005 build's, 0x380 on) */
 	FIREWALL_SCENERY = 0x380, FIREWALL_COOLDOWN = 0x390, FIREWALL_LIFETIME = 0x394, FIREWALL_RANGE = 0x398,
@@ -199,9 +220,12 @@ static struct shadowrun_enemy
 	long first_time;
 	long teleport_time;          /* 0x7BC */
 	boolean dodge_teleport;      /* 0x7C3 */
+	boolean dodge_dash;          /* 0x7CB */
+	long dash_time;              /* 0x7C4 */
 	long dodge_danger_object;
 	boolean move_teleport;       /* 0x7C0 */
 	short firing_position;
+	short move_action;
 	long resurrect_time;         /* 0x7D0 */
 	long resurrect_check_time;   /* 0x7D4 */
 	long strangle_time;          /* 0x7D8 */
@@ -312,6 +336,7 @@ static struct shadowrun_enemy *shadowrun_enemy_get(
 	shadowrun_enemies[free_index].summon_check_time = now;
 	shadowrun_enemies[free_index].dodge_danger_object = NONE;
 	shadowrun_enemies[free_index].firing_position = NONE;
+	shadowrun_enemies[free_index].move_action = NONE;
 	return &shadowrun_enemies[free_index];
 }
 
@@ -388,11 +413,23 @@ static void shadowrun_enemy_move_teleport(
 	real_point3d destination;
 	real distance;
 
-	if (position != enemy->firing_position)
+	short action = actor->state.action;
+
+	if (action != _actor_action_fight)
+		position = NONE;
+	if (position != enemy->firing_position || action != enemy->move_action)
 	{
+		long chance = action == _actor_action_fight ? SRAC_TELEPORT_MOVE_CHANCE :
+			action == _actor_action_flee ? SRAC_TELEPORT_FLEE_CHANCE :
+			action == _actor_action_uncover ? SRAC_TELEPORT_UNCOVER_CHANCE :
+			action == _actor_action_avoid ? SRAC_TELEPORT_AVOID_CHANCE : NONE;
+
 		enemy->firing_position = position;
-		enemy->move_teleport = position != NONE && shadowrun_chance(shadowrun_srac_real(srac, name, SRAC_TELEPORT_MOVE_CHANCE));
+		enemy->move_action = action;
+		enemy->move_teleport = chance != NONE && (position != NONE || action != _actor_action_fight) &&
+			shadowrun_chance(shadowrun_srac_real(srac, name, chance));
 	}
+
 	if (!enemy->move_teleport || !actor->control.moving || !actor_path_has_path(actor_index) ||
 		!shadowrun_seconds_since(enemy->teleport_time, shadowrun_srac_real(srac, name, SRAC_TELEPORT_DELAY)))
 	{
@@ -409,8 +446,8 @@ static void shadowrun_enemy_move_teleport(
 	{
 		enemy->teleport_time = game_time_get();
 		enemy->move_teleport = FALSE;
-		shadowrun_mode_log("enemies: actor %08lX teleports toward its firing position, %.1f away, tick %ld",
-			(unsigned long)actor_index, distance, game_time_get());
+		shadowrun_mode_log("enemies: actor %08lX teleports along its path (action %d), %.1f away, tick %ld",
+			(unsigned long)actor_index, action, distance, game_time_get());
 	}
 }
 
@@ -708,16 +745,17 @@ static void shadowrun_unused_squad_update(
 	struct scenario *scenario = global_scenario_get();
 	long squad;
 
-	if (shadowrun_unused_placed || game_time_get() < 2 * TICKS_PER_SECOND || !scenario)
+	if (shadowrun_unused_placed || game_time_get() < 2 * TICKS_PER_SECOND || !scenario ||
+		!config_boolean("shadowrun.unused_enemies"))
+	{
 		return;
-	shadowrun_unused_placed = TRUE;
-	if (!config_boolean("shadowrun.unused_enemies"))
-		return;
+	}
 	for (squad = 0; squad < (long)NUMBEROF(shadowrun_unused_squads); squad++)
 	{
 		long encounter = encounter_get_by_name(shadowrun_unused_squads[squad].encounter);
 		long variant = shadowrun_palette_variant(shadowrun_unused_squads[squad].variant);
 		struct encounter_definition *definition;
+		long encounter_index;
 		long spot;
 
 		if (encounter == NONE || variant == NONE)
@@ -725,6 +763,14 @@ static void shadowrun_unused_squad_update(
 		definition = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, encounter, struct encounter_definition);
 		if (shadowrun_unused_squads[squad].squad_index >= definition->squads.count)
 			continue;
+		/* (they come with the encounter's own: once its script has placed
+		some, ai_place, and not before) */
+		encounter_index = shadowrun_encounter_datum(encounter);
+		if (encounter_index == NONE || encounter_get(encounter_index)->current_count < 1)
+			return;
+		shadowrun_unused_placed = TRUE;
+		shadowrun_mode_log("enemies: %s has %d of its own, tick %ld: its unused squad joins", shadowrun_unused_squads[squad].encounter,
+			encounter_get(encounter_index)->current_count, game_time_get());
 		for (spot = 0; spot < 2; spot++)
 		{
 			shadowrun_unused_place(variant, encounter, shadowrun_unused_squads[squad].squad_index,
@@ -732,6 +778,7 @@ static void shadowrun_unused_squad_update(
 		}
 		return;
 	}
+	shadowrun_unused_placed = TRUE;
 }
 
 /* ---------- public code */
@@ -785,13 +832,20 @@ void shadowrun_enemies_decide_action(
 	if (!srac || shadowrun_srac_real(srac, name, SRAC_TELEPORT) == 0.0f)
 		return;
 	enemy = shadowrun_enemy_get(actor_index);
+	shadowrun_abilities_actor_prepare(actor->meta.unit_index);
 	if (!enemy || shadowrun_abilities_actor_busy(actor->meta.unit_index))
 		return;
 	shadowrun_enemy_move_teleport(actor_index, actor, enemy, srac, name);
 }
 
-boolean shadowrun_enemies_teleport_dodges(
-	long actor_index)
+/* the dodges rolled once a danger (its 0x34B20, where Halo rolls its dive):
+none for a danger on it; both, unrolled, for one that is not an enemy's
+grenade (as Halo dives from those always); else the teleport's (0x20) and
+the tech dash's (0xC20) chances */
+static struct shadowrun_enemy *shadowrun_enemy_dodges(
+	long actor_index,
+	byte const **srac_reference,
+	char const **name_reference)
 {
 	struct actor_datum *actor;
 	struct shadowrun_enemy *enemy;
@@ -799,21 +853,69 @@ boolean shadowrun_enemies_teleport_dodges(
 	char const *name = NULL;
 
 	if (!shadowrun_mode_active())
-		return FALSE;
+		return NULL;
 	actor = actor_get(actor_index);
 	srac = actor->meta.unit_index != NONE ? shadowrun_srac(actor, &name) : NULL;
 	if (!srac || shadowrun_srac_real(srac, name, SRAC_TELEPORT) == 0.0f)
-		return FALSE;
+		return NULL;
 	enemy = shadowrun_enemy_get(actor_index);
 	if (!enemy)
-		return FALSE;
-	/* (rolled once a danger: its 0x34E00) */
+		return NULL;
 	if (enemy->dodge_danger_object != actor->danger_zone.object_index)
 	{
 		enemy->dodge_danger_object = actor->danger_zone.object_index;
-		enemy->dodge_teleport = shadowrun_chance(shadowrun_srac_real(srac, name, SRAC_TELEPORT_DODGE_CHANCE));
+		if (actor->danger_zone.attached_to_us)
+		{
+			enemy->dodge_teleport = FALSE;
+			enemy->dodge_dash = FALSE;
+		}
+		else if (actor->danger_zone.hostility != 0 || actor->danger_zone.danger_type != _actor_danger_zone_projectile)
+		{
+			enemy->dodge_teleport = shadowrun_srac_real(srac, name, SRAC_TELEPORT_DODGE_CHANCE) > 0.0f;
+			enemy->dodge_dash = shadowrun_srac_real(srac, name, SRAC_DASH_DODGE_CHANCE) > 0.0f;
+		}
+		else
+		{
+			enemy->dodge_teleport = shadowrun_chance(shadowrun_srac_real(srac, name, SRAC_TELEPORT_DODGE_CHANCE));
+			enemy->dodge_dash = shadowrun_chance(shadowrun_srac_real(srac, name, SRAC_DASH_DODGE_CHANCE));
+		}
 	}
-	return enemy->dodge_teleport;
+	*srac_reference = srac;
+	*name_reference = name;
+	return enemy;
+}
+
+boolean shadowrun_enemies_teleport_dodges(
+	long actor_index)
+{
+	byte const *srac;
+	char const *name;
+	struct shadowrun_enemy *enemy = shadowrun_enemy_dodges(actor_index, &srac, &name);
+
+	return enemy && (enemy->dodge_teleport || enemy->dodge_dash);
+}
+
+real shadowrun_enemies_escape_distance(
+	long actor_index,
+	boolean *untested)
+{
+	byte const *srac;
+	char const *name;
+	struct shadowrun_enemy *enemy = shadowrun_enemy_dodges(actor_index, &srac, &name);
+
+	/* (its 0x1C8F0: the teleport's least distance, the way not tested;
+	else the dash's, tested as Halo's dive is) */
+	*untested = FALSE;
+	if (!enemy)
+		return -1.0f;
+	if (enemy->dodge_teleport)
+	{
+		*untested = TRUE;
+		return shadowrun_srac_real(srac, name, SRAC_TELEPORT_MINIMUM);
+	}
+	if (enemy->dodge_dash)
+		return shadowrun_srac_real(srac, name, SRAC_DASH_MINIMUM);
+	return -1.0f;
 }
 
 boolean shadowrun_enemies_teleport_dodge(
@@ -831,10 +933,18 @@ boolean shadowrun_enemies_teleport_dodge(
 	boolean is_ledge = FALSE;
 	real_point3d destination;
 
+	boolean dash = enemy && !enemy->dodge_teleport;
+
+	/* (the teleport's, 0x1DC70; else the tech dash's, 0x1DAD0: its switch
+	0xC00, off in every srac of its maps, so no actor of theirs dashes) */
 	if (!enemy || !srac || actor->input.vehicle_index != NONE ||
-		escape_distance > shadowrun_srac_real(srac, name, SRAC_TELEPORT_MAXIMUM) ||
-		escape_distance < shadowrun_srac_real(srac, name, SRAC_TELEPORT_MINIMUM) ||
-		!shadowrun_seconds_since(enemy->teleport_time, shadowrun_srac_real(srac, name, SRAC_TELEPORT_DELAY)) ||
+		(!dash && (escape_distance > shadowrun_srac_real(srac, name, SRAC_TELEPORT_MAXIMUM) ||
+			escape_distance < shadowrun_srac_real(srac, name, SRAC_TELEPORT_MINIMUM) ||
+			!shadowrun_seconds_since(enemy->teleport_time, shadowrun_srac_real(srac, name, SRAC_TELEPORT_DELAY)))) ||
+		(dash && (shadowrun_srac_real(srac, name, SRAC_DASH) == 0.0f ||
+			escape_distance > shadowrun_srac_real(srac, name, SRAC_DASH_MAXIMUM) ||
+			escape_distance < shadowrun_srac_real(srac, name, SRAC_DASH_MINIMUM) ||
+			!shadowrun_seconds_since(enemy->dash_time, shadowrun_srac_real(srac, name, SRAC_DASH_DELAY)))) ||
 		!actor_move_try_evasion_direction(actor_index, alignment_vector, escape_distance, &escape_direction,
 			ledge_avoidance_distance, &is_ledge, collision_result))
 	{
@@ -848,12 +958,21 @@ boolean shadowrun_enemies_teleport_dodge(
 	case 1: destination.x += alignment_vector->j; destination.y -= alignment_vector->i; break;
 	default: destination.x += alignment_vector->i; destination.y += alignment_vector->j; break;
 	}
-	if (!shadowrun_abilities_actor_cast(actor->meta.unit_index, SHADOWRUN_SLOT_TELEPORT, &destination))
-		return FALSE;
-	enemy->teleport_time = game_time_get();
+	if (dash)
+	{
+		if (!shadowrun_abilities_actor_dash(actor->meta.unit_index, &destination))
+			return FALSE;
+		enemy->dash_time = game_time_get();
+	}
+	else
+	{
+		if (!shadowrun_abilities_actor_cast(actor->meta.unit_index, SHADOWRUN_SLOT_TELEPORT, &destination))
+			return FALSE;
+		enemy->teleport_time = game_time_get();
+	}
 	ai_communication_event(_ai_communication_dive, actor->meta.unit_index, NONE, NONE, NONE, NONE, NULL);
-	shadowrun_mode_log("enemies: actor %08lX teleports out of danger (direction %d), tick %ld", (unsigned long)actor_index,
-		escape_direction, game_time_get());
+	shadowrun_mode_log("enemies: actor %08lX %s out of danger (direction %d, %.1f away), tick %ld",
+		(unsigned long)actor_index, dash ? "dashes" : "teleports", escape_direction, escape_distance, game_time_get());
 	return TRUE;
 }
 

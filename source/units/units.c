@@ -10715,6 +10715,13 @@ short unit_update_animation(
 			unit->object.animation.animation_graph_index,
 			&unit->object.animation.state);
 
+#ifdef HALO_GAME_BROWSER
+		/* port: the Shadowrun prototype's actors cast at their animation's
+		next key frame or end, as its 0x1793D0 has them (shadowrun_abilities.c) */
+		if (shadowrun_mode_active() && (animation_update_result==1 || animation_update_result==2))
+			shadowrun_abilities_unit_animation_event(unit_index);
+#endif
+
 		if (animation_update_result==1)
 		{
 			switch (unit->unit.animation.state)

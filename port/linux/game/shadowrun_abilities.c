@@ -254,6 +254,15 @@ struct shadowrun_unit_abilities
 	casts at, its aim turned there as the cast is made) */
 	boolean actor_aims;
 	real_point3d actor_target;
+	/* (an actor's Strangle or Summon waits for its unit's animation's next
+	key frame or end: its unit's 0x554, 4 or 5, fired in 0x1793D0) */
+	boolean cast_latched;
+	long cast_latched_time;
+	/* (an actor's tech dash, its unit's 0x494 ticks, 0x498 and 0x49C:
+	shadowrun_abilities_actor_dash) */
+	long dash_ticks;
+	boolean dash_pending;
+	real_point3d dash_target;
 };
 
 /* ---------- globals */
@@ -613,7 +622,8 @@ static void shadowrun_teleport_cast(
 
 	if (abilities->cooldown >= 1)
 		return;
-	/* (its level's cost, none in a seat) */
+	/* (its level's cost, none in a seat: an actor's unit pays too, its
+	0x170900, from essence it gains as a player's does) */
 	level = shadowrun_block_element(&teleport->levels, 0, SHADOWRUN_MAGIC_LEVEL_SIZE);
 	cost = level && unit->object.parent_object_index == NONE ?
 		(real)*(long const *)(level + SHADOWRUN_MAGIC_LEVEL_ESSENCE) : 0.0f;
@@ -2614,6 +2624,79 @@ static void shadowrun_test_place(
 	next = strchr(next, ';') ? strchr(next, ';') + 1 : next + strlen(next);
 }
 
+/* the tech dash (the 2005 build's 0x1676D0 and 0x167DD0): its t1ed's
+block at 0x80, laid out as the m1ed's Teleport, to a point an actor's AI
+picks (its alternate dodge, 0x1DAD0): the windup's effect, its ticks
+(0x80), the effect a tick before the blink (0x84), then the first of the
+blink's points around that point with room (none: it stays), with the
+after effect */
+static void shadowrun_dash_update(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities)
+{
+	struct shadowrun_teleport_definition const *dash =
+		(struct shadowrun_teleport_definition const *)shadowrun_tech_tag(unit, 1);
+	real_matrix4x3 frame;
+	real_vector3d room;
+	short point_index;
+
+	if (!dash || abilities->dash_ticks < 1)
+		return;
+	abilities->dash_ticks--;
+	if (abilities->dash_ticks == dash->blink_tick + 1)
+		shadowrun_unit_effect(unit_index, &dash->before_effect);
+	if (!abilities->dash_pending || abilities->dash_ticks != dash->blink_tick)
+		return;
+	abilities->dash_pending = FALSE;
+	matrix4x3_from_point_and_vectors(&frame, &abilities->dash_target, &unit->object.forward, &unit->object.up);
+	room.i = global_up3d->i * 0.35f;
+	room.j = global_up3d->j * 0.35f;
+	room.k = global_up3d->k * 0.35f;
+	for (point_index = 0; point_index < NUMBER_OF_SHADOWRUN_TELEPORT_POINTS; point_index++)
+	{
+		real_point3d offset, candidate;
+		struct collision_result collision;
+
+		offset.x = shadowrun_teleport_points[point_index][0] * 0.6f;
+		offset.y = shadowrun_teleport_points[point_index][1] * 0.6f;
+		offset.z = shadowrun_teleport_points[point_index][2] * 0.6f;
+		matrix4x3_transform_point(&frame, &offset, &candidate);
+		if (collision_test_point(SHADOWRUN_TELEPORT_COLLISION_FLAGS, &candidate, NONE) ||
+			collision_test_pill(SHADOWRUN_TELEPORT_COLLISION_FLAGS, &candidate, &room, 0.1f, NONE, &collision))
+		{
+			continue;
+		}
+		object_set_position(unit_index, &candidate, &unit->object.forward, NULL);
+		shadowrun_mode_log("dash: unit %08lX arrived at point %d", (unsigned long)unit_index, point_index);
+		break;
+	}
+	shadowrun_unit_effect(unit_index, &dash->after_effect);
+}
+
+boolean shadowrun_abilities_actor_dash(
+	long unit_index,
+	real_point3d const *target)
+{
+	struct unit_datum *unit = shadowrun_mode_active() && unit_index != NONE ?
+		(struct unit_datum *)object_try_and_get(unit_index) : NULL;
+	struct shadowrun_teleport_definition const *dash;
+	struct shadowrun_unit_abilities *abilities;
+
+	if (!unit || unit->object.type != _object_type_biped || unit->unit.player_index != NONE || shadowrun_network_client())
+		return FALSE;
+	dash = (struct shadowrun_teleport_definition const *)shadowrun_tech_tag(unit, 1);
+	abilities = dash ? shadowrun_actor_caster_get(unit_index, TRUE) : NULL;
+	if (!abilities || abilities->dash_ticks > 0)
+		return FALSE;
+	abilities->dash_target = *target;
+	abilities->dash_ticks = dash->cooldown_ticks;
+	abilities->dash_pending = TRUE;
+	shadowrun_unit_effect(unit_index, &dash->windup_effect);
+	shadowrun_mode_log("dash: unit %08lX dashes in %ld ticks", (unsigned long)unit_index, dash->blink_tick);
+	return TRUE;
+}
+
 /* an actor's unit's abilities this tick: its asked-for cast, aimed at its
 point, then what lasts (its Teleport's blink, thorns, fire, channel) */
 static void shadowrun_actor_caster_update(
@@ -2624,6 +2707,9 @@ static void shadowrun_actor_caster_update(
 	struct shadowrun_teleport_definition const *teleport = shadowrun_teleport_definition(unit);
 	boolean cast = abilities->cast_requested && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit);
 
+	/* (its essence comes back as a player's does, its 0x168B60 on every
+	unit: from its first cast here) */
+	shadowrun_essence_update(unit, abilities);
 	shadowrun_cast_made = FALSE;
 	if (cast && abilities->actor_aims)
 	{
@@ -2643,6 +2729,7 @@ static void shadowrun_actor_caster_update(
 	shadowrun_cast_made = FALSE;
 	if (teleport && abilities->selected_slot == SHADOWRUN_MAGIC_TELEPORT)
 		shadowrun_teleport_update(unit_index, unit, abilities, teleport);
+	shadowrun_dash_update(unit_index, unit, abilities);
 	if (abilities->cooldown > 0)
 		abilities->cooldown--;
 }
@@ -2663,7 +2750,7 @@ boolean shadowrun_abilities_actor_cast(
 	}
 	abilities = shadowrun_actor_caster_get(unit_index, TRUE);
 	if (!abilities || abilities->cooldown > 0 || abilities->teleporting || abilities->resurrecting ||
-		abilities->cast_requested)
+		abilities->cast_requested || abilities->cast_latched)
 	{
 		return FALSE;
 	}
@@ -2672,8 +2759,41 @@ boolean shadowrun_abilities_actor_cast(
 	abilities->actor_aims = target != NULL;
 	if (target)
 		abilities->actor_target = *target;
+	/* (Strangle and Summon are held for the animation, 0x167570 and
+	0x1681A0; Teleport and Resurrection are cast at once, 0x170900 and
+	0x17D7C0) */
+	if ((slot == SHADOWRUN_MAGIC_STRANGLE || slot == SHADOWRUN_MAGIC_SUMMON_ELEMENTAL) &&
+		unit->object.animation.state.index != NONE)
+	{
+		abilities->cast_latched = TRUE;
+		abilities->cast_latched_time = game_time_get();
+		return TRUE;
+	}
 	abilities->cast_requested = TRUE;
 	return TRUE;
+}
+
+void shadowrun_abilities_unit_animation_event(
+	long unit_index)
+{
+	struct shadowrun_unit_abilities *abilities = shadowrun_actor_caster_get(unit_index, FALSE);
+
+	if (!abilities || !abilities->cast_latched)
+		return;
+	abilities->cast_latched = FALSE;
+	abilities->cast_requested = TRUE;
+	shadowrun_mode_log("enemies: unit %08lX casts at its animation's key, %ld ticks after it chose to",
+		(unsigned long)unit_index, game_time_get() - abilities->cast_latched_time);
+}
+
+void shadowrun_abilities_actor_prepare(
+	long unit_index)
+{
+	struct unit_datum *unit = shadowrun_mode_active() && unit_index != NONE ?
+		(struct unit_datum *)object_try_and_get(unit_index) : NULL;
+
+	if (unit && unit->object.type == _object_type_biped && unit->unit.player_index == NONE && !shadowrun_network_client())
+		shadowrun_actor_caster_get(unit_index, TRUE);
 }
 
 boolean shadowrun_abilities_actor_busy(
@@ -2682,7 +2802,7 @@ boolean shadowrun_abilities_actor_busy(
 	struct shadowrun_unit_abilities *abilities = shadowrun_actor_caster_get(unit_index, FALSE);
 
 	return abilities && (abilities->cooldown > 0 || abilities->teleporting || abilities->resurrecting ||
-		abilities->cast_requested);
+		abilities->cast_requested || abilities->cast_latched);
 }
 
 void shadowrun_abilities_unit_update(
@@ -2750,6 +2870,7 @@ void shadowrun_abilities_unit_update(
 	}
 	if (teleport && abilities->selected_slot == SHADOWRUN_MAGIC_TELEPORT)
 		shadowrun_teleport_update(unit_index, unit, abilities, teleport);
+	shadowrun_dash_update(unit_index, unit, abilities);
 	if (abilities->cooldown > 0)
 		abilities->cooldown--;
 }
