@@ -1926,3 +1926,14 @@ struct game_engine shadowrun_engine =
 	NULL,
 	shadowrun_engine_player_may_spawn,
 };
+
+/* port: (a test's walk, port/linux/game/shadowrun_test_carry.c) the first
+capture point's position; FALSE when the map has none */
+boolean game_engine_shadowrun_capture_point_position(
+	real_point3d *point)
+{
+	if (!shadowrun_globals.capture_points[0])
+		return FALSE;
+	*point = shadowrun_globals.capture_points[0]->position;
+	return TRUE;
+}

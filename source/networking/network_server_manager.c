@@ -490,6 +490,7 @@ symbols in this file:
 
 #include <time.h>
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c (a console's empty ones) */
 #ifdef HALO_ARK
 #include "ark_mode.h" /* port: port/linux/game/ark_mode.c */
@@ -1011,6 +1012,10 @@ static long network_game_server_kicked_address_next;
 added no player this long after holds the lobby's countdown (a machine's
 player is asked for as it joins) */
 static unsigned long network_game_server_client_machine_join_times[MAXIMUM_NETWORK_MACHINE_COUNT];
+/* port: when each machine said its level was loaded (Shadowrun mode: its
+first frames, a slow GPU's pipelines made in them, are given longer) */
+static unsigned long network_game_server_client_machine_loaded_times[MAXIMUM_NETWORK_MACHINE_COUNT];
+#define NETWORK_GAME_SERVER_FIRST_FRAMES_GRACE 60000UL
 /* port: a machine joining the game in progress, in its pregame screen:
 when the host last took a team pick of its players, and last sent it its
 players because it asked (system_milliseconds, 0 for not yet), and whether
@@ -3250,6 +3255,8 @@ void network_game_server_client_machine_game_loading_complete(
 	}
 
 	SET_FLAG(machine->flags, _network_client_machine_level_loaded_bit, TRUE);
+	/* port: (Shadowrun mode) when, for its first frames' grace */
+	network_game_server_client_machine_loaded_times[machine->machine_index] = system_milliseconds();
 	if (!server->time_of_first_client_loading_completion)
 		server->time_of_first_client_loading_completion = system_milliseconds();
 
@@ -5300,7 +5307,18 @@ static boolean network_game_server_client_machine_timed_out(
 		return FALSE;
 	}
 	if (TEST_FLAG(machine->flags, _network_client_machine_level_loaded_bit))
+	{
+		/* port: (Shadowrun mode) a machine's first minute after it loaded:
+		silent up to a minute. Its first frames make the map's pipelines,
+		17 s on a software renderer, after it said it was loaded */
+		if (shadowrun_mode_active() &&
+			system_milliseconds() - network_game_server_client_machine_loaded_times[machine->machine_index] <
+				NETWORK_GAME_SERVER_FIRST_FRAMES_GRACE)
+		{
+			return silence > NETWORK_GAME_SERVER_FIRST_FRAMES_GRACE;
+		}
 		return silence > NETWORK_GAME_SERVER_CLIENT_TIMEOUT;
+	}
 	/* (joining the game in progress: waiting for its players to be added,
 	or loading; port: one that adds none in the time a machine has to in
 	the pregame holds its slot for nothing) */
