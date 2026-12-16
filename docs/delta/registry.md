@@ -107,6 +107,7 @@ never carries: retired ones, and the game list's own.
 | 27 | `grenade_counts` | in use |  |  |
 | 28 | `biped_seats` | proposal |  | OpenSauce's seats on bipeds; no message of its own. A host lets units take a biped's seat only while every machine in its game has it; built in Chupathingy, not released |
 | 29 | `match_ticket` | proposal |  | matchmaking: a client shows its host the network's signed ticket for its place in the match (MATCH_TICKET, 43); a host offers it only in matchmaking mode. Built in Chupathingy, not released |
+| 31 | `shadowrun` | proposal |  | the Shadowrun prototype's game type: a host sends its rounds, money and casts (SHADOWRUN_STATE, 46); a client sends its players' purchases and magic (SHADOWRUN_REQUEST, 47). Offered only in Shadowrun mode. Built in Chupathingy, not released |
 
 ## Wire IDs
 
@@ -347,6 +348,8 @@ sent; none means any Delta session.
 | 41 | LOBBY_STATE | host to client | `lobby_ready` |
 | 42 | GRENADE_COUNTS | host to client | `grenade_counts` |
 | 43 | MATCH_TICKET | client to host | `match_ticket` |
+| 46 | SHADOWRUN_STATE | host to client | `shadowrun` |
+| 47 | SHADOWRUN_REQUEST | client to host | `shadowrun` |
 
 ## Map families
 
