@@ -27,7 +27,9 @@ descriptions (...\mp_map_select\map_data) and their pictures
 (ui\shell\bitmaps\mp_map_grafix, its pixels in maps_ce\bitmaps.map, found
 there by their resource's path: ce_picture_pixels), each
 the map's by Halo PC's order of its maps (ce_maps); a map of another's
-making is named by its file, with Halo PC's picture for an unknown level.
+making is named as HaloMD's mod list names the same map, or by its file's
+name made readable (favela_gulch: Favela Gulch), with Halo PC's picture for
+an unknown level.
 Without Halo PC's ui.map, the names are ce_maps' and an Xbox map's picture
 stands in. A HaloMD map is named as HaloMD's mod list names it (by its
 file's name: halomd_map_names.h, written by tools/halomd_map_names.py), or
@@ -1103,12 +1105,15 @@ static void add_pc_entry(
 	}
 	if (!name[0])
 	{
-		/* (a map of another's making: its file's name) */
-		long character;
+		/* (a map of another's making: as HaloMD's mod list names it, the
+		same map in both, else its file's name made readable, as the
+		server browser names it: favela_gulch, Favela Gulch) */
+		wchar_t const *known_name = family == _map_family_custom_edition ? halomd_map_name(file) : NULL;
 
-		for (character = 0; file[character] && character < DISPLAY_NAME_LENGTH - 7; character++)
-			name[character] = (wchar_t)(unsigned char)file[character];
-		name[character] = 0;
+		if (known_name)
+			wide_copy(name, DISPLAY_NAME_LENGTH - 7, known_name);
+		else
+			ce_map_tidy_name(file, name, DISPLAY_NAME_LENGTH - 7);
 	}
 	if (ce_index < ce_ui.picture_count)
 		picture_index = (short)(UI_MAP_LIST_PICTURE_BASE + ce_index);
@@ -2702,7 +2707,8 @@ void ui_map_list_family_name(
 	long size)
 {
 	long index = family == _map_family_custom_edition || family == _map_family_halo_pc ? ce_map_index(file) : NONE;
-	wchar_t const *known = family == _map_family_halomd ? halomd_map_name(file) : NULL;
+	wchar_t const *known = family == _map_family_halomd || (family == _map_family_custom_edition && index == NONE) ?
+		halomd_map_name(file) : NULL;
 	long length;
 
 #ifdef HALO_MAP_LIST
