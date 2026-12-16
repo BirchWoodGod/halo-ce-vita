@@ -19,6 +19,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 /* the save root's folder its profiles, gametypes and saved games are in */
 #define SHADOWRUN_MODE_SAVE_FOLDER "shadowrun"
+/* the one line a host in the mode tells a machine without it as it drops
+it (network_server_manager.c, network_game_server_delta_refusals) */
+#define SHADOWRUN_MODE_NEEDS_SHADOWTHINGY "This server needs Shadowthingy"
 
 /* its two builds' memory (content_map_header.h): one tag cache from the
 2004 build's tags (0x803B0000) to the top of the 2005 build's structure

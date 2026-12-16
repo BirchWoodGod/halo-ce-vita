@@ -7202,6 +7202,9 @@ static boolean network_game_server_delta_only(
 		/* (an OpenSauce map hosted for the internet: its machines must have
 		the host's file, opensauce_maps.h) */
 		opensauce_maps_host_needs_delta(server->game.map.name) ||
+		/* (Shadowrun mode's host: its machines must have its game type's
+		capability, shadowrun_mode.c) */
+		shadowrun_mode_active() ||
 		/* (a game of the game modes layer: its machines must have the mode,
 		or be OpenCE's at a number that carries it: docs/modes.md) */
 		network_game_server_modes_needed(server) != 0;
@@ -7258,7 +7261,35 @@ static void network_game_server_delta_refusals(
 		machine without Delta at a number before 35, cannot play it) */
 		unsigned modes_needed = bomb || under_floor ? 0 : network_game_server_modes_needed(server);
 		int mode_refusal = NETWORK_RULES_MODE_PLAYS;
+		/* (port: Shadowrun mode's host: only a machine that agreed to the
+		Shadowrun capability (Delta bit 31) plays it; a Legacy machine, or a
+		build without the mode, is dropped with one line) */
+		boolean shadowrun = !under_floor && shadowrun_mode_active();
 
+		if (shadowrun)
+		{
+			if (!network_game_server_client_machine_is_joined_to_game(server, machine) ||
+				network_game_server_client_machine_is_local(server, machine) ||
+				network_game_server_client_machine_is_virtual(machine) ||
+				machine->machine_index < 0 || machine->machine_index >= MAXIMUM_NETWORK_MACHINE_COUNT ||
+				delta_peer_game_machine_pending(machine->machine_index) ||
+				!delta_peer_game_machine_lacks(machine->machine_index, _delta_capability_shadowrun))
+			{
+				refused_addresses[index] = 0;
+				continue;
+			}
+			address = (unsigned long)network_game_server_machine_ipv4_address(server, machine->machine_index);
+			if (refused_addresses[index] == address && address)
+				continue;
+			refused_addresses[index] = address;
+			distributed_send_notice_to_machine(machine->machine_index, SHADOWRUN_MODE_NEEDS_SHADOWTHINGY);
+			if (network_game_server_drop_machine(machine->machine_index, _rejection_code_version_too_old))
+			{
+				network_event("shadowrun: client machine #%ld lacks the Shadowrun capability: dropped",
+					(long)machine->machine_index);
+			}
+			continue;
+		}
 		if ((!under_floor && !bomb && !pack_map && !mcc_map && !opensauce_map && !number_changed && !modes_needed) ||
 			!network_game_server_client_machine_is_joined_to_game(server, machine) ||
 			network_game_server_client_machine_is_local(server, machine) ||
