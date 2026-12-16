@@ -137,8 +137,8 @@ struct shadowrun_settings
 	real last_survivor_radius;  /* 0x4C the last defender this near the artifact */
 	long money_last_survivor;   /* 0x50 is paid this */
 	long last_survivor_seconds; /* 0x54 each this long */
-	long money_callback98;      /* 0x58 (its engine's 0x98: from a death, 0x96A00) */
-	long money_callback9C;      /* 0x5C (0x9C: 0x96A50) */
+	long money_callback98;      /* 0x58 an enemy's creature killed (its engine's 0x98: 0x96A00; 2005 0xA1AF0) */
+	long money_callback9C;      /* 0x5C an assist (0x9C: 0x96A50; 2005 0xA1B30) */
 	long money_magic_kill;      /* 0x60 a kill its magic made (the caster's) */
 	long money_magic_kill_again;/* 0x64 */
 	long team_money_kill;       /* 0x68 the killer's team's, a kill */
@@ -148,7 +148,7 @@ struct shadowrun_settings
 	long team_money_magic_kill_again; /* 0x78 */
 	long team_money_artifact_grabbed; /* 0x7C */
 	long team_money_team_kill;  /* 0x80 */
-	long team_money_callback98; /* 0x84 */
+	long team_money_callback98; /* 0x84 the creature killer's team's */
 	long team_money_artifact_returned; /* 0x88 */
 	long team_money_held_out;   /* 0x8C blue's, a round held to its time */
 	long controller_preset;     /* 0x90 its controller preset (15) */
@@ -1400,6 +1400,60 @@ static boolean shadowrun_engine_player_may_spawn(
 }
 
 /* ---------- public code */
+
+/* port: its engine's two callbacks past Halo's (the port's engine has no
+slots for them; game_statistics.c calls these). 0x98 (2005: 0xA1AF0, called
+from its 0xA4A90 as a unit dies): a caster's creature killed by a unit of
+another team pays that unit's player the settings' 0x58 and its team 0x84.
+0x9C (0xA1B30, from 0xA4A90's assists: an enemy that did more than 0.4 of
+the best damage) pays the assisting player 0x5C. Its 0xA0550 would give a
+share of each to the master of a unit someone else controls (its unit's
+0x5DC, master at 0x644, share at the 2005 settings' 0x934); the port has no
+controlled units, so each is paid whole */
+void game_engine_shadowrun_creature_killed(
+	long dead_unit_index,
+	long killing_object_index)
+{
+	struct unit_datum *dead = dead_unit_index != NONE ? (struct unit_datum *)object_try_and_get(dead_unit_index) : NULL;
+	struct unit_datum *killer = killing_object_index != NONE ? (struct unit_datum *)object_try_and_get(killing_object_index) : NULL;
+	long caster_player_index;
+	long killing_player_index;
+	struct player_datum *killing_player;
+
+	if (!game_engine_shadowrun_running() || !dead || !killer || shadowrun_globals.between_rounds ||
+		network_game_distributed_client())
+	{
+		return;
+	}
+	caster_player_index = shadowrun_abilities_creature_caster(dead_unit_index);
+	if (caster_player_index == NONE || !TEST_FLAG(_object_mask_unit, killer->object.type) ||
+		!player_try_and_get(caster_player_index))
+		return;
+	killing_player_index = killer->unit.player_index;
+	if (killing_player_index == NONE)
+		killing_player_index = shadowrun_abilities_creature_caster(killing_object_index);
+	killing_player = killing_player_index != NONE ? player_try_and_get(killing_player_index) : NULL;
+	if (!killing_player || killing_player->team_index == player_get(caster_player_index)->team_index)
+		return;
+	shadowrun_add_money(killing_player_index, shadowrun_globals.settings.money_callback98);
+	shadowrun_add_team_money(killing_player->team_index, shadowrun_globals.settings.team_money_callback98);
+	shadowrun_mode_log("creature kill: player %08lX killed player %08lX's creature %08lX (paid %ld, team %ld)",
+		(unsigned long)killing_player_index, (unsigned long)caster_player_index, (unsigned long)dead_unit_index,
+		shadowrun_globals.settings.money_callback98, shadowrun_globals.settings.team_money_callback98);
+}
+
+void game_engine_shadowrun_assist(
+	long player_index)
+{
+	if (!game_engine_shadowrun_running() || player_index == NONE || shadowrun_globals.between_rounds ||
+		network_game_distributed_client())
+	{
+		return;
+	}
+	shadowrun_add_money(player_index, shadowrun_globals.settings.money_callback9C);
+	shadowrun_mode_log("assist: player %08lX paid %ld", (unsigned long)player_index,
+		shadowrun_globals.settings.money_callback9C);
+}
 
 boolean game_engine_shadowrun_running(
 	void)
