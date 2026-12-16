@@ -519,6 +519,7 @@ static void shadowrun_new_round(
 	struct player_datum *player;
 
 	shadowrun_globals.round++;
+	shadowrun_abilities_new_round();
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 	{

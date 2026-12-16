@@ -2637,6 +2637,42 @@ long shadowrun_abilities_creature_caster(
 	return NONE;
 }
 
+/* a new round (both builds' new round: 2004 0x97A10 calls 0x162990 over
+the unit's 0x5D0 list, 2005 0xA2B30 calls 0x174250 over its 0x650 list,
+with dl 1): each caster's summoned elementals killed (0x3E3D0, Halo's
+actor_kill), its essence they held given back. Logged */
+void shadowrun_abilities_new_round(
+	void)
+{
+	long absolute_index;
+
+	for (absolute_index = 0; absolute_index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; absolute_index++)
+	{
+		struct shadowrun_unit_abilities *abilities = &shadowrun_units[absolute_index];
+		struct unit_datum *unit = abilities->unit_index != NONE && abilities->unit_index != 0 ?
+			(struct unit_datum *)object_try_and_get(abilities->unit_index) : NULL;
+		byte const *magic = unit ? shadowrun_magic_tag(unit, 2) : NULL;
+		byte const *level = magic ? shadowrun_magic_level(magic, SUMMON_LEVELS) : NULL;
+		long held = level && unit->unit.actor_index == NONE ? shadowrun_magic_long(level, SHADOWRUN_MAGIC_LEVEL_HELD) : 0;
+		long index;
+
+		for (index = 0; index < MAXIMUM_SHADOWRUN_SUMMONS; index++)
+		{
+			long actor_index = abilities->summon_actor_indices[index];
+
+			/* (0: a slot never set up, its memory zero) */
+			if (actor_index == NONE || actor_index == 0)
+				continue;
+			if (actor_try_and_get(actor_index))
+				actor_kill(actor_index, TRUE, FALSE);
+			abilities->essence_held -= held;
+			abilities->summon_actor_indices[index] = NONE;
+			shadowrun_mode_log("summon elemental: actor %08lX killed for the new round, %ld essence back",
+				(unsigned long)actor_index, held);
+		}
+	}
+}
+
 void shadowrun_abilities_reset(
 	void)
 {

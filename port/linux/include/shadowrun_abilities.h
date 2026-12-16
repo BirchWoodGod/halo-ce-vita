@@ -87,6 +87,8 @@ boolean shadowrun_abilities_summon_label(short local_player_index, long summon, 
 
 /* every unit's abilities forgotten (a new map) */
 void shadowrun_abilities_reset(void);
+/* a new round: summoned elementals killed (both builds' new round) */
+void shadowrun_abilities_new_round(void);
 
 /* the player's unit's: how many of an ability it has; its selected slot
 (0 the grenade, an ability's index + 1); the next it has after the
