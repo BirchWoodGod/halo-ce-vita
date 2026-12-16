@@ -567,7 +567,9 @@ void game_state_read_core(
 	sprintf(path, "d:\\core\\%s", name);
 	file = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
 		NULL);
-	match_vassert(
+	/* port: evaluated in every build (match_vassert_evaluated): the read is
+	the work, and a console's build without asserts never read the core */
+	match_vassert_evaluated(
 		"c:\\halo\\SOURCE\\saved games\\game_state_xbox.c",
 		226,
 		file != INVALID_HANDLE_VALUE && game_state_read_in_place(file, buffer_size),
@@ -586,8 +588,10 @@ void game_state_read_core(
 	sprintf(path, "d:\\core\\%s", name);
 	file = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
 		NULL);
-	/* port: read beside the game state, and taken once checked */
-	match_vassert(
+	/* port: read beside the game state, and taken once checked; evaluated
+	in every build (match_vassert_evaluated): the read is the work, and a
+	console's build without asserts never read the core */
+	match_vassert_evaluated(
 		"c:\\halo\\SOURCE\\saved games\\game_state_xbox.c",
 		226,
 		image && file != INVALID_HANDLE_VALUE &&
