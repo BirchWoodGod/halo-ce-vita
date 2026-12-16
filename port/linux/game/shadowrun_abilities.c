@@ -236,6 +236,11 @@ struct shadowrun_unit_abilities
 	tick count (0x79C), the troll's rage (0x7A4), its last 15 ticks'
 	damage (0x7BC, at 0x7B4) and its hold (0x7B8); the health and shield
 	the last tick */
+	/* the 2005 build's channelled Resurrection (0x4A8 channelling, 0x440
+	its ticks left, 0x4AC its ball) */
+	boolean resurrecting;
+	long resurrection_ticks;
+	long resurrection_ball_index;
 	long head_index;
 	long head_definition;
 	long heal_ticks;
@@ -364,6 +369,7 @@ static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
 		abilities->gravity_scale = 1.0f;
 		abilities->glider_index = NONE;
 		abilities->head_index = NONE;
+		abilities->resurrection_ball_index = NONE;
 		abilities->last_vitality = -1.0f;
 		for (thorn = 0; thorn < MAXIMUM_SHADOWRUN_THORNS; thorn++)
 			abilities->thorn_indices[thorn] = NONE;
@@ -706,6 +712,9 @@ enum
 	RESURRECTION_RADIUS = 0xA4, RESURRECTION_ZOMBIE_ENCOUNTER = 0xA8, RESURRECTION_ZOMBIE_MAXIMUM = 0xC8,
 	RESURRECTION_ZOMBIE_EFFECT = 0xD0, RESURRECTION_ZOMBIE_DAMAGE = 0xE0, RESURRECTION_PROJECTILE = 0xF4,
 	RESURRECTION_ZOMBIES = 0x104, RESURRECTION_LEVELS = 0x108,
+	/* (the 2005 build's: its channel's ball, 0x118, and an AI's channel
+	ticks, 0x148; 0xA0 is its channel's ticks there) */
+	RESURRECTION_BALL = 0x118, RESURRECTION_AI_TICKS = 0x148,
 	/* Strangle (its 0x164A30, growth 0x158210) */
 	STRANGLE_SCENERY = 0x180, STRANGLE_COOLDOWN = 0x190, STRANGLE_GROW_TICKS = 0x194, STRANGLE_RANGE = 0x19C,
 	STRANGLE_SPACING = 0x1A8, STRANGLE_JITTER = 0x1AC, STRANGLE_GROWN_SCALE = 0x1B8,
@@ -1521,6 +1530,9 @@ static long shadowrun_body_player(
 	return body->unit.player_index;
 }
 
+static void shadowrun_resurrection_raise(long unit_index, struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities, byte const *magic, real size);
+
 /* Resurrection (its 0x1607F0): the dead of the caster's team near it come
 back where they lie, their players spawned there at once (its tag's 0x104
 off: with it on, its own raises them as actors, not here), their bodies
@@ -1531,17 +1543,14 @@ static void shadowrun_cast_resurrection(
 	struct shadowrun_unit_abilities *abilities,
 	byte const *magic)
 {
-	struct object_iterator iterator;
-	struct object_datum *object;
-	real radius = shadowrun_magic_real(magic, RESURRECTION_RADIUS) + unit->object.bounding_sphere_radius;
 	byte const *level = shadowrun_magic_level(magic, RESURRECTION_LEVELS);
 	real cost = level && unit->unit.actor_index == NONE ? (real)*(long const *)(level + SHADOWRUN_MAGIC_LEVEL_ESSENCE) : 0.0f;
-	long raised = 0;
-
 	long zombies = shadowrun_zombies_living(abilities);
 
 	/* (no more than its tag's raised dead alive, twenty at most: 0x1608A0) */
 	if (zombies >= MAXIMUM_SHADOWRUN_ZOMBIES || zombies >= shadowrun_magic_long(magic, RESURRECTION_ZOMBIE_MAXIMUM))
+		return;
+	if (abilities->resurrecting)
 		return;
 	abilities->cooldown = shadowrun_magic_long(magic, RESURRECTION_COOLDOWN);
 	if (abilities->essence < cost)
@@ -1551,6 +1560,49 @@ static void shadowrun_cast_resurrection(
 		shadowrun_cast_failed(unit);
 		return;
 	}
+	/* (the 2005 build's, its 0x171D30: with its ball (0x118) the cast is
+	channelled: the ball grows before the caster for 0xA0 ticks (an AI's
+	0x148) and only then are the dead raised (0x17D950), within the
+	radius times the ball's size; the caster's death ends it, nothing
+	raised, nothing spent. Without (the 2004 build's maps) it is at once,
+	its 0x1607F0) */
+	if (shadowrun_magic_reference(magic, RESURRECTION_BALL) != NONE)
+	{
+		struct object_placement_data data;
+
+		abilities->resurrecting = TRUE;
+		abilities->resurrection_ticks = shadowrun_magic_long(magic,
+			unit->unit.actor_index == NONE ? RESURRECTION_COOLDOWN : RESURRECTION_AI_TICKS);
+		abilities->cooldown = abilities->resurrection_ticks;
+		object_placement_data_new(&data, shadowrun_magic_reference(magic, RESURRECTION_BALL), unit_index);
+		data.position = unit->object.position;
+		abilities->resurrection_ball_index = object_new(&data);
+		if (abilities->resurrection_ball_index != NONE)
+			object_get(abilities->resurrection_ball_index)->object.scale = 0.0001f;
+		shadowrun_mode_log("resurrection: unit %08lX channels for %ld ticks (ball %08lX)", (unsigned long)unit_index,
+			abilities->resurrection_ticks, (unsigned long)abilities->resurrection_ball_index);
+		return;
+	}
+	shadowrun_resurrection_raise(unit_index, unit, abilities, magic, 1.0f);
+}
+
+/* Resurrection's raise: the dead of the caster's team within its radius
+(times the channel's ball's size) */
+static void shadowrun_resurrection_raise(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic,
+	real size)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	real radius = shadowrun_magic_real(magic, RESURRECTION_RADIUS) * size + unit->object.bounding_sphere_radius;
+	byte const *level = shadowrun_magic_level(magic, RESURRECTION_LEVELS);
+	real cost = level && unit->unit.actor_index == NONE ? (real)*(long const *)(level + SHADOWRUN_MAGIC_LEVEL_ESSENCE) : 0.0f;
+	long raised = 0;
+	long zombies = shadowrun_zombies_living(abilities);
+
 	shadowrun_magic_cast_effects(unit_index, magic, RESURRECTION_CAST_DAMAGE, RESURRECTION_CAST_EFFECT);
 	object_iterator_new(&iterator, FLAG(_object_type_biped), 0);
 	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
@@ -1916,6 +1968,62 @@ static void shadowrun_ghost_update(
 	SET_FLAG(unit->unit.flags, _unit_active_camouflaged_bit, TRUE);
 }
 
+/* the 2005 build's Resurrection channel each tick (its 0x17D950): the
+ball grows from nothing to its full size over the channel, moving out to
+one unit before the caster; at its end the ball goes, its effect (0x90)
+plays and the dead within its radius are raised. Its caster's death ends
+it */
+static void shadowrun_resurrection_channel_update(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic)
+{
+	long total;
+	real size;
+	struct object_datum *ball;
+
+	if (!abilities->resurrecting)
+		return;
+	ball = abilities->resurrection_ball_index != NONE ?
+		(struct object_datum *)object_try_and_get(abilities->resurrection_ball_index) : NULL;
+	if (TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+	{
+		if (ball)
+			object_delete(abilities->resurrection_ball_index);
+		abilities->resurrection_ball_index = NONE;
+		abilities->resurrecting = FALSE;
+		abilities->resurrection_ticks = 0;
+		shadowrun_mode_log("resurrection: unit %08lX died channelling", (unsigned long)unit_index);
+		return;
+	}
+	total = MAX(shadowrun_magic_long(magic,
+		unit->unit.actor_index == NONE ? RESURRECTION_COOLDOWN : RESURRECTION_AI_TICKS), 1);
+	abilities->resurrection_ticks--;
+	size = PIN((real)(total - abilities->resurrection_ticks) / (real)total, 0.0001f, 1.0f);
+	if (ball)
+	{
+		real_vector3d forward = unit->object.forward;
+		real_point3d position = unit->object.position;
+
+		forward.k = 0.0f;
+		if (normalize3d(&forward) == 0.0f)
+			forward = unit->object.forward;
+		position.x += forward.i * size;
+		position.y += forward.j * size;
+		position.z += 0.001f;
+		ball->object.scale = size;
+		object_set_position(abilities->resurrection_ball_index, &position, NULL, NULL);
+	}
+	if (abilities->resurrection_ticks >= 1)
+		return;
+	if (ball)
+		object_delete(abilities->resurrection_ball_index);
+	abilities->resurrection_ball_index = NONE;
+	abilities->resurrecting = FALSE;
+	shadowrun_resurrection_raise(unit_index, unit, abilities, magic, size);
+}
+
 /* a cast of the selected magic other than Teleport (its table at
 0x16A340), and the lasting ones each tick (0x169B5E on) */
 static void shadowrun_other_magic_update(
@@ -1943,6 +2051,8 @@ static void shadowrun_other_magic_update(
 	}
 	if (magic1)
 		shadowrun_tree_update(abilities, magic1);
+	if (magic2)
+		shadowrun_resurrection_channel_update(unit_index, unit, abilities, magic2);
 	if (magic2)
 	{
 		shadowrun_strangle_update(abilities, magic2);
