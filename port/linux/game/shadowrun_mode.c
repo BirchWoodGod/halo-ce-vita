@@ -128,6 +128,16 @@ unsigned long shadowrun_mode_tag_cache_offset(
 		CONTENT_MAP_TAG_BASE_SHADOWRUN_2005 - CONTENT_MAP_TAG_BASE_SHADOWRUN : 0;
 }
 
+char const *shadowrun_mode_campaign_level(
+	void)
+{
+	extern char const *cache_files_open_build(void);
+	char const *build = cache_files_open_build();
+
+	return build && content_map_build_of(build, 0x20) == CONTENT_MAP_BUILD_SHADOWRUN_2005 ?
+		"levels\\test\\hangemhigh\\missionlet" : "levels\\test\\longest\\sp2";
+}
+
 void shadowrun_mode_register(
 	void)
 {

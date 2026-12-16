@@ -49,6 +49,10 @@ boolean shadowrun_mode_build(char const *build, unsigned long size);
 0x2EE000 for a 2005 map, else 0 */
 unsigned long shadowrun_mode_tag_cache_offset(void);
 
+/* the campaign level the menus' LOAD CAMPAIGN plays: its ui.map's build's
+one (2005: The Artifact, levels\test\hangemhigh\missionlet; 2004: sp2) */
+char const *shadowrun_mode_campaign_level(void);
+
 /* its hooks in the map code (map_kind.h: its kind, its menus in
 assets_shadowrun/maps, its levels its own campaign's), registered at the
 start (shell_xbox.c) */
