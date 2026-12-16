@@ -35,6 +35,8 @@ void stubbs_possession_tags_new_map(void) {}
 void stubbs_player_tags_new_map(void) {}
 /* (its hooks in the map code, map_kind.c: never registered here) */
 void map_kind_mode_register(const void *mode) { (void)mode; }
+unsigned char shadowrun_mode_active(void) { return 0; }
+unsigned long shadowrun_mode_tag_cache_offset(void) { return 0; }
 int _stricmp(const char *a, const char *b) { return strcasecmp(a, b); }
 void *csmemcpy(void *d, const void *s, unsigned int n) { return memcpy(d, s, n); }
 void *csmemmove(void *d, const void *s, unsigned int n) { return memmove(d, s, n); }

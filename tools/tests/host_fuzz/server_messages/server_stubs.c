@@ -381,6 +381,8 @@ long network_distributed_mcc_admission_message(void) { return 0; }
 long network_distributed_mcc_share_message(void) { return 0; }
 long stubbs_mode_active(void);
 long stubbs_mode_active(void) { return 0; }
+unsigned char shadowrun_mode_active(void);
+unsigned char shadowrun_mode_active(void) { return 0; }
 long stubbs_multiplayer_remote_machine_refused(void);
 long stubbs_multiplayer_remote_machine_refused(void) { return 0; }
 long cache_files_map_loadable(void);
