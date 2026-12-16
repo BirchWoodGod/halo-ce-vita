@@ -2217,6 +2217,12 @@ static const struct config_setting config_settings[] =
 		_platform_desktop,
 		"Shadowrun mode only: the buy menu, \"2004\" or \"2005\" (with its race\n"
 		"page)." },
+	{ "shadowrun.campaign_loadout", _config_integer, "0", "HALO_SHADOWRUN_CAMPAIGN_LOADOUT", _environment_value,
+		_platform_desktop,
+		"Shadowrun mode only: the loadout the 2005 campaign starts with, one of\n"
+		"its globals' five: 0 \"E3 demo\" (Enhanced Vision and Hologram, as its\n"
+		"own build), 1 \"Glider,Vision,Holo,Smoke\", 2 \"Glider,Vision,Tree,Teleport\",\n"
+		"3 \"Glider,Vision,Smoke,Elemental\", 4 \"Everything (testing only!)\"." },
 	{ "shadowrun.objective_marker", _config_boolean, "true", "HALO_SHADOWRUN_OBJECTIVE_MARKER", _environment_value,
 		_platform_desktop,
 		"Shadowrun mode only: a marker with its distance over the artifact's\n"

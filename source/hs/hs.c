@@ -18166,6 +18166,18 @@ static boolean hs_compile_and_evaluate_command(
 	(players.c; a client is told it is the host's) */
 	if (hs_host_player_command(expression, "bringto"))
 		return players_coop_bring_to_host();
+	/* port: the Shadowrun prototype's "cheats_loadout <n>" (its 0xAFFB0:
+	port/linux/game/shadowrun_abilities.c), no script's there */
+	{
+		char const *text = hs_host_player_command(expression, "cheats_loadout");
+
+		if (text)
+		{
+			boolean shadowrun_abilities_loadout_command(char const *arguments);
+
+			return shadowrun_abilities_loadout_command(text);
+		}
+	}
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the ragdolls' commands ("ragdolls stats", and with
 	debug.ragdolls the tests': port/linux/game/ragdolls.c), which are no

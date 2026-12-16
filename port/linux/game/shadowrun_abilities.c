@@ -241,6 +241,7 @@ struct shadowrun_unit_abilities
 	boolean resurrecting;
 	long resurrection_ticks;
 	long resurrection_ball_index;
+	boolean loadout_given;             /* its player's 0x91 */
 	long head_index;
 	long head_definition;
 	long heal_ticks;
@@ -344,6 +345,8 @@ static long shadowrun_player_race(
 }
 
 static void shadowrun_race_apply(long unit_index);
+long shadowrun_campaign_loadout(void);
+boolean shadowrun_abilities_apply_loadout(long player_index, long loadout);
 static void shadowrun_race_update(long unit_index, struct unit_datum *unit, struct shadowrun_unit_abilities *abilities);
 
 static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
@@ -1602,6 +1605,7 @@ static void shadowrun_resurrection_raise(
 	real cost = level && unit->unit.actor_index == NONE ? (real)*(long const *)(level + SHADOWRUN_MAGIC_LEVEL_ESSENCE) : 0.0f;
 	long raised = 0;
 	long zombies = shadowrun_zombies_living(abilities);
+	boolean campaign = !game_engine_running();
 
 	shadowrun_magic_cast_effects(unit_index, magic, RESURRECTION_CAST_DAMAGE, RESURRECTION_CAST_EFFECT);
 	object_iterator_new(&iterator, FLAG(_object_type_biped), 0);
@@ -1619,17 +1623,31 @@ static void shadowrun_resurrection_raise(
 				sqrtf(distance_squared3d(&object->object.bounding_sphere_center, &unit->object.bounding_sphere_center)), radius);
 		}
 		if (!TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
-			object->object.owner_team_index != unit->object.owner_team_index ||
+			(!campaign && object->object.owner_team_index != unit->object.owner_team_index) ||
 			distance_squared3d(&object->object.bounding_sphere_center, &unit->object.bounding_sphere_center) >
 				radius * radius)
 		{
 			continue;
 		}
-		/* (its tag's 0x104 on: any body of the team rises as the caster's
-		zombie, an actor, 0x158E70; off on its maps) */
-		if (shadowrun_resurrection_zombies(magic))
+		/* (the 2005 build's campaign, its 0x17D950: any body in front of
+		the caster, whatever its team) */
+		if (campaign)
 		{
-			if (zombies < MAXIMUM_SHADOWRUN_ZOMBIES &&
+			real_vector3d to_body;
+
+			vector_from_points3d(&unit->object.bounding_sphere_center, &object->object.bounding_sphere_center, &to_body);
+			if (to_body.i * unit->object.forward.i + to_body.j * unit->object.forward.j < 0.0f)
+				continue;
+		}
+		/* (its tag's 0x104 on: any body of the team rises as the caster's
+		zombie, an actor, 0x158E70; off on its maps. The 2005 build's
+		campaign, with no game type (0x17D950 to 0x17CD60): every body
+		rises as one, from the encounter its tag names (0xA8, "zombie"),
+		six at most (its unit's 0x664). missionlet's spawnfightback waits
+		for one) */
+		if (campaign || shadowrun_resurrection_zombies(magic))
+		{
+			if (zombies < (campaign ? 6 : MAXIMUM_SHADOWRUN_ZOMBIES) &&
 				shadowrun_zombie_raise(unit_index, unit, abilities, magic, &object->object.bounding_sphere_center))
 			{
 				object_delete(body_index);
@@ -2542,6 +2560,117 @@ static void shadowrun_test_place(
 	next = strchr(next, ';') ? strchr(next, ';') + 1 : next + strlen(next);
 }
 
+/* ---------- the 2005 build's loadouts (its matg Shadowrun element's
+0x600 block, 0x124 each: a name, then at 0x24 its flags; applied by its
+0xAB830) */
+
+enum
+{
+	SHADOWRUN_GLOBALS_ELEMENT_OFFSET = 0xEC,
+	SHADOWRUN_GLOBALS_LOADOUTS = 0x600,
+	SHADOWRUN_LOADOUT_SIZE = 0x124,
+	SHADOWRUN_LOADOUT_FLAGS = 0x24,
+};
+
+static byte const *shadowrun_loadout(
+	long loadout)
+{
+	struct tag_block const *block = global_game_globals ?
+		(struct tag_block const *)((byte const *)global_game_globals + SHADOWRUN_GLOBALS_ELEMENT_OFFSET) : NULL;
+	byte const *element;
+
+	if (!block || block->count < 1 || !block->address || !shadowrun_mode_open_map_2005())
+		return NULL;
+	element = (byte const *)tag_block_get_element_with_size(block, 0, 1);
+	return shadowrun_block_element((struct tag_block const *)(element + SHADOWRUN_GLOBALS_LOADOUTS), loadout,
+		SHADOWRUN_LOADOUT_SIZE);
+}
+
+long shadowrun_abilities_loadout_count(
+	void)
+{
+	long count = 0;
+
+	while (count < 32 && shadowrun_loadout(count))
+		count++;
+	return count;
+}
+
+char const *shadowrun_abilities_loadout_name(
+	long loadout)
+{
+	byte const *element = shadowrun_loadout(loadout);
+
+	return element ? (char const *)element : "";
+}
+
+/* the campaign's loadout (config.toml's shadowrun.campaign_loadout; FASA's
+first spawn takes 0, "E3 demo") */
+long shadowrun_campaign_loadout(
+	void)
+{
+	long config_integer(char const *name);
+
+	return config_integer("shadowrun.campaign_loadout");
+}
+
+/* a loadout given (its 0xAB830): its techs 1, 2, 5, 6, 11, 12 and 13 taken
+away first, then its flags' magic (bits 0 to 6: Teleport, Gust, Tree of
+Life, Resurrection, Strangle, Summon Elemental, Smoke) and tech (7 to 13:
+Enhanced Vision, Smartlink, Grapple, Glider, Zoom, Hologram, Hearing) */
+boolean shadowrun_abilities_apply_loadout(
+	long player_index,
+	long loadout)
+{
+	static long const magic[7] = { _shadowrun_magic_teleport, _shadowrun_magic_gust, _shadowrun_magic_tree_of_life,
+		_shadowrun_magic_resurrection, _shadowrun_magic_strangle, _shadowrun_magic_summon_elemental, _shadowrun_magic_ghost };
+	static long const tech[7] = { 1, 2, 5, 6, 11, 12, 13 };
+	struct shadowrun_unit_abilities *abilities = shadowrun_player_abilities(player_index);
+	byte const *element = shadowrun_loadout(loadout);
+	unsigned long flags;
+	long bit;
+
+	if (!abilities || !element)
+		return FALSE;
+	flags = *(unsigned long const *)(element + SHADOWRUN_LOADOUT_FLAGS);
+	for (bit = 0; bit < 7; bit++)
+		abilities->tech[tech[bit]] = 0;
+	for (bit = 0; bit < 7; bit++)
+	{
+		if (TEST_FLAG(flags, bit))
+			abilities->charges[magic[bit]] = 1;
+		if (TEST_FLAG(flags, bit + 7))
+			abilities->tech[tech[bit]] = 1;
+	}
+	shadowrun_mode_log("loadout %ld \"%s\" (flags %04lX) given to player %08lX", loadout,
+		shadowrun_abilities_loadout_name(loadout), flags, (unsigned long)player_index);
+	return TRUE;
+}
+
+/* the console's "cheats_loadout <n>" (its 0xAFFB0 to 0xACAA0): every local
+player given loadout n */
+boolean shadowrun_abilities_loadout_command(
+	char const *arguments)
+{
+	long loadout = arguments ? atol(arguments) : 0;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	boolean given = FALSE;
+
+	if (!shadowrun_mode_active())
+		return FALSE;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (player->local_player_index != NONE && shadowrun_abilities_apply_loadout(iterator.datum_index, loadout))
+			given = TRUE;
+	}
+	if (!given)
+		shadowrun_mode_log("cheats_loadout %ld: no loadout %ld here (this map has %ld)", loadout, loadout,
+			shadowrun_abilities_loadout_count());
+	return given;
+}
+
 void shadowrun_abilities_unit_update(
 	long unit_index)
 {
@@ -2560,6 +2689,13 @@ void shadowrun_abilities_unit_update(
 	if (!abilities)
 		return;
 	shadowrun_essence_update(unit, abilities);
+	/* (the campaign's starting loadout, its 0x89850: a unit given none yet,
+	with no game type running) */
+	if (!abilities->loadout_given && !game_engine_running() && !shadowrun_network_client())
+	{
+		abilities->loadout_given = TRUE;
+		shadowrun_abilities_apply_loadout(unit->unit.player_index, shadowrun_campaign_loadout());
+	}
 	/* (a network client: the host casts; its state says what it did) */
 	if (shadowrun_network_client())
 	{
