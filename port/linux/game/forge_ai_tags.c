@@ -954,7 +954,10 @@ static HANDLE source_open(
 		return NULL;
 	}
 	source->file_length = (unsigned long)file_length;
-	source->tag_base = found.tag_base ? (unsigned long)found.tag_base : FORGE_AI_TAG_CACHE_BASE;
+	/* (a Shadowrun map's own base, in Shadowrun mode; every other map's
+	sources walked from Halo's, as before) */
+	source->tag_base = map_kind_mode_on(MAP_KIND_SHADOWRUN) && found.tag_base ? (unsigned long)found.tag_base :
+		FORGE_AI_TAG_CACHE_BASE;
 	source->tag_data_offset = (unsigned long)tag_data_offset;
 	source->tag_data_size = (unsigned long)tag_data_size;
 	return file;
