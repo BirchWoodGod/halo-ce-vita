@@ -1389,6 +1389,14 @@ void shadowrun_buy_menu_player_input(
 	}
 	if (new_tick)
 	{
+		wchar_t message[128];
+
+		/* (a game type the map can't hold, said once a player is in it) */
+		if (shadowrun_mode_take_map_message(message, NUMBEROF(message)))
+			hud_print_message(local_player_index, message);
+	}
+	if (new_tick)
+	{
 		/* (abstract 14: open or close) */
 		if (menu->toggle_pressed)
 		{

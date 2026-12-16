@@ -3896,6 +3896,10 @@ static boolean test_any_gamepad_button(
 	return result;
 }
 
+/* port: the Shadowrun prototype's game type a map's ShadowRun starts serve
+(it has none of its own), else NONE: shadowrun_starts_prepare */
+static long shadowrun_starts_borrowing = NONE;
+
 boolean match_game_type(
 	long game_type,
 	long count,
@@ -3923,6 +3927,10 @@ boolean match_game_type(
 			short entry = game_types[index];
 
 			result = result | (entry == tag_game_type);
+			/* (a map whose starts are all ShadowRun's, as RNA Yard R6's,
+			lends them to the game type with none: shadowrun_starts_prepare) */
+			if (shadowrun && entry == SHADOWRUN_TAG_GAME_TYPE && game_type == shadowrun_starts_borrowing)
+				result = TRUE;
 			if (shadowrun && entry == SHADOWRUN_TAG_GAME_TYPE_ALL_BUT_SHADOWRUN)
 				result = result | (game_type != game_engine_shadowrun);
 			if (entry == _game_engine_all)
@@ -8392,11 +8400,56 @@ void game_engine_initialize(
 	return;
 }
 
+/* port: the Shadowrun prototype's maps, ready for every game type both
+builds have (the game-type audit's breakers): their 4-team maps' team 2
+and 3 starts join red and blue (both builds warn and skip them); a game
+type with no starts of its own spawns on the ShadowRun ones (RNA Yard R6's
+are all ShadowRun's, which 2005's 0x920C0 left the Halo types none of);
+its type 15 counts for Slayer, as 2004's does. Logged */
+static void shadowrun_starts_prepare(
+	void)
+{
+	short count = player_get_starting_location_count();
+	short index;
+	long folded = 0, own = 0, shadowrun = 0;
+	long game_type = game_engine_get_type();
+
+	shadowrun_starts_borrowing = NONE;
+	if (!shadowrun_mode_active())
+		return;
+	for (index = 0; index < count; index++)
+	{
+		struct player_starting_location *location = player_get_starting_location(index);
+		long entry;
+
+		if (location->team_index == 2 || location->team_index == 3)
+		{
+			location->team_index = location->team_index % 2;
+			folded++;
+		}
+		if (match_game_type(game_type, 4, location->game_types))
+			own++;
+		for (entry = 0; entry < 4; entry++)
+		{
+			if (location->game_types[entry] == SHADOWRUN_TAG_GAME_TYPE)
+			{
+				shadowrun++;
+				break;
+			}
+		}
+	}
+	if (own == 0 && shadowrun > 0 && game_type != game_engine_shadowrun)
+		shadowrun_starts_borrowing = game_type;
+	shadowrun_mode_log("starts: %ld for game type %ld%s, %ld ShadowRun, %ld from teams 2 and 3 joined red and blue",
+		own, game_type, shadowrun_starts_borrowing != NONE ? " (the ShadowRun ones serve it)" : "", shadowrun, folded);
+}
+
 void game_engine_initialize_for_new_map(
 	void)
 {
 	if (game_engine)
 	{
+		shadowrun_starts_prepare();
 		game_engine_verify_current_map();
 		game_engine_intialize_queued_sounds();
 		csmemset(global_goal, 0, sizeof(global_goal));
@@ -8412,6 +8465,10 @@ void game_engine_initialize_for_new_map(
 			error(
 				_error_silent,
 				"failed to initialize custome game engine for new map, reverting to default game engine");
+			/* port: (the Shadowrun prototype's maps: said, not silent, as
+			the game type stops) */
+			if (shadowrun_mode_active())
+				shadowrun_mode_map_cannot_hold(game_engine_get_type());
 
 			if (game_engine)
 			{

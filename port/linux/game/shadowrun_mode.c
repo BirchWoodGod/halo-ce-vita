@@ -38,6 +38,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
 #include "game/players.h"
+#include "game/game_engine.h"
+#include "shadowrun_buy_menu.h"
 #include "tag_files/tag_groups.h"
 #include "tag_files/tag_files.h"
 
@@ -161,10 +163,46 @@ short shadowrun_mode_style(
 	return shadowrun_style_defaults[feature];
 }
 
+static wchar_t shadowrun_map_message[128];
+
+void shadowrun_mode_map_cannot_hold(
+	long game_type)
+{
+	static char const *const names[] = { "None", "Capture the Flag", "Slayer", "Oddball", "King of the Hill", "Race", "ShadowRun" };
+	char const *name = game_type >= 0 && game_type < (long)NUMBEROF(names) ? names[game_type] : "This game type";
+	char text[128];
+	long index;
+
+	snprintf(text, sizeof(text), "%s can't run on this map: it has no %s.", name,
+		game_type == 1 ? "flags" : game_type == 3 ? "ball" : game_type == 4 ? "hills" : game_type == 5 ? "checkpoints" : "spawn points for it");
+	shadowrun_mode_log("%s", text);
+	for (index = 0; text[index] && index < (long)NUMBEROF(shadowrun_map_message) - 1; index++)
+		shadowrun_map_message[index] = (wchar_t)text[index];
+	shadowrun_map_message[index] = 0;
+}
+
+boolean shadowrun_mode_take_map_message(
+	wchar_t *message,
+	long size)
+{
+	long index;
+
+	if (!shadowrun_map_message[0])
+		return FALSE;
+	for (index = 0; shadowrun_map_message[index] && index < size - 1; index++)
+		message[index] = shadowrun_map_message[index];
+	message[index] = 0;
+	shadowrun_map_message[0] = 0;
+	return TRUE;
+}
+
 boolean shadowrun_mode_hud_replaces_stock(
 	void)
 {
-	return shadowrun_mode_active() && shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005;
+	/* (where it draws: its game type, or a campaign; Halo's game types keep
+	Halo's HUD) */
+	return shadowrun_mode_active() && shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005 &&
+		(game_engine_shadowrun_running() || !game_engine_running());
 }
 
 unsigned long shadowrun_mode_tag_cache_offset(
