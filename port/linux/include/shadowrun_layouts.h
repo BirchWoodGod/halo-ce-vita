@@ -16,5 +16,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 which has no netgame flags, a layout's starting locations, pickup and goal;
 TRUE when one was given */
 boolean shadowrun_layouts_apply(void);
+/* whether a map (its file name, "missionlet") is the one the layouts are
+for: a solo map they make an arena of (a dedicated server's playlist) */
+boolean shadowrun_layouts_map(char const *file);
 
 #endif

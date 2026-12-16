@@ -251,11 +251,24 @@ boolean shadowrun_layouts_apply(
 	return TRUE;
 }
 
+boolean shadowrun_layouts_map(
+	char const *file)
+{
+	return file && !strcmp(file, SHADOWRUN_LAYOUTS_MAP);
+}
+
 #else
 
 boolean shadowrun_layouts_apply(
 	void)
 {
+	return FALSE;
+}
+
+boolean shadowrun_layouts_map(
+	char const *file)
+{
+	(void)file;
 	return FALSE;
 }
 
