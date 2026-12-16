@@ -2282,6 +2282,80 @@ void shadowrun_abilities_update(
 	shadowrun_vision_update();
 }
 
+/* a test's switch (HALO_SHADOWRUN_TEST_PLACE, logged): the first local
+player's unit put at each "<x> <y> <z> <yaw> <pitch>@<seconds>" in turn
+(";" between), facing that way, once each at its time: a tour of a
+campaign map's places (The Artifact's trigger volumes) for pictures. Works
+in a solo game too, unlike debug.network_test_place */
+static void shadowrun_test_place(
+	long unit_index)
+{
+	static char const *next = NULL;
+	char const *text = getenv("HALO_SHADOWRUN_TEST_PLACE");
+	float x, y, z, yaw, pitch, seconds = 1.0f;
+	char const *at;
+	real_point3d position;
+	real_vector3d facing;
+
+	if (!text || !*text || local_player_get_player_index(0) == NONE ||
+		player_get(local_player_get_player_index(0))->unit_index != unit_index)
+	{
+		return;
+	}
+	if (!next)
+		next = text;
+	if (!*next)
+		return;
+	at = strchr(next, '@');
+	if (at && (!strchr(next, ';') || at < strchr(next, ';')))
+		seconds = (float)atof(at + 1);
+	if (game_time_get() < (long)(seconds * TICKS_PER_SECOND))
+		return;
+	if (sscanf(next, "%f %f %f %f %f", &x, &y, &z, &yaw, &pitch) == 5)
+	{
+		position.x = x;
+		position.y = y;
+		position.z = z;
+		object_set_position(unit_index, &position, NULL, NULL);
+		facing.i = cosf(yaw * 0.017453292f) * cosf(pitch * 0.017453292f);
+		facing.j = sinf(yaw * 0.017453292f) * cosf(pitch * 0.017453292f);
+		facing.k = sinf(pitch * 0.017453292f);
+		player_control_set_facing(0, &facing);
+		shadowrun_mode_log("test: place: the first player put at (%.2f %.2f %.2f) facing %.0f %.0f "
+			"(HALO_SHADOWRUN_TEST_PLACE)", x, y, z, yaw, pitch);
+		{
+			struct data_iterator iterator;
+			struct actor_datum *actor;
+			long actors = 0, nearest = NONE;
+			real nearest_distance = 0.f;
+
+			data_iterator_new(&iterator, actor_data);
+			while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+			{
+				long actor_unit = actor->meta.unit_index;
+
+				actors++;
+				if (actor_unit != NONE && object_try_and_get(actor_unit))
+				{
+					real_point3d origin;
+					real distance;
+
+					object_get_origin(actor_unit, &origin);
+					distance = square_root(distance_squared3d(&origin, &position));
+					if (nearest == NONE || distance < nearest_distance)
+					{
+						nearest = actor_unit;
+						nearest_distance = distance;
+					}
+				}
+			}
+			shadowrun_mode_log("test: place: %ld actors; the nearest's unit %08lX %.1f away", actors,
+				(unsigned long)nearest, nearest_distance);
+		}
+	}
+	next = strchr(next, ';') ? strchr(next, ';') + 1 : next + strlen(next);
+}
+
 void shadowrun_abilities_unit_update(
 	long unit_index)
 {
@@ -2295,6 +2369,7 @@ void shadowrun_abilities_unit_update(
 	/* (a player's unit: the cast is a player's button) */
 	if (unit->unit.player_index == NONE || unit->object.type != _object_type_biped)
 		return;
+	shadowrun_test_place(unit_index);
 	abilities = shadowrun_unit_abilities_get(unit_index, unit->unit.player_index);
 	if (!abilities)
 		return;
