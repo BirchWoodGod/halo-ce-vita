@@ -417,6 +417,21 @@ static void shadowrun_buy_menu_prices(
 		if (entry->second_price_offset >= 0)
 			entry->second_price = *(long const *)(unit_data + entry->second_price_offset);
 	}
+	/* (the prices, once a map: the shop's audit) */
+	{
+		static long logged_definition = NONE;
+		long definition_index = unit_get(unit_index)->definition_index;
+
+		if (logged_definition != definition_index)
+		{
+			logged_definition = definition_index;
+			for (item = 0; item < NUMBER_OF_SHADOWRUN_BUY_ITEMS; item++)
+			{
+				if (shadowrun_buy_items[item].category > 0 && shadowrun_buy_item_present(item))
+					shadowrun_mode_log("shop: %s $%ld", shadowrun_buy_items[item].name, shadowrun_buy_items[item].price);
+			}
+		}
+	}
 }
 
 /* a weapon's definition the srud names for an item, NONE when none */

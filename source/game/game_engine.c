@@ -6876,7 +6876,9 @@ struct game_variant *build_game_variant_slayer(
 	result.universal_variant.odd_man_out = FALSE;
 	result.universal_variant.respawn_time = 0;
 	result.universal_variant.respawn_time_growth = 0;
-	result.universal_variant.score_to_win = 15;
+	/* port: on the Shadowrun prototype's maps, Punny88's (HCH) Slayer
+	presets: 25 kills free for all (Team Slayer's 50 is Halo's own) */
+	result.universal_variant.score_to_win = shadowrun_mode_active() ? 25 : 15;
 	result.universal_variant.suicide_penalty = 300;
 	result.universal_variant.teams = FALSE;
 	result.universal_variant.weapon_set = _game_engine_weapons_normal;
@@ -8457,7 +8459,11 @@ void game_engine_initialize_for_new_map(
 		/* port: (Shadowrun mode) The Artifact (2005) played as an arena: a
 		layout of Punny88's (shadowrun_layouts.c) */
 		if (shadowrun_mode_active())
+		{
 			shadowrun_layouts_apply();
+			shadowrun_mode_log("game: engine %ld, %s, to %ld", (long)global_variant.game_engine_index,
+				global_variant.universal_variant.teams ? "teams" : "free for all", (long)global_variant.universal_variant.score_to_win);
+		}
 		shadowrun_starts_prepare();
 		game_engine_verify_current_map();
 		game_engine_intialize_queued_sounds();
