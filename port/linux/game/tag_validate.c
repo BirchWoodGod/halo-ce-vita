@@ -1490,6 +1490,21 @@ static void validate_data_extent(
 				data->address = XBOX_ADDRESS(copy);
 			return;
 		}
+		/* SPIKE: (Halo Classic Hub's RNA Yard R6, a 2005 Shadowrun map,
+		put new tags in the bytes of its scenario's script syntax, which
+		has no node in use (its data array's count, a short at +0x2E, is
+		0): none, as a map with no scripts has) */
+		if (!validation->refused && map_kind_mode_on(MAP_KIND_SHADOWRUN) && field->name &&
+			!strcmp(field->name, "hs_syntax_data") && data->size >= 0x38 &&
+			region_contains(validation, xbox_pointer(data->address), 0x38) &&
+			*(short const *)((byte const *)xbox_pointer(data->address) + 0x2E) == 0)
+		{
+			tag_validate_correct(validation, "has %ld bytes at %08lx, no node in use, overlapping another's: none",
+				data->size, (unsigned long)data->address);
+			data->size = 0;
+			data->address = XBOX_NULL;
+			return;
+		}
 		if (!validation->refused && !overlap_data_none(validation, data))
 		{
 			tag_validate_refuse(validation, "has %ld bytes at %08lx, outside the tags or overlapping another's",
