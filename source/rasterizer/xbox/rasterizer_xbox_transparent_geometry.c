@@ -885,6 +885,7 @@ void rasterizer_transparent_geometry_dispose_aux_buffer(
 #include "mcc_chicago.inl" /* port: MCC-only authored blending compatibility. */
 
 /* port: mesh and material checks run only when model tags load. */
+#include "rasterizer/rasterizer_vertex_byte_order.h"
 #include "rasterizer/rasterizer_transparent_enclosure.h"
 
 boolean rasterizer_transparent_geometry_is_enclosure(
@@ -3812,9 +3813,14 @@ static boolean transparent_model_world_bounds(
 	}
 	for (i = 0; valid && i < vertices->count; ++i)
 	{
-		real_point3d const *point = (real_point3d const *)(data + i * stride);
+		/* (the map's little-endian vertices on every machine:
+		rasterizer_vertex_byte_order.h) */
+		void const *vertex_data = data + i * stride;
+		real_point3d position;
+		real_point3d const *point = &position;
 		real_point3d world;
 		real const *p = (real const *)&world;
+		vertex_data_read_point(vertex_data, position.n);
 		if (group->node_matrix_count == 1)
 		{
 			matrix4x3_transform_point(matrices, point, &world);
@@ -3826,12 +3832,12 @@ static boolean transparent_model_world_bounds(
 			world.x = world.y = world.z = 0;
 			if (vertices->type == _rasterizer_vertex_type_model_compressed)
 			{
-				struct model_vertex_compressed const *vertex = (void const *)point;
+				struct model_vertex_compressed const *vertex = vertex_data;
 				nodes[0] = vertex->nodes[0] / 3;
 				nodes[1] = vertex->nodes[1] / 3;
 				/* The draw declaration reads v6 as NORMSHORT1. Match GPU
 				   skinning rather than the legacy byte-based decompressor. */
-				weights[0] = (real)vertex->node_weight * (1.0f / 32767.0f);
+				weights[0] = (real)vertex_data_read_short(&vertex->node_weight) * (1.0f / 32767.0f);
 				weights[1] = 1.f - weights[0];
 				if ((weights[0] > 0 && vertex->nodes[0] % 3) ||
 					(weights[1] > 0 && vertex->nodes[1] % 3))
@@ -3841,11 +3847,11 @@ static boolean transparent_model_world_bounds(
 			}
 			else
 			{
-				struct model_vertex_uncompressed const *vertex = (void const *)point;
-				nodes[0] = vertex->nodes[0];
-				nodes[1] = vertex->nodes[1];
-				weights[0] = vertex->node_weights[0];
-				weights[1] = vertex->node_weights[1];
+				struct model_vertex_uncompressed const *vertex = vertex_data;
+				nodes[0] = vertex_data_read_short(&vertex->nodes[0]);
+				nodes[1] = vertex_data_read_short(&vertex->nodes[1]);
+				weights[0] = vertex_data_read_float(&vertex->node_weights[0]);
+				weights[1] = vertex_data_read_float(&vertex->node_weights[1]);
 				if (!(fabs(weights[0] + weights[1] - 1.f) < 0.00001f))
 				{
 					valid = FALSE;

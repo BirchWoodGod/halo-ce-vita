@@ -782,7 +782,7 @@ wchar_t const *guide_pause_label(long string_list_tag);
 /* port: the Forge menu (port/linux/game/forge_menu.c): the Multiplayer
 menu's FORGE lobby, and a Forge game's menu, in the Guide's way */
 #include "../../port/linux/game/forge_menu.h"
-boolean forge_enabled(void);
+boolean forge_offered(void);
 #endif
 /* (ONLINE GAMES, below: its list moves focus item by item) */
 boolean ui_widget_online_games_list(struct widget_instance *widget);
@@ -4557,7 +4557,7 @@ static void online_games_items_add(
 	{
 		extern boolean pc_menus_chupathingy(void);
 
-		online_games.forge = forge_enabled() && pc_menus_chupathingy();
+		online_games.forge = forge_offered() && pc_menus_chupathingy();
 	}
 	if (!online_games.forge)
 		online_games.added--;
@@ -4645,7 +4645,7 @@ static void online_games_refresh(
 	struct ui_widget_definition *list;
 
 	if (online_games.list_tag == NONE || !online_games.original_children || tag_index != online_games.screen_tag ||
-		(forge_enabled() && pc_menus_chupathingy()) == online_games.forge)
+		(forge_offered() && pc_menus_chupathingy()) == online_games.forge)
 	{
 		return;
 	}

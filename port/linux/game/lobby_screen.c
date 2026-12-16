@@ -111,6 +111,7 @@ state with sample players over the main menu, for screenshots and tests.
 #include "halo_port_features.h"
 #if HALO_MPBOTS
 #include "mpbots.h"
+#include "networking/opence_wire.h"
 #endif
 
 #include <stdio.h>
@@ -1016,6 +1017,16 @@ are the multiplayer bots, machines of the game's own) */
 		snprintf(row->sub, sizeof(row->sub), "%s  /  %s", team, tag);
 	else
 		snprintf(row->sub, sizeof(row->sub), "%s", team[0] ? team : tag);
+	/* (a machine's round trip, as OpenCE's lobby status says it: an OpenCE
+	host's of 46 to us, or ours to its clients; opence_wire.h) */
+	if (!row->local && !row->bot && (lobby.state == _lobby_hosted || lobby.state == _lobby_joined))
+	{
+		short ping = opence_wire_lobby_ping(row->machine_index);
+		size_t length = strlen(row->sub);
+
+		if (ping >= 0)
+			snprintf(row->sub + length, sizeof(row->sub) - length, "%s%d ms", length ? "  /  " : "", ping);
+	}
 }
 
 static void read_type(struct network_game const *game)

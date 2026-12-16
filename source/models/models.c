@@ -85,6 +85,7 @@ symbols in this file:
 #include "shaders/shaders.h"
 #include "rasterizer/rasterizer_console_vars.h"
 #include "rasterizer/rasterizer_model_types.h"
+#include "rasterizer/rasterizer_vertex_byte_order.h" /* port: model_rigid_render_radius */
 #include "cache/cache_files.h"
 #include "items/equipment_definitions.h"
 #include <float.h>
@@ -510,10 +511,12 @@ static boolean model_rigid_render_radius(
 			if (!vertices) valid = FALSE;
 			for (i = 0; valid && i < buffer->count; ++i)
 			{
-				real_point3d point;
+				real_point3d position, point;
 				real squared;
-				matrix4x3_transform_point(&root->runtime_default_inverse_matrix,
-					(real_point3d const *)(vertices + i * stride), &point);
+				/* (the map's little-endian floats on every machine:
+				rasterizer_vertex_byte_order.h) */
+				vertex_data_read_point(vertices + i * stride, position.n);
+				matrix4x3_transform_point(&root->runtime_default_inverse_matrix, &position, &point);
 				squared = distance_squared3d(&point, center);
 				if (!(squared >= 0.0f && squared < FLT_MAX)) valid = FALSE;
 				else maximum_squared = MAX(maximum_squared, squared);

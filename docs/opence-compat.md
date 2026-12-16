@@ -43,18 +43,106 @@ optional features:
 
 What this build does:
 
-- **As a client**, it plays enemy vehicle entry, not UTF-8 chat. To a host
-  whose advertisement has 0x08 it sends `45 | 0x8000` (0x802D). To any other
-  host it sends the host's number alone, as before
-  (`opence_wire_join_word`).
+- **As a client**, it plays enemy vehicle entry and UTF-8 chat. To a host
+  whose advertisement has 0x08 it sends `45 | 0xC000` (0xC02D; to a host of
+  46, `46 | 0xE000` with lobby status). To any other host it sends the
+  host's number alone, as before (`opence_wire_join_word`).
 - **As a host**, it always sets 0x08, a player's host and a dedicated
   server alike, while it still announces its own number (44 today). OpenCE's
   clients of 45 then offer their features in a join word of 45, which it
-  takes while it announces 43 to 45. It masks off the bits it doesn't play:
-  UTF-8 chat (bit 14) is read as not offered, so chat and admission are as
-  before, and no one is refused for it. Enemy vehicle entry (bit 15) is kept
-  for each machine, but it only matters in a round the host turns the rule on
-  for, which only a dedicated server's operator can do ("Hosting a rule").
+  takes while it announces 43 to 45, and it keeps each machine's features.
+  UTF-8 chat (bit 14) decides how the chat bridge sends that machine its
+  lines (below); no one is refused for it. Enemy vehicle entry (bit 15) only
+  matters in a round the host turns the rule on for, which only a dedicated
+  server's operator can do ("Hosting a rule").
+
+### UTF-8 chat
+
+A chat line's 64-byte text field (the round's chat and the lobby's) holds
+UTF-8 from OpenCE's version 45, to a machine that takes it: a host takes it
+when its chat settings set flag 0x08, and a client when it offered bit 14
+in its join. Anyone else gets ASCII, as before.
+
+- Our hosts set the flag, and send each OpenCE machine that offered bit 14
+  its lines as UTF-8; the rest get ASCII (`delta_chat_bridge_to_ascii`:
+  accents dropped, anything else `?`).
+- Our clients offer bit 14, send UTF-8 to a host whose settings set the flag,
+  and ASCII to any other.
+- Text read from OpenCE is checked as UTF-8 (`delta_chat_bridge_clean_utf8`):
+  an invalid byte or sequence, a control and `|` each become `?`, and it is
+  cut to 63 bytes where a character ends.
+
+## Lobby and listings (OpenCE network version 46)
+
+Version 46 changes no message, record or size either. Its hosts advertise
+44 by default, so OpenCE's clients of 44 and 45 still find and join them.
+What it adds is optional:
+
+- **Advertisement flag 0x10** (preview): the host answers a roster preview
+  of a game in progress (datagrams 126 and 127) and reads bit 13 (0x2000) of
+  the join word, lobby status (distributed messages 111 and 112). A client of
+  46 sends `46` with bits 13 to 15 only to a host that sets 0x08 and 0x10, or
+  0x08 and advertises 46. To 0x08 alone it sends `45` with bits 14 and 15, as
+  a client of 45 does.
+- **The public listing's stamp** (the 8 bytes after the game type's text):
+  byte 1 is the population's format (1: the players byte counts people and
+  byte 2 the bots), byte 3 the map's format (0 not said, 1 Xbox, 2 Custom
+  Edition, 3 MCC). Written whatever number the host advertises, never in a
+  tombstone. OpenCE's 46 browsers turn away a listing whose people and bots
+  are more than its most players, or whose most is 0 or over 128.
+
+What this build does:
+
+- **As a host**, it sets 0x08, and 0x10 only in the lobby (lobby status,
+  below); OpenCE's clients of 46 that join a game under way join as clients
+  of 45 do. Its listing says its bots apart (the multiplayer
+  bots' and a dedicated server's, the machines Delta's roster marks with 0x08)
+  and its map's format, when people and bots fit; otherwise the stamp stays
+  as before (`p2p_set_game_population`).
+- **As a client**, it offers `45 | 0x8000` to a host with 0x08, and
+  `46 | 0x8000 | 0x2000` to one with 0x10 as well (lobby status, below). The browser reads the stamp: a listing that says its bots
+  is shown with people and bots together, its bots on the game's details; a
+  count that doesn't fit is kept, its bots unknown.
+- A host advertising 46 is joined by the signed table's row (maximum 47,
+  layout `"46"` = `"44"`).
+
+### Lobby chat and lobby status
+
+OpenCE's builds chat in the lobby between rounds (from their build of
+2026-12-14, whatever the network version), and their 46 hosts send lobby
+status. Both are distributed messages of one entry, sent reliably over the
+sender's stream with a header of no tick and no checkpoint (the header's 4
+further bytes, the epoch, 0). Our side of each is in the compatibility layer:
+the chat in the chat bridge (`delta_chat_bridge.h`, `chat.c`), the status in
+the wire (`opence_wire.h`), both reached through
+`network_distributed_lobby_message`.
+
+- **Lobby chat** (108 a line up, 109 a line down, 110 the host's settings):
+  the round's chat entries (68 and 4 bytes), a line's player its place in
+  the network game's list. The host sends its settings to every client every
+  3 seconds; the settings' flag 0x04 says the byte after them is the machine
+  running the game, and a line's flag 0x08 marks its speaker as playing
+  there. Their clients say nothing before the settings come.
+  - A host of ours sends its OpenCE machines its settings in the lobby and
+    the lobby's lines as 109, and takes their 108 with the same checks as a
+    round's line (the player one of that machine's, budget, mute, text, the
+    host's mode and filter). Delta machines hear the lines over Delta.
+  - A client of ours with an OpenCE host takes 110 and 109, shows the lines
+    in the lobby, and says its own as 108 once the settings allow it.
+- **Lobby status** (111 the host's, 112 the answer), only on a connection
+  whose join word set bit 13: once a second the host sends its sample time,
+  each machine's round trip in milliseconds (128 of them, -1 not known, at
+  most 999) and its co-op extra enemies (a percent a player, 25 to 200, or a
+  multiplier, 2 to 32); the client echoes the sample time.
+  - A host of ours sets 0x10 in the lobby only (a client of 46 asks a host
+    with 0x10 for a roster preview of a game under way, which ours don't
+    answer), takes `46 | 0x2000` with features as 45's features and the
+    lobby bit, sends the status to those machines and times their answers.
+  - A client of ours offers `46 | 0x8000 | 0x2000` to a host with 0x08 and
+    0x10 (or 0x08 and 46 advertised), answers the status, and shows each
+    machine's round trip under its name in the lobby.
+  - Our READY (Delta's lobby state) has no counterpart in their status: an
+    OpenCE player still counts as ready, as before.
 
 ## Enemy vehicle entry
 
@@ -166,7 +254,7 @@ and send the plain number, which every host of ours takes.
 ## Tests
 
 - `tools/test_opence_wire.py`: the rules alone (join word both ways,
-  admission, UTF-8 chat masked off, the seat rule, the rules table), the
+  admission, the seat rule, the rules table), the
   join request's bytes on the wire, and checks that the client and `units.c`
   go through the wire, that every host advertises 0x08 (and 45 only while a
   rule is needed), that only the dedicated server and the network test turn
@@ -183,7 +271,7 @@ and send the plain number, which every host of ours takes.
 | OpenCE 45 dedicated, enemy vehicle entry on | 0.9.2c | refused, "version too old" (known; fixed by updating) |
 | OpenCE 45 dedicated, rule off | this build | joins and plays |
 | OpenCE 45 player host | this build, 0.9.2c | joins and plays |
-| this build | OpenCE 45 | joins and plays (it offers its features to our 0x08; UTF-8 chat masked off) |
+| this build | OpenCE 45 | joins and plays (it offers its features to our 0x08) |
 | this build's dedicated server | OpenCE 45 and this build | both join and play |
 | this build's dedicated server, the rule on | OpenCE 45, this build | both join (they offer bit 15) and play |
 | this build's dedicated server, the rule on | 0.9.2c | refused, "version too old" |

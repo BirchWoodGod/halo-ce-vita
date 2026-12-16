@@ -4491,6 +4491,24 @@ boolean forge_enabled(
 	return config_boolean("game.forge") != 0;
 }
 
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+/* xinput_sdl.c's: a controller in use */
+int platform_gamepad_in_use(void);
+#endif
+
+/* whether the Multiplayer menu offers FORGE (ui_widget.c): on 64-bit
+Android only with a controller, which Forge's buttons are made for; the
+touch controls have none of them yet */
+boolean forge_offered(
+	void)
+{
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+	if (!platform_gamepad_in_use())
+		return FALSE;
+#endif
+	return forge_enabled();
+}
+
 /* game.forge_full_list (HALO_FORGE_FULL_LIST): the Forge menu lists every
 object the map's tags have (DEVICES, BIPEDS, a cinematic's objects), and
 OTHER MAPS brings in objects of the other maps in the maps folder

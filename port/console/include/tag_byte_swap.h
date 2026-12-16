@@ -51,4 +51,9 @@ region_size) its data was read into */
 void tag_byte_swap_structure_bsp(void *bsp, unsigned long bsp_address, unsigned long region_address,
 	unsigned long region_size);
 
+/* while the tags are swapped: whether the size bytes at at were swapped
+already, marking them swapped if not (0 for bytes outside the tags, or with
+no memory for the marks: they are swapped each time) */
+int tag_byte_swap_mark(const void *at, unsigned long size);
+
 #endif

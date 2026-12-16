@@ -805,8 +805,10 @@ alone), or last (alive alone) */
 local override's), oldest first, into facts (at most count): how many */
 int delta_legacy_layouts(struct delta_layout_fact *facts, int count);
 
-/* the largest document, and signed table */
-#define DELTA_LEGACY_DOCUMENT_SIZE 16384
+/* the largest document, and signed table. 64 KB from this build; builds
+before it read 16 KB, so tables are published at 16 KB or less
+(tools/delta_table.py's PUBLISH_SIZE) until those builds are gone */
+#define DELTA_LEGACY_DOCUMENT_SIZE 65536
 #define DELTA_LEGACY_SIGNED_SIZE (128 + 1 + DELTA_LEGACY_DOCUMENT_SIZE)
 /* the stack delta_legacy_refresh needs beyond the HTTPS client's (the
 document, its answer's headers and the signature's) */

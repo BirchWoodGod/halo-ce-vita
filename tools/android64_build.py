@@ -223,6 +223,10 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
     # config.toml (android64_main.c)
     staged_brokers = build_dir / "assets" / "brokers.txt"
     n.build(outputs=staged_brokers, rule="android64_copy", inputs=Path("port/assets/network/brokers.txt"))
+    # the library of known Xbox map packs, for the app's import: a pack's
+    # maps go in its own folder, never over the disc's (MapImporter.java)
+    staged_packs = build_dir / "assets" / "xbox_mod_maps.json"
+    n.build(outputs=staged_packs, rule="android64_copy", inputs=Path("port/assets/maps/xbox_mod_maps.json"))
     # the game's license and the notices of everything else built in
     # (tools/third_party_notices.py), in the APK as in every download
     staged_licenses = ninja_notices(n, "android64", build_dir / "assets",
@@ -231,7 +235,7 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
     # the Vulkan renderer's shader compiler and driver loader, beside libmain.so
     staged_vulkan = vulkan_rules(n, "android64", ndk, build_dir, jni_dir, validation)
     n.build(outputs="android64", rule="phony",
-            inputs=[libmain, staged_sdl, staged_brokers, *staged_licenses, *staged_vulkan])
+            inputs=[libmain, staged_sdl, staged_brokers, staged_packs, *staged_licenses, *staged_vulkan])
 
     # the app (port/android/app with -Pnative64, into its build-native64)
     apk = PORT_DIR / "app" / "build-native64" / "outputs" / "apk" / "debug" / "app-debug.apk"
@@ -243,6 +247,6 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
         pool="console",
     )
     n.build(outputs=apk, rule="android64_gradle",
-            inputs=[libmain, staged_sdl, staged_brokers, *staged_licenses, *staged_vulkan])
+            inputs=[libmain, staged_sdl, staged_brokers, staged_packs, *staged_licenses, *staged_vulkan])
     n.build(outputs="android64_apk", rule="phony", inputs=apk)
     n.newline()

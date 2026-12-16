@@ -401,7 +401,11 @@ confused with the retail ones:
 
 To install a pack, copy the contents of the pack's `maps` folder, its
 `maplist.txt` included, into its folder: for Halo CE+ Xbox, into `assets_halo/cex`. Leave
-your retail maps in `assets_halo/maps`. Chupathingy doesn't host or ship pack files: get
+your retail maps in `assets_halo/maps`. On Android, pick the pack's `.zip` (or its map files
+and `maplist.txt` together) in **Import maps, SPV3, Lua**: a pack the game
+knows goes in its own folder (`assets_halo/cex`), and another pack's maps
+go in a folder named for its `.zip` when it has a `maplist.txt`, not over
+your retail maps. Chupathingy doesn't host or ship pack files: get
 the pack from its release page. A pack isn't its folder's name: a map the
 library knows is its pack's in any pack folder, so players whose folders
 are called differently still play together.
@@ -475,7 +479,10 @@ builds and the 64-bit Android app (its Import maps, SPV3, Lua puts them there):
   refused, and the log says why;
 - a mod with its own menus (its `ui.yelo`) goes in its own folder,
   `assets_halo/<name>`, with its maps and resource maps, and shows as a mode in
-  Play, like a map pack. Its menus' scripts may do no more than any map's.
+  Play, like a map pack. Its menus' scripts may do no more than any map's;
+- an `initc.txt` in `assets_halo/os` (or in a mod's own folder, when you play
+  that mod) runs at startup right after `init.txt`, the way OpenSauce runs it.
+  It's your own file, like `init.txt`: no download or import ever writes one.
 
 SPV3 goes in `assets_halo/spv3` (above). Bring your own copies, and report what
 breaks with your debug.txt.

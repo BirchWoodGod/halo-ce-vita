@@ -513,6 +513,10 @@ void p2p_set_game_listing(const char *name, const char *map, const char *gametyp
 /* port: and the listed game's kind (version 37: an OpenCE game type and
 Hardcore, the game modes layer's) */
 void p2p_set_game_kind(int kind);
+/* port: and its bots among its players (-1: not known) and its map's format
+(p2p.h's P2P_MAP_*: 0 not said, 1 Xbox, 2 Custom Edition, 3 MCC), which
+OpenCE's browsers of network version 46 show */
+void p2p_set_game_population(int bot_count, int map_format);
 /* (the modes the hosted game needs: below, with the gametype's further
 options) */
 static unsigned network_game_server_modes_needed(struct network_game_server *server);
@@ -659,7 +663,11 @@ struct message_server_game_over
 
 struct message_server_begin_game
 {
-	long unused;
+	/* port: the host's game time, its low 16 bits (in place of an unused
+	long). The message carries the first two bytes as a short, which on a
+	big-endian machine are a long's high half, so it is a short here */
+	short unused;
+	short pad;
 };
 
 struct message_server_remove_player_ingame
@@ -1933,6 +1941,7 @@ newer one the legacy table proves is taken: port/linux/src/delta.c) */
 
 	p2p_set_game_player_counts(0, 0);
 #ifdef HALO_GAME_BROWSER
+	p2p_set_game_population(-1, 0);
 	delta_peer_game_stop(TRUE);
 #endif
 	network_event("network server disposed");
@@ -2013,6 +2022,55 @@ static void listing_gametype(struct network_game const *game, char *gametype, in
 	}
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port: the hosted game's players who are bots, the multiplayer bots' and a
+dedicated server's (the machines Delta's roster marks with its bot flag,
+0x08), for its listing */
+static int network_game_server_listing_bots(
+	struct network_game_server *server)
+{
+	int bots = 0;
+	long index;
+
+	for (index = 0; index < MAXIMUM_NETWORK_PLAYER_COUNT; index++)
+	{
+		struct network_player const *player = &server->game.players[index];
+
+		if (!network_player_is_valid(player) || !VALID_INDEX(player->machine_index, MAXIMUM_NETWORK_MACHINE_COUNT))
+			continue;
+#if HALO_MPBOTS
+		{
+			int mpbots_machine_is_bot(long machine_index);
+
+			if (mpbots_machine_is_bot(player->machine_index))
+			{
+				bots++;
+				continue;
+			}
+		}
+#endif
+		SERVER_BOTS(if (server_bots_machine_is_bot(player->machine_index)) bots++;)
+	}
+	return bots;
+}
+
+/* port: the listing's map format (p2p.h's P2P_MAP_*): an MCC map's 3, a
+Custom Edition map's 2, an Xbox map's 1; 0, not said, for HaloMD's, Halo
+PC's and a pack's, which OpenCE's browsers have no format for */
+static int network_game_server_listing_map_format(
+	char const *map_name)
+{
+	short family;
+
+	if (!map_name || !*map_name)
+		return 0;
+	if (mcc_level_name(map_name))
+		return 3;
+	family = map_family_parse(map_name, NULL, 0);
+	return family == _map_family_custom_edition ? 2 : family == _map_family_xbox ? 1 : 0;
+}
+#endif
+
 /* port: the server browser's listing of the game (shown only if hosted
 for the internet and public: p2p_lobby.c), as its advertisement has it
 (network_server_message_handler.c) */
@@ -2040,6 +2098,10 @@ static void network_game_server_list(
 
 		p2p_set_game_kind(network_rules_kind_byte(mode, hardcore));
 	}
+	/* (and its bots and map's format, OpenCE's version 46: their browsers
+	show people and bots apart, so a game with bots lists them as bots) */
+	p2p_set_game_population(network_game_server_listing_bots(server),
+		network_game_server_listing_map_format(game->map.name));
 #endif
 }
 
@@ -2082,6 +2144,11 @@ boolean network_game_server_idle(
 	server browser's listing) */
 	p2p_set_game_player_counts(server->game.player_count, server->game.maximum_players);
 	network_game_server_list(server);
+#ifdef HALO_GAME_BROWSER
+	/* (port: OpenCE's lobby status to its clients of 46, in the lobby:
+	opence_wire.h) */
+	opence_wire_lobby_host_frame();
+#endif
 #ifdef HALO_GAME_BROWSER
 	network_game_server_delta_frame(server);
 #endif
@@ -2471,6 +2538,135 @@ static boolean network_game_server_opence_round_start(
 	return FALSE;
 }
 
+/* port: a dedicated server says in its log how long each machine took to
+load a game's map, counted from the start sent to the machines, then how long
+the whole wait was and which machine the others waited for, and a machine
+left out of the game for still loading. Nothing is sent: only the log says it */
+static struct
+{
+	/* when the start was sent (system_milliseconds, 0: no wait timed) */
+	unsigned long started;
+	unsigned long slowest;
+	/* the machine that took longest so far (NONE: none yet), and whether it
+	was the server's own */
+	long slowest_machine;
+	boolean slowest_local;
+} network_game_server_load_times = { 0, 0, NONE, FALSE };
+
+static void network_game_server_load_times_start(
+	void)
+{
+	network_game_server_load_times.started = system_milliseconds() | 1;
+	network_game_server_load_times.slowest = 0;
+	network_game_server_load_times.slowest_machine = NONE;
+	network_game_server_load_times.slowest_local = FALSE;
+}
+
+static real network_game_server_load_times_seconds(
+	unsigned long milliseconds)
+{
+	return (real)milliseconds / 1000.0f;
+}
+
+static unsigned long network_game_server_load_times_elapsed(
+	void)
+{
+	return network_game_server_load_times.started ? system_milliseconds() - network_game_server_load_times.started : 0;
+}
+
+/* the machine's players' names, ", " between them, else "machine <n>" */
+static void network_game_server_load_times_names(
+	struct network_game_server *server,
+	long machine_index,
+	char *text,
+	long size)
+{
+	long index;
+	long length = 0;
+
+	text[0] = 0;
+	for (index = 0; index < MAXIMUM_NETWORK_PLAYER_COUNT && length < size - 1; index++)
+	{
+		struct network_player const *player = &server->game.players[index];
+		char name[NETWORK_GAME_SERVER_NAME_TEXT_SIZE];
+		int written;
+
+		if (!network_player_is_valid(player) || player->machine_index != machine_index)
+			continue;
+		network_game_server_player_name_text(player, name, sizeof(name));
+		written = snprintf(text + length, (size_t)(size - length), "%s%s", length ? ", " : "", name);
+		if (written < 0)
+			break;
+		length += written;
+	}
+	if (!text[0])
+		snprintf(text, (size_t)size, "machine %ld", machine_index);
+}
+
+static void network_game_server_load_times_machine_loaded(
+	struct network_game_server *server,
+	struct network_game_server_client_machine *machine,
+	long still_loading)
+{
+	unsigned long elapsed = network_game_server_load_times_elapsed();
+	boolean local = network_game_server_client_machine_is_local(server, machine);
+	char names[128];
+
+	if (!network_game_server_load_times.started)
+		return;
+	/* (the slowest is weighed for every machine, the server's too, before
+	anything is said) */
+	if (network_game_server_load_times.slowest_machine == NONE || elapsed >= network_game_server_load_times.slowest)
+	{
+		network_game_server_load_times.slowest = elapsed;
+		network_game_server_load_times.slowest_machine = machine->machine_index;
+		network_game_server_load_times.slowest_local = local;
+	}
+	if (local)
+		csstrncpy(names, "the server", sizeof(names) - 1);
+	else
+		network_game_server_load_times_names(server, machine->machine_index, names, sizeof(names));
+	names[sizeof(names) - 1] = 0;
+	if (local)
+		network_event("load times: %s loaded the map in %.1f s%s", names,
+			network_game_server_load_times_seconds(elapsed), still_loading ? "" : ", the last");
+	else
+		network_event("load times: %s (machine %ld) loaded the map in %.1f s%s", names, (long)machine->machine_index,
+			network_game_server_load_times_seconds(elapsed), still_loading ? "" : ", the last");
+}
+
+static void network_game_server_load_times_done(
+	struct network_game_server *server)
+{
+	char names[128] = "";
+
+	if (!network_game_server_load_times.started)
+		return;
+	if (network_game_server_load_times.slowest_local)
+		csstrncpy(names, "the server", sizeof(names) - 1);
+	else if (network_game_server_load_times.slowest_machine != NONE)
+		network_game_server_load_times_names(server, network_game_server_load_times.slowest_machine, names,
+			sizeof(names));
+	names[sizeof(names) - 1] = 0;
+	network_event("load times: the machines took %.1f s to load%s%s%s",
+		network_game_server_load_times_seconds(network_game_server_load_times_elapsed()),
+		names[0] ? " (the slowest: " : "", names, names[0] ? ")" : "");
+	network_game_server_load_times.started = 0;
+}
+
+static void network_game_server_load_times_left_out(
+	struct network_game_server *server,
+	long machine_index)
+{
+	char names[128];
+
+	if (!network_game_server_load_times.started)
+		return;
+	network_game_server_load_times_names(server, machine_index, names, sizeof(names));
+	network_event("load times: %s (machine %ld) still hadn't loaded the map after %.1f s: left out of the game",
+		names, machine_index, network_game_server_load_times_seconds(network_game_server_load_times_elapsed()));
+}
+
 boolean network_game_server_start_network_game(
 	struct network_game_server *server)
 {
@@ -2507,6 +2703,9 @@ boolean network_game_server_start_network_game(
 			else
 				network_event("signalling client machines to begin loading for network game (some machines missed it)");
 			server->sent_start_game_message = TRUE;
+			/* port: a dedicated server times each machine's load */
+			if (dedicated_server_active())
+				network_game_server_load_times_start();
 			csmemcpy(network_game_server_start_players, server->game.players,
 				sizeof(network_game_server_start_players));
 			success = TRUE;
@@ -3001,6 +3200,7 @@ void network_game_server_all_machines_have_loaded(
 	long client_machine_index;
 
 	network_event("all machines have successfully loaded");
+	network_game_server_load_times_done(server);
 
 	server->state = _network_game_server_state_ingame;
 	server->time_of_first_client_loading_completion = 0;
@@ -3075,6 +3275,7 @@ void network_game_server_client_machine_game_loading_complete(
 	{
 		network_event("still waiting for machines to finish loading (%ld left)", loading_machine_count);
 	}
+	network_game_server_load_times_machine_loaded(server, machine, loading_machine_count);
 
 	if (all_machines_loaded == TRUE)
 		network_game_server_all_machines_have_loaded(server);
@@ -3766,7 +3967,7 @@ static void network_game_server_start_late_joiner(
 
 	/* (the message carries 16 bits: the client has the rest from its first
 	game update; never 0, which is a game starting) */
-	begin_game.unused = MAX(game_time_get() & 0xFFFF, 1);
+	begin_game.unused = (short)MAX(game_time_get() & 0xFFFF, 1);
 	if (!network_game_server_send_game_settings_to_client_machine(server, machine, &server->game, sizeof(server->game)) ||
 		!(message = create_network_game_message(_message_server_begin_game, &begin_game, sizeof(begin_game))) ||
 		!network_game_server_send_message_to_client_machine(server, machine, message))
@@ -3784,7 +3985,7 @@ static void network_game_server_start_late_joiner(
 			sizeof(late_joiner_players[machine->machine_index]));
 	}
 	network_event("machine #%d joins the game in progress at game tick #%ld", machine->machine_index,
-		begin_game.unused);
+		(long)(unsigned short)begin_game.unused);
 }
 
 /* whether the machine is joining the game in progress and not started yet
@@ -6650,6 +6851,7 @@ static boolean network_game_server_idle_pregame_tasks(
 							sizeof(ascii_name))
 							? ascii_name
 							: "<unknown name>");
+					network_game_server_load_times_left_out(server, server->client_machines[i].machine_index);
 					removed = network_game_server_remove_client_machine_from_game(
 						server,
 						&server->client_machines[i]);

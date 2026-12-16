@@ -794,7 +794,7 @@ struct delta_peer_host_peer
 /* the room for a signed legacy table going out or coming in: the console
 relays none (it sets only the serial hook, to DELTA_WIRE_TABLE_NONE: relaying()
 is false),
-and its 64 MB do not keep 32 KB for one */
+and its 64 MB do not keep 128 KB for one */
 #ifdef HALO_XBOX_CONSOLE
 #define DELTA_PEER_TABLE_BYTES 1
 #else
@@ -810,8 +810,9 @@ struct delta_peer_table_in
 	int from;
 	delta_u32 serial;
 	delta_u32 total;
-	/* the pieces in (bit n: the piece at n * DELTA_WIRE_TABLE_CHUNK) */
-	delta_u32 pieces;
+	/* the pieces in (bit n % 32 of word n / 32: the piece at
+	n * DELTA_WIRE_TABLE_CHUNK) */
+	delta_u32 pieces[(DELTA_WIRE_TABLE_CHUNKS + 31) / 32];
 	delta_u32 time;
 	unsigned char data[DELTA_PEER_TABLE_BYTES];
 };

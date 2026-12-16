@@ -886,6 +886,11 @@ static void render_window(
 		lights_preprocess_scene();
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
 		render_objects();
+		/* port: with OpenSauce's motion blur on, the depth the objects
+		leave, for it to keep them sharp (opensauce_postprocess.c; a no-op
+		otherwise) */
+		if (rasterizer_target == _render_target_primary)
+			opensauce_postprocess_objects_drawn(rasterizer_frustum);
 #ifdef HALO_SHADER_PREP
 		/* port: and through every model's parts */
 		render_enumerate_models();

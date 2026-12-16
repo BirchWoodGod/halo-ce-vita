@@ -545,7 +545,7 @@ static const struct config_setting config_settings[] =
 		"the pixels. \"low\": one of each 3x3 block (4x4 at 1920x1080), one\n"
 		"and one. \"auto\" (the default): medium on an integrated GPU (an\n"
 		"APU), high on others. Live, drawing only." },
-	{ "display.glow", _config_string, "\"off\"", "HALO_GLOW", _environment_value, _platform_desktop,
+	{ "display.glow", _config_string, "\"off\"", "HALO_GLOW", _environment_value, _platform_all,
 		"A bloom (OpenGL and bgfx). \"off\" (the default) draws as the Xbox\n"
 		"does. \"on\": the lights, the self-lit surfaces, plasma and muzzle\n"
 		"flashes glow, seven levels wide (past white with display.hdr, from\n"
@@ -553,10 +553,10 @@ static const struct config_setting config_settings[] =
 		"retired in v0.9.3, added the sky's light streaked toward the sun\n"
 		"(OpenGL): a file that has it is asked once about \"on\" where it\n"
 		"drew them." },
-	{ "display.glow_intensity", _config_real, "0.45", "HALO_GLOW_INTENSITY", _environment_value, _platform_desktop,
+	{ "display.glow_intensity", _config_real, "0.45", "HALO_GLOW_INTENSITY", _environment_value, _platform_all,
 		"display.glow's strength, 0 to 4 (0.45, the default: subtle). Set here\n"
 		"only; display.lighting's \"max\" turns the glow on." },
-	{ "display.glow_threshold", _config_real, "0.6", "HALO_GLOW_THRESHOLD", _environment_value, _platform_desktop,
+	{ "display.glow_threshold", _config_real, "0.6", "HALO_GLOW_THRESHOLD", _environment_value, _platform_all,
 		"The brightness (linear, 1 is white) display.glow starts from." },
 	{ "display.lighting_unit_floor", _config_real, "0.8", "HALO_LIGHTING_UNIT_FLOOR", _environment_value,
 		_platform_desktop,
@@ -570,6 +570,27 @@ static const struct config_setting config_settings[] =
 		"rest), and its model shaders' normal and specular maps and its BSPs'\n"
 		"directional lightmaps (the bgfx renderer). Only maps that have them\n"
 		"change; false draws them without, for performance." },
+	{ "display.opensauce_weapon_forward", _config_real, "0.0", "HALO_OPENSAUCE_WEAPON_FORWARD", _environment_value,
+		_platform_all,
+		"On an OpenSauce map, move your weapon and arms forward (or back, below\n"
+		"0) by this many world units, -1 to 1, as OpenSauce's weapon position\n"
+		"did. Only how it looks changes. 0 leaves it where the map has it." },
+	{ "display.opensauce_weapon_right", _config_real, "0.0", "HALO_OPENSAUCE_WEAPON_RIGHT", _environment_value,
+		_platform_all,
+		"On an OpenSauce map, move your weapon and arms right (or left, below 0)\n"
+		"by this many world units, -1 to 1. Only how it looks changes." },
+	{ "display.opensauce_weapon_up", _config_real, "0.0", "HALO_OPENSAUCE_WEAPON_UP", _environment_value,
+		_platform_all,
+		"On an OpenSauce map, move your weapon and arms up (or down, below 0)\n"
+		"by this many world units, -1 to 1. Only how it looks changes." },
+	{ "display.opensauce_motion_blur", _config_boolean, "false", "HALO_OPENSAUCE_MOTION_BLUR", _environment_value,
+		_platform_all,
+		"On an OpenSauce map, blur the view as the camera moves, as OpenSauce's\n"
+		"motion blur did (the OpenGL and bgfx renderers). Off at first." },
+	{ "display.opensauce_motion_blur_amount", _config_real, "1.0", "HALO_OPENSAUCE_MOTION_BLUR_AMOUNT",
+		_environment_value, _platform_all,
+		"How strong display.opensauce_motion_blur is, 0 to 5. 1 is OpenSauce's\n"
+		"own." },
 	/* (the two display.opensauce_effects took the place of, until v0.9.3:
 	read while it isn't set, config_opensauce_effects) */
 	{ "display.opensauce_post_processing", _config_boolean, "true", "HALO_OPENSAUCE_POST_PROCESSING",
@@ -965,7 +986,7 @@ static const struct config_setting config_settings[] =
 		_platform_all,
 		"Light models for each pixel instead of each vertex." },
 	{ "display.light_effects", _config_string, "\"auto\"", "HALO_LIGHT_EFFECTS", _environment_value,
-		_platform_desktop,
+		_platform_all,
 		"Light from projectiles, muzzle flashes, glowing emitters and held\n"
 		"weapons, with soft falloff, and blocked by walls. \"high\" is all of\n"
 		"it, \"low\" only the shots and muzzle flashes, \"off\" the game's own\n"
@@ -2177,7 +2198,7 @@ static const struct config_setting config_settings[] =
 		"while the folder is empty. Local games only: a network game plays the\n"
 		"map's own tags. See docs/mods.md." },
 #ifndef HALO_CONSOLE_NO_FORGE
-	{ "game.forge", _config_boolean, DEFAULT_FORGE, "HALO_FORGE", _environment_value, _platform_desktop,
+	{ "game.forge", _config_boolean, DEFAULT_FORGE, "HALO_FORGE", _environment_value, _platform_all,
 		"Forge, the layout editor of the multiplayer maps and the campaign\n"
 		"missions (their AI characters): FORGE in the Multiplayer menu, and the\n"
 		"console's forge commands. Local games only. On by default on the\n"
@@ -2185,39 +2206,39 @@ static const struct config_setting config_settings[] =
 	/* (forge.h FORGE_BUILD_MAXIMUM_OBJECTS and _AI: a build with the console's
 	tables keeps the console's numbers) */
 #ifdef HALO_CONSOLE_LIMITS
-	{ "game.forge_objects", _config_integer, "256", "HALO_FORGE_OBJECTS", _environment_value, _platform_desktop,
+	{ "game.forge_objects", _config_integer, "256", "HALO_FORGE_OBJECTS", _environment_value, _platform_all,
 		"Forge: the most objects and markers a layout holds (64 to 256 on this\n"
 		"build). A layout of more places what fits. See docs/forge.md." },
-	{ "game.forge_ai", _config_integer, "32", "HALO_FORGE_AI", _environment_value, _platform_desktop,
+	{ "game.forge_ai", _config_integer, "32", "HALO_FORGE_AI", _environment_value, _platform_all,
 		"Forge: the most AI characters alive at once (8 to 32 on this build).\n"
 		"Past it, the rest wait for room. See docs/forge.md." },
 #else
-	{ "game.forge_objects", _config_integer, "512", "HALO_FORGE_OBJECTS", _environment_value, _platform_desktop,
+	{ "game.forge_objects", _config_integer, "512", "HALO_FORGE_OBJECTS", _environment_value, _platform_all,
 		"Forge: the most objects and markers a layout holds (64 to 512). A\n"
 		"layout of more places what fits. See docs/forge.md." },
-	{ "game.forge_ai", _config_integer, "128", "HALO_FORGE_AI", _environment_value, _platform_desktop,
+	{ "game.forge_ai", _config_integer, "128", "HALO_FORGE_AI", _environment_value, _platform_all,
 		"Forge: the most AI characters alive at once (8 to 128). Past it, the\n"
 		"rest wait for room. See docs/forge.md." },
 #endif
 	{ "game.forge_hold_to_delete", _config_string, "\"off\"", "HALO_FORGE_HOLD_TO_DELETE", _environment_value,
-		_platform_desktop,
+		_platform_all,
 		"How Forge's monitor deletes: \"off\" at a press of Y or the delete key,\n"
 		"\"controller\" when the controller's Y is held half a second (the key\n"
 		"still at a press), \"all\" when either is held. DELETE in the Forge\n"
 		"menu's OPTIONS. See docs/forge.md." },
 	{ "game.forge_grab_range", _config_string, "\"far\"", "HALO_FORGE_GRAB_RANGE", _environment_value,
-		_platform_desktop,
+		_platform_all,
 		"How far Forge's crosshair reaches to grab, copy or delete: \"near\"\n"
 		"(20 world units, about 60 m), \"medium\" (35 world units, about 105 m)\n"
 		"or \"far\" (60 world units, about 180 m: the default). GRAB RANGE in the\n"
 		"Forge menu's OPTIONS. See docs/forge.md." },
-	{ "game.forge_full_list", _config_boolean, "false", "HALO_FORGE_FULL_LIST", _environment_value, _platform_desktop,
+	{ "game.forge_full_list", _config_boolean, "false", "HALO_FORGE_FULL_LIST", _environment_value, _platform_all,
 		"Forge's full object list: the Forge menu lists every object the map's\n"
 		"tags have (DEVICES and BIPEDS too), and OTHER MAPS brings objects in\n"
 		"from the other maps in your maps folder (a Banshee on Blood Gulch).\n"
 		"FULL OBJECT LIST in the Forge menu's OPTIONS. See docs/forge.md." },
 	{ "game.forge_held_facing", _config_string, "\"keep\"", "HALO_FORGE_HELD_FACING", _environment_value,
-		_platform_desktop,
+		_platform_all,
 		"What Forge's monitor holds: \"keep\" keeps the facing it was grabbed\n"
 		"with (the default); \"view\" turns it with the camera until you turn it\n"
 		"by hand. HELD FACING in the Forge menu's OPTIONS. See docs/forge.md." },
@@ -6272,7 +6293,8 @@ is "xbox", config_look_knobs); Performance's own values for the light
 effects and per-pixel lighting come first, unless the player chose the
 level (config_tuning_apply). A setting a build has not, or that draws
 nothing there, is left out: the Light effects on the consoles, and the glow
-where there is no modern lighting (halo_port_features.h). The log says the
+where neither modern lighting (halo_port_features.h) nor Android's bgfx
+draws it. The log says the
 level and its settings at the start and at each map ("lighting: at=boot")
 and each change ("lighting: change"). */
 
@@ -6299,7 +6321,7 @@ static const struct
 #endif
 	{ "display.doors_block_light", "doors_block_light", { "false", NULL, NULL } },
 	{ "display.per_pixel_lighting", "per_pixel", { NULL, NULL, "true" } },
-#ifdef HALO_PORT_MODERN_LIGHTING
+#if defined(HALO_PORT_MODERN_LIGHTING) || defined(HALO_ANDROID)
 	{ "display.glow", "glow", { NULL, NULL, "on" } },
 #endif
 };

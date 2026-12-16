@@ -98,6 +98,7 @@ DEFAULTS = {
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
 		"display.menus_engine": "overlay",
+		"game.forge": "true",
 		"audio.voice_chat": "push_to_talk",
 	},
 	"server": {
@@ -160,7 +161,7 @@ OLD = {
 CHANGED = {
 	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine", "game.forge", "audio.voice_chat", "display.anisotropic_filtering", "display.full_model_detail"],
 	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine", "audio.voice_chat"],
-	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine", "audio.voice_chat"],
+	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine", "audio.voice_chat", "game.forge"],
 	"server": [],
 	"console": ["display.menus", "display.shadow_resolution", "game.start_with_one_player", "display.follow_camera", "network.team_change",
 		"audio.resampling", "audio.loudness"],
@@ -2305,10 +2306,11 @@ def test_rows_preset_accept(program, directory, kind):
 	case = case_with("performance", {"display.preset": '"performance"'})
 	_, output = case.run("rows", "value", "display.lighting")
 	enhanced = row_values(output)["display.lighting"][2]
-	# (CUSTOM where Performance turns the light effects off: not on Android
-	# and the consoles, which have none)
+	# (CUSTOM where Performance turns the light effects off: not on the
+	# consoles, which have none)
 	custom = row_values(output)["display.lighting"][0] == "CUSTOM"
-	check(custom == (kind in ("desktop", "desktop_glow", "desktop32", "steamlink")), f"accept/performance: {output}")
+	check(custom == (kind in ("desktop", "desktop_glow", "desktop32", "steamlink", "android")),
+		f"accept/performance: {output}")
 	_, output = case.run("rows", "choose", "display.lighting", str(enhanced))
 	check("choose=1" in output and row_values(output)["display.lighting"][0] == "ENHANCED", f"accept/enhanced: {output}")
 	check(file_values(case, "display.lighting")["display.lighting"] == '"enhanced"', f"accept/enhanced: {case.text()}")
@@ -3255,7 +3257,8 @@ def test_lighting(program, directory, defaults, kind):
 	if kind == "server":
 		check(not lines and "\n# lighting = " not in case.text(), f"lighting/server: {lines}")
 		return
-	effects = kind not in ("android", "console")
+	# (Android's: with bgfx, asked at run time, lighting_config.c)
+	effects = kind != "console"
 	check('\n# lighting = "enhanced"\n' in case.text(), "lighting: not in a new file")
 	check(values == {"display.lighting": "enhanced", "display.doors_block_light": "true",
 		"display.per_pixel_lighting": "false"}, f"lighting: {values}")

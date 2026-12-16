@@ -37,6 +37,7 @@ collection or globals tag; every other map's stages return at once.
 #include "cseries.h"
 #include "errors.h"
 #include "opensauce.h"
+#include "opensauce_additive.h"
 #include "opensauce_postprocess.h"
 #include "opensauce_scripts.h"
 
@@ -213,6 +214,14 @@ static struct
 	float last_clip_from_world[4][4];
 	boolean last_clip_valid;
 	long frame_serial;
+	/* the motion blur's vignette (c_shader_instance_motionblur's): toward 1
+	while the player has control on foot, else 0, over a quarter second */
+	real motion_blur_vignette;
+	unsigned long motion_blur_milliseconds;
+	boolean motion_blur_timing;
+	/* the objects' depth kept this frame (opensauce_postprocess_objects_drawn):
+	without it the blur isn't drawn, as it would smear the weapon */
+	boolean motion_blur_objects;
 } pp;
 
 /* ---------- private code */
@@ -670,6 +679,29 @@ static boolean pp_player_in_vehicle(void)
 	return unit && unit->object.parent_object_index != NONE;
 }
 
+/* the motion blur's vignette now (c_shader_instance_motionblur::
+UpdateShaderInstance): toward 1 while the local player has control (a unit,
+no cinematic) and is on foot, else toward 0, a quarter second either way */
+static real pp_motion_blur_vignette(void)
+{
+	unsigned long now = system_milliseconds();
+	real delta = pp.motion_blur_timing ? (real)(now - pp.motion_blur_milliseconds) / 1000.0f : 0.0f;
+	long player_index = player_data ? local_player_get_player_index(0) : NONE;
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+	boolean control = player && player->unit_index != NONE && !cinematic_in_progress() && !pp_player_in_vehicle();
+	real target = control ? 1.0f : 0.0f;
+
+	pp.motion_blur_timing = TRUE;
+	pp.motion_blur_milliseconds = now;
+	if (delta < 0.0f || delta > 1.0f)
+		delta = 0.0f;
+	if (pp.motion_blur_vignette < target)
+		pp.motion_blur_vignette = MIN(target, pp.motion_blur_vignette + delta / 0.25f);
+	else
+		pp.motion_blur_vignette = MAX(target, pp.motion_blur_vignette - delta / 0.25f);
+	return pp.motion_blur_vignette;
+}
+
 /* an activation control's value (c_effect_instance_generic::
 GetActivationValue) */
 static boolean pp_activation_value(struct opensauce_postprocess_activation_control const *control)
@@ -1081,10 +1113,17 @@ void opensauce_postprocess_render_stage(int stage, struct render_frustum const *
 	short y1)
 {
 	int stages[3], stage_count = 0, index;
+	/* the map's own look (its collection and bloom), drawn unless
+	display.opensauce_effects is off; and OpenSauce's motion blur, the
+	player's (opensauce_additive.c), on any OpenSauce map */
+	boolean effects;
+	real motion_blur_amount;
 
-	if (!pp.loaded || !opensauce_map_active() || pp.unloaded)
+	if (!opensauce_map_active() || pp.unloaded)
 		return;
-	if (!config_opensauce_effects())
+	effects = pp.loaded && config_opensauce_effects();
+	motion_blur_amount = opensauce_additive_motion_blur_amount();
+	if (!effects && motion_blur_amount <= 0.0f)
 		return;
 	if (!halo_opensauce_pp_available())
 	{
@@ -1138,9 +1177,22 @@ void opensauce_postprocess_render_stage(int stage, struct render_frustum const *
 		boolean begun = FALSE;
 		/* (a script may turn the map's effects off, as OpenSauce's
 		pp_internal_post_processes_enabled does: the bloom stays) */
-		short instance_count = opensauce_script_global_boolean("pp_internal_post_processes_enabled", TRUE) ?
-			pp.instance_count : 0;
+		short instance_count = effects && opensauce_script_global_boolean("pp_internal_post_processes_enabled",
+			TRUE) ? pp.instance_count : 0;
 
+		/* the motion blur, first at its stage (OpenSauce's systems' order:
+		PostProcessing_Systems.inl) */
+		if (motion_blur_amount > 0.0f && current == _opensauce_pp_stage_blur && pp.motion_blur_objects)
+		{
+			real vignette = pp_motion_blur_vignette();
+
+			pp.motion_blur_objects = FALSE;
+			if (halo_opensauce_pp_stage_begin(&pp.frame, current))
+			{
+				begun = TRUE;
+				halo_opensauce_pp_motion_blur((float)motion_blur_amount, (float)vignette);
+			}
+		}
 		for (instance_index = 0; instance_index < instance_count; instance_index++)
 		{
 			struct pp_instance const *instance = &pp.instances[instance_index];
@@ -1168,7 +1220,7 @@ void opensauce_postprocess_render_stage(int stage, struct render_frustum const *
 			}
 		}
 		/* the bloom: before the HUD, or after it */
-		if (pp.has_bloom && current == (TEST_FLAG(pp.bloom_flags, _pp_bloom_after_hud_bit) ?
+		if (effects && pp.has_bloom && current == (TEST_FLAG(pp.bloom_flags, _pp_bloom_after_hud_bit) ?
 			_opensauce_pp_stage_pre_ui : _opensauce_pp_stage_pre_hud))
 		{
 			struct pp_bloom_values values;
@@ -1191,6 +1243,17 @@ void opensauce_postprocess_render_stage(int stage, struct render_frustum const *
 			}
 		}
 	}
+}
+
+void opensauce_postprocess_objects_drawn(struct render_frustum const *frustum)
+{
+	pp.motion_blur_objects = FALSE;
+	if (!frustum || !opensauce_map_active() || pp.unloaded || opensauce_additive_motion_blur_amount() <= 0.0f ||
+		!halo_opensauce_pp_available())
+	{
+		return;
+	}
+	pp.motion_blur_objects = halo_opensauce_pp_object_depth((float)frustum->z_near, (float)frustum->z_far) != 0;
 }
 
 void opensauce_postprocess_set_instance_active(short instance, int active)

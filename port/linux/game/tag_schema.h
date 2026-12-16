@@ -331,6 +331,9 @@ extern struct tag_schema_group const *const tag_schema_group_lists[];
 
 extern struct tag_schema_group const tag_schema_object_groups[];
 extern struct tag_schema_group const tag_schema_model_groups[];
+/* an animation graph's root (tag_schema_models.c), which OpenSauce's
+model_animations_yelo begins with (tag_schema_opensauce.c) */
+extern struct tag_schema_definition const animation_graph_schema;
 extern struct tag_schema_group const tag_schema_collision_groups[];
 extern struct tag_schema_group const tag_schema_render_groups[];
 extern struct tag_schema_group const tag_schema_effect_groups[];

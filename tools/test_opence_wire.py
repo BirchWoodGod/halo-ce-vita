@@ -54,8 +54,7 @@ int main(void)
 	int extra, index;
 
 	/* what this build plays */
-	CHECK(opence_wire_features_played() == 0x8000, "the features played are enemy vehicle entry alone");
-	CHECK(!(opence_wire_features_played() & 0x4000), "UTF-8 chat offered, but not played");
+	CHECK(opence_wire_features_played() == 0xC000, "the features played are UTF-8 chat and enemy vehicle entry");
 
 	/* the client's word */
 	CHECK(opence_wire_join_word(44, 0, 0, 45) == 44, "no advertisement: the number alone");
@@ -65,8 +64,8 @@ int main(void)
 	for (version = 43; version <= 45; version++)
 	{
 		word = opence_wire_join_word(version, 1, 0x01 | 0x08, 45);
-		CHECK(word == 0x802D, "to a host with 0x08: 45 with enemy vehicle entry, whatever it advertised");
-		CHECK(their_host_takes(word, &features) && features == 0x8000, "their host takes our word");
+		CHECK(word == 0xC02D, "to a host with 0x08: 45 with both features, whatever it advertised");
+		CHECK(their_host_takes(word, &features) && features == 0xC000, "their host takes our word");
 	}
 	CHECK(opence_wire_join_word(44, 1, 0x08, 44) == 44, "a build that does not join 45 offers nothing");
 	CHECK(opence_wire_join_word(0xFFFF, 0, 0, 45) == 0xFFFF, "an unknown host: as before");
@@ -74,8 +73,8 @@ int main(void)
 	/* a host's reading */
 	CHECK(opence_wire_join_word_read(0x802D, 0, &features) == 0x802D && features == 0, "a host without 0x08 strips nothing");
 	CHECK(opence_wire_join_word_read(0x802D, 1, &features) == 45 && features == 0x8000, "45 with enemy vehicle entry");
-	CHECK(opence_wire_join_word_read(0xC02D, 1, &features) == 45 && features == 0x8000, "45 with both: UTF-8 chat masked off");
-	CHECK(opence_wire_join_word_read(0x402D, 1, &features) == 45 && features == 0, "45 with UTF-8 chat alone: no feature");
+	CHECK(opence_wire_join_word_read(0xC02D, 1, &features) == 45 && features == 0xC000, "45 with both: both kept");
+	CHECK(opence_wire_join_word_read(0x402D, 1, &features) == 45 && features == 0x4000, "45 with UTF-8 chat alone");
 	CHECK(opence_wire_join_word_taken(0x402D, 44, 1), "an OpenCE 45 client offering chat: taken by a host of 44");
 	CHECK(!opence_wire_admission_refused(0, features, 0), "and admitted while no rule is on");
 	CHECK(opence_wire_admission_refused(0x8000, features, 0), "chat alone, the rule on: refused");
@@ -87,8 +86,60 @@ int main(void)
 		opence_wire_join_word_taken(0x802D, 45, 1), "45 with bits taken by a reading host of 43 to 45");
 	CHECK(!opence_wire_join_word_taken(0x802D, 42, 1), "nor by one of 42");
 	CHECK(!opence_wire_join_word_taken(0x402C, 44, 1), "44 with a bit: not taken");
-	CHECK(opence_wire_advertised_flags(1) == HALO_PORT_ADVERTISED_CAPABILITIES_FLAG && opence_wire_advertised_flags(0) == 0,
-		"the advertisement's flag");
+	CHECK(opence_wire_advertised_flags(1, 0) == HALO_PORT_ADVERTISED_CAPABILITIES_FLAG &&
+		opence_wire_advertised_flags(0, 0) == 0 && opence_wire_advertised_flags(0, 1) == 0, "the advertisement's flag");
+	CHECK(opence_wire_advertised_flags(1, 1) == (HALO_PORT_ADVERTISED_CAPABILITIES_FLAG |
+		HALO_PORT_ADVERTISED_PREVIEW_FLAG), "the lobby status's flag beside it");
+	/* OpenCE's 46: lobby status (bit 13), offered with the features in a
+	word of 46 to a host with 0x08 and 0x10, or 0x08 and 46 advertised */
+	CHECK(opence_wire_join_word(44, 1, 0x01 | 0x08 | 0x10, 45) == (46 | 0xC000 | 0x2000), "a 46 host listing 44");
+	CHECK(opence_wire_join_word(46, 1, 0x01 | 0x08, 47) == (46 | 0xC000 | 0x2000), "a host advertising 46");
+	CHECK(opence_wire_join_word(45, 1, 0x01 | 0x08, 46) == (45 | 0xC000), "a 45 host: 45's features alone");
+	CHECK(opence_wire_join_word(44, 1, 0x01 | 0x10, 45) == 44, "0x10 without 0x08: the number alone");
+	CHECK(opence_wire_join_word_read(46 | 0xE000, 1, &features) == 45 && features == 0xE000,
+		"46 with every bit: 45's features and lobby status");
+	CHECK(opence_wire_join_word_read(46 | 0x2000, 1, &features) == 45 && features == 0x2000, "46 with lobby status alone");
+	CHECK(opence_wire_join_word_read(46 | 0x2000, 0, &features) == (46 | 0x2000) && features == 0,
+		"a host without 0x08 strips nothing");
+	CHECK(opence_wire_join_word_read(46 | 0x8000, 1, &features) == (46 | 0x8000) && features == 0,
+		"46 without the lobby bit is no word of OpenCE's");
+	CHECK(opence_wire_join_word_taken(46 | 0xA000, 44, 1), "a 46 client's word taken by a host of 44");
+	CHECK(!opence_wire_join_word_taken(45 | 0x2000, 44, 1), "45 with the lobby bit: not taken");
+	/* the lobby status's entries */
+	{
+		struct opence_wire_lobby_status status, back;
+		unsigned char entry[OPENCE_WIRE_LOBBY_STATUS_SIZE];
+		unsigned long sent_at = 0;
+		int i;
+
+		CHECK(OPENCE_WIRE_LOBBY_STATUS_SIZE == 264 && OPENCE_WIRE_LOBBY_REPLY_SIZE == 4, "the entries' sizes");
+		memset(&status, 0, sizeof(status));
+		for (i = 0; i < OPENCE_WIRE_LOBBY_MACHINES; i++)
+			status.pings[i] = -1;
+		status.sent_at = 0x12345678ul;
+		status.pings[0] = 0;
+		status.pings[3] = 2500;
+		status.percent = 50;
+		opence_wire_lobby_status_write(entry, &status);
+		CHECK(entry[0] == 0x78 && entry[3] == 0x12 && entry[4] == 0 && entry[6] == 0xFF && entry[7] == 0xFF &&
+			entry[260] == 50 && entry[261] == 0 && entry[262] == 0, "the status's bytes, little-endian");
+		CHECK(entry[10] == (999 & 0xFF) && entry[11] == (999 >> 8), "a round trip past the limit is 999");
+		CHECK(opence_wire_lobby_status_read(entry, (int)sizeof(entry), &back) && back.sent_at == 0x12345678ul &&
+			back.pings[3] == 999 && back.pings[1] == -1 && back.percent == 50, "and read back");
+		CHECK(!opence_wire_lobby_status_read(entry, (int)sizeof(entry) - 1, &back), "a short status");
+		entry[261] = 2;
+		CHECK(!opence_wire_lobby_status_read(entry, (int)sizeof(entry), &back), "a percent and a multiplier");
+		entry[260] = 0;
+		entry[261] = 1;
+		CHECK(!opence_wire_lobby_status_read(entry, (int)sizeof(entry), &back), "a multiplier of 1");
+		entry[261] = 0;
+		entry[10] = 0xE8;
+		entry[11] = 0x03;
+		CHECK(!opence_wire_lobby_status_read(entry, (int)sizeof(entry), &back), "a round trip of 1000");
+		opence_wire_lobby_reply_write(entry, 0xCAFEF00Dul);
+		CHECK(opence_wire_lobby_reply_read(entry, 4, &sent_at) && sent_at == 0xCAFEF00Dul &&
+			!opence_wire_lobby_reply_read(entry, 5, &sent_at), "the answer");
+	}
 
 	/* the rules table */
 	CHECK(NUMBER_OF_OPENCE_WIRE_RULES == 1, "one rule");
@@ -117,7 +168,8 @@ int main(void)
 		word = opence_wire_join_word(version, 1, 0x08, 45);
 		extra = network_rules_join_request_tail_word(version, word, tail, (int)sizeof(tail));
 		CHECK(extra == 236, "the join request's length with a word");
-		CHECK(tail[234] == 0x80 && tail[235] == 0x2D, "the word on the wire");
+		CHECK(version == 46 ? tail[234] == 0xE0 && tail[235] == 0x2E : tail[234] == 0xC0 && tail[235] == 0x2D,
+			"the word on the wire");
 		for (index = 0; index < 234; index++)
 		{
 			if (tail[index])
@@ -205,7 +257,7 @@ def test_every_host_reads_feature_bits():
     assert "opence_wire_host_reads_features" not in advertised
     handler = read("source/networking/network_server_message_handler.c")
     assert re.search(r"HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG\s*\|\s*\(byte\)opence_wire_advertised_flags\("
-                     r"opence_wire_host_reads_features\(\)\)", handler)
+                     r"opence_wire_host_reads_features\(\),\s*opence_wire_host_lobby_status\(\)\)", handler)
 
 
 def test_only_operators_turn_hosting_on():
