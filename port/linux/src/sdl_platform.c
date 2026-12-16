@@ -3283,17 +3283,8 @@ graphics driver (or in OBS's hook of it) as the process went down, after
 "window closed". Nothing is drawn after this: the context is released and
 deleted and the window destroyed before the exit. bgfx's window is left to
 the process's end, as its device still draws into it. */
-void platform_exit_window_closed(void)
+void platform_release_window(void)
 {
-#if !defined(_WIN32) && !defined(HALO_ANDROID)
-	/* (a quit under way: the watchdog leaves it to finish) */
-	quit_watchdog_stand_down();
-#endif
-	platform_log("window closed");
-#ifdef HALO_BGFX
-	if (xgpu_bgfx)
-		xgpu_bgfx_closing();
-#endif
 	if (platform_gl_context)
 	{
 		SDL_GL_MakeCurrent(platform_window, NULL);
@@ -3311,6 +3302,20 @@ void platform_exit_window_closed(void)
 		SDL_DestroyWindow(platform_window);
 		platform_window = NULL;
 	}
+}
+
+void platform_exit_window_closed(void)
+{
+#if !defined(_WIN32) && !defined(HALO_ANDROID)
+	/* (a quit under way: the watchdog leaves it to finish) */
+	quit_watchdog_stand_down();
+#endif
+	platform_log("window closed");
+#ifdef HALO_BGFX
+	if (xgpu_bgfx)
+		xgpu_bgfx_closing();
+#endif
+	platform_release_window();
 	exit(EXIT_SUCCESS);
 }
 
