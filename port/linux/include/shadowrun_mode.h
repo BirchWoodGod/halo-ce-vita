@@ -66,6 +66,11 @@ enum
 	NUMBER_OF_SHADOWRUN_FEATURES
 };
 short shadowrun_mode_style(short feature);
+/* 2005's HUD style draws Halo's own weapon and unit HUD (ammunition,
+shields and health, motion sensor) and "Hold BACK for score" in none of
+their places: its slot boxes and columns take them (Punny88's frames of
+it; its own 0xD1D90 calls them, the maps' wphi and unhi drawn) */
+boolean shadowrun_mode_hud_replaces_stock(void);
 
 /* the open map's tag cache past the mode's (stubbs_mode_tag_cache_offset):
 0x2EE000 for a 2005 map, else 0 */

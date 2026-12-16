@@ -161,6 +161,12 @@ short shadowrun_mode_style(
 	return shadowrun_style_defaults[feature];
 }
 
+boolean shadowrun_mode_hud_replaces_stock(
+	void)
+{
+	return shadowrun_mode_active() && shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005;
+}
+
 unsigned long shadowrun_mode_tag_cache_offset(
 	void)
 {

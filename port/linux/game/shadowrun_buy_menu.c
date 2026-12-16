@@ -64,6 +64,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "interface/hud_messaging.h"
 #include "interface/hud_draw.h"
 #include "input/input.h"
+#include "input/input_abstraction.h"
+#include "interface/player_ui.h"
+#include "saved games/player_profile.h"
 #include "math/real_math.h"
 #include "objects/objects.h"
 #include "objects/object_definitions.h"
@@ -855,6 +858,14 @@ void shadowrun_buy_menu_close(
 	menu->open = FALSE;
 }
 
+boolean shadowrun_buy_menu_takes_start(
+	short local_player_index)
+{
+	return shadowrun_mode_active() && game_engine_shadowrun_running() &&
+		shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005 &&
+		local_player_get_player_index(local_player_index) != NONE;
+}
+
 boolean shadowrun_buy_menu_is_open(
 	short local_player_index)
 {
@@ -1347,11 +1358,13 @@ void shadowrun_buy_menu_player_input(
 	/* (A and B, or the keyboard's jump key and its key for B: the
 	player's input's accept and back) */
 	slot_style = shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005;
-	/* (2004's: black, the menu's abstract 14; the slot HUD's RB is black,
-	so there the D-pad's down: ours, its own button not found yet) */
+	/* (its abstract 14: 2004's default controls put it on black, 2005's on
+	START (its 0xBBD00, control 14 = button 12), RB being a slot there;
+	START opens it only while its game type runs, 0x89970, and pauses
+	nothing then: shadowrun_buy_menu_takes_start) */
 	toggle = (gamepad && !slot_style &&
 			gamepad->analog_buttons[_gamepad_analog_button_black] > gamepad->analog_button_thresholds[_gamepad_analog_button_black]) ||
-		(gamepad && slot_style && gamepad->buttons[_gamepad_binary_button_dpad_down]) ||
+		(gamepad && slot_style && game_engine_shadowrun_running() && gamepad->buttons[_gamepad_binary_button_start]) ||
 		(local_player_index == 0 && input_key_is_down(_key_b));
 	slot_down[0] = (gamepad && gamepad->analog_buttons[_gamepad_analog_button_white] > gamepad->analog_button_thresholds[_gamepad_analog_button_white]) ||
 		(local_player_index == 0 && input_key_is_down(_key_1));
@@ -1525,6 +1538,38 @@ static void shadowrun_draw_text(
 
 void draw_quad(rectangle2d *rectangle, pixel32 color);
 
+/* the player's name for the HUD, ASCII ("Name: $money"): its player's,
+else the local profile's (a solo game's player may have none here) */
+static void shadowrun_player_name(
+	long player_index,
+	char *name,
+	long size)
+{
+	struct player_datum *player = player_try_and_get(player_index);
+	long index = 0;
+
+	if (player)
+	{
+		for (; index < (long)NUMBEROF(player->name) && player->name[index] && index < size - 1; index++)
+			name[index] = player->name[index] < 0x80 ? (char)player->name[index] : '?';
+	}
+	name[index] = 0;
+	if (!index && player && player->local_player_index != NONE)
+	{
+		long profile_index = player_ui_get_active_player_profile_index(player->local_player_index);
+		struct player_profile profile;
+
+		if (profile_index != NONE && player_profile_get(profile_index, &profile))
+		{
+			for (; profile.player_name[index] && index < (long)NUMBEROF(profile.player_name) && index < size - 1; index++)
+				name[index] = profile.player_name[index] < 0x80 ? (char)profile.player_name[index] : '?';
+		}
+		name[index] = 0;
+	}
+	if (!index)
+		snprintf(name, size, "Player");
+}
+
 /* hud_buy's icon (its sequence) for a slot's item: the grenade, then each
 magic by its index (that bitmap is in both builds' maps) */
 static short const shadowrun_slot_icons[1 + 9] = { 4, 2, 29, 3, 18, 0, 1, 32, 16, 30 };
@@ -1684,13 +1729,32 @@ static void shadowrun_slot_hud_rasterize(
 		}
 	}
 
-	/* the weapon's box: its name and its rounds by it (its "%s", "%d/%d") */
+	/* "Hold BACK for score" (multiplayer_game_text's 100, Halo's for the
+	first 15 seconds, its own while the buy phase holds its menu: its
+	place in its frames, under LT's box; the keyboard's key named) */
+	if (game_engine_shadowrun_running() &&
+		(game_time_get() < 15 * TICKS_PER_SECOND || game_engine_shadowrun_menus_held()))
+	{
+		wchar_t message[64] = L"Hold BACK for score";
+		char ascii[64];
+		long index;
+
+		input_abstraction_port_back_word(message, NUMBEROF(message));
+		for (index = 0; message[index] && index < (long)NUMBEROF(ascii) - 1; index++)
+			ascii[index] = message[index] < 0x80 ? (char)message[index] : '?';
+		ascii[index] = 0;
+		shadowrun_draw_text(font_index, 0, &hud_blue, 146, 50, (short)(146 + line_height), 330, ascii);
+	}
+
+	/* the weapon's box: its icon inside (its weapon's HUD interface's
+	message icon, hud_msg_icons, its 0x99C3E), its name and rounds left of
+	it (its "%s", "%d/%d") */
 	{
 		struct unit_datum *unit = unit_get(unit_index);
 		long weapon_index = unit->unit.current_weapon_index >= 0 ?
 			unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
 		short box_y = (short)(ys[3] + 6);
-		short left = (short)(box_xs[3] - 160);
+		short left = (short)(box_xs[3] - 240);
 		short right_edge = (short)(box_xs[3] - 6);
 
 		if (wheel_item != NONE)
@@ -1720,7 +1784,15 @@ static void shadowrun_slot_hud_rasterize(
 		if (weapon_index != NONE)
 		{
 			struct weapon_datum *weapon = weapon_get(weapon_index);
+			byte const *weapon_definition = (byte const *)tag_get('weap', weapon->definition_index);
+			long interface_index = weapon_definition ? *(long const *)(weapon_definition + 0x48C) : NONE;
+			byte const *weapon_interface = interface_index != NONE ? (byte const *)tag_get('wphi', interface_index) : NULL;
 
+			if (weapon_interface)
+			{
+				shadowrun_draw_sprite(tag_loaded('bitm', "ui\\hud\\bitmaps\\combined\\hud_msg_icons"),
+					*(short const *)(weapon_interface + 0x13C), (short)(box_xs[3] + 14), (short)(box_y - 10), 1.0f, 0xFFB0D8FF);
+			}
 			snprintf(text, sizeof(text), "%d/%d", weapon->weapon.magazines[0].rounds_loaded,
 				weapon->weapon.magazines[0].rounds_total);
 			shadowrun_draw_text(font_index, 1, &hud_blue, (short)(box_y + line_height), left,
@@ -2073,19 +2145,12 @@ slot_hud_done:
 		if (shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005)
 		{
 			char name[64];
-			long index;
 
-			for (index = 0; index < (long)NUMBEROF(player->name) && player->name[index] && index < 63; index++)
-				name[index] = (char)player->name[index];
-			name[index] = 0;
+			shadowrun_player_name(player_index, name, sizeof(name));
 			snprintf(text, sizeof(text), "%s: $%ld", name, money);
 			shadowrun_draw_text(font_index, 0, &hud_blue, 140, (short)(window.x0 + 222), window.y1,
 				(short)(window.x1 - 40), text);
-			if (game_engine_shadowrun_menus_held())
-			{
-				shadowrun_draw_text(font_index, 0, &hud_blue, (short)(window.y1 - 4 * line_height), (short)(window.x0 + 90),
-					window.y1, (short)(window.x0 + 300), "Hold BACK for score");
-			}
+
 		}
 		else
 		/* the header: the player's name to the middle, the money past it */

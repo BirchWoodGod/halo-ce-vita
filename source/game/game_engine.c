@@ -10429,7 +10429,9 @@ boolean game_engine_get_state_message(
 				message,
 				message_character_count);
 		}
-		else if (game_time_get() < 15 * TICKS_PER_SECOND)
+		/* port: (the Shadowrun prototype's 2005 HUD style draws it in its
+		own place, shadowrun_buy_menu.c) */
+		else if (game_time_get() < 15 * TICKS_PER_SECOND && !shadowrun_mode_hud_replaces_stock())
 		{
 			result = multiplayer_message_internal(
 				player_index,
