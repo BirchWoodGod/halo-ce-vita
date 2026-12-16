@@ -62,8 +62,8 @@ off in both builds' maps, so its cast raises only players' bodies
 
 The Firewall: the 2005 build's Strangle (0x177E40) where the m2ed has its
 wall (the Shaman's elfmage tag; the players' magic2 has none): ten pieces
-of its scenery (0x380) around the target point, a centre and its eight
-neighbours a half (0x3A4) apart, each moved up to 0.2 (0x3A8) at random,
+of its scenery (0x380) around the target point, a center and its eight
+neighbors a half (0x3A4) apart, each moved up to 0.2 (0x3A8) at random,
 dropped to the ground within 1.5 (0x3B4); each lasts 90 ticks (0x394)
 and every 2 ticks hurts the bipeds of other teams within 1 of it (0x3BC)
 with the tag's damage (0x3C4) at a twentieth (1 / 0x3C0) (its list
@@ -1028,7 +1028,7 @@ boolean shadowrun_firewall_cast(
 	side.k = 0.0f;
 	for (piece = 0; piece < FIREWALL_PIECES; piece++)
 	{
-		/* (its ten: the centre twice, then its eight neighbours) */
+		/* (its ten: the center twice, then its eight neighbors) */
 		static signed char const grid[FIREWALL_PIECES][2] =
 		{
 			{ 0, 0 }, { 0, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, 0 }, { 1, -1 }, { -1, 1 }, { -1, 0 }, { -1, -1 },
