@@ -63,6 +63,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "interface/hud.h"
 #include "interface/hud_messaging.h"
 #include "interface/hud_draw.h"
+#include "bitmaps/bitmap_group.h"
 #include "input/input.h"
 #include "input/input_abstraction.h"
 #include "interface/player_ui.h"
@@ -1735,16 +1736,73 @@ static void shadowrun_pentagon_wheel_rasterize(
 	}
 }
 
+/* the HUD's small font and its line's height (its split screen's) */
+static long shadowrun_small_font(
+	long font_index,
+	short *height)
+{
+	long small_font = hud_get_small_font_index();
+	struct font_header *small;
+
+	if (small_font == NONE)
+		small_font = font_index;
+	small = small_font != NONE ? font_definition_get(small_font) : NULL;
+	*height = small ? (short)(small->ascending_height + small->leading_height + small->descending_height) : 12;
+	return small_font;
+}
+
+/* a sprite with some of its left or right cut off (its texture's rectangle
+narrowed, the point moved by what the left loses), in sprite pixels */
+static boolean shadowrun_draw_sprite_cut(
+	long bitmap_index,
+	short sequence,
+	short x,
+	short y,
+	short cut_left,
+	short keep_right,
+	pixel32 color)
+{
+	struct bitmap_data const *bitmap = NULL;
+	real_rectangle2d const *clip = NULL;
+	real_rectangle2d cut;
+	point2d point;
+	real pixel;
+
+	if (bitmap_index == NONE)
+		return FALSE;
+	hud_retrieve_bitmap_and_bounding_rect(bitmap_index, sequence, 0, &bitmap, &clip);
+	if (!bitmap || !clip || bitmap->width <= 0)
+		return FALSE;
+	pixel = 1.0f / (real)bitmap->width;
+	cut = *clip;
+	cut.x0 = clip->x0 + (real)cut_left * pixel;
+	if (keep_right > 0)
+		cut.x1 = MIN(clip->x1, clip->x0 + (real)keep_right * pixel);
+	point.x = (short)(x + cut_left);
+	point.y = y;
+	hud_draw_bitmap_direct(bitmap, 0, &point, &cut, 1.0f, 0.0f, color, FALSE);
+	return TRUE;
+}
+
 /* the 2005 build's slot HUD (its 0x98E20, matg's Shadowrun element's
-sr_hud_medium at 0x170, hud_buy at 0x160): LB and LT boxes top left, RB and
-the weapon's wide RT box top right, each slot's item's icon and under it
-its cost; with the wheel open "Press to Assign" (an empty slot) or "Press
-to Replace" and, by RT, "Cast Now" or "Throw Now" (RT uses the wheel's
-item there); the weapon's name and "rounds/total" by its box; the essence
-column (0x87E00) up the left with "Cost:" pips for the wheel's item, the
-health column (0x874A0) up the right. Placed from its frames in the
-640 by 480 view; drawn with outlines where a map has no sr_hud_medium
-(the 2004 build's) */
+sr_hud_medium at 0x170, hud_buy at 0x160), polished: the same pieces and art,
+laid out again.
+FASA's own, in 640 by 480 units from Punny88's frame 03:
+LB sprite at (56, 40), LT at (56, 86), RB at (421, 40),
+RT at (339, 86), the sprites' own lines 77 long; LB's and LT's labels on the
+line, RT's name and rounds left of its box in the small font; "Name: $money"
+at (227, 46) in the large font; the menu's rows right-aligned at 291, 31
+apart; "Hold BACK for score" at (50, 146); the essence column at x 50, the
+health column at 576, 19 apart, from 30 above the view's foot.
+Polished: the clusters mirror each other, anchored 40 in from each edge
+of the canvas (wide screens too); each sprite's line cut to 12 so it runs
+from the box to where its label starts; the labels in the small font,
+two lines centered on their box (the name, then the count or the cost);
+the essence and health columns the same height and square size, their
+feet level with the foot of "Start Round" and "Lives"; the score hint at
+the bottom middle, or under the menu while it is open (the menu's own
+column: shadowrun_buy_menu_rasterize). With outlines where a map has no
+sr_hud_medium (the 2004 build's) */
 static void shadowrun_slot_hud_rasterize(
 	short local_player_index,
 	struct shadowrun_buy_menu *menu,
@@ -1757,45 +1815,74 @@ static void shadowrun_slot_hud_rasterize(
 	static real_argb_color const hud_blue = { 0.9f, 0.45882353f, 0.7294118f, 1.0f };
 	static real_argb_color const yellow = { 0.9f, 1.0f, 1.0f, 0.3f };
 	static real_argb_color const orange = { 0.9f, 1.0f, 0.5f, 0.0f };
-	static char const *const labels[3] = { "LB", "RB", "LT" };
+	static char const *const labels[4] = { "LB", "RB", "LT", "RT" };
 	long medium = tag_loaded('bitm', "shadowrunstuff\\hud\\sr_hud_medium");
 	long icons = tag_loaded('bitm', "shadowrunstuff\\hud_buy");
 	pixel32 const box_color = 0xE075BAFF;
-	short const right = (short)(window->x1 - 52);
+	/* (the canvas: the view's safe area is as far in on each side) */
+	short const width = (short)(window->x0 + window->x1);
+	short const margin = 40;
+	short const line = 12;
 	/* (its sequences: 1 LB, 3 RB, 0 LT, 2 RT; 4 to 7 the lit labels) */
 	static short const sequences[4] = { 1, 3, 0, 2 };
-	/* (the right side measured against Punny88's frame 03: its RB pill's
-	right edge 50 from the view's, the RT box from 415 to 543) */
-	short const xs[4] = { 56, (short)(right - 119), 56, (short)(right - 201) };
-	short const ys[4] = { 40, 40, 86, 86 };
-	/* (each box's square within its sprite, for the icon and the outline) */
-	short const box_xs[4] = { 99, (short)(right - 28), 99, (short)(right - 85) };
-	short const box_widths[4] = { 41, 40, 41, 131 };
+	/* (in each sprite: its box's left and right, its pill's outer edge) */
+	static short const box_left[4] = { 51, 84, 50, 75 };
+	static short const box_right[4] = { 89, 123, 88, 204 };
+	static short const pill_edge[4] = { 6, 167, 15, 240 };
+	short xs[4];
+	short const ys[4] = { 36, 36, 82, 82 };
+	short small_height;
+	long small_font = shadowrun_small_font(font_index, &small_height);
 	char text[96];
 	long slot;
 	long wheel_item = menu->wheel_open ? menu->wheel_slot : NONE;
 
+	/* (left: pills 40 in; right: mirrored) */
+	xs[0] = (short)(margin - pill_edge[0]);
+	xs[2] = (short)(margin - pill_edge[2] + 9);
+	xs[1] = (short)(width - margin - pill_edge[1]);
+	xs[3] = (short)(width - margin - 9 - pill_edge[3]);
 	for (slot = 0; slot < 4; slot++)
 	{
+		boolean right_side = slot == 1 || slot == 3;
 		long item = slot < 3 && menu->slots_set ? menu->slot_items[slot] : slot < 3 && slot == 2 ? 0 : NONE;
 		boolean flash = slot < 3 && game_time_get() < menu->slot_flash_time[slot] + 16 && menu->slot_flash_time[slot];
+		short box_x0 = (short)(xs[slot] + box_left[slot]);
+		short box_x1 = (short)(xs[slot] + box_right[slot]);
 		short box_y = (short)(ys[slot] + 6);
+		short center = (short)(ys[slot] + 25);
+		/* (its label from the line's end: left of the box on the right) */
+		short label_x = right_side ? (short)(box_x0 - line - 3) : (short)(box_x1 + line + 3);
+		short cut_left = right_side ? (short)(box_left[slot] - line) : 0;
+		short keep_right = right_side ? 0 : (short)(box_right[slot] + line);
+		short top = (short)(center - small_height);
+		short justification = right_side ? 1 : 0;
+		short text_x0 = right_side ? (short)(label_x - 200) : label_x;
+		short text_x1 = right_side ? label_x : (short)(label_x + 200);
 
-		if (!shadowrun_draw_sprite(medium, sequences[slot], xs[slot], ys[slot], 1.0f, box_color))
+		if (!shadowrun_draw_sprite_cut(medium, sequences[slot], xs[slot], ys[slot], cut_left, keep_right, box_color))
 		{
 			rectangle2d pill;
 
-			shadowrun_draw_outline(box_xs[slot], box_y, (short)(box_xs[slot] + box_widths[slot]), (short)(box_y + 40), box_color);
-			pill.y0 = (short)(box_y + 20 - line_height / 2 - 2);
-			pill.y1 = (short)(pill.y0 + line_height + 4);
-			pill.x0 = slot == 0 || slot == 2 ? 60 : (short)(right - 38);
+			shadowrun_draw_outline(box_x0, box_y, box_x1, (short)(box_y + 39), box_color);
+			pill.y0 = (short)(center - small_height / 2 - 3);
+			pill.y1 = (short)(center + small_height / 2 + 3);
+			pill.x0 = right_side ? (short)(width - margin - 34) : margin;
 			pill.x1 = (short)(pill.x0 + 34);
 			shadowrun_draw_outline(pill.x0, pill.y0, pill.x1, pill.y1, box_color);
-			shadowrun_draw_text(font_index, 2, &hud_blue, (short)(pill.y0 + 2), pill.x0, pill.y1, pill.x1,
-				slot < 3 ? labels[slot] : "RT");
+			shadowrun_draw_text(small_font, 2, &hud_blue, (short)(pill.y0 + 3), pill.x0, pill.y1, pill.x1, labels[slot]);
+			{
+				rectangle2d connector;
+
+				connector.y0 = (short)(center - 1);
+				connector.y1 = (short)(center + 1);
+				connector.x0 = right_side ? (short)(box_x0 - line) : box_x1;
+				connector.x1 = right_side ? box_x0 : (short)(box_x1 + line);
+				draw_quad(&connector, box_color);
+			}
 		}
 		if (flash)
-			shadowrun_draw_sprite(medium, (short)(sequences[slot] + 4), xs[slot], ys[slot], 1.0f, 0xFFFFFF40);
+			shadowrun_draw_sprite_cut(medium, (short)(sequences[slot] + 4), xs[slot], ys[slot], cut_left, keep_right, 0xFFFFFF40);
 		if (slot == 3)
 			continue;
 		if (item != NONE && item >= 0 && item < (long)NUMBEROF(shadowrun_slot_icons))
@@ -1803,8 +1890,9 @@ static void shadowrun_slot_hud_rasterize(
 			long cost = item > 0 ? labs(shadowrun_abilities_item_essence(player_index, shadowrun_slot_buy_ids[item])) : 0;
 			long pip;
 
-			shadowrun_draw_sprite(icons, shadowrun_slot_icons[item], (short)(box_xs[slot] + 4), (short)(box_y + 3), 1.0f,
+			shadowrun_draw_sprite(icons, shadowrun_slot_icons[item], (short)(box_x0 + 3), (short)(box_y + 3), 1.0f,
 				0xFFFFFFFF);
+			/* (under its name: the grenades' count, or its cost as a bar) */
 			if (item == 0)
 			{
 				struct unit_datum *unit = unit_get(unit_index);
@@ -1812,78 +1900,67 @@ static void shadowrun_slot_hud_rasterize(
 					unit->unit.current_grenade_index < NUMBER_OF_UNIT_GRENADE_TYPES ? unit->unit.current_grenade_index : 0;
 
 				snprintf(text, sizeof(text), "%ld", (long)unit->unit.grenade_counts[grenade]);
-				shadowrun_draw_text(font_index, 0, &hud_blue, (short)(box_y + 24), (short)(box_xs[slot] + 46),
-					(short)(box_y + 24 + line_height), (short)(box_xs[slot] + 120), text);
+				shadowrun_draw_text(small_font, justification, &hud_blue, center, text_x0,
+					(short)(center + small_height), text_x1, text);
 			}
-			/* (its cost, a bar under the box's name: placed approximately) */
 			for (pip = 0; pip < cost && pip < 8; pip++)
 			{
 				rectangle2d bar;
 
-				bar.x0 = (short)(box_xs[slot] + 46 + pip * 11);
-				bar.x1 = (short)(bar.x0 + 9);
-				bar.y0 = (short)(box_y + 26);
-				bar.y1 = (short)(bar.y0 + 6);
+				bar.x0 = right_side ? (short)(label_x - (pip + 1) * 9) : (short)(label_x + pip * 9);
+				bar.x1 = (short)(bar.x0 + 7);
+				bar.y0 = (short)(center + 3);
+				bar.y1 = (short)(bar.y0 + 5);
 				draw_quad(&bar, 0xE0FFFF4C);
 			}
 		}
-		/* (its label: by the box, away from the screen's edge) */
+		if (wheel_item != NONE)
 		{
-			short left = slot == 1 ? (short)(box_xs[slot] - 190) : (short)(box_xs[slot] + 46);
-			short right_edge = slot == 1 ? (short)(box_xs[slot] - 6) : (short)(box_xs[slot] + 240);
-
-			if (wheel_item != NONE)
-			{
-				shadowrun_draw_text(font_index, slot == 1 ? 1 : 0, &yellow, box_y, left, (short)(box_y + line_height), right_edge,
-					item == NONE ? "Press to Assign" : "Press to Replace");
-			}
-			else if (item != NONE)
-			{
-				shadowrun_draw_text(font_index, slot == 1 ? 1 : 0, &hud_blue, box_y, left, (short)(box_y + line_height), right_edge,
-					shadowrun_abilities_slot_name(item));
-			}
+			shadowrun_draw_text(small_font, justification, &yellow, top, text_x0, center, text_x1,
+				item == NONE ? "Press to Assign" : "Press to Replace");
+		}
+		else if (item != NONE)
+		{
+			shadowrun_draw_text(small_font, justification, &hud_blue, top, text_x0, center, text_x1,
+				shadowrun_abilities_slot_name(item));
 		}
 	}
 
 	/* "Hold BACK for score" (multiplayer_game_text's 100, Halo's for the
-	first 15 seconds, its own while the buy phase holds its menu: its
-	place in its frames, under LT's box; the keyboard's key named) */
-	if (game_engine_shadowrun_running() &&
+	first 15 seconds, its own while the buy phase holds its menu; the
+	keyboard's key named): the bottom middle, under the menu while it is
+	open (drawn there) */
+	if (game_engine_shadowrun_running() && !menu->open &&
 		(game_time_get() < 15 * TICKS_PER_SECOND || game_engine_shadowrun_menus_held()))
 	{
 		wchar_t message[64] = L"Hold BACK for score";
 		char ascii[64];
 		long index;
+		short top = (short)(window->y1 - 2 * line_height - small_height - 4);
 
 		input_abstraction_port_back_word(message, NUMBEROF(message));
 		for (index = 0; message[index] && index < (long)NUMBEROF(ascii) - 1; index++)
 			ascii[index] = message[index] < 0x80 ? (char)message[index] : '?';
 		ascii[index] = 0;
-		shadowrun_draw_text(font_index, 0, &hud_blue, 146, 50, (short)(146 + line_height), 330, ascii);
+		shadowrun_draw_text(small_font, 2, &hud_blue, top, 0, (short)(top + small_height), width, ascii);
 	}
 
 	/* the weapon's box: its icon inside (its weapon's HUD interface's
 	message icon, hud_msg_icons, its 0x99C3E), its name and rounds left of
-	it (its "%s", "%d/%d") */
+	it (its "%s", "%d/%d"), from the line's end */
 	{
 		struct unit_datum *unit = unit_get(unit_index);
 		long weapon_index = unit->unit.current_weapon_index >= 0 ?
 			unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
-		short box_y = (short)(ys[3] + 6);
-		/* (right-aligned 9 left of the box's border, in the HUD's smaller
-		font, as in its frames) */
-		short right_edge = (short)(box_xs[3] - 40);
+		short box_x0 = (short)(xs[3] + box_left[3]);
+		short box_x1 = (short)(xs[3] + box_right[3]);
+		short center = (short)(ys[3] + 25);
+		short right_edge = (short)(box_x0 - line - 3);
 		short left = (short)(right_edge - 200);
-		long small_font = hud_get_small_font_index();
-		struct font_header *small = small_font != NONE ? font_definition_get(small_font) : NULL;
-		short small_height = small ? (short)(small->ascending_height + small->leading_height + small->descending_height) : line_height;
-
-		if (small_font == NONE)
-			small_font = font_index;
 
 		if (wheel_item != NONE)
 		{
-			shadowrun_draw_text(small_font, 1, &orange, (short)(box_y + 2), left, (short)(box_y + 2 + small_height), right_edge,
+			shadowrun_draw_text(small_font, 1, &orange, (short)(center - small_height), left, center, right_edge,
 				wheel_item == 0 ? "Throw Now" : "Cast Now");
 		}
 		else if (weapon_index != NONE)
@@ -1903,7 +1980,7 @@ static void shadowrun_slot_hud_rasterize(
 					break;
 				}
 			}
-			shadowrun_draw_text(small_font, 1, &hud_blue, (short)(box_y + 2), left, (short)(box_y + 2 + small_height), right_edge, text);
+			shadowrun_draw_text(small_font, 1, &hud_blue, (short)(center - small_height), left, center, right_edge, text);
 		}
 		if (weapon_index != NONE)
 		{
@@ -1912,44 +1989,51 @@ static void shadowrun_slot_hud_rasterize(
 			long interface_index = weapon_definition ? *(long const *)(weapon_definition + 0x48C) : NONE;
 			byte const *weapon_interface = interface_index != NONE ? (byte const *)tag_get('wphi', interface_index) : NULL;
 
+			/* (its icon about the box's middle: the sprites' own points) */
 			if (weapon_interface)
 			{
 				shadowrun_draw_sprite(tag_loaded('bitm', "ui\\hud\\bitmaps\\combined\\hud_msg_icons"),
-					*(short const *)(weapon_interface + 0x13C), (short)(box_xs[3] - 13), (short)(box_y + 9), 1.0f, 0xFFB0D8FF);
+					*(short const *)(weapon_interface + 0x13C), (short)((box_x0 + box_x1) / 2 - 48),
+					(short)(ys[3] + 12), 1.0f, 0xFFB0D8FF);
 			}
 			snprintf(text, sizeof(text), "%d/%d", weapon->weapon.magazines[0].rounds_loaded,
 				weapon->weapon.magazines[0].rounds_total);
-			shadowrun_draw_text(small_font, 1, &hud_blue, (short)(box_y + 2 + small_height), left,
-				(short)(box_y + 2 + 2 * small_height), right_edge, text);
+			shadowrun_draw_text(small_font, 1, &hud_blue, center, left, (short)(center + small_height), right_edge, text);
 		}
 	}
 
-	/* the essence column up the left (its 0x87E00): a square each, full
-	blue, part, or dark; with the wheel open "Cost:" and its item's pips
-	by its foot */
+	/* the essence column (its 0x87E00) up the left and the health column
+	(its 0x874A0, eight squares lit to the unit's health) up the right: the
+	same height and squares, their feet level with "Start Round"'s and
+	"Lives"'s; with the wheel open "Cost:" and its item's pips by the
+	essence column's foot */
 	{
+		short const column_height = 150;
+		short const square = 12;
+		short bottom = (short)(window->y1 - line_height);
+		short essence_x = (short)(margin + 4);
+		short health_x = (short)(width - margin - 4 - square);
 		real essence;
 		long maximum;
+		long pip;
 
-		if (shadowrun_abilities_essence(player_index, &essence, &maximum))
+		if (shadowrun_abilities_essence(player_index, &essence, &maximum) && maximum > 0)
 		{
-			long pip;
-			short x = 50;
-			short bottom = (short)(window->y1 - 30);
+			real step = (real)(column_height - square) / (real)MAX(maximum - 1, 1);
 
 			for (pip = 0; pip < maximum && pip < 20; pip++)
 			{
 				rectangle2d box;
 				real fill = PIN(essence - (real)pip, 0.0f, 1.0f);
 
-				box.x0 = x;
-				box.x1 = (short)(x + 14);
-				box.y1 = (short)(bottom - pip * 19);
-				box.y0 = (short)(box.y1 - 14);
+				box.x0 = essence_x;
+				box.x1 = (short)(essence_x + square);
+				box.y1 = (short)(bottom - (short)(pip * step));
+				box.y0 = (short)(box.y1 - square);
 				draw_quad(&box, 0x60102040);
 				if (fill > 0.0f)
 				{
-					box.y0 = (short)(box.y1 - 14 * fill);
+					box.y0 = (short)(box.y1 - square * fill);
 					draw_quad(&box, 0xE03C96FF);
 				}
 			}
@@ -1957,49 +2041,45 @@ static void shadowrun_slot_hud_rasterize(
 			{
 				long cost = labs(shadowrun_abilities_item_essence(player_index, shadowrun_slot_buy_ids[wheel_item]));
 
-				shadowrun_draw_text(font_index, 0, &hud_blue, (short)(bottom - line_height + 2), (short)(x + 22),
-					(short)(bottom + 2), (short)(x + 80), "Cost:");
+				shadowrun_draw_text(small_font, 0, &hud_blue, (short)(bottom - small_height), (short)(essence_x + square + 8),
+					bottom, (short)(essence_x + square + 50), "Cost:");
 				for (pip = 0; pip < cost && pip < 10; pip++)
 				{
 					rectangle2d box;
 
-					box.x0 = (short)(x + 80 + pip * 12);
-					box.x1 = (short)(box.x0 + 9);
+					box.x0 = (short)(essence_x + square + 44 + pip * 11);
+					box.x1 = (short)(box.x0 + 8);
 					box.y1 = (short)(bottom - 2);
-					box.y0 = (short)(box.y1 - 9);
+					box.y0 = (short)(box.y1 - 8);
 					draw_quad(&box, 0xE03C96FF);
 				}
 			}
 		}
-	}
-
-	/* the health column up the right (its 0x874A0): eight green squares,
-	lit to the unit's health */
-	{
-		struct unit_datum *unit = unit_get(unit_index);
-		real health = PIN(unit->object.body_vitality, 0.0f, 1.0f);
-		long pip;
-		short x = (short)(window->x1 - 64);
-		short bottom = (short)(window->y1 - 30);
-
-		for (pip = 0; pip < 8; pip++)
 		{
-			rectangle2d box;
-			real fill = PIN(health * 8.0f - (real)pip, 0.0f, 1.0f);
+			struct unit_datum *unit = unit_get(unit_index);
+			real health = PIN(unit->object.body_vitality, 0.0f, 1.0f);
+			real step = (real)(column_height - square) / 7.0f;
 
-			box.x0 = x;
-			box.x1 = (short)(x + 14);
-			box.y1 = (short)(bottom - pip * 19);
-			box.y0 = (short)(box.y1 - 14);
-			draw_quad(&box, 0x60103010);
-			if (fill > 0.0f)
+			for (pip = 0; pip < 8; pip++)
 			{
-				box.y0 = (short)(box.y1 - 14 * fill);
-				draw_quad(&box, 0xE032E632);
+				rectangle2d box;
+				real fill = PIN(health * 8.0f - (real)pip, 0.0f, 1.0f);
+
+				box.x0 = health_x;
+				box.x1 = (short)(health_x + square);
+				box.y1 = (short)(bottom - (short)(pip * step));
+				box.y0 = (short)(box.y1 - square);
+				draw_quad(&box, 0x60103010);
+				if (fill > 0.0f)
+				{
+					box.y0 = (short)(box.y1 - square * fill);
+					draw_quad(&box, 0xE032E632);
+				}
 			}
 		}
 	}
 }
+
 
 void shadowrun_buy_menu_rasterize(
 	short local_player_index)
@@ -2049,6 +2129,15 @@ void shadowrun_buy_menu_rasterize(
 	else
 		view = render.camera.window_bounds.y0 < 50 ? 1 : 3;
 	offset_rectangle2d(&window, -render.camera.viewport_bounds.x0, -render.camera.viewport_bounds.y0);
+	{
+		static short logged_width = 0;
+
+		if (logged_width != window.x0 + window.x1)
+		{
+			logged_width = (short)(window.x0 + window.x1);
+			shadowrun_mode_log("HUD: its window (%d %d)-(%d %d)", window.x0, window.y0, window.x1, window.y1);
+		}
+	}
 	font = font_definition_get(font_index);
 	/* (a line: its font's ascent, descent and leading; in split screen
 	without the descent, 0x8E230 and 0x95C60) */
@@ -2232,6 +2321,10 @@ slot_hud_done:
 		long first, last, row;
 		real y;
 		boolean list_right = FALSE;
+		boolean polished = FALSE;
+		long small_font = font_index;
+		short small_height = line_height;
+		short list_x0 = 0;
 		struct player_datum *player = player_get(player_index);
 		long money = game_engine_shadowrun_money(player_index);
 
@@ -2267,41 +2360,36 @@ slot_hud_done:
 			}
 		}
 
-		/* (2005's: "Name: $money" over its rows, its rows from under the
-		slot boxes, right of their labels: placed from its frames) */
+		/* (2005's, polished: its own column below the slot clusters, a
+		little left of the middle, in the small font: "Name: $money" and the
+		page's name, then its rows, even, the one under the cursor on a bar;
+		FASA's had the name at (227, 46) over rows right-aligned at 291, 31
+		apart, in the large font) */
 		if (shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005)
 		{
 			char name[64];
+			char const *page_name = menu->races ? "Race" : menu->gifts ? "Gift" :
+				menu->page == _shadowrun_page_tech ? "Tech" : menu->page == _shadowrun_page_magic ? "Magic" :
+				menu->page == _shadowrun_page_weapons ? "Weapon" : "";
 
+			polished = TRUE;
+			small_font = shadowrun_small_font(font_index, &small_height);
+			list_x0 = (short)((window.x0 + window.x1) / 2 - 170);
 			shadowrun_player_name(player_index, name, sizeof(name));
 			snprintf(text, sizeof(text), "%s: $%ld", name, money);
-			/* (in the top row, right of LB's line: frame 03) */
-			shadowrun_draw_text(font_index, 0, &hud_blue, 46, 227, window.y1, 420, text);
-			/* (a page open: the categories stay in their column, the page's
-			in white, and its items and prices go right of them, under the
-			RT row and short of the health column) */
-			if (menu->gifts || (menu->page != _shadowrun_page_top && !menu->races))
+			shadowrun_draw_text(small_font, 0, &hud_blue, 142, (short)(list_x0 + 8), (short)(142 + small_height),
+				(short)(list_x0 + 200), text);
+			shadowrun_draw_text(small_font, 1, &white, 142, (short)(list_x0 + 150), (short)(142 + small_height),
+				(short)(list_x0 + 300), page_name);
 			{
-				long item;
-				short category_top = (short)(46 + line_height);
+				rectangle2d rule;
 
-				for (item = 0; item < NUMBER_OF_SHADOWRUN_BUY_ITEMS; item++)
-				{
-					struct shadowrun_buy_item const *entry = &shadowrun_buy_items[item];
-					short page;
-
-					if (entry->category != _shadowrun_page_top || !shadowrun_buy_item_present(item))
-						continue;
-					page = entry->id == 0x02 ? _shadowrun_page_tech : entry->id == 0x03 ? _shadowrun_page_magic :
-						entry->id == 0x04 ? _shadowrun_page_weapons : entry->id == 0x06 ? _shadowrun_page_gifts : NONE;
-					shadowrun_draw_text(font_index, 1,
-						(menu->gifts ? page == _shadowrun_page_gifts : page == menu->page) ? &white : &hud_blue,
-						category_top, 20, (short)(category_top + line_height), 291, entry->name);
-					category_top = (short)(category_top + (3 * line_height) / 2);
-				}
-				list_right = TRUE;
+				rule.x0 = list_x0;
+				rule.x1 = (short)(list_x0 + 300);
+				rule.y0 = (short)(142 + small_height + 1);
+				rule.y1 = (short)(rule.y0 + 1);
+				draw_quad(&rule, 0xA075BAFF);
 			}
-
 		}
 		else
 		/* the header: the player's name to the middle, the money past it */
@@ -2341,6 +2429,8 @@ slot_hud_done:
 		}
 		if (list_right)
 			y = 140.0f;
+		if (polished)
+			y = (real)(142 + small_height + 6);
 		for (row = first; row <= last; row++)
 		{
 			real_argb_color color = hud_blue;
@@ -2399,7 +2489,28 @@ slot_hud_done:
 				if (entry->category == _shadowrun_page_top || entry->price == 0)
 					price[0] = 0;
 			}
-			if (list_right)
+			if (polished)
+			{
+				if (row == cursor_row)
+				{
+					rectangle2d bar;
+
+					bar.x0 = list_x0;
+					bar.x1 = (short)(list_x0 + 300);
+					bar.y0 = (short)(top - 2);
+					bar.y1 = (short)(top + small_height + 1);
+					draw_quad(&bar, 0x8075BAFF);
+					color = white;
+				}
+				else if (color.red == black.red && color.green == black.green && color.blue == black.blue)
+					color = hud_blue;
+				shadowrun_draw_text(small_font, 0, &color, top, (short)(list_x0 + 8), (short)(top + small_height),
+					(short)(list_x0 + 200), name);
+				if (price[0])
+					shadowrun_draw_text(small_font, 1, &color, top, (short)(list_x0 + 150), (short)(top + small_height),
+						(short)(list_x0 + 236), price);
+			}
+			else if (list_right)
 			{
 				/* (name from 303, price right-aligned at 479) */
 				shadowrun_draw_text(font_index, 0, &color, top, (short)(middle + 12), (short)(top + line_height),
@@ -2426,8 +2537,8 @@ slot_hud_done:
 				long pip;
 
 				/* (short of the health column, x1 - 64) */
-				short pip_x = (short)(list_right ? middle + 192 : middle + 130);
-				short pip_size = (short)(list_right ? 8 : 10);
+				short pip_x = (short)(polished ? list_x0 + 244 : list_right ? middle + 192 : middle + 130);
+				short pip_size = (short)(polished ? 7 : list_right ? 8 : 10);
 				short pip_step = (short)(pip_size + 2);
 
 				for (pip = 0; pip < essence && pip_x + pip * pip_step + pip_size < window.x1 - 66; pip++)
@@ -2436,14 +2547,29 @@ slot_hud_done:
 
 					box.x0 = (short)(pip_x + pip * pip_step);
 					box.x1 = (short)(box.x0 + pip_size);
-					box.y0 = (short)(top + (line_height - pip_size) / 2);
+					box.y0 = (short)(top + ((polished ? small_height : line_height) - pip_size) / 2);
 					box.y1 = (short)(box.y0 + pip_size);
 					draw_quad(&box, 0xC0B3D4FF);
 					box.x0++; box.y0++; box.x1--; box.y1--;
 					draw_quad(&box, 0xC01A94FF);
 				}
 			}
-			y += 1.5f * (real)line_height;
+			y += polished ? (real)(small_height + 5) : 1.5f * (real)line_height;
+		}
+		/* (polished: the score hint under its rows) */
+		if (polished && game_engine_shadowrun_running())
+		{
+			wchar_t message[64] = L"Hold BACK for score";
+			char ascii[64];
+			long index;
+			short top = (short)(y + 6);
+
+			input_abstraction_port_back_word(message, NUMBEROF(message));
+			for (index = 0; message[index] && index < (long)NUMBEROF(ascii) - 1; index++)
+				ascii[index] = message[index] < 0x80 ? (char)message[index] : '?';
+			ascii[index] = 0;
+			shadowrun_draw_text(small_font, 0, &hud_blue, top, (short)(list_x0 + 8), (short)(top + small_height),
+				(short)(list_x0 + 300), ascii);
 		}
 	}
 }
