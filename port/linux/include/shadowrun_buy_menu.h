@@ -45,6 +45,21 @@ struct shadowrun_hud_state
 	long lives;
 	boolean zombie;   /* its player's 0x3F: "Z O M B I E" */
 	boolean overtime; /* the 2005 build's Assault: "Sudden Death: m:ss" (0xA0D00) */
+	/* port: the objective markers (ours, after HCH's Team HUD 2): a
+	carried artifact on its carrier, a loose one, and while the player
+	carries one, the delivery points */
+	long objective_count;
+	struct
+	{
+		real_point3d position;
+		long kind;
+	} objectives[8];
+};
+enum
+{
+	_shadowrun_objective_carrier,
+	_shadowrun_objective_loose,
+	_shadowrun_objective_delivery,
 };
 boolean game_engine_shadowrun_hud_state(long player_index, struct shadowrun_hud_state *state);
 

@@ -82,6 +82,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "text/font_group.h"
 #include "units/units.h"
 #include "hs/hs.h"
+#include "ai/ai_script.h"
 #include "camera/director.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
@@ -1263,6 +1264,72 @@ static void shadowrun_test_plan(
 	}
 	else if (!strcmp(text, "unwheel"))
 		menu->test_wheel = FALSE;
+	else if (!strncmp(text, "tp:", 3) || !strcmp(text, "tobody"))
+	{
+		/* (tp:<x> <y> <z> <yaw degrees>: the player's unit put there; tobody:
+		a unit and a half from the nearest body, facing it, for
+		Resurrection) */
+		struct player_datum *player = player_try_and_get(player_index);
+		long unit_index = player ? player->unit_index : NONE;
+		struct unit_datum *unit = unit_index != NONE ? (struct unit_datum *)object_try_and_get(unit_index) : NULL;
+		real_point3d position;
+		real yaw = 0.0f;
+		boolean found = FALSE;
+
+		if (unit && text[0] == 't' && text[1] == 'p')
+		{
+			found = sscanf(text + 3, "%f %f %f %f", &position.x, &position.y, &position.z, &yaw) >= 3;
+			yaw *= 0.017453292f;
+		}
+		else if (unit)
+		{
+			struct object_iterator iterator;
+			struct object_datum *object;
+			real best = 1.0e9f;
+
+			object_iterator_new(&iterator, FLAG(_object_type_biped), 0);
+			while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+			{
+				real distance;
+
+				if (!TEST_FLAG(object->object.damage_flags, _object_dead_bit) || iterator.index == unit_index)
+					continue;
+				distance = distance_squared3d(&object->object.bounding_sphere_center, &unit->object.position);
+				if (distance < best)
+				{
+					real_vector3d away;
+
+					best = distance;
+					vector_from_points3d(&object->object.bounding_sphere_center, &unit->object.position, &away);
+					away.k = 0.0f;
+					if (normalize3d(&away) == 0.0f)
+						away.i = 1.0f;
+					position = object->object.bounding_sphere_center;
+					position.x += away.i * 1.2f;
+					position.y += away.j * 1.2f;
+					position.z += 0.5f;
+					yaw = (real)atan2(-away.j, -away.i);
+					found = TRUE;
+				}
+			}
+		}
+		if (found)
+		{
+			real_vector3d forward;
+
+			forward.i = (real)cos(yaw);
+			forward.j = (real)sin(yaw);
+			forward.k = 0.0f;
+			object_set_position(unit_index, &position, &forward, NULL);
+			unit->unit.desired_facing_vector = forward;
+			unit->unit.desired_aiming_vector = forward;
+			unit->unit.aiming_vector = forward;
+			shadowrun_mode_log("test: player at %.2f %.2f %.2f facing %.0f", position.x, position.y, position.z,
+				yaw * 57.29578f);
+		}
+		else
+			shadowrun_mode_log("test: %s: nowhere to go", text);
+	}
 	else if (!strcmp(text, "gather"))
 	{
 		/* (every other player's unit put half a unit in front of this
@@ -1287,6 +1354,16 @@ static void shadowrun_test_plan(
 	}
 	else if (!strncmp(text, "hs:", 3))
 		hs_compile_and_evaluate(text + 3);
+	else if (!strncmp(text, "count:", 6))
+	{
+		/* (count:<encounter or squad>: its living actors logged) */
+		long reference;
+
+		if (ai_index_from_string(global_scenario_get(), text + 6, &reference))
+			shadowrun_mode_log("test: %s has %d living", text + 6, (int)ai_scripting_living_count(reference));
+		else
+			shadowrun_mode_log("test: no ai %s", text + 6);
+	}
 	else if (!strncmp(text, "look:", 5))
 	{
 		/* (the flying camera that far in front of the player's unit,
@@ -2381,6 +2458,55 @@ slot_hud_done:
 			ascii[index] = 0;
 			shadowrun_draw_text(font_index, 2, &hud_blue, (short)(screen.y - 2 * line_height),
 				(short)(screen.x - 100), (short)(screen.y - line_height), (short)(screen.x + 100), ascii);
+		}
+	}
+
+	/* port: the objective markers, our own (config.toml's
+	shadowrun.objective_marker, on by default). After HCH's Team HUD 2 for
+	the 2004 build, which marks the artifact for both teams: over its
+	carrier in red, lying loose in blue, and for the carrier its delivery
+	point in yellow; each with its distance in meters (a world unit is ten
+	feet). One pinned to the window's edge when it is off it; none behind
+	the camera */
+	{
+		int config_boolean(const char *name);
+		struct shadowrun_hud_state objective_state;
+		struct object_datum *self = object_get(unit_index);
+		long objective;
+
+		if (config_boolean("shadowrun.objective_marker") && game_engine_shadowrun_hud_state(player_index, &objective_state))
+		{
+			for (objective = 0; objective < objective_state.objective_count; objective++)
+			{
+				static unsigned long const fills[3] = { 0xE0FF3030, 0xE03090FF, 0xE0FFD040 };
+				static real_argb_color const colors[3] = {
+					{ 0.9f, 1.0f, 0.35f, 0.35f }, { 0.9f, 0.4f, 0.65f, 1.0f }, { 0.9f, 1.0f, 0.85f, 0.3f } };
+				long kind = objective_state.objectives[objective].kind;
+				real_point3d position = objective_state.objectives[objective].position;
+				real_point3d view_point;
+				real_point2d screen;
+				rectangle2d box;
+				short x, y;
+				real meters = 3.048f * sqrtf(distance_squared3d(&position, &self->object.bounding_sphere_center));
+
+				matrix4x3_transform_point(&render.frustum.world_to_view, &position, &view_point);
+				if (!render_camera_view_to_screen(&render.camera, &render.frustum, &view_point, &screen))
+					continue;
+				screen.x -= (real)render.camera.viewport_bounds.x0;
+				screen.y -= (real)render.camera.viewport_bounds.y0;
+				x = (short)PIN(screen.x, (real)(window.x0 + 12), (real)(window.x1 - 12));
+				y = (short)PIN(screen.y, (real)(window.y0 + 12), (real)(window.y1 - 2 * line_height - 4));
+				/* (a small diamond: three stacked bars) */
+				box.x0 = (short)(x - 2); box.x1 = (short)(x + 3); box.y0 = (short)(y - 6); box.y1 = (short)(y + 7);
+				draw_quad(&box, fills[kind]);
+				box.x0 = (short)(x - 4); box.x1 = (short)(x + 5); box.y0 = (short)(y - 4); box.y1 = (short)(y + 5);
+				draw_quad(&box, fills[kind]);
+				box.x0 = (short)(x - 6); box.x1 = (short)(x + 7); box.y0 = (short)(y - 2); box.y1 = (short)(y + 3);
+				draw_quad(&box, fills[kind]);
+				snprintf(text, sizeof(text), "%dm", (int)(meters + 0.5f));
+				shadowrun_draw_text(font_index, 2, &colors[kind], (short)(y + 8), (short)(x - 60), (short)(y + 8 + line_height),
+					(short)(x + 60), text);
+			}
 		}
 	}
 

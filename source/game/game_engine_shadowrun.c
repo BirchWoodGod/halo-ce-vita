@@ -1621,6 +1621,56 @@ boolean game_engine_shadowrun_hud_state(
 	this update's stops early outside one, so it is read in one only) */
 	state->zombie = state->phase == 0 && round_player->zombie;
 	state->lives = shadowrun_globals.team_lives[shadowrun_team(player_get(player_index)->team_index)] + 1;
+	/* port: the objective markers (our own, after HCH's Team HUD 2 for the
+	2004 build: the carrier's in red over its head, a loose artifact's in
+	blue, and the carrier's own delivery points), for both teams; not
+	between rounds */
+	if (state->phase == 0)
+	{
+		long artifact;
+
+		for (artifact = 0; artifact < MAXIMUM_SHADOWRUN_ARTIFACTS; artifact++)
+		{
+			long weapon_index = shadowrun_globals.artifacts[artifact];
+			long carrier;
+			real_point3d position;
+
+			if (weapon_index == NONE || !object_try_and_get_and_verify_type(weapon_index, _object_mask_weapon))
+				continue;
+			carrier = ctf_find_flag_carrier(weapon_index);
+			if (carrier == player_index)
+			{
+				long point;
+
+				for (point = 0; point < MAXIMUM_SHADOWRUN_ARTIFACTS && state->objective_count < NUMBEROF(state->objectives); point++)
+				{
+					if (!shadowrun_globals.capture_points[point])
+						continue;
+					state->objectives[state->objective_count].position = shadowrun_globals.capture_points[point]->position;
+					state->objectives[state->objective_count].position.z += 0.6f;
+					state->objectives[state->objective_count++].kind = _shadowrun_objective_delivery;
+				}
+				continue;
+			}
+			if (state->objective_count >= NUMBEROF(state->objectives))
+				break;
+			if (carrier != NONE && player_get(carrier)->unit_index != NONE)
+			{
+				struct object_datum *unit = object_get(player_get(carrier)->unit_index);
+
+				position = unit->object.bounding_sphere_center;
+				position.z += unit->object.bounding_sphere_radius + 0.2f;
+			}
+			else
+			{
+				item_get_position_even_if_in_inventory(weapon_index, &position);
+				position.z += 0.4f;
+			}
+			state->objectives[state->objective_count].position = position;
+			state->objectives[state->objective_count++].kind = carrier != NONE ? _shadowrun_objective_carrier :
+				_shadowrun_objective_loose;
+		}
+	}
 	return TRUE;
 }
 
