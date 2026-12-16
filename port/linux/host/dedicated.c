@@ -1098,6 +1098,9 @@ static void skip_entry(
 	}
 }
 
+/* (game_engine_shadowrun.c) a Shadowrun game type is being played */
+boolean game_engine_shadowrun_running(void);
+
 /* the playlist's entry (or the map and game type a command chose), set on
 the server (in its pregame) */
 static boolean set_entry(
@@ -1432,7 +1435,9 @@ void dedicated_server_update(
 				dedicated.score = score;
 				dedicated.score_time = now;
 			}
-			else if (dedicated.idle_limit && game_engine_can_score() &&
+			/* (not a Shadowrun game: its rounds end on their clock and its
+			game after its rounds, and a round won adds to no score) */
+			else if (dedicated.idle_limit && game_engine_can_score() && !game_engine_shadowrun_running() &&
 				now - dedicated.score_time >= (unsigned long)dedicated.idle_limit * 60000)
 			{
 				error(_error_silent, "dedicated: no score in %ld minutes; ending the game", dedicated.idle_limit);
