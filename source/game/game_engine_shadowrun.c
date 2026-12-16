@@ -760,6 +760,7 @@ static boolean shadowrun_engine_initialize_for_new_map(
 			if (weapon_index == NONE)
 			{
 				error(_error_silent, "failed to create the flag");
+				shadowrun_mode_log("artifact: %ld not made: this map's globals have no flag object", index);
 				continue;
 			}
 			weapon_get(weapon_index)->object.owner_team_index = SHADOWRUN_ARTIFACT_TEAM;

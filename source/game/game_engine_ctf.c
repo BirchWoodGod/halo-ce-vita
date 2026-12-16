@@ -1250,6 +1250,10 @@ long ctf_create_flag_object(
 	object_placement_data_new(&placement_data, flag_definition_index, NONE);
 	placement_data.position = flag->position;
 	weapon_index = object_new(&placement_data);
+	/* port: a map whose globals have no flag (The Artifact played as an
+	arena) gets none, its callers' NONE, not a halt */
+	if (weapon_index == NONE)
+		return NONE;
 	object_set_automatic_deactivation(weapon_index, FALSE);
 	OutputDebugString("created a flag");
 
