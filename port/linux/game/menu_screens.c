@@ -370,6 +370,10 @@ static struct
 	long under_tag;
 	/* the controller of the last button */
 	short controller;
+	/* a nested page's frame: the screen's header picture left out (its
+	title is the page's: menu_screens_render), and whether one was */
+	boolean header_hidden;
+	boolean header_left_out;
 } menu_screens;
 
 /* ---------- the screens of the other files */
@@ -1438,6 +1442,12 @@ boolean menu_screens_widget_frame(
 		char const *name;
 		short x, y;
 
+		if (pc_menu_widget_child(tag_name, child, &name, &x, &y) && menu_screens.header_hidden &&
+			strstr(name, "header_"))
+		{
+			menu_screens.header_left_out = TRUE;
+			continue;
+		}
 		if (pc_menu_widget_child(tag_name, child, &name, &x, &y) && !prompt_widget(name) &&
 			pc_menu_widget_look(name, &child_look) && child_look.bitmap && !child_look.font && !child_look.child_count)
 		{
@@ -1924,7 +1934,24 @@ void menu_screens_render(
 	screen = screen_now();
 	menu_screens.target_count = 0;
 	ui_style_clock((unsigned int)system_milliseconds());
-	menu_screens_page_frame(screen->title);
+	/* (a nested page, UPDATES or VIEW: its own title, its row's label, in
+	place of the screen's) */
+	if (menu_screens.page > 0 && screen->pages[menu_screens.page].label)
+	{
+		char const *title = screen->pages[menu_screens.page].label;
+
+		menu_screens.header_hidden = TRUE;
+		menu_screens.header_left_out = FALSE;
+		menu_screens_page_frame(title);
+		menu_screens.header_hidden = FALSE;
+		if (menu_screens.header_left_out)
+		{
+			ui_overlay_text_glow(UI_FONT_TITLE, TITLE_SIZE, TITLE_X, TITLE_Y, UI_ALIGN_LEFT, COLOR_TITLE, COLOR_TITLE_GLOW,
+				title);
+		}
+	}
+	else
+		menu_screens_page_frame(screen->title);
 
 	count = page_lines(menu_screens.page, lines);
 	chosen = menu_screens.row[menu_screens.page];
