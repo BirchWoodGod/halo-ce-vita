@@ -1263,6 +1263,28 @@ static void shadowrun_test_plan(
 	}
 	else if (!strcmp(text, "unwheel"))
 		menu->test_wheel = FALSE;
+	else if (!strcmp(text, "gather"))
+	{
+		/* (every other player's unit put half a unit in front of this
+		one's: for the dwarf's field) */
+		struct player_datum *player = player_try_and_get(player_index);
+		struct unit_datum *unit = player && player->unit_index != NONE ?
+			(struct unit_datum *)object_try_and_get(player->unit_index) : NULL;
+		struct data_iterator iterator;
+		struct player_datum *other;
+
+		data_iterator_new(&iterator, player_data);
+		while (unit && (other = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			real_point3d position = unit->object.position;
+
+			if (iterator.datum_index == player_index || other->unit_index == NONE)
+				continue;
+			position.x += unit->object.forward.i * 0.5f;
+			position.y += unit->object.forward.j * 0.5f;
+			object_set_position(other->unit_index, &position, NULL, NULL);
+		}
+	}
 	else if (!strncmp(text, "hs:", 3))
 		hs_compile_and_evaluate(text + 3);
 	else if (!strncmp(text, "look:", 5))

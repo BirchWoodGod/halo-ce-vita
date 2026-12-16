@@ -3202,6 +3202,60 @@ static void shadowrun_race_apply(
 		unit->object.maximum_body_vitality = *(real const *)(race + 0x128);
 }
 
+/* the dwarf's antimagic field (its 0x1724D0): see shadowrun_race_update */
+static void shadowrun_antimagic_field_update(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *race)
+{
+	real radius = *(real const *)(race + 0x320);
+	struct tag_block const *drains = (struct tag_block const *)(race + 0x35C);
+	long effect = *(long const *)(race + 0x31C);
+	byte const *level = race;
+	real maximum = (real)*(long const *)(level + SHADOWRUN_LEVEL_ESSENCE_MAXIMUM);
+	boolean once_a_second = game_time_get() % TICKS_PER_SECOND == 0;
+	long index;
+
+	if (radius <= 0.0f)
+		return;
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct shadowrun_unit_abilities *other = &shadowrun_units[index];
+		struct unit_datum *other_unit;
+		byte const *drain_element;
+		real drain;
+
+		if (other == abilities || other->unit_index == NONE || other->unit_index == 0 ||
+			!(other_unit = (struct unit_datum *)object_try_and_get(other->unit_index)) ||
+			other_unit->object.type != _object_type_biped ||
+			TEST_FLAG(other_unit->object.damage_flags, _object_dead_bit) || other->essence <= 0.0f)
+		{
+			continue;
+		}
+		if (distance_squared3d(&other_unit->object.bounding_sphere_center, &unit->object.bounding_sphere_center) >
+			radius * radius)
+		{
+			continue;
+		}
+		drain_element = shadowrun_block_element(drains, shadowrun_player_race(other_unit->unit.player_index), 0x200);
+		drain = drain_element ? *(real const *)(drain_element + 0x100) / (real)TICKS_PER_SECOND : 0.0f;
+		if (drain <= 0.0f)
+			continue;
+		drain = MIN(drain, other->essence);
+		other->essence -= drain;
+		other->essence_ticks = 0;
+		abilities->essence = MIN(abilities->essence + drain, maximum);
+		if (once_a_second)
+		{
+			if (effect != NONE)
+				effect_new_from_object(effect, other->unit_index, other->unit_index, NONE, 0.0f, 0.0f, NULL, NULL);
+			shadowrun_mode_log("antimagic: dwarf %08lX drains unit %08lX (%.1f essence left; the dwarf %.1f)",
+				(unsigned long)unit_index, (unsigned long)other->unit_index, other->essence, abilities->essence);
+		}
+	}
+}
+
 /* its race each tick (the 2005 build's unit_update_sr 0x17DF10, at its
 0x17E4CF), from the race's flags (0xFC):
 - its head (0x1740D0 to 0x16C670): the race's scenery (0x104, its index
@@ -3220,8 +3274,13 @@ static void shadowrun_race_apply(
   0x214 a tick; its size grows from 0x100 to 0x228 with the rage's root,
   0x22C a second. Not here: its colors and the 0x204..0x220 pairs it
   also blends by the rage;
-- 8, the dwarf's antimagic field (0x1724D0, radius 0x320): not here (see
-  NOTES) */
+- 8, the dwarf's antimagic field (0x1724D0, 0x172350): each unit within
+  its radius (0x320) with essence loses its race's drain a second (the
+  block at 0x35C, 0x200 each, its 0x100: 5 a human's, troll's and elf's,
+  none a dwarf's), which the dwarf takes (0x16C9B0) up to its most; its
+  effect (0x310, index 0x31C) on each such unit, once a second. Not here:
+  its end to magic objects in the field (their 0x1B0 flags 0x2C: FASA's
+  0x3DA90 on them within three quarters of their own reach) */
 static void shadowrun_race_update(
 	long unit_index,
 	struct unit_datum *unit,
@@ -3336,6 +3395,9 @@ static void shadowrun_race_update(
 					abilities->rage, unit->object.scale);
 		}
 	}
+	/* (the dwarf's antimagic field) */
+	if (TEST_FLAG(flags, 3))
+		shadowrun_antimagic_field_update(unit_index, unit, abilities, race);
 	abilities->last_vitality = vitality;
 }
 
