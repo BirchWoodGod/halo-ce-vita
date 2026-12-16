@@ -7224,6 +7224,21 @@ again: the next game may be another), with a notice; the host plays on.
 Nothing happens in any other game, but to a Delta machine whose HELLO is
 under its platform's floor in the legacy table in use (delta.h, "platform
 floors"), which is dropped the same way in any game */
+/* port: (Shadowrun mode) whether a machine is a 64 MB Xbox (its Delta
+key's memory class) while the 2005 build's content is merged into the
+arenas (shadowrun_content.c, unless HALO_SHADOWRUN_CONTENT=2004): more than
+its memory loads */
+static boolean network_game_server_shadowrun_memory_short(
+	long machine_index)
+{
+	char const *content = getenv("HALO_SHADOWRUN_CONTENT");
+	int memory_class = delta_peer_game_machine_memory_class((int)machine_index);
+
+	return !(content && !strcmp(content, "2004")) &&
+		delta_peer_game_machine_platform((int)machine_index) == _delta_platform_xbox &&
+		memory_class && memory_class < 7 ? TRUE : FALSE;
+}
+
 static void network_game_server_delta_refusals(
 	struct network_game_server *server)
 {
@@ -7273,7 +7288,8 @@ static void network_game_server_delta_refusals(
 				network_game_server_client_machine_is_virtual(machine) ||
 				machine->machine_index < 0 || machine->machine_index >= MAXIMUM_NETWORK_MACHINE_COUNT ||
 				delta_peer_game_machine_pending(machine->machine_index) ||
-				!delta_peer_game_machine_lacks(machine->machine_index, _delta_capability_shadowrun))
+				(!delta_peer_game_machine_lacks(machine->machine_index, _delta_capability_shadowrun) &&
+				!network_game_server_shadowrun_memory_short(machine->machine_index)))
 			{
 				refused_addresses[index] = 0;
 				continue;
@@ -7282,11 +7298,17 @@ static void network_game_server_delta_refusals(
 			if (refused_addresses[index] == address && address)
 				continue;
 			refused_addresses[index] = address;
-			distributed_send_notice_to_machine(machine->machine_index, SHADOWRUN_MODE_NEEDS_SHADOWTHINGY);
-			if (network_game_server_drop_machine(machine->machine_index, _rejection_code_version_too_old))
 			{
-				network_event("shadowrun: client machine #%ld lacks the Shadowrun capability: dropped",
-					(long)machine->machine_index);
+				boolean memory_short = !delta_peer_game_machine_lacks(machine->machine_index, _delta_capability_shadowrun);
+
+				distributed_send_notice_to_machine(machine->machine_index, memory_short ?
+					SHADOWRUN_MODE_NEEDS_128_MB_XBOX : SHADOWRUN_MODE_NEEDS_SHADOWTHINGY);
+				if (network_game_server_drop_machine(machine->machine_index, _rejection_code_version_too_old))
+				{
+					network_event("shadowrun: client machine #%ld %s: dropped", (long)machine->machine_index,
+						memory_short ? "is a 64 MB Xbox, and the 2005 content is merged" :
+						"lacks the Shadowrun capability");
+				}
 			}
 			continue;
 		}

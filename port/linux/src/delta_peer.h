@@ -1140,6 +1140,7 @@ int delta_peer_machine_legacy_version(const struct delta_peer *peer, int machine
 /* ... and the platform its HELLO's key names: 0 (unknown) for one without a
 session */
 int delta_peer_machine_platform(const struct delta_peer *peer, int machine_index);
+int delta_peer_machine_memory_class(const struct delta_peer *peer, int machine_index);
 /* the host's: which machines of its game are its own computer players (the
 multiplayer bots, port/linux/game/mpbots.c: a machine with no connection,
 one player each), bots[machine_index] not 0 for each (NULL: none). Each
@@ -1626,6 +1627,9 @@ no Delta, or the machine no session */
 int delta_peer_game_machine_under_floor(int machine_index);
 /* ... and the platform its HELLO's key names (0 as for the version) */
 int delta_peer_game_machine_platform(int machine_index);
+/* ... and the memory class its HELLO's key names (log2 of megabytes: 6 a
+64 MB Xbox; 0 as for the version, or unknown) */
+int delta_peer_game_machine_memory_class(int machine_index);
 /* whether this machine is under its own platform's floor in the legacy
 table in use, by the network version its HELLO says: a host of ours drops
 it, so it joins no Delta host (and the floor, through *oldest, if asked) */
