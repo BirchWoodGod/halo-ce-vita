@@ -7992,6 +7992,8 @@ struct game_variant *game_engine_get_variant_by_name(
 	/* port: the Shadowrun prototype's, in Shadowrun mode */
 	else if (shadowrun_mode_active() && csstrcmp(name, "shadowrun") == 0)
 		result = *build_game_variant_shadowrun(&temporary);
+	else if (shadowrun_mode_active() && csstrcmp(name, "assault") == 0)
+		result = *build_game_variant_shadowrun_assault(&temporary);
 #ifdef HALO_GAME_BROWSER
 	else if (csstrcmp(name, "bomb") == 0)
 		result = *build_game_variant_bomb(&temporary);

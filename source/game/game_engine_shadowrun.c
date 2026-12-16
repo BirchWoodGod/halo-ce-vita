@@ -36,6 +36,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/game_globals.h"
 #include "game/game.h"
 #include "game/players.h"
+#include "physics/collisions.h"
 #include "game/players_runtime.h"
 #include "items/items.h"
 #include "items/weapons.h"
@@ -274,15 +275,19 @@ static void shadowrun_read_settings(
 		(struct tag_block const *)((byte const *)global_game_globals + SHADOWRUN_GLOBALS_SETTINGS_OFFSET) : NULL;
 
 	shadowrun_globals.settings = shadowrun_default_settings;
-	shadowrun_globals.build_2005 = shadowrun_mode_open_map_2005();
+	/* (the game type's rules: Assault, the 2005 build's, or ShadowRun, the
+	2004 build's; on any map: game_engine_shadowrun_assault) */
+	shadowrun_globals.build_2005 = game_engine_shadowrun_assault();
 	shadowrun_globals.overtime = FALSE;
 	shadowrun_globals.overtime_ticks = 0;
 	shadowrun_globals.money_share = 0.0f;
+	shadowrun_mode_log("game type: %s (the %s build's rules)", shadowrun_globals.build_2005 ? "Assault" : "ShadowRun",
+		shadowrun_globals.build_2005 ? "2005" : "2004");
 	if (block && block->count > 0 && block->address)
 	{
 		shadowrun_globals.settings = *TAG_BLOCK_GET_ELEMENT(block, 0, struct shadowrun_settings);
 		/* (the 2005 build's maps: its longer element) */
-		if (shadowrun_globals.build_2005)
+		if (shadowrun_globals.build_2005 && shadowrun_mode_open_map_2005())
 		{
 			byte const *element = (byte const *)TAG_BLOCK_GET_ELEMENT(block, 0, struct shadowrun_settings);
 
@@ -419,6 +424,40 @@ static long shadowrun_capture_point_near(
 			return point;
 	}
 	return NONE;
+}
+
+/* port: whether the carrier is on the capture point's side of the walls:
+both builds test only 1 world unit from it (0x96490), which on RNA Yard
+R6, whose point sits by a wall, scores from outside the building (Punny88).
+A clear line through the structure from the point, a little up, to the
+carrier's middle: FASA's zone is a place in the room. Logged once when it
+refuses */
+static boolean shadowrun_capture_point_reaches(
+	struct scenario_netgame_flag const *flag,
+	struct unit_datum const *unit)
+{
+	static long logged_time = NONE;
+	struct collision_result collision;
+	real_point3d origin = flag->position;
+	real_point3d target = unit->object.bounding_sphere_center;
+	real_vector3d vector;
+
+	origin.z += 0.3f;
+	vector.i = target.x - origin.x;
+	vector.j = target.y - origin.y;
+	vector.k = target.z - origin.z;
+	if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+			FLAG(_collision_test_back_facing_surfaces_bit), &origin, &vector, NONE, &collision))
+	{
+		return TRUE;
+	}
+	if (logged_time == NONE || game_time_get() > logged_time + 5 * TICKS_PER_SECOND)
+	{
+		shadowrun_mode_log("artifact: carrier at (%.2f %.2f %.2f) is within reach of the capture point but behind a wall: "
+			"not captured", target.x, target.y, target.z);
+		logged_time = game_time_get();
+	}
+	return FALSE;
 }
 
 /* the squared distance to the nearest artifact lying loose (its 0x96680) */
@@ -1048,7 +1087,7 @@ static void shadowrun_engine_player_update(
 	{
 		long point = shadowrun_capture_point_near(&unit->object.position, 1.0f);
 
-		if (point == NONE)
+		if (point == NONE || !shadowrun_capture_point_reaches(shadowrun_globals.capture_points[point], unit))
 			return;
 		shadowrun_globals.capturing = TRUE;
 		shadowrun_globals.capture_point = point;
@@ -1584,6 +1623,27 @@ void game_engine_shadowrun_network_set_player(
 	round_player->death_round = player->death_round;
 	round_player->last_survivor = player->last_survivor;
 	round_player->zombie = player->zombie;
+}
+
+/* port: the 2005 build's Assault rather than the 2004 build's ShadowRun:
+the variant's first byte (its own union, unused by its game type) */
+boolean game_engine_shadowrun_assault(
+	void)
+{
+	struct game_variant const *variant = game_engine_get_variant();
+
+	return variant && variant->game_engine_index == game_engine_shadowrun &&
+		((byte const *)&variant->game_engine_variant)[0] != 0;
+}
+
+/* port: the 2005 build's Assault: its ShadowRun variant with its rules
+(the time running out with the artifact out: overtime, then blue's) */
+struct game_variant *build_game_variant_shadowrun_assault(
+	struct game_variant *variant)
+{
+	build_game_variant_shadowrun(variant);
+	((byte *)&variant->game_engine_variant)[0] = 1;
+	return variant;
 }
 
 /* its own executable's default gametype (its first): ShadowRun, teams,

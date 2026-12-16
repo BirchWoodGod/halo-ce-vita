@@ -18,6 +18,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 /* whether the ShadowRun game type is being played */
 boolean game_engine_shadowrun_running(void);
+/* the 2005 build's Assault rules, not the 2004 build's ShadowRun */
+boolean game_engine_shadowrun_assault(void);
 /* a player's money (its player's 0x178), and set */
 long game_engine_shadowrun_money(long player_index);
 void game_engine_shadowrun_set_money(long player_index, long money);

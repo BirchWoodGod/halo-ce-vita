@@ -1642,6 +1642,99 @@ static void shadowrun_draw_outline(
 	draw_quad(&edge, color);
 }
 
+/* a line of 2 by 2 squares, for the wheel's cells */
+static void shadowrun_draw_line(
+	real x0,
+	real y0,
+	real x1,
+	real y1,
+	pixel32 color)
+{
+	real length = (real)sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+	long steps = (long)(length / 1.5f) + 1;
+	long step;
+
+	for (step = 0; step <= steps; step++)
+	{
+		real t = (real)step / (real)steps;
+		rectangle2d dot;
+
+		dot.x0 = (short)(x0 + (x1 - x0) * t);
+		dot.y0 = (short)(y0 + (y1 - y0) * t);
+		dot.x1 = (short)(dot.x0 + 2);
+		dot.y1 = (short)(dot.y0 + 2);
+		draw_quad(&dot, color);
+	}
+}
+
+/* the 2005 build's magic wheel (its 0x96590, its places from 0x297234 in
+records of 12 bytes): a ring of five-sided cells around the middle, a
+little low, each with its magic's hud_buy icon, faint unless owned, the
+one taken outlined in yellow; its name under the ring with its cost as a
+bar. Placed from Punny88's frame of it (05); drawn as outlines and
+hud_buy's icons, its own art (srud's magic_icons, 0x410) not used yet */
+static void shadowrun_pentagon_wheel_rasterize(
+	struct shadowrun_buy_menu *menu,
+	long player_index,
+	long font_index,
+	short line_height)
+{
+	static real_argb_color const hud_blue = { 0.9f, 0.45882353f, 0.7294118f, 1.0f };
+	long icons = tag_loaded('bitm', "shadowrunstuff\\hud_buy");
+	real const center_x = 320.0f, center_y = 265.0f, ring = 62.0f, cell = 33.0f;
+	long slots[9];
+	long count = 0, place, index;
+	long chosen = NONE;
+
+	/* (its places: the magic, the grenade not on it, in 2004's order) */
+	for (place = 1; place < 9; place++)
+	{
+		long slot = shadowrun_wheel_slots[place];
+
+		if (slot > 0 && count < (long)NUMBEROF(slots))
+			slots[count++] = slot;
+	}
+	for (index = 0; index < count; index++)
+	{
+		long slot = slots[index];
+		boolean owned = shadowrun_abilities_count(player_index, slot - 1) > 0;
+		boolean taken = slot == menu->wheel_slot;
+		real angle = (real)(6.2831855f * (real)index / (real)count - 0.7853982f);
+		real x = center_x + ring * (real)cos(angle);
+		real y = center_y + ring * (real)sin(angle);
+		pixel32 color = taken ? 0xFFE8F040 : owned ? 0xC0A0A0B0 : 0x60808090;
+		long corner;
+
+		/* (the cell: five sides, a point outward) */
+		for (corner = 0; corner < 5; corner++)
+		{
+			real a0 = angle + (real)(6.2831855f * (real)corner / 5.0f);
+			real a1 = angle + (real)(6.2831855f * (real)(corner + 1) / 5.0f);
+
+			shadowrun_draw_line(x + cell * (real)cos(a0), y + cell * (real)sin(a0),
+				x + cell * (real)cos(a1), y + cell * (real)sin(a1), color);
+		}
+		shadowrun_draw_sprite(icons, shadowrun_slot_icons[slot], (short)(x - 16), (short)(y - 16), 1.0f,
+			taken ? 0xFFB0D8FF : owned ? 0xC0B0D8FF : 0x50B0D8FF);
+		if (taken)
+			chosen = slot;
+	}
+	if (chosen != NONE)
+	{
+		short top = (short)(center_y + ring + cell + 4);
+		long cost = labs(shadowrun_abilities_item_essence(player_index, shadowrun_slot_buy_ids[chosen]));
+		rectangle2d bar;
+
+		shadowrun_draw_text(font_index, 2, &hud_blue, top, 200, (short)(top + line_height), 440,
+			shadowrun_abilities_slot_name(chosen));
+		bar.y0 = (short)(top + line_height + 2);
+		bar.y1 = (short)(bar.y0 + 6);
+		bar.x0 = (short)(320 - cost * 6);
+		bar.x1 = (short)(320 + cost * 6);
+		draw_quad(&bar, 0xC075BAFF);
+	}
+}
+
 /* the 2005 build's slot HUD (its 0x98E20, matg's Shadowrun element's
 sr_hud_medium at 0x170, hud_buy at 0x160): LB and LT boxes top left, RB and
 the weapon's wide RT box top right, each slot's item's icon and under it
@@ -2107,7 +2200,9 @@ slot_hud_done:
 
 	/* the magic wheel (its 0x88560, its art not read yet: the eight
 	places' names around the middle, the one taken in white) */
-	if (menu->wheel_open)
+	if (menu->wheel_open && shadowrun_mode_style(_shadowrun_feature_wheel) == _shadowrun_style_2005)
+		shadowrun_pentagon_wheel_rasterize(menu, player_index, font_index, line_height);
+	else if (menu->wheel_open)
 	{
 		static short const place_x[9] = { 0, 0, 1, 1, 1, 0, -1, -1, -1 };
 		static short const place_y[9] = { 0, -1, -1, 0, 1, 1, 1, 0, -1 };

@@ -169,7 +169,8 @@ void shadowrun_mode_map_cannot_hold(
 	long game_type)
 {
 	static char const *const names[] = { "None", "Capture the Flag", "Slayer", "Oddball", "King of the Hill", "Race", "ShadowRun" };
-	char const *name = game_type >= 0 && game_type < (long)NUMBEROF(names) ? names[game_type] : "This game type";
+	char const *name = game_type == game_engine_shadowrun ? (game_engine_shadowrun_assault() ? "Assault" : "ShadowRun") :
+		game_type >= 0 && game_type < (long)NUMBEROF(names) - 1 ? names[game_type] : "This game type";
 	char text[128];
 	long index;
 
