@@ -24,7 +24,7 @@ On Android, Forge needs a controller: FORGE shows in the Guide's SETTINGS and in
 
 ## Building
 
-You start as the monitor, a little above where you spawned, facing open ground (not a wall). The prompts at the bottom of the screen say what the buttons do right now. They show your controller's buttons (`input.button_style`, and `input.hud_buttons = "hd"` for the HD buttons) or, after you use the keyboard, its keys.
+You start as the monitor, above where you spawned, looking toward the middle of the map. The prompts at the bottom of the screen say what the buttons do right now. They show your controller's buttons (`input.button_style`, and `input.hud_buttons = "hd"` for the HD buttons) or, after you use the keyboard, its keys.
 
 ![The monitor holding a Warthog](screenshots/forge-monitor.jpg)
 

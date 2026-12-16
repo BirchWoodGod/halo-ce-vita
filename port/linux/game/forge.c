@@ -361,8 +361,8 @@ enum
 #define FORGE_PICK_RANGE 60.f
 /* (a Forge game's first view, forge_start_view) how far above the
 player's eyes it starts, and how far its look must reach before the
-structure for the spawn's facing to stay */
-#define FORGE_START_RAISE 1.f
+structure for its way to the map's middle to stay */
+#define FORGE_START_RAISE 3.f
 #define FORGE_START_CLEAR 8.f
 /* (game.forge_grab_range) how far the crosshair takes an object or a
 marker: "near", "medium", or "far" (FORGE_PICK_RANGE, the default) */
@@ -2299,10 +2299,11 @@ static real forge_structure_distance(
 	return FORGE_PICK_RANGE;
 }
 
-/* a Forge game's first view, from the player's eyes as they spawned: a
-little above them (below a ceiling), looking a little down, and the
-spawn's facing turned, if the structure is near before it (a wall, a cliff:
-Battle Creek's spawns), to the way of the sixteen that sees farthest */
+/* a Forge game's first view, from the player's eyes as they spawned:
+above them (below a ceiling), looking a little down toward the map's
+middle (its structure's bounds'), or, if the structure is near that way (a
+wall, a cliff: Battle Creek's spawns), the way of the sixteen around that
+sees farthest */
 static void forge_start_view(
 	real_point3d *position,
 	real_vector3d *forward)
@@ -2329,6 +2330,20 @@ static void forge_start_view(
 	best.i = forward->i;
 	best.j = forward->j;
 	best.k = 0.f;
+	{
+		struct structure_bsp *structure = global_structure_bsp_get();
+
+		if (structure)
+		{
+			real_vector3d middle;
+
+			middle.i = (structure->world_bounds.x0 + structure->world_bounds.x1) * 0.5f - position->x;
+			middle.j = (structure->world_bounds.y0 + structure->world_bounds.y1) * 0.5f - position->y;
+			middle.k = 0.f;
+			if (magnitude3d(&middle) > 1.f)
+				best = middle;
+		}
+	}
 	if (magnitude3d(&best) < 0.01f)
 	{
 		best.i = 1.f;
