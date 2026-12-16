@@ -2829,6 +2829,8 @@ static struct
 	long encounters;
 	long adjustment;
 	byte encounter_state[MAXIMUM_SHADOWRUN_DIFFICULTY_ENCOUNTERS]; /* (1 partial, 2 passed) */
+	/* (each encounter's level, its datum's 0x70: one more, 0 not yet seen) */
+	byte encounter_level[MAXIMUM_SHADOWRUN_DIFFICULTY_ENCOUNTERS];
 	boolean player_dead[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 } shadowrun_difficulty;
 
@@ -2838,6 +2840,102 @@ static boolean shadowrun_difficulty_enabled(
 	boolean config_boolean(char const *name);
 
 	return shadowrun_mode_active() && !game_engine_running() && config_boolean("shadowrun.dynamic_difficulty");
+}
+
+/* its encounter_adjust_difficulty_levels (0x4D0D0), as the level rises:
+each encounter not at the level and not passed, but its "zombie", "spirit",
+"elemental" and "hologram", has each squad's living members brought to the
+level's count (0 the squad's normal count, 3 its insane count, 1 and 2 a
+third and two thirds between): extras deleted; or, the squad placed and
+none of it lost or fighting yet, more placed */
+static void shadowrun_difficulty_adjust_encounters(
+	void)
+{
+	static char const *const kept[] = { "zombie", "spirit", "elemental", "hologram" };
+	short target_level = shadowrun_difficulty.level;
+	struct data_iterator iterator;
+	struct encounter_datum *encounter;
+
+	shadowrun_mode_log("dynamic difficulty: encounters to level %d", (int)target_level);
+	data_iterator_new(&iterator, encounter_data);
+	while ((encounter = (struct encounter_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long encounter_index = iterator.datum_index;
+		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(encounter_index);
+		struct encounter_definition *definition;
+		short squad_index;
+		long name;
+
+		if (absolute >= MAXIMUM_SHADOWRUN_DIFFICULTY_ENCOUNTERS || shadowrun_difficulty.encounter_state[absolute] == 2)
+			continue;
+		if (!shadowrun_difficulty.encounter_level[absolute])
+			shadowrun_difficulty.encounter_level[absolute] = (byte)(game_difficulty_level_get() + 1);
+		if (shadowrun_difficulty.encounter_level[absolute] == target_level + 1)
+			continue;
+		definition = TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->ai_encounters, absolute, struct encounter_definition);
+		for (name = 0; name < (long)NUMBEROF(kept) && strcmp(definition->name, kept[name]); name++)
+			;
+		if (name < (long)NUMBEROF(kept))
+			continue;
+		shadowrun_mode_log("dynamic difficulty: + adjusting encounter '%s' (%d squads) from level %d to level %d",
+			definition->name, (int)encounter->squad_count, (int)shadowrun_difficulty.encounter_level[absolute] - 1,
+			(int)target_level);
+		for (squad_index = 0; squad_index < encounter->squad_count && squad_index < definition->squads.count; squad_index++)
+		{
+			struct squad_definition *squad_definition =
+				TAG_BLOCK_GET_ELEMENT(&definition->squads, squad_index, struct squad_definition);
+			struct squad_datum *squad = encounter_get_squad(encounter, squad_index);
+			short low = squad_definition->min_count, high = squad_definition->max_count;
+			short target = target_level <= 0 ? low : target_level >= 3 ? high : (short)(low + (high - low) * target_level / 3);
+			struct data_iterator actors;
+			struct actor_datum *actor;
+			short members = 0;
+
+			data_iterator_new(&actors, actor_data);
+			while ((actor = (struct actor_datum *)data_iterator_next(&actors)) != NULL)
+			{
+				if (actor->meta.encounter_index == encounter_index && actor->meta.squad_index == squad_index)
+					members++;
+			}
+			if (members > target)
+			{
+				short extra = members - target;
+
+				data_iterator_new(&actors, actor_data);
+				while (extra > 0 && (actor = (struct actor_datum *)data_iterator_next(&actors)) != NULL)
+				{
+					long unit_index = actor->meta.unit_index;
+
+					if (actor->meta.encounter_index != encounter_index || actor->meta.squad_index != squad_index)
+						continue;
+					actor_delete(actors.datum_index, FALSE);
+					if (unit_index != NONE && object_try_and_get(unit_index))
+						object_delete(unit_index);
+					extra--;
+				}
+				shadowrun_mode_log("dynamic difficulty: %s's squad %s: %d members, %d at the level: removed %d",
+					definition->name, squad_definition->name, (int)members, (int)target, (int)(members - target));
+			}
+			else if (members < target)
+				shadowrun_mode_log("dynamic difficulty: %s's squad %s: %d members (%d placed), %d at the level: %s",
+					definition->name, squad_definition->name, (int)members, (int)squad->original_count, (int)target,
+					squad->original_count >= target ? "all placed already" : members == 0 ? "none left" :
+					shadowrun_difficulty.encounter_state[absolute] ? "it has lost some" :
+					encounter->current_in_combat_count ? "it is fighting" : "added");
+			if (members < target && squad->original_count < target && members != 0 && shadowrun_difficulty.encounter_state[absolute] == 0 &&
+				encounter->current_in_combat_count == 0)
+			{
+				short more = target - squad->original_count;
+				short added;
+
+				for (added = 0; added < more; added++)
+					encounter_spawn_actor(encounter_index, squad_index);
+				shadowrun_mode_log("dynamic difficulty: %s's squad %s: %d members, %d at the level: added %d",
+					definition->name, squad_definition->name, (int)members, (int)target, (int)more);
+			}
+		}
+		shadowrun_difficulty.encounter_level[absolute] = (byte)(target_level + 1);
+	}
 }
 
 static void shadowrun_difficulty_update_ratio(
@@ -2900,6 +2998,8 @@ static void shadowrun_difficulty_update_ratio(
 	shadowrun_mode_log("dynamic difficulty: %s; deaths %ld, encounters %ld, adjustment %ld: ratio %.2f, encounter level %d",
 		why, shadowrun_difficulty.deaths, shadowrun_difficulty.encounters, shadowrun_difficulty.adjustment,
 		shadowrun_difficulty.ratio, (int)shadowrun_difficulty.level);
+	if (shadowrun_difficulty.level > level)
+		shadowrun_difficulty_adjust_encounters();
 }
 
 static void shadowrun_difficulty_update(
