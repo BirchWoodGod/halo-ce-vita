@@ -360,6 +360,7 @@ port/linux/game/script_rcon.c                                       lua         
 port/linux/game/server_browser.c                                    online-core       port-game
 port/linux/game/shadowrun_abilities.c                               modes/shadowrun   port-game
 port/linux/game/shadowrun_buy_menu.c                                modes/shadowrun   port-game
+port/linux/game/shadowrun_functions.c                               modes/shadowrun   port-game
 port/linux/game/shadowrun_mode.c                                    modes/shadowrun   port-game
 port/linux/game/shadowrun_network.c                                 modes/shadowrun   port-game
 port/linux/game/spv3_initc.c                                        modes/spv3        port-game
