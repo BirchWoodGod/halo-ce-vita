@@ -134,6 +134,10 @@ long shadowrun_abilities_loadout_count(void);
 boolean shadowrun_abilities_tech_on(long player_index, long tech);
 /* Smartlink's: the player's weapon's spread scale (1 without) */
 real shadowrun_abilities_weapon_error_scale(long player_index, long weapon_index);
+/* a magic or tech pickup touched: given and gone (TRUE: it was one) */
+boolean shadowrun_abilities_touch_item(long player_index, long item_index);
+/* "ai_drop_equipment_when_dead <ai> <5 health | 7 teleport>" */
+boolean shadowrun_abilities_drop_command(char const *arguments);
 void shadowrun_abilities_use_tech(long player_index, long tech);
 char const *shadowrun_abilities_tech_name(long tech);
 char const *shadowrun_abilities_loadout_name(long loadout);

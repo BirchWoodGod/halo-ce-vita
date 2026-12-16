@@ -73,6 +73,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_network.h"
 #include "mcc_grenades.h"
 #include "items/weapons.h"
+#include "items/equipment.h"
+#include "interface/hud.h"
 #include "text/unicode.h"
 
 #include <stddef.h>
@@ -2484,6 +2486,169 @@ boolean shadowrun_abilities_summon_label(
 	return FALSE;
 }
 
+/* ---------- magic and tech pickups, and the AI's drops */
+
+/* the 2005 build's equipment pickup (0xAD010) gives magic for a powerup
+type 7..0x18 (the magic by type less 7) and tech for 0x19..0x2D (by type
+less 0x19); Halo's types stop at 6, so the type is by the tag here: of
+those only "powerups\magic bamf" (type 7, Teleport) was ever built */
+static long shadowrun_pickup_type(
+	long definition_index)
+{
+	char const *name = definition_index != NONE ? tag_get_name(definition_index) : NULL;
+
+	return name && !strcmp(name, "powerups\\magic bamf") ? 7 : NONE;
+}
+
+boolean shadowrun_abilities_touch_item(
+	long player_index,
+	long item_index)
+{
+	struct object_datum *item = object_try_and_get(item_index);
+	long type = item && item->object.type == _object_type_equipment ? shadowrun_pickup_type(item->definition_index) : NONE;
+	struct player_datum *player = player_try_and_get(player_index);
+
+	if (type == NONE || !player)
+		return FALSE;
+	if (type >= 7 && type <= 0x18)
+	{
+		/* (one held already: it stays where it lies) */
+		if (!shadowrun_abilities_give(player_index, type - 7))
+		{
+			static long logged_item = NONE;
+
+			if (logged_item != item_index)
+			{
+				logged_item = item_index;
+				shadowrun_mode_log("pickup: player %08lX has %s already; %s stays", (unsigned long)player_index,
+					shadowrun_abilities_slot_name(type - 7 + 1), tag_get_name(item->definition_index));
+			}
+			return TRUE;
+		}
+	}
+	else if (type >= 0x19 && type <= 0x2D)
+		shadowrun_abilities_give_tech(player_index, type - 0x19, TRUE);
+	/* (its ui.map's "Picked up a ... Spell": the HUD's pickup line here) */
+	if (player->local_player_index != NONE)
+	{
+		hud_picked_up_powerup(player->local_player_index, item->definition_index);
+		equipment_handle_pickup(item_index);
+	}
+	shadowrun_mode_log("pickup: player %08lX picked up %s (%s)", (unsigned long)player_index,
+		tag_get_name(item->definition_index), type <= 0x18 ? shadowrun_abilities_slot_name(type - 7 + 1) : "tech");
+	object_delete(item_index);
+	return TRUE;
+}
+
+/* the actors marked to drop something (ai_drop_equipment_when_dead, its
+0xB0EE0 to 0x49FA0: the actor's 0x7E4/0x7E6), the drop at its death
+(0x3E4C0: the matg's SR 0x310 health pack for 5, 0x300 magic bamf for 7) */
+enum { MAXIMUM_SHADOWRUN_DROPS = 32 };
+static struct shadowrun_drop
+{
+	long actor_index;
+	long type;
+	real_point3d position;
+} shadowrun_drops[MAXIMUM_SHADOWRUN_DROPS];
+static long shadowrun_drop_count = 0;
+
+boolean shadowrun_abilities_drop_command(
+	char const *arguments)
+{
+	char name[64];
+	long type = 7;
+	long ai_reference = NONE;
+	long encounter_index;
+	struct data_iterator iterator;
+	struct actor_datum *actor;
+	long marked = 0;
+
+	if (!shadowrun_mode_active() || !arguments)
+		return FALSE;
+	name[0] = 0;
+	if (sscanf(arguments, "%63s %ld", name, &type) < 1)
+		return FALSE;
+	if (type != 5 && type != 7)
+	{
+		shadowrun_mode_log("ai_drop_equipment_when_dead: type %ld drops nothing (5 a health pack, 7 Teleport)", type);
+		return FALSE;
+	}
+	if (!ai_index_from_string(global_scenario_get(), name, &ai_reference) || ai_reference == NONE)
+	{
+		shadowrun_mode_log("ai_drop_equipment_when_dead: no encounter \"%s\"", name);
+		return FALSE;
+	}
+	encounter_index = ai_reference & UNSIGNED_SHORT_MAX;
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long index;
+
+		if (DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != encounter_index ||
+			shadowrun_actor_living_unit(iterator.datum_index) == NONE)
+		{
+			continue;
+		}
+		for (index = 0; index < shadowrun_drop_count && shadowrun_drops[index].actor_index != iterator.datum_index; index++)
+			;
+		if (index == shadowrun_drop_count)
+		{
+			if (shadowrun_drop_count >= MAXIMUM_SHADOWRUN_DROPS)
+				break;
+			shadowrun_drop_count++;
+		}
+		shadowrun_drops[index].actor_index = iterator.datum_index;
+		shadowrun_drops[index].type = type;
+		shadowrun_drops[index].position = object_get(actor->meta.unit_index)->object.bounding_sphere_center;
+		marked++;
+	}
+	shadowrun_mode_log("ai_drop_equipment_when_dead: %ld of \"%s\" drop %s", marked, name,
+		type == 5 ? "a health pack" : "Teleport");
+	return marked > 0;
+}
+
+static void shadowrun_drops_update(
+	void)
+{
+	static long last_time = NONE;
+	long index;
+
+	/* (once a tick, from any unit's update: the campaign has no game
+	engine's) */
+	if (last_time == game_time_get())
+		return;
+	last_time = game_time_get();
+
+	for (index = 0; index < shadowrun_drop_count; index++)
+	{
+		struct shadowrun_drop *drop = &shadowrun_drops[index];
+		long unit_index = shadowrun_actor_living_unit(drop->actor_index);
+		long definition_index;
+
+		if (unit_index != NONE)
+		{
+			drop->position = object_get(unit_index)->object.bounding_sphere_center;
+			continue;
+		}
+		definition_index = tag_loaded(0x65716970 /* 'eqip' */,
+			drop->type == 5 ? "powerups\\health pack" : "powerups\\magic bamf");
+		if (definition_index != NONE)
+		{
+			struct object_placement_data data;
+			long object_index;
+
+			object_placement_data_new(&data, definition_index, NONE);
+			data.position = drop->position;
+			object_index = object_new(&data);
+			shadowrun_mode_log("drop: actor %08lX died; %s %s at (%.2f %.2f %.2f)", (unsigned long)drop->actor_index,
+				tag_get_name(definition_index), object_index != NONE ? "dropped" : "not made",
+				drop->position.x, drop->position.y, drop->position.z);
+		}
+		shadowrun_drops[index] = shadowrun_drops[--shadowrun_drop_count];
+		index--;
+	}
+}
+
 void shadowrun_abilities_update(
 	void)
 {
@@ -2686,6 +2851,7 @@ void shadowrun_abilities_unit_update(
 
 	if (!shadowrun_mode_active())
 		return;
+	shadowrun_drops_update();
 	unit = unit_get(unit_index);
 	/* (a player's unit: the cast is a player's button) */
 	if (unit->unit.player_index == NONE || unit->object.type != _object_type_biped)
@@ -2949,6 +3115,7 @@ void shadowrun_abilities_reset(
 
 	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CREATURES; creature++)
 		shadowrun_creatures[creature].object_index = NONE;
+	shadowrun_drop_count = 0;
 	csmemset(shadowrun_player_races, 0, sizeof(shadowrun_player_races));
 	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CLIMBERS; creature++)
 		shadowrun_climbers[creature].object_index = NONE;

@@ -1362,6 +1362,21 @@ static void shadowrun_test_plan(
 	}
 	else if (!strcmp(text, "cast"))
 		cast_ticks = 4;
+	else if (!strcmp(text, "bamf"))
+	{
+		/* (a magic pickup at the player's feet, for the pickup's test) */
+		long definition_index = tag_loaded(0x65716970 /* 'eqip' */, "powerups\\magic bamf");
+
+		if (definition_index != NONE)
+		{
+			struct object_placement_data data;
+
+			object_placement_data_new(&data, definition_index, NONE);
+			data.position = object_get(unit_index)->object.position;
+			data.position.z += 0.3f;
+			shadowrun_mode_log("test: a magic bamf at the player: %08lX", (unsigned long)object_new(&data));
+		}
+	}
 	else if (!strncmp(text, "fire:", 5))
 		fire_ticks = atol(text + 5);
 	else if (!strncmp(text, "race:", 5))

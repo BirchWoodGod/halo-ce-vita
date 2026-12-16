@@ -295,6 +295,8 @@ symbols in this file:
 #include "mpbots.h" /* port: port/linux/game/mpbots.c */
 #endif
 #include "shadowrun_network.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -4256,6 +4258,10 @@ static void player_examine_nearby_item(
 	{
 		return;
 	}
+	/* port: Shadowrun's magic and tech pickups (the 2005 build's 0xAD010:
+	shadowrun_abilities.c) */
+	if (shadowrun_mode_active() && shadowrun_abilities_touch_item(player_index, item_index))
+		return;
 
 	{
 		short inventory_index;
