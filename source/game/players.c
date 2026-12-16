@@ -4253,6 +4253,7 @@ static void player_examine_nearby_item(
 	player = player_get(player_index);
 	unit = unit_get(player->unit_index);
 	item = item_get(item_index);
+	if (shadowrun_mode_active() && item->object.type == _object_type_weapon) { static long dbg; if (dbg++ < 3) shadowrun_mode_log("DBG examine %s parent %08lX ignore %08lX", tag_get_name(item->definition_index), (unsigned long)item->object.parent_object_index, (unsigned long)item->item.ignore_object_index); }
 	if (item->object.parent_object_index != NONE ||
 		item->item.ignore_object_index == player->unit_index)
 	{
@@ -4355,6 +4356,21 @@ static void player_examine_nearby_item(
 		weapon = weapon_try_and_get(weapon_item_index);
 		if (!weapon || !unit_can_use_weapon(player->unit_index, weapon_item_index))
 		{
+			/* port: (Shadowrun mode) said once a weapon, for its QA */
+			if (weapon && shadowrun_mode_active())
+			{
+				static long said[8] = { NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE };
+				long said_index;
+
+				for (said_index = 0; said_index < 8 && said[said_index] != weapon->definition_index && said[said_index] != NONE; said_index++)
+					;
+				if (said_index < 8 && said[said_index] == NONE)
+				{
+					said[said_index] = weapon->definition_index;
+					shadowrun_mode_log("pickup: %s: the player's unit can't use it (its animations have no label for it)",
+						tag_get_name(weapon->definition_index));
+				}
+			}
 			return;
 		}
 
@@ -4390,6 +4406,7 @@ static void player_examine_nearby_item(
 			return;
 		}
 
+		if (shadowrun_mode_active()) { static long dbg2; if (dbg2++ < 3) shadowrun_mode_log("DBG2 count %ld current %08lX autopick %d approve %d trig %d", weapon_count, (unsigned long)current_weapon_index, (int)unit_should_autopick_weapon(player->unit_index, weapon_item_index), (int)unit_approve_weapon_swap(player->unit_index, weapon_item_index), (int)weapon_trigger_active); }
 		if (unit_should_autopick_weapon(player->unit_index, weapon_item_index))
 		{
 			if (players_decide_pickups() &&

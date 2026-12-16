@@ -645,6 +645,8 @@ static boolean shadowrun_buy_item(
 	if (money < price && price > 0)
 	{
 		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_cannot_pay);
+		shadowrun_mode_log("buy: player %08lX can't pay for %s ($%ld, has $%ld)", (unsigned long)player_index,
+			entry->name, price, money);
 		return FALSE;
 	}
 	money -= price;
@@ -1380,10 +1382,11 @@ static void shadowrun_test_plan(
 	static long next_time = 0;
 	static long cast_ticks = 0;
 	static long fire_ticks = 0;
+	static long action_ticks = 0;
 	char const *plan = getenv("HALO_SHADOWRUN_TEST_PLAN");
 	long now = game_time_get();
 	long player_index, unit_index;
-	char text[64];
+	char text[128];
 	size_t length;
 	boolean done = TRUE;
 
@@ -1398,6 +1401,11 @@ static void shadowrun_test_plan(
 	{
 		fire_ticks--;
 		SET_FLAG(*unit_control_flags, _unit_control_weapon_primary_trigger_bit, TRUE);
+	}
+	if (action_ticks > 0)
+	{
+		action_ticks--;
+		SET_FLAG(*unit_control_flags, _unit_control_action_bit, TRUE);
 	}
 	if (!step)
 	{
@@ -1487,6 +1495,31 @@ static void shadowrun_test_plan(
 	}
 	else if (!strncmp(text, "fire:", 5))
 		fire_ticks = atol(text + 5);
+	else if (!strncmp(text, "act:", 4))
+		action_ticks = atol(text + 4);
+	else if (!strcmp(text, "inv"))
+	{
+		/* (the player's weapons, rounds, grenades and money, for the QA's
+		inventory rows) */
+		struct unit_datum *unit = unit_get(unit_index);
+		char line[512];
+		long weapon, used = 0;
+
+		used += snprintf(line + used, sizeof(line) - used, "test: inv: $%ld;", game_engine_shadowrun_money(player_index));
+		for (weapon = 0; weapon < MAXIMUM_WEAPONS_PER_UNIT && used < (long)sizeof(line) - 64; weapon++)
+		{
+			long weapon_index = unit->unit.weapon_object_indices[weapon];
+			struct weapon_datum *datum = weapon_index != NONE ? weapon_get(weapon_index) : NULL;
+
+			if (datum)
+				used += snprintf(line + used, sizeof(line) - used, " %s %d/%d%s;", tag_get_name(datum->definition_index),
+					(int)datum->weapon.magazines[0].rounds_loaded, (int)datum->weapon.magazines[0].rounds_total,
+					weapon == unit->unit.current_weapon_index ? " (held)" : "");
+		}
+		for (weapon = 0; weapon < NUMBER_OF_UNIT_GRENADE_TYPES && used < (long)sizeof(line) - 16; weapon++)
+			used += snprintf(line + used, sizeof(line) - used, " g%ld=%d", weapon, (int)unit->unit.grenade_counts[weapon]);
+		shadowrun_mode_log("%s", line);
+	}
 	else if (!strncmp(text, "race:", 5))
 	{
 		/* (the race page's pick, as its select button does) */
