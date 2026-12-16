@@ -29,6 +29,17 @@ enum
 	DISCORD_SCREEN_MULTIPLAYER,
 };
 
+/* how the player plays, for the Guide's card (social_own_status): with
+Internet play on; a split screen game of this machine's players; a game
+over the LAN with Internet play off; anything else with it off */
+enum
+{
+	DISCORD_WHERE_ONLINE = 0,
+	DISCORD_WHERE_SPLIT_SCREEN,
+	DISCORD_WHERE_SYSTEM_LINK,
+	DISCORD_WHERE_OFFLINE,
+};
+
 /* the game type (the game's engine index for the first five) */
 enum
 {
@@ -79,6 +90,8 @@ struct discord_activity_game
 	char platform[24];
 	/* when this game began (Unix time, milliseconds; 0 unknown) */
 	long long start_time;
+	/* DISCORD_WHERE_* */
+	int where;
 };
 
 struct discord_activity_options

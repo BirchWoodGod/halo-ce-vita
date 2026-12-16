@@ -104,8 +104,9 @@ int social_list_commit(struct social_list *cache, const struct social_list *fres
 /* text copied into a field of size bytes, cut at a whole UTF-8 character */
 void social_copy_text(char *destination, int size, const char *text);
 
-/* this player's own line on the card: "Online · " and what they're doing
-(discord_activity_status_line), or "Online" alone; its length, -1 if it
+/* this player's own line on the card: how they play ("Online", "Split
+screen", "System Link", "Offline": the game's where) and what they're doing
+(discord_activity_status_line), or that word alone; its length, -1 if it
 does not fit */
 int social_own_status(const struct discord_activity_game *game, char *text, int size);
 
