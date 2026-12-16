@@ -4253,7 +4253,6 @@ static void player_examine_nearby_item(
 	player = player_get(player_index);
 	unit = unit_get(player->unit_index);
 	item = item_get(item_index);
-	if (shadowrun_mode_active() && item->object.type == _object_type_weapon) { static long dbg; if (dbg++ < 3) shadowrun_mode_log("DBG examine %s parent %08lX ignore %08lX", tag_get_name(item->definition_index), (unsigned long)item->object.parent_object_index, (unsigned long)item->item.ignore_object_index); }
 	if (item->object.parent_object_index != NONE ||
 		item->item.ignore_object_index == player->unit_index)
 	{
@@ -4406,7 +4405,6 @@ static void player_examine_nearby_item(
 			return;
 		}
 
-		if (shadowrun_mode_active()) { static long dbg2; if (dbg2++ < 3) shadowrun_mode_log("DBG2 count %ld current %08lX autopick %d approve %d trig %d", weapon_count, (unsigned long)current_weapon_index, (int)unit_should_autopick_weapon(player->unit_index, weapon_item_index), (int)unit_approve_weapon_swap(player->unit_index, weapon_item_index), (int)weapon_trigger_active); }
 		if (unit_should_autopick_weapon(player->unit_index, weapon_item_index))
 		{
 			if (players_decide_pickups() &&
