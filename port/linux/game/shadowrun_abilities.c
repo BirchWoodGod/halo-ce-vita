@@ -3417,6 +3417,43 @@ static void shadowrun_antimagic_field_update(
 	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
 	{
 		struct shadowrun_unit_abilities *other = &shadowrun_units[index];
+
+		if (other == abilities || other->unit_index == NONE)
+			continue;
+		/* (its end to the other's magic in the field, 0x172350: its
+		creatures within three quarters of the radius killed, its tree
+		taken; FASA's shrinks the tree by its own rate, here at once) */
+		{
+			long creature;
+
+			for (creature = 0; creature < MAXIMUM_SHADOWRUN_SUMMONS + MAXIMUM_SHADOWRUN_ZOMBIES; creature++)
+			{
+				long actor_index = creature < MAXIMUM_SHADOWRUN_SUMMONS ? other->summon_actor_indices[creature] :
+					other->zombie_actor_indices[creature - MAXIMUM_SHADOWRUN_SUMMONS];
+				long creature_unit = actor_index != NONE ? shadowrun_actor_living_unit(actor_index) : NONE;
+
+				if (creature_unit != NONE && distance_squared3d(&object_get(creature_unit)->object.bounding_sphere_center,
+					&unit->object.bounding_sphere_center) <= 0.5625f * radius * radius)
+				{
+					unit_kill(creature_unit);
+					shadowrun_mode_log("antimagic: dwarf %08lX ends unit %08lX's creature %08lX", (unsigned long)unit_index,
+						(unsigned long)other->unit_index, (unsigned long)creature_unit);
+				}
+			}
+			if (other->tree_index != NONE && object_try_and_get(other->tree_index) &&
+				distance_squared3d(&object_get(other->tree_index)->object.bounding_sphere_center,
+					&unit->object.bounding_sphere_center) <= radius * radius)
+			{
+				object_delete(other->tree_index);
+				other->tree_index = NONE;
+				shadowrun_mode_log("antimagic: dwarf %08lX ends unit %08lX's tree", (unsigned long)unit_index,
+					(unsigned long)other->unit_index);
+			}
+		}
+	}
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct shadowrun_unit_abilities *other = &shadowrun_units[index];
 		struct unit_datum *other_unit;
 		byte const *drain_element;
 		real drain;
@@ -3473,9 +3510,9 @@ static void shadowrun_antimagic_field_update(
   its radius (0x320) with essence loses its race's drain a second (the
   block at 0x35C, 0x200 each, its 0x100: 5 a human's, troll's and elf's,
   none a dwarf's), which the dwarf takes (0x16C9B0) up to its most; its
-  effect (0x310, index 0x31C) on each such unit, once a second. Not here:
-  its end to magic objects in the field (their 0x1B0 flags 0x2C: FASA's
-  0x3DA90 on them within three quarters of their own reach) */
+  effect (0x310, index 0x31C) on each such unit, once a second. Its end to magic in the field (0x172350): the others' creatures within three
+  quarters of the radius killed, their trees taken (FASA's shrinks them by
+  the field's rate first, flags 1 and 2 of an object's 0x1B0) */
 static void shadowrun_race_update(
 	long unit_index,
 	struct unit_datum *unit,
