@@ -363,6 +363,7 @@ port/linux/game/shadowrun_buy_menu.c                                modes/shadow
 port/linux/game/shadowrun_content.c                                 modes/shadowrun   port-game
 port/linux/game/shadowrun_layouts.c                                 modes/shadowrun   port-game
 port/linux/game/shadowrun_grapple.c                                 modes/shadowrun   port-game
+port/linux/game/shadowrun_enemies.c                                 modes/shadowrun   port-game
 port/linux/game/shadowrun_functions.c                               modes/shadowrun   port-game
 port/linux/game/shadowrun_mode.c                                    modes/shadowrun   port-game
 port/linux/game/shadowrun_network.c                                 modes/shadowrun   port-game

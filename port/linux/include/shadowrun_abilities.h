@@ -86,6 +86,14 @@ FALSE when that one has none */
 boolean shadowrun_abilities_summon_label(short local_player_index, long summon, real_point3d *position,
 	wchar_t *name, long name_size);
 
+/* an actor's unit casts a magic (its slot: an ability's index + 1) at a
+point (NULL: where it aims), as the 2005 build's AI asks its units to
+(0x167570 for Strangle, 0x170900 for Teleport; shadowrun_enemies.c): made
+in its next unit update, free of essence; FALSE, nothing asked, while its
+last cast lasts or cools down. And whether one does */
+boolean shadowrun_abilities_actor_cast(long unit_index, long slot, real_point3d const *target);
+boolean shadowrun_abilities_actor_busy(long unit_index);
+
 /* every unit's abilities forgotten (a new map) */
 void shadowrun_abilities_reset(void);
 /* a new round: summoned elementals killed (both builds' new round) */
