@@ -193,6 +193,10 @@ struct shadowrun_buy_menu
 	new map while its game type runs, its first opening shows it; its pick
 	in 0x93A90), kept by its menu style (shadowrun_mode_style) */
 	boolean races;
+	/* the 2005 build's campaign loadout page (its 0x93A90 and 0x94B70 with
+	no game type: the matg's loadouts listed, a row's given; FASA's buy
+	button never opened it there, 0xA7AB0: ours does) */
+	boolean loadouts;
 	boolean race_chosen;
 	/* the 2005 build's slots (its player's 0x2C, 0x44, 0x5C: LB, RB, LT;
 	their item, NONE for none, as the wheel's slot: 0 the grenade, a
@@ -657,6 +661,14 @@ static void shadowrun_buy_menu_select(
 		shadowrun_buy_menu_close(local_player_index);
 		return;
 	}
+	/* (the campaign's loadout page: the row's loadout given, then shut) */
+	if (menu->loadouts)
+	{
+		shadowrun_abilities_apply_loadout(player_index, menu->cursor);
+		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_page);
+		shadowrun_buy_menu_close(local_player_index);
+		return;
+	}
 	money = game_engine_shadowrun_money(player_index);
 	/* (the race page: the race under the cursor, once; then the top page) */
 	if (menu->races)
@@ -754,6 +766,11 @@ static void shadowrun_buy_menu_back(
 
 	shadowrun_local_player(local_player_index, &unit_index);
 	menu->gifts = FALSE;
+	if (menu->loadouts)
+	{
+		shadowrun_buy_menu_close(local_player_index);
+		return;
+	}
 	/* (the race page left unpicked: shown again at the next opening) */
 	if (menu->races)
 	{
@@ -803,7 +820,13 @@ static void shadowrun_buy_menu_move(
 	}
 	if (!direction)
 		return;
-	if (menu->races)
+	if (menu->loadouts)
+	{
+		long count = shadowrun_abilities_loadout_count();
+
+		menu->cursor = count > 0 ? (menu->cursor + direction + count) % count : 0;
+	}
+	else if (menu->races)
 	{
 		long count = shadowrun_abilities_race_count(local_player_get_player_index(local_player_index));
 
@@ -866,8 +889,27 @@ void shadowrun_buy_menu_open(
 
 	/* (not under the wheel: it shuts the list, and the buy phase's
 	opening each tick waits for it to close) */
-	if (!menu || menu->open || menu->wheel_open || !game_engine_shadowrun_running())
+	if (!menu || menu->open || menu->wheel_open)
 		return;
+	/* (the campaign: its loadout page, when its globals have loadouts) */
+	if (!game_engine_running() && shadowrun_abilities_loadout_count() > 0)
+	{
+		shadowrun_local_player(local_player_index, &unit_index);
+		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_open);
+		menu->open = TRUE;
+		menu->loadouts = TRUE;
+		menu->races = FALSE;
+		menu->gifts = FALSE;
+		menu->cursor = 0;
+		menu->up_latch = menu->down_latch = TRUE;
+		menu->blink_time = game_time_get();
+		menu->blink = TRUE;
+		menu->purchase_time = game_time_get();
+		return;
+	}
+	if (!game_engine_shadowrun_running())
+		return;
+	menu->loadouts = FALSE;
 	shadowrun_local_player(local_player_index, &unit_index);
 	shadowrun_buy_menu_prices(unit_index);
 	shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_open);
@@ -1272,6 +1314,17 @@ static void shadowrun_test_plan(
 	}
 	else if (!strcmp(text, "round"))
 		done = !game_engine_shadowrun_menus_held();
+	else if (!strcmp(text, "open"))
+		shadowrun_buy_menu_open(local_player_index);
+	else if (!strncmp(text, "pick:", 5))
+	{
+		/* (the open page's row under the cursor, then its select button) */
+		if (menu->open)
+		{
+			menu->cursor = atol(text + 5);
+			shadowrun_buy_menu_select(local_player_index, menu);
+		}
+	}
 	else if (!strcmp(text, "close"))
 		shadowrun_buy_menu_close(local_player_index);
 	else if (!strncmp(text, "select:", 7))
@@ -2709,7 +2762,13 @@ slot_hud_done:
 		struct player_datum *player = player_get(player_index);
 		long money = game_engine_shadowrun_money(player_index);
 
-		if (menu->races)
+		if (menu->loadouts)
+		{
+			count = shadowrun_abilities_loadout_count();
+			menu->cursor = count > 0 ? menu->cursor % count : 0;
+			cursor_row = menu->cursor;
+		}
+		else if (menu->races)
 		{
 			count = shadowrun_abilities_race_count(player_index);
 			menu->cursor = count > 0 ? menu->cursor % count : 0;
@@ -2749,7 +2808,7 @@ slot_hud_done:
 		if (shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005)
 		{
 			char name[64];
-			char const *page_name = menu->races ? "Race" : menu->gifts ? "Gift" :
+			char const *page_name = menu->loadouts ? "Loadout" : menu->races ? "Race" : menu->gifts ? "Gift" :
 				menu->page == _shadowrun_page_tech ? "Tech" : menu->page == _shadowrun_page_magic ? "Magic" :
 				menu->page == _shadowrun_page_weapons ? "Weapon" : "";
 
@@ -2757,7 +2816,10 @@ slot_hud_done:
 			small_font = shadowrun_small_font(font_index, &small_height);
 			list_x0 = (short)((window.x0 + window.x1) / 2 - 170);
 			shadowrun_player_name(player_index, name, sizeof(name));
-			snprintf(text, sizeof(text), "%s: $%ld", name, money);
+			if (menu->loadouts)
+				snprintf(text, sizeof(text), "%s", name);
+			else
+				snprintf(text, sizeof(text), "%s: $%ld", name, money);
 			shadowrun_draw_text(small_font, 0, &hud_blue, 142, (short)(list_x0 + 8), (short)(142 + small_height),
 				(short)(list_x0 + 200), text);
 			shadowrun_draw_text(small_font, 1, &white, 142, (short)(list_x0 + 150), (short)(142 + small_height),
@@ -2819,7 +2881,14 @@ slot_hud_done:
 			char price[32];
 			short top = (short)y;
 
-			if (menu->races)
+			if (menu->loadouts)
+			{
+				snprintf(name, sizeof(name), "%s", shadowrun_abilities_loadout_name(row));
+				price[0] = 0;
+				if (row == cursor_row)
+					color = menu->blink ? white : black;
+			}
+			else if (menu->races)
 			{
 				snprintf(name, sizeof(name), "%s", shadowrun_abilities_race_name(row));
 				price[0] = 0;
@@ -2912,7 +2981,7 @@ slot_hud_done:
 			}
 			/* its essence, a pip each, past the price (its 0x8ECDF: 0x82410 with
 			0x87190 or 0x870B0; placed approximately) */
-			if (!menu->gifts && !menu->races)
+			if (!menu->gifts && !menu->races && !menu->loadouts)
 			{
 				long essence = labs(shadowrun_abilities_item_essence(player_index, shadowrun_buy_items[items[row]].id));
 				long pip;
