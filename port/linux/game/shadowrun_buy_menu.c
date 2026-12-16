@@ -1325,6 +1325,12 @@ static void shadowrun_test_plan(
 			unit->unit.desired_facing_vector = forward;
 			unit->unit.desired_aiming_vector = forward;
 			unit->unit.aiming_vector = forward;
+			if (player->local_player_index != NONE)
+			{
+				void player_control_set_facing(short local_player_index, real_vector3d const *facing_direction);
+
+				player_control_set_facing(player->local_player_index, &forward);
+			}
 			shadowrun_mode_log("test: player at %.2f %.2f %.2f facing %.0f", position.x, position.y, position.z,
 				yaw * 57.29578f);
 		}
