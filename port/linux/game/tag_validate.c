@@ -1571,6 +1571,16 @@ static void validate_value(
 	{
 		struct tag_reference *reference = (struct tag_reference *)address;
 
+		/* (the Shadowrun prototype's maps: a reference its 2004 build's tags
+		never set is all zeros, padding there - its 2005 build filled some,
+		tag_schema_shadowrun.c -: none, as it reads it, and no correction) */
+		if (tag_validate_globals.layout->group_lists == tag_schema_shadowrun_group_lists && !reference->group_tag &&
+			!reference->name && !reference->name_length && !reference->index)
+		{
+			reference->name = XBOX_ADDRESS(tag_validate_empty_name);
+			reference->index = NONE;
+			break;
+		}
 		/* (a reference to no tag often has a name pointer that is not one,
 		in the retail maps too: only one to a tag counts as a correction) */
 		if (!string_valid(validation, xbox_pointer(reference->name)))

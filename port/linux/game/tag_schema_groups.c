@@ -118,10 +118,11 @@ static long tag_schema_shadowrun_field_maximum(
 	return maximum;
 }
 
+/* (its own groups first: tag_schema_shadowrun.c) */
 struct tag_schema_layout const tag_schema_shadowrun_layout =
 {
 	"Shadowrun",
-	tag_schema_group_lists,
+	tag_schema_shadowrun_group_lists,
 	NULL,
 	TAG_CACHE_SIZE,
 	0,

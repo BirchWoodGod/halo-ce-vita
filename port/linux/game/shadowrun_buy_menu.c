@@ -88,6 +88,7 @@ boolean game_engine_running(void); /* game/game_engine.c */
 #include "shadowrun_mode.h"
 #include "shadowrun_abilities.h"
 #include "shadowrun_buy_menu.h"
+#include "shadowrun_content.h"
 #include "shadowrun_network.h"
 
 #include <math.h>
@@ -252,7 +253,7 @@ static boolean shadowrun_buy_item_present(
 	long item)
 {
 	return VALID_INDEX(item, NUMBER_OF_SHADOWRUN_BUY_ITEMS) &&
-		(!shadowrun_buy_items[item].build_2005_only || shadowrun_mode_open_map_2005());
+		(!shadowrun_buy_items[item].build_2005_only || shadowrun_content_2005());
 }
 
 /* the magic wheel's places (0x280F04: the slot of each; none in the

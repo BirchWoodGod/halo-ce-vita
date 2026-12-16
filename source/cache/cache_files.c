@@ -229,6 +229,7 @@ memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "ce_gearbox_maps.h" /* port: port/linux/game/ce_gearbox_maps.c */
 #include "opensauce_maps.h"
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_content.h" /* port: port/linux/game/shadowrun_content.c */
 #define CE_TAG_CACHE_STOCK_SIZE 0x01700000UL
 #define CE_TAG_CACHE_SIZE ((unsigned int)opensauce_maps_tag_cache_size(CE_TAG_CACHE_STOCK_SIZE))
 /* what its load reads, against what was checked when it was opened
@@ -882,8 +883,15 @@ void *cache_files_tag_room(
 	unsigned long end = cache_file_tag_cache_size();
 	long index;
 
+	long scenario_index;
+
 	*size = 0;
-	if (!cache_file_globals.tags_loaded || mcc_cache_tags_loaded() || global_scenario_index == NONE
+	/* (the scenario: the game's once it has one, else, while the map is
+	still loading - Shadowrun mode's 2005 content: shadowrun_content.c -,
+	the tag header's) */
+	scenario_index = global_scenario_index != NONE ? global_scenario_index :
+		cache_file_globals.tags_loaded ? cache_file_globals.tag_header->scenario_tag_index : NONE;
+	if (!cache_file_globals.tags_loaded || mcc_cache_tags_loaded() || scenario_index == NONE
 #ifdef HALO_CUSTOM_EDITION
 		|| map_kind_is(MAP_KIND_HALO_PC)
 #endif
@@ -891,7 +899,7 @@ void *cache_files_tag_room(
 	{
 		return NULL;
 	}
-	scenario = global_scenario_get();
+	scenario = tag_get(SCENARIO_TAG, scenario_index);
 	for (index = 0; index < scenario->structure_bsp_references.count; index++)
 	{
 		struct scenario_structure_bsp_reference *reference = TAG_BLOCK_GET_ELEMENT(
@@ -2664,6 +2672,9 @@ long scenario_tags_load(
 
 				forge_ai_tags_loaded(scenario_name);
 			}
+			/* port: the Shadowrun prototype's 2005 content on its 2004 maps,
+			brought in as Forge's are (port/linux/game/shadowrun_content.c) */
+			shadowrun_content_tags_loaded(scenario_name);
 #endif
 			result = cache_file_globals.tag_header->scenario_tag_index;
 		}
