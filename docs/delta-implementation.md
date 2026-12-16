@@ -17,16 +17,12 @@ links to it rather than repeating it.
 | Map identity | `port/linux/src/delta_maps.c`, `port/linux/include/halo_map_families.h` |
 | Chat, moderation, voice, profiles | `delta_chat*.c`, `delta_moderation.h`, `voice*.c`, `delta_profile.c` in `port/linux/src` and `port/linux/game` |
 | Delta List, Stats and Link (HTTP) | `port/linux/src/browser.c`, `event_log.c`, `event_upload.c`, `identity.c` |
-| Delta Control | `server/src`, `server/platform` |
+| Delta Control | `port/linux/host`, `server/platform` |
 
-Every parser has unit tests and a seeded random-input test
-(`port/linux/tests/delta_test.c`, `delta_compat_test.c`, run by
-`tools/test_delta_peer.py` and `tools/test_delta_compat.py` in CI), with
-libFuzzer harnesses (`delta_fuzz.c`, `delta_compat_fuzz.c`) where clang can
-link them. `tools/test_delta_big_endian.py` runs the same tests on a
-big-endian machine under QEMU. `tools/test_delta.py` checks `delta.h`'s
-tables and `halo_port_limits.h` against each other, and
-`tools/test_delta_registry.py` checks [the registry](delta/registry.json).
+Every parser has a libFuzzer harness (`delta_fuzz.c`, `delta_compat_fuzz.c`)
+that `tools/test_host_fuzz.py` builds where clang can link it.
+`tools/test_delta_docs.py` checks these pages' links, and
+[the registry](delta/registry.json) is kept in step with `delta.h` by hand.
 The reference client for ports, `tools/delta-ref`, is checked against
 `delta_wire.c`'s own bytes by `tools/delta_ref_capture/capture.py`.
 
@@ -35,16 +31,16 @@ The reference client for ports, `tools/delta-ref`, is checked against
 Where Chupathingy's side of each part of the spec lives. These notes used to
 sit in the spec pages; they are about this implementation only.
 
-- **[peer.md Chat](https://github.com/ChupathingyCE/delta-spec/blob/main/peer.md#chat).** The game's side is `port/linux/game/chat.c` (keys, the log, routing, the bridge), `port/linux/src/delta_chat.c` (the filter and the host's rules) and `port/linux/src/delta_chat_bridge.c` (OpenCE's entries, the text's conversion, the bridge's checks), both tested in `delta_test.c`, and the dedicated server's `sv_say`, `sv_chat`, `sv_mute` and `sv_unmute`.
+- **[peer.md Chat](https://github.com/ChupathingyCE/delta-spec/blob/main/peer.md#chat).** The game's side is `port/linux/game/chat.c` (keys, the log, routing, the bridge), `port/linux/src/delta_chat.c` (the filter and the host's rules) and `port/linux/src/delta_chat_bridge.c` (OpenCE's entries, the text's conversion, the bridge's checks), and the dedicated server's `sv_say`, `sv_chat`, `sv_mute` and `sv_unmute`.
 - **[peer.md Team changes](https://github.com/ChupathingyCE/delta-spec/blob/main/peer.md#team-changes).** The game's side is `port/linux/game/team_change.c`, its pause menu row in all the menu sets, and the dedicated server's settings and `sv_team`.
 - **[peer.md Host rules](https://github.com/ChupathingyCE/delta-spec/blob/main/peer.md#host-rules).** The game's side is `port/linux/game/host_rules.c` and `port/linux/game/late_join.c`.
-- **[peer.md Reports](https://github.com/ChupathingyCE/delta-spec/blob/main/peer.md#reports).** The game's side is `port/linux/game/report_player.c` (the Delta Guide's PLAYERS HERE and the scoreboard's REPORT), the dedicated server's `server/src/server_reports.c` (`sv_reports`, the control panel's Reports).
+- **[peer.md Reports](https://github.com/ChupathingyCE/delta-spec/blob/main/peer.md#reports).** The game's side is `port/linux/game/report_player.c` (the Delta Guide's PLAYERS HERE and the scoreboard's REPORT), the dedicated server's `port/linux/host/server_reports.c` (`sv_reports`, the control panel's Reports).
 - **[peer.md Server badges](https://github.com/ChupathingyCE/delta-spec/blob/main/peer.md#server-badges).** The game's side is `port/linux/src/server_badge.c` and `port/linux/src/delta_peer_game.c`; the dedicated server's certificate is `server_badge.cert` in its data folder.
-- **[peer.md Voice](https://github.com/ChupathingyCE/delta-spec/blob/main/peer.md#voice).** The game's side is `port/linux/game/voice_game.c` (the channels, the host's rules and its view of the game), `port/linux/src/voice.c` (the microphone, Opus and the voices' playback, through the game's mixer, `dsound_sdl.c`) and `port/linux/src/voice_jitter.c`; Delta Peer's checks and routing are in `delta_peer.c`, all tested in `delta_test.c` and `voice_test.c`. A dedicated server relays without any audio or Opus of its own. The consoles leave voice out for now: a console is never sent any.
-- **[peer.md Party teams](https://github.com/ChupathingyCE/delta-spec/blob/main/peer.md#party-teams).** The host's side is `port/linux/game/party_teams.c` (which change: the plan in `port/linux/src/party_teams_plan.c`, tested by `tools/test_c_units.py`); the members' tag comes from `port/linux/game/guide.c`.
+- **[peer.md Voice](https://github.com/ChupathingyCE/delta-spec/blob/main/peer.md#voice).** The game's side is `port/linux/game/voice_game.c` (the channels, the host's rules and its view of the game), `port/linux/src/voice.c` (the microphone, Opus and the voices' playback, through the game's mixer, `dsound_sdl.c`) and `port/linux/src/voice_jitter.c`; Delta Peer's checks and routing are in `delta_peer.c`. A dedicated server relays without any audio or Opus of its own. The consoles leave voice out for now: a console is never sent any.
+- **[peer.md Party teams](https://github.com/ChupathingyCE/delta-spec/blob/main/peer.md#party-teams).** The host's side is `port/linux/game/party_teams.c` (which change: the plan in `port/linux/src/party_teams_plan.c`); the members' tag comes from `port/linux/game/guide.c`.
 - **[peer.md Object sync](https://github.com/ChupathingyCE/delta-spec/blob/main/peer.md#object-sync).** It is offered by the builds with the game list (`HALO_GAME_BROWSER`: the desktop builds, Android, the Switch and the dedicated server), not by the original Xbox's. The game's side is `port/linux/game/network_objects.c`.
-- **[stats.md Medals](https://github.com/ChupathingyCE/delta-spec/blob/main/stats.md#medals).** The names and icons are the site's too, one set for both. `tools/medal_assets.py`, run by hand with a checkout of ChupathingyCE/puma, reads `site.js`'s tables (`MEDALS`, `TIERS`, `SHAPES`, `GLYPHS`), draws each icon as the site's `medalSVG` does, and writes `port/assets/medals` (`medals.json` and an atlas of 64 pixels a medal, which the builds embed, and one of 32 for a console later) and `port/linux/src/medal_icons.h`. puma's `test_medals_sync.py` keeps the digest of the tables the game was made from, so a change on the site says to run it again; `tools/test_medal_rules.py` checks every key of `medal_rules.h` has its entry and icon.
-- **[list.md Pings before joining](https://github.com/ChupathingyCE/delta-spec/blob/main/list.md#pings-before-joining).** `port/linux/tests/ping_test.c` tests the formats with hostile input, the host's limits, the prober's measuring, the anchors and the Ping column's order; `HALO_NETWORK_TEST=browse` opens Online Games and logs each game's ping, for two copies on one machine.
+- **[stats.md Medals](https://github.com/ChupathingyCE/delta-spec/blob/main/stats.md#medals).** The names and icons are the site's too, one set for both. `tools/medal_assets.py`, run by hand with a checkout of ChupathingyCE/puma, reads `site.js`'s tables (`MEDALS`, `TIERS`, `SHAPES`, `GLYPHS`), draws each icon as the site's `medalSVG` does, and writes `port/assets/medals` (`medals.json` and an atlas of 64 pixels a medal, which the builds embed, and one of 32 for a console later) and `port/linux/src/medal_icons.h`. puma's `test_medals_sync.py` keeps the digest of the tables the game was made from, so a change on the site says to run it again; every key of `medal_rules.h` must have its entry and icon.
+- **[list.md Pings before joining](https://github.com/ChupathingyCE/delta-spec/blob/main/list.md#pings-before-joining).** `port/linux/src/p2p_probe.c` holds the formats, the host's limits, the prober's measuring, the anchors and the Ping column's order; `HALO_NETWORK_TEST=browse` opens Online Games and logs each game's ping, for two copies on one machine.
 - **[social/chat.md](https://github.com/ChupathingyCE/delta-spec/blob/main/social/chat.md).** The host's filter uses the network's blocked names list, built in, plus a player's own word file on their client (`chat.filter_file`, in the save folder).
 - **[social/invites.md The doorbell](https://github.com/ChupathingyCE/delta-spec/blob/main/social/invites.md#the-doorbell).** The doorbell rides the MQTT connections internet play's signalling already keeps to Chupathingy's own brokers (`port/linux/src/p2p_signal.c`); no new connection is opened.
 - **[social/presence.md](https://github.com/ChupathingyCE/delta-spec/blob/main/social/presence.md).** The game also feeds the same status to Discord's rich presence on the player's own machine (`port/linux/src/discord_activity.c`). That is local and outside the spec.
@@ -146,9 +142,8 @@ signed its issuer certificate, so today's read as `chupathingy.org`.
 
 - `port/linux/src/networks.c`: domains, `handle:domain` names, the signed
   list of networks (read strictly: the size, the signature, then the JSON)
-  and the networks a game trusts. No SDL, so its tests
-  (`tools/test_networks.py`, with delta-spec's test vectors in
-  `port/linux/tests/federation_vectors.json`) build anywhere; it is also a
+  and the networks a game trusts. No SDL, so it builds anywhere (delta-spec's test vectors are in
+  `port/linux/tests/federation_vectors.json`); it is also a
   fuzz target (`tools/tests/host_fuzz/networks`).
 - `port/linux/src/networks_game.c`: the home network (`identity_key.h`'s
   domain and root keys, which nothing changes), the newest signed list
@@ -198,9 +193,6 @@ keep working.
 | `delta_legacy_relay()` | whether Delta Peer relays tables: not with an override, nor with no key |
 | `delta_legacy_following(text, size)` | "Following OpenCE build-145 (table 2)", for the log's header and `sv_status` |
 | `delta_legacy_layouts(facts, count)` | the table in use's layout facts for this wire, oldest first (`network_rules.c` asks, told of it at start) |
-
-`tools/test_delta.py` checks the tool and builds `delta.c` with a test key
-(`tools/delta_check.c`) to check what the game takes and drops.
 
 ## Running the cross-play test
 

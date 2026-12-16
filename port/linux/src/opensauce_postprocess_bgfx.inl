@@ -61,6 +61,13 @@ static struct
 	BOOL wide;
 	/* the programs of its own: copy, fade, G-buffer, bloom's three */
 	bgfx_program_handle_t copy, fade, gbuffer, bloom[3];
+	/* OpenSauce's motion blur's, made at its first use (bgpp_motion_blur),
+	and the objects' depth it keeps them sharp by, of its size */
+	bgfx_program_handle_t motion_blur, object_depth;
+	BOOL motion_blur_tried;
+	bgfx_texture_handle_t object_depth_texture;
+	bgfx_frame_buffer_handle_t object_depth_framebuffer;
+	unsigned long object_depth_width, object_depth_height;
 	/* the effects' uniforms (d3d9_shader_glsl's) and samplers, and its own */
 	bgfx_uniform_handle_t vc, pc, vci, pci, vcb, pcb, pixel_fix;
 	bgfx_uniform_handle_t samplers[D3D9_SHADER_SAMPLERS];
@@ -173,6 +180,76 @@ static const char bgpp_bloom_composite_source[] =
 	"\tvec3 color = texelFetch(tex0, ivec2(gl_FragCoord.xy), 0).rgb;\n"
 	"\tvec3 glow = texture(tex1, gl_FragCoord.xy / pp_size.xy).rgb * 0.5;\n"
 	"\tresult = vec4(mix(color, color + glow * pp_amounts.x, pp_amounts.y), 1.0);\n"
+	"}\n";
+
+/* (ppgl_motion_blur_source's and ppgl_object_depth_source's, their uniforms
+named apart from the game's) */
+static const char bgpp_motion_blur_source[] =
+	"uniform sampler2D tex0;\n"
+	"uniform sampler2D tex1;\n"
+	"uniform sampler2D tex2;\n"
+	"uniform sampler2D tex3;\n"
+	"uniform vec4 pp_world_from_clip[4];\n"
+	"uniform vec4 pp_previous_clip_from_world[4];\n"
+	"uniform vec4 pp_size;\n"
+	"uniform vec4 pp_amounts;\n"
+	"layout(location = 0) out vec4 result;\n"
+	"bool object_at(ivec2 pixel)\n"
+	"{\n"
+	"\tfloat object = texelFetch(tex3, pixel, 0).r;\n"
+	"\treturn object < 1.0 && texelFetch(tex2, pixel, 0).r >= object - 1e-5;\n"
+	"}\n"
+	"void main()\n"
+	"{\n"
+	"\tivec2 pixel = ivec2(gl_FragCoord.xy);\n"
+	"\tvec2 uv = gl_FragCoord.xy / pp_size.xy;\n"
+	"\tvec3 base = texture(tex0, uv).rgb;\n"
+	"\tif (object_at(pixel))\n"
+	"\t{\n"
+	"\t\tresult = vec4(base, 1.0);\n"
+	"\t\treturn;\n"
+	"\t}\n"
+	"\tvec2 velocity = texelFetch(tex1, pixel, 0).rg;\n"
+	"\tif (texelFetch(tex2, pixel, 0).r >= 1.0)\n"
+	"\t{\n"
+	"\t\tvec4 point = vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);\n"
+	"\t\tvec4 world = vec4(dot(pp_world_from_clip[0], point), dot(pp_world_from_clip[1], point),\n"
+	"\t\t\tdot(pp_world_from_clip[2], point), dot(pp_world_from_clip[3], point));\n"
+	"\t\tworld /= world.w;\n"
+	"\t\tvec4 previous = vec4(dot(pp_previous_clip_from_world[0], world),\n"
+	"\t\t\tdot(pp_previous_clip_from_world[1], world), dot(pp_previous_clip_from_world[2], world),\n"
+	"\t\t\tdot(pp_previous_clip_from_world[3], world));\n"
+	"\t\tvelocity = (point.xy - previous.xy / max(abs(previous.w), 1e-6) * sign(previous.w)) * 0.5;\n"
+	"\t}\n"
+	"\tvelocity = clamp(velocity, -1.0, 1.0) * vec2(1.0, -1.0);\n"
+	"\tvec2 middle = (uv - 0.5) * 1.5;\n"
+	"\tfloat weight = 1.0 - 0.5 * pow(max(1.0 - dot(middle, middle), 0.0), 4.0) * pp_amounts.y;\n"
+	"\tvec2 step = velocity * (pp_amounts.x / 12.0);\n"
+	"\tvec3 sum = base;\n"
+	"\tfloat count = 1.0;\n"
+	"\tfor (int i = -6; i <= 6; i++)\n"
+	"\t{\n"
+	"\t\tvec2 at = clamp(uv + float(i) * step, 0.0, 1.0);\n"
+	"\t\tfloat w = 6.0 - abs(float(i));\n"
+	"\t\tif (w <= 0.0 || object_at(clamp(ivec2(at * pp_size.xy), ivec2(0), ivec2(pp_size.xy) - 1)))\n"
+	"\t\t\tcontinue;\n"
+	"\t\tsum += texture(tex0, at).rgb * w;\n"
+	"\t\tcount += w;\n"
+	"\t}\n"
+	"\tresult = vec4(mix(base, sum / count, weight), 1.0);\n"
+	"}\n";
+
+static const char bgpp_object_depth_source[] =
+	"uniform sampler2D tex0;\n"
+	"uniform vec4 pp_clip;\n"
+	"layout(location = 0) out vec4 out_depth;\n"
+	"void main()\n"
+	"{\n"
+	"\tfloat d = texelFetch(tex0, ivec2(gl_FragCoord.xy), 0).r;\n"
+	"\tfloat z_ndc = d * 2.0 - 1.0;\n"
+	"\tfloat n = pp_clip.x, f = pp_clip.y;\n"
+	"\tfloat distance = 2.0 * n * f / max((f + n) - z_ndc * (f - n), 1e-6);\n"
+	"\tout_depth = vec4(d >= 0.9999999 ? 1.0 : clamp((distance - n) / (f - n), 0.0, 1.0), 0.0, 0.0, 1.0);\n"
 	"}\n";
 
 /* a program of its own: the blit's vertex shader and the text's pixel
@@ -1146,6 +1223,118 @@ static int bgpp_bloom(float size, float exposure, float mix_amount, const float 
 	bgfx_set_texture(0, bg.samplers[0], bgpp.main_textures[ppgl.main_chain.scene], point);
 	bgfx_set_texture(1, bg.samplers[1], bgpp.bloom_textures[0], linear);
 	bgpp_full_pass(bgpp.bloom[2], FALSE);
+	ppgl_chain_flip(&ppgl.main_chain);
+	bgpp_effect_end(TRUE, 1.0f);
+	return TRUE;
+}
+
+/* the motion blur's two programs, made once (its own, apart from the
+map's: one that doesn't build leaves the rest drawn; their uniforms are
+bgpp_prepare's) */
+static BOOL bgpp_motion_blur_programs(void)
+{
+	if (!bgpp.motion_blur_tried)
+	{
+		bgpp.motion_blur_tried = TRUE;
+		bgpp.object_depth_texture = (bgfx_texture_handle_t)BGFX_INVALID_HANDLE;
+		bgpp.object_depth_framebuffer = (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
+		bgpp.motion_blur = bgpp_program_own(bgpp_motion_blur_source, "OpenSauce motion blur");
+		bgpp.object_depth = bgpp_program_own(bgpp_object_depth_source, "OpenSauce motion blur objects");
+		if (!BGFX_HANDLE_IS_VALID(bgpp.motion_blur) || !BGFX_HANDLE_IS_VALID(bgpp.object_depth))
+		{
+			platform_log("OpenSauce motion blur: its programs do not build on bgfx, so it is not drawn");
+			bgpp.motion_blur = (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
+		}
+	}
+	return BGFX_HANDLE_IS_VALID(bgpp.motion_blur);
+}
+
+/* the objects' depth (ppgl's halo_opensauce_pp_object_depth's) */
+static int bgpp_object_depth(float near_clip, float far_clip)
+{
+	struct bg_target *depth;
+	float clip[4];
+
+	if (!bgpp_prepare() || !bgpp_motion_blur_programs())
+		return FALSE;
+	depth = bg_target_get(&device.depth_buffer);
+	/* (a multisampled depth buffer read as bgpp_gbuffer_make reads it) */
+	if (depth && depth->depth && depth->samples > 1 && !depth->readable && !bg_vulkan && !bg_d3d11 && !bg_gl &&
+		!bg_depth_readable)
+	{
+		bg_depth_readable = TRUE;
+		platform_log("OpenSauce post-processing: the multisampled depth buffer is made readable for its G-buffer");
+	}
+	if (!depth || !depth->depth || depth->pixel_width < 8 || depth->pixel_height < 8 ||
+		(depth->samples > 1 && !depth->readable))
+	{
+		return FALSE;
+	}
+	if (!BGFX_HANDLE_IS_VALID(bgpp.object_depth_framebuffer) || bgpp.object_depth_width != depth->pixel_width ||
+		bgpp.object_depth_height != depth->pixel_height)
+	{
+		bgpp_destroy_framebuffer(&bgpp.object_depth_framebuffer);
+		bgpp_destroy_texture(&bgpp.object_depth_texture);
+		bgpp.object_depth_width = depth->pixel_width;
+		bgpp.object_depth_height = depth->pixel_height;
+		bgpp.object_depth_texture = bgpp_target_new(BGFX_TEXTURE_FORMAT_R32F, bgpp.object_depth_width,
+			bgpp.object_depth_height, &bgpp.object_depth_framebuffer);
+		if (!BGFX_HANDLE_IS_VALID(bgpp.object_depth_framebuffer))
+			return FALSE;
+	}
+	memset(clip, 0, sizeof(clip));
+	clip[0] = near_clip;
+	clip[1] = far_clip;
+	if (!bgpp_view(bgpp.object_depth_framebuffer, bgpp.object_depth_width, bgpp.object_depth_height, FALSE))
+		return FALSE;
+	bgfx_set_uniform(bgpp.clip, clip, 1);
+	bgfx_set_texture(0, bg.samplers[0], depth->texture, BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP |
+		BGFX_SAMPLER_V_CLAMP);
+	bgpp_full_pass(bgpp.object_depth, FALSE);
+	return TRUE;
+}
+
+/* OpenSauce's motion blur (ppgl's halo_opensauce_pp_motion_blur's), into
+the chain */
+static int bgpp_motion_blur(float amount, float vignette)
+{
+	const uint32_t point = BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
+	float clip_from_world[16], world_from_clip[16], previous[16], size[4], amounts[4];
+	int row, column;
+
+	if (!ppgl.stage_active || !bgpp_motion_blur_programs() || !BGFX_HANDLE_IS_VALID(bgpp.object_depth_texture) ||
+		bgpp.object_depth_width != ppgl.width || bgpp.object_depth_height != ppgl.height)
+	{
+		return FALSE;
+	}
+	for (row = 0; row < 4; row++)
+	{
+		for (column = 0; column < 4; column++)
+		{
+			clip_from_world[row * 4 + column] = ppgl.frame.clip_from_world[row][column];
+			previous[row * 4 + column] = ppgl.frame.previous_clip_from_world[row][column];
+		}
+	}
+	if (!ppgl_invert(clip_from_world, world_from_clip))
+		memset(world_from_clip, 0, sizeof(world_from_clip));
+	memset(size, 0, sizeof(size));
+	memset(amounts, 0, sizeof(amounts));
+	size[0] = (float)ppgl.width;
+	size[1] = (float)ppgl.height;
+	amounts[0] = amount;
+	amounts[1] = vignette;
+	halo_opensauce_pp_effect_begin();
+	if (!bgpp_view(bgpp.main_framebuffers[ppgl.main_chain.current], ppgl.width, ppgl.height, FALSE))
+		return FALSE;
+	bgfx_set_uniform(bgpp.world_from_clip, world_from_clip, 4);
+	bgfx_set_uniform(bgpp.previous_clip_from_world, previous, 4);
+	bgfx_set_uniform(bgpp.size, size, 1);
+	bgfx_set_uniform(bgpp.amounts, amounts, 1);
+	bgfx_set_texture(0, bg.samplers[0], bgpp.main_textures[ppgl.main_chain.scene], point);
+	bgfx_set_texture(1, bg.samplers[1], bgpp.gbuffer_textures[1], point);
+	bgfx_set_texture(2, bg.samplers[2], bgpp.gbuffer_textures[0], point);
+	bgfx_set_texture(3, bg.samplers[3], bgpp.object_depth_texture, point);
+	bgpp_full_pass(bgpp.motion_blur, FALSE);
 	ppgl_chain_flip(&ppgl.main_chain);
 	bgpp_effect_end(TRUE, 1.0f);
 	return TRUE;

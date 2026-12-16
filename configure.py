@@ -21,7 +21,7 @@ from tools.console_build import (GAME_ROOT, add_console_arguments, console_confi
 from tools.linux_build import generate_linux_build, linux_configure_inputs
 from tools.linux64_build import generate_linux64_build, linux64_configure_inputs
 from tools.macos_build import generate_macos_build, macos_configure_inputs
-from tools.server_build import generate_server_build, server_configure_inputs
+from tools.server_build import generate_server_build, server_configure_inputs, server_module_inputs
 from tools.unix64_build import generate_unix64_build, unix64_configure_inputs, unix_host
 from tools.update_sign import header_keys
 from tools.version import commit_inputs, release_build
@@ -170,6 +170,16 @@ parser.add_argument(
     "Physics they need (port/third_party/jolt, C++17): for a toolchain that cannot build Jolt. The setting and "
     "its menu rows are left out too",
 )
+parser.add_argument(
+    "--server-module",
+    metavar="DIR",
+    type=Path,
+    action="append",
+    default=[],
+    help="the dedicated server (ninja server) with a server module's units: every C file under DIR, compiled as "
+    "port/linux/game's are, with the defines in DIR/server_module.json (tools/server_build.py, docs/building.md). "
+    "A module lives in its own repository, with the game as its submodule; without one the server is as it is",
+)
 add_console_arguments(parser)
 for port in console_ports:
     if hasattr(port.module, "add_arguments"):
@@ -203,6 +213,7 @@ sln = SimpleNamespace(
     android_guest_cc=args.android_guest_cc,
     with_ffmpeg=args.with_ffmpeg,
     with_ragdolls=args.with_ragdolls,
+    server_modules=args.server_module,
     console_no_debug_asserts=args.console_no_debug_asserts,
     console_debug_tools=args.console_debug_tools,
     console_checkpoint_trace=args.console_checkpoint_trace,
@@ -268,6 +279,7 @@ n.build(
             *windows_configure_inputs(),
             *macos_configure_inputs(),
             *server_configure_inputs(),
+            *server_module_inputs(sln),
         ]),
         *(console_configure_inputs(console_ports) if console_ports else []),
         # (the commit the builds record: tools/version.py)

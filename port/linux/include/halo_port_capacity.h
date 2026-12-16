@@ -251,7 +251,7 @@ extern unsigned long platform_contiguous_size;
 	!defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_IOS) && !defined(HALO_TVOS) && \
 	!defined(HALO_CONSOLE_XBOX_RENDER_SIZES) && !defined(HALO_WINDOW_REBASE) && !defined(HALO_WINDOW_TRANSLATED)
 /* (the 64-bit desktop clients and Android's, with platform.h's 1 GB window:
-the same test; tools/test_texture_cache_platforms.py) */
+the same test) */
 #define HALO_PORT_TEXTURE_CACHE_SIZE 0x1C000000 /* (0x1600000) */
 #elif !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_XBOX_RENDER_SIZES)
 #define HALO_PORT_TEXTURE_CACHE_SIZE 0x10000000 /* (0x1600000) */

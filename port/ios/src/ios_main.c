@@ -114,11 +114,16 @@ static void log_to_file(const char *data_root)
 
 /* ---------- storage */
 
+/* whether root holds the Xbox maps: assets_halo/maps/ui.map, or maps/ui.map
+as before 0.9.3 (the game moves it: port/linux/game/game_assets.h) */
 static int directory_has_maps(const char *root)
 {
 	char path[1024];
 	struct stat information;
 
+	snprintf(path, sizeof(path), "%s/assets_halo/maps/ui.map", root);
+	if (stat(path, &information) == 0)
+		return 1;
 	snprintf(path, sizeof(path), "%s/maps/ui.map", root);
 	return stat(path, &information) == 0;
 }

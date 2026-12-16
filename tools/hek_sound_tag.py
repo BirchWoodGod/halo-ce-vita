@@ -1,5 +1,5 @@
-"""Writes Halo Editing Kit sound tags (.sound, .sound_looping) for the mods
-tests (tools/test_mod_archives.py) and for trying the mods folder by hand
+"""Writes Halo Editing Kit sound tags (.sound, .sound_looping) for test
+mods and for trying the mods folder by hand
 (docs/mods.md): a 16-bit PCM .sound from a WAV file, or from a tone made
 here, split into chained permutations the way tool.exe and invader-sound
 split long sounds, and a .sound_looping that plays it.

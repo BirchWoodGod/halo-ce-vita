@@ -15,8 +15,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from .embed_assets import hud_assets_build, hud_configure_inputs, ui_fonts_build
+from .host_sources import director_sources
+from .modules import configure_inputs as modules_configure_inputs, manifest
 from .ninja_syntax import Writer
-from .version import VERSION_SOURCES, identity_defines, release_build, version
+from .version import identity_defines, release_build, version
 
 PORT_DIR = Path("port/linux")
 PORT_CONFIG = PORT_DIR / "port.json"
@@ -30,14 +32,10 @@ def xdk_headers() -> List[Path]:
 
 
 def game_sources(config: Dict[str, Any]) -> List[Path]:
-    """the game's C sources (port.json "game"): every one under its root but
-    those excluded"""
-    game = config["game"]
-    excluded = set(game.get("exclude", []))
-    return sorted(
-        source for source in Path(game["root"]).rglob("*.c")
-        if source.as_posix() not in excluded
-    )
+    """the game's C sources: the manifest's game set (tools/modules.txt; its
+    unbuilt set is port.json's "exclude", which tools/modules.py check holds
+    it to)"""
+    return manifest().units("game")
 
 
 def game_defines_and_includes(config: Dict[str, Any]) -> str:
@@ -121,8 +119,8 @@ EXPAT_DIR = Path("port/third_party/expat")
 EXPAT_SOURCES = ("xmlparse.c", "xmlrole.c", "xmltok.c")
 KCP_DIR = Path("port/third_party/kcp")
 # mods' Lua scripts for Chimera's Lua API (port/linux/game/lua_scripting.c):
-# the desktop builds' (HALO_LUA), not the consoles', Android's or the
-# dedicated server's
+# the desktop builds' and the native 64-bit Android build's (HALO_LUA), not the
+# consoles'; and the dedicated server's, for SAPP's API (port/linux/game/lua_sapp.c)
 LUA_DIR = Path("port/third_party/lua")
 LUA_DEFINES = ["-DHALO_LUA"]
 # (after everything else, so that "../../" from it finds none of the game's
@@ -201,8 +199,8 @@ ARK_PORT_HEADER = ARK_DIR / "h2_port.h"
 
 
 def ark_sources() -> List[Path]:
-    """Project Ark's units (port/linux/game/ark)"""
-    return sorted(ARK_DIR.glob("*.c"))
+    """Project Ark's units (the manifest's ark set: port/linux/game/ark)"""
+    return manifest().units("ark")
 
 
 def jolt_sources() -> List[Path]:
@@ -213,7 +211,7 @@ def jolt_sources() -> List[Path]:
     block = block[:block.index("\n)")]
     units = [line.strip().replace("${JOLT_PHYSICS_ROOT}/", "") for line in block.splitlines()
              if line.strip().endswith(".cpp")]
-    return [JOLT_DIR / "Jolt" / unit for unit in units if unit not in JOLT_LEFT_OUT] + [PORT_DIR / "game" / "physics_jolt.cpp"]
+    return [JOLT_DIR / "Jolt" / unit for unit in units if unit not in JOLT_LEFT_OUT] + manifest().units("jolt")
 
 
 def jolt_cflags(target: Sequence[str]) -> str:
@@ -287,7 +285,7 @@ PROFILE_USE_FLAGS = [
 # voice.c (the dedicated server, which relays voice without decoding it)
 # leaves it out too
 OPUS_DIR = Path("port/third_party/opus")
-VOICE_SOURCE = "port/linux/src/voice.c"
+VOICE_SOURCE = manifest().tagged("voice")[0].as_posix()
 # FFmpeg (LGPL) decodes the movies, which the port has no decoder for
 # (bink_ffmpeg.c implements the SDK's own entry points behind it, and
 # bink_null.c keeps the stubs). The build brings its own, for this target and
@@ -315,6 +313,11 @@ def ffmpeg_build(n: Writer, name: str, root: Path, cc: str, target_os: str, arch
     the libraries themselves (which the link waits for). The 64-bit builds and
     macOS's take it too (tools/lp64_build.py)."""
     archives = [root / "build" / library / f"{library}.a" for library in FFMPEG_LIBS]
+    # (Linux: the loader that stands in for libva, for the clips' VAAPI
+    # encoder: tools/ffmpeg_build.py)
+    vaapi = target_os == "linux"
+    if vaapi:
+        archives.append(root / "va" / "libva_loader.a")
     stamp = root / "ffmpeg.stamp"
     n.rule(
         name=f"{name}_ffmpeg",
@@ -326,9 +329,13 @@ def ffmpeg_build(n: Writer, name: str, root: Path, cc: str, target_os: str, arch
         pool="console",
     )
     n.build(outputs=[*archives, stamp], rule=f"{name}_ffmpeg",
-            implicit=[Path("tools/ffmpeg_build.py"), *([sysroot_stamp] if sysroot_stamp else [])])
-    # (the sources include FFmpeg's headers, the generated ones among them)
+            implicit=[Path("tools/ffmpeg_build.py"), *([sysroot_stamp] if sysroot_stamp else []),
+                      *(manifest().units("va-loader") if vaapi else [])])
+    # (the sources include FFmpeg's headers, the generated ones among them,
+    # and on Linux libva's, which FFmpeg's VAAPI header includes)
     cflags = ["-DHALO_BINK_FFMPEG", f"-I{root / 'src'}", f"-I{root / 'build'}"]
+    if vaapi:
+        cflags += ["-DHALO_CLIPS_VAAPI", f"-I{root / 'va' / 'include'}"]
     # (FFmpeg's libraries call each other's symbols: the group is what a static
     # link needs to resolve them in one pass; Apple's linker needs none)
     link = ([str(archive) for archive in archives] if not group
@@ -608,7 +615,7 @@ def linux_configure_inputs() -> List[Path]:
     # re-runs it)
     game_folders = sorted({source.parent for source in game_sources(_load_port_config())})
     return [PORT_CONFIG, Path(__file__), PORT_DIR / "src", PORT_DIR / "game", XDK_INCLUDE, *game_folders,
-            *hud_configure_inputs()]
+            *hud_configure_inputs(), *modules_configure_inputs()]
 
 
 def _quote(path: Any) -> str:
@@ -742,8 +749,9 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
     for source in game_sources(config):
         add_object(source, game_cflags)
     # Port-specific units that must see the game exactly as its own
-    # sources do (port/linux/game).
-    for source in sorted(Path(config["game_sources"]).glob("*.c")):
+    # sources do (the manifest's port-game set).
+    modules = manifest()
+    for source in modules.units("port-game"):
         add_object(source, game_cflags)
     for source in units.game_unit_sources:
         add_object(source, game_cflags)
@@ -751,9 +759,9 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
     if units.ark:
         for source in ark_sources():
             add_object(source, f"{game_cflags} -include {ARK_PORT_HEADER}")
-    # the dedicated server's director, with the game browser (server/)
+    # the dedicated server's director, with the game browser (port/linux/host)
     if units.game_browser:
-        for source in sorted(Path("server/src").glob("*.c")):
+        for source in director_sources():
             add_object(source, game_cflags)
 
     platform_dir = Path(config["platform_sources"])
@@ -779,24 +787,26 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
     posix_cflags = " ".join(posix_flags + target + [f"-I{platform_dir}"] + browser_defines
                             + units.extra_flags + units.include_flags)
     mbedtls_include = f"-I{MBEDTLS_DIR / 'include'}"
-    for source in sorted(platform_dir.glob("*.c")):
+    # (the platform layer: the manifest's platform set, each unit as its
+    # tags say; host-abi, the host's own ABI, as posix_*.c)
+    for source in modules.units("platform"):
         if source.as_posix() in units.excluded:
             continue
-        if source.name in ("posix_update.c", "posix_browser.c"):
+        if modules.has(source, "tls"):
             add_object(source, f"{posix_cflags} {mbedtls_include}", posix=True)
-        elif source.name == "steam_bridge_pipe.c" and units.game_browser:
+        elif modules.has(source, "steam-bridge") and units.game_browser:
             # (the built-in Steam download, with the game list's TLS: below)
             add_object(source, f"{platform_cflags} -DHALO_STEAM_CONTENT")
-        elif source.name == "posix_upnp.c":
+        elif modules.has(source, "upnp"):
             add_object(source, f"{posix_cflags} -I{MINIUPNPC_DIR / 'include'} -DMINIUPNP_STATICLIB", posix=True)
-        elif source.name == "posix_ui_font.c":
+        elif modules.has(source, "stb"):
             # (the overlay's fonts: stb_truetype; their data, tools/embed_assets.py --fonts)
             add_object(source, f"{posix_cflags} -I{STB_DIR}", posix=True)
-        elif source.name == "posix_modern_lighting_rt.c":
+        elif modules.has(source, "vulkan-headers"):
             add_object(source, f"{posix_cflags} -I{VULKAN_HEADERS_DIR}", posix=True)
-        elif source.name.startswith("posix_"):
+        elif modules.has(source, "host-abi"):
             add_object(source, posix_cflags, posix=True)
-        elif source.name in VERSION_SOURCES:
+        elif modules.has(source, "version"):
             add_object(source, f"{platform_cflags} {updater_defines(getattr(sln, 'port_release', False))}")
         else:
             add_object(source, platform_cflags)
@@ -821,7 +831,7 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
     if units.game_browser:
         steam_content_flags = " ".join([posix_cflags, mbedtls_include, f"-I{ZLIB_DIR}", f"-I{ZSTD_DIR / 'lib'}",
                                         f"-I{LZMA_DIR}", *ZLIB_DEFINES])
-        for source in sorted((platform_dir / "steam_content").glob("*.c")):
+        for source in modules.units("steam-content"):
             add_object(source, steam_content_flags, posix=True)
         add_object(LZMA_DIR / "LzmaDec.c", " ".join(posix_flags + target + ["-w"]), posix=True)
     # internet play's UPnP (port/third_party/miniupnpc), with the host's
@@ -1026,7 +1036,6 @@ def generate_linux_build(n: Writer, sln: Any) -> None:
         # alone on map files: the game's objects of it, and a program that
         # reads maps (tools/map_validate.c)
         if validator is not None:
-            game_dir = Path(config["game_sources"])
             platform_dir = Path(config["platform_sources"])
             posix_cflags = " ".join(POSIX_FLAGS + [march_flag(sln), *sysroot_cflags, f"-I{platform_dir}"])
             posix_extra = " ".join(flag for flag in extra_cflags if not flag.startswith("-flto"))
@@ -1042,8 +1051,10 @@ def generate_linux_build(n: Writer, sln: Any) -> None:
                 variables={"cflags": " ".join([posix_cflags, f"-I{ZLIB_DIR}", *ZLIB_DEFINES, posix_extra,
                                                *units.extra_flags])},
             )
-            tool_objects = [tool_object, obj_dir / (game_dir / "tag_validate.o"),
-                            *(obj_dir / source.with_suffix(".o") for source in sorted(game_dir.glob("tag_schema*.c"))),
+            modules = manifest()
+            tool_objects = [tool_object, *(obj_dir / source.with_suffix(".o")
+                                           for source in modules.units("port-game", tag="validator-main")),
+                            *(obj_dir / source.with_suffix(".o") for source in modules.units("port-game", tag="validator")),
                             *(obj_dir / (ZLIB_DIR / name).with_suffix(".o") for name in ZLIB_SOURCES)]
             n.build(
                 outputs=validator,

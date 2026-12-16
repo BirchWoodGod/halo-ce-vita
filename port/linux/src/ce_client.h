@@ -7,7 +7,7 @@ agreement and the connect message with the 1.0.10 version), then
 enciphered payloads both ways, reliable ones in order with their
 acknowledgements and resends, unreliable ones as they come, and the
 connection's close. The wire's pieces are ce_wire.c's, the same our
-dedicated server's side (server/platform/ce_transport.c) uses.
+dedicated server's side (port/linux/host/ce_transport.c) uses.
 
 What the payloads carry (the join, the game's messages) is the caller's.
 Nothing here owns a socket, keeps an address or reads a clock: the caller

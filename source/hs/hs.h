@@ -196,6 +196,12 @@ void hs_runtime_initialize_for_new_map(
 /* port: network co-op (port/linux/game/network_coop.c) */
 void hs_runtime_port_shift_sleep_times(
 	long ticks);
+/* port: a loaded game state's script stacks, saved at old_base, moved to
+new_base (game_state.c) */
+void hs_runtime_port_rebase_stacks(
+	void const *old_base,
+	void const *new_base,
+	long size);
 void hs_runtime_update(
 	void);
 long hs_runtime_evaluate(

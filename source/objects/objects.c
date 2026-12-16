@@ -8,6 +8,7 @@ OBJECTS.C
 #include "objects.h"
 #include "mcc_object_names.h" /* port: port/linux/game/mcc_object_names.c */
 #include "mcc_objects.h" /* port: port/linux/game/mcc_objects.c */
+#include "mcc_cache.h" /* port: mcc_cache_tags_loaded */
 #include "stubbs_regions.h" /* port: port/linux/game/stubbs_regions.c */
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
@@ -61,6 +62,7 @@ OBJECTS.C
 #include "structures/structure_bsp_definitions.h"
 #include "units/units.h"
 #include "halo_perf_log.h" /* port: console.perf_log */
+#include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
 /* port: object_bounds_cache.c's */
 void object_bounds_cache_update(long object_index, real_point3d const *center, real radius);
 
@@ -218,6 +220,9 @@ static void object_create_attachments(long object_index);
 static void object_delete_attachments(long object_index);
 static void object_delete_recursive(long object_index, boolean delete_siblings);
 static void object_compute_function_values(long object_index);
+#ifdef HALO_NODE_MATRIX_MEMO
+static void node_matrix_memos_forget(void);
+#endif
 static void object_compute_change_colors(long object_index);
 static void object_model_nodes_error(long model_index, struct model const *model);
 static void object_definition_data_error(long definition_index, char const *problem);
@@ -603,10 +608,11 @@ void objects_information_get(
 	return;
 }
 
-/* port: the structure BSP the co-op host's activating cluster was taken in
-(objects_port_set_activating_cluster), NONE for a cluster of this machine's
-own scripts */
+/* port: the structure BSP the activating cluster was taken in, and whether
+it is a co-op host's (objects_port_set_activating_cluster) or this machine's
+own scripts' (object_pvs_set_camera_point) */
 static short objects_port_activating_structure_bsp_index = NONE;
+static boolean objects_port_activating_cluster_from_host = FALSE;
 
 void object_pvs_set_object(
 	long object_index)
@@ -652,7 +658,10 @@ void object_pvs_set_camera_point(
 		{
 			object_globals->pvs_activation_type = _pvs_activation_cluster;
 			object_globals->pvs_activation.cluster_index = location.cluster_index;
-			objects_port_activating_structure_bsp_index = NONE;
+			/* port: a cluster of this BSP: one the scripts switch away from
+			is let go (objects_get_activating_cluster_index) */
+			objects_port_activating_structure_bsp_index = global_structure_bsp_index_get();
+			objects_port_activating_cluster_from_host = FALSE;
 		}
 	}
 
@@ -671,6 +680,7 @@ void objects_port_set_activating_cluster(
 	object_globals->pvs_activation_type = _pvs_activation_cluster;
 	object_globals->pvs_activation.cluster_index = cluster_index;
 	objects_port_activating_structure_bsp_index = global_structure_bsp_index_get();
+	objects_port_activating_cluster_from_host = TRUE;
 }
 
 void object_pvs_clear(void)
@@ -689,13 +699,20 @@ short objects_get_activating_cluster_index(
 	switch (object_globals->pvs_activation_type)
 	{
 	case _pvs_activation_cluster:
-		/* port: not a co-op host's from before this machine's last BSP
-		switch: a cluster of another BSP, past the end of this one's (a halt
-		in a debug build, structure_bsp_get_cluster_pvs) or another place in
-		it. The host's next word on it brings the one in this BSP */
+		/* port: not one taken before the last BSP switch: a cluster of
+		another BSP, past the end of this one's (a halt in a debug build,
+		structure_bsp_get_cluster_pvs: d20's captain cinematic, just after
+		its script's switch_bsp; the Xbox read past the new BSP's data) or
+		another place in it. A co-op host's is waited out: its next word on
+		it brings the one in this BSP. One of this machine's own scripts is
+		let go, objects activated as usual (as object_pvs_clear leaves
+		them) until a script sets another. A switch that went back to the
+		same BSP keeps it */
 		if (objects_port_activating_structure_bsp_index != NONE &&
 			objects_port_activating_structure_bsp_index != global_structure_bsp_index_get())
 		{
+			if (!objects_port_activating_cluster_from_host)
+				object_globals->pvs_activation_type = _pvs_activation_normal;
 			break;
 		}
 		result = object_globals->pvs_activation.cluster_index;
@@ -1186,6 +1203,10 @@ void objects_initialize_for_new_map(
 	
 	data_make_valid(object_header_data);
 	object_name_list_clear();
+#ifdef HALO_NODE_MATRIX_MEMO
+	/* port: (the new map's tags) */
+	node_matrix_memos_forget();
+#endif
 
 	cluster_partition_make_valid(&collideable_object_cluster_partition);
 	cluster_partition_make_valid(&noncollideable_object_cluster_partition);
@@ -2643,6 +2664,100 @@ checks or their messages. A desktop build checks them as before. */
 #define OCNM_CHECKS_MATRICES TRUE
 #endif
 
+#ifdef HALO_NODE_MATRIX_MEMO
+/* port: a still object's node matrices, kept (halo_port_features.h's
+HALO_NODE_MATRIX_MEMO): its inputs' bits, and the matrices they gave. The
+matrices are a function of these inputs and of the map's tags alone, so a
+memo is forgotten only with the map */
+enum
+{
+	NODE_MATRIX_MEMO_NODES = 4,
+	NODE_MATRIX_MEMO_KEY_WORDS = 12
+};
+
+struct node_matrix_memo
+{
+	/* (the definition, the mirrored bit, the position, forward, up and scale)
+	as their bits: -0 is not 0 to a memo, and a NaN never matches */
+	unsigned long key[NODE_MATRIX_MEMO_KEY_WORDS];
+	long node_count; /* 0: none kept */
+	/* (long is 4 bytes in every build of the game's sources: the 64-bit
+	builds compile them with long spelled int, tools/lp64_rewrite.py) */
+	real_matrix4x3 nodes[NODE_MATRIX_MEMO_NODES];
+};
+
+static struct node_matrix_memo node_matrix_memos[MAXIMUM_OBJECTS_PER_MAP];
+
+static void node_matrix_memos_forget(
+	void)
+{
+	short index;
+
+	for (index = 0; index < MAXIMUM_OBJECTS_PER_MAP; index++)
+	{
+		node_matrix_memos[index].node_count = 0;
+	}
+}
+
+/* the object's memo slot when its matrices can be kept (and its key in
+key), or NULL */
+static struct node_matrix_memo *node_matrix_memo_slot(
+	long object_index,
+	struct object_datum const *object,
+	struct object_definition const *object_definition,
+	unsigned long *key)
+{
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+	long node_count;
+
+	if (!TEST_FLAG(_object_mask_cannot_interpolate, object->object.type) ||
+		object->object.animation.animation_graph_index!=NONE ||
+		object_definition->object.animation_graph.index!=NONE ||
+		object->object.parent_object_index!=NONE ||
+		object->object.animation.interpolation_frame_count!=0 ||
+		object_definition->object.model.index==NONE ||
+		absolute_index<0 || absolute_index>=MAXIMUM_OBJECTS_PER_MAP)
+	{
+		return NULL;
+	}
+	node_count = model_definition_get(object_definition->object.model.index)->nodes.count;
+	if (node_count<1 || node_count>NODE_MATRIX_MEMO_NODES)
+	{
+		return NULL;
+	}
+
+	key[0] = (unsigned long)object->definition_index;
+	key[1] = (unsigned long)TEST_FLAG(object->object.flags, _object_mirrored_bit);
+	memcpy(&key[2], &object->object.position, sizeof(real_point3d));
+	memcpy(&key[5], &object->object.forward, sizeof(real_vector3d));
+	memcpy(&key[8], &object->object.up, sizeof(real_vector3d));
+	memcpy(&key[11], &object->object.scale, sizeof(real));
+
+	return &node_matrix_memos[absolute_index];
+}
+
+static boolean node_matrix_memo_matches(
+	struct node_matrix_memo const *memo,
+	unsigned long const *key,
+	long node_count)
+{
+	short index;
+
+	if (memo->node_count!=node_count)
+	{
+		return FALSE;
+	}
+	for (index = 0; index < NODE_MATRIX_MEMO_KEY_WORDS; index++)
+	{
+		if (memo->key[index]!=key[index])
+		{
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+#endif
+
 void object_compute_node_matrices(
 	long object_index)
 {
@@ -2664,7 +2779,21 @@ void object_compute_node_matrices(
 		TEST_FLAG(_object_mask_cannot_interpolate, object->object.type) ?
 		cannot_interpolate_node_orientations_storage :
 		(real_orientation *)object_header_block_get(object_index, &object->object.node_orientations);
+#ifdef HALO_NODE_MATRIX_MEMO
+	unsigned long memo_key[NODE_MATRIX_MEMO_KEY_WORDS];
+	struct node_matrix_memo *memo = node_matrix_memo_slot(object_index, object, object_definition, memo_key);
+	long memo_node_count = memo ?
+		model_definition_get(object_definition->object.model.index)->nodes.count :
+		0;
+	boolean memo_used = memo && node_matrix_memo_matches(memo, memo_key, memo_node_count);
 
+	/* port: the same inputs as when the kept matrices were computed */
+	if (memo_used)
+	{
+		memcpy(object_nodes, memo->nodes, memo_node_count*sizeof(real_matrix4x3));
+	}
+	else
+#endif
 	/* port: a model without nodes is placed like no model (a map's count) */
 	if (object_definition->object.model.index!=NONE &&
 		model_definition_get(object_definition->object.model.index)->nodes.count>0)
@@ -3126,6 +3255,16 @@ void object_compute_node_matrices(
 		cross_product3d(&object_nodes[0].up, &object_nodes[0].forward, &object_nodes[0].left);
 		object_nodes[0].position = object->object.position;
 	}
+
+#ifdef HALO_NODE_MATRIX_MEMO
+	/* port: kept for the next time (a memo just used is unchanged) */
+	if (memo && !memo_used)
+	{
+		memcpy(memo->key, memo_key, sizeof(memo->key));
+		memcpy(memo->nodes, object_nodes, memo_node_count*sizeof(real_matrix4x3));
+		memo->node_count = memo_node_count;
+	}
+#endif
 
 	matrix4x3_transform_point(object_nodes, &object_definition->object.bounding_offset, &object->object.bounding_sphere_center);
 	object->object.bounding_sphere_radius = object_definition->object.bounding_radius;
@@ -3627,7 +3766,14 @@ long object_new(
 	struct object_placement_data *data)
 {
 	long object_index = NONE;
-	long definition_index = data->definition_index;
+	long definition_index;
+
+	/* port: the dedicated server's Lua scripts' EVENT_OBJECT_SPAWN
+	(port/linux/game/lua_sapp.c), which may refuse the object or give it
+	another tag; nothing in any other build */
+	if (!lua_sapp_object_new(&data->definition_index, data->owner_player_index, data->owner_object_index))
+		return NONE;
+	definition_index = data->definition_index;
 
 	match_assert_valid_real_point3d("c:\\halo\\SOURCE\\objects\\objects.c", 618, &data->position)
 	match_assert_valid_real_vector3d_axes2("c:\\halo\\SOURCE\\objects\\objects.c", 619, &data->forward, &data->up);
@@ -3817,6 +3963,17 @@ long object_new(
 					TEST_FLAG(data->flags, _new_object_never_automatically_delete_bit))
 				{
 					SET_FLAG(object->object.flags, _object_deleted_when_deactivated_bit, FALSE);
+				}
+
+				/* port: MCC's "cast shadow by default": an object its type
+				made shadowless (scenery, devices, equipment) casts a dynamic
+				shadow after all, unless it "does not cast shadow" too. Read on
+				an MCC map alone: no other map's tools set the bit */
+				if (mcc_cache_tags_loaded() &&
+					TEST_FLAG(object_definition->object.flags, _object_mcc_cast_shadow_by_default_bit) &&
+					!TEST_FLAG(object_definition->object.flags, _object_does_not_cast_shadow_bit))
+				{
+					SET_FLAG(object->object.flags, _object_shadowless_bit, FALSE);
 				}
 
 				object_choose_random_change_colors(object_index, data->change_colors);

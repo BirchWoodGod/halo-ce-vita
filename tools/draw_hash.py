@@ -39,9 +39,10 @@ level's start (its cinematic, its AI) or a multiplayer map's empty game.
 ticks wait on the wall clock: they stall under debug.fixed_step.) --repeat
 runs A once more and leaves out of the verdict every tick on which the two
 runs of A differ: a tick whose hashes differ between two runs of the same thing
-proves nothing. (Under the fixed step a run repeats but for what streams in
-on its own time: a texture still loading, on a level that loads its next
-area as the player nears it.)
+proves nothing. (Under the fixed step a run repeats however busy the
+machine: the map's reads and the high-res text's glyphs are done before
+the game goes on, so a texture or a glyph arrives at the same frame in every
+run. A tick left out is worth a trace.)
 Each tick is one of:
     same          stream, set and picture all match
     same draws    set and picture match, the stream does not: the same draws

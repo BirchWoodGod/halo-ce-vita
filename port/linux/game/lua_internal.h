@@ -80,6 +80,9 @@ enum lua_script_kind
 	_lua_script_pack,
 	/* lua/scripts/map/<map>.lua (or the pack's), while that map is loaded */
 	_lua_script_map,
+	/* the dedicated server's, for SAPP's API (lua_sapp.c): sapp\lua\<name>.lua,
+	loaded and unloaded by the server's operator */
+	_lua_script_sapp,
 	number_of_lua_script_kinds
 };
 
@@ -109,6 +112,14 @@ struct lua_script
 	double version;
 	/* d:\lua or d:\lua\<pack>: its modules and data folders are under it */
 	char root[LUA_PATH_LENGTH];
+	/* (a SAPP script's: lua_sapp.c) where require finds its modules, and its
+	own data folder, in place of root's modules and data ("": root's) */
+	char modules[LUA_PATH_LENGTH];
+	char data[LUA_PATH_LENGTH];
+	/* (a SAPP script's) its API's own state, and what closes it, called
+	before its Lua state is closed (NULL: none) */
+	void *extension;
+	void (*close)(struct lua_script *script);
 	struct lua_script_callback callbacks[number_of_lua_callbacks];
 	/* bytes its Lua state holds, against LUA_SCRIPT_MEMORY_LIMIT */
 	unsigned int memory;
@@ -116,17 +127,18 @@ struct lua_script
 	short timer_count;
 	long next_timer_id;
 	/* while a call into it runs (lua_script_pcall): the time it must end
-	by (system_milliseconds), else 0 */
-	unsigned long deadline;
+	by (lua_scripting.c's lua_clock, microseconds), else 0 */
+	unsigned int deadline;
 	/* it ran past that: no more calls; closed at the next tick */
 	boolean stopped;
-	/* the milliseconds its calls took since the last tick began; and over
-	every tick, the ticks, and the most in one (logged when it closes) */
-	unsigned long tick_spent;
+	/* the microseconds its calls took (lua_clock) since the last tick's
+	time began (window_start, system_milliseconds); and over every tick,
+	the time, the ticks, and the most in one (logged when it closes) */
+	unsigned int tick_spent;
 	unsigned long window_start;
-	unsigned long time_spent;
+	unsigned long long time_spent;
 	unsigned long ticks;
-	unsigned long tick_peak;
+	unsigned int tick_peak;
 };
 
 /* ---------- lua_scripting.c */
@@ -144,9 +156,22 @@ script is stopped with an error and closed at the next tick, so that a
 script that never returns, a map's own that came with a download, cannot
 hang the game */
 int lua_script_pcall(lua_State *state, int arguments, int results);
-/* whether a script's data folder (an Xbox path) holds more than a script
-may write (64 MB): its writes are refused then */
-boolean lua_data_folder_full(char const *folder);
+/* a script from its text (size bytes, NUL terminated): its own state, its
+API's functions (register) and its chunk run (run, FALSE when it failed,
+logged); the script, or NULL if it did not load (logged). The Chimera
+scripts' is lua_chimera_api_register and _run; the server's SAPP scripts'
+lua_sapp.c's */
+struct lua_script *lua_script_load_api(char const *root, char const *name, char const *where,
+	enum lua_script_kind kind, boolean sandbox, char const *text, unsigned int size,
+	void (*register_api)(lua_State *state), boolean (*run)(struct lua_script *script, char const *chunk,
+	unsigned int size));
+/* a whole file at an Xbox path (d:\...), NUL terminated, at most 4 MB, or
+NULL; free() it */
+char *lua_script_read_file(char const *xbox_path, unsigned int *size);
+/* closes the scripts of a kind, keeping the others in order */
+void lua_script_close_kind(int kind);
+/* closes one script (its index in lua_scripts), keeping the others in order */
+void lua_script_close_index(int index);
 /* the script a call into which runs now (lua_script_pcall), else NULL */
 extern struct lua_script *lua_running_script;
 /* a line in debug.txt, "lua: ..." */

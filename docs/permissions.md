@@ -15,6 +15,7 @@ permissions are kept on file and can be shown on request.
 | thelinkin3000 | His Switch port work (warthog-switch) | GPL-3.0-or-later | 2026-10-21 |
 | Mayo (Mayo1970) | His PS3 port work, hosted as warthog-ps3 in the ChupathingyCE organization | GPL-3.0-or-later, his own code | 2026-11-03 |
 | Lord BirchWood (BirchWoodGod) | His fix taken as #809 (from his OpenCE pull request #366) | GPL-3.0, with credit | 2026-11-07 |
+| Lord BirchWood (BirchWoodGod) | His Project Ark code, written for Project Ark under GPL-3.0-only: the mode and its units (`port/linux/game/ark_mode.c`, `port/linux/game/ark`, `port/linux/src/ark_files.c`) and what comes after them. Where its Halo 2 knowledge comes from: [ark.md](ark.md) | Relicensed by him to GPL-3.0-or-later, with the console SDK permission ([license.md](license.md#console-sdk-permission)); his own code only | 2026-12-01 |
 | The OpenH1 team (goatbutt and others) | Their own code in OpenH1, from any date. We use the distance-field text generator (`port/third_party/msdfgen`), the variable refresh cap, the camouflaged weapon fix, the HDR glows and nits, and the Xbox HRTF and reverb models (through GulchCE); our resampler, reverb send, obstruction and quiet-sound fades follow their Xbox measurements | Relicensed by them to GPL-3.0, with credit by handle; OpenCE's own code inside OpenH1 after 2026-10-19 is not included | 2026-11-10 |
 
 ## Art and maps
@@ -52,12 +53,21 @@ authors.
 - **The menu redraws** (`port/assets/menus/svg`), CC0 1.0: added by MrBruh
   on 2026-10-04, before the license change. Who drew them is not confirmed
   yet ([NOTICE](../port/assets/menus/NOTICE.md)).
+- **The main menu's Halo logo** (`port/assets/menus/svg/shell/main_menu/halo_logo.png`
+  and the frames drawn from it): NinjaMilez's own redraw, given under
+  GPL-3.0-or-later ([NOTICE](../port/assets/menus/NOTICE.md)).
 - **mastercheese-dev/OpenCE.** Commits by that fork's own authors before
   2026-10-28 21:18 UTC, while the fork was CC0.
 - **Chimera** (SnowyMouse and contributors) and **Demon** and **Invader**
   (Aerocatia), all GPL-3.0: fixes ported from them carry credit.
 - **reclaimer** (Sigmmma), GPL-3.0: the Stubbs the Zombie map layouts
   Stubbs mode reads.
+- **The Halo 2 decompilation**
+  ([kirklandsig/halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled),
+  kirklandsig and its contributors): CC0 1.0 for what it published before
+  2026-10-27, GPL-3.0-or-later after. Many of Project Ark's Halo 2 rules (AI,
+  scripts, units, vehicles, damage, weapons, emblems, medals) were written
+  from what it shows Halo 2 does; none of its code is in this tree.
 - **Third-party libraries, fonts and art** in `port/third_party`,
   `port/assets` and `port/linux/ui/fonts`: their licenses sit beside them.
 

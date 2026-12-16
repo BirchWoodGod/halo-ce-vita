@@ -1,0 +1,82 @@
+# Project Ark (Halo 3)
+
+Project Ark (Halo 3) is Project Ark's second game ([ark.md](ark.md)): the
+player's own Halo 3 maps, from the Xbox 360 disc or from MCC. It is built
+only with `configure.py --ark`. So far it can be picked and its maps are
+found; nothing of Halo 3 is loaded yet, and with it picked Halo plays as
+before. More comes in pull requests of its own, and each one updates this
+page.
+
+## What is in
+
+- The game can be picked by its `halo3` id.
+- The player's maps are found in place (below), and the log says where.
+- With it picked, the mode is on: games on other machines aren't joined, and
+  machines from elsewhere are refused, as in Project Ark (Halo 2).
+
+## Build it
+
+The 32-bit Linux desktop build, with the mode:
+
+```sh
+python3 configure.py --portable --ark
+ninja linux
+```
+
+Without `--ark` (every other build) the mode's code isn't compiled at all,
+and Halo plays exactly as it does without it.
+
+## Bring your own Halo 3 maps
+
+No Halo 3 file ships, and none is downloaded, copied or written. The mode
+reads the player's own maps in place, from the first of these that holds
+them:
+
+1. A `maps_halo3` folder in the data root (beside `maps`): a copy of, or a
+   link to, the maps folder of your own Xbox 360 Halo 3 disc, or of MCC's
+   `halo3/maps`.
+2. MCC's install in your Steam library (`halo3/maps`), read in place.
+
+A folder counts once its `shared.map` has a Halo 3 header (the Xbox 360's:
+big-endian, version 11; or MCC's: version 13, with no `textures.dat` beside
+it, which Halo 2's MCC folder has) and one of Halo 3's own levels sits beside
+it. The header alone isn't enough: MCC's Reach maps have the same one.
+
+Never commit, attach or post game files, or pictures and recordings made from
+them, in issues or pull requests.
+
+## Try it
+
+Pick it for one run with `--mode halo3`, or keep it picked with
+`launcher.mode = "halo3"` in `config.toml`. The Play list doesn't offer it
+yet (`ARK_HALO3_PLAYABLE` in `port/linux/include/ark_names.h`; a local build
+can add `-DARK_HALO3_PLAYABLE=1` to see the row). In a run without the setup
+screen, such as a headless one, `HALO_PACK_MENUS=halo3` picks it:
+
+```sh
+HALO_PACK_MENUS=halo3 build/linux/chupathingy --play
+```
+
+The log then says where the maps were found and that the mode is on:
+
+```
+ark: the player's Halo 3 maps are in maps_halo3
+ark: Project Ark (Halo 3) is on (an early look: offline and split screen), its maps in /path/to/maps_halo3
+```
+
+or, without the maps, `ark: Project Ark (Halo 3) is picked, but its maps are
+not here`.
+
+## Test a change
+
+- `python3 -m pytest tools/test_ark_halo3_files.py`: where the maps are
+  found, on made-up folders (no game file needed).
+- `python3 tools/port_neutrality_check.py`: Halo itself must stay byte for
+  byte the same. No game unit (`source/`) may differ.
+
+## Where its Halo 3 knowledge comes from
+
+What the code knows of Halo 3 so far is how to recognize its maps folder: the
+signature and version at the start of the player's own `shared.map`, and the
+file names of Halo 3's levels. No code, data or other file of Halo 3 or MCC is
+in the repository.

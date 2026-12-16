@@ -11,6 +11,19 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- As a game starts, the log says how long each machine took to load the
+  map, then the whole wait and which machine everyone waited for (the server
+  itself when it took longest). A machine left out for still loading is
+  named too. The lines begin with `load times:`.
+- Lua scripts written for SAPP run on the server: put them in `sapp/lua`
+  and load them with `lua_load` (on the console, or in `sapp/init.txt`).
+  Nothing runs until you load one. See [docs/lua.md](docs/lua.md).
+- The server also reads the game's new folders, `assets_halo/maps`,
+  `assets_halo/ce`, `assets_halo/<pack>` and the rest, where a data folder
+  has them. It never moves a data folder's maps: `maps`, `maps_ce` and the
+  others stay where they are and still play, so a data folder shared with
+  older servers keeps working.
+
 ## 0.9.2c
 
 - Custom Edition 1.0.10 players: the internet list shows the server with

@@ -46,14 +46,24 @@ def test_a_setting_without_a_line_fails(monkeypatch):
 
 
 def test_the_looks():
-    """(Milenko, 11-20) Xbox: the scoreboard's panel, the Light effects and doors blocking light off, and 128
-    shadows; Chupathingy: today's defaults, so the default look changes no one's game."""
+    """(Milenko, 11-20) Xbox: the scoreboard's panel off, the Xbox's lighting, and 128 shadows; Chupathingy:
+    today's defaults, so the default look changes no one's game."""
     rows = {row["name"]: row for row in look_table.rows()}
     xbox = {name: row["looks"][1] for name, row in rows.items()}
     assert xbox["display.scoreboard_background"] == "false"
-    assert xbox["display.light_effects"] == "off"
-    assert xbox["display.doors_block_light"] == "false"
+    assert xbox["display.lighting"] == "xbox"
     assert xbox["display.shadow_resolution"] == "128"
     assert all(row["looks"][0] is None for row in rows.values()), "the Chupathingy look changes a default"
     # (each setting is a display setting: the look is drawing only)
     assert all(name.startswith("display.") for name in rows)
+
+
+def test_the_lighting_levels():
+    """(Milenko, 12-08) Xbox: the Light effects off and light through doors; Enhanced: today's defaults, so the
+    default level changes no one's game; Max: Enhanced with per-pixel lighting and the glow."""
+    rows = {row["name"]: row["looks"] for row in look_table.rows(lighting=True)}
+    assert rows["display.light_effects"][0] == "off" and rows["display.doors_block_light"][0] == "false"
+    assert all(looks[1] is None for looks in rows.values()), "Enhanced changes a default"
+    assert rows["display.per_pixel_lighting"][2] == "true"
+    if "display.glow" in rows:
+        assert rows["display.glow"][2] == "on"

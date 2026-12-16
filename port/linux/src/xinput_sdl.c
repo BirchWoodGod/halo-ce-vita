@@ -621,6 +621,12 @@ static void guide_asks(const struct platform_input_state *input, SDL_Gamepad *ga
 		for (index = 0; index < count; index++)
 			button_down = button_down || (gamepads[index] && SDL_GetGamepadButton(gamepads[index], SDL_GAMEPAD_BUTTON_GUIDE));
 	}
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
+	/* (the touch controls' Guide: a button of its own, which the player can
+	hide, so not GUIDE BUTTON's, controls.delta_button) */
+	if (typing_free && !console_is_active())
+		button_down = button_down || touch_input_guide_held();
+#endif
 	if (button_down && !button_was)
 		guide_toggles++;
 	button_was = button_down;
@@ -2101,8 +2107,7 @@ static void wheel_update(void)
 	pthread_mutex_unlock(&mouse_lock);
 }
 
-/* ---------- gamepad ports (tools/test_split_screen_input.py compiles this
-part on its own, from here to the next part) */
+/* ---------- gamepad ports */
 
 /* the gamepads' ports (their SDL ids, 0 for none): while two or more people
 play here (pc_menu_split_players), a controller keeps its port when another
@@ -2350,8 +2355,10 @@ static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 }
 
 /* the gamepad last used (its SDL id; 0 none yet), which the Controls screen
-names first (Android has no SDL_GetGamepadID: the first) */
-#ifndef HALO_ANDROID
+names first (Android's 32-bit guest has no SDL_GetGamepadID: the first; the
+native 64-bit build has SDL itself, as gamepads_log says) */
+#if !defined(HALO_ANDROID) || defined(HALO_64BIT)
+#define GAMEPAD_IDS_AND_NAMES 1
 static SDL_JoystickID last_used_gamepad;
 #endif
 
@@ -2366,6 +2373,43 @@ int platform_gamepad_count(void)
 			count++;
 	}
 	return count;
+}
+
+/* whether a controller is in use (64-bit Android's Forge: forge.c, and its
+row, settings_rows.c): one connected that SDL knows by its type, or the one
+last pressed while it is still connected. Android can list a phone's few
+gamepad keys, or the emulator's keyboard, as a gamepad of no known type
+(sdl_gamepads), which alone isn't one. Looked at again at most twice a
+second: the Guide's SETTINGS asks for its rows many times a frame */
+int platform_gamepad_in_use(void)
+{
+	static Uint64 looked_ms;
+	static int in_use = -1;
+	Uint64 now = SDL_GetTicks();
+
+	if (in_use < 0 || now - looked_ms >= 500)
+	{
+		SDL_Gamepad *gamepads[PORT_COUNT];
+		int ports = sdl_gamepads(gamepads), port;
+
+		looked_ms = now;
+		in_use = 0;
+		for (port = 0; port < ports && !in_use; port++)
+		{
+			SDL_GamepadType type;
+
+			if (!gamepads[port])
+				continue;
+			type = SDL_GetGamepadType(gamepads[port]);
+			if (type != SDL_GAMEPAD_TYPE_UNKNOWN && type != SDL_GAMEPAD_TYPE_STANDARD)
+				in_use = 1;
+#ifdef GAMEPAD_IDS_AND_NAMES
+			if (last_used_gamepad && SDL_GetGamepadID(gamepads[port]) == last_used_gamepad)
+				in_use = 1;
+#endif
+		}
+	}
+	return in_use;
 }
 
 /* a gamepad's name (as it names itself, else its kind's) and its kind
@@ -2388,7 +2432,7 @@ int platform_gamepad_describe(int index, char *name, size_t size)
 	}
 	if (index < 0)
 	{
-#ifndef HALO_ANDROID
+#ifdef GAMEPAD_IDS_AND_NAMES
 		for (each = 0; each < count && !gamepad; each++)
 		{
 			if (last_used_gamepad && SDL_GetGamepadID(gamepads[each]) == last_used_gamepad)
@@ -2416,9 +2460,10 @@ int platform_gamepad_describe(int index, char *name, size_t size)
 	case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: type = 6; break;
 	default: type = 0; break;
 	}
-#ifdef HALO_ANDROID
-	/* (the guest reaches SDL only through host_imports.list, which has no
-	SDL_GetGamepadName or SDL_GetGamepadID: the kind's name, the first pad) */
+#ifndef GAMEPAD_IDS_AND_NAMES
+	/* (Android's 32-bit guest reaches SDL only through host_imports.list,
+	which has no SDL_GetGamepadName or SDL_GetGamepadID: the kind's name, the
+	first pad) */
 	own = NULL;
 #else
 	own = SDL_GetGamepadName(gamepad);
@@ -2927,7 +2972,7 @@ static void sdl_gamepad_state(SDL_Gamepad *gamepad, XINPUT_GAMEPAD *pad)
 			last_input_scheme = scheme_of(gamepad);
 			last_pad_scheme = last_input_scheme;
 			last_input_seen = TRUE;
-#ifndef HALO_ANDROID
+#ifdef GAMEPAD_IDS_AND_NAMES
 			last_used_gamepad = SDL_GetGamepadID(gamepad);
 #endif
 		}
@@ -3266,6 +3311,22 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 	return ERROR_SUCCESS;
 }
 
+/* every rumble the port sends goes through here: input.controller_vibration
+(on by default) lets none reach the hardware while it is false. HALO_RUMBLE_LOG=1
+logs the first dropped call and then every 20th */
+static unsigned long rumble_suppressed;
+static bool rumble_pad(SDL_Gamepad *gamepad, Uint16 low, Uint16 high, Uint32 milliseconds)
+{
+	if (!config_boolean("input.controller_vibration"))
+	{
+		if ((low || high) && (rumble_suppressed++ % 20) == 0 && getenv("HALO_RUMBLE_LOG"))
+			fprintf(stderr, "rumble: suppressed (input.controller_vibration=false) low=%u high=%u, %lu so far\n",
+				(unsigned)low, (unsigned)high, rumble_suppressed);
+		return true;
+	}
+	return SDL_RumbleGamepad(gamepad, low, high, milliseconds);
+}
+
 /* the Guide's buzz (platform_guide_buzz): until when, and how strong */
 #define GUIDE_BUZZ_TIME 120
 #define GUIDE_BUZZ_LOW 0x3000
@@ -3284,7 +3345,7 @@ void platform_guide_buzz(void)
 	for (port = 0; port < PORT_COUNT; port++)
 	{
 		if ((port == 0 || port_gamepad_shared[port]) && port_gamepad(gamepads, count, port))
-			SDL_RumbleGamepad(port_gamepad(gamepads, count, port), GUIDE_BUZZ_LOW, GUIDE_BUZZ_HIGH, GUIDE_BUZZ_TIME);
+			rumble_pad(port_gamepad(gamepads, count, port), GUIDE_BUZZ_LOW, GUIDE_BUZZ_HIGH, GUIDE_BUZZ_TIME);
 	}
 }
 
@@ -3302,7 +3363,7 @@ DWORD WINAPI XInputSetState(HANDLE device, PXINPUT_FEEDBACK feedback)
 		return ERROR_DEVICE_NOT_CONNECTED;
 #if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 	/* the phone vibrates for the touch controls' player */
-	if (port == 0)
+	if (port == 0 && config_boolean("input.controller_vibration"))
 		touch_input_rumble(feedback->Rumble.wLeftMotorSpeed, feedback->Rumble.wRightMotorSpeed);
 #endif
 	count = sdl_gamepads(gamepads);
@@ -3318,7 +3379,7 @@ DWORD WINAPI XInputSetState(HANDLE device, PXINPUT_FEEDBACK feedback)
 	{
 		/* the game refreshes the motors every frame; rumble a little longer
 		than that so they do not stutter */
-		SDL_RumbleGamepad(port_gamepad(gamepads, count, port), low, high, 100);
+		rumble_pad(port_gamepad(gamepads, count, port), low, high, 100);
 	}
 	if (port == 0)
 	{
@@ -3329,7 +3390,7 @@ DWORD WINAPI XInputSetState(HANDLE device, PXINPUT_FEEDBACK feedback)
 		{
 			if (port_gamepad_shared[other] && port_gamepad(gamepads, count, other))
 			{
-				SDL_RumbleGamepad(port_gamepad(gamepads, count, other), low, high, 100);
+				rumble_pad(port_gamepad(gamepads, count, other), low, high, 100);
 			}
 		}
 	}

@@ -254,6 +254,9 @@ int delta_profile_parse_social(const char *text, struct social_state *state);
 /* /v1/party's answer ({"party", "party_invites"}) into state's party and
 party invites (the rest left as it is): 1, or 0 if not that answer */
 int delta_profile_parse_party(const char *text, struct social_state *state);
+/* /v1/match's answer (a GET's playlists, or a POST's state too) into
+match: 1, or 0 when it is not one */
+int delta_profile_parse_match(const char *text, struct social_match *match);
 /* a string member of an answer's top ({"error", "reason"}: "reason") into
 text ("" for none) */
 void delta_profile_parse_text(const char *answer, const char *name, char *text, int size);

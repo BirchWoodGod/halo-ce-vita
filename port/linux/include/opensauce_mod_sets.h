@@ -48,12 +48,6 @@ enum
 
 #ifdef OPENSAUCE_MAPS
 
-/* the set's name in OpenSauce's header (yelo: size bytes from its signature,
-OPENSAUCE_MOD_SET_HEADER_SIZE for all of it) into name
-(OPENSAUCE_MOD_SET_NAME_SIZE bytes, empty unless it is named):
-_opensauce_mod_set_* */
-short opensauce_mod_set_name(unsigned char const *yelo, unsigned long size, char *name);
-
 /* a Custom Edition map's checks start (ce_map_checks.c): no set, until its
 header names one */
 void opensauce_mod_set_check_started(char const *map_name);

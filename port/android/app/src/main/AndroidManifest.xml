@@ -64,18 +64,25 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
-            <!-- internet play invite links, halo://join/... -->
+            <!-- the game's links, as the desktop's take them
+                 (port/linux/src/link_register.h): internet play invites,
+                 halo://join/...; a party's, halo://party/... (the Guide asks
+                 about it); a player key's, halo://key/... (the profile page's
+                 Install in Game, which the game asks about first). Each is
+                 passed to the game through join_link.txt (p2p.c) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="halo" android:host="join" />
+                <data android:scheme="halo" android:host="party" />
+                <data android:scheme="halo" android:host="key" />
             </intent-filter>
         </activity>
 
-        <!-- the launcher icon's "Import maps" shortcut (LauncherActivity):
-             the system's file picker for Halo PC maps, over what was on
-             screen -->
+        <!-- the launcher icon's "Import maps, SPV3, Lua" shortcut
+             (LauncherActivity): the system's file picker for maps, SPV3
+             and Lua scripts, over what was on screen -->
         <activity
             android:name=".MapImportActivity"
             android:exported="false"

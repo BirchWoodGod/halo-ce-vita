@@ -380,19 +380,6 @@ static void mcc_meter_bleed(uint32_t *texels,unsigned width,unsigned height,unsi
     }
 }
 
-static uint32_t mcc_morton_axis(unsigned value,unsigned width,unsigned height,unsigned depth,unsigned axis)
-{
-    unsigned dimensions[3]={width,height,depth},bit,position=0,n;
-    uint32_t address=0;
-    for (bit=1;bit<width || bit<height || bit<depth;bit<<=1) {
-        for (n=0;n<3;n++) if (bit<dimensions[n]) {
-            if (n==axis && (value&bit)) address|=1u<<position;
-            position++;
-        }
-    }
-    return address;
-}
-
 /* MCC input is mip-major. Native textures have Morton-ordered uncompressed
  * texels, six face-major cube chains, and explicit row/face alignment. Pack
  * directly into an owned, zeroed buffer so allocation failure is observable. */
@@ -427,10 +414,13 @@ static int mcc_bitmap_pack(struct bitmap_data *bitmap,unsigned char const *sourc
                 if (size>target_size-out) return 0;
                 if (!bytes) memcpy(target+out,source+at,size);
                 else {
+                    unsigned long masks[3];
                     if (width>8192 || height>8192 || depth>512) return 0;
-                    for (x=0;x<width;x++) x_address[x]=mcc_morton_axis(x,width,height,depth,0);
-                    for (y=0;y<height;y++) y_address[y]=mcc_morton_axis(y,width,height,depth,1);
-                    for (z=0;z<depth;z++) z_address[z]=mcc_morton_axis(z,width,height,depth,2);
+                    /* (the Xbox's swizzled order: content_bitmap_format.h) */
+                    content_swizzle_masks(width,height,depth,masks);
+                    for (x=0;x<width;x++) x_address[x]=(uint32_t)content_swizzle_spread(masks[0],x);
+                    for (y=0;y<height;y++) y_address[y]=(uint32_t)content_swizzle_spread(masks[1],y);
+                    for (z=0;z<depth;z++) z_address[z]=(uint32_t)content_swizzle_spread(masks[2],z);
                     for (z=0;z<depth;z++) for (y=0;y<height;y++) for (x=0;x<width;x++) {
                         uint32_t address=x_address[x]|y_address[y]|z_address[z];
                         memcpy(target+out+address*bytes,source+at+((z*height+y)*width+x)*bytes,bytes);

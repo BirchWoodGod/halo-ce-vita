@@ -45,8 +45,7 @@ turns the body as it stops it, so the centre loses only
 v_n / (1 + m n.((I^-1 (r x n)) x r)) of the point's speed into the surface
 (r the point from the centre of mass, n the surface's normal, I the body's
 inertia: its physics' inverse inertia matrix) - the rigid-body law for one
-contact, nothing of Havok's code. The H2EK's tag test (h2ekref
-behaviour/vehicle_crash_damage.md) shows it: a Ghost pushed into the sand at
+contact, nothing of Havok's code. The H2EK's tag test shows it: a Ghost pushed into the sand at
 10-30 wu/s took the damage of 0.24-0.39 of its speed. The body's speed in
 1d96d0 is the rigid body's from before the step resolved the contact (a Ghost
 pushed straight down at 10 wu/s stops dead and still takes 0.21 of its body):

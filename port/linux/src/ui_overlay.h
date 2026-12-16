@@ -85,6 +85,13 @@ void ui_overlay_outline(float x, float y, float width, float height, float radiu
 /* text (UTF-8) on one line, size its height in the 640x480 layout, y its
 top; its width */
 float ui_overlay_text(int font, float size, float x, float y, int align, unsigned int color, const char *text);
+/* a character as the high-res text draws a font tag's (text_hires.c), the
+game's text laid out by rasterizer_text_lay_out: the menu face (large) or
+the small one drawn unit_scale units a font unit, unit_width as wide,
+centred in the font tag's cell from cell_left, cell_width wide, on the
+baseline */
+void ui_overlay_tag_glyph(int large, unsigned int codepoint, float unit_scale, float unit_width, float cell_left,
+	float cell_width, float baseline, unsigned int color);
 float ui_overlay_text_width(int font, float size, const char *text);
 /* text as a font shows it: the characters neither it nor Noto Sans Bold
 has (Chinese, Japanese and Korean, among others) left out, as they are
@@ -190,6 +197,29 @@ frame: serial names it (a new serial's pixels are copied; the same
 serial's are not read again), 0 none */
 void ui_overlay_picture(int serial, const unsigned char *pixels, int width, int height, float x, float y,
 	float draw_width, float draw_height, unsigned int color);
+
+/* art: a picture kept by the overlay under its key (not 0), packed with
+the others in one texture, so that a screen draws as many as it has in a
+frame (ui_overlay_picture draws one). pixels (RGBA, as ui_overlay_picture's)
+are read the first time the key is drawn, and may be NULL after that
+(ui_overlay_art_known); 0 when it isn't drawn (a key not known, and no
+pixels). _part draws the share of it from u0, v0 to u1, v1 (0 to 1).
+ui_overlay_art_forget lets every piece go (their pictures changed) */
+int ui_overlay_art(int key, const unsigned char *pixels, int width, int height, float x, float y,
+	float draw_width, float draw_height, unsigned int color);
+int ui_overlay_art_part(int key, const unsigned char *pixels, int width, int height, float u0, float v0, float u1,
+	float v1, float x, float y, float draw_width, float draw_height, unsigned int color);
+int ui_overlay_art_known(int key);
+/* art from a texture of the game's (its D3D resource, as the texture cache
+gives it), decoded and kept under key the first time (then texture may be
+NULL), kept with no more pixels than the window shows of it drawn
+draw_width by draw_height (the menus' 640 by 480; 0: all of them): 2 the menus' own art (its PNG, the whole picture), 1 a texture of the
+game's (the whole texture: a picture may fill only its top left), 0 none.
+Then drawn with ui_overlay_art_part(key, NULL, ...). And a key's size in
+pixels */
+int ui_overlay_art_load(int key, const void *texture, float draw_width, float draw_height);
+int ui_overlay_art_size(int key, int *width, int *height);
+void ui_overlay_art_forget(void);
 
 /* a medal's icon (medal_icons.h's index: the site's medals, as
 stats.chupathingy.org draws them), size square, x, y its top left, tinted by

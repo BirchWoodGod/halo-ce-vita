@@ -40,15 +40,16 @@ than 2 GB, so every offset is 64-bit.
 The maps folder is "maps", or on a European disc with one per language
 ("maps_en", "maps_fr", ...) the one for the system's language, else
 English's, else the first. Every file in it, and in any folders inside it,
-is written to <destination>/maps.partial, which becomes <destination>/maps
-(in place of an empty maps folder) once all of them are there, so an
-interrupted copy never leaves maps/ui.map behind and the next start asks
-again.
+is written to <destination>/assets_halo/maps.partial, which becomes
+<destination>/assets_halo/maps (in place of an empty maps folder) once all
+of them are there, so an interrupted copy never leaves maps/ui.map behind
+and the next start asks again.
 
 The disc's bink folder holds the movies (intro.bik, credits.bik, attract1.bik
 to attract3.bik, and one more of each per language on some discs). Each .bik
-file the destination's bink folder lacks is copied there, after the maps,
-under the disc's name: the game looks for d:\\bink\\<name>.bik, and finds
+file the destination's bink folder (assets_halo/bink, or a bink folder
+there from before 0.9.3) lacks is copied there, after the maps, under the
+disc's name: the game looks for d:\\bink\\<name>.bik, and finds
 it whatever the case. A file already there is never replaced. A disc without
 a bink folder, or a movie that cannot be copied, does not fail the
 extraction: the game skips movies it cannot find.
@@ -467,7 +468,8 @@ static int file_exists(const char *directory, const char *name)
 	return posix_find_entry_case_insensitive(directory, name, found, sizeof(found)) != 0;
 }
 
-/* lists the .bik files of the disc's bink folder that <destination>/bink
+/* lists the .bik files of the disc's bink folder that the destination's
+bink folder (assets_halo/bink, or bink as before 0.9.3: game_assets.h)
 lacks, into movies */
 static void list_missing_movies(struct xiso_image *image, const struct xiso_list *root, const char *destination,
 	struct xiso_list *movies)
@@ -484,7 +486,7 @@ static void list_missing_movies(struct xiso_image *image, const struct xiso_list
 			continue;
 		if (list_directory(image, entry->sector, entry->size, "", 0, 0, &all))
 		{
-			snprintf(folder, sizeof(folder), "%s/bink", destination);
+			platform_assets_folder(destination, "bink", folder, sizeof(folder));
 			for (movie = 0; movie < all.count; movie++)
 			{
 				if (!all.entries[movie].directory && name_has_ending(all.entries[movie].path, ".bik") &&
@@ -587,8 +589,10 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	for (index = 0; index < movies.count; index++)
 		total += movies.entries[index].size;
 
-	snprintf(partial, sizeof(partial), "%s/maps.partial", destination);
-	snprintf(final, sizeof(final), "%s/maps", destination);
+	/* (the Xbox maps' folder: assets_halo/maps, game_assets.h; made empty
+	first, with assets_halo, and the copy put in its place) */
+	platform_assets_folder_make(destination, "maps", final, sizeof(final));
+	snprintf(partial, sizeof(partial), "%s.partial", final);
 	posix_make_directory(partial);
 	for (index = 0; index < files.count; index++)
 	{
@@ -616,10 +620,7 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	/* the movies, each as <name>.partial first, so a copy that stops never
 	leaves a short file the next start would take for the movie */
 	if (movies.count)
-	{
-		snprintf(final, sizeof(final), "%s/bink", destination);
-		posix_make_directory(final);
-	}
+		platform_assets_folder_make(destination, "bink", final, sizeof(final));
 	for (index = 0; index < movies.count; index++)
 	{
 		const struct xiso_entry *entry = &movies.entries[index];

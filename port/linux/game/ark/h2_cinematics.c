@@ -2283,7 +2283,7 @@ void h2_cinematics_field_of_view(real degrees, short ticks)
 
 /* cinematic_screen_effect_set_depth_of_field (separation, near lower, upper,
 time, far lower, upper, time): each blur from its lower to its upper bound
-over its time; a time below 0 leaves it (MCC halo2.dll 0x180967f10, hs_doc) */
+over its time; a time below 0 leaves it (as the function's documentation says) */
 void h2_cinematics_depth_of_field_set(real separation, real near_lower, real near_upper, real near_time, real far_lower, real far_upper,
 	real far_time)
 {
@@ -2331,8 +2331,7 @@ boolean h2_cinematics_depth_of_field(float *separation, float *near_amount, floa
 }
 
 /* cinematic_screen_effect_set_crossfade (seconds), _crossfade2 (seconds,
-exponent): the last frame fades out over the seconds (MCC halo2.dll
-0x180967e70) */
+exponent): the last frame fades out over the seconds */
 void h2_cinematics_crossfade_start(real seconds, real exponent)
 {
 	h2_cine.crossfade_start = game_time_get();

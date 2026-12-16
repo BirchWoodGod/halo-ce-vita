@@ -105,8 +105,10 @@ adds the console's targets to the desktop ones.
 
 `port` is a `ConsolePort` (`tools/console_build.py`): `port.game` and
 `port.root` are the game's and the port's folders as `build.ninja` names
-them, and it lists the game's sources, defines and include folders
-(`port/linux/port.json`) under the game's folder. `sln` holds
+them, and it lists the game's sources (the module manifest,
+`tools/modules.txt`: `port.manifest()` finds any of the game's units by
+set, tag or name, wherever it is; [modules.md](modules.md)), defines and
+include folders (`port/linux/port.json`) under the game's folder. `sln` holds
 `configure.py`'s settings: `sln.build_dir`, `sln.port_release`, the console
 options below, and every option by name in `sln.args`. While
 `configure.py` runs, `build.py` can import the game's build modules
@@ -172,8 +174,7 @@ plain HTTP request to the console list's host, and later an HTTPS one; a
 thread; a lock; random bytes; the clock; the log; where the key and the
 link are kept), calls `console_link_initialize` at the start, opens the
 panel with Start on its Online Games, and defines `console_profile_id`
-with `-DHALO_CONSOLE_PROFILE_ID`. `tools/test_console_link.py` runs it on
-the host.
+with `-DHALO_CONSOLE_PROFILE_ID`. The pure parts also build on the host.
 
 A console's name stays in the shared code only for what is that console's
 alone: `HALO_XBOX_CONSOLE` is the original Xbox's own target (the game as

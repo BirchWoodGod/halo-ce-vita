@@ -82,6 +82,10 @@ void ce_session_tick(void);
 void ce_session_tick(void) { }
 long chat_bridge_message(void);
 long chat_bridge_message(void) { return 0; }
+long chat_bridge_lobby_message(void);
+long chat_bridge_lobby_message(void) { return 0; }
+long opence_wire_lobby_message(void);
+long opence_wire_lobby_message(void) { return 0; }
 long chat_host_console_notice(void);
 long chat_host_console_notice(void) { return 0; }
 long chat_host_notice_to_machine(void);
@@ -104,6 +108,8 @@ long conduct_input_active(void);
 long conduct_input_active(void) { return 0; }
 long config_boolean(void);
 long config_boolean(void) { return 0; }
+char const *config_string(void);
+char const *config_string(void) { return ""; }
 long config_integer(void);
 long config_integer(void) { return 0; }
 long coop_enemies_new_game(void);
@@ -242,6 +248,12 @@ long hud_weapon_port_set_script_flags(void);
 long hud_weapon_port_set_script_flags(void) { return 0; }
 long line_of_sight_explosion(void);
 long line_of_sight_explosion(void) { return 0; }
+long line_of_sight_rewind_window(void);
+long line_of_sight_rewind_window(void) { return 0; }
+long line_of_sight_flight_ticks(void);
+long line_of_sight_flight_ticks(void) { return 0; }
+long line_of_sight_flight_lands(void);
+long line_of_sight_flight_lands(void) { return 0; }
 long line_of_sight_log_allowed(void);
 long line_of_sight_log_allowed(void) { return 0; }
 long line_of_sight_shot(void);
@@ -348,6 +360,8 @@ long object_claim_scenario_name(void);
 long object_claim_scenario_name(void) { return 0; }
 long object_damage_update(void);
 long object_damage_update(void) { return 0; }
+long object_deactivate(void);
+long object_deactivate(void) { return 0; }
 long object_delete(void);
 long object_delete(void) { return 0; }
 long object_delete_immediately(void);
@@ -380,6 +394,8 @@ long object_set_garbage(void);
 long object_set_garbage(void) { return 0; }
 long object_set_position(void);
 long object_set_position(void) { return 0; }
+long object_compute_node_matrices_recursive(void);
+long object_compute_node_matrices_recursive(void) { return 0; }
 long object_set_visibility(void);
 long object_set_visibility(void) { return 0; }
 long objects_get_activating_cluster_index(void);

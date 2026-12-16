@@ -12,8 +12,7 @@ or a new machine at an index, starts from zero). No address is kept.
 
 Every check that refuses something of a client calls host_evidence_note
 once, with the sender's machine index and the kind. Nothing here has a
-dependency but the C library; port/linux/tests/host_evidence_test.c tests
-it (tools/test_host_evidence.py).
+dependency but the C library.
 */
 
 #ifndef __HOST_EVIDENCE_H

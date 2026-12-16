@@ -83,13 +83,6 @@ void map_kind_mcc_unloaded(
 void map_kind_opensauce_unloaded(
 	void);
 
-/* kinds as words for the log ("custom edition, opensauce, spv3"), in text
-(size bytes) */
-char const *map_kind_describe(
-	unsigned long kinds,
-	char *text,
-	long size);
-
 /* ---------- a mode's hooks
 
 What a mode (SPV3, Stubbs) or a family a map's header names (OpenSauce)

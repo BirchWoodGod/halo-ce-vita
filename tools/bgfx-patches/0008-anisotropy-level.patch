@@ -1,7 +1,7 @@
 diff --git a/src/bgfx.cpp b/src/bgfx.cpp
 --- a/src/bgfx.cpp
 +++ b/src/bgfx.cpp
-@@ -8076,4 +8076,10 @@ namespace bgfx
+@@ -8820,4 +8820,10 @@ namespace bgfx
  
  } // namespace bgfx
  
@@ -25,7 +25,7 @@ diff --git a/src/renderer_d3d11.cpp b/src/renderer_d3d11.cpp
  namespace bgfx { namespace d3d11
  {
  	inline const wchar_t* toViewNameW(wchar_t* _out, const char* _viewName)
-@@ -2563,6 +2566,10 @@ namespace bgfx { namespace d3d11
+@@ -2562,6 +2565,10 @@ namespace bgfx { namespace d3d11
  			if (!!(_reset & BGFX_RESET_MAXANISOTROPY) )
  			{
  				maxAnisotropy = D3D11_REQ_MAXANISOTROPY;
@@ -49,7 +49,7 @@ diff --git a/src/renderer_d3d12.cpp b/src/renderer_d3d12.cpp
  namespace bgfx { namespace d3d12
  {
  	struct PrimInfo
-@@ -3435,6 +3438,10 @@ namespace bgfx { namespace d3d12
+@@ -3738,6 +3741,10 @@ namespace bgfx { namespace d3d12
  			if (!!(_reset & BGFX_RESET_MAXANISOTROPY) )
  			{
  				m_maxAnisotropy = D3D12_REQ_MAXANISOTROPY;
@@ -73,7 +73,7 @@ diff --git a/src/renderer_gl.cpp b/src/renderer_gl.cpp
  namespace bgfx { namespace gl
  {
  	struct PrimInfo
-@@ -4205,7 +4208,7 @@ namespace bgfx { namespace gl
+@@ -4427,7 +4430,7 @@ namespace bgfx { namespace gl
  		void updateResolution(const SwapChain& _swapChain, uint32_t _reset)
  		{
  			float maxAnisotropy = !!(_reset & BGFX_RESET_MAXANISOTROPY)
@@ -85,9 +85,9 @@ diff --git a/src/renderer_gl.cpp b/src/renderer_gl.cpp
 diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
 --- a/src/renderer_mtl.cpp
 +++ b/src/renderer_mtl.cpp
-@@ -33,6 +33,9 @@ extern "C" bgfx_mtl_stats_t bgfx_mtl_stats;
- bgfx_mtl_stats_t bgfx_mtl_stats;
- extern "C" char bgfx_gpu_name[256];
+@@ -56,6 +56,9 @@ static double mtlStatsSince(int64_t _start)
+ 	return double(bx::getHPCounter() - _start) / double(bx::getHPFrequency() );
+ }
  
 +// (the application's BGFX_RESET_MAXANISOTROPY level: bgfx.cpp, tools/bgfx-patches/0008)
 +extern "C" int bgfx_max_anisotropy;
@@ -95,7 +95,7 @@ diff --git a/src/renderer_mtl.cpp b/src/renderer_mtl.cpp
  namespace bgfx { namespace mtl
  {
  	struct PrimInfo
-@@ -2119,7 +2122,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
+@@ -2207,7 +2210,7 @@ static_assert(BX_COUNTOF(s_accessNames) == Access::Count, "Invalid s_accessNames
  			SwapChainMtl* swapChain = m_mainFrameBuffer.m_swapChain;
  
  			const uint32_t maxAnisotropy = !!(_reset & BGFX_RESET_MAXANISOTROPY)
@@ -117,7 +117,7 @@ diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
  namespace bgfx { namespace vk
  {
  	struct PrimInfo
-@@ -3741,6 +3744,10 @@ VK_IMPORT_DEVICE
+@@ -4033,6 +4036,10 @@ VK_IMPORT_DEVICE
  			if (!!(_reset & BGFX_RESET_MAXANISOTROPY) )
  			{
  				maxAnisotropy = m_deviceProperties.limits.maxSamplerAnisotropy;

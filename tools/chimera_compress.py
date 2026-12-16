@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compresses a Halo PC map (Custom Edition's, cache version 609, or Halo PC
-retail's, 7) as Chimera's chimera-compress does, for the tests
-(tools/test_compressed_maps.py) and for trying the game's reader
+retail's, 7) as Chimera's chimera-compress does, for making test maps
+and for trying the game's reader
 (port/linux/src/map_compressed.c) by hand:
 
     python3 -I tools/chimera_compress.py <map> <compressed map> [--frames N]

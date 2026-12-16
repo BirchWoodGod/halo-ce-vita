@@ -101,11 +101,6 @@ none */
 struct xbox_mod_pack const *map_pack_library_pack(char const *pack);
 struct xbox_mod_map const *map_pack_library_find(unsigned long fingerprint);
 
-/* a file's name in a maplist.txt's text ("file - Name" a line; the first
-'-' splits them, spaces around each part dropped; any case): FALSE if it has
-none */
-boolean map_pack_maplist_find(char const *text, char const *file, char *name, long size);
-
 /* a pack's map's name and its pack's name: the library's, by the fingerprint
 (0: this machine's file's) when its map is that pack's and file; else the
 pack's maplist.txt's name, and the pack's title; else the file's name made

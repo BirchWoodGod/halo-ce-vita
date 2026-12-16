@@ -118,7 +118,8 @@ static boolean spv3_file_exists(
 	return TRUE;
 }
 
-boolean spv3_mode_pack_present(
+/* whether the folder of a pack is SPV3's and has its ui.yelo */
+static boolean spv3_mode_pack_present(
 	char const *pack)
 {
 	char path[256];
@@ -129,7 +130,9 @@ boolean spv3_mode_pack_present(
 	return spv3_file_exists(path);
 }
 
-boolean spv3_mode_map_path(
+/* the path of maps_spv3\<file>.yelo (or .map) into path: FALSE if SPV3 mode
+is off or it is not there */
+static boolean spv3_mode_map_path(
 	char const *file,
 	char *path,
 	long size)

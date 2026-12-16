@@ -2615,8 +2615,8 @@ static void stream_update(struct stream *stream)
 	ikcp_update(stream->kcp, p2p_now());
 	/* what this pass wrote goes out now, not on KCP's next tick up to
 	LOOP_INTERVAL later. The same messages in the same format, only
-	sooner; one flush a pass however many writes the pass made
-	(port/linux/tests/kcp_flush_test.c). Reworked for our engine, based on
+	sooner; one flush a pass however many writes the pass made.
+	Reworked for our engine, based on
 	work by goatbutt and the OpenH1 team. */
 	if (stream->written)
 	{
@@ -2861,6 +2861,14 @@ static int join_invite(const char *text, int public)
 	peer = find_peer(host);
 	if (peer && peer->connected)
 	{
+		/* (joined again through the invite: it is the joined one, as for
+		any join. A game hosted in between forgot it (p2p_joining_host),
+		and without it the host's verified names and this machine's game
+		report have no invite to go by) */
+		p2p.join_public = public;
+		memcpy(p2p.join_host, host, sizeof(host));
+		memcpy(p2p.join_host_hash, hash, sizeof(hash));
+		memcpy(p2p.join_token, token, sizeof(token));
 		platform_log("Internet play: already connected to that invite's host");
 		return 1;
 	}
@@ -3301,6 +3309,25 @@ void p2p_new_invite_if_listed(void)
 		p2p.has_clipboard = 1;
 	}
 }
+
+#ifdef HALO_GAME_BROWSER
+void p2p_new_invite(void)
+{
+	pthread_mutex_lock(&p2p_lock);
+	if (p2p.has_token)
+	{
+		make_invite();
+		if (p2p.hosting)
+		{
+			p2p_signal_host(p2p.token);
+			memcpy(p2p.clipboard, p2p.invite, sizeof(p2p.clipboard));
+			p2p.has_clipboard = 1;
+		}
+		platform_log("Internet play: a new invite for the next match (the last one joins no more)");
+	}
+	pthread_mutex_unlock(&p2p_lock);
+}
+#endif
 
 void p2p_new_invite_for_password(const unsigned char *join_key)
 {

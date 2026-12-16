@@ -469,8 +469,8 @@ from to to) and so are the delays (delays_from, likewise) */
 static BOOL reverb_steady(void)
 {
 #ifdef REVERB_ALWAYS_FADE
-	/* (tools/test_xbox_audio.py: the fade's arithmetic throughout, which the
-	steady frames must match bit for bit) */
+	/* (the fade's arithmetic throughout, which the steady frames must match
+	bit for bit) */
 	return FALSE;
 #else
 	return !reverb.fade && !reverb.delay_hold && !reverb.delay_fade;

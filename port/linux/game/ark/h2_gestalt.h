@@ -75,8 +75,7 @@ struct h2_snd
 /* a scale parameters record (block 2): what a sound's scale (0 to 1: an
 object function's value, an effect part's scale) adds to its gain (dB),
 pitch (cents) and skip fraction - the lower bound at scale 0, the upper at 1
-(Halo 2's sound_definition_gain_lower/upper, halo2-upstream-work
-src/unknown_218c60.cpp) */
+(Halo 2's sound_definition_gain_lower/upper) */
 struct h2_snd_scale
 {
 	float gain_lower_db;

@@ -30,6 +30,7 @@ and the debug keyboard that the game's console reads.
 #include "vrr.h"
 #include "map_pack_folders.h"
 #include "../game/content_map_header.h"
+#include "../game/game_assets.h"
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -252,7 +253,7 @@ const char *updater_version(void);
 int updater_gamescope(void);
 
 /* the older folders of Halo PC maps (maps/ce, md_maps) moved into the new
-ones (maps_ce, maps_md) once, as game.move_old_map_folders says: asked, in
+ones (assets_halo/ce, assets_halo/md) once, as game.move_old_map_folders says: asked, in
 the game's message box, when someone is there to answer; the answer kept.
 Android, whose game data is the app's own, moves them without asking */
 static void old_map_folders_offer(BOOL quiet)
@@ -280,7 +281,7 @@ static void old_map_folders_offer(BOOL quiet)
 			return;
 		}
 		snprintf(text, sizeof(text),
-			"Halo PC maps now go in maps_ce, maps_md and maps_pc.\n\n"
+			"Halo PC maps now go in " GAME_ASSETS_SHOWN_CE ", " GAME_ASSETS_SHOWN_MD " and " GAME_ASSETS_SHOWN_PC ".\n\n"
 			"Move your older folders there?\n\n%s\n\n"
 			"Nothing is copied or deleted.",
 			moves);
@@ -336,8 +337,9 @@ says so in the log. Android asks too, in the same box */
 out at OpenGL) is asked about bgfx, unless bgfx has drawn with it already:
 a bgfx tester build (HALO_BGFX_TESTER), whose default bgfx was, leaves its
 shader cache (d3d8_bgfx.inl's bg_cache_start, cache/bgfx). That player has
-been on bgfx all along, so nothing changes and nothing is asked: the file
-follows bgfx. "Keep mine" writing OpenGL there would change their renderer */
+been on bgfx all along, so nothing is asked: the file follows bgfx's default
+(on Windows Direct3D 12 now, in place of the tester builds' Vulkan). "Keep
+mine" writing OpenGL there would change their renderer */
 static void new_defaults_renderer_unchanged(void)
 {
 	char path[1100];
@@ -447,14 +449,14 @@ void console_setup_after_data(const char *data_root);
 /* the maps folder checked to hold the Xbox maps (platform_maps_folder_check).
 When it holds Halo PC's instead, or no ui.map, the player is told where each
 kind goes and the game quits, rather than failing to load Halo PC's ui.map
-as the Xbox's (game_load). Halo PC maps in maps/ itself, which only play
-from maps_ce, maps_md or maps_pc, are warned of. Then the older folders of
+as the Xbox's (game_load). Halo PC maps in the Xbox maps' folder itself,
+which only play from assets_halo/ce, md or pc, are warned of. Then the older folders of
 Halo PC maps are offered a move into the new ones (game.move_old_map_folders) */
 static void data_check_maps(void)
 {
 	struct platform_maps_folder maps;
-	char message[2048];
-	char where[1200];
+	char message[2560];
+	char where[1400];
 	BOOL quiet = platform_run_is_quiet();
 
 	new_defaults_offer(quiet);
@@ -477,9 +479,10 @@ static void data_check_maps(void)
 	}
 	platform_maps_folder_check(&maps);
 	snprintf(where, sizeof(where),
-		"Put the Xbox maps from your Halo: Combat Evolved disc image in %s/maps. "
-		"Custom Edition maps go in maps_ce, HaloMD maps in maps_md, Halo PC disc maps in maps_pc.",
-		maps.root);
+		"Put the Xbox maps from your Halo: Combat Evolved disc image in %s. "
+		"Custom Edition maps go in " GAME_ASSETS_SHOWN_CE ", HaloMD maps in " GAME_ASSETS_SHOWN_MD
+		", Halo PC disc maps in " GAME_ASSETS_SHOWN_PC ".",
+		maps.maps_folder);
 	switch (maps.state)
 	{
 	case _maps_folder_xbox:
@@ -489,7 +492,7 @@ static void data_check_maps(void)
 		snprintf(message, sizeof(message),
 			"These Halo PC maps are in the maps folder: %s%s.\n\n%s",
 			maps.stray_names, maps.stray_pc_maps > PLATFORM_MAPS_FOLDER_NAMED ? " and more" : "", where);
-		platform_log("maps folder: %ld Halo PC maps in %s/maps (%s)", maps.stray_pc_maps, maps.root,
+		platform_log("maps folder: %ld Halo PC maps in %s (%s)", maps.stray_pc_maps, maps.maps_folder,
 			maps.stray_names);
 		if (!quiet)
 			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chupathingy", message, NULL);
@@ -509,7 +512,7 @@ static void data_check_maps(void)
 				"The maps folder holds Halo MCC maps, not the Xbox maps.%s\n\n%s\n\n"
 				"To copy the Xbox maps from your disc image, move this maps folder aside and start Chupathingy.",
 #if HALO_MCC
-				" They go in maps_mcc.",
+				" They go in " GAME_ASSETS_SHOWN_MCC ".",
 #else
 				"",
 #endif
@@ -527,9 +530,9 @@ static void data_check_maps(void)
 		}
 #endif
 		snprintf(message, sizeof(message),
-			"Halo's Xbox maps were not found: %s/maps has no ui.map.%s\n\n%s\n\n"
+			"Halo's Xbox maps were not found: %s has no ui.map.%s\n\n%s\n\n"
 			"To copy the Xbox maps from your disc image, move the maps folder aside and start Chupathingy.",
-			maps.root, maps.stray_pc_maps || maps.pc_maps_beside ?
+			maps.maps_folder, maps.stray_pc_maps || maps.pc_maps_beside ?
 				" Halo PC maps need the Xbox maps too." : "",
 			where);
 		break;
@@ -539,13 +542,13 @@ static void data_check_maps(void)
 	rather than a message and a quit) */
 	if (!quiet)
 	{
-		platform_log("maps folder: %s/maps is not the Xbox maps (ui.map version %ld): the launcher opens on Maps",
-			maps.root, maps.ui_version);
+		platform_log("maps folder: %s is not the Xbox maps (ui.map version %ld): the launcher opens on Maps",
+			maps.maps_folder, maps.ui_version);
 		launcher_open_on_maps();
 		return;
 	}
 #endif
-	platform_log("maps folder: %s/maps is not the Xbox maps (ui.map version %ld): quitting", maps.root,
+	platform_log("maps folder: %s is not the Xbox maps (ui.map version %ld): quitting", maps.maps_folder,
 		maps.ui_version);
 	platform_log("%s", message);
 	if (!quiet)
@@ -554,7 +557,13 @@ static void data_check_maps(void)
 }
 #endif
 
-#if !defined(_WIN32) && !defined(HALO_ANDROID)
+/* (Android's native 64-bit build too: posix_crash.c chains with its Java
+runtime's handlers. Not the 32-bit guest build's) */
+#if !defined(_WIN32) && (!defined(HALO_ANDROID) || defined(HALO_64BIT))
+#define PLATFORM_CRASH_REPORTS 1
+#endif
+
+#ifdef PLATFORM_CRASH_REPORTS
 /* crash reports (posix_crash.c; Windows's are win32_crash.c's): the handler
 for this run's crashes, then the reports earlier ones left, sent, deleted or
 asked about as crash_reports.upload says */
@@ -799,7 +808,7 @@ BOOL platform_sdl_initialize(void)
 #endif
 #ifdef HALO_GAME_BROWSER
 	/* the dedicated server and a probe play no sound and need no display
-	(server/src) */
+	(port/linux/host) */
 	if (browser_headless())
 	{
 		SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
@@ -868,6 +877,9 @@ BOOL platform_sdl_initialize(void)
 	/* (the desktop's are moved from data_check_maps) */
 	new_defaults_offer(platform_run_is_quiet());
 	old_map_folders_offer(TRUE);
+#ifdef PLATFORM_CRASH_REPORTS
+	crash_reports_start();
+#endif
 #endif
 	/* (the legacy table: a newer one fetched meanwhile) */
 	delta_legacy_start();
@@ -1208,13 +1220,22 @@ int platform_import_kind(const char *path)
 	return _data_unknown;
 }
 
-/* whether the Xbox maps are in destination's maps folder */
+/* destination's folder of the Xbox maps (into maps, size bytes), where it
+is: assets_halo/maps, or maps where that stayed (game_assets.h) */
+static const char *data_xbox_maps_folder(const char *destination, char *maps, unsigned long size)
+{
+	platform_assets_folder(destination, "maps", maps, size);
+	return maps;
+}
+
+/* whether the Xbox maps are in destination's maps folder (assets_halo/maps,
+or maps as before 0.9.3) */
 static BOOL data_has_xbox_maps(const char *destination)
 {
 	char maps[1100];
 	char on_disk[256];
 
-	snprintf(maps, sizeof(maps), "%s/maps", destination);
+	platform_assets_folder(destination, "maps", maps, sizeof(maps));
 	return posix_find_entry_case_insensitive(maps, "ui.map", on_disk, sizeof(on_disk)) != 0;
 }
 
@@ -1231,26 +1252,26 @@ static BOOL data_make_folders(const char *destination)
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Back" },
 	};
 	char message[1400];
+	char maps[1100];
 	size_t index;
 
 	for (index = 0; index < sizeof(folders) / sizeof(folders[0]); index++)
 	{
 		char path[1100];
 
-		snprintf(path, sizeof(path), "%s/%s", destination, folders[index]);
-		posix_make_directory(path);
+		platform_assets_folder_make(destination, folders[index], path, sizeof(path));
 	}
 	/* (and the map packs' folders, each with its README.txt) */
 	map_pack_folders_make(destination);
 	platform_log("made the maps folders in %s", destination);
 	snprintf(message, sizeof(message),
 		"The folders are in %s:\n\n"
-		"maps: the Xbox maps, with ui.map. Required.\n"
-		"maps_ce: Custom Edition maps, with bitmaps.map, sounds.map and loc.map.\n"
-		"maps_pc: the maps from your Halo PC disc.\n"
-		"maps_md: HaloMD maps.\n"
-		"maps_cex, maps_spv3, maps_mcc, maps_os: Halo CE+ Xbox, SPV3, Halo MCC and OpenSauce maps. Each has a "
-		"README.txt.\n\n"
+		GAME_ASSETS_SHOWN_XBOX ": the Xbox maps, with ui.map. Required.\n"
+		GAME_ASSETS_SHOWN_CE ": Custom Edition maps, with bitmaps.map, sounds.map and loc.map.\n"
+		GAME_ASSETS_SHOWN_PC ": the maps from your Halo PC disc.\n"
+		GAME_ASSETS_SHOWN_MD ": HaloMD maps.\n"
+		GAME_ASSETS_SHOWN("maps_cex, maps_spv3, maps_mcc, maps_os", "cex, spv3, mcc and os in assets_halo")
+		": Halo CE+ Xbox, SPV3, Halo MCC and OpenSauce maps. Each has a README.txt.\n\n"
 		"Put the files in, then choose Check again.",
 		destination);
 	for (;;)
@@ -1263,13 +1284,13 @@ static BOOL data_make_folders(const char *destination)
 			return FALSE;
 		if (data_has_xbox_maps(destination))
 		{
-			platform_log("the Xbox maps are in %s/maps", destination);
+			platform_log("the Xbox maps are in %s", data_xbox_maps_folder(destination, maps, sizeof(maps)));
 			return TRUE;
 		}
 		snprintf(message, sizeof(message),
-			"There is no ui.map in %s/maps yet.\n\n"
+			"There is no ui.map in %s yet.\n\n"
 			"Copy the maps folder of your Xbox disc there, then choose Check again.",
-			destination);
+			data_xbox_maps_folder(destination, maps, sizeof(maps)));
 	}
 }
 
@@ -1290,6 +1311,7 @@ BOOL platform_offer_game_data(char *destination, unsigned long size)
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, _choice_quit, "Quit" },
 	};
 	char message[1400];
+	char maps[1100];
 
 	/* not for runs nobody is watching, nor under gamescope (the player adds
 	the maps from the desktop) */
@@ -1304,11 +1326,11 @@ BOOL platform_offer_game_data(char *destination, unsigned long size)
 		return FALSE;
 	snprintf(message, sizeof(message),
 		"Chupathingy needs the maps from your Halo: Combat Evolved Xbox disc. Add them from:\n\n"
-		"Xbox disc image: a disc image (.iso), copied into %s/maps.\n\n"
+		"Xbox disc image: a disc image (.iso), copied into %s.\n\n"
 		"Halo PC or Custom Edition (optional): a Halo PC CD image (.iso) or the "
 		"Custom Edition installer (halocesetup_en_1.00.exe).\n\n"
 		"Make the folders: empty map folders to fill yourself.",
-		destination);
+		data_xbox_maps_folder(destination, maps, sizeof(maps)));
 	for (;;)
 	{
 		SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy", message, 4, buttons,
@@ -1375,15 +1397,15 @@ BOOL platform_offer_game_data(char *destination, unsigned long size)
 			return TRUE;
 		}
 		{
-			const char *folder = kind == _data_halo_pc_disc ? "maps_pc" : "maps_ce";
+			const char *folder = kind == _data_halo_pc_disc ? GAME_ASSETS_SHOWN_PC : GAME_ASSETS_SHOWN_CE;
 			char done[1400];
 
 			platform_log("imported %llu MB of maps into %s/%s", written >> 20, destination, folder);
 			snprintf(done, sizeof(done), "%s\n\nNext, add the Xbox maps: choose Xbox disc image.",
-				written ? (kind == _data_halo_pc_disc ? "The Halo PC maps are in maps_pc." :
-					"The Custom Edition maps are in maps_ce.") :
-				(kind == _data_halo_pc_disc ? "maps_pc already has these maps." :
-					"maps_ce already has these maps."));
+				written ? (kind == _data_halo_pc_disc ? "The Halo PC maps are in " GAME_ASSETS_SHOWN_PC "." :
+					"The Custom Edition maps are in " GAME_ASSETS_SHOWN_CE ".") :
+				(kind == _data_halo_pc_disc ? GAME_ASSETS_SHOWN_PC " already has these maps." :
+					GAME_ASSETS_SHOWN_CE " already has these maps."));
 			if (data_has_xbox_maps(destination))
 			{
 				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Chupathingy",
@@ -1428,14 +1450,16 @@ int halo_interpolation_enabled(void)
 	if (read_at != config_changes())
 	{
 		read_at = config_changes();
-		enabled = config_boolean("display.interpolation");
+		/* (FRAME RATE's: 30 the game's own frames, any other smooth; an
+		older file's display.interpolation while it isn't set) */
+		enabled = config_interpolation();
 	}
 	return enabled;
 }
 
 #ifndef HALO_ANDROID
-/* the display mode (display.mode, else display.fullscreen's: borderless or
-the window) */
+/* the display mode (port_config.c's config_display_mode: display.mode, or
+an older file's display.fullscreen) */
 enum
 {
 	_display_mode_windowed = 0,
@@ -1445,15 +1469,11 @@ enum
 
 static int platform_display_mode(void)
 {
-	const char *mode = config_string("display.mode");
+	const char *mode = config_display_mode();
 
-	if (!SDL_strcasecmp(mode, "fullscreen"))
+	if (!strcmp(mode, "fullscreen"))
 		return _display_mode_fullscreen;
-	if (!SDL_strcasecmp(mode, "borderless"))
-		return _display_mode_borderless;
-	if (!SDL_strcasecmp(mode, "windowed"))
-		return _display_mode_windowed;
-	return config_boolean("display.fullscreen") ? _display_mode_borderless : _display_mode_windowed;
+	return !strcmp(mode, "borderless") ? _display_mode_borderless : _display_mode_windowed;
 }
 
 /* whether the window opens fullscreen (either kind), never when it is
@@ -1482,16 +1502,17 @@ static void platform_resolution_setting(long *width, long *height)
 		*width = *height = 0;
 }
 
-/* the window's size (display.window_size), else the Xbox's 640x480 times
-display.window_scale, as older versions set it */
+/* the window's size (port_config.c's config_window_size: display.window_size,
+or an older file's display.window_scale) */
 static void platform_window_size_setting(long *width, long *height)
 {
-	long scale = config_integer("display.window_scale");
+	char size[48];
 
-	if (!platform_size_parse(config_string("display.window_size"), width, height))
+	config_window_size(size, sizeof(size));
+	if (!platform_size_parse(size, width, height))
 	{
-		*width = 640 * (scale < 1 ? 1 : scale);
-		*height = 480 * (scale < 1 ? 1 : scale);
+		*width = 1280;
+		*height = 960;
 	}
 }
 
@@ -1511,7 +1532,7 @@ static BOOL platform_display_size(SDL_DisplayID display, long *width, long *heig
 on an X server's own display; not on Wayland or XWayland (whose modes are
 emulated, the display's own kept), nor under gamescope, nor on the Mac,
 iOS or Android, whose displays stay at their own rate */
-static BOOL platform_refresh_rates_settable(void)
+int platform_refresh_rates_settable(void)
 {
 #if defined(HALO_ANDROID) || defined(__APPLE__)
 	return FALSE;
@@ -2206,8 +2227,15 @@ static int platform_interval_wanted = -1;
 
 /* the display's refresh rate, 0 where it is not known; read again after a
 display event (platform_refresh_rate_forget) or once a second, since under
-gamescope it is known only after the window is shown */
-#ifndef HALO_ANDROID
+gamescope it is known only after the window is shown. Android's native
+build's SDL knows it too (the 32-bit guest's doesn't); a phone's can change
+as it plays (an LTPO display's mode, the battery saver), which the second's
+reading follows */
+#if !defined(HALO_ANDROID) || defined(HALO_64BIT)
+#define PLATFORM_REFRESH_RATE_KNOWN 1
+#endif
+
+#ifdef PLATFORM_REFRESH_RATE_KNOWN
 static float platform_refresh_rate_value;
 static Uint64 platform_refresh_rate_read_at;
 static BOOL platform_refresh_rate_known;
@@ -2220,15 +2248,22 @@ static void platform_refresh_rate_forget(void)
 
 static float platform_refresh_rate(void)
 {
-#ifndef HALO_ANDROID
+#ifdef PLATFORM_REFRESH_RATE_KNOWN
 	Uint64 now = SDL_GetTicks();
 
 	if (!platform_refresh_rate_known || now - platform_refresh_rate_read_at >= 1000)
 	{
 		SDL_DisplayID display = platform_window ? SDL_GetDisplayForWindow(platform_window) : 0;
 		const SDL_DisplayMode *mode = display ? SDL_GetCurrentDisplayMode(display) : NULL;
+		float rate = mode && mode->refresh_rate > 0.0f ? mode->refresh_rate : 0.0f;
 
-		platform_refresh_rate_value = mode && mode->refresh_rate > 0.0f ? mode->refresh_rate : 0.0f;
+#ifdef HALO_ANDROID
+		/* (a phone's changes: said as they come, for a report of frames
+		held wrong) */
+		if (rate != platform_refresh_rate_value || !platform_refresh_rate_known)
+			platform_log("display: refresh rate %.2f Hz", (double)rate);
+#endif
+		platform_refresh_rate_value = rate;
 		platform_refresh_rate_read_at = now;
 		platform_refresh_rate_known = TRUE;
 	}
@@ -2241,7 +2276,8 @@ static float platform_refresh_rate(void)
 /* with V-Sync on, the rate display.max_fps holds the frames to: a limit
 under the display's refresh rate (60 at 120 Hz, #1675), 0 for the display's
 own (AUTO, NONE, or a limit at or over the refresh rate). The Android
-guest's SDL knows no refresh rate: 60, as AUTO takes it */
+guest's SDL knows no refresh rate (nor does a phone that doesn't say): 60,
+as AUTO takes it */
 static float platform_vsync_held_rate(long maximum)
 {
 	float refresh = platform_refresh_rate();
@@ -2402,7 +2438,11 @@ static int platform_swap_interval(int vsync, long maximum)
 		float held = platform_vsync_held_rate(maximum);
 		const char *video = SDL_GetCurrentVideoDriver();
 
-		if (held > 0.0f && !platform_present_adaptive() && !(video && !strcmp(video, "wayland")))
+		/* (nor on Android: a phone's display can drop from 120 Hz to 60
+		as it plays, and 2 refreshes a frame would then be 30 frames a
+		second; the clock holds 60 at any rate) */
+		if (held > 0.0f && !platform_present_adaptive() && !(video && !strcmp(video, "wayland")) &&
+			!(video && !strcmp(video, "android")))
 		{
 			float refresh = platform_refresh_rate();
 			int whole;
@@ -2563,6 +2603,19 @@ static void platform_renderer_record_clear(void)
 		return;
 	if (remove(path) == 0)
 		platform_log("bgfx: display.renderer changed, so every bgfx backend left out is tried again");
+}
+#endif
+
+#ifdef HALO_ARK
+/* Project Ark (port/linux/game/ark_mode.c): which of its games is picked,
+asked once the window is up and the launcher has applied this run's mode
+(--mode, launcher.mode, a Play list pick), so the log says so before
+anything loads. ark_mode_game keeps its first answer for the run */
+static void platform_ark_game_logged(void)
+{
+	int ark_mode_game(void);
+
+	ark_mode_game();
 }
 #endif
 
@@ -2756,6 +2809,9 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	{
 		platform_event_thread = SDL_GetCurrentThreadID();
 		platform_log("renderer: vulkan (the window is made; the backend starts with the device)");
+#ifdef HALO_ARK
+		platform_ark_game_logged();
+#endif
 		return TRUE;
 	}
 #endif
@@ -2768,6 +2824,9 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 #ifdef HALO_LAUNCHER
 		/* (the launcher starts bgfx itself to draw: xgpu_bgfx_launcher_frame) */
 		launcher_at_start();
+#endif
+#ifdef HALO_ARK
+		platform_ark_game_logged();
 #endif
 		return TRUE;
 	}
@@ -2892,6 +2951,9 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	/* the launcher, before the game draws or loads anything, when it was
 	asked for (--setup, a key held, the maps not right) */
 	launcher_at_start();
+#endif
+#ifdef HALO_ARK
+	platform_ark_game_logged();
 #endif
 	return TRUE;
 }
@@ -3235,17 +3297,8 @@ graphics driver (or in OBS's hook of it) as the process went down, after
 "window closed". Nothing is drawn after this: the context is released and
 deleted and the window destroyed before the exit. bgfx's window is left to
 the process's end, as its device still draws into it. */
-void platform_exit_window_closed(void)
+void platform_release_window(void)
 {
-#if !defined(_WIN32) && !defined(HALO_ANDROID)
-	/* (a quit under way: the watchdog leaves it to finish) */
-	quit_watchdog_stand_down();
-#endif
-	platform_log("window closed");
-#ifdef HALO_BGFX
-	if (xgpu_bgfx)
-		xgpu_bgfx_closing();
-#endif
 	if (platform_gl_context)
 	{
 		SDL_GL_MakeCurrent(platform_window, NULL);
@@ -3263,6 +3316,20 @@ void platform_exit_window_closed(void)
 		SDL_DestroyWindow(platform_window);
 		platform_window = NULL;
 	}
+}
+
+void platform_exit_window_closed(void)
+{
+#if !defined(_WIN32) && !defined(HALO_ANDROID)
+	/* (a quit under way: the watchdog leaves it to finish) */
+	quit_watchdog_stand_down();
+#endif
+	platform_log("window closed");
+#ifdef HALO_BGFX
+	if (xgpu_bgfx)
+		xgpu_bgfx_closing();
+#endif
+	platform_release_window();
 	exit(EXIT_SUCCESS);
 }
 
@@ -3794,8 +3861,9 @@ static void platform_show_pending_message(void)
 }
 
 /* a bgfx start that did not get going (d3d8_bgfx.inl's bg_initialize): that
-start draws with the next renderer (on Windows Direct3D 11 in Vulkan's
-place, then bgfx's OpenGL, then OpenGL), and the one that did not get going
+start draws with the next renderer (on Windows the next of Direct3D 12,
+Vulkan and Direct3D 11, bgfx_backend_order.h; then bgfx's OpenGL, then
+OpenGL), and the one that did not get going
 stays left out at later starts. Once the game's window is up the player is
 asked whether to switch to what draws now for good (display.renderer), or
 to try the other again at the next start (xgpu_bgfx_try_again). Escape, or
@@ -4040,7 +4108,7 @@ void platform_pump_events(void)
 	gamepad_pumps++;
 	while (SDL_PollEvent(&event))
 	{
-#ifndef HALO_ANDROID
+#ifdef PLATFORM_REFRESH_RATE_KNOWN
 		/* (the refresh rate read again: frame_interval_ns) */
 		if (event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED ||
 			event.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED ||
@@ -4307,9 +4375,10 @@ void platform_pump_events(void)
 			break;
 #endif
 		case SDL_EVENT_GAMEPAD_ADDED:
-#if defined(HALO_ANDROID) && !defined(HALO_IOS)
-			/* (the guest reaches SDL only through host_imports.list, which
-			has no SDL_GetGamepadName) */
+#if defined(HALO_ANDROID) && !defined(HALO_IOS) && !defined(HALO_64BIT)
+			/* (Android's 32-bit guest reaches SDL only through
+			host_imports.list, which has no SDL_GetGamepadName; the native
+			64-bit build has SDL itself) */
 			SDL_OpenGamepad(event.gdevice.which);
 #else
 			{
@@ -4326,11 +4395,11 @@ void platform_pump_events(void)
 			}
 #endif
 			break;
-#if !defined(HALO_ANDROID) || defined(HALO_IOS)
+#if !defined(HALO_ANDROID) || defined(HALO_IOS) || defined(HALO_64BIT)
 		case SDL_EVENT_GAMEPAD_REMOVED:
 			/* (SDL keeps a gamepad open until it is closed, even once the
 			controller has gone: each one plugged in again was opened anew
-			and the old one never let go. Android's guest has no
+			and the old one never let go. Android's 32-bit guest has no
 			SDL_CloseGamepad in host_imports.list) */
 			{
 				SDL_Gamepad *gamepad = SDL_GetGamepadFromID(event.gdevice.which);

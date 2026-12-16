@@ -52,9 +52,8 @@ to the vehicles' copy alone (ai_nav_close_for_vehicles: a bank a biped
 walks up). A user whose searches run on another thread is told before the
 copies are let go (ai_nav_set_release), and stops them.
 
-Kept with no caller yet: ai_nav_jump_height and ai_nav_close_for_vehicles.
-The multiplayer bots (mpbots.c) search over the walkable copy and take the
-hops; Forge's characters (#1809) use ai_nav_route_kinds
+Kept with no caller yet: ai_nav_jump_height. The multiplayer bots
+(mpbots.c) search over the walkable copies and take the hops; Forge's characters (#1809) use ai_nav_route_kinds
 (forge_ai_move.inc).
 */
 
@@ -231,13 +230,6 @@ static struct
 } nav;
 
 /* ---------- small helpers */
-
-static real nav_distance2d(real_point3d const *a, real_point3d const *b)
-{
-	real dx = a->x - b->x, dy = a->y - b->y;
-
-	return (real)sqrt(dx * dx + dy * dy);
-}
 
 static real nav_distance3d(real_point3d const *a, real_point3d const *b)
 {

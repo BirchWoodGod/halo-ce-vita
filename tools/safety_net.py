@@ -22,7 +22,8 @@ the head (HEAD), and holds the head against the base:
                  MCC maps, where they are on this machine
   flags          every compile's command line from ninja -t commands, for
                  each target configure.py wrote: the same flags, paths aside
-                 (a file moved to another folder can change how it compiles)
+                 (a file moved to another folder can change how it compiles),
+                 each changed unit named with its module (tools/modules.txt)
 
 and prints one PASS or FAIL with what differed. Exit status 0 on PASS.
 
@@ -194,8 +195,6 @@ def ci_tests():
 def test_files(tree):
     skip = ci_tests() | {"test_determinism.py"}  # (stage 2 plays it, base against head)
     files = sorted(f"tools/{path.name}" for path in (tree / "tools").glob("test_*.py") if path.name not in skip)
-    if (tree / "tools" / "harness" / "tests").is_dir():
-        files.append("tools/harness/tests")
     return files
 
 
@@ -552,8 +551,28 @@ def short(path):
     return os.path.basename(path.rstrip("/")) or path
 
 
+def modules_by_name(tree):
+    """{a source's file name: its modules} from a tree's module manifest
+    (tools/modules.txt), to say which module a changed unit is in; {} for a
+    commit from before the manifest"""
+    manifest = Path(tree) / "tools" / "modules.txt"
+    found = {}
+    if manifest.is_file():
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            words = line.split("#", 1)[0].split()
+            if len(words) >= 3:
+                found.setdefault(os.path.basename(words[0].replace("%20", " ")), set()).add(words[1])
+    return found
+
+
 def stage_flags(run):
     before, after = run.commits.commands(run.base), run.commits.commands(run.head)
+    # (the head's manifest: each changed unit's module)
+    run.commits.checkout(run.head)
+    modules = modules_by_name(run.commits.tree)
+
+    def module_of(name):
+        return f" [{', '.join(sorted(modules[name]))}]" if name in modules else ""
     ok, detail, counted = True, [], []
     include_notes = 0
     for target in sorted(set(before) | set(after)):
@@ -578,7 +597,7 @@ def stage_flags(run):
                 include_changed.append(name)
         for name, flags_one, flags_two in changed[:10]:
             a, b = set(" ".join(flags_one).split()), set(" ".join(flags_two).split())
-            detail.append(f"{target}: {name}: flags differ: base only {' '.join(sorted(a - b)) or '-'}; "
+            detail.append(f"{target}: {name}{module_of(name)}: flags differ: base only {' '.join(sorted(a - b)) or '-'}; "
                           f"head only {' '.join(sorted(b - a)) or '-'}")
         if len(changed) > 10:
             detail.append(f"{target}: and {len(changed) - 10} more files whose flags differ")

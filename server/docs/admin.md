@@ -203,6 +203,9 @@ sv_maxplayers 16
 sv_map ratrace slayer
 ```
 
+Lua scripts written for SAPP load with `lua_load`, here, on the console or
+from `sapp/init.txt` ([lua.md](lua.md)).
+
 ## The control API
 
 On this machine only unless `HALO_DEDICATED_CONTROL` says otherwise (our

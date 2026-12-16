@@ -182,7 +182,7 @@ static void send_poll(void)
 	{
 		/* (on the clipboard too, to paste with a report) */
 		platform_clipboard_set(code);
-		snprintf(line, sizeof(line), "Sent. Your code %s is copied.", code);
+		snprintf(line, sizeof(line), "Sent. Your code %s is copied.%s", code, log_send_stale() ? " " LOG_SEND_STALE_TEXT : "");
 		status_set(0, line);
 	}
 	else

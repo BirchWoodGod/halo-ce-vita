@@ -1253,7 +1253,9 @@ void stubbs_mode_convert_tags(
 	}
 }
 
-boolean stubbs_mode_owns_data(
+/* whether size bytes at address are in the animation frame data Stubbs mode
+read from the map file (tag_validate.c asks through the mode's owns_data) */
+static boolean stubbs_mode_owns_data(
 	void const *address,
 	long size)
 {

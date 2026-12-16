@@ -25,8 +25,7 @@ started, the game connects to Discord and gets the join as an ACTIVITY_JOIN
   command, goes (discord_register_old_json_ours).
 
 An entry that is not this game's (none of its marks) is never replaced. No
-SDL or game dependency, so its tests build anywhere (port/linux/tests/
-discord_register_test.c).
+SDL or game dependency.
 */
 
 #ifndef DISCORD_REGISTER_H

@@ -1,6 +1,6 @@
 {
   "about": [
-    "What every download's THIRD-PARTY-NOTICES.txt lists (tools/third_party_notices.py writes it at build time; tools/test_third_party_notices.py checks this list).",
+    "What every download's THIRD-PARTY-NOTICES.txt lists (tools/third_party_notices.py writes it at build time).",
     "One entry per component built into the game or the dedicated server: what it is for, its copyright lines, and the license files whose full texts the notices carry.",
     "packages: the downloads it is in (game, server). requires: only when the build has it (sdl3: the SDL3 library ships with the game; bgfx: the bgfx renderer; vulkan: bgfx's Vulkan renderer, Linux and Windows; spirv-cross: bgfx's SPIRV-Cross, macOS and 64-bit Windows; appimage: the Linux AppImage's own runtime; ffmpeg: the movies' FFmpeg, built into every game but one made with configure.py --without-ffmpeg; vulkan-android: the 64-bit Android app's Vulkan renderer).",
     "shared: a license text printed once at the end (shared_texts) for every entry under it. covers: the folders and files in the repository the entry accounts for. fetched: where a build puts the license of a library it downloads, compared with the copy here (port/notices).",
@@ -16,7 +16,7 @@
     {
       "name": "SDL3",
       "use": "The game's window, input, sound and files (beside the game on Linux and Windows, inside the app on macOS and Android).",
-      "source": "https://github.com/libsdl-org/SDL (release 3.4.16)",
+      "source": "https://github.com/libsdl-org/SDL (release 3.4.16; 3.4.22 on Linux)",
       "copyright": [
         "Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>"
       ],
@@ -343,7 +343,7 @@
     {
       "name": "FFmpeg",
       "use": "Playing the Bink movies (the intro, the attract movies, the credits and a map pack's own), and encoding clips (F10) where the build has them.",
-      "source": "https://ffmpeg.org (release 7.1, built from its release tarball by tools/ffmpeg_build.py and tools/android_ffmpeg.py: the Bink demuxer and decoders, the file protocol, swscale, swresample, and for clips the MP4 muxer, the AAC and MPEG-4 Part 2 encoders, VideoToolbox's H.264 on macOS and Media Foundation's H.264 on Windows; nothing else)",
+      "source": "https://ffmpeg.org (release 7.1, built from its release tarball by tools/ffmpeg_build.py and tools/android_ffmpeg.py: the Bink demuxer and decoders, the file protocol, swscale, swresample, and for clips the MP4 muxer, the AAC and MPEG-4 Part 2 encoders, VideoToolbox's H.264 on macOS, Media Foundation's H.264 on Windows and VAAPI's H.264 on Linux; nothing else)",
       "copyright": [
         "Copyright (c) 2000-2024 the FFmpeg developers"
       ],
@@ -362,6 +362,28 @@
         "build/*/ffmpeg/src/COPYING.LGPLv2.1",
         "build/*/third_party/ffmpeg-*/src/COPYING.LGPLv2.1",
         "build/*/ffmpeg-guest/src/COPYING.LGPLv2.1"
+      ]
+    },
+    {
+      "name": "libva headers",
+      "use": "Clips on Linux (F10): the VAAPI headers FFmpeg's H.264 encoder is built with. libva itself is the system's own, loaded when clips start, and is not in the download.",
+      "source": "https://github.com/intel/libva (release 2.22.0: its headers, from the release tarball, tools/ffmpeg_build.py)",
+      "copyright": [
+        "Copyright (c) 2007-2009 Intel Corporation. All Rights Reserved."
+      ],
+      "license": "MIT",
+      "files": [
+        "port/notices/libva-LICENSE.txt"
+      ],
+      "packages": [
+        "game"
+      ],
+      "requires": "libva",
+      "covers": [
+        "port/notices/libva-LICENSE.txt"
+      ],
+      "fetched": [
+        "build/*/ffmpeg/va/src/COPYING"
       ]
     },
     {

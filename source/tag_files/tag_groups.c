@@ -100,9 +100,9 @@ long verify_tag_reference(
 		return tag_index_is_group(reference->index, reference->group_tag) ? reference->index : NONE;
 #endif
 #ifdef HALO_ADDRESS_TRANSLATED
-	index = tag_loaded(reference->group_tag, TAG_REFERENCE_NAME(reference));
+	index = tag_loaded_near(reference->group_tag, TAG_REFERENCE_NAME(reference), reference->index);
 #else
-	index = tag_loaded(reference->group_tag, reference->name);
+	index = tag_loaded_near(reference->group_tag, reference->name, reference->index);
 #endif
 	
 	match_vassert(

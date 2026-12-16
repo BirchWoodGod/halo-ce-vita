@@ -29,9 +29,9 @@ from .version import bgfx_tester
 
 BGFX_SOURCES = Path("build/bgfx")
 BGFX_REPOSITORIES = {
-    "bx": ("https://github.com/bkaradzic/bx.git", "57548da89a07771c5b0f8a6711149be70e08a329"),
-    "bimg": ("https://github.com/bkaradzic/bimg.git", "77bebb28e12956bfced82bb2cf7c19ac5735b6c8"),
-    "bgfx": ("https://github.com/bkaradzic/bgfx.git", "4608478e119667eab7635226f721ede32b0935c3"),
+    "bx": ("https://github.com/bkaradzic/bx.git", "9b0c873cd435f85b6708d10dab83adc648b87637"),
+    "bimg": ("https://github.com/bkaradzic/bimg.git", "8ac8ecf85671fb4923bf8e4ca53c1af38563298a"),
+    "bgfx": ("https://github.com/bkaradzic/bgfx.git", "a84e4ddbd280976537944d55f3d77d6bf17fc6ef"),
 }
 # our changes to bgfx, applied to the fetched sources (tools/bgfx-patches)
 BGFX_PATCHES = sorted(Path("tools/bgfx-patches").glob("*.patch"))
@@ -211,7 +211,9 @@ def bgfx_build(n: Writer, target: BgfxTarget) -> List[Path]:
         # which keeps its debug information, stays near its size)
         *target.target_flags, "-O2", "-gline-tables-only", "-std=c++20", "-fno-exceptions", "-fno-rtti", "-w",
         *platform_flags,
-        "-DBX_CONFIG_DEBUG=0", f"-I{bx / 'include'}", *([f"-I{bx / 'include/compat' / compat}"] if compat else []), f"-I{bx / '3rdparty'}",
+        # (and without bx's child processes, which bgfx never starts: their
+        # code needs Android API 34 and signal.h's FreeBSD declarations)
+        "-DBX_CONFIG_DEBUG=0", "-DBX_CONFIG_CRT_PROCESS=0", f"-I{bx / 'include'}", *([f"-I{bx / 'include/compat' / compat}"] if compat else []), f"-I{bx / '3rdparty'}",
         f"-I{bimg / 'include'}", f"-I{bimg / '3rdparty/astc-encoder/include'}",
         f"-I{bimg / '3rdparty/astc-encoder/source'}",
         f"-I{bgfx / 'include'}", f"-I{bgfx / '3rdparty'}", f"-I{bgfx / '3rdparty/khronos'}",

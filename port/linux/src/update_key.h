@@ -23,13 +23,13 @@ recovery key (the command repository's keys/update.pub.json lists both).
 #ifndef UPDATE_KEY_H
 #define UPDATE_KEY_H
 
-#if defined(HALO_PORT_UPDATE_API) && !defined(HALO_UPDATE_TEST_KEY)
+#if defined(HALO_PORT_UPDATE_API)
 /* a console port's own releases (HALO_PORT_UPDATE_API: updater.c) are signed
 with its own key, which its halo_port_update_keys.h gives as
 update_public_keys, in the port's include folder: the release key above signs
 nothing a port's own release server sends */
 #include "halo_port_update_keys.h"
-#elif !defined(HALO_UPDATE_TEST_KEY)
+#else
 static const unsigned char update_public_keys[][32] =
 {
 	/* the release key (primary), 2026-10-06 */
@@ -43,9 +43,6 @@ static const unsigned char update_public_keys[][32] =
 		0x2a, 0xd1, 0xa1, 0x50, 0x1c, 0x71, 0xae, 0xd7, 0x10, 0x3e, 0x6e, 0x4b, 0xf7, 0x69, 0xe0, 0x88,
 	},
 };
-#else
-/* (a test's key, given by the test's build: HALO_UPDATE_TEST_KEY is its bytes) */
-static const unsigned char update_public_keys[][32] = { { HALO_UPDATE_TEST_KEY } };
 #endif
 
 #endif

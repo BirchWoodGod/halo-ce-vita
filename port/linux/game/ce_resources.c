@@ -48,6 +48,7 @@ for one not there) they are found in Custom Edition's by their tags' paths
 #include "content_resource_map.h"
 #include "content_sha256.h"
 #include "halo_map_families.h"
+#include "game_assets.h"
 #include "halopc_bitmap_offsets.h"
 #include "map_kind.h"
 #ifndef HALO_CONSOLE
@@ -173,6 +174,17 @@ static char const *const ce_resource_map_names[NUMBER_OF_CE_RESOURCE_MAPS] =
 0 none) */
 static byte *ce_indexed_tags;
 static long ce_indexed_tag_count;
+/* a bitmap tag's bitmaps whose pixels are in the map, when its other
+bitmaps' are in a resource map (Halo PC reads each bitmap's pixels from the
+file its external flag names, and a tag may have both: HaloMD's copies of
+stock tags with some bitmaps of their own): each one's tag index and pixels'
+offset, read from the map though its tag reads from the resource map */
+static struct ce_map_bitmap
+{
+	long tag_index;
+	long pixels_offset;
+} *ce_map_bitmaps;
+static long ce_map_bitmap_count;
 /* the map's Ogg Vorbis sounds' samples, decoded to 16-bit PCM (z:\ce_sounds.pcm),
 and its path */
 static HANDLE ce_decoded_sounds_file;
@@ -276,7 +288,7 @@ static boolean ce_resource_map_open(
 	file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 	{
-		ce_refusal_explain("It needs Custom Edition's %s.map: copy it into maps_ce.", ce_resource_map_names[type]);
+		ce_refusal_explain("It needs Custom Edition's %s.map: copy it into " GAME_ASSETS_SHOWN_CE ".", ce_resource_map_names[type]);
 		return ce_refuse("there is no %s", path);
 	}
 	file_size = GetFileSize(file, &file_size_high);
@@ -1126,7 +1138,7 @@ static short ce_bitmap_drawable(
 	return _ce_bitmap_drawn;
 }
 
-/* a retail map's bitmap tag whose bitmaps (count of them, all external)
+/* a retail map's bitmap tag whose external bitmaps (of count of them)
 are each a resource of Halo PC's own bitmaps.map, and each one the game
 draws as the tag gives it: TRUE if they all are (their offsets are then
 kept, and read from there). A protected map's tags may give a bitmap's shape
@@ -1148,9 +1160,11 @@ static boolean ce_halo_pc_bitmaps(
 		long size = (long)ce_read_long(data + 0x1c);
 		struct bitmap_data bitmap;
 
-		/* (a tag's bitmaps are all read from one file: ce_resources_file_for_tag) */
-		if (!(*(unsigned short const *)(data + 0x0e) & CE_BITMAP_EXTERNAL_FLAG) || offset < 0 || size <= 0 ||
-			!ce_halo_pc_resource_is(map, (unsigned long)offset, (unsigned long)size) ||
+		/* (one whose pixels are in the map is read from there:
+		ce_map_bitmaps) */
+		if (!(*(unsigned short const *)(data + 0x0e) & CE_BITMAP_EXTERNAL_FLAG))
+			continue;
+		if (offset < 0 || size <= 0 || !ce_halo_pc_resource_is(map, (unsigned long)offset, (unsigned long)size) ||
 			ce_bitmap_drawable(data, &bitmap) != _ce_bitmap_drawn)
 		{
 			return FALSE;
@@ -1246,16 +1260,16 @@ static void ce_halo_pc_missing_tell(
 		"Some sounds in this map are silent.");
 	if (unusable)
 	{
-		error(_error_silent, "HaloMD map: the %s in maps_pc isn't Halo PC's own: %ld bitmaps stood in for, %ld sounds "
+		error(_error_silent, "HaloMD map: the %s in " GAME_ASSETS_SHOWN_PC " isn't Halo PC's own: %ld bitmaps stood in for, %ld sounds "
 			"silent", files, stood_in, silenced);
-		snprintf(ce_halo_pc_note[1], sizeof(ce_halo_pc_note[1]), "The %s in maps_pc %s Halo PC's.", files,
+		snprintf(ce_halo_pc_note[1], sizeof(ce_halo_pc_note[1]), "The %s in " GAME_ASSETS_SHOWN_PC " %s Halo PC's.", files,
 			bitmaps && sounds ? "aren't" : "isn't");
 	}
 	else
 	{
-		error(_error_silent, "HaloMD map: Halo PC's own %s missing from maps_pc: %ld bitmaps stood in for, %ld sounds "
+		error(_error_silent, "HaloMD map: Halo PC's own %s missing from " GAME_ASSETS_SHOWN_PC ": %ld bitmaps stood in for, %ld sounds "
 			"silent", files, stood_in, silenced);
-		snprintf(ce_halo_pc_note[1], sizeof(ce_halo_pc_note[1]), "Copy Halo PC's %s to maps_pc.", files);
+		snprintf(ce_halo_pc_note[1], sizeof(ce_halo_pc_note[1]), "Copy Halo PC's %s to " GAME_ASSETS_SHOWN_PC ".", files);
 	}
 }
 
@@ -1716,7 +1730,7 @@ static boolean ce_resources_place_read(
 
 			if (found == NONE)
 			{
-				ce_refusal_explain("Its %s.map doesn't match: copy Custom Edition's own into maps_ce.",
+				ce_refusal_explain("Its %s.map doesn't match: copy Custom Edition's own into " GAME_ASSETS_SHOWN_CE ".",
 					ce_resource_map_names[type]);
 				return ce_refuse("%s is not in %s.map (its resource %lu there is another's)", name,
 					ce_resource_map_names[type], instance->base_address);
@@ -1883,7 +1897,6 @@ static boolean ce_bitmaps_check(
 	byte type,
 	unsigned long map_file_size)
 {
-	boolean indexed = type != 0;
 	short file_type = type == _ce_resource_halo_pc_bitmaps + 1 ? _ce_resource_halo_pc_bitmaps : _ce_resource_bitmaps;
 	char const *mod_set = map_kind_stock_resource_set();
 	byte *group = ce_image_pointer(image, instance->base_address, CE_BITMAP_GROUP_SIZE);
@@ -1904,7 +1917,9 @@ static boolean ce_bitmaps_check(
 		unsigned long file_size;
 		boolean external;
 
-		external = indexed || (*(unsigned short const *)(bitmaps + index * CE_BITMAP_DATA_SIZE + 0x0e) &
+		/* (each bitmap's pixels in the file its flag names, as Halo PC reads
+		them: an indexed tag's all in its resource map; ce_map_bitmaps) */
+		external = instance->indexed || (*(unsigned short const *)(bitmaps + index * CE_BITMAP_DATA_SIZE + 0x0e) &
 			CE_BITMAP_EXTERNAL_FLAG);
 		switch (ce_bitmap_drawable(bitmaps + index * CE_BITMAP_DATA_SIZE, &bitmap))
 		{
@@ -2070,6 +2085,48 @@ boolean ce_resources_check(
 	return valid;
 }
 
+/* a bitmap tag of the map's own (not indexed) as it loads: if some of its
+bitmaps are external and some aren't, those that aren't noted in
+ce_map_bitmaps, read from the map. FALSE if there is no memory for them */
+static boolean ce_map_bitmaps_note(
+	struct ce_tag_instance const *instance,
+	byte const *elements,
+	long count)
+{
+	struct ce_map_bitmap *grown;
+	long bitmap, external = 0;
+
+	for (bitmap = 0; bitmap < count; bitmap++)
+	{
+		if (*(unsigned short const *)(elements + bitmap * CE_BITMAP_DATA_SIZE + 0x0e) & CE_BITMAP_EXTERNAL_FLAG)
+			external++;
+	}
+	if (!external || external == count)
+		return TRUE;
+	grown = system_malloc((size_t)(ce_map_bitmap_count + count - external) * sizeof(*grown));
+	if (!grown)
+	{
+		error(_error_silent, "Custom Edition maps: no memory to note the map's own bitmaps of tag %ld",
+			(long)(instance->tag_index & 0xffff));
+		return FALSE;
+	}
+	if (ce_map_bitmap_count)
+		memcpy(grown, ce_map_bitmaps, (size_t)ce_map_bitmap_count * sizeof(*grown));
+	system_free(ce_map_bitmaps);
+	ce_map_bitmaps = grown;
+	for (bitmap = 0; bitmap < count; bitmap++)
+	{
+		byte const *data = elements + bitmap * CE_BITMAP_DATA_SIZE;
+
+		if (*(unsigned short const *)(data + 0x0e) & CE_BITMAP_EXTERNAL_FLAG)
+			continue;
+		ce_map_bitmaps[ce_map_bitmap_count].tag_index = (long)(instance->tag_index & 0xffff);
+		ce_map_bitmaps[ce_map_bitmap_count].pixels_offset = (long)ce_read_long(data + 0x18);
+		ce_map_bitmap_count++;
+	}
+	return TRUE;
+}
+
 /* a Custom Edition map's tags loaded (cache_files.c): its indexed tags'
 resources copied in between first_free and end_free (Xbox addresses);
 FALSE if one could not be (the map was checked before it was opened, as
@@ -2089,6 +2146,9 @@ boolean ce_resources_tags_loaded(
 	system_free(ce_indexed_tags);
 	ce_indexed_tags = system_malloc(tag_count);
 	ce_indexed_tag_count = ce_indexed_tags ? tag_count : 0;
+	system_free(ce_map_bitmaps);
+	ce_map_bitmaps = NULL;
+	ce_map_bitmap_count = 0;
 	ce_free_next = ce_free_end = 0;
 	ce_room_next = 0;
 	ce_tags_room_used = 0;
@@ -2136,13 +2196,19 @@ boolean ce_resources_tags_loaded(
 		{
 			continue;
 		}
+		/* (a tag with external bitmaps reads from bitmaps.map, as an indexed
+		tag does, or from Halo PC's own, as placing them found:
+		ce_retail_bitmaps; its bitmaps that aren't, from the map:
+		ce_map_bitmaps) */
+		if (!instance->indexed && !ce_map_bitmaps_note(instance, elements, count))
+		{
+			ce_tags_guard_end();
+			return FALSE;
+		}
 		for (bitmap = 0; bitmap < count; bitmap++)
 		{
 			byte *data = elements + bitmap * CE_BITMAP_DATA_SIZE;
 
-			/* (a tag's bitmaps are all external or none are: its pixels are
-			read from bitmaps.map, as an indexed tag's are, or from Halo PC's
-			own, as placing them found: ce_retail_bitmaps) */
 			if ((*(unsigned short *)(data + 0x0e) & CE_BITMAP_EXTERNAL_FLAG) && !ce_indexed_tags[index])
 				ce_indexed_tags[index] = (byte)(_ce_resource_bitmaps + 1);
 			*(unsigned short *)(data + 0x0e) = (*(unsigned short *)(data + 0x0e) & CE_BITMAP_XBOX_FORMAT_FLAGS) |
@@ -2155,6 +2221,11 @@ boolean ce_resources_tags_loaded(
 	}
 	error(_error_silent, "Custom Edition maps: %ld indexed tags copied in (%lu bytes free after them)", copied,
 		end_free - next);
+	if (ce_map_bitmap_count)
+	{
+		error(_error_silent, "Custom Edition maps: %ld bitmaps read from the map, their tags' others from a resource map",
+			ce_map_bitmap_count);
+	}
 	ce_free_next = next;
 	ce_free_end = end_free;
 	ce_loaded_tags_end(next);
@@ -3884,17 +3955,25 @@ static void ce_sounds_decode(
 #endif
 }
 
-/* the resource map a tag's pixels or samples are read from (cache_files_windows.c),
-or NULL: the map itself */
+/* the resource map a tag's pixels or samples at offset are read from
+(cache_files_windows.c), or NULL: the map itself */
 HANDLE ce_resources_file_for_tag(
-	long tag_index)
+	long tag_index,
+	long offset)
 {
 	long index = tag_index & 0xffff;
+	long map_bitmap;
 
 	if (tag_index == NONE || index >= ce_indexed_tag_count || !ce_indexed_tags[index])
 		return NULL;
 	if (ce_indexed_tags[index] == CE_DECODED_SOUND)
 		return ce_decoded_sounds_file;
+	/* (a bitmap of the map's own, in a tag whose others aren't) */
+	for (map_bitmap = 0; map_bitmap < ce_map_bitmap_count; map_bitmap++)
+	{
+		if (ce_map_bitmaps[map_bitmap].tag_index == index && ce_map_bitmaps[map_bitmap].pixels_offset == offset)
+			return NULL;
+	}
 	return ce_resource_maps[ce_indexed_tags[index] - 1].file;
 }
 
@@ -4040,6 +4119,7 @@ void ce_resources_tags_unloaded(
 	ce_sound_reloads = ce_sound_evictions = 0;
 #endif
 	ce_indexed_tag_count = 0;
+	ce_map_bitmap_count = 0;
 	ce_free_next = ce_free_end = 0;
 	ce_room_next = 0;
 	ce_halo_pc_note[0][0] = ce_halo_pc_note[1][0] = 0;

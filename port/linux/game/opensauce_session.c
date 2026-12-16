@@ -57,23 +57,20 @@ int opensauce_maps_online_hosting(
 	return opensauce_online_hosting;
 }
 
-/* a Halo PC map's file, by its name (<file>@ce, ...): its OpenSauce header's
-flags (0: none, or no such header) and whether it is a multiplayer map.
-FALSE if it is no such map's or its header can't be read */
-static boolean opensauce_session_map_flags(
+/* a Halo PC map's file, by its name (<file>@ce, ...): its header's first
+bytes, to OpenSauce's block's end, into header. FALSE if it is no such map's
+or they can't be read */
+static boolean opensauce_session_map_header(
 	char const *map_name,
-	unsigned short *flags,
-	boolean *multiplayer)
+	unsigned char *header,
+	unsigned long size)
 {
-	unsigned char header[OPENSAUCE_HEADER_OFFSET + 8];
 	char file[64], path[384];
 	unsigned long bytes_read = 0;
 	short family;
 	HANDLE handle;
 	boolean read;
 
-	*flags = 0;
-	*multiplayer = FALSE;
 	if (!map_name || !map_name[0])
 		return FALSE;
 	family = map_family_parse(map_name, file, (long)sizeof(file));
@@ -85,9 +82,24 @@ static boolean opensauce_session_map_flags(
 	handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (handle == INVALID_HANDLE_VALUE)
 		return FALSE;
-	read = ReadFile(handle, header, sizeof(header), &bytes_read, NULL) && bytes_read == sizeof(header);
+	read = ReadFile(handle, header, size, &bytes_read, NULL) && bytes_read == size;
 	CloseHandle(handle);
-	if (!read)
+	return read;
+}
+
+/* a Halo PC map's file, by its name: its OpenSauce header's flags (0: none,
+or no such header) and whether it is a multiplayer map. FALSE if it is no
+such map's or its header can't be read */
+static boolean opensauce_session_map_flags(
+	char const *map_name,
+	unsigned short *flags,
+	boolean *multiplayer)
+{
+	unsigned char header[OPENSAUCE_HEADER_OFFSET + 8];
+
+	*flags = 0;
+	*multiplayer = FALSE;
+	if (!opensauce_session_map_header(map_name, header, sizeof(header)))
 		return FALSE;
 	*multiplayer = content_u16le(header + CONTENT_MAP_TYPE_OFFSET) == CONTENT_MAP_TYPE_MULTIPLAYER;
 	if (opensauce_maps_header_local_only(header))
@@ -106,6 +118,32 @@ int opensauce_maps_named_flagged(
 	boolean multiplayer;
 
 	return opensauce_session_map_flags(map_name, &flags, &multiplayer) && flags;
+}
+
+int config_boolean(char const *name);
+void platform_log(const char *format, ...);
+
+/* whether a Halo PC map's file (<file>@ce, ...) is an OpenSauce campaign
+map: OpenSauce's header block, and a solo scenario */
+static boolean opensauce_session_campaign_map(
+	char const *map_name)
+{
+	unsigned char header[OPENSAUCE_HEADER_OFFSET + 8];
+	struct content_map_info info;
+
+	return opensauce_session_map_header(map_name, header, sizeof(header)) &&
+		content_map_probe(header, sizeof(header), &info) && info.opensauce == 1 &&
+		info.type == CONTENT_MAP_TYPE_CAMPAIGN;
+}
+
+int opensauce_maps_cooperative_level(
+	char const *map_name)
+{
+	if (!config_boolean("network.opensauce_coop") || !opensauce_session_campaign_map(map_name))
+		return 0;
+	platform_log("opensauce: %.63s hosted for co-op (network.opensauce_coop): its scripts, transforms and "
+		"grenade counts are not all kept in step yet", map_name);
+	return 1;
 }
 
 int opensauce_maps_join_refusal(
@@ -231,6 +269,13 @@ int opensauce_maps_host_needs_delta(
 }
 
 int opensauce_maps_named_flagged(
+	char const *map_name)
+{
+	(void)map_name;
+	return 0;
+}
+
+int opensauce_maps_cooperative_level(
 	char const *map_name)
 {
 	(void)map_name;

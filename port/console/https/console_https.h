@@ -33,8 +33,7 @@ CONSOLE_HTTPS_STACK_SIZE bytes of stack beyond its own use. One request runs
 at a time (the port's lock); others wait.
 
 The requests block: call them from a thread of their own, never the game's.
-port/console/tests/console_https_test.c (tools/test_console_https.py) runs
-the client on the host against a local TLS server.
+The client builds on the host too, against a local TLS server.
 */
 
 #ifndef __CONSOLE_HTTPS_H
@@ -58,7 +57,7 @@ list's host, else over HTTPS from GitHub's raw files */
 
 /* the TLS session's arena, on the requesting thread's stack (the most a
 handshake with a 4096-bit RSA chain and a 16 KB record buffer has been seen
-to use, with room to spare: tools/test_console_https.py checks it), and
+to use, with room to spare), and
 the stack a requesting thread needs for it and Mbed TLS's own frames */
 #ifndef CONSOLE_HTTPS_ARENA_SIZE
 #define CONSOLE_HTTPS_ARENA_SIZE (80 * 1024)

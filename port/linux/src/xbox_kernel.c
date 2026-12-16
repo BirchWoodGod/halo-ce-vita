@@ -874,7 +874,9 @@ profiling. From Lord BirchWood's Vita port (its HALO_FIXED_DT). A console
 has it with its developer tools only (HALO_CONSOLE_NO_DRAW_HASH) */
 #ifndef HALO_CONSOLE_NO_DRAW_HASH
 static int fixed_step = -1;
-static unsigned long long fixed_step_frames;
+/* (a count of frames in a word every build has atomics for: the 32-bit
+consoles have none of 64 bits, and the count wraps after 4 years) */
+static unsigned long fixed_step_frames;
 
 int platform_fixed_step(void)
 {
@@ -901,7 +903,7 @@ BOOL WINAPI QueryPerformanceCounter(LARGE_INTEGER *count)
 		depended on the frames before the map. A frame a hair longer than
 		a tick is one tick, until the extra adds up to a whole one, every
 		50,000 frames) */
-		count->QuadPart = (LONGLONG)(__atomic_load_n(&fixed_step_frames, __ATOMIC_RELAXED) * 33334ULL);
+		count->QuadPart = (LONGLONG)((unsigned long long)__atomic_load_n(&fixed_step_frames, __ATOMIC_RELAXED) * 33334ULL);
 		return TRUE;
 	}
 #endif

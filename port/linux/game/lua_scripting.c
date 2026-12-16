@@ -49,6 +49,8 @@ may do anything a program may:
   - its Lua memory is held to 64 MB;
   - what it prints (console_out, print) has any public IP address taken
     out, in the console and in debug.txt.
+Lua 5.1 and LuaJIT idioms older scripts use are there (bit, math.pow, unpack,
+loadstring, table.getn and the like: lua_compat_shims).
 A map's own script gets Chimera's map sandbox on top: no io, load,
 loadfile, dofile or require. Each script loaded is named in debug.txt, and
 what a script asks for that the game does not do is logged once there,
@@ -69,9 +71,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "lua_internal.h"
 #include "lua_opensauce.h"
+#include "lua_sapp.h"
 #include "lua_scripting.h"
 #include "lua_twiddlings.h"
 #include "spv3_mode.h"
+#include "../src/posix.h"
 #include "../src/spv3_installer.h"
 #ifdef HALO_CUSTOM_EDITION
 #include "halo_map_families.h"
@@ -114,7 +118,8 @@ holds (lua_folder_size) */
 #define LUA_VIRTUAL_PROFILE "C:\\Users\\Player"
 #define LUA_VIRTUAL_APPDATA "C:\\Users\\Player\\AppData\\Roaming"
 /* how long a call into a script may run (lua_script_pcall): its chunk's
-first run, and any other call; checked every so many of its instructions */
+first run, and any other call; checked every so many of its instructions
+(milliseconds of the script's own time: lua_clock) */
 #define LUA_LOAD_TIME_LIMIT 5000u
 #define LUA_CALL_TIME_LIMIT 1000u
 /* ... and all its calls between two ticks (callbacks, frames, timers),
@@ -492,6 +497,26 @@ struct lua_script *lua_script_from_state(
 	return &lua_scripts[0];
 }
 
+/* the clock a script's time is held to, in microseconds (wrapping): the
+game thread's processor time where the system has a fine one, so that a
+script isn't charged for the time the machine gave other programs (a
+loaded machine stopped SPV3's scripts for time they never ran); else the
+wall clock */
+static unsigned int lua_clock(
+	void)
+{
+	static int processor = -1;
+	posix_ulong microseconds;
+
+	if (processor != 0)
+	{
+		processor = posix_thread_processor_microseconds(&microseconds);
+		if (processor)
+			return (unsigned int)microseconds;
+	}
+	return (unsigned int)system_milliseconds() * 1000u;
+}
+
 /* the count hook (every LUA_HOOK_INSTRUCTIONS, and of a stopped script
 every instruction, so that a pcall of its own cannot keep it going): an
 error once the call has run past its time */
@@ -502,7 +527,7 @@ static void lua_time_hook(
 	struct lua_script *script = lua_script_from_state(state);
 
 	(void)debug;
-	if (script->stopped || (script->deadline && (long)(system_milliseconds() - script->deadline) > 0))
+	if (script->stopped || (script->deadline && (int)(lua_clock() - script->deadline) > 0))
 	{
 		if (!script->stopped)
 		{
@@ -524,7 +549,8 @@ int lua_script_pcall(
 	/* (a tick's budget: the calls between two ticks, not a script's first
 	run nor its map's load, which may set up much) */
 	boolean budgeted = script->loaded && !lua_globals.map_loading;
-	unsigned long started = system_milliseconds(), limit = 0;
+	unsigned long now = system_milliseconds();
+	unsigned int started = lua_clock(), limit = 0;
 	boolean by_budget = FALSE;
 	int result;
 
@@ -536,21 +562,21 @@ int lua_script_pcall(
 	}
 	/* (a new tick's worth of time, a new budget, ticks or not: a paused
 	game's frames too; what the last took, for the log when it closes) */
-	if (outermost && budgeted && (unsigned long)(started - script->window_start) >= LUA_TICK_MILLISECONDS)
+	if (outermost && budgeted && (unsigned long)(now - script->window_start) >= LUA_TICK_MILLISECONDS)
 	{
 		if (script->tick_spent > script->tick_peak)
 			script->tick_peak = script->tick_spent;
 		script->time_spent += script->tick_spent;
 		script->ticks++;
 		script->tick_spent = 0;
-		script->window_start = started;
+		script->window_start = now;
 	}
 	if (outermost)
 	{
-		limit = script->loaded ? LUA_CALL_TIME_LIMIT : LUA_LOAD_TIME_LIMIT;
-		if (budgeted && LUA_TICK_TIME_BUDGET - script->tick_spent < limit)
+		limit = (script->loaded ? LUA_CALL_TIME_LIMIT : LUA_LOAD_TIME_LIMIT) * 1000u;
+		if (budgeted && LUA_TICK_TIME_BUDGET * 1000u - script->tick_spent < limit)
 		{
-			limit = script->tick_spent < LUA_TICK_TIME_BUDGET ? LUA_TICK_TIME_BUDGET - script->tick_spent : 0;
+			limit = script->tick_spent < LUA_TICK_TIME_BUDGET * 1000u ? LUA_TICK_TIME_BUDGET * 1000u - script->tick_spent : 0;
 			by_budget = TRUE;
 		}
 		script->deadline = started + limit;
@@ -564,7 +590,7 @@ int lua_script_pcall(
 	{
 		script->deadline = 0;
 		if (budgeted)
-			script->tick_spent += (unsigned long)(system_milliseconds() - started);
+			script->tick_spent += lua_clock() - started;
 	}
 	if (script->stopped && outermost)
 	{
@@ -579,7 +605,7 @@ int lua_script_pcall(
 		else
 		{
 			lua_log_once(key, "%s: ran for more than %u ms at once: stopped, and closed at the next tick",
-				script->name, (unsigned int)limit);
+				script->name, limit / 1000u);
 		}
 		script->loaded = FALSE;
 	}
@@ -671,6 +697,13 @@ static char *lua_read_file(
 		}
 	}
 	return buffer;
+}
+
+char *lua_script_read_file(
+	char const *xbox_path,
+	unsigned int *size)
+{
+	return lua_read_file(xbox_path, size);
 }
 
 /* a relative path a script gave (a module's, a file's), checked and made
@@ -770,8 +803,15 @@ boolean lua_script_data_path(
 	length = strlen(name);
 	if (length > 4 && name[length - 4] == '.')
 		name[length - 4] = 0;
-	snprintf(folder, sizeof(folder), "%s\\data\\%s\\%s", script->root,
-		script->kind == _lua_script_map ? "map" : "global", name);
+	if (script->data[0])
+	{
+		snprintf(folder, sizeof(folder), "%s", script->data);
+	}
+	else
+	{
+		snprintf(folder, sizeof(folder), "%s\\data\\%s\\%s", script->root,
+			script->kind == _lua_script_map ? "map" : "global", name);
+	}
 	lua_make_folders(folder);
 	CreateDirectoryA(folder, NULL);
 	if (!relative[0] || !strcmp(relative, ".") || !strcmp(relative, "./") || !strcmp(relative, ".\\"))
@@ -817,7 +857,10 @@ static int lua_load_jailed_file(
 	char *text;
 	int result;
 
-	snprintf(folder, sizeof(folder), "%s\\modules", script->root);
+	if (script->modules[0])
+		snprintf(folder, sizeof(folder), "%s", script->modules);
+	else
+		snprintf(folder, sizeof(folder), "%s\\modules", script->root);
 	if (!lua_jail_path(folder, lua_strip_game_folder(relative), path, sizeof(path)))
 	{
 		lua_pushnil(state);
@@ -1004,7 +1047,9 @@ static unsigned long long lua_folder_size(
 	return total;
 }
 
-boolean lua_data_folder_full(
+/* whether a script's data folder (an Xbox path) holds more than a script
+may write (64 MB): its writes are refused then */
+static boolean lua_data_folder_full(
 	char const *folder)
 {
 	long entries = 0;
@@ -1038,11 +1083,17 @@ static int lua_jailed_open(
 	char const *relative = given;
 	size_t profile = strlen(LUA_VIRTUAL_PROFILE);
 	boolean writes = strchr(mode, 'w') || strchr(mode, 'a') || strchr(mode, '+');
+	char data_folder[LUA_PATH_LENGTH + 16];
 
-	snprintf(folder, sizeof(folder), "%s\\data", script->root);
+	/* (a SAPP script's own data folder: lua_sapp.c) */
+	if (script->data[0])
+		snprintf(data_folder, sizeof(data_folder), "%s", script->data);
+	else
+		snprintf(data_folder, sizeof(data_folder), "%s\\data", script->root);
+	snprintf(folder, sizeof(folder), "%s", data_folder);
 	if (!_strnicmp(given, LUA_VIRTUAL_PROFILE, profile) && (given[profile] == '\\' || given[profile] == '/'))
 	{
-		snprintf(folder, sizeof(folder), "%s\\data\\profile", script->root);
+		snprintf(folder, sizeof(folder), "%s\\profile", data_folder);
 		relative = given + profile + 1;
 	}
 	if (!lua_jail_path(folder, relative, path, sizeof(path)) || lua_path_depth(relative) > LUA_DATA_FOLDER_DEPTH)
@@ -1057,9 +1108,6 @@ static int lua_jailed_open(
 	}
 	if (writes)
 	{
-		char data_folder[LUA_PATH_LENGTH + 16];
-
-		snprintf(data_folder, sizeof(data_folder), "%s\\data", script->root);
 		if (lua_data_folder_full(data_folder))
 		{
 			char key[LUA_SCRIPT_NAME_LENGTH + 16];
@@ -1152,6 +1200,165 @@ static void lua_set_field_refused(
 	lua_pop(state, 1);
 }
 
+/* Lua 5.1 / LuaJIT idioms Chimera's scripts use, in Lua (run once as a state opens) */
+static char const lua_compat_shims[] =
+	"local tonumber, type, error, floor, mtype, tointeger, fmod = tonumber, type, error, math.floor, math.type, math.tointeger, math.fmod\n"
+	"local format, sub, upper, rep = string.format, string.sub, string.upper, string.rep\n"
+	"local M = 0xFFFFFFFF\n"
+	"local function int(x)\n"
+	"  local n = tonumber(x)\n"
+	"  if n == nil then error(\"bad argument #1 (number expected, got \" .. type(x) .. \")\", 3) end\n"
+	"  if mtype(n) == \"float\" then\n"
+	"    if n ~= n or n == math.huge or n == -math.huge then return 0 end\n"
+	"    n = floor(n + 0.5)\n"
+	"    n = tointeger(fmod(n, 4294967296.0)) or 0\n"
+	"  end\n"
+	"  return n & M\n"
+	"end\n"
+	"local function signed(u) if u >= 0x80000000 then return u - 0x100000000 end return u end\n"
+	"local bit = {}\n"
+	"function bit.tobit(x) return signed(int(x)) end\n"
+	"function bit.bnot(x) return signed(~int(x) & M) end\n"
+	"function bit.band(x, ...) local r = int(x) for i = 1, select(\"#\", ...) do r = r & int((select(i, ...))) end return signed(r) end\n"
+	"function bit.bor(x, ...) local r = int(x) for i = 1, select(\"#\", ...) do r = r | int((select(i, ...))) end return signed(r) end\n"
+	"function bit.bxor(x, ...) local r = int(x) for i = 1, select(\"#\", ...) do r = r ~ int((select(i, ...))) end return signed(r) end\n"
+	"function bit.lshift(x, n) return signed((int(x) << (int(n) & 31)) & M) end\n"
+	"function bit.rshift(x, n) return signed(int(x) >> (int(n) & 31)) end\n"
+	"function bit.arshift(x, n) return signed(signed(int(x)) // (1 << (int(n) & 31)) & M) end\n"
+	"function bit.rol(x, n) local u, k = int(x), int(n) & 31 return signed(((u << k) | (u >> (32 - k))) & M) end\n"
+	"function bit.ror(x, n) local u, k = int(x), int(n) & 31 return signed(((u >> k) | (u << (32 - k))) & M) end\n"
+	"function bit.bswap(x) local u = int(x) return signed(((u & 0xFF) << 24) | ((u & 0xFF00) << 8) | ((u >> 8) & 0xFF00) | (u >> 24)) end\n"
+	"function bit.tohex(x, n)\n"
+	"  n = n == nil and 8 or signed(int(n))\n"
+	"  local text = format(\"%08x\", int(x))\n"
+	"  if n < 0 then n = -n text = upper(text) end\n"
+	"  if n > 8 then n = 8 end\n"
+	"  return sub(text, 9 - n)\n"
+	"end\n"
+	"_G.bit = bit\n"
+	"local b32 = {}\n"
+	"local function u(x) return int(x) end\n"
+	"function b32.bnot(x) return ~u(x) & M end\n"
+	"function b32.band(...) local r = M for i = 1, select(\"#\", ...) do r = r & u((select(i, ...))) end return r end\n"
+	"function b32.bor(...) local r = 0 for i = 1, select(\"#\", ...) do r = r | u((select(i, ...))) end return r end\n"
+	"function b32.bxor(...) local r = 0 for i = 1, select(\"#\", ...) do r = r ~ u((select(i, ...))) end return r end\n"
+	"function b32.btest(...) return b32.band(...) ~= 0 end\n"
+	"function b32.lshift(x, n) n = tointeger(n) or floor(n) if n < 0 then return b32.rshift(x, -n) end if n >= 32 then return 0 end return (u(x) << n) & M end\n"
+	"function b32.rshift(x, n) n = tointeger(n) or floor(n) if n < 0 then return b32.lshift(x, -n) end if n >= 32 then return 0 end return u(x) >> n end\n"
+	"function b32.arshift(x, n)\n"
+	"  n = tointeger(n) or floor(n)\n"
+	"  if n < 0 then return b32.lshift(x, -n) end\n"
+	"  local v = u(x)\n"
+	"  if n >= 32 then return v >= 0x80000000 and M or 0 end\n"
+	"  return (signed(v) // (1 << n)) & M\n"
+	"end\n"
+	"function b32.lrotate(x, n) local v, k = u(x), (tointeger(n) or floor(n)) & 31 return ((v << k) | (v >> (32 - k))) & M end\n"
+	"function b32.rrotate(x, n) return b32.lrotate(x, -(tointeger(n) or floor(n))) end\n"
+	"local function field(f, w) w = w or 1 if f < 0 then error(\"field cannot be negative\", 3) end if w <= 0 then error(\"width must be positive\", 3) end if f + w > 32 then error(\"trying to access non-existent bits\", 3) end return (1 << w) - 1 end\n"
+	"function b32.extract(x, f, w) local mask = field(f, w) return (u(x) >> f) & mask end\n"
+	"function b32.replace(x, v, f, w) local mask = field(f, w) return (u(x) & ~(mask << f) & M) | ((u(v) & mask) << f) end\n"
+	"_G.bit32 = b32\n"
+	"unpack = unpack or table.unpack\n"
+	"math.pow = math.pow or function(x, y) return x ^ y end\n"
+	"math.mod = math.mod or math.fmod\n"
+	"math.log10 = math.log10 or function(x) return math.log(x, 10) end\n"
+	"math.ldexp = math.ldexp or function(m, e) return m * 2.0 ^ e end\n"
+	"math.atan2 = math.atan2 or function(y, x) return math.atan(y, x) end\n"
+	"math.cosh = math.cosh or function(x) return (math.exp(x) + math.exp(-x)) / 2 end\n"
+	"math.sinh = math.sinh or function(x) return (math.exp(x) - math.exp(-x)) / 2 end\n"
+	"math.tanh = math.tanh or function(x) local a, b = math.exp(x), math.exp(-x) return (a - b) / (a + b) end\n"
+	"math.frexp = math.frexp or function(x)\n"
+	"  if x == 0 or x ~= x or x == math.huge or x == -math.huge then return x, 0 end\n"
+	"  local e = floor(math.log(math.abs(x), 2)) + 1\n"
+	"  local m = x / 2.0 ^ e\n"
+	"  if math.abs(m) >= 1 then m = m / 2 e = e + 1 elseif math.abs(m) < 0.5 then m = m * 2 e = e - 1 end\n"
+	"  return m, e\n"
+	"end\n"
+	"string.gfind = string.gfind or string.gmatch\n"
+	"table.getn = table.getn or function(t) return #t end\n"
+	"table.maxn = table.maxn or function(t) local n = 0 for k in pairs(t) do if type(k) == \"number\" and k > n then n = k end end return n end\n"
+	"table.foreach = table.foreach or function(t, f) for k, v in pairs(t) do local r = f(k, v) if r ~= nil then return r end end end\n"
+	"table.foreachi = table.foreachi or function(t, f) for i = 1, #t do local r = f(i, t[i]) if r ~= nil then return r end end end\n";
+
+/* Lua 5.1's getfenv and setfenv, for the functions a script has (its own
+state's: no other script's environment is in reach). A function's
+environment is its _ENV upvalue; setfenv gives the function an upvalue of its
+own (not the chunk's, which every function of the script shares) */
+static boolean lua_fenv_function(
+	lua_State *state,
+	int index)
+{
+	lua_Debug debug;
+
+	if (lua_isfunction(state, index))
+	{
+		lua_pushvalue(state, index);
+		return TRUE;
+	}
+	if (lua_isnoneornil(state, index) || (lua_isinteger(state, index) && lua_tointeger(state, index) == 0))
+		return FALSE;
+	/* (a level: 1 is the function that calls getfenv) */
+	luaL_argcheck(state, lua_isinteger(state, index) && lua_tointeger(state, index) > 0, index,
+		"function or level expected");
+	if (!lua_getstack(state, (int)lua_tointeger(state, index), &debug))
+		luaL_argerror(state, index, "invalid level");
+	lua_getinfo(state, "f", &debug);
+	return TRUE;
+}
+
+/* the _ENV upvalue of the function on the top of the stack: its number, or 0 */
+static int lua_fenv_upvalue(
+	lua_State *state)
+{
+	int index;
+	char const *name;
+
+	for (index = 1; (name = lua_getupvalue(state, -1, index)) != NULL; index++)
+	{
+		lua_pop(state, 1);
+		if (!strcmp(name, "_ENV"))
+			return index;
+	}
+	return 0;
+}
+
+static int lua_getfenv(
+	lua_State *state)
+{
+	int upvalue;
+
+	if (!lua_fenv_function(state, 1) || lua_iscfunction(state, -1) || !(upvalue = lua_fenv_upvalue(state)))
+	{
+		lua_pushglobaltable(state);
+		return 1;
+	}
+	lua_getupvalue(state, -1, upvalue);
+	return 1;
+}
+
+static int lua_setfenv(
+	lua_State *state)
+{
+	int upvalue;
+
+	luaL_checktype(state, 2, LUA_TTABLE);
+	if (!lua_fenv_function(state, 1))
+	{
+		/* (setfenv(0, t) changed the running thread's: not here) */
+		return luaL_error(state, "setfenv: cannot set the global environment");
+	}
+	if (lua_iscfunction(state, -1) || !(upvalue = lua_fenv_upvalue(state)))
+		return luaL_error(state, "setfenv: cannot change the environment of that function");
+	/* a function with t as its own _ENV, whose upvalue is joined to */
+	if (luaL_loadstring(state, "local _ENV = ...; return function() return _ENV end") != LUA_OK)
+		return lua_error(state);
+	lua_pushvalue(state, 2);
+	lua_call(state, 1, 1);
+	lua_upvaluejoin(state, -2, upvalue, -1, 1);
+	lua_pop(state, 1);
+	return 1;
+}
+
 /* the libraries, as the header says */
 static void lua_open_sandboxed(
 	lua_State *state,
@@ -1197,6 +1404,14 @@ static void lua_open_sandboxed(
 	lua_getglobal(state, "load");
 	lua_pushcclosure(state, lua_text_load, 1);
 	lua_setglobal(state, "load");
+	/* (Lua 5.1's loadstring, the same text-only load; a map's own script
+	has neither) */
+	lua_getglobal(state, "load");
+	lua_setglobal(state, "loadstring");
+	lua_register(state, "getfenv", lua_getfenv);
+	lua_register(state, "setfenv", lua_setfenv);
+	if (luaL_dostring(state, lua_compat_shims) != LUA_OK)
+		lua_pop(state, 1);
 
 	/* package: the modules folder's searcher after the preloaded */
 	lua_getglobal(state, LUA_LOADLIBNAME);
@@ -1239,7 +1454,7 @@ package too, whose loaded table still holds io and the searchers that
 load files (Chimera leaves it) */
 	if (sandbox)
 	{
-		static char const *const removed[] = { "io", "dofile", "getfenv", "load", "loadfile", "loadstring", "require",
+		static char const *const removed[] = { "io", "dofile", "getfenv", "setfenv", "load", "loadfile", "loadstring", "require",
 			"package" };
 
 		for (index = 0; index < (short)NUMBEROF(removed); index++)
@@ -1270,13 +1485,17 @@ static void lua_script_close(
 			if (lua_script_pcall(script->state, 0, 0) != LUA_OK)
 				lua_log_error(script->state, script->name);
 		}
+		/* (its API's own: a SAPP script's OnScriptUnload, lua_sapp.c) */
+		if (script->close)
+			script->close(script);
 		lua_close(script->state);
 	}
 	memset(script, 0, sizeof(*script));
 }
 
 /* closes the scripts of a kind (or, number_of_lua_script_kinds, the
-stopped ones: lua_script_pcall), keeping the others in order */
+stopped ones: lua_script_pcall; or -1 - index, the one at index), keeping
+the others in order */
 static void lua_close_kind(
 	int kind)
 {
@@ -1284,12 +1503,12 @@ static void lua_close_kind(
 
 	for (index = 0; index < lua_script_count; index++)
 	{
-		if (kind == number_of_lua_script_kinds ? lua_scripts[index].stopped :
+		if (kind < 0 ? index == -1 - kind : kind == number_of_lua_script_kinds ? lua_scripts[index].stopped :
 			(int)lua_scripts[index].kind == kind)
 		{
 			lua_log("%s: closed (its calls took %u ms over %u ticks' time, at most %u ms in one)", lua_scripts[index].name,
-				(unsigned int)lua_scripts[index].time_spent, (unsigned int)lua_scripts[index].ticks,
-				(unsigned int)lua_scripts[index].tick_peak);
+				(unsigned int)(lua_scripts[index].time_spent / 1000u), (unsigned int)lua_scripts[index].ticks,
+				(unsigned int)(lua_scripts[index].tick_peak / 1000u));
 			lua_script_close(&lua_scripts[index]);
 			continue;
 		}
@@ -1305,6 +1524,20 @@ static void lua_close_kind(
 	lua_script_count = kept;
 }
 
+void lua_script_close_kind(
+	int kind)
+{
+	if (kind >= 0 && kind < number_of_lua_script_kinds)
+		lua_close_kind(kind);
+}
+
+void lua_script_close_index(
+	int index)
+{
+	if (index >= 0 && index < lua_script_count)
+		lua_close_kind(-1 - index);
+}
+
 /* a script from its text (size bytes, NUL terminated): its own state, the
 API, and its chunk run; FALSE if it did not load (logged) */
 static boolean lua_script_load_text(
@@ -1316,12 +1549,27 @@ static boolean lua_script_load_text(
 	char const *text,
 	unsigned int size)
 {
+	return lua_script_load_api(root, name, where, kind, sandbox, text, size, lua_chimera_api_register,
+		lua_chimera_api_run) != NULL;
+}
+
+struct lua_script *lua_script_load_api(
+	char const *root,
+	char const *name,
+	char const *where,
+	enum lua_script_kind kind,
+	boolean sandbox,
+	char const *text,
+	unsigned int size,
+	void (*register_api)(lua_State *state),
+	boolean (*run)(struct lua_script *script, char const *chunk, unsigned int size))
+{
 	struct lua_script *script;
 
 	if (lua_script_count >= LUA_MAXIMUM_SCRIPTS)
 	{
 		lua_log("%s: not loaded: %d scripts already are", where, LUA_MAXIMUM_SCRIPTS);
-		return FALSE;
+		return NULL;
 	}
 	script = &lua_scripts[lua_script_count++];
 	memset(script, 0, sizeof(*script));
@@ -1345,21 +1593,23 @@ static boolean lua_script_load_text(
 	{
 		lua_log("%s: no memory for it", where);
 		lua_script_count--;
-		return FALSE;
+		return NULL;
 	}
 	lua_sethook(script->state, lua_time_hook, LUA_MASKCOUNT, LUA_HOOK_INSTRUCTIONS);
 	lua_open_sandboxed(script->state, script->sandbox);
-	lua_chimera_api_register(script->state);
+	register_api(script->state);
 	lua_log("%s: loading (%u bytes%s)", where, size, sandbox ? ", sandboxed" : "");
-	if (!lua_chimera_api_run(script, text, size))
+	if (!run(script, text, size))
 	{
+		if (script->close)
+			script->close(script);
 		lua_close(script->state);
 		memset(script, 0, sizeof(*script));
 		lua_script_count--;
-		return FALSE;
+		return NULL;
 	}
 	lua_log("%s: loaded", where);
-	return TRUE;
+	return script;
 }
 
 static void lua_script_load(
@@ -1535,7 +1785,13 @@ static void lua_load_embedded_script(
 static boolean lua_enabled(
 	void)
 {
+#ifdef HALO_SERVER
+	/* (the dedicated server runs SAPP's scripts alone, lua_sapp.c: a map's
+	Chimera script is for its players' games, never the server's) */
+	return FALSE;
+#else
 	return config_boolean("lua.scripts");
+#endif
 }
 
 /* the pack whose menus are in use (game.pack_menus), "" for none */
@@ -1582,6 +1838,14 @@ static void lua_scripting_map_load_scripts(
 	boolean all = lua_enabled();
 
 	lua_chimera_api_map_changed();
+#ifdef HALO_SERVER
+	(void)pack;
+	(void)map;
+	(void)index;
+	(void)all;
+	lua_sapp_map_load();
+	return;
+#endif
 
 	/* (SPV3 mode's own scripts run in that mode without lua.scripts: the
 	pack's alone, not the player's global or map ones) */
@@ -1664,7 +1928,10 @@ static void lua_scripting_map_load_scripts(
 
 	lua_opensauce_map_load();
 	for (index = 0; index < lua_script_count; index++)
-		lua_chimera_api_refresh(lua_scripts[index].state);
+	{
+		if (lua_scripts[index].kind != _lua_script_sapp)
+			lua_chimera_api_refresh(lua_scripts[index].state);
+	}
 	if (lua_script_count)
 		lua_log("map %s: %d script(s), calling map load", map, lua_script_count);
 	lua_chimera_api_call(_lua_callback_map_load);
@@ -1673,7 +1940,9 @@ static void lua_scripting_map_load_scripts(
 void lua_scripting_map_unload(
 	void)
 {
+	lua_sapp_map_unload();
 	lua_chimera_text_clear();
+	twiddlings_map_unload();
 	if (lua_script_count)
 		lua_close_kind(_lua_script_map);
 	lua_chimera_api_map_unload();
@@ -1699,13 +1968,18 @@ void lua_scripting_pretick(
 			return;
 	}
 	for (index = 0; index < lua_script_count; index++)
-		lua_chimera_api_refresh(lua_scripts[index].state);
+	{
+		/* (a SAPP script's globals are its own) */
+		if (lua_scripts[index].kind != _lua_script_sapp)
+			lua_chimera_api_refresh(lua_scripts[index].state);
+	}
 	lua_chimera_api_call(_lua_callback_pretick);
 }
 
 void lua_scripting_tick(
 	void)
 {
+	lua_sapp_tick();
 	if (!lua_script_count)
 		return;
 	lua_opensauce_tick();

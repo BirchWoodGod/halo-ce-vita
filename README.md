@@ -48,39 +48,33 @@ It plays like the Xbox game. Everything extra is a setting. You need your own co
 
 ## Get it
 
-Download it from [Releases](https://github.com/ChupathingyCE/chupathingyce/releases/latest) for Windows, Mac, Linux (and SteamOS), Android and FreeBSD. Setup for each, and the 32-bit builds, are in [docs/install.md](docs/install.md#getting-started).
+1. Download Chupathingy for [Windows, Mac, Linux, Android or FreeBSD](https://github.com/ChupathingyCE/chupathingyce/releases/latest). Consoles run it as homebrew: [Xbox](https://github.com/ChupathingyCE/warthog-xbox/releases), [Xbox 360](https://github.com/ChupathingyCE/warthog-360/releases), [Wii U](https://github.com/ChupathingyCE/warthog-wiiu/releases) and [Switch](https://github.com/ChupathingyCE/warthog-switch/releases) (test builds).
+2. Start it and add your Xbox disc image.
+3. Play. For online games, pick **MULTIPLAYER**, then **SERVER BROWSER**.
 
-Consoles run it as homebrew: [Xbox](https://github.com/ChupathingyCE/warthog-xbox/releases), [Xbox 360](https://github.com/ChupathingyCE/warthog-360/releases), [Wii U](https://github.com/ChupathingyCE/warthog-wiiu/releases) and [Switch](https://github.com/ChupathingyCE/warthog-switch/releases) (test builds), with more from the community.
-
-Start it, pick your Xbox disc image (or your Halo PC disc or Custom Edition installer), and you're in.
-
-## What you can play
-
-| | Folder |
-| --- | --- |
-| Halo: Combat Evolved for the Xbox | `maps` |
-| Halo PC and Custom Edition maps | `maps_pc`, `maps_ce` |
-| HaloMD maps | `maps_md` |
-| MCC Workshop maps | from Steam, or `maps_mcc` |
-| Xbox map packs, like Halo CE+ Xbox | `maps_cex` |
-| SPV3 and OpenSauce maps (testing) | `maps_spv3`, `maps_os` |
-
-More in [docs/maps.md](docs/maps.md).
-
-## Play online
-
-Open **Multiplayer > Online Games** and pick a game, or press **Y** to host one. Campaign co-op is under **Multiplayer > ONLINE CO-OP**. Press **F3** for the Delta Guide: friends, parties, clans and stats. Custom Edition players can join us, and so can OpenCE players when the versions match. More in [docs/online.md](docs/online.md).
+Step by step for your device: [Getting started](docs/play/getting-started.md).
 
 <p align="center">
 <img src="docs/screenshots/online-games.jpg" width="49%" alt="Online Games">
 <img src="docs/screenshots/split-screen.jpg" width="49%" alt="Split screen">
 </p>
 
+## Help
+
+- [Getting started](docs/play/getting-started.md)
+- [Your maps](docs/play/your-maps.md)
+- [Playing online](docs/play/playing-online.md): the game list, hosting, LAN, friends and parties
+- [Settings](docs/play/settings.md) and [Controls](docs/play/controls.md)
+- [Mods and custom maps](docs/play/mods-and-custom-maps.md): Custom Edition, MCC Workshop, Chimera scripts, SPV3
+- [Fixing problems](docs/play/fixing-problems.md), and how to send your logs
+- Ask on the [Discord](https://discord.gg/chupathingy)
+
+Running a server? See the [server guide](server/README.md).
+
 ## More
 
-- [Settings](docs/settings.md), [mods](docs/mods.md), [running a server](server/README.md), [update channels](docs/install.md#which-build) and [help](docs/help.md)
 - **Our issues:** most are plans, not bugs. The [board](https://github.com/orgs/ChupathingyCE/projects/1) is our roadmap: the 0.9.3 milestone is what's next, and the "what's left" threads are the best place to start.
-- **Build it:** `python3 configure.py && ninja` ([docs/building.md](docs/building.md)). **Contribute:** read [CONTRIBUTING](CONTRIBUTING.md) and come say hi on [Discord](https://discord.gg/chupathingy).
+- **Build it:** `python3 configure.py && ninja` ([docs/building.md](docs/building.md)). All the technical docs are in [For developers](docs/developers.md). **Contribute:** read [CONTRIBUTING](CONTRIBUTING.md) and come say hi on [Discord](https://discord.gg/chupathingy).
 - **Support:** [Ko-fi](https://ko-fi.com/milenko) or [Patreon](https://www.patreon.com/c/chupathingy) pays for the site and the servers.
 
 ## Generative AI

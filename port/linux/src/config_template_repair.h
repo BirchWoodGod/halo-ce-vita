@@ -16,8 +16,7 @@ only when both files show that is what happened:
 The template is kept as config.toml.template-0.9.2a and config.toml.old
 becomes config.toml again. Anything else is left exactly as it is.
 
-No SDL or game dependency: tools/test_config_template_repair.py builds it on
-its own.
+No SDL or game dependency.
 */
 
 #ifndef __HALO_CONFIG_TEMPLATE_REPAIR_H

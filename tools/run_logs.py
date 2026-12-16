@@ -1,6 +1,6 @@
 """Where a test run's copy of the game wrote its log (debug.txt), for the
 harnesses that start copies with a data root and a save root of their own
-(crossplay_test.py, item_sync_check.py, test_net43_host.py, shader_keys.py).
+(crossplay_test.py, item_sync_check.py, shader_keys.py).
 
 Since #1148 a desktop build with a save root named (HALO_SAVE_ROOT) writes
 its logs in <save root>/logs/; older releases (which crossplay_test.py still

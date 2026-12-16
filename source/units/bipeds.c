@@ -1992,6 +1992,33 @@ static boolean biped_jump(
 	return jumped;
 }
 
+#ifdef HALO_CONSOLE_CLIENT_RELAX_BUDGET
+/* port: whether this tick's settling is spent on a network client
+(HALO_CONSOLE_CLIENT_RELAX_BUDGET): the first bodies to ask in a tick settle,
+the rest wait for a later one. Not in the game state: a client's bodies'
+poses are its own drawing, and the host's game never waits */
+static boolean biped_relax_budget_spent(
+	void)
+{
+	static long budget_tick = NONE;
+	static long budget_used = 0;
+	long now;
+
+	if (game_connection() != _game_connection_network_client)
+		return FALSE;
+	now = game_time_get();
+	if (now != budget_tick)
+	{
+		budget_tick = now;
+		budget_used = 0;
+	}
+	if (budget_used >= HALO_CONSOLE_CLIENT_RELAX_BUDGET)
+		return TRUE;
+	budget_used++;
+	return FALSE;
+}
+#endif
+
 static void biped_update_dead(
 	long biped_index,
 	struct unit_animation_update_data *animation)
@@ -2003,6 +2030,15 @@ static void biped_update_dead(
 		biped->biped.limp_body_current_relaxation_iterations <
 			biped->biped.limp_body_max_relaxation_iterations)
 	{
+#ifdef HALO_CONSOLE_CLIENT_RELAX_BUDGET
+		/* port: past this tick's budget on a console's client, the body keeps
+		its pose and settles in a later tick */
+		if (biped_relax_budget_spent())
+		{
+			animation->crouching = FALSE;
+			return;
+		}
+#endif
 		/* port: counted for the perf log (halo_perf_log.h) */
 		HALO_PERF_COUNT(_halo_perf_bipeds_limp_relaxing, 1);
 		if (!debug_biped_limp_body_disable)

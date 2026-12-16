@@ -144,6 +144,7 @@ symbols in this file:
 #include "halo_map_families.h"
 /* port: what a map's header is (port/linux/game/content_map_header.h) */
 #include "../../port/linux/game/content_map_header.h"
+#include "../../port/linux/game/game_assets.h"
 #define CACHE_FILE_VERSION_IS_XBOX(version) \
 	(content_map_family_of_version((uint32_t)(version)) == CONTENT_MAP_FAMILY_XBOX)
 #ifdef HALO_MAP_LIST
@@ -988,6 +989,35 @@ long tag_loaded(
 	return result;
 }
 
+/* port: tag_loaded for a reference that already holds an index: the tag at
+that index is the answer when its group and name are the reference's, and the
+walk over every tag (a string compare each) is only for one that is not.
+The HUD asks for every bitmap it draws, every frame */
+long tag_loaded_near(
+	long group_tag,
+	char const *name,
+	long hint_index)
+{
+	short absolute_index = (short)hint_index;
+
+	if (hint_index != NONE && cache_file_globals.tags_loaded && global_tag_instances &&
+		absolute_index >= 0 && absolute_index < cache_file_globals.tag_header->tag_count)
+	{
+		struct cache_file_tag_instance *tag_instance = &global_tag_instances[absolute_index];
+
+		char const *instance_name = xbox_pointer(tag_instance->name);
+
+		/* (a reference or a tag with no name falls through to tag_loaded) */
+		if (name && instance_name && tag_instance->tag_index == hint_index &&
+			tag_instance->group_tag == group_tag && !_stricmp(name, instance_name))
+		{
+			return hint_index;
+		}
+	}
+
+	return tag_loaded(group_tag, name);
+}
+
 void cache_files_enable_writes(
 	void)
 {
@@ -1516,7 +1546,7 @@ map, a Custom Edition, HaloMD or Halo PC map whose file is on Chupathingy
 maps' blacklist (port/linux/src/map_repo_game.c, map_repo_host_refused):
 TRUE with what the host is told in message. The menus ask as a hosted game's
 map is chosen (not split screen's), the dedicated server for every map it
-would play (server/src/server_commands.c, server_map_playable). A map played
+would play (port/linux/host/server_commands.c, server_map_playable). A map played
 alone or in split screen isn't asked about: the player's copy is theirs */
 boolean cache_files_map_host_refused(
 	char const *map_name,
@@ -1642,7 +1672,7 @@ the host's version (version, the host's fingerprint of it; 0 for any): when
 not, what the player is told, naming the map and its pack by the library of
 known Xbox mod maps (by the host's fingerprint), else by the pack's
 maplist.txt, else by its file's name, and where it goes: the pack's folder,
-maps_<pack> (halo_map_packs.h) */
+assets_halo/<pack> (halo_map_packs.h, game_assets.h) */
 static boolean cache_files_map_pack_present(
 	char const *map_name,
 	unsigned long version,
@@ -1651,10 +1681,12 @@ static boolean cache_files_map_pack_present(
 {
 	void platform_log(char const *format, ...);
 	char file[64], pack[MAP_PACK_ID_LENGTH + 1], name[96], title[96], path[256];
+	char folder[GAME_ASSETS_NAME_LENGTH + 1];
 	unsigned long mine;
 
 	map_family_parse(map_name, file, sizeof(file));
 	map_family_pack_id(map_name, pack, sizeof(pack));
+	game_assets_pack_shown(pack, folder, sizeof(folder));
 	mine = map_pack_fingerprint(pack, file);
 	if (mine && (!version || mine == version))
 	{
@@ -1679,22 +1711,22 @@ static boolean cache_files_map_pack_present(
 			return TRUE;
 		}
 		platform_log("map damaged: %s's header does not verify", path);
-		snprintf(message, (size_t)size, "Can't load %.63s from maps_%s: the map file is damaged or not this game's",
-			file, pack);
+		snprintf(message, (size_t)size, "Can't load %.63s from %s: the map file is damaged or not this game's",
+			file, folder);
 		return FALSE;
 	}
 	map_pack_names(pack, file, version, name, sizeof(name), title, sizeof(title));
 	if (!mine)
 	{
 		platform_log("map missing: %s (maps_%s), the host's %08lx", map_name, pack, version);
-		snprintf(message, (size_t)size, "This game uses %.63s's %.63s (%.63s.map in maps_%s). Install it in maps_%s "
-			"and join again.", title, name, file, pack, pack);
+		snprintf(message, (size_t)size, "This game uses %.63s's %.63s (%.63s.map in %s). Install it in %s "
+			"and join again.", title, name, file, folder, folder);
 	}
 	else
 	{
 		platform_log("map version: %s is %08lx here, %08lx on the host", map_name, mine, version);
-		snprintf(message, (size_t)size, "This game uses %.63s's %.63s, and your maps_%s\\%.63s.map is another "
-			"version. Install the host's in maps_%s and join again.", title, name, pack, file, pack);
+		snprintf(message, (size_t)size, "This game uses %.63s's %.63s, and your %s/%.63s.map is another "
+			"version. Install the host's in %s and join again.", title, name, folder, file, folder);
 	}
 	return FALSE;
 }
@@ -1812,7 +1844,7 @@ boolean cache_files_map_present(
 			else
 				snprintf(message, sizeof(message),
 					"Your %s map %.63s is another version than the host's. Copy the host's %.63s.map into %s.",
-					map_family_badge(family), file, file, map_family_folder(family));
+					map_family_kind(family), file, file, map_family_folder(family));
 #ifdef HALO_GAME_BROWSER
 			/* (the host's version may be downloaded beside it, named for its
 			hash: port/linux/src/map_download.c) */
@@ -1846,7 +1878,7 @@ boolean cache_files_map_present(
 		else
 		{
 			snprintf(message, sizeof(message), "You don't have the %s map %.63s. If you have it, copy %.63s.map into %s.",
-				map_family_badge(family), file, file, map_family_folder(family));
+				map_family_kind(family), file, file, map_family_folder(family));
 #ifdef HALO_GAME_BROWSER
 			/* (a Custom Edition map the player may download: Online Games
 			offers it in place of this error once the main menu is back, and
@@ -1869,7 +1901,7 @@ boolean cache_files_map_present(
 		if (family != _map_family_xbox)
 		{
 			snprintf(message, sizeof(message), "The map %.63s is a %s map, which this build doesn't play.", file,
-				map_family_badge(family));
+				map_family_kind(family));
 		}
 		else
 		{

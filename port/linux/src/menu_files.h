@@ -24,6 +24,13 @@ extern const unsigned int menu_files_embedded_count;
 decoded from its PNG on first use, and its mip levels; 0 if it is none */
 unsigned int menu_art_texture(unsigned long data, unsigned long *levels);
 
+/* for the overlay's art (port/linux/game/menu_pictures.c): the pixels of
+the menu art registered for the bitmap whose pixels are at data (RGBA,
+malloc'd; display.title_font's set), NULL if none or it can't be read; and
+whether there is art for it */
+unsigned char *menu_art_pixels(unsigned long data, unsigned long *width, unsigned long *height);
+int menu_art_registered(unsigned long data);
+
 #ifdef HALO_CONSOLE_HOST_ART
 /* for a console's own renderer (the Switch's deko3d renderer): the file of
 the art registered for the bitmap whose pixels are at data (NULL if none),

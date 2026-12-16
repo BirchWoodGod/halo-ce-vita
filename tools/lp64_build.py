@@ -69,8 +69,9 @@ from .linux_build import (
     opus_sources,
     updater_defines,
 )
+from .host_sources import HOST_DIR, director_sources
+from .modules import configure_inputs as modules_configure_inputs, manifest
 from .ninja_syntax import Writer
-from .version import VERSION_SOURCES
 
 LINUX_PORT_DIR = Path("port/linux")
 LINUX_PORT_CONFIG = LINUX_PORT_DIR / "port.json"
@@ -177,6 +178,11 @@ class Lp64Host:
     # the ragdolls' Jolt Physics (linux_build.py, JOLT_DIR): the desktop
     # builds'; the build links its C++ library
     jolt: bool = False
+    # more units that see the game as its own sources do, as the manifest's
+    # port-game set (a dedicated server's module: tools/server_build.py), and
+    # their own flags (its folders' includes)
+    game_unit_sources: List[Path] = field(default_factory=list)
+    game_unit_flags: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -194,14 +200,15 @@ def load_json(path: Path) -> Dict[str, Any]:
 
 
 def lp64_excluded() -> List[str]:
-    """the sources every 64-bit build leaves out (port/linux/port.json
-    "lp64")"""
-    return list(load_json(LINUX_PORT_CONFIG).get("lp64", {}).get("exclude", []))
+    """the sources every 64-bit build leaves out: the manifest's no-lp64
+    tag (port.json's "lp64", which tools/modules.py check holds it to)"""
+    return [path.as_posix() for path in manifest().tagged("no-lp64")]
 
 
 def lp64_configure_inputs() -> List[Path]:
     """Files whose change must re-run configure.py (with the build's own)."""
-    return [Path(__file__), LINUX_PORT_CONFIG, LINUX_PORT_DIR / "src", LINUX_PORT_DIR / "game"]
+    return [Path(__file__), LINUX_PORT_CONFIG, LINUX_PORT_DIR / "src", LINUX_PORT_DIR / "game",
+            *modules_configure_inputs()]
 
 
 def rewritten_inputs(extra_roots: Sequence[Path] = ()) -> List[Path]:
@@ -209,16 +216,21 @@ def rewritten_inputs(extra_roots: Sequence[Path] = ()) -> List[Path]:
     inputs. Headers come along whole, so that includes relative to the
     including file find the rewritten copies."""
     roots = [Path("source"), LINUX_PORT_DIR / "game", LINUX_PORT_DIR / "src", LINUX_PORT_DIR / "include",
-             Path("port/include"), KCP_DIR, TOML_DIR, Path("server/src"), *extra_roots]
+             Path("port/include"), KCP_DIR, TOML_DIR, HOST_DIR, *extra_roots]
     # (Project Ark's units, port/linux/game/ark, are 32-bit code only: no
-    # 64-bit build compiles or includes them)
+    # 64-bit build compiles or includes them; nor the units the manifest
+    # gives the host's ABI, host-abi, as posix_*.c)
     ark = LINUX_PORT_DIR / "game" / "ark"
+    modules = manifest()
     files = []
     for root in roots:
         for path in sorted(root.rglob("*")):
-            if path.is_file() and path.suffix.lower() in (".c", ".h", ".inl", ".inc") and not path.name.startswith("posix_") \
-                    and ark not in path.parents:
-                files.append(path)
+            if not path.is_file() or path.suffix.lower() not in (".c", ".h", ".inl", ".inc") or ark in path.parents:
+                continue
+            entry = modules.entry(path)
+            if entry is not None and ("host-abi" in entry.tags or entry.set == "ark"):
+                continue
+            files.append(path)
     return files
 
 
@@ -274,7 +286,12 @@ class Lp64Build:
         )
 
     def lp64(self, path: Path) -> Path:
-        """the rewritten copy of path"""
+        """the rewritten copy of path (one outside the game's tree, a server
+        module's, under _outside: never beside or over the original)"""
+        path = Path(path)
+        if path.is_absolute() or (path.parts and path.parts[0] == ".."):
+            parts = [part for part in path.parts if part != path.anchor]
+            return self.lp64_dir / "_outside" / Path(*["_up" if part == ".." else part for part in parts])
         return self.lp64_dir / path
 
     def units(self, host: Lp64Host, generated_sources: List[Path]) -> List[Lp64Unit]:
@@ -316,13 +333,17 @@ class Lp64Build:
         for source in game_sources(linux_config):
             if source.as_posix() not in excluded:
                 add(lp64(source), game_cflags)
-        # the port's own units that see the game as its sources do (port/linux/game)
-        for source in sorted(Path(linux_config["game_sources"]).glob("*.c")):
+        # the port's own units that see the game as its sources do (the
+        # manifest's port-game set)
+        modules = manifest()
+        for source in modules.units("port-game"):
             if source.as_posix() not in excluded:
                 add(lp64(source), game_cflags)
-        # the dedicated server's director, with the game browser (server/)
+        for source in host.game_unit_sources:
+            add(lp64(source), " ".join([game_cflags, *host.game_unit_flags]))
+        # the dedicated server's director, with the game browser (port/linux/host)
         if getattr(sln, "game_browser", False):
-            for source in sorted(Path("server/src").glob("*.c")):
+            for source in director_sources():
                 add(lp64(source), game_cflags)
 
         platform_dir = Path(linux_config["platform_sources"])
@@ -350,24 +371,26 @@ class Lp64Build:
         posix_cflags = " ".join([*host.target_flags, *host.posix_flags, f"-I{platform_dir}", host.host_include,
                                  *game_browser_defines(sln)])
         mbedtls_include = f"-I{MBEDTLS_DIR / 'include'}"
-        for source in sorted(platform_dir.glob("*.c")):
+        # (the platform layer: the manifest's platform set, each unit as its
+        # tags say; host-abi, the host's own ABI, as posix_*.c)
+        for source in modules.units("platform"):
             if str(source) in excluded:
                 continue
-            if source.name in ("posix_update.c", "posix_browser.c"):
+            if modules.has(source, "tls"):
                 add(source, f"{posix_cflags} {mbedtls_include}", native=True)
-            elif source.name == "posix_upnp.c":
+            elif modules.has(source, "upnp"):
                 add(source, f"{posix_cflags} -I{MINIUPNPC_DIR / 'include'} -DMINIUPNP_STATICLIB", native=True)
-            elif source.name == "posix_ui_font.c":
+            elif modules.has(source, "stb"):
                 add(source, f"{posix_cflags} -I{STB_DIR}", native=True)
-            elif source.name == "posix_modern_lighting_rt.c":
+            elif modules.has(source, "vulkan-headers"):
                 add(source, f"{posix_cflags} -I{VULKAN_HEADERS_DIR}", native=True)
-            elif source.name.startswith("posix_"):
+            elif modules.has(source, "host-abi"):
                 add(source, posix_cflags, native=True)
-            elif source.name in VERSION_SOURCES:
+            elif modules.has(source, "version"):
                 add(lp64(source), f"{platform_cflags} {updater_defines(getattr(sln, 'port_release', False))}")
-            elif source.name in ("bink_ffmpeg.c", "bink_null.c", "capture_clips.c"):
+            elif modules.has(source, "movies") or modules.has(source, "vaapi"):
                 add(lp64(source), " ".join([platform_cflags, *host.ffmpeg_cflags]))
-            elif source.name in ("text_hires.c", "capture.c"):
+            elif modules.has(source, "stb-beside"):
                 # (they include stb by a path from their own folder: the
                 # copy's folder has no third_party beside it, the original's has)
                 add(lp64(source), f"{platform_cflags} -idirafter {LINUX_PORT_DIR / 'src'}")
@@ -396,7 +419,7 @@ class Lp64Build:
         if host.compressed_maps:
             steam_content_flags = " ".join([posix_cflags, mbedtls_include, f"-I{ZLIB_DIR}", f"-I{ZSTD_DIR / 'lib'}",
                                             f"-I{LZMA_DIR}", *ZLIB_DEFINES])
-            for source in sorted((platform_dir / "steam_content").glob("*.c")):
+            for source in modules.units("steam-content"):
                 add(source, steam_content_flags, native=True)
             add(LZMA_DIR / "LzmaDec.c", " ".join(native_third_party), native=True)
         for source in miniupnpc_sources():

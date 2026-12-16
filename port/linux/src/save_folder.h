@@ -3,8 +3,7 @@ SAVE_FOLDER.H
 
 The save root's usual place on Linux and Windows, and the one-time copy of
 the saves from the folder the game shared with other builds before it had
-its own (xbox_files.c, platform_save_root). No SDL or game dependency: the tests
-(port/linux/tests/save_folder_test.c) build it on their own.
+its own (xbox_files.c, platform_save_root). No SDL or game dependency.
 */
 
 #ifndef __HALO_SAVE_FOLDER_H

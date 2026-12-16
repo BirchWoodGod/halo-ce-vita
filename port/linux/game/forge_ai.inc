@@ -89,18 +89,6 @@ static char const *const forge_ai_team_log_names[NUMBER_OF_FORGE_AI_TEAMS] =
 
 /* ---- the campaign missions */
 
-/* whether the loaded map is one of Forge's campaign missions */
-static boolean forge_campaign_map_loaded(
-	void)
-{
-	short map_index;
-
-	if (global_scenario_index == NONE || !tag_get_name(global_scenario_index))
-		return FALSE;
-	map_index = forge_map_of_level(tag_get_name(global_scenario_index));
-	return map_index != NONE && forge_maps[map_index].campaign;
-}
-
 /* whether a start is inside the structure bsp loaded (in one of its
 clusters, at its feet or a little over them: a start on the floor can be
 in no leaf) */

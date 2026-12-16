@@ -407,6 +407,147 @@ int delta_wire_write_party_tag(unsigned char *data, delta_u32 session, const uns
 	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_PARTY_TAG_SIZE;
 }
 
+/* ---------- MATCH_TICKET
+	0  the ticket (128, CMTK: docs/delta/peer.md, Match tickets) */
+
+int delta_wire_read_match_ticket(const unsigned char *payload, int size, unsigned char *ticket)
+{
+	int byte;
+
+	clear(ticket, DELTA_WIRE_MATCH_TICKET_SIZE);
+	if (!payload || size < DELTA_WIRE_MATCH_TICKET_SIZE || size > DELTA_WIRE_MAXIMUM_PAYLOAD)
+		return 0;
+	for (byte = 0; byte < DELTA_WIRE_MATCH_TICKET_SIZE; byte++)
+		ticket[byte] = payload[byte];
+	return 1;
+}
+
+int delta_wire_write_match_ticket(unsigned char *data, delta_u32 session, const unsigned char *ticket)
+{
+	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+	int byte;
+
+	if (!ticket)
+		return 0;
+	for (byte = 0; byte < DELTA_WIRE_MATCH_TICKET_SIZE; byte++)
+		payload[byte] = ticket[byte];
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_match_ticket, DELTA_WIRE_MATCH_TICKET_SIZE, session);
+	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_MATCH_TICKET_SIZE;
+}
+
+/* ---------- SCRIPT_LINE
+	0  the text's length (1, 1 to 255)
+	1  reserved (3)
+	4  the text (printable ASCII)
+SCRIPT_COMMAND
+	0  the password's length (1, 0 to 31)
+	1  the command's length (1, 1 to 255)
+	2  reserved (2)
+	4  the password (printable ASCII, no space), then the command (printable
+	   ASCII) */
+
+/* (printable ASCII, and no space where spaces is 0) */
+static int script_text_valid(const unsigned char *text, int length, int spaces)
+{
+	int index;
+
+	for (index = 0; index < length; index++)
+	{
+		if (text[index] < 0x20 || text[index] > 0x7E || (!spaces && text[index] == ' '))
+			return 0;
+	}
+	return 1;
+}
+
+int delta_wire_read_script_line(const unsigned char *payload, int size, struct delta_wire_script_line *line)
+{
+	int length;
+
+	line->length = 0;
+	line->text[0] = 0;
+	if (!payload || size < DELTA_WIRE_SCRIPT_LINE_SIZE || size > DELTA_WIRE_MAXIMUM_PAYLOAD)
+		return 0;
+	length = payload[0];
+	if (length < 1 || size < DELTA_WIRE_SCRIPT_LINE_SIZE + length ||
+		!script_text_valid(payload + DELTA_WIRE_SCRIPT_LINE_SIZE, length, 1))
+	{
+		return 0;
+	}
+	copy(line->text, payload + DELTA_WIRE_SCRIPT_LINE_SIZE, length);
+	line->text[length] = 0;
+	line->length = length;
+	return 1;
+}
+
+int delta_wire_write_script_line(unsigned char *data, delta_u32 session, const struct delta_wire_script_line *line)
+{
+	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+
+	if (!line || line->length < 1 || line->length > DELTA_WIRE_SCRIPT_TEXT_SIZE ||
+		!script_text_valid((const unsigned char *)line->text, line->length, 1))
+	{
+		return 0;
+	}
+	clear(payload, DELTA_WIRE_SCRIPT_LINE_SIZE);
+	payload[0] = (unsigned char)line->length;
+	copy(payload + DELTA_WIRE_SCRIPT_LINE_SIZE, line->text, line->length);
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_script_line, DELTA_WIRE_SCRIPT_LINE_SIZE + line->length,
+		session);
+	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_SCRIPT_LINE_SIZE + line->length;
+}
+
+int delta_wire_read_script_command(const unsigned char *payload, int size, struct delta_wire_script_command *command)
+{
+	int password_length, length;
+	const unsigned char *text;
+
+	command->password_length = 0;
+	command->password[0] = 0;
+	command->length = 0;
+	command->text[0] = 0;
+	if (!payload || size < DELTA_WIRE_SCRIPT_COMMAND_SIZE || size > DELTA_WIRE_MAXIMUM_PAYLOAD)
+		return 0;
+	password_length = payload[0];
+	length = payload[1];
+	text = payload + DELTA_WIRE_SCRIPT_COMMAND_SIZE;
+	if (password_length > DELTA_WIRE_SCRIPT_PASSWORD_SIZE || length < 1 ||
+		size < DELTA_WIRE_SCRIPT_COMMAND_SIZE + password_length + length ||
+		!script_text_valid(text, password_length, 0) || !script_text_valid(text + password_length, length, 1))
+	{
+		return 0;
+	}
+	copy(command->password, text, password_length);
+	command->password[password_length] = 0;
+	command->password_length = password_length;
+	copy(command->text, text + password_length, length);
+	command->text[length] = 0;
+	command->length = length;
+	return 1;
+}
+
+int delta_wire_write_script_command(unsigned char *data, delta_u32 session,
+	const struct delta_wire_script_command *command)
+{
+	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+	int length;
+
+	if (!command || command->password_length < 0 || command->password_length > DELTA_WIRE_SCRIPT_PASSWORD_SIZE ||
+		command->length < 1 || command->length > DELTA_WIRE_SCRIPT_TEXT_SIZE ||
+		!script_text_valid((const unsigned char *)command->password, command->password_length, 0) ||
+		!script_text_valid((const unsigned char *)command->text, command->length, 1))
+	{
+		return 0;
+	}
+	length = DELTA_WIRE_SCRIPT_COMMAND_SIZE + command->password_length + command->length;
+	clear(payload, DELTA_WIRE_SCRIPT_COMMAND_SIZE);
+	payload[0] = (unsigned char)command->password_length;
+	payload[1] = (unsigned char)command->length;
+	copy(payload + DELTA_WIRE_SCRIPT_COMMAND_SIZE, command->password, command->password_length);
+	copy(payload + DELTA_WIRE_SCRIPT_COMMAND_SIZE + command->password_length, command->text, command->length);
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_script_command, length, session);
+	return DELTA_WIRE_HEADER_SIZE + length;
+}
+
 /* ---------- TABLE
 	0  serial (4)
 	4  the signed table's whole size (4, at most DELTA_LEGACY_SIGNED_SIZE)

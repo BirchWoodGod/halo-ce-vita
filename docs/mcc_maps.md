@@ -3,8 +3,8 @@
 > **Most of this page is GulchCE history.** This work is chester's (and
 > PeterRichardsonGolf's Workshop and sharing parts), from GulchCE, and the
 > rest of the page describes it as it was there. In Chupathingy, MCC maps go
-> in `maps_mcc` beside `maps`, `maps_ce`, `maps_pc` and `maps_md` (GulchCE's
-> `mcc_maps` is read when there is no `maps_mcc`). Since 0.9.1 (in beta),
+> in `assets_halo/mcc` beside the other kinds of maps (`maps_mcc` before 0.9.3,
+> which is moved there; GulchCE's `mcc_maps` is read when there is neither). Since 0.9.1 (in beta),
 > once the player links their Steam account, the Delta Guide's Workshop tab
 > lists, searches and gets Halo 1 maps through our own downloader, and MCC
 > maps play online: hosted and joined from the menus, in split screen,
@@ -57,7 +57,7 @@ mcc_maps/bitmaps.map   Matching MCC resources, when required by the package
 ```
 
 You can also copy an entire downloaded Halo 1 Workshop folder from
-`steamapps/workshop/content/976730/<item id>` into `maps_mcc/<item id>`
+`steamapps/workshop/content/976730/<item id>` into `assets_halo/mcc/<item id>`
 (or `mcc_maps/<item id>`).
 Leave its `maps`, metadata, images and `halo1/maps` resource folders intact.
 Local discovery does not require Steam or the Steam Discovery setting.
@@ -246,7 +246,7 @@ diagnostic naming the package title, entry count and supported limit. The
 combined catalog still holds at most 1,024 maps across all packages. Campaign
 progression retains its independent 64-mission limit.
 
-`tools/test_steam_workshop.py` exercises 64/65/75/1,024-entry manifests,
+`tools/test_steam_workshop.py` (since removed) exercised 64/65/75/1,024-entry manifests,
 unrelated package identities, late malformed paths, catalog saturation and
 disable/re-enable/rescan behavior through the real reader and discovery code.
 Local menu metadata and previews use the same multiplayer bound, including
@@ -300,7 +300,7 @@ Workshop items with authored resources under `halo1/maps`. Their metadata can
 say `HasSharedFiles: false` while those files are present, so discovery uses the
 bounded, conventional resource paths and the reader validates the contents;
 that metadata flag does not override an installed package resource. The synthetic
-regressions in `tools/test_steam_workshop.py` exercise unrelated item identities,
+regressions in `tools/test_steam_workshop.py` (since removed) exercised unrelated item identities,
 case-insensitive paths, overrides, missing types, library roots and bounds.
 
 The catalog is read the first time MCC maps are needed, and again when a joiner
@@ -464,8 +464,8 @@ runtime checks, not full map-family or campaign qualification.
 A separate intermittent test-launch stall was sampled in the save-profile
 mutex while background enumeration still owned it. The automated launcher now
 waits for `filesystem_check_thread_is_active()` to clear, as normal menu input
-already does. [Its regression test](../tools/test_network_test_startup.py)
-also verifies that removing this prerequisite fails. This does not change
+already does. Its regression test (since removed)
+also verified that removing this prerequisite fails. This does not change
 the UI, save enumeration or networking timeouts. The focused suite passed
 267 checks with five platform skips; Windows, Android and web compiled and
 linked. Native/browser WebRTC testing remains blocked on this Windows host's
@@ -1439,21 +1439,9 @@ particular changes have not been verified locally; the Windows build
 configuration did not provide an Android target. Earlier CI results
 above apply to their named commits, not these changes.
 
-Run the isolated tests with a C compiler and Python/pytest available:
-
-```text
-python -m pytest -q tools/test_mcc_cache_format.py tools/test_mcc_identity.py
-python -m pytest -q tools/test_mcc_cameras.py tools/test_mcc_damage_tags.py tools/test_mcc_movement.py
-python -m pytest -q tools/test_mcc_particles.py tools/test_mcc_projectiles.py tools/test_mcc_seats.py
-python -m pytest -q tools/test_mcc_recordings.py tools/test_mcc_native_smoke.py tools/test_mcc_validation.py
-python -m pytest -q tools/test_steam_workshop.py tools/test_mcc_workshop.py tools/test_workshop_list.py
-```
-
-Set `MCC_TEST_MAP` to an existing map path to opt into the real-fixture
-checks.
 `port/tools/mcc_cache_report.c` builds with `mcc_cache_format.c` and only
 the C standard library, so files can also be audited outside the game.
-None of these commands downloads or bundles a game map.
+None of this downloads or bundles a game map.
 
 ## Additional script and HUD compatibility
 
@@ -2651,7 +2639,7 @@ are evaluated from current engine state. Projectile origins, damage, network
 messages and deterministic simulation are unchanged; the particle system
 uses the local visual random seed, so no network-version change is needed.
 
-`tools/test_mcc_particles.py` exercises the actual adapter functions, including
+`tools/test_mcc_particles.py` (since removed) exercised the actual adapter functions, including
 marker failures, invalid attachments, view flags, split-screen ownership,
 weapon deletion, view changes and MCC-to-legacy activation transitions.
 Private before/after Windows captures of the same Ruby C20 fixture showed the

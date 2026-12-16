@@ -10,12 +10,16 @@
 #include "rasterizer/rasterizer_swizzle.h"
 #include "mcc_cache.h"
 #include "mcc_texture_cache.h"
+#include "content_bitmap_format.h"
 #include "../src/mcc_texture_bridge.h"
 #include <xtl.h>
 
 /* port: the bitmap's pixels for the CPU's lighting samples, where its 32-bit
 base address can name them: a 64-bit build's (cseries/xbox_address.h) are
 host memory, so its CPU lighting of MCC maps goes without them */
+long bitmap_format_to_d3d_format(short format, word flags);
+long bitmap_format_to_d3d_linear_format(short format, word flags);
+
 static void mcc_texture_base(struct bitmap_data const *bitmap,void const *pixels)
 {
 #ifdef HALO_ADDRESS_TRANSLATED
@@ -27,13 +31,6 @@ static void mcc_texture_base(struct bitmap_data const *bitmap,void const *pixels
 
 void *mcc_texture_cache_get(struct bitmap_data const *bitmap,boolean load)
 {
-    static long const formats[2][18]={
-        {D3DFMT_A8,D3DFMT_L8,D3DFMT_AL8,D3DFMT_A8L8,-1,-1,D3DFMT_R5G6B5,-1,
-         D3DFMT_A1R5G5B5,D3DFMT_A4R4G4B4,D3DFMT_X8R8G8B8,D3DFMT_A8R8G8B8,
-         -1,-1,D3DFMT_DXT1,D3DFMT_DXT3,D3DFMT_DXT5,D3DFMT_P8},
-        {D3DFMT_LIN_A8,D3DFMT_LIN_L8,D3DFMT_LIN_AL8,D3DFMT_LIN_A8L8,-1,-1,
-         D3DFMT_LIN_R5G6B5,-1,D3DFMT_LIN_A1R5G5B5,D3DFMT_LIN_A4R4G4B4,
-         D3DFMT_LIN_X8R8G8B8,D3DFMT_LIN_A8R8G8B8,-1,-1,-1,-1,-1,-1}};
     unsigned long format,size=0,bytes,pitch;
     boolean linear;
     int coverage;
@@ -53,10 +50,13 @@ void *mcc_texture_cache_get(struct bitmap_data const *bitmap,boolean load)
     }
     if (!load) return NULL;
     pixels=mcc_cache_bitmap_pixels(bitmap,&bytes,&coverage);
-    if (!pixels || bitmap->format<0 || bitmap->format>=18) return NULL;
     linear=(bitmap->flags&(1<<4))!=0;
-    if (formats[linear][bitmap->format]<0) return NULL;
-    format=((unsigned long)formats[linear][bitmap->format]<<D3DFORMAT_FORMAT_SHIFT)|
+    if (!pixels || !content_bitmap_format_d3d(bitmap->format,linear)) return NULL;
+    /* port: the Xbox texture cache's own Direct3D format table
+    (xbox_texture_cache.c), with the v16u16 bit left out: MCC's bitmaps were
+    never drawn as V16U16 */
+    format=((unsigned long)(linear ? bitmap_format_to_d3d_linear_format(bitmap->format,(word)(bitmap->flags&~(1<<5))) :
+        bitmap_format_to_d3d_format(bitmap->format,(word)(bitmap->flags&~(1<<5))))<<D3DFORMAT_FORMAT_SHIFT)|
         D3DFORMAT_BORDERSOURCE_COLOR|D3DFORMAT_DMACHANNEL_A;
     if (linear) {
         pitch=(unsigned long)bitmap_mipmap_get_row_pitch((struct bitmap_data *)bitmap,0);

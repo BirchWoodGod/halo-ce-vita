@@ -639,6 +639,7 @@ boolean cache_file_tags_are_ce(void);
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
 #include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge.c */
 #endif
@@ -1030,7 +1031,7 @@ long game_engine_get_team_score(
 
 #ifdef HALO_GAME_BROWSER
 /* every player's score added up: the dedicated server's sign that a game is
-being played (server/src/dedicated.c) */
+being played (port/linux/host/dedicated.c) */
 long game_engine_total_score(
 	void)
 {
@@ -2001,9 +2002,31 @@ static void scoreboard_draw_mark(
 	return;
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port/linux/src/delta_peer_game.c's */
+int delta_peer_game_machine_is_bot(int machine_index);
+#endif
+
+/* port: whether a player is a computer player (the multiplayer bots, port/
+linux/game/mpbots.c): this machine's own, or in a game it joined, one its
+host's Delta roster marks (a host that says nothing, OpenCE's or an older
+build's, has none here) */
+static boolean scoreboard_player_bot(
+	struct player_datum const *player)
+{
+#ifdef HALO_GAME_BROWSER
+	return player && player->local_player_index == NONE &&
+		delta_peer_game_machine_is_bot(player->network_player_data.machine_index);
+#else
+	(void)player;
+	return FALSE;
+#endif
+}
+
 /* port: the name a scoreboard shows a player by: their Delta profile's when
 they share it (port/linux/game/profile_names.c; in buffer, as long as the
-column), else their own */
+column), else their own; a bot's with BOT after it (its name cut short to
+fit) */
 static wchar_t const *scoreboard_player_name(
 	long player_index,
 	struct player_datum const *player,
@@ -2015,9 +2038,22 @@ static wchar_t const *scoreboard_player_name(
 		return buffer;
 #else
 	(void)player_index;
-	(void)buffer;
-	(void)size;
 #endif
+	if (scoreboard_player_bot(player) && size > 5)
+	{
+		static wchar_t const mark[] = { ' ', 'B', 'O', 'T', 0 };
+		long length = 0;
+		long index;
+
+		while (length < size - 5 && length < (long)NUMBEROF(player->name) && player->name[length])
+			length++;
+		for (index = 0; index < length; index++)
+			buffer[index] = player->name[index];
+		for (index = 0; mark[index]; index++)
+			buffer[length + index] = mark[index];
+		buffer[length + index] = 0;
+		return buffer;
+	}
 	return player->name;
 }
 
@@ -2040,8 +2076,9 @@ int delta_peer_player_platform(int player_index);
 
 /* display.scoreboard_platforms: the menus whose look the logos take (as
 pc_menus_set), or NONE when they are not shown: "auto" with the
-Chupathingy menus only (the Xbox's and Gearbox's stay as the originals
-were), "on" with any, "off" never */
+Chupathingy menus only (the Xbox's stay as the original was), "on" with
+any, "off" never. Asked only while display.scoreboard_icons is on, which
+comes first: off, no logos whatever this says (game issue #1399) */
 static short scoreboard_platforms_style(
 	void)
 {
@@ -2691,9 +2728,10 @@ static void drawline(
 /* port: the carnage report's prompt, kept inside the 4:3 screen. Retail's
 start where the Xbox's buttons fit; the keyboard's keys ("[Space] =pick
 game") and wider buttons ran past the screen's right edge into a wide
-screen's sides. A prompt that would end past POSTGAME_PROMPT_RIGHT starts
-that much further left (measured by drawing it unseen first); one that
-fits is where retail drew it */
+screen's sides. A prompt that would end past POSTGAME_PROMPT_RIGHT, or
+past the window's safe area where that is narrower (a 4:3 window's ends at
+592), starts that much further left (measured by drawing it unseen first);
+one that fits is where retail drew it */
 enum
 {
 	POSTGAME_PROMPT_RIGHT = 610
@@ -2816,17 +2854,23 @@ static void postgame_draw_prompt(
 {
 	rectangle2d drawn = *bounds;
 	real_argb_color unseen = *color;
+	/* (the text is cut at the bounds' right, the window's safe area: at
+	4:3 that is short of POSTGAME_PROMPT_RIGHT) */
+	short right = (short)MIN(POSTGAME_PROMPT_RIGHT, bounds->x1);
 
 	/* (the keys that work here: the carnage report takes the buttons as the
 	menus do, Backspace to quit, not the game's controls on them) */
 	draw_string_and_hack_in_icons_for_menus(TRUE);
 	unseen.alpha = 0.0f;
 	draw_string_set_color(&unseen);
+	/* (measured on one line: within the bounds, a prompt past their right
+	wraps there, and its end would be the wrapped line's) */
+	drawn.x1 = SHORT_MAX;
 	draw_string_and_hack_in_icons(&drawn, NULL, NULL, 0, prompt, FALSE);
 	drawn = *bounds;
-	if (draw_string_and_hack_in_icons_end_x > POSTGAME_PROMPT_RIGHT)
-		drawn.x0 = (short)MAX(0, drawn.x0 - (draw_string_and_hack_in_icons_end_x - POSTGAME_PROMPT_RIGHT));
-	postgame_prompt_note(&drawn, prompt, (short)MIN(draw_string_and_hack_in_icons_end_x, POSTGAME_PROMPT_RIGHT));
+	if (draw_string_and_hack_in_icons_end_x > right)
+		drawn.x0 = (short)MAX(0, drawn.x0 - (draw_string_and_hack_in_icons_end_x - right));
+	postgame_prompt_note(&drawn, prompt, (short)MIN(draw_string_and_hack_in_icons_end_x, right));
 	draw_string_set_color(color);
 	draw_string_and_hack_in_icons(&drawn, NULL, NULL, 0, prompt, FALSE);
 	draw_string_and_hack_in_icons_for_menus(FALSE);
@@ -3505,7 +3549,7 @@ static void game_show_score_one_player(
 {
 #ifdef HALO_SERVER
 	/* port: a Custom Edition player's client is told the message, as Custom
-	Edition's own server tells it (server/src/server_ce.c); the sounds the
+	Edition's own server tells it (port/linux/host/server_ce.c); the sounds the
 	message plays as it is shown here (a double kill's) are its client's
 	to play, not everyone's */
 	void server_ce_multiplayer_message(long player_index, long message, long message_data);
@@ -4448,7 +4492,7 @@ boolean game_engine_showing_postgame(
 
 /* port: where the game is past its end (0 playing, 1 the delay before the
 scores, 2 and 3 the scores coming up and shown), for the server's Custom
-Edition players (server/src/server_ce.c) */
+Edition players (port/linux/host/server_ce.c) */
 long game_engine_postgame_mode(
 	void)
 {
@@ -5466,6 +5510,10 @@ void game_engine_player_killed(
 	if (!team_change)
 		game_stats_player_killed(killing_player_index, dead_player_index, friendly_fire);
 #endif
+	/* port: the dedicated server's Lua scripts' EVENT_KILL and EVENT_DIE
+	(port/linux/game/lua_sapp.c); nothing in any other build */
+	if (!team_change)
+		lua_sapp_player_killed(killing_player_index, killing_object_index, dead_player_index, friendly_fire);
 	/* the host's kill of a player who quit, ahead of this client's clock
 	(game_update_quit_players has not come to its time yet) */
 	if (network_game_distributed_client() && dead_player->quit_out_of_game_time != NONE &&

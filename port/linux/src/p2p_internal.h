@@ -237,7 +237,6 @@ enum
 	P2P_SHA512_SIZE = 64,
 };
 
-void p2p_sha512(const void *data, int size, unsigned char *digest);
 /* Ed25519 (with SHA-512): a seed's public key (P2P_KEY_SIZE bytes) and,
 unless NULL, its X25519 secret key (the scalar it signs with, whose X25519
 public key is p2p_ed25519_to_x25519 of the Ed25519 one) */

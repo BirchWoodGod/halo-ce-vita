@@ -22,6 +22,7 @@ before it is played.
 */
 
 #include "map_archive.h"
+#include "../game/game_assets.h"
 
 #include "monocypher.h"
 #include "zlib_prefixed.h"
@@ -804,7 +805,7 @@ int map_archive_stock_message(const char *name, char *text, int size)
 	for (index = 0; base[index]; index++)
 		base[index] = (char)lower((unsigned char)base[index]);
 	snprintf(text, (size_t)size, "%s.map comes with Halo PC. "
-		"Copy it from Halo PC (maps_pc) or Custom Edition (maps_ce), then join again.", base);
+		"Copy it from Halo PC (" GAME_ASSETS_SHOWN_PC ") or Custom Edition (" GAME_ASSETS_SHOWN_CE "), then join again.", base);
 	return 1;
 }
 

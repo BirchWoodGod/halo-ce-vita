@@ -629,7 +629,7 @@ void map_pack_title(
 	if (known)
 		snprintf(title, (size_t)size, "%s", known->name);
 	else
-		snprintf(title, (size_t)size, "the maps_%s pack", pack ? pack : "");
+		snprintf(title, (size_t)size, "the %s pack", pack ? pack : "");
 }
 
 void map_pack_tag(
@@ -664,7 +664,10 @@ struct xbox_mod_map const *map_pack_library_find(
 	return NULL;
 }
 
-boolean map_pack_maplist_find(
+/* a file's name in a maplist.txt's text ("file - Name" a line; the first
+'-' splits them, spaces around each part dropped; any case): FALSE if it has
+none */
+static boolean map_pack_maplist_find(
 	char const *text,
 	char const *file,
 	char *name,
@@ -1057,9 +1060,8 @@ int map_pack_listing(
 	map_family_parse(map, file, sizeof(file));
 	map_pack_names(id, file, 0, title, title_size, pack, pack_size);
 	map_pack_tag(id, tag, tag_size);
-	/* (a pack the library doesn't know: "the maps_foo pack" as the list's
-	"maps_foo") */
+	/* (a pack the library doesn't know: "the foo pack" as the list's "foo") */
 	if (!map_pack_library_pack(id) && pack_size > 0)
-		snprintf(pack, (size_t)pack_size, "maps_%s", id);
+		snprintf(pack, (size_t)pack_size, "%s", id);
 	return 1;
 }

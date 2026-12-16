@@ -4,7 +4,7 @@ CE_WIRE.H
 The pieces of Halo Custom Edition 1.0.10's network wire that both sides
 work the same way: the transport's challenge and its answer, the key
 agreement, the cipher with its CRC, and the framing of game messages in a
-payload. Our dedicated server's side (server/platform/ce_transport.c) and
+payload. Our dedicated server's side (port/linux/host/ce_transport.c) and
 our client's side (ce_client.c) use them. Written from our own captures of
 Custom Edition 1.0.10's client and dedicated server and from reading the
 retail binaries' behavior; see ce_wire.c for the wire.

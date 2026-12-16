@@ -16,8 +16,8 @@ The index never says where a file is; the mirror list never says what a
 file is. A file is taken only when its SHA-256 is the index's, and never
 when its SHA-256 or map hash is on the blacklist, from any source.
 
-No file, network or game dependency (Monocypher's Ed25519 alone): the tests
-build it by itself (tools/test_map_repo.py). Plain types only.
+No file, network or game dependency (Monocypher's Ed25519 alone). Plain
+types only.
 */
 
 #ifndef MAP_INDEX_H

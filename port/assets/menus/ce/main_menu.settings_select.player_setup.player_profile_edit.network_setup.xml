@@ -312,7 +312,7 @@
 		<string text=""/>
 		<string text="Host and join games over the internet."/>
 		<string text="Ask the router to forward the game's port."/>
-		<string text="Download missing Custom Edition maps."/>
+		<string text="Download missing maps, for games and playlists."/>
 		<string text="From the host, not us, and we haven't checked them."/>
 		<string text="Join a game from an invite link on the clipboard."/>
 		<string text="Copy your game's invite link when you host."/>

@@ -27,14 +27,16 @@ D3DX do for an effect:
   HUDSCALE, NEARCLIPDISTANCE, FARCLIPDISTANCE).
 OpenSauce is Kornner Studios' (GPL-3.0-or-later); its sources are read as
 facts. Desktop OpenGL draws it, and so does bgfx, from the same effects
-(opensauce_postprocess_bgfx.inl); OpenGL ES and the consoles' layers say
-they don't (halo_opensauce_pp_available), and the game logs that.
+(opensauce_postprocess_bgfx.inl), Android's bgfx (Vulkan) too; OpenGL ES
+and the consoles' layers say they don't (halo_opensauce_pp_available), and
+the game logs that.
 */
 
 #include "opensauce_postprocess.h"
 
-#if !defined(HALO_GL_ES) && !defined(HALO_CONSOLE_GL_LAYER) && !defined(HALO_CONSOLE_GLES2) && \
-	!defined(HALO_CONSOLE_NATIVE_RENDERER) && !defined(HALO_CONSOLE) && !defined(HALO_SERVER)
+#if (!defined(HALO_GL_ES) || (defined(HALO_ANDROID) && defined(HALO_BGFX))) && !defined(HALO_CONSOLE_GL_LAYER) && \
+	!defined(HALO_CONSOLE_GLES2) && !defined(HALO_CONSOLE_NATIVE_RENDERER) && !defined(HALO_CONSOLE) && \
+	!defined(HALO_SERVER)
 
 #include "d3d9_effect.h"
 
@@ -148,6 +150,14 @@ static struct
 	unsigned long bloom_width, bloom_height;
 	GLuint bloom_programs[3];
 	GLint bloom_uniforms[3][4];
+	/* OpenSauce's motion blur (PP_MotionBlur.fx), made at its first draw:
+its program, its uniforms, and whether it failed */
+	GLuint motion_blur_program, object_depth_program;
+	GLint motion_blur_uniforms[4], object_depth_clip;
+	BOOL motion_blur_tried;
+	/* the objects' depth (halo_opensauce_pp_object_depth), of its size */
+	GLuint object_depth_texture, object_depth_framebuffer;
+	unsigned long object_depth_width, object_depth_height;
 	/* the copy into the back buffer and the fade */
 	GLuint copy_program, fade_program;
 	GLint fade_amount;
@@ -437,6 +447,84 @@ static const char ppgl_fade_source[] =
 	"\tresult = vec4(texelFetch(source, ivec2(gl_FragCoord.xy), 0).rgb, fade);\n"
 	"}\n";
 
+/* OpenSauce's motion blur (its PP_MotionBlur.fx, a player's option): the
+scene blurred along each pixel's motion since the last frame, the camera's
+(the G-buffer's velocity; the sky's, which it leaves still, from its
+direction), 12 samples weighted to the middle, by the blur amount; its
+mask pass's vignette, which keeps the middle of the view sharper while the
+player has control on foot, folded in */
+static const char ppgl_motion_blur_source[] =
+	"uniform sampler2D scene;\n"
+	"uniform sampler2D velocity_texture;\n"
+	"uniform sampler2D depth_texture;\n"
+	"uniform sampler2D object_texture;\n"
+	"uniform vec4 world_from_clip[4];\n"
+	"uniform vec4 previous_clip_from_world[4];\n"
+	"uniform vec4 size;\n"
+	"/* the blur amount, the vignette amount */\n"
+	"uniform vec4 amounts;\n"
+	"layout(location = 0) out vec4 result;\n"
+	"/* an object seen there: its depth kept, and nothing of the level's nearer */\n"
+	"bool object_at(ivec2 pixel)\n"
+	"{\n"
+	"\tfloat object = texelFetch(object_texture, pixel, 0).r;\n"
+	"\treturn object < 1.0 && texelFetch(depth_texture, pixel, 0).r >= object - 1e-5;\n"
+	"}\n"
+	"void main()\n"
+	"{\n"
+	"\tivec2 pixel = ivec2(gl_FragCoord.xy);\n"
+	"\tvec2 uv = gl_FragCoord.xy / size.xy;\n"
+	"\tvec3 base = texture(scene, uv).rgb;\n"
+	"\tif (object_at(pixel))\n"
+	"\t{\n"
+	"\t\tresult = vec4(base, 1.0);\n"
+	"\t\treturn;\n"
+	"\t}\n"
+	"\tvec2 velocity = texelFetch(velocity_texture, pixel, 0).rg;\n"
+	"\tif (texelFetch(depth_texture, pixel, 0).r >= 1.0)\n"
+	"\t{\n"
+	"\t\tvec4 point = vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);\n"
+	"\t\tvec4 world = vec4(dot(world_from_clip[0], point), dot(world_from_clip[1], point),\n"
+	"\t\t\tdot(world_from_clip[2], point), dot(world_from_clip[3], point));\n"
+	"\t\tworld /= world.w;\n"
+	"\t\tvec4 previous = vec4(dot(previous_clip_from_world[0], world), dot(previous_clip_from_world[1], world),\n"
+	"\t\t\tdot(previous_clip_from_world[2], world), dot(previous_clip_from_world[3], world));\n"
+	"\t\tvelocity = (point.xy - previous.xy / max(abs(previous.w), 1e-6) * sign(previous.w)) * 0.5;\n"
+	"\t}\n"
+	"\tvelocity = clamp(velocity, -1.0, 1.0) * vec2(1.0, -1.0);\n"
+	"\tvec2 middle = (uv - 0.5) * 1.5;\n"
+	"\tfloat weight = 1.0 - 0.5 * pow(max(1.0 - dot(middle, middle), 0.0), 4.0) * amounts.y;\n"
+	"\tvec2 step = velocity * (amounts.x / 12.0);\n"
+	"\tvec3 sum = base;\n"
+	"\tfloat count = 1.0;\n"
+	"\tfor (int i = -6; i <= 6; i++)\n"
+	"\t{\n"
+	"\t\tvec2 at = clamp(uv + float(i) * step, 0.0, 1.0);\n"
+	"\t\tfloat w = 6.0 - abs(float(i));\n"
+	"\t\tif (w <= 0.0 || object_at(clamp(ivec2(at * size.xy), ivec2(0), ivec2(size.xy) - 1)))\n"
+	"\t\t\tcontinue;\n"
+	"\t\tsum += texture(scene, at).rgb * w;\n"
+	"\t\tcount += w;\n"
+	"\t}\n"
+	"\tresult = vec4(mix(base, sum / count, weight), 1.0);\n"
+	"}\n";
+
+/* the objects' depth as the G-buffer's linear depth (ppgl_gbuffer_source's
+first part), for the motion blur to know them */
+static const char ppgl_object_depth_source[] =
+	"uniform sampler2D depth_texture;\n"
+	"/* near, far */\n"
+	"uniform vec4 clip;\n"
+	"layout(location = 0) out vec4 out_depth;\n"
+	"void main()\n"
+	"{\n"
+	"\tfloat d = texelFetch(depth_texture, ivec2(gl_FragCoord.xy), 0).r;\n"
+	"\tfloat z_ndc = d * 2.0 - 1.0;\n"
+	"\tfloat n = clip.x, f = clip.y;\n"
+	"\tfloat distance = 2.0 * n * f / max((f + n) - z_ndc * (f - n), 1e-6);\n"
+	"\tout_depth = vec4(d >= 0.9999999 ? 1.0 : clamp((distance - n) / (f - n), 0.0, 1.0), 0.0, 0.0, 1.0);\n"
+	"}\n";
+
 static BOOL ppgl_prepare(void)
 {
 	static const GLushort none = 0;
@@ -523,7 +611,9 @@ static void ppgl_pass_state(void)
 	glDisable(GL_BLEND);
 	glDisable(GL_CULL_FACE);
 	glDisable(GL_POLYGON_OFFSET_FILL);
+#ifndef HALO_GL_ES
 	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+#endif
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	glDepthMask(GL_FALSE);
 }
@@ -1086,7 +1176,13 @@ int halo_opensauce_pp_available(void)
 	if (vk_active())
 		return 0;
 #endif
+#ifdef HALO_GL_ES
+	/* (Android's OpenGL ES: the effects' GLSL is desktop OpenGL's; only its
+	bgfx draws them, above) */
+	return 0;
+#else
 	return device.gl_ready && !ppgl.failed;
+#endif
 }
 
 long halo_opensauce_pp_effect_load(const void *binary, unsigned long size, const char *name, const char *technique)
@@ -1511,6 +1607,136 @@ int halo_opensauce_pp_bloom(float size, float exposure, float mix_amount, const 
 	return TRUE;
 }
 
+/* the frame's matrices as the G-buffer's rows (ppgl_gbuffer_make's) */
+static void ppgl_frame_rows(float world_from_clip[16], float previous[16])
+{
+	float clip_from_world[16];
+	int row, column;
+
+	for (row = 0; row < 4; row++)
+	{
+		for (column = 0; column < 4; column++)
+		{
+			clip_from_world[row * 4 + column] = ppgl.frame.clip_from_world[row][column];
+			previous[row * 4 + column] = ppgl.frame.previous_clip_from_world[row][column];
+		}
+	}
+	if (!ppgl_invert(clip_from_world, world_from_clip))
+		memset(world_from_clip, 0, sizeof(float) * 16);
+}
+
+/* the motion blur's two programs, made once (its own, apart from the
+map's: one that doesn't build leaves the rest drawn) */
+static BOOL ppgl_motion_blur_programs(void)
+{
+	if (!ppgl.motion_blur_tried)
+	{
+		ppgl.motion_blur_tried = TRUE;
+		ppgl.motion_blur_program = ppgl_program_own(ppgl_motion_blur_source, "OpenSauce motion blur");
+		ppgl.object_depth_program = ppgl_program_own(ppgl_object_depth_source, "OpenSauce motion blur objects");
+		if (!ppgl.motion_blur_program || !ppgl.object_depth_program)
+		{
+			platform_log("OpenSauce motion blur: its programs do not build, so it is not drawn");
+			ppgl.motion_blur_program = 0;
+		}
+		else
+		{
+			glUseProgram(ppgl.motion_blur_program);
+			glUniform1i(glGetUniformLocation(ppgl.motion_blur_program, "scene"), 0);
+			glUniform1i(glGetUniformLocation(ppgl.motion_blur_program, "velocity_texture"), 1);
+			glUniform1i(glGetUniformLocation(ppgl.motion_blur_program, "depth_texture"), 2);
+			glUniform1i(glGetUniformLocation(ppgl.motion_blur_program, "object_texture"), 3);
+			ppgl.motion_blur_uniforms[0] = glGetUniformLocation(ppgl.motion_blur_program, "world_from_clip");
+			ppgl.motion_blur_uniforms[1] = glGetUniformLocation(ppgl.motion_blur_program, "previous_clip_from_world");
+			ppgl.motion_blur_uniforms[2] = glGetUniformLocation(ppgl.motion_blur_program, "size");
+			ppgl.motion_blur_uniforms[3] = glGetUniformLocation(ppgl.motion_blur_program, "amounts");
+			glUseProgram(ppgl.object_depth_program);
+			glUniform1i(glGetUniformLocation(ppgl.object_depth_program, "depth_texture"), 0);
+			ppgl.object_depth_clip = glGetUniformLocation(ppgl.object_depth_program, "clip");
+		}
+	}
+	return ppgl.motion_blur_program != 0;
+}
+
+int halo_opensauce_pp_object_depth(float near_clip, float far_clip)
+{
+	struct render_target_entry *depth;
+	float clip[4];
+
+#ifdef HALO_BGFX
+	if (bg_active())
+		return halo_opensauce_pp_available() && bgpp_object_depth(near_clip, far_clip);
+#endif
+	if (!halo_opensauce_pp_available() || !ppgl_prepare() || !ppgl_motion_blur_programs())
+		return FALSE;
+	depth = render_target_get(&device.depth_buffer);
+	if (!depth || !depth->target.depth || depth->target.gl_width < 8 || depth->target.gl_height < 8)
+		return FALSE;
+	if (!ppgl.object_depth_texture || ppgl.object_depth_width != depth->target.gl_width ||
+		ppgl.object_depth_height != depth->target.gl_height)
+	{
+		if (ppgl.object_depth_framebuffer)
+			glDeleteFramebuffers(1, &ppgl.object_depth_framebuffer);
+		if (ppgl.object_depth_texture)
+			glDeleteTextures(1, &ppgl.object_depth_texture);
+		ppgl.object_depth_width = depth->target.gl_width;
+		ppgl.object_depth_height = depth->target.gl_height;
+		ppgl.object_depth_texture = ppgl_texture_new(GL_R32F, ppgl.object_depth_width, ppgl.object_depth_height);
+		ppgl.object_depth_framebuffer = ppgl_framebuffer_new(ppgl.object_depth_texture);
+	}
+	memset(clip, 0, sizeof(clip));
+	clip[0] = near_clip;
+	clip[1] = far_clip;
+	render_target_resolve(&depth->target);
+	ppgl_pass_state();
+	glUseProgram(ppgl.object_depth_program);
+	glUniform4fv(ppgl.object_depth_clip, 1, clip);
+	ppgl_bind(0, GL_TEXTURE_2D, depth->target.texture, ppgl.point_sampler);
+	ppgl_triangle_draw(ppgl.object_depth_framebuffer, ppgl.object_depth_width, ppgl.object_depth_height);
+	/* (the game's state taken up again, as a stage's end leaves it) */
+	glActiveTexture(GL_TEXTURE0);
+	glBindVertexArray(device.vertex_array);
+	xgpu_gl_state_invalidate();
+	return TRUE;
+}
+
+int halo_opensauce_pp_motion_blur(float amount, float vignette)
+{
+	float world_from_clip[16], previous[16], size[4], amounts[4];
+
+#ifdef HALO_BGFX
+	if (bg_active())
+		return bgpp_motion_blur(amount, vignette);
+#endif
+	if (!ppgl.stage_active || !ppgl_motion_blur_programs() || ppgl.object_depth_width != ppgl.width ||
+		ppgl.object_depth_height != ppgl.height)
+	{
+		return FALSE;
+	}
+	ppgl_frame_rows(world_from_clip, previous);
+	memset(size, 0, sizeof(size));
+	memset(amounts, 0, sizeof(amounts));
+	size[0] = (float)ppgl.width;
+	size[1] = (float)ppgl.height;
+	amounts[0] = amount;
+	amounts[1] = vignette;
+	halo_opensauce_pp_effect_begin();
+	ppgl_pass_state();
+	glUseProgram(ppgl.motion_blur_program);
+	glUniform4fv(ppgl.motion_blur_uniforms[0], 4, world_from_clip);
+	glUniform4fv(ppgl.motion_blur_uniforms[1], 4, previous);
+	glUniform4fv(ppgl.motion_blur_uniforms[2], 1, size);
+	glUniform4fv(ppgl.motion_blur_uniforms[3], 1, amounts);
+	ppgl_bind(0, GL_TEXTURE_2D, ppgl.main_textures[ppgl.main_chain.scene], ppgl.point_sampler);
+	ppgl_bind(1, GL_TEXTURE_2D, ppgl.gbuffer_textures[1], ppgl.point_sampler);
+	ppgl_bind(2, GL_TEXTURE_2D, ppgl.gbuffer_textures[0], ppgl.point_sampler);
+	ppgl_bind(3, GL_TEXTURE_2D, ppgl.object_depth_texture, ppgl.point_sampler);
+	ppgl_triangle_draw(ppgl.main_framebuffers[ppgl.main_chain.current], ppgl.width, ppgl.height);
+	ppgl_chain_flip(&ppgl.main_chain);
+	halo_opensauce_pp_effect_end(TRUE, 1.0f);
+	return TRUE;
+}
+
 void halo_opensauce_pp_stage_end(void)
 {
 	struct render_target_entry *target = ppgl.back_buffer;
@@ -1627,6 +1853,18 @@ int halo_opensauce_pp_bloom(float size, float exposure, float mix_amount, const 
 	(void)mix_amount;
 	(void)minimum;
 	(void)maximum;
+	return 0;
+}
+int halo_opensauce_pp_object_depth(float near_clip, float far_clip)
+{
+	(void)near_clip;
+	(void)far_clip;
+	return 0;
+}
+int halo_opensauce_pp_motion_blur(float amount, float vignette)
+{
+	(void)amount;
+	(void)vignette;
 	return 0;
 }
 void halo_opensauce_pp_stage_end(void) { }

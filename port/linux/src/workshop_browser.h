@@ -85,6 +85,9 @@ enum
 	WORKSHOP_ITEM_INSTALLED,
 	/* the Steam bridge (steam_client_bridge.h) says Steam is downloading it */
 	WORKSHOP_ITEM_DOWNLOADING,
+	/* the game's own download of it stopped partway (STOP, the game closed,
+	or a failure): its part kept in the game's own library for a GET to go on from */
+	WORKSHOP_ITEM_STOPPED,
 };
 
 /* the setup rows at the top of the list, in order, while one isn't Ready */
@@ -167,6 +170,8 @@ before it, a failure, not taken for the new try's) */
 	int steam_subscribed;
 	unsigned long long downloaded;
 	unsigned long long total;
+	/* the game's own download is trying a chunk again (the page says Retrying) */
+	int retrying;
 	/* the download's failure in a word or two ("Not owned"); "" none */
 	char steam_error[16];
 	/* Steam's tags it has (WORKSHOP_TAG_*) */
@@ -208,6 +213,10 @@ WORKSHOP_BROWSER_FULL_DESCRIPTION_SIZE; NULL when it has none): the
 caller frees each; all NULL when it returns -1 */
 int workshop_browser_read_details_full(const char *text, int length, struct workshop_browser_item *items,
 	int maximum, char **full);
+/* Steam's result for the answer's first item (1: there; 9: Steam doesn't
+show it, an item that is private, friends-only or removed), -1 when the
+answer is not one */
+long long workshop_browser_read_details_result(const char *text, int length);
 /* the item ids on a page of Steam's public Workshop browse page, each once,
 in the page's order: its list's items (the page carries the list as data),
 or, on a page without it, the digits after each "filedetails/?id=": how many */
@@ -228,6 +237,12 @@ int workshop_browser_read_profile_name(const char *text, int length, char *name,
 int workshop_browser_id_valid(const char *text);
 /* the page of an item in the Steam client: steam://url/CommunityFilePage/<id>; 0 for a bad id */
 int workshop_browser_steam_url(const char *id, char *url, int size);
+/* an item's picture address asking Steam's picture host for it at most
+WORKSHOP_BROWSER_PREVIEW_WIDTH wide and as high (its own query, Steam's
+"?imw=...&imh=...&ima=fit&impolicy=Letterbox"): pictures past
+POSIX_UI_IMAGE_LARGEST can't be decoded, and the smaller copy is a tenth of
+the bytes. 0 when it doesn't fit in out */
+int workshop_browser_picture_url(const char *url, char *out, int size);
 /* a kind's words ("Multiplayer", "Campaign", "Campaign + Multiplayer", "Game types", "Item") */
 const char *workshop_browser_kind_name(const char *kind);
 /* a state's word ("Installed") */
@@ -308,9 +323,15 @@ void workshop_browser_own_library(void);
 /* whether the item is in the game's own library (what its Workshop got),
 not only in a Steam library of Steam's */
 int workshop_browser_in_own_library(int index);
-/* CANCEL on a GET: the download stopped, its part deleted, the item back
-to Not installed (0 when it isn't being got) */
+/* STOP on a GET: the download stopped, its part kept (GET goes on from
+it); the Steam client's subscription undone where the GET made one (0 when
+it isn't being got) */
 int workshop_browser_cancel(int index);
+/* whether the game's own download left a part of the item (stopped, or
+failed) with no download of it running; DELETE: that part deleted (after a
+confirm: the Guide's), the item back to Not installed */
+int workshop_browser_part_kept(int index);
+int workshop_browser_discard(int index);
 /* the list failed, or the last page asked for did and the list is the one
 before: "Offline" (no answer) or "Failed"; "" when it didn't */
 const char *workshop_browser_list_why(void);
@@ -357,9 +378,11 @@ steamcmd: downloaded), the bridge turned on for it (the player's yes):
 0 with why (one or two words and what to do) when it can't be */
 /* WORKSHOP_CHECK_*: the item asked of Steam (its details, no key) before
 the player is asked: OK with Steam's own title and size for a Halo CE item
-of MCC's (consumer app 976730, tag Halo1); REFUSED otherwise; FAILED
-without an answer. workshop_join_check starts it (0: a bad id) */
-enum { WORKSHOP_CHECK_NONE = 0, WORKSHOP_CHECK_ASKING, WORKSHOP_CHECK_OK, WORKSHOP_CHECK_REFUSED, WORKSHOP_CHECK_FAILED };
+of MCC's (consumer app 976730, tag Halo1); HIDDEN when Steam doesn't show
+the item to everyone (private, friends-only or removed); REFUSED otherwise;
+FAILED without an answer. workshop_join_check starts it (0: a bad id) */
+enum { WORKSHOP_CHECK_NONE = 0, WORKSHOP_CHECK_ASKING, WORKSHOP_CHECK_OK, WORKSHOP_CHECK_REFUSED, WORKSHOP_CHECK_FAILED,
+	WORKSHOP_CHECK_HIDDEN };
 int workshop_join_check(const char *id);
 int workshop_join_checked(char *title, int title_size, long long *size);
 int workshop_join_start(const char *id, char *why, int size);

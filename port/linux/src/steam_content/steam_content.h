@@ -25,7 +25,8 @@ hcontent_file), the manifest's request code, the depot's decryption key
 and the content servers; then fetch the manifest (filenames decrypted),
 and each file's chunks (AES, then LZMA or Zstandard, SHA-1 checked) from
 the content servers, a few at a time, retried on another server when one
-fails. Files already whole (their SHA-1 matches) are kept, so a stopped
+fails (a server that keeps failing rests a while; each chunk is tried for
+about five minutes, the wait between tries growing). Files already whole (their SHA-1 matches) are kept, so a stopped
 download resumes. The item lands in <library>/steamapps/workshop/content/
 976730/<id>/, the same layout as Steam's, so the game's Workshop code
 reads it in place (steam_workshop.c).
@@ -74,6 +75,8 @@ enum
 	STEAM_CONTENT_TOO_LARGE,
 	/* not enough free space on the disk for it */
 	STEAM_CONTENT_DISK_FULL,
+	/* Steam's content servers kept failing (they had answered: not offline) */
+	STEAM_CONTENT_SERVERS,
 };
 
 /* the size limits when the program gives none: an item's files together, and one file */
@@ -112,6 +115,9 @@ struct steam_content_progress
 	/* the item's files' bytes: written (or found whole) and all */
 	unsigned long long done;
 	unsigned long long total;
+	/* DOWNLOADING: a chunk has failed more than once and is being tried
+	again (with a growing wait, on other content servers) */
+	int retrying;
 };
 
 /* ---------- the program's side (set before anything else) */
@@ -168,7 +174,7 @@ void steam_content_sign_out(void);
 /* the threads told to stop and waited for (the game closing) */
 void steam_content_shutdown(void);
 
-/* "Not owned", "Sign in", "Offline", "Failed", "Cancelled"; "" for OK */
+/* "Not owned", "Sign in", "Offline", "Steam busy", "Failed", "Cancelled"; "" for OK */
 const char *steam_content_error_text(int error);
 
 /* ---------- the pieces, for the tests */

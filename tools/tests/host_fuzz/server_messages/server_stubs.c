@@ -182,6 +182,10 @@ long opensauce_maps_join_refusal(void);
 long opensauce_maps_join_refusal(void) { return 0; }
 long p2p_set_game_kind(void);
 long p2p_set_game_kind(void) { return 0; }
+long p2p_set_game_population(void);
+long p2p_set_game_population(void) { return 0; }
+long mpbots_machine_is_bot(void);
+long mpbots_machine_is_bot(void) { return 0; }
 long game_time_end(void);
 long game_time_end(void) { return 0; }
 long game_unload(void);
@@ -257,6 +261,8 @@ long network_connection_connected(void);
 long network_connection_connected(void) { return 0; }
 long network_connection_delete(void);
 long network_connection_delete(void) { return 0; }
+long network_connection_get_datagram_port(void);
+long network_connection_get_datagram_port(void) { return 0; }
 long network_connection_idle(void);
 long network_connection_idle(void) { return 0; }
 long network_connection_new(void);
@@ -293,6 +299,8 @@ long network_distributed_lobby_budget_reset(void);
 long network_distributed_lobby_budget_reset(void) { return 0; }
 long network_distributed_machine_gone(void);
 long network_distributed_machine_gone(void) { return 0; }
+long network_game_client_get_connection(void);
+long network_game_client_get_connection(void) { return 0; }
 long network_game_client_get_game(void);
 long network_game_client_get_game(void) { return 0; }
 long network_game_client_get_local_machine_index(void);
@@ -341,6 +349,8 @@ long player_ui_local_player_wants_to_play_multiplayer(void);
 long player_ui_local_player_wants_to_play_multiplayer(void) { return 0; }
 long profile_names_local_game_name(void);
 long profile_names_local_game_name(void) { return 0; }
+long server_matchmaking_pregame(void);
+long server_matchmaking_pregame(void) { return 0; }
 long team_change_late_joiner(void);
 long team_change_late_joiner(void) { return 0; }
 long transport_get_key(void);
@@ -389,3 +399,27 @@ void *system_malloc(long size);
 void *system_malloc(long size) { return malloc((size_t)size); }
 void system_free(void *pointer);
 void system_free(void *pointer) { free(pointer); }
+/* the OpenCE compatibility wire's game side (opence_wire_game.c): a host
+that hosts its rules, so the join word's reading with feature bits is
+fuzzed too; none needed now, so every machine is admitted */
+struct game_variant;
+struct network_game_server;
+int opence_wire_host_takes_features(void);
+int opence_wire_host_takes_features(void) { return 1; }
+int opence_wire_host_reads_features(void);
+int opence_wire_host_reads_features(void) { return 1; }
+int opence_wire_host_lobby_status(void);
+int opence_wire_host_lobby_status(void) { return 1; }
+void opence_wire_lobby_host_frame(void);
+void opence_wire_lobby_host_frame(void) { }
+unsigned opence_wire_host_advertised_version(unsigned announce);
+unsigned opence_wire_host_advertised_version(unsigned announce) { return announce; }
+static int opence_wire_stub_word;
+void opence_wire_host_join_features(int word);
+void opence_wire_host_join_features(int word) { opence_wire_stub_word = word; }
+int opence_wire_host_admission_refused(long machine_index, int local);
+int opence_wire_host_admission_refused(long machine_index, int local) { (void)machine_index; (void)local; return 0; }
+unsigned opence_wire_host_machine_features(long machine_index);
+unsigned opence_wire_host_machine_features(long machine_index) { (void)machine_index; return 0; }
+int opence_wire_host_round_rule(struct game_variant const *variant);
+int opence_wire_host_round_rule(struct game_variant const *variant) { (void)variant; return 0; }

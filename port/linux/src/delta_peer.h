@@ -107,6 +107,16 @@ enum
 	this after its last change: a tag is the client's word, and flipping it
 	must not keep the host rearranging teams */
 	DELTA_PEER_PARTY_TAG_HOLD = 30000,
+	/* a client's match ticket (MATCH_TICKET): at once, and again this often
+	while it has one; a host takes a machine's new ticket at most this often
+	(the host checks each new one's signature) */
+	DELTA_PEER_MATCH_TICKET_INTERVAL = 3000,
+	/* (the first DELTA_PEER_MATCH_TICKET_QUICK sends after WELCOME or a new
+	ticket go this often: a lost one is sent again well inside the host's
+	shortest wait for it) */
+	DELTA_PEER_MATCH_TICKET_SOON = 500,
+	DELTA_PEER_MATCH_TICKET_QUICK = 4,
+	DELTA_PEER_MATCH_TICKET_HOLD = 1000,
 
 	/* moderation (milliseconds where a time): the host takes MOD_ACTION
 	from a machine at most this often (and at once); checks a machine's
@@ -155,6 +165,16 @@ enum
 	server_reports.c, take fewer still) */
 	DELTA_PEER_REPORT_RATE = 1,
 	DELTA_PEER_REPORT_BURST = 3,
+	/* the scripts' rcon (server/docs/lua.md, Scripts' rcon), budgets of their
+	own beside the ones above (a script's lines come as fast as it prints
+	them): SCRIPT_COMMAND a host takes from one machine, and a client sends,
+	a second (and at once); SCRIPT_LINE a client takes from its host (the
+	host sends a machine at most DELTA_PEER_SCRIPT_RATE a second, so twice
+	that leaves room for a late datagram) */
+	DELTA_PEER_SCRIPT_RATE = 30,
+	DELTA_PEER_SCRIPT_BURST = 30,
+	DELTA_PEER_SCRIPT_LINE_RATE = 60,
+	DELTA_PEER_SCRIPT_LINE_BURST = 120,
 
 	/* voice (docs/delta/peer.md, Voice), budgets of its own beside the ones
 	above (50 frames a second would take a machine's whole budget): VOICE_UP
@@ -408,7 +428,7 @@ struct delta_peer_lobby_host
 	int (*ready)(void *context, int machine_index, int player, int ready);
 };
 
-/* a host's reports (the dedicated server's: server/src/server_reports.c); a
+/* a host's reports (the dedicated server's: port/linux/host/server_reports.c); a
 host with none does not offer reports */
 struct delta_peer_report_host
 {
@@ -420,6 +440,22 @@ struct delta_peer_report_host
 	the site names it) */
 	int (*report)(void *context, int machine_index, const struct delta_wire_report *report, int *flags,
 		unsigned char *clip_token);
+};
+
+/* the scripts' rcon (server/docs/lua.md, Scripts' rcon): the host's server
+scripts get a machine's command (its session agreed to script_rcon; read and
+checked for its shape, not what it says) */
+struct delta_peer_script_host
+{
+	void *context;
+	void (*command)(void *context, int machine_index, const struct delta_wire_script_command *command);
+};
+
+/* ... and a client's scripts the host's lines for its player */
+struct delta_peer_script_client
+{
+	void *context;
+	void (*line)(void *context, const struct delta_wire_script_line *line);
 };
 
 /* voice: where a game's machines' players are, as the host's game has them
@@ -502,7 +538,7 @@ struct delta_peer_shadowrun
 };
 
 /* a host's server badge (the dedicated server's: its certificate and its
-link key, server/src/server_link.h); a host with none does not offer
+link key, port/linux/host/server_link.h); a host with none does not offer
 server_badge */
 struct delta_peer_badge_host
 {
@@ -758,12 +794,18 @@ struct delta_peer_host_peer
 	unsigned char party_tag[DELTA_WIRE_PARTY_TAG_SIZE];
 	delta_u32 party_tag_time;
 	int party_tag_changes;
+	/* matchmaking: the ticket it showed (has_match_ticket 0: none), when it
+	last changed, and how many times (the game checks each new one) */
+	int has_match_ticket;
+	unsigned char match_ticket[DELTA_WIRE_MATCH_TICKET_SIZE];
+	delta_u32 match_ticket_time;
+	unsigned int match_ticket_serial;
 };
 
 /* the room for a signed legacy table going out or coming in: the console
 relays none (it sets only the serial hook, to DELTA_WIRE_TABLE_NONE: relaying()
 is false),
-and its 64 MB do not keep 32 KB for one */
+and its 64 MB do not keep 128 KB for one */
 #ifdef HALO_XBOX_CONSOLE
 #define DELTA_PEER_TABLE_BYTES 1
 #else
@@ -779,8 +821,9 @@ struct delta_peer_table_in
 	int from;
 	delta_u32 serial;
 	delta_u32 total;
-	/* the pieces in (bit n: the piece at n * DELTA_WIRE_TABLE_CHUNK) */
-	delta_u32 pieces;
+	/* the pieces in (bit n % 32 of word n / 32: the piece at
+	n * DELTA_WIRE_TABLE_CHUNK) */
+	delta_u32 pieces[(DELTA_WIRE_TABLE_CHUNKS + 31) / 32];
 	delta_u32 time;
 	unsigned char data[DELTA_PEER_TABLE_BYTES];
 };
@@ -804,6 +847,9 @@ struct delta_peer
 	int roster_dirty;
 	delta_u32 roster_time;
 	int roster_sent;
+	/* the machines of the game that are the host's computer players
+	(delta_peer_set_bot_machines) */
+	unsigned char bot_machines[DELTA_PEER_MAXIMUM_MACHINES];
 	/* the game's map (delta_peer_set_map), and a number raised each time it
 	changes (0: none set) */
 	struct delta_wire_map map;
@@ -920,6 +966,14 @@ struct delta_peer
 	/* reports: the host's (NULL: none, not offered); the client's last
 	REPORT's sequence, and the results heard (how many, the last) */
 	const struct delta_peer_report_host *report_host;
+	/* the scripts' rcon: the host's and the client's (NULL: none, and
+	script_rcon not offered), each machine's SCRIPT_COMMAND budget (the
+	host's), and the client's budgets for SCRIPT_LINE and its own commands */
+	const struct delta_peer_script_host *script_host;
+	const struct delta_peer_script_client *script_client;
+	struct delta_rate script_rates[DELTA_PEER_MAXIMUM_MACHINES];
+	struct delta_rate client_script_line_rate;
+	struct delta_rate client_script_command_rate;
 	delta_u32 report_sequence;
 	delta_u32 report_results;
 	struct delta_wire_report_result report_result;
@@ -929,6 +983,16 @@ struct delta_peer
 	unsigned char party_tag[DELTA_WIRE_PARTY_TAG_SIZE];
 	delta_u32 party_tag_time;
 	int party_tag_sent;
+
+	/* matchmaking: the client's ticket (has_match_ticket 0: none) and when
+	it last went to the host (0: not since it changed); the host's word that
+	it is in matchmaking mode (it offers match_ticket then) */
+	int has_match_ticket;
+	unsigned char match_ticket[DELTA_WIRE_MATCH_TICKET_SIZE];
+	delta_u32 match_ticket_time;
+	/* (sends since WELCOME or the ticket changed) */
+	int match_ticket_sent;
+	int match_host;
 
 	/* object sync: the client's (NULL: none, and what the host says of its
 	objects is dropped) */
@@ -1076,6 +1140,16 @@ int delta_peer_machine_legacy_version(const struct delta_peer *peer, int machine
 /* ... and the platform its HELLO's key names: 0 (unknown) for one without a
 session */
 int delta_peer_machine_platform(const struct delta_peer *peer, int machine_index);
+/* the host's: which machines of its game are its own computer players (the
+multiplayer bots, port/linux/game/mpbots.c: a machine with no connection,
+one player each), bots[machine_index] not 0 for each (NULL: none). Each
+client that agreed to platform is told in its roster (DELTA_ROSTER_BOT);
+others hear nothing of them. Called each frame, before delta_peer_host_frame */
+void delta_peer_set_bot_machines(struct delta_peer *peer, const unsigned char *bots);
+/* whether a machine of the game is a computer player's: the host's as it
+set them, a client's as its host's roster said (12 seconds after the roster
+last named it, no longer) */
+int delta_peer_machine_is_bot(const struct delta_peer *peer, delta_u32 now, int machine_index);
 
 /* ---------- moderation (docs/delta/peer.md, Moderation)
 
@@ -1212,6 +1286,47 @@ void delta_peer_client_set_party_tag(struct delta_peer *peer, const unsigned cha
 /* (host) a machine's party tag into tag: 1, or 0 for none (no session,
 not agreed, in no party) */
 int delta_peer_machine_party_tag(const struct delta_peer *peer, int machine_index, unsigned char *tag);
+
+/* ---------- match tickets (docs/delta/peer.md, Match tickets)
+
+A client the network matched into a host's game shows the host its ticket
+(MATCH_TICKET, both agreed to match_ticket), at once and every
+DELTA_PEER_MATCH_TICKET_INTERVAL; the host keeps each machine's last, and
+offers match_ticket only while it is in matchmaking mode. Checking the
+ticket is the game's (port/linux/host/server_matchmaking.c). */
+
+/* (client) its ticket (NULL: none) */
+void delta_peer_client_set_match_ticket(struct delta_peer *peer, const unsigned char *ticket);
+/* (host) whether it is in matchmaking mode (it offers match_ticket) */
+void delta_peer_set_match_host(struct delta_peer *peer, int on);
+/* (host) a machine's ticket into ticket (DELTA_WIRE_MATCH_TICKET_SIZE) and
+its serial (raised each time it changes): 1, or 0 for none */
+int delta_peer_machine_match_ticket(const struct delta_peer *peer, int machine_index, unsigned char *ticket,
+	unsigned int *serial);
+
+/* ---------- the scripts' rcon (server/docs/lua.md, Scripts' rcon)
+
+The host's server scripts send a machine's player a line (SCRIPT_LINE),
+and a client's scripts send the host a command (SCRIPT_COMMAND), each only
+where both agreed to script_rcon. Each side keeps to its budget; what is
+past it is dropped (the game's side paces its lines to stay under it). */
+
+/* (host) its scripts (NULL: none; script_rcon is then not offered to
+clients that say HELLO from now) */
+void delta_peer_set_script_host(struct delta_peer *peer, const struct delta_peer_script_host *host);
+/* (host) whether a machine's session agreed to script_rcon */
+int delta_peer_script_capable(const struct delta_peer *peer, int machine_index);
+/* (host) a line to a machine: 1 if it went */
+int delta_peer_send_script_line(struct delta_peer *peer, int machine_index, const struct delta_wire_script_line *line);
+/* (client) where its host's lines go (NULL: none; script_rcon is then not
+offered in the HELLOs from now) */
+void delta_peer_set_script_client(struct delta_peer *peer, const struct delta_peer_script_client *client);
+/* (client) whether the host agreed to script_rcon */
+int delta_peer_client_script_ready(const struct delta_peer *peer);
+/* (client) a command to the host: 1 if it went (0: not agreed, refused by
+the writer, or past the budget) */
+int delta_peer_client_script_command(struct delta_peer *peer, delta_u32 now,
+	const struct delta_wire_script_command *command);
 
 /* ---------- reports (docs/delta/peer.md, Reports)
 
@@ -1446,9 +1561,8 @@ the way in). The signed legacy table's "platform_policy" section is to tune
 it here; for now the defaults stand */
 void delta_peer_platform_policy(int platform, struct delta_platform_key *key);
 
-/* this machine's platform key; a game's machine's (0 if not known) */
+/* this machine's platform key */
 void delta_peer_local_key(struct delta_platform_key *key);
-int delta_peer_machine_key(int machine_index, struct delta_platform_key *key);
 /* a player's platform (enum delta_platform; unknown if its machine did not
 say, or did not agree to platform): for the scoreboard's icons */
 int delta_peer_player_platform(int player_index);
@@ -1484,6 +1598,11 @@ int delta_peer_game_machine_lacks(int machine_index, int capability);
 /* ... and the game modes its HELLO said it plays (delta_peer_machine_modes;
 0 while this host has no Delta, or the machine no session) */
 unsigned delta_peer_game_machine_modes(int machine_index);
+/* whether a machine of the game is a computer player's (the multiplayer
+bots): this machine's own, or, on a client, as its host's roster says (only
+to a client that agreed to platform: DELTA_ROSTER_BOT). 0 for any other, and
+in a game of a host that says nothing of them (an older build, OpenCE's) */
+int delta_peer_game_machine_is_bot(int machine_index);
 /* whether a player's machine agreed to a capability with the host, as this
 machine knows it (its own, the host's, the roster's); none for a player
 without one */
@@ -1520,6 +1639,17 @@ void delta_peer_game_set_team_host(const struct delta_peer_team_host *host);
 and, on the host, a machine's (delta_peer_machine_party_tag) */
 void delta_peer_game_set_party_tag(const unsigned char *tag);
 int delta_peer_game_machine_party_tag(int machine_index, unsigned char *tag);
+/* match tickets: this machine's ticket for the game it joins (the
+matchmaking client's; NULL: none), and, on the host, matchmaking mode on or
+off and a machine's ticket (delta_peer_machine_match_ticket) */
+void delta_peer_game_set_match_ticket(const unsigned char *ticket);
+void delta_peer_game_set_match_host(int on);
+int delta_peer_game_machine_match_ticket(int machine_index, unsigned char *ticket, unsigned int *serial);
+/* (host) the account a machine's first local player is verified as, with a
+proof bound to this host and of this network (DELTA_WIRE_PLAYER_ID_SIZE
+bytes into account): 1, else 0 (none yet, or not such a proof). A
+matchmaking server admits a profile's ticket only from that account */
+int delta_peer_game_machine_verified_account(int machine_index, unsigned char *account);
 int delta_peer_game_team_ready(void);
 unsigned int delta_peer_game_team_request(int player, int team);
 unsigned int delta_peer_game_team_result(struct delta_wire_team_result *result);
@@ -1530,13 +1660,22 @@ proved it on joining. 1 and its fields in badge; 0 not known yet; -1 none
 struct server_badge;
 int delta_peer_game_server_badge(struct server_badge *badge);
 
-/* reports (port/linux/game/report_player.c, server/src/server_reports.c):
+/* reports (port/linux/game/report_player.c, port/linux/host/server_reports.c):
 the host's report host (NULL: none); the client's report of a machine's
 player (the absolute index of their player datum), with clip when the
 reporter would attach one, and the results heard (a clip goes with the
 token the host sent back) */
 void delta_peer_game_set_report_host(const struct delta_peer_report_host *host);
 int delta_peer_game_report_ready(void);
+/* the scripts' rcon (port/linux/game/script_rcon.c): the host's scripts
+(NULL: none), the machines that agreed to it and a line to one; the
+client's scripts, whether its host agreed, and a command to it */
+void delta_peer_game_set_script_host(const struct delta_peer_script_host *host);
+int delta_peer_game_script_capable(int machine_index);
+int delta_peer_game_send_script_line(int machine_index, const struct delta_wire_script_line *line);
+void delta_peer_game_set_script_client(const struct delta_peer_script_client *client);
+int delta_peer_game_script_ready(void);
+int delta_peer_game_script_command(const struct delta_wire_script_command *command);
 /* the lobby's READY (port/linux/game/lobby_screen.c): the host's lobby
 (NULL: none, lobby_ready not offered) and its state for the clients; the
 client's word for its player, and the host's state as last heard (its

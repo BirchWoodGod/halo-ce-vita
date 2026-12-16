@@ -172,7 +172,8 @@ enum
 };
 
 /* Privacy's rows (the overlay's; the Chupathingy menus' page
-has the same: tools/port_settings.py) */
+has the same: tools/port_settings.py). The stats sent and Discord's status
+are Network Setup's PRIVACY's, their one row in the menus */
 enum
 {
 	_privacy_game,
@@ -195,12 +196,6 @@ static struct privacy_row const privacy_rows[] =
 {
 	{ "SHARE MY PROFILE", _privacy_game, "network.share_profile", { "false", "true" }, { "OFF", "ON" },
 		"Show your verified Delta name to Chupathingy players." },
-	{ "RECORD GAMES I JOIN", _privacy_game, "network.report_joined_games", { "true", "false" }, { "ON", "OFF" },
-		"Report the games you join." },
-	{ "RECORD GAMES I HOST", _privacy_game, "network.report_hosted_games", { "true", "false" }, { "ON", "OFF" },
-		"Report the games you host." },
-	{ "DELTA STATS DETAIL", _privacy_game, "network.report_events", { "true", "false" }, { "ON", "OFF" },
-		"Send kills, weapons and medals as host." },
 	{ "HIDE MY RECORD", _privacy_site, "hide_stats", { "false", "true" }, { "NO", "YES" },
 		"Hide your record from other players." },
 	{ "HIDE MY HEATMAPS", _privacy_site, "hide_heatmaps", { "false", "true" }, { "NO", "YES" },
@@ -216,10 +211,6 @@ static struct privacy_row const privacy_rows[] =
 		{ "FRIENDS", "ANYONE", "INVITE ONLY" }, "Who can join your game from Delta." },
 	{ "SHOW MY STATUS TO", _privacy_site, "clan_presence", { "friends", "friends_and_clan" },
 		{ "FRIENDS", "FRIENDS AND CLAN" }, "Who sees when you're on and what you play." },
-#ifndef HALO_CONSOLE_NO_DISCORD
-	{ "DISCORD STATUS", _privacy_game, "discord.presence", { "full", "minimal", "off" }, { "FULL", "MINIMAL", "OFF" },
-		"What Discord shows while you play." },
-#endif
 	{ "SHOW PROFILE NAMES", _privacy_game, "display.profile_names", { "true", "false" }, { "ON", "OFF" },
 		"Show players by their Delta names." },
 };
@@ -2335,7 +2326,7 @@ static void draw_privacy(
 	{
 		struct privacy_row const *row = &privacy_rows[index];
 		char const *row_group = row->kind == _privacy_site ? "ON THE SITE" :
-			!strcmp(row->name, "discord.presence") || !strcmp(row->name, "display.profile_names") ? "ELSEWHERE" : "IN GAMES";
+			!strcmp(row->name, "display.profile_names") ? "ELSEWHERE" : "IN GAMES";
 		short value = privacy_value(row);
 		boolean picked = profile_screen.in_panel && index == profile_screen.row;
 		boolean off = value == NONE;

@@ -194,7 +194,11 @@ int cabinet_import_open(struct cabinet_import *import, const char *path, const c
 	import->error_size = error_size;
 	import->progress = progress;
 	import->context = context;
-	snprintf(import->folder, sizeof(import->folder), "%s/%s", destination, folder);
+	/* (by the name the game's paths give it, maps_ce: in its game's folder,
+	assets_halo/ce, game_assets.h) */
+	snprintf(import->destination, sizeof(import->destination), "%s", destination);
+	snprintf(import->folder_name, sizeof(import->folder_name), "%s", folder);
+	platform_assets_folder(destination, folder, import->folder, sizeof(import->folder));
 	import->descriptor = open(path, O_RDONLY | O_LARGEFILE | O_CLOEXEC);
 	if (import->descriptor < 0)
 		return cabinet_fail(import, "Could not open %s.", path);
@@ -218,7 +222,7 @@ void cabinet_import_close(struct cabinet_import *import)
 it says so) */
 static int folder_make(struct cabinet_import *import)
 {
-	posix_make_directory(import->folder);
+	platform_assets_folder_make(import->destination, import->folder_name, import->folder, sizeof(import->folder));
 	return 1;
 }
 

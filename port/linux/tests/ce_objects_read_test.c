@@ -3,7 +3,7 @@ CE_OBJECTS_READ_TEST.C
 
 Tests of how our client reads a Custom Edition server's object and player
 deltas (port/linux/src/ce_objects_read.c): objects and actions written by
-our own dedicated server's writers (server/platform/ce_messages.c) read
+our own dedicated server's writers (port/linux/host/ce_messages.c) read
 back, and fields made hostile by hand refused or left out. Run by
 tools/test_ce_client.py.
 

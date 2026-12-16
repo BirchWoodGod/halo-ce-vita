@@ -702,6 +702,16 @@ def host_map(name, kind):
     return name
 
 
+def joiner_input(kind, seed):
+    """The scripted input of a copy that joins a game in progress. OpenCE's
+    bot input presses A, B, X and Y at random in the lobby too, where Y opens
+    its ADD PLAYER screen: its pregame screen then never asks for its
+    player, so it sat out the game in progress and joined the next one (game
+    issue #2795, the rejoin step). Their joiners only look about; ours walk
+    and shoot as before."""
+    return f"look:{seed}" if kind == "theirs" else f"bot:{seed}"
+
+
 def plan(args):
     global JOIN_DELAY, START_DELAY
     JOIN_DELAY = getattr(args, "join_delay", None) or JOIN_DELAY
@@ -726,8 +736,8 @@ def plan(args):
         client = dict(join_test, HALO_NET_ADDRESS=client_address, HALO_NET_BROADCAST=host_address,
             HALO_TEST_INPUT=f"bot:{17 + number}")
         late = dict(join_test, HALO_NET_ADDRESS=late_address, HALO_NET_BROADCAST=host_address,
-            HALO_TEST_INPUT=f"bot:{29 + number}")
-        back = dict(client, HALO_TEST_INPUT=f"bot:{37 + number}")
+            HALO_TEST_INPUT=joiner_input(client_kind, 29 + number))
+        back = dict(client, HALO_TEST_INPUT=joiner_input(client_kind, 37 + number))
         # (our own baseline's first client also shoots through walls: the line_of_sight step)
         if name == "control-ours":
             client["HALO_NETWORK_TEST_SHOOT_WALLS"] = "true"
@@ -750,8 +760,8 @@ def plan(args):
             client = dict(join_test, HALO_NET_ADDRESS=client_address, HALO_NET_BROADCAST=host_address,
                 HALO_TEST_INPUT=f"bot:{61 + more}")
             late = dict(join_test, HALO_NET_ADDRESS=late_address, HALO_NET_BROADCAST=host_address,
-                HALO_TEST_INPUT=f"bot:{67 + more}")
-            back = dict(client, HALO_TEST_INPUT=f"bot:{71 + more}")
+                HALO_TEST_INPUT=joiner_input(client_kind, 67 + more))
+            back = dict(client, HALO_TEST_INPUT=joiner_input(client_kind, 71 + more))
             directions.append({"name": name, "variants": mode_variants, "mode": mode, "copies": [
                 (f"{name}/host-{host_kind}", host_kind, host, 0, HARD_LIMIT),
                 (f"{name}/client-{client_kind}", client_kind, client, JOIN_DELAY, HARD_LIMIT),

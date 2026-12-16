@@ -82,7 +82,7 @@ its shader up by its address.
 #include <stdlib.h>
 #include <string.h>
 
-int config_boolean(const char *name);
+int config_opensauce_effects(void);
 
 /* ---------- constants */
 
@@ -418,9 +418,9 @@ void opensauce_shader_extensions_tags_loaded(
 			"the bgfx renderer only: drawn without them");
 		return;
 	}
-	if (!config_boolean("display.opensauce_shaders"))
+	if (!config_opensauce_effects())
 	{
-		shader_extensions_log("display.opensauce_shaders is off: model shaders drawn without their extensions");
+		shader_extensions_log("display.opensauce_effects is off: model shaders drawn without their extensions");
 		return;
 	}
 	shader_extensions.tag_instances = tag_instances;

@@ -10,19 +10,38 @@ network, its own save root and home):
   sandbox: package, io, require and load are not there, and
   execute_script("crash") and core_save are refused and logged, the game
   playing on;
+- execute_chimera_command does the commands the game has (fov, af, mouse
+  sensitivity, show_fps), accepts the ones it has nothing for and refuses
+  and logs the rest;
+- an Xbox map's tag index works for get_tag and spawn_object;
+- Lua 5.1 / LuaJIT idioms (bit, bit32, getfenv, setfenv, math.pow, unpack, loadstring) work, and
+  get_tag takes a tag group by name;
+- tick_rate sets the game's speed, except for a map's own script;
 - what a script prints has every address but loopback written as a tag.
 
 Usage: python3 tools/test_lua_sandbox.py --binary <game> --maps <Xbox maps>
 (the game: build/linux64/chupathingy, or the Mac app's
 Contents/MacOS/chupathingy).
+
+Or on the 64-bit Android app: python3 tools/test_lua_sandbox.py --adb
+<device serial>, with the app installed on a test emulator whose data folder
+has the Xbox maps already, and adb as root there (adb root: an emulator
+image without the Play Store), since the app's log is the app's alone. The scripts go in its data folder's
+lua/scripts/global, debug.lua_sandbox_all in its config.toml for the second
+run, and each run plays for a while and is stopped; the game's ticks aren't
+counted there (the determinism recorder takes its settings from the
+environment, which the app has none of), "alive 200" shows it played on.
+The data folder's init.txt, scripts and config.toml are put back after.
 """
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 TICKS = 240
 TIME_LIMIT = 300
@@ -98,12 +117,45 @@ LOOPS = {
     ),
 }
 
+SHIMS = {
+    "shims.lua": (
+        "clua_version = 2.056\n"
+        "local n = 0\n"
+        "function OnTick()\n"
+        "  n = n + 1\n"
+        "  if n ~= 3 then return end\n"
+        "  console_out('shim: bit ' .. table.concat({bit.band(0xFF00, 0x0FF0), bit.bor(1, 2, 4), bit.bxor(5, 3),\n"
+        "    bit.lshift(1, 31), bit.rshift(-1, 28), bit.arshift(-16, 2), bit.bnot(0), bit.tobit(0xFFFFFFFF),\n"
+        "    bit.rol(0x80000001, 1), bit.ror(1, 1), bit.bswap(0x12345678), bit.band(3.0, 1), bit.band(-1, 0xFF)}, ','))\n"
+        "  console_out('shim: hex ' .. bit.tohex(255) .. ',' .. bit.tohex(255, -2) .. ',' .. bit.tohex(-1, 4))\n"
+        "  console_out('shim: math ' .. math.pow(2, 10) .. ',' .. math.log10(1000) .. ',' .. math.floor(math.atan2(1, 1) * 4 + 0.5))\n"
+        "  console_out('shim: unpack ' .. select('#', unpack({1, 2, 3})) .. ' getn ' .. table.getn({1, 2, 3}))\n"
+        "  console_out('shim: loadstring ' .. tostring(loadstring('return 7')()) .. ' ' .. tostring(loadstring('x =')))\n"
+        "  console_out('shim: bytecode ' .. tostring(loadstring('\\27Lua')))\n"
+        "  local function inner() return fenv_value end\n"
+        "  local same = setfenv(inner, {fenv_value = 42}) == inner\n"
+        "  console_out('shim: fenv ' .. tostring(same) .. ' ' .. tostring(inner()) .. ' ' .. tostring(getfenv(inner).fenv_value) ..\n"
+        "    ' ' .. tostring(getfenv(0) == _G) .. ' ' .. tostring(getfenv(print) == _G) .. ' ' .. tostring(fenv_value) ..\n"
+        "    ' ' .. tostring(pcall(setfenv, print, {})))\n"
+        "  console_out('shim: bit32 ' .. table.concat({bit32.band(0xFFFFFFFF, 0xFF), bit32.lshift(1, 31), bit32.rshift(0x80000000, 31),\n"
+        "    bit32.arshift(0x80000000, 31), bit32.extract(0xF0, 4, 4), bit32.replace(0, 0xF, 4, 4), bit32.lrotate(0x80000000, 1),\n"
+        "    bit32.bnot(0), bit32.lshift(1, 32), tostring(bit32.btest(1, 2))}, ','))\n"
+        "  console_out('shim: group ' .. tostring(get_tag('weapon', 'weapons/pistol/pistol')) .. ' ' ..\n"
+        "    tostring(get_tag('not_a_group', 'x')))\n"
+        "  set_callback('tick', '')\n"
+        "end\n"
+        "set_callback('tick', 'OnTick')\n"
+    ),
+}
+
 SANDBOX = {
     "sandbox.lua": (
         "clua_version = 2.056\n"
         "console_out('sandbox: package ' .. type(package) .. ' io ' .. type(io) .. ' require ' .. type(require)\n"
         "  .. ' load ' .. type(load) .. ' sandboxed ' .. tostring(sandboxed))\n"
+        "console_out('sandbox: shims ' .. type(bit) .. ' ' .. type(loadstring) .. ' ' .. type(unpack) .. ' ' .. type(bit32) .. ' ' .. type(getfenv) .. ' ' .. type(setfenv))\n"
         "function OnTick()\n"
+        "  console_out('sandbox: tick_rate ' .. tick_rate(60))\n"
         "  execute_script('crash')\n"
         "  execute_script('(begin (core_save))')\n"
         "  execute_script('(set game_speed 5)')\n"
@@ -114,6 +166,77 @@ SANDBOX = {
         "  console_out('sandbox: after crash')\n"
         "  console_out('addresses 8.8.8.8:2302 192.168.1.5 [2001:db8::1]:2302 127.0.0.1:2302 ::1 12:30:45')\n"
         "  console_out('more IP:8.8.4.4 player_1.1.1.1 2001:db8::2. ::ffff:9.9.9.9 end')\n"
+        "  set_callback('tick', '')\n"
+        "end\n"
+        "set_callback('tick', 'OnTick')\n"
+    ),
+}
+
+# (an Xbox map's tag index: a tag's group, id and path and spawn_object work; its
+# tag data, laid out as the Xbox has it, is not read)
+TAGS = {
+    "tags.lua": (
+        "clua_version = 2.056\n"
+        "local n = 0\n"
+        "function OnTick()\n"
+        "  n = n + 1\n"
+        "  if n ~= 60 then return end\n"
+        "  local pistol = get_tag('weap', 'weapons\\\\pistol\\\\pistol')\n"
+        "  local scenario = get_tag('scnr', 'levels\\\\b30\\\\b30')\n"
+        "  console_out('tags: found ' .. tostring(pistol ~= nil) .. ' ' .. tostring(scenario ~= nil) .. ' ' ..\n"
+        "    tostring(get_tag('weap', 'weapons\\\\no\\\\such')))\n"
+        "  local id = read_dword(pistol + 0xC)\n"
+        "  console_out('tags: group ' .. string.format('%08x', read_dword(pistol)) .. ' path ' ..\n"
+        "    read_string(read_dword(pistol + 0x10)) .. ' by id ' .. tostring(get_tag(id) == pistol))\n"
+        "  local object = spawn_object('weap', 'weapons\\\\pistol\\\\pistol', 0, 0, 0)\n"
+        "  console_out('tags: spawned ' .. tostring(object ~= nil and object ~= 0xFFFFFFFF))\n"
+        "  console_out('tags: data ' .. read_dword(read_dword(pistol + 0x14)))\n"
+        "  set_callback('tick', '')\n"
+        "end\n"
+        "set_callback('tick', 'OnTick')\n"
+    ),
+}
+
+# (the tick rate a script sets: the game's speed)
+TICKRATE = {
+    "tickrate.lua": (
+        "clua_version = 2.056\n"
+        "local n = 0\n"
+        "function Never() end\n"
+        "set_callback('map preload', 'Never')\n"
+        "set_callback('spawn', 'Never')\n"
+        "set_callback('prespawn', 'Never')\n"
+        "function OnTick()\n"
+        "  n = n + 1\n"
+        "  if n ~= 3 then return end\n"
+        "  console_out('tickrate: before ' .. tick_rate())\n"
+        "  console_out('tickrate: set ' .. tick_rate(60))\n"
+        "  console_out('tickrate: small ' .. tostring(pcall(tick_rate, 0.001)))\n"
+        "  console_out('tickrate: back ' .. tick_rate(30))\n"
+        "  set_callback('tick', '')\n"
+        "end\n"
+        "set_callback('tick', 'OnTick')\n"
+    ),
+}
+
+# (the Chimera commands a script runs)
+COMMANDS = {
+    "commands.lua": (
+        "clua_version = 2.056\n"
+        "local n = 0\n"
+        "function OnTick()\n"
+        "  n = n + 1\n"
+        "  if n ~= 3 then return end\n"
+        "  execute_chimera_command('chimera_fov 200', false)\n"
+        "  execute_chimera_command('chimera_fov abc', false)\n"
+        "  execute_chimera_command('chimera_af true', false)\n"
+        "  execute_chimera_command('chimera_mouse_sensitivity 2', true)\n"
+        "  execute_chimera_command('chimera_show_fps true', false)\n"
+        "  execute_chimera_command('chimera_budget 1', false)\n"
+        "  execute_chimera_command('chimera_block_zoom_blur true', false)\n"
+        "  execute_chimera_command('chimera_devmode true', false)\n"
+        "  execute_chimera_command('chimera_fov_extra 90', false)\n"
+        "  console_out('commands: unknown ' .. tostring(pcall(execute_chimera_command, 'chimera_nonsense 1', false)))\n"
         "  set_callback('tick', '')\n"
         "end\n"
         "set_callback('tick', 'OnTick')\n"
@@ -171,21 +294,151 @@ def play(binary, maps, work, name, scripts, extra):
     return log, ticks
 
 
+ANDROID_PACKAGE = "dev.horrible.chupathingyce"
+ANDROID_DATA = f"/sdcard/Android/data/{ANDROID_PACKAGE}/files"
+# (how long a run on the phone plays: past the 200th tick of the level, with
+# the menus and the level's load before it on a slow emulator)
+ANDROID_SECONDS = 300
+
+
+class Android:
+    """the app on a test device or emulator, by its serial (adb -s)"""
+
+    def __init__(self, serial, work):
+        self.serial = serial
+        self.work = work
+        self.saved = os.path.join(work, "saved")
+        os.makedirs(self.saved, exist_ok=True)
+
+    def adb(self, *arguments, check=True):
+        # (an emulator's connection drops now and then: each command, which
+        # does the same again, is tried again)
+        for attempt in range(4):
+            result = subprocess.run(["adb", "-s", self.serial, *arguments], capture_output=True, text=True,
+                timeout=600)
+            if result.returncode == 0:
+                break
+            time.sleep(3)
+        if check and result.returncode != 0:
+            raise subprocess.CalledProcessError(result.returncode, result.args, result.stdout, result.stderr)
+        return result
+
+    def shell(self, command, check=True):
+        return self.adb("shell", command, check=check)
+
+    def own(self, path):
+        """what was pushed as root, given to the app (the data folder's owner)"""
+        self.shell(f"chown -R $(stat -c %u {ANDROID_DATA}):$(stat -c %g {ANDROID_DATA}) {path}", check=False)
+
+    def keep(self):
+        """the data folder's own init.txt, config.toml and global scripts, to put back"""
+        for name in ("init.txt", "config.toml"):
+            self.adb("pull", f"{ANDROID_DATA}/{name}", os.path.join(self.saved, name), check=False)
+        self.shell(f"rm -rf {ANDROID_DATA}/lua-sandbox-kept && if [ -d {ANDROID_DATA}/lua/scripts/global ]; then "
+                   f"mv {ANDROID_DATA}/lua/scripts/global {ANDROID_DATA}/lua-sandbox-kept; fi", check=False)
+
+    def restore(self):
+        self.shell(f"rm -rf {ANDROID_DATA}/lua/scripts/global {ANDROID_DATA}/init.txt", check=False)
+        self.shell(f"if [ -d {ANDROID_DATA}/lua-sandbox-kept ]; then "
+                   f"mv {ANDROID_DATA}/lua-sandbox-kept {ANDROID_DATA}/lua/scripts/global; fi", check=False)
+        for name in ("init.txt", "config.toml"):
+            path = os.path.join(self.saved, name)
+            if os.path.exists(path):
+                self.adb("push", path, f"{ANDROID_DATA}/{name}", check=False)
+                self.own(f"{ANDROID_DATA}/{name}")
+
+    def play(self, name, scripts, sandbox_all):
+        folder = os.path.join(self.work, name)
+        shutil.rmtree(folder, ignore_errors=True)
+        os.makedirs(os.path.join(folder, "global"))
+        for file_name, text in scripts.items():
+            with open(os.path.join(folder, "global", file_name), "w") as script:
+                script.write(text)
+        with open(os.path.join(folder, "init.txt"), "w") as init:
+            init.write("map_name b30\n")
+        self.shell(f"am force-stop {ANDROID_PACKAGE}", check=False)
+        self.shell(f"rm -rf {ANDROID_DATA}/lua/scripts/global")
+        self.shell(f"mkdir -p {ANDROID_DATA}/lua/scripts")
+        self.adb("push", os.path.join(folder, "global"), f"{ANDROID_DATA}/lua/scripts/")
+        self.adb("push", os.path.join(folder, "init.txt"), f"{ANDROID_DATA}/init.txt")
+        self.own(f"{ANDROID_DATA}/lua {ANDROID_DATA}/init.txt")
+        # (debug.lua_sandbox_all in config.toml, where a new file has it
+        # commented out at its default; the app has no environment)
+        config = os.path.join(self.saved, "config.toml")
+        if os.path.exists(config):
+            with open(config) as source:
+                text = source.read()
+            text = re.sub(r"^#? ?lua_sandbox_all = (true|false)$", f"lua_sandbox_all = {'true' if sandbox_all else 'false'}",
+                text, flags=re.M)
+            with open(os.path.join(folder, "config.toml"), "w") as target:
+                target.write(text)
+            self.adb("push", os.path.join(folder, "config.toml"), f"{ANDROID_DATA}/config.toml")
+            self.own(f"{ANDROID_DATA}/config.toml")
+        self.shell(f"rm -f {ANDROID_DATA}/logs/debug.txt", check=False)
+        # (a run stopped as these are leaves bgfx's start marked as one that
+        # closed early, and the next start would fall back to OpenGL ES and
+        # ask about it: port/linux/src/d3d8_bgfx.inl)
+        self.shell(f"rm -f {ANDROID_DATA}/save/bgfx-*.starting {ANDROID_DATA}/save/bgfx-failed.txt", check=False)
+        self.shell(f"am start -n {ANDROID_PACKAGE}/com.halo.decomp.LauncherActivity")
+        time.sleep(ANDROID_SECONDS)
+        self.shell(f"am force-stop {ANDROID_PACKAGE}", check=False)
+        log_path = os.path.join(folder, "debug.txt")
+        self.adb("pull", f"{ANDROID_DATA}/logs/debug.txt", log_path, check=False)
+        log = ""
+        if os.path.exists(log_path):
+            with open(log_path, errors="replace") as debug:
+                log = debug.read()
+        return log, TICKS
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--binary", required=True)
-    parser.add_argument("--maps", required=True)
+    parser.add_argument("--binary")
+    parser.add_argument("--maps")
+    parser.add_argument("--adb", metavar="SERIAL", help="the 64-bit Android app on this test device or emulator")
     parser.add_argument("--work", help="folder for the runs (default: a temporary one)")
     arguments = parser.parse_args()
+    if not arguments.adb and not (arguments.binary and arguments.maps):
+        parser.error("--binary and --maps, or --adb")
     work = arguments.work or tempfile.mkdtemp(prefix="lua-sandbox-")
     failures = []
+    android = Android(arguments.adb, work) if arguments.adb else None
+
+    def run(name, scripts, extra):
+        if android:
+            return android.play(name, scripts, bool(extra))
+        return play(arguments.binary, arguments.maps, work, name, scripts, extra)
 
     def check(condition, what):
         print(("ok   " if condition else "FAIL ") + what)
         if not condition:
             failures.append(what)
 
-    log, ticks = play(arguments.binary, arguments.maps, work, "loops", LOOPS, {})
+    if android:
+        android.keep()
+    try:
+        failed = check_all(run, check)
+    finally:
+        if android:
+            android.restore()
+    if failed:
+        print(f"{len(failures)} failed (runs in {work})")
+        sys.exit(1)
+    if not arguments.work:
+        shutil.rmtree(work, ignore_errors=True)
+    print("all passed")
+
+
+def check_all(run, report):
+    """the runs and their checks (each told to report); True if any failed"""
+    failed = []
+
+    def check(condition, what):
+        report(condition, what)
+        if not condition:
+            failed.append(what)
+
+    log, ticks = run("loops", LOOPS, {})
     check(ticks == TICKS, f"loops: the game played all {TICKS} ticks ({ticks})")
     check("loop_load.lua: ran for more than 5000 ms at once: stopped" in log, "loops: a script that never loads is stopped")
     check("loop_tick.lua: used more than 20 ms in a tick: stopped" in log or
@@ -207,9 +460,45 @@ def main():
     check("loop_tick.lua: closed" in log, "loops: the stopped script is closed")
     check("alive 200" in log, "loops: the other scripts run on")
 
-    log, ticks = play(arguments.binary, arguments.maps, work, "sandbox", SANDBOX, {"HALO_LUA_SANDBOX_ALL": "1"})
+    log, ticks = run("commands", COMMANDS, {})
+    check(ticks == TICKS, f"commands: the game played all {TICKS} ticks ({ticks})")
+    check("chimera_fov 120.000 (display.field_of_view, for this run)" in log, "commands: chimera_fov sets the field of view, kept to 50-120")
+    check("chimera_fov refused: it takes a number" in log, "commands: a number that is none is refused and logged")
+    check("chimera_af on (display.anisotropic_filtering, for this run)" in log, "commands: chimera_af sets anisotropic filtering")
+    check("chimera_mouse_sensitivity 2.000 (input.mouse_sensitivity, for this run)" in log, "commands: chimera_mouse_sensitivity")
+    check("chimera_show_fps on" in log, "commands: chimera_show_fps")
+    check("chimera_budget accepted" in log and "chimera_block_zoom_blur accepted" in log, "commands: the ones the game has nothing for are accepted and logged")
+    check("chimera_devmode refused: developer mode is not for a script" in log, "commands: chimera_devmode is refused and logged")
+    check("chimera_fov refused: not a command the game takes" in log, "commands: a longer name than a command's is refused")
+    check("not a command the game takes" in log and "commands: unknown false" in log, "commands: an unknown command is an error and is logged")
+
+    log, ticks = run("shims", SHIMS, {})
+    check(ticks == TICKS, f"shims: the game played all {TICKS} ticks ({ticks})")
+    check("shim: bit 3840,7,6,-2147483648,15,-4,-1,-1,3,-2147483648,2018915346,1,255" in log, "shims: bit.band/bor/bxor/shifts/rotates/bswap as LuaJIT's, 32-bit signed")
+    check("shim: hex 000000ff,FF,ffff" in log, "shims: bit.tohex")
+    check("shim: math 1024.0,3.0,3" in log, "shims: math.pow, log10, atan2")
+    check("shim: unpack 3 getn 3" in log, "shims: unpack and table.getn")
+    check("shim: loadstring 7 nil" in log, "shims: loadstring runs text and gives nil for bad text")
+    check("shim: fenv true 42 42 true true nil false" in log, "shims: setfenv gives a function an environment of its own, getfenv reads it")
+    check("shim: bit32 255,2147483648,1,4294967295,15,240,1,4294967295,0,false" in log, "shims: bit32 as Lua 5.2's, unsigned")
+    check("shim: bytecode nil" in log, "shims: loadstring refuses bytecode")
+    check("shim: group nil nil" in log and "not_a_group is not a tag group" in log and "weapon is not a tag group" not in log,
+        "shims: get_tag takes a group by name; a name that is no group is logged")
+
+    log, ticks = run("tickrate", TICKRATE, {})
+    check(ticks == TICKS, f"tickrate: the game played all {TICKS} ticks ({ticks})")
+    check("tickrate: before 30.0" in log and "tickrate: set 60.0" in log and "tickrate: back 30.0" in log,
+        "tickrate: tick_rate reads the game's rate and sets it (the game's speed)")
+    check(all(f'the "{name}" callback is never called (nor by Chimera)' in log for name in ("map preload", "spawn", "prespawn")),
+        "tickrate: map preload, spawn and prespawn are taken and logged, never called (Chimera never calls them)")
+    check("tickrate: small false" in log, "tickrate: a rate under 0.01 is an error")
+
+    log, ticks = run("sandbox", SANDBOX, {"HALO_LUA_SANDBOX_ALL": "1"})
     check(ticks == TICKS, f"sandbox: the game played all {TICKS} ticks ({ticks})")
     check("sandbox: package nil io nil require nil load nil sandboxed true" in log, "sandbox: package, io, require and load are not there")
+    check("sandbox: shims table nil function table nil nil" in log, "sandbox: bit and unpack are there, loadstring (as load) is not")
+    check("sandbox: tick_rate 30.0" in log and "a map's own script may not change the tick rate" in log,
+        "sandbox: a map's own script may not set the tick rate")
     check("execute_script: crash is not allowed" in log, "sandbox: execute_script(\"crash\") is refused")
     check("execute_script: core_save is not allowed" in log, "sandbox: core_save is refused")
     check("execute_script: game_speed is not allowed" in log, "sandbox: a refused global is refused where it is set")
@@ -227,12 +516,14 @@ def main():
         f"sandbox: addresses are tags: {line}")
     check("127.0.0.1:2302" in line and "::1" in line and "12:30:45" in line, "sandbox: loopback and times are left as they are")
 
-    if failures:
-        print(f"{len(failures)} failed (runs in {work})")
-        sys.exit(1)
-    if not arguments.work:
-        shutil.rmtree(work, ignore_errors=True)
-    print("all passed")
+    log, ticks = run("tags", TAGS, {})
+    check(ticks == TICKS, f"tags: the game played all {TICKS} ticks ({ticks})")
+    check("tags: found true true nil" in log, "tags: get_tag finds the tags of an Xbox map by group and path")
+    check("tags: group 77656170 path weapons\\pistol\\pistol by id true" in log, "tags: an Xbox map's tag has its group, path and id as Halo PC's index has them")
+    check("tags: spawned true" in log, "tags: spawn_object spawns from an Xbox map's tag")
+    check("tags: data 0" in log and "twiddlings: unknown read" in log, "tags: an Xbox map's tag data is not read (it is laid out as the Xbox has it)")
+
+    return bool(failed)
 
 
 if __name__ == "__main__":

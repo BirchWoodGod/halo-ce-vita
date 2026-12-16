@@ -349,8 +349,6 @@ int console_link_parse_profile(const char *reply, char *handle, char *display, c
 
 /* ---------- the console */
 
-#ifndef CONSOLE_LINK_PURE
-
 #define POLL_INTERVAL 3000
 #define REFRESH_INTERVAL 60000
 #define REPLY_SIZE 1024
@@ -1036,5 +1034,3 @@ int console_link_sign_linked(const void *message, int size, char *signature_hex)
 	wipe(seed, (int)sizeof(seed));
 	return 1;
 }
-
-#endif

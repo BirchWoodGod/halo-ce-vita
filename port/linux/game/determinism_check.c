@@ -25,8 +25,8 @@ vitality (raw bits: the same build on the same machine must match exactly);
 scores: the game type's score of each player and whether it can score.
 
 With debug.determinism_positions, each player's unit also gets a line after
-each tick (for tools/test_tricks.py, which checks that movement tricks such
-as a grenade jump still work):
+each tick (for checking that movement tricks such as a grenade jump still
+work):
 
     <tick> <player> <unit> <x> <y> <z> <vx> <vy> <vz> <body> <shield> <frags> <plasmas>
 
@@ -284,7 +284,17 @@ void determinism_check_game_load(
 	determinism_fixed_step_seeds(random_seed);
 #endif
 	if (determinism_active())
+	{
+		void network_game_set_random_seed(long random_seed);
+
 		*random_seed = determinism_globals.seed;
+		/* (and the network game's, which the host took from the clock: the
+		multiplayer bots seed their own numbers from it as they join the
+		game (mpbots.c's bot->random), and a replay's bots otherwise chose
+		otherwise - a recording with bots went its own way from the bots'
+		first random choice, about 5 s in on Guardian) */
+		network_game_set_random_seed((long)determinism_globals.seed);
+	}
 }
 
 /* players_update_before_game: the tick's actions recorded, or the

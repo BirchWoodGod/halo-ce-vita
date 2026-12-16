@@ -62,8 +62,7 @@ bytes in OpenCE's version 35, and the 16 further bytes carry the mode (byte
 0x1C: 0 none, 1 SWAT, 2 Infection, 3 Gun Game), Hardcore (0x1D), and each
 mode's own options (0x1E to 0x25; the rest reserved). Every machine
 sanitizes them the same way: an out-of-range byte becomes its default,
-never clamped. `port/linux/game/network_rules.c` holds the rules and
-`port/linux/tests/network_rules_test.c` checks the bytes of every built-in.
+never clamped. `port/linux/game/network_rules.c` holds the rules.
 
 - **As a client**: our build reads a 35+ host's record and plays SWAT and
   Hardcore. A game of Gun Game or Infection is still left cleanly with a
@@ -99,12 +98,6 @@ refused from mode games with the notice and play everything else as before.
 
 ## Tests
 
-- `tools/test_network_rules.py`: the option bytes of every built-in, what
-  a game needs, what this build plays, the kind byte, the host's refusals
-  for every row of the table above, the mode bytes' place in a 35+ record.
-- `tools/test_delta.py` and `tools/test_delta_peer.py`: the capability's
-  name, the wire's rows, the modes field written and read, and a HELLO or
-  WELCOME from a build before the field.
 - `tools/test_determinism.py`: a stock Slayer game recorded before the
   layer replays identically on a build with it, which is the proof that the
   layer is inert when no mode is on.

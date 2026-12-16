@@ -9,8 +9,8 @@ copy). playlist_manifest.c checks its signature (Delta's keys, delta_key.h,
 over PLAYLIST_MANIFEST_CONTEXT and the document) and reads it strictly;
 playlist_download.c fetches it and installs what it names.
 
-No file, network or game dependency (Monocypher's Ed25519 alone): the tests
-build it by itself (tools/test_playlist_maps.py). Plain types only.
+No file, network or game dependency (Monocypher's Ed25519 alone). Plain
+types only.
 */
 
 #ifndef PLAYLIST_MANIFEST_H

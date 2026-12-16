@@ -22,8 +22,7 @@ ce_repairs.c), never by its name alone, as a protected map names every tag
 "<protected>".
 
 The bitmap is bitmap_group.h's bitmap_data, in the tags' own byte order.
-Only the 2D bitmap's own fields are read; the header stands alone so that
-tools/test_ce_bitmap_reduce.py can build it.
+Only the 2D bitmap's own fields are read; the header stands alone.
 */
 
 #ifndef __CE_BITMAP_REDUCE_H

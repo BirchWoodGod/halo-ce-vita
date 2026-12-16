@@ -230,12 +230,16 @@ def game_features(platform: str) -> list:
     """the parts only some games have (tools/third_party_notices.py): the
     SDL3 library (every build but FreeBSD's, whose SDL3 is the system's
     package), the movies' FFmpeg when the build made it (all but one
-    configured --without-ffmpeg: tools/ffmpeg_build.py), the bgfx renderer of
+    configured --without-ffmpeg: tools/ffmpeg_build.py) with libva's headers
+    on Linux, the bgfx renderer of
     the 64-bit desktop builds when built, its Vulkan back end on Linux,
     FreeBSD and Windows, and its SPIRV-Cross on macOS and 64-bit Windows"""
     features = [] if platform == "freebsd64" else ["sdl3"]
     if ffmpeg_built(platform):
         features.append("ffmpeg")
+        # (Linux: libva's headers, which its VAAPI is built with)
+        if (ROOT / "build" / platform / "ffmpeg" / "va" / "libva_loader.a").is_file():
+            features.append("libva")
     if (ROOT / "build" / platform / "bgfx").is_dir():
         features.append("bgfx")
         if platform in ("linux64", "windows64", "freebsd64"):
@@ -403,7 +407,7 @@ def server_dist(platform: str, config: str, output: str) -> int:
     for playlist in sorted((ROOT / "server/playlists").glob("*.txt")):
         shutil.copy2(playlist, dist / "playlists")
     # (sv_name_filter's list, read from the data folder)
-    shutil.copy2(ROOT / "server/blocked_names.txt", dist / "blocked_names.txt")
+    shutil.copy2(ROOT / "port/linux/host/blocked_names.txt", dist / "blocked_names.txt")
     write_build_ids(symbols)
     write_licenses(dist, "server", [])
     print(f"{output} -> {dist.relative_to(ROOT)}", flush=True)

@@ -1,8 +1,10 @@
 name: PR
 
 # The quick checks every pull request gets, on every push (docs/ci.md): the
-# 32-bit Linux build and the tests against it, and the 64-bit Linux
-# dedicated server (-DHALO_SERVER) and its start checks. ci-ok sums them up;
+# 32-bit Linux build and the tests against it, the 64-bit Linux
+# dedicated server (-DHALO_SERVER) and its start checks, and every Linux
+# and Android unit's compile flags against tools/compile_flags/ (macOS's
+# and Windows' in compile-flags.yml). ci-ok sums them up;
 # main requires it. Only GitHub's Linux runners, so a run never waits on a
 # macOS, Windows or console runner, and ci-ok always reports, failed or
 # canceled included. Every platform is built by the nightly (build.yml,
@@ -78,10 +80,41 @@ jobs:
           release-artifact: chupathingyce-server-linux-x64
           release-path: dist/chupathingyce-server-linux-x64
 
+  # every unit's compile flags against the baseline (tools/compile_flags.py):
+  # configure.py only, nothing compiled. On a failure, this run's flags are
+  # uploaded (compile-flags-linux): a change meant to change flags commits
+  # them to tools/compile_flags/
+  flags:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/apt
+        with:
+          preset: linux32
+      - uses: ./.github/actions/caches
+        with:
+          name: linux-ubuntu-clang22
+          downloads: |
+            build/downloads
+            build/linux/third_party
+            build/bgfx
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
+      - name: Module manifest
+        run: python3 tools/modules.py check
+      - name: Compile flags
+        run: python3 tools/compile_flags.py check
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compile-flags-linux
+          path: build/compile-flags
+          retention-days: 7
+
   # (always(), not !cancelled(): a required check that is skipped counts as
   # passed, so a canceled run must report ci-ok as failed)
   ci-ok:
-    needs: [linux, server]
+    needs: [linux, server, flags]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -89,6 +122,7 @@ jobs:
       - env:
           LINUX: ${{ needs.linux.result }}
           SERVER: ${{ needs.server.result }}
+          FLAGS: ${{ needs.flags.result }}
         run: |
-          echo "linux: $LINUX; server: $SERVER"
-          [ "$LINUX" = success ] && [ "$SERVER" = success ]
+          echo "linux: $LINUX; server: $SERVER; flags: $FLAGS"
+          [ "$LINUX" = success ] && [ "$SERVER" = success ] && [ "$FLAGS" = success ]

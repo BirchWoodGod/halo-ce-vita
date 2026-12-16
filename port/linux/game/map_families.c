@@ -11,6 +11,7 @@ play it); the files are looked for only on the builds that play such maps
 #include "cseries.h"
 #include "cseries/cseries_windows.h"
 #include "halo_map_families.h"
+#include "game_assets.h"
 #include "halo_join_reasons.h"
 #ifdef HALO_MAP_LIST
 #include "halo_map_packs.h"
@@ -54,12 +55,12 @@ static struct
 	unsigned long color;
 } const map_families[NUMBER_OF_MAP_FAMILIES] =
 {
-	{ "", "", "maps", "Xbox", "XBX", "Xbox map", 0x8CCB7A },
-	{ "@ce", "HALO PC", "maps_ce", "Custom Edition", "HCE", "Custom Edition map", 0x6FB2FF },
-	{ "@md", "HALOMD", "maps_md", "HaloMD", "HMD", "HaloMD map", 0xB59BFF },
-	{ "@pc", "HALO PC RETAIL", "maps_pc", "Halo PC", "GBX", "Halo PC map", 0xD9B45A },
-	/* (a pack's suffix and folder are its own: @cex, maps_cex) */
-	{ "", "MAP PACK", "maps", "map pack", "PAK", "Map pack map", 0xE88A5A },
+	{ "", "", GAME_ASSETS_SHOWN_XBOX, "Xbox", "XBX", "Xbox map", 0x8CCB7A },
+	{ "@ce", "HALO PC", GAME_ASSETS_SHOWN_CE, "Custom Edition", "HCE", "Custom Edition map", 0x6FB2FF },
+	{ "@md", "HALOMD", GAME_ASSETS_SHOWN_MD, "HaloMD", "HMD", "HaloMD map", 0xB59BFF },
+	{ "@pc", "HALO PC RETAIL", GAME_ASSETS_SHOWN_PC, "Halo PC", "GBX", "Halo PC map", 0xD9B45A },
+	/* (a pack's suffix and folder are its own: @cex, assets_halo/cex) */
+	{ "", "MAP PACK", GAME_ASSETS_SHOWN_XBOX, "map pack", "PAK", "Map pack map", 0xE88A5A },
 };
 
 /* the names a game's map has in the game's protocol (its settings and its
@@ -355,7 +356,7 @@ unsigned long map_family_color(
 char const *map_family_folder(
 	short family)
 {
-	return family >= _map_family_xbox && family < NUMBER_OF_MAP_FAMILIES ? map_families[family].folder : "maps";
+	return family >= _map_family_xbox && family < NUMBER_OF_MAP_FAMILIES ? map_families[family].folder : GAME_ASSETS_SHOWN_XBOX;
 }
 
 char const *map_family_kind(
@@ -757,6 +758,43 @@ static boolean version_matches(
 		map_archive_version_matches((unsigned int)version, checksum, hash_version);
 }
 
+/* a Custom Edition map's file in a mode's folder (struct map_kind_mode's
+map_path_first, looked at before Custom Edition's own places, or with last
+its map_path_last, after them: SPV3's maps_spv3, an OpenSauce mod's
+maps_<pack>, maps_os), of a host's version when version isn't 0 */
+static boolean mode_file(
+	short family,
+	char const *file,
+	boolean last,
+	unsigned long version,
+	char *path,
+	long size)
+{
+#ifdef HALO_MAP_LIST
+	struct map_kind_mode const *mode;
+	long index;
+
+	for (index = 0; family == _map_family_custom_edition && (mode = map_kind_mode_get(index)) != NULL; index++)
+	{
+		boolean (*map_path)(char const *, char *, long) = last ? mode->map_path_last : mode->map_path_first;
+
+		if (map_path && map_path(file, path, size) && place_cache_file(path, size, family_cache_version(family)) &&
+			version_matches(path, version))
+		{
+			return TRUE;
+		}
+	}
+#else
+	(void)family;
+	(void)file;
+	(void)last;
+	(void)version;
+	(void)path;
+	(void)size;
+#endif
+	return FALSE;
+}
+
 /* the first file of a map's name in the family's places (or, for a Custom
 Edition map's hashed name, its base's whose hash is the name's) */
 static boolean place_file(
@@ -767,20 +805,10 @@ static boolean place_file(
 {
 	long count, index;
 	struct map_family_place const *places = family_places(family, &count);
-#ifdef HALO_MAP_LIST
-	struct map_kind_mode const *mode;
-
 	/* (a mode's maps first: in SPV3 mode, maps_spv3\<file>.yelo, spv3_mode.c;
 	with an OpenSauce mod's menus, maps_<pack>\<file>.yelo, opensauce_maps.c) */
-	for (index = 0; family == _map_family_custom_edition && (mode = map_kind_mode_get(index)) != NULL; index++)
-	{
-		if (mode->map_path_first && mode->map_path_first(file, path, size) &&
-			place_cache_file(path, size, family_cache_version(family)))
-		{
-			return TRUE;
-		}
-	}
-#endif
+	if (mode_file(family, file, FALSE, 0, path, size))
+		return TRUE;
 	for (index = 0; index < count; index++)
 	{
 		char folder[256];
@@ -790,19 +818,9 @@ static boolean place_file(
 		if (place_cache_file(path, size, family_cache_version(family)))
 			return TRUE;
 	}
-#ifdef HALO_MAP_LIST
 	/* (then a mode's after Custom Edition's own places, so none of theirs
 	changes: any OpenSauce map's, maps_os\<file>.yelo, opensauce_maps.c) */
-	for (index = 0; family == _map_family_custom_edition && (mode = map_kind_mode_get(index)) != NULL; index++)
-	{
-		if (mode->map_path_last && mode->map_path_last(file, path, size) &&
-			place_cache_file(path, size, family_cache_version(family)))
-		{
-			return TRUE;
-		}
-	}
-#endif
-	return FALSE;
+	return mode_file(family, file, TRUE, 0, path, size);
 }
 
 boolean map_family_find_mcc(
@@ -835,7 +853,7 @@ static boolean find_any(
 	char *path,
 	long size)
 {
-	long count, index;
+	long count;
 	struct map_family_place const *places = family_places(family, &count);
 
 	if (place_file(family, file, path, size))
@@ -909,6 +927,11 @@ static boolean find_version(
 	long count, index;
 	struct map_family_place const *places = family_places(family, &count);
 
+	/* (a mode's file first and last, as place_file looks: an SPV3 mission
+	hosted for co-op is its maps_spv3 file on the host, and its own client
+	and a joining player's look for the same) */
+	if (mode_file(family, file, FALSE, version, path, size))
+		return TRUE;
 	for (index = 0; index < count; index++)
 	{
 		char folder[256];
@@ -918,6 +941,8 @@ static boolean find_version(
 		if (place_cache_file(path, size, family_cache_version(family)) && version_matches(path, version))
 			return TRUE;
 	}
+	if (mode_file(family, file, TRUE, version, path, size))
+		return TRUE;
 	if (family == _map_family_custom_edition)
 	{
 		/* (another version of the map beside the one of its name, named
@@ -1212,7 +1237,7 @@ boolean map_family_resources_ready(
 		}
 		if (!ready)
 			platform_log("Custom Edition resource maps: Custom Edition, HaloMD and Halo PC maps can't be played "
-				"until bitmaps.map, sounds.map and loc.map from Custom Edition are in maps_ce");
+				"until bitmaps.map, sounds.map and loc.map from Custom Edition are in " GAME_ASSETS_SHOWN_CE);
 	}
 	if (!ready && message && size > 0)
 	{
@@ -1258,21 +1283,21 @@ long map_family_stock_need(
 	if (needed == _map_family_custom_edition)
 	{
 		snprintf(first, (size_t)first_size, "This game needs the Custom Edition %s.map.", display);
-		snprintf(second, (size_t)second_size, "Copy it from the Custom Edition installer\ninto maps_ce, then join again.");
-		snprintf(shown, sizeof(shown), "maps_ce/%s.map", display);
+		snprintf(second, (size_t)second_size, "Copy it from the Custom Edition installer\ninto " GAME_ASSETS_SHOWN_CE ", then join again.");
+		snprintf(shown, sizeof(shown), GAME_ASSETS_SHOWN_CE "/%s.map", display);
 		snprintf(blocker, (size_t)blocker_size, JOIN_REASON_MAP_MISSING, shown);
 	}
 	else if (needed == _map_family_halo_pc)
 	{
 		snprintf(first, (size_t)first_size, "This game needs the Halo PC %s.map.", display);
-		snprintf(second, (size_t)second_size, "Copy it from your Halo PC install\ninto maps_pc, then join again.");
-		snprintf(shown, sizeof(shown), "maps_pc/%s.map", display);
+		snprintf(second, (size_t)second_size, "Copy it from your Halo PC install\ninto " GAME_ASSETS_SHOWN_PC ", then join again.");
+		snprintf(shown, sizeof(shown), GAME_ASSETS_SHOWN_PC "/%s.map", display);
 		snprintf(blocker, (size_t)blocker_size, JOIN_REASON_MAP_MISSING, shown);
 	}
 	else
 	{
 		snprintf(first, (size_t)first_size, "%s.map comes with Halo PC.", display);
-		snprintf(second, (size_t)second_size, "Copy it into maps_pc or maps_ce,\nthen join again.");
+		snprintf(second, (size_t)second_size, "Copy it into " GAME_ASSETS_SHOWN_PC " or " GAME_ASSETS_SHOWN_CE ",\nthen join again.");
 		snprintf(shown, sizeof(shown), "%s.map", display);
 		snprintf(blocker, (size_t)blocker_size, JOIN_REASON_MAP_FROM_HALO_PC, shown);
 	}
@@ -1336,11 +1361,20 @@ static void list_files(
 	void (*found)(char const *file, void *context),
 	void *context)
 {
+#ifdef HALO_CONSOLE_TRANSIENT_TABLES
+	/* (a console's: from the heap while it lists, not 16 KB held for good) */
+	char (*listed)[MAP_FAMILY_FILE_LENGTH] = malloc(MAXIMUM_LISTED_FILES * sizeof(*listed));
+#else
 	static char listed[MAXIMUM_LISTED_FILES][MAP_FAMILY_FILE_LENGTH];
+#endif
 	long listed_count = 0;
 	struct map_family_place const *places;
 	long count, index;
 
+#ifdef HALO_CONSOLE_TRANSIENT_TABLES
+	if (!listed)
+		return;
+#endif
 	places = family_places(family, &count);
 	for (index = 0; index < count; index++)
 	{
@@ -1447,6 +1481,9 @@ static void list_files(
 			}
 		}
 	}
+#endif
+#ifdef HALO_CONSOLE_TRANSIENT_TABLES
+	free(listed);
 #endif
 }
 

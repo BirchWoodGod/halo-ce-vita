@@ -15,9 +15,9 @@ typedef char network_rules_layout_kinds_fit[sizeof(((struct network_rules_layout
 	DELTA_LAYOUT_KIND_BYTES ? 1 : -1];
 typedef char network_rules_layout_head_fits[NETWORK_RULES_SETTINGS_HEAD_SIZE == 0x3320 ? 1 : -1];
 
-int network_rules_floor_contact(int airborne, int has_support_surface, int elevator_ticks)
+int network_rules_floor_contact(int airborne, int elevator_ticks)
 {
-	return !airborne && has_support_surface && elevator_ticks == NETWORK_RULES_ELEVATOR_CONTACT_TICKS;
+	return !airborne && elevator_ticks == NETWORK_RULES_ELEVATOR_CONTACT_TICKS;
 }
 
 int network_rules_riding_elevator(int elevator_is_machine, int elevator_moving, int floor_contact)
@@ -1141,6 +1141,11 @@ static void rules_header_size(uint8_t *message, int size)
 
 int network_rules_join_request_tail(unsigned version, uint8_t *tail, int room)
 {
+	return network_rules_join_request_tail_word(version, version, tail, room);
+}
+
+int network_rules_join_request_tail_word(unsigned version, unsigned word, uint8_t *tail, int room)
+{
 	struct network_rules_layout layout;
 
 	if (version == NETWORK_RULES_VERSION_UNKNOWN)
@@ -1150,7 +1155,7 @@ int network_rules_join_request_tail(unsigned version, uint8_t *tail, int room)
 		return -1;
 	memset(tail, 0, (size_t)layout.join_request_extra);
 	if (layout.join_request_version_at >= 0 && layout.join_request_version_at + 2 <= layout.join_request_extra)
-		rules_put_codec_word(tail + layout.join_request_version_at, version);
+		rules_put_codec_word(tail + layout.join_request_version_at, word);
 	return layout.join_request_extra;
 }
 
@@ -1252,6 +1257,21 @@ unsigned network_rules_join_retry_version(unsigned joined, int hosting, unsigned
 	newest = network_rules_layout_newest();
 	network_rules_layout(newest, &layout);
 	return layout.join_request_version_at >= 0 ? newest : 0;
+}
+
+int network_rules_join_request_word(unsigned version, uint8_t const *tail, int tail_size)
+{
+	struct network_rules_layout layout;
+
+	if (version == NETWORK_RULES_VERSION_UNKNOWN || !tail)
+		return -1;
+	network_rules_layout(version, &layout);
+	if (layout.join_request_version_at < 0 || tail_size != layout.join_request_extra ||
+		layout.join_request_version_at + 2 > tail_size)
+	{
+		return -1;
+	}
+	return (int)content_u16be(tail + layout.join_request_version_at);
 }
 
 int network_rules_join_request_refused(unsigned version, uint8_t const *tail, int tail_size)

@@ -16,10 +16,10 @@ map, an OpenSauce map and an SPV3 one.
 | Xbox | An Xbox cache: the game's own maps, a map pack's, Stubbs'. |
 | Custom Edition | A Halo PC Custom Edition cache (version 609). |
 | HaloMD | A Halo PC retail cache (version 7), as HaloMD's maps are. |
-| MCC | A map the MCC loader loads (`maps_mcc`). |
+| MCC | A map the MCC loader loads (`assets_halo/mcc`). |
 | OpenSauce | A Halo PC cache with OpenSauce's header at 0x70. Not on the consoles, which play these maps as Custom Edition maps. |
 | Chimera Lua | A Halo PC cache with a Chimera Lua script of its own in its header (its address at 0x310, its size at 0x314). |
-| Map pack | A map from a pack's folder (`maps_<pack>`). |
+| Map pack | A map from a pack's folder (`assets_halo/<pack>`). |
 | Downloaded | A map downloaded from a server. |
 | SPV3 | Any map played in SPV3 mode. |
 | Stubbs | Any map played in Stubbs mode. |
@@ -107,7 +107,7 @@ OpenSauce module's, and it's the one that's drawn. The map's scripts and a
 Chimera script's `pp_*` calls both change it. Within a tick, the map's scripts
 run first and a Chimera script's `tick` callback runs after them (its
 `pretick` before them), so a script's change in `tick` is what that tick
-draws. Turning off `display.opensauce_post_processing` hides it whatever
+draws. Turning off `display.opensauce_effects` hides it whatever
 either one sets.
 
 **HUD.** OpenSauce's HUD rules (its gelo flags: hiding health, shields and

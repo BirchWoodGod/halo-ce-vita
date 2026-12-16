@@ -1143,8 +1143,7 @@ of gives the distances its playback record leaves out. `minimum` and
 each one's distance bounds at +24 and gain bounds (dB) at +32 - the gain a
 sound of the class plays at, its lower bound at scale 0 and its upper at
 scale 1 (Halo 2's sound_definition_gain_lower/upper add them to the sound's
-own gain modifiers: halo2-upstream-work src/unknown_218c60.cpp; the sound's
-scale picks between them, src/unknown_124f90.cpp function_1251e0) */
+own gain modifiers; the sound's scale picks between them) */
 struct h2_sound_classes
 {
 	float minimum[SOUND_CLASS_COUNT];
@@ -3336,8 +3335,7 @@ void h2_sounds_map_loaded(
 					maximum = p->group_maximum;
 				}
 				/* (a sound scenery placement's override distance bounds: Halo 2's
-				sound_get_minimum_distance takes a sound's override first,
-				halo2-upstream-work src/unknown_124f90.cpp) */
+				sound_get_minimum_distance takes a sound's override first) */
 				if (rows[p->row].distance_minimum > 0.f && rows[p->row].distance_maximum > rows[p->row].distance_minimum)
 				{
 					minimum = rows[p->row].distance_minimum;
@@ -3349,8 +3347,7 @@ void h2_sounds_map_loaded(
 					d->maximum_distance = maximum;
 				}
 			}
-			/* Halo 2's gain for the sound (halo2-upstream-work src/unknown_124f90.cpp
-			function_126000 and function_1251e0, src/unknown_218c60.cpp): its
+			/* Halo 2's gain for the sound: its
 			playback parameters' gain base, plus, picked by its scale (0 to 1)
 			between the lower and upper bound, its class's gain bounds added to
 			its own gain modifier bounds - in decibels, all of them. Here: the

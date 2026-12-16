@@ -58,6 +58,13 @@ void cinematic_start(
 	void);
 boolean cinematic_can_be_skipped(
 	void);
+/* port: a skippable cutscene's checkpoint held (cinematics.c) */
+boolean cinematic_port_skip_holds_saves(
+	void);
+void cinematic_port_skip_note_saved(
+	void);
+void cinematic_port_skip_note_loaded(
+	void);
 void cinematic_show_letterbox(
 	boolean show);
 void cinematic_force_title(

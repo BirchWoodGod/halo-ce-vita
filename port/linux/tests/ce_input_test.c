@@ -3,7 +3,7 @@ CE_INPUT_TEST.C
 
 Our player's client updates to a Custom Edition server (port/linux/src/
 ce_input.c), read back by our dedicated server's reader of a real
-client's updates (server/platform/ce_messages.c) and by our own payload
+client's updates (port/linux/host/ce_messages.c) and by our own payload
 reader (ce_reader.c).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
@@ -254,12 +254,83 @@ static void test_wire_numbers(void)
 	CHECK(bits == 0);
 }
 
+/* ---------- rcon: our client's request read by our server, our server's
+response read by our client, and each read by the definitions' reader (so
+the widths agree with Custom Edition's own table: ce_deltas.c) */
+
+static struct ce_rcon_request rcon_heard;
+static int rcon_requests;
+
+static void server_rcon(void *context, const struct ce_rcon_request *request)
+{
+	(void)context;
+	rcon_heard = *request;
+	rcon_requests++;
+}
+
+static void text_of_field(const struct ce_delta *delta, int field, char *out, int size)
+{
+	int count, index;
+	const unsigned int *values = ce_delta_value(delta, field, &count);
+
+	for (index = 0; values && index < count && index < size - 1; index++)
+		out[index] = (char)values[index];
+	out[index] = 0;
+}
+
+static void test_rcon(void)
+{
+	unsigned char payload[128];
+	struct ce_reader_visitor visitor;
+	struct ce_payload response;
+	char text[128];
+	int length;
+
+	/* the request: the password cut at 8, the command at 64, the rest as '?' */
+	length = ce_input_rcon_payload("password", "i_have_chimera", payload, sizeof(payload));
+	CHECK(length > 0);
+	rcon_requests = 0;
+	memset(&server_view, 0, sizeof(server_view));
+	CHECK(ce_payload_read_client_messages(payload, length, &server_view, NULL, server_rcon, NULL) == 0);
+	CHECK(rcon_requests == 1 && !strcmp(rcon_heard.password, "password") &&
+		!strcmp(rcon_heard.command, "i_have_chimera"));
+	length = ce_input_rcon_payload("longer_than_8", "x\tz", payload, sizeof(payload));
+	CHECK(length > 0 && ce_payload_read_client_messages(payload, length, &server_view, NULL, server_rcon, NULL) == 0);
+	CHECK(rcon_requests == 2 && !strcmp(rcon_heard.password, "longer_t") && !strcmp(rcon_heard.command, "x?z"));
+	memset(&visitor, 0, sizeof(visitor));
+	visitor.delta = on_delta;
+	deltas = 0;
+	CHECK(ce_read_server_payload(payload, length, &visitor, NULL) == 1 && deltas == 1 && read_delta.type == 55);
+	text_of_field(&read_delta, 0, text, sizeof(text));
+	CHECK(!strcmp(text, "longer_t"));
+	text_of_field(&read_delta, 1, text, sizeof(text));
+	CHECK(!strcmp(text, "x?z"));
+	/* the response: up to 80 characters, read back by our client */
+	ce_payload_begin(&response, payload, sizeof(payload));
+	ce_payload_put_rcon_response(&response, "|ngot_chimera?");
+	length = ce_payload_end(&response);
+	deltas = 0;
+	CHECK(length > 0 && ce_read_server_payload(payload, length, &visitor, NULL) == 1 && deltas == 1 &&
+		read_delta.type == 56);
+	text_of_field(&read_delta, 0, text, sizeof(text));
+	CHECK(!strcmp(text, "|ngot_chimera?"));
+	ce_payload_begin(&response, payload, sizeof(payload));
+	ce_payload_put_rcon_response(&response,
+		"0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890");
+	length = ce_payload_end(&response);
+	deltas = 0;
+	CHECK(length > 0 && ce_read_server_payload(payload, length, &visitor, NULL) == 1 && deltas == 1);
+	text_of_field(&read_delta, 0, text, sizeof(text));
+	CHECK(strlen(text) == 80);
+}
+
 int main(void)
 {
 	test_updates_read_back();
 	test_failed_send();
 	test_untaken();
 	test_wire_numbers();
+	test_rcon();
 	if (failures)
 	{
 		fprintf(stderr, "%d failed\n", failures);

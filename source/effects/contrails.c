@@ -238,7 +238,6 @@ void contrails_initialize(
 #ifdef HALO_PORT_FRAMES_BETWEEN_TICKS
 /* the emission clock (contrails_update): reset with each map */
 static long last_point_game_time = NONE;
-static real pending_point_dt = 0.0f;
 #endif
 
 void contrails_initialize_for_new_map(
@@ -246,7 +245,6 @@ void contrails_initialize_for_new_map(
 {
 #ifdef HALO_PORT_FRAMES_BETWEEN_TICKS
 	last_point_game_time = NONE;
-	pending_point_dt = 0.0f;
 #endif
 	data_make_valid(contrail_data);
 	data_make_valid(contrail_point_data);
@@ -259,7 +257,6 @@ void contrails_dispose_from_old_map(
 {
 #ifdef HALO_PORT_FRAMES_BETWEEN_TICKS
 	last_point_game_time = NONE;
-	pending_point_dt = 0.0f;
 #endif
 	data_make_invalid(contrail_point_data);
 	data_make_invalid(contrail_data);
@@ -416,13 +413,24 @@ void contrails_update(
 	per tick, and aging every frame made trails thinner and dimmer above
 	30 fps. */
 	real point_dt;
+	long now = game_time_get();
 
-	pending_point_dt += dt;
-	if (last_point_game_time != game_time_get())
+	/* (by whole ticks of game time, not the frames' summed time: at 144 fps
+	that was 28 or 35 ms, uneven, and points with very short states, a far
+	plasma turret's trail, faded unevenly from tick to tick and flickered. A
+	clock that went back or jumped past a second, a new map or a revert,
+	counts as one tick; at the players' double speed a tick is half as long,
+	as game_frame halves the frame's time) */
+	if (last_point_game_time != now)
 	{
-		last_point_game_time = game_time_get();
-		point_dt = pending_point_dt;
-		pending_point_dt = 0.0f;
+		long ticks = last_point_game_time == NONE ? 1 : now - last_point_game_time;
+
+		if (ticks <= 0 || ticks > TICKS_PER_SECOND)
+			ticks = 1;
+		last_point_game_time = now;
+		point_dt = (real)ticks / (real)TICKS_PER_SECOND;
+		if (game_players_are_double_speed())
+			point_dt *= 0.5f;
 	}
 	else
 	{

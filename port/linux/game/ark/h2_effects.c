@@ -2487,8 +2487,7 @@ H2_ALIGN static short h2fx_decal_for(struct build *build, long tag)
 	d->extent = extent > 0.0f ? extent : (float)build->bitmaps[d->bitmap].width;
 	/* (h2/render-accuracy: Halo 2's sprite decal is its sprite's bitmap's
 	size times radius / the decal's +0xA4, its "maximum sprite extent" - 16
-	in every MCC decal (halo2-decomp unknown_17cb00.cpp 0x17cb00, factor =
-	scale / pixels per unit), which this engine's decals.c's
+	in every MCC decal (factor = scale / pixels per unit), which this engine's decals.c's
 	decal_sprite_get_bounds reads as runtime_maximum_sprite_extent - not
 	Halo CE's largest sprite in pixels: a grenade's 64-pixel scorch 4 radii
 	across in Halo 2, one here. The desktop's alone;
@@ -2523,7 +2522,7 @@ H2_ALIGN static short h2fx_decal_for(struct build *build, long tag)
 	n = build->decal_count++;
 	/* (fix/h2-decals) its "next decal in chain" (0x08), made after it (the
 	plasma burn's inner glow, then its outer glow): Halo 2 places the whole
-	chain (halo2-decomp unknown_17d9a0.cpp 0x17ee20), as decals.c does from
+	chain, as decals.c does from
 	the tag's reference - build->decals may move, so by index */
 	{
 		long chain = h2_cache_reference(cache, t.address + 0x08);

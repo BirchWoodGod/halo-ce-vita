@@ -30,9 +30,8 @@ The keys are the site's (stats.chupathingy.org's site.js, MEDALS) and the
 reports' ("medals": {key: count}, docs/delta/stats.md "Medals").
 
 Header only (static inline functions, the platform layer's C, nothing of the
-game's): the recorder, the event log, the consoles' builds and the unit
-tests (port/linux/tests/medal_rules_test.c) take the same rules without
-another file to build.
+game's): the recorder, the event log and the consoles' builds take the same
+rules without another file to build.
 */
 
 #ifndef MEDAL_RULES_H

@@ -62,6 +62,8 @@ static struct
 
 /* ---------- private code */
 
+static char const *map_kind_describe(unsigned long kinds, char *text, long size);
+
 /* the kinds of the modes on */
 static unsigned long map_kind_modes_on(
 	void)
@@ -175,7 +177,9 @@ void map_kind_opensauce_unloaded(
 	map_kind_flags &= ~(unsigned long)MAP_KIND_OPENSAUCE;
 }
 
-char const *map_kind_describe(
+/* kinds as words for the log ("custom edition, opensauce, spv3"), in text
+(size bytes) */
+static char const *map_kind_describe(
 	unsigned long kinds,
 	char *text,
 	long size)

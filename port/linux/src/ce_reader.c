@@ -3,7 +3,7 @@ CE_READER.C
 
 Our client's reader of a Custom Edition 1.0.10 server's payloads
 (ce_reader.h). The game settings, keep-alive and game's end are read in
-the layouts our dedicated server writes (server/platform/ce_messages.c,
+the layouts our dedicated server writes (port/linux/host/ce_messages.c,
 which describes the bit stream); every other delta by ce_deltas.c.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors

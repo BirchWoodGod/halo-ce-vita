@@ -43,8 +43,8 @@ static unsigned long swap32(unsigned long value)
 }
 
 #ifdef TAG_BYTE_SWAP_EMULATE_BIG_ENDIAN
-/* host-side test: a little-endian machine reading and writing words as the
-big-endian console does (port/console/tests/tag_byte_swap_test.c) */
+/* host-side test build: a little-endian machine reading and writing words as
+the big-endian console does */
 static unsigned long read32(const unsigned char *at)
 {
 	return ((unsigned long)at[0] << 24) | ((unsigned long)at[1] << 16) | ((unsigned long)at[2] << 8) | at[3];
@@ -143,6 +143,20 @@ static int swap_done_mark(const unsigned char *at, unsigned long op)
 	for (index = 0; index < op && offset + index < swap_done_size; index++)
 		swap_done[(offset + index) / 32] |= 1UL << ((offset + index) % 32);
 	return 0;
+}
+
+/* the same for the swaps of the data the tags only hold as bytes, done by
+their own code as the tags are swapped (model_animations.c's
+animation_graph_byte_swap_data: Halo CE+'s animation graphs point several
+animations at one frame info or one frames' data) */
+static unsigned long swap_marked_again;
+
+int tag_byte_swap_mark(const void *at, unsigned long size)
+{
+	if (!swap_done_mark(at, size))
+		return 0;
+	swap_marked_again++;
+	return 1;
 }
 
 static void swap_fields(unsigned char *at, unsigned long op, unsigned long count)
@@ -593,6 +607,7 @@ void tag_byte_swap_tags(void *base, unsigned long base_address, unsigned long si
 	swap_done = swap_calloc((size + 31) / 32, sizeof(*swap_done));
 	swap_done_base = region.base;
 	swap_done_size = size;
+	swap_marked_again = 0;
 	for (index = 0; index < count; index++)
 	{
 		unsigned char *instance = region.base + (instances - base_address) + index * TAG_INSTANCE_SIZE;
@@ -643,6 +658,11 @@ void tag_byte_swap_tags(void *base, unsigned long base_address, unsigned long si
 	free(shared);
 	if (shared_count)
 		error(_error_silent, "tag byte swap: %lu tags share another's data, swapped once with it", shared_count);
+	if (swap_marked_again)
+	{
+		error(_error_silent, "tag byte swap: %lu words of animation data are more than one animation's, swapped once",
+			swap_marked_again);
+	}
 	/* (the models' indices, once all are known) */
 	model_index_ranges = swap_index_ranges(&region);
 	free(swap_done);

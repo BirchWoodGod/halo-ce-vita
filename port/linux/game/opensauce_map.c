@@ -146,7 +146,27 @@ static struct
 	long tag_count;
 	byte const *yelo_root;
 	byte const *gelo_root;
+	/* how many tags of each group OpenSauce's game reads none of the map
+	has (opensauce_map_held_groups): held as they are */
+	long held_counts[NUMBER_OF_OPENSAUCE_HELD_GROUPS];
 } opensauce_globals;
+
+/* OpenSauce's groups its game reads none of: its tools' alone (their
+definitions are in shared/Halo1/CheApe, and nothing in Halo1_CE takes them;
+gelc's not even there). A map may carry them; they are left as they are,
+counted, and said once a map */
+static struct
+{
+	unsigned long group_tag;
+	char const *name;
+} const opensauce_map_held_groups[NUMBER_OF_OPENSAUCE_HELD_GROUPS] =
+{
+	{ 'gelc', "project_yellow_globals_cv" },
+	{ 'eqhi', "equipment_hud_interface" },
+	{ 'unic', "multilingual_unicode_string_list" },
+	{ 'sily', "text_value_pair_definition" },
+	{ 'sidy', "string_id_yelo" },
+};
 
 static char const *const opensauce_flag_names[NUMBER_OF_OPENSAUCE_HEADER_FLAGS] =
 {
@@ -316,6 +336,30 @@ void opensauce_map_tags_loaded(
 
 	if (!opensauce_globals.active || !instances || tag_count <= 0)
 		return;
+	/* (the groups OpenSauce's game reads none of: held, and said) */
+	{
+		long tag, held;
+
+		memset(opensauce_globals.held_counts, 0, sizeof(opensauce_globals.held_counts));
+		for (tag = 0; tag < tag_count; tag++)
+		{
+			for (held = 0; held < NUMBER_OF_OPENSAUCE_HELD_GROUPS; held++)
+			{
+				if (instances[tag].group_tag == opensauce_map_held_groups[held].group_tag)
+					opensauce_globals.held_counts[held]++;
+			}
+		}
+		for (held = 0; held < NUMBER_OF_OPENSAUCE_HELD_GROUPS; held++)
+		{
+			if (opensauce_globals.held_counts[held])
+			{
+				opensauce_log("%ld %s tag%s: held as %s (OpenSauce's game reads none of it either)",
+					opensauce_globals.held_counts[held], opensauce_map_held_groups[held].name,
+					opensauce_globals.held_counts[held] == 1 ? "" : "s",
+					opensauce_globals.held_counts[held] == 1 ? "it is" : "they are");
+			}
+		}
+	}
 	/* (its post-processing tags: opensauce_postprocess.c) */
 	opensauce_postprocess_tags_loaded(tag_instances, tag_count);
 	/* (its scripts' runtime values: opensauce_scripts.c) */
@@ -521,6 +565,21 @@ unsigned long opensauce_map_gameplay_flags(
 	return content_u32(opensauce_globals.yelo_root + YELO_GAMEPLAY_FLAGS_OFFSET);
 }
 
+long opensauce_map_held_tag_count(
+	unsigned long group_tag)
+{
+	long held;
+
+	if (!opensauce_globals.active)
+		return 0;
+	for (held = 0; held < NUMBER_OF_OPENSAUCE_HELD_GROUPS; held++)
+	{
+		if (opensauce_map_held_groups[held].group_tag == group_tag)
+			return opensauce_globals.held_counts[held];
+	}
+	return 0;
+}
+
 boolean opensauce_map_four_grenades(
 	void)
 {
@@ -598,6 +657,7 @@ void opensauce_map_unloaded(
 	}
 	opensauce_globals.active = FALSE;
 	opensauce_globals.camouflage_logged = FALSE;
+	memset(opensauce_globals.held_counts, 0, sizeof(opensauce_globals.held_counts));
 }
 
 #endif

@@ -1,7 +1,7 @@
 diff --git a/src/bgfx.cpp b/src/bgfx.cpp
 --- a/src/bgfx.cpp
 +++ b/src/bgfx.cpp
-@@ -8089,4 +8089,8 @@
+@@ -8826,4 +8826,8 @@ namespace bgfx
  extern "C" int bgfx_max_anisotropy;
  int bgfx_max_anisotropy = 0;
  
@@ -10,11 +10,10 @@ diff --git a/src/bgfx.cpp b/src/bgfx.cpp
 +void* bgfx_vk_library = NULL;
 +
  #include "bgfx.idl.inl"
-diff --color -ru a/src/renderer_vk.cpp b/src/renderer_vk.cpp
 diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
 --- a/src/renderer_vk.cpp
 +++ b/src/renderer_vk.cpp
-@@ -23,6 +23,11 @@
+@@ -23,6 +23,11 @@ extern "C" int bgfx_vk_gpu_timer;
  // (the application's BGFX_RESET_MAXANISOTROPY level: bgfx.cpp, tools/bgfx-patches/0008)
  extern "C" int bgfx_max_anisotropy;
  
@@ -26,7 +25,7 @@ diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
  namespace bgfx { namespace vk
  {
  	struct PrimInfo
-@@ -1450,7 +1455,9 @@
+@@ -1536,7 +1541,9 @@ VK_IMPORT_DEVICE
  				|| NULL != findModule("Nvda.Graphics.Interception.dll")
  				);
  
@@ -37,7 +36,7 @@ diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
  #if BX_PLATFORM_WINDOWS
  				"vulkan-1.dll"
  #elif BX_PLATFORM_ANDROID
-@@ -2876,7 +2883,10 @@
+@@ -3031,7 +3038,10 @@ VK_IMPORT_DEVICE
  				[[fallthrough]];
  
  			case ErrorState::LoadedVulkan1:
@@ -49,7 +48,7 @@ diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
  				m_vulkan1Dll  = NULL;
  				m_allocatorCb = NULL;
  				unloadRenderDoc(m_renderDocDll);
-@@ -2963,7 +2973,10 @@
+@@ -3134,7 +3144,10 @@ VK_IMPORT_DEVICE
  
  			vkDestroyInstance(m_instance, m_allocatorCb);
  

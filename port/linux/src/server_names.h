@@ -3,11 +3,10 @@ SERVER_NAMES.H
 
 The blocked names: the dedicated server's (sv_name_filter, server/docs/
 settings.md: the list file, blocked_names.txt in the data folder,
-server/blocked_names.txt in the repository, the same list the ChupathingyCE
+port/linux/host/blocked_names.txt in the repository, the same list the ChupathingyCE
 site uses) and the game lists' (browser.c: the site's /v1/blocked-names,
 else the built-in copy), and whether a name is on one. Plain C, with no game
-types, so the same unit is built into the game, the server and the tests
-(server/tests/control_test.c, port/linux/tests/game_list_rules_test.c).
+types, so the same unit is built into the game and the server.
 
 The list's words are written in ROT13 and decoded as it is read. A name is
 compared as its key, exactly as the site compares it: lower case, accents
