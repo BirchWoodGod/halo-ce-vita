@@ -18177,6 +18177,20 @@ static boolean hs_compile_and_evaluate_command(
 		if (hs_host_player_command(expression, "game_difficulty_get_ratio"))
 			return shadowrun_abilities_difficulty_command("game_difficulty_get_ratio", NULL);
 	}
+	/* port: the Shadowrun prototype's unused content: "shadowrun_spawn
+	<tag path>|list" and "shadowrun_recording <name>|list [object]"
+	(port/linux/game/shadowrun_abilities.c) */
+	{
+		char const *text = hs_host_player_command(expression, "shadowrun_spawn");
+		boolean shadowrun_abilities_spawn_command(char const *arguments);
+		boolean shadowrun_abilities_recording_command(char const *arguments);
+
+		if (text && shadowrun_abilities_spawn_command(text))
+			return TRUE;
+		text = hs_host_player_command(expression, "shadowrun_recording");
+		if (text && shadowrun_abilities_recording_command(text))
+			return TRUE;
+	}
 	/* port: the Shadowrun prototype's "ai_drop_equipment_when_dead <ai>
 	<type>" (its 0xB0EE0: port/linux/game/shadowrun_abilities.c) */
 	{

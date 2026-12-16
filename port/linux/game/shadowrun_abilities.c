@@ -65,6 +65,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "ai/encounters.h"
 #include "ai/ai_scenario_definitions.h"
 #include "scenario/scenario_definitions.h"
+#include "cutscene/recorded_animations.h"
+#include "cutscene/recorded_animation_definitions.h"
 #include "ai/ai_script.h"
 #include "memory/data.h"
 #include "scenario/scenario.h"
@@ -89,6 +91,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <math.h>
 #include <stdlib.h>
+#include <strings.h>
 #include <string.h>
 
 /* ---------- constants */
@@ -3094,6 +3097,204 @@ boolean shadowrun_abilities_difficulty_command(
 	shadowrun_mode_log("dynamic difficulty: ratio %.2f, encounter level %d (%s)", shadowrun_difficulty.started ?
 		shadowrun_difficulty.ratio : 1.0f, (int)shadowrun_difficulty.level,
 		shadowrun_difficulty_enabled() ? "on" : "off");
+	return TRUE;
+}
+
+/* ---------- the prototype's unused content, by the console */
+
+/* where the console's objects go: up to 2 along the unit's aim, short of
+the first wall, at its feet */
+static void shadowrun_console_place(
+	long unit_index,
+	struct unit_datum *unit,
+	real_point3d *position)
+{
+	struct collision_result collision;
+	real_point3d origin;
+	real along = 2.0f;
+
+	if (shadowrun_magic_aim(unit_index, unit, 2.0f, &origin, &collision))
+		along = MAX(collision.t * 2.0f - 0.6f, 0.0f);
+	*position = unit->object.position;
+	position->x += unit->unit.aiming_vector.i * along;
+	position->y += unit->unit.aiming_vector.j * along;
+}
+
+/* "shadowrun_spawn <tag path>": a weapon, equipment, vehicle, biped or
+scenery tag of the map's at the first player's feet (or, a vehicle or
+biped, 2 along its aim), for what no scenario places (the 2005 build's
+sniper rifle, rocket launcher, their ammo, the sentinel's and the cameras,
+crane, pallet and signs in its palettes); with "list", the palettes' tags
+no scenario object uses */
+boolean shadowrun_abilities_spawn_command(
+	char const *arguments)
+{
+	static unsigned long const groups[] =
+	{
+		0x77656170 /* 'weap' */, 0x65716970 /* 'eqip' */, 0x76656869 /* 'vehi' */,
+		0x62697064 /* 'bipd' */, 0x7363656E /* 'scen' */, 0x6D616368 /* 'mach' */,
+		0x7373636E /* 'sscn' */, 0x6374726C /* 'ctrl' */, 0x6F626A65 /* 'obje' */
+	};
+	char path[256];
+	long player_index = local_player_get_player_index(0);
+	long unit_index = player_index != NONE ? player_get(player_index)->unit_index : NONE;
+	long definition_index = NONE;
+	long group;
+	struct object_placement_data data;
+	struct unit_datum *unit;
+	long object_index;
+	long length;
+
+	if (!shadowrun_mode_active() || !arguments)
+		return FALSE;
+	while (*arguments == ' ' || *arguments == '"')
+		arguments++;
+	csstrncpy(path, arguments, sizeof(path) - 1);
+	path[sizeof(path) - 1] = 0;
+	for (length = (long)strlen(path); length > 0 && (path[length - 1] == ' ' || path[length - 1] == '"' || path[length - 1] == ')'); length--)
+		path[length - 1] = 0;
+	if (!strcmp(path, "list"))
+	{
+		struct scenario *scenario = global_scenario_get();
+		/* (Halo's element sizes: scenery 0x48, equipment 0x28, weapons 0x5C,
+		vehicles and bipeds 0x78; each begins with its palette index) */
+		struct { struct tag_block *palette; struct tag_block *objects; long size; char const *kind; } const sets[] =
+		{
+			{ &scenario->weapon_palette, &scenario->weapons, 0x5C, "weapon" },
+			{ &scenario->equipment_palette, &scenario->equipment, 0x28, "equipment" },
+			{ &scenario->scenery_palette, &scenario->scenery, 0x48, "scenery" },
+			{ &scenario->vehicle_palette, &scenario->vehicles, 0x78, "vehicle" },
+			{ &scenario->biped_palette, &scenario->bipeds, 0x78, "biped" },
+		};
+		long set, entry, placed;
+
+		for (set = 0; set < (long)NUMBEROF(sets); set++)
+		{
+			for (entry = 0; entry < sets[set].palette->count; entry++)
+			{
+				struct scenario_object_palette_entry const *palette_entry = TAG_BLOCK_GET_ELEMENT(
+					sets[set].palette, entry, struct scenario_object_palette_entry);
+				long used = 0;
+
+				for (placed = 0; placed < sets[set].objects->count; placed++)
+				{
+					short const *object = (short const *)tag_block_get_element_with_size(sets[set].objects, placed, sets[set].size);
+
+					used += *object == entry;
+				}
+				if (!used && palette_entry->reference.index != NONE)
+					shadowrun_mode_log("spawn: unplaced %s: %s", sets[set].kind, tag_get_name(palette_entry->reference.index));
+			}
+		}
+		return TRUE;
+	}
+	if (unit_index == NONE || (unit = unit_get(unit_index)) == NULL)
+		return TRUE;
+	for (group = 0; group < (long)NUMBEROF(groups) && definition_index == NONE; group++)
+		definition_index = tag_loaded(groups[group], path);
+	if (definition_index == NONE)
+	{
+		shadowrun_mode_log("spawn: no tag \"%s\" on this map", path);
+		return TRUE;
+	}
+	group--;
+	object_placement_data_new(&data, definition_index, NONE);
+	data.position = unit->object.position;
+	if (group >= 2)
+	{
+		shadowrun_console_place(unit_index, unit, &data.position);
+		data.forward.i = -unit->unit.aiming_vector.i;
+		data.forward.j = -unit->unit.aiming_vector.j;
+		data.forward.k = 0.0f;
+		normalize3d(&data.forward);
+	}
+	data.position.z += 0.3f;
+	object_index = object_new(&data);
+	shadowrun_mode_log("spawn: %s (%s) at the player: %08lX", path, tag_get_name(definition_index), (unsigned long)object_index);
+	return TRUE;
+}
+
+/* "shadowrun_recording <name> [object]": one of the map's recorded
+animations (The Artifact has 15 its scripts never play: insert,
+insert_exit, EXT6, EXT8, NINJA, tgif, nin2, IN1, s1..s7) played on the
+named scenario object, or on a biped made 2 along the first player's
+aim; "list" lists them */
+boolean shadowrun_abilities_recording_command(
+	char const *arguments)
+{
+	struct scenario *scenario = global_scenario_get();
+	char name[64] = "";
+	char object_name[64] = "";
+	long player_index = local_player_get_player_index(0);
+	long unit_index = player_index != NONE ? player_get(player_index)->unit_index : NONE;
+	short index;
+
+	if (!shadowrun_mode_active() || !arguments)
+		return FALSE;
+	sscanf(arguments, " %63[^ )\"] %63[^ )\"]", name, object_name);
+	for (index = 0; index < scenario->recorded_animations.count; index++)
+	{
+		struct recorded_animation_definition const *recording = TAG_BLOCK_GET_ELEMENT(
+			&scenario->recorded_animations, index, struct recorded_animation_definition);
+
+		if (!strcmp(name, "list"))
+			shadowrun_mode_log("recording: %d %s, %.1f s", (int)index, recording->name,
+				(real)recording->length_in_ticks / TICKS_PER_SECOND);
+		else if (!strcasecmp(name, recording->name))
+			break;
+	}
+	if (!strcmp(name, "list"))
+		return TRUE;
+	if (index >= scenario->recorded_animations.count)
+	{
+		shadowrun_mode_log("recording: no recording \"%s\" on this map", name);
+		return TRUE;
+	}
+	if (object_name[0])
+	{
+		short name_index;
+
+		for (name_index = 0; name_index < scenario->object_names.count; name_index++)
+		{
+			if (!strcasecmp(TAG_BLOCK_GET_ELEMENT(&scenario->object_names, name_index, struct scenario_object_name)->name, object_name))
+				break;
+		}
+		unit_index = name_index < scenario->object_names.count ? object_index_from_name_index(name_index) : NONE;
+		if (unit_index == NONE)
+		{
+			shadowrun_mode_log("recording: no object \"%s\" in the game", object_name);
+			return TRUE;
+		}
+	}
+	else if (unit_index != NONE)
+	{
+		/* (never the player's own unit, whose controls are the player's:
+		a biped of the map's, the ninja its palette never places if it has
+		one, 2 along the player's aim, facing it) */
+		long player_unit_index = unit_index;
+		struct unit_datum *player_unit = unit_get(player_unit_index);
+		long biped = tag_loaded(0x62697064 /* 'bipd' */, "characters\\marine\\ninja");
+		struct object_placement_data data;
+
+		if (biped == NONE && scenario->biped_palette.count > 0)
+			biped = TAG_BLOCK_GET_ELEMENT(&scenario->biped_palette, 0, struct scenario_object_palette_entry)->reference.index;
+		unit_index = NONE;
+		if (biped != NONE)
+		{
+			object_placement_data_new(&data, biped, NONE);
+			shadowrun_console_place(player_unit_index, player_unit, &data.position);
+			data.position.z += 0.1f;
+			data.forward.i = -player_unit->unit.aiming_vector.i;
+			data.forward.j = -player_unit->unit.aiming_vector.j;
+			data.forward.k = 0.0f;
+			normalize3d(&data.forward);
+			unit_index = object_new(&data);
+		}
+	}
+	if (unit_index == NONE)
+		return TRUE;
+	shadowrun_mode_log("recording: %s on %08lX: %s", name, (unsigned long)unit_index,
+		recorded_animation_play(unit_index, index) ? "playing" : "not played");
 	return TRUE;
 }
 
