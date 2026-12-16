@@ -1194,6 +1194,8 @@ static boolean shadowrun_buy_remote_spacing(
 	long player_index)
 {
 	static long last_purchase[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	static long last_logged[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	static long held_back[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 	static boolean started;
 	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
 	long now = game_time_get();
@@ -1215,8 +1217,18 @@ static boolean shadowrun_buy_remote_spacing(
 	the client may reach the host closer together) */
 	if (now < last_purchase[absolute_index] + SHADOWRUN_BUY_TICKS - 6)
 	{
-		shadowrun_mode_log("buy menu: player %08lX asked again within %d ticks: refused", (unsigned long)player_index,
-			SHADOWRUN_BUY_TICKS);
+		/* (a line a second per player at most, with how many it held back) */
+		if (last_logged[absolute_index] > now)
+			last_logged[absolute_index] = 0;
+		if (!last_logged[absolute_index] || now >= last_logged[absolute_index] + 30)
+		{
+			shadowrun_mode_log("buy menu: player %08lX asked again within %d ticks: refused (%ld more not logged)",
+				(unsigned long)player_index, SHADOWRUN_BUY_TICKS, held_back[absolute_index]);
+			last_logged[absolute_index] = now ? now : 1;
+			held_back[absolute_index] = 0;
+		}
+		else
+			held_back[absolute_index]++;
 		return FALSE;
 	}
 	last_purchase[absolute_index] = now;

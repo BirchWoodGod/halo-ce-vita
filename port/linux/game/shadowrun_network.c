@@ -12,8 +12,8 @@ and a count of its casts with the last one's slot, so a client plays the
 cast's effect). A client sends its players' purchases, gifts, racks and
 magic selections (SHADOWRUN_REQUEST), numbered, again every 200 ms until
 the host's state says it has taken them; the host checks each as its own
-buy menu would and applies it. Both are a local spike's layout: little
-endian, version 1 first.
+buy menu would and applies it. Both are laid out here, little endian,
+version 1 first.
 
 State: version, flags (buy phase 0x01, between rounds 0x02, menus closed
 0x04, game over 0x08, artifact taken 0x10, capturing 0x20), round (u16),
@@ -284,8 +284,27 @@ static void shadowrun_network_host_request(
 			done = shadowrun_abilities_set_race(player_index, argument);
 			break;
 		}
-		shadowrun_mode_log("network: machine %d asks for player %08lX: request %u kind %ld (%ld): %s", machine_index,
-			(unsigned long)player_index, (unsigned)number, kind, argument, done ? "done" : "refused");
+		/* (a line a second per machine at most, with how many it held back:
+		a datagram may carry many requests) */
+		{
+			static long last_logged[256];
+			static long held_back[256];
+			long now = game_time_get();
+			long slot = machine_index & 0xFF;
+
+			if (last_logged[slot] > now)
+				last_logged[slot] = 0;
+			if (!last_logged[slot] || now >= last_logged[slot] + 30)
+			{
+				shadowrun_mode_log("network: machine %d asks for player %08lX: request %u kind %ld (%ld): %s (%ld more not logged)",
+					machine_index, (unsigned long)player_index, (unsigned)number, kind, argument, done ? "done" : "refused",
+					held_back[slot]);
+				last_logged[slot] = now ? now : 1;
+				held_back[slot] = 0;
+			}
+			else
+				held_back[slot]++;
+		}
 	}
 }
 
