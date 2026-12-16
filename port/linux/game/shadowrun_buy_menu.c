@@ -1509,7 +1509,8 @@ static void shadowrun_test_plan(
 		char line[512];
 		long weapon, used = 0;
 
-		used += snprintf(line + used, sizeof(line) - used, "test: inv: $%ld;", game_engine_shadowrun_money(player_index));
+		used += snprintf(line + used, sizeof(line) - used, "test: inv: $%ld, health %.2f;", game_engine_shadowrun_money(player_index),
+			unit->object.body_vitality);
 		for (weapon = 0; weapon < MAXIMUM_WEAPONS_PER_UNIT && used < (long)sizeof(line) - 64; weapon++)
 		{
 			long weapon_index = unit->unit.weapon_object_indices[weapon];
