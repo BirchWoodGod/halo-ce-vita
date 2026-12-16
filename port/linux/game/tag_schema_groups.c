@@ -11,6 +11,7 @@ The tag groups' schemas (tag_schema.h), from each tag_schema_*.c.
 #include "tag_schema.h"
 #include "game/game.h"
 #include "game/game_globals.h"
+#include "ai/actor_types.h"
 
 #include <string.h>
 
@@ -92,7 +93,7 @@ struct tag_schema_layout const tag_schema_stubbs_layout =
 };
 
 /* the Shadowrun prototype's maps (port/linux/game/shadowrun_mode.c): the
-Xbox layout, but for its third grenade type, the anti-magic grenade (its
+Xbox layout, but for its actor types and its third grenade type, the anti-magic grenade (its
 globals' grenades and an equipment's or a unit's grenade type: its
 executable keeps three counts, its unit's 0x2E2..0x2E4), which the port's
 extra grenade types play (mcc_grenades.c) */
@@ -111,6 +112,9 @@ static long tag_schema_shadowrun_field_maximum(
 	{
 		return SHADOWRUN_NUMBER_OF_GRENADE_TYPES;
 	}
+	/* its 2005 build's actor types: 24 (actor_types.c) */
+	if (field == tag_schema_actor_type_field)
+		return NUMBER_OF_SHADOWRUN_ACTOR_TYPES;
 	return maximum;
 }
 

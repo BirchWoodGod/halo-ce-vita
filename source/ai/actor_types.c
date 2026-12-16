@@ -77,6 +77,9 @@ symbols in this file:
 #include "actors.h"
 #include "actor_types.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#endif
 
 /* ---------- constants */
 
@@ -146,6 +149,70 @@ const char *global_actor_type_names[NUMBER_OF_ACTOR_TYPES] =
 };
 
 /* ---------- public code */
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+/* port: the Shadowrun prototype's 2005 build's eight more types (its
+executable's table at 0x271BD0, entries 16..23; their definitions at the
+addresses below; the tag editor's names, 0x271C30, stop at dwarf). Their
+names, races and pursuit settings are the executable's. Each one's choice
+of action is FASA's copy of a Halo type's, with checks for the build's new
+actions (guard caster 14, resurrect 15 0x18DC0, strangle 16 0x199B0,
+summon 17 0x19CD0) the port doesn't have yet: until then each chooses as
+the Halo type it was copied from does:
+	16 hologram  0x271A90, 0x38450: marine's, cut down
+	17 dog       0x2719B0, 0x37340: elite's, cut down
+	18 ninja     0x271B90, 0x3A610: elite's, + resurrect
+	19 mook      0x271B30, 0x39E50: grunt's, + resurrect, strangle, summon
+	20 guard     0x271A70, 0x380D0: marine's, + resurrect, strangle, summon
+	21 necro     0x271B70, 0x3A2F0: marine's, + berserk, resurrect, summon
+	22 dwarf     0x2719D0, 0x374F0: marine's, + resurrect, strangle, summon
+	23 commander 0x271970, 0x36CD0: marine's, + resurrect, strangle, summon */
+void elite_decide_action(long actor_index);
+void grunt_decide_action(long actor_index);
+void marine_decide_action(long actor_index);
+
+static struct actor_type_definition shadowrun_actor_type_definitions[] =
+{
+	{ "hologram", 2, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, marine_decide_action, NULL, NULL },
+	{ "dog", 4, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, elite_decide_action, NULL, NULL },
+	{ "ninja", 4, 0, 1, 1, 1, FALSE, { 0, 0 }, NULL, elite_decide_action, NULL, NULL },
+	{ "mook", 2, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, grunt_decide_action, NULL, NULL },
+	{ "guard", 2, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, marine_decide_action, NULL, NULL },
+	{ "necro", 2, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, marine_decide_action, NULL, NULL },
+	{ "dwarf", 2, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, marine_decide_action, NULL, NULL },
+	{ "commander", 2, 0, 0, 0, 1, FALSE, { 0, 0 }, NULL, marine_decide_action, NULL, NULL },
+};
+
+static short const shadowrun_actor_halo_types[] =
+{
+	_actor_marine, _actor_elite, _actor_elite, _actor_grunt,
+	_actor_marine, _actor_marine, _actor_marine, _actor_marine
+};
+
+typedef char shadowrun_actor_types_count_assert[
+	sizeof(shadowrun_actor_type_definitions) / sizeof(shadowrun_actor_type_definitions[0]) ==
+		NUMBER_OF_SHADOWRUN_ACTOR_TYPES - NUMBER_OF_ACTOR_TYPES ? 1 : -1];
+#endif
+
+short actor_type_count(
+	void)
+{
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	if (shadowrun_mode_active())
+		return NUMBER_OF_SHADOWRUN_ACTOR_TYPES;
+#endif
+	return NUMBER_OF_ACTOR_TYPES;
+}
+
+short actor_type_get_halo_type(
+	short actor_type)
+{
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	if (actor_type >= NUMBER_OF_ACTOR_TYPES && actor_type < actor_type_count())
+		return shadowrun_actor_halo_types[actor_type - NUMBER_OF_ACTOR_TYPES];
+#endif
+	return actor_type;
+}
+
 
 void actor_types_initialize(
 	void)
@@ -297,6 +364,11 @@ void actor_type_swarm_aim_jump(
 static struct actor_type_definition *actor_type_definition_get(
 	short actor_type)
 {
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	/* port: the Shadowrun prototype's own types (above) */
+	if (actor_type >= NUMBER_OF_ACTOR_TYPES && actor_type < actor_type_count())
+		return &shadowrun_actor_type_definitions[actor_type - NUMBER_OF_ACTOR_TYPES];
+#endif
 	match_assert("c:\\halo\\source\\ai\\actor_type_definitions.h", 46, actor_type>=0 && actor_type<NUMBER_OF_ACTOR_TYPES);
 	/* port: a type the table has (an actor tag's type: actor_new makes no
 	actor of another, but its name and race are asked for by others); else

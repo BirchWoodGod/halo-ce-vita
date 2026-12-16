@@ -1739,7 +1739,9 @@ void actor_situation_update(
 				}
 				else if (friend_actor != NULL)
 				{
-					actor_type = friend_actor->meta.type;
+					/* port: counted as the Halo type it was copied from, for a
+					Shadowrun type (actor_types.c): the actor's counts are Halo's 16 */
+					actor_type = actor_type_get_halo_type(friend_actor->meta.type);
 				}
 				else
 				{

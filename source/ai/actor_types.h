@@ -32,6 +32,22 @@ enum
 	NUMBER_OF_ACTOR_PURSUIT_SETTINGS = 3,
 };
 
+/* port: the Shadowrun prototype's 2005 build has eight more (its executable's
+type table, 0x271BD0, has 24 entries): only in Shadowrun mode
+(port/linux/game/shadowrun_mode.c) */
+enum
+{
+	_actor_shadowrun_hologram = NUMBER_OF_ACTOR_TYPES,
+	_actor_shadowrun_dog,
+	_actor_shadowrun_ninja,
+	_actor_shadowrun_mook,
+	_actor_shadowrun_guard,
+	_actor_shadowrun_necro,
+	_actor_shadowrun_dwarf,
+	_actor_shadowrun_commander,
+	NUMBER_OF_SHADOWRUN_ACTOR_TYPES,
+};
+
 enum actor_race
 {
 	_race_player_bit = 0,
@@ -90,6 +106,13 @@ struct actor_type_definition
 
 void actor_types_initialize(
 	void);
+/* port: the number of actor types the open map's game has (Halo's 16, or
+the Shadowrun prototype's 24), and the Halo type one of them counts as in
+the actor's tables sized by Halo's (its friends by type) */
+short actor_type_count(
+	void);
+short actor_type_get_halo_type(
+	short actor_type);
 const char *actor_type_get_name(
 	short actor_type);
 short actor_type_get_race(
