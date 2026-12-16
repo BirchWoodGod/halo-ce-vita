@@ -1215,6 +1215,19 @@ static void shadowrun_test_plan(
 			done = TRUE;
 		}
 	}
+	else if (!strncmp(text, "page:", 5))
+	{
+		/* (a page shown, its first row under the cursor: top, weapon, tech,
+		magic by number) */
+		done = FALSE;
+		if (menu->open && !menu->races)
+		{
+			menu->gifts = FALSE;
+			menu->page = (short)atol(text + 5);
+			menu->cursor = menu->page == _shadowrun_page_top ? 0 : shadowrun_buy_page_first(menu->page);
+			done = TRUE;
+		}
+	}
 	else if (!strcmp(text, "round"))
 		done = !game_engine_shadowrun_menus_held();
 	else if (!strcmp(text, "close"))
@@ -1658,10 +1671,12 @@ static void shadowrun_slot_hud_rasterize(
 	short const right = (short)(window->x1 - 52);
 	/* (its sequences: 1 LB, 3 RB, 0 LT, 2 RT; 4 to 7 the lit labels) */
 	static short const sequences[4] = { 1, 3, 0, 2 };
-	short const xs[4] = { 56, (short)(right - 175), 56, (short)(right - 247) };
+	/* (the right side measured against Punny88's frame 03: its RB pill's
+	right edge 50 from the view's, the RT box from 415 to 543) */
+	short const xs[4] = { 56, (short)(right - 119), 56, (short)(right - 201) };
 	short const ys[4] = { 40, 40, 86, 86 };
 	/* (each box's square within its sprite, for the icon and the outline) */
-	short const box_xs[4] = { 99, (short)(right - 84), 99, (short)(right - 131) };
+	short const box_xs[4] = { 99, (short)(right - 28), 99, (short)(right - 85) };
 	short const box_widths[4] = { 41, 40, 41, 131 };
 	char text[96];
 	long slot;
@@ -1762,12 +1777,20 @@ static void shadowrun_slot_hud_rasterize(
 		long weapon_index = unit->unit.current_weapon_index >= 0 ?
 			unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
 		short box_y = (short)(ys[3] + 6);
-		short left = (short)(box_xs[3] - 240);
-		short right_edge = (short)(box_xs[3] - 6);
+		/* (right-aligned 9 left of the box's border, in the HUD's smaller
+		font, as in its frames) */
+		short right_edge = (short)(box_xs[3] - 40);
+		short left = (short)(right_edge - 200);
+		long small_font = hud_get_small_font_index();
+		struct font_header *small = small_font != NONE ? font_definition_get(small_font) : NULL;
+		short small_height = small ? (short)(small->ascending_height + small->leading_height + small->descending_height) : line_height;
+
+		if (small_font == NONE)
+			small_font = font_index;
 
 		if (wheel_item != NONE)
 		{
-			shadowrun_draw_text(font_index, 1, &orange, box_y, left, (short)(box_y + line_height), right_edge,
+			shadowrun_draw_text(small_font, 1, &orange, (short)(box_y + 2), left, (short)(box_y + 2 + small_height), right_edge,
 				wheel_item == 0 ? "Throw Now" : "Cast Now");
 		}
 		else if (weapon_index != NONE)
@@ -1787,7 +1810,7 @@ static void shadowrun_slot_hud_rasterize(
 					break;
 				}
 			}
-			shadowrun_draw_text(font_index, 1, &hud_blue, box_y, left, (short)(box_y + line_height), right_edge, text);
+			shadowrun_draw_text(small_font, 1, &hud_blue, (short)(box_y + 2), left, (short)(box_y + 2 + small_height), right_edge, text);
 		}
 		if (weapon_index != NONE)
 		{
@@ -1799,12 +1822,12 @@ static void shadowrun_slot_hud_rasterize(
 			if (weapon_interface)
 			{
 				shadowrun_draw_sprite(tag_loaded('bitm', "ui\\hud\\bitmaps\\combined\\hud_msg_icons"),
-					*(short const *)(weapon_interface + 0x13C), (short)(box_xs[3] + 14), (short)(box_y - 10), 1.0f, 0xFFB0D8FF);
+					*(short const *)(weapon_interface + 0x13C), (short)(box_xs[3] - 13), (short)(box_y + 9), 1.0f, 0xFFB0D8FF);
 			}
 			snprintf(text, sizeof(text), "%d/%d", weapon->weapon.magazines[0].rounds_loaded,
 				weapon->weapon.magazines[0].rounds_total);
-			shadowrun_draw_text(font_index, 1, &hud_blue, (short)(box_y + line_height), left,
-				(short)(box_y + 2 * line_height), right_edge, text);
+			shadowrun_draw_text(small_font, 1, &hud_blue, (short)(box_y + 2 + small_height), left,
+				(short)(box_y + 2 + 2 * small_height), right_edge, text);
 		}
 	}
 
@@ -2113,6 +2136,7 @@ slot_hud_done:
 		long cursor_row = 0;
 		long first, last, row;
 		real y;
+		boolean list_right = FALSE;
 		struct player_datum *player = player_get(player_index);
 		long money = game_engine_shadowrun_money(player_index);
 
@@ -2156,8 +2180,32 @@ slot_hud_done:
 
 			shadowrun_player_name(player_index, name, sizeof(name));
 			snprintf(text, sizeof(text), "%s: $%ld", name, money);
-			shadowrun_draw_text(font_index, 0, &hud_blue, 140, (short)(window.x0 + 222), window.y1,
-				(short)(window.x1 - 40), text);
+			/* (in the top row, right of LB's line: frame 03) */
+			shadowrun_draw_text(font_index, 0, &hud_blue, 46, 227, window.y1, 420, text);
+			/* (a page open: the categories stay in their column, the page's
+			in white, and its items and prices go right of them, under the
+			RT row and short of the health column) */
+			if (menu->gifts || (menu->page != _shadowrun_page_top && !menu->races))
+			{
+				long item;
+				short category_top = (short)(46 + line_height);
+
+				for (item = 0; item < NUMBER_OF_SHADOWRUN_BUY_ITEMS; item++)
+				{
+					struct shadowrun_buy_item const *entry = &shadowrun_buy_items[item];
+					short page;
+
+					if (entry->category != _shadowrun_page_top || !shadowrun_buy_item_present(item))
+						continue;
+					page = entry->id == 0x02 ? _shadowrun_page_tech : entry->id == 0x03 ? _shadowrun_page_magic :
+						entry->id == 0x04 ? _shadowrun_page_weapons : entry->id == 0x06 ? _shadowrun_page_gifts : NONE;
+					shadowrun_draw_text(font_index, 1,
+						(menu->gifts ? page == _shadowrun_page_gifts : page == menu->page) ? &white : &hud_blue,
+						category_top, 20, (short)(category_top + line_height), 291, entry->name);
+					category_top = (short)(category_top + (3 * line_height) / 2);
+				}
+				list_right = TRUE;
+			}
 
 		}
 		else
@@ -2192,9 +2240,12 @@ slot_hud_done:
 		y = (real)(3 * line_height + line_height / 2);
 		if (shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005)
 		{
-			y = (real)(140 + line_height + line_height / 2);
-			middle = (short)(window.x0 + 290);
+			/* (its rows under the name, right-aligned at 291: frame 03) */
+			y = (real)(46 + line_height);
+			middle = 291;
 		}
+		if (list_right)
+			y = 140.0f;
 		for (row = first; row <= last; row++)
 		{
 			real_argb_color color = hud_blue;
@@ -2253,12 +2304,24 @@ slot_hud_done:
 				if (entry->category == _shadowrun_page_top || entry->price == 0)
 					price[0] = 0;
 			}
-			shadowrun_draw_text(font_index, 1, &color, top, (short)(window.x0 + 20), (short)(top + line_height),
-				middle, name);
-			if (price[0])
+			if (list_right)
 			{
-				shadowrun_draw_text(font_index, 0, &color, top, (short)(middle + 40), (short)(top + line_height),
-					(short)(window.x1 + 20), price);
+				/* (name from 303, price right-aligned at 479) */
+				shadowrun_draw_text(font_index, 0, &color, top, (short)(middle + 12), (short)(top + line_height),
+					(short)(middle + 200), name);
+				if (price[0])
+					shadowrun_draw_text(font_index, 1, &color, top, (short)(middle + 120), (short)(top + line_height),
+						(short)(middle + 188), price);
+			}
+			else
+			{
+				shadowrun_draw_text(font_index, 1, &color, top, (short)(window.x0 + 20), (short)(top + line_height),
+					middle, name);
+				if (price[0])
+				{
+					shadowrun_draw_text(font_index, 0, &color, top, (short)(middle + 40), (short)(top + line_height),
+						(short)(window.x1 + 20), price);
+				}
 			}
 			/* its essence, a pip each, past the price (its 0x8ECDF: 0x82410 with
 			0x87190 or 0x870B0; placed approximately) */
@@ -2267,14 +2330,19 @@ slot_hud_done:
 				long essence = labs(shadowrun_abilities_item_essence(player_index, shadowrun_buy_items[items[row]].id));
 				long pip;
 
-				for (pip = 0; pip < essence && pip < 16; pip++)
+				/* (short of the health column, x1 - 64) */
+				short pip_x = (short)(list_right ? middle + 192 : middle + 130);
+				short pip_size = (short)(list_right ? 8 : 10);
+				short pip_step = (short)(pip_size + 2);
+
+				for (pip = 0; pip < essence && pip_x + pip * pip_step + pip_size < window.x1 - 66; pip++)
 				{
 					rectangle2d box;
 
-					box.x0 = (short)(middle + 150 + pip * 12);
-					box.x1 = (short)(box.x0 + 10);
-					box.y0 = (short)(top + (line_height - 10) / 2);
-					box.y1 = (short)(box.y0 + 10);
+					box.x0 = (short)(pip_x + pip * pip_step);
+					box.x1 = (short)(box.x0 + pip_size);
+					box.y0 = (short)(top + (line_height - pip_size) / 2);
+					box.y1 = (short)(box.y0 + pip_size);
 					draw_quad(&box, 0xC0B3D4FF);
 					box.x0++; box.y0++; box.x1--; box.y1--;
 					draw_quad(&box, 0xC01A94FF);
