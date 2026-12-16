@@ -7995,6 +7995,8 @@ struct game_variant *game_engine_get_variant_by_name(
 		result = *build_game_variant_shadowrun(&temporary);
 	else if (shadowrun_mode_active() && csstrcmp(name, "assault") == 0)
 		result = *build_game_variant_shadowrun_assault(&temporary);
+	else if (shadowrun_mode_active() && csstrcmp(name, "steal") == 0)
+		result = *build_game_variant_shadowrun_reversed(&temporary);
 #ifdef HALO_GAME_BROWSER
 	else if (csstrcmp(name, "bomb") == 0)
 		result = *build_game_variant_bomb(&temporary);

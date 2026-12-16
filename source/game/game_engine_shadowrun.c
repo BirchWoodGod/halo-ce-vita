@@ -288,7 +288,7 @@ static void shadowrun_read_settings(
 	shadowrun_globals.overtime_ticks = 0;
 	shadowrun_globals.money_share = 0.0f;
 	shadowrun_globals.play_on = FALSE;
-	shadowrun_mode_log("game type: %s (the %s build's rules)", shadowrun_globals.build_2005 ? "Assault" : "ShadowRun",
+	shadowrun_mode_log("game type: %s (the %s build's rules)", game_engine_shadowrun_reversed() ? "Shadowrun, the reversed game," : shadowrun_globals.build_2005 ? "Assault" : "ShadowRun",
 		shadowrun_globals.build_2005 ? "2005" : "2004");
 	if (block && block->count > 0 && block->address)
 	{
@@ -737,7 +737,12 @@ static boolean shadowrun_engine_initialize_for_new_map(
 
 		for (index = 0; index < MAXIMUM_SHADOWRUN_ARTIFACTS; index++)
 			shadowrun_globals.artifacts[index] = NONE;
-		count = find_netgame_flags(NULL, 0.0f, 0.0f, _netgame_flag_ctf_flag, 1, MAXIMUM_SHADOWRUN_ARTIFACTS, flag_indices);
+		/* (Shadowrun, the reversed game: blue's flags hold the artifacts,
+		red's are where they go) */
+		short pickup_team = game_engine_shadowrun_reversed() ? 1 : 0;
+
+		count = find_netgame_flags(NULL, 0.0f, 0.0f, _netgame_flag_ctf_flag, (short)!pickup_team,
+			MAXIMUM_SHADOWRUN_ARTIFACTS, flag_indices);
 		for (index = 0; index < count; index++)
 		{
 			shadowrun_globals.capture_points[index] = TAG_BLOCK_GET_ELEMENT(&scenario->netgame_flags, flag_indices[index],
@@ -748,7 +753,8 @@ static boolean shadowrun_engine_initialize_for_new_map(
 				shadowrun_capture_point_seconds(shadowrun_globals.capture_points[index]),
 				shadowrun_capture_point_radius(shadowrun_globals.capture_points[index]));
 		}
-		count = find_netgame_flags(NULL, 0.0f, 0.0f, _netgame_flag_ctf_flag, 0, MAXIMUM_SHADOWRUN_ARTIFACTS, flag_indices);
+		count = find_netgame_flags(NULL, 0.0f, 0.0f, _netgame_flag_ctf_flag, pickup_team, MAXIMUM_SHADOWRUN_ARTIFACTS,
+			flag_indices);
 		for (index = 0; index < count; index++)
 		{
 			struct scenario_netgame_flag *home = TAG_BLOCK_GET_ELEMENT(&scenario->netgame_flags, flag_indices[index],
@@ -1818,6 +1824,27 @@ boolean game_engine_shadowrun_assault(
 
 	return variant && variant->game_engine_index == game_engine_shadowrun &&
 		((byte const *)&variant->game_engine_variant)[0] != 0;
+}
+
+/* port: Shadowrun as HCH's 2005 menus have it (Punny88's notes; the
+original 2005 executable's 0xA08E0 has red's flags as the pickups and
+blue's as the goals only): Assault's rules with the two ends swapped, red
+stealing the artifact from blue's end and bringing it home */
+boolean game_engine_shadowrun_reversed(
+	void)
+{
+	struct game_variant const *variant = game_engine_get_variant();
+
+	return variant && variant->game_engine_index == game_engine_shadowrun &&
+		((byte const *)&variant->game_engine_variant)[0] == 2;
+}
+
+struct game_variant *build_game_variant_shadowrun_reversed(
+	struct game_variant *variant)
+{
+	build_game_variant_shadowrun(variant);
+	((byte *)&variant->game_engine_variant)[0] = 2;
+	return variant;
 }
 
 /* port: the 2005 build's Assault: its ShadowRun variant with its rules

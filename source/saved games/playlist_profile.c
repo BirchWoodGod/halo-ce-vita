@@ -282,6 +282,8 @@ static struct playlist_profile_port_default const playlist_profile_port_defaults
 static struct playlist_profile_port_default const playlist_profile_shadowrun_defaults[] =
 {
 	{ build_game_variant_shadowrun_assault, L"Assault", NONE },
+	/* (Shadowrun, as HCH's 2005 menus name the reversed game) */
+	{ build_game_variant_shadowrun_reversed, L"Shadowrun", NONE },
 };
 
 #define playlist_profile_port_defaults \
@@ -341,6 +343,10 @@ wchar_t const *playlist_profile_default_name(
 #endif
 	if (profile_index < 0 || profile_index >= playlist_profile_map_default_count() || string_list_index == NONE)
 		return NULL;
+	/* port: the map's first in Shadowrun mode is the 2004 build's rules,
+	named apart from the 2005 menus' Shadowrun */
+	if (shadowrun_mode_active() && profile_index == 0)
+		return L"ShadowRun 2004";
 	return unicode_string_list_get_string(string_list_index, profile_index);
 }
 

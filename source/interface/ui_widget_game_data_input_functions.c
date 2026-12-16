@@ -3843,7 +3843,9 @@ static void mutliplayer_settings_select_list_update_displayed_items(
 					if (label_box->parameters.text_box.text)
 					{
 						ustrncpy(label_box->parameters.text_box.text,
-							L"Red takes the\r\nartifact to the\r\ndelivery point.\r\nBlue defends it.", 0xFF);
+							(profile->flags >> 8) >= 28 ?
+								L"Red steals the\r\nartifact from Blue's\r\nroom and brings it\r\nback home." :
+								L"Red takes the\r\nartifact to the\r\ndelivery point.\r\nBlue defends it.", 0xFF);
 						label_box->parameters.text_box.text[0xFF] = 0;
 					}
 					description_container->visible = TRUE;

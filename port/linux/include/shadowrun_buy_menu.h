@@ -20,6 +20,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 boolean game_engine_shadowrun_running(void);
 /* the 2005 build's Assault rules, not the 2004 build's ShadowRun */
 boolean game_engine_shadowrun_assault(void);
+/* port: Shadowrun, the reversed game (HCH's 2005 menus): Assault's rules, the ends swapped */
+boolean game_engine_shadowrun_reversed(void);
 /* a player's money (its player's 0x178), and set */
 long game_engine_shadowrun_money(long player_index);
 void game_engine_shadowrun_set_money(long player_index, long money);
