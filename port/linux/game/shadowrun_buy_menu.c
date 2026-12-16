@@ -99,7 +99,7 @@ enum
 	/* the srud's buym reference's index (its reference at 0x4F0) */
 	SHADOWRUN_UNIT_DATA_BUY_MENU_INDEX = 0x4FC,
 
-	NUMBER_OF_SHADOWRUN_BUY_ITEMS = 29,
+	NUMBER_OF_SHADOWRUN_BUY_ITEMS = 31,
 	/* one purchase each 30 ticks (0x748) */
 	SHADOWRUN_BUY_TICKS = 30,
 	/* the cursor's blink (0x73C + 15) */
@@ -151,6 +151,8 @@ struct shadowrun_buy_item
 	short price_offset;
 	short second_price_offset;
 	short weapon_offset;
+	/* (the 2005 build's own rows: only on its maps, whose srud has them) */
+	boolean build_2005_only;
 };
 
 struct shadowrun_buy_menu
@@ -207,7 +209,22 @@ static struct shadowrun_buy_item shadowrun_buy_items[NUMBER_OF_SHADOWRUN_BUY_ITE
 	{ 0x16, 1, 100, "Hologram", 0, 0x578, 0x58C, -1 },
 	{ 0x19, 1, 100, "Smartlink", 0, 0x584, 0x598, -1 },
 	{ 0x12, 1, 100, "Enhanced Vision", 0, 0x518, 0x564, -1 },
+	/* the 2005 build's table (0x297794, 28 rows) adds these two, its srud
+	pricing them (its 0x8CD70): the Rifle, its srud's ninth weapon (0x4B0),
+	and the Grapple tech (its tech 5, 0x8D4F0). It also calls Ghost "Smoke"
+	and drops Zoom, Gecko and Hearing, which its sruds price 99999; those
+	stay in here (at that price, as its menu would show any) */
+	{ 0x22, 3, 100, "Rifle", 0, 0x5A4, -1, 0x4BC, TRUE },
+	{ 0x23, 1, 100, "Grapple", 0, 0x5B8, 0x5BC, -1, TRUE },
 };
+
+/* an item's row is on the open map's menu */
+static boolean shadowrun_buy_item_present(
+	long item)
+{
+	return VALID_INDEX(item, NUMBER_OF_SHADOWRUN_BUY_ITEMS) &&
+		(!shadowrun_buy_items[item].build_2005_only || shadowrun_mode_open_map_2005());
+}
 
 /* the magic wheel's places (0x280F04: the slot of each; none in the
 middle) */
@@ -288,6 +305,12 @@ static void shadowrun_buy_menu_prices(
 	{
 		struct shadowrun_buy_item *entry = &shadowrun_buy_items[item];
 
+		/* (the 2005 build's name for Ghost, its table's and its slot names',
+		0x2A5C24) */
+		if (entry->id == 0x0D)
+			entry->name = shadowrun_mode_open_map_2005() ? "Smoke" : "Ghost";
+		if (!shadowrun_buy_item_present(item))
+			continue;
 		if (entry->price_offset >= 0)
 			entry->price = *(long const *)(unit_data + entry->price_offset);
 		if (entry->second_price_offset >= 0)
@@ -346,6 +369,7 @@ static long shadowrun_buy_item_ability(
 	case 0x17: return 13;
 	case 0x18: return 14;
 	case 0x19: return 2;
+	case 0x23: return 5;
 	default: return NONE;
 	}
 }
@@ -696,7 +720,7 @@ static void shadowrun_buy_menu_move(
 		{
 			item = (item + direction + NUMBER_OF_SHADOWRUN_BUY_ITEMS) % NUMBER_OF_SHADOWRUN_BUY_ITEMS;
 		}
-		while (shadowrun_buy_items[item].category != category);
+		while (shadowrun_buy_items[item].category != category || !shadowrun_buy_item_present(item));
 		menu->cursor = item;
 	}
 	shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_move);
@@ -1424,7 +1448,7 @@ void shadowrun_buy_menu_rasterize(
 
 			for (item = 0; item < NUMBER_OF_SHADOWRUN_BUY_ITEMS; item++)
 			{
-				if (shadowrun_buy_items[item].category == menu->page)
+				if (shadowrun_buy_items[item].category == menu->page && shadowrun_buy_item_present(item))
 				{
 					if (item == menu->cursor)
 						cursor_row = count;

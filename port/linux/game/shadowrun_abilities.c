@@ -2777,6 +2777,9 @@ char const *shadowrun_abilities_slot_name(
 		"magic_unused5", "magic_unused6", "magic_unused7", "magic_unused8", "magic_unused9", "magic_unused10",
 	};
 
+	/* (the 2005 build's list, 0x2A5C00, calls Ghost "Smoke") */
+	if (slot == SHADOWRUN_MAGIC_GHOST && shadowrun_mode_open_map_2005())
+		return "Smoke";
 	return slot >= 0 && slot <= NUMBER_OF_SHADOWRUN_ABILITIES ? names[slot] : "";
 }
 
