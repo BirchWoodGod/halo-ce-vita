@@ -1667,6 +1667,30 @@ static boolean shadowrun_draw_sprite(
 	return TRUE;
 }
 
+/* a sprite centered on a point by its own rectangle's size (its sprite's
+pixels, scale 1) */
+static boolean shadowrun_draw_sprite_centered(
+	long bitmap_index,
+	short sequence,
+	real x,
+	real y,
+	pixel32 color)
+{
+	struct bitmap_data const *bitmap = NULL;
+	real_rectangle2d const *clip = NULL;
+	point2d point;
+
+	if (bitmap_index == NONE)
+		return FALSE;
+	hud_retrieve_bitmap_and_bounding_rect(bitmap_index, sequence, 0, &bitmap, &clip);
+	if (!bitmap || !clip)
+		return FALSE;
+	point.x = (short)(x - (clip->x1 - clip->x0) * (real)bitmap->width * 0.5f + 0.5f);
+	point.y = (short)(y - (clip->y1 - clip->y0) * (real)bitmap->height * 0.5f + 0.5f);
+	hud_draw_bitmap_direct(bitmap, 0, &point, clip, 1.0f, 0.0f, color, FALSE);
+	return TRUE;
+}
+
 /* a box's outline, for a map without the 2005 build's sr_hud_medium */
 static void shadowrun_draw_outline(
 	short x0,
@@ -1759,7 +1783,7 @@ static void shadowrun_pentagon_wheel_rasterize(
 			shadowrun_draw_line(x + cell * (real)cos(a0), y + cell * (real)sin(a0),
 				x + cell * (real)cos(a1), y + cell * (real)sin(a1), color);
 		}
-		shadowrun_draw_sprite(icons, shadowrun_slot_icons[slot], (short)(x - 16), (short)(y - 16), 1.0f,
+		shadowrun_draw_sprite_centered(icons, shadowrun_slot_icons[slot], x, y,
 			taken ? 0xFFB0D8FF : owned ? 0xC0B0D8FF : 0x50B0D8FF);
 		if (taken)
 			chosen = slot;
@@ -2049,8 +2073,8 @@ static void shadowrun_slot_hud_rasterize(
 	/* the essence column (its 0x87E00) up the left and the health column
 	(its 0x874A0, eight squares lit to the unit's health) up the right: the
 	same height and squares, their feet level with "Start Round"'s and
-	"Lives"'s; with the wheel open "Cost:" and its item's pips by the
-	essence column's foot */
+	"Lives"'s; with the wheel open "Cost:" and its item's pips above the
+	essence column */
 	{
 		short const column_height = 150;
 		short const square = 12;
@@ -2085,15 +2109,18 @@ static void shadowrun_slot_hud_rasterize(
 			{
 				long cost = labs(shadowrun_abilities_item_essence(player_index, shadowrun_slot_buy_ids[wheel_item]));
 
-				shadowrun_draw_text(small_font, 0, &hud_blue, (short)(bottom - small_height), (short)(essence_x + square + 8),
-					bottom, (short)(essence_x + square + 50), "Cost:");
+				/* (above the column, clear of "Start Round") */
+				short cost_bottom = (short)(bottom - column_height - 6);
+
+				shadowrun_draw_text(small_font, 0, &hud_blue, (short)(cost_bottom - small_height), essence_x,
+					cost_bottom, (short)(essence_x + 40), "Cost:");
 				for (pip = 0; pip < cost && pip < 10; pip++)
 				{
 					rectangle2d box;
 
-					box.x0 = (short)(essence_x + square + 44 + pip * 11);
+					box.x0 = (short)(essence_x + 36 + pip * 11);
 					box.x1 = (short)(box.x0 + 8);
-					box.y1 = (short)(bottom - 2);
+					box.y1 = (short)(cost_bottom - 2);
 					box.y0 = (short)(box.y1 - 8);
 					draw_quad(&box, 0xE03C96FF);
 				}
