@@ -251,6 +251,14 @@ symbols in this file:
 #include "units/vehicle_definitions.h"
 #include "units/vehicles.h"
 #include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+#include "shadowrun_enemies.h" /* port: port/linux/game/shadowrun_enemies.c */
+#define SHADOWRUN_TELEPORT_DODGES(actor_index) shadowrun_enemies_teleport_dodges(actor_index)
+#define SHADOWRUN_TELEPORT_DODGE shadowrun_enemies_teleport_dodge
+#else
+#define SHADOWRUN_TELEPORT_DODGES(actor_index) FALSE
+#define SHADOWRUN_TELEPORT_DODGE(actor_index, direction, distance, alignment, ledge) FALSE
+#endif
 
 /* ---------- constants */
 
@@ -4688,7 +4696,7 @@ boolean actor_action_handle_danger_avoidance(
 					goto try_avoid_action;
 				}
 
-				if (actor->danger_zone.allow_dive_evasion &&
+				if ((actor->danger_zone.allow_dive_evasion || SHADOWRUN_TELEPORT_DODGES(actor_index)) &&
 					actor->input.vehicle_index == NONE)
 				{
 					boolean should_dive = FALSE;
@@ -4745,6 +4753,14 @@ boolean actor_action_handle_danger_avoidance(
 								_actor_definition_dive_off_ledges_bit) ?
 								8.0f : 0.0f;
 
+						/* port: the Shadowrun prototype's actors that teleport
+						out of danger instead (shadowrun_enemies.c) */
+						if (SHADOWRUN_TELEPORT_DODGES(actor_index))
+						{
+							result = SHADOWRUN_TELEPORT_DODGE(actor_index, escape_direction, escape_distance,
+								&alignment_vector, ledge_avoidance_distance);
+						}
+						else
 						result = actor_action_try_to_dive(
 							actor_index,
 							escape_direction,

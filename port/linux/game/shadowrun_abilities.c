@@ -71,6 +71,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_abilities.h"
 #include "shadowrun_buy_menu.h"
 #include "shadowrun_network.h"
+#include "shadowrun_enemies.h"
 #include "mcc_grenades.h"
 #include "items/weapons.h"
 #include "text/unicode.h"
@@ -249,6 +250,10 @@ struct shadowrun_unit_abilities
 	long rage_slot;
 	long rage_hold;
 	real last_vitality;
+	/* (an actor's cast, shadowrun_abilities_actor_cast: the point it
+	casts at, its aim turned there as the cast is made) */
+	boolean actor_aims;
+	real_point3d actor_target;
 };
 
 /* ---------- globals */
@@ -270,6 +275,12 @@ static real const shadowrun_teleport_points[NUMBER_OF_SHADOWRUN_TELEPORT_POINTS]
 };
 
 static struct shadowrun_unit_abilities shadowrun_units[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+
+/* the actors that cast (the 2005 build's AI casts through its units' own
+0x490 on, as players do; shadowrun_enemies.c asks for each cast): a slot
+whose unit is gone is free again */
+enum { MAXIMUM_SHADOWRUN_ACTOR_CASTERS = 32 };
+static struct shadowrun_unit_abilities shadowrun_actor_casters[MAXIMUM_SHADOWRUN_ACTOR_CASTERS];
 
 /* the bipeds' climbing (its biped's 0xADC, 0xAE4, 0xAE8 and 0xAEC, past
 Halo's biped fields): a stun's ticks its climbing is off (0xAE8, a Gust's
@@ -345,6 +356,7 @@ static long shadowrun_player_race(
 
 static void shadowrun_race_apply(long unit_index);
 static void shadowrun_race_update(long unit_index, struct unit_datum *unit, struct shadowrun_unit_abilities *abilities);
+static void shadowrun_unit_abilities_clear(struct shadowrun_unit_abilities *abilities, long unit_index);
 
 static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
 	long unit_index,
@@ -359,6 +371,45 @@ static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
 	/* (a new unit owns nothing: its executable keeps all of it in the
 	unit's object) */
 	if (abilities->unit_index != unit_index)
+	{
+		shadowrun_unit_abilities_clear(abilities, unit_index);
+		shadowrun_race_apply(unit_index);
+	}
+	return abilities;
+}
+
+/* an actor's unit's abilities (an AI caster's), added when asked to,
+else NULL when it has none */
+static struct shadowrun_unit_abilities *shadowrun_actor_caster_get(
+	long unit_index,
+	boolean add)
+{
+	long caster;
+	long free_caster = NONE;
+
+	for (caster = 0; caster < MAXIMUM_SHADOWRUN_ACTOR_CASTERS; caster++)
+	{
+		struct shadowrun_unit_abilities *abilities = &shadowrun_actor_casters[caster];
+
+		if (abilities->unit_index == unit_index && unit_index != NONE)
+			return abilities;
+		if (free_caster == NONE && (abilities->unit_index == NONE || abilities->unit_index == 0 ||
+			!object_try_and_get(abilities->unit_index)))
+		{
+			free_caster = caster;
+		}
+	}
+	if (!add || free_caster == NONE)
+		return NULL;
+	shadowrun_unit_abilities_clear(&shadowrun_actor_casters[free_caster], unit_index);
+	return &shadowrun_actor_casters[free_caster];
+}
+
+/* a unit's abilities started again (nothing owned) */
+static void shadowrun_unit_abilities_clear(
+	struct shadowrun_unit_abilities *abilities,
+	long unit_index)
+{
 	{
 		long thorn;
 
@@ -377,9 +428,7 @@ static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
 			abilities->summon_actor_indices[thorn] = NONE;
 		for (thorn = 0; thorn < MAXIMUM_SHADOWRUN_ZOMBIES; thorn++)
 			abilities->zombie_actor_indices[thorn] = NONE;
-		shadowrun_race_apply(unit_index);
 	}
-	return abilities;
 }
 
 /* the player's unit's abilities, NULL without a unit */
@@ -579,7 +628,17 @@ static void shadowrun_teleport_cast(
 	abilities->unseen_ticks = (long)floorf(teleport->unseen_seconds * (real)TICKS_PER_SECOND + 0.5f);
 	abilities->direction = unit->object.translational_velocity;
 	throttle_squared = magnitude_squared3d(&unit->unit.throttle);
-	if (magnitude_squared3d(&abilities->direction) >= 0.0003f)
+	if (abilities->actor_aims)
+	{
+		/* (an actor's: toward the point it asked for, level; the 2005
+		build's 0x170900 takes that point) */
+		abilities->direction.i = abilities->actor_target.x - unit->object.bounding_sphere_center.x;
+		abilities->direction.j = abilities->actor_target.y - unit->object.bounding_sphere_center.y;
+		abilities->direction.k = 0.0f;
+		if (normalize3d(&abilities->direction) == 0.0f)
+			abilities->direction = unit->object.forward;
+	}
+	else if (magnitude_squared3d(&abilities->direction) >= 0.0003f)
 	{
 		normalize3d(&abilities->direction);
 	}
@@ -1203,6 +1262,18 @@ static void shadowrun_cast_strangle(
 		return;
 	shadowrun_magic_projectile(unit_index, unit, magic, STRANGLE_PROJECTILE);
 	shadowrun_magic_cast_effects(unit_index, magic, STRANGLE_CAST_DAMAGE, STRANGLE_CAST_EFFECT);
+	/* (the 2005 build's, where the tag has its wall of fire: the Shaman's
+	Firewall, shadowrun_enemies.c) */
+	{
+		long firewall_cooldown;
+
+		if (shadowrun_firewall_cast(unit_index, magic, abilities->actor_aims ? &abilities->actor_target : NULL,
+			&firewall_cooldown))
+		{
+			abilities->cooldown = firewall_cooldown;
+			return;
+		}
+	}
 	abilities->cooldown = shadowrun_magic_long(magic, STRANGLE_COOLDOWN);
 	abilities->grow_ticks = 0;
 	/* (the last cast's thorns go: its 0x157F50) */
@@ -2466,6 +2537,7 @@ void shadowrun_abilities_update(
 	if (!shadowrun_mode_active())
 		return;
 	shadowrun_vision_update();
+	shadowrun_enemies_update();
 }
 
 /* a test's switch (HALO_SHADOWRUN_TEST_PLACE, logged): the first local
@@ -2542,6 +2614,77 @@ static void shadowrun_test_place(
 	next = strchr(next, ';') ? strchr(next, ';') + 1 : next + strlen(next);
 }
 
+/* an actor's unit's abilities this tick: its asked-for cast, aimed at its
+point, then what lasts (its Teleport's blink, thorns, fire, channel) */
+static void shadowrun_actor_caster_update(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities)
+{
+	struct shadowrun_teleport_definition const *teleport = shadowrun_teleport_definition(unit);
+	boolean cast = abilities->cast_requested && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit);
+
+	shadowrun_cast_made = FALSE;
+	if (cast && abilities->actor_aims)
+	{
+		real_point3d eye;
+		real_vector3d aim;
+
+		unit_get_camera_position(unit_index, &eye);
+		vector_from_points3d(&eye, &abilities->actor_target, &aim);
+		if (normalize3d(&aim) != 0.0f)
+			unit->unit.aiming_vector = aim;
+	}
+	if (cast && teleport && abilities->selected_slot == SHADOWRUN_MAGIC_TELEPORT)
+		shadowrun_teleport_cast(unit_index, unit, abilities, teleport);
+	shadowrun_other_magic_update(unit_index, unit, abilities, cast &&
+		abilities->selected_slot > SHADOWRUN_MAGIC_TELEPORT && abilities->selected_slot <= NUMBER_OF_SHADOWRUN_ABILITIES);
+	abilities->cast_requested = FALSE;
+	shadowrun_cast_made = FALSE;
+	if (teleport && abilities->selected_slot == SHADOWRUN_MAGIC_TELEPORT)
+		shadowrun_teleport_update(unit_index, unit, abilities, teleport);
+	if (abilities->cooldown > 0)
+		abilities->cooldown--;
+}
+
+boolean shadowrun_abilities_actor_cast(
+	long unit_index,
+	long slot,
+	real_point3d const *target)
+{
+	struct unit_datum *unit = shadowrun_mode_active() && unit_index != NONE ?
+		(struct unit_datum *)object_try_and_get(unit_index) : NULL;
+	struct shadowrun_unit_abilities *abilities;
+
+	if (!unit || unit->object.type != _object_type_biped || unit->unit.player_index != NONE ||
+		slot < 1 || slot > NUMBER_OF_SHADOWRUN_ABILITIES || shadowrun_network_client())
+	{
+		return FALSE;
+	}
+	abilities = shadowrun_actor_caster_get(unit_index, TRUE);
+	if (!abilities || abilities->cooldown > 0 || abilities->teleporting || abilities->resurrecting ||
+		abilities->cast_requested)
+	{
+		return FALSE;
+	}
+	abilities->charges[slot - 1] = 1;
+	abilities->selected_slot = slot;
+	abilities->actor_aims = target != NULL;
+	if (target)
+		abilities->actor_target = *target;
+	abilities->cast_requested = TRUE;
+	return TRUE;
+}
+
+boolean shadowrun_abilities_actor_busy(
+	long unit_index)
+{
+	struct shadowrun_unit_abilities *abilities = shadowrun_actor_caster_get(unit_index, FALSE);
+
+	return abilities && (abilities->cooldown > 0 || abilities->teleporting || abilities->resurrecting ||
+		abilities->cast_requested);
+}
+
 void shadowrun_abilities_unit_update(
 	long unit_index)
 {
@@ -2551,7 +2694,18 @@ void shadowrun_abilities_unit_update(
 
 	if (!shadowrun_mode_active())
 		return;
+	/* (the casting enemies' tick, once, in the campaign too: no game
+	engine there) */
+	shadowrun_enemies_update();
 	unit = unit_get(unit_index);
+	/* (an actor's unit casts when its AI asks: shadowrun_abilities_actor_cast) */
+	if (unit->unit.player_index == NONE && unit->object.type == _object_type_biped)
+	{
+		abilities = shadowrun_actor_caster_get(unit_index, FALSE);
+		if (abilities && !shadowrun_network_client())
+			shadowrun_actor_caster_update(unit_index, unit, abilities);
+		return;
+	}
 	/* (a player's unit: the cast is a player's button) */
 	if (unit->unit.player_index == NONE || unit->object.type != _object_type_biped)
 		return;
@@ -2821,6 +2975,8 @@ void shadowrun_abilities_reset(
 			shadowrun_vision[creature].summon_units[target] = NONE;
 	}
 	csmemset(shadowrun_units, 0, sizeof(shadowrun_units));
+	csmemset(shadowrun_actor_casters, 0, sizeof(shadowrun_actor_casters));
+	shadowrun_enemies_reset();
 }
 
 long shadowrun_abilities_count(

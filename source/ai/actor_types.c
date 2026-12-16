@@ -156,8 +156,9 @@ addresses below; the tag editor's names, 0x271C30, stop at dwarf). Their
 names, races and pursuit settings are the executable's. Each one's choice
 of action is FASA's copy of a Halo type's, with checks for the build's new
 actions (guard caster 14, resurrect 15 0x18DC0, strangle 16 0x199B0,
-summon 17 0x19CD0) the port doesn't have yet: until then each chooses as
-the Halo type it was copied from does:
+summon 17 0x19CD0): each chooses as the Halo type it was copied from does,
+then makes its checks (shadowrun_enemies.c: its teleports, Strangle's
+Firewall, Resurrection and Summon, as its tag's data allows):
 	16 hologram  0x271A90, 0x38450: marine's, cut down
 	17 dog       0x2719B0, 0x37340: elite's, cut down
 	18 ninja     0x271B90, 0x3A610: elite's, + resurrect
@@ -169,17 +170,22 @@ the Halo type it was copied from does:
 void elite_decide_action(long actor_index);
 void grunt_decide_action(long actor_index);
 void marine_decide_action(long actor_index);
+void shadowrun_ninja_decide_action(long actor_index);
+void shadowrun_mook_decide_action(long actor_index);
+void shadowrun_caster_decide_action(long actor_index);
+void shadowrun_necro_decide_action(long actor_index);
+void shadowrun_enemies_decide_action(long actor_index);
 
 static struct actor_type_definition shadowrun_actor_type_definitions[] =
 {
 	{ "hologram", 2, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, marine_decide_action, NULL, NULL },
 	{ "dog", 4, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, elite_decide_action, NULL, NULL },
-	{ "ninja", 4, 0, 1, 1, 1, FALSE, { 0, 0 }, NULL, elite_decide_action, NULL, NULL },
-	{ "mook", 2, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, grunt_decide_action, NULL, NULL },
-	{ "guard", 2, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, marine_decide_action, NULL, NULL },
-	{ "necro", 2, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, marine_decide_action, NULL, NULL },
-	{ "dwarf", 2, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, marine_decide_action, NULL, NULL },
-	{ "commander", 2, 0, 0, 0, 1, FALSE, { 0, 0 }, NULL, marine_decide_action, NULL, NULL },
+	{ "ninja", 4, 0, 1, 1, 1, FALSE, { 0, 0 }, NULL, shadowrun_ninja_decide_action, NULL, NULL },
+	{ "mook", 2, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, shadowrun_mook_decide_action, NULL, NULL },
+	{ "guard", 2, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, shadowrun_caster_decide_action, NULL, NULL },
+	{ "necro", 2, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, shadowrun_necro_decide_action, NULL, NULL },
+	{ "dwarf", 2, 0, 0, 0, 0, FALSE, { 0, 0 }, NULL, shadowrun_caster_decide_action, NULL, NULL },
+	{ "commander", 2, 0, 0, 0, 1, FALSE, { 0, 0 }, NULL, shadowrun_caster_decide_action, NULL, NULL },
 };
 
 static short const shadowrun_actor_halo_types[] =
@@ -286,6 +292,10 @@ void actor_type_decide_action(
 	match_assert("c:\\halo\\SOURCE\\ai\\actor_types.c", 129, actor_type_definition->decide_action);
 	actor_type_definition->decide_action(actor_index);
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	/* port: the Shadowrun prototype's actors that teleport toward their
+	firing positions, as their tag says (Shadowrun mode only:
+	port/linux/game/shadowrun_enemies.c) */
+	shadowrun_enemies_decide_action(actor_index);
 	/* port: Stubbs's actor types are its own list, read as Halo's by their
 	numbers (actors.c), and some of its drivers land on a Halo type that
 	never rides: a50's rage vehicles' beat cops are Halo's hunters, whose
