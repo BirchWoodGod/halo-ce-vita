@@ -52,6 +52,7 @@ def build():
         "",
         f"#define SHADOWRUN_LAYOUTS_MAP {text(library['map'])}",
         f"#define SHADOWRUN_LAYOUTS_DEFAULT {text(library['default'])}",
+        f"#define SHADOWRUN_LAYOUTS_DEFAULT_SLAYER {text(library['default_slayer'])}",
         f"#define SHADOWRUN_LAYOUTS_CREDIT {text(library['credit'])}",
         f"#define SHADOWRUN_LAYOUT_MAXIMUM_STARTS {MAXIMUM_STARTS}",
         "",
@@ -68,7 +69,9 @@ def build():
             if not 1 <= len(layout[team]) <= MAXIMUM_STARTS:
                 sys.exit(f"{LIBRARY.name}: {name}: 1 to {MAXIMUM_STARTS} {team} starts")
         lines.append("\t{")
-        lines.append(f"\t\t{text(name)}, {text(layout['title'])},")
+        if layout["kind"] not in ("artifact", "slayer"):
+            sys.exit(f"{LIBRARY.name}: {name}: kind is artifact or slayer")
+        lines.append(f"\t\t{text(name)}, {text(layout['title'])}, {'TRUE' if layout['kind'] == 'artifact' else 'FALSE'},")
         lines.append(f"\t\t{point(layout['pickup'], 3, name + ' pickup')},")
         lines.append(f"\t\t{point(layout['goal'], 3, name + ' goal')},")
         for team in ("red", "blue"):
@@ -79,6 +82,8 @@ def build():
                 lines.append(f"\t\t\t{point(start, 4, name + ' ' + team)},")
             lines.append("\t\t},")
         lines.append("\t},")
+    if library["default_slayer"] not in names:
+        sys.exit(f"{LIBRARY.name}: the Slayer default {library['default_slayer']!r} is not a layout")
     if library["default"] not in names:
         sys.exit(f"{LIBRARY.name}: the default {library['default']!r} is not a layout")
     lines.append("};")

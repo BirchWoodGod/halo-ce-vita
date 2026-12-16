@@ -13,8 +13,14 @@ cache_files_reserved_after_tags until the next map); the map file and the
 loaded tags' own blocks are not changed. Each point is set on the floor
 under it.
 
-HALO_SHADOWRUN_LAYOUT=<name> picks one (rna_yard, freight_exchange,
-freight_line); none leaves the map as it is.
+Given as a game on it starts (game_engine.c, any game type in Shadowrun
+mode): the ShadowRun game type takes an artifact layout (RNA Yard by
+default), the others a Slayer one (Security Block by default; Halo's game
+types spawn on its starts as on R6's, shadowrun_starts_prepare, and CTF's
+flags are its two bases). HALO_SHADOWRUN_LAYOUT=<name> picks one
+(rna_yard, freight_exchange, freight_line, vault_break, mask_vault,
+service_loop, cathedral_court, security_block, pelican_apron); none leaves
+the map as it is.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -30,6 +36,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "game/players.h"
 #include "game/game_globals.h"
+#include "game/game_engine.h"
 #include "shadowrun_mode.h"
 #include "shadowrun_layouts.h"
 
@@ -45,6 +52,7 @@ struct shadowrun_layout
 {
 	char const *name;
 	char const *title;
+	boolean artifact;           /* an artifact layout (else Slayer's) */
 	real pickup[3];
 	real goal[3];
 	short red_count;
@@ -88,15 +96,15 @@ static struct shadowrun_layout const *layout_find(
 	return NULL;
 }
 
-/* the floor under a point: from a unit above it, four down */
+/* the floor under a point: from 1.5 above it, 4.5 down */
 static void layout_floor(
 	real_point3d *point)
 {
 	struct collision_result collision;
 	real_point3d from = *point;
-	real_vector3d down = { 0.0f, 0.0f, -4.0f };
+	real_vector3d down = { 0.0f, 0.0f, -4.5f };
 
-	from.z += 1.0f;
+	from.z += 1.5f;
 	if (collision_test_vector(SHADOWRUN_LAYOUT_FLOOR_FLAGS, &from, &down, NONE, &collision))
 		point->z = collision.point.z + 0.05f;
 	else
@@ -155,6 +163,7 @@ boolean shadowrun_layouts_apply(
 	struct shadowrun_layout const *layout;
 	struct scenario *scenario;
 	char const *name;
+	char const *default_name;
 	unsigned long room_size;
 	byte *room;
 	unsigned long starts_size;
@@ -180,11 +189,13 @@ boolean shadowrun_layouts_apply(
 		shadowrun_mode_log("layout: %s kept as it is (HALO_SHADOWRUN_LAYOUT=none)", name);
 		return FALSE;
 	}
-	layout = layout_find(chosen && *chosen ? chosen : SHADOWRUN_LAYOUTS_DEFAULT);
+	default_name = game_engine && game_engine->type == game_engine_shadowrun ? SHADOWRUN_LAYOUTS_DEFAULT :
+		SHADOWRUN_LAYOUTS_DEFAULT_SLAYER;
+	layout = layout_find(chosen && *chosen ? chosen : default_name);
 	if (!layout)
 	{
 		shadowrun_mode_log("layout: no layout \"%s\"; the default", chosen);
-		layout = layout_find(SHADOWRUN_LAYOUTS_DEFAULT);
+		layout = layout_find(default_name);
 	}
 	/* (the room this took for the last map's is free again) */
 	if (cache_files_reserved_after_tags == shadowrun_layout_room_to && shadowrun_layout_room_to)
@@ -232,8 +243,8 @@ boolean shadowrun_layouts_apply(
 	scenario->players.address = XBOX_ADDRESS(starts);
 	scenario->netgame_flags.count = 2;
 	scenario->netgame_flags.address = XBOX_ADDRESS(flags);
-	shadowrun_mode_log("layout: %s as %s (%s's): %d red and %d blue starts, pickup (%.2f %.2f %.2f), goal (%.2f %.2f %.2f), "
-		"%.1f apart", name, layout->title, SHADOWRUN_LAYOUTS_CREDIT, layout->red_count, layout->blue_count,
+	shadowrun_mode_log("layout: %s as %s, %s (%s's): %d red and %d blue starts, pickup (%.2f %.2f %.2f), goal (%.2f %.2f %.2f), "
+		"%.1f apart", name, layout->title, layout->artifact ? "artifact" : "Slayer", SHADOWRUN_LAYOUTS_CREDIT, layout->red_count, layout->blue_count,
 		flags[0].position.x, flags[0].position.y, flags[0].position.z, flags[1].position.x, flags[1].position.y,
 		flags[1].position.z, sqrtf((flags[0].position.x - flags[1].position.x) * (flags[0].position.x - flags[1].position.x) +
 		(flags[0].position.y - flags[1].position.y) * (flags[0].position.y - flags[1].position.y)));

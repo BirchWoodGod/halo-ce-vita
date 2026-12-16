@@ -49,7 +49,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "text/unicode.h"
 #include "halo_port_limits.h"
-#include "shadowrun_layouts.h" /* port: port/linux/game/shadowrun_layouts.c */
 #include "shadowrun_mode.h"
 #include "shadowrun_buy_menu.h"
 #include "shadowrun_abilities.h"
@@ -659,13 +658,8 @@ static void shadowrun_engine_nothing(
 static boolean shadowrun_engine_initialize_for_new_map(
 	void)
 {
-	short location_count;
+	short location_count = player_get_starting_location_count();
 	short location_index;
-
-	/* port: The Artifact (2005) played as an arena: a layout of Punny88's
-	(shadowrun_layouts.c) */
-	shadowrun_layouts_apply();
-	location_count = player_get_starting_location_count();
 
 	if (!game_engine_get_variant()->universal_variant.teams)
 		error(_error_silent, "shadowrun started up without teams");

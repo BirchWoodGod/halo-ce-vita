@@ -9,13 +9,14 @@ Credit: Punny88 (HCH).
 
 #define SHADOWRUN_LAYOUTS_MAP "missionlet"
 #define SHADOWRUN_LAYOUTS_DEFAULT "rna_yard"
+#define SHADOWRUN_LAYOUTS_DEFAULT_SLAYER "security_block"
 #define SHADOWRUN_LAYOUTS_CREDIT "Punny88 (HCH)"
 #define SHADOWRUN_LAYOUT_MAXIMUM_STARTS 16
 
 static struct shadowrun_layout const shadowrun_layouts[] =
 {
 	{
-		"rna_yard", "RNA Yard",
+		"rna_yard", "RNA Yard", TRUE,
 		{ -0.71f, -0.19f, -2.75f },
 		{ -14.53f, -0.62f, 0.53f },
 		8,
@@ -42,7 +43,7 @@ static struct shadowrun_layout const shadowrun_layouts[] =
 		},
 	},
 	{
-		"freight_exchange", "Freight Exchange",
+		"freight_exchange", "Freight Exchange", TRUE,
 		{ 3.09f, -31.22f, -4.58f },
 		{ -14.53f, -0.62f, 0.53f },
 		6,
@@ -67,7 +68,7 @@ static struct shadowrun_layout const shadowrun_layouts[] =
 		},
 	},
 	{
-		"freight_line", "Freight Line",
+		"freight_line", "Freight Line", TRUE,
 		{ 14.99f, -48.43f, -4.59f },
 		{ -28.30f, -8.50f, 0.53f },
 		6,
@@ -87,6 +88,116 @@ static struct shadowrun_layout const shadowrun_layouts[] =
 			{ -30.59f, -4.35f, 0.53f, -0.77f },
 			{ -31.61f, -5.45f, 0.53f, -0.75f },
 			{ -32.62f, -6.55f, 0.53f, -0.72f },
+		},
+	},
+	{
+		"vault_break", "Vault Break", TRUE,
+		{ -43.59f, -38.68f, -16.00f },
+		{ -37.53f, -17.47f, -16.00f },
+		6,
+		{
+			{ -47.76f, -37.17f, -16.00f, 1.09f },
+			{ -47.38f, -38.30f, -16.00f, 1.13f },
+			{ -40.18f, -37.17f, -16.00f, 1.44f },
+			{ -40.56f, -35.27f, -16.00f, 1.40f },
+			{ -42.83f, -34.14f, -16.00f, 1.26f },
+			{ -47.00f, -36.03f, -16.00f, 1.10f },
+		},
+		4,
+		{
+			{ -31.47f, -17.47f, -16.00f, -2.09f },
+			{ -29.58f, -17.85f, -16.00f, -2.16f },
+			{ -32.98f, -17.62f, -16.00f, -2.04f },
+			{ -30.71f, -16.71f, -16.00f, -2.10f },
+		},
+	},
+	{
+		"mask_vault", "Mask Vault", FALSE,
+		{ -47.38f, -37.77f, -16.00f },
+		{ -40.18f, -36.41f, -16.00f },
+		2,
+		{
+			{ -47.76f, -37.17f, -16.00f, 0.10f },
+			{ -47.38f, -38.30f, -16.00f, 0.26f },
+		},
+		2,
+		{
+			{ -40.18f, -37.17f, -16.00f, -3.06f },
+			{ -40.56f, -35.27f, -16.00f, -2.79f },
+		},
+	},
+	{
+		"service_loop", "Service Loop", FALSE,
+		{ -37.38f, -26.18f, -16.00f },
+		{ -30.56f, -17.62f, -16.00f },
+		2,
+		{
+			{ -37.53f, -27.32f, -16.00f, 0.95f },
+			{ -37.15f, -25.05f, -16.00f, 0.85f },
+		},
+		2,
+		{
+			{ -29.58f, -17.85f, -16.00f, -2.32f },
+			{ -31.47f, -17.85f, -16.00f, -2.19f },
+		},
+	},
+	{
+		"cathedral_court", "Cathedral Court", FALSE,
+		{ -28.55f, -11.80f, -16.00f },
+		{ -28.55f, -3.00f, -16.00f },
+		3,
+		{
+			{ -28.55f, -12.00f, -16.00f, 1.57f },
+			{ -28.00f, -11.00f, -16.00f, 1.64f },
+			{ -35.00f, -17.50f, -16.00f, 1.15f },
+		},
+		3,
+		{
+			{ -28.55f, -2.50f, -16.00f, -1.57f },
+			{ -28.00f, -3.50f, -16.00f, -1.64f },
+			{ -27.20f, -6.50f, -16.00f, -1.82f },
+		},
+	},
+	{
+		"security_block", "Security Block", FALSE,
+		{ -28.65f, -12.50f, 0.50f },
+		{ -15.50f, -3.00f, 0.50f },
+		4,
+		{
+			{ -27.65f, -13.00f, 0.50f, 0.69f },
+			{ -30.15f, -13.00f, 0.50f, 0.60f },
+			{ -25.15f, -13.00f, 0.50f, 0.80f },
+			{ -28.65f, -13.50f, 0.50f, 0.67f },
+		},
+		4,
+		{
+			{ -16.00f, -8.00f, 0.50f, -2.80f },
+			{ -16.00f, -3.00f, 0.50f, -2.50f },
+			{ -15.50f, 1.00f, 0.50f, -2.34f },
+			{ -8.00f, 0.50f, 0.50f, -2.58f },
+		},
+	},
+	{
+		"pelican_apron", "Pelican Apron", FALSE,
+		{ -10.00f, -56.50f, 0.00f },
+		{ -10.00f, -31.50f, 0.00f },
+		6,
+		{
+			{ -15.95f, -57.00f, 0.00f, 1.34f },
+			{ -15.95f, -55.00f, 0.00f, 1.32f },
+			{ -4.06f, -57.00f, 0.00f, 1.80f },
+			{ -4.06f, -55.00f, 0.00f, 1.82f },
+			{ -10.00f, -57.50f, 0.00f, 1.57f },
+			{ -10.00f, -55.50f, 0.00f, 1.57f },
+		},
+		6,
+		{
+			{ -15.95f, -31.00f, 0.00f, -1.34f },
+			{ -15.95f, -33.00f, 0.00f, -1.32f },
+			{ -4.06f, -31.00f, 0.00f, -1.80f },
+			{ -4.06f, -33.00f, 0.00f, -1.82f },
+			{ -10.00f, -30.50f, 0.00f, -1.57f },
+			{ -10.00f, -32.50f, 0.00f, -1.57f },
 		},
 	},
 };
