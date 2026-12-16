@@ -3280,6 +3280,13 @@ int delta_peer_machine_platform(const struct delta_peer *peer, int machine_index
 	return peer->peers[machine_index].hello.key.platform;
 }
 
+int delta_peer_machine_memory_class(const struct delta_peer *peer, int machine_index)
+{
+	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)
+		return 0;
+	return peer->peers[machine_index].hello.key.memory_class;
+}
+
 delta_u32 delta_peer_machine_modes(const struct delta_peer *peer, int machine_index)
 {
 	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)

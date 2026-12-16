@@ -1654,6 +1654,13 @@ int delta_peer_game_machine_platform(int machine_index)
 	return delta_peer_machine_platform(&delta_game.peer, machine_index);
 }
 
+int delta_peer_game_machine_memory_class(int machine_index)
+{
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
+		return 0;
+	return delta_peer_machine_memory_class(&delta_game.peer, machine_index);
+}
+
 int delta_peer_game_machine_under_floor(int machine_index)
 {
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
