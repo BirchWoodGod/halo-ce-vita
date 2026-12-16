@@ -3131,7 +3131,8 @@ static void shadowrun_console_place(
 }
 
 /* "shadowrun_spawn <tag path>": a weapon, equipment, vehicle, biped or
-scenery tag of the map's at the first player's feet (or, a vehicle or
+scenery tag of the map's at the first player's feet (an effect, on its
+unit) (or, a vehicle or
 biped, 2 along its aim), for what no scenario places (the 2005 build's
 sniper rifle, rocket launcher, their ammo, the sentinel's and the cameras,
 crane, pallet and signs in its palettes); with "list", the palettes' tags
@@ -3202,6 +3203,13 @@ boolean shadowrun_abilities_spawn_command(
 		return TRUE;
 	for (group = 0; group < (long)NUMBEROF(groups) && definition_index == NONE; group++)
 		definition_index = tag_loaded(groups[group], path);
+	/* (an effect: played on the player's unit) */
+	if (definition_index == NONE && (definition_index = tag_loaded(0x65666665 /* 'effe' */, path)) != NONE)
+	{
+		shadowrun_mode_log("spawn: effect %s on the player: %08lX", path,
+			(unsigned long)effect_new_from_object(definition_index, unit_index, unit_index, NONE, 0.0f, 0.0f, NULL, NULL));
+		return TRUE;
+	}
 	if (definition_index == NONE)
 	{
 		shadowrun_mode_log("spawn: no tag \"%s\" on this map", path);
