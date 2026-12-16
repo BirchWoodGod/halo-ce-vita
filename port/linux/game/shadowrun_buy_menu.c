@@ -562,8 +562,21 @@ static boolean shadowrun_buy_give_weapon(
 	long definition_index)
 {
 	struct object_placement_data placement_data;
+	struct unit_datum *unit = unit_get(unit_index);
 	long weapon_index;
+	short slot;
 
+	/* port: not while the artifact is carried (a replace deletes every
+	weapon held, the artifact too: a dedicated server stopped on its
+	asserts, objects.c's and weapons.c's !weapon_is_flag) */
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+	{
+		if (unit->unit.weapon_object_indices[slot] != NONE &&
+			weapon_is_flag(unit->unit.weapon_object_indices[slot]))
+		{
+			return FALSE;
+		}
+	}
 	object_placement_data_new(&placement_data, definition_index, NONE);
 	weapon_index = object_new(&placement_data);
 	if (weapon_index == NONE)

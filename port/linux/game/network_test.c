@@ -3117,7 +3117,12 @@ void network_test_update(
 			{
 				char const *join_team = getenv("HALO_NETWORK_TEST_JOIN_TEAM");
 
-				network_test.team_set = network_game_client_set_team(join_team ? (char)atoi(join_team) : NONE);
+				/* (a split screen joining a host with no player of its own, a
+				dedicated server: its players on both teams) */
+				if (network_test.local_players > 1 && !join_team)
+					network_test.team_set = network_game_client_split_teams();
+				else
+					network_test.team_set = network_game_client_set_team(join_team ? (char)atoi(join_team) : NONE);
 			}
 		}
 		break;
