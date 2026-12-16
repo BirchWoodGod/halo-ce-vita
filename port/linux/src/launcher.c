@@ -1325,6 +1325,18 @@ static void modes_find(void)
 	if (ARK_HALO3_PLAYABLE && ark_files_halo3_folder(NULL, 1024))
 		mode_add(ARK_FILES_HALO3_MODE_ID, ARK_HALO3_DISPLAY_NAME, ARK_HALO3_DISPLAY_TAG, ARK_FILES_HALO3_FOLDER, 1);
 #endif
+#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
+	/* (the Shadowrun prototype: its maps in assets_shadowrun (or its 2005
+	and R6 folders), the s pack's, port/linux/game/shadowrun_mode.c. Only
+	with the player's own copy here: ADD SHADOWRUN MAPS) */
+	{
+		int platform_game_assets_present(const char *pack, char *game, unsigned long game_size);
+		char game[64];
+
+		if (platform_game_assets_present("s", game, sizeof(game)))
+			mode_add("s", "Shadowrun", "SR", "assets_shadowrun", 1);
+	}
+#endif
 	for (index = 0; index < sizeof(xbox_mod_packs) / sizeof(*xbox_mod_packs); index++)
 	{
 		char folder[64];
@@ -1386,6 +1398,12 @@ static const char *reopen_hint(void)
 
 /* the mode for this run: its menus (game.pack_menus, for this run only). A
 player who never picked one keeps what config.toml says */
+/* whether the game must start again for the mode mode_apply set: the
+Shadowrun prototype's is read as the game starts (its look, its tag
+cache's place: shadowrun_mode.c), so a run started without it starts again
+with HALO_PACK_MENUS, as the tests start it */
+static int mode_restart_needed;
+
 static void mode_apply(int index, int picked)
 {
 	if (index < 0 || index >= launcher.mode_count || !launcher.modes[index].installed)
@@ -1393,6 +1411,19 @@ static void mode_apply(int index, int picked)
 	/* (nor one HALO_PACK_MENUS gives for this run) */
 	if (!picked && (!*config_launcher_mode_named() || getenv("HALO_PACK_MENUS")))
 		return;
+#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
+	{
+		unsigned char shadowrun_mode_active(void); /* (boolean: cseries.h) */
+		const char *wanted = index ? launcher.modes[index].id : "";
+		int shadowrun = !SDL_strcasecmp(wanted, "s");
+
+		if (shadowrun != (shadowrun_mode_active() != 0))
+		{
+			SDL_setenv_unsafe("HALO_PACK_MENUS", wanted, 1);
+			mode_restart_needed = 1;
+		}
+	}
+#endif
 	config_set("game.pack_menus", index ? launcher.modes[index].id : "");
 	platform_log("launcher: playing %s", index ? launcher.modes[index].id : "vanilla");
 }
@@ -3202,7 +3233,7 @@ static void play(void)
 	}
 	platform_log("launcher: play");
 	mode_apply(launcher.mode, 1);
-	if (launcher.restart_needed && restart_with(launcher.mode >= 0 && launcher.mode < launcher.mode_count ?
+	if ((launcher.restart_needed || mode_restart_needed) && restart_with(launcher.mode >= 0 && launcher.mode < launcher.mode_count ?
 		launcher.modes[launcher.mode].id : "vanilla"))
 	{
 		platform_release_window();
@@ -4693,6 +4724,11 @@ void launcher_at_start(void)
 #endif
 		/* (a mode named, or the default, for this run) */
 		mode_apply(launcher.mode, mode[0] != '\0');
+		if (mode_restart_needed && restart_with(launcher.modes[launcher.mode].id))
+		{
+			platform_release_window();
+			exit(EXIT_SUCCESS);
+		}
 		return;
 	}
 	if (updater_gamescope())
