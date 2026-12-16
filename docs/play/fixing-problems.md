@@ -31,6 +31,8 @@ Try the other renderer:
 3. Set **RENDERER** to **OPENGL (FALLBACK)**.
 4. Go to **PLAY** and start the game.
 
+On Windows, if the world is black but the HUD and menus show, set **RENDERER** to **D3D12 (DEFAULT)** the same way.
+
 If the setup screen doesn't open either, open `config.toml` in a text editor ([where it is](your-maps.md#where-the-folder-is)). Under `[display]`, find the `renderer` line, remove the `#` in front of it, and make it `renderer = "gl"`.
 
 If the game still crashes, [send your logs](#send-your-logs).

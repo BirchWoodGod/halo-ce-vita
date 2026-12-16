@@ -49,7 +49,7 @@ A few people look for most:
 | `display.refresh_rate` | Fullscreen's refresh rate in Hz, the nearest the display has. 0 (the default) keeps the display's own. It only works on Windows and X11. Wayland, gamescope and the Mac keep their own rate. config.toml only for now. |
 | `display.vsync`, `display.max_fps` | Vertical sync, and the frame rate: 30 is the Xbox's own frames, any other draws the frames between the game's 30 ticks a second, smoothed, up to that many (0 for the display's refresh rate with V-Sync and twice it without, -1 for no limit). FRAME RATE in Video Setup: 30 (Xbox), 60, 120, 144, Display (0) and Unlimited (-1). V-SYNC there is Off, On, or Adaptive (`tuning.present_mode = "adaptive"`) where the build has it. With V-Sync on, a cap under the display's refresh rate holds too (60 at 120 Hz): OpenGL shows each frame for a whole number of refreshes where the cap divides the refresh rate, and the clock holds it elsewhere and on bgfx; a cap at or over the refresh rate is the display's rate. On the Steam Deck in Game Mode (under gamescope), a cap at the display's refresh rate or a whole fraction of it (60 at 60 Hz, or 30) keeps the frames in step with the display, so they don't judder. Everywhere else a cap with V-Sync off works as before. |
 | `display.vrr` | For a variable refresh display (G-SYNC, FreeSync): `"on"` shows the frames with V-Sync and holds them 3 a second under the refresh rate (117 at 120 Hz, or `display.max_fps` where that is lower), so each frame shows as soon as it is ready, with no tearing and no V-Sync lag. `"auto"` turns it on only where the system says VRR is active (gamescope, or a Linux desktop whose display has it on); on Windows and the Mac it stays off, so choose `"on"` there. `"off"` (the default) changes nothing. VARIABLE REFRESH in the display settings. Based on work by goatbutt and the OpenH1 team. Desktop only. |
-| `display.renderer` | What draws the game: `"bgfx"` (Vulkan, or Metal on a Mac; the default on the 64-bit builds since 0.9.3), `"gl"` (OpenGL, the fallback, and the 32-bit builds' default) or, on Windows, `"d3d11"` (Direct3D 11) or `"d3d12"` (Direct3D 12). On Windows and Linux, `"bgfx-gl"` draws with bgfx's own OpenGL, for testing. The RENDERER row in the display settings changes it after a restart. See [Renderers](#renderers). On Android it's `"bgfx"` (Vulkan, the default), `"gl"` (OpenGL ES, the fallback) or `"vulkan"` (Android's own Vulkan renderer) to test: see [Graphics](../port/android/README.md#graphics-opengl-es-and-vulkan). |
+| `display.renderer` | What draws the game: `"bgfx"` (Vulkan, or Metal on a Mac; the default on the 64-bit Mac, Linux and FreeBSD builds since 0.9.3), `"gl"` (OpenGL, the fallback, and the 32-bit builds' default) or, on Windows, `"d3d12"` (Direct3D 12, the 64-bit Windows default since 0.9.3) or `"d3d11"` (Direct3D 11); there `"bgfx"` is Vulkan. On Windows and Linux, `"bgfx-gl"` draws with bgfx's own OpenGL, for testing. The RENDERER row in the display settings changes it after a restart. See [Renderers](#renderers). On Android it's `"bgfx"` (Vulkan, the default), `"gl"` (OpenGL ES, the fallback) or `"vulkan"` (Android's own Vulkan renderer) to test: see [Graphics](../port/android/README.md#graphics-opengl-es-and-vulkan). |
 | `display.light_effects` | Light from shots, muzzle flashes and glowing things, blocked by walls: `"auto"` (the default), `"high"`, `"low"` or `"off"` (the Xbox's own lighting). Set by LIGHTING (see Lighting below); config.toml only. Based on chestahh's dynamic lighting in GulchCE. Desktop, and Android with the bgfx renderer (not its OpenGL ES fallback). |
 | `display.prepare_shaders` | `true` (the default) makes a map's shaders while its loading screen is up, so the game doesn't stutter the first time it draws something. `false` makes each one when it's first needed; the map's list is still kept for when it's on. |
 | `display.medals` | `true` shows your medals in the kill feed as you earn them. Off by default, as Halo shows none. Your service record counts them either way. |
@@ -437,36 +437,40 @@ testers' `console.perf_log` lines show what they'd save.
 ## Renderers
 
 bgfx draws the game by default on the 64-bit Windows, Mac, Linux, FreeBSD
-and Android builds. It uses Metal on a Mac and Vulkan everywhere else.
-OpenGL (OpenGL ES on Android) is the fallback, one setting away. On Windows
-you can also try Direct3D 11 or Direct3D 12. If you updated from an older
-version and never picked a renderer, the game asks once whether to use the
-new one or keep OpenGL. If you picked one, you keep it.
+and Android builds. It uses Direct3D 12 on Windows, Metal on a Mac and
+Vulkan everywhere else. On Windows you can also pick Vulkan or Direct3D 11.
+OpenGL (OpenGL ES on Android) is the fallback, one setting away. If you
+updated from an older version and never picked a renderer, the game asks
+once whether to use the new one or keep OpenGL. If you picked one, you keep
+it, Vulkan on Windows included.
 
 To switch:
 
 1. Open the display settings (in the game, or on the setup screen's
    DISPLAY tab).
-2. Pick OPENGL, VULKAN, METAL, D3D11 or D3D12 on the RENDERER row.
+2. Pick OPENGL, D3D12, VULKAN, METAL or D3D11 on the RENDERER row.
 3. Restart the game.
 
-Or set `renderer` under `[display]` in `config.toml` to `"gl"`, `"bgfx"`,
-`"d3d11"` or `"d3d12"`. For one run only, start the game with the environment
-variable `HALO_RENDERER=bgfx`.
+Or set `renderer` under `[display]` in `config.toml` to `"gl"`, `"bgfx"`
+(Vulkan on Windows), `"d3d11"` or `"d3d12"`. For one run only, start the game
+with the environment variable `HALO_RENDERER=bgfx`.
 
 On Windows and Linux, `"bgfx-gl"` tries bgfx with its own OpenGL backend
 instead of Vulkan. It needs OpenGL 4.3. On the RENDERER row it's
 OPENGL (BGFX, TESTING).
 
-If bgfx, Direct3D 11 or Direct3D 12 can't start, on Windows and Linux the game tries
-bgfx's own OpenGL next, then the OpenGL renderer, and says so in
-`logs/debug.txt`. The line `renderer=` in `debug.txt` says what drew the
+If bgfx can't start, the game tries the next renderer and says so in
+`logs/debug.txt`. On Windows the order is Direct3D 12, Vulkan, Direct3D 11,
+starting from the one you picked, then bgfx's own OpenGL, then the OpenGL
+renderer. On Linux it's Vulkan, then bgfx's own OpenGL, then OpenGL. The line
+`bgfx: display.renderer ... trying` lists the order for that start. The line `renderer=` in `debug.txt` says what drew the
 game, and the line starting `bgfx:` names the backend and the graphics card.
 Your setting stays as it is, so the next start tries bgfx again.
 
-If the game closed or hung the last time Vulkan started, before its first
-map was drawn, the next start uses OpenGL and asks whether to switch to
-OpenGL for good. The setting only changes if you say yes.
+If the game closed or hung the last time a renderer started, before its
+first map was drawn, the next start skips it, uses the next one in the order
+and asks whether to switch to that one for good. The setting only changes if
+you say yes.
 
 Some Vulkan drivers start but run badly on older computers, so the game
 skips them and uses OpenGL. Right now that's nouveau's Vulkan (NVK) on a
@@ -476,11 +480,11 @@ Vulkan. `debug.txt` has a `bgfx: Vulkan GPU` line for each card with the
 reason. To try Vulkan anyway, set `vulkan_blocklist = false` under
 `[display]`.
 
-On Windows, when Vulkan can't start, is skipped, or closed or hung the last
-time before its first map was drawn, the game tries Direct3D 11 for that
-start, then bgfx's OpenGL, then OpenGL. If Direct3D 11 closed or hung the
-last time it stood in for Vulkan, the next start goes straight to OpenGL.
-Picking D3D11 or D3D12 yourself falls back to bgfx's OpenGL, then OpenGL.
+On Windows, Direct3D 12 is the default since 0.9.3. Direct3D 11 draws the
+world black on some graphics cards, so it comes last. When Vulkan can't
+start, is skipped, or closed or hung the last time before its first map was
+drawn, the game tries Direct3D 12 for that start, then Direct3D 11, then
+bgfx's OpenGL, then OpenGL.
 
 If the game shows a blank screen or closes right away on bgfx, go back to
 OpenGL. See [Help](play/fixing-problems.md#black-screen-or-a-crash-at-start).

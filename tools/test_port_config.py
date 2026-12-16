@@ -212,6 +212,10 @@ DEFINES = {
 	# wherever the test runs: test_lighting_older_values)
 	"wiiu": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_WIIU_CONSOLE", "-DHALO_CONSOLE_GL_LAYER"],
 	"desktop_glow": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA"],
+	# (a 64-bit Windows build's renderer default, Direct3D 12, without the rest
+	# of _WIN32: test_windows_renderer_default)
+	"windows64": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA",
+		"-DHALO_BGFX_D3D12_DEFAULT"],
 	# (configure.py --console-limits: a desktop build with the console's
 	# tables, never a release: test_value_lists_agree's Forge caps)
 	"desktop_console_limits": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA",
@@ -1616,6 +1620,49 @@ def test_renderer_round_trip(program, directory, defaults, kind):
 		case.run("answer", "new")
 		values, _ = case.get("display.renderer")
 		check(values["display.renderer"] == chosen, f"renderer/{kind}: {chosen} became {values['display.renderer']}")
+
+
+def test_windows_renderer_default(program, directory):
+	"""Windows' renderer default, Direct3D 12 since 0.9.3 (port_config.h's
+	HALO_BGFX_D3D12_DEFAULT; the "windows64" build of DEFINES): a new file
+	has it; a 0.9.2 file (answered at 8) that followed OpenGL is asked once, in the words
+	"Direct3D 12 renderer"; a file that followed bgfx's old default (Vulkan,
+	commented out, the question answered) follows Direct3D 12 unasked; and a
+	renderer the player chose, Vulkan ("bgfx") among them, is kept."""
+	case = Case(program, directory / "new")
+	text = fresh_file(case, "windows64")
+	values, _ = case.get("display.renderer")
+	check(values["display.renderer"] == "d3d12", f"windows/new: the default is {values['display.renderer']}")
+	lines, commented = value_lines(text, "renderer")
+	check(not lines and commented == ['# renderer = "d3d12"'], f"windows/new: {lines} {commented}")
+	for answer, expected in (("keep", "gl"), ("new", "d3d12")):
+		case = Case(program, directory / f"previous_{answer}")
+		text = fresh_file(case, "windows64")
+		text = text.replace('# renderer = "d3d12"', '# renderer = "gl"')
+		text = re.sub(r"^# defaults_answered = .*$", "defaults_answered = 8", text, flags=re.M)
+		case.path.write_text(text)
+		values, _ = case.get("display.renderer")
+		check(values["display.renderer"] == "gl", f"windows/previous/{answer}: {values['display.renderer']} before the answer")
+		count, output = pending(case)
+		check("Direct3D 12 renderer" in output, f"windows/previous/{answer}: not asked about Direct3D 12: {output}")
+		case.run("answer", answer)
+		values, _ = case.get("display.renderer")
+		check(values["display.renderer"] == expected, f"windows/previous/{answer}: {values['display.renderer']}, not {expected}")
+	# (a file a bgfx build wrote while Vulkan was the default, answered)
+	case = Case(program, directory / "followed_bgfx")
+	text = fresh_file(case, "windows64")
+	case.path.write_text(text.replace('# renderer = "d3d12"', '# renderer = "bgfx"'))
+	values, _ = case.get("display.renderer")
+	check(values["display.renderer"] == "d3d12", f"windows/followed: {values['display.renderer']}")
+	count, output = pending(case)
+	check(count == 0, f"windows/followed: asked: {output}")
+	for chosen in ("bgfx", "d3d11", "d3d12", "gl", "bgfx-gl"):
+		case = Case(program, directory / f"chosen_{chosen}")
+		text = fresh_file(case, "windows64")
+		case.path.write_text(text.replace('# renderer = "d3d12"', f'renderer = "{chosen}"'))
+		case.run("answer", "new")
+		values, _ = case.get("display.renderer")
+		check(values["display.renderer"] == chosen, f"windows/chosen: {chosen} became {values['display.renderer']}")
 
 
 # the [tuning] lines (port_config.c's config_tuning_apply): short, stable,
@@ -3953,6 +4000,13 @@ def main():
 			except AssertionError as error:
 				print(f"FAIL {kind}: test_old_chupathingy_potato: {error}")
 				failures += 1
+		program = build(arguments.cc, "windows64", directory / "windows64")
+		try:
+			test_windows_renderer_default(program, directory / "windows64" / "cases")
+			print("ok   windows64: test_windows_renderer_default")
+		except AssertionError as error:
+			print(f"FAIL windows64: test_windows_renderer_default: {error}")
+			failures += 1
 		program = build(arguments.cc, "steamlink", directory / "steamlink")
 		try:
 			test_steamlink_preset(program, directory / "steamlink" / "cases")

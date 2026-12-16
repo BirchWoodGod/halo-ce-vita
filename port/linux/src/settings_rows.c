@@ -126,10 +126,13 @@ static const char *const renderer_names[] = { "OPENGL ES (FALLBACK)", "VULKAN (D
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL (FALLBACK)", "METAL (DEFAULT)", NULL };
 #elif defined(_WIN32)
-/* ("bgfx-gl": bgfx's own OpenGL, Windows and Linux only, d3d8_bgfx.inl's
-BG_HAS_GL; Direct3D 11 is the default's first fallback) */
-static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", "bgfx-gl", NULL };
-static const char *const renderer_names[] = { "OPENGL (FALLBACK)", "VULKAN (DEFAULT)", "D3D11", "D3D12 (TESTING)",
+/* (Direct3D 12 the default since 0.9.3, port_config.h's
+HALO_BGFX_D3D12_DEFAULT; "bgfx" is Vulkan here. "bgfx-gl": bgfx's own
+OpenGL, Windows and Linux only, d3d8_bgfx.inl's BG_HAS_GL. The one picked
+falls back to the others in the order Direct3D 12, Vulkan, Direct3D 11:
+bgfx_backend_order.h) */
+static const char *const renderer_choices[] = { "gl", "d3d12", "bgfx", "d3d11", "bgfx-gl", NULL };
+static const char *const renderer_names[] = { "OPENGL (FALLBACK)", "D3D12 (DEFAULT)", "VULKAN", "D3D11",
 	"OPENGL (BGFX, TESTING)", NULL };
 #elif defined(__FreeBSD__)
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
@@ -149,7 +152,7 @@ static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "METAL (BGFX, TESTING)", NULL };
 #elif defined(_WIN32)
 /* ("d3d11" and "d3d12": bgfx on Direct3D 11 or 12, for testing; each falls
-back to OpenGL) */
+back to the others, then OpenGL) */
 static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", "bgfx-gl", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", "D3D11 (BGFX, TESTING)",
 	"D3D12 (BGFX, TESTING)", "OPENGL (BGFX, TESTING)", NULL };
