@@ -855,12 +855,13 @@ static boolean in_game(void)
 	return !main_menu_is_active() && game_in_progress();
 }
 
-/* whether SIGN IN goes anywhere: Delta Profile's Link Profile */
+/* whether SIGN IN goes anywhere: Delta Profile's Link Profile (none with
+Internet play off: the site isn't asked) */
 static short sign_in_section(void)
 {
 	short section, count;
 
-	if (!profile_screen_available())
+	if (!profile_screen_available() || !config_boolean("network.online"))
 		return NONE;
 	count = profile_screen_section_count();
 	for (section = 0; section < count; section++)
@@ -3046,6 +3047,45 @@ static void match_has_refresh(void)
 	browser_match_set_has(has);
 }
 
+/* a playlist's name without the site's note of the maps some of its games
+need, on a copy that has them: "Big Team (needs Custom Edition maps)" is Big
+Team with Custom Edition's maps here (match_has_refresh's "ce") */
+static void match_names_shown(struct social_match *match)
+{
+	static struct
+	{
+		char const *set;
+		char const *note;
+	} const notes[] =
+	{
+		{ "ce", " (needs Custom Edition maps)" },
+	};
+	short index, note;
+
+	for (index = 0; index < match->playlist_count && index < SOCIAL_MATCH_PLAYLISTS; index++)
+	{
+		char *name = match->playlists[index].name;
+		size_t length = strlen(name);
+
+		for (note = 0; note < (short)NUMBEROF(notes); note++)
+		{
+			size_t note_length = strlen(notes[note].note);
+			struct social_match_playlist set;
+
+			/* (social_match_playable: the set among this copy's) */
+			csmemset(&set, 0, sizeof(set));
+			set.need_count = 1;
+			social_copy_text(set.needs[0], sizeof(set.needs[0]), notes[note].set);
+			if (length > note_length && !strcmp(name + length - note_length, notes[note].note) &&
+				social_match_playable(&set, guide.match_has))
+			{
+				name[length - note_length] = 0;
+				break;
+			}
+		}
+	}
+}
+
 /* the players on this machine, as /v1/match's "players" says them (the
 site counts the party from its members, each machine its own players):
 one, until split-screen plays online */
@@ -3182,6 +3222,7 @@ static void match_update(void)
 		return;
 	}
 	guide.match_known = browser_match_get(&guide.match, &serial) != 0;
+	match_names_shown(&guide.match);
 	if (serial != guide.match_serial)
 	{
 		guide.match_serial = serial;
@@ -6157,7 +6198,14 @@ static void render_coming(void)
 	float center = (CONTENT_LEFT + CONTENT_RIGHT) * 0.5f, width = 140;
 	float y = (BODY_Y + BODY_BOTTOM) * 0.5f - 24;
 
-	if (friends_signed_in() || sign_in_section() == NONE)
+	if (friends_signed_in())
+		return;
+	if (!config_boolean("network.online") && profile_screen_available())
+	{
+		ui_style_text(UI_TEXT_LINE, center, y + 10, UI_ALIGN_CENTER, "Internet play is off.");
+		return;
+	}
+	if (sign_in_section() == NONE)
 		return;
 	if (guide.signing_in)
 	{
