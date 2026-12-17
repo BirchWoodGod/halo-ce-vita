@@ -1824,6 +1824,16 @@ void game_engine_shadowrun_network_set_player(
 	round_player->zombie = player->zombie;
 }
 
+/* port: a built-in's name, as Bomb's builder gives its own: the server
+listing's game type and the lobby show it (none named it: "New game type") */
+static void shadowrun_variant_name(
+	struct game_variant *variant,
+	wchar_t const *name)
+{
+	csmemset(variant->human_readable_game_description, 0, sizeof(variant->human_readable_game_description));
+	ustrncpy(variant->human_readable_game_description, name, NUMBEROF(variant->human_readable_game_description) - 1);
+}
+
 /* port: the 2005 build's Assault rather than the 2004 build's ShadowRun:
 the variant's first byte (its own union, unused by its game type) */
 boolean game_engine_shadowrun_assault(
@@ -1853,6 +1863,7 @@ struct game_variant *build_game_variant_shadowrun_reversed(
 {
 	build_game_variant_shadowrun(variant);
 	((byte *)&variant->game_engine_variant)[0] = 2;
+	shadowrun_variant_name(variant, L"Shadowrun");
 	return variant;
 }
 
@@ -1863,6 +1874,7 @@ struct game_variant *build_game_variant_shadowrun_assault(
 {
 	build_game_variant_shadowrun(variant);
 	((byte *)&variant->game_engine_variant)[0] = 1;
+	shadowrun_variant_name(variant, L"Assault");
 	return variant;
 }
 
@@ -1884,6 +1896,7 @@ struct game_variant *build_game_variant_shadowrun(
 	result.universal_variant.score_to_win = 5;
 	result.flags = 1;
 	*variant = result;
+	shadowrun_variant_name(variant, L"ShadowRun 2004");
 
 	return variant;
 }
