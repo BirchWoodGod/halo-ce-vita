@@ -855,7 +855,7 @@ def test_renamed_setting(program, directory, defaults, kind):
 		check(values["display.loading_screen"] == "true", f"renamed/{name}: loading_screen is {values}")
 		check(float(values["display.loading_screen_campaign_seconds"]) == campaign,
 			f"renamed/{name}: campaign is {values['display.loading_screen_campaign_seconds']}, not {campaign}")
-		check(float(values["display.loading_screen_multiplayer_seconds"]) == 0.0,
+		check(float(values["display.loading_screen_multiplayer_seconds"]) == 4.0,
 			f"renamed/{name}: multiplayer is {values['display.loading_screen_multiplayer_seconds']}")
 		check("unknown setting" not in output, f"renamed/{name}: the old name is reported: {output}")
 		text = case.text()
