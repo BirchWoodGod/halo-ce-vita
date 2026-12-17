@@ -40,6 +40,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/game.h"
 #include "game/players.h"
 #include "memory/data.h"
+#include "networking/network_game_globals.h"
 #include "halo_port_limits.h"
 #include "shadowrun_mode.h"
 #include "shadowrun_network.h"
@@ -53,6 +54,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <string.h>
 
 boolean network_game_distributed_client(void);
+unsigned long system_milliseconds(void);
+boolean game_engine_running(void);
 
 enum
 {
@@ -322,6 +325,12 @@ static void shadowrun_network_client_state(
 	long count, index;
 
 	(void)context;
+	/* (the host's options alone, from its lobby: shadowrun_mode.c) */
+	if (shadowrun_mode_active() && size >= 2 && bytes[0] == 'S' && bytes[1] == 'O')
+	{
+		shadowrun_mode_host_options_read(bytes, size);
+		return;
+	}
 	if (!shadowrun_mode_active() || !network_game_distributed_client() || !player_data ||
 		size < SHADOWRUN_NETWORK_HEADER_SIZE || bytes[0] != SHADOWRUN_NETWORK_VERSION)
 	{
@@ -465,6 +474,38 @@ void shadowrun_network_register(
 	registered = TRUE;
 	delta_peer_game_set_shadowrun(&shadowrun_network_handlers);
 	shadowrun_mode_log("network: its Delta Peer messages offered (shadowrun)");
+#endif
+}
+
+/* each frame: a host outside its game (its lobby, loading) says its
+options to its clients each second, so the map they load next is its
+version (in a game they go after its state) */
+void shadowrun_network_frame(
+	void)
+{
+#ifdef HALO_GAME_BROWSER
+	static unsigned long last_time;
+	unsigned long now = system_milliseconds();
+	byte message[64];
+
+	if (!shadowrun_mode_active() || !global_network_game_server_get() ||
+		(game_in_progress() && game_engine_running()) || now - last_time < 1000)
+	{
+		return;
+	}
+	last_time = now;
+	{
+		static boolean said;
+		int sent = 0;
+
+		if (delta_peer_game_shadowrun_clients())
+			sent = delta_peer_game_send_shadowrun_state(-1, message, shadowrun_mode_host_options_write(message));
+		if (sent && !said)
+		{
+			said = TRUE;
+			shadowrun_mode_log("network: the host's options said in its lobby (%d clients)", sent);
+		}
+	}
 #endif
 }
 

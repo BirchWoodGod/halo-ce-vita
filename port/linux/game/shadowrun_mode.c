@@ -222,6 +222,30 @@ void shadowrun_mode_map_cannot_hold(
 	shadowrun_map_message[index] = 0;
 }
 
+/* a line for the first local player once it is in a game (the HUD's
+messages, shadowrun_buy_menu.c) */
+void shadowrun_mode_say(
+	char const *text)
+{
+	long index;
+
+	shadowrun_mode_log("%s", text);
+	for (index = 0; text[index] && index < (long)NUMBEROF(shadowrun_map_message) - 1; index++)
+		shadowrun_map_message[index] = (wchar_t)text[index];
+	shadowrun_map_message[index] = 0;
+}
+
+/* a version's name as the menus show it */
+char const *shadowrun_mode_version_label(
+	char const *value)
+{
+	if (!strcmp(value, "complete"))
+		return "Complete";
+	if (!strcmp(value, "r6"))
+		return "R6";
+	return value;
+}
+
 boolean shadowrun_mode_take_map_message(
 	wchar_t *message,
 	long size)
@@ -270,6 +294,37 @@ char const *shadowrun_mode_campaign_level(
 	else if (!sp2 && !forge_ai_tags_map_readable("missionlet") && forge_ai_tags_map_readable("sp2"))
 		sp2 = TRUE;
 	return sp2 ? "levels\\test\\longest\\sp2" : "levels\\test\\hangemhigh\\missionlet";
+}
+
+/* the campaign's rows in the menus' solo level list: FASA's 2005 list names
+The Artifact, then "Test Map (SP3)", "Test Map (AAA)" and Dragon Gulch,
+whose maps no build has; a row is shown only while its map is there (the
+first, the level LOAD CAMPAIGN plays, always) */
+static char const *const shadowrun_campaign_rows[][2] =
+{
+	{ "sp3", "levels\\test\\longest\\sp3" },
+	{ "aaa", "levels\\test\\aaa\\aaa" },
+	{ "dragongulch", "levels\\test\\bloodgulch\\dragongulch" },
+};
+
+short shadowrun_mode_campaign_rows(
+	void)
+{
+	extern boolean forge_ai_tags_map_readable(char const *map);
+	short rows = 1;
+
+	while (rows - 1 < (short)(sizeof(shadowrun_campaign_rows) / sizeof(shadowrun_campaign_rows[0])) &&
+		forge_ai_tags_map_readable(shadowrun_campaign_rows[rows - 1][0]))
+		rows++;
+	return rows;
+}
+
+char const *shadowrun_mode_campaign_row_level(
+	long row)
+{
+	if (row >= 1 && row < shadowrun_mode_campaign_rows())
+		return shadowrun_campaign_rows[row - 1][1];
+	return shadowrun_mode_campaign_level();
 }
 
 void shadowrun_mode_register(
@@ -494,8 +549,17 @@ boolean shadowrun_mode_online_game(
 	if (dedicated && dedicated[0])
 		return TRUE;
 #ifdef HALO_GAME_BROWSER
+	/* (this machine's own game: online while the internet may join it,
+	through its invite; split screen, or System Link with internet play
+	off, is not) */
 	if (global_network_game_server_get())
-		return p2p_hosting_internet() ? TRUE : FALSE;
+	{
+		char invite[64];
+
+		if (network_game_is_splitscreen_local())
+			return FALSE;
+		return p2p_hosting_internet() && p2p_hosting_invite(invite, sizeof(invite)) ? TRUE : FALSE;
+	}
 	{
 		struct network_game_client *client = global_network_game_client_get();
 
@@ -530,19 +594,23 @@ boolean shadowrun_mode_cheat_refused(
 
 /* ---------- the host's options
 
-In a network game the prototype's options are the host's: its HUD, wheel
-and buy menu, objective marker, dynamic difficulty, unused enemies, Summon
-Elemental, Tree of Life and AI drops. The host puts them after its state
-(shadowrun_network.c: a tail a client without it leaves alone); a client
-uses them while it hears them (the last within OPTIONS_FRESH), else its
-own config.toml's. Tail: 'S', 'O', version 1, the HUD's, wheel's and buy
-menu's values (8 bytes each, zero padded), flags (objective marker 0x01,
-dynamic difficulty 0x02, unused enemies 0x04), Summon Elemental, Tree of
-Life, AI drops (u8 each). */
+In a network game the prototype's options are the host's: its version
+(the content: a client on another one would load different tags), HUD,
+wheel and buy menu, objective marker, dynamic difficulty, unused enemies,
+Summon Elemental, Tree of Life and AI drops. The menus stay each player's
+own. The host puts them after its state in a game, and alone each second
+in the lobby (shadowrun_network.c: a client without them leaves them
+alone); a client joined to it uses them while it hears them (the last
+within OPTIONS_FRESH), else its own config.toml's, and the next map it
+loads is the host's version (said once in its game). Bytes: 'S', 'O',
+version 1, the HUD's, wheel's and buy menu's values (8 bytes each, zero
+padded), flags (objective marker 0x01, dynamic difficulty 0x02, unused
+enemies 0x04), Summon Elemental, Tree of Life, AI drops (u8 each), the
+version's value (8 bytes, "complete" where the host has none). */
 
 enum
 {
-	SHADOWRUN_OPTIONS_SIZE = 31,
+	SHADOWRUN_OPTIONS_SIZE = 39,
 	SHADOWRUN_OPTIONS_FRESH = 5000,
 };
 
@@ -550,18 +618,52 @@ static struct
 {
 	unsigned long heard_time;
 	boolean heard;
-	char hud[9], wheel[9], buy_menu[9];
+	char hud[9], wheel[9], buy_menu[9], version[9];
 	unsigned char flags, summon, tree, drops;
+	/* the version said to the player last (its own when none) */
+	char version_said[9];
 } shadowrun_host_options;
 
+/* this machine's version: config.toml's, "complete" without the setting */
+static char const *shadowrun_own_version(
+	void)
+{
+	char const *config_string(char const *name);
+	char const *value = getenv("HALO_SHADOWRUN_TEST_VERSION");
+
+	/* (HALO_SHADOWRUN_TEST_VERSION: another version, for tests of a host
+	and a client on different ones) */
+	static char const *const names[] = { "complete", "2004", "2005", "r6" };
+	int index;
+
+	if (!value || !value[0])
+		value = config_string("shadowrun.version");
+	/* (one of shadowrun.version's four values, as the version setting
+	reads them: anything else is the complete one) */
+	for (index = 0; value && index < (int)(sizeof(names) / sizeof(names[0])); index++)
+	{
+		if (!_stricmp(value, names[index]))
+			return names[index];
+	}
+	return "complete";
+}
+
+/* joined to a host (in its lobby or its game) that said its options lately */
 static boolean shadowrun_host_options_used(
 	void)
 {
-	boolean network_game_distributed_client(void);
 	unsigned long system_milliseconds(void);
 
-	return shadowrun_host_options.heard && network_game_distributed_client() &&
-		system_milliseconds() - shadowrun_host_options.heard_time < SHADOWRUN_OPTIONS_FRESH;
+	if (!shadowrun_host_options.heard || global_network_game_server_get() ||
+		system_milliseconds() - shadowrun_host_options.heard_time >= SHADOWRUN_OPTIONS_FRESH)
+	{
+		return FALSE;
+	}
+	{
+		boolean network_game_distributed_client(void);
+
+		return global_network_game_client_get() != NULL || network_game_distributed_client();
+	}
 }
 
 int shadowrun_mode_host_options_size(
@@ -589,6 +691,7 @@ int shadowrun_mode_host_options_write(
 	bytes[28] = (unsigned char)config_integer("shadowrun.summon_elemental");
 	bytes[29] = (unsigned char)config_integer("shadowrun.tree_of_life");
 	bytes[30] = (unsigned char)config_integer("shadowrun.ai_drops");
+	strncpy((char *)bytes + 31, shadowrun_own_version(), 8);
 	return SHADOWRUN_OPTIONS_SIZE;
 }
 
@@ -612,13 +715,27 @@ void shadowrun_mode_host_options_read(
 	shadowrun_host_options.summon = bytes[28];
 	shadowrun_host_options.tree = bytes[29];
 	shadowrun_host_options.drops = bytes[30];
+	memcpy(shadowrun_host_options.version, bytes + 31, 8);
+	shadowrun_host_options.version[8] = 0;
 	shadowrun_host_options.heard = TRUE;
 	shadowrun_host_options.heard_time = system_milliseconds();
-	if (changed)
+	if (changed || strcmp(shadowrun_host_options.version_said, shadowrun_host_options.version))
 	{
-		shadowrun_mode_log("network: the host's options: HUD %s, wheel %s, buy menu %s, flags %u",
-			shadowrun_host_options.hud, shadowrun_host_options.wheel, shadowrun_host_options.buy_menu,
-			(unsigned)shadowrun_host_options.flags);
+		shadowrun_mode_log("network: the host's options: version %s, HUD %s, wheel %s, buy menu %s, flags %u",
+			shadowrun_host_options.version, shadowrun_host_options.hud, shadowrun_host_options.wheel,
+			shadowrun_host_options.buy_menu, (unsigned)shadowrun_host_options.flags);
+	}
+	/* (another version than this machine's: said once, in its game) */
+	if (strcmp(shadowrun_host_options.version_said, shadowrun_host_options.version))
+	{
+		strcpy(shadowrun_host_options.version_said, shadowrun_host_options.version);
+		if (strcmp(shadowrun_host_options.version, shadowrun_own_version()))
+		{
+			char text[96];
+
+			snprintf(text, sizeof(text), "Playing the host's version: %s.", shadowrun_mode_version_label(shadowrun_host_options.version));
+			shadowrun_mode_say(text);
+		}
 	}
 }
 
@@ -635,6 +752,8 @@ char const *shadowrun_mode_option_string(
 			return shadowrun_host_options.wheel;
 		if (!strcmp(key, "shadowrun.buy_menu") && shadowrun_host_options.buy_menu[0])
 			return shadowrun_host_options.buy_menu;
+		if (!strcmp(key, "shadowrun.version") && shadowrun_host_options.version[0])
+			return shadowrun_host_options.version;
 	}
 	return config_string(key);
 }
@@ -671,4 +790,36 @@ boolean shadowrun_mode_option_boolean(
 			return (shadowrun_host_options.flags & 0x04) != 0;
 	}
 	return config_boolean(key);
+}
+
+/* ---------- the arenas' names
+
+In Shadowrun mode the FASA arenas are named as Halo Classic Hub names them
+(its map cards): carousel Dig Site, longest Warehouse, beavercreek Beaver
+Creek. NULL for another map, or outside the mode. */
+char const *shadowrun_mode_map_name(
+	char const *map)
+{
+	static char const *const names[][2] =
+	{
+		{ "carousel", "Dig Site" },
+		{ "longest", "Warehouse" },
+		{ "beavercreek", "Beaver Creek" },
+	};
+	char const *file = map;
+	short index;
+
+	if (!map || !shadowrun_mode_active())
+		return NULL;
+	while (strpbrk(file, "\\/"))
+		file = strpbrk(file, "\\/") + 1;
+	for (index = 0; index < (short)NUMBEROF(names); index++)
+	{
+		size_t length = strlen(names[index][0]);
+
+		/* (a pack's or family's mark after it: "carousel@s") */
+		if (!_strnicmp(file, names[index][0], length) && (!file[length] || file[length] == '@' || file[length] == '.'))
+			return names[index][1];
+	}
+	return NULL;
 }

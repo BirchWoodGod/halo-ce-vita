@@ -5852,10 +5852,21 @@ void shadowrun_settings_pause_prompt(
 {
 	char const *name = screen_tag != NONE ? tag_get_name(screen_tag) : NULL;
 
+	boolean solo;
+	short button;
+	float x;
+	float y;
+
 	if (!name || !strstr(name, "\\pause_game\\"))
 		return;
-	ui_overlay_button(UI_BUTTON_Y, UI_PROMPT_BUTTON_SIZE_SMALL, 72.0f, 327.0f, 0xFFFFFFFF);
-	ui_overlay_text(UI_FONT_MENU, 15.6f, 72.0f + ui_overlay_button_width(UI_BUTTON_Y, UI_PROMPT_BUTTON_SIZE_SMALL), 325.0f,
+	/* (Y under the solo game's pause menu; X under the multiplayer game's,
+	whose Y is the host's moderation: ui_widget.c) */
+	solo = strstr(name, "\\solo_game\\") ? TRUE : FALSE;
+	button = solo ? UI_BUTTON_Y : UI_BUTTON_X;
+	x = solo ? 72.0f : 219.0f;
+	y = solo ? 327.0f : 236.0f;
+	ui_overlay_button(button, UI_PROMPT_BUTTON_SIZE_SMALL, x, y, 0xFFFFFFFF);
+	ui_overlay_text(UI_FONT_MENU, 15.6f, x + ui_overlay_button_width(button, UI_PROMPT_BUTTON_SIZE_SMALL), y - 2.0f,
 		UI_ALIGN_LEFT, SR_SETTINGS_COLOR_LABEL, "=PROTOTYPE SETTINGS");
 }
 

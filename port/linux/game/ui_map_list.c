@@ -2748,6 +2748,16 @@ void ui_map_list_map_name(
 	char file[MAP_NAME_LENGTH], pack[MAP_PACK_ID_LENGTH + 1];
 	short family = map_family_parse_listed(map, file, sizeof(file));
 
+	/* (the Shadowrun mode's arenas: Halo Classic Hub's names) */
+	{
+		char const *shadowrun_mode_map_name(char const *map);
+
+		if (shadowrun_mode_map_name(file))
+		{
+			wide_from_text(name, size, shadowrun_mode_map_name(file));
+			return;
+		}
+	}
 	if (family == _map_family_pack && map_family_pack_id(map, pack, sizeof(pack)))
 	{
 		char text[96], title[8];

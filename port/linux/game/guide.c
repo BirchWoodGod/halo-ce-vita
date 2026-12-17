@@ -3175,6 +3175,9 @@ static char const *match_map_name(char const *map)
 	};
 	short index;
 
+	/* (the Shadowrun mode's arenas: Halo Classic Hub's names) */
+	if (shadowrun_mode_map_name(map))
+		return shadowrun_mode_map_name(map);
 	for (index = 0; index < (short)NUMBEROF(maps); index++)
 	{
 		if (!strcmp(maps[index][0], map))

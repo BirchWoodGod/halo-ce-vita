@@ -11486,10 +11486,13 @@ static void widget_instance_process_one_event_recursive(
 #endif
 #ifdef HALO_GUIDE
 	/* port: the Shadowrun prototype's pause menu: Y opens PROTOTYPE
-	SETTINGS (shadowrun_abilities.c), its extras among them */
+	SETTINGS (shadowrun_abilities.c), its extras among them; X in a
+	multiplayer game's, where Y opens the host's moderation */
 	if (event_for_this_widget && shadowrun_mode_active() && event->type == _event_type_button &&
-		event->data.button.value == 1 && event->data.button.index == _gamepad_analog_button_y && !widget->parent &&
-		strstr(tag_get_name(widget->definition_tag_index), "\\pause_game\\"))
+		event->data.button.value == 1 && !widget->parent &&
+		strstr(tag_get_name(widget->definition_tag_index), "\\pause_game\\") &&
+		event->data.button.index == (strstr(tag_get_name(widget->definition_tag_index), "\\solo_game\\") ?
+			_gamepad_analog_button_y : _gamepad_analog_button_x))
 	{
 		extern boolean shadowrun_settings_open(void);
 
