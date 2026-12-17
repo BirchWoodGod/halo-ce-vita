@@ -2354,12 +2354,13 @@ static char const *game_type_blocker(
 	}
 	if (game->engine >= 0 && game->engine <= last)
 		return NULL;
-	/* (Shadowrun mode's own game type: shadowrun_mode.c; outside the mode a
-	Shadowrun server's game, which says so, needs the mode, not an update) */
+	/* (a Shadowrun game: joined in Shadowrun mode; outside the mode a
+	Shadowrun server's game, which says so, needs the mode, not an update:
+	one line for it, shadowrun_mode.h) */
 	if (game->engine == game_engine_shadowrun && shadowrun_mode_active())
 		return NULL;
 	if (shadowrun_game(game))
-		return "Needs Shadowrun mode.";
+		return SHADOWRUN_MODE_NEEDS_MODE;
 	return game->engine == game_engine_bomb ? JOIN_REASON_NEEDS_BOMB : JOIN_REASON_NEEDS_UPDATE;
 }
 

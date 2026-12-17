@@ -22,6 +22,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 /* the one line a host in the mode tells a machine without it as it drops
 it (network_server_manager.c, network_game_server_delta_refusals) */
 #define SHADOWRUN_MODE_NEEDS_SHADOWTHINGY "This server needs Shadowthingy"
+/* the line the game list gives a Shadowrun game outside the mode, where its
+JOIN is greyed (browser_screen.c, game_type_blocker) */
+#define SHADOWRUN_MODE_NEEDS_MODE "Needs Shadowrun mode."
 /* ... and the line a 64 MB Xbox is told when the 2005 content is merged */
 #define SHADOWRUN_MODE_NEEDS_128_MB_XBOX "This server needs a 128 MB Xbox"
 
