@@ -2082,7 +2082,7 @@ static short quick_lines(char lines[MAXIMUM_QUICK][QUICK_SIZE])
 first player: the chat's keys and the d-pad are its (shadowrun_buy_menu.c) */
 static boolean chat_shadowrun_menu_up(void)
 {
-#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
+#if defined(HALO_MAP_LIST) && (!defined(HALO_CONSOLE_NO_STUBBS) || defined(HALO_SHADOWRUN_XBOX))
 	extern boolean shadowrun_buy_menu_takes_input(short local_player_index);
 
 	return shadowrun_buy_menu_takes_input(0);
@@ -2113,7 +2113,7 @@ static void quick_buttons(void)
 	}
 #endif
 	down = pad->buttons[_gamepad_binary_button_dpad_down] == 1;
-#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
+#if defined(HALO_MAP_LIST) && (!defined(HALO_CONSOLE_NO_STUBBS) || defined(HALO_SHADOWRUN_XBOX))
 	/* (the Shadowrun prototype's buy menu and item wheel take the d-pad:
 	shadowrun_buy_menu.c) */
 	{
