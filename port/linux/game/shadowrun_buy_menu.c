@@ -206,6 +206,9 @@ struct shadowrun_buy_menu
 	button never opened it there, 0xA7AB0: ours does) */
 	boolean loadouts;
 	boolean race_chosen;
+	/* (its race page due at this opening but the unit not here yet: a
+	network client's opens before its host's unit arrives) */
+	boolean races_waiting;
 	/* the 2005 build's slots (its player's 0x2C, 0x44, 0x5C: LB, RB, LT;
 	their item, NONE for none, as the wheel's slot: 0 the grenade, a
 	magic's index + 1), their flash (0x3C, 0x40) and their buttons' last
@@ -1017,6 +1020,21 @@ void shadowrun_buy_menu_open(
 	struct shadowrun_buy_menu *menu = shadowrun_buy_menu_get(local_player_index);
 	long unit_index;
 
+	/* (its race page, once the unit it reads arrives, if the menu is
+	still as it opened) */
+	if (menu && menu->open && menu->races_waiting)
+	{
+		long player_index = local_player_get_player_index(local_player_index);
+
+		if (menu->race_chosen || menu->page != _shadowrun_page_top || menu->cursor != 0)
+			menu->races_waiting = FALSE;
+		else if (shadowrun_abilities_race_count(player_index) > 1)
+		{
+			menu->races_waiting = FALSE;
+			menu->races = TRUE;
+			menu->cursor = PIN(shadowrun_abilities_race(player_index), 0, 3);
+		}
+	}
 	/* (not under the wheel: it shuts the list, and the buy phase's
 	opening each tick waits for it to close) */
 	if (!menu || menu->open || menu->wheel_open)
@@ -1057,6 +1075,9 @@ void shadowrun_buy_menu_open(
 		shadowrun_abilities_race_count(local_player_get_player_index(local_player_index)) > 1;
 	if (menu->races)
 		menu->cursor = PIN(shadowrun_abilities_race(local_player_get_player_index(local_player_index)), 0, 3);
+	menu->races_waiting = !menu->races && !menu->race_chosen &&
+		shadowrun_mode_style(_shadowrun_feature_buy_menu) == _shadowrun_style_2005 &&
+		shadowrun_abilities_race_count(local_player_get_player_index(local_player_index)) == 0;
 }
 
 void shadowrun_buy_menu_close(
