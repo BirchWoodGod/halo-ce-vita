@@ -26,7 +26,7 @@ def test_each_macro_has_its_twin():
         assert re.search(rf"#define {name}\(", with_mode), name
         assert re.search(rf"#define {name}\(", without), name
     assert re.search(r"#define ARK\(\.\.\.\)\s*$", without, re.M)
-    assert re.search(r"#define ARK_ELSE\(with_mode, without\) without\s*$", without, re.M)
+    assert re.search(r"#define ARK_ELSE\(with_mode, without\) \(without\)\s*$", without, re.M)
 
 
 def test_every_build_reads_it():
@@ -61,11 +61,13 @@ def test_expansion_and_lines(tmp_path, ark):
 
 
 def hook_lines():
-    found = subprocess.run(["git", "grep", "-n", "-E", r"\bARK(_ELSE)?\(", "--", "source", "port"], cwd=ROOT,
+    # (git grep's -E has no \b on every system, macOS's among them: the word
+    # boundary is checked here)
+    found = subprocess.run(["git", "grep", "-n", "-E", r"ARK(_ELSE)?\(", "--", "source", "port"], cwd=ROOT,
                            capture_output=True, text=True).stdout.splitlines()
     for entry in found:
         path, number, text = entry.split(":", 2)
-        if path.endswith("ark_hooks.h"):
+        if path.endswith("ark_hooks.h") or not re.search(r"\bARK(_ELSE)?\(", text):
             continue
         yield path, number, text
 

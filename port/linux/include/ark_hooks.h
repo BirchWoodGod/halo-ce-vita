@@ -21,8 +21,8 @@ everywhere. tools/test_ark_hooks.py checks that each macro has its twin below
 and that each hook is on one line.
 */
 
-#ifndef __ARK_HOOKS_H
-#define __ARK_HOOKS_H
+#ifndef ARK_HOOKS_H
+#define ARK_HOOKS_H
 
 #ifdef HALO_ARK
 
@@ -32,8 +32,8 @@ and that each hook is on one line.
 #else
 
 #define ARK(...)
-#define ARK_ELSE(with_mode, without) without
+#define ARK_ELSE(with_mode, without) (without)
 
 #endif
 
-#endif /* __ARK_HOOKS_H */
+#endif /* ARK_HOOKS_H */
