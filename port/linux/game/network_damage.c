@@ -2136,14 +2136,17 @@ vehicle, which each machine has where it last heard; nor a machine, a door
 or a lift, nor glass that breaks, which may differ), its surfaces that
 cannot be seen or that are two-sided (fences, grates) gone through; an
 explosion's as damage.c tests its spread (area_of_effect_cause_damage_to_
-object) less the vehicles and machines, and glass that breaks */
+object), glass that breaks aside: the structure alone. damage.c's flags
+name vehicles, scenery and machines but not _collision_test_objects_bit,
+so the game's explosions pass every object; a host that looked for
+scenery here found rocks and the like in the way of explosions the game
+had dealt (game issue #2727) */
 #define SHOT_SIGHT_COLLISION_FLAGS (FLAG(_collision_test_front_facing_surfaces_bit) | \
 	FLAG(_collision_test_ignore_two_sided_surfaces_bit) | FLAG(_collision_test_ignore_invisible_surfaces_bit) | \
 	FLAG(_collision_test_ignore_breakable_surfaces_bit) | FLAG(_collision_test_structure_bit) | \
 	FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit))
 #define EXPLOSION_SIGHT_COLLISION_FLAGS (FLAG(_collision_test_front_facing_surfaces_bit) | \
-	FLAG(_collision_test_ignore_breakable_surfaces_bit) | FLAG(_collision_test_structure_bit) | \
-	FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit))
+	FLAG(_collision_test_ignore_breakable_surfaces_bit) | FLAG(_collision_test_structure_bit))
 
 static void distributed_sight_test(
 	void *context,
