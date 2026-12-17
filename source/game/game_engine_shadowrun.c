@@ -654,7 +654,10 @@ static void shadowrun_new_round(
 		{
 			struct shadowrun_player *round_player = shadowrun_player_get(iterator.datum_index);
 
-			players[shadowrun_team(player->team_index)]++;
+			/* port: a player who left counts for no lives (HCH: the quit
+			counted as players) */
+			if (!player->quit_out_of_game)
+				players[shadowrun_team(player->team_index)]++;
 			if (round_player)
 			{
 				long behind = player->statistics.deaths - player->statistics.kills[0];
@@ -1252,6 +1255,11 @@ static boolean shadowrun_engine_picking_up(
 
 	if (player_index == NONE)
 		return TRUE;
+	/* port: not in the buy phase (its open menu held everyone still there;
+	a player who shuts it, or a bot, could take the artifact before the
+	round and its clock start) */
+	if (shadowrun_globals.buy_phase)
+		return FALSE;
 	player = player_get(player_index);
 	if (weapon->object.owner_team_index == player->team_index)
 	{
@@ -1591,6 +1599,15 @@ boolean game_engine_shadowrun_running(
 	return shadowrun_mode_active() && game_engine && game_engine->type == game_engine_shadowrun;
 }
 
+/* port: the rounds a team needs to win the game (its globals' 0x98), 0
+without its game type: what a listing says it plays to, the variant's
+score being unused */
+long game_engine_shadowrun_rounds_to_win(
+	void)
+{
+	return game_engine_shadowrun_running() ? shadowrun_globals.settings.rounds_to_win : 0;
+}
+
 long game_engine_shadowrun_money(
 	long player_index)
 {
@@ -1629,7 +1646,8 @@ boolean game_engine_shadowrun_resurrect(
 {
 	struct shadowrun_player *round_player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
 
-	if (!round_player)
+	/* (a player who left stays gone: its body is not used up) */
+	if (!round_player || player_get(player_index)->quit_out_of_game)
 		return FALSE;
 	round_player->resurrected = TRUE;
 	round_player->resurrect_position = *position;
@@ -1824,6 +1842,16 @@ void game_engine_shadowrun_network_set_player(
 	round_player->zombie = player->zombie;
 }
 
+/* port: a built-in's name, as Bomb's builder gives its own: the server
+listing's game type and the lobby show it (none named it: "New game type") */
+static void shadowrun_variant_name(
+	struct game_variant *variant,
+	wchar_t const *name)
+{
+	csmemset(variant->human_readable_game_description, 0, sizeof(variant->human_readable_game_description));
+	ustrncpy(variant->human_readable_game_description, name, NUMBEROF(variant->human_readable_game_description) - 1);
+}
+
 /* port: the 2005 build's Assault rather than the 2004 build's ShadowRun:
 the variant's first byte (its own union, unused by its game type) */
 boolean game_engine_shadowrun_assault(
@@ -1853,6 +1881,7 @@ struct game_variant *build_game_variant_shadowrun_reversed(
 {
 	build_game_variant_shadowrun(variant);
 	((byte *)&variant->game_engine_variant)[0] = 2;
+	shadowrun_variant_name(variant, L"Shadowrun");
 	return variant;
 }
 
@@ -1863,6 +1892,7 @@ struct game_variant *build_game_variant_shadowrun_assault(
 {
 	build_game_variant_shadowrun(variant);
 	((byte *)&variant->game_engine_variant)[0] = 1;
+	shadowrun_variant_name(variant, L"Assault");
 	return variant;
 }
 
@@ -1884,6 +1914,7 @@ struct game_variant *build_game_variant_shadowrun(
 	result.universal_variant.score_to_win = 5;
 	result.flags = 1;
 	*variant = result;
+	shadowrun_variant_name(variant, L"ShadowRun 2004");
 
 	return variant;
 }

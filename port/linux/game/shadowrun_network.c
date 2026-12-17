@@ -25,7 +25,22 @@ player's absolute index, flags (last defender 0x01, zombie 0x02, ghost
 magic kills (u16), deaths (u8), death round (i16), selected slot (u8),
 abilities (u32, a bit each), tech levels (16 x u8), essence (u16, x256),
 held essence (u8), cooldown (u8), casts (u8), the last cast's slot (u8),
-the player's last request taken (u16).
+the player's last request taken (u16). After the entries, added later
+and read only when there, two tails in this order:
+- each entry's race (u8 each, the entries' order; every race is below
+  0x53, 'S');
+- the host's options (shadowrun_mode.c, SHADOWRUN_OPTIONS_SIZE bytes,
+  starting 'S', 'O', 1): its HUD, wheel and buy menu styles, its option
+  flags and numbers, and its version (shadowrun.version), which a client
+  plays from its next map (the only place the version is said; the state's
+  flags 0x40 and 0x80 are unused, zero).
+A reader that knows neither checks only that the entries fit and passes
+the rest over; one that knows the races alone reads its count of bytes
+after the entries and passes the options over; one that knows the options
+alone looks for 'S', 'O' right after the entries and, finding a race
+there, goes without them (with no entries it finds and reads them). The options
+also come alone, as the whole datagram, once a second from a host's
+lobby, so a joining player has them before the map loads.
 
 Request: version, count, then each (8 bytes): number (u16), the player's
 absolute index (u8), kind (u8: shadowrun_network.h), argument (i32: a
@@ -176,11 +191,22 @@ static int shadowrun_network_write_entry(
 }
 
 #ifdef HALO_GAME_BROWSER
+/* after a state's entries: each entry's race, then the host's options */
+static int shadowrun_network_write_tails(
+	byte *at,
+	byte const *races,
+	int count)
+{
+	csmemcpy(at, races, count);
+	return count + shadowrun_mode_host_options_write(at + count);
+}
+
 static void shadowrun_network_send_state(
 	void)
 {
 	struct shadowrun_network_round round;
 	byte message[SHADOWRUN_NETWORK_PAYLOAD];
+	byte races[SHADOWRUN_NETWORK_PAYLOAD / SHADOWRUN_NETWORK_ENTRY_SIZE + 1];
 	struct data_iterator iterator;
 	struct player_datum *player;
 	int size, count = 0;
@@ -213,12 +239,15 @@ static void shadowrun_network_send_state(
 	{
 		int written;
 
-		if (size + SHADOWRUN_NETWORK_ENTRY_SIZE + shadowrun_mode_host_options_size() > SHADOWRUN_NETWORK_PAYLOAD)
+		/* (room for the entry, every entry's race and the host's options
+		after them) */
+		if (size + SHADOWRUN_NETWORK_ENTRY_SIZE + count + 1 + shadowrun_mode_host_options_size() >
+			SHADOWRUN_NETWORK_PAYLOAD)
 		{
 			/* (a full datagram: the rest in the next, with the same round;
 			each with the host's options after its entries) */
 			message[20] = (byte)count;
-			size += shadowrun_mode_host_options_write(message + size);
+			size += shadowrun_network_write_tails(message + size, races, count);
 			delta_peer_game_send_shadowrun_state(-1, message, size);
 			size = SHADOWRUN_NETWORK_HEADER_SIZE;
 			count = 0;
@@ -227,11 +256,12 @@ static void shadowrun_network_send_state(
 		if (written)
 		{
 			size += written;
+			races[count] = (byte)PIN(shadowrun_abilities_race(iterator.datum_index), 0, 0xFF);
 			count++;
 		}
 	}
 	message[20] = (byte)count;
-	size += shadowrun_mode_host_options_write(message + size);
+	size += shadowrun_network_write_tails(message + size, races, count);
 	delta_peer_game_send_shadowrun_state(-1, message, size);
 }
 
@@ -359,6 +389,9 @@ static void shadowrun_network_client_state(
 	int size)
 {
 	struct shadowrun_network_round round;
+	unsigned char const *tail;
+	unsigned char const *races;
+	int tail_size;
 	long count, index;
 
 	(void)context;
@@ -393,9 +426,19 @@ static void shadowrun_network_client_state(
 	round.round_start_time = get32(bytes + 14);
 	round.capture_ticks = get16s(bytes + 18);
 	game_engine_shadowrun_network_set_round(&round);
-	/* (the host's options after the entries, from a host that sends them) */
-	shadowrun_mode_host_options_read(bytes + SHADOWRUN_NETWORK_HEADER_SIZE + count * SHADOWRUN_NETWORK_ENTRY_SIZE,
-		(int)(size - SHADOWRUN_NETWORK_HEADER_SIZE - count * SHADOWRUN_NETWORK_ENTRY_SIZE));
+	/* (the tails after the entries, from a host that sends them: the races,
+	then the options; a host with the options alone sends them right after
+	the entries, and no race is a byte as large as their 'S') */
+	tail = bytes + SHADOWRUN_NETWORK_HEADER_SIZE + count * SHADOWRUN_NETWORK_ENTRY_SIZE;
+	tail_size = (int)(size - SHADOWRUN_NETWORK_HEADER_SIZE - count * SHADOWRUN_NETWORK_ENTRY_SIZE);
+	races = NULL;
+	if (tail_size >= 2 && tail[0] == 'S' && tail[1] == 'O')
+		shadowrun_mode_host_options_read(tail, tail_size);
+	else if (tail_size >= count)
+	{
+		races = count ? tail : NULL;
+		shadowrun_mode_host_options_read(tail + count, tail_size - (int)count);
+	}
 	for (index = 0; index < count; index++)
 	{
 		byte const *at = bytes + SHADOWRUN_NETWORK_HEADER_SIZE + index * SHADOWRUN_NETWORK_ENTRY_SIZE;
@@ -444,6 +487,9 @@ static void shadowrun_network_client_state(
 		abilities.casts = at[38];
 		abilities.cast_slot = at[39];
 		shadowrun_abilities_network_set(player_index, &abilities, selection_pending);
+		/* (its race, when its host sends them) */
+		if (races)
+			shadowrun_abilities_network_set_race(player_index, races[index]);
 	}
 	shadowrun_network.states++;
 	if (!shadowrun_network.state_heard)

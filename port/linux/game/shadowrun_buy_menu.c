@@ -214,6 +214,9 @@ struct shadowrun_buy_menu
 	button never opened it there, 0xA7AB0: ours does) */
 	boolean loadouts;
 	boolean race_chosen;
+	/* (its race page due at this opening but the unit not here yet: a
+	network client's opens before its host's unit arrives) */
+	boolean races_waiting;
 	/* the 2005 build's slots (its player's 0x2C, 0x44, 0x5C: LB, RB, LT;
 	their item, NONE for none, as the wheel's slot: 0 the grenade, a
 	magic's index + 1), their flash (0x3C, 0x40) and their buttons' last
@@ -1037,6 +1040,21 @@ void shadowrun_buy_menu_open(
 	struct shadowrun_buy_menu *menu = shadowrun_buy_menu_get(local_player_index);
 	long unit_index;
 
+	/* (its race page, once the unit it reads arrives, if the menu is
+	still as it opened) */
+	if (menu && menu->open && menu->races_waiting)
+	{
+		long player_index = local_player_get_player_index(local_player_index);
+
+		if (menu->race_chosen || menu->page != _shadowrun_page_top || menu->cursor != 0)
+			menu->races_waiting = FALSE;
+		else if (shadowrun_abilities_race_count(player_index) > 1)
+		{
+			menu->races_waiting = FALSE;
+			menu->races = TRUE;
+			menu->cursor = PIN(shadowrun_abilities_race(player_index), 0, 3);
+		}
+	}
 	/* (not under the wheel: it shuts the list, and the buy phase's
 	opening each tick waits for it to close) */
 	if (!menu || menu->open || menu->wheel_open)
@@ -1077,6 +1095,9 @@ void shadowrun_buy_menu_open(
 		shadowrun_abilities_race_count(local_player_get_player_index(local_player_index)) > 1;
 	if (menu->races)
 		menu->cursor = PIN(shadowrun_abilities_race(local_player_get_player_index(local_player_index)), 0, 3);
+	menu->races_waiting = !menu->races && !menu->race_chosen &&
+		shadowrun_mode_style(_shadowrun_feature_buy_menu) == _shadowrun_style_2005 &&
+		shadowrun_abilities_race_count(local_player_get_player_index(local_player_index)) == 0;
 }
 
 void shadowrun_buy_menu_close(
@@ -2264,6 +2285,16 @@ static void shadowrun_draw_text(
 	for (index = 0; text[index] && index < (long)NUMBEROF(wide) - 1; index++)
 		wide[index] = (wchar_t)(unsigned char)text[index];
 	wide[index] = 0;
+	/* port: a dark copy a pixel down and right first, so the text reads
+	over a bright sky or sand (FASA's has none) */
+	{
+		real_argb_color shadow = { color->alpha * 0.6f, 0.0f, 0.0f, 0.0f };
+		rectangle2d shadow_bounds = bounds;
+
+		offset_rectangle2d(&shadow_bounds, 1, 1);
+		draw_string_set_draw_mode(font_index, NONE, justification, 0, &shadow);
+		rasterizer_draw_unicode_string(&shadow_bounds, NULL, NULL, 0, wide);
+	}
 	draw_string_set_draw_mode(font_index, NONE, justification, 0, color);
 	rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, wide);
 }
@@ -2820,9 +2851,24 @@ static void shadowrun_slot_hud_rasterize(
 					*(short const *)(weapon_interface + 0x13C), (short)((box_x0 + box_x1) / 2 - 48),
 					(short)(ys[3] + 12), 1.0f, 0xFFB0D8FF);
 			}
-			snprintf(text, sizeof(text), "%d/%d", weapon->weapon.magazines[0].rounds_loaded,
-				weapon->weapon.magazines[0].rounds_total);
-			shadowrun_draw_text(small_font, 1, &hud_blue, center, left, (short)(center + small_height), right_edge, text);
+			/* port: no rounds for a weapon whose magazine holds none
+			(Razorclaws, the katanas: FASA's "0/0") */
+			{
+				struct weapon_definition const *definition =
+					(struct weapon_definition const *)tag_get('weap', weapon->definition_index);
+
+				struct weapon_magazine_definition const *magazine =
+					definition && definition->weapon.magazines.count > 0 && definition->weapon.magazines.address ?
+					TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, 0, struct weapon_magazine_definition) : NULL;
+
+				if (magazine && (magazine->rounds_loaded_maximum > 0 || magazine->rounds_total_maximum > 0))
+				{
+					snprintf(text, sizeof(text), "%d/%d", weapon->weapon.magazines[0].rounds_loaded,
+						weapon->weapon.magazines[0].rounds_total);
+					shadowrun_draw_text(small_font, 1, &hud_blue, center, left, (short)(center + small_height), right_edge,
+						text);
+				}
+			}
 		}
 	}
 
@@ -3049,10 +3095,21 @@ selected name and pips) */
 	/* the selected slot's name, top left (its 0x90230: "Grenade" for 0):
 	in from the screen's left edge 50 (a view on the left in split screen)
 	or 25, three lines down (one in a lower view), in the view's own
-	coordinates */
+	coordinates. Polished: in a full height view, under Halo's ammo and
+	health meters and its "Hold BACK for score" under them (its foot about
+	115 down; three lines down sat on the meters), and on a wide screen as
+	far in as the window is */
 	{
 		short left = view == 0 || view == 2 ? 50 : 25;
 		short top = (short)((view == 2 || view == 3 ? 1 : 3) * line_height + 5);
+
+		if (view == 4)
+		{
+			top = 118;
+			/* (25 is 23 left of a 4:3 window's 48: kept so from a wide
+			window's own left, where Halo's meters move with it) */
+			left = (short)(window.x0 - 23);
+		}
 
 		shadowrun_draw_text(font_index, 0, &hud_blue, top, left, window.y1, window.x1,
 			shadowrun_abilities_slot_name(shadowrun_abilities_selected(player_index)));
@@ -3143,8 +3200,8 @@ slot_hud_done:
 	the 2004 build, which marks the artifact for both teams: over its
 	carrier in red, lying loose in blue, and for the carrier its delivery
 	point in yellow; each with its distance in meters (a world unit is ten
-	feet). One pinned to the window's edge when it is off it; none behind
-	the camera */
+	feet). One pinned to the window's edge when it is off it, or to the
+	side it is nearer when it is behind the camera */
 	{
 		int config_boolean(const char *name);
 		struct shadowrun_hud_state objective_state;
@@ -3167,11 +3224,25 @@ slot_hud_done:
 				real meters = 3.048f * sqrtf(distance_squared3d(&position, &self->object.bounding_sphere_center));
 
 				matrix4x3_transform_point(&render.frustum.world_to_view, &position, &view_point);
-				if (!render_camera_view_to_screen(&render.camera, &render.frustum, &view_point, &screen))
-					continue;
-				screen.x -= (real)render.camera.viewport_bounds.x0;
-				screen.y -= (real)render.camera.viewport_bounds.y0;
-				x = (short)PIN(screen.x, (real)(window.x0 + 12), (real)(window.x1 - 12));
+				if (render_camera_view_to_screen(&render.camera, &render.frustum, &view_point, &screen))
+				{
+					screen.x -= (real)render.camera.viewport_bounds.x0;
+					screen.y -= (real)render.camera.viewport_bounds.y0;
+				}
+				else
+				{
+					/* (behind the camera: pinned to the side it is nearer, half
+					way down, so the way to turn is shown) */
+					real_vector3d right, offset;
+
+					cross_product3d(&render.camera.forward, &render.camera.up, &right);
+					vector_from_points3d(&render.camera.position, &position, &offset);
+					screen.x = dot_product3d(&offset, &right) >= 0.0f ? (real)window.x1 : (real)window.x0;
+					screen.y = (real)((window.y0 + window.y1) / 2 - 2 * line_height);
+				}
+				/* (inside the essence and health columns, its distance clear
+				of them) */
+				x = (short)PIN(screen.x, (real)(window.x0 + 40), (real)(window.x1 - 40));
 				/* (pinned below the weapon and grenade panels, a third down) */
 				y = (short)PIN(screen.y, (real)(window.y0 + (window.y1 - window.y0) / 3),
 					(real)(window.y1 - 2 * line_height - 4));
