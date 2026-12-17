@@ -908,7 +908,9 @@ static void shadowrun_content_menus_logo(
 /* ---------- the check: the loaded map's tags, hashed (HALO_SHADOWRUN_DUMP)
 
 "tags": a line a tag, "srtag|<group>|<path>|<hash>", and one for the map,
-"srmap|<scenario>|<tags>|<hash>"; "fields:<text>": with them a line a field
+"srmap|<scenario>|<tags>|<hash>|<shared>" (shared: the tags the map has once
+the merge is done, which every machine has alike; a unit of this machine's
+own adds any after them, as the desktop's menus do); "fields:<text>": with them a line a field
 of each tag whose path holds the text, "srfield|<group>|<path>|<place>|<value>".
 A tag is hashed through its schema as the merge reads it: references and
 tag indices by the named tag's group and path, blocks by their elements,
@@ -916,6 +918,10 @@ data by its bytes, other words by their value (an address in the tag cache
 as "address", where it is: the platforms' tag caches differ). Two machines
 that loaded a map as one game write the same lines:
 tools/shadowrun_dump_compare.py compares two debug.txt files. */
+
+/* (the map's tags once the merge is done: those every machine has alike;
+any after them a unit of this machine's own added, for the check) */
+static long shadowrun_content_shared_tags;
 
 struct shadowrun_content_dump
 {
@@ -1139,7 +1145,7 @@ static void shadowrun_content_dump_map(
 		shadowrun_mode_log("srtag|%s|%s|%08lx", group, dump.path, dump.hash);
 		map_hash = (map_hash ^ dump.hash) * 16777619UL & 0xFFFFFFFFUL;
 	}
-	shadowrun_mode_log("srmap|%s|%ld|%08lx", scenario_name, count, map_hash);
+	shadowrun_mode_log("srmap|%s|%ld|%08lx|%ld", scenario_name, count, map_hash, shadowrun_content_shared_tags);
 }
 
 /* ---------- public code */
@@ -1274,6 +1280,18 @@ void shadowrun_content_tags_loaded(
 	char const *scenario_name)
 {
 	shadowrun_content_tags_merge(scenario_name);
+	cache_files_tag_instances(&shadowrun_content_shared_tags);
+}
+
+boolean shadowrun_content_tags_first(void)
+{
+	return shadowrun_mode_active();
+}
+
+/* (once every unit has added its tags: the map as it is played) */
+void shadowrun_content_tags_dump(
+	char const *scenario_name)
+{
 	if (shadowrun_mode_active() && !strstr(scenario_name, "levels\\ui\\"))
 		shadowrun_content_dump_map(scenario_name);
 }
