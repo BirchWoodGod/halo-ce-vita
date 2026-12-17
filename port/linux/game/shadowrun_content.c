@@ -776,7 +776,11 @@ static long shadowrun_content_merge(
 		}
 	}
 	/* (the copies renamed) */
-	shadowrun_content.names = calloc((size_t)merged + 1, sizeof(char *));
+	/* (by the game's malloc, as its free at the next map takes it: calloc is
+	not the game's, and its block has no header for that free) */
+	shadowrun_content.names = malloc(((size_t)merged + 1) * sizeof(char *));
+	if (shadowrun_content.names)
+		csmemset(shadowrun_content.names, 0, ((size_t)merged + 1) * sizeof(char *));
 	for (index = first_brought; index < count && shadowrun_content.names; index++)
 	{
 		struct cache_file_tag_instance *instance = &instances[index];
