@@ -30,6 +30,8 @@ packs never take these paths.
 #include "ai/actor_definitions.h"
 #include "models/model_animation_definitions.h"
 #include "stubbs_mode.h"
+#include "shadowrun_mode.h"
+#include "content_map_header.h"
 #include "map_kind.h"
 #include "stubbs_engine.h" /* (its special attacks, before the rewrite) */
 #include "stubbs_possession.h" /* (its possession seat, before the rewrite) */
@@ -60,7 +62,29 @@ boolean stubbs_mode_active(
 unsigned long stubbs_mode_tag_cache_base(
 	unsigned long halo_base)
 {
+	/* the Shadowrun prototype's maps are linked 0xA000 above Halo's
+	(shadowrun_mode.c) */
+	if (shadowrun_mode_active())
+		return CONTENT_MAP_TAG_BASE_SHADOWRUN;
 	return stubbs_mode_active() ? STUBBS_XBOX_TAG_CACHE_BASE : halo_base;
+}
+
+unsigned long stubbs_mode_tag_cache_region_size(
+	unsigned long halo_size)
+{
+	return shadowrun_mode_active() ? SHADOWRUN_MODE_TAG_CACHE_REGION_SIZE : halo_size;
+}
+
+unsigned long stubbs_mode_tag_cache_offset(
+	void)
+{
+	return shadowrun_mode_active() ? shadowrun_mode_tag_cache_offset() : 0;
+}
+
+unsigned long stubbs_mode_game_state_base(
+	unsigned long halo_base)
+{
+	return shadowrun_mode_active() ? SHADOWRUN_MODE_GAME_STATE_BASE : halo_base;
 }
 
 void stubbs_mode_log(

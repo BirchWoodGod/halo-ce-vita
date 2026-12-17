@@ -1836,12 +1836,19 @@ struct event_handler_globals event_handler_functions =
 
 /* port: the map a campaign level of the menus plays (Stubbs mode's:
 port/linux/game/stubbs_campaign.c) */
+boolean shadowrun_mode_active(void);
+char const *shadowrun_mode_campaign_level(void);
+
 static char *ui_single_player_level(
 	long level_index)
 {
 	/* (Stubbs's twelve: the last two are past Halo's ten, never read) */
 	if (stubbs_mode_active())
 		return (char *)stubbs_campaign_level_name((short)level_index, NULL);
+	/* port: the Shadowrun prototype's one campaign level, its menus'
+	build's (shadowrun_mode.c): The Artifact (2005), or sp2 (2004) */
+	if (shadowrun_mode_active())
+		return (char *)shadowrun_mode_campaign_level();
 	return event_handler_functions.single_player_levels[level_index];
 }
 

@@ -294,6 +294,9 @@ symbols in this file:
 #if HALO_MPBOTS
 #include "mpbots.h" /* port: port/linux/game/mpbots.c */
 #endif
+#include "shadowrun_network.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -4255,6 +4258,10 @@ static void player_examine_nearby_item(
 	{
 		return;
 	}
+	/* port: Shadowrun's magic and tech pickups (the 2005 build's 0xAD010:
+	shadowrun_abilities.c) */
+	if (shadowrun_mode_active() && shadowrun_abilities_touch_item(player_index, item_index))
+		return;
 
 	{
 		short inventory_index;
@@ -4348,6 +4355,21 @@ static void player_examine_nearby_item(
 		weapon = weapon_try_and_get(weapon_item_index);
 		if (!weapon || !unit_can_use_weapon(player->unit_index, weapon_item_index))
 		{
+			/* port: (Shadowrun mode) said once a weapon, for its QA */
+			if (weapon && shadowrun_mode_active())
+			{
+				static long said[8] = { NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE };
+				long said_index;
+
+				for (said_index = 0; said_index < 8 && said[said_index] != weapon->definition_index && said[said_index] != NONE; said_index++)
+					;
+				if (said_index < 8 && said[said_index] == NONE)
+				{
+					said[said_index] = weapon->definition_index;
+					shadowrun_mode_log("pickup: %s: the player's unit can't use it (its animations have no label for it)",
+						tag_get_name(weapon->definition_index));
+				}
+			}
 			return;
 		}
 
@@ -5001,6 +5023,10 @@ void players_update_before_game(
 
 					control_data.control_flags =
 						(word)(action->control_flags & ~FLAG(UNIT_CONTROL_PORT_ACTION_ONLY_BIT));
+					/* port: the Shadowrun prototype's grenade button casts with a
+					magic selected (its 0x9B810), for every machine's players
+					(shadowrun_abilities.c; Shadowrun mode only) */
+					shadowrun_abilities_player_control(iterator.datum_index, &control_data.control_flags);
 					player_aiming_vector_from_facing(
 						iterator.datum_index,
 						&control_data.aiming_vector,

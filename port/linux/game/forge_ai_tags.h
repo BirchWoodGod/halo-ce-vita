@@ -125,6 +125,21 @@ long forge_ai_tags_import(
 	char *why,
 	int why_size);
 
+/* (shadowrun_content.c, as a map loads) objects of another map brought
+into this one: roots, each "<group> <path>", and every tag they reach, as
+forge_ai_tags_import brings one, Forge or not. forced_groups (ending with
+0, or NULL): groups whose tags are brought in even where this map has one
+of that group and path, beside it (the map's own keeps its index and is
+the one found by path). How many of the roots that map has (0 or NONE:
+nothing brought in; why says why) */
+long forge_ai_tags_import_pack(
+	char const *map,
+	char const *const *roots,
+	short root_count,
+	unsigned long const *forced_groups,
+	char *why,
+	int why_size);
+
 /* whether a tag is an object brought in from another map by
 forge_ai_tags_import (not a faction's or a tag it reaches) */
 boolean forge_ai_tags_imported(

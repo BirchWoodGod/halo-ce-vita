@@ -1,0 +1,452 @@
+/*
+SHADOWRUN_MODE.C
+
+The Shadowrun prototype (FASA's, built on Halo's engine; build
+02.03.22.0274) played as a map pack whose folder is maps_s with
+game.pack_menus = "s". Bring your own copy: none of its files ship.
+
+Its Xbox maps are Xbox cache files (version 5) whose tags are linked 0xA000
+above Halo's, for a 0x197D000 byte tag cache: content_map_header.h knows
+the build, and with this mode on the tag cache is placed there
+(physical_memory_map.c). Its game type is game_engine_shadowrun
+(source/game/game_engine_shadowrun.c).
+
+Everything here is a first look, and only with the s pack's own menus:
+stock Halo, Custom Edition and the other packs never take these paths.
+
+The 16 player lobby roster (shadowrun_lobby_roster_update) is Halo Classic
+Hub's: their patch to the prototype's executable (its .hch16 section, the
+function at 0x404300 its pregame screen's table entry 0x28F0E0 points to)
+fills the roster their ui.map adds to the pregame screen. Ported to our
+engine with their permission; thanks to Halo Classic Hub (Punny88).
+
+SPDX-FileCopyrightText: 2026 The Chupathingy contributors
+SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#include "cseries.h"
+#include "cseries/cseries_windows.h"
+#include "errors.h"
+#include "halo_map_packs.h"
+#include "map_kind.h"
+#include "content_map_header.h"
+#include "shadowrun_mode.h"
+#include "interface/ui_widget.h"
+#include "interface/ui_widget_instance.h"
+#include "networking/network_client_manager.h"
+#include "networking/network_game_globals.h"
+#include "networking/network_game_manager.h"
+#include "game/players.h"
+#include "game/game_engine.h"
+#include "shadowrun_buy_menu.h"
+#include "tag_files/tag_groups.h"
+#include "tag_files/tag_files.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+
+boolean shadowrun_mode_active(
+	void)
+{
+#if !defined(HALO_MAP_LIST) || defined(HALO_CONSOLE_NO_STUBBS)
+	/* (the consoles leave the other games' modes out: Stubbs' gate) */
+	return FALSE;
+#else
+	static int active = -1;
+
+	if (active < 0)
+	{
+		char const *pack = map_pack_menus();
+
+		active = pack && !_stricmp(pack, SHADOWRUN_MODE_PACK_ID);
+	}
+	return active ? TRUE : FALSE;
+#endif
+}
+
+void shadowrun_mode_initialize_saves(
+	void)
+{
+#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
+	void platform_save_drive_folder(char const *folder);
+
+	if (!shadowrun_mode_active())
+		return;
+	platform_save_drive_folder(SHADOWRUN_MODE_SAVE_FOLDER);
+#endif
+}
+
+void shadowrun_mode_log(
+	char const *format,
+	...)
+{
+	char text[512];
+	va_list arguments;
+
+	if (!shadowrun_mode_active())
+		return;
+	va_start(arguments, format);
+	vsnprintf(text, sizeof(text), format, arguments);
+	va_end(arguments);
+	error(_error_silent, "shadowrun: %s", text);
+}
+
+/* ---------- its hooks in the map code (map_kind.h) */
+
+/* whether the s pack has its menus in a folder of its own,
+assets_shadowrun/maps (port/linux/src/xbox_files.c), where no maps_s has */
+static boolean shadowrun_mode_pack_present(
+	char const *pack)
+{
+#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
+	int platform_game_assets_present(const char *pack, char *game, unsigned long game_size);
+	char game[64];
+
+	return pack && !_stricmp(pack, SHADOWRUN_MODE_PACK_ID) &&
+		platform_game_assets_present(pack, game, sizeof(game)) ? TRUE : FALSE;
+#else
+	(void)pack;
+	return FALSE;
+#endif
+}
+
+boolean shadowrun_mode_build(
+	char const *build,
+	unsigned long size)
+{
+	int kind = content_map_build_of(build, size);
+
+	return kind == CONTENT_MAP_BUILD_SHADOWRUN || kind == CONTENT_MAP_BUILD_SHADOWRUN_2005 ? TRUE : FALSE;
+}
+
+boolean shadowrun_mode_open_map_2005(
+	void)
+{
+	extern char const *cache_files_open_build(void);
+	char const *build = cache_files_open_build();
+
+	return build && content_map_build_of(build, 0x20) == CONTENT_MAP_BUILD_SHADOWRUN_2005 ? TRUE : FALSE;
+}
+
+/* each feature's default style: the better build's on every map (2005's
+slot HUD: every item on a button and the weapon's box, no label over the
+ammunition; the wheel stays 2004's until 2005's pentagon is drawn; the
+buy menu is the same text menu in both, 2005's race page included) */
+static short const shadowrun_style_defaults[NUMBER_OF_SHADOWRUN_FEATURES] =
+{
+	_shadowrun_style_2005,
+	_shadowrun_style_2004,
+	_shadowrun_style_2005,
+};
+
+short shadowrun_mode_style(
+	short feature)
+{
+	static char const *const names[NUMBER_OF_SHADOWRUN_FEATURES] =
+	{
+		"HALO_SHADOWRUN_STYLE_HUD",
+		"HALO_SHADOWRUN_STYLE_WHEEL",
+		"HALO_SHADOWRUN_STYLE_BUY_MENU",
+	};
+	char const *value;
+
+	if (feature < 0 || feature >= NUMBER_OF_SHADOWRUN_FEATURES)
+		return _shadowrun_style_2004;
+	/* (config.toml's [shadowrun], its environment variables the same:
+	the Guide's SHADOWRUN page) */
+	{
+		static char const *const keys[NUMBER_OF_SHADOWRUN_FEATURES] =
+		{
+			"shadowrun.hud", "shadowrun.wheel", "shadowrun.buy_menu",
+		};
+		char const *config_string(char const *name);
+
+		value = config_string(keys[feature]);
+		if (!value || !*value)
+			value = getenv(names[feature]);
+	}
+	if (value && !strcmp(value, "2004"))
+		return _shadowrun_style_2004;
+	/* (the wheel's "2005-<n>": the 2005 build's with its assignment
+	scheme n) */
+	if (value && (!strcmp(value, "2005") || !strncmp(value, "2005-", 5)))
+		return _shadowrun_style_2005;
+	if (value && !strcmp(value, "map"))
+		return shadowrun_mode_open_map_2005() ? _shadowrun_style_2005 : _shadowrun_style_2004;
+	return shadowrun_style_defaults[feature];
+}
+
+/* the 2005 build's magic and tech assignment scheme (its
+game_set_assignment_scheme, 0xB1AC0 to 0xA4830, its globals' SR element
+0x90; its own documentation names 0 to 5, its maps ship 6): the wheel
+setting's "2005-<n>", 6 for "2005" */
+short shadowrun_mode_wheel_scheme(
+	void)
+{
+	char const *config_string(char const *name);
+	char const *value = config_string("shadowrun.wheel");
+
+	if (!value || !*value)
+		value = getenv("HALO_SHADOWRUN_STYLE_WHEEL");
+	if (value && !strncmp(value, "2005-", 5) && value[5] >= '0' && value[5] <= '6' && !value[6])
+		return (short)(value[5] - '0');
+	return 6;
+}
+
+static wchar_t shadowrun_map_message[128];
+
+void shadowrun_mode_map_cannot_hold(
+	long game_type)
+{
+	static char const *const names[] = { "None", "Capture the Flag", "Slayer", "Oddball", "King of the Hill", "Race", "ShadowRun" };
+	char const *name = game_type == game_engine_shadowrun ? (game_engine_shadowrun_assault() ? "Assault" : "ShadowRun") :
+		game_type >= 0 && game_type < (long)NUMBEROF(names) - 1 ? names[game_type] : "This game type";
+	char text[128];
+	long index;
+
+	snprintf(text, sizeof(text), "%s can't run on this map: it has no %s.", name,
+		game_type == 1 ? "flags" : game_type == 3 ? "ball" : game_type == 4 ? "hills" : game_type == 5 ? "checkpoints" : "spawn points for it");
+	shadowrun_mode_log("%s", text);
+	for (index = 0; text[index] && index < (long)NUMBEROF(shadowrun_map_message) - 1; index++)
+		shadowrun_map_message[index] = (wchar_t)text[index];
+	shadowrun_map_message[index] = 0;
+}
+
+boolean shadowrun_mode_take_map_message(
+	wchar_t *message,
+	long size)
+{
+	long index;
+
+	if (!shadowrun_map_message[0])
+		return FALSE;
+	for (index = 0; shadowrun_map_message[index] && index < size - 1; index++)
+		message[index] = shadowrun_map_message[index];
+	message[index] = 0;
+	shadowrun_map_message[0] = 0;
+	return TRUE;
+}
+
+boolean shadowrun_mode_hud_replaces_stock(
+	void)
+{
+	/* (where it draws: its game type, or a campaign; Halo's game types keep
+	Halo's HUD) */
+	return shadowrun_mode_active() && shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005 &&
+		(game_engine_shadowrun_running() || !game_engine_running());
+}
+
+unsigned long shadowrun_mode_tag_cache_offset(
+	void)
+{
+	return shadowrun_mode_open_map_2005() ?
+		CONTENT_MAP_TAG_BASE_SHADOWRUN_2005 - CONTENT_MAP_TAG_BASE_SHADOWRUN : 0;
+}
+
+char const *shadowrun_mode_campaign_level(
+	void)
+{
+	return shadowrun_mode_open_map_2005() ?
+		"levels\\test\\hangemhigh\\missionlet" : "levels\\test\\longest\\sp2";
+}
+
+void shadowrun_mode_register(
+	void)
+{
+	static struct map_kind_mode mode;
+
+	mode.kind = MAP_KIND_SHADOWRUN;
+	mode.active = shadowrun_mode_active;
+	mode.pack_present = shadowrun_mode_pack_present;
+	/* (its levels, sp2 and the multiplayer maps, are its own game's, never
+	in Halo's list of the packs' campaigns) */
+	mode.own_campaign_pack = SHADOWRUN_MODE_PACK_ID;
+	map_kind_mode_register(&mode);
+}
+
+/* ---------- Halo Classic Hub's 16 player lobby (their 0x404300) */
+
+/* text a roster line, as their 0x4045C1 (ASCII) and 0x4045CE (a number up
+to 19) write it */
+static void shadowrun_roster_append(
+	wchar_t *text,
+	long *length,
+	long size,
+	char const *ascii)
+{
+	for (; *ascii && *length < size - 1; ascii++)
+		text[(*length)++] = (wchar_t)(unsigned char)*ascii;
+	text[*length] = 0;
+}
+
+static void shadowrun_roster_number(
+	wchar_t *text,
+	long *length,
+	long size,
+	long number)
+{
+	char digits[8];
+
+	/* (theirs writes "1" then the units for 10 to 19, as here) */
+	snprintf(digits, sizeof(digits), "%ld", number);
+	shadowrun_roster_append(text, length, size, digits);
+}
+
+/* a line's text (their 0x4045AE: 0x80 bytes, 64 characters) */
+static wchar_t *shadowrun_roster_text(
+	struct widget_instance *line)
+{
+	line->parameters.text_box.text = (wchar_t *)ui_widget_realloc(line->parameters.text_box.text, 0x80,
+		__FILE__, __LINE__);
+	return line->parameters.text_box.text;
+}
+
+#define SHADOWRUN_ROSTER_PANEL "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\sr16_panel"
+#define SHADOWRUN_ROSTER_LINE "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\sr16_"
+
+void shadowrun_lobby_roster_update(
+	struct widget_instance *screen)
+{
+	enum { ROSTER_LINES = 18, ROSTER_PLAYERS = 16, LINE_CHARACTERS = 0x40 };
+	struct widget_instance *roster = screen->child;
+	struct widget_instance *line;
+	struct widget_instance *header;
+	struct network_game *game;
+	char const *name;
+	long index, players = 0, red = 0, blue = 0, rows = 0;
+	short local_machine_index;
+	long neutral, red_line, blue_line;
+	wchar_t *text;
+	long length;
+
+	if (!shadowrun_mode_active())
+		return;
+	/* (their checks: the seventh part is the sr16_panel, named
+	SR16ROSTERv1, with 18 text lines and no more) */
+	for (index = 0; index < 6 && roster; index++)
+		roster = roster->next;
+	if (!roster)
+		return;
+	name = tag_get_name(roster->definition_tag_index);
+	if (!name || csstrcasecmp(name, SHADOWRUN_ROSTER_PANEL) || !roster->name ||
+		strncmp(roster->name, "SR16ROSTERv1", 12))
+	{
+		return;
+	}
+	for (index = 0, line = roster->child; index < ROSTER_LINES; index++, line = line->next)
+	{
+		if (!line || line->type != 1 /* a text box */)
+			return;
+	}
+	if (line)
+		return;
+	game = network_game_get_game();
+	if (!game)
+	{
+		roster->visible = FALSE;
+		return;
+	}
+	/* (it stands in for the four machines' panels: hidden) */
+	roster->visible = TRUE;
+	for (index = 0, line = screen->child; index < 4 && line; index++, line = line->next)
+		line->visible = FALSE;
+	local_machine_index = global_network_game_client_get() ?
+		network_game_client_get_machine_index(global_network_game_client_get()) : NONE;
+	neutral = tag_loaded('DeLa', SHADOWRUN_ROSTER_LINE "neutral");
+	red_line = tag_loaded('DeLa', SHADOWRUN_ROSTER_LINE "red");
+	blue_line = tag_loaded('DeLa', SHADOWRUN_ROSTER_LINE "blue");
+
+	/* a line each of the first 16 players (machine and controller in
+	range): "*" for this Xbox's, "R: " / "B: " / "?: " by team in a team
+	game, the name; its look the neutral, red or blue line's */
+	header = roster->child;
+	line = header->next;
+	for (index = 0; index < ROSTER_PLAYERS && index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct network_player const *player = &game->players[index];
+		long character;
+
+		if ((unsigned char)player->machine_index >= 0x10 || (unsigned char)player->controller_index >= 4)
+			continue;
+		players++;
+		line->visible = TRUE;
+		if (neutral != NONE)
+			line->definition_tag_index = neutral;
+		if (game->variant.universal_variant.teams)
+		{
+			if (player->team_index == 0)
+			{
+				red++;
+				if (red_line != NONE)
+					line->definition_tag_index = red_line;
+			}
+			else if (player->team_index == 1)
+			{
+				blue++;
+				if (blue_line != NONE)
+					line->definition_tag_index = blue_line;
+			}
+		}
+		if ((text = shadowrun_roster_text(line)) != NULL)
+		{
+			length = 0;
+			text[0] = 0;
+			if (player->machine_index == local_machine_index)
+				shadowrun_roster_append(text, &length, LINE_CHARACTERS, "*");
+			if (game->variant.universal_variant.teams)
+			{
+				shadowrun_roster_append(text, &length, LINE_CHARACTERS,
+					player->team_index == 0 ? "R" : player->team_index == 1 ? "B" : "?");
+				shadowrun_roster_append(text, &length, LINE_CHARACTERS, ": ");
+			}
+			for (character = 0; character < 12 && player->name[character] && length < LINE_CHARACTERS - 1;
+				character++)
+			{
+				text[length++] = player->name[character];
+			}
+			text[length] = 0;
+		}
+		rows++;
+		line = line->next;
+	}
+	/* the rest hidden and emptied */
+	for (index = rows; index < ROSTER_PLAYERS && line; index++, line = line->next)
+	{
+		line->visible = FALSE;
+		if (line->parameters.text_box.text)
+			line->parameters.text_box.text[0] = 0;
+	}
+	/* the last line: the keys */
+	if (line && (text = shadowrun_roster_text(line)) != NULL)
+	{
+		length = 0;
+		text[0] = 0;
+		shadowrun_roster_append(text, &length, LINE_CHARACTERS, game->variant.universal_variant.teams ?
+			"LEFT / RIGHT: CHANGE TEAM    * = THIS XBOX" : "* = THIS XBOX");
+	}
+	/* the first line: the counts */
+	if ((text = shadowrun_roster_text(header)) != NULL)
+	{
+		length = 0;
+		text[0] = 0;
+		shadowrun_roster_append(text, &length, LINE_CHARACTERS, "PLAYERS: ");
+		shadowrun_roster_number(text, &length, LINE_CHARACTERS, players);
+		if (game->variant.universal_variant.teams)
+		{
+			shadowrun_roster_append(text, &length, LINE_CHARACTERS, "   RED: ");
+			shadowrun_roster_number(text, &length, LINE_CHARACTERS, red);
+			shadowrun_roster_append(text, &length, LINE_CHARACTERS, "   BLUE: ");
+			shadowrun_roster_number(text, &length, LINE_CHARACTERS, blue);
+			if (players - red - blue)
+			{
+				shadowrun_roster_append(text, &length, LINE_CHARACTERS, "   OTHER: ");
+				shadowrun_roster_number(text, &length, LINE_CHARACTERS, players - red - blue);
+			}
+		}
+		else
+		{
+			shadowrun_roster_append(text, &length, LINE_CHARACTERS, "   FREE-FOR-ALL");
+		}
+	}
+}

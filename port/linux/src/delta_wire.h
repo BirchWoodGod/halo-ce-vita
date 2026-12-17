@@ -583,7 +583,14 @@ enum delta_message_type
 	_delta_message_script_line = 44,
 	/* client to host: its scripts' (or its player's) rcon command, for the
 	host's scripts' EVENT_COMMAND */
-	_delta_message_script_command = 45
+	_delta_message_script_command = 45,
+	/* host to client, if both agreed to shadowrun: its game type's state
+	(port/linux/game/shadowrun_network.c lays it out), ten times a second */
+	_delta_message_shadowrun_state = 46,
+	/* client to host, if both agreed to shadowrun: its players' purchases
+	and magic selections, sent again until the host's state says it has
+	them */
+	_delta_message_shadowrun_request = 47
 };
 
 /* voice's channels: who a player talks to (VOICE_UP, VOICE_DOWN); a number
@@ -1428,6 +1435,12 @@ grenade count past 127, is refused; the reserved bytes are ignored */
 int delta_wire_read_grenade_counts(const unsigned char *payload, int size, struct delta_wire_grenade_counts *counts);
 /* (0 for what the reader would refuse) */
 int delta_wire_write_grenade_counts(unsigned char *data, delta_u32 session, const struct delta_wire_grenade_counts *counts);
+
+/* SHADOWRUN_STATE and SHADOWRUN_REQUEST: the Shadowrun game type's own
+bytes (port/linux/game/shadowrun_network.c checks them), 1 to
+DELTA_WIRE_MAXIMUM_PAYLOAD of them. The written size, 0 when they do not
+fit */
+int delta_wire_write_shadowrun(unsigned char *data, int type, delta_u32 session, const unsigned char *bytes, int size);
 /* object sync's messages. A count past what the datagram holds, unknown
 flags, or names past DELTA_WIRE_MAXIMUM_OBJECT_NAMES are refused */
 int delta_wire_read_unit_vitals(const unsigned char *payload, int size, struct delta_wire_unit_vitals *vitals);

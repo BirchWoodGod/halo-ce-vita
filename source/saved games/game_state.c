@@ -1412,7 +1412,17 @@ void game_state_initialize(
 #ifndef HALO_XBOX_CONSOLE
 	/* the native builds place their larger game state above the tag cache
 	(halo_port_capacity.h, cache/physical_memory_map.c) */
+#ifdef HALO_MAP_LIST
+	/* port: (the Shadowrun prototype's higher: stubbs_mode.c) */
+	{
+		extern unsigned long stubbs_mode_game_state_base(unsigned long halo_base);
+
+		game_state_globals.base_address = game_state_allocate_buffer(
+			stubbs_mode_game_state_base(HALO_PORT_GAME_STATE_BASE_ADDRESS), GAME_STATE_CPU_SIZE, GAME_STATE_GPU_SIZE);
+	}
+#else
 	game_state_globals.base_address = game_state_allocate_buffer(HALO_PORT_GAME_STATE_BASE_ADDRESS, GAME_STATE_CPU_SIZE, GAME_STATE_GPU_SIZE);
+#endif
 #else
 	game_state_globals.base_address = game_state_allocate_buffer(HALO_PORT_GAME_STATE_BASE_ADDRESS, GAME_STATE_CPU_SIZE, GAME_STATE_GPU_SIZE);
 #endif

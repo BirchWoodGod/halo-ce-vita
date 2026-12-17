@@ -113,6 +113,10 @@ enum
 	out of a new file and never added to an older one, while an older file's
 	line and the environment variable still set it, as the server's are */
 	_platform_old = 128,
+	/* a game mode's own (Shadowrun mode's): left out of a new file and never
+	added to an older one, but written as any other once it is changed (its
+	settings page), so a player who never plays the mode has none of it */
+	_platform_when_used = 256,
 };
 
 /* where display.glow "shafts" draws the sun's light shafts: where
@@ -2205,6 +2209,55 @@ static const struct config_setting config_settings[] =
 		"while the folder is empty. Local games only: a network game plays the\n"
 		"map's own tags. See docs/mods.md." },
 #ifndef HALO_CONSOLE_NO_FORGE
+	/* (the Shadowrun prototype's mode, port/linux/game/shadowrun_mode.c:
+	where its two builds differ, which one's look is used) */
+	{ "shadowrun.hud", _config_string, "\"2005\"", "HALO_SHADOWRUN_STYLE_HUD", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: the HUD, \"2004\" or \"2005\" (the 2005 build's\n"
+		"slots and columns)." },
+	{ "shadowrun.wheel", _config_string, "\"2004\"", "HALO_SHADOWRUN_STYLE_WHEEL", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: the item wheel, \"2004\" (names) or \"2005\" (the\n"
+		"pentagon of icons). With the 2005 HUD, the 2005 build's assignment\n"
+		"schemes: \"2005\" its maps' own (6: held, the slot buttons assign),\n"
+		"\"2005-0\" none, \"2005-1\" the periodic table, \"2005-2\" twin columns,\n"
+		"\"2005-3\" a radial opened and shut with a press, \"2005-4\" a radio\n"
+		"radial (a slot held opens it for that slot), \"2005-5\" held, its item\n"
+		"used as it is let go." },
+	{ "shadowrun.buy_menu", _config_string, "\"2005\"", "HALO_SHADOWRUN_STYLE_BUY_MENU", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: the buy menu, \"2004\" or \"2005\" (with its race\n"
+		"page)." },
+	{ "shadowrun.campaign_loadout", _config_integer, "0", "HALO_SHADOWRUN_CAMPAIGN_LOADOUT", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: the loadout the 2005 campaign starts with, one of\n"
+		"its globals' five: 0 \"E3 demo\" (Enhanced Vision and Hologram, as its\n"
+		"own build), 1 \"Glider,Vision,Holo,Smoke\", 2 \"Glider,Vision,Tree,Teleport\",\n"
+		"3 \"Glider,Vision,Smoke,Elemental\", 4 \"Everything (testing only!)\"." },
+	{ "shadowrun.summon_elemental", _config_integer, "0", "HALO_SHADOWRUN_SUMMON_ELEMENTAL", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: what Summon Elemental brings on the 2005 maps: 0 the\n"
+		"elemental its build has and never summons (the default), 1 the spirit\n"
+		"bear the maps place." },
+	{ "shadowrun.tree_of_life", _config_integer, "0", "HALO_SHADOWRUN_TREE_OF_LIFE", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: how Tree of Life is cast: 0 thrown, as the 2005\n"
+		"build's grenade, where the map's globals have it (the default), 1 planted\n"
+		"where the aim meets the ground (the 2004 build's)." },
+	{ "shadowrun.dynamic_difficulty", _config_boolean, "true", "HALO_SHADOWRUN_DYNAMIC_DIFFICULTY", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: the 2005 campaign's dynamic difficulty, on as FASA\n"
+		"shipped it: enemies hit harder as encounters fall without a death, softer\n"
+		"after deaths." },
+	{ "shadowrun.objective_marker", _config_boolean, "true", "HALO_SHADOWRUN_OBJECTIVE_MARKER", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: a marker with its distance over the artifact's\n"
+		"carrier, the artifact where it lies, and the delivery point while you\n"
+		"carry it." },
+	{ "shadowrun.unused_enemies", _config_boolean, "false", "HALO_SHADOWRUN_UNUSED_ENEMIES", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: the enemies its maps have but never place: two\n"
+		"Ninjas in The Artifact, two teleporting marines in sp2's office." },
 	{ "game.forge", _config_boolean, DEFAULT_FORGE, "HALO_FORGE", _environment_value, _platform_all,
 		"Forge, the layout editor of the multiplayer maps and the campaign\n"
 		"missions (their AI characters): FORGE in the Multiplayer menu, and the\n"
@@ -3099,6 +3152,8 @@ static const struct
 		"Computer players (bots) in split screen games and the system link\n"
 		"games you host. Off by default." },
 #endif
+	{ "shadowrun", 0,
+		"The Shadowrun prototype's mode: which build's look, where they differ." },
 #ifdef HALO_LUA
 	{ "lua", 0,
 		"Mods' Lua scripts made for Chimera." },
@@ -3159,7 +3214,7 @@ build's is, but on the dedicated server only those it reads
 (_platform_server) */
 static int config_setting_written(const struct config_setting *setting)
 {
-	if (setting->platforms & _platform_old)
+	if (setting->platforms & (_platform_old | _platform_when_used))
 		return 0;
 #ifdef HALO_SERVER
 	if (!(setting->platforms & _platform_server))
@@ -5764,7 +5819,7 @@ static const struct
 {
 	const char *name;
 	/* NULL ended; "" where empty is one */
-	const char *words[8];
+	const char *words[12];
 	/* what the game does with another, for the log (NULL: what reads the
 	setting says it) */
 	const char *otherwise;
@@ -5794,6 +5849,10 @@ static const struct
 	{ "display.scoreboard_team_layout", { "teams", "score", NULL }, "\"teams\"" },
 	{ "display.scoreboard_platforms", { "auto", "on", "off", NULL }, "\"auto\"" },
 	{ "display.follow_camera", { "long_waits", "always", "off", NULL }, "\"off\"" },
+	{ "shadowrun.hud", { "2004", "2005", "map", "best", NULL }, "\"2005\"" },
+	{ "shadowrun.wheel", { "2004", "2005", "2005-0", "2005-1", "2005-2", "2005-3", "2005-4", "2005-5", "map", "best",
+		NULL }, "\"2004\"" },
+	{ "shadowrun.buy_menu", { "2004", "2005", "map", "best", NULL }, "\"2005\"" },
 	{ "display.match_timer", { "off", "remaining", "elapsed", NULL }, "\"off\"" },
 	{ "display.match_timer_position", { "top", "bottom_right", NULL }, "\"top\"" },
 	{ "display.online_games_view", { "all", "public", "chupathingy", "opence", NULL }, "\"public\"" },
@@ -6402,6 +6461,8 @@ static const char *config_look_knob_value(long index)
 	return NULL;
 }
 
+static void config_shadowrun_apply(void);
+
 /* display.preset read, with config_lock held: another word than a
 preset's is the build's default, said once (the file keeps it). Returns
 the preset, -1 on a build without display.preset */
@@ -6469,6 +6530,75 @@ static void config_look_apply(long changed)
 			config_default_as_text(index, fallback, sizeof(fallback));
 			config_value_set_text(index, value ? value : fallback);
 		}
+	}
+	config_shadowrun_apply();
+}
+
+/* Shadowrun mode (game.pack_menus = "s", port/linux/game/shadowrun_mode.c)
+plays the prototype as its Xbox executable draws it: its own menus, fonts
+and HUD, none of this port's presentation. For the session only (nothing
+is written to config.toml), whatever the player set: the Xbox look, and
+off every layer that restyles or adds to what it draws. */
+static const struct
+{
+	const char *name;
+	const char *value;
+} config_shadowrun_settings[] =
+{
+	{ "display.shadow_resolution", "128" },
+	{ "display.light_effects", "off" },
+	{ "display.doors_block_light", "false" },
+	{ "display.scoreboard_background", "false" },
+	{ "display.high_res_hud", "false" },
+	{ "display.high_res_text", "false" },
+	{ "display.high_res_text_fields", "false" },
+	{ "display.hud_safe_zone", "xbox" },
+	{ "display.menus", "xbox" },
+	{ "display.menus_engine", "widgets" },
+	{ "display.title_font", "classic" },
+	{ "display.developer_flames", "false" },
+	{ "display.version_watermark", "false" },
+	{ "display.duct_tape_logo", "false" },
+	{ "display.glow", "off" },
+	{ "display.per_pixel_lighting", "false" },
+	{ "display.medals", "false" },
+	{ "display.match_timer", "off" },
+	{ "display.lobby", "false" },
+	{ "display.join_screen", "false" },
+	{ "display.pause_controls", "false" },
+	{ "display.pause_change_teams", "false" },
+	{ "display.scoreboard_icons", "false" },
+	{ "display.verified_mark", "false" },
+	{ "display.server_messages", "false" },
+	{ "display.reticle_scales_with_fov", "false" },
+};
+
+static int config_shadowrun_mode(void)
+{
+	long pack = config_setting_index("game.pack_menus");
+
+	return pack >= 0 && config_values[pack].string && !SDL_strncasecmp(config_values[pack].string, "s", 2);
+}
+
+static void config_shadowrun_apply(void)
+{
+	static int said;
+	size_t setting;
+
+	if (!config_shadowrun_mode())
+		return;
+	config_look_now = _look_xbox;
+	for (setting = 0; setting < sizeof(config_shadowrun_settings) / sizeof(config_shadowrun_settings[0]); setting++)
+	{
+		long index = config_setting_index(config_shadowrun_settings[setting].name);
+
+		if (index >= 0 && (config_settings[index].platforms & CONFIG_PLATFORM))
+			config_value_set_text(index, config_shadowrun_settings[setting].value);
+	}
+	if (!said)
+	{
+		said = 1;
+		platform_log("look: shadowrun mode: the Xbox look and none of this port's presentation, this session only");
 	}
 }
 

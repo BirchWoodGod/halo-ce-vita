@@ -394,6 +394,13 @@
       "status": "proposal",
       "ports_never_send": false,
       "note": "matchmaking: a client shows its host the network's signed ticket for its place in the match (MATCH_TICKET, 43); a host offers it only in matchmaking mode. Built in Chupathingy, not released"
+    },
+    {
+      "bit": 31,
+      "name": "shadowrun",
+      "status": "proposal",
+      "ports_never_send": false,
+      "note": "the Shadowrun prototype's game type: a host sends its rounds, money and casts (SHADOWRUN_STATE, 46); a client sends its players' purchases and magic (SHADOWRUN_REQUEST, 47). Offered only in Shadowrun mode. Built in Chupathingy, not released"
     }
   ],
   "wires": {
@@ -1321,6 +1328,18 @@
       "name": "MATCH_TICKET",
       "direction": "client to host",
       "capability": "match_ticket"
+    },
+    {
+      "type": 46,
+      "name": "SHADOWRUN_STATE",
+      "direction": "host to client",
+      "capability": "shadowrun"
+    },
+    {
+      "type": 47,
+      "name": "SHADOWRUN_REQUEST",
+      "direction": "client to host",
+      "capability": "shadowrun"
     }
   ],
   "map_families": [

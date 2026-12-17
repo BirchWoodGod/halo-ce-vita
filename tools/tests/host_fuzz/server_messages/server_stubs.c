@@ -117,6 +117,8 @@ long delta_peer_game_host_frame(void);
 long delta_peer_game_host_frame(void) { return 0; }
 long delta_peer_game_machine_lacks(void);
 long delta_peer_game_machine_lacks(void) { return 0; }
+long delta_peer_game_machine_memory_class(void);
+long delta_peer_game_machine_memory_class(void) { return 0; }
 long delta_peer_game_machine_legacy_version(void);
 long delta_peer_game_machine_legacy_version(void) { return 0; }
 long delta_peer_game_machine_pending(void);
@@ -381,6 +383,8 @@ long network_distributed_mcc_admission_message(void) { return 0; }
 long network_distributed_mcc_share_message(void) { return 0; }
 long stubbs_mode_active(void);
 long stubbs_mode_active(void) { return 0; }
+unsigned char shadowrun_mode_active(void);
+unsigned char shadowrun_mode_active(void) { return 0; }
 long stubbs_multiplayer_remote_machine_refused(void);
 long stubbs_multiplayer_remote_machine_refused(void) { return 0; }
 long cache_files_map_loadable(void);

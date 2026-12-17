@@ -284,6 +284,8 @@ symbols in this file:
 #include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
 #include "halo_perf_log.h" /* port: console.perf_log */
 #include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
+#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "shadowrun_grapple.h" /* port: port/linux/game/shadowrun_grapple.c */
 
 /* port: port/linux/game/network_objects.c's (a client deletes the host's
 objects on the host's word alone) */
@@ -440,6 +442,10 @@ struct biped_physics
 	real_vector3d new_velocity;
 	real landing_velocity;
 	real collision_velocity;
+	/* port: whether the ground it stands on after the tick has no material
+	(NONE: not decided this tick); the Shadowrun prototype's physics keeps
+	it (its 0x90 byte) and Shadowrun mode reads it (shadowrun_abilities.c) */
+	long no_material;
 };
 
 struct animation_frame_info_dx_dy
@@ -1937,18 +1943,23 @@ static boolean biped_jump(
 
 		jump_velocity = biped->object.translational_velocity;
 		{
-			real upward_velocity =
-				jump_velocity.i*biped->object.up.i +
-				(jump_velocity.k*biped->object.up.k +
-				jump_velocity.j*biped->object.up.j);
+			/* port: the Shadowrun prototype jumps off a wall along the
+			wall's normal (shadowrun_abilities.c; Shadowrun mode only) */
+			real_vector3d up = biped->object.up;
+			real upward_velocity;
 
+			shadowrun_abilities_biped_jump(biped_index, &biped->biped.ground_plane, &up);
+			upward_velocity =
+				jump_velocity.i*up.i +
+				(jump_velocity.k*up.k +
+				jump_velocity.j*up.j);
 			if (upward_velocity<jump_magnitude)
 			{
 				real velocity_delta = jump_magnitude-upward_velocity;
 
-				jump_velocity.i += biped->object.up.i*velocity_delta;
-				jump_velocity.j += biped->object.up.j*velocity_delta;
-				jump_velocity.k += biped->object.up.k*velocity_delta;
+				jump_velocity.i += up.i*velocity_delta;
+				jump_velocity.j += up.j*velocity_delta;
+				jump_velocity.k += up.k*velocity_delta;
 			}
 		}
 
@@ -2555,6 +2566,19 @@ static void biped_update_physics(
 #else
 		physics->new_velocity.k = physics->velocity.k - global_gravity;
 #endif
+		/* port: the Shadowrun prototype's Glider scales the fall (its
+		0x152E1A, the object's 0x1A4) and, while it does, holds a rise to
+		0.07 a tick (0x152E3C; shadowrun_abilities.c, Shadowrun mode only) */
+		{
+			real glide = shadowrun_abilities_gravity_scale(physics->biped_index);
+
+			if (glide != 1.f)
+			{
+				physics->new_velocity.k = physics->velocity.k - global_gravity*glide;
+				if (glide < 1.f && physics->new_velocity.k >= 0.07f)
+					physics->new_velocity.k = 0.07f;
+			}
+		}
 		physics->out_flags = TEST_FLAG(in_flags, _biped_physics_in_slipping_bit) ?
 			FLAG(_biped_physics_out_slipping_bit) : 0;
 	}
@@ -3090,6 +3114,7 @@ static void biped_update_physics(
 				SET_FLAG(physics->out_flags, _biped_physics_out_airborne_bit, FALSE);
 				physics->ground_plane = collision->plane;
 				physics->support_surface_index = collision->surface_index;
+				physics->no_material = collision->material_index == NONE;
 				if (physics->support_surface_index == NONE ||
 					physics->support_surface_index != physics->stick_surface_index)
 				{
@@ -3106,6 +3131,7 @@ static void biped_update_physics(
 				physics->ground_plane = depths_of_hell;
 				physics->support_surface_index = NONE;
 				physics->landing_velocity = 0.f;
+				physics->no_material = TRUE;
 			}
 		}
 		else
@@ -3114,6 +3140,7 @@ static void biped_update_physics(
 			physics->ground_plane = depths_of_hell;
 			physics->support_surface_index = NONE;
 			physics->landing_velocity = 0.f;
+			physics->no_material = TRUE;
 		}
 	}
 
@@ -3700,6 +3727,7 @@ static void biped_update_moving(
 	definition = biped_definition_get(biped->definition_index);
 	physics.biped_index = biped_index;
 	physics.in_flags = 0;
+	physics.no_material = NONE;
 	physics.forward = biped->object.forward;
 	if (TEST_FLAG(definition->unit.flags, _unit_simple_creature_bit))
 		physics.aiming = biped->object.forward;
@@ -4145,6 +4173,22 @@ static void biped_update_moving(
 	{
 		SET_FLAG(in_flags, _biped_physics_in_climb_anything_bit, TRUE);
 	}
+	/* port: the Shadowrun prototype's Gecko climbs walls, and its stuns
+	(a Gust's, a jump's off a wall) take the climbing away for their ticks
+	(shadowrun_abilities.c; Shadowrun mode only) */
+	{
+		boolean climbs = TEST_FLAG(in_flags, _biped_physics_in_climb_anything_bit);
+
+		shadowrun_abilities_biped_physics(biped_index, TEST_FLAG(in_flags, _biped_physics_in_airborne_bit), &climbs);
+		SET_FLAG(in_flags, _biped_physics_in_climb_anything_bit, climbs);
+	}
+	/* port: (Shadowrun mode) its 2005 Grapple pulls the biped as it flies
+	(shadowrun_grapple.c) */
+	if (shadowrun_grapple_biped_physics(biped_index, TEST_FLAG(in_flags, _biped_physics_in_airborne_bit),
+		&physics.velocity, &physics.movement_desired))
+	{
+		SET_FLAG(in_flags, _biped_physics_in_flying_bit, TRUE);
+	}
 	physics.in_flags = in_flags;
 
 	/* port: the bipeds' physics, which is the tick's physics too
@@ -4154,6 +4198,10 @@ static void biped_update_moving(
 	biped_update_physics(&physics);
 	HALO_PERF_END(_halo_perf_bipeds_physics);
 	HALO_PERF_END(_halo_perf_tick_physics);
+	/* port: (Shadowrun mode) where Gecko may climb next tick, from the
+	ground it stood on before this one */
+	shadowrun_abilities_biped_physics_done(biped_index, biped->biped.ground_plane.n.k,
+		TEST_FLAG(physics.in_flags, _biped_physics_in_airborne_bit), physics.no_material);
 
 	if (physics.elevator_object_index == NONE)
 	{

@@ -122,6 +122,7 @@ symbols in this file:
 #endif
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "text/font_group.h"
 #include "text/text_group.h"
 #include "units/unit_definitions.h"
@@ -1569,11 +1570,14 @@ void hud_draw_screen(
 				/* port: Stubbs's weapon HUDs are laid out his own way (the dam's
 				track halted drawing one): his HUD is stubbs_player_hud_draw's
 				(Stubbs mode only: port/linux/game/stubbs_player.c) */
-				if (!stubbs_mode_active())
+				if (!stubbs_mode_active() && !shadowrun_mode_hud_replaces_stock())
 					hud_render_weapon_interface(player);
 				hud_show_action_response(player_index);
 				hud_play_unit_sounds(player, hud_scripted_globals->show_hud);
-				hud_render_unit_interface(player);
+				/* port: the Shadowrun prototype's 2005 HUD style draws its own
+				in their place (port/linux/game/shadowrun_buy_menu.c) */
+				if (!shadowrun_mode_hud_replaces_stock())
+					hud_render_unit_interface(player);
 				hud_render_nav_points(render.local_player_index);
 				hud_render_damage_indicators(render.local_player_index);
 			}

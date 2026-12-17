@@ -1700,6 +1700,16 @@ long hud_get_font_index(
 	return hud_msg_def->single_player_font.index;
 }
 
+/* port: the HUD's smaller font (its split screen's), for text set beside
+the Shadowrun prototype's slot boxes (port/linux/game/shadowrun_buy_menu.c) */
+long hud_get_small_font_index(
+	void)
+{
+	if (hud_msg_def->multi_player_font.index != NONE)
+		return hud_msg_def->multi_player_font.index;
+	return hud_msg_def->single_player_font.index;
+}
+
 real_argb_color *hud_get_text_color(
 	real_argb_color *result)
 {

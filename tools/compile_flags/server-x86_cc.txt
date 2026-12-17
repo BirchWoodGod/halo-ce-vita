@@ -1,5 +1,5 @@
 # server-x86_cc: $server-x86_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1120 units, 19 sets of flags (tools/compile_flags.py)
+# 1133 units, 19 sets of flags (tools/compile_flags.py)
 
 flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double -fcommon -fno-pic -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -freg-struct-return -fno-omit-frame-pointer -ffp-contract=off -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_SERVER -DHALO_LUA -idirafter port/third_party/lua -std=gnu11 -DZSTD_DISABLE_ASM=1 -DZSTD_LEGACY_SUPPORT=0 -DZSTD_TRACE=0 -DDEBUGLEVEL=0 -w
   port/third_party/zstd/lib/common/debug.c -> build/server-x86/obj/port/third_party/zstd/lib/common/debug.o
@@ -462,6 +462,16 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/rocket_lighting.c -> build/server-x86/obj/port/linux/game/rocket_lighting.o
   port/linux/game/script_rcon.c -> build/server-x86/obj/port/linux/game/script_rcon.o
   port/linux/game/server_browser.c -> build/server-x86/obj/port/linux/game/server_browser.o
+  port/linux/game/shadowrun_abilities.c -> build/server-x86/obj/port/linux/game/shadowrun_abilities.o
+  port/linux/game/shadowrun_buy_menu.c -> build/server-x86/obj/port/linux/game/shadowrun_buy_menu.o
+  port/linux/game/shadowrun_content.c -> build/server-x86/obj/port/linux/game/shadowrun_content.o
+  port/linux/game/shadowrun_enemies.c -> build/server-x86/obj/port/linux/game/shadowrun_enemies.o
+  port/linux/game/shadowrun_functions.c -> build/server-x86/obj/port/linux/game/shadowrun_functions.o
+  port/linux/game/shadowrun_grapple.c -> build/server-x86/obj/port/linux/game/shadowrun_grapple.o
+  port/linux/game/shadowrun_layouts.c -> build/server-x86/obj/port/linux/game/shadowrun_layouts.o
+  port/linux/game/shadowrun_mode.c -> build/server-x86/obj/port/linux/game/shadowrun_mode.o
+  port/linux/game/shadowrun_network.c -> build/server-x86/obj/port/linux/game/shadowrun_network.o
+  port/linux/game/shadowrun_test_carry.c -> build/server-x86/obj/port/linux/game/shadowrun_test_carry.o
   port/linux/game/spv3_initc.c -> build/server-x86/obj/port/linux/game/spv3_initc.o
   port/linux/game/spv3_mode.c -> build/server-x86/obj/port/linux/game/spv3_mode.o
   port/linux/game/stats_log.c -> build/server-x86/obj/port/linux/game/stats_log.o
@@ -487,6 +497,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/tag_schema_pc.c -> build/server-x86/obj/port/linux/game/tag_schema_pc.o
   port/linux/game/tag_schema_render.c -> build/server-x86/obj/port/linux/game/tag_schema_render.o
   port/linux/game/tag_schema_scenario.c -> build/server-x86/obj/port/linux/game/tag_schema_scenario.o
+  port/linux/game/tag_schema_shadowrun.c -> build/server-x86/obj/port/linux/game/tag_schema_shadowrun.o
   port/linux/game/tag_validate.c -> build/server-x86/obj/port/linux/game/tag_validate.o
   port/linux/game/tag_validate_report.c -> build/server-x86/obj/port/linux/game/tag_validate_report.o
   port/linux/game/team_change.c -> build/server-x86/obj/port/linux/game/team_change.o
@@ -690,6 +701,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   source/game/game_engine_multiplayer_sounds.c -> build/server-x86/obj/source/game/game_engine_multiplayer_sounds.o
   source/game/game_engine_oddball.c -> build/server-x86/obj/source/game/game_engine_oddball.o
   source/game/game_engine_race.c -> build/server-x86/obj/source/game/game_engine_race.o
+  source/game/game_engine_shadowrun.c -> build/server-x86/obj/source/game/game_engine_shadowrun.o
   source/game/game_engine_slayer.c -> build/server-x86/obj/source/game/game_engine_slayer.o
   source/game/game_engine_stub.c -> build/server-x86/obj/source/game/game_engine_stub.o
   source/game/game_engine_terminator.c -> build/server-x86/obj/source/game/game_engine_terminator.o

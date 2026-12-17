@@ -1,5 +1,5 @@
 # windows_cc: $windows_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1370 units, 22 sets of flags (tools/compile_flags.py)
+# 1383 units, 22 sets of flags (tools/compile_flags.py)
 
 flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_USE_32BIT_TIME_T -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_JOLT -std=gnu11 -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Wno-microsoft-enum-forward-reference -Wno-language-extension-token -include port\windows\include\halo_windows_prefix.h -Iport\windows\include\posix -Iport\windows\include\crt -Iport\linux\src -Iport\windows\include -Iport\third_party\tomlc17 -Iport\third_party\expat -Iport\third_party\kcp -Iport\third_party\qrcodegen -Iport\third_party\monocypher -Iport\third_party\zlib -Iport\third_party\zstd\lib -Iport\third_party\opus\include -iquote port\linux\include -Isource -Isource/cseries -Ibuild/windows/third_party/SDL3-3.4.16/include -Iport\include\xdk
   build\windows\generated\hud_hires_assets.c -> build\windows\obj\build\windows\generated\hud_hires_assets.o
@@ -769,6 +769,16 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\rocket_lighting.c -> build\windows\obj\port\linux\game\rocket_lighting.o
   port\linux\game\script_rcon.c -> build\windows\obj\port\linux\game\script_rcon.o
   port\linux\game\server_browser.c -> build\windows\obj\port\linux\game\server_browser.o
+  port\linux\game\shadowrun_abilities.c -> build\windows\obj\port\linux\game\shadowrun_abilities.o
+  port\linux\game\shadowrun_buy_menu.c -> build\windows\obj\port\linux\game\shadowrun_buy_menu.o
+  port\linux\game\shadowrun_content.c -> build\windows\obj\port\linux\game\shadowrun_content.o
+  port\linux\game\shadowrun_enemies.c -> build\windows\obj\port\linux\game\shadowrun_enemies.o
+  port\linux\game\shadowrun_functions.c -> build\windows\obj\port\linux\game\shadowrun_functions.o
+  port\linux\game\shadowrun_grapple.c -> build\windows\obj\port\linux\game\shadowrun_grapple.o
+  port\linux\game\shadowrun_layouts.c -> build\windows\obj\port\linux\game\shadowrun_layouts.o
+  port\linux\game\shadowrun_mode.c -> build\windows\obj\port\linux\game\shadowrun_mode.o
+  port\linux\game\shadowrun_network.c -> build\windows\obj\port\linux\game\shadowrun_network.o
+  port\linux\game\shadowrun_test_carry.c -> build\windows\obj\port\linux\game\shadowrun_test_carry.o
   port\linux\game\spv3_initc.c -> build\windows\obj\port\linux\game\spv3_initc.o
   port\linux\game\spv3_mode.c -> build\windows\obj\port\linux\game\spv3_mode.o
   port\linux\game\stats_log.c -> build\windows\obj\port\linux\game\stats_log.o
@@ -794,6 +804,7 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\tag_schema_pc.c -> build\windows\obj\port\linux\game\tag_schema_pc.o
   port\linux\game\tag_schema_render.c -> build\windows\obj\port\linux\game\tag_schema_render.o
   port\linux\game\tag_schema_scenario.c -> build\windows\obj\port\linux\game\tag_schema_scenario.o
+  port\linux\game\tag_schema_shadowrun.c -> build\windows\obj\port\linux\game\tag_schema_shadowrun.o
   port\linux\game\tag_validate.c -> build\windows\obj\port\linux\game\tag_validate.o
   port\linux\game\tag_validate_report.c -> build\windows\obj\port\linux\game\tag_validate_report.o
   port\linux\game\team_change.c -> build\windows\obj\port\linux\game\team_change.o
@@ -995,6 +1006,7 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   source\game\game_engine_multiplayer_sounds.c -> build\windows\obj\source\game\game_engine_multiplayer_sounds.o
   source\game\game_engine_oddball.c -> build\windows\obj\source\game\game_engine_oddball.o
   source\game\game_engine_race.c -> build\windows\obj\source\game\game_engine_race.o
+  source\game\game_engine_shadowrun.c -> build\windows\obj\source\game\game_engine_shadowrun.o
   source\game\game_engine_slayer.c -> build\windows\obj\source\game\game_engine_slayer.o
   source\game\game_engine_stub.c -> build\windows\obj\source\game\game_engine_stub.o
   source\game\game_engine_terminator.c -> build\windows\obj\source\game\game_engine_terminator.o

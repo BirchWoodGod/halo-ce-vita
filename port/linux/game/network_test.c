@@ -3112,8 +3112,18 @@ void network_test_update(
 		else if (network_test.player_added && !network_test.team_set)
 		{
 			network_test.joined_seconds += seconds;
+			/* (HALO_NETWORK_TEST_JOIN_TEAM: that team instead, 0 or 1) */
 			if (network_test.joined_seconds >= 5.0f)
-				network_test.team_set = network_game_client_set_team(NONE);
+			{
+				char const *join_team = getenv("HALO_NETWORK_TEST_JOIN_TEAM");
+
+				/* (a split screen joining a host with no player of its own, a
+				dedicated server: its players on both teams) */
+				if (network_test.local_players > 1 && !join_team)
+					network_test.team_set = network_game_client_split_teams();
+				else
+					network_test.team_set = network_game_client_set_team(join_team ? (char)atoi(join_team) : NONE);
+			}
 		}
 		break;
 	}

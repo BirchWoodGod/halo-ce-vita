@@ -79,6 +79,9 @@ types only) */
 #include "server_bans.h"
 #include "server_reports.h"
 #endif
+#include "cache_files.h"
+#include "shadowrun_layouts.h" /* port: port/linux/game/shadowrun_layouts.c */
+#include "shadowrun_mode.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -814,6 +817,10 @@ boolean server_map_playable(
 	if (family == _map_family_xbox)
 	{
 		snprintf(path, sizeof(path), "%s%s.map", cache_files_map_directory(), file);
+		/* (Shadowrun mode: The Artifact's map, a solo map its layouts make
+		an arena of, shadowrun_layouts.c) */
+		if (shadowrun_mode_active() && shadowrun_layouts_map(file) && cache_files_map_installed(file))
+			return TRUE;
 		if (!file_is_multiplayer_map(path))
 		{
 			command_output_printf(output, "no multiplayer map %s in " GAME_ASSETS_SHOWN_XBOX "\n", file);

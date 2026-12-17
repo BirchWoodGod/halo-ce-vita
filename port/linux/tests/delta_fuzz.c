@@ -304,7 +304,7 @@ static void start(void)
 	memset(&local, 0, sizeof(local));
 	/* (every capability this build knows: each message's handling is
 	reached) */
-	local.capabilities = (1u << NUMBER_OF_DELTA_CAPABILITIES) - 1;
+	local.capabilities = (2u << (NUMBER_OF_DELTA_CAPABILITIES - 1)) - 1;
 	local.legacy_version = 18;
 	delta_platform_policy_default(_delta_platform_pc_linux, &local.key);
 	local.has_profile = 1;

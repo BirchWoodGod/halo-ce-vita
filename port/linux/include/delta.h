@@ -267,6 +267,13 @@ enum delta_capability
 	player's game with Lua; a machine without it gets the line as the
 	server's chat line, as before */
 	_delta_capability_script_rcon = 30,
+	/* the Shadowrun prototype's game type (port/linux/game/shadowrun_network.c):
+	its host's round, money and magic (SHADOWRUN_STATE) and a client's
+	purchases and magic selections (SHADOWRUN_REQUEST). Offered only by a
+	machine in Shadowrun mode (its handlers set); any other offers nothing
+	and its messages are unchanged (docs/delta/registry.md: 31, messages 46
+	and 47) */
+	_delta_capability_shadowrun = 31,
 
 	NUMBER_OF_DELTA_CAPABILITIES
 };

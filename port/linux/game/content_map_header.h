@@ -52,6 +52,8 @@ as (SPV3, Stubbs, a pack's) is map_kind.h's. C89 too (map_report.c).
 0x1B000 below it), Halo PC's */
 #define CONTENT_MAP_TAG_BASE_XBOX 0x803A6000U
 #define CONTENT_MAP_TAG_BASE_STUBBS 0x8038B000U
+#define CONTENT_MAP_TAG_BASE_SHADOWRUN 0x803B0000U /* port: 0xA000 above Halo's */
+#define CONTENT_MAP_TAG_BASE_SHADOWRUN_2005 0x8069E000U /* port: its 2005 build's, 0x2EE000 above 2004's */
 #define CONTENT_MAP_TAG_BASE_HALO_PC 0x40440000U
 
 /* a header's family, by its version (a compressed map's as its own) */
@@ -72,7 +74,9 @@ enum content_map_build
 	CONTENT_MAP_BUILD_NTSC,        /* the Xbox's NTSC releases' */
 	CONTENT_MAP_BUILD_PAL,         /* its PAL release's */
 	CONTENT_MAP_BUILD_JAPANESE,    /* its Japanese release's */
-	CONTENT_MAP_BUILD_STUBBS       /* Stubbs the Zombie's ("400") */
+	CONTENT_MAP_BUILD_STUBBS,      /* Stubbs the Zombie's ("400") */
+	CONTENT_MAP_BUILD_SHADOWRUN,   /* port: the Shadowrun prototype's (2004) */
+	CONTENT_MAP_BUILD_SHADOWRUN_2005 /* port: its 2005 build's (The Artifact) */
 };
 
 /* ---------- types */
@@ -159,6 +163,12 @@ CONTENT_BYTES_INLINE const struct content_map_known_build *content_map_known_bui
 		/* (its executable made the tag cache 0x48000 larger) */
 		{ "01.03.14.0009", CONTENT_MAP_BUILD_JAPANESE, 0 },
 		{ "400", CONTENT_MAP_BUILD_STUBBS, 0 },
+		/* port: the Shadowrun prototype (its executable made the tag cache
+		0x197D000 bytes, its tags 0xA000 above Halo's) */
+		{ "02.03.22.0274", CONTENT_MAP_BUILD_SHADOWRUN, 0 },
+		/* port: its 2005 build (the same 0x197D000 byte tag cache, linked
+		0x2EE000 higher: tags at 0x8069E000, structure bsps up to 0x8201B000) */
+		{ "01.12.07.0132", CONTENT_MAP_BUILD_SHADOWRUN_2005, 0 },
 	};
 	size_t index, at;
 
@@ -219,6 +229,8 @@ CONTENT_BYTES_INLINE int content_map_probe(const void *bytes, size_t size, struc
 	{
 	case CONTENT_MAP_FAMILY_XBOX:
 		found.tag_base = found.build == CONTENT_MAP_BUILD_STUBBS ? CONTENT_MAP_TAG_BASE_STUBBS :
+			found.build == CONTENT_MAP_BUILD_SHADOWRUN ? CONTENT_MAP_TAG_BASE_SHADOWRUN :
+			found.build == CONTENT_MAP_BUILD_SHADOWRUN_2005 ? CONTENT_MAP_TAG_BASE_SHADOWRUN_2005 :
 			CONTENT_MAP_TAG_BASE_XBOX;
 		break;
 	case CONTENT_MAP_FAMILY_HALO_PC:

@@ -228,6 +228,8 @@ memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "opensauce.h"
 #include "ce_gearbox_maps.h" /* port: port/linux/game/ce_gearbox_maps.c */
 #include "opensauce_maps.h"
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_content.h" /* port: port/linux/game/shadowrun_content.c */
 #define CE_TAG_CACHE_STOCK_SIZE 0x01700000UL
 #define CE_TAG_CACHE_SIZE ((unsigned int)opensauce_maps_tag_cache_size(CE_TAG_CACHE_STOCK_SIZE))
 /* what its load reads, against what was checked when it was opened
@@ -465,6 +467,9 @@ enum
 	/* the Japanese release's (its executable makes and protects 0x1648000
 	bytes at 0x803A6000; the NTSC and PAL releases', 0x1600000) */
 	CACHE_FILE_JAPANESE_TAG_CACHE_SIZE = 0x1648000,
+	/* port: the Shadowrun prototype's (02.03.22.0274: tags at 0x803B0000,
+	structure bsps load to 0x81D2D000) */
+	CACHE_FILE_SHADOWRUN_TAG_CACHE_SIZE = 0x197D000,
 };
 
 /* the tag cache a build's Xbox maps are linked for (build is a cache file
@@ -474,10 +479,32 @@ a console's): cache_file_header_verify refuses such a map */
 unsigned long cache_files_build_tag_cache_size(
 	char const *build)
 {
-	if (content_map_build_of(build, sizeof(cache_file_globals.header.build)) == CONTENT_MAP_BUILD_JAPANESE)
+	switch (content_map_build_of(build, sizeof(cache_file_globals.header.build)))
+	{
+	case CONTENT_MAP_BUILD_JAPANESE:
 		return CACHE_FILE_JAPANESE_TAG_CACHE_SIZE;
+	case CONTENT_MAP_BUILD_SHADOWRUN:
+	case CONTENT_MAP_BUILD_SHADOWRUN_2005:
+		return CACHE_FILE_SHADOWRUN_TAG_CACHE_SIZE;
+	default:
+		break;
+	}
 
 	return TAG_CACHE_SIZE;
+}
+
+/* port: the largest tag cache a map can have here: TAG_CACHE_MAXIMUM_SIZE,
+or in Shadowrun mode its own larger region (port/linux/game/stubbs_mode.c),
+less where the open map's cache starts in it */
+static unsigned long cache_files_tag_cache_maximum_size(
+	boolean open_map)
+{
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	return stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE) - (open_map ? stubbs_mode_tag_cache_offset() : 0);
+#else
+	(void)open_map;
+	return TAG_CACHE_MAXIMUM_SIZE;
+#endif
 }
 
 /* the tag cache the open Xbox map's tags and structure bsps are checked
@@ -486,8 +513,9 @@ static unsigned long cache_file_tag_cache_size(
 	void)
 {
 	unsigned long size = cache_files_build_tag_cache_size(cache_file_globals.header.build);
+	unsigned long maximum = cache_files_tag_cache_maximum_size(TRUE);
 
-	return size < TAG_CACHE_MAXIMUM_SIZE ? size : TAG_CACHE_MAXIMUM_SIZE;
+	return size < maximum ? size : maximum;
 }
 
 /* port: whether count elements of element_size bytes at address all lie in
@@ -698,6 +726,14 @@ void *cache_files_tag_cache(
 	return physical_memory_get_tag_cache_base_address();
 }
 
+/* port: the open map's build (its header's, 0x20 bytes, not always ended),
+for the Shadowrun prototype's two builds' tag caches (shadowrun_mode.c) */
+char const *cache_files_open_build(
+	void)
+{
+	return cache_file_globals.header.build;
+}
+
 char const *cache_files_map_directory(
 	void)
 {
@@ -723,6 +759,10 @@ char const *cache_files_map_directory(
 		map_directory = "d:\\maps\\";
 		break;
 	}
+	/* port: the Shadowrun prototype's maps are its pack's (assets_shadowrun,
+	or maps_s: xbox_files.c), never Halo's of the same name */
+	if (shadowrun_mode_active())
+		map_directory = "d:\\maps_" SHADOWRUN_MODE_PACK_ID "\\";
 
 	if (!file_exists(file_reference_create_from_path(&reference, map_directory, TRUE)))
 	{
@@ -858,8 +898,18 @@ void *cache_files_tag_room(
 	unsigned long end = cache_file_tag_cache_size();
 	long index;
 
+	long scenario_index;
+
 	*size = 0;
-	if (!cache_file_globals.tags_loaded || mcc_cache_tags_loaded() || global_scenario_index == NONE
+	/* (the scenario: the game's once it has one, else, while the map is
+	still loading - Shadowrun mode's 2005 content: shadowrun_content.c -,
+	the tag header's) */
+	scenario_index = global_scenario_index;
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	if (scenario_index == NONE && cache_file_globals.tags_loaded && shadowrun_mode_active())
+		scenario_index = cache_file_globals.tag_header->scenario_tag_index;
+#endif
+	if (!cache_file_globals.tags_loaded || mcc_cache_tags_loaded() || scenario_index == NONE
 #ifdef HALO_CUSTOM_EDITION
 		|| map_kind_is(MAP_KIND_HALO_PC)
 #endif
@@ -867,7 +917,7 @@ void *cache_files_tag_room(
 	{
 		return NULL;
 	}
-	scenario = global_scenario_get();
+	scenario = tag_get(SCENARIO_TAG, scenario_index);
 	for (index = 0; index < scenario->structure_bsp_references.count; index++)
 	{
 		struct scenario_structure_bsp_reference *reference = TAG_BLOCK_GET_ELEMENT(
@@ -1008,7 +1058,8 @@ void cache_files_enable_writes(
 {
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: (Stubbs mode's tag cache is lower: port/linux/game/stubbs_mode.c) */
-	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000), TAG_CACHE_MAXIMUM_SIZE, PAGE_READWRITE);
+	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000),
+		stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE), PAGE_READWRITE);
 #else
 	/* port: (all of it: a map of a build with a larger one may load next) */
 	XPhysicalProtect((void *)0x803A6000, TAG_CACHE_MAXIMUM_SIZE, PAGE_READWRITE);
@@ -1022,7 +1073,8 @@ void cache_files_disable_writes(
 {
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: (Stubbs mode's tag cache is lower: port/linux/game/stubbs_mode.c) */
-	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000), TAG_CACHE_MAXIMUM_SIZE, PAGE_READONLY);
+	XPhysicalProtect((void *)(__UINTPTR_TYPE__)stubbs_mode_tag_cache_base(0x803A6000),
+		stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE), PAGE_READONLY);
 #else
 	/* port: (all of it: past the map's build's tag cache, nothing is
 	written either) */
@@ -1281,7 +1333,7 @@ boolean cache_file_header_verify(
 	one of a build whose tag cache is larger than this build's (the
 	Japanese release's, on a console) cannot load, and says so */
 	if (CACHE_FILE_VERSION_IS_XBOX(header->version) &&
-		cache_files_build_tag_cache_size(header->build) > TAG_CACHE_MAXIMUM_SIZE)
+		cache_files_build_tag_cache_size(header->build) > cache_files_tag_cache_maximum_size(FALSE))
 	{
 		error(
 			_error_silent,
@@ -1289,7 +1341,7 @@ boolean cache_file_header_verify(
 			scenario_name,
 			header->build,
 			cache_files_build_tag_cache_size(header->build) / 1024,
-			(unsigned long)TAG_CACHE_MAXIMUM_SIZE / 1024);
+			cache_files_tag_cache_maximum_size(FALSE) / 1024);
 
 		return FALSE;
 	}
@@ -1363,6 +1415,14 @@ char const *cache_files_multiplayer_region(
 {
 	csstrncpy(build, cache_file_globals.header.build, 0x20);
 	build[0x1F] = 0;
+	/* port: the Shadowrun prototype's ui.map (build 02.03.22.0274) opens its
+	System Link menus in its own mode, as its maps play there
+	(cache_files_map_plays_multiplayer) */
+	if (shadowrun_mode_active() &&
+		shadowrun_mode_build(cache_file_globals.header.build, sizeof(cache_file_globals.header.build)))
+	{
+		return "NTSC";
+	}
 
 	return cache_files_build_region(cache_file_globals.header.build);
 }
@@ -1436,6 +1496,13 @@ boolean cache_files_map_plays_multiplayer(
 		return TRUE;
 	if (!cache_files_map_xbox_header(map_name, &header, build, &pack))
 		return TRUE;
+	/* port: the Shadowrun prototype's maps (build 02.03.22.0274) in its own
+	mode, whose machines all play its pack's files (shadowrun_mode.c) */
+	if (shadowrun_mode_active() &&
+		shadowrun_mode_build(header.build, sizeof(header.build)))
+	{
+		return TRUE;
+	}
 
 	return cache_files_build_region(header.build) != NULL || pack;
 }
@@ -1493,6 +1560,17 @@ void cache_files_show_multiplayer_unavailable(
 			sizeof(message),
 			"Your maps (build %s) aren't supported for multiplayer yet.\n\nAsk in the Chupathingy Discord to get them added.",
 			build);
+	}
+	/* port: in Shadowrun mode, its name, and no word of ours on where to ask
+	(its own game has no such message) */
+	if (shadowrun_mode_active())
+	{
+		char *ask = strstr(message, "\n\n");
+
+		if (ask)
+			*ask = 0;
+		platform_show_message("Shadowrun: multiplayer unavailable", message);
+		return;
 	}
 	platform_show_message("Halo: multiplayer unavailable", message);
 
@@ -2612,6 +2690,9 @@ long scenario_tags_load(
 
 				forge_ai_tags_loaded(scenario_name);
 			}
+			/* port: the Shadowrun prototype's 2005 content on its 2004 maps,
+			brought in as Forge's are (port/linux/game/shadowrun_content.c) */
+			shadowrun_content_tags_loaded(scenario_name);
 #endif
 			result = cache_file_globals.tag_header->scenario_tag_index;
 		}

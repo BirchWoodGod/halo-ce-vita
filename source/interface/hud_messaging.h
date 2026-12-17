@@ -134,6 +134,8 @@ void hud_set_state_text(
 	wchar_t const *message);
 wchar_t *hud_messaging_get_objective(
 	void);
+long hud_get_small_font_index(
+	void);
 long hud_get_font_index(
 	void);
 union real_argb_color *hud_get_text_color(

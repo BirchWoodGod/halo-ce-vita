@@ -735,6 +735,7 @@ typedef char screenshot_and_framerate_globals_framerate_samples_offset_assert[
 void network_test_update(boolean main_menu_loaded, real seconds);
 void audio_probe_update(unsigned char main_menu_loaded, float seconds);
 void team_change_update(void);
+void shadowrun_network_register(void);
 #endif
 #if HALO_MPBOTS
 /* port/linux/game/mpbots_lobby.c */
@@ -3952,6 +3953,14 @@ static void main_version_watermark_render(
 		shown = main_version_box_frame == render.frame_index;
 	else
 		shown = config_boolean("display.version_watermark") && !ui_widgets_active();
+	/* (port: not over the Shadowrun prototype's menus, which are its own:
+	port/linux/game/shadowrun_mode.c) */
+	{
+		extern boolean shadowrun_mode_active(void);
+
+		if (shadowrun_mode_active())
+			shown = FALSE;
+	}
 #ifdef HALO_GUIDE
 	{
 		/* (the Delta Guide over it: hidden, not peeking out under its panel) */
@@ -4812,6 +4821,9 @@ void main_loop(
 			network_test_update(main_globals.main_menu_scenario_loaded, main_globals.seconds_elapsed);
 			/* changing teams during a game (port/linux/game/team_change.c) */
 			team_change_update(); SERVER_BOTS(server_bots_frame();)
+			/* port: the Shadowrun game type's Delta Peer messages, once, in
+			Shadowrun mode only (port/linux/game/shadowrun_network.c) */
+			shadowrun_network_register();
 #endif
 #if HALO_MPBOTS
 			/* the multiplayer bots joining and leaving a split screen game's

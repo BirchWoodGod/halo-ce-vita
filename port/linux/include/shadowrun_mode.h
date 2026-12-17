@@ -1,0 +1,113 @@
+/*
+SHADOWRUN_MODE.H
+
+The Shadowrun prototype's maps as a mode (port/linux/game/shadowrun_mode.c):
+whether it is on, its saves' folder, and the numbers its maps mark its game
+type with. Every Shadowrun difference elsewhere is behind
+shadowrun_mode_active(); without the s pack none of it runs.
+
+SPDX-FileCopyrightText: 2026 The Chupathingy contributors
+SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef SHADOWRUN_MODE_H
+#define SHADOWRUN_MODE_H
+
+/* the pack id: maps_s, game.pack_menus = "s" */
+#define SHADOWRUN_MODE_PACK_ID "s"
+
+/* the save root's folder its profiles, gametypes and saved games are in */
+#define SHADOWRUN_MODE_SAVE_FOLDER "shadowrun"
+/* the one line a host in the mode tells a machine without it as it drops
+it (network_server_manager.c, network_game_server_delta_refusals) */
+#define SHADOWRUN_MODE_NEEDS_SHADOWTHINGY "This server needs Shadowthingy"
+/* ... and the line a 64 MB Xbox is told when the 2005 content is merged */
+#define SHADOWRUN_MODE_NEEDS_128_MB_XBOX "This server needs a 128 MB Xbox"
+
+/* its two builds' memory (content_map_header.h): one tag cache from the
+2004 build's tags (0x803B0000) to the top of the 2005 build's structure
+bsps (0x8201B000), each map's 0x197D000 bytes of it at its own build's
+address; and the game state above it (Halo's, 0x81E00000 here, is inside
+it). Only in this mode */
+#define SHADOWRUN_MODE_TAG_CACHE_REGION_SIZE 0x1C6B000UL
+#define SHADOWRUN_MODE_GAME_STATE_BASE 0x82100000UL
+
+/* the game types its maps' starting locations and equipment name: its own
+game type (6, the slot of Bungie's cut terminator game type; ours is
+game_engine_shadowrun), and every game type but it (15, past Halo's 12 to
+14) */
+enum
+{
+	SHADOWRUN_TAG_GAME_TYPE = 6,
+	SHADOWRUN_TAG_GAME_TYPE_ALL_BUT_SHADOWRUN = 15,
+};
+
+/* whether Shadowrun mode is on: with the s pack's menus */
+boolean shadowrun_mode_active(void);
+
+/* whether a header's build (size bytes of it at most) is one of the
+prototype's: 2004's 02.03.22.0274 or 2005's 01.12.07.0132 */
+boolean shadowrun_mode_build(char const *build, unsigned long size);
+/* the open map is the 2005 build's (its layouts and rules) */
+boolean shadowrun_mode_open_map_2005(void);
+
+/* where its two builds draw or play a feature differently, both are kept
+as styles, one picked per feature (shadowrun_mode_style): its default
+the better one on every map (or the open map's own build, "map"); a
+switch per feature, HALO_SHADOWRUN_STYLE_<FEATURE> = 2004, 2005, map or
+best, until a settings page has them */
+enum
+{
+	_shadowrun_style_2004 = 0,
+	_shadowrun_style_2005,
+	NUMBER_OF_SHADOWRUN_STYLES
+};
+enum
+{
+	_shadowrun_feature_hud = 0,  /* 2004's slot name and pips; 2005's slot boxes */
+	_shadowrun_feature_wheel,    /* 2004's eight place wheel; 2005's pentagon */
+	_shadowrun_feature_buy_menu, /* the text menu (both); 2005's race page first */
+	NUMBER_OF_SHADOWRUN_FEATURES
+};
+short shadowrun_mode_style(short feature);
+/* the 2005 wheel's assignment scheme, 0 to 6 (6 its maps' own) */
+short shadowrun_mode_wheel_scheme(void);
+/* 2005's HUD style draws Halo's own weapon and unit HUD (ammunition,
+shields and health, motion sensor) and "Hold BACK for score" in none of
+their places: its slot boxes and columns take them (Punny88's frames of
+it; its own 0xD1D90 calls them, the maps' wphi and unhi drawn) */
+boolean shadowrun_mode_hud_replaces_stock(void);
+/* a game type the map can't hold (its flags, hills or starts missing):
+logged, and said on screen to each local player once they spawn */
+void shadowrun_mode_map_cannot_hold(long game_type);
+/* that line, once: TRUE and the text while one waits */
+boolean shadowrun_mode_take_map_message(wchar_t *message, long size);
+
+/* the open map's tag cache past the mode's (stubbs_mode_tag_cache_offset):
+0x2EE000 for a 2005 map, else 0 */
+unsigned long shadowrun_mode_tag_cache_offset(void);
+
+/* the campaign level the menus' LOAD CAMPAIGN plays: its ui.map's build's
+one (2005: The Artifact, levels\test\hangemhigh\missionlet; 2004: sp2) */
+char const *shadowrun_mode_campaign_level(void);
+
+/* its hooks in the map code (map_kind.h: its kind, its menus in
+assets_shadowrun/maps, its levels its own campaign's), registered at the
+start (shell_xbox.c) */
+void shadowrun_mode_register(void);
+
+/* at the start, in Shadowrun mode: its saves in <save root>/shadowrun/,
+apart from Halo's, before the game opens any of its files there */
+void shadowrun_mode_initialize_saves(void);
+
+/* a line in debug.txt, "shadowrun: ...", in Shadowrun mode only */
+void shadowrun_mode_log(char const *format, ...);
+
+/* (the pregame screen, after Halo's filler) Halo Classic Hub's 16 player
+roster in its seventh part, from the network game's players (their
+0x404300; thanks to Halo Classic Hub, Punny88) */
+struct widget_instance;
+void shadowrun_lobby_roster_update(struct widget_instance *screen);
+
+#endif
