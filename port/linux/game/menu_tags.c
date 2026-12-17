@@ -3856,6 +3856,46 @@ static int pc_menu_key_cap_button(
 }
 #endif
 
+#ifdef HALO_GAME_BROWSER
+/* SPV3's start screen's prompt, a picture of PRESS ENTER TO START
+(ui\shell\main_menu\startscreenprompt): with a pad, or Android's touch
+controls (drawn as a pad's buttons), PRESS (A) TO START in its place, as
+the device last used names A (game issue #2782). FALSE with the keyboard's
+prompts: the picture as it is. Its widget's bounds reach far past the
+picture: the words are centered where SPV3's picture has them, left of and
+above the bounds' lower right corner */
+static boolean pc_menu_start_prompt(
+	long bitmap_tag_index,
+	short x1,
+	short y1,
+	float alpha)
+{
+	enum
+	{
+		START_PROMPT_CENTER = 153,
+		START_PROMPT_MIDDLE = 19,
+	};
+	char const *name;
+	float const size = 12.0f, text_size = 9.0f;
+	float x, middle = (float)(y1 - START_PROMPT_MIDDLE);
+	unsigned int color;
+
+	if (bitmap_tag_index == NONE || halo_keyboard_prompts())
+		return FALSE;
+	name = tag_get_name(bitmap_tag_index);
+	if (!name || strcmp(name, "ui\\shell\\main_menu\\startscreenprompt"))
+		return FALSE;
+	color = 0xFFFFFF00 | (unsigned int)(alpha < 0.f ? 0.f : alpha > 1.f ? 255.f : alpha * 255.f);
+	x = (float)(x1 - START_PROMPT_CENTER) - (ui_overlay_text_width(UI_FONT_MENU_SMALL, text_size, "PRESS ") +
+		ui_overlay_button_width(UI_BUTTON_A, size) + ui_overlay_text_width(UI_FONT_MENU_SMALL, text_size, " TO START")) *
+		0.5f;
+	x += ui_overlay_text(UI_FONT_MENU_SMALL, text_size, x, middle - text_size * 0.5f, UI_ALIGN_LEFT, color, "PRESS ");
+	x += ui_overlay_button(UI_BUTTON_A, size, x, middle - size * 0.5f, color);
+	ui_overlay_text(UI_FONT_MENU_SMALL, text_size, x, middle - text_size * 0.5f, UI_ALIGN_LEFT, color, " TO START");
+	return TRUE;
+}
+#endif
+
 boolean pc_menu_button_key_cap(
 	long bitmap_tag_index,
 	short x0,
@@ -3873,6 +3913,8 @@ boolean pc_menu_button_key_cap(
 	/* (the Moderation screen over the menu: the menu's key caps hidden with
 	it, not drawn over the screen) */
 	if (button >= 0 && moderation_screen_active())
+		return TRUE;
+	if (button < 0 && pc_menu_start_prompt(bitmap_tag_index, x1, y1, alpha))
 		return TRUE;
 	if (button >= 0)
 	{
