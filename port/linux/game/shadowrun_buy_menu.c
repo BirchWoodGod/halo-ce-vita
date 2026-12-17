@@ -2029,11 +2029,16 @@ void shadowrun_buy_menu_player_input(
 	/* (its abstract 14: 2004's default controls put it on black, 2005's on
 	START (its 0xBBD00, control 14 = button 12), RB being a slot there;
 	START opens it only while its game type runs, 0x89970, and pauses
-	nothing then: shadowrun_buy_menu_takes_start) */
+	nothing then: shadowrun_buy_menu_takes_start. So FASA's campaign
+	loadout page had no button in the 2005 style: START is Halo's pause in
+	a campaign. There BACK, which a campaign leaves unused, opens and shuts
+	it; BLACK does in the 2004 style, as in a game) */
 	toggle = (gamepad && !slot_style &&
 			gamepad->analog_buttons[_gamepad_analog_button_black] > gamepad->analog_button_thresholds[_gamepad_analog_button_black]) ||
 		(gamepad && slot_style && game_engine_shadowrun_running() && gamepad->buttons[_gamepad_binary_button_start] &&
 			!menu->back_key_taken) ||
+		(gamepad && slot_style && !game_engine_running() && shadowrun_abilities_loadout_count() > 0 &&
+			!shadowrun_mode_online_game() && gamepad->buttons[_gamepad_binary_button_back]) ||
 		(local_player_index == 0 && shadowrun_b_key_down());
 	slot_down[0] = (gamepad && gamepad->analog_buttons[_gamepad_analog_button_white] > gamepad->analog_button_thresholds[_gamepad_analog_button_white]) ||
 		(local_player_index == 0 && shadowrun_number_key_down(1));
