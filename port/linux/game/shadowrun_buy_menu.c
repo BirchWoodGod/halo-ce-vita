@@ -1442,6 +1442,11 @@ static void shadowrun_hint_rasterize(
 	/* (its lines: at its own line breaks, and between words past 44
 	characters: placed approximately, its 0x1292B0 wraps them) */
 	bounds.y0 = (short)(window->y0 + 4 * line_height);
+	/* (port: in a full height view Halo's messages, "Player died", "Rejoin
+	in" and "Waiting for", start where it would be (from
+	SHADOWRUN_MODE_HUD_MESSAGES_TOP, four lines at most): under them) */
+	if (window->y1 - window->y0 > 400)
+		bounds.y0 = (short)(window->y0 + SHADOWRUN_MODE_HUD_MESSAGES_TOP + 4 * line_height + 8);
 	bounds.x0 = (short)(window->x0 + 50);
 	bounds.x1 = (short)(window->x1 - 50);
 	draw_string_set_draw_mode(font_index, NONE, 2, 0, &hint_blue);
