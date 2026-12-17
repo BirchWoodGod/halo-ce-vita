@@ -117,6 +117,8 @@ long delta_peer_game_host_frame(void);
 long delta_peer_game_host_frame(void) { return 0; }
 long delta_peer_game_machine_lacks(void);
 long delta_peer_game_machine_lacks(void) { return 0; }
+long delta_peer_game_machine_memory_class(void);
+long delta_peer_game_machine_memory_class(void) { return 0; }
 long delta_peer_game_machine_legacy_version(void);
 long delta_peer_game_machine_legacy_version(void) { return 0; }
 long delta_peer_game_machine_pending(void);
