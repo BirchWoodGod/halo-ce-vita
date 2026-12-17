@@ -3072,6 +3072,16 @@ void shadowrun_buy_menu_rasterize(
 	the main menu's logo and the screens over it) */
 	if (unit_index == NONE && main_menu_is_active())
 		return;
+	/* (port: nor before the player's first unit, as a map comes up from its
+	loading screen: only a player who died, or who waits to spawn in a game
+	that is running, is told a hint) */
+	if (unit_index == NONE)
+	{
+		struct player_datum const *player = player_get(player_index);
+
+		if (player->dead_unit_index == NONE && !(game_engine_running() && player->respawn_timer > 0))
+			return;
+	}
 	if (unit_index == NONE)
 	{
 		rectangle2d view = render.camera.window_bounds;

@@ -111,6 +111,11 @@ shields and health, motion sensor) and "Hold BACK for score" in none of
 their places: its slot boxes and columns take them (Punny88's frames of
 it; its own 0xD1D90 calls them, the maps' wphi and unhi drawn) */
 boolean shadowrun_mode_hud_replaces_stock(void);
+/* (hud_messaging.c) where Halo's HUD messages start in a full height view:
+in the mode, under its HUD's top left (its slot boxes, or 2004's slot name),
+which they would cover; elsewhere the top given */
+#define SHADOWRUN_MODE_HUD_MESSAGES_TOP 142
+short shadowrun_mode_hud_messages_top(short top);
 /* a game type the map can't hold (its flags, hills or starts missing):
 logged, and said on screen to each local player once they spawn */
 void shadowrun_mode_map_cannot_hold(long game_type);

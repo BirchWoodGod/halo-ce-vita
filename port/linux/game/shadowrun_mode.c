@@ -353,6 +353,22 @@ boolean shadowrun_mode_hud_replaces_stock(
 		(game_engine_shadowrun_running() || !game_engine_running());
 }
 
+short shadowrun_mode_hud_messages_top(
+	short top)
+{
+	/* (where its HUD draws, as shadowrun_mode_hud_replaces_stock says, in
+	either style: 2005's left slot boxes reach about 130 down in a full
+	height view, 2004's selected slot name sits at 118 under Halo's meters;
+	Halo's messages, its "Checkpoint... done" among them, start about 100
+	down at the left, on them) */
+	if (shadowrun_mode_active() && (game_engine_shadowrun_running() || !game_engine_running()) &&
+		top < SHADOWRUN_MODE_HUD_MESSAGES_TOP)
+	{
+		return SHADOWRUN_MODE_HUD_MESSAGES_TOP;
+	}
+	return top;
+}
+
 unsigned long shadowrun_mode_tag_cache_offset(
 	void)
 {
