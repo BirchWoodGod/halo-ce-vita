@@ -195,6 +195,7 @@ symbols in this file:
 a pack's Xbox maps, <file>@<pack>, are read from maps_<pack> */
 #include "halo_map_families.h"
 #include "halo_join_reasons.h"
+#include "shadowrun_mode.h" /* port: an alias's file, shadowrun_mode_map_file */
 #include "tag_files/files.h"
 #include "tag_files/tag_files.h"
 #include "scenario/scenario_definitions.h"
@@ -1067,6 +1068,9 @@ boolean cache_files_map_loadable(
 		return FALSE;
 	}
 	map_family_parse(cache_map_name, header_file, sizeof(header_file));
+	/* (a map read from another's file, Shadowrun mode's carousel_r6: that
+	file's name in its header) */
+	shadowrun_mode_map_file(header_file, header_file, sizeof(header_file));
 	if (_stricmp(header.name, header_file) != 0 || strlen(cache_map_name) >= sizeof(header.name))
 	{
 		error(_error_silent, "map '%s' names itself '%s' in its header: refused", cache_map_name, header.name);
@@ -1113,6 +1117,7 @@ boolean cache_files_precache_map_begin(
 			char header_file[64];
 
 			map_family_parse(cache_map_name, header_file, sizeof(header_file));
+			shadowrun_mode_map_file(header_file, header_file, sizeof(header_file));
 			if (_stricmp(header.name, header_file) != 0 || strlen(cache_map_name) >= sizeof(header.name))
 			{
 				error(_error_silent, "map '%s' names itself '%s' in its header: refused", cache_map_name, header.name);
@@ -2567,7 +2572,10 @@ static void cached_map_file_name_family(
 	OVERLAPPED overlapped;
 	volatile boolean completion_flag;
 
-	if (map_family_parse(map_name, NULL, 0) == _map_family_xbox || !map_file->header.name[0] ||
+	/* (and a map read from another's file, as it is asked for:
+	shadowrun_mode_map_file; its slot would be the other's) */
+	if ((map_family_parse(map_name, NULL, 0) == _map_family_xbox && !shadowrun_mode_map_file(map_name, NULL, 0)) ||
+		!map_file->header.name[0] ||
 		strlen(map_name) >= sizeof(map_file->header.name))
 	{
 		return;

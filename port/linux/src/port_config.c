@@ -2228,6 +2228,20 @@ static const struct config_setting config_settings[] =
 		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: the buy menu, \"2004\" or \"2005\" (with its race\n"
 		"page)." },
+	{ "shadowrun.version", _config_string, "\"complete\"", "HALO_SHADOWRUN_VERSION", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: which Shadowrun is played. \"complete\" (the\n"
+		"default): the three builds' content in one game, each clash played\n"
+		"as its most finished build has it. \"2004\", \"2005\" or \"r6\": that\n"
+		"build as it shipped (2004: the arenas' own tags; 2005 and r6: that\n"
+		"build's version of every tag). From the next map. A network game\n"
+		"plays the host's." },
+	{ "shadowrun.menus", _config_string, "\"r6\"", "HALO_SHADOWRUN_MENUS", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: whose menus (ui.map) are played, \"2004\", \"2005\"\n"
+		"or \"r6\" (RNA Yard R6's, the newest: the default). Where that build's\n"
+		"folder has no ui.map, the first that has one. Takes effect at the next\n"
+		"start." },
 	{ "shadowrun.campaign_loadout", _config_integer, "0", "HALO_SHADOWRUN_CAMPAIGN_LOADOUT", _environment_value,
 		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: the loadout the 2005 campaign starts with, one of\n"
@@ -2258,6 +2272,16 @@ static const struct config_setting config_settings[] =
 		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: the enemies its maps have but never place: two\n"
 		"Ninjas in The Artifact, two teleporting marines in sp2's office." },
+	{ "shadowrun.campaign", _config_string, "\"artifact\"", "HALO_SHADOWRUN_CAMPAIGN", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: the level LOAD CAMPAIGN plays: \"artifact\" The\n"
+		"Artifact (the 2005 build's), \"sp2\" the 2004 build's mission on\n"
+		"Longest. Without that build's maps, the other." },
+	{ "shadowrun.ai_drops", _config_integer, "0", "HALO_SHADOWRUN_AI_DROPS", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: in a campaign, what every enemy drops when it\n"
+		"dies, as the 2005 build's ai_drop_equipment_when_dead does for one\n"
+		"encounter: 0 nothing, 7 a Teleport spell, 5 a health pack." },
 	{ "game.forge", _config_boolean, DEFAULT_FORGE, "HALO_FORGE", _environment_value, _platform_all,
 		"Forge, the layout editor of the multiplayer maps and the campaign\n"
 		"missions (their AI characters): FORGE in the Multiplayer menu, and the\n"
@@ -5853,6 +5877,9 @@ static const struct
 	{ "shadowrun.wheel", { "2004", "2005", "2005-0", "2005-1", "2005-2", "2005-3", "2005-4", "2005-5", "map", "best",
 		NULL }, "\"2004\"" },
 	{ "shadowrun.buy_menu", { "2004", "2005", "map", "best", NULL }, "\"2005\"" },
+	{ "shadowrun.version", { "complete", "2004", "2005", "r6", NULL }, "\"complete\"" },
+	{ "shadowrun.menus", { "2004", "2005", "r6", NULL }, "\"r6\"" },
+	{ "shadowrun.campaign", { "artifact", "sp2", NULL }, "\"artifact\"" },
 	{ "display.match_timer", { "off", "remaining", "elapsed", NULL }, "\"off\"" },
 	{ "display.match_timer_position", { "top", "bottom_right", NULL }, "\"top\"" },
 	{ "display.online_games_view", { "all", "public", "chupathingy", "opence", NULL }, "\"public\"" },

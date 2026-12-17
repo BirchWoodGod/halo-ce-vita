@@ -58,6 +58,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/units.h"
 #include "sound/game_sound.h"
 #include "text/text_group.h"
+#include "game/game.h"
 #include "game/players.h"
 #include "game/game_engine.h"
 #include "ai/ai.h"
@@ -389,6 +390,7 @@ static void shadowrun_race_apply(long unit_index);
 long shadowrun_campaign_loadout(void);
 boolean shadowrun_abilities_apply_loadout(long player_index, long loadout);
 static void shadowrun_race_update(long unit_index, struct unit_datum *unit, struct shadowrun_unit_abilities *abilities);
+static void shadowrun_race_head_update(long unit_index, struct unit_datum *unit, struct shadowrun_unit_abilities *abilities);
 static void shadowrun_unit_abilities_clear(struct shadowrun_unit_abilities *abilities, long unit_index);
 
 static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
@@ -1208,7 +1210,7 @@ static short shadowrun_tree_grenade_type(
 	struct game_globals *globals = scenario_get_game_globals();
 	struct game_globals_grenade *grenade;
 
-	if (config_integer("shadowrun.tree_of_life") == 1 || !globals)
+	if (shadowrun_mode_option_integer("shadowrun.tree_of_life") == 1 || !globals)
 		return NONE;
 	if (mcc_grenades_type_count() < 4)
 	{
@@ -1631,7 +1633,7 @@ static long shadowrun_summon_place(
 	short saved;
 	long actor_index;
 
-	if (strcmp(name, "spirit") || config_integer("shadowrun.summon_elemental") == 1 ||
+	if (strcmp(name, "spirit") || shadowrun_mode_option_integer("shadowrun.summon_elemental") == 1 ||
 		!ai_index_from_string(scenario, name, &reference) || reference == NONE)
 	{
 		return shadowrun_actor_place(name);
@@ -2557,6 +2559,8 @@ static void shadowrun_client_unit_update(
 	}
 	if (abilities->ghost)
 		SET_FLAG(unit->unit.flags, _unit_active_camouflaged_bit, TRUE);
+	/* (its race's head, from the race in the host's state) */
+	shadowrun_race_head_update(unit_index, unit, abilities);
 	if (abilities->spirit_animal)
 	{
 		abilities->grow_ticks = MIN(abilities->grow_ticks + 1, 15);
@@ -2851,7 +2855,7 @@ static boolean shadowrun_difficulty_enabled(
 {
 	boolean config_boolean(char const *name);
 
-	return shadowrun_mode_active() && !game_engine_running() && config_boolean("shadowrun.dynamic_difficulty");
+	return shadowrun_mode_active() && !game_engine_running() && shadowrun_mode_option_boolean("shadowrun.dynamic_difficulty");
 }
 
 /* its encounter_adjust_difficulty_levels (0x4D0D0), as the level rises:
@@ -3372,7 +3376,7 @@ boolean shadowrun_abilities_touch_item(
 /* the actors marked to drop something (ai_drop_equipment_when_dead, its
 0xB0EE0 to 0x49FA0: the actor's 0x7E4/0x7E6), the drop at its death
 (0x3E4C0: the matg's SR 0x310 health pack for 5, 0x300 magic bamf for 7) */
-enum { MAXIMUM_SHADOWRUN_DROPS = 32 };
+enum { MAXIMUM_SHADOWRUN_DROPS = 128 };
 static struct shadowrun_drop
 {
 	long actor_index;
@@ -3448,6 +3452,44 @@ static void shadowrun_drops_update(
 		return;
 	last_time = game_time_get();
 	shadowrun_difficulty_update();
+
+	/* (config.toml's shadowrun.ai_drops, the menus' AI DROPS: in a
+	campaign, every enemy marked as the command marks an encounter's, 7 a
+	Teleport, 5 a health pack) */
+	{
+		long config_integer(char const *name);
+		long type = shadowrun_mode_option_integer("shadowrun.ai_drops");
+
+		if ((type == 5 || type == 7) && !game_engine_running())
+		{
+			struct data_iterator iterator;
+			struct actor_datum *actor;
+
+			data_iterator_new(&iterator, actor_data);
+			while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL &&
+				shadowrun_drop_count < MAXIMUM_SHADOWRUN_DROPS)
+			{
+				struct encounter_datum *encounter = actor->meta.encounter_index != NONE ?
+					encounter_try_and_get(actor->meta.encounter_index) : NULL;
+				long marked;
+
+				if (!encounter || !game_team_is_enemy(_game_team_player, encounter->team_index) ||
+					shadowrun_actor_living_unit(iterator.datum_index) == NONE)
+				{
+					continue;
+				}
+				for (marked = 0; marked < shadowrun_drop_count && shadowrun_drops[marked].actor_index != iterator.datum_index;
+					marked++)
+					;
+				if (marked < shadowrun_drop_count)
+					continue;
+				shadowrun_drops[shadowrun_drop_count].actor_index = iterator.datum_index;
+				shadowrun_drops[shadowrun_drop_count].type = type;
+				shadowrun_drops[shadowrun_drop_count].position = object_get(actor->meta.unit_index)->object.bounding_sphere_center;
+				shadowrun_drop_count++;
+			}
+		}
+	}
 
 	for (index = 0; index < shadowrun_drop_count; index++)
 	{
@@ -3613,6 +3655,10 @@ long shadowrun_campaign_loadout(
 {
 	long config_integer(char const *name);
 
+	/* (online, FASA's own first loadout: the others, "Everything (testing
+	only!)" among them, are cheats there) */
+	if (shadowrun_mode_online_game())
+		return 0;
 	return config_integer("shadowrun.campaign_loadout");
 }
 
@@ -4141,6 +4187,35 @@ void shadowrun_abilities_new_round(
 			shadowrun_mode_log("summon elemental: actor %08lX killed for the new round, %ld essence back",
 				(unsigned long)actor_index, held);
 		}
+	}
+	/* port: and every caster's creature still about, living or dead, gone
+	(HCH found the executables' summoned Elites lasting through rounds: a
+	caster's list is its current unit's, so a respawned caster's earlier
+	summons, the raised dead and their bodies stayed) */
+	{
+		long creature;
+
+		for (creature = 0; creature < MAXIMUM_SHADOWRUN_CREATURES; creature++)
+		{
+			long object_index = shadowrun_creatures[creature].object_index;
+			struct unit_datum *unit = object_index != NONE ? (struct unit_datum *)object_try_and_get(object_index) : NULL;
+
+			shadowrun_creatures[creature].object_index = NONE;
+			if (!unit)
+				continue;
+			if (unit->unit.actor_index != NONE && actor_try_and_get(unit->unit.actor_index))
+				actor_kill(unit->unit.actor_index, TRUE, FALSE);
+			object_delete(object_index);
+			shadowrun_mode_log("creatures: unit %08lX (%s) removed for the new round", (unsigned long)object_index,
+				shadowrun_creatures[creature].raised ? "raised" : "summoned");
+		}
+	}
+	for (absolute_index = 0; absolute_index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; absolute_index++)
+	{
+		long index;
+
+		for (index = 0; index < MAXIMUM_SHADOWRUN_ZOMBIES; index++)
+			shadowrun_units[absolute_index].zombie_actor_indices[index] = NONE;
 	}
 }
 
@@ -4734,6 +4809,52 @@ static void shadowrun_antimagic_field_update(
 	}
 }
 
+/* its race's head (the 2005 build's 0x1740D0 to 0x16C670): made and kept
+on the unit's head marker, on the host and, from the race in its host's
+state, on a network client (the head is scenery, which the netcode does
+not send) */
+static void shadowrun_race_head_update(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities)
+{
+	byte const *race = shadowrun_unit_level(unit);
+	long head_definition = race ? *(long const *)(race + 0x110) : NONE;
+	boolean dead = TEST_FLAG(unit->object.damage_flags, _object_dead_bit);
+
+	if (!race)
+		return;
+	if (abilities->head_definition != head_definition + 1 ||
+		(abilities->head_index != NONE && !object_try_and_get(abilities->head_index)))
+	{
+		if (abilities->head_index != NONE && object_try_and_get(abilities->head_index))
+			object_delete(abilities->head_index);
+		abilities->head_index = NONE;
+		abilities->head_definition = head_definition + 1;
+		if (head_definition != NONE && !dead)
+		{
+			struct object_placement_data data;
+
+			object_placement_data_new(&data, head_definition, unit_index);
+			data.position = unit->object.position;
+			abilities->head_index = object_new(&data);
+			if (abilities->head_index != NONE)
+			{
+				struct object_marker marker;
+				short markers = object_get_marker_by_name(unit_index, "head", &marker, 1);
+
+				object_attach_to_marker(unit_index, "head", abilities->head_index, "");
+				shadowrun_mode_log("race: unit %08lX's %s head %08lX (%d head markers, at %.2f %.2f %.2f; the unit at %.2f %.2f %.2f)",
+					(unsigned long)unit_index,
+					shadowrun_abilities_race_name(shadowrun_player_race(unit->unit.player_index)),
+					(unsigned long)abilities->head_index, (int)markers,
+					marker.matrix.position.x, marker.matrix.position.y, marker.matrix.position.z,
+					unit->object.position.x, unit->object.position.y, unit->object.position.z);
+			}
+		}
+	}
+}
+
 /* its race each tick (the 2005 build's unit_update_sr 0x17DF10, at its
 0x17E4CF), from the race's flags (0xFC):
 - its head (0x1740D0 to 0x16C670): the race's scenery (0x104, its index
@@ -4766,42 +4887,13 @@ static void shadowrun_race_update(
 {
 	byte const *race = shadowrun_unit_level(unit);
 	unsigned long flags = race ? *(unsigned long const *)(race + 0xFC) : 0;
-	long head_definition = race ? *(long const *)(race + 0x110) : NONE;
 	boolean dead = TEST_FLAG(unit->object.damage_flags, _object_dead_bit);
 	real vitality = unit->object.body_vitality + unit->object.shield_vitality;
 
 	if (!race)
 		return;
 	/* (its head) */
-	if (abilities->head_definition != head_definition + 1 ||
-		(abilities->head_index != NONE && !object_try_and_get(abilities->head_index)))
-	{
-		if (abilities->head_index != NONE && object_try_and_get(abilities->head_index))
-			object_delete(abilities->head_index);
-		abilities->head_index = NONE;
-		abilities->head_definition = head_definition + 1;
-		if (head_definition != NONE && !dead)
-		{
-			struct object_placement_data data;
-
-			object_placement_data_new(&data, head_definition, unit_index);
-			data.position = unit->object.position;
-			abilities->head_index = object_new(&data);
-			if (abilities->head_index != NONE)
-			{
-				struct object_marker marker;
-				short markers = object_get_marker_by_name(unit_index, "head", &marker, 1);
-
-				object_attach_to_marker(unit_index, "head", abilities->head_index, "");
-				shadowrun_mode_log("race: unit %08lX's %s head %08lX (%d head markers, at %.2f %.2f %.2f; the unit at %.2f %.2f %.2f)",
-					(unsigned long)unit_index,
-					shadowrun_abilities_race_name(shadowrun_player_race(unit->unit.player_index)),
-					(unsigned long)abilities->head_index, (int)markers,
-					marker.matrix.position.x, marker.matrix.position.y, marker.matrix.position.z,
-					unit->object.position.x, unit->object.position.y, unit->object.position.z);
-			}
-		}
-	}
+	shadowrun_race_head_update(unit_index, unit, abilities);
 	if (dead)
 	{
 		abilities->last_vitality = -1.0f;
@@ -4822,9 +4914,11 @@ static void shadowrun_race_update(
 			}
 			if (effect != NONE)
 				effect_new_from_object(effect, unit_index, unit_index, NONE, 0.0f, 0.0f, NULL, NULL);
-			shadowrun_mode_log("race: %s %08lX healed to %.2f (essence %.1f)",
-				shadowrun_abilities_race_name(shadowrun_player_race(unit->unit.player_index)),
-				(unsigned long)unit_index, unit->object.body_vitality, abilities->essence);
+			/* (logged once it is whole: a heal a second filled the log) */
+			if (unit->object.body_vitality >= 1.0f)
+				shadowrun_mode_log("race: %s %08lX healed to %.2f (essence %.1f)",
+					shadowrun_abilities_race_name(shadowrun_player_race(unit->unit.player_index)),
+					(unsigned long)unit_index, unit->object.body_vitality, abilities->essence);
 		}
 		abilities->heal_ticks = abilities->heal_ticks == 0 ? TICKS_PER_SECOND : abilities->heal_ticks - 1;
 	}
@@ -4914,6 +5008,28 @@ long shadowrun_abilities_race(
 	return shadowrun_player_race(player_index);
 }
 
+/* a network client: a player's race from its host's state (its size now,
+its head as its unit updates; the host gives the money) */
+void shadowrun_abilities_network_set_race(
+	long player_index,
+	long race)
+{
+	long absolute_index = player_index == NONE ? NONE : DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	if (!player || !VALID_INDEX(absolute_index, HALO_PORT_MAXIMUM_NETWORK_PLAYERS) ||
+		race < 0 || race >= shadowrun_abilities_race_count(player_index) ||
+		shadowrun_player_races[absolute_index] == race)
+	{
+		return;
+	}
+	shadowrun_player_races[absolute_index] = race;
+	if (player->unit_index != NONE && object_try_and_get(player->unit_index))
+		shadowrun_race_apply(player->unit_index);
+	shadowrun_mode_log("network: player %08lX is a %s (the host's)", (unsigned long)player_index,
+		shadowrun_abilities_race_name(race));
+}
+
 /* its race page's pick (its 0x93A90 with 0x413CF5 set): the race's money
 (0x154: 1500 a human's) given once, its unit made it now */
 boolean shadowrun_abilities_set_race(
@@ -4943,3 +5059,909 @@ boolean shadowrun_abilities_set_race(
 	}
 	return TRUE;
 }
+
+/* ---------- the prototype's unused content, from the menus
+
+The Guide's SHADOWRUN page's EXTRAS (port/linux/game/guide.c): each row a
+pick (left and right) and a press (A) that does what its console command
+does, in a game on this machine (not a network game: a host would hand
+itself things the others can't): the 2005 campaign's loadouts
+(cheats_loadout), the open map's unused enemies (sr_place_ninjas), The
+Artifact's recordings no script plays (shadowrun_recording) and the
+palettes' items no scenario places (shadowrun_spawn). */
+
+static struct
+{
+	long pick[NUMBER_OF_SHADOWRUN_EXTRAS];
+	char text[96];
+} shadowrun_extras;
+
+/* the palettes' tags no scenario object uses: their count, and the
+wanted one's (from 0) path */
+static long shadowrun_unplaced_items(
+	long wanted,
+	char *path,
+	long size)
+{
+	struct scenario *scenario = global_scenario_get();
+	long set, entry, placed, count = 0;
+
+	if (size > 0)
+		path[0] = 0;
+	if (!scenario)
+		return 0;
+	{
+		/* (as shadowrun_abilities_spawn_command's list) */
+		struct { struct tag_block *palette; struct tag_block *objects; long size; } const sets[] =
+		{
+			{ &scenario->weapon_palette, &scenario->weapons, 0x5C },
+			{ &scenario->equipment_palette, &scenario->equipment, 0x28 },
+			{ &scenario->scenery_palette, &scenario->scenery, 0x48 },
+			{ &scenario->vehicle_palette, &scenario->vehicles, 0x78 },
+			{ &scenario->biped_palette, &scenario->bipeds, 0x78 },
+		};
+
+		for (set = 0; set < (long)NUMBEROF(sets); set++)
+		{
+			for (entry = 0; entry < sets[set].palette->count; entry++)
+			{
+				struct scenario_object_palette_entry const *palette_entry = TAG_BLOCK_GET_ELEMENT(
+					sets[set].palette, entry, struct scenario_object_palette_entry);
+				long used = 0;
+
+				for (placed = 0; placed < sets[set].objects->count && !used; placed++)
+				{
+					short const *object = (short const *)tag_block_get_element_with_size(sets[set].objects, placed,
+						sets[set].size);
+
+					used = *object == entry;
+				}
+				if (used || palette_entry->reference.index == NONE)
+					continue;
+				if (count == wanted && size > 0)
+				{
+					csstrncpy(path, tag_get_name(palette_entry->reference.index), size - 1);
+					path[size - 1] = 0;
+				}
+				count++;
+			}
+		}
+	}
+	return count;
+}
+
+/* the open map's recordings */
+static long shadowrun_recordings(
+	void)
+{
+	struct scenario *scenario = global_scenario_get();
+
+	return scenario ? scenario->recorded_animations.count : 0;
+}
+
+static char const *shadowrun_recording_name(
+	long index)
+{
+	struct scenario *scenario = global_scenario_get();
+
+	if (!scenario || index < 0 || index >= scenario->recorded_animations.count)
+		return "";
+	return TAG_BLOCK_GET_ELEMENT(&scenario->recorded_animations, index, struct recorded_animation_definition)->name;
+}
+
+/* the local players in the game (split screen) */
+static long shadowrun_extras_local_players(
+	void)
+{
+	long local, count = 0;
+
+	for (local = 0; local < MAXIMUM_LOCAL_PLAYERS; local++)
+	{
+		long player_index = local_player_get_player_index((short)local);
+
+		if (player_index != NONE && player_get(player_index)->unit_index != NONE)
+			count++;
+		else
+			break;
+	}
+	return count;
+}
+
+/* a teleport pick's two local players: who goes, to whom */
+static void shadowrun_extras_teleport_pair(
+	long pick,
+	short *from,
+	short *to)
+{
+	long players = shadowrun_extras_local_players();
+	long other = players > 1 ? pick % (players - 1) : 0;
+
+	*from = (short)(players > 1 ? pick / (players - 1) : 0);
+	*to = (short)(other >= *from ? other + 1 : other);
+}
+
+/* how many picks a row has now */
+static long shadowrun_extra_choices(
+	short extra)
+{
+	switch (extra)
+	{
+	case _shadowrun_extra_loadout: return shadowrun_abilities_loadout_count();
+	case _shadowrun_extra_enemies: return 4;
+	case _shadowrun_extra_recording: return shadowrun_recordings();
+	case _shadowrun_extra_item: return shadowrun_unplaced_items(-1, NULL, 0);
+	case _shadowrun_extra_teleport:
+	{
+		long players = shadowrun_extras_local_players();
+
+		return players * (players - 1);
+	}
+	default: return 0;
+	}
+}
+
+/* whether a game on this machine is under way with its first player in it */
+static boolean shadowrun_extras_in_game(
+	void)
+{
+	long player_index;
+
+	/* (cheats: never in an online game; system link and offline are fine) */
+	if (!shadowrun_mode_active() || !game_in_progress() || shadowrun_mode_online_game())
+		return FALSE;
+	player_index = local_player_get_player_index(0);
+	return player_index != NONE && player_get(player_index)->unit_index != NONE;
+}
+
+short shadowrun_extras_count(
+	void)
+{
+	return shadowrun_mode_active() ? NUMBER_OF_SHADOWRUN_EXTRAS : 0;
+}
+
+char const *shadowrun_extras_key(
+	short extra)
+{
+	static char const *const keys[NUMBER_OF_SHADOWRUN_EXTRAS] =
+	{
+		"@sr_loadout", "@sr_enemies", "@sr_recording", "@sr_item", "@sr_teleport",
+	};
+
+	return extra >= 0 && extra < NUMBER_OF_SHADOWRUN_EXTRAS ? keys[extra] : "";
+}
+
+char const *shadowrun_extras_label(
+	short extra)
+{
+	static char const *const labels[NUMBER_OF_SHADOWRUN_EXTRAS] =
+	{
+		"LOADOUT", "UNUSED ENEMIES", "RECORDING", "UNUSED ITEM", "TELEPORT PLAYER",
+	};
+
+	return extra >= 0 && extra < NUMBER_OF_SHADOWRUN_EXTRAS ? labels[extra] : "";
+}
+
+char const *shadowrun_extras_word(
+	short extra)
+{
+	static char const *const words[NUMBER_OF_SHADOWRUN_EXTRAS] =
+	{
+		"GIVE", "PLACE", "PLAY", "SPAWN", "TELEPORT",
+	};
+
+	return extra >= 0 && extra < NUMBER_OF_SHADOWRUN_EXTRAS ? words[extra] : "";
+}
+
+/* why a row can't be used now, or NULL */
+char const *shadowrun_extras_note(
+	short extra)
+{
+	if (shadowrun_mode_active() && game_in_progress() && shadowrun_mode_online_game())
+		return "Not in online games.";
+	if (!shadowrun_extras_in_game())
+		return "Start a game first.";
+	if (extra == _shadowrun_extra_teleport && shadowrun_extra_choices(extra) < 1)
+		return "Needs two players in split screen.";
+	if (shadowrun_extra_choices(extra) < 1)
+		return "None on this map.";
+	return NULL;
+}
+
+void shadowrun_extras_value(
+	short extra,
+	char *text,
+	int size)
+{
+	long choices;
+	long pick;
+	long index;
+
+	if (size < 1)
+		return;
+	text[0] = 0;
+	if (extra < 0 || extra >= NUMBER_OF_SHADOWRUN_EXTRAS)
+		return;
+	if (!shadowrun_extras_in_game())
+	{
+		snprintf(text, (size_t)size, "-");
+		return;
+	}
+	choices = shadowrun_extra_choices(extra);
+	if (choices < 1)
+	{
+		snprintf(text, (size_t)size, "NONE");
+		return;
+	}
+	pick = shadowrun_extras.pick[extra] = PIN(shadowrun_extras.pick[extra], 0, choices - 1);
+	switch (extra)
+	{
+	case _shadowrun_extra_loadout:
+		snprintf(text, (size_t)size, "%s", shadowrun_abilities_loadout_name(pick));
+		break;
+	case _shadowrun_extra_enemies:
+		snprintf(text, (size_t)size, "%ld", pick + 1);
+		break;
+	case _shadowrun_extra_recording:
+		snprintf(text, (size_t)size, "%s", shadowrun_recording_name(pick));
+		break;
+	case _shadowrun_extra_item:
+	{
+		char path[256];
+		char const *name;
+
+		shadowrun_unplaced_items(pick, path, sizeof(path));
+		name = strrchr(path, '\\') ? strrchr(path, '\\') + 1 : path;
+		snprintf(text, (size_t)size, "%s", name);
+		break;
+	}
+	case _shadowrun_extra_teleport:
+	{
+		short from, to;
+
+		shadowrun_extras_teleport_pair(pick, &from, &to);
+		snprintf(text, (size_t)size, "PLAYER %d TO %d", from + 1, to + 1);
+		break;
+	}
+	}
+	for (index = 0; text[index]; index++)
+		text[index] = (char)(text[index] >= 'a' && text[index] <= 'z' ? text[index] - 'a' + 'A' : text[index]);
+}
+
+void shadowrun_extras_step(
+	short extra,
+	short direction)
+{
+	long choices;
+
+	if (extra < 0 || extra >= NUMBER_OF_SHADOWRUN_EXTRAS || !shadowrun_extras_in_game())
+		return;
+	choices = shadowrun_extra_choices(extra);
+	if (choices < 1)
+		return;
+	shadowrun_extras.pick[extra] = (PIN(shadowrun_extras.pick[extra], 0, choices - 1) + (direction < 0 ? choices - 1 : 1)) %
+		choices;
+}
+
+/* A on a row: done, and a word on it (NULL: nothing to say) */
+char const *shadowrun_extras_do(
+	short extra)
+{
+	char const *note = extra >= 0 && extra < NUMBER_OF_SHADOWRUN_EXTRAS ? shadowrun_extras_note(extra) : "";
+	long pick;
+	char argument[288];
+
+	if (note)
+		return note;
+	pick = shadowrun_extras.pick[extra] = PIN(shadowrun_extras.pick[extra], 0, shadowrun_extra_choices(extra) - 1);
+	switch (extra)
+	{
+	case _shadowrun_extra_loadout:
+		snprintf(argument, sizeof(argument), "%ld", pick);
+		return shadowrun_abilities_loadout_command(argument) ? "Given." : "Not given.";
+	case _shadowrun_extra_enemies:
+	{
+		long placed = shadowrun_enemies_place_near_player(pick + 1);
+
+		if (placed < 1)
+			return "No room for them here.";
+		snprintf(shadowrun_extras.text, sizeof(shadowrun_extras.text), "%ld placed.", placed);
+		return shadowrun_extras.text;
+	}
+	case _shadowrun_extra_recording:
+		snprintf(argument, sizeof(argument), "%s", shadowrun_recording_name(pick));
+		shadowrun_abilities_recording_command(argument);
+		return "Playing.";
+	case _shadowrun_extra_item:
+		shadowrun_unplaced_items(pick, argument, sizeof(argument));
+		shadowrun_abilities_spawn_command(argument);
+		return "Spawned.";
+	case _shadowrun_extra_teleport:
+	{
+		short from, to;
+
+		/* (Halo's debug_teleport_player, which the prototype's notes name) */
+		shadowrun_extras_teleport_pair(pick, &from, &to);
+		debug_player_teleport(from, to);
+		shadowrun_mode_log("extras: player %d teleported to player %d", from + 1, to + 1);
+		return "Teleported.";
+	}
+	}
+	return NULL;
+}
+
+/* ---------- PROTOTYPE SETTINGS
+
+The prototype's settings and extras on one screen in FASA's menus, in
+their look: the Multiplayer menu's frame and its rows' and description's
+fonts (the ui.map's own widgets), a list in three groups (LOOK, GAME,
+EXTRAS) with each row's value between arrows, the row chosen's help under
+them. Left and right change a value at once (the state is the control),
+A on an extra does it, B goes back. EDIT PROFILE's PROTOTYPE SETTINGS row
+opens it (ui_widget.c). Rows this build has no setting for show nothing:
+the Guide's SHADOWRUN page has the same rows (settings_rows.c). In an
+online game the extras are greyed and refused (shadowrun_mode.c's
+shadowrun_mode_cheat_refused), and so is choosing a loadout. */
+
+#ifdef HALO_GUIDE
+
+#include "interface/ui_widget.h"
+#include "input/input.h"
+#include "../src/settings_rows.h"
+#include "../src/ui_overlay.h"
+#include "halo_ui_pointer.h"
+#include "halo_menu_screens.h"
+
+#include <stdio.h>
+
+unsigned long system_milliseconds(void);
+
+#define SR_SETTINGS_FRAME "ui\\shell\\main_menu\\multiplayer_type_select\\multiplayer_type_select_screen"
+#define SR_SETTINGS_LIST "ui\\shell\\main_menu\\multiplayer_type_select\\multiplayer_type_select_list"
+#define SR_SETTINGS_TEXT "ui\\shell\\main_menu\\multiplayer_type_select\\multiplayer_options_txt"
+
+enum
+{
+	SR_SETTINGS_ROWS_MOST = 32,
+	SR_SETTINGS_SHOWN = 12,
+	SR_SETTINGS_SOUND_CURSOR = 0,
+	SR_SETTINGS_SOUND_FORWARD = 2,
+	SR_SETTINGS_SOUND_BACK = 3,
+	SR_SETTINGS_SOUND_FAILURE = 5,
+	SR_SETTINGS_OPEN_SETTLE = 300,
+	SR_SETTINGS_COLOR_TITLE = 0x2E8BFFFF,
+	SR_SETTINGS_COLOR_TITLE_GLOW = 0x2E8BFF90,
+	SR_SETTINGS_COLOR_CAPTION = 0x5FA8FFFF,
+	SR_SETTINGS_COLOR_LABEL = 0x2896FFFF,
+	SR_SETTINGS_COLOR_LIT = 0xFFFFFFFF,
+	SR_SETTINGS_COLOR_OFF = 0x2896FF70,
+	SR_SETTINGS_COLOR_FRAME = 0x2896FFFF,
+	SR_SETTINGS_COLOR_PANEL = 0x04112ACC,
+};
+
+#define SR_SETTINGS_X0 56.0f
+#define SR_SETTINGS_X1 584.0f
+#define SR_SETTINGS_TOP 84.0f
+#define SR_SETTINGS_ROW 22.0f
+#define SR_SETTINGS_VALUE_X 380.0f
+#define SR_SETTINGS_HELP_Y 362.0f
+#define SR_SETTINGS_PROMPT_Y 412.0f
+
+/* the rows: "#CAPTION", a setting's key, or an extra's key ("@sr_...") */
+static char const *const sr_settings_lines[] =
+{
+	"#LOOK",
+	"shadowrun.menus", "shadowrun.hud", "shadowrun.wheel", "shadowrun.buy_menu", "shadowrun.objective_marker",
+	"#GAME",
+	"shadowrun.version", "shadowrun.campaign", "shadowrun.campaign_loadout", "shadowrun.dynamic_difficulty",
+	"shadowrun.ai_drops", "shadowrun.unused_enemies", "shadowrun.summon_elemental", "shadowrun.tree_of_life",
+	"#EXTRAS",
+	"@sr_loadout", "@sr_enemies", "@sr_recording", "@sr_item", "@sr_teleport",
+	NULL
+};
+
+struct sr_settings_row
+{
+	char const *caption;
+	struct settings_row const *setting;
+	short extra;
+};
+
+static struct
+{
+	short chosen;
+	short first;
+	/* the row's places shown, for the pointer */
+	float places[SR_SETTINGS_SHOWN][4];
+	short placed[SR_SETTINGS_SHOWN];
+	short place_count;
+	float back[4];
+	char message[64];
+	unsigned long message_time;
+	boolean dumped;
+} sr_settings;
+
+static short sr_settings_extra_of_key(
+	char const *key)
+{
+	short extra;
+
+	for (extra = 0; extra < shadowrun_extras_count(); extra++)
+	{
+		if (!strcmp(shadowrun_extras_key(extra), key))
+			return extra;
+	}
+	return NONE;
+}
+
+static short sr_settings_rows(
+	struct sr_settings_row *rows)
+{
+	char const *const *line;
+	short count = 0;
+
+	for (line = sr_settings_lines; *line && count < SR_SETTINGS_ROWS_MOST; line++)
+	{
+		rows[count].caption = NULL;
+		rows[count].setting = NULL;
+		rows[count].extra = NONE;
+		if ((*line)[0] == '#')
+			rows[count].caption = *line + 1;
+		else if ((*line)[0] == '@')
+		{
+			rows[count].extra = sr_settings_extra_of_key(*line);
+			if (rows[count].extra == NONE)
+				continue;
+		}
+		else if ((rows[count].setting = settings_row_for_key(*line)) == NULL)
+			continue;
+		count++;
+	}
+	return count;
+}
+
+/* why a row can't be used now (NULL: it can) */
+static char const *sr_settings_row_note(
+	struct sr_settings_row const *row)
+{
+	if (row->extra != NONE)
+		return shadowrun_extras_note(row->extra);
+	if (row->setting && !strcmp(settings_row_key(row->setting), "shadowrun.campaign_loadout") &&
+		game_in_progress() && shadowrun_mode_online_game())
+	{
+		return "Not in online games.";
+	}
+	if (row->setting && settings_row_unavailable(row->setting))
+		return settings_row_note(row->setting);
+	return NULL;
+}
+
+static void sr_settings_open(
+	void)
+{
+	struct sr_settings_row rows[SR_SETTINGS_ROWS_MOST];
+	short count = sr_settings_rows(rows);
+
+	sr_settings.first = 0;
+	sr_settings.message[0] = 0;
+	/* (the first row that is no caption) */
+	for (sr_settings.chosen = 0; sr_settings.chosen < count && rows[sr_settings.chosen].caption; sr_settings.chosen++)
+		;
+}
+
+static void sr_settings_move(
+	short direction)
+{
+	struct sr_settings_row rows[SR_SETTINGS_ROWS_MOST];
+	short count = sr_settings_rows(rows);
+	short row = sr_settings.chosen;
+	short tries;
+
+	for (tries = 0; tries < count; tries++)
+	{
+		row = (short)((row + direction + count) % count);
+		if (!rows[row].caption)
+			break;
+	}
+	sr_settings.chosen = row;
+	ui_play_audio_feedback_sound(SR_SETTINGS_SOUND_CURSOR);
+}
+
+static void sr_settings_step(
+	short direction)
+{
+	struct sr_settings_row rows[SR_SETTINGS_ROWS_MOST];
+	short count = sr_settings_rows(rows);
+	struct sr_settings_row const *row;
+
+	if (sr_settings.chosen < 0 || sr_settings.chosen >= count)
+		return;
+	row = &rows[sr_settings.chosen];
+	if (row->extra != NONE)
+	{
+		shadowrun_extras_step(row->extra, direction);
+		ui_play_audio_feedback_sound(SR_SETTINGS_SOUND_CURSOR);
+		return;
+	}
+	if (row->setting && !sr_settings_row_note(row))
+	{
+		int choices = settings_row_choice_count(row->setting);
+		int now = settings_row_choice_now(row->setting);
+		char value[96];
+
+		if (choices <= 0)
+			return;
+		now = now < 0 ? 0 : (now + direction + choices) % choices;
+		if (settings_row_choose(row->setting, now))
+		{
+			settings_row_choice(row->setting, now, value, sizeof(value), NULL, 0);
+			shadowrun_mode_log("menus: PROTOTYPE SETTINGS: %s = %s", settings_row_key(row->setting), value);
+		}
+		ui_play_audio_feedback_sound(SR_SETTINGS_SOUND_CURSOR);
+	}
+}
+
+static void sr_settings_accept(
+	void)
+{
+	struct sr_settings_row rows[SR_SETTINGS_ROWS_MOST];
+	short count = sr_settings_rows(rows);
+	struct sr_settings_row const *row;
+	char const *said;
+
+	if (sr_settings.chosen < 0 || sr_settings.chosen >= count || menu_screens_open_time() < SR_SETTINGS_OPEN_SETTLE)
+		return;
+	row = &rows[sr_settings.chosen];
+	if (row->extra == NONE)
+	{
+		sr_settings_step(1);
+		return;
+	}
+	if (sr_settings_row_note(row))
+	{
+		ui_play_audio_feedback_sound(SR_SETTINGS_SOUND_FAILURE);
+		return;
+	}
+	said = shadowrun_extras_do(row->extra);
+	ui_play_audio_feedback_sound(SR_SETTINGS_SOUND_FORWARD);
+	snprintf(sr_settings.message, sizeof(sr_settings.message), "%s", said ? said : "");
+	sr_settings.message_time = system_milliseconds();
+}
+
+static void sr_settings_press(
+	short button)
+{
+	switch (button)
+	{
+	case _gamepad_analog_button_a:
+	case _gamepad_binary_button_start:
+		sr_settings_accept();
+		break;
+	case _gamepad_analog_button_b:
+	case _gamepad_binary_button_back:
+		ui_play_audio_feedback_sound(SR_SETTINGS_SOUND_BACK);
+		menu_screens_close();
+		break;
+	case _gamepad_binary_button_dpad_up:
+		sr_settings_move(-1);
+		break;
+	case _gamepad_binary_button_dpad_down:
+		sr_settings_move(1);
+		break;
+	case _gamepad_binary_button_dpad_left:
+		sr_settings_step(-1);
+		break;
+	case _gamepad_binary_button_dpad_right:
+		sr_settings_step(1);
+		break;
+	default:
+		break;
+	}
+}
+
+static boolean sr_settings_inside(
+	float const box[4],
+	short x,
+	short y)
+{
+	return box[2] > box[0] && x >= box[0] && x < box[2] && y >= box[1] && y < box[3];
+}
+
+static void sr_settings_pointer(
+	struct halo_ui_pointer const *pointer)
+{
+	short place;
+
+	if (pointer->right_clicks)
+	{
+		sr_settings_press(_gamepad_analog_button_b);
+		return;
+	}
+	if (pointer->wheel_steps)
+		sr_settings_move(pointer->wheel_steps > 0 ? -1 : 1);
+	if (pointer->moved)
+	{
+		for (place = 0; place < sr_settings.place_count; place++)
+		{
+			if (sr_settings_inside(sr_settings.places[place], pointer->x, pointer->y))
+				sr_settings.chosen = sr_settings.placed[place];
+		}
+	}
+	if (!pointer->left_clicks)
+		return;
+	if (sr_settings_inside(sr_settings.back, pointer->click_x, pointer->click_y))
+	{
+		sr_settings_press(_gamepad_analog_button_b);
+		return;
+	}
+	for (place = 0; place < sr_settings.place_count; place++)
+	{
+		if (!sr_settings_inside(sr_settings.places[place], pointer->click_x, pointer->click_y))
+			continue;
+		if (sr_settings.chosen != sr_settings.placed[place])
+		{
+			sr_settings.chosen = sr_settings.placed[place];
+			ui_play_audio_feedback_sound(SR_SETTINGS_SOUND_CURSOR);
+		}
+		/* (a click on the value's left half steps it back) */
+		else if (pointer->click_x >= SR_SETTINGS_VALUE_X && pointer->click_x < (SR_SETTINGS_VALUE_X + SR_SETTINGS_X1) / 2.0f)
+			sr_settings_step(-1);
+		else
+			sr_settings_accept();
+	}
+}
+
+/* FASA's Multiplayer menu's frame: its own picture and its pictures (not
+its title's, its lists, nor its prompts); FALSE without it */
+static boolean sr_settings_frame(
+	void)
+{
+	struct menu_widget_look look;
+	short child;
+
+	if (!pc_menu_widget_look(SR_SETTINGS_FRAME, &look))
+		return FALSE;
+	if (look.bitmap)
+		menu_widget_picture(&look, 0, 0.0f, 0.0f, 0xFFFFFFFF);
+	for (child = 0; child < look.child_count; child++)
+	{
+		struct menu_widget_look child_look;
+		char const *name;
+		short x, y;
+
+		if (!pc_menu_widget_child(SR_SETTINGS_FRAME, child, &name, &x, &y) || !pc_menu_widget_look(name, &child_look))
+			continue;
+		if (!sr_settings.dumped)
+		{
+			shadowrun_mode_log("menus: PROTOTYPE SETTINGS frame: %s at %d,%d (%s%s%d children)", name, x, y,
+				child_look.bitmap ? "picture, " : "", child_look.font ? "text, " : "", child_look.child_count);
+		}
+		if (child_look.bitmap && !child_look.font && !child_look.child_count && !strstr(name, "header") &&
+			!strstr(name, "title") && !strstr(name, "butn") && !strstr(name, "button") && !strstr(name, "prompt"))
+		{
+			menu_widget_picture(&child_look, 0, x, y, 0xFFFFFFFF);
+		}
+	}
+	sr_settings.dumped = TRUE;
+	return TRUE;
+}
+
+/* a font of FASA's menus: its rows' (the Multiplayer list's first row's),
+or its description's */
+static char const *sr_settings_font(
+	boolean rows)
+{
+	struct menu_widget_look look;
+	char const *name;
+	short x, y;
+
+	if (rows)
+	{
+		if (pc_menu_widget_child(SR_SETTINGS_LIST, 0, &name, &x, &y) && pc_menu_widget_look(name, &look) && look.font)
+			return look.font;
+		return NULL;
+	}
+	return pc_menu_widget_look(SR_SETTINGS_TEXT, &look) ? look.font : NULL;
+}
+
+static void sr_settings_text(
+	char const *font,
+	float x0,
+	float y0,
+	float x1,
+	short justification,
+	unsigned int color,
+	char const *text)
+{
+	if (!font || !menu_text(font, x0, y0, x1, y0 + 40.0f, justification, FALSE, color, text))
+	{
+		ui_overlay_text(UI_FONT_MENU, 15.6f, justification == 2 ? x1 : x0, y0, justification == 2 ? UI_ALIGN_RIGHT : UI_ALIGN_LEFT,
+			color, text);
+	}
+}
+
+static void sr_settings_prompt(
+	int glyph,
+	char const *word,
+	float x,
+	float box[4])
+{
+	float width = ui_overlay_button(glyph, UI_PROMPT_BUTTON_SIZE, x, SR_SETTINGS_PROMPT_Y + 2.0f, 0xFFFFFFFF) - 1.0f;
+	char text[32];
+
+	snprintf(text, sizeof(text), "=%s", word);
+	width += ui_overlay_text(UI_FONT_MENU, 17.5f, x + width, SR_SETTINGS_PROMPT_Y, UI_ALIGN_LEFT, SR_SETTINGS_COLOR_LABEL, text);
+	if (box)
+	{
+		box[0] = x - 2.0f;
+		box[1] = SR_SETTINGS_PROMPT_Y - 3.0f;
+		box[2] = x + width + 2.0f;
+		box[3] = SR_SETTINGS_PROMPT_Y + 22.0f;
+	}
+}
+
+static void sr_settings_render(
+	void)
+{
+	struct sr_settings_row rows[SR_SETTINGS_ROWS_MOST];
+	short count = sr_settings_rows(rows);
+	char const *row_font = sr_settings_font(TRUE);
+	char const *text_font = sr_settings_font(FALSE);
+	char const *help = NULL;
+	unsigned int help_color = SR_SETTINGS_COLOR_LABEL;
+	short index;
+
+	if (!sr_settings_frame())
+		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x020814FF);
+	ui_overlay_text_glow(UI_FONT_TITLE, 17.5f, 68.0f, 44.0f, UI_ALIGN_LEFT, SR_SETTINGS_COLOR_TITLE,
+		SR_SETTINGS_COLOR_TITLE_GLOW, "PROTOTYPE SETTINGS");
+	/* the list's panel, as the Multiplayer menu's description's */
+	ui_overlay_rect(SR_SETTINGS_X0 - 8.0f, SR_SETTINGS_TOP - 8.0f, SR_SETTINGS_X1 - SR_SETTINGS_X0 + 16.0f,
+		SR_SETTINGS_HELP_Y + 36.0f - SR_SETTINGS_TOP, 10.0f, SR_SETTINGS_COLOR_PANEL);
+	ui_overlay_outline(SR_SETTINGS_X0 - 8.0f, SR_SETTINGS_TOP - 8.0f, SR_SETTINGS_X1 - SR_SETTINGS_X0 + 16.0f,
+		SR_SETTINGS_HELP_Y + 36.0f - SR_SETTINGS_TOP, 10.0f, 2.0f, SR_SETTINGS_COLOR_FRAME);
+	if (sr_settings.chosen >= count)
+		sr_settings.chosen = (short)(count - 1);
+	if (sr_settings.chosen < sr_settings.first)
+		sr_settings.first = sr_settings.chosen;
+	else if (sr_settings.chosen >= sr_settings.first + SR_SETTINGS_SHOWN)
+		sr_settings.first = (short)(sr_settings.chosen - SR_SETTINGS_SHOWN + 1);
+	/* (a caption over the first row shown, when one is) */
+	if (sr_settings.first > 0 && rows[sr_settings.first - 1].caption && sr_settings.chosen == sr_settings.first)
+		sr_settings.first--;
+	sr_settings.place_count = 0;
+	for (index = sr_settings.first; index < count && index < sr_settings.first + SR_SETTINGS_SHOWN; index++)
+	{
+		struct sr_settings_row const *row = &rows[index];
+		float y = SR_SETTINGS_TOP + (index - sr_settings.first) * SR_SETTINGS_ROW;
+		boolean lit = index == sr_settings.chosen;
+		char const *note = sr_settings_row_note(row);
+		char value[96];
+		char label[96];
+
+		if (row->caption)
+		{
+			sr_settings_text(row_font, SR_SETTINGS_X0, y + 2.0f, SR_SETTINGS_X1, 0, SR_SETTINGS_COLOR_CAPTION, row->caption);
+			ui_overlay_rect(SR_SETTINGS_X0, y + SR_SETTINGS_ROW - 3.0f, SR_SETTINGS_X1 - SR_SETTINGS_X0, 1.0f, 0.0f,
+				SR_SETTINGS_COLOR_OFF);
+			continue;
+		}
+		if (row->extra != NONE)
+		{
+			snprintf(label, sizeof(label), "%s", shadowrun_extras_label(row->extra));
+			shadowrun_extras_value(row->extra, value, sizeof(value));
+		}
+		else
+		{
+			snprintf(label, sizeof(label), "%s", settings_row_label(row->setting));
+			settings_row_value(row->setting, value, sizeof(value));
+		}
+		if (lit)
+		{
+			ui_overlay_outline(SR_SETTINGS_X0 + 6.0f, y - 1.0f, SR_SETTINGS_X1 - SR_SETTINGS_X0 - 6.0f, SR_SETTINGS_ROW, 9.0f,
+				2.0f, SR_SETTINGS_COLOR_FRAME);
+			menu_screens_focus_plasma(SR_SETTINGS_X0 + 6.0f, y - 1.0f, SR_SETTINGS_X1, y - 1.0f + SR_SETTINGS_ROW);
+			help = note ? note : row->extra != NONE ? NULL : settings_row_help(row->setting);
+			if (note)
+				help_color = SR_SETTINGS_COLOR_OFF;
+		}
+		sr_settings_text(row_font, SR_SETTINGS_X0 + 16.0f, y + 1.0f, SR_SETTINGS_VALUE_X - 8.0f, 0,
+			note ? SR_SETTINGS_COLOR_OFF : lit ? SR_SETTINGS_COLOR_LIT : SR_SETTINGS_COLOR_LABEL, label);
+		{
+			unsigned int color = note ? SR_SETTINGS_COLOR_OFF : lit ? SR_SETTINGS_COLOR_LIT : SR_SETTINGS_COLOR_LABEL;
+			float right = SR_SETTINGS_X1 - 22.0f;
+
+			sr_settings_text(row_font, SR_SETTINGS_VALUE_X, y + 1.0f, right, 2, color, value);
+			if (lit && !note)
+			{
+				ui_overlay_text(UI_FONT_MENU, 15.6f, SR_SETTINGS_VALUE_X - 14.0f, y + 1.0f, UI_ALIGN_LEFT, color, "<");
+				ui_overlay_text(UI_FONT_MENU, 15.6f, SR_SETTINGS_X1 - 8.0f, y + 1.0f, UI_ALIGN_RIGHT, color, ">");
+			}
+		}
+		if (sr_settings.place_count < SR_SETTINGS_SHOWN)
+		{
+			float *place = sr_settings.places[sr_settings.place_count];
+
+			place[0] = SR_SETTINGS_X0;
+			place[1] = y - 1.0f;
+			place[2] = SR_SETTINGS_X1;
+			place[3] = y - 1.0f + SR_SETTINGS_ROW;
+			sr_settings.placed[sr_settings.place_count++] = index;
+		}
+	}
+	/* the row chosen's help, or what its A did */
+	if (sr_settings.message[0] && system_milliseconds() - sr_settings.message_time < 3000)
+	{
+		help = sr_settings.message;
+		help_color = SR_SETTINGS_COLOR_LIT;
+	}
+	ui_overlay_rect(SR_SETTINGS_X0, SR_SETTINGS_HELP_Y - 6.0f, SR_SETTINGS_X1 - SR_SETTINGS_X0, 1.0f, 0.0f, SR_SETTINGS_COLOR_OFF);
+	if (help && help[0])
+		sr_settings_text(text_font, SR_SETTINGS_X0 + 8.0f, SR_SETTINGS_HELP_Y, SR_SETTINGS_X1 - 8.0f, 0, help_color, help);
+	/* the prompts */
+	sr_settings_prompt(UI_BUTTON_B, "BACK", 330.0f, sr_settings.back);
+	if (sr_settings.chosen >= 0 && sr_settings.chosen < count && rows[sr_settings.chosen].extra != NONE &&
+		!sr_settings_row_note(&rows[sr_settings.chosen]))
+		sr_settings_prompt(UI_BUTTON_A, shadowrun_extras_word(rows[sr_settings.chosen].extra), 470.0f, NULL);
+}
+
+static struct menu_screen_class const shadowrun_settings_screen =
+{
+	"ui\\shell\\shadowrun_prototype_settings",
+	"shadowrun prototype settings",
+	FALSE,
+	sr_settings_open,
+	sr_settings_press,
+	sr_settings_pointer,
+	sr_settings_render,
+	NULL,
+	NULL,
+};
+
+/* the pause menu's Y=PROTOTYPE SETTINGS, under its list's box (ui_widget.c
+takes the Y) */
+void shadowrun_settings_pause_prompt(
+	long screen_tag)
+{
+	char const *name = screen_tag != NONE ? tag_get_name(screen_tag) : NULL;
+
+	boolean solo;
+	short button;
+	float x;
+	float y;
+
+	if (!name || !strstr(name, "\\pause_game\\"))
+		return;
+	/* (Y under the solo game's pause menu; X under the multiplayer game's,
+	whose Y is the host's moderation: ui_widget.c) */
+	solo = strstr(name, "\\solo_game\\") ? TRUE : FALSE;
+	button = solo ? UI_BUTTON_Y : UI_BUTTON_X;
+	x = solo ? 72.0f : 219.0f;
+	y = solo ? 327.0f : 236.0f;
+	ui_overlay_button(button, UI_PROMPT_BUTTON_SIZE_SMALL, x, y, 0xFFFFFFFF);
+	ui_overlay_text(UI_FONT_MENU, 15.6f, x + ui_overlay_button_width(button, UI_PROMPT_BUTTON_SIZE_SMALL), y - 2.0f,
+		UI_ALIGN_LEFT, SR_SETTINGS_COLOR_LABEL, "=PROTOTYPE SETTINGS");
+}
+
+boolean shadowrun_settings_open(
+	void)
+{
+	if (!shadowrun_mode_active())
+		return FALSE;
+	return menu_screens_open_class(&shadowrun_settings_screen);
+}
+
+#else
+
+boolean shadowrun_settings_open(
+	void)
+{
+	return FALSE;
+}
+
+void shadowrun_settings_pause_prompt(
+	long screen_tag)
+{
+	(void)screen_tag;
+}
+
+#endif

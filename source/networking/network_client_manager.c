@@ -4051,6 +4051,23 @@ boolean network_game_client_join_first_available_game(
 	{
 		struct network_advertised_game *game = &client->available_games[game_index];
 
+		/* port: an automated test's server by its name alone
+		(HALO_NETWORK_TEST_JOIN_NAME), where other tests host on the same
+		machine */
+		{
+			char const *wanted = getenv("HALO_NETWORK_TEST_JOIN_NAME");
+
+			if (wanted && wanted[0])
+			{
+				long index;
+
+				for (index = 0; wanted[index] && index < NETWORK_GAME_NAME_LENGTH &&
+					game->game_name[index] == (wchar_t)(unsigned char)wanted[index]; index++)
+					;
+				if (wanted[index] || (index < NETWORK_GAME_NAME_LENGTH && game->game_name[index]))
+					continue;
+			}
+		}
 		if (network_game_client_advertised_game_is_valid(game) &&
 			game->platform == network_game_get_local_platform() && game->open)
 		{

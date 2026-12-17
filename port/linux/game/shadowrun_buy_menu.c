@@ -88,6 +88,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "items/weapon_definitions.h"
 
 boolean game_engine_running(void); /* game/game_engine.c */
+boolean main_menu_is_active(void); /* interface/ui_widget.c */
 #include "halo_port_limits.h"
 #include "shadowrun_mode.h"
 #include "shadowrun_abilities.h"
@@ -172,6 +173,20 @@ struct shadowrun_buy_menu
 {
 	boolean open;              /* 0x724 */
 	boolean wheel_open;        /* 0x725 */
+	/* (port: shut by the player in this buy phase, not opened again till
+	the next: shadowrun_buy_menu_open_for_phase) */
+	boolean shut_this_phase;
+	long phase_time; /* (the last tick its buy phase opened it: a new phase after a gap) */
+	boolean start_pressed;
+	boolean start_held;
+	boolean start_shut; /* (shut by START, still held: not the pause menu's) */
+	/* (port: the keyboard's Escape or Backspace taken as back by the open
+	menu, still held: Escape's START, the pause key's, is not acted on) */
+	boolean back_key_taken;
+	/* (and pressed while the menu was shut: Escape's START's, the pause
+	key's, until it is let go; and whether it was down the last frame) */
+	boolean back_key_ignored;
+	boolean back_key_held;
 	boolean gifts;             /* 0x72C */
 	boolean blink;             /* 0x738 */
 	long page;                 /* 0x728 */
@@ -206,6 +221,9 @@ struct shadowrun_buy_menu
 	button never opened it there, 0xA7AB0: ours does) */
 	boolean loadouts;
 	boolean race_chosen;
+	/* (its race page due at this opening but the unit not here yet: a
+	network client's opens before its host's unit arrives) */
+	boolean races_waiting;
 	/* the 2005 build's slots (its player's 0x2C, 0x44, 0x5C: LB, RB, LT;
 	their item, NONE for none, as the wheel's slot: 0 the grenade, a
 	magic's index + 1), their flash (0x3C, 0x40) and their buttons' last
@@ -274,6 +292,19 @@ static struct shadowrun_buy_item shadowrun_buy_items[NUMBER_OF_SHADOWRUN_BUY_ITE
 };
 
 /* an item's row is on the open map's menu */
+
+/* the menu shut by its player (B on its first page, Done, its button or
+START): in the buy phase, kept shut till the phase ends (port: FASA's
+held it open, and a player had no way out of it) */
+static void shadowrun_buy_menu_shut(
+	short local_player_index,
+	struct shadowrun_buy_menu *menu)
+{
+	if (game_engine_shadowrun_menus_held())
+		menu->shut_this_phase = TRUE;
+	shadowrun_buy_menu_close(local_player_index);
+}
+
 static boolean shadowrun_buy_item_present(
 	long item)
 {
@@ -783,9 +814,9 @@ static void shadowrun_buy_menu_select(
 	switch (entry->id)
 	{
 	case 0x00:
-		/* Done (its game type may hold the menu open) */
-		if (!game_engine_shadowrun_menus_held())
-			shadowrun_buy_menu_close(local_player_index);
+		/* Done (port: FASA's game type held the menu open through the buy
+		phase, opening it each tick; here it shuts till the next phase) */
+		shadowrun_buy_menu_shut(local_player_index, menu);
 		return;
 	case 0x02:
 	case 0x03:
@@ -843,8 +874,7 @@ static void shadowrun_buy_menu_back(
 	}
 	if (menu->page == _shadowrun_page_top)
 	{
-		if (!game_engine_shadowrun_menus_held())
-			shadowrun_buy_menu_close(local_player_index);
+		shadowrun_buy_menu_shut(local_player_index, menu);
 		return;
 	}
 	shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_page);
@@ -1017,12 +1047,27 @@ void shadowrun_buy_menu_open(
 	struct shadowrun_buy_menu *menu = shadowrun_buy_menu_get(local_player_index);
 	long unit_index;
 
+	/* (its race page, once the unit it reads arrives, if the menu is
+	still as it opened) */
+	if (menu && menu->open && menu->races_waiting)
+	{
+		long player_index = local_player_get_player_index(local_player_index);
+
+		if (menu->race_chosen || menu->page != _shadowrun_page_top || menu->cursor != 0)
+			menu->races_waiting = FALSE;
+		else if (shadowrun_abilities_race_count(player_index) > 1)
+		{
+			menu->races_waiting = FALSE;
+			menu->races = TRUE;
+			menu->cursor = PIN(shadowrun_abilities_race(player_index), 0, 3);
+		}
+	}
 	/* (not under the wheel: it shuts the list, and the buy phase's
 	opening each tick waits for it to close) */
 	if (!menu || menu->open || menu->wheel_open)
 		return;
 	/* (the campaign: its loadout page, when its globals have loadouts) */
-	if (!game_engine_running() && shadowrun_abilities_loadout_count() > 0)
+	if (!game_engine_running() && shadowrun_abilities_loadout_count() > 0 && !shadowrun_mode_online_game())
 	{
 		shadowrun_local_player(local_player_index, &unit_index);
 		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_open);
@@ -1057,6 +1102,9 @@ void shadowrun_buy_menu_open(
 		shadowrun_abilities_race_count(local_player_get_player_index(local_player_index)) > 1;
 	if (menu->races)
 		menu->cursor = PIN(shadowrun_abilities_race(local_player_get_player_index(local_player_index)), 0, 3);
+	menu->races_waiting = !menu->races && !menu->race_chosen &&
+		shadowrun_mode_style(_shadowrun_feature_buy_menu) == _shadowrun_style_2005 &&
+		shadowrun_abilities_race_count(local_player_get_player_index(local_player_index)) == 0;
 }
 
 void shadowrun_buy_menu_close(
@@ -1076,8 +1124,52 @@ boolean shadowrun_buy_menu_takes_start(
 	short local_player_index)
 {
 	return shadowrun_mode_active() && game_engine_shadowrun_running() &&
-		shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005 &&
+		(shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005 ||
+			shadowrun_buy_menu_is_open(local_player_index) ||
+			(shadowrun_buy_menu_get(local_player_index) && (shadowrun_buy_menu_get(local_player_index)->start_shut ||
+				shadowrun_buy_menu_get(local_player_index)->back_key_taken))) &&
 		local_player_get_player_index(local_player_index) != NONE;
+}
+
+void shadowrun_buy_menu_open_for_phase(
+	short local_player_index)
+{
+	struct shadowrun_buy_menu *menu = shadowrun_buy_menu_get(local_player_index);
+
+	long now = game_time_get();
+
+	if (!menu)
+		return;
+	/* (a new buy phase: shut in the last one, or between the rounds, is
+	forgotten) */
+	if (menu->phase_time != now && menu->phase_time != now - 1)
+		menu->shut_this_phase = FALSE;
+	menu->phase_time = now;
+	if (!menu->shut_this_phase)
+		shadowrun_buy_menu_open(local_player_index);
+}
+
+boolean shadowrun_buy_menu_slot_key_taken(
+	short slot)
+{
+	struct shadowrun_buy_menu *menu = shadowrun_mode_active() ? shadowrun_buy_menu_get(0) : NULL;
+
+	/* (the first local player's, the keyboard's: 2005's slots, with an
+	item in this one, in a game) */
+	if (!menu || !menu->slots_set || !VALID_INDEX(slot, 2) || local_player_get_player_index(0) == NONE ||
+		shadowrun_mode_style(_shadowrun_feature_hud) != _shadowrun_style_2005)
+	{
+		return FALSE;
+	}
+	return menu->slot_items[slot] != NONE;
+}
+
+boolean shadowrun_buy_menu_takes_input(
+	short local_player_index)
+{
+	struct shadowrun_buy_menu *menu = shadowrun_mode_active() ? shadowrun_buy_menu_get(local_player_index) : NULL;
+
+	return menu && (menu->open || menu->wheel_open);
 }
 
 boolean shadowrun_buy_menu_is_open(
@@ -1286,8 +1378,8 @@ boolean shadowrun_buy_menu_apply_rack(
 /* a test's switch (HALO_SHADOWRUN_TEST_PLAN, logged): the first local
 player's steps, comma-separated, one each second and the next once it is
 done: buy:<item name> (bought through the open menu, as its select button
-does), round (waits for the round to be played), close (the menu shut),
-select:<slot> (the wheel's choice), cast (the grenade button, a few ticks),
+does), round (waits for the round to be played), close (the menu shut, as B
+or Done shut it: for the rest of the buy phase), select:<slot> (the wheel's choice), cast (the grenade button, a few ticks),
 wait:<seconds>, grenades:<count>. Through the same calls as a player's buttons, so a network
 client's purchases and casts go to its host as a player's would */
 /* its hints (both builds, 30 of them): the globals tag's Shadowrun
@@ -1350,6 +1442,11 @@ static void shadowrun_hint_rasterize(
 	/* (its lines: at its own line breaks, and between words past 44
 	characters: placed approximately, its 0x1292B0 wraps them) */
 	bounds.y0 = (short)(window->y0 + 4 * line_height);
+	/* (port: in a full height view Halo's messages, "Player died", "Rejoin
+	in" and "Waiting for", start where it would be (from
+	SHADOWRUN_MODE_HUD_MESSAGES_TOP, four lines at most): under them) */
+	if (window->y1 - window->y0 > 400)
+		bounds.y0 = (short)(window->y0 + SHADOWRUN_MODE_HUD_MESSAGES_TOP + 4 * line_height + 8);
 	bounds.x0 = (short)(window->x0 + 50);
 	bounds.x1 = (short)(window->x1 - 50);
 	draw_string_set_draw_mode(font_index, NONE, 2, 0, &hint_blue);
@@ -1485,7 +1582,10 @@ static void shadowrun_test_plan(
 		}
 	}
 	else if (!strcmp(text, "close"))
-		shadowrun_buy_menu_close(local_player_index);
+	{
+		/* (as a player's B or Done: shut for the rest of the buy phase) */
+		shadowrun_buy_menu_shut(local_player_index, menu);
+	}
 	else if (!strncmp(text, "select:", 7))
 	{
 		shadowrun_abilities_select(player_index, atol(text + 7));
@@ -1834,6 +1934,50 @@ static void shadowrun_slots_update(
 	}
 }
 
+/* a number key down for the first local player: on the desktop the
+platform's keyboard as the game's actions read it (its debug keyboard
+has keys only while the console is open: xinput_sdl.c), elsewhere the
+game's */
+static boolean shadowrun_number_key_down(
+	short number)
+{
+#ifdef HALO_SHADOWRUN_XBOX
+	return input_key_is_down((short)(_key_1 + number - 1));
+#else
+	unsigned long halo_keyboard_number_keys(void);
+
+	return (halo_keyboard_number_keys() & (1UL << (number - 1))) != 0;
+#endif
+}
+
+/* the first local player's keyboard B, the menu's open and close key: on
+the desktop as the number keys are read (shadowrun_number_key_down) */
+static boolean shadowrun_b_key_down(
+	void)
+{
+#ifdef HALO_SHADOWRUN_XBOX
+	return input_key_is_down(_key_b);
+#else
+	unsigned long halo_keyboard_game_menu_keys(void);
+
+	return (halo_keyboard_game_menu_keys() & 0x1UL) != 0; /* (HALO_KEYBOARD_GAME_MENU_B) */
+#endif
+}
+
+/* the first local player's keyboard back keys, Escape and Backspace, as the
+port's menus read them: the desktop's (the Xbox's controller B is its back) */
+static boolean shadowrun_back_key_down(
+	void)
+{
+#ifdef HALO_SHADOWRUN_XBOX
+	return FALSE;
+#else
+	unsigned long halo_keyboard_game_menu_keys(void);
+
+	return (halo_keyboard_game_menu_keys() & 0x2UL) != 0; /* (HALO_KEYBOARD_GAME_MENU_BACK) */
+#endif
+}
+
 void shadowrun_buy_menu_player_input(
 	short local_player_index,
 	real *throttle_forward,
@@ -1847,6 +1991,7 @@ void shadowrun_buy_menu_player_input(
 	long unit_index;
 	long player_index;
 	boolean toggle, wheel;
+	boolean keyboard_back;
 	boolean new_tick;
 	boolean slot_style;
 	boolean slot_down[3];
@@ -1865,19 +2010,41 @@ void shadowrun_buy_menu_player_input(
 	/* (A and B, or the keyboard's jump key and its key for B: the
 	player's input's accept and back) */
 	slot_style = shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005;
+	/* (the keyboard's Escape and Backspace back out of an open menu a page
+	at a time, as the port's menus' do. Escape is also the pause key, whose
+	START would open or shut the whole menu: while one of them is taken as
+	back, and until it is let go, START is not read) */
+	{
+		boolean back_key = local_player_index == 0 && shadowrun_back_key_down();
+
+		if (!back_key)
+			menu->back_key_taken = menu->back_key_ignored = FALSE;
+		else if (!menu->back_key_held && !menu->open)
+			menu->back_key_ignored = TRUE;
+		menu->back_key_held = back_key;
+		keyboard_back = back_key && menu->open && !menu->back_key_ignored;
+		if (keyboard_back)
+			menu->back_key_taken = TRUE;
+	}
 	/* (its abstract 14: 2004's default controls put it on black, 2005's on
 	START (its 0xBBD00, control 14 = button 12), RB being a slot there;
 	START opens it only while its game type runs, 0x89970, and pauses
-	nothing then: shadowrun_buy_menu_takes_start) */
+	nothing then: shadowrun_buy_menu_takes_start. So FASA's campaign
+	loadout page had no button in the 2005 style: START is Halo's pause in
+	a campaign. There BACK, which a campaign leaves unused, opens and shuts
+	it; BLACK does in the 2004 style, as in a game) */
 	toggle = (gamepad && !slot_style &&
 			gamepad->analog_buttons[_gamepad_analog_button_black] > gamepad->analog_button_thresholds[_gamepad_analog_button_black]) ||
-		(gamepad && slot_style && game_engine_shadowrun_running() && gamepad->buttons[_gamepad_binary_button_start]) ||
-		(local_player_index == 0 && input_key_is_down(_key_b));
+		(gamepad && slot_style && game_engine_shadowrun_running() && gamepad->buttons[_gamepad_binary_button_start] &&
+			!menu->back_key_taken) ||
+		(gamepad && slot_style && !game_engine_running() && shadowrun_abilities_loadout_count() > 0 &&
+			!shadowrun_mode_online_game() && gamepad->buttons[_gamepad_binary_button_back]) ||
+		(local_player_index == 0 && shadowrun_b_key_down());
 	slot_down[0] = (gamepad && gamepad->analog_buttons[_gamepad_analog_button_white] > gamepad->analog_button_thresholds[_gamepad_analog_button_white]) ||
-		(local_player_index == 0 && input_key_is_down(_key_1));
+		(local_player_index == 0 && shadowrun_number_key_down(1));
 	slot_down[1] = (gamepad && slot_style &&
 			gamepad->analog_buttons[_gamepad_analog_button_black] > gamepad->analog_button_thresholds[_gamepad_analog_button_black]) ||
-		(local_player_index == 0 && input_key_is_down(_key_2));
+		(local_player_index == 0 && shadowrun_number_key_down(2));
 	slot_down[2] = TEST_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit);
 	if (local_player_index == 0)
 	{
@@ -1894,6 +2061,7 @@ void shadowrun_buy_menu_player_input(
 		}
 	}
 	wheel = TEST_FLAG(*unit_control_flags, _unit_control_use_equipment_bit) || menu->test_wheel;
+	back = back || keyboard_back;
 
 	/* (a press seen in any frame, acted on at the tick) */
 	menu->accept_pressed |= accept && !menu->accept_held;
@@ -1902,6 +2070,16 @@ void shadowrun_buy_menu_player_input(
 	menu->accept_held = accept;
 	menu->back_held = back;
 	menu->toggle_held = toggle;
+	{
+		boolean start = gamepad && gamepad->buttons[_gamepad_binary_button_start] && !menu->back_key_taken;
+
+		menu->start_pressed |= start && !menu->start_held;
+		menu->start_held = start;
+		if (!start)
+			menu->start_shut = FALSE;
+	}
+	if (!game_engine_shadowrun_menus_held())
+		menu->shut_this_phase = FALSE;
 	if (new_tick && unit_index == NONE)
 	{
 		shadowrun_hint_input(menu);
@@ -1922,10 +2100,18 @@ void shadowrun_buy_menu_player_input(
 		if (menu->toggle_pressed)
 		{
 			if (menu->open)
-				shadowrun_buy_menu_close(local_player_index);
+				shadowrun_buy_menu_shut(local_player_index, menu);
 			else
 				shadowrun_buy_menu_open(local_player_index);
 		}
+		/* (port: START, or the keyboard's pause key, shuts an open menu in
+		either style: shadowrun_buy_menu_takes_start) */
+		else if (menu->open && menu->start_pressed)
+		{
+			shadowrun_buy_menu_shut(local_player_index, menu);
+			menu->start_shut = TRUE;
+		}
+		menu->start_pressed = FALSE;
 		if (menu->open)
 		{
 			if (menu->accept_pressed)
@@ -2195,6 +2381,16 @@ static void shadowrun_draw_text(
 	for (index = 0; text[index] && index < (long)NUMBEROF(wide) - 1; index++)
 		wide[index] = (wchar_t)(unsigned char)text[index];
 	wide[index] = 0;
+	/* port: a dark copy a pixel down and right first, so the text reads
+	over a bright sky or sand (FASA's has none) */
+	{
+		real_argb_color shadow = { color->alpha * 0.6f, 0.0f, 0.0f, 0.0f };
+		rectangle2d shadow_bounds = bounds;
+
+		offset_rectangle2d(&shadow_bounds, 1, 1);
+		draw_string_set_draw_mode(font_index, NONE, justification, 0, &shadow);
+		rasterizer_draw_unicode_string(&shadow_bounds, NULL, NULL, 0, wide);
+	}
 	draw_string_set_draw_mode(font_index, NONE, justification, 0, color);
 	rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, wide);
 }
@@ -2751,9 +2947,24 @@ static void shadowrun_slot_hud_rasterize(
 					*(short const *)(weapon_interface + 0x13C), (short)((box_x0 + box_x1) / 2 - 48),
 					(short)(ys[3] + 12), 1.0f, 0xFFB0D8FF);
 			}
-			snprintf(text, sizeof(text), "%d/%d", weapon->weapon.magazines[0].rounds_loaded,
-				weapon->weapon.magazines[0].rounds_total);
-			shadowrun_draw_text(small_font, 1, &hud_blue, center, left, (short)(center + small_height), right_edge, text);
+			/* port: no rounds for a weapon whose magazine holds none
+			(Razorclaws, the katanas: FASA's "0/0") */
+			{
+				struct weapon_definition const *definition =
+					(struct weapon_definition const *)tag_get('weap', weapon->definition_index);
+
+				struct weapon_magazine_definition const *magazine =
+					definition && definition->weapon.magazines.count > 0 && definition->weapon.magazines.address ?
+					TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, 0, struct weapon_magazine_definition) : NULL;
+
+				if (magazine && (magazine->rounds_loaded_maximum > 0 || magazine->rounds_total_maximum > 0))
+				{
+					snprintf(text, sizeof(text), "%d/%d", weapon->weapon.magazines[0].rounds_loaded,
+						weapon->weapon.magazines[0].rounds_total);
+					shadowrun_draw_text(small_font, 1, &hud_blue, center, left, (short)(center + small_height), right_edge,
+						text);
+				}
+			}
 		}
 	}
 
@@ -2867,6 +3078,20 @@ void shadowrun_buy_menu_rasterize(
 	player_index = shadowrun_local_player(local_player_index, &unit_index);
 	if (player_index == NONE)
 		return;
+	/* (the menus' own map has a player with no unit: no hint there, under
+	the main menu's logo and the screens over it) */
+	if (unit_index == NONE && main_menu_is_active())
+		return;
+	/* (port: nor before the player's first unit, as a map comes up from its
+	loading screen: only a player who died, or who waits to spawn in a game
+	that is running, is told a hint) */
+	if (unit_index == NONE)
+	{
+		struct player_datum const *player = player_get(player_index);
+
+		if (player->dead_unit_index == NONE && !(game_engine_running() && player->respawn_timer > 0))
+			return;
+	}
 	if (unit_index == NONE)
 	{
 		rectangle2d view = render.camera.window_bounds;
@@ -2976,10 +3201,21 @@ selected name and pips) */
 	/* the selected slot's name, top left (its 0x90230: "Grenade" for 0):
 	in from the screen's left edge 50 (a view on the left in split screen)
 	or 25, three lines down (one in a lower view), in the view's own
-	coordinates */
+	coordinates. Polished: in a full height view, under Halo's ammo and
+	health meters and its "Hold BACK for score" under them (its foot about
+	115 down; three lines down sat on the meters), and on a wide screen as
+	far in as the window is */
 	{
 		short left = view == 0 || view == 2 ? 50 : 25;
 		short top = (short)((view == 2 || view == 3 ? 1 : 3) * line_height + 5);
+
+		if (view == 4)
+		{
+			top = 118;
+			/* (25 is 23 left of a 4:3 window's 48: kept so from a wide
+			window's own left, where Halo's meters move with it) */
+			left = (short)(window.x0 - 23);
+		}
 
 		shadowrun_draw_text(font_index, 0, &hud_blue, top, left, window.y1, window.x1,
 			shadowrun_abilities_slot_name(shadowrun_abilities_selected(player_index)));
@@ -3070,15 +3306,15 @@ slot_hud_done:
 	the 2004 build, which marks the artifact for both teams: over its
 	carrier in red, lying loose in blue, and for the carrier its delivery
 	point in yellow; each with its distance in meters (a world unit is ten
-	feet). One pinned to the window's edge when it is off it; none behind
-	the camera */
+	feet). One pinned to the window's edge when it is off it, or to the
+	side it is nearer when it is behind the camera */
 	{
 		int config_boolean(const char *name);
 		struct shadowrun_hud_state objective_state;
 		struct object_datum *self = object_get(unit_index);
 		long objective;
 
-		if (config_boolean("shadowrun.objective_marker") && game_engine_shadowrun_hud_state(player_index, &objective_state))
+		if (shadowrun_mode_option_boolean("shadowrun.objective_marker") && game_engine_shadowrun_hud_state(player_index, &objective_state))
 		{
 			for (objective = 0; objective < objective_state.objective_count; objective++)
 			{
@@ -3094,11 +3330,25 @@ slot_hud_done:
 				real meters = 3.048f * sqrtf(distance_squared3d(&position, &self->object.bounding_sphere_center));
 
 				matrix4x3_transform_point(&render.frustum.world_to_view, &position, &view_point);
-				if (!render_camera_view_to_screen(&render.camera, &render.frustum, &view_point, &screen))
-					continue;
-				screen.x -= (real)render.camera.viewport_bounds.x0;
-				screen.y -= (real)render.camera.viewport_bounds.y0;
-				x = (short)PIN(screen.x, (real)(window.x0 + 12), (real)(window.x1 - 12));
+				if (render_camera_view_to_screen(&render.camera, &render.frustum, &view_point, &screen))
+				{
+					screen.x -= (real)render.camera.viewport_bounds.x0;
+					screen.y -= (real)render.camera.viewport_bounds.y0;
+				}
+				else
+				{
+					/* (behind the camera: pinned to the side it is nearer, half
+					way down, so the way to turn is shown) */
+					real_vector3d right, offset;
+
+					cross_product3d(&render.camera.forward, &render.camera.up, &right);
+					vector_from_points3d(&render.camera.position, &position, &offset);
+					screen.x = dot_product3d(&offset, &right) >= 0.0f ? (real)window.x1 : (real)window.x0;
+					screen.y = (real)((window.y0 + window.y1) / 2 - 2 * line_height);
+				}
+				/* (inside the essence and health columns, its distance clear
+				of them) */
+				x = (short)PIN(screen.x, (real)(window.x0 + 40), (real)(window.x1 - 40));
 				/* (pinned below the weapon and grenade panels, a third down) */
 				y = (short)PIN(screen.y, (real)(window.y0 + (window.y1 - window.y0) / 3),
 					(real)(window.y1 - 2 * line_height - 4));

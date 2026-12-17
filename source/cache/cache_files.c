@@ -2132,6 +2132,10 @@ long scenario_tags_load(
 #ifdef HALO_CUSTOM_EDITION
 	boolean halo_pc_verified;
 #endif
+#ifndef HALO_CONSOLE_NO_FORGE
+	/* (Shadowrun mode: Forge's hook and the import before the units' own tags) */
+	boolean shadowrun_tags_first = FALSE;
+#endif
 
 	stripped_scenario_name = tag_name_strip_path(scenario_name);
 	result = NONE;
@@ -2638,6 +2642,23 @@ long scenario_tags_load(
 			/* The two powerups' authored render spheres can be smaller than
 			 * their rigid meshes. Derive their bounds while tags are writable. */
 			models_fix_powerup_render_bounds();
+#ifndef HALO_CONSOLE_NO_FORGE
+			/* port: in Shadowrun mode, Forge's load hook and then the Shadowrun
+			import come first, before any unit adds tags of its own (the menus',
+			the high-res HUD's, mods'): the tags brought in then have the same
+			indices on every machine (the Xbox's too), as a network game names
+			tags by index. Forge's hook lets the last map's brought-in tags go,
+			so it runs before the import. Outside the mode the order is as it
+			was: both last (below) */
+			shadowrun_tags_first = shadowrun_content_tags_first();
+			if (shadowrun_tags_first)
+			{
+				extern void forge_ai_tags_loaded(char const *scenario_name);
+
+				forge_ai_tags_loaded(scenario_name);
+				shadowrun_content_tags_loaded(scenario_name);
+			}
+#endif
 			/* port: the menus' tags, added to the map's (port/linux/game/menu_tags.c) */
 			{
 				extern void menu_tags_loaded(char const *map_name);
@@ -2683,16 +2704,22 @@ long scenario_tags_load(
 			}
 #endif
 #ifndef HALO_CONSOLE_NO_FORGE
-			/* port: Forge's AI characters on a multiplayer map, brought in from
-			the player's own campaign maps, last (port/linux/game/forge_ai_tags.c) */
+			if (!shadowrun_tags_first)
 			{
-				extern void forge_ai_tags_loaded(char const *scenario_name);
+				/* port: Forge's AI characters on a multiplayer map, brought in from
+				the player's own campaign maps, last (port/linux/game/forge_ai_tags.c) */
+				{
+					extern void forge_ai_tags_loaded(char const *scenario_name);
 
-				forge_ai_tags_loaded(scenario_name);
+					forge_ai_tags_loaded(scenario_name);
+				}
+				/* port: the Shadowrun prototype's 2005 content on its 2004 maps,
+				brought in as Forge's are (port/linux/game/shadowrun_content.c) */
+				shadowrun_content_tags_loaded(scenario_name);
 			}
-			/* port: the Shadowrun prototype's 2005 content on its 2004 maps,
-			brought in as Forge's are (port/linux/game/shadowrun_content.c) */
-			shadowrun_content_tags_loaded(scenario_name);
+			/* port: the check of the map as it is played (HALO_SHADOWRUN_DUMP;
+			nothing outside Shadowrun mode) */
+			shadowrun_content_tags_dump(scenario_name);
 #endif
 			result = cache_file_globals.tag_header->scenario_tag_index;
 		}

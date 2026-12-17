@@ -385,6 +385,8 @@ long stubbs_mode_active(void);
 long stubbs_mode_active(void) { return 0; }
 unsigned char shadowrun_mode_active(void);
 unsigned char shadowrun_mode_active(void) { return 0; }
+long game_engine_shadowrun_rounds_to_win(void);
+long game_engine_shadowrun_rounds_to_win(void) { return 0; }
 long stubbs_multiplayer_remote_machine_refused(void);
 long stubbs_multiplayer_remote_machine_refused(void) { return 0; }
 long cache_files_map_loadable(void);

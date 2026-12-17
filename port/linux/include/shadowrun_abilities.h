@@ -145,6 +145,7 @@ race's name, the player's, its pick (FALSE refused) */
 long shadowrun_abilities_race_count(long player_index);
 char const *shadowrun_abilities_race_name(long race);
 long shadowrun_abilities_race(long player_index);
+void shadowrun_abilities_network_set_race(long player_index, long race);
 boolean shadowrun_abilities_set_race(long player_index, long race);
 /* the 2005 build's loadouts (its matg's 0x600 block): their count, a name,
 one given to a player, the console's cheats_loadout */
@@ -167,5 +168,32 @@ char const *shadowrun_abilities_tech_name(long tech);
 char const *shadowrun_abilities_loadout_name(long loadout);
 boolean shadowrun_abilities_apply_loadout(long player_index, long loadout);
 boolean shadowrun_abilities_loadout_command(char const *arguments);
+long shadowrun_abilities_loadout_count(void);
+boolean shadowrun_abilities_spawn_command(char const *arguments);
+boolean shadowrun_abilities_recording_command(char const *arguments);
+
+/* the Guide's SHADOWRUN page's EXTRAS: the unused content's console
+commands as rows, a pick and a press (0 rows outside Shadowrun mode) */
+enum
+{
+	_shadowrun_extra_loadout,
+	_shadowrun_extra_enemies,
+	_shadowrun_extra_recording,
+	_shadowrun_extra_item,
+	_shadowrun_extra_teleport,
+	NUMBER_OF_SHADOWRUN_EXTRAS
+};
+
+short shadowrun_extras_count(void);
+/* its page key ("@sr_loadout"), label, A's word */
+char const *shadowrun_extras_key(short extra);
+char const *shadowrun_extras_label(short extra);
+char const *shadowrun_extras_word(short extra);
+/* the pick shown; why it can't be used now (NULL: it can) */
+void shadowrun_extras_value(short extra, char *text, int size);
+char const *shadowrun_extras_note(short extra);
+/* the pick stepped (left -1, right 1); A: done, a word to show (or NULL) */
+void shadowrun_extras_step(short extra, short direction);
+char const *shadowrun_extras_do(short extra);
 
 #endif

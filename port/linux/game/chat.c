@@ -2078,6 +2078,19 @@ static short quick_lines(char lines[MAXIMUM_QUICK][QUICK_SIZE])
 	return count;
 }
 
+/* whether the Shadowrun prototype's buy menu or item wheel is up for the
+first player: the chat's keys and the d-pad are its (shadowrun_buy_menu.c) */
+static boolean chat_shadowrun_menu_up(void)
+{
+#if defined(HALO_MAP_LIST) && (!defined(HALO_CONSOLE_NO_STUBBS) || defined(HALO_SHADOWRUN_XBOX))
+	extern boolean shadowrun_buy_menu_takes_input(short local_player_index);
+
+	return shadowrun_buy_menu_takes_input(0);
+#else
+	return FALSE;
+#endif
+}
+
 static void quick_buttons(void)
 {
 	struct gamepad_state const *pad;
@@ -2100,6 +2113,19 @@ static void quick_buttons(void)
 	}
 #endif
 	down = pad->buttons[_gamepad_binary_button_dpad_down] == 1;
+#if defined(HALO_MAP_LIST) && (!defined(HALO_CONSOLE_NO_STUBBS) || defined(HALO_SHADOWRUN_XBOX))
+	/* (the Shadowrun prototype's buy menu and item wheel take the d-pad:
+	shadowrun_buy_menu.c) */
+	{
+		extern boolean shadowrun_buy_menu_takes_input(short local_player_index);
+
+		if (shadowrun_buy_menu_takes_input(controller))
+		{
+			up = down = FALSE;
+			chat.quick_shown = FALSE;
+		}
+	}
+#endif
 	if (chat.quick_shown && system_milliseconds() - chat.quick_time > QUICK_TIME)
 		chat.quick_shown = FALSE;
 	if (!up && !down)
@@ -2339,7 +2365,7 @@ void chat_update(void)
 			typing_keys();
 		else if (chat.log_open)
 			log_keys();
-		else if (ui_widgets_take_input())
+		else if (ui_widgets_take_input() || chat_shadowrun_menu_up())
 		{
 			/* (a menu's input: the pause menu's and Game Setup's rows are
 			moved through with the d-pad and the arrow keys, the quick

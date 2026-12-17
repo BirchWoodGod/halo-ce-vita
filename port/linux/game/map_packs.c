@@ -20,6 +20,7 @@ than a few KB kept.
 
 /* port/linux/src/platform.h: the games in assets_<game> folders */
 const char *platform_game_assets_game(int index, const char **pack);
+const char *platform_game_assets_alias(int index, const char **pack, const char **title);
 int platform_game_assets_present(const char *pack, char *game, unsigned long game_size);
 
 #include <stdio.h>
@@ -485,6 +486,27 @@ static void list_pack(
 	char pattern[64];
 	HANDLE find;
 
+#if !defined(HALO_CONSOLE_NO_STUBBS)
+	/* port: a file of a game's folder read under a name of its own
+	(platform_game_assets_alias: RNA Yard R6's carousel.map, carousel_r6),
+	which the folders' list below would not find */
+	{
+		const char *alias, *alias_pack, *alias_title;
+		char path[256];
+		int alias_index;
+
+		for (alias_index = 0; (alias = platform_game_assets_alias(alias_index, &alias_pack, &alias_title)) != NULL;
+			alias_index++)
+		{
+			/* (one with no title is no map to play: ui_2004) */
+			if (alias_title && !_stricmp(alias_pack, folder) && folder_file_path(folder, alias, path, sizeof(path)) &&
+				xbox_cache_file_of_type(path, type))
+			{
+				found(alias_pack, alias, context);
+			}
+		}
+	}
+#endif
 	snprintf(pattern, sizeof(pattern), "d:\\maps_%s\\*.map", folder);
 	find = FindFirstFileA(pattern, &data);
 	if (find == INVALID_HANDLE_VALUE)
@@ -721,6 +743,26 @@ short map_pack_names(
 {
 	struct xbox_mod_map const *known;
 
+#if !defined(HALO_CONSOLE_NO_STUBBS)
+	/* port: a file read under a name of its own has that name's title
+	(platform_game_assets_alias: RNA Yard R6) */
+	{
+		const char *alias, *alias_pack, *alias_title;
+		int alias_index;
+
+		for (alias_index = 0; (alias = platform_game_assets_alias(alias_index, &alias_pack, &alias_title)) != NULL;
+			alias_index++)
+		{
+			if (alias_title && pack && file && !_stricmp(alias_pack, pack) && !_stricmp(alias, file))
+			{
+				if (pack_size > 0)
+					map_pack_title(pack, pack_name, pack_size);
+				snprintf(name, (size_t)name_size, "%s", alias_title);
+				return _map_pack_name_library;
+			}
+		}
+	}
+#endif
 	if (!fingerprint)
 		fingerprint = map_pack_fingerprint(pack, file);
 	known = map_pack_library_find(fingerprint);

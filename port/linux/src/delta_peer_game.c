@@ -1721,6 +1721,10 @@ int delta_peer_game_host_summary(struct delta_peer_host_summary *summary)
 	delta_peer_protocol();
 	summary->key = peer->local.key;
 	summary->capabilities = peer->local.capabilities;
+	/* (the Shadowrun game type's only where it is offered, Shadowrun mode:
+	the game list shows a host's games by it, browser_screen.c) */
+	if (!peer->shadowrun)
+		summary->capabilities &= ~((delta_u32)1 << _delta_capability_shadowrun);
 	if (delta_game.role != _role_host && delta_peer_protocol() != _delta_peer_protocol_opence)
 		return 0;
 	summary->delta = delta_peer_hosting_delta();

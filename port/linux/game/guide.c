@@ -151,6 +151,7 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include <string.h>
 #include <time.h>
 #include "shadowrun_mode.h"
+#include "shadowrun_abilities.h"
 
 int config_boolean(char const *name);
 long config_integer(char const *name);
@@ -1283,14 +1284,30 @@ static void all_rows_read(void)
 }
 #endif
 
-/* the settings' rows: the shared ones, then voice's, then ALL's */
-static short settings_count(void)
+/* ALL's rows (none where the setup screen has them) */
+static short all_rows_count(void)
 {
 #ifdef SETTINGS_ALL_IN_GUIDE
-	return (short)(shared_settings_count() + NUMBER_OF_VOICE_SETTINGS + all_rows.count);
+	return all_rows.count;
 #else
-	return (short)(shared_settings_count() + NUMBER_OF_VOICE_SETTINGS);
+	return 0;
 #endif
+}
+
+/* the settings' rows: the shared ones, then voice's, then ALL's, then the
+Shadowrun prototype's EXTRAS (shadowrun_abilities.c: none outside its mode) */
+static short settings_count(void)
+{
+	return (short)(shared_settings_count() + NUMBER_OF_VOICE_SETTINGS + all_rows_count() + shadowrun_extras_count());
+}
+
+/* a SETTINGS row's Shadowrun EXTRAS row; NONE for one that isn't one: a
+pick (left and right) and a press (A) */
+static short extra_of(short row)
+{
+	short extra = (short)(row - shared_settings_count() - NUMBER_OF_VOICE_SETTINGS - all_rows_count());
+
+	return extra >= 0 && extra < shadowrun_extras_count() ? extra : NONE;
 }
 
 /* a SETTINGS row's place in ALL's; NONE for one that isn't ALL's */
@@ -1388,6 +1405,12 @@ static void setting_change(short setting, short direction)
 {
 	struct settings_row const *row = setting < shared_settings_count() ? settings_row_at(SETTINGS_GROUP_GUIDE, setting) :
 		NULL;
+
+	if (extra_of(setting) != NONE)
+	{
+		shadowrun_extras_step(extra_of(setting), direction);
+		return;
+	}
 
 #ifdef SETTINGS_ALL_IN_GUIDE
 	if (all_setting_of(setting) != NONE)
@@ -1499,6 +1522,8 @@ static char const *settings_a_word(short row)
 
 	if (setting)
 		return settings_row_arrows(setting) ? "CHANGE" : "OPEN";
+	if (extra_of(row) != NONE)
+		return shadowrun_extras_word(extra_of(row));
 	if (row < settings_count())
 		return "CHANGE";
 	if (row >= logs_row() && row < logs_row() + guide_logs_rows())
@@ -1606,6 +1631,8 @@ static char const *settings_row_name(short row, char *text, int size)
 
 	if (setting)
 		return settings_row_key(setting);
+	if (extra_of(row) != NONE)
+		return shadowrun_extras_key(extra_of(row));
 #ifdef HALO_PORT_VOICE_AUDIO
 	if (voice_setting_of(row) != NONE)
 		return voice_setting_keys[voice_setting_of(row)];
@@ -3148,6 +3175,9 @@ static char const *match_map_name(char const *map)
 	};
 	short index;
 
+	/* (the Shadowrun mode's arenas: Halo Classic Hub's names) */
+	if (shadowrun_mode_map_name(map))
+		return shadowrun_mode_map_name(map);
 	for (index = 0; index < (short)NUMBEROF(maps); index++)
 	{
 		if (!strcmp(maps[index][0], map))
@@ -4775,6 +4805,13 @@ static void activate(void)
 	case SOCIAL_SECTION_SETTINGS:
 		if (row >= settings_count())
 			extra_row_activate(row);
+		else if (extra_of(row) != NONE)
+		{
+			char const *said = shadowrun_extras_do(extra_of(row));
+
+			if (said)
+				message_set(said);
+		}
 		else
 			setting_change(row, 1);
 		return;
@@ -5802,6 +5839,16 @@ static void render_settings(void)
 		else if (voice_setting_of(setting) != NONE)
 			render_voice_row(voice_setting_of(setting), y, on);
 #endif
+		else if (extra_of(setting) != NONE)
+		{
+			char value[96];
+
+			shadowrun_extras_value(extra_of(setting), value, sizeof(value));
+			if (shadowrun_extras_note(extra_of(setting)))
+				ui_style_setting_plain();
+			ui_style_setting(CONTENT_LEFT, y, CONTENT_RIGHT - CONTENT_LEFT, SETTING_HEIGHT, 1.0f,
+				shadowrun_extras_label(extra_of(setting)), NULL, value, on);
+		}
 #ifdef SETTINGS_ALL_IN_GUIDE
 		else if (all_setting_of(setting) != NONE)
 		{
@@ -5862,6 +5909,10 @@ static void render_settings(void)
 	else if (voice_setting_of(chosen) != NONE)
 		ui_style_text(UI_TEXT_LINE, CONTENT_LEFT, BODY_BOTTOM - 14, UI_ALIGN_LEFT, voice_help(voice_setting_of(chosen)));
 #endif
+	/* (a Shadowrun EXTRAS row that can't be used now: why) */
+	else if (extra_of(chosen) != NONE && shadowrun_extras_note(extra_of(chosen)))
+		ui_style_text(UI_TEXT_LINE, CONTENT_LEFT, BODY_BOTTOM - 14, UI_ALIGN_LEFT,
+			shadowrun_extras_note(extra_of(chosen)));
 #ifdef SETTINGS_ALL_IN_GUIDE
 	/* (an ALL row's help line, as the setup screen's ALL shows it) */
 	else if (all_setting_of(chosen) != NONE && settings_all_help(all_rows.keys[all_setting_of(chosen)]))
@@ -7626,6 +7677,15 @@ void guide_pointer(struct halo_ui_pointer const *pointer)
 			settings_page_go(target->index);
 			break;
 		case _target_setting:
+			/* (a Shadowrun EXTRAS row: a click picks it, a click on it
+			picked does it) */
+			if (extra_of(target->index) != NONE)
+			{
+				if (guide.row[guide.section] == target->index)
+					activate();
+				guide.row[guide.section] = target->index;
+				break;
+			}
 			guide.row[guide.section] = target->index;
 			if (target->index >= settings_count())
 				extra_row_activate(target->index);

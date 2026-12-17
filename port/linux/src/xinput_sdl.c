@@ -897,6 +897,10 @@ static const struct
 static int bindings[NUMBER_OF_HALO_KEYBOARD_ACTIONS][MAXIMUM_BINDINGS];
 static unsigned long bindings_read_at = (unsigned long)-1;
 static unsigned long keyboard_actions_held;
+/* the number keys 1 to 9 down with the actions (bit 0 for 1) */
+static unsigned long number_keys_held;
+/* B and the menus' back keys down with the actions (halo_keyboard_game_menu_keys) */
+static unsigned long game_menu_keys_held;
 /* the letter keys down while the menus have the keyboard (bit 0 A to bit 25
 Z: halo_keyboard_menu_letters) */
 static unsigned long menu_letters_held;
@@ -1203,6 +1207,25 @@ static BOOL forge_keys_wanted(void)
 
 /* in the game: the actions held, and the controller's Start and Back for
 the pause menu and the scoreboard */
+/* a key the Shadowrun mode's item slots take from the stock actions: 1 is
+LB's slot and 2 RB's (shadowrun_buy_menu.c reads them), while the slot
+holds an item; 1 is also the stock switch weapon's, which then waits.
+Outside the mode, or with the slot empty, every key is the stock one's */
+static BOOL keyboard_key_taken_by_shadowrun(int code)
+{
+#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
+	extern boolean shadowrun_buy_menu_slot_key_taken(short slot);
+
+	if (code == SDL_SCANCODE_1)
+		return shadowrun_buy_menu_slot_key_taken(0) ? TRUE : FALSE;
+	if (code == SDL_SCANCODE_2)
+		return shadowrun_buy_menu_slot_key_taken(1) ? TRUE : FALSE;
+#else
+	(void)code;
+#endif
+	return FALSE;
+}
+
 static void keyboard_controls(const struct platform_input_state *input, XINPUT_GAMEPAD *pad)
 {
 	unsigned long held = 0;
@@ -1221,6 +1244,8 @@ static void keyboard_controls(const struct platform_input_state *input, XINPUT_G
 			/* (on the debug camera the middle button is the camera's) */
 			if (camera_free && bindings[action][slot] == INPUT_MOUSE + SDL_BUTTON_MIDDLE)
 				continue;
+			if (keyboard_key_taken_by_shadowrun(bindings[action][slot]))
+				continue;
 			if (input_held(input, bindings[action][slot]))
 				held |= 1UL << action;
 		}
@@ -1238,6 +1263,21 @@ static void keyboard_controls(const struct platform_input_state *input, XINPUT_G
 	if (held & (1UL << HALO_KEYBOARD_SCOREBOARD))
 		pad->wButtons |= XINPUT_GAMEPAD_BACK;
 	keyboard_actions_held = held;
+	{
+		int key;
+
+		number_keys_held = 0;
+		for (key = 0; key < 9; key++)
+		{
+			if (!camera_flying && input->keys[SDL_SCANCODE_1 + key])
+				number_keys_held |= 1UL << key;
+		}
+		game_menu_keys_held = 0;
+		if (!camera_flying && input->keys[SDL_SCANCODE_B])
+			game_menu_keys_held |= HALO_KEYBOARD_GAME_MENU_B;
+		if (!camera_flying && (input->keys[SDL_SCANCODE_ESCAPE] || input->keys[SDL_SCANCODE_BACKSPACE]))
+			game_menu_keys_held |= HALO_KEYBOARD_GAME_MENU_BACK;
+	}
 	/* (Forge's keys: the monitor's, which only Forge reads, and only while
 	Forge is on) */
 	held = 0;
@@ -1315,6 +1355,16 @@ static void chat_escape_update(const struct platform_input_state *input)
 unsigned long halo_keyboard_actions(short controller_index)
 {
 	return controller_index == 0 ? keyboard_actions_held : 0;
+}
+
+unsigned long halo_keyboard_number_keys(void)
+{
+	return number_keys_held;
+}
+
+unsigned long halo_keyboard_game_menu_keys(void)
+{
+	return game_menu_keys_held;
 }
 
 unsigned long halo_keyboard_menu_letters(void)
@@ -3193,6 +3243,8 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		mouse_poll(&input);
 		wheel_update();
 		keyboard_actions_held = 0;
+		number_keys_held = 0;
+		game_menu_keys_held = 0;
 		forge_keys_held = 0;
 		menu_letters_held = 0;
 		keys_held_over_switch(&input);
