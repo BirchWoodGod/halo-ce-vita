@@ -905,9 +905,246 @@ static void shadowrun_content_menus_logo(
 	}
 }
 
+/* ---------- the check: the loaded map's tags, hashed (HALO_SHADOWRUN_DUMP)
+
+"tags": a line a tag, "srtag|<group>|<path>|<hash>", and one for the map,
+"srmap|<scenario>|<tags>|<hash>"; "fields:<text>": with them a line a field
+of each tag whose path holds the text, "srfield|<group>|<path>|<place>|<value>".
+A tag is hashed through its schema as the merge reads it: references and
+tag indices by the named tag's group and path, blocks by their elements,
+data by its bytes, other words by their value (an address in the tag cache
+as "address", where it is: the platforms' tag caches differ). Two machines
+that loaded a map as one game write the same lines:
+tools/shadowrun_dump_compare.py compares two debug.txt files. */
+
+struct shadowrun_content_dump
+{
+	unsigned long hash;
+	char const *group;
+	char const *path;
+	boolean fields;
+};
+
+static void shadowrun_content_dump_add(
+	struct shadowrun_content_dump *dump,
+	char const *location,
+	char const *value)
+{
+	unsigned char const *at;
+
+	for (at = (unsigned char const *)location; *at; at++)
+		dump->hash = (dump->hash ^ *at) * 16777619UL & 0xFFFFFFFFUL;
+	dump->hash = (dump->hash ^ '=') * 16777619UL & 0xFFFFFFFFUL;
+	for (at = (unsigned char const *)value; *at; at++)
+		dump->hash = (dump->hash ^ *at) * 16777619UL & 0xFFFFFFFFUL;
+	dump->hash = (dump->hash ^ '\n') * 16777619UL & 0xFFFFFFFFUL;
+	if (dump->fields)
+		shadowrun_mode_log("srfield|%s|%s|%s|%s", dump->group, dump->path, location, value);
+}
+
+static void shadowrun_content_dump_tag_named(
+	long index,
+	char *text,
+	size_t size)
+{
+	struct cache_file_tag_instance *instances;
+	long count;
+	long absolute;
+	char group[5];
+
+	instances = cache_files_tag_instances(&count);
+	absolute = index == NONE ? NONE : DATUM_INDEX_TO_ABSOLUTE_INDEX(index);
+	if (index == NONE)
+		snprintf(text, size, "none");
+	else if (!instances || absolute < 0 || absolute >= count)
+		snprintf(text, size, "?%08lx", (unsigned long)index);
+	else
+	{
+		shadowrun_content_group_name((unsigned long)instances[absolute].group_tag, group);
+		snprintf(text, size, "%s:%s", group, shadowrun_content_tag_name(index));
+	}
+}
+
+static void shadowrun_content_dump_element(struct shadowrun_content_dump *dump, byte const *element,
+	struct tag_schema_definition const *definition, short depth, char const *location);
+
+static void shadowrun_content_dump_fields(
+	struct shadowrun_content_dump *dump,
+	byte const *element,
+	struct tag_schema_definition const *definition,
+	long base,
+	short depth,
+	char const *location)
+{
+	struct tag_schema_field const *field;
+
+	if (depth > SHADOWRUN_CONTENT_MAXIMUM_DEPTH)
+		return;
+	for (field = definition->fields; field->type != _tag_schema_terminator; field++)
+	{
+		short item;
+
+		for (item = 0; item < field->count; item++)
+		{
+			long offset = field->offset + (long)item * field->size;
+			byte const *at = element + offset;
+			char here[SHADOWRUN_CONTENT_LOCATION];
+			char value[300];
+
+			snprintf(here, sizeof(here), "%s%s0x%lx", location, location[0] ? "+" : "", base + offset);
+			switch (field->type)
+			{
+			case _tag_schema_reference:
+				shadowrun_content_dump_tag_named(((struct tag_reference const *)at)->index, value, sizeof(value));
+				shadowrun_content_dump_add(dump, here, value);
+				break;
+			case _tag_schema_tag_index:
+				shadowrun_content_dump_tag_named(*(long const *)at, value, sizeof(value));
+				shadowrun_content_dump_add(dump, here, value);
+				break;
+			case _tag_schema_block:
+			{
+				struct tag_block const *block = (struct tag_block const *)at;
+				struct tag_schema_definition const *child = field->definition;
+				long index;
+
+				snprintf(value, sizeof(value), "%ld elements", (long)block->count);
+				shadowrun_content_dump_add(dump, here, value);
+				if (!child || child->size <= 0 || block->count <= 0 || !block->address)
+					break;
+				for (index = 0; index < block->count; index++)
+				{
+					char element_at[SHADOWRUN_CONTENT_LOCATION];
+
+					snprintf(element_at, sizeof(element_at), "%s[%ld]", here, index);
+					shadowrun_content_dump_element(dump, (byte const *)xbox_pointer(block->address) + index * child->size,
+						child, (short)(depth + 1), element_at);
+				}
+				break;
+			}
+			case _tag_schema_data:
+			case _tag_schema_file_data:
+			{
+				struct tag_data const *data = (struct tag_data const *)at;
+				unsigned long hash = 2166136261UL;
+
+				if (field->type == _tag_schema_data && data->size > 0 && data->address)
+				{
+					unsigned char const *bytes = (unsigned char const *)xbox_pointer(data->address);
+					long index;
+
+					for (index = 0; index < data->size; index++)
+						hash = (hash ^ bytes[index]) * 16777619UL & 0xFFFFFFFFUL;
+				}
+				snprintf(value, sizeof(value), "%ld bytes %08lx", (long)data->size, hash);
+				shadowrun_content_dump_add(dump, here, value);
+				break;
+			}
+			case _tag_schema_string:
+			{
+				long length = MIN((long)field->size, (long)sizeof(value) - 1);
+				long index;
+
+				memcpy(value, at, (size_t)length);
+				value[length] = 0;
+				for (index = 0; value[index]; index++)
+				{
+					if ((unsigned char)value[index] < ' ' || value[index] == '|')
+						value[index] = '.';
+				}
+				shadowrun_content_dump_add(dump, here, value);
+				break;
+			}
+			case _tag_schema_struct:
+				shadowrun_content_dump_fields(dump, at, field->definition, base + offset, (short)(depth + 1), location);
+				break;
+			}
+		}
+	}
+}
+
+static void shadowrun_content_dump_element(
+	struct shadowrun_content_dump *dump,
+	byte const *element,
+	struct tag_schema_definition const *definition,
+	short depth,
+	char const *location)
+{
+	static byte covered[SHADOWRUN_CONTENT_MAXIMUM_DEPTH + 1][SHADOWRUN_CONTENT_MAXIMUM_ELEMENT];
+	long size = definition->size;
+	long offset;
+
+	if (depth > SHADOWRUN_CONTENT_MAXIMUM_DEPTH || size <= 0 || size > SHADOWRUN_CONTENT_MAXIMUM_ELEMENT || !element)
+		return;
+	shadowrun_content_dump_fields(dump, element, definition, 0, depth, location);
+	memset(covered[depth], 0, (size_t)size);
+	shadowrun_content_cover(definition, 0, covered[depth], size, 0);
+	for (offset = 0; offset + 4 <= size; offset += 4)
+	{
+		unsigned long word;
+		char here[SHADOWRUN_CONTENT_LOCATION];
+		char value[300];
+
+		if (covered[depth][offset] || covered[depth][offset + 3])
+			continue;
+		memcpy(&word, element + offset, 4);
+		word &= 0xFFFFFFFFUL;
+		if (!word)
+			continue;
+		snprintf(here, sizeof(here), "%s%s0x%lx", location, location[0] ? "+" : "", offset);
+		if (SHADOWRUN_CONTENT_ADDRESS(word))
+			snprintf(value, sizeof(value), "address");
+		else if (shadowrun_content_is_tag_index(word))
+			shadowrun_content_dump_tag_named((long)word, value, sizeof(value));
+		else
+			snprintf(value, sizeof(value), "%08lx", word);
+		shadowrun_content_dump_add(dump, here, value);
+	}
+}
+
+static void shadowrun_content_dump_map(
+	char const *scenario_name)
+{
+	char const *setting = getenv("HALO_SHADOWRUN_DUMP");
+	char const *filter = NULL;
+	struct cache_file_tag_instance *instances;
+	unsigned long map_hash = 2166136261UL;
+	long count;
+	long index;
+
+	if (!setting || !setting[0])
+		return;
+	if (!strncmp(setting, "fields:", 7))
+		filter = setting + 7;
+	instances = cache_files_tag_instances(&count);
+	if (!instances)
+		return;
+	for (index = 0; index < count; index++)
+	{
+		struct cache_file_tag_instance *instance = &instances[index];
+		struct tag_schema_definition const *definition = shadowrun_content_schema((unsigned long)instance->group_tag);
+		struct shadowrun_content_dump dump;
+		char group[5];
+		char const *name = xbox_pointer(instance->name);
+
+		shadowrun_content_group_name((unsigned long)instance->group_tag, group);
+		dump.hash = 2166136261UL;
+		dump.group = group;
+		dump.path = name ? name : "?";
+		dump.fields = filter && filter[0] && name && strstr(name, filter) != NULL;
+		if (definition)
+			shadowrun_content_dump_element(&dump, (byte const *)xbox_pointer(instance->base_address), definition, 0, "");
+		else
+			shadowrun_content_dump_add(&dump, "", "no schema");
+		shadowrun_mode_log("srtag|%s|%s|%08lx", group, dump.path, dump.hash);
+		map_hash = (map_hash ^ dump.hash) * 16777619UL & 0xFFFFFFFFUL;
+	}
+	shadowrun_mode_log("srmap|%s|%ld|%08lx", scenario_name, count, map_hash);
+}
+
 /* ---------- public code */
 
-void shadowrun_content_tags_loaded(
+static void shadowrun_content_tags_merge(
 	char const *scenario_name)
 {
 	char const *report = getenv("HALO_SHADOWRUN_CLASHES");
@@ -1031,6 +1268,14 @@ void shadowrun_content_tags_loaded(
 		scenario_name, found, root_count, source,
 		shadowrun_content.tags_brought, merged, shadowrun_content.fields_filled, shadowrun_content.clashes,
 		shadowrun_content.kept_2004, shadowrun_content.unknown_pointers);
+}
+
+void shadowrun_content_tags_loaded(
+	char const *scenario_name)
+{
+	shadowrun_content_tags_merge(scenario_name);
+	if (shadowrun_mode_active() && !strstr(scenario_name, "levels\\ui\\"))
+		shadowrun_content_dump_map(scenario_name);
 }
 
 boolean shadowrun_content_2005(
