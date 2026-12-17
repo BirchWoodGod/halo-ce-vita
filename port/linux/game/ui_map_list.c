@@ -2239,14 +2239,6 @@ void ui_map_list_row_title(
 		narrow_utf8(entry->lobby_name, name, size);
 	if (!name[0])
 		snprintf(name, (size_t)size, "%s", entry->map_name);
-	/* (the Shadowrun mode's: a row R6's menus name "RNA Yard" wrongly) */
-	{
-		char const *shadowrun_mode_map_title(char const *map, char const *title);
-		char const *title = shadowrun_mode_map_title(entry->map_name, name);
-
-		if (title)
-			snprintf(name, (size_t)size, "%s", title);
-	}
 	/* (without its tag: [CE], [MCC]) */
 	tag = strrchr(name, '[');
 	if (tag && tag > name && tag[-1] == ' ')

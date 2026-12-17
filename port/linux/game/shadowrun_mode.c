@@ -895,38 +895,3 @@ char const *shadowrun_mode_map_name(
 	}
 	return NULL;
 }
-
-/* a map-select row's title where the menus' own is wrong: R6's ui.map
-names four arenas "RNA Yard" (its map list was left so; R6 ships only
-carousel.map, which plays here as carousel_r6), so in Shadowrun mode such
-a row of another map takes Halo Classic Hub's name, or the 2004 build's
-where HCH has none. NULL to keep the title */
-char const *shadowrun_mode_map_title(
-	char const *map,
-	char const *title)
-{
-	static char const *const names_2004[][2] =
-	{
-		{ "sidewinder", "Sidewinder" },
-		{ "damnation", "Damnation" },
-	};
-	char const *file = map;
-	short index;
-
-	if (!map || !title || !shadowrun_mode_active() || strcmp(title, "RNA Yard"))
-		return NULL;
-	while (strpbrk(file, "\\/"))
-		file = strpbrk(file, "\\/") + 1;
-	if (!_strnicmp(file, "carousel_r6", 11) || !_strnicmp(file, "missionlet", 10))
-		return NULL;
-	if (shadowrun_mode_map_name(file))
-		return shadowrun_mode_map_name(file);
-	for (index = 0; index < (short)NUMBEROF(names_2004); index++)
-	{
-		size_t length = strlen(names_2004[index][0]);
-
-		if (!_strnicmp(file, names_2004[index][0], length) && (!file[length] || file[length] == '@' || file[length] == '.'))
-			return names_2004[index][1];
-	}
-	return NULL;
-}
