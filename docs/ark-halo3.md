@@ -138,7 +138,7 @@ generator, or the plugins' commit, and check the maps still read.
   the runs agree. `python3 -m pytest tools/test_state_trace_diff.py` tests the
   tool itself.
 - The CI tests (`.github/actions/linux-tests`) and
-  `tools/test_determinism_local.py` (Halo's own replays).
+  `tools/test_determinism.py` (Halo's own replays).
 - Code under `source/` is also built for the consoles: a change there needs
   `ninja xbox` before it is merged.
 - **Hooks in the shared code.** A call from `source/` into the mode is one

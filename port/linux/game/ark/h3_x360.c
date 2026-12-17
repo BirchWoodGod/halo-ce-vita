@@ -730,9 +730,9 @@ H3X_ALIGN unsigned long h3x_tiled_size(unsigned long blocks_wide, unsigned long 
 level less than 32 blocks high (or wide) fills only part of its last tiles, and the 360 keeps it in no more:
 Floodgate's clouds_horizon_distant_color (512x32 DXT5) is 55296 bytes in its page, not 65536 - the whole tiles' size
 did not fit, the required page's bytes past its own (its mips, then other bitmaps') were read instead, and its clouds
-drew a coloured checkerboard; the Phantom's 384x393 maps (182256, 91120) were refused. Each matches the furthest offset
+drew a colored checkerboard; the Phantom's 384x393 maps (182256, 91120) were refused. Each matches the furthest offset
 exactly. The furthest block is in the last two rows of tiles (the 360 lays a tile's halves out among its
-neighbours'): those rows are looked at whole. HALO_H3X_TILED_SIZE=whole: the whole tiles, as before */
+neighbors'): those rows are looked at whole. HALO_H3X_TILED_SIZE=whole: the whole tiles, as before */
 H3X_ALIGN unsigned long h3x_tiled_extent(unsigned long blocks_wide, unsigned long blocks_high, unsigned long block_bytes)
 {
 	static int whole = -1;
