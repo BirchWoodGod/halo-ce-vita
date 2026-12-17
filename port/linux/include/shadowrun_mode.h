@@ -76,6 +76,11 @@ char const *shadowrun_mode_version_name(short version);
 /* (a client) the host's version, played in place of the setting until a
 game this machine hosts or plays alone (NONE: the setting's) */
 void shadowrun_mode_set_host_version(short version);
+/* this machine's own version (its setting), whoever hosts */
+short shadowrun_mode_own_version(void);
+/* the version a host said in its options (shadowrun_network.c reads
+them), NONE none heard */
+short shadowrun_mode_host_options_version(void);
 
 /* where its two builds draw or play a feature differently, both are kept
 as styles, one picked per feature (shadowrun_mode_style): its default

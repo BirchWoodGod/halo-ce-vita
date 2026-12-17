@@ -185,28 +185,39 @@ void shadowrun_mode_set_host_version(
 	shadowrun_host_version = version >= 0 && version < NUMBER_OF_SHADOWRUN_VERSIONS ? version : NONE;
 }
 
-short shadowrun_mode_version(
+/* this machine's own version, whoever hosts */
+short shadowrun_mode_own_version(
 	void)
 {
 	char const *config_string(char const *name);
-	char const *value;
+	char const *value = getenv("HALO_SHADOWRUN_TEST_VERSION");
 	char const *content;
 	short version;
 
-	if (shadowrun_host_version != NONE)
-		return shadowrun_host_version;
-	/* (config.toml's [shadowrun] version, or HALO_SHADOWRUN_VERSION; the
-	older HALO_SHADOWRUN_CONTENT=2004 or 2005 the same) */
-	value = config_string("shadowrun.version");
-	content = getenv("HALO_SHADOWRUN_CONTENT");
-	if ((!value || !*value || !strcmp(value, "complete")) && content && *content)
-		value = content;
+	/* (HALO_SHADOWRUN_TEST_VERSION: another version, for tests of a host
+	and a client on different ones; then config.toml's [shadowrun] version,
+	or HALO_SHADOWRUN_VERSION; the older HALO_SHADOWRUN_CONTENT=2004 or
+	2005 the same) */
+	if (!value || !*value)
+	{
+		value = config_string("shadowrun.version");
+		content = getenv("HALO_SHADOWRUN_CONTENT");
+		if ((!value || !*value || !strcmp(value, "complete")) && content && *content)
+			value = content;
+	}
 	for (version = 0; value && version < NUMBER_OF_SHADOWRUN_VERSIONS; version++)
 	{
 		if (!_stricmp(value, shadowrun_version_names[version]))
 			return version;
 	}
 	return _shadowrun_version_complete;
+}
+
+/* the version played: a client's host's, once heard, else its own */
+short shadowrun_mode_version(
+	void)
+{
+	return shadowrun_host_version != NONE ? shadowrun_host_version : shadowrun_mode_own_version();
 }
 
 /* each feature's default style: the better build's on every map (2005's
@@ -692,32 +703,15 @@ static struct
 	boolean heard;
 	char hud[9], wheel[9], buy_menu[9], version[9];
 	unsigned char flags, summon, tree, drops;
-	/* the version said to the player last (its own when none) */
+	/* the version logged last */
 	char version_said[9];
 } shadowrun_host_options;
 
-/* this machine's version: config.toml's, "complete" without the setting */
+/* this machine's version's name ("complete" without the setting) */
 static char const *shadowrun_own_version(
 	void)
 {
-	char const *config_string(char const *name);
-	char const *value = getenv("HALO_SHADOWRUN_TEST_VERSION");
-
-	/* (HALO_SHADOWRUN_TEST_VERSION: another version, for tests of a host
-	and a client on different ones) */
-	static char const *const names[] = { "complete", "2004", "2005", "r6" };
-	int index;
-
-	if (!value || !value[0])
-		value = config_string("shadowrun.version");
-	/* (one of shadowrun.version's four values, as the version setting
-	reads them: anything else is the complete one) */
-	for (index = 0; value && index < (int)(sizeof(names) / sizeof(names[0])); index++)
-	{
-		if (!_stricmp(value, names[index]))
-			return names[index];
-	}
-	return "complete";
+	return shadowrun_mode_version_name(shadowrun_mode_own_version());
 }
 
 /* joined to a host (in its lobby or its game) that said its options lately */
@@ -797,18 +791,24 @@ void shadowrun_mode_host_options_read(
 			shadowrun_host_options.version, shadowrun_host_options.hud, shadowrun_host_options.wheel,
 			shadowrun_host_options.buy_menu, (unsigned)shadowrun_host_options.flags);
 	}
-	/* (another version than this machine's: said once, in its game) */
-	if (strcmp(shadowrun_host_options.version_said, shadowrun_host_options.version))
-	{
-		strcpy(shadowrun_host_options.version_said, shadowrun_host_options.version);
-		if (strcmp(shadowrun_host_options.version, shadowrun_own_version()))
-		{
-			char text[96];
+	/* (the version is played from the next map, and said on the HUD once
+	the round is in play: shadowrun_network.c) */
+	strcpy(shadowrun_host_options.version_said, shadowrun_host_options.version);
+}
 
-			snprintf(text, sizeof(text), "Playing the host's version: %s.", shadowrun_mode_version_label(shadowrun_host_options.version));
-			shadowrun_mode_say(text);
-		}
+short shadowrun_mode_host_options_version(
+	void)
+{
+	short version;
+
+	if (!shadowrun_host_options.heard || !shadowrun_host_options.version[0])
+		return NONE;
+	for (version = 0; version < NUMBER_OF_SHADOWRUN_VERSIONS; version++)
+	{
+		if (!_stricmp(shadowrun_host_options.version, shadowrun_version_names[version]))
+			return version;
 	}
+	return _shadowrun_version_complete;
 }
 
 char const *shadowrun_mode_option_string(

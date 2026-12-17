@@ -16,7 +16,8 @@ buy menu would and applies it. Both are laid out here, little endian,
 version 1 first.
 
 State: version, flags (buy phase 0x01, between rounds 0x02, menus closed
-0x04, game over 0x08, artifact taken 0x10, capturing 0x20), round (u16),
+0x04, game over 0x08, artifact taken 0x10, capturing 0x20; 0x40 and 0x80
+unused), round (u16),
 rounds won red/blue (u16 each), team lives red/blue (u8 each), phase
 start and round start (game ticks, i32 each), capture count (i16), the
 entries' count, then each entry (SHADOWRUN_NETWORK_ENTRY_SIZE): the
@@ -221,8 +222,6 @@ static void shadowrun_network_send_state(
 	if (round.game_over) flags |= 0x08;
 	if (round.artifact_taken) flags |= 0x10;
 	if (round.capturing) flags |= 0x20;
-	/* (the host's version of the game, shadowrun.version: 0x40 and 0x80) */
-	flags |= (byte)((shadowrun_mode_version() & 3) << 6);
 	message[0] = SHADOWRUN_NETWORK_VERSION;
 	message[1] = flags;
 	put16(message + 2, PIN(round.round, 0, 0xFFFF));
@@ -352,35 +351,58 @@ static void shadowrun_network_host_request(
 
 /* ---------- a client */
 
-/* the host's version of the game (shadowrun.version), played here from the
-next map on where this machine's differs, and said once to its players:
-the tags of a map are merged as it loads (shadowrun_content.c) */
+/* the host's version of the game (shadowrun.version, from its options),
+played here from the next map on where this machine's differs: the tags
+of a map are merged as it loads (shadowrun_content.c). Heard in the
+host's lobby, the map loads as the host's already. Said once on the HUD,
+when the round is in play: a client first hears the state as the map
+loads, before its HUD shows messages */
+static wchar_t shadowrun_network_version_message[HUD_MESSAGE_MAXIMUM_LENGTH + 1];
+
 static void shadowrun_network_host_version(
 	short version)
 {
 	static short told = NONE;
 	short played = shadowrun_content_version_played();
-	wchar_t message[HUD_MESSAGE_MAXIMUM_LENGTH + 1];
+	char const *name = version == _shadowrun_version_complete ? "Complete" : version == _shadowrun_version_r6 ? "R6" :
+		shadowrun_mode_version_name(version);
 	char text[HUD_MESSAGE_MAXIMUM_LENGTH + 1];
-	short local_player_index;
 	int index;
 
-	if (version == shadowrun_mode_version() && (played == NONE || played == version))
+	if (version == NONE)
 		return;
 	shadowrun_mode_set_host_version(version);
-	if (played == NONE || played == version || told == version)
+	if (played == NONE || told == version || (played == version && version == shadowrun_mode_own_version()))
 		return;
 	told = version;
-	shadowrun_mode_log("network: the host plays version %s, this map loaded as %s: the host's from the next map",
-		shadowrun_mode_version_name(version), shadowrun_mode_version_name(played));
-	snprintf(text, sizeof(text), "Host plays Shadowrun %s: yours from next map",
-		version == _shadowrun_version_complete ? "Complete" : version == _shadowrun_version_r6 ? "R6" :
-		shadowrun_mode_version_name(version));
+	if (played == version)
+	{
+		shadowrun_mode_log("network: the host plays version %s (this machine's is %s), as this map loaded",
+			shadowrun_mode_version_name(version), shadowrun_mode_version_name(shadowrun_mode_own_version()));
+		snprintf(text, sizeof(text), "Host plays Shadowrun %s", name);
+	}
+	else
+	{
+		shadowrun_mode_log("network: the host plays version %s, this map loaded as %s: the host's from the next map",
+			shadowrun_mode_version_name(version), shadowrun_mode_version_name(played));
+		snprintf(text, sizeof(text), "Host plays Shadowrun %s: yours from next map", name);
+	}
 	for (index = 0; text[index]; index++)
-		message[index] = (wchar_t)(unsigned char)text[index];
-	message[index] = 0;
+		shadowrun_network_version_message[index] = (wchar_t)(unsigned char)text[index];
+	shadowrun_network_version_message[index] = 0;
+}
+
+static void shadowrun_network_version_message_show(
+	struct shadowrun_network_round const *round)
+{
+	short local_player_index;
+
+	if (!shadowrun_network_version_message[0] || round->buy_phase || round->between_rounds || round->game_over)
+		return;
 	for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
-		hud_print_message(local_player_index, message);
+		hud_print_message(local_player_index, shadowrun_network_version_message);
+	shadowrun_network_version_message[0] = 0;
+	shadowrun_mode_log("network: the host's version told on the screen");
 }
 
 static void shadowrun_network_client_state(
@@ -399,6 +421,7 @@ static void shadowrun_network_client_state(
 	if (shadowrun_mode_active() && size >= 2 && bytes[0] == 'S' && bytes[1] == 'O')
 	{
 		shadowrun_mode_host_options_read(bytes, size);
+		shadowrun_network_host_version(shadowrun_mode_host_options_version());
 		return;
 	}
 	if (!shadowrun_mode_active() || !network_game_distributed_client() || !player_data ||
@@ -416,7 +439,6 @@ static void shadowrun_network_client_state(
 	round.game_over = (bytes[1] & 0x08) != 0;
 	round.artifact_taken = (bytes[1] & 0x10) != 0;
 	round.capturing = (bytes[1] & 0x20) != 0;
-	shadowrun_network_host_version((short)(bytes[1] >> 6));
 	round.round = get16u(bytes + 2);
 	round.team_rounds[0] = get16u(bytes + 4);
 	round.team_rounds[1] = get16u(bytes + 6);
@@ -439,6 +461,8 @@ static void shadowrun_network_client_state(
 		races = count ? tail : NULL;
 		shadowrun_mode_host_options_read(tail + count, tail_size - (int)count);
 	}
+	shadowrun_network_host_version(shadowrun_mode_host_options_version());
+	shadowrun_network_version_message_show(&round);
 	for (index = 0; index < count; index++)
 	{
 		byte const *at = bytes + SHADOWRUN_NETWORK_HEADER_SIZE + index * SHADOWRUN_NETWORK_ENTRY_SIZE;
