@@ -3085,8 +3085,8 @@ slot_hud_done:
 	the 2004 build, which marks the artifact for both teams: over its
 	carrier in red, lying loose in blue, and for the carrier its delivery
 	point in yellow; each with its distance in meters (a world unit is ten
-	feet). One pinned to the window's edge when it is off it; none behind
-	the camera */
+	feet). One pinned to the window's edge when it is off it, or to the
+	side it is nearer when it is behind the camera */
 	{
 		int config_boolean(const char *name);
 		struct shadowrun_hud_state objective_state;
@@ -3109,11 +3109,25 @@ slot_hud_done:
 				real meters = 3.048f * sqrtf(distance_squared3d(&position, &self->object.bounding_sphere_center));
 
 				matrix4x3_transform_point(&render.frustum.world_to_view, &position, &view_point);
-				if (!render_camera_view_to_screen(&render.camera, &render.frustum, &view_point, &screen))
-					continue;
-				screen.x -= (real)render.camera.viewport_bounds.x0;
-				screen.y -= (real)render.camera.viewport_bounds.y0;
-				x = (short)PIN(screen.x, (real)(window.x0 + 12), (real)(window.x1 - 12));
+				if (render_camera_view_to_screen(&render.camera, &render.frustum, &view_point, &screen))
+				{
+					screen.x -= (real)render.camera.viewport_bounds.x0;
+					screen.y -= (real)render.camera.viewport_bounds.y0;
+				}
+				else
+				{
+					/* (behind the camera: pinned to the side it is nearer, half
+					way down, so the way to turn is shown) */
+					real_vector3d right, offset;
+
+					cross_product3d(&render.camera.forward, &render.camera.up, &right);
+					vector_from_points3d(&render.camera.position, &position, &offset);
+					screen.x = dot_product3d(&offset, &right) >= 0.0f ? (real)window.x1 : (real)window.x0;
+					screen.y = (real)((window.y0 + window.y1) / 2 - 2 * line_height);
+				}
+				/* (inside the essence and health columns, its distance clear
+				of them) */
+				x = (short)PIN(screen.x, (real)(window.x0 + 40), (real)(window.x1 - 40));
 				/* (pinned below the weapon and grenade panels, a third down) */
 				y = (short)PIN(screen.y, (real)(window.y0 + (window.y1 - window.y0) / 3),
 					(real)(window.y1 - 2 * line_height - 4));
