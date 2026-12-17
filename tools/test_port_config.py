@@ -3951,6 +3951,12 @@ def test_value_lists_agree(program, directory, kind):
 		numbers = [int(value) for value in values]
 		check(min(numbers) == least and max(numbers) == cap,
 			f"value_lists/{kind}: {key} offers {values}, the build takes {least} to {cap}")
+	# (#2744: a --console-limits build holds 1024 particles at most,
+	# halo_port_capacity.h's HALO_PORT_MAXIMUM_PARTICLES)
+	if "-DHALO_CONSOLE_LIMITS" in DEFINES[kind]:
+		values = homes.get("display.particle_limit", {}).get("settings_rows.c's all")
+		check(bool(values) and max(int(value) for value in values) == 1024,
+			f"value_lists/{kind}: display.particle_limit offers {values}, the build takes 1024 at most")
 
 
 def test_all_table_keys():

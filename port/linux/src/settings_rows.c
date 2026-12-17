@@ -1907,8 +1907,16 @@ static const struct
 	{ "display.direct_camera", "INSTANT AIM", "The view turns in the same frame you move.", NULL, NULL, NULL },
 	{ "display.custom_edition_far_clip", "CE FAR CLIP", "Draw Custom Edition maps to 2250, as Chimera does.", NULL,
 	  NULL, NULL },
+	/* (halo_port_capacity.h's HALO_PORT_MAXIMUM_PARTICLES: a build with
+	the console's tables, configure.py --console-limits, or the original
+	Xbox's, holds 1024 at most) */
+#if defined(HALO_CONSOLE_LIMITS) || defined(HALO_XBOX_CONSOLE)
+	{ "display.particle_limit", "PARTICLES", "The most particles at once. The Xbox's was 1024.", "512|1024",
+	  NULL, NULL },
+#else
 	{ "display.particle_limit", "PARTICLES", "The most particles at once. The Xbox's was 1024.",
 	  "512|1024|2048|4096", NULL, NULL },
+#endif
 	{ "display.particle_ticks", "30 HZ PARTICLES", "Move loose particles 30 times a second, as the Xbox did.", NULL,
 	  NULL, NULL },
 	{ "display.dynamic_light_limit", "DYNAMIC LIGHTS", "The most lights from shots and explosions at once.",
