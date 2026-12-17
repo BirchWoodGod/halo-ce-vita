@@ -1333,8 +1333,8 @@ boolean shadowrun_buy_menu_apply_rack(
 /* a test's switch (HALO_SHADOWRUN_TEST_PLAN, logged): the first local
 player's steps, comma-separated, one each second and the next once it is
 done: buy:<item name> (bought through the open menu, as its select button
-does), round (waits for the round to be played), close (the menu shut),
-select:<slot> (the wheel's choice), cast (the grenade button, a few ticks),
+does), round (waits for the round to be played), close (the menu shut, as B
+or Done shut it: for the rest of the buy phase), select:<slot> (the wheel's choice), cast (the grenade button, a few ticks),
 wait:<seconds>, grenades:<count>. Through the same calls as a player's buttons, so a network
 client's purchases and casts go to its host as a player's would */
 /* its hints (both builds, 30 of them): the globals tag's Shadowrun
@@ -1532,7 +1532,10 @@ static void shadowrun_test_plan(
 		}
 	}
 	else if (!strcmp(text, "close"))
-		shadowrun_buy_menu_close(local_player_index);
+	{
+		/* (as a player's B or Done: shut for the rest of the buy phase) */
+		shadowrun_buy_menu_shut(local_player_index, menu);
+	}
 	else if (!strncmp(text, "select:", 7))
 	{
 		shadowrun_abilities_select(player_index, atol(text + 7));
