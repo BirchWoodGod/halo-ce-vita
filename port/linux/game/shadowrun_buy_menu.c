@@ -172,6 +172,13 @@ struct shadowrun_buy_menu
 {
 	boolean open;              /* 0x724 */
 	boolean wheel_open;        /* 0x725 */
+	/* (port: shut by the player in this buy phase, not opened again till
+	the next: shadowrun_buy_menu_open_for_phase) */
+	boolean shut_this_phase;
+	long phase_time; /* (the last tick its buy phase opened it: a new phase after a gap) */
+	boolean start_pressed;
+	boolean start_held;
+	boolean start_shut; /* (shut by START, still held: not the pause menu's) */
 	boolean gifts;             /* 0x72C */
 	boolean blink;             /* 0x738 */
 	long page;                 /* 0x728 */
@@ -274,6 +281,19 @@ static struct shadowrun_buy_item shadowrun_buy_items[NUMBER_OF_SHADOWRUN_BUY_ITE
 };
 
 /* an item's row is on the open map's menu */
+
+/* the menu shut by its player (B on its first page, Done, its button or
+START): in the buy phase, kept shut till the phase ends (port: FASA's
+held it open, and a player had no way out of it) */
+static void shadowrun_buy_menu_shut(
+	short local_player_index,
+	struct shadowrun_buy_menu *menu)
+{
+	if (game_engine_shadowrun_menus_held())
+		menu->shut_this_phase = TRUE;
+	shadowrun_buy_menu_close(local_player_index);
+}
+
 static boolean shadowrun_buy_item_present(
 	long item)
 {
@@ -783,9 +803,9 @@ static void shadowrun_buy_menu_select(
 	switch (entry->id)
 	{
 	case 0x00:
-		/* Done (its game type may hold the menu open) */
-		if (!game_engine_shadowrun_menus_held())
-			shadowrun_buy_menu_close(local_player_index);
+		/* Done (port: FASA's game type held the menu open through the buy
+		phase, opening it each tick; here it shuts till the next phase) */
+		shadowrun_buy_menu_shut(local_player_index, menu);
 		return;
 	case 0x02:
 	case 0x03:
@@ -843,8 +863,7 @@ static void shadowrun_buy_menu_back(
 	}
 	if (menu->page == _shadowrun_page_top)
 	{
-		if (!game_engine_shadowrun_menus_held())
-			shadowrun_buy_menu_close(local_player_index);
+		shadowrun_buy_menu_shut(local_player_index, menu);
 		return;
 	}
 	shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_page);
@@ -1076,8 +1095,36 @@ boolean shadowrun_buy_menu_takes_start(
 	short local_player_index)
 {
 	return shadowrun_mode_active() && game_engine_shadowrun_running() &&
-		shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005 &&
+		(shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005 ||
+			shadowrun_buy_menu_is_open(local_player_index) ||
+			(shadowrun_buy_menu_get(local_player_index) && shadowrun_buy_menu_get(local_player_index)->start_shut)) &&
 		local_player_get_player_index(local_player_index) != NONE;
+}
+
+void shadowrun_buy_menu_open_for_phase(
+	short local_player_index)
+{
+	struct shadowrun_buy_menu *menu = shadowrun_buy_menu_get(local_player_index);
+
+	long now = game_time_get();
+
+	if (!menu)
+		return;
+	/* (a new buy phase: shut in the last one, or between the rounds, is
+	forgotten) */
+	if (menu->phase_time != now && menu->phase_time != now - 1)
+		menu->shut_this_phase = FALSE;
+	menu->phase_time = now;
+	if (!menu->shut_this_phase)
+		shadowrun_buy_menu_open(local_player_index);
+}
+
+boolean shadowrun_buy_menu_takes_input(
+	short local_player_index)
+{
+	struct shadowrun_buy_menu *menu = shadowrun_mode_active() ? shadowrun_buy_menu_get(local_player_index) : NULL;
+
+	return menu && (menu->open || menu->wheel_open);
 }
 
 boolean shadowrun_buy_menu_is_open(
@@ -1902,6 +1949,16 @@ void shadowrun_buy_menu_player_input(
 	menu->accept_held = accept;
 	menu->back_held = back;
 	menu->toggle_held = toggle;
+	{
+		boolean start = gamepad && gamepad->buttons[_gamepad_binary_button_start];
+
+		menu->start_pressed |= start && !menu->start_held;
+		menu->start_held = start;
+		if (!start)
+			menu->start_shut = FALSE;
+	}
+	if (!game_engine_shadowrun_menus_held())
+		menu->shut_this_phase = FALSE;
 	if (new_tick && unit_index == NONE)
 	{
 		shadowrun_hint_input(menu);
@@ -1922,10 +1979,18 @@ void shadowrun_buy_menu_player_input(
 		if (menu->toggle_pressed)
 		{
 			if (menu->open)
-				shadowrun_buy_menu_close(local_player_index);
+				shadowrun_buy_menu_shut(local_player_index, menu);
 			else
 				shadowrun_buy_menu_open(local_player_index);
 		}
+		/* (port: START, or the keyboard's pause key, shuts an open menu in
+		either style: shadowrun_buy_menu_takes_start) */
+		else if (menu->open && menu->start_pressed)
+		{
+			shadowrun_buy_menu_shut(local_player_index, menu);
+			menu->start_shut = TRUE;
+		}
+		menu->start_pressed = FALSE;
 		if (menu->open)
 		{
 			if (menu->accept_pressed)

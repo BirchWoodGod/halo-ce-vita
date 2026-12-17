@@ -928,7 +928,7 @@ static void shadowrun_engine_update(
 			if (local_player_get_player_index(local_player_index) == NONE)
 				continue;
 			if (shadowrun_globals.buy_phase)
-				shadowrun_buy_menu_open(local_player_index);
+				shadowrun_buy_menu_open_for_phase(local_player_index);
 			else if (shadowrun_globals.buy_menus_closed && !shadowrun_globals.client_menus_closed)
 				shadowrun_buy_menu_close(local_player_index);
 		}
@@ -989,7 +989,7 @@ static void shadowrun_engine_update(
 			for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
 			{
 				if (local_player_get_player_index(local_player_index) != NONE)
-					shadowrun_buy_menu_open(local_player_index);
+					shadowrun_buy_menu_open_for_phase(local_player_index);
 			}
 		}
 		if (now > shadowrun_globals.phase_start_time + settings->buy_seconds * TICKS_PER_SECOND)

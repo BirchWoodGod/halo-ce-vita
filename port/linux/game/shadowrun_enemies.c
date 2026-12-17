@@ -97,6 +97,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/units.h"
 #include "game/game.h"
 #include "game/players.h"
+#include "game/game_engine.h"
 #include "ai/ai.h"
 #include "ai/actors.h"
 #include "ai/actor_types.h"
@@ -1158,6 +1159,60 @@ long shadowrun_enemies_place_near_player(
 	return placed;
 }
 
+/* the 2004 build's campaign, sp2 on Longest, with pickups (port: FASA
+placed none there, no weapon or item at all; a few of its own, placed as it
+starts, by the encounters they come after: the start's room, the basement,
+the warehouse floor and the roof) */
+static struct
+{
+	unsigned long group_tag;
+	char const *name;
+	real x, y, z;
+} const shadowrun_sp2_pickups[] =
+{
+	/* (the start, beside the containers) */
+	{ 'weap', "weapons\\shotgun\\shotgun", 9.6f, -22.6f, -1.6f },
+	{ 'eqip', "powerups\\shotgun ammo\\shotgun ammo", 9.6f, -23.4f, -1.6f },
+	{ 'eqip', "powerups\\assault rifle ammo\\assault rifle ammo", 10.2f, -26.2f, -1.6f },
+	{ 'eqip', "weapons\\frag grenade\\frag grenade", 10.8f, -26.4f, -1.6f },
+	/* (the basement's first squad's place) */
+	{ 'eqip', "powerups\\pistol ammo\\pistol ammo", 0.8f, -24.9f, -1.6f },
+	{ 'eqip', "powerups\\assault rifle ammo\\assault rifle ammo", 1.0f, -23.4f, -1.6f },
+	/* (the warehouse floor, upstairs) */
+	{ 'weap', "weapons\\sniper rifle\\sniper rifle", -1.3f, -23.9f, 4.4f },
+	{ 'eqip', "powerups\\sniper rifle ammo\\sniper rifle ammo", -1.8f, -24.4f, 4.4f },
+	{ 'eqip', "weapons\\frag grenade\\frag grenade", -4.3f, -22.1f, 4.1f },
+	/* (the roof, before the last squad) */
+	{ 'weap', "weapons\\rocket launcher\\rocket launcher", -2.6f, -16.2f, 10.4f },
+	{ 'eqip', "powerups\\rocket launcher ammo\\rocket launcher ammo", -3.2f, -16.6f, 10.4f },
+};
+
+static void shadowrun_sp2_pickups_place(
+	void)
+{
+	char const *name = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
+	short index;
+	short placed = 0;
+
+	if (!name || _stricmp(name, "levels\\test\\longest\\sp2") || game_engine_running())
+		return;
+	for (index = 0; index < (short)NUMBEROF(shadowrun_sp2_pickups); index++)
+	{
+		long definition_index = tag_loaded(shadowrun_sp2_pickups[index].group_tag, shadowrun_sp2_pickups[index].name);
+		struct object_placement_data data;
+
+		if (definition_index == NONE)
+			continue;
+		object_placement_data_new(&data, definition_index, NONE);
+		data.position.x = shadowrun_sp2_pickups[index].x;
+		data.position.y = shadowrun_sp2_pickups[index].y;
+		data.position.z = shadowrun_sp2_pickups[index].z;
+		if (object_new(&data) != NONE)
+			placed++;
+	}
+	shadowrun_mode_log("campaign: sp2: %d of %d pickups placed", placed, (int)NUMBEROF(shadowrun_sp2_pickups));
+}
+
 void shadowrun_enemies_update(
 	void)
 {
@@ -1169,6 +1224,9 @@ void shadowrun_enemies_update(
 	if (!shadowrun_mode_active() || now == last_time)
 		return;
 	last_time = now;
+	/* (as the map starts, and again as it restarts) */
+	if (now == 2)
+		shadowrun_sp2_pickups_place();
 	shadowrun_unused_squad_update();
 	/* (its 0x167090: each piece hurts every other tick, and goes at its end) */
 	for (fire = 0; fire < MAXIMUM_SHADOWRUN_FIRE; fire++)
