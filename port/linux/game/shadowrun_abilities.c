@@ -4852,9 +4852,11 @@ static void shadowrun_race_update(
 			}
 			if (effect != NONE)
 				effect_new_from_object(effect, unit_index, unit_index, NONE, 0.0f, 0.0f, NULL, NULL);
-			shadowrun_mode_log("race: %s %08lX healed to %.2f (essence %.1f)",
-				shadowrun_abilities_race_name(shadowrun_player_race(unit->unit.player_index)),
-				(unsigned long)unit_index, unit->object.body_vitality, abilities->essence);
+			/* (logged once it is whole: a heal a second filled the log) */
+			if (unit->object.body_vitality >= 1.0f)
+				shadowrun_mode_log("race: %s %08lX healed to %.2f (essence %.1f)",
+					shadowrun_abilities_race_name(shadowrun_player_race(unit->unit.player_index)),
+					(unsigned long)unit_index, unit->object.body_vitality, abilities->essence);
 		}
 		abilities->heal_ticks = abilities->heal_ticks == 0 ? TICKS_PER_SECOND : abilities->heal_ticks - 1;
 	}
