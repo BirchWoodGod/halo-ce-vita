@@ -1599,6 +1599,15 @@ boolean game_engine_shadowrun_running(
 	return shadowrun_mode_active() && game_engine && game_engine->type == game_engine_shadowrun;
 }
 
+/* port: the rounds a team needs to win the game (its globals' 0x98), 0
+without its game type: what a listing says it plays to, the variant's
+score being unused */
+long game_engine_shadowrun_rounds_to_win(
+	void)
+{
+	return game_engine_shadowrun_running() ? shadowrun_globals.settings.rounds_to_win : 0;
+}
+
 long game_engine_shadowrun_money(
 	long player_index)
 {
