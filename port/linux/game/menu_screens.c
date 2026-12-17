@@ -228,7 +228,7 @@ static char const *const network_main[] =
 {
 	"network.online", "network.allow_upnp", "network.map_downloads", "network.map_downloads_from_host",
 	"network.join_from_clipboard", "network.copy_to_clipboard", "display.join_screen",
-	">updates", ">chat", ">privacy", ">bots", NULL
+	">updates", ">chat", ">privacy", NULL
 };
 static char const *const network_updates[] =
 {
@@ -243,19 +243,14 @@ static char const *const network_privacy[] =
 	"network.report_hosted_games", "network.report_events", "network.report_joined_games", "crash_reports.upload",
 	"discord.presence", "discord.show_server_name", "discord.show_join", NULL
 };
-/* (the multiplayer bots, port/linux/game/mpbots.c: a build without them has
-none of these rows, and so no BOTS) */
-static char const *const network_bots[] =
-{
-	"mpbots.count", "mpbots.skill", "mpbots.teams", "mpbots.vehicles", "mpbots.routes", NULL
-};
+/* (the multiplayer bots are GAME SETUP's BOTS, menu_functions.c, and the
+Delta Guide's GAME page's: no page here) */
 static struct screen_page const network_pages[] =
 {
 	{ "main", NULL, NULL, network_main },
 	{ "updates", "UPDATES", "Update checks, and which builds you get.", network_updates },
 	{ "chat", "CHAT", "Text chat and the word filter.", network_chat },
 	{ "privacy", "PRIVACY", "What stats and reports are sent.", network_privacy },
-	{ "bots", "BOTS", "Computer players in split screen games.", network_bots },
 };
 
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
@@ -375,6 +370,10 @@ static struct
 	long under_tag;
 	/* the controller of the last button */
 	short controller;
+	/* a nested page's frame: the screen's header picture left out (its
+	title is the page's: menu_screens_render), and whether one was */
+	boolean header_hidden;
+	boolean header_left_out;
 } menu_screens;
 
 /* ---------- the screens of the other files */
@@ -395,6 +394,8 @@ extern struct menu_screen_class const menu_main_screen;
 boolean menu_main_should_open(void);
 extern struct menu_screen_class const menu_game_setup_screen;
 boolean menu_game_setup_should_open(void);
+extern struct menu_screen_class const menu_map_select_screen;
+boolean menu_map_select_should_open(void);
 boolean virtual_keyboard_active(void);
 #ifndef HALO_CONSOLE_NO_CONTROLS
 extern struct menu_screen_class const menu_controls_screen;
@@ -1441,6 +1442,12 @@ boolean menu_screens_widget_frame(
 		char const *name;
 		short x, y;
 
+		if (pc_menu_widget_child(tag_name, child, &name, &x, &y) && menu_screens.header_hidden &&
+			strstr(name, "header_"))
+		{
+			menu_screens.header_left_out = TRUE;
+			continue;
+		}
 		if (pc_menu_widget_child(tag_name, child, &name, &x, &y) && !prompt_widget(name) &&
 			pc_menu_widget_look(name, &child_look) && child_look.bitmap && !child_look.font && !child_look.child_count)
 		{
@@ -1645,6 +1652,15 @@ void menu_screens_close(
 	close_screen();
 }
 
+boolean menu_screens_open_class(
+	struct menu_screen_class const *class)
+{
+	if (!class || !ui_overlay_available())
+		return FALSE;
+	open_class(class);
+	return TRUE;
+}
+
 boolean menu_screens_open_widget(
 	char const *name)
 {
@@ -1694,13 +1710,20 @@ boolean menu_screens_over_menus(
 boolean menu_screens_widgets_shown(
 	void)
 {
-	return menu_screens.active && menu_screens.class == &menu_game_setup_screen;
+	return menu_screens.active &&
+		(menu_screens.class == &menu_game_setup_screen || menu_screens.class == &menu_map_select_screen);
 }
 
 boolean menu_screens_active(
 	void)
 {
 	return menu_screens.active;
+}
+
+boolean menu_screens_main_menu_up(
+	void)
+{
+	return menu_screens.active && menu_screens.class == &menu_main_screen;
 }
 
 /* each frame (ui_widget.c's process_ui_widgets), before the menus: the
@@ -1734,14 +1757,17 @@ void menu_screens_update(
 	/* (the main menu, and GAME SETUP and the game type editor, on the
 	overlay whenever their screen of widgets is the screen up and nothing
 	else of the overlay's is: menu_main.c, menu_game_setup.c) */
+	/* (GAME SETUP's in the Xbox's menus too, which have it: menu_tags.c) */
 	if (!menu_screens.active && !menu_screens.suspended && menu_open &&
-		!strcmp(config_string("display.menus_engine"), "overlay") && pc_menus_chupathingy() && ui_overlay_available() &&
+		!strcmp(config_string("display.menus_engine"), "overlay") && ui_overlay_available() &&
 		!virtual_keyboard_active())
 	{
-		if (menu_main_should_open())
+		if (pc_menus_chupathingy() && menu_main_should_open())
 			open_class(&menu_main_screen);
 		else if (menu_game_setup_should_open())
 			open_class(&menu_game_setup_screen);
+		else if (menu_map_select_should_open())
+			open_class(&menu_map_select_screen);
 	}
 	if (menu_screens.debug_opened || !menu_open)
 		return;
@@ -1914,7 +1940,24 @@ void menu_screens_render(
 	screen = screen_now();
 	menu_screens.target_count = 0;
 	ui_style_clock((unsigned int)system_milliseconds());
-	menu_screens_page_frame(screen->title);
+	/* (a nested page, UPDATES or VIEW: its own title, its row's label, in
+	place of the screen's) */
+	if (menu_screens.page > 0 && screen->pages[menu_screens.page].label)
+	{
+		char const *title = screen->pages[menu_screens.page].label;
+
+		menu_screens.header_hidden = TRUE;
+		menu_screens.header_left_out = FALSE;
+		menu_screens_page_frame(title);
+		menu_screens.header_hidden = FALSE;
+		if (menu_screens.header_left_out)
+		{
+			ui_overlay_text_glow(UI_FONT_TITLE, TITLE_SIZE, TITLE_X, TITLE_Y, UI_ALIGN_LEFT, COLOR_TITLE, COLOR_TITLE_GLOW,
+				title);
+		}
+	}
+	else
+		menu_screens_page_frame(screen->title);
 
 	count = page_lines(menu_screens.page, lines);
 	chosen = menu_screens.row[menu_screens.page];

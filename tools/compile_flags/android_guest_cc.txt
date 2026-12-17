@@ -1,5 +1,5 @@
 # android_guest_cc: $android_guest_cc -MMD -MF $out.d $cflags -S $in -o $out.darwin.s && $python tools/android_asm_convert.py $out.darwin.s $out.s && $android_guest_cc --target=aarch64-linux-android -c $out.s -o $out
-# 1822 units, 10 sets of flags (tools/compile_flags.py)
+# 1841 units, 10 sets of flags (tools/compile_flags.py)
 
 flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target-os-macros -D__linux__=1 -D__unix__=1 -DHALO_ANDROID=1 -mcpu=cortex-a53 -nostdinc -fshort-wchar -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables -femulated-tls -mllvm -aarch64-neon-syntax=generic -ffp-contract=off -O2 -DHALO_GAME_BROWSER -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -w -include port/linux/include/halo_linux_prefix.h -include build/linux/platform_msvc_semantics.h -Iport/linux/src -Iport/linux/include -Iport/android/guest/runtime -Iport/android/include -Iport/third_party/tomlc17 -Iport/third_party/expat -Iport/third_party/kcp -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Isource -Isource/cseries -Ibuild/android/third_party/SDL3/include -Ibuild/android/guest/gl_include -isystem build/android/guest/libc_include -isystem port/android/guest/libc/arch/arm64_32 -isystem build/android/third_party/musl-1.2.5/arch/generic -isystem build/android/third_party/musl-1.2.5/include -idirafter port/android/guest/compat/include -idirafter port/include/xdk -DHALO_BINK_FFMPEG -Ibuild/android/ffmpeg-guest/src -Ibuild/android/ffmpeg-guest/build
   build/android/guest/gen/hud_hires_assets.c -> build/android/guest/obj/guest/gen/hud_hires_assets.o
@@ -71,6 +71,7 @@ flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target
   port/linux/src/map_compressed.c -> build/android/guest/obj/port/linux/src/map_compressed.o
   port/linux/src/map_compressed_files.c -> build/android/guest/obj/port/linux/src/map_compressed_files.o
   port/linux/src/map_download.c -> build/android/guest/obj/port/linux/src/map_download.o
+  port/linux/src/map_facts.c -> build/android/guest/obj/port/linux/src/map_facts.o
   port/linux/src/map_file_hash.c -> build/android/guest/obj/port/linux/src/map_file_hash.o
   port/linux/src/map_host_download.c -> build/android/guest/obj/port/linux/src/map_host_download.o
   port/linux/src/map_index.c -> build/android/guest/obj/port/linux/src/map_index.o
@@ -327,9 +328,11 @@ flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target
   port/linux/game/menu_controls.c -> build/android/guest/obj/port/linux/game/menu_controls.o
   port/linux/game/menu_delta_profile.c -> build/android/guest/obj/port/linux/game/menu_delta_profile.o
   port/linux/game/menu_direct_ip.c -> build/android/guest/obj/port/linux/game/menu_direct_ip.o
+  port/linux/game/menu_find_game.c -> build/android/guest/obj/port/linux/game/menu_find_game.o
   port/linux/game/menu_functions.c -> build/android/guest/obj/port/linux/game/menu_functions.o
   port/linux/game/menu_game_setup.c -> build/android/guest/obj/port/linux/game/menu_game_setup.o
   port/linux/game/menu_main.c -> build/android/guest/obj/port/linux/game/menu_main.o
+  port/linux/game/menu_map_select.c -> build/android/guest/obj/port/linux/game/menu_map_select.o
   port/linux/game/menu_pictures.c -> build/android/guest/obj/port/linux/game/menu_pictures.o
   port/linux/game/menu_profile_edit.c -> build/android/guest/obj/port/linux/game/menu_profile_edit.o
   port/linux/game/menu_profiles.c -> build/android/guest/obj/port/linux/game/menu_profiles.o
@@ -362,7 +365,9 @@ flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target
   port/linux/game/network_test.c -> build/android/guest/obj/port/linux/game/network_test.o
   port/linux/game/object_bounds_cache.c -> build/android/guest/obj/port/linux/game/object_bounds_cache.o
   port/linux/game/opence_welcome.c -> build/android/guest/obj/port/linux/game/opence_welcome.o
+  port/linux/game/opensauce_additive.c -> build/android/guest/obj/port/linux/game/opensauce_additive.o
   port/linux/game/opensauce_bsp_sets.c -> build/android/guest/obj/port/linux/game/opensauce_bsp_sets.o
+  port/linux/game/opensauce_initc.c -> build/android/guest/obj/port/linux/game/opensauce_initc.o
   port/linux/game/opensauce_map.c -> build/android/guest/obj/port/linux/game/opensauce_map.o
   port/linux/game/opensauce_maps.c -> build/android/guest/obj/port/linux/game/opensauce_maps.o
   port/linux/game/opensauce_mod_sets.c -> build/android/guest/obj/port/linux/game/opensauce_mod_sets.o
@@ -391,6 +396,16 @@ flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target
   port/linux/game/rocket_lighting.c -> build/android/guest/obj/port/linux/game/rocket_lighting.o
   port/linux/game/script_rcon.c -> build/android/guest/obj/port/linux/game/script_rcon.o
   port/linux/game/server_browser.c -> build/android/guest/obj/port/linux/game/server_browser.o
+  port/linux/game/shadowrun_abilities.c -> build/android/guest/obj/port/linux/game/shadowrun_abilities.o
+  port/linux/game/shadowrun_buy_menu.c -> build/android/guest/obj/port/linux/game/shadowrun_buy_menu.o
+  port/linux/game/shadowrun_content.c -> build/android/guest/obj/port/linux/game/shadowrun_content.o
+  port/linux/game/shadowrun_enemies.c -> build/android/guest/obj/port/linux/game/shadowrun_enemies.o
+  port/linux/game/shadowrun_functions.c -> build/android/guest/obj/port/linux/game/shadowrun_functions.o
+  port/linux/game/shadowrun_grapple.c -> build/android/guest/obj/port/linux/game/shadowrun_grapple.o
+  port/linux/game/shadowrun_layouts.c -> build/android/guest/obj/port/linux/game/shadowrun_layouts.o
+  port/linux/game/shadowrun_mode.c -> build/android/guest/obj/port/linux/game/shadowrun_mode.o
+  port/linux/game/shadowrun_network.c -> build/android/guest/obj/port/linux/game/shadowrun_network.o
+  port/linux/game/shadowrun_test_carry.c -> build/android/guest/obj/port/linux/game/shadowrun_test_carry.o
   port/linux/game/spv3_initc.c -> build/android/guest/obj/port/linux/game/spv3_initc.o
   port/linux/game/spv3_mode.c -> build/android/guest/obj/port/linux/game/spv3_mode.o
   port/linux/game/stats_log.c -> build/android/guest/obj/port/linux/game/stats_log.o
@@ -416,6 +431,7 @@ flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target
   port/linux/game/tag_schema_pc.c -> build/android/guest/obj/port/linux/game/tag_schema_pc.o
   port/linux/game/tag_schema_render.c -> build/android/guest/obj/port/linux/game/tag_schema_render.o
   port/linux/game/tag_schema_scenario.c -> build/android/guest/obj/port/linux/game/tag_schema_scenario.o
+  port/linux/game/tag_schema_shadowrun.c -> build/android/guest/obj/port/linux/game/tag_schema_shadowrun.o
   port/linux/game/tag_validate.c -> build/android/guest/obj/port/linux/game/tag_validate.o
   port/linux/game/tag_validate_report.c -> build/android/guest/obj/port/linux/game/tag_validate_report.o
   port/linux/game/team_change.c -> build/android/guest/obj/port/linux/game/team_change.o
@@ -612,6 +628,7 @@ flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target
   source/game/game_engine_multiplayer_sounds.c -> build/android/guest/obj/source/game/game_engine_multiplayer_sounds.o
   source/game/game_engine_oddball.c -> build/android/guest/obj/source/game/game_engine_oddball.o
   source/game/game_engine_race.c -> build/android/guest/obj/source/game/game_engine_race.o
+  source/game/game_engine_shadowrun.c -> build/android/guest/obj/source/game/game_engine_shadowrun.o
   source/game/game_engine_slayer.c -> build/android/guest/obj/source/game/game_engine_slayer.o
   source/game/game_engine_stub.c -> build/android/guest/obj/source/game/game_engine_stub.o
   source/game/game_engine_terminator.c -> build/android/guest/obj/source/game/game_engine_terminator.o
@@ -736,6 +753,8 @@ flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target
   source/networking/network_messages.c -> build/android/guest/obj/source/networking/network_messages.o
   source/networking/network_server_manager.c -> build/android/guest/obj/source/networking/network_server_manager.o
   source/networking/network_server_message_handler.c -> build/android/guest/obj/source/networking/network_server_message_handler.o
+  source/networking/opence_wire.c -> build/android/guest/obj/source/networking/opence_wire.o
+  source/networking/opence_wire_game.c -> build/android/guest/obj/source/networking/opence_wire_game.o
   source/objects/damage.c -> build/android/guest/obj/source/objects/damage.o
   source/objects/damage_effect_definitions.c -> build/android/guest/obj/source/objects/damage_effect_definitions.o
   source/objects/door_portals.c -> build/android/guest/obj/source/objects/door_portals.o

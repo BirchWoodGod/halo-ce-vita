@@ -360,6 +360,23 @@ void posix_describe_address(void *address, char *buffer, posix_ulong size)
 	}
 }
 
+/* a code address's module (its file name) and the offset in it, which the
+build's symbols name whatever address the module was loaded at; 0 if no
+module has it (source/bitmaps/bitmaps.c) */
+int posix_code_address_offset(void const *address, char *module, unsigned long module_size,
+	unsigned long long *offset)
+{
+	Dl_info information;
+	const char *name;
+
+	if (!dladdr(address, &information) || !information.dli_fname || !information.dli_fbase)
+		return 0;
+	name = strrchr(information.dli_fname, '/');
+	snprintf(module, module_size, "%s", name ? name + 1 : information.dli_fname);
+	*offset = (unsigned long long)((char const *)address - (char const *)information.dli_fbase);
+	return 1;
+}
+
 int posix_thread_processor_microseconds(posix_ulong *microseconds)
 {
 #ifdef CLOCK_THREAD_CPUTIME_ID

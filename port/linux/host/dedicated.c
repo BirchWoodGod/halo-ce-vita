@@ -88,6 +88,7 @@ played instead of HALO_DEDICATED's until HALO_DEDICATED is changed.
 types only) */
 #include "server_control.h"
 #endif
+#include "networking/opence_wire.h" /* OpenCE's optional rules */
 #ifdef HALO_GAME_BROWSER
 /* (text chat's, port/linux/game/chat.h) */
 void chat_host_set(int mode, int filter);
@@ -319,7 +320,8 @@ static long read_playlist(
 
 	if (!file)
 	{
-		error(_error_silent, "dedicated: cannot read the playlist %s", path);
+		error(_error_silent, "dedicated: cannot read the playlist %s (a path in the data folder, such as "
+			"playlists/free_for_all.txt)", name);
 		return -1;
 	}
 	length = fread(text, 1, sizeof(text), file);
@@ -701,6 +703,23 @@ static void initialize(
 		if (on)
 			error(_error_silent, "dedicated: shots fired while turned in mid-air go where the player aims");
 	}
+	/* OpenCE's optional rules (source/networking/opence_wire.h): a
+	dedicated server hosts them, by its game types' enemy_vehicle_entry or,
+	with enemy_vehicle_entry_override_gametype, by enemy_vehicle_entry alone
+	(both off unless set). Like every host of ours it advertises OpenCE's
+	flag 0x08; while a round needs the rule it also advertises 45 and
+	refuses machines that do not play it; otherwise it admits as ever */
+	{
+		boolean override = setting_flag("HALO_DEDICATED_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE", &settings,
+			SERVER_SETTING_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE, FALSE);
+		boolean value = setting_flag("HALO_DEDICATED_ENEMY_VEHICLE_ENTRY", &settings,
+			SERVER_SETTING_ENEMY_VEHICLE_ENTRY, FALSE);
+
+		opence_wire_host_configure(1, override, value);
+		if (override)
+			error(_error_silent, "dedicated: OpenCE's enemy vehicle entry %s on every map (the game types' rule "
+				"overridden)", value ? "on" : "off");
+	}
 	/* OpenSauce's multiplayer maps (maps_os) hosted online: off unless true,
 	1, yes or on. A game on one is played only by Chupathingy players whose
 	file is the server's; the others are dropped from it with a line */
@@ -1080,6 +1099,9 @@ static void skip_entry(
 	}
 }
 
+/* (game_engine_shadowrun.c) a Shadowrun game type is being played */
+boolean game_engine_shadowrun_running(void);
+
 /* the playlist's entry (or the map and game type a command chose), set on
 the server (in its pregame) */
 static boolean set_entry(
@@ -1414,7 +1436,9 @@ void dedicated_server_update(
 				dedicated.score = score;
 				dedicated.score_time = now;
 			}
-			else if (dedicated.idle_limit && game_engine_can_score() &&
+			/* (not a Shadowrun game: its rounds end on their clock and its
+			game after its rounds, and a round won adds to no score) */
+			else if (dedicated.idle_limit && game_engine_can_score() && !game_engine_shadowrun_running() &&
 				now - dedicated.score_time >= (unsigned long)dedicated.idle_limit * 60000)
 			{
 				error(_error_silent, "dedicated: no score in %ld minutes; ending the game", dedicated.idle_limit);

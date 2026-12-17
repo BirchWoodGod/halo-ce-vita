@@ -700,6 +700,9 @@ int delta_peer_protocol(void)
 		/* (changing teams during a game: a host offers it once its team
 		host is set, team_change.c) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_team_change;
+		/* (the Shadowrun game type's: offered only once Shadowrun mode set
+		its handlers, delta_peer.c's offered) */
+		local.capabilities |= (delta_u32)1 << _delta_capability_shadowrun;
 #if defined(HALO_MCC) && HALO_MCC
 		/* (MCC maps and their messages: mcc_network_messages.h; a build
 		without MCC maps, as a Windows app package's, says it has none) */
@@ -995,7 +998,7 @@ static void client_map(void)
 		else
 			snprintf(message, sizeof(message),
 				"Your %s map %.63s.map differs from the host's. Replace the one in %s with the host's.",
-				map_family_badge(theirs.family), theirs.name, map_family_folder(theirs.family));
+				map_family_kind(theirs.family), theirs.name, map_family_folder(theirs.family));
 		for (index = 0; message[index] && index < (int)(sizeof(text) / sizeof(text[0])) - 1; index++)
 			text[index] = (unsigned short)(unsigned char)message[index];
 		text[index] = 0;
@@ -1280,6 +1283,19 @@ void delta_peer_game_host_frame(const struct delta_peer_game_machine *machines, 
 	identity_revoked_changed();
 #ifdef HALO_SERVER
 	host_badge();
+#endif
+#if HALO_MPBOTS
+	/* (the multiplayer bots' machines, port/linux/game/mpbots.c: marked in
+	the rosters of the clients that agreed to platform) */
+	{
+		int mpbots_machine_is_bot(long machine_index);
+		unsigned char bots[DELTA_PEER_MAXIMUM_MACHINES];
+		int index;
+
+		for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+			bots[index] = (unsigned char)(mpbots_machine_is_bot(index) SERVER_BOTS(|| server_bots_machine_is_bot(index)) ? 1 : 0);
+		delta_peer_set_bot_machines(&delta_game.peer, bots);
+	}
 #endif
 	delta_peer_host_frame(&delta_game.peer, GetTickCount(), machines, count, player_machines);
 	host_map();
@@ -1596,6 +1612,20 @@ int delta_peer_game_player_has(int player_index, int capability)
 	return (machine.capabilities & ((delta_u32)1 << capability)) != 0;
 }
 
+int delta_peer_game_machine_is_bot(int machine_index)
+{
+#if HALO_MPBOTS
+	int mpbots_machine_is_bot(long machine_index);
+
+	/* (this machine's own bots: a split screen game's too, with no Delta) */
+	if (machine_index >= 0 && mpbots_machine_is_bot(machine_index))
+		return 1;
+#endif
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || !delta_game.ready || delta_game.role != _role_client)
+		return 0;
+	return delta_peer_machine_is_bot(&delta_game.peer, GetTickCount(), machine_index);
+}
+
 int delta_peer_game_machine_pending(int machine_index)
 {
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
@@ -1622,6 +1652,13 @@ int delta_peer_game_machine_platform(int machine_index)
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
 		return 0;
 	return delta_peer_machine_platform(&delta_game.peer, machine_index);
+}
+
+int delta_peer_game_machine_memory_class(int machine_index)
+{
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
+		return 0;
+	return delta_peer_machine_memory_class(&delta_game.peer, machine_index);
 }
 
 int delta_peer_game_machine_under_floor(int machine_index)
@@ -1684,6 +1721,10 @@ int delta_peer_game_host_summary(struct delta_peer_host_summary *summary)
 	delta_peer_protocol();
 	summary->key = peer->local.key;
 	summary->capabilities = peer->local.capabilities;
+	/* (the Shadowrun game type's only where it is offered, Shadowrun mode:
+	the game list shows a host's games by it, browser_screen.c) */
+	if (!peer->shadowrun)
+		summary->capabilities &= ~((delta_u32)1 << _delta_capability_shadowrun);
 	if (delta_game.role != _role_host && delta_peer_protocol() != _delta_peer_protocol_opence)
 		return 0;
 	summary->delta = delta_peer_hosting_delta();
@@ -2213,5 +2254,39 @@ void delta_peer_game_set_grenades_client(const struct delta_peer_grenades_client
 {
 	delta_peer_protocol();
 	delta_peer_set_grenades_client(&delta_game.peer, client);
+}
+
+/* ---------- the Shadowrun game type's (port/linux/game/shadowrun_network.c) */
+
+void delta_peer_game_set_shadowrun(const struct delta_peer_shadowrun *shadowrun)
+{
+	delta_peer_protocol();
+	delta_peer_set_shadowrun(&delta_game.peer, shadowrun);
+}
+
+int delta_peer_game_shadowrun_clients(void)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_shadowrun_clients(&delta_game.peer);
+}
+
+int delta_peer_game_send_shadowrun_state(int machine_index, const unsigned char *bytes, int size)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_send_shadowrun_state(&delta_game.peer, machine_index, bytes, size);
+}
+
+int delta_peer_game_shadowrun_ready(void)
+{
+	return delta_game.ready && delta_game.role == _role_client && delta_peer_client_shadowrun_ready(&delta_game.peer);
+}
+
+int delta_peer_game_send_shadowrun_request(const unsigned char *bytes, int size)
+{
+	if (!delta_game.ready || delta_game.role != _role_client)
+		return 0;
+	return delta_peer_client_send_shadowrun_request(&delta_game.peer, bytes, size);
 }
 

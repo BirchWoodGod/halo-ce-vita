@@ -530,4 +530,18 @@ little-endian machine */
 #define distributed_take_parts(cursor, end, data, size, part) distributed_take(cursor, end, data, size)
 #endif
 
+/* port: OpenCE's lobby kinds (network_rules.h's NETWORK_RULES_LOBBY_*):
+one entry (body_size bytes) sent reliably to the machine, or the host (NONE),
+under a header of no tick and no checkpoint, as the game's layout has it (the
+size sent, 0 for none); and a message heard (from the machine, or the host,
+NONE): TRUE when it is one of the lobby kinds, handled (the chat bridge's,
+opence_wire_lobby.c's) or dropped (in a round, or not over the sender's
+stream) */
+int network_distributed_lobby_send(long machine_index, byte type, void const *body, int body_size);
+/* ... whether this machine is between a network game's rounds, in its lobby
+(the main menu's scene runs behind it as a game) or loading the next: no
+round is played */
+boolean network_distributed_between_rounds(void);
+boolean network_distributed_lobby_message(long machine_index, void const *message, word size, boolean from_stream);
+
 #endif // __NETWORK_DISTRIBUTED_H

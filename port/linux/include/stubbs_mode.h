@@ -30,6 +30,14 @@ void stubbs_mode_register(void);
 /* the tag cache's address: Stubbs's in Stubbs mode, else halo_base */
 unsigned long stubbs_mode_tag_cache_base(unsigned long halo_base);
 
+/* port: the Shadowrun prototype's layout (shadowrun_mode.c), else Halo's
+as given: the tag cache's whole size (both of its builds' caches), the
+open map's tag cache past its start (its 2005 build's, 0x2EE000 higher),
+and the game state's address (above the 2005 build's structure bsps) */
+unsigned long stubbs_mode_tag_cache_region_size(unsigned long halo_size);
+unsigned long stubbs_mode_tag_cache_offset(void);
+unsigned long stubbs_mode_game_state_base(unsigned long halo_base);
+
 /* a line in debug.txt, in Stubbs mode only */
 void stubbs_mode_log(char const *format, ...);
 

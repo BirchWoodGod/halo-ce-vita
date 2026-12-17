@@ -1,5 +1,5 @@
 # android64_cc: $android64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1219 units, 21 sets of flags (tools/compile_flags.py)
+# 1238 units, 21 sets of flags (tools/compile_flags.py)
 
 flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -DHOST_VK_GLSLANG_TAG='"16.6.0"' -fsigned-char -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/android64/lp64/port/linux/include/halo_linux_prefix.h -include build/android64/platform_msvc_semantics.h -Ibuild/android64/lp64/port/linux/src -Ibuild/android64/lp64/port/linux/include -Ibuild/android64/lp64/port/third_party/tomlc17 -Ibuild/android64/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/android64/lp64/source -Ibuild/android64/lp64/source/cseries -DHALO_BGFX -Ibuild/bgfx/bgfx/include -Ibuild/bgfx/bx/include -Ibuild/bgfx/bgfx/3rdparty/glslang -Ibuild/bgfx/bgfx/3rdparty/spirv-cross -Ibuild/bgfx/bgfx/3rdparty/khronos -Ibuild/android/third_party/SDL3/include -Iport/android/include -Iport/android/host -Ibuild/android/third_party/glslang -Iport/third_party/mbedtls/include -idirafter build/android64/lp64/port/include/xdk
   build/android64/generated/hud_hires_assets.c -> build/android64/obj/build/android64/generated/hud_hires_assets.o
@@ -65,6 +65,7 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/src/map_compressed.c -> build/android64/obj/port/linux/src/map_compressed.o
   build/android64/lp64/port/linux/src/map_compressed_files.c -> build/android64/obj/port/linux/src/map_compressed_files.o
   build/android64/lp64/port/linux/src/map_download.c -> build/android64/obj/port/linux/src/map_download.o
+  build/android64/lp64/port/linux/src/map_facts.c -> build/android64/obj/port/linux/src/map_facts.o
   build/android64/lp64/port/linux/src/map_file_hash.c -> build/android64/obj/port/linux/src/map_file_hash.o
   build/android64/lp64/port/linux/src/map_host_download.c -> build/android64/obj/port/linux/src/map_host_download.o
   build/android64/lp64/port/linux/src/map_index.c -> build/android64/obj/port/linux/src/map_index.o
@@ -335,9 +336,11 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/menu_controls.c -> build/android64/obj/port/linux/game/menu_controls.o
   build/android64/lp64/port/linux/game/menu_delta_profile.c -> build/android64/obj/port/linux/game/menu_delta_profile.o
   build/android64/lp64/port/linux/game/menu_direct_ip.c -> build/android64/obj/port/linux/game/menu_direct_ip.o
+  build/android64/lp64/port/linux/game/menu_find_game.c -> build/android64/obj/port/linux/game/menu_find_game.o
   build/android64/lp64/port/linux/game/menu_functions.c -> build/android64/obj/port/linux/game/menu_functions.o
   build/android64/lp64/port/linux/game/menu_game_setup.c -> build/android64/obj/port/linux/game/menu_game_setup.o
   build/android64/lp64/port/linux/game/menu_main.c -> build/android64/obj/port/linux/game/menu_main.o
+  build/android64/lp64/port/linux/game/menu_map_select.c -> build/android64/obj/port/linux/game/menu_map_select.o
   build/android64/lp64/port/linux/game/menu_pictures.c -> build/android64/obj/port/linux/game/menu_pictures.o
   build/android64/lp64/port/linux/game/menu_profile_edit.c -> build/android64/obj/port/linux/game/menu_profile_edit.o
   build/android64/lp64/port/linux/game/menu_profiles.c -> build/android64/obj/port/linux/game/menu_profiles.o
@@ -370,7 +373,9 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/network_test.c -> build/android64/obj/port/linux/game/network_test.o
   build/android64/lp64/port/linux/game/object_bounds_cache.c -> build/android64/obj/port/linux/game/object_bounds_cache.o
   build/android64/lp64/port/linux/game/opence_welcome.c -> build/android64/obj/port/linux/game/opence_welcome.o
+  build/android64/lp64/port/linux/game/opensauce_additive.c -> build/android64/obj/port/linux/game/opensauce_additive.o
   build/android64/lp64/port/linux/game/opensauce_bsp_sets.c -> build/android64/obj/port/linux/game/opensauce_bsp_sets.o
+  build/android64/lp64/port/linux/game/opensauce_initc.c -> build/android64/obj/port/linux/game/opensauce_initc.o
   build/android64/lp64/port/linux/game/opensauce_map.c -> build/android64/obj/port/linux/game/opensauce_map.o
   build/android64/lp64/port/linux/game/opensauce_maps.c -> build/android64/obj/port/linux/game/opensauce_maps.o
   build/android64/lp64/port/linux/game/opensauce_mod_sets.c -> build/android64/obj/port/linux/game/opensauce_mod_sets.o
@@ -399,6 +404,16 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/rocket_lighting.c -> build/android64/obj/port/linux/game/rocket_lighting.o
   build/android64/lp64/port/linux/game/script_rcon.c -> build/android64/obj/port/linux/game/script_rcon.o
   build/android64/lp64/port/linux/game/server_browser.c -> build/android64/obj/port/linux/game/server_browser.o
+  build/android64/lp64/port/linux/game/shadowrun_abilities.c -> build/android64/obj/port/linux/game/shadowrun_abilities.o
+  build/android64/lp64/port/linux/game/shadowrun_buy_menu.c -> build/android64/obj/port/linux/game/shadowrun_buy_menu.o
+  build/android64/lp64/port/linux/game/shadowrun_content.c -> build/android64/obj/port/linux/game/shadowrun_content.o
+  build/android64/lp64/port/linux/game/shadowrun_enemies.c -> build/android64/obj/port/linux/game/shadowrun_enemies.o
+  build/android64/lp64/port/linux/game/shadowrun_functions.c -> build/android64/obj/port/linux/game/shadowrun_functions.o
+  build/android64/lp64/port/linux/game/shadowrun_grapple.c -> build/android64/obj/port/linux/game/shadowrun_grapple.o
+  build/android64/lp64/port/linux/game/shadowrun_layouts.c -> build/android64/obj/port/linux/game/shadowrun_layouts.o
+  build/android64/lp64/port/linux/game/shadowrun_mode.c -> build/android64/obj/port/linux/game/shadowrun_mode.o
+  build/android64/lp64/port/linux/game/shadowrun_network.c -> build/android64/obj/port/linux/game/shadowrun_network.o
+  build/android64/lp64/port/linux/game/shadowrun_test_carry.c -> build/android64/obj/port/linux/game/shadowrun_test_carry.o
   build/android64/lp64/port/linux/game/spv3_initc.c -> build/android64/obj/port/linux/game/spv3_initc.o
   build/android64/lp64/port/linux/game/spv3_mode.c -> build/android64/obj/port/linux/game/spv3_mode.o
   build/android64/lp64/port/linux/game/stats_log.c -> build/android64/obj/port/linux/game/stats_log.o
@@ -424,6 +439,7 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/port/linux/game/tag_schema_pc.c -> build/android64/obj/port/linux/game/tag_schema_pc.o
   build/android64/lp64/port/linux/game/tag_schema_render.c -> build/android64/obj/port/linux/game/tag_schema_render.o
   build/android64/lp64/port/linux/game/tag_schema_scenario.c -> build/android64/obj/port/linux/game/tag_schema_scenario.o
+  build/android64/lp64/port/linux/game/tag_schema_shadowrun.c -> build/android64/obj/port/linux/game/tag_schema_shadowrun.o
   build/android64/lp64/port/linux/game/tag_validate.c -> build/android64/obj/port/linux/game/tag_validate.o
   build/android64/lp64/port/linux/game/tag_validate_report.c -> build/android64/obj/port/linux/game/tag_validate_report.o
   build/android64/lp64/port/linux/game/team_change.c -> build/android64/obj/port/linux/game/team_change.o
@@ -597,6 +613,7 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/source/game/game_engine_multiplayer_sounds.c -> build/android64/obj/source/game/game_engine_multiplayer_sounds.o
   build/android64/lp64/source/game/game_engine_oddball.c -> build/android64/obj/source/game/game_engine_oddball.o
   build/android64/lp64/source/game/game_engine_race.c -> build/android64/obj/source/game/game_engine_race.o
+  build/android64/lp64/source/game/game_engine_shadowrun.c -> build/android64/obj/source/game/game_engine_shadowrun.o
   build/android64/lp64/source/game/game_engine_slayer.c -> build/android64/obj/source/game/game_engine_slayer.o
   build/android64/lp64/source/game/game_engine_stub.c -> build/android64/obj/source/game/game_engine_stub.o
   build/android64/lp64/source/game/game_engine_terminator.c -> build/android64/obj/source/game/game_engine_terminator.o
@@ -724,6 +741,8 @@ flags: --target=aarch64-linux-android28 -fPIC -DHALO_ANDROID=1 -DHALO_VULKAN=1 -
   build/android64/lp64/source/networking/network_messages.c -> build/android64/obj/source/networking/network_messages.o
   build/android64/lp64/source/networking/network_server_manager.c -> build/android64/obj/source/networking/network_server_manager.o
   build/android64/lp64/source/networking/network_server_message_handler.c -> build/android64/obj/source/networking/network_server_message_handler.o
+  build/android64/lp64/source/networking/opence_wire.c -> build/android64/obj/source/networking/opence_wire.o
+  build/android64/lp64/source/networking/opence_wire_game.c -> build/android64/obj/source/networking/opence_wire_game.o
   build/android64/lp64/source/networking/telnet_console.c -> build/android64/obj/source/networking/telnet_console.o
   build/android64/lp64/source/objects/damage.c -> build/android64/obj/source/objects/damage.o
   build/android64/lp64/source/objects/damage_effect_definitions.c -> build/android64/obj/source/objects/damage_effect_definitions.o

@@ -434,6 +434,9 @@ extern char const *volatile xbox_main_stage;
 #else
 #define MAIN_STAGE(name) ((void)0)
 #endif
+#ifdef HALO_CONSOLE_LOAD_TIMING
+#include "map_load_timing.h" /* port: port/console/game/map_load_timing.c */
+#endif
 
 /* ---------- constants */
 
@@ -732,6 +735,8 @@ typedef char screenshot_and_framerate_globals_framerate_samples_offset_assert[
 void network_test_update(boolean main_menu_loaded, real seconds);
 void audio_probe_update(unsigned char main_menu_loaded, float seconds);
 void team_change_update(void);
+void shadowrun_network_register(void);
+void shadowrun_network_frame(void);
 #endif
 #if HALO_MPBOTS
 /* port/linux/game/mpbots_lobby.c */
@@ -1783,6 +1788,9 @@ void main_present_frame(
 	struct file_reference reference;
 	char path[512];
 
+#ifdef HALO_CONSOLE_LOAD_TIMING
+	map_load_timing_frame();
+#endif
 	render_frame_present(NULL, main_globals.movie);
 	if (global_screenshot_count.count <= 0 && main_globals.movie)
 	{
@@ -2141,6 +2149,9 @@ static void main_new_map(
 	if (main_globals.allow_persistent_storage)
 		game_state_try_and_load_from_persistent_storage();
 	ui_widgets_disable_pause_game(30);
+#ifdef HALO_CONSOLE_LOAD_TIMING
+	map_load_timing_step("started");
+#endif
 
 	return;
 }
@@ -3943,6 +3954,14 @@ static void main_version_watermark_render(
 		shown = main_version_box_frame == render.frame_index;
 	else
 		shown = config_boolean("display.version_watermark") && !ui_widgets_active();
+	/* (port: not over the Shadowrun prototype's menus, which are its own:
+	port/linux/game/shadowrun_mode.c) */
+	{
+		extern boolean shadowrun_mode_active(void);
+
+		if (shadowrun_mode_active())
+			shown = FALSE;
+	}
 #ifdef HALO_GUIDE
 	{
 		/* (the Delta Guide over it: hidden, not peeking out under its panel) */
@@ -4802,7 +4821,11 @@ void main_loop(
 			MAIN_STAGE("network_test_update");
 			network_test_update(main_globals.main_menu_scenario_loaded, main_globals.seconds_elapsed);
 			/* changing teams during a game (port/linux/game/team_change.c) */
-			team_change_update();
+			team_change_update(); SERVER_BOTS(server_bots_frame();)
+			/* port: the Shadowrun game type's Delta Peer messages, once, in
+			Shadowrun mode only (port/linux/game/shadowrun_network.c) */
+			shadowrun_network_register();
+			shadowrun_network_frame();
 #endif
 #if HALO_MPBOTS
 			/* the multiplayer bots joining and leaving a split screen game's

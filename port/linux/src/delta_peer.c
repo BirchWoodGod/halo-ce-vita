@@ -28,7 +28,7 @@ enum
 /* the capabilities this build knows (the retired md_maps and console_slots
 bits never count) */
 #define KNOWN_CAPABILITIES \
-	((((delta_u32)1 << NUMBER_OF_DELTA_CAPABILITIES) - 1) & ~((delta_u32)1 << _delta_capability_md_maps) & \
+	((((delta_u32)2 << (NUMBER_OF_DELTA_CAPABILITIES - 1)) - 1) & ~((delta_u32)1 << _delta_capability_md_maps) & \
 		~((delta_u32)1 << _delta_capability_console_slots))
 #define CAPABILITY(bit) ((delta_u32)1 << (bit))
 /* TRAITS (22) needs both: bomb alone is a Grifball test build 2 or 3's,
@@ -104,6 +104,9 @@ static delta_u32 offered(const struct delta_peer *peer)
 	/* (nor verified names without a way to check a proof) */
 	if (!peer->env.identity_check)
 		capabilities &= ~CAPABILITY(_delta_capability_identity);
+	/* (nor the Shadowrun game type's without its handlers: Shadowrun mode) */
+	if (!peer->shadowrun)
+		capabilities &= ~CAPABILITY(_delta_capability_shadowrun);
 	/* (nor a badge without one) */
 	if (peer->mode == _mode_host && !peer->badge_host)
 		capabilities &= ~CAPABILITY(_delta_capability_server_badge);
@@ -216,6 +219,7 @@ static void forget_all(struct delta_peer *peer)
 	memset(&peer->client_moderation, 0, sizeof(peer->client_moderation));
 	memset(peer->game_machines, 0, sizeof(peer->game_machines));
 	peer->game_machine_count = 0;
+	memset(peer->bot_machines, 0, sizeof(peer->bot_machines));
 	memset(peer->peers, 0, sizeof(peer->peers));
 	memset(peer->rates, 0, sizeof(peer->rates));
 	memset(peer->table_checked, 0, sizeof(peer->table_checked));
@@ -512,17 +516,27 @@ static void relay_table(struct delta_peer *peer, struct delta_peer_relay *relay,
 		in->from = from;
 		in->serial = piece.serial;
 		in->total = piece.total;
-		in->pieces = 0;
+		memset(in->pieces, 0, sizeof(in->pieces));
 	}
 	in->time = now;
-	bit = (delta_u32)1 << (piece.offset / DELTA_WIRE_TABLE_CHUNK);
-	if (!(in->pieces & bit))
 	{
-		memcpy(in->data + piece.offset, piece.data, (size_t)piece.length);
-		in->pieces |= bit;
+		int chunk = (int)(piece.offset / DELTA_WIRE_TABLE_CHUNK);
+		int chunks = (int)((in->total + DELTA_WIRE_TABLE_CHUNK - 1) / DELTA_WIRE_TABLE_CHUNK);
+		int index;
+
+		bit = (delta_u32)1 << (chunk % 32);
+		if (!(in->pieces[chunk / 32] & bit))
+		{
+			memcpy(in->data + piece.offset, piece.data, (size_t)piece.length);
+			in->pieces[chunk / 32] |= bit;
+		}
+		/* (every piece in: the whole table) */
+		for (index = 0; index < chunks; index++)
+		{
+			if (!(in->pieces[index / 32] & ((delta_u32)1 << (index % 32))))
+				return;
+		}
 	}
-	if (in->pieces != ((delta_u32)1 << ((in->total + DELTA_WIRE_TABLE_CHUNK - 1) / DELTA_WIRE_TABLE_CHUNK)) - 1)
-		return;
 	in->active = 0;
 	relay_name(from, name, (int)sizeof(name));
 	/* (a signature check a minute a machine: a later pass brings it again;
@@ -2339,6 +2353,74 @@ void delta_peer_set_grenades_client(struct delta_peer *peer, const struct delta_
 	peer->grenades_client = client;
 }
 
+/* ---------- the Shadowrun game type's */
+
+void delta_peer_set_shadowrun(struct delta_peer *peer, const struct delta_peer_shadowrun *shadowrun)
+{
+	peer->shadowrun = shadowrun;
+}
+
+/* (whether a client's session takes the Shadowrun game type's state) */
+static int host_shadowrun_client(const struct delta_peer *peer, const struct delta_peer_host_peer *client)
+{
+	return peer->mode == _mode_host && client->used &&
+		(client->agreed & offered(peer) & CAPABILITY(_delta_capability_shadowrun));
+}
+
+int delta_peer_shadowrun_clients(const struct delta_peer *peer)
+{
+	int count = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		if (host_shadowrun_client(peer, &peer->peers[index]))
+			count++;
+	}
+	return count;
+}
+
+int delta_peer_send_shadowrun_state(struct delta_peer *peer, int machine_index, const unsigned char *bytes, int size)
+{
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	int sent = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		struct delta_peer_host_peer *client = &peer->peers[index];
+		int written;
+
+		if ((machine_index >= 0 && index != machine_index) || !host_shadowrun_client(peer, client))
+			continue;
+		written = delta_wire_write_shadowrun(data, _delta_message_shadowrun_state, client->session, bytes, size);
+		if (!written)
+			return sent;
+		peer_send(peer, client->ipv4, client->port, data, written);
+		sent++;
+	}
+	return sent;
+}
+
+int delta_peer_client_shadowrun_ready(const struct delta_peer *peer)
+{
+	return client_chatting(peer, _delta_capability_shadowrun);
+}
+
+int delta_peer_client_send_shadowrun_request(struct delta_peer *peer, const unsigned char *bytes, int size)
+{
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	int written;
+
+	if (!delta_peer_client_shadowrun_ready(peer))
+		return 0;
+	written = delta_wire_write_shadowrun(data, _delta_message_shadowrun_request, peer->session, bytes, size);
+	if (!written)
+		return 0;
+	peer_send(peer, peer->host_ipv4, peer->host_port, data, written);
+	return 1;
+}
+
 /* ---------- object sync */
 
 /* (whether a client's session takes object sync) */
@@ -2669,6 +2751,19 @@ static void host_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv4,
 		host_team_request(peer, now, machine_index, &header, payload);
 		break;
 	}
+	case _delta_message_shadowrun_request:
+	{
+		int machine_index = host_find_session(peer, ipv4, header.session);
+
+		if (machine_index < 0 || !peer->shadowrun || !peer->shadowrun->request ||
+			!host_shadowrun_client(peer, &peer->peers[machine_index]) || header.length < 1)
+		{
+			peer->dropped++;
+			break;
+		}
+		peer->shadowrun->request(peer->shadowrun->context, machine_index, payload, header.length);
+		break;
+	}
 	case _delta_message_report:
 	{
 		int machine_index = host_find_session(peer, ipv4, header.session);
@@ -2803,15 +2898,38 @@ static void host_roster_entry(const struct delta_peer *peer, int machine_index, 
 	}
 }
 
+static const struct delta_peer_game_machine *host_game_machine(const struct delta_peer *peer, int machine_index);
+
+/* the host's computer players' machines (delta_peer_set_bot_machines) that
+are not machines of the game it was given (a bot's has no address), in
+machine order, into bots; how many */
+static int host_bot_entries(const struct delta_peer *peer, unsigned char *bots)
+{
+	int index, count = 0;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		if (peer->bot_machines[index] && !host_game_machine(peer, index))
+			bots[count++] = (unsigned char)index;
+	}
+	return count;
+}
+
 static void host_send_rosters(struct delta_peer *peer)
 {
 	static struct delta_wire_roster roster;
 	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	unsigned char bots[DELTA_PEER_MAXIMUM_MACHINES];
+	int bot_count = host_bot_entries(peer, bots);
 	int client_index;
 
 	for (client_index = 0; client_index < DELTA_PEER_MAXIMUM_MACHINES; client_index++)
 	{
 		const struct delta_peer_host_peer *client = &peer->peers[client_index];
+		delta_u32 agreed = client->agreed & offered(peer);
+		/* (the bots, to a client that agreed to platform: what each machine
+		is, for its scoreboard; to any other, nothing of them) */
+		int count = peer->game_machine_count + (agreed & CAPABILITY(_delta_capability_platform) ? bot_count : 0);
 		int index;
 
 		if (!client->used)
@@ -2819,21 +2937,58 @@ static void host_send_rosters(struct delta_peer *peer)
 		memset(&roster, 0, sizeof(roster));
 		roster.room_capabilities = peer->room_capabilities;
 		roster.room_players = peer->room_players;
-		for (index = 0; index <= peer->game_machine_count; index++)
+		for (index = 0; index <= count; index++)
 		{
 			if (roster.count == DELTA_WIRE_MAXIMUM_ROSTER_ENTRIES ||
-				(index == peer->game_machine_count && roster.count))
+				(index == count && roster.count))
 			{
 				peer_send(peer, client->ipv4, client->port, data, delta_wire_write_roster(data, client->session, &roster));
 				roster.count = 0;
 			}
 			if (index < peer->game_machine_count)
 			{
-				host_roster_entry(peer, peer->game_machines[index].machine_index, client->agreed & offered(peer),
+				host_roster_entry(peer, peer->game_machines[index].machine_index, agreed,
 					&roster.entries[roster.count++]);
+			}
+			else if (index < count)
+			{
+				struct delta_wire_roster_entry *entry = &roster.entries[roster.count++];
+
+				memset(entry, 0, sizeof(*entry));
+				entry->machine_index = bots[index - peer->game_machine_count];
+				entry->flags = DELTA_ROSTER_BOT;
 			}
 		}
 	}
+}
+
+void delta_peer_set_bot_machines(struct delta_peer *peer, const unsigned char *bots)
+{
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		unsigned char bot = bots && bots[index] ? 1 : 0;
+
+		if (peer->bot_machines[index] != bot)
+		{
+			peer->bot_machines[index] = bot;
+			peer->roster_dirty = 1;
+		}
+	}
+}
+
+int delta_peer_machine_is_bot(const struct delta_peer *peer, delta_u32 now, int machine_index)
+{
+	const struct delta_peer_machine *machine;
+
+	if (!valid_machine(machine_index))
+		return 0;
+	if (peer->mode == _mode_host)
+		return peer->bot_machines[machine_index] != 0;
+	machine = &peer->machines[machine_index];
+	return !machine->known && (machine->flags & DELTA_ROSTER_BOT) &&
+		!elapsed(now, machine->seen_time, DELTA_PEER_ROSTER_EXPIRY);
 }
 
 /* the game's map to each client that agreed to ce_maps: at once when it
@@ -3123,6 +3278,13 @@ int delta_peer_machine_platform(const struct delta_peer *peer, int machine_index
 	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)
 		return 0;
 	return peer->peers[machine_index].hello.key.platform;
+}
+
+int delta_peer_machine_memory_class(const struct delta_peer *peer, int machine_index)
+{
+	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)
+		return 0;
+	return peer->peers[machine_index].hello.key.memory_class;
 }
 
 delta_u32 delta_peer_machine_modes(const struct delta_peer *peer, int machine_index)
@@ -3520,6 +3682,12 @@ void delta_peer_client_frame(struct delta_peer *peer, delta_u32 now, int joined,
 			int players = 0;
 			int player;
 
+			/* (a bot the roster stopped naming) */
+			if (!machine->known && (machine->flags & DELTA_ROSTER_BOT) &&
+				elapsed(now, machine->seen_time, DELTA_PEER_ROSTER_EXPIRY))
+			{
+				memset(machine, 0, sizeof(*machine));
+			}
 			if (!machine->known || index == machine_index || index == peer->welcome.host_machine_index)
 				continue;
 			for (player = 0; player < DELTA_PEER_MAXIMUM_PLAYERS && !players; player++)
@@ -3904,7 +4072,17 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 			}
 			memset(machine, 0, sizeof(*machine));
 			if (!(entry->flags & DELTA_ROSTER_DELTA))
+			{
+				/* (a computer player of the host's: no Delta of its own,
+				marked on the scoreboard) */
+				if ((entry->flags & DELTA_ROSTER_BOT) && (peer->agreed & offered(peer) &
+					CAPABILITY(_delta_capability_platform)))
+				{
+					machine->flags = DELTA_ROSTER_BOT;
+					machine->seen_time = now;
+				}
 				continue;
+			}
 			machine->known = 1;
 			machine->flags = entry->flags;
 			machine->capabilities = entry->capabilities;
@@ -4063,6 +4241,17 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 		}
 		if (peer->grenades_client->counts)
 			peer->grenades_client->counts(peer->grenades_client->context, &counts);
+		break;
+	}
+	case _delta_message_shadowrun_state:
+	{
+		if (peer->client_state != _delta_peer_client_delta || !peer->shadowrun || !peer->shadowrun->state ||
+			!(peer->agreed & offered(peer) & CAPABILITY(_delta_capability_shadowrun)) || header.length < 1)
+		{
+			peer->dropped++;
+			break;
+		}
+		peer->shadowrun->state(peer->shadowrun->context, payload, header.length);
 		break;
 	}
 	case _delta_message_traits:

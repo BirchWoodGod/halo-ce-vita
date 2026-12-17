@@ -43,6 +43,7 @@ given both (dedicated.c). Nothing a client is sent is new.
 #include "server_conduct.h"
 #include "server_gametype_variant.h"
 #include "game/game_modes.h"
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 
 /* (text chat's, port/linux/game/chat.h) */
 void chat_host_set(int mode, int filter);
@@ -88,6 +89,7 @@ boolean party_teams_host_on(void);
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "networking/opence_wire.h" /* OpenCE's optional rules */
 
 /* ---------- constants */
 
@@ -548,6 +550,16 @@ boolean server_gametype_resolve(
 
 	if (problem_size > 0)
 		problem[0] = 0;
+	/* (Shadowrun mode, HALO_PACK_MENUS=s: the prototype's own game types,
+	game_engine_shadowrun.c, by their names; steal: the reversed game, as
+	HCH's 2005 menus call Shadowrun) */
+	if (shadowrun_mode_active() && (!strcmp(name, "shadowrun") || !strcmp(name, "assault") || !strcmp(name, "steal")))
+	{
+		game_engine_get_variant_by_name(variant, name);
+		game_variant_options_default(variant, options);
+		csmemset(server_gametype_resolved_mode_bytes, 0, sizeof(server_gametype_resolved_mode_bytes));
+		return TRUE;
+	}
 	if (builtin >= 0)
 	{
 		long mode_builtin = game_mode_builtin_named(name);
@@ -1756,6 +1768,11 @@ static void setting_now(
 	case SERVER_SETTING_OPENSAUCE_MAPS:
 		snprintf(text, (size_t)size, "%s", opensauce_maps_online_hosting() ? "true" : "false");
 		break;
+	case SERVER_SETTING_ENEMY_VEHICLE_ENTRY:
+	case SERVER_SETTING_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE:
+		snprintf(text, (size_t)size, "%s", (setting == SERVER_SETTING_ENEMY_VEHICLE_ENTRY ?
+			opence_wire_host_override_value() : opence_wire_host_overrides()) ? "true" : "false");
+		break;
 	default: text[0] = 0; break;
 	}
 }
@@ -2027,6 +2044,14 @@ boolean server_admin_set(
 	case SERVER_SETTING_LATE_JOIN_HOLD: host_rules_set_late_join_hold(change.values[setting] ? TRUE : FALSE); break;
 	case SERVER_SETTING_AIR_TURN_AIM: host_rules_set_air_turn_aim(change.values[setting] ? TRUE : FALSE); break;
 	case SERVER_SETTING_OPENSAUCE_MAPS: opensauce_maps_set_online_hosting(change.values[setting] ? 1 : 0); break;
+	case SERVER_SETTING_ENEMY_VEHICLE_ENTRY:
+	case SERVER_SETTING_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE:
+		/* (from the next round: the round's decision is fixed as it starts) */
+		opence_wire_host_configure(1,
+			setting == SERVER_SETTING_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE ? change.values[setting] != 0 :
+				opence_wire_host_overrides(),
+			setting == SERVER_SETTING_ENEMY_VEHICLE_ENTRY ? change.values[setting] != 0 : opence_wire_host_override_value());
+		break;
 	}
 	error(_error_silent, "dedicated: a command sets %s to %s", server_settings_table[setting].key, line->words[2]);
 	command_output_printf(output, "%s is %s, saved in %s (%s)\n", server_settings_table[setting].key, line->words[2],

@@ -21,7 +21,10 @@ menu of what this player can do.
 Four states, from what the game says:
 - hosted: this machine's server. START GAME lets the countdown run
   (CANCEL START holds it again), CHANGE MAP opens the Xbox's map select,
-  GAME SETUP the Chupathingy menus' setup, INVITE FRIENDS the Guide's party.
+  GAME SETUP the Chupathingy menus' setup, BOTS how many computer players
+  join (mpbots.count, each A one more, past 15 off; the bots' own rules,
+  mpbots_lobby.c, keep them to the room people leave), INVITE FRIENDS the
+  Guide's party.
 - joined: someone else's game. READY tells the host over Delta (lobby_ready:
   docs/delta/peer.md), CHANGE TEAM is the Xbox's swap, GAME DETAILS the rules.
   A host without Delta's READY (OpenCE's, an older build, the Xbox menus)
@@ -31,10 +34,11 @@ Four states, from what the game says:
 - server: a dedicated server (a host machine with no player). As joined
   without READY: the server's own countdown decides.
 - local: split screen, this machine's game alone (over the Xbox's split
-  screen pregame screen). START GAME as hosted; each player's row says
+  screen pregame screen). START GAME and BOTS as hosted; each player's row says
   which player they are, X (or CHANGE TEAM) changes the team of the player
   whose controller pressed it, CHANGE MAP opens split screen's map select
-  and GAME SETUP its Select Gametype. A gamepad with no player joins with A
+  and GAME SETUP its game type and bots (GAME SETUP's own, without the
+  host's rows). A gamepad with no player joins with A
   or START (on the profile no other player here has, else player 1's), a
   guest's B takes them out, and player 1's B leaves for the Multiplayer
   menu, which ends the game. No READY, INVITE FRIENDS or host's crown.
@@ -104,6 +108,11 @@ state with sample players over the main menu, for screenshots and tests.
 #include "voice_game.h"
 #include "chat.h"
 #include "guide.h"
+#include "halo_port_features.h"
+#if HALO_MPBOTS
+#include "mpbots.h"
+#include "networking/opence_wire.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -111,6 +120,8 @@ state with sample players over the main menu, for screenshots and tests.
 
 int config_boolean(char const *name);
 char const *config_string(char const *name);
+long config_integer(char const *name);
+int config_write(char const *name, char const *value);
 void platform_log(char const *format, ...);
 boolean pc_menus_chupathingy(void);
 boolean invite_prompt_active(void);
@@ -161,8 +172,6 @@ and Select Gametype */
 	"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\pregame\\splitscreen_pregame_wrapper_normal"
 #define SPLIT_MAP_SELECT_SCREEN \
 	"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\splitscreen_map_select_postgame_wrapper"
-#define SPLIT_GAMETYPE_SCREEN \
-	"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\gametype_select_screen_wrapper"
 #define MAP_SELECT_SCREEN "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper"
 #define HOST_SETUP_SCREEN "pc\\chupathingy\\host\\setup_screen"
 /* System Link's SELECT PROFILE (ui.map's four quarters), and a quarter
@@ -211,6 +220,7 @@ enum
 	_menu_invite,
 	_menu_join,
 	_menu_add_players,
+	_menu_bots,
 };
 
 enum
@@ -351,6 +361,9 @@ struct lobby_row
 	boolean muted;
 	boolean ready;
 	boolean delta;
+	/* a computer player (the multiplayer bots): this host's, or one its
+	host's roster marks */
+	boolean bot;
 };
 
 struct lobby_menu_row
@@ -988,6 +1001,8 @@ are the multiplayer bots, machines of the game's own) */
 		else
 			copy_text(tag, sizeof(tag), "Bot");
 	}
+	else if (row->bot)
+		copy_text(tag, sizeof(tag), "Bot");
 	else if (row->you)
 		copy_text(tag, sizeof(tag), "You");
 	else if (row->local)
@@ -1002,6 +1017,16 @@ are the multiplayer bots, machines of the game's own) */
 		snprintf(row->sub, sizeof(row->sub), "%s  /  %s", team, tag);
 	else
 		snprintf(row->sub, sizeof(row->sub), "%s", team[0] ? team : tag);
+	/* (a machine's round trip, as OpenCE's lobby status says it: an OpenCE
+	host's of 46 to us, or ours to its clients; opence_wire.h) */
+	if (!row->local && !row->bot && (lobby.state == _lobby_hosted || lobby.state == _lobby_joined))
+	{
+		short ping = opence_wire_lobby_ping(row->machine_index);
+		size_t length = strlen(row->sub);
+
+		if (ping >= 0)
+			snprintf(row->sub + length, sizeof(row->sub) - length, "%s%d ms", length ? "  /  " : "", ping);
+	}
 }
 
 static void read_type(struct network_game const *game)
@@ -1154,6 +1179,7 @@ static void read_players(struct network_game const *game, short local_machine, s
 		row->platform = (short)delta_peer_player_platform((int)index);
 		row->delta = row->platform != _delta_platform_unknown ||
 			delta_peer_game_player_has((int)index, _delta_capability_platform) != 0;
+		row->bot = delta_peer_game_machine_is_bot((int)row->machine_index) != 0;
 		row->host = (short)row->machine_index == host_machine && (short)row->controller_index == host_controller &&
 			lobby.state != _lobby_local;
 		row->local = (short)row->machine_index == local_machine;
@@ -1225,6 +1251,74 @@ static void menu_add(short action, char const *label, char const *note, boolean 
 	row->on = on;
 }
 
+/* the BOTS row (the multiplayer bots, mpbots_lobby.c): how many join a game
+hosted here between the arrows that change it (left and right, and A one
+more), or why this one takes none */
+static void menu_add_bots(boolean on)
+{
+#if HALO_MPBOTS
+	char note[40];
+	char count_text[16];
+	char const *refused = lobby.debug ? NULL : mpbots_lobby_refusal();
+	long count = config_integer("mpbots.count");
+
+	if (refused)
+	{
+		copy_text(note, sizeof(note), refused);
+		/* (said as a note: its first letter a capital) */
+		if (note[0] >= 'a' && note[0] <= 'z')
+			note[0] = (char)(note[0] - 'a' + 'A');
+	}
+	else
+	{
+		if (count <= 0)
+			copy_text(count_text, sizeof(count_text), "Off");
+		else
+			snprintf(count_text, sizeof(count_text), "%ld", count);
+		/* (the arrows while it can be changed: \xE2\x80\xB9 and \xE2\x80\xBA,
+		as the settings' rows have them) */
+		if (on)
+			snprintf(note, sizeof(note), "\xE2\x80\xB9  %s  \xE2\x80\xBA", count_text);
+		else
+			copy_text(note, sizeof(note), count_text);
+	}
+	menu_add(_menu_bots, "BOTS", note, on && !refused);
+#else
+	(void)on;
+#endif
+}
+
+/* BOTS changed by step (written to config.toml, as Settings' BOTS row is):
+A one more, past the most none (wrap); left and right one fewer or more,
+held at none and the most */
+static void change_bots(short step, boolean wrap)
+{
+#if HALO_MPBOTS
+	char text[8];
+	long was = config_integer("mpbots.count");
+	long count = was + step;
+
+	if (count < 0 || count > MPBOTS_MAXIMUM)
+		count = wrap ? 0 : PIN(count, 0, MPBOTS_MAXIMUM);
+	if (count == was)
+		return;
+	snprintf(text, sizeof(text), "%ld", count);
+	config_write("mpbots.count", text);
+	platform_log("lobby: BOTS %ld", count);
+#else
+	(void)step;
+	(void)wrap;
+#endif
+}
+
+/* whether left and right change the selected menu row (BOTS) rather than
+move between the panes */
+static boolean menu_row_steps(void)
+{
+	return lobby.pane == _pane_menu && lobby.menu_selected >= 0 && lobby.menu_selected < lobby.menu_count &&
+		lobby.menu[lobby.menu_selected].action == _menu_bots && lobby.menu[lobby.menu_selected].on && !lobby.debug;
+}
+
 static short not_ready_count(void)
 {
 	short index, count = 0;
@@ -1264,6 +1358,7 @@ static void read_menu(struct network_game_server *server)
 		}
 		menu_add(_menu_change_map, "CHANGE MAP", "", !lobby.started);
 		menu_add(_menu_game_setup, "GAME SETUP", "", !lobby.started);
+		menu_add_bots(!lobby.started);
 		menu_add(_menu_invite, "INVITE FRIENDS", "", TRUE);
 		break;
 	case _lobby_joined:
@@ -1313,6 +1408,7 @@ static void read_menu(struct network_game_server *server)
 			menu_add(_menu_change_team, "CHANGE TEAM", "", !lobby.started);
 		menu_add(_menu_change_map, "CHANGE MAP", "", !lobby.started);
 		menu_add(_menu_game_setup, "GAME SETUP", "", !lobby.started);
+		menu_add_bots(!lobby.started);
 		break;
 	case _lobby_preview:
 		menu_add(_menu_join, "JOIN THE GAME", lobby.preview_game.open ? "" : "Full",
@@ -2389,10 +2485,9 @@ static void menu_act(short controller)
 		}
 		break;
 	case _menu_game_setup:
-		/* (split screen's setup is its game type: Select Gametype, whose
-		pick comes back to a new lobby) */
+		/* (split screen's too: its game type, which Y edits, and its bots) */
 		if (!lobby.debug)
-			ui_widget_port_open_screen(lobby.state == _lobby_local ? SPLIT_GAMETYPE_SCREEN : HOST_SETUP_SCREEN);
+			ui_widget_port_open_screen(HOST_SETUP_SCREEN);
 		break;
 	case _menu_ready: toggle_ready(controller); break;
 	case _menu_start_sooner: start_sooner(); break;
@@ -2420,6 +2515,10 @@ static void menu_act(short controller)
 	case _menu_add_players:
 		if (lobby.preview)
 			add_players_open(controller);
+		break;
+	case _menu_bots:
+		if (!lobby.debug)
+			change_bots(1, TRUE);
 		break;
 	default:
 		break;
@@ -2572,8 +2671,18 @@ static void held_step(short button)
 	{
 	case _gamepad_binary_button_dpad_up: step(-1); break;
 	case _gamepad_binary_button_dpad_down: step(1); break;
-	case _gamepad_binary_button_dpad_left: step_pane(-1); break;
-	case _gamepad_binary_button_dpad_right: step_pane(1); break;
+	case _gamepad_binary_button_dpad_left:
+		if (menu_row_steps())
+			change_bots(-1, FALSE);
+		else
+			step_pane(-1);
+		break;
+	case _gamepad_binary_button_dpad_right:
+		if (menu_row_steps())
+			change_bots(1, FALSE);
+		else
+			step_pane(1);
+		break;
 	default: break;
 	}
 }

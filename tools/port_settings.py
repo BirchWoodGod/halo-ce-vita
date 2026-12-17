@@ -1228,6 +1228,9 @@ TITLES = {
 CHUPATHINGY_TITLES = {
     "chupathingy/delta_profile/header_delta_profile": "DELTA PROFILE",
     "chupathingy/delta_profile/header_privacy": "PRIVACY",
+    # (GAME SETUP's HOST RULES: port/assets/menus/chupathingy/host_setup.xml)
+    "chupathingy/host/header_host_rules": "HOST RULES",
+    "chupathingy/host/header_bots": "BOTS",
 }
 
 

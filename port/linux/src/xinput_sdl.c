@@ -621,6 +621,12 @@ static void guide_asks(const struct platform_input_state *input, SDL_Gamepad *ga
 		for (index = 0; index < count; index++)
 			button_down = button_down || (gamepads[index] && SDL_GetGamepadButton(gamepads[index], SDL_GAMEPAD_BUTTON_GUIDE));
 	}
+#if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
+	/* (the touch controls' Guide: a button of its own, which the player can
+	hide, so not GUIDE BUTTON's, controls.delta_button) */
+	if (typing_free && !console_is_active())
+		button_down = button_down || touch_input_guide_held();
+#endif
 	if (button_down && !button_was)
 		guide_toggles++;
 	button_was = button_down;
@@ -891,6 +897,10 @@ static const struct
 static int bindings[NUMBER_OF_HALO_KEYBOARD_ACTIONS][MAXIMUM_BINDINGS];
 static unsigned long bindings_read_at = (unsigned long)-1;
 static unsigned long keyboard_actions_held;
+/* the number keys 1 to 9 down with the actions (bit 0 for 1) */
+static unsigned long number_keys_held;
+/* B and the menus' back keys down with the actions (halo_keyboard_game_menu_keys) */
+static unsigned long game_menu_keys_held;
 /* the letter keys down while the menus have the keyboard (bit 0 A to bit 25
 Z: halo_keyboard_menu_letters) */
 static unsigned long menu_letters_held;
@@ -1111,7 +1121,7 @@ Custom Edition and Sapien fly it: the middle mouse button held flies it,
 the player's movement keys move it and the mouse looks, R raises it and F
 lowers it, and the wheel turned while the middle button is held changes its
 speed. Backspace held switches the camera, as the controller's black button
-(RB) held does. The middle button, R and F are fixed keys, read where they
+(RB) held does outside a game (in a game RB is the player's). The middle button, R and F are fixed keys, read where they
 sit (scancodes, as the bindings are). None of them counts while the
 console, text chat, a menu, the Guide or an on-screen keyboard has the
 keyboard, or (the middle button, R and F) while the mouse is released. The
@@ -1197,6 +1207,25 @@ static BOOL forge_keys_wanted(void)
 
 /* in the game: the actions held, and the controller's Start and Back for
 the pause menu and the scoreboard */
+/* a key the Shadowrun mode's item slots take from the stock actions: 1 is
+LB's slot and 2 RB's (shadowrun_buy_menu.c reads them), while the slot
+holds an item; 1 is also the stock switch weapon's, which then waits.
+Outside the mode, or with the slot empty, every key is the stock one's */
+static BOOL keyboard_key_taken_by_shadowrun(int code)
+{
+#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
+	extern boolean shadowrun_buy_menu_slot_key_taken(short slot);
+
+	if (code == SDL_SCANCODE_1)
+		return shadowrun_buy_menu_slot_key_taken(0) ? TRUE : FALSE;
+	if (code == SDL_SCANCODE_2)
+		return shadowrun_buy_menu_slot_key_taken(1) ? TRUE : FALSE;
+#else
+	(void)code;
+#endif
+	return FALSE;
+}
+
 static void keyboard_controls(const struct platform_input_state *input, XINPUT_GAMEPAD *pad)
 {
 	unsigned long held = 0;
@@ -1215,6 +1244,8 @@ static void keyboard_controls(const struct platform_input_state *input, XINPUT_G
 			/* (on the debug camera the middle button is the camera's) */
 			if (camera_free && bindings[action][slot] == INPUT_MOUSE + SDL_BUTTON_MIDDLE)
 				continue;
+			if (keyboard_key_taken_by_shadowrun(bindings[action][slot]))
+				continue;
 			if (input_held(input, bindings[action][slot]))
 				held |= 1UL << action;
 		}
@@ -1232,6 +1263,21 @@ static void keyboard_controls(const struct platform_input_state *input, XINPUT_G
 	if (held & (1UL << HALO_KEYBOARD_SCOREBOARD))
 		pad->wButtons |= XINPUT_GAMEPAD_BACK;
 	keyboard_actions_held = held;
+	{
+		int key;
+
+		number_keys_held = 0;
+		for (key = 0; key < 9; key++)
+		{
+			if (!camera_flying && input->keys[SDL_SCANCODE_1 + key])
+				number_keys_held |= 1UL << key;
+		}
+		game_menu_keys_held = 0;
+		if (!camera_flying && input->keys[SDL_SCANCODE_B])
+			game_menu_keys_held |= HALO_KEYBOARD_GAME_MENU_B;
+		if (!camera_flying && (input->keys[SDL_SCANCODE_ESCAPE] || input->keys[SDL_SCANCODE_BACKSPACE]))
+			game_menu_keys_held |= HALO_KEYBOARD_GAME_MENU_BACK;
+	}
 	/* (Forge's keys: the monitor's, which only Forge reads, and only while
 	Forge is on) */
 	held = 0;
@@ -1309,6 +1355,16 @@ static void chat_escape_update(const struct platform_input_state *input)
 unsigned long halo_keyboard_actions(short controller_index)
 {
 	return controller_index == 0 ? keyboard_actions_held : 0;
+}
+
+unsigned long halo_keyboard_number_keys(void)
+{
+	return number_keys_held;
+}
+
+unsigned long halo_keyboard_game_menu_keys(void)
+{
+	return game_menu_keys_held;
 }
 
 unsigned long halo_keyboard_menu_letters(void)
@@ -2369,6 +2425,43 @@ int platform_gamepad_count(void)
 	return count;
 }
 
+/* whether a controller is in use (64-bit Android's Forge: forge.c, and its
+row, settings_rows.c): one connected that SDL knows by its type, or the one
+last pressed while it is still connected. Android can list a phone's few
+gamepad keys, or the emulator's keyboard, as a gamepad of no known type
+(sdl_gamepads), which alone isn't one. Looked at again at most twice a
+second: the Guide's SETTINGS asks for its rows many times a frame */
+int platform_gamepad_in_use(void)
+{
+	static Uint64 looked_ms;
+	static int in_use = -1;
+	Uint64 now = SDL_GetTicks();
+
+	if (in_use < 0 || now - looked_ms >= 500)
+	{
+		SDL_Gamepad *gamepads[PORT_COUNT];
+		int ports = sdl_gamepads(gamepads), port;
+
+		looked_ms = now;
+		in_use = 0;
+		for (port = 0; port < ports && !in_use; port++)
+		{
+			SDL_GamepadType type;
+
+			if (!gamepads[port])
+				continue;
+			type = SDL_GetGamepadType(gamepads[port]);
+			if (type != SDL_GAMEPAD_TYPE_UNKNOWN && type != SDL_GAMEPAD_TYPE_STANDARD)
+				in_use = 1;
+#ifdef GAMEPAD_IDS_AND_NAMES
+			if (last_used_gamepad && SDL_GetGamepadID(gamepads[port]) == last_used_gamepad)
+				in_use = 1;
+#endif
+		}
+	}
+	return in_use;
+}
+
 /* a gamepad's name (as it names itself, else its kind's) and its kind
 (controller_layout.h's CONTROLLER_KIND_*): index -1 is the one last used,
 else the first; -1 if there is none */
@@ -3150,6 +3243,8 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		mouse_poll(&input);
 		wheel_update();
 		keyboard_actions_held = 0;
+		number_keys_held = 0;
+		game_menu_keys_held = 0;
 		forge_keys_held = 0;
 		menu_letters_held = 0;
 		keys_held_over_switch(&input);
@@ -3268,6 +3363,22 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 	return ERROR_SUCCESS;
 }
 
+/* every rumble the port sends goes through here: input.controller_vibration
+(on by default) lets none reach the hardware while it is false. HALO_RUMBLE_LOG=1
+logs the first dropped call and then every 20th */
+static unsigned long rumble_suppressed;
+static bool rumble_pad(SDL_Gamepad *gamepad, Uint16 low, Uint16 high, Uint32 milliseconds)
+{
+	if (!config_boolean("input.controller_vibration"))
+	{
+		if ((low || high) && (rumble_suppressed++ % 20) == 0 && getenv("HALO_RUMBLE_LOG"))
+			fprintf(stderr, "rumble: suppressed (input.controller_vibration=false) low=%u high=%u, %lu so far\n",
+				(unsigned)low, (unsigned)high, rumble_suppressed);
+		return true;
+	}
+	return SDL_RumbleGamepad(gamepad, low, high, milliseconds);
+}
+
 /* the Guide's buzz (platform_guide_buzz): until when, and how strong */
 #define GUIDE_BUZZ_TIME 120
 #define GUIDE_BUZZ_LOW 0x3000
@@ -3286,7 +3397,7 @@ void platform_guide_buzz(void)
 	for (port = 0; port < PORT_COUNT; port++)
 	{
 		if ((port == 0 || port_gamepad_shared[port]) && port_gamepad(gamepads, count, port))
-			SDL_RumbleGamepad(port_gamepad(gamepads, count, port), GUIDE_BUZZ_LOW, GUIDE_BUZZ_HIGH, GUIDE_BUZZ_TIME);
+			rumble_pad(port_gamepad(gamepads, count, port), GUIDE_BUZZ_LOW, GUIDE_BUZZ_HIGH, GUIDE_BUZZ_TIME);
 	}
 }
 
@@ -3304,7 +3415,7 @@ DWORD WINAPI XInputSetState(HANDLE device, PXINPUT_FEEDBACK feedback)
 		return ERROR_DEVICE_NOT_CONNECTED;
 #if defined(HALO_ANDROID) || defined(HALO_ANDROID32)
 	/* the phone vibrates for the touch controls' player */
-	if (port == 0)
+	if (port == 0 && config_boolean("input.controller_vibration"))
 		touch_input_rumble(feedback->Rumble.wLeftMotorSpeed, feedback->Rumble.wRightMotorSpeed);
 #endif
 	count = sdl_gamepads(gamepads);
@@ -3320,7 +3431,7 @@ DWORD WINAPI XInputSetState(HANDLE device, PXINPUT_FEEDBACK feedback)
 	{
 		/* the game refreshes the motors every frame; rumble a little longer
 		than that so they do not stutter */
-		SDL_RumbleGamepad(port_gamepad(gamepads, count, port), low, high, 100);
+		rumble_pad(port_gamepad(gamepads, count, port), low, high, 100);
 	}
 	if (port == 0)
 	{
@@ -3331,7 +3442,7 @@ DWORD WINAPI XInputSetState(HANDLE device, PXINPUT_FEEDBACK feedback)
 		{
 			if (port_gamepad_shared[other] && port_gamepad(gamepads, count, other))
 			{
-				SDL_RumbleGamepad(port_gamepad(gamepads, count, other), low, high, 100);
+				rumble_pad(port_gamepad(gamepads, count, other), low, high, 100);
 			}
 		}
 	}

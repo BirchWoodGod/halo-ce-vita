@@ -88,6 +88,7 @@ void ce_replay_check_tick(void);
 #include "network_rules.h"
 #include "content_sha256.h"
 #include "../src/delta_chat_bridge.h"
+#include "networking/opence_wire.h"
 #ifdef HALO_GAME_BROWSER
 #include "../src/server_names.h"
 /* (delta_peer_game.c's: a machine's verified accounts, device and handles
@@ -1372,6 +1373,94 @@ int network_distributed_share_narrow(
 	}
 	return network_rules_header_strip((uint8_t const *)message, size, (uint8_t *)out, layout.header_extra,
 		layout.epoch_kind != 0, 0, 0, &epoch);
+}
+
+/* port: OpenCE's lobby kinds (108 to 112: network_rules.h's
+NETWORK_RULES_LOBBY_*), between a network game's rounds: the lobby's chat
+(chat.c, through the chat bridge) and version 46's lobby status
+(opence_wire_lobby.c). Each is one entry under a header of no tick and no
+checkpoint (the header's further bytes of the game's layout, the epoch 0),
+reliably over the sender's stream, as OpenCE's builds send them. A message
+of ours (its header's 8 bytes, then the entry) to the machine, or the host
+(NONE): the size sent, 0 for none */
+boolean network_distributed_between_rounds(
+	void)
+{
+	/* (the lobby shows over the main menu's scene, which runs as a game) */
+	return !game_in_progress() || main_menu_is_active();
+}
+
+int network_distributed_lobby_send(
+	long machine_index,
+	byte type,
+	void const *body,
+	int body_size)
+{
+	struct network_rules_layout layout;
+	byte message[sizeof(struct distributed_message_header) + NETWORK_RULES_LOBBY_ENTRY_LIMIT];
+	byte wide[sizeof(message) + NETWORK_RULES_HEADER_EXTRA_LIMIT];
+	int size = (int)sizeof(struct distributed_message_header) + body_size, wide_size;
+	word header = 0;
+
+	if (body_size < 0 || body_size > NETWORK_RULES_LOBBY_ENTRY_LIMIT || type < NETWORK_RULES_LOBBY_FIRST_KIND ||
+		type > NETWORK_RULES_LOBBY_LAST_KIND)
+	{
+		return 0;
+	}
+	distributed_share_layout(machine_index != NONE, &layout);
+	build_message_header(&header, (word)size, 2, 0);
+	csmemset(message, 0, sizeof(message));
+	csmemcpy(message, &header, sizeof(header));
+	message[2] = type;
+	message[3] = 1;
+	csmemcpy(message + sizeof(struct distributed_message_header), body, (size_t)body_size);
+	wide_size = network_rules_header_expand(message, size, wide, (int)sizeof(wide), layout.header_extra,
+		layout.epoch_kind != 0, 0);
+	if (!wide_size)
+		return 0;
+	if (machine_index == NONE)
+		network_distributed_client_send_reliably(wide, (word)wide_size);
+	else
+		network_distributed_server_send_to_machine_reliably(machine_index, wide, (word)wide_size);
+	return wide_size;
+}
+
+boolean network_distributed_lobby_message(
+	long machine_index,
+	void const *message,
+	word size,
+	boolean from_stream)
+{
+	byte narrow[sizeof(struct distributed_message_header) + NETWORK_RULES_LOBBY_ENTRY_LIMIT +
+		NETWORK_RULES_HEADER_EXTRA_LIMIT];
+	int narrow_size;
+	byte type;
+
+	if (size < sizeof(struct distributed_message_header))
+		return FALSE;
+	type = ((byte const *)message)[2];
+	if (type < NETWORK_RULES_LOBBY_FIRST_KIND || type > NETWORK_RULES_LOBBY_LAST_KIND)
+		return FALSE;
+	/* (a round's machine sends none: OpenCE's builds send them in the lobby
+	alone; a datagram could be anyone's, the streams alone) */
+	if (!network_distributed_between_rounds() || !from_stream)
+		return TRUE;
+	narrow_size = network_distributed_share_narrow(machine_index != NONE, message, size, narrow, (int)sizeof(narrow));
+	if (narrow_size < (int)sizeof(struct distributed_message_header) || narrow[2] != type || narrow[3] != 1)
+		return TRUE;
+	if (type <= NETWORK_RULES_LOBBY_CHAT_LAST_KIND)
+	{
+#ifdef HALO_PORT_CHAT
+		chat_bridge_lobby_message(machine_index, type, narrow + sizeof(struct distributed_message_header),
+			narrow_size - (int)sizeof(struct distributed_message_header));
+#endif
+	}
+	else
+	{
+		opence_wire_lobby_message(machine_index, type, narrow + sizeof(struct distributed_message_header),
+			narrow_size - (int)sizeof(struct distributed_message_header));
+	}
+	return TRUE;
 }
 
 /* where a message goes at the transport */
@@ -3771,7 +3860,7 @@ static void distributed_handle_actions(
 		action.desired_grenade_index = relayed.desired_grenade_index;
 		action.desired_zoom_level = relayed.desired_zoom_level;
 		update_client_handle_relayed_action(relayed.player_index, update_number, &action,
-			relayed.control_flags, DISTRIBUTED_INPUT_HISTORY);
+			relayed.control_flags, DISTRIBUTED_INPUT_HISTORY, TRUE);
 	}
 }
 

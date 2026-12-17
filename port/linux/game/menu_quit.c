@@ -5,7 +5,8 @@ The Chupathingy menus' QUIT question on the overlay (issue #1935), in
 place of chupathingy/quit.xml's widgets while display.menus_engine is
 "overlay": the Xbox's question box (ui.map's alert box over the shade),
 "ARE YOU SURE?", the question, and B=CANCEL and A=OK in the box. The main
-menu's QUIT row and its B open it (menu_screens.c's table).
+menu's QUIT row and its B open it (menu_screens.c's table); the Xbox's
+main menu's QUIT row (ui_widget.c) opens it over that menu.
 
 A (Start, Enter) quits, as "main menu quit game" did; B (Back, Escape)
 goes back to the main menu. A click on a prompt is its button; a right
@@ -256,6 +257,27 @@ static void quit_render(
 {
 	menu_screens_question("ARE YOU SURE?", "Are you sure you want\nto quit Halo?", "CANCEL", "OK", 0.0f, menu_quit.cancel,
 		menu_quit.ok, 0xFF);
+}
+
+/* the same question over the Xbox's main menu (its QUIT row, ui_widget.c):
+the menus drawn under it */
+static struct menu_screen_class const menu_quit_box =
+{
+	"ui\\shell\\quit_box",
+	"quit_box",
+	TRUE,
+	quit_open,
+	quit_press,
+	quit_pointer,
+	quit_render,
+	NULL,
+	NULL,
+};
+
+boolean menu_quit_open(
+	void)
+{
+	return menu_screens_open_class(&menu_quit_box);
 }
 
 struct menu_screen_class const menu_quit_screen =

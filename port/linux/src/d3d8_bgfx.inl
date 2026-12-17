@@ -3,8 +3,9 @@ D3D8_BGFX.INL
 
 A test renderer: the Xbox Direct3D 8 device drawn with bgfx instead of
 OpenGL, so that each platform can draw with its own API: Metal on macOS,
-Vulkan on Windows and Linux, and on Windows Direct3D 11 when display.renderer
-= "d3d11" asks for it (for testing). display.renderer = "bgfx" (HALO_RENDERER=bgfx)
+Direct3D 12 on Windows (display.renderer = "d3d12", the default there since
+0.9.3; "bgfx" is Vulkan, "d3d11" Direct3D 11) and Vulkan on Linux.
+display.renderer = "bgfx" (HALO_RENDERER=bgfx)
 chooses it at start-up, in every 64-bit desktop build (configure.py
 --without-bgfx leaves it out); when bgfx cannot start, the game draws with
 OpenGL as usual (platform_video_reopen_for_gl). It is part of
@@ -64,6 +65,9 @@ bgfx reports, set as frames are drawn; empty with OpenGL */
 extern char main_framerate_memory[32];
 #ifdef __APPLE__
 #include <sys/sysctl.h>
+#endif
+#ifdef HALO_ANDROID
+#include <android/native_window.h>
 #endif
 
 /* ---------- the testers' numbers (debug.bgfx_telemetry)
@@ -343,18 +347,9 @@ static BOOL bg_gl;
 #else
 #define bg_gl FALSE
 #endif
-/* the backends a start can try (bg_initialize): each has a start note of its
-own, bgfx-<word>.starting in the save root (bg_start_note_path), and its
-word in the record of those that did not get going (bg_failed_path). Not
-Metal: macOS has no other bgfx backend to go to */
-enum
-{
-	_bg_backend_vulkan,
-	_bg_backend_d3d11,
-	_bg_backend_d3d12,
-	_bg_backend_gl,
-	NUMBER_OF_BG_BACKENDS
-};
+/* the backends a start can try (bg_initialize), and their order:
+bgfx_backend_order.h */
+#include "bgfx_backend_order.h"
 
 static const char *const bg_backend_words[NUMBER_OF_BG_BACKENDS] = { "vulkan", "d3d11", "d3d12", "gl" };
 static const char *const bg_backend_names[NUMBER_OF_BG_BACKENDS] =
@@ -695,8 +690,12 @@ static struct
 	unsigned long reset_flags;
 #ifdef HALO_ANDROID
 	/* the window's ANativeWindow bgfx draws on (bg_window_update): Android
-	makes the window a new one when the app comes back from the background */
+	makes the window a new one when the app comes back from the background.
+	Held (bg_native_window_take), as is the one before it for a few frames
+	after it was replaced (native_window_old) */
 	void *native_window;
+	void *native_window_old;
+	unsigned native_window_old_frames;
 #endif
 
 	/* the bound targets: their frame buffer, pixels a unit and pixels */
@@ -3928,8 +3927,12 @@ static bgfx_texture_handle_t bg_texture_levels_create(const struct xgpu_texture_
 	/* (a texture, with levels; a whole cube map, or a volume) */
 	header[27] = 0x1000 | 0x400000 | 0x8;
 	header[28] = description->cube_map ? 0x200 | 0xfc00 : volume ? 0x200000 : 0;
-	return bgfx_create_texture(memory, BGFX_TEXTURE_NONE | (description->cube_map || volume ? 0 : BGFX_SAMPLER_NONE), 0,
-		NULL);
+	/* (Direct3D 11: bgfx makes a texture given its pixels at the start
+	D3D11_USAGE_IMMUTABLE unless it is a blit's destination, and the pixels
+	set after, by bgfx_update_texture_*, never land: every mipmapped texture
+	stayed the zeros here, and the world drew black but for its fog, #2205) */
+	return bgfx_create_texture(memory, BGFX_TEXTURE_NONE | (bg_d3d11 && !bg_d3d12 ? BGFX_TEXTURE_BLIT_DST : 0) |
+		(description->cube_map || volume ? 0 : BGFX_SAMPLER_NONE), 0, NULL);
 }
 
 static void bg_texture_upload(struct bg_texture *entry, const unsigned char *base, const D3DCOLOR *palette)
@@ -6821,6 +6824,40 @@ just after, as a window is resized, are not counted against the start
 (bg_swap_chain_check) */
 static double bg_asked_at;
 
+#ifdef HALO_ANDROID
+/* bgfx is given the window's ANativeWindow, which SDL lets go of as the app
+goes to the background. When Vulkan then says the surface is lost, bgfx
+makes the surface again on the window it was last given, before the game
+has a new one to give it: on a window already freed that crashed inside the
+Vulkan loader (game issue #2826). So the window given to bgfx is held here
+until bgfx has had a new one for a few frames: on the old one Vulkan only
+fails to make a surface, which bgfx takes as the surface lost and tries
+again, until the app comes back and bgfx is given the new window */
+static void bg_native_window_take(void *native)
+{
+	if (native == bg.native_window)
+		return;
+	if (native)
+		ANativeWindow_acquire((ANativeWindow *)native);
+	if (bg.native_window_old)
+		ANativeWindow_release((ANativeWindow *)bg.native_window_old);
+	bg.native_window_old = bg.native_window;
+	bg.native_window_old_frames = 0;
+	bg.native_window = native;
+}
+
+/* the window before the one bgfx has now let go of, once bgfx has drawn a
+few frames (its render thread's included) on the new one */
+static void bg_native_window_old_check(void)
+{
+	if (bg.native_window_old && ++bg.native_window_old_frames > 4)
+	{
+		ANativeWindow_release((ANativeWindow *)bg.native_window_old);
+		bg.native_window_old = NULL;
+	}
+}
+#endif
+
 static void bg_window_update(void)
 {
 	int width = 0, height = 0;
@@ -6836,6 +6873,8 @@ static void bg_window_update(void)
 	void *native = SDL_GetPointerProperty(SDL_GetWindowProperties(bg.window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER,
 		NULL);
 	BOOL native_changed = native && native != bg.native_window;
+
+	bg_native_window_old_check();
 #else
 	const BOOL native_changed = FALSE;
 #endif
@@ -6861,7 +6900,7 @@ static void bg_window_update(void)
 	if (native_changed)
 	{
 		platform_log("bgfx: the window has a new surface (the app came back): Vulkan's swap chain made again on it");
-		bg.native_window = native;
+		bg_native_window_take(native);
 	}
 #endif
 	/* (back and forth: HDR10 given up, game issue #2206) */
@@ -8410,8 +8449,9 @@ A note still there at the next start says the last one crashed, hung or
 looped before it got going: a driver that refused a pipeline, a GPU fault, a
 swap chain that never presented (#1046) or that was made again and again
 (#2206). That backend is written into a record (bgfx-failed.txt) and left
-out, and the start goes on to the next one (bg_initialize: Vulkan, then
-Direct3D 11 on Windows, then bgfx's OpenGL, then the OpenGL path). One in
+out, and the start goes on to the next one (bg_initialize: on Windows the
+one display.renderer names, then the rest of Direct3D 12, Vulkan and
+Direct3D 11; Vulkan elsewhere; then bgfx's OpenGL, then the OpenGL path). One in
 the record stays out at later starts too, rather than looping again every
 other start, and each of those starts asks again whether to try it
 (platform_offer_renderer: Try again). Any write of display.renderer, a pick
@@ -10165,7 +10205,7 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 		init.swapChain.nwh = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
 #elif defined(HALO_ANDROID)
 		init.swapChain.nwh = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
-		bg.native_window = init.swapChain.nwh;
+		bg_native_window_take(init.swapChain.nwh);
 #else
 		if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0)
 		{
@@ -10362,10 +10402,11 @@ static BOOL bg_initialize(void)
 
 	{
 		/* the renderer: Metal on macOS; elsewhere the backends display.renderer
-		names, in order, each tried once (bg_start): Vulkan, then on Windows
-		Direct3D 11 in its place; Direct3D 11 or 12 alone with "d3d11" or
-		"d3d12", which are for testing; then bgfx's own OpenGL on Windows and
-		Linux, the only one with "bgfx-gl". A backend whose last start did not
+		names, in order, each tried once (bg_start): on Windows the one it
+		names first ("d3d12", the default, "bgfx" for Vulkan or "d3d11"), then
+		the others of Direct3D 12, Vulkan and Direct3D 11 in that order;
+		Vulkan on Linux; then bgfx's own OpenGL on Windows and Linux, the only
+		one with "bgfx-gl" (bgfx_backend_order.h). A backend whose last start did not
 		get going, or that the record of those holds, is left out
 		(bg_initialize's notes, above bg_start_note). When none starts, the
 		game draws with the OpenGL path (platform_video_reopen_for_gl), with
@@ -10383,29 +10424,29 @@ static BOOL bg_initialize(void)
 			};
 			const char *renderer = config_string("display.renderer");
 			BOOL noting = bg_start_note_wanted(), failed[NUMBER_OF_BG_BACKENDS];
-			int chain[NUMBER_OF_BG_BACKENDS], count = 0, index, offered = -1, earlier = -1;
+			int chain[NUMBER_OF_BG_BACKENDS], count, index, offered = -1, earlier = -1;
 
-			if (strcmp(renderer, "bgfx-gl") != 0)
-			{
 #ifdef _WIN32
-				if (strcmp(renderer, "d3d11") == 0)
-					chain[count++] = _bg_backend_d3d11;
-				else if (strcmp(renderer, "d3d12") == 0)
-					chain[count++] = _bg_backend_d3d12;
-				else
-				{
-					chain[count++] = _bg_backend_vulkan;
-					chain[count++] = _bg_backend_d3d11;
-				}
+			count = bg_backend_chain(renderer, 1, BG_HAS_GL, chain);
 #else
-				chain[count++] = _bg_backend_vulkan;
+			count = bg_backend_chain(renderer, 0, BG_HAS_GL, chain);
+#endif
+			{
+				/* (the order, for a report: "Direct3D 12, Vulkan, Direct3D
+				11, bgfx's OpenGL, then OpenGL") */
+				char order[160] = "";
+				size_t used = 0;
+
+				for (index = 0; index < count && used < sizeof(order); index++)
+					used += (size_t)snprintf(order + used, sizeof(order) - used, "%s, ",
+						bg_backend_names[chain[index]]);
+				platform_log("bgfx: display.renderer \"%s\": trying %sthen %s", renderer, order,
+#ifdef HALO_ANDROID
+					"OpenGL ES");
+#else
+					"OpenGL");
 #endif
 			}
-#if BG_HAS_GL
-			chain[count++] = _bg_backend_gl;
-#endif
-			if (!count)
-				chain[count++] = _bg_backend_vulkan;
 			if (noting)
 				bg_failed_read(failed);
 			else

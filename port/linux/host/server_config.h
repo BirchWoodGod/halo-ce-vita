@@ -201,6 +201,11 @@ enum
 	options' bytes (server_gametype_mode_options) */
 	SERVER_GAMETYPE_MODE,
 	SERVER_GAMETYPE_HARDCORE,
+	/* OpenCE's enemy vehicle entry (the gametype's universal flag bit 7;
+	source/networking/opence_wire.h): an empty seat of a vehicle an
+	opponent rides in may be taken. A gametype with it on is what turns the
+	server's hosting of the rule on (docs/opence-compat.md) */
+	SERVER_GAMETYPE_ENEMY_VEHICLE_ENTRY,
 
 	SERVER_GAMETYPE_FIELDS,
 	/* a side's vehicles, "pc": every one the map places, as Halo PC places
@@ -359,6 +364,11 @@ enum
 	players with the server's file alone (port/linux/include/
 	opensauce_maps.h): off unless set */
 	SERVER_SETTING_OPENSAUCE_MAPS,
+	/* OpenCE's enemy vehicle entry on this server (source/networking/
+	opence_wire.h): its value, and whether it takes the place of the
+	gametype's from the next map; both off unless set */
+	SERVER_SETTING_ENEMY_VEHICLE_ENTRY,
+	SERVER_SETTING_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE,
 	SERVER_SETTINGS,
 	/* a game's players, at most (halo_port_limits.h's) */
 	SERVER_SETTINGS_MAXIMUM_PLAYERS = 128,

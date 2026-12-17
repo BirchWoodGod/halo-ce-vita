@@ -81,6 +81,14 @@ and the last fallback. The 32-bit builds keep OpenGL */
 #if defined(HALO_BGFX) && (defined(HALO_64BIT) || defined(HALO_BGFX_TESTER)) && !defined(HALO_BGFX_DEFAULT)
 #define HALO_BGFX_DEFAULT
 #endif
+/* on Windows that default is Direct3D 12 (display.renderer = "d3d12", 0.9.3):
+Direct3D 11 draws the world black on some GPUs (game issue #2205), and
+Vulkan is missing or bad on others. "bgfx" there is Vulkan, chosen on the
+RENDERER row. tools/test_port_config.py defines it on its own to check a
+Windows build's defaults */
+#if defined(HALO_BGFX_DEFAULT) && defined(_WIN32) && !defined(HALO_BGFX_D3D12_DEFAULT)
+#define HALO_BGFX_D3D12_DEFAULT
+#endif
 /* the Mac's one question about Metal (#2028): 0.9.1's setup screen offered
 it as METAL, with no testing mark, so players who chose it are still on
 display.renderer = "bgfx". They are asked once whether to go back to

@@ -229,6 +229,8 @@ controller for player 1:
 | Light, Gren. type | white, black |
 | Pause, Back | start, back |
 | Up, Down, Left, Right | D-pad |
+| Guide | opens and closes the Delta Guide, as a controller's Guide button |
+| Talk | push to talk while held, as a controller's D-pad right; shown only while voice chat is push to talk (`audio.voice_chat`) |
 
 A finger that holds a button can also swipe to look, so you can fire and
 aim with one thumb. A short tap reaches the game even when it is shorter

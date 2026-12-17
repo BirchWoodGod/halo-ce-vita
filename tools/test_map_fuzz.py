@@ -230,9 +230,12 @@ def ce_bsp(bsp_base, extra=0x40):
     return bsp
 
 
-def ce_map(name=b"fuzz", sound=None, weapon_hud_statics=None, bsp_reference_unused=0, sound_flags=0, sound_next=-1):
+def ce_map(name=b"fuzz", sound=None, weapon_hud_statics=None, bsp_reference_unused=0, sound_flags=0, sound_next=-1,
+           scripts=None):
     """a Custom Edition map of a scenario and one empty structure BSP, its
-    scripts' syntax an empty data array; with sound, a list of permutations
+    scripts' syntax an empty data array (with scripts "none", no syntax at
+    all; with "damaged", a whole array of 19001 nodes, none in use, and one
+    script whose root is one of them); with sound, a list of permutations
     (compression, samples' size, flags, offset), a sound tag of its own (not
     indexed) of one pitch range of them, mono 22 kHz; with weapon_hud_statics,
     a weapon HUD whose one static element is that many bytes from the
@@ -255,7 +258,14 @@ def ce_map(name=b"fuzz", sound=None, weapon_hud_statics=None, bsp_reference_unus
     bsps = len(tags)
     tags += bytes(0x20)
     syntax = len(tags)
-    tags += bytes(0x38)
+    syntax_nodes = 19001 if scripts == "damaged" else 0
+    tags += bytes(0x38 + syntax_nodes * 0x14 if scripts != "none" else 0)
+    if scripts == "damaged":
+        # (hs_scenario_definitions.h's hs_script: its name, types and root)
+        script = len(tags)
+        tags += bytes(0x5C)
+        struct.pack_into("<32shhI", tags, script, b"fuzz_script", 0, 0, 0xE3730000)
+        struct.pack_into("<iII", tags, scenario + 0x49C, 1, base + script, 0)
     if weapon_hud_statics is not None:
         # (weapon_hud_interface_definitions.h: as far as its overlays' block)
         weapon_hud = len(tags)
@@ -298,8 +308,13 @@ def ce_map(name=b"fuzz", sound=None, weapon_hud_statics=None, bsp_reference_unus
                      0xE1750001, base + bsp_name, 0, 0, 0)
     # the scenario's scripts' syntax (a data array of no nodes of 0x14
     # bytes) and its structure BSP
-    struct.pack_into("<iIII", tags, scenario + 0x474, 0x38, 0, 0, base + syntax)
-    struct.pack_into("<hh", tags, syntax + 0x20, 0, 0x14)
+    if scripts != "none":
+        struct.pack_into("<iIII", tags, scenario + 0x474, 0x38 + syntax_nodes * 0x14, 0, 0, base + syntax)
+        struct.pack_into("<hh", tags, syntax + 0x20, syntax_nodes, 0x14)
+    if syntax_nodes:
+        # (data.h's data_array: valid, its signature, Halo PC's 'd@t@')
+        struct.pack_into("<B", tags, syntax + 0x24, 1)
+        struct.pack_into("<I", tags, syntax + 0x28, 0x64407440)
     struct.pack_into("<iII", tags, scenario + 0x5A4, 1, base + bsps, 0)
     struct.pack_into("<iiII4sIiI", tags, bsps, bsp_offset, len(bsp), base + 0x100000, bsp_reference_unused, b"psbs",
                      base + bsp_name, 8, 0xE1750001)
@@ -638,6 +653,23 @@ def test_tags_checked_again_as_they_load(built, tmp_path):
     assert result.returncode == 0, result.stderr[-4000:]
     assert "fuzz: checked" in result.stderr, result.stderr[-4000:]
     assert "refused as it loaded: its scripts' syntax" in result.stderr, result.stderr[-4000:]
+
+
+@pytest.mark.parametrize("scripts", ["none", "damaged"])
+def test_map_without_scripts_loads(built, scripts, tmp_path):
+    """a map whose scenario has no script syntax at all (Halo PC's tools
+    could strip it), or whose syntax Halo PC's tag schema finds damaged and
+    lets go of: it loads, and runs no scripts, rather than being refused as
+    it loads for its syntax's 0 bytes"""
+    binaries, _ = built
+    path = tmp_path / f"scripts_{scripts}.map"
+    path.write_bytes(ce_map(scripts=scripts))
+    result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "refused" not in result.stderr, result.stderr[-4000:]
+    assert "map_fuzz: the map loaded" in result.stderr, result.stderr[-4000:]
+    if scripts == "damaged":
+        assert "has scripts whose syntax is damaged" in result.stderr, result.stderr[-4000:]
 
 
 def test_pc_schema_walks_overlapping_blocks(built, tmp_path):
@@ -1100,6 +1132,26 @@ def test_halomd_tag_data_size_given_as_file_length(built, tmp_path):
         result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
         assert result.returncode == 0, result.stderr[-4000:]
         assert ("the header's tag data size is the file's length" in result.stderr) == loads, result.stderr[-4000:]
+        assert ("map_fuzz: the map loaded" in result.stderr) == loads, result.stderr[-4000:]
+
+
+def test_header_length_short_of_the_tag_data(built, tmp_path):
+    """a Halo PC or Custom Edition map whose header gives a length short of
+    where its tag data ends, within the file (a mod tool grew The
+    Homuculus's a10 so): read as the file's length, as Halo PC's engine did,
+    and the map loaded. Tag data that runs past the file's end is still
+    refused"""
+    binaries, _ = built
+    data = bytearray(ce_map())
+    tag_data_end = 0x800 + struct.unpack_from("<i", data, 0x14)[0]
+    struct.pack_into("<i", data, 8, tag_data_end - 0x100)
+    for version, cut, loads in ((7, 0, True), (609, 0, True), (609, len(data) - tag_data_end + 0x10, False)):
+        struct.pack_into("<i", data, 4, version)
+        path = tmp_path / f"short_{version}_{cut}.map"
+        path.write_bytes(bytes(data[:len(data) - cut]))
+        result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+        assert result.returncode == 0, result.stderr[-4000:]
+        assert ("the header's length is short of its tag data's end" in result.stderr) == loads, result.stderr[-4000:]
         assert ("map_fuzz: the map loaded" in result.stderr) == loads, result.stderr[-4000:]
 
 
@@ -1759,19 +1811,21 @@ def main():
     sys.exit(subprocess.run([str(binary), *arguments, str(corpus)], env=env).returncode)
 
 
-def opensauce_map(header=True, widgets_outside=False, syntax_nodes=None, netgame_flags=None):
+def opensauce_map(header=True, widgets_outside=False, syntax_nodes=None, netgame_flags=None, more=()):
     """a Custom Edition map with OpenSauce's header (no flags: the checks
     take it as they take any Custom Edition map) and its project_yellow
     (yelo) and project_yellow_globals (gelo) tags, the scenario's first
     reference naming the yelo tag as OpenSauce's tools make it; its yelo's
     scripted widgets one element far outside the tags if widgets_outside;
     its scripts' syntax a data array of syntax_nodes nodes if given; its
-    scenario's netgame flags that many, in a tag of room for 250, if given"""
+    scenario's netgame flags that many, in a tag of room for 250, if given;
+    and the tags in more after them (each a group and its data's size, zeroed)"""
     base = TAG_CACHE["ce"]
     # (the syntax, if any, after the gelo tag's root, in no tag's root)
     extra = [(b"yelo", 0x138), (b"gelo", 0x120 + (0x38 + syntax_nodes * 0x14 if syntax_nodes else 0))]
     if netgame_flags is not None:
         extra.append((b"zzzz", 250 * 0x94))
+    extra += list(more)
     data, offsets = ce_map_of_tags(extra)
     yelo, gelo = offsets["tags"][:2]
     scenario = struct.unpack_from("<I", data, offsets["instances"] + 0x14)[0] - base + 0x800
@@ -1798,6 +1852,55 @@ def opensauce_map(header=True, widgets_outside=False, syntax_nodes=None, netgame
     if header:
         struct.pack_into("<4shH", data, 0x70, b"oley", 2, 0)
     return bytes(data)
+
+
+def opensauce_map_with_magy(stock_animation, parent=b"rtna"):
+    """an OpenSauce map with a model_animations_yelo (magy) tag, the fifth,
+    its parent group given, its own part's stock graph reference naming the
+    tag of that handle; and a multilingual_unicode_string_list (unic), the
+    sixth, which OpenSauce's game reads nothing of"""
+    data = bytearray(opensauce_map(more=[(b"magy", 0x12C), (b"unic", 0x10)]))
+    instances = 0x800 + 0x28
+    magy = struct.unpack_from("<I", data, instances + 0x20 * 4 + 0x14)[0] - TAG_CACHE["ce"] + 0x800
+    struct.pack_into("<4s", data, instances + 0x20 * 4 + 0x04, parent)
+    name = struct.unpack_from("<I", data, instances + 0x20 * 4 + 0x10)[0]
+    # (a reference's group is its tag's own, as the tools write it)
+    group = b"ygam" if stock_animation & 0xFFFF == 4 else b"rtna"
+    struct.pack_into("<4sIII", data, magy + 0x80, group, name, 4, stock_animation)
+    return bytes(data)
+
+
+def test_opensauce_model_animations_yelo_is_an_animation_graph(built, tmp_path):
+    """OpenSauce's model_animations_yelo (magy) is a kind of model_animations
+    (antr): in OpenSauce's layout its parent group is antr, so the game
+    takes it wherever a graph is asked for (a reference to one naming it is
+    kept), its stock graph part is walked as a graph's, and its own part's
+    reference is checked; the groups OpenSauce's game reads none of (unic
+    here) are left as they are and the map loads"""
+    binaries, _ = built
+    path = tmp_path / "opensauce_magy.map"
+    magy_handle = ((0xE174 + 4) << 16) | 4
+    # (its reference naming itself, a magy: a graph, kept)
+    path.write_bytes(opensauce_map_with_magy(magy_handle))
+    result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "OpenSauce's tag schema made" in result.stderr, result.stderr[-4000:]
+    assert "wrong parent groups for 'magy'" not in result.stderr, result.stderr[-4000:]
+    assert "(magy)" not in result.stderr, result.stderr[-4000:]
+    assert "the map loaded" in result.stderr, result.stderr[-4000:]
+    # (naming the scenario: not a graph, none)
+    path.write_bytes(opensauce_map_with_magy(0xE1740000))
+    result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "(magy): stock_animation names e1740000, not a tag of antr: none" in result.stderr, \
+        result.stderr[-4000:]
+    assert "the map loaded" in result.stderr, result.stderr[-4000:]
+    # (its parent group left out by a tool: given antr, said)
+    path.write_bytes(opensauce_map_with_magy(magy_handle, parent=b"\xff\xff\xff\xff"))
+    result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "wrong parent groups for 'magy'" in result.stderr, result.stderr[-4000:]
+    assert "the map loaded" in result.stderr, result.stderr[-4000:]
 
 
 def test_opensauce_netgame_flags_past_200(built, tmp_path):

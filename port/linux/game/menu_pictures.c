@@ -10,7 +10,9 @@ their PNGs, so they are as sharp as the window; ui.map's at their own size.
 
 A picture is decoded the first time it is drawn and kept by the overlay
 under a key of its own; a map loaded (other tags) or the titles' font
-changed lets them all go.
+changed lets them all go. A row's picture of two (as it is and lit) has the
+other decoded with it, so that moving to another row draws one already
+there (#2811).
 */
 
 #include "halo_console_features.h"
@@ -49,6 +51,9 @@ static struct
 	short count;
 	/* (the titles' font when they were decoded) */
 	int cyborg;
+	/* decoding a picture without drawing it, and whether one was decoded
+	(bitmap_part) */
+	boolean loading, decoded;
 	struct
 	{
 		long tag;
@@ -113,6 +118,20 @@ static int picture_key(
 	return picture + 1;
 }
 
+static boolean bitmap_part(
+	struct bitmap_data *bitmap,
+	long tag,
+	short index,
+	float u0,
+	float v0,
+	float u1,
+	float v1,
+	float x,
+	float y,
+	float width,
+	float height,
+	unsigned int color);
+
 boolean menu_picture_part(
 	char const *name,
 	short index,
@@ -127,8 +146,6 @@ boolean menu_picture_part(
 	unsigned int color)
 {
 	struct bitmap_data *bitmap = picture_bitmap(name, index);
-	void const *texture;
-	int key, kind, texture_width = 0, texture_height = 0;
 
 	if (!bitmap)
 	{
@@ -145,7 +162,48 @@ boolean menu_picture_part(
 		}
 		return FALSE;
 	}
-	key = picture_key(tag_loaded(BITMAP_GROUP_TAG, name), index, bitmap);
+	return bitmap_part(bitmap, tag_loaded(BITMAP_GROUP_TAG, name), index, u0, v0, u1, v1, x, y, width, height, color);
+}
+
+/* (a bitmap of the menus' own picture lists, past ui.map's tags: a key of
+its own, apart from every tag's) */
+#define BITMAP_OF_ITS_OWN 0x7FFE0000L
+
+boolean menu_picture_bitmap(
+	struct bitmap_data *bitmap,
+	short key,
+	short art_width,
+	short art_height,
+	float x,
+	float y,
+	float width,
+	float height,
+	unsigned int color)
+{
+	if (!bitmap || bitmap->width <= 0 || bitmap->height <= 0)
+		return FALSE;
+	return bitmap_part(bitmap, BITMAP_OF_ITS_OWN, key, 0.0f, 0.0f, MIN(1.0f, (float)art_width / bitmap->width),
+		MIN(1.0f, (float)art_height / bitmap->height), x, y, width, height, color);
+}
+
+static boolean bitmap_part(
+	struct bitmap_data *bitmap,
+	long tag,
+	short index,
+	float u0,
+	float v0,
+	float u1,
+	float v1,
+	float x,
+	float y,
+	float width,
+	float height,
+	unsigned int color)
+{
+	void const *texture;
+	int key, kind, texture_width = 0, texture_height = 0;
+
+	key = picture_key(tag, index, bitmap);
 	if (width <= 0.0f)
 		width = (float)bitmap->width * (u1 - u0);
 	if (height <= 0.0f)
@@ -159,7 +217,10 @@ boolean menu_picture_part(
 		kind = texture ? ui_overlay_art_load(key, texture, width / MAX(u1 - u0, 0.01f), height / MAX(v1 - v0, 0.01f)) : 0;
 		if (!kind)
 			return FALSE;
+		menu_pictures.decoded = TRUE;
 	}
+	if (menu_pictures.loading)
+		return TRUE;
 	/* (a texture of ui.map's is a power of two, its picture the bitmap's
 	size at its top left) */
 	if (kind == 1 && ui_overlay_art_size(key, &texture_width, &texture_height) && texture_width > 0 &&
@@ -203,7 +264,47 @@ boolean menu_picture_size(
 	return TRUE;
 }
 
+static boolean picture_in_widget(
+	char const *name,
+	short index,
+	float x0,
+	float y0,
+	float x1,
+	float y1,
+	unsigned int color);
+
 boolean menu_picture_in_widget(
+	char const *name,
+	short index,
+	float x0,
+	float y0,
+	float x1,
+	float y1,
+	unsigned int color)
+{
+	boolean drawn;
+	long tag;
+	struct bitmap_group *group;
+
+	menu_pictures.decoded = FALSE;
+	drawn = picture_in_widget(name, index, x0, y0, x1, y1, color);
+	/* (a picture of two, a row as it is and lit, decoded just now: the
+	other one too, now, rather than on the frame the row is chosen or left.
+	Decoding one, and the overlay's art sent to the graphics card again
+	after it, took up to 8 ms of that frame, and a slower computer's frame
+	ran late: the picture behind the menu jerked, #2811) */
+	if (drawn && menu_pictures.decoded && (index == 0 || index == 1) &&
+		(tag = tag_loaded(BITMAP_GROUP_TAG, name)) != NONE &&
+		(group = bitmap_group_get(tag)) != NULL && group->bitmaps.count == 2)
+	{
+		menu_pictures.loading = TRUE;
+		picture_in_widget(name, (short)(1 - index), x0, y0, x1, y1, color);
+		menu_pictures.loading = FALSE;
+	}
+	return drawn;
+}
+
+static boolean picture_in_widget(
 	char const *name,
 	short index,
 	float x0,

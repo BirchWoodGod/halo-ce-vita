@@ -52,6 +52,8 @@ int delta_peer_game_on_delta(void);
 enum
 {
 	LOOK_INTERVAL = 1000,
+	/* a machine's split screen players */
+	LOCAL_CONTROLLERS = 4,
 };
 
 static struct
@@ -132,13 +134,36 @@ static void team_score(struct discord_activity_game *game)
 		game_engine_get_team_score(1));
 }
 
+/* a split screen game's room, as its lobby counts it: the players in it,
+and the controllers of this machine not in it yet (lobby_screen.c) */
+static int split_screen_room(struct network_game *network_game)
+{
+	short local = network_game_client_get_local_machine_index();
+	int index, in = 0;
+
+	for (index = 0; local != NONE && index < (int)NUMBEROF(network_game->players); index++)
+	{
+		struct network_player *player = &network_game->players[index];
+
+		if (network_player_is_valid(player) && (short)player->machine_index == local &&
+			player->controller_index < LOCAL_CONTROLLERS)
+		{
+			in++;
+		}
+	}
+	return MIN(network_game->maximum_players, network_game->player_count + LOCAL_CONTROLLERS - in);
+}
+
 static void look(struct discord_activity_game *game)
 {
 	struct network_game *network_game = network_game_get_game();
+	boolean split_screen = network_game && !main_menu_is_active() && network_game_is_splitscreen_local();
 	long tick;
 
 	csmemset(game, 0, sizeof(*game));
 	platform_name(game->platform, sizeof(game->platform));
+	game->where = split_screen ? DISCORD_WHERE_SPLIT_SCREEN : config_boolean("network.online") ? DISCORD_WHERE_ONLINE :
+		network_game && !main_menu_is_active() ? DISCORD_WHERE_SYSTEM_LINK : DISCORD_WHERE_OFFLINE;
 	if (main_menu_is_active() || !global_scenario)
 	{
 		game->screen = DISCORD_SCREEN_MENUS;
@@ -148,7 +173,7 @@ static void look(struct discord_activity_game *game)
 	{
 		utf8_from_wide(game->server_name, sizeof(game->server_name), network_game->name, NUMBEROF(network_game->name));
 		game->player_count = network_game->player_count;
-		game->maximum_player_count = network_game->maximum_players;
+		game->maximum_player_count = split_screen ? split_screen_room(network_game) : network_game->maximum_players;
 	}
 	if (global_scenario->type == _scenario_type_solo)
 	{

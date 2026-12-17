@@ -51,7 +51,7 @@ The keyboard has no walk key by default. Set **Walk** in CONTROLS SETUP to move 
 
 ## Touch (Android)
 
-New installs hide the touch controls while a controller is connected (**TOUCH CONTROLS: AUTO**). If you updated from an older version, they stay as they were: on. Change it on the **TOUCH CONTROLS** row of the settings, or set `touch_controls` under `[input]` in `config.toml` to `"on"`, `"off"` or `"auto"`. The touch controls' **Options** button changes the layout and the look sensitivity.
+New installs hide the touch controls while a controller is connected (**TOUCH CONTROLS: AUTO**). If you updated from an older version, they stay as they were: on. Change it on the **TOUCH CONTROLS** row of the settings, or set `touch_controls` under `[input]` in `config.toml` to `"on"`, `"off"` or `"auto"`. The touch controls' **Options** button changes the layout and the look sensitivity. **Guide** at the top opens the Delta Guide, and **Talk** (above the d-pad, while voice chat is push to talk) talks while you hold it.
 
 ## Screenshots and clips
 

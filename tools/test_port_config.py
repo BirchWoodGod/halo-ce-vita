@@ -62,6 +62,10 @@ DEFAULTS = {
 		"audio.loudness": "xbox",
 		"lua.scripts": "true",
 		"display.menus_engine": "overlay",
+		"game.forge": "true",
+		"audio.voice_chat": "push_to_talk",
+		"display.anisotropic_filtering": "16",
+		"display.full_model_detail": "true",
 	},
 	"desktop32": {
 		"display.anti_aliasing": "off",
@@ -76,6 +80,10 @@ DEFAULTS = {
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
 		"display.menus_engine": "overlay",
+		# (game.forge: added below where this build has it)
+		"audio.voice_chat": "push_to_talk",
+		"display.anisotropic_filtering": "0",
+		"display.full_model_detail": "false",
 	},
 	"android": {
 		"display.anti_aliasing": "off",
@@ -90,6 +98,8 @@ DEFAULTS = {
 		"audio.resampling": "xbox",
 		"audio.loudness": "xbox",
 		"display.menus_engine": "overlay",
+		"game.forge": "true",
+		"audio.voice_chat": "push_to_talk",
 	},
 	"server": {
 		"display.anti_aliasing": "off",
@@ -114,8 +124,15 @@ DEFAULTS = {
 		"display.follow_camera": "off",
 		"network.team_change": "off",
 		"display.menus_engine": "widgets",
+		"display.anisotropic_filtering": "0",
+		"display.full_model_detail": "false",
 	},
 }
+
+# (desktop32 built on the Mac, __APPLE__ taken away and no __linux__, has no
+# HALO_MCC, which Forge's settings are under; on Linux it has them)
+if sys.platform.startswith("linux"):
+	DEFAULTS["desktop32"]["game.forge"] = "true"
 
 # the settings an existing file would see change, for each kind of build, with
 # the value the previous release had (the dedicated server is not asked: its
@@ -136,15 +153,21 @@ OLD = {
 	"audio.loudness": "louder",
 	"lua.scripts": "false",
 	"display.menus_engine": "widgets",
+	"game.forge": "false",
+	"audio.voice_chat": "off",
+	"display.anisotropic_filtering": "0",
+	"display.full_model_detail": "false",
 }
 CHANGED = {
-	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine"],
-	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine"],
-	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine"],
+	"desktop": ["display.menus", "display.anti_aliasing", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine", "game.forge", "audio.voice_chat", "display.anisotropic_filtering", "display.full_model_detail"],
+	"desktop32": ["display.menus", "display.shadow_resolution", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine", "audio.voice_chat"],
+	"android": ["display.menus", "display.shadow_resolution", "audio.buffer_frames", "network.tunnel_port", "game.start_with_one_player", "audio.hrtf", "display.player_names", "display.follow_camera", "network.team_change", "audio.resampling", "audio.loudness", "display.menus_engine", "audio.voice_chat", "game.forge"],
 	"server": [],
 	"console": ["display.menus", "display.shadow_resolution", "game.start_with_one_player", "display.follow_camera", "network.team_change",
 		"audio.resampling", "audio.loudness"],
 }
+if sys.platform.startswith("linux"):
+	CHANGED["desktop32"].append("game.forge")
 # the changes of the second question (game.defaults_answered = 2), the
 # third (3), the fourth (4), the fifth (5) and the latest
 # (CONFIG_DEFAULTS_GENERATION): a file answered for an earlier one is asked
@@ -153,7 +176,9 @@ SECOND = ["network.tunnel_port"]
 THIRD = ["game.start_with_one_player"]
 FOURTH = ["audio.hrtf"]
 FIFTH = ["display.player_names", "display.follow_camera", "network.team_change"]
-LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine"]
+LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer", "display.menus_engine", "game.forge",
+	"audio.voice_chat",
+	"display.anisotropic_filtering", "display.full_model_detail"]
 # (the seventh, the original Xbox's 4:3 picture, is the Xbox's only, which
 # asks nothing: test_xbox_follows_new_defaults; the sixth, audio.resampling,
 # the eighth, audio.loudness, the tenth, lua.scripts (the builds with Lua's
@@ -163,8 +188,10 @@ LATEST = ["audio.resampling", "audio.loudness", "lua.scripts", "display.renderer
 # went unused; the fifteenth, the menus' settings pages on the overlay, the
 # Guide's builds' only, and not a file that names the Xbox menus:
 # test_menus_engine_xbox_set; the sixteenth, display.glow's retired
-# "shafts", where OpenGL draws them: test_retired_values)
-GENERATION = "16"
+# "shafts", where OpenGL draws them: test_retired_values; the seventeenth,
+# Forge, push to talk, anisotropic filtering and full model detail on the
+# computers, after the fifth)
+GENERATION = "17"
 NEW = {"display.menus": "chupathingy"}
 
 # the macros each kind of build is compiled with; the others are not macOS
@@ -185,6 +212,14 @@ DEFINES = {
 	# wherever the test runs: test_lighting_older_values)
 	"wiiu": ["-U__APPLE__", "-DHALO_CONSOLE", "-DHALO_WIIU_CONSOLE", "-DHALO_CONSOLE_GL_LAYER"],
 	"desktop_glow": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA"],
+	# (a 64-bit Windows build's renderer default, Direct3D 12, without the rest
+	# of _WIN32: test_windows_renderer_default)
+	"windows64": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA",
+		"-DHALO_BGFX_D3D12_DEFAULT"],
+	# (configure.py --console-limits: a desktop build with the console's
+	# tables, never a release: test_value_lists_agree's Forge caps)
+	"desktop_console_limits": ["-U__APPLE__", "-DHALO_64BIT", "-DHALO_GAME_BROWSER", "-DHALO_BGFX", "-DHALO_LUA",
+		"-DHALO_CONSOLE_LIMITS", "-Wno-unused-function"],
 }
 
 STUB_PLATFORM = """#include <stddef.h>
@@ -277,6 +312,7 @@ def build(cc, kind, directory, rows=False):
 	shutil.copy(ROOT / "port/linux/include/halo_port_features.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_console_memory.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_console_features.h", source)
+	shutil.copy(ROOT / "port/linux/include/server_bots_hooks.h", source)
 	(source / "platform.h").write_text(STUB_PLATFORM)
 	(source / "posix.h").write_text(STUB_POSIX)
 	(source / "SDL3/SDL.h").write_text(STUB_SDL)
@@ -1586,6 +1622,49 @@ def test_renderer_round_trip(program, directory, defaults, kind):
 		check(values["display.renderer"] == chosen, f"renderer/{kind}: {chosen} became {values['display.renderer']}")
 
 
+def test_windows_renderer_default(program, directory):
+	"""Windows' renderer default, Direct3D 12 since 0.9.3 (port_config.h's
+	HALO_BGFX_D3D12_DEFAULT; the "windows64" build of DEFINES): a new file
+	has it; a 0.9.2 file (answered at 8) that followed OpenGL is asked once, in the words
+	"Direct3D 12 renderer"; a file that followed bgfx's old default (Vulkan,
+	commented out, the question answered) follows Direct3D 12 unasked; and a
+	renderer the player chose, Vulkan ("bgfx") among them, is kept."""
+	case = Case(program, directory / "new")
+	text = fresh_file(case, "windows64")
+	values, _ = case.get("display.renderer")
+	check(values["display.renderer"] == "d3d12", f"windows/new: the default is {values['display.renderer']}")
+	lines, commented = value_lines(text, "renderer")
+	check(not lines and commented == ['# renderer = "d3d12"'], f"windows/new: {lines} {commented}")
+	for answer, expected in (("keep", "gl"), ("new", "d3d12")):
+		case = Case(program, directory / f"previous_{answer}")
+		text = fresh_file(case, "windows64")
+		text = text.replace('# renderer = "d3d12"', '# renderer = "gl"')
+		text = re.sub(r"^# defaults_answered = .*$", "defaults_answered = 8", text, flags=re.M)
+		case.path.write_text(text)
+		values, _ = case.get("display.renderer")
+		check(values["display.renderer"] == "gl", f"windows/previous/{answer}: {values['display.renderer']} before the answer")
+		count, output = pending(case)
+		check("Direct3D 12 renderer" in output, f"windows/previous/{answer}: not asked about Direct3D 12: {output}")
+		case.run("answer", answer)
+		values, _ = case.get("display.renderer")
+		check(values["display.renderer"] == expected, f"windows/previous/{answer}: {values['display.renderer']}, not {expected}")
+	# (a file a bgfx build wrote while Vulkan was the default, answered)
+	case = Case(program, directory / "followed_bgfx")
+	text = fresh_file(case, "windows64")
+	case.path.write_text(text.replace('# renderer = "d3d12"', '# renderer = "bgfx"'))
+	values, _ = case.get("display.renderer")
+	check(values["display.renderer"] == "d3d12", f"windows/followed: {values['display.renderer']}")
+	count, output = pending(case)
+	check(count == 0, f"windows/followed: asked: {output}")
+	for chosen in ("bgfx", "d3d11", "d3d12", "gl", "bgfx-gl"):
+		case = Case(program, directory / f"chosen_{chosen}")
+		text = fresh_file(case, "windows64")
+		case.path.write_text(text.replace('# renderer = "d3d12"', f'renderer = "{chosen}"'))
+		case.run("answer", "new")
+		values, _ = case.get("display.renderer")
+		check(values["display.renderer"] == chosen, f"windows/chosen: {chosen} became {values['display.renderer']}")
+
+
 # the [tuning] lines (port_config.c's config_tuning_apply): short, stable,
 # one knob after another as "name=value" with where it came from after a
 # value that is not the default
@@ -1678,7 +1757,8 @@ def test_tuning(program, directory, defaults, kind):
 	check(knobs["preset"] == ("performance", "") and knobs["particles"] == ("512", "(hand)"), f"tuning/potato: {knobs}")
 	check(knobs["shadows"] == ("128", "(preset)"), f"tuning/potato: {knobs}")
 	check(lines[1].startswith("tuning: differs from the defaults: preset=performance ") and "particles=512(hand)" in lines[1]
-		and "aniso=" not in lines[1], f"tuning/potato: {lines[1]!r}")
+		and ("aniso=" in lines[1]) == (DEFAULTS[kind].get("display.anisotropic_filtering", "0") != "0"),
+		f"tuning/potato: {lines[1]!r}")
 	# (potato sets knobs here: nothing to own up to)
 	check(not any("changes nothing" in line for line in lines), f"tuning/potato: {lines}")
 	# (each potato knob this build has is at the preset's value but the one set by hand)
@@ -2273,10 +2353,11 @@ def test_rows_preset_accept(program, directory, kind):
 	case = case_with("performance", {"display.preset": '"performance"'})
 	_, output = case.run("rows", "value", "display.lighting")
 	enhanced = row_values(output)["display.lighting"][2]
-	# (CUSTOM where Performance turns the light effects off: not on Android
-	# and the consoles, which have none)
+	# (CUSTOM where Performance turns the light effects off: not on the
+	# consoles, which have none)
 	custom = row_values(output)["display.lighting"][0] == "CUSTOM"
-	check(custom == (kind in ("desktop", "desktop_glow", "desktop32", "steamlink")), f"accept/performance: {output}")
+	check(custom == (kind in ("desktop", "desktop_glow", "desktop32", "steamlink", "android")),
+		f"accept/performance: {output}")
 	_, output = case.run("rows", "choose", "display.lighting", str(enhanced))
 	check("choose=1" in output and row_values(output)["display.lighting"][0] == "ENHANCED", f"accept/enhanced: {output}")
 	check(file_values(case, "display.lighting")["display.lighting"] == '"enhanced"', f"accept/enhanced: {case.text()}")
@@ -2837,6 +2918,10 @@ def test_rows_frame_rate(program, directory, kind):
 	check(rows["display.interpolation"] is None, f"rows/frame: SMOOTH MOTION {rows}")
 	if "\n# max_fps = " not in text:
 		return
+	# (a console's: 30 (XBOX) and DISPLAY, as its page of widgets has them)
+	if kind == "console":
+		check(rows["display.max_fps"] == ("DISPLAY", 1, 1, 2), f"rows/frame: {rows}")
+		return
 	check(rows["display.max_fps"] == ("DISPLAY", 4, 4, 6), f"rows/frame: {rows}")
 	# (30 picked: display.max_fps 30 alone, the game's own frames)
 	_, output = case.run("rows", "choose", "display.max_fps", "0")
@@ -3219,7 +3304,8 @@ def test_lighting(program, directory, defaults, kind):
 	if kind == "server":
 		check(not lines and "\n# lighting = " not in case.text(), f"lighting/server: {lines}")
 		return
-	effects = kind not in ("android", "console")
+	# (Android's: with bgfx, asked at run time, lighting_config.c)
+	effects = kind != "console"
 	check('\n# lighting = "enhanced"\n' in case.text(), "lighting: not in a new file")
 	check(values == {"display.lighting": "enhanced", "display.doors_block_light": "true",
 		"display.per_pixel_lighting": "false"}, f"lighting: {values}")
@@ -3763,6 +3849,116 @@ def test_menus_one_home():
 				check(len(where) == 1, f"menus/{engine}/{platform}: {key} in {where}")
 
 
+# the settings whose homes list values that differ on purpose
+VALUE_LISTS_APART = {
+	# (the display's own sizes: menu_tags.c and the platform list them)
+	"display.resolution": "the display's resolutions",
+	"display.window_size": "the display's window sizes",
+	# (the Guide's row is display.hdr and display.hdr_output as one; the
+	# menus' page has display.hdr alone, and HDR DISPLAY a row of its own)
+	"display.hdr": "two settings in one row",
+}
+
+
+def menu_controls_lists():
+	"""port/linux/game/menu_controls.c's settings (the overlay's Controls
+	page): key -> its values ("%25:200:5" a percent's, as fractions)"""
+	text = (ROOT / "port/linux/game/menu_controls.c").read_text()
+	macros = dict(re.findall(r'^#define (\w+) "([^"]*)"$', text, re.M))
+	body = text[text.index("static struct setting const settings[] ="):]
+	body = body[:body.index("\n};")]
+	lists = {}
+	for key, values in re.findall(r'\{ _setting_\w+, "[^"]*", "([a-z_]+\.[a-z_0-9]+)",\s*"[^"]*",\s*([^,]+),', body):
+		joined = "".join(macros[part] if part in macros else part.strip('"') for part in
+			re.findall(r'"[^"]*"|\w+', values))
+		items = []
+		for item in joined.split("|"):
+			percent = re.fullmatch(r"%(\d+):(\d+):(\d+)", item)
+			if percent:
+				first, last, step = map(int, percent.groups())
+				items += [f"{value / 100:g}" for value in range(first, last + 1, step)]
+			else:
+				items.append(item)
+		lists[key] = items
+	return lists
+
+
+def test_value_lists_agree(program, directory, kind):
+	"""#2563: a setting offers the same values wherever it has a row: the
+	Guide's and the setup screen's rows (settings_rows.c), ALL's own list,
+	the menus' pages of widgets (tools/port_settings.py) on the build's
+	platform, and the overlay's Controls page (menu_controls.c). Numbers
+	compare as numbers, ON/OFF as true/false; the lists apart on purpose are
+	VALUE_LISTS_APART's. A --console-limits build's Forge rows stop at its
+	caps (forge.h)."""
+	case = Case(program, directory / "value_lists")
+	fresh_file(case, kind)
+	_, output = case.run("rows", "valuelists")
+	homes = {}
+	for key, home, values in re.findall(r"^([a-z_]+\.[a-z_0-9]+)\.(row|all)values=(.*)$", output, re.M):
+		homes.setdefault(key, {})[f"settings_rows.c's {home}"] = values.split("|")
+	check(homes, f"value_lists/{kind}: none: {output[-400:]}")
+	platform = {"android": "android", "console": "console"}.get(kind, "desktop")
+	sys.path.insert(0, str(ROOT / "tools"))
+	import port_settings
+	widget_rows = []
+	for name, spec in [*port_settings.SCREENS.items(), *port_settings.CHUPATHINGY_ONLY.items()]:
+		widget_rows += [(name, row) for row in spec["rows"]]
+		widget_rows += [(f"{name}/{view}", row) for view, _, _, view_rows in spec.get("views", []) for row in view_rows]
+	for view, view_rows in (("mouse", port_settings.MOUSE_ROWS), ("gamepad", port_settings.GAMEPAD_ROWS),
+			("gyro", port_settings.GYRO_ROWS)):
+		widget_rows += [(f"controls_setup/{view}", row) for row in view_rows]
+	for where, row in widget_rows:
+		if row[1] and isinstance(row[2], list) and (not row[4] or platform in row[4].split()):
+			homes.setdefault(row[1], {})[f"port_settings.py's {where}"] = [value for _, value in row[2]]
+	if platform != "console":
+		for key, values in menu_controls_lists().items():
+			homes.setdefault(key, {})["menu_controls.c"] = values
+
+	def normal(value):
+		value = {"on": "true", "off": "false", "yes": "true", "no": "false"}.get(value.lower(), value.lower())
+		try:
+			return f"{float(value):g}"
+		except ValueError:
+			return value
+
+	compared = 0
+	for key, where in sorted(homes.items()):
+		if len(where) < 2 or key in VALUE_LISTS_APART or key.startswith("profile."):
+			continue
+		compared += 1
+		lists = {home: {normal(value) for value in values} for home, values in where.items()}
+		# (V-SYNC's ADAPTIVE: only where the build has tuning.present_mode;
+		# the menus' page leaves it out there at run time, setting_load)
+		if key == "display.vsync" and "adaptive" not in lists.get("settings_rows.c's row", {"adaptive"}):
+			lists = {home: values - {"adaptive"} for home, values in lists.items()}
+		first = next(iter(lists))
+		for home, values in lists.items():
+			check(values == lists[first], f"value_lists/{kind}: {key}: {first} has {sorted(lists[first])}, "
+				f"{home} {sorted(values)}")
+	check(compared >= 10, f"value_lists/{kind}: only {compared} settings with two homes compared")
+	forge = (ROOT / "port/linux/game/forge.h").read_text()
+	limits = forge[forge.index("#ifdef HALO_CONSOLE_LIMITS"):]
+	limits = limits[:limits.index("#endif")]
+	console, desktop = limits.split("#else")
+	caps = console if "-DHALO_CONSOLE_LIMITS" in DEFINES[kind] else desktop
+	for key, name in (("game.forge_objects", "OBJECTS"), ("game.forge_ai", "AI")):
+		values = homes.get(key, {}).get("settings_rows.c's all")
+		if not values:
+			continue
+		cap = int(re.search(rf"FORGE_BUILD_MAXIMUM_{name} (\d+)", caps).group(1))
+		least = int(re.search(rf"#define FORGE_MINIMUM_{name} (\d+)", forge).group(1))
+		numbers = [int(value) for value in values]
+		check(min(numbers) == least and max(numbers) == cap,
+			f"value_lists/{kind}: {key} offers {values}, the build takes {least} to {cap}")
+	# (#2744: a --console-limits build holds 1024 particles at most,
+	# halo_port_capacity.h's HALO_PORT_MAXIMUM_PARTICLES)
+	if "-DHALO_CONSOLE_LIMITS" in DEFINES[kind]:
+		values = homes.get("display.particle_limit", {}).get("settings_rows.c's all")
+		check(bool(values) and max(int(value) for value in values) == 1024,
+			f"value_lists/{kind}: display.particle_limit offers {values}, the build takes 1024 at most")
+
+
 def test_all_table_keys():
 	"""settings_rows.c's ALL tables name settings the table has, and each
 setting's section is one of config.toml's (ALL lists by them)."""
@@ -3810,6 +4006,13 @@ def main():
 			except AssertionError as error:
 				print(f"FAIL {kind}: test_old_chupathingy_potato: {error}")
 				failures += 1
+		program = build(arguments.cc, "windows64", directory / "windows64")
+		try:
+			test_windows_renderer_default(program, directory / "windows64" / "cases")
+			print("ok   windows64: test_windows_renderer_default")
+		except AssertionError as error:
+			print(f"FAIL windows64: test_windows_renderer_default: {error}")
+			failures += 1
 		program = build(arguments.cc, "steamlink", directory / "steamlink")
 		try:
 			test_steamlink_preset(program, directory / "steamlink" / "cases")
@@ -3821,13 +4024,20 @@ def main():
 			program = build(arguments.cc, kind, directory / f"{kind}_rows", rows=True)
 			for test in (test_rows_preset_accept, test_rows_page_defaults, test_rows_hdr, test_rows_opensauce,
 				test_rows_window, test_rows_frame_rate, test_rows_vsync, test_rows_downloads, test_rows_homes,
-				test_rows_all, test_rows_clips):
+				test_rows_all, test_rows_clips, test_value_lists_agree):
 				try:
 					test(program, directory / f"{kind}_rows" / "cases", kind)
 					print(f"ok   {kind}: {test.__name__}")
 				except AssertionError as error:
 					print(f"FAIL {kind}: {test.__name__}: {error}")
 					failures += 1
+		program = build(arguments.cc, "desktop_console_limits", directory / "desktop_console_limits_rows", rows=True)
+		try:
+			test_value_lists_agree(program, directory / "desktop_console_limits_rows" / "cases", "desktop_console_limits")
+			print("ok   desktop_console_limits: test_value_lists_agree")
+		except AssertionError as error:
+			print(f"FAIL desktop_console_limits: test_value_lists_agree: {error}")
+			failures += 1
 		for kind in ("desktop", "desktop_glow", "desktop32", "android", "console", "steamlink", "xbox", "x360", "wiiu"):
 			program = build(arguments.cc, kind, directory / f"{kind}_lighting")
 			for test in (test_lighting_older_values, test_retired_values):

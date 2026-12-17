@@ -2,37 +2,64 @@
 
 Players on every device play in the same games: Windows, Mac, Linux, Android and the consoles.
 
-These steps use the Chupathingy menus, the default. The Xbox menus have the same screens in the Xbox's own places.
+These steps use the Chupathingy menus, the default. The **MULTIPLAYER** menu has:
+
+| Row | What it does |
+| --- | --- |
+| COOPERATIVE PLAY | The campaign with a friend on the same screen. |
+| SPLIT SCREEN | Multiplayer on one screen, with bots if you like. |
+| SYSTEM LINK PLAY | Games on your own network, and **DIRECT IP**. |
+| ONLINE GAMES | The list of games on the internet. Join one or host your own. |
+| ONLINE CO-OP | Host the campaign for friends over the internet. |
+| FORGE | The map layout editor, when FORGE is on ([forge.md](../forge.md)). |
+| EDIT GAMETYPES | Make and change game types. |
 
 ## Join a game
 
-1. From the main menu, pick **MULTIPLAYER**, then **SERVER BROWSER**. **ONLINE GAMES** opens.
+1. Pick **MULTIPLAYER > ONLINE GAMES**.
 2. Pick a game and press **A** (**Enter** on the keyboard).
 
 ![Online Games](../screenshots/online-games.jpg)
 
 - **LB** and **RB** (**Q** and **C**) switch the list: **ALL**, **CHUPATHINGY + PUBLIC**, **CHUPATHINGY** and **LEGACY**.
 - **X** (**E**) refreshes the list.
+- **F1** shows or hides co-op games.
 - A game with a lock has a password. The game asks for it when you join.
 - If you don't have the game's map, the game offers to download it when it can. See [Mods and custom maps](mods-and-custom-maps.md#maps-that-download-themselves).
 
 You can also see every game on [stats.chupathingy.org](https://stats.chupathingy.org) and press **Join** there.
 
+## Find a game (matchmaking)
+
+1. From the main menu, pick **MULTIPLAYER**, then **FIND GAME**.
+2. Pick a playlist. The game searches for players and joins the match it finds.
+3. Pick **CANCEL** to stop searching. **B** goes back, and the search goes on.
+
+In a party, the leader searches for everyone. FIND GAME is on the Delta Guide's **PARTY** page too. When matchmaking can't be used, the line beside FIND GAME says why.
+
 ## Host a game
 
-1. In **ONLINE GAMES**, press **Y** (**Tab**) for **CREATE GAME**. Or pick **MULTIPLAYER > CREATE GAME > INTERNET**.
+1. In **ONLINE GAMES**, press **Y** (**Tab**) for **CREATE GAME**.
 2. Pick a map and a game type.
-3. **Server Setup** comes next. Set it up the way you like, then start the game.
+3. **GAME SETUP** comes next:
+   - **GAME NAME**: the name in everyone's game list.
+   - **MAX PLAYERS**.
+   - **PUBLIC LOBBY**: **ON** lists your game for everyone. **OFF** keeps it to friends you invite.
+   - **PASSWORD**: for a public game. Players type it to join from the list.
+   - **PORT**: the port your game uses (see below).
+   - **GAME TYPE**. **Y** (**Tab**) edits it.
+   - **HOST RULES**: team switching, the chat filter, names over heads, the follow camera and more.
+4. Pick **START GAME**.
 
-Your game shows in the list for everyone. Friends can also join you from the Delta Guide.
+Friends can also join you from the Delta Guide.
 
-Games you host play like the Xbox by default: no names over heads, and no watching other players while you wait to respawn. You can turn these on for your games in `config.toml` ([settings.md](../settings.md)).
+Games you host play like the Xbox by default: no names over heads, and no watching other players while you wait to respawn. **HOST RULES** turns these on for your games.
 
 ### If friends can't join your game
 
 Most homes need nothing. If friends still can't get in, forward a port on your router to your computer. Which one depends on how they join:
 
-- From ONLINE GAMES, an invite or the Delta Guide: **UDP 2302**. Server Setup shows the port your game uses, and whether your router opened it by itself. If it shows another port (2303 when a Halo PC server on the same computer has 2302), forward that one.
+- From ONLINE GAMES, an invite or the Delta Guide: **UDP 2302**. GAME SETUP's **PORT** shows the port your game uses, and whether your router opened it by itself. If it shows another port (2303 when a Halo PC server on the same computer has 2302), forward that one.
 - By DIRECT IP: **TCP and UDP 5150**.
 
 To run a game all day without playing, use the [dedicated server](../../server/README.md).
@@ -41,33 +68,34 @@ To run a game all day without playing, use the [dedicated server](../../server/R
 
 System Link works with no internet and no account.
 
-- To join: **MULTIPLAYER > JOIN GAME > LAN**, then pick a game.
-- To host: **MULTIPLAYER > CREATE GAME > LAN**.
+1. Pick **MULTIPLAYER > SYSTEM LINK PLAY**, then your profile.
+2. **SYSTEM LINK GAMES** lists the games on your network. Pick one to join.
+3. To host, press **Y** (**Tab**) for **CREATE GAME**, then pick a map and a game type.
 
-Everyone on the same Wi-Fi or network sees the game.
+Everyone on the same Wi-Fi or network sees the game. The lobby's **BOTS** row adds computer players: **left** and **right** change how many.
 
 ## Join by address (Direct IP)
 
 Use this for a game the list can't see, such as a friend's server.
 
-1. Pick **MULTIPLAYER > JOIN GAME > LAN**.
-2. Pick **DIRECT IP**, the last row (or press **X**).
+1. Pick **MULTIPLAYER > SYSTEM LINK PLAY**, then your profile.
+2. Pick **DIRECT IP**, the first row.
 3. Enter the host's address under **SERVER ADDRESS**. Add `:port` if the host doesn't use port 5150.
 4. Pick **JOIN GAME**.
 
 **RECENT** lists the last 5 addresses you joined.
 
-Over the internet, the host opens **TCP and UDP 5150** on their router. A game with a password can't be joined by address: join it from its invite or from ONLINE GAMES. The Xbox menus don't have DIRECT IP.
+Over the internet, the host opens **TCP and UDP 5150** on their router. A game with a password can't be joined by address: join it from its invite or from ONLINE GAMES.
 
 ## Play the campaign together (online co-op)
 
-1. Pick **MULTIPLAYER > CREATE GAME > INTERNET**.
-2. Switch the top row of the map list from **MULTIPLAYER** to **SINGLEPLAYER**.
-3. Pick a level and a difficulty, then continue to Server Setup and start.
+1. Pick **MULTIPLAYER > ONLINE CO-OP**.
+2. Pick a level.
+3. On **GAME SETUP**, pick the **DIFFICULTY**, then **START GAME**.
 
-Friends join it like any other game. In the Xbox menus, it's **MULTIPLAYER > ONLINE CO-OP**.
+An online co-op game is private: friends join from your invite or the Delta Guide. Set **PUBLIC LOBBY** to **ON** to list it in ONLINE GAMES too. The game remembers your choice for your next co-op game.
 
-**CO-OP CAMPAIGN** in the Multiplayer menu is split screen co-op on one screen, not an online game.
+**COOPERATIVE PLAY** in the Multiplayer menu is co-op on one screen, not an online game.
 
 In online co-op:
 
@@ -143,12 +171,11 @@ Both are off until you turn them on.
 
 ## Voice chat
 
-Voice chat is off until you turn it on.
+Voice chat is on push to talk: you hear the other players, and they hear you only while you hold **V** or the D-pad right. Your microphone isn't opened until you first talk.
 
-1. Open the Delta Guide and go to **SETTINGS**, then **SOUND**.
-2. Set **VOICE CHAT** to **PUSH TO TALK** or **OPEN MIC**.
+To change it, open the Delta Guide and go to **SETTINGS**, then **SOUND**. **VOICE CHAT** has **PUSH TO TALK**, **OPEN MIC** and **OFF**, which also mutes everyone else.
 
-With push to talk, hold **V** or the D-pad right to talk. **B** or the D-pad left switches who hears you: your party, your team, players near you, or everyone if the host allows it. Voice is never recorded.
+Hold **V** or the D-pad right to talk. **B** or the D-pad left switches who hears you: your party, your team, players near you, or everyone if the host allows it. Voice is never recorded.
 
 Voice chat works on Windows, Mac, Linux and Android.
 

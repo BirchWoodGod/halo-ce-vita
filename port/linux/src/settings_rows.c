@@ -34,6 +34,10 @@ a preset of its own the same way (config_lighting_shown).
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+/* (xinput_sdl.c's: a controller in use) */
+int platform_gamepad_in_use(void);
+#endif
 #ifdef HALO_LAUNCHER
 /* (sdl_platform.c's and dsound_sdl.c's: the desktop's) */
 int platform_display_resolutions(long *widths, long *heights, int maximum);
@@ -122,10 +126,13 @@ static const char *const renderer_names[] = { "OPENGL ES (FALLBACK)", "VULKAN (D
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL (FALLBACK)", "METAL (DEFAULT)", NULL };
 #elif defined(_WIN32)
-/* ("bgfx-gl": bgfx's own OpenGL, Windows and Linux only, d3d8_bgfx.inl's
-BG_HAS_GL; Direct3D 11 is the default's first fallback) */
-static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", "bgfx-gl", NULL };
-static const char *const renderer_names[] = { "OPENGL (FALLBACK)", "VULKAN (DEFAULT)", "D3D11", "D3D12 (TESTING)",
+/* (Direct3D 12 the default since 0.9.3, port_config.h's
+HALO_BGFX_D3D12_DEFAULT; "bgfx" is Vulkan here. "bgfx-gl": bgfx's own
+OpenGL, Windows and Linux only, d3d8_bgfx.inl's BG_HAS_GL. The one picked
+falls back to the others in the order Direct3D 12, Vulkan, Direct3D 11:
+bgfx_backend_order.h) */
+static const char *const renderer_choices[] = { "gl", "d3d12", "bgfx", "d3d11", "bgfx-gl", NULL };
+static const char *const renderer_names[] = { "OPENGL (FALLBACK)", "D3D12 (DEFAULT)", "VULKAN", "D3D11",
 	"OPENGL (BGFX, TESTING)", NULL };
 #elif defined(__FreeBSD__)
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
@@ -145,7 +152,7 @@ static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "METAL (BGFX, TESTING)", NULL };
 #elif defined(_WIN32)
 /* ("d3d11" and "d3d12": bgfx on Direct3D 11 or 12, for testing; each falls
-back to OpenGL) */
+back to the others, then OpenGL) */
 static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", "bgfx-gl", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", "D3D11 (BGFX, TESTING)",
 	"D3D12 (BGFX, TESTING)", "OPENGL (BGFX, TESTING)", NULL };
@@ -188,7 +195,7 @@ static const char *const guide_key_choices[] = { "F3", "F4", "F5", "F6", "F7", "
 #endif
 #if HALO_MPBOTS
 /* the multiplayer bots' (port/linux/game/mpbots.c): a split screen game's
-count */
+count, and a hosted game's */
 static const char *const mpbots_count_choices[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
 	"13", "14", "15", NULL };
 static const char *const mpbots_count_names[] = { "OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
@@ -224,6 +231,12 @@ static const char *const button_look_choices[] = { "gem", "flat", NULL };
 static const char *const hud_buttons_choices[] = { "classic", "hd", NULL };
 #endif
 /* the reticle's size (display.reticle_scale), as Video Setup's View shows it */
+/* (OpenSauce's motion blur's amount: its slider's 0 to 5) */
+static const char *const opensauce_blur_choices[] = { "0.5", "1", "1.5", "2", "3", "4", "5", NULL };
+/* (OpenSauce's weapon position: a hundredth of a world unit at a time) */
+static const char *const opensauce_weapon_choices[] = { "-0.1", "-0.09", "-0.08", "-0.07", "-0.06", "-0.05",
+	"-0.04", "-0.03", "-0.02", "-0.01", "0", "0.01", "0.02", "0.03", "0.04", "0.05", "0.06", "0.07", "0.08", "0.09",
+	"0.1", NULL };
 static const char *const reticle_size_choices[] = { "0.5", "0.75", "1", "1.25", "1.5", "2", NULL };
 static const char *const reticle_size_names[] = { "50%", "75%", "100%", "125%", "150%", "200%", NULL };
 /* the crosshair's place (display.crosshair_position) */
@@ -248,12 +261,21 @@ static const char *const resolution_limit_choices[] = { "480", "720", "900", "10
 static const char *const resolution_limit_names[] = { "480 (XBOX)", "720", "900", "1080", "NATIVE", NULL };
 /* (display.max_fps: 30 the Xbox's own frames, the others smooth, 0 the
 display's refresh rate, -1 no limit: port_config.c's config_interpolation) */
+#ifdef HALO_CONSOLE
+/* (a console's: the Xbox's or the TV's, as its page of widgets has them) */
+static const char *const max_fps_choices[] = { "30", "0", NULL };
+static const char *const max_fps_names[] = { "30 (XBOX)", "DISPLAY", NULL };
+#else
 static const char *const max_fps_choices[] = { "30", "60", "120", "144", "0", "-1", NULL };
 static const char *const max_fps_names[] = { "30 (XBOX)", "60", "120", "144", "DISPLAY", "UNLIMITED", NULL };
+#endif
 static const char *const field_of_view_choices[] = { "60", "65", "70", "75", "80", "85", "90", "95", "100", "105",
 	"110", "120", NULL };
 static const char *const field_of_view_names[] = { "60", "65", "70 (XBOX)", "75", "80", "85", "90", "95", "100", "105",
 	"110", "120", NULL };
+/* (input.mouse_sensitivity: the setup screen's ALL steps, settings_all) */
+static const char *const mouse_sensitivity_choices[] = { "0.1", "0.15", "0.25", "0.4", "0.5", "0.75", "1", "1.25",
+	"1.5", "1.75", "2", "2.5", "3", "4", NULL };
 static const char *const vehicle_fov_choices[] = { "0", "60", "65", "70", "75", "80", "85", "90", "95", "100", "105",
 	"110", "120", NULL };
 static const char *const vehicle_fov_names[] = { "SAME", "60", "65", "70", "75", "80", "85", "90", "95", "100", "105",
@@ -277,6 +299,32 @@ static const char *const scoreboard_layout_choices[] = { "teams", "score", NULL 
 static const char *const scoreboard_layout_names[] = { "TEAMS", "BY SCORE", NULL };
 static const char *const match_timer_choices[] = { "off", "remaining", "elapsed", NULL };
 static const char *const follow_camera_choices[] = { "off", "long_waits", "always", NULL };
+/* (the Shadowrun prototype's mode: its two builds' looks) */
+static const char *const shadowrun_build_choices[] = { "2004", "2005", NULL };
+/* (which Shadowrun: the complete game, or one build as it shipped) */
+static const char *const shadowrun_version_choices[] = { "complete", "2004", "2005", "r6", NULL };
+static const char *const shadowrun_version_names[] = { "COMPLETE", "2004", "2005", "R6", NULL };
+/* (its menus: the three builds' ui.map) */
+static const char *const shadowrun_menus_choices[] = { "2004", "2005", "r6", NULL };
+static const char *const shadowrun_menus_names[] = { "2004", "2005", "R6", NULL };
+/* (the wheel: 2004's, and the 2005 build's seven assignment schemes, its
+maps' own first) */
+static const char *const shadowrun_wheel_choices[] = { "2004", "2005", "2005-0", "2005-1", "2005-2", "2005-3", "2005-4",
+	"2005-5", NULL };
+static const char *const shadowrun_wheel_names[] = { "2004", "2005", "2005 NONE", "2005 TABLE", "2005 COLUMNS",
+	"2005 TOGGLE", "2005 RADIO", "2005 RELEASE", NULL };
+/* (its 2005 globals' loadouts, by their names there) */
+static const char *const shadowrun_loadout_choices[] = { "0", "1", "2", "3", "4", NULL };
+static const char *const shadowrun_loadout_names[] = { "E3 DEMO", "GLIDER, VISION, HOLO, SMOKE",
+	"GLIDER, VISION, TREE, TELEPORT", "GLIDER, VISION, SMOKE, ELEMENTAL", "EVERYTHING", NULL };
+static const char *const shadowrun_summon_choices[] = { "0", "1", NULL };
+static const char *const shadowrun_summon_names[] = { "ELEMENTAL", "SPIRIT BEAR", NULL };
+static const char *const shadowrun_tree_names[] = { "THROWN", "PLANTED", NULL };
+/* (the campaign LOAD CAMPAIGN plays, and what enemies drop in it) */
+static const char *const shadowrun_campaign_choices[] = { "artifact", "sp2", NULL };
+static const char *const shadowrun_campaign_names[] = { "THE ARTIFACT", "2004 MISSION", NULL };
+static const char *const shadowrun_drop_choices[] = { "0", "7", "5", NULL };
+static const char *const shadowrun_drop_names[] = { "OFF", "TELEPORT", "HEALTH PACK", NULL };
 static const char *const exposure_choices[] = { "0.5", "0.75", "1", "1.25", "1.5", "2", NULL };
 static const char *const volume_choices[] = { "0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1",
 	NULL };
@@ -389,6 +437,14 @@ static const struct settings_row settings_rows[] =
 	/* (OpenSauce's looks, drawn only on maps that carry them; a build
 	without the key leaves the row out) */
 	{ _in_guide, "OPENSAUCE EFFECTS", "display.opensauce_effects", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "MOTION BLUR", "display.opensauce_motion_blur", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "BLUR AMOUNT", "display.opensauce_motion_blur_amount", _kind_choices, opensauce_blur_choices, NULL,
+	  0, 0 },
+	{ _in_guide, "WEAPON FORWARD", "display.opensauce_weapon_forward", _kind_choices, opensauce_weapon_choices,
+	  NULL, 0, 0 },
+	{ _in_guide, "WEAPON RIGHT", "display.opensauce_weapon_right", _kind_choices, opensauce_weapon_choices, NULL,
+	  0, 0 },
+	{ _in_guide, "WEAPON UP", "display.opensauce_weapon_up", _kind_choices, opensauce_weapon_choices, NULL, 0, 0 },
 	{ _in_audio, "BUFFER SIZE", "audio.buffer_frames", _kind_choices, buffer_choices, NULL, 1, 0 },
 	{ _in_audio, "RESAMPLING", "audio.resampling", _kind_words, NULL, NULL, 0, 0 },
 
@@ -404,8 +460,9 @@ static const struct settings_row settings_rows[] =
 	{ _in_network, "DELTA STATS", "network.report_events", _kind_toggle, NULL, NULL, 0, 0 },
 #if HALO_MPBOTS
 	/* (the multiplayer bots: mpbots.c, mpbots_lobby.c) */
-	{ _in_network | _in_guide, "SPLIT SCREEN BOTS", "mpbots.count", _kind_choices, mpbots_count_choices, mpbots_count_names,
+	{ _in_network | _in_guide, "BOTS", "mpbots.count", _kind_choices, mpbots_count_choices, mpbots_count_names,
 	  0, 0 },
+	{ _in_network | _in_guide, "BOTS IN PUBLIC GAMES", "mpbots.public", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_network | _in_guide, "BOT SKILL", "mpbots.skill", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_network | _in_guide, "BOT TEAMS", "mpbots.teams", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_network | _in_guide, "BOT VEHICLES", "mpbots.vehicles", _kind_toggle, NULL, NULL, 0, 0 },
@@ -427,6 +484,24 @@ static const struct settings_row settings_rows[] =
 	  _restart_in_game, 0 },
 	{ _in_guide, "MISSION ORDER", "game.mcc_campaigns", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "FORGE", "game.forge", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "VERSION", "shadowrun.version", _kind_choices, shadowrun_version_choices, shadowrun_version_names, 0,
+		0 },
+	{ _in_guide, "HUD", "shadowrun.hud", _kind_choices, shadowrun_build_choices, NULL, 0, 0 },
+	{ _in_guide, "WHEEL", "shadowrun.wheel", _kind_choices, shadowrun_wheel_choices, shadowrun_wheel_names, 0, 0 },
+	{ _in_guide, "BUY MENU", "shadowrun.buy_menu", _kind_choices, shadowrun_build_choices, NULL, 0, 0 },
+	{ _in_guide, "MENUS", "shadowrun.menus", _kind_choices, shadowrun_menus_choices, shadowrun_menus_names, 1, 0 },
+	{ _in_guide, "OBJECTIVE MARKER", "shadowrun.objective_marker", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "CAMPAIGN LOADOUT", "shadowrun.campaign_loadout", _kind_choices, shadowrun_loadout_choices,
+		shadowrun_loadout_names, 0, 0 },
+	{ _in_guide, "SUMMON", "shadowrun.summon_elemental", _kind_choices, shadowrun_summon_choices,
+		shadowrun_summon_names, 0, 0 },
+	{ _in_guide, "TREE OF LIFE", "shadowrun.tree_of_life", _kind_choices, shadowrun_summon_choices,
+		shadowrun_tree_names, 0, 0 },
+	{ _in_guide, "DYNAMIC DIFFICULTY", "shadowrun.dynamic_difficulty", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "UNUSED ENEMIES", "shadowrun.unused_enemies", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "CAMPAIGN", "shadowrun.campaign", _kind_choices, shadowrun_campaign_choices,
+		shadowrun_campaign_names, 0, 0 },
+	{ _in_guide, "AI DROPS", "shadowrun.ai_drops", _kind_choices, shadowrun_drop_choices, shadowrun_drop_names, 0, 0 },
 	{ _in_guide, "GUIDE BUTTON", "controls.delta_button", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "CONFIRM BUTTON", "delta.confirm_button", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_guide, "RUMBLE", "delta.rumble", _kind_toggle, NULL, NULL, 0, 0 },
@@ -446,12 +521,16 @@ static const struct settings_row settings_rows[] =
 	/* (the Chupathingy menus' settings pages' rows that are in no group:
 	menu_screens.c lists them by key, as the Guide's pages do theirs) */
 	{ 0, "RESOLUTION", "display.resolution_limit", _kind_choices, resolution_limit_choices, resolution_limit_names, 0, 0 },
-	{ 0, "FRAME RATE", "display.max_fps", _kind_choices, max_fps_choices, max_fps_names, 0, 0 },
-	{ 0, "FIELD OF VIEW", "display.field_of_view", _kind_choices, field_of_view_choices, field_of_view_names, 0, 0 },
+	{ _in_guide, "FRAME RATE", "display.max_fps", _kind_choices, max_fps_choices, max_fps_names, 0, 0 },
+	{ _in_guide, "FIELD OF VIEW", "display.field_of_view", _kind_choices, field_of_view_choices, field_of_view_names, 0, 0 },
 	{ 0, "VEHICLE FOV", "display.vehicle_field_of_view", _kind_choices, vehicle_fov_choices, vehicle_fov_names, 0, 0 },
 	{ 0, "VIEWMODEL FOV", "display.viewmodel_field_of_view", _kind_choices, viewmodel_fov_choices, viewmodel_fov_names,
 	  0, 0 },
 	{ 0, "RETICLE FOLLOWS FOV", "display.reticle_scales_with_fov", _kind_toggle, NULL, NULL, 0, 0 },
+	/* (the Guide's GAME page's, for every menu set, as FRAME RATE and FIELD
+	OF VIEW are its DISPLAY page's: the Chupathingy menus' Controls Setup
+	has its own) */
+	{ _in_guide, "MOUSE SENSITIVITY", "input.mouse_sensitivity", _kind_choices, mouse_sensitivity_choices, NULL, 0, 0 },
 	{ 0, "RESOLUTION SCALING", "display.resolution_scaling", _kind_choices, resolution_scaling_choices, NULL, 0, 0 },
 	{ 0, "SHADOW RESOLUTION", "display.shadow_resolution", _kind_choices, shadow_resolution_choices, NULL, 0, 0 },
 	{ 0, "SOFT SHADOWS", "display.shadow_filtering", _kind_toggle, NULL, NULL, 0, 0 },
@@ -828,6 +907,12 @@ static int row_shown(int row)
 			return 0;
 	}
 #endif
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+	/* (Forge: with a controller, xinput_sdl.c; the touch controls have none
+	of its buttons yet) */
+	if (!strcmp(settings_rows[row].key, "game.forge") && !platform_gamepad_in_use())
+		return 0;
+#endif
 #ifdef HALO_PORT_MODERN_LIGHTING
 	/* (ray tracing: parked until bgfx draws it, its settings in config.toml
 	alone) */
@@ -840,27 +925,79 @@ static int row_shown(int row)
 	return 1;
 }
 
-const struct settings_row *settings_row_at(int group, int index)
+/* the rows shown now, and each group's in order: worked out again when what
+row_shown reads may have changed (a setting written, config.toml changed,
+the Steam link's action or WORKSHOP offered). row_shown looks up settings,
+and the Guide's SETTINGS asks for its rows by their place hundreds of times
+a frame (#2749: a fifth of a second a frame) */
+static struct
 {
-	int row;
+	int made;
+	unsigned long changes;
+	int workshop_offered, steam_link, gamepad;
+	unsigned char shown[NUMBER_OF_SETTINGS_ROWS];
+	short counts[NUMBER_OF_SETTINGS_GROUPS];
+	short rows[NUMBER_OF_SETTINGS_GROUPS][NUMBER_OF_SETTINGS_ROWS];
+} shown_rows;
 
+static void shown_rows_check(void)
+{
+	unsigned long changes = config_changes();
+	int steam_link = steam_link_action != NULL, row, group;
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+	/* (FORGE's row: a controller in use) */
+	int gamepad = platform_gamepad_in_use();
+#else
+	int gamepad = 0;
+#endif
+
+	if (shown_rows.made && shown_rows.changes == changes && shown_rows.workshop_offered == workshop_offered &&
+		shown_rows.steam_link == steam_link && shown_rows.gamepad == gamepad)
+	{
+		return;
+	}
+	shown_rows.made = 1;
+	shown_rows.changes = changes;
+	shown_rows.workshop_offered = workshop_offered;
+	shown_rows.steam_link = steam_link;
+	shown_rows.gamepad = gamepad;
+	for (group = 0; group < NUMBER_OF_SETTINGS_GROUPS; group++)
+		shown_rows.counts[group] = 0;
 	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
 	{
-		if (!(settings_rows[row].groups & (1u << group)) || !row_shown(row))
-			continue;
-		if (!index--)
-			return &settings_rows[row];
+		shown_rows.shown[row] = (unsigned char)row_shown(row);
+		for (group = 0; shown_rows.shown[row] && group < NUMBER_OF_SETTINGS_GROUPS; group++)
+		{
+			if (settings_rows[row].groups & (1u << group))
+				shown_rows.rows[group][shown_rows.counts[group]++] = (short)row;
+		}
 	}
-	return NULL;
+}
+
+const struct settings_row *settings_row_at(int group, int index)
+{
+	if (group < 0 || group >= NUMBER_OF_SETTINGS_GROUPS || index < 0)
+		return NULL;
+	shown_rows_check();
+	return index < shown_rows.counts[group] ? &settings_rows[shown_rows.rows[group][index]] : NULL;
+}
+
+int settings_row_count(int group)
+{
+	if (group < 0 || group >= NUMBER_OF_SETTINGS_GROUPS)
+		return 0;
+	shown_rows_check();
+	return shown_rows.counts[group];
 }
 
 const struct settings_row *settings_row_for_key(const char *key)
 {
 	int row;
 
+	shown_rows_check();
 	for (row = 0; row < NUMBER_OF_SETTINGS_ROWS; row++)
 	{
-		if (!strcmp(settings_rows[row].key, key) && row_shown(row))
+		if (shown_rows.shown[row] && !strcmp(settings_rows[row].key, key))
 			return &settings_rows[row];
 	}
 	return NULL;
@@ -874,13 +1011,17 @@ static const char *const page_names[NUMBER_OF_SETTINGS_PAGES] =
 #ifdef SETTINGS_ALL_IN_GUIDE
 	"ALL",
 #endif
-	"ABOUT",
+	"ABOUT", "SHADOWRUN",
 };
 
 static const char *const display_lines[] =
 {
 	"#MENUS", "display.menus", "display.menus_engine", "display.theme", "delta.guide_background",
 	"#BUTTONS", "input.button_style", "input.button_look", "input.hud_buttons",
+	"#VIEW", "display.field_of_view", "display.max_fps",
+	/* (Apple's Metal HUD, the frame rate's and frame time's: macOS with
+	Metal only, row_shown; NEEDS A RESTART, as it is read at the start, #2746) */
+	"display.metal_hud",
 	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.scoreboard_icons",
 	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks", "display.ragdolls",
 	"display.developer_flames",
@@ -899,12 +1040,13 @@ static const char *const sound_lines[] =
 static const char *const game_lines[] =
 {
 	"game.forge",
+	"#MOUSE", "input.mouse_sensitivity",
 	"#CAPTURE", "clips.enabled", "clips.seconds",
 	"#WORKSHOP", "game.workshop_steam", "paths.steam_downloads", "game.workshop_maps", "network.workshop_downloads",
 	"game.mcc_campaigns",
 #if HALO_MPBOTS
 	/* (the multiplayer bots: mpbots.c) */
-	"#BOTS", "mpbots.count", "mpbots.skill", "mpbots.teams", "mpbots.vehicles", "mpbots.routes",
+	"#BOTS", "mpbots.count", "mpbots.public", "mpbots.skill", "mpbots.teams", "mpbots.vehicles", "mpbots.routes",
 #endif
 	NULL
 };
@@ -913,7 +1055,9 @@ folder, then OpenSauce's looks, which only its maps draw) */
 static const char *const mods_lines[] =
 {
 	"lua.scripts", "game.mods",
-	"#OPENSAUCE", "display.opensauce_effects",
+	"#OPENSAUCE", "display.opensauce_effects", "display.opensauce_motion_blur", "display.opensauce_motion_blur_amount",
+	"display.opensauce_weapon_forward", "display.opensauce_weapon_right",
+	"display.opensauce_weapon_up",
 	NULL
 };
 static const char *const guide_lines[] =
@@ -931,6 +1075,19 @@ static const char *const about_lines[] =
 	"#LOGS", "@logs0", "@logs1",
 	NULL
 };
+/* (the Shadowrun prototype's mode's, shown only with it loaded:
+settings_page_count) */
+static const char *const shadowrun_lines[] =
+{
+	"shadowrun.version", "shadowrun.hud", "shadowrun.wheel", "shadowrun.buy_menu", "shadowrun.menus",
+	"shadowrun.objective_marker",
+	"shadowrun.campaign_loadout", "shadowrun.summon_elemental",
+	"shadowrun.tree_of_life", "shadowrun.dynamic_difficulty", "shadowrun.unused_enemies",
+	/* (the campaign's level and drops, then the unused content's EXTRAS:
+	guide.c's own rows, shadowrun_abilities.c) */
+	"#CAMPAIGN", "shadowrun.campaign", "shadowrun.ai_drops",
+	"#EXTRAS", "@sr_loadout", "@sr_enemies", "@sr_recording", "@sr_item", "@sr_teleport", NULL
+};
 #ifdef SETTINGS_ALL_IN_GUIDE
 /* (ALL's rows are the Guide's own: settings_all_*) */
 static const char *const all_lines[] = { NULL };
@@ -941,8 +1098,20 @@ static const char *const *const page_lines[NUMBER_OF_SETTINGS_PAGES] =
 #ifdef SETTINGS_ALL_IN_GUIDE
 	all_lines,
 #endif
-	about_lines,
+	about_lines, shadowrun_lines,
 };
+
+#ifdef SETTINGS_ROWS_TEST
+static unsigned char shadowrun_mode_active(void) { return 0; }
+#else
+unsigned char shadowrun_mode_active(void);
+#endif
+
+int settings_page_count(void)
+{
+	/* (SHADOWRUN, the last, only in Shadowrun mode) */
+	return shadowrun_mode_active() ? NUMBER_OF_SETTINGS_PAGES : NUMBER_OF_SETTINGS_PAGES - 1;
+}
 
 const char *const *settings_page_names(void)
 {
@@ -1454,7 +1623,9 @@ static const struct
 	{ "discord.show_join",
 	  "Let Discord friends join your public game." },
 	{ "mpbots.count",
-	  "Computer players who join your split screen games." },
+	  "Computer players who join your split screen and system link games." },
+	{ "mpbots.public",
+	  "Bots in the public internet games you host too." },
 	{ "mpbots.skill",
 	  "How well the bots play, as the campaign's difficulty." },
 	{ "mpbots.teams",
@@ -1677,7 +1848,8 @@ const struct settings_row *settings_row_for_key_any_mode(const char *key)
 	{
 		if (strcmp(settings_rows[row].key, key))
 			continue;
-		if (row_shown(row) || ((settings_rows[row].kind == _kind_window_sizes ||
+		shown_rows_check();
+		if (shown_rows.shown[row] || ((settings_rows[row].kind == _kind_window_sizes ||
 			settings_rows[row].kind == _kind_resolutions || settings_key_hdr_level(key)) &&
 			config_setting_kind(key) >= 0))
 		{
@@ -1757,8 +1929,16 @@ static const struct
 	{ "display.direct_camera", "INSTANT AIM", "The view turns in the same frame you move.", NULL, NULL, NULL },
 	{ "display.custom_edition_far_clip", "CE FAR CLIP", "Draw Custom Edition maps to 2250, as Chimera does.", NULL,
 	  NULL, NULL },
+	/* (halo_port_capacity.h's HALO_PORT_MAXIMUM_PARTICLES: a build with
+	the console's tables, configure.py --console-limits, or the original
+	Xbox's, holds 1024 at most) */
+#if defined(HALO_CONSOLE_LIMITS) || defined(HALO_XBOX_CONSOLE)
+	{ "display.particle_limit", "PARTICLES", "The most particles at once. The Xbox's was 1024.", "512|1024",
+	  NULL, NULL },
+#else
 	{ "display.particle_limit", "PARTICLES", "The most particles at once. The Xbox's was 1024.",
 	  "512|1024|2048|4096", NULL, NULL },
+#endif
 	{ "display.particle_ticks", "30 HZ PARTICLES", "Move loose particles 30 times a second, as the Xbox did.", NULL,
 	  NULL, NULL },
 	{ "display.dynamic_light_limit", "DYNAMIC LIGHTS", "The most lights from shots and explosions at once.",
@@ -1810,6 +1990,7 @@ static const struct
 	{ "input.mouse_vertical_sensitivity", "VERTICAL SENSITIVITY", "Up and down with the mouse.",
 	  "0|0.1|0.15|0.25|0.4|0.5|0.75|1|1.25|1.5|1.75|2|2.5|3|4", "0=SAME", NULL },
 	{ "input.invert_mouse", "INVERT MOUSE", "Moving the mouse forward looks down.", NULL, NULL, NULL },
+	{ "input.controller_vibration", "CONTROLLER VIBRATION", "Let the game shake the controller.", NULL, NULL, NULL },
 	{ "input.mouse_aim_assist", "MOUSE AIM ASSIST", "Controller aim assist with the mouse.", NULL, NULL, NULL },
 	{ "input.mouse_zoom_sensitivity", "MOUSE ZOOM SPEED", "How fast the mouse turns while zoomed in.", "0.25:2:0.05",
 	  NULL, "%" },
@@ -1864,8 +2045,16 @@ static const struct
 	  "none|normal|overshield", NULL, NULL },
 	{ "game.bomb_open_pitch_fumble", "FUMBLE", "Grifball Open Pitch: a melee knocks the bomb loose.", NULL, NULL,
 	  NULL },
+	/* (forge.h's FORGE_BUILD_MAXIMUM_OBJECTS and _AI: a build with the
+	console's tables, configure.py --console-limits, stops at the console's
+	numbers, as port_config.c's help says) */
+#ifdef HALO_CONSOLE_LIMITS
+	{ "game.forge_objects", "FORGE OBJECTS", "The most objects a layout holds.", "64|128|256", NULL, NULL },
+	{ "game.forge_ai", "FORGE AI", "The most AI alive at once.", "8|16|32", NULL, NULL },
+#else
 	{ "game.forge_objects", "FORGE OBJECTS", "The most objects a layout holds.", "64|128|256|512", NULL, NULL },
 	{ "game.forge_ai", "FORGE AI", "The most AI alive at once.", "8|16|32|64|128", NULL, NULL },
+#endif
 	{ "game.forge_hold_to_delete", "HOLD TO DELETE", "Off deletes at a press.", "off|controller|all", NULL,
 	  NULL },
 	{ "game.forge_grab_range", "FORGE REACH", "How far Forge's crosshair grabs.", "near|medium|far", NULL, NULL },
@@ -1876,10 +2065,10 @@ static const struct
 	  "1024|2048|4096|8192|16384|32768", NULL, " MB" },
 	{ "game.workshop_file_limit_mb", "WORKSHOP FILE LIMIT", "The largest file in a Workshop item.",
 	  "1024|2048|4096|8192|16384", NULL, " MB" },
-	{ "game.mcc_collections", "MCC COLLECTIONS", "Group MCC packages into Workshop collections.", NULL, NULL, NULL },
 
 	/* ---- mpbots */
-	{ "mpbots.count", "BOTS", "Bots in a split screen game.", "0:15:1", "0=NONE", NULL },
+	{ "mpbots.count", "BOTS", "Bots in split screen and system link games you host.", "0:15:1", "0=NONE", NULL },
+	{ "mpbots.public", "BOTS IN PUBLIC GAMES", "Bots in the public internet games you host too.", NULL, NULL, NULL },
 	{ "mpbots.teams", "BOT TEAMS", "Even spreads them, Against puts them on the other team.", NULL, NULL, NULL },
 	{ "mpbots.skill", "BOT SKILL", "How well the bots play.", NULL, NULL, NULL },
 	{ "mpbots.vehicles", "BOT VEHICLES", "Bots drive and ride vehicles and man turrets.", NULL, NULL, NULL },
@@ -2002,11 +2191,6 @@ static const struct
 	{ "display.metal_asked", "the game's own record" },
 	{ "game.defaults_answered", "the game's own record" },
 	{ "delta.hint_shown", "the game's own record" },
-	/* (set where they're used) */
-	{ "display.map_show_new_game", "the map list's SHOW sets it" },
-	{ "display.map_sort_new_game", "the map list's SORT sets it" },
-	{ "display.map_show_create_game", "the map list's SHOW sets it" },
-	{ "display.map_sort_create_game", "the map list's SORT sets it" },
 	{ "display.duct_tape_logo", "a main menu secret" },
 	/* (the Steam Link's performance mode: PRESET's) */
 	{ "display.performance_mode", "PRESET sets it" },
@@ -2281,6 +2465,23 @@ static int all_found(const struct values *values, const char *value)
 	}
 	return -1;
 }
+
+#ifdef SETTINGS_ROWS_TEST
+/* (tools/tests/settings_rows_test.c's valuelists) ALL's own values of a
+key, "a|b|c": none for a key ALL shows a page's row of, or has no row of */
+void settings_all_value_list(const char *key, char *text, int size)
+{
+	struct values values;
+	int index, length = 0;
+
+	text[0] = '\0';
+	if (all_page_row(key) >= 0 || all_index(key) < 0)
+		return;
+	all_values(key, &values);
+	for (index = 0; index < values.count && length < size; index++)
+		length += snprintf(text + length, (size_t)(size - length), "%s%s", index ? "|" : "", values.value[index]);
+}
+#endif
 
 void settings_all_value(const char *key, char *text, int size)
 {

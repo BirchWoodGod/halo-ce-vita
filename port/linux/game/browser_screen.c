@@ -109,6 +109,7 @@ the right button is B.
 #include "halo_join_reasons.h"
 #include "game_assets.h"
 #include "network_rules.h"
+#include "shadowrun_mode.h"
 #include "../src/browser_ping.h"
 #include "../src/campaign_levels.h"
 #include "../src/map_art.h"
@@ -474,6 +475,10 @@ static char const *map_display_name(
 	long index;
 	short family = map_file(path, file, sizeof(file));
 
+	/* (the Shadowrun mode's arenas: Halo Classic Hub's names) */
+	if (shadowrun_mode_map_name(file))
+		return shadowrun_mode_map_name(file);
+
 	/* (an MCC map, mcc_maps\<package>\<map>: this machine's catalog's name
 	for it (a Workshop item's title, "Blood Gulch" for 20.map) or its Steam
 	item's, else as the map list names it, or its file's name with the [MCC]
@@ -786,6 +791,7 @@ void game_connection_set(short connection);
 this machine's, as its Y makes one) */
 boolean ui_online_games_start_network(void);
 boolean ui_widget_online_games_create_game(void);
+boolean ui_widget_online_games_create_game_from_list(void);
 
 static void utf8_name(unsigned short const *name, char *text, long size);
 
@@ -941,7 +947,7 @@ static void rejoin_given_up(
 			map_download_refusal_label(refusal));
 	else
 		snprintf(text, sizeof(text), "You don't have the %s map %.31s. Copy %.31s.map into %s.",
-			map_family_badge(_map_family_custom_edition), browser_screen.offer_file, browser_screen.offer_file,
+			map_family_kind(_map_family_custom_edition), browser_screen.offer_file, browser_screen.offer_file,
 			map_family_folder(_map_family_custom_edition));
 	browser_screen.offer_workshop = FALSE;
 	for (index = 0; text[index] && index < NUMBEROF(message) - 1; index++)
@@ -2061,6 +2067,18 @@ static long compare_names(
 	return 0;
 }
 
+/* whether a game is listed at all: in Shadowrun mode (shadowrun_mode.c)
+only the games of hosts that play its game type (Delta's shadowrun
+capability, which a host lists only in Shadowrun mode); outside it, every
+game */
+static boolean mode_has(
+	struct browser_game const *game)
+{
+	if (!shadowrun_mode_active())
+		return TRUE;
+	return (game->capabilities & 1ul << _delta_capability_shadowrun) != 0;
+}
+
 /* whether a game is in the view shown */
 static boolean view_has(
 	struct browser_game const *game)
@@ -2191,7 +2209,9 @@ static void fetch_games(
 	the filter, Back, picks which kind, in either list) */
 	for (index = other = 0; index < browser_screen.count; index++)
 	{
-		if (browser_list_filter_allows(browser_screen.games[index].map) && view_has(&browser_screen.games[index]))
+		if ((shadowrun_mode_active() || browser_list_filter_allows(browser_screen.games[index].map)) &&
+			mode_has(&browser_screen.games[index]) &&
+			view_has(&browser_screen.games[index]))
 			browser_screen.games[other++] = browser_screen.games[index];
 	}
 	browser_screen.count = other;
@@ -2301,6 +2321,14 @@ static short find_game(
 /* the game types this build plays: the Xbox's (0 is co-op), and Bomb
 (game_engine_bomb.c) in a build with it; a game of another (a newer
 build's) is listed, marked and not joined */
+/* a Shadowrun server's game: its game type's, from a host with the
+Shadowrun capability (shadowrun_mode.c's) */
+static boolean shadowrun_game(
+	struct browser_game const *game)
+{
+	return game->engine == game_engine_shadowrun && (game->capabilities & 1ul << _delta_capability_shadowrun) != 0;
+}
+
 static char const *game_type_blocker(
 	struct browser_game const *game)
 {
@@ -2326,6 +2354,13 @@ static char const *game_type_blocker(
 	}
 	if (game->engine >= 0 && game->engine <= last)
 		return NULL;
+	/* (a Shadowrun game: joined in Shadowrun mode; outside the mode a
+	Shadowrun server's game, which says so, needs the mode, not an update:
+	one line for it, shadowrun_mode.h) */
+	if (game->engine == game_engine_shadowrun && shadowrun_mode_active())
+		return NULL;
+	if (shadowrun_game(game))
+		return SHADOWRUN_MODE_NEEDS_MODE;
 	return game->engine == game_engine_bomb ? JOIN_REASON_NEEDS_BOMB : JOIN_REASON_NEEDS_UPDATE;
 }
 
@@ -2856,7 +2891,7 @@ static void create_game(
 	void)
 {
 	join_first_player();
-	if (ui_widget_online_games_create_game())
+	if (ui_widget_online_games_create_game_from_list())
 		browser_screen.active = FALSE;
 	else
 		set_status("Could not create a game.");
@@ -3012,7 +3047,10 @@ offer's while it is) */
 			create_game();
 		break;
 	case _gamepad_binary_button_back:
-		/* (Back: the filter, All / Multiplayer / Co-op) */
+		/* (Back: the filter, All / Multiplayer / Co-op; none in Shadowrun
+		mode) */
+		if (shadowrun_mode_active())
+			break;
 		browser_list_filter_cycle();
 		fetch_games();
 		browser_screen.selected = 0;
@@ -3346,6 +3384,13 @@ static char const *type_name(
 	if (engine)
 	{
 		snprintf(text, (size_t)size, "%s", engine);
+		return text;
+	}
+	/* (Shadowrun mode's own game type: shadowrun_mode.c; a Shadowrun
+	server's, outside the mode too) */
+	if (game->engine == game_engine_shadowrun && (shadowrun_mode_active() || shadowrun_game(game)))
+	{
+		snprintf(text, (size_t)size, "Shadowrun");
 		return text;
 	}
 	/* (as the game list names it: network_rules_engine_name) */
@@ -5025,7 +5070,8 @@ static void draw_list_footer(
 		snprintf(text, sizeof(text), "SORTED BY PLAYERS%s%s%s%s",
 			browser_screen.sort == SORT_PLAYERS ? "" : ", THEN ",
 			browser_screen.sort == SORT_PLAYERS ? "" : sort_names[browser_screen.sort],
-			browser_list_filter() ? "  \xC2\xB7  ONLY " : "", browser_list_filter() ? browser_list_filter_name() : "");
+			browser_list_filter() && !shadowrun_mode_active() ? "  \xC2\xB7  ONLY " : "",
+			browser_list_filter() && !shadowrun_mode_active() ? browser_list_filter_name() : "");
 		width = ui_overlay_text(UI_FONT_MENU_SMALL, FOOT_SIZE, x, text_y, UI_ALIGN_LEFT, COLOR_HEAD, text);
 		add_target(LIST_X, y, x + width + 10, y + LIST_FOOT, UI_BUTTON_RIGHT_TRIGGER);
 	}
@@ -5275,6 +5321,11 @@ the map's name over its family's color (a custom map's) */
 	DETAIL_LINE("Rules:", text);
 	/* (its machines by platform, as its Delta host counts them) */
 	snprintf(text, sizeof(text), "%d of %d", selected->players, selected->maximum_players);
+	if (selected->bots > 0)
+	{
+		snprintf(text + strlen(text), sizeof(text) - strlen(text), selected->bots == 1 ? ", 1 bot" : ", %d bots",
+			selected->bots);
+	}
 	{
 		char machines[96];
 
@@ -5374,9 +5425,14 @@ static void draw_bar_prompts(
 	}
 
 	snprintf(filter_word, sizeof(filter_word), "=%s", browser_list_filter_label());
-	width = prompts_width(count, buttons, words, PROMPT_BUTTON, PROMPT_TEXT);
-	prompts(count, buttons, words, on, PROMPTS_RIGHT - width, BAR_Y + (BAR_BOTTOM - BAR_Y - PROMPT_BUTTON) / 2,
-		PROMPT_BUTTON, PROMPT_TEXT, BAR_Y, 480);
+	/* (Shadowrun mode: no co-op filter, its games are its game type's) */
+	{
+		short first = shadowrun_mode_active() ? 1 : 0;
+
+		width = prompts_width((short)(count - first), buttons + first, words + first, PROMPT_BUTTON, PROMPT_TEXT);
+		prompts((short)(count - first), buttons + first, words + first, on + first, PROMPTS_RIGHT - width,
+			BAR_Y + (BAR_BOTTOM - BAR_Y - PROMPT_BUTTON) / 2, PROMPT_BUTTON, PROMPT_TEXT, BAR_Y, 480);
+	}
 }
 
 /* ---------- the join screen: the Xbox's loading screen while a game is

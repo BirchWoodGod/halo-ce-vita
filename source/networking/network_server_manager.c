@@ -484,11 +484,13 @@ symbols in this file:
 #include "../../port/linux/game/party_teams.h"
 #endif
 #include "../../port/linux/game/network_rules.h" /* port: the game modes' rules (docs/modes.md; every build's) */
+#include "opence_wire.h" /* port: the OpenCE compatibility wire */
 #include "interface/player_ui.h"
 #include "tag_files/tag_files.h"
 
 #include <time.h>
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c (a console's empty ones) */
 #ifdef HALO_ARK
 #include "ark_mode.h" /* port: port/linux/game/ark_mode.c */
@@ -512,6 +514,10 @@ void p2p_set_game_listing(const char *name, const char *map, const char *gametyp
 /* port: and the listed game's kind (version 37: an OpenCE game type and
 Hardcore, the game modes layer's) */
 void p2p_set_game_kind(int kind);
+/* port: and its bots among its players (-1: not known) and its map's format
+(p2p.h's P2P_MAP_*: 0 not said, 1 Xbox, 2 Custom Edition, 3 MCC), which
+OpenCE's browsers of network version 46 show */
+void p2p_set_game_population(int bot_count, int map_format);
 /* (the modes the hosted game needs: below, with the gametype's further
 options) */
 static unsigned network_game_server_modes_needed(struct network_game_server *server);
@@ -634,6 +640,8 @@ enum
 
 	NUMBER_OF_NETWORK_GAME_SERVER_STATES
 };
+/* port: (opence_wire_game.c's OPENCE_WIRE_SERVER_STATE_PREGAME) */
+typedef char network_game_server_pregame_state_assert[_network_game_server_state_pregame == 0 ? 1 : -1];
 
 /* ---------- macros */
 
@@ -656,7 +664,11 @@ struct message_server_game_over
 
 struct message_server_begin_game
 {
-	long unused;
+	/* port: the host's game time, its low 16 bits (in place of an unused
+	long). The message carries the first two bytes as a short, which on a
+	big-endian machine are a long's high half, so it is a short here */
+	short unused;
+	short pad;
 };
 
 struct message_server_remove_player_ingame
@@ -1000,6 +1012,10 @@ static long network_game_server_kicked_address_next;
 added no player this long after holds the lobby's countdown (a machine's
 player is asked for as it joins) */
 static unsigned long network_game_server_client_machine_join_times[MAXIMUM_NETWORK_MACHINE_COUNT];
+/* port: when each machine said its level was loaded (Shadowrun mode: its
+first frames, a slow GPU's pipelines made in them, are given longer) */
+static unsigned long network_game_server_client_machine_loaded_times[MAXIMUM_NETWORK_MACHINE_COUNT];
+#define NETWORK_GAME_SERVER_FIRST_FRAMES_GRACE 60000UL
 /* port: a machine joining the game in progress, in its pregame screen:
 when the host last took a team pick of its players, and last sent it its
 players because it asked (system_milliseconds, 0 for not yet), and whether
@@ -1012,6 +1028,10 @@ static boolean network_game_server_late_joiner_reply_due[MAXIMUM_NETWORK_MACHINE
 enum
 {
 	NETWORK_GAME_SERVER_PLAYERLESS_MACHINE_TIMEOUT = 15 * MILLISECONDS_PER_SECOND,
+	/* a machine just let into the lobby asks for its players as its
+	pregame screen opens: the start waits this long for them
+	(network_game_server_joiner_players_due) */
+	NETWORK_GAME_SERVER_JOINER_PLAYERS_WAIT = 5 * MILLISECONDS_PER_SECOND,
 	/* the connections of one address that have not joined yet a server
 	takes (network_game_server_add_new_client) */
 	MAXIMUM_WAITING_CONNECTIONS_PER_ADDRESS = 2,
@@ -1545,6 +1565,8 @@ each lobby frame, and undone as hosting ends; said once if this build can't */
 /* (network_server_message_handler.c) */
 unsigned network_game_server_machine_joined_number(struct network_game_server *server,
 	struct network_game_server_client_machine *machine);
+boolean network_game_server_machine_without_delta(struct network_game_server *server,
+	struct network_game_server_client_machine *machine);
 #ifdef HALO_GAME_BROWSER
 boolean dedicated_server_active(void); /* (port/linux/host/dedicated.c) */
 boolean server_matchmaking_pregame(struct network_game *game); /* (port/linux/host/server_matchmaking.c) */
@@ -1928,6 +1950,7 @@ newer one the legacy table proves is taken: port/linux/src/delta.c) */
 
 	p2p_set_game_player_counts(0, 0);
 #ifdef HALO_GAME_BROWSER
+	p2p_set_game_population(-1, 0);
 	delta_peer_game_stop(TRUE);
 #endif
 	network_event("network server disposed");
@@ -2008,6 +2031,55 @@ static void listing_gametype(struct network_game const *game, char *gametype, in
 	}
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port: the hosted game's players who are bots, the multiplayer bots' and a
+dedicated server's (the machines Delta's roster marks with its bot flag,
+0x08), for its listing */
+static int network_game_server_listing_bots(
+	struct network_game_server *server)
+{
+	int bots = 0;
+	long index;
+
+	for (index = 0; index < MAXIMUM_NETWORK_PLAYER_COUNT; index++)
+	{
+		struct network_player const *player = &server->game.players[index];
+
+		if (!network_player_is_valid(player) || !VALID_INDEX(player->machine_index, MAXIMUM_NETWORK_MACHINE_COUNT))
+			continue;
+#if HALO_MPBOTS
+		{
+			int mpbots_machine_is_bot(long machine_index);
+
+			if (mpbots_machine_is_bot(player->machine_index))
+			{
+				bots++;
+				continue;
+			}
+		}
+#endif
+		SERVER_BOTS(if (server_bots_machine_is_bot(player->machine_index)) bots++;)
+	}
+	return bots;
+}
+
+/* port: the listing's map format (p2p.h's P2P_MAP_*): an MCC map's 3, a
+Custom Edition map's 2, an Xbox map's 1; 0, not said, for HaloMD's, Halo
+PC's and a pack's, which OpenCE's browsers have no format for */
+static int network_game_server_listing_map_format(
+	char const *map_name)
+{
+	short family;
+
+	if (!map_name || !*map_name)
+		return 0;
+	if (mcc_level_name(map_name))
+		return 3;
+	family = map_family_parse(map_name, NULL, 0);
+	return family == _map_family_custom_edition ? 2 : family == _map_family_xbox ? 1 : 0;
+}
+#endif
+
 /* port: the server browser's listing of the game (shown only if hosted
 for the internet and public: p2p_lobby.c), as its advertisement has it
 (network_server_message_handler.c) */
@@ -2035,6 +2107,10 @@ static void network_game_server_list(
 
 		p2p_set_game_kind(network_rules_kind_byte(mode, hardcore));
 	}
+	/* (and its bots and map's format, OpenCE's version 46: their browsers
+	show people and bots apart, so a game with bots lists them as bots) */
+	p2p_set_game_population(network_game_server_listing_bots(server),
+		network_game_server_listing_map_format(game->map.name));
 #endif
 }
 
@@ -2077,6 +2153,11 @@ boolean network_game_server_idle(
 	server browser's listing) */
 	p2p_set_game_player_counts(server->game.player_count, server->game.maximum_players);
 	network_game_server_list(server);
+#ifdef HALO_GAME_BROWSER
+	/* (port: OpenCE's lobby status to its clients of 46, in the lobby:
+	opence_wire.h) */
+	opence_wire_lobby_host_frame();
+#endif
 #ifdef HALO_GAME_BROWSER
 	network_game_server_delta_frame(server);
 #endif
@@ -2236,6 +2317,9 @@ boolean network_game_server_idle(
 				network_game_server_get_state(server, NULL) == _network_game_server_state_ingame
 					? network_game_server_accepts_late_joins(server)
 					: network_game_server_game_is_open(server),
+				/* port: (Shadowrun's game type) the rounds to win, its
+				variant's score being unused */
+				game_engine_shadowrun_rounds_to_win() > 0 ? (short)game_engine_shadowrun_rounds_to_win() :
 				(short)game->variant.universal_variant.score_to_win,
 				game->variant.universal_variant.teams == TRUE,
 				roster,
@@ -2411,6 +2495,190 @@ void network_game_server_open_game(
 	return;
 }
 
+/* port: OpenCE's enemy vehicle entry decided as a round starts
+(opence_wire.h): the host's decision (a dedicated server's override, else
+the gametype's flag; never on a host that hosts no rules) written to the
+round's settings, cooperative_flags bit 4, fixed for the round. With it on,
+every joined machine but the host's own whose join did not offer the rule is
+dropped as "version too old" first; the start waits for them to go (2
+seconds at most), so none is sent the round's settings. Whether to wait */
+static boolean network_game_server_opence_round_start(
+	struct network_game_server *server)
+{
+	static unsigned long waiting_since;
+	boolean on = (boolean)opence_wire_host_round_rule(&server->game.variant);
+	boolean dropping = FALSE;
+	long index;
+
+	/* (co-op, a game of no engine, plays no rule) */
+	if (server->game.variant.game_engine_index == game_engine_none)
+		on = FALSE;
+	if (TEST_FLAG(server->game.cooperative_flags, _network_game_cooperative_enemy_vehicle_entry_bit) != on)
+		network_event("OpenCE's enemy vehicle entry %s for this round", on ? "on" : "off");
+	SET_FLAG(server->game.cooperative_flags, _network_game_cooperative_enemy_vehicle_entry_bit, on);
+	if (on)
+	{
+		for (index = 0; index < MAXIMUM_NETWORK_MACHINE_COUNT; index++)
+		{
+			struct network_game_server_client_machine *machine = &server->client_machines[index];
+
+			if (machine->machine_index == NONE || !network_game_server_client_machine_is_joined_to_game(server, machine) ||
+				network_game_server_client_machine_is_local(server, machine) ||
+				!opence_wire_admission_refused(opence_wire_rule_join_bit(_opence_wire_rule_enemy_vehicle_entry),
+					opence_wire_host_machine_features(machine->machine_index), FALSE))
+			{
+				continue;
+			}
+			if (network_game_server_drop_machine(machine->machine_index, _rejection_code_version_too_old))
+			{
+				network_event("dropping client machine %lx: the round plays OpenCE's enemy vehicle entry, which it did "
+					"not offer", (long)machine->machine_index);
+				dropping = TRUE;
+			}
+		}
+	}
+	if (!dropping)
+	{
+		waiting_since = 0;
+		return FALSE;
+	}
+	if (!waiting_since)
+		waiting_since = system_milliseconds() | 1;
+	if (system_milliseconds() - waiting_since < 2000)
+		return TRUE;
+	waiting_since = 0;
+	return FALSE;
+}
+
+/* port: a dedicated server says in its log how long each machine took to
+load a game's map, counted from the start sent to the machines, then how long
+the whole wait was and which machine the others waited for, and a machine
+left out of the game for still loading. Nothing is sent: only the log says it */
+static struct
+{
+	/* when the start was sent (system_milliseconds, 0: no wait timed) */
+	unsigned long started;
+	unsigned long slowest;
+	/* the machine that took longest so far (NONE: none yet), and whether it
+	was the server's own */
+	long slowest_machine;
+	boolean slowest_local;
+} network_game_server_load_times = { 0, 0, NONE, FALSE };
+
+static void network_game_server_load_times_start(
+	void)
+{
+	network_game_server_load_times.started = system_milliseconds() | 1;
+	network_game_server_load_times.slowest = 0;
+	network_game_server_load_times.slowest_machine = NONE;
+	network_game_server_load_times.slowest_local = FALSE;
+}
+
+static real network_game_server_load_times_seconds(
+	unsigned long milliseconds)
+{
+	return (real)milliseconds / 1000.0f;
+}
+
+static unsigned long network_game_server_load_times_elapsed(
+	void)
+{
+	return network_game_server_load_times.started ? system_milliseconds() - network_game_server_load_times.started : 0;
+}
+
+/* the machine's players' names, ", " between them, else "machine <n>" */
+static void network_game_server_load_times_names(
+	struct network_game_server *server,
+	long machine_index,
+	char *text,
+	long size)
+{
+	long index;
+	long length = 0;
+
+	text[0] = 0;
+	for (index = 0; index < MAXIMUM_NETWORK_PLAYER_COUNT && length < size - 1; index++)
+	{
+		struct network_player const *player = &server->game.players[index];
+		char name[NETWORK_GAME_SERVER_NAME_TEXT_SIZE];
+		int written;
+
+		if (!network_player_is_valid(player) || player->machine_index != machine_index)
+			continue;
+		network_game_server_player_name_text(player, name, sizeof(name));
+		written = snprintf(text + length, (size_t)(size - length), "%s%s", length ? ", " : "", name);
+		if (written < 0)
+			break;
+		length += written;
+	}
+	if (!text[0])
+		snprintf(text, (size_t)size, "machine %ld", machine_index);
+}
+
+static void network_game_server_load_times_machine_loaded(
+	struct network_game_server *server,
+	struct network_game_server_client_machine *machine,
+	long still_loading)
+{
+	unsigned long elapsed = network_game_server_load_times_elapsed();
+	boolean local = network_game_server_client_machine_is_local(server, machine);
+	char names[128];
+
+	if (!network_game_server_load_times.started)
+		return;
+	/* (the slowest is weighed for every machine, the server's too, before
+	anything is said) */
+	if (network_game_server_load_times.slowest_machine == NONE || elapsed >= network_game_server_load_times.slowest)
+	{
+		network_game_server_load_times.slowest = elapsed;
+		network_game_server_load_times.slowest_machine = machine->machine_index;
+		network_game_server_load_times.slowest_local = local;
+	}
+	if (local)
+		csstrncpy(names, "the server", sizeof(names) - 1);
+	else
+		network_game_server_load_times_names(server, machine->machine_index, names, sizeof(names));
+	names[sizeof(names) - 1] = 0;
+	if (local)
+		network_event("load times: %s loaded the map in %.1f s%s", names,
+			network_game_server_load_times_seconds(elapsed), still_loading ? "" : ", the last");
+	else
+		network_event("load times: %s (machine %ld) loaded the map in %.1f s%s", names, (long)machine->machine_index,
+			network_game_server_load_times_seconds(elapsed), still_loading ? "" : ", the last");
+}
+
+static void network_game_server_load_times_done(
+	struct network_game_server *server)
+{
+	char names[128] = "";
+
+	if (!network_game_server_load_times.started)
+		return;
+	if (network_game_server_load_times.slowest_local)
+		csstrncpy(names, "the server", sizeof(names) - 1);
+	else if (network_game_server_load_times.slowest_machine != NONE)
+		network_game_server_load_times_names(server, network_game_server_load_times.slowest_machine, names,
+			sizeof(names));
+	names[sizeof(names) - 1] = 0;
+	network_event("load times: the machines took %.1f s to load%s%s%s",
+		network_game_server_load_times_seconds(network_game_server_load_times_elapsed()),
+		names[0] ? " (the slowest: " : "", names, names[0] ? ")" : "");
+	network_game_server_load_times.started = 0;
+}
+
+static void network_game_server_load_times_left_out(
+	struct network_game_server *server,
+	long machine_index)
+{
+	char names[128];
+
+	if (!network_game_server_load_times.started)
+		return;
+	network_game_server_load_times_names(server, machine_index, names, sizeof(names));
+	network_event("load times: %s (machine %ld) still hadn't loaded the map after %.1f s: left out of the game",
+		names, machine_index, network_game_server_load_times_seconds(network_game_server_load_times_elapsed()));
+}
+
 boolean network_game_server_start_network_game(
 	struct network_game_server *server)
 {
@@ -2421,6 +2689,11 @@ boolean network_game_server_start_network_game(
 	connection. Keep the countdown pending until its validated settings are sent. */
 	if (mcc_ui_network_map_pending(server)) return TRUE;
 
+	/* port: OpenCE's optional rules decided for the round, before its
+	settings go out; the machines that cannot play them dropped first
+	(network_game_server_opence_round_start) */
+	if (server->sent_start_game_message == FALSE && network_game_server_opence_round_start(server))
+		return TRUE;
 	if (server->sent_start_game_message == FALSE)
 	{
 		struct message_server_begin_game begin_game = { 0 };
@@ -2442,6 +2715,9 @@ boolean network_game_server_start_network_game(
 			else
 				network_event("signalling client machines to begin loading for network game (some machines missed it)");
 			server->sent_start_game_message = TRUE;
+			/* port: a dedicated server times each machine's load */
+			if (dedicated_server_active())
+				network_game_server_load_times_start();
 			csmemcpy(network_game_server_start_players, server->game.players,
 				sizeof(network_game_server_start_players));
 			success = TRUE;
@@ -2804,6 +3080,17 @@ boolean network_game_server_accept_client_machine_into_game(
 			}
 		}
 	}
+	/* port: OpenCE's optional rules (source/networking/opence_wire.h): while
+	the game needs one (the next round's decision in the lobby, the round's
+	once it starts), a machine whose join word did not offer it is refused
+	as "version too old", as an OpenCE host of 45 does; the host's own
+	machine never */
+	if (opence_wire_host_admission_refused(machine_index, network_game_server_client_machine_is_local(server, machine)))
+	{
+		network_event("refusing a machine: the game plays OpenCE's enemy vehicle entry, which its join did not offer");
+		network_game_server_refusal_code = _rejection_code_version_too_old;
+		return FALSE;
+	}
 	/* (a kick asked for the slot's machine before is not this one's) */
 	if (VALID_INDEX(machine_index, MAXIMUM_NETWORK_MACHINE_COUNT))
 		network_game_server_kick_pending[machine_index] = _kick_none;
@@ -2925,6 +3212,7 @@ void network_game_server_all_machines_have_loaded(
 	long client_machine_index;
 
 	network_event("all machines have successfully loaded");
+	network_game_server_load_times_done(server);
 
 	server->state = _network_game_server_state_ingame;
 	server->time_of_first_client_loading_completion = 0;
@@ -2974,6 +3262,8 @@ void network_game_server_client_machine_game_loading_complete(
 	}
 
 	SET_FLAG(machine->flags, _network_client_machine_level_loaded_bit, TRUE);
+	/* port: (Shadowrun mode) when, for its first frames' grace */
+	network_game_server_client_machine_loaded_times[machine->machine_index] = system_milliseconds();
 	if (!server->time_of_first_client_loading_completion)
 		server->time_of_first_client_loading_completion = system_milliseconds();
 
@@ -2999,6 +3289,7 @@ void network_game_server_client_machine_game_loading_complete(
 	{
 		network_event("still waiting for machines to finish loading (%ld left)", loading_machine_count);
 	}
+	network_game_server_load_times_machine_loaded(server, machine, loading_machine_count);
 
 	if (all_machines_loaded == TRUE)
 		network_game_server_all_machines_have_loaded(server);
@@ -3591,8 +3882,11 @@ static boolean network_game_server_late_joiner_waiting[MAXIMUM_NETWORK_MACHINE_C
 /* port: ... and for the rest of its players: a machine's first player joins
 the game in progress, and its pregame screen stays up a few seconds more,
 long enough for the players on its other controllers to press A and join
-too (split screen); started at once when all four are in. When its first
-player was added (system_milliseconds, 0 for not yet) */
+too (split screen); started at once when all four are in, and at once for
+a machine that has no other players to wait for: a Custom Edition client's
+or a bot's (virtual), or one that joined a Delta host without Delta
+(OpenCE's: game issue #2067). When its first player was added
+(system_milliseconds, 0 for not yet) */
 long config_integer(const char *name);
 unsigned long config_changes(void);
 
@@ -3654,6 +3948,8 @@ static void network_game_server_start_late_joiner(
 			if (!network_game_server_late_joiner_first_added[slot])
 				network_game_server_late_joiner_first_added[slot] = now ? now : 1;
 			if (wait_milliseconds > 0 &&
+				!network_game_server_client_machine_is_virtual(machine) &&
+				!network_game_server_machine_without_delta(server, machine) &&
 				now - network_game_server_late_joiner_first_added[slot] < (unsigned long)wait_milliseconds &&
 				network_game_server_machine_player_count(server, machine->machine_index) < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
 			{
@@ -3685,7 +3981,7 @@ static void network_game_server_start_late_joiner(
 
 	/* (the message carries 16 bits: the client has the rest from its first
 	game update; never 0, which is a game starting) */
-	begin_game.unused = MAX(game_time_get() & 0xFFFF, 1);
+	begin_game.unused = (short)MAX(game_time_get() & 0xFFFF, 1);
 	if (!network_game_server_send_game_settings_to_client_machine(server, machine, &server->game, sizeof(server->game)) ||
 		!(message = create_network_game_message(_message_server_begin_game, &begin_game, sizeof(begin_game))) ||
 		!network_game_server_send_message_to_client_machine(server, machine, message))
@@ -3703,7 +3999,7 @@ static void network_game_server_start_late_joiner(
 			sizeof(late_joiner_players[machine->machine_index]));
 	}
 	network_event("machine #%d joins the game in progress at game tick #%ld", machine->machine_index,
-		begin_game.unused);
+		(long)(unsigned short)begin_game.unused);
 }
 
 /* whether the machine is joining the game in progress and not started yet
@@ -4123,7 +4419,7 @@ boolean server_needs_more_teams(
 		whoever is in it: a Custom Edition client can't wait in a lobby (it
 		gives up on its join in about 15 seconds), so the first one into an
 		empty team game was turned away (port/linux/host/server_ce.c) */
-		boolean server_ce_players_present(void);
+		boolean server_ce_players_present(void); SERVER_BOTS(if (server_bots_present()) return FALSE;)
 
 		if (server_ce_players_present())
 			return FALSE;
@@ -4233,7 +4529,7 @@ boolean server_has_enough_machines(
 		/* port: a dedicated server's Custom Edition players are machines of
 		its own making (virtual machines, below): with one there no other
 		machine is needed (port/linux/host/server_ce.c) */
-		boolean server_ce_players_present(void);
+		boolean server_ce_players_present(void); SERVER_BOTS(if (server_bots_present()) minimum_machine_count = 1;)
 
 		if (server_ce_players_present())
 			minimum_machine_count = 1;
@@ -5018,7 +5314,18 @@ static boolean network_game_server_client_machine_timed_out(
 		return FALSE;
 	}
 	if (TEST_FLAG(machine->flags, _network_client_machine_level_loaded_bit))
+	{
+		/* port: (Shadowrun mode) a machine's first minute after it loaded:
+		silent up to a minute. Its first frames make the map's pipelines,
+		17 s on a software renderer, after it said it was loaded */
+		if (shadowrun_mode_active() &&
+			system_milliseconds() - network_game_server_client_machine_loaded_times[machine->machine_index] <
+				NETWORK_GAME_SERVER_FIRST_FRAMES_GRACE)
+		{
+			return silence > NETWORK_GAME_SERVER_FIRST_FRAMES_GRACE;
+		}
 		return silence > NETWORK_GAME_SERVER_CLIENT_TIMEOUT;
+	}
 	/* (joining the game in progress: waiting for its players to be added,
 	or loading; port: one that adds none in the time a machine has to in
 	the pregame holds its slot for nothing) */
@@ -5299,7 +5606,7 @@ void network_game_server_update_countdown(
 						(server_has_enough_machines): with them there, the
 						lobby counts down without another machine, or a game
 						with only them never starts (port/linux/host/server_ce.c) */
-						boolean server_ce_players_present(void);
+						boolean server_ce_players_present(void); SERVER_BOTS(if (server_bots_present()) other_players = TRUE;)
 
 						if (server_ce_players_present())
 							other_players = TRUE;
@@ -6227,6 +6534,37 @@ static boolean network_game_server_idle_postgame_tasks(
 	return success;
 }
 
+/* port: whether a machine let into the lobby moments ago has not asked for
+its players yet. The start goes to every machine in the game, so one that
+joined as the countdown ended loaded the game before its players were in,
+and sat in it with none (#837); a machine that adds none for longer (a map
+fetch, a server monitor) holds the start no more than the wait */
+static boolean network_game_server_joiner_players_due(
+	struct network_game_server *server)
+{
+	unsigned long now = system_milliseconds();
+	long i;
+
+	for (i = 0; i < MAXIMUM_NETWORK_MACHINE_COUNT; i++)
+	{
+		struct network_game_server_client_machine *machine = server->client_machines + i;
+		short machine_index = machine->machine_index;
+
+		if (network_game_server_client_machine_is_joined_to_game(server, machine) &&
+			VALID_INDEX(machine_index, MAXIMUM_NETWORK_MACHINE_COUNT) &&
+			!network_game_server_client_machine_is_local(server, machine) &&
+			!network_game_server_client_machine_is_virtual(machine) &&
+			!network_game_server_machine_has_players(server, machine_index) &&
+			!network_game_server_machine_has_waiting_players(server, machine_index) &&
+			now - network_game_server_client_machine_join_times[machine_index] <
+				(unsigned long)NETWORK_GAME_SERVER_JOINER_PLAYERS_WAIT)
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 static boolean network_game_server_have_all_machines_have_precached(
 	struct network_game_server *server)
 {
@@ -6242,8 +6580,9 @@ static boolean network_game_server_have_all_machines_have_precached(
 		{
 			boolean client_has_precached;
 
-			/* port: a machine with no player is joining or leaving. It does
-			not hold the start; it can join the game in progress. */
+			/* port: a machine with no player is joining or leaving. Its map
+			does not hold the start (one that just joined holds it for its
+			players a moment: network_game_server_joiner_players_due) */
 			if (!network_game_server_machine_has_players(server, machine->machine_index))
 				continue;
 			client_has_precached = TEST_FLAG(
@@ -6449,6 +6788,8 @@ static boolean network_game_server_idle_pregame_tasks(
 				network_game_server_have_all_machines_have_precached(server) &&
 				/* (port: and none still waits for its settings record) */
 				!network_game_server_settings_owed(server) &&
+				/* (port: nor for its players, having just joined) */
+				!network_game_server_joiner_players_due(server) &&
 				server->countdown_state.paused == FALSE)
 			{
 				/* (the game stays open: a machine may join it in progress,
@@ -6569,6 +6910,7 @@ static boolean network_game_server_idle_pregame_tasks(
 							sizeof(ascii_name))
 							? ascii_name
 							: "<unknown name>");
+					network_game_server_load_times_left_out(server, server->client_machines[i].machine_index);
 					removed = network_game_server_remove_client_machine_from_game(
 						server,
 						&server->client_machines[i]);
@@ -6901,6 +7243,9 @@ static boolean network_game_server_delta_only(
 		/* (an OpenSauce map hosted for the internet: its machines must have
 		the host's file, opensauce_maps.h) */
 		opensauce_maps_host_needs_delta(server->game.map.name) ||
+		/* (Shadowrun mode's host: its machines must have its game type's
+		capability, shadowrun_mode.c) */
+		shadowrun_mode_active() ||
 		/* (a game of the game modes layer: its machines must have the mode,
 		or be OpenCE's at a number that carries it: docs/modes.md) */
 		network_game_server_modes_needed(server) != 0;
@@ -6920,6 +7265,21 @@ again: the next game may be another), with a notice; the host plays on.
 Nothing happens in any other game, but to a Delta machine whose HELLO is
 under its platform's floor in the legacy table in use (delta.h, "platform
 floors"), which is dropped the same way in any game */
+/* port: (Shadowrun mode) whether a machine is a 64 MB Xbox (its Delta
+key's memory class) while the 2005 build's content is merged into the
+arenas (shadowrun_content.c, unless HALO_SHADOWRUN_CONTENT=2004): more than
+its memory loads */
+static boolean network_game_server_shadowrun_memory_short(
+	long machine_index)
+{
+	char const *content = getenv("HALO_SHADOWRUN_CONTENT");
+	int memory_class = delta_peer_game_machine_memory_class((int)machine_index);
+
+	return !(content && !strcmp(content, "2004")) &&
+		delta_peer_game_machine_platform((int)machine_index) == _delta_platform_xbox &&
+		memory_class && memory_class < 7 ? TRUE : FALSE;
+}
+
 static void network_game_server_delta_refusals(
 	struct network_game_server *server)
 {
@@ -6957,7 +7317,42 @@ static void network_game_server_delta_refusals(
 		machine without Delta at a number before 35, cannot play it) */
 		unsigned modes_needed = bomb || under_floor ? 0 : network_game_server_modes_needed(server);
 		int mode_refusal = NETWORK_RULES_MODE_PLAYS;
+		/* (port: Shadowrun mode's host: only a machine that agreed to the
+		Shadowrun capability (Delta bit 31) plays it; a Legacy machine, or a
+		build without the mode, is dropped with one line) */
+		boolean shadowrun = !under_floor && shadowrun_mode_active();
 
+		if (shadowrun)
+		{
+			if (!network_game_server_client_machine_is_joined_to_game(server, machine) ||
+				network_game_server_client_machine_is_local(server, machine) ||
+				network_game_server_client_machine_is_virtual(machine) ||
+				machine->machine_index < 0 || machine->machine_index >= MAXIMUM_NETWORK_MACHINE_COUNT ||
+				delta_peer_game_machine_pending(machine->machine_index) ||
+				(!delta_peer_game_machine_lacks(machine->machine_index, _delta_capability_shadowrun) &&
+				!network_game_server_shadowrun_memory_short(machine->machine_index)))
+			{
+				refused_addresses[index] = 0;
+				continue;
+			}
+			address = (unsigned long)network_game_server_machine_ipv4_address(server, machine->machine_index);
+			if (refused_addresses[index] == address && address)
+				continue;
+			refused_addresses[index] = address;
+			{
+				boolean memory_short = !delta_peer_game_machine_lacks(machine->machine_index, _delta_capability_shadowrun);
+
+				distributed_send_notice_to_machine(machine->machine_index, memory_short ?
+					SHADOWRUN_MODE_NEEDS_128_MB_XBOX : SHADOWRUN_MODE_NEEDS_SHADOWTHINGY);
+				if (network_game_server_drop_machine(machine->machine_index, _rejection_code_version_too_old))
+				{
+					network_event("shadowrun: client machine #%ld %s: dropped", (long)machine->machine_index,
+						memory_short ? "is a 64 MB Xbox, and the 2005 content is merged" :
+						"lacks the Shadowrun capability");
+				}
+			}
+			continue;
+		}
 		if ((!under_floor && !bomb && !pack_map && !mcc_map && !opensauce_map && !number_changed && !modes_needed) ||
 			!network_game_server_client_machine_is_joined_to_game(server, machine) ||
 			network_game_server_client_machine_is_local(server, machine) ||

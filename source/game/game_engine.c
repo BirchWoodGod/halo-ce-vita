@@ -636,6 +636,10 @@ boolean cache_file_tags_are_ce(void);
 #include "mcc_ui_teams.h"
 #include "game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "game_engine_playlist.h" /* port: the built-ins' builders */
+#include "shadowrun_layouts.h" /* port: port/linux/game/shadowrun_layouts.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
+#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
 #include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge.c */
@@ -1999,9 +2003,31 @@ static void scoreboard_draw_mark(
 	return;
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port/linux/src/delta_peer_game.c's */
+int delta_peer_game_machine_is_bot(int machine_index);
+#endif
+
+/* port: whether a player is a computer player (the multiplayer bots, port/
+linux/game/mpbots.c): this machine's own, or in a game it joined, one its
+host's Delta roster marks (a host that says nothing, OpenCE's or an older
+build's, has none here) */
+static boolean scoreboard_player_bot(
+	struct player_datum const *player)
+{
+#ifdef HALO_GAME_BROWSER
+	return player && player->local_player_index == NONE &&
+		delta_peer_game_machine_is_bot(player->network_player_data.machine_index);
+#else
+	(void)player;
+	return FALSE;
+#endif
+}
+
 /* port: the name a scoreboard shows a player by: their Delta profile's when
 they share it (port/linux/game/profile_names.c; in buffer, as long as the
-column), else their own */
+column), else their own; a bot's with BOT after it (its name cut short to
+fit) */
 static wchar_t const *scoreboard_player_name(
 	long player_index,
 	struct player_datum const *player,
@@ -2013,9 +2039,22 @@ static wchar_t const *scoreboard_player_name(
 		return buffer;
 #else
 	(void)player_index;
-	(void)buffer;
-	(void)size;
 #endif
+	if (scoreboard_player_bot(player) && size > 5)
+	{
+		static wchar_t const mark[] = { ' ', 'B', 'O', 'T', 0 };
+		long length = 0;
+		long index;
+
+		while (length < size - 5 && length < (long)NUMBEROF(player->name) && player->name[length])
+			length++;
+		for (index = 0; index < length; index++)
+			buffer[index] = player->name[index];
+		for (index = 0; mark[index]; index++)
+			buffer[length + index] = mark[index];
+		buffer[length + index] = 0;
+		return buffer;
+	}
 	return player->name;
 }
 
@@ -2038,8 +2077,9 @@ int delta_peer_player_platform(int player_index);
 
 /* display.scoreboard_platforms: the menus whose look the logos take (as
 pc_menus_set), or NONE when they are not shown: "auto" with the
-Chupathingy menus only (the Xbox's and Gearbox's stay as the originals
-were), "on" with any, "off" never */
+Chupathingy menus only (the Xbox's stay as the original was), "on" with
+any, "off" never. Asked only while display.scoreboard_icons is on, which
+comes first: off, no logos whatever this says (game issue #1399) */
 static short scoreboard_platforms_style(
 	void)
 {
@@ -2861,6 +2901,10 @@ void game_engine_post_rasterize_post_game(
 	tab_stops[3] = 350;
 	tab_stops[4] = 410;
 	tab_stops[5] = 500;
+	/* port: the Shadowrun prototype's report (its 0x8F300) has its kills
+	column at 330, for its "kills/magic kills" */
+	if (game_engine_shadowrun_running())
+		tab_stops[3] = 330;
 
 	font_index = hud_globals->messaging.single_player_font.index;
 	get_postgame_hilite_colors(
@@ -3087,6 +3131,18 @@ void game_engine_post_rasterize_post_game(
 
 		if (!postgame_statistic_get_rating(player_index, _postgame_statistic_kills, FALSE))
 			draw_string_set_color(&hilite_color);
+		/* port: the Shadowrun prototype's, kills and its magic's kills
+		(its player's 0x98 and 0xA8: 0x8F300) */
+		if (game_engine_shadowrun_running())
+		{
+			usnprintf(
+				row_string,
+				NUMBEROF(row_string),
+				L" \t \t \t \t%d/%d",
+				(long)player->statistics.kills[0],
+				game_engine_shadowrun_magic_kills(player_index));
+		}
+		else
 		usnprintf(
 			row_string,
 			NUMBEROF(row_string),
@@ -3841,6 +3897,10 @@ static boolean test_any_gamepad_button(
 	return result;
 }
 
+/* port: the Shadowrun prototype's game type a map's ShadowRun starts serve
+(it has none of its own), else NONE: shadowrun_starts_prepare */
+static long shadowrun_starts_borrowing = NONE;
+
 boolean match_game_type(
 	long game_type,
 	long count,
@@ -3857,12 +3917,23 @@ boolean match_game_type(
 #endif
 	if (game_engine)
 	{
+		/* port: the Shadowrun prototype's maps mark its game type 6 (its
+		slot there) and every game type but it 15 (game_engine_shadowrun.c) */
+		boolean shadowrun = shadowrun_mode_active();
+		long tag_game_type = shadowrun && game_type == game_engine_shadowrun ? SHADOWRUN_TAG_GAME_TYPE : game_type;
+
 		result = FALSE;
 		for (index = 0; index < count; index++)
 		{
 			short entry = game_types[index];
 
-			result = result | (entry == game_type);
+			result = result | (entry == tag_game_type);
+			/* (a map whose starts are all ShadowRun's, as RNA Yard R6's,
+			lends them to the game type with none: shadowrun_starts_prepare) */
+			if (shadowrun && entry == SHADOWRUN_TAG_GAME_TYPE && game_type == shadowrun_starts_borrowing)
+				result = TRUE;
+			if (shadowrun && entry == SHADOWRUN_TAG_GAME_TYPE_ALL_BUT_SHADOWRUN)
+				result = result | (game_type != game_engine_shadowrun);
 			if (entry == _game_engine_all)
 			{
 				result = result | TRUE;
@@ -4285,6 +4356,10 @@ static void game_engine_post_rasterize_in_game(
 	if (game_engine && player)
 		game_engine_bomb_rasterize(player_index);
 #endif
+	/* port: the Shadowrun prototype's HUD and buy menu, its game type's
+	(port/linux/game/shadowrun_buy_menu.c) */
+	if (game_engine && player && shadowrun_mode_active())
+		shadowrun_buy_menu_rasterize((short)local_player_index);
 
 	gamepad = input_get_gamepad_state(local_player_index);
 	fade = game_engine_globals.hud_message_timers[local_player_index];
@@ -4712,6 +4787,14 @@ void game_engine_post_rasterize(
 	else if (network_coop_active())
 	{
 		game_engine_post_rasterize_in_game();
+	}
+	/* port: the Shadowrun prototype's HUD in its campaign, where both its
+	builds draw the selected magic, the essence meter and the wheel without
+	a game type (2004 0x90230 from 0x9032A, 2005 0x98E20 from 0x98F36)
+	(port/linux/game/shadowrun_buy_menu.c) */
+	else if (shadowrun_mode_active())
+	{
+		shadowrun_buy_menu_rasterize((short)render.local_player_index);
 	}
 
 	return;
@@ -5824,6 +5907,17 @@ boolean game_engine_hud_draw_motion_sensor(
 {
 	boolean draw_motion_sensor = TRUE;
 
+	/* port: the Shadowrun prototype's motion sensor is its Hearing tech:
+	a player in a biped, in its game type or with none, has it only with
+	the tech (its 0x84A80: the biped's 0xAE1; shadowrun_abilities.c) */
+	if (shadowrun_mode_active() && (!game_engine || game_engine_shadowrun_running()) && player_index != NONE)
+	{
+		struct player_datum *player = player_try_and_get(player_index);
+
+		if (player && player->unit_index != NONE && object_get(player->unit_index)->object.type == _object_type_biped)
+			return shadowrun_abilities_tech_level(player_index, SHADOWRUN_TECH_HEARING) > 0;
+	}
+
 	if (game_engine)
 	{
 		boolean default_draw_motion_sensor;
@@ -6782,7 +6876,9 @@ struct game_variant *build_game_variant_slayer(
 	result.universal_variant.odd_man_out = FALSE;
 	result.universal_variant.respawn_time = 0;
 	result.universal_variant.respawn_time_growth = 0;
-	result.universal_variant.score_to_win = 15;
+	/* port: on the Shadowrun prototype's maps, Punny88's (HCH) Slayer
+	presets: 25 kills free for all (Team Slayer's 50 is Halo's own) */
+	result.universal_variant.score_to_win = shadowrun_mode_active() ? 25 : 15;
 	result.universal_variant.suicide_penalty = 300;
 	result.universal_variant.teams = FALSE;
 	result.universal_variant.weapon_set = _game_engine_weapons_normal;
@@ -7896,6 +7992,13 @@ struct game_variant *game_engine_get_variant_by_name(
 		result = *build_game_variant_king(&temporary);
 	else if (csstrcmp(name, "team_king") == 0)
 		result = *build_game_variant_team_king(&temporary);
+	/* port: the Shadowrun prototype's, in Shadowrun mode */
+	else if (shadowrun_mode_active() && csstrcmp(name, "shadowrun") == 0)
+		result = *build_game_variant_shadowrun(&temporary);
+	else if (shadowrun_mode_active() && csstrcmp(name, "assault") == 0)
+		result = *build_game_variant_shadowrun_assault(&temporary);
+	else if (shadowrun_mode_active() && csstrcmp(name, "steal") == 0)
+		result = *build_game_variant_shadowrun_reversed(&temporary);
 #ifdef HALO_GAME_BROWSER
 	else if (csstrcmp(name, "bomb") == 0)
 		result = *build_game_variant_bomb(&temporary);
@@ -8120,6 +8223,13 @@ void game_engine_variant_cleanup(
 #else
 	variant->game_engine_index = PIN(variant->game_engine_index, 1, 5);
 #endif
+	/* port: and the Shadowrun prototype's game type, in Shadowrun mode
+	only, its only (Bomb's slot is its own there) */
+	if (shadowrun_mode_active())
+	{
+		if (original.game_engine_index == game_engine_shadowrun || variant->game_engine_index == game_engine_bomb)
+			variant->game_engine_index = game_engine_shadowrun;
+	}
 	variant->universal_variant.teams = !!variant->universal_variant.teams;
 	variant->universal_variant.odd_man_out = !!variant->universal_variant.odd_man_out;
 	variant->universal_variant.respawn_time_growth = MAX(variant->universal_variant.respawn_time_growth, 0);
@@ -8154,6 +8264,11 @@ void game_engine_variant_cleanup(
 		/* port: the balls' arrays and goals hold no more */
 		variant->game_engine_variant.oddball.ball_spawn_count =
 			PIN(variant->game_engine_variant.oddball.ball_spawn_count, 0, MAXIMUM_ODDBALLS);
+		break;
+
+	case game_engine_shadowrun:
+		/* (RNA against Lineage: a team game) */
+		variant->universal_variant.teams = TRUE;
 		break;
 
 #ifdef HALO_GAME_BROWSER
@@ -8292,11 +8407,64 @@ void game_engine_initialize(
 	return;
 }
 
+/* port: the Shadowrun prototype's maps, ready for every game type both
+builds have (the game-type audit's breakers): their 4-team maps' team 2
+and 3 starts join red and blue (both builds warn and skip them); a game
+type with no starts of its own spawns on the ShadowRun ones (RNA Yard R6's
+are all ShadowRun's, which 2005's 0x920C0 left the Halo types none of);
+its type 15 counts for Slayer, as 2004's does. Logged */
+static void shadowrun_starts_prepare(
+	void)
+{
+	short count = player_get_starting_location_count();
+	short index;
+	long folded = 0, own = 0, shadowrun = 0;
+	long game_type = game_engine_get_type();
+
+	shadowrun_starts_borrowing = NONE;
+	if (!shadowrun_mode_active())
+		return;
+	for (index = 0; index < count; index++)
+	{
+		struct player_starting_location *location = player_get_starting_location(index);
+		long entry;
+
+		if (location->team_index == 2 || location->team_index == 3)
+		{
+			location->team_index = location->team_index % 2;
+			folded++;
+		}
+		if (match_game_type(game_type, 4, location->game_types))
+			own++;
+		for (entry = 0; entry < 4; entry++)
+		{
+			if (location->game_types[entry] == SHADOWRUN_TAG_GAME_TYPE)
+			{
+				shadowrun++;
+				break;
+			}
+		}
+	}
+	if (own == 0 && shadowrun > 0 && game_type != game_engine_shadowrun)
+		shadowrun_starts_borrowing = game_type;
+	shadowrun_mode_log("starts: %ld for game type %ld%s, %ld ShadowRun, %ld from teams 2 and 3 joined red and blue",
+		own, game_type, shadowrun_starts_borrowing != NONE ? " (the ShadowRun ones serve it)" : "", shadowrun, folded);
+}
+
 void game_engine_initialize_for_new_map(
 	void)
 {
 	if (game_engine)
 	{
+		/* port: (Shadowrun mode) The Artifact (2005) played as an arena: a
+		layout of Punny88's (shadowrun_layouts.c) */
+		if (shadowrun_mode_active())
+		{
+			shadowrun_layouts_apply();
+			shadowrun_mode_log("game: engine %ld, %s, to %ld", (long)global_variant.game_engine_index,
+				global_variant.universal_variant.teams ? "teams" : "free for all", (long)global_variant.universal_variant.score_to_win);
+		}
+		shadowrun_starts_prepare();
 		game_engine_verify_current_map();
 		game_engine_intialize_queued_sounds();
 		csmemset(global_goal, 0, sizeof(global_goal));
@@ -8312,6 +8480,10 @@ void game_engine_initialize_for_new_map(
 			error(
 				_error_silent,
 				"failed to initialize custome game engine for new map, reverting to default game engine");
+			/* port: (the Shadowrun prototype's maps: said, not silent, as
+			the game type stops) */
+			if (shadowrun_mode_active())
+				shadowrun_mode_map_cannot_hold(game_engine_get_type());
 
 			if (game_engine)
 			{
@@ -8452,6 +8624,26 @@ real game_engine_get_starting_location_rating(
 		return 0.0f;
 
 	return default_starting_location_rate_function(player_index, starting_location);
+}
+
+/* port: a round-based game type's next round (Bomb's, the Shadowrun
+prototype's): a living unit back at a starting location, standing still,
+its body and shields whole */
+void game_engine_unit_to_starting_location(
+	long unit_index,
+	struct player_starting_location const *location)
+{
+	struct object_datum *unit = object_get(unit_index);
+	real_point3d position = location->position;
+	real_vector3d forward;
+
+	vector3d_from_angle(&forward, location->facing);
+	position.z += 0.05f;
+	object_set_position(unit_index, &position, &forward, global_up3d);
+	unit->object.translational_velocity = *global_zero_vector3d;
+	unit->object.body_vitality = unit->object.maximum_body_vitality > 0.0f ? 1.0f : 0.0f;
+	if (unit->object.maximum_shield_vitality > 0.0f && unit->object.shield_vitality < 1.0f)
+		unit->object.shield_vitality = 1.0f;
 }
 
 /* port: the gametype's vehicles of each team (game_variant_options) */
@@ -8786,8 +8978,9 @@ long game_engine_remap_weapon(
 	which the Xbox's maps have unfinished: neither is a multiplayer weapon.
 	The Xbox's maps only: on a Halo PC map the flamethrower is one, and HaloMD
 	maps put weapons of their own in those slots, such as Halo 2's battle
-	rifle) */
-	if (!CACHE_FILE_TAGS_ARE_CE() &&
+	rifle; and the Shadowrun prototype's maps, whose slots hold its own, as
+	R6's flechette pistol) */
+	if (!CACHE_FILE_TAGS_ARE_CE() && !shadowrun_mode_active() &&
 		(weapon_list_index == _weapon_list_flamethrower || weapon_list_index == _weapon_list_gravity_rifle))
 		weapon_list_index = _weapon_list_rocket_launcher;
 
@@ -9279,6 +9472,15 @@ static void game_engine_verify_current_map(
 		0,
 		4,
 		"NETGAME MAP FAILURE: failed to find enough spawn points for race %d/%d");
+	/* port: and the Shadowrun prototype's game type, in Shadowrun mode */
+	if (shadowrun_mode_active())
+	{
+		netgame_verify_spawn_points(
+			game_engine_shadowrun,
+			0,
+			4,
+			"NETGAME MAP FAILURE: failed to find enough spawn points for shadowrun %d/%d");
+	}
 
 	netgame_verify_equipment(
 		game_engine_ctf,
@@ -10300,7 +10502,9 @@ boolean game_engine_get_state_message(
 				message,
 				message_character_count);
 		}
-		else if (game_time_get() < 15 * TICKS_PER_SECOND)
+		/* port: (the Shadowrun prototype's 2005 HUD style draws it in its
+		own place, shadowrun_buy_menu.c) */
+		else if (game_time_get() < 15 * TICKS_PER_SECOND && !shadowrun_mode_hud_replaces_stock())
 		{
 			result = multiplayer_message_internal(
 				player_index,
@@ -10474,6 +10678,9 @@ boolean game_engine_should_spawn_player(
 		{
 			should_spawn = FALSE;
 		}
+		/* port: a game type's own say (the Shadowrun prototype's lives) */
+		if (game_engine->player_may_spawn)
+			should_spawn = game_engine->player_may_spawn(player_index, should_spawn);
 	}
 
 	return should_spawn;

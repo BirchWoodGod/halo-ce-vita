@@ -16,6 +16,11 @@ controller emulation (see sdl_platform.c).
 /* the window closed, or the game was told to quit: logs "window closed",
 lets go of the OpenGL context and the window, and exits (sdl_platform.c) */
 void platform_exit_window_closed(void);
+/* the OpenGL context let go of and the window destroyed before an exit that
+starts the game again (as platform_exit_window_closed does): an overlay
+hooked into OpenGL (MangoHud) crashed on a context still current as the
+process went down */
+void platform_release_window(void);
 
 struct platform_input_state
 {

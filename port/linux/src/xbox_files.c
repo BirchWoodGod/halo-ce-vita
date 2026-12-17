@@ -43,6 +43,7 @@ game's log, d:\debug.txt (and debug.old.txt), is in logs/.
 #endif
 #ifdef _WIN32
 #define strncasecmp _strnicmp
+#define strcasecmp _stricmp
 #endif
 
 /* ---------- paths */
@@ -604,7 +605,303 @@ static void translate_ark(const char *cursor, char *resolved, unsigned long size
 	snprintf(resolved, size, "%s", found);
 	*rest = cursor + length;
 }
+
+/* maps_halo3\... the same way, for the mode's Halo 3: MCC's halo3/maps in place where the data root has no
+maps_halo3 with Halo 3's maps (ark_files.h) */
+static void translate_ark_halo3(const char *cursor, char *resolved, unsigned long size, const char **rest)
+{
+	static const char folder[] = ARK_FILES_HALO3_FOLDER;
+	char found[1024];
+	unsigned long length = sizeof(folder) - 1;
+
+	while (*cursor == '\\' || *cursor == '/')
+		cursor++;
+	if (strncasecmp(cursor, folder, length) || (cursor[length] && cursor[length] != '\\' && cursor[length] != '/'))
+		return;
+	if (ark_files_halo3_local() || !ark_files_halo3_folder(found, sizeof(found)) || strlen(found) >= size)
+		return;
+	snprintf(resolved, size, "%s", found);
+	*rest = cursor + length;
+}
 #endif
+
+/* the games in folders of their own, assets_<game> (one folder per game:
+its maps in assets_<game>/maps), by the pack id their maps are read as
+(maps_<pack>, still read where assets_<game>/maps is not). Halo's and
+Stubbs' move here with their own change */
+static const struct
+{
+	const char *pack;
+	const char *game;
+} platform_game_assets[] =
+{
+	/* the Shadowrun prototype (port/linux/game/shadowrun_mode.c): one
+	folder per build of it, all read as its pack's: its 2004 build
+	(02.03.22.0274, the multiplayer arenas), its 2005 build (01.12.07.0132,
+	The Artifact) and Halo Classic Hub's RNA Yard R6 of the 2005 build (its
+	own carousel.map and ui.map). A file is taken from the first of them
+	that has it, in this order unless HALO_SHADOWRUN_BUILD (2005 or r6)
+	puts that build's first (its ui.map then the menus') */
+	{ "s", "shadowrun" },
+	{ "s", "shadowrun_2005" },
+	{ "s", "shadowrun_r6" },
+};
+
+#define PLATFORM_GAME_ASSETS_COUNT ((int)(sizeof(platform_game_assets) / sizeof(platform_game_assets[0])))
+
+/* a file of one game's folder read under a name of its own, where another
+of its pack's folders has a file of the same name first: RNA Yard R6's
+carousel.map, which the 2004 build's carousel.map would hide, played as
+carousel_r6. Only the name in the game changes: the file on disk keeps its
+own (and its hash, launcher.c's) */
+static const struct
+{
+	const char *pack;
+	const char *alias;
+	const char *game;
+	const char *file;
+	const char *title;
+} platform_game_assets_aliases[] =
+{
+	{ "s", "carousel_r6", "shadowrun_r6", "carousel", "RNA Yard R6" },
+	/* (the 2004 build's menus, whose logo the newer menus show:
+	shadowrun_content.c; no map of the lists, no title) */
+	{ "s", "ui_2004", "shadowrun", "ui", NULL },
+};
+
+#define PLATFORM_GAME_ASSETS_ALIAS_COUNT \
+	((int)(sizeof(platform_game_assets_aliases) / sizeof(platform_game_assets_aliases[0])))
+
+const char *platform_game_assets_alias(int index, const char **pack, const char **title)
+{
+	if (index < 0 || index >= PLATFORM_GAME_ASSETS_ALIAS_COUNT)
+		return NULL;
+	if (pack)
+		*pack = platform_game_assets_aliases[index].pack;
+	if (title)
+		*title = platform_game_assets_aliases[index].title;
+	return platform_game_assets_aliases[index].alias;
+}
+
+/* the file an alias of a pack's is read from (its name without .map), NULL
+for a name that is no alias */
+const char *platform_game_assets_alias_file(const char *pack, const char *alias)
+{
+	int index;
+
+	for (index = 0; index < PLATFORM_GAME_ASSETS_ALIAS_COUNT; index++)
+	{
+		if (pack && alias && !strcasecmp(pack, platform_game_assets_aliases[index].pack) &&
+			!strcasecmp(alias, platform_game_assets_aliases[index].alias))
+		{
+			return platform_game_assets_aliases[index].file;
+		}
+	}
+	return NULL;
+}
+
+/* the folder whose menus (ui.map) the Shadowrun mode plays, by its setting
+shadowrun.menus (2004, 2005 or r6: the newest, R6's, by default), NULL
+where HALO_SHADOWRUN_BUILD puts one build's folder first for every file */
+static const char *game_assets_menus_game(void)
+{
+	const char *build = getenv("HALO_SHADOWRUN_BUILD");
+	const char *menus;
+
+	if (build && build[0])
+		return NULL;
+	menus = config_string("shadowrun.menus");
+	if (menus && !strcasecmp(menus, "2004"))
+		return "shadowrun";
+	if (menus && !strcasecmp(menus, "2005"))
+		return "shadowrun_2005";
+	return "shadowrun_r6";
+}
+
+const char *platform_game_assets_game(int index, const char **pack)
+{
+	if (index < 0 || index >= PLATFORM_GAME_ASSETS_COUNT)
+		return NULL;
+	if (pack)
+		*pack = platform_game_assets[index].pack;
+	return platform_game_assets[index].game;
+}
+
+/* the order a pack's folders are tried in: the table's, with the game
+HALO_SHADOWRUN_BUILD names (assets_shadowrun_<it>) first */
+static int game_assets_order(int position)
+{
+	static int order[PLATFORM_GAME_ASSETS_COUNT];
+	static int ready = 0;
+
+	if (!ready)
+	{
+		const char *build = getenv("HALO_SHADOWRUN_BUILD");
+		char wanted[64];
+		int index, count = 0;
+
+		snprintf(wanted, sizeof(wanted), "shadowrun_%s", build ? build : "");
+		for (index = 0; index < PLATFORM_GAME_ASSETS_COUNT; index++)
+		{
+			if (build && build[0] && !strcasecmp(platform_game_assets[index].game, wanted))
+				order[count++] = index;
+		}
+		for (index = 0; index < PLATFORM_GAME_ASSETS_COUNT; index++)
+		{
+			if (!(build && build[0] && !strcasecmp(platform_game_assets[index].game, wanted)))
+				order[count++] = index;
+		}
+		if (build && build[0])
+			platform_log("Shadowrun: HALO_SHADOWRUN_BUILD %s: assets_%s first", build, wanted);
+		ready = 1;
+	}
+	return order[position];
+}
+
+/* the data root's assets_<game>/maps folder for a pack id, its host path
+in folder: FALSE where the pack is no such game's or no folder of it is
+there. Of a pack with several, the first (game_assets_order) whose folder
+has file (its first part: a name in the folder) when one is given, else
+the first there; its game in game */
+static int game_assets_maps_folder(const char *pack, unsigned long pack_length, const char *file,
+	char *folder, unsigned long size, const char **found_game, char *alias_file)
+{
+	const char *game;
+	char name[64], on_disk[256], assets[1100], candidate[1400], file_name[256];
+	int position, index, found = 0;
+	unsigned long length;
+
+	file_name[0] = 0;
+	if (file)
+	{
+		while (*file == '\\' || *file == '/')
+			file++;
+		for (length = 0; file[length] && file[length] != '\\' && file[length] != '/' && length < sizeof(file_name) - 1;
+			length++)
+		{
+			file_name[length] = file[length];
+		}
+		file_name[length] = 0;
+	}
+	/* (a name of its own of one folder's file: platform_game_assets_aliases) */
+	for (index = 0; file_name[0] && index < PLATFORM_GAME_ASSETS_ALIAS_COUNT; index++)
+	{
+		char alias[80];
+
+		snprintf(alias, sizeof(alias), "%s.map", platform_game_assets_aliases[index].alias);
+		if (strlen(platform_game_assets_aliases[index].pack) != pack_length ||
+			strncasecmp(platform_game_assets_aliases[index].pack, pack, pack_length) || strcasecmp(file_name, alias))
+		{
+			continue;
+		}
+		snprintf(name, sizeof(name), "assets_%s", platform_game_assets_aliases[index].game);
+		if (!posix_find_entry_case_insensitive(platform_data_root(), name, on_disk, sizeof(on_disk)))
+			return 0;
+		snprintf(assets, sizeof(assets), "%s/%s", platform_data_root(), on_disk);
+		if (!posix_find_entry_case_insensitive(assets, "maps", on_disk, sizeof(on_disk)))
+			return 0;
+		if (found_game)
+			*found_game = platform_game_assets_aliases[index].game;
+		if (alias_file)
+			snprintf(alias_file, 64, "%s.map", platform_game_assets_aliases[index].file);
+		return snprintf(folder, size, "%s/%s", assets, on_disk) < (int)size;
+	}
+	/* (the Shadowrun mode's menus from the build its setting names, where
+	that folder has them) */
+	if (file_name[0] && !strcasecmp(file_name, "ui.map") && pack_length == 1 && !strncasecmp(pack, "s", 1) &&
+		(game = game_assets_menus_game()) != NULL)
+	{
+		snprintf(name, sizeof(name), "assets_%s", game);
+		if (posix_find_entry_case_insensitive(platform_data_root(), name, on_disk, sizeof(on_disk)))
+		{
+			snprintf(assets, sizeof(assets), "%s/%s", platform_data_root(), on_disk);
+			if (posix_find_entry_case_insensitive(assets, "maps", on_disk, sizeof(on_disk)))
+			{
+				snprintf(candidate, sizeof(candidate), "%s/%s", assets, on_disk);
+				if (posix_find_entry_case_insensitive(candidate, file_name, on_disk, sizeof(on_disk)))
+				{
+					if (found_game)
+						*found_game = game;
+					return snprintf(folder, size, "%s", candidate) < (int)size;
+				}
+			}
+		}
+	}
+	for (position = 0; position < PLATFORM_GAME_ASSETS_COUNT; position++)
+	{
+		index = game_assets_order(position);
+		game = platform_game_assets[index].game;
+		if (strlen(platform_game_assets[index].pack) != pack_length ||
+			strncasecmp(platform_game_assets[index].pack, pack, pack_length))
+		{
+			continue;
+		}
+		snprintf(name, sizeof(name), "assets_%s", game);
+		if (!posix_find_entry_case_insensitive(platform_data_root(), name, on_disk, sizeof(on_disk)))
+			continue;
+		snprintf(assets, sizeof(assets), "%s/%s", platform_data_root(), on_disk);
+		if (!posix_find_entry_case_insensitive(assets, "maps", on_disk, sizeof(on_disk)))
+			continue;
+		snprintf(candidate, sizeof(candidate), "%s/%s", assets, on_disk);
+		if (file_name[0] && !posix_find_entry_case_insensitive(candidate, file_name, on_disk, sizeof(on_disk)))
+		{
+			/* (the first there, should no folder have the file) */
+			if (!found)
+			{
+				found = snprintf(folder, size, "%s", candidate) < (int)size;
+				if (found && found_game)
+					*found_game = game;
+			}
+			continue;
+		}
+		if (found_game)
+			*found_game = game;
+		return snprintf(folder, size, "%s", candidate) < (int)size;
+	}
+	return found;
+}
+
+int platform_game_assets_present(const char *pack, char *game, unsigned long game_size)
+{
+	char folder[1200];
+	const char *found_game = NULL;
+
+	if (!pack || !game_assets_maps_folder(pack, (unsigned long)strlen(pack), NULL, folder, sizeof(folder), &found_game,
+		NULL))
+		return 0;
+	snprintf(game, game_size, "%s", found_game ? found_game : "");
+	return 1;
+}
+
+/* d:\maps_<pack>\... of a game in assets_<game>: its assets_<game>/maps,
+where the data root has it. The rest of the path after the folder in rest */
+static void translate_game_assets(const char *cursor, char *resolved, unsigned long size, const char **rest)
+{
+	unsigned long length;
+
+	while (*cursor == '\\' || *cursor == '/')
+		cursor++;
+	if (strncasecmp(cursor, "maps_", 5))
+		return;
+	for (length = 5; cursor[length] && cursor[length] != '\\' && cursor[length] != '/'; length++)
+		;
+	{
+		/* (a file read by a name of its own: the rest is its own name) */
+		static __thread char alias_rest[80];
+		char alias_file[64];
+
+		alias_file[0] = 0;
+		if (game_assets_maps_folder(cursor + 5, length - 5, cursor + length, resolved, size, NULL, alias_file))
+		{
+			*rest = cursor + length;
+			if (alias_file[0])
+			{
+				snprintf(alias_rest, sizeof(alias_rest), "/%s", alias_file);
+				*rest = alias_rest;
+			}
+		}
+	}
+}
 
 /* the save root's folder of the drives (platform_save_drive_folder) */
 static char save_drive_folder[32];
@@ -1347,6 +1644,9 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 				posix_make_directory(resolved);
 		}
 		cursor += 2;
+		/* port: a game's own folder, assets_<game> (platform_game_assets) */
+		if (drive == 'd')
+			translate_game_assets(cursor, resolved, sizeof(resolved), &cursor);
 		/* port: an MCC Workshop item's maps, in place (steam_workshop.c) */
 		if (drive == 'd')
 			translate_workshop(cursor, resolved, sizeof(resolved), &cursor);
@@ -1354,6 +1654,9 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 		/* port: Project Ark's files in MCC's install, in place (ark_files.c) */
 		if (drive == 'd')
 			translate_ark(cursor, resolved, sizeof(resolved), &cursor);
+		/* (and the mode's Halo 3 maps) */
+		if (drive == 'd')
+			translate_ark_halo3(cursor, resolved, sizeof(resolved), &cursor);
 #endif
 	}
 	else
@@ -1611,10 +1914,18 @@ struct platform_file
 	char path[1024];
 };
 
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+static void copy_stream_forget(struct platform_file *file);
+static void copy_stream_settle(struct platform_file *file);
+#endif
+
 static void file_destroy(struct platform_handle *handle)
 {
 	struct platform_file *file = handle->data;
 
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	copy_stream_forget(file);
+#endif
 	close(file->descriptor);
 	free(file);
 }
@@ -1847,6 +2158,444 @@ static unsigned long long overlapped_offset(LPOVERLAPPED overlapped)
 	return ((unsigned long long)overlapped->OffsetHigh << 32) | overlapped->Offset;
 }
 
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+/* ---------- a map's copy: its reads ahead, its writes behind
+
+A map copied into its cache file (source/cache/cache_files_decompress_windows.c)
+is read, unpacked and written by one thread, and this file's ReadFileEx and
+WriteFileEx are done as they are issued: the drive and the unpacking took
+turns. During a copy its map file is read ahead, a megabyte at a time, by a
+thread of this file's (the copy's reads are then copies out of memory), and
+its cache file's writes are handed to another (a copy of the data is taken,
+and the write is complete for the copy at once; the next waits for it). A
+write that failed fails the next one, and platform_file_written. Only the
+copy's two files, while it runs; every other file is read and written as
+before. */
+
+#include <time.h>
+
+enum
+{
+	READ_AHEAD_CHUNK_SIZE = 0x100000,
+	READ_AHEAD_CHUNKS = 4,
+
+	_chunk_free = 0,
+	_chunk_reading,
+	_chunk_ready,
+};
+
+struct read_ahead_chunk
+{
+	char *data;
+	unsigned long long offset;
+	DWORD size;
+	int state;
+};
+
+static struct
+{
+	pthread_mutex_t lock;
+	pthread_cond_t changed;
+	int started;
+	/* the reads */
+	struct platform_file *read_file;
+	unsigned long long read_next;
+	unsigned long long read_end;
+	DWORD read_error;
+	struct read_ahead_chunk chunks[READ_AHEAD_CHUNKS];
+	/* the writes */
+	struct platform_file *write_file;
+	char *write_data;
+	size_t write_capacity;
+	unsigned long long write_offset;
+	DWORD write_count;
+	int write_pending;
+	DWORD write_error;
+	/* the threads' time at the drive */
+	unsigned long long read_nanoseconds;
+	unsigned long long write_nanoseconds;
+} copy_stream = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER };
+
+static unsigned long long copy_stream_now(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (unsigned long long)now.tv_sec * 1000000000ULL + (unsigned long long)now.tv_nsec;
+}
+
+static void *copy_stream_reader(void *unused)
+{
+	(void)unused;
+	pthread_mutex_lock(&copy_stream.lock);
+	for (;;)
+	{
+		struct read_ahead_chunk *chunk = NULL;
+		struct platform_file *file;
+		unsigned long long start;
+		DWORD done = 0;
+		BOOL result;
+		int index;
+
+		if (copy_stream.read_file && copy_stream.read_next < copy_stream.read_end && !copy_stream.read_error)
+		{
+			for (index = 0; index < READ_AHEAD_CHUNKS; index++)
+			{
+				if (copy_stream.chunks[index].state == _chunk_free)
+				{
+					chunk = &copy_stream.chunks[index];
+					break;
+				}
+			}
+		}
+		if (!chunk)
+		{
+			pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+			continue;
+		}
+		file = copy_stream.read_file;
+		chunk->state = _chunk_reading;
+		chunk->offset = copy_stream.read_next;
+		chunk->size = copy_stream.read_end - chunk->offset < READ_AHEAD_CHUNK_SIZE ?
+			(DWORD)(copy_stream.read_end - chunk->offset) : READ_AHEAD_CHUNK_SIZE;
+		copy_stream.read_next += chunk->size;
+		pthread_mutex_unlock(&copy_stream.lock);
+		start = copy_stream_now();
+		result = read_at(file, chunk->data, chunk->size, &done, TRUE, chunk->offset);
+		pthread_mutex_lock(&copy_stream.lock);
+		copy_stream.read_nanoseconds += copy_stream_now() - start;
+		if (!result)
+			copy_stream.read_error = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
+		/* (a file cut short: the rest is not there to read) */
+		chunk->size = done;
+		chunk->state = _chunk_ready;
+		pthread_cond_broadcast(&copy_stream.changed);
+	}
+	return NULL;
+}
+
+static void *copy_stream_writer(void *unused)
+{
+	(void)unused;
+	pthread_mutex_lock(&copy_stream.lock);
+	for (;;)
+	{
+		struct platform_file *file;
+		unsigned long long start;
+		BOOL result;
+
+		if (copy_stream.write_pending != 1)
+		{
+			pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+			continue;
+		}
+		copy_stream.write_pending = 2;
+		file = copy_stream.write_file;
+		pthread_mutex_unlock(&copy_stream.lock);
+		start = copy_stream_now();
+		result = write_at(file, copy_stream.write_data, copy_stream.write_count, NULL, TRUE,
+			copy_stream.write_offset);
+		pthread_mutex_lock(&copy_stream.lock);
+		copy_stream.write_nanoseconds += copy_stream_now() - start;
+		if (!result && !copy_stream.write_error)
+			copy_stream.write_error = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
+		copy_stream.write_pending = 0;
+		pthread_cond_broadcast(&copy_stream.changed);
+	}
+	return NULL;
+}
+
+/* (with the lock held) */
+static BOOL copy_stream_start(void)
+{
+	pthread_t thread;
+
+	if (copy_stream.started)
+		return copy_stream.started > 0;
+	copy_stream.started = -1;
+	if (pthread_create(&thread, NULL, copy_stream_reader, NULL) != 0)
+		return FALSE;
+	pthread_detach(thread);
+	if (pthread_create(&thread, NULL, copy_stream_writer, NULL) != 0)
+		return FALSE;
+	pthread_detach(thread);
+	copy_stream.started = 1;
+	return TRUE;
+}
+
+/* (with the lock held) the writes handed over, done */
+static void copy_stream_wait_for_write(void)
+{
+	while (copy_stream.write_pending)
+		pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+}
+
+/* (with the lock held) the reads ahead stopped and their memory freed */
+static void copy_stream_stop_reads(void)
+{
+	int index;
+
+	copy_stream.read_file = NULL;
+	for (index = 0; index < READ_AHEAD_CHUNKS; index++)
+	{
+		while (copy_stream.chunks[index].state == _chunk_reading)
+			pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+		free(copy_stream.chunks[index].data);
+		copy_stream.chunks[index].data = NULL;
+		copy_stream.chunks[index].state = _chunk_free;
+	}
+}
+
+BOOL platform_file_read_ahead(HANDLE handle, BOOL on)
+{
+	struct platform_file *file = file_from_handle(handle);
+	struct posix_file_information information;
+	BOOL result = FALSE;
+	int index;
+
+	pthread_mutex_lock(&copy_stream.lock);
+	copy_stream_stop_reads();
+	if (on && file && posix_fstat(file->descriptor, &information) == 0 && copy_stream_start())
+	{
+		for (index = 0; index < READ_AHEAD_CHUNKS; index++)
+		{
+			copy_stream.chunks[index].data = malloc(READ_AHEAD_CHUNK_SIZE);
+			if (!copy_stream.chunks[index].data)
+				break;
+		}
+		if (index == READ_AHEAD_CHUNKS)
+		{
+			copy_stream.read_file = file;
+			copy_stream.read_next = 0;
+			copy_stream.read_end = ((unsigned long long)information.size_high << 32) | information.size_low;
+			copy_stream.read_error = 0;
+			copy_stream.read_nanoseconds = 0;
+			copy_stream.write_nanoseconds = 0;
+			result = TRUE;
+		}
+		else
+		{
+			/* (no memory for it: read as before) */
+			copy_stream_stop_reads();
+		}
+		pthread_cond_broadcast(&copy_stream.changed);
+	}
+	pthread_mutex_unlock(&copy_stream.lock);
+	return result;
+}
+
+BOOL platform_file_write_behind(HANDLE handle, BOOL on)
+{
+	struct platform_file *file = file_from_handle(handle);
+	BOOL result = FALSE;
+
+	pthread_mutex_lock(&copy_stream.lock);
+	copy_stream_wait_for_write();
+	copy_stream.write_file = NULL;
+	if (on && file && copy_stream_start())
+	{
+		copy_stream.write_file = file;
+		copy_stream.write_error = 0;
+		result = TRUE;
+	}
+	else if (!on)
+	{
+		free(copy_stream.write_data);
+		copy_stream.write_data = NULL;
+		copy_stream.write_capacity = 0;
+	}
+	pthread_mutex_unlock(&copy_stream.lock);
+	return result;
+}
+
+BOOL platform_file_written(HANDLE handle, BOOL flush)
+{
+	struct platform_file *file = file_from_handle(handle);
+	DWORD error = 0;
+
+	if (!file)
+		return FALSE;
+	pthread_mutex_lock(&copy_stream.lock);
+	if (copy_stream.write_file == file)
+	{
+		copy_stream_wait_for_write();
+		error = copy_stream.write_error;
+	}
+	pthread_mutex_unlock(&copy_stream.lock);
+	if (!error && flush)
+	{
+		unsigned long long start = copy_stream_now();
+
+		if (posix_sync(file->descriptor) != 0)
+			error = ERROR_GEN_FAILURE;
+		pthread_mutex_lock(&copy_stream.lock);
+		copy_stream.write_nanoseconds += copy_stream_now() - start;
+		pthread_mutex_unlock(&copy_stream.lock);
+	}
+	if (error)
+	{
+		SetLastError(error);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+void platform_file_copy_times(unsigned long *read_milliseconds, unsigned long *write_milliseconds)
+{
+	pthread_mutex_lock(&copy_stream.lock);
+	*read_milliseconds = (unsigned long)(copy_stream.read_nanoseconds / 1000000ULL);
+	*write_milliseconds = (unsigned long)(copy_stream.write_nanoseconds / 1000000ULL);
+	pthread_mutex_unlock(&copy_stream.lock);
+}
+
+/* (with the lock held) the file's writes handed over, done, before it is
+used otherwise */
+static void copy_stream_settle_locked(struct platform_file *file)
+{
+	if (copy_stream.write_file == file)
+		copy_stream_wait_for_write();
+}
+
+static void copy_stream_settle(struct platform_file *file)
+{
+	pthread_mutex_lock(&copy_stream.lock);
+	copy_stream_settle_locked(file);
+	pthread_mutex_unlock(&copy_stream.lock);
+}
+
+/* a file closed: no more of the copy's */
+static void copy_stream_forget(struct platform_file *file)
+{
+	pthread_mutex_lock(&copy_stream.lock);
+	if (copy_stream.write_file == file)
+	{
+		copy_stream_wait_for_write();
+		copy_stream.write_file = NULL;
+	}
+	if (copy_stream.read_file == file)
+		copy_stream_stop_reads();
+	pthread_mutex_unlock(&copy_stream.lock);
+}
+
+/* a read of the file being read ahead, from the chunks read (waiting for
+the one being read); a part they no longer hold is read as before. 1 read,
+0 not the file read ahead, -1 failed */
+static int copy_stream_read(struct platform_file *file, LPVOID buffer, DWORD count, LPDWORD bytes_read,
+	unsigned long long offset)
+{
+	DWORD total = 0;
+	DWORD rest = 0;
+	BOOL result;
+
+	pthread_mutex_lock(&copy_stream.lock);
+	if (copy_stream.read_file != file)
+	{
+		pthread_mutex_unlock(&copy_stream.lock);
+		return 0;
+	}
+	while (total < count)
+	{
+		unsigned long long position = offset + total;
+		struct read_ahead_chunk *chunk = NULL;
+		int index;
+
+		if (position >= copy_stream.read_end)
+			break;
+		for (index = 0; index < READ_AHEAD_CHUNKS; index++)
+		{
+			struct read_ahead_chunk *candidate = &copy_stream.chunks[index];
+
+			if (candidate->state != _chunk_free && position >= candidate->offset &&
+				position < candidate->offset + candidate->size)
+			{
+				chunk = candidate;
+				break;
+			}
+		}
+		if (!chunk)
+		{
+			/* (still to be read: waited for) */
+			if (position >= copy_stream.read_next && !copy_stream.read_error)
+			{
+				pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+				continue;
+			}
+			/* (read and gone, cut short, or failed: the rest read as before) */
+			break;
+		}
+		if (chunk->state == _chunk_reading)
+		{
+			pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+			continue;
+		}
+		{
+			DWORD available = (DWORD)(chunk->offset + chunk->size - position);
+			DWORD wanted = count - total < available ? count - total : available;
+
+			memcpy((char *)buffer + total, chunk->data + (position - chunk->offset), wanted);
+#ifdef HALO_CONSOLE_NO_WRITE_WATCH
+			/* (as read_at says of a read into the window) */
+			if (platform_is_contiguous((char *)buffer + total))
+				memory_watch_prepare_write((char *)buffer + total, wanted);
+#endif
+			total += wanted;
+			/* (read to its end: free for the next) */
+			if (position + wanted >= chunk->offset + chunk->size)
+			{
+				chunk->state = _chunk_free;
+				pthread_cond_broadcast(&copy_stream.changed);
+			}
+		}
+	}
+	pthread_mutex_unlock(&copy_stream.lock);
+	result = TRUE;
+	if (total < count && offset + total < copy_stream.read_end)
+		result = read_at(file, (char *)buffer + total, count - total, &rest, TRUE, offset + total);
+	if (bytes_read)
+		*bytes_read = total + rest;
+	return result ? 1 : -1;
+}
+
+/* a write of the file written behind, handed to its thread. 1 handed over,
+0 not the file written behind (or no memory for it: written as before), -1
+failed (a write before it failed) */
+static int copy_stream_write(struct platform_file *file, LPCVOID buffer, DWORD count, unsigned long long offset)
+{
+	pthread_mutex_lock(&copy_stream.lock);
+	if (copy_stream.write_file != file)
+	{
+		pthread_mutex_unlock(&copy_stream.lock);
+		return 0;
+	}
+	copy_stream_wait_for_write();
+	if (copy_stream.write_error)
+	{
+		SetLastError(copy_stream.write_error);
+		pthread_mutex_unlock(&copy_stream.lock);
+		return -1;
+	}
+	if (count > copy_stream.write_capacity)
+	{
+		char *data = realloc(copy_stream.write_data, count);
+
+		if (!data)
+		{
+			pthread_mutex_unlock(&copy_stream.lock);
+			return 0;
+		}
+		copy_stream.write_data = data;
+		copy_stream.write_capacity = count;
+	}
+	memcpy(copy_stream.write_data, buffer, count);
+	copy_stream.write_offset = offset;
+	copy_stream.write_count = count;
+	copy_stream.write_pending = 1;
+	pthread_cond_broadcast(&copy_stream.changed);
+	pthread_mutex_unlock(&copy_stream.lock);
+	return 1;
+}
+#endif
+
 BOOL WINAPI ReadFile(HANDLE handle, LPVOID buffer, DWORD count, LPDWORD bytes_read, LPOVERLAPPED overlapped)
 {
 	struct platform_file *file = file_from_handle(handle);
@@ -1855,6 +2604,9 @@ BOOL WINAPI ReadFile(HANDLE handle, LPVOID buffer, DWORD count, LPDWORD bytes_re
 
 	if (!file)
 		return FALSE;
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	copy_stream_settle(file);
+#endif
 	result = read_at(file, buffer, count, &done, overlapped != NULL, overlapped ? overlapped_offset(overlapped) : 0);
 	if (bytes_read)
 		*bytes_read = done;
@@ -1876,6 +2628,9 @@ BOOL WINAPI WriteFile(HANDLE handle, LPCVOID buffer, DWORD count, LPDWORD bytes_
 
 	if (!file)
 		return FALSE;
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	copy_stream_settle(file);
+#endif
 	result = write_at(file, buffer, count, &done, overlapped != NULL, overlapped ? overlapped_offset(overlapped) : 0);
 	if (bytes_written)
 		*bytes_written = done;
@@ -1913,7 +2668,22 @@ BOOL WINAPI ReadFileEx(HANDLE handle, LPVOID buffer, DWORD count, LPOVERLAPPED o
 			SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	/* (a map's copy reading its map: copy_stream_read) */
+	{
+		int streamed = copy_stream_read(file, buffer, count, &done, overlapped_offset(overlapped));
+
+		if (streamed)
+			result = streamed > 0;
+		else
+		{
+			copy_stream_settle(file);
+			result = read_at(file, buffer, count, &done, TRUE, overlapped_offset(overlapped));
+		}
+	}
+#else
 	result = read_at(file, buffer, count, &done, TRUE, overlapped_offset(overlapped));
+#endif
 	overlapped->Internal = result ? ERROR_SUCCESS : GetLastError();
 	if (result && done == 0 && count > 0)
 		overlapped->Internal = ERROR_HANDLE_EOF;
@@ -1936,7 +2706,23 @@ BOOL WINAPI WriteFileEx(HANDLE handle, LPCVOID buffer, DWORD count, LPOVERLAPPED
 			SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	/* (a map's copy writing its cache file: copy_stream_write; the write is
+	complete for the copy once it is handed over) */
+	{
+		int streamed = copy_stream_write(file, buffer, count, overlapped_offset(overlapped));
+
+		if (streamed)
+		{
+			result = streamed > 0;
+			done = result ? count : 0;
+		}
+		else
+			result = write_at(file, buffer, count, &done, TRUE, overlapped_offset(overlapped));
+	}
+#else
 	result = write_at(file, buffer, count, &done, TRUE, overlapped_offset(overlapped));
+#endif
 	overlapped->Internal = result ? ERROR_SUCCESS : GetLastError();
 	overlapped->InternalHigh = done;
 	platform_queue_apc(file_completion_apc, (void *)completion_routine, overlapped, NULL);
@@ -1998,6 +2784,9 @@ BOOL WINAPI SetEndOfFile(HANDLE handle)
 
 	if (!file)
 		return FALSE;
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	copy_stream_settle(file);
+#endif
 	if (posix_seek(file->descriptor, 0, 0, SEEK_CUR, &low, &high) != 0 ||
 		posix_truncate(file->descriptor, low, high) != 0)
 	{

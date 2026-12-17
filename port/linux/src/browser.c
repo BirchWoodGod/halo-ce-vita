@@ -2914,7 +2914,7 @@ static void announce(const char *invite, const struct hosted_game *game)
 	snprintf(text, sizeof(text), "%d", game->players);
 	form_add(form, sizeof(form), "players", text);
 	snprintf(text, sizeof(text), "%d", game->maximum_players);
-	form_add(form, sizeof(form), "maximum_players", text);
+	form_add(form, sizeof(form), "maximum_players", text); SERVER_BOTS(if (server_bots_count() > 0) { snprintf(text, sizeof(text), "%ld", server_bots_count()); form_add(form, sizeof(form), "bots", text); })
 	form_add(form, sizeof(form), "open", game->open ? "1" : "0");
 	snprintf(text, sizeof(text), "%d", game->score_limit);
 	form_add(form, sizeof(form), "score_limit", text);
@@ -5137,6 +5137,14 @@ static int text_compare_no_case(const char *a, const char *b)
 }
 
 
+/* a listing's players, its bots among them: a host of ours, or OpenCE's of
+version 46, lists people and bots apart (p2p_listing's bot_count), which the
+lists count together */
+static int listing_players(const struct p2p_listing *listing)
+{
+	return listing->player_count + (listing->bot_count > 0 ? listing->bot_count : 0);
+}
+
 /* whether a listing is a game the list has: the same invite token (the
 invite's last 32 hexadecimal digits), or, for a host that lists a game once
 for each network version (p2p_listing_older_copy), the same name, map,
@@ -5152,7 +5160,7 @@ static int listing_on_list(const struct p2p_listing *listing, const char *code, 
 
 		if (!text_compare_no_case(code + BROWSER_INVITE_LENGTH - 32, game->invite + BROWSER_INVITE_LENGTH - 32))
 			return 1;
-		if (game->engine != listing->engine_type || game->players != listing->player_count ||
+		if (game->engine != listing->engine_type || game->players != listing_players(listing) ||
 			game->maximum_players != listing->maximum_player_count || text_compare_no_case(game->map, listing->map))
 		{
 			continue;
@@ -5227,7 +5235,8 @@ static int add_direct(struct browser_game *games, int count, int maximum_count, 
 			game->name[character] = (unsigned char)listing->name[character];
 		snprintf(game->map, sizeof(game->map), "%s", listing->map);
 		game->engine = listing->engine_type;
-		game->players = listing->player_count;
+		game->players = (short)listing_players(listing);
+		game->bots = listing->bot_count > 0 ? listing->bot_count : 0;
 		game->maximum_players = listing->maximum_player_count;
 		game->open = listing->open;
 		game->teams = listing->has_teams;

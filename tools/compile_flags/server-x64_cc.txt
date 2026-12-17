@@ -1,5 +1,5 @@
 # server-x64_cc: $server-x64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1084 units, 19 sets of flags (tools/compile_flags.py)
+# 1103 units, 19 sets of flags (tools/compile_flags.py)
 
 flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fshort-wchar -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -D_FORTIFY_SOURCE=0 -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -DHALO_GAME_BROWSER -DHALO_COMPRESSED_MAPS -DHALO_STEAM_CONTENT -DHALO_LUA -idirafter port/third_party/lua -std=gnu11 -D_GNU_SOURCE -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -Werror=format -include build/server-x64/lp64/port/linux/include/halo_linux_prefix.h -include build/server-x64/platform_msvc_semantics.h -Ibuild/server-x64/lp64/port/linux/src -Ibuild/server-x64/lp64/port/linux/include -Ibuild/server-x64/lp64/port/third_party/tomlc17 -Ibuild/server-x64/lp64/port/third_party/kcp -Iport/third_party/expat -Iport/third_party/qrcodegen -Iport/third_party/monocypher -Iport/third_party/zlib -Iport/third_party/zstd/lib -Iport/third_party/opus/include -Ibuild/server-x64/lp64/source -Ibuild/server-x64/lp64/source/cseries -Ibuild/server/third_party/SDL3-3.4.16/include -Iport/third_party/monocypher -Iport/third_party/mbedtls/include -Iport/third_party/qrcodegen -idirafter build/server-x64/lp64/port/include/xdk
   build/server-x64/generated/hud_hires_assets.c -> build/server-x64/obj/build/server-x64/generated/hud_hires_assets.o
@@ -68,6 +68,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/src/map_compressed.c -> build/server-x64/obj/port/linux/src/map_compressed.o
   build/server-x64/lp64/port/linux/src/map_compressed_files.c -> build/server-x64/obj/port/linux/src/map_compressed_files.o
   build/server-x64/lp64/port/linux/src/map_download.c -> build/server-x64/obj/port/linux/src/map_download.o
+  build/server-x64/lp64/port/linux/src/map_facts.c -> build/server-x64/obj/port/linux/src/map_facts.o
   build/server-x64/lp64/port/linux/src/map_file_hash.c -> build/server-x64/obj/port/linux/src/map_file_hash.o
   build/server-x64/lp64/port/linux/src/map_host_download.c -> build/server-x64/obj/port/linux/src/map_host_download.o
   build/server-x64/lp64/port/linux/src/map_index.c -> build/server-x64/obj/port/linux/src/map_index.o
@@ -330,9 +331,11 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/menu_controls.c -> build/server-x64/obj/port/linux/game/menu_controls.o
   build/server-x64/lp64/port/linux/game/menu_delta_profile.c -> build/server-x64/obj/port/linux/game/menu_delta_profile.o
   build/server-x64/lp64/port/linux/game/menu_direct_ip.c -> build/server-x64/obj/port/linux/game/menu_direct_ip.o
+  build/server-x64/lp64/port/linux/game/menu_find_game.c -> build/server-x64/obj/port/linux/game/menu_find_game.o
   build/server-x64/lp64/port/linux/game/menu_functions.c -> build/server-x64/obj/port/linux/game/menu_functions.o
   build/server-x64/lp64/port/linux/game/menu_game_setup.c -> build/server-x64/obj/port/linux/game/menu_game_setup.o
   build/server-x64/lp64/port/linux/game/menu_main.c -> build/server-x64/obj/port/linux/game/menu_main.o
+  build/server-x64/lp64/port/linux/game/menu_map_select.c -> build/server-x64/obj/port/linux/game/menu_map_select.o
   build/server-x64/lp64/port/linux/game/menu_pictures.c -> build/server-x64/obj/port/linux/game/menu_pictures.o
   build/server-x64/lp64/port/linux/game/menu_profile_edit.c -> build/server-x64/obj/port/linux/game/menu_profile_edit.o
   build/server-x64/lp64/port/linux/game/menu_profiles.c -> build/server-x64/obj/port/linux/game/menu_profiles.o
@@ -365,7 +368,9 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/network_test.c -> build/server-x64/obj/port/linux/game/network_test.o
   build/server-x64/lp64/port/linux/game/object_bounds_cache.c -> build/server-x64/obj/port/linux/game/object_bounds_cache.o
   build/server-x64/lp64/port/linux/game/opence_welcome.c -> build/server-x64/obj/port/linux/game/opence_welcome.o
+  build/server-x64/lp64/port/linux/game/opensauce_additive.c -> build/server-x64/obj/port/linux/game/opensauce_additive.o
   build/server-x64/lp64/port/linux/game/opensauce_bsp_sets.c -> build/server-x64/obj/port/linux/game/opensauce_bsp_sets.o
+  build/server-x64/lp64/port/linux/game/opensauce_initc.c -> build/server-x64/obj/port/linux/game/opensauce_initc.o
   build/server-x64/lp64/port/linux/game/opensauce_map.c -> build/server-x64/obj/port/linux/game/opensauce_map.o
   build/server-x64/lp64/port/linux/game/opensauce_maps.c -> build/server-x64/obj/port/linux/game/opensauce_maps.o
   build/server-x64/lp64/port/linux/game/opensauce_mod_sets.c -> build/server-x64/obj/port/linux/game/opensauce_mod_sets.o
@@ -394,6 +399,16 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/rocket_lighting.c -> build/server-x64/obj/port/linux/game/rocket_lighting.o
   build/server-x64/lp64/port/linux/game/script_rcon.c -> build/server-x64/obj/port/linux/game/script_rcon.o
   build/server-x64/lp64/port/linux/game/server_browser.c -> build/server-x64/obj/port/linux/game/server_browser.o
+  build/server-x64/lp64/port/linux/game/shadowrun_abilities.c -> build/server-x64/obj/port/linux/game/shadowrun_abilities.o
+  build/server-x64/lp64/port/linux/game/shadowrun_buy_menu.c -> build/server-x64/obj/port/linux/game/shadowrun_buy_menu.o
+  build/server-x64/lp64/port/linux/game/shadowrun_content.c -> build/server-x64/obj/port/linux/game/shadowrun_content.o
+  build/server-x64/lp64/port/linux/game/shadowrun_enemies.c -> build/server-x64/obj/port/linux/game/shadowrun_enemies.o
+  build/server-x64/lp64/port/linux/game/shadowrun_functions.c -> build/server-x64/obj/port/linux/game/shadowrun_functions.o
+  build/server-x64/lp64/port/linux/game/shadowrun_grapple.c -> build/server-x64/obj/port/linux/game/shadowrun_grapple.o
+  build/server-x64/lp64/port/linux/game/shadowrun_layouts.c -> build/server-x64/obj/port/linux/game/shadowrun_layouts.o
+  build/server-x64/lp64/port/linux/game/shadowrun_mode.c -> build/server-x64/obj/port/linux/game/shadowrun_mode.o
+  build/server-x64/lp64/port/linux/game/shadowrun_network.c -> build/server-x64/obj/port/linux/game/shadowrun_network.o
+  build/server-x64/lp64/port/linux/game/shadowrun_test_carry.c -> build/server-x64/obj/port/linux/game/shadowrun_test_carry.o
   build/server-x64/lp64/port/linux/game/spv3_initc.c -> build/server-x64/obj/port/linux/game/spv3_initc.o
   build/server-x64/lp64/port/linux/game/spv3_mode.c -> build/server-x64/obj/port/linux/game/spv3_mode.o
   build/server-x64/lp64/port/linux/game/stats_log.c -> build/server-x64/obj/port/linux/game/stats_log.o
@@ -419,6 +434,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/port/linux/game/tag_schema_pc.c -> build/server-x64/obj/port/linux/game/tag_schema_pc.o
   build/server-x64/lp64/port/linux/game/tag_schema_render.c -> build/server-x64/obj/port/linux/game/tag_schema_render.o
   build/server-x64/lp64/port/linux/game/tag_schema_scenario.c -> build/server-x64/obj/port/linux/game/tag_schema_scenario.o
+  build/server-x64/lp64/port/linux/game/tag_schema_shadowrun.c -> build/server-x64/obj/port/linux/game/tag_schema_shadowrun.o
   build/server-x64/lp64/port/linux/game/tag_validate.c -> build/server-x64/obj/port/linux/game/tag_validate.o
   build/server-x64/lp64/port/linux/game/tag_validate_report.c -> build/server-x64/obj/port/linux/game/tag_validate_report.o
   build/server-x64/lp64/port/linux/game/team_change.c -> build/server-x64/obj/port/linux/game/team_change.o
@@ -592,6 +608,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/source/game/game_engine_multiplayer_sounds.c -> build/server-x64/obj/source/game/game_engine_multiplayer_sounds.o
   build/server-x64/lp64/source/game/game_engine_oddball.c -> build/server-x64/obj/source/game/game_engine_oddball.o
   build/server-x64/lp64/source/game/game_engine_race.c -> build/server-x64/obj/source/game/game_engine_race.o
+  build/server-x64/lp64/source/game/game_engine_shadowrun.c -> build/server-x64/obj/source/game/game_engine_shadowrun.o
   build/server-x64/lp64/source/game/game_engine_slayer.c -> build/server-x64/obj/source/game/game_engine_slayer.o
   build/server-x64/lp64/source/game/game_engine_stub.c -> build/server-x64/obj/source/game/game_engine_stub.o
   build/server-x64/lp64/source/game/game_engine_terminator.c -> build/server-x64/obj/source/game/game_engine_terminator.o
@@ -719,6 +736,8 @@ flags: --target=x86_64-linux-gnu -march=x86-64 -DHALO_SERVER -fms-extensions -fs
   build/server-x64/lp64/source/networking/network_messages.c -> build/server-x64/obj/source/networking/network_messages.o
   build/server-x64/lp64/source/networking/network_server_manager.c -> build/server-x64/obj/source/networking/network_server_manager.o
   build/server-x64/lp64/source/networking/network_server_message_handler.c -> build/server-x64/obj/source/networking/network_server_message_handler.o
+  build/server-x64/lp64/source/networking/opence_wire.c -> build/server-x64/obj/source/networking/opence_wire.o
+  build/server-x64/lp64/source/networking/opence_wire_game.c -> build/server-x64/obj/source/networking/opence_wire_game.o
   build/server-x64/lp64/source/networking/telnet_console.c -> build/server-x64/obj/source/networking/telnet_console.o
   build/server-x64/lp64/source/objects/damage.c -> build/server-x64/obj/source/objects/damage.o
   build/server-x64/lp64/source/objects/damage_effect_definitions.c -> build/server-x64/obj/source/objects/damage_effect_definitions.o

@@ -8,19 +8,26 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.view.WindowManager;
 import android.widget.TextView;
 
 import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -42,6 +49,17 @@ import java.util.zip.ZipInputStream;
  * console or a computer, picked as files or as a .zip). A map replaces a file of the
  * same name in its folder; it is written under another name first and
  * renamed once whole, so the game never reads a half-copied map.
+ *
+ * An Xbox map pack (Halo CE+ Xbox and the like: maps saved under the disc's
+ * own file names) goes in a folder of its own, assets_halo/<pack>, never over
+ * the disc's maps: a map the library of known packs has
+ * (port/assets/maps/xbox_mod_maps.json, its fingerprint as map_packs.c
+ * makes it) goes in its pack's folder, and so do the other Xbox maps of the
+ * same .zip (or the same pick), with the pack's maplist.txt. A pack the
+ * library doesn't know is one whose .zip (or pick) has a maplist.txt: its
+ * folder is named for the .zip. The Xbox maps of an import are written to
+ * assets_halo/.import first and moved to their folder once the whole .zip
+ * is read.
  *
  * Two more kinds go through the same picker. SPV3's release zip
  * (SPV3.3.0.zip) is installed by the game's own installer (Spv3Installer),
@@ -123,9 +141,14 @@ final class MapImporter {
 
         new Thread(() -> {
             Report report = new Report();
+            Packs packs = Packs.load(activity);
+            // (the .map files picked as files: one group, as a .zip is)
+            Group loose = new Group("");
             for (Uri uri : picked)
                 importDocument(activity, uri, dataRoot, report,
-                    status -> handler.post(() -> text.setText(status)));
+                    status -> handler.post(() -> text.setText(status)), packs, loose);
+            placeXboxMaps(loose, dataRoot, packs, report);
+            deleteTree(new File(dataRoot, STAGING));
             handler.post(() -> {
                 if (activity.isFinishing() || activity.isDestroyed())
                     return;
@@ -192,7 +215,8 @@ final class MapImporter {
         return name.toLowerCase(Locale.ROOT).endsWith(ending);
     }
 
-    private static void importDocument(Activity activity, Uri uri, File dataRoot, Report report, Status status) {
+    private static void importDocument(Activity activity, Uri uri, File dataRoot, Report report, Status status,
+            Packs packs, Group loose) {
         String name = baseName(displayName(activity, uri));
         if (endsWith(name, ".zip") && Spv3Installer.isRelease(activity, uri)) {
             status.show("Installing SPV3 from " + name);
@@ -205,37 +229,17 @@ final class MapImporter {
                 report.skipped.add(name + ": " + error);
             return;
         }
+        if (endsWith(name, ".zip")) {
+            importZip(activity, uri, name, dataRoot, report, status, packs);
+            return;
+        }
         try (InputStream input = activity.getContentResolver().openInputStream(uri)) {
             if (input == null)
                 throw new IOException("it could not be opened");
-            if (endsWith(name, ".zip")) {
-                int found = 0;
-                try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(input))) {
-                    for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
-                        String entryName = baseName(entry.getName());
-                        if (!entry.isDirectory() && endsWith(entryName, ".lua")) {
-                            found++;
-                            try {
-                                importScript(zip, entry.getName(), dataRoot, report);
-                            } catch (IOException e) {
-                                report.skipped.add(name + ": " + entryName + ": " + e.getMessage());
-                            }
-                            continue;
-                        }
-                        if (entry.isDirectory() || !(endsWith(entryName, ".map") || endsWith(entryName, ".yelo")))
-                            continue;
-                        found++;
-                        try {
-                            importMap(zip, entryName, dataRoot, report, status, name + ": ");
-                        } catch (IOException e) {
-                            report.skipped.add(name + ": " + entryName + ": " + e.getMessage());
-                        }
-                    }
-                }
-                if (found == 0)
-                    report.skipped.add(name + ": no .map or .lua files in it");
-            } else if (endsWith(name, ".map") || endsWith(name, ".yelo")) {
-                importMap(input, name, dataRoot, report, status, "");
+            if (endsWith(name, ".map") || endsWith(name, ".yelo")) {
+                importMap(input, name, dataRoot, report, status, "", loose);
+            } else if (name.equalsIgnoreCase("maplist.txt")) {
+                loose.maplist = readSmall(input);
             } else if (endsWith(name, ".lua")) {
                 importScript(input, name, dataRoot, report);
             } else {
@@ -244,6 +248,71 @@ final class MapImporter {
         } catch (IOException | RuntimeException e) {
             report.skipped.add(name + ": " + e.getMessage());
         }
+    }
+
+    /**
+     * A .zip's maps, scripts and maplist.txt. It is read by its directory at
+     * its end (ZipEntries), which reads any zip, a streamed one too; only a
+     * file that can't be read in place (a cloud file handed over as a pipe)
+     * is read from the start with ZipInputStream.
+     */
+    private static void importZip(Activity activity, Uri uri, String name, File dataRoot, Report report,
+            Status status, Packs packs) {
+        int[] found = { 0 };
+        Group group = new Group(name);
+        ZipEntries.Visitor visitor = (path, directory, source) -> {
+            String entryName = baseName(path);
+            if (directory)
+                return;
+            boolean script = endsWith(entryName, ".lua");
+            boolean map = endsWith(entryName, ".map") || endsWith(entryName, ".yelo");
+            boolean maplist = entryName.equalsIgnoreCase("maplist.txt");
+            if (!script && !map && !maplist)
+                return;
+            if (!maplist)
+                found[0]++;
+            try (InputStream data = source.open()) {
+                if (script)
+                    importScript(data, path, dataRoot, report);
+                else if (map)
+                    importMap(data, entryName, dataRoot, report, status, name + ": ", group);
+                else
+                    group.maplist = readSmall(data);
+            } catch (IOException e) {
+                report.skipped.add(name + ": " + entryName + ": " + e.getMessage());
+            }
+        };
+        try (ParcelFileDescriptor descriptor = activity.getContentResolver().openFileDescriptor(uri, "r")) {
+            if (descriptor == null)
+                throw new IOException("it could not be opened");
+            if (descriptor.getStatSize() >= 0) {
+                try (FileInputStream file = new FileInputStream(descriptor.getFileDescriptor())) {
+                    ZipEntries.read(file.getChannel(), visitor);
+                }
+            } else {
+                try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(descriptor.dup());
+                     ZipInputStream zip = new ZipInputStream(new BufferedInputStream(input))) {
+                    for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
+                        InputStream data = new java.io.FilterInputStream(zip) {
+                            @Override
+                            public void close() {
+                                // (the zip stays open for its next file)
+                            }
+                        };
+                        visitor.entry(entry.getName(), entry.isDirectory(), () -> data);
+                    }
+                }
+            }
+        } catch (java.util.zip.ZipException e) {
+            report.skipped.add(name + ": couldn't read this zip (" + e.getMessage() + ")");
+            return;
+        } catch (IOException | RuntimeException e) {
+            report.skipped.add(name + ": " + e.getMessage());
+            return;
+        }
+        placeXboxMaps(group, dataRoot, packs, report);
+        if (found[0] == 0)
+            report.skipped.add(name + ": no .map or .lua files in it");
     }
 
     /** the most a script, or a module, may be (the game reads 4 MB at most) */
@@ -355,7 +424,7 @@ final class MapImporter {
     }
 
     private static void importMap(InputStream input, String name, File dataRoot, Report report, Status status,
-            String from) throws IOException {
+            String from, Group group) throws IOException {
         byte[] header = new byte[HEADER_SIZE];
         int headerSize = readFully(input, header);
         String folder = folderFor(name, header, headerSize);
@@ -367,6 +436,10 @@ final class MapImporter {
             return;
         }
 
+        // (an Xbox map: placed once its whole .zip is read, placeXboxMaps)
+        boolean xbox = folder.equals(XBOX_FOLDER);
+        if (xbox)
+            folder = STAGING;
         File directory = new File(dataRoot, folder);
         if (!directory.isDirectory() && !directory.mkdirs())
             throw new IOException("could not make " + folder);
@@ -400,6 +473,162 @@ final class MapImporter {
             partial.delete();
             throw new IOException("could not write " + folder + "/" + name);
         }
-        report.imported.add(folder + "/" + name);
+        if (xbox)
+            group.xboxMaps.add(target);
+        else
+            report.imported.add(folder + "/" + name);
+    }
+
+    /** the disc's maps' folder, and where an import's Xbox maps wait for their folder */
+    private static final String XBOX_FOLDER = "assets_halo/maps", STAGING = "assets_halo/.import";
+
+    /** the Xbox maps of one .zip, or of the files picked */
+    private static final class Group {
+        final String name;
+        final List<File> xboxMaps = new ArrayList<>();
+        /** its maplist.txt, if it has one: a map pack */
+        byte[] maplist;
+        Group(String name) { this.name = name; }
+    }
+
+    /** the library of known Xbox map packs (port/assets/maps/README.md), from the app's assets */
+    private static final class Packs {
+        final Map<Long, String> packOf = new HashMap<>();
+        final Map<String, String> names = new HashMap<>();
+        final Map<String, String> aliases = new HashMap<>();
+
+        static Packs load(Activity activity) {
+            Packs packs = new Packs();
+            try (InputStream input = activity.getAssets().open("xbox_mod_maps.json")) {
+                org.json.JSONObject library = new org.json.JSONObject(new String(readAll(input, 1 << 20),
+                    StandardCharsets.UTF_8));
+                org.json.JSONObject known = library.getJSONObject("packs");
+                for (java.util.Iterator<String> ids = known.keys(); ids.hasNext(); ) {
+                    String id = ids.next();
+                    org.json.JSONObject pack = known.getJSONObject(id);
+                    packs.names.put(id, pack.optString("name", id));
+                    org.json.JSONArray more = pack.optJSONArray("aliases");
+                    for (int i = 0; more != null && i < more.length(); i++)
+                        packs.aliases.put(more.getString(i), id);
+                }
+                org.json.JSONArray maps = library.getJSONArray("maps");
+                for (int i = 0; i < maps.length(); i++) {
+                    org.json.JSONObject map = maps.getJSONObject(i);
+                    packs.packOf.put(Long.parseLong(map.getString("fingerprint"), 16), map.getString("pack"));
+                }
+            } catch (IOException | org.json.JSONException | NumberFormatException e) {
+                // (without it, a pack is known by its maplist.txt alone)
+            }
+            return packs;
+        }
+    }
+
+    /**
+     * a map file's fingerprint, as map_packs.c's map_pack_fingerprint_read makes it: FNV-1a (32 bits)
+     * over the size (4 bytes, little endian) and 16 samples of at most 64 KB at size / 16 * i; 1 for 0
+     */
+    static long fingerprint(File file) throws IOException {
+        try (RandomAccessFile input = new RandomAccessFile(file, "r")) {
+            long size = input.length() & 0xFFFFFFFFL;
+            long value = 2166136261L;
+            byte[] bytes = new byte[0x10000];
+            for (int i = 0; i < 4; i++)
+                value = ((value ^ ((size >> (8 * i)) & 0xFF)) * 16777619L) & 0xFFFFFFFFL;
+            for (int sample = 0; sample < 16; sample++) {
+                long offset = size / 16 * sample;
+                int count = (int) Math.min(size - offset, bytes.length);
+                input.seek(offset);
+                input.readFully(bytes, 0, count);
+                for (int i = 0; i < count; i++)
+                    value = ((value ^ (bytes[i] & 0xFF)) * 16777619L) & 0xFFFFFFFFL;
+            }
+            return value != 0 ? value : 1;
+        }
+    }
+
+    /** a pack's folder name made of a .zip's name: 1 to 8 lowercase letters and digits, never the game's own */
+    static String packFolderFor(String zipName, Packs packs) {
+        String base = baseName(zipName).replaceAll("(?i)\\.zip$", "").toLowerCase(Locale.ROOT);
+        StringBuilder id = new StringBuilder();
+        for (char c : base.toCharArray())
+            if (((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) && id.length() < 8)
+                id.append(c);
+        String folder = id.toString();
+        if (packs.aliases.containsKey(folder))
+            return packs.aliases.get(folder);
+        if (folder.isEmpty() || java.util.Arrays.asList("ce", "md", "pc", "de", "fr", "es", "it", "maps", "os",
+                "spv3", "mcc", "bink").contains(folder) && !packs.names.containsKey(folder))
+            return "pack";
+        return folder;
+    }
+
+    /**
+     * places a group's Xbox maps: a pack's in assets_halo/<pack> (the pack of a map the library knows,
+     * else the group's, named for its .zip, when it has a maplist.txt), the others in assets_halo/maps
+     */
+    private static void placeXboxMaps(Group group, File dataRoot, Packs packs, Report report) {
+        if (group.xboxMaps.isEmpty())
+            return;
+        Map<File, String> packOf = new HashMap<>();
+        String groupPack = null;
+        for (File map : group.xboxMaps) {
+            try {
+                String pack = packs.packOf.get(fingerprint(map));
+                if (pack != null) {
+                    packOf.put(map, pack);
+                    if (groupPack == null)
+                        groupPack = pack;
+                }
+            } catch (IOException e) {
+                // (placed by its group)
+            }
+        }
+        if (groupPack == null && group.maplist != null)
+            groupPack = packFolderFor(group.name.isEmpty() ? "pack" : group.name, packs);
+        for (File map : group.xboxMaps) {
+            String pack = packOf.containsKey(map) ? packOf.get(map) : groupPack;
+            String folder = pack != null ? "assets_halo/" + pack : XBOX_FOLDER;
+            File directory = new File(dataRoot, folder), target = new File(directory, map.getName());
+            if ((!directory.isDirectory() && !directory.mkdirs()) || (target.exists() && !target.delete())
+                    || !map.renameTo(target)) {
+                map.delete();
+                report.skipped.add(map.getName() + ": could not write " + folder + "/" + map.getName());
+                continue;
+            }
+            report.imported.add(folder + "/" + map.getName()
+                + (pack != null && packs.names.containsKey(pack) ? " (" + packs.names.get(pack) + ")" : ""));
+        }
+        if (groupPack != null && group.maplist != null) {
+            File list = new File(new File(dataRoot, "assets_halo/" + groupPack), "maplist.txt");
+            try (OutputStream output = new FileOutputStream(list)) {
+                output.write(group.maplist);
+            } catch (IOException e) {
+                report.skipped.add("maplist.txt: " + e.getMessage());
+            }
+        }
+    }
+
+    /** a small file read whole (a pack's maplist.txt) */
+    private static byte[] readSmall(InputStream input) throws IOException {
+        return readAll(input, 64 << 10);
+    }
+
+    private static byte[] readAll(InputStream input, int most) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        for (int size; (size = input.read(buffer)) > 0; ) {
+            bytes.write(buffer, 0, size);
+            if (bytes.size() > most)
+                throw new IOException("larger than expected");
+        }
+        return bytes.toByteArray();
+    }
+
+    private static void deleteTree(File file) {
+        File[] children = file.listFiles();
+        if (children != null)
+            for (File child : children)
+                deleteTree(child);
+        file.delete();
     }
 }

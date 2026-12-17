@@ -18111,6 +18111,8 @@ static boolean hs_expression_changes_no_game(
 	return TRUE;
 }
 
+boolean shadowrun_mode_active(void); /* port: port/linux/game/shadowrun_mode.c */
+
 static boolean hs_compile_and_evaluate_command(
 	char const *expression);
 
@@ -18166,6 +18168,91 @@ static boolean hs_compile_and_evaluate_command(
 	(players.c; a client is told it is the host's) */
 	if (hs_host_player_command(expression, "bringto"))
 		return players_coop_bring_to_host();
+	/* port: the Shadowrun prototype's commands, only in Shadowrun mode
+	(port/linux/game/shadowrun_mode.c); elsewhere they are unknown, as before */
+	if (shadowrun_mode_active())
+	{
+		/* port: the prototype's cheats, Halo's debug teleport and every
+		cheat_ global, refused in an online game, network.host_cheats or
+		not (shadowrun_mode.c's shadowrun_mode_cheat_refused: a dedicated
+		server never applies one). Its game options (dynamic difficulty, AI
+		drops) are the host's, as ever */
+		{
+			static char const *const cheats[] =
+			{
+				"shadowrun_spawn", "shadowrun_recording", "cheats_loadout", "debug_teleport_player",
+				"debug_player_teleport", "sr_place_ninjas",
+			};
+			boolean shadowrun_mode_cheat_refused(char const *what);
+			char const *text = expression;
+			short cheat;
+
+			for (cheat = 0; cheat < (short)NUMBEROF(cheats); cheat++)
+			{
+				if (hs_host_player_command(expression, cheats[cheat]) && shadowrun_mode_cheat_refused(cheats[cheat]))
+					return FALSE;
+			}
+			while (*text == ' ' || *text == '\t' || *text == '(')
+				text++;
+			/* (a global set, "set cheat_deathless_player true", too) */
+			if (!_strnicmp(text, "set", 3) && (text[3] == ' ' || text[3] == '\t'))
+			{
+				for (text += 3; *text == ' ' || *text == '\t';)
+					text++;
+			}
+			if (!_strnicmp(text, "cheat_", 6) && shadowrun_mode_cheat_refused("cheat_"))
+				return FALSE;
+		}
+		/* port: the Shadowrun prototype's game_difficulty_set_ratio <r> and
+		game_difficulty_get_ratio (its 2005 build's: shadowrun_abilities.c) */
+		{
+			char const *text = hs_host_player_command(expression, "game_difficulty_set_ratio");
+			boolean shadowrun_abilities_difficulty_command(char const *command, char const *arguments);
+
+			if (text)
+				return shadowrun_abilities_difficulty_command("game_difficulty_set_ratio", text);
+			if (hs_host_player_command(expression, "game_difficulty_get_ratio"))
+				return shadowrun_abilities_difficulty_command("game_difficulty_get_ratio", NULL);
+		}
+		/* port: the Shadowrun prototype's unused content: "shadowrun_spawn
+		<tag path>|list" and "shadowrun_recording <name>|list [object]"
+		(port/linux/game/shadowrun_abilities.c) */
+		{
+			char const *text = hs_host_player_command(expression, "shadowrun_spawn");
+			boolean shadowrun_abilities_spawn_command(char const *arguments);
+			boolean shadowrun_abilities_recording_command(char const *arguments);
+
+			if (text && shadowrun_abilities_spawn_command(text))
+				return TRUE;
+			text = hs_host_player_command(expression, "shadowrun_recording");
+			if (text && shadowrun_abilities_recording_command(text))
+				return TRUE;
+		}
+		/* port: the Shadowrun prototype's "ai_drop_equipment_when_dead <ai>
+		<type>" (its 0xB0EE0: port/linux/game/shadowrun_abilities.c) */
+		{
+			char const *text = hs_host_player_command(expression, "ai_drop_equipment_when_dead");
+
+			if (text)
+			{
+				boolean shadowrun_abilities_drop_command(char const *arguments);
+
+				return shadowrun_abilities_drop_command(text);
+			}
+		}
+		/* port: the Shadowrun prototype's "cheats_loadout <n>" (its 0xAFFB0:
+		port/linux/game/shadowrun_abilities.c), no script's there */
+		{
+			char const *text = hs_host_player_command(expression, "cheats_loadout");
+
+			if (text)
+			{
+				boolean shadowrun_abilities_loadout_command(char const *arguments);
+
+				return shadowrun_abilities_loadout_command(text);
+			}
+		}
+	}
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the ragdolls' commands ("ragdolls stats", and with
 	debug.ragdolls the tests': port/linux/game/ragdolls.c), which are no
@@ -18320,7 +18407,7 @@ static boolean hs_compile_and_evaluate_command(
 		error(_error_log, "the host's console: a command that changes the game refused (a public game)");
 		return FALSE;
 	}
-	csstrncpy(buffer, expression, sizeof(buffer));
+	csstrncpy(buffer, expression, sizeof(buffer)); SERVER_BOTS(if (server_bots_console_command(expression)) return TRUE;)
 	buffer[sizeof(buffer)-1] = 0;
 	if (strchr(buffer, ';'))
 		buffer[0] = 0;

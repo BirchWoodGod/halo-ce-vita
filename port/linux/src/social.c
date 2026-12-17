@@ -88,15 +88,23 @@ int social_own_status(const struct discord_activity_game *game, char *text, int 
 	char doing[SOCIAL_STATUS_SIZE];
 	int length;
 
+	const char *where = "Online";
+
 	if (size <= 0)
 		return -1;
+	if (game && game->where == DISCORD_WHERE_SPLIT_SCREEN)
+		where = "Split screen";
+	else if (game && game->where == DISCORD_WHERE_SYSTEM_LINK)
+		where = "System Link";
+	else if (game && game->where == DISCORD_WHERE_OFFLINE)
+		where = "Offline";
 	if (!game || discord_activity_status_line(game, doing, sizeof(doing)) < 0)
-		length = snprintf(text, (size_t)size, "Online");
+		length = snprintf(text, (size_t)size, "%s", where);
 	else
-		length = snprintf(text, (size_t)size, "Online \xC2\xB7 %s", doing);
+		length = snprintf(text, (size_t)size, "%s \xC2\xB7 %s", where, doing);
 	if (length < 0 || length >= size)
 	{
-		social_copy_text(text, size, "Online");
+		social_copy_text(text, size, where);
 		return -1;
 	}
 	return length;

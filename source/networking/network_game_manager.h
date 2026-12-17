@@ -54,6 +54,14 @@ enum
 	it from network.coop_ally_friendly_fire (false) and honor it
 	(game_engine_friendly_damage) */
 	_network_game_cooperative_no_ally_damage_bit = 1,
+	/* (bits 2 and 3 are OpenCE's: a dedicated host in co-op, 41, and its
+	vehicle riding, 43, which this build neither sets nor plays) */
+	/* enemy vehicle entry is on for this round (OpenCE's 45): a player may
+	take an empty seat of a vehicle an opponent rides in. The host's round
+	decision; a client plays by it, never by its own gametype
+	(source/networking/opence_wire.h, OPENCE_WIRE_RULES). No host of ours
+	sets it yet */
+	_network_game_cooperative_enemy_vehicle_entry_bit = 4,
 };
 
 struct network_game

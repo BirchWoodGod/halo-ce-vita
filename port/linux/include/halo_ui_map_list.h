@@ -74,6 +74,28 @@ char const *ui_map_list_source_key(short source);
 char const *ui_map_list_sort_key(short sort);
 short ui_map_list_source_from_key(char const *key);
 short ui_map_list_sort_from_key(char const *key);
+/* the map sets (the Guide's builds: ui_map_list.c): the multiplayer maps by
+where they come from, the Xbox's, Custom Edition's, HaloMD's, Halo PC's,
+MCC's, then each map pack's, in the list's order; each one's name ("Custom
+Edition", a pack's "Halo CE+ Xbox") and tag (HCE, CE+X); the view of one
+set's maps alone (NONE: all; UI_MAP_LIST_SET_CAMPAIGN: the campaign's
+levels a co-op host picks, alone), which a search looks past; and a row's
+set (NONE: none, a level the campaign set's) */
+#define UI_MAP_LIST_SET_CAMPAIGN (-2)
+short ui_map_list_set_count(void);
+void ui_map_list_set_names(short set, char *name, long name_size, char *tag, long tag_size);
+void ui_map_list_set_view(short set);
+short ui_map_list_set_viewed(void);
+short ui_map_list_row_set(long row);
+/* a row's map as Select Map details it (UTF-8): its name (without its tag),
+its description (the card's text), whether every player has it without a
+download (the Xbox's own maps and Halo PC's own), its author (a pack's map
+the library knows), and its file as the game opens it (none: FALSE) */
+void ui_map_list_row_title(long row, char *name, long size);
+void ui_map_list_row_description(long row, char *text, long size);
+boolean ui_map_list_row_stock(long row);
+boolean ui_map_list_row_author(long row, char *author, long size);
+boolean ui_map_list_row_path(long row, char *path, long size);
 /* the rows that are multiplayer maps */
 long ui_map_list_count(void);
 /* those and then the campaign's levels, for hosting network co-op from the

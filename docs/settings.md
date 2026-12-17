@@ -49,8 +49,8 @@ A few people look for most:
 | `display.refresh_rate` | Fullscreen's refresh rate in Hz, the nearest the display has. 0 (the default) keeps the display's own. It only works on Windows and X11. Wayland, gamescope and the Mac keep their own rate. config.toml only for now. |
 | `display.vsync`, `display.max_fps` | Vertical sync, and the frame rate: 30 is the Xbox's own frames, any other draws the frames between the game's 30 ticks a second, smoothed, up to that many (0 for the display's refresh rate with V-Sync and twice it without, -1 for no limit). FRAME RATE in Video Setup: 30 (Xbox), 60, 120, 144, Display (0) and Unlimited (-1). V-SYNC there is Off, On, or Adaptive (`tuning.present_mode = "adaptive"`) where the build has it. With V-Sync on, a cap under the display's refresh rate holds too (60 at 120 Hz): OpenGL shows each frame for a whole number of refreshes where the cap divides the refresh rate, and the clock holds it elsewhere and on bgfx; a cap at or over the refresh rate is the display's rate. On the Steam Deck in Game Mode (under gamescope), a cap at the display's refresh rate or a whole fraction of it (60 at 60 Hz, or 30) keeps the frames in step with the display, so they don't judder. Everywhere else a cap with V-Sync off works as before. |
 | `display.vrr` | For a variable refresh display (G-SYNC, FreeSync): `"on"` shows the frames with V-Sync and holds them 3 a second under the refresh rate (117 at 120 Hz, or `display.max_fps` where that is lower), so each frame shows as soon as it is ready, with no tearing and no V-Sync lag. `"auto"` turns it on only where the system says VRR is active (gamescope, or a Linux desktop whose display has it on); on Windows and the Mac it stays off, so choose `"on"` there. `"off"` (the default) changes nothing. VARIABLE REFRESH in the display settings. Based on work by goatbutt and the OpenH1 team. Desktop only. |
-| `display.renderer` | What draws the game: `"bgfx"` (Vulkan, or Metal on a Mac; the default on the 64-bit builds since 0.9.3), `"gl"` (OpenGL, the fallback, and the 32-bit builds' default) or, on Windows, `"d3d11"` (Direct3D 11) or `"d3d12"` (Direct3D 12). On Windows and Linux, `"bgfx-gl"` draws with bgfx's own OpenGL, for testing. The RENDERER row in the display settings changes it after a restart. See [Renderers](#renderers). On Android it's `"bgfx"` (Vulkan, the default), `"gl"` (OpenGL ES, the fallback) or `"vulkan"` (Android's own Vulkan renderer) to test: see [Graphics](../port/android/README.md#graphics-opengl-es-and-vulkan). |
-| `display.light_effects` | Light from shots, muzzle flashes and glowing things, blocked by walls: `"auto"` (the default), `"high"`, `"low"` or `"off"` (the Xbox's own lighting). Set by LIGHTING (see Lighting below); config.toml only. Based on chestahh's dynamic lighting in GulchCE. Desktop only. |
+| `display.renderer` | What draws the game: `"bgfx"` (Vulkan, or Metal on a Mac; the default on the 64-bit Mac, Linux and FreeBSD builds since 0.9.3), `"gl"` (OpenGL, the fallback, and the 32-bit builds' default) or, on Windows, `"d3d12"` (Direct3D 12, the 64-bit Windows default since 0.9.3) or `"d3d11"` (Direct3D 11); there `"bgfx"` is Vulkan. On Windows and Linux, `"bgfx-gl"` draws with bgfx's own OpenGL, for testing. The RENDERER row in the display settings changes it after a restart. See [Renderers](#renderers). On Android it's `"bgfx"` (Vulkan, the default), `"gl"` (OpenGL ES, the fallback) or `"vulkan"` (Android's own Vulkan renderer) to test: see [Graphics](../port/android/README.md#graphics-opengl-es-and-vulkan). |
+| `display.light_effects` | Light from shots, muzzle flashes and glowing things, blocked by walls: `"auto"` (the default), `"high"`, `"low"` or `"off"` (the Xbox's own lighting). Set by LIGHTING (see Lighting below); config.toml only. Based on chestahh's dynamic lighting in GulchCE. Desktop, and Android with the bgfx renderer (not its OpenGL ES fallback). |
 | `display.prepare_shaders` | `true` (the default) makes a map's shaders while its loading screen is up, so the game doesn't stutter the first time it draws something. `false` makes each one when it's first needed; the map's list is still kept for when it's on. |
 | `display.medals` | `true` shows your medals in the kill feed as you earn them. Off by default, as Halo shows none. Your service record counts them either way. |
 | `display.interpolation` | Retired: smooth motion follows `display.max_fps` (30 is the game's own frames). An older file's `false` still keeps the game's own 30 frames a second while `display.max_fps` isn't set, and `HALO_INTERPOLATION` still works over both; new files don't have it. A file with both a frame rate other than 30 and `interpolation = false` is asked once, with the new defaults: Keep mine writes FRAME RATE 30 (`max_fps = 30`), the new settings draw that rate smooth. The dedicated server still reads it. |
@@ -62,7 +62,7 @@ A few people look for most:
 | `delta.guide_background` | What the Delta Guide draws behind its panel: `"auto"` (the default: the Xbox dashboard's cellwall with Dashboard Green, a plain dark shade with the other themes), `"cellwall"` or `"plain"`. BACKGROUND in the Delta Guide's SETTINGS. |
 | `display.high_res_text` | `true` draws the game's text (menus and HUD) with sharp fonts at your resolution; `false` uses the maps' original bitmap fonts. The Server Browser and the moderation overlays use the system's fonts either way. For a blocky look overall, also set `display.resolution_scaling = "original"`. |
 | `display.high_res_text_fields` | With `display.high_res_text`: `true` (the default) draws each letter from a distance field, made once and sharp at any size and any resolution, on the OpenGL, bgfx and Vulkan renderers; `false` draws the letters as pictures made for the window's size, as before 0.9.3. Nothing on the original Xbox, which draws the maps' own fonts, or on a console's own renderer. Based on work by goatbutt and the OpenH1 team. |
-| `display.title_font` | The font of the menus' titles: `"classic"` (the default, looks like Halo's own titles), `"cyborg"` (the same font as the menu text) or `"halo"` (the screens' titles in Halo's own lettering, made from your own `ui.map`; nothing is saved or shared). A change shows at once. The consoles have `"classic"` only. |
+| `display.title_font` | The font of the menus' titles: `"classic"` (the default, looks like Halo's own titles), `"cyborg"` (the same font as the menu text) or `"halo"` (the titles of Halo's own screens in Halo's own lettering, made from your own `ui.map`; nothing is saved or shared. Our screens, such as SETTINGS and DELTA PROFILE, keep the classic titles). A change shows at once. The consoles have `"classic"` only. |
 | `display.high_res_font`, `display.high_res_font_large` | Your own font file for the sharp text and Online Games, in place of the built-in fonts: put it in `data/fonts` beside `assets_halo` and give its name (`high_res_font = "MyFont.ttf"`), or a full path. `_large` sets one for the large text only. Empty uses the built-in fonts; a file that can't be read is noted in `logs/debug.txt` and the built-in font is used. The font is yours: Chupathingy ships none but its own free ones, and never sends yours anywhere. |
 | `display.field_of_view` | How wide the first-person view is, in degrees: 70 (the Xbox's) by default, 50 to 120. |
 | `display.reticle_scale` | The reticle's size, `0.5` to `2.0`; `1.0` (the default) is the Xbox's. Video Setup, View: Reticle Size. |
@@ -75,12 +75,12 @@ A few people look for most:
 | `display.plasma_sparks` | `false` (the default) leaves out the blue sparks off a live plasma grenade, as on the Xbox, which never drew them. `true` draws them, at any frame rate. Drawing only. Video Setup, Advanced: Plasma Sparks. Thanks to ugoboom for the idea. |
 | `display.ray_tracing` | Ray-traced lighting, opt-in: `"off"` (the default) draws as the Xbox does; `"shadows"` the sun's shadows of characters, vehicles and props, in place of their projected ones; `"ao"` (SHADOWS + AO) and ambient occlusion and reflections. Traced with Vulkan ray queries beside the OpenGL renderer, on the same GPU, against the level's and the objects' own render meshes as they are drawn (animated); the lightmaps keep the level's own shadows. It needs the OpenGL renderer, 64-bit Linux and a GPU with `VK_KHR_ray_query` (AMD RDNA2 and later, NVIDIA RTX, Intel Arc). While bgfx draws, the setting keeps its value. In a network game no player, vehicle or projectile is made darker than `display.lighting_unit_floor` (0.8 by default). Live, no restart. config.toml only for now: its rows are parked until bgfx draws it. Drawing only: the game, its saves, replays and the network are as before. |
 | `display.ray_tracing_quality` | What `display.ray_tracing` costs (RT QUALITY): `"high"` traces every pixel, four rays toward the sun and four of occlusion; `"medium"` one pixel of each 2x2 block a frame at 1280x800 (a different one each frame, brought up to full size by depth and normal after the accumulation over frames), two and two, and the reflected rays for half of those, only where the surface shines; the blocks are wider in a larger view (3x3 at 1920x1080), so that the cost does not grow with the pixels; `"low"` one pixel of each 3x3 block (4x4 at 1920x1080), one and one. The ambient occlusion fades out with distance sooner where the traced blocks are coarse (from about 20 world units at medium, 15 at low, 40 at high), so that far cliffs and ledges don't flicker. `"auto"` (the default) is medium on an integrated GPU (an APU) and high on others. Live, drawing only. |
-| `display.glow`, `display.glow_intensity` | A bloom, opt-in: `"on"` gives lights, self-lit surfaces, plasma and muzzle flashes a soft glow; `"off"` (the default) draws as the Xbox does. `display.glow_intensity` is its strength, 0 to 4 (0.45 by default, a subtle glow; values outside are clamped; config.toml only). `"shafts"` (the sky's light streaked toward the sun, OpenGL) was retired in v0.9.3: where it was drawn (OpenGL on Windows, Linux and FreeBSD, 32-bit and 64-bit), a file that has it is asked once whether to use `"on"`; elsewhere it drew as `"on"` and the file is written so. On a map that draws its own OpenSauce post-processing (`display.opensauce_post_processing`), the glow is off there and the map's own bloom is drawn instead: OpenGL and bgfx (bgfx draws `"shafts"` as `"on"`). LIGHTING's Max turns it on (64-bit Windows and Linux). Live, drawing only. |
+| `display.glow`, `display.glow_intensity` | A bloom, opt-in: `"on"` gives lights, self-lit surfaces, plasma and muzzle flashes a soft glow; `"off"` (the default) draws as the Xbox does. `display.glow_intensity` is its strength, 0 to 4 (0.45 by default, a subtle glow; values outside are clamped; config.toml only). `"shafts"` (the sky's light streaked toward the sun, OpenGL) was retired in v0.9.3: where it was drawn (OpenGL on Windows, Linux and FreeBSD, 32-bit and 64-bit), a file that has it is asked once whether to use `"on"`; elsewhere it drew as `"on"` and the file is written so. On a map that draws its own OpenSauce post-processing (`display.opensauce_post_processing`), the glow is off there and the map's own bloom is drawn instead: OpenGL and bgfx (bgfx draws `"shafts"` as `"on"`). LIGHTING's Max turns it on (64-bit Windows and Linux, and 64-bit Android with the bgfx renderer). Live, drawing only. |
 | `display.lighting_unit_floor` | `0.8` (0.5 to 1.0): the online brightness floor. In a network game `display.ray_tracing` never makes a player, a vehicle or a projectile darker than this, so nobody hides in a shadow only some machines draw. config.toml only. |
 | `display.hdr`, `display.hdr_output` | One HDR row in Video Setup and the setup screen: OFF (the default), TONE MAPPED (`hdr = true`: the light past white is kept and rolled off, not clipped) or HDR DISPLAY (`hdr = true` and `hdr_output = true`: it is shown brighter than white on an HDR display, from the next start). The row reads the two settings, which stay in config.toml as they are. `hdr_output` without `hdr` does nothing, and the row shows OFF. TONE MAPPING and EXPOSURE show with HDR on; HDR BRIGHTNESS, HDR PEAK and HUD BRIGHTNESS with HDR DISPLAY. Desktop only. |
 | `display.ragdolls` | `false` (the default) lays a dead body down with its death animation, as on the Xbox. `true`: a character killed plays its death animation and falls limp partway through it, as in Halo 2 and Halo 3: the ragdoll takes over from the animated pose as the body falls or meets a wall or the ground, and follows the animation for a moment so there is no pop. A body an explosion, a melee blow or a vehicle's hit throws into the air plays its airborne death animation as it flies, and goes limp when it hits the ground or a wall; one left on its feet goes limp at once. It comes to rest where it lands (rigid body ragdolls on Jolt Physics, made from each character's own model). Drawing only: the body, its hit boxes, saved games and the network are as before, and each machine simulates its own. Four fall at once at most, twelve are kept. If the physics runs out of memory, the bodies are laid down as on the Xbox and ragdolls stay off until the setting is turned off and on again; the game goes on. Video Setup, Advanced: Ragdolls, and the Guide. Desktop only (Linux, Windows, macOS, FreeBSD). The idea is from jojoxdk's Halo 1 MCC Box3D Physics Mod. |
 | `display.opensauce_effects` | `true` (the default) draws the look an OpenSauce map carries, as SPV3's levels and menu do. Its post-processing: their tone mapping, visor, lens dirt, film grain, ambient occlusion, depth of field, reflections, motion blur, light shafts and bloom, as the map's own settings turn them on (OpenGL and bgfx). Its model shaders' normal maps, detail normal maps, specular maps and specular lighting, lit for each pixel, and its BSPs' directional lightmaps (bgfx; OpenGL draws them without). Only maps that carry them change; every other map draws as before. `false` draws them without, for performance: on a heavy level the post-processing can cost as much as the rest of the frame. OPENSAUCE EFFECTS on the MODS page of the Guide's SETTINGS and the setup screen's Settings. On the 64-bit Android app, bgfx (Vulkan) draws them too; OpenGL ES draws neither. It took the place of `display.opensauce_post_processing` and `display.opensauce_shaders` (until v0.9.3). While it isn't set, an older file with either of them `false` draws without the effects; nothing is written for it. |
-| `display.developer_flames` | `true` (the default) shows a flame on the helmets of verified Chupathingy players in games on Delta, as Halo 2 did for Bungie's staff: blue for testers, red for developers, black for the project lead (one with more than one role shows the highest). It's made from the map's own flame sprite, and only shows on a player whose Delta name this game checked (bound to the game's host) and shows. Never in your own first-person view, on a camouflaged player or on a body. `false` hides them. Drawing only: nothing about the game changes, and nothing is sent. A player can turn their own off on their profile's Badges panel on the site. The Guide and the setup screen: Helmet Flames. Desktop and Android; the consoles don't show verified names yet. |
+| `display.developer_flames` | `true` (the default) shows a flame on the helmets of verified Chupathingy players in games on Delta, as Halo 2 did for Bungie's staff: blue for testers, red for developers, white for the project lead (one with more than one role shows the highest). It's made from the map's own flame sprite, lights what's around it a little in its color, and only shows on a player whose Delta name this game checked (bound to the game's host) and shows. Never in your own first-person view, on a camouflaged player or on a body. `false` hides them. Drawing only: nothing about the game changes, and nothing is sent. A player can turn their own off on their profile's Badges panel on the site. The Guide and the setup screen: Helmet Flames. Desktop and Android; the consoles don't show verified names yet. |
 | `display.doors_block_light` | `true` (the default) stops a light behind a closed door from lighting your side of it, such as a plasma bolt in the next room. `false` lets it through, as on the Xbox. Drawing only. Set by LIGHTING (see Lighting below); config.toml only. |
 | `display.far_clip_distance` | How far the world is drawn: 1024 (the Xbox's) by default, up to 10000, for large maps that cut off in the distance. Drawing only. |
 | `display.match_timer` | A multiplayer game's clock: `"off"` (the default), `"remaining"` (the time left, or the time played when there is no time limit) or `"elapsed"` (the time played). An older `true` still works as `"remaining"`. |
@@ -91,7 +91,7 @@ A few people look for most:
 | `display.lobby` | The game lobby of the Chupathingy menus (on by default): the players with their teams and READY, the map and the host's menu, for a game you host or joined, for dedicated servers and for split screen, and a preview of a game under way before you join it. `false`: the Xbox's System Link and split screen screens, as the Xbox menus have them. |
 | `display.xbox_loading_picture` | `true` (the default) shows the Xbox's own loading picture, `xbox_loading.tga` in your maps folder, and Chupathingy's when that file isn't there. `false` always shows Chupathingy's. On the Xbox 360 and the Wii U too; not on the original Xbox. |
 | `game.unlock_all_levels` | `true` gives new profiles every campaign level. By default a new profile starts at The Pillar of Autumn, as on the Xbox. Profiles made by earlier versions had every level open; `profile_reset_campaign` in the console starts one over. |
-| `game.forge` | `false` (the default) leaves Forge out. `true` turns on Forge, the layout editor of the multiplayer maps and the campaign missions (their AI characters): FORGE in the Multiplayer menu (the Chupathingy menus) opens its lobby, where you build a layout of a map or play a saved one as a game. Also the console's `forge` commands. Local games only. FORGE in the Delta Guide's SETTINGS; the menu row shows the next time the menus load. See [forge.md](forge.md). |
+| `game.forge` | `true` (the default on the computers) turns on Forge, the layout editor of the multiplayer maps and the campaign missions (their AI characters): FORGE in the Multiplayer menu (the Chupathingy menus) opens its lobby, where you build a layout of a map or play a saved one as a game. Also the console's `forge` commands. Local games only. `false` leaves Forge out (the consoles' default). FORGE in the Delta Guide's SETTINGS; the Multiplayer menu's row comes and goes at once. See [forge.md](forge.md). |
 | `game.forge_objects` | `512` (the default): the most objects and markers a Forge layout holds, 64 to 512. A layout of more places what fits and says how many it left out. A build with the console's limits (`--console-limits`) has `256`, at most 256. See [forge.md](forge.md). |
 | `game.forge_ai` | `128` (the default): the most AI characters alive at once in Forge, 8 to 128. Past it, a character that should come back waits for room. A build with the console's limits has `32`, at most 32. See [forge.md](forge.md). |
 | `game.forge_hold_to_delete` | How Forge's monitor deletes. `"off"` (the default) deletes at a press of Y or the delete key. `"controller"` deletes when the controller's Y is held half a second, with a bar over the crosshair that fills as it's held; the keyboard's key still deletes at a press. `"all"` holds both. Any other value is `"off"`. DELETE in the Forge menu's OPTIONS. See [forge.md](forge.md). |
@@ -106,7 +106,7 @@ A few people look for most:
 | `audio.device` | The output the sound plays on, by name (Audio Setup lists them); `"default"` follows the system's default output. |
 | `audio.channels` | `"auto"` follows your output (5.1 on a 6-channel device, 7.1 on 8, else stereo); `"stereo"`, `"5.1"` or `"7.1"` set it. Desktop only; read at start. |
 | `audio.spatial` | 3D sound. `"headphones"` (the default): the Xbox's own, its HRTF as measured on an Xbox (a sound behind or above you is told from one ahead) and its reverb, on headphones or TV stereo. `"reverb"`: the reverb, with 3D sounds panned left and right, for speakers. `"auto"`: headphones when the output's name says headphones, else reverb. `"off"`: neither. `"hrtf"`: the HRTF without the reverb. Surround output has the reverb alone. An older file's `audio.hrtf` and `audio.reverb` count while it isn't set; picking 3D AUDIO comments them out. |
-| `audio.voice_chat` | Voice chat: `"off"` (the default), `"push_to_talk"` (hold V, or the D-pad right) or `"open_mic"`. The microphone opens only when you first talk. Voice goes through the game's host and is never recorded. |
+| `audio.voice_chat` | Voice chat: `"push_to_talk"` (the default: hold V, or the D-pad right), `"open_mic"` or `"off"`, which also hears nobody. The microphone opens only when you first talk. Voice goes through the game's host and is never recorded. |
 | `audio.voice_channel` | The channel you talk on: `"party"`, `"team"` (the default), `"proximity"` (players near you, who hear you from where you stand) or `"everyone"` (only where the host allows it). B, or the D-pad left, switches it. |
 | `audio.voice_volume`, `audio.voice_volume_party`, `_team`, `_proximity`, `_everyone` | Voices' volume, and each channel's, from 0.0 to 2.0. A channel at 0 is off: the host sends you none of it. |
 | `audio.voice_input_device`, `audio.voice_open_mic_level`, `audio.voice_positional` | The microphone (empty for the system's), how loud you must be for open mic to send, and whether proximity voices use the game's 3D sound (else a plain pan and fade). |
@@ -138,12 +138,13 @@ A few people look for most:
 | `network.late_join_hold` | In games you host, players who join a game in progress watch through the follow camera until the next game starts. Off by default: they spawn at once, as Halo does. |
 | `network.air_turn_aim` | In games you host (and games you play alone), a shot fired while turned around in mid-air goes where you aim: the "180 glitch" fixed. Off by default: the shot leaves at an angle, as on the Xbox. Players who join your game play by your setting, not their own. It also lifts aim holding on the ground (during some animations). Only players on a Chupathingy build that knows the rule get the fix; OpenCE, Custom Edition, console and older players fire as on the Xbox, though your game draws their turned shots as fixed (hits still follow their own game). |
 | `network.voice`, `network.voice_team`, `_proximity`, `_everyone`, `_party`, `_lobby`, `network.voice_range`, `network.voice_kbps` | Voice chat in games you host: relayed at all (on), the channels players may talk on (team, proximity and party on, everyone off), everyone heard in the lobby (on), how near is near (15 world units) and the quality (24 kbps). Higher quality uses more of your upload. |
-| `mpbots.count` | Computer players (bots) in a split screen game: `0` (the default, none) to `15` join its lobby with you, as far as the game has room. SPLIT SCREEN BOTS in the network settings and the Guide. A game with bots counts for nothing: Delta Stats and the game list leave it out. Desktop and Android. |
+| `mpbots.count` | Computer players (bots) in a split screen game, or a system link game you host: `0` (the default, none) to `15` join its lobby with you, as far as the game has room. In a game you host, people come first: the bots keep one slot free, and one leaves as each person joins (and comes back when they leave). BOTS in the network settings, the Guide and the lobby of a game you host. Players on other machines see the bots as ordinary players; Chupathingy players whose game agreed to Delta's `platform` with yours see them marked BOT. A game with bots counts for nothing: Delta Stats and the game list leave it out. Desktop and Android. |
+| `mpbots.public` | Bots in the public internet games you host too (the ones anyone may join from the game list). Off by default: bots stay in split screen, system link and private games. |
 | `mpbots.skill`, `mpbots.teams`, `mpbots.vehicles`, `mpbots.routes` | How the bots play. Skill: `"easy"`, `"normal"` (the default), `"heroic"` or `"legendary"`, scaled as Halo CE's difficulty scales its AI. Teams, in a split screen team game: `"even"` (the default) evens the teams, `"against"` puts every bot on the other team. Vehicles: `true` (the default) lets them drive and ride the map's vehicles. Routes: `"direct"` (the default), `"lanes"` (attackers flank down the side lanes) or `"mixed"`. |
 | `network.team_change` | Team changes in team games you host: `"off"` (the default: players keep their team, as on the Xbox), `"balanced"` (a change is allowed while no team ends up more than `network.team_change_margin` players ahead, 1 by default) or `"allow"`. |
 | `network.coop_enemies_mode` | Extra enemies in online co-op you host: `"none"` (the default: as many as the Xbox had, the same as alone), `"per_player"` or `"multiplier"`. A file an older version wrote, with this line left commented out (it followed `"per_player"` then), gets `coop_enemies_mode = "per_player"` written once at the first start, with no question, so your co-op stays as it was. A file that names a value keeps it. The dedicated server is left as it is. |
 | `network.hit_line_of_sight` | Hits through walls are checked and logged; refused only when this is `true`. `false` (the default): in games you host, a hit that looks like it went through a wall still counts, and the host writes one line about it to its log. `true`: those hits are refused. The shot or the explosion needs a clear line to its target. The check still misjudges some good shots, so it stays off until it is reworked. |
-| `network.late_join_wait` | `5` (the default): in games you host, how many seconds a machine that joins a game in progress waits after its first player is in, so the players on its other controllers can join too (split screen). 0 to 30; it starts sooner when the machine has four players. `0` starts it at once. |
+| `network.late_join_wait` | `5` (the default): in games you host, how many seconds a machine that joins a game in progress waits after its first player is in, so the players on its other controllers can join too (split screen). 0 to 30; it starts sooner when the machine has four players, and at once for an OpenCE machine or a Custom Edition player, who have no split screen partners to wait for. `0` starts it at once. |
 | `network.lobby_start` | In the game lobby of a game you host: `"button"` (the default) holds the countdown until you choose START GAME; `"auto"` lets it run by itself once enough players are in, as the Xbox's lobby does. |
 | `network.pregame_load_timeout` | `90` (the default): in games you host, how many seconds after the lobby's countdown ends the game waits for a player whose map hasn't loaded. Then that player is dropped and the game starts without them, so one stuck machine can't hold the lobby. `0` waits for ever. |
 | `network.ce_servers` | `false` (the default). Experimental: `true` lets the console's `ce_connect <address>[:port]` join a Halo Custom Edition 1.0.10 server (port 2302 if none), and `ce_disconnect` leave it. Not finished: no menu yet, and so far you see the map, chat and the message of the day; the rest of the game comes in later steps. Desktop only. |
@@ -223,6 +224,8 @@ change nothing.
 | Setting | Builds | Default | Chupathingy sets | Xbox sets | What the Xbox preset shows |
 | --- | --- | --- | --- | --- | --- |
 | `display.shadow_resolution` | desktop, Android | `256` | the default | `128` | Objects' shadows drawn into the Xbox's 128-pixel maps, with their soft, stepped edges. |
+| `display.anisotropic_filtering` | desktop, Android | `16` | the default | `0` | Textures sampled as the Xbox did, blurrier on floors and walls seen at a slant. |
+| `display.full_model_detail` | desktop, Android | `true` | the default | `false` | Models drawn simpler in the distance, as on the Xbox. |
 | `display.lighting` | desktop, Android | `enhanced` | the default | `xbox` | The Xbox's lighting (the table below). |
 | `display.scoreboard_background` | desktop, Android, original Xbox | `true` | the default | `false` | No panel behind the scoreboard's text, as on the Xbox. |
 | `display.high_res_hud` | desktop, Android | `true` | the default | `false` | The HUD drawn from the maps' own pictures. |
@@ -267,7 +270,7 @@ Guide's DISPLAY page) sets how the game is lit in one row:
   glowing things, and closed doors stop light. It is today's defaults, so
   nothing changes for anyone by default.
 - `"max"` is Enhanced with per-pixel lighting and, on 64-bit Windows and
-  Linux, the glow.
+  Linux and on Android with bgfx, the glow.
 
 The settings it sets stay in config.toml for hand tuning, with no rows of
 their own. One you set yourself keeps your value, and LIGHTING then shows
@@ -295,10 +298,10 @@ config.toml still works with the OpenGL renderer).
 
 | Setting | Builds | Default | Xbox sets | Enhanced sets | Max sets |
 | --- | --- | --- | --- | --- | --- |
-| `display.light_effects` | desktop | `auto` | `off` | the default | the default |
+| `display.light_effects` | desktop, Android | `auto` | `off` | the default | the default |
 | `display.doors_block_light` | desktop, Android | `true` | `false` | the default | the default |
 | `display.per_pixel_lighting` | desktop, Android | `false` | the default | the default | `true` |
-| `display.glow` | 64-bit Windows and Linux (HALO_PORT_MODERN_LIGHTING) | `off` | the default | the default | `on` |
+| `display.glow` | 64-bit Windows and Linux (HALO_PORT_MODERN_LIGHTING), 64-bit Android with bgfx | `off` | the default | the default | `on` |
 
 <!-- end of lighting table -->
 
@@ -412,6 +415,7 @@ The table is made from the code by `tools/tuning_table.py`.
 | `display.particle_ticks` | `true` | no | | | CPU a frame: moving loose particles once a tick saves two in three of their collision tests at 60 fps. |
 | `display.shadow_resolution` | `128` | no | | | Drawing and video memory: bigger shadow maps. |
 | `display.anisotropic_filtering` | `0` | no | | | Drawing: texture sampling on the GPU. |
+| `display.full_model_detail` | `false` | no | | | Drawing: every model's most detailed geometry at any distance. |
 | `display.anti_aliasing` | `off` | no | | | Drawing and video memory: extra samples or a filter pass. |
 | `display.per_pixel_lighting` | `false` | no | | | Drawing: lighting work for each pixel instead of each vertex. |
 | `display.light_effects` | `off` | no | | | Drawing: the projectile, muzzle and emitter lights, and their wall tests. |
@@ -433,36 +437,40 @@ testers' `console.perf_log` lines show what they'd save.
 ## Renderers
 
 bgfx draws the game by default on the 64-bit Windows, Mac, Linux, FreeBSD
-and Android builds. It uses Metal on a Mac and Vulkan everywhere else.
-OpenGL (OpenGL ES on Android) is the fallback, one setting away. On Windows
-you can also try Direct3D 11 or Direct3D 12. If you updated from an older
-version and never picked a renderer, the game asks once whether to use the
-new one or keep OpenGL. If you picked one, you keep it.
+and Android builds. It uses Direct3D 12 on Windows, Metal on a Mac and
+Vulkan everywhere else. On Windows you can also pick Vulkan or Direct3D 11.
+OpenGL (OpenGL ES on Android) is the fallback, one setting away. If you
+updated from an older version and never picked a renderer, the game asks
+once whether to use the new one or keep OpenGL. If you picked one, you keep
+it, Vulkan on Windows included.
 
 To switch:
 
 1. Open the display settings (in the game, or on the setup screen's
    DISPLAY tab).
-2. Pick OPENGL, VULKAN, METAL, D3D11 or D3D12 on the RENDERER row.
+2. Pick OPENGL, D3D12, VULKAN, METAL or D3D11 on the RENDERER row.
 3. Restart the game.
 
-Or set `renderer` under `[display]` in `config.toml` to `"gl"`, `"bgfx"`,
-`"d3d11"` or `"d3d12"`. For one run only, start the game with the environment
-variable `HALO_RENDERER=bgfx`.
+Or set `renderer` under `[display]` in `config.toml` to `"gl"`, `"bgfx"`
+(Vulkan on Windows), `"d3d11"` or `"d3d12"`. For one run only, start the game
+with the environment variable `HALO_RENDERER=bgfx`.
 
 On Windows and Linux, `"bgfx-gl"` tries bgfx with its own OpenGL backend
 instead of Vulkan. It needs OpenGL 4.3. On the RENDERER row it's
 OPENGL (BGFX, TESTING).
 
-If bgfx, Direct3D 11 or Direct3D 12 can't start, on Windows and Linux the game tries
-bgfx's own OpenGL next, then the OpenGL renderer, and says so in
-`logs/debug.txt`. The line `renderer=` in `debug.txt` says what drew the
+If bgfx can't start, the game tries the next renderer and says so in
+`logs/debug.txt`. On Windows the order is Direct3D 12, Vulkan, Direct3D 11,
+starting from the one you picked, then bgfx's own OpenGL, then the OpenGL
+renderer. On Linux it's Vulkan, then bgfx's own OpenGL, then OpenGL. The line
+`bgfx: display.renderer ... trying` lists the order for that start. The line `renderer=` in `debug.txt` says what drew the
 game, and the line starting `bgfx:` names the backend and the graphics card.
 Your setting stays as it is, so the next start tries bgfx again.
 
-If the game closed or hung the last time Vulkan started, before its first
-map was drawn, the next start uses OpenGL and asks whether to switch to
-OpenGL for good. The setting only changes if you say yes.
+If the game closed or hung the last time a renderer started, before its
+first map was drawn, the next start skips it, uses the next one in the order
+and asks whether to switch to that one for good. The setting only changes if
+you say yes.
 
 Some Vulkan drivers start but run badly on older computers, so the game
 skips them and uses OpenGL. Right now that's nouveau's Vulkan (NVK) on a
@@ -472,11 +480,11 @@ Vulkan. `debug.txt` has a `bgfx: Vulkan GPU` line for each card with the
 reason. To try Vulkan anyway, set `vulkan_blocklist = false` under
 `[display]`.
 
-On Windows, when Vulkan can't start, is skipped, or closed or hung the last
-time before its first map was drawn, the game tries Direct3D 11 for that
-start, then bgfx's OpenGL, then OpenGL. If Direct3D 11 closed or hung the
-last time it stood in for Vulkan, the next start goes straight to OpenGL.
-Picking D3D11 or D3D12 yourself falls back to bgfx's OpenGL, then OpenGL.
+On Windows, Direct3D 12 is the default since 0.9.3. Direct3D 11 draws the
+world black on some graphics cards, so it comes last. When Vulkan can't
+start, is skipped, or closed or hung the last time before its first map was
+drawn, the game tries Direct3D 12 for that start, then Direct3D 11, then
+bgfx's OpenGL, then OpenGL.
 
 If the game shows a blank screen or closes right away on bgfx, go back to
 OpenGL. See [Help](play/fixing-problems.md#black-screen-or-a-crash-at-start).

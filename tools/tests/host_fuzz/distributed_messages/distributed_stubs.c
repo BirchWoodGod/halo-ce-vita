@@ -82,6 +82,10 @@ void ce_session_tick(void);
 void ce_session_tick(void) { }
 long chat_bridge_message(void);
 long chat_bridge_message(void) { return 0; }
+long chat_bridge_lobby_message(void);
+long chat_bridge_lobby_message(void) { return 0; }
+long opence_wire_lobby_message(void);
+long opence_wire_lobby_message(void) { return 0; }
 long chat_host_console_notice(void);
 long chat_host_console_notice(void) { return 0; }
 long chat_host_notice_to_machine(void);
@@ -246,6 +250,10 @@ long line_of_sight_explosion(void);
 long line_of_sight_explosion(void) { return 0; }
 long line_of_sight_rewind_window(void);
 long line_of_sight_rewind_window(void) { return 0; }
+long line_of_sight_flight_ticks(void);
+long line_of_sight_flight_ticks(void) { return 0; }
+long line_of_sight_flight_lands(void);
+long line_of_sight_flight_lands(void) { return 0; }
 long line_of_sight_log_allowed(void);
 long line_of_sight_log_allowed(void) { return 0; }
 long line_of_sight_shot(void);

@@ -68,11 +68,11 @@ On the **INTERFACE** page of VIDEO SETUP:
 | MATCH TIMER | A clock in multiplayer games. |
 | FOLLOW CAMERA | Watch a teammate while you wait to respawn. Only where the host allows it. |
 
-The Delta Guide's **DISPLAY** page also has **THEME** (the Guide's colors), **CROSSHAIR** (**XBOX** or **LOWERED**, like later Halo games) and **HELMET FLAMES**.
+The Delta Guide's **DISPLAY** page also has **FIELD OF VIEW** and **FRAME RATE**, which change at once in either menu set, **THEME** (the Guide's colors), **CROSSHAIR** (**XBOX** or **LOWERED**, like later Halo games) and **HELMET FLAMES**. Its **GAME** page has **MOUSE SENSITIVITY**. A controller's **LOOK SENSITIVITY** belongs to your profile: it's in the profile's controller settings in both menu sets.
 
 ## Renderer
 
-**RENDERER** is on the setup screen's **DISPLAY** tab. The default is **VULKAN (DEFAULT)** (**METAL (DEFAULT)** on a Mac). If the game crashes or shows a black screen, pick **OPENGL (FALLBACK)**. See [Fixing problems](fixing-problems.md#black-screen-or-a-crash-at-start).
+**RENDERER** is on the setup screen's **DISPLAY** tab. The default is **D3D12 (DEFAULT)** on Windows, **METAL (DEFAULT)** on a Mac and **VULKAN (DEFAULT)** on Linux. If the game crashes or shows a black screen, pick **OPENGL (FALLBACK)**. See [Fixing problems](fixing-problems.md#black-screen-or-a-crash-at-start).
 
 ## Sound
 
@@ -109,7 +109,7 @@ What each privacy row sends is in [privacy.md](../privacy.md).
 On the Delta Guide's **GAME** page:
 
 - **CLIPS**: press **F10** to save the last 30 seconds of play. Off by default. **CLIP LENGTH** sets how long.
-- **FORGE**: the map layout editor ([forge.md](../forge.md)). Off by default.
+- **FORGE**: the map layout editor ([forge.md](../forge.md)). On by default on computers. Turning it off takes FORGE out of the Multiplayer menu at once.
 - **WORKSHOP** rows for MCC Workshop maps ([Mods and custom maps](mods-and-custom-maps.md#mcc-workshop)).
 
 The **MODS** page turns Chimera scripts, the mods folder and OpenSauce effects on and off.

@@ -39,6 +39,11 @@ screen's resolutions and audio devices left out), each found by its key.
 	                                          one: Android's) and on the
 	                                          setup screen's tabs:
 	                                          "<key>.home=<layer>:<place>"
+	settings_rows_test valuelists             each setting's values, where it
+	                                          has a list: its settings row's
+	                                          "<key>.rowvalues=a|b|c" (any
+	                                          mode's), ALL's own
+	                                          "<key>.allvalues=a|b|c"
 
 Several commands may follow one another on one line, run in order, as the
 rows are in one run of the game (a page accepted: PRESET, then LIGHTING).
@@ -250,6 +255,41 @@ static void print_homes(void)
 	}
 }
 
+/* each setting's value lists: its row's (as a page of the Guide's or the
+menus' shows it) and ALL's own (where ALL has no page's row of it), for
+tools/test_port_config.py to compare with the menus' other homes */
+static void print_value_lists(void)
+{
+	const char *name;
+	int setting;
+
+	for (setting = 0; (name = config_setting_name(setting)) != NULL; setting++)
+	{
+		const struct settings_row *row;
+		char text[2048];
+
+		if (!name[0])
+			continue;
+		row = row_any(name);
+		if (row && settings_row_choice_count(row) > 0)
+		{
+			int index, count = settings_row_choice_count(row), length = 0;
+
+			for (index = 0; index < count && length < (int)sizeof(text); index++)
+			{
+				char value[128];
+
+				settings_row_choice(row, index, value, sizeof(value), NULL, 0);
+				length += snprintf(text + length, sizeof(text) - (size_t)length, "%s%s", index ? "|" : "", value);
+			}
+			printf("%s.rowvalues=%s\n", name, text);
+		}
+		settings_all_value_list(name, text, sizeof(text));
+		if (text[0])
+			printf("%s.allvalues=%s\n", name, text);
+	}
+}
+
 int settings_rows_test_main(int argc, char **argv)
 {
 	int index = 1;
@@ -375,6 +415,8 @@ int settings_rows_test_main(int argc, char **argv)
 		}
 		else if (!strcmp(command, "homes"))
 			print_homes();
+		else if (!strcmp(command, "valuelists"))
+			print_value_lists();
 		else
 		{
 			fprintf(stderr, "settings_rows_test: what is %s?\n", command);

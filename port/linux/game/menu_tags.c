@@ -36,6 +36,7 @@ or Custom Edition map has (MCC's or Halo PC's own, a keyboard and a mouse).
 */
 
 #include "cseries.h"
+#include "shadowrun_mode.h"
 #include "cseries_windows.h"
 #include "bitmaps/bitmap_group.h"
 #include "bitmaps/bitmaps.h"
@@ -1943,18 +1944,16 @@ static boolean pause_guide_offered(void)
 }
 
 /* whether a multiplayer game's pause menus have the host's MODERATION (the
-Moderation screen over them, moderation_screen.c: kick and ban): a game
-this machine hosts, in a build with the screen */
+Moderation screen over them, moderation_screen.c: kick and ban): a network
+game this machine hosts, in a build with the screen */
 static boolean pause_moderation_offered(boolean host)
 {
 #ifdef HALO_GAME_BROWSER
-	/* (not in a split screen game of this machine's players alone, where
-	it has no one to act on and its row is one too many for the small
-	pause screens) */
-	extern unsigned char pc_menu_split_players(void);
-	extern boolean moderation_screen_others_in_game(void);
+	/* (not in a local game, which no other machine joins: its others are
+	bots, and it has no one to act on) */
+	extern boolean network_game_is_splitscreen_local(void);
 
-	return host && (!pc_menu_split_players() || moderation_screen_others_in_game());
+	return host && !network_game_is_splitscreen_local();
 #else
 	(void)host;
 	return FALSE;
@@ -2745,6 +2744,53 @@ static short menus_chosen(void)
 	return _menus_xbox;
 }
 
+/* the Xbox's main menu's QUIT (ui_widget.c's: its GAME DEMOS row, shown
+on the desktop): QUIT's picture, the PC version's, in GAME DEMOS' (the
+same size and frames, lit and not) */
+#define XBOX_MAIN_MENU_DEMOS "ui\\shell\\main_menu\\main_menu_item_game_demos"
+#define PC_MAIN_MENU_QUIT PC_MENU_TAG_PREFIX "main_menu\\menu_quit"
+
+static boolean xbox_menus_screens(void);
+
+static void main_menu_quit_patch(void)
+{
+	long row = tag_loaded(UI_WIDGET_DEFINITION_TAG, XBOX_MAIN_MENU_DEMOS);
+	long picture = tag_loaded(BITMAP_GROUP_TAG, PC_MAIN_MENU_QUIT);
+
+	if (row == NONE || picture == NONE || !xbox_menus_screens())
+	{
+		platform_log("menus: the Xbox's main menu has no QUIT (%s)", row == NONE ? "no GAME DEMOS row" :
+			picture == NONE ? "no QUIT picture" : "not in these menus");
+		return;
+	}
+	reference_set(&((struct ui_widget_definition *)tag_get(UI_WIDGET_DEFINITION_TAG, row))->background_bitmap,
+		BITMAP_GROUP_TAG, picture);
+}
+
+/* whether the Xbox's menus (display.menus "xbox") have our screens they
+use built too: GAME SETUP before the lobby of a game hosted, the one game
+type editor (EDIT GAMETYPES' and GAME SETUP's), System Link's DIRECT IP,
+in the builds with the Delta Guide (the desktop's). Not under a map pack's
+own menus, which stay as they are */
+static boolean xbox_menus_screens(void)
+{
+#ifdef HALO_GUIDE
+	return !map_pack_menus();
+#else
+	return FALSE;
+#endif
+}
+
+/* whether GAME SETUP (and co-op's host flow through it) is in the menus up:
+the Chupathingy menus, and the Xbox's in the builds that build it for
+them (xbox_menus_screens); from the settings, so known before the menus
+load */
+boolean pc_menus_host_setup(
+	void)
+{
+	return menus_chosen() == _menus_chupathingy || xbox_menus_screens();
+}
+
 /* which menus display.menus asks for: 0 the Xbox's, 2 the Chupathingy
 menus (1 was Gearbox's, which nothing chooses now) (for what follows them outside the menus: the
 scoreboard's platform logos) */
@@ -2765,14 +2811,73 @@ boolean pc_menus_chupathingy(
 
 /* ---------- the Chupathingy menus' GAME SETUP
 
-The host's gametype, chosen on the Xbox's Select Gametype for a new game
-(System Link's and Online Games'), goes on to GAME SETUP
-(chupathingy/host_setup.xml, menu_functions.c) rather than straight to the
-lobby, which its START GAME opens. */
+The host's map, chosen on the Xbox's Select Map for a new game (System
+Link's and Online Games'), goes on to GAME SETUP (chupathingy/host_setup.xml,
+menu_functions.c), whose GAME TYPE row chooses the gametype, rather than to
+the Xbox's Select Gametype; and a gametype chosen there (where anything else
+opens it) goes on to GAME SETUP too, rather than straight to the lobby,
+which GAME SETUP's START GAME opens. */
 
+#define HOST_MAP_SELECT "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper"
 #define HOST_GAMETYPE_SELECT "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\gametype_select_screen_wrapper"
 #define HOST_LOBBY "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"
 #define HOST_SETUP PC_MENU_TAG_PREFIX "chupathingy\\host\\setup_screen"
+
+/* the Multiplayer menu's EDIT GAMETYPES: the Xbox's list of the gametypes
+(its A edits one, its Y names a new one first, its X deletes one) opens the
+game type editor GAME SETUP's Y opens (host_setup.xml's, menu_functions.c's)
+in place of the Xbox's, on the gametype chosen: one editor everywhere. The
+gametypes it saves are files of the save folder's gametypes/ and saved
+gametypes alike (gametype_files.c), as the Xbox's editor's were */
+#define EDITOR_LIST "ui\\shell\\main_menu\\settings_select\\multiplayer_setup\\playlist_select\\gametype_select_screen"
+#define EDITOR_NEW "ui\\shell\\main_menu\\settings_select\\multiplayer_setup\\create_and_edit_new_gametype_screen"
+#define EDITOR_RETAIL "ui\\shell\\main_menu\\settings_select\\multiplayer_setup\\playlist_edit\\gametype_edit_screen"
+#define EDITOR_TABBED PC_MENU_TAG_PREFIX "chupathingy\\host\\edit_general"
+
+static long handlers_reopen(long widget_tag, long from, long to, short depth);
+
+static void gametype_editor_patch(void)
+{
+	long retail = tag_loaded(UI_WIDGET_DEFINITION_TAG, EDITOR_RETAIL);
+	long tabbed = tag_loaded(UI_WIDGET_DEFINITION_TAG, EDITOR_TABBED);
+	long count;
+
+	if (retail == NONE || tabbed == NONE)
+		return;
+	/* (and the Xbox's editor of a new gametype, which its Y opens once the
+	new gametype is named) */
+	count = handlers_reopen(tag_loaded(UI_WIDGET_DEFINITION_TAG, EDITOR_LIST), retail, tabbed, 3) +
+		handlers_reopen(tag_loaded(UI_WIDGET_DEFINITION_TAG, EDITOR_LIST),
+			tag_loaded(UI_WIDGET_DEFINITION_TAG, EDITOR_NEW), tabbed, 3);
+	platform_log("menus: EDIT GAMETYPES opens the game type editor (%ld handlers)", count);
+}
+
+/* each handler of the widget and its children (so far down) that opens
+from opens to instead: how many */
+static long handlers_reopen(long widget_tag, long from, long to, short depth)
+{
+	struct ui_widget_definition *definition;
+	struct ui_widget_event_handler_reference *handlers;
+	struct ui_widget_child_reference const *children;
+	long index, count = 0;
+
+	if (widget_tag == NONE || depth < 0)
+		return 0;
+	definition = tag_get(UI_WIDGET_DEFINITION_TAG, widget_tag);
+	handlers = xbox_pointer(definition->event_handlers.address);
+	for (index = 0; index < definition->event_handlers.count; index++)
+	{
+		if (handlers[index].widget_tag.index == from)
+		{
+			reference_set(&handlers[index].widget_tag, UI_WIDGET_DEFINITION_TAG, to);
+			count++;
+		}
+	}
+	children = xbox_pointer(definition->child_widgets.address);
+	for (index = 0; index < definition->child_widgets.count; index++)
+		count += handlers_reopen(children[index].widget_tag.index, from, to, (short)(depth - 1));
+	return count;
+}
 
 static void host_setup_patch(void)
 {
@@ -2786,6 +2891,10 @@ static void host_setup_patch(void)
 
 	if (select == NONE || lobby == NONE || setup == NONE || function == NONE)
 		return;
+	/* (Select Map's choice: GAME SETUP, with no Select Gametype between) */
+	if (!handlers_reopen(tag_loaded(UI_WIDGET_DEFINITION_TAG, HOST_MAP_SELECT), select, setup, 3))
+		platform_log("menus: Select Map does not open Select Gametype; GAME SETUP follows it as it is");
+	gametype_editor_patch();
 	definition = tag_get(UI_WIDGET_DEFINITION_TAG, select);
 	handlers = xbox_pointer(definition->event_handlers.address);
 	for (index = 0; index < definition->event_handlers.count; index++)
@@ -3309,8 +3418,9 @@ void menu_tags_loaded(
 	if (menus_chosen() == _menus_xbox)
 	{
 #ifdef HALO_GAME_BROWSER
-		/* (ui.map: the game type editor's MODE and HARDCORE) */
-		if (!game_map)
+		/* (ui.map: the game type editor's MODE and HARDCORE; port: not the
+		Shadowrun prototype's ui.map, shadowrun_mode.c) */
+		if (!game_map && !shadowrun_mode_active())
 			editor_rows_xbox();
 #endif
 		if (game_map && (pause_controls_offered() || (tag_loaded(UI_WIDGET_DEFINITION_TAG, SOLO_PAUSE_SCREEN) != NONE &&
@@ -3321,7 +3431,10 @@ void menu_tags_loaded(
 		{
 			pause_patch_xbox();
 		}
-		return;
+		/* (ui.map: the Xbox's menus' own screens of ours, GAME SETUP and the
+		game type editor, System Link's DIRECT IP, built too) */
+		if (game_map || !xbox_menus_screens())
+			return;
 	}
 	menus = halo_menus_load();
 	if (!menus)
@@ -3431,6 +3544,11 @@ void menu_tags_loaded(
 		/* (those it made) */
 		cache_files_set_tag_instances(instances, build.first_index + build.next);
 	}
+	else if (menus_chosen() != _menus_chupathingy)
+	{
+		/* (the Xbox's menus: their own main menu) */
+		menu_tags.root[0] = 0;
+	}
 	else if (widget_named(CHUPATHINGY_ROOT) != NONE)
 	{
 		snprintf(menu_tags.root, sizeof(menu_tags.root), "%s%s", PC_MENU_TAG_PREFIX, CHUPATHINGY_ROOT);
@@ -3446,7 +3564,8 @@ void menu_tags_loaded(
 	}
 	menu_tags.loaded = TRUE;
 	menu_tags.chupathingy = menus_chosen() == _menus_chupathingy;
-	if (menu_tags.chupathingy && !game_map)
+	/* (GAME SETUP, the one game type editor and DIRECT IP: both sets) */
+	if (!game_map)
 	{
 		host_setup_patch();
 #ifdef HALO_GAME_BROWSER
@@ -3455,6 +3574,8 @@ void menu_tags_loaded(
 	}
 	if (menus_chosen() == _menus_chupathingy && !game_map)
 		main_menu_delta_patch();
+	if (menus_chosen() != _menus_chupathingy && !game_map)
+		main_menu_quit_patch();
 	platform_log("menus: %ld widgets, %ld string lists and %ld bitmaps added to the map's %ld tags",
 		widget_count, own_lists + menus->string_list_count, menus->bitmap_count, build.first_index);
 	goto done;
@@ -3706,15 +3827,17 @@ static int pc_menu_key_cap_button(
 	used, a pad's too) */
 	boolean modern = menu_tags.loaded && menu_tags.chupathingy;
 
-	if (bitmap_tag_index == NONE || (!halo_keyboard_prompts() && !modern))
+	if (bitmap_tag_index == NONE)
 		return -1;
 	name = tag_get_name(bitmap_tag_index);
 	if (!name)
 		return -1;
-	/* (ui.map's, and the Chupathingy menus' own: chupathingy/prompts.xml) */
-	if (!strncmp(name, "ui\\shell\\bitmaps\\", 17))
+	/* (ui.map's, with the keyboard's prompts or in the Chupathingy menus;
+	and our screens' own, chupathingy/prompts.xml, whichever menus show
+	them: the Xbox's show GAME SETUP's too) */
+	if (!strncmp(name, "ui\\shell\\bitmaps\\", 17) && (halo_keyboard_prompts() || modern))
 		last = name + 17;
-	else if (modern && !strncmp(name, CHUPATHINGY_PROMPTS, strlen(CHUPATHINGY_PROMPTS)))
+	else if (menu_tags.loaded && !strncmp(name, CHUPATHINGY_PROMPTS, strlen(CHUPATHINGY_PROMPTS)))
 		last = name + strlen(CHUPATHINGY_PROMPTS);
 	else
 		return -1;
@@ -3730,6 +3853,46 @@ static int pc_menu_key_cap_button(
 		}
 	}
 	return -1;
+}
+#endif
+
+#ifdef HALO_GAME_BROWSER
+/* SPV3's start screen's prompt, a picture of PRESS ENTER TO START
+(ui\shell\main_menu\startscreenprompt): with a pad, or Android's touch
+controls (drawn as a pad's buttons), PRESS (A) TO START in its place, as
+the device last used names A (game issue #2782). FALSE with the keyboard's
+prompts: the picture as it is. Its widget's bounds reach far past the
+picture: the words are centered where SPV3's picture has them, left of and
+above the bounds' lower right corner */
+static boolean pc_menu_start_prompt(
+	long bitmap_tag_index,
+	short x1,
+	short y1,
+	float alpha)
+{
+	enum
+	{
+		START_PROMPT_CENTER = 153,
+		START_PROMPT_MIDDLE = 19,
+	};
+	char const *name;
+	float const size = 12.0f, text_size = 9.0f;
+	float x, middle = (float)(y1 - START_PROMPT_MIDDLE);
+	unsigned int color;
+
+	if (bitmap_tag_index == NONE || halo_keyboard_prompts())
+		return FALSE;
+	name = tag_get_name(bitmap_tag_index);
+	if (!name || strcmp(name, "ui\\shell\\main_menu\\startscreenprompt"))
+		return FALSE;
+	color = 0xFFFFFF00 | (unsigned int)(alpha < 0.f ? 0.f : alpha > 1.f ? 255.f : alpha * 255.f);
+	x = (float)(x1 - START_PROMPT_CENTER) - (ui_overlay_text_width(UI_FONT_MENU_SMALL, text_size, "PRESS ") +
+		ui_overlay_button_width(UI_BUTTON_A, size) + ui_overlay_text_width(UI_FONT_MENU_SMALL, text_size, " TO START")) *
+		0.5f;
+	x += ui_overlay_text(UI_FONT_MENU_SMALL, text_size, x, middle - text_size * 0.5f, UI_ALIGN_LEFT, color, "PRESS ");
+	x += ui_overlay_button(UI_BUTTON_A, size, x, middle - size * 0.5f, color);
+	ui_overlay_text(UI_FONT_MENU_SMALL, text_size, x, middle - text_size * 0.5f, UI_ALIGN_LEFT, color, " TO START");
+	return TRUE;
 }
 #endif
 
@@ -3750,6 +3913,8 @@ boolean pc_menu_button_key_cap(
 	/* (the Moderation screen over the menu: the menu's key caps hidden with
 	it, not drawn over the screen) */
 	if (button >= 0 && moderation_screen_active())
+		return TRUE;
+	if (button < 0 && pc_menu_start_prompt(bitmap_tag_index, x1, y1, alpha))
 		return TRUE;
 	if (button >= 0)
 	{
@@ -3946,11 +4111,44 @@ colors and offsets (halo_menu_screens.h's menu_widget_look). */
 
 real_argb_color get_ui_argb_white(void);
 
+/* the widgets looked up last, by their names' hash: tag_loaded compares the
+name with every tag's, and the overlay's screens ask for each of their rows'
+widgets every frame (#2749: a settings screen's rows, 6 ms a frame). A slot
+is only a hint, which tag_loaded_near checks (another map's tags since) */
+enum
+{
+	LOOK_HINTS = 64,
+	LOOK_HINT_NAME_SIZE = 128
+};
+static struct
+{
+	char name[LOOK_HINT_NAME_SIZE];
+	long tag;
+} look_hints[LOOK_HINTS];
+
 static struct ui_widget_definition *look_definition(
 	char const *name)
 {
-	long tag = name ? tag_loaded(UI_WIDGET_DEFINITION_TAG, name) : NONE;
+	unsigned int hash = 2166136261u;
+	char const *character;
+	long tag;
+	short slot;
 
+	if (!name)
+		return NULL;
+	/* (FNV-1a) */
+	for (character = name; *character; character++)
+		hash = (hash ^ (unsigned char)*character) * 16777619u;
+	slot = (short)(hash % LOOK_HINTS);
+	if (look_hints[slot].name[0] && !strcmp(look_hints[slot].name, name))
+		tag = tag_loaded_near(UI_WIDGET_DEFINITION_TAG, name, look_hints[slot].tag);
+	else
+		tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, name);
+	if (tag != NONE && strlen(name) < sizeof(look_hints[slot].name))
+	{
+		strcpy(look_hints[slot].name, name);
+		look_hints[slot].tag = tag;
+	}
 	return tag != NONE ? (struct ui_widget_definition *)tag_get(UI_WIDGET_DEFINITION_TAG, tag) : NULL;
 }
 

@@ -44,8 +44,9 @@ struct observer_result const *render_interpolation_camera(short local_player_ind
 union real_vector3d;
 void render_interpolation_view_turn(long unit_index, union real_point3d *position, union real_vector3d *forward,
 	union real_vector3d *up);
-void render_interpolation_first_person(short local_player_index, struct real_matrix4x3 *node_matrices,
-	short node_count, struct render_camera const *camera, long weapon_index, long graph_index);
+struct real_orientation;
+struct real_orientation const *render_interpolation_first_person_pose(short local_player_index,
+	struct real_orientation const *orientations, short node_count, long weapon_index, long graph_index);
 float render_interpolation_game_time_sec(long ticks);
 float render_interpolation_ticks_since(long now, long then);
 

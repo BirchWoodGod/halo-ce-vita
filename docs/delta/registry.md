@@ -107,6 +107,7 @@ never carries: retired ones, and the game list's own.
 | 27 | `grenade_counts` | in use |  |  |
 | 28 | `biped_seats` | proposal |  | OpenSauce's seats on bipeds; no message of its own. A host lets units take a biped's seat only while every machine in its game has it; built in Chupathingy, not released |
 | 29 | `match_ticket` | proposal |  | matchmaking: a client shows its host the network's signed ticket for its place in the match (MATCH_TICKET, 43); a host offers it only in matchmaking mode. Built in Chupathingy, not released |
+| 31 | `shadowrun` | proposal |  | the Shadowrun prototype's game type: a host sends its rounds, money and casts (SHADOWRUN_STATE, 46); a client sends its players' purchases and magic (SHADOWRUN_REQUEST, 47). Offered only in Shadowrun mode. Built in Chupathingy, not released |
 
 ## Wire IDs
 
@@ -117,7 +118,7 @@ them, but Chupathingy assigns them, not this registry's process. Another
 implementation never writes one: its host leaves the tag out, or writes a
 layout 2 tag with its project number ([Projects](#projects),
 [ports.md](ports.md#if-you-host-games-from-your-port)). The current one
-is `chupa-44b`. The console floor, the oldest wire every
+is `chupa-45a`. The console floor, the oldest wire every
 newer one must still play with, is `chupa-32a`. The first
 wire hosts advertised is `chupa-29a`.
 
@@ -135,7 +136,8 @@ wire hosts advertised is `chupa-29a`.
 | `chupa-41a` | 0.8.1d to 0.9.0 | `chupa-28a` | 41 |
 | `chupa-43a` | development builds before 0.9.1 (no release) | `chupa-28a` | 43 |
 | `chupa-44a` | 0.9.1, 0.9.1a | `chupa-28a` | 44 |
-| `chupa-44b` | 0.9.2 (in development) | `chupa-28a` | 44 |
+| `chupa-44b` | 0.9.2 to 0.9.2c | `chupa-28a` | 44 |
+| `chupa-45a` | 0.9.3 (in development) | `chupa-28a` | 44 |
 
 ## Projects
 
@@ -219,7 +221,7 @@ A version word below 0xFF00: a network version.
 | 2 | 0x01 | `distributed` | the distributed netcode (always set) | the game protocol | in use |
 | 2 | 0x02 | `in_progress` | the game is under way | the game protocol | in use |
 | 2 | 0x04 | `dedicated` | a dedicated server (version 39 and later); the old Delta layout's flag before that | the game protocol | in use |
-| 2 | 0x08 | `mcc` | the host plays the MCC network protocol's join and settings record ([peer.md](peer.md#mcc-games)) | the MCC network protocol (from GulchCE) | reserved: used by older GulchCE builds; no current build sets them |
+| 2 | 0x08 | `mcc` | from OpenCE's network version 45: the host reads the feature bits of a join word (OpenCE's; hosts of wire `chupa-45a` and later set it always). From older GulchCE hosts: the host plays the MCC network protocol's join and settings record ([peer.md](peer.md#mcc-games)) | OpenCE's join features; the MCC network protocol (from GulchCE) | in use: OpenCE 45 hosts and Chupathingy hosts from `chupa-45a` set it; the MCC meaning only from older GulchCE builds |
 | 3 |  | `kind` | the game's kind (version 37 and later), 0 before | the game protocol | in use |
 | 4 |  | `mcc_version` | with the flag 0x08, the MCC network protocol's version | the MCC network protocol (from GulchCE) | reserved: used by older GulchCE builds; no current build sets them |
 | 5 to 16 |  |  | zero, but for the old Delta layout ([peer.md](peer.md#the-old-layout)) |  | reserved |
@@ -346,6 +348,8 @@ sent; none means any Delta session.
 | 41 | LOBBY_STATE | host to client | `lobby_ready` |
 | 42 | GRENADE_COUNTS | host to client | `grenade_counts` |
 | 43 | MATCH_TICKET | client to host | `match_ticket` |
+| 46 | SHADOWRUN_STATE | host to client | `shadowrun` |
+| 47 | SHADOWRUN_REQUEST | client to host | `shadowrun` |
 
 ## Map families
 

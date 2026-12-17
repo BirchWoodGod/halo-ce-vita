@@ -292,6 +292,14 @@ void ce_payload_put_action_result(struct ce_payload *payload, const struct ce_ac
 	put_bits(payload, (unsigned int)result->dropped, 9);
 }
 
+/* a grenade count in its 3 bits: more than 7 is sent as 7 (Gearbox's
+netcode holds no more: a count past it would wrap, 8 reading as none);
+c20's engine/netcode page, game issue #2115 */
+static void put_grenade_count(struct ce_payload *payload, int count)
+{
+	put_bits(payload, (unsigned int)(count < 0 ? 0 : count > 7 ? 7 : count), 3);
+}
+
 void ce_payload_put_biped_create(struct ce_payload *payload, const struct ce_biped_create *biped)
 {
 	int index;
@@ -308,8 +316,8 @@ void ce_payload_put_biped_create(struct ce_payload *payload, const struct ce_bip
 	put_zero_velocity(payload);
 	/* (the second grenade type's count first: a 1.0.10 client takes the
 	first number for its plasma grenades, as its HUD shows) */
-	put_bits(payload, (unsigned int)biped->grenades[1], 3);
-	put_bits(payload, (unsigned int)biped->grenades[0], 3);
+	put_grenade_count(payload, biped->grenades[1]);
+	put_grenade_count(payload, biped->grenades[0]);
 	put_bits(payload, (unsigned int)biped->body, 3);
 	put_bits(payload, (unsigned int)biped->shield, 6);
 	put_bits(payload, (unsigned int)biped->unknown_boolean_b, 1);
@@ -511,8 +519,8 @@ void ce_payload_put_biped_update(struct ce_payload *payload, const struct ce_bip
 	put_bits(payload, update->apply_shield ? 1 : 0, 1);
 	/* (the second grenade type's count first: a 1.0.10 client takes the
 	first number for its plasma grenades, as its HUD shows) */
-	put_bits(payload, (unsigned int)update->grenades[1], 3);
-	put_bits(payload, (unsigned int)update->grenades[0], 3);
+	put_grenade_count(payload, update->grenades[1]);
+	put_grenade_count(payload, update->grenades[0]);
 	put_bits(payload, (unsigned int)update->body, 3);
 	put_bits(payload, (unsigned int)update->shield, 6);
 	put_bits(payload, (unsigned int)update->unknown_boolean, 1);

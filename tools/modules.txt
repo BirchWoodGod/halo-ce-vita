@@ -51,6 +51,7 @@ port/android/vulkan/glslang/empty.cpp                               platform/and
 port/console/game/bitmap_byte_order.c                               console           console-game
 port/console/game/cache_byte_swap.c                                 console           console-game
 port/console/game/console_perf_log.c                                console           console-game
+port/console/game/map_load_timing.c                                 console           console-game
 port/console/game/tag_byte_swap.c                                   console           console-game
 port/console/game/tag_byte_swap_tables.c                            console           console-game
 
@@ -288,9 +289,11 @@ port/linux/game/medal_hud.c                                         ui          
 port/linux/game/menu_controls.c                                     ui                port-game
 port/linux/game/menu_delta_profile.c                                ui                port-game
 port/linux/game/menu_direct_ip.c                                    ui                port-game
+port/linux/game/menu_find_game.c                                    ui                port-game
 port/linux/game/menu_functions.c                                    ui                port-game
 port/linux/game/menu_game_setup.c                                   ui                port-game
 port/linux/game/menu_main.c                                         ui                port-game
+port/linux/game/menu_map_select.c                                   ui                port-game
 port/linux/game/menu_pictures.c                                     ui                port-game
 port/linux/game/menu_profile_edit.c                                     ui                port-game
 port/linux/game/menu_profiles.c                                     ui                port-game
@@ -323,7 +326,9 @@ port/linux/game/network_rules.c                                     online-core 
 port/linux/game/network_test.c                                      debug-tools       port-game
 port/linux/game/object_bounds_cache.c                               render            port-game
 port/linux/game/opence_welcome.c                                    online-core       port-game
+port/linux/game/opensauce_additive.c                                modes/opensauce   port-game
 port/linux/game/opensauce_bsp_sets.c                                modes/opensauce   port-game
+port/linux/game/opensauce_initc.c                                   modes/opensauce   port-game
 port/linux/game/opensauce_map.c                                     modes/opensauce   port-game
 port/linux/game/opensauce_maps.c                                    modes/opensauce   port-game
 port/linux/game/opensauce_mod_sets.c                                modes/opensauce   port-game
@@ -353,6 +358,16 @@ port/linux/game/report_player.c                                     online-core 
 port/linux/game/rocket_lighting.c                                   render            port-game
 port/linux/game/script_rcon.c                                       lua               port-game
 port/linux/game/server_browser.c                                    online-core       port-game
+port/linux/game/shadowrun_abilities.c                               modes/shadowrun   port-game
+port/linux/game/shadowrun_buy_menu.c                                modes/shadowrun   port-game
+port/linux/game/shadowrun_content.c                                 modes/shadowrun   port-game
+port/linux/game/shadowrun_layouts.c                                 modes/shadowrun   port-game
+port/linux/game/shadowrun_test_carry.c                                 modes/shadowrun   port-game
+port/linux/game/shadowrun_grapple.c                                 modes/shadowrun   port-game
+port/linux/game/shadowrun_enemies.c                                 modes/shadowrun   port-game
+port/linux/game/shadowrun_functions.c                               modes/shadowrun   port-game
+port/linux/game/shadowrun_mode.c                                    modes/shadowrun   port-game
+port/linux/game/shadowrun_network.c                                 modes/shadowrun   port-game
 port/linux/game/spv3_initc.c                                        modes/spv3        port-game
 port/linux/game/spv3_mode.c                                         modes/spv3        port-game
 port/linux/game/stats_log.c                                         debug-tools       port-game
@@ -378,6 +393,7 @@ port/linux/game/tag_schema_opensauce.c                              modes/opensa
 port/linux/game/tag_schema_pc.c                                     content           port-game       validator
 port/linux/game/tag_schema_render.c                                 content           port-game       validator
 port/linux/game/tag_schema_scenario.c                               content           port-game       validator
+port/linux/game/tag_schema_shadowrun.c                              modes/shadowrun   port-game       validator
 port/linux/game/tag_validate.c                                      content           port-game       validator-main
 port/linux/game/tag_validate_report.c                               content           port-game
 port/linux/game/team_change.c                                       online-core       port-game
@@ -477,6 +493,7 @@ port/linux/src/map_art.c                                            content     
 port/linux/src/map_compressed.c                                     content           platform
 port/linux/src/map_compressed_files.c                               content           platform
 port/linux/src/map_download.c                                       downloads         platform
+port/linux/src/map_facts.c                                          content           platform
 port/linux/src/map_file_hash.c                                      content           platform
 port/linux/src/map_host_download.c                                  downloads         platform
 port/linux/src/map_index.c                                          content           platform
@@ -835,6 +852,7 @@ source/game/game_engine_list.c                                      decomp      
 source/game/game_engine_multiplayer_sounds.c                        decomp            game
 source/game/game_engine_oddball.c                                   decomp            game
 source/game/game_engine_race.c                                      decomp            game
+source/game/game_engine_shadowrun.c                                 decomp            game
 source/game/game_engine_slayer.c                                    decomp            game
 source/game/game_engine_stub.c                                      decomp            game
 source/game/game_engine_terminator.c                                decomp            game
@@ -980,6 +998,8 @@ source/networking/network_game_ui.c                                 decomp      
 source/networking/network_messages.c                                decomp            game
 source/networking/network_server_manager.c                          decomp            game
 source/networking/network_server_message_handler.c                  decomp            game
+source/networking/opence_wire.c                                     decomp            game
+source/networking/opence_wire_game.c                                decomp            game
 source/networking/telnet_console.c                                  decomp            game            variadic-prototypes
 source/objects/damage.c                                             decomp            game            console-hot-unit
 source/objects/damage_effect_definitions.c                          decomp            game

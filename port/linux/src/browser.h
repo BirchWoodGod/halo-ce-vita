@@ -74,6 +74,9 @@ struct browser_game
 	short engine;
 	short players;
 	short maximum_players;
+	/* the bots among players, as its host's public listing says them
+	(p2p_listing's bot_count; 0 when it doesn't) */
+	short bots;
 	unsigned char open;
 	unsigned char teams;
 	unsigned short version;
