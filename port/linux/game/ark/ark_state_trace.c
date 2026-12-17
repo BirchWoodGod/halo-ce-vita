@@ -28,7 +28,8 @@ the determinism check hashes the state), one row per player with a unit:
 
 (velocities in world units a second, vitality as fractions of the maximum,
 angles in radians; floats printed so that they read back to the same bits;
-h_* are FNV-1a digests of the objects', actors' and player unit's state).
+h_* are FNV-1a digests of the objects', actors' and player unit's state;
+h_objects is the determinism check's own "objects=" hash, determinism_check.c).
 A tick with no player unit gets one row with player -1 and the globals. The
 main menu's ticks are left out, as the determinism check's are. The header
 names the game (halo1, or the mode's halo2 / halo3: ark_mode_game).
@@ -145,25 +146,13 @@ static void state_trace_actors_header(
 		"berserk,vehicle,seat\n", STATE_TRACE_VERSION, (int)TICKS_PER_SECOND);
 }
 
-/* FNV-1a, 64 bits (as determinism_check.c's) */
-static unsigned long long state_trace_hash(
-	unsigned long long hash,
-	void const *data,
-	size_t size)
-{
-	unsigned char const *bytes = (unsigned char const *)data;
-	size_t index;
-
-	for (index = 0; index < size; index++)
-	{
-		hash ^= bytes[index];
-		hash *= 0x100000001B3ULL;
-	}
-	return hash;
-}
+/* (determinism_check.c's: its FNV-1a, 64 bits, and its hash of every
+object, the determinism check's own "objects=") */
+unsigned long long determinism_check_hash(unsigned long long hash, void const *data, size_t size);
+unsigned long long determinism_check_objects_hash(long *count);
 
 #define TRACE_HASH_START 0xCBF29CE484222325ULL
-#define TRACE_HASH(hash, field) ((hash) = state_trace_hash((hash), &(field), sizeof(field)))
+#define TRACE_HASH(hash, field) ((hash) = determinism_check_hash((hash), &(field), sizeof(field)))
 
 /* (HALO_STATE_TRACE_ACTORS) one actor's row: its unit's character (the
 unit's tag name, last part), team, position, vitality fractions, this
@@ -240,7 +229,7 @@ void ark_state_trace_tick(
 	FILE *file;
 	long tick;
 	unsigned long seed;
-	unsigned long long objects_hash = TRACE_HASH_START;
+	unsigned long long objects_hash;
 	unsigned long long actors_hash = TRACE_HASH_START;
 	long object_count = 0;
 	long actor_count = 0;
@@ -271,6 +260,8 @@ void ark_state_trace_tick(
 		map_written = TRUE;
 	}
 	seed = get_random_seed();
+	objects_hash = determinism_check_objects_hash(&object_count);
+	if (state_trace_globals.objects)
 	{
 		struct object_iterator objects;
 
@@ -278,31 +269,16 @@ void ark_state_trace_tick(
 		while (object_iterator_next(&objects))
 		{
 			struct object_datum *object = object_get(objects.index);
+			char const *name = tag_get_name(object->definition_index);
+			char const *slash = name ? strrchr(name, '\\') : NULL;
 
-			TRACE_HASH(objects_hash, objects.index);
-			TRACE_HASH(objects_hash, object->definition_index);
-			TRACE_HASH(objects_hash, object->object.parent_object_index);
-			TRACE_HASH(objects_hash, object->object.position);
-			TRACE_HASH(objects_hash, object->object.translational_velocity);
-			TRACE_HASH(objects_hash, object->object.angular_velocity);
-			TRACE_HASH(objects_hash, object->object.forward);
-			TRACE_HASH(objects_hash, object->object.up);
-			TRACE_HASH(objects_hash, object->object.body_vitality);
-			TRACE_HASH(objects_hash, object->object.shield_vitality);
-			if (state_trace_globals.objects)
-			{
-				char const *name = tag_get_name(object->definition_index);
-				char const *slash = name ? strrchr(name, '\\') : NULL;
-
-				fprintf(state_trace_globals.objects, "%ld,%ld,%s,%ld,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
-					tick, (long)objects.index, slash ? slash + 1 : name ? name : "", (long)object->object.parent_object_index,
-					object->object.position.x, object->object.position.y, object->object.position.z,
-					object->object.translational_velocity.i * TICKS_PER_SECOND,
-					object->object.translational_velocity.j * TICKS_PER_SECOND,
-					object->object.translational_velocity.k * TICKS_PER_SECOND,
-					object->object.body_vitality, object->object.shield_vitality);
-			}
-			object_count++;
+			fprintf(state_trace_globals.objects, "%ld,%ld,%s,%ld,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
+				tick, (long)objects.index, slash ? slash + 1 : name ? name : "", (long)object->object.parent_object_index,
+				object->object.position.x, object->object.position.y, object->object.position.z,
+				object->object.translational_velocity.i * TICKS_PER_SECOND,
+				object->object.translational_velocity.j * TICKS_PER_SECOND,
+				object->object.translational_velocity.k * TICKS_PER_SECOND,
+				object->object.body_vitality, object->object.shield_vitality);
 		}
 	}
 	if (actor_data)
