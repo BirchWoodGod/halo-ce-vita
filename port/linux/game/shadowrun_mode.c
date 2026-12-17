@@ -45,6 +45,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 boolean shadowrun_mode_active(
 	void)
@@ -62,6 +64,31 @@ boolean shadowrun_mode_active(
 		active = pack && !_stricmp(pack, SHADOWRUN_MODE_PACK_ID);
 	}
 	return active ? TRUE : FALSE;
+#endif
+}
+
+boolean shadowrun_mode_map_file(
+	char const *map,
+	char *file,
+	long size)
+{
+#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
+	const char *platform_game_assets_alias_file(const char *pack, const char *alias);
+	char const *real;
+
+	if (!map || !shadowrun_mode_active())
+		return FALSE;
+	real = platform_game_assets_alias_file(SHADOWRUN_MODE_PACK_ID, map);
+	if (!real)
+		return FALSE;
+	if (file && size > 0)
+		snprintf(file, (size_t)size, "%s", real);
+	return TRUE;
+#else
+	(void)map;
+	(void)file;
+	(void)size;
+	return FALSE;
 #endif
 }
 
@@ -127,6 +154,52 @@ boolean shadowrun_mode_open_map_2005(
 	char const *build = cache_files_open_build();
 
 	return build && content_map_build_of(build, 0x20) == CONTENT_MAP_BUILD_SHADOWRUN_2005 ? TRUE : FALSE;
+}
+
+/* ---------- which Shadowrun (shadowrun.version) */
+
+static char const *const shadowrun_version_names[NUMBER_OF_SHADOWRUN_VERSIONS] =
+{
+	"complete", "2004", "2005", "r6",
+};
+
+/* (a client's: the host's, NONE none) */
+static short shadowrun_host_version = NONE;
+
+char const *shadowrun_mode_version_name(
+	short version)
+{
+	return version >= 0 && version < NUMBER_OF_SHADOWRUN_VERSIONS ? shadowrun_version_names[version] : "complete";
+}
+
+void shadowrun_mode_set_host_version(
+	short version)
+{
+	shadowrun_host_version = version >= 0 && version < NUMBER_OF_SHADOWRUN_VERSIONS ? version : NONE;
+}
+
+short shadowrun_mode_version(
+	void)
+{
+	char const *config_string(char const *name);
+	char const *value;
+	char const *content;
+	short version;
+
+	if (shadowrun_host_version != NONE)
+		return shadowrun_host_version;
+	/* (config.toml's [shadowrun] version, or HALO_SHADOWRUN_VERSION; the
+	older HALO_SHADOWRUN_CONTENT=2004 or 2005 the same) */
+	value = config_string("shadowrun.version");
+	content = getenv("HALO_SHADOWRUN_CONTENT");
+	if ((!value || !*value || !strcmp(value, "complete")) && content && *content)
+		value = content;
+	for (version = 0; value && version < NUMBER_OF_SHADOWRUN_VERSIONS; version++)
+	{
+		if (!_stricmp(value, shadowrun_version_names[version]))
+			return version;
+	}
+	return _shadowrun_version_complete;
 }
 
 /* each feature's default style: the better build's on every map (2005's

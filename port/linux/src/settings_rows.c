@@ -301,6 +301,12 @@ static const char *const match_timer_choices[] = { "off", "remaining", "elapsed"
 static const char *const follow_camera_choices[] = { "off", "long_waits", "always", NULL };
 /* (the Shadowrun prototype's mode: its two builds' looks) */
 static const char *const shadowrun_build_choices[] = { "2004", "2005", NULL };
+/* (which Shadowrun: the complete game, or one build as it shipped) */
+static const char *const shadowrun_version_choices[] = { "complete", "2004", "2005", "r6", NULL };
+static const char *const shadowrun_version_names[] = { "COMPLETE", "2004", "2005", "R6", NULL };
+/* (its menus: the three builds' ui.map) */
+static const char *const shadowrun_menus_choices[] = { "2004", "2005", "r6", NULL };
+static const char *const shadowrun_menus_names[] = { "2004", "2005", "R6", NULL };
 /* (the wheel: 2004's, and the 2005 build's seven assignment schemes, its
 maps' own first) */
 static const char *const shadowrun_wheel_choices[] = { "2004", "2005", "2005-0", "2005-1", "2005-2", "2005-3", "2005-4",
@@ -473,9 +479,12 @@ static const struct settings_row settings_rows[] =
 	  _restart_in_game, 0 },
 	{ _in_guide, "MISSION ORDER", "game.mcc_campaigns", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "FORGE", "game.forge", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "VERSION", "shadowrun.version", _kind_choices, shadowrun_version_choices, shadowrun_version_names, 0,
+		0 },
 	{ _in_guide, "HUD", "shadowrun.hud", _kind_choices, shadowrun_build_choices, NULL, 0, 0 },
 	{ _in_guide, "WHEEL", "shadowrun.wheel", _kind_choices, shadowrun_wheel_choices, shadowrun_wheel_names, 0, 0 },
 	{ _in_guide, "BUY MENU", "shadowrun.buy_menu", _kind_choices, shadowrun_build_choices, NULL, 0, 0 },
+	{ _in_guide, "MENUS", "shadowrun.menus", _kind_choices, shadowrun_menus_choices, shadowrun_menus_names, 1, 0 },
 	{ _in_guide, "OBJECTIVE MARKER", "shadowrun.objective_marker", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "CAMPAIGN LOADOUT", "shadowrun.campaign_loadout", _kind_choices, shadowrun_loadout_choices,
 		shadowrun_loadout_names, 0, 0 },
@@ -1059,7 +1068,8 @@ static const char *const about_lines[] =
 settings_page_count) */
 static const char *const shadowrun_lines[] =
 {
-	"shadowrun.hud", "shadowrun.wheel", "shadowrun.buy_menu", "shadowrun.objective_marker",
+	"shadowrun.version", "shadowrun.hud", "shadowrun.wheel", "shadowrun.buy_menu", "shadowrun.menus",
+	"shadowrun.objective_marker",
 	"shadowrun.campaign_loadout", "shadowrun.summon_elemental",
 	"shadowrun.tree_of_life", "shadowrun.dynamic_difficulty", "shadowrun.unused_enemies", NULL
 };

@@ -22,4 +22,8 @@ void shadowrun_content_tags_loaded(char const *scenario_name);
 or a 2004 map it was brought into (its buy menu's 2005 rows) */
 boolean shadowrun_content_2005(void);
 
+/* the version of the game (shadowrun_mode_version) the open map's tags
+were merged as, NONE for a map of the 2005 build's or none merged */
+short shadowrun_content_version_played(void);
+
 #endif

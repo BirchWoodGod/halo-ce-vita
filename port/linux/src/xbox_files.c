@@ -648,6 +648,75 @@ static const struct
 
 #define PLATFORM_GAME_ASSETS_COUNT ((int)(sizeof(platform_game_assets) / sizeof(platform_game_assets[0])))
 
+/* a file of one game's folder read under a name of its own, where another
+of its pack's folders has a file of the same name first: RNA Yard R6's
+carousel.map, which the 2004 build's carousel.map would hide, played as
+carousel_r6. Only the name in the game changes: the file on disk keeps its
+own (and its hash, launcher.c's) */
+static const struct
+{
+	const char *pack;
+	const char *alias;
+	const char *game;
+	const char *file;
+	const char *title;
+} platform_game_assets_aliases[] =
+{
+	{ "s", "carousel_r6", "shadowrun_r6", "carousel", "RNA Yard R6" },
+	/* (the 2004 build's menus, whose logo the newer menus show:
+	shadowrun_content.c; no map of the lists, no title) */
+	{ "s", "ui_2004", "shadowrun", "ui", NULL },
+};
+
+#define PLATFORM_GAME_ASSETS_ALIAS_COUNT \
+	((int)(sizeof(platform_game_assets_aliases) / sizeof(platform_game_assets_aliases[0])))
+
+const char *platform_game_assets_alias(int index, const char **pack, const char **title)
+{
+	if (index < 0 || index >= PLATFORM_GAME_ASSETS_ALIAS_COUNT)
+		return NULL;
+	if (pack)
+		*pack = platform_game_assets_aliases[index].pack;
+	if (title)
+		*title = platform_game_assets_aliases[index].title;
+	return platform_game_assets_aliases[index].alias;
+}
+
+/* the file an alias of a pack's is read from (its name without .map), NULL
+for a name that is no alias */
+const char *platform_game_assets_alias_file(const char *pack, const char *alias)
+{
+	int index;
+
+	for (index = 0; index < PLATFORM_GAME_ASSETS_ALIAS_COUNT; index++)
+	{
+		if (pack && alias && !strcasecmp(pack, platform_game_assets_aliases[index].pack) &&
+			!strcasecmp(alias, platform_game_assets_aliases[index].alias))
+		{
+			return platform_game_assets_aliases[index].file;
+		}
+	}
+	return NULL;
+}
+
+/* the folder whose menus (ui.map) the Shadowrun mode plays, by its setting
+shadowrun.menus (2004, 2005 or r6: the newest, R6's, by default), NULL
+where HALO_SHADOWRUN_BUILD puts one build's folder first for every file */
+static const char *game_assets_menus_game(void)
+{
+	const char *build = getenv("HALO_SHADOWRUN_BUILD");
+	const char *menus;
+
+	if (build && build[0])
+		return NULL;
+	menus = config_string("shadowrun.menus");
+	if (menus && !strcasecmp(menus, "2004"))
+		return "shadowrun";
+	if (menus && !strcasecmp(menus, "2005"))
+		return "shadowrun_2005";
+	return "shadowrun_r6";
+}
+
 const char *platform_game_assets_game(int index, const char **pack)
 {
 	if (index < 0 || index >= PLATFORM_GAME_ASSETS_COUNT)
@@ -694,7 +763,7 @@ there. Of a pack with several, the first (game_assets_order) whose folder
 has file (its first part: a name in the folder) when one is given, else
 the first there; its game in game */
 static int game_assets_maps_folder(const char *pack, unsigned long pack_length, const char *file,
-	char *folder, unsigned long size, const char **found_game)
+	char *folder, unsigned long size, const char **found_game, char *alias_file)
 {
 	const char *game;
 	char name[64], on_disk[256], assets[1100], candidate[1400], file_name[256];
@@ -712,6 +781,50 @@ static int game_assets_maps_folder(const char *pack, unsigned long pack_length, 
 			file_name[length] = file[length];
 		}
 		file_name[length] = 0;
+	}
+	/* (a name of its own of one folder's file: platform_game_assets_aliases) */
+	for (index = 0; file_name[0] && index < PLATFORM_GAME_ASSETS_ALIAS_COUNT; index++)
+	{
+		char alias[80];
+
+		snprintf(alias, sizeof(alias), "%s.map", platform_game_assets_aliases[index].alias);
+		if (strlen(platform_game_assets_aliases[index].pack) != pack_length ||
+			strncasecmp(platform_game_assets_aliases[index].pack, pack, pack_length) || strcasecmp(file_name, alias))
+		{
+			continue;
+		}
+		snprintf(name, sizeof(name), "assets_%s", platform_game_assets_aliases[index].game);
+		if (!posix_find_entry_case_insensitive(platform_data_root(), name, on_disk, sizeof(on_disk)))
+			return 0;
+		snprintf(assets, sizeof(assets), "%s/%s", platform_data_root(), on_disk);
+		if (!posix_find_entry_case_insensitive(assets, "maps", on_disk, sizeof(on_disk)))
+			return 0;
+		if (found_game)
+			*found_game = platform_game_assets_aliases[index].game;
+		if (alias_file)
+			snprintf(alias_file, 64, "%s.map", platform_game_assets_aliases[index].file);
+		return snprintf(folder, size, "%s/%s", assets, on_disk) < (int)size;
+	}
+	/* (the Shadowrun mode's menus from the build its setting names, where
+	that folder has them) */
+	if (file_name[0] && !strcasecmp(file_name, "ui.map") && pack_length == 1 && !strncasecmp(pack, "s", 1) &&
+		(game = game_assets_menus_game()) != NULL)
+	{
+		snprintf(name, sizeof(name), "assets_%s", game);
+		if (posix_find_entry_case_insensitive(platform_data_root(), name, on_disk, sizeof(on_disk)))
+		{
+			snprintf(assets, sizeof(assets), "%s/%s", platform_data_root(), on_disk);
+			if (posix_find_entry_case_insensitive(assets, "maps", on_disk, sizeof(on_disk)))
+			{
+				snprintf(candidate, sizeof(candidate), "%s/%s", assets, on_disk);
+				if (posix_find_entry_case_insensitive(candidate, file_name, on_disk, sizeof(on_disk)))
+				{
+					if (found_game)
+						*found_game = game;
+					return snprintf(folder, size, "%s", candidate) < (int)size;
+				}
+			}
+		}
 	}
 	for (position = 0; position < PLATFORM_GAME_ASSETS_COUNT; position++)
 	{
@@ -752,7 +865,8 @@ int platform_game_assets_present(const char *pack, char *game, unsigned long gam
 	char folder[1200];
 	const char *found_game = NULL;
 
-	if (!pack || !game_assets_maps_folder(pack, (unsigned long)strlen(pack), NULL, folder, sizeof(folder), &found_game))
+	if (!pack || !game_assets_maps_folder(pack, (unsigned long)strlen(pack), NULL, folder, sizeof(folder), &found_game,
+		NULL))
 		return 0;
 	snprintf(game, game_size, "%s", found_game ? found_game : "");
 	return 1;
@@ -770,8 +884,22 @@ static void translate_game_assets(const char *cursor, char *resolved, unsigned l
 		return;
 	for (length = 5; cursor[length] && cursor[length] != '\\' && cursor[length] != '/'; length++)
 		;
-	if (game_assets_maps_folder(cursor + 5, length - 5, cursor + length, resolved, size, NULL))
-		*rest = cursor + length;
+	{
+		/* (a file read by a name of its own: the rest is its own name) */
+		static __thread char alias_rest[80];
+		char alias_file[64];
+
+		alias_file[0] = 0;
+		if (game_assets_maps_folder(cursor + 5, length - 5, cursor + length, resolved, size, NULL, alias_file))
+		{
+			*rest = cursor + length;
+			if (alias_file[0])
+			{
+				snprintf(alias_rest, sizeof(alias_rest), "/%s", alias_file);
+				*rest = alias_rest;
+			}
+		}
+	}
 }
 
 /* the save root's folder of the drives (platform_save_drive_folder) */

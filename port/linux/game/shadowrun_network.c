@@ -45,6 +45,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_network.h"
 #include "shadowrun_abilities.h"
 #include "shadowrun_buy_menu.h"
+#include "shadowrun_content.h"
+#include "interface/hud_messaging.h"
+
+#include <stdio.h>
 #ifdef HALO_GAME_BROWSER
 #include "../src/delta_wire.h"
 #include "../src/delta_peer.h"
@@ -188,6 +192,8 @@ static void shadowrun_network_send_state(
 	if (round.game_over) flags |= 0x08;
 	if (round.artifact_taken) flags |= 0x10;
 	if (round.capturing) flags |= 0x20;
+	/* (the host's version of the game, shadowrun.version: 0x40 and 0x80) */
+	flags |= (byte)((shadowrun_mode_version() & 3) << 6);
 	message[0] = SHADOWRUN_NETWORK_VERSION;
 	message[1] = flags;
 	put16(message + 2, PIN(round.round, 0, 0xFFFF));
@@ -310,6 +316,37 @@ static void shadowrun_network_host_request(
 
 /* ---------- a client */
 
+/* the host's version of the game (shadowrun.version), played here from the
+next map on where this machine's differs, and said once to its players:
+the tags of a map are merged as it loads (shadowrun_content.c) */
+static void shadowrun_network_host_version(
+	short version)
+{
+	static short told = NONE;
+	short played = shadowrun_content_version_played();
+	wchar_t message[HUD_MESSAGE_MAXIMUM_LENGTH + 1];
+	char text[HUD_MESSAGE_MAXIMUM_LENGTH + 1];
+	short local_player_index;
+	int index;
+
+	if (version == shadowrun_mode_version() && (played == NONE || played == version))
+		return;
+	shadowrun_mode_set_host_version(version);
+	if (played == NONE || played == version || told == version)
+		return;
+	told = version;
+	shadowrun_mode_log("network: the host plays version %s, this map loaded as %s: the host's from the next map",
+		shadowrun_mode_version_name(version), shadowrun_mode_version_name(played));
+	snprintf(text, sizeof(text), "Host plays Shadowrun %s: yours from next map",
+		version == _shadowrun_version_complete ? "Complete" : version == _shadowrun_version_r6 ? "R6" :
+		shadowrun_mode_version_name(version));
+	for (index = 0; text[index]; index++)
+		message[index] = (wchar_t)(unsigned char)text[index];
+	message[index] = 0;
+	for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
+		hud_print_message(local_player_index, message);
+}
+
 static void shadowrun_network_client_state(
 	void *context,
 	unsigned char const *bytes,
@@ -334,6 +371,7 @@ static void shadowrun_network_client_state(
 	round.game_over = (bytes[1] & 0x08) != 0;
 	round.artifact_taken = (bytes[1] & 0x10) != 0;
 	round.capturing = (bytes[1] & 0x20) != 0;
+	shadowrun_network_host_version((short)(bytes[1] >> 6));
 	round.round = get16u(bytes + 2);
 	round.team_rounds[0] = get16u(bytes + 4);
 	round.team_rounds[1] = get16u(bytes + 6);

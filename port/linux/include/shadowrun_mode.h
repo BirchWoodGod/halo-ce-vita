@@ -49,8 +49,33 @@ boolean shadowrun_mode_active(void);
 /* whether a header's build (size bytes of it at most) is one of the
 prototype's: 2004's 02.03.22.0274 or 2005's 01.12.07.0132 */
 boolean shadowrun_mode_build(char const *build, unsigned long size);
+
+/* the file a map of the mode is read from when its name is another's
+(carousel_r6: RNA Yard R6's carousel.map, port/linux/src/xbox_files.c),
+written to file; FALSE for any other map or outside the mode */
+boolean shadowrun_mode_map_file(char const *map, char *file, long size);
 /* the open map is the 2005 build's (its layouts and rules) */
 boolean shadowrun_mode_open_map_2005(void);
+
+/* which Shadowrun is played (shadowrun.version): the complete game (the
+builds' content combined, the most finished version of each clash:
+shadowrun_content.c), or one build as it shipped: the 2004 build's maps
+alone, or the 2005 build's or RNA Yard R6's version of every tag both have.
+A client plays the host's (shadowrun_network.c) */
+enum
+{
+	_shadowrun_version_complete = 0,
+	_shadowrun_version_2004,
+	_shadowrun_version_2005,
+	_shadowrun_version_r6,
+	NUMBER_OF_SHADOWRUN_VERSIONS
+};
+short shadowrun_mode_version(void);
+/* its name, as the setting has it ("complete", "2004", "2005", "r6") */
+char const *shadowrun_mode_version_name(short version);
+/* (a client) the host's version, played in place of the setting until a
+game this machine hosts or plays alone (NONE: the setting's) */
+void shadowrun_mode_set_host_version(short version);
 
 /* where its two builds draw or play a feature differently, both are kept
 as styles, one picked per feature (shadowrun_mode_style): its default
