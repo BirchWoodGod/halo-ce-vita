@@ -141,7 +141,8 @@ static void operand(struct xgpu_text *text, const DWORD *instruction, char which
 		break;
 	case _mux_constant:
 		if (relative)
-			xgpu_text_append(text, "c[clamp(a0 + %lu, 0, %d)]", field(instruction, 1, 13, 8), XGPU_VERTEX_CONSTANT_COUNT - 1);
+			xgpu_text_append(text, "c[int(clamp(nv2a_a0 + %lu.0, 0.0, %d.0))]", field(instruction, 1, 13, 8),
+				XGPU_VERTEX_CONSTANT_COUNT - 1);
 		else
 			xgpu_text_append(text, "c[%lu]", field(instruction, 1, 13, 8));
 		break;
@@ -458,7 +459,12 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 		"\tvec4 oT0 = vec4(0.0, 0.0, 0.0, 1.0), oT1 = vec4(0.0, 0.0, 0.0, 1.0);\n"
 		"\tvec4 oT2 = vec4(0.0, 0.0, 0.0, 1.0), oT3 = vec4(0.0, 0.0, 0.0, 1.0);\n"
 		"\tvec4 oFog = vec4(1.0), oPts = vec4(point_size), oUnused = vec4(0.0);\n"
-		"\tint a0 = 0;\n"
+		/* the address register, a whole number kept as a float, and the
+		constants it picks clamped as floats: a stricter compiler (Wine's
+		"Gladio" OpenGL 3.3) had no integer clamp and took the name a0 for
+		a float it could not assign, and every skinned model's shader
+		failed there (#2827) */
+		"\tfloat nv2a_a0 = 0.0;\n"
 		"\tvec4 A, B, C, mac, ilu;\n");
 	xgpu_text_append(&text, "\tvec4 clip_position = vec4(0.0);\n\tbool clip_captured = false;\n");
 
@@ -538,7 +544,7 @@ char *nv2a_vertex_shader_to_glsl(const DWORD *instructions, unsigned long instru
 		/* results are written only after both units have read their inputs */
 		if (mac == _mac_arl)
 		{
-			xgpu_text_append(&text, "\ta0 = int(floor(mac.x + 0.001));\n");
+			xgpu_text_append(&text, "\tnv2a_a0 = floor(mac.x + 0.001);\n");
 		}
 		else if (mac != _mac_nop && mac_mask)
 		{
