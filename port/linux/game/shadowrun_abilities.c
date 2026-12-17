@@ -92,7 +92,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <math.h>
 #include <stdlib.h>
-#include <strings.h>
 #include <string.h>
 
 /* ---------- constants */
@@ -3262,7 +3261,7 @@ boolean shadowrun_abilities_recording_command(
 		if (!strcmp(name, "list"))
 			shadowrun_mode_log("recording: %d %s, %.1f s", (int)index, recording->name,
 				(real)recording->length_in_ticks / TICKS_PER_SECOND);
-		else if (!strcasecmp(name, recording->name))
+		else if (!_stricmp(name, recording->name))
 			break;
 	}
 	if (!strcmp(name, "list"))
@@ -3278,7 +3277,7 @@ boolean shadowrun_abilities_recording_command(
 
 		for (name_index = 0; name_index < scenario->object_names.count; name_index++)
 		{
-			if (!strcasecmp(TAG_BLOCK_GET_ELEMENT(&scenario->object_names, name_index, struct scenario_object_name)->name, object_name))
+			if (!_stricmp(TAG_BLOCK_GET_ELEMENT(&scenario->object_names, name_index, struct scenario_object_name)->name, object_name))
 				break;
 		}
 		unit_index = name_index < scenario->object_names.count ? object_index_from_name_index(name_index) : NONE;
