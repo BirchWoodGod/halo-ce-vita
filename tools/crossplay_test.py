@@ -12,7 +12,7 @@ an OpenCE client and one of ours (--server).
     python3 tools/crossplay_test.py build --repo . --ref v0.7.0b --out /tmp/ours --server
     python3 tools/crossplay_test.py build --repo ../opence --ref build-145 --out /tmp/theirs
     python3 tools/crossplay_test.py run \\
-        --ours /tmp/ours/build/linux/chupathingy --theirs /tmp/theirs/build/linux/halo \\
+        --ours /tmp/ours/build/linux/chupathingy --theirs /tmp/theirs/build/linux/opence \\
         --server /tmp/ours/build/server-x86/chupathingyce-server \\
         --maps ~/halo/maps --ours-table table.json --work /tmp/crossplay --out result.json
     python3 tools/crossplay_test.py check --work /tmp/crossplay --out result.json
@@ -86,6 +86,17 @@ The result, JSON:
         "detail": "...", "baseline_fails": false}, ...}, "warnings": [...],
         "versions": [...], "logs": "<folder>"}, ...]}
 
+OpenCE's game is build/linux/opence from build-616; build/linux/halo is a
+launcher that starts the opence beside it (and was the game before). Either
+works as --theirs: each copy gets the other one too where it is there.
+
+A copy that exits by itself within a few seconds, with an error status and
+before its network test logs anything, never started (a binary or a library
+missing beside it): its direction's versions step (the server's join steps)
+says "the build did not start (exited in N s: its last output line)", and
+the result marks the direction "did_not_start", which is not a cross-play
+result.
+
 Exit status 0 for a pass, 1 for a fail, 2 for a broken run (a binary or the
 maps missing). Linux (loopback addresses 127.0.0.10 to .79 need nothing set
 up there); 3 to 4 minutes, every direction at once, 11 copies at most.
@@ -121,6 +132,8 @@ SECOND_GAME_PLAY = 30     # seconds of the second game (CTF) played before a dir
 QUIET_LIMIT = 45          # ... or seconds the host logs no play after the first game, before it ends
 NO_GAME_LIMIT = 90        # ... or seconds with no game at all
 HARD_LIMIT = 300          # everything stops
+EARLY_EXIT = 10           # a copy that exits by itself (error status) within this many seconds,
+                          # before its network test logs a line, did not start
 SERVER_RUN_SECONDS = 120
 GRIFBALL_LATE_AT = 8      # seconds into the Grifball game the second OpenCE client joins it
 GRIFBALL_PLAY = 45        # seconds of the Grifball game played before the direction ends
@@ -131,6 +144,10 @@ GRIFBALL_PLAY = 45        # seconds of the Grifball game played before the direc
 # test's clients do, 5 s after joining, and again in each lobby), and drops
 # a lobby quiet for 15 s, so the second game's start is a race it can lose.
 THEIR_HOST_QUIRKS = {"next_game"}
+
+# an OpenCE build's game and its launcher: whichever --theirs names, the
+# other is copied beside it too (build-616 on: halo starts the opence beside it)
+SIBLINGS = ("opence", "halo")
 
 TICKS_PER_SECOND = 30
 DEATH_SEEN_TICKS = 2 * TICKS_PER_SECOND
@@ -164,6 +181,7 @@ class Copy:
         self.process = None
         self.output = None
         self.returncode = None
+        self.started_at = None
         if binary is None:
             return  # (a run's logs read again)
         shutil.rmtree(self.folder, ignore_errors=True)
@@ -171,6 +189,12 @@ class Copy:
             os.makedirs(os.path.join(self.folder, sub))
         self.binary = os.path.join(self.folder, "bin", os.path.basename(binary))
         shutil.copy2(binary, self.binary)
+        # (a launcher's game, or a game's launcher, beside it as in the build)
+        if os.path.basename(binary) in SIBLINGS:
+            for sibling in SIBLINGS:
+                source = os.path.join(os.path.dirname(binary), sibling)
+                if sibling != os.path.basename(binary) and os.path.isfile(source):
+                    shutil.copy2(source, os.path.join(self.folder, "bin", sibling))
         # (a portable build's own libraries, libSDL3.so.0, beside the game,
         # where it loads them from)
         for library in glob.glob(os.path.join(os.path.dirname(binary), "lib*.so*")):
@@ -217,6 +241,7 @@ class Copy:
 
     def start(self):
         self.output = open(os.path.join(self.folder, "out.log"), "wb")
+        self.started_at = time.time()
         self.process = subprocess.Popen([self.binary], cwd=os.path.join(self.folder, "data"), env=self.env,
             stdout=self.output, stderr=subprocess.STDOUT, start_new_session=True)
         log(f"{self.name}: started")
@@ -236,6 +261,10 @@ class Copy:
             self.returncode = "stopped by the test"
         else:
             self.returncode = self.process.returncode
+            # (how long it ran, kept beside its logs for the checks, and for
+            # check's run of them later)
+            with open(os.path.join(self.folder, "exit.json"), "w") as file:
+                json.dump({"status": self.returncode, "seconds": round(time.time() - self.started_at, 1)}, file)
         self.output.close()
         self.process = None
 
@@ -248,6 +277,25 @@ class Copy:
 
     def out(self):
         return self.read("out.log")
+
+    def not_started(self):
+        """How the copy failed to start, or None: it exited by itself with
+        an error status within EARLY_EXIT seconds, its network test having
+        logged nothing (an OpenCE build-616 halo without its opence beside it
+        prints "Expected the opence executable beside halo." and exits 1)"""
+        lines = self.read("exit.json")
+        if not lines:
+            return None
+        try:
+            exited = json.loads("\n".join(lines))
+        except ValueError:
+            return None
+        output = self.out()
+        if exited.get("status") in (0, None) or exited.get("seconds", EARLY_EXIT) >= EARLY_EXIT or \
+                any("network test:" in line for line in output):
+            return None
+        last = next((line.strip() for line in reversed(output) if line.strip()), "no output")
+        return f"the build did not start (exited in {exited['seconds']:.0f} s: {last})"
 
     def debug(self):
         # (ChupathingyCE keeps it in the save root's logs folder since #1148,
@@ -603,6 +651,15 @@ def check_server(server, theirs, ours):
     return steps
 
 
+def not_started(copies):
+    """One line for the copies that never started, or None"""
+    found = [(copy.name.split("/")[-1], copy.not_started()) for copy in copies]
+    found = [(name, text) for name, text in found if text]
+    if not found:
+        return None
+    return "; ".join(f"{name}: {text}" for name, text in found)
+
+
 def stability(copies):
     trouble, warnings = {}, {}
     for copy in copies:
@@ -852,6 +909,11 @@ def play(directions):
                     continue
                 host, client, late, back = direction["live"]
                 if host["copy"].process is None:
+                    # (a host that has exited ends its direction: its clients
+                    # would wait for it until HARD_LIMIT)
+                    if host["copy"].returncode is not None:
+                        for entry in direction["live"]:
+                            entry["until"] = min(entry["until"], now)
                     continue
                 games = progress(host["copy"])
                 if games != direction.get("seen"):
@@ -913,6 +975,16 @@ def report(args, directions, seconds):
             if direction.get("mode"):
                 check_mode(direction["mode"], *copies, steps)
         steps["stability"], warnings = stability(copies)
+        # (a copy that never started: what failed is the run, not cross-play,
+        # whatever the steps say, so the steps that would read as a version
+        # refusal say so)
+        failed_start = not_started(copies)
+        if failed_start:
+            for step_name in ("versions", "join_theirs", "join_ours"):
+                if step_name in steps and not steps[step_name]["pass"]:
+                    steps[step_name]["detail"] = failed_start
+                    steps[step_name]["did_not_start"] = True
+            direction["did_not_start"] = failed_start
         # (a refused OpenCE client's test quits by itself, cleanly: not a crash)
         if direction.get("grifball") and not steps["stability"]["pass"]:
             trouble = steps["stability"]["detail"]
@@ -944,6 +1016,8 @@ def report(args, directions, seconds):
             result["pass"] = False
         result["directions"].append({"name": name, "pass": passed, "steps": steps, "warnings": warnings,
             "versions": versions[:16], "logs": os.path.join(os.path.abspath(args.work), name)})
+        if direction.get("did_not_start"):
+            result["directions"][-1]["did_not_start"] = direction["did_not_start"]
         log(f"{name}: {'PASS' if passed else 'FAIL'}")
         for step_name, value in steps.items():
             verdict = "pass" if value["pass"] else ("fails in the host build's baseline too" if value.get("baseline_fails")
@@ -988,10 +1062,12 @@ def build(args):
         stdout=subprocess.DEVNULL)
     targets = ["linux"] + (["server-x86"] if args.server else [])
     subprocess.run(["ninja", "-j", str(os.cpu_count() or 4)] + targets, cwd=out, check=True)
-    # (chupathingy from 0.9.0; halo before, and in OpenCE)
-    program = os.path.join(out, "build", "linux", "chupathingy")
-    if not os.path.exists(program):
-        program = os.path.join(out, "build", "linux", "halo")
+    # (chupathingy from 0.9.0; halo before; OpenCE's opence from build-616,
+    # with halo its launcher, halo before)
+    for name in ("chupathingy", "opence", "halo"):
+        program = os.path.join(out, "build", "linux", name)
+        if os.path.exists(program):
+            break
     log(f"built {args.ref}: {program}")
     return 0
 
@@ -1001,7 +1077,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     run_parser = commands.add_parser("run", help="play the matrix and write the result")
     run_parser.add_argument("--ours", required=True, help="ChupathingyCE's game (a Linux build)")
-    run_parser.add_argument("--theirs", required=True, help="OpenCE's game (a Linux build)")
+    run_parser.add_argument("--theirs", required=True, help="OpenCE's game (a Linux build): build/linux/opence, "
+                            "or halo (the game before build-616, its launcher since)")
     run_parser.add_argument("--server", help="ChupathingyCE's dedicated server, for the server step")
     run_parser.add_argument("--server-gametype", default="slayer", choices=["slayer", "ctf"],
                             help="the server's game (slayer): in CTF a Delta server also writes the old "
