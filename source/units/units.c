@@ -12149,6 +12149,15 @@ static void unit_drop_item(
 
 	item_in_unit_inventory(item_index, NONE);
 	object_detach(item_index);
+	/* port: a weapon dropped with nobody's trigger on it. The game's own
+	drops already have none (the weapon put away, or let go of at death),
+	but a network game's drops on the host's word and a script's came
+	straight here, and a weapon dropped with its trigger held fires on its
+	own until its magazine is empty */
+	if (item->object.type == _object_type_weapon)
+	{
+		weapon_get(item_index)->weapon.control_flags = 0;
+	}
 	
 	item->object.translational_velocity = *global_zero_vector3d;
 	item->object.angular_velocity = *global_zero_vector3d;
