@@ -1953,6 +1953,13 @@ short actor_perception_aiming_vector_test_blockage(
 	real horizontal_error_squared;
 	short blockage = 0;
 
+	if (friend_direction_to_aiming_vector != NULL)
+	{
+		/* port: the early outs below left this unset, and
+		actor_emotion_update() reads it anyway; start far from the line */
+		set_real_vector3d(friend_direction_to_aiming_vector, 1.0e6f, 1.0e6f, 1.0e6f);
+	}
+
 	source_planar_direction.i = source_vector->i;
 	source_planar_direction.j = source_vector->j;
 	horizontal_aiming_magnitude = magnitude2d(&source_planar_direction);
