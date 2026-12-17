@@ -1255,6 +1255,11 @@ static boolean shadowrun_engine_picking_up(
 
 	if (player_index == NONE)
 		return TRUE;
+	/* port: not in the buy phase (its open menu held everyone still there;
+	a player who shuts it, or a bot, could take the artifact before the
+	round and its clock start) */
+	if (shadowrun_globals.buy_phase)
+		return FALSE;
 	player = player_get(player_index);
 	if (weapon->object.owner_team_index == player->team_index)
 	{
