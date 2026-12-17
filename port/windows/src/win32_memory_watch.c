@@ -85,8 +85,12 @@ static LONG CALLBACK watch_handler(EXCEPTION_POINTERS *exception)
 {
 	EXCEPTION_RECORD *record = exception->ExceptionRecord;
 
+	/* (a write: a watched page can be read, so a fault on one is a write
+	whatever the record calls it. Wine under an x86 emulator on ARM, box86,
+	called the first write to a watched page a read, and it crashed the
+	game drawing a10's particles: #2827. Not an execute, 8) */
 	if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2 &&
-		record->ExceptionInformation[0] == 1 /* a write */)
+		record->ExceptionInformation[0] != 8)
 	{
 		unsigned long address = WATCH_ADDRESS((void *)record->ExceptionInformation[1]);
 
