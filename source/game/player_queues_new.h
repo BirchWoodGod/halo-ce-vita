@@ -93,13 +93,16 @@ void update_server_set_ticked_action(
 void update_queues_distributed_reset(
 	void);
 /* (a client) the host's action for the player at that absolute index, of
-the host's update */
+the host's update; let_go_when_silent: a host that relays a player's action
+at least every third of a second while it has one (ours), so that a longer
+silence lets go of its trigger and buttons */
 void update_client_handle_relayed_action(
 	short player_index,
 	long update_number,
 	struct player_action const *action,
 	unsigned short const *control_flags,
-	short count);
+	short count,
+	boolean let_go_when_silent);
 /* (a client) a local player's last tick, its action and the buttons of the
 ticks up to it; FALSE before its first */
 boolean update_client_distributed_input(
