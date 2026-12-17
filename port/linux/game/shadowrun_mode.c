@@ -45,6 +45,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
+
+#ifdef HALO_GAME_BROWSER
+#include "bungie_net/network/transport.h"
+#include "memory/byte_swapping.h"
+#include "network_rules.h"
+#include "../src/p2p.h"
+#endif
 
 boolean shadowrun_mode_active(
 	void)
@@ -162,7 +170,7 @@ short shadowrun_mode_style(
 		};
 		char const *config_string(char const *name);
 
-		value = config_string(keys[feature]);
+		value = shadowrun_mode_option_string(keys[feature]);
 		if (!value || !*value)
 			value = getenv(names[feature]);
 	}
@@ -185,8 +193,9 @@ short shadowrun_mode_wheel_scheme(
 	void)
 {
 	char const *config_string(char const *name);
-	char const *value = config_string("shadowrun.wheel");
+	char const *value = shadowrun_mode_option_string("shadowrun.wheel");
 
+	(void)config_string;
 	if (!value || !*value)
 		value = getenv("HALO_SHADOWRUN_STYLE_WHEEL");
 	if (value && !strncmp(value, "2005-", 5) && value[5] >= '0' && value[5] <= '6' && !value[6])
@@ -244,11 +253,23 @@ unsigned long shadowrun_mode_tag_cache_offset(
 		CONTENT_MAP_TAG_BASE_SHADOWRUN_2005 - CONTENT_MAP_TAG_BASE_SHADOWRUN : 0;
 }
 
+/* the level LOAD CAMPAIGN plays (FASA's menus have no level list):
+config.toml's shadowrun.campaign, the Guide's SHADOWRUN page's CAMPAIGN,
+The Artifact (2005) or sp2 (2004, on Longest); the other where its build's
+maps are missing */
 char const *shadowrun_mode_campaign_level(
 	void)
 {
-	return shadowrun_mode_open_map_2005() ?
-		"levels\\test\\hangemhigh\\missionlet" : "levels\\test\\longest\\sp2";
+	extern boolean forge_ai_tags_map_readable(char const *map);
+	char const *config_string(char const *name);
+	char const *wanted = config_string("shadowrun.campaign");
+	boolean sp2 = wanted && !strcmp(wanted, "sp2");
+
+	if (sp2 && !forge_ai_tags_map_readable("sp2") && forge_ai_tags_map_readable("missionlet"))
+		sp2 = FALSE;
+	else if (!sp2 && !forge_ai_tags_map_readable("missionlet") && forge_ai_tags_map_readable("sp2"))
+		sp2 = TRUE;
+	return sp2 ? "levels\\test\\longest\\sp2" : "levels\\test\\hangemhigh\\missionlet";
 }
 
 void shadowrun_mode_register(
@@ -449,4 +470,205 @@ void shadowrun_lobby_roster_update(
 			shadowrun_roster_append(text, &length, LINE_CHARACTERS, "   FREE-FOR-ALL");
 		}
 	}
+}
+
+/* ---------- online games: no cheats there
+
+Whether this machine is in an online game: hosting one the internet may
+join (Online Games, a dedicated server), or joined to a host on the
+internet (a public address, or a peer reached through the tunnel), as
+OpenSauce's maps tell them apart (opensauce_session.c). System link, LAN
+and offline play are not. A dedicated server always is: it never applies
+a cheat. The prototype's cheats (the EXTRAS, the console's spawns,
+recordings, loadouts, teleports) are refused in one, here and on the
+server (hs.c, shadowrun_abilities.c). HALO_SHADOWRUN_TEST_ONLINE=1 makes
+every game one, for tests that can't go online. */
+boolean shadowrun_mode_online_game(
+	void)
+{
+	char const *test = getenv("HALO_SHADOWRUN_TEST_ONLINE");
+	char const *dedicated = getenv("HALO_DEDICATED");
+
+	if (test && test[0] == '1')
+		return TRUE;
+	if (dedicated && dedicated[0])
+		return TRUE;
+#ifdef HALO_GAME_BROWSER
+	if (global_network_game_server_get())
+		return p2p_hosting_internet() ? TRUE : FALSE;
+	{
+		struct network_game_client *client = global_network_game_client_get();
+
+		/* (a client still searching, System Link's list: no host yet) */
+		if (client)
+		{
+			struct transport_address host;
+			unsigned long address;
+
+			memset(&host, 0, sizeof(host));
+			network_game_client_get_remote_server_address(client, &host);
+			address = host.address.ipv4_address;
+			if (!address)
+				return FALSE;
+			return network_rules_address_joins_as_lan((uint32_t)address) &&
+				!p2p_peer_public_address(NETWORK_SWAP4(address)) ? FALSE : TRUE;
+		}
+	}
+#endif
+	return FALSE;
+}
+
+/* a cheat asked for (its name for the log): TRUE if it is refused here */
+boolean shadowrun_mode_cheat_refused(
+	char const *what)
+{
+	if (!shadowrun_mode_online_game())
+		return FALSE;
+	shadowrun_mode_log("%s: refused in an online game", what);
+	return TRUE;
+}
+
+/* ---------- the host's options
+
+In a network game the prototype's options are the host's: its HUD, wheel
+and buy menu, objective marker, dynamic difficulty, unused enemies, Summon
+Elemental, Tree of Life and AI drops. The host puts them after its state
+(shadowrun_network.c: a tail a client without it leaves alone); a client
+uses them while it hears them (the last within OPTIONS_FRESH), else its
+own config.toml's. Tail: 'S', 'O', version 1, the HUD's, wheel's and buy
+menu's values (8 bytes each, zero padded), flags (objective marker 0x01,
+dynamic difficulty 0x02, unused enemies 0x04), Summon Elemental, Tree of
+Life, AI drops (u8 each). */
+
+enum
+{
+	SHADOWRUN_OPTIONS_SIZE = 31,
+	SHADOWRUN_OPTIONS_FRESH = 5000,
+};
+
+static struct
+{
+	unsigned long heard_time;
+	boolean heard;
+	char hud[9], wheel[9], buy_menu[9];
+	unsigned char flags, summon, tree, drops;
+} shadowrun_host_options;
+
+static boolean shadowrun_host_options_used(
+	void)
+{
+	boolean network_game_distributed_client(void);
+	unsigned long system_milliseconds(void);
+
+	return shadowrun_host_options.heard && network_game_distributed_client() &&
+		system_milliseconds() - shadowrun_host_options.heard_time < SHADOWRUN_OPTIONS_FRESH;
+}
+
+int shadowrun_mode_host_options_size(
+	void)
+{
+	return SHADOWRUN_OPTIONS_SIZE;
+}
+
+int shadowrun_mode_host_options_write(
+	unsigned char *bytes)
+{
+	char const *config_string(char const *name);
+	long config_integer(char const *name);
+	boolean config_boolean(char const *name);
+
+	memset(bytes, 0, SHADOWRUN_OPTIONS_SIZE);
+	bytes[0] = 'S';
+	bytes[1] = 'O';
+	bytes[2] = 1;
+	strncpy((char *)bytes + 3, config_string("shadowrun.hud"), 8);
+	strncpy((char *)bytes + 11, config_string("shadowrun.wheel"), 8);
+	strncpy((char *)bytes + 19, config_string("shadowrun.buy_menu"), 8);
+	bytes[27] = (unsigned char)((config_boolean("shadowrun.objective_marker") ? 0x01 : 0) |
+		(config_boolean("shadowrun.dynamic_difficulty") ? 0x02 : 0) | (config_boolean("shadowrun.unused_enemies") ? 0x04 : 0));
+	bytes[28] = (unsigned char)config_integer("shadowrun.summon_elemental");
+	bytes[29] = (unsigned char)config_integer("shadowrun.tree_of_life");
+	bytes[30] = (unsigned char)config_integer("shadowrun.ai_drops");
+	return SHADOWRUN_OPTIONS_SIZE;
+}
+
+void shadowrun_mode_host_options_read(
+	unsigned char const *bytes,
+	int size)
+{
+	unsigned long system_milliseconds(void);
+	boolean changed;
+
+	if (size < SHADOWRUN_OPTIONS_SIZE || bytes[0] != 'S' || bytes[1] != 'O' || bytes[2] != 1)
+		return;
+	changed = !shadowrun_host_options.heard || strncmp(shadowrun_host_options.hud, (char const *)bytes + 3, 8) ||
+		strncmp(shadowrun_host_options.wheel, (char const *)bytes + 11, 8) ||
+		strncmp(shadowrun_host_options.buy_menu, (char const *)bytes + 19, 8) || shadowrun_host_options.flags != bytes[27];
+	memcpy(shadowrun_host_options.hud, bytes + 3, 8);
+	memcpy(shadowrun_host_options.wheel, bytes + 11, 8);
+	memcpy(shadowrun_host_options.buy_menu, bytes + 19, 8);
+	shadowrun_host_options.hud[8] = shadowrun_host_options.wheel[8] = shadowrun_host_options.buy_menu[8] = 0;
+	shadowrun_host_options.flags = bytes[27];
+	shadowrun_host_options.summon = bytes[28];
+	shadowrun_host_options.tree = bytes[29];
+	shadowrun_host_options.drops = bytes[30];
+	shadowrun_host_options.heard = TRUE;
+	shadowrun_host_options.heard_time = system_milliseconds();
+	if (changed)
+	{
+		shadowrun_mode_log("network: the host's options: HUD %s, wheel %s, buy menu %s, flags %u",
+			shadowrun_host_options.hud, shadowrun_host_options.wheel, shadowrun_host_options.buy_menu,
+			(unsigned)shadowrun_host_options.flags);
+	}
+}
+
+char const *shadowrun_mode_option_string(
+	char const *key)
+{
+	char const *config_string(char const *name);
+
+	if (shadowrun_host_options_used())
+	{
+		if (!strcmp(key, "shadowrun.hud") && shadowrun_host_options.hud[0])
+			return shadowrun_host_options.hud;
+		if (!strcmp(key, "shadowrun.wheel") && shadowrun_host_options.wheel[0])
+			return shadowrun_host_options.wheel;
+		if (!strcmp(key, "shadowrun.buy_menu") && shadowrun_host_options.buy_menu[0])
+			return shadowrun_host_options.buy_menu;
+	}
+	return config_string(key);
+}
+
+long shadowrun_mode_option_integer(
+	char const *key)
+{
+	long config_integer(char const *name);
+
+	if (shadowrun_host_options_used())
+	{
+		if (!strcmp(key, "shadowrun.summon_elemental"))
+			return shadowrun_host_options.summon;
+		if (!strcmp(key, "shadowrun.tree_of_life"))
+			return shadowrun_host_options.tree;
+		if (!strcmp(key, "shadowrun.ai_drops"))
+			return shadowrun_host_options.drops;
+	}
+	return config_integer(key);
+}
+
+boolean shadowrun_mode_option_boolean(
+	char const *key)
+{
+	boolean config_boolean(char const *name);
+
+	if (shadowrun_host_options_used())
+	{
+		if (!strcmp(key, "shadowrun.objective_marker"))
+			return (shadowrun_host_options.flags & 0x01) != 0;
+		if (!strcmp(key, "shadowrun.dynamic_difficulty"))
+			return (shadowrun_host_options.flags & 0x02) != 0;
+		if (!strcmp(key, "shadowrun.unused_enemies"))
+			return (shadowrun_host_options.flags & 0x04) != 0;
+	}
+	return config_boolean(key);
 }

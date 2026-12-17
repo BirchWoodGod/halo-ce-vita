@@ -103,6 +103,19 @@ void shadowrun_mode_initialize_saves(void);
 
 /* a line in debug.txt, "shadowrun: ...", in Shadowrun mode only */
 void shadowrun_mode_log(char const *format, ...);
+/* whether this machine is in an online game (hosting for the internet, a
+dedicated server, or joined to an internet host; not system link or LAN),
+and a cheat refused there (TRUE: refused, logged) */
+boolean shadowrun_mode_online_game(void);
+boolean shadowrun_mode_cheat_refused(char const *what);
+/* the prototype's options in a network game: the host's (it sends them
+after its state, shadowrun_network.c), else config.toml's */
+int shadowrun_mode_host_options_size(void);
+int shadowrun_mode_host_options_write(unsigned char *bytes);
+void shadowrun_mode_host_options_read(unsigned char const *bytes, int size);
+char const *shadowrun_mode_option_string(char const *key);
+long shadowrun_mode_option_integer(char const *key);
+boolean shadowrun_mode_option_boolean(char const *key);
 
 /* (the pregame screen, after Halo's filler) Halo Classic Hub's 16 player
 roster in its seventh part, from the network game's players (their

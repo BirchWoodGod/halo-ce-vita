@@ -204,10 +204,12 @@ static void shadowrun_network_send_state(
 	{
 		int written;
 
-		if (size + SHADOWRUN_NETWORK_ENTRY_SIZE > SHADOWRUN_NETWORK_PAYLOAD)
+		if (size + SHADOWRUN_NETWORK_ENTRY_SIZE + shadowrun_mode_host_options_size() > SHADOWRUN_NETWORK_PAYLOAD)
 		{
-			/* (a full datagram: the rest in the next, with the same round) */
+			/* (a full datagram: the rest in the next, with the same round;
+			each with the host's options after its entries) */
 			message[20] = (byte)count;
+			size += shadowrun_mode_host_options_write(message + size);
 			delta_peer_game_send_shadowrun_state(-1, message, size);
 			size = SHADOWRUN_NETWORK_HEADER_SIZE;
 			count = 0;
@@ -220,6 +222,7 @@ static void shadowrun_network_send_state(
 		}
 	}
 	message[20] = (byte)count;
+	size += shadowrun_mode_host_options_write(message + size);
 	delta_peer_game_send_shadowrun_state(-1, message, size);
 }
 
@@ -343,6 +346,9 @@ static void shadowrun_network_client_state(
 	round.round_start_time = get32(bytes + 14);
 	round.capture_ticks = get16s(bytes + 18);
 	game_engine_shadowrun_network_set_round(&round);
+	/* (the host's options after the entries, from a host that sends them) */
+	shadowrun_mode_host_options_read(bytes + SHADOWRUN_NETWORK_HEADER_SIZE + count * SHADOWRUN_NETWORK_ENTRY_SIZE,
+		(int)(size - SHADOWRUN_NETWORK_HEADER_SIZE - count * SHADOWRUN_NETWORK_ENTRY_SIZE));
 	for (index = 0; index < count; index++)
 	{
 		byte const *at = bytes + SHADOWRUN_NETWORK_HEADER_SIZE + index * SHADOWRUN_NETWORK_ENTRY_SIZE;

@@ -88,6 +88,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "items/weapon_definitions.h"
 
 boolean game_engine_running(void); /* game/game_engine.c */
+boolean main_menu_is_active(void); /* interface/ui_widget.c */
 #include "halo_port_limits.h"
 #include "shadowrun_mode.h"
 #include "shadowrun_abilities.h"
@@ -1022,7 +1023,7 @@ void shadowrun_buy_menu_open(
 	if (!menu || menu->open || menu->wheel_open)
 		return;
 	/* (the campaign: its loadout page, when its globals have loadouts) */
-	if (!game_engine_running() && shadowrun_abilities_loadout_count() > 0)
+	if (!game_engine_running() && shadowrun_abilities_loadout_count() > 0 && !shadowrun_mode_online_game())
 	{
 		shadowrun_local_player(local_player_index, &unit_index);
 		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_open);
@@ -2867,6 +2868,10 @@ void shadowrun_buy_menu_rasterize(
 	player_index = shadowrun_local_player(local_player_index, &unit_index);
 	if (player_index == NONE)
 		return;
+	/* (the menus' own map has a player with no unit: no hint there, under
+	the main menu's logo and the screens over it) */
+	if (unit_index == NONE && main_menu_is_active())
+		return;
 	if (unit_index == NONE)
 	{
 		rectangle2d view = render.camera.window_bounds;
@@ -3078,7 +3083,7 @@ slot_hud_done:
 		struct object_datum *self = object_get(unit_index);
 		long objective;
 
-		if (config_boolean("shadowrun.objective_marker") && game_engine_shadowrun_hud_state(player_index, &objective_state))
+		if (shadowrun_mode_option_boolean("shadowrun.objective_marker") && game_engine_shadowrun_hud_state(player_index, &objective_state))
 		{
 			for (objective = 0; objective < objective_state.objective_count; objective++)
 			{

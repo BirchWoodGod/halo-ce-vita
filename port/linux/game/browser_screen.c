@@ -109,6 +109,7 @@ the right button is B.
 #include "halo_join_reasons.h"
 #include "game_assets.h"
 #include "network_rules.h"
+#include "shadowrun_mode.h"
 #include "../src/browser_ping.h"
 #include "../src/campaign_levels.h"
 #include "../src/map_art.h"
@@ -2062,6 +2063,18 @@ static long compare_names(
 	return 0;
 }
 
+/* whether a game is listed at all: in Shadowrun mode (shadowrun_mode.c)
+only the games of hosts that play its game type (Delta's shadowrun
+capability, which a host lists only in Shadowrun mode); outside it, every
+game */
+static boolean mode_has(
+	struct browser_game const *game)
+{
+	if (!shadowrun_mode_active())
+		return TRUE;
+	return (game->capabilities & 1ul << _delta_capability_shadowrun) != 0;
+}
+
 /* whether a game is in the view shown */
 static boolean view_has(
 	struct browser_game const *game)
@@ -2192,7 +2205,8 @@ static void fetch_games(
 	the filter, Back, picks which kind, in either list) */
 	for (index = other = 0; index < browser_screen.count; index++)
 	{
-		if (browser_list_filter_allows(browser_screen.games[index].map) && view_has(&browser_screen.games[index]))
+		if (browser_list_filter_allows(browser_screen.games[index].map) && mode_has(&browser_screen.games[index]) &&
+			view_has(&browser_screen.games[index]))
 			browser_screen.games[other++] = browser_screen.games[index];
 	}
 	browser_screen.count = other;
@@ -2326,6 +2340,9 @@ static char const *game_type_blocker(
 		}
 	}
 	if (game->engine >= 0 && game->engine <= last)
+		return NULL;
+	/* (Shadowrun mode's own game type: shadowrun_mode.c) */
+	if (game->engine == game_engine_shadowrun && shadowrun_mode_active())
 		return NULL;
 	return game->engine == game_engine_bomb ? JOIN_REASON_NEEDS_BOMB : JOIN_REASON_NEEDS_UPDATE;
 }
@@ -3347,6 +3364,12 @@ static char const *type_name(
 	if (engine)
 	{
 		snprintf(text, (size_t)size, "%s", engine);
+		return text;
+	}
+	/* (Shadowrun mode's own game type: shadowrun_mode.c) */
+	if (game->engine == game_engine_shadowrun && shadowrun_mode_active())
+	{
+		snprintf(text, (size_t)size, "Shadowrun");
 		return text;
 	}
 	/* (as the game list names it: network_rules_engine_name) */

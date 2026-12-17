@@ -746,7 +746,7 @@ static void shadowrun_unused_squad_update(
 	long squad;
 
 	if (shadowrun_unused_placed || game_time_get() < 2 * TICKS_PER_SECOND || !scenario ||
-		!config_boolean("shadowrun.unused_enemies"))
+		!shadowrun_mode_option_boolean("shadowrun.unused_enemies"))
 	{
 		return;
 	}

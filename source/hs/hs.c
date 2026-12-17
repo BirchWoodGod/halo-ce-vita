@@ -18172,6 +18172,37 @@ static boolean hs_compile_and_evaluate_command(
 	(port/linux/game/shadowrun_mode.c); elsewhere they are unknown, as before */
 	if (shadowrun_mode_active())
 	{
+		/* port: the prototype's cheats, Halo's debug teleport and every
+		cheat_ global, refused in an online game, network.host_cheats or
+		not (shadowrun_mode.c's shadowrun_mode_cheat_refused: a dedicated
+		server never applies one). Its game options (dynamic difficulty, AI
+		drops) are the host's, as ever */
+		{
+			static char const *const cheats[] =
+			{
+				"shadowrun_spawn", "shadowrun_recording", "cheats_loadout", "debug_teleport_player",
+				"debug_player_teleport", "sr_place_ninjas",
+			};
+			boolean shadowrun_mode_cheat_refused(char const *what);
+			char const *text = expression;
+			short cheat;
+
+			for (cheat = 0; cheat < (short)NUMBEROF(cheats); cheat++)
+			{
+				if (hs_host_player_command(expression, cheats[cheat]) && shadowrun_mode_cheat_refused(cheats[cheat]))
+					return FALSE;
+			}
+			while (*text == ' ' || *text == '\t' || *text == '(')
+				text++;
+			/* (a global set, "set cheat_deathless_player true", too) */
+			if (!_strnicmp(text, "set", 3) && (text[3] == ' ' || text[3] == '\t'))
+			{
+				for (text += 3; *text == ' ' || *text == '\t';)
+					text++;
+			}
+			if (!_strnicmp(text, "cheat_", 6) && shadowrun_mode_cheat_refused("cheat_"))
+				return FALSE;
+		}
 		/* port: the Shadowrun prototype's game_difficulty_set_ratio <r> and
 		game_difficulty_get_ratio (its 2005 build's: shadowrun_abilities.c) */
 		{
