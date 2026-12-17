@@ -140,6 +140,12 @@ unsigned long halo_keyboard_actions(short controller_index)
 	return 0;
 }
 
+/* (the number keys: the server has no keyboard) */
+unsigned long halo_keyboard_number_keys(void)
+{
+	return 0;
+}
+
 /* (the main menu's letters: the server has no keyboard) */
 unsigned long halo_keyboard_menu_letters(void)
 {

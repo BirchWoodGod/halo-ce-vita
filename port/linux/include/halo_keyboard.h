@@ -59,6 +59,11 @@ enum halo_keyboard_action
 menu or the console is up */
 unsigned long halo_keyboard_actions(short controller_index);
 
+/* the number keys (1 to 9) down while the game has the keyboard, as the
+actions are, bit 0 for 1: whatever they are bound to (the Shadowrun
+mode's item slots read 1 and 2, shadowrun_buy_menu.c) */
+unsigned long halo_keyboard_number_keys(void);
+
 /* the letter keys (A to Z) down while the menus have the keyboard, bit 0
 for A to bit 25 for Z: none while the console, text chat, the Guide or a
 text box takes it (the main menu's Konami code, menu_functions.c) */

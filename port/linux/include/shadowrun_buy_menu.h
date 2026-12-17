@@ -80,6 +80,9 @@ boolean shadowrun_buy_menu_is_open(short local_player_index);
 /* (its game type, each tick of the buy phase) a local player's menu
 opened, unless the player shut it in this phase */
 void shadowrun_buy_menu_open_for_phase(short local_player_index);
+/* whether the keyboard's key for an item slot (1 LB, 2 RB) is the slot's
+now, not a stock action's: Shadowrun mode's 2005 slots with an item there */
+boolean shadowrun_buy_menu_slot_key_taken(short slot);
 /* whether a local player's menu or item wheel is up: the d-pad and the
 chat's keys are theirs (chat.c) */
 boolean shadowrun_buy_menu_takes_input(short local_player_index);

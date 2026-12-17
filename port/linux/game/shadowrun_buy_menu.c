@@ -1141,6 +1141,21 @@ void shadowrun_buy_menu_open_for_phase(
 		shadowrun_buy_menu_open(local_player_index);
 }
 
+boolean shadowrun_buy_menu_slot_key_taken(
+	short slot)
+{
+	struct shadowrun_buy_menu *menu = shadowrun_mode_active() ? shadowrun_buy_menu_get(0) : NULL;
+
+	/* (the first local player's, the keyboard's: 2005's slots, with an
+	item in this one, in a game) */
+	if (!menu || !menu->slots_set || !VALID_INDEX(slot, 2) || local_player_get_player_index(0) == NONE ||
+		shadowrun_mode_style(_shadowrun_feature_hud) != _shadowrun_style_2005)
+	{
+		return FALSE;
+	}
+	return menu->slot_items[slot] != NONE;
+}
+
 boolean shadowrun_buy_menu_takes_input(
 	short local_player_index)
 {
@@ -1906,6 +1921,22 @@ static void shadowrun_slots_update(
 	}
 }
 
+/* a number key down for the first local player: on the desktop the
+platform's keyboard as the game's actions read it (its debug keyboard
+has keys only while the console is open: xinput_sdl.c), elsewhere the
+game's */
+static boolean shadowrun_number_key_down(
+	short number)
+{
+#ifdef HALO_SHADOWRUN_XBOX
+	return input_key_is_down((short)(_key_1 + number - 1));
+#else
+	unsigned long halo_keyboard_number_keys(void);
+
+	return (halo_keyboard_number_keys() & (1UL << (number - 1))) != 0;
+#endif
+}
+
 void shadowrun_buy_menu_player_input(
 	short local_player_index,
 	real *throttle_forward,
@@ -1946,10 +1977,10 @@ void shadowrun_buy_menu_player_input(
 		(gamepad && slot_style && game_engine_shadowrun_running() && gamepad->buttons[_gamepad_binary_button_start]) ||
 		(local_player_index == 0 && input_key_is_down(_key_b));
 	slot_down[0] = (gamepad && gamepad->analog_buttons[_gamepad_analog_button_white] > gamepad->analog_button_thresholds[_gamepad_analog_button_white]) ||
-		(local_player_index == 0 && input_key_is_down(_key_1));
+		(local_player_index == 0 && shadowrun_number_key_down(1));
 	slot_down[1] = (gamepad && slot_style &&
 			gamepad->analog_buttons[_gamepad_analog_button_black] > gamepad->analog_button_thresholds[_gamepad_analog_button_black]) ||
-		(local_player_index == 0 && input_key_is_down(_key_2));
+		(local_player_index == 0 && shadowrun_number_key_down(2));
 	slot_down[2] = TEST_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit);
 	if (local_player_index == 0)
 	{
