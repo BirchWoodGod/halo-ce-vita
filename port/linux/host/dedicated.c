@@ -320,7 +320,8 @@ static long read_playlist(
 
 	if (!file)
 	{
-		error(_error_silent, "dedicated: cannot read the playlist %s", path);
+		error(_error_silent, "dedicated: cannot read the playlist %s (a path in the data folder, such as "
+			"playlists/free_for_all.txt)", name);
 		return -1;
 	}
 	length = fread(text, 1, sizeof(text), file);
