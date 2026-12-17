@@ -1093,6 +1093,39 @@ static int xbox_maps_ready(void)
 	return launcher.family_count && launcher.families[0].ui_family == CONTENT_MAP_FAMILY_XBOX;
 }
 
+/* whether a mode can play here: Shadowrun mode ("s") with its own maps (a
+ui.map in assets_shadowrun, assets_shadowrun_2005 or assets_shadowrun_r6:
+it plays from its own, not Halo's), every other with the Xbox maps */
+static int mode_maps_ready(int mode_index)
+{
+	static const char *const shadowrun_folders[] = { "assets_shadowrun", "assets_shadowrun_2005", "assets_shadowrun_r6" };
+	size_t index;
+
+	if (mode_index < 0 || mode_index >= launcher.mode_count || strcmp(launcher.modes[mode_index].id, "s"))
+		return xbox_maps_ready();
+	for (index = 0; index < sizeof(shadowrun_folders) / sizeof(shadowrun_folders[0]); index++)
+	{
+		char on_disk[256], folder[PATH_SIZE + 256], maps[PATH_SIZE + 512];
+
+		if (!posix_find_entry_case_insensitive(launcher.root, shadowrun_folders[index], on_disk, sizeof(on_disk)))
+			continue;
+		snprintf(folder, sizeof(folder), "%s/%s", launcher.root, on_disk);
+		if (!posix_find_entry_case_insensitive(folder, "maps", on_disk, sizeof(on_disk)))
+			continue;
+		snprintf(maps, sizeof(maps), "%s/%s", folder, on_disk);
+		if (posix_find_entry_case_insensitive(maps, "ui.map", on_disk, sizeof(on_disk)))
+			return 1;
+	}
+	return 0;
+}
+
+/* what a mode without its maps asks for (mode_maps_ready) */
+static const char *mode_maps_wanted(int mode_index)
+{
+	return mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, "s") ?
+		"Add Shadowrun maps in MAPS: ADD SHADOWRUN MAPS." : "Add your Xbox maps first.";
+}
+
 /* a family's state, in words, and its color */
 static void family_state(const struct family *family, char *text, size_t size, unsigned int *color)
 {
@@ -1802,11 +1835,12 @@ static void build_rows(void)
 				row->tag_color = COLOR_GREY;
 				row->dim = 1;
 			}
-			else if (!xbox_maps_ready())
+			else if (!mode_maps_ready((int)index))
 			{
-				snprintf(row->value, sizeof(row->value), "Xbox maps needed");
+				snprintf(row->value, sizeof(row->value), "%s",
+					strcmp(mode->id, "s") ? "Xbox maps needed" : "Shadowrun maps needed");
 				row->value_color = COLOR_AMBER;
-				snprintf(row->help, sizeof(row->help), "Add your Xbox maps first.");
+				snprintf(row->help, sizeof(row->help), "%s", mode_maps_wanted((int)index));
 			}
 			else
 			{
@@ -1829,8 +1863,8 @@ static void build_rows(void)
 		if (launcher.mode >= 0 && launcher.mode < launcher.mode_count && launcher.installed_modes > 1)
 			snprintf(row->value, sizeof(row->value), "%s", launcher.modes[launcher.mode].name);
 		row->value_color = COLOR_WHITE;
-		if (!xbox_maps_ready())
-			snprintf(row->help, sizeof(row->help), "Add your Xbox maps first.");
+		if (!mode_maps_ready(launcher.mode))
+			snprintf(row->help, sizeof(row->help), "%s", mode_maps_wanted(launcher.mode));
 		break;
 	case _screen_maps:
 		for (index = 0; index < launcher.family_count; index++)
@@ -2412,9 +2446,9 @@ static void draw_panel(float x0, float y0, float x1, float y1)
 			line = launcher.rows[launcher.selected].help;
 		else if (launcher.screen == _screen_map_list && !launcher.row_count)
 			line = "No maps here yet.";
-		else if (!launcher.in_panel && launcher.screen == _screen_play && !xbox_maps_ready())
+		else if (!launcher.in_panel && launcher.screen == _screen_play && !mode_maps_ready(launcher.mode))
 		{
-			line = "Add your Xbox maps first.";
+			line = mode_maps_wanted(launcher.mode);
 			color = COLOR_AMBER;
 		}
 		if (line[0])
@@ -3222,13 +3256,13 @@ int launcher_restart_to_setup(void)
 
 static void play(void)
 {
-	if (!xbox_maps_ready())
+	if (!mode_maps_ready(launcher.mode))
 	{
 		launcher.section = _section_maps;
 		enter_screen(_screen_maps);
 		launcher.in_panel = 1;
 		launcher.selected = 0;
-		set_status(COLOR_AMBER, "Add your Xbox maps first.");
+		set_status(COLOR_AMBER, "%s", mode_maps_wanted(launcher.mode));
 		return;
 	}
 	platform_log("launcher: play");
