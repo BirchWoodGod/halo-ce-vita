@@ -2751,9 +2751,24 @@ static void shadowrun_slot_hud_rasterize(
 					*(short const *)(weapon_interface + 0x13C), (short)((box_x0 + box_x1) / 2 - 48),
 					(short)(ys[3] + 12), 1.0f, 0xFFB0D8FF);
 			}
-			snprintf(text, sizeof(text), "%d/%d", weapon->weapon.magazines[0].rounds_loaded,
-				weapon->weapon.magazines[0].rounds_total);
-			shadowrun_draw_text(small_font, 1, &hud_blue, center, left, (short)(center + small_height), right_edge, text);
+			/* port: no rounds for a weapon whose magazine holds none
+			(Razorclaws, the katanas: FASA's "0/0") */
+			{
+				struct weapon_definition const *definition =
+					(struct weapon_definition const *)tag_get('weap', weapon->definition_index);
+
+				struct weapon_magazine_definition const *magazine =
+					definition && definition->weapon.magazines.count > 0 && definition->weapon.magazines.address ?
+					TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, 0, struct weapon_magazine_definition) : NULL;
+
+				if (magazine && (magazine->rounds_loaded_maximum > 0 || magazine->rounds_total_maximum > 0))
+				{
+					snprintf(text, sizeof(text), "%d/%d", weapon->weapon.magazines[0].rounds_loaded,
+						weapon->weapon.magazines[0].rounds_total);
+					shadowrun_draw_text(small_font, 1, &hud_blue, center, left, (short)(center + small_height), right_edge,
+						text);
+				}
+			}
 		}
 	}
 
