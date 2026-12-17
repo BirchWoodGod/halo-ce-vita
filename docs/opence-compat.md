@@ -144,6 +144,29 @@ the wire (`opence_wire.h`), both reached through
   - Our READY (Delta's lobby state) has no counterpart in their status: an
     OpenCE player still counts as ready, as before.
 
+### Headhunter, Multi-Hill King and starting grenades
+
+- **More than one hill.** An OpenCE host playing King of the Hill with more
+  than one hill at once (its Multi-Hill King, and 46's Headhunter, mode 4 on
+  the King engine, with two hills) sends its King state with 20 more bytes
+  after the plain state: the number of hills past the first (4 bytes, 0 to
+  4), then 4 hill ids (4 bytes each, unused ones 0), little-endian. A client
+  of ours takes the state at the plain size or the plain size plus 20
+  (`opence_wire_king_state_plain`), reads the plain part as before (scores,
+  the hill, the game's end) and leaves the block. It draws only the first
+  hill. Before this, such a state was refused whole, so the host's King
+  scores and its game over never came through it. Our hosts never send the
+  block, so this is no new wire. In Headhunter the bytes of who is on the
+  hill count skulls; our clients never read those bytes from a host.
+- **Headhunter's mode byte** (4) is past the modes this build knows, so the
+  client's options make it none and the game plays as plain King.
+- **Starting grenades** (bytes 39 and 40 of the 44-byte gametype options:
+  0 for the game's usual count, else the count plus one) are the host's
+  alone: it gives them at a spawn, and the counts reach clients with the
+  unit's state. A client of ours folds those bytes out of the record and
+  clears them in its own copy of the further options (bytes past the ones
+  it knows are always cleared). Our hosts send them as 0.
+
 ## Enemy vehicle entry
 
 OpenCE 1.0.9's gametype rule "ENEMY VEHICLE ENTRY" (off by default): with it
@@ -260,6 +283,9 @@ and send the plain number, which every host of ours takes.
   rule is needed), that only the dedicated server and the network test turn
   hosting on, and
   that the round bit is written before a round's settings go out.
+- `tools/test_opence_wire.py` also checks the King state's sizes (the
+  plain state, and the plain state and a block of hills; nothing else), and
+  `tools/test_host_fuzz.py`'s `king_state` target fuzzes them.
 - `tools/test_opence_join_features.py`: the join word to hosts of 42 to 46
   without the flag, 45 and 46 played by 44's layout.
 - Cross-play matrix, black box, on our Linux test box in network namespaces

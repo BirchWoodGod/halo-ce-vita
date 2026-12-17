@@ -87,6 +87,7 @@ symbols in this file:
 #include "game/game_engine_place.h"
 #include "game/players.h"
 #include "main/console.h"
+#include "networking/opence_wire.h" /* port: an OpenCE host's block of hills */
 #include "math/geometry.h"
 #include "rasterizer/rasterizer.h"
 #include "rasterizer/rasterizer_geometry.h"
@@ -1169,6 +1170,52 @@ static struct game_engine_network_state_field const king_network_state_fields[] 
 #define KING_NETWORK_STATE_FIELDS ((long)(sizeof(king_network_state_fields) / sizeof(king_network_state_fields[0])))
 #endif
 
+/* the size of a host's King state this build reads: its own, or (the
+console's limits) a PC host's at the network's 128 slots */
+static boolean king_network_state_size_read(
+	long size)
+{
+	if (size == (long)sizeof(struct king_globals))
+		return TRUE;
+#ifdef HALO_PORT_CONSOLE_LIMITS
+	if (size == game_engine_network_state_fields_size(king_network_state_fields, KING_NETWORK_STATE_FIELDS))
+		return TRUE;
+#endif
+	return FALSE;
+}
+
+/* port: the plain part of a host's King state of size bytes: the whole of
+it, or, from an OpenCE host playing more than one hill at once (its
+Multi-Hill King, its 46's Headhunter), all but the block of hills it sends
+past the plain state (opence_wire.h: OPENCE_WIRE_KING_HILLS_SIZE bytes,
+little-endian whatever the machine, so read as bytes before and after the
+byte swap alike). The plain part is the same as a one-hill game's (in
+Headhunter, the bytes of who is on the hill count skulls: a client of ours
+never reads them). NONE for a size this build doesn't read. Our hosts never
+send the block (game_engine_king_write_network_state) */
+static long king_network_state_plain_size(
+	byte const *buffer,
+	long size)
+{
+	long plain_size = size - OPENCE_WIRE_KING_HILLS_SIZE;
+
+	if (king_network_state_size_read(size))
+		return size;
+	if (plain_size > 0 && king_network_state_size_read(plain_size) &&
+		opence_wire_king_state_plain(buffer, size, plain_size, NULL) == plain_size)
+	{
+		static boolean told = FALSE;
+
+		if (!told)
+		{
+			told = TRUE;
+			error(3, "cross-play: the host plays King of the Hill with more than one hill; this build shows one");
+		}
+		return plain_size;
+	}
+	return NONE;
+}
+
 /* the distributed netcode (port/linux/game/network_distributed.c): the game
 type's state the host sends its clients */
 long game_engine_king_write_network_state(
@@ -1242,9 +1289,17 @@ boolean game_engine_king_read_network_state(
 {
 	struct king_globals state;
 	long team_index;
-
 #ifdef HALO_PORT_CONSOLE_LIMITS
-	long folded = game_engine_network_state_fold(buffer, size, &state, sizeof(state), king_network_state_fields,
+	long folded;
+#endif
+
+	/* (an OpenCE host's game of more than one hill: its block of hills past
+	the plain state is left; the plain part is read as ever) */
+	size = king_network_state_plain_size(buffer, size);
+	if (size == NONE)
+		return FALSE;
+#ifdef HALO_PORT_CONSOLE_LIMITS
+	folded = game_engine_network_state_fold(buffer, size, &state, sizeof(state), king_network_state_fields,
 		KING_NETWORK_STATE_FIELDS, "king");
 
 	if (folded == FALSE)
@@ -1281,6 +1336,11 @@ void game_engine_king_network_state_byte_swap(
 {
 	struct king_globals *state = (struct king_globals *)buffer;
 
+	/* (a block of hills past the plain state stays little-endian: it is
+	read as bytes) */
+	size = king_network_state_plain_size(buffer, size);
+	if (size == NONE)
+		return;
 #ifdef HALO_PORT_CONSOLE_LIMITS
 	/* (a PC host's, at the network's 128 slots, which the read folds) */
 	if (game_engine_network_state_fields_byte_swap(buffer, size, sizeof(*state), king_network_state_fields,

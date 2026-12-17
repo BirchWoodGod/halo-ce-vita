@@ -10941,6 +10941,17 @@ long game_engine_network_state_fold(
 	return TRUE;
 }
 
+long game_engine_network_state_fields_size(
+	struct game_engine_network_state_field const *fields,
+	long field_count)
+{
+	struct network_game_layout_field layout[GAME_ENGINE_NETWORK_STATE_MAXIMUM_FIELDS];
+
+	if (!game_engine_network_state_layout(fields, field_count, layout))
+		return NONE;
+	return (long)network_game_layout_fields_size(layout, (int)field_count, HALO_PORT_WIRE_NETWORK_PLAYERS);
+}
+
 #ifdef HALO_BIG_ENDIAN
 boolean game_engine_network_state_fields_byte_swap(
 	byte *buffer,
