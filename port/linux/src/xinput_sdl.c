@@ -899,6 +899,8 @@ static unsigned long bindings_read_at = (unsigned long)-1;
 static unsigned long keyboard_actions_held;
 /* the number keys 1 to 9 down with the actions (bit 0 for 1) */
 static unsigned long number_keys_held;
+/* B and the menus' back keys down with the actions (halo_keyboard_game_menu_keys) */
+static unsigned long game_menu_keys_held;
 /* the letter keys down while the menus have the keyboard (bit 0 A to bit 25
 Z: halo_keyboard_menu_letters) */
 static unsigned long menu_letters_held;
@@ -1270,6 +1272,11 @@ static void keyboard_controls(const struct platform_input_state *input, XINPUT_G
 			if (!camera_flying && input->keys[SDL_SCANCODE_1 + key])
 				number_keys_held |= 1UL << key;
 		}
+		game_menu_keys_held = 0;
+		if (!camera_flying && input->keys[SDL_SCANCODE_B])
+			game_menu_keys_held |= HALO_KEYBOARD_GAME_MENU_B;
+		if (!camera_flying && (input->keys[SDL_SCANCODE_ESCAPE] || input->keys[SDL_SCANCODE_BACKSPACE]))
+			game_menu_keys_held |= HALO_KEYBOARD_GAME_MENU_BACK;
 	}
 	/* (Forge's keys: the monitor's, which only Forge reads, and only while
 	Forge is on) */
@@ -1353,6 +1360,11 @@ unsigned long halo_keyboard_actions(short controller_index)
 unsigned long halo_keyboard_number_keys(void)
 {
 	return number_keys_held;
+}
+
+unsigned long halo_keyboard_game_menu_keys(void)
+{
+	return game_menu_keys_held;
 }
 
 unsigned long halo_keyboard_menu_letters(void)
@@ -3232,6 +3244,7 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 		wheel_update();
 		keyboard_actions_held = 0;
 		number_keys_held = 0;
+		game_menu_keys_held = 0;
 		forge_keys_held = 0;
 		menu_letters_held = 0;
 		keys_held_over_switch(&input);

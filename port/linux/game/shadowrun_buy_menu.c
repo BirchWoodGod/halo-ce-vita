@@ -180,6 +180,13 @@ struct shadowrun_buy_menu
 	boolean start_pressed;
 	boolean start_held;
 	boolean start_shut; /* (shut by START, still held: not the pause menu's) */
+	/* (port: the keyboard's Escape or Backspace taken as back by the open
+	menu, still held: Escape's START, the pause key's, is not acted on) */
+	boolean back_key_taken;
+	/* (and pressed while the menu was shut: Escape's START's, the pause
+	key's, until it is let go; and whether it was down the last frame) */
+	boolean back_key_ignored;
+	boolean back_key_held;
 	boolean gifts;             /* 0x72C */
 	boolean blink;             /* 0x738 */
 	long page;                 /* 0x728 */
@@ -1119,7 +1126,8 @@ boolean shadowrun_buy_menu_takes_start(
 	return shadowrun_mode_active() && game_engine_shadowrun_running() &&
 		(shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005 ||
 			shadowrun_buy_menu_is_open(local_player_index) ||
-			(shadowrun_buy_menu_get(local_player_index) && shadowrun_buy_menu_get(local_player_index)->start_shut)) &&
+			(shadowrun_buy_menu_get(local_player_index) && (shadowrun_buy_menu_get(local_player_index)->start_shut ||
+				shadowrun_buy_menu_get(local_player_index)->back_key_taken))) &&
 		local_player_get_player_index(local_player_index) != NONE;
 }
 
@@ -1937,6 +1945,34 @@ static boolean shadowrun_number_key_down(
 #endif
 }
 
+/* the first local player's keyboard B, the menu's open and close key: on
+the desktop as the number keys are read (shadowrun_number_key_down) */
+static boolean shadowrun_b_key_down(
+	void)
+{
+#ifdef HALO_SHADOWRUN_XBOX
+	return input_key_is_down(_key_b);
+#else
+	unsigned long halo_keyboard_game_menu_keys(void);
+
+	return (halo_keyboard_game_menu_keys() & 0x1UL) != 0; /* (HALO_KEYBOARD_GAME_MENU_B) */
+#endif
+}
+
+/* the first local player's keyboard back keys, Escape and Backspace, as the
+port's menus read them: the desktop's (the Xbox's controller B is its back) */
+static boolean shadowrun_back_key_down(
+	void)
+{
+#ifdef HALO_SHADOWRUN_XBOX
+	return FALSE;
+#else
+	unsigned long halo_keyboard_game_menu_keys(void);
+
+	return (halo_keyboard_game_menu_keys() & 0x2UL) != 0; /* (HALO_KEYBOARD_GAME_MENU_BACK) */
+#endif
+}
+
 void shadowrun_buy_menu_player_input(
 	short local_player_index,
 	real *throttle_forward,
@@ -1950,6 +1986,7 @@ void shadowrun_buy_menu_player_input(
 	long unit_index;
 	long player_index;
 	boolean toggle, wheel;
+	boolean keyboard_back;
 	boolean new_tick;
 	boolean slot_style;
 	boolean slot_down[3];
@@ -1968,14 +2005,31 @@ void shadowrun_buy_menu_player_input(
 	/* (A and B, or the keyboard's jump key and its key for B: the
 	player's input's accept and back) */
 	slot_style = shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005;
+	/* (the keyboard's Escape and Backspace back out of an open menu a page
+	at a time, as the port's menus' do. Escape is also the pause key, whose
+	START would open or shut the whole menu: while one of them is taken as
+	back, and until it is let go, START is not read) */
+	{
+		boolean back_key = local_player_index == 0 && shadowrun_back_key_down();
+
+		if (!back_key)
+			menu->back_key_taken = menu->back_key_ignored = FALSE;
+		else if (!menu->back_key_held && !menu->open)
+			menu->back_key_ignored = TRUE;
+		menu->back_key_held = back_key;
+		keyboard_back = back_key && menu->open && !menu->back_key_ignored;
+		if (keyboard_back)
+			menu->back_key_taken = TRUE;
+	}
 	/* (its abstract 14: 2004's default controls put it on black, 2005's on
 	START (its 0xBBD00, control 14 = button 12), RB being a slot there;
 	START opens it only while its game type runs, 0x89970, and pauses
 	nothing then: shadowrun_buy_menu_takes_start) */
 	toggle = (gamepad && !slot_style &&
 			gamepad->analog_buttons[_gamepad_analog_button_black] > gamepad->analog_button_thresholds[_gamepad_analog_button_black]) ||
-		(gamepad && slot_style && game_engine_shadowrun_running() && gamepad->buttons[_gamepad_binary_button_start]) ||
-		(local_player_index == 0 && input_key_is_down(_key_b));
+		(gamepad && slot_style && game_engine_shadowrun_running() && gamepad->buttons[_gamepad_binary_button_start] &&
+			!menu->back_key_taken) ||
+		(local_player_index == 0 && shadowrun_b_key_down());
 	slot_down[0] = (gamepad && gamepad->analog_buttons[_gamepad_analog_button_white] > gamepad->analog_button_thresholds[_gamepad_analog_button_white]) ||
 		(local_player_index == 0 && shadowrun_number_key_down(1));
 	slot_down[1] = (gamepad && slot_style &&
@@ -1997,6 +2051,7 @@ void shadowrun_buy_menu_player_input(
 		}
 	}
 	wheel = TEST_FLAG(*unit_control_flags, _unit_control_use_equipment_bit) || menu->test_wheel;
+	back = back || keyboard_back;
 
 	/* (a press seen in any frame, acted on at the tick) */
 	menu->accept_pressed |= accept && !menu->accept_held;
@@ -2006,7 +2061,7 @@ void shadowrun_buy_menu_player_input(
 	menu->back_held = back;
 	menu->toggle_held = toggle;
 	{
-		boolean start = gamepad && gamepad->buttons[_gamepad_binary_button_start];
+		boolean start = gamepad && gamepad->buttons[_gamepad_binary_button_start] && !menu->back_key_taken;
 
 		menu->start_pressed |= start && !menu->start_held;
 		menu->start_held = start;
