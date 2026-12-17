@@ -285,6 +285,9 @@ struct ui_map_entry
 	/* its row among the Xbox's (their strings and bitmap frames), or NONE */
 	short xbox_index;
 	short picture_index;
+	/* an Xbox row named by this list, not by the menus' string list (a
+	Shadowrun row the menus give another row's name: shadowrun_rows_named) */
+	boolean own_name;
 	/* its game's type in the lobby, for a row that has one of its own (a
 	campaign level's: co-op), else NULL */
 	wchar_t const *game_type;
@@ -894,6 +897,7 @@ static void add_entry_with_pane(
 	ui_map_list_name_pool_used += name_length + 1;
 	entry->xbox_index = xbox_index;
 	entry->picture_index = picture_index;
+	entry->own_name = FALSE;
 	entry->game_type = NULL;
 	entry->source = ui_map_list_adding_source;
 	entry->added_known = FALSE;
@@ -1543,7 +1547,7 @@ static void view_entry_name(struct ui_map_entry const *entry, char *name, long s
 {
 	char *tag;
 
-	if (entry->xbox_index != NONE)
+	if (entry->xbox_index != NONE && !entry->own_name)
 	{
 		long tag_index = tag_loaded('ustr', "ui\\shell\\main_menu\\mp_map_list");
 		wchar_t const *string = tag_index != NONE ? unicode_string_list_get_string(tag_index, entry->xbox_index) : NULL;
@@ -2228,7 +2232,7 @@ void ui_map_list_row_title(
 	if (row < 0 || row >= ui_map_list_count_value)
 		return;
 	entry = ROW(row);
-	if (entry->xbox_index != NONE)
+	if (entry->xbox_index != NONE && !entry->own_name)
 	{
 		long tag_index = tag_loaded('ustr', "ui\\shell\\main_menu\\mp_map_list");
 
@@ -2256,7 +2260,7 @@ void ui_map_list_row_description(
 	if (row < 0 || row >= ui_map_list_count_value)
 		return;
 	entry = ROW(row);
-	if (entry->xbox_index != NONE)
+	if (entry->xbox_index != NONE && !entry->own_name)
 	{
 		long tag_index = tag_loaded('ustr', XBOX_MAP_DESCRIPTIONS);
 
@@ -2329,6 +2333,66 @@ boolean ui_map_list_row_path(
 }
 #endif
 
+/* The 2004 build's names of the Xbox's thirteen arenas, in its order. Rapid
+Shadowrun 6's menus (the r6 folder's ui.map) point the rows of Beaver
+Creek, Sidewinder and Damnation at The Artifact's arena's string, "RNA
+Yard", so that four rows read alike; those rows, the arena's own aside
+(carousel, which is R6's RNA Yard), are named here as the 2004 build named
+them, without a description (the menus' would be RNA Yard's). The maps'
+files are not changed: this list alone names them. */
+static wchar_t const *const shadowrun_2004_names[XBOX_MAP_COUNT] =
+{
+	L"Beaver Creek", L"Sidewinder", L"Damnation", L"Rat Race", L"Prisoner", L"Hang 'Em High", L"Chill Out",
+	L"Dig Site", L"Boarding Action", L"Blood Gulch", L"Wizard", L"Chiron TL34", L"Warehouse"
+};
+
+static void shadowrun_rows_named(
+	void)
+{
+	long tag_index = tag_loaded('ustr', "ui\\shell\\main_menu\\mp_map_list");
+	long row;
+
+	if (tag_index == NONE)
+		return;
+	for (row = 0; row < ui_map_list_count_value; row++)
+	{
+		struct ui_map_entry *entry = &ui_map_list[row];
+		wchar_t const *string;
+		wchar_t const *name;
+		boolean shared = FALSE;
+		long other;
+
+		/* (carousel: R6's RNA Yard itself) */
+		if (entry->xbox_index == NONE || entry->xbox_index >= XBOX_MAP_COUNT || entry->xbox_index == 7)
+			continue;
+		string = unicode_string_list_get_string(tag_index, entry->xbox_index);
+		for (other = 0; string && other < ui_map_list_count_value && !shared; other++)
+		{
+			wchar_t const *other_string;
+
+			if (other == row || ui_map_list[other].xbox_index == NONE ||
+				ui_map_list[other].xbox_index == entry->xbox_index)
+			{
+				continue;
+			}
+			other_string = unicode_string_list_get_string(tag_index, ui_map_list[other].xbox_index);
+			shared = other_string && text_same(string, other_string, DISPLAY_NAME_LENGTH);
+		}
+		if (!shared)
+			continue;
+		name = text_pool_add(shadowrun_2004_names[entry->xbox_index], DISPLAY_NAME_LENGTH);
+		if (!name)
+			continue;
+		entry->display_name = name;
+		entry->lobby_name = name;
+		entry->pane_name = name;
+		entry->description = text_pool_add(L"", DESCRIPTION_LENGTH);
+		if (!entry->description)
+			entry->description = name;
+		entry->own_name = TRUE;
+	}
+}
+
 /* ---------- public code */
 
 /* the list anew: the Xbox's maps (the game's thirteen names, in its order),
@@ -2384,6 +2448,13 @@ void ui_map_list_refresh(
 		}
 		if (!pack_row[index])
 			add_entry(xbox_maps[index], L"", L"", L"", index, index);
+	}
+	/* (Shadowrun mode: rows the menus name alike, named apart) */
+	{
+		extern boolean shadowrun_mode_active(void);
+
+		if (pack_menus && shadowrun_mode_active())
+			shadowrun_rows_named();
 	}
 #ifdef HALO_CUSTOM_EDITION
 	for (family = _map_family_custom_edition; family <= _map_family_halo_pc; family++)
@@ -2562,7 +2633,7 @@ short ui_map_list_string_index(
 {
 	if (row < 0 || row >= ui_map_list_count_value)
 		return 0;
-	if (ROW(row)->xbox_index != NONE)
+	if (ROW(row)->xbox_index != NONE && !ROW(row)->own_name)
 		return ROW(row)->xbox_index;
 	return (short)(UI_MAP_LIST_STRING_BASE + row * UI_MAP_LIST_STRINGS_PER_ROW + kind);
 }
