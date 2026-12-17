@@ -106,6 +106,13 @@ static void shadowrun_function_evaluate(
 	{
 		short wanted = *(short *)arguments;
 
+		/* (a cheat: none in an online game) */
+		if (shadowrun_mode_cheat_refused("sr_place_ninjas"))
+		{
+			hs_return(thread_index, 0);
+			return;
+		}
+
 		shadowrun_mode_log("script: (sr_place_ninjas %d) placed %ld", wanted,
 			shadowrun_enemies_place_near_player(wanted));
 		hs_return(thread_index, 0);

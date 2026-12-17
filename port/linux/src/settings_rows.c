@@ -320,6 +320,11 @@ static const char *const shadowrun_loadout_names[] = { "E3 DEMO", "GLIDER, VISIO
 static const char *const shadowrun_summon_choices[] = { "0", "1", NULL };
 static const char *const shadowrun_summon_names[] = { "ELEMENTAL", "SPIRIT BEAR", NULL };
 static const char *const shadowrun_tree_names[] = { "THROWN", "PLANTED", NULL };
+/* (the campaign LOAD CAMPAIGN plays, and what enemies drop in it) */
+static const char *const shadowrun_campaign_choices[] = { "artifact", "sp2", NULL };
+static const char *const shadowrun_campaign_names[] = { "THE ARTIFACT", "2004 MISSION", NULL };
+static const char *const shadowrun_drop_choices[] = { "0", "7", "5", NULL };
+static const char *const shadowrun_drop_names[] = { "OFF", "TELEPORT", "HEALTH PACK", NULL };
 static const char *const exposure_choices[] = { "0.5", "0.75", "1", "1.25", "1.5", "2", NULL };
 static const char *const volume_choices[] = { "0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1",
 	NULL };
@@ -494,6 +499,9 @@ static const struct settings_row settings_rows[] =
 		shadowrun_tree_names, 0, 0 },
 	{ _in_guide, "DYNAMIC DIFFICULTY", "shadowrun.dynamic_difficulty", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "UNUSED ENEMIES", "shadowrun.unused_enemies", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "CAMPAIGN", "shadowrun.campaign", _kind_choices, shadowrun_campaign_choices,
+		shadowrun_campaign_names, 0, 0 },
+	{ _in_guide, "AI DROPS", "shadowrun.ai_drops", _kind_choices, shadowrun_drop_choices, shadowrun_drop_names, 0, 0 },
 	{ _in_guide, "GUIDE BUTTON", "controls.delta_button", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "CONFIRM BUTTON", "delta.confirm_button", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_guide, "RUMBLE", "delta.rumble", _kind_toggle, NULL, NULL, 0, 0 },
@@ -1071,7 +1079,11 @@ static const char *const shadowrun_lines[] =
 	"shadowrun.version", "shadowrun.hud", "shadowrun.wheel", "shadowrun.buy_menu", "shadowrun.menus",
 	"shadowrun.objective_marker",
 	"shadowrun.campaign_loadout", "shadowrun.summon_elemental",
-	"shadowrun.tree_of_life", "shadowrun.dynamic_difficulty", "shadowrun.unused_enemies", NULL
+	"shadowrun.tree_of_life", "shadowrun.dynamic_difficulty", "shadowrun.unused_enemies",
+	/* (the campaign's level and drops, then the unused content's EXTRAS:
+	guide.c's own rows, shadowrun_abilities.c) */
+	"#CAMPAIGN", "shadowrun.campaign", "shadowrun.ai_drops",
+	"#EXTRAS", "@sr_loadout", "@sr_enemies", "@sr_recording", "@sr_item", "@sr_teleport", NULL
 };
 #ifdef SETTINGS_ALL_IN_GUIDE
 /* (ALL's rows are the Guide's own: settings_all_*) */

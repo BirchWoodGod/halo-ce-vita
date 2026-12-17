@@ -404,8 +404,12 @@ short profile_screen_section_count(
 static char const *map_name(
 	char const *map)
 {
+	char const *shadowrun_mode_map_name(char const *map);
 	short index;
 
+	/* (the Shadowrun mode's arenas: Halo Classic Hub's names) */
+	if (shadowrun_mode_map_name(map))
+		return shadowrun_mode_map_name(map);
 	for (index = 0; index < NUMBEROF(map_names); index++)
 	{
 		if (!strcmp(map, map_names[index][0]))

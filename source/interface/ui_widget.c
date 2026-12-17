@@ -4403,14 +4403,16 @@ menus, and a console's that hosts network co-op */
 
 enum
 {
-	ONLINE_GAMES_SYSTEM_LINK = 2,
-	ONLINE_GAMES_POSITION = 3,
-	ONLINE_GAMES_MENU_ITEMS = 4,
+	/* (the Xbox's menu: System Link's item third of four; the list's own
+	are online_games' system_link_shift and items_shift from these, the
+	Shadowrun prototype's R6 menus' System Link alone) */
+	ONLINE_GAMES_XBOX_SYSTEM_LINK = 2,
+	ONLINE_GAMES_XBOX_MENU_ITEMS = 4,
 #ifdef HALO_GUIDE
 	/* FIND GAME, a copy right under ONLINE GAMES in every menu set:
 	matchmaking's search (port/linux/game/menu_find_game.c, the Guide's
-	PARTY's own); the builds with the Guide, which has it */
-	FIND_GAME_POSITION = ONLINE_GAMES_POSITION + 1,
+	PARTY's own); the builds with the Guide, which has it
+	(FIND_GAME_POSITION) */
 	ONLINE_GAMES_FIND_GAME_ADDED = 1,
 #else
 	ONLINE_GAMES_FIND_GAME_ADDED = 0,
@@ -4468,6 +4470,9 @@ static struct
 	/* the DELTA row is in the list */
 	boolean delta;
 	boolean find_game_described;
+	/* the FIND GAME row is in the list (not in the Shadowrun prototype's
+	menus, which get ONLINE GAMES alone: shadowrun_mode.c) */
+	boolean find_game;
 #endif
 	/* the items added (ONLINE GAMES, FIND GAME, ONLINE CO-OP, MAP BROWSER,
 	FORGE, DELTA) */
@@ -4483,8 +4488,22 @@ static struct
 	struct ui_widget_child_reference *original_children;
 	long screen_tag;
 	long line_tag;
+	/* the list's System Link item and its count of items, from the Xbox's
+	(0 for its menu: only the Shadowrun prototype's R6 menus differ) */
+	short system_link_shift;
+	short items_shift;
+	/* the list's first items left out (the Shadowrun prototype's 2004 and
+	2005 menus: COOPERATIVE PLAY and SPLIT SCREEN), the menu's descriptions
+	still the tags' own, by their first place */
+	short hidden;
 } online_games = { NONE, NONE, NULL, FALSE };
 
+#define ONLINE_GAMES_SYSTEM_LINK (ONLINE_GAMES_XBOX_SYSTEM_LINK + online_games.system_link_shift)
+#define ONLINE_GAMES_POSITION (ONLINE_GAMES_SYSTEM_LINK + 1)
+#define ONLINE_GAMES_MENU_ITEMS (ONLINE_GAMES_XBOX_MENU_ITEMS + online_games.items_shift)
+#ifdef HALO_GUIDE
+#define FIND_GAME_POSITION (ONLINE_GAMES_POSITION + 1)
+#endif
 #define ONLINE_GAMES_ITEMS_ADDED online_games.added
 /* (the places after ONLINE GAMES: FIND GAME's first, then ONLINE CO-OP's,
 if it is there) */
@@ -4522,6 +4541,16 @@ static void online_games_items_add(
 	if (list_tag == NONE)
 		return;
 	list = tag_get(UI_WIDGET_DEFINITION_TAG, list_tag);
+	online_games.system_link_shift = 0;
+	online_games.items_shift = 0;
+	online_games.hidden = 0;
+	/* (port: the Shadowrun prototype's R6 menus, Halo Classic Hub's: System
+	Link alone in the list) */
+	if (shadowrun_mode_active() && list->child_widgets.count == 1)
+	{
+		online_games.system_link_shift = -ONLINE_GAMES_XBOX_SYSTEM_LINK;
+		online_games.items_shift = 1 - ONLINE_GAMES_XBOX_MENU_ITEMS;
+	}
 	/* (not the menu this was made for: left as it is) */
 	if (list->child_widgets.count != ONLINE_GAMES_MENU_ITEMS)
 		return;
@@ -4554,6 +4583,9 @@ static void online_games_items_add(
 	online_games.coop = TRUE;
 #endif
 	online_games.forge = FALSE;
+#ifdef HALO_GUIDE
+	online_games.find_game = TRUE;
+#endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
 	/* (new UI is the Chupathingy menus': the Xbox's stay as shipped) */
 	{
@@ -4564,6 +4596,18 @@ static void online_games_items_add(
 	if (!online_games.forge)
 		online_games.added--;
 #endif
+	/* (port: the Shadowrun prototype's own menus, FASA's: ONLINE GAMES
+	alone, its games the game list's Shadowrun ones, browser_screen.c) */
+	if (shadowrun_mode_active())
+	{
+#ifdef HALO_GUIDE
+		online_games.delta = FALSE;
+		online_games.find_game = FALSE;
+#endif
+		online_games.coop = FALSE;
+		online_games.forge = FALSE;
+		online_games.added = 1;
+	}
 	children = system_malloc((ONLINE_GAMES_MENU_ITEMS + ONLINE_GAMES_ITEMS_MOST) * sizeof(*children));
 	online_games.children = children;
 	if (!children)
@@ -4572,7 +4616,8 @@ static void online_games_items_add(
 	csmemcpy(children, old_children, ONLINE_GAMES_POSITION * sizeof(*children));
 	children[ONLINE_GAMES_POSITION] = old_children[ONLINE_GAMES_SYSTEM_LINK];
 #ifdef HALO_GUIDE
-	children[FIND_GAME_POSITION] = old_children[ONLINE_GAMES_SYSTEM_LINK];
+	if (online_games.find_game)
+		children[FIND_GAME_POSITION] = old_children[ONLINE_GAMES_SYSTEM_LINK];
 #endif
 #ifdef UI_WIDGET_COOP_ITEM
 	if (online_games.coop)
@@ -4602,6 +4647,49 @@ static void online_games_items_add(
 	online_games.screen_tag = screen_tag;
 	online_games.line_tag = line_tag;
 
+	/* (port: the Shadowrun prototype's Multiplayer menu without co-op and
+	split screen, neither of which it is made for here: the items before
+	System Link left out, the rest each in the place of the one that many
+	before it, and the line under them as much higher) */
+	if (shadowrun_mode_active() && ONLINE_GAMES_SYSTEM_LINK > 0)
+	{
+		short hidden = ONLINE_GAMES_SYSTEM_LINK;
+		short count = (short)list->child_widgets.count;
+		short rise = 0;
+		short place[ONLINE_GAMES_XBOX_MENU_ITEMS + ONLINE_GAMES_ITEMS_MOST];
+
+		for (index = 0; index < count; index++)
+		{
+			place[index] = (short)(ui_widget_definition_get(children[index].widget_tag.index)->bounds.y0 +
+				children[index].vertical_offset);
+		}
+		for (index = 0; index + hidden < count; index++)
+		{
+			short y0 = ui_widget_definition_get(children[index + hidden].widget_tag.index)->bounds.y0;
+
+			children[index] = children[index + hidden];
+			children[index].vertical_offset = (short)(place[index] - y0);
+		}
+		rise = (short)(place[count - 1] - place[count - 1 - hidden]);
+		list->child_widgets.count = count - hidden;
+		online_games.hidden = hidden;
+		online_games.system_link_shift = (short)(online_games.system_link_shift - hidden);
+		online_games.items_shift = (short)(online_games.items_shift - hidden);
+		if (screen_tag != NONE && line_tag != NONE)
+		{
+			struct ui_widget_definition *screen = tag_get(UI_WIDGET_DEFINITION_TAG, screen_tag);
+			struct ui_widget_child_reference *screen_children =
+				(struct ui_widget_child_reference *)xbox_pointer(screen->child_widgets.address);
+
+			for (index = 0; index < screen->child_widgets.count; index++)
+			{
+				if (screen_children[index].widget_tag.index == line_tag)
+					screen_children[index].vertical_offset -= rise;
+			}
+		}
+		shadowrun_mode_log("menus: COOPERATIVE PLAY and SPLIT SCREEN left out of the Multiplayer menu");
+	}
+
 	/* the line under the items, a row lower */
 	if (screen_tag != NONE && line_tag != NONE)
 	{
@@ -4621,12 +4709,26 @@ void ui_widget_online_games_tags_loaded(
 	void)
 {
 	online_games.description_text_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_DESCRIPTION_TEXT);
-	/* (port: the Shadowrun prototype's menus are its ui.map's as they are:
-	no ONLINE GAMES, no SETUP, port/linux/game/shadowrun_mode.c) */
+	/* (port: the Shadowrun prototype's menus are its ui.map's as they are,
+	no SETUP, with one row of ours in the Multiplayer menu: ONLINE GAMES,
+	port/linux/game/shadowrun_mode.c) */
 	if (shadowrun_mode_active())
 	{
 		online_games.list_tag = NONE;
 		online_games.original_children = NULL;
+#if defined(HALO_GAME_BROWSER) && defined(HALO_GUIDE)
+		/* (and EDIT PROFILE's PROTOTYPE SETTINGS) */
+		ui_widget_setup_entry_tags_loaded();
+		online_games_items_add(tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_LIST),
+			tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_SCREEN), tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_LINE));
+		{
+			long list_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_LIST);
+
+			shadowrun_mode_log("menus: ONLINE GAMES %s the Multiplayer menu (its list has %ld items)",
+				online_games.list_tag != NONE ? "added to" : "not added to",
+				list_tag != NONE ? (long)ui_widget_definition_get(list_tag)->child_widgets.count : -1L);
+		}
+#endif
 		return;
 	}
 #ifdef HALO_GAME_BROWSER
@@ -4655,7 +4757,7 @@ static void online_games_refresh(
 	struct ui_widget_definition *list;
 
 	if (online_games.list_tag == NONE || !online_games.original_children || tag_index != online_games.screen_tag ||
-		(forge_offered() && pc_menus_chupathingy()) == online_games.forge)
+		shadowrun_mode_active() || (forge_offered() && pc_menus_chupathingy()) == online_games.forge)
 	{
 		return;
 	}
@@ -4771,6 +4873,9 @@ enum
 	/* (the rows put in, in their order) */
 	_setup_entry_more_settings = 0,
 	_setup_entry_setup,
+	/* (port: the Shadowrun prototype's menus' one row, PROTOTYPE SETTINGS:
+	shadowrun_abilities.c's screen) */
+	_setup_entry_prototype,
 	NUMBER_OF_SETUP_ENTRIES,
 };
 
@@ -4801,11 +4906,16 @@ static void ui_widget_setup_entry_tags_loaded(
 
 	setup_entry.list_tag = NONE;
 	setup_entry.description_text_tag = NONE;
+	if (shadowrun_mode_active())
+		setup_entry.kinds[count++] = _setup_entry_prototype;
+	else
+	{
 #ifdef HALO_GUIDE
-	setup_entry.kinds[count++] = _setup_entry_more_settings;
+		setup_entry.kinds[count++] = _setup_entry_more_settings;
 #endif
-	if (pc_menu_setup_offered())
-		setup_entry.kinds[count++] = _setup_entry_setup;
+		if (pc_menu_setup_offered())
+			setup_entry.kinds[count++] = _setup_entry_setup;
+	}
 	setup_entry.count = count;
 	/* (the Xbox's menus' alone, at the main menu's) */
 	if (pc_menus_set() != 0 || !count || list_tag == NONE ||
@@ -4815,7 +4925,11 @@ static void ui_widget_setup_entry_tags_loaded(
 	}
 	list = tag_get(UI_WIDGET_DEFINITION_TAG, list_tag);
 	if (list->child_widgets.count != SETUP_ENTRY_ROWS)
+	{
+		if (shadowrun_mode_active())
+			shadowrun_mode_log("menus: no PROTOTYPE SETTINGS (EDIT PROFILE's list has %ld rows)", (long)list->child_widgets.count);
 		return;
+	}
 	if (setup_entry.children)
 		system_free(setup_entry.children);
 	setup_entry.children = NULL;
@@ -4840,6 +4954,8 @@ static void ui_widget_setup_entry_tags_loaded(
 	list->child_widgets.address = XBOX_ADDRESS(children);
 	list->child_widgets.count = SETUP_ENTRY_ROWS + count;
 	setup_entry.list_tag = list_tag;
+	if (shadowrun_mode_active())
+		shadowrun_mode_log("menus: PROTOTYPE SETTINGS added to EDIT PROFILE");
 	/* the line over SAVE CHANGES, as many rows lower */
 	if (screen_tag != NONE && line_tag != NONE)
 	{
@@ -4893,12 +5009,16 @@ the Chupathingy menus' name for it would show twice */
 static wchar_t const *ui_widget_setup_entry_label(
 	short kind)
 {
+	if (kind == _setup_entry_prototype)
+		return L"PROTOTYPE SETTINGS";
 	return kind == _setup_entry_more_settings ? L"MORE SETTINGS" : L"SETUP";
 }
 
 static wchar_t const *ui_widget_setup_entry_words(
 	short kind)
 {
+	if (kind == _setup_entry_prototype)
+		return L"Looks, game options\r\nand extras.";
 	return kind == _setup_entry_more_settings ? L"Menu style and the\r\nGuide's settings." :
 		L"Opens the setup screen.\r\nChupathingy restarts.";
 }
@@ -4974,7 +5094,7 @@ static boolean ui_widget_forge_item(
 static boolean ui_widget_find_game_item(
 	struct widget_instance *widget)
 {
-	return online_games.list_tag != NONE && widget && widget->parent &&
+	return online_games.list_tag != NONE && online_games.find_game && widget && widget->parent &&
 		widget->parent->definition_tag_index == online_games.list_tag &&
 		ui_widget_list_position(widget) == FIND_GAME_POSITION;
 }
@@ -5162,43 +5282,43 @@ short ui_widget_online_games_description(
 	if (online_games.forge && index == FORGE_ITEM_POSITION)
 	{
 		online_games.forge_described = TRUE;
-		return ONLINE_GAMES_SYSTEM_LINK;
+		return (short)(ONLINE_GAMES_SYSTEM_LINK + online_games.hidden);
 	}
 #endif
 #ifdef UI_WIDGET_COOP_ITEM
 	if (online_games.coop && index == COOP_ITEM_POSITION)
 	{
 		online_games.coop_described = TRUE;
-		return ONLINE_GAMES_SYSTEM_LINK;
+		return (short)(ONLINE_GAMES_SYSTEM_LINK + online_games.hidden);
 	}
 #endif
 	if (index == ONLINE_GAMES_POSITION)
 	{
 		online_games.described = TRUE;
-		return ONLINE_GAMES_SYSTEM_LINK;
+		return (short)(ONLINE_GAMES_SYSTEM_LINK + online_games.hidden);
 	}
 #ifdef HALO_GUIDE
-	if (index == FIND_GAME_POSITION)
+	if (online_games.find_game && index == FIND_GAME_POSITION)
 	{
 		online_games.find_game_described = TRUE;
-		return ONLINE_GAMES_SYSTEM_LINK;
+		return (short)(ONLINE_GAMES_SYSTEM_LINK + online_games.hidden);
 	}
 #endif
 #ifdef HALO_CONSOLE_MAP_BROWSER
 	if (index == MAP_BROWSER_POSITION)
 	{
 		online_games.map_browser_described = TRUE;
-		return ONLINE_GAMES_SYSTEM_LINK;
+		return (short)(ONLINE_GAMES_SYSTEM_LINK + online_games.hidden);
 	}
 #endif
 #ifdef HALO_GUIDE
 	if (online_games.delta && index == DELTA_ITEM_POSITION)
 	{
 		online_games.delta_described = TRUE;
-		return ONLINE_GAMES_SYSTEM_LINK;
+		return (short)(ONLINE_GAMES_SYSTEM_LINK + online_games.hidden);
 	}
 #endif
-	return index > ONLINE_GAMES_POSITION ? (short)(index - ONLINE_GAMES_ITEMS_ADDED) : index;
+	return (short)((index > ONLINE_GAMES_POSITION ? index - ONLINE_GAMES_ITEMS_ADDED : index) + online_games.hidden);
 }
 #endif
 
@@ -5381,6 +5501,14 @@ static void event_handler_dispatch(
 		{
 			extern boolean pc_menu_setup_open(void);
 
+			if (ui_widget_setup_entry_kind(widget) == _setup_entry_prototype)
+			{
+				extern boolean shadowrun_settings_open(void);
+
+				ui_play_audio_feedback_sound(shadowrun_settings_open() ? _ui_audio_feedback_forward :
+					_ui_audio_feedback_flag_failure);
+				return;
+			}
 			ui_play_audio_feedback_sound(_ui_audio_feedback_forward);
 #ifdef HALO_GUIDE
 			if (ui_widget_setup_entry_kind(widget) == _setup_entry_more_settings)
@@ -10909,6 +11037,13 @@ void render_ui_widgets(
 	{
 #ifdef HALO_GUIDE
 		menu_screens_render();
+		/* (the Shadowrun prototype's pause menu's Y=PROTOTYPE SETTINGS) */
+		if (shadowrun_mode_active() && !menu_screens_active())
+		{
+			extern void shadowrun_settings_pause_prompt(long screen_tag);
+
+			shadowrun_settings_pause_prompt(ui_widget_port_active_screen_tag());
+		}
 		/* (the Xbox's menus' Select Map: its set and Y=SEARCH over the
 		cards, menu_map_select.c) */
 		menu_map_select_xbox_render();
@@ -11348,6 +11483,23 @@ static void widget_instance_process_one_event_recursive(
 	/* port: the Xbox menus' Select Map's search (Y; B clears it) */
 	if (event_for_this_widget && xbox_map_search_event(widget, event))
 		return;
+#endif
+#ifdef HALO_GUIDE
+	/* port: the Shadowrun prototype's pause menu: Y opens PROTOTYPE
+	SETTINGS (shadowrun_abilities.c), its extras among them; X in a
+	multiplayer game's, where Y opens the host's moderation */
+	if (event_for_this_widget && shadowrun_mode_active() && event->type == _event_type_button &&
+		event->data.button.value == 1 && !widget->parent &&
+		strstr(tag_get_name(widget->definition_tag_index), "\\pause_game\\") &&
+		event->data.button.index == (strstr(tag_get_name(widget->definition_tag_index), "\\solo_game\\") ?
+			_gamepad_analog_button_y : _gamepad_analog_button_x))
+	{
+		extern boolean shadowrun_settings_open(void);
+
+		ui_play_audio_feedback_sound(shadowrun_settings_open() ? _ui_audio_feedback_forward :
+			_ui_audio_feedback_flag_failure);
+		return;
+	}
 #endif
 #ifndef HALO_XBOX_CONSOLE
 	/* port: the d-pad (keys, a controller, the wheel) moves the focus now,
