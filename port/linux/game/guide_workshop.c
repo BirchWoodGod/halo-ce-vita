@@ -14,7 +14,8 @@ stands here. The player flow it follows: workshop-flow.md.
 - The right pane is the chosen item's page: its title, kind, size, author,
   where it stands, picture, the author's whole description (it scrolls)
   and a line over its buttons. The buttons are fixed by where the item
-  stands: GET; CANCEL while getting it; RETRY once that failed; STORE when
+  stands: GET; STOP while getting it (CANCEL where Steam itself gets it);
+  RESUME and DELETE once stopped; RETRY once that failed; STORE when
   the account doesn't own MCC; PLAY and REMOVE once installed (UPDATE
   between them when Steam has a newer one). An item Steam itself installed
   has OPEN IN STEAM in REMOVE's place (workshop_decisions.h).
@@ -137,6 +138,8 @@ enum
 {
 	_page_not_installed,
 	_page_getting,
+	/* the game's own download stopped partway: its part kept */
+	_page_stopped,
 	_page_failed,
 	_page_needs_mcc,
 	_page_installed,
@@ -149,6 +152,8 @@ enum
 {
 	_option_get,
 	_option_cancel,
+	_option_resume,
+	_option_discard,
 	_option_retry,
 	_option_store,
 	_option_play,
@@ -172,6 +177,7 @@ enum
 {
 	_confirm_none,
 	_confirm_remove,
+	_confirm_discard,
 };
 
 static struct
@@ -226,9 +232,11 @@ static struct
 	/* PLAY couldn't open its screen: the item and when */
 	char play_failed_id[WORKSHOP_BROWSER_ID_SIZE];
 	unsigned long play_failed_time;
-	/* the chosen item's description as plain text, and whose it is */
+	/* the chosen item's description as plain text, whose it is, and
+	whether it is the whole of it (workshop_browser_description's) */
 	char plain_id[WORKSHOP_BROWSER_ID_SIZE];
-	char plain[WORKSHOP_BROWSER_DESCRIPTION_SIZE];
+	char plain[WORKSHOP_BROWSER_FULL_DESCRIPTION_SIZE];
+	boolean plain_whole;
 	/* SEARCH's text box: typing into it (enter keeps, escape drops) */
 	boolean searching;
 	char search[64];
@@ -420,6 +428,8 @@ static short page_state(struct workshop_browser_item const *item, short view)
 	}
 	if (item->steam_error[0])
 		return !strcmp(item->steam_error, "Not owned") ? _page_needs_mcc : _page_failed;
+	if (item->state == WORKSHOP_ITEM_STOPPED)
+		return _page_stopped;
 	if (item->state == WORKSHOP_ITEM_WAITING || item->state == WORKSHOP_ITEM_DOWNLOADING ||
 		item->state == WORKSHOP_ITEM_INSTALLING)
 	{
@@ -431,7 +441,7 @@ static short page_state(struct workshop_browser_item const *item, short view)
 /* a failure in the player's words: the downloader's, as few as there are */
 static char const *failure_word(char const *error)
 {
-	static char const *const kept[] = { "Offline", "Disk full", "Too large", "Not owned" };
+	static char const *const kept[] = { "Offline", "Steam busy", "Disk full", "Too large", "Not owned" };
 	short index;
 
 	for (index = 0; index < (short)NUMBEROF(kept); index++)
@@ -493,8 +503,15 @@ static short options_of(struct workshop_browser_item const *item, short view, sh
 	case _page_getting:
 		options[count++] = _option_cancel;
 		break;
+	case _page_stopped:
+		options[count++] = _option_resume;
+		if (workshop_browser_part_kept(view))
+			options[count++] = _option_discard;
+		break;
 	case _page_failed:
 		options[count++] = _option_retry;
+		if (workshop_browser_part_kept(view))
+			options[count++] = _option_discard;
 		break;
 	case _page_needs_mcc:
 		options[count++] = _option_store;
@@ -528,7 +545,10 @@ static char const *option_label(short view, short option)
 	switch (option)
 	{
 	case _option_get: return "GET";
-	case _option_cancel: return "CANCEL";
+	/* (the game's own download keeps its part: STOP; Steam's own: CANCEL) */
+	case _option_cancel: return workshop_browser_link_offered() ? "STOP" : "CANCEL";
+	case _option_resume: return "RESUME";
+	case _option_discard: return "DELETE";
 	case _option_retry: return "RETRY";
 	case _option_store: return "STORE";
 	case _option_play: return "PLAY";
@@ -802,12 +822,15 @@ void guide_workshop_link_modal_press(void)
 	int link;
 
 	/* (a question: the left button CANCEL, the right its yes) */
-	if (workshop_view.confirm == _confirm_remove)
+	if (workshop_view.confirm == _confirm_remove || workshop_view.confirm == _confirm_discard)
 	{
 		short view = view_of(workshop_view.confirm_id);
 
-		if (workshop_view.modal_option && view != NONE && workshop_browser_remove(view))
+		if (workshop_view.modal_option && view != NONE && (workshop_view.confirm == _confirm_remove ?
+			workshop_browser_remove(view) : workshop_browser_discard(view)))
+		{
 			workshop_view.option = 0;
+		}
 		confirm_close();
 		return;
 	}
@@ -993,7 +1016,7 @@ static void modal_button(struct guide_rect box, char const *word, boolean on, sh
 void guide_workshop_link_modal_render(float left, float top, float right, float bottom,
 	void (*target)(float x0, float y0, float x1, float y1, short kind, short index))
 {
-	char text[256], error[24], status[48], question[96], line[160];
+	char text[256], error[24], status[48], question[96], line[WORKSHOP_BROWSER_TITLE_SIZE + 64];
 	int link = steam_link_poll(text, sizeof(text), error, sizeof(error));
 	boolean asking = workshop_view.confirm != _confirm_none || unlink_asked();
 	struct guide_rect area = { left, top, right - left, bottom - top };
@@ -1018,7 +1041,7 @@ void guide_workshop_link_modal_render(float left, float top, float right, float 
 		int count, index;
 		char const *yes;
 
-		if (workshop_view.confirm == _confirm_remove)
+		if (workshop_view.confirm == _confirm_remove || workshop_view.confirm == _confirm_discard)
 		{
 			char shown[WORKSHOP_BROWSER_TITLE_SIZE];
 
@@ -1028,9 +1051,18 @@ void guide_workshop_link_modal_render(float left, float top, float right, float 
 				snprintf(shown, sizeof(shown), "this item");
 			for (length = strlen(shown); length > 0 && shown[length - 1] == ' '; length--)
 				shown[length - 1] = 0;
-			snprintf(question, sizeof(question), "Remove %s?", shown);
-			snprintf(line, sizeof(line), "Its files are deleted.");
-			yes = "REMOVE";
+			if (workshop_view.confirm == _confirm_remove)
+			{
+				snprintf(question, sizeof(question), "Remove %s?", shown);
+				snprintf(line, sizeof(line), "Its files are deleted.");
+				yes = "REMOVE";
+			}
+			else
+			{
+				snprintf(question, sizeof(question), "Delete the download?");
+				snprintf(line, sizeof(line), "The part of %s downloaded so far is deleted.", shown);
+				yes = "DELETE";
+			}
 		}
 		else
 		{
@@ -1192,6 +1224,7 @@ static void option_run(short option)
 	switch (option)
 	{
 	case _option_get:
+	case _option_resume:
 	case _option_old_subscribe:
 		/* (not linked: the sign-in window, and the item once it's scanned) */
 		if (link_needed())
@@ -1206,6 +1239,13 @@ static void option_run(short option)
 	case _option_cancel:
 		workshop_browser_cancel(view);
 		workshop_view.option = 0;
+		return;
+	case _option_discard:
+		/* (asked first, the focus on CANCEL) */
+		workshop_view.confirm = _confirm_discard;
+		workshop_view.modal_option = 0;
+		snprintf(workshop_view.confirm_id, sizeof(workshop_view.confirm_id), "%s", item->id);
+		snprintf(workshop_view.confirm_title, sizeof(workshop_view.confirm_title), "%s", item->title);
 		return;
 	case _option_retry:
 		if (link_needed())
@@ -1271,6 +1311,7 @@ static unsigned int state_color(short state)
 	case _page_installed:
 	case _page_update: return COLOR_INSTALLED;
 	case _page_getting:
+	case _page_stopped:
 	case _page_updating:
 	case _page_failed:
 	case _page_needs_mcc: return COLOR_WAITING;
@@ -1283,6 +1324,7 @@ static char const *state_word(short state)
 	switch (state)
 	{
 	case _page_getting: return "Getting";
+	case _page_stopped: return "Stopped";
 	case _page_failed: return "Failed";
 	case _page_needs_mcc: return "Needs MCC";
 	case _page_installed: return "Installed";
@@ -1410,6 +1452,9 @@ void guide_workshop_update(boolean showing)
 	settings_rows_set_workshop_offered(workshop_browser_offered());
 	workshop_browser_folder_follow();
 	link_follow();
+	/* (a cancelled download's part deleted once it lets go, with the Guide
+	shut too: a join's CANCEL) */
+	steam_link_discard_follow();
 	/* (the on-screen keyboard done: its words searched, the Guide back on WORKSHOP) */
 #if defined(HALO_CONSOLE_MAP_BROWSER) || defined(HALO_MAP_LIST)
 	if (workshop_view.keyboard && !virtual_keyboard_active())
@@ -1810,15 +1855,27 @@ boolean guide_workshop_in_page(void)
 
 /* ---------- drawing */
 
-/* the chosen item's description as plain text (Steam's markup stripped),
-made once an item */
+/* the chosen item's description as plain text (Steam's markup stripped):
+the whole of it from Steam's details, else the item's own start of it;
+made once an item, again once the whole of it comes */
 static char const *plain_description(struct workshop_browser_item const *item)
 {
-	if (strcmp(workshop_view.plain_id, item->id) || !workshop_view.plain[0])
+	static char whole[WORKSHOP_BROWSER_FULL_DESCRIPTION_SIZE];
+	boolean same = !strcmp(workshop_view.plain_id, item->id) && workshop_view.plain[0];
+
+	if (same && workshop_view.plain_whole)
+		return workshop_view.plain;
+	if (!item->setup && workshop_browser_description(item->id, whole, (int)sizeof(whole)))
 	{
-		snprintf(workshop_view.plain_id, sizeof(workshop_view.plain_id), "%s", item->id);
+		workshop_view.plain_whole = TRUE;
+		guide_layout_plain(whole, workshop_view.plain, sizeof(workshop_view.plain));
+	}
+	else if (!same)
+	{
+		workshop_view.plain_whole = FALSE;
 		guide_layout_plain(item->description, workshop_view.plain, sizeof(workshop_view.plain));
 	}
+	snprintf(workshop_view.plain_id, sizeof(workshop_view.plain_id), "%s", item->id);
 	return workshop_view.plain;
 }
 
@@ -1871,7 +1928,7 @@ their place), then, for a pack, the maps in it (the installed item's, from
 the map catalog: mcc_maps\<id>\...) */
 static char const *page_text(struct workshop_browser_item const *item)
 {
-	static char text[WORKSHOP_BROWSER_DESCRIPTION_SIZE + 1024];
+	static char text[WORKSHOP_BROWSER_FULL_DESCRIPTION_SIZE + 1024];
 	char prefix[WORKSHOP_BROWSER_ID_SIZE + 16];
 	short index, count, maps = 0;
 	size_t length;
@@ -1915,16 +1972,24 @@ static char const *page_text(struct workshop_browser_item const *item)
 /* the description's box: its lines from the first scrolled to, a bar at its
 right when they don't all show (the words kept clear of it), its edge lit
 while it has the focus */
-#define DESCRIPTION_MAXIMUM_LINES 160
+#define DESCRIPTION_MAXIMUM_LINES 640
 #define DESCRIPTION_BAR 3.0f
 #define DESCRIPTION_BAR_ROOM 10.0f
 
 static void description_render(struct workshop_browser_item const *item, struct guide_rect box, short lines)
 {
 	static char wrapped[DESCRIPTION_MAXIMUM_LINES][GUIDE_LAYOUT_LINE_SIZE];
+	/* (wrapped again only when the words, the width or the font's measure
+	change: a whole description is thousands of measures) */
+	static unsigned long wrapped_hash;
+	static float wrapped_width = -1.0f, wrapped_probe = -1.0f;
+	static int wrapped_count;
 	struct guide_rect track, thumb;
 	int count, index;
 	float y = box.y, width = box.width - DESCRIPTION_BAR_ROOM;
+	char const *text;
+	unsigned long hash = 5381;
+	float probe = measure_font((void *)(intptr_t)UI_FONT_MENU, DESCRIPTION_SIZE, "Halo");
 
 	if (strcmp(workshop_view.description_id, item->id))
 	{
@@ -1932,8 +1997,18 @@ static void description_render(struct workshop_browser_item const *item, struct 
 		workshop_view.description_scroll = 0;
 		workshop_view.description_on = FALSE;
 	}
-	count = guide_layout_wrap(page_text(item), width, DESCRIPTION_SIZE, measure_font, (void *)(intptr_t)UI_FONT_MENU,
-		DESCRIPTION_MAXIMUM_LINES, wrapped, NULL);
+	text = page_text(item);
+	for (index = 0; text[index]; index++)
+		hash = hash * 33 + (unsigned char)text[index];
+	if (hash != wrapped_hash || width != wrapped_width || probe != wrapped_probe)
+	{
+		wrapped_count = guide_layout_wrap(text, width, DESCRIPTION_SIZE, measure_font, (void *)(intptr_t)UI_FONT_MENU,
+			DESCRIPTION_MAXIMUM_LINES, wrapped, NULL);
+		wrapped_hash = hash;
+		wrapped_width = width;
+		wrapped_probe = probe;
+	}
+	count = wrapped_count;
 	workshop_view.description_count = (short)count;
 	workshop_view.description_shown = lines;
 	workshop_view.description_scroll = (short)guide_layout_scroll_clamp(workshop_view.description_scroll, count, lines);
@@ -2009,7 +2084,9 @@ static char const *page_note(struct workshop_browser_item const *item, short vie
 
 		workshop_browser_size_text((long long)item->downloaded, done, sizeof(done));
 		workshop_browser_size_text((long long)item->total, total, sizeof(total));
-		snprintf(line, (size_t)size, "%s %d%% - %s of %s", state == _page_updating ? "Updating" : "Getting",
+		/* (a chunk being tried again: Retrying, not a failure yet) */
+		snprintf(line, (size_t)size, "%s %d%% - %s of %s", item->retrying ? "Retrying..." :
+			state == _page_updating ? "Updating" : "Getting",
 			(int)(item->downloaded * 100 / item->total), done[0] ? done : "0 MB", total);
 		*bar = (float)item->downloaded / (float)item->total;
 		*bar = *bar < 0 ? 0 : *bar > 1 ? 1 : *bar;

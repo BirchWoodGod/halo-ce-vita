@@ -94,6 +94,11 @@ static long *cluster_partition_get_first_reference(
 	short cluster_index);
 static void cluster_partition_port_forget(
 	struct cluster_partition *partition);
+#ifdef HALO_PORT_CLUSTER_OBJECT_LISTS
+static void cluster_partition_port_cluster_changed(
+	struct cluster_partition *partition,
+	short cluster_index);
+#endif
 static long cluster_partition_port_add(
 	struct data_array *array,
 	long *first_reference_index,
@@ -237,6 +242,11 @@ void cluster_partition_new(
 		__FILE__, __LINE__);
 	partition->port_cluster_data_references = debug_malloc(HALO_PORT_MAXIMUM_CLUSTER_REFERENCES * sizeof(long), FALSE,
 		__FILE__, __LINE__);
+#ifdef HALO_PORT_CLUSTER_OBJECT_LISTS
+	/* port: each cluster's list's changes (cluster_partition_port_cluster_changes) */
+	partition->port_cluster_modification_counts = debug_malloc(
+		MAXIMUM_CLUSTERS_PER_STRUCTURE * sizeof(*partition->port_cluster_modification_counts), TRUE, __FILE__, __LINE__);
+#endif
 	cluster_partition_port_forget(partition);
 	if (cluster_partitions_port_count < MAXIMUM_PORT_CLUSTER_PARTITIONS)
 		cluster_partitions_port[cluster_partitions_port_count++] = partition;
@@ -445,6 +455,9 @@ void cluster_partition_reconnect(
 			partition->port_previous_references);
 
 		partition->port_modification_count++;
+#ifdef HALO_PORT_CLUSTER_OBJECT_LISTS
+		cluster_partition_port_cluster_changed(partition, cluster_index);
+#endif
 		if (cluster_reference_index != NONE && partition->port_cluster_data_references)
 		{
 			partition->port_cluster_data_references[DATUM_INDEX_TO_ABSOLUTE_INDEX(cluster_reference_index)] =
@@ -480,6 +493,9 @@ void cluster_partition_disconnect(
 			cluster_partition_get_first_reference(partition, cluster_index),
 			datum_index,
 			data_reference_index);
+#ifdef HALO_PORT_CLUSTER_OBJECT_LISTS
+		cluster_partition_port_cluster_changed(partition, cluster_index);
+#endif
 
 		cluster_reference_index = cluster_reference->next_reference_index;
 	}
@@ -499,6 +515,168 @@ long cluster_partition_get_first_datum(
 	return reference_list_get_next_datum_index(partition->data_reference_data, reference_index);
 }
 
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+/* port: A cluster's list of datums, as cluster_partition_get_cluster_datums
+last read it, kept until a list of its partition changes (a connect, a
+disconnect, the lists forgotten, made again or copied, a game state loaded:
+port_modification_count). A vehicle's mass points ask for the same few
+clusters again and again between two moves (a Banshee's 22, some 110 times a
+tick in b30's fight), and a line of sight or a projectile for the clusters
+it passes through, each walk a reference at a time through the cluster's
+list. The copy is the list in its order. On the tick's thread only
+(collision_caches_tick_thread). 16 lists of up to 256 datums (16 KB of
+statics); on the original Xbox 8 of 128 (4 KB). From Lord BirchWood's Vita
+port (halo-ce-vita fc56313c) */
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef HALO_XBOX_CONSOLE
+#define CLUSTER_DATUMS_CACHE_ENTRIES 8
+#define CLUSTER_DATUMS_CACHE_LENGTH 128
+#else
+#define CLUSTER_DATUMS_CACHE_ENTRIES 16
+#define CLUSTER_DATUMS_CACHE_LENGTH 256
+#endif
+
+static struct
+{
+	struct cluster_partition const *partition;
+	unsigned long changes;
+	short cluster_index;
+	long count;
+	long datums[CLUSTER_DATUMS_CACHE_LENGTH];
+} cluster_datums_cache[CLUSTER_DATUMS_CACHE_ENTRIES];
+static unsigned long cluster_datums_cache_next;
+
+boolean (*collision_caches_tick_thread)(void) = NULL;
+
+static long cluster_partition_walk_cluster_datums(
+	struct cluster_partition const *partition,
+	short cluster_index,
+	long *indices,
+	long maximum)
+{
+	long reference_index = *cluster_partition_get_first_reference((struct cluster_partition *)partition, cluster_index);
+	long count = 0;
+
+	while (reference_index != NONE)
+	{
+		long datum_index = reference_list_get_next_datum_index(partition->data_reference_data, &reference_index);
+
+		if (datum_index == NONE)
+			break;
+		if (count >= maximum)
+			return NONE;
+		indices[count++] = datum_index;
+	}
+
+	return count;
+}
+
+long cluster_partition_get_cluster_datums(
+	struct cluster_partition const *partition,
+	short cluster_index,
+	long *indices,
+	long maximum)
+{
+	boolean usable = !collision_caches_tick_thread || collision_caches_tick_thread();
+	unsigned long slot;
+	long count;
+
+	if (usable)
+	{
+		for (slot = 0; slot < CLUSTER_DATUMS_CACHE_ENTRIES; slot++)
+		{
+			if (cluster_datums_cache[slot].partition == partition &&
+				cluster_datums_cache[slot].cluster_index == cluster_index &&
+				cluster_datums_cache[slot].changes == partition->port_modification_count)
+			{
+				count = cluster_datums_cache[slot].count;
+				if (count > maximum)
+					return NONE;
+				csmemcpy(indices, cluster_datums_cache[slot].datums, count * sizeof(*indices));
+				if (collision_caches_verify())
+				{
+					static long walked[CLUSTER_DATUMS_CACHE_LENGTH];
+
+					collision_caches_verify_count(0, TRUE,
+						cluster_partition_walk_cluster_datums(partition, cluster_index, walked, NUMBEROF(walked)) == count &&
+						!memcmp(walked, indices, count * sizeof(*indices)));
+				}
+				return count;
+			}
+		}
+	}
+	count = cluster_partition_walk_cluster_datums(partition, cluster_index, indices, maximum);
+	if (usable && collision_caches_verify())
+	{
+		collision_caches_verify_count(0, FALSE, TRUE);
+	}
+	if (usable && count != NONE && count <= CLUSTER_DATUMS_CACHE_LENGTH)
+	{
+		slot = cluster_datums_cache_next++ % CLUSTER_DATUMS_CACHE_ENTRIES;
+		cluster_datums_cache[slot].partition = partition;
+		cluster_datums_cache[slot].cluster_index = cluster_index;
+		cluster_datums_cache[slot].changes = partition->port_modification_count;
+		cluster_datums_cache[slot].count = count;
+		csmemcpy(cluster_datums_cache[slot].datums, indices, count * sizeof(*indices));
+	}
+
+	return count;
+}
+
+/* (HALO_COLLISION_CACHES_VERIFY: off on the original Xbox, which has no
+environment) */
+static struct
+{
+	unsigned long asked;
+	unsigned long found;
+	unsigned long differed;
+} collision_caches_counts[2];
+
+boolean collision_caches_verify(
+	void)
+{
+#ifdef HALO_XBOX_CONSOLE
+	return FALSE;
+#else
+	static int verify = -1;
+
+	if (verify < 0)
+	{
+		char const *setting = getenv("HALO_COLLISION_CACHES_VERIFY");
+
+		verify = setting && atoi(setting) != 0;
+	}
+	return verify > 0;
+#endif
+}
+
+void collision_caches_verify_count(
+	short cache,
+	boolean found,
+	boolean same)
+{
+	collision_caches_counts[cache].asked++;
+	if (found)
+	{
+		collision_caches_counts[cache].found++;
+	}
+	if (!same)
+	{
+		collision_caches_counts[cache].differed++;
+		error(_error_silent, "collision caches: a kept %s differs from the one read now",
+			cache ? "table of a cluster's objects" : "list of a cluster's datums");
+	}
+	if (!(collision_caches_counts[cache].asked & 0xFFFF))
+	{
+		error(_error_silent, "collision caches: %s %lu asked for, %lu found kept and read again, %lu differed",
+			cache ? "tables" : "lists", collision_caches_counts[cache].asked, collision_caches_counts[cache].found,
+			collision_caches_counts[cache].differed);
+	}
+}
+#endif
+
 /* ---------- private code */
 
 /* port: Where each reference is in its cluster's list, so a datum leaving
@@ -512,9 +690,36 @@ every reference in the same place. The places are not in the game state, so
 they are forgotten when it is loaded (cluster_partitions_port_forget) or a
 new map makes the lists anew. */
 
+#ifdef HALO_PORT_CLUSTER_OBJECT_LISTS
+/* port: a cluster's list changed (port_cluster_modification_counts). From
+GulchCE by chestahh (granted 2026-11-26) */
+static void cluster_partition_port_cluster_changed(
+	struct cluster_partition *partition,
+	short cluster_index)
+{
+	if (partition->port_cluster_modification_counts && cluster_index >= 0 && cluster_index < MAXIMUM_CLUSTERS_PER_STRUCTURE)
+		partition->port_cluster_modification_counts[cluster_index]++;
+}
+
+unsigned long cluster_partition_port_cluster_changes(
+	struct cluster_partition const *partition,
+	short cluster_index)
+{
+	return partition->port_cluster_modification_counts && cluster_index >= 0 && cluster_index < MAXIMUM_CLUSTERS_PER_STRUCTURE ?
+		partition->port_cluster_modification_counts[cluster_index] : 0;
+}
+#endif
+
 static void cluster_partition_port_forget(
 	struct cluster_partition *partition)
 {
+#ifdef HALO_PORT_CLUSTER_OBJECT_LISTS
+	short cluster_index;
+
+	/* (every cluster's list may be another now) */
+	for (cluster_index = 0; cluster_index < MAXIMUM_CLUSTERS_PER_STRUCTURE; cluster_index++)
+		cluster_partition_port_cluster_changed(partition, cluster_index);
+#endif
 	partition->port_modification_count++;
 	if (partition->port_previous_references)
 		csmemset(partition->port_previous_references, 0xFF, HALO_PORT_MAXIMUM_CLUSTER_REFERENCES * sizeof(long));

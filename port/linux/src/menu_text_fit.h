@@ -10,8 +10,7 @@ after it, and lines the box has no room for are left out, "..." after the
 last, measured in the box's own font (ui_widget.c measures; the names come
 from port/linux/game/ui_map_list.c and menu_functions.c).
 
-No game types, so that the build machine can test it
-(port/linux/tests/menu_text_fit_test.c).
+No game types, so that the build machine can build it alone.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev

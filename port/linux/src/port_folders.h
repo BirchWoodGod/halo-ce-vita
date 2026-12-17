@@ -25,8 +25,7 @@ so that copy's debug.txt is never mixed into the player's; without one they
 stay beside maps/. A file that was in the root itself before (debug.txt, crashes/) is
 left where it is and still read: only new files go in the new folders.
 
-No SDL or game dependency: the tests (port/linux/tests/port_folders_test.c)
-build it on their own. platform_folder (platform.h) is the game's.
+No SDL or game dependency. platform_folder (platform.h) is the game's.
 */
 
 #ifndef __HALO_PORT_FOLDERS_H
@@ -68,6 +67,11 @@ int port_folder_logs_override(const char *logs, const char *saves, char *path, u
 
 /* whether path is absolute: /..., \..., or a drive's (C:\..., C:/...) */
 int port_folder_absolute(const char *path);
+
+/* path whole: an absolute one as it is, a relative one (./logs, ., logs)
+in working (the working folder), without its leading ./ parts. 0, path
+empty, when working is not set or the path does not fit. */
+int port_folder_whole(const char *working, const char *value, char *path, unsigned long size);
 
 /* a file a setting names (display.high_res_font): an absolute path as it
 is, a relative one in folder. A relative one that would leave folder (a ..

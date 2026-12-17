@@ -2,8 +2,10 @@
 own, built with libFuzzer, AddressSanitizer and UndefinedBehaviorSanitizer
 (tools/fuzz_support.py), run on every input saved in its regressions
 (tools/tests/host_fuzz/<name>/regressions: each crash once found and
-fixed), then from its seeds (seeds/ beside it), then for a few seconds of fuzzing
-(HOST_FUZZ_SECONDS, 3 by default). Without a clang that has libFuzzer the
+fixed), then on its seeds (seeds/ beside it), each once; then, with
+HALO_FUZZ_SECONDS (or HOST_FUZZ_SECONDS), for that many seconds of fuzzing
+from the seeds (0 by default: pull requests only replay, and
+.github/workflows/fuzz.yml fuzzes every night). Without a clang that has libFuzzer the
 tests are skipped (they fail where HALO_SANITIZERS_REQUIRED=1, as in CI).
 
 A target may also take game units (its "game_sources"), compiled with the
@@ -39,7 +41,7 @@ except ImportError:
     pytest = None
 
 TARGETS_DIR = ROOT / "tools" / "tests" / "host_fuzz"
-SECONDS = int(os.environ.get("HOST_FUZZ_SECONDS", "3"))
+SECONDS = fuzz_support.fuzz_seconds("HOST_FUZZ_SECONDS")
 
 
 def load_targets():
@@ -155,6 +157,36 @@ if pytest:
             fuzz_support.skip(f"the game's units: python3 configure.py first, with the {GAME_BUILD} build")
         result = fuzz(name, SECONDS, tmp_path, cc)
         assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-8000:]
+
+
+# checks run on a fuzz target's stand-ins: each its program (which prints
+# PASS) and the target whose units and flags it is built with
+CHECKS = {"port/linux/tests/p2p_tunnel_check.c": "p2p_tunnel"}
+
+
+def build_check(source, directory, cc):
+    """a check (CHECKS), built in directory with the sanitizers but not
+    libFuzzer: its path"""
+    target = TARGETS[CHECKS[source]]
+    binary = Path(directory) / Path(source).stem
+    command = [cc, "-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer",
+               *target.get("flags", []), "-iquote", str(ROOT / "port" / "linux" / "include"),
+               *(f"-I{ROOT / folder}" for folder in target.get("includes", [])),
+               str(ROOT / source), *(str(ROOT / unit) for unit in target.get("sources", [])), "-o", str(binary)]
+    result = subprocess.run(command, capture_output=True, text=True, cwd=ROOT)
+    if result.returncode != 0:
+        raise RuntimeError(f"{source}: the build failed\n{result.stdout}{result.stderr}")
+    return binary
+
+
+if pytest:
+    @pytest.mark.parametrize("source", sorted(CHECKS))
+    def test_host_checks(source, tmp_path):
+        cc = fuzz_support.libfuzzer_compiler()
+        if not cc:
+            fuzz_support.skip("no clang with libFuzzer")
+        result = subprocess.run([str(build_check(source, tmp_path, cc))], capture_output=True, text=True, timeout=120)
+        assert result.returncode == 0 and "PASS" in result.stdout, result.stdout[-4000:] + result.stderr[-8000:]
 
 
 def main():

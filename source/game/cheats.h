@@ -44,6 +44,11 @@ void cheat_all_powerups(
 	void);
 void cheat_all_vehicles(
 	void);
+#ifdef HALO_CUSTOM_EDITION
+/* port: Halo PC's cheat_spawn_warthog */
+void cheat_spawn_warthog(
+	void);
+#endif
 void cheats_dispose(
 	void);
 void cheats_dispose_from_old_map(

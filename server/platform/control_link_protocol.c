@@ -10,6 +10,7 @@ Delta Control's link to the Chupathingy site as bytes (control_link_protocol.h).
 
 #include "monocypher.h"
 #include "monocypher-ed25519.h"
+#include "mbedtls/sha256.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -426,6 +427,24 @@ static int member_text(const char *text, int object, const char *key, char *out,
 	return value >= 0 && control_json_text(text, &json_tokens[value], out, size);
 }
 
+/* whether a text is one line: no line ends or tabs (a name, which goes to
+the log and the audit as it is; a payload's text may have them) */
+static int text_one_line(const char *text)
+{
+	for (; *text; text++)
+	{
+		if ((unsigned char)*text < 0x20)
+			return 0;
+	}
+	return 1;
+}
+
+/* member_text, for a name: one line only */
+static int member_name(const char *text, int object, const char *key, char *out, size_t size)
+{
+	return member_text(text, object, key, out, size) && text_one_line(out);
+}
+
 /* 32 hex digits into 16 bytes: 1, else 0 */
 static int id_parse(const char *text, unsigned char *id)
 {
@@ -520,7 +539,7 @@ static int parse_shared_ban(const char *payload, int at, struct server_shared_ba
 		{
 			char handle[CONTROL_LINK_HANDLE_SIZE];
 
-			if (!control_json_text(payload, &json_tokens[item_at], handle, sizeof(handle)))
+			if (!control_json_text(payload, &json_tokens[item_at], handle, sizeof(handle)) || !text_one_line(handle))
 				return 0;
 			if (length + strlen(handle) + 3 < sizeof(ban->handles))
 				length += (size_t)snprintf(ban->handles + length, sizeof(ban->handles) - length, "%s%s",
@@ -637,6 +656,303 @@ static void parse_poll_extras(const char *payload, struct control_link_poll *pol
 	}
 }
 
+/* ---------- matchmaking */
+
+/* whether text is a match ID: 32 lowercase hex digits */
+static int match_id_valid(const char *text)
+{
+	unsigned char bytes[16];
+
+	return id_parse(text, bytes);
+}
+
+/* a match's text member (a playlist's, a map's, a game type's): one line,
+no spaces, at most size - 1 */
+static int member_word(const char *text, int object, const char *key, char *out, size_t size)
+{
+	const char *at;
+
+	if (!member_name(text, object, key, out, size) || !out[0])
+		return 0;
+	for (at = out; *at; at++)
+	{
+		if (*at == ' ' || *at == '"' || *at == ';')
+			return 0;
+	}
+	return 1;
+}
+
+/* the reservation in an answer's "match" member, into match: NULL, else
+why it is not one */
+static const char *parse_match(const char *payload, int object, struct control_link_match *match)
+{
+	int value, item, at;
+	uint64_t number;
+	char key_text[CONTROL_KEY_TEXT + 2];
+
+	memset(match, 0, sizeof(*match));
+	if (json_tokens[object].type != CONTROL_JSON_OBJECT)
+		return "not an object";
+	if (!member_text(payload, object, "id", match->id, sizeof(match->id)) || !match_id_valid(match->id))
+		return "no match ID";
+	if (!member_word(payload, object, "playlist", match->playlist, sizeof(match->playlist)) ||
+		!member_word(payload, object, "map", match->map, sizeof(match->map)) ||
+		!member_word(payload, object, "game_type", match->game_type, sizeof(match->game_type)))
+	{
+		return "no playlist, map or game type";
+	}
+	value = control_json_member(payload, json_tokens, object, "teams");
+	if (value < 0 || !control_json_boolean(payload, &json_tokens[value], &match->teams))
+		return "no teams";
+	value = control_json_member(payload, json_tokens, object, "min_players");
+	if (value < 0 || !control_json_number(payload, &json_tokens[value], &number) || number < 1 ||
+		number > CONTROL_LINK_MATCH_PLAYERS * 4)
+	{
+		return "no minimum players";
+	}
+	match->minimum_players = (int)number;
+	value = control_json_member(payload, json_tokens, object, "expires");
+	if (value < 0 || !control_json_number(payload, &json_tokens[value], &match->expires))
+		return "no expiry";
+	/* (newer sites) the site's clock, for the tickets' times */
+	value = control_json_member(payload, json_tokens, object, "now");
+	if (value >= 0 && !control_json_number(payload, &json_tokens[value], &match->site_time))
+		match->site_time = 0;
+	if (!member_text(payload, object, "ticket_key", key_text, sizeof(key_text)) ||
+		!control_key_parse(key_text, match->ticket_key))
+	{
+		return "no ticket key";
+	}
+	value = control_json_member(payload, json_tokens, object, "players");
+	if (value < 0 || json_tokens[value].type != CONTROL_JSON_ARRAY || json_tokens[value].size < 1 ||
+		json_tokens[value].size > CONTROL_LINK_MATCH_PLAYERS)
+	{
+		return "no players, or too many";
+	}
+	at = value + 1;
+	for (item = 0; item < json_tokens[value].size; item++)
+	{
+		struct control_link_match_player *player = &match->players[match->player_count];
+		char account[40];
+		int field, other;
+
+		if (json_tokens[at].type != CONTROL_JSON_OBJECT ||
+			!member_text(payload, at, "account", account, sizeof(account)) || !id_parse(account, player->account))
+		{
+			return "a player without an account";
+		}
+		field = control_json_member(payload, json_tokens, at, "slot");
+		if (field < 0 || !control_json_number(payload, &json_tokens[field], &number) ||
+			number >= CONTROL_LINK_MATCH_PLAYERS)
+		{
+			return "a player without a slot";
+		}
+		player->slot = (int)number;
+		player->team = -1;
+		field = control_json_member(payload, json_tokens, at, "team");
+		if (field >= 0 && json_tokens[field].type == CONTROL_JSON_PRIMITIVE &&
+			control_json_number(payload, &json_tokens[field], &number))
+		{
+			if (number > 1)
+				return "a team past blue";
+			player->team = (int)number;
+		}
+		player->players = 1;
+		field = control_json_member(payload, json_tokens, at, "players");
+		if (field >= 0)
+		{
+			if (!control_json_number(payload, &json_tokens[field], &number) || number < 1 || number > 4)
+				return "a machine's players past 4";
+			player->players = (int)number;
+		}
+		/* (newer sites) whose the slot is: a profile's, or a guest's */
+		{
+			char kind[16];
+
+			player->profile = member_text(payload, at, "kind", kind, sizeof(kind)) && !strcmp(kind, "profile");
+		}
+		/* (each slot and account once) */
+		for (other = 0; other < match->player_count; other++)
+		{
+			if (match->players[other].slot == player->slot ||
+				!memcmp(match->players[other].account, player->account, sizeof(player->account)))
+			{
+				return "a slot or an account twice";
+			}
+		}
+		if (match->teams ? player->team < 0 : player->team >= 0)
+			return "a team that does not fit the game";
+		match->player_count++;
+		at = json_tokens[at].next;
+	}
+	return NULL;
+}
+
+static void parse_poll_match(const char *payload, struct control_link_poll *poll)
+{
+	int value = control_json_member(payload, json_tokens, 0, "match");
+
+	if (value >= 0 && json_tokens[value].type != CONTROL_JSON_PRIMITIVE)
+	{
+		poll->match_refused = parse_match(payload, value, &poll->match);
+		poll->has_match = poll->match_refused == NULL;
+		if (!poll->has_match)
+			memset(&poll->match, 0, sizeof(poll->match));
+	}
+	if (!member_text(payload, 0, "match_cancel", poll->match_cancel, sizeof(poll->match_cancel)) ||
+		!match_id_valid(poll->match_cancel))
+	{
+		poll->match_cancel[0] = 0;
+	}
+	if (!member_text(payload, 0, "match_done", poll->match_done, sizeof(poll->match_done)) ||
+		!match_id_valid(poll->match_done))
+	{
+		poll->match_done[0] = 0;
+	}
+}
+
+static uint32_t ticket_u32(const uint8_t *bytes)
+{
+	return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 | (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
+}
+
+static void ticket_put_u32(uint8_t *bytes, uint32_t value)
+{
+	bytes[0] = (uint8_t)value;
+	bytes[1] = (uint8_t)(value >> 8);
+	bytes[2] = (uint8_t)(value >> 16);
+	bytes[3] = (uint8_t)(value >> 24);
+}
+
+#define TICKET_LABEL "delta match ticket v1\n"
+
+/* the message a ticket's signature is of: the label and its first 64 bytes */
+static void ticket_message(const uint8_t *bytes, uint8_t *message)
+{
+	memcpy(message, TICKET_LABEL, sizeof(TICKET_LABEL) - 1);
+	memcpy(message + sizeof(TICKET_LABEL) - 1, bytes, CONTROL_LINK_TICKET_SIGNED);
+}
+
+/* a key's ID: the first 8 bytes of its SHA-256 */
+static void ticket_key_id(const uint8_t key[32], uint8_t id[8])
+{
+	uint8_t digest[32];
+
+	mbedtls_sha256(key, 32, digest, 0);
+	memcpy(id, digest, 8);
+}
+
+/* the server's ID ("s" and 16 hex digits) as 8 bytes: 1, else 0 */
+static int server_id_bytes(const char *server_id, uint8_t *bytes)
+{
+	int index;
+
+	if (!server_id || server_id[0] != 's' || strlen(server_id) != 17)
+		return 0;
+	for (index = 0; index < 8; index++)
+	{
+		int high = hex_digit(server_id[1 + 2 * index]);
+		int low = hex_digit(server_id[2 + 2 * index]);
+
+		if (high < 0 || low < 0)
+			return 0;
+		bytes[index] = (uint8_t)(high << 4 | low);
+	}
+	return 1;
+}
+
+int control_link_check_ticket(const uint8_t *bytes, const struct control_link_match *match, const char *server_id,
+	uint32_t now, struct control_link_ticket *ticket)
+{
+	uint8_t message[sizeof(TICKET_LABEL) - 1 + CONTROL_LINK_TICKET_SIGNED];
+	uint8_t key_id[8];
+	uint8_t match_bytes[16];
+	uint8_t server[8];
+	int index;
+
+	memset(ticket, 0, sizeof(*ticket));
+	if (memcmp(bytes, "CMTK", 4) || bytes[4] != 1 || bytes[5] < 1 || bytes[5] > 4 ||
+		(bytes[6] > 1 && bytes[6] != CONTROL_LINK_TICKET_NO_TEAM) || bytes[7] >= CONTROL_LINK_MATCH_PLAYERS)
+	{
+		return CONTROL_LINK_TICKET_MALFORMED;
+	}
+	ticket->players = bytes[5];
+	ticket->team = bytes[6] == CONTROL_LINK_TICKET_NO_TEAM ? -1 : bytes[6];
+	ticket->slot = bytes[7];
+	ticket->issued = ticket_u32(bytes + 8);
+	ticket->expires = ticket_u32(bytes + 12);
+	memcpy(ticket->match, bytes + 16, 16);
+	memcpy(ticket->server, bytes + 32, 8);
+	memcpy(ticket->account, bytes + 40, 16);
+	ticket_key_id(match->ticket_key, key_id);
+	ticket_message(bytes, message);
+	if (memcmp(bytes + 56, key_id, 8) ||
+		crypto_ed25519_check(bytes + CONTROL_LINK_TICKET_SIGNED, match->ticket_key, message, sizeof(message)))
+	{
+		return CONTROL_LINK_TICKET_NOT_SIGNED;
+	}
+	if (!id_parse(match->id, match_bytes) || memcmp(match_bytes, ticket->match, 16))
+		return CONTROL_LINK_TICKET_OTHER_MATCH;
+	if (!server_id_bytes(server_id, server) || memcmp(server, ticket->server, 8))
+		return CONTROL_LINK_TICKET_OTHER_SERVER;
+	if ((uint64_t)now >= (uint64_t)ticket->expires + CONTROL_LINK_TICKET_SKEW || ticket->issued > now + 300)
+		return CONTROL_LINK_TICKET_EXPIRED;
+	for (index = 0; index < match->player_count; index++)
+	{
+		const struct control_link_match_player *player = &match->players[index];
+
+		if (player->slot == ticket->slot && !memcmp(player->account, ticket->account, 16) &&
+			player->team == ticket->team && ticket->players <= player->players)
+		{
+			ticket->profile = player->profile;
+			return CONTROL_LINK_TICKET_GOOD;
+		}
+	}
+	return CONTROL_LINK_TICKET_NOT_RESERVED;
+}
+
+void control_link_sign_ticket(const struct control_link_ticket *ticket, const uint8_t seed[32],
+	uint8_t bytes[CONTROL_LINK_TICKET_BYTES])
+{
+	uint8_t message[sizeof(TICKET_LABEL) - 1 + CONTROL_LINK_TICKET_SIGNED];
+	uint8_t secret[64];
+	uint8_t public_key[32];
+	uint8_t copy[32];
+
+	memset(bytes, 0, CONTROL_LINK_TICKET_BYTES);
+	memcpy(bytes, "CMTK", 4);
+	bytes[4] = 1;
+	bytes[5] = (uint8_t)ticket->players;
+	bytes[6] = (uint8_t)(ticket->team < 0 ? CONTROL_LINK_TICKET_NO_TEAM : ticket->team);
+	bytes[7] = (uint8_t)ticket->slot;
+	ticket_put_u32(bytes + 8, ticket->issued);
+	ticket_put_u32(bytes + 12, ticket->expires);
+	memcpy(bytes + 16, ticket->match, 16);
+	memcpy(bytes + 32, ticket->server, 8);
+	memcpy(bytes + 40, ticket->account, 16);
+	memcpy(copy, seed, 32);
+	crypto_ed25519_key_pair(secret, public_key, copy);
+	ticket_key_id(public_key, bytes + 56);
+	ticket_message(bytes, message);
+	crypto_ed25519_sign(bytes + CONTROL_LINK_TICKET_SIGNED, secret, message, sizeof(message));
+	crypto_wipe(secret, sizeof(secret));
+}
+
+const char *control_link_ticket_check_name(int check)
+{
+	switch (check)
+	{
+	case CONTROL_LINK_TICKET_GOOD: return "good";
+	case CONTROL_LINK_TICKET_MALFORMED: return "not a ticket";
+	case CONTROL_LINK_TICKET_NOT_SIGNED: return "not signed by the match's key";
+	case CONTROL_LINK_TICKET_OTHER_MATCH: return "for another match";
+	case CONTROL_LINK_TICKET_OTHER_SERVER: return "for another server";
+	case CONTROL_LINK_TICKET_EXPIRED: return "expired";
+	case CONTROL_LINK_TICKET_NOT_RESERVED: return "not a place in the match";
+	}
+	return "unknown";
+}
+
 int control_link_parse_poll(const char *payload, size_t length, struct control_link_poll *poll)
 {
 	int count = control_json_parse(payload, length, json_tokens, CONTROL_JSON_TOKENS);
@@ -671,7 +987,7 @@ int control_link_parse_poll(const char *payload, size_t length, struct control_l
 
 			if (json_tokens[at].type != CONTROL_JSON_OBJECT || id < 0 ||
 				!control_json_number(payload, &json_tokens[id], &command->id) ||
-				!member_text(payload, at, "actor", command->actor, sizeof(command->actor)) ||
+				!member_name(payload, at, "actor", command->actor, sizeof(command->actor)) ||
 				!member_text(payload, at, "command", command->command, sizeof(command->command)))
 			{
 				return 0;
@@ -709,7 +1025,7 @@ int control_link_parse_poll(const char *payload, size_t length, struct control_l
 			char account_text[40];
 
 			if (json_tokens[at].type != CONTROL_JSON_OBJECT ||
-				!member_text(payload, at, "handle", role->handle, sizeof(role->handle)) ||
+				!member_name(payload, at, "handle", role->handle, sizeof(role->handle)) ||
 				!member_text(payload, at, "role", role_text, sizeof(role_text)) ||
 				(role->role = control_role_parse(role_text)) < 0)
 			{
@@ -760,6 +1076,7 @@ int control_link_parse_poll(const char *payload, size_t length, struct control_l
 		}
 	}
 	parse_poll_extras(payload, poll);
+	parse_poll_match(payload, poll);
 	return 1;
 }
 
@@ -1042,6 +1359,32 @@ int control_link_shared_bans_cache_open(const char *text, size_t length,
 	return 1;
 }
 
+int control_link_command_bans(const char *command)
+{
+	return !strncmp(command, "sv_ban", 6) && (command[6] == 0 || command[6] == ' ' || !strncmp(command + 6, "_account", 8));
+}
+
+int control_link_ban_allowed(struct control_link_ban_budget *budget, int64_t now)
+{
+	if (!budget->started || now < budget->time)
+	{
+		budget->started = 1;
+		budget->left = CONTROL_LINK_BANS_AT_ONCE;
+		budget->time = now;
+	}
+	while (budget->left < CONTROL_LINK_BANS_AT_ONCE && now - budget->time >= CONTROL_LINK_BAN_SECONDS)
+	{
+		budget->left++;
+		budget->time += CONTROL_LINK_BAN_SECONDS;
+	}
+	if (budget->left == CONTROL_LINK_BANS_AT_ONCE)
+		budget->time = now;
+	if (budget->left <= 0)
+		return 0;
+	budget->left--;
+	return 1;
+}
+
 int control_link_roles_fresh(int64_t heard, int64_t now, int hours)
 {
 	if (hours < 1)
@@ -1084,7 +1427,8 @@ int control_link_parse_status(const char *answer, size_t length, char *state, si
 	{
 		return 0;
 	}
-	member_text(answer, 0, "owner", owner, owner_size);
+	if (!member_name(answer, 0, "owner", owner, owner_size))
+		owner[0] = 0;
 	return 1;
 }
 
@@ -1225,4 +1569,77 @@ int control_link_url_allowed(const char *url)
 		return !*rest || *rest == '/';
 	}
 	return 0;
+}
+
+/* ---------- matchmaking's admission rules (port/linux/host/server_match_rules.h) */
+
+int control_link_match_ticket_wait(int playing, int full, int refused)
+{
+	int wait = playing ? CONTROL_LINK_MATCH_PLAYING_WAIT : CONTROL_LINK_MATCH_TICKET_WAIT;
+
+	if (full && wait > CONTROL_LINK_MATCH_FULL_WAIT)
+		wait = CONTROL_LINK_MATCH_FULL_WAIT;
+	if (refused && wait > CONTROL_LINK_MATCH_REFUSED_WAIT)
+		wait = CONTROL_LINK_MATCH_REFUSED_WAIT;
+	return wait;
+}
+
+int control_link_match_crowded(int maximum_players, int players, int unticketed_players, int open_places)
+{
+	return players >= maximum_players && unticketed_players > open_places;
+}
+
+int control_link_match_full(int maximum_players, int players, int open_places)
+{
+	return players >= maximum_players && open_places > 0;
+}
+
+int control_link_match_identity_wait(int refused)
+{
+	return refused ? CONTROL_LINK_MATCH_REFUSED_IDENTITY_WAIT : CONTROL_LINK_MATCH_IDENTITY_WAIT;
+}
+
+int control_link_match_pending(int slot_taken, int verified, int same_account, unsigned int waited, int refused)
+{
+	if (slot_taken)
+		return CONTROL_LINK_MATCH_PENDING_SLOT_TAKEN;
+	if (verified)
+		return same_account ? CONTROL_LINK_MATCH_PENDING_ADMIT : CONTROL_LINK_MATCH_PENDING_OTHER_ACCOUNT;
+	if (waited >= (unsigned int)control_link_match_identity_wait(refused))
+		return CONTROL_LINK_MATCH_PENDING_NOT_VERIFIED;
+	return CONTROL_LINK_MATCH_PENDING_WAIT;
+}
+
+void control_link_match_note_room(struct control_link_match_room *room, int full, int crowded, unsigned int now,
+	const int *open, int slot_count)
+{
+	unsigned int spell;
+	int slot;
+
+	if (!full || crowded)
+	{
+		room->last = 0;
+		return;
+	}
+	/* (the first full frame starts the spell; each later one adds the time
+	since the last) */
+	spell = room->last ? now - room->last : 0;
+	room->last = now ? now : 1;
+	if (spell > 1000)
+		spell = 1000;
+	for (slot = 0; slot < slot_count && slot < CONTROL_LINK_MATCH_ROOM_SLOTS; slot++)
+	{
+		if (open[slot])
+			room->held[slot] += spell;
+	}
+}
+
+int control_link_match_kept_out(const struct control_link_match_room *room, int slot)
+{
+	return slot >= 0 && slot < CONTROL_LINK_MATCH_ROOM_SLOTS && room->held[slot] >= CONTROL_LINK_MATCH_KEPT_OUT;
+}
+
+int control_link_match_no_show(int arrived, int waited_whole, int kept_out)
+{
+	return !arrived && waited_whole && !kept_out;
 }

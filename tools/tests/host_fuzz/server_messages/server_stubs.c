@@ -117,6 +117,8 @@ long delta_peer_game_host_frame(void);
 long delta_peer_game_host_frame(void) { return 0; }
 long delta_peer_game_machine_lacks(void);
 long delta_peer_game_machine_lacks(void) { return 0; }
+long delta_peer_game_machine_memory_class(void);
+long delta_peer_game_machine_memory_class(void) { return 0; }
 long delta_peer_game_machine_legacy_version(void);
 long delta_peer_game_machine_legacy_version(void) { return 0; }
 long delta_peer_game_machine_pending(void);
@@ -133,6 +135,8 @@ long display_error_text_when_main_menu_loaded(void);
 long display_error_text_when_main_menu_loaded(void) { return 0; }
 long display_error_when_main_menu_loaded(void);
 long display_error_when_main_menu_loaded(void) { return 0; }
+long distributed_send_notice_to_machine(void);
+long distributed_send_notice_to_machine(void) { return 0; }
 long game_connection(void);
 long game_connection(void) { return 0; }
 long game_connection_set(void);
@@ -174,8 +178,16 @@ unsigned char const *player_ui_get_game_mode_options(void);
 unsigned char const *player_ui_get_game_mode_options(void) { return stub_mode_options; }
 unsigned char const *network_game_client_mode_options(void);
 unsigned char const *network_game_client_mode_options(void) { return stub_mode_options; }
+long opensauce_maps_host_needs_delta(void);
+long opensauce_maps_host_needs_delta(void) { return 0; }
+long opensauce_maps_join_refusal(void);
+long opensauce_maps_join_refusal(void) { return 0; }
 long p2p_set_game_kind(void);
 long p2p_set_game_kind(void) { return 0; }
+long p2p_set_game_population(void);
+long p2p_set_game_population(void) { return 0; }
+long mpbots_machine_is_bot(void);
+long mpbots_machine_is_bot(void) { return 0; }
 long game_time_end(void);
 long game_time_end(void) { return 0; }
 long game_unload(void);
@@ -192,6 +204,9 @@ long invite_prompt_ask_cancel(void);
 long invite_prompt_ask_cancel(void) { return 0; }
 long late_join_player_added(void);
 long late_join_player_added(void) { return 0; }
+/* (network co-op's campaign progress: port/linux/game/coop_progress.c) */
+long coop_progress_client_level_started(void);
+long coop_progress_client_level_started(void) { return 0; }
 long main_get_difficulty(void);
 long main_get_difficulty(void) { return 0; }
 long main_load_ui_scenario(void);
@@ -224,6 +239,8 @@ long mcc_maps_find(void);
 long mcc_maps_find(void) { return -1; }
 long mcc_maps_name(void);
 long mcc_maps_name(void) { return 0; }
+unsigned long mcc_maps_rescan_count(void);
+unsigned long mcc_maps_rescan_count(void) { return 0; }
 long mcc_main_network_load_failed(void);
 long mcc_main_network_load_failed(void) { return 0; }
 long mcc_ui_team_request(void);
@@ -246,6 +263,8 @@ long network_connection_connected(void);
 long network_connection_connected(void) { return 0; }
 long network_connection_delete(void);
 long network_connection_delete(void) { return 0; }
+long network_connection_get_datagram_port(void);
+long network_connection_get_datagram_port(void) { return 0; }
 long network_connection_idle(void);
 long network_connection_idle(void) { return 0; }
 long network_connection_new(void);
@@ -282,6 +301,8 @@ long network_distributed_lobby_budget_reset(void);
 long network_distributed_lobby_budget_reset(void) { return 0; }
 long network_distributed_machine_gone(void);
 long network_distributed_machine_gone(void) { return 0; }
+long network_game_client_get_connection(void);
+long network_game_client_get_connection(void) { return 0; }
 long network_game_client_get_game(void);
 long network_game_client_get_game(void) { return 0; }
 long network_game_client_get_local_machine_index(void);
@@ -330,6 +351,8 @@ long player_ui_local_player_wants_to_play_multiplayer(void);
 long player_ui_local_player_wants_to_play_multiplayer(void) { return 0; }
 long profile_names_local_game_name(void);
 long profile_names_local_game_name(void) { return 0; }
+long server_matchmaking_pregame(void);
+long server_matchmaking_pregame(void) { return 0; }
 long team_change_late_joiner(void);
 long team_change_late_joiner(void) { return 0; }
 long transport_get_key(void);
@@ -360,6 +383,10 @@ long network_distributed_mcc_admission_message(void) { return 0; }
 long network_distributed_mcc_share_message(void) { return 0; }
 long stubbs_mode_active(void);
 long stubbs_mode_active(void) { return 0; }
+unsigned char shadowrun_mode_active(void);
+unsigned char shadowrun_mode_active(void) { return 0; }
+long game_engine_shadowrun_rounds_to_win(void);
+long game_engine_shadowrun_rounds_to_win(void) { return 0; }
 long stubbs_multiplayer_remote_machine_refused(void);
 long stubbs_multiplayer_remote_machine_refused(void) { return 0; }
 long cache_files_map_loadable(void);
@@ -378,3 +405,27 @@ void *system_malloc(long size);
 void *system_malloc(long size) { return malloc((size_t)size); }
 void system_free(void *pointer);
 void system_free(void *pointer) { free(pointer); }
+/* the OpenCE compatibility wire's game side (opence_wire_game.c): a host
+that hosts its rules, so the join word's reading with feature bits is
+fuzzed too; none needed now, so every machine is admitted */
+struct game_variant;
+struct network_game_server;
+int opence_wire_host_takes_features(void);
+int opence_wire_host_takes_features(void) { return 1; }
+int opence_wire_host_reads_features(void);
+int opence_wire_host_reads_features(void) { return 1; }
+int opence_wire_host_lobby_status(void);
+int opence_wire_host_lobby_status(void) { return 1; }
+void opence_wire_lobby_host_frame(void);
+void opence_wire_lobby_host_frame(void) { }
+unsigned opence_wire_host_advertised_version(unsigned announce);
+unsigned opence_wire_host_advertised_version(unsigned announce) { return announce; }
+static int opence_wire_stub_word;
+void opence_wire_host_join_features(int word);
+void opence_wire_host_join_features(int word) { opence_wire_stub_word = word; }
+int opence_wire_host_admission_refused(long machine_index, int local);
+int opence_wire_host_admission_refused(long machine_index, int local) { (void)machine_index; (void)local; return 0; }
+unsigned opence_wire_host_machine_features(long machine_index);
+unsigned opence_wire_host_machine_features(long machine_index) { (void)machine_index; return 0; }
+int opence_wire_host_round_rule(struct game_variant const *variant);
+int opence_wire_host_round_rule(struct game_variant const *variant) { (void)variant; return 0; }

@@ -40,15 +40,16 @@ than 2 GB, so every offset is 64-bit.
 The maps folder is "maps", or on a European disc with one per language
 ("maps_en", "maps_fr", ...) the one for the system's language, else
 English's, else the first. Every file in it, and in any folders inside it,
-is written to <destination>/maps.partial, which becomes <destination>/maps
-(in place of an empty maps folder) once all of them are there, so an
-interrupted copy never leaves maps/ui.map behind and the next start asks
-again.
+is written to <destination>/assets_halo/maps.partial, which becomes
+<destination>/assets_halo/maps (in place of an empty maps folder) once all
+of them are there, so an interrupted copy never leaves maps/ui.map behind
+and the next start asks again.
 
 The disc's bink folder holds the movies (intro.bik, credits.bik, attract1.bik
 to attract3.bik, and one more of each per language on some discs). Each .bik
-file the destination's bink folder lacks is copied there, after the maps,
-under the disc's name: the game looks for d:\\bink\\<name>.bik, and finds
+file the destination's bink folder (assets_halo/bink, or a bink folder
+there from before 0.9.3) lacks is copied there, after the maps, under the
+disc's name: the game looks for d:\\bink\\<name>.bik, and finds
 it whatever the case. A file already there is never replaced. A disc without
 a bink folder, or a movie that cannot be copied, does not fail the
 extraction: the game skips movies it cannot find.
@@ -77,6 +78,7 @@ void platform_log(const char *format, ...) __attribute__((format(printf, 1, 2)))
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "../game/content_bytes.h"
 
 #ifndef O_LARGEFILE
 #define O_LARGEFILE 0
@@ -136,17 +138,6 @@ struct xiso_list
 	int damaged;
 };
 
-static unsigned int read_u16(const unsigned char *bytes)
-{
-	return (unsigned int)bytes[0] | (unsigned int)bytes[1] << 8;
-}
-
-static unsigned int read_u32(const unsigned char *bytes)
-{
-	return (unsigned int)bytes[0] | (unsigned int)bytes[1] << 8 | (unsigned int)bytes[2] << 16 |
-		(unsigned int)bytes[3] << 24;
-}
-
 /* sets the player's reason and returns 0 */
 static int fail(struct xiso_image *image, const char *format, const char *detail)
 {
@@ -191,8 +182,8 @@ static int find_volume(struct xiso_image *image, unsigned int *root_sector, unsi
 		if (image_read(image, (unsigned long long)VOLUME_SECTOR * SECTOR_SIZE, descriptor, sizeof(descriptor)) &&
 			!memcmp(descriptor, volume_magic, sizeof(volume_magic) - 1))
 		{
-			*root_sector = read_u32(descriptor + 20);
-			*root_size = read_u32(descriptor + 24);
+			*root_sector = content_u32le(descriptor + 20);
+			*root_size = content_u32le(descriptor + 24);
 			return 1;
 		}
 	}
@@ -298,8 +289,8 @@ static void walk_tree(const unsigned char *table, unsigned int size, unsigned in
 		return;
 	}
 
-	if (read_u16(entry))
-		walk_tree(table, size, read_u16(entry), depth + 1, prefix, list);
+	if (content_u16le(entry))
+		walk_tree(table, size, content_u16le(entry), depth + 1, prefix, list);
 
 	memcpy(name, entry + ENTRY_HEADER_SIZE, length);
 	name[length] = 0;
@@ -315,8 +306,8 @@ static void walk_tree(const unsigned char *table, unsigned int size, unsigned in
 	}
 	else
 	{
-		found.sector = read_u32(entry + 4);
-		found.size = read_u32(entry + 8);
+		found.sector = content_u32le(entry + 4);
+		found.size = content_u32le(entry + 8);
 		found.directory = (entry[12] & ATTRIBUTE_DIRECTORY) != 0;
 		if (!list_add(list, &found))
 		{
@@ -325,8 +316,8 @@ static void walk_tree(const unsigned char *table, unsigned int size, unsigned in
 		}
 	}
 
-	if (read_u16(entry + 2))
-		walk_tree(table, size, read_u16(entry + 2), depth + 1, prefix, list);
+	if (content_u16le(entry + 2))
+		walk_tree(table, size, content_u16le(entry + 2), depth + 1, prefix, list);
 }
 
 /* adds a directory's entries to list, and with recurse everything in the
@@ -438,7 +429,7 @@ static int copy_file(struct xiso_image *image, const struct xiso_entry *file, co
 		if (!image_read(image, offset, buffer, count))
 		{
 			close(output);
-			return fail(image, "Could not read %s from the disc image (is it complete?).", file->path);
+			return fail(image, "Could not read %s from the disc image. Is it complete?", file->path);
 		}
 		while (written < count)
 		{
@@ -447,7 +438,7 @@ static int copy_file(struct xiso_image *image, const struct xiso_entry *file, co
 			if (result <= 0)
 			{
 				close(output);
-				return fail(image, "Could not write %s (is the disk full?).", path);
+				return fail(image, "Could not write %s. Is the disk full?", path);
 			}
 			written += (unsigned int)result;
 		}
@@ -458,7 +449,7 @@ static int copy_file(struct xiso_image *image, const struct xiso_entry *file, co
 			progress(context, file->path, *done, total);
 	}
 	if (close(output) != 0)
-		return fail(image, "Could not write %s (is the disk full?).", path);
+		return fail(image, "Could not write %s. Is the disk full?", path);
 	return 1;
 }
 
@@ -477,7 +468,8 @@ static int file_exists(const char *directory, const char *name)
 	return posix_find_entry_case_insensitive(directory, name, found, sizeof(found)) != 0;
 }
 
-/* lists the .bik files of the disc's bink folder that <destination>/bink
+/* lists the .bik files of the disc's bink folder that the destination's
+bink folder (assets_halo/bink, or bink as before 0.9.3: game_assets.h)
 lacks, into movies */
 static void list_missing_movies(struct xiso_image *image, const struct xiso_list *root, const char *destination,
 	struct xiso_list *movies)
@@ -494,7 +486,7 @@ static void list_missing_movies(struct xiso_image *image, const struct xiso_list
 			continue;
 		if (list_directory(image, entry->sector, entry->size, "", 0, 0, &all))
 		{
-			snprintf(folder, sizeof(folder), "%s/bink", destination);
+			platform_assets_folder(destination, "bink", folder, sizeof(folder));
 			for (movie = 0; movie < all.count; movie++)
 			{
 				if (!all.entries[movie].directory && name_has_ending(all.entries[movie].path, ".bik") &&
@@ -563,7 +555,7 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	maps = find_maps_folder(&root);
 	if (!maps)
 	{
-		fail(&image, "The disc image has no maps folder: it is not a Halo disc.%s", NULL);
+		fail(&image, "The disc image has no maps folder. It isn't a Halo disc.%s", NULL);
 		goto done;
 	}
 	if (!same_name(maps->path, "maps"))
@@ -589,7 +581,7 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	}
 	if (!has_ui)
 	{
-		fail(&image, "The disc image's maps folder has no ui.map: it is not a Halo disc.%s", NULL);
+		fail(&image, "The disc image's maps folder has no ui.map. It isn't a Halo disc.%s", NULL);
 		goto done;
 	}
 
@@ -597,8 +589,10 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	for (index = 0; index < movies.count; index++)
 		total += movies.entries[index].size;
 
-	snprintf(partial, sizeof(partial), "%s/maps.partial", destination);
-	snprintf(final, sizeof(final), "%s/maps", destination);
+	/* (the Xbox maps' folder: assets_halo/maps, game_assets.h; made empty
+	first, with assets_halo, and the copy put in its place) */
+	platform_assets_folder_make(destination, "maps", final, sizeof(final));
+	snprintf(partial, sizeof(partial), "%s.partial", final);
 	posix_make_directory(partial);
 	for (index = 0; index < files.count; index++)
 	{
@@ -618,7 +612,7 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	leaves: sdl_platform.c) */
 	if (rename(partial, final) != 0 && (rmdir(final) != 0 || rename(partial, final) != 0))
 	{
-		fail(&image, "Could not create %s (move the maps folder there aside).", final);
+		fail(&image, "Could not create %s. Move the maps folder there aside.", final);
 		goto done;
 	}
 	result = 1;
@@ -626,10 +620,7 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	/* the movies, each as <name>.partial first, so a copy that stops never
 	leaves a short file the next start would take for the movie */
 	if (movies.count)
-	{
-		snprintf(final, sizeof(final), "%s/bink", destination);
-		posix_make_directory(final);
-	}
+		platform_assets_folder_make(destination, "bink", final, sizeof(final));
 	for (index = 0; index < movies.count; index++)
 	{
 		const struct xiso_entry *entry = &movies.entries[index];

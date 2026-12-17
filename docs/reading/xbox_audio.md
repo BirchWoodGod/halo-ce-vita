@@ -85,11 +85,8 @@ mixer from the behavior they recorded (no code taken):
   direct path and without on the reverb send; the pan and HRTF come after.
   Our line ends at DirectSound's -100 dB at -57 dB in.
 
-`tools/test_audio_levels.py` checks each.
-
 The 100 ms hold of a new room's reverb delays was already in
-`dsound_xbox_reverb.inl`. `tools/test_audio_doppler.py` checks the Doppler
-law, the Xbox resampler's weights and the high pass.
+`dsound_xbox_reverb.inl`.
 
 ## What they replaced, and why
 
@@ -118,8 +115,7 @@ Both cost the same: about 0.06% of one core per voice for the HRTF, and
 
 The reverb's delay lines are read by cursors kept modulo each line's size,
 not by a division per tap, and a frame with no fade running reads the new
-environment alone; its output is the same to the bit (tools/test_xbox_audio.py
-checks both). Per 256-frame mix: 3.3 µs on an Apple M-series core (4.9
+environment alone; its output is the same to the bit. Per 256-frame mix: 3.3 µs on an Apple M-series core (4.9
 before), 9.7 µs on a Ryzen 5 2600 (20.3 before), and on the 360's PowerPC
 111,500 instructions with no divisions, where it was 174,700 with 2,048
 divisions and 14,700 multiplies (counted in an emulator; 0.9.0's reverb was
@@ -142,7 +138,3 @@ channels play from the front and back pairs on 5.1; on 7.1 the back pair is
 shared between the side and back speakers; on stereo each side's back
 channel plays at -3 dB with its front, as the Xbox's stereo downmix did.
 `audio.reverb = false` fades it out and stops it.
-
-`tools/test_xbox_audio.py` builds both models alone and checks them against
-the Xbox's figures (each environment's decay times and first reflections;
-the HRTF's time between the ears and its front, back and below cues).

@@ -87,6 +87,7 @@ symbols in this file:
 #include "game/game_allegiance.h"
 #include "scenario/scenario.h"
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
+#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
 
 /* ---------- constants */
 
@@ -133,6 +134,11 @@ char const *global_material_type_strings[NUMBER_OF_MATERIAL_TYPES] =
 	"elite energy shield",
 	"ice",
 	"hunter shield",
+#ifdef HALO_STUBBS_LIMITS
+	/* port: Stubbs the Zombie's two more (Stubbs mode) */
+	"stubbs 33",
+	"stubbs 34",
+#endif
 };
 
 short const global_difficulty_friend_settings[NUMBER_OF_GAME_DIFFICULTY_VALUES] =
@@ -189,6 +195,12 @@ static real game_difficulty_get_value_by_difficulty(
 				difficulty_level = MIN(difficulty, NUMBER_OF_GAME_DIFFICULTY_LEVELS - 1);
 
 			result = difficulty_information->values[value_type][difficulty_level];
+			/* port: the Shadowrun prototype's 2005 campaign, its dynamic
+			difficulty (its 0xA4870: by this level's value and the one below,
+			the first two at the lowest) */
+			result = shadowrun_abilities_difficulty_scale(result,
+				difficulty_information->values[value_type][difficulty_level > 0 ? difficulty_level - 1 : 0],
+				difficulty_information->values[value_type][difficulty_level > 0 ? difficulty_level : 1]);
 		}
 	}
 

@@ -4,9 +4,7 @@ windows64``).
 Like the Linux build (tools/linux_build.py), it compiles the game sources
 with clang for 32-bit x86 Windows (i686-pc-windows-msvc), adds the platform layer shared with
 Linux (``port/linux/src``) and the Windows parts in ``port/windows``, and
-links ``build/windows/chupathingy.exe`` with lld (and the small
-``halo.exe`` beside it that starts it, for what started the game by its old
-name: port/linux/src/rename_stub.h). It is generated only when
+links ``build/windows/chupathingy.exe`` with lld. It is generated only when
 configure.py runs on Windows. See port/windows/README.md for the design.
 
 ``ninja windows64`` compiles the same units for x64 Windows
@@ -38,7 +36,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Sequence
 
-from .version import VERSION_SOURCES, identity_defines, release_build, resource_version, version
+from .version import identity_defines, release_build, resource_version, version
 from .linux_build import (JOLT_CXX_FLAGS, JOLT_DEFINES, JOLT_DIR, jolt_sources, LUA_DEFINES, LUA_DIR, lua_sources, LZMA_DIR, OPUS_DIR, VOICE_SOURCE, opus_cflags, opus_sources, COMPRESSED_MAP_DEFINES, MODS_DEFINES, CUSTOM_EDITION_DEFINES, ZSTD_DEFINES, ZSTD_DIR, ZSTD_SOURCES, LINUX_PROFILE, ffmpeg_build, MBEDTLS_DIR, MINIUPNPC_DIR, OPTIMISATION, STB_DIR, WINDOWS_PROFILE,
                           XDK_INCLUDE, game_browser_defines, lto_mode, march_flag, miniupnpc_sources, pgo_mode, compile_launcher, game_defines_and_includes,
                           game_sources, musl_math_cflags, musl_math_sources, pgo_profile, profile_use_flags,
@@ -46,6 +44,8 @@ from .linux_build import (JOLT_CXX_FLAGS, JOLT_DEFINES, JOLT_DIR, jolt_sources, 
 from .bgfx_build import BgfxTarget, bgfx_build, bgfx_available, bgfx_include_flags
 from .lp64_build import lp64_excluded
 from .embed_assets import hud_assets_build, hud_configure_inputs, ui_fonts_build
+from .host_sources import director_sources
+from .modules import configure_inputs as modules_configure_inputs, manifest
 from .ninja_syntax import Writer
 from .server_build import (OUTPUT_NAME as SERVER_OUTPUT_NAME, SERVER_EXCLUDED, SERVER_NATIVE_SOURCES,
                            SERVER_PLATFORM_SOURCES, SERVER_WINDOWS_SOURCES, webui_build)
@@ -293,10 +293,9 @@ WINDOWS64_SERVER = replace(
     WINDOWS64,
     name="server-windows64",
     # (no mods folder on a server: port_mods.c reads archives through SDL's
-    # IO, which the server does not link)
-    abi_flags=[*(flag for flag in WINDOWS64.abi_flags
-                 if flag not in MODS_DEFINES and flag not in LUA_DEFINES and flag != f"-idirafter {LUA_DIR}"),
-               "-DHALO_SERVER"],
+    # IO, which the server does not link. Lua it has: SAPP's scripts,
+    # port/linux/game/lua_sapp.c)
+    abi_flags=[*(flag for flag in WINDOWS64.abi_flags if flag not in MODS_DEFINES), "-DHALO_SERVER"],
     comment="The dedicated server for 64-bit Windows (ninja server-windows64)",
     server=True,
     bgfx=False,
@@ -313,7 +312,8 @@ def windows_configure_inputs() -> List[Path]:
     return [Path(__file__), Path("tools/bgfx_build.py"), PORT_CONFIG, PORT_DIR / "src", LINUX_DIR / "src",
             LINUX_DIR / "game", *hud_configure_inputs(),
             # (the server's: ninja server-windows64)
-            Path("tools/server_build.py"), Path("tools/embed_webui.py"), Path("server/platform"), Path("server/webui")]
+            Path("tools/server_build.py"), Path("tools/embed_webui.py"), Path("port/linux/host"), Path("server/platform"),
+            Path("server/webui"), *modules_configure_inputs()]
 
 
 def _quote(path: Any) -> str:
@@ -400,7 +400,9 @@ def inline_export_wrapper(source: Path, build: Path = BUILD) -> Path:
     copy. A unit that defines such a function is compiled through a
     generated wrapper that includes it and takes the functions' addresses,
     which makes clang emit them (as COMDATs). Returns the file to compile."""
-    if source.suffix != ".c" or not str(source).replace(os.sep, "/").startswith("source/"):
+    # (the decomp's units: the manifest's game set)
+    entry = manifest().entry(source)
+    if source.suffix != ".c" or entry is None or entry.set != "game":
         return source
     names = EXPORTED_INLINE.findall(COMMENT.sub("", source.read_text(encoding="utf-8", errors="replace")))
     if not names:
@@ -501,7 +503,7 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
         description=f"{label} RC $out",
     )
     n.build(outputs=resource, rule=f"{prefix}_rc", inputs=PORT_DIR / "halo.rc",
-            implicit=[PORT_DIR / "halo.ico", resource_header])
+            implicit=[PORT_DIR / "halo.ico", PORT_DIR / "chupathingy.manifest", resource_header])
     n.rule(
         name=f"{prefix}_copy",
         command="$python -c \"import shutil,sys; shutil.copyfile(sys.argv[1], sys.argv[2])\" $in $out",
@@ -532,7 +534,13 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
     use_jolt = not target.server and getattr(sln, "with_ragdolls", True)
     abi = " ".join(target.abi_flags + [march_flag(sln)] + (["-DHALO_RELEASE"] if getattr(sln, "port_release", False)
                                                            else ["-fstack-protector-strong"])
-                   + game_browser_defines(sln) + (["-DHALO_JOLT"] if use_jolt else []))
+                   + game_browser_defines(sln) + (["-DHALO_JOLT"] if use_jolt else [])
+                   # configure.py --window-rebase: the 32-bit build's memory
+                   # window wherever it fits (port/linux/src/xbox_memory.c),
+                   # as Chupathingy32 ships it, since 32-bit Windows keeps
+                   # 0x80000000 up for itself (source/cseries/xbox_address.h)
+                   + (["-DHALO_WINDOW_REBASE"] if target is WINDOWS32 and getattr(sln, "window_rebase", False)
+                      else []))
     sdl_include = SDL_DIR / "include"
     # the movies' FFmpeg (port/linux/src/bink_ffmpeg.c), static, built with
     # the same clang for the same target (tools/ffmpeg_build.py); with
@@ -555,11 +563,14 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
         build_dir=build / "bgfx", archive_command="llvm-ar rcs $out $in",
     )) if use_bgfx else []
     bgfx_cflags = " ".join(bgfx_include_flags()) if use_bgfx else ""
-    # (the server links no SDL: server/platform/sdl_headless.c has the few
+    # (the server links no SDL: port/linux/host/sdl_headless.c has the few
     # functions it calls)
     libs = " ".join(
         ([] if target.server else [_quote(sdl_lib / "SDL3.lib")])
         + [str(library) for library in bgfx_libraries]
+        # (bgfx's OpenGL renderer sets the window's pixel format and swaps
+        # its buffers with GDI's functions)
+        + (["-lgdi32"] if use_bgfx else [])
         + ffmpeg_libs
         + [f"-l{lib}" for lib in config.get("libraries", [])]
     )
@@ -614,11 +625,17 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
         for source in game_sources(linux_config):
             if source.as_posix() not in excluded:
                 add_object(source, game_cflags)
-        for source in sorted(Path(linux_config["game_sources"]).glob("*.c")):
-            add_object(source, game_cflags)
-        # the dedicated server's director, with the game browser (server/)
+        modules = manifest()
+        for source in modules.units("port-game"):
+            if modules.has(source, "pthreads"):
+                # (the bots' path searches on a thread of their own: the
+                # pthreads the platform layer has, win32_posix.c)
+                add_object(source, f"{game_cflags} -I{posix_include}")
+            else:
+                add_object(source, game_cflags)
+        # the dedicated server's director, with the game browser (port/linux/host)
         if getattr(sln, "game_browser", False):
-            for source in sorted(Path("server/src").glob("*.c")):
+            for source in director_sources():
                 add_object(source, game_cflags)
 
         linux_platform = Path(linux_config["platform_sources"])
@@ -654,25 +671,27 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
             f"-I{_quote(sdl_include)}",
         ])
         replaced = set(config.get("replaced_platform_sources", []))
-        for source in sorted(linux_platform.glob("*.c")):
+        # (the platform layer: the manifest's platform set, but what this
+        # port replaces, each unit as its tags say)
+        for source in modules.units("platform"):
             if source.name in replaced or source.as_posix() in excluded:
                 continue
-            if source.name in VERSION_SOURCES:
+            if modules.has(source, "version"):
                 add_object(source, f"{platform_cflags} {updater_defines(getattr(sln, 'port_release', False))}")
-            elif source.name == "posix_browser.c":
+            elif modules.has(source, "windows-headers") and modules.has(source, "tls"):
                 # (the game list's requests: on Winsock, with Mbed TLS, as
                 # on Linux)
                 add_object(source, f"{win32_cflags} -I{MBEDTLS_DIR / 'include'}")
-            elif source.name == "steam_bridge_pipe.c" and getattr(sln, "game_browser", False):
+            elif modules.has(source, "steam-bridge") and getattr(sln, "game_browser", False):
                 # (the built-in Steam download, with the game list's TLS: below)
                 add_object(source, f"{platform_cflags} -DHALO_STEAM_CONTENT")
-            elif source.name == "posix_mcc_preview.c":
+            elif modules.has(source, "windows-headers"):
                 # (MCC map pictures read from disk: Windows' own headers,
                 # without the game's prefix, as posix_browser.c)
                 add_object(source, win32_cflags)
-            elif source.name in ("bink_ffmpeg.c", "bink_null.c", "capture_clips.c"):
+            elif modules.has(source, "movies"):
                 add_object(source, " ".join([platform_cflags, *ffmpeg_cflags]), ffmpeg_inputs)
-            elif source.name == "posix_ui_font.c":
+            elif modules.has(source, "stb"):
                 # (the overlay's fonts: stb_truetype; their data, tools/embed_assets.py --fonts)
                 add_object(source, f"{platform_cflags} -I{STB_DIR}")
             else:
@@ -690,15 +709,17 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
             steam_content_flags = " ".join([win32_cflags, f"-I{MBEDTLS_DIR / 'include'}", f"-I{ZLIB_DIR}",
                                             f"-I{ZSTD_DIR / 'lib'}", f"-I{LZMA_DIR}", *ZLIB_DEFINES,
                                             "-D_CRT_SECURE_NO_WARNINGS", "-D_CRT_NONSTDC_NO_WARNINGS"])
-            for source in sorted((linux_platform / "steam_content").glob("*.c")):
+            for source in modules.units("steam-content"):
                 add_object(source, steam_content_flags)
             add_object(LZMA_DIR / "LzmaDec.c", " ".join([abi, *WIN32_FLAGS, "-w"]))
         miniupnpc_include = f"-I{MINIUPNPC_DIR / 'include'} -DMINIUPNP_STATICLIB"
-        for source in sorted((PORT_DIR / "src").glob("*.c")):
-            if source.name == "win32_upnp.c":
+        # (the port's own: the manifest's windows set; win32, Windows' own
+        # headers without the game's prefix)
+        for source in modules.units("windows"):
+            if modules.has(source, "upnp"):
                 add_object(source, f"{win32_cflags} {miniupnpc_include}")
             else:
-                add_object(source, win32_cflags if source.name.startswith("win32_") else platform_cflags)
+                add_object(source, win32_cflags if modules.has(source, "win32") else platform_cflags)
         # internet play's UPnP (port/third_party/miniupnpc), on Winsock, as
         # its own build has it
         for source in miniupnpc_sources():
@@ -729,7 +750,7 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
         # internet play's reliable streams (port/third_party/kcp; p2p.c)
         add_object(KCP_DIR / "ikcp.c", " ".join([abi, "-std=gnu11", "-w"]))
         # mods' Lua scripts' Lua (port/third_party/lua; lua_scripting.c):
-        # the game's, not the dedicated server's
+        # the game's, and the dedicated server's (lua_sapp.c)
         if "-DHALO_LUA" in target.abi_flags:
             for source in lua_sources():
                 add_object(source, " ".join([abi, "-std=gnu11", f"-I{LUA_DIR}", "-w"]))
@@ -797,7 +818,7 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
             runtime_objects.append(obj)
         # the runtime's start-up, which LLVM writes in C++
         obj = generate_dir / "profile_runtime" / "halo_profile_runtime.o"
-        n.build(outputs=obj, rule="windows_cc", inputs=PORT_DIR / "pgo" / "halo_profile_runtime.c",
+        n.build(outputs=obj, rule="windows_cc", inputs=manifest().find("halo_profile_runtime.c"),
                 variables={"cflags": runtime_cflags})
         runtime_objects.append(obj)
         instrumented = generate_dir / "chupathingy.exe"
@@ -833,29 +854,5 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
     # internet play's MQTT brokers, a file beside the game (network.brokers_file)
     brokers = build / "brokers.txt"
     n.build(outputs=brokers, rule=f"{prefix}_copy", inputs=Path("port/assets/network/brokers.txt"))
-    # halo.exe, which starts chupathingy.exe, for shortcuts, Steam entries and
-    # scripts made for the old name, and the updaters from before the rename,
-    # which start halo.exe again (port/rename_stub/halo_stub.c, with the game's
-    # icon; TODO(after 0.9.x): remove)
-    stub = build / "halo.exe"
-    stub_resource = build / "halo_stub.res"
-    stub_object = build / "stub" / "halo_stub.o"
-    n.rule(
-        name=f"{prefix}_stub_rc",
-        command=f"${prefix}_rc /nologo /D HALO_RENAME_STUB /I {build} /I {PORT_DIR} /FO $out $in",
-        description=f"{label} RC $out",
-    )
-    n.build(outputs=stub_resource, rule=f"{prefix}_stub_rc", inputs=PORT_DIR / "halo.rc",
-            implicit=[PORT_DIR / "halo.ico", resource_header])
-    n.build(outputs=stub_object, rule=f"{prefix}_cc", inputs=Path("port/rename_stub/halo_stub.c"),
-            variables={"cflags": " ".join([f"--target={target.triple}", "-O2", "-g", "-gcodeview", *WIN32_FLAGS,
-                                           "-DUNICODE", "-D_UNICODE", "-D_CRT_SECURE_NO_WARNINGS",
-                                           f"-I{LINUX_DIR / 'src'}"])})
-    stub_subsystem = "WINDOWS" if getattr(sln, "port_release", False) else "CONSOLE"
-    n.build(outputs=stub, rule=f"{prefix}_link", inputs=[stub_object, stub_resource],
-            variables={"ldflags": " ".join([f"--target={target.triple}", "-fuse-ld=lld", "-g",
-                                            f"-Wl,/SUBSYSTEM:{stub_subsystem}",
-                                            "-Wl,/ENTRY:wWinMainCRTStartup"]),
-                       "libs": "-luser32"})
-    n.build(outputs=prefix, rule="phony", inputs=[output, stub, sdl_dll, brokers])
+    n.build(outputs=prefix, rule="phony", inputs=[output, sdl_dll, brokers])
     n.newline()

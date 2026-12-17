@@ -669,6 +669,9 @@ struct widget_instance;
 #include "networking/network_game_globals.h"
 #include "networking/network_server_manager.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
+#ifdef HALO_CUSTOM_EDITION
+#include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
+#endif
 #include "rasterizer/rasterizer.h"
 #include "saved games/player_profile.h"
 #include "saved games/playlist_profile.h"
@@ -695,7 +698,11 @@ struct widget_instance;
 #include "mcc_ui.h"
 #include "mcc_ui_network.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+boolean shadowrun_buy_menu_takes_start(short local_player_index); /* port/linux/game/shadowrun_buy_menu.c */
+#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c */
+#include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
 #ifndef HALO_CONSOLE_NO_CONTROLS
 /* port: Controller Buttons asking for a button (menu_functions.c) */
 boolean pc_menu_controller_capture(void);
@@ -728,6 +735,11 @@ boolean lobby_screen_active(void);
 void lobby_screen_update(boolean menu_open);
 void lobby_screen_process(void);
 void lobby_screen_render(void);
+/* (the preview's ADD PLAYERS: System Link's SELECT PROFILE over it) */
+boolean lobby_screen_adding_players(void);
+boolean lobby_screen_add_players_finish(struct widget_instance *screen, short controller);
+boolean lobby_screen_add_players_back(struct widget_instance *screen, short controller,
+	struct widget_instance const *widget, boolean *widget_gone);
 void lobby_screen_pointer(struct halo_ui_pointer const *pointer);
 /* the menus' pointer, while it is up (its own taps and clicks) */
 void browser_screen_pointer(struct halo_ui_pointer const *pointer);
@@ -764,12 +776,15 @@ void guide_render(void);
 /* the pause menu's DELTA with what waits in it ("DELTA 2"), for
 its text's string list; NULL to leave it */
 wchar_t const *guide_pause_label(long string_list_tag);
+/* port: the Chupathingy menus' settings pages on the overlay
+(port/linux/game/menu_screens.c), in place of their widgets' */
+#include "halo_menu_screens.h"
 #endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
 /* port: the Forge menu (port/linux/game/forge_menu.c): the Multiplayer
 menu's FORGE lobby, and a Forge game's menu, in the Guide's way */
 #include "../../port/linux/game/forge_menu.h"
-boolean forge_enabled(void);
+boolean forge_offered(void);
 #endif
 /* (ONLINE GAMES, below: its list moves focus item by item) */
 boolean ui_widget_online_games_list(struct widget_instance *widget);
@@ -843,8 +858,8 @@ enum
 	_icon_use_equipment,
 	_icon_rotate_weapons,
 	_icon_rotate_grenades,
-	_icon_crouch,
 	_icon_zoom,
+	_icon_crouch,
 	_icon_accept,
 	_icon_back,
 	_icon_move,
@@ -1480,6 +1495,20 @@ static boolean ui_widget_load_children_recursive(
 /* port: whether the tag is one of the menus' (port/linux/game/menu_tags.c) */
 boolean pc_menu_tag(
 	long tag_index);
+#ifdef HALO_GUIDE
+/* port: a screen of the menus' an Xbox screen's handler opens, which the
+Chupathingy menus can draw on the overlay (System Link's DIRECT IP) */
+static boolean ui_widget_port_opens_menus_screen(
+	long widget_tag)
+{
+#ifdef HALO_GAME_BROWSER
+	return widget_tag != NONE && widget_tag == pc_menus_direct_ip_screen();
+#else
+	(void)widget_tag;
+	return FALSE;
+#endif
+}
+#endif
 /* port: where in its widget, and how large, the menus draw a frame of
 ui.map's that they scale (port/linux/game/menu_tags.c) */
 boolean pc_menu_frame_placement(
@@ -1520,6 +1549,10 @@ short pc_menu_button_key_cap_left(
 	short y0,
 	short x1,
 	short y1);
+/* port: whether that key cap is the smaller one, a panel's prompt's (the
+pause menu's, a question's) */
+boolean pc_menu_button_key_cap_small(
+	long bitmap_tag_index);
 #endif
 /* port: the row of the bitmap draw_bitmap_in_rect starts from (a frame the
 menus place, pc_menu_frame_placement; a piece of the name entry's
@@ -1688,6 +1721,23 @@ the text waiting for its dialog, then the dialog's text box showing it */
 static wchar_t const *ui_widget_port_error_pending_text = NULL;
 static wchar_t const *ui_widget_port_error_text = NULL;
 static struct widget_instance *ui_widget_port_error_text_box = NULL;
+/* port: a text box shown in the port's words for now in place of its string
+list's (a settings list's help line: port/linux/game/menu_functions.c,
+ui_widget_port_text_override_set) */
+static wchar_t const *ui_widget_port_override_text = NULL;
+static struct widget_instance *ui_widget_port_override_box = NULL;
+
+void ui_widget_port_text_override_set(struct widget_instance *box, wchar_t const *text)
+{
+	ui_widget_port_override_box = text ? box : NULL;
+	ui_widget_port_override_text = box ? text : NULL;
+}
+
+void ui_widget_port_text_override_clear(struct widget_instance *box)
+{
+	if (box && box == ui_widget_port_override_box)
+		ui_widget_port_text_override_set(NULL, NULL);
+}
 
 static struct ui_widget_bss_prefix ui_widget_globals_storage;
 
@@ -1703,7 +1753,21 @@ static boolean draw_string_icons_for_menus = FALSE;
 /* port: and the keyboard's keys in them drawn as key caps (a menu text
 box's text: widget_instance_render_text_box) */
 static boolean draw_string_key_caps = FALSE;
+#ifdef HALO_GAME_BROWSER
+/* port: draw_string_and_hack_in_icons draws nothing, but adds up how much
+wider its key caps make the text than the controller's buttons in their
+place would (widget_instance_render_text_box centers a prompt by it) */
+static boolean draw_string_measuring = FALSE;
+static short draw_string_key_caps_wider = 0;
+#endif
 short draw_string_and_hack_in_icons_end_x = 0;
+#ifndef HALO_XBOX_CONSOLE
+/* port: the text box being drawn whose own gap holds a key cap, and how much
+wider than the picture it stands for the cap is
+(ui_widget_port_key_cap_shift, widget_instance_render_text_box) */
+static struct widget_instance *ui_widget_port_key_cap_gap_widget = NULL;
+static short ui_widget_port_key_cap_gap = 0;
+#endif
 
 /* port: draw_string_and_hack_in_icons draws the menus' keys for the buttons
 from here on (the carnage report's prompt, which takes the buttons as the
@@ -1834,8 +1898,8 @@ static char button_mappings[_icon_custom_1 - _icon_action] =
 	4,		/* use-equipment -> melee */
 	3,		/* rotate-weapons -> switch weapons */
 	1,		/* rotate-grenades -> switch grenades */
+	11,		/* zoom -> zoom (port: zoom before crouch, as retail's tags and table) */
 	10,		/* crouch -> crouch */
-	11,		/* zoom -> zoom */
 	_icon_a_button,		/* accept */
 	_icon_b_button,		/* back */
 	_icon_left_stick,	/* move */
@@ -1966,13 +2030,21 @@ void draw_bitmap_in_rect(
 		widescreen fix draws it for Custom Edition's players (a menu's
 		background, tint or fade), and the rest stays in the centered 640
 		columns. The menus are drawn shifted right by half the extra width
-		(halo_screen_ui_offset), so the bitmap reaches out that far each way */
+		(halo_screen_ui_offset), so the bitmap reaches out that far each way.
+		On an OpenSauce map, as OpenSauce's own widescreen scaling decides
+		it: only a bitmap 640 wide or 480 tall is the screen's; any other
+		stays in the centered columns, cut to its clip (SPV3's loadout
+		heading, a 1640x1480 box cut to the screen) */
 		{
 			long extra = halo_screen_width() - 640;
 
 			if (extra > 0 && CACHE_FILE_TAGS_ARE_CE() &&
 				rect->x0 <= 1 && rect->x1 >= 639 && rect->y0 <= 1 && rect->y1 >= 479 &&
-				(!clip_rect || (clip_rect->x0 <= 1 && clip_rect->x1 >= 639)))
+				(!clip_rect || (clip_rect->x0 <= 1 && clip_rect->x1 >= 639))
+#ifdef HALO_CUSTOM_EDITION
+				&& (!opensauce_map_active() || rectangle_width == 640 || rectangle_height == 480)
+#endif
+				)
 			{
 				points[0].x = points[3].x = (real)(rectangle_x0 - extra / 2);
 				points[1].x = points[2].x = (real)(rectangle_x0 + rectangle_width + (extra - extra / 2));
@@ -2177,7 +2249,13 @@ void *ui_widget_realloc(
 console's screen as one fits): Y opens the on-screen keyboard, whose words
 narrow the cards to the maps that match (ui_map_list_view_set: name, and an
 MCC map's ModInfo.json and CampaignInfo.json); B with a search clears it
-first. Its Show and Sort are the list's own: all of them, in its order */
+first. Its Show and Sort are the list's own: all of them, in its order.
+On the Guide's builds the cards are one map set's (ui_map_list_set_view:
+the Xbox's, Custom Edition's, each pack's...), the set of the map used last
+when it opens, LB and RB the set before and after it (a search looks through
+them all, and either clears it); the Chupathingy menus draw the list on the
+overlay (menu_map_select.c), and the Xbox's menus the set's name and the
+prompts over the cards */
 #define XBOX_MAP_SELECT_LIST "ui\\shell\\main_menu\\multiplayer_type_select\\mp_map_select\\mp_map_select_list"
 #define XBOX_MAP_SEARCH_LENGTH 32
 
@@ -2187,6 +2265,12 @@ static struct
 	wchar_t keyboard_text[XBOX_MAP_SEARCH_LENGTH];
 	boolean keyboard;
 	unsigned long serial;
+#ifdef HALO_GUIDE
+	/* (the list just opened: on the set of its map chosen; a set just
+	stepped to: on its first map) */
+	boolean choose_set;
+	boolean first_row;
+#endif
 } xbox_map_search;
 
 static boolean xbox_map_select_list(struct widget_instance *widget)
@@ -2195,11 +2279,34 @@ static boolean xbox_map_select_list(struct widget_instance *widget)
 		!strcmp(tag_get_name(widget->definition_tag_index), XBOX_MAP_SELECT_LIST);
 }
 
+/* the list, or a widget it is in (its screen, which takes a button before
+the list does: a B the screen has no handler for goes back before the list
+sees it) */
+static boolean xbox_map_select_list_within(struct widget_instance *widget)
+{
+	struct widget_instance *child;
+
+	if (xbox_map_select_list(widget))
+		return TRUE;
+	for (child = widget ? widget->child : NULL; child; child = child->next)
+	{
+		if (xbox_map_select_list_within(child))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* the list opened: all its maps again (another chooser's view let go of) */
 void ui_widget_port_xbox_map_search_reset(void)
 {
 	xbox_map_search.search[0] = 0;
 	xbox_map_search.keyboard = FALSE;
+#ifdef HALO_GUIDE
+	/* (all the maps while the list finds the one used last, then its set) */
+	xbox_map_search.choose_set = TRUE;
+	xbox_map_search.first_row = FALSE;
+	ui_map_list_set_view(NONE);
+#endif
 #ifndef HALO_CONSOLE_NO_DEBUG_TOOLS
 	/* (debug.menu_open's "#search=<words>": a search to start with, for
 	screenshots) */
@@ -2217,13 +2324,77 @@ void ui_widget_port_xbox_map_search_reset(void)
 	ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
 }
 
-/* Y and B on the list; TRUE when taken */
+#ifdef HALO_GUIDE
+#ifdef HALO_GAME_BROWSER
+/* port/linux/game/menu_functions.c */
+boolean pc_menus_host_cooperative_shown(void);
+#endif
+
+/* the sets the list offers, in LB and RB's order: the map sets, then the
+campaign's levels when a co-op host may pick one; none in ONLINE CO-OP's
+list (its levels alone) */
+short ui_widget_port_map_select_sets(short *sets, short maximum)
+{
+	short count = 0, set;
+
+	if (ui_map_list_coop_only_shown() || mcc_maps_first_item()[0])
+		return 0;
+	for (set = 0; set < ui_map_list_set_count() && count < maximum; set++)
+		sets[count++] = set;
+#ifdef HALO_GAME_BROWSER
+	if (pc_menus_host_cooperative_shown() && count < maximum)
+		sets[count++] = UI_MAP_LIST_SET_CAMPAIGN;
+#endif
+	return count;
+}
+
+/* the cards one set's (a search cleared), on its first map */
+boolean ui_widget_port_map_select_set_choose(short set)
+{
+	short sets[32], count = ui_widget_port_map_select_sets(sets, (short)NUMBEROF(sets)), index;
+
+	for (index = 0; index < count && sets[index] != set; index++)
+		;
+	if (index == count || (set == ui_map_list_set_viewed() && !xbox_map_search.search[0]))
+		return FALSE;
+	xbox_map_search.search[0] = 0;
+	ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, NULL);
+	ui_map_list_set_view(set);
+	xbox_map_search.first_row = TRUE;
+	return TRUE;
+}
+
+/* LB (direction -1) and RB (1): the set before or after the one shown,
+around (with a search, the one after the set it looked past) */
+static void xbox_map_set_step(short direction)
+{
+	short sets[32], count = ui_widget_port_map_select_sets(sets, (short)NUMBEROF(sets)), index;
+	short viewed = ui_map_list_set_viewed();
+
+	for (index = 0; index < count && sets[index] != viewed; index++)
+		;
+	if (!count || (count == 1 && index == 0 && !xbox_map_search.search[0]))
+	{
+		ui_play_audio_feedback_sound(_ui_audio_feedback_flag_failure);
+		return;
+	}
+	if (index == count)
+		index = direction > 0 ? 0 : (short)(count - 1);
+	else if (count > 1)
+		index = (short)((index + direction + count) % count);
+	if (ui_widget_port_map_select_set_choose(sets[index]))
+		ui_play_audio_feedback_sound(_ui_audio_feedback_cursor);
+}
+#endif
+
+/* Y and B on the list's screen (and LB and RB on the Guide's builds); TRUE
+when taken */
 static boolean xbox_map_search_event(struct widget_instance *widget, struct event_record *event)
 {
 	short index;
 
-	if (event->type != _event_type_button || event->data.button.value != 1 || !xbox_map_select_list(widget) ||
-		virtual_keyboard_active())
+	if (event->type != _event_type_button || event->data.button.value != 1 || virtual_keyboard_active() ||
+		!xbox_map_select_list_within(widget))
 	{
 		return FALSE;
 	}
@@ -2243,11 +2414,40 @@ static boolean xbox_map_search_event(struct widget_instance *widget, struct even
 		ui_play_audio_feedback_sound(_ui_audio_feedback_back);
 		return TRUE;
 	}
+#ifdef HALO_GUIDE
+	if (event->data.button.index == _gamepad_analog_button_white ||
+		event->data.button.index == _gamepad_analog_button_black)
+	{
+		xbox_map_set_step(event->data.button.index == _gamepad_analog_button_white ? -1 : 1);
+		return TRUE;
+	}
+#endif
 	return FALSE;
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port/linux/game/menu_functions.c */
+boolean pc_menus_host_cooperative_shown(void);
+#endif
+
+/* the rows the list shows: the view's maps, and when this machine hosts
+network co-op, the campaign's levels the search matches after them (as
+ui_widget_event_handler_functions.c's list had them when it opened); in
+ONLINE CO-OP's view (ui_map_list_coop_only) the levels alone */
+static long xbox_map_list_rows(void)
+{
+	/* (ONLINE CO-OP's list: its levels alone) */
+	if (ui_map_list_coop_only_shown())
+		return ui_map_list_count_with_campaign();
+#ifdef HALO_GAME_BROWSER
+	if (pc_menus_host_cooperative_shown())
+		return ui_map_list_count_with_campaign();
+#endif
+	return ui_map_list_count();
+}
+
 /* each frame the list shows (its cards' update): the keyboard's words
-taken, and the list's maps the view's (a search that matches none is not
+taken, and the list's rows the view's (a search that matches none is not
 kept: the cards need one) */
 void ui_widget_port_xbox_map_list_sync(struct widget_instance *list_widget)
 {
@@ -2268,7 +2468,7 @@ void ui_widget_port_xbox_map_list_sync(struct widget_instance *list_widget)
 			}
 			xbox_map_search.search[index] = 0;
 			ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
-			if (!ui_map_list_count())
+			if (!xbox_map_list_rows())
 			{
 				snprintf(xbox_map_search.search, sizeof(xbox_map_search.search), "%s", before);
 				ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
@@ -2276,25 +2476,118 @@ void ui_widget_port_xbox_map_list_sync(struct widget_instance *list_widget)
 			}
 		}
 	}
+#ifdef HALO_GUIDE
+	/* (the list just opened, on the map used last: that map's set) */
+	if (xbox_map_search.choose_set && xbox_map_select_list(list_widget))
+	{
+		short sets[32], count = ui_widget_port_map_select_sets(sets, (short)NUMBEROF(sets)), index;
+		short row = list_widget->parameters.list.selected_index;
+		short set = row >= 0 && row < list_widget->parameters.list.number_of_items ? ui_map_list_row_set(row) : NONE;
+
+		xbox_map_search.choose_set = FALSE;
+		for (index = 0; index < count && sets[index] != set; index++)
+			;
+		if (!xbox_map_search.search[0] && index < count && list_widget->parameters.list.list_items)
+		{
+			char chosen[64];
+			long found;
+
+			snprintf(chosen, sizeof(chosen), "%s", ((char **)list_widget->parameters.list.list_items)[row]);
+			ui_map_list_set_view(set);
+			found = ui_map_list_find(chosen);
+			list_widget->parameters.list.selected_index = (short)(found != NONE && found < xbox_map_list_rows() ? found : 0);
+		}
+		else if (!xbox_map_search.search[0] && count)
+		{
+			/* (no set's map: the first set's) */
+			ui_map_list_set_view(sets[0]);
+			list_widget->parameters.list.selected_index = 0;
+		}
+	}
+#endif
 	if (xbox_map_search.serial != ui_map_list_view_serial() && xbox_map_select_list(list_widget))
 	{
-		boolean with_campaign = list_widget->parameters.list.number_of_items > ui_map_list_count();
-
 		xbox_map_search.serial = ui_map_list_view_serial();
 		list_widget->parameters.list.list_items = ui_map_list_names();
-		list_widget->parameters.list.number_of_items = (short)(with_campaign ?
-			ui_map_list_count_with_campaign() : ui_map_list_count());
+		list_widget->parameters.list.number_of_items = (short)xbox_map_list_rows();
 		if (list_widget->parameters.list.selected_index >= list_widget->parameters.list.number_of_items)
 			list_widget->parameters.list.selected_index = 0;
+#ifdef HALO_GUIDE
+		if (xbox_map_search.first_row)
+			list_widget->parameters.list.selected_index = 0;
+		xbox_map_search.first_row = FALSE;
+#endif
 	}
 }
+
+#ifdef HALO_GUIDE
+/* port: Select Map's list for the overlay (menu_map_select.c): the list in
+the screen up (NULL: Select Map isn't up), its rows (the cards' items), the
+row chosen and choosing one, the search ("" none), and the bitmap the
+cards' Xbox map pictures are frames of */
+static struct widget_instance *map_select_list_in(struct widget_instance *widget)
+{
+	struct widget_instance *child, *list;
+
+	if (!widget)
+		return NULL;
+	if (xbox_map_select_list(widget))
+		return widget;
+	for (child = widget->child; child; child = child->next)
+	{
+		if ((list = map_select_list_in(child)) != NULL)
+			return list;
+	}
+	return NULL;
+}
+
+boolean ui_widget_port_map_select_up(void)
+{
+	struct widget_instance *list = map_select_list_in(widget_globals.active_widgets[0]);
+
+	return list && list->parameters.list.list_items && list->parameters.list.number_of_items > 0;
+}
+
+short ui_widget_port_map_select_count(void)
+{
+	struct widget_instance *list = map_select_list_in(widget_globals.active_widgets[0]);
+
+	return list ? (short)list->parameters.list.number_of_items : 0;
+}
+
+short ui_widget_port_map_select_chosen(void)
+{
+	struct widget_instance *list = map_select_list_in(widget_globals.active_widgets[0]);
+
+	return list ? list->parameters.list.selected_index : NONE;
+}
+
+void ui_widget_port_map_select_choose(short row)
+{
+	struct widget_instance *list = map_select_list_in(widget_globals.active_widgets[0]);
+
+	if (list && row >= 0 && row < (short)list->parameters.list.number_of_items)
+		list->parameters.list.selected_index = row;
+}
+
+char const *ui_widget_port_map_select_search(void)
+{
+	return xbox_map_search.search;
+}
+
+long ui_widget_port_map_select_picture_tag(void)
+{
+	struct widget_instance *list = map_select_list_in(widget_globals.active_widgets[0]);
+	struct widget_instance *picture = list && list->child && list->child->child ? list->child->child->next : NULL;
+
+	return picture ? ui_widget_definition_get(picture->definition_tag_index)->background_bitmap.index : NONE;
+}
+#endif
 #endif
 
 /* (MCC maps offered in every game of a build that has them, offline and
 hosted: a network game on one is hosted at the newest MCC-capable OpenCE
-number over the usual wire, network_game_server_mcc_version. MCC's own record
-and messages, HALO_MCC_NETWORK in mcc_identity.c and network_distributed.c,
-are no build's) */
+number over the usual wire, network_game_server_mcc_version) */
 static boolean ui_widget_port_mcc_offered(void)
 {
 	return TRUE;
@@ -2576,7 +2869,7 @@ static boolean ui_widget_screens_of_code_active(
 		lobby_screen_active();
 
 #ifdef HALO_GUIDE
-	active = active || guide_active();
+	active = active || guide_active() || menu_screens_active();
 #endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
 	active = active || forge_menu_active();
@@ -2605,9 +2898,10 @@ boolean ui_widgets_take_input(
 	return ui_widgets_active() || virtual_keyboard_active() || ui_widget_screens_of_code_active();
 }
 
-#ifdef HALO_GUIDE
+#if defined(HALO_GUIDE) || defined(HALO_ANDROID)
 /* port: the game paused (or let go) as a menu that pauses it does, for the
-Guide over a game on this machine alone (port/linux/game/guide.c) */
+Guide over a game on this machine alone (port/linux/game/guide.c) and the
+Android touch controls' Options (port/linux/game/touch_game.c) */
 void ui_widgets_port_pause_game(
 	boolean pause)
 {
@@ -2784,6 +3078,27 @@ static void dispose_widget_stack(
 	return;
 }
 
+/* port: SPV3's menus name a script on one 'widget deleted' handler without
+the run-script flag, and only this one is run (by its name): closing the new
+profile's "Creating profile" box sets the mission (lvl_spv3a10) before the
+difficulty screen opens. It is the only thing that sets a new profile's first
+mission: without it the mission stays unset and the difficulty screen's
+LOADING never ends. SPV3 mode only (ui_widget_delete) */
+static void ui_widget_port_deleted_handler_script(
+	struct ui_widget_event_handler_reference const *handler)
+{
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE)
+	if (handler->event_type == _widget_event_deleted && !strcmp(handler->script, "lvl_spv3a10") &&
+		!TEST_FLAG(handler->flags, _event_handler_run_scenario_script_bit) && spv3_mode_active() &&
+		!hs_evaluate_by_name(handler->script))
+	{
+		error(_error_silent, "failed to run ui widget event script '%s'", handler->script);
+	}
+#else
+	(void)handler;
+#endif
+}
+
 void ui_widget_delete(
 	struct widget_instance *widget)
 {
@@ -2838,6 +3153,16 @@ void ui_widget_delete(
 			{
 				long new_widget_tag_index = handler->widget_tag.index;
 
+#ifdef HALO_GUIDE
+				/* port: a screen of the Chupathingy menus drawn on the overlay
+				instead (PROFILES or SETTINGS after the first profile was
+				made from the main menu: menu_screens.c) */
+				if (new_widget_tag_index != NONE && pc_menu_tag(widget->definition_tag_index) &&
+					menu_screens_open_in_place_of(tag_get_name(new_widget_tag_index)))
+				{
+					new_widget_tag_index = NONE;
+				}
+#endif
 				if (new_widget_tag_index != NONE &&
 					!ui_widget_launch_widget(widget, new_widget_tag_index))
 				{
@@ -2845,6 +3170,8 @@ void ui_widget_delete(
 				}
 			}
 		}
+		/* port: (SPV3's one script on a 'widget deleted' handler) */
+		ui_widget_port_deleted_handler_script(handler);
 	}
 	if (widget->pause_game_time == TRUE)
 	{
@@ -2890,6 +3217,11 @@ void ui_widget_delete(
 			ui_widget_port_error_text_box = NULL;
 			ui_widget_port_error_text = NULL;
 		}
+		if (widget == ui_widget_port_override_box)
+		{
+			ui_widget_port_override_box = NULL;
+			ui_widget_port_override_text = NULL;
+		}
 		break;
 	case _ui_widget_type_spinner_list:
 	case _ui_widget_type_column_list:
@@ -2909,6 +3241,15 @@ void ui_widget_delete(
 #ifndef HALO_XBOX_CONSOLE
 	/* port: the pointer's targets must not keep it (#1498) */
 	ui_mouse_forget_widget(widget);
+#endif
+#if defined(HALO_MAP_LIST) && (defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_NETWORK_COOP))
+	/* port: a co-op game's Select Map list closing takes its view, the
+	campaign's levels alone, with it (ui_widget_event_handler_functions.c) */
+	{
+		extern void ui_widget_port_level_list_deleted(struct widget_instance *widget);
+
+		ui_widget_port_level_list_deleted(widget);
+	}
 #endif
 	dispose_pointer(widget_memory_pool, widget);
 	for (widget_index = 0;
@@ -2945,7 +3286,28 @@ static void ui_widget_delete_children_recursive(
 				2754,
 				next->previous == child);
 		}
-		ui_widget_delete(child);
+		/* port: a child already being deleted (its recursion lock set) is
+		the one whose 'widget deleted' handler replaced this screen, so this
+		screen is being deleted from inside that child's deletion. Deleting
+		it again here does nothing, and its links to this screen and to its
+		next sibling would outlive them both: when its own deletion goes on,
+		it would unlink itself from widgets freed here. So it is let go of
+		now (this screen's first and focused child no longer name it) and
+		finishes on its own, detached. Its previous sibling's link is already
+		gone: the line below the delete clears it. */
+		if (child->delete_recursion_lock)
+		{
+			if (widget->child == child)
+				widget->child = next;
+			if (widget->focused_child == child)
+				widget->focused_child = NULL;
+			child->parent = NULL;
+			child->next = NULL;
+		}
+		else
+		{
+			ui_widget_delete(child);
+		}
 		if (next)
 			next->previous = NULL;
 		child = next;
@@ -3082,6 +3444,70 @@ static boolean widget_instance_port_is_label(
 	return (!widget_instance_can_handle_events(widget) && !widget->child) || !widget->visible || widget->disabled;
 }
 
+/* port: an OpenSauce menu's list whose first item is a placeholder
+(widget_instance_port_hide_opensauce_placeholder) */
+static boolean widget_instance_port_has_opensauce_placeholder(
+	struct widget_instance *widget)
+{
+#ifdef HALO_CUSTOM_EDITION
+	return widget->type == _ui_widget_type_column_list && widget->child && !widget->child->visible &&
+		opensauce_map_active();
+#else
+	return FALSE;
+#endif
+}
+
+/* port: whether a list passes over its labels and hidden items: the PC
+version's lists (port/assets/menus), and an OpenSauce menu's list over its
+placeholder */
+static boolean widget_instance_port_skips_labels(
+	struct widget_instance *widget)
+{
+	return widget->type == _ui_widget_type_column_list &&
+		(pc_menu_tag(widget->definition_tag_index) || widget_instance_port_has_opensauce_placeholder(widget));
+}
+
+/* port: SPV3's main menu list (an OpenSauce menu, ui.yelo) starts with an
+unnamed second copy of its CAMPAIGN item, placed left of the others (the
+older list of the same menu names it "blank gearbox hack"), and the list's
+moving highlight (its extended description's picture, a frame for each
+item) has a blank first frame for it. Halo PC with SPV3 3.3.0 shows only the
+six centered items, opens on CONTINUE with the highlight behind it, and one
+Down goes to CAMPAIGN. So, in an OpenSauce menu's list, a first item that
+has no name and uses the widget of a later item, at another place across, is
+hidden and passed over; the items keep their places in the list, so each
+one's highlight frame stays its own. Any other menu is as it was. */
+static void widget_instance_port_hide_opensauce_placeholder(
+	struct widget_instance *widget,
+	struct ui_widget_definition *definition)
+{
+#ifdef HALO_CUSTOM_EDITION
+	struct ui_widget_child_reference *references;
+	long child_index;
+
+	if (widget->type != _ui_widget_type_column_list || !widget->child || definition->child_widgets.count < 2 ||
+		!opensauce_map_active())
+	{
+		return;
+	}
+	references = (struct ui_widget_child_reference *)xbox_pointer(definition->child_widgets.address);
+	if (references[0].name[0] || references[0].widget_tag.index == NONE)
+		return;
+	for (child_index = 1; child_index < definition->child_widgets.count; child_index++)
+	{
+		if (references[child_index].widget_tag.index == references[0].widget_tag.index &&
+			references[child_index].horizontal_offset != references[0].horizontal_offset)
+		{
+			widget_instance_set_visibility_recursive(widget->child, FALSE);
+			return;
+		}
+	}
+#else
+	(void)widget;
+	(void)definition;
+#endif
+}
+
 static struct widget_instance *widget_instance_find_by_tag_index_recursive(
 	struct widget_instance *widget,
 	long tag_index)
@@ -3108,12 +3534,47 @@ static struct widget_instance *widget_instance_find_by_tag_index_recursive(
 	return result;
 }
 
+/* port: a row that only passes its events on to its children (a settings
+row, a lobby row) given the focus with no focused child of its own gets its
+first child that takes events, as when its screen was loaded
+(ui_widget_load_by_name_or_tag's focus). Giving focus clears the focused
+child all along the old focus path: backing out of a screen loads it
+focused on its first row and then moves to the row the player came from,
+which left the first row with no child to pass the d-pad or keys to, and
+only the mouse could change it */
+static void widget_instance_port_focus_passed_on(
+	struct widget_instance *widget)
+{
+	struct ui_widget_definition *definition;
+	struct widget_instance *child;
+
+	if (!widget || widget->focused_child || widget_instance_can_handle_events(widget))
+		return;
+	definition = ui_widget_definition_get(widget->definition_tag_index);
+	if (!TEST_FLAG(definition->flags, _widget_pass_unhandled_events_to_children_bit) ||
+		TEST_FLAG(definition->flags, _widget_dont_focus_a_specific_child_bit))
+	{
+		return;
+	}
+	for (child = widget->child; child; child = child->next)
+	{
+		if (widget_instance_can_handle_events(child))
+		{
+			widget->focused_child = child;
+			break;
+		}
+	}
+
+	return;
+}
+
 static void widget_instance_give_focus_directly(
 	struct widget_instance *widget,
 	struct widget_instance *new_focus)
 {
 	struct widget_instance *focused_child =
 		widget_instance_get_topmost_parent(widget)->focused_child;
+	struct widget_instance *focus;
 
 	if (new_focus->disabled == TRUE)
 	{
@@ -3150,6 +3611,7 @@ static void widget_instance_give_focus_directly(
 			focused_child->parent)
 		{
 			new_focus->parent->focused_child = new_focus;
+			widget_instance_port_focus_passed_on(new_focus);
 
 			return;
 		}
@@ -3159,11 +3621,13 @@ static void widget_instance_give_focus_directly(
 			focused_child = focused_child->focused_child;
 		}
 	}
+	focus = new_focus;
 	while (new_focus->parent)
 	{
 		new_focus->parent->focused_child = new_focus;
 		new_focus = new_focus->parent;
 	}
+	widget_instance_port_focus_passed_on(focus);
 
 	return;
 }
@@ -3298,8 +3762,7 @@ boolean widget_event_function_list_widget_goto_next_item(
 			/* port: the PC version's lists (port/assets/menus) pass over the
 			children that take no events (their labels and lines), as its
 			game does */
-			if (child && widget->type == _ui_widget_type_column_list &&
-				pc_menu_tag(widget->definition_tag_index))
+			if (child && widget_instance_port_skips_labels(widget))
 			{
 				long tries = 0;
 
@@ -3457,7 +3920,7 @@ boolean widget_event_function_list_widget_goto_previous_item(
 				}
 			}
 			/* port: as goto_next_item, over the PC version's labels */
-			if (widget->type == _ui_widget_type_column_list && pc_menu_tag(widget->definition_tag_index))
+			if (widget_instance_port_skips_labels(widget))
 			{
 				long tries = 0;
 
@@ -3822,8 +4285,7 @@ static boolean widget_name_is_postgame_map_list(
 	char const *name)
 {
 	return name &&
-		(!csstrcmp(name, "pc\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper") ||
-		 !csstrcmp(name, "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper") ||
+		(!csstrcmp(name, "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper") ||
 		 !csstrcmp(name, "ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\splitscreen_map_select_postgame_wrapper"));
 }
 
@@ -3870,8 +4332,11 @@ static void widget_instance_go_back_to_previous(
 	/* port: that list has no screen before it. Back would leave the
 	menu's world up with no buttons, logo or music. Any other screen
 	with no history is left as it was. A network game returns through
-	the main menu; the menu's own world loads its shell. */
-	else if (widget_name_is_postgame_map_list(closed_name))
+	the main menu; the menu's own world loads its shell. A split screen
+	game is a local server, but no network game: the wrapper's own "main
+	menu if no history" flag takes it to the main menu, as on the Xbox
+	(both of ui.map's postgame wrappers have it), instead of aborting it */
+	else if (widget_name_is_postgame_map_list(closed_name) && !network_game_is_splitscreen_local())
 	{
 		if (global_network_game_server_get() || global_network_game_client_get())
 			network_game_abort();
@@ -3922,17 +4387,44 @@ told apart by its place in the list. */
 #define ONLINE_GAMES_DESCRIPTION_TEXT "ui\\shell\\main_menu\\multiplayer_type_select\\multiplayer_options_txt"
 /* (System Link's Y: a new game's map) */
 #define ONLINE_GAMES_MAP_SELECT "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper"
+/* (the lobby's CHANGE MAP: the map select of a game under way) */
+#define ONLINE_GAMES_CHANGE_MAP \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper"
+/* (split screen's SELECT PROFILE, which the Multiplayer menu's SPLIT SCREEN
+opens: its game is made after it) */
+#define SPLIT_SCREEN_PROFILE_SELECT \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\4way_profile_select\\4way_start2join_screen"
+
+/* the Multiplayer menu's ONLINE CO-OP: the desktop's, with the Chupathingy
+menus, and a console's that hosts network co-op */
+#if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_NETWORK_COOP)
+#define UI_WIDGET_COOP_ITEM 1
+#endif
 
 enum
 {
-	ONLINE_GAMES_SYSTEM_LINK = 2,
-	ONLINE_GAMES_POSITION = 3,
-	ONLINE_GAMES_MENU_ITEMS = 4,
-#ifdef HALO_GAME_BROWSER
-	/* ONLINE CO-OP, a copy under ONLINE GAMES with the Chupathingy menus,
-	which host network co-op (as it is when the tags load: online_games.coop):
-	the host flow, on the campaign (menu_functions.c's pc_menus_coop_online) */
-	COOP_ITEM_POSITION = ONLINE_GAMES_POSITION + 1,
+	/* (the Xbox's menu: System Link's item third of four; the list's own
+	are online_games' system_link_shift and items_shift from these, the
+	Shadowrun prototype's R6 menus' System Link alone) */
+	ONLINE_GAMES_XBOX_SYSTEM_LINK = 2,
+	ONLINE_GAMES_XBOX_MENU_ITEMS = 4,
+#ifdef HALO_GUIDE
+	/* FIND GAME, a copy right under ONLINE GAMES in every menu set:
+	matchmaking's search (port/linux/game/menu_find_game.c, the Guide's
+	PARTY's own); the builds with the Guide, which has it
+	(FIND_GAME_POSITION) */
+	ONLINE_GAMES_FIND_GAME_ADDED = 1,
+#else
+	ONLINE_GAMES_FIND_GAME_ADDED = 0,
+#endif
+#ifdef UI_WIDGET_COOP_ITEM
+	/* ONLINE CO-OP, a copy under ONLINE GAMES (and FIND GAME) with the
+	menus that have GAME SETUP (the Chupathingy menus, and the Xbox's on
+	the desktop: menu_tags.c's pc_menus_host_setup), which host network
+	co-op (as it is when the tags load: online_games.coop): the host flow,
+	on the campaign
+	(menu_functions.c's pc_menus_coop_online); and on a console that plays
+	network co-op (HALO_CONSOLE_NETWORK_COOP), in the Xbox's menus it has */
 	ONLINE_GAMES_COOP_MOST = 1,
 #else
 	ONLINE_GAMES_COOP_MOST = 0,
@@ -3955,7 +4447,8 @@ enum
 #ifdef HALO_GUIDE
 	/* DELTA (port/linux/game/guide.c), another copy, last, with
 	delta.menu_item (as it is when the tags load: online_games.added) */
-	ONLINE_GAMES_ITEMS_MOST = 2 + ONLINE_GAMES_MAP_BROWSER_ADDED + ONLINE_GAMES_COOP_MOST + ONLINE_GAMES_FORGE_MOST,
+	ONLINE_GAMES_ITEMS_MOST = 2 + ONLINE_GAMES_FIND_GAME_ADDED + ONLINE_GAMES_MAP_BROWSER_ADDED + ONLINE_GAMES_COOP_MOST +
+		ONLINE_GAMES_FORGE_MOST,
 #else
 	ONLINE_GAMES_ITEMS_MOST = 1 + ONLINE_GAMES_MAP_BROWSER_ADDED + ONLINE_GAMES_COOP_MOST,
 #endif
@@ -3976,8 +4469,13 @@ static struct
 	boolean delta_described;
 	/* the DELTA row is in the list */
 	boolean delta;
+	boolean find_game_described;
+	/* the FIND GAME row is in the list (not in the Shadowrun prototype's
+	menus, which get ONLINE GAMES alone: shadowrun_mode.c) */
+	boolean find_game;
 #endif
-	/* the items added (ONLINE GAMES, ONLINE CO-OP, MAP BROWSER, FORGE, DELTA) */
+	/* the items added (ONLINE GAMES, FIND GAME, ONLINE CO-OP, MAP BROWSER,
+	FORGE, DELTA) */
 	short added;
 	/* the ONLINE CO-OP row is in the list (the Chupathingy menus') */
 	boolean coop;
@@ -3985,39 +4483,74 @@ static struct
 	/* the FORGE row is in the list (game.forge) */
 	boolean forge;
 	boolean forge_described;
+	/* the menu as its tags have it (the list's own items, the screen and
+	its line), for the rows to be put in again: online_games_refresh */
+	struct ui_widget_child_reference *original_children;
+	long screen_tag;
+	long line_tag;
+	/* the list's System Link item and its count of items, from the Xbox's
+	(0 for its menu: only the Shadowrun prototype's R6 menus differ) */
+	short system_link_shift;
+	short items_shift;
+	/* the list's first items left out (the Shadowrun prototype's 2004 and
+	2005 menus: COOPERATIVE PLAY and SPLIT SCREEN), the menu's descriptions
+	still the tags' own, by their first place */
+	short hidden;
 } online_games = { NONE, NONE, NULL, FALSE };
 
+#define ONLINE_GAMES_SYSTEM_LINK (ONLINE_GAMES_XBOX_SYSTEM_LINK + online_games.system_link_shift)
+#define ONLINE_GAMES_POSITION (ONLINE_GAMES_SYSTEM_LINK + 1)
+#define ONLINE_GAMES_MENU_ITEMS (ONLINE_GAMES_XBOX_MENU_ITEMS + online_games.items_shift)
+#ifdef HALO_GUIDE
+#define FIND_GAME_POSITION (ONLINE_GAMES_POSITION + 1)
+#endif
 #define ONLINE_GAMES_ITEMS_ADDED online_games.added
-/* (the places after ONLINE GAMES: ONLINE CO-OP's, if it is there, first) */
-#define MAP_BROWSER_POSITION (ONLINE_GAMES_POSITION + 1 + online_games.coop)
-#define FORGE_ITEM_POSITION (ONLINE_GAMES_POSITION + 1 + online_games.coop + ONLINE_GAMES_MAP_BROWSER_ADDED)
-#define DELTA_ITEM_POSITION (ONLINE_GAMES_POSITION + 1 + online_games.coop + ONLINE_GAMES_MAP_BROWSER_ADDED + \
-	online_games.forge)
+/* (the places after ONLINE GAMES: FIND GAME's first, then ONLINE CO-OP's,
+if it is there) */
+#ifdef UI_WIDGET_COOP_ITEM
+#define COOP_ITEM_POSITION (ONLINE_GAMES_POSITION + 1 + ONLINE_GAMES_FIND_GAME_ADDED)
+#endif
+#define MAP_BROWSER_POSITION (ONLINE_GAMES_POSITION + 1 + ONLINE_GAMES_FIND_GAME_ADDED + online_games.coop)
+#define FORGE_ITEM_POSITION (ONLINE_GAMES_POSITION + 1 + ONLINE_GAMES_FIND_GAME_ADDED + online_games.coop + \
+	ONLINE_GAMES_MAP_BROWSER_ADDED)
+#define DELTA_ITEM_POSITION (ONLINE_GAMES_POSITION + 1 + ONLINE_GAMES_FIND_GAME_ADDED + online_games.coop + \
+	ONLINE_GAMES_MAP_BROWSER_ADDED + online_games.forge)
 
 #ifdef HALO_GAME_BROWSER
 static void ui_widget_setup_entry_tags_loaded(void);
 #endif
+#ifdef HALO_GUIDE
+static void ui_widget_main_quit_tags_loaded(void);
+#endif
 
-void ui_widget_online_games_tags_loaded(
-	void)
+/* the Multiplayer menu's list with the rows added: the items after ONLINE
+GAMES as they are now (the tags' own list: ui_widget_online_games_tags_loaded
+with each map, and online_games_refresh) */
+static void online_games_items_add(
+	long list_tag,
+	long screen_tag,
+	long line_tag)
 {
-	long list_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_LIST);
-	long screen_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_SCREEN);
-	long line_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_LINE);
 	struct ui_widget_definition *list;
 	struct ui_widget_child_reference *old_children;
 	struct ui_widget_child_reference *children;
 	long index;
 
 	online_games.list_tag = NONE;
-	online_games.description_text_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_DESCRIPTION_TEXT);
-#ifdef HALO_GAME_BROWSER
-	/* (and the Xbox's EDIT PROFILE SETTINGS' SETUP, below) */
-	ui_widget_setup_entry_tags_loaded();
-#endif
+	online_games.original_children = NULL;
 	if (list_tag == NONE)
 		return;
 	list = tag_get(UI_WIDGET_DEFINITION_TAG, list_tag);
+	online_games.system_link_shift = 0;
+	online_games.items_shift = 0;
+	online_games.hidden = 0;
+	/* (port: the Shadowrun prototype's R6 menus, Halo Classic Hub's: System
+	Link alone in the list) */
+	if (shadowrun_mode_active() && list->child_widgets.count == 1)
+	{
+		online_games.system_link_shift = -ONLINE_GAMES_XBOX_SYSTEM_LINK;
+		online_games.items_shift = 1 - ONLINE_GAMES_XBOX_MENU_ITEMS;
+	}
 	/* (not the menu this was made for: left as it is) */
 	if (list->child_widgets.count != ONLINE_GAMES_MENU_ITEMS)
 		return;
@@ -4037,24 +4570,44 @@ void ui_widget_online_games_tags_loaded(
 #endif
 #ifdef HALO_GAME_BROWSER
 	{
-		extern boolean pc_menus_chupathingy(void);
+		/* (the menus with GAME SETUP, which co-op's host flow goes
+		through: the Chupathingy menus', and the Xbox's on the desktop) */
+		extern boolean pc_menus_host_setup(void);
 
-		online_games.coop = pc_menus_chupathingy();
+		online_games.coop = pc_menus_host_setup();
 		if (!online_games.coop)
 			online_games.added--;
 	}
+#elif defined(HALO_CONSOLE_NETWORK_COOP)
+	/* (the console's menus are the Xbox's: the row is always there) */
+	online_games.coop = TRUE;
 #endif
 	online_games.forge = FALSE;
+#ifdef HALO_GUIDE
+	online_games.find_game = TRUE;
+#endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
 	/* (new UI is the Chupathingy menus': the Xbox's stay as shipped) */
 	{
 		extern boolean pc_menus_chupathingy(void);
 
-		online_games.forge = forge_enabled() && pc_menus_chupathingy();
+		online_games.forge = forge_offered() && pc_menus_chupathingy();
 	}
 	if (!online_games.forge)
 		online_games.added--;
 #endif
+	/* (port: the Shadowrun prototype's own menus, FASA's: ONLINE GAMES
+	alone, its games the game list's Shadowrun ones, browser_screen.c) */
+	if (shadowrun_mode_active())
+	{
+#ifdef HALO_GUIDE
+		online_games.delta = FALSE;
+		online_games.find_game = FALSE;
+#endif
+		online_games.coop = FALSE;
+		online_games.forge = FALSE;
+		online_games.added = 1;
+	}
 	children = system_malloc((ONLINE_GAMES_MENU_ITEMS + ONLINE_GAMES_ITEMS_MOST) * sizeof(*children));
 	online_games.children = children;
 	if (!children)
@@ -4062,7 +4615,11 @@ void ui_widget_online_games_tags_loaded(
 	old_children = (struct ui_widget_child_reference *)xbox_pointer(list->child_widgets.address);
 	csmemcpy(children, old_children, ONLINE_GAMES_POSITION * sizeof(*children));
 	children[ONLINE_GAMES_POSITION] = old_children[ONLINE_GAMES_SYSTEM_LINK];
-#ifdef HALO_GAME_BROWSER
+#ifdef HALO_GUIDE
+	if (online_games.find_game)
+		children[FIND_GAME_POSITION] = old_children[ONLINE_GAMES_SYSTEM_LINK];
+#endif
+#ifdef UI_WIDGET_COOP_ITEM
 	if (online_games.coop)
 		children[COOP_ITEM_POSITION] = old_children[ONLINE_GAMES_SYSTEM_LINK];
 #endif
@@ -4086,6 +4643,52 @@ void ui_widget_online_games_tags_loaded(
 	list->child_widgets.address = XBOX_ADDRESS(children);
 	list->child_widgets.count = ONLINE_GAMES_MENU_ITEMS + ONLINE_GAMES_ITEMS_ADDED;
 	online_games.list_tag = list_tag;
+	online_games.original_children = old_children;
+	online_games.screen_tag = screen_tag;
+	online_games.line_tag = line_tag;
+
+	/* (port: the Shadowrun prototype's Multiplayer menu without co-op and
+	split screen, neither of which it is made for here: the items before
+	System Link left out, the rest each in the place of the one that many
+	before it, and the line under them as much higher) */
+	if (shadowrun_mode_active() && ONLINE_GAMES_SYSTEM_LINK > 0)
+	{
+		short hidden = ONLINE_GAMES_SYSTEM_LINK;
+		short count = (short)list->child_widgets.count;
+		short rise = 0;
+		short place[ONLINE_GAMES_XBOX_MENU_ITEMS + ONLINE_GAMES_ITEMS_MOST];
+
+		for (index = 0; index < count; index++)
+		{
+			place[index] = (short)(ui_widget_definition_get(children[index].widget_tag.index)->bounds.y0 +
+				children[index].vertical_offset);
+		}
+		for (index = 0; index + hidden < count; index++)
+		{
+			short y0 = ui_widget_definition_get(children[index + hidden].widget_tag.index)->bounds.y0;
+
+			children[index] = children[index + hidden];
+			children[index].vertical_offset = (short)(place[index] - y0);
+		}
+		rise = (short)(place[count - 1] - place[count - 1 - hidden]);
+		list->child_widgets.count = count - hidden;
+		online_games.hidden = hidden;
+		online_games.system_link_shift = (short)(online_games.system_link_shift - hidden);
+		online_games.items_shift = (short)(online_games.items_shift - hidden);
+		if (screen_tag != NONE && line_tag != NONE)
+		{
+			struct ui_widget_definition *screen = tag_get(UI_WIDGET_DEFINITION_TAG, screen_tag);
+			struct ui_widget_child_reference *screen_children =
+				(struct ui_widget_child_reference *)xbox_pointer(screen->child_widgets.address);
+
+			for (index = 0; index < screen->child_widgets.count; index++)
+			{
+				if (screen_children[index].widget_tag.index == line_tag)
+					screen_children[index].vertical_offset -= rise;
+			}
+		}
+		shadowrun_mode_log("menus: COOPERATIVE PLAY and SPLIT SCREEN left out of the Multiplayer menu");
+	}
 
 	/* the line under the items, a row lower */
 	if (screen_tag != NONE && line_tag != NONE)
@@ -4102,6 +4705,83 @@ void ui_widget_online_games_tags_loaded(
 	}
 }
 
+void ui_widget_online_games_tags_loaded(
+	void)
+{
+	online_games.description_text_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_DESCRIPTION_TEXT);
+	/* (port: the Shadowrun prototype's menus are its ui.map's as they are,
+	no SETUP, with one row of ours in the Multiplayer menu: ONLINE GAMES,
+	port/linux/game/shadowrun_mode.c) */
+	if (shadowrun_mode_active())
+	{
+		online_games.list_tag = NONE;
+		online_games.original_children = NULL;
+#if defined(HALO_GAME_BROWSER) && defined(HALO_GUIDE)
+		/* (and EDIT PROFILE's PROTOTYPE SETTINGS) */
+		ui_widget_setup_entry_tags_loaded();
+		online_games_items_add(tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_LIST),
+			tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_SCREEN), tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_LINE));
+		{
+			long list_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_LIST);
+
+			shadowrun_mode_log("menus: ONLINE GAMES %s the Multiplayer menu (its list has %ld items)",
+				online_games.list_tag != NONE ? "added to" : "not added to",
+				list_tag != NONE ? (long)ui_widget_definition_get(list_tag)->child_widgets.count : -1L);
+		}
+#endif
+		return;
+	}
+#ifdef HALO_GAME_BROWSER
+	/* (and the Xbox's EDIT PROFILE SETTINGS' SETUP, below) */
+	ui_widget_setup_entry_tags_loaded();
+#endif
+#ifdef HALO_GUIDE
+	/* (and the Xbox's main menu's QUIT) */
+	ui_widget_main_quit_tags_loaded();
+#endif
+	online_games_items_add(tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_LIST),
+		tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_SCREEN), tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_LINE));
+}
+
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
+/* the Multiplayer menu about to open (tag_index, a screen loaded): its FORGE
+row put in or taken out again when game.forge changed since the tags
+loaded, so the Guide's FORGE shows at once (no copy of the menu is up as it
+opens). The tags' own list and line are put back, then the rows added as
+they are now (DELTA's too) */
+static void online_games_refresh(
+	long tag_index)
+{
+	extern boolean pc_menus_chupathingy(void);
+	extern void platform_log(char const *format, ...);
+	struct ui_widget_definition *list;
+
+	if (online_games.list_tag == NONE || !online_games.original_children || tag_index != online_games.screen_tag ||
+		shadowrun_mode_active() || (forge_offered() && pc_menus_chupathingy()) == online_games.forge)
+	{
+		return;
+	}
+	list = tag_get(UI_WIDGET_DEFINITION_TAG, online_games.list_tag);
+	list->child_widgets.address = XBOX_ADDRESS(online_games.original_children);
+	list->child_widgets.count = ONLINE_GAMES_MENU_ITEMS;
+	if (online_games.screen_tag != NONE && online_games.line_tag != NONE)
+	{
+		struct ui_widget_definition *screen = tag_get(UI_WIDGET_DEFINITION_TAG, online_games.screen_tag);
+		struct ui_widget_child_reference *screen_children =
+			(struct ui_widget_child_reference *)xbox_pointer(screen->child_widgets.address);
+		long index;
+
+		for (index = 0; index < screen->child_widgets.count; index++)
+		{
+			if (screen_children[index].widget_tag.index == online_games.line_tag)
+				screen_children[index].vertical_offset -= ONLINE_GAMES_ROW * ONLINE_GAMES_ITEMS_ADDED;
+		}
+	}
+	online_games_items_add(online_games.list_tag, online_games.screen_tag, online_games.line_tag);
+	platform_log("menus: FORGE %s the Multiplayer menu", online_games.forge ? "added to" : "taken out of");
+}
+#endif
+
 static short ui_widget_list_position(
 	struct widget_instance *widget)
 {
@@ -4112,6 +4792,55 @@ static short ui_widget_list_position(
 		position++;
 	return child ? position : NONE;
 }
+
+#ifdef HALO_GUIDE
+/* ---------- the Xbox's main menu's QUIT (the desktop's)
+
+The Xbox's main menu (CAMPAIGN, MULTIPLAYER, SETTINGS) gets a QUIT row
+under SETTINGS on the desktop, as the Chupathingy menus' main menu has
+one: its last row, GAME DEMOS (which the Xbox hid with no demos on the
+disc, and the port never had), is shown with QUIT's picture (menu_tags.c's
+main_menu_quit_patch), and its A is this code's (the question box,
+port/linux/game/menu_quit.c). The Xbox's menus alone; not in a game's tags,
+nor under a map pack's own menus. */
+
+#define MAIN_QUIT_ROW "ui\\shell\\main_menu\\main_menu_item_game_demos"
+
+static struct
+{
+	long row_tag;
+} main_quit = { NONE };
+
+static void ui_widget_main_quit_tags_loaded(
+	void)
+{
+	extern short pc_menus_set(void);
+	extern char const *map_pack_menus(void);
+
+	main_quit.row_tag = pc_menus_set() == 0 && !map_pack_menus() ?
+		tag_loaded(UI_WIDGET_DEFINITION_TAG, MAIN_QUIT_ROW) : NONE;
+}
+
+/* whether the Xbox's main menu's GAME DEMOS is QUIT (disable_widget_if_no_
+xdemos leaves it shown) */
+boolean ui_widget_main_quit_shown(
+	void)
+{
+	return main_quit.row_tag != NONE;
+}
+
+static boolean ui_widget_main_quit_row(
+	struct widget_instance *widget)
+{
+	return main_quit.row_tag != NONE && widget && widget->definition_tag_index == main_quit.row_tag;
+}
+
+static boolean ui_widget_main_quit_item(
+	struct widget_instance *widget)
+{
+	return ui_widget_main_quit_row(widget);
+}
+#endif
 
 #ifdef HALO_GAME_BROWSER
 /* ---------- MORE SETTINGS and SETUP (the Xbox's menus)
@@ -4135,8 +4864,8 @@ launcher.menu_entry is false (pc_menu_setup_offered). */
 
 enum
 {
-	/* the Xbox's rows: CHANGE NAME, CONTROLLER SETTINGS, ADVANCED
-	CONTROLS, CHANGE COLOR, SAVE CHANGES */
+	/* the Xbox's rows: CHANGE NAME, CONTROLLER SETUP, ADVANCED SETUP,
+	CHANGE COLOR, SAVE CHANGES */
 	SETUP_ENTRY_ROWS = 5,
 	SETUP_ENTRY_COPIED = 3,
 	SETUP_ENTRY_SAVE = 4,
@@ -4144,6 +4873,9 @@ enum
 	/* (the rows put in, in their order) */
 	_setup_entry_more_settings = 0,
 	_setup_entry_setup,
+	/* (port: the Shadowrun prototype's menus' one row, PROTOTYPE SETTINGS:
+	shadowrun_abilities.c's screen) */
+	_setup_entry_prototype,
 	NUMBER_OF_SETUP_ENTRIES,
 };
 
@@ -4174,11 +4906,16 @@ static void ui_widget_setup_entry_tags_loaded(
 
 	setup_entry.list_tag = NONE;
 	setup_entry.description_text_tag = NONE;
+	if (shadowrun_mode_active())
+		setup_entry.kinds[count++] = _setup_entry_prototype;
+	else
+	{
 #ifdef HALO_GUIDE
-	setup_entry.kinds[count++] = _setup_entry_more_settings;
+		setup_entry.kinds[count++] = _setup_entry_more_settings;
 #endif
-	if (pc_menu_setup_offered())
-		setup_entry.kinds[count++] = _setup_entry_setup;
+		if (pc_menu_setup_offered())
+			setup_entry.kinds[count++] = _setup_entry_setup;
+	}
 	setup_entry.count = count;
 	/* (the Xbox's menus' alone, at the main menu's) */
 	if (pc_menus_set() != 0 || !count || list_tag == NONE ||
@@ -4188,7 +4925,11 @@ static void ui_widget_setup_entry_tags_loaded(
 	}
 	list = tag_get(UI_WIDGET_DEFINITION_TAG, list_tag);
 	if (list->child_widgets.count != SETUP_ENTRY_ROWS)
+	{
+		if (shadowrun_mode_active())
+			shadowrun_mode_log("menus: no PROTOTYPE SETTINGS (EDIT PROFILE's list has %ld rows)", (long)list->child_widgets.count);
 		return;
+	}
 	if (setup_entry.children)
 		system_free(setup_entry.children);
 	setup_entry.children = NULL;
@@ -4213,6 +4954,8 @@ static void ui_widget_setup_entry_tags_loaded(
 	list->child_widgets.address = XBOX_ADDRESS(children);
 	list->child_widgets.count = SETUP_ENTRY_ROWS + count;
 	setup_entry.list_tag = list_tag;
+	if (shadowrun_mode_active())
+		shadowrun_mode_log("menus: PROTOTYPE SETTINGS added to EDIT PROFILE");
 	/* the line over SAVE CHANGES, as many rows lower */
 	if (screen_tag != NONE && line_tag != NONE)
 	{
@@ -4260,16 +5003,22 @@ static boolean ui_widget_setup_entry_item(
 	return ui_widget_setup_entry_kind(widget) != NONE;
 }
 
-/* the row's words and its description's */
+/* the row's words and its description's. The setup screen's row is SETUP
+here: the Xbox's own third row is already ADVANCED SETUP (its controls), so
+the Chupathingy menus' name for it would show twice */
 static wchar_t const *ui_widget_setup_entry_label(
 	short kind)
 {
-	return kind == _setup_entry_more_settings ? L"MORE SETTINGS" : L"ADVANCED SETUP";
+	if (kind == _setup_entry_prototype)
+		return L"PROTOTYPE SETTINGS";
+	return kind == _setup_entry_more_settings ? L"MORE SETTINGS" : L"SETUP";
 }
 
 static wchar_t const *ui_widget_setup_entry_words(
 	short kind)
 {
+	if (kind == _setup_entry_prototype)
+		return L"Looks, game options\r\nand extras.";
 	return kind == _setup_entry_more_settings ? L"Menu style and the\r\nGuide's settings." :
 		L"Opens the setup screen.\r\nChupathingy restarts.";
 }
@@ -4318,7 +5067,7 @@ boolean ui_widget_online_games_item(
 		ui_widget_list_position(widget) == ONLINE_GAMES_POSITION;
 }
 
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_WIDGET_COOP_ITEM
 /* the Multiplayer menu's ONLINE CO-OP (a copy of System Link's item) */
 boolean ui_widget_coop_item(
 	struct widget_instance *widget)
@@ -4341,6 +5090,15 @@ static boolean ui_widget_forge_item(
 #endif
 
 #ifdef HALO_GUIDE
+/* the Multiplayer menu's FIND GAME (a copy of System Link's item) */
+static boolean ui_widget_find_game_item(
+	struct widget_instance *widget)
+{
+	return online_games.list_tag != NONE && online_games.find_game && widget && widget->parent &&
+		widget->parent->definition_tag_index == online_games.list_tag &&
+		ui_widget_list_position(widget) == FIND_GAME_POSITION;
+}
+
 /* the Multiplayer menu's DELTA (a copy of System Link's item) */
 boolean ui_widget_delta_item(
 	struct widget_instance *widget)
@@ -4382,7 +5140,7 @@ long ui_widget_online_games_font(
 }
 #endif
 
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_WIDGET_COOP_ITEM
 /* (ui_widget_event_handler_functions.c's) */
 boolean ui_online_games_start_server(void);
 
@@ -4399,12 +5157,84 @@ boolean ui_widget_online_games_create_game(
 }
 
 #ifdef HALO_GAME_BROWSER
+/* the game list's CREATE GAME (browser_screen.c's Y): B back out of the host
+flow (Select Map, GAME SETUP) to the Multiplayer menu opens the game list
+again, where CREATE GAME was pressed; the lobby opened (the game made), it
+doesn't. (The builds with the Guide's menus, which have the screens to
+follow: not the dedicated server) */
+#if defined(HALO_GUIDE) && (!defined(HALO_MCC) || HALO_MCC)
+#define ONLINE_GAMES_CREATE_BACK 1
+
+static enum
+{
+	_create_back_none,
+	/* (Select Map asked for, still to open over the Multiplayer menu) */
+	_create_back_opening,
+	_create_back_in_flow,
+} online_games_create_back;
+
+long ui_widget_port_active_screen_tag(void);
+#endif
+
+boolean ui_widget_online_games_create_game_from_list(
+	void)
+{
+	boolean created = ui_widget_online_games_create_game();
+
+#ifdef ONLINE_GAMES_CREATE_BACK
+	online_games_create_back = created ? _create_back_opening : _create_back_none;
+#endif
+	return created;
+}
+
+#ifdef ONLINE_GAMES_CREATE_BACK
+/* each frame, before the game list's own */
+static void online_games_create_back_update(
+	void)
+{
+	long up;
+
+	if (online_games_create_back == _create_back_none || browser_screen_active())
+		return;
+	up = ui_widget_port_active_screen_tag();
+	if (up == NONE)
+		return;
+	if (up == tag_loaded(UI_WIDGET_DEFINITION_TAG,
+		"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"))
+	{
+		online_games_create_back = _create_back_none;
+	}
+	else if (up != tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_SCREEN))
+		online_games_create_back = _create_back_in_flow;
+	else if (online_games_create_back == _create_back_in_flow && !menu_screens_active())
+	{
+		online_games_create_back = _create_back_none;
+		browser_screen_open();
+	}
+}
+#endif
+#endif
+
+#ifdef UI_WIDGET_COOP_ITEM
 /* ONLINE CO-OP's: the same, with the Multiplayer menu under it on ONLINE
 CO-OP, which Select Map's B goes back to */
 boolean ui_widget_online_games_create_coop_game(
 	void)
 {
 	return ui_widget_online_games_create_game_at(online_games.coop ? COOP_ITEM_POSITION : ONLINE_GAMES_POSITION);
+}
+
+/* whether the map select opening is ONLINE CO-OP's: the screen under it in
+the first player's history is the Multiplayer menu on ONLINE CO-OP, as on
+the way in and back from GAME SETUP */
+boolean ui_widget_port_map_select_over_coop(
+	void)
+{
+	struct widget_stack_node *under = widget_globals.widget_stack[0];
+
+	return online_games.coop && under && under->data.previous_widget_tag != NONE &&
+		under->data.previous_widget_tag == tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_SCREEN) &&
+		under->data.focused_child_index == COOP_ITEM_POSITION;
 }
 #endif
 
@@ -4442,6 +5272,7 @@ short ui_widget_online_games_description(
 #endif
 #ifdef HALO_GUIDE
 	online_games.delta_described = FALSE;
+	online_games.find_game_described = FALSE;
 #endif
 	online_games.coop_described = FALSE;
 	online_games.forge_described = FALSE;
@@ -4451,38 +5282,105 @@ short ui_widget_online_games_description(
 	if (online_games.forge && index == FORGE_ITEM_POSITION)
 	{
 		online_games.forge_described = TRUE;
-		return ONLINE_GAMES_SYSTEM_LINK;
+		return (short)(ONLINE_GAMES_SYSTEM_LINK + online_games.hidden);
 	}
 #endif
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_WIDGET_COOP_ITEM
 	if (online_games.coop && index == COOP_ITEM_POSITION)
 	{
 		online_games.coop_described = TRUE;
-		return ONLINE_GAMES_SYSTEM_LINK;
+		return (short)(ONLINE_GAMES_SYSTEM_LINK + online_games.hidden);
 	}
 #endif
 	if (index == ONLINE_GAMES_POSITION)
 	{
 		online_games.described = TRUE;
-		return ONLINE_GAMES_SYSTEM_LINK;
+		return (short)(ONLINE_GAMES_SYSTEM_LINK + online_games.hidden);
 	}
+#ifdef HALO_GUIDE
+	if (online_games.find_game && index == FIND_GAME_POSITION)
+	{
+		online_games.find_game_described = TRUE;
+		return (short)(ONLINE_GAMES_SYSTEM_LINK + online_games.hidden);
+	}
+#endif
 #ifdef HALO_CONSOLE_MAP_BROWSER
 	if (index == MAP_BROWSER_POSITION)
 	{
 		online_games.map_browser_described = TRUE;
-		return ONLINE_GAMES_SYSTEM_LINK;
+		return (short)(ONLINE_GAMES_SYSTEM_LINK + online_games.hidden);
 	}
 #endif
 #ifdef HALO_GUIDE
 	if (online_games.delta && index == DELTA_ITEM_POSITION)
 	{
 		online_games.delta_described = TRUE;
-		return ONLINE_GAMES_SYSTEM_LINK;
+		return (short)(ONLINE_GAMES_SYSTEM_LINK + online_games.hidden);
 	}
 #endif
-	return index > ONLINE_GAMES_POSITION ? (short)(index - ONLINE_GAMES_ITEMS_ADDED) : index;
+	return (short)((index > ONLINE_GAMES_POSITION ? index - ONLINE_GAMES_ITEMS_ADDED : index) + online_games.hidden);
 }
 #endif
+
+/* port: an event handler's "replace with other widget", the new widget
+(loaded beside it) put in the widget's place among its parent and siblings,
+the widget unlinked to be deleted; the Xbox's did it in
+event_handler_dispatch, which still does, and ui_widget_port_replace too */
+static void widget_instance_take_place_of(
+	struct widget_instance *new_widget,
+	struct widget_instance *widget)
+{
+	struct widget_instance *parent = widget->parent;
+	struct widget_instance *next = widget->next;
+	struct widget_instance *previous = widget->previous;
+	long widget_index;
+
+	if (new_widget->previous)
+		new_widget->previous->next = NULL;
+	new_widget->previous = NULL;
+	new_widget->parent = NULL;
+	new_widget->horizontal_offset += widget->horizontal_offset;
+	new_widget->vertical_offset += widget->vertical_offset;
+	if (parent)
+	{
+		new_widget->parent = parent;
+		if (parent->child == widget)
+			parent->child = new_widget;
+		if (parent->focused_child == widget)
+			parent->focused_child = new_widget;
+	}
+	if (next)
+	{
+		match_assert(
+			"c:\\halo\\SOURCE\\interface\\ui_widget.c",
+			3721,
+			next->previous == widget);
+		next->previous = new_widget;
+	}
+	new_widget->next = next;
+	if (previous)
+	{
+		match_assert(
+			"c:\\halo\\SOURCE\\interface\\ui_widget.c",
+			3728,
+			previous->next == widget);
+		previous->next = new_widget;
+	}
+	new_widget->previous = previous;
+	for (widget_index = 0;
+		widget_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS;
+		widget_index++)
+	{
+		if (widget_globals.active_widgets[widget_index] == new_widget)
+		{
+			widget_globals.active_widgets[widget_index] = NULL;
+			break;
+		}
+	}
+	widget->previous = NULL;
+	widget->next = NULL;
+	widget->parent = NULL;
+}
 
 static void event_handler_dispatch(
 	struct widget_instance *widget,
@@ -4520,17 +5418,24 @@ static void event_handler_dispatch(
 		browser_screen_open();
 		return;
 	}
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_WIDGET_COOP_ITEM
 	/* ONLINE CO-OP (System Link's item copied): Create Game's host flow, on
 	the campaign's first level, none of System Link's other buttons */
 	if (ui_widget_coop_item(widget))
 	{
 		if (handler->event_type == _gamepad_analog_button_a || handler->event_type == _gamepad_binary_button_start)
 		{
+#ifdef HALO_GAME_BROWSER
 			extern boolean pc_menus_coop_online(void);
 
 			if (pc_menus_coop_online())
 				ui_play_audio_feedback_sound(_ui_audio_feedback_forward);
+#else
+			/* (a console's: the server started and Select Map on the
+			campaign's levels, ui_widget_event_handler_functions.c) */
+			ui_play_audio_feedback_sound(ui_widget_online_games_create_coop_game() ?
+				_ui_audio_feedback_forward : _ui_audio_feedback_flag_failure);
+#endif
 		}
 		return;
 	}
@@ -4549,6 +5454,33 @@ static void event_handler_dispatch(
 	}
 #endif
 #ifdef HALO_GUIDE
+	/* FIND GAME (System Link's item copied): matchmaking's screen over the
+	menu, when it can search or shows a search; else the error sound (its
+	description says why), and none of System Link's other buttons */
+	/* QUIT (the Xbox's main menu's SETTINGS copied): the question over the
+	menu, as the Chupathingy menus' QUIT asks it; none of SETTINGS' buttons */
+	if (ui_widget_main_quit_item(widget))
+	{
+		if (handler->event_type == _gamepad_analog_button_a || handler->event_type == _gamepad_binary_button_start)
+		{
+			extern boolean menu_quit_open(void);
+
+			ui_play_audio_feedback_sound(menu_quit_open() ? _ui_audio_feedback_forward :
+				_ui_audio_feedback_flag_failure);
+		}
+		return;
+	}
+	if (ui_widget_find_game_item(widget))
+	{
+		if (handler->event_type == _gamepad_analog_button_a || handler->event_type == _gamepad_binary_button_start)
+		{
+			extern boolean menu_find_game_open(void);
+
+			ui_play_audio_feedback_sound(menu_find_game_open() ? _ui_audio_feedback_forward :
+				_ui_audio_feedback_flag_failure);
+		}
+		return;
+	}
 	/* DELTA (System Link's item copied): DELTA over the menu, on PARTY */
 	if (ui_widget_delta_item(widget) &&
 		(handler->event_type == _gamepad_analog_button_a || handler->event_type == _gamepad_binary_button_start))
@@ -4569,6 +5501,14 @@ static void event_handler_dispatch(
 		{
 			extern boolean pc_menu_setup_open(void);
 
+			if (ui_widget_setup_entry_kind(widget) == _setup_entry_prototype)
+			{
+				extern boolean shadowrun_settings_open(void);
+
+				ui_play_audio_feedback_sound(shadowrun_settings_open() ? _ui_audio_feedback_forward :
+					_ui_audio_feedback_flag_failure);
+				return;
+			}
 			ui_play_audio_feedback_sound(_ui_audio_feedback_forward);
 #ifdef HALO_GUIDE
 			if (ui_widget_setup_entry_kind(widget) == _setup_entry_more_settings)
@@ -4699,6 +5639,27 @@ static void event_handler_dispatch(
 		/* port: not from a widget its function deleted (it went back:
 		menu_functions.c's profile_save_changes), which the Xbox's opened
 		from regardless */
+#ifdef HALO_GAME_BROWSER
+		/* port: SELECT PROFILE over a game's preview (lobby_screen.c's ADD
+		PLAYERS): its last A goes back to the preview, not on to System
+		Link's game list */
+		if (TEST_FLAG(handler->flags, _event_handler_open_widget_bit) &&
+			!widget_deleted && lobby_screen_adding_players() &&
+			handler->widget_tag.index != NONE &&
+			handler->widget_tag.index == tag_loaded(UI_WIDGET_DEFINITION_TAG,
+				"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\server_list\\server_list_screen"))
+		{
+			if (lobby_screen_add_players_finish(widget_instance_get_topmost_parent(widget),
+				event ? event->controller_index : NONE))
+			{
+				ui_play_audio_feedback_sound(_ui_audio_feedback_forward);
+				widget_instance_go_back_to_previous(widget);
+				widget_deleted = TRUE;
+			}
+			*calling_widget_deleted = widget_deleted;
+			return;
+		}
+#endif
 		/* MCC New Game can synchronously close every widget. Finish the event
 		with its deletion result before any navigation can reuse that tree. */
 		{
@@ -4710,6 +5671,23 @@ static void event_handler_dispatch(
 				return;
 			}
 		}
+#ifdef HALO_GUIDE
+		/* port: a handler of the Chupathingy menus (or one they added to the
+		Xbox's: System Link's X, DIRECT IP) that opens a screen drawn
+		on the overlay (Video, Audio or Network Setup from SETTINGS' rows,
+		QUIT from the main menu's row or its B), after its function ran:
+		that screen instead, when display.menus_engine says so
+		(menu_screens.c) */
+		if (TEST_FLAG(handler->flags, _event_handler_open_widget_bit) &&
+			!widget_deleted && handler->widget_tag.index != NONE &&
+			(pc_menu_tag(widget->definition_tag_index) || ui_widget_port_opens_menus_screen(handler->widget_tag.index)) &&
+			menu_screens_open_in_place_of(tag_get_name(handler->widget_tag.index)))
+		{
+			ui_play_audio_feedback_sound(_ui_audio_feedback_forward);
+			*calling_widget_deleted = widget_deleted;
+			return;
+		}
+#endif
 		if (TEST_FLAG(handler->flags, _event_handler_open_widget_bit) &&
 			!widget_deleted &&
 			handler->widget_tag.index != NONE)
@@ -4741,58 +5719,11 @@ static void event_handler_dispatch(
 
 			if (new_widget)
 			{
-				struct widget_instance *parent = widget->parent;
-				struct widget_instance *next = widget->next;
-				struct widget_instance *previous = widget->previous;
-				long widget_index;
-
-				if (new_widget->previous)
-					new_widget->previous->next = NULL;
-				new_widget->previous = NULL;
-				new_widget->parent = NULL;
-				new_widget->horizontal_offset += widget->horizontal_offset;
-				new_widget->vertical_offset += widget->vertical_offset;
-				if (parent)
-				{
-					new_widget->parent = parent;
-					if (parent->child == widget)
-						parent->child = new_widget;
-					if (parent->focused_child == widget)
-						parent->focused_child = new_widget;
-				}
-				if (next)
-				{
-					match_assert(
-						"c:\\halo\\SOURCE\\interface\\ui_widget.c",
-						3721,
-						next->previous == widget);
-					next->previous = new_widget;
-				}
-				new_widget->next = next;
-				if (previous)
-				{
-					match_assert(
-						"c:\\halo\\SOURCE\\interface\\ui_widget.c",
-						3728,
-						previous->next == widget);
-					previous->next = new_widget;
-				}
-				new_widget->previous = previous;
-				for (widget_index = 0;
-					widget_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS;
-					widget_index++)
-				{
-					if (widget_globals.active_widgets[widget_index] == new_widget)
-					{
-						widget_globals.active_widgets[widget_index] = NULL;
-						break;
-					}
-				}
+				/* port: widget_instance_take_place_of, which
+				ui_widget_port_replace shares */
+				widget_instance_take_place_of(new_widget, widget);
 				if (audio_feedback == _ui_audio_feedback_none)
 					audio_feedback = _ui_audio_feedback_forward;
-				widget->previous = NULL;
-				widget->next = NULL;
-				widget->parent = NULL;
 				close_current = TRUE;
 			}
 			else
@@ -4984,6 +5915,7 @@ static boolean ui_widget_load_children_recursive(
 			ui_widget_add_child(widget, child);
 		}
 	}
+	widget_instance_port_hide_opensauce_placeholder(widget, definition);
 	if (widget->type == _ui_widget_type_column_list &&
 		definition->extended_description_widget.index != NONE)
 	{
@@ -5023,12 +5955,15 @@ static boolean ui_widget_load_children_recursive(
 			struct widget_instance *child;
 			/* port: the PC version's lists (port/assets/menus) start on their
 			first child that takes events, past their labels */
-			boolean skip_labels = widget->type == _ui_widget_type_column_list &&
-				pc_menu_tag(widget->definition_tag_index);
+			boolean skip_labels = widget_instance_port_skips_labels(widget);
 			short index = 0;
 
 			for (child = widget->child; child; child = child->next, index++)
 			{
+				/* port: (never an OpenSauce menu's placeholder, which takes
+				events like the item it copies) */
+				if (child == widget->child && widget_instance_port_has_opensauce_placeholder(widget))
+					continue;
 				if (((widget->type == _ui_widget_type_spinner_list ||
 					widget->type == _ui_widget_type_column_list) &&
 					(!skip_labels || !widget_instance_port_is_label(child))) ||
@@ -5188,6 +6123,26 @@ boolean ui_widget_port_dispatch_event(
 	return found;
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port: the widget replaced by the tag's, as an event handler's "replace
+with other widget" does it (lobby_screen.c's ADD PLAYERS: a quarter of
+SELECT PROFILE back to its "press A to join"): the new widget, or NULL
+when the tag did not load and the widget is kept */
+struct widget_instance *ui_widget_port_replace(
+	struct widget_instance *widget,
+	long tag_index)
+{
+	struct widget_instance *new_widget = ui_widget_load_by_name_or_tag(NULL, tag_index, widget,
+		widget->local_player_index, NONE, NONE, NONE);
+
+	if (!new_widget)
+		return NULL;
+	widget_instance_take_place_of(new_widget, widget);
+	ui_widget_delete(widget);
+	return new_widget;
+}
+#endif
+
 /* port: the number of a list's focused item: among all its children, but
 in the PC version's lists (port/assets/menus) among those that take events,
 past their labels, as its game counts them */
@@ -5240,6 +6195,11 @@ struct widget_instance *ui_widget_load_by_name_or_tag(
 		(widget_stack>=0) && (widget_stack<MAXIMUM_GAMEPADS));
 	if (tag_index == NONE)
 		tag_index = tag_loaded(UI_WIDGET_DEFINITION_TAG, name);
+#if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
+	/* port: the Multiplayer menu as game.forge is now */
+	if (tag_index != NONE && !parent)
+		online_games_refresh(tag_index);
+#endif
 	if (tag_index != NONE)
 	{
 		definition = ui_widget_definition_get(tag_index);
@@ -5336,6 +6296,9 @@ static void render_state_text(
 	draw_unicode_string_compute_bounds(bounds, text, &text_bounds, cursor_bounds);
 	cursor_bounds->x0 -= 3;
 	text_bounds.x0 = bounds->x0;
+#ifdef HALO_GAME_BROWSER
+	if (!draw_string_measuring)
+#endif
 	rasterizer_draw_unicode_string(&text_bounds, NULL, NULL, 0, text);
 	bounds->y0 = cursor_bounds->y0;
 
@@ -5421,11 +6384,18 @@ static void render_state_bitmap(
 	if (bitmap && _texture_cache_bitmap_get_hardware_format(
 		(struct bitmap_data *)bitmap, FALSE, TRUE))
 	{
+#ifdef HALO_GAME_BROWSER
+		/* (measured: draw_string_measuring) */
+		if (!draw_string_measuring)
+#endif
 		if (mcc_hud_icon_draw(bitmap_group_index, bitmap, clip, cursor_bounds, color, icon, TRUE))
 			return;
 		scale = hud_globals_get_scale(local_player_count() > 1) * glyph_scale;
 		point.x = (short)(icon->offset.x * scale + cursor_bounds->x0 + 1.0f);
 		point.y = (short)(cursor_bounds->y1 - icon->offset.y * scale - 2.0f);
+#ifdef HALO_GAME_BROWSER
+		if (!draw_string_measuring)
+#endif
 		hud_draw_bitmap_direct(
 			bitmap,
 			_hud_anchor_bottom_left,
@@ -5497,6 +6467,11 @@ void draw_string_and_hack_in_icons(
 		{
 			short remapped_icon_type;
 			short icon_index;
+#ifdef HALO_GAME_BROWSER
+			/* (draw_string_measuring: a key cap, the button in its place
+			measured too) */
+			boolean measured_cap = FALSE;
+#endif
 
 			current = icon_spec + wcslen(icon_names[icon_type]);
 			/* port: the keyboard's key, "[E]", in place of the controller's
@@ -5517,7 +6492,7 @@ void draw_string_and_hack_in_icons(
 
 #ifdef HALO_GAME_BROWSER
 					/* (a menu's text: the key as a key cap, as the menus'
-					footers draw theirs) */
+					footers draw theirs; measured: its width alone) */
 					if (draw_string_key_caps)
 					{
 						real_argb_color text_color;
@@ -5528,14 +6503,33 @@ void draw_string_and_hack_in_icons(
 							(short)(cursor_bounds.x0 + 2),
 							cursor_bounds.y0,
 							cursor_bounds.y1,
-							text_color.alpha);
+							draw_string_measuring ? -1.0f : text_color.alpha);
 					}
-#endif
-					if (cap_width > 0)
-						cursor_bounds.x0 = (short)(cursor_bounds.x0 + 2 + cap_width - 4);
+					/* (measured: the cap's width, less the button's measured in
+					its place below) */
+					if (cap_width > 0 && draw_string_measuring)
+					{
+						draw_string_key_caps_wider = (short)(draw_string_key_caps_wider + 2 + cap_width - 4);
+						measured_cap = TRUE;
+					}
 					else
-						render_state_text(bounds, &cursor_bounds, key_text);
-					continue;
+#endif
+					{
+						if (cap_width > 0)
+							cursor_bounds.x0 = (short)(cursor_bounds.x0 + 2 + cap_width - 4);
+						/* port: the carnage report's prompt (the menus' keys,
+						drawn as text: no key caps there) names its keys bare,
+						as Custom Edition's does: "BACKSPACE =quit" (#2495) */
+						else if (draw_string_icons_for_menus && !draw_string_key_caps &&
+							key_text[0] == L'[' && wcslen(key_text) > 2 && key_text[wcslen(key_text) - 1] == L']')
+						{
+							key_text[wcslen(key_text) - 1] = 0;
+							render_state_text(bounds, &cursor_bounds, key_text + 1);
+						}
+						else
+							render_state_text(bounds, &cursor_bounds, key_text);
+						continue;
+					}
 				}
 			}
 			remapped_icon_type = remap_sticks_for_local_player(
@@ -5618,11 +6612,20 @@ void draw_string_and_hack_in_icons(
 				icon_color.red *= text_color.alpha;
 				icon_color.green *= text_color.alpha;
 				icon_color.blue *= text_color.alpha;
+#ifdef HALO_GAME_BROWSER
+				{
+					short before = cursor_bounds.x0;
+#endif
 				render_state_bitmap(
 					bounds,
 					&cursor_bounds,
 					(real_argb_color_to_pixel32(&icon_color) & 0x00ffffff) | alpha,
 					icon);
+#ifdef HALO_GAME_BROWSER
+					if (measured_cap)
+						draw_string_key_caps_wider = (short)(draw_string_key_caps_wider - (cursor_bounds.x0 - before));
+				}
+#endif
 				bounds->x0++;
 				icon->flags = saved_flags;
 				icon->width_offset = saved_width_offset;
@@ -6112,7 +7115,7 @@ void network_game_reset_to_pregame_ui(
 		{
 			char const *screen = network_game_is_splitscreen_local() ?
 				"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\pregame\\splitscreen_pregame_wrapper_normal" :
-				pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen");
+				"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen";
 			if (!ui_widget_load_by_name_or_tag(screen, NONE, NULL, NONE, NONE, NONE, NONE))
 				error(_error_silent, "mcc: failed to load restart pregame screen");
 			return;
@@ -6120,6 +7123,26 @@ void network_game_reset_to_pregame_ui(
 	}
 	if (network_game_is_splitscreen_local())
 	{
+#ifdef HALO_GAME_BROWSER
+		/* port: the Chupathingy menus' split screen lands in its lobby too
+		(its countdown held, CHANGE MAP there), as a hosted game's does */
+		{
+			boolean lobby_screen_host_returns_to_lobby(void);
+			void lobby_screen_hosted_opened(void);
+
+			if (lobby_screen_host_returns_to_lobby())
+			{
+				lobby_screen_hosted_opened();
+				if (!ui_widget_load_by_name_or_tag(
+					"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\pregame\\splitscreen_pregame_wrapper_normal",
+					NONE, NULL, NONE, NONE, NONE, NONE))
+				{
+					error(_error_silent, "failed to load split screen pregame screen");
+				}
+				return;
+			}
+		}
+#endif
 		if (network_game_is_quickstart_local())
 		{
 			if (!ui_widget_load_by_name_or_tag(
@@ -6165,9 +7188,28 @@ void network_game_reset_to_pregame_ui(
 				}
 			}
 #endif
-			/* port: with the PC version's menus, theirs (port/linux/game/menu_tags.c) */
+#ifdef HALO_CONSOLE_NETWORK_COOP
+			/* port: a console's co-op host lands in its lobby, on the next
+			level (or the same, restarted) the server set up already
+			(network_game_server_port_cooperative_won): Select Map's
+			multiplayer maps would end the co-op game */
+			{
+				extern boolean network_game_server_port_hosting_cooperative(void);
+
+				if (network_game_server_port_hosting_cooperative())
+				{
+					if (!ui_widget_load_by_name_or_tag(
+						"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
+						NONE, NULL, NONE, NONE, NONE, NONE))
+					{
+						error(_error_silent, "failed to load networked pregame status screen");
+					}
+					return;
+				}
+			}
+#endif
 			if (!ui_widget_load_by_name_or_tag(
-				pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper"),
+				"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper",
 				NONE, NULL, NONE, NONE, NONE, NONE))
 			{
 				error(_error_silent, "failed to load map select postgame screen");
@@ -6176,7 +7218,7 @@ void network_game_reset_to_pregame_ui(
 		else
 		{
 			if (!ui_widget_load_by_name_or_tag(
-				pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"),
+				"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
 				NONE, NULL, NONE, NONE, NONE, NONE))
 			{
 				error(_error_silent, "failed to load networked pregame status screen");
@@ -6205,7 +7247,11 @@ void display_scenario_help(
 		csstrncpy(scenario_name, tag_get_name(global_scenario_index), sizeof(scenario_name) - 1);
 		scenario_name[sizeof(scenario_name) - 1] = 0;
 		strlwr(scenario_name);
-		if (strstr(scenario_name, "a10"))
+		/* port: Stubbs mode's twelve levels, a screen each
+		(port/linux/game/stubbs_campaign.c) */
+		if (stubbs_mode_active())
+			widget_name = stubbs_campaign_help_screen(scenario_name);
+		else if (strstr(scenario_name, "a10"))
 			widget_name = "ui\\shell\\solo_game\\player_help\\player_help_screen_a10";
 		else if (strstr(scenario_name, "a30"))
 			widget_name = "ui\\shell\\solo_game\\player_help\\player_help_screen_a30";
@@ -6226,6 +7272,8 @@ void display_scenario_help(
 		else if (strstr(scenario_name, "d40"))
 			widget_name = "ui\\shell\\solo_game\\player_help\\player_help_screen_d40";
 		else
+			widget_name = NULL;
+		if (!widget_name)
 		{
 			error(_error_silent, "can't display scenario help; unknown scenario is active '%s'", scenario_name);
 
@@ -6788,6 +7836,78 @@ static boolean ui_widget_port_text_wrap(
 	return fits;
 }
 
+#ifndef HALO_XBOX_CONSOLE
+/* port: text with its first gap (two spaces or more, where a picture sits)
+wider by at least `width` in the font drawn with, in buffer; the text as it
+is when it has no gap or the buffer is too small. The box's right edge moves
+right by as much as the text grows: the text box was moved left by the
+width (ui_widget_port_key_cap_shift) and the words after the gap stay where
+they were, so a box as narrow as its text (the help screens' "PRESS  TO
+CONTINUE") cut off its last letter (#2371) */
+static wchar_t const *ui_widget_port_text_widen_gap(
+	wchar_t const *text,
+	rectangle2d *bounds,
+	short width,
+	wchar_t *buffer,
+	long count)
+{
+	rectangle2d text_bounds;
+	rectangle2d one;
+	rectangle2d two;
+	long start;
+	long length = ustrlen(text);
+	long spaces;
+	long index;
+	short space_width;
+
+	for (start = 0; text[start] && !(text[start] == L' ' && text[start + 1] == L' '); start++)
+		;
+	if (!text[start])
+		return text;
+	draw_unicode_string_compute_bounds(bounds, L" ", &text_bounds, &one);
+	draw_unicode_string_compute_bounds(bounds, L"  ", &text_bounds, &two);
+	space_width = (short)(two.x0 - one.x0);
+	if (space_width <= 0)
+		return text;
+	spaces = (width + space_width - 1) / space_width;
+	if (length + spaces >= count)
+		return text;
+	csmemcpy(buffer, text, start * sizeof(wchar_t));
+	for (index = 0; index < spaces; index++)
+		buffer[start + index] = L' ';
+	csmemcpy(buffer + start + spaces, text + start, (length - start + 1) * sizeof(wchar_t));
+	bounds->x1 = (short)(bounds->x1 + spaces * space_width);
+	return buffer;
+}
+#endif
+
+/* a text box's text, in its own block of the widget pool, made as big as
+the string needs. port: when the pool can't give it a bigger block, the text
+box keeps the block and the text it had. The Xbox's code dropped the block
+(never given back) and kept the "<out of memory>" string in its place, which
+the next frame handed back to the pool as if it were a block of its own: a
+halt in stack_memory_pool.c in builds that check (#1832) */
+static void widget_instance_text_box_text_set(
+	struct widget_instance *widget,
+	wchar_t const *string,
+	unsigned long length)
+{
+	wchar_t *text = pool_resize_pointer(
+		widget_memory_pool,
+		widget->parameters.text_box.text,
+		2 * length + 2,
+		"c:\\halo\\SOURCE\\interface\\ui_widget.c",
+		4421);
+
+	if (text)
+	{
+		widget->parameters.text_box.text = text;
+		csmemcpy(text, string, 2 * length);
+		text[length] = 0;
+	}
+
+	return;
+}
 
 static void widget_instance_render_text_box(
 	struct widget_instance *widget,
@@ -6797,6 +7917,10 @@ static void widget_instance_render_text_box(
 	boolean focus)
 {
 	wchar_t **text;
+	wchar_t const *drawn;
+#ifndef HALO_XBOX_CONSOLE
+	wchar_t gapped[256];
+#endif
 	long search_index;
 	long font_index;
 	short justification;
@@ -6839,7 +7963,7 @@ static void widget_instance_render_text_box(
 		/* (ONLINE GAMES' item and description share System Link's tags) */
 		if (ui_widget_online_games_item(widget))
 			string = L"ONLINE GAMES";
-#ifdef HALO_GAME_BROWSER
+#ifdef UI_WIDGET_COOP_ITEM
 		else if (ui_widget_coop_item(widget))
 			string = L"ONLINE CO-OP";
 		else if (online_games.coop_described && widget->definition_tag_index == online_games.description_text_tag)
@@ -6852,6 +7976,14 @@ static void widget_instance_render_text_box(
 			string = L"Build a layout of a \r\nmultiplayer map, or play \r\none you saved.";
 #endif
 #ifdef HALO_GUIDE
+		else if (ui_widget_find_game_item(widget))
+			string = L"FIND GAME";
+		else if (online_games.find_game_described && widget->definition_tag_index == online_games.description_text_tag)
+		{
+			extern wchar_t const *menu_find_game_description(void);
+
+			string = (wchar_t *)menu_find_game_description();
+		}
 		else if (ui_widget_delta_item(widget))
 			string = L"DELTA";
 		else if (online_games.delta_described && widget->definition_tag_index == online_games.description_text_tag)
@@ -6902,22 +8034,10 @@ static void widget_instance_render_text_box(
 			if (item < spinner_extras[extra].count)
 				string = (wchar_t *)spinner_extras[extra].descriptions[item];
 		}
+		if (widget == ui_widget_port_override_box && ui_widget_port_override_text)
+			string = (wchar_t *)ui_widget_port_override_text;
 		length = ustrlen(string);
-		widget->parameters.text_box.text = pool_resize_pointer(
-			widget_memory_pool,
-			widget->parameters.text_box.text,
-			2 * length + 2,
-			"c:\\halo\\SOURCE\\interface\\ui_widget.c",
-			4421);
-		if (widget->parameters.text_box.text)
-		{
-			csmemcpy(widget->parameters.text_box.text, string, 2 * length);
-			widget->parameters.text_box.text[length] = 0;
-		}
-		else
-		{
-			widget->parameters.text_box.text = L"<out of memory>";
-		}
+		widget_instance_text_box_text_set(widget, string, length);
 	}
 	text = &widget->parameters.text_box.text;
 	if (!*text || !**text)
@@ -7056,16 +8176,53 @@ static void widget_instance_render_text_box(
 			clip.y1 = MIN(clip.y1, bounds.y1);
 		}
 	}
-	if (string_has_icons_to_draw(*text))
+	drawn = *text;
+#ifndef HALO_XBOX_CONSOLE
+	/* port: a key cap wider than the picture it stands for, set in a gap of
+	this text (the help screens' "PRESS       TO CONTINUE"): the text moved
+	left by as much for its words before the cap
+	(ui_widget_port_key_cap_shift), and its gap is made that much wider, so
+	the words after the cap stay where they were, clear of it */
+	if (widget == ui_widget_port_key_cap_gap_widget && ui_widget_port_key_cap_gap > 0 &&
+		justification == _text_justification_left)
+	{
+		drawn = ui_widget_port_text_widen_gap(*text, &bounds, ui_widget_port_key_cap_gap, gapped, NUMBEROF(gapped));
+	}
+#endif
+	if (string_has_icons_to_draw(drawn))
 	{
 		draw_string_icons_for_menus = TRUE;
 		draw_string_key_caps = TRUE;
-		draw_string_and_hack_in_icons(&bounds, &clip, NULL, 0, *text, FALSE);
+#ifdef HALO_GAME_BROWSER
+		/* port: a prompt whose words are set to sit centered with the
+		controller's button in them (the split screen setup's "Press A to
+		Join"): moved left by half of how much wider its key caps make it, so
+		"Press ENTER to Join" is centered as "Press A to Join" is */
+		{
+			char const *prompt_name = tag_get_name(widget->definition_tag_index);
+			size_t prompt_name_length = prompt_name ? strlen(prompt_name) : 0;
+			static char const centered_prompt[] = "\\press_start_to_join";
+
+			if (justification == _text_justification_left && prompt_name_length >= sizeof(centered_prompt) - 1 &&
+				!csstrcmp(prompt_name + prompt_name_length - (sizeof(centered_prompt) - 1), centered_prompt))
+			{
+				rectangle2d measured = bounds;
+
+				draw_string_measuring = TRUE;
+				draw_string_key_caps_wider = 0;
+				draw_string_and_hack_in_icons(&measured, &clip, NULL, 0, drawn, FALSE);
+				draw_string_measuring = FALSE;
+				if (draw_string_key_caps_wider > 0)
+					bounds.x0 = (short)(bounds.x0 - draw_string_key_caps_wider / 2);
+			}
+		}
+#endif
+		draw_string_and_hack_in_icons(&bounds, &clip, NULL, 0, drawn, FALSE);
 		draw_string_key_caps = FALSE;
 		draw_string_icons_for_menus = FALSE;
 	}
 	else
-		rasterizer_draw_unicode_string(&bounds, &clip, NULL, 0, *text);
+		rasterizer_draw_unicode_string(&bounds, &clip, NULL, 0, drawn);
 
 	return;
 }
@@ -7329,12 +8486,20 @@ static void widget_instance_render_spinner_list(
 				rasterizer_draw_unicode_string(&bounds, &clip, NULL, 0, item_text);
 			}
 		}
-		if (definition->text_label_string_list.index != NONE)
+		/* port: none to give back when the pool had no room for it (the
+		Xbox's code gave back the NULL: an "invalid pointer" halt, #1832) */
+		if (definition->text_label_string_list.index != NONE && item_text)
 			dispose_pointer(widget_memory_pool, item_text);
 	}
 
 	return;
 }
+
+/* port: the width of the view the widgets are drawn in (render_ui_widgets'
+window), in the screen's units; 0 outside a player's view. A quarter of three
+or four players' split screen is narrower than the screen, and its menus'
+dims widen to the quarter's edges, not the screen's (#1419) */
+static long ui_widget_view_width = 0;
 
 #ifndef HALO_XBOX_CONSOLE
 #include "../../port/linux/src/ui_point.h"
@@ -7351,6 +8516,8 @@ for the next frame's processing (ui_widgets_process_mouse), which forgets
 them: widgets can be deleted from then on. */
 
 #define UI_MOUSE_MAXIMUM_TARGETS 96
+/* a widget's left or top this far out is none (ui_mouse_note_target) */
+#define UI_MOUSE_NO_EDGE -1000
 
 enum ui_mouse_target_kind
 {
@@ -7375,7 +8542,12 @@ enum ui_mouse_target_kind
 	/* a tab of a screen of ours, which the d-pad never reaches (the
 	Chupathingy menus' game type editor's, named tab_...): a click sends
 	its A to it, which opens its page */
-	_ui_mouse_target_tab
+	_ui_mouse_target_tab,
+	/* the mouse's player's box of the split screen setup's SELECT PROFILE
+	(a box for each controller, the first player's the keyboard and mouse's):
+	a click in it, but on its profile's name and arrows (a value), sends its
+	A to it, which joins, picks the profile shown or starts the game (#852) */
+	_ui_mouse_target_player_box
 };
 
 struct ui_mouse_target
@@ -7543,12 +8715,12 @@ static void ui_debug_draw_targets(
 			/* in the order of enum ui_mouse_target_kind; the band's two sides
 			share orange, which no other kind uses */
 			static pixel32 const colors[] = { 0xc000ff00, 0xc04080ff, 0xc0ffff00, 0xc0ff0000, 0xc0ff8000, 0xc0ff8000,
-				0x8000ffff, 0xc0ff00ff };
+				0x8000ffff, 0xc0ff00ff, 0x80ffffff };
 			short kind = ui_mouse_targets[index].kind;
 
 			if (kind == NONE)
 				continue;
-			ui_debug_draw_outline(&ui_mouse_targets[index].bounds, colors[PIN(kind, 0, 7)]);
+			ui_debug_draw_outline(&ui_mouse_targets[index].bounds, colors[PIN(kind, 0, 8)]);
 		}
 	}
 	ui_debug_draw_mark(&ui_debug_down_mark, 0xffff00ff);
@@ -7742,6 +8914,20 @@ static boolean ui_mouse_widget_is_tab(
 	return FALSE;
 }
 
+static boolean ui_mouse_widget_handles_a(
+	struct widget_instance *widget);
+
+/* whether a widget is the mouse's player's box of the split screen setup's
+SELECT PROFILE (4way_profile_select's qtr_screen_..., the first
+controller's, with an A of its own) */
+static boolean ui_mouse_widget_is_player_box(
+	struct widget_instance *widget)
+{
+	return widget->local_player_index == 0 && widget->parent &&
+		widget_instance_can_receive_events(widget) && ui_mouse_widget_handles_a(widget) &&
+		strstr(tag_get_name(widget->definition_tag_index), "\\4way_profile_select\\qtr_screen_") != NULL;
+}
+
 /* notes a target that steps a list by one, unless it is empty or the
 targets are full */
 static void ui_mouse_note_list_step(
@@ -7861,6 +9047,35 @@ static void ui_mouse_note_target(
 	{
 		return;
 	}
+	/* (another player's part of a screen every player shares, the split
+	screen setup's SELECT PROFILE: the mouse is the first player's, and its
+	presses are theirs. Only that screen: other shared screens keep their
+	clicks) */
+	if (widget->local_player_index > 0)
+	{
+		struct widget_instance *top = widget_instance_get_topmost_parent(widget);
+
+		if (top->local_player_index == NONE &&
+			strstr(tag_get_name(top->definition_tag_index), "\\4way_profile_select\\") != NULL)
+		{
+			return;
+		}
+	}
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE)
+	/* port: SPV3's menus give their rows and buttons no left or top edge
+	(bounds from -1000 or -10000), and each is drawn from its own corner out
+	to its right and bottom edges. Its whole box reached over the rest of the
+	screen, and the last noted, a BACK button, took every click on the skull
+	screen. Its target is where it's drawn. SPV3's own menus only */
+	if ((definition->bounds.x0 <= UI_MOUSE_NO_EDGE || definition->bounds.y0 <= UI_MOUSE_NO_EDGE) &&
+		spv3_mode_own_ui_open(cache_file_loaded_map_name()))
+	{
+		if (definition->bounds.x0 <= UI_MOUSE_NO_EDGE)
+			bounds.x0 = MIN(0, bounds.x1);
+		if (definition->bounds.y0 <= UI_MOUSE_NO_EDGE)
+			bounds.y0 = MIN(0, bounds.y1);
+	}
+#endif
 	bounds.x0 += offset.x;
 	bounds.x1 += offset.x;
 	bounds.y0 += offset.y;
@@ -7938,6 +9153,10 @@ static void ui_mouse_note_target(
 	else if (ui_mouse_widget_is_tab(widget))
 	{
 		kind = _ui_mouse_target_tab;
+	}
+	else if (ui_mouse_widget_is_player_box(widget))
+	{
+		kind = _ui_mouse_target_player_box;
 	}
 	else
 	{
@@ -8126,6 +9345,19 @@ static void ui_mouse_widen_values(
 				left = MAX(left, is_value ? (short)((beside_box->x1 + box->x0) / 2) : beside_box->x1);
 			else if (beside_box->x0 >= box->x1)
 				right = MIN(right, is_value ? (short)((box->x1 + beside_box->x0) / 2) : beside_box->x0);
+		}
+		/* (and within a player's box of the split screen setup that holds
+		it: the next box is another player's) */
+		for (other = 0; other < ui_mouse_target_count; other++)
+		{
+			rectangle2d const *holder = &noted[other];
+
+			if (ui_mouse_targets[other].kind == _ui_mouse_target_player_box &&
+				holder->x0 <= box->x0 && holder->x1 >= box->x1 && holder->y0 <= box->y0 && holder->y1 >= box->y1)
+			{
+				left = MAX(left, holder->x0);
+				right = MIN(right, holder->x1);
+			}
 		}
 		value->bounds.x0 = MIN(left, box->x0);
 		value->bounds.x1 = MAX(right, box->x1);
@@ -8637,11 +9869,11 @@ static void ui_debug_log_click(
 {
 	/* in the order of enum ui_mouse_target_kind */
 	static char const *const kinds[] = { "item", "value", "list slot", "button", "list back", "list forward", "row",
-		"tab" };
+		"tab", "player box" };
 
 	if (target)
 	{
-		char const *kind = kinds[PIN(target->kind, 0, 7)];
+		char const *kind = kinds[PIN(target->kind, 0, 8)];
 		char const *name = tag_get_name(target->widget->definition_tag_index);
 
 		/* a value steps by the side of its split the tap is on, and once
@@ -8673,7 +9905,7 @@ static void ui_debug_log_targets(
 	void)
 {
 	static char const *const kinds[] = { "item", "value", "list slot", "button", "list back", "list forward", "row",
-		"tab" };
+		"tab", "player box" };
 	static long last_screen = NONE;
 	static long last_count = NONE;
 	struct widget_instance *screen;
@@ -8697,7 +9929,7 @@ static void ui_debug_log_targets(
 		struct ui_mouse_target const *target = &ui_mouse_targets[index];
 
 		platform_log("touch targets:   %s %s [%d,%d,%d,%d]",
-			target->kind == NONE ? "deleted" : kinds[PIN(target->kind, 0, 7)],
+			target->kind == NONE ? "deleted" : kinds[PIN(target->kind, 0, 8)],
 			target->widget ? tag_get_name(target->widget->definition_tag_index) : "-",
 			target->bounds.x0, target->bounds.y0, target->bounds.x1, target->bounds.y1);
 	}
@@ -8729,16 +9961,6 @@ are: one posted while the widgets update or draw would be overwritten by the
 next frame's events (queue_event keeps the latest) */
 static short ui_widget_port_press_controller = NONE;
 static short ui_widget_port_press_button;
-
-void ui_widget_port_post_button(
-	short controller_index,
-	short button_index)
-{
-	ui_widget_port_press_controller = controller_index;
-	ui_widget_port_press_button = button_index;
-
-	return;
-}
 
 /* logs a tap while the virtual keyboard is up: the key or legend that took it */
 static void ui_debug_log_keyboard_tap(
@@ -8819,6 +10041,10 @@ static void ui_widgets_process_mouse(
 	opening it again) */
 	overlay_active = ui_widget_screens_of_code_active();
 #ifdef HALO_GUIDE
+	/* (the Xbox's menus' Select Map: a click on its set's LB or RB or on
+	Y=SEARCH, drawn over the cards, is that button's) */
+	if (pointer_active && !keyboard_active && !guide_active() && menu_map_select_xbox_pointer(&pointer))
+		pointer.left_clicks = 0;
 	if (pointer_active && guide_active())
 		guide_pointer(&pointer);
 	else
@@ -8830,6 +10056,10 @@ static void ui_widgets_process_mouse(
 #endif
 	if (pointer_active && !keyboard_active && invite_prompt_active())
 		invite_prompt_pointer(&pointer);
+#ifdef HALO_GUIDE
+	else if (pointer_active && !keyboard_active && menu_screens_active())
+		menu_screens_pointer(&pointer);
+#endif
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
 	else if (pointer_active && !keyboard_active && profile_screen_active())
 		profile_screen_pointer(&pointer);
@@ -9002,6 +10232,10 @@ static void ui_widgets_process_mouse(
 				case _ui_mouse_target_button:
 					ui_mouse_press(target->button_index);
 					break;
+				case _ui_mouse_target_player_box:
+					/* (its A, as the key's =SELECT gives it) */
+					ui_mouse_press(_gamepad_analog_button_a);
+					break;
 				case _ui_mouse_target_tab:
 				{
 					/* (straight to the tab: a press goes to the focus, which
@@ -9105,6 +10339,56 @@ static short ui_widget_port_key_cap_overflow(
 	return overflow;
 }
 
+/* port: how far right the pieces of a line of small key caps (a panel's
+prompts: the pause menu's "BKSP =CANCEL  ENTER =SELECT") move back when its
+first key cap starts left of the group the line is in: the caps moved it
+left past the panel's border (#2276). Half as far as the cap reaches past
+the group, so that the line's extra width is shared by both of its ends
+(all of it to the right ran into the panel's other border). The line is the
+one from y0 to y1 among parent's children; 0 when its first piece is not a
+small key cap, or parent has no width of its own */
+static short ui_widget_port_key_cap_inset(
+	struct widget_instance *parent,
+	short y0,
+	short y1)
+{
+	struct ui_widget_definition *parent_definition = ui_widget_definition_get(parent->definition_tag_index);
+	struct ui_widget_definition *first_definition = NULL;
+	struct widget_instance *sibling;
+	short line_x0 = SHORT_MAX;
+	short overflow = 0;
+	short reach;
+
+	if (parent_definition->bounds.x1 <= parent_definition->bounds.x0)
+		return 0;
+	for (sibling = parent->child; sibling; sibling = sibling->next)
+	{
+		struct ui_widget_definition *definition = ui_widget_definition_get(sibling->definition_tag_index);
+		short x0 = (short)(definition->bounds.x0 + sibling->horizontal_offset);
+
+		if (!sibling->visible ||
+			y0 < definition->bounds.y0 + sibling->vertical_offset - 8 ||
+			y1 > definition->bounds.y1 + sibling->vertical_offset + 8)
+		{
+			continue;
+		}
+		if (x0 < line_x0)
+		{
+			line_x0 = x0;
+			first_definition = definition;
+		}
+	}
+	if (!first_definition || first_definition->background_bitmap.index == NONE ||
+		!pc_menu_button_key_cap_small(first_definition->background_bitmap.index))
+	{
+		return 0;
+	}
+	for (sibling = parent->child; sibling; sibling = sibling->next)
+		overflow = (short)(overflow + ui_widget_port_key_cap_overflow(sibling, 0, 0, (short)(line_x0 - 2), y0, y1));
+	reach = (short)(line_x0 - overflow);
+	return reach < parent_definition->bounds.x0 ? (short)((parent_definition->bounds.x0 - reach + 1) / 2) : 0;
+}
+
 /* port: how far left a prompt's pieces move for the key caps to their
 right: a key cap wider than the button's picture it stands for reaches
 left of it (ENTER's, for A), and touched the words before it ("=BACK"):
@@ -9112,23 +10396,33 @@ every piece of a footer's line before it moves left by as much, the room
 between them as the Xbox's pictures had it. A piece moves by the sum of the
 key caps after it on its line, its siblings' and their children's (the
 Xbox's footers keep BACK and SELECT in a group of their own, button_key,
-after a screen's "=DELETE") */
+after a screen's "=DELETE"). within: only the key caps that start inside
+the piece's own box, a picture set in a gap of its text (the help screens'
+"PRESS       TO CONTINUE") */
 static short ui_widget_port_key_cap_shift(
 	struct widget_instance *parent,
-	struct widget_instance *child)
+	struct widget_instance *child,
+	boolean within)
 {
 	struct ui_widget_definition *child_definition = ui_widget_definition_get(child->definition_tag_index);
 	struct widget_instance *sibling;
 	short child_x0 = (short)(child_definition->bounds.x0 + child->horizontal_offset);
+	short child_x1 = (short)(child_definition->bounds.x1 + child->horizontal_offset);
 	short child_y0 = (short)(child_definition->bounds.y0 + child->vertical_offset);
 	short child_y1 = (short)(child_definition->bounds.y1 + child->vertical_offset);
 	short shift = 0;
 
 	for (sibling = parent->child; sibling; sibling = sibling->next)
 	{
-		if (sibling != child)
-			shift = (short)(shift + ui_widget_port_key_cap_overflow(sibling, 0, 0, child_x0, child_y0, child_y1));
+		if (sibling == child)
+			continue;
+		shift = (short)(shift + ui_widget_port_key_cap_overflow(sibling, 0, 0, child_x0, child_y0, child_y1));
+		if (within)
+			shift = (short)(shift - ui_widget_port_key_cap_overflow(sibling, 0, 0, child_x1, child_y0, child_y1));
 	}
+	/* (a panel's line kept inside it) */
+	if (!within)
+		shift = (short)(shift - ui_widget_port_key_cap_inset(parent, child_y0, child_y1));
 	return shift;
 }
 #endif
@@ -9264,12 +10558,22 @@ static void widget_instance_render_recursive(
 		 * widened symmetrically below, before the centering offset is
 		 * added. Only flat fills (the dims, and the menus' vertical
 		 * gradient, at most 16 texels wide): a picture is drawn texel for
-		 * texel, so wider bounds would shift it (the loading screen). */
+		 * texel, so wider bounds would shift it (the loading screen). A
+		 * two player split screen's view is 240 high, and its pause
+		 * menu's dim covers that (#1419). */
+		long screen_width = halo_screen_width();
+		/* (a quarter's: its share of the 640 columns, centered in it by its
+		own margin, as render.c shifts it: halo_screen_ui_offset_view; the whole
+		screen's otherwise) */
+		boolean narrow_view = ui_widget_view_width > 0 && ui_widget_view_width < screen_width;
+		long view_extra = narrow_view ? (screen_width - 640) * ui_widget_view_width / screen_width / 2 :
+			(screen_width - 640) / 2;
+		long design_width = narrow_view ? ui_widget_view_width - 2 * view_extra : 640;
 		boolean widen_to_screen =
 			bounds.x0 <= 0 && bounds.y0 <= 0 &&
-			bounds.x1 >= 640 && bounds.y1 >= 480 &&
+			bounds.x1 >= design_width && (bounds.y1 >= 480 || (local_player_count() > 1 && bounds.y1 >= 240)) &&
 			bitmap->width <= 16 &&
-			halo_screen_width() > 640;
+			screen_width > 640;
 
 		if (use_nifty_plasma_fx)
 		{
@@ -9280,9 +10584,8 @@ static void widget_instance_render_recursive(
 		}
 		if (widen_to_screen)
 		{
-			long extra = (halo_screen_width() - 640) / 2;
-			bounds.x0 -= (short)extra;
-			bounds.x1 = (short)(640 + extra);
+			bounds.x0 -= (short)view_extra;
+			bounds.x1 = (short)(narrow_view ? ui_widget_view_width - view_extra : 640 + view_extra);
 		}
 		bounds.x0 += offset.x;
 		bounds.x1 += offset.x;
@@ -9302,11 +10605,10 @@ static void widget_instance_render_recursive(
 			/* widen the clip by the same amount (it is offset-shifted but
 			 * still 640-wide at the edges) so the dim is not clipped back
 			 * to the centered columns */
-			long extra = (halo_screen_width() - 640) / 2;
 			if (clip->x0 <= 0)
-				clip->x0 -= (short)extra;
-			if (clip->x1 >= 640)
-				clip->x1 = (short)(clip->x1 + extra);
+				clip->x0 -= (short)view_extra;
+			if (clip->x1 >= design_width)
+				clip->x1 = (short)(clip->x1 + view_extra);
 		}
 		if (plain_gamepad)
 		{
@@ -9423,16 +10725,31 @@ static void widget_instance_render_recursive(
 	}
 	if (render_children)
 	{
+		/* port: a list's focused row is drawn after its other rows, so its
+		highlight is on top: rows are often placed closer than their height
+		(28 high, 24 apart), and the next row covered the highlight's bottom
+		edge. The rows are drawn as before otherwise */
+		boolean list = widget->type == _ui_widget_type_spinner_list ||
+			widget->type == _ui_widget_type_column_list;
+		struct widget_instance *focused_last = list ? widget->focused_child : NULL;
+		short pass;
+
+		for (pass = 0; pass < 2; pass++)
 		for (child = widget->child; child; child = child->next)
 		{
 			point2d child_offset = offset;
 
+			if ((child == focused_last) != (pass == 1))
+				continue;
 			focus = child == widget->focused_child;
-			use_nifty_plasma_fx = focus &&
-				(widget->type == _ui_widget_type_spinner_list ||
-				widget->type == _ui_widget_type_column_list);
+			use_nifty_plasma_fx = focus && list;
 #ifndef HALO_XBOX_CONSOLE
-			child_offset.x = (short)(child_offset.x - ui_widget_port_key_cap_shift(widget, child));
+			child_offset.x = (short)(child_offset.x - ui_widget_port_key_cap_shift(widget, child, FALSE));
+			/* (a text with a key cap in a gap of its own: the gap widened
+			by as much, widget_instance_render_text_box) */
+			ui_widget_port_key_cap_gap_widget = child;
+			ui_widget_port_key_cap_gap = child->type == _ui_widget_type_text_box ?
+				ui_widget_port_key_cap_shift(widget, child, TRUE) : 0;
 #endif
 			widget_instance_render_recursive(
 				child,
@@ -9440,6 +10757,10 @@ static void widget_instance_render_recursive(
 				child_offset,
 				focus,
 				use_nifty_plasma_fx);
+#ifndef HALO_XBOX_CONSOLE
+			ui_widget_port_key_cap_gap_widget = NULL;
+			ui_widget_port_key_cap_gap = 0;
+#endif
 		}
 	}
 
@@ -9588,6 +10909,19 @@ void render_ui_widgets(
 				should_render = FALSE;
 				widget_instance_game_data_recursive(widget);
 			}
+#ifdef HALO_GUIDE
+			/* (the Chupathingy menus' settings pages on the overlay too: the
+			screen they were opened from is not drawn under them; a question's
+			is) */
+			if (should_render && menu_screens_active() && !menu_screens_over_menus() && !widget->widget_is_error_dialog)
+			{
+				should_render = FALSE;
+				/* (GAME SETUP's widgets still fill their rows, which the
+				overlay draws: menu_game_setup.c) */
+				if (menu_screens_widgets_shown())
+					widget_instance_game_data_recursive(widget);
+			}
+#endif
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
 			/* (Delta Profile's screen of code too; its dialogs alone are
 			drawn over the menus) */
@@ -9608,6 +10942,7 @@ void render_ui_widgets(
 				bounds.y1 = window_bounds->y1 - window_bounds->y0;
 				offset.x = 0;
 				offset.y = 0;
+				ui_widget_view_width = bounds.x1;
 #ifndef HALO_XBOX_CONSOLE
 				/* the mouse drives the first player's menus; a widget shown in
 				every viewport (a dialog for everyone) is noted in the first
@@ -9621,6 +10956,7 @@ void render_ui_widgets(
 					offset,
 					TRUE,
 					FALSE);
+				ui_widget_view_width = 0;
 #ifndef HALO_XBOX_CONSOLE
 				ui_mouse_noting_targets = FALSE;
 #endif
@@ -9699,6 +11035,19 @@ void render_ui_widgets(
 #endif
 	if (first_players_render)
 	{
+#ifdef HALO_GUIDE
+		menu_screens_render();
+		/* (the Shadowrun prototype's pause menu's Y=PROTOTYPE SETTINGS) */
+		if (shadowrun_mode_active() && !menu_screens_active())
+		{
+			extern void shadowrun_settings_pause_prompt(long screen_tag);
+
+			shadowrun_settings_pause_prompt(ui_widget_port_active_screen_tag());
+		}
+		/* (the Xbox's menus' Select Map: its set and Y=SEARCH over the
+		cards, menu_map_select.c) */
+		menu_map_select_xbox_render();
+#endif
 #ifndef HALO_CONSOLE_NO_CONTROLS
 		controls_screen_render();
 #endif
@@ -9845,20 +11194,30 @@ static void widget_instance_render_column_list(
 	if (TEST_FLAG(definition->list_flags, _list_items_generated_in_code))
 	{
 		struct widget_instance *child;
+		struct widget_instance *selected = NULL;
 		long item_index = 0;
 
+		/* port: the selected item after the others, its highlight on top
+		(widget_instance_render_recursive's rows) */
 		for (child = widget->child; child; child = child->next)
 		{
 			if (item_index >= widget->parameters.list.number_of_items)
 				break;
-			widget_instance_render_recursive(
-				child,
-				clip_rect,
-				offset,
-				focus,
-				item_index == widget->parameters.list.selected_index);
+			if (item_index == widget->parameters.list.selected_index)
+				selected = child;
+			else
+			{
+				widget_instance_render_recursive(
+					child,
+					clip_rect,
+					offset,
+					focus,
+					FALSE);
+			}
 			item_index++;
 		}
+		if (selected)
+			widget_instance_render_recursive(selected, clip_rect, offset, focus, TRUE);
 	}
 	widget->parameters.list.last_list_tab_direction = 0;
 
@@ -9939,10 +11298,10 @@ static void widget_instance_tab_to_next_valid_widget(
 			widget->type == _ui_widget_type_spinner_list ||
 			widget->type == _ui_widget_type_column_list) &&
 			/* port: over the PC version's labels and hidden rows */
-			!(widget->type == _ui_widget_type_column_list && pc_menu_tag(widget->definition_tag_index) &&
-				widget_instance_port_is_label(child)))
+			!(widget_instance_port_skips_labels(widget) && widget_instance_port_is_label(child)))
 		{
 			widget->focused_child = child;
+			widget_instance_port_focus_passed_on(child);
 			break;
 		}
 		child = child->next;
@@ -9981,10 +11340,10 @@ static void widget_instance_tab_to_previous_valid_widget(
 			widget->type == _ui_widget_type_spinner_list ||
 			widget->type == _ui_widget_type_column_list) &&
 			/* port: over the PC version's labels and hidden rows */
-			!(widget->type == _ui_widget_type_column_list && pc_menu_tag(widget->definition_tag_index) &&
-				widget_instance_port_is_label(child)))
+			!(widget_instance_port_skips_labels(widget) && widget_instance_port_is_label(child)))
 		{
 			widget->focused_child = child;
+			widget_instance_port_focus_passed_on(child);
 			break;
 		}
 		if (child->previous)
@@ -10125,6 +11484,23 @@ static void widget_instance_process_one_event_recursive(
 	if (event_for_this_widget && xbox_map_search_event(widget, event))
 		return;
 #endif
+#ifdef HALO_GUIDE
+	/* port: the Shadowrun prototype's pause menu: Y opens PROTOTYPE
+	SETTINGS (shadowrun_abilities.c), its extras among them; X in a
+	multiplayer game's, where Y opens the host's moderation */
+	if (event_for_this_widget && shadowrun_mode_active() && event->type == _event_type_button &&
+		event->data.button.value == 1 && !widget->parent &&
+		strstr(tag_get_name(widget->definition_tag_index), "\\pause_game\\") &&
+		event->data.button.index == (strstr(tag_get_name(widget->definition_tag_index), "\\solo_game\\") ?
+			_gamepad_analog_button_y : _gamepad_analog_button_x))
+	{
+		extern boolean shadowrun_settings_open(void);
+
+		ui_play_audio_feedback_sound(shadowrun_settings_open() ? _ui_audio_feedback_forward :
+			_ui_audio_feedback_flag_failure);
+		return;
+	}
+#endif
 #ifndef HALO_XBOX_CONSOLE
 	/* port: the d-pad (keys, a controller, the wheel) moves the focus now,
 	not the pointer */
@@ -10226,6 +11602,27 @@ static void widget_instance_process_one_event_recursive(
 			{
 				handled_by_event_handler = TRUE;
 			}
+#ifdef HALO_GAME_BROWSER
+			/* port: SELECT PROFILE over a game's preview (lobby_screen.c's
+			ADD PLAYERS): B with a joined quarter empties that quarter alone
+			(the screen stays); with an empty one it goes back, as the
+			Xbox's did; when the B came to the quarter itself or a widget
+			inside it, that widget went with it and is not used again */
+			if (!handled_by_event_handler && event->data.button.index == _widget_event_b_button)
+			{
+				boolean widget_gone = FALSE;
+
+				if (lobby_screen_add_players_back(widget_instance_get_topmost_parent(widget),
+					event->controller_index, widget, &widget_gone))
+				{
+					audio_feedback = _ui_audio_feedback_back;
+					event_handled = TRUE;
+					handled_by_event_handler = TRUE;
+					if (widget_gone)
+						widget_deleted = TRUE;
+				}
+			}
+#endif
 			if (!handled_by_event_handler)
 			{
 				widget_instance_go_back_to_previous(widget);
@@ -10631,10 +12028,13 @@ static boolean ui_check_for_pause_game(
 			gamepad_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS;
 			gamepad_index++)
 		{
+			/* port: (the Shadowrun prototype's 2005 controls: START is its buy
+			menu's while its game type runs, shadowrun_buy_menu.c) */
 			if (input_has_gamepad(gamepad_index) &&
 				local_player_exists(gamepad_index) &&
 				input_get_gamepad_state(gamepad_index)->
-					buttons[_gamepad_binary_button_start] == 1)
+					buttons[_gamepad_binary_button_start] == 1 &&
+				!shadowrun_buy_menu_takes_start((short)gamepad_index))
 			{
 				pause_pressed = TRUE;
 				controller_index = gamepad_index;
@@ -10997,6 +12397,27 @@ void process_ui_widgets(
 	if (pc_menu_controller_capture())
 		return;
 #endif
+#ifdef HALO_XBOX_CONSOLE
+	/* port: a join console.join started from System Link's list
+	(network_client_manager.c): its lobby opened, as A on a listed game
+	opens it, so that the console adds its player (warthog-xbox #210) */
+	{
+		boolean network_game_client_direct_join_lobby_take(void);
+
+		if (network_game_client_direct_join_lobby_take())
+		{
+			ui_widgets_close_all();
+			if (!ui_widget_load_by_name_or_tag(
+				"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
+				NONE, NULL, NONE, NONE, NONE, NONE))
+			{
+				error(_error_silent, "failed to load networked pregame status screen");
+			}
+
+			return;
+		}
+	}
+#endif
 #if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_ONLINE_GAMES)
 #ifdef HALO_GAME_BROWSER
 	/* port: a join by address (Direct IP, connect: port/linux/game/
@@ -11007,6 +12428,29 @@ void process_ui_widgets(
 	if (invite_prompt_active())
 	{
 		invite_prompt_process();
+
+		return;
+	}
+#endif
+#ifdef ONLINE_GAMES_CREATE_BACK
+	/* (before the overlay's screens, which take the frame: Select Map's
+	is one) */
+	online_games_create_back_update();
+#endif
+#ifdef HALO_GUIDE
+	/* port: the Chupathingy menus' settings pages on the overlay, over the
+	settings or Delta Profile's screen they were opened from */
+	menu_screens_update(widget_globals.active_widgets[0] != NULL);
+	if (menu_screens_active())
+	{
+#ifdef HALO_GAME_BROWSER
+		/* (GAME SETUP's screen of widgets is the screen up under the
+		overlay's: the game lobby sees it as it would, and no longer covers
+		the pregame screen GAME SETUP was opened from) */
+		if (menu_screens_widgets_shown())
+			lobby_screen_update(widget_globals.active_widgets[0] != NULL);
+#endif
+		menu_screens_process();
 
 		return;
 	}
@@ -11432,13 +12876,15 @@ char const *pc_menus_main_menu_name(void);
 
 /* as a lobby opens: a game joined from the game list (the Multiplayer
 menu on ONLINE GAMES); else, a game made here, the screen under its map
-select in the first player's history (ONLINE GAMES' or System Link's).
-None there: a lobby back from a game (its history gone) keeps the last
-one; any other (System Link's join) has its own history */
+select in the first player's history (ONLINE GAMES' or System Link's), or
+for split screen the screen under its SELECT PROFILE (the Multiplayer
+menu). None there: a lobby back from a game (its history gone) keeps the
+last one; any other (System Link's join) has its own history */
 void ui_widget_port_lobby_origin_set(
 	boolean joined_from_online_games)
 {
-	long map_select = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_MAP_SELECT);
+	long map_select = tag_loaded(UI_WIDGET_DEFINITION_TAG, network_game_is_splitscreen_local() ?
+		SPLIT_SCREEN_PROFILE_SELECT : ONLINE_GAMES_MAP_SELECT);
 	struct widget_stack_node *node;
 	boolean found = FALSE;
 
@@ -11458,6 +12904,37 @@ void ui_widget_port_lobby_origin_set(
 			lobby_origin.list = node->next->data.focused_child_parent_widget_tag;
 			lobby_origin.item = node->next->data.focused_child_index;
 			found = TRUE;
+		}
+	}
+	/* (split screen's game is the Multiplayer menu's, whatever screens
+	came between: CHANGE MAP's map list has no SELECT PROFILE under it) */
+	if (!found && network_game_is_splitscreen_local())
+	{
+		long multiplayer = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_SCREEN);
+
+		if (lobby_origin.screen != multiplayer)
+		{
+			lobby_origin.screen = multiplayer;
+			lobby_origin.list = NONE;
+			lobby_origin.item = NONE;
+		}
+		return;
+	}
+	/* (CHANGE MAP: its map select is the postgame one, which clears the
+	history under it; the host's game goes on, its origin kept, #2593) */
+	if (!found && lobby_origin.screen != NONE)
+	{
+		long change_map = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_CHANGE_MAP);
+
+		for (node = widget_globals.widget_stack[0]; change_map != NONE && node; node = node->next)
+		{
+			if (node->data.previous_widget_tag == change_map)
+				return;
+		}
+		if (widget_globals.active_widgets[0] &&
+			widget_globals.active_widgets[0]->definition_tag_index == change_map)
+		{
+			return;
 		}
 	}
 	if (!found && widget_globals.widget_stack[0])
@@ -11530,5 +13007,109 @@ boolean ui_widget_port_open_screen(
 	while (widget->focused_child)
 		widget = widget->focused_child;
 	return ui_widget_port_open(widget, name, &deleted);
+}
+#endif
+
+#ifdef HALO_GUIDE
+/* port: the Chupathingy main menu drawn on the overlay (port/linux/game/
+menu_main.c) keeps its screen of widgets up under it, and works it: the
+screen's list (its first, depth first), its rows' tags, the row focused
+(NONE: none), a row focused, and a button pressed on the screen as the
+first player's controller presses it (the row focused gets an A, the
+screen a B); FALSE with no screen */
+static struct widget_instance *port_screen_list(
+	struct widget_instance *widget)
+{
+	struct widget_instance *child;
+
+	if (!widget)
+		return NULL;
+	if (widget->type == _ui_widget_type_column_list && widget->child)
+		return widget;
+	for (child = widget->child; child; child = child->next)
+	{
+		struct widget_instance *list = port_screen_list(child);
+
+		if (list)
+			return list;
+	}
+	return NULL;
+}
+
+short ui_widget_port_screen_rows(
+	long *tags,
+	short maximum)
+{
+	struct widget_instance *list = port_screen_list(widget_globals.active_widgets[0]);
+	struct widget_instance *row;
+	short count = 0;
+
+	for (row = list ? list->child : NULL; row && count < maximum; row = row->next)
+		tags[count++] = row->definition_tag_index;
+	return count;
+}
+
+short ui_widget_port_screen_row_focused(
+	void)
+{
+	struct widget_instance *list = port_screen_list(widget_globals.active_widgets[0]);
+	struct widget_instance *row;
+	short index = 0;
+
+	for (row = list ? list->child : NULL; row; row = row->next, index++)
+	{
+		if (row == list->focused_child)
+			return index;
+	}
+	return NONE;
+}
+
+void ui_widget_port_screen_row_focus(
+	short index)
+{
+	struct widget_instance *list = port_screen_list(widget_globals.active_widgets[0]);
+	struct widget_instance *row = list ? list->child : NULL;
+
+	for (; row && index > 0; index--)
+		row = row->next;
+	if (row && row != list->focused_child)
+		widget_instance_give_focus_directly(row, row);
+}
+
+/* port: whether the menus' own work for the main menu is due this frame
+(attract mode starting, an error to show), which the overlay's main menu
+leaves to the screen of widgets for a frame (menu_main.c) */
+boolean ui_widget_port_main_menu_work(
+	void)
+{
+	short index;
+
+	if (attract_mode_should_start() || widget_globals.deferred_dashboard_error_code != NONE)
+		return TRUE;
+	for (index = 0; index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; index++)
+	{
+		if (widget_globals.deferred_errors[index].error_code != NONE)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+boolean ui_widget_port_screen_press(
+	short button)
+{
+	struct widget_instance *widget = widget_globals.active_widgets[0];
+	struct event_record event;
+	boolean deleted = FALSE;
+
+	if (!widget)
+		return FALSE;
+	csmemset(&event, 0, sizeof(event));
+	event.type = _event_type_button;
+	event.controller_index = widget->local_player_index >= 0 ? widget->local_player_index : 0;
+	event.data.button.index = (byte)button;
+	event.data.button.value = 1;
+	widget_instance_process_one_event_recursive(widget, ui_widget_definition_get(widget->definition_tag_index),
+		&event, &deleted);
+	return TRUE;
 }
 #endif

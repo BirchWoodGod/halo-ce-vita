@@ -262,7 +262,7 @@ The site's list is kept in `delta_roles.cache` in the data folder (beside
 `delta_link.key`, private, with a MAC of the link's secret, so an edited
 file is refused), and read at start: a restart while the site cannot be
 reached keeps its roles. They hold `HALO_DEDICATED_LINK_ROLE_HOURS` (24 by
-default) after the site last answered, cached or not; then they are dropped
+default, 72 at most) after the site last answered, cached or not; then they are dropped
 until it answers again, and the moderators file's and the accounts' roles
 stay. When it answers, its list (with any role taken away meanwhile) is
 taken at once, and each role it takes away is logged and in the audit file.
@@ -356,8 +356,16 @@ On the console: `sv_account_list`, `sv_account_invite <role>`,
 
 The accounts are `control_accounts.txt` in the data folder (readable by its
 owner alone): passwords as salted Argon2id hashes; second factors' secrets
-as they are (an authenticator needs them). Back it up with the data folder,
-and keep the backup private.
+sealed with the key in `control_totp.key` (made at the first start, readable
+by its owner alone). A copy of the accounts file without that key gives
+no one a second factor's codes. To keep the key out of the data folder's
+backups, set `HALO_DEDICATED_CONTROL_TOTP_KEY_FILE` to a file elsewhere (a
+secrets mount, say; make that key yourself, `openssl rand -hex 32`). If
+the key is missing while the accounts file has sealed secrets, or where
+that setting points, the server makes no new key: it says so, leaves out
+the accounts with a second factor, and refuses account changes until the
+key is back. Older accounts files with secrets in clear are
+sealed at the next start. Back up both, and keep the backups private.
 
 ### One person in the panel and in the game
 
@@ -472,16 +480,24 @@ already in the server's game. With the link: outbound HTTPS to the site.
   server relaying another server's challenge is refused by the game
   (the challenge carries the server's invite).
 - A compromised site: it can do no more than its accounts' roles allow,
-  capped at admin, and only the commands above; the server's owner unlinks
-  it with one command.
+  capped at admin, and only the commands above; it can send 10 bans at
+  once, then one a minute (the rest are refused); a role it took away holds
+  no more than 72 hours while it cannot be reached; the server's owner
+  unlinks it with one command.
 - Spam: each person's changes are limited, and Delta Peer limits each
   game's messages.
 
 **What it does not defend against.** Someone with a shell on the server, or
-the data folder's files (they hold the accounts' hashes and second factors'
-secrets, the link's credential and the TLS key). A moderator acting badly
+the data folder's files (they hold the accounts' hashes, the key their
+second factors are sealed with unless it is kept elsewhere, the link's
+credential and the TLS key). A moderator acting badly
 within their role (the audit file shows it). A LAN game is not encrypted;
 internet play goes through the invite tunnel, which is.
 
-**Defaults.** The panel and API off; when on, the loopback address; no
-default password; no moderators; no link.
+**Defaults.** The panel and API on, at the loopback address only
+(`127.0.0.1:8080`, this machine; `HALO_DEDICATED_CONTROL=off` turns them
+off); no default password; no moderators; no link. On a machine others
+log in to, anyone on it can reach the panel: until the owner account is
+made, the setup code (printed at start, and in `control_setup_code.txt`,
+readable by the server's user only) is what makes it, and it runs out
+after a day.

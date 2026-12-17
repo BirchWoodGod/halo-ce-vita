@@ -1,13 +1,15 @@
 # Halo 1 MCC custom maps
 
-> **In Chupathingy (work in progress).** This work is chester's (and
-> PeterRichardsonGolf's Workshop and sharing parts), from GulchCE. Here MCC
-> maps go in `maps_mcc` beside `maps`, `maps_ce`, `maps_pc` and `maps_md`
-> (GulchCE's `mcc_maps` is read when there is no `maps_mcc`). The MCC menus,
-> MCC pause menus and Steam Workshop listing below are not in Chupathingy
-> yet, and MCC maps play offline only: their network messages and settings
-> are off until they go over Delta. The rest of this page describes the
-> GulchCE work.
+> **Most of this page is GulchCE history.** This work is chester's (and
+> PeterRichardsonGolf's Workshop and sharing parts), from GulchCE, and the
+> rest of the page describes it as it was there. In Chupathingy, MCC maps go
+> in `assets_halo/mcc` beside the other kinds of maps (`maps_mcc` before 0.9.3,
+> which is moved there; GulchCE's `mcc_maps` is read when there is neither). Since 0.9.1 (in beta),
+> once the player links their Steam account, the Delta Guide's Workshop tab
+> lists, searches and gets Halo 1 maps through our own downloader, and MCC
+> maps play online: hosted and joined from the menus, in split screen,
+> System Link, internet play and on dedicated servers. See
+> [release-notes/0.9.1.md](release-notes/0.9.1.md).
 
 This branch adds an independent loader for modern Halo 1 MCC version-13
 caches and **MCC SINGLEPLAYER** / **MCC MULTIPLAYER** choices in the map
@@ -55,7 +57,7 @@ mcc_maps/bitmaps.map   Matching MCC resources, when required by the package
 ```
 
 You can also copy an entire downloaded Halo 1 Workshop folder from
-`steamapps/workshop/content/976730/<item id>` into `maps_mcc/<item id>`
+`steamapps/workshop/content/976730/<item id>` into `assets_halo/mcc/<item id>`
 (or `mcc_maps/<item id>`).
 Leave its `maps`, metadata, images and `halo1/maps` resource folders intact.
 Local discovery does not require Steam or the Steam Discovery setting.
@@ -244,7 +246,7 @@ diagnostic naming the package title, entry count and supported limit. The
 combined catalog still holds at most 1,024 maps across all packages. Campaign
 progression retains its independent 64-mission limit.
 
-`tools/test_steam_workshop.py` exercises 64/65/75/1,024-entry manifests,
+`tools/test_steam_workshop.py` (since removed) exercised 64/65/75/1,024-entry manifests,
 unrelated package identities, late malformed paths, catalog saturation and
 disable/re-enable/rescan behavior through the real reader and discovery code.
 Local menu metadata and previews use the same multiplayer bound, including
@@ -298,7 +300,7 @@ Workshop items with authored resources under `halo1/maps`. Their metadata can
 say `HasSharedFiles: false` while those files are present, so discovery uses the
 bounded, conventional resource paths and the reader validates the contents;
 that metadata flag does not override an installed package resource. The synthetic
-regressions in `tools/test_steam_workshop.py` exercise unrelated item identities,
+regressions in `tools/test_steam_workshop.py` (since removed) exercised unrelated item identities,
 case-insensitive paths, overrides, missing types, library roots and bounds.
 
 The catalog is read the first time MCC maps are needed, and again when a joiner
@@ -306,24 +308,6 @@ cannot find the host's map (so an item subscribed just now is found). The json
 files are the item makers' text: one that is too large (256 KB), too deep, not
 an object, or that names a path leaving its item, refuses that item or map and
 nothing else.
-
-### Workshop collections
-
-Several Workshop items belong to a collection that their makers published as a
-set (a competitive pack, a social pack, a 2v2 set). `workshop_collections.c`
-holds a fixed, curated set of Halo CE collections as data: a name and the ids of
-its items. It does not query current Steam collection membership. Enable
-`game.mcc_collections` (`HALO_MCC_COLLECTIONS=1`, default off) and reopen the
-map list to use these groups. Imported packages can identify their collection
-through `workshop_id.txt`, without Steam. At the
-top of the MCC map menus a collection the player has an item of is a folder
-(`[PRO EDITION]`), before the package folders; it holds the maps of the
-player's items that are in it, by their Workshop titles. An item that is in two
-collections is in both folders; an item in none keeps the package folder of its
-own, named by its title. A collection with no subscribed item has no folder.
-Only the menu changes: levels are still `mcc_maps\<item id>\<map name>`, so
-a host's map and a joiner's messages do not depend on collections. A collection
-the table does not know is shown as its items' own folders.
 
 The two MCC categories show package folders first (alphabetically, in brackets),
 then loose maps. Open a folder to choose one of its levels; the rows omit the
@@ -359,8 +343,7 @@ Without campaign metadata enabled, each selected MCC campaign map remains an
 independent scenario. Enable **CAMPAIGN MISSIONS** under Settings > Network
 Setup > Map Sharing > MCC Packages (`game.mcc_campaigns`, default false) to
 use Workshop campaigns' authored mission order and progression. Their missions
-are listed either way. The same screen exposes desktop Steam discovery and
-optional collection folders.
+are listed either way. The same screen exposes desktop Steam discovery.
 
 `ModInfo.json` must identify `Halo1` and `GameModContents.HasCampaign = true`.
 `CampaignInfo.json` supplies an explicit `CampaignMaps` list; each referenced
@@ -481,8 +464,8 @@ runtime checks, not full map-family or campaign qualification.
 A separate intermittent test-launch stall was sampled in the save-profile
 mutex while background enumeration still owned it. The automated launcher now
 waits for `filesystem_check_thread_is_active()` to clear, as normal menu input
-already does. [Its regression test](../tools/test_network_test_startup.py)
-also verifies that removing this prerequisite fails. This does not change
+already does. Its regression test (since removed)
+also verified that removing this prerequisite fails. This does not change
 the UI, save enumeration or networking timeouts. The focused suite passed
 267 checks with five platform skips; Windows, Android and web compiled and
 linked. Native/browser WebRTC testing remains blocked on this Windows host's
@@ -551,7 +534,10 @@ so a later native editor cannot be closed by stale MCC state.
 Campaign layouts display the scenario's current mission objectives through
 the native objective-text callback. Owned objective and confirmation text
 boxes wrap their instance copies using the current font's metrics and clip
-to their bounds. The map's objective data, custom HUD
+to their bounds. So does the objective's text box of an MCC map's own
+campaign pause screen (the one the Xbox and Chupathingy menus show), as MCC
+wraps it: a campaign's objective written as one long line ends on the next
+line instead of past the box's edge. The map's objective data, custom HUD
 and embedded widgets remain present. Scripts that explicitly open embedded
 widgets can still use the MCC callback adapter described below. The new
 pause labels and confirmation text are currently English; localization of
@@ -606,7 +592,7 @@ are not an MCC implementation dependency. The independent components are:
 | `port/linux/game/mcc_maps.c` | Catalog, display identities, names and descriptions. |
 | `port/linux/game/mcc_cache_format.c` | Portable little-endian version-13 reader and file-range audit. |
 | `port/linux/game/mcc_cache.c` | MCC path admission, read-only file lifetime, conversion and streaming dispatch. |
-| `port/linux/game/mcc_identity.c`, `mcc_sha256.c` and `mcc_precache.c` | SHA-256 session content checks, local package resolution and metadata-based readiness caching. |
+| `port/linux/game/mcc_identity.c`, `content_sha256.c` and `mcc_precache.c` | SHA-256 session content checks, local package resolution and metadata-based readiness caching. |
 | `port/linux/game/mcc_main.c` | MCC load-failure recovery through the native main-menu lifecycle. |
 | `port/linux/game/mcc_ui.c` and `mcc_ui_network.inl` | MCC in-map widget actions, settings routing, checkpoint/quit behavior and synchronized network restarts. |
 | `port/linux/game/mcc_pause.c` and `mcc_pause_runtime.c` | Generated stock-style pause layouts, objective display, independent UI art and atomic publication/lifetime of the appended tags. |
@@ -615,7 +601,7 @@ are not an MCC implementation dependency. The independent components are:
 | `port/linux/game/mcc_geometry.c` | New model descriptors, model vertex/index conversion, external BSP vertex streams and node palettes. |
 | `port/linux/game/mcc_audio.c` | MCC sound decoding, resampling and Xbox ADPCM encoding into an MCC virtual stream. |
 | `port/linux/game/mcc_resources.c` | MCC-only resource selection, dependency fingerprints, indexed reads and file lifetime. |
-| `port/linux/game/mcc_vorbis.c` | Private namespaced Vorbis decoder, bounded Ogg validation and empty residue vector compatibility. |
+| `port/linux/game/content_vorbis.c` (`mcc_vorbis_decode`) | MCC's Vorbis decoder over the game's one stb_vorbis: bounded Ogg validation and empty residue vector compatibility. |
 | `port/linux/game/mcc_bitmaps.c` | MCC pixel layout, BC7 decoding and shader/HUD channel normalization into an MCC virtual stream. |
 | `port/linux/game/mcc_texture_cache.c` and `port/linux/src/mcc_texture_bridge.c` | Direct bindings of checked MCC pixel allocations and lazy GPU textures, independent of the Xbox/CE staging cache. |
 | `port/linux/game/mcc_tags.c` | MCC metadata, shader-type, HUD placement and widget normalization. |
@@ -694,9 +680,11 @@ informed by reading the existing engine's public interfaces and schemas.
 No Custom Edition implementation was copied or renamed. Generic engine
 operations, including vertex compression and GPU buffer construction, are
 shared. MCC compiles a private namespaced instance of the unchanged generic
-`stb_vorbis` library to decode Ogg; Xbox/CE retain their existing instance. The
-MIT-licensed `port/third_party/bcdec` dependency decodes BC7 and DXT blocks;
-its accompanying license and provenance are retained. This statement does
+`stb_vorbis` library to decode Ogg; Xbox/CE retain their existing instance. DXT
+and BC7 blocks go through the renderer's shared decoders
+(`content_bitmap_format.c`), with DXT rounded as a PC's GPU rounds it. That
+gives the same texels as the MIT-licensed `port/third_party/bcdec`, which
+decoded MCC's DXT blocks before. This statement does
 not claim the legal two-team meaning of formal clean-room reverse
 engineering.
 
@@ -791,6 +779,11 @@ b30, b40, d40, bloodgulch, deathisland and carousel caches. No map assets are
 embedded. Unknown layouts retain the authored MCC frame; this is deliberately
 conservative and is not a security or content-identity check.
 
+With `display.mcc_hud_safe_zone` on (Interface > MCC Safe Zones, off by
+default), every MCC corner and edge-center anchor uses `hud_safe_zone_bounds`
+instead, the frame `display.hud_safe_zone` gives a stock map's corners. Off,
+the MCC frame is laid out as before.
+
 Recognition writes a marker into runtime-owned MCC placement padding, clearing
 map-supplied values first. A weapon and its inherited parent HUDs share one
 frame: `mcc_hud_weapon_frame_begin` follows the outermost populated parent
@@ -824,8 +817,12 @@ them, are copied from the map's own pixels into the texture. The health,
 shield and ammo meters use the Xbox maps' high-res meters, laid out as MCC's
 meter sheets (`tools/hud_assets.py mcc-meters`), with their exact segment
 thresholds and coverage. A meter sheet is replaced whole or not at all, so a
-meter never mixes MCC's pieces with ours. Turning High-Res HUD off restores
-MCC's sheets at once.
+meter never mixes MCC's pieces with ours. The unit HUD's sheets (its panels'
+backgrounds and their meters, `hud_unit_backgrounds` and `hud_unit_meters`)
+are replaced together: a map with one of them its own, as a campaign mod's
+`bitmaps.map` can have, keeps them all its own, so a vehicle's health panel
+never puts MCC's wrench beside ours. Turning High-Res HUD off restores MCC's
+sheets at once.
 
 Visual checks must cover real stock/custom MCC HUDs at native resolution; synthetic
 tests alone cannot establish that every authored layout matches MCC.
@@ -1442,21 +1439,9 @@ particular changes have not been verified locally; the Windows build
 configuration did not provide an Android target. Earlier CI results
 above apply to their named commits, not these changes.
 
-Run the isolated tests with a C compiler and Python/pytest available:
-
-```text
-python -m pytest -q tools/test_mcc_cache_format.py tools/test_mcc_identity.py
-python -m pytest -q tools/test_mcc_cameras.py tools/test_mcc_damage_tags.py tools/test_mcc_movement.py
-python -m pytest -q tools/test_mcc_particles.py tools/test_mcc_projectiles.py tools/test_mcc_seats.py
-python -m pytest -q tools/test_mcc_recordings.py tools/test_mcc_native_smoke.py tools/test_mcc_validation.py
-python -m pytest -q tools/test_steam_workshop.py tools/test_mcc_workshop.py tools/test_workshop_list.py
-```
-
-Set `MCC_TEST_MAP` to an existing map path to opt into the real-fixture
-checks.
 `port/tools/mcc_cache_report.c` builds with `mcc_cache_format.c` and only
 the C standard library, so files can also be audited outside the game.
-None of these commands downloads or bundles a game map.
+None of this downloads or bundles a game map.
 
 ## Additional script and HUD compatibility
 
@@ -2654,7 +2639,7 @@ are evaluated from current engine state. Projectile origins, damage, network
 messages and deterministic simulation are unchanged; the particle system
 uses the local visual random seed, so no network-version change is needed.
 
-`tools/test_mcc_particles.py` exercises the actual adapter functions, including
+`tools/test_mcc_particles.py` (since removed) exercised the actual adapter functions, including
 marker failures, invalid attachments, view flags, split-screen ownership,
 weapon deletion, view changes and MCC-to-legacy activation transitions.
 Private before/after Windows captures of the same Ruby C20 fixture showed the
@@ -2696,8 +2681,8 @@ every skull at false and refused an enable, would not load it.
 
 `port/linux/game/mcc_skulls.c` appends the same 29 globals (28 skulls and
 `force_coop`) to the engine's external global table (after every existing
-entry, so no index a map was compiled with moves), lets an MCC map's scripts set them
-(`mcc_campaign_global_settable`), clears them when a level starts and turns
+entry, so no index a map was compiled with moves), which an MCC map's scripts
+may set as they may any external global, clears them when a level starts and turns
 on the ones `game.mcc_skulls` names (`HALO_MCC_SKULLS`, a comma-separated
 list; the stand-in for MCC's skull menu), and carries them in the campaign
 snapshot (version 7, 776 bytes; older snapshots still restore) so

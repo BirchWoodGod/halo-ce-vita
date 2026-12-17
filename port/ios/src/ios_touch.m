@@ -64,7 +64,8 @@ void host_touch_read(int *state)
 
 void host_touch_look_read(float *delta)
 {
-	delta[0] = delta[1] = 0.0f;
+	/* (and no gyroscope turn: delta[2..3]) */
+	delta[0] = delta[1] = delta[2] = delta[3] = 0.0f;
 }
 
 void host_touch_rumble(unsigned int low, unsigned int high)
@@ -76,6 +77,11 @@ void host_touch_rumble(unsigned int low, unsigned int high)
 void host_touch_scene(int scene)
 {
 	(void)scene;
+}
+
+int host_touch_overlay_open(void)
+{
+	return 0;
 }
 
 void host_gesture_insets(int *insets)
@@ -1031,6 +1037,8 @@ void host_touch_look_read(float *delta)
 		delta[0] = look_delta[0];
 		delta[1] = look_delta[1];
 	}
+	/* (no gyroscope turn here yet: delta[2..3], Android's) */
+	delta[2] = delta[3] = 0.0f;
 	look_delta[0] = look_delta[1] = 0.0f;
 }
 
@@ -1050,6 +1058,13 @@ void host_touch_scene(int scene)
 	touch_scene = scene;
 	/* (a controller connecting changes it too) */
 	[overlay sceneChanged];
+}
+
+/* whether the overlay's Options or layout editor is open, to pause the
+game: never, this overlay has neither */
+int host_touch_overlay_open(void)
+{
+	return 0;
 }
 
 /* the system's gesture insets (left, top, right, bottom) for the menus'

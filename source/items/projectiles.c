@@ -142,6 +142,8 @@ symbols in this file:
 #include "units/bipeds.h"
 #include "units/units.h"
 
+#include "mcc_cache.h" /* port: mcc_cache_tags_loaded */
+
 /* ---------- constants */
 
 enum projectile_datum_flags
@@ -197,6 +199,8 @@ enum projectile_detonation_timer_starts
 enum projectile_potential_response_flags
 {
 	_projectile_potential_response_only_against_units_bit = 0,
+	/* port: MCC's (H1A tools), read on an MCC map alone */
+	_projectile_potential_response_never_against_units_bit,
 	NUMBER_OF_PROJECTILE_POTENTIAL_RESPONSE_FLAGS,
 };
 
@@ -1617,6 +1621,10 @@ static void projectile_collision(
 				impact_velocity <= material_response->potential_velocity_upper_bound)) &&
 		(!TEST_FLAG(material_response->potential_flags, _projectile_potential_response_only_against_units_bit) ||
 			(collision->type == _collision_result_object &&
+				object_try_and_get_and_verify_type(collision->object_index, _object_mask_unit))) &&
+		(!TEST_FLAG(material_response->potential_flags, _projectile_potential_response_never_against_units_bit) ||
+			!mcc_cache_tags_loaded() ||
+			!(collision->type == _collision_result_object &&
 				object_try_and_get_and_verify_type(collision->object_index, _object_mask_unit))) &&
 		real_random() >= material_response->potential_skip_fraction)
 	{

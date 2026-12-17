@@ -19,16 +19,16 @@ char const *mcc_status_explanation(enum mcc_cache_status status)
     case MCC_CACHE_BAD_FILE_SIZE:
         return "Its file is incomplete or has an invalid length. Reinstall the complete map.";
     case MCC_CACHE_BAD_SCRIPT:
-        return "Its script data is invalid or unsupported. Check for an updated map; debug.txt has the failing check.";
+        return "Its script data is invalid or unsupported. Check for an updated map. See debug.txt.";
     case MCC_CACHE_BAD_BSP:
     case MCC_CACHE_BAD_MODEL_RANGE:
-        return "Its level geometry is invalid or unsupported. Check for an updated map; debug.txt has the failing check.";
+        return "Its level geometry is invalid or unsupported. Check for an updated map. See debug.txt.";
     case MCC_CACHE_BAD_BITMAP:
-        return "Its texture data is invalid or unsupported. Check for an updated map; debug.txt has the failing check.";
+        return "Its texture data is invalid or unsupported. Check for an updated map. See debug.txt.";
     case MCC_CACHE_BAD_SOUND:
-        return "Its sound data is invalid or unsupported. Check for an updated map; debug.txt has the failing check.";
+        return "Its sound data is invalid or unsupported. Check for an updated map. See debug.txt.";
     default:
-        return "Its map data is invalid or unsupported. Check for an updated map; debug.txt has the failing check.";
+        return "Its map data is invalid or unsupported. Check for an updated map. See debug.txt.";
     }
 }
 

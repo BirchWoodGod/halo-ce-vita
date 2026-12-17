@@ -190,6 +190,13 @@ symbols in this file:
 #include "cache/cache_files.h" /* port: tag_iterator (light_port_glow_definition_get) */
 #include "units/units.h"
 #include "plasma_lighting.h" /* port: port/linux/game/plasma_lighting.c (Light effects) */
+#ifndef HALO_CONSOLE_NO_LIGHT_EFFECTS
+/* port: the Light effects' own lights' reach (light_compute_bounding_sphere) */
+#include "covenant_emitter_lighting.h"
+#include "covenant_lighting.h"
+#include "muzzle_lighting.h"
+#include "rocket_lighting.h"
+#endif
 #ifdef HALO_CONSOLE_MATCH_LIGHT_LIMITS
 #include "items/weapon_definitions.h" /* port: light_is_flashlight */
 #include "items/weapon_export_function_mode.h"
@@ -1595,7 +1602,11 @@ void lights_preprocess_scene(
 
 					light->rasterizer_light_index = rasterizer_light_submit(
 						&light_parameters);
-					debug_rasterizer_light_count = light->rasterizer_light_index + 1;
+					/* port: not a light the window had no room for (NONE): the
+					count would go to 0, and every object's lights would fail
+					render_objects.c's check of their indices against it */
+					if (light->rasterizer_light_index != NONE)
+						debug_rasterizer_light_count = light->rasterizer_light_index + 1;
 					/* port: the clusters it reaches only through a closed
 					door, from its light partition's sphere, which its passes
 					over the level and the objects there then leave out
@@ -2169,11 +2180,20 @@ static void light_compute_bounding_sphere(
 		: light->radius;
 
 	/* port: the clusters a light of the Light effects reaches, as far as it
-	lights (a glow's radius is its own) */
+	lights (a glow's radius is its own). A muzzle flash, an emitter, a
+	Covenant bolt's or a rocket's light of its own reaches as far as it was
+	made to, not as far as the map's light it borrowed (from GulchCE by
+	chestahh, granted 2026-11-26) */
 	if (maximum)
 	{
 		if (TEST_FLAG(light->flags, _point_light_port_glow_bit))
 			light_radius = MAX(light_radius, light->intensity_scale);
+#ifndef HALO_CONSOLE_NO_LIGHT_EFFECTS
+		light_radius = muzzle_lighting_radius(light_index, light_radius);
+		light_radius = covenant_emitter_lighting_radius(light_index, light_radius);
+		light_radius = covenant_lighting_radius(light_index, light->object_index, light_radius);
+		light_radius = rocket_lighting_radius(light_index, light->object_index, light_radius);
+#endif
 		light_radius = plasma_lighting_radius(light_index, light->object_index, light_radius);
 	}
 
@@ -3146,10 +3166,20 @@ void lights_prepare_for_object_dynamic(
 		lighting->point_light_count = kept;
 	}
 #endif
-	for (light_index = 0; light_index < lighting->point_light_count; light_index++)
+	/* port: as the rasterizer's lights, leaving out any the window had no
+	room for (NONE): an object's list holds only lights that are drawn */
 	{
-		lighting->point_light_indices[light_index] =
-			light_get(lighting->point_light_indices[light_index])->rasterizer_light_index;
+		short kept = 0;
+
+		for (light_index = 0; light_index < lighting->point_light_count; light_index++)
+		{
+			long rasterizer_index =
+				light_get(lighting->point_light_indices[light_index])->rasterizer_light_index;
+
+			if (rasterizer_index != NONE)
+				lighting->point_light_indices[kept++] = rasterizer_index;
+		}
+		lighting->point_light_count = kept;
 	}
 #ifndef HALO_CONSOLE_NO_LIGHT_EFFECTS
 	/* port: a unit (a player, an AI, a vehicle and who rides it, drawn with

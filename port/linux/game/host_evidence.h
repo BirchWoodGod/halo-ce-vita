@@ -12,8 +12,7 @@ or a new machine at an index, starts from zero). No address is kept.
 
 Every check that refuses something of a client calls host_evidence_note
 once, with the sender's machine index and the kind. Nothing here has a
-dependency but the C library; port/linux/tests/host_evidence_test.c tests
-it (tools/test_host_evidence.py).
+dependency but the C library.
 */
 
 #ifndef __HOST_EVIDENCE_H
@@ -49,8 +48,6 @@ enum
 	HOST_EVIDENCE_MACHINES = 128,
 	/* a count stops here */
 	HOST_EVIDENCE_MAXIMUM_COUNT = 999999,
-	/* host_evidence_summary's text, at most, with its end */
-	HOST_EVIDENCE_SUMMARY_SIZE = 160,
 };
 
 /* ---------- prototypes */
@@ -73,8 +70,5 @@ unsigned long host_evidence_total(long machine_index);
 none */
 char const *host_evidence_kind_name(int kind);
 
-/* a machine's counts as text, the kinds it has any of: "movement 3,
-hit_report 1", or "none"; its length */
-int host_evidence_summary(long machine_index, char *text, size_t size);
 
 #endif

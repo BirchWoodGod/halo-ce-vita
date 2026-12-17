@@ -31,12 +31,14 @@ know, which are put right when the map's tags load:
     fills in) and draws only where there is alpha (its shape). Halo PC keeps
     those the other way round, the shape in the color and the fill order in
     alpha. Every bitmap a unit or weapon HUD interface draws as a meter is
-    listed (ce_hud_bitmap_is_meter), and the texture cache has the renderer
-    sample its channels from where Halo PC keeps them (xbox_texture_cache.c,
-    D3DCOMMON_PORT_PC_METER; xbox_textures.c, a texture swizzle; on the
-    original Xbox, a 32-bit one's channels are swapped as it loads and the
-    meter shader reads a compressed one's where they are,
-    rasterizer_xbox_dynavobgeom.c). A meter
+    listed (ce_hud_bitmap_is_meter), and the meter shader reads its
+    channels where Halo PC keeps them (rasterizer_xbox_dynavobgeom.c), and
+    draws it as Chimera does (hud_draw.c, hud_meter_custom_edition). The
+    bitmap itself is drawn as it is, since many custom HUDs draw the same
+    one as a static element too (the meter's empty marks). On the original
+    Xbox, a 32-bit one's channels are swapped as it loads, and the meter
+    shader reads a compressed one's where they are (xbox_texture_cache.c
+    still marks a meter's texture, D3DCOMMON_PORT_PC_METER). A meter
     flagged "use Xbox shading" (MCC's flag, which Chimera reads too) has
     its bitmap in the Xbox's order, as halopc-restored's Xbox order meters
     and custom HUDs do, so its bitmap is not listed and is drawn as the
@@ -66,8 +68,10 @@ hud_definitions.hpp agrees).
 #include "cseries_windows.h"
 #include "errors.h"
 #include "ce_map_checks.h"
+#include "ce_gearbox_maps.h"
 #include "bitmaps/bitmap_group.h"
 #include "bitmaps/bitmaps.h"
+#include "interface/hud_definitions.h"
 #include "rasterizer/rasterizer_swizzle.h"
 #include "rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.h"
 
@@ -76,6 +80,8 @@ hud_definitions.hpp agrees).
 
 #include <stdio.h>
 #include <stdlib.h>
+#include "content_bytes.h"
+#include "content_map_header.h"
 
 /* ---------- constants */
 
@@ -167,15 +173,13 @@ enum
 	BITMAP_SPRITE_SIZE = 0x20,
 	BITMAP_SIZE = 0x30,
 
-	/* ui.map, an Xbox cache file: its header ('head', version 5, its
-	length; its tags' offset and size), its body after the header
-	compressed (zlib), its tags at the Xbox's tag cache's address; its
-	tags' header (the tag instances' address and count) */
-	XBOX_MAP_HEADER_SIZE = 0x800,
-	XBOX_MAP_HEADER_SIGNATURE = 'head',
-	XBOX_MAP_VERSION = 5,
+	/* ui.map, an Xbox cache file (content_map_header.h): its header, its
+	body after the header compressed (zlib), its tags at the Xbox's tag
+	cache's address; its tags' header (the tag instances' address and
+	count) */
+	XBOX_MAP_HEADER_SIZE = CONTENT_MAP_HEADER_SIZE,
 	XBOX_MAP_MAXIMUM_LENGTH = 0x10000000,
-	XBOX_TAG_CACHE_BASE = 0x803a6000,
+	XBOX_TAG_CACHE_BASE = CONTENT_MAP_TAG_BASE_XBOX,
 	XBOX_TAGS_INSTANCES_OFFSET = 0x00,
 	XBOX_TAGS_COUNT_OFFSET = 0x0c,
 	XBOX_MAXIMUM_TAGS = 0x10000,
@@ -251,6 +255,9 @@ static struct
 	byte const *xbox_bitmaps;
 } ce_hud_button_icon_groups[4];
 static long ce_hud_button_icon_group_count;
+/* a Custom Edition map's HUD is loaded: its weapon HUD elements' own
+anchors are honored (ce_hud_child_anchor) */
+static boolean ce_hud_child_anchors;
 
 /* ---------- private code */
 
@@ -260,17 +267,11 @@ unsigned long ce_resources_allocate(unsigned long size);
 unsigned long ce_resources_free_mark(void);
 void ce_resources_free_to(unsigned long mark);
 
-static unsigned long ce_hud_read_long(
-	byte const *data)
-{
-	return *(unsigned long const *)data;
-}
-
 /* the bitmap group a tag reference names in this map's tags, or NULL */
 static byte *ce_hud_bitmap_group(
 	byte const *reference)
 {
-	long tag_index = (long)ce_hud_read_long(reference + TAG_REFERENCE_INDEX_OFFSET);
+	long tag_index = (long)content_u32(reference + TAG_REFERENCE_INDEX_OFFSET);
 	struct ce_tag_instance *instance;
 
 	if (tag_index == -1 || (tag_index & 0xffff) >= ce_hud_tag_count)
@@ -288,10 +289,10 @@ static byte *ce_hud_block_elements(
 	unsigned long element_size,
 	long *count)
 {
-	unsigned long address = ce_hud_read_long(block + TAG_BLOCK_ADDRESS_OFFSET);
+	unsigned long address = content_u32(block + TAG_BLOCK_ADDRESS_OFFSET);
 	byte *elements;
 
-	*count = (long)ce_hud_read_long(block + TAG_BLOCK_COUNT_OFFSET);
+	*count = (long)content_u32(block + TAG_BLOCK_COUNT_OFFSET);
 	if (*count <= 0 || !address)
 		return NULL;
 	elements = *count <= CE_HUD_MAXIMUM_ELEMENTS ? ce_loaded_pointer(address, (unsigned long)*count * element_size) :
@@ -400,8 +401,8 @@ static void ce_hud_meter_bitmap(
 	bitmap_group = ce_hud_bitmap_group(element + ELEMENT_BITMAP_OFFSET);
 	if (!bitmap_group)
 		return;
-	count = (long)ce_hud_read_long(bitmap_group + BITMAP_GROUP_BITMAPS_OFFSET + TAG_BLOCK_COUNT_OFFSET);
-	address = ce_hud_read_long(bitmap_group + BITMAP_GROUP_BITMAPS_OFFSET + TAG_BLOCK_ADDRESS_OFFSET);
+	count = (long)content_u32(bitmap_group + BITMAP_GROUP_BITMAPS_OFFSET + TAG_BLOCK_COUNT_OFFSET);
+	address = content_u32(bitmap_group + BITMAP_GROUP_BITMAPS_OFFSET + TAG_BLOCK_ADDRESS_OFFSET);
 	if (count <= 0 || !address)
 		return;
 	bitmaps = count <= CE_HUD_MAXIMUM_BITMAPS ? ce_loaded_pointer(address, (unsigned long)count * BITMAP_SIZE) : NULL;
@@ -691,7 +692,7 @@ static boolean ce_hud_xbox_button_icons(
 	char path[256];
 	HANDLE file;
 	unsigned long file_size, file_size_high = 0, bytes_read = 0;
-	unsigned long header[6];
+	struct content_map_info header;
 	byte *compressed = NULL, *map = NULL;
 	z_stream stream;
 	boolean inflated = FALSE;
@@ -725,12 +726,12 @@ static boolean ce_hud_xbox_button_icons(
 	}
 	if (compressed && ReadFile(file, compressed, file_size, &bytes_read, NULL) && bytes_read == file_size)
 	{
-		memcpy(header, compressed, sizeof(header));
-		if (header[0] == XBOX_MAP_HEADER_SIGNATURE && header[1] == XBOX_MAP_VERSION &&
-			header[2] > XBOX_MAP_HEADER_SIZE && header[2] <= XBOX_MAP_MAXIMUM_LENGTH &&
-			ce_range_within(header[4], header[5], header[2]))
+		if (content_map_probe(compressed, file_size, &header) && !header.compressed &&
+			header.family == CONTENT_MAP_FAMILY_XBOX && header.file_length > XBOX_MAP_HEADER_SIZE &&
+			header.file_length <= XBOX_MAP_MAXIMUM_LENGTH &&
+			ce_range_within(header.tag_data_offset, header.tag_data_size, header.file_length))
 		{
-			map = system_malloc(header[2]);
+			map = system_malloc(header.file_length);
 		}
 	}
 	CloseHandle(file);
@@ -741,18 +742,18 @@ static boolean ce_hud_xbox_button_icons(
 		stream.next_in = compressed + XBOX_MAP_HEADER_SIZE;
 		stream.avail_in = file_size - XBOX_MAP_HEADER_SIZE;
 		stream.next_out = map + XBOX_MAP_HEADER_SIZE;
-		stream.avail_out = header[2] - XBOX_MAP_HEADER_SIZE;
+		stream.avail_out = header.file_length - XBOX_MAP_HEADER_SIZE;
 		if (inflateInit(&stream) == Z_OK)
 		{
 			int result = inflate(&stream, Z_FINISH);
 
 			inflated = (result == Z_STREAM_END || result == Z_BUF_ERROR) &&
-				stream.total_out == header[2] - XBOX_MAP_HEADER_SIZE;
+				stream.total_out == header.file_length - XBOX_MAP_HEADER_SIZE;
 			inflateEnd(&stream);
 		}
 	}
 	system_free(compressed);
-	ce_xbox_button_icons.ready = inflated && ce_hud_xbox_button_icons_parse(map, header[2]);
+	ce_xbox_button_icons.ready = inflated && ce_hud_xbox_button_icons_parse(map, header.file_length);
 	system_free(map);
 	if (!ce_xbox_button_icons.ready)
 		error(_error_silent, "Custom Edition maps: %s has no button icons this can read; HUD messages draw no "
@@ -904,6 +905,39 @@ static void ce_hud_button_icons(
 	ce_write_long(hud + HUD_GLOBALS_BUTTON_ICONS_OFFSET + TAG_BLOCK_ADDRESS_OFFSET, new_icons);
 }
 
+/* a map on Chimera's list whose bitmaps' HUD scale flags were set by
+mistake (ce_gearbox_maps.c): cleared on its own bitmaps (not those of the
+resource maps), as Chimera clears them (fix/jason_jones_hacks.cpp,
+SnowyMouse; GPL-3.0), before the placements below are scaled by them */
+static void ce_hud_bitmap_scale_flags_clear(
+	void *tag_instances,
+	long tag_count)
+{
+	long index, cleared = 0;
+
+	for (index = 0; index < tag_count; index++)
+	{
+		struct ce_tag_instance const *instance = (struct ce_tag_instance const *)((byte const *)tag_instances +
+			index * CE_TAG_INSTANCE_SIZE);
+		byte *group;
+		unsigned short *flags;
+
+		if (instance->group_tag != 'bitm' || instance->indexed || !instance->base_address)
+			continue;
+		group = ce_loaded_pointer(instance->base_address, BITMAP_GROUP_SIZE);
+		if (!group || !ce_tags_writable(group + BITMAP_GROUP_FLAGS_OFFSET, sizeof(*flags)))
+			continue;
+		flags = (unsigned short *)(group + BITMAP_GROUP_FLAGS_OFFSET);
+		if (*flags & (BITMAP_GROUP_HALF_HUD_SCALE_FLAG | BITMAP_GROUP_FORCE_HIGH_RESOLUTION_SCALE_FLAG))
+		{
+			*flags &= (unsigned short)~(BITMAP_GROUP_HALF_HUD_SCALE_FLAG | BITMAP_GROUP_FORCE_HIGH_RESOLUTION_SCALE_FLAG);
+			cleared++;
+		}
+	}
+	error(_error_silent, "Custom Edition maps: HUD scale flags cleared on %ld bitmaps, as Chimera does for this map",
+		cleared);
+}
+
 /* ---------- public code */
 
 /* a Custom Edition map's HUD interfaces made the Xbox's (cache_files.c),
@@ -920,6 +954,8 @@ void ce_hud_tags_loaded(
 	ce_hud_tag_count = tag_count;
 	ce_hud_placements_halved = 0;
 	ce_tags_guard_begin_loaded(tag_instances, tag_count);
+	if (ce_gearbox_map_relies_on(_ce_look_disable_bitmap_hud_scale_flags))
+		ce_hud_bitmap_scale_flags_clear(tag_instances, tag_count);
 	ce_hud_meter_bitmap_count = 0;
 	/* (the button icons first: a message icons bitmap's bitmaps are moved,
 	and the meters' are listed by where they are) */
@@ -986,6 +1022,7 @@ void ce_hud_tags_loaded(
 			break;
 		}
 	}
+	ce_hud_child_anchors = TRUE;
 	error(_error_silent, "Custom Edition maps: %ld HUD placements at half their scale or less, %ld meter bitmaps sampled in "
 		"Halo PC's channels", ce_hud_placements_halved, ce_hud_meter_bitmap_count);
 	ce_tags_guard_end();
@@ -1000,6 +1037,22 @@ void ce_hud_tags_unloaded(
 {
 	ce_hud_meter_bitmap_count = 0;
 	ce_hud_button_icon_group_count = 0;
+	ce_hud_child_anchors = FALSE;
+}
+
+/* a weapon HUD element's own anchor (the "anchor" MCC put in its header's
+pad: 0 from its parent's, 1 to 9 the nine anchors) on the Custom Edition
+map loaded: the corner it is drawn from (_hud_anchor_top_left to
+_hud_anchor_center), or NONE to keep its parent's. As Chimera reads them
+(SnowyMouse's, GPL-3.0; its behavior, not its code): the four corners and
+the middle. The middles of the edges (6 to 9), which the Xbox's renderer
+has no case for, and any other value keep the parent's, as they did */
+short ce_hud_child_anchor(
+	short child_anchor)
+{
+	if (!ce_hud_child_anchors || child_anchor < 1 || child_anchor > _hud_anchor_center + 1)
+		return NONE;
+	return (short)(child_anchor - 1);
 }
 
 /* the blocks of a weapon HUD interface's crosshairs or overlays, and their

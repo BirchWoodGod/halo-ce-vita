@@ -72,6 +72,7 @@ player's), the sizes, which checks passed or failed, and the result.
 */
 
 #include "platform.h"
+#include "../game/game_assets.h"
 #include "port_config.h"
 #include "map_archive.h"
 #include "map_compressed.h"
@@ -280,7 +281,7 @@ static int receive(const char *url, const char *path, int *status, char *error, 
 		free(buffer);
 		if (file != INVALID_HANDLE_VALUE)
 			CloseHandle(file);
-		snprintf(error, (size_t)error_size, "could not write into maps_quarantine");
+		snprintf(error, (size_t)error_size, "could not write into " GAME_ASSETS_SHOWN_QUARANTINE);
 		return 0;
 	}
 	set_phase(MAP_DOWNLOAD_RECEIVING, 0, length > 0 ? (unsigned int)length : 0);
@@ -312,7 +313,7 @@ static int receive(const char *url, const char *path, int *status, char *error, 
 		}
 		if (!WriteFile(file, buffer, (DWORD)count, &written, NULL) || written != (DWORD)count)
 		{
-			snprintf(error, (size_t)error_size, "could not write into maps_ce (is the disk full?)");
+			snprintf(error, (size_t)error_size, "could not write into " GAME_ASSETS_SHOWN_CE " (is the disk full?)");
 			ok = 0;
 			break;
 		}
@@ -353,7 +354,7 @@ static int expand_download(const char *file, const char *partial_path, HANDLE *m
 	DeleteFileA(partial_path);
 	if (ok && !MoveFileA(expanded, partial_path))
 	{
-		snprintf(error, (size_t)error_size, "could not write into maps_quarantine");
+		snprintf(error, (size_t)error_size, "could not write into " GAME_ASSETS_SHOWN_QUARANTINE);
 		ok = 0;
 	}
 	if (!ok)
@@ -522,7 +523,7 @@ static int unpack_and_check(const char *file, int hashed, unsigned int prefix, c
 	if (files.map == INVALID_HANDLE_VALUE)
 	{
 		CloseHandle(files.archive);
-		snprintf(error, (size_t)error_size, "could not write into maps_quarantine");
+		snprintf(error, (size_t)error_size, "could not write into " GAME_ASSETS_SHOWN_QUARANTINE);
 		return 0;
 	}
 	memset(&io, 0, sizeof(io));
@@ -864,7 +865,7 @@ static const char *placed(const char *installed, const char *path, unsigned int 
 	if (expected && (!map_file_hash_prefix(path, &found) || found != expected))
 	{
 		DeleteFileA(path);
-		snprintf(error, (size_t)error_size, "maps_ce/%s.map was not the same after it was put in place", installed);
+		snprintf(error, (size_t)error_size, GAME_ASSETS_SHOWN_CE "/%s.map was not the same after it was put in place", installed);
 		platform_log("map download: %s", error);
 		return NULL;
 	}
@@ -898,7 +899,7 @@ static const char *put_in_place(const char *name, const char *asked, int hashed,
 	last_error = GetLastError();
 	if (last_error != ERROR_ALREADY_EXISTS)
 	{
-		snprintf(error, (size_t)error_size, "maps_ce/%s.map could not be put in place (error %lu)", installed,
+		snprintf(error, (size_t)error_size, GAME_ASSETS_SHOWN_CE "/%s.map could not be put in place (error %lu)", installed,
 			(unsigned long)last_error);
 		platform_log("map download: %s", error);
 		return NULL;
@@ -924,7 +925,7 @@ static const char *put_in_place(const char *name, const char *asked, int hashed,
 		beside[0] = 0;
 	if (beside[0])
 	{
-		platform_log("map download: maps_ce/%s.map is there already, another version: putting this one in "
+		platform_log("map download: " GAME_ASSETS_SHOWN_CE "/%s.map is there already, another version: putting this one in "
 			"%s.map", hashed ? asked : name, beside);
 		final_path(beside, path);
 		if (MoveFileA(partial_path, path))
@@ -942,17 +943,17 @@ static const char *put_in_place(const char *name, const char *asked, int hashed,
 				DeleteFileA(partial_path);
 				return beside;
 			}
-			snprintf(error, (size_t)error_size, "maps_ce/%s.map is in the way: another file of that name", beside);
+			snprintf(error, (size_t)error_size, GAME_ASSETS_SHOWN_CE "/%s.map is in the way: another file of that name", beside);
 		}
 		else
 		{
-			snprintf(error, (size_t)error_size, "maps_ce/%s.map could not be put in place (error %lu)", beside,
+			snprintf(error, (size_t)error_size, GAME_ASSETS_SHOWN_CE "/%s.map could not be put in place (error %lu)", beside,
 				(unsigned long)last_error);
 		}
 		platform_log("map download: %s", error);
 		return NULL;
 	}
-	snprintf(error, (size_t)error_size, "maps_ce/%s.map is there already, and this one's version isn't known", name);
+	snprintf(error, (size_t)error_size, GAME_ASSETS_SHOWN_CE "/%s.map is there already, and this one's version isn't known", name);
 	platform_log("map download: %s", error);
 	return installed;
 }
@@ -1063,9 +1064,9 @@ static void *download_thread(void *argument)
 	snprintf(map_download.installed, sizeof(map_download.installed), "%s", installed);
 	pthread_mutex_unlock(&map_download.lock);
 	if (installed != name)
-		platform_log("map download: %s installed in maps_ce as %s.map", name, installed);
+		platform_log("map download: %s installed in " GAME_ASSETS_SHOWN_CE " as %s.map", name, installed);
 	else
-		platform_log("map download: %s.map installed in maps_ce", name);
+		platform_log("map download: %s.map installed in " GAME_ASSETS_SHOWN_CE, name);
 	finish(MAP_DOWNLOAD_DONE, NULL);
 	return NULL;
 }
@@ -1185,7 +1186,7 @@ static void *host_install_thread(void *argument)
 	pthread_mutex_lock(&map_download.lock);
 	snprintf(map_download.installed, sizeof(map_download.installed), "%s", installed);
 	pthread_mutex_unlock(&map_download.lock);
-	platform_log("map download: %s.map from the host passed its checks; installed in maps_ce as %s.map", name,
+	platform_log("map download: %s.map from the host passed its checks; installed in " GAME_ASSETS_SHOWN_CE " as %s.map", name,
 		installed);
 	map_host_report(name, (unsigned int)size, sha256, map_hash);
 	finish(MAP_DOWNLOAD_DONE, NULL);
@@ -1217,7 +1218,8 @@ int map_download_setting(void)
 
 void map_download_set_setting(int setting)
 {
-	config_write("network.map_downloads", map_archive_setting_word(setting));
+	/* (MAP DOWNLOADS, for playlists too: config_map_downloads_choose) */
+	config_map_downloads_choose(map_archive_setting_word(setting));
 }
 
 int map_download_possible(const char *name)
@@ -1320,18 +1322,6 @@ void map_download_reset(void)
 	if (!map_download.running)
 		memset(&map_download.progress, 0, sizeof(map_download.progress));
 	pthread_mutex_unlock(&map_download.lock);
-}
-
-/* ---------- from the host */
-
-int map_download_host_setting_from(const char *text)
-{
-	return map_host_setting_from(text);
-}
-
-const char *map_download_host_setting_word(int setting)
-{
-	return map_host_setting_word(setting);
 }
 
 int map_download_host_setting(void)
@@ -1469,7 +1459,7 @@ void map_download_host_sweep(void)
 	while (FindNextFileA(find, &data));
 	CloseHandle(find);
 	if (count)
-		platform_log("map download: deleted %d file%s left in maps_quarantine", count, count == 1 ? "" : "s");
+		platform_log("map download: deleted %d file%s left in " GAME_ASSETS_SHOWN_QUARANTINE, count, count == 1 ? "" : "s");
 #endif
 }
 

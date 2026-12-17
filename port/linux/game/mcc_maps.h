@@ -14,8 +14,9 @@ GulchCE's mcc_maps is read when there is no maps_mcc (mcc_maps_directory) */
 char const *mcc_maps_directory(void);
 char const *mcc_maps_folder(void);
 void mcc_maps_rescan(void);
+/* changes with each mcc_maps_rescan (a Workshop download, a new list) */
+unsigned long mcc_maps_rescan_count(void);
 short mcc_maps_count(boolean multiplayer_only);
-short mcc_maps_index(short row, boolean multiplayer_only);
 /* Exact scenario-type lists; display indices still use the full catalog. */
 short mcc_maps_type_count(boolean campaign);
 short mcc_maps_type_index(short row, boolean campaign);
@@ -42,32 +43,11 @@ boolean mcc_maps_take_first_focus(void);
 /* The title of the Steam Workshop item with this id when it is subscribed here and has one. */
 boolean mcc_maps_workshop_title(char const *item_id, char *title, unsigned size);
 
-/* Menu-only views. Identities, not catalog indices, survive a rescan. */
-#include "../src/workshop_collections.h"
-#define MCC_MAP_BROWSER_MAXIMUM (MCC_MAPS_MAXIMUM * WORKSHOP_COLLECTION_MAXIMUM_PER_ITEM)
-struct mcc_map_browser
-{
-	/* the open folder: a package, or a Workshop collection (`collection`, its number in group); "" at the top */
-	char package[64], selected[64];
-	short entries[MCC_MAP_BROWSER_MAXIMUM];
-	/* a folder row's collection (workshop_collections.h), or NONE for a package's */
-	short groups[MCC_MAP_BROWSER_MAXIMUM];
-	boolean folders[MCC_MAP_BROWSER_MAXIMUM];
-	short count, chosen, group, selected_group;
-	boolean campaign, collection, selected_folder;
-};
-
-void mcc_map_browser_open(struct mcc_map_browser *browser, boolean campaign);
-void mcc_map_browser_select(struct mcc_map_browser *browser, short row);
-boolean mcc_map_browser_enter(struct mcc_map_browser *browser, short row);
-boolean mcc_map_browser_back(struct mcc_map_browser *browser);
-short mcc_map_browser_index(struct mcc_map_browser const *browser, short row);
-void mcc_map_browser_text(struct mcc_map_browser const *browser, short row, wchar_t text[64]);
-
 #if defined(HALO_MCC) && !HALO_MCC
 /* no MCC maps in this build (HALO_MCC, halo_port_features.h): the hooks
 the shared code calls do nothing, their arguments unevaluated */
 #define mcc_maps_rescan() ((void)0)
+#define mcc_maps_rescan_count() ((unsigned long)0)
 #define mcc_maps_campaign(a0) ((void)sizeof(a0), (boolean)0)
 #define mcc_maps_count(a0) ((void)sizeof(a0), (short)0)
 #define mcc_maps_description(a0) ((void)sizeof(a0), (wchar_t const *)L"")

@@ -1598,4 +1598,188 @@ int delta_profile_parse_join(const char *text, char *link, int size)
 	return 1;
 }
 
+/* ---------- matchmaking (/v1/match) */
+
+static void read_match_playlist(struct reader *reader, struct social_match_playlist *playlist)
+{
+	char key[32];
+	int first = 1;
+
+	memset(playlist, 0, sizeof(*playlist));
+	if (!take(reader, '{'))
+	{
+		skip_value(reader, 0);
+		return;
+	}
+	while (!reader->failed && member(reader, key, sizeof(key), &first))
+	{
+		if (!strcmp(key, "id"))
+			text_value(reader, playlist->id, sizeof(playlist->id));
+		else if (!strcmp(key, "name"))
+			text_value(reader, playlist->name, sizeof(playlist->name));
+		else if (!strcmp(key, "teams"))
+			playlist->teams = int_value(reader);
+		else if (!strcmp(key, "min_players"))
+			playlist->minimum = int_value(reader);
+		else if (!strcmp(key, "max_players"))
+			playlist->maximum = int_value(reader);
+		else if (!strcmp(key, "largest_party"))
+			playlist->largest_party = int_value(reader);
+		else if (!strcmp(key, "searching"))
+			playlist->searching = int_value(reader);
+		else if (!strcmp(key, "needs") && take(reader, '['))
+		{
+			int item_first = 1;
+
+			/* (the map sets one of which it needs: names alone, as many
+			as fit) */
+			while (!reader->failed && item(reader, &item_first))
+			{
+				char set[SOCIAL_MATCH_SET_SIZE];
+
+				text_value(reader, set, sizeof(set));
+				if (set[0] && playlist->need_count < SOCIAL_MATCH_SETS)
+					memcpy(playlist->needs[playlist->need_count++], set, sizeof(set));
+			}
+		}
+		else
+			skip_value(reader, 1);
+	}
+	if (playlist->searching < 0)
+		playlist->searching = 0;
+}
+
+static void read_match_search(struct reader *reader, struct social_match *match)
+{
+	char key[32], server[16];
+	int first = 1;
+
+	if (!take(reader, '{'))
+	{
+		skip_value(reader, 0);
+		return;
+	}
+	while (!reader->failed && member(reader, key, sizeof(key), &first))
+	{
+		if (!strcmp(key, "playlist"))
+			text_value(reader, match->playlist, sizeof(match->playlist));
+		else if (!strcmp(key, "seconds"))
+			match->seconds = int_value(reader);
+		else if (!strcmp(key, "leader"))
+			match->leader = boolean_value(reader);
+		else if (!strcmp(key, "searching"))
+			match->searching = int_value(reader);
+		else if (!strcmp(key, "server"))
+		{
+			text_value(reader, server, sizeof(server));
+			match->looking = !strcmp(server, "looking");
+		}
+		else
+			skip_value(reader, 1);
+	}
+}
+
+static void read_match_found(struct reader *reader, struct social_match *match)
+{
+	char key[32];
+	int first = 1;
+
+	match->team = -1;
+	if (!take(reader, '{'))
+	{
+		skip_value(reader, 0);
+		return;
+	}
+	while (!reader->failed && member(reader, key, sizeof(key), &first))
+	{
+		if (!strcmp(key, "match"))
+			text_value(reader, match->match, sizeof(match->match));
+		else if (!strcmp(key, "playlist"))
+			text_value(reader, match->playlist, sizeof(match->playlist));
+		else if (!strcmp(key, "map"))
+			text_value(reader, match->map, sizeof(match->map));
+		else if (!strcmp(key, "game_type"))
+			text_value(reader, match->game_type, sizeof(match->game_type));
+		else if (!strcmp(key, "team"))
+		{
+			space(reader);
+			if (literal(reader, "null"))
+				match->team = -1;
+			else
+				match->team = int_value(reader);
+		}
+		else if (!strcmp(key, "join"))
+			text_value(reader, match->join, sizeof(match->join));
+		else if (!strcmp(key, "ticket"))
+			text_value(reader, match->ticket, sizeof(match->ticket));
+		else if (!strcmp(key, "expires"))
+			match->expires = number_value(reader);
+		else
+			skip_value(reader, 1);
+	}
+}
+
+int delta_profile_parse_match(const char *text, struct social_match *match)
+{
+	struct reader reader;
+	char key[32], state[16];
+	int first = 1, found = 0;
+
+	memset(match, 0, sizeof(*match));
+	match->team = -1;
+	reader.at = text ? text : "";
+	reader.failed = 0;
+	if (!take(&reader, '{'))
+		return 0;
+	while (!reader.failed && member(&reader, key, sizeof(key), &first))
+	{
+		int item_first = 1;
+
+		if (!strcmp(key, "playlists") && take(&reader, '['))
+		{
+			struct social_match_playlist skipped;
+
+			found = 1;
+			while (!reader.failed && item(&reader, &item_first))
+			{
+				if (match->playlist_count < SOCIAL_MATCH_PLAYLISTS)
+				{
+					read_match_playlist(&reader, &match->playlists[match->playlist_count]);
+					if (match->playlists[match->playlist_count].id[0] && match->playlists[match->playlist_count].name[0])
+						match->playlist_count++;
+				}
+				else
+					read_match_playlist(&reader, &skipped);
+			}
+		}
+		else if (!strcmp(key, "state"))
+		{
+			text_value(&reader, state, sizeof(state));
+			match->has_state = 1;
+			match->state = !strcmp(state, "searching") ? SOCIAL_MATCH_SEARCHING : !strcmp(state, "found") ?
+				SOCIAL_MATCH_FOUND : !strcmp(state, "no_game") ? SOCIAL_MATCH_NO_GAME : SOCIAL_MATCH_IDLE;
+		}
+		else if (!strcmp(key, "search"))
+			read_match_search(&reader, match);
+		else if (!strcmp(key, "found"))
+			read_match_found(&reader, match);
+		else if (!strcmp(key, "poll_seconds"))
+			match->poll_seconds = int_value(&reader);
+		else
+			skip_value(&reader, 1);
+	}
+	if (reader.failed || (!found && !match->has_state))
+	{
+		memset(match, 0, sizeof(*match));
+		return 0;
+	}
+	/* (a found game without its link or ticket is not one to join) */
+	if (match->state == SOCIAL_MATCH_FOUND && (strncmp(match->join, "halo://join/", 12) ||
+		strlen(match->ticket) != 2 * SOCIAL_MATCH_TICKET_BYTES || !match->match[0]))
+	{
+		match->state = SOCIAL_MATCH_SEARCHING;
+	}
+	return 1;
+}
+
 #endif

@@ -300,6 +300,14 @@ void network_connection_get_address(void *connection, struct transport_address *
 
 /* (the lobby's budget, Delta's join mark, map sharing and the distributed
 netcode: their own targets) */
+byte network_distributed_lobby_message(int machine_index, void const *message, word size, byte from_stream)
+{
+	(void)machine_index;
+	(void)message;
+	(void)size;
+	(void)from_stream;
+	return 0;
+}
 void network_distributed_handle_message(int machine_index, word const *message, word size)
 {
 	(void)machine_index;

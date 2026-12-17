@@ -21,7 +21,7 @@ from tools.console_build import (GAME_ROOT, add_console_arguments, console_confi
 from tools.linux_build import generate_linux_build, linux_configure_inputs
 from tools.linux64_build import generate_linux64_build, linux64_configure_inputs
 from tools.macos_build import generate_macos_build, macos_configure_inputs
-from tools.server_build import generate_server_build, server_configure_inputs
+from tools.server_build import generate_server_build, server_configure_inputs, server_module_inputs
 from tools.unix64_build import generate_unix64_build, unix64_configure_inputs, unix_host
 from tools.update_sign import header_keys
 from tools.version import commit_inputs, release_build
@@ -73,9 +73,6 @@ parser.add_argument(
     "HALO_RENDERER=bgfx chooses at run time (OpenGL is the default). It fetches bgfx, bx and bimg at pinned "
     "commits into build/bgfx",
 )
-# (--renderer=bgfx, from when only a macOS build made for it had the renderer:
-# kept for the scripts that still ask for it; --renderer=gl leaves it out)
-parser.add_argument("--renderer", choices=["gl", "bgfx"], help=argparse.SUPPRESS)
 parser.add_argument(
     "--console-limits",
     action="store_true",
@@ -88,7 +85,17 @@ parser.add_argument(
     action="store_true",
     help="the 32-bit Linux build (ninja linux) with its Xbox memory window wherever HALO_WINDOW_BASE puts it "
     "(HALO_WINDOW_REBASE: source/cseries/xbox_address.h), to test on the desktop what the Switch's guest "
-    "does; never a build to ship",
+    "does, never a build to ship; and the 32-bit Windows build (ninja windows) with its window wherever it "
+    "fits (or where HALO_WINDOW_BASE puts it), which Chupathingy32 ships: 32-bit Windows keeps 0x80000000 "
+    "up for itself",
+)
+parser.add_argument(
+    "--ark",
+    action=argparse.BooleanOptionalAction,
+    default=False,
+    help="the 32-bit Linux desktop build (ninja linux): Project Ark, an early mode (HALO_ARK; "
+    "port/linux/game/ark_mode.c and port/linux/game/ark), built in only with --ark; without it every unit "
+    "is as it is without the mode",
 )
 parser.add_argument(
     "--packaged",
@@ -163,10 +170,16 @@ parser.add_argument(
     "Physics they need (port/third_party/jolt, C++17): for a toolchain that cannot build Jolt. The setting and "
     "its menu rows are left out too",
 )
-# (the default since every desktop build plays the movies; kept for the
-# scripts that still ask for it)
-parser.add_argument("--with-ffmpeg", dest="with_ffmpeg", action="store_true", help=argparse.SUPPRESS)
-parser.set_defaults(with_ffmpeg=True)
+parser.add_argument(
+    "--server-module",
+    metavar="DIR",
+    type=Path,
+    action="append",
+    default=[],
+    help="the dedicated server (ninja server) with a server module's units: every C file under DIR, compiled as "
+    "port/linux/game's are, with the defines in DIR/server_module.json (tools/server_build.py, docs/building.md). "
+    "A module lives in its own repository, with the game as its submodule; without one the server is as it is",
+)
 add_console_arguments(parser)
 for port in console_ports:
     if hasattr(port.module, "add_arguments"):
@@ -188,9 +201,10 @@ sln = SimpleNamespace(
     game_browser=args.game_browser,
     console_limits=args.console_limits,
     window_rebase=args.window_rebase,
+    ark=args.ark,
     packaged=args.packaged,
     port_lto=args.lto,
-    with_bgfx=args.with_bgfx and args.renderer != "gl",
+    with_bgfx=args.with_bgfx,
     port_portable=args.portable,
     port_pgo=args.pgo,
     port_pgo_profile=args.pgo_profile,
@@ -199,6 +213,7 @@ sln = SimpleNamespace(
     android_guest_cc=args.android_guest_cc,
     with_ffmpeg=args.with_ffmpeg,
     with_ragdolls=args.with_ragdolls,
+    server_modules=args.server_module,
     console_no_debug_asserts=args.console_no_debug_asserts,
     console_debug_tools=args.console_debug_tools,
     console_checkpoint_trace=args.console_checkpoint_trace,
@@ -264,6 +279,7 @@ n.build(
             *windows_configure_inputs(),
             *macos_configure_inputs(),
             *server_configure_inputs(),
+            *server_module_inputs(sln),
         ]),
         *(console_configure_inputs(console_ports) if console_ports else []),
         # (the commit the builds record: tools/version.py)

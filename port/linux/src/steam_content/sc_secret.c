@@ -185,6 +185,12 @@ void sc_secret_delete(const char *account)
 #elif !defined(__ANDROID__)
 
 #include <dlfcn.h>
+#include <errno.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 /* libsecret's public ABI (libsecret-1.so.0), declared here so that nothing
 is needed to build: the store is used only where the desktop has it */
@@ -238,6 +244,142 @@ static int secret_ready(void)
 	return secret.store != NULL;
 }
 
+/* libsecret is called in a child process. On some desktops a lookup ends in
+glib aborting (a keyring service that answers in a way glib treats as fatal,
+or two copies of glib in one process), which would take the whole game down
+at the main menu (#2469). A child that dies, or waits too long on a keyring
+that asks to be unlocked, only means "not in the store": the parent never
+calls into glib. */
+#define SECRET_WAIT_MS 30000
+
+enum
+{
+	_secret_get,
+	_secret_put,
+	_secret_delete
+};
+
+static int secret_child(int operation, const char *account, const char *token, int output)
+{
+	static const int crash_signals[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT, SIGTRAP, SIGALRM };
+	void *error = NULL;
+	size_t index;
+	int ok = 0;
+
+	/* (the game's crash handler stays out of the child: a crash here is not the game's) */
+	for (index = 0; index < sizeof(crash_signals) / sizeof(crash_signals[0]); index++)
+		signal(crash_signals[index], SIG_DFL);
+	if (operation == _secret_get)
+	{
+		char *found = secret.lookup(&schema, NULL, &error, "account", account, NULL);
+
+		if (found)
+		{
+			size_t length = strlen(found);
+
+			ok = !error && write(output, found, length) == (ssize_t)length;
+			secret.free_password(found);
+		}
+	}
+	else if (operation == _secret_put)
+	{
+		ok = secret.store(&schema, "default", "Chupathingy Steam link", token, NULL, &error, "account", account,
+			NULL) && !error;
+	}
+	else
+	{
+		secret.clear(&schema, NULL, &error, "account", account, NULL);
+		ok = !error;
+	}
+	return ok;
+}
+
+static int secret_call(int operation, const char *account, const char *token, char *found, size_t size)
+{
+	static int reported;
+	char reply[2048];
+	size_t length = 0;
+	int pipes[2], status = 0, waited = 0, timed_out = 0;
+	pid_t child;
+
+	if (!secret_ready() || pipe(pipes) != 0)
+		return 0;
+	child = fork();
+	if (child < 0)
+	{
+		close(pipes[0]);
+		close(pipes[1]);
+		return 0;
+	}
+	if (child == 0)
+	{
+		close(pipes[0]);
+		_exit(secret_child(operation, account, token, pipes[1]) ? 0 : 1);
+	}
+	close(pipes[1]);
+	for (;;)
+	{
+		struct pollfd wait = { pipes[0], POLLIN, 0 };
+		int ready = poll(&wait, 1, 100);
+		ssize_t count;
+
+		if (ready < 0 && errno == EINTR)
+			continue;
+		if (ready == 0)
+		{
+			waited += 100;
+			if (waited < SECRET_WAIT_MS)
+				continue;
+			timed_out = 1;
+			kill(child, SIGKILL);
+			break;
+		}
+		if (ready < 0)
+			break;
+		count = read(pipes[0], reply + length, sizeof(reply) - 1 - length);
+		if (count < 0 && errno == EINTR)
+			continue;
+		if (count <= 0)
+			break;
+		length += (size_t)count;
+		if (length >= sizeof(reply) - 1)
+		{
+			kill(child, SIGKILL);
+			break;
+		}
+	}
+	close(pipes[0]);
+	while (waitpid(child, &status, 0) < 0 && errno == EINTR)
+	{
+	}
+	if (!timed_out && WIFEXITED(status) && WEXITSTATUS(status) == 0)
+	{
+		if (operation != _secret_get)
+		{
+			memset(reply, 0, sizeof(reply));
+			return 1;
+		}
+		if (length > 0 && length < size && length < sizeof(reply) - 1)
+		{
+			memcpy(found, reply, length);
+			found[length] = 0;
+			memset(reply, 0, sizeof(reply));
+			return 1;
+		}
+	}
+	memset(reply, 0, sizeof(reply));
+	if (!reported && (timed_out || WIFSIGNALED(status)))
+	{
+		/* (once a run) */
+		reported = 1;
+		if (timed_out)
+			sc_log("Steam: the desktop's keyring didn't answer in %d s", SECRET_WAIT_MS / 1000);
+		else
+			sc_log("Steam: the desktop's keyring stopped (signal %d)", WTERMSIG(status));
+	}
+	return 0;
+}
+
 const char *sc_secret_store_name(void)
 {
 	return secret_ready() ? "your desktop's keyring" : NULL;
@@ -245,52 +387,17 @@ const char *sc_secret_store_name(void)
 
 int sc_secret_put(const char *account, const char *token)
 {
-	void *error = NULL;
-	int ok;
-
-	if (!secret_ready())
-		return 0;
-	ok = secret.store(&schema, "default", "Chupathingy Steam link", token, NULL, &error, "account", account, NULL);
-	if (error)
-	{
-		secret.free_error(error);
-		ok = 0;
-	}
-	return ok;
+	return secret_call(_secret_put, account, token, NULL, 0);
 }
 
 int sc_secret_get(const char *account, char *token, size_t size)
 {
-	void *error = NULL;
-	char *found;
-	int ok = 0;
-
-	if (!secret_ready())
-		return 0;
-	found = secret.lookup(&schema, NULL, &error, "account", account, NULL);
-	if (error)
-		secret.free_error(error);
-	if (found)
-	{
-		if (strlen(found) < size)
-		{
-			snprintf(token, size, "%s", found);
-			ok = 1;
-		}
-		secret.free_password(found);
-	}
-	return ok;
+	return secret_call(_secret_get, account, NULL, token, size);
 }
 
 void sc_secret_delete(const char *account)
 {
-	void *error = NULL;
-
-	if (!secret_ready())
-		return;
-	secret.clear(&schema, NULL, &error, "account", account, NULL);
-	if (error)
-		secret.free_error(error);
+	secret_call(_secret_delete, account, NULL, NULL, 0);
 }
 
 #else

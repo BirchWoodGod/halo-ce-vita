@@ -18,6 +18,15 @@ struct race_globals;
 
 void race_flags_make_unique(
 	void);
+#if defined(HALO_SERVER) || defined(HALO_LUA)
+/* port: Race's state (game_engine_race.c) */
+void game_engine_race_get_state(
+	long const **first_flags,
+	long const **lap_flags,
+	long const **team_laps,
+	unsigned long *lap_completed_value,
+	long *rally_flag);
+#endif
 
 /* ---------- globals */
 

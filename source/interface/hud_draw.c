@@ -272,7 +272,10 @@ struct rasterizer_meter_parameters
 	pixel32 flash_color;
 	boolean flash_color_is_negative;
 	boolean tint_mode_2;
-	byte pad12[2];
+	/* port: a Custom Edition meter's minimum alpha, as a byte, or zero
+	(rasterizer_xbox_dynavobgeom.c) */
+	byte port_minimum_alpha;
+	byte pad13;
 	pixel32 tint_color;
 	real gradient;
 };
@@ -659,6 +662,95 @@ static boolean hud_point_sampled(
 		xy_scale->j == 1.0f;
 }
 
+/* the rasterizer's combine for a multitexture overlay's blending function */
+static short hud_multitexture_blend_code(
+	short blending_function)
+{
+	switch (blending_function)
+	{
+	case _hud_multitexture_overlay_blend_function_add:
+		return _shader_framebuffer_blend_function_alpha_blend;
+	case _hud_multitexture_overlay_blend_function_subtract:
+		return _shader_framebuffer_blend_function_double_multiply;
+	case _hud_multitexture_overlay_blend_function_multiply:
+		return _shader_framebuffer_blend_function_multiply;
+	case _hud_multitexture_overlay_blend_function_multiply2x:
+		return _shader_framebuffer_blend_function_add;
+	case _hud_multitexture_overlay_blend_function_dot:
+		return _shader_framebuffer_blend_function_subtract;
+	}
+	return _shader_framebuffer_blend_function_alpha_blend;
+}
+
+#ifdef HALO_CUSTOM_EDITION
+#include "opensauce.h"
+#include "ce_gearbox_maps.h" /* port/linux/game/ce_gearbox_maps.c */
+
+/* port: Halo PC picks the pixel shader of a three map overlay from a list of
+its 25 pairs of blending functions (add, dot, multiply, multiply 2x, subtract
+for each of the two), but one place too early: it draws the pair before the
+one the tag asks for, and for add then add the first map alone. Chimera
+fixes the order for every map and keeps Halo PC's order only for a list of
+older Custom Edition maps (matched by name and tag checksum), and so do we:
+those on its list that rely on it (port/linux/game/ce_gearbox_maps.c, from
+Chimera's fix/multitexture_overlay_fix.cpp by SnowyMouse, Aerocatia and
+Cambidd; GPL-3.0). OpenSauce maps (SPV3's) were made against Halo PC's
+order, so we keep it for them too: their overlays are drawn with the pair
+Halo PC draws (SPV3's dynamic reticles drew a flat square at the crosshair
+with the pair asked for). FALSE, and the overlay drawn as the Xbox draws
+it, for any other map. Two map overlays are left as they are: Halo PC's
+second pair there reads a texture stage nothing set. */
+static boolean hud_multitexture_overlay_gearbox_pair(
+	short const blending_function[2],
+	short pc_blending_function[2],
+	boolean *first_map_only)
+{
+	/* each blending function's place in Halo PC's list, and back */
+	static short const place[NUMBER_OF_HUD_MULTITEXTURE_OVERLAY_BLEND_FUNCTIONS] =
+	{
+		0, /* add */
+		4, /* subtract */
+		2, /* multiply */
+		3, /* multiply 2x */
+		1, /* dot */
+	};
+	static short const function_at[NUMBER_OF_HUD_MULTITEXTURE_OVERLAY_BLEND_FUNCTIONS] =
+	{
+		_hud_multitexture_overlay_blend_function_add,
+		_hud_multitexture_overlay_blend_function_dot,
+		_hud_multitexture_overlay_blend_function_multiply,
+		_hud_multitexture_overlay_blend_function_multiply2x,
+		_hud_multitexture_overlay_blend_function_subtract,
+	};
+	/* (said once for each map loaded: ce_gearbox_maps_loads) */
+	static unsigned long logged_load = 0;
+	boolean listed = ce_gearbox_map_relies_on(_ce_look_gearbox_multitexture_blend_modes);
+	short pair;
+
+	if ((!opensauce_map_active() && !listed) ||
+		blending_function[0] < 0 || blending_function[0] >= NUMBER_OF_HUD_MULTITEXTURE_OVERLAY_BLEND_FUNCTIONS ||
+		blending_function[1] < 0 || blending_function[1] >= NUMBER_OF_HUD_MULTITEXTURE_OVERLAY_BLEND_FUNCTIONS)
+	{
+		return FALSE;
+	}
+	if (logged_load != ce_gearbox_maps_loads())
+	{
+		logged_load = ce_gearbox_maps_loads();
+		error(_error_silent, "%s: HUD multitexture overlays drawn with Halo PC's blending functions",
+			listed ? "Custom Edition map on Chimera's list" : "OpenSauce map");
+	}
+	pair = place[blending_function[0]] * NUMBER_OF_HUD_MULTITEXTURE_OVERLAY_BLEND_FUNCTIONS +
+		place[blending_function[1]] - 1;
+	*first_map_only = pair < 0;
+	if (pair >= 0)
+	{
+		pc_blending_function[0] = function_at[pair / NUMBER_OF_HUD_MULTITEXTURE_OVERLAY_BLEND_FUNCTIONS];
+		pc_blending_function[1] = function_at[pair % NUMBER_OF_HUD_MULTITEXTURE_OVERLAY_BLEND_FUNCTIONS];
+	}
+	return TRUE;
+}
+#endif
+
 static void hud_draw_multitexture_overlay(
 	struct multitexture_overlay_hud_element_definition const *overlay,
 	short local_player_index,
@@ -796,33 +888,8 @@ static void hud_draw_multitexture_overlay(
 				&parameters.map1_to_2_blend_function
 			};
 
-			switch (overlay->map_blending_function[map_index])
-			{
-			case _hud_multitexture_overlay_blend_function_add:
-				*out_modes[map_index] =
-					_shader_framebuffer_blend_function_alpha_blend;
-				break;
-
-			case _hud_multitexture_overlay_blend_function_subtract:
-				*out_modes[map_index] =
-					_shader_framebuffer_blend_function_double_multiply;
-				break;
-
-			case _hud_multitexture_overlay_blend_function_multiply:
-				*out_modes[map_index] =
-					_shader_framebuffer_blend_function_multiply;
-				break;
-
-			case _hud_multitexture_overlay_blend_function_multiply2x:
-				*out_modes[map_index] =
-					_shader_framebuffer_blend_function_add;
-				break;
-
-			case _hud_multitexture_overlay_blend_function_dot:
-				*out_modes[map_index] =
-					_shader_framebuffer_blend_function_subtract;
-				break;
-			}
+			*out_modes[map_index] =
+				hud_multitexture_blend_code(overlay->map_blending_function[map_index]);
 		}
 		else
 		{
@@ -1019,7 +1086,38 @@ static void hud_draw_multitexture_overlay(
 		}
 	}
 
-	rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
+	/* port: an overlay without a first map has nothing to draw. The
+	rasterizer asserts it has one; without it the quad took whatever texture
+	and pixel shader the last screen quad left (CE+ Xbox's cex_overscan has
+	such an empty overlay: #1460) */
+#ifdef HALO_CUSTOM_EDITION
+	if (parameters.map[0] && parameters.map[1] && parameters.map[2])
+	{
+		short pc_blending_function[2];
+		boolean first_map_only = FALSE;
+
+		if (hud_multitexture_overlay_gearbox_pair(overlay->map_blending_function, pc_blending_function, &first_map_only))
+		{
+			if (first_map_only)
+			{
+				parameters.map[1] = NULL;
+				parameters.map[2] = NULL;
+			}
+			else
+			{
+				parameters.map0_to_1_blend_function = hud_multitexture_blend_code(pc_blending_function[0]);
+				parameters.map1_to_2_blend_function = hud_multitexture_blend_code(pc_blending_function[1]);
+			}
+		}
+	}
+	/* port: a map on Chimera's list that relies on Halo PC not drawing its
+	multitexture overlays draws none, as Chimera does
+	(port/linux/game/ce_gearbox_maps.c) */
+	if (ce_gearbox_map_relies_on(_ce_look_block_multitexture_overlays))
+		parameters.map[0] = NULL;
+#endif
+	if (parameters.map[0])
+		rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
 
 	match_assert_stack_frame("c:\\halo\\SOURCE\\interface\\hud_draw.c", 1372);
 
@@ -1846,7 +1944,10 @@ static void hud_draw_bitmap_internal(
 	parameters.map_scale[0].j = 1.0f;
 	parameters.map_scale[0].i = 1.0f;
 	parameters.meter_parameters = meter_parameters;
-	parameters.point_sampled = meter_parameters && hud_point_sampled(xy_scale);
+	/* port: and an MCC map's own meter sheet, drawn larger than its texels
+	(mcc_hud_meter_point_sampled) */
+	parameters.point_sampled = meter_parameters &&
+		(hud_point_sampled(xy_scale) || mcc_hud_meter_point_sampled(bitmap));
 	parameters.framebuffer_blend_function =
 		_shader_framebuffer_blend_function_alpha_multiply_add;
 	parameters.map[0] = (struct bitmap_data *)bitmap;
@@ -2060,6 +2161,12 @@ void hud_draw_bitmap_direct(
 
 	csmemset(stack_buffer, 0x62, sizeof(stack_buffer));
 
+	/* port: no bitmap (a HUD number's digit whose sprite is bad or missing,
+	reported once by hud_retrieve_bitmap_and_bounding_rect) is not drawn: a
+	release build carried on past the asserts and read it here */
+	if (!bitmap)
+		return;
+
 	default_clip.x0 = 0.0f;
 	default_clip.x1 = 1.0f;
 	default_clip.y0 = 0.0f;
@@ -2099,6 +2206,41 @@ void hud_draw_bitmap_direct(
 
 	return;
 }
+
+#ifdef HALO_CUSTOM_EDITION
+/* port: a Custom Edition map's meter whose bitmap is in Halo PC's channels
+(ce_hud_bitmap_is_meter: the shape in its color, the fill order in its
+alpha) is drawn as Chimera (SnowyMouse, GPL-3) draws Halo PC's meters with
+the Xbox's shader:
+- its opacity doesn't darken its color: Halo PC's meters ignore it, and a
+  meter made for them with an opacity of 1 drew black (Shipment's cracked
+  glass; mcc_bitmaps.c does the same for MCC's Gearbox meters);
+- its minimum alpha (MCC's and Chimera's field) says how much of the shape
+  a pixel needs to be drawn whole, and less fades it into what's behind.
+  Left at zero, as in nearly every map, it is 1, or 0.5 for a meter with a
+  fade of half or more, Chimera's choice from the maps it was tried on.
+The renderer reads the shape and fill order from where Halo PC keeps them
+(rasterizer_xbox_dynavobgeom.c), so a static element drawing the same
+bitmap, as many custom HUDs do for a meter's empty marks, keeps its own
+colors. */
+static void hud_meter_custom_edition(
+	struct meter_hud_element_definition const *meter,
+	struct bitmap_data const *bitmap,
+	struct rasterizer_meter_parameters *parameters)
+{
+	extern boolean ce_hud_bitmap_is_meter(void const *bitmap);
+	real minimum_alpha;
+
+	if (!ce_hud_bitmap_is_meter(bitmap))
+		return;
+	parameters->tint_color = real_alpha_intensity_to_pixel32(PIN(meter->fade, 0.0f, 1.0f), 1.0f);
+	if (meter->min_alpha > 0.0f)
+		minimum_alpha = PIN(meter->min_alpha, 0.001f, 1.0f);
+	else
+		minimum_alpha = meter->fade < 0.5f ? 1.0f : 0.5f;
+	parameters->port_minimum_alpha = (byte)MAX(1, fast_ftol_C(minimum_alpha * UNSIGNED_CHAR_MAX));
+}
+#endif
 
 void hud_draw_meter(
 	short local_player_index,
@@ -2203,6 +2345,11 @@ void hud_draw_meter(
 		meter_parameters.gradient = 1.0f;
 		meter_parameters.flash_color_is_negative = FALSE;
 		meter_parameters.tint_mode_2 = TRUE;
+		meter_parameters.port_minimum_alpha = 0;
+		meter_parameters.pad13 = 0;
+#ifdef HALO_CUSTOM_EDITION
+		hud_meter_custom_edition(meter, bitmap, &meter_parameters);
+#endif
 
 		hud_draw_bitmap_with_meter(
 			&meter_parameters,
@@ -2247,6 +2394,30 @@ static boolean hud_digits_elsewhere_allowed(
 	}
 	return TRUE;
 }
+
+/* port: a HUD number's width (characters of it) and its digits' height,
+before the HUD's scale, in its placement offset's units: for an OpenSauce
+map's waypoint labels (hud_nav_points.c). FALSE without the HUD's digits */
+boolean hud_numbers_unscaled_size(
+	short characters,
+	real *width,
+	real *height)
+{
+	long hud_number_index = interface_get_tag_index(_interface_hud_digits);
+	struct hud_number_definition const *hud_number;
+	struct bitmap_data const *bitmap = NULL;
+	real_rectangle2d const *clip = NULL;
+
+	if (hud_number_index == NONE)
+		return FALSE;
+	hud_number = hud_number_definition_get(hud_number_index);
+	hud_retrieve_bitmap_and_bounding_rect(hud_number->number_bitmap.index, 0, 0, &bitmap, &clip);
+	if (!bitmap)
+		return FALSE;
+	*width = (real)characters*hud_number->screen_width;
+	*height = (clip ? clip->y1 - clip->y0 : 1.0f)*bitmap->height*hud_bitmap_group_scale(hud_number->number_bitmap.index);
+	return TRUE;
+}
 #else
 #define hud_digits_elsewhere_allowed(source_bitmap, number_bitmap) FALSE
 #endif
@@ -2272,8 +2443,11 @@ void hud_draw_numbers(
 	{
 		struct hud_number_definition const *hud_number =
 			hud_number_definition_get(hud_number_index);
-		struct bitmap_group const *bitmap_group =
-			bitmap_group_get(hud_number->number_bitmap.index);
+		/* port: a map's HUD number may name no bitmap, or one with no
+		bitmap for its first digit: nothing is drawn (the texture cache read
+		the missing bitmap and crashed) */
+		struct bitmap_group const *bitmap_group = hud_number->number_bitmap.index != NONE ?
+			bitmap_group_get(hud_number->number_bitmap.index) : NULL;
 		struct bitmap_data *source_bitmap = bitmap_group_get_bitmap_from_sequence(
 			hud_number->number_bitmap.index,
 			0,
@@ -2282,10 +2456,10 @@ void hud_draw_numbers(
 		/* port: the digits are sprites of one bitmap, as the Xbox's are, or
 		a Halo PC map's may give each its own bitmap (a sequence of bitmaps
 		without sprites: [h3]_sandtrap's), each drawn from its own as before */
-		boolean digits_on_one_bitmap = bitmap_group->sequences.count <= 0 ||
+		boolean digits_on_one_bitmap = !bitmap_group || bitmap_group->sequences.count <= 0 ||
 			TAG_BLOCK_GET_ELEMENT(&bitmap_group->sequences, 0, struct bitmap_group_sequence)->sprites.count > 0;
 
-		if (_texture_cache_bitmap_get_hardware_format(source_bitmap, FALSE, TRUE))
+		if (source_bitmap && _texture_cache_bitmap_get_hardware_format(source_bitmap, FALSE, TRUE))
 		{
 			boolean negative = value < 0;
 			real digit_count = (real)(numbers->digits +
@@ -2401,7 +2575,7 @@ void hud_draw_numbers(
 					match_assert(
 						"c:\\halo\\SOURCE\\interface\\hud_draw.c",
 						515,
-						!digits_on_one_bitmap || source_bitmap==number_bitmap ||
+						!number_bitmap || !digits_on_one_bitmap || source_bitmap==number_bitmap ||
 						hud_digits_elsewhere_allowed(source_bitmap, number_bitmap));
 					hud_draw_bitmap_direct(
 						number_bitmap,
@@ -2443,7 +2617,7 @@ void hud_draw_numbers(
 						match_assert(
 							"c:\\halo\\SOURCE\\interface\\hud_draw.c",
 							539,
-							!digits_on_one_bitmap || source_bitmap==number_bitmap ||
+							!number_bitmap || !digits_on_one_bitmap || source_bitmap==number_bitmap ||
 							hud_digits_elsewhere_allowed(source_bitmap, number_bitmap));
 						hud_draw_bitmap_direct(
 							number_bitmap,
@@ -2479,7 +2653,7 @@ void hud_draw_numbers(
 						match_assert(
 							"c:\\halo\\SOURCE\\interface\\hud_draw.c",
 							556,
-							!digits_on_one_bitmap || source_bitmap==number_bitmap ||
+							!number_bitmap || !digits_on_one_bitmap || source_bitmap==number_bitmap ||
 							hud_digits_elsewhere_allowed(source_bitmap, number_bitmap));
 						hud_draw_bitmap_direct(
 							number_bitmap,
@@ -2517,7 +2691,7 @@ void hud_draw_numbers(
 					match_assert(
 						"c:\\halo\\SOURCE\\interface\\hud_draw.c",
 						575,
-						!digits_on_one_bitmap || source_bitmap==number_bitmap ||
+						!number_bitmap || !digits_on_one_bitmap || source_bitmap==number_bitmap ||
 						hud_digits_elsewhere_allowed(source_bitmap, number_bitmap));
 					hud_draw_bitmap_direct(
 						number_bitmap,
@@ -2551,7 +2725,7 @@ void hud_draw_numbers(
 					match_assert(
 						"c:\\halo\\SOURCE\\interface\\hud_draw.c",
 						595,
-						!digits_on_one_bitmap || source_bitmap==number_bitmap ||
+						!number_bitmap || !digits_on_one_bitmap || source_bitmap==number_bitmap ||
 						hud_digits_elsewhere_allowed(source_bitmap, number_bitmap));
 					hud_draw_bitmap_direct(
 						number_bitmap,

@@ -1,12 +1,13 @@
 # Known Xbox map packs
 
 `xbox_mod_maps.json` is the library of known Xbox-format map packs and their
-maps. Each pack lives in a folder of its own beside the game's `maps`,
-`maps_<id>` (Halo CE+ is `maps_cex`), and its maps are played as
+maps. Each pack lives in a folder of its own beside the Xbox maps,
+`assets_halo/<id>` (Halo CE+ Xbox is `assets_halo/cex`; `maps_<id>` in the
+game's paths, and before 0.9.3), and its maps are played as
 `<file>@<id>` (see "Xbox map packs" in [docs/maps.md](../../../docs/maps.md#xbox-map-packs)). The game names a pack's
 map by the entry whose fingerprint is its file's, so a player who doesn't
 have the pack's `maplist.txt`, or the pack (a joining player without it,
-for one), still sees "Abyss" from "Halo CE+". Without an entry, the game
+for one), still sees "Abyss" from "Halo CE+ Xbox". Without an entry, the game
 takes the name from the pack's `maplist.txt`, then from the file's name, and
 names the pack by its folder.
 
@@ -18,8 +19,8 @@ anywhere else by the project.
 ```json
 "packs": {
   "cex": {
-    "name": "Halo CE+",
-    "tag": "CE+",
+    "name": "Halo CE+ Xbox",
+    "tag": "CE+X",
     "team": "VKMT",
     "credits": "Halo CE+ X (Original Xbox) by VKMT: ...",
     "source": ""
@@ -34,8 +35,8 @@ letters and digits, never `ce`, `md`, `pc` (the Halo PC families) or `de`,
 | Field | What it is |
 | --- | --- |
 | `aliases` | other names the pack's folder can have after `maps_` (`["ceplus", "ce+"]`: `maps_ceplus`, `maps_ce+`), 1 to 16 lowercase letters, digits, `+`, `_`, `-`; optional |
-| `name` | the pack's name (`Halo CE+`) |
-| `tag` | its short mark in the menus and Online Games, at most 4 characters (`CE+`) |
+| `name` | the pack's name (`Halo CE+ Xbox`) |
+| `tag` | its short mark in the menus and Online Games, at most 4 characters (`CE+X`) |
 | `team` | the team or author that made it |
 | `credits` | who made it, at most 400 characters |
 | `source` | a public page about the pack (`https://...`), if any; never a download of the files |

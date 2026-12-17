@@ -74,7 +74,7 @@ so installing a map, `sv_playlist_use` or `sv_map` gets it going.
 
 **Xbox map packs** (community packs of Xbox maps, such as Halo CE+ X), each
 in its own `maps_<pack>/` folder beside `maps/`, go in as `<name>@<pack>`:
-Halo CE+'s maps are in `maps_cex/` and its Gothra is `wizard@cex`, whatever
+Halo CE+ Xbox's maps are in `maps_cex/` and its Gothra is `wizard@cex`, whatever
 retail map shares the file name:
 
 ```
@@ -85,7 +85,7 @@ bloodgulch@cex   ctf
 Copy the pack's `maps` folder (its `maplist.txt` too) into `maps_<pack>/`;
 the retail maps stay in `maps/`. Pack maps are Xbox maps, so any server
 plays them (32-bit or 64-bit, no Custom Edition files needed). The server's
-listing names each by its pack's name ("Gothra", Halo CE+), from the
+listing names each by its pack's name ("Gothra", Halo CE+ Xbox), from the
 library of known packs (`port/assets/maps`) or the pack's `maplist.txt`.
 Desktop players and Xbox consoles (Warthog) of a build with map packs join
 with the same version of the pack in their own `maps_<pack>`; a player
@@ -98,7 +98,10 @@ The older folders still work: `maps/ce/` (Chupathingy 0.7.0b and before),
 `md_maps/`, and OpenCE's `custom_maps/` for Custom Edition maps. A file
 named `<name>@ce.map` (`@md`, `@pc`) in `maps/` plays too. The server reads
 the old folders where they are and never moves them (the game's
-`HALO_MOVE_OLD_MAP_FOLDERS` does nothing on the server).
+`HALO_MOVE_OLD_MAP_FOLDERS` does nothing on the server). It also reads the
+game's folders from 0.9.3 on, `assets_halo/maps`, `assets_halo/ce`,
+`assets_halo/<pack>` and the rest, where a data folder has them; it never
+moves a data folder into them.
 
 ## The playlist's map set
 
@@ -137,6 +140,17 @@ A game type file can start from these (`base = "grifball"`) and change their
 own fields: `bomb.arm_time`, `bomb.reset_time` and `bomb.round_time`
 (seconds), `bomb.new_round_on_score`, `bomb.melee_only`, and `bomb.traits`
 (`"none"`, `"grifball"`, `"open_pitch"`).
+
+### Enemy vehicle entry
+
+A game type file can set `vehicles.enemy_vehicle_entry = true`, OpenCE
+1.0.9's rule: players may take an empty seat of a vehicle an opponent rides
+in. Occupied seats stay closed, and only vehicles are affected. The server's
+`enemy_vehicle_entry_override_gametype` and `enemy_vehicle_entry` settings
+can set it for every map instead. While a game has the rule on, players
+whose build doesn't play it are refused or dropped as it starts, with
+"version too old" (OpenCE 1.0.8 and older, Chupathingy 0.9.2c and older, the
+consoles until their next build).
 
 ### SWAT and Hardcore
 
@@ -241,4 +255,4 @@ a file put there shows up in the game's gametype lists the next time the
 main menu loads. So a game type made in the game can be copied into a
 server's `admin/gametypes/` and played there, and one from a server can be
 hosted from the game; both read and play it with the same code
-(`server/src/server_config.c`, `server/src/server_gametype_variant.c`).
+(`port/linux/host/server_config.c`, `port/linux/host/server_gametype_variant.c`).

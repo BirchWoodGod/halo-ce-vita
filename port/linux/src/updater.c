@@ -30,11 +30,11 @@ whether to update:
 - No: nothing, until the next start.
 
 The game is chupathingy (chupathingy.exe) from 0.9.0, and was halo
-(halo.exe) before. A release's zip carries both: the game, which the list
-names as its "main", and a small halo that starts it (rename_stub.h), for
-shortcuts and for the updaters from before the list, which start halo again.
-At its start the renamed game removes an old halo beside it that is a game,
-never the stub (updater_remove_old_program).
+(halo.exe) before. 0.9.0 and 0.9.1's zips also carried a small halo that
+started it (rename_stub.h); 0.9.2's have none. At its start the game removes
+that stub if it is still beside it, and nothing else of that name: a halo
+or halo.exe without the stub's mark (an old game, or Halo PC's own) stays
+(updater_remove_old_program).
 - Do not ask again: after the player confirms it, update.auto = false is
   written to config.toml.
 
@@ -69,7 +69,10 @@ nightly/updates.json, signed by the prerelease key or a release key,
 update_signature_check_feed), whichever of them is the newest
 (update_version_compare). Nothing older than this build is ever offered, so
 going back from Testing to Release waits for the next release newer than
-the build installed. A feed's list, checked once, is kept, and its file is
+the build installed. A test build or a nightly is offered a release (of its
+version or newer) only when that release's commit was made after the build
+was (update_release_newer, by the release's created_at): a nightly of 0.9.2
+built after v0.9.2 already has it. A feed's list, checked once, is kept, and its file is
 installed from that copy (no second download of the list).
 
 A packaged install (packaged_install.h: the AUR's chupathingy-bin, marked
@@ -80,11 +83,6 @@ manager" on the main menu's version line and in the log.
 
 The system side (the HTTPS download, the files, starting the new game) is
 update.h's: posix_update.c on Linux, win32_update.c on Windows.
-
-A build for the updater's own test (HALO_UPDATE_TEST, with a test key:
-tools/test_update_install.py) looks for updates though it is no release's,
-at the server HALO_UPDATE_TEST_SERVER names in place of GitHub. No release
-is built with it.
 */
 
 #include "rename_stub.h"
@@ -136,14 +134,9 @@ release's does. Never a console port's (no channels there) */
 #define UPDATER_PRERELEASE_BUILD 0
 #endif
 /* whether this build looks for updates at all */
-#define UPDATER_LOOKS (HALO_RELEASE_BUILD || UPDATER_PRERELEASE_BUILD || UPDATER_TEST)
-/* (a release's or a prerelease's build, not a test's, with no update key) */
-#define UPDATER_KEYLESS ((HALO_RELEASE_BUILD || UPDATER_PRERELEASE_BUILD) && !UPDATER_TEST && !update_signature_required())
-#ifdef HALO_UPDATE_TEST
-#define UPDATER_TEST 1
-#else
-#define UPDATER_TEST 0
-#endif
+#define UPDATER_LOOKS (HALO_RELEASE_BUILD || UPDATER_PRERELEASE_BUILD)
+/* (a release's or a prerelease's build with no update key) */
+#define UPDATER_KEYLESS ((HALO_RELEASE_BUILD || UPDATER_PRERELEASE_BUILD) && !update_signature_required())
 #ifdef __APPLE__
 /* (the macOS application does not replace itself yet: a release's build
 looks for a new version and offers its download page) */
@@ -230,7 +223,8 @@ download once (update.offer_64bit, updater_poll): its graphics drivers'
 /* the release's list of its update files (update_manifest.h) */
 #define UPDATE_MANIFEST "updates.json"
 #define UPDATE_DIRECTORY "update.partial"
-#define MAXIMUM_UPDATE_FILES 32
+/* the most files a release's zip may have (zip_extract refuses one with more) */
+#define MAXIMUM_UPDATE_FILES 64
 /* the most a download may be: GitHub's answer about the latest release or a
 release's list, a release's zip (about 30 MB), a signature */
 #define MAXIMUM_CHECK_SIZE (1024ULL * 1024)
@@ -251,6 +245,9 @@ enum
 
 static SDL_AtomicInt updater_state;
 static char updater_latest_version[48];
+/* the latest release's made time (GitHub's created_at for it, its commit's
+date), when the newer version is that release: update_release_newer */
+static char updater_latest_made[32];
 
 /* the channels (update.channel), from the most stable */
 enum
@@ -356,20 +353,9 @@ static const char *updater_asset(void)
 	return name;
 }
 
-/* where releases are looked for and downloaded from: GitHub, or a test's
-server (HALO_UPDATE_TEST) */
+/* where releases are looked for and downloaded from: GitHub */
 static void updater_url(char *url, size_t size, int api, const char *path)
 {
-#ifdef HALO_UPDATE_TEST
-	const char *server = getenv("HALO_UPDATE_TEST_SERVER");
-
-	if (server && *server)
-	{
-		snprintf(url, size, "%s/%s/%s", server, api ? "repos/" UPDATE_REPOSITORY : UPDATE_REPOSITORY "/releases/download",
-			path);
-		return;
-	}
-#endif
 #ifdef UPDATE_GAME_REPOSITORY
 	if (updater_from_game_releases)
 	{
@@ -561,6 +547,18 @@ static int zip_name_allowed(const char *name)
 	return 1;
 }
 
+/* whether an entry's name is the player's own file, never a release's:
+config.toml and its kin (config.toml.old, .new, ...), in any case. An
+update never puts one in place, whatever the zip holds (v0.9.2a's 64-bit
+Windows and Linux zips had a config.toml by mistake, #2029) */
+static int zip_name_players(const char *name)
+{
+	static const char config[] = "config.toml";
+
+	return !SDL_strncasecmp(name, config, sizeof(config) - 1) &&
+		(!name[sizeof(config) - 1] || name[sizeof(config) - 1] == '.');
+}
+
 /* whether name is the game's executable by one of its names */
 static int updater_executable_name(const char *name)
 {
@@ -589,7 +587,7 @@ static int zip_extract(SDL_IOStream *zip, char names[][256], int *executable, in
 	unsigned char tail[65536 + 22];
 	Sint64 size;
 	size_t tail_size, index;
-	unsigned long entries = 0, directory_offset = 0, entry;
+	unsigned long entries = 0, directory_offset = 0, entry, allowed = 0;
 	int found = 0, succeeded = 0;
 
 	*name_count = 0;
@@ -613,6 +611,35 @@ static int zip_extract(SDL_IOStream *zip, char names[][256], int *executable, in
 	}
 	if (!found || SDL_SeekIO(zip, (Sint64)directory_offset, SDL_IO_SEEK_SET) < 0)
 		goto done;
+	/* (the release's files counted first: one with more than this build can
+	take is refused whole, nothing unpacked, rather than put in place in part
+	with the rest left out) */
+	for (entry = 0; entry < entries; entry++)
+	{
+		unsigned char header[46];
+		char name[256];
+		unsigned long name_length;
+
+		if (SDL_ReadIO(zip, header, sizeof(header)) != sizeof(header) || zip_long(header) != 0x02014b50)
+			goto done;
+		name_length = zip_word(header + 28);
+		if (name_length >= sizeof(name) || SDL_ReadIO(zip, name, name_length) != name_length)
+			goto done;
+		name[name_length] = 0;
+		if (!memchr(name, 0, name_length) && !zip_name_players(name) && zip_name_allowed(name))
+			allowed++;
+		if (SDL_SeekIO(zip, (Sint64)(zip_word(header + 30) + zip_word(header + 32)), SDL_IO_SEEK_CUR) < 0)
+			goto done;
+	}
+	if (allowed > MAXIMUM_UPDATE_FILES)
+	{
+		snprintf(error, error_size, "the release has %lu files, and this build can install at most %d",
+			allowed, MAXIMUM_UPDATE_FILES);
+		platform_log("update: %s", error);
+		goto done;
+	}
+	if (SDL_SeekIO(zip, (Sint64)directory_offset, SDL_IO_SEEK_SET) < 0)
+		goto done;
 	for (entry = 0; entry < entries; entry++)
 	{
 		unsigned char header[46];
@@ -635,7 +662,9 @@ static int zip_extract(SDL_IOStream *zip, char names[][256], int *executable, in
 		out: the release's files are all at its top) */
 		if (memchr(name, 0, name_length))
 			goto done;
-		if (!zip_name_allowed(name))
+		if (zip_name_players(name))
+			platform_log("update: left out %s (the player's own file)", name);
+		else if (!zip_name_allowed(name))
 		{
 			if (name_length && name[name_length - 1] != '/')
 				platform_log("update: left out %s (not one of a release's names)", name);
@@ -680,10 +709,12 @@ done:
 its numbers, then its hotfix letter, a version without one first, 0.7.5,
 then 0.7.5a, 0.7.5b; a release before none of its test builds and
 nightlies, which are in the order they were built; never one that is not of
-that shape) */
-static int updater_newer(const char *version)
+that shape). made: the release's made time, when version is the latest
+release (update_release_newer: a test build or a nightly made after it is
+not offered it) */
+static int updater_newer(const char *version, const char *made)
 {
-	return update_version_newer(version, HALO_VERSION);
+	return update_release_newer(version, made, HALO_VERSION);
 }
 
 /* the lock, made on the game's thread before the first check starts */
@@ -723,9 +754,10 @@ static int updater_chosen_channel(void)
 	return _channel_release;
 }
 
-/* GitHub's latest release's version (its tag, without the v), into version;
-0 if there is none */
-static int updater_latest_release(char *version, size_t size)
+/* GitHub's latest release's version (its tag, without the v), into version,
+and its made time (its created_at, its commit's date; empty without one)
+into made; 0 if there is none */
+static int updater_latest_release(char *version, size_t size, char *made, size_t made_size)
 {
 	char path[1200];
 	char error[512] = "";
@@ -735,6 +767,7 @@ static int updater_latest_release(char *version, size_t size)
 	const char *tag;
 	int found = 0;
 
+	made[0] = 0;
 	updater_path(path, sizeof(path), "update-check.json");
 	updater_url(url, sizeof(url), 1, "releases/latest");
 	if (!update_download(url, path, MAXIMUM_CHECK_SIZE, NULL, NULL, error, sizeof(error)))
@@ -779,6 +812,24 @@ static int updater_latest_release(char *version, size_t size)
 					platform_log("update: the latest release's tag v%s is not a release's version: not used", version);
 					found = 0;
 				}
+			}
+		}
+	}
+	/* "created_at": "2026-11-26T02:15:07Z", the release's own, after its tag
+	(its assets' come later) */
+	if (found)
+	{
+		const char *created = strstr(tag, "\"created_at\"");
+
+		created = created ? strchr(created + 12, '"') : NULL;
+		if (created)
+		{
+			size_t end = strcspn(created + 1, "\"");
+
+			if (end < made_size)
+			{
+				memcpy(made, created + 1, end);
+				made[end] = 0;
 			}
 		}
 	}
@@ -855,6 +906,7 @@ static int SDLCALL updater_check_thread(void *context)
 {
 	char latest[sizeof(updater_latest_version)];
 	char candidate[sizeof(updater_latest_version)];
+	char made[sizeof(updater_latest_made)];
 	int found, channel, chosen = updater_chosen_channel(), best = _channel_release, answer, state;
 	/* (a channel whose list could not be read or used: nothing newer there
 	can be known) */
@@ -863,7 +915,7 @@ static int SDLCALL updater_check_thread(void *context)
 	size_t list_size = 0, best_size = 0;
 
 	(void)context;
-	found = updater_latest_release(latest, sizeof(latest));
+	found = updater_latest_release(latest, sizeof(latest), made, sizeof(made));
 	/* (Testing and Nightly: each feed more stable than the chosen one too,
 	the newest of them all offered) */
 	if (chosen != _channel_release)
@@ -880,6 +932,14 @@ static int SDLCALL updater_check_thread(void *context)
 		/* (a latest release whose tag is not a version is never offered:
 		the feed's build goes before it) */
 		order = found ? update_version_compare(candidate, latest, &comparable) : 1;
+		/* (the latest release, of the feed's version or newer, but made
+		before the feed's build was: the feed's build has it; only on a test
+		build or a nightly, a release's build deciding as before) */
+		if (found && comparable && order < 0 && best == _channel_release &&
+			update_feed_newer(candidate, latest, made, HALO_VERSION))
+		{
+			order = 1;
+		}
 		if (!found || !comparable || order > 0)
 		{
 			snprintf(latest, sizeof(latest), "%s", candidate);
@@ -903,8 +963,10 @@ static int SDLCALL updater_check_thread(void *context)
 	}
 	/* (with nothing newer found, an answer only when every channel was
 	checked: "this is the latest" only then) */
-	answer = !found ? -1 : updater_newer(latest) ? 1 : unchecked >= 0 ? -1 : 0;
-	if (found && updater_newer(latest))
+	if (best != _channel_release)
+		made[0] = 0;
+	answer = !found ? -1 : updater_newer(latest, made) ? 1 : unchecked >= 0 ? -1 : 0;
+	if (found && updater_newer(latest, made))
 	{
 		platform_log("update: version %s is available (this is %s; %s)", latest, HALO_VERSION,
 			best == _channel_release ? "the latest release" : best == _channel_testing ? "the testing channel" :
@@ -942,7 +1004,10 @@ static int SDLCALL updater_check_thread(void *context)
 	updater_feed_tag[0] = 0;
 	updater_latest_channel = best;
 	if (state == _updater_available)
+	{
 		snprintf(updater_latest_version, sizeof(updater_latest_version), "%s", latest);
+		snprintf(updater_latest_made, sizeof(updater_latest_made), "%s", made);
+	}
 	SDL_SetAtomicInt(&updater_answer, answer);
 	SDL_SetAtomicInt(&updater_state, state);
 	updater_locked(0);
@@ -1796,23 +1861,32 @@ void updater_install_restart(void)
 	updater_install_finish(1);
 }
 
-/* the game's program from before the rename, beside the renamed one: halo
-beside chupathingy, halo.exe beside chupathingy.exe (rename_stub.h), removed,
-unless it is the small stub that starts this one, which stays for the
-shortcuts and scripts that start halo */
+/* the game's old name beside it: halo beside chupathingy, halo.exe beside
+chupathingy.exe (rename_stub.h). Removed only if it is the game's own: the
+small stub 0.9.0 and 0.9.1 had for the old name, or the game from before
+the rename (which an updater from 0.7.5d or older leaves there, and starts
+again). Anything else of that name, Halo PC's own halo.exe for one, stays,
+and the log says so. Once a run; a removal that fails (the file in use, as
+a running stub is on Windows, or a read-only folder) is said once and tried
+again at a later start */
 static void updater_remove_old_program(void)
 {
+	static int done;
 	const char *running = strrchr(updater_executable, PATH_SEPARATOR[0]);
-	const char *old_name = rename_stub_old_name(running ? running + 1 : updater_executable);
-	unsigned char data[RENAME_STUB_MAXIMUM_SIZE > 65536 ? 65536 : RENAME_STUB_MAXIMUM_SIZE];
+	const char *running_name = running ? running + 1 : updater_executable;
+	const char *old_name = rename_stub_old_name(running_name);
+	static unsigned char data[65536];
+	struct rename_stub_scan scan;
 	char path[1300];
 	SDL_PathInfo info;
 	SDL_IOStream *file;
-	size_t size = 0;
 	Sint64 file_size;
+	size_t got;
+	int kind;
 
-	if (!old_name)
+	if (done || !old_name)
 		return;
+	done = 1;
 	updater_path(path, sizeof(path), old_name);
 	if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE)
 		return;
@@ -1820,32 +1894,34 @@ static void updater_remove_old_program(void)
 	if (!file)
 		return;
 	file_size = SDL_GetIOSize(file);
-	if (file_size >= 0 && (Uint64)file_size <= RENAME_STUB_MAXIMUM_SIZE)
+	memset(&scan, 0, sizeof(scan));
+	/* (read whole, in pieces: a stub's mark is near its start or, a Windows
+	one's, in its data; the game's anywhere in its program. A file far
+	bigger than the game was is no game of ours) */
+	if (file_size > 0 && (Uint64)file_size <= RENAME_STUB_MAXIMUM_SCAN)
 	{
-		/* (a stub has its mark near its start, or, a Windows one, in its
-		data: read it whole, in pieces, and look at each with the last
-		mark's length of the one before it) */
-		size_t keep = sizeof(RENAME_STUB_MARK) - 2, got;
-
-		while ((got = SDL_ReadIO(file, data + size, sizeof(data) - size)) > 0)
-		{
-			size += got;
-			if (rename_stub_is_stub(data, size, (unsigned long long)file_size))
-			{
-				SDL_CloseIO(file);
-				return;
-			}
-			if (size > keep)
-			{
-				memmove(data, data + size - keep, keep);
-				size = keep;
-			}
-		}
+		while ((got = SDL_ReadIO(file, data, sizeof(data))) > 0)
+			rename_stub_scan_add(&scan, data, got);
 	}
 	SDL_CloseIO(file);
-	platform_log("update: removing %s, the game from before its rename to %s", old_name,
-		running ? running + 1 : updater_executable);
+	kind = file_size > 0 && (Uint64)file_size <= RENAME_STUB_MAXIMUM_SCAN ?
+		rename_stub_kind(&scan, (unsigned long long)file_size) : _rename_stub_other;
+	if (kind == _rename_stub_other)
+	{
+		platform_log("update: leaving %s beside %s: it is not this game's", old_name, running_name);
+		return;
+	}
 	update_delete_file(path);
+	if (SDL_GetPathInfo(path, &info))
+	{
+		platform_log("update: could not remove %s (in use, or the folder is read-only): trying again at a later start",
+			old_name);
+		return;
+	}
+	if (kind == _rename_stub_stub)
+		platform_log("update: removed %s, the stub 0.9.0 and 0.9.1 had for the old name", old_name);
+	else
+		platform_log("update: removed %s, the game from before its rename to %s", old_name, running_name);
 }
 
 /* the separate license files the downloads carried before 0.9.1, which
@@ -2383,7 +2459,7 @@ void updater_poll(SDL_Window *window)
 	if (test_answer[0])
 	{
 		/* (a test does not answer the 64-bit offer: only a newer version) */
-		if (!updater_newer(updater_latest_version))
+		if (!updater_newer(updater_latest_version, updater_latest_made))
 			return;
 		platform_log("update: answering %s (debug.update_answer)", test_answer);
 		if (!strcmp(test_answer, "yes") && UPDATER_DOWNLOAD_PAGE_ONLY)
@@ -2421,23 +2497,21 @@ void updater_poll(SDL_Window *window)
 			{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Yes" },
 			{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Keep 32-bit" },
 		};
-		int newer = updater_newer(updater_latest_version);
+		int newer = updater_newer(updater_latest_version, updater_latest_made);
 
 		updater_offer_64bit = 0;
 		if (newer)
 		{
 			snprintf(message, sizeof(message),
 				"Chupathingy %s is out. You have %s.\n\n"
-				"This PC runs 64-bit Windows, and you have the 32-bit build. The 64-bit build runs better here "
-				"and crashes less in graphics drivers.\n\n"
+				"This PC runs 64-bit Windows, and you have the 32-bit build.\n\n"
 				"Update to the 64-bit build? Your saves and settings stay. The game will restart.",
 				updater_latest_version, HALO_VERSION);
 		}
 		else
 		{
 			snprintf(message, sizeof(message),
-				"This PC runs 64-bit Windows, and you have the 32-bit build of Chupathingy. The 64-bit build "
-				"runs better here and crashes less in graphics drivers.\n\n"
+				"This PC runs 64-bit Windows, and you have the 32-bit build of Chupathingy.\n\n"
 				"Switch to the 64-bit build? Your saves and settings stay. The game will restart.");
 		}
 		{

@@ -48,7 +48,7 @@ runs it alone on a map file.
 #include "cseries/errors.h"
 #include "cache/physical_memory_map.h"
 #include "tag_schema.h"
-#include "stubbs_mode.h"
+#include "map_kind.h"
 #include "mcc_tag_validate.h" /* MCC callbacks have an independent context. */
 
 #include <stdarg.h>
@@ -85,14 +85,15 @@ enum
 
 	/* the claims: a bit for each byte of the largest tag cache a layout
 	has (a Custom Edition map's: cache_files.c's CE_TAG_CACHE_SIZE; on a
-	64-bit desktop, OpenSauce's, 0x02280000: tag_schema_opensauce.c) */
+	64-bit desktop, OpenSauce's, 0x02280000: tag_schema_opensauce.c; an
+	Xbox map's is at most physical_memory_map.h's TAG_CACHE_MAXIMUM_SIZE) */
 	CLAIM_BITS = 32,
 #if defined(HALO_CUSTOM_EDITION) && defined(HALO_64BIT) && !defined(HALO_CONSOLE)
-	CLAIM_CACHE_SIZE = TAG_CACHE_SIZE > 0x02280000 ? TAG_CACHE_SIZE : 0x02280000,
+	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE > 0x02280000 ? TAG_CACHE_MAXIMUM_SIZE : 0x02280000,
 #elif defined(HALO_CUSTOM_EDITION)
-	CLAIM_CACHE_SIZE = TAG_CACHE_SIZE > 0x01700000 ? TAG_CACHE_SIZE : 0x01700000,
+	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE > 0x01700000 ? TAG_CACHE_MAXIMUM_SIZE : 0x01700000,
 #else
-	CLAIM_CACHE_SIZE = TAG_CACHE_SIZE,
+	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE,
 #endif
 	CLAIM_WORDS = CLAIM_CACHE_SIZE / CLAIM_BITS,
 
@@ -1331,6 +1332,17 @@ static struct tag_block const *block_index_target(
 
 /* a field's most elements or bytes in the layout being checked: the one
 given (the field's), or the layout's own (tag_schema_layout's field_maximum) */
+/* the layout of the mode's maps: Stubbs's, Shadowrun's, else the Xbox's */
+static struct tag_schema_layout const *tag_validate_mode_layout(
+	void)
+{
+	if (map_kind_mode_on(MAP_KIND_STUBBS))
+		return &tag_schema_stubbs_layout;
+	if (map_kind_mode_on(MAP_KIND_SHADOWRUN))
+		return &tag_schema_shadowrun_layout;
+	return &tag_schema_xbox_layout;
+}
+
 static long field_maximum(
 	struct tag_schema_field const *field,
 	long maximum)
@@ -1451,9 +1463,9 @@ static void validate_data_extent(
 		}
 		return;
 	}
-	/* (Stubbs mode: animation frame data the port read from the map file
-	into a block of its own, stubbs_mode.c) */
-	if (data->size && stubbs_mode_owns_data(xbox_pointer(data->address), data->size))
+	/* (a mode's own block: Stubbs mode's animation frame data the port read
+	from the map file, stubbs_mode.c) */
+	if (data->size && map_kind_owns_data(xbox_pointer(data->address), data->size))
 		return;
 	/* (Halo PC retail's tools left some data pointing past the tags, which
 	its engine read whatever was there: none, _tag_schema_layout_overlaps_walked_bit) */
@@ -1476,6 +1488,21 @@ static void validate_data_extent(
 		{
 			if (copy)
 				data->address = XBOX_ADDRESS(copy);
+			return;
+		}
+		/* port: (Halo Classic Hub's RNA Yard R6, a 2005 Shadowrun map,
+		put new tags in the bytes of its scenario's script syntax, which
+		has no node in use (its data array's count, a short at +0x2E, is
+		0): none, as a map with no scripts has) */
+		if (!validation->refused && map_kind_mode_on(MAP_KIND_SHADOWRUN) && field->name &&
+			!strcmp(field->name, "hs_syntax_data") && data->size >= 0x38 &&
+			region_contains(validation, xbox_pointer(data->address), 0x38) &&
+			*(short const *)((byte const *)xbox_pointer(data->address) + 0x2E) == 0)
+		{
+			tag_validate_correct(validation, "has %ld bytes at %08lx, no node in use, overlapping another's: none",
+				data->size, (unsigned long)data->address);
+			data->size = 0;
+			data->address = XBOX_NULL;
 			return;
 		}
 		if (!validation->refused && !overlap_data_none(validation, data))
@@ -1544,6 +1571,16 @@ static void validate_value(
 	{
 		struct tag_reference *reference = (struct tag_reference *)address;
 
+		/* (the Shadowrun prototype's maps: a reference its 2004 build's tags
+		never set is all zeros, padding there - its 2005 build filled some,
+		tag_schema_shadowrun.c -: none, as it reads it, and no correction) */
+		if (tag_validate_globals.layout->group_lists == tag_schema_shadowrun_group_lists && !reference->group_tag &&
+			!reference->name && !reference->name_length && !reference->index)
+		{
+			reference->name = XBOX_ADDRESS(tag_validate_empty_name);
+			reference->index = NONE;
+			break;
+		}
 		/* (a reference to no tag often has a name pointer that is not one,
 		in the retail maps too: only one to a tag counts as a correction) */
 		if (!string_valid(validation, xbox_pointer(reference->name)))
@@ -1578,9 +1615,11 @@ static void validate_value(
 	{
 		long value = integer_get(address, field->size, is_unsigned);
 		long none = integer_none(field->size, is_unsigned);
-		long maximum = field->target_offset &&
+		/* (Halo PC's count, in its layout; or the layout's own where it has
+		one, field_maximum: OpenSauce's four grenade types) */
+		long maximum = field_maximum(field, field->target_offset &&
 			TEST_FLAG(tag_validate_globals.layout->flags, _tag_schema_layout_pc_shader_types_bit) ?
-			field->target_offset : field->maximum;
+			field->target_offset : field->maximum);
 
 		if ((value >= 0 && value < maximum && value != none) || (none_allowed && value == none))
 			break;
@@ -1950,7 +1989,27 @@ boolean tag_validate_tags(
 	long file_length,
 	char const *map_name)
 {
-	return tag_validate_tags_layout(&tag_schema_xbox_layout, tag_header, tag_data_size, file_length, map_name);
+	return tag_validate_tags_in(tag_header, tag_data_size, TAG_CACHE_SIZE, file_length, map_name);
+}
+
+boolean tag_validate_tags_in(
+	void *tag_header,
+	long tag_data_size,
+	unsigned long tag_cache_size,
+	long file_length,
+	char const *map_name)
+{
+	/* (the layout, with the map's tag cache: kept, as the checks of its
+	structure bsps read it after this returns) */
+	static struct tag_schema_layout sized_layout;
+	struct tag_schema_layout const *layout = tag_validate_mode_layout();
+
+	if (tag_cache_size == layout->tag_cache_size)
+		return tag_validate_tags_layout(layout, tag_header, tag_data_size, file_length, map_name);
+	sized_layout = *layout;
+	sized_layout.tag_cache_size = tag_cache_size < (unsigned long)CLAIM_CACHE_SIZE ?
+		tag_cache_size : (unsigned long)CLAIM_CACHE_SIZE;
+	return tag_validate_tags_layout(&sized_layout, tag_header, tag_data_size, file_length, map_name);
 }
 
 static boolean validate_tags_once(
@@ -2076,7 +2135,8 @@ boolean tag_validate_other_tags(
 	memcpy(kept->claims, tag_validate_claims, sizeof(kept->claims));
 	memcpy(kept->shared_roots, tag_validate_shared_roots, sizeof(kept->shared_roots));
 	kept->copies = tag_validate_copies;
-	valid = tag_validate_tags_layout(&tag_schema_xbox_layout, tag_header, tag_data_size, file_length, map_name);
+	valid = tag_validate_tags_layout(tag_validate_mode_layout(),
+		tag_header, tag_data_size, file_length, map_name);
 	tag_validate_globals = kept->globals;
 	memcpy(tag_validate_shared_tags, kept->shared_tags, sizeof(kept->shared_tags));
 	memcpy(tag_validate_shared_bsp, kept->shared_bsp, sizeof(kept->shared_bsp));

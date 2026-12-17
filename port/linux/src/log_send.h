@@ -35,6 +35,10 @@ int log_send_start(const char *logs_folder, int with_settings, char *error, int 
 (capitals) or FAILED with why for the player; IDLE before any. The answer
 stays until log_send_forget or the next start */
 int log_send_poll(char *code, int code_size, char *error, int error_size);
+/* (SENT) whether the debug.txt sent held nothing of this run: the game
+could not write its log, and the player is told so */
+int log_send_stale(void);
+#define LOG_SEND_STALE_TEXT "Your log is from an earlier run: the game can't write to its logs folder."
 /* the answer read: IDLE again (a send on its way goes on, unread) */
 void log_send_forget(void);
 

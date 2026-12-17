@@ -275,6 +275,7 @@ symbols in this file:
 #include "units/vehicles.h"
 #include "units/biped_definitions.h"
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 
 /* ---------- constants */
 
@@ -1738,7 +1739,9 @@ void actor_situation_update(
 				}
 				else if (friend_actor != NULL)
 				{
-					actor_type = friend_actor->meta.type;
+					/* port: counted as the Halo type it was copied from, for a
+					Shadowrun type (actor_types.c): the actor's counts are Halo's 16 */
+					actor_type = actor_type_get_halo_type(friend_actor->meta.type);
 				}
 				else
 				{
@@ -1949,6 +1952,13 @@ short actor_perception_aiming_vector_test_blockage(
 	real friend_distance;
 	real horizontal_error_squared;
 	short blockage = 0;
+
+	if (friend_direction_to_aiming_vector != NULL)
+	{
+		/* port: the early outs below left this unset, and
+		actor_emotion_update() reads it anyway; start far from the line */
+		set_real_vector3d(friend_direction_to_aiming_vector, 1.0e6f, 1.0e6f, 1.0e6f);
+	}
 
 	source_planar_direction.i = source_vector->i;
 	source_planar_direction.j = source_vector->j;
@@ -3815,6 +3825,11 @@ void prop_status_refresh(
 		real facing_distance;
 
 		prop->ignore = TEST_FLAG(unit->unit.flags, _unit_ignored_by_actors_bit);
+		/* port: or another rider of the actor's parent, in a seat its
+		riders ignore, OpenSauce's (only on an OpenSauce map:
+		port/linux/game/opensauce_units.c) */
+		if (opensauce_units_ignores_seated(actor->meta.unit_index, prop->unit_index))
+			prop->ignore = TRUE;
 		if (prop->player &&
 			game_connection() == _game_connection_local &&
 			ai_debug.ignore_player)

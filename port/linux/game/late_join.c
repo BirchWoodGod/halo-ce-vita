@@ -203,7 +203,7 @@ boolean late_join_holds(
 		late_join.told[absolute] = TRUE;
 #ifdef HALO_PORT_CHAT
 		chat_host_notice_to_machine((short)player->network_player_data.machine_index,
-			"You joined a game in progress: you play from the next game.");
+			"Game in progress. You play from the next game.");
 #endif
 	}
 	return TRUE;

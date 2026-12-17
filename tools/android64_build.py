@@ -42,6 +42,7 @@ from .android_build import (
     ndk_toolchain,
     vulkan_rules,
 )
+from .bgfx_build import BgfxTarget, bgfx_available, bgfx_build, bgfx_include_flags
 from .embed_assets import hud_assets_build, hud_configure_inputs, ui_fonts_build
 from .linux_build import MBEDTLS_DIR, OPTIMISATION, ffmpeg_build, lto_flags
 from .lp64_build import (
@@ -53,6 +54,7 @@ from .lp64_build import (
     lp64_excluded,
     lp64_game_flags,
 )
+from .modules import manifest
 from .ninja_syntax import Writer
 from .third_party_notices import ninja_build as ninja_notices
 
@@ -141,21 +143,41 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
         ffmpeg_cflags, ffmpeg_libs, ffmpeg_stamp, ffmpeg_archives = ffmpeg_build(
             n, "android64", build_dir / "ffmpeg", _quote(cc), "android", "aarch64", [ANDROID64_TARGET, "-fPIC"])
         ffmpeg_inputs = [ffmpeg_stamp, *ffmpeg_archives]
+    # bgfx's Vulkan renderer, to test beside the Vulkan renderer above
+    # (display.renderer = "bgfx"; tools/bgfx_build.py, game issue #1800)
+    use_bgfx = bgfx_available(sln)
+    bgfx_libraries = bgfx_build(n, BgfxTarget(
+        name="android64", platform="android", cc=_quote(cc), target_flags=[ANDROID64_TARGET],
+        build_dir=build_dir / "bgfx", archive_command=f"rm -f $out && {_quote(toolchain / 'bin' / 'llvm-ar')} crs $out $in",
+    )) if use_bgfx else []
+    # (the app's units: the manifest's android64 set and two of android-host's)
+    modules = manifest()
     host = Lp64Host(
         name="android64",
+        # Halo PC maps compressed with Chimera's chimera-compress (zstd), as
+        # the desktop builds read them (port/linux/src/map_compressed.c, #2080)
+        compressed_maps=True,
         target_flags=target_flags,
         game_flags=ANDROID64_GAME_FLAGS,
         posix_flags=ANDROID64_POSIX_FLAGS,
-        host_include=f"-I{SDL_DIR / 'include'} -I{PORT_DIR / 'include'} -I{PORT_DIR / 'host'} -I{GLSLANG_DIR} -I{MBEDTLS_DIR / 'include'}",
+        # (bgfx's headers ahead of the Vulkan renderer's glslang: d3d8_bgfx.inl
+        # calls the glslang built into libmain.so)
+        host_include=" ".join([*(bgfx_include_flags() if use_bgfx else []), f"-I{SDL_DIR / 'include'}",
+                               f"-I{PORT_DIR / 'include'}", f"-I{PORT_DIR / 'host'}", f"-I{GLSLANG_DIR}",
+                               f"-I{MBEDTLS_DIR / 'include'}"]),
         third_party_flags=["-fno-builtin-wcslen"],
+        # mods' Lua scripts (linux_build.py, LUA_DEFINES), as on the desktop:
+        # Chimera's scripts, global and a map's own, and SPV3's HUD, skulls
+        # and abilities, in the same sandbox
+        lua=True,
         excluded=set(lp64_excluded()),
         # the app's entry point and services (port/android/native64), and the
         # OpenGL ES helpers and touch controls shared with the guest build's
         # host library
-        host_sources=[*sorted(NATIVE_DIR.glob("*.c")), PORT_DIR / "host" / "host_gl.c",
-                      PORT_DIR / "host" / "host_touch.c",
+        host_sources=[*modules.units("android64"), modules.find("host_gl.c"),
+                      modules.find("host_touch.c"),
                       # the Vulkan renderer's backend
-                      *sorted((PORT_DIR / "host").glob("host_vk*.c"))],
+                      *modules.units("android-host", tag="vulkan")],
         ffmpeg_cflags=ffmpeg_cflags,
     )
     generated_sources = (hud_assets_build(n, "android64", build_dir / "generated" / "hud_hires_assets.c")
@@ -178,7 +200,7 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
         outputs=libmain,
         rule="android64_link",
         inputs=objects,
-        implicit=[ANDROID_SDL, Path("tools/linux_link_check.py"), *ffmpeg_inputs],
+        implicit=[ANDROID_SDL, Path("tools/linux_link_check.py"), *ffmpeg_inputs, *bgfx_libraries],
         variables={
             "ldflags": " ".join([
                 ANDROID64_TARGET, "-shared", "-g", "-fuse-ld=lld", *lto_ldflags,
@@ -188,9 +210,11 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
                 # 16 KB pages (Android 15 and later), as the guest build's
                 "-Wl,-z,max-page-size=16384",
                 "-Wl,--no-undefined",
-                # (the C++ runtime is not needed: the game is C)
+                # (the C++ runtime only for bgfx, linked in: the game is C)
             ]),
-            "libs": " ".join([*ffmpeg_libs, f"-L{ANDROID_SDL.parent}", *(f"-l{lib}" for lib in LIBRARIES)]),
+            "libs": " ".join([*(str(library) for library in bgfx_libraries), *ffmpeg_libs, f"-L{ANDROID_SDL.parent}",
+                              *(f"-l{lib}" for lib in LIBRARIES),
+                              *(["-lc++_static", "-lc++abi"] if bgfx_libraries else [])]),
         },
     )
     n.rule(name="android64_copy", command="cp $in $out", description="ANDROID64 STAGE $out")
@@ -199,13 +223,19 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
     # config.toml (android64_main.c)
     staged_brokers = build_dir / "assets" / "brokers.txt"
     n.build(outputs=staged_brokers, rule="android64_copy", inputs=Path("port/assets/network/brokers.txt"))
+    # the library of known Xbox map packs, for the app's import: a pack's
+    # maps go in its own folder, never over the disc's (MapImporter.java)
+    staged_packs = build_dir / "assets" / "xbox_mod_maps.json"
+    n.build(outputs=staged_packs, rule="android64_copy", inputs=Path("port/assets/maps/xbox_mod_maps.json"))
     # the game's license and the notices of everything else built in
     # (tools/third_party_notices.py), in the APK as in every download
-    staged_licenses = ninja_notices(n, "android64", build_dir / "assets", ["sdl3", "vulkan-android"])
+    staged_licenses = ninja_notices(n, "android64", build_dir / "assets",
+                                   ["sdl3", *(["ffmpeg"] if getattr(sln, "with_ffmpeg", True) else []), "vulkan-android",
+                                    *(["bgfx"] if use_bgfx else [])])
     # the Vulkan renderer's shader compiler and driver loader, beside libmain.so
     staged_vulkan = vulkan_rules(n, "android64", ndk, build_dir, jni_dir, validation)
     n.build(outputs="android64", rule="phony",
-            inputs=[libmain, staged_sdl, staged_brokers, *staged_licenses, *staged_vulkan])
+            inputs=[libmain, staged_sdl, staged_brokers, staged_packs, *staged_licenses, *staged_vulkan])
 
     # the app (port/android/app with -Pnative64, into its build-native64)
     apk = PORT_DIR / "app" / "build-native64" / "outputs" / "apk" / "debug" / "app-debug.apk"
@@ -217,6 +247,6 @@ def generate_android64_build(n: Writer, sln: Any) -> None:
         pool="console",
     )
     n.build(outputs=apk, rule="android64_gradle",
-            inputs=[libmain, staged_sdl, staged_brokers, *staged_licenses, *staged_vulkan])
+            inputs=[libmain, staged_sdl, staged_brokers, staged_packs, *staged_licenses, *staged_vulkan])
     n.build(outputs="android64_apk", rule="phony", inputs=apk)
     n.newline()

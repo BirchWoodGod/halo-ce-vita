@@ -10,7 +10,8 @@
     "source/networking/network_messages.c",
     "source/networking/network_client_message_handler.c",
     {"source": "source/networking/network_client_manager.c", "append": "tools/tests/host_fuzz/client_messages/client_setup.c"},
-    "source/networking/network_game_manager.c"
+    "source/networking/network_game_manager.c",
+    "source/networking/opence_wire.c"
   ],
   "max_len": 16384
 }

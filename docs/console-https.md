@@ -189,29 +189,6 @@ To change GitHub's roots, run `tools/console_https_roots.py` with the new
 set and check each fingerprint it prints against the authority's published
 one. The site's backstop is the list's first two (ISRG Root X1 and X2).
 
-To check the live hosts from a computer:
-`python3 tools/test_console_https.py --keep /tmp/https`, then
-`/tmp/https/build/console_https_test 0 stats.chupathingy.org --live --path /v1/health`.
-
-## Tests
-
-`tools/test_console_https.py` builds the client on the host with the
-consoles' configuration and runs it against a local TLS server, over TLS 1.2
-and 1.3. It checks that a pinned key is taken, another key refused (even
-under a root it does not have), the backstop taking a key under the site's
-root, a certificate for another host refused, expired and future
-certificates taken when the console has no clock or one earlier than the
-build, and refused when its clock is set, GitHub-style RSA chains taken only to a pinned
-root, unknown hosts refused, a failed random source refused, an answer
-larger than the buffer refused, and that the arena stays under its size and
-is empty after every request.
-
-The pin document, with the test's own pin keys: a key it does not pin, then
-the document, then HTTPS with the new pin; the kept document used at the
-next start; a valid document with a lower serial refused; a bad signature
-refused; a new epoch from the primary key refused and from the recovery key
-taken; a broken document refused.
-
 ## On the console
 
 Each console's log (`debug.txt`, `port.txt` on the Wii U) shows:

@@ -22,6 +22,13 @@
 
 #include "lighting_config.h"
 
+#ifdef HALO_DEVELOPER_FLAMES
+/* developer_flames.c's: the lights at the helmet flames */
+void developer_flames_lights_update(void);
+void developer_flames_lights_frame_end(void);
+void developer_flames_lights_forget(void);
+#endif
+
 enum { PLASMA_LIGHTING_MAXIMUM = 128 };
 static struct
 {
@@ -67,10 +74,15 @@ void plasma_model_lighting_slot(long light_index, short slot)
 		plasma_model_mask |= 1U << slot;
 }
 
+int plasma_model_lighting_on(void)
+{
+	return lighting_config_boolean("display.plasma_lighting") || lighting_config_boolean("display.muzzle_lighting") ||
+		covenant_emitter_lighting_enabled() || authored_emitter_lighting_enabled();
+}
+
 unsigned int plasma_model_lighting_mask(void)
 {
-	return (lighting_config_boolean("display.plasma_lighting") || lighting_config_boolean("display.muzzle_lighting") ||
-		covenant_emitter_lighting_enabled() || authored_emitter_lighting_enabled()) ? plasma_model_mask : 0;
+	return plasma_model_lighting_on() ? plasma_model_mask : 0;
 }
 
 void plasma_lighting_prepare(long light_index, long object_index, long definition_index)
@@ -146,6 +158,9 @@ void plasma_lighting_frame_end(void)
 {
 	int index;
 
+#ifdef HALO_DEVELOPER_FLAMES
+	developer_flames_lights_frame_end();
+#endif
 	muzzle_lighting_frame_end();
 	covenant_emitter_lighting_frame_end();
 	covenant_lighting_frame_end();
@@ -267,12 +282,18 @@ void plasma_lighting_update(void)
 	covenant_lighting_update();
 	covenant_emitter_lighting_update();
 	rocket_lighting_update();
+#ifdef HALO_DEVELOPER_FLAMES
+	developer_flames_lights_update();
+#endif
 }
 
 /* every light the Light effects hold is let go: the lights array is made
    again (a new map, or lights_port_recover) */
 void plasma_lighting_forget(void)
 {
+#ifdef HALO_DEVELOPER_FLAMES
+	developer_flames_lights_forget();
+#endif
 	muzzle_lighting_forget();
 	covenant_lighting_forget();
 	covenant_emitter_lighting_forget();

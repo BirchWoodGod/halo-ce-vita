@@ -62,6 +62,11 @@ or the setting's path is refused (logged) */
 int text_hires_font_file(int large, char *path, unsigned long size);
 /* whether display.high_res_text is on, as it is now */
 int text_hires_enabled(void);
+/* a font's measures, as its glyphs are drawn: its scale (units of the 480
+lines a font unit), how wide (1: as the font has them), and whether it is
+the large role's (the overlay's menu face, else its small one: ui_overlay.c
+draws the same text with them); 0 if it has none */
+int text_hires_font_measures(long font, float *scale, float *width, int *large);
 /* whether the font has a glyph for the character (it draws a string only
 if it has all of its characters) */
 int text_hires_covers(long font, unsigned long code);

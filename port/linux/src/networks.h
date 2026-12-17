@@ -17,9 +17,8 @@ networks a game trusts: its home network (built in, never changed by a
 list or a setting), the list's, local additions and local removals.
 
 No SDL, no game, no files and no threads here (networks_game.c keeps the
-list and the settings), so its tests build anywhere
-(port/linux/tests/networks_test.c, tools/test_networks.py) and its parser
-is a fuzz target (tools/tests/host_fuzz/networks).
+list and the settings), so it builds anywhere
+and its parser is a fuzz target (tools/tests/host_fuzz/networks).
 */
 
 #ifndef NETWORKS_H
@@ -96,10 +95,6 @@ read in any capitals, "handle:domain", or a handle alone for home. 1 and
 the lowercase handle (21 bytes) and domain (NETWORKS_DOMAIN_SIZE) out, or 0
 for one that isn't */
 int networks_name_parse(const char *typed, const char *home, char *handle, char *domain);
-/* what shows for a verified player (name: the handle in its owner's
-capitals): the name alone for home's players, name:domain for any other
-network's. Its length (cut to size - 1) */
-int networks_shown(const char *name, const char *domain, const char *home, char *out, int size);
 
 /* ---------- the signed list of networks */
 

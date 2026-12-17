@@ -8,7 +8,11 @@ OBJECTS.C
 #include "objects.h"
 #include "mcc_object_names.h" /* port: port/linux/game/mcc_object_names.c */
 #include "mcc_objects.h" /* port: port/linux/game/mcc_objects.c */
+#include "mcc_cache.h" /* port: mcc_cache_tags_loaded */
 #include "stubbs_regions.h" /* port: port/linux/game/stubbs_regions.c */
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#endif
 
 #include "damage.h"
 #include "light_definitions.h"
@@ -58,6 +62,7 @@ OBJECTS.C
 #include "structures/structure_bsp_definitions.h"
 #include "units/units.h"
 #include "halo_perf_log.h" /* port: console.perf_log */
+#include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
 /* port: object_bounds_cache.c's */
 void object_bounds_cache_update(long object_index, real_point3d const *center, real radius);
 
@@ -215,6 +220,9 @@ static void object_create_attachments(long object_index);
 static void object_delete_attachments(long object_index);
 static void object_delete_recursive(long object_index, boolean delete_siblings);
 static void object_compute_function_values(long object_index);
+#ifdef HALO_NODE_MATRIX_MEMO
+static void node_matrix_memos_forget(void);
+#endif
 static void object_compute_change_colors(long object_index);
 static void object_model_nodes_error(long model_index, struct model const *model);
 static void object_definition_data_error(long definition_index, char const *problem);
@@ -284,6 +292,30 @@ long cluster_get_next_collideable_object(
 		&collideable_object_cluster_partition,
 		reference_index);
 }
+
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+/* port: (collisions.c's object walks: cluster_partitions.c) */
+long cluster_get_collideable_objects(
+	short cluster_index,
+	long *object_indices,
+	long maximum)
+{
+	return cluster_partition_get_cluster_datums(
+		&collideable_object_cluster_partition,
+		cluster_index,
+		object_indices,
+		maximum);
+}
+#endif
+
+#ifdef HALO_PORT_CLUSTER_OBJECT_LISTS
+/* port: (object_bounds_cache.c's lists of a cluster's objects) */
+unsigned long cluster_port_collideable_object_changes(
+	short cluster_index)
+{
+	return cluster_partition_port_cluster_changes(&collideable_object_cluster_partition, cluster_index);
+}
+#endif
 
 short object_get_next_cluster(
 	struct object_cluster_iterator *iterator,
@@ -576,10 +608,11 @@ void objects_information_get(
 	return;
 }
 
-/* port: the structure BSP the co-op host's activating cluster was taken in
-(objects_port_set_activating_cluster), NONE for a cluster of this machine's
-own scripts */
+/* port: the structure BSP the activating cluster was taken in, and whether
+it is a co-op host's (objects_port_set_activating_cluster) or this machine's
+own scripts' (object_pvs_set_camera_point) */
 static short objects_port_activating_structure_bsp_index = NONE;
+static boolean objects_port_activating_cluster_from_host = FALSE;
 
 void object_pvs_set_object(
 	long object_index)
@@ -625,7 +658,10 @@ void object_pvs_set_camera_point(
 		{
 			object_globals->pvs_activation_type = _pvs_activation_cluster;
 			object_globals->pvs_activation.cluster_index = location.cluster_index;
-			objects_port_activating_structure_bsp_index = NONE;
+			/* port: a cluster of this BSP: one the scripts switch away from
+			is let go (objects_get_activating_cluster_index) */
+			objects_port_activating_structure_bsp_index = global_structure_bsp_index_get();
+			objects_port_activating_cluster_from_host = FALSE;
 		}
 	}
 
@@ -644,6 +680,7 @@ void objects_port_set_activating_cluster(
 	object_globals->pvs_activation_type = _pvs_activation_cluster;
 	object_globals->pvs_activation.cluster_index = cluster_index;
 	objects_port_activating_structure_bsp_index = global_structure_bsp_index_get();
+	objects_port_activating_cluster_from_host = TRUE;
 }
 
 void object_pvs_clear(void)
@@ -662,13 +699,20 @@ short objects_get_activating_cluster_index(
 	switch (object_globals->pvs_activation_type)
 	{
 	case _pvs_activation_cluster:
-		/* port: not a co-op host's from before this machine's last BSP
-		switch: a cluster of another BSP, past the end of this one's (a halt
-		in a debug build, structure_bsp_get_cluster_pvs) or another place in
-		it. The host's next word on it brings the one in this BSP */
+		/* port: not one taken before the last BSP switch: a cluster of
+		another BSP, past the end of this one's (a halt in a debug build,
+		structure_bsp_get_cluster_pvs: d20's captain cinematic, just after
+		its script's switch_bsp; the Xbox read past the new BSP's data) or
+		another place in it. A co-op host's is waited out: its next word on
+		it brings the one in this BSP. One of this machine's own scripts is
+		let go, objects activated as usual (as object_pvs_clear leaves
+		them) until a script sets another. A switch that went back to the
+		same BSP keeps it */
 		if (objects_port_activating_structure_bsp_index != NONE &&
 			objects_port_activating_structure_bsp_index != global_structure_bsp_index_get())
 		{
+			if (!objects_port_activating_cluster_from_host)
+				object_globals->pvs_activation_type = _pvs_activation_normal;
 			break;
 		}
 		result = object_globals->pvs_activation.cluster_index;
@@ -740,7 +784,8 @@ void object_beautify(
 	long object_index,
 	boolean beautiful)
 {
-	if (object_index!=NONE)
+	/* port: an object deleted since the script had it is none (#1861) */
+	if (object_try_and_get(object_index))
 	{
 		SET_FLAG(object_get(object_index)->object.flags, _object_movie_star_bit, beautiful);
 	}
@@ -847,7 +892,8 @@ void object_scripting_set_collideable(
 	long object_index,
 	boolean collideable)
 {
-	if (object_index!=NONE)
+	/* port: an object deleted since the script had it is none (#1861) */
+	if (object_try_and_get(object_index))
 	{
 		struct object_datum *object = object_get(object_index);
 		SET_FLAG(object->object.flags, _object_no_collisions_bit, !collideable);
@@ -1157,6 +1203,10 @@ void objects_initialize_for_new_map(
 	
 	data_make_valid(object_header_data);
 	object_name_list_clear();
+#ifdef HALO_NODE_MATRIX_MEMO
+	/* port: (the new map's tags) */
+	node_matrix_memos_forget();
+#endif
 
 	cluster_partition_make_valid(&collideable_object_cluster_partition);
 	cluster_partition_make_valid(&noncollideable_object_cluster_partition);
@@ -1892,7 +1942,8 @@ void objects_scripting_set_scale(
 	real scale,
 	short interpolation_frame_count)
 {
-	if (object_index!=NONE)
+	/* port: an object deleted since the script had it is none (#1861) */
+	if (object_try_and_get(object_index))
 	{
 		struct object_datum *object = object_get(object_index);
 		object->object.scale = scale;
@@ -2613,6 +2664,100 @@ checks or their messages. A desktop build checks them as before. */
 #define OCNM_CHECKS_MATRICES TRUE
 #endif
 
+#ifdef HALO_NODE_MATRIX_MEMO
+/* port: a still object's node matrices, kept (halo_port_features.h's
+HALO_NODE_MATRIX_MEMO): its inputs' bits, and the matrices they gave. The
+matrices are a function of these inputs and of the map's tags alone, so a
+memo is forgotten only with the map */
+enum
+{
+	NODE_MATRIX_MEMO_NODES = 4,
+	NODE_MATRIX_MEMO_KEY_WORDS = 12
+};
+
+struct node_matrix_memo
+{
+	/* (the definition, the mirrored bit, the position, forward, up and scale)
+	as their bits: -0 is not 0 to a memo, and a NaN never matches */
+	unsigned long key[NODE_MATRIX_MEMO_KEY_WORDS];
+	long node_count; /* 0: none kept */
+	/* (long is 4 bytes in every build of the game's sources: the 64-bit
+	builds compile them with long spelled int, tools/lp64_rewrite.py) */
+	real_matrix4x3 nodes[NODE_MATRIX_MEMO_NODES];
+};
+
+static struct node_matrix_memo node_matrix_memos[MAXIMUM_OBJECTS_PER_MAP];
+
+static void node_matrix_memos_forget(
+	void)
+{
+	short index;
+
+	for (index = 0; index < MAXIMUM_OBJECTS_PER_MAP; index++)
+	{
+		node_matrix_memos[index].node_count = 0;
+	}
+}
+
+/* the object's memo slot when its matrices can be kept (and its key in
+key), or NULL */
+static struct node_matrix_memo *node_matrix_memo_slot(
+	long object_index,
+	struct object_datum const *object,
+	struct object_definition const *object_definition,
+	unsigned long *key)
+{
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+	long node_count;
+
+	if (!TEST_FLAG(_object_mask_cannot_interpolate, object->object.type) ||
+		object->object.animation.animation_graph_index!=NONE ||
+		object_definition->object.animation_graph.index!=NONE ||
+		object->object.parent_object_index!=NONE ||
+		object->object.animation.interpolation_frame_count!=0 ||
+		object_definition->object.model.index==NONE ||
+		absolute_index<0 || absolute_index>=MAXIMUM_OBJECTS_PER_MAP)
+	{
+		return NULL;
+	}
+	node_count = model_definition_get(object_definition->object.model.index)->nodes.count;
+	if (node_count<1 || node_count>NODE_MATRIX_MEMO_NODES)
+	{
+		return NULL;
+	}
+
+	key[0] = (unsigned long)object->definition_index;
+	key[1] = (unsigned long)TEST_FLAG(object->object.flags, _object_mirrored_bit);
+	memcpy(&key[2], &object->object.position, sizeof(real_point3d));
+	memcpy(&key[5], &object->object.forward, sizeof(real_vector3d));
+	memcpy(&key[8], &object->object.up, sizeof(real_vector3d));
+	memcpy(&key[11], &object->object.scale, sizeof(real));
+
+	return &node_matrix_memos[absolute_index];
+}
+
+static boolean node_matrix_memo_matches(
+	struct node_matrix_memo const *memo,
+	unsigned long const *key,
+	long node_count)
+{
+	short index;
+
+	if (memo->node_count!=node_count)
+	{
+		return FALSE;
+	}
+	for (index = 0; index < NODE_MATRIX_MEMO_KEY_WORDS; index++)
+	{
+		if (memo->key[index]!=key[index])
+		{
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+#endif
+
 void object_compute_node_matrices(
 	long object_index)
 {
@@ -2634,7 +2779,21 @@ void object_compute_node_matrices(
 		TEST_FLAG(_object_mask_cannot_interpolate, object->object.type) ?
 		cannot_interpolate_node_orientations_storage :
 		(real_orientation *)object_header_block_get(object_index, &object->object.node_orientations);
+#ifdef HALO_NODE_MATRIX_MEMO
+	unsigned long memo_key[NODE_MATRIX_MEMO_KEY_WORDS];
+	struct node_matrix_memo *memo = node_matrix_memo_slot(object_index, object, object_definition, memo_key);
+	long memo_node_count = memo ?
+		model_definition_get(object_definition->object.model.index)->nodes.count :
+		0;
+	boolean memo_used = memo && node_matrix_memo_matches(memo, memo_key, memo_node_count);
 
+	/* port: the same inputs as when the kept matrices were computed */
+	if (memo_used)
+	{
+		memcpy(object_nodes, memo->nodes, memo_node_count*sizeof(real_matrix4x3));
+	}
+	else
+#endif
 	/* port: a model without nodes is placed like no model (a map's count) */
 	if (object_definition->object.model.index!=NONE &&
 		model_definition_get(object_definition->object.model.index)->nodes.count>0)
@@ -3097,6 +3256,16 @@ void object_compute_node_matrices(
 		object_nodes[0].position = object->object.position;
 	}
 
+#ifdef HALO_NODE_MATRIX_MEMO
+	/* port: kept for the next time (a memo just used is unchanged) */
+	if (memo && !memo_used)
+	{
+		memcpy(memo->key, memo_key, sizeof(memo->key));
+		memcpy(memo->nodes, object_nodes, memo_node_count*sizeof(real_matrix4x3));
+		memo->node_count = memo_node_count;
+	}
+#endif
+
 	matrix4x3_transform_point(object_nodes, &object_definition->object.bounding_offset, &object->object.bounding_sphere_center);
 	object->object.bounding_sphere_radius = object_definition->object.bounding_radius;
 	
@@ -3197,8 +3366,9 @@ void objects_scripting_detach(
 	long parent_object_index,
 	long child_object_index)
 {
+	/* port: an object deleted since the script had it is none (#1861) */
 	if (parent_object_index!=NONE &&
-		child_object_index!=NONE &&
+		object_try_and_get(child_object_index) &&
 		object_get(child_object_index)->object.parent_object_index == parent_object_index)
 	{
 		network_coop_note_detach(parent_object_index, child_object_index);
@@ -3596,7 +3766,14 @@ long object_new(
 	struct object_placement_data *data)
 {
 	long object_index = NONE;
-	long definition_index = data->definition_index;
+	long definition_index;
+
+	/* port: the dedicated server's Lua scripts' EVENT_OBJECT_SPAWN
+	(port/linux/game/lua_sapp.c), which may refuse the object or give it
+	another tag; nothing in any other build */
+	if (!lua_sapp_object_new(&data->definition_index, data->owner_player_index, data->owner_object_index))
+		return NONE;
+	definition_index = data->definition_index;
 
 	match_assert_valid_real_point3d("c:\\halo\\SOURCE\\objects\\objects.c", 618, &data->position)
 	match_assert_valid_real_vector3d_axes2("c:\\halo\\SOURCE\\objects\\objects.c", 619, &data->forward, &data->up);
@@ -3786,6 +3963,17 @@ long object_new(
 					TEST_FLAG(data->flags, _new_object_never_automatically_delete_bit))
 				{
 					SET_FLAG(object->object.flags, _object_deleted_when_deactivated_bit, FALSE);
+				}
+
+				/* port: MCC's "cast shadow by default": an object its type
+				made shadowless (scenery, devices, equipment) casts a dynamic
+				shadow after all, unless it "does not cast shadow" too. Read on
+				an MCC map alone: no other map's tools set the bit */
+				if (mcc_cache_tags_loaded() &&
+					TEST_FLAG(object_definition->object.flags, _object_mcc_cast_shadow_by_default_bit) &&
+					!TEST_FLAG(object_definition->object.flags, _object_does_not_cast_shadow_bit))
+				{
+					SET_FLAG(object->object.flags, _object_shadowless_bit, FALSE);
 				}
 
 				object_choose_random_change_colors(object_index, data->change_colors);
@@ -4050,6 +4238,12 @@ static int object_update_perf_driver_begin(
 		return NONE;
 	HALO_PERF_COUNT(_halo_perf_bipeds_updated, 1);
 	unit = unit_get(object_index);
+	if (TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+	{
+		HALO_PERF_COUNT(_halo_perf_bipeds_dead_updated, 1);
+		if (TEST_FLAG(unit->object.flags, _object_at_rest_bit))
+			HALO_PERF_COUNT(_halo_perf_bipeds_dead_at_rest_updated, 1);
+	}
 	player = unit->unit.player_index != NONE ? player_try_and_get(unit->unit.player_index) : NULL;
 	if (!player)
 		return NONE;
@@ -4345,8 +4539,9 @@ void objects_scripting_attach(
 	long child_object_index,
 	char const *child_marker_name)
 {
-	if (parent_object_index!=NONE &&
-		child_object_index !=NONE &&
+	/* port: an object deleted since the script had it is none (#1861) */
+	if (object_try_and_get(parent_object_index) &&
+		object_try_and_get(child_object_index) &&
 		object_get(child_object_index)->object.parent_object_index==NONE)
 	{
 		network_coop_note_attach(parent_object_index, parent_marker_name, child_object_index, child_marker_name);
@@ -5308,11 +5503,133 @@ static short object_determine_variant_number(
 	return result;
 }
 
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+/* port: Stubbs the Zombie's variants (Stubbs mode only). His model has a
+block of variants (at 0xA0, in Halo's unused space: 0x40 each, a name and a
+weight at 0x20), and his object's variant number is a 1-based index into
+it, from its placement (a10's mailbot 2, phonebot 5); any other is a variant
+chosen by weight (the robots': only the plain one has any). Each of his
+permutations has a 32-bit mask of the variants it goes with (where Halo has
+its variant number); a region takes, at random, one of its permutations
+whose mask has the variant's bit and that may be chosen at random. A region
+whose share index (at 0x20, in Halo's unused space) names another takes that
+region's permutation. So found in the retail game's chooser's behavior; the
+variant chosen by a placement's name instead of its number is not done */
+enum
+{
+	STUBBS_MODEL_VARIANTS_OFFSET = 0xA0,
+	STUBBS_MODEL_VARIANT_SIZE = 0x40,
+	STUBBS_MODEL_VARIANT_WEIGHT_OFFSET = 0x20,
+	STUBBS_MODEL_REGION_SHARE_OFFSET = 0x20,
+	STUBBS_PERMUTATION_MASK_OFFSET = 0x24,
+	MAXIMUM_STUBBS_MODEL_VARIANTS = 32,
+};
+
+static short object_stubbs_variant(
+	struct model const *model,
+	short variant_number)
+{
+	struct tag_block variants;
+	byte const *elements;
+	real total = 0.f, choice;
+	short index, count;
+
+	csmemcpy(&variants, (byte const *)model + STUBBS_MODEL_VARIANTS_OFFSET, sizeof(variants));
+	count = (short)MIN(MAX(variants.count, 0), MAXIMUM_STUBBS_MODEL_VARIANTS);
+	elements = count ? (byte const *)tag_block_get_element_with_size(&variants, 0, STUBBS_MODEL_VARIANT_SIZE) : NULL;
+	if (!elements)
+		return NONE;
+	if (variant_number >= 1 && variant_number <= count)
+		return variant_number;
+	for (index = 0; index < count; index++)
+	{
+		real weight;
+
+		csmemcpy(&weight, elements + index * STUBBS_MODEL_VARIANT_SIZE + STUBBS_MODEL_VARIANT_WEIGHT_OFFSET, sizeof(weight));
+		if (weight > 0.f)
+			total += weight;
+	}
+	if (total <= 0.f)
+		return 1;
+	choice = real_random_range(0.f, total);
+	for (index = 0; index < count; index++)
+	{
+		real weight;
+
+		csmemcpy(&weight, elements + index * STUBBS_MODEL_VARIANT_SIZE + STUBBS_MODEL_VARIANT_WEIGHT_OFFSET, sizeof(weight));
+		if (weight <= 0.f)
+			continue;
+		if (choice < weight)
+			return (short)(index + 1);
+		choice -= weight;
+	}
+	return count;
+}
+
+/* FALSE where the model has no variants block (Halo's choice is made) */
+static boolean object_stubbs_choose_region_permutations(
+	long object_index,
+	struct model *model)
+{
+	struct object_datum *object = object_get(object_index);
+	short variant = object_stubbs_variant(model, object->object.variant_number);
+	short region_count, region_index;
+	byte *region_permutations;
+	unsigned long bit;
+
+	if (variant == NONE)
+		return FALSE;
+	region_permutations = object_get_region_permutations(object_index, &region_count);
+	object->object.variant_number = variant;
+	bit = 1UL << (variant - 1);
+	for (region_index = 0; region_index < MIN(model->regions.count, region_count); region_index++)
+	{
+		struct model_region *region = TAG_BLOCK_GET_ELEMENT(&model->regions, region_index, struct model_region);
+		short available[MAXIMUM_PERMUTATIONS_PER_MODEL_REGION];
+		short available_count = 0, permutation_index;
+
+		for (permutation_index = 0;
+			permutation_index < MIN(region->permutations.count, MAXIMUM_PERMUTATIONS_PER_MODEL_REGION);
+			permutation_index++)
+		{
+			struct model_region_permutation *permutation = TAG_BLOCK_GET_ELEMENT(&region->permutations,
+				permutation_index, struct model_region_permutation);
+			unsigned long mask;
+
+			csmemcpy(&mask, (byte const *)permutation + STUBBS_PERMUTATION_MASK_OFFSET, sizeof(mask));
+			if (!TEST_FLAG(permutation->flags, _model_region_permutation_cannot_be_chosen_randomly_bit) && (mask & bit))
+				available[available_count++] = permutation_index;
+		}
+		region_permutations[region_index] = available_count ?
+			(byte)available[available_count==1 ? 0 : random_range(0, available_count)] : 0;
+	}
+	for (region_index = 0; region_index < MIN(model->regions.count, region_count); region_index++)
+	{
+		struct model_region *region = TAG_BLOCK_GET_ELEMENT(&model->regions, region_index, struct model_region);
+		short share;
+
+		csmemcpy(&share, (byte const *)region + STUBBS_MODEL_REGION_SHARE_OFFSET, sizeof(share));
+		if (share >= 0 && share < MIN(model->regions.count, region_count) && share != region_index)
+			region_permutations[region_index] = region_permutations[share];
+	}
+	return TRUE;
+}
+#endif
+
 static void object_choose_random_region_permutations(long object_index)
 {
 	struct object_datum *object = object_get(object_index);
 	struct object_definition *object_definition = object_definition_get(object->definition_index);
 
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	/* port: Stubbs's variants (Stubbs mode only: above) */
+	if (stubbs_mode_active() && object_definition->object.model.index!=NONE &&
+		object_stubbs_choose_region_permutations(object_index,
+			model_definition_get(object_definition->object.model.index)))
+	{
+		return;
+	}
+#endif
 	if (object_definition->object.model.index!=NONE)
 	{
 		struct model* model = model_definition_get(object_definition->object.model.index);

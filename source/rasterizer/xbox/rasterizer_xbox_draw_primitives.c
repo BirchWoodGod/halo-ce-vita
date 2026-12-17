@@ -218,30 +218,9 @@ symbols in this file:
 #include "rasterizer.h"
 #include "rasterizer_console_vars.h"
 #include "rasterizer_geometry.h"
-#include "rasterizer_xbox_draw_primitives.h"
-/* The January object retains out-of-line copies of the D3D inline wrappers.
- * The stock XDK definition of D3DINLINE (static __forceinline) reproduces all
- * of them; do not replace them with handwritten Microsoft dispatchers, take
- * their address or weaken __forceinline, as any of those changes the emitted
- * ABI and code shape.
- *
- * Six of them originally carried the split's address names, because their
- * bodies come in identical pairs and so cannot be told apart by bytes alone.
- * Their recovered names follow COMDAT emission order, anchored on the three
- * neighbouring wrappers that can be identified uniquely:
- *
- * code_0014e180 = D3DVertexBuffer_Unlock
- * code_0014e190 = IDirect3DVertexBuffer8_Release
- *                 (IDirect3DVertexBuffer8_Lock, named)
- * code_0014e1c0 = IDirect3DVertexBuffer8_Unlock
- *                 (D3DIndexBuffer_Lock, named)
- * code_0014e1e0 = D3DIndexBuffer_Unlock
- * code_0014e1f0 = IDirect3DIndexBuffer8_Release
- *                 (IDirect3DIndexBuffer8_Lock, named)
- * code_0014e220 = IDirect3DIndexBuffer8_Unlock
- */
-#include <xtl.h>
-#include "rasterizer_xbox.h"
+#include "rasterizer/xbox/rasterizer_xbox_draw_primitives.h"
+#include "rasterizer/render_device_d3d8.h"
+#include "rasterizer/xbox/rasterizer_xbox.h"
 #include "halo_perf_log.h" /* port: console.perf_log */
 
 /* ---------- constants */
@@ -254,12 +233,6 @@ enum
 
 enum
 {
-	RASTERIZER_DYNAMIC_BUFFER_USAGE = D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY,
-	RASTERIZER_DYNAMIC_BUFFER_POOL = D3DPOOL_DEFAULT,
-};
-
-enum
-{
 	_rasterizer_stats_geometry = 2,
 };
 
@@ -267,6 +240,22 @@ enum
 	"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_draw_primitives.c"
 
 /* ---------- macros */
+
+/* (one copy of the stream and its layout for every draw, not one in each:
+it is the same few calls) */
+#if defined(__GNUC__) || defined(__clang__)
+#define DRAW_PRIMITIVES_NOINLINE __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define DRAW_PRIMITIVES_NOINLINE __declspec(noinline)
+#else
+#define DRAW_PRIMITIVES_NOINLINE
+#endif
+
+#ifdef HALO_64BIT
+#define HARDWARE_FORMAT_BITS(hardware_format) (hardware_format)
+#else
+#define HARDWARE_FORMAT_BITS(hardware_format) ((uintptr_t)(hardware_format))
+#endif
 
 /* ---------- structures */
 
@@ -280,7 +269,8 @@ struct dynamic_vertex_group
 	long vertex_count;
 	long maximum_vertex_count;
 	long total_vertex_count;
-	D3DVertexBuffer *d3d_vertex_buffer;
+	/* (a ring: rd_buffer_make, render_device.h) */
+	rd_buffer d3d_vertex_buffer;
 	boolean first_lock;
 	byte pad11[3];
 };
@@ -313,7 +303,7 @@ struct dynamic_triangles_globals
 	struct dynamic_triangle_buffer buffers[RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLE_BUFFERS];
 	long buffer_count;
 	long triangle_count;
-	D3DIndexBuffer *d3d_index_buffer;
+	rd_buffer d3d_index_buffer;
 	boolean first_lock;
 	byte pad300d[3];
 };
@@ -331,8 +321,17 @@ typedef char rasterizer_triangle_size_assert[
 
 /* ---------- prototypes */
 
-static D3DVertexBuffer *dynamic_vertex_group_get_d3d_vertex_buffer(
+static rd_buffer dynamic_vertex_group_get_d3d_vertex_buffer(
 	struct dynamic_vertex_group const *group);
+static rd_buffer draw_primitives_hardware_format_buffer(
+	uintptr_t hardware_format_bits);
+static DRAW_PRIMITIVES_NOINLINE rd_layout draw_primitives_layout(
+	short vertex_type);
+static DRAW_PRIMITIVES_NOINLINE void draw_primitives_stream(
+	short vertex_type,
+	rd_buffer buffer,
+	long vertex_size,
+	uint32_t byte_order);
 static void draw_primitives_data_error(
 	char const *problem);
 static boolean draw_primitives_vertex_buffer_valid(
@@ -347,16 +346,25 @@ static boolean draw_primitives_dynamic_triangle_count_valid(
 
 /* ---------- globals */
 
-static D3DPRIMITIVETYPE const d3d_primitive_type_table[NUMBER_OF_TRIANGLE_BUFFER_TYPES] =
+static uint32_t const d3d_primitive_type_table[NUMBER_OF_TRIANGLE_BUFFER_TYPES] =
 {
-	D3DPT_TRIANGLELIST,
-	D3DPT_TRIANGLESTRIP
+	_rd_primitive_triangles,
+	_rd_primitive_triangle_strip
+};
+
+/* the indices a count of triangles takes of each kind: three each in a
+list, a strip's two more than its triangles (as Direct3D 8's
+DrawIndexedPrimitive counts them) */
+static uint8_t const index_count_table[NUMBER_OF_TRIANGLE_BUFFER_TYPES][2] =
+{
+	{ NUMBER_OF_VERTICES_PER_TRIANGLE, 0 },
+	{ 1, 2 }
 };
 
 
 static struct dynamic_vertices_globals dynamic_vertices = {0};
 static struct dynamic_triangles_globals dynamic_triangles = {0};
-static D3DVertexBuffer *aux_dynamic_unlit_vb = NULL;
+static rd_buffer aux_dynamic_unlit_vb = { 0 };
 static boolean dynamic_triangles_overflow_warning = FALSE;
 static boolean dynamic_vertices_overflow_warning = FALSE;
 /* port: the dynamic triangles the index buffer holds: the Xbox's, or more on
@@ -371,7 +379,6 @@ boolean rasterizer_dynamic_geometry_initialize(
 	void)
 {
 	boolean success;
-	long result;
 	short vertex_type;
 
 	match_assert(
@@ -381,31 +388,16 @@ boolean rasterizer_dynamic_geometry_initialize(
 
 	dynamic_triangles_maximum = HALO_CONSOLE_MEMORY_EXTRAS(RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES,
 		RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES_EXTRAS);
-	result = IDirect3DDevice8_CreateIndexBuffer(
-		global_d3d_device,
+	/* (the rings: a failed make's line goes to the log from the backend, and
+	a ring made with none fails as before) */
+	dynamic_triangles.d3d_index_buffer = rd_buffer_make(
+		_rd_buffer_ring,
+		_rd_buffer_indices16,
 		sizeof(struct rasterizer_triangle)*dynamic_triangles_maximum,
-		RASTERIZER_DYNAMIC_BUFFER_USAGE,
-		D3DFMT_INDEX16,
-		RASTERIZER_DYNAMIC_BUFFER_POOL,
-		&dynamic_triangles.d3d_index_buffer);
-	if (result>=0)
-	{
-		success = TRUE;
-	}
-	else
-	{
-		success = FALSE;
-		rasterizer_error(
-			result,
-			"IDirect3DDevice8_CreateIndexBuffer(global_d3d_device, sizeof(struct rasterizer_triangle)*RASTERIZER_MAXIMUM_DYNAMIC_TRIANGLES, RASTERIZER_DYNAMIC_BUFFER_USAGE, D3DFMT_INDEX16, RASTERIZER_DYNAMIC_BUFFER_POOL, &dynamic_triangles.d3d_index_buffer)");
-	}
-	if (!dynamic_triangles.d3d_index_buffer)
-	{
-		success = FALSE;
-	}
+		NULL);
+	success = dynamic_triangles.d3d_index_buffer.id ? TRUE : FALSE;
 	if (!success)
 	{
-		dynamic_triangles.d3d_index_buffer = NULL;
 		error(_error_silent, "### ERROR failed to create dynamic triangle buffer");
 	}
 
@@ -442,37 +434,20 @@ boolean rasterizer_dynamic_geometry_initialize(
 
 		if (count>0)
 		{
-			result = IDirect3DDevice8_CreateVertexBuffer(
-				global_d3d_device,
+			group->d3d_vertex_buffer = rd_buffer_make(
+				_rd_buffer_ring,
+				_rd_buffer_vertices,
 				rasterizer_geometry_get_vertex_size(vertex_type)*count,
-				RASTERIZER_DYNAMIC_BUFFER_USAGE,
-				0,
-				RASTERIZER_DYNAMIC_BUFFER_POOL,
-				&group->d3d_vertex_buffer);
-			if (success && result>=0)
-			{
-				success = TRUE;
-			}
-			else
-			{
-				success = FALSE;
-				rasterizer_error(
-					result,
-					"IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, rasterizer_geometry_get_vertex_size(vertex_type)*count, RASTERIZER_DYNAMIC_BUFFER_USAGE, 0, RASTERIZER_DYNAMIC_BUFFER_POOL, &group->d3d_vertex_buffer)");
-			}
-			if (!group->d3d_vertex_buffer)
-			{
-				success = FALSE;
-			}
+				NULL);
+			success = group->d3d_vertex_buffer.id ? TRUE : FALSE;
 			if (!success)
 			{
-				group->d3d_vertex_buffer = NULL;
 				error(_error_silent, "### ERROR failed to create dynamic vertex buffer");
 			}
 		}
 		else
 		{
-			group->d3d_vertex_buffer = NULL;
+			group->d3d_vertex_buffer.id = 0;
 		}
 
 		group->maximum_vertex_count = count;
@@ -481,33 +456,13 @@ boolean rasterizer_dynamic_geometry_initialize(
 
 	if (success)
 	{
-		result = IDirect3DDevice8_CreateVertexBuffer(
-			global_d3d_device,
+		aux_dynamic_unlit_vb = rd_buffer_make(
+			_rd_buffer_ring,
+			_rd_buffer_vertices,
 			rasterizer_geometry_get_vertex_size(_rasterizer_vertex_type_dynamic_unlit)*
 				RASTERIZER_MAXIMUM_DYNAMIC_UNLIT_VERTICES,
-			RASTERIZER_DYNAMIC_BUFFER_USAGE,
-			0,
-			RASTERIZER_DYNAMIC_BUFFER_POOL,
-			&aux_dynamic_unlit_vb);
-		if (result>=0)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				result,
-				"IDirect3DDevice8_CreateVertexBuffer(global_d3d_device, rasterizer_geometry_get_vertex_size(_rasterizer_vertex_type_dynamic_unlit)*RASTERIZER_MAXIMUM_DYNAMIC_UNLIT_VERTICES, RASTERIZER_DYNAMIC_BUFFER_USAGE, 0, RASTERIZER_DYNAMIC_BUFFER_POOL, &aux_dynamic_unlit_vb)");
-		}
-		if (!aux_dynamic_unlit_vb)
-		{
-			success = FALSE;
-		}
-		if (!success)
-		{
-			aux_dynamic_unlit_vb = NULL;
-		}
+			NULL);
+		success = aux_dynamic_unlit_vb.id ? TRUE : FALSE;
 	}
 
 	if (!success)
@@ -596,23 +551,23 @@ void rasterizer_dynamic_geometry_dispose(
 		vertex_type<NUMBER_OF_RASTERIZER_VERTEX_TYPES;
 		vertex_type++, group++)
 	{
-		if (group->d3d_vertex_buffer)
+		if (group->d3d_vertex_buffer.id)
 		{
-			IDirect3DVertexBuffer8_Release(group->d3d_vertex_buffer);
-			group->d3d_vertex_buffer = NULL;
+			rd_buffer_free(group->d3d_vertex_buffer);
+			group->d3d_vertex_buffer.id = 0;
 		}
 	}
 
-	if (aux_dynamic_unlit_vb)
+	if (aux_dynamic_unlit_vb.id)
 	{
-		IDirect3DVertexBuffer8_Release(aux_dynamic_unlit_vb);
-		aux_dynamic_unlit_vb = NULL;
+		rd_buffer_free(aux_dynamic_unlit_vb);
+		aux_dynamic_unlit_vb.id = 0;
 	}
 
-	if (dynamic_triangles.d3d_index_buffer)
+	if (dynamic_triangles.d3d_index_buffer.id)
 	{
-		IDirect3DIndexBuffer8_Release(dynamic_triangles.d3d_index_buffer);
-		dynamic_triangles.d3d_index_buffer = NULL;
+		rd_buffer_free(dynamic_triangles.d3d_index_buffer);
+		dynamic_triangles.d3d_index_buffer.id = 0;
 	}
 
 	return;
@@ -630,7 +585,7 @@ long _rasterizer_dynamic_triangles_new(
 	match_assert(
 		RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 		285,
-		dynamic_triangles.d3d_index_buffer);
+		dynamic_triangles.d3d_index_buffer.id);
 	match_assert(
 		RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 		286,
@@ -692,7 +647,7 @@ short *_rasterizer_dynamic_triangles_lock(
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			340,
-			dynamic_triangles.d3d_index_buffer);
+			dynamic_triangles.d3d_index_buffer.id);
 
 		dynamic_triangle_buffer = &dynamic_triangles.buffers[dynamic_triangle_buffer_index];
 
@@ -701,12 +656,19 @@ short *_rasterizer_dynamic_triangles_lock(
 			344,
 			dynamic_triangle_buffer->triangle_count>0);
 
-		IDirect3DIndexBuffer8_Lock(
-			dynamic_triangles.d3d_index_buffer,
-			sizeof(struct rasterizer_triangle)*dynamic_triangle_buffer->triangle_start_index,
-			sizeof(struct rasterizer_triangle)*dynamic_triangle_buffer->triangle_count,
-			(byte **)&dynamic_triangle_buffer->triangles,
-			dynamic_triangles.first_lock ? 0 : D3DLOCK_READONLY);
+		{
+			void *mapped = NULL;
+
+			/* (the frame's first lock a start; the rest after it) */
+			rd_buffer_map_as(
+				dynamic_triangles.d3d_index_buffer,
+				_rd_buffer_indices16,
+				sizeof(struct rasterizer_triangle)*dynamic_triangle_buffer->triangle_start_index,
+				sizeof(struct rasterizer_triangle)*dynamic_triangle_buffer->triangle_count,
+				dynamic_triangles.first_lock ? _rd_map_discard : _rd_map_no_overwrite,
+				&mapped);
+			dynamic_triangle_buffer->triangles = mapped;
+		}
 		dynamic_triangles.first_lock = FALSE;
 
 		triangles = dynamic_triangle_buffer->triangles;
@@ -740,9 +702,9 @@ void _rasterizer_dynamic_triangles_unlock(
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			380,
-			dynamic_triangles.d3d_index_buffer);
+			dynamic_triangles.d3d_index_buffer.id);
 
-		IDirect3DIndexBuffer8_Unlock(dynamic_triangles.d3d_index_buffer);
+		rd_buffer_unmap(dynamic_triangles.d3d_index_buffer, _rd_buffer_indices16);
 	}
 	else
 	{
@@ -779,7 +741,7 @@ long _rasterizer_dynamic_vertices_new(
 	match_assert(
 		RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 		429,
-		dynamic_vertices.groups[type].d3d_vertex_buffer);
+		dynamic_vertices.groups[type].d3d_vertex_buffer.id);
 	match_assert(
 		RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 		430,
@@ -871,7 +833,7 @@ void *_rasterizer_dynamic_vertices_lock(
 	{
 		struct dynamic_vertex_buffer *dynamic_vertex_buffer;
 		struct dynamic_vertex_group *group;
-		D3DVertexBuffer *d3d_vertex_buffer;
+		rd_buffer d3d_vertex_buffer;
 		long vertex_size;
 
 		match_assert(
@@ -885,7 +847,7 @@ void *_rasterizer_dynamic_vertices_lock(
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			539,
-			dynamic_triangles.d3d_index_buffer);
+			dynamic_triangles.d3d_index_buffer.id);
 
 		dynamic_vertex_buffer = &dynamic_vertices.buffers[dynamic_vertex_buffer_index];
 		vertex_size = rasterizer_geometry_get_vertex_size(dynamic_vertex_buffer->type);
@@ -909,14 +871,21 @@ void *_rasterizer_dynamic_vertices_lock(
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			551,
-			d3d_vertex_buffer);
+			d3d_vertex_buffer.id);
 
-		IDirect3DVertexBuffer8_Lock(
-			d3d_vertex_buffer,
-			vertex_size*dynamic_vertex_buffer->vertex_start_index,
-			vertex_size*dynamic_vertex_buffer->vertex_count,
-			&dynamic_vertex_buffer->vertices,
-			group->first_lock ? 0 : D3DLOCK_READONLY);
+		{
+			void *mapped = NULL;
+
+			/* (the frame's first lock a start; the rest after it) */
+			rd_buffer_map_as(
+				d3d_vertex_buffer,
+				_rd_buffer_vertices,
+				vertex_size*dynamic_vertex_buffer->vertex_start_index,
+				vertex_size*dynamic_vertex_buffer->vertex_count,
+				group->first_lock ? _rd_map_discard : _rd_map_no_overwrite,
+				&mapped);
+			dynamic_vertex_buffer->vertices = mapped;
+		}
 		group->first_lock = FALSE;
 
 		vertices = dynamic_vertex_buffer->vertices;
@@ -940,7 +909,7 @@ void _rasterizer_dynamic_vertices_unlock(
 	if (dynamic_vertex_buffer_index!=NONE)
 	{
 		struct dynamic_vertex_buffer *buffer;
-		D3DVertexBuffer *d3d_vertex_buffer;
+		rd_buffer d3d_vertex_buffer;
 
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
@@ -953,7 +922,7 @@ void _rasterizer_dynamic_vertices_unlock(
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			591,
-			dynamic_triangles.d3d_index_buffer);
+			dynamic_triangles.d3d_index_buffer.id);
 
 		buffer = &dynamic_vertices.buffers[dynamic_vertex_buffer_index];
 
@@ -968,9 +937,9 @@ void _rasterizer_dynamic_vertices_unlock(
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			600,
-			d3d_vertex_buffer);
+			d3d_vertex_buffer.id);
 
-		IDirect3DVertexBuffer8_Unlock(d3d_vertex_buffer);
+		rd_buffer_unmap(d3d_vertex_buffer, _rd_buffer_vertices);
 	}
 	else
 	{
@@ -1003,7 +972,6 @@ void rasterizer_draw_dynamic_vertices(
 	long dynamic_vertex_buffer_index,
 	short vertices_per_primitive)
 {
-	boolean success = TRUE;
 
 	match_assert(
 		RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
@@ -1014,8 +982,8 @@ void rasterizer_draw_dynamic_vertices(
 	{
 		struct dynamic_vertex_buffer *dynamic_vertex_buffer;
 		struct dynamic_vertex_group *group;
-		D3DVertexBuffer *d3d_vertex_buffer;
-		D3DPRIMITIVETYPE d3d_primitive_type;
+		rd_buffer d3d_vertex_buffer;
+		uint32_t d3d_primitive_type;
 		long vertex_size;
 		long local_primitive_count;
 
@@ -1036,15 +1004,15 @@ void rasterizer_draw_dynamic_vertices(
 		switch (vertices_per_primitive)
 		{
 			case NUMBER_OF_VERTICES_PER_LINE:
-				d3d_primitive_type = D3DPT_LINELIST;
+				d3d_primitive_type = _rd_primitive_lines;
 				break;
 
 			case NUMBER_OF_VERTICES_PER_TRIANGLE:
-				d3d_primitive_type = D3DPT_TRIANGLELIST;
+				d3d_primitive_type = _rd_primitive_triangles;
 				break;
 
 			case NUMBER_OF_VERTICES_PER_QUADRILATERAL:
-				d3d_primitive_type = D3DPT_QUADLIST;
+				d3d_primitive_type = _rd_primitive_quads;
 				break;
 
 			default:
@@ -1064,7 +1032,7 @@ void rasterizer_draw_dynamic_vertices(
 					687,
 					vertices_per_primitive<=RASTERIZER_MAXIMUM_PRIMITIVES_PER_DRAW_COMMAND);
 
-				d3d_primitive_type = D3DPT_TRIANGLESTRIP;
+				d3d_primitive_type = _rd_primitive_triangle_strip;
 				break;
 		}
 
@@ -1076,7 +1044,7 @@ void rasterizer_draw_dynamic_vertices(
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			701,
-			d3d_vertex_buffer);
+			d3d_vertex_buffer.id);
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			704,
@@ -1092,47 +1060,19 @@ void rasterizer_draw_dynamic_vertices(
 			local_primitive_count = RASTERIZER_MAXIMUM_PRIMITIVES_PER_DRAW_COMMAND;
 		}
 
-		if (IDirect3DDevice8_SetStreamSource(
-			global_d3d_device,
-			0,
-			d3d_vertex_buffer,
-			vertex_size)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_SetStreamSource(global_d3d_device, 0, d3d_vertex_buffer, vertex_size)");
-		}
+		draw_primitives_stream(dynamic_vertex_buffer->type, d3d_vertex_buffer, vertex_size, 0);
 
 		HALO_PERF_COUNT(_halo_perf_draws, 1);
-		if (IDirect3DDevice8_DrawPrimitive(
-			global_d3d_device,
+		rd_draw(
 			d3d_primitive_type,
 			first_primitive_index*vertices_per_primitive + dynamic_vertex_buffer->vertex_start_index,
-			local_primitive_count)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_DrawPrimitive(global_d3d_device, d3d_primitive_type, first_primitive_index*vertices_per_primitive + dynamic_vertex_buffer->vertex_start_index, local_primitive_count)");
-		}
+			d3d_primitive_type == _rd_primitive_triangle_strip ?
+				local_primitive_count + 2 : vertices_per_primitive*local_primitive_count);
 
 		first_primitive_index += local_primitive_count;
 		primitive_count -= local_primitive_count;
 	}
 
-	if (!success)
-	{
-		error(_error_silent, "### ERROR rasterizer_draw_dynamic_vertices failed");
-	}
 
 	return;
 }
@@ -1143,7 +1083,6 @@ void rasterizer_draw_dynamic_triangles_dynamic_vertices(
 	long triangle_count,
 	long dynamic_vertex_buffer_index)
 {
-	boolean success = TRUE;
 
 	match_assert(
 		RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
@@ -1155,7 +1094,7 @@ void rasterizer_draw_dynamic_triangles_dynamic_vertices(
 		struct dynamic_triangle_buffer *dynamic_triangle_buffer;
 		struct dynamic_vertex_buffer *dynamic_vertex_buffer;
 		struct dynamic_vertex_group *group;
-		D3DVertexBuffer *d3d_vertex_buffer;
+		rd_buffer d3d_vertex_buffer;
 		long vertex_size;
 		long local_triangle_count;
 
@@ -1171,7 +1110,7 @@ void rasterizer_draw_dynamic_triangles_dynamic_vertices(
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			756,
-			dynamic_triangles.d3d_index_buffer);
+			dynamic_triangles.d3d_index_buffer.id);
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			759,
@@ -1198,7 +1137,7 @@ void rasterizer_draw_dynamic_triangles_dynamic_vertices(
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			773,
-			d3d_vertex_buffer);
+			d3d_vertex_buffer.id);
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			776,
@@ -1222,64 +1161,21 @@ void rasterizer_draw_dynamic_triangles_dynamic_vertices(
 
 		local_triangle_count = MIN(triangle_count, RASTERIZER_MAXIMUM_PRIMITIVES_PER_DRAW_COMMAND);
 
-		if (IDirect3DDevice8_SetStreamSource(
-			global_d3d_device,
-			0,
-			d3d_vertex_buffer,
-			vertex_size)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_SetStreamSource(global_d3d_device, 0, d3d_vertex_buffer, vertex_size)");
-		}
+		draw_primitives_stream(dynamic_vertex_buffer->type, d3d_vertex_buffer, vertex_size, 0);
 
-		if (IDirect3DDevice8_SetIndices(
-			global_d3d_device,
-			dynamic_triangles.d3d_index_buffer,
-			dynamic_vertex_buffer->vertex_start_index)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_SetIndices(global_d3d_device, dynamic_triangles.d3d_index_buffer, dynamic_vertex_buffer->vertex_start_index)");
-		}
+		rd_set_indices(dynamic_triangles.d3d_index_buffer, 0, 0);
 
 		HALO_PERF_COUNT(_halo_perf_draws, 1);
-		if (IDirect3DDevice8_DrawIndexedPrimitive(
-			global_d3d_device,
-			D3DPT_TRIANGLELIST,
-			0,
-			dynamic_vertex_buffer->vertex_count,
+		rd_draw_indexed(
+			_rd_primitive_triangles,
 			NUMBER_OF_VERTICES_PER_TRIANGLE*(first_triangle_index + dynamic_triangle_buffer->triangle_start_index),
-			local_triangle_count)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_DrawIndexedPrimitive(global_d3d_device, D3DPT_TRIANGLELIST, 0, dynamic_vertex_buffer->vertex_count, NUMBER_OF_VERTICES_PER_TRIANGLE*(first_triangle_index + dynamic_triangle_buffer->triangle_start_index), local_triangle_count)");
-		}
+			NUMBER_OF_VERTICES_PER_TRIANGLE*local_triangle_count,
+			dynamic_vertex_buffer->vertex_start_index);
 
 		first_triangle_index += local_triangle_count;
 		triangle_count -= local_triangle_count;
 	}
 
-	if (!success)
-	{
-		error(_error_silent, "### ERROR rasterizer_draw_dynamic_triangles_dynamic_vertices failed");
-	}
 
 	return;
 }
@@ -1290,7 +1186,6 @@ void rasterizer_draw_dynamic_triangles_static_vertices(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
-	boolean success = TRUE;
 
 	match_assert(
 		RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
@@ -1319,7 +1214,7 @@ void rasterizer_draw_dynamic_triangles_static_vertices(
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			834,
-			dynamic_triangles.d3d_index_buffer);
+			dynamic_triangles.d3d_index_buffer.id);
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			837,
@@ -1358,64 +1253,25 @@ void rasterizer_draw_dynamic_triangles_static_vertices(
 			local_triangle_count = RASTERIZER_MAXIMUM_PRIMITIVES_PER_DRAW_COMMAND;
 		}
 
-		if (IDirect3DDevice8_SetStreamSource(
-			global_d3d_device,
-			0,
-			(IDirect3DVertexBuffer8 *)xbox_pointer(vertex_buffer->hardware_format),
-			vertex_size)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_SetStreamSource(global_d3d_device, 0, (IDirect3DVertexBuffer8*)vertex_buffer->hardware_format, vertex_size)");
-		}
+		draw_primitives_stream(
+			vertex_buffer->type,
+			draw_primitives_hardware_format_buffer(HARDWARE_FORMAT_BITS(vertex_buffer->hardware_format)),
+			vertex_size,
+			RD_LITTLE_ENDIAN);
 
-		if (IDirect3DDevice8_SetIndices(
-			global_d3d_device,
-			dynamic_triangles.d3d_index_buffer,
-			0)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_SetIndices(global_d3d_device, dynamic_triangles.d3d_index_buffer, 0)");
-		}
+		rd_set_indices(dynamic_triangles.d3d_index_buffer, 0, 0);
 
 		HALO_PERF_COUNT(_halo_perf_draws, 1);
-		if (IDirect3DDevice8_DrawIndexedPrimitive(
-			global_d3d_device,
-			D3DPT_TRIANGLELIST,
-			0,
-			vertex_buffer->count,
+		rd_draw_indexed(
+			_rd_primitive_triangles,
 			NUMBER_OF_VERTICES_PER_TRIANGLE*(first_triangle_index + dynamic_triangle_buffer->triangle_start_index),
-			local_triangle_count)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_DrawIndexedPrimitive(global_d3d_device, D3DPT_TRIANGLELIST, 0, vertex_buffer->count, NUMBER_OF_VERTICES_PER_TRIANGLE*(first_triangle_index + dynamic_triangle_buffer->triangle_start_index), local_triangle_count)");
-		}
+			NUMBER_OF_VERTICES_PER_TRIANGLE*local_triangle_count,
+			0);
 
 		first_triangle_index += local_triangle_count;
 		triangle_count -= local_triangle_count;
 	}
 
-	if (!success)
-	{
-		error(_error_silent, "### ERROR rasterizer_draw_dynamic_triangles_static_vertices failed");
-	}
 
 	return;
 }
@@ -1427,7 +1283,6 @@ void rasterizer_draw_dynamic_triangles_static_vertices2(
 	struct vertex_buffer const *vertex_buffer0,
 	struct vertex_buffer const *vertex_buffer1)
 {
-	boolean success = TRUE;
 
 	match_assert(
 		RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
@@ -1465,7 +1320,7 @@ void rasterizer_draw_dynamic_triangles_static_vertices2(
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			903,
-			dynamic_triangles.d3d_index_buffer);
+			dynamic_triangles.d3d_index_buffer.id);
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			906,
@@ -1502,80 +1357,37 @@ void rasterizer_draw_dynamic_triangles_static_vertices2(
 
 		local_triangle_count = MIN(triangle_count, RASTERIZER_MAXIMUM_PRIMITIVES_PER_DRAW_COMMAND);
 
-		if (IDirect3DDevice8_SetStreamSource(
-			global_d3d_device,
-			0,
-			(IDirect3DVertexBuffer8 *)xbox_pointer(vertex_buffer0->hardware_format),
-			vertex_size0)>=0 && success)
 		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_SetStreamSource(global_d3d_device, 0, (IDirect3DVertexBuffer8*)vertex_buffer0->hardware_format, vertex_size0)");
+			struct rd_stream streams[2];
+
+			csmemset(streams, 0, sizeof(streams));
+			streams[0].buffer = draw_primitives_hardware_format_buffer(HARDWARE_FORMAT_BITS(vertex_buffer0->hardware_format));
+			streams[0].stride = (uint16_t)vertex_size0;
+			streams[0].byte_order = RD_LITTLE_ENDIAN;
+			streams[1].buffer = draw_primitives_hardware_format_buffer(HARDWARE_FORMAT_BITS(vertex_buffer1->hardware_format));
+			streams[1].stride = (uint16_t)vertex_size1;
+			streams[1].byte_order = RD_LITTLE_ENDIAN;
+			/* (a lightmap's second stream: the two-stream declaration) */
+			rd_set_layout(draw_primitives_layout(
+				vertex_buffer1->type == _rasterizer_vertex_type_environment_lightmap_uncompressed ||
+				vertex_buffer1->type == _rasterizer_vertex_type_environment_lightmap_compressed ?
+					NUMBER_OF_RASTERIZER_VERTEX_TYPES : vertex_buffer0->type));
+			rd_set_streams(streams, 2);
 		}
 
-		if (IDirect3DDevice8_SetStreamSource(
-			global_d3d_device,
-			1,
-			(IDirect3DVertexBuffer8 *)xbox_pointer(vertex_buffer1->hardware_format),
-			vertex_size1)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_SetStreamSource(global_d3d_device, 1, (IDirect3DVertexBuffer8*)vertex_buffer1->hardware_format, vertex_size1)");
-		}
-
-		if (IDirect3DDevice8_SetIndices(
-			global_d3d_device,
-			dynamic_triangles.d3d_index_buffer,
-			0)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_SetIndices(global_d3d_device, dynamic_triangles.d3d_index_buffer, 0)");
-		}
+		rd_set_indices(dynamic_triangles.d3d_index_buffer, 0, 0);
 
 		HALO_PERF_COUNT(_halo_perf_draws, 1);
-		if (IDirect3DDevice8_DrawIndexedPrimitive(
-			global_d3d_device,
-			D3DPT_TRIANGLELIST,
-			0,
-			vertex_buffer0->count,
+		rd_draw_indexed(
+			_rd_primitive_triangles,
 			NUMBER_OF_VERTICES_PER_TRIANGLE*(first_triangle_index + dynamic_triangle_buffer->triangle_start_index),
-			local_triangle_count)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_DrawIndexedPrimitive(global_d3d_device, D3DPT_TRIANGLELIST, 0, vertex_buffer0->count, NUMBER_OF_VERTICES_PER_TRIANGLE*(first_triangle_index + dynamic_triangle_buffer->triangle_start_index), local_triangle_count)");
-		}
+			NUMBER_OF_VERTICES_PER_TRIANGLE*local_triangle_count,
+			0);
 
 		first_triangle_index += local_triangle_count;
 		triangle_count -= local_triangle_count;
 	}
 
-	if (!success)
-	{
-		error(_error_silent, "### ERROR rasterizer_draw_dynamic_triangles_static_vertices2 failed");
-	}
 
 	return;
 }
@@ -1586,7 +1398,6 @@ void rasterizer_draw_static_triangles_dynamic_vertices(
 	long triangle_count,
 	long dynamic_vertex_buffer_index)
 {
-	boolean success = TRUE;
 	long local_triangle_vertex_indices_offset = 0;
 
 	match_assert(
@@ -1598,7 +1409,7 @@ void rasterizer_draw_static_triangles_dynamic_vertices(
 	{
 		struct dynamic_vertex_buffer *dynamic_vertex_buffer;
 		struct dynamic_vertex_group *group;
-		D3DVertexBuffer *d3d_vertex_buffer;
+		rd_buffer d3d_vertex_buffer;
 		long vertex_size;
 		long local_triangle_count;
 
@@ -1624,7 +1435,7 @@ void rasterizer_draw_static_triangles_dynamic_vertices(
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			977,
-			dynamic_triangles.d3d_index_buffer);
+			dynamic_triangles.d3d_index_buffer.id);
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			980,
@@ -1642,7 +1453,7 @@ void rasterizer_draw_static_triangles_dynamic_vertices(
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			991,
-			d3d_vertex_buffer);
+			d3d_vertex_buffer.id);
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			994,
@@ -1666,55 +1477,19 @@ void rasterizer_draw_static_triangles_dynamic_vertices(
 			local_triangle_count = RASTERIZER_MAXIMUM_PRIMITIVES_PER_DRAW_COMMAND;
 		}
 
-		if (IDirect3DDevice8_SetStreamSource(
-			global_d3d_device,
-			0,
-			d3d_vertex_buffer,
-			vertex_size)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_SetStreamSource(global_d3d_device, 0, d3d_vertex_buffer, vertex_size)");
-		}
+		draw_primitives_stream(dynamic_vertex_buffer->type, d3d_vertex_buffer, vertex_size, 0);
 
-		if (IDirect3DDevice8_SetIndices(
-			global_d3d_device,
-			(IDirect3DIndexBuffer8 *)xbox_pointer(triangle_buffer->hardware_format),
-			dynamic_vertex_buffer->vertex_start_index)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_SetIndices(global_d3d_device, (IDirect3DIndexBuffer8*)triangle_buffer->hardware_format, dynamic_vertex_buffer->vertex_start_index)");
-		}
+		rd_set_indices(
+			draw_primitives_hardware_format_buffer(HARDWARE_FORMAT_BITS(triangle_buffer->hardware_format)),
+			0,
+			RD_LITTLE_ENDIAN);
 
 		HALO_PERF_COUNT(_halo_perf_draws, 1);
-		if (IDirect3DDevice8_DrawIndexedPrimitive(
-			global_d3d_device,
+		rd_draw_indexed(
 			d3d_primitive_type_table[triangle_buffer->type],
-			0,
-			dynamic_vertex_buffer->vertex_count,
 			local_triangle_vertex_indices_offset,
-			local_triangle_count)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_DrawIndexedPrimitive(global_d3d_device, d3d_primitive_type_table[triangle_buffer->type], 0, dynamic_vertex_buffer->vertex_count, local_triangle_vertex_indices_offset, local_triangle_count)");
-		}
+			index_count_table[triangle_buffer->type][0]*local_triangle_count + index_count_table[triangle_buffer->type][1],
+			dynamic_vertex_buffer->vertex_start_index);
 
 		triangle_count -= local_triangle_count;
 
@@ -1739,10 +1514,6 @@ void rasterizer_draw_static_triangles_dynamic_vertices(
 		}
 	}
 
-	if (!success)
-	{
-		error(_error_silent, "### ERROR rasterizer_draw_static_triangles_dynamic_vertices failed");
-	}
 
 	return;
 }
@@ -1753,7 +1524,6 @@ void rasterizer_draw_static_triangles_static_vertices(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
-	boolean success = TRUE;
 	long local_triangle_vertex_indices_offset = 0;
 
 	match_assert(
@@ -1793,7 +1563,7 @@ void rasterizer_draw_static_triangles_static_vertices(
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			1073,
-			dynamic_triangles.d3d_index_buffer);
+			dynamic_triangles.d3d_index_buffer.id);
 		match_assert(
 			RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,
 			1078,
@@ -1811,55 +1581,23 @@ void rasterizer_draw_static_triangles_static_vertices(
 			local_triangle_count = RASTERIZER_MAXIMUM_PRIMITIVES_PER_DRAW_COMMAND;
 		}
 
-		if (IDirect3DDevice8_SetStreamSource(
-			global_d3d_device,
-			0,
-			(IDirect3DVertexBuffer8 *)xbox_pointer(vertex_buffer->hardware_format),
-			vertex_size)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_SetStreamSource(global_d3d_device, 0, (IDirect3DVertexBuffer8*)vertex_buffer->hardware_format, vertex_size)");
-		}
+		draw_primitives_stream(
+			vertex_buffer->type,
+			draw_primitives_hardware_format_buffer(HARDWARE_FORMAT_BITS(vertex_buffer->hardware_format)),
+			vertex_size,
+			RD_LITTLE_ENDIAN);
 
-		if (IDirect3DDevice8_SetIndices(
-			global_d3d_device,
-			(IDirect3DIndexBuffer8 *)xbox_pointer(triangle_buffer->hardware_format),
-			0)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_SetIndices(global_d3d_device, (IDirect3DIndexBuffer8*)triangle_buffer->hardware_format, 0)");
-		}
+		rd_set_indices(
+			draw_primitives_hardware_format_buffer(HARDWARE_FORMAT_BITS(triangle_buffer->hardware_format)),
+			0,
+			RD_LITTLE_ENDIAN);
 
 		HALO_PERF_COUNT(_halo_perf_draws, 1);
-		if (IDirect3DDevice8_DrawIndexedPrimitive(
-			global_d3d_device,
+		rd_draw_indexed(
 			d3d_primitive_type_table[triangle_buffer->type],
-			0,
-			vertex_buffer->count,
 			local_triangle_vertex_indices_offset,
-			local_triangle_count)>=0 && success)
-		{
-			success = TRUE;
-		}
-		else
-		{
-			success = FALSE;
-			rasterizer_error(
-				0,
-				"IDirect3DDevice8_DrawIndexedPrimitive(global_d3d_device, d3d_primitive_type_table[triangle_buffer->type], 0, vertex_buffer->count, local_triangle_vertex_indices_offset, local_triangle_count)");
-		}
+			index_count_table[triangle_buffer->type][0]*local_triangle_count + index_count_table[triangle_buffer->type][1],
+			0);
 
 		triangle_count -= local_triangle_count;
 
@@ -1884,10 +1622,6 @@ void rasterizer_draw_static_triangles_static_vertices(
 		}
 	}
 
-	if (!success)
-	{
-		error(_error_silent, "### ERROR rasterizer_draw_static_triangles_static_vertices failed");
-	}
 
 	return;
 }
@@ -1961,6 +1695,132 @@ void rasterizer_draw(
 
 /* ---------- private code */
 
+/* a static buffer's handle: what its hardware format holds
+(rasterizer_xbox_hardware_geometry.c) */
+static rd_buffer draw_primitives_hardware_format_buffer(
+	uintptr_t hardware_format_bits)
+{
+	rd_buffer buffer;
+
+	buffer.id = (uint32_t)hardware_format_bits;
+
+	return buffer;
+}
+
+/* the layout a vertex type's vertices are drawn with: its vertex shader
+declaration's elements (rasterizer_xbox_vertex_shaders_initialize.c), made
+once for each declaration at its first draw; NUMBER_OF_RASTERIZER_VERTEX_TYPES,
+an environment's with a lightmap's in a second stream. A lightmap's alone, the
+dynamic lit vertices (never drawn) and the uncompressed environment and model
+(compressed before they're drawn; no declaration reads them) have none, so a
+native backend refuses a stray draw of one rather than misread it.
+tools/test_render_device_calltrace.py checks each against its declaration */
+static DRAW_PRIMITIVES_NOINLINE rd_layout draw_primitives_layout(
+	short vertex_type)
+{
+	enum
+	{
+		_layout_environment,
+		_layout_environment_lightmap,
+		_layout_model,
+		_layout_unlit,
+		_layout_screen,
+		_layout_debug,
+		_layout_decal,
+		_layout_detail_object,
+		NUMBER_OF_DRAW_PRIMITIVES_LAYOUTS
+	};
+	static struct rd_vertex_element const elements[] =
+	{
+		/* environment: position, normal, binormal, tangent, texture coordinates */
+		{ 0, 0, _rd_vertex_float3, 0, 0, 0 },
+		{ 1, 0, _rd_vertex_normpacked3, 0, 12, 0 },
+		{ 2, 0, _rd_vertex_normpacked3, 0, 16, 0 },
+		{ 3, 0, _rd_vertex_normpacked3, 0, 20, 0 },
+		{ 4, 0, _rd_vertex_float2, 0, 24, 0 },
+		/* environment, and its lightmap's normal and coordinates in stream 1 */
+		{ 0, 0, _rd_vertex_float3, 0, 0, 0 },
+		{ 1, 0, _rd_vertex_normpacked3, 0, 12, 0 },
+		{ 2, 0, _rd_vertex_normpacked3, 0, 16, 0 },
+		{ 3, 0, _rd_vertex_normpacked3, 0, 20, 0 },
+		{ 4, 0, _rd_vertex_float2, 0, 24, 0 },
+		{ 7, 1, _rd_vertex_normpacked3, 0, 0, 0 },
+		{ 8, 1, _rd_vertex_short2n, 0, 4, 0 },
+		/* model: position, normal, binormal, tangent, texture coordinates,
+		node indices, node weight */
+		{ 0, 0, _rd_vertex_float3, 0, 0, 0 },
+		{ 1, 0, _rd_vertex_normpacked3, 0, 12, 0 },
+		{ 2, 0, _rd_vertex_normpacked3, 0, 16, 0 },
+		{ 3, 0, _rd_vertex_normpacked3, 0, 20, 0 },
+		{ 4, 0, _rd_vertex_short2n, 0, 24, 0 },
+		{ 5, 0, _rd_vertex_ubyte2n, 0, 28, 0 },
+		{ 6, 0, _rd_vertex_short1n, 0, 30, 0 },
+		/* unlit: position, texture coordinates, color */
+		{ 0, 0, _rd_vertex_float3, 0, 0, 0 },
+		{ 4, 0, _rd_vertex_float2, 0, 12, 0 },
+		{ 9, 0, _rd_vertex_color, 0, 20, 0 },
+		/* screen: position, texture coordinates, color */
+		{ 0, 0, _rd_vertex_float2, 0, 0, 0 },
+		{ 4, 0, _rd_vertex_float2, 0, 8, 0 },
+		{ 9, 0, _rd_vertex_color, 0, 16, 0 },
+		/* debug: position, color */
+		{ 0, 0, _rd_vertex_float3, 0, 0, 0 },
+		{ 9, 0, _rd_vertex_color, 0, 12, 0 },
+		/* decal: position, texture coordinates */
+		{ 0, 0, _rd_vertex_float3, 0, 0, 0 },
+		{ 4, 0, _rd_vertex_short2n, 0, 12, 0 },
+		/* detail object: position, color, sprite */
+		{ 0, 0, _rd_vertex_ubyte3n, 0, 0, 0 },
+		{ 9, 0, _rd_vertex_ubyte3n, 0, 3, 0 },
+		{ 8, 0, _rd_vertex_short1, 0, 6, 0 },
+	};
+	static uint8_t const firsts[NUMBER_OF_DRAW_PRIMITIVES_LAYOUTS] = { 0, 5, 12, 19, 22, 25, 27, 29 };
+	static uint8_t const counts[NUMBER_OF_DRAW_PRIMITIVES_LAYOUTS] = { 5, 7, 7, 3, 3, 2, 2, 3 };
+	/* (each vertex type's; and past them, the environment's with a lightmap) */
+	static signed char const vertex_type_layouts[NUMBER_OF_RASTERIZER_VERTEX_TYPES + 1] =
+	{
+		NONE, _layout_environment, NONE, NONE, NONE, _layout_model,
+		_layout_unlit, NONE, _layout_screen, _layout_debug, _layout_decal, _layout_detail_object,
+		_layout_environment_lightmap
+	};
+	static rd_layout layouts[NUMBER_OF_DRAW_PRIMITIVES_LAYOUTS];
+	rd_layout none = { 0 };
+	short index = VALID_INDEX(vertex_type, NUMBER_OF_RASTERIZER_VERTEX_TYPES + 1) ?
+		vertex_type_layouts[vertex_type] : NONE;
+
+	if (index == NONE)
+	{
+		return none;
+	}
+	if (!layouts[index].id)
+	{
+		layouts[index] = rd_layout_make(elements + firsts[index], counts[index]);
+	}
+
+	return layouts[index];
+}
+
+/* stream 0: a buffer, from its start, with its vertex type's layout */
+static DRAW_PRIMITIVES_NOINLINE void draw_primitives_stream(
+	short vertex_type,
+	rd_buffer buffer,
+	long vertex_size,
+	uint32_t byte_order)
+{
+	struct rd_stream stream;
+
+	rd_set_layout(draw_primitives_layout(vertex_type));
+
+	stream.buffer = buffer;
+	stream.offset = 0;
+	stream.stride = (uint16_t)vertex_size;
+	stream.byte_order = (uint8_t)byte_order;
+	stream.pad = 0;
+	rd_set_streams(&stream, 1);
+
+	return;
+}
+
 /* port: a map's buffer with a type past the tables or more triangles than
 it has; said once */
 static void draw_primitives_data_error(
@@ -2024,10 +1884,10 @@ static boolean draw_primitives_dynamic_triangle_count_valid(
 	return *triangle_count>0;
 }
 
-static D3DVertexBuffer *dynamic_vertex_group_get_d3d_vertex_buffer(
+static rd_buffer dynamic_vertex_group_get_d3d_vertex_buffer(
 	struct dynamic_vertex_group const *group)
 {
-	D3DVertexBuffer *d3d_vertex_buffer;
+	rd_buffer d3d_vertex_buffer;
 
 	match_assert(
 		RASTERIZER_XBOX_DRAW_PRIMITIVES_FILE,

@@ -195,6 +195,7 @@ symbols in this file:
 a pack's Xbox maps, <file>@<pack>, are read from maps_<pack> */
 #include "halo_map_families.h"
 #include "halo_join_reasons.h"
+#include "shadowrun_mode.h" /* port: an alias's file, shadowrun_mode_map_file */
 #include "tag_files/files.h"
 #include "tag_files/tag_files.h"
 #include "scenario/scenario_definitions.h"
@@ -418,6 +419,8 @@ static void cached_map_file_set_modification_date(
 	short map_file_index);
 static void cached_map_file_read_header(
 	short map_file_index);
+static boolean cached_map_file_write_blank_header(
+	short map_file_index);
 static void cached_map_file_name_family(
 	short map_file_index,
 	char const *map_name);
@@ -466,27 +469,65 @@ through as theirs do (cache_files.c loads its tags into its own tag cache,
 platform.h) */
 #include "halo_map_families.h"
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#include "opensauce_maps.h" /* port: port/linux/game/opensauce_maps.c */
+#ifdef HALO_CONSOLE_LOAD_TIMING
+#include "map_load_timing.h" /* port: port/console/game/map_load_timing.c */
+#endif
 
 #define CE_MAP_FILE_INDEX NUMBER_OF_CACHED_MAP_FILES
 
 static struct cached_map_file ce_map_file;
 static char ce_map_name[64];
+/* the file of the map the game has open in that slot (cache_file_open), kept
+open until it closes: a host checks the map it will play before it loads it
+(ce_map_open), which takes the slot from the menus' map. When that game never
+starts, the menus' map is still the one loaded, and its reads stay in its own
+file (an OpenSauce mod's menus are a map of the slot too: SPV3's ui.yelo) */
+static HANDLE ce_loaded_map_file;
+/* and its version: a check of another map (ce_map_open) sets
+ce_map_cache_version to that map's while it reads it, then back to this
+while the map loaded is still the one in use */
+static long ce_loaded_map_version;
 /* each request's file, if not the map's: a Custom Edition map's resource
 map, for its indexed tags' pixels and samples (port/linux/game/ce_resources.c) */
 static HANDLE ce_request_files[MAXIMUM_SIMULTANEOUS_CACHE_REQUESTS];
-HANDLE ce_resources_file_for_tag(long tag_index);
+/* (a decoded sound's read, told when it finishes: ce_resources.c) */
+static long ce_request_sound_reads[MAXIMUM_SIMULTANEOUS_CACHE_REQUESTS];
+HANDLE ce_resources_file_for_tag(long tag_index, long offset);
+boolean ce_resources_sound_read(long tag_index, long *offset, long size, long *read);
+void ce_resources_sound_read_finished(long read);
 boolean ce_map_check(HANDLE file, char const *map_name, long file_length, long tag_data_offset,
 	long tag_data_size);
 boolean ce_map_check_stale(void);
+long ce_map_header_file_length(long version, long file_length, long tag_data_offset, long tag_data_size,
+	unsigned long file_size);
+/* the map open's checksum as Halo PC computes it (port/linux/game/ce_map_checks.c) */
+boolean ce_map_checked_crc32(unsigned long *crc);
+void ce_map_checked_crc32_forget(void);
 /* the version of the map checked or loaded (port/linux/game/ce_resources.c) */
 extern long ce_map_cache_version;
+
+/* ce_map_cache_version once a check is over: the loaded map's while one is
+in use (ce_loaded_map_file), else the version of the map in the slot */
+static void ce_map_version_restore(
+	void)
+{
+	if (ce_loaded_map_file)
+		ce_map_cache_version = ce_loaded_map_version;
+	else if (ce_map_file.file)
+		ce_map_cache_version = ce_map_file.header.version;
+}
 /* the last map refused (ce_map_check), its size and checksum */
 static char ce_refused_map_name[64];
 static unsigned long ce_refused_map_size;
 static unsigned long ce_refused_map_checksum;
+/* the last map whose header's length was read as its file's (ce_map_open),
+said once */
+static char ce_lengthened_map_name[64];
 /* and what the game tells the player about it (ce_map_check's message) */
 static char ce_refused_map_message[320];
 char const *ce_map_refusal_message(void);
+boolean ce_map_refusal_retry(void);
 #ifdef HALO_CONSOLE_CE_SHARED_TAG_CACHE
 /* a 64 MB console's: its tag cache the Xbox's (port/xbox's xbox_ce_files.c),
 a map opened unchecked, and one refused as it loaded */
@@ -499,8 +540,10 @@ static boolean ce_map_name_is(
 	const char *map_name)
 {
 	/* (a pack's Xbox map, <file>@<pack>, is the Xbox loader's: not one of these.
-	SPV3's menus are a Custom Edition map, maps_spv3\ui.yelo: spv3_mode.c) */
-	return !map_family_is_xbox_format(map_family_parse(map_name, NULL, 0)) || spv3_mode_is_ui(map_name);
+	SPV3's menus are a Custom Edition map, maps_spv3\ui.yelo: spv3_mode.c; so
+	are another OpenSauce mod's, maps_<pack>\ui.yelo: opensauce_maps.c) */
+	return !map_family_is_xbox_format(map_family_parse(map_name, NULL, 0)) || spv3_mode_is_ui(map_name) ||
+		opensauce_maps_pack_is_ui(map_name);
 }
 
 /* the map named <name>@ce, @md or @pc opened in its slot (once): FALSE if
@@ -520,7 +563,8 @@ static boolean ce_map_open(
 	/* (one refused as it loaded: its slot let go of) */
 	if (ce_map_refused_open && ce_map_file.file)
 	{
-		CloseHandle(ce_map_file.file);
+		if (ce_map_file.file != ce_loaded_map_file)
+			CloseHandle(ce_map_file.file);
 		ce_map_file.file = NULL;
 		ce_map_name[0] = 0;
 	}
@@ -528,8 +572,11 @@ static boolean ce_map_open(
 #endif
 	/* (the map open, unless a load found it changed since it was checked:
 	then it is opened and checked again, port/linux/game/ce_map_checks.c) */
-	if (ce_map_file.file && !_stricmp(ce_map_name, map_name) && !ce_map_check_stale())
+	if (ce_map_file.file && !_stricmp(ce_map_name, map_name) && !ce_map_check_stale() &&
+		opensauce_maps_header_online_allows(map_name, &ce_map_file.header))
+	{
 		return TRUE;
+	}
 	if (strlen(map_name) >= sizeof(ce_map_name) - 1)
 		return FALSE;
 	/* (its tag cache, which the platform layer maps at start-up: xbox_memory.c) */
@@ -543,8 +590,9 @@ static boolean ce_map_open(
 		}
 	}
 	family = map_family_parse(map_name, file_name, sizeof(file_name));
-	/* (SPV3's menus: its ui.yelo, read as a Custom Edition map) */
-	if (spv3_mode_is_ui(map_name))
+	/* (SPV3's menus, or another OpenSauce mod's: its ui.yelo, read as a
+	Custom Edition map) */
+	if (spv3_mode_is_ui(map_name) || opensauce_maps_pack_is_ui(map_name))
 	{
 		family = _map_family_custom_edition;
 		snprintf(file_name, sizeof(file_name), "ui");
@@ -593,6 +641,28 @@ static boolean ce_map_open(
 	every offset in it is checked against: ce_map_check) */
 	if (bytes_read == sizeof(header) && !header.file_length && file_size <= 0x7fffffff)
 		header.file_length = (long)file_size;
+	/* (one whose header gives a length short of where its tag data ends,
+	within the file, as a mod tool that grew the file left it: the file's
+	own then too, as Halo PC's engine read it, said once. The checks that
+	follow are the usual ones, against that length) */
+	if (bytes_read == sizeof(header) && file_size != INVALID_FILE_SIZE)
+	{
+		long file_length = ce_map_header_file_length(header.version, header.file_length, header.tag_data_offset,
+			header.tag_data_size, file_size);
+
+		if (file_length != header.file_length)
+		{
+			if (_stricmp(ce_lengthened_map_name, map_name))
+			{
+				error(_error_silent, "%s map %s: its header gives its length as %ld bytes, but its tag data ends "
+					"at %ld; read as the file's %ld bytes", map_family_kind(family), map_name, header.file_length,
+					header.tag_data_offset + header.tag_data_size, file_length);
+				memset(ce_lengthened_map_name, 0, sizeof(ce_lengthened_map_name));
+				strncpy(ce_lengthened_map_name, map_name, sizeof(ce_lengthened_map_name) - 1);
+			}
+			header.file_length = file_length;
+		}
+	}
 	/* (a map refused already, unchanged: refused again, quietly) */
 	if (!_stricmp(ce_refused_map_name, map_name) && ce_refused_map_size == file_size &&
 		ce_refused_map_checksum == header.checksum)
@@ -616,11 +686,11 @@ static boolean ce_map_open(
 	which the menus' map is in until then */
 	else if ((ce_map_cache_version = header.version,
 #ifdef HALO_CONSOLE_CE_SHARED_TAG_CACHE
-		(platform_ce_alias && (ce_map_unchecked = TRUE)) ||
+		(platform_ce_alias && (ce_map_unchecked = TRUE) && (ce_map_checked_crc32_forget(), TRUE)) ||
 #endif
 		ce_map_check(file, map_name, header.file_length, header.tag_data_offset, header.tag_data_size)))
 	{
-		if (ce_map_file.file)
+		if (ce_map_file.file && ce_map_file.file != ce_loaded_map_file)
 			CloseHandle(ce_map_file.file);
 		ce_refused_map_name[0] = 0;
 		ce_map_file.file = file;
@@ -629,12 +699,37 @@ static boolean ce_map_open(
 		strncpy(ce_map_name, map_name, sizeof(ce_map_name) - 1);
 		error(_error_silent, "%s map %s: %s, build %.32s", map_family_kind(family), map_name, path,
 			ce_map_file.header.build);
+		/* (its checksum as Halo PC computes it, against the one its header
+		gives, which a map tool can set to anything: said when they differ.
+		HaloMD's maps mostly give none, 0. The header's is still the one sent
+		and compared online) */
+		{
+			unsigned long crc;
+
+			if (ce_map_checked_crc32(&crc) && ce_map_file.header.checksum &&
+				crc != (unsigned long)(unsigned int)ce_map_file.header.checksum)
+			{
+				error(_error_silent, "%s map %s: its checksum is %08lx; its header says %08lx",
+					map_family_kind(family), map_name, crc, (unsigned long)(unsigned int)ce_map_file.header.checksum);
+			}
+		}
+		/* (SPV3's ui: whether it is its own file, spv3_mode.c) */
+		spv3_mode_note_map_opened(map_name, path);
+		/* (a map still in use, until this one loads: cache_file_open) */
+		ce_map_version_restore();
 		return TRUE;
 	}
+	/* (one to ask about again, an OpenSauce map whose host's file is not
+	known yet: not kept as refused, ce_map_checks.c) */
+	if (ce_map_refusal_retry())
+	{
+		ce_map_version_restore();
+		CloseHandle(file);
+		return FALSE;
+	}
 	/* (the map open before stays open, and its version the one loaded) */
-	if (ce_map_file.file)
-		ce_map_cache_version = ce_map_file.header.version;
-	else
+	ce_map_version_restore();
+	if (!ce_map_file.file)
 	{
 		strncpy(ce_refused_map_message, ce_map_refusal_message(), sizeof(ce_refused_map_message) - 1);
 		ce_refused_map_message[sizeof(ce_refused_map_message) - 1] = 0;
@@ -682,13 +777,15 @@ from it as its tags load (port/linux/game/ce_resources.c) */
 HANDLE cache_files_ce_map_file(
 	void)
 {
+	if (cache_file_globals.open_map_file_index == CE_MAP_FILE_INDEX && ce_loaded_map_file)
+		return ce_loaded_map_file;
 	return ce_map_file.file && ce_map_file.file != INVALID_HANDLE_VALUE ? ce_map_file.file : NULL;
 }
 
 /* port: whether a Custom Edition, HaloMD or Halo PC map (<name>@ce, ...) is
 there and not refused, opened as loading it would (ce_map_open); TRUE for
 any other map. The dedicated server asks before it plays one: a map refused
-as it loads stops on the damaged disc error (server/src/dedicated.c) */
+as it loads stops on the damaged disc error (port/linux/host/dedicated.c) */
 boolean cache_files_map_can_open(
 	const char *map_name)
 {
@@ -971,6 +1068,9 @@ boolean cache_files_map_loadable(
 		return FALSE;
 	}
 	map_family_parse(cache_map_name, header_file, sizeof(header_file));
+	/* (a map read from another's file, Shadowrun mode's carousel_r6: that
+	file's name in its header) */
+	shadowrun_mode_map_file(header_file, header_file, sizeof(header_file));
 	if (_stricmp(header.name, header_file) != 0 || strlen(cache_map_name) >= sizeof(header.name))
 	{
 		error(_error_silent, "map '%s' names itself '%s' in its header: refused", cache_map_name, header.name);
@@ -1017,6 +1117,7 @@ boolean cache_files_precache_map_begin(
 			char header_file[64];
 
 			map_family_parse(cache_map_name, header_file, sizeof(header_file));
+			shadowrun_mode_map_file(header_file, header_file, sizeof(header_file));
 			if (_stricmp(header.name, header_file) != 0 || strlen(cache_map_name) >= sizeof(header.name))
 			{
 				error(_error_silent, "map '%s' names itself '%s' in its header: refused", cache_map_name, header.name);
@@ -1037,6 +1138,24 @@ boolean cache_files_precache_map_begin(
 			{
 				error(_error_silent, "no cache file can hold map '%s' (%08x bytes, type %d)",
 					cache_map_name, header.file_length, header.scenario_type);
+				if (copy_map)
+				{
+					display_error_damaged_media();
+				}
+
+				return FALSE;
+			}
+			/* port: the slot names no map on its drive until the copy is
+			done. The copy writes the map's header last; one stopped before
+			that (cache_files_precache_map_end, when another map is asked
+			for) left the header of the map the slot held before over data
+			partly overwritten, and that map was then found in the slot
+			again (cached_map_file_read_header, cached_map_files_find_map)
+			and its load failed as damaged */
+			if (!cached_map_file_write_blank_header(map_file_index))
+			{
+				error(_error_silent, "cache file %d couldn't be cleared for map '%s': not copied",
+					map_file_index, cache_map_name);
 				if (copy_map)
 				{
 					display_error_damaged_media();
@@ -1076,6 +1195,9 @@ boolean cache_files_precache_map_begin(
 			}
 #endif
 			error(_error_silent, "starting precaching of map '%s'", cache_map_name);
+#ifdef HALO_CONSOLE_LOAD_TIMING
+			map_load_timing_copy_begin(cache_map_name, map_file_index, header.file_length);
+#endif
 			cache_copy_begin(
 				buffer,
 				buffer_size,
@@ -1150,6 +1272,39 @@ void cache_files_precache_map_end(
 
 	return;
 }
+
+#ifdef HALO_CONSOLE_CACHE_FILES_BY_USE
+/* port: a map loaded from the cache file it is in has the file's date set to
+now, as a copy into it does (cached_map_file_set_modification_date): the
+cache file a new map is copied over is the one of its kind used longest ago
+(cached_map_files_find_free_map), so a map played again and again is not
+copied again after two others. Kept on the drive with the file's time. Which
+file is taken is all that changes */
+void cache_files_precache_map_used(
+	const char *map_name)
+{
+	const char *cache_map_name = tag_name_strip_path(map_name);
+	short map_file_index;
+
+	if (mcc_level_name(map_name) || !cache_map_name[0])
+		return;
+	/* (the Xbox's cache files only, by name, as cached_map_files_find_map
+	finds them, without its Custom Edition map's open) */
+	for (map_file_index = 0; map_file_index < NUMBER_OF_CACHED_MAP_FILES; map_file_index++)
+	{
+		struct cached_map_file *map_file = cached_map_file_get(map_file_index);
+
+		if (map_file->file != INVALID_HANDLE_VALUE && map_file->file != NULL &&
+			map_file->header.name[0] && _stricmp(cache_map_name, map_file->header.name) == 0)
+		{
+			cached_map_file_set_modification_date(map_file_index);
+			break;
+		}
+	}
+
+	return;
+}
+#endif
 
 /* port: a copy that failed, ended with its slot holding no map (its header
 cleared), so that what the copy wrote is never taken for the map: a refused
@@ -1234,6 +1389,13 @@ void cache_file_close(
 		cache_requests_flush();
 		cache_file_globals.open_map_file_index = NONE;
 	}
+#ifdef HALO_CUSTOM_EDITION
+	/* port: (ce_loaded_map_file) the map's file let go of, unless it is
+	still the one in the slot */
+	if (ce_loaded_map_file && ce_loaded_map_file != ce_map_file.file)
+		CloseHandle(ce_loaded_map_file);
+	ce_loaded_map_file = NULL;
+#endif
 
 	return;
 }
@@ -1273,6 +1435,14 @@ boolean cache_file_open(
 		0,
 		MAXIMUM_SIMULTANEOUS_CACHE_REQUESTS * sizeof(struct cache_file_request));
 	cache_file_globals.open_map_file_index = map_file_index;
+#ifdef HALO_CUSTOM_EDITION
+	/* port: (ce_loaded_map_file) */
+	if (ce_loaded_map_file && ce_loaded_map_file != ce_map_file.file)
+		CloseHandle(ce_loaded_map_file);
+	ce_loaded_map_file = map_file_index == CE_MAP_FILE_INDEX ? ce_map_file.file : NULL;
+	if (ce_loaded_map_file)
+		ce_map_cache_version = ce_loaded_map_version = ce_map_file.header.version;
+#endif
 	memcpy(
 		header,
 		&cached_map_file_get(map_file_index)->header,
@@ -1354,10 +1524,23 @@ short cache_file_read(
 	{
 		size = (size | (CACHE_FILE_SECTOR_SIZE - 1)) + 1;
 	}
+#ifdef HALO_CUSTOM_EDITION
+	/* port: a decoded sound's samples read at their place in the decoded
+	sounds' file, decoded into it first if they are not there
+	(ce_resources.c); one that cannot be is a failed read */
+	ce_request_sound_reads[request_index] = NONE;
+	if (cache_file_globals.open_map_file_index == CE_MAP_FILE_INDEX &&
+		!ce_resources_sound_read(tag_index, &offset, size, &ce_request_sound_reads[request_index]))
+	{
+		*completion_flag_reference = _cache_file_read_failed;
+
+		return NONE;
+	}
+#endif
 	*completion_flag_reference = FALSE;
 #ifdef HALO_CUSTOM_EDITION
 	ce_request_files[request_index] = cache_file_globals.open_map_file_index == CE_MAP_FILE_INDEX
-		? ce_resources_file_for_tag(tag_index) : NULL;
+		? ce_resources_file_for_tag(tag_index, offset) : NULL;
 #endif
 	memset(
 		&request->overlapped,
@@ -1372,6 +1555,27 @@ short cache_file_read(
 	request->blocking = blocking;
 	request->running = FALSE;
 	cache_file_windows_thread_wake();
+	/* (the original Xbox's own kernel has no fixed step) */
+#if !defined(HALO_CONSOLE_NO_DRAW_HASH) && !defined(HALO_XBOX_CONSOLE)
+	/* port: debug.fixed_step (the draw hash's repeatable runs,
+	tools/draw_hash.py and tools/safety_net.py): every read is done before
+	it returns, as from a disc that takes no time. A texture the game asks
+	for without waiting is otherwise drawn from the frame its read happened
+	to finish by, which depends on how busy the machine is: two runs of one
+	build drew a few early ticks differently (a10's first ticks left out
+	the draws of a texture still loading) */
+	{
+		extern int platform_fixed_step(void);
+
+		if (platform_fixed_step())
+		{
+			request->blocking = TRUE;
+			while (!*(volatile boolean *)completion_flag_reference)
+				SwitchToThread();
+			CACHE_FILE_READ_SEEN();
+		}
+	}
+#endif
 
 	return request_index;
 }
@@ -1756,6 +1960,14 @@ static void CALLBACK cache_file_read_io_completion_routine(
 		error_code == ERROR_SUCCESS && bytes_transferred == (unsigned long)finished_request->size ?
 			TRUE :
 			_cache_file_read_failed;
+#ifdef HALO_CUSTOM_EDITION
+	{
+		long *sound_read = &ce_request_sound_reads[finished_request - cache_request_get(0)];
+
+		ce_resources_sound_read_finished(*sound_read);
+		*sound_read = NONE;
+	}
+#endif
 	finished_request->pending = FALSE;
 	finished_request->running = FALSE;
 
@@ -1831,6 +2043,12 @@ static void cache_file_windows_thread_proc(
 				1327,
 				!best_request->running);
 			best_request->running = TRUE;
+#ifdef HALO_CONSOLE_LOAD_TIMING
+			/* (the port's reads are done as they are issued: xbox_files.c's
+			ReadFileEx) */
+			{
+				long long read_start = map_load_timing_now();
+#endif
 			/* port: a read that could not be issued completes as failed at
 			once, as one that failed does, rather than leaving its request
 			running with nothing to finish it */
@@ -1846,6 +2064,11 @@ static void cache_file_windows_thread_proc(
 				cache_file_read_io_completion_routine((unsigned long)best_request->overlapped.Internal, 0,
 					&best_request->overlapped);
 			}
+#ifdef HALO_CONSOLE_LOAD_TIMING
+				map_load_timing_read((unsigned long)best_request->size, map_load_timing_now() - read_start,
+					best_request->blocking);
+			}
+#endif
 		}
 	}
 
@@ -1989,7 +2212,10 @@ find_in_range:
 		{
 			struct cached_map_file *map_file = cached_map_file_get(map_file_index);
 
-			if (cached_map_file_get_size(map_file_index) > file_length)
+			/* port: a slot whose file was closed (a failed write,
+			cached_map_file_invalidate) takes no copy until the next run */
+			if (map_file->file != INVALID_HANDLE_VALUE && map_file->file != NULL &&
+				cached_map_file_get_size(map_file_index) > file_length)
 			{
 				if (best_map_file_index == NONE ||
 					cached_map_file_get_size(map_file_index) < cached_map_file_get_size(best_map_file_index) ||
@@ -2022,7 +2248,8 @@ find_in_range:
 	match_assert(
 		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
 		1200,
-		cache_file_globals.open_map_file_index!=best_map_file_index);
+		/* port: or no slot can take the map */
+		best_map_file_index == NONE || cache_file_globals.open_map_file_index!=best_map_file_index);
 
 	return best_map_file_index;
 }
@@ -2047,6 +2274,11 @@ static long cached_map_file_get_size(
 static HANDLE cached_map_file_get_handle(
 	short map_file_index)
 {
+#ifdef HALO_CUSTOM_EDITION
+	/* port: (ce_loaded_map_file) */
+	if (map_file_index == CE_MAP_FILE_INDEX && ce_loaded_map_file)
+		return ce_loaded_map_file;
+#endif
 	return cached_map_file_get(map_file_index)->file;
 }
 
@@ -2292,6 +2524,38 @@ static void cached_map_file_read_header(
 	return;
 }
 
+/* port: a slot's header cleared on its drive and in memory, as a new cache
+file's is (cache_files_open_cache_files): the slot then holds no map. A
+slot whose header can't be written is closed and takes no copy */
+static boolean cached_map_file_write_blank_header(
+	short map_file_index)
+{
+	struct cached_map_file *map_file = cached_map_file_get(map_file_index);
+	OVERLAPPED overlapped;
+	volatile boolean completion_flag;
+
+	memset(&map_file->header, 0, sizeof(struct cache_file_header));
+	if (map_file->file == INVALID_HANDLE_VALUE || map_file->file == NULL)
+		return FALSE;
+	completion_flag = FALSE;
+	if (!cached_map_block_on_async_request(
+		cached_map_issue_async_write(
+			map_file->file,
+			&overlapped,
+			&map_file->header,
+			sizeof(struct cache_file_header),
+			0,
+			&completion_flag,
+			cache_file_blocking_io_completion_routine),
+		&completion_flag))
+	{
+		cached_map_file_invalidate(map_file_index);
+		return FALSE;
+	}
+
+	return TRUE;
+}
+
 /* port: a slot that a pack's map (<file>@<pack>: halo_map_families.h) was
 copied into is named <file>@<pack>, in its header in memory and on the cache
 drive, so that it is found by that name (cached_map_files_find_map) and
@@ -2308,7 +2572,10 @@ static void cached_map_file_name_family(
 	OVERLAPPED overlapped;
 	volatile boolean completion_flag;
 
-	if (map_family_parse(map_name, NULL, 0) == _map_family_xbox || !map_file->header.name[0] ||
+	/* (and a map read from another's file, as it is asked for:
+	shadowrun_mode_map_file; its slot would be the other's) */
+	if ((map_family_parse(map_name, NULL, 0) == _map_family_xbox && !shadowrun_mode_map_file(map_name, NULL, 0)) ||
+		!map_file->header.name[0] ||
 		strlen(map_name) >= sizeof(map_file->header.name))
 	{
 		return;

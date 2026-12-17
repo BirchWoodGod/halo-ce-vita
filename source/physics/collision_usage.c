@@ -217,8 +217,12 @@ short global_current_collision_user_depth = 0;
 
 short global_current_collision_users[MAXIMUM_COLLISION_USER_STACK_DEPTH];
 
+#ifndef HALO_CONSOLE_NO_DEBUG_TOOLS
+/* port: (a console's build without its developer tools counts nothing,
+collision_usage.h, so it keeps no record of it: 11 KB of its image) */
 struct collision_period collision_usage_buffer[NUMBER_OF_COLLISION_TIME_PERIODS];
 struct collision_period collision_usage_current;
+#endif
 
 /* ---------- public code */
 
@@ -242,7 +246,9 @@ static int collision_log_compare_overall_usage(
 void collision_log_initialize(
 	void)
 {
+#ifndef HALO_CONSOLE_NO_DEBUG_TOOLS
 	memset(&collision_usage_buffer, 0, sizeof(collision_usage_buffer));
+#endif
 
 	match_assert("c:\\halo\\SOURCE\\physics\\collision_usage.c", 150, global_current_collision_user_depth < MAXIMUM_COLLISION_USER_STACK_DEPTH);
 
@@ -333,6 +339,7 @@ static void collision_log_format_usage(
 void collision_log_render(
 	void)
 {
+#ifndef HALO_CONSOLE_NO_DEBUG_TOOLS
 	if (collision_log_render_enable)
 	{
 		char line_buffer[2048];
@@ -530,6 +537,7 @@ void collision_log_render(
 			}
 		}
 	}
+#endif
 
 	return;
 }
@@ -639,6 +647,7 @@ void collision_log_usage(
 void collision_log_display(
 	char *buffer)
 {
+#ifndef HALO_CONSOLE_NO_DEBUG_TOOLS
 	if (collision_usage_buffer[0].reset_upon_next_use)
 	{
 		sprintf(
@@ -666,6 +675,7 @@ void collision_log_display(
 				.function[_collision_function_vector_intersect_bsp_object]
 				.total_all_users.calls);
 	}
+#endif
 
 	return;
 }

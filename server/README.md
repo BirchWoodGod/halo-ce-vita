@@ -49,7 +49,7 @@ small VPS will do.
    maps go in folders beside `maps`: Custom Edition maps (with Custom
    Edition's `bitmaps.map`, `sounds.map` and `loc.map`) in `maps_ce`,
    HaloMD maps in `maps_md`, Halo PC retail maps in `maps_pc`, an Xbox map
-   pack's maps (Halo CE+'s) in its own folder (`maps_cex`)
+   pack's maps (Halo CE+ Xbox's) in its own folder (`maps_cex`)
    ([Playlists](docs/playlists.md)).
 3. Put a playlist in the data folder's `playlists` folder (the download's,
    or your own), and start the server:
@@ -105,8 +105,8 @@ ready image, `ghcr.io/chupathingyce/server`: see
   file, or through its control API (on this machine only by default) and the control
   panel on the same port. See [docs/admin.md](docs/admin.md).
 - Checks what players' games tell it, for OpenCE players too: it refuses
-  moves and hits that don't add up, hits through walls
-  (`HALO_NET_HIT_LINE_OF_SIGHT`), lobby requests past a burst of 32 and 16
+  moves and hits that don't add up, hits through walls (logged only by
+  default, `HALO_NET_HIT_LINE_OF_SIGHT`), lobby requests past a burst of 32 and 16
   a second from one machine, and more than 8 machines from one internet
   address (`HALO_DEDICATED_MAX_MACHINES_PER_ADDRESS`). Moderators see the
   refusals with `sv_evidence`. Betrayal and AFK kicks are there too, off
@@ -189,13 +189,15 @@ version sees a message saying which version each side is on.
 | [docs/admin.md](docs/admin.md) | Running a server: its commands, its console, startup commands, the control API and web admin page (and reaching them safely). |
 | [docs/moderation.md](docs/moderation.md) | Moderators and the control panel: roles, accounts, second factors, invitations, in-game moderation, HTTPS, the link to stats.chupathingy.org, and security notes. |
 | [docs/playlists.md](docs/playlists.md) | Playlists: the maps (Xbox, `@ce`, `@md`, the Xbox map packs' `@cex`), the game types, and the ones included. |
+| [docs/lua.md](docs/lua.md) | Lua scripts written for SAPP: where they go, `lua_load`, and what differs from SAPP. |
 | [docs/docker.md](docs/docker.md) | Hosting with Docker, the container image, the systemd services, more servers on one host, and the game list's probe. |
 | [docs/building.md](docs/building.md) | Building the server: the targets, musl and glibc, and how it differs from the game. |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in the server, release by release. |
 
-In this folder: `src/` is compiled into the game: the dedicated server's
-director (`dedicated.c`), its commands (`server_commands.c`), the command
-line (`command_line.c`) and the game list's probe (`probe.c`); `platform/` is
+The dedicated server's own sources are in `port/linux/host/`, compiled into
+the game: its director (`dedicated.c`), its commands (`server_commands.c`),
+the command line (`command_line.c`) and the game list's probe (`probe.c`).
+In this folder: `platform/` is
 the server's own platform layer, with no window, input or sound, and its
 console, control API and web admin page; `webui/` that page's files;
 `tests/` the control API's tests; `docs/` the server's documents;

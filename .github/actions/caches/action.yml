@@ -1,0 +1,45 @@
+name: Caches
+description: >-
+  A job's compile cache (ccache, keyed by commit) and its downloads (keyed by
+  the files that pin them). Restored by every run that builds no version;
+  saved, at the end of a job that passed, by the nightly and runs by hand
+  on main's head (CACHE_RESTORE and CACHE_SAVE, set by the workflow). A run
+  that saves but restores nothing (the nightly) only looks the key up, so
+  it builds clean.
+inputs:
+  name:
+    description: The cache's name (linux, windows64, server-x64...)
+    required: true
+  downloads:
+    description: The downloads' folders, one per line (none, no downloads cache)
+    default: ""
+  downloads-key:
+    description: What the downloads are keyed by (a hashFiles() of what pins them)
+    default: ""
+runs:
+  using: composite
+  steps:
+    - if: env.CACHE_SAVE == 'true'
+      uses: actions/cache@v4
+      with:
+        path: .ccache
+        key: ccache-${{ inputs.name }}-${{ github.sha }}
+        restore-keys: ccache-${{ inputs.name }}-
+        lookup-only: ${{ env.CACHE_RESTORE != 'true' }}
+    - if: env.CACHE_SAVE != 'true' && env.CACHE_RESTORE == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: .ccache
+        key: ccache-${{ inputs.name }}-${{ github.sha }}
+        restore-keys: ccache-${{ inputs.name }}-
+    - if: inputs.downloads != '' && env.CACHE_SAVE == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ${{ inputs.downloads }}
+        key: downloads-${{ inputs.name }}-${{ inputs.downloads-key }}
+        lookup-only: ${{ env.CACHE_RESTORE != 'true' }}
+    - if: inputs.downloads != '' && env.CACHE_SAVE != 'true' && env.CACHE_RESTORE == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ inputs.downloads }}
+        key: downloads-${{ inputs.name }}-${{ inputs.downloads-key }}

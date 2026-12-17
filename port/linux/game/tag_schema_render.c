@@ -13,6 +13,7 @@ of its group: each shader group's check makes the type its group's.
 
 #include "cseries.h"
 #include "tag_schema.h"
+#include "content_bitmap_format.h"
 #include "bitmaps/bitmap_group.h"
 #include "bitmaps/color_table_group.h"
 #include "effects/contrail_definitions.h"
@@ -1143,10 +1144,8 @@ static short integer_floor_log2(
 
 /* bitmaps */
 
-static char const bitmap_format_bits_per_pixel[NUMBER_OF_BITMAP_FORMATS] =
-{
-	8, 8, 8, 16, 0, 0, 16, 0, 16, 16, 32, 32, 0, 0, 4, 8, 8, 8
-};
+/* (each format's bits per pixel: content_bitmap_format.h) */
+typedef char bitmap_formats_assert[NUMBER_OF_BITMAP_FORMATS == CONTENT_BITMAP_FORMATS ? 1 : -1];
 
 /* whether size bytes at offset lie in the map's file (NONE bytes, more
 than anything reads, never do) */
@@ -1169,7 +1168,7 @@ static long bitmap_read_pixel_data_size(
 	struct bitmap_data const *bitmap)
 {
 	boolean compressed = TEST_FLAG(bitmap->flags, _bitmap_compressed_bit) != 0;
-	long bits_per_pixel = bitmap_format_bits_per_pixel[bitmap->format];
+	long bits_per_pixel = content_bitmap_format_bits(bitmap->format);
 	unsigned long pixel_count = 0;
 	short mipmap_index;
 
@@ -1229,7 +1228,7 @@ static boolean bitmap_data_check(
 	short maximum_depth = volume ? MAXIMUM_BITMAP_DEPTH : 1;
 	short maximum_mipmap_count;
 
-	if (!bitmap_format_bits_per_pixel[bitmap->format])
+	if (!content_bitmap_format_bits(bitmap->format))
 	{
 		tag_validate_correct(validation, "has the unused format %d: a8", bitmap->format);
 		bitmap->format = _bitmap_format_a8;
@@ -1265,7 +1264,7 @@ static boolean bitmap_data_check(
 	read it as swizzled, which shears it) */
 	if (TEST_FLAG(bitmap->flags, _bitmap_linear_bit))
 	{
-		long pitch = (long)bitmap->width * bitmap_format_bits_per_pixel[bitmap->format] / 8;
+		long pitch = (long)bitmap->width * content_bitmap_format_bits(bitmap->format) / 8;
 		boolean packed_rows = TEST_FLAG(tag_validate_layout_flags(validation), _tag_schema_layout_pc_header_bit);
 
 		if (compressed || bitmap->format == _bitmap_format_p8_bump || bitmap->type != _bitmap_type_2d ||

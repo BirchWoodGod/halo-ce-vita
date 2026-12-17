@@ -147,6 +147,7 @@ symbols in this file:
 #include "text/text_group.h"
 #include "text/unicode.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #ifdef HALO_MEDAL_ICONS
 #include "../../port/linux/game/medal_hud.h" /* port: display.medals */
 #endif
@@ -241,8 +242,8 @@ enum hud_icon_type
 	_icon_use_equipment,
 	_icon_rotate_weapons,
 	_icon_rotate_grenades,
-	_icon_crouch,
 	_icon_zoom,
+	_icon_crouch,
 	_icon_accept,
 	_icon_back,
 	_icon_move,
@@ -502,8 +503,8 @@ static char button_mappings[_icon_custom_1 - _icon_action] =
 	4,
 	3,
 	1,
+	11, /* port: zoom, then crouch, as retail's tags and table have them */
 	10,
-	11,
 	_icon_a_button,
 	_icon_b_button,
 	_icon_left_stick,
@@ -1700,6 +1701,16 @@ long hud_get_font_index(
 	return hud_msg_def->single_player_font.index;
 }
 
+/* port: the HUD's smaller font (its split screen's), for text set beside
+the Shadowrun prototype's slot boxes (port/linux/game/shadowrun_buy_menu.c) */
+long hud_get_small_font_index(
+	void)
+{
+	if (hud_msg_def->multi_player_font.index != NONE)
+		return hud_msg_def->multi_player_font.index;
+	return hud_msg_def->single_player_font.index;
+}
+
 real_argb_color *hud_get_text_color(
 	real_argb_color *result)
 {
@@ -1901,6 +1912,9 @@ void hud_messaging_update(
 			line_height = font->leading_height +
 				font->descending_height +
 				font->ascending_height;
+			/* port: Shadowrun mode's HUD has its top left where these start:
+			under it (port/linux/game/shadowrun_mode.c) */
+			line_top = shadowrun_mode_hud_messages_top(line_top);
 		}
 		first_line_height = line_height;
 		datum = &hud_messaging_globals->message_data[render.local_player_index];
@@ -2165,7 +2179,15 @@ void hud_messaging_update(
 									{
 										short string_index = state_message->info[custom_index].text.string_index;
 
-										if (string_index != NONE)
+										if (string_index == HUD_STATE_TEXT_GENERIC_VEHICLE)
+										{
+											render_state_text(
+												&line_bounds,
+												&line_cursor,
+												L"vehicle",
+												FALSE);
+										}
+										else if (string_index != NONE)
 										{
 											if (state_message->info[custom_index].text.uses_scenario_names)
 											{

@@ -14,8 +14,15 @@ the 32-bit build, and host pointers are converted at the edges.
 
 #include <windows.h>
 
-/* the Xbox memory window (port/linux/src/platform.h: the desktop builds') */
+/* the Xbox memory window (port/linux/src/platform.h: the desktop builds');
+with HALO_WINDOW_REBASE wherever port/linux/src/xbox_memory.c found room
+for it, pages named by host address as there */
+#ifdef HALO_WINDOW_REBASE
+extern unsigned long platform_contiguous_base;
+#define PLATFORM_CONTIGUOUS_BASE platform_contiguous_base
+#else
 #define PLATFORM_CONTIGUOUS_BASE 0x80000000UL
+#endif
 #if defined(HALO_64BIT) && !defined(HALO_SERVER)
 #define PLATFORM_CONTIGUOUS_SIZE 0x40000000UL
 #else
@@ -78,8 +85,12 @@ static LONG CALLBACK watch_handler(EXCEPTION_POINTERS *exception)
 {
 	EXCEPTION_RECORD *record = exception->ExceptionRecord;
 
+	/* (a write: a watched page can be read, so a fault on one is a write
+	whatever the record calls it. Wine under an x86 emulator on ARM, box86,
+	called the first write to a watched page a read, and it crashed the
+	game drawing a10's particles: #2827. Not an execute, 8) */
 	if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2 &&
-		record->ExceptionInformation[0] == 1 /* a write */)
+		record->ExceptionInformation[0] != 8)
 	{
 		unsigned long address = WATCH_ADDRESS((void *)record->ExceptionInformation[1]);
 

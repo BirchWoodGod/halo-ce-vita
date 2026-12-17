@@ -53,12 +53,20 @@ enum
 {
 	MAXIMUM_ITEMS = 64,
 	MAXIMUM_SERVERS = 16,
-	/* each chunk tried this many times, on the next server each time */
-	CHUNK_TRIES = 6,
+	/* each chunk tried this many times, on the next server that isn't
+	resting each time, with a wait between that doubles (sc_retry_wait_*):
+	about five minutes of trying before the download gives up */
+	CHUNK_TRIES = 16,
 	MAXIMUM_MANIFEST = 64 * 1024 * 1024,
 };
 
 struct steam_content_host sc_host;
+
+/* a chunk's wait before its next try, first and longest; a content server
+that failed rests (passed over) this long, doubling with each failure in
+a row, up to the longest (sc_internal.h: the tests shorten them) */
+int sc_retry_wait_first = 500, sc_retry_wait_most = 30000;
+int sc_server_rest_first = 5000, sc_server_rest_most = 120000;
 
 struct item
 {
@@ -78,9 +86,12 @@ struct sign_in
 	int in_store;
 };
 
+/* (client's lock, apart from it: its initializer is not zeros, and
+would put the whole of it in the data segment instead of bss) */
+static pthread_mutex_t client_lock = PTHREAD_MUTEX_INITIALIZER;
+
 static struct
 {
-	pthread_mutex_t lock;
 	int initialised;
 	/* the QR sign-in */
 	int qr_state;
@@ -103,7 +114,7 @@ static struct
 	int revoking;
 	/* the stored token is in the system's secret store (0: the private file) */
 	int token_in_store;
-} client = { PTHREAD_MUTEX_INITIALIZER };
+} client;
 
 /* ---------- small things */
 
@@ -245,7 +256,7 @@ static void sign_in_update(const char *persona, const char *token)
 {
 	struct sign_in sign_in;
 
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	if (sign_in_read(&sign_in))
 	{
 		/* (a token still in the file moves to the system's store once it has one) */
@@ -267,7 +278,7 @@ static void sign_in_update(const char *persona, const char *token)
 		if (changed && !sign_in_write(&sign_in))
 			sc_log("Steam: the sign-in file could not be written");
 	}
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 }
 
 static uint32_t new_login_id(void)
@@ -293,9 +304,9 @@ static int log_on(struct sc_cm *cm, const volatile int *cancel)
 	struct sign_in sign_in;
 	int result, eresult;
 
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	result = sign_in_read(&sign_in);
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 	if (!result)
 		return STEAM_CONTENT_SIGN_IN;
 	result = sc_cm_connect(cm, cancel);
@@ -343,7 +354,7 @@ static int log_on(struct sc_cm *cm, const volatile int *cancel)
 
 static void qr_set(int generation, int state, int error, const char *text)
 {
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	if (generation == client.qr_generation)
 	{
 		client.qr_state = state;
@@ -351,7 +362,7 @@ static void qr_set(int generation, int state, int error, const char *text)
 		if (text)
 			snprintf(client.qr_text, sizeof(client.qr_text), "%s", text);
 	}
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 }
 
 static void *qr_thread(void *context)
@@ -462,10 +473,10 @@ static void *qr_thread(void *context)
 			qr_set(generation, STEAM_CONTENT_QR_WAITING, STEAM_CONTENT_OK, url);
 		if (pb_get_number(response, length, 5, 0))
 		{
-			pthread_mutex_lock(&client.lock);
+			pthread_mutex_lock(&client_lock);
 			if (generation == client.qr_generation && client.qr_state == STEAM_CONTENT_QR_WAITING)
 				client.qr_state = STEAM_CONTENT_QR_SCANNED;
-			pthread_mutex_unlock(&client.lock);
+			pthread_mutex_unlock(&client_lock);
 		}
 		if (pb_get_string(response, length, 3, token, sizeof(token)) && token[0] &&
 			pb_get_string(response, length, 6, account, sizeof(account)) && account[0])
@@ -479,7 +490,7 @@ static void *qr_thread(void *context)
 			snprintf(sign_in.account, sizeof(sign_in.account), "%s", account);
 			snprintf(sign_in.token, sizeof(sign_in.token), "%s", token);
 			memset(token, 0, sizeof(token));
-			pthread_mutex_lock(&client.lock);
+			pthread_mutex_lock(&client_lock);
 			/* (the install's LoginID kept when one is stored; else a new one) */
 			sign_in_read(&old);
 			sign_in.login_id = old.login_id ? old.login_id : new_login_id();
@@ -487,7 +498,7 @@ static void *qr_thread(void *context)
 			memset(&old, 0, sizeof(old));
 			client.linked = written;
 			client.persona[0] = 0;
-			pthread_mutex_unlock(&client.lock);
+			pthread_mutex_unlock(&client_lock);
 			memset(&sign_in, 0, sizeof(sign_in));
 			sc_cm_close(&cm);
 			if (!written)
@@ -514,10 +525,10 @@ done:
 	free(response);
 	sc_cm_close(&cm);
 done_closed:
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	if (generation == client.qr_generation)
 		client.qr_running = 0;
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 	return NULL;
 }
 
@@ -527,6 +538,9 @@ struct server
 {
 	char host[256];
 	int tls;
+	/* its failures in a row, and until when it rests (download's lock) */
+	int failures;
+	long long rest_until;
 };
 
 struct download
@@ -547,6 +561,10 @@ struct download
 	int error;
 	char why[192];
 	unsigned long long done;
+	/* a content server has answered at all (else, at the end: offline) */
+	int answered;
+	/* the fetchers whose chunk has failed more than once and is being tried again */
+	int retrying;
 };
 
 static struct item *item_find(unsigned long long id)
@@ -566,7 +584,7 @@ static void progress_set(unsigned long long id, int state, int error, unsigned l
 {
 	struct item *item;
 
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	if ((item = item_find(id)) != NULL)
 	{
 		item->progress.state = state;
@@ -574,7 +592,7 @@ static void progress_set(unsigned long long id, int state, int error, unsigned l
 		item->progress.done = done;
 		item->progress.total = total;
 	}
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 }
 
 /* the folders up to (not including) the last part of path made */
@@ -691,25 +709,87 @@ static unsigned long long file_limit(void)
 	return sc_host.file_limit ? sc_host.file_limit : STEAM_CONTENT_DEFAULT_FILE_LIMIT;
 }
 
-/* the file made at its full size (its chunks then written into it) */
-static int file_prepare(const char *path, unsigned long long size)
+/* a file's size set (cut or grown, what it holds kept) on an open handle */
+static int file_resize(FILE *handle, unsigned long long size)
 {
-	FILE *handle = fopen(path, "wb");
-	int ok;
+#ifdef _WIN32
+	return _chsize_s(_fileno(handle), (long long)size) == 0;
+#else
+	return ftruncate(fileno(handle), (off_t)size) == 0;
+#endif
+}
 
-	if (!handle)
-		return 0;
-	ok = 1;
-	if (size)
+static int file_seek(FILE *handle, unsigned long long offset)
+{
+#ifdef _WIN32
+	return _fseeki64(handle, (long long)offset, SEEK_SET) == 0;
+#else
+	return fseeko(handle, (off_t)offset, SEEK_SET) == 0;
+#endif
+}
+
+/* a file made ready for its chunks, at its full size: one a stopped
+download began is kept, and each of its chunks already there whole (its
+SHA-1 matches in place) is marked done (chunk_file -1), the others the
+file's (index). The bytes kept, or -1 when the file couldn't be made */
+static long long file_resume(const char *path, const struct sc_manifest *manifest, const struct sc_file *file,
+	int index, int *chunk_file)
+{
+	FILE *handle = fopen(path, "r+b");
+	unsigned long long had = 0;
+	unsigned char *buffer = NULL, digest[20];
+	size_t buffer_size = 0;
+	long long kept = 0;
+	int chunk, ok = 1;
+
+	if (handle)
 	{
 #ifdef _WIN32
-		ok = _chsize_s(_fileno(handle), (long long)size) == 0;
+		ok = _fseeki64(handle, 0, SEEK_END) == 0;
+		had = ok ? (unsigned long long)_ftelli64(handle) : 0;
 #else
-		ok = ftruncate(fileno(handle), (off_t)size) == 0;
+		ok = fseeko(handle, 0, SEEK_END) == 0;
+		had = ok ? (unsigned long long)ftello(handle) : 0;
 #endif
 	}
+	else if ((handle = fopen(path, "w+b")) == NULL)
+		return -1;
+	for (chunk = 0; chunk < file->chunk_count; chunk++)
+	{
+		const struct sc_chunk *piece = &manifest->chunks[file->first_chunk + chunk];
+		int whole = 0;
+
+		chunk_file[file->first_chunk + chunk] = index;
+		/* (only what the file had before, inside it) */
+		if (!ok || piece->offset > file->size || piece->size > file->size - piece->offset ||
+			piece->offset + piece->size > had)
+		{
+			continue;
+		}
+		if (piece->size > buffer_size)
+		{
+			unsigned char *grown = (unsigned char *)realloc(buffer, piece->size ? piece->size : 1);
+
+			if (!grown)
+				continue;
+			buffer = grown;
+			buffer_size = piece->size;
+		}
+		if (file_seek(handle, piece->offset) && fread(buffer, 1, piece->size, handle) == piece->size)
+		{
+			mbedtls_sha1(buffer, piece->size, digest);
+			whole = !memcmp(digest, piece->sha, 20);
+		}
+		if (whole)
+		{
+			chunk_file[file->first_chunk + chunk] = -1;
+			kept += piece->size;
+		}
+	}
+	free(buffer);
+	ok = had == file->size || file_resize(handle, file->size);
 	ok &= fclose(handle) == 0;
-	return ok;
+	return ok ? kept : -1;
 }
 
 static int file_write_at(const char *path, unsigned long long offset, const void *data, size_t length)
@@ -719,12 +799,7 @@ static int file_write_at(const char *path, unsigned long long offset, const void
 
 	if (!handle)
 		return 0;
-#ifdef _WIN32
-	ok = _fseeki64(handle, (long long)offset, SEEK_SET) == 0;
-#else
-	ok = fseeko(handle, (off_t)offset, SEEK_SET) == 0;
-#endif
-	ok = ok && fwrite(data, 1, length, handle) == length;
+	ok = file_seek(handle, offset) && fwrite(data, 1, length, handle) == length;
 	ok &= fclose(handle) == 0;
 	return ok;
 }
@@ -846,6 +921,63 @@ struct fetcher
 	int number;
 };
 
+/* a wait, cut short when the download is stopped */
+static void wait_unless_stopped(int milliseconds)
+{
+	while (milliseconds > 0 && !client.cancel_current && !client.stop)
+	{
+		int step = milliseconds < 100 ? milliseconds : 100;
+
+		sleep_milliseconds(step);
+		milliseconds -= step;
+	}
+}
+
+/* first doubled times times, at most most */
+static int doubled(int first, int times, int most)
+{
+	long long value = first;
+
+	while (times-- > 0 && value < most)
+		value *= 2;
+	return value < most ? (int)value : most;
+}
+
+/* the server a try uses: the first from start on that isn't resting, else
+the one whose rest ends soonest (download's lock held) */
+static int server_pick(struct download *download, int start)
+{
+	long long now = sc_milliseconds();
+	int index, soonest = -1;
+
+	for (index = 0; index < download->server_count; index++)
+	{
+		int at = (start + index) % download->server_count;
+
+		if (download->servers[at].rest_until <= now)
+			return at;
+		if (soonest < 0 || download->servers[at].rest_until < download->servers[soonest].rest_until)
+			soonest = at;
+	}
+	return soonest < 0 ? 0 : soonest;
+}
+
+/* the player's "Retrying" while any chunk is being tried again */
+static void progress_retrying(struct download *download, int change)
+{
+	struct item *item;
+	int retrying;
+
+	pthread_mutex_lock(&download->lock);
+	download->retrying += change;
+	retrying = download->retrying > 0;
+	pthread_mutex_unlock(&download->lock);
+	pthread_mutex_lock(&client_lock);
+	if ((item = item_find(download->id)) != NULL)
+		item->progress.retrying = retrying;
+	pthread_mutex_unlock(&client_lock);
+}
+
 static void *fetch_thread(void *context)
 {
 	struct fetcher *fetcher = (struct fetcher *)context;
@@ -861,7 +993,7 @@ static void *fetch_thread(void *context)
 		const struct sc_chunk *chunk;
 		const struct sc_file *file;
 		char path[STEAM_CONTENT_PATH_SIZE + SC_MAXIMUM_NAME + 64], request[128], hex[41], error[192], why[128];
-		int index, attempt, done = 0, last_status = 0, at;
+		int index, attempt, done = 0, last_status = 0, at, retrying = 0;
 
 		pthread_mutex_lock(&download->lock);
 		index = download->failed ? -1 : download->next_chunk < download->manifest.chunk_count ?
@@ -888,35 +1020,79 @@ static void *fetch_thread(void *context)
 		for (at = 0; at < 20; at++)
 			snprintf(hex + at * 2, 3, "%02x", chunk->sha[at]);
 		snprintf(request, sizeof(request), "/depot/%d/chunk/%s", STEAM_CONTENT_APP, hex);
-		/* (a server each try, starting from this fetcher's own) */
-		for (attempt = 0; attempt < CHUNK_TRIES && !done && !client.cancel_current && !client.stop; attempt++)
+		/* (a server each try, starting from this fetcher's own and passing
+		over those resting after failures; a growing wait between tries) */
+		for (attempt = 0; attempt < CHUNK_TRIES && !done && !client.cancel_current && !client.stop &&
+			!download->failed; attempt++)
 		{
-			const struct server *server = &download->servers[(fetcher->number + attempt) % download->server_count];
+			struct server *server;
+			char host[256];
 			unsigned char *body;
 			size_t length;
-			int status;
+			int status, tls, at, server_fault;
 
-			if (attempt >= download->server_count)
-				sleep_milliseconds(500 * attempt);
-			status = sc_http_request(&http, server->host, server->tls, "GET", request, NULL, NULL, 0, &body, &length,
+			if (attempt)
+				wait_unless_stopped(doubled(sc_retry_wait_first, attempt - 1, sc_retry_wait_most));
+			if (client.cancel_current || client.stop)
+				break;
+			pthread_mutex_lock(&download->lock);
+			at = server_pick(download, fetcher->number + attempt);
+			snprintf(host, sizeof(host), "%s", download->servers[at].host);
+			tls = download->servers[at].tls;
+			pthread_mutex_unlock(&download->lock);
+			status = sc_http_request(&http, host, tls, "GET", request, NULL, NULL, 0, &body, &length,
 				SC_MAXIMUM_CHUNK, error, sizeof(error));
 			last_status = status;
 			if (status == 200 && sc_chunk_decode(download->key, body, length, chunk, plain, why, sizeof(why)))
 				done = 1;
 			else if (status == 200)
-				sc_log("Steam: chunk %s from %s: %s", hex, server->host, why);
+				sc_log("Steam: chunk %s from %s: %s", hex, host, why);
+			else if (status)
+				sc_log("Steam: chunk %s from %s: HTTP %d", hex, host, status);
 			else
-				sc_log("Steam: chunk %s from %s: %s%d", hex, server->host, status ? "HTTP " : error,
-					status ? status : 0);
+				sc_log("Steam: chunk %s from %s: %s", hex, host, error);
 			free(body);
+			/* (no answer, the server's own trouble or a bad chunk: the server
+			rests, longer each time in a row; an answer about the chunk itself,
+			a 404 or 403, says nothing of the server) */
+			server_fault = !done && (!status || status >= 500 || status == 429 || status == 200);
+			pthread_mutex_lock(&download->lock);
+			server = &download->servers[at];
+			if (status)
+				download->answered = 1;
+			if (done)
+			{
+				server->failures = 0;
+				server->rest_until = 0;
+			}
+			else if (server_fault)
+			{
+				server->failures++;
+				server->rest_until = sc_milliseconds() +
+					doubled(sc_server_rest_first, server->failures - 1, sc_server_rest_most);
+			}
+			pthread_mutex_unlock(&download->lock);
 			if (!done)
+			{
 				sc_http_close(&http);
+				/* (a second failure: the player sees "Retrying" until it comes) */
+				if (attempt == 1)
+				{
+					progress_retrying(download, 1);
+					retrying = 1;
+				}
+			}
 		}
+		if (retrying)
+			progress_retrying(download, -1);
 		if (!done)
 		{
-			if (!client.cancel_current && !client.stop)
-				download_fail(download, last_status ? steam_content_error_from_result(STEAM_CONTENT_STEP_CHUNK,
-					last_status) : STEAM_CONTENT_OFFLINE, "a chunk could not be fetched from any content server");
+			/* (401 or 403: refused for the account; any answer from a server
+			earlier: Steam's servers in trouble, not this computer offline) */
+			if (!client.cancel_current && !client.stop && !download->failed)
+				download_fail(download, last_status == 401 || last_status == 403 ? STEAM_CONTENT_NOT_OWNED :
+					download->answered ? STEAM_CONTENT_SERVERS : STEAM_CONTENT_OFFLINE,
+					"a chunk could not be fetched from any content server");
 			break;
 		}
 		/* (inside its file, as the manifest was checked for: never past it) */
@@ -928,6 +1104,7 @@ static void *fetch_thread(void *context)
 		}
 		pthread_mutex_lock(&download->lock);
 		download->done += chunk->size;
+		download->answered = 1;
 		pthread_mutex_unlock(&download->lock);
 		progress_set(download->id, STEAM_CONTENT_ITEM_DOWNLOADING, 0, download->done, download->manifest.total);
 	}
@@ -954,7 +1131,10 @@ static int manifest_id(unsigned long long id, uint64_t *manifest, char *why, siz
 	sc_http_close(&http);
 	if (status != 200)
 	{
-		snprintf(why, why_size, "the item's details were not given (%s%d)", status ? "HTTP " : error, status);
+		if (status)
+			snprintf(why, why_size, "the item's details were not given (HTTP %d)", status);
+		else
+			snprintf(why, why_size, "the item's details were not given (%s)", error);
 		free(body);
 		return status ? STEAM_CONTENT_FAILED : STEAM_CONTENT_OFFLINE;
 	}
@@ -1074,20 +1254,27 @@ static int content_access(struct download *download, uint64_t manifest, uint64_t
 	return STEAM_CONTENT_OK;
 }
 
+static int download_content(struct download *download, char *why, size_t why_size);
+
+/* where the item is put together, and where it goes once whole: 0 when the paths are too long */
+static int download_folders(struct download *download, const char *library)
+{
+	return snprintf(download->folder, sizeof(download->folder), "%s/" DOWNLOADS_FOLDER "/%llu", library,
+		download->id) < (int)sizeof(download->folder) && snprintf(download->final_folder,
+		sizeof(download->final_folder), "%s/" CONTENT_FOLDER "/%llu", library, download->id) <
+		(int)sizeof(download->final_folder);
+}
+
 static int download_item(struct download *download, const char *library, char *why, size_t why_size)
 {
 	uint64_t manifest = 0, request_code = 0;
 	unsigned char *body = NULL;
 	size_t length;
-	char request[160], error[192], path[STEAM_CONTENT_PATH_SIZE + SC_MAXIMUM_NAME + 64];
-	pthread_t threads[STEAM_CONTENT_WORKERS];
-	struct fetcher fetchers[STEAM_CONTENT_WORKERS];
-	int result, index, started = 0, status = 0, attempt;
+	char request[160], error[192];
+	int result, status = 0, attempt;
 	struct sc_http http;
 
-	if (snprintf(download->folder, sizeof(download->folder), "%s/" DOWNLOADS_FOLDER "/%llu", library, download->id) >=
-		(int)sizeof(download->folder) || snprintf(download->final_folder, sizeof(download->final_folder),
-		"%s/" CONTENT_FOLDER "/%llu", library, download->id) >= (int)sizeof(download->final_folder))
+	if (!download_folders(download, library))
 	{
 		snprintf(why, why_size, "the folder's path is too long");
 		return STEAM_CONTENT_FAILED;
@@ -1114,9 +1301,10 @@ static int download_item(struct download *download, const char *library, char *w
 		body = NULL;
 		status = sc_http_request(&http, download->servers[attempt].host, download->servers[attempt].tls, "GET",
 			request, NULL, NULL, 0, &body, &length, MAXIMUM_MANIFEST, error, sizeof(error));
-		if (status != 200)
-			sc_log("Steam: the manifest from %s: %s%d", download->servers[attempt].host, status ? "HTTP " : error,
-				status);
+		if (status != 200 && status)
+			sc_log("Steam: the manifest from %s: HTTP %d", download->servers[attempt].host, status);
+		else if (status != 200)
+			sc_log("Steam: the manifest from %s: %s", download->servers[attempt].host, error);
 	}
 	sc_http_close(&http);
 	if (client.cancel_current)
@@ -1137,6 +1325,18 @@ static int download_item(struct download *download, const char *library, char *w
 		snprintf(why, why_size, "%s", error);
 		return STEAM_CONTENT_FAILED;
 	}
+	return download_content(download, why, why_size);
+}
+
+/* the manifest's files fetched from the content servers into the item's
+folder (what is there already whole kept), checked, and moved in */
+static int download_content(struct download *download, char *why, size_t why_size)
+{
+	char path[STEAM_CONTENT_PATH_SIZE + SC_MAXIMUM_NAME + 64];
+	pthread_t threads[STEAM_CONTENT_WORKERS];
+	struct fetcher fetchers[STEAM_CONTENT_WORKERS];
+	int index, started = 0;
+
 	/* (the limits: an item, and each of its files) */
 	if (download->manifest.total > item_limit())
 	{
@@ -1180,12 +1380,12 @@ static int download_item(struct download *download, const char *library, char *w
 	}
 	{
 		unsigned long long kept = 0;
-		int kept_files = 0;
+		int kept_files = 0, kept_chunks = 0, chunk;
 
 		for (index = 0; index < download->manifest.file_count; index++)
 		{
 			const struct sc_file *file = &download->manifest.files[index];
-			int chunk, whole;
+			long long file_kept;
 
 			if (!file_path(download, file, path, sizeof(path)) || !make_parents(path))
 			{
@@ -1201,20 +1401,21 @@ static int download_item(struct download *download, const char *library, char *w
 				}
 				continue;
 			}
-			whole = file_whole(path, file);
-			if (whole)
-			{
-				kept += file->size;
-				kept_files++;
-			}
-			else if (!file_prepare(path, file->size))
+			/* (what a stopped download or the installed copy has: each chunk
+			that is already there whole kept, the rest fetched) */
+			file_kept = file_resume(path, &download->manifest, file, index, download->chunk_file);
+			if (file_kept < 0)
 			{
 				snprintf(why, why_size, "a file could not be made");
 				return STEAM_CONTENT_FAILED;
 			}
-			for (chunk = 0; chunk < file->chunk_count; chunk++)
-				download->chunk_file[file->first_chunk + chunk] = whole ? -1 : index;
+			kept += (unsigned long long)file_kept;
+			if ((unsigned long long)file_kept == file->size)
+				kept_files++;
+			progress_set(download->id, STEAM_CONTENT_ITEM_DOWNLOADING, 0, kept, download->manifest.total);
 		}
+		for (chunk = 0; chunk < download->manifest.chunk_count; chunk++)
+			kept_chunks += download->chunk_file[chunk] < 0;
 		/* (room on the disk for what is still to come, and a little more) */
 		{
 			unsigned long long needed = download->manifest.total - kept, room = disk_free(download->folder);
@@ -1226,9 +1427,9 @@ static int download_item(struct download *download, const char *library, char *w
 			}
 		}
 		download->done = kept;
-		sc_log("Steam: item %llu: %d files, %d chunks, %llu bytes; %d files already whole", download->id,
-			download->manifest.file_count, download->manifest.chunk_count,
-			(unsigned long long)download->manifest.total, kept_files);
+		sc_log("Steam: item %llu: %d files, %d chunks, %llu bytes; %d files already whole, %d chunks (%llu bytes) kept",
+			download->id, download->manifest.file_count, download->manifest.chunk_count,
+			(unsigned long long)download->manifest.total, kept_files, kept_chunks, kept);
 		progress_set(download->id, STEAM_CONTENT_ITEM_DOWNLOADING, 0, download->done, download->manifest.total);
 	}
 	for (index = 0; index < STEAM_CONTENT_WORKERS; index++)
@@ -1260,6 +1461,9 @@ static int download_item(struct download *download, const char *library, char *w
 			continue;
 		if (!file_path(download, file, path, sizeof(path)) || !file_whole(path, file))
 		{
+			/* (not kept for the next try: it starts that file again) */
+			if (file_path(download, file, path, sizeof(path)))
+				remove_file(path);
 			snprintf(why, why_size, "a file's SHA-1 is wrong after the download");
 			return STEAM_CONTENT_FAILED;
 		}
@@ -1286,7 +1490,7 @@ static void *worker_thread(void *context)
 		unsigned long long id = 0;
 		int index, result;
 
-		pthread_mutex_lock(&client.lock);
+		pthread_mutex_lock(&client_lock);
 		for (index = 0; index < client.count && !id; index++)
 		{
 			if (client.items[index].queued)
@@ -1299,12 +1503,12 @@ static void *worker_thread(void *context)
 		if (!id || client.stop)
 		{
 			client.worker_running = 0;
-			pthread_mutex_unlock(&client.lock);
+			pthread_mutex_unlock(&client_lock);
 			return NULL;
 		}
 		client.current = id;
 		client.cancel_current = 0;
-		pthread_mutex_unlock(&client.lock);
+		pthread_mutex_unlock(&client_lock);
 		progress_set(id, STEAM_CONTENT_ITEM_DOWNLOADING, 0, 0, 0);
 		download = (struct download *)calloc(1, sizeof(*download));
 		if (!download)
@@ -1321,14 +1525,16 @@ static void *worker_thread(void *context)
 				sc_log("Steam: item %llu: installed (%llu bytes, %lld s)", id,
 					(unsigned long long)download->manifest.total, (sc_milliseconds() - start) / 1000);
 			else
-				sc_log("Steam: item %llu: %s (%s)", id, steam_content_error_text(result), why);
+				sc_log("Steam: item %llu: %s%s%s%s", id, steam_content_error_text(result), why[0] ? " (" : "", why,
+					why[0] ? ")" : "");
 		}
-		pthread_mutex_lock(&client.lock);
+		pthread_mutex_lock(&client_lock);
 		{
 			struct item *item = item_find(id);
 
 			if (item)
 			{
+				item->progress.retrying = 0;
 				item->progress.state = result == STEAM_CONTENT_OK ? STEAM_CONTENT_ITEM_INSTALLED :
 					result == STEAM_CONTENT_CANCELLED ? STEAM_CONTENT_ITEM_NONE : STEAM_CONTENT_ITEM_FAILED;
 				item->progress.error = result;
@@ -1339,7 +1545,7 @@ static void *worker_thread(void *context)
 				client.linked = 0;
 			client.current = 0;
 		}
-		pthread_mutex_unlock(&client.lock);
+		pthread_mutex_unlock(&client_lock);
 		if (download)
 		{
 			sc_manifest_free(&download->manifest);
@@ -1350,30 +1556,66 @@ static void *worker_thread(void *context)
 	}
 }
 
+int sc_fetch_content(unsigned long long id, const char *library, const unsigned char key[32],
+	const char *const *hosts, int host_count, int tls, const struct sc_manifest *manifest, char *why, size_t why_size)
+{
+	struct download *download = (struct download *)calloc(1, sizeof(*download));
+	int result, index;
+
+	if (!download)
+		return STEAM_CONTENT_FAILED;
+	download->id = id;
+	pthread_mutex_init(&download->lock, NULL);
+	memcpy(download->key, key, 32);
+	for (index = 0; index < host_count && index < MAXIMUM_SERVERS; index++)
+	{
+		snprintf(download->servers[index].host, sizeof(download->servers[index].host), "%s", hosts[index]);
+		download->servers[index].tls = tls;
+	}
+	download->server_count = index;
+	download->manifest = *manifest;
+	/* (its progress kept, as a GET's: steam_content_progress) */
+	pthread_mutex_lock(&client_lock);
+	if (!item_find(id) && client.count < MAXIMUM_ITEMS)
+	{
+		memset(&client.items[client.count], 0, sizeof(client.items[0]));
+		client.items[client.count++].id = id;
+	}
+	pthread_mutex_unlock(&client_lock);
+	if (!download_folders(download, library))
+		result = STEAM_CONTENT_FAILED;
+	else
+		result = download_content(download, why, why_size);
+	free(download->chunk_file);
+	pthread_mutex_destroy(&download->lock);
+	free(download);
+	return result;
+}
+
 /* ---------- the interface */
 
 void steam_content_init(const struct steam_content_host *host)
 {
 	struct sign_in sign_in;
 
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	sc_host = *host;
 	client.initialised = 1;
 	client.linked = sign_in_read(&sign_in);
 	snprintf(client.persona, sizeof(client.persona), "%s", client.linked ? sign_in.persona : "");
 	memset(&sign_in, 0, sizeof(sign_in));
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 }
 
 int steam_content_linked(char *persona, int size)
 {
 	int linked;
 
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	linked = client.linked;
 	if (persona && size > 0)
 		snprintf(persona, (size_t)size, "%s", linked ? client.persona : "");
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 	return linked;
 }
 
@@ -1382,14 +1624,14 @@ void steam_content_sign_in_qr(void)
 	pthread_t thread;
 	int generation;
 
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	/* (a running one told to stop: its results are no longer taken) */
 	client.qr_cancel = 1;
 	generation = ++client.qr_generation;
 	client.qr_state = STEAM_CONTENT_QR_STARTING;
 	client.qr_error = STEAM_CONTENT_OK;
 	client.qr_text[0] = 0;
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 	/* (the old thread sees the cancel within a quarter second) */
 	{
 		long long end = sc_milliseconds() + 2000;
@@ -1397,26 +1639,26 @@ void steam_content_sign_in_qr(void)
 
 		while (running && sc_milliseconds() < end)
 		{
-			pthread_mutex_lock(&client.lock);
+			pthread_mutex_lock(&client_lock);
 			running = client.qr_running;
-			pthread_mutex_unlock(&client.lock);
+			pthread_mutex_unlock(&client_lock);
 			if (running)
 				sleep_milliseconds(20);
 		}
 	}
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	client.qr_cancel = 0;
 	client.qr_running = 1;
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 	if (pthread_create(&thread, NULL, qr_thread, (void *)(intptr_t)generation) == 0)
 		pthread_detach(thread);
 	else
 	{
-		pthread_mutex_lock(&client.lock);
+		pthread_mutex_lock(&client_lock);
 		client.qr_running = 0;
 		client.qr_state = STEAM_CONTENT_QR_FAILED;
 		client.qr_error = STEAM_CONTENT_FAILED;
-		pthread_mutex_unlock(&client.lock);
+		pthread_mutex_unlock(&client_lock);
 	}
 }
 
@@ -1424,25 +1666,25 @@ int steam_content_sign_in_poll(char *qr_text, int size, int *error)
 {
 	int state;
 
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	state = client.qr_state;
 	if (qr_text && size > 0)
 		snprintf(qr_text, (size_t)size, "%s", state == STEAM_CONTENT_QR_WAITING || state == STEAM_CONTENT_QR_SCANNED ?
 			client.qr_text : "");
 	if (error)
 		*error = client.qr_error;
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 	return state;
 }
 
 void steam_content_sign_in_cancel(void)
 {
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	client.qr_cancel = 1;
 	client.qr_generation++;
 	client.qr_state = STEAM_CONTENT_QR_IDLE;
 	client.qr_text[0] = 0;
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 }
 
 int steam_content_get_item(unsigned long long id, const char *library)
@@ -1453,10 +1695,10 @@ int steam_content_get_item(unsigned long long id, const char *library)
 
 	if (!id || !library || !library[0] || strlen(library) >= STEAM_CONTENT_PATH_SIZE)
 		return 0;
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	if (!client.linked)
 	{
-		pthread_mutex_unlock(&client.lock);
+		pthread_mutex_unlock(&client_lock);
 		return 0;
 	}
 	item = item_find(id);
@@ -1477,7 +1719,7 @@ int steam_content_get_item(unsigned long long id, const char *library)
 			}
 			if (!item)
 			{
-				pthread_mutex_unlock(&client.lock);
+				pthread_mutex_unlock(&client_lock);
 				return 0;
 			}
 		}
@@ -1486,11 +1728,13 @@ int steam_content_get_item(unsigned long long id, const char *library)
 		memset(item, 0, sizeof(*item));
 		item->id = id;
 	}
-	if (client.current != id)
+	/* (asked again while its stop is still under way: queued, to go on once it has stopped) */
+	if (client.current != id || client.cancel_current)
 	{
 		snprintf(item->library, sizeof(item->library), "%s", library);
 		item->queued = 1;
 		item->progress.state = STEAM_CONTENT_ITEM_QUEUED;
+		item->progress.retrying = 0;
 		item->progress.error = STEAM_CONTENT_OK;
 	}
 	if (!client.worker_running)
@@ -1499,19 +1743,19 @@ int steam_content_get_item(unsigned long long id, const char *library)
 		client.stop = 0;
 		start = 1;
 	}
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 	if (start)
 	{
 		if (pthread_create(&thread, NULL, worker_thread, NULL) == 0)
 			pthread_detach(thread);
 		else
 		{
-			pthread_mutex_lock(&client.lock);
+			pthread_mutex_lock(&client_lock);
 			client.worker_running = 0;
 			item->progress.state = STEAM_CONTENT_ITEM_FAILED;
 			item->progress.error = STEAM_CONTENT_FAILED;
 			item->queued = 0;
-			pthread_mutex_unlock(&client.lock);
+			pthread_mutex_unlock(&client_lock);
 			return 0;
 		}
 	}
@@ -1523,11 +1767,11 @@ int steam_content_progress(unsigned long long id, struct steam_content_progress 
 	struct item *item;
 
 	memset(progress, 0, sizeof(*progress));
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	item = item_find(id);
 	if (item)
 		*progress = item->progress;
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 	return item != NULL;
 }
 
@@ -1535,7 +1779,7 @@ void steam_content_cancel(unsigned long long id)
 {
 	struct item *item;
 
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	item = item_find(id);
 	if (item)
 	{
@@ -1547,7 +1791,7 @@ void steam_content_cancel(unsigned long long id)
 		if (client.current == id)
 			client.cancel_current = 1;
 	}
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 }
 
 /* the refresh token revoked at Steam (Authentication.RevokeToken, permanent), on a thread of its own */
@@ -1584,30 +1828,19 @@ static void *revoke_thread(void *context)
 			"lapse unused", eresult);
 	memset(sign_in, 0, sizeof(*sign_in));
 	free(sign_in);
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	client.revoking = 0;
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 	return NULL;
-}
-
-const char *steam_content_store(void)
-{
-	int in_store;
-
-	pthread_mutex_lock(&client.lock);
-	in_store = client.linked ? client.token_in_store : !sc_host.file_only && sc_secret_store_name();
-	pthread_mutex_unlock(&client.lock);
-	return in_store && sc_secret_store_name() ? sc_secret_store_name() :
-		"a private file in the data folder (not encrypted)";
 }
 
 int steam_content_store_secure(void)
 {
 	int secure;
 
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	secure = !client.linked || client.token_in_store;
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 	return secure;
 }
 
@@ -1619,7 +1852,7 @@ void steam_content_sign_out(void)
 	pthread_t thread;
 
 	steam_content_sign_in_cancel();
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	for (index = 0; index < client.count; index++)
 	{
 		if (client.items[index].queued)
@@ -1640,18 +1873,18 @@ void steam_content_sign_out(void)
 		sc_secret_delete(old->account);
 	if (sign_in_path(path, sizeof(path)))
 		remove_file(path);
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 	/* (Steam told to forget the token too: the copy goes with the thread) */
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	client.revoking = old && old->token[0];
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 	if (old && old->token[0] && pthread_create(&thread, NULL, revoke_thread, old) == 0)
 		pthread_detach(thread);
 	else if (old)
 	{
-		pthread_mutex_lock(&client.lock);
+		pthread_mutex_lock(&client_lock);
 		client.revoking = 0;
-		pthread_mutex_unlock(&client.lock);
+		pthread_mutex_unlock(&client_lock);
 		memset(old, 0, sizeof(*old));
 		free(old);
 	}
@@ -1664,16 +1897,16 @@ void steam_content_shutdown(void)
 	long long end = sc_milliseconds() + 15000;
 	int running = 1;
 
-	pthread_mutex_lock(&client.lock);
+	pthread_mutex_lock(&client_lock);
 	client.stop = 1;
 	client.cancel_current = 1;
 	client.qr_cancel = 1;
-	pthread_mutex_unlock(&client.lock);
+	pthread_mutex_unlock(&client_lock);
 	while (running && sc_milliseconds() < end)
 	{
-		pthread_mutex_lock(&client.lock);
+		pthread_mutex_lock(&client_lock);
 		running = client.worker_running || client.qr_running || client.revoking;
-		pthread_mutex_unlock(&client.lock);
+		pthread_mutex_unlock(&client_lock);
 		if (running)
 			sleep_milliseconds(20);
 	}

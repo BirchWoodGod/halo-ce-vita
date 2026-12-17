@@ -1,5 +1,5 @@
 """Runs the C tests of the dedicated server's command lines, control API and
-web admin page (server/tests/control_test.c: server/src/command_line.c,
+web admin page (server/tests/control_test.c: port/linux/host/command_line.c,
 server/platform/control_protocol.c and control_web.c, with Monocypher and
 the page's files as tools/embed_webui.py embeds them) with the build
 machine's C compiler, under AddressSanitizer and UndefinedBehaviorSanitizer
@@ -11,6 +11,7 @@ server/tests/control_harness.c, a stand-in for the game's main thread),
 driven over real sockets on the loopback address: the page's files and
 headers, logins and sessions, CSRF, bearer tokens, the limits, the
 console's sv_admin_* commands, and junk requests."""
+import base64
 import json
 import os
 import random
@@ -37,8 +38,8 @@ MBEDTLS = ROOT / "port" / "third_party" / "mbedtls"
 PLATFORM = ROOT / "server" / "platform"
 SOURCES = [
     ROOT / "server" / "tests" / "control_test.c",
-    ROOT / "server" / "src" / "command_line.c",
-    ROOT / "server" / "src" / "server_config.c",
+    ROOT / "port" / "linux" / "host" / "command_line.c",
+    ROOT / "port" / "linux" / "host" / "server_config.c",
     ROOT / "port" / "linux" / "src" / "server_names.c",
     PLATFORM / "control_protocol.c",
     PLATFORM / "control_web.c",
@@ -50,7 +51,7 @@ SOURCES = [
 ]
 HARNESS_SOURCES = [
     ROOT / "server" / "tests" / "control_harness.c",
-    ROOT / "server" / "src" / "command_line.c",
+    ROOT / "port" / "linux" / "host" / "command_line.c",
     PLATFORM / "server_control.c",
     PLATFORM / "server_terminal.c",
     PLATFORM / "server_roles.c",
@@ -620,7 +621,7 @@ def test_every_command_has_a_permission():
     """Each command in server_commands.c's table has a line in the permission
     table (control_roles.c): one left out would be the console's alone, so
     it is caught here instead of in a moderator's hands."""
-    commands_source = (ROOT / "server" / "src" / "server_commands.c").read_text()
+    commands_source = (ROOT / "port" / "linux" / "host" / "server_commands.c").read_text()
     table = commands_source[commands_source.index("static struct server_command const server_commands[] ="):]
     table = table[:table.index("\n};")]
     commands = re.findall(r'^\s*\{ "(\w+)",', table, re.M)
@@ -819,3 +820,41 @@ def test_session_password_checks_are_limited(harness):
     refused = http(harness, "POST", "/v1/account/totp/disable", moderator,
                    {"password": "orange team forever", "code": "123456"})
     assert refused.status == 429 and b"wrong passwords" in refused.body, refused.body
+
+
+def test_second_factors_are_sealed_and_their_key_is_never_replaced(harness_binary, tmp_path):
+    """A second factor is sealed in control_accounts.txt with the key in
+    control_totp.key (made at the first start, its owner's alone). With
+    that key gone, or set elsewhere and missing, no new one is made: the
+    server says so and account changes refuse."""
+    data = tmp_path / "data"
+    running = Harness(harness_binary, data)
+    try:
+        key = data / "control_totp.key"
+        assert key.stat().st_mode & 0o777 == 0o600
+        owner, _ = owner_and_moderator(running)
+        begun = http(running, "POST", "/v1/account/totp/begin", owner, {})
+        secret = begun.json()["secret"]
+        code = totp_code(secret, int(time.time()) // 30)
+        assert http(running, "POST", "/v1/account/totp/enable", owner, {"code": code}).status == 200
+        accounts = (data / "control_accounts.txt").read_text()
+        owner_line = next(line for line in accounts.splitlines() if line.startswith("v1 account "))
+        assert owner_line.split(" ")[9].startswith("s")
+        assert base64.b32decode(secret + "=" * (-len(secret) % 8)).hex() not in accounts
+    finally:
+        running.stop()
+    key.unlink()
+    running = Harness(harness_binary, data)
+    try:
+        assert any("cannot be read" in line for line in running.lines)
+        assert not key.exists()
+        assert (data / "control_accounts.txt").read_text() == accounts
+    finally:
+        running.stop()
+    elsewhere = tmp_path / "secrets" / "totp.key"
+    running = Harness(harness_binary, tmp_path / "data2", extra={"HALO_DEDICATED_CONTROL_TOTP_KEY_FILE": str(elsewhere)})
+    try:
+        assert any("cannot be read" in line for line in running.lines)
+        assert not elsewhere.exists() and not (tmp_path / "data2" / "control_totp.key").exists()
+    finally:
+        running.stop()

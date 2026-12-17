@@ -368,6 +368,7 @@ symbols in this file:
 #include "interface/attract_mode.h"
 #include "interface/interface.h"
 #include "interface/marketing_and_strategic_business_development.h"
+#include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
 #include "interface/player_ui.h"
 #include "interface/terminal.h"
 #include "saved games/player_profile.h"
@@ -381,6 +382,7 @@ symbols in this file:
 #include "networking/network_game_manager.h"
 #include "networking/network_server_manager.h" /* port: a co-op game's level won */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
+#include "coop_progress.h" /* port: port/linux/game/coop_progress.c */
 #include "camera/director.h"
 #include "units/units.h" /* port: the vehicle field of view */
 #include "units/unit_definitions.h" /* port: a zoomed view's width */
@@ -406,9 +408,18 @@ symbols in this file:
 #include "mcc_main.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
+#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "halt_facts.h" /* port: the halt screen's facts */
+#include "lua_scripting.h" /* port: Chimera scripts' "precamera" (port/linux/game/lua_scripting.c) */
+#include "script_rcon.h" /* port: the scripts' rcon (port/linux/game/script_rcon.c) */
 #ifdef HALO_GUIDE
 #include "halt_screen.h" /* port: port/linux/game/halt_screen.c */
+#endif
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+#include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
+#define MAIN_CE_SESSION_ACTIVE() ce_session_active()
+#else
+#define MAIN_CE_SESSION_ACTIVE() FALSE
 #endif
 
 /* port: the main loop's stage, for the console's bring-up watchdog
@@ -422,6 +433,9 @@ extern char const *volatile xbox_main_stage;
 #define MAIN_STAGE(name) FRAME_STAGE(name)
 #else
 #define MAIN_STAGE(name) ((void)0)
+#endif
+#ifdef HALO_CONSOLE_LOAD_TIMING
+#include "map_load_timing.h" /* port: port/console/game/map_load_timing.c */
 #endif
 
 /* ---------- constants */
@@ -721,6 +735,12 @@ typedef char screenshot_and_framerate_globals_framerate_samples_offset_assert[
 void network_test_update(boolean main_menu_loaded, real seconds);
 void audio_probe_update(unsigned char main_menu_loaded, float seconds);
 void team_change_update(void);
+void shadowrun_network_register(void);
+void shadowrun_network_frame(void);
+#endif
+#if HALO_MPBOTS
+/* port/linux/game/mpbots_lobby.c */
+void mpbots_lobby_update(void);
 #endif
 #ifdef HALO_GAME_BROWSER
 void host_rules_update(void);
@@ -846,8 +866,16 @@ boolean debug_no_drawing = FALSE;
 boolean debug_game_save = FALSE;
 boolean debug_frame_rate = FALSE;
 boolean display_framerate = FALSE;
+/* port: the frame rate counter's second line, the GPU memory the renderer
+reports (bgfx: port/linux/src/d3d8_bgfx.inl); empty where it reports none */
+char main_framerate_memory[32];
 boolean display_vblank_deltas = FALSE;
 boolean display_precache_progress = FALSE;
+/* (packed, so placed anywhere: the render windows in it are read with the instructions that need
+a 4-byte aligned address, which a 32-bit ARM kernel without an alignment trap does not forgive) */
+#ifdef HALO_ANDROID32
+__attribute__((aligned(4)))
+#endif
 struct _screenshot_and_framerate_globals global_screenshot_count = { 0 };
 boolean debug_render_freeze;
 
@@ -1023,7 +1051,10 @@ short main_get_difficulty(
 boolean main_saving_map(
 	void)
 {
-	return main_globals.saving_map;
+	/* port: a save held by a skippable cutscene (main_save_map_private)
+	isn't one the scripts wait on: one that waits on game_saving before its
+	cinematic_skip_stop would wait forever */
+	return main_globals.saving_map && !cinematic_port_skip_holds_saves();
 }
 
 void main_save_cancel(
@@ -1608,6 +1639,17 @@ static real far_clip_distance_floor(
 {
 	static unsigned long read_at = (unsigned long)-1;
 	static real distance = 1024.0f;
+#ifdef HALO_CUSTOM_EDITION
+	/* port: display.custom_edition_far_clip: a Custom Edition or HaloMD
+	map drawn to Chimera's far clip, 1026 * 1.34^5 / 1.97 (about 2250),
+	which it gives every map (Chimera's fix/extend_limits.cpp, SnowyMouse;
+	GPL-3.0). On by default; off keeps Halo PC's 1024. The Xbox's maps
+	keep theirs */
+	static real const chimera_far_clip_distance = 1026.0f * 1.34f * 1.34f * 1.34f * 1.34f * 1.34f / 1.97f;
+	static boolean custom_edition_far_clip = TRUE;
+	static boolean logged = FALSE;
+	extern int config_boolean(char const *name);
+#endif
 
 	if (read_at != config_changes())
 	{
@@ -1615,7 +1657,23 @@ static real far_clip_distance_floor(
 
 		read_at = config_changes();
 		distance = valid_real(value) ? PIN(value, 1024.0f, 10000.0f) : 1024.0f;
+#ifdef HALO_CUSTOM_EDITION
+		custom_edition_far_clip = config_boolean("display.custom_edition_far_clip") != 0;
+		logged = FALSE;
+#endif
 	}
+#ifdef HALO_CUSTOM_EDITION
+	if (custom_edition_far_clip && cache_file_tags_are_ce() && distance < chimera_far_clip_distance)
+	{
+		if (!logged)
+		{
+			logged = TRUE;
+			error(_error_silent, "Custom Edition map: drawn to %.2f world units (display.custom_edition_far_clip)",
+				chimera_far_clip_distance);
+		}
+		return chimera_far_clip_distance;
+	}
+#endif
 
 	return distance;
 }
@@ -1730,6 +1788,9 @@ void main_present_frame(
 	struct file_reference reference;
 	char path[512];
 
+#ifdef HALO_CONSOLE_LOAD_TIMING
+	map_load_timing_frame();
+#endif
 	render_frame_present(NULL, main_globals.movie);
 	if (global_screenshot_count.count <= 0 && main_globals.movie)
 	{
@@ -1824,6 +1885,31 @@ short main_get_current_solo_level(
 	void)
 {
 	return main_get_solo_level_from_name(main_globals.soloplayer_map_name);
+}
+
+/* port: whether the map being played is a campaign's, whose checkpoint
+"save and quit" keeps in the profile: one of the campaign's levels, or an
+OpenSauce map whose scenario is a solo one (an SPV3 mission), as Halo PC
+keeps every solo map's checkpoint in the profile's savegame.bin. Other
+Halo PC maps stay as they were; a multiplayer map played alone has none. */
+boolean main_current_map_is_campaign(
+	void)
+{
+	if (main_get_current_solo_level() != NONE)
+		return TRUE;
+#ifdef HALO_CUSTOM_EDITION
+	{
+		struct scenario *scenario;
+
+		if (stubbs_mode_active() || !opensauce_map_active())
+			return FALSE;
+		scenario = global_scenario_try_and_get();
+		return scenario && scenario->type == _scenario_type_solo;
+	}
+#else
+	/* (OpenSauce maps are Custom Edition maps: a build without them has none) */
+	return FALSE;
+#endif
 }
 
 char const *main_get_solo_level_name(
@@ -2063,6 +2149,9 @@ static void main_new_map(
 	if (main_globals.allow_persistent_storage)
 		game_state_try_and_load_from_persistent_storage();
 	ui_widgets_disable_pause_game(30);
+#ifdef HALO_CONSOLE_LOAD_TIMING
+	map_load_timing_step("started");
+#endif
 
 	return;
 }
@@ -2725,6 +2814,32 @@ static void main_save_map_private(
 		boolean save_map_safely = main_globals.save_map_safely;
 		boolean save_map = FALSE;
 
+		/* port: held while a skippable cutscene's checkpoint exists
+		(cinematics.c): a timed save counts the held ticks as unable to save
+		and gives up when one never safe would; game_save_totally_unsafe
+		gives up at once; game_save_no_timeout waits for the cutscene to end,
+		and a skip lets go of it as it did */
+		if (cinematic_port_skip_holds_saves())
+		{
+			long current_tick = game_time_get();
+			long ticks = current_tick-main_save_last_tick;
+
+			if (current_tick < main_save_last_tick)
+				ticks = 0;
+			main_save_last_tick = current_tick;
+			if (!save_map_safely ||
+				(main_globals.save_map_timeout && (main_globals.ticks_unable_to_save += ticks) > 240))
+			{
+				if (debug_game_save)
+					console_printf(FALSE, "gave up trying to save (a skippable cutscene's checkpoint)");
+#ifdef HALO_CONSOLE_CHECKPOINT_TRACE
+				main_save_trace_end("gave up");
+#endif
+				main_globals.saving_map = FALSE;
+			}
+			return;
+		}
+
 		if (save_map_safely)
 		{
 			/* port: the counts below are of game ticks, as on the Xbox, whose
@@ -2756,7 +2871,11 @@ static void main_save_map_private(
 				}
 				else if (main_globals.ticks_until_next_save_check-- <= 0)
 				{
-					boolean safe = game_safe_to_save();
+					/* port: the network co-op host saves once one player is
+					safe (players_coop_safe_to_save); the retail game had no
+					network co-op, so its rule stays for everything else */
+					boolean safe = players_coop_checkpoint_rule() ?
+						players_coop_safe_to_save() : game_safe_to_save();
 
 #ifdef HALO_CONSOLE_CHECKPOINT_TRACE
 					main_save_trace_check(safe);
@@ -2789,6 +2908,8 @@ static void main_save_map_private(
 #endif
 			/* port: remember where the players are, for network co-op respawns */
 			players_note_checkpoint();
+			/* port: (a skippable cutscene's checkpoint, cinematics.c) */
+			cinematic_port_skip_note_saved();
 			hud_autosave(TRUE);
 			main_globals.save_map_completed = TRUE;
 			main_globals.saving_map = FALSE;
@@ -3035,7 +3156,17 @@ static void main_won_map_private(
 
 		main_globals.won_map = FALSE;
 		level = game ? main_get_solo_level_from_name(game->map.name) : NONE;
+		/* port: the level from the network game's map, on its difficulty, in
+		every local player's profile (coop_progress.c). The solo map name
+		player_profile_save_level_completed reads is never set by a network
+		game: it recorded nothing, or a level played alone before. An
+		original Xbox build without network co-op has no coop_progress.c:
+		as before there */
+#if defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE_NETWORK_COOP)
 		player_profile_save_level_completed(0);
+#else
+		coop_progress_host_won(level, game ? game->difficulty : NONE);
+#endif
 		network_game_server_port_cooperative_won(level != NONE ?
 			main_get_solo_level_name((level + 1) % NUMBER_OF_SINGLE_PLAYER_LEVELS) : NULL);
 		return;
@@ -3088,6 +3219,10 @@ void main_set_map_name(
 
 	map_pack_menus_map_name(map_name, pack_map_name, sizeof(pack_map_name));
 	map_name = pack_map_name;
+	/* (a level SPV3's menus start is played as player 1's profile:
+	player_ui.c. Other packs' menus pick one as the Xbox's do) */
+	if (spv3_mode_active() && _stricmp(map_name, "ui"))
+		player_ui_assign_player1_profile();
 #endif
 	main_globals.want_to_be_at_main_menu = FALSE;
 	/* port: (the name a refused change goes back to: main_map_change_failed) */
@@ -3786,9 +3921,17 @@ static void screenshot_render(
 	return;
 }
 
-/* port: when the main menu's build number box (set_textbox_to_build_number,
-empty) was last drawn: the main menu's screen is up while it is */
-unsigned long main_version_box_shown;
+/* port: the frame (render.frame_index) in which the main menu's build
+number box (set_textbox_to_build_number, empty) was last drawn: the main
+menu's screen is up in a frame that draws it, and the menus are drawn before
+the version (interface_draw_fullscreen_overlays) */
+static long main_version_box_frame = NONE;
+
+void main_version_box_drawn(
+	void)
+{
+	main_version_box_frame = render.frame_index;
+}
 
 /* port: this build's version (build_identity_watermark), small and faint
 in the bottom right corner, where the Xbox's build number was, clear of the
@@ -3808,9 +3951,17 @@ static void main_version_watermark_render(
 	boolean shown;
 
 	if (main_menu_is_active())
-		shown = system_milliseconds() - main_version_box_shown < 250;
+		shown = main_version_box_frame == render.frame_index;
 	else
 		shown = config_boolean("display.version_watermark") && !ui_widgets_active();
+	/* (port: not over the Shadowrun prototype's menus, which are its own:
+	port/linux/game/shadowrun_mode.c) */
+	{
+		extern boolean shadowrun_mode_active(void);
+
+		if (shadowrun_mode_active())
+			shown = FALSE;
+	}
 #ifdef HALO_GUIDE
 	{
 		/* (the Delta Guide over it: hidden, not peeking out under its panel) */
@@ -3910,6 +4061,19 @@ void main_framerate_render(
 				(short)frame_rate >= 30 ? global_real_argb_green : global_real_argb_red);
 			draw_string_set_font(font_tag_index);
 			rasterizer_draw_string(&bounds, NULL, NULL, 0, frame_rate_string);
+#ifndef HALO_XBOX_CONSOLE
+			/* port: the GPU memory under it, where the renderer reports it */
+			if (main_framerate_memory[0])
+			{
+				bounds = render.camera.window_bounds;
+				bounds.x0 = (short)(bounds.x1 - 160);
+				bounds.x1 = (short)(bounds.x1 - 8);
+				bounds.y0 = (short)(bounds.y1 - 34);
+				draw_string_set_format(NONE, _text_justification_right, 0);
+				draw_string_set_color(global_real_argb_white);
+				rasterizer_draw_string(&bounds, NULL, NULL, 0, main_framerate_memory);
+			}
+#endif
 		}
 	}
 
@@ -4375,6 +4539,18 @@ static void main_game_render(
 #ifdef HALO_PORT_FRAMES_BETWEEN_TICKS
 			observer = render_interpolation_camera(window->local_player_index, observer);
 #endif
+			/* port: Chimera scripts' "precamera" (lua_scripting.h), the
+			first view's camera, as Chimera has one: a copy, as they change
+			it, drawn this frame alone */
+			if (window_index == 0 && observer && lua_scripting_precamera_wanted())
+			{
+				static struct observer_result lua_camera;
+
+				lua_camera = *observer;
+				lua_scripting_precamera(&lua_camera.position.x, &lua_camera.field_of_view, &lua_camera.forward.i,
+					&lua_camera.up.i);
+				observer = &lua_camera;
+			}
 		}
 		else
 		{
@@ -4645,7 +4821,17 @@ void main_loop(
 			MAIN_STAGE("network_test_update");
 			network_test_update(main_globals.main_menu_scenario_loaded, main_globals.seconds_elapsed);
 			/* changing teams during a game (port/linux/game/team_change.c) */
-			team_change_update();
+			team_change_update(); SERVER_BOTS(server_bots_frame();)
+			/* port: the Shadowrun game type's Delta Peer messages, once, in
+			Shadowrun mode only (port/linux/game/shadowrun_network.c) */
+			shadowrun_network_register();
+			shadowrun_network_frame();
+#endif
+#if HALO_MPBOTS
+			/* the multiplayer bots joining and leaving a split screen game's
+			lobby (port/linux/game/mpbots_lobby.c) */
+			MAIN_STAGE("mpbots_lobby_update");
+			mpbots_lobby_update();
 #endif
 #ifdef HALO_GAME_BROWSER
 			/* the host's rules for its players' extras (port/linux/game/host_rules.c) */
@@ -4674,6 +4860,13 @@ void main_loop(
 			part) */
 			MAIN_STAGE("chat_update");
 			chat_update();
+#endif
+#if defined(HALO_LUA) && !defined(HALO_SERVER)
+			/* the scripts' rcon: the host's lines to the Chimera scripts
+			(port/linux/game/script_rcon.c; a dedicated server's, from its
+			scripts' frame) */
+			MAIN_STAGE("script_rcon_update");
+			script_rcon_update();
 #endif
 #ifdef HALO_PORT_VOICE
 			/* voice chat (port/linux/game/voice_game.c; a dedicated server
@@ -4704,8 +4897,17 @@ void main_loop(
 				previous_network_frame_milliseconds = now;
 			}
 			HALO_PERF_BEGIN(_halo_perf_network);
+			/* port: a Custom Edition server's game (ce_session.c, off unless
+			network.ce_servers): its own connection, pumped here; the game's
+			own network client sits it out (it would take the connection back) */
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+			ce_session_update();
+#endif
 			connection = main_globals.connection;
-			if (connection==_game_connection_network_client)
+			if (MAIN_CE_SESSION_ACTIVE())
+			{
+			}
+			else if (connection==_game_connection_network_client)
 			{
 				if (!network_game_client_start_frame())
 				{
@@ -4744,8 +4946,8 @@ void main_loop(
 			process_ui_widgets();
 #ifdef HALO_GAME_BROWSER
 			{
-				/* the dedicated server's director (server/src/dedicated.c); the
-				game list's probe (server/src/probe.c); the game list's confirmed
+				/* the dedicated server's director (port/linux/host/dedicated.c); the
+				game list's probe (port/linux/host/probe.c); the game list's confirmed
 				players (port/linux/game/game_list_claims.c) and statistics
 				recorder (port/linux/game/game_stats.c); the game on Discord
 				(port/linux/game/discord_game.c) */
@@ -4809,7 +5011,8 @@ void main_loop(
 
 					HALO_PERF_BEGIN(_halo_perf_network);
 					connection = main_globals.connection;
-					if (connection>_game_connection_local && connection<=_game_connection_network_server && !network_game_client_end_frame())
+					if (connection>_game_connection_local && connection<=_game_connection_network_server && !MAIN_CE_SESSION_ACTIVE() &&
+						!network_game_client_end_frame())
 					{
 						display_error_when_main_menu_loaded(1);
 						MAIN_STAGE("network_game_abort");

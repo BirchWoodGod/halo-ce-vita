@@ -1,8 +1,7 @@
 diff --git a/src/bgfx.cpp b/src/bgfx.cpp
-index 17fadb5a..75576ac7 100644
 --- a/src/bgfx.cpp
 +++ b/src/bgfx.cpp
-@@ -39,6 +39,12 @@ BX_ERROR_RESULT(BGFX_ERROR_VIDEO_CODEC_VALIDATION,  BX_MAKEFOURCC('b', 'g', 0, 4
+@@ -40,6 +40,12 @@ BX_ERROR_RESULT(BGFX_ERROR_VIDEO_CODEC_VALIDATION,  BX_MAKEFOURCC('b', 'g', 0, 4
  extern "C" char bgfx_gpu_name[256];
  char bgfx_gpu_name[256];
  
@@ -16,7 +15,6 @@ index 17fadb5a..75576ac7 100644
  {
  #define BGFX_API_THREAD_MAGIC UINT32_C(0x78666762)
 diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
-index 6771cc92..ae39b15f 100644
 --- a/src/renderer_vk.cpp
 +++ b/src/renderer_vk.cpp
 @@ -11,6 +11,7 @@
@@ -27,7 +25,7 @@ index 6771cc92..ae39b15f 100644
  
  #if BX_PLATFORM_OSX
  #	import <Cocoa/Cocoa.h>
-@@ -2194,7 +2195,10 @@ VK_IMPORT_INSTANCE
+@@ -2312,7 +2313,10 @@ VK_IMPORT_INSTANCE
  					&& customBorderColorFeatures.customBorderColors
  					;
  
@@ -38,4 +36,4 @@ index 6771cc92..ae39b15f 100644
 +				m_gpuTimer.m_frequency = 0;
  
  				m_swapchainMaintenance1Supported = true
- 					&& s_extension[Extension::EXT_swapchain_maintenance1].m_supported
+ 					&& (false

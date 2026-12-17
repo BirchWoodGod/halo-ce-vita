@@ -16,6 +16,11 @@ controller emulation (see sdl_platform.c).
 /* the window closed, or the game was told to quit: logs "window closed",
 lets go of the OpenGL context and the window, and exits (sdl_platform.c) */
 void platform_exit_window_closed(void);
+/* the OpenGL context let go of and the window destroyed before an exit that
+starts the game again (as platform_exit_window_closed does): an overlay
+hooked into OpenGL (MangoHud) crashed on a context still current as the
+process went down */
+void platform_release_window(void);
 
 struct platform_input_state
 {
@@ -97,9 +102,12 @@ enum
 	PLATFORM_IMPORT_XBOX_DISC,
 	PLATFORM_IMPORT_HALO_PC_DISC,
 	PLATFORM_IMPORT_CE_INSTALLER,
+	PLATFORM_IMPORT_SPV3,
 };
 int platform_import_kind(const char *path);
 BOOL platform_import_start(int kind, const char *image, const char *destination, char *error, int error_size);
+/* the import under way stopped (SPV3's install; the others run to their end) */
+void platform_import_cancel(void);
 BOOL platform_import_poll(char *file, int file_size, unsigned long long *done, unsigned long long *total,
 	BOOL *succeeded, char *error, int error_size);
 
@@ -114,9 +122,14 @@ BOOL platform_video_reopen_for_gl(void);
 ES, or on the phone's own Vulkan driver, for good */
 void platform_offer_opengl_es(void);
 void platform_offer_system_driver(const char *driver);
+/* display.vk_driver's start note, for both of Android's Vulkan renderers
+(sdl_platform.c): the driver to open, and the note taken back */
+const char *platform_vk_driver_begin(void);
+void platform_vk_driver_note_clear(void);
 #endif
-/* display.renderer chooses bgfx: "bgfx", or on Windows "d3d11" (bgfx on
-Direct3D 11) */
+/* display.renderer chooses bgfx: "bgfx", or on Windows "d3d11" or "d3d12"
+(bgfx on Direct3D 11 or 12), or on Windows and Linux "bgfx-gl" (bgfx's
+own OpenGL) */
 BOOL platform_bgfx_chosen(void);
 #endif
 #ifndef HALO_ANDROID
@@ -130,6 +143,8 @@ int platform_display_resolutions(long *widths, long *heights, int maximum);
 /* the size Native is: the window's display's own, in pixels; 0 if not
 known (Android) */
 int platform_display_native_size(long *width, long *height);
+/* whether fullscreen can set the refresh rate: Windows, and an X server's own display */
+int platform_refresh_rates_settable(void);
 /* Video Setup's window sizes: those of each shape (4:3, 16:10, 16:9, 21:9)
 that fit the desktop, and display.window_size's; how many. None on
 Android. */
@@ -182,8 +197,10 @@ elsewhere; on Android this is where finger events reach touch_input.c, which
 is why that module's state is only touched from the main thread */
 void platform_pump_events(void);
 void platform_show_message(const char *title, const char *message);
-/* after a Vulkan start that did not get going: asks whether to stay on OpenGL */
-void platform_offer_opengl(void);
+/* after a bgfx start that did not get going (failed_name, its backend's
+word), or while one is left out since an earlier start (earlier): asks
+whether to stay on the renderer drawing now, or try it again */
+void platform_offer_renderer(const char *failed_name, const char *failed_word, int earlier);
 /* a snapshot of the input state; consume_motion resets the mouse deltas */
 void platform_input_read(struct platform_input_state *state, BOOL consume_motion);
 /* a trigger past this (of SDL's 0 to 32767) is pulled */

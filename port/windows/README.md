@@ -19,8 +19,12 @@ You do not need the Xbox SDK.
 - LLVM (clang and lld), Python 3 and ninja in the `PATH`. For example,
   enter `scoop install llvm python ninja`.
 - `llvm-rc` (LLVM's resource compiler, with the LLVM above) in the `PATH`.
-  It puts the icon and the version information of `port/windows/halo.rc`
-  in the executable. `python tools/windows_icon.py` makes the icon,
+  It puts the icon, the manifest (`port/windows/chupathingy.manifest`: the
+  common controls 6, so that message boxes size their buttons to their
+  labels) and the version information of `port/windows/halo.rc` in the
+  executable. (A MinGW-GCC build would clash with this manifest: GCC links
+  its own default manifest as the same resource, 1 of type 24, unless that
+  one is left out.) `python tools/windows_icon.py` makes the icon,
   `port/windows/halo.ico`, from `port/art/icon.svg` (needs `rsvg-convert`);
   it is committed, so a build does not need it.
 - A network connection for the first build. `configure.py` downloads the
@@ -73,15 +77,15 @@ It is the 64-bit build of the other systems (`HALO_64BIT`: see
   the 32-bit builds.
 
 Like the 32-bit build, it plays the Custom Edition maps of Halo PC
-(`maps_ce/`), HaloMD's maps (`maps_md/`) and Halo PC's own (`maps_pc/`). It plays with the 32-bit builds
+(`assets_halo/ce/`), HaloMD's maps (`assets_halo/md/`) and Halo PC's own (`assets_halo/pc/`). It plays with the 32-bit builds
 and the other ports over the network, and it is a dedicated server too
 (`server/README.md`). Its releases are a separate download,
 `chupathingyce-windows64-release.zip`, which its self-updater asks for.
 
 ## Start the game
 
-Enter `build\windows\chupathingy.exe`. The small `halo.exe` beside it starts
-`chupathingy.exe`, for shortcuts made before the rename in 0.9.0.
+Enter `build\windows\chupathingy.exe`. (Until 0.9.2 a small `halo.exe` beside
+it started `chupathingy.exe`, for shortcuts made before the rename in 0.9.0.)
 
 The game finds the game data as on Linux. Refer to "Start the game" in
 [port/linux/README.md](../linux/README.md#start-the-game).
@@ -90,7 +94,7 @@ The game finds the game data as on Linux. Refer to "Start the game" in
 | --- | --- |
 | Settings | `config.toml` next to `chupathingy.exe` |
 | Saved games | `%APPDATA%\ChupathingyCE`, or `paths.saves` in `config.toml`. The first start copies the saves from `%APPDATA%\halo`, which earlier versions used, and leaves that folder as it was |
-| Log | `logs\debug.txt` in the data root (the folder that contains `maps\`), or `paths.logs`, or in `paths.saves` when that is set |
+| Log | `logs\debug.txt` in the data root (the folder that contains `assets_halo\`), or `paths.logs`, or in `paths.saves` when that is set |
 | Log of the port | The console. The release build has no console: `halo.log` in the same `logs\` folder |
 | Crash reports | `logs\crashes\`, until the game sends them |
 
@@ -107,10 +111,17 @@ the structure layout, the 16-bit `wchar_t` and the calling conventions.
 Thus the Windows build needs fewer changes than the Linux build.
 
 The executable is large-address-aware, because the platform layer reserves
-the Xbox memory at `0x80000000`.
+the Xbox memory at `0x80000000`. 32-bit Windows keeps that half of the
+address space for itself, so this build starts only on 64-bit Windows.
+Chupathingy32's build (`configure.py --window-rebase`) puts the memory
+wherever it fits instead: at `0x80000000` where there is room, otherwise
+at the first free 512 MB below it, and the game's addresses are moved
+there as it reads them (`HALO_WINDOW_REBASE`,
+`source/cseries/xbox_address.h`). `HALO_WINDOW_BASE` (in hex) forces a
+place, to test that on 64-bit Windows.
 
-The game plays the Custom Edition maps of Halo PC (`maps_ce/`), HaloMD's
-maps (`maps_md/`) and Halo PC's own (`maps_pc/`), as the Linux build does (`HALO_CUSTOM_EDITION`). Their
+The game plays the Custom Edition maps of Halo PC (`assets_halo/ce/`), HaloMD's
+maps (`assets_halo/md/`) and Halo PC's own (`assets_halo/pc/`), as the Linux build does (`HALO_CUSTOM_EDITION`). Their
 tags are linked to `0x40440000`, outside the Xbox memory. When the game
 starts, the platform layer takes those 23 MB at that address
 (`port/linux/src/xbox_memory.c`, with `VirtualAlloc`). The executable is

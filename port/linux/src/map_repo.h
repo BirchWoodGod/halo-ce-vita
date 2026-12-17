@@ -142,9 +142,6 @@ int map_repo_download(const struct map_repo_transport *transport, const char *na
 	const char *path, long long now, struct map_index_entry *entry, int *missing, int *refused, char *why,
 	int why_size);
 
-/* everything held forgotten (the tests') */
-void map_repo_reset(void);
-
 /* ---------- the game's (map_repo_game.c) */
 
 /* what a download through the game's transport reports to, and asks */

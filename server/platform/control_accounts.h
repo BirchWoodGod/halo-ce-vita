@@ -16,6 +16,9 @@ The file's lines (control_accounts.txt in the data folder, readable by its
 owner alone):
   v1 account <name> <id> <role> <kib> <passes> <salt> <hash> <totp secret|->
      <totp last step> <moderator key|-> <created>
+(the TOTP secret sealed, "s" and its nonce, tag and sealed bytes, while a
+key is set for it: control_account_totp_key; older files' in clear are
+still read, and sealed when the file is written again)
   v1 invite <id> <role> <code hash> <expires> <account|-> <made by>
   v1 require_2fa <0|1>
 (each on one line; hex for the bytes, seconds since 1970 for the times).
@@ -75,6 +78,8 @@ struct control_account
 	uint8_t totp_secret[CONTROL_TOTP_SECRET_BYTES];
 	/* the last TOTP step taken (a code is good once) */
 	int64_t totp_last_step;
+	/* (read from the file in clear: it is sealed when written again) */
+	int totp_clear;
 	int has_key;
 	uint8_t key[CONTROL_KEY_BYTES];
 	int64_t created;
@@ -109,6 +114,18 @@ int control_account_set_password(struct control_account *account, const char *pa
 	const uint8_t salt[CONTROL_SALT_BYTES], uint32_t kib, uint32_t passes);
 /* whether a password is the account's (constant time): 1, 0, -1 no memory */
 int control_account_check(const struct control_account *account, const char *password);
+
+/* the key the accounts' TOTP secrets are sealed with in the file (its
+lines below), or NULL: none, and they are written in clear (and a sealed
+one is not read). The server's, from a file of its own beside the accounts
+(server_control.c) */
+enum
+{
+	CONTROL_TOTP_KEY_BYTES = 32,
+	/* a sealed secret: "s", then its nonce, tag and bytes in hex */
+	CONTROL_TOTP_SEALED_TEXT = 1 + 2 * (24 + 16 + CONTROL_TOTP_SECRET_BYTES),
+};
+void control_account_totp_key(const uint8_t *key);
 
 /* the file's lines: an account, an invitation, the setting; parse: 1 if the
 line is one, else 0 */

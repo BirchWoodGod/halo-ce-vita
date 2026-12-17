@@ -3,7 +3,10 @@ HALO_MAP_FAMILIES.H
 
 The families of maps the native builds play (port/linux/game/map_families.c),
 each named in playlists, the menus, the game list and Delta by a suffix to
-its file's name, and each with a folder of its own beside maps\:
+its file's name, and each with a folder of its own in Halo's data folder,
+assets_halo (game_assets.h; the game's paths name them by their names from
+before 0.9.3, maps_ce and the rest, and the desktops find them there or in
+their old places):
 
   - the Xbox's own maps, in maps\ (a scenario's name or path, no suffix);
   - Halo PC's Custom Edition maps (cache version 609), played as <name>@ce:
@@ -162,8 +165,9 @@ unsigned long map_family_color(short family);
 #define MAP_FAMILY_COLOR_MCC 0x5FD3C8
 
 /* the folder a player puts a family's maps in, as the menus tell them
-("maps_ce", "maps_md", "maps_pc"; "maps" for the Xbox's; a pack's is
-maps_<pack>, map_pack_folder) */
+("assets_halo/ce", "assets_halo/md", "assets_halo/pc"; "assets_halo/maps"
+for the Xbox's; a pack's is assets_halo/<pack>: game_assets.h. On a
+console, the old names: maps_ce, ...) */
 char const *map_family_folder(short family);
 
 /* a family's name in logs and messages ("Custom Edition", "HaloMD",
@@ -190,9 +194,6 @@ void map_downloaded_mark(char const *map_name);
 map downloader's maps: port/linux/src/map_download.c) */
 void map_downloaded_remember(char const *map_name);
 
-/* whether the first two dwords of a file are an MCC Halo CE map's header
-(cache version 13; every build) */
-boolean map_family_header_is_mcc(unsigned long const *header);
 
 #ifdef HALO_CUSTOM_EDITION
 /* a family's cache version: 609 for Custom Edition's, 7 for HaloMD's and

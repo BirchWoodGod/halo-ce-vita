@@ -24,6 +24,10 @@ enum
 	NUMBER_OF_INCOMING_OBJECT_FUNCTIONS = 4,
 	MAXIMUM_NUMBER_OF_ATTACHMENTS_PER_OBJECT = 8,
 	MAXIMUM_REGIONS_PER_OBJECT = 8,
+	/* port: the regions an object keeps state of - its datum's
+	MAXIMUM_REGIONS_PER_OBJECT and a side table's past them (objects.c: a
+	Halo 2 model's, the Enforcer's 10); a damage resistance holds as many */
+	OBJECT_REGIONS_WITH_STATE = 16,
 };
 
 enum
@@ -33,6 +37,13 @@ enum
 	_object_artificially_bright_bit,
 	_object_not_pathfinding_obstacle_bit,
 	NUMBER_OF_OBJECT_DEFINITION_FLAGS,
+};
+
+/* port: MCC's (H1A tools'), read on an MCC map alone: after Halo's four,
+"extension of parent" (unused), then "cast shadow by default" (objects.c) */
+enum
+{
+	_object_mcc_cast_shadow_by_default_bit = 5,
 };
 
 enum

@@ -47,8 +47,7 @@ Two backends, behind the same calls, one or both in a session:
 
 The core (steam_client_bridge.c), the client backend and steamcmd's text
 reading need only the steam_bridge_platform_* functions below
-(posix_steam_bridge.c, port/windows/src/win32_steam_bridge.c), so their
-tests run with a fake library (port/linux/tests/steam_bridge_test.c).
+(posix_steam_bridge.c, port/windows/src/win32_steam_bridge.c).
 
 SPDX-FileCopyrightText: Milenko x Horrible Dev
 SPDX-License-Identifier: MIT
@@ -109,8 +108,10 @@ struct steam_bridge_item
 	int subscribed;
 	unsigned long long downloaded;
 	unsigned long long total;
-	/* FAILED: the player's word for it ("Not owned", "Sign in", "Offline", "Failed"); "" none */
+	/* FAILED: the player's word for it ("Not owned", "Sign in", "Offline", "Steam busy", "Failed"); "" none */
 	char error[16];
+	/* DOWNLOADING: the game's own download is trying a chunk again */
+	int retrying;
 };
 
 /* ---------- the interface the Workshop tab uses */
@@ -153,6 +154,12 @@ connected backend holds the item; 0 when not ready */
 int steam_bridge_removable(const char *id);
 int steam_bridge_remove(const char *id);
 int steam_bridge_update(const char *id);
+/* CANCEL on a download this game asked for (the Workshop tab's GET, a
+join's missing map): the Steam client's subscription undone when this game
+made it (one the player already had is left alone), which stops Steam's
+download; the downloader's download stopped. Taken even if the bridge is
+closed right after; 0 when not ready */
+int steam_bridge_cancel(const char *id);
 /* client only */
 int steam_bridge_unsubscribe(const char *id);
 int steam_bridge_can_unsubscribe(void);
@@ -278,8 +285,6 @@ void steam_link_start(void);
 /* STEAM_LINK_*, the QR's text while WAITING or SCANNED, the error's word when FAILED */
 int steam_link_poll(char *qr_text, int size, char *error, int error_size);
 void steam_link_cancel(void);
-/* where the link's token is kept, in words ("the macOS Keychain", "a private file in the data folder") */
-const char *steam_link_store(void);
 /* 0 when the link's token is only in the private file (not encrypted) */
 int steam_link_store_secure(void);
 /* a dedicated server's (sv_workshop_get): an item downloaded into the
@@ -295,10 +300,13 @@ void steam_link_set_armed(int value);
 int steam_link_armed(void);
 /* UNLINK: the stored sign-in deleted (its LoginID with it) */
 void steam_link_unlink(void);
-/* CANCEL on a GET (not an update): the download stopped, and what it put
-together deleted once it has let go of it (steam_link_discard_follow, each
-frame) */
-void steam_link_cancel_get(const char *id_text);
+/* STOP on a GET: the download stopped, what it put together kept for the
+next GET to go on from */
+void steam_link_stop(const char *id_text);
+/* DELETE on a stopped GET: the download stopped if it isn't, and what it
+put together deleted once it has let go of it (steam_link_discard_follow,
+each frame) */
+void steam_link_discard(const char *id_text);
 void steam_link_discard_follow(void);
 
 #if defined(HALO_MCC) && !HALO_MCC
@@ -312,7 +320,8 @@ no Steam link, the game's calls doing nothing, their arguments unevaluated */
 #define steam_link_set_armed(a0) ((void)sizeof(a0), (void)0)
 #define steam_link_armed() 0
 #define steam_link_store_secure() 1
-#define steam_link_cancel_get(a0) ((void)sizeof(a0), (void)0)
+#define steam_link_stop(a0) ((void)sizeof(a0), (void)0)
+#define steam_link_discard(a0) ((void)sizeof(a0), (void)0)
 #define steam_link_discard_follow() ((void)0)
 #define steam_link_unlink() ((void)0)
 #endif

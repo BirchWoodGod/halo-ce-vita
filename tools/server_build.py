@@ -4,8 +4,8 @@
 The server (server/README.md) is the game itself, the same sources and
 network code as the Linux builds (tools/linux_build.py for x86,
 tools/lp64_build.py for x64 and arm64), with the dedicated server's director
-(server/src) and without anything a player sits in front of: SDL's window,
-input and sound are replaced by server/platform's headless units, so the
+(port/linux/host) and without anything a player sits in front of: SDL's window,
+input and sound are replaced by port/linux/host's headless units, so the
 program links only the C library. It needs SDL's headers to compile (the
 renderer's OpenGL declarations, which it never calls), fetched once from
 SDL's release (SDL_TARBALL_URL), never its library.
@@ -26,11 +26,10 @@ Each writes build/server-<arch>/chupathingyce-server.
 """
 
 import glob
-import hashlib
+import json
+import os
 import platform
 import sys
-import tarfile
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -51,57 +50,92 @@ from .linux_build import (
     lto_flags,
     march_flag,
 )
+from .host_sources import HOST_DIR
+from .modules import manifest
 from .lp64_build import Lp64Build, Lp64Host, lp64_configure_inputs, lp64_excluded
 from .ninja_syntax import Writer
+# (SDL's headers: tools/sdl_headers.py; these names stay importable from here,
+# as the console ports' builds import them)
+from .sdl_headers import (SDL_HEADERS_DIR, SDL_INCLUDE, SDL_TARBALL_SHA256, SDL_TARBALL_URL,  # noqa: F401
+                          SDL_VERSION, THIRD_PARTY, fetch_sdl_headers)
 
 SERVER_DIR = Path("server")
 SERVER_PLATFORM_DIR = SERVER_DIR / "platform"
+
+
+def _unit(name: str) -> Path:
+    """a server unit by its name, wherever the module manifest has it
+    (tools/modules.txt: the server-host and server-platform sets)"""
+    return manifest().find(name)
+
+
 # the server's own platform units, with the Xbox's ABI (they stand in for
 # the ones it leaves out)
-SERVER_PLATFORM_SOURCES = [SERVER_PLATFORM_DIR / "server_platform.c", SERVER_PLATFORM_DIR / "server_input.c"]
+SERVER_PLATFORM_SOURCES = [_unit("server_platform.c"), _unit("server_input.c")]
 # and with the host's ABI: SDL's few utility functions, glibc's backtrace,
 # and the console (and its line editing), control API and web admin page, and their HTTPS (server/docs/admin.md;
 # the page's files are embedded by tools/embed_webui.py), and the GameSpy-style
 # status queries and heartbeats (gamespy_listing.c) and Custom Edition's join
 # wire on the same port (ce_transport.c, ce_messages.c)
-SERVER_NATIVE_SOURCES = [SERVER_PLATFORM_DIR / "sdl_headless.c", SERVER_PLATFORM_DIR / "backtrace.c",
-                         SERVER_PLATFORM_DIR / "control_protocol.c", SERVER_PLATFORM_DIR / "control_web.c",
-                         SERVER_PLATFORM_DIR / "control_tls.c", SERVER_PLATFORM_DIR / "server_control.c",
-                         SERVER_PLATFORM_DIR / "server_terminal.c",
-                         SERVER_PLATFORM_DIR / "control_roles.c", SERVER_PLATFORM_DIR / "control_accounts.c",
-                         SERVER_PLATFORM_DIR / "server_roles.c", SERVER_PLATFORM_DIR / "control_link_protocol.c",
-                         SERVER_PLATFORM_DIR / "control_link.c", SERVER_PLATFORM_DIR / "server_events.c",
-                         SERVER_PLATFORM_DIR / "gamespy_listing.c", SERVER_PLATFORM_DIR / "ce_transport.c",
-                         SERVER_PLATFORM_DIR / "ce_messages.c", SERVER_PLATFORM_DIR / "server_bans.c",
-                         SERVER_PLATFORM_DIR / "report_queue.c"]
+SERVER_NATIVE_SOURCES = [_unit("sdl_headless.c"), _unit("backtrace.c"),
+                         _unit("control_protocol.c"), _unit("control_web.c"),
+                         _unit("control_tls.c"), _unit("server_control.c"),
+                         _unit("server_terminal.c"),
+                         _unit("control_roles.c"), _unit("control_accounts.c"),
+                         _unit("server_roles.c"), _unit("control_link_protocol.c"),
+                         _unit("control_link.c"), _unit("server_events.c"),
+                         _unit("gamespy_listing.c"), _unit("ce_transport.c"),
+                         _unit("ce_messages.c"), _unit("server_bans.c"),
+                         _unit("report_queue.c")]
 # the Windows server's own (tools/windows_build.py, ninja server-windows64):
 # Ctrl+C, and the Windows service
-SERVER_WINDOWS_SOURCES = [SERVER_PLATFORM_DIR / "server_windows.c"]
+SERVER_WINDOWS_SOURCES = [_unit("server_windows.c")]
 SERVER_WEBUI_DIR = SERVER_DIR / "webui"
-# the window, input and self-updater the server has none of
-SERVER_EXCLUDED = {
-    "port/linux/src/sdl_platform.c",
-    "port/linux/src/xinput_sdl.c",
-    "port/linux/src/updater.c",
-    "port/linux/src/launcher.c",
-    # (voice: a server relays it, never decoding it, and links no Opus)
-    "port/linux/src/voice.c",
-}
+# the window, input and self-updater the server has none of, and voice (a
+# server relays it, never decoding it, and links no Opus): the manifest's
+# not-server tag
+SERVER_EXCLUDED = {path.as_posix() for path in manifest().tagged("not-server")}
 SERVER_DEFINES = ["-DHALO_SERVER"]
 OUTPUT_NAME = "chupathingyce-server"
-
-# SDL's headers (its release's source, the same version as the other ports'
-# SDL: android_build.SDL_TAG); only include/ and the license are unpacked
-SDL_VERSION = "3.4.16"
-SDL_TARBALL_URL = f"https://github.com/libsdl-org/SDL/releases/download/release-{SDL_VERSION}/SDL3-{SDL_VERSION}.tar.gz"
-SDL_TARBALL_SHA256 = "7322236cd12090c3eb40b9728be4d49c76f66ad17d04369584d4ecad5cf77c68"
-THIRD_PARTY = Path("build/server/third_party")
-SDL_HEADERS_DIR = THIRD_PARTY / f"SDL3-{SDL_VERSION}"
-SDL_INCLUDE = SDL_HEADERS_DIR / "include"
 
 # a static program's threads get the stack glibc's do (musl's default is
 # 128 KB; it takes its default from the executable's PT_GNU_STACK)
 STATIC_LDFLAGS = ["-static", "-Wl,-z,stack-size=8388608"]
+
+
+@dataclass
+class ServerModule:
+    """a dedicated server's module (configure.py --server-module DIR): a
+    repository of its own whose units the server compiles as port/linux/game's,
+    with the defines its server_module.json names ({"defines": ["NAME=1"]}),
+    every unit of the server's build seeing them (the game's hooks for it are
+    behind them: a server without the module is as it is)"""
+    root: Path
+    sources: List[Path]
+    folders: List[Path]
+    defines: List[str]
+
+
+def server_modules(sln: Any) -> List[ServerModule]:
+    """the server's modules (configure.py --server-module), their paths
+    relative to the game's root"""
+    found = []
+    for directory in getattr(sln, "server_modules", None) or []:
+        root = Path(os.path.relpath(Path(directory).resolve()))
+        description = root / "server_module.json"
+        if not description.is_file():
+            sys.exit(f"configure.py: --server-module {directory}: no server_module.json there")
+        with open(description, "r", encoding="utf-8") as f:
+            config = json.load(f)
+        sources = sorted(path for path in root.rglob("*.c") if "tests" not in path.relative_to(root).parts)
+        folders = sorted({path.parent for path in root.rglob("*.h")} | {path.parent for path in sources})
+        found.append(ServerModule(root, sources, folders, [f"-D{define}" for define in config.get("defines", [])]))
+    return found
+
+
+def server_module_inputs(sln: Any) -> List[Path]:
+    """what re-runs configure.py for the modules: their descriptions and folders"""
+    return [path for module in server_modules(sln) for path in (module.root / "server_module.json", *module.folders)]
 
 
 @dataclass
@@ -170,42 +204,11 @@ def server_march(arch: ServerArch, sln: Any) -> str:
     return march_flag(sln)
 
 
-def fetch_sdl_headers() -> bool:
-    """SDL's headers (once): whether they are there"""
-    if (SDL_INCLUDE / "SDL3" / "SDL.h").is_file():
-        return True
-    THIRD_PARTY.mkdir(parents=True, exist_ok=True)
-    archive = THIRD_PARTY / f"SDL3-{SDL_VERSION}.tar.gz"
-    print(f"Downloading {SDL_TARBALL_URL} (its headers, for the server)")
-    try:
-        with urllib.request.urlopen(SDL_TARBALL_URL) as response, open(archive, "wb") as f:
-            f.write(response.read())
-    except OSError as error:
-        print(f"Server build disabled: cannot fetch SDL's headers ({error})", file=sys.stderr)
-        return False
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    if digest != SDL_TARBALL_SHA256:
-        archive.unlink()
-        raise SystemExit(f"{SDL_TARBALL_URL}: SHA-256 {digest}, not the pinned {SDL_TARBALL_SHA256}")
-    prefix = f"SDL3-{SDL_VERSION}/"
-    with tarfile.open(archive) as tar:
-        members = [m for m in tar.getmembers()
-                   if m.isfile() and (m.name.startswith(prefix + "include/") or m.name == prefix + "LICENSE.txt")]
-        # (only regular files under the prefix; and the extraction filter
-        # where this Python has it)
-        if hasattr(tarfile, "data_filter"):
-            tar.extractall(THIRD_PARTY, members=members, filter="data")
-        else:
-            tar.extractall(THIRD_PARTY, members=members)
-    archive.unlink()
-    return (SDL_INCLUDE / "SDL3" / "SDL.h").is_file()
-
-
 def server_configure_inputs() -> List[Path]:
     """Files whose change must re-run configure.py."""
     if not PORT_CONFIG.is_file():
         return [Path(__file__)]
-    return [Path(__file__), SERVER_PLATFORM_DIR, SERVER_WEBUI_DIR, Path("tools/embed_webui.py"),
+    return [Path(__file__), Path("tools/sdl_headers.py"), HOST_DIR, SERVER_PLATFORM_DIR, SERVER_WEBUI_DIR, Path("tools/embed_webui.py"),
             *lp64_configure_inputs(), *hud_configure_inputs()]
 
 
@@ -250,6 +253,11 @@ def generate_server_build(n: Writer, sln: Any) -> None:
     static = libc == "musl"
     # (the game's 16-bit wchar_t over musl's: port/linux/include/halo_linux_prefix.h)
     defines = [*SERVER_DEFINES, *(["-DHALO_MUSL"] if static else [])]
+    # (a server module's defines, every unit's: configure.py --server-module)
+    modules = server_modules(sln)
+    defines += [define for module in modules for define in module.defines]
+    module_sources = [source for module in modules for source in module.sources]
+    module_folders = [folder for module in modules for folder in module.folders]
     cc = sln.linux_cc or "clang"
     # the server always has the game list and the dedicated server's director
     server_sln = SimpleNamespace(**vars(sln))
@@ -279,7 +287,7 @@ def generate_server_build(n: Writer, sln: Any) -> None:
         native_sources = SERVER_NATIVE_SOURCES + webui_build(n, rule_name, build_dir / "generated" / "webui_assets.c")
 
         if arch.lp64:
-            lp64 = Lp64Build(n, server_sln, rule_name, cc, extra_roots=[SERVER_PLATFORM_DIR])
+            lp64 = Lp64Build(n, server_sln, rule_name, cc, extra_roots=[SERVER_PLATFORM_DIR, *module_folders])
             host = Lp64Host(
                 name=rule_name,
                 compressed_maps=True,
@@ -291,6 +299,10 @@ def generate_server_build(n: Writer, sln: Any) -> None:
                 excluded=set(lp64_excluded()) | SERVER_EXCLUDED,
                 host_sources=native_sources,
                 platform_sources=SERVER_PLATFORM_SOURCES,
+                # (SAPP's Lua scripts: port/linux/game/lua_sapp.c)
+                lua=True,
+                game_unit_sources=module_sources,
+                game_unit_flags=[f"-iquote {lp64.lp64(folder)}" for folder in module_folders],
             )
             objects = lp64.objects(host, generated, build_dir / "obj", lto_cflags)
         else:
@@ -309,9 +321,9 @@ def generate_server_build(n: Writer, sln: Any) -> None:
                 semantics_header=linux_dir / "halo_msvc_semantics.h",
                 platform_semantics_header=linux_dir / "platform_msvc_semantics.h",
                 embedded_assets=generated, rule=f"{rule_name}_cc", target_flags=target,
-                extra_flags=[*arch.flags, *defines], excluded=SERVER_EXCLUDED,
-                platform_sources=SERVER_PLATFORM_SOURCES, native_sources=native_sources,
-                include_flags=include_flags,
+                extra_flags=[*arch.flags, *defines, *(f"-iquote {folder}" for folder in module_folders)],
+                excluded=SERVER_EXCLUDED, platform_sources=SERVER_PLATFORM_SOURCES, native_sources=native_sources,
+                include_flags=include_flags, lua=True, game_unit_sources=module_sources,
             )
             objects = linux32_objects(n, units, build_dir / "obj", lto_cflags, [])
         _link_rule(n, rule_name, static)

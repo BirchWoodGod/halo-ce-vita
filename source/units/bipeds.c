@@ -277,11 +277,15 @@ symbols in this file:
 #include "structures/structure_bsp_definitions.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "mcc_seats.h" /* port: port/linux/game/mcc_seats.c */
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #include "mcc_script_effects.h" /* port: MCC campaign effects and host-owned possession */
 #include "mcc_movement.h" /* port: MCC weapon-authored movement penalties */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
 #include "halo_perf_log.h" /* port: console.perf_log */
+#include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
+#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "shadowrun_grapple.h" /* port: port/linux/game/shadowrun_grapple.c */
 
 /* port: port/linux/game/network_objects.c's (a client deletes the host's
 objects on the host's word alone) */
@@ -438,6 +442,10 @@ struct biped_physics
 	real_vector3d new_velocity;
 	real landing_velocity;
 	real collision_velocity;
+	/* port: whether the ground it stands on after the tick has no material
+	(NONE: not decided this tick); the Shadowrun prototype's physics keeps
+	it (its 0x90 byte) and Shadowrun mode reads it (shadowrun_abilities.c) */
+	long no_material;
 };
 
 struct animation_frame_info_dx_dy
@@ -535,6 +543,11 @@ static void biped_snap_facing(
 
 boolean debug_biped_physics = FALSE;
 boolean debug_biped_skip_update = FALSE;
+/* port: TRUE while a Custom Edition server's correction runs our biped's
+ticks again (port/linux/game/ce_replay.c): its movement only, none of what
+it did to the world (footsteps, falling damage, bumps, melee), as the
+retail Custom Edition client's replay does */
+boolean biped_replaying = FALSE;
 boolean debug_biped_skip_collision = FALSE;
 boolean debug_biped_limp_body_disable = FALSE;
 boolean rider_ejection = TRUE;
@@ -821,6 +834,9 @@ static void biped_falling_damage(
 		TEST_FLAG(definition->biped.flags, _biped_immune_to_falling_damage_bit);
 	real falling_velocity = biped->object.translational_velocity.k;
 
+	/* (port: a replay's landing hurts no one: the server's did) */
+	if (biped_replaying)
+		return;
 	/* port: MCC clients predict only the effect received from the host. */
 	if (!(cheat.jetpack || mcc_script_effect_enabled(MCC_EFFECT_JETPACK)) || biped->unit.player_index == NONE)
 	{
@@ -1909,8 +1925,12 @@ static boolean biped_jump(
 					0,
 					struct game_globals_player_information);
 
+			/* port: an OpenSauce map may ask for the stun jumping penalty
+			Halo's own code passes over for the turning one (opensauce_map.c);
+			any other map's jump is cut by the turning one, as Halo's is */
 			jump_magnitude *=
-				1.f - biped->unit.body_stun*player_information->stun_turning_penalty;
+				1.f - biped->unit.body_stun*(opensauce_map_stun_jumping_penalty() ?
+					player_information->stun_jumping_penalty : player_information->stun_turning_penalty);
 		}
 		/* port: MCC's host-approved jump also applies to client prediction. */
 		if ((cheat.super_jump || mcc_script_effect_enabled(MCC_EFFECT_SUPER_JUMP)) && biped->unit.player_index!=NONE)
@@ -1923,18 +1943,23 @@ static boolean biped_jump(
 
 		jump_velocity = biped->object.translational_velocity;
 		{
-			real upward_velocity =
-				jump_velocity.i*biped->object.up.i +
-				(jump_velocity.k*biped->object.up.k +
-				jump_velocity.j*biped->object.up.j);
+			/* port: the Shadowrun prototype jumps off a wall along the
+			wall's normal (shadowrun_abilities.c; Shadowrun mode only) */
+			real_vector3d up = biped->object.up;
+			real upward_velocity;
 
+			shadowrun_abilities_biped_jump(biped_index, &biped->biped.ground_plane, &up);
+			upward_velocity =
+				jump_velocity.i*up.i +
+				(jump_velocity.k*up.k +
+				jump_velocity.j*up.j);
 			if (upward_velocity<jump_magnitude)
 			{
 				real velocity_delta = jump_magnitude-upward_velocity;
 
-				jump_velocity.i += biped->object.up.i*velocity_delta;
-				jump_velocity.j += biped->object.up.j*velocity_delta;
-				jump_velocity.k += biped->object.up.k*velocity_delta;
+				jump_velocity.i += up.i*velocity_delta;
+				jump_velocity.j += up.j*velocity_delta;
+				jump_velocity.k += up.k*velocity_delta;
 			}
 		}
 
@@ -1968,6 +1993,33 @@ static boolean biped_jump(
 	return jumped;
 }
 
+#ifdef HALO_CONSOLE_CLIENT_RELAX_BUDGET
+/* port: whether this tick's settling is spent on a network client
+(HALO_CONSOLE_CLIENT_RELAX_BUDGET): the first bodies to ask in a tick settle,
+the rest wait for a later one. Not in the game state: a client's bodies'
+poses are its own drawing, and the host's game never waits */
+static boolean biped_relax_budget_spent(
+	void)
+{
+	static long budget_tick = NONE;
+	static long budget_used = 0;
+	long now;
+
+	if (game_connection() != _game_connection_network_client)
+		return FALSE;
+	now = game_time_get();
+	if (now != budget_tick)
+	{
+		budget_tick = now;
+		budget_used = 0;
+	}
+	if (budget_used >= HALO_CONSOLE_CLIENT_RELAX_BUDGET)
+		return TRUE;
+	budget_used++;
+	return FALSE;
+}
+#endif
+
 static void biped_update_dead(
 	long biped_index,
 	struct unit_animation_update_data *animation)
@@ -1979,6 +2031,17 @@ static void biped_update_dead(
 		biped->biped.limp_body_current_relaxation_iterations <
 			biped->biped.limp_body_max_relaxation_iterations)
 	{
+#ifdef HALO_CONSOLE_CLIENT_RELAX_BUDGET
+		/* port: past this tick's budget on a console's client, the body keeps
+		its pose and settles in a later tick */
+		if (biped_relax_budget_spent())
+		{
+			animation->crouching = FALSE;
+			return;
+		}
+#endif
+		/* port: counted for the perf log (halo_perf_log.h) */
+		HALO_PERF_COUNT(_halo_perf_bipeds_limp_relaxing, 1);
 		if (!debug_biped_limp_body_disable)
 			biped_limp_noodle_relax_nodes_onto_environment(biped_index);
 		biped_verify_object_vectors(biped_index, "post-limp-noodle");
@@ -2019,6 +2082,9 @@ static void biped_make_footstep(
 	struct biped_datum *biped = biped_get(biped_index);
 	struct biped_definition *definition = biped_definition_get(biped->definition_index);
 
+	/* (port: a replay's steps make none) */
+	if (biped_replaying)
+		return;
 	match_assert("c:\\halo\\SOURCE\\units\\bipeds.c", 3965, global_current_collision_user_depth < MAXIMUM_COLLISION_USER_STACK_DEPTH);
 	global_current_collision_users[global_current_collision_user_depth++] = _collision_user_bipeds;
 
@@ -2500,6 +2566,19 @@ static void biped_update_physics(
 #else
 		physics->new_velocity.k = physics->velocity.k - global_gravity;
 #endif
+		/* port: the Shadowrun prototype's Glider scales the fall (its
+		0x152E1A, the object's 0x1A4) and, while it does, holds a rise to
+		0.07 a tick (0x152E3C; shadowrun_abilities.c, Shadowrun mode only) */
+		{
+			real glide = shadowrun_abilities_gravity_scale(physics->biped_index);
+
+			if (glide != 1.f)
+			{
+				physics->new_velocity.k = physics->velocity.k - global_gravity*glide;
+				if (glide < 1.f && physics->new_velocity.k >= 0.07f)
+					physics->new_velocity.k = 0.07f;
+			}
+		}
 		physics->out_flags = TEST_FLAG(in_flags, _biped_physics_in_slipping_bit) ?
 			FLAG(_biped_physics_out_slipping_bit) : 0;
 	}
@@ -3035,6 +3114,7 @@ static void biped_update_physics(
 				SET_FLAG(physics->out_flags, _biped_physics_out_airborne_bit, FALSE);
 				physics->ground_plane = collision->plane;
 				physics->support_surface_index = collision->surface_index;
+				physics->no_material = collision->material_index == NONE;
 				if (physics->support_surface_index == NONE ||
 					physics->support_surface_index != physics->stick_surface_index)
 				{
@@ -3051,6 +3131,7 @@ static void biped_update_physics(
 				physics->ground_plane = depths_of_hell;
 				physics->support_surface_index = NONE;
 				physics->landing_velocity = 0.f;
+				physics->no_material = TRUE;
 			}
 		}
 		else
@@ -3059,6 +3140,7 @@ static void biped_update_physics(
 			physics->ground_plane = depths_of_hell;
 			physics->support_surface_index = NONE;
 			physics->landing_velocity = 0.f;
+			physics->no_material = TRUE;
 		}
 	}
 
@@ -3645,6 +3727,7 @@ static void biped_update_moving(
 	definition = biped_definition_get(biped->definition_index);
 	physics.biped_index = biped_index;
 	physics.in_flags = 0;
+	physics.no_material = NONE;
 	physics.forward = biped->object.forward;
 	if (TEST_FLAG(definition->unit.flags, _unit_simple_creature_bit))
 		physics.aiming = biped->object.forward;
@@ -4090,6 +4173,22 @@ static void biped_update_moving(
 	{
 		SET_FLAG(in_flags, _biped_physics_in_climb_anything_bit, TRUE);
 	}
+	/* port: the Shadowrun prototype's Gecko climbs walls, and its stuns
+	(a Gust's, a jump's off a wall) take the climbing away for their ticks
+	(shadowrun_abilities.c; Shadowrun mode only) */
+	{
+		boolean climbs = TEST_FLAG(in_flags, _biped_physics_in_climb_anything_bit);
+
+		shadowrun_abilities_biped_physics(biped_index, TEST_FLAG(in_flags, _biped_physics_in_airborne_bit), &climbs);
+		SET_FLAG(in_flags, _biped_physics_in_climb_anything_bit, climbs);
+	}
+	/* port: (Shadowrun mode) its 2005 Grapple pulls the biped as it flies
+	(shadowrun_grapple.c) */
+	if (shadowrun_grapple_biped_physics(biped_index, TEST_FLAG(in_flags, _biped_physics_in_airborne_bit),
+		&physics.velocity, &physics.movement_desired))
+	{
+		SET_FLAG(in_flags, _biped_physics_in_flying_bit, TRUE);
+	}
 	physics.in_flags = in_flags;
 
 	/* port: the bipeds' physics, which is the tick's physics too
@@ -4099,6 +4198,10 @@ static void biped_update_moving(
 	biped_update_physics(&physics);
 	HALO_PERF_END(_halo_perf_bipeds_physics);
 	HALO_PERF_END(_halo_perf_tick_physics);
+	/* port: (Shadowrun mode) where Gecko may climb next tick, from the
+	ground it stood on before this one */
+	shadowrun_abilities_biped_physics_done(biped_index, biped->biped.ground_plane.n.k,
+		TEST_FLAG(physics.in_flags, _biped_physics_in_airborne_bit), physics.no_material);
 
 	if (physics.elevator_object_index == NONE)
 	{
@@ -4164,7 +4267,8 @@ static void biped_update_moving(
 		if (!TEST_FLAG(out_flags, _biped_physics_out_cannot_stand_bit))
 			biped_update_jumping(biped_index, animation);
 
-		if (biped->unit.melee_attack_state == _unit_melee_attack_impact &&
+		if (!biped_replaying &&
+			biped->unit.melee_attack_state == _unit_melee_attack_impact &&
 			biped->biped.impact_target_object_index != NONE)
 		{
 			struct object_datum *target = object_get(
@@ -4243,10 +4347,13 @@ static void biped_update_moving(
 			--global_current_collision_user_depth;
 		}
 
-		biped_bumped_object(
-			biped_index,
-			physics.bumped_object_index,
-			&physics.velocity);
+		if (!biped_replaying)
+		{
+			biped_bumped_object(
+				biped_index,
+				physics.bumped_object_index,
+				&physics.velocity);
+		}
 		biped_falling_damage(biped_index, physics.landing_velocity);
 
 		SET_FLAG(
@@ -4348,11 +4455,17 @@ boolean biped_update(
 	{
 		struct object_datum *parent = object_get(biped->object.parent_object_index);
 
-		if (parent->object.type==_object_type_vehicle)
+		/* port: OpenSauce lets bipeds have seats: on an OpenSauce map a
+		biped's rider is updated as a vehicle's, as OpenSauce has it
+		(port/linux/game/opensauce_units.c) */
+		if (parent->object.type==_object_type_vehicle || opensauce_units_rides_biped(biped_index))
 		{
-			struct unit_datum *vehicle = vehicle_get(biped->object.parent_object_index);
+			struct unit_datum *vehicle = parent->object.type==_object_type_vehicle ?
+				vehicle_get(biped->object.parent_object_index) : unit_get(biped->object.parent_object_index);
 
-			biped_vehicle_speech(biped_index);
+			/* (a vehicle's passengers' dialogue: a biped's riders have none) */
+			if (parent->object.type==_object_type_vehicle)
+				biped_vehicle_speech(biped_index);
 			if (TEST_FLAG(biped->unit.control_flags, _unit_control_action_bit))
 				unit_try_and_exit_seat(biped_index);
 
@@ -4470,6 +4583,10 @@ boolean biped_update(
 		HALO_PERF_END(_halo_perf_bipeds_movement);
 		biped_verify_object_vectors(biped_index, "post-dead/air/land/slip");
 
+		/* (port: not in a replay: its melee, footsteps and danger were the
+		first run's) */
+		if (biped_replaying)
+			goto movement_done;
 		if (!biped->biped.player_melee_ticks)
 		{
 			if (biped->unit.player_index!=NONE &&
@@ -4536,7 +4653,13 @@ boolean biped_update(
 		biped_try_to_make_footsteps(biped_index);
 		biped_falling_danger(biped_index);
 		biped_check_discard(biped_index);
+	movement_done:;
 	}
+
+	/* port: a seated player's melee from a seat that allows it, OpenSauce's
+	(only on an OpenSauce map: port/linux/game/opensauce_units.c) */
+	if (!biped_replaying)
+		opensauce_units_biped_seated_melee(biped_index);
 
 	HALO_PERF_BEGIN(_halo_perf_bipeds_animation);
 	if (unit_update_animation(biped_index, &animation)==1)

@@ -17,7 +17,6 @@ void mcc_identity_host_clear(void);
 settings record, over a fragment of it */
 void mcc_identity_host_overlay(char const *map, long record_size, long name_offset, long offset, long length,
     unsigned char *data);
-void const *mcc_identity_host_settings(void const *game, long bytes, struct network_game *copy);
 /* port: (network_distributed.c) the host's identity as OpenCE's admission
 hold carries it (196 bytes: the 128-byte map name field with its Workshop
 tail, the content and metadata digests, the checksum left zero): 0 while
@@ -30,7 +29,6 @@ void mcc_identity_disconnect(void);
 char const *mcc_identity_local_name(char const *name);
 int mcc_identity_check(char const *name);
 int mcc_identity_loaded(char const *name, struct mcc_runtime *runtime);
-int mcc_content_probe(char const *name, unsigned char digest[32]);
 /* chester (GulchCE): name's package against the host's digest, with each of
 this machine's base resource sets in turn: 1 and the sets chosen, 0 for no
 match, -1 if it can't be read (reason says why) */
@@ -40,8 +38,6 @@ int mcc_content_match(char const *name, unsigned char const digest[32], char pat
 loader's own choice */
 int mcc_identity_resources(char const *name, char paths[2][128]);
 int mcc_resources_fingerprint(struct mcc_runtime *runtime, unsigned char digest[32]);
-int mcc_resources_fingerprint_probe(char const *name, struct mcc_cache_source const *source,
-    unsigned char digest[32]);
 #if defined(HALO_MCC) && !HALO_MCC
 /* no MCC maps in this build (HALO_MCC, halo_port_features.h): the hooks
 the shared code calls do nothing, their arguments unevaluated */

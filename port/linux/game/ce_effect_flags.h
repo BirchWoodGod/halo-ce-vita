@@ -1,11 +1,12 @@
 /*
 CE_EFFECT_FLAGS.H
 
-An effect tag's flags (effect_definitions.h) as a Custom Edition or HaloMD
-map has them, read as the Xbox has them (ce_repairs.c). Gearbox's tools for
-Halo PC kept the Xbox's "deleted when attachment deactivates" in bit 0, made
-the Xbox's "must be deterministic" bit (1) one that Halo PC's engine never
-reads ("required for gameplay"), and moved "must be deterministic" to bit 2.
+An effect tag's flags (effect_definitions.h) as a Custom Edition, HaloMD or
+MCC map has them, read as the Xbox has them (ce_repairs.c, mcc_tags.c).
+Gearbox's tools for Halo PC kept the Xbox's "deleted when attachment
+deactivates" in bit 0, made the Xbox's "must be deterministic" bit (1) one
+that Halo PC's engine never reads ("required for gameplay"), and moved "must
+be deterministic" to bit 2. MCC kept Gearbox's layout.
 Halo PC's engine (haloceded 1.0.10: effect_new and effect_update) tests bit 2
 alone. Read as the Xbox reads them, every one of these maps' effects needed
 no determinism, and a dedicated server, which sees nothing locally, never ran
@@ -37,8 +38,8 @@ enum
 
 /* ---------- inline code */
 
-/* a Custom Edition or HaloMD effect's flags, as the Xbox's engine reads
-them */
+/* a Custom Edition, HaloMD or MCC effect's flags, as the Xbox's engine
+reads them */
 static inline unsigned long ce_effect_flags_from_gearbox(
 	unsigned long flags)
 {

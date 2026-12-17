@@ -1,6 +1,6 @@
 """Tests the dedicated server's GameSpy-style status queries and master
-heartbeats (server/platform/gamespy_listing.c) through
-server/tests/gamespy_harness.c, on the loopback address only: the two query
+heartbeats (port/linux/host/gamespy_listing.c) through
+port/linux/host/tests/gamespy_harness.c, on the loopback address only: the two query
 forms Halo Custom Edition 1.0.10's own server answers ("\\basic\\" and QR2's
 FE FD 00), QR2's echo, and the heartbeats and challenge exchange with a
 stand-in master (tools/gamespy_fake_master.py). No test reaches a real
@@ -20,8 +20,9 @@ sys.path.insert(0, str(ROOT))
 from tools.gamespy_fake_master import (  # noqa: E402
     CAPTURED_CHALLENGE, CAPTURED_RESPONSE, FakeMaster, challenge_response, parse_pairs, parse_qr2_sections)
 
-HARNESS_SOURCES = [ROOT / "server" / "tests" / "gamespy_harness.c", ROOT / "server" / "platform" / "gamespy_listing.c",
-                   ROOT / "server" / "platform" / "ce_transport.c", ROOT / "server" / "platform" / "ce_messages.c"]
+HARNESS_SOURCES = [ROOT / "port" / "linux" / "host" / "tests" / "gamespy_harness.c", ROOT / "port" / "linux" / "host" / "gamespy_listing.c",
+                   ROOT / "port" / "linux" / "host" / "ce_transport.c", ROOT / "port" / "linux" / "host" / "ce_messages.c",
+                   ROOT / "port" / "linux" / "src" / "ce_wire.c"]
 def compiler():
     for name in ("clang", "cc", "gcc"):
         path = shutil.which(name)
@@ -141,6 +142,7 @@ def test_classic_query(server, query):
     assert keys["teamplay"] == "1"
     assert keys["gamevariant"] == "Team Slayer"
     assert keys["fraglimit"] == "50"
+    assert keys["player_flags"] == "1128271876,2" and keys["game_flags"] == "26"
     assert keys["bridge"] == "chupathingy"
     assert keys["bridge_version"] == "0.0.0-test"
     assert keys["chimera"] == "optional"
@@ -170,8 +172,29 @@ def test_qr2_query(server):
 
 
 def test_qr2_listed_keys_and_echo(server):
-    # (keys asked for by number: the header alone, as the stock server answers)
-    assert server.query(b"\xfe\xfd\x00ABCD\x04hostname\x00\x00\x00") == b"\x00ABCD"
+    # (keys asked for by number, as Custom Edition's server browser asks: the
+    # values alone, in the query's order, as a Custom Edition 1.0.10 server
+    # answers; an unknown key's value is empty)
+    keys = bytes([1, 3, 4, 5, 6, 8, 10, 11, 19, 51, 54, 99])
+    reply = server.query(b"\xfe\xfd\x00ABCD" + bytes([len(keys)]) + keys + b"\x00\x00")
+    assert reply[:5] == b"\x00ABCD"
+    assert reply[5:].split(b"\x00")[:-1] == [
+        b"[C] Test Server", b"0.0.0-test", b"", b"xbox_bloodgulch", b"Slayer", b"3", b"16",
+        b"openplaying", b"0", b"1", b"0", b""]
+    # (the query a real Custom Edition 1.0.10 client's INTERNET list sent, byte
+    # for byte: hostname, gamever, numplayers, maxplayers, mapname, gametype,
+    # password, dedicated, game_classic, teamplay)
+    reply = server.query(bytes.fromhex("fefd00c907b9010a0103080a05061333360c0000"))
+    assert reply == (b"\x00\xc9\x07\xb9\x01[C] Test Server\x000.0.0-test\x003\x0016\x00xbox_bloodgulch\x00Slayer\x00"
+                     b"0\x001\x000\x001\x00")
+    # (and the players' numbers, a 2-byte count first; the teams' count: none)
+    reply = server.query(b"\xfe\xfd\x00ABCD\x01\x08\x02\x15\x18\x01\x1c")
+    assert reply == b"\x00ABCD3\x00\x00\x03Player1\x00\x00Player2\x0021\x00Player3\x0022\x00\x00\x00"
+    # (the Rules panel's keys by number: player_flags, game_flags)
+    assert server.query(b"\xfe\xfd\x00ABCD\x02\x34\x35\x00\x00") == b"\x00ABCD1128271876,2\x0026\x00"
+    # (a list cut short: no answer)
+    with pytest.raises(socket.timeout):
+        server.query(b"\xfe\xfd\x00ABCD\x04hostname\x00\x00\x00", timeout=0.3)
     # (the echo a LAN browser broadcasts)
     assert server.query(b"\xfe\xfd\x02\x00\x00\x00\x00\x00") == b"\x05\x00\x00\x00\x00\x00"
 
@@ -206,24 +229,24 @@ def test_replies_to_one_address_are_limited(server):
 
 
 
-def reply_place(address):
-    """the listing's place for an address (gamespy_listing.c, reply_allowed)"""
-    return ((address * 2654435761) & 0xFFFFFFFF) >> 24
-
-
-def test_addresses_in_one_place_share_a_limit(harness):
-    """Two addresses that hash to the same place, taking turns: neither
-    starts the other's count again, so between them they get no more than
-    one address's replies a second."""
+def test_addresses_have_their_own_limit(harness):
+    """Each address is counted by itself: two addresses taking turns get
+    one address's replies a second each, and neither's count is the
+    other's (an address can't use up a stranger's replies)."""
     first = 0x0100007F
-    second = next(address for address in range(first + 1, first + 0x1000000)
-                  if reply_place(address) == reply_place(first))
+    second = 0x0200007F
     out = subprocess.run([str(harness), "replies", "40", hex(first), hex(second)], capture_output=True, text=True,
                          check=True).stdout.split()
-    assert sum(map(int, out)) <= 6, out
+    assert out == ["6", "6"], out
     out = subprocess.run([str(harness), "replies", "40", hex(first)], capture_output=True, text=True,
                          check=True).stdout.split()
     assert out == ["6"], out
+    # (sixteen addresses at once: each its own six)
+    addresses = [hex(0x0A000001 + index) for index in range(16)]
+    out = subprocess.run([str(harness), "replies", "160", *addresses], capture_output=True, text=True,
+                         check=True).stdout.split()
+    assert out == ["6"] * 16, out
+
 
 def test_many_players(harness):
     started = Server(harness, players=36)
@@ -282,3 +305,13 @@ def test_encipher_matches_capture():
     # (a challenge from the real master (Custom Edition's, 20 characters):
     # its last group short, zero-filled and written whole, no '=')
     assert challenge_response(b"xSG7Cm6qc0632b5a08fe") == b"7yDP+7El21rL4jMZbxpiOCJ9sZ4A"
+
+
+def test_rules_panel_flags_match_capture(harness):
+    # (Custom Edition 1.0.10's own server, its built-in Slayer, answered a
+    # status query with player_flags 1128271876,2 and game_flags 26)
+    out = subprocess.run([str(harness), "statusflags"], capture_output=True, text=True, check=True).stdout.split("\n")
+    assert out[0] == "1128271876,2 26"
+    first = int(out[1].split(",")[0])
+    # (friendly fire off clears bits 25 and 26; team balance sets bit 29)
+    assert first == (1128271876 & ~(3 << 25)) | (1 << 29)
