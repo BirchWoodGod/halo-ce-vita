@@ -3001,10 +3001,15 @@ selected name and pips) */
 	/* the selected slot's name, top left (its 0x90230: "Grenade" for 0):
 	in from the screen's left edge 50 (a view on the left in split screen)
 	or 25, three lines down (one in a lower view), in the view's own
-	coordinates */
+	coordinates. Polished: in a full height view, under Halo's ammo and
+	health meters and its "Hold BACK for score" under them (its foot about
+	115 down); three lines down sat on the meters */
 	{
 		short left = view == 0 || view == 2 ? 50 : 25;
 		short top = (short)((view == 2 || view == 3 ? 1 : 3) * line_height + 5);
+
+		if (view == 4)
+			top = 118;
 
 		shadowrun_draw_text(font_index, 0, &hud_blue, top, left, window.y1, window.x1,
 			shadowrun_abilities_slot_name(shadowrun_abilities_selected(player_index)));
