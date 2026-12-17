@@ -823,7 +823,13 @@ static char const *source_tag_name(
 	struct forge_ai_source const *source,
 	long absolute)
 {
-	return (char const *)source_at(source, (unsigned long)source_instance(source, absolute)->name);
+	unsigned long name = (unsigned long)source_instance(source, absolute)->name;
+
+	/* (a name the checks found in a tag's data is their own empty one, not
+	in the tags: tag_validate.c. RNA Yard R6's map has two) */
+	if (name - address_of(source->tags) >= source->tag_data_size)
+		return (char const *)xbox_pointer(source_instance(source, absolute)->name);
+	return (char const *)source_at(source, name);
 }
 
 /* (the reach, or the renumbering when renumber) an element's references
@@ -1462,6 +1468,9 @@ static boolean source_keep(
 			continue;
 		definition = schema_root((unsigned long)instance->group_tag);
 		extent_add(&walk, (unsigned long)instance->base_address, (unsigned long)definition->size);
+		/* (a name in the tags: the checks' empty one is kept where it is,
+		source_tag_name) */
+		if ((unsigned long)instance->name - address_of(source->tags) < source->tag_data_size)
 		{
 			char const *name = source_tag_name(source, absolute);
 
@@ -1924,7 +1933,8 @@ static void source_table(
 		instances[table_index] = *instance;
 		instances[table_index].tag_index = source->new_index[absolute];
 		instances[table_index].base_address = (XPTR(void))kept_address(source, (unsigned long)instance->base_address);
-		instances[table_index].name = (XPTR(char))kept_address(source, (unsigned long)instance->name);
+		instances[table_index].name = (unsigned long)instance->name - address_of(source->tags) < source->tag_data_size ?
+			(XPTR(char))kept_address(source, (unsigned long)instance->name) : instance->name;
 	}
 	source->registered = TRUE;
 	for (index = 0; index < source->buffer_count; index++)
