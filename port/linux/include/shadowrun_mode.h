@@ -154,6 +154,9 @@ char const *shadowrun_mode_campaign_row_level(long row);
 /* a FASA arena's name as Halo Classic Hub names it in the mode (Dig Site),
 else NULL */
 char const *shadowrun_mode_map_name(char const *map);
+/* a map-select row's title where R6's menus name it "RNA Yard" wrongly:
+the right one, NULL to keep it */
+char const *shadowrun_mode_map_title(char const *map, char const *title);
 
 /* (game_engine_shadowrun.c) the rounds a team needs to win, 0 without
 Shadowrun's game type */
