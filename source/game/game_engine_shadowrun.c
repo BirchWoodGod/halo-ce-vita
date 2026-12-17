@@ -654,7 +654,10 @@ static void shadowrun_new_round(
 		{
 			struct shadowrun_player *round_player = shadowrun_player_get(iterator.datum_index);
 
-			players[shadowrun_team(player->team_index)]++;
+			/* port: a player who left counts for no lives (HCH: the quit
+			counted as players) */
+			if (!player->quit_out_of_game)
+				players[shadowrun_team(player->team_index)]++;
 			if (round_player)
 			{
 				long behind = player->statistics.deaths - player->statistics.kills[0];
@@ -1629,7 +1632,8 @@ boolean game_engine_shadowrun_resurrect(
 {
 	struct shadowrun_player *round_player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
 
-	if (!round_player)
+	/* (a player who left stays gone: its body is not used up) */
+	if (!round_player || player_get(player_index)->quit_out_of_game)
 		return FALSE;
 	round_player->resurrected = TRUE;
 	round_player->resurrect_position = *position;
