@@ -1239,7 +1239,7 @@ void draw_unicode_string(
 		short break_string_index = 0;
 		short break_line_width;
 		short previous_result = NONE;
-		short segment_end_index;
+		short segment_end_index = segment_start_index;
 		boolean done = FALSE;
 		rectangle2d line_bounds = *bounds;
 
@@ -1310,6 +1310,12 @@ void draw_unicode_string(
 						{
 							segment_end_index = break_string_index;
 							line_width = break_line_width;
+							wrapped = TRUE;
+						}
+						else if (segment_end_index > segment_start_index && font_uses_packed_character_codes(state.font_header))
+						{
+							/* Packed Japanese strings can run without a word break.
+							Draw the fitted glyphs and retry this one on the next line. */
 							wrapped = TRUE;
 						}
 						done = TRUE;
