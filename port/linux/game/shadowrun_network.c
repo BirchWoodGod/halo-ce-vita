@@ -25,7 +25,9 @@ player's absolute index, flags (last defender 0x01, zombie 0x02, ghost
 magic kills (u16), deaths (u8), death round (i16), selected slot (u8),
 abilities (u32, a bit each), tech levels (16 x u8), essence (u16, x256),
 held essence (u8), cooldown (u8), casts (u8), the last cast's slot (u8),
-the player's last request taken (u16).
+the player's last request taken (u16). After the entries, added later
+and read only when there: each entry's race (u8, the same order); a reader
+without it checks only that the entries fit, so it passes them over.
 
 Request: version, count, then each (8 bytes): number (u16), the player's
 absolute index (u8), kind (u8: shadowrun_network.h), argument (i32: a
@@ -174,6 +176,7 @@ static void shadowrun_network_send_state(
 {
 	struct shadowrun_network_round round;
 	byte message[SHADOWRUN_NETWORK_PAYLOAD];
+	byte races[SHADOWRUN_NETWORK_PAYLOAD / SHADOWRUN_NETWORK_ENTRY_SIZE + 1];
 	struct data_iterator iterator;
 	struct player_datum *player;
 	int size, count = 0;
@@ -204,11 +207,13 @@ static void shadowrun_network_send_state(
 	{
 		int written;
 
-		if (size + SHADOWRUN_NETWORK_ENTRY_SIZE > SHADOWRUN_NETWORK_PAYLOAD)
+		/* (room for the entry and every entry's race after them) */
+		if (size + SHADOWRUN_NETWORK_ENTRY_SIZE + count + 1 > SHADOWRUN_NETWORK_PAYLOAD)
 		{
 			/* (a full datagram: the rest in the next, with the same round) */
 			message[20] = (byte)count;
-			delta_peer_game_send_shadowrun_state(-1, message, size);
+			csmemcpy(message + size, races, count);
+			delta_peer_game_send_shadowrun_state(-1, message, size + count);
 			size = SHADOWRUN_NETWORK_HEADER_SIZE;
 			count = 0;
 		}
@@ -216,11 +221,13 @@ static void shadowrun_network_send_state(
 		if (written)
 		{
 			size += written;
+			races[count] = (byte)PIN(shadowrun_abilities_race(iterator.datum_index), 0, 0xFF);
 			count++;
 		}
 	}
 	message[20] = (byte)count;
-	delta_peer_game_send_shadowrun_state(-1, message, size);
+	csmemcpy(message + size, races, count);
+	delta_peer_game_send_shadowrun_state(-1, message, size + count);
 }
 
 /* a machine's requests: each of its own players' newer than the last
@@ -391,6 +398,10 @@ static void shadowrun_network_client_state(
 		abilities.casts = at[38];
 		abilities.cast_slot = at[39];
 		shadowrun_abilities_network_set(player_index, &abilities, selection_pending);
+		/* (its race, when its host sends them) */
+		if (size >= SHADOWRUN_NETWORK_HEADER_SIZE + count * (SHADOWRUN_NETWORK_ENTRY_SIZE + 1))
+			shadowrun_abilities_network_set_race(player_index,
+				bytes[SHADOWRUN_NETWORK_HEADER_SIZE + count * SHADOWRUN_NETWORK_ENTRY_SIZE + index]);
 	}
 	shadowrun_network.states++;
 	if (!shadowrun_network.state_heard)

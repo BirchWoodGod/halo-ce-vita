@@ -390,6 +390,7 @@ static void shadowrun_race_apply(long unit_index);
 long shadowrun_campaign_loadout(void);
 boolean shadowrun_abilities_apply_loadout(long player_index, long loadout);
 static void shadowrun_race_update(long unit_index, struct unit_datum *unit, struct shadowrun_unit_abilities *abilities);
+static void shadowrun_race_head_update(long unit_index, struct unit_datum *unit, struct shadowrun_unit_abilities *abilities);
 static void shadowrun_unit_abilities_clear(struct shadowrun_unit_abilities *abilities, long unit_index);
 
 static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
@@ -2558,6 +2559,8 @@ static void shadowrun_client_unit_update(
 	}
 	if (abilities->ghost)
 		SET_FLAG(unit->unit.flags, _unit_active_camouflaged_bit, TRUE);
+	/* (its race's head, from the race in the host's state) */
+	shadowrun_race_head_update(unit_index, unit, abilities);
 	if (abilities->spirit_animal)
 	{
 		abilities->grow_ticks = MIN(abilities->grow_ticks + 1, 15);
@@ -4764,6 +4767,52 @@ static void shadowrun_antimagic_field_update(
 	}
 }
 
+/* its race's head (the 2005 build's 0x1740D0 to 0x16C670): made and kept
+on the unit's head marker, on the host and, from the race in its host's
+state, on a network client (the head is scenery, which the netcode does
+not send) */
+static void shadowrun_race_head_update(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities)
+{
+	byte const *race = shadowrun_unit_level(unit);
+	long head_definition = race ? *(long const *)(race + 0x110) : NONE;
+	boolean dead = TEST_FLAG(unit->object.damage_flags, _object_dead_bit);
+
+	if (!race)
+		return;
+	if (abilities->head_definition != head_definition + 1 ||
+		(abilities->head_index != NONE && !object_try_and_get(abilities->head_index)))
+	{
+		if (abilities->head_index != NONE && object_try_and_get(abilities->head_index))
+			object_delete(abilities->head_index);
+		abilities->head_index = NONE;
+		abilities->head_definition = head_definition + 1;
+		if (head_definition != NONE && !dead)
+		{
+			struct object_placement_data data;
+
+			object_placement_data_new(&data, head_definition, unit_index);
+			data.position = unit->object.position;
+			abilities->head_index = object_new(&data);
+			if (abilities->head_index != NONE)
+			{
+				struct object_marker marker;
+				short markers = object_get_marker_by_name(unit_index, "head", &marker, 1);
+
+				object_attach_to_marker(unit_index, "head", abilities->head_index, "");
+				shadowrun_mode_log("race: unit %08lX's %s head %08lX (%d head markers, at %.2f %.2f %.2f; the unit at %.2f %.2f %.2f)",
+					(unsigned long)unit_index,
+					shadowrun_abilities_race_name(shadowrun_player_race(unit->unit.player_index)),
+					(unsigned long)abilities->head_index, (int)markers,
+					marker.matrix.position.x, marker.matrix.position.y, marker.matrix.position.z,
+					unit->object.position.x, unit->object.position.y, unit->object.position.z);
+			}
+		}
+	}
+}
+
 /* its race each tick (the 2005 build's unit_update_sr 0x17DF10, at its
 0x17E4CF), from the race's flags (0xFC):
 - its head (0x1740D0 to 0x16C670): the race's scenery (0x104, its index
@@ -4796,42 +4845,13 @@ static void shadowrun_race_update(
 {
 	byte const *race = shadowrun_unit_level(unit);
 	unsigned long flags = race ? *(unsigned long const *)(race + 0xFC) : 0;
-	long head_definition = race ? *(long const *)(race + 0x110) : NONE;
 	boolean dead = TEST_FLAG(unit->object.damage_flags, _object_dead_bit);
 	real vitality = unit->object.body_vitality + unit->object.shield_vitality;
 
 	if (!race)
 		return;
 	/* (its head) */
-	if (abilities->head_definition != head_definition + 1 ||
-		(abilities->head_index != NONE && !object_try_and_get(abilities->head_index)))
-	{
-		if (abilities->head_index != NONE && object_try_and_get(abilities->head_index))
-			object_delete(abilities->head_index);
-		abilities->head_index = NONE;
-		abilities->head_definition = head_definition + 1;
-		if (head_definition != NONE && !dead)
-		{
-			struct object_placement_data data;
-
-			object_placement_data_new(&data, head_definition, unit_index);
-			data.position = unit->object.position;
-			abilities->head_index = object_new(&data);
-			if (abilities->head_index != NONE)
-			{
-				struct object_marker marker;
-				short markers = object_get_marker_by_name(unit_index, "head", &marker, 1);
-
-				object_attach_to_marker(unit_index, "head", abilities->head_index, "");
-				shadowrun_mode_log("race: unit %08lX's %s head %08lX (%d head markers, at %.2f %.2f %.2f; the unit at %.2f %.2f %.2f)",
-					(unsigned long)unit_index,
-					shadowrun_abilities_race_name(shadowrun_player_race(unit->unit.player_index)),
-					(unsigned long)abilities->head_index, (int)markers,
-					marker.matrix.position.x, marker.matrix.position.y, marker.matrix.position.z,
-					unit->object.position.x, unit->object.position.y, unit->object.position.z);
-			}
-		}
-	}
+	shadowrun_race_head_update(unit_index, unit, abilities);
 	if (dead)
 	{
 		abilities->last_vitality = -1.0f;
@@ -4944,6 +4964,28 @@ long shadowrun_abilities_race(
 	long player_index)
 {
 	return shadowrun_player_race(player_index);
+}
+
+/* a network client: a player's race from its host's state (its size now,
+its head as its unit updates; the host gives the money) */
+void shadowrun_abilities_network_set_race(
+	long player_index,
+	long race)
+{
+	long absolute_index = player_index == NONE ? NONE : DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	if (!player || !VALID_INDEX(absolute_index, HALO_PORT_MAXIMUM_NETWORK_PLAYERS) ||
+		race < 0 || race >= shadowrun_abilities_race_count(player_index) ||
+		shadowrun_player_races[absolute_index] == race)
+	{
+		return;
+	}
+	shadowrun_player_races[absolute_index] = race;
+	if (player->unit_index != NONE && object_try_and_get(player->unit_index))
+		shadowrun_race_apply(player->unit_index);
+	shadowrun_mode_log("network: player %08lX is a %s (the host's)", (unsigned long)player_index,
+		shadowrun_abilities_race_name(race));
 }
 
 /* its race page's pick (its 0x93A90 with 0x413CF5 set): the race's money

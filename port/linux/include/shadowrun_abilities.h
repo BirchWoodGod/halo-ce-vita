@@ -145,6 +145,7 @@ race's name, the player's, its pick (FALSE refused) */
 long shadowrun_abilities_race_count(long player_index);
 char const *shadowrun_abilities_race_name(long race);
 long shadowrun_abilities_race(long player_index);
+void shadowrun_abilities_network_set_race(long player_index, long race);
 boolean shadowrun_abilities_set_race(long player_index, long race);
 /* the 2005 build's loadouts (its matg's 0x600 block): their count, a name,
 one given to a player, the console's cheats_loadout */
