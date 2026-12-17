@@ -66,6 +66,9 @@ extern char main_framerate_memory[32];
 #ifdef __APPLE__
 #include <sys/sysctl.h>
 #endif
+#ifdef HALO_ANDROID
+#include <android/native_window.h>
+#endif
 
 /* ---------- the testers' numbers (debug.bgfx_telemetry)
 
@@ -687,8 +690,12 @@ static struct
 	unsigned long reset_flags;
 #ifdef HALO_ANDROID
 	/* the window's ANativeWindow bgfx draws on (bg_window_update): Android
-	makes the window a new one when the app comes back from the background */
+	makes the window a new one when the app comes back from the background.
+	Held (bg_native_window_take), as is the one before it for a few frames
+	after it was replaced (native_window_old) */
 	void *native_window;
+	void *native_window_old;
+	unsigned native_window_old_frames;
 #endif
 
 	/* the bound targets: their frame buffer, pixels a unit and pixels */
@@ -6813,6 +6820,40 @@ just after, as a window is resized, are not counted against the start
 (bg_swap_chain_check) */
 static double bg_asked_at;
 
+#ifdef HALO_ANDROID
+/* bgfx is given the window's ANativeWindow, which SDL lets go of as the app
+goes to the background. When Vulkan then says the surface is lost, bgfx
+makes the surface again on the window it was last given, before the game
+has a new one to give it: on a window already freed that crashed inside the
+Vulkan loader (game issue #2826). So the window given to bgfx is held here
+until bgfx has had a new one for a few frames: on the old one Vulkan only
+fails to make a surface, which bgfx takes as the surface lost and tries
+again, until the app comes back and bgfx is given the new window */
+static void bg_native_window_take(void *native)
+{
+	if (native == bg.native_window)
+		return;
+	if (native)
+		ANativeWindow_acquire((ANativeWindow *)native);
+	if (bg.native_window_old)
+		ANativeWindow_release((ANativeWindow *)bg.native_window_old);
+	bg.native_window_old = bg.native_window;
+	bg.native_window_old_frames = 0;
+	bg.native_window = native;
+}
+
+/* the window before the one bgfx has now let go of, once bgfx has drawn a
+few frames (its render thread's included) on the new one */
+static void bg_native_window_old_check(void)
+{
+	if (bg.native_window_old && ++bg.native_window_old_frames > 4)
+	{
+		ANativeWindow_release((ANativeWindow *)bg.native_window_old);
+		bg.native_window_old = NULL;
+	}
+}
+#endif
+
 static void bg_window_update(void)
 {
 	int width = 0, height = 0;
@@ -6828,6 +6869,8 @@ static void bg_window_update(void)
 	void *native = SDL_GetPointerProperty(SDL_GetWindowProperties(bg.window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER,
 		NULL);
 	BOOL native_changed = native && native != bg.native_window;
+
+	bg_native_window_old_check();
 #else
 	const BOOL native_changed = FALSE;
 #endif
@@ -6853,7 +6896,7 @@ static void bg_window_update(void)
 	if (native_changed)
 	{
 		platform_log("bgfx: the window has a new surface (the app came back): Vulkan's swap chain made again on it");
-		bg.native_window = native;
+		bg_native_window_take(native);
 	}
 #endif
 	/* (back and forth: HDR10 given up, game issue #2206) */
@@ -10158,7 +10201,7 @@ static BOOL bg_start(bgfx_renderer_type_t type, int width, int height)
 		init.swapChain.nwh = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
 #elif defined(HALO_ANDROID)
 		init.swapChain.nwh = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, NULL);
-		bg.native_window = init.swapChain.nwh;
+		bg_native_window_take(init.swapChain.nwh);
 #else
 		if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0)
 		{
