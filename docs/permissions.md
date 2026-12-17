@@ -68,6 +68,16 @@ authors.
   2026-10-27, GPL-3.0-or-later after. Many of Project Ark's Halo 2 rules (AI,
   scripts, units, vehicles, damage, weapons, emblems, medals) were written
   from what it shows Halo 2 does; none of its code is in this tree.
+- **Xenia** (Ben Vanik and contributors), BSD-3-Clause: Project Ark's Halo 3
+  reads the Xbox 360's tiled textures with a restatement of Xenia's
+  `GetTiledOffset2D` (`port/linux/game/ark/h3_x360.c`, `tiled_offset`); its
+  notice is there and the license's full text is
+  [LICENSES/BSD-3-Clause-Xenia.txt](../LICENSES/BSD-3-Clause-Xenia.txt).
+- **Assembly** (XboxChaos, GPL-3.0): the public Halo 3 plugin layouts
+  (field offsets and sizes) are Project Ark's Halo 3 data-format map,
+  checked against the player's own maps. `tools/h3_x360_tables.py` reads them
+  into `port/linux/game/ark/h3_x360_tags.inc` (offsets, sizes and kinds only);
+  none of Assembly's code or text is in this tree.
 - **Third-party libraries, fonts and art** in `port/third_party`,
   `port/assets` and `port/linux/ui/fonts`: their licenses sit beside them.
 

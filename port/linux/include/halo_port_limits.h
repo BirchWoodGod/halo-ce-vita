@@ -69,6 +69,11 @@ this before any of them is read) */
 
 #include "halo_port_features.h"
 
+/* ---------- Project Ark's hooks in the shared code: nothing without HALO_ARK
+(ark_hooks.h) */
+
+#include "ark_hooks.h"
+
 /* ---------- a dedicated server's bots, a module of their own: the shared
 code's hooks for them, nothing without the module (server_bots_hooks.h) */
 

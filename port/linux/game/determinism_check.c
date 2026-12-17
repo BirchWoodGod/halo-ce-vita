@@ -388,6 +388,32 @@ static unsigned long long determinism_hash(
 #define DETERMINISM_HASH_START 0xCBF29CE484222325ULL
 #define HASH_FIELD(hash, field) ((hash) = determinism_hash((hash), &(field), sizeof(field)))
 
+/* every object's index, tag, parent, position, velocities, facing and
+vitality, into hash; count, how many there are (a statement block: the
+tick's check, and Project Ark's state trace, determinism_check_objects_hash) */
+#define HASH_OBJECTS(hash, count) \
+	{ \
+		struct object_iterator objects; \
+ \
+		object_iterator_new(&objects, _object_mask_all, 0); \
+		while (object_iterator_next(&objects)) \
+		{ \
+			struct object_datum *object = object_get(objects.index); \
+ \
+			HASH_FIELD(hash, objects.index); \
+			HASH_FIELD(hash, object->definition_index); \
+			HASH_FIELD(hash, object->object.parent_object_index); \
+			HASH_FIELD(hash, object->object.position); \
+			HASH_FIELD(hash, object->object.translational_velocity); \
+			HASH_FIELD(hash, object->object.angular_velocity); \
+			HASH_FIELD(hash, object->object.forward); \
+			HASH_FIELD(hash, object->object.up); \
+			HASH_FIELD(hash, object->object.body_vitality); \
+			HASH_FIELD(hash, object->object.shield_vitality); \
+			(count)++; \
+		} \
+	}
+
 /* the tick loop (game_time.c), after each tick */
 void determinism_check_tick_end(
 	void)
@@ -400,6 +426,11 @@ void determinism_check_tick_end(
 	long object_count = 0;
 	long tick;
 
+#ifdef HALO_ARK
+	/* (Project Ark's builds: the per-tick state trace, HALO_STATE_TRACE, with
+	or without the check - port/linux/game/ark/ark_state_trace.c) */
+	{ void ark_state_trace_tick(void); ark_state_trace_tick(); }
+#endif
 	if (!determinism_active() || !determinism_globals.started || main_menu_is_active())
 		return;
 	/* (the tick just run: game_time_get has moved past it) */
@@ -441,27 +472,7 @@ void determinism_check_tick_end(
 
 		HASH_FIELD(scores_hash, can_score);
 	}
-	{
-		struct object_iterator objects;
-
-		object_iterator_new(&objects, _object_mask_all, 0);
-		while (object_iterator_next(&objects))
-		{
-			struct object_datum *object = object_get(objects.index);
-
-			HASH_FIELD(objects_hash, objects.index);
-			HASH_FIELD(objects_hash, object->definition_index);
-			HASH_FIELD(objects_hash, object->object.parent_object_index);
-			HASH_FIELD(objects_hash, object->object.position);
-			HASH_FIELD(objects_hash, object->object.translational_velocity);
-			HASH_FIELD(objects_hash, object->object.angular_velocity);
-			HASH_FIELD(objects_hash, object->object.forward);
-			HASH_FIELD(objects_hash, object->object.up);
-			HASH_FIELD(objects_hash, object->object.body_vitality);
-			HASH_FIELD(objects_hash, object->object.shield_vitality);
-			object_count++;
-		}
-	}
+	HASH_OBJECTS(objects_hash, object_count)
 	all_hash = DETERMINISM_HASH_START;
 	HASH_FIELD(all_hash, seed);
 	HASH_FIELD(all_hash, players_hash);
@@ -496,6 +507,27 @@ boolean determinism_check_replaying(
 {
 	return determinism_active() && determinism_globals.mode == _determinism_replay;
 }
+
+#ifdef HALO_ARK
+/* (Project Ark's state trace, port/linux/game/ark/ark_state_trace.c) the
+check's hash, and its hash of every object */
+unsigned long long determinism_check_hash(
+	unsigned long long hash,
+	void const *data,
+	size_t size)
+{
+	return determinism_hash(hash, data, size);
+}
+
+unsigned long long determinism_check_objects_hash(
+	long *count)
+{
+	unsigned long long objects_hash = DETERMINISM_HASH_START;
+
+	HASH_OBJECTS(objects_hash, *count)
+	return objects_hash;
+}
+#endif
 
 #else
 
