@@ -263,6 +263,10 @@ static struct
 	long update_number;
 	struct player_action action;
 	unsigned long pending_control_flags;
+	/* (this client's game time when the latest came, and whether a
+	silence lets go of it: update_client_handle_relayed_action) */
+	long received_time;
+	boolean let_go_when_silent;
 } update_client_relayed_actions[MAXIMUM_NUMBER_OF_PLAYERS];
 
 /* ... the host: the last tick of each client machine's player's it has
@@ -759,6 +763,22 @@ static boolean update_client_dequeue_distributed(
 			action = update_client_relayed_actions[queue_index].action;
 			action.control_flags |= update_client_relayed_actions[queue_index].pending_control_flags;
 			update_client_relayed_actions[queue_index].pending_control_flags = 0;
+			/* port: another player's action the host has stopped relaying
+			(its datagrams lost, or the player dead, as the host relays no
+			action for a player with no living unit) has its trigger and
+			buttons let go after the same third of a second the host holds
+			a silent client's input (update_server_next_update): held, the
+			last one kept firing the player's weapon here, shots the host
+			never fired, until the next relayed action came. Where they
+			face and move is kept: the host's unit states put them right */
+			if (update_client_relayed_actions[queue_index].let_go_when_silent &&
+				game_time_initialized() &&
+				game_time_get() - update_client_relayed_actions[queue_index].received_time >
+					DISTRIBUTED_INPUT_SILENCE_TICKS)
+			{
+				action.primary_trigger = 0.f;
+				action.control_flags &= LATCHED_CONTROL_FLAGS;
+			}
 		}
 		actions[queue_index].control_flags = action.control_flags & ~queue->latched_control_flags;
 		queue->latched_control_flags = action.control_flags & LATCHED_CONTROL_FLAGS;
@@ -1233,7 +1253,8 @@ void update_client_handle_relayed_action(
 	long update_number,
 	struct player_action const *action,
 	unsigned short const *control_flags,
-	short count)
+	short count,
+	boolean let_go_when_silent)
 {
 	if (player_index < 0 || player_index >= MAXIMUM_NUMBER_OF_PLAYERS || count <= 0 || !distributed_action_valid(action))
 		return;
@@ -1243,6 +1264,10 @@ void update_client_handle_relayed_action(
 	{
 		update_client_relayed_actions[player_index].action = *action;
 	}
+	/* (an update already had still says the host is relaying) */
+	update_client_relayed_actions[player_index].received_time =
+		game_time_initialized() ? game_time_get() : 0;
+	update_client_relayed_actions[player_index].let_go_when_silent = let_go_when_silent;
 }
 
 boolean update_client_distributed_input(

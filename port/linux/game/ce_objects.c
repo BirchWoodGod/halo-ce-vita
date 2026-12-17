@@ -62,7 +62,7 @@ boolean tag_index_is_group(long tag_index, long group_tag);
 void network_player_attach_unit(long player_index, long unit_index);
 void network_player_detach_unit(long player_index);
 void update_client_handle_relayed_action(short player_index, long update_number, struct player_action const *action,
-	unsigned short const *control_flags, short count);
+	unsigned short const *control_flags, short count, boolean let_go_when_silent);
 
 enum
 {
@@ -721,7 +721,7 @@ static void remote_action(long player_index, const struct ce_delta *delta)
 	control_flags = (unsigned short)action.control_flags;
 	ce_objects.action_number[player]++;
 	update_client_handle_relayed_action((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index),
-		ce_objects.action_number[player], &action, &control_flags, 1);
+		ce_objects.action_number[player], &action, &control_flags, 1, FALSE);
 }
 
 /* a remote player's place: its unit's, or its vehicle's motion (read in

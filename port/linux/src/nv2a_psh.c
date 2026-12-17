@@ -435,7 +435,9 @@ static void texture_stage(struct xgpu_text *text, const struct nv2a_pixel_shader
 			xgpu_text_append(text,
 				"\t{\n\t\tvec2 uv = (%s).xy * texture_scale[0].xy;\n"
 				"\t\tivec2 size = textureSize(tex0, 0);\n"
-				"\t\tivec2 pixel = clamp(ivec2(floor(uv * vec2(size))), ivec2(0), size - 1);\n"
+				/* (clamped as floats: a compiler with no integer clamp,
+				Wine's "Gladio": #2827) */
+				"\t\tivec2 pixel = ivec2(clamp(floor(uv * vec2(size)), vec2(0.0), vec2(size - 1)));\n"
 				"\t\tfloat threshold = texelFetch(tex0, pixel, 0).r;\n"
 				"\t\tif (threshold > 0.0) t0.rb = vec2(threshold);\n\t}\n", coordinates);
 		}

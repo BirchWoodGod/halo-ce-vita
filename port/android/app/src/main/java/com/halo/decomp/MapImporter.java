@@ -8,6 +8,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.view.WindowManager;
 import android.widget.TextView;
@@ -15,6 +16,7 @@ import android.widget.TextView;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -227,42 +229,14 @@ final class MapImporter {
                 report.skipped.add(name + ": " + error);
             return;
         }
+        if (endsWith(name, ".zip")) {
+            importZip(activity, uri, name, dataRoot, report, status, packs);
+            return;
+        }
         try (InputStream input = activity.getContentResolver().openInputStream(uri)) {
             if (input == null)
                 throw new IOException("it could not be opened");
-            if (endsWith(name, ".zip")) {
-                int found = 0;
-                Group group = new Group(name);
-                try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(input))) {
-                    for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
-                        String entryName = baseName(entry.getName());
-                        if (!entry.isDirectory() && endsWith(entryName, ".lua")) {
-                            found++;
-                            try {
-                                importScript(zip, entry.getName(), dataRoot, report);
-                            } catch (IOException e) {
-                                report.skipped.add(name + ": " + entryName + ": " + e.getMessage());
-                            }
-                            continue;
-                        }
-                        if (!entry.isDirectory() && entryName.equalsIgnoreCase("maplist.txt")) {
-                            group.maplist = readSmall(zip);
-                            continue;
-                        }
-                        if (entry.isDirectory() || !(endsWith(entryName, ".map") || endsWith(entryName, ".yelo")))
-                            continue;
-                        found++;
-                        try {
-                            importMap(zip, entryName, dataRoot, report, status, name + ": ", group);
-                        } catch (IOException e) {
-                            report.skipped.add(name + ": " + entryName + ": " + e.getMessage());
-                        }
-                    }
-                }
-                placeXboxMaps(group, dataRoot, packs, report);
-                if (found == 0)
-                    report.skipped.add(name + ": no .map or .lua files in it");
-            } else if (endsWith(name, ".map") || endsWith(name, ".yelo")) {
+            if (endsWith(name, ".map") || endsWith(name, ".yelo")) {
                 importMap(input, name, dataRoot, report, status, "", loose);
             } else if (name.equalsIgnoreCase("maplist.txt")) {
                 loose.maplist = readSmall(input);
@@ -274,6 +248,71 @@ final class MapImporter {
         } catch (IOException | RuntimeException e) {
             report.skipped.add(name + ": " + e.getMessage());
         }
+    }
+
+    /**
+     * A .zip's maps, scripts and maplist.txt. It is read by its directory at
+     * its end (ZipEntries), which reads any zip, a streamed one too; only a
+     * file that can't be read in place (a cloud file handed over as a pipe)
+     * is read from the start with ZipInputStream.
+     */
+    private static void importZip(Activity activity, Uri uri, String name, File dataRoot, Report report,
+            Status status, Packs packs) {
+        int[] found = { 0 };
+        Group group = new Group(name);
+        ZipEntries.Visitor visitor = (path, directory, source) -> {
+            String entryName = baseName(path);
+            if (directory)
+                return;
+            boolean script = endsWith(entryName, ".lua");
+            boolean map = endsWith(entryName, ".map") || endsWith(entryName, ".yelo");
+            boolean maplist = entryName.equalsIgnoreCase("maplist.txt");
+            if (!script && !map && !maplist)
+                return;
+            if (!maplist)
+                found[0]++;
+            try (InputStream data = source.open()) {
+                if (script)
+                    importScript(data, path, dataRoot, report);
+                else if (map)
+                    importMap(data, entryName, dataRoot, report, status, name + ": ", group);
+                else
+                    group.maplist = readSmall(data);
+            } catch (IOException e) {
+                report.skipped.add(name + ": " + entryName + ": " + e.getMessage());
+            }
+        };
+        try (ParcelFileDescriptor descriptor = activity.getContentResolver().openFileDescriptor(uri, "r")) {
+            if (descriptor == null)
+                throw new IOException("it could not be opened");
+            if (descriptor.getStatSize() >= 0) {
+                try (FileInputStream file = new FileInputStream(descriptor.getFileDescriptor())) {
+                    ZipEntries.read(file.getChannel(), visitor);
+                }
+            } else {
+                try (InputStream input = new ParcelFileDescriptor.AutoCloseInputStream(descriptor.dup());
+                     ZipInputStream zip = new ZipInputStream(new BufferedInputStream(input))) {
+                    for (ZipEntry entry; (entry = zip.getNextEntry()) != null; ) {
+                        InputStream data = new java.io.FilterInputStream(zip) {
+                            @Override
+                            public void close() {
+                                // (the zip stays open for its next file)
+                            }
+                        };
+                        visitor.entry(entry.getName(), entry.isDirectory(), () -> data);
+                    }
+                }
+            }
+        } catch (java.util.zip.ZipException e) {
+            report.skipped.add(name + ": couldn't read this zip (" + e.getMessage() + ")");
+            return;
+        } catch (IOException | RuntimeException e) {
+            report.skipped.add(name + ": " + e.getMessage());
+            return;
+        }
+        placeXboxMaps(group, dataRoot, packs, report);
+        if (found[0] == 0)
+            report.skipped.add(name + ": no .map or .lua files in it");
     }
 
     /** the most a script, or a module, may be (the game reads 4 MB at most) */

@@ -1019,6 +1019,9 @@ static const char *const display_lines[] =
 	"#MENUS", "display.menus", "display.menus_engine", "display.theme", "delta.guide_background",
 	"#BUTTONS", "input.button_style", "input.button_look", "input.hud_buttons",
 	"#VIEW", "display.field_of_view", "display.max_fps",
+	/* (Apple's Metal HUD, the frame rate's and frame time's: macOS with
+	Metal only, row_shown; NEEDS A RESTART, as it is read at the start, #2746) */
+	"display.metal_hud",
 	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.scoreboard_icons",
 	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks", "display.ragdolls",
 	"display.developer_flames",
@@ -1926,8 +1929,16 @@ static const struct
 	{ "display.direct_camera", "INSTANT AIM", "The view turns in the same frame you move.", NULL, NULL, NULL },
 	{ "display.custom_edition_far_clip", "CE FAR CLIP", "Draw Custom Edition maps to 2250, as Chimera does.", NULL,
 	  NULL, NULL },
+	/* (halo_port_capacity.h's HALO_PORT_MAXIMUM_PARTICLES: a build with
+	the console's tables, configure.py --console-limits, or the original
+	Xbox's, holds 1024 at most) */
+#if defined(HALO_CONSOLE_LIMITS) || defined(HALO_XBOX_CONSOLE)
+	{ "display.particle_limit", "PARTICLES", "The most particles at once. The Xbox's was 1024.", "512|1024",
+	  NULL, NULL },
+#else
 	{ "display.particle_limit", "PARTICLES", "The most particles at once. The Xbox's was 1024.",
 	  "512|1024|2048|4096", NULL, NULL },
+#endif
 	{ "display.particle_ticks", "30 HZ PARTICLES", "Move loose particles 30 times a second, as the Xbox did.", NULL,
 	  NULL, NULL },
 	{ "display.dynamic_light_limit", "DYNAMIC LIGHTS", "The most lights from shots and explosions at once.",

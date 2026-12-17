@@ -170,6 +170,42 @@ Then open `http://127.0.0.1:8080/` in your browser. Nothing else needs to be
 open. For HTTPS on a public address, with the server's own certificate or
 yours, see [Remote access, safely](moderation.md#remote-access-safely).
 
+## Send commands
+
+Commands such as `sv_players`, `sv_kick`, `sv_map` and `sv_welcome` work
+the same from anywhere. `help` lists them, and `help sv_kick` explains one.
+Where you type them depends on how the server runs:
+
+| The server runs | Send commands |
+|-----|----------|
+| In a terminal | Type them in that terminal. |
+| With Docker | `docker attach <container>`, type them, then leave with Ctrl+P then Ctrl+Q. Ctrl+C there stops the server. |
+| In a window on Windows | Type them in its window. |
+| As a systemd or Windows service | The control panel (its tabs do most of what the commands do), or any command through the control API with `curl` ([admin.md](admin.md#the-control-api)). A service has no console to type into. |
+
+For commands you want every time, put them in a startup file
+(`HALO_DEDICATED_COMMANDS`, [admin.md](admin.md#startup-commands)).
+
+The control API needs the token the server printed the first time the API
+was on. It is printed once: on the console, in `docker compose logs`, or in
+`logs\server-output.txt` for a Windows service. Lost it? Delete
+`control_credentials.txt` in the data folder and restart the server for a
+new one ([The token](admin.md#the-token)).
+
+## Welcome players
+
+Players can get a line in their chat as they join. There are three
+settings, one for each kind of player:
+
+| Setting | Who sees it |
+|-----|----------|
+| `welcome` (`sv_welcome <text>`) | Chupathingy players (with Server Messages on, the default), and OpenCE players while the server allows chat. None until you set it. |
+| `opence_welcome` | OpenCE players: one extra line, a few seconds after they first spawn, that this is a Chupathingy server. Off unless you turn it on. |
+| `ce_welcome` (`HALO_DEDICATED_CE_WELCOME`) | Custom Edition players (when the server takes them): one line, a minute into their first game. On by default, with a line about cross-play. |
+
+For most servers, `sv_welcome` is the one to set. It is saved and works at
+once. [Settings](settings.md) has the details of each.
+
 ## Link it to your profile
 
 Linking is optional. A linked server shows on your profile under My

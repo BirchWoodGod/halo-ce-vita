@@ -3860,7 +3860,7 @@ static void distributed_handle_actions(
 		action.desired_grenade_index = relayed.desired_grenade_index;
 		action.desired_zoom_level = relayed.desired_zoom_level;
 		update_client_handle_relayed_action(relayed.player_index, update_number, &action,
-			relayed.control_flags, DISTRIBUTED_INPUT_HISTORY);
+			relayed.control_flags, DISTRIBUTED_INPUT_HISTORY, TRUE);
 	}
 }
 
