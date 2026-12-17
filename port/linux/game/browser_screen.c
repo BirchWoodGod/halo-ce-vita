@@ -120,6 +120,7 @@ the right button is B.
 #include "../src/playlist_download.h"
 #include "../src/ui_overlay.h"
 #include "loading_screen.h"
+#include "shadowrun_mode.h"
 #include "lobby_screen.h"
 #include "halo_ui_map_list.h"
 #include "halo_ui_pointer.h"
@@ -2327,6 +2328,10 @@ static char const *game_type_blocker(
 	}
 	if (game->engine >= 0 && game->engine <= last)
 		return NULL;
+	/* (a Shadowrun game: joined in Shadowrun mode; any other copy is told
+	what it needs, as the host would tell it: shadowrun_mode.h) */
+	if (game->engine == game_engine_shadowrun)
+		return shadowrun_mode_active() ? NULL : SHADOWRUN_MODE_NEEDS_SHADOWTHINGY;
 	return game->engine == game_engine_bomb ? JOIN_REASON_NEEDS_BOMB : JOIN_REASON_NEEDS_UPDATE;
 }
 
