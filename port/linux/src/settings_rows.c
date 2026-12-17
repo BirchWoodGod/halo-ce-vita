@@ -1002,6 +1002,9 @@ static const char *const display_lines[] =
 	"#MENUS", "display.menus", "display.menus_engine", "display.theme", "delta.guide_background",
 	"#BUTTONS", "input.button_style", "input.button_look", "input.hud_buttons",
 	"#VIEW", "display.field_of_view", "display.max_fps",
+	/* (Apple's Metal HUD, the frame rate's and frame time's: macOS with
+	Metal only, row_shown; NEEDS A RESTART, as it is read at the start, #2746) */
+	"display.metal_hud",
 	"#HUD", "display.reticle_scale", "display.crosshair_position", "display.ping_meter", "display.scoreboard_icons",
 	"#EFFECTS", "display.first_person_weapon", "display.camo_weapon_fix", "display.plasma_sparks", "display.ragdolls",
 	"display.developer_flames",
