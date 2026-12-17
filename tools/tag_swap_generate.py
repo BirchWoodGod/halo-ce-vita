@@ -879,6 +879,11 @@ def schema_records_typedef(records: Dict[str, List[Tuple[int, Node]]], name: str
 def schema_record(records: Dict[str, List[Tuple[int, Node]]], type_: str) -> Optional[str]:
     if type_.startswith(("struct ", "union ")):
         return type_
+    # (a scalar typedef is the scalar: `word` is a detail object count, not
+    # the drop-down console's own `struct word` (console_shell.c), which
+    # made the counts three longs)
+    if type_ in SCALARS:
+        return type_
     return schema_records_typedef(records, type_)
 
 
