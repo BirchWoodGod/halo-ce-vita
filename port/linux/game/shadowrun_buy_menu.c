@@ -2195,6 +2195,16 @@ static void shadowrun_draw_text(
 	for (index = 0; text[index] && index < (long)NUMBEROF(wide) - 1; index++)
 		wide[index] = (wchar_t)(unsigned char)text[index];
 	wide[index] = 0;
+	/* port: a dark copy a pixel down and right first, so the text reads
+	over a bright sky or sand (FASA's has none) */
+	{
+		real_argb_color shadow = { color->alpha * 0.6f, 0.0f, 0.0f, 0.0f };
+		rectangle2d shadow_bounds = bounds;
+
+		offset_rectangle2d(&shadow_bounds, 1, 1);
+		draw_string_set_draw_mode(font_index, NONE, justification, 0, &shadow);
+		rasterizer_draw_unicode_string(&shadow_bounds, NULL, NULL, 0, wide);
+	}
 	draw_string_set_draw_mode(font_index, NONE, justification, 0, color);
 	rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, wide);
 }
