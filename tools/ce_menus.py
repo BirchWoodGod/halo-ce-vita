@@ -657,6 +657,15 @@ def main() -> None:
     parser.add_argument("--pictures", type=Path,
                         help="the PC version's pictures, as PNGs by tag path: only where each is, to place its placeholder")
     arguments = parser.parse_args()
+    # (what it reads, named before any work, #1101)
+    for name, path, folder in (("--tags", arguments.tags, True), ("--definitions", arguments.definitions, True),
+                               ("--redraws", arguments.redraws, True), ("--placeholder", arguments.placeholder, False),
+                               ("--pictures", arguments.pictures, True)):
+        if path is not None and not (path.is_dir() if folder else path.is_file()):
+            sys.exit(f"ce_menus.py: no {'folder' if folder else 'file'} at {name} {path} (the inputs are in this "
+                     "file's notes at the top)")
+    if not shutil.which("rsvg-convert"):
+        sys.exit("ce_menus.py: needs rsvg-convert (librsvg) on the PATH for the redraws")
     tags = Tags(arguments.tags, arguments.definitions)
     # (the names of the Xbox's own as the game has them, which the tags' own
     # names give a little differently: "create&edit", "NULL")
