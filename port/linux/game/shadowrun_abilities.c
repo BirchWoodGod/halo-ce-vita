@@ -4143,6 +4143,35 @@ void shadowrun_abilities_new_round(
 				(unsigned long)actor_index, held);
 		}
 	}
+	/* port: and every caster's creature still about, living or dead, gone
+	(HCH found the executables' summoned Elites lasting through rounds: a
+	caster's list is its current unit's, so a respawned caster's earlier
+	summons, the raised dead and their bodies stayed) */
+	{
+		long creature;
+
+		for (creature = 0; creature < MAXIMUM_SHADOWRUN_CREATURES; creature++)
+		{
+			long object_index = shadowrun_creatures[creature].object_index;
+			struct unit_datum *unit = object_index != NONE ? (struct unit_datum *)object_try_and_get(object_index) : NULL;
+
+			shadowrun_creatures[creature].object_index = NONE;
+			if (!unit)
+				continue;
+			if (unit->unit.actor_index != NONE && actor_try_and_get(unit->unit.actor_index))
+				actor_kill(unit->unit.actor_index, TRUE, FALSE);
+			object_delete(object_index);
+			shadowrun_mode_log("creatures: unit %08lX (%s) removed for the new round", (unsigned long)object_index,
+				shadowrun_creatures[creature].raised ? "raised" : "summoned");
+		}
+	}
+	for (absolute_index = 0; absolute_index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; absolute_index++)
+	{
+		long index;
+
+		for (index = 0; index < MAXIMUM_SHADOWRUN_ZOMBIES; index++)
+			shadowrun_units[absolute_index].zombie_actor_indices[index] = NONE;
+	}
 }
 
 void shadowrun_abilities_reset(
