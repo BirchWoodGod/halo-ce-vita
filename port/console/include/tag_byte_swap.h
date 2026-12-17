@@ -62,7 +62,7 @@ from an earlier load (HALO_CONSOLE_MAP_SWAP_CACHE), is used only when it was
 made with the same number. Raise TAG_BYTE_SWAP_CODE_VERSION with any change
 to what tag_byte_swap.c, cache_byte_swap.c or model_animations.c's
 animation_byte_swap write (the tables count themselves) */
-#define TAG_BYTE_SWAP_CODE_VERSION 1
+#define TAG_BYTE_SWAP_CODE_VERSION 2
 unsigned long tag_byte_swap_version(void);
 
 /* whether the last swap above had the memory to swap shared bytes once (a
