@@ -59,6 +59,12 @@ ZLIB_DEFINES = ("-DZ_PREFIX", "-Dz_errmsg=z_port_errmsg")
 MUSL_VERSION = "1.2.5"
 MUSL_DIR = THIRD_PARTY / f"musl-{MUSL_VERSION}"
 MUSL_URL = f"https://musl.libc.org/releases/musl-{MUSL_VERSION}.tar.gz"
+# (the same file where musl's own site can't be reached: each is held to
+# MUSL_SHA256 all the same)
+MUSL_MIRRORS = (
+    f"https://deb.debian.org/debian/pool/main/m/musl/musl_{MUSL_VERSION}.orig.tar.gz",
+    f"https://sources.buildroot.net/musl/musl-{MUSL_VERSION}.tar.gz",
+)
 # (the download's SHA-256, and the tag's commit, when they were pinned)
 MUSL_SHA256 = "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4"
 SDL_TAG = "release-3.4.16"
@@ -254,13 +260,21 @@ def fetch_third_party() -> None:
     """Download musl and SDL3 (configure time, once)."""
     THIRD_PARTY.mkdir(parents=True, exist_ok=True)
     if not MUSL_DIR.is_dir():
-        print(f"Downloading {MUSL_URL}")
         archive = THIRD_PARTY / f"musl-{MUSL_VERSION}.tar.gz"
-        _fetch(["curl", "-sSfL", "--connect-timeout", "30", "-o", str(archive), MUSL_URL])
-        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-        if digest != MUSL_SHA256:
-            archive.unlink()
-            raise SystemExit(f"{MUSL_URL}: SHA-256 {digest}, not the pinned {MUSL_SHA256}")
+        for url in (MUSL_URL,) + MUSL_MIRRORS:
+            print(f"Downloading {url}")
+            try:
+                _fetch(["curl", "-sSfL", "--connect-timeout", "30", "--max-time", "300", "-o", str(archive), url])
+            except subprocess.CalledProcessError:
+                if url == MUSL_MIRRORS[-1]:
+                    raise
+                print(f"{url} could not be reached: trying the next copy", file=sys.stderr)
+                continue
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            if digest != MUSL_SHA256:
+                archive.unlink()
+                raise SystemExit(f"{url}: SHA-256 {digest}, not the pinned {MUSL_SHA256}")
+            break
         subprocess.run(["tar", "xzf", archive.name], cwd=THIRD_PARTY, check=True)
         archive.unlink()
     if not SDL_DIR.is_dir():
