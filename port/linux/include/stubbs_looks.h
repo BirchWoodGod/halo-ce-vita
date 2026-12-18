@@ -46,10 +46,15 @@ void stubbs_looks_object_body_point(long object_index, union real_point3d *point
 /* a new map's tags: the image effect the scripts left is cleared
 (stubbs_image_effects.c) */
 void stubbs_image_effects_reset(void);
+
+/* Stubbs's vector palette, its paletted bump maps' (256 colors), which the
+renderer gives every texture stage in Stubbs mode (rasterizer_xbox.c) */
+unsigned long const *stubbs_looks_vector_palette(void);
 #else
 static __inline void stubbs_looks_convert_tags(void *tag_cache, unsigned long tag_data_size) { (void)tag_cache; (void)tag_data_size; }
 static __inline long stubbs_looks_unit_image_effect(long unit_definition_index) { (void)unit_definition_index; return -1; }
 static __inline void stubbs_image_effects_reset(void) { }
+static __inline unsigned long const *stubbs_looks_vector_palette(void) { return NULL; }
 static __inline void stubbs_vegetation_note(long scenery_index, long vegetation_index) { (void)scenery_index; (void)vegetation_index; }
 static __inline void stubbs_vegetation_reset(void) { }
 static __inline void stubbs_vegetation_render(void) { }
