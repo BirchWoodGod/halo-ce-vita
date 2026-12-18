@@ -56,6 +56,10 @@ void server_ce_update(void);
 (ce_welcome; NULL: the default, empty: none), and what it is */
 void server_ce_set_welcome(char const *text);
 char const *server_ce_welcome(void);
+/* the line a Custom Edition player gets a minute into their first game:
+the welcome when welcome_everyone is on and ce_welcome was not set, else
+ce_welcome (empty: none) */
+char const *server_ce_line_for_join(void);
 /* a server line in every Custom Edition player's chat: how many got it */
 int server_ce_say(char const *text);
 /* the player of this machine and controller, if a Custom Edition player:

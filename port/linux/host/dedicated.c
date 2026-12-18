@@ -97,6 +97,7 @@ void chat_host_set_legacy(int legacy);
 void chat_host_set_welcome(char const *text);
 void chat_host_set_opence_welcome(int on, char const *text);
 char const *chat_host_opence_welcome_text(void);
+void chat_host_set_welcome_everyone(int everyone);
 #endif
 /* (team changes', port/linux/game/team_change.h: 0 off, 1 balanced, 2 allow) */
 void team_change_host_set(int policy, int margin);
@@ -592,6 +593,16 @@ static void initialize(
 		if (on)
 			error(_error_silent, "dedicated: OpenCE players told this is a Chupathingy server: %s",
 				chat_host_opence_welcome_text());
+	}
+	/* the welcome to every player (Custom Edition's and OpenCE's too): off
+	unless set */
+	{
+		boolean everyone = setting_flag("HALO_DEDICATED_WELCOME_EVERYONE", &settings, SERVER_SETTING_WELCOME_EVERYONE,
+			FALSE);
+
+		chat_host_set_welcome_everyone(everyone);
+		if (everyone)
+			error(_error_silent, "dedicated: the welcome reaches every player");
 	}
 #endif
 	/* players changing teams during a game: off (the Xbox's) unless set;
