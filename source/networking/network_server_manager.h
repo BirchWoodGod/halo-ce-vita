@@ -29,6 +29,10 @@ struct game_variant;
 
 struct network_game_server *network_game_server_create(
 	void);
+/* port: the port the server made last listens on: the game's own, or for a
+split-screen game whose port another copy of the game holds, another */
+word network_game_server_local_port(
+	void);
 void network_game_server_dispose(
 	struct network_game_server *server);
 boolean network_game_server_idle(

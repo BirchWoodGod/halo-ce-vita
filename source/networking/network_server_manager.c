@@ -1452,6 +1452,15 @@ void network_damage_host_tables_free(void);
 static boolean network_game_server_late_joiners_allocate(void);
 static void network_game_server_late_joiners_free(void);
 
+/* port: the port of the server made last (network_game_server_create) */
+static word network_game_server_local_port_bound = NETWORK_GAME_SERVER_PORT;
+
+word network_game_server_local_port(
+	void)
+{
+	return network_game_server_local_port_bound;
+}
+
 /* ---------- public code */
 
 struct network_game_server *network_game_server_create(
@@ -1490,6 +1499,29 @@ struct network_game_server *network_game_server_create(
 		server->connection = network_connection_new(
 			FLAG(_connection_create_server_bit),
 			NETWORK_GAME_SERVER_PORT);
+		network_game_server_local_port_bound = NETWORK_GAME_SERVER_PORT;
+		/* port: a split-screen game (its own players alone, its sockets on
+		this machine's loopback: xnet.c) whose port another copy of the game
+		holds, a game or a dedicated server: one of the next free ports, which
+		its own client joins (network_game_server_local_port). The game went
+		on with no server, and its pregame screen showed the screen's
+		placeholder words ("Searching for available game") */
+		if (!server->connection && network_game_port_hosting_local())
+		{
+			word port;
+
+			for (port = NETWORK_GAME_SERVER_PORT + 20;
+				!server->connection && port < NETWORK_GAME_SERVER_PORT + 36;
+				port++)
+			{
+				server->connection = network_connection_new(FLAG(_connection_create_server_bit), port);
+				if (server->connection)
+				{
+					network_game_server_local_port_bound = port;
+					error(_error_silent, "the game port is in use: this split-screen game is on port %d", (int)port);
+				}
+			}
+		}
 
 		if (server->connection != NULL)
 		{
