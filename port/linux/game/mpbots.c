@@ -295,6 +295,8 @@ and left, the defenders' posts. The map's teleporters are logged once.
 
 #include "mpbots.h"
 #include "mpbots_tactics.h"
+#include "shadowrun_mode.h"
+#include "shadowrun_buy_menu.h"
 #include "ai_nav.h"
 
 #include <math.h>
@@ -8808,6 +8810,9 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 	}
 	tick.unit = unit_get(tick.player->unit_index);
 	tick.object = object_get(tick.player->unit_index);
+	/* port: (Shadowrun mode) it shops, as players do (shadowrun_buy_menu.c) */
+	if (shadowrun_mode_active())
+		shadowrun_buy_menu_bot_update(bot->player_index);
 	if (bot->unit_index != tick.player->unit_index)
 	{
 		/* (spawned: it looks the way its unit faces) */

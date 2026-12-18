@@ -350,7 +350,7 @@ boolean shadowrun_mode_hud_replaces_stock(
 	/* (where it draws: its game type, or a campaign; Halo's game types keep
 	Halo's HUD) */
 	return shadowrun_mode_active() && shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005 &&
-		(game_engine_shadowrun_running() || !game_engine_running());
+		(game_engine_shadowrun_shop() || !game_engine_running());
 }
 
 short shadowrun_mode_hud_messages_top(
@@ -361,7 +361,7 @@ short shadowrun_mode_hud_messages_top(
 	height view, 2004's selected slot name sits at 118 under Halo's meters;
 	Halo's messages, its "Checkpoint... done" among them, start about 100
 	down at the left, on them) */
-	if (shadowrun_mode_active() && (game_engine_shadowrun_running() || !game_engine_running()) &&
+	if (shadowrun_mode_active() && (game_engine_shadowrun_shop() || !game_engine_running()) &&
 		top < SHADOWRUN_MODE_HUD_MESSAGES_TOP)
 	{
 		return SHADOWRUN_MODE_HUD_MESSAGES_TOP;
