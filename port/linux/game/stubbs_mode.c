@@ -634,7 +634,48 @@ static long stubbs_unit_damage_animations_convert(unsigned char *base, unsigned 
 
 static long stubbs_unit_damage_animations;
 
-static long stubbs_animation_convert(unsigned char *base, unsigned long size, unsigned long address)
+/* a unit seat's paired actions: Stubbs's animation unit seats (0x80 bytes)
+have a block at 0x64 that Halo's (0x64 bytes) lack, the moves two units
+play together (his finishing moves and stealth kills, the limb tears, the
+possession's), each element naming its pair and its part in it. Its block
+is kept here as the seats are rewritten (its elements stay where the tags
+have them), for each graph's seat that has one */
+enum
+{
+	STUBBS_ANIMATION_UNIT_SEAT_PAIRS_OFFSET = 0x64,
+	MAXIMUM_STUBBS_SEAT_PAIRS_KEPT = 1024,
+};
+
+static struct
+{
+	long graph_index;
+	short seat_index;
+	unsigned long count;
+	unsigned long address;
+} stubbs_seat_pairs[MAXIMUM_STUBBS_SEAT_PAIRS_KEPT];
+static long stubbs_seat_pair_count;
+
+boolean stubbs_mode_animation_seat_pairs(
+	long graph_index,
+	short seat_index,
+	unsigned long *count,
+	unsigned long *address)
+{
+	long index;
+
+	for (index = 0; index < stubbs_seat_pair_count; index++)
+	{
+		if (stubbs_seat_pairs[index].graph_index == graph_index && stubbs_seat_pairs[index].seat_index == seat_index)
+		{
+			*count = stubbs_seat_pairs[index].count;
+			*address = stubbs_seat_pairs[index].address;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+static long stubbs_animation_convert(unsigned char *base, unsigned long size, unsigned long address, long graph_index)
 {
 	unsigned char *graph = stubbs_host(base, size, address, 0x80);
 	unsigned char *seats;
@@ -671,6 +712,21 @@ static long stubbs_animation_convert(unsigned char *base, unsigned long size, un
 	seats = stubbs_host(base, size, seats_address, count * STUBBS_ANIMATION_UNIT_SEAT_SIZE);
 	if (!seats)
 		return 0;
+	/* (each seat's paired actions kept before the seat is rewritten) */
+	for (index = 0; index < count && stubbs_seat_pair_count < MAXIMUM_STUBBS_SEAT_PAIRS_KEPT; index++)
+	{
+		unsigned char const *seat = seats + index * STUBBS_ANIMATION_UNIT_SEAT_SIZE;
+		unsigned long pair_count, pairs_address;
+
+		memcpy(&pair_count, seat + STUBBS_ANIMATION_UNIT_SEAT_PAIRS_OFFSET, 4);
+		memcpy(&pairs_address, seat + STUBBS_ANIMATION_UNIT_SEAT_PAIRS_OFFSET + 4, 4);
+		if (!pair_count || index > 0x7FFF)
+			continue;
+		stubbs_seat_pairs[stubbs_seat_pair_count].graph_index = graph_index;
+		stubbs_seat_pairs[stubbs_seat_pair_count].seat_index = (short)index;
+		stubbs_seat_pairs[stubbs_seat_pair_count].count = pair_count;
+		stubbs_seat_pairs[stubbs_seat_pair_count++].address = pairs_address;
+	}
 	for (index = 0; index < count; index++)
 		memmove(seats + index * HALO_ANIMATION_UNIT_SEAT_SIZE, seats + index * STUBBS_ANIMATION_UNIT_SEAT_SIZE,
 			HALO_ANIMATION_UNIT_SEAT_SIZE);
@@ -1128,6 +1184,7 @@ void stubbs_mode_convert_tags(
 
 	stubbs_animation_effects = 0;
 	stubbs_unit_damage_animations = 0;
+	stubbs_seat_pair_count = 0;
 
 	/* (none left over from a map whose scripts never ran) */
 	stubbs_script_types_pending = FALSE;
@@ -1199,7 +1256,10 @@ void stubbs_mode_convert_tags(
 		}
 		if (group == 'antr')
 		{
-			converted_animations += stubbs_animation_convert(base, tag_data_size, address);
+			long graph_index;
+
+			memcpy(&graph_index, instance + 0x0C, 4);
+			converted_animations += stubbs_animation_convert(base, tag_data_size, address, graph_index);
 			continue;
 		}
 		if (group == 'actv')
@@ -1235,6 +1295,7 @@ void stubbs_mode_convert_tags(
 	}
 	stubbs_mode_log("%ld bipeds and %ld vehicles rewritten in Halo's unit layout", converted[0], converted[1]);
 	stubbs_mode_log("%ld animation graphs rewritten in Halo's layout", converted_animations);
+	stubbs_mode_log("%ld unit seats' paired actions kept", stubbs_seat_pair_count);
 	stubbs_mode_log("%ld animation sounds that are effects played as effects", stubbs_animation_effects);
 	stubbs_mode_log("%ld graphs' damage animations rewritten in Halo's order", stubbs_unit_damage_animations);
 	stubbs_mode_log("%ld sounds of classes Halo lacks played as the nearest class before", converted_sounds);
