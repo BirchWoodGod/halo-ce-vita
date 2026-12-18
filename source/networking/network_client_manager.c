@@ -777,6 +777,8 @@ static boolean check_networking_and_generate_error(
 static void network_game_client_set_error(
 	struct network_game_client *client,
 	word error);
+boolean shadowrun_mode_active(void); /* port: port/linux/game/shadowrun_mode.c */
+
 static boolean add_advertised_game(
 	struct network_advertised_game *available_games,
 	struct message_server_game_advertise *advertisement);
@@ -3081,6 +3083,16 @@ static boolean add_advertised_game(
 
 		success = TRUE;
 
+		/* port: (Shadowrun) the listing's game type, score limit and teams
+		as the host advertised them, beside the players (Punny's v0.2 test
+		report: its browser's fields against the host's) */
+		if (shadowrun_mode_active())
+		{
+			network_event("listed: %s on %s, game type %d, score limit %d, %s, %d of %d players",
+				advertised_game->open ? "open" : "closed", advertised_game->map.name, (int)advertised_game->engine_type,
+				(int)advertisement->unknown100, advertised_game->has_teams ? "teams" : "free for all",
+				(int)advertised_game->player_count, (int)advertised_game->maximum_player_count);
+		}
 		network_event(
 			"there is %s %s net game with %d players and %d machines",
 			advertised_game->open ? "an open" : "a closed",
