@@ -113,6 +113,7 @@ a role may run are the VIEW ones here, and no others */
 static const struct command_permission command_permissions[] =
 {
 	{ "help", CONTROL_PERMISSION_VIEW, 0, 0 },
+	{ "sv_help", CONTROL_PERMISSION_VIEW, 0, 0 },
 	{ "sv_status", CONTROL_PERMISSION_VIEW, 0, 0 },
 	{ "sv_players", CONTROL_PERMISSION_VIEW, 0, 0 },
 	{ "sv_banlist", CONTROL_PERMISSION_VIEW, 0, 0 },
