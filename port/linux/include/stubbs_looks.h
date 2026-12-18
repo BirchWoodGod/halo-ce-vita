@@ -17,6 +17,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 every unit sees the same side of the switch) */
 #include "halo_console_features.h"
 
+struct render_camera;
+
 #ifndef HALO_CONSOLE_NO_STUBBS
 /* Stubbs's tags just read and converted (cache_files.c, after
 stubbs_mode_convert_tags): what the looks need noted or rewritten; nothing
@@ -46,10 +48,27 @@ void stubbs_looks_object_body_point(long object_index, union real_point3d *point
 /* a new map's tags: the image effect the scripts left is cleared
 (stubbs_image_effects.c) */
 void stubbs_image_effects_reset(void);
+
+/* the scripts' video camera, a TV's feed: (camera_video_set <point>) puts
+it at a cutscene camera point and turns it on, (camera_video_enable
+<boolean>) turns it on or off (stubbs_functions.c). While it is on, a
+surface of the map's that is a mirror with a transparent generic shader is
+a TV: the view from the camera is drawn for it (render.c) where a mirror's
+would be, and its shader's maps marked as video's show that view
+(rasterizer_xbox_transparent_geometry.c) */
+void stubbs_looks_video_set(short camera_point_index);
+void stubbs_looks_video_enable(boolean enabled);
+boolean stubbs_looks_video_enabled(void);
+/* a camera given the video camera's position, facing and field of view */
+void stubbs_looks_video_camera(struct render_camera *camera);
 #else
 static __inline void stubbs_looks_convert_tags(void *tag_cache, unsigned long tag_data_size) { (void)tag_cache; (void)tag_data_size; }
 static __inline long stubbs_looks_unit_image_effect(long unit_definition_index) { (void)unit_definition_index; return -1; }
 static __inline void stubbs_image_effects_reset(void) { }
+static __inline void stubbs_looks_video_set(short camera_point_index) { (void)camera_point_index; }
+static __inline void stubbs_looks_video_enable(boolean enabled) { (void)enabled; }
+static __inline boolean stubbs_looks_video_enabled(void) { return FALSE; }
+static __inline void stubbs_looks_video_camera(struct render_camera *camera) { (void)camera; }
 static __inline void stubbs_vegetation_note(long scenery_index, long vegetation_index) { (void)scenery_index; (void)vegetation_index; }
 static __inline void stubbs_vegetation_reset(void) { }
 static __inline void stubbs_vegetation_render(void) { }

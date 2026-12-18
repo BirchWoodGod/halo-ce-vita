@@ -17,6 +17,11 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <string.h>
 #include "content_bytes.h"
+#include "math/real_math.h"
+#include "render/render_cameras.h"
+#include "scenario/scenario.h"
+#include "scenario/scenario_definitions.h"
+#include "tag_files/tag_groups.h"
 
 #ifndef HALO_CONSOLE_NO_STUBBS
 
@@ -40,6 +45,8 @@ enum
 	scenery\corn\corn_vegetation names scenery\corn\corn) */
 	STUBBS_SCENERY_VEGETATION_OFFSET = 0x1FC,
 };
+
+static void stubbs_looks_video_reset(void);
 
 static unsigned char *looks_base;
 static unsigned long looks_size;
@@ -121,6 +128,7 @@ void stubbs_looks_convert_tags(
 		return;
 	stubbs_image_effects_reset();
 	stubbs_vegetation_reset();
+	stubbs_looks_video_reset();
 	looks_base = tag_cache;
 	looks_size = tag_data_size;
 	unit_hud_image_effect_count = 0;
@@ -177,6 +185,75 @@ void stubbs_looks_convert_tags(
 		}
 	}
 	stubbs_mode_log("%d unit HUD interfaces name an image effect, %d units a HUD", unit_hud_image_effect_count, unit_hud_count);
+}
+
+/* ---------- the video camera */
+
+/* (as the retail game keeps it: off, at the origin facing along i, its
+field of view a camera point's default, 70 degrees, until the scripts set
+it) */
+static struct
+{
+	real_point3d position;
+	real_vector3d forward;
+	real_vector3d up;
+	real field_of_view;
+	boolean enabled;
+} video;
+
+static void stubbs_looks_video_reset(
+	void)
+{
+	memset(&video, 0, sizeof(video));
+	video.forward.i = 1.0f;
+	video.up.k = 1.0f;
+	video.field_of_view = 1.22173047f;
+}
+
+void stubbs_looks_video_set(
+	short camera_point_index)
+{
+	struct scenario *scenario = global_scenario_try_and_get();
+	struct scenario_cutscene_camera_point *camera_point;
+
+	if (!scenario || camera_point_index < 0 ||
+		camera_point_index >= scenario->cutscene_camera_points.count)
+	{
+		return;
+	}
+	camera_point = TAG_BLOCK_GET_ELEMENT(
+		&scenario->cutscene_camera_points,
+		camera_point_index,
+		struct scenario_cutscene_camera_point);
+	video.position = camera_point->position;
+	vectors3d_from_euler_angles3d(&video.forward, &video.up, &camera_point->orientation);
+	video.field_of_view = camera_point->field_of_view != 0.0f ?
+		camera_point->field_of_view :
+		1.22173047f;
+	video.enabled = TRUE;
+}
+
+void stubbs_looks_video_enable(
+	boolean enabled)
+{
+	video.enabled = enabled ? TRUE : FALSE;
+}
+
+boolean stubbs_looks_video_enabled(
+	void)
+{
+	return video.enabled;
+}
+
+void stubbs_looks_video_camera(
+	struct render_camera *camera)
+{
+	camera->position = video.position;
+	camera->forward = video.forward;
+	camera->up = video.up;
+	/* (the camera point's field of view is taken as the TV's: the view is
+	narrowed by the screen's shape, as the retail game narrows it) */
+	camera->vertical_field_of_view = 2.0f * (real)atan(tan(video.field_of_view * 0.5f) * 0.6375f);
 }
 
 #endif

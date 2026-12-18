@@ -173,6 +173,8 @@ symbols in this file:
 #include "rasterizer/xbox/shader_transparent_chicago_preprocessor.h"
 
 #include "needler_lighting.h" /* port: port/linux/game/needler_lighting.c */
+#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
 
 /* ---------- constants */
 
@@ -304,7 +306,20 @@ enum
 	_shader_transparent_map_flag_unfiltered_bit = 0,
 	_shader_transparent_map_flag_u_clamped_bit,
 	_shader_transparent_map_flag_v_clamped_bit,
+	/* port: Stubbs's own: the map is a TV's video, the view the video
+	camera's (stubbs_looks.c) */
+	_shader_transparent_map_flag_stubbs_video_bit,
 };
+
+/* port: whether a transparent generic shader's map shows a Stubbs TV's
+video: in Stubbs mode, with the video camera on */
+static boolean shader_transparent_generic_map_is_video(
+	word flags)
+{
+	return TEST_FLAG(flags, _shader_transparent_map_flag_stubbs_video_bit) &&
+		stubbs_mode_active() &&
+		stubbs_looks_video_enabled();
+}
 
 enum
 {
@@ -2181,6 +2196,24 @@ void rasterizer_transparent_geometry_group_draw(
 											D3DTSS_MIPFILTER,
 											TEST_FLAG(map->flags, _shader_transparent_map_flag_unfiltered_bit) ?
 												D3DTEXF_POINT : D3DTEXF_LINEAR);
+
+										/* port: a Stubbs TV's video: the view drawn for it
+										(render.c) in place of the map's bitmap, clamped and
+										filtered, as the retail game draws it */
+										if (shader_transparent_generic_map_is_video(map->flags))
+										{
+											rasterizer_set_target_as_texture(map_index, 1, 0);
+											SetTextureStageStateSmart(map_index, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+											SetTextureStageStateSmart(map_index, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+											SetTextureStageStateSmart(map_index, D3DTSS_ADDRESSW, D3DTADDRESS_CLAMP);
+											IDirect3DDevice8_SetTextureStageState(
+												global_d3d_device,
+												map_index,
+												D3DTSS_MAGFILTER,
+												D3DTEXF_LINEAR);
+											SetTextureStageStateSmart(map_index, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+											SetTextureStageStateSmart(map_index, D3DTSS_MIPFILTER, D3DTEXF_LINEAR);
+										}
 									}
 
 									if (map_index < shader_transparent_generic->generic.maps.count &&
@@ -2192,9 +2225,31 @@ void rasterizer_transparent_geometry_group_draw(
 												map_index,
 												struct shader_transparent_generic_map);
 										real_vector2d map_scale;
+										real_vector2d map_offset;
+										struct shader_texture_animation map_animation;
 
 										map_scale.i = map->map_u_scale;
 										map_scale.j = map->map_v_scale;
+										map_offset.i = map->map_u_offset;
+										map_offset.j = map->map_v_offset;
+										map_animation = map->map_animation;
+
+										/* port: a Stubbs TV's video is read from the
+										render target, a linear texture, whose
+										coordinates are its pixels' (320 by 240): the
+										map's are scaled to them, as the retail game
+										scales them */
+										if (shader_transparent_generic_map_is_video(map->flags))
+										{
+											map_scale.i *= 320.0f;
+											map_scale.j *= 240.0f;
+											map_offset.i *= 320.0f;
+											map_offset.j *= 240.0f;
+											map_animation.u_scale *= 320.0f;
+											map_animation.v_scale *= 240.0f;
+											map_animation.r_center.x *= 320.0f;
+											map_animation.r_center.y *= 240.0f;
+										}
 
 										if (!map_index &&
 											TEST_FLAG(shader_transparent_generic->generic.flags,
@@ -2213,12 +2268,12 @@ void rasterizer_transparent_geometry_group_draw(
 										}
 
 										shader_texture_animation_evaluate(
-											&map->map_animation,
+											&map_animation,
 											group->animation,
 											map_scale.i,
 											map_scale.j,
-											map->map_u_offset,
-											map->map_v_offset,
+											map_offset.i,
+											map_offset.j,
 											map->map_rotation,
 											global_frame_parameters.game_time_sec,
 											(real_vector4d *)vsh_constants__texanim[map_index*2],
