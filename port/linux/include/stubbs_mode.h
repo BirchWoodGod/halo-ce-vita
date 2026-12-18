@@ -45,6 +45,13 @@ void stubbs_mode_log(char const *format, ...);
 the schema check: nothing outside Stubbs mode */
 void stubbs_mode_convert_tags(void *tag_cache, unsigned long tag_data_size);
 
+/* a unit seat's paired actions as Stubbs's animation graph has them (the
+moves two units play together), kept as stubbs_mode_convert_tags rewrites
+its seats in Halo's layout, which has no place for them: TRUE with their
+block's element count and its address (Xbox), FALSE for none */
+boolean stubbs_mode_animation_seat_pairs(long graph_index, short seat_index, unsigned long *count,
+	unsigned long *address);
+
 /* whether the map just read still has its script nodes in Stubbs's
 numbering: TRUE once after each stubbs_mode_convert_tags in Stubbs mode
 (hs_compile.c renumbers them as the scripts are first postprocessed, and
