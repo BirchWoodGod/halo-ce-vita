@@ -245,6 +245,8 @@ long network_game_reset_to_pregame_ui(void);
 long network_game_reset_to_pregame_ui(void) { return 0; }
 long network_game_server_playing(void);
 long network_game_server_playing(void) { return 0; }
+unsigned short network_game_server_local_port(void);
+unsigned short network_game_server_local_port(void) { return 0x141E; }
 long network_game_set_random_seed(void);
 long network_game_set_random_seed(void) { return 0; }
 long object_iterator_new(void);
