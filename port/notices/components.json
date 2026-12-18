@@ -248,25 +248,6 @@
       ]
     },
     {
-      "name": "bcdec",
-      "use": "Decoding Halo MCC maps' compressed textures.",
-      "source": "https://github.com/iOrange/bcdec",
-      "copyright": [
-        "Copyright (c) 2022 Sergii Kudlai"
-      ],
-      "license": "MIT (bcdec is offered under MIT or the Unlicense)",
-      "files": [
-        "port/third_party/bcdec/LICENSE"
-      ],
-      "packages": [
-        "game",
-        "server"
-      ],
-      "covers": [
-        "port/third_party/bcdec"
-      ]
-    },
-    {
       "name": "stb",
       "use": "Fonts, pictures, screenshots and Ogg Vorbis sound.",
       "source": "https://github.com/nothings/stb",
