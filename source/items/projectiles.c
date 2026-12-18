@@ -397,6 +397,19 @@ void projectile_delete(
 	return;
 }
 
+/* port: a projectile told to go off at its next update, wherever it is (in
+flight, attached or at rest), as its own timer running out would have it.
+Halo never asks: Stubbs mode's gut grenade, set off by its button again
+(port/linux/game/stubbs_engine.c) */
+void projectile_detonate_soon(
+	long projectile_index)
+{
+	struct projectile_datum *projectile = projectile_get(projectile_index);
+
+	SET_FLAG(projectile->projectile.flags, _projectile_counting_down_bit, TRUE);
+	projectile->projectile.detonation_timer = 1.f;
+}
+
 void projectile_set_target_object_index(
 	long projectile_index,
 	long target_object_index)
