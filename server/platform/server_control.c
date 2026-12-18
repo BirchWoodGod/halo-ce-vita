@@ -1724,6 +1724,10 @@ static void respond(struct connection *connection, int status, char *body, const
 }
 
 /* {"error": "<reason>"} */
+/* a wrong token's answer, with what to do */
+#define TOKEN_NOT_RIGHT "the token is not right: use the one the server printed when its control panel first " \
+	"started (for a new one, delete " CREDENTIALS_FILE " in the data folder and restart the server)"
+
 static void respond_error(struct connection *connection, int status, const char *reason, const char *extra_headers)
 {
 	char text[256];
@@ -1852,10 +1856,6 @@ static void warn_direct(struct connection *connection, const struct control_requ
 		"front: its token and session cookie cross the network unencrypted. Unless this is a private network such "
 		"as Tailscale, reach it through an SSH tunnel or a TLS reverse proxy instead (server/docs/admin.md)", address);
 }
-
-/* a wrong token's answer, with what to do */
-#define TOKEN_NOT_RIGHT "the token is not right: use the one the server printed when its control panel first " \
-	"started (for a new one, delete " CREDENTIALS_FILE " in the data folder and restart the server)"
 
 /* a token checked as the API checks one (the limits, Argon2id, the audit
 line for a wrong one): the credential's index, or -1 with the response
