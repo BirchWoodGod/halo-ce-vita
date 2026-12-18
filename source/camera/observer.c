@@ -113,6 +113,7 @@ symbols in this file:
 #include "physics/collision_usage.h"
 #include "scenario/scenario.h"
 #include "structures/structure_bsp_definitions.h"
+#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 
 /* ---------- constants */
 
@@ -778,6 +779,14 @@ static boolean observer_collision_test_with_t(
 	if (ignore_media)
 	{
 		SET_FLAG(flags, _collision_test_media_bit, FALSE);
+	}
+	/* port: Stubbs mode's camera behind Stubbs (stubbs_player.c) kept on
+	his side of doors too: Halo's camera passes machines, and a40's lineup
+	puts Stubbs with his back to the police station's door, the camera
+	behind it looking at its star */
+	if (stubbs_mode_active())
+	{
+		SET_FLAG(flags, _collision_test_objects_machines_bit, TRUE);
 	}
 
 	match_assert(
