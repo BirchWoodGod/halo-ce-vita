@@ -177,6 +177,21 @@ int server_platform_reach(char *text, int size, int json);
 char const *cache_files_map_directory(void);
 boolean cache_files_map_host_refused(char const *map_name, char *message, long size);
 
+/* ---------- constants */
+
+/* the tasks help lists the commands by, in its order (help_groups[]) */
+enum
+{
+	HELP_GROUP_HELP,
+	HELP_GROUP_PLAYERS,
+	HELP_GROUP_MODERATION,
+	HELP_GROUP_MESSAGES,
+	HELP_GROUP_MAPS,
+	HELP_GROUP_SETTINGS,
+	HELP_GROUP_ACCESS,
+	NUMBER_OF_HELP_GROUPS
+};
+
 /* ---------- structures */
 
 struct server_command
@@ -190,6 +205,17 @@ struct server_command
 	/* only while the server hosts a game */
 	boolean needs_game;
 	boolean (*execute)(struct command_line const *line, boolean json, struct command_output *output);
+	/* the task help lists it under, and a line that runs it */
+	short help_group;
+	char const *example;
+};
+
+/* a task of help's: the word that lists it alone (help moderation), and
+its heading */
+struct help_group
+{
+	char const *word;
+	char const *heading;
 };
 
 /* a player of the server's game, as the commands show it */
@@ -260,160 +286,199 @@ static boolean command_link_status(struct command_line const *line, boolean json
 
 static struct server_command const server_commands[] =
 {
-	{ "help", "help [command]", "Lists the commands, or tells what one does.", 1, 2, FALSE, command_help },
+	{ "help", "help [task|command]", "Lists the commands by task, a task's alone (players, moderation, messages, "
+		"maps, settings, access), or what one command does.", 1, 2, FALSE, command_help, HELP_GROUP_HELP,
+		"help moderation" },
+	{ "sv_help", "sv_help [task|command]", "The same as help.", 1, 2, FALSE, command_help, HELP_GROUP_HELP,
+		"sv_help sv_kick" },
 	{ "sv_steam_link", "sv_steam_link [cancel]", "Links a Steam account for Workshop downloads: prints a QR code to "
 		"scan with the Steam app (Steam Guard), and its address. The server never sees a password.", 1, 2, FALSE,
-		command_steam_link },
+		command_steam_link, HELP_GROUP_MAPS, "sv_steam_link" },
 	{ "sv_steam_unlink", "sv_steam_unlink", "Forgets the Steam account here and revokes it at Steam. Maps already "
-		"downloaded keep working.", 1, 1, FALSE, command_steam_unlink },
+		"downloaded keep working.", 1, 1, FALSE, command_steam_unlink, HELP_GROUP_MAPS, "sv_steam_unlink" },
 	{ "sv_workshop_get", "sv_workshop_get <item id>", "Downloads an MCC Workshop item (its id from its Steam page) "
 		"into the server's data folder; its maps then go in sv_mapcycle_add as mcc_maps\\<id>\\<map>.", 2, 2, FALSE,
-		command_workshop_get },
+		command_workshop_get, HELP_GROUP_MAPS, "sv_workshop_get 1234567890" },
 	{ "sv_status", "sv_status", "The server: its name, version, map and game type, players and uptime.", 1, 1, FALSE,
-		command_status },
+		command_status, HELP_GROUP_PLAYERS, "sv_status" },
 	{ "sv_players", "sv_players", "The players: number, name, team, score, ping and hardware id.", 1, 1, FALSE,
-		command_players },
+		command_players, HELP_GROUP_PLAYERS, "sv_players" },
 	{ "sv_evidence", "sv_evidence [player]", "What the server refused of each player's machine this game: "
 		"movement and vehicle predictions out of bounds, hit reports that failed validation, windows its clock ran "
 		"fast. Evidence for moderators, never a verdict: a bad connection makes some too.", 1, 2, FALSE,
-		command_evidence },
+		command_evidence, HELP_GROUP_MODERATION, "sv_evidence 3" },
 	{ "sv_warn", "sv_warn <player> <reason>", "Warns a player: their game shows the reason, if it is a "
-		"ChupathingyCE game (Delta Peer); the warning is in the audit file either way.", 3, 3, TRUE, command_warn },
+		"ChupathingyCE game (Delta Peer); the warning is in the audit file either way.", 3, 3, TRUE, command_warn,
+		HELP_GROUP_MODERATION, "sv_warn 3 Please keep it friendly" },
 	{ "sv_say", "sv_say <text>", "A server message: a line in the chat of every ChupathingyCE player (in quotes for "
-		"more than a word). OpenCE players do not see it.", 2, 2, TRUE, command_say },
+		"more than a word). OpenCE players do not see it.", 2, 2, TRUE, command_say,
+		HELP_GROUP_MESSAGES, "sv_say \"Next map in two minutes\"" },
 	{ "sv_chat", "sv_chat [on|team|off]", "Shows or sets the players' text chat: on, team lines alone, or off; saved "
-		"in admin/settings.toml.", 1, 2, FALSE, command_chat },
+		"in admin/settings.toml.", 1, 2, FALSE, command_chat, HELP_GROUP_MESSAGES, "sv_chat team" },
 	{ "sv_welcome", "sv_welcome [text|off]", "Shows or sets the welcome: a server message each Chupathingy player "
-		"gets in their chat as they join; off for none. Saved in admin/settings.toml.", 1, 2, FALSE, command_welcome },
+		"gets in their chat as they join; off for none. Saved in admin/settings.toml.", 1, 2, FALSE, command_welcome,
+		HELP_GROUP_MESSAGES, "sv_welcome \"Welcome! Be nice, have fun.\"" },
 	{ "sv_mute", "sv_mute <player> [minutes]", "Stops passing on a player's chat lines, until they leave or for a "
-		"while; their game is told. Server messages still reach them.", 2, 3, TRUE, command_mute },
-	{ "sv_unmute", "sv_unmute <player>", "Passes a muted player's chat lines on again.", 2, 2, TRUE, command_unmute },
+		"while; their game is told. Server messages still reach them.", 2, 3, TRUE, command_mute,
+		HELP_GROUP_MODERATION, "sv_mute 3 10" },
+	{ "sv_unmute", "sv_unmute <player>", "Passes a muted player's chat lines on again.", 2, 2, TRUE, command_unmute,
+		HELP_GROUP_MODERATION, "sv_unmute 3" },
 	{ "sv_kick", "sv_kick <player> [reason]", "Drops a player (a number from sv_players, or a name) and every "
-		"player of their machine. They may join again.", 2, 3, TRUE, command_kick },
+		"player of their machine. They may join again.", 2, 3, TRUE, command_kick,
+		HELP_GROUP_MODERATION, "sv_kick \"Master Chief\" spawn camping" },
 	{ "sv_team", "sv_team <player> <red|blue>", "Moves a player to a team in a team game: they respawn on it at "
 		"once, with no penalty (as changing teams does), whatever the team_change setting says.", 3, 3, TRUE,
-		command_team },
+		command_team, HELP_GROUP_PLAYERS, "sv_team 3 blue" },
 	{ "sv_ban", "sv_ban <player> [duration] [reason]", "Drops a player and keeps their machine out (by its "
 		"hardware id and address, and the Delta accounts and device its game proved, in bans.txt), for ever or for a "
 		"while: 30m, 2h, 7d, 1d12h.", 2, 4, TRUE,
-		command_ban },
+		command_ban, HELP_GROUP_MODERATION, "sv_ban 3 2h cheating" },
 	{ "sv_unban", "sv_unban <ban>", "Takes a ban (its number in sv_banlist) out of bans.txt; a shared list's ban "
-		"(S and its digits in sv_banlist) lets that player in on this server alone.", 2, 2, FALSE, command_unban },
+		"(S and its digits in sv_banlist) lets that player in on this server alone.", 2, 2, FALSE, command_unban,
+		HELP_GROUP_MODERATION, "sv_unban 1" },
 	{ "sv_banlist", "sv_banlist", "The bans in bans.txt: number, when, hardware id, players, how long; then the shared "
 		"lists' (S and the first 8 digits of each ref), with their list and the server that banned.", 1, 1, FALSE,
-		command_banlist },
+		command_banlist, HELP_GROUP_MODERATION, "sv_banlist" },
 	{ "sv_ban_account", "sv_ban_account <account> [duration] [reason]", "Bans a Delta account (32 hex digits, from a "
 		"report or sv_players) that need not be in the game, for ever or for a while: a bans.txt line with only its "
-		"account.", 2, 4, FALSE, command_ban_account },
+		"account.", 2, 4, FALSE, command_ban_account,
+		HELP_GROUP_MODERATION, "sv_ban_account 0123456789abcdef0123456789abcdef 7d cheating" },
 	{ "sv_lock", "sv_lock", "Locks joins: no new players until sv_unlock (those in the game stay). The game list "
 		"shows it. It ends by itself once the server has been empty for 10 seconds, and isn't kept across a restart.",
-		1, 1, FALSE, command_lock },
-	{ "sv_unlock", "sv_unlock", "Unlocks joins.", 1, 1, FALSE, command_unlock },
+		1, 1, FALSE, command_lock, HELP_GROUP_PLAYERS, "sv_lock" },
+	{ "sv_unlock", "sv_unlock", "Unlocks joins.", 1, 1, FALSE, command_unlock, HELP_GROUP_PLAYERS, "sv_unlock" },
 #ifdef HALO_SERVER
 	{ "sv_reports", "sv_reports [all]", "Players' reports of other players: the open ones, newest first (all: the "
-		"closed ones too), with the server's refusals of the reported player then.", 1, 2, FALSE, command_reports },
+		"closed ones too), with the server's refusals of the reported player then.", 1, 2, FALSE, command_reports,
+		HELP_GROUP_MODERATION, "sv_reports all" },
 	{ "sv_report_close", "sv_report_close <number>", "Closes a report (its number in sv_reports).", 2, 2, FALSE,
-		command_report_close },
+		command_report_close, HELP_GROUP_MODERATION, "sv_report_close 2" },
 	{ "sv_ban_lists", "sv_ban_lists", "The shared ban lists this server takes (picked on the site's My servers) and "
-		"whether it shares its own bans (ban_share).", 1, 1, FALSE, command_ban_lists },
+		"whether it shares its own bans (ban_share).", 1, 1, FALSE, command_ban_lists,
+		HELP_GROUP_MODERATION, "sv_ban_lists" },
 #endif
 	{ "sv_map", "sv_map <map> <game type>", "Plays a map (bloodgulch, a Custom Edition map as name@ce, a HaloMD map as "
 		"name@md, a Halo PC map as name@pc, an Xbox map pack's as name@pack: wizard@cex) and game type (slayer, ctf, "
-		"...) now; then the playlist goes on.", 3, 3, FALSE, command_map },
+		"...) now; then the playlist goes on.", 3, 3, FALSE, command_map, HELP_GROUP_MAPS, "sv_map bloodgulch ctf" },
 	{ "sv_maps", "sv_maps", "The maps this server can play (its multiplayer maps: Xbox, name@ce, name@md, name@pc, "
 		"the Xbox map packs' name@pack) and "
-		"the game types sv_map takes.", 1, 1, FALSE, command_maps },
-	{ "sv_mapcycle", "sv_mapcycle", "The playlist, and which entry is played.", 1, 1, FALSE, command_mapcycle },
+		"the game types sv_map takes.", 1, 1, FALSE, command_maps, HELP_GROUP_MAPS, "sv_maps" },
+	{ "sv_mapcycle", "sv_mapcycle", "The playlist, and which entry is played.", 1, 1, FALSE, command_mapcycle,
+		HELP_GROUP_MAPS, "sv_mapcycle" },
 	{ "sv_mapcycle_next", "sv_mapcycle_next", "Skips to the playlist's next entry now.", 1, 1, TRUE,
-		command_mapcycle_next },
+		command_mapcycle_next, HELP_GROUP_MAPS, "sv_mapcycle_next" },
 	{ "sv_end_game", "sv_end_game", "Ends the game in progress (its carnage report shows, then the next entry).",
-		1, 1, TRUE, command_end_game },
+		1, 1, TRUE, command_end_game, HELP_GROUP_MAPS, "sv_end_game" },
 	{ "sv_maxplayers", "sv_maxplayers [count]", "Shows or sets the most players a game takes (from the next "
 		"lobby, or the lobby now), saved in admin/settings.toml unless the environment sets it.", 1, 2, FALSE,
-		command_maxplayers },
+		command_maxplayers, HELP_GROUP_SETTINGS, "sv_maxplayers 12" },
 	{ "sv_name", "sv_name [name]", "Shows or sets the server's name on the lists (15 characters at most), saved in "
 		"admin/settings.toml unless the environment sets it.", 1, 2, FALSE,
-		command_name },
+		command_name, HELP_GROUP_SETTINGS, "sv_name \"My Server\"" },
 	{ "sv_name_filter", "sv_name_filter [0|1]", "Shows or sets whether players with a blocked name (blocked_names.txt "
-		"in the data folder) are warned and kicked; saved in admin/settings.toml.", 1, 2, FALSE, command_name_filter },
+		"in the data folder) are warned and kicked; saved in admin/settings.toml.", 1, 2, FALSE, command_name_filter,
+		HELP_GROUP_MODERATION, "sv_name_filter 1" },
 	/* (the playlists, game types and settings: server_admin.c) */
 	{ "sv_playlists", "sv_playlists", "The playlists: the server's own (playlists/) and those made here "
-		"(admin/playlists/), and which is played.", 1, 1, FALSE, server_admin_playlists },
+		"(admin/playlists/), and which is played.", 1, 1, FALSE, server_admin_playlists,
+		HELP_GROUP_MAPS, "sv_playlists" },
 	{ "sv_playlist", "sv_playlist <name>", "A playlist's games, and any that cannot be played.", 2, 2, FALSE,
-		server_admin_playlist },
+		server_admin_playlist, HELP_GROUP_MAPS, "sv_playlist free_for_all" },
 	{ "sv_playlist_new", "sv_playlist_new <name> [from]", "Makes a playlist, empty or a copy of another.", 2, 3, FALSE,
-		server_admin_playlist_new },
+		server_admin_playlist_new, HELP_GROUP_MAPS, "sv_playlist_new weekend free_for_all" },
 	{ "sv_playlist_add", "sv_playlist_add <name> <map> <game type> [position]", "Adds a game to a playlist (at the "
-		"end, or at a position).", 4, 5, FALSE, server_admin_playlist_add },
+		"end, or at a position).", 4, 5, FALSE, server_admin_playlist_add,
+		HELP_GROUP_MAPS, "sv_playlist_add weekend sidewinder ctf" },
 	{ "sv_playlist_remove", "sv_playlist_remove <name> <number>", "Takes a game out of a playlist.", 3, 3, FALSE,
-		server_admin_playlist_remove },
+		server_admin_playlist_remove, HELP_GROUP_MAPS, "sv_playlist_remove weekend 2" },
 	{ "sv_playlist_move", "sv_playlist_move <name> <from> <to>", "Moves a playlist's game to another position.",
-		4, 4, FALSE, server_admin_playlist_move },
+		4, 4, FALSE, server_admin_playlist_move, HELP_GROUP_MAPS, "sv_playlist_move weekend 5 1" },
 	{ "sv_playlist_delete", "sv_playlist_delete <name>", "Deletes a playlist made here (never the server's own).",
-		2, 2, FALSE, server_admin_playlist_delete },
+		2, 2, FALSE, server_admin_playlist_delete, HELP_GROUP_MAPS, "sv_playlist_delete weekend" },
 	{ "sv_playlist_use", "sv_playlist_use <name>", "Plays a playlist from the next game (in the lobby, now), and "
-		"keeps it across restarts.", 2, 2, FALSE, server_admin_playlist_use },
+		"keeps it across restarts.", 2, 2, FALSE, server_admin_playlist_use,
+		HELP_GROUP_MAPS, "sv_playlist_use weekend" },
 	{ "sv_playlist_save", "sv_playlist_save <name>", "Saves a playlist's whole file (the control API's: POST "
-		"/v1/file).", 2, 2, FALSE, server_admin_playlist_save },
+		"/v1/file).", 2, 2, FALSE, server_admin_playlist_save, HELP_GROUP_MAPS, "sv_playlist_save weekend" },
 	{ "sv_mapcycle_add", "sv_mapcycle_add <map> <game type>", "Adds a game to the end of the playlist played (saved "
-		"in admin/playlists).", 3, 3, FALSE, server_admin_mapcycle_add },
+		"in admin/playlists).", 3, 3, FALSE, server_admin_mapcycle_add,
+		HELP_GROUP_MAPS, "sv_mapcycle_add hangemhigh slayer" },
 	{ "sv_mapcycle_del", "sv_mapcycle_del <number>", "Takes a game out of the playlist played (saved in "
-		"admin/playlists).", 2, 2, FALSE, server_admin_mapcycle_del },
+		"admin/playlists).", 2, 2, FALSE, server_admin_mapcycle_del, HELP_GROUP_MAPS, "sv_mapcycle_del 4" },
 	{ "sv_gametypes", "sv_gametypes", "The game types: the built-ins and the files in admin/gametypes.", 1, 1, FALSE,
-		server_admin_gametypes },
-	{ "sv_gametype", "sv_gametype <name>", "A game type's settings.", 2, 2, FALSE, server_admin_gametype },
+		server_admin_gametypes, HELP_GROUP_MAPS, "sv_gametypes" },
+	{ "sv_gametype", "sv_gametype <name>", "A game type's settings.", 2, 2, FALSE, server_admin_gametype,
+		HELP_GROUP_MAPS, "sv_gametype slayer" },
 	{ "sv_gametype_new", "sv_gametype_new <name> <base>", "Makes a game type file from a built-in or another.",
-		3, 3, FALSE, server_admin_gametype_new },
+		3, 3, FALSE, server_admin_gametype_new, HELP_GROUP_MAPS, "sv_gametype_new snipers slayer" },
 	{ "sv_gametype_set", "sv_gametype_set <name> <setting> <value>", "Changes a game type file's setting "
-		"(sv_gametype lists them).", 4, 4, FALSE, server_admin_gametype_set },
+		"(sv_gametype lists them).", 4, 4, FALSE, server_admin_gametype_set,
+		HELP_GROUP_MAPS, "sv_gametype_set snipers score_limit 25" },
 	{ "sv_gametype_delete", "sv_gametype_delete <name>", "Deletes a game type file no playlist plays.", 2, 2, FALSE,
-		server_admin_gametype_delete },
+		server_admin_gametype_delete, HELP_GROUP_MAPS, "sv_gametype_delete snipers" },
 	{ "sv_gametype_save", "sv_gametype_save <name>", "Saves a game type's whole file (the control API's: POST "
-		"/v1/file).", 2, 2, FALSE, server_admin_gametype_save },
+		"/v1/file).", 2, 2, FALSE, server_admin_gametype_save, HELP_GROUP_MAPS, "sv_gametype_save snipers" },
 	{ "sv_settings", "sv_settings", "The settings: each one's value, and where it comes from.", 1, 1, FALSE,
-		server_admin_settings },
+		server_admin_settings, HELP_GROUP_SETTINGS, "sv_settings" },
 	{ "sv_set", "sv_set <setting> <value>", "Changes a setting and saves it (admin/settings.toml).", 3, 3, FALSE,
-		server_admin_set },
+		server_admin_set, HELP_GROUP_SETTINGS, "sv_set postgame_seconds 15" },
 #ifdef HALO_SERVER
 	/* (Delta Control's roles: server/docs/moderation.md) */
 	{ "sv_mod_list", "sv_mod_list", "Everyone with a role here and where it comes from: the moderators file, "
 		"the control panel's accounts (bound to a game or not) and the site's profiles (capped by "
-		"HALO_DEDICATED_LINK_ROLE; cached while the site cannot be reached).", 1, 1, FALSE, command_mod_list },
+		"HALO_DEDICATED_LINK_ROLE; cached while the site cannot be reached).", 1, 1, FALSE, command_mod_list,
+		HELP_GROUP_ACCESS, "sv_mod_list" },
 	{ "sv_mod_add", "sv_mod_add <player|key|account> <role> [name]", "Gives a player (once their game has proved "
 		"its moderator key or their Delta profile: sv_players), a moderator key or a Delta account (32 hex digits) a "
-		"role: moderator, admin or owner (moderators.txt).", 3, 4, FALSE, command_mod_add },
+		"role: moderator, admin or owner (moderators.txt).", 3, 4, FALSE, command_mod_add,
+		HELP_GROUP_ACCESS, "sv_mod_add 3 moderator" },
 	{ "sv_mod_remove", "sv_mod_remove <key|name>", "Takes a moderator out of moderators.txt.", 2, 2, FALSE,
-		command_mod_remove },
+		command_mod_remove, HELP_GROUP_ACCESS, "sv_mod_remove grif" },
 	{ "sv_link", "sv_link", "Links the server to an account on the Chupathingy site (Delta Control): prints a "
-		"link to open there, signed in.", 1, 1, FALSE, command_link },
+		"link to open there, signed in.", 1, 1, FALSE, command_link, HELP_GROUP_SETTINGS, "sv_link" },
 	{ "sv_unlink", "sv_unlink", "Unlinks the server from the Chupathingy site: its credential stops working.", 1, 1,
-		FALSE, command_unlink },
+		FALSE, command_unlink, HELP_GROUP_SETTINGS, "sv_unlink" },
 	{ "sv_link_status", "sv_link_status", "Whether the server is linked to the Chupathingy site, and to whom.", 1, 1,
-		FALSE, command_link_status },
+		FALSE, command_link_status, HELP_GROUP_SETTINGS, "sv_link_status" },
 #endif
 	/* (the console's own: server_control.c runs them before they get here) */
 	{ "sv_admin_list", "sv_admin_list", "The control API's credentials (console only).", 1, 1, FALSE,
-		command_console_only },
+		command_console_only, HELP_GROUP_ACCESS, "sv_admin_list" },
 	{ "sv_admin_add", "sv_admin_add <name>", "Makes another credential, a token of its own for one admin, and "
-		"prints its token once (console only).", 2, 2, FALSE, command_console_only },
+		"prints its token once (console only).", 2, 2, FALSE, command_console_only,
+		HELP_GROUP_ACCESS, "sv_admin_add discord-bot" },
 	{ "sv_admin_rotate", "sv_admin_rotate <name>", "Gives a credential a new token, printed once; the old one and its "
-		"web sessions stop working (console only).", 2, 2, FALSE, command_console_only },
+		"web sessions stop working (console only).", 2, 2, FALSE, command_console_only,
+		HELP_GROUP_ACCESS, "sv_admin_rotate admin" },
 	{ "sv_admin_remove", "sv_admin_remove <name>", "Takes a credential out; its token and web sessions stop "
-		"working (console only).", 2, 2, FALSE, command_console_only },
+		"working (console only).", 2, 2, FALSE, command_console_only,
+		HELP_GROUP_ACCESS, "sv_admin_remove discord-bot" },
 	{ "sv_account_list", "sv_account_list", "The control panel's accounts (console only).", 1, 1, FALSE,
-		command_console_only },
+		command_console_only, HELP_GROUP_ACCESS, "sv_account_list" },
 	{ "sv_account_invite", "sv_account_invite <role>", "An invitation for a new account of a role, printed once "
-		"(console only).", 2, 2, FALSE, command_console_only },
+		"(console only).", 2, 2, FALSE, command_console_only, HELP_GROUP_ACCESS, "sv_account_invite moderator" },
 	{ "sv_account_role", "sv_account_role <name> <role>", "Changes an account's role (console only).", 3, 3, FALSE,
-		command_console_only },
+		command_console_only, HELP_GROUP_ACCESS, "sv_account_role grif admin" },
 	{ "sv_account_remove", "sv_account_remove <name>", "Takes an account out; its sessions end (console only).",
-		2, 2, FALSE, command_console_only },
+		2, 2, FALSE, command_console_only, HELP_GROUP_ACCESS, "sv_account_remove grif" },
 	{ "sv_account_reset", "sv_account_reset <name>", "A code to set an account's password again (and turn off its "
-		"second factor), printed once (console only).", 2, 2, FALSE, command_console_only },
+		"second factor), printed once (console only).", 2, 2, FALSE, command_console_only,
+		HELP_GROUP_ACCESS, "sv_account_reset grif" },
 	{ "sv_account_setup", "sv_account_setup", "A new setup code for the first owner's account, while there is none "
-		"(console only).", 1, 1, FALSE, command_console_only },
+		"(console only).", 1, 1, FALSE, command_console_only, HELP_GROUP_ACCESS, "sv_account_setup" },
 	{ "sv_setup_start", "sv_setup_start", "Starts hosting a server that waits for its first-run setup, with the "
-		"settings it has (console only).", 1, 1, FALSE, command_console_only },
+		"settings it has (console only).", 1, 1, FALSE, command_console_only, HELP_GROUP_ACCESS, "sv_setup_start" },
+};
+
+static struct help_group const help_groups[NUMBER_OF_HELP_GROUPS] =
+{
+	{ "help", "Help" },
+	{ "players", "Players" },
+	{ "moderation", "Moderation" },
+	{ "messages", "Messages and chat" },
+	{ "maps", "Maps, playlists and game types" },
+	{ "settings", "Settings and the site link" },
+	{ "access", "People who run the server (the control panel's accounts and tokens: the console's own)" },
 };
 
 /* the game types sv_map takes (game_engine_get_variant_by_name's) */
@@ -985,21 +1050,65 @@ static boolean command_help(
 	boolean json,
 	struct command_output *output)
 {
+	char const *word = line->count == 2 ? line->words[1] : NULL;
+	long group = -1;
 	long index;
 
 	(void)json;
-	for (index = 0; index < (long)NUMBEROF(server_commands); index++)
+	if (word)
 	{
-		if (line->count == 2 && strcmp(server_commands[index].name, line->words[1]))
-			continue;
-		command_output_printf(output, "%-28s %s\n", server_commands[index].usage, server_commands[index].help);
-		if (line->count == 2)
+		char prefixed[64];
+
+		/* a command (help sv_kick, or help kick) */
+		snprintf(prefixed, sizeof(prefixed), "sv_%s", word);
+		for (index = 0; index < (long)NUMBEROF(server_commands); index++)
+		{
+			struct server_command const *command = &server_commands[index];
+
+			if (strcmp(command->name, word) && strcmp(command->name, prefixed))
+				continue;
+			command_output_printf(output, "%s\n    %s\n", command->usage, command->help);
+			if (strcmp(command->example, command->usage))
+				command_output_printf(output, "    Example: %s\n", command->example);
 			return TRUE;
+		}
+		/* a task (help moderation; playlists and gametypes are maps') */
+		if (!strcmp(word, "playlists") || !strcmp(word, "gametypes"))
+			word = "maps";
+		for (index = 0; index < NUMBER_OF_HELP_GROUPS; index++)
+		{
+			if (!strcmp(help_groups[index].word, word))
+				group = index;
+		}
+		if (group < 0)
+		{
+			command_output_printf(output, "no command or task %s. The tasks: players, moderation, messages, maps, "
+				"settings, access. help alone lists every command.\n", line->words[1]);
+			return FALSE;
+		}
 	}
-	if (line->count == 2)
+	else
 	{
-		command_output_printf(output, "no command %s (help lists them)\n", line->words[1]);
-		return FALSE;
+		command_output_printf(output, "The commands, by task. help <task> lists one task (help moderation), and "
+			"help <command> tells what one does (help sv_kick).\n");
+	}
+	for (index = 0; index < NUMBER_OF_HELP_GROUPS; index++)
+	{
+		long command_index;
+
+		if ((group >= 0 && index != group) || index == HELP_GROUP_HELP)
+			continue;
+		command_output_printf(output, "\n%s\n", help_groups[index].heading);
+		for (command_index = 0; command_index < (long)NUMBEROF(server_commands); command_index++)
+		{
+			struct server_command const *command = &server_commands[command_index];
+
+			if (command->help_group != index)
+				continue;
+			command_output_printf(output, "  %-28s %s\n", command->usage, command->help);
+			if (strcmp(command->example, command->usage))
+				command_output_printf(output, "  %-28s Example: %s\n", "", command->example);
+		}
 	}
 	return TRUE;
 }

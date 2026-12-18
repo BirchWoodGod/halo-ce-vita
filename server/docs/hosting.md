@@ -173,7 +173,8 @@ yours, see [Remote access, safely](moderation.md#remote-access-safely).
 ## Send commands
 
 Commands such as `sv_players`, `sv_kick`, `sv_map` and `sv_welcome` work
-the same from anywhere. `help` lists them, and `help sv_kick` explains one.
+the same from anywhere. `help` lists them by task, `help moderation` lists
+one task, and `help sv_kick` explains one command.
 Where you type them depends on how the server runs:
 
 | The server runs | Send commands |
