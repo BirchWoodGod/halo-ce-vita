@@ -17,6 +17,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 every unit sees the same side of the switch) */
 #include "halo_console_features.h"
 
+struct shader;
+
 #ifndef HALO_CONSOLE_NO_STUBBS
 /* Stubbs's tags just read and converted (cache_files.c, after
 stubbs_mode_convert_tags): what the looks need noted or rewritten; nothing
@@ -47,6 +49,14 @@ void stubbs_looks_object_body_point(long object_index, union real_point3d *point
 (stubbs_image_effects.c) */
 void stubbs_image_effects_reset(void);
 
+/* the detail level (0 super low to 4 super high) of the model models.c
+draws next, NONE once it is drawn; and a model shader's draw
+(rasterizer_xbox_models.c), with its bump map lit for each pixel where the
+retail game draws it so, until the end (the bgfx renderer's) */
+void stubbs_looks_model_detail_level(short detail_level);
+void stubbs_looks_model_shader_begin(struct shader const *shader, short shader_permutation_index);
+void stubbs_looks_model_shader_end(void);
+
 /* Stubbs's vector palette, its paletted bump maps' (256 colors), which the
 renderer gives every texture stage in Stubbs mode (rasterizer_xbox.c) */
 unsigned long const *stubbs_looks_vector_palette(void);
@@ -60,6 +70,13 @@ static __inline void stubbs_vegetation_reset(void) { }
 static __inline void stubbs_vegetation_render(void) { }
 static __inline boolean stubbs_looks_object_lit_at_body(long object_index) { (void)object_index; return FALSE; }
 static __inline void stubbs_looks_object_body_point(long object_index, union real_point3d *point) { (void)object_index; (void)point; }
+static __inline void stubbs_looks_model_detail_level(short detail_level) { (void)detail_level; }
+static __inline void stubbs_looks_model_shader_begin(struct shader const *shader, short shader_permutation_index)
+{
+	(void)shader;
+	(void)shader_permutation_index;
+}
+static __inline void stubbs_looks_model_shader_end(void) { }
 #endif
 
 #endif
