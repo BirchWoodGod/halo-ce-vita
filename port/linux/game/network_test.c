@@ -3041,7 +3041,15 @@ void network_test_update(
 			network_test.setup_seconds += seconds;
 			if (network_test.setup_seconds >= 5.0f)
 			{
+				extern boolean server_needs_more_teams(struct network_game_server *server);
+
 				network_test.setup_seconds = 0.0f;
+				/* (a team game the lobby holds for want of a team: the
+				host's player takes the other team from the client's, as a
+				player would; an OpenCE client's player may end up on the
+				host's team after its own team change) */
+				if (server_needs_more_teams(global_network_game_server_get()) && network_game_client_set_team(NONE))
+					platform_log("network test: the host's player changes team, for a team on each side");
 				network_game_client_request_immediate_start();
 				platform_log("network test: starting the game again");
 			}
