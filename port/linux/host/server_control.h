@@ -50,4 +50,16 @@ void server_control_finish(int ticket, int ok, const char *output);
 /* a line of the server's log, for the API's recent log */
 void server_control_log(const char *text);
 
+/* chupathingyce-server token (reset 0): the token kept in the data
+folder's control_token.txt, printed; with reset 1, a new one made, kept
+there and printed, the old one no longer working (a running server reads
+the credentials again at its next request). Before the game starts; the
+program's exit status */
+int server_control_token(int reset);
+/* chupathingyce-server cmd <command>: the command run by the server whose
+data folder this is, through its control API (control_listen.txt says
+where) with the kept token, its output printed. The exit status: 0 if it
+did what it was asked */
+int server_control_cmd(const char *line);
+
 #endif
