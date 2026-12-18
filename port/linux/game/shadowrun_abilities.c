@@ -56,6 +56,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/damage.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
+#include "units/bipeds.h"
 #include "sound/game_sound.h"
 #include "text/text_group.h"
 #include "game/game.h"
@@ -275,6 +276,8 @@ struct shadowrun_unit_abilities
 	real last_vitality;
 	/* (an actor's cast, shadowrun_abilities_actor_cast: the point it
 	casts at, its aim turned there as the cast is made) */
+	/* (a player's melee seen started, logged once a swing) */
+	boolean meleeing;
 	boolean actor_aims;
 	real_point3d actor_target;
 	/* (an actor's Strangle or Summon waits for its unit's animation's next
@@ -307,6 +310,19 @@ static real const shadowrun_teleport_points[NUMBER_OF_SHADOWRUN_TELEPORT_POINTS]
 };
 
 static struct shadowrun_unit_abilities shadowrun_units[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+
+/* what each player owns, kept past its unit's death: both builds keep a
+player's magic and tech in the player too (2004 player 0xDC and 0x124,
+written by 0x9EC30 as its unit's 0x15CF70 gives one; 2005 0x134 and 0x17C,
+0xAB4A0 from 0x16CD40), and their spawn gives them all to its new unit
+again (2004 0x8C970, 2005 0x89850). Kept from the living unit each update,
+given to the next unit it has (shadowrun_unit_abilities_get) */
+static struct shadowrun_kept_items
+{
+	long player_index;
+	long charges[NUMBER_OF_SHADOWRUN_ABILITIES];
+	long tech[NUMBER_OF_SHADOWRUN_TECH];
+} shadowrun_kept_items[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 
 /* the actors that cast (the 2005 build's AI casts through its units' own
 0x490 on, as players do; shadowrun_enemies.c asks for each cast): a slot
@@ -403,14 +419,58 @@ static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
 	if (!VALID_INDEX(absolute_index, HALO_PORT_MAXIMUM_NETWORK_PLAYERS))
 		return NULL;
 	abilities = &shadowrun_units[absolute_index];
-	/* (a new unit owns nothing: its executable keeps all of it in the
-	unit's object) */
+	/* (a new unit starts from nothing, as its executable's object does,
+	then has what its player kept: its spawn's 2004 0x8C970, 2005 0x89850) */
 	if (abilities->unit_index != unit_index)
 	{
+		struct shadowrun_kept_items const *kept = &shadowrun_kept_items[absolute_index];
+
 		shadowrun_unit_abilities_clear(abilities, unit_index);
+		if (kept->player_index == player_index)
+		{
+			long index;
+			long given = 0;
+
+			for (index = 0; index < NUMBER_OF_SHADOWRUN_ABILITIES; index++)
+			{
+				abilities->charges[index] = kept->charges[index];
+				given += kept->charges[index] > 0;
+			}
+			for (index = 0; index < NUMBER_OF_SHADOWRUN_TECH; index++)
+			{
+				abilities->tech[index] = kept->tech[index];
+				given += kept->tech[index] > 0;
+			}
+			if (given)
+			{
+				shadowrun_mode_log("abilities: player %08lX's new unit %08lX has its %ld kept magic and tech again",
+					(unsigned long)player_index, (unsigned long)unit_index, given);
+			}
+		}
 		shadowrun_race_apply(unit_index);
 	}
 	return abilities;
+}
+
+/* a living player unit's magic and tech kept in its player
+(shadowrun_kept_items) */
+static void shadowrun_kept_items_update(
+	long player_index,
+	struct unit_datum const *unit,
+	struct shadowrun_unit_abilities const *abilities)
+{
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	struct shadowrun_kept_items *kept;
+
+	if (!VALID_INDEX(absolute_index, HALO_PORT_MAXIMUM_NETWORK_PLAYERS) ||
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+	{
+		return;
+	}
+	kept = &shadowrun_kept_items[absolute_index];
+	kept->player_index = player_index;
+	csmemcpy(kept->charges, abilities->charges, sizeof(kept->charges));
+	csmemcpy(kept->tech, abilities->tech, sizeof(kept->tech));
 }
 
 /* an actor's unit's abilities (an AI caster's), added when asked to,
@@ -2662,6 +2722,18 @@ real shadowrun_abilities_gravity_scale(
 	return abilities ? abilities->gravity_scale : 1.0f;
 }
 
+real shadowrun_abilities_camera_height_scale(
+	long biped_index)
+{
+	real scale;
+
+	if (!shadowrun_mode_active())
+		return 1.0f;
+	/* (its scale over 0: that times 0.8; else 1) */
+	scale = object_get(biped_index)->object.scale;
+	return scale > 0.0f ? scale * 0.8f : 1.0f;
+}
+
 void hud_activate_nav_point_with_object(short nav_index, long player_index, long object_index, float vertical_offset);
 void hud_deactivate_nav_point_with_object(long player_index, long object_index);
 
@@ -3929,6 +4001,14 @@ void shadowrun_abilities_unit_update(
 	abilities = shadowrun_unit_abilities_get(unit_index, unit->unit.player_index);
 	if (!abilities)
 		return;
+	shadowrun_kept_items_update(unit->unit.player_index, unit, abilities);
+	{
+		boolean meleeing = ((struct biped_datum *)unit)->biped.player_melee_ticks != 0;
+
+		if (meleeing && !abilities->meleeing)
+			shadowrun_mode_log("melee: player %08lX's unit swings", (unsigned long)unit->unit.player_index);
+		abilities->meleeing = meleeing;
+	}
 	shadowrun_essence_update(unit, abilities);
 	/* (the campaign's starting loadout, its 0x89850: a unit given none yet,
 	with no game type running) */
@@ -4219,6 +4299,64 @@ void shadowrun_abilities_new_round(
 	}
 }
 
+/* (a test plan's heads:<ticks>) each player's unit's race head: how far,
+across the ground, from its unit's head marker and from its unit, the
+most of each over the ticks, logged at the end */
+void shadowrun_abilities_test_heads(
+	boolean report)
+{
+	static real most_marker[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	static real most_body[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	static long samples[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	static long missing[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	long index;
+
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct shadowrun_unit_abilities *abilities = &shadowrun_units[index];
+		struct unit_datum *unit = abilities->unit_index != NONE && abilities->unit_index != 0 ?
+			(struct unit_datum *)object_try_and_get(abilities->unit_index) : NULL;
+		struct object_datum *head = unit && abilities->head_index != NONE && abilities->head_index != 0 ?
+			object_try_and_get(abilities->head_index) : NULL;
+		struct object_marker marker;
+		real_point3d origin;
+
+		if (report)
+		{
+			if (samples[index] || missing[index])
+			{
+				shadowrun_mode_log("test: heads: player %ld's head: at most %.3f from its marker, %.3f from its body "
+					"(%ld ticks, %ld with none)", index, most_marker[index], most_body[index], samples[index], missing[index]);
+			}
+			most_marker[index] = most_body[index] = 0.0f;
+			samples[index] = missing[index] = 0;
+			continue;
+		}
+		if (!unit || unit->object.type != _object_type_biped || TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ||
+			unit->unit.player_index == NONE || !shadowrun_unit_level(unit) ||
+			*(long const *)(shadowrun_unit_level(unit) + 0x110) == NONE)
+		{
+			continue;
+		}
+		if (!head)
+		{
+			missing[index]++;
+			continue;
+		}
+		samples[index]++;
+		object_get_origin(abilities->head_index, &origin);
+		most_body[index] = MAX(most_body[index], (real)sqrt(
+			(origin.x - unit->object.position.x) * (origin.x - unit->object.position.x) +
+			(origin.y - unit->object.position.y) * (origin.y - unit->object.position.y)));
+		if (object_get_marker_by_name(abilities->unit_index, "head", &marker, 1) > 0)
+		{
+			most_marker[index] = MAX(most_marker[index], (real)sqrt(
+				(origin.x - marker.matrix.position.x) * (origin.x - marker.matrix.position.x) +
+				(origin.y - marker.matrix.position.y) * (origin.y - marker.matrix.position.y)));
+		}
+	}
+}
+
 void shadowrun_abilities_reset(
 	void)
 {
@@ -4243,6 +4381,11 @@ void shadowrun_abilities_reset(
 	}
 	csmemset(shadowrun_units, 0, sizeof(shadowrun_units));
 	csmemset(shadowrun_actor_casters, 0, sizeof(shadowrun_actor_casters));
+	for (creature = 0; creature < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; creature++)
+	{
+		csmemset(&shadowrun_kept_items[creature], 0, sizeof(shadowrun_kept_items[creature]));
+		shadowrun_kept_items[creature].player_index = NONE;
+	}
 	shadowrun_enemies_reset();
 }
 
@@ -4824,8 +4967,11 @@ static void shadowrun_race_head_update(
 
 	if (!race)
 		return;
+	/* (made again when its race changes, when it is gone, and, a head
+	not made (no room for it), every half second until it is) */
 	if (abilities->head_definition != head_definition + 1 ||
-		(abilities->head_index != NONE && !object_try_and_get(abilities->head_index)))
+		(abilities->head_index != NONE && !object_try_and_get(abilities->head_index)) ||
+		(abilities->head_index == NONE && head_definition != NONE && !dead && game_time_get() % 15 == 0))
 	{
 		if (abilities->head_index != NONE && object_try_and_get(abilities->head_index))
 			object_delete(abilities->head_index);
@@ -5454,6 +5600,7 @@ static char const *const sr_settings_lines[] =
 	"#GAME",
 	"shadowrun.version", "shadowrun.campaign", "shadowrun.campaign_loadout", "shadowrun.dynamic_difficulty",
 	"shadowrun.ai_drops", "shadowrun.unused_enemies", "shadowrun.summon_elemental", "shadowrun.tree_of_life",
+	"shadowrun.gun_melee",
 	"#EXTRAS",
 	"@sr_loadout", "@sr_enemies", "@sr_recording", "@sr_item", "@sr_teleport",
 	NULL

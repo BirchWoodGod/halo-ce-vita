@@ -106,9 +106,17 @@ public class HaloActivity extends SDLActivity {
         state.putString("pending-layout-export", pendingLayoutExport);
     }
 
-    /** Halo PC maps from the system's file picker (MapImporter); no storage permission */
+    /**
+     * Halo PC maps from the system's file picker (MapImporter); no storage
+     * permission. The touch controls' Options call it, and the Delta Guide's
+     * IMPORT MAPS from the game's thread (host_touch.c's
+     * host_choose_map_files): the picker opens on the UI thread either way.
+     */
     public void chooseMapFiles() {
-        MapImporter.choose(this);
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed())
+                MapImporter.choose(this);
+        });
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {

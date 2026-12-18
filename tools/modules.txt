@@ -364,6 +364,7 @@ port/linux/game/script_rcon.c                                       lua         
 port/linux/game/server_browser.c                                    online-core       port-game
 port/linux/game/shadowrun_abilities.c                               modes/shadowrun   port-game
 port/linux/game/shadowrun_buy_menu.c                                modes/shadowrun   port-game
+port/linux/game/shadowrun_console_link.c                            modes/shadowrun   port-game
 port/linux/game/shadowrun_content.c                                 modes/shadowrun   port-game
 port/linux/game/shadowrun_layouts.c                                 modes/shadowrun   port-game
 port/linux/game/shadowrun_test_carry.c                                 modes/shadowrun   port-game

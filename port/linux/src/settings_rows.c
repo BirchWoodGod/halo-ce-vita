@@ -502,6 +502,7 @@ static const struct settings_row settings_rows[] =
 		shadowrun_tree_names, 0, 0 },
 	{ _in_guide, "DYNAMIC DIFFICULTY", "shadowrun.dynamic_difficulty", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "UNUSED ENEMIES", "shadowrun.unused_enemies", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "GUN MELEE", "shadowrun.gun_melee", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_guide, "CAMPAIGN", "shadowrun.campaign", _kind_choices, shadowrun_campaign_choices,
 		shadowrun_campaign_names, 0, 0 },
 	{ _in_guide, "AI DROPS", "shadowrun.ai_drops", _kind_choices, shadowrun_drop_choices, shadowrun_drop_names, 0, 0 },
@@ -1049,6 +1050,8 @@ static const char *const game_lines[] =
 	"game.forge",
 	"#MOUSE", "input.mouse_sensitivity",
 	"#CAPTURE", "clips.enabled", "clips.seconds",
+	/* (IMPORT MAPS: Android's, the Guide's own row, guide.c) */
+	"#MAPS", "@import_maps",
 	"#WORKSHOP", "game.workshop_steam", "paths.steam_downloads", "game.workshop_maps", "network.workshop_downloads",
 	"game.mcc_campaigns",
 #if HALO_MPBOTS
@@ -1089,7 +1092,7 @@ static const char *const shadowrun_lines[] =
 	"shadowrun.version", "shadowrun.hud", "shadowrun.wheel", "shadowrun.buy_menu", "shadowrun.menus",
 	"shadowrun.objective_marker",
 	"shadowrun.campaign_loadout", "shadowrun.summon_elemental",
-	"shadowrun.tree_of_life", "shadowrun.dynamic_difficulty", "shadowrun.unused_enemies",
+	"shadowrun.tree_of_life", "shadowrun.dynamic_difficulty", "shadowrun.unused_enemies", "shadowrun.gun_melee",
 	/* (the campaign's level and drops, then the unused content's EXTRAS:
 	guide.c's own rows, shadowrun_abilities.c) */
 	"#CAMPAIGN", "shadowrun.campaign", "shadowrun.ai_drops",

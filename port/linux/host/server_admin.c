@@ -55,6 +55,8 @@ int chat_host_legacy(void);
 int chat_host_cooldown(void);
 void chat_host_set_welcome(char const *text);
 char const *chat_host_welcome(void);
+void chat_host_set_welcome_everyone(int everyone);
+int chat_host_welcome_everyone(void);
 void chat_host_set_opence_welcome(int on, char const *text);
 int chat_host_opence_welcome(void);
 char const *chat_host_opence_welcome_text(void);
@@ -1702,6 +1704,9 @@ static void setting_now(
 		snprintf(text, (size_t)size, "%s", chat_host_opence_welcome() ? "true" : "false");
 		break;
 	case SERVER_SETTING_OPENCE_WELCOME_TEXT: snprintf(text, (size_t)size, "%s", chat_host_opence_welcome_text()); break;
+	case SERVER_SETTING_WELCOME_EVERYONE:
+		snprintf(text, (size_t)size, "%s", chat_host_welcome_everyone() ? "true" : "false");
+		break;
 #endif
 	case SERVER_SETTING_POSTGAME_SECONDS: snprintf(text, (size_t)size, "%ld", status->postgame_seconds); break;
 	case SERVER_SETTING_SKIP_LOBBY: snprintf(text, (size_t)size, "%s", status->skip_lobby ? "true" : "false"); break;
@@ -1821,6 +1826,7 @@ static boolean setting_applies_now(
 		setting == SERVER_SETTING_CE_WELCOME || setting == SERVER_SETTING_KEEP_PARTIES_TOGETHER ||
 		setting == SERVER_SETTING_LATE_JOIN_HOLD || setting == SERVER_SETTING_BAN_SHARE ||
 		setting == SERVER_SETTING_OPENCE_WELCOME || setting == SERVER_SETTING_OPENCE_WELCOME_TEXT ||
+		setting == SERVER_SETTING_WELCOME_EVERYONE ||
 		setting == SERVER_SETTING_AIR_TURN_AIM ||
 		(setting >= SERVER_SETTING_VOICE && setting <= SERVER_SETTING_VOICE_KBPS);
 }
@@ -1940,7 +1946,7 @@ boolean server_admin_set(
 				"allow_player_names, allow_follow_camera, max_machines_per_address, betrayal_kick, "
 				"afk_kick_minutes, ce_welcome, keep_parties_together, late_join_hold, ban_share, voice, voice_team, "
 				"voice_proximity, voice_everyone, voice_party, voice_lobby, voice_range, voice_kbps, opence_welcome, "
-				"opence_welcome_text, air_turn_aim, opensauce_maps)\n");
+				"opence_welcome_text, air_turn_aim, opensauce_maps, welcome_everyone)\n");
 		return FALSE;
 	}
 	environment = environment_value((short)setting);
@@ -1986,6 +1992,7 @@ boolean server_admin_set(
 	case SERVER_SETTING_OPENCE_WELCOME:
 		chat_host_set_opence_welcome(change.values[setting], chat_host_opence_welcome_text());
 		break;
+	case SERVER_SETTING_WELCOME_EVERYONE: chat_host_set_welcome_everyone(change.values[setting]); break;
 	case SERVER_SETTING_OPENCE_WELCOME_TEXT:
 		chat_host_set_opence_welcome(chat_host_opence_welcome(), change.opence_welcome_text);
 		break;

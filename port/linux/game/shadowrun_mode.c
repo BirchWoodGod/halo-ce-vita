@@ -769,7 +769,8 @@ int shadowrun_mode_host_options_write(
 	strncpy((char *)bytes + 11, config_string("shadowrun.wheel"), 8);
 	strncpy((char *)bytes + 19, config_string("shadowrun.buy_menu"), 8);
 	bytes[27] = (unsigned char)((config_boolean("shadowrun.objective_marker") ? 0x01 : 0) |
-		(config_boolean("shadowrun.dynamic_difficulty") ? 0x02 : 0) | (config_boolean("shadowrun.unused_enemies") ? 0x04 : 0));
+		(config_boolean("shadowrun.dynamic_difficulty") ? 0x02 : 0) | (config_boolean("shadowrun.unused_enemies") ? 0x04 : 0) |
+		(config_boolean("shadowrun.gun_melee") ? 0 : 0x08));
 	bytes[28] = (unsigned char)config_integer("shadowrun.summon_elemental");
 	bytes[29] = (unsigned char)config_integer("shadowrun.tree_of_life");
 	bytes[30] = (unsigned char)config_integer("shadowrun.ai_drops");
@@ -876,6 +877,9 @@ boolean shadowrun_mode_option_boolean(
 			return (shadowrun_host_options.flags & 0x02) != 0;
 		if (!strcmp(key, "shadowrun.unused_enemies"))
 			return (shadowrun_host_options.flags & 0x04) != 0;
+		/* (set when it is off, so a host from before it plays it on) */
+		if (!strcmp(key, "shadowrun.gun_melee"))
+			return (shadowrun_host_options.flags & 0x08) == 0;
 	}
 	return config_boolean(key);
 }

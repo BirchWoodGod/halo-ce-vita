@@ -1089,8 +1089,10 @@ void biped_get_sight_position(
 			break;
 		}
 
-		sight_position->z += (1.f-crouch)*definition->biped.standing_camera_height +
-			crouch*definition->biped.crouching_camera_height;
+		/* port: (Shadowrun mode) the height scaled by the biped's size,
+		as its prototypes do (shadowrun_abilities.c) */
+		sight_position->z += ((1.f-crouch)*definition->biped.standing_camera_height +
+			crouch*definition->biped.crouching_camera_height) * shadowrun_abilities_camera_height_scale(biped_index);
 	}
 
 	return;

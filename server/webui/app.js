@@ -162,7 +162,7 @@
       const needs = parseInt(node.dataset.needs || '0', 10);
       node.hidden = (needs && !can(needs)) || (node.dataset.tab === 'account' && data.kind !== 'account');
     });
-    show(data.restricted ? 'The owner requires a second factor: set one up under My account first.' : '');
+    show(data.restricted ? 'This server requires a second factor: set one up under My account first.' : '');
     nudge();
     select(data.restricted ? 'account' : (location.hash.slice(1) || 'status'));
     // (a server waiting for its first-run setup: the owner finishes it first)
@@ -246,6 +246,8 @@
     if (!$('first-run-players').disabled) lines.push('sv_maxplayers ' + most);
     if (!$('first-run-public').disabled) lines.push('sv_set public ' + ($('first-run-public').checked ? 'true' : 'false'));
     if ($('first-run-playlist').value) lines.push('sv_playlist_use ' + $('first-run-playlist').value);
+    // (a new server's welcome, once one is set, reaches every player)
+    lines.push('sv_set welcome_everyone true');
     try {
       for (const line of lines) {
         const result = await api('/v1/command', { body: { command: line } });
@@ -357,7 +359,7 @@
     $('setup').hidden = false;
     $('setup-code').value = code;
     $('setup-form').dataset.kind = kind;
-    $('setup-title').textContent = kind === 'setup' ? 'Make the owner\'s account' : 'Accept an invitation';
+    $('setup-title').textContent = kind === 'setup' ? 'Make your account' : 'Accept an invitation';
     $('setup-hint').textContent = kind === 'setup'
       ? 'Enter the one-time code from the server\'s output, or from control_setup_code.txt in its data folder. Then choose a name and a password of at least 12 characters.'
       : 'Choose a name and a password of at least 12 characters (for a password reset, your account\'s name).';
@@ -1038,6 +1040,24 @@
     if (data.lines.length >= 500) setTimeout(() => refresh(true), 0);
   }
 
+  // a command typed in the Log tab, its output below it (the server checks
+  // the role, as it does every command)
+  async function runCommand(event) {
+    event.preventDefault();
+    const line = $('command-line').value.trim();
+    if (!line) return;
+    const output = $('command-output');
+    try {
+      const result = await api('/v1/command', { body: { command: line } });
+      output.textContent = '> ' + line + '\n' + (result.output.trim() || (result.ok ? 'done' : 'failed'));
+      output.classList.toggle('bad', !result.ok);
+      output.hidden = false;
+      if (result.ok) $('command-line').value = '';
+    } catch (error) {
+      failed(error);
+    }
+  }
+
   // ---------- settings
 
   let settingsShown = [];
@@ -1669,6 +1689,7 @@
       });
     }).observe($('app'), { childList: true, subtree: true });
     $('log-clear').addEventListener('click', () => $('log-lines').replaceChildren());
+    $('command-form').addEventListener('submit', runCommand);
     window.addEventListener('hashchange', () => {
       const hash = location.hash.slice(1);
       if (hash.startsWith('setup=') || hash.startsWith('invite=')) {

@@ -77,7 +77,9 @@ itself), and its saves in `~/.local/share/chupathingyce` unless
 `debug.txt` reaches 64 MB, it is renamed `debug.old.txt` and a new
 `debug.txt` starts.
 
-New to hosting? [Host a server](docs/hosting.md) is the short path, from
+New to hosting? [Run your own server: quick start](docs/quickstart.md) is four
+steps: start it, send commands, set a welcome, make yourself a moderator.
+[Host a server](docs/hosting.md) is the short path, from
 maps to moderators. To keep a server running all the time, with restarts and several servers on
 one machine, use [Docker or systemd](docs/docker.md). Each release has a
 ready image, `ghcr.io/chupathingyce/server`: see

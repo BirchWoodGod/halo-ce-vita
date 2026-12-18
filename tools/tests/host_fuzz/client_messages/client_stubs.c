@@ -307,3 +307,13 @@ void opence_wire_client_joined(unsigned word);
 void opence_wire_client_joined(unsigned word) { (void)word; }
 int opence_wire_host_lobby_status(void);
 int opence_wire_host_lobby_status(void) { return 0; }
+/* (Shadowrun's console link, shadowrun_network.c: no console host here) */
+void shadowrun_network_console_link_client_frame(unsigned char joined, unsigned long host_address, long machine_index);
+void shadowrun_network_console_link_client_frame(unsigned char joined, unsigned long host_address, long machine_index)
+{
+	(void)joined;
+	(void)host_address;
+	(void)machine_index;
+}
+unsigned char shadowrun_network_console_host(void);
+unsigned char shadowrun_network_console_host(void) { return 0; }
