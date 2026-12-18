@@ -109,7 +109,6 @@ static const struct about_entry licenses[] =
 	{ _line_text, "Zstandard: BSD-3-Clause." },
 	{ _line_text, "LZMA SDK decoder (Igor Pavlov): public domain." },
 	{ _line_text, "Opus: BSD-3-Clause." },
-	{ _line_text, "bcdec: MIT." },
 	{ _line_text, "Jolt Physics: MIT." },
 	{ _line_text, "TLSF: BSD-3-Clause." },
 	{ _line_text, "FFmpeg (the movies): LGPL-2.1 or later." },
