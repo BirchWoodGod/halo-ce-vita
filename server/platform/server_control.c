@@ -257,6 +257,8 @@ static struct
 	straight over the network once (warned of) */
 	int listener_loopback;
 	int warned_direct;
+	/* this run made the first credential, and printed its token */
+	int token_printed;
 	struct control_web_sessions sessions;
 	/* the tokens checked right this run, by a keyed hash of each */
 	uint8_t run_key[32];
@@ -518,6 +520,7 @@ static int load_credentials(void)
 			return 0;
 		}
 		control.credential_count = 1;
+		control.token_printed = 1;
 		/* (on the console only: never in debug.txt, nor the log the API
 		hands out) */
 		printf("\n"
@@ -4380,6 +4383,43 @@ int server_control_setup_waiting(void)
 	return setup_waiting();
 }
 
+/* how to reach the server, on its output once the console and the panel
+are up (or not): where to type commands, the panel's address and where its
+token is (never the token: load_credentials printed a new one above) */
+static void print_reach(int panel_wanted)
+{
+	printf("\n"
+		"How to reach this server:\n");
+	if (control.console)
+		printf("  Commands       type them here. help lists them by task.\n");
+	else
+	{
+		printf("  Commands       no console here (standard input is not a terminal): use the\n"
+			"                 control panel, or HALO_DEDICATED_CONSOLE=true where you can type.\n");
+	}
+	if (control.listener >= 0)
+	{
+		printf("  Control panel  %s://%s/%s\n", control.tls ? "https" : "http", control.listen_setting,
+			control.listener_loopback ? " (this machine only: from elsewhere, an SSH tunnel)" : "");
+		if (control.token_printed)
+		{
+			printf("  Token          printed above, this once. Only its hash is kept, in\n"
+				"                 %s in the data folder.\n", CREDENTIALS_FILE);
+		}
+		else
+		{
+			printf("  Token          printed the first time the panel was on. Lost it? Delete\n"
+				"                 %s in the data folder and restart for a new one.\n", CREDENTIALS_FILE);
+		}
+	}
+	else if (panel_wanted)
+		printf("  Control panel  did not start (the log says why).\n");
+	else
+		printf("  Control panel  off (HALO_DEDICATED_CONTROL=8080 turns it on).\n");
+	printf("\n");
+	fflush(stdout);
+}
+
 void server_control_start(void)
 {
 	const char *console = getenv("HALO_DEDICATED_CONSOLE");
@@ -4441,6 +4481,7 @@ void server_control_start(void)
 		}
 		crypto_wipe(session_key, sizeof(session_key));
 	}
+	print_reach(setting && !falsy(setting));
 	if (!control.console && control.listener < 0)
 		return;
 	if (host_wake_open(wake_pipe))
