@@ -378,8 +378,9 @@ One movement of the mouse wheel changes the weapon one time. A second
 movement after a short pause changes it again.
 
 The debug camera (in a game you play alone or host, not one you joined):
-hold backspace for a second, or the controller's black button (RB), to
-change between the first-person, flying and following cameras. On the
+hold backspace for a second to change between the first-person, flying
+and following cameras (the controller's black button, RB, does this only
+outside a game: in a game it is the player's, #2471). On the
 flying camera, hold the middle mouse button to fly it, as in Custom
 Edition and Sapien: your movement keys move it, the mouse looks (with your
 sensitivity and inversion), R raises it, F lowers it, and the wheel changes

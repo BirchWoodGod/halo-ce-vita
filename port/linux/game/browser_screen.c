@@ -3406,7 +3406,8 @@ static char const *type_name(
 	server's, outside the mode too) */
 	if (game->engine == game_engine_shadowrun && (shadowrun_mode_active() || shadowrun_game(game)))
 	{
-		snprintf(text, (size_t)size, "Shadowrun");
+		/* (its variant's name as its host lists it: Assault) */
+		snprintf(text, (size_t)size, "%s", game->gametype[0] ? game->gametype : "Shadowrun");
 		return text;
 	}
 	/* (as the game list names it: network_rules_engine_name) */
