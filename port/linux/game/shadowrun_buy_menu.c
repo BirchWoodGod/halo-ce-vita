@@ -80,6 +80,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "text/text_group.h"
 #include "scenario/scenario.h"
 #include "text/font_group.h"
+#include "units/bipeds.h"
 #include "units/units.h"
 #include "hs/hs.h"
 #include "ai/ai_script.h"
@@ -1861,6 +1862,20 @@ static void shadowrun_test_plan(
 		}
 		else
 			shadowrun_mode_log("test: hud: none");
+	else if (!strcmp(text, "eye"))
+	{
+		/* (the first-person eye's height over the unit's origin, standing,
+		and the unit's size) */
+		struct player_datum *player = player_get(player_index);
+		real_point3d origin, sight;
+
+		if (player->unit_index != NONE && TEST_FLAG(_object_mask_biped, object_get(player->unit_index)->object.type))
+		{
+			object_get_origin(player->unit_index, &origin);
+			biped_get_sight_position(player->unit_index, _unit_estimate_none, NULL, NULL, NULL, &sight);
+			shadowrun_mode_log("test: eye: %.3f over the origin (scale %.2f)", sight.z - origin.z,
+				object_get(player->unit_index)->object.scale);
+		}
 	}
 	else if (!strncmp(text, "hs:", 3))
 		hs_compile_and_evaluate(text + 3);

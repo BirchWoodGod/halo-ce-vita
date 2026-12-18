@@ -81,6 +81,12 @@ void chat_host_set_cooldown(int seconds);
 int chat_host_cooldown(void);
 void chat_host_set_welcome(char const *text);
 char const *chat_host_welcome(void);
+/* (a dedicated server's welcome_everyone) the welcome reaches every player:
+OpenCE players too whether or not their chat is on (the OpenCE line's text
+in its place when that is set), and Custom Edition players (server_ce.c,
+unless ce_welcome is set). Off unless set */
+void chat_host_set_welcome_everyone(int everyone);
+int chat_host_welcome_everyone(void);
 
 /* the line each OpenCE player (no Delta session) is sent once a join, a few
 seconds after they spawn, that this is a Chupathingy game (opence_welcome.h):

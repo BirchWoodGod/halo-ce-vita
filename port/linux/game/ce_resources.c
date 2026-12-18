@@ -135,10 +135,9 @@ struct ce_resource_map
 {
 	HANDLE file;
 	unsigned long file_size;
-	unsigned long count;
-	struct content_resource_entry *resources;
-	char *paths;
-	unsigned long paths_size;
+	/* (Halo PC's own: in the order of where they are, with no paths,
+	ce_halo_pc_resource_map_open) */
+	struct content_resource_table table;
 };
 
 typedef char verify_ce_bitmap_data_size[sizeof(struct bitmap_data) == CE_BITMAP_DATA_SIZE ? 1 : -1];
@@ -307,50 +306,38 @@ static boolean ce_resource_map_open(
 		CloseHandle(file);
 		return ce_refuse("%s is not a resource map", path);
 	}
-	map->resources = system_malloc(header.count * sizeof(struct content_resource_entry) + 1);
-	if (!map->resources ||
-		!ce_read(file, header.table_offset, map->resources, header.count * sizeof(struct content_resource_entry)))
+	map->table.entries = system_malloc(header.count * sizeof(struct content_resource_entry) + 1);
+	if (!map->table.entries ||
+		!ce_read(file, header.table_offset, map->table.entries, header.count * sizeof(struct content_resource_entry)))
 	{
-		system_free(map->resources);
-		map->resources = NULL;
+		system_free(map->table.entries);
+		map->table.entries = NULL;
 		CloseHandle(file);
 		return ce_refuse("%s's resources could not be read", path);
 	}
-	content_resource_table_read(map->resources, header.count);
+	content_resource_table_read(map->table.entries, header.count);
 	/* (the paths, to find a sound's resource by its tag's name) */
-	map->paths_size = header.table_offset - header.paths_offset;
-	map->paths = map->paths_size ? system_malloc(map->paths_size + 1) : NULL;
-	if (map->paths && ce_read(file, header.paths_offset, map->paths, map->paths_size))
-		map->paths[map->paths_size] = 0;
+	map->table.paths_size = header.table_offset - header.paths_offset;
+	map->table.paths = map->table.paths_size ? system_malloc(map->table.paths_size + 1) : NULL;
+	if (map->table.paths && ce_read(file, header.paths_offset, map->table.paths, map->table.paths_size))
+		map->table.paths[map->table.paths_size] = 0;
 	else
 	{
-		system_free(map->paths);
-		map->paths = NULL;
+		system_free(map->table.paths);
+		map->table.paths = NULL;
 	}
-	map->count = header.count;
+	map->table.count = header.count;
 	map->file_size = file_size;
 	map->file = file;
 	return TRUE;
 }
 
-/* the resource whose path is name, or NONE */
+/* the resource whose path is name (any case), or NONE */
 static long ce_resource_by_path(
 	struct ce_resource_map const *map,
 	char const *name)
 {
-	unsigned long index;
-
-	if (!map->paths)
-		return NONE;
-	for (index = 0; index < map->count; index++)
-	{
-		unsigned long offset = map->resources[index].path_offset;
-
-		/* (the paths end with the terminator ce_resource_map_open adds) */
-		if (offset < map->paths_size && !_stricmp(map->paths + offset, name))
-			return (long)index;
-	}
-	return NONE;
+	return content_resource_find(&map->table, name, _stricmp);
 }
 
 /* an OpenSauce map that names a mod data set, read with these resource
@@ -381,11 +368,9 @@ static boolean ce_resource_holds(
 {
 	unsigned long index;
 
-	for (index = 0; index < map->count; index++)
+	for (index = 0; index < map->table.count; index++)
 	{
-		struct content_resource_entry const *resource = &map->resources[index];
-
-		if (offset >= resource->offset && size <= resource->size && offset - resource->offset <= resource->size - size)
+		if (content_resource_holds(&map->table.entries[index], offset, size))
 			return TRUE;
 	}
 	return FALSE;
@@ -694,7 +679,7 @@ static byte *ce_retail_read_resource(
 	unsigned long maximum_size,
 	unsigned long *size)
 {
-	struct content_resource_entry const *resource = &map->resources[resource_index];
+	struct content_resource_entry const *resource = &map->table.entries[resource_index];
 	byte *copy;
 
 	if (resource->size < minimum_size || resource->size > maximum_size ||
@@ -751,17 +736,17 @@ static void ce_retail_read_stand_ins(
 	unsigned long index;
 
 	ce_retail_stand_ins_read = TRUE;
-	for (index = 0; index < map->count; index++)
+	for (index = 0; index < map->table.count; index++)
 	{
-		unsigned long path_offset = map->resources[index].path_offset;
+		char const *path = content_resource_path(&map->table, index);
 		size_t length;
 		long count;
 		byte *bitmaps, *grown;
 
-		if (!map->paths || path_offset >= map->paths_size)
+		if (!path)
 			continue;
-		length = strlen(map->paths + path_offset);
-		if (length >= 8 && !strcmp(map->paths + path_offset + length - 8, "__pixels"))
+		length = strlen(path);
+		if (length >= 8 && !strcmp(path + length - 8, "__pixels"))
 			continue;
 		bitmaps = ce_retail_resource_bitmaps(map, (long)index, &count);
 		if (!bitmaps)
@@ -879,13 +864,11 @@ static long ce_retail_resource_at(
 		{
 			unsigned long hash = halopc_bitmap_offsets[middle].path_hash;
 
-			if (!map->paths)
-				return NONE;
-			for (index = 0; index < map->count; index++)
+			for (index = 0; index < map->table.count; index++)
 			{
-				unsigned long path_offset = map->resources[index].path_offset;
+				char const *path = content_resource_path(&map->table, index);
 
-				if (path_offset < map->paths_size && ce_path_hash(map->paths + path_offset) == hash)
+				if (path && ce_path_hash(path) == hash)
 				{
 					*bitmap_index = halopc_bitmap_offsets[middle].index;
 					return (long)index;
@@ -935,19 +918,6 @@ static boolean ce_halo_pc_looked[2];
 /* the lines for the player about them, once the game is under way
 (ce_resources_update): "" for none */
 static char ce_halo_pc_note[2][63];
-
-static int ce_resource_offset_compare(
-	void const *a,
-	void const *b)
-{
-	struct content_resource_entry const *first = a, *second = b;
-
-	if (first->offset != second->offset)
-		return first->offset < second->offset ? -1 : 1;
-	if (first->size != second->size)
-		return first->size < second->size ? -1 : 1;
-	return 0;
-}
 
 /* Halo PC's own bitmaps.map or sounds.map (type: _ce_resource_halo_pc_*),
 opened once it is found and checked: FALSE (and its state kept) if it is
@@ -1050,11 +1020,11 @@ static boolean ce_halo_pc_resource_map_open(
 		return FALSE;
 	}
 	/* (by offset, for ce_halo_pc_resource_is) */
-	qsort(resources, kept, sizeof(struct content_resource_entry), ce_resource_offset_compare);
-	map->resources = resources;
-	map->count = kept;
-	map->paths = NULL;
-	map->paths_size = 0;
+	qsort(resources, kept, sizeof(struct content_resource_entry), content_resource_offset_compare);
+	map->table.entries = resources;
+	map->table.count = kept;
+	map->table.paths = NULL;
+	map->table.paths_size = 0;
 	map->file_size = file_size;
 	map->file = file;
 	ce_halo_pc_states[which] = _ce_halo_pc_ready;
@@ -1072,21 +1042,12 @@ static boolean ce_halo_pc_resource_is(
 	unsigned long offset,
 	unsigned long size)
 {
-	long low = 0, high = (long)map->count;
+	uint32_t index;
 
-	/* (the first at offset or past it) */
-	while (low < high)
+	for (index = content_resource_first_at(map->table.entries, map->table.count, offset);
+		index < map->table.count && map->table.entries[index].offset == offset; index++)
 	{
-		long middle = low + (high - low) / 2;
-
-		if (map->resources[middle].offset < offset)
-			low = middle + 1;
-		else
-			high = middle;
-	}
-	for (; low < (long)map->count && map->resources[low].offset == offset; low++)
-	{
-		if (size <= map->resources[low].size)
+		if (size <= map->table.entries[index].size)
 			return TRUE;
 	}
 	return FALSE;
@@ -1712,9 +1673,9 @@ static boolean ce_resources_place_read(
 		name, as a set made from the stock files keeps them; never found
 		elsewhere by its path, which would depend on how this machine's file
 		is ordered) */
-		else if (mod_set && (!map->paths || instance->base_address >= map->count ||
-			map->resources[instance->base_address].path_offset >= map->paths_size ||
-			_stricmp(map->paths + map->resources[instance->base_address].path_offset, name)))
+		else if (mod_set && (instance->base_address >= map->table.count ||
+			!content_resource_path(&map->table, instance->base_address) ||
+			_stricmp(content_resource_path(&map->table, instance->base_address), name)))
 		{
 			return ce_mod_set_refuse(mod_set, name, "is not at its index", type);
 		}
@@ -1722,9 +1683,9 @@ static boolean ce_resources_place_read(
 		same: the resource after their pixels. A resource map whose
 		resources are in another order than the one the map was built
 		with, a repacked one, has the tag's resource by its path) */
-		else if (map->paths && instance->base_address < map->count &&
-			(map->resources[instance->base_address].path_offset >= map->paths_size ||
-			_stricmp(map->paths + map->resources[instance->base_address].path_offset, name)))
+		else if (map->table.paths && instance->base_address < map->table.count &&
+			(!content_resource_path(&map->table, instance->base_address) ||
+			_stricmp(content_resource_path(&map->table, instance->base_address), name)))
 		{
 			long found = ce_resource_by_path(map, name);
 
@@ -1743,12 +1704,12 @@ static boolean ce_resources_place_read(
 			reindexed++;
 			instance->base_address = (unsigned long)found;
 		}
-		if (instance->base_address >= map->count)
+		if (instance->base_address >= map->table.count)
 		{
 			return ce_refuse("%s's resource %lu is not in %s.map (%lu)", name, instance->base_address,
-				ce_resource_map_names[type], map->count);
+				ce_resource_map_names[type], (unsigned long)map->table.count);
 		}
-		resource = &map->resources[instance->base_address];
+		resource = &map->table.entries[instance->base_address];
 		if (resource->size < ce_resource_minimum_size(instance->group_tag) ||
 			!ce_range_within(resource->offset, resource->size, map->file_size))
 		{

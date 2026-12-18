@@ -2722,6 +2722,18 @@ real shadowrun_abilities_gravity_scale(
 	return abilities ? abilities->gravity_scale : 1.0f;
 }
 
+real shadowrun_abilities_camera_height_scale(
+	long biped_index)
+{
+	real scale;
+
+	if (!shadowrun_mode_active())
+		return 1.0f;
+	/* (its scale over 0: that times 0.8; else 1) */
+	scale = object_get(biped_index)->object.scale;
+	return scale > 0.0f ? scale * 0.8f : 1.0f;
+}
+
 void hud_activate_nav_point_with_object(short nav_index, long player_index, long object_index, float vertical_offset);
 void hud_deactivate_nav_point_with_object(long player_index, long object_index);
 
