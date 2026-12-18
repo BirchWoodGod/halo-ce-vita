@@ -666,8 +666,11 @@ static boolean shadowrun_buy_give_weapon(
 	weapon_index = object_new(&placement_data);
 	if (weapon_index == NONE)
 		return FALSE;
-	if (!unit_add_weapon_to_inventory(unit_index, weapon_index,
-		unit_get_weapon_count(unit_index) >= 2 ? _unit_add_weapon_replace : _unit_add_weapon_starting))
+	/* (its weapon slots full: the one in hand dropped, as its 0x167200
+	does. Port: the weapon slots are the host's, shadowrun_mode.c) */
+	if (unit_get_weapon_count(unit_index) >= shadowrun_mode_weapon_slots())
+		unit_drop_current_weapon(unit_index, TRUE);
+	if (!unit_add_weapon_to_inventory(unit_index, weapon_index, _unit_add_weapon_starting))
 	{
 		object_delete(weapon_index);
 		return FALSE;
@@ -1490,7 +1493,7 @@ void shadowrun_buy_menu_bot_update(
 	}
 	unit_index = player->unit_index;
 	shadowrun_buy_menu_prices(unit_index);
-	if (unit_get_weapon_count(unit_index) < 2)
+	if (unit_get_weapon_count(unit_index) < shadowrun_mode_weapon_slots())
 	{
 		for (index = 0; index < 5; index++)
 		{
