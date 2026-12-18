@@ -2149,6 +2149,9 @@ none owns tag data, and the checks see Custom Edition's own limits. A mod
 data set alone is accepted as opensauce_map.c's hooks accept it, its name
 read by opensauce_mod_sets.c, which is in the harness, and its resources
 checked against the stock files: ce_resources.c) */
+/* (no map is open, so it is of no kind: bitmaps.c reads it to hold a
+color to 0 to 1 on maps that aren't the Xbox's) */
+unsigned long map_kind_flags;
 boolean map_kind_mode_on(unsigned long kinds)
 {
 	(void)kinds;
