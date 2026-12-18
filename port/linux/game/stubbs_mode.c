@@ -1127,7 +1127,39 @@ enum
 	HALO_COLLISION_REGION_TEAR_WEIGHT_OFFSET = 0x26,
 	HALO_COLLISION_REGION_LIMB_WEAPON_INDEX_OFFSET = 0x34,
 	MAXIMUM_STUBBS_COLLISION_REGIONS = 64,
+	STUBBS_COLLISION_PERMUTATION_LIMB_NAME_OFFSET = 0x20,
+	STUBBS_COLLISION_LIMB_PERMUTATION_NAME_SIZE = 0x20,
+	STUBBS_COLLISION_MAXIMUM_LIMB_PERMUTATIONS = 64,
 };
+
+/* a region's permutations, and the names of the limb's: Stubbs's
+permutation has at 0x20 the name of the permutation the torn limb's weapon
+takes (an arm in a jacket, in a T-shirt). Halo's permutation is the name
+alone, so the block is a quarter of the room Stubbs's had: the limb names go
+in the room after it, the permutation count's names of 0x20 bytes, where
+the limb tear finds them (stubbs_horde.c) */
+static void stubbs_collision_limb_permutations_keep(unsigned char *block)
+{
+	char names[STUBBS_COLLISION_MAXIMUM_LIMB_PERMUTATIONS][STUBBS_COLLISION_LIMB_PERMUTATION_NAME_SIZE];
+	unsigned char *elements;
+	unsigned long count, address, index;
+
+	memset(names, 0, sizeof(names));
+	memcpy(&count, block, 4);
+	memcpy(&address, block + 4, 4);
+	elements = count && count <= STUBBS_COLLISION_MAXIMUM_LIMB_PERMUTATIONS ?
+		stubbs_host(stubbs_tags_base, stubbs_tags_size, address, count * stubbs_collision_permutation.stubbs_size) :
+		NULL;
+	for (index = 0; elements && index < count; index++)
+	{
+		memcpy(names[index], elements + index * stubbs_collision_permutation.stubbs_size +
+			STUBBS_COLLISION_PERMUTATION_LIMB_NAME_OFFSET, sizeof(names[index]));
+		names[index][sizeof(names[index]) - 1] = 0;
+	}
+	elements = stubbs_block_repack(block, &stubbs_collision_permutation, &count);
+	if (elements && count <= STUBBS_COLLISION_MAXIMUM_LIMB_PERMUTATIONS)
+		memcpy(elements + count * stubbs_collision_permutation.halo_size, names, count * sizeof(names[0]));
+}
 
 static void stubbs_collision_convert(unsigned char *model)
 {
@@ -1163,7 +1195,6 @@ static void stubbs_collision_convert(unsigned char *model)
 		&count);
 	for (index = 0; regions && index < count; index++)
 	{
-		unsigned long permutations;
 		unsigned char *region = regions + index * stubbs_collision_region.halo_size;
 
 		if (stubbs_regions && index < stubbs_count)
@@ -1172,7 +1203,7 @@ static void stubbs_collision_convert(unsigned char *model)
 			memcpy(region + HALO_COLLISION_REGION_TEAR_WEIGHT_OFFSET, &limbs[index].tear_weight, 2);
 			memcpy(region + HALO_COLLISION_REGION_LIMB_WEAPON_INDEX_OFFSET, &limbs[index].weapon_index, 4);
 		}
-		stubbs_block_repack(region + 0x48, &stubbs_collision_permutation, &permutations);
+		stubbs_collision_limb_permutations_keep(region + 0x48);
 	}
 }
 

@@ -917,6 +917,13 @@ struct stubbs_collision_region
 	struct tag_block permutations;
 };
 
+/* a collision region's permutation, as Halo's: its name. After the block,
+as many again: the names of the limb's permutations (stubbs_mode.c) */
+struct stubbs_collision_permutation
+{
+	char name[TAG_STRING_LENGTH+1];
+};
+
 struct stubbs_knockout_list
 {
 	struct
@@ -1246,10 +1253,9 @@ from the start.
 In the maps only the left arm has tear animations (a man's, and the maul
 boss's); a limb with no weapon still goes. Not in the game state: a saved game
 loaded mid-tear forgets it (the torn limb and the weapon are objects, which
-the state keeps). A human with no stun
-can be torn when he is taken unawares (tear_victim_unsuspecting). Still to
-do: the limb weapon's permutation that matches his clothes (its default is
-used). */
+the state keeps). A human with no stun can be torn when he is taken
+unawares (tear_victim_unsuspecting). The limb's weapon takes the
+permutation that matches his clothes (tear_limb_permutation_set). */
 
 enum
 {
@@ -1654,6 +1660,36 @@ static boolean tear_start(
 	return TRUE;
 }
 
+/* the limb's look: the retail game's. The region's permutation the victim
+has on (his clothes: a jacket, a T-shirt) names, in Stubbs's collision
+model, the permutation the limb's weapon takes in all its regions.
+stubbs_mode.c keeps those names after the region's permutations. */
+static void tear_limb_permutation_set(
+	struct horde_tear const *tear,
+	struct stubbs_collision_region const *region,
+	long weapon_index)
+{
+	struct stubbs_collision_permutation const *permutations;
+	char limb_permutation_name[sizeof(permutations->name)];
+	byte const *region_permutations;
+	short region_count;
+	long permutation_index;
+
+	if (region->permutations.count <= 0)
+		return;
+	region_permutations = object_get_region_permutations(tear->victim_unit_index, &region_count);
+	permutation_index = region_permutations && tear->region_index < region_count ?
+		region_permutations[tear->region_index] : 0;
+	permutation_index = MIN(permutation_index, region->permutations.count - 1);
+	permutations = TAG_BLOCK_GET_ELEMENT(&region->permutations, 0, struct stubbs_collision_permutation);
+	/* (the names, after the block) */
+	csstrncpy(limb_permutation_name, permutations[region->permutations.count + permutation_index].name,
+		sizeof(limb_permutation_name) - 1);
+	limb_permutation_name[sizeof(limb_permutation_name) - 1] = 0;
+	if (limb_permutation_name[0])
+		object_permute_region(weapon_index, limb_permutation_name, NONE, TRUE);
+}
+
 /* the key frame: the region torn off, its weapon in Stubbs's hands */
 static void tear_limb(
 	struct horde_tear *tear)
@@ -1675,6 +1711,8 @@ static void tear_limb(
 
 		object_placement_data_new(&placement, weapon_definition_index, tear->stubbs_unit_index);
 		weapon_index = object_new(&placement);
+		if (weapon_index != NONE)
+			tear_limb_permutation_set(tear, region, weapon_index);
 		if (weapon_index != NONE &&
 			(object_get(weapon_index)->object.type != _object_type_weapon ||
 			!unit_add_weapon_to_inventory(tear->stubbs_unit_index, weapon_index, _unit_add_weapon_replace)))
