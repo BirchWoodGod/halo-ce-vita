@@ -257,8 +257,9 @@ int halo_linux_debug_camera_input(short gamepad_index, int free_camera, int *up,
 gamepad (the desktop's first: halo_linux_debug_camera_input): the middle
 button held flies a free camera, R raises it and F lowers it, the wheel
 turned while the middle button is held changes its speed (up faster), and
-Backspace held switches the camera as the black button (RB) does. None on
-a console (HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS). */
+Backspace held switches the camera (as the black button, RB, does outside a
+game: director_update_controls). None on a console
+(HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS). */
 static void director_debug_keys_read(
 	short gamepad_index,
 	boolean free_camera,
@@ -994,7 +995,16 @@ static boolean director_update_controls(
 		notches are counted once) */
 		director_debug_keys_read((short)player_index, free_camera, &keys);
 		key_ticks = director_debug_switch_key_ticks(local_player_index, keys.switch_key);
-		ticks = MAX(gamepad->buttons[_gamepad_analog_button_black], key_ticks);
+		/* port: in a game the black button is a player's control (switch
+		grenades, or melee in Bumper Jumper), and holding it never switched
+		the camera there in retail, whose director_choose_camera_game leaves
+		the switch unread: only the editor's and the script camera
+		recorder's switch with it (game issue #2471: a player holding it
+		cycled from first person to the flying and following cameras each
+		second). Backspace still switches in a game */
+		ticks = director_globals.game_mode == _director_mode_game ||
+			director_globals.game_mode == _director_mode_netgame ? key_ticks :
+			MAX(gamepad->buttons[_gamepad_analog_button_black], key_ticks);
 
 		if (director_camera_switch_fast)
 		{

@@ -152,7 +152,7 @@ SCREENS = {
         "views": [
             # (the view's own rows, the field of view first: a page of their
             # own, so that the main list and ADVANCED sit 24 apart)
-            ("view", "VIEW", "The field of view, the weapon and the reticle.", [
+            ("view", "VIEW", "The field of view, the weapon, the reticle and the follow camera.", [
                 ("FIELD OF VIEW:", "display.field_of_view",
                  [(f"{value}" + (" (XBOX)" if value == 70 else ""), f"{value}")
                   for value in (60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 120)],
@@ -170,6 +170,9 @@ SCREENS = {
                  "The reticle's size. 100% is the Xbox's.", None),
                 ("WEAPON MODEL:", "display.first_person_weapon", ON_OFF,
                  "Draw your weapon and arms. Off hides them.", None),
+                ("FOLLOW CAMERA:", "display.follow_camera",
+                 [("OFF", "off"), ("LONG WAITS", "long_waits"), ("ALWAYS", "always")],
+                 "While dead, follow a player's view,\nif the host allows it.", None),
             ]),
             ("advanced", "ADVANCED", "Shadows, lighting and detail.", [
                 # (out of the main list, so that its rows sit 24 apart as
@@ -258,9 +261,6 @@ SCREENS = {
                 ("MATCH TIMER:", "display.match_timer",
                  [("OFF", "off"), ("REMAINING", "remaining"), ("ELAPSED", "elapsed")],
                  "Show the time left, or the time played, in multiplayer.", None),
-                ("FOLLOW CAMERA:", "display.follow_camera",
-                 [("OFF", "off"), ("LONG WAITS", "long_waits"), ("ALWAYS", "always")],
-                 "While dead, follow a player's view,\nif the host allows it.", None),
             ]),
             ("hdr", "HDR SETUP", "HDR, the HDR display, tone mapping and brightness.", [
                 ("HDR:", "display.hdr", ON_OFF,

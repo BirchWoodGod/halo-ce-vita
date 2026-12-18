@@ -3927,8 +3927,12 @@ static bgfx_texture_handle_t bg_texture_levels_create(const struct xgpu_texture_
 	/* (a texture, with levels; a whole cube map, or a volume) */
 	header[27] = 0x1000 | 0x400000 | 0x8;
 	header[28] = description->cube_map ? 0x200 | 0xfc00 : volume ? 0x200000 : 0;
-	return bgfx_create_texture(memory, BGFX_TEXTURE_NONE | (description->cube_map || volume ? 0 : BGFX_SAMPLER_NONE), 0,
-		NULL);
+	/* (Direct3D 11: bgfx makes a texture given its pixels at the start
+	D3D11_USAGE_IMMUTABLE unless it is a blit's destination, and the pixels
+	set after, by bgfx_update_texture_*, never land: every mipmapped texture
+	stayed the zeros here, and the world drew black but for its fog, #2205) */
+	return bgfx_create_texture(memory, BGFX_TEXTURE_NONE | (bg_d3d11 && !bg_d3d12 ? BGFX_TEXTURE_BLIT_DST : 0) |
+		(description->cube_map || volume ? 0 : BGFX_SAMPLER_NONE), 0, NULL);
 }
 
 static void bg_texture_upload(struct bg_texture *entry, const unsigned char *base, const D3DCOLOR *palette)

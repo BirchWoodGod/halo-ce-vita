@@ -1121,7 +1121,7 @@ Custom Edition and Sapien fly it: the middle mouse button held flies it,
 the player's movement keys move it and the mouse looks, R raises it and F
 lowers it, and the wheel turned while the middle button is held changes its
 speed. Backspace held switches the camera, as the controller's black button
-(RB) held does. The middle button, R and F are fixed keys, read where they
+(RB) held does outside a game (in a game RB is the player's). The middle button, R and F are fixed keys, read where they
 sit (scancodes, as the bindings are). None of them counts while the
 console, text chat, a menu, the Guide or an on-screen keyboard has the
 keyboard, or (the middle button, R and F) while the mouse is released. The

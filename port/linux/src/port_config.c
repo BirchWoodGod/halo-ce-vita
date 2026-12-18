@@ -886,7 +886,7 @@ static const struct config_setting config_settings[] =
 		"The shortest time the loading screen stays up for a campaign level\n"
 		"on this machine, in seconds, up to 30. Split screen co-op counts.\n"
 		"0 means no wait. A longer load shows for as long as it takes." },
-	{ "display.loading_screen_multiplayer_seconds", _config_real, "0.0", "HALO_LOADING_SCREEN_MULTIPLAYER_SECONDS",
+	{ "display.loading_screen_multiplayer_seconds", _config_real, "4.0", "HALO_LOADING_SCREEN_MULTIPLAYER_SECONDS",
 		_environment_value, _platform_all,
 		"The same for every other game, up to 5: split screen multiplayer,\n"
 		"system link, online and network co-op. The network waits while the\n"
@@ -1401,6 +1401,14 @@ static const struct config_setting config_settings[] =
 	{ "input.touch_controls", _config_string, "\"auto\"", "HALO_TOUCH_CONTROLS", _environment_value, _platform_android,
 		"On-screen touch controls: \"on\", \"off\", or \"auto\", which shows them\n"
 		"only when no controller is connected." },
+	/* USB controllers through SDL's HIDAPI drivers (sdl_platform.c); the
+	desktop's SDL reads them so already. Off by default, as SDL has it on
+	Android: Android asks each time a controller is plugged in, and the
+	game then holds it, away from other apps */
+	{ "input.raw_hid", _config_boolean, "false", "HALO_RAW_HID", _environment_set_is_true, _platform_android,
+		"USB controllers read by the game itself instead of through Android,\n"
+		"at the controller's own rate. Android asks each time a controller is\n"
+		"plugged in, and the game holds it while it runs. Read at start." },
 #ifdef HALO_PORT_GYRO_AIM
 	/* gyro aiming (port/linux/src/gyro_aim.c, xinput_sdl.c): the
 	controller's gyroscope, each local player from their own. Off by
@@ -3093,6 +3101,14 @@ static const struct config_setting config_settings[] =
 		"vertices where they are in memory. false copies every vertex for each\n"
 		"frame instead, as the other renderer does: slower, for comparing when\n"
 		"models look broken. Read when Chupathingy starts." },
+	{ "console.map_swap_cache", _config_boolean, "false", NULL, _environment_value, _platform_xbox360,
+		"Load maps faster after the first time. The first time a map loads,\n"
+		"keep a copy of its tags in the console's byte order in cache\\maps on\n"
+		"the drive (about 8 MB for Blood Gulch, 20 to 30 MB for a campaign map),\n"
+		"and read that copy on later loads instead of converting the map again.\n"
+		"Your maps are never changed. A copy that no longer matches its map\n"
+		"or this build is not used. The cache folder is safe to delete. Read\n"
+		"as each map loads." },
 	{ "display.gamma", _config_real, "1.0", NULL, _environment_value, _platform_xbox360,
 		"The console's picture on its way to the screen: 1.0 shows it as drawn;\n"
 		"higher values lift the dark areas (the picture is raised to 1/gamma),\n"

@@ -77,6 +77,23 @@ struct opence_wire_lobby_status
 	unsigned char multiplier;
 };
 
+/* King of the Hill with more than one hill at once (OpenCE's Multi-Hill,
+and its 46's Headhunter, mode 4 on the King engine, two hills by default):
+the host's King state has a block of hills past the plain state,
+little-endian: the number of hills past the first (4 bytes, 0 to
+OPENCE_WIRE_KING_EXTRA_HILLS), then OPENCE_WIRE_KING_EXTRA_HILLS hill ids (4
+bytes each, unused ones 0). With one hill the host sends the plain state
+alone. Our hosts never send the block, so it is no wire of ours: a client
+takes the state either way and reads its plain part as before */
+#define OPENCE_WIRE_KING_EXTRA_HILLS 4
+#define OPENCE_WIRE_KING_HILLS_SIZE (4 + 4 * OPENCE_WIRE_KING_EXTRA_HILLS)
+
+struct opence_wire_king_hills
+{
+	int count;
+	int hill_ids[OPENCE_WIRE_KING_EXTRA_HILLS];
+};
+
 /* OpenCE's optional rules: X(name, join_bit, round_bit, variant_bit,
 first_version).
 - join_bit: the join word's bit a client sets to say it plays the rule
@@ -143,6 +160,14 @@ int opence_wire_lobby_reply_read(unsigned char const *entry, int size, unsigned 
 /* a round trip as the status says it: -1 not known, else at most
 OPENCE_WIRE_LOBBY_PING_LIMIT - 1 */
 short opence_wire_lobby_ping_clamp(long milliseconds);
+
+/* a host's King state of size bytes, whose plain state is plain_size: the
+size of its plain part (plain_size) when it is the plain state alone (no
+hills past the first: *hills 0), or the plain state and a block of hills
+(OPENCE_WIRE_KING_HILLS_SIZE, read into *hills when hills is not NULL); -1
+for any other size, or a block of more than OPENCE_WIRE_KING_EXTRA_HILLS */
+long opence_wire_king_state_plain(unsigned char const *state, long size, long plain_size,
+	struct opence_wire_king_hills *hills);
 
 /* a rule's join bit, its round bit's mask in cooperative_flags, and its first
 version; 0 for no rule */

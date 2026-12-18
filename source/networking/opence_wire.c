@@ -172,6 +172,39 @@ int opence_wire_lobby_reply_read(unsigned char const *entry, int size, unsigned 
 	return 1;
 }
 
+/* (the block's numbers: 4 bytes, little-endian, signed) */
+static int king_get_int(unsigned char const *bytes)
+{
+	unsigned long value = (unsigned long)bytes[0] | ((unsigned long)bytes[1] << 8) |
+		((unsigned long)bytes[2] << 16) | ((unsigned long)bytes[3] << 24);
+
+	return value & 0x80000000ul ? -(int)(0xFFFFFFFFul - value) - 1 : (int)value;
+}
+
+long opence_wire_king_state_plain(unsigned char const *state, long size, long plain_size,
+	struct opence_wire_king_hills *hills)
+{
+	struct opence_wire_king_hills read;
+	int index;
+
+	memset(&read, 0, sizeof(read));
+	if (plain_size <= 0 || !state)
+		return -1;
+	if (size != plain_size)
+	{
+		if (size != plain_size + OPENCE_WIRE_KING_HILLS_SIZE)
+			return -1;
+		read.count = king_get_int(state + plain_size);
+		if (read.count < 0 || read.count > OPENCE_WIRE_KING_EXTRA_HILLS)
+			return -1;
+		for (index = 0; index < OPENCE_WIRE_KING_EXTRA_HILLS; index++)
+			read.hill_ids[index] = king_get_int(state + plain_size + 4 + 4 * index);
+	}
+	if (hills)
+		*hills = read;
+	return plain_size;
+}
+
 unsigned opence_wire_rule_join_bit(int rule)
 {
 	return rule >= 0 && rule < NUMBER_OF_OPENCE_WIRE_RULES ? opence_wire_rule_rows[rule].join_bit : 0;

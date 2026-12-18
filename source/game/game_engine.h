@@ -1032,6 +1032,9 @@ and is not, NONE when it is not a PC host's (the caller reads it as its
 own) */
 long game_engine_network_state_fold(byte const *buffer, long size, void *state, long state_size,
 	struct game_engine_network_state_field const *fields, long field_count, char const *name);
+/* the size of a PC host's state by its fields (at the network's 128 slots),
+NONE for fields the fold does not take */
+long game_engine_network_state_fields_size(struct game_engine_network_state_field const *fields, long field_count);
 #ifdef HALO_BIG_ENDIAN
 /* a PC host's state (size bytes, not this build's state_size) between the
 wire's byte order and this machine's, by its fields; FALSE for another

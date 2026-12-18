@@ -2000,6 +2000,8 @@ static const struct
 	  NULL },
 	{ "input.touch_controls", "TOUCH CONTROLS", "On, off, or auto: hidden while a controller is used.",
 	  "on|off|auto", NULL, NULL },
+	{ "input.raw_hid", "DIRECT USB CONTROLLERS", "The game reads USB controllers itself. Android asks each time.",
+	  NULL, NULL, NULL },
 	{ "input.gyro_aim", "GYRO AIM", "Turn the view with the gyroscope.", "false|true|zoom",
 	  "false=OFF|true=ON|zoom=ONLY ON ZOOM", NULL },
 	{ "input.gyro_sensitivity_horizontal", "GYRO HORIZONTAL", "How far the view turns left and right.",

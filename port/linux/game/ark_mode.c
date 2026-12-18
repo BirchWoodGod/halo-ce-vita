@@ -27,6 +27,10 @@ MCC's install (ark_files.c). Nothing of it loads yet: docs/ark-halo3.md.
 #include "halo_join_reasons.h"
 #include "ark_mode.h"
 #include "ark_names.h"
+#if defined(HALO_ARK)
+#include "map_loaders.h"
+#include "h3_level.h"
+#endif
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -46,6 +50,7 @@ void platform_show_message(char const *title, char const *text);
 	"Pick another mode in the setup screen to play online."
 
 int ark_files_halo3_folder(char *path, unsigned long size);
+void h3_cache_check_folder(char const *host_folder, char const *maps_directory);
 
 int ark_mode_game(
 	void)
@@ -81,6 +86,9 @@ int ark_mode_game(
 				game = _ark_game_halo3;
 				platform_log("ark: " ARK_HALO3_DISPLAY_NAME " is on (an early look: offline and split screen), "
 					"its maps in %s", folder);
+				/* (HALO_ARK_H3_CHECK=1: each of its maps read once, a line on
+				what was read - h3_cache_check.c) */
+				h3_cache_check_folder(folder, ARK_MODE_HALO3_MAPS_PATH);
 			}
 			else
 				platform_log("ark: " ARK_HALO3_DISPLAY_NAME " is picked, but its maps are not here (a "
@@ -134,6 +142,172 @@ boolean ark_mode_remote_machine_refused(
 		return FALSE;
 	platform_log("ark: refusing a machine from elsewhere: the mode hosts no online games yet");
 	return TRUE;
+}
+
+/* ---------- a level made as it loads */
+
+/* the map's file name in the game's folder: the last part of a level's path
+(levels\\multi\\guardian\\guardian), less "@halo3" (the pack notation the
+menus' rows use); NULL outside Halo 3, or for another pack's map */
+static char const *ark_mode_file_name(
+	char const *map_name,
+	char *buffer,
+	size_t size)
+{
+	char const *name = map_name;
+	char const *separator;
+	char const *at;
+	size_t length;
+
+	if (!ark_mode_halo3_active() || !map_name || !map_name[0])
+		return NULL;
+	if ((separator = strrchr(map_name, '\\')) != NULL)
+		name = separator + 1;
+	at = strchr(name, '@');
+	if (!at)
+		length = strlen(name);
+	else if (!_stricmp(at + 1, ARK_MODE_HALO3_PACK_ID))
+		length = (size_t)(at - name);
+	else
+		return NULL;
+	if (!length || length >= size)
+		return NULL;
+	memcpy(buffer, name, length);
+	buffer[length] = 0;
+	return buffer;
+}
+
+/* whether the file at source is a Halo 3 map the mode reads */
+static boolean ark_mode_halo3_format(
+	char const *source)
+{
+	short format = map_format_of_file(source);
+
+	/* (MCC's, or the Xbox 360 disc's: read as MCC's, h3_x360.h) */
+	return format == _map_format_halo3_mcc || format == _map_format_halo3_xbox360;
+}
+
+/* a cache header's name (0x20, 32 bytes) the map's as the game names it:
+<file>@halo3 for a menus' row (its slot found by that name) */
+static void ark_mode_header_name(
+	void *header,
+	char const *map_name)
+{
+	char const *name = map_name;
+	char const *separator;
+
+	if ((separator = strrchr(map_name, '\\')) != NULL)
+		name = separator + 1;
+	if (strchr(name, '@') && strlen(name) < 32)
+	{
+		memset((char *)header + 0x20, 0, 32);
+		memcpy((char *)header + 0x20, name, strlen(name));
+	}
+}
+
+boolean ark_mode_map_path(
+	char const *map_name,
+	char *path,
+	long size)
+{
+	char source[300], why[MAP_LOADER_WHY_SIZE], file[64];
+	char const *name = ark_mode_file_name(map_name, file, sizeof(file));
+
+	if (!name || snprintf(source, sizeof(source), "%s%s.map", ARK_MODE_HALO3_MAPS_PATH, name) >= (int)sizeof(source) ||
+		!ark_mode_halo3_format(source))
+	{
+		return FALSE;
+	}
+	if (!map_loaders_resolve(ARK_MODE_HALO3_MAPS_PATH, name, path, size, why, sizeof(why)))
+	{
+		ark_mode_log("halo3: %s could not be made playable: %s", name, why);
+		platform_log("ark: halo3: %s could not be made playable: %s", name, why);
+		path[0] = 0;
+	}
+	return TRUE;
+}
+
+boolean ark_mode_map_installed(
+	char const *map_name)
+{
+	char source[300], file[64];
+	char const *name = ark_mode_file_name(map_name, file, sizeof(file));
+
+	return name && snprintf(source, sizeof(source), "%s%s.map", ARK_MODE_HALO3_MAPS_PATH, name) < (int)sizeof(source) &&
+		ark_mode_halo3_format(source);
+}
+
+boolean ark_mode_direct_header(
+	char const *map_name,
+	void *header)
+{
+	char file[64];
+	char const *name = ark_mode_file_name(map_name, file, sizeof(file));
+
+	return name && h3_level_direct_header(name, header);
+}
+
+boolean ark_mode_direct_read(
+	unsigned long offset,
+	unsigned long size,
+	void *buffer)
+{
+	return ark_mode_halo3_active() && h3_level_direct_read(offset, size, buffer);
+}
+
+void ark_mode_direct_unload(
+	char const *map_name)
+{
+	char file[64];
+	char const *name = ark_mode_file_name(map_name, file, sizeof(file));
+
+	if (name)
+		h3_level_direct_unload_named(name);
+}
+
+boolean ark_mode_direct_make(
+	char const *map_name,
+	void *tags,
+	unsigned long room,
+	void *header,
+	char *why,
+	long why_size)
+{
+	char file[64];
+	char const *name = ark_mode_file_name(map_name, file, sizeof(file));
+	boolean made;
+
+	if (!name)
+	{
+		snprintf(why, (size_t)why_size, "%s is no Halo 3 map's name", map_name ? map_name : "?");
+		return FALSE;
+	}
+	/* (a level whose cache slot was kept from an earlier load - the main
+	menu's after a game - was not resolved again: prepared here as its
+	resolve would have) */
+	{
+		static unsigned char probe[0x800];
+		char path[300];
+
+		if (!h3_level_direct_header(name, probe))
+		{
+			platform_log("ark: halo3: %s: its slot kept from an earlier load, prepared again", name);
+			ark_mode_map_path(map_name, path, sizeof(path));
+		}
+	}
+	made = h3_level_direct_make(name, (unsigned char *)tags, room, header, why, why_size);
+	if (made)
+	{
+		unsigned long came_to;
+
+		ark_mode_header_name(header, map_name);
+		/* (the room it came to, for its next make this run: header 0x730) */
+		memcpy(&came_to, (unsigned char const *)header + 0x730, sizeof(came_to));
+		h3_level_direct_room_remember(name, came_to);
+	}
+	platform_log("ark: halo3: %s %s in memory from the player's map, nothing written%s%s", map_name,
+		made ? "made" : "not made", made || !why[0] ? "" : ": ", made ? "" : why);
+	return made;
 }
 
 #else

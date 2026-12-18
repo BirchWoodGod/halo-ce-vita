@@ -3389,14 +3389,17 @@ slot_hud_done:
 		{
 			long slot = shadowrun_wheel_item(menu->wheel_page, place);
 			boolean owned = shadowrun_slot_item_owned(player_index, slot);
-			short x = (short)(middle + place_x[place] * 110);
+			/* (port: the places 175 apart and each name's box 170 wide, so
+			no two names meet, "Summon Elemental" the longest; all inside
+			the 640 across) */
+			short x = (short)(middle + place_x[place] * 175);
 			short y = (short)(center_y + place_y[place] * 3 * line_height);
 
 			if (slot < 0)
 				continue;
 
 			shadowrun_draw_text(font_index, 2, slot == menu->wheel_slot ? &white : owned ? &hud_blue : &grey,
-				y, (short)(x - 100), (short)(y + line_height), (short)(x + 100), shadowrun_slot_item_name(slot));
+				y, (short)(x - 85), (short)(y + line_height), (short)(x + 85), shadowrun_slot_item_name(slot));
 		}
 	}
 

@@ -59,6 +59,47 @@ Step by step for your device: [Getting started](docs/play/getting-started.md).
 <img src="docs/screenshots/split-screen.jpg" width="49%" alt="Split screen">
 </p>
 
+## Games it plays
+
+You need your own copy of each game. Chupathingy doesn't include their files.
+
+<p align="center">
+<img src="docs/screenshots/game-halo-xbox.jpg" width="49%" alt="The Silent Cartographer's beach, Marines fighting the Covenant">
+<img src="docs/screenshots/game-custom-edition.jpg" width="49%" alt="Death Island, a Halo PC map, by the sea">
+</p>
+
+- **Halo: Combat Evolved, the Xbox game.** The campaign and every multiplayer map from your disc.
+- **Halo PC and Custom Edition maps.** They sit beside the Xbox maps, and a missing map downloads when you join a game on it.
+
+<p align="center">
+<img src="docs/screenshots/game-mcc-workshop.jpg" width="49%" alt="Combat Revolved, a Workshop campaign from MCC, in game">
+<img src="docs/screenshots/game-spv3.jpg" width="49%" alt="The Silent Cartographer's beach in SPV3, with its own HUD">
+</p>
+
+- **MCC Workshop maps.** Own Halo: The Master Chief Collection on Steam? Its Halo CE Workshop maps and campaigns play here. [How](docs/mcc.md).
+- **SPV3.** The SPV3 team's campaign mod. Add your copy of SPV3 3.3.0 on the setup screen. [How](docs/play/mods-and-custom-maps.md#spv3).
+
+<p align="center">
+<img src="docs/screenshots/game-ce-plus-xbox.jpg" width="49%" alt="Abyss, a Halo CE+ Xbox map">
+<img src="docs/screenshots/game-stubbs.jpg" width="49%" alt="Stubbs the Zombie in a city park at night">
+</p>
+
+- **Halo CE+ Xbox.** VKMT's map pack, with its own menus. Put it in `assets_halo/cex` and pick it on the setup screen.
+- **Stubbs the Zombie.** Early, and off until you pick it. Put your Stubbs Xbox maps in `assets_stubbs/maps` and pick it on the setup screen.
+
+<p align="center">
+<img src="docs/screenshots/game-shadowrun.jpg" width="49%" alt="The Shadowrun prototype, with its own HUD">
+</p>
+
+- **Shadowrun.** FASA's unreleased prototype, which ran on Halo's engine. Off until you pick it: add your maps with **ADD SHADOWRUN MAPS** on the setup screen's MAPS page, then pick it in PLAY. Thanks to Halo Classic Hub for the RNA Yard R6 build.
+
+<p align="center">
+<img src="docs/screenshots/game-project-ark-halo-2.jpg" width="49%" alt="Halo 2 in Project Ark">
+<img src="docs/screenshots/game-project-ark-halo-3.jpg" width="49%" alt="Halo 3 in Project Ark">
+</p>
+
+- **Halo 2 and Halo 3, with Project Ark.** [Lord BirchWood](https://github.com/BirchWoodGod)'s work to play them on the same engine, from your own copy. It's in progress and will come as a mode. Screenshots by Lord BirchWood.
+
 ## Help
 
 - [Getting started](docs/play/getting-started.md)

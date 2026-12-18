@@ -141,6 +141,54 @@ int main(void)
 			!opence_wire_lobby_reply_read(entry, 5, &sent_at), "the answer");
 	}
 
+	/* King of the Hill with more than one hill (OpenCE's Multi-Hill, its
+	46's Headhunter): the plain state, or the plain state and 20 bytes of
+	hills; nothing else */
+	{
+		unsigned char state[1500 + OPENCE_WIRE_KING_HILLS_SIZE + 4];
+		struct opence_wire_king_hills hills;
+		long plain = 1500;
+
+		CHECK(OPENCE_WIRE_KING_HILLS_SIZE == 20, "the block of hills is 20 bytes");
+		memset(state, 0xAB, sizeof(state));
+		CHECK(opence_wire_king_state_plain(state, plain, plain, &hills) == plain && hills.count == 0,
+			"the plain state alone, whatever its bytes");
+		memset(state + plain, 0, OPENCE_WIRE_KING_HILLS_SIZE);
+		state[plain] = 1;
+		state[plain + 4] = 7;
+		state[plain + 8] = 0x34;
+		state[plain + 9] = 0x12;
+		CHECK(opence_wire_king_state_plain(state, plain + 20, plain, &hills) == plain && hills.count == 1 &&
+			hills.hill_ids[0] == 7 && hills.hill_ids[1] == 0x1234 && hills.hill_ids[3] == 0,
+			"two hills: the plain part, and the other hill's id, little-endian");
+		CHECK(opence_wire_king_state_plain(state, plain + 20, plain, NULL) == plain, "read without the hills");
+		state[plain] = 0;
+		CHECK(opence_wire_king_state_plain(state, plain + 20, plain, &hills) == plain && hills.count == 0,
+			"a block that says one hill");
+		state[plain] = 4;
+		CHECK(opence_wire_king_state_plain(state, plain + 20, plain, &hills) == plain && hills.count == 4,
+			"five hills, the most");
+		state[plain] = 5;
+		CHECK(opence_wire_king_state_plain(state, plain + 20, plain, &hills) == -1, "six hills: refused");
+		state[plain] = 0xFF;
+		state[plain + 1] = 0xFF;
+		state[plain + 2] = 0xFF;
+		state[plain + 3] = 0xFF;
+		CHECK(opence_wire_king_state_plain(state, plain + 20, plain, &hills) == -1, "a count of -1: refused");
+		state[plain] = 1;
+		state[plain + 1] = 0;
+		state[plain + 2] = 0;
+		state[plain + 3] = 1;
+		CHECK(opence_wire_king_state_plain(state, plain + 20, plain, &hills) == -1, "a count past 4 in its high byte");
+		state[plain + 3] = 0;
+		CHECK(opence_wire_king_state_plain(state, plain + 19, plain, &hills) == -1, "a short block");
+		CHECK(opence_wire_king_state_plain(state, plain + 21, plain, &hills) == -1, "a long block");
+		CHECK(opence_wire_king_state_plain(state, plain + 24, plain, &hills) == -1, "a block of 24");
+		CHECK(opence_wire_king_state_plain(state, plain - 1, plain, &hills) == -1, "a short state");
+		CHECK(opence_wire_king_state_plain(state, 20, 0, &hills) == -1 &&
+			opence_wire_king_state_plain(state, 0, 0, &hills) == -1, "no plain size");
+	}
+
 	/* the rules table */
 	CHECK(NUMBER_OF_OPENCE_WIRE_RULES == 1, "one rule");
 	CHECK(opence_wire_rule_join_bit(_opence_wire_rule_enemy_vehicle_entry) == HALO_PORT_JOIN_ENEMY_ENTRY, "its join bit");
@@ -306,3 +354,20 @@ def test_client_word_goes_through_the_wire():
     client = read("source/networking/network_client_manager.c")
     assert re.search(r"opence_wire_join_word\(version, network_game_client_joined_flags_known,", client)
     assert "network_rules_join_request_tail_word(version, word, tail," in client
+
+
+def test_king_reader_takes_the_hills_block():
+    """the King state reader (and its byte swap) take an OpenCE host's state
+    with the block of hills past it, reading the plain part as before; our
+    host writes the plain state alone"""
+    king = read("source/game/game_engine_king.c")
+    reader = king[king.index("boolean game_engine_king_read_network_state("):]
+    reader = reader[:reader.index("\n}\n")]
+    assert "king_network_state_plain_size(buffer, size)" in reader
+    assert "opence_wire_king_state_plain(buffer, size, plain_size, NULL)" in king
+    swap = king[king.index("void game_engine_king_network_state_byte_swap("):]
+    swap = swap[:swap.index("\n}\n")]
+    assert "king_network_state_plain_size(buffer, size)" in swap
+    writer = king[king.index("long game_engine_king_write_network_state("):]
+    writer = writer[:writer.index("\n}\n")]
+    assert "OPENCE_WIRE_KING" not in writer and "return sizeof(king_globals);" in writer

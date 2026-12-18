@@ -18,6 +18,7 @@ enum map_format
 	_map_format_halo2_xbox,     /* Halo 2 Xbox (8) */
 	_map_format_halo2_mcc,      /* Halo 2 MCC (13): header 0x380, chunk-compressed */
 	_map_format_halo3_mcc,      /* Halo 3 MCC (13): header 0x4000 */
+	_map_format_halo3_xbox360,  /* Halo 3 Xbox 360 (11, big-endian): header 0x3000 (h3_x360.h) */
 	NUMBER_OF_MAP_FORMATS
 };
 
