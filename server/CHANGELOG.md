@@ -31,7 +31,6 @@ gets "No server changes listed." Each version with release notes in
 - The control panel's Log tab has a box to run a command, and the account
   pages use plainer words.
 - A quick start for running your own server: [docs/quickstart.md](docs/quickstart.md).
-
 - As a game starts, the log says how long each machine took to load the
   map, then the whole wait and which machine everyone waited for (the server
   itself when it took longest). A machine left out for still loading is
