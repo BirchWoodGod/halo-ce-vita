@@ -75,6 +75,7 @@ port/linux/game/ambient_emitter_lighting.c                          render      
 port/linux/game/ammo_counter_falloff.c                              render            port-game
 port/linux/game/ammo_counter_lighting.c                             render            port-game
 port/linux/game/ark/ark_left_out.c                                  modes/ark         ark
+port/linux/game/ark/ark_state_trace.c                               modes/ark         ark
 port/linux/game/ark/fsb5.c                                          modes/ark         ark
 port/linux/game/ark/h2_ai.c                                         modes/ark         ark
 port/linux/game/ark/h2_ai_budget.c                                  modes/ark         ark
@@ -145,6 +146,9 @@ port/linux/game/ark/h2_vehicle_wrecks.c                             modes/ark   
 port/linux/game/ark/h2_vehicles.c                                   modes/ark         ark
 port/linux/game/ark/h2_weapon_counter.c                             modes/ark         ark
 port/linux/game/ark/h2_weapons.c                                    modes/ark         ark
+port/linux/game/ark/h3_cache.c                                      modes/ark         ark
+port/linux/game/ark/h3_cache_check.c                                modes/ark         ark
+port/linux/game/ark/h3_x360.c                                       modes/ark         ark
 port/linux/game/ark/lang.c                                          modes/ark         ark
 port/linux/game/ark/map_loaders.c                                   modes/ark         ark
 port/linux/game/ark/mcc_content.c                                   modes/ark         ark

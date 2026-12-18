@@ -229,6 +229,9 @@ version is which family: port/linux/game/content_map_header.h */
 /* port: Custom Edition's, or OpenSauce's larger one for a map read with its
 memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "spv3_mode.h"
+#ifdef HALO_ARK
+#include "ark_mode.h" /* port: port/linux/game/ark_mode.c */
+#endif
 #include "opensauce.h"
 #include "ce_gearbox_maps.h" /* port: port/linux/game/ce_gearbox_maps.c */
 #include "opensauce_maps.h"
@@ -1877,7 +1880,7 @@ boolean cache_files_map_present(
 		return TRUE;
 	if (mcc_level_name(map_name))
 		return mcc_cache_require(map_name, version);
-	family = map_family_parse(map_name, file, sizeof(file));
+	ARK(if (ark_mode_map_installed(map_name)) return TRUE;) family = map_family_parse(map_name, file, sizeof(file));
 	/* (a pack's Xbox map: its maps_<pack> folder's file, of the host's
 	fingerprint when the host says which) */
 #ifdef HALO_MAP_LIST
@@ -2100,7 +2103,7 @@ boolean cache_files_map_installed(
 		return FALSE;
 	if (mcc_level_name(map_name))
 		return mcc_cache_available(map_name);
-	family = map_family_parse(map_name, file, sizeof(file));
+	ARK(if (ark_mode_map_installed(map_name)) return TRUE;) family = map_family_parse(map_name, file, sizeof(file));
 #ifdef HALO_MAP_LIST
 	if (family == _map_family_pack)
 	{
@@ -2623,6 +2626,32 @@ long scenario_tags_load(
 			unsigned long swap_start = system_milliseconds();
 #endif
 
+#ifdef HALO_ARK
+			/* port: a Project Ark level (Halo 3's), made into the tag cache
+			from the player's own map as it loads - no level file, nothing
+			read from a cache file (port/linux/game/ark_mode.c) */
+			extern boolean cache_file_open_is_direct(void);
+			extern void cache_file_open_direct_header_set(struct cache_file_header const *header);
+
+			if (cache_file_open_is_direct())
+			{
+				char why[192];
+
+				csmemset(tag_cache_base_address, 0xCD, TAG_CACHE_SIZE);
+				if (!ark_mode_direct_make(stripped_scenario_name, tag_cache_base_address, (unsigned long)TAG_CACHE_SIZE,
+					&cache_file_globals.header, why, sizeof(why)))
+				{
+					error(_error_silent, "the Project Ark level '%s' could not be made: %s", scenario_name, why);
+					cache_file_close();
+
+					return NONE;
+				}
+				cache_file_open_direct_header_set(&cache_file_globals.header);
+				read_complete = TRUE;
+			}
+			else
+#endif
+			{
 			/* port: (as much as the map's build's tag cache is) */
 			csmemset(tag_cache_base_address, 0xCD, cache_file_tag_cache_size());
 #ifdef HALO_CONSOLE_MAP_SWAP_CACHE
@@ -2654,6 +2683,7 @@ long scenario_tags_load(
 					SwitchToThread();
 				}
 				CACHE_FILE_READ_SEEN();
+			}
 			}
 
 			/* port: tags that did not all read, or whose header cannot be

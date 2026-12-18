@@ -1140,10 +1140,23 @@ void player_control_set_facing(
 	real_vector3d const *facing_direction)
 {
 	struct player_control *player_control = player_control_get(local_player_index);
+	/* port: a facing straight up or down (a script teleporting a player onto
+	a cutscene flag that faces so, #2372) has no yaw and a pitch past what a
+	player can look: the yaw stays the one the player had, and the pitch
+	stops where a player's look does, so player_control_get_facing_angles'
+	check holds. Halo's own flags never face so; any other facing is as
+	before. */
+	real old_yaw = player_control->desired_angles.yaw;
+	boolean vertical = facing_direction->i * facing_direction->i +
+		facing_direction->j * facing_direction->j < _real_epsilon * _real_epsilon;
 
 	euler_angles2d_from_vector3d(
 		&player_control->desired_angles,
 		facing_direction);
+	if (vertical)
+		player_control->desired_angles.yaw = valid_real(old_yaw) ? old_yaw : 0.f;
+	player_control->desired_angles.pitch = PIN(player_control->desired_angles.pitch,
+		-DEGREES_TO_RADIANS(85.5f), DEGREES_TO_RADIANS(85.5f));
 	match_assert_valid_real(
 		"c:\\halo\\SOURCE\\game\\player_control.c",
 		0xBB,

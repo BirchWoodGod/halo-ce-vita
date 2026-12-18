@@ -63,4 +63,38 @@ boolean ark_mode_join_refused(char const *map_name);
 one in the mode */
 boolean ark_mode_remote_machine_refused(void);
 
+/* ---------- a level made as it loads (Halo 3's: cache_files.c and
+cache_files_windows.c ask, through ark_hooks.h's one-line hooks)
+
+The mode's levels have no cache file: each is made in memory from the
+player's own map as it loads. A map of the game being played is named by its
+file (guardian) or as the menus' rows name it (guardian@halo3); any other
+map is the engine's own and every function here says no to it. */
+
+/* (cache_files_windows.c) the file for map_name: FALSE, path untouched, for
+a map that is not the mode's; TRUE with path empty if it is the mode's but
+could not be prepared (logged) */
+boolean ark_mode_map_path(char const *map_name, char *path, long size);
+
+/* (cache_files.c) whether map_name is one of the game's maps in its folder */
+boolean ark_mode_map_installed(char const *map_name);
+
+/* (cache_files_windows.c) the header of map_name's level, prepared by its
+path and made in memory as it loads: no file holds it. FALSE for any other
+map */
+boolean ark_mode_direct_header(char const *map_name, void *header);
+
+/* (cache_files_windows.c, the cache file thread) size bytes at offset of
+the loading level's virtual file, into buffer */
+boolean ark_mode_direct_read(unsigned long offset, unsigned long size, void *buffer);
+
+/* (cache_files_windows.c) the slot of map_name holds another map now: what
+was made for it let go */
+void ark_mode_direct_unload(char const *map_name);
+
+/* (cache_files.c) the level map_name's tags made into tags (room bytes),
+its header made whole; FALSE, why said, if it could not be made */
+boolean ark_mode_direct_make(char const *map_name, void *tags, unsigned long room, void *header, char *why,
+	long why_size);
+
 #endif
