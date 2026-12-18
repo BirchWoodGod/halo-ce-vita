@@ -1540,8 +1540,10 @@ static void shadowrun_cast_strangle(
 		abilities->thorn_count++;
 	}
 	abilities->thorn_ticks = shadowrun_magic_long(magic, STRANGLE_LIFETIME);
-	shadowrun_mode_log("strangle: cast by unit %08lX, %ld thorns at (%.2f %.2f %.2f)", (unsigned long)unit_index,
-		abilities->thorn_count, collision.point.x, collision.point.y, collision.point.z);
+	shadowrun_mode_log("strangle: cast by unit %08lX, %ld thorns (%s) at (%.2f %.2f %.2f)", (unsigned long)unit_index,
+		abilities->thorn_count, shadowrun_magic_reference(magic, STRANGLE_SCENERY) != NONE ?
+		tag_get_name(shadowrun_magic_reference(magic, STRANGLE_SCENERY)) : "none",
+		collision.point.x, collision.point.y, collision.point.z);
 }
 
 /* the thorns' growth while the cast's cooldown runs (its 0x158210: to the
