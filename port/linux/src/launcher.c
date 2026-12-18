@@ -1446,11 +1446,15 @@ static void mode_apply(int index, int picked)
 		return;
 #if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
 	{
-		unsigned char shadowrun_mode_active(void); /* (boolean: cseries.h) */
+		/* (the run's mode read from the setting as the game started, as
+		config_shadowrun_mode reads it: not shadowrun_mode_active, whose
+		first ask keeps the menus' pack, map_pack_menus, for the whole run,
+		before the line below sets the one picked) */
 		const char *wanted = index ? launcher.modes[index].id : "";
+		const char *started = config_string("game.pack_menus");
 		int shadowrun = !SDL_strcasecmp(wanted, "s");
 
-		if (shadowrun != (shadowrun_mode_active() != 0))
+		if (shadowrun != (started && !SDL_strcasecmp(started, "s")))
 		{
 			SDL_setenv_unsafe("HALO_PACK_MENUS", wanted, 1);
 			mode_restart_needed = 1;
