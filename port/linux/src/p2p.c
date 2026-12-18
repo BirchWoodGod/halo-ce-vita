@@ -1319,9 +1319,8 @@ static void update_peers(void)
 		}
 		else if (elapsed(peer->offered_time, PUNCH_TIMEOUT))
 		{
-			drop_peer(peer, "could not connect (both networks' NATs may be too strict for a direct "
-				"connection; forwarding network.tunnel_port on one router helps, as UPnP does where the "
-				"router allows it: network.allow_upnp)");
+			drop_peer(peer, "could not connect (a strict NAT on this side, the other or both; "
+				"network.allow_upnp, or network.tunnel_port forwarded on either router, can help)");
 		}
 		else if (public_active() && !peer->is_host)
 		{
@@ -3248,7 +3247,7 @@ static void update_joining(void)
 		p2p.joining = 0;
 		p2p_signal_stop_joining();
 		platform_log(p2p.join_host_answered ? "Internet play: could not connect to the invite's host (a strict NAT "
-			"on one side; the host can forward its UDP port or turn on UPnP)" :
+			"on this side, the host's or both; UPnP or a forwarded UDP port on either router can help)" :
 			"Internet play: no answer from the invite's host; it may have stopped hosting or quit");
 	}
 }
