@@ -198,6 +198,10 @@ struct shadowrun_player
 	long quit_logged_round;     /* (the round its quit was logged in, + 1) */
 	long extra_lives;           /* its engine's 0x2B8E74 (2005): this round's lives past its
 		own, (its deaths - its kills) times the settings' 0x48, at a new round */
+	/* port: the shop in Slayer (game_engine_shadowrun_slayer_shop): its
+	deaths since its last kill, and whether they have paid */
+	long deaths_without_kill;
+	boolean deaths_paid;
 };
 
 /* ---------- prototypes */
@@ -905,6 +909,15 @@ static void shadowrun_test_artifact_run(
 	}
 }
 
+/* port: Slayer with the shop (game_engine_update): the host's money and
+spells to its clients, a client's buys to its host, and the spells' upkeep */
+void game_engine_shadowrun_slayer_update(
+	void)
+{
+	shadowrun_network_update();
+	shadowrun_abilities_update();
+}
+
 static void shadowrun_engine_update(
 	void)
 {
@@ -1599,6 +1612,105 @@ boolean game_engine_shadowrun_running(
 	return shadowrun_mode_active() && game_engine && game_engine->type == game_engine_shadowrun;
 }
 
+/* ---------- the shop in Slayer
+
+port: ours, in Shadowrun mode only. Halo's Slayer and Team Slayer, played
+on the prototype's maps, with its shop: a player starts with $0, a pistol
+and no grenades, and the map places no weapons, grenades or powerups. Its
+shop button opens the shop at any time (none opens it at a spawn). A kill
+pays SHADOWRUN_SLAYER_KILL_MONEY, one that follows another within Halo's
+multikill time (its statistics' multiple kills) pays
+SHADOWRUN_SLAYER_MULTIKILL_MONEY instead; three deaths with no kill
+between pay SHADOWRUN_SLAYER_DEATHS_MONEY once, until the player's next
+kill. A suicide or a teammate's kill pays nothing. The money is kept
+through a death; a new map, or a new player in the slot, starts at $0.
+The host decides it all, and its clients hear each player's money in the
+game type's state (shadowrun_network.c), as in the ShadowRun game type */
+
+enum
+{
+	SHADOWRUN_SLAYER_KILL_MONEY = 500,
+	SHADOWRUN_SLAYER_MULTIKILL_MONEY = 750,
+	SHADOWRUN_SLAYER_DEATHS_MONEY = 500,
+	SHADOWRUN_SLAYER_DEATHS = 3,
+};
+
+boolean game_engine_shadowrun_slayer_shop(
+	void)
+{
+	return shadowrun_mode_active() && game_engine && game_engine->type == game_engine_slayer;
+}
+
+/* whether the prototype's money, shop and HUD are played: its game type,
+or Slayer's shop */
+boolean game_engine_shadowrun_shop(
+	void)
+{
+	return game_engine_shadowrun_running() || game_engine_shadowrun_slayer_shop();
+}
+
+void game_engine_shadowrun_slayer_new_map(
+	void)
+{
+	if (!game_engine_shadowrun_slayer_shop())
+		return;
+	csmemset(shadowrun_globals.players, 0, sizeof(shadowrun_globals.players));
+	shadowrun_network_reset();
+	shadowrun_mode_log("shop: %s with the shop: start $0, a pistol, no grenades and nothing on the map; "
+		"a kill $%d, a multikill $%d, %d deaths with no kill $%d once",
+		game_engine_has_teams() ? "Team Slayer" : "Slayer", SHADOWRUN_SLAYER_KILL_MONEY,
+		SHADOWRUN_SLAYER_MULTIKILL_MONEY, SHADOWRUN_SLAYER_DEATHS, SHADOWRUN_SLAYER_DEATHS_MONEY);
+}
+
+void game_engine_shadowrun_slayer_player_added(
+	long player_index)
+{
+	struct shadowrun_player *player = game_engine_shadowrun_slayer_shop() ? shadowrun_player_get(player_index) : NULL;
+
+	if (player)
+		csmemset(player, 0, sizeof(*player));
+}
+
+void game_engine_shadowrun_slayer_killed(
+	long killing_player_index,
+	long dead_player_index,
+	boolean friendly_fire)
+{
+	struct shadowrun_player *dead;
+	struct shadowrun_player *killer;
+
+	if (!game_engine_shadowrun_slayer_shop() || network_game_distributed_client())
+		return;
+	dead = shadowrun_player_get(dead_player_index);
+	killer = killing_player_index != dead_player_index ? shadowrun_player_get(killing_player_index) : NULL;
+	if (killer && !friendly_fire && player_try_and_get(killing_player_index))
+	{
+		/* (Halo's statistics have counted this kill: more than one is a
+		multikill under way) */
+		boolean multikill = player_get(killing_player_index)->statistics.multiple_kills > 1;
+		long pay = multikill ? SHADOWRUN_SLAYER_MULTIKILL_MONEY : SHADOWRUN_SLAYER_KILL_MONEY;
+
+		killer->money += pay;
+		killer->kills++;
+		killer->deaths_without_kill = 0;
+		killer->deaths_paid = FALSE;
+		shadowrun_mode_log("shop: player %08lX killed player %08lX: $%ld%s, has $%ld", (unsigned long)killing_player_index,
+			(unsigned long)dead_player_index, pay, multikill ? " (a multikill)" : "", killer->money);
+	}
+	if (dead)
+	{
+		dead->deaths++;
+		dead->deaths_without_kill++;
+		if (dead->deaths_without_kill >= SHADOWRUN_SLAYER_DEATHS && !dead->deaths_paid)
+		{
+			dead->deaths_paid = TRUE;
+			dead->money += SHADOWRUN_SLAYER_DEATHS_MONEY;
+			shadowrun_mode_log("shop: player %08lX died %ld times with no kill: $%d, has $%ld", (unsigned long)dead_player_index,
+				dead->deaths_without_kill, SHADOWRUN_SLAYER_DEATHS_MONEY, dead->money);
+		}
+	}
+}
+
 /* port: the rounds a team needs to win the game (its globals' 0x98), 0
 without its game type: what a listing says it plays to, the variant's
 score being unused */
@@ -1611,7 +1723,7 @@ long game_engine_shadowrun_rounds_to_win(
 long game_engine_shadowrun_money(
 	long player_index)
 {
-	struct shadowrun_player *player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+	struct shadowrun_player *player = game_engine_shadowrun_shop() ? shadowrun_player_get(player_index) : NULL;
 
 	return player ? player->money : 0;
 }
@@ -1620,7 +1732,7 @@ void game_engine_shadowrun_set_money(
 	long player_index,
 	long money)
 {
-	struct shadowrun_player *player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+	struct shadowrun_player *player = game_engine_shadowrun_shop() ? shadowrun_player_get(player_index) : NULL;
 
 	if (player)
 		player->money = money;
@@ -1629,7 +1741,7 @@ void game_engine_shadowrun_set_money(
 long game_engine_shadowrun_magic_kills(
 	long player_index)
 {
-	struct shadowrun_player *player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+	struct shadowrun_player *player = game_engine_shadowrun_shop() ? shadowrun_player_get(player_index) : NULL;
 
 	return player ? player->magic_kills : 0;
 }
@@ -1806,7 +1918,7 @@ boolean game_engine_shadowrun_network_player(
 	long player_index,
 	struct shadowrun_network_player *player)
 {
-	struct shadowrun_player *round_player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+	struct shadowrun_player *round_player = game_engine_shadowrun_shop() ? shadowrun_player_get(player_index) : NULL;
 
 	if (!round_player)
 		return FALSE;
@@ -1824,7 +1936,7 @@ void game_engine_shadowrun_network_set_player(
 	long player_index,
 	struct shadowrun_network_player const *player)
 {
-	struct shadowrun_player *round_player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+	struct shadowrun_player *round_player = game_engine_shadowrun_shop() ? shadowrun_player_get(player_index) : NULL;
 
 	if (!round_player)
 		return;

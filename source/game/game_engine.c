@@ -5363,6 +5363,10 @@ void game_engine_update(
 
 		if (game_engine->update)
 			game_engine->update();
+		/* port: (Shadowrun mode) Slayer with the shop: the mode's network
+		state and its spells' upkeep, as its own game type has them */
+		if (game_engine_shadowrun_slayer_shop())
+			game_engine_shadowrun_slayer_update();
 
 		switch (game_engine_globals.postgame_state)
 		{
@@ -5585,6 +5589,10 @@ void game_engine_player_killed(
 	/* port: Hardcore's restore of the killer (game_modes.c), the host's */
 	game_mode_player_killed(killing_player_index, dead_player_index, friendly_fire);
 #endif
+	/* port: (Shadowrun mode) the money of Slayer's shop, the host's
+	(game_engine_shadowrun.c) */
+	if (!team_change)
+		game_engine_shadowrun_slayer_killed(killing_player_index, dead_player_index, friendly_fire);
 
 	same_player = killing_player_index == dead_player_index;
 	if (killing_player_index != NONE && dead_player_index != NONE)
@@ -5944,7 +5952,7 @@ boolean game_engine_hud_draw_motion_sensor(
 	/* port: the Shadowrun prototype's motion sensor is its Hearing tech:
 	a player in a biped, in its game type or with none, has it only with
 	the tech (its 0x84A80: the biped's 0xAE1; shadowrun_abilities.c) */
-	if (shadowrun_mode_active() && (!game_engine || game_engine_shadowrun_running()) && player_index != NONE)
+	if (shadowrun_mode_active() && (!game_engine || game_engine_shadowrun_shop()) && player_index != NONE)
 	{
 		struct player_datum *player = player_try_and_get(player_index);
 
@@ -8479,6 +8487,44 @@ static void shadowrun_starts_prepare(
 			}
 		}
 	}
+	/* (R6 carousel's starts for the Halo game types are 17 placeholders,
+	every one at the same point: the first player spawned there and nobody
+	after; they serve nothing, and the ShadowRun ones serve instead) */
+	if (own > 1 && game_type != game_engine_shadowrun)
+	{
+		struct player_starting_location *first_own = NULL;
+		boolean stacked = TRUE;
+
+		for (index = 0; index < count && stacked; index++)
+		{
+			struct player_starting_location *location = player_get_starting_location(index);
+
+			if (!match_game_type(game_type, 4, location->game_types))
+				continue;
+			if (!first_own)
+				first_own = location;
+			else if (distance_squared3d(&first_own->position, &location->position) > 0.25f)
+				stacked = FALSE;
+		}
+		if (stacked)
+		{
+			for (index = 0; index < count; index++)
+			{
+				struct player_starting_location *location = player_get_starting_location(index);
+
+				if (match_game_type(game_type, 4, location->game_types))
+				{
+					location->game_types[0] = NONE;
+					location->game_types[1] = NONE;
+					location->game_types[2] = NONE;
+					location->game_types[3] = NONE;
+				}
+			}
+			shadowrun_mode_log("starts: game type %ld's %ld all at one point (%.2f %.2f %.2f): placeholders, left out",
+				game_type, own, first_own->position.x, first_own->position.y, first_own->position.z);
+			own = 0;
+		}
+	}
 	if (own == 0 && shadowrun > 0 && game_type != game_engine_shadowrun)
 		shadowrun_starts_borrowing = game_type;
 	shadowrun_mode_log("starts: %ld for game type %ld%s, %ld ShadowRun, %ld from teams 2 and 3 joined red and blue",
@@ -8527,6 +8573,10 @@ void game_engine_initialize_for_new_map(
 				game_engine = NULL;
 			}
 		}
+
+		/* port: (Shadowrun mode) Slayer's shop (game_engine_shadowrun.c) */
+		if (shadowrun_mode_active())
+			game_engine_shadowrun_slayer_new_map();
 
 		game_engine_predict_resources();
 	}
@@ -8592,6 +8642,9 @@ void game_engine_player_added(
 
 		if (game_engine->player_added)
 			game_engine->player_added(player_index);
+		/* port: (Shadowrun mode) a new player in Slayer's shop starts at $0 */
+		if (shadowrun_mode_active() && player_index != NONE)
+			game_engine_shadowrun_slayer_player_added(player_index);
 	}
 
 	return;
@@ -10104,6 +10157,10 @@ static void game_engine_update_item_spawn(
 	(port/linux/game/network_distributed.c) */
 	if (network_game_distributed_client())
 		return;
+	/* port: (Shadowrun mode) Slayer's shop places nothing: its weapons,
+	grenades and powerups are bought (game_engine_shadowrun.c) */
+	if (game_engine_shadowrun_slayer_shop())
+		return;
 
 	for (equipment_index = 0;
 		equipment_index < scenario->netgame_equipment.count;
@@ -10353,6 +10410,39 @@ static void game_engine_give_loadout(
 	}
 }
 
+/* port: (Shadowrun mode) Slayer's shop's start (game_engine_shadowrun.c):
+the globals' pistol alone, no grenades */
+static void game_engine_shadowrun_slayer_loadout(
+	long unit_index)
+{
+	long definition_index = list_index_to_weapon_definition_index(_weapon_list_pistol);
+	struct unit_datum *unit = unit_get(unit_index);
+	short grenade;
+
+	unit_delete_all_weapons(unit_index);
+	for (grenade = 0; grenade < NUMBER_OF_UNIT_GRENADE_TYPES; grenade++)
+		unit->unit.grenade_counts[grenade] = 0;
+	if (definition_index != NONE)
+	{
+		struct object_placement_data placement_data;
+		long weapon_index;
+
+		object_placement_data_new(&placement_data, definition_index, NONE);
+		weapon_index = object_new(&placement_data);
+		if (weapon_index != NONE && !unit_add_weapon_to_inventory(unit_index, weapon_index, _unit_add_weapon_starting))
+			object_delete(weapon_index);
+	}
+	{
+		static long said = NONE;
+
+		if (said != definition_index)
+		{
+			said = definition_index;
+			shadowrun_mode_log("shop: a spawn's pistol: %s", definition_index != NONE ? tag_get_name(definition_index) : "none on this map");
+		}
+	}
+}
+
 void game_engine_postspawn_player_update(
 	long player_index)
 {
@@ -10481,6 +10571,9 @@ void game_engine_postspawn_player_update(
 			mcc_player_postspawn_grenades(unit_index,
 				global_variant.universal_variant.weapon_set == _game_engine_weapons_no_grenades &&
 				!game_engine_infinite_grenades_internal());
+			/* port: (Shadowrun mode) Slayer's shop: a pistol and no grenades */
+			if (game_engine_shadowrun_slayer_shop())
+				game_engine_shadowrun_slayer_loadout(unit_index);
 		}
 	}
 
