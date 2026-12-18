@@ -142,7 +142,9 @@ unsigned opence_wire_join_word_read(unsigned word, int reads_features, unsigned 
 
 /* whether a host announcing announce takes a client's join word: its number
 is announce, or (a host that reads feature bits) OPENCE_WIRE_FEATURES_VERSION
-while announce is one it plays as that (OPENCE_WIRE_FEATURES_OLDEST_HOST on) */
+while announce is one it plays as that (OPENCE_WIRE_FEATURES_OLDEST_HOST to
+OPENCE_WIRE_LOBBY_VERSION: a host announcing 46 takes a 46 client's word with
+lobby status, which reads as 45's features, as OpenCE's hosts of 46 do) */
 int opence_wire_join_word_taken(unsigned word, unsigned announce, int reads_features);
 
 /* the advertisement's flags a host adds: HALO_PORT_ADVERTISED_CAPABILITIES_FLAG

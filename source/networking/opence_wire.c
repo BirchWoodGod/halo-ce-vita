@@ -83,7 +83,7 @@ int opence_wire_join_word_taken(unsigned word, unsigned announce, int reads_feat
 	if (version == announce)
 		return 1;
 	return reads_features && version == OPENCE_WIRE_FEATURES_VERSION &&
-		announce >= OPENCE_WIRE_FEATURES_OLDEST_HOST && announce <= OPENCE_WIRE_FEATURES_VERSION;
+		announce >= OPENCE_WIRE_FEATURES_OLDEST_HOST && announce <= OPENCE_WIRE_LOBBY_VERSION;
 }
 
 unsigned opence_wire_advertised_flags(int reads_features, int lobby_status)

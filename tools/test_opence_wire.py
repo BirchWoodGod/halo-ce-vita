@@ -105,6 +105,17 @@ int main(void)
 		"46 without the lobby bit is no word of OpenCE's");
 	CHECK(opence_wire_join_word_taken(46 | 0xA000, 44, 1), "a 46 client's word taken by a host of 44");
 	CHECK(!opence_wire_join_word_taken(45 | 0x2000, 44, 1), "45 with the lobby bit: not taken");
+	/* a host announcing 46 (a table's row) takes the word its own machine
+	and OpenCE's 46 clients send it, and 45's */
+	CHECK(opence_wire_join_word_taken(46 | 0xE000, 46, 1) && opence_wire_join_word_taken(46 | 0x2000, 46, 1),
+		"a 46 client's word with lobby status taken by a host of 46");
+	CHECK(opence_wire_join_word_taken(opence_wire_join_word(46, 1, 0x01 | 0x08 | 0x10, 47), 46, 1),
+		"the word a host of 46 makes for its own machine, taken by it");
+	CHECK(opence_wire_join_word_taken(45 | 0xC000, 46, 1) && opence_wire_join_word_taken(46, 46, 0),
+		"45 with features, and a plain 46, taken by a host of 46");
+	CHECK(!opence_wire_join_word_taken(46 | 0xE000, 46, 0), "not by one that does not read the bits");
+	CHECK(!opence_wire_join_word_taken(46 | 0xE000, 47, 1) && !opence_wire_join_word_taken(45 | 0xC000, 47, 1),
+		"nor by a host of 47");
 	/* the lobby status's entries */
 	{
 		struct opence_wire_lobby_status status, back;
