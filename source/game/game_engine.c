@@ -8531,6 +8531,9 @@ static void shadowrun_starts_prepare(
 		own, game_type, shadowrun_starts_borrowing != NONE ? " (the ShadowRun ones serve it)" : "", shadowrun, folded);
 }
 
+/* port: (below, game_engine_update_item_spawn's) */
+static void shadowrun_item_spawns_reset(void);
+
 void game_engine_initialize_for_new_map(
 	void)
 {
@@ -8540,6 +8543,7 @@ void game_engine_initialize_for_new_map(
 		layout of Punny88's (shadowrun_layouts.c) */
 		if (shadowrun_mode_active())
 		{
+			shadowrun_item_spawns_reset();
 			shadowrun_layouts_apply();
 			shadowrun_mode_log("game: engine %ld, %s, to %ld", (long)global_variant.game_engine_index,
 				global_variant.universal_variant.teams ? "teams" : "free for all", (long)global_variant.universal_variant.score_to_win);
@@ -10148,6 +10152,86 @@ static long random_item(
 	return NONE;
 }
 
+/* port: (Shadowrun mode) the item each netgame equipment spot made last,
+and the last owned time it was given. The prototype's maps give their tech
+and magic powerups a one second respawn: Halo's rule makes a new one every
+second and purges the old one a tick later (game_engine_update_purge), so
+41 items on ratrace were made and deleted each second, and every client was
+told of each. An item still where its spot made it, never owned since, and
+of the kind the spot picks this time, is kept instead: it is what the new
+one would be. */
+enum
+{
+	SHADOWRUN_ITEM_SPAWN_SPOTS = 1024,
+};
+/* (where it settled: within a tenth of a world unit of the spot across,
+and at most three below it, as it fell straight down; most of ratrace's
+fall a fifth of one, its high teleport powerup 1.66) */
+#define SHADOWRUN_ITEM_SPAWN_KEPT_ACROSS 0.1f
+#define SHADOWRUN_ITEM_SPAWN_KEPT_FALL 3.f
+
+static struct
+{
+	boolean made;
+	long object_index;
+	long owned_time;
+} shadowrun_item_spawns[SHADOWRUN_ITEM_SPAWN_SPOTS];
+
+/* (a new map's spots have made nothing yet) */
+static void shadowrun_item_spawns_reset(
+	void)
+{
+	csmemset(shadowrun_item_spawns, 0, sizeof(shadowrun_item_spawns));
+}
+
+static boolean shadowrun_item_spawn_kept(
+	long equipment_index,
+	long definition_index,
+	real_point3d const *position,
+	long respawn_period)
+{
+	struct object_datum *object;
+	struct item_datum *item;
+	real across_i, across_j, fall;
+
+	if (!shadowrun_mode_active() || equipment_index < 0 || equipment_index >= SHADOWRUN_ITEM_SPAWN_SPOTS ||
+		definition_index == NONE || !shadowrun_item_spawns[equipment_index].made)
+	{
+		return FALSE;
+	}
+	object = object_try_and_get(shadowrun_item_spawns[equipment_index].object_index);
+	if (!object || !TEST_FLAG(_object_mask_item, object->object.type) || object->definition_index != definition_index)
+		return FALSE;
+	item = (struct item_datum *)object;
+	across_i = object->object.position.x - position->x;
+	across_j = object->object.position.y - position->y;
+	fall = position->z - object->object.position.z;
+	if (item->item.last_owned_time != shadowrun_item_spawns[equipment_index].owned_time ||
+		object->object.parent_object_index != NONE ||
+		TEST_FLAG(item->item.flags, _item_attached_to_unit_bit) ||
+		!TEST_FLAG(object->object.flags, _object_connected_to_map_bit) ||
+		across_i * across_i + across_j * across_j > SHADOWRUN_ITEM_SPAWN_KEPT_ACROSS * SHADOWRUN_ITEM_SPAWN_KEPT_ACROSS ||
+		fall < -SHADOWRUN_ITEM_SPAWN_KEPT_ACROSS || fall > SHADOWRUN_ITEM_SPAWN_KEPT_FALL)
+	{
+		return FALSE;
+	}
+	/* (as a new one's: game_engine_update_item_spawn) */
+	item->item.last_owned_time = game_time_get() + respawn_period - 30 * TICKS_PER_SECOND;
+	shadowrun_item_spawns[equipment_index].owned_time = item->item.last_owned_time;
+	return TRUE;
+}
+
+static void shadowrun_item_spawn_made(
+	long equipment_index,
+	long object_index)
+{
+	if (!shadowrun_mode_active() || equipment_index < 0 || equipment_index >= SHADOWRUN_ITEM_SPAWN_SPOTS)
+		return;
+	shadowrun_item_spawns[equipment_index].made = object_index != NONE;
+	shadowrun_item_spawns[equipment_index].object_index = object_index;
+	shadowrun_item_spawns[equipment_index].owned_time =
+		object_index != NONE ? item_get(object_index)->item.last_owned_time : NONE;
+}
 
 static void game_engine_update_item_spawn(
 	void)
@@ -10224,6 +10308,13 @@ static void game_engine_update_item_spawn(
 				{
 					continue;
 				}
+				/* port: (Shadowrun mode) the spot's last item, untouched, in
+				place of a new one */
+				if (shadowrun_item_spawn_kept(equipment_index, definition_index, &equipment->position,
+					respawn_period))
+				{
+					continue;
+				}
 				object_placement_data_new(
 					&placement_data,
 					definition_index,
@@ -10251,6 +10342,7 @@ static void game_engine_update_item_spawn(
 					}
 					item->item.last_owned_time +=
 						respawn_period - 30 * TICKS_PER_SECOND;
+					shadowrun_item_spawn_made(equipment_index, object_index);
 #ifndef HALO_CONSOLE_NO_FORGE
 					if (forge_map_objects_active)
 						forge_map_item_spawn_made(equipment_index, object_index);
