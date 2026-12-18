@@ -29,6 +29,8 @@ Packs of Xbox maps, such as Halo CE+ Xbox, go in a folder of their own: Halo CE+
 
 To play with the pack's own menus, pick it on the setup screen's **PLAY** page.
 
+On Android, pick the pack's `.zip` with **Import maps, SPV3, Lua** ([Your maps](your-maps.md#on-android)). The app puts it in its own folder and asks which to play when it starts.
+
 ## MCC Workshop
 
 If you own Halo: The Master Chief Collection on Steam, you can get Halo CE maps from its Workshop inside the game.
@@ -59,13 +61,13 @@ More in [maps.md](../maps.md#opensauce-maps).
 
 ## SPV3
 
-You can try the SPV3 campaign mod on the 64-bit Windows, Mac and Linux builds. Co-op is experimental. You need your own copy of SPV3 3.3.0.
+You can try the SPV3 campaign mod on the 64-bit Windows, Mac and Linux builds and on Android. Co-op is experimental. You need your own copy of SPV3 3.3.0.
 
 1. Open the setup screen (hold **Shift**, or **Back** on a controller, while the game starts).
 2. Go to **MAPS** and pick **ADD SPV3**.
 3. Pick SPV3's release zip. It needs about 12 GB free.
 
-Then pick SPV3 on the **PLAY** page. More in [spv3.md](../spv3.md).
+Then pick SPV3 on the **PLAY** page. On Android, pick the zip with **Import maps, SPV3, Lua** instead. More in [spv3.md](../spv3.md).
 
 ## The mods folder
 
@@ -73,4 +75,4 @@ The `mods` folder in the data folder holds sound mods: music packs, weapon sound
 
 ## Forge
 
-Forge lets you build your own layouts of the multiplayer maps and campaign missions. It's off by default: turn on **FORGE** in the Delta Guide's **SETTINGS > GAME**. Forge games are local only. See [forge.md](../forge.md).
+Forge lets you build your own layouts of the multiplayer maps and campaign missions. It's on by default on computers: **FORGE** in the Delta Guide's **SETTINGS > GAME** turns it off. Forge games are local only. See [forge.md](../forge.md).

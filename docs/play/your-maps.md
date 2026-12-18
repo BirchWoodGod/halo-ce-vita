@@ -54,7 +54,9 @@ Most Custom Edition maps don't need to be copied at all. When you join a game on
 
 ## On Android
 
-The disc image is copied when you first start the app. To add Halo PC or Custom Edition maps, hold the app's icon and choose **Import maps**, or open the touch controls' **Options** and choose **Import maps**. Pick `.map` files or a `.zip` of them. The app puts each map in the right folder.
+The disc image is copied when you first start the app. To add Halo PC or Custom Edition maps, hold the app's icon and choose **Import maps, SPV3, Lua**, or open the touch controls' **Options** and choose it there. Pick `.map` files or a `.zip` of them. The app puts each map in the right folder.
+
+Import also takes Xbox map packs, such as Halo CE+ Xbox. The app recognizes the pack and puts it in a folder of its own, never over your Xbox maps. Then it asks which one to play when it starts.
 
 ## On a console
 

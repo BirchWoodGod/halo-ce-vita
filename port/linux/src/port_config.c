@@ -2299,6 +2299,12 @@ static const struct config_setting config_settings[] =
 		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: the enemies its maps have but never place: two\n"
 		"Ninjas in The Artifact, two teleporting marines in sp2's office." },
+	{ "shadowrun.gun_melee", _config_boolean, "true", "HALO_SHADOWRUN_GUN_MELEE", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: melee with any weapon, on by default (a tap of\n"
+		"melee swings; held, it opens the item wheel). Off plays as FASA's builds\n"
+		"did: B never swings a gun, only the katana's and razorclaws' fire.\n"
+		"In a network game the host's is played." },
 	{ "shadowrun.campaign", _config_string, "\"artifact\"", "HALO_SHADOWRUN_CAMPAIGN", _environment_value,
 		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: the level LOAD CAMPAIGN plays: \"artifact\" The\n"
@@ -2443,6 +2449,11 @@ static const struct config_setting config_settings[] =
 	{ "debug.map_repositories", _config_string, "\"\"", "HALO_MAP_REPOSITORIES", _environment_value, _platform_all,
 		"Tests: the community map repositories asked for a missing map, their\n"
 		"addresses split by spaces. Leave it empty for HaloNet's." },
+	{ "debug.shadowrun_console_host", _config_boolean, "false", "HALO_SHADOWRUN_CONSOLE_HOST", _environment_value,
+		_platform_desktop,
+		"A test: a host in Shadowrun mode plays as a Shadowthingy XBE does, the\n"
+		"game type over the console link (port 5161) and not Delta Peer. Use it\n"
+		"with network.protocol \"opence\", so the game says nothing of Delta." },
 	{ "debug.network_test_start", _config_real, "15.0", "HALO_NETWORK_TEST_START", _environment_value, _platform_all,
 		"Seconds after hosting before an automated test game starts." },
 	{ "debug.network_test_kill", _config_real, "0.0", "HALO_NETWORK_TEST_KILL", _environment_value,

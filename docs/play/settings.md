@@ -49,6 +49,8 @@ On the **VIEW** page:
 | RETICLE SIZE | The size of the crosshair. |
 | RETICLE FOLLOWS FOV | Keeps the crosshair the same size on screen when you change the field of view. |
 | WEAPON MODEL | Hides your weapon and arms. |
+| FOLLOW CAMERA | Watch a teammate while you wait to respawn. Only where the host allows it. |
+| DEATH CAMERA | **BODY** keeps the camera on your body until you respawn. **XBOX** moves it on to other players after 15 seconds. |
 
 On the **ADVANCED** page: shadows, **RAGDOLLS**, **CAMO WEAPON FIX**, **PLASMA SPARKS**, **FULL MODEL DETAIL** (models stay detailed at any distance) and **FAR CLIP** (draws farther, for big maps).
 
@@ -64,9 +66,12 @@ On the **INTERFACE** page of VIDEO SETUP:
 | PLAYER NAMES | Names over players' heads. Only where the host allows them. |
 | PLAYER NAME SIZE | How big those names are. |
 | SCOREBOARD LAYOUT | Team columns, or one list sorted by score. |
+| AUTO SCOREBOARD | Shows the scoreboard without holding its button: **WHILE DEAD** or **ALWAYS**. |
+| SIMPLE COLORS | In games without teams, every other player is red. |
 | POWERUP TIMERS | Shows the seconds left on camo, overshield and other powerups. |
 | MATCH TIMER | A clock in multiplayer games. |
-| FOLLOW CAMERA | Watch a teammate while you wait to respawn. Only where the host allows it. |
+
+DEATH CAMERA, AUTO SCOREBOARD and SIMPLE COLORS are only on the Chupathingy menus' pages. With the Xbox menus, use the setup screen's **ALL** tab.
 
 The Delta Guide's **DISPLAY** page also has **FIELD OF VIEW** and **FRAME RATE**, which change at once in either menu set, **THEME** (the Guide's colors), **CROSSHAIR** (**XBOX** or **LOWERED**, like later Halo games) and **HELMET FLAMES**. Its **GAME** page has **MOUSE SENSITIVITY**. A controller's **LOOK SENSITIVITY** belongs to your profile: it's in the profile's controller settings in both menu sets.
 

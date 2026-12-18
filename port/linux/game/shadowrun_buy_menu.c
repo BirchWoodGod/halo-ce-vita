@@ -243,7 +243,16 @@ struct shadowrun_buy_menu
 	long bought_slot_item;
 	long bought_slot_time;
 	long slot_cast_ticks;
+	long slot_cast_wait_ticks; /* (a network client's: shadowrun_buy_menu_player_input) */
 	boolean trigger_held;
+	/* (ours: the magic owned last tick, a bit for each magic's slot: one
+	newly had goes on an empty LB or RB, shadowrun_slots_fill) */
+	unsigned long magic_owned;
+	/* (ours: the melee button, which opens the wheel when held. Held this
+	many ticks; let go sooner, it melees for melee_ticks:
+	shadowrun_melee_update) */
+	long melee_held_ticks;
+	long melee_ticks;
 	boolean test_wheel; /* (HALO_SHADOWRUN_TEST_PLAN's wheel:, held until unwheel) */
 	boolean test_icons; /* (its icons: every hud_buy sprite drawn, numbered) */
 	/* its hints while dead (0x413CF0 the hint, from a random one with a
@@ -373,6 +382,15 @@ static char const *shadowrun_slot_item_name(
 }
 
 static struct shadowrun_buy_menu shadowrun_buy_menus[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+
+enum
+{
+	/* (ours: the melee button held this many ticks opens the wheel; let go
+	sooner, it melees) */
+	SHADOWRUN_WHEEL_HOLD_TICKS = 6,
+	/* (FASA's weapon flag 16: a melee weapon, its fire a melee) */
+	SHADOWRUN_WEAPON_MELEE_BIT = 16,
+};
 
 /* ---------- private code */
 
@@ -1540,6 +1558,9 @@ static void shadowrun_slots_update(long player_index, struct shadowrun_buy_menu 
 /* (the test plan's hold:<slot> <ticks>: a slot's button held, the first
 local player's) */
 static long shadowrun_test_slot_hold[3];
+/* (the test plan's melee:<ticks>: the melee button held, the first local
+player's, as its controller's would be) */
+static long shadowrun_test_melee_hold;
 
 static void shadowrun_test_plan(
 	short local_player_index,
@@ -1907,6 +1928,35 @@ static void shadowrun_test_plan(
 		}
 		shadowrun_mode_log("test: slots %s", line);
 	}
+	else if (!strcmp(text, "drop"))
+	{
+		/* (the weapon in hand dropped: the next one readied) */
+		unit_drop_current_weapon(unit_index, TRUE);
+	}
+	else if (!strncmp(text, "melee:", 6))
+		shadowrun_test_melee_hold = MAX(atol(text + 6), 1);
+	else if (!strcmp(text, "owned"))
+	{
+		/* (the magic and tech the player's unit has, logged) */
+		long index;
+		char line[256] = "";
+
+		for (index = 0; index < NUMBER_OF_SHADOWRUN_ABILITIES; index++)
+		{
+			size_t used = strlen(line);
+
+			if (shadowrun_abilities_count(player_index, index) > 0)
+				snprintf(line + used, sizeof(line) - used, " %s", shadowrun_abilities_slot_name(index + 1));
+		}
+		for (index = 0; index < NUMBER_OF_SHADOWRUN_TECH; index++)
+		{
+			size_t used = strlen(line);
+
+			if (shadowrun_abilities_tech_level(player_index, index) > 0)
+				snprintf(line + used, sizeof(line) - used, " %s", shadowrun_abilities_tech_name(index));
+		}
+		shadowrun_mode_log("test: owned:%s", *line ? line : " nothing");
+	}
 	else if (!strncmp(text, "hold:", 5))
 	{
 		long slot = 0, ticks = 20;
@@ -1990,6 +2040,45 @@ static void shadowrun_slots_take_bought(
 	menu->slot_flash_time[slot] = game_time_get();
 	shadowrun_mode_log("slots: player %08lX put %s on %s (bought there)", (unsigned long)player_index,
 		shadowrun_slot_item_name(item), slot == 0 ? "LB" : slot == 1 ? "RB" : "LT");
+}
+
+/* ours: a magic newly had (bought with A, picked up, or given) goes on
+LB, else RB, when one is empty and no slot has it yet. FASA's 2005 build
+put a magic on a slot only from its wheel or a slot's button in the buy
+menu, and players who bought with A found no slot to cast it from */
+static void shadowrun_slots_fill(
+	long player_index,
+	struct shadowrun_buy_menu *menu)
+{
+	unsigned long owned = 0;
+	long place;
+
+	shadowrun_slots_set(menu);
+	for (place = 1; place <= (long)NUMBEROF(shadowrun_wheel_slots); place++)
+	{
+		long item = place < (long)NUMBEROF(shadowrun_wheel_slots) ? shadowrun_wheel_slots[place] : shadowrun_wheel_more[1];
+		long slot;
+
+		if (item <= 0 || !shadowrun_slot_item_owned(player_index, item))
+			continue;
+		owned |= 1UL << item;
+		if (menu->magic_owned & (1UL << item))
+			continue;
+		if (menu->slot_items[0] == item || menu->slot_items[1] == item || menu->slot_items[2] == item)
+			continue;
+		for (slot = 0; slot < 2; slot++)
+		{
+			if (menu->slot_items[slot] == NONE)
+			{
+				menu->slot_items[slot] = item;
+				menu->slot_flash_time[slot] = game_time_get();
+				shadowrun_mode_log("slots: player %08lX put %s on %s (had anew, the slot empty)", (unsigned long)player_index,
+					shadowrun_slot_item_name(item), slot == 0 ? "LB" : "RB");
+				break;
+			}
+		}
+	}
+	menu->magic_owned = owned;
 }
 
 static void shadowrun_slots_update(
@@ -2109,6 +2198,7 @@ void shadowrun_buy_menu_player_input(
 	boolean new_tick;
 	boolean slot_style;
 	boolean slot_down[3];
+	boolean melee, melee_free, melee_tap;
 
 	/* (in its campaign too, without a game type: the wheel, 2004 0x9B810;
 	the menu opens only with its game type, shadowrun_buy_menu_open) */
@@ -2174,7 +2264,44 @@ void shadowrun_buy_menu_player_input(
 			}
 		}
 	}
-	wheel = TEST_FLAG(*unit_control_flags, _unit_control_use_equipment_bit) || menu->test_wheel;
+	melee = TEST_FLAG(*unit_control_flags, _unit_control_use_equipment_bit);
+	if (local_player_index == 0 && shadowrun_test_melee_hold > 0)
+	{
+		melee = TRUE;
+		if (new_tick)
+			shadowrun_test_melee_hold--;
+	}
+	/* (the melee button: FASA's controls made it the wheel's alone, its
+	presets 15 and 6 (2004 0x9B810, 2005 0xA7AB0 takes its bit off), so no
+	weapon but a melee one could hit. Ours: the wheel's schemes opened by a
+	hold (5, 6 and 2004's) open it once it is held a moment, and a tap
+	melees; the schemes whose wheel is on other buttons (0, 4) melee with
+	it as Halo does; the toggle schemes (1 to 3) keep it the wheel's. With
+	shadowrun.gun_melee off (the host's in a network game) it is FASA's:
+	the wheel's alone, and only a melee weapon's fire swings, below) */
+	{
+		short scheme = slot_style ? shadowrun_mode_wheel_scheme() : 6;
+		boolean gun_melee = shadowrun_mode_option_boolean("shadowrun.gun_melee");
+
+		melee_free = gun_melee && (scheme == 0 || scheme == 4);
+		melee_tap = gun_melee && scheme >= 5;
+	}
+	if (melee_tap && new_tick)
+	{
+		if (melee)
+			menu->melee_held_ticks++;
+		else
+		{
+			if (menu->melee_held_ticks > 0 && menu->melee_held_ticks < SHADOWRUN_WHEEL_HOLD_TICKS && !menu->wheel_open &&
+				!menu->open)
+			{
+				menu->melee_ticks = 2;
+			}
+			menu->melee_held_ticks = 0;
+		}
+	}
+	wheel = (melee_tap ? melee && (menu->melee_held_ticks >= SHADOWRUN_WHEEL_HOLD_TICKS || menu->wheel_open) : melee) ||
+		menu->test_wheel;
 	back = back || keyboard_back;
 
 	/* (a press seen in any frame, acted on at the tick) */
@@ -2369,7 +2496,10 @@ void shadowrun_buy_menu_player_input(
 			}
 		}
 		if (slot_style)
+		{
 			shadowrun_slots_take_bought(player_index, menu);
+			shadowrun_slots_fill(player_index, menu);
+		}
 		if (slot_style && !menu->open)
 		{
 			boolean trigger = TEST_FLAG(*unit_control_flags, _unit_control_weapon_primary_trigger_bit);
@@ -2447,7 +2577,17 @@ void shadowrun_buy_menu_player_input(
 	its item; the white button is LB's, not the light) */
 	if (slot_style)
 	{
-		SET_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit, menu->slot_cast_ticks > 0);
+		/* (a network client's cast waits, a second at most, for its host to
+		take the slot's selection: the button reaches the host in the
+		player's action, which could come before the selection and cast
+		what the host had selected, or throw a grenade) */
+		boolean cast_waits = menu->slot_cast_ticks > 0 && shadowrun_network_client() &&
+			shadowrun_network_request_pending(player_index, _shadowrun_request_select) &&
+			menu->slot_cast_wait_ticks < TICKS_PER_SECOND;
+
+		if (new_tick)
+			menu->slot_cast_wait_ticks = cast_waits ? menu->slot_cast_wait_ticks + 1 : 0;
+		SET_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit, menu->slot_cast_ticks > 0 && !cast_waits);
 		SET_FLAG(*unit_control_flags, _unit_control_integrated_light_bit, FALSE);
 		/* (a slot's Grapple: the light button, as shadowrun_grapple.c reads it) */
 		if (menu->grapple_ticks > 0)
@@ -2458,12 +2598,16 @@ void shadowrun_buy_menu_player_input(
 		}
 		if (menu->wheel_open)
 			SET_FLAG(*unit_control_flags, _unit_control_weapon_primary_trigger_bit, FALSE);
-		if (new_tick && menu->slot_cast_ticks > 0)
+		if (new_tick && menu->slot_cast_ticks > 0 && !cast_waits)
 			menu->slot_cast_ticks--;
 	}
 
-	/* (preset 15: melee is the wheel's) */
-	SET_FLAG(*unit_control_flags, _unit_control_use_equipment_bit, FALSE);
+	/* (the melee button: a tap's melee, or held as Halo's; else the
+	wheel's) */
+	SET_FLAG(*unit_control_flags, _unit_control_use_equipment_bit,
+		!menu->open && !menu->wheel_open && ((melee_free && melee) || menu->melee_ticks > 0));
+	if (new_tick && menu->melee_ticks > 0)
+		menu->melee_ticks--;
 	/* (the open menu or wheel takes the stick, and here the buttons it
 	reads) */
 	if (menu->open || menu->wheel_open)
@@ -2480,6 +2624,21 @@ void shadowrun_buy_menu_player_input(
 		SET_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit, FALSE);
 	}
 	shadowrun_test_plan(local_player_index, menu, unit_control_flags);
+	/* (both builds' melee weapons, the katana and the razorclaws: their
+	flag 16 (the weapon tag's 0x30A bit 0, read by 2004 0xD2FC0 and 2005
+	0xDF2A0) makes the fire button a melee, 2004 0x9C055, 2005 0xA879D) */
+	if (unit_index != NONE && !menu->open && !menu->wheel_open &&
+		TEST_FLAG(*unit_control_flags, _unit_control_weapon_primary_trigger_bit))
+	{
+		long weapon_index = unit_inventory_get_weapon(unit_index, unit_get(unit_index)->unit.current_weapon_index);
+
+		if (weapon_index != NONE &&
+			TEST_FLAG(weapon_definition_get(weapon_get(weapon_index)->definition_index)->weapon.flags, SHADOWRUN_WEAPON_MELEE_BIT))
+		{
+			SET_FLAG(*unit_control_flags, _unit_control_weapon_primary_trigger_bit, FALSE);
+			SET_FLAG(*unit_control_flags, _unit_control_use_equipment_bit, TRUE);
+		}
+	}
 	/* (a test's switch, HALO_SHADOWRUN_TEST_ANTIMAGIC: the first local
 	player throws every three seconds once the menu is shut) */
 	if (local_player_index == 0 && !menu->open && getenv("HALO_SHADOWRUN_TEST_ANTIMAGIC") &&

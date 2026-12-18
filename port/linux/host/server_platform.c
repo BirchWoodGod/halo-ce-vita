@@ -168,6 +168,46 @@ static void playlist_path(const char *playlist, char *path, unsigned long size)
 	platform_translate_path(xbox_path, path, size);
 }
 
+/* the data folder's playlists, by name, on stream: what HALO_DEDICATED may
+name (a line saying there are none if there are none) */
+static int compare_names(const void *a, const void *b)
+{
+	return strcmp((const char *)a, (const char *)b);
+}
+
+static void print_playlists(FILE *stream)
+{
+	static char names[64][128];
+	char folder[1024];
+	char name[256];
+	void *directory;
+	int count = 0;
+	int index;
+
+	playlist_path("playlists", folder, sizeof(folder));
+	directory = posix_directory_open(folder);
+	while (directory && count < 64 && posix_directory_next(directory, name, sizeof(name)))
+	{
+		size_t length = strlen(name);
+
+		if (length < 5 || length >= sizeof(names[0]) || name[0] == '.' || strcmp(name + length - 4, ".txt"))
+			continue;
+		snprintf(names[count++], sizeof(names[0]), "%s", name);
+	}
+	if (directory)
+		posix_directory_close(directory);
+	if (!count)
+	{
+		fprintf(stream, "The data folder has no playlists folder with a playlist in it: copy the one that came\n"
+			"with the server into it (server/docs/playlists.md).\n");
+		return;
+	}
+	qsort(names, (size_t)count, sizeof(names[0]), compare_names);
+	fprintf(stream, "The data folder's playlists:\n");
+	for (index = 0; index < count; index++)
+		fprintf(stream, "    playlists/%s\n", names[index]);
+}
+
 /* the data folder and the playlist, before anything loads from them */
 static void server_check_data(void)
 {
@@ -190,8 +230,10 @@ static void server_check_data(void)
 		playlist_path(getenv("HALO_DEDICATED"), path, sizeof(path));
 		if (!readable(path))
 		{
-			fprintf(stderr, "chupathingyce-server: cannot read the playlist %s (HALO_DEDICATED, in the data folder %s)\n",
+			fprintf(stderr, "chupathingyce-server: cannot read the playlist %s (HALO_DEDICATED, in the data folder %s).\n"
+				"Check its name, and that it is in the data folder: HALO_DEDICATED=playlists/free_for_all.txt\n",
 				path, root);
+			print_playlists(stderr);
 			platform_log("cannot read the playlist %s", path);
 			exit(EXIT_FAILURE);
 		}
@@ -266,12 +308,9 @@ static int start_for_setup(void)
 	{
 		return 0;
 	}
+	/* (none to host until then: server_arguments says what to do) */
 	if (!setup_playlist(playlist, sizeof(playlist)))
-	{
-		fprintf(stderr, "\nNo playlist: HALO_DEDICATED is not set, and the data folder's playlists folder has none.\n"
-			"Copy the server's playlists folder into the data folder.\n\n");
 		return 0;
-	}
 #ifdef _WIN32
 	{
 		char variable[320];
@@ -405,8 +444,7 @@ static void server_arguments(void)
 			print_usage(stdout);
 			exit(EXIT_SUCCESS);
 		}
-		fprintf(stderr, "chupathingyce-server: unknown argument %s\n\n", argument);
-		print_usage(stderr);
+		fprintf(stderr, "chupathingyce-server: unknown argument %s (--help lists the options and settings)\n", argument);
 		exit(2);
 	}
 #ifdef _WIN32
@@ -424,8 +462,17 @@ static void server_arguments(void)
 	if (!browser_dedicated() && !browser_probe() && !start_for_setup())
 	{
 		print_version();
-		fprintf(stderr, "\nNo playlist: set HALO_DEDICATED to a playlist in the data folder.\n\n");
-		print_usage(stderr);
+		fprintf(stderr, "\nNo playlist: set HALO_DEDICATED to a playlist in the data folder, for example\n"
+			"\n"
+			"    HALO_DEDICATED=playlists/free_for_all.txt chupathingyce-server\n"
+			"\n");
+		print_playlists(stderr);
+		if (!server_control_setting()[0] || setting_off(server_control_setting()))
+		{
+			fprintf(stderr, "\nOr turn the control panel on (HALO_DEDICATED_CONTROL=8080) and pick one in its "
+				"first-run setup.\n");
+		}
+		fprintf(stderr, "\n--help lists every setting.\n");
 		exit(2);
 	}
 	/* which server this is, first in its log (build_identity.c) */

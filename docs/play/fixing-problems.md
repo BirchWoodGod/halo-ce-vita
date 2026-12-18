@@ -69,7 +69,7 @@ Most Custom Edition maps download when you join. Halo PC's own maps and HaloMD m
 
 ## Friends can't join your game
 
-Forward **UDP 2302** on your router to your computer for friends who join from ONLINE GAMES or an invite, or **TCP and UDP 5150** for friends who join by DIRECT IP. Server Setup shows the port your game uses; forward that one. See [Playing online](playing-online.md#if-friends-cant-join-your-game).
+Forward **UDP 2302** on your router to your computer for friends who join from ONLINE GAMES or an invite, or **TCP and UDP 5150** for friends who join by DIRECT IP. **PORT** in GAME SETUP's HOST RULES shows the port your game uses; forward that one. See [Playing online](playing-online.md#if-friends-cant-join-your-game).
 
 ## The game list is empty
 

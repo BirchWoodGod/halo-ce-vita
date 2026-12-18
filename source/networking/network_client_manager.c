@@ -404,6 +404,7 @@ symbols in this file:
 #endif
 #include "coop_progress.h" /* port: port/linux/game/coop_progress.c */
 #include "opence_wire.h" /* port: the OpenCE compatibility wire */
+#include "shadowrun_network.h" /* port: the Shadowrun console link (port/linux/game/shadowrun_network.c) */
 
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
 /* port: port/linux/game/profile_names.c's */
@@ -4564,5 +4565,12 @@ static void network_game_client_delta_frame(
 	delta_peer_game_client_frame(joined && host, host,
 		network_game_client_joined_delta != 0, network_game_client_get_machine_index(client),
 		player_machines);
+	/* (port: a Shadowrun game whose host speaks no Delta, a Shadowthingy
+	XBE's: the game type's messages over its console link,
+	shadowrun_network.c) */
+#ifdef HALO_GAME_BROWSER
+	shadowrun_network_console_link_client_frame(joined && host && !network_game_client_joined_delta,
+		(unsigned long)host, network_game_client_get_machine_index(client));
+#endif
 }
 #endif

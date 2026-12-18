@@ -122,5 +122,15 @@ state is its host's */
 boolean shadowrun_network_client(void);
 /* (a client) a player's purchase or selection asked of the host */
 void shadowrun_network_request(long player_index, long kind, long argument);
+/* (a client) whether a player's request of that kind waits for its host
+to take it */
+boolean shadowrun_network_request_pending(long player_index, long kind);
+
+/* the console link's (shadowrun_network.c): a client's while its host is a
+console without Delta Peer, and the test of a console host's */
+boolean shadowrun_network_console_host(void);
+void shadowrun_network_console_link_client_frame(boolean joined, unsigned long host_address, long machine_index);
+void shadowrun_network_console_link_host_frame(unsigned char const *machine_indices, unsigned long const *addresses,
+	int count);
 
 #endif
