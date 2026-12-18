@@ -478,7 +478,7 @@ static struct help_group const help_groups[NUMBER_OF_HELP_GROUPS] =
 	{ "messages", "Messages and chat" },
 	{ "maps", "Maps, playlists and game types" },
 	{ "settings", "Settings and the site link" },
-	{ "access", "People who run the server (the control panel's accounts and tokens: the console's own)" },
+	{ "access", "People who run the server: roles, and the control panel's accounts and tokens" },
 };
 
 /* the game types sv_map takes (game_engine_get_variant_by_name's) */
@@ -1058,27 +1058,36 @@ static boolean command_help(
 	if (word)
 	{
 		char prefixed[64];
+		long pass;
 
-		/* a command (help sv_kick, or help kick) */
+		/* a command (help sv_kick), a task (help moderation; playlists
+		and gametypes are maps'), or a command without its sv_ (help
+		kick), in that order */
 		snprintf(prefixed, sizeof(prefixed), "sv_%s", word);
-		for (index = 0; index < (long)NUMBEROF(server_commands); index++)
+		for (pass = 0; pass < 3 && group < 0; pass++)
 		{
-			struct server_command const *command = &server_commands[index];
+			if (pass == 1)
+			{
+				char const *task = !strcmp(word, "playlists") || !strcmp(word, "gametypes") ? "maps" : word;
 
-			if (strcmp(command->name, word) && strcmp(command->name, prefixed))
+				for (index = 0; index < NUMBER_OF_HELP_GROUPS; index++)
+				{
+					if (!strcmp(help_groups[index].word, task))
+						group = index;
+				}
 				continue;
-			command_output_printf(output, "%s\n    %s\n", command->usage, command->help);
-			if (strcmp(command->example, command->usage))
-				command_output_printf(output, "    Example: %s\n", command->example);
-			return TRUE;
-		}
-		/* a task (help moderation; playlists and gametypes are maps') */
-		if (!strcmp(word, "playlists") || !strcmp(word, "gametypes"))
-			word = "maps";
-		for (index = 0; index < NUMBER_OF_HELP_GROUPS; index++)
-		{
-			if (!strcmp(help_groups[index].word, word))
-				group = index;
+			}
+			for (index = 0; index < (long)NUMBEROF(server_commands); index++)
+			{
+				struct server_command const *command = &server_commands[index];
+
+				if (strcmp(command->name, pass ? prefixed : word))
+					continue;
+				command_output_printf(output, "%s\n    %s\n", command->usage, command->help);
+				if (strcmp(command->example, command->usage))
+					command_output_printf(output, "    Example: %s\n", command->example);
+				return TRUE;
+			}
 		}
 		if (group < 0)
 		{
@@ -1105,7 +1114,11 @@ static boolean command_help(
 
 			if (command->help_group != index)
 				continue;
-			command_output_printf(output, "  %-28s %s\n", command->usage, command->help);
+			/* (a long usage on a line of its own) */
+			if (strlen(command->usage) > 28)
+				command_output_printf(output, "  %s\n  %-28s %s\n", command->usage, "", command->help);
+			else
+				command_output_printf(output, "  %-28s %s\n", command->usage, command->help);
 			if (strcmp(command->example, command->usage))
 				command_output_printf(output, "  %-28s Example: %s\n", "", command->example);
 		}
