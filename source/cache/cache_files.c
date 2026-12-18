@@ -2771,10 +2771,18 @@ long scenario_tags_load(
 				csprintf(
 					temporary,
 					"signature is '%c%c%c%c', should be '%c%c%c%c'",
+#ifdef HALO_BIG_ENDIAN
+					/* port: the letters by value, whatever the byte order */
+					(char)(cache_file_globals.tag_header->signature >> 24),
+					(char)(cache_file_globals.tag_header->signature >> 16),
+					(char)(cache_file_globals.tag_header->signature >> 8),
+					(char)cache_file_globals.tag_header->signature,
+#else
 					((char *)&cache_file_globals.tag_header->signature)[3],
 					((char *)&cache_file_globals.tag_header->signature)[2],
 					((char *)&cache_file_globals.tag_header->signature)[1],
 					((char *)&cache_file_globals.tag_header->signature)[0],
+#endif
 					't',
 					'a',
 					'g',
