@@ -848,6 +848,18 @@ static const struct config_setting config_settings[] =
 		_platform_all | _platform_xbox,
 		"For \"long_waits\": a respawn wait longer than this many seconds is a\n"
 		"long one. It counts from when the death camera is done." },
+	{ "display.death_camera", _config_string, "\"xbox\"", "HALO_DEATH_CAMERA", _environment_value, _platform_all,
+		"After you die in multiplayer: \"xbox\" (the default) moves the camera\n"
+		"on to other players after a while, as on the Xbox. \"body\" keeps it\n"
+		"on your body until you respawn." },
+	{ "display.auto_scoreboard", _config_string, "\"off\"", "HALO_AUTO_SCOREBOARD", _environment_value, _platform_all,
+		"Show the multiplayer scoreboard without holding its button: \"dead\"\n"
+		"while you wait to respawn, \"always\" all game long. \"off\" (the\n"
+		"default) shows it only while the button is held, as on the Xbox." },
+	{ "display.simple_colors", _config_boolean, "false", "HALO_SIMPLE_COLORS", _environment_value, _platform_all,
+		"In multiplayer games without teams, draw every other player red, so\n"
+		"you can tell them apart at a glance. Your own color and team games\n"
+		"stay as they are. Off by default." },
 	{ "display.scoreboard_team_layout", _config_string, "\"teams\"", "HALO_SCOREBOARD_TEAM_LAYOUT", _environment_value,
 		_platform_all | _platform_xbox,
 		"A team game's scoreboard. \"teams\" gives each team a column.\n"
@@ -5889,6 +5901,8 @@ static const struct
 	{ "display.scoreboard_team_layout", { "teams", "score", NULL }, "\"teams\"" },
 	{ "display.scoreboard_platforms", { "auto", "on", "off", NULL }, "\"auto\"" },
 	{ "display.follow_camera", { "long_waits", "always", "off", NULL }, "\"off\"" },
+	{ "display.death_camera", { "xbox", "body", NULL }, "\"xbox\"" },
+	{ "display.auto_scoreboard", { "off", "dead", "always", NULL }, "\"off\"" },
 	{ "shadowrun.hud", { "2004", "2005", "map", "best", NULL }, "\"2005\"" },
 	{ "shadowrun.wheel", { "2004", "2005", "2005-0", "2005-1", "2005-2", "2005-3", "2005-4", "2005-5", "map", "best",
 		NULL }, "\"2004\"" },

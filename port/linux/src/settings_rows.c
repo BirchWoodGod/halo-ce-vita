@@ -299,6 +299,9 @@ static const char *const scoreboard_layout_choices[] = { "teams", "score", NULL 
 static const char *const scoreboard_layout_names[] = { "TEAMS", "BY SCORE", NULL };
 static const char *const match_timer_choices[] = { "off", "remaining", "elapsed", NULL };
 static const char *const follow_camera_choices[] = { "off", "long_waits", "always", NULL };
+static const char *const death_camera_choices[] = { "xbox", "body", NULL };
+static const char *const auto_scoreboard_choices[] = { "off", "dead", "always", NULL };
+static const char *const auto_scoreboard_names[] = { "OFF", "WHILE DEAD", "ALWAYS", NULL };
 /* (the Shadowrun prototype's mode: its two builds' looks) */
 static const char *const shadowrun_build_choices[] = { "2004", "2005", NULL };
 /* (which Shadowrun: the complete game, or one build as it shipped) */
@@ -551,6 +554,10 @@ static const struct settings_row settings_rows[] =
 	{ 0, "POWERUP TIMERS", "display.powerup_timers", _kind_toggle, NULL, NULL, 0, 0 },
 	{ 0, "MATCH TIMER", "display.match_timer", _kind_choices, match_timer_choices, NULL, 0, 0 },
 	{ 0, "FOLLOW CAMERA", "display.follow_camera", _kind_choices, follow_camera_choices, NULL, 0, 0 },
+	{ 0, "DEATH CAMERA", "display.death_camera", _kind_choices, death_camera_choices, NULL, 0, 0 },
+	{ 0, "AUTO SCOREBOARD", "display.auto_scoreboard", _kind_choices, auto_scoreboard_choices,
+	  auto_scoreboard_names, 0, 0 },
+	{ 0, "SIMPLE COLORS", "display.simple_colors", _kind_toggle, NULL, NULL, 0, 0 },
 	{ 0, "EXPOSURE", "display.hdr_exposure", _kind_choices, exposure_choices, NULL, 0, 0 },
 	{ 0, "MASTER VOLUME", "audio.volume", _kind_choices, volume_choices, volume_names, 0, 0 },
 	{ 0, "MUSIC VOLUME", "audio.music_volume", _kind_choices, volume_choices, volume_names, 0, 0 },
@@ -1544,6 +1551,12 @@ static const struct
 	  "Show the time left, or the time played, in multiplayer." },
 	{ "display.follow_camera",
 	  "While dead, follow a player's view, if the host allows it." },
+	{ "display.death_camera",
+	  "Body keeps the death camera on your body." },
+	{ "display.auto_scoreboard",
+	  "Show the scoreboard without holding its button." },
+	{ "display.simple_colors",
+	  "Without teams, everyone else is red." },
 	{ "display.hdr",
 	  "HDR display is for an HDR screen, from the next start." },
 	{ "display.hdr_tone_mapping",

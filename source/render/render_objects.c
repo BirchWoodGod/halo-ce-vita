@@ -117,6 +117,7 @@ symbols in this file:
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
 #include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
+#include "render/render.h"
 
 /* ---------- constants */
 
@@ -278,6 +279,10 @@ short structure_visibility_find_objects(
 extern boolean debug_objects;
 extern short debug_rasterizer_light_count;
 
+/* port_config.c's (port) */
+int config_boolean(const char *name);
+unsigned long config_changes(void);
+
 /* ---------- globals */
 
 boolean render_shadows = TRUE;
@@ -304,6 +309,41 @@ real console_performance_decoration_distance(void);
 #endif
 
 /* ---------- public code */
+
+/* port: display.simple_colors (off by default): in a multiplayer game
+without teams, every player's biped but the viewer's own is drawn in red
+(its first change color, the player's color). Only the drawing: the game's
+colors are left alone */
+static real_rgb_color const *render_object_change_colors(
+	long object_index)
+{
+	static unsigned long read_at = (unsigned long)-1;
+	static boolean simple_colors = FALSE;
+	static real_rgb_color shown[NUMBER_OF_OBJECT_CHANGE_COLORS];
+	real_rgb_color const *colors = object_get_change_colors(object_index);
+	struct unit_datum *unit;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		simple_colors = config_boolean("display.simple_colors") != 0;
+	}
+	if (!simple_colors || !game_engine_running() || game_engine_has_teams())
+		return colors;
+	unit = unit_try_and_get(object_index);
+	if (!unit || unit->object.type != _object_type_biped || unit->unit.player_index == NONE)
+		return colors;
+	if (render.local_player_index != NONE &&
+		unit->unit.player_index == local_player_get_player_index(render.local_player_index))
+	{
+		return colors;
+	}
+	csmemcpy(shown, colors, sizeof(shown));
+	shown[0].red = 1.0f;
+	shown[0].green = 0.0f;
+	shown[0].blue = 0.0f;
+	return shown;
+}
 
 void render_objects_initialize(
 	void)
@@ -754,7 +794,7 @@ static void render_object_list(
 						level_of_detail_pixels,
 						object_get_node_matrices(object_index),
 						object_get_region_permutations(object_index, &region_count),
-						object_get_change_colors(object_index),
+						render_object_change_colors(object_index),
 						object_get_function_values(object_index),
 						data->lighting,
 						&object->object.bounding_sphere_center,
@@ -776,7 +816,7 @@ static void render_object_list(
 						level_of_detail_pixels * 0.3f,
 						object_get_node_matrices(object_index),
 						object_get_region_permutations(object_index, &region_count),
-						object_get_change_colors(object_index),
+						render_object_change_colors(object_index),
 						object_get_function_values(object_index),
 						data->lighting,
 						&object->object.bounding_sphere_center,
