@@ -138,6 +138,24 @@ CONTENT_BYTES_INLINE long content_resource_find(const struct content_resource_ta
 	return -1;
 }
 
+/* the only entry whose path is name: -1 when none is, -2 when more than
+one is */
+CONTENT_BYTES_INLINE long content_resource_find_only(const struct content_resource_table *table, const char *name,
+	int (*compare)(const char *, const char *))
+{
+	long found = content_resource_find(table, name, compare);
+	uint32_t index;
+
+	for (index = (uint32_t)found + 1; found >= 0 && index < table->count; index++)
+	{
+		const char *path = content_resource_path(table, index);
+
+		if (path && !compare(path, name))
+			return -2;
+	}
+	return found;
+}
+
 /* whether size bytes at offset lie within the resource */
 CONTENT_BYTES_INLINE int content_resource_holds(const struct content_resource_entry *entry, uint32_t offset,
 	uint32_t size)

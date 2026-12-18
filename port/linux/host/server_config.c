@@ -311,6 +311,9 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 	{ "enemy_vehicle_entry_override_gametype", SERVER_FIELD_BOOLEAN, 0, 1,
 		"HALO_DEDICATED_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE",
 		"enemy_vehicle_entry takes the place of the game type's rule, from the next map" },
+	{ "welcome_everyone", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_WELCOME_EVERYONE",
+		"The welcome reaches every player: Custom Edition and OpenCE players too (ce_welcome and "
+		"opence_welcome_text take its place for theirs when set)" },
 };
 
 /* ---------- private code */

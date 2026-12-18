@@ -80,6 +80,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "text/text_group.h"
 #include "scenario/scenario.h"
 #include "text/font_group.h"
+#include "units/bipeds.h"
 #include "units/units.h"
 #include "hs/hs.h"
 #include "ai/ai_script.h"
@@ -1586,6 +1587,7 @@ static void shadowrun_test_plan(
 	static long cast_ticks = 0;
 	static long fire_ticks = 0;
 	static long action_ticks = 0;
+	static long heads_ticks = 0;
 	char const *plan = getenv("HALO_SHADOWRUN_TEST_PLAN");
 	long now = game_time_get();
 	long player_index, unit_index;
@@ -1605,6 +1607,8 @@ static void shadowrun_test_plan(
 		fire_ticks--;
 		SET_FLAG(*unit_control_flags, _unit_control_weapon_primary_trigger_bit, TRUE);
 	}
+	if (heads_ticks > 0)
+		shadowrun_abilities_test_heads(--heads_ticks == 0);
 	if (action_ticks > 0)
 	{
 		action_ticks--;
@@ -1854,6 +1858,23 @@ static void shadowrun_test_plan(
 			position.x += unit->object.forward.i * 0.5f;
 			position.y += unit->object.forward.j * 0.5f;
 			object_set_position(other->unit_index, &position, NULL, NULL);
+		}
+	}
+	else if (!strncmp(text, "heads:", 6))
+		heads_ticks = atol(text + 6);
+	else if (!strcmp(text, "eye"))
+	{
+		/* (the first-person eye's height over the unit's origin, standing,
+		and the unit's size) */
+		struct player_datum *player = player_get(player_index);
+		real_point3d origin, sight;
+
+		if (player->unit_index != NONE && TEST_FLAG(_object_mask_biped, object_get(player->unit_index)->object.type))
+		{
+			object_get_origin(player->unit_index, &origin);
+			biped_get_sight_position(player->unit_index, _unit_estimate_none, NULL, NULL, NULL, &sight);
+			shadowrun_mode_log("test: eye: %.3f over the origin (scale %.2f)", sight.z - origin.z,
+				object_get(player->unit_index)->object.scale);
 		}
 	}
 	else if (!strncmp(text, "hs:", 3))

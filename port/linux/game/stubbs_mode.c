@@ -812,6 +812,7 @@ static struct
 	{ 7, STUBBS_SET_RIGHT, 20 },
 	{ 8, STUBBS_SET_FORWARD, 3 }, /* moving, by direction */
 	{ 12, STUBBS_SET_FORWARD, 13 }, /* sliding front: his sprint (Halo never slides on its own: stubbs_player.c) */
+	{ 19, STUBBS_SET_STANDING, 5 }, /* land mine (Halo never plays it): stunned, a human knocked out (stubbs_horde.c) */
 	/* (his special attacks and the rest of his own moves, in slots Halo's
 	bipeds have but never play on their own, where unit_animation_start_action
 	and the throw can play them: stubbs_engine.c) */
@@ -1083,6 +1084,7 @@ static struct stubbs_copy const stubbs_collision_region_copies[] =
 {
 	{ 0x00, 0x00, 0x24 }, /* name, flags */
 	{ 0x28, 0x38, 0x04 }, /* damage threshold */
+	{ 0x2C, 0x60, 0x08 }, /* stun time, lower and upper (in Halo's unused bytes: stubbs_horde.c) */
 	{ 0x38, 0x88, 0x10 }, /* destroyed effect (Stubbs adds garbage and a weapon) */
 	{ 0x48, 0xD4, 0x0C }, /* permutations */
 };
@@ -1091,7 +1093,7 @@ static struct stubbs_copy const stubbs_collision_permutation_copies[] =
 	{ 0x00, 0x00, 0x20 }, /* name */
 };
 static struct stubbs_element_layout const stubbs_collision_material = { 0x48, 0x90, stubbs_collision_material_copies, 2 };
-static struct stubbs_element_layout const stubbs_collision_region = { 0x54, 0xE0, stubbs_collision_region_copies, 4 };
+static struct stubbs_element_layout const stubbs_collision_region = { 0x54, 0xE0, stubbs_collision_region_copies, 5 };
 static struct stubbs_element_layout const stubbs_collision_permutation = { 0x20, 0x80, stubbs_collision_permutation_copies, 1 };
 
 /* a scenario's cutscene titles: Stubbs's are 0x104 bytes, Halo's 0x60, the
@@ -1111,20 +1113,66 @@ static void stubbs_scenario_convert(unsigned char *scenario)
 	stubbs_mode_log("%lu cutscene titles rewritten in Halo's layout", count);
 }
 
+/* a region's limb, for the limb tear (stubbs_horde.c): Stubbs's region has
+the limb it is (0 none, 1 the left arm, 2 the right, 3 the head) at 0x26,
+how likely a tear takes it at 0x44 and the weapon the torn limb becomes at
+0x78. They go in Halo's region's unused bytes: the limb at 0x24, the
+likelihood at 0x26 (in thousandths) and the weapon's tag index at 0x34 */
+enum
+{
+	STUBBS_COLLISION_REGION_LIMB_OFFSET = 0x26,
+	STUBBS_COLLISION_REGION_TEAR_WEIGHT_OFFSET = 0x44,
+	STUBBS_COLLISION_REGION_LIMB_WEAPON_INDEX_OFFSET = 0x84,
+	HALO_COLLISION_REGION_LIMB_OFFSET = 0x24,
+	HALO_COLLISION_REGION_TEAR_WEIGHT_OFFSET = 0x26,
+	HALO_COLLISION_REGION_LIMB_WEAPON_INDEX_OFFSET = 0x34,
+	MAXIMUM_STUBBS_COLLISION_REGIONS = 64,
+};
+
 static void stubbs_collision_convert(unsigned char *model)
 {
 	unsigned char *regions;
 	unsigned long count, index;
+	unsigned long stubbs_count, stubbs_address;
+	unsigned char const *stubbs_regions;
+	struct
+	{
+		short limb;
+		short tear_weight;
+		long weapon_index;
+	} limbs[MAXIMUM_STUBBS_COLLISION_REGIONS];
 
 	stubbs_block_repack(model + offsetof(struct collision_model, resistance.materials), &stubbs_collision_material, &count);
+	memset(limbs, 0, sizeof(limbs));
+	memcpy(&stubbs_count, model + offsetof(struct collision_model, resistance.regions), 4);
+	memcpy(&stubbs_address, model + offsetof(struct collision_model, resistance.regions) + 4, 4);
+	stubbs_regions = stubbs_count && stubbs_count <= MAXIMUM_STUBBS_COLLISION_REGIONS ?
+		stubbs_host(stubbs_tags_base, stubbs_tags_size, stubbs_address, stubbs_count * stubbs_collision_region.stubbs_size) :
+		NULL;
+	for (index = 0; stubbs_regions && index < stubbs_count; index++)
+	{
+		unsigned char const *region = stubbs_regions + index * stubbs_collision_region.stubbs_size;
+		real weight;
+
+		memcpy(&limbs[index].limb, region + STUBBS_COLLISION_REGION_LIMB_OFFSET, 2);
+		memcpy(&weight, region + STUBBS_COLLISION_REGION_TEAR_WEIGHT_OFFSET, 4);
+		memcpy(&limbs[index].weapon_index, region + STUBBS_COLLISION_REGION_LIMB_WEAPON_INDEX_OFFSET, 4);
+		limbs[index].tear_weight = weight > 0.f && weight <= 32.f ? (short)(weight * 1000.f + 0.5f) : 0;
+	}
 	regions = stubbs_block_repack(model + offsetof(struct collision_model, resistance.regions), &stubbs_collision_region,
 		&count);
 	for (index = 0; regions && index < count; index++)
 	{
 		unsigned long permutations;
+		unsigned char *region = regions + index * stubbs_collision_region.halo_size;
 
-		stubbs_block_repack(regions + index * stubbs_collision_region.halo_size + 0x48, &stubbs_collision_permutation,
-			&permutations);
+		if (stubbs_regions && index < stubbs_count)
+		{
+			memcpy(region + HALO_COLLISION_REGION_LIMB_OFFSET, &limbs[index].limb, 2);
+			memcpy(region + HALO_COLLISION_REGION_TEAR_WEIGHT_OFFSET, &limbs[index].tear_weight, 2);
+			memcpy(region + HALO_COLLISION_REGION_LIMB_WEAPON_INDEX_OFFSET, &limbs[index].weapon_index, 4);
+		}
+		stubbs_block_repack(region + 0x48, &stubbs_collision_permutation, &permutations);
 	}
 }
 
