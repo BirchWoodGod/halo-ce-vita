@@ -254,6 +254,10 @@ static struct
 	/* a dedicated server's welcome (empty: none), and the machines sent it
 	since their player joined */
 	char host_welcome[DELTA_WIRE_CHAT_TEXT_SIZE + 1];
+	/* the welcome reaches every player (a dedicated server's
+	welcome_everyone): OpenCE players as the host's notice even while their
+	chat is off, the OpenCE line's own text in its place when one is set */
+	boolean host_welcome_everyone;
 #ifdef CHAT_HOST
 	boolean welcomed[MACHINES];
 	struct delta_chat_filter host_filter;
@@ -1060,8 +1064,18 @@ static void host_welcome(void)
 			started, unless its chat is off) */
 			else if (bridge_hosting() && bridge_machine((short)index))
 			{
-				if (bridge_host_flags() & DELTA_CHAT_BRIDGE_ALLOWED)
+				if (!chat.host_welcome_everyone)
+				{
+					if (bridge_host_flags() & DELTA_CHAT_BRIDGE_ALLOWED)
+						bridge_notice((short)index, chat.host_welcome);
+				}
+				/* (welcome_everyone: the OpenCE line's text, when set, in
+				place of the welcome; none here when that line goes anyway,
+				host_opence_welcome) */
+				else if (!chat.opence_welcome_text[0])
 					bridge_notice((short)index, chat.host_welcome);
+				else if (!chat_host_opence_welcome())
+					bridge_notice((short)index, chat.opence_welcome_text);
 				chat.welcomed[index] = TRUE;
 			}
 		}
@@ -1164,6 +1178,16 @@ void chat_host_set_welcome(char const *text)
 char const *chat_host_welcome(void)
 {
 	return chat.host_welcome;
+}
+
+void chat_host_set_welcome_everyone(int everyone)
+{
+	chat.host_welcome_everyone = everyone != 0;
+}
+
+int chat_host_welcome_everyone(void)
+{
+	return chat.host_welcome_everyone;
 }
 
 void chat_host_set_opence_welcome(int on, char const *text)

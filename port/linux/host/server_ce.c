@@ -44,6 +44,11 @@ gamespy_listing, whose port takes the joins): off by default.
 #include "dedicated.h"
 #include "server_admin.h"
 
+/* the dedicated server's welcome, and whether it reaches everyone
+(port/linux/game/chat.c) */
+char const *chat_host_welcome(void);
+int chat_host_welcome_everyone(void);
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -269,6 +274,10 @@ static struct
 	game (ce_welcome; empty: none) */
 	char welcome[CE_CHAT_SIZE + 1];
 	boolean welcome_set;
+	/* ce_welcome was set (the environment's or the file's, even empty), not
+	the built-in line: with welcome_everyone it is said in place of the
+	welcome */
+	boolean welcome_chosen;
 	struct ce_client clients[CE_CLIENTS];
 	/* each wire number's object, and (an item's) its definition and where
 	it was last tick */
@@ -2798,8 +2807,10 @@ void server_ce_update(
 		if (client->active && client->loaded && client->phase == CE_PHASE_PLAYING && !client->welcomed &&
 			client->joined_time && system_milliseconds() - client->joined_time >= WELCOME_DELAY_MILLISECONDS)
 		{
-			if (server_ce_welcome()[0])
-				send_chat(client, server_ce_welcome());
+			char const *welcome = server_ce_line_for_join();
+
+			if (welcome[0])
+				send_chat(client, welcome);
 			client->welcomed = TRUE;
 		}
 		if (client->active && client->loaded && (client->phase == CE_PHASE_PLAYING ||
@@ -3068,6 +3079,16 @@ void server_ce_set_welcome(
 
 	snprintf(ce.welcome, sizeof(ce.welcome), "%s", text ? text : default_welcome);
 	ce.welcome_set = TRUE;
+	ce.welcome_chosen = text != NULL;
+}
+
+char const *server_ce_line_for_join(
+	void)
+{
+	/* (welcome_everyone: the server's welcome, unless ce_welcome was set) */
+	if (chat_host_welcome_everyone() && !ce.welcome_chosen)
+		return chat_host_welcome();
+	return server_ce_welcome();
 }
 
 char const *server_ce_welcome(

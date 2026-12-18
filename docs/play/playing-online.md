@@ -46,9 +46,9 @@ In a party, the leader searches for everyone. FIND GAME is on the Delta Guide's 
    - **MAX PLAYERS**.
    - **PUBLIC LOBBY**: **ON** lists your game for everyone. **OFF** keeps it to friends you invite.
    - **PASSWORD**: for a public game. Players type it to join from the list.
-   - **PORT**: the port your game uses (see below).
    - **GAME TYPE**. **Y** (**Tab**) edits it.
-   - **HOST RULES**: team switching, the chat filter, names over heads, the follow camera and more.
+   - **BOTS**: computer players. **A** opens their skill and more. A public game takes bots only with **PUBLIC GAMES** on there.
+   - **HOST RULES**: team switching, the chat filter, names over heads, the follow camera, item respawn times and more. **HOST SPECTATES** lets you watch your game without playing. **PORT**, the last row, is the port your game uses (see below).
 4. Pick **START GAME**.
 
 Friends can also join you from the Delta Guide.
@@ -59,7 +59,7 @@ Games you host play like the Xbox by default: no names over heads, and no watchi
 
 Most homes need nothing. If friends still can't get in, forward a port on your router to your computer. Which one depends on how they join:
 
-- From ONLINE GAMES, an invite or the Delta Guide: **UDP 2302**. GAME SETUP's **PORT** shows the port your game uses, and whether your router opened it by itself. If it shows another port (2303 when a Halo PC server on the same computer has 2302), forward that one.
+- From ONLINE GAMES, an invite or the Delta Guide: **UDP 2302**. **PORT** in GAME SETUP's HOST RULES shows the port your game uses, and whether your router opened it by itself. If it shows another port (2303 when a Halo PC server on the same computer has 2302), forward that one.
 - By DIRECT IP: **TCP and UDP 5150**.
 
 To run a game all day without playing, use the [dedicated server](../../server/README.md).

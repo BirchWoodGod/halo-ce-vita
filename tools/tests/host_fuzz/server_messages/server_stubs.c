@@ -429,3 +429,13 @@ unsigned opence_wire_host_machine_features(long machine_index);
 unsigned opence_wire_host_machine_features(long machine_index) { (void)machine_index; return 0; }
 int opence_wire_host_round_rule(struct game_variant const *variant);
 int opence_wire_host_round_rule(struct game_variant const *variant) { (void)variant; return 0; }
+/* (Shadowrun's console link, shadowrun_network.c: no console host here) */
+unsigned char shadowrun_network_console_host(void);
+unsigned char shadowrun_network_console_host(void) { return 0; }
+void shadowrun_network_console_link_host_frame(unsigned char const *machine_indices, unsigned long const *addresses, int count);
+void shadowrun_network_console_link_host_frame(unsigned char const *machine_indices, unsigned long const *addresses, int count)
+{
+	(void)machine_indices;
+	(void)addresses;
+	(void)count;
+}
