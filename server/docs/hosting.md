@@ -180,7 +180,7 @@ Where you type them depends on how the server runs:
 | The server runs | Send commands |
 |-----|----------|
 | In a terminal | Type them in that terminal. |
-| With Docker | `docker exec <container> chupathingyce-server cmd <command>`, or `docker attach <container>`, type them, then leave with Ctrl+P then Ctrl+Q (Ctrl+C there stops the server). |
+| With Docker | `docker exec <container> /opt/chupathingyce/chupathingyce-server cmd <command>`, or `docker attach <container>`, type them, then leave with Ctrl+P then Ctrl+Q (Ctrl+C there stops the server). |
 | In a window on Windows | Type them in its window. |
 | As a systemd or Windows service | `chupathingyce-server cmd <command>` in the data folder, or the control panel (its tabs do most of what the commands do). A service has no console to type into. |
 

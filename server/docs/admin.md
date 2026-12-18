@@ -200,7 +200,7 @@ cd /path/to/data
 chupathingyce-server cmd sv_players
 chupathingyce-server cmd sv_kick 3 spawn camping
 chupathingyce-server cmd help moderation
-docker exec <container> chupathingyce-server cmd sv_status
+docker exec <container> /opt/chupathingyce/chupathingyce-server cmd sv_status
 ```
 
 It finds the server through two files in the data folder: `control_listen.txt`,
@@ -273,7 +273,7 @@ chupathingyce-server token reset    # makes a new one; the old one stops working
 
 Run them in the data folder (or with `HALO_DATA_ROOT` set to it), as the
 account the server runs as. With Docker:
-`docker exec <container> chupathingyce-server token`. A reset works while
+`docker exec <container> /opt/chupathingyce/chupathingyce-server token`. A reset works while
 the server runs: it notices the new token at its next request, and web
 sessions logged in with the old one end.
 

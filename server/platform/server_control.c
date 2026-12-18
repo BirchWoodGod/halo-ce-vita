@@ -4701,7 +4701,8 @@ static void print_reach(int panel_wanted)
 		if (!control.tls)
 		{
 			printf("  Command tool   chupathingyce-server cmd <command>, on this machine, in the data\n"
-				"                 folder (docker exec <container> chupathingyce-server cmd ... with Docker).\n");
+				"                 folder (with Docker: docker exec <container> %s cmd <command>).\n",
+				"/opt/chupathingyce/chupathingyce-server");
 		}
 		printf("  Control panel  %s://%s/%s\n", control.tls ? "https" : "http", control.listen_setting,
 			control.listener_loopback ? " (this machine only: from elsewhere, an SSH tunnel)" : "");
