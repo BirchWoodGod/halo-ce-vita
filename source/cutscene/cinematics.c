@@ -77,6 +77,7 @@ symbols in this file:
 #include "text/text_group.h"
 #include "mcc_hud_draw.h" /* port: port/linux/game/mcc_hud_draw.c */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
+#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 
 /* ---------- constants */
 
@@ -335,6 +336,27 @@ void cinematic_set_title_delayed(
 	return;
 }
 
+/* port: when a title starts to fade out. Halo counts the up time from the
+title's start; Stubbs the Zombie (stubbs_mode.c) counts it after the fade
+in, so its titles end at fade in + up + fade out */
+static real cinematic_title_fade_out_start(
+	struct scenario_cutscene_title const *title)
+{
+	if (stubbs_mode_active())
+		return title->fade_in_time + title->up_time;
+	return title->up_time;
+}
+
+/* port: whether a title holds on screen: in Stubbs mode one whose up time
+is 0 stays once faded in, until cinematic_clear_title moves its time on
+(stubbs_functions.c) */
+static boolean cinematic_title_holding(
+	struct scenario_cutscene_title const *title,
+	short time)
+{
+	return stubbs_mode_active() && title->up_time == 0.0f && (real)time <= title->fade_in_time;
+}
+
 /* port: how far an edge of a title's bounds (in 640 columns) moves on a
 screen extra columns wider: one left of the middle keeps its distance to the
 left side, one right of it to the right side, one at the middle stays there */
@@ -466,11 +488,11 @@ void cinematic_render(
 					fade_amount =
 						title_time / title->fade_in_time;
 				}
-				else if (title_time > title->up_time)
+				else if (title_time > cinematic_title_fade_out_start(title))
 				{
 					fade_amount =
 						1.0f -
-						(title_time - title->up_time) /
+						(title_time - cinematic_title_fade_out_start(title)) /
 						title->fade_out_time;
 				}
 
@@ -548,13 +570,21 @@ void cinematic_render(
 				rasterizer_text_set_shadow_color(0);
 			}
 
+			if (cinematic_title_holding(title, active_title->time))
+			{
+				/* port: (Stubbs) up to the end of its fade in, no further */
+				short time = (short)(active_title->time + (game_time_get_paused() ? 0 : game_time_get_elapsed()));
+
+				active_title->time = (real)time > title->fade_in_time ? (short)title->fade_in_time : time;
+				continue;
+			}
 			active_title->time += game_time_get_paused()
 				? 0
 				: game_time_get_elapsed();
 
 			if (!game_in_editor() &&
 				(real)active_title->time >=
-					title->up_time + title->fade_out_time)
+					cinematic_title_fade_out_start(title) + title->fade_out_time)
 			{
 				active_title->title_index = NONE;
 				active_title->time = NONE;

@@ -149,6 +149,9 @@ symbols in this file:
 /* port: what a map's header is (port/linux/game/content_map_header.h) */
 #include "../../port/linux/game/content_map_header.h"
 #include "../../port/linux/game/game_assets.h"
+/* port: the Shadowrun prototype's pack, on every build: its maps' folder
+(cache_files_map_directory) is chosen on the consoles too */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #define CACHE_FILE_VERSION_IS_XBOX(version) \
 	(content_map_family_of_version((uint32_t)(version)) == CONTENT_MAP_FAMILY_XBOX)
 #ifdef HALO_MAP_LIST
@@ -235,7 +238,6 @@ memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "opensauce.h"
 #include "ce_gearbox_maps.h" /* port: port/linux/game/ce_gearbox_maps.c */
 #include "opensauce_maps.h"
-#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "shadowrun_content.h" /* port: port/linux/game/shadowrun_content.c */
 #define CE_TAG_CACHE_STOCK_SIZE 0x01700000UL
 #define CE_TAG_CACHE_SIZE ((unsigned int)opensauce_maps_tag_cache_size(CE_TAG_CACHE_STOCK_SIZE))
@@ -2771,10 +2773,18 @@ long scenario_tags_load(
 				csprintf(
 					temporary,
 					"signature is '%c%c%c%c', should be '%c%c%c%c'",
+#ifdef HALO_BIG_ENDIAN
+					/* port: the letters by value, whatever the byte order */
+					(char)(cache_file_globals.tag_header->signature >> 24),
+					(char)(cache_file_globals.tag_header->signature >> 16),
+					(char)(cache_file_globals.tag_header->signature >> 8),
+					(char)cache_file_globals.tag_header->signature,
+#else
 					((char *)&cache_file_globals.tag_header->signature)[3],
 					((char *)&cache_file_globals.tag_header->signature)[2],
 					((char *)&cache_file_globals.tag_header->signature)[1],
 					((char *)&cache_file_globals.tag_header->signature)[0],
+#endif
 					't',
 					'a',
 					'g',

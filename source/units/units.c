@@ -704,6 +704,7 @@ symbols in this file:
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_engine.h" /* port: port/linux/game/stubbs_engine.c */
+#include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
 #include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
 #include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
 #endif
@@ -9524,6 +9525,10 @@ void unit_cause_player_melee_damage(
 		if (melee_damage_effect_index==NONE)
 		{
 			melee_damage_effect_index = unit_definition->unit.melee_damage.index;
+			/* port: Stubbs's combo, each blow's own damage (Stubbs mode
+			only: port/linux/game/stubbs_player.c) */
+			if (stubbs_mode_active())
+				melee_damage_effect_index = stubbs_player_melee_damage(unit_index);
 		}
 		/* port: a player with no weapon (a gametype's loadout of none), whose
 		biped has no blow of its own: unit_unarmed_melee_damage's, and its

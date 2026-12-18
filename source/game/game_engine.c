@@ -4327,6 +4327,37 @@ static void game_engine_rasterize_time_left(
 	return;
 }
 
+/* port: display.auto_scoreboard ("off", the default; "dead"; "always"):
+whether the scoreboard shows for this player without its button held. Only
+this machine's drawing: "dead" while the player waits to respawn (no unit,
+after a death) */
+static boolean game_engine_auto_scoreboard(
+	struct player_datum const *player)
+{
+	enum
+	{
+		_auto_scoreboard_off,
+		_auto_scoreboard_dead,
+		_auto_scoreboard_always,
+	};
+	static unsigned long read_at = (unsigned long)-1;
+	static short setting = _auto_scoreboard_off;
+
+	if (read_at != config_changes())
+	{
+		char const *value = config_string("display.auto_scoreboard");
+
+		read_at = config_changes();
+		setting = !csstrcmp(value, "always") ? _auto_scoreboard_always :
+			!csstrcmp(value, "dead") ? _auto_scoreboard_dead : _auto_scoreboard_off;
+	}
+	if (setting == _auto_scoreboard_off || !game_engine || !player)
+		return FALSE;
+	if (setting == _auto_scoreboard_always)
+		return TRUE;
+	return player->unit_index == NONE && player->statistics.deaths > 0;
+}
+
 static void game_engine_post_rasterize_in_game(
 	void)
 {
@@ -4364,9 +4395,11 @@ static void game_engine_post_rasterize_in_game(
 
 	gamepad = input_get_gamepad_state(local_player_index);
 	fade = game_engine_globals.hud_message_timers[local_player_index];
+	/* (port: or shown without the button, display.auto_scoreboard) */
 	if ((!gamepad ||
 		!gamepad->buttons[_gamepad_binary_button_back]) &&
-		(!game_engine || game_engine_globals.postgame_state != game_engine_mode_postgame_delay))
+		(!game_engine || game_engine_globals.postgame_state != game_engine_mode_postgame_delay) &&
+		!game_engine_auto_scoreboard(player))
 	{
 		/* a frame is no longer a tick (render_interpolation.c): fade in half
 		a second, not in 15 frames */

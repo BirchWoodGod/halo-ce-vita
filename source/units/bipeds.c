@@ -4590,7 +4590,10 @@ boolean biped_update(
 		if (!biped->biped.player_melee_ticks)
 		{
 			if (biped->unit.player_index!=NONE &&
-				TEST_FLAG(biped->unit.control_flags, _unit_control_use_equipment_bit))
+				(TEST_FLAG(biped->unit.control_flags, _unit_control_use_equipment_bit) ||
+				/* port: Stubbs mode's combo, his melee pressed during his
+				last blow (port/linux/game/stubbs_player.c) */
+				(stubbs_mode_active() && stubbs_player_melee_queued(biped_index))))
 			{
 				long weapon_index = unit_inventory_get_weapon(
 					biped_index,
@@ -4647,6 +4650,14 @@ boolean biped_update(
 		{
 			if (biped->biped.player_melee_ticks==biped->biped.player_melee_attack_tick)
 				unit_cause_player_melee_damage(biped_index);
+			/* port: (and Stubbs's melee pressed again once his blow has
+			landed, Stubbs mode only: port/linux/game/stubbs_player.c) */
+			if (stubbs_mode_active())
+			{
+				stubbs_player_melee_during_blow(biped_index,
+					TEST_FLAG(biped->unit.control_flags, _unit_control_use_equipment_bit),
+					biped->biped.player_melee_ticks<=biped->biped.player_melee_attack_tick);
+			}
 			--biped->biped.player_melee_ticks;
 		}
 
