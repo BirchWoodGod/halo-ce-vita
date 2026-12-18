@@ -71,6 +71,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "math/real_math.h"
 #include "objects/objects.h"
 #include "objects/object_definitions.h"
+#include "objects/damage.h"
 #include "rasterizer/rasterizer.h"
 #include "render/render.h"
 #include "render/render_camera_projection.h"
@@ -1947,6 +1948,38 @@ static void shadowrun_test_plan(
 			position.y += unit->object.forward.j * 0.5f;
 			object_set_position(other->unit_index, &position, NULL, NULL);
 		}
+	}
+	else if (!strncmp(text, "objects:", 8) || !strncmp(text, "smash:", 6))
+	{
+		/* (objects:<name>: the objects whose tag's name has that in it,
+		counted and logged; smash:<name>: the first of them destroyed, as
+		a hit that ends it would) */
+		boolean smash = text[1] == 'm';
+		char const *name = text + (smash ? 6 : 8);
+		struct object_iterator iterator;
+		struct object_datum *object;
+		char line[256];
+		long used = 0, count = 0;
+
+		line[0] = 0;
+		object_iterator_new(&iterator, NONE, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL)
+		{
+			if (!strstr(tag_get_name(object->definition_index), name))
+				continue;
+			if (smash)
+			{
+				shadowrun_mode_log("test: smash: %s %08lX destroyed", tag_get_name(object->definition_index),
+					(unsigned long)iterator.index);
+				object_destroy(iterator.index);
+				break;
+			}
+			count++;
+			if (used < (long)sizeof(line) - 12)
+				used += snprintf(line + used, sizeof(line) - used, " %08lX", (unsigned long)iterator.index);
+		}
+		if (!smash)
+			shadowrun_mode_log("test: objects %s: %ld%s", name, count, line);
 	}
 	else if (!strcmp(text, "hud"))
 	{

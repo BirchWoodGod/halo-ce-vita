@@ -151,6 +151,20 @@ long shadowrun_abilities_race_count(long player_index);
 char const *shadowrun_abilities_race_name(long race);
 long shadowrun_abilities_race(long player_index);
 void shadowrun_abilities_network_set_race(long player_index, long race);
+/* the spells' scenery (Strangle's thorns, Tree of Life's trees), which
+the netcode does not send: the host's, each in a numbered place, and a
+network client's copies of them, made, moved, sized and deleted to match
+the host's word on a range of places (scenery NULL: none there) */
+enum { MAXIMUM_SHADOWRUN_SPELL_SCENERY = 192 };
+struct shadowrun_spell_scenery
+{
+	long definition_index;
+	real_point3d position;
+	real forward_i, forward_j;
+	real scale;
+};
+boolean shadowrun_abilities_spell_scenery(long index, struct shadowrun_spell_scenery *scenery);
+void shadowrun_abilities_network_set_spell_scenery(long index, struct shadowrun_spell_scenery const *scenery);
 /* (a test plan's heads:<ticks>: each tick measured, then logged) */
 void shadowrun_abilities_test_heads(boolean report);
 boolean shadowrun_abilities_set_race(long player_index, long race);

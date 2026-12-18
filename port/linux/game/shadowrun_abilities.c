@@ -1112,6 +1112,43 @@ static boolean shadowrun_magic_aim(
 	return collision_test_vector(SHADOWRUN_CAST_COLLISION_FLAGS, origin, &vector, unit_index, collision);
 }
 
+/* the spells' scenery the host made, by place (shadowrun_abilities.h),
+and a network client's copies of the host's: the object, and the
+definition it was made from */
+static struct
+{
+	long object_index;
+	long definition_index;
+} shadowrun_spell_scenery[MAXIMUM_SHADOWRUN_SPELL_SCENERY];
+
+/* (the host) a spell's scenery given a place, for its clients: a free
+one, else the oldest's (its object stays; its clients' copy goes) */
+static void shadowrun_spell_scenery_add(
+	long object_index,
+	long definition_index)
+{
+	static long next_index;
+	long index, free_index = NONE;
+
+	for (index = 0; index < MAXIMUM_SHADOWRUN_SPELL_SCENERY && free_index == NONE; index++)
+	{
+		long object = shadowrun_spell_scenery[index].object_index;
+
+		if (object == NONE || object == 0 || !object_try_and_get(object) ||
+			object_get(object)->definition_index != shadowrun_spell_scenery[index].definition_index)
+		{
+			free_index = index;
+		}
+	}
+	if (free_index == NONE)
+	{
+		free_index = next_index;
+		next_index = (next_index + 1) % MAXIMUM_SHADOWRUN_SPELL_SCENERY;
+	}
+	shadowrun_spell_scenery[free_index].object_index = object_index;
+	shadowrun_spell_scenery[free_index].definition_index = definition_index;
+}
+
 /* a scenery object of the spell's at a point, standing up, facing along the
 caster's aim, at a tenth of its scale to grow from (its 0x103BB0 and
 0x105BF0; NONE if not made) */
@@ -1136,7 +1173,10 @@ static long shadowrun_magic_scenery_new(
 	placement.up = *global_up3d;
 	object_index = object_new(&placement);
 	if (object_index != NONE)
+	{
 		object_get(object_index)->object.scale = MAX(scale * 0.1f, 0.1f);
+		shadowrun_spell_scenery_add(object_index, definition_index);
+	}
 	return object_index;
 }
 
@@ -1540,8 +1580,10 @@ static void shadowrun_cast_strangle(
 		abilities->thorn_count++;
 	}
 	abilities->thorn_ticks = shadowrun_magic_long(magic, STRANGLE_LIFETIME);
-	shadowrun_mode_log("strangle: cast by unit %08lX, %ld thorns at (%.2f %.2f %.2f)", (unsigned long)unit_index,
-		abilities->thorn_count, collision.point.x, collision.point.y, collision.point.z);
+	shadowrun_mode_log("strangle: cast by unit %08lX, %ld thorns (%s) at (%.2f %.2f %.2f)", (unsigned long)unit_index,
+		abilities->thorn_count, shadowrun_magic_reference(magic, STRANGLE_SCENERY) != NONE ?
+		tag_get_name(shadowrun_magic_reference(magic, STRANGLE_SCENERY)) : "none",
+		collision.point.x, collision.point.y, collision.point.z);
 }
 
 /* the thorns' growth while the cast's cooldown runs (its 0x158210: to the
@@ -4299,6 +4341,83 @@ void shadowrun_abilities_new_round(
 	}
 }
 
+boolean shadowrun_abilities_spell_scenery(
+	long index,
+	struct shadowrun_spell_scenery *scenery)
+{
+	long object_index = VALID_INDEX(index, MAXIMUM_SHADOWRUN_SPELL_SCENERY) ?
+		shadowrun_spell_scenery[index].object_index : NONE;
+	struct object_datum *object = object_index != NONE && object_index != 0 ? object_try_and_get(object_index) : NULL;
+
+	/* (a place whose object is gone, destroyed or deleted: none there,
+	and free) */
+	if (!object || object->definition_index != shadowrun_spell_scenery[index].definition_index ||
+		TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+	{
+		if (VALID_INDEX(index, MAXIMUM_SHADOWRUN_SPELL_SCENERY))
+			shadowrun_spell_scenery[index].object_index = NONE;
+		return FALSE;
+	}
+	scenery->definition_index = object->definition_index;
+	scenery->position = object->object.position;
+	scenery->forward_i = object->object.forward.i;
+	scenery->forward_j = object->object.forward.j;
+	scenery->scale = object->object.scale;
+	return TRUE;
+}
+
+/* cache_files.c's */
+boolean tag_index_is_group(long tag_index, long group_tag);
+
+void shadowrun_abilities_network_set_spell_scenery(
+	long index,
+	struct shadowrun_spell_scenery const *scenery)
+{
+	long object_index;
+	struct object_datum *object;
+
+	if (!VALID_INDEX(index, MAXIMUM_SHADOWRUN_SPELL_SCENERY) || !shadowrun_network_client())
+		return;
+	object_index = shadowrun_spell_scenery[index].object_index;
+	object = object_index != NONE && object_index != 0 ? object_try_and_get(object_index) : NULL;
+	if (object && (!scenery || object->definition_index != scenery->definition_index))
+	{
+		object_delete(object_index);
+		object = NULL;
+	}
+	if (!scenery || scenery->definition_index == NONE ||
+		!tag_index_is_group(scenery->definition_index, 0x7363656E /* 'scen' */) ||
+		!(fabs(scenery->position.x) < 100000.0 && fabs(scenery->position.y) < 100000.0 &&
+			fabs(scenery->position.z) < 100000.0 && scenery->scale > 0.0f && scenery->scale < 100.0f))
+	{
+		shadowrun_spell_scenery[index].object_index = NONE;
+		return;
+	}
+	/* (made again when its copy is gone and the host's stands) */
+	if (!object)
+	{
+		struct object_placement_data placement;
+
+		object_placement_data_new(&placement, scenery->definition_index, NONE);
+		placement.position = scenery->position;
+		placement.forward.i = scenery->forward_i;
+		placement.forward.j = scenery->forward_j;
+		placement.forward.k = 0.0f;
+		if (normalize3d(&placement.forward) == 0.0f)
+			placement.forward = *global_forward3d;
+		placement.up = *global_up3d;
+		object_index = object_new(&placement);
+		shadowrun_spell_scenery[index].object_index = object_index;
+		shadowrun_spell_scenery[index].definition_index = scenery->definition_index;
+		if (object_index == NONE)
+			return;
+		object = object_get(object_index);
+	}
+	if (distance_squared3d(&object->object.position, &scenery->position) > 0.0001f)
+		object_set_position(object_index, &scenery->position, NULL, NULL);
+	object->object.scale = scenery->scale;
+}
+
 /* (a test plan's heads:<ticks>) each player's unit's race head: how far,
 across the ground, from its unit's head marker and from its unit, the
 most of each over the ticks, logged at the end */
@@ -4364,6 +4483,8 @@ void shadowrun_abilities_reset(
 
 	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CREATURES; creature++)
 		shadowrun_creatures[creature].object_index = NONE;
+	for (creature = 0; creature < MAXIMUM_SHADOWRUN_SPELL_SCENERY; creature++)
+		shadowrun_spell_scenery[creature].object_index = NONE;
 	shadowrun_drop_count = 0;
 	shadowrun_difficulty.started = FALSE;
 	csmemset(shadowrun_player_races, 0, sizeof(shadowrun_player_races));
