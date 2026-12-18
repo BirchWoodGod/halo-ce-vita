@@ -48,6 +48,7 @@ moves the choice and a right click is B.
 #include "input/input.h"
 #include "interface/event_manager.h"
 #include "interface/ui_widget.h"
+#include "../src/guide_layout.h"
 #include "../src/settings_rows.h"
 #include "../src/ui_overlay.h"
 #include "../src/update.h"
@@ -1307,6 +1308,50 @@ void menu_screens_focus_plasma(
 		(unsigned int)system_milliseconds());
 }
 
+/* (guide_layout.h's measure: a menu font's text, the font its context) */
+static float value_width(
+	void *context,
+	float size,
+	char const *text)
+{
+	(void)size;
+	return menu_text_width((char const *)context, text);
+}
+
+/* a row's value that doesn't fit width in font: in out the part that does,
+from its start, and while the row is lit moving along it (a marquee,
+from the start again each time the row is chosen or the value changes).
+FALSE when it fits, as it is */
+static boolean value_fitted(
+	char const *font,
+	float width,
+	boolean lit,
+	char const *value,
+	char *out,
+	int out_size)
+{
+	static char marquee_value[GUIDE_LAYOUT_LINE_SIZE];
+	static unsigned long marquee_since, marquee_seen;
+	unsigned long now = system_milliseconds();
+	float drawn = menu_text_width(font, value);
+
+	if (drawn <= width || drawn <= 0.0f || width <= 0.0f)
+		return FALSE;
+	if (!lit)
+	{
+		guide_layout_marquee(value, width, 0.0f, value_width, (void *)font, 0, out, out_size);
+		return TRUE;
+	}
+	if (strcmp(marquee_value, value) || now - marquee_seen > 200)
+	{
+		snprintf(marquee_value, sizeof(marquee_value), "%s", value);
+		marquee_since = now;
+	}
+	marquee_seen = now;
+	guide_layout_marquee(value, width, 0.0f, value_width, (void *)font, now - marquee_since, out, out_size);
+	return TRUE;
+}
+
 void menu_screens_row(
 	char const *row_widget,
 	float x,
@@ -1331,11 +1376,22 @@ void menu_screens_row(
 	if (value && value[0])
 	{
 		float spinner_x = x + looks.spinner_x, spinner_y = y + looks.spinner_y;
+		char shown[GUIDE_LAYOUT_LINE_SIZE];
+		short justification = looks.spinner.justification;
 
+		/* (a value wider than the spinner, as an output device's name: the
+		part that fits, from its start, read left to right while its row is
+		chosen, as the pages of widgets scroll it - ui_widget.c) */
+		if (value_fitted(looks.spinner.font, (float)(looks.spinner.x1 - looks.spinner.x0), lit, value, shown,
+			sizeof(shown)))
+		{
+			value = shown;
+			justification = 0;
+		}
 		/* (a spinner's text in its bounds, without the text box's offsets;
 		white, as the spinner is its row's focus: ui_widget.c) */
 		menu_text(looks.spinner.font, looks.spinner.x0 + spinner_x, looks.spinner.y0 + spinner_y,
-			looks.spinner.x1 + spinner_x, looks.spinner.y1 + spinner_y, looks.spinner.justification, FALSE,
+			looks.spinner.x1 + spinner_x, looks.spinner.y1 + spinner_y, justification, FALSE,
 			value_color ? value_color : looks.spinner.focus_color, value);
 		if (arrows)
 			menu_widget_arrows(&looks.spinner, spinner_x, spinner_y, 0, 0, 0xFFFFFFFF);
