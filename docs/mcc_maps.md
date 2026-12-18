@@ -683,8 +683,8 @@ shared. MCC compiles a private namespaced instance of the unchanged generic
 `stb_vorbis` library to decode Ogg; Xbox/CE retain their existing instance. DXT
 and BC7 blocks go through the renderer's shared decoders
 (`content_bitmap_format.c`), with DXT rounded as a PC's GPU rounds it. That
-gives the same texels as the MIT-licensed `port/third_party/bcdec`, which
-decoded MCC's DXT blocks before. This statement does
+gives the same texels as the MIT-licensed bcdec decoder, which decoded MCC's
+DXT blocks before. This statement does
 not claim the legal two-team meaning of formal clean-room reverse
 engineering.
 

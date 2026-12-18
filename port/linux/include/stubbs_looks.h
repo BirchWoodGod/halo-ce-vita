@@ -17,6 +17,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 every unit sees the same side of the switch) */
 #include "halo_console_features.h"
 
+struct render_camera;
 struct shader;
 
 #ifndef HALO_CONSOLE_NO_STUBBS
@@ -49,6 +50,18 @@ void stubbs_looks_object_body_point(long object_index, union real_point3d *point
 (stubbs_image_effects.c) */
 void stubbs_image_effects_reset(void);
 
+/* the scripts' video camera, a TV's feed: (camera_video_set <point>) puts
+it at a cutscene camera point and turns it on, (camera_video_enable
+<boolean>) turns it on or off (stubbs_functions.c). While it is on, a
+surface of the map's that is a mirror with a transparent generic shader is
+a TV: the view from the camera is drawn for it (render.c) where a mirror's
+would be, and its shader's maps marked as video's show that view
+(rasterizer_xbox_transparent_geometry.c) */
+void stubbs_looks_video_set(short camera_point_index);
+void stubbs_looks_video_enable(boolean enabled);
+boolean stubbs_looks_video_enabled(void);
+/* a camera given the video camera's position, facing and field of view */
+void stubbs_looks_video_camera(struct render_camera *camera);
 /* the detail level (0 super low to 4 super high) of the model models.c
 draws next, NONE once it is drawn; and a model shader's draw
 (rasterizer_xbox_models.c), with its bump map lit for each pixel where the
@@ -64,6 +77,10 @@ unsigned long const *stubbs_looks_vector_palette(void);
 static __inline void stubbs_looks_convert_tags(void *tag_cache, unsigned long tag_data_size) { (void)tag_cache; (void)tag_data_size; }
 static __inline long stubbs_looks_unit_image_effect(long unit_definition_index) { (void)unit_definition_index; return -1; }
 static __inline void stubbs_image_effects_reset(void) { }
+static __inline void stubbs_looks_video_set(short camera_point_index) { (void)camera_point_index; }
+static __inline void stubbs_looks_video_enable(boolean enabled) { (void)enabled; }
+static __inline boolean stubbs_looks_video_enabled(void) { return FALSE; }
+static __inline void stubbs_looks_video_camera(struct render_camera *camera) { (void)camera; }
 static __inline unsigned long const *stubbs_looks_vector_palette(void) { return NULL; }
 static __inline void stubbs_vegetation_note(long scenery_index, long vegetation_index) { (void)scenery_index; (void)vegetation_index; }
 static __inline void stubbs_vegetation_reset(void) { }
