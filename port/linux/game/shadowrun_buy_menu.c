@@ -1605,8 +1605,13 @@ static void shadowrun_test_plan(
 		shadowrun_mode_log("test: the first local player's plan \"%s\" (HALO_SHADOWRUN_TEST_PLAN)", plan);
 	}
 	player_index = shadowrun_local_player(local_player_index, &unit_index);
-	if (!*step || now < next_time || player_index == NONE || unit_index == NONE)
+	/* (hud and wait: without a unit too: a player who joined late waits
+	for the next round) */
+	if (!*step || now < next_time || player_index == NONE ||
+		(unit_index == NONE && strncmp(step, "hud", 3) && strncmp(step, "wait:", 5)))
+	{
 		return;
+	}
 	length = strcspn(step, ",");
 	snprintf(text, sizeof(text), "%.*s", (int)MIN(length, sizeof(text) - 1), step);
 	if (!strncmp(text, "buy:", 4) || !strncmp(text, "row:", 4))
@@ -2340,6 +2345,8 @@ void shadowrun_buy_menu_player_input(
 	{
 		shadowrun_hint_input(menu);
 		menu->accept_pressed = menu->back_pressed = menu->toggle_pressed = FALSE;
+		/* (a test plan's steps that only look) */
+		shadowrun_test_plan(local_player_index, menu, unit_control_flags);
 		return;
 	}
 	if (new_tick)
@@ -3408,7 +3415,11 @@ void shadowrun_buy_menu_rasterize(
 		offset_rectangle2d(&view, -render.camera.viewport_bounds.x0, -render.camera.viewport_bounds.y0);
 		shadowrun_hint_rasterize(menu, font_index, &view,
 			(short)(hint_font->ascending_height + hint_font->leading_height + hint_font->descending_height));
-		return;
+		/* (and its game type's lines, the round's time and the team's
+		lives: as Halo's game type HUD, its engine's is drawn for a player
+		who waits for a unit too, as one who joined late does) */
+		if (!game_engine_shadowrun_running())
+			return;
 	}
 	/* (its views: the window's place on the screen picks the layout, 0x90230:
 	0 top left, 1 top right, 2 bottom left, 3 bottom right, 4 full height;
@@ -3497,6 +3508,9 @@ void shadowrun_buy_menu_rasterize(
 			shadowrun_draw_text(font_index, 1, &phase_blue, top, middle, window.y1, (short)(window.x1 - 25), text);
 		}
 	}
+	/* (the rest is its unit's) */
+	if (unit_index == NONE)
+		return;
 
 	/* (2005's HUD: its slots, columns and weapon box, in place of 2004's
 selected name and pips) */
