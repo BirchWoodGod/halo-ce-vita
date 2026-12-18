@@ -2794,6 +2794,9 @@ void network_test_update(
 			if (network_test.map_entry + 1 < network_test_map_count())
 				network_test.map_entry++;
 			network_test.started = FALSE;
+			/* (and its start, if the lobby holds it, asked again as the
+			first game's was: a team game waits for a player on each team) */
+			network_test.played = FALSE;
 			network_test.map_set = FALSE;
 			network_test.setup_seconds = 0.0f;
 			network_test.menu_seconds = 0.0f;
