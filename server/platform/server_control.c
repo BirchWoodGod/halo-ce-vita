@@ -158,6 +158,9 @@ enum
 };
 
 #define CREDENTIALS_FILE "control_credentials.txt"
+/* a wrong token's answer, with what to do */
+#define TOKEN_NOT_RIGHT "the token is not right: use the one the server printed when its control panel first " \
+	"started (for a new one, delete " CREDENTIALS_FILE " in the data folder and restart the server)"
 #define ACCOUNTS_FILE "control_accounts.txt"
 /* the key the accounts' second factors are sealed with in ACCOUNTS_FILE: in
 the data folder, or where HALO_DEDICATED_CONTROL_TOTP_KEY_FILE says (a
@@ -1608,7 +1611,8 @@ static int start_listener(const char *setting)
 				"HALO_DEDICATED_CONTROL=<port> picks another port, off turns the panel off", setting,
 				strerror(host_socket_errno()));
 		else
-			notice("the control API cannot listen on %s (%s): it is off", setting, strerror(host_socket_errno()));
+			notice("the control API cannot listen on %s (%s): it is off. Another program may have the port: "
+				"pick another (HALO_DEDICATED_CONTROL=<port>)", setting, strerror(host_socket_errno()));
 		host_socket_close(fd);
 		return 0;
 	}
@@ -1879,7 +1883,7 @@ is the proxy's, and the admin is not locked out by someone guessing) */
 		control_limiter_failed(&control.limiter, connection->tag, now);
 		address_text(connection->address, address, sizeof(address));
 		notice("a %s with a malformed token, from %s", what, address);
-		respond_error(connection, 401, "the token is not right", challenge);
+		respond_error(connection, 401, TOKEN_NOT_RIGHT, challenge);
 		return -1;
 	}
 	credential = authenticate(token, connection->tag, now);
@@ -1898,7 +1902,7 @@ is the proxy's, and the admin is not locked out by someone guessing) */
 		control_limiter_failed(&control.limiter, connection->tag, now);
 		address_text(connection->address, address, sizeof(address));
 		notice("a %s with a wrong token, from %s", what, address);
-		respond_error(connection, 401, "the token is not right", challenge);
+		respond_error(connection, 401, TOKEN_NOT_RIGHT, challenge);
 		return -1;
 	}
 	control_limiter_succeeded(&control.limiter, connection->tag);
