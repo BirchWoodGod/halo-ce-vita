@@ -133,33 +133,42 @@ static void playlist_path(const char *playlist, char *path, unsigned long size)
 
 /* the data folder's playlists, by name, on stream: what HALO_DEDICATED may
 name (a line saying there are none if there are none) */
+static int compare_names(const void *a, const void *b)
+{
+	return strcmp((const char *)a, (const char *)b);
+}
+
 static void print_playlists(FILE *stream)
 {
+	static char names[64][128];
 	char folder[1024];
 	char name[256];
 	void *directory;
 	int count = 0;
+	int index;
 
 	playlist_path("playlists", folder, sizeof(folder));
 	directory = posix_directory_open(folder);
-	while (directory && posix_directory_next(directory, name, sizeof(name)))
+	while (directory && count < 64 && posix_directory_next(directory, name, sizeof(name)))
 	{
 		size_t length = strlen(name);
 
-		if (length < 5 || name[0] == '.' || strcmp(name + length - 4, ".txt"))
+		if (length < 5 || length >= sizeof(names[0]) || name[0] == '.' || strcmp(name + length - 4, ".txt"))
 			continue;
-		fprintf(stream, "%s playlists/%s", count ? "," : "The data folder's playlists:", name);
-		count++;
+		snprintf(names[count++], sizeof(names[0]), "%s", name);
 	}
 	if (directory)
 		posix_directory_close(directory);
-	if (count)
-		fprintf(stream, "\n");
-	else
+	if (!count)
 	{
 		fprintf(stream, "The data folder has no playlists folder with a playlist in it: copy the one that came\n"
 			"with the server into it (server/docs/playlists.md).\n");
+		return;
 	}
+	qsort(names, (size_t)count, sizeof(names[0]), compare_names);
+	fprintf(stream, "The data folder's playlists:\n");
+	for (index = 0; index < count; index++)
+		fprintf(stream, "    playlists/%s\n", names[index]);
 }
 
 /* the data folder and the playlist, before anything loads from them */
