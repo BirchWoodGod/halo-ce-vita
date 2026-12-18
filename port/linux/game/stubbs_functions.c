@@ -897,13 +897,10 @@ static boolean stubbs_function_title(
 		if (cinematic_title_get_times(queued->title_index, &fade_in_time, &up_time, &fade_out_time) &&
 			fade_out_time != 0.f)
 		{
-			/* (the retail game's time is fade_in + up + 1, on its own
-			timing, which counts the up time after the fade in; the
-			titles here are drawn on Halo's, which counts it from the
-			start, so the same moment is up + 1) */
-			real start = up_time + 1.f;
+			/* (fade in + up + 1: the titles are drawn on Stubbs's timing,
+			which counts the up time after the fade in, cinematics.c) */
+			real start = fade_in_time + up_time + 1.f;
 
-			(void)fade_in_time;
 			start = PIN(start, 0.f, 32767.f);
 			if ((real)queued->time < start)
 				queued->time = (short)start;
