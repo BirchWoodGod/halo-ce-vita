@@ -4955,8 +4955,11 @@ static void shadowrun_race_head_update(
 
 	if (!race)
 		return;
+	/* (made again when its race changes, when it is gone, and, a head
+	not made (no room for it), every half second until it is) */
 	if (abilities->head_definition != head_definition + 1 ||
-		(abilities->head_index != NONE && !object_try_and_get(abilities->head_index)))
+		(abilities->head_index != NONE && !object_try_and_get(abilities->head_index)) ||
+		(abilities->head_index == NONE && head_definition != NONE && !dead && game_time_get() % 15 == 0))
 	{
 		if (abilities->head_index != NONE && object_try_and_get(abilities->head_index))
 			object_delete(abilities->head_index);
