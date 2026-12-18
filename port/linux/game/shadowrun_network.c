@@ -80,6 +80,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef HALO_GAME_BROWSER
 #include "../src/delta_wire.h"
 #include "../src/delta_peer.h"
+#include "shadowrun_console_link.h"
 #endif
 
 #include <string.h>
@@ -224,6 +225,32 @@ static real getreal(byte const *at)
 	return value;
 }
 
+/* (the messages' ways: Delta Peer's, or the console link's. A client's
+requests go over Delta Peer where its host agreed to shadowrun, else over
+the link to a console host (shadowrun_console_link.c); a host's state goes
+over Delta Peer, or the link alone in the test of a console host) */
+static int shadowrun_network_carry_clients(
+	void)
+{
+	return shadowrun_network_console_host() ? shadowrun_console_link_clients() : delta_peer_game_shadowrun_clients();
+}
+
+static int shadowrun_network_carry_state(
+	byte const *bytes,
+	int size)
+{
+	return shadowrun_network_console_host() ? shadowrun_console_link_send_state(bytes, size) :
+		delta_peer_game_send_shadowrun_state(-1, bytes, size);
+}
+
+static int shadowrun_network_carry_request(
+	byte const *bytes,
+	int size)
+{
+	return delta_peer_game_shadowrun_ready() ? delta_peer_game_send_shadowrun_request(bytes, size) :
+		shadowrun_console_link_send_request(bytes, size);
+}
+
 /* after a state's entries: each entry's race, then the host's options */
 static int shadowrun_network_write_tails(
 	byte *at,
@@ -245,7 +272,7 @@ static void shadowrun_network_send_state(
 	int size, count = 0;
 	byte flags = 0;
 
-	if (!player_data || !delta_peer_game_shadowrun_clients())
+	if (!player_data || !shadowrun_network_carry_clients())
 		return;
 	game_engine_shadowrun_network_round(&round);
 	if (round.buy_phase) flags |= 0x01;
@@ -279,7 +306,7 @@ static void shadowrun_network_send_state(
 			each with the host's options after its entries) */
 			message[20] = (byte)count;
 			size += shadowrun_network_write_tails(message + size, races, count);
-			delta_peer_game_send_shadowrun_state(-1, message, size);
+			shadowrun_network_carry_state(message, size);
 			size = SHADOWRUN_NETWORK_HEADER_SIZE;
 			count = 0;
 		}
@@ -293,7 +320,7 @@ static void shadowrun_network_send_state(
 	}
 	message[20] = (byte)count;
 	size += shadowrun_network_write_tails(message + size, races, count);
-	delta_peer_game_send_shadowrun_state(-1, message, size);
+	shadowrun_network_carry_state(message, size);
 }
 
 /* the spells' scenery standing, by its places, as many datagrams as it
@@ -304,7 +331,7 @@ static void shadowrun_network_send_scenery(
 	byte message[SHADOWRUN_NETWORK_PAYLOAD];
 	long index = 0;
 
-	if (!delta_peer_game_shadowrun_clients())
+	if (!shadowrun_network_carry_clients())
 		return;
 	while (index < MAXIMUM_SHADOWRUN_SPELL_SCENERY)
 	{
@@ -336,7 +363,7 @@ static void shadowrun_network_send_scenery(
 		message[3] = (byte)first;
 		message[4] = (byte)index;
 		message[5] = (byte)count;
-		delta_peer_game_send_shadowrun_state(-1, message, size);
+		shadowrun_network_carry_state(message, size);
 	}
 }
 
@@ -686,13 +713,33 @@ static void shadowrun_network_send_requests(
 		return;
 	message[0] = SHADOWRUN_NETWORK_VERSION;
 	message[1] = (byte)count;
-	delta_peer_game_send_shadowrun_request(message, (int)(2 + count * SHADOWRUN_NETWORK_REQUEST_SIZE));
+	shadowrun_network_carry_request(message, (int)(2 + count * SHADOWRUN_NETWORK_REQUEST_SIZE));
 	shadowrun_network.last_send_time = game_time_get();
 }
 
 static struct delta_peer_shadowrun const shadowrun_network_handlers =
 {
 	NULL, shadowrun_network_client_state, shadowrun_network_host_request
+};
+
+static void shadowrun_network_link_state(
+	unsigned char const *bytes,
+	int size)
+{
+	shadowrun_network_client_state(NULL, bytes, size);
+}
+
+static void shadowrun_network_link_request(
+	int machine_index,
+	unsigned char const *bytes,
+	int size)
+{
+	shadowrun_network_host_request(NULL, machine_index, bytes, size);
+}
+
+static struct shadowrun_console_link_handlers const shadowrun_network_link_handlers =
+{
+	shadowrun_network_link_state, shadowrun_network_link_request
 };
 #endif
 
@@ -708,7 +755,66 @@ void shadowrun_network_register(
 		return;
 	registered = TRUE;
 	delta_peer_game_set_shadowrun(&shadowrun_network_handlers);
+	shadowrun_console_link_set(&shadowrun_network_link_handlers);
 	shadowrun_mode_log("network: its Delta Peer messages offered (shadowrun)");
+#endif
+}
+
+/* the test of a console host (debug.shadowrun_console_host): a desktop host
+in Shadowrun mode plays as a Shadowthingy XBE does, its state and options
+over the console link alone and no machine dropped for lacking Delta Peer's
+shadowrun. Run it with network.protocol "opence", so its game says nothing
+of Delta, as a console's */
+boolean shadowrun_network_console_host(
+	void)
+{
+#ifdef HALO_GAME_BROWSER
+	boolean config_boolean(char const *name);
+
+	return shadowrun_mode_active() && config_boolean("debug.shadowrun_console_host");
+#else
+	return FALSE;
+#endif
+}
+
+/* each frame, a client's: its host's address and its machine's index, while
+it is in a game whose host said nothing of Delta. Only in Shadowrun mode: a
+host in the mode that speaks no Delta is a console's, so the game type's
+messages go over the console link (shadowrun_console_link.c) */
+void shadowrun_network_console_link_client_frame(
+	boolean joined,
+	unsigned long host_address,
+	long machine_index)
+{
+#ifdef HALO_GAME_BROWSER
+	static boolean said;
+	boolean on = joined && shadowrun_mode_active();
+
+	shadowrun_console_link_client_frame(on, host_address, (int)machine_index);
+	if (on && !said && shadowrun_console_link_client_joined())
+		shadowrun_mode_log("network: the host speaks no Delta: the console link (port 5161) carries the game type");
+	said = on && shadowrun_console_link_client_joined();
+#else
+	(void)joined;
+	(void)host_address;
+	(void)machine_index;
+#endif
+}
+
+/* each frame, the host's in the test of a console host: its joined
+machines, by index, with each one's address */
+void shadowrun_network_console_link_host_frame(
+	unsigned char const *machine_indices,
+	unsigned long const *addresses,
+	int count)
+{
+#ifdef HALO_GAME_BROWSER
+	if (shadowrun_network_console_host())
+		shadowrun_console_link_host_frame(machine_indices, addresses, count);
+#else
+	(void)machine_indices;
+	(void)addresses;
+	(void)count;
 #endif
 }
 
@@ -733,8 +839,8 @@ void shadowrun_network_frame(
 		static boolean said;
 		int sent = 0;
 
-		if (delta_peer_game_shadowrun_clients())
-			sent = delta_peer_game_send_shadowrun_state(-1, message, shadowrun_mode_host_options_write(message));
+		if (shadowrun_network_carry_clients())
+			sent = shadowrun_network_carry_state(message, shadowrun_mode_host_options_write(message));
 		if (sent && !said)
 		{
 			said = TRUE;

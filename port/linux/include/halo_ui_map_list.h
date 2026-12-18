@@ -128,6 +128,16 @@ long ui_map_list_lookup(char const *map_name);
 /* a row's string list index for one of its strings: an Xbox map's own in
 ui.map, or one of this list's (ui_map_list_text) */
 short ui_map_list_string_index(long row, short kind);
+/* a string of the menus' own past the rows' (a game type's name ui.map
+lacks), for a text box's string list index */
+enum
+{
+	_ui_map_list_text_shadowrun_2004,
+	_ui_map_list_text_shadowrun_assault,
+	_ui_map_list_text_shadowrun_reversed,
+	NUMBER_OF_UI_MAP_LIST_TEXTS
+};
+short ui_map_list_text_index(short text);
 /* a row's bitmap frame: an Xbox map's in ui.map, or one of this list's
 (ui_map_list_picture) */
 short ui_map_list_picture_index(long row);

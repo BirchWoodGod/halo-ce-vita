@@ -53,6 +53,30 @@ The keyboard has no walk key by default. Set **Walk** in CONTROLS SETUP to move 
 
 New installs hide the touch controls while a controller is connected (**TOUCH CONTROLS: AUTO**). If you updated from an older version, they stay as they were: on. Change it on the **TOUCH CONTROLS** row of the settings, or set `touch_controls` under `[input]` in `config.toml` to `"on"`, `"off"` or `"auto"`. The touch controls' **Options** button changes the layout and the look sensitivity. **Guide** at the top opens the Delta Guide, and **Talk** (above the d-pad, while voice chat is push to talk) talks while you hold it.
 
+## The flying camera
+
+You can fly the camera around the map in a game you play alone or host. It isn't available in a game you joined: the host's game would show you everything. The consoles don't have it in a game.
+
+1. Hold **Backspace**. Each second you hold it changes the camera: first person, then flying, then following, then back to first person.
+2. On the flying camera, hold the **middle mouse button** to fly. Let go and the camera stops. Your player doesn't move while you fly.
+
+While you fly with the mouse:
+
+| Action | Key |
+| --- | --- |
+| Move | Your movement keys |
+| Look | The mouse |
+| Up / down | R / F |
+| Faster / slower | Mouse wheel up / down |
+
+On a controller, click the **right stick** to start flying, and click it again to stop. The sticks move and look, the triggers (or R and F) go up and down, and the d-pad's up and down change the speed.
+
+To keep a view, open the developer console (the `` ` `` key) and type `debug_camera_save`. It writes the view to `camera.txt` in your saves folder (the setup screen's **SETTINGS > PATHS** tab shows where it is). `debug_camera_load` puts the camera back there.
+
+### Watching a network game
+
+To watch a network game without playing, host it with **HOST SPECTATES** on (in **HOST RULES**, or `network.host_spectates` in `config.toml`). You never spawn, and the follow camera watches the players. **LB** and **RB** (**Q** and **E** on the keyboard) change who you watch.
+
 ## Screenshots and clips
 
 **F9** saves a screenshot. **F10** saves the last 30 seconds as a clip, once **CLIPS** is on in the Delta Guide's **SETTINGS > GAME**. They go in the `screenshots` and `clips` folders in the [data folder](your-maps.md#where-the-folder-is).

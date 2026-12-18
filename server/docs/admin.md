@@ -33,7 +33,7 @@ the duration.
 
 | Command | What it does |
 | --- | --- |
-| `help [command]` | Lists the commands, or tells what one does. |
+| `help [task\|command]`, `sv_help` | Lists the commands by task (players, moderation, messages, maps, settings, access), each with an example. `help moderation` lists one task, and `help sv_kick` (or `help kick`) tells what one command does. |
 | `sv_status` | The server: name, version and network version, the OpenCE build it follows (the legacy table's, [Delta](../../docs/delta/versioning.md#legacy-compatibility)), state (lobby, loading, in game, carnage report), map and game type, playlist entry, players, whether it is public, uptime, and whether people can join: internet play's UDP port, the router's UPnP answer, the network's NAT as the STUN servers saw it, and whether the game is on the game list and why not (in JSON, `reach`; ports and states only, never an address). |
 | `sv_players` | The players: number, name, team, score and ping (in a game), and their machine's hardware id. |
 | `sv_evidence [player]` | What the server refused of each player's machine this game, by kind: `movement` and `vehicle` (predictions out of bounds), `hit_report` (hit reports that failed validation), `line_of_sight` (hits refused through walls), `clock` (two-second windows its game ran fast) and `malformed` (kept for checks to come, always 0 for now). Moderators and up. Evidence, never a verdict ([moderation.md](moderation.md#evidence)). |
@@ -189,6 +189,30 @@ container, run it with `docker run -it` (and `docker attach` to it), or set
 `HALO_DEDICATED_CONSOLE=true` to read commands from a pipe; `false` turns
 the console off even in a terminal.
 
+### The command tool
+
+On the machine the server runs on, `chupathingyce-server cmd` sends one
+command to the running server and prints what it answers, however the
+server was started (a terminal, a service, Docker):
+
+```sh
+cd /path/to/data
+chupathingyce-server cmd sv_players
+chupathingyce-server cmd sv_kick 3 spawn camping
+chupathingyce-server cmd help moderation
+docker exec <container> /opt/chupathingyce/chupathingyce-server cmd sv_status
+```
+
+It finds the server through two files in the data folder: `control_listen.txt`,
+which the server writes as its control API starts (where it listens), and
+`control_token.txt` (the token). So it needs the control API on (the
+default, but off in our Docker image until `HALO_DEDICATED_CONTROL` is set),
+listening on this machine's own address or every address, as plain HTTP.
+A panel that is HTTPS only (an address beyond the machine) is not one it
+reaches yet. Commands that are the console's own (`sv_admin_*`,
+`sv_account_*`) still need the console. The exit status is 0 when the
+command did what it was asked.
+
 ## Startup commands
 
 `HALO_DEDICATED_COMMANDS` names a file in the data folder (as
@@ -229,22 +253,34 @@ printed at start) or yours.
 ### The token
 
 There is no default password. The first time the API is turned on, the
-server makes a token and prints it once, on its output (not in
-`debug.txt`):
+server makes a token and prints it on its output (not in `debug.txt`):
 
 ```
-ChupathingyCE Dedicated Server: the control API's token, shown this once:
+ChupathingyCE Dedicated Server: the control API's token:
 
     chce_4f0c...e91a
 ```
 
-Copy it somewhere safe. The server keeps only a salted Argon2id hash of it,
-in `control_credentials.txt` in the data folder (readable by its owner
-only). With Docker the token is in `docker logs` too; once you have it,
-`docker logs` can be cleared by recreating the container.
+It is kept in `control_token.txt` in the data folder, which only the
+account the server runs as can read (on Windows, the data folder's own
+permissions protect it). The server itself checks requests against a
+salted Argon2id hash of it, in `control_credentials.txt`.
 
-Lost it, or think someone else has it? Delete `control_credentials.txt` and
-restart the server: it makes a new token, and the old one stops working.
+```sh
+chupathingyce-server token          # prints the token again
+chupathingyce-server token reset    # makes a new one; the old one stops working
+```
+
+Run them in the data folder (or with `HALO_DATA_ROOT` set to it), as the
+account the server runs as. With Docker:
+`docker exec <container> /opt/chupathingyce/chupathingyce-server token`. A reset works while
+the server runs: it notices the new token at its next request, and web
+sessions logged in with the old one end.
+
+Servers set up before 0.9.3 have no `control_token.txt`: their token was
+printed once and only its hash kept. `chupathingyce-server token reset`
+gives them one that is kept. Deleting `control_credentials.txt` and
+restarting the server still works too.
 
 Every request sends it:
 
