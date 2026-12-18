@@ -8545,6 +8545,9 @@ void game_engine_initialize_for_new_map(
 				global_variant.universal_variant.teams ? "teams" : "free for all", (long)global_variant.universal_variant.score_to_win);
 		}
 		shadowrun_starts_prepare();
+		/* port: (Shadowrun mode) CTF's flags where the map has none
+		(shadowrun_layouts.c) */
+		shadowrun_layouts_ctf_flags();
 		game_engine_verify_current_map();
 		game_engine_intialize_queued_sounds();
 		csmemset(global_goal, 0, sizeof(global_goal));

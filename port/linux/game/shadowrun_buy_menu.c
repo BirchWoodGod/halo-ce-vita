@@ -79,6 +79,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "text/draw_string.h"
 #include "text/text_group.h"
 #include "scenario/scenario.h"
+#include "scenario/scenario_definitions.h"
+#include "game/game_engine.h"
 #include "text/font_group.h"
 #include "units/units.h"
 #include "hs/hs.h"
@@ -1809,7 +1811,7 @@ static void shadowrun_test_plan(
 		if (shadowrun_mode_wheel_scheme() != 5)
 			menu->wheel_open = FALSE;
 	}
-	else if (!strncmp(text, "tp:", 3) || !strcmp(text, "tobody"))
+	else if (!strncmp(text, "tp:", 3) || !strcmp(text, "tobody") || !strncmp(text, "toflag:", 7))
 	{
 		/* (tp:<x> <y> <z> <yaw degrees>: the player's unit put there; tobody:
 		a unit and a half from the nearest body, facing it, for
@@ -1825,6 +1827,21 @@ static void shadowrun_test_plan(
 		{
 			found = sscanf(text + 3, "%f %f %f %f", &position.x, &position.y, &position.z, &yaw) >= 3;
 			yaw *= 0.017453292f;
+		}
+		else if (unit && text[2] == 'f')
+		{
+			/* (toflag:<team>: onto that team's CTF flag stand, a test of
+			CTF in Shadowrun mode) */
+			long flag_index = find_netgame_flag(NULL, 0.0f, 0.0f, _netgame_flag_ctf_flag, (short)atol(text + 7));
+
+			if (flag_index != NONE)
+			{
+				position = TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->netgame_flags, flag_index,
+					struct scenario_netgame_flag)->position;
+				position.z += 0.1f;
+				found = TRUE;
+			}
+			shadowrun_mode_log("test: toflag: team %ld's flag %s", atol(text + 7), found ? "found" : "not found");
 		}
 		else if (unit)
 		{
@@ -2317,8 +2334,15 @@ void shadowrun_buy_menu_player_input(
 
 	/* (in its campaign too, without a game type: the wheel, 2004 0x9B810;
 	the menu opens only with its game type, shadowrun_buy_menu_open) */
-	if (!menu || !shadowrun_mode_active() || (!game_engine_shadowrun_shop() && game_engine_running()))
+	if (!menu || !shadowrun_mode_active())
 		return;
+	/* (Halo's other game types play without the mode's controls; a test's
+	plan still runs there: HALO_SHADOWRUN_TEST_PLAN) */
+	if (!game_engine_shadowrun_shop() && game_engine_running())
+	{
+		shadowrun_test_plan(local_player_index, menu, unit_control_flags);
+		return;
+	}
 	player_index = shadowrun_local_player(local_player_index, &unit_index);
 	if (player_index == NONE)
 		return;
