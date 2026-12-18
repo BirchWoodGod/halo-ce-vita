@@ -133,6 +133,9 @@ struct browser_game
 	(p2p_listing's opence_server): the lists' neutral label
 	(HOST_LABEL_OPENCE_SERVER), nothing more */
 	unsigned char opence_server;
+	/* its game type's name as the list says it (field 18: a Shadowrun
+	game's "Assault"; empty when it does not say) */
+	char gametype[16];
 	/* the host takes no new players now (sv_lock: the list's field 25) */
 	unsigned char joins_locked;
 	/* a dedicated server's signed badge, as the list says it (fields 26 and

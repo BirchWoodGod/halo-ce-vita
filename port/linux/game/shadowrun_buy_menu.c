@@ -80,6 +80,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "text/text_group.h"
 #include "scenario/scenario.h"
 #include "text/font_group.h"
+#include "units/bipeds.h"
 #include "units/units.h"
 #include "hs/hs.h"
 #include "ai/ai_script.h"
@@ -1266,40 +1267,54 @@ trigger with the menu open, abstract 17): the srud's price for that weapon
 0x558, shotgun 0x55C; none for the rest), a reload's rounds into its first
 magazine (four for a shotgun, weapon type 1) up to its most (its 0xD3C60),
 one each 30 ticks */
-static boolean shadowrun_buy_rack(
-	long player_index,
+static long shadowrun_buy_rack_price(
 	long unit_index,
-	boolean apply)
+	struct weapon_datum **weapon_out)
 {
 	static long const racks[][2] =
 	{
 		{ 0x47C, 0x548 }, { 0x43C, 0x54C }, { 0x44C, 0x550 }, { 0x45C, 0x554 }, { 0x46C, 0x558 }, { 0x48C, 0x55C },
 	};
-	byte const *unit_data = shadowrun_unit_data(unit_index);
+	byte const *unit_data = unit_index != NONE ? shadowrun_unit_data(unit_index) : NULL;
 	struct unit_datum *unit;
 	struct weapon_datum *weapon;
-	struct weapon_definition *definition;
-	struct weapon_magazine_definition *magazine_definition;
-	long weapon_index, price = NONE, index;
-	short rounds;
+	long weapon_index, index;
 
-	if (player_index == NONE || !unit_data)
-		return FALSE;
+	if (weapon_out)
+		*weapon_out = NULL;
+	if (!unit_data)
+		return NONE;
 	unit = unit_get(unit_index);
 	weapon_index = unit->unit.current_weapon_index >= 0 ?
 		unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
 	weapon = weapon_index != NONE ? weapon_get(weapon_index) : NULL;
 	if (!weapon)
-		return FALSE;
+		return NONE;
+	if (weapon_out)
+		*weapon_out = weapon;
 	for (index = 0; index < (long)NUMBEROF(racks); index++)
 	{
 		if (weapon->definition_index == *(long const *)(unit_data + racks[index][0]))
-		{
-			price = *(long const *)(unit_data + racks[index][1]);
-			break;
-		}
+			return *(long const *)(unit_data + racks[index][1]) >= 0 ? *(long const *)(unit_data + racks[index][1]) : NONE;
 	}
-	if (price < 0)
+	return NONE;
+}
+
+static boolean shadowrun_buy_rack(
+	long player_index,
+	long unit_index,
+	boolean apply)
+{
+	struct weapon_datum *weapon;
+	struct weapon_definition *definition;
+	struct weapon_magazine_definition *magazine_definition;
+	long price;
+	short rounds;
+
+	if (player_index == NONE)
+		return FALSE;
+	price = shadowrun_buy_rack_price(unit_index, &weapon);
+	if (price < 0 || !weapon)
 		return FALSE;
 	if (game_engine_shadowrun_money(player_index) < price)
 	{
@@ -1572,6 +1587,7 @@ static void shadowrun_test_plan(
 	static long cast_ticks = 0;
 	static long fire_ticks = 0;
 	static long action_ticks = 0;
+	static long heads_ticks = 0;
 	char const *plan = getenv("HALO_SHADOWRUN_TEST_PLAN");
 	long now = game_time_get();
 	long player_index, unit_index;
@@ -1591,6 +1607,8 @@ static void shadowrun_test_plan(
 		fire_ticks--;
 		SET_FLAG(*unit_control_flags, _unit_control_weapon_primary_trigger_bit, TRUE);
 	}
+	if (heads_ticks > 0)
+		shadowrun_abilities_test_heads(--heads_ticks == 0);
 	if (action_ticks > 0)
 	{
 		action_ticks--;
@@ -1861,6 +1879,23 @@ static void shadowrun_test_plan(
 		}
 		else
 			shadowrun_mode_log("test: hud: none");
+	}
+	else if (!strncmp(text, "heads:", 6))
+		heads_ticks = atol(text + 6);
+	else if (!strcmp(text, "eye"))
+	{
+		/* (the first-person eye's height over the unit's origin, standing,
+		and the unit's size) */
+		struct player_datum *player = player_get(player_index);
+		real_point3d origin, sight;
+
+		if (player->unit_index != NONE && TEST_FLAG(_object_mask_biped, object_get(player->unit_index)->object.type))
+		{
+			object_get_origin(player->unit_index, &origin);
+			biped_get_sight_position(player->unit_index, _unit_estimate_none, NULL, NULL, NULL, &sight);
+			shadowrun_mode_log("test: eye: %.3f over the origin (scale %.2f)", sight.z - origin.z,
+				object_get(player->unit_index)->object.scale);
+		}
 	}
 	else if (!strncmp(text, "hs:", 3))
 		hs_compile_and_evaluate(text + 3);
@@ -3986,6 +4021,46 @@ slot_hud_done:
 				}
 			}
 			y += polished ? (real)(small_height + 5) : 1.5f * (real)line_height;
+		}
+		/* port: ours: how to buy ammunition (abstract 17, the right
+		trigger: shadowrun_buy_rack), under the rows: its price for the
+		weapon in hand, dimmed where that weapon takes none */
+		if (!menu->loadouts && !menu->races && !menu->gifts)
+		{
+			long rack_price = shadowrun_buy_rack_price(unit_index, NULL);
+			real_argb_color rack_color = rack_price >= 0 && money >= rack_price ? hud_blue : grey;
+			char fire[32] = "RT";
+			wchar_t key[32];
+
+			/* (the keyboard's fire key while the prompts show keys: the
+			icon of fire, 20, input_abstraction.c's) */
+			if (input_abstraction_port_icon_key(0, 20, FALSE, key, NUMBEROF(key)))
+			{
+				long index;
+
+				for (index = 0; key[index + 1] && key[index + 1] != L']' && index < (long)sizeof(fire) - 1; index++)
+					fire[index] = key[index + 1] < 0x80 ? (char)key[index + 1] : '?';
+				fire[index] = 0;
+			}
+			if (rack_price >= 0)
+				snprintf(text, sizeof(text), "%s: Ammo $%ld", fire, rack_price);
+			else
+				snprintf(text, sizeof(text), "%s: Ammo", fire);
+			if (polished)
+			{
+				short top = (short)(y + 6);
+
+				shadowrun_draw_text(small_font, 0, &rack_color, top, (short)(list_x0 + 8), (short)(top + small_height),
+					(short)(list_x0 + 300), text);
+				y += (real)(small_height + 5);
+			}
+			else
+			{
+				short top = (short)(y + line_height / 2);
+
+				shadowrun_draw_text(font_index, 1, &rack_color, top, (short)(window.x0 + 20), (short)(top + line_height),
+					(short)(middle + 188), text);
+			}
 		}
 		/* (polished: the score hint under its rows) */
 		if (polished && game_engine_shadowrun_running())

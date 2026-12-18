@@ -133,5 +133,8 @@ void host_touch_rumble(unsigned int low, unsigned int high);
 void host_touch_scene(int scene);
 /* 1 while the overlay's Options or layout editor is open: the game pauses */
 int host_touch_overlay_open(void);
+/* opens the map importer's file picker (HaloActivity.chooseMapFiles): 1 if
+it was asked, else 0 */
+int host_choose_map_files(void);
 
 #endif

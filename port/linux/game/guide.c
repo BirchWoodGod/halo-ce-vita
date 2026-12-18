@@ -22,7 +22,8 @@ Right goes back in.
   ADD FRIEND (Y); a name alone never does. No address is ever shown.
 - SETTINGS has the Guide's own settings (settings_rows.c's rows, which the
   setup screen's Settings shares) in pages, DISPLAY, SOUND, GAME, GUIDE
-  and ABOUT (LT and RT), each in blocks under a caption; ABOUT's has the
+  and ABOUT (LT and RT), each in blocks under a caption; GAME's has IMPORT
+  MAPS on Android (the map importer's file picker); ABOUT's has the
   logs' rows, ADVANCED SETUP on the computers outside a game (the setup
   screen, as the menus' row of it: launcher.menu_entry) and ABOUT: the
   About screen (about.c), which the menus' ABOUT rows open too
@@ -1463,12 +1464,26 @@ static short setup_rows(void)
 #endif
 }
 
+/* IMPORT MAPS' row: 1 where it is, else 0. Android's, where maps come in
+through the system's file picker (MapImporter.java) and the setup screen
+isn't built: the way in with a controller, as a handheld's front end shows
+no app shortcuts and a controller can't reach the touch controls' Options */
+static short import_rows(void)
+{
+#if defined(HALO_ANDROID) && !defined(HALO_LAUNCHER)
+	return 1;
+#else
+	return 0;
+#endif
+}
+
 /* SETTINGS' rows: the settings, then the devices' rows when signed in,
-then the logs' (guide_logs.c), then ADVANCED SETUP, then ABOUT */
+then the logs' (guide_logs.c), then IMPORT MAPS, then ADVANCED SETUP, then
+ABOUT */
 static short settings_rows(void)
 {
 	return (short)(settings_count() + (guide.linked && profile_screen_available() ? NUMBER_OF_DEVICE_ROWS : 0) +
-		guide_logs_rows() + setup_rows() + 1);
+		guide_logs_rows() + import_rows() + setup_rows() + 1);
 }
 
 /* ABOUT's row, the last */
@@ -1489,10 +1504,22 @@ static boolean is_setup_row(short row)
 	return setup_rows() && row == setup_row();
 }
 
+/* IMPORT MAPS' row, before ADVANCED SETUP's (when import_rows has one) */
+static short import_row(void)
+{
+	return (short)(about_row() - setup_rows() - 1);
+}
+
+/* whether row is IMPORT MAPS' */
+static boolean is_import_row(short row)
+{
+	return import_rows() && row == import_row();
+}
+
 /* SEND MY LOGS' row, the first of the logs' */
 static short logs_row(void)
 {
-	return (short)(about_row() - setup_rows() - guide_logs_rows());
+	return (short)(about_row() - setup_rows() - import_rows() - guide_logs_rows());
 }
 
 /* a row after the settings: its label */
@@ -1502,17 +1529,19 @@ static char const *extra_row_label(short row)
 		return "ABOUT";
 	if (is_setup_row(row))
 		return "ADVANCED SETUP";
+	if (is_import_row(row))
+		return "IMPORT MAPS";
 	if (row >= logs_row())
 		return guide_logs_row_label((short)(row - logs_row()));
 	return device_row_labels[row - settings_count()];
 }
 
 /* a row after the settings that opens something (a chevron, OPEN): ABOUT,
-ADVANCED SETUP, the devices' rows; not the logs' (SEND MY LOGS asks, OPEN
-LOGS FOLDER opens the system's file manager) */
+ADVANCED SETUP, IMPORT MAPS, the devices' rows; not the logs' (SEND MY LOGS
+asks, OPEN LOGS FOLDER opens the system's file manager) */
 static boolean extra_row_opens(short row)
 {
-	return row == about_row() || is_setup_row(row) || row < logs_row();
+	return row == about_row() || is_setup_row(row) || is_import_row(row) || row < logs_row();
 }
 
 /* A's word on a SETTINGS row */
@@ -1558,6 +1587,18 @@ static void extra_row_activate(short row)
 		/* (Chupathingy starts again on the setup screen, and this one quits) */
 		if (!launcher_restart_to_setup())
 			message_set("The setup screen didn't start.");
+	}
+#endif
+#if defined(HALO_ANDROID) && !defined(HALO_LAUNCHER)
+	else if (is_import_row(row))
+	{
+		/* (the system's file picker over the game; the importer says what it
+		did, and the menus' map lists find the new maps when they next open:
+		ui_map_list_refresh) */
+		extern int host_choose_map_files(void);
+
+		if (!host_choose_map_files())
+			message_set("The file picker didn't open.");
 	}
 #endif
 	else if (row >= logs_row())
@@ -1645,6 +1686,8 @@ static char const *settings_row_name(short row, char *text, int size)
 		return "@about";
 	if (is_setup_row(row))
 		return "@setup";
+	if (is_import_row(row))
+		return "@import_maps";
 	if (row >= logs_row())
 		snprintf(text, (size_t)size, "@logs%d", row - logs_row());
 	else

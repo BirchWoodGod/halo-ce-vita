@@ -166,6 +166,8 @@ char const *shadowrun_mode_map_name(char const *map);
 /* (game_engine_shadowrun.c) the rounds a team needs to win, 0 without
 Shadowrun's game type */
 long game_engine_shadowrun_rounds_to_win(void);
+/* ... and as its listing says it, in its lobby too (the prototypes' 7) */
+long game_engine_shadowrun_listed_rounds_to_win(void);
 
 /* (the pregame screen, after Halo's filler) Halo Classic Hub's 16 player
 roster in its seventh part, from the network game's players (their
