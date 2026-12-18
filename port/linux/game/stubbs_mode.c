@@ -769,6 +769,7 @@ static struct
 	{ 46, STUBBS_SET_STANDING, 46 }, /* melee continuous: attack-0, flatulence */
 	{ 52, STUBBS_SET_STANDING, 39 }, /* unused11: his combo's second blow (stubbs_player.c) */
 	{ 53, STUBBS_SET_STANDING, 40 }, /* unused12: his combo's third blow */
+	{ 54, STUBBS_SET_STANDING, 60 }, /* unused13: regrow-3, his head grown back (stubbs_engine.c) */
 	{ 9, STUBBS_SET_BACK, 3 },
 	{ 10, STUBBS_SET_LEFT, 3 },
 	{ 11, STUBBS_SET_RIGHT, 3 },
