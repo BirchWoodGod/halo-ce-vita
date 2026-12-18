@@ -754,7 +754,7 @@ static boolean find_player(
 			begins_count, text);
 		return FALSE;
 	}
-	command_output_printf(output, "no player's name begins with \"%s\"\n", text);
+	command_output_printf(output, "no player's name begins with \"%s\" (sv_players lists the players)\n", text);
 	return FALSE;
 }
 
@@ -867,7 +867,7 @@ boolean server_map_playable(
 		index = mcc_maps_find(map);
 		if (index == NONE)
 		{
-			command_output_printf(output, "no MCC map %s in " GAME_ASSETS_SHOWN_MCC "\n", map);
+			command_output_printf(output, "no MCC map %s in " GAME_ASSETS_SHOWN_MCC " (sv_maps lists the maps it can play)\n", map);
 			return FALSE;
 		}
 		if (mcc_maps_campaign(index))
@@ -888,7 +888,8 @@ boolean server_map_playable(
 			return TRUE;
 		if (!file_is_multiplayer_map(path))
 		{
-			command_output_printf(output, "no multiplayer map %s in " GAME_ASSETS_SHOWN_XBOX "\n", file);
+			command_output_printf(output, "no multiplayer map %s in " GAME_ASSETS_SHOWN_XBOX " (sv_maps lists the maps it can "
+				"play)\n", file);
 			return FALSE;
 		}
 		return TRUE;
@@ -902,7 +903,7 @@ boolean server_map_playable(
 			char pack[MAP_PACK_ID_LENGTH + 1], folder[GAME_ASSETS_NAME_LENGTH + 1];
 
 			map_family_pack_id(map, pack, sizeof(pack));
-			command_output_printf(output, "no multiplayer map %s in %s\n", file,
+			command_output_printf(output, "no multiplayer map %s in %s (sv_maps lists the maps it can play)\n", file,
 				game_assets_pack_shown(pack, folder, sizeof(folder)));
 			return FALSE;
 		}
@@ -912,7 +913,8 @@ boolean server_map_playable(
 #ifdef HALO_CUSTOM_EDITION
 	if (!map_family_find(family, file, path, sizeof(path)) || !file_is_multiplayer_map(path))
 	{
-		command_output_printf(output, "no multiplayer map %s in %s\n", map, map_family_folder(family));
+		command_output_printf(output, "no multiplayer map %s in %s (sv_maps lists the maps it can play)\n", map,
+			map_family_folder(family));
 		return FALSE;
 	}
 	/* (nor without Custom Edition's resource maps, which every map past the
@@ -1704,7 +1706,8 @@ static boolean command_ban_account(
 		until = (unsigned long)time(NULL) + (unsigned long)duration;
 	if (!network_distributed_ban_account(account, NULL, reason, until))
 	{
-		command_output_printf(output, "the ban could not be written to bans.txt\n");
+		command_output_printf(output, "the ban could not be written to bans.txt: check that the server can write to its "
+			"data folder (the log says more)\n");
 		return FALSE;
 	}
 	platform_log("banned account %.8s... (%s)", account, duration_text);
@@ -2636,8 +2639,11 @@ static boolean execute(
 		needed = server_command_permission(text, &changes);
 		if (needed && !(actor->permissions & needed))
 		{
-			command_output_printf(output, "%s needs the %s permission, which %s does not have\n", line.words[0],
-				permission_name(needed), actor->name[0] ? actor->name : actor->via);
+			command_output_printf(output, "%s needs the %s permission, which %s does not have. %s\n",
+				line.words[0], permission_name(needed), actor->name[0] ? actor->name : actor->via,
+				!strcmp(permission_name(needed), "console") ?
+				"Type it on the server's own console instead." :
+				"Someone with a higher role can do it, or give you one (sv_mod_add).");
 			if (changes)
 			{
 				server_audit(actor->via, actor->name, actor->role, line.words[0], NULL, "refused: no permission",
@@ -2647,12 +2653,13 @@ static boolean execute(
 		}
 		if (line.count < command->minimum_words || line.count > command->maximum_words)
 		{
-			command_output_printf(output, "usage: %s\n", command->usage);
+			command_output_printf(output, "usage: %s (help %s says more)\n", command->usage, command->name);
 			return FALSE;
 		}
 		if (command->needs_game && !hosting())
 		{
-			command_output_printf(output, "the server is not hosting a game yet\n");
+			command_output_printf(output, "the server is not hosting a game yet: try again once its map has loaded "
+				"(sv_status says what it is doing)\n");
 			return FALSE;
 		}
 		/* (the console's and the startup commands' are the owner's own, and
