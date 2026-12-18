@@ -206,6 +206,20 @@ settings, one for each kind of player:
 For most servers, `sv_welcome` is the one to set. It is saved and works at
 once. [Settings](settings.md) has the details of each.
 
+To have one welcome reach everyone, turn on `welcome_everyone`:
+
+```
+sv_set welcome_everyone true
+sv_welcome "Welcome! Be nice, have fun."
+```
+
+Then the welcome goes to Chupathingy, OpenCE and Custom Edition players
+alike, and consoles running Chupathingy. `ce_welcome` and
+`opence_welcome_text` become overrides: set one and its players get that
+line instead. A server set up in the control panel's first-run setup has
+`welcome_everyone` on already. Servers set up before keep it off, so
+nothing changes for them until you turn it on.
+
 ## Link it to your profile
 
 Linking is optional. A linked server shows on your profile under My

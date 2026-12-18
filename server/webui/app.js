@@ -246,6 +246,8 @@
     if (!$('first-run-players').disabled) lines.push('sv_maxplayers ' + most);
     if (!$('first-run-public').disabled) lines.push('sv_set public ' + ($('first-run-public').checked ? 'true' : 'false'));
     if ($('first-run-playlist').value) lines.push('sv_playlist_use ' + $('first-run-playlist').value);
+    // (a new server's welcome, once one is set, reaches every player)
+    lines.push('sv_set welcome_everyone true');
     try {
       for (const line of lines) {
         const result = await api('/v1/command', { body: { command: line } });
