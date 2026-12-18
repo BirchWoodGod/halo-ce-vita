@@ -254,6 +254,7 @@ symbols in this file:
 #include "bungie_net/network/transport_endpoint_winsock.h"
 #include "game/game.h"
 #include "game/game_engine.h"
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "game/players.h"
 #include "networking/network_connection.h"
 #include "networking/network_game_globals.h"
@@ -336,6 +337,10 @@ enum
 	_game_advertisement_open_bit = 1,
 	_game_advertisement_has_teams_bit,
 	_game_advertisement_oddball_variant_bit,
+	/* port: a Shadowrun game's kind (game_engine_shadowrun.c): Assault, or
+	the reversed Shadowrun; neither, ShadowRun 2004 */
+	_game_advertisement_shadowrun_assault_bit,
+	_game_advertisement_shadowrun_reversed_bit,
 };
 
 #define MINIMUM_TRANSPORT_ERROR_MESSAGE_SIZE (sizeof(word) + TRANSPORT_ERROR_MESSAGE_TEXT_LENGTH + sizeof(byte))
@@ -2281,6 +2286,18 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 				game->variant.game_engine_variant.oddball.oddball_ball_type == 2)
 			{
 				advertisement.flags |= FLAG(_game_advertisement_oddball_variant_bit);
+			}
+			/* port: a Shadowrun game: its kind, and the rounds to win as
+			its score (its variant's is unused) */
+			if (game->variant.game_engine_index == game_engine_shadowrun)
+			{
+				byte kind = ((byte const *)&game->variant.game_engine_variant)[0];
+
+				advertisement.variant_setting = (short)game_engine_shadowrun_listed_rounds_to_win();
+				if (kind == 1)
+					advertisement.flags |= FLAG(_game_advertisement_shadowrun_assault_bit);
+				else if (kind == 2)
+					advertisement.flags |= FLAG(_game_advertisement_shadowrun_reversed_bit);
 			}
 
 			/* the native builds' network version and netcode (a client

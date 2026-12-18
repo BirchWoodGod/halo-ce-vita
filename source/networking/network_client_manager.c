@@ -470,7 +470,10 @@ enum
 {
 	_game_advertisement_open_bit = 1,
 	_game_advertisement_has_teams_bit,
-	_game_advertisement_oddball_variant_bit
+	_game_advertisement_oddball_variant_bit,
+	/* port: a Shadowrun game's kind (network_server_message_handler.c) */
+	_game_advertisement_shadowrun_assault_bit,
+	_game_advertisement_shadowrun_reversed_bit
 };
 
 enum network_game_platform
@@ -3065,6 +3068,15 @@ static boolean add_advertised_game(
 		advertised_game->oddball_variant =
 			advertised_game->engine_type == game_engine_oddball &&
 			TEST_FLAG(advertisement->flags, _game_advertisement_oddball_variant_bit);
+		/* port: a Shadowrun game's kind in the same byte, which only an
+		oddball game reads as its variant: 1 Assault, 2 the reversed
+		Shadowrun, 0 ShadowRun 2004 */
+		if (advertised_game->engine_type == game_engine_shadowrun)
+		{
+			advertised_game->oddball_variant =
+				TEST_FLAG(advertisement->flags, _game_advertisement_shadowrun_assault_bit) ? 1 :
+				TEST_FLAG(advertisement->flags, _game_advertisement_shadowrun_reversed_bit) ? 2 : 0;
+		}
 
 		success = TRUE;
 
@@ -4091,6 +4103,14 @@ boolean network_game_client_join_first_available_game(
 			if (!address.address.long_words[0] || !address.port)
 				return FALSE;
 			network_game_generate_join_game_token(join_parameters.join_token);
+			/* port: what the automated test joins, as the list has it */
+			{
+				extern void platform_log(char const *format, ...);
+
+				platform_log("network test: the game: engine %d (kind %d), score limit %d, %d of %d players",
+					(int)game->engine_type, (int)game->oddball_variant, (int)game->unknown100, (int)game->player_count,
+					(int)game->maximum_player_count);
+			}
 			return network_game_client_initiate_join_game(client, game, &join_parameters, &address);
 		}
 	}
