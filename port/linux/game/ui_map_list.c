@@ -246,9 +246,20 @@ enum
 	UI_MAP_LIST_CAMPAIGN_PICTURE_BASE = 0x6000,
 };
 
-/* (every row's strings have string list indices, shorts) */
+/* (every row's strings have string list indices, shorts, and the menus'
+own strings after them) */
+#define UI_MAP_LIST_TEXT_BASE (UI_MAP_LIST_STRING_BASE + (long)MAXIMUM_MAP_LIST * UI_MAP_LIST_STRINGS_PER_ROW)
 typedef char ui_map_list_string_indices_fit[
-	UI_MAP_LIST_STRING_BASE + (long)MAXIMUM_MAP_LIST * UI_MAP_LIST_STRINGS_PER_ROW <= 0x7FFF ? 1 : -1];
+	UI_MAP_LIST_TEXT_BASE + NUMBER_OF_UI_MAP_LIST_TEXTS <= 0x7FFF ? 1 : -1];
+
+/* the menus' own strings (ui_map_list_text_index): the Shadowrun mode's
+game types, as their variants are named (game_engine_shadowrun.c) */
+static wchar_t const *const ui_map_list_texts[NUMBER_OF_UI_MAP_LIST_TEXTS] =
+{
+	L"ShadowRun 2004",
+	L"Assault",
+	L"Shadowrun",
+};
 
 #ifdef HALO_CUSTOM_EDITION
 enum
@@ -2621,6 +2632,12 @@ long ui_map_list_find(
 	return NONE;
 }
 
+short ui_map_list_text_index(
+	short text)
+{
+	return (short)(UI_MAP_LIST_TEXT_BASE + PIN(text, 0, NUMBER_OF_UI_MAP_LIST_TEXTS - 1));
+}
+
 /* a row's string list index for one of its strings (_ui_map_list_string_*):
 the Xbox's own, or this list's */
 short ui_map_list_string_index(
@@ -2696,6 +2713,11 @@ wchar_t const *ui_map_list_text(
 
 	if (string_list_index < UI_MAP_LIST_STRING_BASE)
 		return NULL;
+	if (string_list_index >= UI_MAP_LIST_TEXT_BASE)
+	{
+		return string_list_index < UI_MAP_LIST_TEXT_BASE + NUMBER_OF_UI_MAP_LIST_TEXTS ?
+			ui_map_list_texts[string_list_index - UI_MAP_LIST_TEXT_BASE] : NULL;
+	}
 	row = (string_list_index - UI_MAP_LIST_STRING_BASE) / UI_MAP_LIST_STRINGS_PER_ROW;
 	if (row >= ui_map_list_count_value)
 		return NULL;
