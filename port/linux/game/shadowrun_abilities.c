@@ -5525,6 +5525,7 @@ static char const *const sr_settings_lines[] =
 	"#LOOK",
 	"shadowrun.menus", "shadowrun.hud", "shadowrun.wheel", "shadowrun.buy_menu", "shadowrun.objective_marker",
 	"#GAME",
+	"shadowrun.weapon_slots",
 	"shadowrun.version", "shadowrun.campaign", "shadowrun.campaign_loadout", "shadowrun.dynamic_difficulty",
 	"shadowrun.ai_drops", "shadowrun.unused_enemies", "shadowrun.summon_elemental", "shadowrun.tree_of_life",
 	"shadowrun.gun_melee",
