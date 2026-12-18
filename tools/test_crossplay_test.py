@@ -127,3 +127,86 @@ def test_not_started_rules(tmp_path):
     assert exited(1, 1, "network test: joining\nrefused\n") is None
     (Path(copy.folder) / "exit.json").unlink()
     assert copy.not_started() is None
+
+
+# ---------- the team mode directions' own rules, from made-up logs
+
+def tick_line(tick, players, state="playing"):
+    """a network test's second, as both builds log it: players are
+    (health, kills, team, machine), None health for a dead one"""
+    parts = []
+    for index, (health, kills, team, machine) in enumerate(players):
+        body = "dead" if health is None else f"(1.000 2.000 3.000) h{health:.2f}/0.00 g0/0"
+        parts.append(f"player {index}: {body} s{kills} k{kills} d0 f0 t{team} m{machine}")
+    return (f"chupathingyce: network test: tick {tick} " + " ".join(parts) +
+            f" | items 2 (+8 -0 !0 x0) | {state} to 8 | sent 1 received 1 corrected 0 | hits 0 dealt 0 rejected 0"
+            " replayed 0 | local 0\n")
+
+
+def made_copy(tmp_path, name, lines):
+    copy = crossplay_test.Copy(str(tmp_path), name, None, "ours", None, None)
+    os.makedirs(copy.folder, exist_ok=True)
+    (Path(copy.folder) / "out.log").write_text("".join(lines))
+    return copy
+
+
+def test_latest_teams(tmp_path):
+    host = made_copy(tmp_path, "host", [
+        tick_line(30, [(1.0, 0, 0, 0), (1.0, 0, 1, 1)]),
+        tick_line(60, [(1.0, 0, 0, 0), (1.0, 0, 1, 1), (None, 0, 0, 2)])])
+    assert crossplay_test.latest_teams(host) == {0: 0, 1: 1, 2: 0}
+    assert crossplay_test.latest_teams(made_copy(tmp_path, "empty", [])) == {}
+
+
+def restore_step(tmp_path, killer_after):
+    """the Hardcore restore step for one kill at tick 60, the killer's
+    health 0.92 the second before and killer_after the seconds after"""
+    lines = [tick_line(30, [(0.92, 0, 0, 0), (1.0, 0, 1, 1)])]
+    lines += [tick_line(60 + 30 * second, [(health, 1, 0, 0), (None if second == 0 else 1.0, 0, 1, 1)])
+              for second, health in enumerate(killer_after)]
+    host = made_copy(tmp_path, "host", lines)
+    others = [made_copy(tmp_path, name, []) for name in ("client", "late", "back")]
+    steps = {}
+    crossplay_test.check_mode("hardcore", host, *others, steps)
+    return steps["restore"]
+
+
+def test_restore_full(tmp_path):
+    assert restore_step(tmp_path, [1.0, 1.0, 0.9])["pass"]
+
+
+def test_restore_then_hit_again(tmp_path):
+    # (restored and hit within the second: above the reading before the
+    # kill, which a body's health never rises to by itself)
+    restore = restore_step(tmp_path, [0.93, 0.78, 0.78])
+    assert restore["pass"] and "hit again" in restore["detail"]
+
+
+def test_restore_missed(tmp_path):
+    restore = restore_step(tmp_path, [0.92, 0.80, 0.80])
+    assert not restore["pass"] and "not restored" in restore["detail"]
+
+
+def test_leaver_written_down(tmp_path):
+    args = argparse.Namespace(work=str(tmp_path))
+    direction = {"name": "swat-ours-host"}
+    assert crossplay_test.leaver_of(args, direction) == "first"
+    (tmp_path / "swat-ours-host").mkdir()
+    (tmp_path / "swat-ours-host" / "leaver.txt").write_text("late\n")
+    assert crossplay_test.leaver_of(args, direction) == "late"
+    assert crossplay_test.leaver_of(args, dict(direction, leaver="first")) == "first"
+
+
+def test_mode_host_of_ours_starts_later(tmp_path):
+    args = argparse.Namespace(ours="o", theirs="t", server=None, maps="m", map="bloodgulch", only=["swat"],
+        no_baseline=True, work=str(tmp_path), out="r", ours_table=None, ours_seed=None, theirs_seed=None,
+        ce_maps=None, ours_label="", theirs_label="", start_delay=None, join_delay=None, address_base=None)
+    directions = {direction["name"]: direction for direction in crossplay_test.plan(args)}
+    ours, theirs = directions["swat-ours-host"], directions["swat-theirs-host"]
+    assert float(ours["copies"][0][2]["HALO_NETWORK_TEST_START"]) >= crossplay_test.MODE_START_DELAY
+    assert float(theirs["copies"][0][2]["HALO_NETWORK_TEST_START"]) == crossplay_test.START_DELAY
+    assert ours["late_address"] == ours["copies"][2][2]["HALO_NET_ADDRESS"]
+    # (each host's own score to win, which the score step reads)
+    assert ours["copies"][0][2]["HALO_NETWORK_TEST_SCORE"] == str(ours["score"]) == str(crossplay_test.SCORE_TO_WIN)
+    assert theirs["copies"][0][2]["HALO_NETWORK_TEST_SCORE"] == str(theirs["score"]) == \
+        str(crossplay_test.THEIR_HOST_SCORE)

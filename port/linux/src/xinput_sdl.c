@@ -2103,6 +2103,16 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 			pad->bAnalogButtons[XINPUT_GAMEPAD_X] = 255;
 		return;
 	}
+	/* (not in the menus: the bot's presses and turns there picked whatever
+	the main menu's cursor was on, Forge or the settings, while a joining
+	copy waited for its game; the network test joins and adds its players
+	itself) */
+	{
+		extern unsigned char main_menu_is_active(void);
+
+		if (main_menu_is_active())
+			return;
+	}
 	t = (double)SDL_GetTicks() / 1000.0 + seed * 1.7;
 	if (looking)
 	{

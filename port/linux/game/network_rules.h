@@ -565,6 +565,12 @@ own machine (hosting), which joined its game at home, always the number
 it announces, whose record its server writes it at every send; another
 machine its host's (joined, NETWORK_RULES_VERSION_UNKNOWN when not known) */
 unsigned network_rules_client_settings_version(unsigned joined, int hosting, unsigned announce);
+/* (a host's lobby) whether a team game's countdown waits for a player on
+each team: always, but for a game that may start alone (start_alone,
+game.start_with_one_player) while it has one player. Two players or more on
+one team would start a game that ends at once, its only team left
+(game_engine_should_end_game) */
+int network_rules_lobby_needs_both_teams(int teams, int start_alone, long player_count);
 /* (a client) the version to send its join request again as, once, when the
 host was not told it (joined NETWORK_RULES_VERSION_UNKNOWN: an address
 joined without an advertisement), it is not its own host's machine, and the
