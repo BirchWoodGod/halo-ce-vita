@@ -4350,6 +4350,9 @@ static void player_examine_nearby_item(
 		long weapon_item_index;
 		boolean weapon_trigger_active;
 		boolean current_weapon_does_not_count;
+		/* port: the weapons a player carries: Halo's two, or Shadowrun
+		mode's weapon slots (shadowrun_mode.c) */
+		long weapon_limit = shadowrun_mode_weapon_slots();
 
 		weapon_item_index = item_index;
 		weapon = weapon_try_and_get(weapon_item_index);
@@ -4382,7 +4385,7 @@ static void player_examine_nearby_item(
 			unit_get(player->unit_index)->unit.current_weapon_index);
 		weapon_count = unit_get_weapon_count(player->unit_index);
 		current_weapon_does_not_count = FALSE;
-		if (weapon_count >= 2 &&
+		if (weapon_count >= weapon_limit &&
 			current_weapon_index != NONE &&
 			!TEST_FLAG(
 				weapon_definition->weapon.flags,
@@ -4425,7 +4428,11 @@ static void player_examine_nearby_item(
 			unit_approve_weapon_swap(player->unit_index, weapon_item_index))
 		{
 			current_weapon = weapon_try_and_get(current_weapon_index);
-			if (weapon_count == 1 &&
+			/* (port: with more than two slots, into an empty one while it
+			carries none of its kind) */
+			if ((weapon_limit == 2 ? weapon_count == 1 :
+					weapon_count < weapon_limit &&
+					!unit_has_weapon_definition_index(player->unit_index, weapon->definition_index)) &&
 				current_weapon &&
 				current_weapon->definition_index != weapon->definition_index)
 			{

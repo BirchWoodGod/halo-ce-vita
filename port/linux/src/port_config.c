@@ -2285,6 +2285,10 @@ static const struct config_setting config_settings[] =
 		"Shadowrun mode only: how Tree of Life is cast: 0 thrown, as the 2005\n"
 		"build's grenade, where the map's globals have it (the default), 1 planted\n"
 		"where the aim meets the ground (the 2004 build's)." },
+	{ "shadowrun.weapon_slots", _config_integer, "2", "HALO_SHADOWRUN_WEAPON_SLOTS", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: how many weapons a player carries in a game, 1 to\n"
+		"4 (2, Halo's, by default). A network game plays the host's." },
 	{ "shadowrun.dynamic_difficulty", _config_boolean, "true", "HALO_SHADOWRUN_DYNAMIC_DIFFICULTY", _environment_value,
 		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: the 2005 campaign's dynamic difficulty, on as FASA\n"
@@ -3326,6 +3330,8 @@ the new settings write "on" (config_retire_old_values does it unasked
 where "shafts" draws as "on") */
 static int config_glow_shafts_pending;
 static int config_loaded = 0;
+/* config_read_only's: this run writes no settings */
+static int config_no_writes = 0;
 #ifndef HALO_CONSOLE_NO_UPDATER
 /* update.auto as the file or the environment gave it, in a packaged
 install, where update.auto itself is off (config_load) */
@@ -3644,6 +3650,8 @@ static int config_write_file(const char *path, const char *text)
 	size_t length = strlen(text);
 	int written;
 
+	if (config_no_writes)
+		return 0;
 	if ((size_t)snprintf(temporary, sizeof(temporary), "%s.new", path) >= sizeof(temporary))
 		return 0;
 #if defined(HALO_ANDROID) || defined(CONFIG_CONSOLE_FILES)
@@ -7523,7 +7531,7 @@ static void config_load(void)
 				platform_log("settings: %d line%s of config.toml skipped; every other setting in it is used", skipped,
 					skipped == 1 ? "" : "s");
 			}
-			else if ((completed || updated) && !config_write_file(path, completed ? completed : text))
+			else if (!config_no_writes && (completed || updated) && !config_write_file(path, completed ? completed : text))
 			{
 				platform_log("settings: cannot write %s", path);
 			}
@@ -7537,7 +7545,8 @@ static void config_load(void)
 		toml_free(result);
 		free(text);
 	}
-	else
+	/* (config_read_only: none written, the defaults used) */
+	else if (!config_no_writes)
 	{
 		char *defaults = config_default_text();
 
@@ -8339,6 +8348,13 @@ int config_packaged_update_check(void)
 int config_loaded_yet(void)
 {
 	return config_loaded;
+}
+
+void config_read_only(void)
+{
+	pthread_mutex_lock(&config_lock);
+	config_no_writes = 1;
+	pthread_mutex_unlock(&config_lock);
 }
 
 int config_boolean(const char *name)

@@ -19,5 +19,7 @@ boolean shadowrun_layouts_apply(void);
 /* whether a map (its file name, "missionlet") is the one the layouts are
 for: a solo map they make an arena of (a dedicated server's playlist) */
 boolean shadowrun_layouts_map(char const *file);
+/* CTF's two flags where a Shadowrun map has none (after the starts) */
+boolean shadowrun_layouts_ctf_flags(void);
 
 #endif

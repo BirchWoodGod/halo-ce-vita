@@ -5,7 +5,8 @@ with no player of its own, and shows up on
 [stats.chupathingy.org](https://stats.chupathingy.org) and in the in-game
 Server Browser. Anyone can run one.
 
-This page is the short path. The site has the same guide at
+New to this? [Run your own server: quick start](quickstart.md) is four
+steps. This page is the short path. The site has the same guide at
 [stats.chupathingy.org/host](https://stats.chupathingy.org/host). The other
 documents here go deeper.
 

@@ -350,7 +350,7 @@ boolean shadowrun_mode_hud_replaces_stock(
 	/* (where it draws: its game type, or a campaign; Halo's game types keep
 	Halo's HUD) */
 	return shadowrun_mode_active() && shadowrun_mode_style(_shadowrun_feature_hud) == _shadowrun_style_2005 &&
-		(game_engine_shadowrun_running() || !game_engine_running());
+		(game_engine_shadowrun_shop() || !game_engine_running());
 }
 
 short shadowrun_mode_hud_messages_top(
@@ -361,7 +361,7 @@ short shadowrun_mode_hud_messages_top(
 	height view, 2004's selected slot name sits at 118 under Halo's meters;
 	Halo's messages, its "Checkpoint... done" among them, start about 100
 	down at the left, on them) */
-	if (shadowrun_mode_active() && (game_engine_shadowrun_running() || !game_engine_running()) &&
+	if (shadowrun_mode_active() && (game_engine_shadowrun_shop() || !game_engine_running()) &&
 		top < SHADOWRUN_MODE_HUD_MESSAGES_TOP)
 	{
 		return SHADOWRUN_MODE_HUD_MESSAGES_TOP;
@@ -705,12 +705,20 @@ loads is the host's version (said once in its game). Bytes: 'S', 'O',
 version 1, the HUD's, wheel's and buy menu's values (8 bytes each, zero
 padded), flags (objective marker 0x01, dynamic difficulty 0x02, unused
 enemies 0x04), Summon Elemental, Tree of Life, AI drops (u8 each), the
-version's value (8 bytes, "complete" where the host has none). */
+version's value (8 bytes, "complete" where the host has none). Added
+later, past those (a reader from before reads the first 39 and passes the
+rest over): the weapon slots (u8, 1 to 4; none from a host before them:
+2). */
 
 enum
 {
-	SHADOWRUN_OPTIONS_SIZE = 39,
+	/* (the first version's bytes, as a host from before the weapon
+	slots sends them) */
+	SHADOWRUN_OPTIONS_FIRST_SIZE = 39,
+	SHADOWRUN_OPTIONS_SIZE = 40,
 	SHADOWRUN_OPTIONS_FRESH = 5000,
+	SHADOWRUN_WEAPON_SLOTS_DEFAULT = 2,
+	MAXIMUM_SHADOWRUN_WEAPON_SLOTS = 4,
 };
 
 static struct
@@ -719,6 +727,8 @@ static struct
 	boolean heard;
 	char hud[9], wheel[9], buy_menu[9], version[9];
 	unsigned char flags, summon, tree, drops;
+	/* (0 from a host from before them) */
+	unsigned char weapon_slots;
 	/* the version logged last */
 	char version_said[9];
 } shadowrun_host_options;
@@ -775,6 +785,7 @@ int shadowrun_mode_host_options_write(
 	bytes[29] = (unsigned char)config_integer("shadowrun.tree_of_life");
 	bytes[30] = (unsigned char)config_integer("shadowrun.ai_drops");
 	strncpy((char *)bytes + 31, shadowrun_own_version(), 8);
+	bytes[39] = (unsigned char)PIN(config_integer("shadowrun.weapon_slots"), 1, MAXIMUM_SHADOWRUN_WEAPON_SLOTS);
 	return SHADOWRUN_OPTIONS_SIZE;
 }
 
@@ -785,7 +796,7 @@ void shadowrun_mode_host_options_read(
 	unsigned long system_milliseconds(void);
 	boolean changed;
 
-	if (size < SHADOWRUN_OPTIONS_SIZE || bytes[0] != 'S' || bytes[1] != 'O' || bytes[2] != 1)
+	if (size < SHADOWRUN_OPTIONS_FIRST_SIZE || bytes[0] != 'S' || bytes[1] != 'O' || bytes[2] != 1)
 		return;
 	changed = !shadowrun_host_options.heard || strncmp(shadowrun_host_options.hud, (char const *)bytes + 3, 8) ||
 		strncmp(shadowrun_host_options.wheel, (char const *)bytes + 11, 8) ||
@@ -800,13 +811,16 @@ void shadowrun_mode_host_options_read(
 	shadowrun_host_options.drops = bytes[30];
 	memcpy(shadowrun_host_options.version, bytes + 31, 8);
 	shadowrun_host_options.version[8] = 0;
+	changed |= shadowrun_host_options.weapon_slots != (size > 39 ? bytes[39] : 0);
+	shadowrun_host_options.weapon_slots = size > 39 ? bytes[39] : 0;
 	shadowrun_host_options.heard = TRUE;
 	shadowrun_host_options.heard_time = system_milliseconds();
 	if (changed || strcmp(shadowrun_host_options.version_said, shadowrun_host_options.version))
 	{
-		shadowrun_mode_log("network: the host's options: version %s, HUD %s, wheel %s, buy menu %s, flags %u",
-			shadowrun_host_options.version, shadowrun_host_options.hud, shadowrun_host_options.wheel,
-			shadowrun_host_options.buy_menu, (unsigned)shadowrun_host_options.flags);
+		shadowrun_mode_log("network: the host's options: version %s, HUD %s, wheel %s, buy menu %s, flags %u, "
+			"weapon slots %u", shadowrun_host_options.version, shadowrun_host_options.hud, shadowrun_host_options.wheel,
+			shadowrun_host_options.buy_menu, (unsigned)shadowrun_host_options.flags,
+			(unsigned)shadowrun_host_options.weapon_slots);
 	}
 	/* (the version is played from the next map, and said on the HUD once
 	the round is in play: shadowrun_network.c) */
@@ -860,8 +874,23 @@ long shadowrun_mode_option_integer(
 			return shadowrun_host_options.tree;
 		if (!strcmp(key, "shadowrun.ai_drops"))
 			return shadowrun_host_options.drops;
+		if (!strcmp(key, "shadowrun.weapon_slots"))
+			return shadowrun_host_options.weapon_slots ? shadowrun_host_options.weapon_slots : SHADOWRUN_WEAPON_SLOTS_DEFAULT;
 	}
 	return config_integer(key);
+}
+
+/* port: ours: how many weapons a player carries in a game, 1 to 4 (the
+host's shadowrun.weapon_slots); Halo's two outside Shadowrun mode, and in
+a campaign */
+short shadowrun_mode_weapon_slots(
+	void)
+{
+	boolean game_engine_running(void);
+
+	if (!shadowrun_mode_active() || !game_engine_running())
+		return SHADOWRUN_WEAPON_SLOTS_DEFAULT;
+	return (short)PIN(shadowrun_mode_option_integer("shadowrun.weapon_slots"), 1, MAXIMUM_SHADOWRUN_WEAPON_SLOTS);
 }
 
 boolean shadowrun_mode_option_boolean(

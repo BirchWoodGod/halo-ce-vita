@@ -21,6 +21,11 @@ Settings are named "section.key", as in the file: "display.vsync".
 int config_boolean(const char *name);
 /* whether config.toml has been read (the settings above read it first) */
 int config_loaded_yet(void);
+/* this run reads the settings and writes none: a missing config.toml is not
+made, nor an old one completed, and config_write changes nothing on the
+disk (the dedicated server's --version, cmd and token, which only print or
+ask the running server: server_platform.c) */
+void config_read_only(void);
 long config_integer(const char *name);
 double config_real(const char *name);
 /* never NULL; "" when unset */

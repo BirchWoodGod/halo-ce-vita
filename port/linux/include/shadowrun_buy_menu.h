@@ -18,6 +18,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 /* whether the ShadowRun game type is being played */
 boolean game_engine_shadowrun_running(void);
+/* port: Halo's Slayer or Team Slayer in Shadowrun mode, with the shop (ours) */
+boolean game_engine_shadowrun_slayer_shop(void);
+/* whether the money, the shop and the HUD are played: the ShadowRun game
+type, or Slayer's shop */
+boolean game_engine_shadowrun_shop(void);
+/* (game_engine.c) Slayer's shop: a new map's, a new player's ($0), and a
+death's money (the host's) */
+void game_engine_shadowrun_slayer_new_map(void);
+/* (game_engine_update) its network state and spells each tick */
+void game_engine_shadowrun_slayer_update(void);
+void game_engine_shadowrun_slayer_player_added(long player_index);
+void game_engine_shadowrun_slayer_killed(long killing_player_index, long dead_player_index, boolean friendly_fire);
 /* the 2005 build's Assault rules, not the 2004 build's ShadowRun */
 boolean game_engine_shadowrun_assault(void);
 /* port: Shadowrun, the reversed game (HCH's 2005 menus): Assault's rules, the ends swapped */
@@ -86,6 +98,9 @@ boolean shadowrun_buy_menu_slot_key_taken(short slot);
 /* whether a local player's menu or item wheel is up: the d-pad and the
 chat's keys are theirs (chat.c) */
 boolean shadowrun_buy_menu_takes_input(short local_player_index);
+/* port: a bot's shopping, the host's (mpbots.c, each of its ticks): a
+second gun it can pay for, then grenades */
+void shadowrun_buy_menu_bot_update(long player_index);
 /* every local player's, a new map */
 void shadowrun_buy_menu_reset(void);
 

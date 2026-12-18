@@ -453,6 +453,7 @@ static wchar_t *ctf_get_team_score_string(
 #ifndef HALO_CONSOLE_NO_FORGE
 /* port/linux/game/forge_netgame.inc's */
 boolean forge_netgame_custom_flags(void);
+boolean shadowrun_mode_active(void);
 void platform_log(char const *format, ...);
 
 /* port: whether a starting location is nearer the enemy's flag than its
@@ -477,7 +478,9 @@ static boolean ctf_starting_location_near_enemy_flag(
 /* port: a Forge layout's own flags can stand anywhere, and each spawn of a
 team nearer the enemy's flag leaves that team with none: nobody of it ever
 spawns. Such a team keeps its spawns, the flags' rule not applied to it.
-Only a layout's own flags: a game with the map's has the rule as it was */
+Only a layout's own flags, and the Shadowrun mode's maps (their flags are
+the artifact's pickup and goal, shadowrun_layouts_ctf_flags): a game with
+Halo's maps has the rule as it was */
 static void ctf_custom_flags_teams_kept(
 	boolean kept[NUMBER_OF_CTF_TEAMS])
 {
@@ -489,7 +492,7 @@ static void ctf_custom_flags_teams_kept(
 
 	kept[0] = FALSE;
 	kept[1] = FALSE;
-	if (!forge_netgame_custom_flags() || !ctf_globals.flags[0] || !ctf_globals.flags[1])
+	if ((!forge_netgame_custom_flags() && !shadowrun_mode_active()) || !ctf_globals.flags[0] || !ctf_globals.flags[1])
 		return;
 	for (starting_location_index = 0;
 		starting_location_index < starting_location_count;

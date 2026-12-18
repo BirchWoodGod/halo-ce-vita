@@ -41,6 +41,14 @@ void platform_log_durable(int on)
 	platform_log_sync_lines = on;
 }
 
+/* platform_log_stderr_only's: no log file this run */
+static int platform_log_no_file;
+
+void platform_log_stderr_only(void)
+{
+	platform_log_no_file = 1;
+}
+
 void platform_log(const char *format, ...)
 {
 	va_list arguments;
@@ -83,7 +91,8 @@ void platform_log(const char *format, ...)
 	}
 #endif
 #ifdef HALO_64BIT
-
+	if (platform_log_no_file)
+		return;
 	{
 		/* the game's log, in the logs folder once it is known (xbox_files.c,
 		platform_folder): an application's working directory is / */
