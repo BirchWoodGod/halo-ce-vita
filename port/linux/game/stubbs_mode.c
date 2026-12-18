@@ -812,6 +812,7 @@ static struct
 	{ 7, STUBBS_SET_RIGHT, 20 },
 	{ 8, STUBBS_SET_FORWARD, 3 }, /* moving, by direction */
 	{ 12, STUBBS_SET_FORWARD, 13 }, /* sliding front: his sprint (Halo never slides on its own: stubbs_player.c) */
+	{ 19, STUBBS_SET_STANDING, 5 }, /* land mine (Halo never plays it): stunned, a human knocked out (stubbs_horde.c) */
 	/* (his special attacks and the rest of his own moves, in slots Halo's
 	bipeds have but never play on their own, where unit_animation_start_action
 	and the throw can play them: stubbs_engine.c) */
@@ -1083,6 +1084,7 @@ static struct stubbs_copy const stubbs_collision_region_copies[] =
 {
 	{ 0x00, 0x00, 0x24 }, /* name, flags */
 	{ 0x28, 0x38, 0x04 }, /* damage threshold */
+	{ 0x2C, 0x60, 0x08 }, /* stun time, lower and upper (in Halo's unused bytes: stubbs_horde.c) */
 	{ 0x38, 0x88, 0x10 }, /* destroyed effect (Stubbs adds garbage and a weapon) */
 	{ 0x48, 0xD4, 0x0C }, /* permutations */
 };
@@ -1091,7 +1093,7 @@ static struct stubbs_copy const stubbs_collision_permutation_copies[] =
 	{ 0x00, 0x00, 0x20 }, /* name */
 };
 static struct stubbs_element_layout const stubbs_collision_material = { 0x48, 0x90, stubbs_collision_material_copies, 2 };
-static struct stubbs_element_layout const stubbs_collision_region = { 0x54, 0xE0, stubbs_collision_region_copies, 4 };
+static struct stubbs_element_layout const stubbs_collision_region = { 0x54, 0xE0, stubbs_collision_region_copies, 5 };
 static struct stubbs_element_layout const stubbs_collision_permutation = { 0x20, 0x80, stubbs_collision_permutation_copies, 1 };
 
 /* a scenario's cutscene titles: Stubbs's are 0x104 bytes, Halo's 0x60, the
