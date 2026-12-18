@@ -16,7 +16,8 @@ Ctrl+C, Ctrl+Break, the console window closed, and a service's Stop
 (server_windows.c, which also installs the server as a service).
 
 Before the game starts (a constructor, so nothing has been loaded yet), the
-program checks what it was given: --version and --help answer and exit; a
+program checks what it was given: --version and --help answer and exit,
+writing nothing (print_only; cmd and token likewise); a
 run with neither HALO_DEDICATED (a playlist) nor HALO_PROBE (an invite) is
 told how to start a server, unless its control panel is on (it then
 starts for the panel's first-run setup, which chooses the playlist: one
@@ -66,6 +67,16 @@ int server_windows_uninstall_service(const char *name);
 static void print_version(void)
 {
 	printf("%s, network version %d\n", build_identity(), delta_legacy_announce());
+}
+
+/* --version, cmd and token only print, or ask the running server: they read
+the settings (the data folder, network.announce) but write none, and log to
+standard error alone, so a run of one leaves no config.toml or debug.txt
+behind */
+static void print_only(void)
+{
+	config_read_only();
+	platform_log_stderr_only();
 }
 
 static void print_usage(FILE *stream)
@@ -394,6 +405,7 @@ static void server_arguments(void)
 			char word[256];
 			size_t used = 0;
 
+			print_only();
 			while (posix_command_line_argument(++index, word, sizeof(word)))
 			{
 				/* (a word the shell kept whole, spaces and all, in quotes
@@ -424,6 +436,7 @@ static void server_arguments(void)
 		{
 			char next[32] = "";
 
+			print_only();
 			posix_command_line_argument(index + 1, next, sizeof(next));
 			if (next[0] && strcmp(next, "reset"))
 			{
@@ -434,13 +447,15 @@ static void server_arguments(void)
 		}
 		if (!strcmp(argument, "--version") || !strcmp(argument, "-v"))
 		{
+			print_only();
 			print_version();
 			exit(EXIT_SUCCESS);
 		}
+		/* (the build alone: the network version, --version's, reads the
+		settings and the save root's legacy table) */
 		if (!strcmp(argument, "--help") || !strcmp(argument, "-h"))
 		{
-			print_version();
-			printf("\n");
+			printf("%s\n\n", build_identity());
 			print_usage(stdout);
 			exit(EXIT_SUCCESS);
 		}
