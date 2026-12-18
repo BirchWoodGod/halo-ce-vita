@@ -72,6 +72,7 @@ state with sample players over the main menu, for screenshots and tests.
 #ifdef HALO_GAME_BROWSER
 
 #include "cseries.h"
+#include "shadowrun_mode.h"
 #include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "input/input.h"
@@ -1087,7 +1088,9 @@ static void coop_facts(char const *map, long difficulty)
 static void read_facts(struct network_game const *game)
 {
 	char value[40];
-	long score = game->variant.universal_variant.score_to_win;
+	/* (a Shadowrun game's: its rounds to win, its variant's score unused) */
+	long score = game->variant.game_engine_index == game_engine_shadowrun ? game_engine_shadowrun_listed_rounds_to_win() :
+		game->variant.universal_variant.score_to_win;
 	short minutes = game->variant_options.time_limit;
 
 	/* (engine 0: a co-op game, on a campaign level) */

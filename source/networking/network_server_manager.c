@@ -2352,8 +2352,9 @@ boolean network_game_server_idle(
 					: network_game_server_game_is_open(server),
 				/* port: (Shadowrun's game type) the rounds to win, its
 				variant's score being unused */
-				game_engine_shadowrun_rounds_to_win() > 0 ? (short)game_engine_shadowrun_rounds_to_win() :
-				(short)game->variant.universal_variant.score_to_win,
+				game->variant.game_engine_index == game_engine_shadowrun ?
+					(short)game_engine_shadowrun_listed_rounds_to_win() :
+					(short)game->variant.universal_variant.score_to_win,
 				game->variant.universal_variant.teams == TRUE,
 				roster,
 				(int)roster_count);

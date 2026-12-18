@@ -19,9 +19,15 @@ runs outside it). Written from how the retail game plays and from its tags
 - The horde. A zombie with nothing to fight walks after the nearest player
   and keeps near him; the actors' own AI does the fighting.
 
-Nothing of this is in the game state: a saved game loaded mid-eat forgets
-the eat and the bodies waiting to rise (the zombies already up are objects
-and actors, which the state keeps).
+- Knocked out. Stubbs's punches and the zombies' blows don't kill: one that
+  would knocks the victim out for five seconds instead, and Stubbs can eat
+  his brains then. Losing a limb stuns a human for a while too.
+  When the time is up the victim dies, else he gets back up.
+
+Nothing of the brains and the horde is in the game state: a saved game
+loaded mid-eat forgets the eat and the bodies waiting to rise (the zombies
+already up are objects and actors, which the state keeps). The knocked out
+are in it, as in the retail game.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -38,6 +44,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "scenario/scenario.h"
 #include "objects/objects.h"
 #include "objects/damage.h"
+#include "game/game_globals.h"
+#include "objects/damage_effect_definitions.h"
+#include "models/model_definitions.h"
+#include "models/model_animation_definitions.h"
+#include "saved games/game_state.h"
+#include "physics/collision_model_definitions.h"
 #include "units/units.h"
 #include "units/unit_definitions.h"
 #include "units/bipeds.h"
@@ -588,7 +600,7 @@ static boolean horde_can_eat(
 		if (dot_product3d(&facing, &delta) < 0.5f)
 			return FALSE;
 	}
-	if (victim->unit.body_stun_ticks > 0)
+	if (victim->unit.body_stun_ticks > 0 || stubbs_horde_knocked_out(victim_index))
 		return TRUE;
 	if (dot_product3d(&victim->object.forward, &delta) > 0.3f)
 		return TRUE; /* (looking away from the eater) */
@@ -840,11 +852,383 @@ static void horde_zombies_update(
 
 /* ---------- the hooks */
 
+
+/* ---------- knocked out
+
+The retail game keeps a stun on every object: its kind, the ticks left and
+the object that caused it. Two things set one:
+- Damage whose flags have the Stubbs-only "knocks out" bit (Stubbs's punches
+  and the zombies' blows; not the flatulence, not the humans' blows), when a
+  hit of it would kill a living object, knocks it out for five seconds
+  instead (kind 3). A knocked-out object hit by anything again dies. Friendly
+  damage kills as Halo's does.
+- A region destroyed whose collision region has a stun time (a lower and an
+  upper bound in seconds, kept by stubbs_mode.c's collision rewrite) stuns
+  the object for a random time between them (kind 2): a human's arms 3 to 6
+  seconds. Another region lost with under a second of it left kills.
+A new stun takes over only when there is none, or when it is shorter than
+what is left. When the time is up the stun ends, and the game's "deferred"
+damage (the globals' falling damage block, where Halo has the flaming death
+damage) hits the object, from whoever stunned it: a knocked-out human has no
+health left, so it kills him. Anything still alive gets back up.
+
+A knocked-out unit plays its weapon class's "stunned" animation (stubbs_mode.c
+puts it in Halo's land mine slot, which Halo never plays) as a custom
+animation, which holds it where it fell; getting up ends it. The list is in
+the game state (Stubbs mode only), so a saved game or a revert brings it back.
+Its room is 64 objects at once; one more is killed as Halo would. */
+
+enum
+{
+	STUBBS_DAMAGE_KNOCKS_OUT_BIT = 14,
+	STUBBS_STUN_REGION = 2,
+	STUBBS_STUN_KNOCKED_OUT = 3,
+	KNOCKED_OUT_TICKS = 150,
+	/* (a region lost with less than this left of a region's stun kills) */
+	REGION_STUN_KILL_TICKS = 31,
+	MAXIMUM_KNOCKOUTS = 64,
+
+	/* the stunned animation's weapon class slot (stubbs_mode.c) */
+	STUBBS_ANIMATION_SLOT_STUNNED = 19,
+
+	/* Halo's falling damage element: the flaming death damage (Stubbs's
+	"deferred" damage) */
+	FALLING_DAMAGE_DEFERRED_OFFSET = 0x6C,
+};
+
+/* a collision region as stubbs_mode.c rewrites it: Halo's 0x54 bytes, with
+Stubbs's stun time in Halo's unused bytes after the damage threshold */
+struct stubbs_collision_region
+{
+	char name[TAG_STRING_LENGTH+1];
+	unsigned long flags;
+	long unused0;
+	real damage_threshold;
+	real stun_time_lower;
+	real stun_time_upper;
+	long unused1;
+	struct tag_reference destroyed_effect;
+	struct tag_block permutations;
+};
+
+struct stubbs_knockout_list
+{
+	struct
+	{
+		long object_index; /* NONE when free */
+		long attacker_object_index;
+		short ticks;
+		short kind;
+	} entries[MAXIMUM_KNOCKOUTS];
+};
+
+static struct stubbs_knockout_list *knockouts;
+
+void stubbs_horde_knockout_initialize(
+	void)
+{
+	if (!stubbs_mode_active())
+		return;
+	knockouts = game_state_malloc("stubbs knockouts", "list", sizeof(*knockouts));
+	stubbs_horde_knockout_initialize_for_new_map();
+}
+
+void stubbs_horde_knockout_initialize_for_new_map(
+	void)
+{
+	long index;
+
+	if (!knockouts)
+		return;
+	for (index = 0; index < MAXIMUM_KNOCKOUTS; index++)
+	{
+		knockouts->entries[index].object_index = NONE;
+		knockouts->entries[index].attacker_object_index = NONE;
+		knockouts->entries[index].ticks = 0;
+		knockouts->entries[index].kind = 0;
+	}
+}
+
+static long knockout_find(
+	long object_index)
+{
+	long index;
+
+	if (!knockouts || object_index == NONE)
+		return NONE;
+	for (index = 0; index < MAXIMUM_KNOCKOUTS; index++)
+	{
+		if (knockouts->entries[index].object_index == object_index)
+			return index;
+	}
+	return NONE;
+}
+
+/* the unit's stunned animation, held as a custom animation */
+static void knockout_animation_start(
+	long unit_index)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	struct unit_definition *unit_definition;
+	struct animation_graph *graph;
+	struct animation_graph_unit_seat *seat;
+	struct animation_graph_weapon_class *weapon_class;
+	long graph_index;
+	short animation_index;
+
+	if (!unit)
+		return;
+	unit_definition = unit_definition_get(unit->definition_index);
+	graph_index = unit_definition->object.animation_graph.index;
+	if (graph_index == NONE)
+		return;
+	graph = animation_graph_definition_get(graph_index);
+	if (!VALID_INDEX(unit->unit.animation.seat_index, graph->unit_seats.count))
+		return;
+	seat = TAG_BLOCK_GET_ELEMENT(&graph->unit_seats, unit->unit.animation.seat_index, struct animation_graph_unit_seat);
+	if (!VALID_INDEX(unit->unit.animation.weapon_index, seat->weapon_classes.count))
+		return;
+	weapon_class = TAG_BLOCK_GET_ELEMENT(&seat->weapon_classes, unit->unit.animation.weapon_index,
+		struct animation_graph_weapon_class);
+	if (STUBBS_ANIMATION_SLOT_STUNNED >= weapon_class->animations.count)
+		return;
+	animation_index = animation_graph_animation_index_get(&weapon_class->animations)[STUBBS_ANIMATION_SLOT_STUNNED].animation_index;
+	if (!VALID_INDEX(animation_index, graph->animations.count))
+		return;
+	animation_index = animation_choose_random_permutation_internal(TRUE, graph_index, animation_index);
+	object_start_interpolation(unit_index, 6);
+	unit->unit.animation.state = _unit_state_user_animation;
+	unit_set_animation_external(unit_index, graph_index, animation_index);
+}
+
+/* the retail game's stun: none on a dead object; one in place gives way only
+to a shorter one */
+static boolean knockout_set(
+	long object_index,
+	short ticks,
+	long attacker_object_index,
+	short kind)
+{
+	struct object_datum *object = object_try_and_get(object_index);
+	long index;
+
+	if (!knockouts || !object || TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+		return FALSE;
+	if (ticks < 1)
+		ticks = 1;
+	index = knockout_find(object_index);
+	if (index != NONE)
+	{
+		if (knockouts->entries[index].ticks > 0 && ticks >= knockouts->entries[index].ticks)
+			return TRUE;
+	}
+	else
+	{
+		for (index = 0; index < MAXIMUM_KNOCKOUTS; index++)
+		{
+			if (knockouts->entries[index].object_index == NONE)
+				break;
+		}
+		if (index == MAXIMUM_KNOCKOUTS)
+		{
+			static boolean logged;
+
+			if (!logged)
+			{
+				logged = TRUE;
+				stubbs_mode_log("knocked out: no room for more than %d at once", MAXIMUM_KNOCKOUTS);
+			}
+			return FALSE;
+		}
+		knockouts->entries[index].object_index = object_index;
+	}
+	knockouts->entries[index].ticks = ticks;
+	knockouts->entries[index].attacker_object_index = attacker_object_index;
+	knockouts->entries[index].kind = kind;
+	if (kind == STUBBS_STUN_KNOCKED_OUT && TEST_FLAG(_object_mask_unit, object->object.type))
+	{
+		struct unit_datum *unit = unit_get(object_index);
+
+		/* (its actor does nothing while it is out) */
+		if (unit->unit.actor_index != NONE && actor_try_and_get(unit->unit.actor_index))
+			actor_braindead(unit->unit.actor_index, TRUE);
+		knockout_animation_start(object_index);
+	}
+	return TRUE;
+}
+
+boolean stubbs_horde_knock_out(
+	long object_index,
+	struct damage_definition const *damage_definition,
+	struct damage_data const *damage,
+	unsigned long being_damaged_flags,
+	real damage_amount)
+{
+	long index;
+
+	if (!stubbs_mode_active() || !knockouts || !damage_definition || !damage)
+		return FALSE;
+	if (!TEST_FLAG(damage_definition->flags, STUBBS_DAMAGE_KNOCKS_OUT_BIT) ||
+		TEST_FLAG(being_damaged_flags, _object_being_damaged_by_friendly_bit))
+	{
+		return FALSE;
+	}
+	index = knockout_find(object_index);
+	if (index != NONE && knockouts->entries[index].kind == STUBBS_STUN_KNOCKED_OUT && damage_amount != 0.f)
+		return FALSE;
+	if (!knockout_set(object_index, KNOCKED_OUT_TICKS, damage->owner_object_index, STUBBS_STUN_KNOCKED_OUT))
+		return FALSE;
+	stubbs_mode_log("knocked out: object 0x%04lX, by 0x%04lX", object_index & UNSIGNED_SHORT_MAX,
+		damage->owner_object_index & UNSIGNED_SHORT_MAX);
+	return TRUE;
+}
+
+void stubbs_horde_region_destroyed(
+	long object_index,
+	short region_index,
+	long attacker_object_index)
+{
+	struct object_datum *object;
+	struct object_definition *definition;
+	struct collision_model *collision_model;
+	struct stubbs_collision_region const *region;
+	real lower, upper;
+
+	if (!stubbs_mode_active() || !knockouts)
+		return;
+	object = object_try_and_get(object_index);
+	if (!object)
+		return;
+	definition = object_definition_get(object->definition_index);
+	if (definition->object.collision_model.index == NONE)
+		return;
+	collision_model = collision_model_definition_get(definition->object.collision_model.index);
+	if (!VALID_INDEX(region_index, collision_model->resistance.regions.count))
+		return;
+	region = TAG_BLOCK_GET_ELEMENT(&collision_model->resistance.regions, region_index, struct stubbs_collision_region);
+	lower = region->stun_time_lower;
+	upper = region->stun_time_upper;
+	if (!(upper > 0.f) || !(lower >= 0.f) || upper > 3600.f)
+		return;
+	if (knockout_set(object_index, (short)(real_random_range(lower, upper) * TICKS_PER_SECOND),
+		attacker_object_index, STUBBS_STUN_REGION))
+	{
+		stubbs_mode_log("stunned: object 0x%04lX lost region %d", object_index & UNSIGNED_SHORT_MAX, region_index);
+	}
+}
+
+boolean stubbs_horde_region_destroyed_kills(
+	long object_index)
+{
+	long index = knockout_find(object_index);
+
+	if (index == NONE || knockouts->entries[index].kind != STUBBS_STUN_REGION ||
+		knockouts->entries[index].ticks >= REGION_STUN_KILL_TICKS)
+	{
+		return FALSE;
+	}
+	knockouts->entries[index].object_index = NONE;
+	return TRUE;
+}
+
+boolean stubbs_horde_knocked_out(
+	long object_index)
+{
+	long index = knockout_find(object_index);
+
+	return index != NONE && knockouts->entries[index].kind == STUBBS_STUN_KNOCKED_OUT;
+}
+
+/* the time up: the deferred damage from whoever stunned it, else up again */
+static void knockout_expire(
+	long object_index,
+	long attacker_object_index,
+	short kind)
+{
+	struct game_globals *game_globals = scenario_get_game_globals();
+	struct object_datum *object = object_try_and_get(object_index);
+	long deferred = NONE;
+
+	if (!object)
+		return;
+	if (game_globals && game_globals->falling_damage.count > 0)
+	{
+		unsigned char const *falling_damage = TAG_BLOCK_GET_ELEMENT(&game_globals->falling_damage, 0, unsigned char);
+		struct tag_reference const *reference = (struct tag_reference const *)(falling_damage + FALLING_DAMAGE_DEFERRED_OFFSET);
+
+		deferred = reference->index;
+	}
+	if (deferred != NONE)
+	{
+		struct object_datum *attacker = object_try_and_get(attacker_object_index);
+		struct damage_data damage_data;
+
+		damage_data_new(&damage_data, deferred);
+		SET_FLAG(damage_data.flags, _damage_from_weapon_bit, TRUE);
+		if (attacker)
+		{
+			damage_data.owner_player_index = attacker->object.owner_player_index;
+			damage_data.owner_object_index = attacker->object.owner_object_index != NONE ?
+				attacker->object.owner_object_index : attacker_object_index;
+			damage_data.owner_team_index = attacker->object.owner_team_index;
+		}
+		object_cause_damage(&damage_data, object_index, NONE, NONE, NONE, NULL);
+	}
+	object = object_try_and_get(object_index);
+	if (!object || TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+	{
+		stubbs_mode_log("knocked out: object 0x%04lX died", object_index & UNSIGNED_SHORT_MAX);
+		return;
+	}
+	if (kind == STUBBS_STUN_KNOCKED_OUT && TEST_FLAG(_object_mask_unit, object->object.type))
+	{
+		struct unit_datum *unit = unit_get(object_index);
+
+		unit_stop_custom_animation(object_index);
+		if (unit->unit.actor_index != NONE && actor_try_and_get(unit->unit.actor_index))
+			actor_braindead(unit->unit.actor_index, FALSE);
+	}
+	stubbs_mode_log("knocked out: object 0x%04lX got up", object_index & UNSIGNED_SHORT_MAX);
+}
+
+static void knockouts_update(
+	void)
+{
+	long index;
+
+	if (!stubbs_mode_active() || !knockouts)
+		return;
+	for (index = 0; index < MAXIMUM_KNOCKOUTS; index++)
+	{
+		long object_index = knockouts->entries[index].object_index;
+		struct object_datum *object;
+		long attacker_object_index;
+		short kind;
+
+		if (object_index == NONE)
+			continue;
+		object = object_try_and_get(object_index);
+		if (!object || TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+		{
+			knockouts->entries[index].object_index = NONE;
+			continue;
+		}
+		if (--knockouts->entries[index].ticks > 0)
+			continue;
+		attacker_object_index = knockouts->entries[index].attacker_object_index;
+		kind = knockouts->entries[index].kind;
+		knockouts->entries[index].object_index = NONE;
+		knockout_expire(object_index, attacker_object_index, kind);
+	}
+}
+
+
 void stubbs_horde_update(
 	void)
 {
 	long tick;
 
+	knockouts_update();
 	if (!horde_begin())
 		return;
 	tick = game_time_get();
