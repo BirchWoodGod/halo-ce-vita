@@ -121,6 +121,8 @@ symbols in this file:
 #include "rasterizer/rasterizer_vertex_byte_order.h" /* port: (the surface walk's vertices) */
 #include "tag_files/tag_groups.h"
 #include "structure_culling.h" /* port: port/linux/game/structure_culling.c */
+#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
 
 /* ---------- constants */
 
@@ -140,6 +142,7 @@ enum
 	MAXIMUM_STRUCTURE_BSP_TRAVERSAL_DEPTH = 1024,
 	COMPRESSED_STRUCTURE_VERTEX_SIZE = 0x20,
 	_shader_type_environment = 3,
+	_shader_type_transparent_generic = 5, /* port: (Stubbs's TVs) */
 };
 
 /* ---------- macros */
@@ -1165,6 +1168,24 @@ boolean structure_visibility_find_mirror(
 							hull_result == _portal_hull_from_portal_degenerate)
 						{
 							struct shader *shader = shader_definition_get(mirror->shader.index);
+
+							/* port: in Stubbs mode, a mirror with a transparent
+							generic shader is a TV's screen, seen only while the
+							video camera is on, and found before any mirror
+							(stubbs_looks.c) */
+							if (stubbs_mode_active() &&
+								shader->base.type == _shader_type_transparent_generic)
+							{
+								if (!stubbs_looks_video_enabled())
+									continue;
+								result->plane = mirror->plane;
+								result->index_of_refraction = 0.0f;
+								result->depth = 0.0f;
+								result->cluster_index = (short)cluster_index;
+								result->stubbs_video = TRUE;
+								return TRUE;
+							}
+							result->stubbs_video = FALSE;
 
 							if (shader->base.type == _shader_type_environment)
 							{

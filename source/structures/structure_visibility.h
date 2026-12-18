@@ -22,7 +22,10 @@ struct render_mirror
 	real index_of_refraction;
 	real depth;
 	short cluster_index;
-	word pad;
+	/* port: a Stubbs TV's screen, not a mirror (structure_visibility.c);
+	FALSE in Halo */
+	boolean stubbs_video;
+	byte pad;
 };
 
 /* ---------- globals */
