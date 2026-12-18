@@ -28,7 +28,8 @@ progress, the corpses that rise, the zombies that follow */
 void stubbs_horde_update(void);
 
 /* a player's action key (players.c, before Halo's own uses of it): TRUE
-when it ate, or is eating, a human's brains and Halo's action is skipped */
+when it ate, or is eating, a human's brains, or tears off his limb, and
+Halo's action is skipped */
 boolean stubbs_horde_player_action(long player_index);
 
 /* a unit's lethal damage (units.c's unit_damage_aftermath): a human killed
@@ -69,6 +70,10 @@ boolean stubbs_horde_region_destroyed_kills(long object_index);
 
 /* whether a unit is knocked out now */
 boolean stubbs_horde_knocked_out(long object_index);
+
+/* a region torn off by the limb tear (damage.c): destroyed as damage
+destroys one, its stun from the attacker */
+void stubbs_object_destroy_region(long object_index, short region_index, long attacker_object_index);
 
 #else
 static __inline void stubbs_horde_knockout_initialize(void) { }
