@@ -316,7 +316,8 @@ static struct server_command const server_commands[] =
 	{ "sv_chat", "sv_chat [on|team|off]", "Shows or sets the players' text chat: on, team lines alone, or off; saved "
 		"in admin/settings.toml.", 1, 2, FALSE, command_chat, HELP_GROUP_MESSAGES, "sv_chat team" },
 	{ "sv_welcome", "sv_welcome [text|off]", "Shows or sets the welcome: a server message each Chupathingy player "
-		"gets in their chat as they join; off for none. Saved in admin/settings.toml.", 1, 2, FALSE, command_welcome,
+		"gets in their chat as they join (every player, with sv_set welcome_everyone true); off for none. Saved in "
+		"admin/settings.toml.", 1, 2, FALSE, command_welcome,
 		HELP_GROUP_MESSAGES, "sv_welcome \"Welcome! Be nice, have fun.\"" },
 	{ "sv_mute", "sv_mute <player> [minutes]", "Stops passing on a player's chat lines, until they leave or for a "
 		"while; their game is told. Server messages still reach them.", 2, 3, TRUE, command_mute,
