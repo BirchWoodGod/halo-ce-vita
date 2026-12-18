@@ -55,6 +55,14 @@ HALO_CONSOLE_MAP_LIST_TEXT
 	the original Xbox's 12288 (24 KB for its 128 rows; a row past it keeps
 	its names but not its description, and one without room for its names
 	is left out, both logged). Without it, room for every row's longest
+HALO_CONSOLE_MAP_SWAP_CACHE
+	a big-endian console's copies of each map's tags and structure BSPs as
+	they were swapped to its byte order, kept on its drive the first time
+	the map loads and read in place of the map's on later loads, which then
+	swap nothing (port/console/include/map_swap_cache.h, defined by the
+	console's port; console.map_swap_cache, off by default). A copy that
+	does not match its map, the swap code's version or its own hash is not
+	used, and the map is read and swapped as without it
 HALO_CONSOLE_NO_GUIDE
 	no Guide (port/linux/game/guide.c, over any screen) and no presence
 	sent to the site (browser.c, network.share_presence), their settings
@@ -776,6 +784,7 @@ larger maps take a campaign map's there as well) */
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
 #define HALO_CONSOLE_RENDER_CACHES 1
 #define HALO_CONSOLE_SAFE_SAVES 1
+#define HALO_CONSOLE_MAP_SWAP_CACHE 1
 #define HALO_CONSOLE_LOAD_TIMING 1
 #define HALO_CONSOLE_COPY_OVERLAP 1
 #define HALO_CONSOLE_CACHE_FILES_BY_USE 1

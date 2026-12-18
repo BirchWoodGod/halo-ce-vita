@@ -3093,6 +3093,14 @@ static const struct config_setting config_settings[] =
 		"vertices where they are in memory. false copies every vertex for each\n"
 		"frame instead, as the other renderer does: slower, for comparing when\n"
 		"models look broken. Read when Chupathingy starts." },
+	{ "console.map_swap_cache", _config_boolean, "false", NULL, _environment_value, _platform_xbox360,
+		"Load maps faster after the first time. The first time a map loads,\n"
+		"keep a copy of its tags in the console's byte order in cache\\maps on\n"
+		"the drive (about 8 MB for Blood Gulch, 20 to 30 MB for a campaign map),\n"
+		"and read that copy on later loads instead of converting the map again.\n"
+		"Your maps are never changed. A copy that no longer matches its map\n"
+		"or this build is not used. The cache folder is safe to delete. Read\n"
+		"as each map loads." },
 	{ "display.gamma", _config_real, "1.0", NULL, _environment_value, _platform_xbox360,
 		"The console's picture on its way to the screen: 1.0 shows it as drawn;\n"
 		"higher values lift the dark areas (the picture is raised to 1/gamma),\n"
