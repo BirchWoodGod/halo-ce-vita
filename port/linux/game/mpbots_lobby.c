@@ -13,9 +13,9 @@ Custom Edition client has). This machine alone runs the bots
   "against" puts every bot on the team the players are not on. The players
   may change teams in the lobby, and the bots follow.
 - A game this machine hosts for others (system link) takes them too, inside
-  its player limit, people first: the bots keep one slot free for the next
-  person to join, and one leaves once that person is in (so a joiner is
-  never turned away for a bot). As people leave, bots come back, up to
+  its player limit, people first: the bots fill the slots the players
+  leave, up to mpbots.count, so BOTS at 15 fills a 16 player game (and a
+  full game takes no one else). As people leave, bots come back, up to
   mpbots.count. In the lobby at once; in a game under way one at a time,
   a few seconds apart, the leaving bot from the larger team. Not in a public
   internet game (one anyone may join from the game list) unless
@@ -189,10 +189,11 @@ static long mpbots_lobby_wanted(struct network_game_server *server, struct netwo
 #ifndef HALO_SERVER
 	if (!refused)
 		wanted = mpbots_wanted_count();
-	/* (a hosted game: people first. The bots in it and the room left, less
-	one slot kept free for the next person to join) */
+	/* (a hosted game: people first. The bots in it and the room left: BOTS
+	at 15 fills a 16 player game, as split screen's does; public games take
+	no bots at all) */
 	if (wanted && !network_game_is_splitscreen_local())
-		wanted = MIN(wanted, bots + mpbots_lobby_room(game) - 1);
+		wanted = MIN(wanted, bots + mpbots_lobby_room(game));
 	/* (no bots before a person is in: the lobby's own first player) */
 	if (people <= 0)
 		wanted = 0;
