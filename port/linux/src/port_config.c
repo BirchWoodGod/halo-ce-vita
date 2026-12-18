@@ -1671,7 +1671,8 @@ static const struct config_setting config_settings[] =
 	{ "game.start_with_one_player", _config_boolean, DEFAULT_START_ALONE, "HALO_START_WITH_ONE_PLAYER", _environment_value,
 		_platform_all | _platform_xbox,
 		"Let a game you host start with only you. Others can join while it\n"
-		"is on. false waits for a second player, as on the Xbox." },
+		"is on. With two players or more, a team game still waits for a\n"
+		"player on each team. false waits for a second player, as on the Xbox." },
 	{ "game.unlock_all_levels", _config_boolean, "false", "HALO_UNLOCK_ALL_LEVELS", _environment_value, _platform_all | _platform_xbox,
 		"New profiles start with every campaign level unlocked." },
 	{ "game.language", _config_string, "\"\"", "HALO_LANGUAGE", _environment_value, _platform_all,

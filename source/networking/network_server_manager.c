@@ -4425,8 +4425,12 @@ boolean server_needs_more_teams(
 			return FALSE;
 	}
 #endif
-	if (server->game.variant.universal_variant.teams
-		&& !network_game_solo_game())
+	/* port: a game that may start alone waits for both teams too once it
+	has two players: started on one team, it ended at once (an OpenCE
+	client's first settings put its player on the host's team for a few
+	seconds, and the start came then) */
+	if (network_rules_lobby_needs_both_teams(server->game.variant.universal_variant.teams != 0,
+		network_game_solo_game(), (long)server->game.player_count))
 	{
 		short player_count_by_team[NUMBER_OF_MULTIPLAYER_TEAMS] = { 0, 0 };
 		long player_index;
