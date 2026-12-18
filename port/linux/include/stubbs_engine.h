@@ -47,6 +47,8 @@ struct stubbs_special_attack
 	unsigned long object_group;
 	long ready_effect_index;
 	long throw_effect_index;
+	/* the effect as the part the attack took grows back (NONE for none) */
+	long regrow_effect_index;
 	real speed;
 	short cost;
 	short initial_count;

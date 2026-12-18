@@ -63,6 +63,8 @@ enum
 	hand regrown */
 	STUBBS_UNIT_ACTION_HAND_THROW = 1,
 	STUBBS_UNIT_ACTION_HAND_BACK = 4,
+	/* his head grown back: regrow-3, in Halo's unused13 slot (stubbs_mode.c) */
+	STUBBS_ANIMATION_SLOT_HEAD_REGROW = 54,
 
 	/* Stubbs's unit layout: the special attacks block */
 	STUBBS_UNIT_SPECIAL_ATTACKS_OFFSET = 0x33C,
@@ -73,6 +75,7 @@ enum
 	STUBBS_SPECIAL_ATTACK_MAXIMUM_COUNT_OFFSET = 0x04,
 	STUBBS_SPECIAL_ATTACK_INITIAL_COUNT_OFFSET = 0x08,
 	STUBBS_SPECIAL_ATTACK_REGENERATION_PERIOD_OFFSET = 0x10,
+	STUBBS_SPECIAL_ATTACK_REGROW_EFFECT_OFFSET = 0x2C,
 	STUBBS_SPECIAL_ATTACK_READY_EFFECT_OFFSET = 0x4C,
 	STUBBS_SPECIAL_ATTACK_THROW_EFFECT_OFFSET = 0x5C,
 	STUBBS_SPECIAL_ATTACK_SPEED_OFFSET = 0xA8,
@@ -328,6 +331,8 @@ static void stubbs_hand_on_arm(
 		on_arm);
 }
 
+static short stubbs_unit_play_class_animation(long unit_index, short slot);
+
 static void stubbs_hand_return(
 	short local_player_index,
 	boolean delete_hand)
@@ -351,7 +356,12 @@ static void stubbs_hand_return(
 			players_set_local_player_unit(local_player_index, local->origin_unit_index);
 			player_control_set_facing(local_player_index, &object_get(local->origin_unit_index)->object.forward);
 			if (attack)
+			{
 				stubbs_attack_region_shown(local->origin_unit_index, attack->region_name, TRUE);
+				stubbs_effect_new_on_unit(attack->regrow_effect_index, local->origin_unit_index);
+			}
+			/* (his regrow-3 animation, the head grown back: stubbs_mode.c) */
+			stubbs_unit_play_class_animation(local->origin_unit_index, STUBBS_ANIMATION_SLOT_HEAD_REGROW);
 		}
 		if (delete_hand && hand_unit_index != NONE && object_try_and_get(hand_unit_index))
 			object_delete(hand_unit_index);
@@ -368,6 +378,8 @@ static void stubbs_hand_return(
 		stubbs_hand_on_arm(local->origin_unit_index, TRUE);
 		/* (the hand regrown: his regrow-2 animation, in Halo's put-away slot) */
 		unit_animation_start_action(local->origin_unit_index, STUBBS_UNIT_ACTION_HAND_BACK);
+		if (attack)
+			stubbs_effect_new_on_unit(attack->regrow_effect_index, local->origin_unit_index);
 		/* (the hand back on his arm can be thrown again) */
 		if (attack && stubbs_engine_special_attack_get_count(local->origin_unit_index,
 			_stubbs_special_attack_hand) < attack->cost)
@@ -855,6 +867,7 @@ void stubbs_engine_note_unit_definition(
 		/* (a tag reference: its group, name, name length and tag index) */
 		attack->object_group = (unsigned long)content_s32(element + STUBBS_SPECIAL_ATTACK_OBJECT_OFFSET);
 		attack->object_definition_index = content_s32(element + STUBBS_SPECIAL_ATTACK_OBJECT_OFFSET + 0x0C);
+		attack->regrow_effect_index = content_s32(element + STUBBS_SPECIAL_ATTACK_REGROW_EFFECT_OFFSET + 0x0C);
 		attack->ready_effect_index = content_s32(element + STUBBS_SPECIAL_ATTACK_READY_EFFECT_OFFSET + 0x0C);
 		attack->throw_effect_index = content_s32(element + STUBBS_SPECIAL_ATTACK_THROW_EFFECT_OFFSET + 0x0C);
 		csmemcpy(&attack->speed, element + STUBBS_SPECIAL_ATTACK_SPEED_OFFSET, 4);
