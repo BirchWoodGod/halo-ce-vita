@@ -158,9 +158,6 @@ enum
 };
 
 #define CREDENTIALS_FILE "control_credentials.txt"
-/* a wrong token's answer, with what to do */
-#define TOKEN_NOT_RIGHT "the token is not right: use the one the server printed when its control panel first " \
-	"started (for a new one, delete " CREDENTIALS_FILE " in the data folder and restart the server)"
 #define ACCOUNTS_FILE "control_accounts.txt"
 /* the key the accounts' second factors are sealed with in ACCOUNTS_FILE: in
 the data folder, or where HALO_DEDICATED_CONTROL_TOTP_KEY_FILE says (a
@@ -1855,6 +1852,10 @@ static void warn_direct(struct connection *connection, const struct control_requ
 		"front: its token and session cookie cross the network unencrypted. Unless this is a private network such "
 		"as Tailscale, reach it through an SSH tunnel or a TLS reverse proxy instead (server/docs/admin.md)", address);
 }
+
+/* a wrong token's answer, with what to do */
+#define TOKEN_NOT_RIGHT "the token is not right: use the one the server printed when its control panel first " \
+	"started (for a new one, delete " CREDENTIALS_FILE " in the data folder and restart the server)"
 
 /* a token checked as the API checks one (the limits, Argon2id, the audit
 line for a wrong one): the credential's index, or -1 with the response
