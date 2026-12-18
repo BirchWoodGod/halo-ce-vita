@@ -767,6 +767,8 @@ static struct
 	{ 33, STUBBS_SET_STANDING, 67 }, /* signal attack: whistle */
 	{ 34, STUBBS_SET_STANDING, 68 }, /* warn: wave */
 	{ 46, STUBBS_SET_STANDING, 46 }, /* melee continuous: attack-0, flatulence */
+	{ 52, STUBBS_SET_STANDING, 39 }, /* unused11: his combo's second blow (stubbs_player.c) */
+	{ 53, STUBBS_SET_STANDING, 40 }, /* unused12: his combo's third blow */
 	{ 9, STUBBS_SET_BACK, 3 },
 	{ 10, STUBBS_SET_LEFT, 3 },
 	{ 11, STUBBS_SET_RIGHT, 3 },
@@ -1227,6 +1229,7 @@ void stubbs_mode_convert_tags(
 			continue;
 		stubbs_engine_note_unit_definition(instance, definition, base, tag_data_size);
 		stubbs_possession_note_unit_definition(instance, definition, base, tag_data_size);
+		stubbs_player_note_unit_definition(instance, definition, base, tag_data_size);
 		stubbs_unit_convert(definition, halo_part);
 		converted[kind]++;
 	}

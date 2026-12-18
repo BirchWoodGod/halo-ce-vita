@@ -30,6 +30,7 @@ const char *map_pack_menus(void) { return "stubbs"; }
 rewritten: nothing to note here) */
 void stubbs_engine_note_unit_definition(void) {}
 void stubbs_possession_note_unit_definition(void) {}
+void stubbs_player_note_unit_definition(void) {}
 void stubbs_engine_tags_new_map(void) {}
 void stubbs_possession_tags_new_map(void) {}
 void stubbs_player_tags_new_map(void) {}
