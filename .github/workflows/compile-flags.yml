@@ -91,8 +91,9 @@ jobs:
             build/linux/third_party
             build/macos/third_party
             build/windows/third_party
+            build/android/third_party
             build/bgfx
-          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/windows_build.py', 'tools/macos_build.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/windows_build.py', 'tools/macos_build.py', 'tools/android_build.py', 'port/android/patches/**', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
       - name: Compile flags
         if: steps.skip.outputs.skip != 'true'
         run: ${{ matrix.system == 'windows' && 'python' || 'python3' }} tools/compile_flags.py check
