@@ -81,6 +81,9 @@ enum
 
 	/* how many corrections are logged one by one, for each map or bsp */
 	MAXIMUM_LOGGED_CORRECTIONS = 64,
+	/* ... in Stubbs mode, whose maps' layouts are still being converted
+	(stubbs_mode.c): the rest are counted (tag_validate_logged_corrections) */
+	MAXIMUM_LOGGED_STUBBS_CORRECTIONS = 8,
 	MAXIMUM_MESSAGE_LENGTH = 512,
 
 	/* the claims: a bit for each byte of the largest tag cache a layout
@@ -1332,6 +1335,29 @@ static struct tag_block const *block_index_target(
 
 /* a field's most elements or bytes in the layout being checked: the one
 given (the field's), or the layout's own (tag_schema_layout's field_maximum) */
+/* how many corrections are logged one by one, for each map or bsp: fewer
+in Stubbs mode, whose maps' layouts are still being converted, the rest
+counted in one line (tag_validate_corrections_counted) */
+static long tag_validate_logged_corrections(
+	void)
+{
+	return map_kind_mode_on(MAP_KIND_STUBBS) ? MAXIMUM_LOGGED_STUBBS_CORRECTIONS : MAXIMUM_LOGGED_CORRECTIONS;
+}
+
+/* (Stubbs mode) the corrections past those logged, counted in one line */
+static void tag_validate_corrections_counted(
+	char const *what,
+	long corrections)
+{
+	char message[MAXIMUM_MESSAGE_LENGTH];
+
+	if (!map_kind_mode_on(MAP_KIND_STUBBS) || corrections <= MAXIMUM_LOGGED_STUBBS_CORRECTIONS)
+		return;
+	snprintf(message, sizeof(message), "the map '%s' has %ld corrections%s, the first %d logged (Stubbs mode)",
+		tag_validate_globals.map_name, corrections, what, (int)MAXIMUM_LOGGED_STUBBS_CORRECTIONS);
+	tag_validate_report(message);
+}
+
 /* the layout of the mode's maps: Stubbs's, Shadowrun's, else the Xbox's */
 static struct tag_schema_layout const *tag_validate_mode_layout(
 	void)
@@ -2057,6 +2083,7 @@ boolean tag_validate_tags_layout(
 		valid = FALSE;
 	}
 	tag_validate_globals.corrections = corrections;
+	tag_validate_corrections_counted("", corrections);
 	if (tag_validate_copies.count)
 	{
 		char message[MAXIMUM_MESSAGE_LENGTH];
@@ -2430,6 +2457,7 @@ boolean tag_validate_structure_bsp(
 			shared_overlaps_unchanged(&validation, tag_validate_tag_overlap_count);
 	}
 	tag_validate_globals.corrections += validation.corrections;
+	tag_validate_corrections_counted(" in a structure bsp", validation.corrections);
 
 	return !validation.refused;
 }
@@ -2547,13 +2575,14 @@ void tag_validate_correct(
 	}
 
 	validation->corrections++;
-	if (validation->corrections <= MAXIMUM_LOGGED_CORRECTIONS)
+	if (validation->corrections <= tag_validate_logged_corrections())
 	{
 		va_start(arguments, format);
 		validation_message(validation, "is corrected", format, arguments);
 		va_end(arguments);
 	}
-	else if (validation->corrections == MAXIMUM_LOGGED_CORRECTIONS + 1)
+	else if (validation->corrections == tag_validate_logged_corrections() + 1 &&
+		!map_kind_mode_on(MAP_KIND_STUBBS))
 	{
 		char message[MAXIMUM_MESSAGE_LENGTH];
 
