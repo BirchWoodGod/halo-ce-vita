@@ -44,6 +44,7 @@ tools/embed_assets.py embeds with them. Needs Pillow, NumPy and SciPy.
 
 import argparse
 import json
+import shutil
 import sys
 import zlib
 from pathlib import Path
@@ -611,6 +612,18 @@ def main() -> None:
     arguments = parser.parse_args()
     global OUTPUT, FONT, LETTER_MOVES
     OUTPUT, FONT, LETTER_MOVES = SETS[arguments.set]
+    # (what it reads, named before any work, #1101)
+    if not Path(arguments.map).is_file():
+        sys.exit(f"title_assets.py: no file at --map {arguments.map}: give it the Xbox's ui.map "
+                 "(maps/ui.map in a data folder)")
+    if not FONT.is_file():
+        sys.exit(f"title_assets.py: the {arguments.set} set's font is not at {FONT}"
+                 + (" (tools/title_font.py makes it)" if arguments.set == "classic" else ""))
+    missing = [str(TITLES / "svg" / svg) for svg in BACKGROUNDS.values() if not (TITLES / "svg" / svg).is_file()]
+    if missing:
+        sys.exit("title_assets.py: redraws missing: " + ", ".join(missing))
+    if BACKGROUNDS and not shutil.which("rsvg-convert"):
+        sys.exit("title_assets.py: needs rsvg-convert (librsvg) on the PATH for the redrawn backgrounds")
     xbox_map = XboxMap(Path(arguments.map))
     OUTPUT.mkdir(parents=True, exist_ok=True)
     for stale in OUTPUT.glob("*.png"):
