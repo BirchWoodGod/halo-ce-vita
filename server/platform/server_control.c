@@ -4391,11 +4391,12 @@ static void print_reach(int panel_wanted)
 	printf("\n"
 		"How to reach this server:\n");
 	if (control.console)
-		printf("  Commands       type them here. help lists them by task.\n");
+		printf("  Commands       type them here. help lists them.\n");
 	else
 	{
-		printf("  Commands       no console here (standard input is not a terminal): use the\n"
-			"                 control panel, or HALO_DEDICATED_CONSOLE=true where you can type.\n");
+		printf("  Commands       none typed here: standard input is not a terminal. %s,\n"
+			"                 or set HALO_DEDICATED_CONSOLE=true where you can type.\n",
+			control.listener >= 0 ? "Use the control panel" : "Turn on the control panel");
 	}
 	if (control.listener >= 0)
 	{
