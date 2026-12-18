@@ -2276,12 +2276,15 @@ void shadowrun_buy_menu_player_input(
 	weapon but a melee one could hit. Ours: the wheel's schemes opened by a
 	hold (5, 6 and 2004's) open it once it is held a moment, and a tap
 	melees; the schemes whose wheel is on other buttons (0, 4) melee with
-	it as Halo does; the toggle schemes (1 to 3) keep it the wheel's) */
+	it as Halo does; the toggle schemes (1 to 3) keep it the wheel's. With
+	shadowrun.gun_melee off (the host's in a network game) it is FASA's:
+	the wheel's alone, and only a melee weapon's fire swings, below) */
 	{
 		short scheme = slot_style ? shadowrun_mode_wheel_scheme() : 6;
+		boolean gun_melee = shadowrun_mode_option_boolean("shadowrun.gun_melee");
 
-		melee_free = scheme == 0 || scheme == 4;
-		melee_tap = scheme >= 5;
+		melee_free = gun_melee && (scheme == 0 || scheme == 4);
+		melee_tap = gun_melee && scheme >= 5;
 	}
 	if (melee_tap && new_tick)
 	{

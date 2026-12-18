@@ -5527,6 +5527,7 @@ static char const *const sr_settings_lines[] =
 	"#GAME",
 	"shadowrun.version", "shadowrun.campaign", "shadowrun.campaign_loadout", "shadowrun.dynamic_difficulty",
 	"shadowrun.ai_drops", "shadowrun.unused_enemies", "shadowrun.summon_elemental", "shadowrun.tree_of_life",
+	"shadowrun.gun_melee",
 	"#EXTRAS",
 	"@sr_loadout", "@sr_enemies", "@sr_recording", "@sr_item", "@sr_teleport",
 	NULL

@@ -2280,6 +2280,12 @@ static const struct config_setting config_settings[] =
 		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: the enemies its maps have but never place: two\n"
 		"Ninjas in The Artifact, two teleporting marines in sp2's office." },
+	{ "shadowrun.gun_melee", _config_boolean, "true", "HALO_SHADOWRUN_GUN_MELEE", _environment_value,
+		_platform_desktop | _platform_when_used,
+		"Shadowrun mode only: melee with any weapon, on by default (a tap of\n"
+		"melee swings; held, it opens the item wheel). Off plays as FASA's builds\n"
+		"did: B never swings a gun, only the katana's and razorclaws' fire.\n"
+		"In a network game the host's is played." },
 	{ "shadowrun.campaign", _config_string, "\"artifact\"", "HALO_SHADOWRUN_CAMPAIGN", _environment_value,
 		_platform_desktop | _platform_when_used,
 		"Shadowrun mode only: the level LOAD CAMPAIGN plays: \"artifact\" The\n"

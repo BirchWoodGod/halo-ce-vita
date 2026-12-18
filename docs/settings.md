@@ -174,6 +174,10 @@ overrides the file.
 
 Every setting, with its environment variable and default, is in [port/linux/README.md](../port/linux/README.md#settings).
 
+## Shadowrun
+
+`shadowrun.gun_melee` (Shadowrun mode only) is on by default: a tap of melee swings any weapon, and holding it opens the item wheel. It is a hybrid fix: Shadowrun is built on Halo, and players coming from Halo expect B to melee. FASA's Shadowrun had no melee attack with guns; close combat was the melee weapons' job, the katana and razorclaws, which attack with fire. Turn it off to play it that way. In a network game the host's setting is played.
+
 ## Preset
 
 `display.preset` sets how the game looks and what it costs to draw, all at
