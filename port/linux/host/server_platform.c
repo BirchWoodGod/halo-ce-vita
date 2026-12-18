@@ -271,12 +271,9 @@ static int start_for_setup(void)
 	{
 		return 0;
 	}
+	/* (none to host until then: server_arguments says what to do) */
 	if (!setup_playlist(playlist, sizeof(playlist)))
-	{
-		fprintf(stderr, "\nNo playlist: HALO_DEDICATED is not set, and the data folder's playlists folder has none.\n"
-			"Copy the server's playlists folder into the data folder.\n\n");
 		return 0;
-	}
 #ifdef _WIN32
 	{
 		char variable[320];
