@@ -579,6 +579,7 @@ symbols in this file:
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "follow_camera.h" /* port: port/linux/game/follow_camera.c */
 #include "late_join.h" /* port: port/linux/game/late_join.c */
+#include "host_rules.h" /* port: port/linux/game/host_rules.c */
 #ifdef HALO_CONSOLE_MATCH_LIGHT_LIMITS
 #include "match_light_limits.h" /* port: the original Xbox's match light rule */
 #endif
@@ -10138,6 +10139,11 @@ static void game_engine_update_item_spawn(
 			{
 				respawn_period = respawn_time * TICKS_PER_SECOND;
 			}
+			/* port: the host's item respawn, for every weapon and powerup of
+			the map (network.item_respawn, host_rules.c; 0, the default,
+			keeps the map's) */
+			if (host_rules_item_respawn_ticks() > 0)
+				respawn_period = host_rules_item_respawn_ticks();
 
 			if (game_time_get() % respawn_period == 0
 #ifndef HALO_CONSOLE_NO_FORGE
@@ -10643,6 +10649,12 @@ boolean game_engine_should_spawn_player(
 		/* port: a late joiner waits for the next game, where the host's rule
 		says so (late_join.c; off by default) */
 		else if (late_join_holds(player_index))
+		{
+			should_spawn = FALSE;
+		}
+		/* port: the host's own players watch, where it spectates
+		(network.host_spectates, host_rules.c; off by default) */
+		else if (host_rules_host_spectates(player_index))
 		{
 			should_spawn = FALSE;
 		}
