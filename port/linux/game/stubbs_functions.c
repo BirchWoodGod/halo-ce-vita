@@ -159,6 +159,9 @@ static struct stubbs_function stubbs_functions[] =
 	STUBBS_FUNCTION("ai_end_flee", _hs_type_void, 1, NULL, { _hs_type_ai }),
 	STUBBS_FUNCTION("objects_distance", _hs_type_real, 2, NULL, { _hs_type_object_list, _hs_type_object }),
 	STUBBS_FUNCTION("player_action_test_possess", _hs_type_boolean, 0, NULL, { 0 }),
+	/* (in the retail game's table, though no map calls them) */
+	STUBBS_FUNCTION("player_action_test_limb_tear", _hs_type_boolean, 0, NULL, { 0 }),
+	STUBBS_FUNCTION("player_action_test_limb_tear_enabled", _hs_type_boolean, 0, NULL, { 0 }),
 	STUBBS_FUNCTION("breakable_surfaces_broken", _hs_type_boolean, 1, NULL, { _hs_type_string }),
 	STUBBS_FUNCTION("ui_map_first_load", _hs_type_boolean, 0, NULL, { 0 }),
 	STUBBS_FUNCTION("main_menu_show", _hs_type_void, 0, NULL, { 0 }),
@@ -342,6 +345,7 @@ enum
 	_stubbs_action_dance_left_bit,
 	_stubbs_action_dance_right_bit,
 	_stubbs_action_abandon_bit,
+	_stubbs_action_limb_tear_bit,
 };
 
 /* how far the stick goes before a dance step counts (and it must be the
@@ -406,6 +410,12 @@ void stubbs_functions_action_reset(
 {
 	stubbs_action_flags = 0;
 }
+
+void stubbs_functions_action_note_limb_tear(
+	void)
+{
+	stubbs_action_flags |= FLAG(_stubbs_action_limb_tear_bit);
+}
 #endif
 
 /* the action tests by name, and what each is true for (the retail game's
@@ -442,6 +452,9 @@ static struct
 	{ "player_action_test_vehicle_enter", _stubbs_action_action_bit },
 	{ "player_action_test_whistle_enabled", NONE },
 	{ "player_action_test_shove_enabled", NONE },
+	/* (a limb tear started: stubbs_horde.c) */
+	{ "player_action_test_limb_tear", _stubbs_action_limb_tear_bit },
+	{ "player_action_test_limb_tear_enabled", NONE },
 };
 
 /* returns TRUE once it has returned the call's value */

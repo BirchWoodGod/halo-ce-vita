@@ -2632,6 +2632,20 @@ static void object_destroy_region(
 	return;
 }
 
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+/* port: a region torn off by Stubbs's limb tear, as one destroyed by damage
+(Stubbs mode only: port/linux/game/stubbs_horde.c) */
+void stubbs_object_destroy_region(
+	long object_index,
+	short region_index,
+	long attacker_object_index)
+{
+	stubbs_region_attacker_object_index = attacker_object_index;
+	object_destroy_region(object_index, region_index);
+	stubbs_region_attacker_object_index = NONE;
+}
+#endif
+
 static void area_of_effect_cause_damage_to_object(
 	struct damage_data *damage,
 	long object_index,

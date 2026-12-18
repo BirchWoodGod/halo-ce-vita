@@ -53,6 +53,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "units/units.h"
 #include "units/unit_definitions.h"
 #include "units/bipeds.h"
+#include "items/weapon_definitions.h"
+#include "cseries/xbox_address.h"
 #include "game/game.h"
 #include "game/game_allegiance.h"
 #include "game/players.h"
@@ -897,16 +899,20 @@ enum
 };
 
 /* a collision region as stubbs_mode.c rewrites it: Halo's 0x54 bytes, with
-Stubbs's stun time in Halo's unused bytes after the damage threshold */
+Stubbs's stun time, limb and limb weapon in Halo's unused bytes */
 struct stubbs_collision_region
 {
 	char name[TAG_STRING_LENGTH+1];
 	unsigned long flags;
-	long unused0;
+	/* (the limb tear's: the limb this region is, 0 none, 1 the left arm, 2
+	the right, 3 the head; how likely a tear takes it, in thousandths) */
+	short limb;
+	short tear_weight;
 	real damage_threshold;
 	real stun_time_lower;
 	real stun_time_upper;
-	long unused1;
+	/* (the weapon the torn limb becomes: a tag index, NONE for none) */
+	long limb_weapon_index;
 	struct tag_reference destroyed_effect;
 	struct tag_block permutations;
 };
@@ -1223,6 +1229,480 @@ static void knockouts_update(
 }
 
 
+/* ---------- the limb tear
+
+The retail game's: Stubbs, empty-handed, takes hold of a knocked-out or
+stunned human (one whose scripts let him lose regions) and tears off a
+limb. A region of the human's collision model that is a limb (the left
+arm, the right arm or the head) and is still on is picked at random by its
+likelihood. Both play the paired animations for it (the moves two units
+play together: stubbs_mode.c keeps them), Stubbs's part and the human's
+from the pair of the same name ('zm' a man's, 'zl' the maul boss's), lined
+up from Stubbs's place and facing. At the human's key frame the region is
+torn off (as if destroyed, its stun with it), and the limb's weapon goes
+into Stubbs's hands. The scripts' (player_action_test_limb_tear) is true
+from the start.
+
+In the maps only the left arm has tear animations (a man's, and the maul
+boss's); a limb with no weapon still goes. Not in the game state: a saved game
+loaded mid-tear forgets it (the torn limb and the weapon are objects, which
+the state keeps). Still to do: the retail game's tear of a sleeping human
+taken from behind, and the limb weapon's permutation that matches his
+clothes (its default is used). */
+
+enum
+{
+	MAXIMUM_TEARS = 4,
+	TEAR_LIMB_LEFT_ARM = 1,
+	TEAR_LIMB_HEAD = 3,
+	/* the tear-left, tear-right and tear-head slots of a pair's animations */
+	TEAR_PAIR_SLOT_FIRST = 9,
+	/* a seat's paired action (0x40 bytes) */
+	STUBBS_SEAT_PAIR_SIZE = 0x40,
+	STUBBS_SEAT_PAIR_ROLE_OFFSET = 0x04,
+	STUBBS_SEAT_PAIR_NAME_OFFSET = 0x08,
+	STUBBS_SEAT_PAIR_ANIMATIONS_OFFSET = 0x34,
+	/* (past the longer animation's end, the tear ends anyway) */
+	TEAR_EXTRA_TICKS = 15,
+};
+
+struct horde_tear
+{
+	long stubbs_unit_index; /* NONE when free */
+	long victim_unit_index;
+	short region_index;
+	short stubbs_animation_index;
+	short victim_animation_index;
+	short victim_key_frame;
+	long stubbs_graph_index;
+	long victim_graph_index;
+	long started_tick;
+	long end_tick;
+	boolean torn;
+};
+
+static struct horde_tear tears[MAXIMUM_TEARS] =
+{
+	{ NONE }, { NONE }, { NONE }, { NONE },
+};
+
+static struct horde_tear *tear_of_unit(
+	long unit_index)
+{
+	long index;
+
+	for (index = 0; index < MAXIMUM_TEARS; index++)
+	{
+		if (tears[index].stubbs_unit_index != NONE &&
+			(tears[index].stubbs_unit_index == unit_index || tears[index].victim_unit_index == unit_index))
+		{
+			return &tears[index];
+		}
+	}
+	return NULL;
+}
+
+/* a unit's graph, and the pairs of its seat (else of the first seat that
+has any): FALSE for none */
+static boolean tear_unit_pairs(
+	long unit_index,
+	long *graph_index,
+	unsigned long *count,
+	unsigned long *address)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	struct animation_graph *graph;
+	short seat_index;
+
+	*graph_index = unit_definition_get(unit->definition_index)->object.animation_graph.index;
+	if (*graph_index == NONE)
+		return FALSE;
+	if (stubbs_mode_animation_seat_pairs(*graph_index, unit->unit.animation.seat_index, count, address))
+		return TRUE;
+	graph = animation_graph_definition_get(*graph_index);
+	for (seat_index = 0; seat_index < (short)graph->unit_seats.count; seat_index++)
+	{
+		if (stubbs_mode_animation_seat_pairs(*graph_index, seat_index, count, address))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* a pair's animation for a slot: NONE for none */
+static short tear_pair_animation(
+	unsigned char const *pair,
+	short slot,
+	long graph_index)
+{
+	unsigned long count, address;
+	short animation_index;
+	short const *animations;
+
+	memcpy(&count, pair + STUBBS_SEAT_PAIR_ANIMATIONS_OFFSET, 4);
+	memcpy(&address, pair + STUBBS_SEAT_PAIR_ANIMATIONS_OFFSET + 4, 4);
+	if (slot < 0 || (unsigned long)slot >= count || count > 0x100 || !address)
+		return NONE;
+	animations = xbox_pointer(address);
+	animation_index = animations[slot];
+	if (!VALID_INDEX(animation_index, animation_graph_definition_get(graph_index)->animations.count))
+		return NONE;
+	return animation_index;
+}
+
+/* the paired animations of Stubbs's part (role 0) and the victim's (role
+1) in a slot, from the first of Stubbs's pairs the victim has too */
+static boolean tear_find_animations(
+	struct horde_tear *tear,
+	short slot)
+{
+	unsigned long stubbs_count, stubbs_address, victim_count, victim_address, index, other;
+	unsigned char const *stubbs_pairs, *victim_pairs;
+
+	if (!tear_unit_pairs(tear->stubbs_unit_index, &tear->stubbs_graph_index, &stubbs_count, &stubbs_address) ||
+		!tear_unit_pairs(tear->victim_unit_index, &tear->victim_graph_index, &victim_count, &victim_address) ||
+		stubbs_count > 0x100 || victim_count > 0x100)
+	{
+		return FALSE;
+	}
+	stubbs_pairs = xbox_pointer(stubbs_address);
+	victim_pairs = xbox_pointer(victim_address);
+	for (index = 0; index < stubbs_count; index++)
+	{
+		unsigned char const *pair = stubbs_pairs + index * STUBBS_SEAT_PAIR_SIZE;
+		short role;
+
+		memcpy(&role, pair + STUBBS_SEAT_PAIR_ROLE_OFFSET, 2);
+		if (role != 0)
+			continue;
+		tear->stubbs_animation_index = tear_pair_animation(pair, slot, tear->stubbs_graph_index);
+		if (tear->stubbs_animation_index == NONE)
+			continue;
+		for (other = 0; other < victim_count; other++)
+		{
+			unsigned char const *victim_pair = victim_pairs + other * STUBBS_SEAT_PAIR_SIZE;
+
+			memcpy(&role, victim_pair + STUBBS_SEAT_PAIR_ROLE_OFFSET, 2);
+			if (role != 1 || strncmp((char const *)pair + STUBBS_SEAT_PAIR_NAME_OFFSET,
+				(char const *)victim_pair + STUBBS_SEAT_PAIR_NAME_OFFSET, TAG_STRING_LENGTH))
+			{
+				continue;
+			}
+			tear->victim_animation_index = tear_pair_animation(victim_pair, slot, tear->victim_graph_index);
+			if (tear->victim_animation_index != NONE)
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* the limb a tear takes: a region still on, picked by its likelihood among
+the ones with paired animations for both; FALSE for none */
+static boolean tear_choose_region(
+	struct horde_tear *tear)
+{
+	struct object_datum *victim = object_get(tear->victim_unit_index);
+	struct object_definition *definition = object_definition_get(victim->definition_index);
+	struct collision_model *collision_model;
+	long total = 0, pick;
+	short region_index;
+
+	if (definition->object.collision_model.index == NONE)
+		return FALSE;
+	collision_model = collision_model_definition_get(definition->object.collision_model.index);
+	for (region_index = 0; region_index < (short)MIN(collision_model->resistance.regions.count, 32); region_index++)
+	{
+		struct stubbs_collision_region const *region =
+			TAG_BLOCK_GET_ELEMENT(&collision_model->resistance.regions, region_index, struct stubbs_collision_region);
+
+		if (!TEST_FLAG(victim->object.regions_destroyed_flags, region_index) && region->tear_weight > 0 &&
+			region->limb >= TEAR_LIMB_LEFT_ARM && region->limb <= TEAR_LIMB_HEAD)
+		{
+			total += region->tear_weight;
+		}
+	}
+	if (total <= 0)
+		return FALSE;
+	pick = (long)(real_random_range(0.f, (real)total));
+	for (region_index = 0; region_index < (short)MIN(collision_model->resistance.regions.count, 32); region_index++)
+	{
+		struct stubbs_collision_region const *region =
+			TAG_BLOCK_GET_ELEMENT(&collision_model->resistance.regions, region_index, struct stubbs_collision_region);
+
+		if (TEST_FLAG(victim->object.regions_destroyed_flags, region_index) || region->tear_weight <= 0 ||
+			region->limb < TEAR_LIMB_LEFT_ARM || region->limb > TEAR_LIMB_HEAD)
+		{
+			continue;
+		}
+		pick -= region->tear_weight;
+		if (pick < 0 && tear_find_animations(tear, (short)(TEAR_PAIR_SLOT_FIRST + region->limb - TEAR_LIMB_LEFT_ARM)))
+		{
+			tear->region_index = region_index;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* a unit's part in the tear, as a custom animation from the shared place */
+static void tear_animation_start(
+	long unit_index,
+	long graph_index,
+	short animation_index,
+	real_point3d const *position,
+	real_vector3d const *forward)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	real_vector3d up = { 0.f, 0.f, 1.f };
+
+	object_start_interpolation(unit_index, 6);
+	object_set_position(unit_index, position, forward, &up);
+	unit->unit.desired_facing_vector = *forward;
+	unit->unit.desired_aiming_vector = *forward;
+	unit->unit.desired_looking_vector = *forward;
+	unit->unit.animation.state = _unit_state_user_animation;
+	unit_set_animation_external(unit_index, graph_index, animation_index);
+}
+
+/* whether Stubbs can tear a limb off this unit now */
+static boolean tear_can_start(
+	long stubbs_index,
+	long victim_index)
+{
+	struct biped_datum *stubbs = horde_living_biped(stubbs_index);
+	struct biped_datum *victim = horde_living_biped(victim_index);
+	real_vector3d delta;
+	real distance;
+	long index;
+
+	if (!stubbs || !victim || stubbs_index == victim_index || tear_of_unit(stubbs_index) || tear_of_unit(victim_index))
+		return FALSE;
+	/* (empty-handed) */
+	if (stubbs->unit.current_weapon_index != NONE &&
+		stubbs->unit.weapon_object_indices[stubbs->unit.current_weapon_index] != NONE)
+	{
+		return FALSE;
+	}
+	if (stubbs_engine_unit_is_thrown(stubbs_index))
+		return FALSE;
+	/* (any team's: only the humans' limbs can be torn, by their regions'
+	likelihoods and the paired animations) */
+	if (victim->unit.player_index != NONE)
+		return FALSE;
+	if (victim->object.parent_object_index != NONE || stubbs->object.parent_object_index != NONE)
+		return FALSE;
+	/* (the scripts' objects_cannot_lose_regions: stubbs_functions.c) */
+	if (stubbs_functions_object_cannot(victim_index, _stubbs_object_cannot_lose_regions_bit))
+		return FALSE;
+	/* (knocked out, or stunned by a lost region) */
+	index = knockout_find(victim_index);
+	if (index == NONE || (knockouts->entries[index].kind != STUBBS_STUN_KNOCKED_OUT &&
+		knockouts->entries[index].kind != STUBBS_STUN_REGION))
+	{
+		return FALSE;
+	}
+	vector_from_points3d(&stubbs->object.bounding_sphere_center, &victim->object.bounding_sphere_center, &delta);
+	distance = normalize3d(&delta);
+	if (distance > stubbs->object.bounding_sphere_radius + victim->object.bounding_sphere_radius + EAT_REACH)
+		return FALSE;
+	{
+		real_vector3d facing = stubbs->object.forward;
+
+		if (stubbs->unit.player_index != NONE)
+		{
+			facing = stubbs->unit.aiming_vector;
+			facing.k = 0.f;
+			if (normalize3d(&facing) == 0.f)
+				facing = stubbs->object.forward;
+		}
+		if (dot_product3d(&facing, &delta) < 0.5f)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+static long tear_find_victim(
+	long stubbs_index)
+{
+	struct unit_datum *stubbs = unit_try_and_get(stubbs_index);
+	long object_indices[16];
+	long best = NONE;
+	real best_distance = 0.f;
+	short count, number;
+
+	if (!stubbs)
+		return NONE;
+	count = objects_in_sphere(
+		0,
+		_object_mask_biped,
+		&stubbs->object.location,
+		&stubbs->object.bounding_sphere_center,
+		stubbs->object.bounding_sphere_radius + 1.5f,
+		object_indices,
+		NUMBEROF(object_indices));
+	for (number = 0; number < count; number++)
+	{
+		real distance;
+
+		if (!tear_can_start(stubbs_index, object_indices[number]))
+			continue;
+		distance = distance_squared3d(&stubbs->object.bounding_sphere_center,
+			&object_get(object_indices[number])->object.bounding_sphere_center);
+		if (best == NONE || distance < best_distance)
+		{
+			best = object_indices[number];
+			best_distance = distance;
+		}
+	}
+	return best;
+}
+
+static boolean tear_start(
+	long stubbs_index,
+	long victim_index)
+{
+	struct horde_tear *tear = NULL;
+	struct unit_datum *stubbs = unit_get(stubbs_index);
+	struct unit_datum *victim = unit_get(victim_index);
+	struct animation_graph *graph;
+	struct animation const *animation;
+	real_vector3d forward;
+	real_point3d position;
+	long index;
+
+	for (index = 0; index < MAXIMUM_TEARS && !tear; index++)
+	{
+		if (tears[index].stubbs_unit_index == NONE)
+			tear = &tears[index];
+	}
+	if (!tear)
+		return FALSE;
+	tear->stubbs_unit_index = stubbs_index;
+	tear->victim_unit_index = victim_index;
+	if (!tear_choose_region(tear))
+	{
+		tear->stubbs_unit_index = NONE;
+		return FALSE;
+	}
+	/* (his stun ends: the tear holds him now) */
+	index = knockout_find(victim_index);
+	if (index != NONE)
+		knockouts->entries[index].object_index = NONE;
+	if (victim->unit.actor_index != NONE && actor_try_and_get(victim->unit.actor_index))
+		actor_braindead(victim->unit.actor_index, TRUE);
+	/* (both from Stubbs's place, facing the victim) */
+	position = stubbs->object.position;
+	vector_from_points3d(&stubbs->object.position, &victim->object.position, &forward);
+	forward.k = 0.f;
+	if (normalize3d(&forward) == 0.f)
+		forward = stubbs->object.forward;
+	tear_animation_start(stubbs_index, tear->stubbs_graph_index, tear->stubbs_animation_index, &position, &forward);
+	tear_animation_start(victim_index, tear->victim_graph_index, tear->victim_animation_index, &position, &forward);
+	graph = animation_graph_definition_get(tear->victim_graph_index);
+	animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, tear->victim_animation_index, struct animation);
+	tear->victim_key_frame = animation->private_key_frame_index > 0 ? animation->private_key_frame_index :
+		(short)(animation->frame_count / 2);
+	tear->end_tick = animation->frame_count;
+	graph = animation_graph_definition_get(tear->stubbs_graph_index);
+	animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, tear->stubbs_animation_index, struct animation);
+	if (animation->frame_count > tear->end_tick)
+		tear->end_tick = animation->frame_count;
+	tear->started_tick = game_time_get();
+	tear->end_tick += tear->started_tick + TEAR_EXTRA_TICKS;
+	tear->torn = FALSE;
+	stubbs_functions_action_note_limb_tear();
+	stubbs_mode_log("limb tear: unit 0x%04lX takes hold of unit 0x%04lX (region %d, %s)",
+		stubbs_index & UNSIGNED_SHORT_MAX, victim_index & UNSIGNED_SHORT_MAX, (int)tear->region_index,
+		TAG_BLOCK_GET_ELEMENT(&graph->animations, tear->stubbs_animation_index, struct animation)->name);
+	return TRUE;
+}
+
+/* the key frame: the region torn off, its weapon in Stubbs's hands */
+static void tear_limb(
+	struct horde_tear *tear)
+{
+	struct object_datum *victim = object_get(tear->victim_unit_index);
+	struct object_definition *definition = object_definition_get(victim->definition_index);
+	struct stubbs_collision_region const *region;
+	long weapon_definition_index, weapon_index = NONE;
+
+	tear->torn = TRUE;
+	if (definition->object.collision_model.index == NONE)
+		return;
+	region = TAG_BLOCK_GET_ELEMENT(&collision_model_definition_get(definition->object.collision_model.index)->resistance.regions,
+		tear->region_index, struct stubbs_collision_region);
+	weapon_definition_index = region->limb_weapon_index;
+	if (weapon_definition_index != NONE && tag_index_is_group(weapon_definition_index, WEAPON_DEFINITION_TAG))
+	{
+		struct object_placement_data placement;
+
+		object_placement_data_new(&placement, weapon_definition_index, tear->stubbs_unit_index);
+		weapon_index = object_new(&placement);
+		if (weapon_index != NONE &&
+			(object_get(weapon_index)->object.type != _object_type_weapon ||
+			!unit_add_weapon_to_inventory(tear->stubbs_unit_index, weapon_index, _unit_add_weapon_replace)))
+		{
+			object_delete(weapon_index);
+			weapon_index = NONE;
+		}
+	}
+	stubbs_object_destroy_region(tear->victim_unit_index, tear->region_index, tear->stubbs_unit_index);
+	stubbs_mode_log("limb tear: unit 0x%04lX tears region %d off unit 0x%04lX%s",
+		tear->stubbs_unit_index & UNSIGNED_SHORT_MAX, (int)tear->region_index,
+		tear->victim_unit_index & UNSIGNED_SHORT_MAX, weapon_index != NONE ? ", and holds it" : "");
+}
+
+static void tear_end(
+	struct horde_tear *tear)
+{
+	struct unit_datum *stubbs = unit_try_and_get(tear->stubbs_unit_index);
+	struct unit_datum *victim = unit_try_and_get(tear->victim_unit_index);
+
+	if (stubbs && stubbs->object.animation.state.index == tear->stubbs_animation_index)
+		unit_stop_custom_animation(tear->stubbs_unit_index);
+	if (victim && !TEST_FLAG(victim->object.damage_flags, _object_dead_bit))
+	{
+		if (victim->object.animation.state.index == tear->victim_animation_index)
+			unit_stop_custom_animation(tear->victim_unit_index);
+		if (victim->unit.actor_index != NONE && actor_try_and_get(victim->unit.actor_index))
+			actor_braindead(victim->unit.actor_index, FALSE);
+	}
+	tear->stubbs_unit_index = NONE;
+}
+
+static void tears_update(
+	void)
+{
+	long index, tick = game_time_get();
+
+	for (index = 0; index < MAXIMUM_TEARS; index++)
+	{
+		struct horde_tear *tear = &tears[index];
+		struct unit_datum *stubbs, *victim;
+
+		if (tear->stubbs_unit_index == NONE)
+			continue;
+		stubbs = unit_try_and_get(tear->stubbs_unit_index);
+		victim = unit_try_and_get(tear->victim_unit_index);
+		if (!stubbs || !victim || TEST_FLAG(stubbs->object.damage_flags, _object_dead_bit) || tick >= tear->end_tick)
+		{
+			tear_end(tear);
+			continue;
+		}
+		if (!tear->torn && !TEST_FLAG(victim->object.damage_flags, _object_dead_bit) &&
+			(victim->object.animation.state.index != tear->victim_animation_index ||
+			victim->object.animation.state.frame_index >= tear->victim_key_frame))
+		{
+			tear_limb(tear);
+		}
+		/* (done when Stubbs's part is: his animation over) */
+		if (tear->torn && (stubbs->unit.animation.state != _unit_state_user_animation ||
+			stubbs->object.animation.state.index != tear->stubbs_animation_index))
+		{
+			tear_end(tear);
+		}
+	}
+}
+
 void stubbs_horde_update(
 	void)
 {
@@ -1231,6 +1711,7 @@ void stubbs_horde_update(
 	knockouts_update();
 	if (!horde_begin())
 		return;
+	tears_update();
 	tick = game_time_get();
 	horde_eats_update(tick);
 	horde_bodies_update(tick);
@@ -1248,12 +1729,16 @@ boolean stubbs_horde_player_action(
 	player = player_get(player_index);
 	if (player->unit_index == NONE)
 		return FALSE;
-	if (horde_eat_of_unit(player->unit_index))
+	if (horde_eat_of_unit(player->unit_index) || tear_of_unit(player->unit_index))
 		return TRUE;
+	/* (the retail game's order: his brains first, else a limb) */
 	victim = horde_find_victim(player->unit_index);
+	if (victim != NONE)
+		return horde_eat_start(player_index, player->unit_index, victim);
+	victim = tear_find_victim(player->unit_index);
 	if (victim == NONE)
 		return FALSE;
-	return horde_eat_start(player_index, player->unit_index, victim);
+	return tear_start(player->unit_index, victim);
 }
 
 void stubbs_horde_unit_damaged_to_death(
