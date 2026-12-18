@@ -129,7 +129,7 @@ client need the same check first.
 
 ## The test certificate
 
-Command's `tools/test_server_badge.py` makes it byte for byte, and puma's
+Command's `tools/test_server_badge.py` (since removed) made it byte for byte, and puma's
 `test_server_badges.py` reads it. It is a developer certificate labeled
 `Milenko`, issued 1790000000 and good until 1821536000, for the server key
 from the seed SHA-256(`chupathingy test server key`), signed with the test
