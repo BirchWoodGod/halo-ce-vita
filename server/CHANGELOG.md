@@ -11,6 +11,27 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- `help` (and `sv_help`) lists the commands by task, with an example for
+  each; `help maps` or `help kick` shows one part. `--help` is grouped the
+  same way.
+- At start the server says how to reach it: where to type commands, the
+  control panel's address and where its token is.
+- `chupathingyce-server cmd <command>` sends a command to the server
+  running from the same data folder, with no token to copy. The control
+  token is kept in `control_token.txt`, readable by the server's account
+  alone: `chupathingyce-server token` shows it, `token reset` makes a new
+  one, and the running server takes it at once.
+- Error messages say what to do next: which list to look at, which help to
+  read, or which setting to change.
+- `welcome_everyone`: when on, the welcome reaches every player, Custom
+  Edition and OpenCE players too, and `ce_welcome` and
+  `opence_welcome_text` take its place for theirs when set. Off unless set,
+  so running servers keep what they do; a new server set up in the control
+  panel has it on.
+- The control panel's Log tab has a box to run a command, and the account
+  pages use plainer words.
+- A quick start for running your own server: [docs/quickstart.md](docs/quickstart.md).
+
 - As a game starts, the log says how long each machine took to load the
   map, then the whole wait and which machine everyone waited for (the server
   itself when it took longest). A machine left out for still loading is
