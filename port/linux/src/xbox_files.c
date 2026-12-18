@@ -873,6 +873,17 @@ int platform_game_assets_present(const char *pack, char *game, unsigned long gam
 	return 1;
 }
 
+/* the rest of the path of a file read by a name of its own (below), the
+calling thread's: in the block the port keeps for each thread on a console
+whose executables have no thread-local storage (the Wii U's) */
+typedef char game_assets_alias_rest_t[80];
+#ifdef HALO_CONSOLE_NO_THREAD_LOCAL
+PLATFORM_THREAD_LOCAL_SLOT(game_assets_alias_rest_t, game_assets_alias_rest)
+#define game_assets_alias_rest (*game_assets_alias_rest_slot())
+#else
+static __thread game_assets_alias_rest_t game_assets_alias_rest;
+#endif
+
 /* d:\maps_<pack>\... of a game in assets_<game>: its assets_<game>/maps,
 where the data root has it. The rest of the path after the folder in rest */
 static void translate_game_assets(const char *cursor, char *resolved, unsigned long size, const char **rest)
@@ -887,7 +898,6 @@ static void translate_game_assets(const char *cursor, char *resolved, unsigned l
 		;
 	{
 		/* (a file read by a name of its own: the rest is its own name) */
-		static __thread char alias_rest[80];
 		char alias_file[64];
 
 		alias_file[0] = 0;
@@ -896,8 +906,8 @@ static void translate_game_assets(const char *cursor, char *resolved, unsigned l
 			*rest = cursor + length;
 			if (alias_file[0])
 			{
-				snprintf(alias_rest, sizeof(alias_rest), "/%s", alias_file);
-				*rest = alias_rest;
+				snprintf(game_assets_alias_rest, sizeof(game_assets_alias_rest), "/%s", alias_file);
+				*rest = game_assets_alias_rest;
 			}
 		}
 	}
