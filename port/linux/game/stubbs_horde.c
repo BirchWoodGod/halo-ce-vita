@@ -1231,8 +1231,8 @@ static void knockouts_update(
 
 /* ---------- the limb tear
 
-The retail game's: Stubbs, empty-handed, takes hold of a knocked-out or
-stunned human (one whose scripts let him lose regions) and tears off a
+The retail game's: Stubbs, empty-handed, takes hold of a knocked-out,
+stunned or unsuspecting human (one whose scripts let him lose regions) and tears off a
 limb. A region of the human's collision model that is a limb (the left
 arm, the right arm or the head) and is still on is picked at random by its
 likelihood. Both play the paired animations for it (the moves two units
@@ -1246,9 +1246,10 @@ from the start.
 In the maps only the left arm has tear animations (a man's, and the maul
 boss's); a limb with no weapon still goes. Not in the game state: a saved game
 loaded mid-tear forgets it (the torn limb and the weapon are objects, which
-the state keeps). Still to do: the retail game's tear of a sleeping human
-taken from behind, and the limb weapon's permutation that matches his
-clothes (its default is used). */
+the state keeps). A human with no stun
+can be torn when he is taken unawares (tear_victim_unsuspecting). Still to
+do: the limb weapon's permutation that matches his clothes (its default is
+used). */
 
 enum
 {
@@ -1463,6 +1464,35 @@ static void tear_animation_start(
 	unit_set_animation_external(unit_index, graph_index, animation_index);
 }
 
+/* the retail game's test for a human with no stun: whether he is taken
+unawares. It is Halo's unit_unsuspecting (units.c) as Stubbs has it: from
+behind him (he faces away from Stubbs), or asleep, or from well above (the
+way to him more than 0.6 down); never a unit whose definition says it is
+never unsuspecting. Unlike Halo's, the way is normalized and his facing is
+his body's, not where he looks. */
+static boolean tear_victim_unsuspecting(
+	long victim_index,
+	real_point3d const *stubbs_position)
+{
+	struct unit_datum *victim = unit_try_and_get(victim_index);
+	struct unit_definition *definition;
+	real_vector3d direction;
+
+	if (!victim || victim->object.type != _object_type_biped)
+		return FALSE;
+	definition = unit_definition_get(victim->definition_index);
+	if (TEST_FLAG(definition->unit.flags, _unit_never_unsuspecting_bit))
+		return FALSE;
+	vector_from_points3d(stubbs_position, &victim->object.bounding_sphere_center, &direction);
+	normalize3d(&direction);
+	if (direction.k < -0.6f)
+		return TRUE;
+	if (dot_product3d(&direction, &victim->object.forward) > 0.f)
+		return TRUE;
+	return victim->object.parent_object_index == NONE &&
+		victim->unit.animation.base_seat_index == _unit_base_seat_asleep;
+}
+
 /* whether Stubbs can tear a limb off this unit now */
 static boolean tear_can_start(
 	long stubbs_index,
@@ -1493,10 +1523,18 @@ static boolean tear_can_start(
 	/* (the scripts' objects_cannot_lose_regions: stubbs_functions.c) */
 	if (stubbs_functions_object_cannot(victim_index, _stubbs_object_cannot_lose_regions_bit))
 		return FALSE;
-	/* (knocked out, or stunned by a lost region) */
+	/* (knocked out, or stunned by a lost region; or, with no stun, taken
+	unawares) */
 	index = knockout_find(victim_index);
-	if (index == NONE || (knockouts->entries[index].kind != STUBBS_STUN_KNOCKED_OUT &&
-		knockouts->entries[index].kind != STUBBS_STUN_REGION))
+	if (index != NONE)
+	{
+		if (knockouts->entries[index].kind != STUBBS_STUN_KNOCKED_OUT &&
+			knockouts->entries[index].kind != STUBBS_STUN_REGION)
+		{
+			return FALSE;
+		}
+	}
+	else if (!tear_victim_unsuspecting(victim_index, &stubbs->object.position))
 	{
 		return FALSE;
 	}
