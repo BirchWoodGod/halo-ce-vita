@@ -1842,6 +1842,21 @@ static void shadowrun_test_plan(
 			object_set_position(other->unit_index, &position, NULL, NULL);
 		}
 	}
+	else if (!strcmp(text, "hud"))
+	{
+		/* (the round's HUD as this machine has it: its phase, its clock
+		and its team's lives) */
+		struct shadowrun_hud_state state;
+
+		if (game_engine_shadowrun_hud_state(player_index, &state))
+		{
+			shadowrun_mode_log("test: hud: phase %ld, %ld:%02ld left, %ld lives%s (game time %ld)", state.phase,
+				MAX(state.ticks_left, 0) / TICKS_PER_SECOND / 60, MAX(state.ticks_left, 0) / TICKS_PER_SECOND % 60,
+				state.lives, state.overtime ? ", overtime" : "", game_time_get());
+		}
+		else
+			shadowrun_mode_log("test: hud: none");
+	}
 	else if (!strncmp(text, "hs:", 3))
 		hs_compile_and_evaluate(text + 3);
 	else if (!strncmp(text, "count:", 6))
