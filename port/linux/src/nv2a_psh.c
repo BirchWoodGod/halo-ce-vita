@@ -734,7 +734,9 @@ static void opensauce_model_declarations(struct xgpu_text *text, const struct nv
 		if (features & OPENSAUCE_MODEL_FLAG(_opensauce_model_normal_map_bit))
 		{
 			xgpu_text_append(text,
-				"\tvec4 base = texture(os_tex0, xT0.xy);\n"
+				/* (its coordinates the base map's, by os_model[0].w where it
+				is set: a Stubbs model shader's bump scale, stubbs_looks.c) */
+				"\tvec4 base = texture(os_tex0, xT0.xy * (os_model[0].w != 0.0 ? os_model[0].w : 1.0));\n"
 				"\tbump = vec4((base.xyz * 2.0 - 1.0) * vec3(os_model[0].x, os_model[0].x, os_model[0].y), base.w);\n");
 		}
 		if (features & OPENSAUCE_MODEL_FLAG(_opensauce_model_detail_normal_bit))

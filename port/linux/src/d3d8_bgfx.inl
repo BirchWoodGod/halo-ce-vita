@@ -5384,6 +5384,7 @@ static unsigned char bg_opensauce_model_prepare(void)
 		bgfx_texture_handle_t handle = BGFX_INVALID_HANDLE;
 		BOOL mipmapped = FALSE;
 		long override = -1;
+		const D3DCOLOR *palette;
 
 		bg_opensauce_textures.handle[texture] = bg.blank;
 		bg_opensauce_textures.flags[texture] = BGFX_SAMPLER_MIP_POINT;
@@ -5391,9 +5392,17 @@ static unsigned char bg_opensauce_model_prepare(void)
 			continue;
 		xgpu_texture_describe(resource->Format, resource->Size, &description);
 		/* (a 2D texture without a palette, as every normal and specular
-		color map is: anything else left out) */
-		if (description.cube_map || description.depth > 1 || description.format == D3DFMT_P8 ||
-			!bg_texture_get((const DWORD *)resource, NULL, &description, &handle, &mipmapped, &override) ||
+		color map is: anything else left out; but a base normal map may be a
+		paletted bump map, a Stubbs model shader's, drawn with the palette
+		the game gives every stage, its vectors' (rasterizer_xbox.c)) */
+		palette = NULL;
+		if (description.format == D3DFMT_P8 && texture == _opensauce_model_texture_base_normal &&
+			device.palettes[0] && device.palettes[0]->Data)
+		{
+			palette = (const D3DCOLOR *)PLATFORM_PHYSICAL_TO_VIRTUAL(device.palettes[0]->Data);
+		}
+		if (description.cube_map || description.depth > 1 || (description.format == D3DFMT_P8 && !palette) ||
+			!bg_texture_get((const DWORD *)resource, palette, &description, &handle, &mipmapped, &override) ||
 			override >= 0 || !BGFX_HANDLE_IS_VALID(handle))
 		{
 			continue;

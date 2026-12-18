@@ -369,6 +369,10 @@ enum
 	gametype's from the next map; both off unless set */
 	SERVER_SETTING_ENEMY_VEHICLE_ENTRY,
 	SERVER_SETTING_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE,
+	/* the welcome reaches every player, Custom Edition's and OpenCE's too,
+	ce_welcome and opence_welcome_text in its place for theirs when set
+	(port/linux/game/chat.h): off unless set */
+	SERVER_SETTING_WELCOME_EVERYONE,
 	SERVER_SETTINGS,
 	/* a game's players, at most (halo_port_limits.h's) */
 	SERVER_SETTINGS_MAXIMUM_PLAYERS = 128,

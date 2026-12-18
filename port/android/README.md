@@ -139,7 +139,11 @@ builds do: refer to "Halo PC maps" in
 
 To add maps on the device, use **Import maps, SPV3, Lua**: hold the app's
 icon and choose it, or, in the game, open the touch controls' Options and
-choose it. Android's own file picker opens (no
+choose it. With a controller, use **IMPORT MAPS** on the Delta Guide's
+**SETTINGS > GAME** page instead (a handheld's front end shows no app
+shortcuts, and a controller can't reach the touch controls' Options; the
+Guide calls `HaloActivity.chooseMapFiles` through
+`host_choose_map_files`, `host/host_touch.c`). Android's own file picker opens (no
 storage permission is asked for). Pick one or more `.map` files, or `.zip`
 archives of them, and the app copies each into its folder by its header
 (`port/android/app/src/main/java/com/halo/decomp/MapImporter.java`): a

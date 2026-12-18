@@ -336,7 +336,11 @@ void game_initialize(
 	/* port: the Stubbs scripts' activation list, in the game state, in
 	Stubbs mode only (port/linux/game/stubbs_functions.c) */
 	if (stubbs_mode_active())
+	{
 		stubbs_functions_activation_initialize();
+		/* (and the knocked out: port/linux/game/stubbs_horde.c) */
+		stubbs_horde_knockout_initialize();
+	}
 
 	return;
 }
@@ -768,7 +772,10 @@ void game_initialize_for_new_map(
 	objects_initialize_for_new_map();
 	/* port: (Stubbs mode only: port/linux/game/stubbs_functions.c) */
 	if (stubbs_mode_active())
+	{
 		stubbs_functions_activation_initialize_for_new_map();
+		stubbs_horde_knockout_initialize_for_new_map();
+	}
 	/* nothing of the distributed netcode's carried into the new game
 	(port/linux/game/network_distributed.c), before anything of the map
 	makes an object: a client makes the map's objects, and the game type's
