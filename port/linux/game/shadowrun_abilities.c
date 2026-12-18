@@ -4287,6 +4287,64 @@ void shadowrun_abilities_new_round(
 	}
 }
 
+/* (a test plan's heads:<ticks>) each player's unit's race head: how far,
+across the ground, from its unit's head marker and from its unit, the
+most of each over the ticks, logged at the end */
+void shadowrun_abilities_test_heads(
+	boolean report)
+{
+	static real most_marker[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	static real most_body[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	static long samples[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	static long missing[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	long index;
+
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct shadowrun_unit_abilities *abilities = &shadowrun_units[index];
+		struct unit_datum *unit = abilities->unit_index != NONE && abilities->unit_index != 0 ?
+			(struct unit_datum *)object_try_and_get(abilities->unit_index) : NULL;
+		struct object_datum *head = unit && abilities->head_index != NONE && abilities->head_index != 0 ?
+			object_try_and_get(abilities->head_index) : NULL;
+		struct object_marker marker;
+		real_point3d origin;
+
+		if (report)
+		{
+			if (samples[index] || missing[index])
+			{
+				shadowrun_mode_log("test: heads: player %ld's head: at most %.3f from its marker, %.3f from its body "
+					"(%ld ticks, %ld with none)", index, most_marker[index], most_body[index], samples[index], missing[index]);
+			}
+			most_marker[index] = most_body[index] = 0.0f;
+			samples[index] = missing[index] = 0;
+			continue;
+		}
+		if (!unit || unit->object.type != _object_type_biped || TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ||
+			unit->unit.player_index == NONE || !shadowrun_unit_level(unit) ||
+			*(long const *)(shadowrun_unit_level(unit) + 0x110) == NONE)
+		{
+			continue;
+		}
+		if (!head)
+		{
+			missing[index]++;
+			continue;
+		}
+		samples[index]++;
+		object_get_origin(abilities->head_index, &origin);
+		most_body[index] = MAX(most_body[index], (real)sqrt(
+			(origin.x - unit->object.position.x) * (origin.x - unit->object.position.x) +
+			(origin.y - unit->object.position.y) * (origin.y - unit->object.position.y)));
+		if (object_get_marker_by_name(abilities->unit_index, "head", &marker, 1) > 0)
+		{
+			most_marker[index] = MAX(most_marker[index], (real)sqrt(
+				(origin.x - marker.matrix.position.x) * (origin.x - marker.matrix.position.x) +
+				(origin.y - marker.matrix.position.y) * (origin.y - marker.matrix.position.y)));
+		}
+	}
+}
+
 void shadowrun_abilities_reset(
 	void)
 {
