@@ -294,3 +294,4 @@ tr.closed td { opacity: 0.55; }
 .log.command-output { height: auto; min-height: 0; max-height: 50vh; margin-top: 10px; }
 .log.command-output.bad { border-left: 3px solid var(--danger); }
 #setup-hint { margin-bottom: 12px; }
+#command-title { margin-top: 20px; }
