@@ -118,7 +118,13 @@ static void print_usage(FILE *stream)
 		"  HALO_SAVE_ROOT                  where the server's saves go\n"
 		"                                  HALO_SAVE_ROOT=/srv/halo/saves\n"
 		"\n"
-		"Once it runs, type help on its console for its commands, by task.\n"
+		"Once it runs, type help on its console (or chupathingyce-server cmd help) for its commands.\n"
+		"\n"
+		"From the same machine, once it runs (in the data folder, or with HALO_DATA_ROOT):\n"
+		"  chupathingyce-server cmd <command>  runs a command on the running server\n"
+		"                                      chupathingyce-server cmd sv_players\n"
+		"  chupathingyce-server token          prints the control token (control_token.txt)\n"
+		"  chupathingyce-server token reset    makes a new token; the old one stops working\n"
 		"\n"
 		"Options:\n"
 		"  --version             prints the version\n"
@@ -379,6 +385,52 @@ static void server_arguments(void)
 			setenv("HALO_WORKSHOP_GET", list, 1);
 #endif
 			continue;
+		}
+		/* (the command tool: a command for the server running from this
+		data folder, through its control API, with the token kept for it) */
+		if (!strcmp(argument, "cmd"))
+		{
+			char line[1024] = "";
+			char word[256];
+			size_t used = 0;
+
+			while (posix_command_line_argument(++index, word, sizeof(word)))
+			{
+				/* (a word the shell kept whole, spaces and all, in quotes
+				again) */
+				int quote = strchr(word, ' ') != NULL && !strchr(word, '"');
+				int written = snprintf(line + used, sizeof(line) - used, "%s%s%s%s", used ? " " : "",
+					quote ? "\"" : "", word, quote ? "\"" : "");
+
+				if (written < 0 || (size_t)written >= sizeof(line) - used)
+				{
+					fprintf(stderr, "chupathingyce-server cmd: the command is too long\n");
+					exit(2);
+				}
+				used += (size_t)written;
+			}
+			if (!line[0])
+			{
+				fprintf(stderr, "usage: chupathingyce-server cmd <command>, for example\n"
+					"    chupathingyce-server cmd sv_players\n"
+					"Run it in the server's data folder (or set HALO_DATA_ROOT). help lists the commands:\n"
+					"    chupathingyce-server cmd help\n");
+				exit(2);
+			}
+			exit(server_control_cmd(line));
+		}
+		/* (the control token kept in the data folder: shown, or a new one) */
+		if (!strcmp(argument, "token"))
+		{
+			char next[32] = "";
+
+			posix_command_line_argument(index + 1, next, sizeof(next));
+			if (next[0] && strcmp(next, "reset"))
+			{
+				fprintf(stderr, "usage: chupathingyce-server token [reset]\n");
+				exit(2);
+			}
+			exit(server_control_token(next[0] != 0));
 		}
 		if (!strcmp(argument, "--version") || !strcmp(argument, "-v"))
 		{
