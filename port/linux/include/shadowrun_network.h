@@ -122,5 +122,8 @@ state is its host's */
 boolean shadowrun_network_client(void);
 /* (a client) a player's purchase or selection asked of the host */
 void shadowrun_network_request(long player_index, long kind, long argument);
+/* (a client) whether a player's request of that kind waits for its host
+to take it */
+boolean shadowrun_network_request_pending(long player_index, long kind);
 
 #endif

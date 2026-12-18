@@ -630,6 +630,24 @@ boolean shadowrun_network_client(
 	return shadowrun_mode_active() && network_game_distributed_client();
 }
 
+boolean shadowrun_network_request_pending(
+	long player_index,
+	long kind)
+{
+	long absolute_index = player_index != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) : NONE;
+	long index;
+
+	for (index = 0; index < MAXIMUM_SHADOWRUN_PENDING_REQUESTS; index++)
+	{
+		if (shadowrun_network.pending[index].used && shadowrun_network.pending[index].kind == kind &&
+			shadowrun_network.pending[index].player == absolute_index)
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 void shadowrun_network_update(
 	void)
 {
