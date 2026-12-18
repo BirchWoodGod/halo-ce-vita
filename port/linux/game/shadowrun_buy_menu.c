@@ -1573,6 +1573,7 @@ static void shadowrun_test_plan(
 	static long cast_ticks = 0;
 	static long fire_ticks = 0;
 	static long action_ticks = 0;
+	static long heads_ticks = 0;
 	char const *plan = getenv("HALO_SHADOWRUN_TEST_PLAN");
 	long now = game_time_get();
 	long player_index, unit_index;
@@ -1592,6 +1593,8 @@ static void shadowrun_test_plan(
 		fire_ticks--;
 		SET_FLAG(*unit_control_flags, _unit_control_weapon_primary_trigger_bit, TRUE);
 	}
+	if (heads_ticks > 0)
+		shadowrun_abilities_test_heads(--heads_ticks == 0);
 	if (action_ticks > 0)
 	{
 		action_ticks--;
@@ -1843,6 +1846,8 @@ static void shadowrun_test_plan(
 			object_set_position(other->unit_index, &position, NULL, NULL);
 		}
 	}
+	else if (!strncmp(text, "heads:", 6))
+		heads_ticks = atol(text + 6);
 	else if (!strcmp(text, "eye"))
 	{
 		/* (the first-person eye's height over the unit's origin, standing,
