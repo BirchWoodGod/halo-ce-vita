@@ -1881,9 +1881,8 @@ static const struct config_setting config_settings[] =
 	{ "mpbots.count", _config_integer, "0", "HALO_MPBOTS_COUNT", _environment_value, _platform_all,
 		"Computer players (bots) in a split screen multiplayer game, or in a\n"
 		"system link game you host: 0 (the default) to 15 join its lobby with\n"
-		"the players, as far as the game has room. In a game you host, people\n"
-		"come first: the bots keep a slot free, and one leaves as each person\n"
-		"joins." },
+		"the players, as far as the game has room. In a game you host, the\n"
+		"bots fill the slots left, so 15 fills a 16 player game." },
 	{ "mpbots.public", _config_boolean, "false", "HALO_MPBOTS_PUBLIC", _environment_value, _platform_all,
 		"Bots in the public internet games you host too (the ones anyone may\n"
 		"join from the game list). false (the default) keeps them to split\n"
