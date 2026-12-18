@@ -232,6 +232,16 @@ struct shadowrun_buy_menu
 	long slot_flash_time[3];
 	boolean slot_held[3];
 	boolean slots_set;
+	/* (an item bought with a slot's button, the 2005 build's buy: its
+	0xA65F0 takes LB, RB or LT in the open menu as the select button, its
+	0xA7AB0 sends that slot with the purchase, and its unit's 0x17DF10 puts
+	the item there, 0x174B30 for a magic, 0x174BB0 for a tech. Here it goes
+	on the slot once the player has it: a network client's purchase is its
+	host's. One more than the slot (0 none), its item and when it was
+	bought) */
+	long bought_slot;
+	long bought_slot_item;
+	long bought_slot_time;
 	long slot_cast_ticks;
 	boolean trigger_held;
 	boolean test_wheel; /* (HALO_SHADOWRUN_TEST_PLAN's wheel:, held until unwheel) */
@@ -735,10 +745,52 @@ static boolean shadowrun_buy_item(
 	return TRUE;
 }
 
-/* the select button (0x8D670) */
+/* a slot's item for a bought item (the wheel's: a magic's index + 1,
+SHADOWRUN_SLOT_TECH + a tech's number, 0 the grenade); NONE for one a slot
+doesn't take */
+static long shadowrun_buy_item_slot_item(
+	struct shadowrun_buy_item const *entry)
+{
+	long ability = shadowrun_buy_item_ability(entry->id);
+
+	switch (entry->category)
+	{
+	case _shadowrun_page_magic:
+		return ability != NONE ? ability + 1 : NONE;
+	case _shadowrun_page_tech:
+		return ability != NONE ? SHADOWRUN_SLOT_TECH + ability : NONE;
+	case _shadowrun_page_weapons:
+		return entry->id == 0x07 ? 0 : NONE;
+	default:
+		return NONE;
+	}
+}
+
+/* an item bought with a slot's button: put on that slot once the player
+has it (shadowrun_slots_take_bought). A tech already had is sold back by
+its second purchase: no slot takes it */
+static void shadowrun_buy_menu_bought_on_slot(
+	struct shadowrun_buy_menu *menu,
+	struct shadowrun_buy_item const *entry,
+	long owned,
+	long slot)
+{
+	long item = shadowrun_buy_item_slot_item(entry);
+
+	if (!VALID_INDEX(slot, 3) || item == NONE || (entry->category == _shadowrun_page_tech && owned))
+		return;
+	menu->bought_slot = slot + 1;
+	menu->bought_slot_item = item;
+	menu->bought_slot_time = game_time_get();
+}
+
+/* the select button (0x8D670); slot, the slot whose button selected
+(the 2005 build's LB, RB or LT in the open menu: 0xA65F0), NONE for the
+select button itself */
 static void shadowrun_buy_menu_select(
 	short local_player_index,
-	struct shadowrun_buy_menu *menu)
+	struct shadowrun_buy_menu *menu,
+	long slot)
 {
 	long unit_index;
 	long player_index = shadowrun_local_player(local_player_index, &unit_index);
@@ -841,11 +893,15 @@ static void shadowrun_buy_menu_select(
 		{
 			shadowrun_network_request(player_index, _shadowrun_request_buy, menu->cursor);
 			menu->purchase_time = now;
+			shadowrun_buy_menu_bought_on_slot(menu, entry, owned, slot);
 		}
 		return;
 	}
 	if (shadowrun_buy_item(player_index, unit_index, menu->cursor, TRUE))
+	{
 		menu->purchase_time = now;
+		shadowrun_buy_menu_bought_on_slot(menu, entry, owned, slot);
+	}
 }
 
 /* the back button (0x8E0C0): a page back to the top; the top closes,
@@ -1378,7 +1434,8 @@ boolean shadowrun_buy_menu_apply_rack(
 /* a test's switch (HALO_SHADOWRUN_TEST_PLAN, logged): the first local
 player's steps, comma-separated, one each second and the next once it is
 done: buy:<item name> (bought through the open menu, as its select button
-does), round (waits for the round to be played), close (the menu shut, as B
+does), row:<item name> (the cursor put on it: hold:<slot> then buys it with that slot's button), slots
+(the slots' items, logged), round (waits for the round to be played), close (the menu shut, as B
 or Done shut it: for the rest of the buy phase), select:<slot> (the wheel's choice), cast (the grenade button, a few ticks),
 wait:<seconds>, grenades:<count>. Through the same calls as a player's buttons, so a network
 client's purchases and casts go to its host as a player's would */
@@ -1531,7 +1588,7 @@ static void shadowrun_test_plan(
 		return;
 	length = strcspn(step, ",");
 	snprintf(text, sizeof(text), "%.*s", (int)MIN(length, sizeof(text) - 1), step);
-	if (!strncmp(text, "buy:", 4))
+	if (!strncmp(text, "buy:", 4) || !strncmp(text, "row:", 4))
 	{
 		long item;
 
@@ -1550,7 +1607,9 @@ static void shadowrun_test_plan(
 				menu->page = shadowrun_buy_items[item].category;
 				menu->cursor = item;
 				menu->purchase_time = now - SHADOWRUN_BUY_TICKS;
-				shadowrun_buy_menu_select(local_player_index, menu);
+				/* (row: the cursor put on it, for a button's step to buy) */
+				if (text[0] == 'b')
+					shadowrun_buy_menu_select(local_player_index, menu, NONE);
 			}
 			done = TRUE;
 		}
@@ -1578,7 +1637,7 @@ static void shadowrun_test_plan(
 		if (menu->open)
 		{
 			menu->cursor = atol(text + 5);
-			shadowrun_buy_menu_select(local_player_index, menu);
+			shadowrun_buy_menu_select(local_player_index, menu, NONE);
 		}
 	}
 	else if (!strcmp(text, "close"))
@@ -1644,7 +1703,7 @@ static void shadowrun_test_plan(
 		if (menu->open && menu->races)
 		{
 			menu->cursor = atol(text + 5);
-			shadowrun_buy_menu_select(local_player_index, menu);
+			shadowrun_buy_menu_select(local_player_index, menu, NONE);
 			done = TRUE;
 		}
 	}
@@ -1832,6 +1891,22 @@ static void shadowrun_test_plan(
 		shadowrun_slots_update(player_index, menu, down);
 		menu->slot_held[slot] = FALSE;
 	}
+	else if (!strcmp(text, "slots"))
+	{
+		/* (the slots' items, logged) */
+		long slot;
+		char line[128] = "";
+
+		for (slot = 0; slot < 3; slot++)
+		{
+			long item = menu->slots_set ? menu->slot_items[slot] : slot == 2 ? 0 : NONE;
+			size_t used = strlen(line);
+
+			snprintf(line + used, sizeof(line) - used, "%s%s=%s", slot ? " " : "", slot == 0 ? "LB" : slot == 1 ? "RB" : "LT",
+				item != NONE ? shadowrun_slot_item_name(item) : "none");
+		}
+		shadowrun_mode_log("test: slots %s", line);
+	}
 	else if (!strncmp(text, "hold:", 5))
 	{
 		long slot = 0, ticks = 20;
@@ -1872,13 +1947,9 @@ wheel's item ("Press to Assign", "Press to Replace"); shut, it uses its
 item: its magic cast or the grenade thrown, as the grenade button does
 with it selected (shadowrun_abilities_player_control). LT starts with
 the grenade */
-static void shadowrun_slots_update(
-	long player_index,
-	struct shadowrun_buy_menu *menu,
-	boolean const *slot_down)
+static void shadowrun_slots_set(
+	struct shadowrun_buy_menu *menu)
 {
-	long slot;
-
 	if (!menu->slots_set)
 	{
 		menu->slot_items[0] = NONE;
@@ -1886,6 +1957,49 @@ static void shadowrun_slots_update(
 		menu->slot_items[2] = 0;
 		menu->slots_set = TRUE;
 	}
+}
+
+/* an item bought with a slot's button (shadowrun_buy_menu_bought_on_slot)
+put there once the player has it, each tick, the menu open or not; a
+purchase its host refused is let go after two seconds */
+static void shadowrun_slots_take_bought(
+	long player_index,
+	struct shadowrun_buy_menu *menu)
+{
+	long slot = menu->bought_slot - 1;
+	long item = menu->bought_slot_item;
+	long other;
+
+	if (!VALID_INDEX(slot, 3))
+		return;
+	shadowrun_slots_set(menu);
+	if (!shadowrun_slot_item_owned(player_index, item))
+	{
+		if (game_time_get() > menu->bought_slot_time + 2 * TICKS_PER_SECOND)
+			menu->bought_slot = 0;
+		return;
+	}
+	menu->bought_slot = 0;
+	/* (one slot an item: taken from another) */
+	for (other = 0; other < 3; other++)
+	{
+		if (menu->slot_items[other] == item)
+			menu->slot_items[other] = NONE;
+	}
+	menu->slot_items[slot] = item;
+	menu->slot_flash_time[slot] = game_time_get();
+	shadowrun_mode_log("slots: player %08lX put %s on %s (bought there)", (unsigned long)player_index,
+		shadowrun_slot_item_name(item), slot == 0 ? "LB" : slot == 1 ? "RB" : "LT");
+}
+
+static void shadowrun_slots_update(
+	long player_index,
+	struct shadowrun_buy_menu *menu,
+	boolean const *slot_down)
+{
+	long slot;
+
+	shadowrun_slots_set(menu);
 	for (slot = 0; slot < 3; slot++)
 	{
 		boolean pressed = slot_down[slot] && !menu->slot_held[slot];
@@ -2114,8 +2228,26 @@ void shadowrun_buy_menu_player_input(
 		menu->start_pressed = FALSE;
 		if (menu->open)
 		{
+			long select_slot = NONE;
+
+			/* (the 2005 build's: LB, RB or LT in the open menu selects, and
+			an item bought with one goes on that slot, its 0xA65F0 and
+			0xA7AB0. Its "Press to Assign") */
+			if (slot_style)
+			{
+				long slot;
+
+				for (slot = 0; slot < 3; slot++)
+				{
+					if (slot_down[slot] && !menu->slot_held[slot] && select_slot == NONE)
+						select_slot = slot;
+					menu->slot_held[slot] = slot_down[slot];
+				}
+			}
 			if (menu->accept_pressed)
-				shadowrun_buy_menu_select(local_player_index, menu);
+				shadowrun_buy_menu_select(local_player_index, menu, NONE);
+			else if (select_slot != NONE)
+				shadowrun_buy_menu_select(local_player_index, menu, select_slot);
 			else if (menu->back_pressed)
 				shadowrun_buy_menu_back(local_player_index, menu);
 			if (menu->open)
@@ -2236,6 +2368,8 @@ void shadowrun_buy_menu_player_input(
 					shadowrun_abilities_slot_name(shadowrun_abilities_selected(player_index)));
 			}
 		}
+		if (slot_style)
+			shadowrun_slots_take_bought(player_index, menu);
 		if (slot_style && !menu->open)
 		{
 			boolean trigger = TEST_FLAG(*unit_control_flags, _unit_control_weapon_primary_trigger_bit);
