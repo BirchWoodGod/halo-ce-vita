@@ -211,6 +211,8 @@ static struct privacy_row const privacy_rows[] =
 		{ "FRIENDS", "ANYONE", "INVITE ONLY" }, "Who can join your game from Delta." },
 	{ "SHOW MY STATUS TO", _privacy_site, "clan_presence", { "friends", "friends_and_clan" },
 		{ "FRIENDS", "FRIENDS AND CLAN" }, "Who sees when you're on and what you play." },
+	{ "MY GAME ON MY PAGE", _privacy_site, "page_presence", { "friends", "everyone" },
+		{ "FRIENDS", "EVERYONE" }, "Who sees your game on your profile page." },
 	{ "SHOW PROFILE NAMES", _privacy_game, "display.profile_names", { "true", "false" }, { "ON", "OFF" },
 		"Show players by their Delta names." },
 };
@@ -1174,6 +1176,8 @@ boolean profile_screen_site_setting(
 		snprintf(text, (size_t)size, "%s", profile_screen.profile.who_can_join);
 	else if (!strcmp(field, "clan_presence") && profile_screen.profile.clan_presence[0])
 		snprintf(text, (size_t)size, "%s", profile_screen.profile.clan_presence);
+	else if (!strcmp(field, "page_presence") && profile_screen.profile.page_presence[0])
+		snprintf(text, (size_t)size, "%s", profile_screen.profile.page_presence);
 	else
 		return FALSE;
 	return TRUE;
@@ -1186,8 +1190,11 @@ boolean profile_screen_site_setting_write(
 	if (!linked() || profile_screen.profile.locked)
 		return FALSE;
 	/* (the friends' rules are words, sent with the friends' privacy) */
-	if (!strcmp(field, "friend_requests") || !strcmp(field, "who_can_join") || !strcmp(field, "clan_presence"))
+	if (!strcmp(field, "friend_requests") || !strcmp(field, "who_can_join") || !strcmp(field, "clan_presence") ||
+		!strcmp(field, "page_presence"))
+	{
 		browser_profile_friends_privacy(field, value);
+	}
 	else
 		browser_profile_privacy(field, !strcmp(value, "true"));
 	return TRUE;
