@@ -60,12 +60,15 @@ folder. `chupathingyce-server token` shows it, and
 ## 3. Set a welcome
 
 ```
+sv_set welcome_everyone true
 sv_welcome "Welcome! Be nice, have fun."
 ```
 
-Players get it in their chat as they join. It is saved, and works at once.
+Players get it in their chat as they join: Chupathingy, OpenCE and Custom
+Edition players alike, with `welcome_everyone` on (a server set up in the
+control panel has it on already). It is saved, and works at once.
 `sv_welcome off` turns it off. [Welcome players](hosting.md#welcome-players)
-says which players see which line.
+has the lines you can set for one kind of player.
 
 ## 4. Make yourself a moderator
 
