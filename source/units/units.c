@@ -4735,7 +4735,14 @@ boolean unit_throw_grenade_begin(
 void scripting_magic_melee_attack(
 	void)
 {
-	unit_melee_attack_begin(player_get(0)->unit_index, FALSE, 0);
+	long unit_index = player_get(0)->unit_index;
+
+	/* port: a script's (magic_melee_attack) while the player has no unit
+	(Stubbs's a10_plaza tutorial can call it then) does nothing, where it
+	halted the game; the retail game read past the objects there */
+	if (unit_index == NONE)
+		return;
+	unit_melee_attack_begin(unit_index, FALSE, 0);
 
 	return;
 }
