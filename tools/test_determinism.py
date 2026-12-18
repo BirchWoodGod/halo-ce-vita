@@ -30,6 +30,11 @@ knobs change only what is drawn, so the hashes must still agree. A replay
 counts as a local game for them (render.c's render_tuning), so every one
 goes as far as it can.
 
+With --host-rules every run plays with the host's own rules on
+(HOST_RULES_ON: items respawning every 5 seconds, the host spectating), the
+recording and both replays alike: they must still agree, and the recording
+must say it played them.
+
 With --save-golden a build records and checks a game on each of the stock
 maps in GOLDEN_MAPS (or --map) and keeps its inputs and hashes in a folder;
 with --golden another build replays those inputs and must hash every tick
@@ -89,6 +94,16 @@ TUNING_MOST = {
     "HALO_DYNAMIC_LIGHT_LIMIT": "1",
     "HALO_SPECULAR_LIGHT_LIMIT": "1",
 }
+
+
+# the host's own rules, each on (port/linux/game/host_rules.c: nothing of
+# them is sent), for --host-rules and test_determinism_with_the_host_rules,
+# and the lines the recording's game log (saves/logs/debug.txt) must have
+HOST_RULES_ON = {
+    "HALO_NET_ITEM_RESPAWN": "5",
+    "HALO_NET_HOST_SPECTATES": "true",
+}
+HOST_RULES_LINES = (b"host rules: weapons and powerups respawn every 5 s", b"host rules: the host's player 1 spectates")
 
 
 def log(text):
@@ -289,7 +304,7 @@ def compare(first_name, first, second_name, second):
 
 
 def run_check(binary, maps, work, game_map=DEFAULT_MAP, ticks=DEFAULT_TICKS, seed=DEFAULT_SEED, local_players=1,
-              air_turn_aim=False, tuning_most=False, safe_zones=False):
+              air_turn_aim=False, tuning_most=False, safe_zones=False, host_rules=False):
     """Records a game and replays it twice. Returns (problems, ticks compared).
     With air_turn_aim the recording is made with the host's 180 glitch fix on
     (network.air_turn_aim) and the replays are run with it off in their own
@@ -298,7 +313,8 @@ def run_check(binary, maps, work, game_map=DEFAULT_MAP, ticks=DEFAULT_TICKS, see
     (TUNING_MOST), the recording as retail. With safe_zones the recording
     lays split screen out as the Xbox does (display.hud_safe_zone "xbox")
     and the replays with each view's window in its middle ("pc"): only the
-    drawing moves, so the hashes must agree."""
+    drawing moves, so the hashes must agree. With host_rules every run plays
+    with HOST_RULES_ON, and the recording must have played them."""
     os.makedirs(work, exist_ok=True)
     inputs = os.path.join(os.path.abspath(work), "inputs.bin")
     started = time.time()
@@ -309,6 +325,9 @@ def run_check(binary, maps, work, game_map=DEFAULT_MAP, ticks=DEFAULT_TICKS, see
     if safe_zones:
         record_env = dict(record_env or {}, HALO_HUD_SAFE_ZONE="xbox")
         replay_env = dict(replay_env or {}, HALO_HUD_SAFE_ZONE="pc")
+    if host_rules:
+        record_env = dict(record_env or {}, **HOST_RULES_ON)
+        replay_env = dict(replay_env or {}, **HOST_RULES_ON)
     record = play(binary, maps, work, "record", "record", inputs, game_map, ticks, seed, local_players,
         extra_env=record_env)
     replay_a = play(binary, maps, work, "replay-a", "replay", inputs, game_map, ticks, seed, local_players,
@@ -326,6 +345,13 @@ def run_check(binary, maps, work, game_map=DEFAULT_MAP, ticks=DEFAULT_TICKS, see
                 text = output.read()
             if b"thinning=4(hand)" not in text or b"effects=minimal(hand)" not in text:
                 raise RuntimeError(f"{name}: didn't draw with the tuning at its most")
+    if host_rules:
+        # (the game's own log, which has its silent lines)
+        with open(os.path.join(work, "record", "saves", "logs", "debug.txt"), "rb") as output:
+            text = output.read()
+        for line in HOST_RULES_LINES:
+            if line not in text:
+                raise RuntimeError(f"record: didn't play the host's rules (no {line.decode()!r})")
     runs = {name: read_hashes(path) for name, path in
         (("record", record), ("replay-a", replay_a), ("replay-b", replay_b))}
     problems = []
@@ -412,6 +438,21 @@ def test_determinism_with_the_tuning_at_its_most(tmp_path):
     assert not problems, "\n".join(problems)
 
 
+def test_determinism_with_the_host_rules(tmp_path):
+    """pytest: a game played with the host's own rules on (HOST_RULES_ON: item
+    respawn, the host spectating) plays them and replays tick for tick
+    (needs a build and maps, as above)."""
+    import pytest
+
+    binary = os.environ.get("HALO_DETERMINISM_BINARY")
+    maps = os.environ.get("HALO_DETERMINISM_MAPS")
+    if not binary or not maps or not os.path.exists(binary) or \
+            not os.path.exists(os.path.join(maps, f"{DEFAULT_MAP}.map")):
+        pytest.skip("no build or maps (HALO_DETERMINISM_BINARY, HALO_DETERMINISM_MAPS)")
+    problems, _ = run_check(binary, maps, str(tmp_path), host_rules=True)
+    assert not problems, "\n".join(problems)
+
+
 def test_determinism_against_golden(tmp_path):
     """pytest: this build replays another build's kept games (--save-golden,
     HALO_DETERMINISM_GOLDEN) tick for tick (needs a build and maps, as above)."""
@@ -454,6 +495,8 @@ def main():
     parser.add_argument("--safe-zones", action="store_true",
         help="record with display.hud_safe_zone \"xbox\", replay with \"pc\" (split screen windows centered): "
         "they must agree")
+    parser.add_argument("--host-rules", action="store_true",
+        help="record and replay with the host's own rules on (item respawn, host spectating): they must agree")
     parser.add_argument("--save-golden", metavar="DIR",
         help="record and check a game on each stock map (GOLDEN_MAPS, or --map), keeping its inputs and hashes in DIR")
     parser.add_argument("--golden", metavar="DIR",
@@ -484,7 +527,7 @@ def main():
         return 0
     try:
         problems, count = run_check(args.binary, args.maps, args.work, args.map, args.ticks, args.seed,
-            args.local_players, args.air_turn_aim, args.tuning_most, args.safe_zones)
+            args.local_players, args.air_turn_aim, args.tuning_most, args.safe_zones, args.host_rules)
     except RuntimeError as error:
         log(str(error))
         return 1

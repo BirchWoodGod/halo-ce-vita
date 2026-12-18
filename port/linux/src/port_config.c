@@ -1871,6 +1871,13 @@ static const struct config_setting config_settings[] =
 		_platform_all,
 		"In games you host, players who join a game in progress watch until\n"
 		"the next game starts. Off spawns them at once, as Halo does." },
+	{ "network.item_respawn", _config_integer, "0", "HALO_NET_ITEM_RESPAWN", _environment_value, _platform_all,
+		"In games you host (and games you play alone), the seconds between\n"
+		"weapon and powerup respawns, from 1 to 600. 0 (the default) keeps\n"
+		"each map's own times, as on the Xbox." },
+	{ "network.host_spectates", _config_boolean, "false", "HALO_NET_HOST_SPECTATES", _environment_value, _platform_all,
+		"In network games you host, your players watch and never spawn: a\n"
+		"neutral host without a dedicated server. Off by default." },
 	{ "network.air_turn_aim", _config_boolean, "false", "HALO_NET_AIR_TURN_AIM", _environment_value,
 		_platform_all,
 		"In games you host (and games you play alone), a shot fired while\n"

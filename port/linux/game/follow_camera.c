@@ -38,6 +38,7 @@ network co-op spectator's (coop_spectate_camera).
 #include "halo_port_limits.h"
 #include "follow_camera.h"
 #include "late_join.h"
+#include "host_rules.h"
 
 /* ---------- constants */
 
@@ -206,7 +207,8 @@ static long follow_camera_next(
 	long count = 0;
 	long position = NONE;
 	long team_index = player_get(self)->team_index;
-	boolean teams = game_engine_has_teams();
+	/* (a spectating host follows anyone: host_rules.c) */
+	boolean teams = game_engine_has_teams() && !host_rules_host_spectates(self);
 	long pass;
 
 	/* teammates first, then (with none alive, or no teams) everyone */
@@ -244,7 +246,7 @@ static long follow_camera_first(
 	long best = NONE;
 	long best_score = 0;
 
-	if (game_engine_has_teams())
+	if (game_engine_has_teams() && !host_rules_host_spectates(self))
 		return follow_camera_next(self, NONE, 1);
 	if (dead != NONE && DATUM_INDEX_TO_ABSOLUTE_INDEX(dead) < HALO_PORT_MAXIMUM_NETWORK_PLAYERS &&
 		follow_camera_killers_cleared)
@@ -317,9 +319,10 @@ long follow_camera_unit(
 	player = player_get(self);
 	/* checked every frame so a press is never missed or counted twice */
 	pressed = follow_camera_pressed(player->network_player_data.controller_index);
-	/* a late joiner waiting for the next game (late_join.c: the host's rule)
-	watches a living player at once, whatever this player's setting */
-	if (late_join_waiting(self))
+	/* a late joiner waiting for the next game (late_join.c: the host's rule),
+	and a spectating host's player (host_rules.c), watch a living player at
+	once, whatever this player's setting */
+	if (late_join_waiting(self) || host_rules_host_spectates(self))
 	{
 		long *watched = &follow_camera_locals[local_player_index].watched;
 
@@ -421,6 +424,14 @@ void follow_camera_draw(
 		bounds.y1 = (short)(bounds.y1 - height - 30);
 		draw_string_set_draw_mode(font_index, NONE, 2, 0, &color);
 		rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, L"WAITING FOR THE NEXT GAME");
+	}
+	else if (host_rules_host_spectates(local_player_get_player_index(local_player_index)))
+	{
+		bounds = render.camera.window_bounds;
+		bounds.y0 = (short)(bounds.y1 - 2 * height - 30);
+		bounds.y1 = (short)(bounds.y1 - height - 30);
+		draw_string_set_draw_mode(font_index, NONE, 2, 0, &color);
+		rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, L"SPECTATING");
 	}
 	watched = follow_camera_locals[local_player_index].watched;
 	if (watched == NONE || !player_try_and_get(watched))
