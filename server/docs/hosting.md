@@ -5,7 +5,8 @@ with no player of its own, and shows up on
 [stats.chupathingy.org](https://stats.chupathingy.org) and in the in-game
 Server Browser. Anyone can run one.
 
-This page is the short path. The site has the same guide at
+New to this? [Run your own server: quick start](quickstart.md) is four
+steps. This page is the short path. The site has the same guide at
 [stats.chupathingy.org/host](https://stats.chupathingy.org/host). The other
 documents here go deeper.
 
@@ -173,24 +174,32 @@ yours, see [Remote access, safely](moderation.md#remote-access-safely).
 ## Send commands
 
 Commands such as `sv_players`, `sv_kick`, `sv_map` and `sv_welcome` work
-the same from anywhere. `help` lists them, and `help sv_kick` explains one.
+the same from anywhere. `help` lists them by task, `help moderation` lists
+one task, and `help sv_kick` explains one command.
 Where you type them depends on how the server runs:
 
 | The server runs | Send commands |
 |-----|----------|
 | In a terminal | Type them in that terminal. |
-| With Docker | `docker attach <container>`, type them, then leave with Ctrl+P then Ctrl+Q. Ctrl+C there stops the server. |
+| With Docker | `docker exec <container> /opt/chupathingyce/chupathingyce-server cmd <command>`, or `docker attach <container>`, type them, then leave with Ctrl+P then Ctrl+Q (Ctrl+C there stops the server). |
 | In a window on Windows | Type them in its window. |
-| As a systemd or Windows service | The control panel (its tabs do most of what the commands do), or any command through the control API with `curl` ([admin.md](admin.md#the-control-api)). A service has no console to type into. |
+| As a systemd or Windows service | `chupathingyce-server cmd <command>` in the data folder, or the control panel (its tabs do most of what the commands do). A service has no console to type into. |
+
+`chupathingyce-server cmd` works on the machine the server runs on, run in
+its data folder: `chupathingyce-server cmd sv_players`. It needs the
+control panel on (our Docker image keeps it off until you set
+`HALO_DEDICATED_CONTROL`). More in
+[The command tool](admin.md#the-command-tool).
 
 For commands you want every time, put them in a startup file
 (`HALO_DEDICATED_COMMANDS`, [admin.md](admin.md#startup-commands)).
 
-The control API needs the token the server printed the first time the API
-was on. It is printed once: on the console, in `docker compose logs`, or in
-`logs\server-output.txt` for a Windows service. Lost it? Delete
-`control_credentials.txt` in the data folder and restart the server for a
-new one ([The token](admin.md#the-token)).
+The control API and the command tool use the token the server printed the
+first time the panel was on. It is kept in `control_token.txt` in the data
+folder: `chupathingyce-server token` shows it, and
+`chupathingyce-server token reset` makes a new one (the old one stops
+working). Servers set up before 0.9.3 have no such file until you run
+`token reset` once ([The token](admin.md#the-token)).
 
 ## Welcome players
 
@@ -205,6 +214,20 @@ settings, one for each kind of player:
 
 For most servers, `sv_welcome` is the one to set. It is saved and works at
 once. [Settings](settings.md) has the details of each.
+
+To have one welcome reach everyone, turn on `welcome_everyone`:
+
+```
+sv_set welcome_everyone true
+sv_welcome "Welcome! Be nice, have fun."
+```
+
+Then the welcome goes to Chupathingy, OpenCE and Custom Edition players
+alike, and consoles running Chupathingy. `ce_welcome` and
+`opence_welcome_text` become overrides: set one and its players get that
+line instead. A server set up in the control panel's first-run setup has
+`welcome_everyone` on already. Servers set up before keep it off, so
+nothing changes for them until you turn it on.
 
 ## Link it to your profile
 

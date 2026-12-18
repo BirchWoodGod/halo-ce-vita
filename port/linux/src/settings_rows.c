@@ -1052,6 +1052,8 @@ static const char *const game_lines[] =
 	"game.forge",
 	"#MOUSE", "input.mouse_sensitivity",
 	"#CAPTURE", "clips.enabled", "clips.seconds",
+	/* (IMPORT MAPS: Android's, the Guide's own row, guide.c) */
+	"#MAPS", "@import_maps",
 	"#WORKSHOP", "game.workshop_steam", "paths.steam_downloads", "game.workshop_maps", "network.workshop_downloads",
 	"game.mcc_campaigns",
 #if HALO_MPBOTS

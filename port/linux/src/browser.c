@@ -3289,6 +3289,11 @@ static int parse_game(char *line, struct browser_game *game)
 		int index;
 
 		fields[17][strcspn(fields[17], "\r\n")] = 0;
+		/* (its own name, printable only: a Shadowrun game's names its
+		variant) */
+		for (index = 0; gametype[index] && index < (int)sizeof(game->gametype) - 1; index++)
+			game->gametype[index] = gametype[index] >= 0x20 && gametype[index] < 0x7F ? gametype[index] : '?';
+		game->gametype[index] = 0;
 		if (!SDL_strncasecmp(gametype, "co-op ", 6))
 		{
 			for (index = 0; index < 4; index++)

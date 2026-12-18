@@ -491,6 +491,7 @@ symbols in this file:
 #include <time.h>
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_network.h" /* port: port/linux/game/shadowrun_network.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c (a console's empty ones) */
 #ifdef HALO_ARK
 #include "ark_mode.h" /* port: port/linux/game/ark_mode.c */
@@ -2351,8 +2352,9 @@ boolean network_game_server_idle(
 					: network_game_server_game_is_open(server),
 				/* port: (Shadowrun's game type) the rounds to win, its
 				variant's score being unused */
-				game_engine_shadowrun_rounds_to_win() > 0 ? (short)game_engine_shadowrun_rounds_to_win() :
-				(short)game->variant.universal_variant.score_to_win,
+				game->variant.game_engine_index == game_engine_shadowrun ?
+					(short)game_engine_shadowrun_listed_rounds_to_win() :
+					(short)game->variant.universal_variant.score_to_win,
 				game->variant.universal_variant.teams == TRUE,
 				roster,
 				(int)roster_count);
@@ -7260,6 +7262,23 @@ static void network_game_server_delta_frame(
 (none for any other game) */
 	game_engine_bomb_host_traits(&server->game.variant);
 	delta_peer_game_host_frame(machines, count, player_machines);
+	/* (port: the test of a console host's link, shadowrun_network.c) */
+	if (shadowrun_network_console_host())
+	{
+		unsigned char link_indices[DELTA_PEER_MAXIMUM_MACHINES];
+		unsigned long link_addresses[DELTA_PEER_MAXIMUM_MACHINES];
+		int link_count = 0;
+
+		for (index = 0; index < count; index++)
+		{
+			if (machines[index].local)
+				continue;
+			link_indices[link_count] = machines[index].machine_index;
+			link_addresses[link_count] = (unsigned long)machines[index].ipv4;
+			link_count++;
+		}
+		shadowrun_network_console_link_host_frame(link_indices, link_addresses, link_count);
+	}
 	network_game_server_delta_refusals(server);
 }
 
@@ -7356,7 +7375,7 @@ static void network_game_server_delta_refusals(
 		/* (port: Shadowrun mode's host: only a machine that agreed to the
 		Shadowrun capability (Delta bit 31) plays it; a Legacy machine, or a
 		build without the mode, is dropped with one line) */
-		boolean shadowrun = !under_floor && shadowrun_mode_active();
+		boolean shadowrun = !under_floor && shadowrun_mode_active() && !shadowrun_network_console_host();
 
 		if (shadowrun)
 		{

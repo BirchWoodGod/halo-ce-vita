@@ -404,6 +404,7 @@ symbols in this file:
 #endif
 #include "coop_progress.h" /* port: port/linux/game/coop_progress.c */
 #include "opence_wire.h" /* port: the OpenCE compatibility wire */
+#include "shadowrun_network.h" /* port: the Shadowrun console link (port/linux/game/shadowrun_network.c) */
 
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
 /* port: port/linux/game/profile_names.c's */
@@ -470,7 +471,10 @@ enum
 {
 	_game_advertisement_open_bit = 1,
 	_game_advertisement_has_teams_bit,
-	_game_advertisement_oddball_variant_bit
+	_game_advertisement_oddball_variant_bit,
+	/* port: a Shadowrun game's kind (network_server_message_handler.c) */
+	_game_advertisement_shadowrun_assault_bit,
+	_game_advertisement_shadowrun_reversed_bit
 };
 
 enum network_game_platform
@@ -3065,6 +3069,15 @@ static boolean add_advertised_game(
 		advertised_game->oddball_variant =
 			advertised_game->engine_type == game_engine_oddball &&
 			TEST_FLAG(advertisement->flags, _game_advertisement_oddball_variant_bit);
+		/* port: a Shadowrun game's kind in the same byte, which only an
+		oddball game reads as its variant: 1 Assault, 2 the reversed
+		Shadowrun, 0 ShadowRun 2004 */
+		if (advertised_game->engine_type == game_engine_shadowrun)
+		{
+			advertised_game->oddball_variant =
+				TEST_FLAG(advertisement->flags, _game_advertisement_shadowrun_assault_bit) ? 1 :
+				TEST_FLAG(advertisement->flags, _game_advertisement_shadowrun_reversed_bit) ? 2 : 0;
+		}
 
 		success = TRUE;
 
@@ -4091,6 +4104,14 @@ boolean network_game_client_join_first_available_game(
 			if (!address.address.long_words[0] || !address.port)
 				return FALSE;
 			network_game_generate_join_game_token(join_parameters.join_token);
+			/* port: what the automated test joins, as the list has it */
+			{
+				extern void platform_log(char const *format, ...);
+
+				platform_log("network test: the game: engine %d (kind %d), score limit %d, %d of %d players",
+					(int)game->engine_type, (int)game->oddball_variant, (int)game->unknown100, (int)game->player_count,
+					(int)game->maximum_player_count);
+			}
 			return network_game_client_initiate_join_game(client, game, &join_parameters, &address);
 		}
 	}
@@ -4564,5 +4585,12 @@ static void network_game_client_delta_frame(
 	delta_peer_game_client_frame(joined && host, host,
 		network_game_client_joined_delta != 0, network_game_client_get_machine_index(client),
 		player_machines);
+	/* (port: a Shadowrun game whose host speaks no Delta, a Shadowthingy
+	XBE's: the game type's messages over its console link,
+	shadowrun_network.c) */
+#ifdef HALO_GAME_BROWSER
+	shadowrun_network_console_link_client_frame(joined && host && !network_game_client_joined_delta,
+		(unsigned long)host, network_game_client_get_machine_index(client));
+#endif
 }
 #endif

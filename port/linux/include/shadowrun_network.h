@@ -126,4 +126,11 @@ void shadowrun_network_request(long player_index, long kind, long argument);
 to take it */
 boolean shadowrun_network_request_pending(long player_index, long kind);
 
+/* the console link's (shadowrun_network.c): a client's while its host is a
+console without Delta Peer, and the test of a console host's */
+boolean shadowrun_network_console_host(void);
+void shadowrun_network_console_link_client_frame(boolean joined, unsigned long host_address, long machine_index);
+void shadowrun_network_console_link_host_frame(unsigned char const *machine_indices, unsigned long const *addresses,
+	int count);
+
 #endif

@@ -1711,6 +1711,15 @@ void game_engine_shadowrun_slayer_killed(
 	}
 }
 
+/* port: what a Shadowrun game's listing says it plays to: the rounds to
+win, its map's once it runs, the prototypes' 7 in its lobby */
+long game_engine_shadowrun_listed_rounds_to_win(
+	void)
+{
+	return game_engine_shadowrun_running() ? shadowrun_globals.settings.rounds_to_win :
+		shadowrun_default_settings.rounds_to_win;
+}
+
 /* port: the rounds a team needs to win the game (its globals' 0x98), 0
 without its game type: what a listing says it plays to, the variant's
 score being unused */
