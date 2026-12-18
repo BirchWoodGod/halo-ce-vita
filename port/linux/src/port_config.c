@@ -2430,6 +2430,11 @@ static const struct config_setting config_settings[] =
 	{ "debug.map_repositories", _config_string, "\"\"", "HALO_MAP_REPOSITORIES", _environment_value, _platform_all,
 		"Tests: the community map repositories asked for a missing map, their\n"
 		"addresses split by spaces. Leave it empty for HaloNet's." },
+	{ "debug.shadowrun_console_host", _config_boolean, "false", "HALO_SHADOWRUN_CONSOLE_HOST", _environment_value,
+		_platform_desktop,
+		"A test: a host in Shadowrun mode plays as a Shadowthingy XBE does, the\n"
+		"game type over the console link (port 5161) and not Delta Peer. Use it\n"
+		"with network.protocol \"opence\", so the game says nothing of Delta." },
 	{ "debug.network_test_start", _config_real, "15.0", "HALO_NETWORK_TEST_START", _environment_value, _platform_all,
 		"Seconds after hosting before an automated test game starts." },
 	{ "debug.network_test_kill", _config_real, "0.0", "HALO_NETWORK_TEST_KILL", _environment_value,
