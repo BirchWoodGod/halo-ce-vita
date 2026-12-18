@@ -17,6 +17,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <string.h>
 #include "content_bytes.h"
+#include "opensauce_shader_extensions.h"
+#include "bitmaps/bitmap_group.h"
+#include "bitmaps/bitmap_group_lookup.h"
+#include "cache/texture_cache.h"
+#include "game/players.h"
+#include "rasterizer/rasterizer_console_vars.h"
 
 #ifndef HALO_CONSOLE_NO_STUBBS
 
@@ -229,5 +235,112 @@ unsigned long const *stubbs_looks_vector_palette(
 {
 	return stubbs_vector_palette;
 }
+
+/* ---------- the model shaders' bump maps
+
+Stubbs's model shader has a bump map and its scale where Halo's has padding
+(240 of a60's 370 model shaders have one: Stubbs, the people, the zombies).
+The retail game draws a model shader with one, at a model's high or super
+high detail level with no more than one local player, lit for each pixel:
+its vertex shader hands on the two distant lights' directions along the
+surface's tangent, binormal and normal, and its pixel shader dots each with
+the bump map's normal (its coordinates the base map's by the bump scale),
+scales them by the lights' colors and adds the ambient light (and its point
+lights, by the same normal, in a pass of their own); its reflection is
+looked up about that normal. Everything else, and every other model shader,
+it draws as Halo does.
+
+Here the bgfx renderer draws it so: its per-pixel model lighting by the bump
+map's normal, the way it draws an OpenSauce map's base normal map
+(opensauce_shader_extensions.h, nv2a_psh.c), with the bump scale as the
+normal map's coordinates' scale. OpenGL draws it as before. */
+
+enum
+{
+	/* the model shader's bump scale (real) and bump map (bitmap reference) */
+	STUBBS_MODEL_SHADER_BUMP_SCALE_OFFSET = 0x184,
+	STUBBS_MODEL_SHADER_BUMP_MAP_OFFSET = 0x188,
+	/* the lowest detail level drawn so (high) */
+	STUBBS_MODEL_BUMP_MINIMUM_DETAIL_LEVEL = 3,
+};
+
+static short model_detail_level = NONE;
+
+void stubbs_looks_model_detail_level(
+	short detail_level)
+{
+	model_detail_level = detail_level;
+}
+
+#ifdef OPENSAUCE_SHADER_EXTENSIONS
+
+static boolean model_bump_drawn;
+
+void stubbs_looks_model_shader_begin(
+	struct shader const *shader,
+	short shader_permutation_index)
+{
+	unsigned char const *definition = (unsigned char const *)shader;
+	struct opensauce_model_draw draw;
+	struct bitmap_data *bitmap;
+	long bitmap_count;
+	long bump_map_index;
+	real bump_scale;
+
+	model_bump_drawn = FALSE;
+	if (!stubbs_mode_active() || !shader || model_detail_level < STUBBS_MODEL_BUMP_MINIMUM_DETAIL_LEVEL ||
+		local_player_count() > 1 || !rasterizer_debug_options.bump_mapping_enabled ||
+		!xgpu_opensauce_model_supported())
+	{
+		return;
+	}
+	memcpy(&bump_map_index, definition + STUBBS_MODEL_SHADER_BUMP_MAP_OFFSET + TAG_REFERENCE_INDEX_OFFSET,
+		sizeof(bump_map_index));
+	memcpy(&bump_scale, definition + STUBBS_MODEL_SHADER_BUMP_SCALE_OFFSET, sizeof(bump_scale));
+	if (bump_map_index == NONE || (bitmap_count = bitmap_group_get(bump_map_index)->bitmaps.count) <= 0)
+		return;
+	/* (as rasterizer_set_texture picks it; not waited for: a map still
+	streaming in is drawn without it for those frames) */
+	bitmap = bitmap_group_try_and_get_bitmap(bump_map_index, (short)(shader_permutation_index % bitmap_count));
+	if (!bitmap || bitmap->type != 0)
+		return;
+	memset(&draw, 0, sizeof(draw));
+	draw.features = OPENSAUCE_MODEL_FLAG(_opensauce_model_normal_map_bit);
+	draw.textures[_opensauce_model_texture_base_normal] = _texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE);
+	if (!draw.textures[_opensauce_model_texture_base_normal])
+		return;
+	/* (the normal map's x and y and its z as they are; its coordinates the
+	base map's by the bump scale) */
+	draw.rows[_opensauce_model_row_normal][0] = 1.0f;
+	draw.rows[_opensauce_model_row_normal][1] = 1.0f;
+	draw.rows[_opensauce_model_row_normal][3] = bump_scale;
+	xgpu_opensauce_model_draw(&draw);
+	model_bump_drawn = TRUE;
+}
+
+void stubbs_looks_model_shader_end(
+	void)
+{
+	if (model_bump_drawn)
+		xgpu_opensauce_model_draw(NULL);
+	model_bump_drawn = FALSE;
+}
+
+#else
+
+void stubbs_looks_model_shader_begin(
+	struct shader const *shader,
+	short shader_permutation_index)
+{
+	(void)shader;
+	(void)shader_permutation_index;
+}
+
+void stubbs_looks_model_shader_end(
+	void)
+{
+}
+
+#endif
 
 #endif
