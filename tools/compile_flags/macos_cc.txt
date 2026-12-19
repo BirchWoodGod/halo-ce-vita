@@ -255,6 +255,7 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/guide_record.c -> build/macos/obj-arm64/port/linux/game/guide_record.o
   build/macos/lp64/port/linux/game/guide_workshop.c -> build/macos/obj-arm64/port/linux/game/guide_workshop.o
   build/macos/lp64/port/linux/game/halt_screen.c -> build/macos/obj-arm64/port/linux/game/halt_screen.o
+  build/macos/lp64/port/linux/game/headhunter.c -> build/macos/obj-arm64/port/linux/game/headhunter.o
   build/macos/lp64/port/linux/game/hit_sound.c -> build/macos/obj-arm64/port/linux/game/hit_sound.o
   build/macos/lp64/port/linux/game/host_evidence.c -> build/macos/obj-arm64/port/linux/game/host_evidence.o
   build/macos/lp64/port/linux/game/host_rules.c -> build/macos/obj-arm64/port/linux/game/host_rules.o
@@ -1651,6 +1652,7 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/guide_record.c -> build/macos/obj-x86_64/port/linux/game/guide_record.o
   build/macos/lp64/port/linux/game/guide_workshop.c -> build/macos/obj-x86_64/port/linux/game/guide_workshop.o
   build/macos/lp64/port/linux/game/halt_screen.c -> build/macos/obj-x86_64/port/linux/game/halt_screen.o
+  build/macos/lp64/port/linux/game/headhunter.c -> build/macos/obj-x86_64/port/linux/game/headhunter.o
   build/macos/lp64/port/linux/game/hit_sound.c -> build/macos/obj-x86_64/port/linux/game/hit_sound.o
   build/macos/lp64/port/linux/game/host_evidence.c -> build/macos/obj-x86_64/port/linux/game/host_evidence.o
   build/macos/lp64/port/linux/game/host_rules.c -> build/macos/obj-x86_64/port/linux/game/host_rules.o

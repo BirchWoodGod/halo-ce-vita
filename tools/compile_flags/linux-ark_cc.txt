@@ -455,6 +455,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/guide_record.c -> build/linux/obj/port/linux/game/guide_record.o
   port/linux/game/guide_workshop.c -> build/linux/obj/port/linux/game/guide_workshop.o
   port/linux/game/halt_screen.c -> build/linux/obj/port/linux/game/halt_screen.o
+  port/linux/game/headhunter.c -> build/linux/obj/port/linux/game/headhunter.o
   port/linux/game/hit_sound.c -> build/linux/obj/port/linux/game/hit_sound.o
   port/linux/game/host_evidence.c -> build/linux/obj/port/linux/game/host_evidence.o
   port/linux/game/host_rules.c -> build/linux/obj/port/linux/game/host_rules.o

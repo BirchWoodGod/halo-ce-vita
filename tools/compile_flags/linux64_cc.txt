@@ -255,6 +255,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/guide_record.c -> build/linux64/obj/port/linux/game/guide_record.o
   build/linux64/lp64/port/linux/game/guide_workshop.c -> build/linux64/obj/port/linux/game/guide_workshop.o
   build/linux64/lp64/port/linux/game/halt_screen.c -> build/linux64/obj/port/linux/game/halt_screen.o
+  build/linux64/lp64/port/linux/game/headhunter.c -> build/linux64/obj/port/linux/game/headhunter.o
   build/linux64/lp64/port/linux/game/hit_sound.c -> build/linux64/obj/port/linux/game/hit_sound.o
   build/linux64/lp64/port/linux/game/host_evidence.c -> build/linux64/obj/port/linux/game/host_evidence.o
   build/linux64/lp64/port/linux/game/host_rules.c -> build/linux64/obj/port/linux/game/host_rules.o
