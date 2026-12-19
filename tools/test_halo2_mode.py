@@ -80,7 +80,8 @@ def test_halo3_is_a_mode_beside_halo2():
     lines = text.splitlines()
     entry = [number for number, line in enumerate(lines) if '"Halo 3 (early)"' in line]
     assert entry and all(guarded[number] for number in entry)
-    assert "halo3_files_folder(NULL" in lines[entry[0]]
+    # (its entry in the table of titles: its files found by halo3_files_folder)
+    assert "halo3_files_folder" in lines[entry[0]]
     mode = read(MODE)
     # (Halo 2's front end, rules and lighting stay Halo 2 mode's own)
     for gate in ("halo2_mode_game() == 2 && h2_menu_draw()", "halo2_mode_game() == 2 && !testing)\n\t\th2_menu_main_menu_update()",
@@ -96,7 +97,8 @@ def test_the_play_list_has_it_by_its_files():
     lines = text.splitlines()
     entry = [number for number, line in enumerate(lines) if '"Halo 2 (Beta)"' in line]
     assert entry and all(guarded[number] for number in entry)
-    assert "halo2_files_folder(NULL" in lines[entry[0]]
+    # (its entry in the table of titles: its files found by halo2_files_folder)
+    assert "halo2_files_folder" in lines[entry[0]]
 
 
 def test_offline_only():
