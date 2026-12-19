@@ -88,6 +88,7 @@ unsigned long h2_emblem_team_rgb(short team);
 /* the colour of the eighteen nearest 0xRRGGBB: one armour colour for every
 game, Halo CE's list's, worn in Halo 2 as the nearest of Halo 2's */
 short h2_emblem_nearest_color(unsigned long rgb);
+short h2_emblem_profile_classic_color(long profile_index);
 
 /* a profile's emblem (Halo 2's new profile's, h2_emblem_default, if it has
 none), saved */

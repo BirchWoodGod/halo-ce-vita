@@ -1794,20 +1794,7 @@ boolean network_game_client_add_player(
 		network_game_client_add_player_request_times[local_player_index] = now;
 	}
 
-	player_ui_get_active_player_profile(local_player_index, &profile);
-#ifdef HALO_HALO2
-	/* port: Halo 2 mode's menus choose no Halo profile for the first player:
-	the one its appearance belongs to, so the host gives the player its own
-	colour (port/linux/game/halo2/player_models.c) */
-	if (local_player_index == 0 && halo2_mode_game() == 2 && player_ui_get_active_player_profile_index(0) == NONE)
-	{
-		long player_models_first_profile(void);
-		long first = player_models_first_profile();
-
-		if (first != NONE)
-			player_profile_get(first, &profile);
-	}
-#endif
+	player_ui_get_active_player_profile(local_player_index, &profile); HALO2_HOOK_JOIN_PROFILE(local_player_index, &profile);
 
 	player.controller_index = (char)local_player_index;
 	player.machine_index = (char)client->machine_index;

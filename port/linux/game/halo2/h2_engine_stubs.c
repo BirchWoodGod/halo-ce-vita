@@ -8,6 +8,7 @@
 	tools: arkfork-out/tools/stubgen.py. */
 
 #include "cseries.h"
+#include "player_cosmetics.h"
 #include <string.h>
 #include <stdint.h>
 #ifndef BOOL
@@ -269,19 +270,23 @@ boolean ragdolls_object_has_pose(long object_index)
 	return 0;
 }
 
-/* (port/linux/game/player_cosmetics.c) */
+/* (port/linux/game/player_cosmetics.c's, which this build has not: the
+game's own eighteen colours only) a profile's colour as chosen, NONE for
+random */
 short player_cosmetics_profile_color(long profile_index, short primary_color_index)
 {
 	(void)profile_index;
-	(void)primary_color_index;
-	return 0;
+	return primary_color_index >= 0 && primary_color_index < PLAYER_COSMETICS_CLASSIC_COLORS ? primary_color_index : NONE;
 }
 
-/* (port/linux/game/player_cosmetics.c) */
+/* (the same) a colour's 0xRRGGBB, from the game's own table */
 unsigned long player_cosmetics_color_rgb(short color)
 {
-	(void)color;
-	return 0;
+	real_rgb_color player_profile_get_rgb_color(long color_index);
+	real_rgb_color rgb = player_profile_get_rgb_color(color);
+
+	return ((unsigned long)(rgb.red * 255.0f + 0.5f) << 16) | ((unsigned long)(rgb.green * 255.0f + 0.5f) << 8) |
+		(unsigned long)(rgb.blue * 255.0f + 0.5f);
 }
 
 /* (source/game/player_control.c) */
@@ -626,11 +631,12 @@ boolean player_looks_command(char const *arguments)
 	return 0;
 }
 
-/* (port/linux/game/player_cosmetics.c) */
+/* (the same) no colours beyond the eighteen come in a player's icon on
+this build: NONE, the game's record of its colour used */
 short player_cosmetics_icon_color(short icon_index)
 {
 	(void)icon_index;
-	return 0;
+	return NONE;
 }
 
 /* (source/game/player_control.c) */

@@ -36,6 +36,8 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "math/real_math.h"
 #include "game/players.h"
 #include "objects/objects.h"
+#include "saved games/player_profile.h"
+#include "interface/player_ui.h"
 #include "memory/data.h"
 #include <math.h>
 #endif
@@ -1471,11 +1473,45 @@ static void halo2_mode_switch_update(
 }
 #endif
 
+/* (network_client_manager.c, HALO2_HOOK_JOIN_PROFILE) Halo 2 mode's menus
+choose no Halo profile for the first player: a join asked for with the one
+its appearance belongs to, and with the game's colour nearest the
+appearance's primary when the profile leaves its colour random - so the
+host gives the player the armour chosen in Halo 2's menus */
+void halo2_mode_join_profile(short local_player_index, struct player_profile *profile)
+{
+#ifdef HALO_HALO2
+	long player_models_first_profile(void);
+	short h2_emblem_profile_classic_color(long profile_index);
+	long first;
+
+	if (local_player_index != 0 || halo2_mode_game() != 2 || player_ui_get_active_player_profile_index(0) != NONE)
+		return;
+	first = player_models_first_profile();
+	if (first == NONE || !player_profile_get(first, profile))
+		return;
+	if (profile->primary_color_index == NONE)
+		profile->primary_color_index = h2_emblem_profile_classic_color(first);
+	platform_log("halo2: a join with profile %ld, colour %d", first, (int)profile->primary_color_index);
+#else
+	(void)local_player_index;
+	(void)profile;
+#endif
+}
+
 void halo2_mode_menu_update(void)
 {
 #ifdef HALO_HALO2
 	halo2_mode_switch_update();
 	halo2_mode_view_hold();
+	/* (each pass: every player's armour colours and emblem, the settings
+	panel's choices taken: halo2/h2_emblem.c) */
+	{
+		extern void h2_emblem_update(void);
+
+		if (halo2_mode_game() == 2)
+			h2_emblem_update();
+	}
 #if defined(HALO_H2_DECOMP)
 	/* (test builds: HALO_H2_DECOMP_ORACLE, the decompilation's oracle,
 	halo2/h2d_oracle.c; once, at the first frame) */
