@@ -102,6 +102,12 @@ int h2_files_rename(char const *old_path, char const *new_path);
 #define fopen h2_files_fopen
 #define remove h2_files_remove
 #define rename h2_files_rename
+#ifdef _WIN32
+/* (a kept file's stream writes its bytes back as it closes: h2_host_compat.c) */
+#undef fclose
+int h2_host_fclose(FILE *stream);
+#define fclose h2_host_fclose
+#endif
 
 /* (Ark's render_epoch.h) a switch's value, read from the environment once a run */
 #include <stdlib.h>
