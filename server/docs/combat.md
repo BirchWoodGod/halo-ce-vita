@@ -229,10 +229,11 @@ The server writes a line in `debug.txt` when it puts a hit's part or a
 melee blow right, or refuses a hit no shot paid for, and a count every 30
 seconds.
 
-In a fair 16-bot test game with every check on, `hit_aim_cone = 20`,
-`hit_report_rate_percent = 150` and `hit_report_burst_ms = 2000` refused
-no hits. A rate of `100` with a one-second burst refused some fair hits.
-Together the checks cost the server well under 10 microseconds a tick.
+In fair 16-bot test games with every check on, `hit_aim_cone = 20` and
+`hit_report_rate_percent = 150` refused no hits, with `hit_report_burst_ms
+= 2000` in free-for-all and `3000` in games with tanks. A rate of `100`
+with a one-second burst refused some fair hits. Together the checks cost
+the server under 10 microseconds a tick.
 
 ## Settings
 
