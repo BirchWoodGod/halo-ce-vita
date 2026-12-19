@@ -19,15 +19,17 @@ test's join with the bots' scripted input (bot:<seed>) and shoots every few
 seconds, so the logs ("network test: ...") can be compared across copies.
 Clients use the windowed game (--renderer gl) unless --null-clients.
 
-Addresses: the server's game listens on every address at UDP/TCP 5150 (5160
-for Delta), so only one match runs on a machine at a time (wrap the command
+Addresses: the server's game listens at UDP/TCP 5150 (5160 for Delta), so
+only one match runs on a machine at a time (wrap the command
 in lockf/flock on a shared lock file if others test there too). A server
 takes one machine per address, so each client needs an address of its own:
 on Linux 127.0.0.<10 + n> (the whole 127/8 is loopback); on macOS 127.0.0.1,
 then this machine's other IPv4 addresses (a LAN address, a VPN's) and any
-lo0 aliases (`sudo ifconfig lo0 alias 127.0.0.11`). Traffic to the machine's
-own addresses never leaves it, but the server port is open on them while
-the match runs.
+lo0 aliases (`sudo ifconfig lo0 alias 127.0.0.11`); with two or more
+clients the server listens on the second address and every client joins it
+there by address (HALO_CONNECT). Traffic to the machine's own addresses never
+leaves it, but the server's port is open on that address while the match
+runs.
 
 --input sets a client's scripted pad (HALO_TEST_INPUT) for all clients, and
 --env NAME=VALUE (repeatable) adds settings to every copy, --server-env and
@@ -171,6 +173,9 @@ def main():
     parser.add_argument("--shoot", default="3", help="each client's shot every this many seconds (0: none)")
     parser.add_argument("--input", default="", help="every client's scripted pad (default bot:<41 + 2n>)")
     parser.add_argument("--renderer", default="gl", help="the clients' renderer (gl, bgfx)")
+    parser.add_argument("--halo1-clients", type=int, default=0,
+                        help="the last this many clients start in Halo 1 and join by starting again in Halo 2 mode "
+                        "(the game list's switch), coming back to Halo 1 after the game")
     parser.add_argument("--null-clients", action="store_true", help="clients without a window, drawing nothing")
     parser.add_argument("--work", required=True, help="the run's folder (made)")
     parser.add_argument("--env", action="append", help="NAME=VALUE for every copy")
@@ -183,6 +188,11 @@ def main():
     game = str(Path(args.game).resolve())
     addresses = client_addresses(args.clients)
     server_address = "127.0.0.1"
+    # (macOS: a socket bound to 127.0.0.1 can't be reached at this machine's
+    # other addresses, so with more than one client the server takes the
+    # second client's address and every client joins it there by address)
+    if platform.system() == "Darwin" and len(addresses) > 1:
+        server_address = addresses[1]
     processes = []
 
     def stop(*_):
@@ -235,10 +245,14 @@ def main():
             "HALO_NET_BROADCAST": address if address != "127.0.0.1" and not address.startswith("127.") else server_address,
             **pairs(args.client_env),
         }
-        # (a client on an address the server's search answer can't come back
-        # to - this machine's other address on macOS - joins it by address)
-        if not address.startswith("127."):
-            extra["HALO_CONNECT"] = address
+        # (on macOS, by the server's address: a search's answer doesn't come
+        # back across this machine's addresses)
+        if platform.system() == "Darwin":
+            extra["HALO_CONNECT"] = server_address
+            extra["HALO_NET_BROADCAST"] = server_address
+        if number > args.clients - args.halo1_clients:
+            extra["HALO_PACK_MENUS"] = ""
+            extra["HALO_CONNECT"] = server_address
         if args.null_clients:
             extra["HALO_NULL_RENDERER"] = "true"
         else:
