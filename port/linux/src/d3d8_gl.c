@@ -9537,10 +9537,16 @@ static void halo2_custom_billboards(const float *vertices, int vertex_count, int
 	}
 	if (!halo2_billboard_state.program)
 	{
+#define BILLBOARD_VERTEX_INPUTS \
+	"layout(location = 0) in vec4 a;\nlayout(location = 1) in vec4 b;\nlayout(location = 2) in vec4 e;\n" \
+	"out vec4 va;\nout vec4 vb;\nout vec4 ve;\n"
 		halo2_billboard_state.program = bloom_program_make(
-			"layout(location = 0) in vec4 a;\nlayout(location = 1) in vec4 b;\nlayout(location = 2) in vec4 e;\n"
-			"out vec4 va;\nout vec4 vb;\nout vec4 ve;\n"
-			"void main() { va = a; vb = b; ve = e; gl_Position = vec4(a.xy, 0.0, 1.0); }\n",
+			/* (a context without glClipControl - macOS's 4.1, an older driver's: rows
+			from the bottom and depth -1..1, as the translated programs flip them,
+			nv2a_vsh.c; else the sprites draw upside down) */
+			XGPU_GL_LEGACY ?
+				BILLBOARD_VERTEX_INPUTS "void main() { va = a; vb = b; ve = e; gl_Position = vec4(a.x, -a.y, -1.0, 1.0); }\n" :
+				BILLBOARD_VERTEX_INPUTS "void main() { va = a; vb = b; ve = e; gl_Position = vec4(a.xy, 0.0, 1.0); }\n",
 			"in vec4 va;\nin vec4 vb;\nin vec4 ve;\nout vec4 c;\nuniform sampler2D sprite;\nuniform sampler2D scene_depth;\nuniform vec4 p[3];\n"
 			"void main() {\n"
 			"  float d = texelFetch(scene_depth, ivec2(gl_FragCoord.xy), 0).r;\n"
@@ -9563,6 +9569,7 @@ static void halo2_custom_billboards(const float *vertices, int vertex_count, int
 			"  if (p[0].z > 1.5) c = vec4(mix(vec3(1.0), c.rgb, alpha), 1.0);\n"
 			"  else if (p[0].z > 0.5) c = vec4(c.rgb * alpha, 1.0);\n"
 			"}\n", "Halo 3 water sprites");
+#undef BILLBOARD_VERTEX_INPUTS
 		if (!halo2_billboard_state.program)
 		{
 			halo2_billboard_state.failed = TRUE;
