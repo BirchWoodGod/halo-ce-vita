@@ -63,6 +63,9 @@ work/h3-ai1/tools/metrics.py. HALO_H3_AI1_LOG=1: events logged.
 #undef free
 #undef calloc
 #undef realloc
+#ifdef HALO_64BIT
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
+#endif
 
 #define H2_ALIGN __attribute__((force_align_arg_pointer))
 

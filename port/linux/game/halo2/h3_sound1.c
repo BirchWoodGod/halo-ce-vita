@@ -104,6 +104,9 @@ int pthread_mutexattr_settype(pthread_mutexattr_t *attributes, int kind);
 #undef free
 #undef realloc
 #undef calloc
+#ifdef HALO_64BIT
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
+#endif
 
 void platform_log(char const *format, ...);
 long h3_level_made_bsp(void);
