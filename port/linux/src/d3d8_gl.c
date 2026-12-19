@@ -1746,6 +1746,34 @@ GLuint xgpu_compile_shader(GLenum type, const char *source, const char *what)
 	double start = stats_seconds();
 #endif
 
+#ifdef HALO_HALO2
+	/* (Halo 2 mode's own shaders are written with 4.5's #version line: on a
+	context that takes an older one (macOS's 4.1, an older driver) they take
+	its line instead - they use nothing past 4.1) */
+	if (!strncmp(source, "#version 450 core\n", 18) && strcmp(XGPU_GL_VERSION_LINE, "#version 450 core\n"))
+	{
+		const char *parts[4];
+		int count = 0;
+		/* (a pass's vertex program that makes the screen position from the
+		Xbox's viewport as the translated programs do: on a context without
+		glClipControl it takes their rows from the bottom and depth -1..1
+		too, nv2a_vsh.c, or it draws upside down and apart from the base pass) */
+		boolean screen = type == GL_VERTEX_SHADER && XGPU_GL_LEGACY && strstr(source, "viewport_offset") &&
+			strstr(source, "void main()");
+
+		parts[count++] = XGPU_GL_VERSION_LINE;
+		if (screen)
+			parts[count++] = "#define main halo2_pass_main\n";
+		parts[count++] = source + 18;
+		if (screen)
+		{
+			parts[count++] = "\n#undef main\nvoid main()\n{\n\thalo2_pass_main();\n"
+				"\tgl_Position.y = -gl_Position.y;\n\tgl_Position.z = 2.0 * gl_Position.z - gl_Position.w;\n}\n";
+		}
+		glShaderSource(shader, count, parts, NULL);
+	}
+	else
+#endif
 	glShaderSource(shader, 1, &source, NULL);
 	glCompileShader(shader);
 	glGetShaderiv(shader, GL_COMPILE_STATUS, &status);
