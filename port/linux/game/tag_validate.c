@@ -89,14 +89,14 @@ enum
 	/* the claims: a bit for each byte of the largest tag cache a layout
 	has (a Custom Edition map's: cache_files.c's CE_TAG_CACHE_SIZE; on a
 	64-bit desktop, OpenSauce's, 0x02280000: tag_schema_opensauce.c; an
-	Xbox map's is at most physical_memory_map.h's TAG_CACHE_MAXIMUM_SIZE) */
+	Xbox map's is at most physical_memory_map.h's TAG_CACHE_LARGEST_SIZE) */
 	CLAIM_BITS = 32,
 #if defined(HALO_CUSTOM_EDITION) && defined(HALO_64BIT) && !defined(HALO_CONSOLE)
-	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE > 0x02280000 ? TAG_CACHE_MAXIMUM_SIZE : 0x02280000,
+	CLAIM_CACHE_SIZE = TAG_CACHE_LARGEST_SIZE > 0x02280000 ? TAG_CACHE_LARGEST_SIZE : 0x02280000,
 #elif defined(HALO_CUSTOM_EDITION)
-	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE > 0x01700000 ? TAG_CACHE_MAXIMUM_SIZE : 0x01700000,
+	CLAIM_CACHE_SIZE = TAG_CACHE_LARGEST_SIZE > 0x01700000 ? TAG_CACHE_LARGEST_SIZE : 0x01700000,
 #else
-	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE,
+	CLAIM_CACHE_SIZE = TAG_CACHE_LARGEST_SIZE,
 #endif
 	CLAIM_WORDS = CLAIM_CACHE_SIZE / CLAIM_BITS,
 
@@ -294,7 +294,7 @@ static struct
 	/* some of them could not be remembered (overlap_walked): nothing more
 	is copied apart (overlap_copied) */
 	boolean overlaps_unremembered;
-} tag_validate_globals = { NULL, &tag_schema_xbox_layout, TAG_CACHE_SIZE };
+} tag_validate_globals = { NULL, &tag_schema_xbox_layout, TAG_CACHE_LARGEST_SIZE };
 
 /* the tags' and the loaded bsp's shared extents (shared_extent_claim): on
 the console made with the claims (claims_ready), where without them nothing
@@ -1368,13 +1368,49 @@ static struct tag_schema_layout const *tag_validate_mode_layout(
 		return &tag_schema_shadowrun_layout;
 	return &tag_schema_xbox_layout;
 }
+#ifdef HALO_HALO2
+/* (Halo 3 mode: a made Halo 3 level's tags being checked - tag_validate_
+allow_graph_animations, below) */
+static boolean tag_validate_halo3_graph_animations;
+#endif
 
 static long field_maximum(
 	struct tag_schema_field const *field,
 	long maximum)
 {
-	return tag_validate_globals.layout && tag_validate_globals.layout->field_maximum ?
+	maximum = tag_validate_globals.layout && tag_validate_globals.layout->field_maximum ?
 		tag_validate_globals.layout->field_maximum(field, maximum) : maximum;
+#ifdef HALO_HALO2
+	/* (port, Halo 3 mode only: a made Halo 3 level's grenade types are four -
+	its spike and firebomb grenades, h2_weapons.c's extra grenades: the
+	globals' grenades block and an equipment's or unit's grenade type -, as an
+	OpenSauce map's are, tag_schema_opensauce.c) */
+	if (tag_validate_halo3_graph_animations && maximum == 2 && field->name &&
+		((field->type == _tag_schema_enum && !strcmp(field->name, "grenade_type")) ||
+			(field->type == _tag_schema_block && !strcmp(field->name, "grenades"))))
+	{
+		return 4;
+	}
+	/* (port, Halo 3 mode only, multiplayer round 13: a made Halo 3 level's
+	collision BSP may hold more 2D references than the Xbox's 131072 - Last
+	Resort's own has 142271 -: they are reached through each leaf's long
+	first reference, no array of the game's is sized by them, and the cut
+	took the last leaves' surfaces away) */
+	if (field->name && field->type == _tag_schema_block && maximum == 131072 && !strcmp(field->name, "bsp2d_references"))
+	{
+		/* (asked directly: a level's BSP is checked as it loads, after the
+		level's tags' check has put tag_validate_halo3_graph_animations
+		back) */
+		extern boolean halo3_mode_active(void) __attribute__((weak));
+		extern boolean h3_level_direct_loaded(void) __attribute__((weak));
+
+		/* (weak: the map tools link this file without Halo 3 mode) */
+		if (tag_validate_halo3_graph_animations ||
+			(halo3_mode_active && h3_level_direct_loaded && halo3_mode_active() && h3_level_direct_loaded()))
+			return 1L << 20;
+	}
+#endif
+	return maximum;
 }
 
 static void validate_block_extent(
@@ -1399,7 +1435,7 @@ static void validate_block_extent(
 	too, but in a layout whose tools went past them: Halo PC's) */
 	if (maximum > 0 && block->count > maximum &&
 		!(TEST_FLAG(field->flags, _tag_schema_tool_maximum_bit) &&
-			TEST_FLAG(tag_validate_globals.layout->flags, _tag_schema_layout_tool_maxima_kept_bit)))
+			TEST_FLAG(tag_validate_globals.layout->flags, _tag_schema_layout_tool_maxima_kept_bit)) HALO2_LEVEL_BLOCK_LIFTED(validation, field))
 	{
 		tag_validate_correct(validation, "has %ld elements, more than the game's %ld: cut to %ld",
 			block->count, maximum, maximum);
@@ -2196,6 +2232,12 @@ static boolean validate_tags_once(
 	tag_validate_globals.layout = layout;
 	/* (no more than the claims hold) */
 	tag_validate_globals.tag_cache_size = MIN(layout->tag_cache_size, (unsigned long)CLAIM_CACHE_SIZE);
+#ifdef HALO_HALO2
+	/* (the Xbox layout's is the largest a mode has, TAG_CACHE_LARGEST_SIZE:
+	this run's, physical_memory_map.h) */
+	if (layout == &tag_schema_xbox_layout)
+		tag_validate_globals.tag_cache_size = MIN(tag_validate_globals.tag_cache_size, (unsigned long)TAG_CACHE_SIZE);
+#endif
 #ifdef HALO_XBOX_CONSOLE
 	tag_validate_skipped = !claims_ready();
 	if (tag_validate_skipped)
@@ -2675,3 +2717,94 @@ void *tag_validate_index_buffer_data(
 		return mcc_validation_callbacks->buffer_data(validation, buffer, TRUE);
 	return buffer_data(validation->index_buffers, validation->index_buffer_count, buffer);
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: a Halo 2 level's scenario may place more objects of
+more kinds than Halo CE's maximums - its scenery, bipeds, equipment,
+weapons, machines and controls and their palettes (Project Ark's
+_tag_schema_level_maximum_bit fields) - when the level is one the mode made
+(cache_files.c asks, as Ark's: h2_caps_level_lifted) */
+static boolean tag_validate_halo2_tool_maximums;
+
+void tag_validate_allow_graph_animations(
+	boolean allowed)
+{
+	tag_validate_halo3_graph_animations = allowed;
+}
+
+/* (tag_schema_models.c's graph check: a Halo 3 level's graph may hold up to
+the PC tools' 2048 animations) */
+boolean tag_validate_halo3_graph_animations_allowed(
+	void)
+{
+	/* (a Halo 2 level's with its tool maximums too: tag_validate_halo2_block_lifted) */
+	return tag_validate_halo3_graph_animations ||
+		(tag_validate_halo2_tool_maximums && !(getenv("HALO_H2_GRAPH_LIFT") && !atoi(getenv("HALO_H2_GRAPH_LIFT"))));
+}
+
+/* (a Halo 3 mission made in parts: its tags checked with its first part's
+image after them, then the size the structure BSPs' checks take set back -
+Project Ark's h3_level_parts.inc) */
+void tag_validate_tag_data_size_set(
+	long tag_data_size)
+{
+	tag_validate_globals.tag_data_size = tag_data_size;
+}
+
+void tag_validate_allow_tool_maximums(
+	boolean allowed)
+{
+	tag_validate_halo2_tool_maximums = allowed;
+}
+
+boolean tag_validate_halo2_block_lifted(
+	struct tag_validation const *validation,
+	struct tag_schema_field const *field)
+{
+	static char const *const names[] = { "scenery", "scenery_palette", "bipeds", "biped_palette", "vehicle_palette",
+		"equipment", "equipment_palette", "weapons", "weapon_palette", "machines", "machine_palette", "controls",
+		"control_palette", "hs_scripts" };
+	struct tag_validate_instance const *instance;
+	int i;
+
+	/* (Halo 3 mode: a Halo 3 level's animation graphs may hold more than the
+	Xbox's 256 animations - its player graph has 591-599 - as Project Ark
+	lets them: tag_validate_allow_graph_animations) */
+	if (tag_validate_halo3_graph_animations && field->definition &&
+		((struct tag_schema_definition const *)field->definition)->name &&
+		!strcmp(((struct tag_schema_definition const *)field->definition)->name, "animation"))
+	{
+		return TRUE;
+	}
+	/* (Halo 3 mode, gameplay round 3: and its player graph's unit seats past
+	the Xbox's 32, as a Halo 2 level's below - the Spartan's graph has 45:
+	Halo 3's own seats, then the stock vehicles' labels the made Warthog and
+	Ghost seats carry (W-driver, G-driver...); cut to 32, those went and no
+	player could drive a Warthog or Ghost, nor ride a Prowler or Elephant.
+	HALO_H3_GRAPH_SEATS=0: cut, as before) */
+	if (tag_validate_halo3_graph_animations && field->name && TEST_FLAG(field->flags, _tag_schema_tool_maximum_bit) &&
+		!strcmp(field->name, "unit_seats") && !(getenv("HALO_H3_GRAPH_SEATS") && !atoi(getenv("HALO_H3_GRAPH_SEATS"))))
+	{
+		return TRUE;
+	}
+	if (!tag_validate_halo2_tool_maximums || !field->name || validation->tag_index == NONE)
+		return FALSE;
+	/* (and, as Project Ark's tool maximums - h2_caps.h: a Halo 2 level made
+	at the PC tier has the tools' block maximums -, a graph's unit seats and
+	animations past the game's 32 and 256: a Halo 2 player's graph holds 338
+	animations, 05b's gravity throne's boarding among those past the 256th) */
+	if (TEST_FLAG(field->flags, _tag_schema_tool_maximum_bit) &&
+		(!strcmp(field->name, "unit_seats") || !strcmp(field->name, "animations")) &&
+		!(getenv("HALO_H2_GRAPH_LIFT") && !atoi(getenv("HALO_H2_GRAPH_LIFT"))))
+	{
+		return TRUE;
+	}
+	instance = instance_get(validation->tag_index);
+	if (!instance || instance->group_tag != 0x73636E72UL /* 'scnr' */)
+		return FALSE;
+	for (i = 0; i < (int)NUMBEROF(names); i++)
+		if (!strcmp(field->name, names[i]))
+			return TRUE;
+	return FALSE;
+}
+#endif

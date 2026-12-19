@@ -1,0 +1,9 @@
+# hit registration range: a sniper Jackal at 10 / 20 / 45 wu, and Elites at 10 / 20 wu, in separate directions
+# (no shot passes through another target; on the real beach the bearings are all >= 0: a rock stands to the right of its line). Names and polar positions only: distance in wu from the origin, bearing
+# in degrees left of the lane heading. `origin` is the player where the layout is loaded, or an absolute place.
+origin -274.2 -597.9 22.69 90       # 05a_deltaapproach: level ground, 45 wu of sight over a wide fan (@range_scan 400 8)
+actor jsn10 jackal_sniper beam_rifle 10 6
+actor jsn20 jackal_sniper beam_rifle 20 14
+actor jsn30 jackal_sniper beam_rifle 30 0
+actor elite10 elite plasma_rifle 10 16
+actor elite20 elite plasma_rifle 20 26

@@ -1,0 +1,176 @@
+"""Halo 2 mode (port/linux/game/halo2_mode.c), an early look: off unless
+picked, compiled in only with HALO_HALO2, and every call the engine makes into
+it behind that define, so a build without it (configure.py --no-halo2, and
+every build but the 32-bit Linux one for now) compiles as it did. The mode is
+listed in the setup screen's Play list and opens Halo 2's own front end
+(Project Ark's h2_menu.c, from the player's mainmenu.map), plays offline
+only, and writes no file: each Halo 2 level is made in memory
+from the player's own MCC map as it loads (no level file, no cache).
+
+These read the source."""
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MODE = ROOT / "port" / "linux" / "game" / "halo2_mode.c"
+LEVEL_HEADER = ROOT / "port" / "linux" / "game" / "halo2" / "h2_level.h"
+LAUNCHER = ROOT / "port" / "linux" / "src" / "launcher.c"
+SERVER = ROOT / "source" / "networking" / "network_server_manager.c"
+CLIENT = ROOT / "source" / "networking" / "network_client_manager.c"
+LINUX64 = ROOT / "tools" / "linux64_build.py"
+
+
+def read(path):
+    return path.read_text(encoding="latin-1")
+
+
+def guarded_lines(text):
+    """the lines inside an #ifdef/#if that names HALO_HALO2 (nested blocks
+    counted, #else leaving it)"""
+    inside = []
+    stack = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#if"):
+            stack.append("HALO_HALO2" in stripped and "!" not in stripped)
+        elif stripped.startswith("#else") or stripped.startswith("#elif"):
+            if stack:
+                stack[-1] = False
+        elif stripped.startswith("#endif"):
+            if stack:
+                stack.pop()
+        inside.append(any(stack))
+    return inside
+
+
+def test_every_engine_call_into_the_mode_is_behind_the_define():
+    calls = re.compile(r"\bhalo2_mode_\w+\s*\(")
+    checked = 0
+    for path in list((ROOT / "source").rglob("*.c")) + list((ROOT / "port" / "linux" / "src").glob("*.c")):
+        text = read(path)
+        if not calls.search(text):
+            continue
+        guarded = guarded_lines(text)
+        for number, line in enumerate(text.splitlines()):
+            if calls.search(line) and not line.lstrip().startswith(("/*", "*")):
+                # (or inside a same-line HALO2(...) hook: nothing without the mode)
+                hooked = any(hook in line and line.index(hook) < calls.search(line).start()
+                             for hook in ("HALO2(", "HALO2_ELSE("))
+                assert guarded[number] or hooked, f"{path.relative_to(ROOT)}:{number + 1} calls the mode outside #ifdef HALO_HALO2"
+                checked += 1
+    assert checked >= 5
+
+
+def test_the_mode_is_off_without_the_define_and_unless_picked():
+    text = read(MODE)
+    game = text[text.index("int halo2_mode_game("):]
+    game = game[:game.index("\n}\n")]
+    assert "#if !defined(HALO_HALO2)" in game and "return 0;" in game
+    assert 'config_string("game.pack_menus")' in game
+    # (Halo 2's mode or Halo 3's, each only with the player's own files)
+    assert "halo2_files_folder(NULL" in game and "halo3_files_folder(NULL" in game
+    active = text[text.index("boolean halo2_mode_active("):]
+    active = active[:active.index("\n}\n")]
+    assert "halo2_mode_game() != 0" in active
+
+
+def test_halo3_is_a_mode_beside_halo2():
+    text = read(LAUNCHER)
+    guarded = guarded_lines(text)
+    lines = text.splitlines()
+    entry = [number for number, line in enumerate(lines) if '"Halo 3 (early)"' in line]
+    assert entry and all(guarded[number] for number in entry)
+    assert "halo3_files_folder(NULL" in lines[entry[0]]
+    mode = read(MODE)
+    # (Halo 2's front end, rules and lighting stay Halo 2 mode's own)
+    for gate in ("halo2_mode_game() == 2 && h2_menu_draw()", "halo2_mode_game() == 2 && !testing)\n\t\th2_menu_main_menu_update()",
+                 "halo2_mode_game() == 2 && h2_rules_update_items()"):
+        assert gate in mode, gate
+    # (a Halo 3 level made as Halo 2's are: in memory, from the player's map)
+    assert "h3_level_direct_make(name, tags, room, header, why, why_size)" in mode
+
+
+def test_the_play_list_has_it_by_its_files():
+    text = read(LAUNCHER)
+    guarded = guarded_lines(text)
+    lines = text.splitlines()
+    entry = [number for number, line in enumerate(lines) if '"Halo 2 (early)"' in line]
+    assert entry and all(guarded[number] for number in entry)
+    assert "halo2_files_folder(NULL" in lines[entry[0]]
+
+
+def test_offline_only():
+    assert "halo2_mode_remote_machine_refused()" in read(SERVER)
+    assert "halo2_mode_join_refused(" in read(CLIENT)
+    text = read(MODE)
+    assert "JOIN_FAILED_TITLE" in text and "platform_show_message" in text
+
+
+def test_nothing_is_written():
+    halo2 = ROOT / "port" / "linux" / "game" / "halo2"
+    # (the levels are made as they load, not into files)
+    assert re.search(r"H2_LEVEL_DIRECT_DEFAULT = 1,", read(LEVEL_HEADER))
+    # (what the units write by an Xbox path is kept in memory)
+    port = read(halo2 / "h2_port.h")
+    for name in ("fopen", "remove", "rename"):
+        assert f"#define {name} h2_files_{name}" in port
+    memory = read(halo2 / "h2_memory_files.c")
+    assert "memfd_create(" in memory
+    writes = memory[memory.index("FILE *h2_files_fopen("):]
+    writes = writes[:writes.index("\n}\n")]
+    assert "!xbox_path(path)" in writes and "memory_open(path, mode)" in writes
+    level = read(halo2 / "h2_level.c")
+    folder = level[level.index("void h2_level_folder_create(void)"):]
+    folder = folder[:folder.index("\n}\n")]
+    assert "CreateDirectoryA" not in folder
+
+
+def test_a_level_has_no_file_in_its_cache_slot():
+    text = read(ROOT / "source" / "cache" / "cache_files_windows.c")
+    guarded = guarded_lines(text)
+    lines = text.splitlines()
+    # (its header the mode's, nothing copied, its reads the mode's)
+    for needle in ("halo2_mode_direct_header(cache_map_name", "halo2_mode_direct_read(", "direct_slot_release("):
+        found = [number for number, line in enumerate(lines) if needle in line]
+        assert found and all(guarded[number] for number in found), needle
+
+
+def test_the_map_list_has_its_maps():
+    text = read(ROOT / "port" / "linux" / "game" / "ui_map_list.c")
+    guarded = guarded_lines(text)
+    lines = text.splitlines()
+    found = [number for number, line in enumerate(lines) if "halo2_mode_list_maps(" in line]
+    assert found and all(guarded[number] for number in found)
+    assert '"%s@" HALO2_MODE_PACK_ID' in text
+
+
+def test_the_hooks_are_nothing_without_the_mode():
+    hooks = read(ROOT / "port" / "linux" / "include" / "halo2_hooks.h")
+    on, off = hooks.split("#else", 1)[0], hooks.split("#else", 1)[1]
+    defined_on = set(re.findall(r"#define (HALO2_\w+)\(", on))
+    defined_off = set(re.findall(r"#define (HALO2_\w+)\(", off))
+    assert defined_on and defined_on == defined_off
+    # (with the mode out each is empty, 0, FALSE or NULL - or its argument
+    # unchanged, a value the engine had: the sampler's anisotropy; HALO2_ELSE's
+    # last argument, the engine's own code as it was)
+    for line in off.splitlines():
+        if line.startswith("#define HALO2_"):
+            parameters = line.split("(", 1)[1].split(")", 1)[0]
+            value = line.split(")", 1)[1].strip()
+            last = parameters.split(",")[-1].strip()
+            assert value in ("", "0", "FALSE", "NULL", "(%s)" % parameters) or \
+                (line.startswith("#define HALO2_ELSE(") and value == last), line
+    assert '#include "halo2_hooks.h"' in read(ROOT / "port" / "linux" / "include" / "halo_linux_prefix.h")
+
+
+def test_halo2_opens_its_own_front_end():
+    menu = read(ROOT / "port" / "linux" / "game" / "halo2" / "h2_menu.c")
+    wanted = menu[menu.index("boolean h2_menu_wanted(void)"):]
+    wanted = wanted[:wanted.index("\n}\n")]
+    assert "halo2_mode_active()" in wanted
+    assert "HALO2_HOOK_MAIN_LOOP()" in read(ROOT / "source" / "main" / "main.c")
+    assert "HALO2_HOOK_HUD_MENU()" in read(ROOT / "source" / "interface" / "hud.c")
+
+
+def test_the_64_bit_build_leaves_it_out_for_now():
+    assert re.search(r"halo2=False", read(LINUX64))

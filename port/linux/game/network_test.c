@@ -140,6 +140,9 @@ network_test_update, which does nothing there */
 #include "halo_port_features.h"
 #include "ai_nav.h" /* port: port/linux/game/ai_nav.c (HALO_AI_NAV_TEST) */
 #include "game/game_engine.h"
+#ifdef HALO_HALO2
+#include "halo2_mode.h"
+#endif
 #include "game/game_modes.h" /* the game modes layer's built-ins (swat, hardcore, ...) */
 #include "gametype_files.h" /* "file:<name>", a game type file's game */
 #include "game/players.h"
@@ -1114,7 +1117,7 @@ static void network_test_shoot(
 		damage.direction = direction;
 		damage.scale = 1.0f;
 		scenario_location_from_point(&damage.location, &damage.epicenter);
-		object_cause_damage(&damage, target->unit_index, NONE, NONE, NONE, NULL);
+		HALO2(if (!__extension__ ({ struct damage_data; boolean h2_medals_test_head_shot(struct damage_data *, long); h2_medals_test_head_shot(&damage, target->unit_index); }))) object_cause_damage(&damage, target->unit_index, NONE, NONE, NONE, NULL);
 		platform_log("network test: player %ld shoots player %ld%s%s (host tick %ld)",
 			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), (long)(target - (struct player_datum *)xbox_pointer(player_data->data)),
 			in_sight ? "" : " through a wall", walled ? " (hidden)" : "", distributed_latest_host_time());
@@ -1223,12 +1226,17 @@ static void network_test_vehicle(
 		real_point3d const *position = &object_get(last->unit_index)->object.position;
 		short seat_index;
 
+		/* (HALO_NETWORK_TEST_VEHICLE_NAME: the nearest whose tag's name has it) */
+		char const *name = getenv("HALO_NETWORK_TEST_VEHICLE_NAME");
+
 		object_iterator_new(&vehicles, _object_mask_vehicle, 0);
 		while (object_iterator_next(&vehicles))
 		{
 			real_point3d const *vehicle_position = &object_get(vehicles.index)->object.position;
 			real distance = distance_squared3d(position, vehicle_position);
 
+			if (name && *name && !strstr(tag_get_name(object_get(vehicles.index)->definition_index), name))
+				continue;
 			if (nearest_index == NONE || distance < nearest_distance)
 			{
 				nearest_index = vehicles.index;
@@ -1245,7 +1253,23 @@ static void network_test_vehicle(
 			if (unit_seat_is_driver(nearest_index, seat_index) &&
 				unit_enter_seat(last->unit_index, nearest_index, seat_index))
 			{
-				platform_log("network test: the last player drives vehicle %lx", nearest_index);
+				platform_log("network test: the last player drives vehicle %lx (%s, seat %d %s)", nearest_index,
+					tag_get_name(object_get(nearest_index)->definition_index), (int)seat_index,
+					TAG_BLOCK_GET_ELEMENT(&unit_definition_get(object_get(nearest_index)->definition_index)->unit.seats, seat_index,
+						struct unit_seat)->label);
+				return;
+			}
+		}
+		/* (no driver's seat to take - a turret's one seat is its gunner's,
+		Halo 3's machine gun turret -: the first seat that takes him) */
+		for (seat_index = 0; seat_index < unit_definition_get(object_get(nearest_index)->definition_index)->unit.seats.count; seat_index++)
+		{
+			if (unit_enter_seat(last->unit_index, nearest_index, seat_index))
+			{
+				platform_log("network test: the last player drives vehicle %lx (%s, seat %d %s, not a driver's)", nearest_index,
+					tag_get_name(object_get(nearest_index)->definition_index), (int)seat_index,
+					TAG_BLOCK_GET_ELEMENT(&unit_definition_get(object_get(nearest_index)->definition_index)->unit.seats, seat_index,
+						struct unit_seat)->label);
 				return;
 			}
 		}
@@ -1562,7 +1586,7 @@ static void network_test_log_items(
 		long parent = object->object.parent_object_index;
 
 		platform_log("network test: item %ld %ld %.2f %.2f %.2f %ld %d %s", time,
-			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index), (double)object->object.position.x,
+			(long)iterator.absolute_index, (double)object->object.position.x,
 			(double)object->object.position.y, (double)object->object.position.z,
 			parent != NONE ? (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(parent) : -1L,
 			TEST_FLAG(object->object.flags, _object_at_rest_bit) ? 1 : 0, tag_get_name(object->definition_index));
@@ -1744,7 +1768,44 @@ first local player put there, facing that way, that many seconds in (1 if not
 given), once: pictures of one place (a camouflaged weapon against a wall,
 OpenH1 #875). More places after it, split by ";", put the next local players
 (split screen) there, at the first's time: several players posed for a
-picture (developer flames side by side) */
+picture (developer flames side by side). With a "!" anywhere, everyone is
+put there again whenever they respawn. Places after a "|" are the host's
+for the other machines' players, in player order (their facing stays their
+own machine's: give each its own debug.network_test_place for that): two
+copies stood face to face for pictures from both sides */
+static short network_test_place_others(
+	char const *text)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	short placed = 0;
+
+	if (game_connection() != _game_connection_network_server)
+		return 1;
+	data_iterator_new(&iterator, player_data);
+	while (text && (player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		float x, y, z;
+		real_point3d position;
+
+		if (player->local_player_index != NONE || player->unit_index == NONE)
+			continue;
+		if (sscanf(text, "%f %f %f", &x, &y, &z) != 3)
+			break;
+		text = strchr(text, ';');
+		if (text)
+			text++;
+		position.x = x;
+		position.y = y;
+		position.z = z;
+		object_set_position(player->unit_index, &position, NULL, NULL);
+		platform_log("network test: place: the host put player %ld at (%.2f %.2f %.2f)",
+			(long)iterator.absolute_index, x, y, z);
+		placed++;
+	}
+	return placed;
+}
+
 static void network_test_place(
 	void)
 {
@@ -1753,8 +1814,33 @@ static void network_test_place(
 	char const *text = network_test.place;
 	short local_player_index;
 
-	if (network_test.placed || !network_test.place[0])
+	if (!network_test.place[0])
 		return;
+	/* (a "!" in it: everyone put there again each time they come back in -
+	a new unit -, to fight on in the same place for a score) */
+	if (network_test.placed)
+	{
+		static long units[64];
+		struct data_iterator iterator;
+		struct player_datum *player;
+		boolean again = FALSE;
+
+		if (!strchr(network_test.place, '!'))
+			return;
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			short index = iterator.absolute_index & 63;
+
+			if (player->unit_index != NONE && player->unit_index != units[index])
+			{
+				again = units[index] != 0;
+				units[index] = player->unit_index;
+			}
+		}
+		if (!again)
+			return;
+	}
 	at = strchr(network_test.place, '@');
 	if (at)
 		seconds = (float)atof(at + 1);
@@ -1794,6 +1880,9 @@ static void network_test_place(
 		platform_log("network test: place: local player %d put at (%.2f %.2f %.2f), facing %.1f %.1f",
 			local_player_index, x, y, z, yaw, pitch);
 	}
+	/* (the host: again each tick until another machine's player is in) */
+	if (strchr(network_test.place, '|') && !network_test_place_others(strchr(network_test.place, '|') + 1))
+		return;
 	network_test.placed = TRUE;
 }
 
@@ -2723,7 +2812,7 @@ void network_test_update(
 				}
 				last = player;
 			}
-			if (last && last != first && last->unit_index != NONE && first->unit_index != NONE)
+			HALO2(if (getenv("HALO_H2_TEST_KILL_ALL") && first && first->unit_index != NONE) { struct data_iterator h2_iterator; struct player_datum *h2_player; data_iterator_new(&h2_iterator, player_data); while ((h2_player = (struct player_datum *)data_iterator_next(&h2_iterator)) != NULL) if (h2_player != first && h2_player != last && h2_player->unit_index != NONE) { platform_log("network test: the first player kills player %ld too", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(h2_iterator.datum_index)); damage_kill_object_for_player(h2_player->unit_index, first_index); } }) if (last && last != first && last->unit_index != NONE && first->unit_index != NONE)
 			{
 				/* killed by the first player: a kill that scores */
 				platform_log("network test: the first player kills the last");
@@ -2886,6 +2975,16 @@ void network_test_update(
 				}
 				platform_log("network test: hosting %s", map);
 			}
+			/* (tests: HALO_NETWORK_TEST_SPLITSCREEN=1 makes the hosted game a
+			split screen one - no remote machines -, the multiplayer bots'
+			game, mpbots_lobby.c) */
+			if (getenv("HALO_NETWORK_TEST_SPLITSCREEN") && atoi(getenv("HALO_NETWORK_TEST_SPLITSCREEN")))
+			{
+				void network_game_accept_remote_connections(boolean accept_remote_connections);
+
+				network_game_accept_remote_connections(FALSE);
+				platform_log("network test: the game is a split screen one (no remote machines)");
+			}
 			/* (a server that could not be made, its port taken by another
 			copy or program: said, and the test stopped. Waiting left the
 			menus up until the test's time limit, and a scripted player
@@ -2967,6 +3066,18 @@ void network_test_update(
 					{
 						platform_log("network test: no game type file %s", variant_name + 5);
 						exit(2);
+					}
+#endif
+#ifdef HALO_HALO2
+					/* (Halo 2 mode: Halo 2's menu asks for Juggernaut, which the names
+					above don't hold - it came back an empty variant, a game with no
+					game engine, "playing to 0", no score: this engine's own built-in
+					Juggernaut. h2_rules.c then gives it MCC's 2-on-1 numbers) */
+					if (halo2_mode_active() && !strcmp(variant_name, "juggernaut"))
+					{
+						struct game_variant *build_game_variant_juggernaut(struct game_variant *variant);
+
+						build_game_variant_juggernaut(&variant);
 					}
 #endif
 					platform_log("network test: game %d, %s", network_test.variant_index + 1, variant_name);
@@ -3175,3 +3286,60 @@ void network_test_update(
 }
 
 #endif /* HALO_CONSOLE_NO_NETWORK_TEST */
+
+#ifdef HALO_HALO2
+/* ---------- Halo 2 mode's own front end (port/linux/game/halo2/h2_menu.c)
+
+Last in the file, so that a build without the mode compiles it line for
+line as before. Halo 2's menu starts its games through this test's host:
+a game on `map` with `variant` hosted at once, its lobby left to the
+player - Halo 2's lobby drawn over this engine's, its START GAME starting
+it, none before. Split screen and system link games both host one here
+(Halo 2 mode plays offline: no game is joined from elsewhere) */
+void network_test_request(char const *map, char const *variant, int local)
+{
+	network_test.checked = TRUE;
+	network_test.mode = _network_test_host;
+	network_test.set_up = FALSE;
+	network_test.menu_seconds = 0.0f;
+	network_test.setup_seconds = 0.0f;
+	network_test.started = FALSE;
+	network_test.map_set = FALSE;
+	network_test.player_added = FALSE;
+	network_test.game_over = FALSE;
+	network_test.start_delay = 1.0e9f;
+	network_test.variant_index = 0;
+	network_test.map_entry = 0;
+	if (network_test.local_players < 1)
+		network_test.local_players = 1;
+	snprintf(network_test.map_name, sizeof(network_test.map_name), "%s", map);
+	snprintf(network_test.variant_name, sizeof(network_test.variant_name), "%s", variant && variant[0] ? variant : "slayer");
+	platform_log("network test: %s:%s:%s asked for (Halo 2's menu)", local ? "local" : "host", map, network_test.variant_name);
+}
+
+/* (Halo 2's Xbox Live and its game browser) no game joined: Halo 2 mode
+plays offline */
+void network_test_request_join_public(void)
+{
+	platform_log("network test: Halo 2's Xbox Live: Halo 2 mode plays offline");
+}
+
+void network_test_request_join_code(char const *code)
+{
+	(void)code;
+	network_test_request_join_public();
+}
+
+void network_test_request_join_lobby(char const *id, char const *name)
+{
+	(void)id;
+	(void)name;
+	network_test_request_join_public();
+}
+
+void network_test_request_cancel(void)
+{
+	network_test.mode = _network_test_off;
+	platform_log("network test: Halo 2's menu gave up its game");
+}
+#endif

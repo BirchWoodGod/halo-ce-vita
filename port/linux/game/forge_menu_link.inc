@@ -145,6 +145,10 @@ static void forge_menu_asks_run(
 		case _forge_menu_ask_clear_ai:
 			forge_ai_clear(first != 0);
 			break;
+		case _forge_menu_ask_end_game:
+			platform_log("forge: the menu's END GAME: to the main menu");
+			main_goto_main_menu();
+			break;
 		}
 	}
 	forge_menu_ask_count = 0;
@@ -193,6 +197,8 @@ void forge_menu_view_get(
 	snprintf(view->file, sizeof(view->file), "%s", forge_globals.variant_file);
 	forge_menu_save_title(view->save_title, sizeof(view->save_title));
 	forge_level_name(view->level, sizeof(view->level));
+	if (!forge_halo3_budget_words(view->money, sizeof(view->money)))
+		view->money[0] = 0;
 	snprintf(view->status, sizeof(view->status), "%s", forge_globals.menu_status);
 	view->status_time = forge_globals.menu_status_time;
 }
@@ -343,6 +349,13 @@ boolean forge_property_text(
 	switch (forge_property_of_row(row))
 	{
 	case _forge_property_team:
+		/* (a Halo 3 teleporter node: Halo 3's Channel, A the first) */
+		if (properties.halo3_teleporter)
+		{
+			snprintf(label, (size_t)label_size, "%s", "CHANNEL");
+			snprintf(value, (size_t)value_size, "%c", 'A' + PIN(properties.channel, 0, 25));
+			break;
+		}
 		snprintf(label, (size_t)label_size, "%s", "TEAM");
 		snprintf(value, (size_t)value_size, "%s", properties.team == 0 ? "RED" : properties.team == 1 ? "BLUE" : "NEUTRAL");
 		break;

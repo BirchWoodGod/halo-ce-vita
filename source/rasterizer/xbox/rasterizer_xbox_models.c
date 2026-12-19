@@ -556,6 +556,9 @@ static struct rasterizer_model_begin_parameters const *local_parameters = NULL;
 static boolean local_parameters_queued_flag = FALSE;
 static short local_model_effect_type = 0;
 static boolean local_sky_flag = FALSE;
+#ifdef HALO_HALO2
+boolean h2_rules_sky_fogged(void);   /* (port/linux/game/halo2/h2_rules.c) */
+#endif
 static boolean local_planar_fog_flag = FALSE;
 static boolean local_environment_fog_screen_flag = FALSE;
 static boolean local_do_not_change_z_stencil_states = FALSE;
@@ -694,7 +697,7 @@ void _rasterizer_model_end(
 			rasterizer_set_stencil_mode(RASTERIZER_STENCIL_MODE_REJECT);
 			rasterizer_set_frustum_z(0.0f, 0.0f);
 		}
-		local_parameters = NULL;
+		HALO3_HOOK_MODEL_END() local_parameters = NULL;
 	}
 
 	return;
@@ -725,7 +728,7 @@ void _rasterizer_model_begin(
 				rasterizer_globals.first_person_weapon_far_clip_distance);
 		}
 
-		local_parameters = parameters;
+		local_parameters = parameters; HALO3_HOOK_MODEL_BEGIN(local_sky_flag, parameters)
 		local_parameters_queued_flag = FALSE;
 		local_do_not_change_z_stencil_states =
 			do_not_change_z_stencil_states;
@@ -1105,6 +1108,7 @@ void rasterizer_model_draw_environment_shader(
 	struct vertex_buffer const *vertex_buffer,
 	long dynamic_vertex_buffer_index)
 {
+	HALO2(HALO2_DRAW_LABEL("model_environment", shader))
 	struct shader_environment_definition *shader_environment;
 	real_vector3d camera_to_model;
 	real vertex_constants[3][4];
@@ -1234,7 +1238,7 @@ void rasterizer_model_draw_environment_shader(
 				_model_vertex_shader_permutation_reflection;
 		}
 
-		rasterizer_set_vertex_shader_permutation(
+		HALO3_HOOK_OBJ8_PERMUTATION(shader, 1, vertex_shader_permutation) rasterizer_set_vertex_shader_permutation(
 			_rasterizer_vertex_shader_model,
 			vertex_buffer ?
 				vertex_buffer->type :
@@ -1355,6 +1359,12 @@ void rasterizer_model_draw_environment_shader(
 				0.0f,
 				1.0f) *
 				global_window_parameters.fog.atmospheric_maximum_density;
+#ifdef HALO_HALO2
+			/* port: a Halo 2 level's sky fogged at the fog's maximum density
+			(h2_rules.c, h2_rules_sky_fogged) */
+			if (local_sky_flag && h2_rules_sky_fogged())
+				fog_density = global_window_parameters.fog.atmospheric_maximum_density;
+#endif
 
 			if (TEST_FLAG(
 					global_window_parameters.fog.fog_definition_flags,
@@ -1479,7 +1489,7 @@ void rasterizer_model_draw_environment_shader(
 				PS_REGISTER_T2 | PS_CHANNEL_ALPHA,
 				0));
 
-		rasterizer_draw(
+		HALO3_HOOK_OBJ8_BEGIN(shader, 1, &local_parameters->lighting, TEST_FLAG(shader_environment->environment.flags, _shader_environment_alpha_tested_bit), FALSE) rasterizer_draw(
 			triangle_buffer,
 			dynamic_triangle_buffer_index,
 			0,
@@ -1487,7 +1497,7 @@ void rasterizer_model_draw_environment_shader(
 			vertex_buffer,
 			dynamic_vertex_buffer_index);
 
-		rd_set_pixel_word(D3DRS_PSRGBINPUTS0,
+		HALO3_HOOK_OBJ8_END() rd_set_pixel_word(D3DRS_PSRGBINPUTS0,
 			PS_COMBINERINPUTS(
 				PS_REGISTER_T2,
 				PS_REGISTER_C1,
@@ -1531,6 +1541,7 @@ void _rasterizer_model_draw(
 	struct vertex_buffer const *vertex_buffer,
 	long dynamic_vertex_buffer_index)
 {
+	HALO2(HALO2_DRAW_LABEL("model", shader)) HALO3_HOOK_MODEL_DRAW_FLAG(0)
 	struct shader_transparent_plasma_definition const *plasma;
 	short intensity_exponent_source;
 	struct transparent_geometry_group *group;
@@ -1641,7 +1652,7 @@ void _rasterizer_model_draw(
 		else if (local_model_effect_type == _render_model_effect_type_none)
 		{
 			if (shader->base.type == _shader_type_environment)
-			{
+			{ HALO3_HOOK_MODEL_DRAW_FLAG(1)
 				rasterizer_model_draw_environment_shader(
 					shader,
 					shader_permutation_index,
@@ -1931,7 +1942,7 @@ void _rasterizer_model_draw(
 						_model_vertex_shader_permutation_reflection;
 				}
 
-				rasterizer_set_vertex_shader_permutation(
+				HALO3_HOOK_OBJ8_PERMUTATION(shader, 0, vertex_shader_permutation) rasterizer_set_vertex_shader_permutation(
 					_rasterizer_vertex_shader_model,
 					vertex_buffer ?
 						vertex_buffer->type :
@@ -1987,7 +1998,7 @@ void _rasterizer_model_draw(
 				vertex_constants[2].n[1] = 1.0f;
 				vertex_constants[2].n[2] = 0.0f;
 				vertex_constants[2].n[3] = 0.0f;
-				specular_constants[0][0] = perpendicular.red - parallel.red;
+				HALO3_HOOK_MODEL_DRAW(self_illumination_color, perpendicular, parallel) specular_constants[0][0] = perpendicular.red - parallel.red;
 				specular_constants[0][1] = perpendicular.green - parallel.green;
 				specular_constants[0][2] = perpendicular.blue - parallel.blue;
 				specular_constants[0][3] = perpendicular.alpha - parallel.alpha;
@@ -2083,6 +2094,11 @@ void _rasterizer_model_draw(
 						0.0f,
 						1.0f) *
 						global_window_parameters.fog.atmospheric_maximum_density;
+#ifdef HALO_HALO2
+					/* port: as above */
+					if (local_sky_flag && h2_rules_sky_fogged())
+						fog_density = global_window_parameters.fog.atmospheric_maximum_density;
+#endif
 
 					if (TEST_FLAG(
 							global_window_parameters.fog.fog_definition_flags,
@@ -2193,7 +2209,7 @@ void _rasterizer_model_draw(
 				ammo_counter_lighting_draw_begin(shader, pixel_shader.rgb_outputs[7]);
 				/* port: an OpenSauce map's normal maps, specular maps and
 				specular lighting for this shader (bgfx) */
-				opensauce_shader_extensions_model_begin(shader);
+				opensauce_shader_extensions_model_begin(shader); HALO3_HOOK_OBJ8_BEGIN(shader, 0, &local_parameters->lighting, !alpha_blended_decal && !TEST_FLAG(shader_model->model.flags, _shader_model_not_alpha_tested_bit), alpha_blended_decal)
 				/* port: a Stubbs model shader's bump map, lit for each pixel
 				where the retail game lights it so (stubbs_looks.c, bgfx) */
 				if (stubbs_mode_active())
@@ -2284,7 +2300,7 @@ void _rasterizer_model_draw(
 				ammo_counter_lighting_draw_end();
 				if (stubbs_mode_active())
 					stubbs_looks_model_shader_end();
-				opensauce_shader_extensions_model_end();
+				opensauce_shader_extensions_model_end(); HALO3_HOOK_OBJ8_END() HALO2_MODEL_PASS(shader_model, shader_permutation_index, triangle_buffer, dynamic_triangle_buffer_index, triangle_count, vertex_buffer, dynamic_vertex_buffer_index, alpha_blended_decal)
 			}
 
 			if (local_environment_fog_screen_flag)
@@ -2572,3 +2588,132 @@ struct transparent_geometry_group *_rasterizer_model_transparent_geometry_submit
 
 	return submitted_group;
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: a Halo 2 material's per-pixel pass over a model part
+just drawn (Project Ark's rasterizer_model_h2_pass, on this tree's render
+device calls): the bump map lit by the model's lights as a 2x modulate of
+what was drawn, then the main light's specular added - the pass's own GLSL
+pair (h2_materials_render.c's sources, d3d8_gl.c's halo2_custom_pair) - and
+before them a multiplayer armour's secondary colour. Only a part whose
+shader has Halo 2's extension (h2_materials.h: a Halo 2 level's made
+shader), opaque and not alpha tested, drawn from compressed model vertices,
+on the full tier with a device that runs the pair; everything it sets the
+next part sets again (the pixel shader marked dirty, the states through the
+render device's caches) */
+#include "h2_materials.h"
+
+extern boolean h2_material_model_pass_cinematic, h2_material_model_pass_cinematic_hull;
+
+void rasterizer_model_h2_pass_after_part(
+	struct shader_model_definition const *shader_model,
+	short shader_permutation_index,
+	struct triangle_buffer const *triangle_buffer,
+	long dynamic_triangle_buffer_index,
+	long triangle_count,
+	struct vertex_buffer const *vertex_buffer,
+	long dynamic_vertex_buffer_index,
+	boolean alpha_blended_decal)
+{
+	struct h2_model_material_extension const *extension = h2_material_model_extension_get(shader_model);
+	struct render_lighting const *lighting;
+	static float uniforms[3][H2_MODEL_PASS_UNIFORMS][4];
+	float directions[2][3], colors[2][3], ambient[3], camera[3];
+	short light_count;
+	short light_index;
+	int pass;
+
+	if (!extension || alpha_blended_decal || !TEST_FLAG(shader_model->model.flags, _shader_model_not_alpha_tested_bit) ||
+		!local_parameters ||
+		!h2_material_model_pass_wanted(extension,
+			(vertex_buffer ? vertex_buffer->type : rasterizer_dynamic_vertices_get_type(dynamic_vertex_buffer_index)) ==
+				_rasterizer_vertex_type_model_compressed))
+	{
+		return;
+	}
+	lighting = &local_parameters->lighting;
+	light_count = lighting->distant_light_count > 2 ? 2 : lighting->distant_light_count;
+	/* (a cinematic's lights: object_lights.c's mark) */
+	h2_material_model_pass_cinematic = lighting->shadow_color.blue == 1.0009765625f;
+	h2_material_model_pass_cinematic_hull = lighting->shadow_color.green == 1.0009765625f;
+	for (light_index = 0; light_index < light_count; light_index++)
+	{
+		directions[light_index][0] = lighting->distant_lights[light_index].direction.i;
+		directions[light_index][1] = lighting->distant_lights[light_index].direction.j;
+		directions[light_index][2] = lighting->distant_lights[light_index].direction.k;
+		colors[light_index][0] = lighting->distant_lights[light_index].color.red;
+		colors[light_index][1] = lighting->distant_lights[light_index].color.green;
+		colors[light_index][2] = lighting->distant_lights[light_index].color.blue;
+	}
+	ambient[0] = lighting->ambient_color.red;
+	ambient[1] = lighting->ambient_color.green;
+	ambient[2] = lighting->ambient_color.blue;
+	camera[0] = global_window_parameters.camera.position.x;
+	camera[1] = global_window_parameters.camera.position.y;
+	camera[2] = global_window_parameters.camera.position.z;
+
+	rasterizer_set_texture(0, 0, 1, shader_model->model.base_map.index, shader_permutation_index);
+	rd_set_sampler_parts(0, MODELS_SAMPLER_PARTS, &models_wrap_linear);
+	rasterizer_set_texture(1, 0, 3, (long)extension->bump_map, shader_permutation_index);
+	rd_set_sampler_parts(1, MODELS_SAMPLER_PARTS, &models_wrap_linear);
+	/* (the texture stages read: 2D maps on 0 and 1 - the program is the
+	pass's own) */
+	csmemset(&pixel_shader, 0, sizeof(pixel_shader));
+	pixel_shader.texture_modes = PS_TEXTUREMODES(PS_TEXTUREMODES_PROJECT2D, PS_TEXTUREMODES_PROJECT2D,
+		PS_TEXTUREMODES_NONE, PS_TEXTUREMODES_NONE);
+	pixel_shader.combiner_count = PS_COMBINERCOUNT(1, 0);
+	rasterizer_set_pixel_shader(&pixel_shader);
+	local_pixel_shader_dirty_flag = TRUE;
+	rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, FALSE, 0, 0);
+	rd_set_depth_parts(_rd_depth_test_bit | _rd_depth_write_bit | _rd_depth_compare_bit, TRUE, FALSE,
+		_rd_compare_less_equal);
+	rd_set_z_bias(1);
+	rd_set_color_write(0x7);
+	rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
+	/* (a multiplayer player's armour: Halo 2's secondary colour, the object's
+	change colour D, over the multipurpose map's mask; the colour in the
+	ambient's place) */
+	if ((extension->flags & _h2_model_material_secondary_bit) && shader_model->model.multipurpose_map.index != NONE)
+	{
+		float secondary[3];
+
+		secondary[0] = local_parameters->animation.colors[3].red;
+		secondary[1] = local_parameters->animation.colors[3].green;
+		secondary[2] = local_parameters->animation.colors[3].blue;
+		rasterizer_set_texture(0, 0, 1, shader_model->model.multipurpose_map.index, shader_permutation_index);
+		rd_set_blend_parts(MODELS_BLEND_PARTS, TRUE, _rd_blend_destination_color, _rd_blend_zero, _rd_blend_add);
+		h2_material_model_pass_program(extension, (float const (*)[3])directions, (float const (*)[3])colors,
+			light_count, secondary, camera, _h2_model_pass_secondary, uniforms[2]);
+		rasterizer_draw(triangle_buffer, dynamic_triangle_buffer_index, 0, triangle_count, vertex_buffer,
+			dynamic_vertex_buffer_index);
+		rasterizer_set_texture(0, 0, 1, shader_model->model.base_map.index, shader_permutation_index);
+	}
+	for (pass = _h2_model_pass_relief; pass <= _h2_model_pass_specular; pass++)
+	{
+		/* (no specular: a shader whose specular type is none, or a black
+		specular colour; first-person geometry: Halo 2's first-person
+		implementation of its light pass) */
+		int mode = pass;
+
+		if (pass == _h2_model_pass_specular &&
+			(!(extension->specular_color & 0xFFFFFF) || extension->specular_type == _h2_specular_type_none))
+		{
+			break;
+		}
+		if (pass == _h2_model_pass_specular &&
+			TEST_FLAG(local_parameters->geometry_flags, _rasterizer_geometry_first_person_bit))
+		{
+			mode = _h2_model_pass_specular_first_person;
+		}
+		rd_set_blend_parts(MODELS_BLEND_PARTS, TRUE,
+			pass == _h2_model_pass_relief ? _rd_blend_destination_color : _rd_blend_one,
+			pass == _h2_model_pass_relief ? _rd_blend_source_color : _rd_blend_one, _rd_blend_add);
+		h2_material_model_pass_program(extension, (float const (*)[3])directions, (float const (*)[3])colors,
+			light_count, ambient, camera, mode, uniforms[pass]);
+		rasterizer_draw(triangle_buffer, dynamic_triangle_buffer_index, 0, triangle_count, vertex_buffer,
+			dynamic_vertex_buffer_index);
+	}
+	h2_material_model_pass_program(extension, NULL, NULL, 0, NULL, NULL, 0, NULL);
+	rd_set_z_bias(0);
+}
+#endif

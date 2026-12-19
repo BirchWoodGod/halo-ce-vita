@@ -484,7 +484,7 @@ boolean structure_test_line2d(
 					point_in_surface.x /= edge_count;
 					point_in_surface.y /= edge_count;
 
-					if (!recursed &&
+					if (!recursed && HALO2((point_in_surface.x != p0->x || point_in_surface.y != p0->y) &&)
 						path_pathfinding_surface(structure, surface_index) &&
 						!structure_test_line2d(
 							structure,

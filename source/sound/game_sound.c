@@ -843,7 +843,7 @@ void game_sound_update(
 		&sound_environment,
 		&crossed_water_boundary);
 	sound_manager_set_sound_environment(sound_environment);
-	compute_combined_pas();
+	compute_combined_pas(); HALO2({ extern void h2_sounds_update(real dt); h2_sounds_update(dt); })
 
 	if (background_sound_definition_index == NONE)
 	{

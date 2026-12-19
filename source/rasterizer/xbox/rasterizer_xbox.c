@@ -1314,7 +1314,7 @@ void rasterizer_set_model_lighting(
 				&lighting_constants);
 		lighting_constants.ambient_color = lighting->ambient_color;
 	}
-	D3DDevice_SetVertexShaderConstant(
+	HALO3_HOOK_MODEL_LIGHTING(lighting_constants) D3DDevice_SetVertexShaderConstant(
 		-79,
 		&lighting_constants,
 		NUMBER_OF_MODEL_LIGHTING_CONSTANTS);
@@ -1885,6 +1885,18 @@ void _rasterizer_window_begin(
 	return;
 }
 
+/* port: (render_window, Halo 3 mode's depth-tested sky - halo3_mode_sky_depth) the depth the sky
+wrote cleared to the far plane's, the window's clear value, before the scene is drawn */
+#ifdef HALO_HALO2
+void rasterizer_sky_depth_clear(
+	void)
+{
+	if (global_d3d_device)
+		IDirect3DDevice8_Clear(global_d3d_device, 0, NULL, D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
+	return;
+}
+#endif
+
 void _rasterizer_window_end(
 	void)
 {
@@ -2058,6 +2070,7 @@ boolean rasterizer_set_texture_bitmap_data(
 		d3d_texture = _texture_cache_bitmap_get_hardware_format(bitmap, TRUE, TRUE);
 		profile_texture_end();
 		IDirect3DDevice8_SetTexture(global_d3d_device, stage, d3d_texture);
+		HALO3_HOOK_TEX4_STAGE(stage, bitmap, d3d_texture)
 	}
 	else
 	{

@@ -397,7 +397,7 @@ static void king_engine_player_killed_player(
 	long killing_object_index,
 	long dead_player_index,
 	boolean friendly_fire)
-{
+{ HALO2(if (killing_player_index != NONE && dead_player_index != NONE) { extern void h2_medals_king_kill(long killing_player_index, long dead_player_index, boolean friendly_fire, boolean killer_on_hill, boolean dead_on_hill); h2_medals_king_kill(killing_player_index, dead_player_index, friendly_fire, king_globals.on_the_hill[DATUM_INDEX_TO_ABSOLUTE_INDEX(killing_player_index)], king_globals.on_the_hill[DATUM_INDEX_TO_ABSOLUTE_INDEX(dead_player_index)]); })
 #ifdef HALO_GAME_BROWSER
 	/* port: Headhunter's skulls: delivered by one killed on a hill, else
 	dropped where they fell (port/linux/game/headhunter.c) */
@@ -408,7 +408,6 @@ static void king_engine_player_killed_player(
 		headhunter_player_killed_after(killing_player_index, dead_player_index, friendly_fire, on_hill);
 	}
 #endif
-
 	return;
 }
 
@@ -588,7 +587,7 @@ static void king_engine_player_update(
 
 				king_globals.score[player->team_index]++;
 				king_globals.score_tick[player->team_index] = game_time_get();
-				score_to_win = game_engine_get_variant()->universal_variant.score_to_win*TICKS_PER_MINUTE;
+				score_to_win = game_engine_get_variant()->universal_variant.score_to_win*TICKS_PER_MINUTE; HALO2(if (__extension__ ({ int h3_net_score_seconds(void); h3_net_score_seconds(); })) score_to_win /= 60;)
 				score = king_globals.score[player->team_index];
 				if (score_to_win - score == HILL_30_SECOND_WARNING)
 				{
@@ -1124,7 +1123,7 @@ static void king_find_hill_shape(
 		*hill_top = maximum.z + 0.8f;
 		hill_center->x = (maximum.x + minimum.x)*0.5f;
 		hill_center->y = (maximum.y + minimum.y)*0.5f;
-		hill_center->z = (maximum.z + minimum.z)*0.5f;
+		hill_center->z = (maximum.z + minimum.z)*0.5f; HALO2({ extern boolean h2_rules_level(void); long all_indices[64]; long all_count; real bottom = minimum.z; real top = maximum.z; if (h2_rules_level()) { all_count = find_netgame_flags(NULL, 0.0f, 0.0f, _netgame_flag_hill, (short)hill_id, NUMBEROF(all_indices), all_indices); for (i = 0; i < all_count; i++) { struct scenario_netgame_flag *flag = TAG_BLOCK_GET_ELEMENT( &scenario->netgame_flags, all_indices[i], struct scenario_netgame_flag); bottom = MIN(bottom, flag->position.z); top = MAX(top, flag->position.z); } *hill_bottom = bottom - 0.1f; *hill_top = top + 0.8f; { void platform_log(char const *format, ...); platform_log("king: hill %ld at (%.2f %.2f %.2f) of %ld points, %d corners, heights %.2f..%.2f", hill_id, hill_center->x, hill_center->y, hill_center->z, all_count, hull_point_count, bottom, top); } } })
 	}
 
 	return;
@@ -1504,7 +1503,7 @@ static void king_client_score_sounds(
 	long previous_score,
 	long score)
 {
-	long score_to_win = game_engine_get_variant()->universal_variant.score_to_win*TICKS_PER_MINUTE;
+	long score_to_win = game_engine_get_variant()->universal_variant.score_to_win*TICKS_PER_MINUTE; HALO2(if (__extension__ ({ int h3_net_score_seconds(void); h3_net_score_seconds(); })) score_to_win /= 60;)
 
 	if (score <= previous_score || previous_score < 0)
 		return;

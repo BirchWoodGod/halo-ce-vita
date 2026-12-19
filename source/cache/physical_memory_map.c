@@ -52,9 +52,10 @@ symbols in this file:
 #define GAME_STATE_SIZE HALO_PORT_GAME_STATE_SIZE
 #define GAME_STATE_VERIFY_SIZE HALO_PORT_GAME_STATE_CPU_SIZE
 #endif
-#ifndef HALO_XBOX_CONSOLE
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_HALO2)
 /* (the largest tag cache, the Japanese release's, ends below the native
-builds' game state) */
+builds' game state; not checked so in Halo 2 mode, whose 64 MB tag cache
+is sized apart: physical_memory_map.h) */
 typedef char physical_memory_tag_cache_below_game_state[
 	HALO_PORT_GAME_STATE_BASE_ADDRESS < 0x803A6000UL ||
 	0x803A6000UL + TAG_CACHE_MAXIMUM_SIZE <= HALO_PORT_GAME_STATE_BASE_ADDRESS ? 1 : -1];

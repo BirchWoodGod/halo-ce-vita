@@ -599,7 +599,7 @@ void first_person_weapon_draw(
 							struct game_globals_first_person_interface);
 					struct animation_graph *animation_graph= animation_graph_definition_get(
 						weapon_definition->weapon.interface_definition.first_person_animations.index);
-					struct render_lighting *lighting= object_get_cached_render_lighting(unit_index, FLT_MAX);
+					struct render_lighting *lighting= object_get_cached_render_lighting(unit_index, FLT_MAX); HALO2({ struct render_lighting *h3_first_person_lighting(long, struct render_lighting *); /* port: on a Halo 3 level the first-person view lit by the player's light of this frame (h3_object_light.c) */ lighting= h3_first_person_lighting(unit_index, lighting); })
 #ifdef HALO_GAME_BROWSER
 					short fists_frame_index;
 					real fists_drop;
@@ -644,7 +644,7 @@ void first_person_weapon_draw(
 							0.0f,
 							model_node_matrices,
 							NULL,
-							object_get_change_colors(first_person_weapon->weapon_index),
+							object_get_change_colors(HALO2_ELSE(__extension__ ({ long halo2_first_person_colour_object(long, long); /* port: a Halo 2 model's arms in the player's colours (h2_bugfix1.c) */ halo2_first_person_colour_object(first_person_weapon->weapon_index, unit_index); }), first_person_weapon->weapon_index)),
 							object_get_function_values(first_person_weapon->weapon_index),
 							lighting,
 							&render.camera.position,
@@ -1687,7 +1687,7 @@ static void first_person_weapon_build_node_matrices(
 #endif
 			&render.camera.position,
 			&render.camera.forward,
-			&render.camera.up);
+			&render.camera.up); HALO2_HOOK_FP_OFFSET(weapon_definition, first_person_weapon->node_matrices, animation_graph->nodes.count);
 #ifdef HALO_GAME_BROWSER
 		/* (port: the unseen fists' arms dropping out of sight after the
 		swing) */
@@ -1908,7 +1908,7 @@ static void first_person_weapon_switch_weapons(
 							&scenario_get_game_globals()->first_person_interface,
 							0,
 							struct game_globals_first_person_interface);
-						if (first_person_interface->hands.index!=NONE)
+						if (HALO2_FP_OWN_ARMS_SKIP(weapon_definition, first_person_weapon) first_person_interface->hands.index!=NONE)
 						{
 							first_person_weapon->hands_node_remapping_table_valid=
 								model_build_remapping_table_for_animation_graph(
@@ -1923,7 +1923,7 @@ static void first_person_weapon_switch_weapons(
 								first_person_weapon->weapon_node_remapping_table);
 
 						if (first_person_weapon->weapon_node_remapping_table_valid &&
-							first_person_weapon->hands_node_remapping_table_valid)
+							first_person_weapon->hands_node_remapping_table_valid HALO2_FP_OWN_ARMS(weapon_definition, first_person_weapon))
 						{
 							first_person_weapon->weapon_index= weapon_index;
 							first_person_weapon->state= NONE;
@@ -2676,3 +2676,129 @@ static short first_person_weapon_index_from_unit_index(
 
 	return NONE;
 }
+
+#ifdef HALO_HALO2
+#include <stdlib.h>
+#include <string.h>
+void platform_log(char const *format, ...);
+/* (port) Halo 2 mode: a Halo 2 weapon's first-person weapon offset -
+forward, left and up of the view (Halo 2's "first person weapon offset",
+h2_weapons.c writes it in what were unused words; a Halo CE weapon's none) -
+as Project Ark's first_person_weapons.c places it */
+void halo2_first_person_offset(
+	struct weapon_definition const *weapon_definition,
+	struct real_matrix4x3 *node_matrices,
+	long node_count)
+{
+	real const *o= weapon_definition->weapon.port_first_person_offset;
+	real_vector3d left;
+	short node_index;
+
+	/* (rfix2) Halo 3: the weapon held along the aim - the camera is turned up
+	over it (h3_frame.c's h3_first_person_view): the pose turned back down by
+	as much about the camera */
+	{
+		boolean halo3_mode_active(void);
+		float halo2_first_person_view_pitch(short local_player_index);   /* (h2-bugfix1: Halo 2's too, h2_bugfix1.c) */
+		real pitch= halo2_first_person_view_pitch(render.local_player_index);
+
+		if (pitch!=0.0f)
+		{
+			real_vector3d axis;
+			real c= cosine(pitch), s= sine(pitch);
+
+			cross_product3d(&render.camera.up, &render.camera.forward, &axis);
+			for (node_index= 0; node_index<MIN(node_count, MAXIMUM_NODES_PER_ANIMATION); node_index++)
+			{
+				struct real_matrix4x3 *matrix= &node_matrices[node_index];
+				real_vector3d *vectors[4];
+				real_vector3d offset;
+				short k;
+
+				offset.i= matrix->position.x-render.camera.position.x;
+				offset.j= matrix->position.y-render.camera.position.y;
+				offset.k= matrix->position.z-render.camera.position.z;
+				vectors[0]= &matrix->forward, vectors[1]= &matrix->left, vectors[2]= &matrix->up, vectors[3]= &offset;
+				for (k= 0; k<4; k++)
+				{
+					/* (Rodrigues: v cos + (axis x v) sin + axis (axis . v)(1 - cos)) */
+					real_vector3d *v= vectors[k], turned, across;
+					real along= dot_product3d(&axis, v);
+
+					cross_product3d(&axis, v, &across);
+					turned.i= v->i*c+across.i*s+axis.i*along*(1.0f-c);
+					turned.j= v->j*c+across.j*s+axis.j*along*(1.0f-c);
+					turned.k= v->k*c+across.k*s+axis.k*along*(1.0f-c);
+					*v= turned;
+				}
+				matrix->position.x= render.camera.position.x+offset.i;
+				matrix->position.y= render.camera.position.y+offset.j;
+				matrix->position.z= render.camera.position.z+offset.k;
+			}
+		}
+	}
+
+	/* (rfix2) Halo 3: the view of the arms and weapon is from the graph's
+	"camera control" node (h3_weapons.c keeps it, past the model's nodes):
+	the pose is moved so that node lies on the camera (render.camera),
+	wherever the animation holds it. Only with HALO_H3_FP_CAMERA_CONTROL=1
+	(graph builder; off by default: no such node, as before);
+	HALO_H3_FP_CAMERA_LOG=1 logs it */
+	{
+		struct animation_graph *graph= weapon_definition->weapon.interface_definition.first_person_animations.index!=NONE ?
+			animation_graph_definition_get(weapon_definition->weapon.interface_definition.first_person_animations.index) : NULL;
+		short camera_node= NONE;
+
+		if (graph)
+		{
+			for (node_index= 0; node_index<MIN(graph->nodes.count, MIN(node_count, MAXIMUM_NODES_PER_ANIMATION)); node_index++)
+			{
+				struct animation_graph_node *node= TAG_BLOCK_GET_ELEMENT(&graph->nodes, node_index, struct animation_graph_node);
+
+				if (node && !strcmp(node->name, "camera control"))
+				{
+					camera_node= node_index;
+					break;
+				}
+			}
+		}
+		if (camera_node!=NONE)
+		{
+			real_matrix4x3 camera, inverse, move;
+
+			matrix4x3_from_point_and_vectors(&camera, &render.camera.position, &render.camera.forward, &render.camera.up);
+			matrix4x3_inverse(&node_matrices[camera_node], &inverse);
+			matrix4x3_multiply(&camera, &inverse, &move);
+			if (getenv("HALO_H3_FP_CAMERA_LOG") && atoi(getenv("HALO_H3_FP_CAMERA_LOG")))
+			{
+				real_matrix4x3 camera_inverse, local;
+
+				matrix4x3_inverse(&camera, &camera_inverse);
+				matrix4x3_multiply(&camera_inverse, &node_matrices[camera_node], &local);
+				platform_log("h3 fp camera: node %d of %ld at %.4f %.4f %.4f (forward %.3f %.3f %.3f up %.3f %.3f %.3f scale %.3f)",
+					(int)camera_node, node_count, local.position.x, local.position.y, local.position.z,
+					local.forward.i, local.forward.j, local.forward.k, local.up.i, local.up.j, local.up.k, local.scale);
+			}
+			for (node_index= 0; node_index<MIN(node_count, MAXIMUM_NODES_PER_ANIMATION); node_index++)
+			{
+				real_matrix4x3 placed;
+
+				matrix4x3_multiply(&move, &node_matrices[node_index], &placed);
+				node_matrices[node_index]= placed;
+			}
+		}
+	}
+
+	if (o[0]==0.0f && o[1]==0.0f && o[2]==0.0f)
+		return;
+	cross_product3d(&render.camera.up, &render.camera.forward, &left);
+	for (node_index= 0; node_index<MIN(node_count, MAXIMUM_NODES_PER_ANIMATION); node_index++)
+	{
+		struct real_matrix4x3 *matrix= &node_matrices[node_index];
+
+		matrix->position.x+= o[0]*render.camera.forward.i+o[1]*left.i+o[2]*render.camera.up.i;
+		matrix->position.y+= o[0]*render.camera.forward.j+o[1]*left.j+o[2]*render.camera.up.j;
+		matrix->position.z+= o[0]*render.camera.forward.k+o[1]*left.k+o[2]*render.camera.up.k;
+	}
+}
+#endif

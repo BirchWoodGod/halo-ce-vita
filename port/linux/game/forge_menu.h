@@ -51,6 +51,11 @@ void forge_menu_game_open_now(
 	void);
 boolean forge_menu_game_open(
 	void);
+/* (the tests' "forge menu press <button>") one button pressed into the open
+menu, as its controls take it; FALSE for no such button */
+boolean forge_menu_test_press(
+	char const *button);
+
 void forge_menu_game_close(
 	void);
 
@@ -82,5 +87,11 @@ void forge_menu_draw_prompts(
 along, 0 to 1, as a fill over the crosshair */
 void forge_menu_draw_hold(
 	float fraction);
+
+/* (forge.c's forge_draw, the Forge menu open) on a Halo 3 map, Halo 3's own
+Forge screens drawn for OBJECTS and PROPERTIES (forge_menu_halo3.inc):
+TRUE when they were (forge_menu_render then draws no panel) */
+boolean forge_menu_halo3_draw(
+	void);
 
 #endif

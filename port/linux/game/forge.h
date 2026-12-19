@@ -234,6 +234,9 @@ struct forge_properties
 	game type object's index */
 	short channel;
 	boolean linked;
+	/* (a Halo 3 teleporter node, forge_halo3.inc: its TEAM row is Halo 3's
+	Channel - channel, 0 the first -; nodes on one channel are connected) */
+	boolean halo3_teleporter;
 	/* (an AI character's: forge_ai.inc) its AI team (FORGE_AI_TEAM_*) and
 	whether its AI is on; respawn_seconds is 0 when it never respawns */
 	boolean character;
@@ -281,6 +284,9 @@ struct forge_item
 	("Covenant", "The Silent Cartographer"), else "" */
 	char faction[32];
 	char from[FORGE_NAME_SIZE];
+	/* (a Halo 3 map's kind: forge_halo3.inc) its price and the most the map
+	allows ("$10 each, 1 of 4 placed"), else "" */
+	char cost[48];
 };
 
 struct game_variant;
@@ -344,6 +350,12 @@ level path, readable name and short name (bloodgulch: its layouts'
 folder); a map by its index, its short name or its level path (NONE) */
 short forge_map_count(
 	void);
+/* whether a map is offered (this mode's - Halo 3 mode's maps in that mode,
+the Xbox's outside it - and installed); whether it is a Halo 3 map */
+boolean forge_map_available(
+	short map_index);
+boolean forge_map_is_halo3(
+	short map_index);
 char const *forge_map_path(
 	short map_index);
 char const *forge_map_name(
@@ -533,6 +545,8 @@ enum
 	/* (forge_ai.inc) the layout's dead AI characters cleared (first 0), or
 	all of them (first 1) */
 	_forge_menu_ask_clear_ai,
+	/* (round 15, Halo 3's FORGE pane's END GAME) the game ended: the main menu */
+	_forge_menu_ask_end_game,
 	NUMBER_OF_FORGE_MENU_ASKS
 };
 
@@ -562,6 +576,8 @@ struct forge_menu_view
 	char file[FORGE_FILE_NAME_SIZE];
 	char save_title[FORGE_FILE_TITLE_SIZE];
 	char level[FORGE_NAME_SIZE];
+	/* (a Halo 3 map's) its budget's money, "$40 / $500", else "" */
+	char money[24];
 	/* what the last thing asked came to, and when (system_milliseconds) */
 	char status[160];
 	unsigned long status_time;

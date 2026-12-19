@@ -25,6 +25,7 @@ game's log, d:\debug.txt (and debug.old.txt), is in logs/.
 #include "save_folder.h"
 #include "steam_workshop.h"
 #include "ark_files.h"
+#include "halo2_files.h"
 #include "mcc_local_package.h"
 #include "../game/content_map_header.h"
 #include "../game/game_assets.h"
@@ -622,6 +623,34 @@ static void translate_ark_halo3(const char *cursor, char *resolved, unsigned lon
 		return;
 	snprintf(resolved, size, "%s", found);
 	*rest = cursor + length;
+}
+#endif
+#ifdef HALO_HALO2
+/* maps_halo2\... where the data root has no such folder with Halo 2's maps: MCC's own folder of them in the
+player's Steam library (halo2_files.h), read in place. The rest of the path after the folder in rest. Halo 3
+mode's maps_halo3\... the same way */
+static void translate_game_folder(const char *cursor, char *resolved, unsigned long size, const char **rest,
+	const char *folder, int (*local)(void), int (*found_folder)(char *, unsigned long))
+{
+	char found[1024];
+	unsigned long length = (unsigned long)strlen(folder);
+
+	while (*cursor == '\\' || *cursor == '/')
+		cursor++;
+	if (strncasecmp(cursor, folder, length) || (cursor[length] && cursor[length] != '\\' && cursor[length] != '/'))
+		return;
+	if (local() || !found_folder(found, sizeof(found)) || strlen(found) >= size)
+		return;
+	snprintf(resolved, size, "%s", found);
+	*rest = cursor + length;
+}
+
+static void translate_halo2(const char *cursor, char *resolved, unsigned long size, const char **rest)
+{
+	translate_game_folder(cursor, resolved, size, rest, HALO2_FILES_FOLDER, halo2_files_local, halo2_files_folder);
+	if (*rest != cursor)
+		return;
+	translate_game_folder(cursor, resolved, size, rest, HALO3_FILES_FOLDER, halo3_files_local, halo3_files_folder);
 }
 #endif
 
@@ -1667,6 +1696,11 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 		/* (and the mode's Halo 3 maps) */
 		if (drive == 'd')
 			translate_ark_halo3(cursor, resolved, sizeof(resolved), &cursor);
+#endif
+#ifdef HALO_HALO2
+		/* port: Halo 2 mode's files in MCC's install, in place (halo2_files.c) */
+		if (drive == 'd')
+			translate_halo2(cursor, resolved, sizeof(resolved), &cursor);
 #endif
 	}
 	else

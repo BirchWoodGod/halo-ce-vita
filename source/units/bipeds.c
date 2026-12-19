@@ -734,7 +734,7 @@ void biped_start_limp_body_physics(
 		TEST_FLAG(biped->object.flags, _object_at_rest_bit) &&
 		!TEST_FLAG(biped->biped.flags, _biped_airborne_bit) &&
 		!TEST_FLAG(biped->biped.flags, _biped_limp_body_physics_active_bit))
-	{
+	{ HALO2({ extern void h2_render_nodes_complete(long object_index); h2_render_nodes_complete(biped_index); })
 		biped->biped.limp_body_current_relaxation_iterations = 0;
 		biped->biped.limp_body_max_relaxation_iterations =
 			(byte)biped_limp_noodle_get_max_relaxation_iterations(biped_index);
@@ -831,7 +831,7 @@ static void biped_falling_damage(
 		struct game_globals_falling_damage);
 	boolean immune =
 		TEST_FLAG(biped->unit.flags, _unit_no_falling_damage_bit) ||
-		TEST_FLAG(definition->biped.flags, _biped_immune_to_falling_damage_bit);
+		TEST_FLAG(definition->biped.flags, _biped_immune_to_falling_damage_bit); HALO2({ boolean h3_spec_no_falling_damage(void); /* port: spec h3/damage.md D-16: none in Halo 3 multiplayer */ if (h3_spec_no_falling_damage()) immune = TRUE; })
 	real falling_velocity = biped->object.translational_velocity.k;
 
 	/* (port: a replay's landing hurts no one: the server's did) */
@@ -840,6 +840,7 @@ static void biped_falling_damage(
 	/* port: MCC clients predict only the effect received from the host. */
 	if (!(cheat.jetpack || mcc_script_effect_enabled(MCC_EFFECT_JETPACK)) || biped->unit.player_index == NONE)
 	{
+		HALO2({ boolean h3_spec_player_fall(long, real, boolean); /* port: spec h3/damage.md D-17 (a player's landing, Halo 3 campaign) */ if (h3_spec_player_fall(biped_index, collision_velocity, immune)) return; })
 		if (collision_velocity > falling_damage->runtime_minimum_damage_velocity)
 		{
 #ifdef HALO_GAME_BROWSER
@@ -935,6 +936,7 @@ static void biped_start_landing(
 	real velocity_range;
 	real recovery_time;
 
+	HALO2({ boolean h3_phys_landing(long, real *); /* port: spec h3/physics.md P-5, animation.md AN-43: a Halo 3 player's landing (h3_spec_physics.c) */ if (h3_phys_landing(biped_index, &landing_velocity)) return; })
 	if (landing_velocity < minimum_soft_landing_velocity)
 		return;
 
@@ -956,7 +958,7 @@ static void biped_start_landing(
 		landing_type = 1;
 	}
 
-	recovery_time *= TICKS_PER_SECOND;
+	recovery_time *= TICKS_PER_SECOND; HALO2(if (h2_player_physics_level_fast()) { if (velocity_range > 0.f) { long ticks = (long)floorf(recovery_time * PIN(velocity / velocity_range, 0.f, 1.f) + 0.5f); if (ticks > 0) { biped->biped.landing = landing_type; biped->biped.landing_recovery_counter = 0; biped->biped.landing_recovery_time = (char)MIN(ticks, SCHAR_MAX); } } return; })
 	if (velocity_range > 0.f)
 	{
 		velocity /= velocity_range;
@@ -1236,9 +1238,21 @@ boolean biped_fix_position(
 			(fix_below_new_position ? 0 : 9);
 		if (line_of_sight_object_index != NONE)
 		{
+#ifdef HALO_HALO2
+			/* port: an object of no collision model (Halo 3 mode's mounted
+			turrets) leaves the instance unset: no nodes to test, not the
+			stack's garbage (a bot getting off a turret crashed here) */
+			if (!collision_model_instance_new(
+				&line_of_sight_instance,
+				line_of_sight_object_index))
+			{
+				line_of_sight_instance.node_count = 0;
+			}
+#else
 			collision_model_instance_new(
 				&line_of_sight_instance,
 				line_of_sight_object_index);
+#endif
 		}
 
 		{
@@ -1625,7 +1639,7 @@ long biped_find_pathfinding_surface_index(
 			}
 
 			if (biped->biped.pathfinding_surface_index==NONE)
-				biped->biped.pathfinding_surface_index = biped_find_ground_surface(biped_index, global_down3d, 2.f, &point, NULL);
+				biped->biped.pathfinding_surface_index = biped_find_ground_surface(biped_index, global_down3d, 2.f, &point, NULL); HALO2(if (biped->biped.pathfinding_surface_index==NONE && h2_player_physics_level_fast()) biped->biped.pathfinding_surface_index = biped_find_ground_surface(biped_index, global_down3d, 4.f, &point, NULL);)
 
 			if (biped->biped.pathfinding_surface_index!=NONE)
 			{
@@ -1985,7 +1999,7 @@ static boolean biped_jump(
 		{
 			biped->object.translational_velocity = jump_velocity;
 			SET_FLAG(biped->biped.flags, _biped_airborne_bit, TRUE);
-			biped->biped.jump_recovery_timer = 0;
+			biped->biped.jump_recovery_timer = 0; HALO2({ void h3_phys_jumped(long); /* port: spec h3/physics.md P-2/P-5: a jump's landing (h3_spec_physics.c) */ h3_phys_jumped(biped_index); })
 			biped->biped.support_surface_index = NONE;
 			biped_make_footstep(biped_index, _material_effect_biped_jump, 0);
 			biped_make_footstep(biped_index, _material_effect_biped_jump, 1);
@@ -2053,8 +2067,10 @@ static void biped_update_dead(
 	}
 
 	if (biped->biped.airborne_ticks>=3 &&
-		!TEST_FLAG(definition->biped.flags, _biped_has_no_dying_airborne_bit))
+		!TEST_FLAG(definition->biped.flags, _biped_has_no_dying_airborne_bit) HALO2(&& __extension__ ({ boolean unit_halo3_dying_airborne_animated(long); unit_halo3_dying_airborne_animated(biped_index); })))
 	{
+		/* (port, Halo 3: not without the seat's airborne_dead - units.c
+		unit_halo3_dying_airborne_animated) */
 		if (biped->unit.animation.state==_unit_state_dying_airborne)
 			biped_apply_rotation(biped_index);
 		animation->state_desired = _unit_state_dying_airborne;
@@ -2282,7 +2298,7 @@ static void biped_update_landing(
 	biped_definition_get(biped->definition_index);
 
 	if (++biped->biped.landing_recovery_counter>=biped->biped.landing_recovery_time)
-		biped->biped.landing = NONE;
+		biped->biped.landing = NONE; HALO2(if (h2_player_physics_level_fast() && biped->biped.landing == 0 && animation->state_desired >= _unit_state_move_front && animation->state_desired <= _unit_state_move_right && biped->biped.landing_recovery_counter >= (biped->biped.landing_recovery_time >> 1)) { biped->biped.landing = NONE; })
 
 	if (!cinematic_in_progress() &&
 		(biped->biped.landing_recovery_counter==2 ||
@@ -2293,6 +2309,7 @@ static void biped_update_landing(
 		biped_make_footstep(biped_index, _material_effect_biped_jump_land, 1);
 	}
 
+	HALO2(if (__extension__ ({ boolean h3_phys_landing_animation(long, char *); /* port: spec h3/animation.md AN-43: land_hard, idle, then the move cycle (h3_spec_physics.c) */ h3_phys_landing_animation(biped_index, &animation->state_desired); })) { } else)
 	animation->state_desired = biped->biped.landing==1
 		? _unit_state_land_hard
 		: _unit_state_land_soft;
@@ -2490,12 +2507,12 @@ static void biped_update_physics(
 	real_point3d position;
 	real_vector3d velocity;
 	real_point3d clipped_position;
-	real_vector3d clipped_velocity;
+	real_vector3d clipped_velocity; HALO2(real_vector3d machine_left_velocity = { 0.0f, 0.0f, 0.0f };)
 	struct collision_plane collisions[16];
 	short collision_count;
 	unsigned long collision_flags;
 
-	match_assert_valid_real_point3d("c:\\halo\\SOURCE\\units\\bipeds.c", 0xBCC, &physics->position);
+	match_assert_valid_real_point3d("c:\\halo\\SOURCE\\units\\bipeds.c", 0xBCC, &physics->position); HALO2(if (__extension__ ({ boolean halo2_mode_active(void); halo2_mode_active(); }) && (physics->velocity.i != physics->velocity.i || physics->velocity.j != physics->velocity.j || physics->velocity.k != physics->velocity.k)) { static long halo2_nan_count; if (halo2_nan_count++ < 8) platform_log("h2 bipeds: biped %08lx moved with no velocity (not a number): stopped", (unsigned long)physics->biped_index); physics->velocity.i = physics->velocity.j = physics->velocity.k = 0.0f; })
 	match_assert_valid_real_vector3d("c:\\halo\\SOURCE\\units\\bipeds.c", 0xBCD, &physics->velocity);
 
 	in_flags = physics->in_flags;
@@ -3212,7 +3229,7 @@ static void biped_update_physics(
 				}
 			}
 		}
-	}
+	} HALO2({ extern void h2_machine_rider_contact(long biped_index, long machine_index, real_point3d const *point, real_vector3d const *normal); extern void h2_machine_rider_no_contact(long biped_index, real_vector3d *velocity); short collision_index; boolean riding = FALSE; for (collision_index = 0; collision_index < collision_count && !riding; collision_index++) { long object_index = collisions[collision_index].object_index; if (object_index != NONE && collisions[collision_index].plane.n.k > 0.5f && object_try_and_get_and_verify_type(object_index, _object_mask_machine)) { h2_machine_rider_contact(physics->biped_index, object_index, &collisions[collision_index].point, &collisions[collision_index].plane.n); riding = TRUE; } } set_real_vector3d(&machine_left_velocity, 0.0f, 0.0f, 0.0f); if (!riding) h2_machine_rider_no_contact(physics->biped_index, &machine_left_velocity); })
 
 	physics->new_position = clipped_position;
 	physics->new_velocity = clipped_velocity;
@@ -3224,7 +3241,7 @@ static void biped_update_physics(
 		velocity_delta.k = clipped_velocity.k - velocity.k;
 		physics->collision_velocity = magnitude3d(&velocity_delta);
 	}
-	physics->new_velocity.k -= physics->crouch_velocity;
+	HALO2(physics->new_velocity.i += machine_left_velocity.i; physics->new_velocity.j += machine_left_velocity.j; physics->new_velocity.k += machine_left_velocity.k;) physics->new_velocity.k -= physics->crouch_velocity;
 
 	if (TEST_FLAG(physics->in_flags, _biped_physics_in_crouched_bit) &&
 		TEST_FLAG(physics->in_flags, _biped_physics_in_trying_to_stand_bit))
@@ -3693,6 +3710,7 @@ static void biped_update_turning(
 				TEST_FLAG(biped->unit.control_flags, _unit_control_exact_facing_bit) ?
 				0.99000001f : definition->biped.runtime_cosine_stationary_turning_threshold;
 
+			HALO2({ boolean h3_anim_turn_threshold(long, real *); /* port: spec h3/animation.md AN-3: the Spartan turns in place past 80 degrees */ h3_anim_turn_threshold(biped_index, &stationary_turning_threshold); })
 			if (facing_alignment<stationary_turning_threshold &&
 				!TEST_FLAG(definition->unit.flags, _unit_is_special_bit))
 			{
@@ -3988,12 +4006,12 @@ static void biped_update_moving(
 						player_get(biped->unit.player_index)->speed_multiplier;
 				}
 
-				crouch = biped->biped.crouch;
+				crouch = biped->biped.crouch; HALO2({ real h2_spec_speed_crouch(long, real); /* port: spec h2/animation.md AN-1b / AN-2 (h2_spec_play.c) */ crouch = h2_spec_speed_crouch(biped_index, crouch); })
 				uncrouch = 1.f - crouch;
 				stun_scale =
 					-(player_information->stun_movement_penalty *
 						biped->unit.body_stun - 1.f) *
-					body_stun_scale * movement_scale;
+					body_stun_scale * movement_scale; HALO2({ extern real h2_ai_spec_speed_scale(long unit_index, real run_forward_speed); stun_scale *= h2_ai_spec_speed_scale(biped_index, player_information->run_forward_speed); })
 				if (biped->unit.throttle.i <= 0.f)
 				{
 					forward_speed = player_information->sneak_backward_speed;
@@ -4016,6 +4034,7 @@ static void biped_update_moving(
 						0.f : player_information->walking_speed;
 					sideways_speed = 0.f;
 				}
+				HALO2({ void h3_anim_ai_move_speeds(long, real *, real *); /* port: spec h3/animation.md AN-16: Halo 3's AI move at their animation's own speed */ h3_anim_ai_move_speeds(biped_index, &forward_speed, &sideways_speed); }) HALO2({ void h2_spec_player_move(long, real, real, real *, real *, real *); /* port: spec h2/animation.md AN-1c (h2_spec_play.c) */ h2_spec_player_move(biped_index, crouch, player_information->run_sideways_speed, &forward_speed, &sideways_speed, &acceleration); })
 
 				physics.acceleration_maximum = acceleration / TICKS_PER_SECOND;
 				physics.movement_desired.i =
@@ -4026,7 +4045,7 @@ static void biped_update_moving(
 					TICKS_PER_SECOND;
 				physics.movement_desired.k = 0.f;
 				/* port: MCC-only input scaling; legacy player physics is unchanged. */
-				mcc_movement_apply(biped_index, &physics.movement_desired);
+				mcc_movement_apply(biped_index, &physics.movement_desired); HALO2({ extern void h3_water_biped_movement(long, void *); h3_water_biped_movement(biped_index, &physics.movement_desired); })
 				physics.airborne_acceleration_maximum =
 					player_information->airborne_acceleration / TICKS_PER_SECOND;
 				if (!TEST_FLAG(
@@ -4102,6 +4121,7 @@ static void biped_update_moving(
 
 		physics.movement_penalty = 0.f;
 	}
+	HALO2({ void h3_phys_movement(long, real_vector3d *, real *); /* port: spec h3/physics.md P-5: the stick off after a fall's landing (h3_spec_physics.c) */ h3_phys_movement(biped_index, &physics.movement_desired, &physics.acceleration_maximum); })
 
 	{
 		real crouch_delta;
@@ -4263,7 +4283,7 @@ static void biped_update_moving(
 				definition->biped.flags,
 				_biped_passes_through_bipeds_bit));
 
-		biped->biped.ground_plane = physics.ground_plane;
+		biped->biped.ground_plane = physics.ground_plane; HALO2({ void h3_phys_crouch_velocity(long, real); /* port: spec h3/physics.md P-5: the stance's share of the landing speed (h3_spec_physics.c) */ h3_phys_crouch_velocity(biped_index, physics.crouch_velocity); })
 		if (physics.landing_velocity > 0.f)
 			biped_start_landing(biped_index, physics.landing_velocity);
 		if (!TEST_FLAG(out_flags, _biped_physics_out_cannot_stand_bit))
@@ -4473,7 +4493,7 @@ boolean biped_update(
 
 			/* (port: below 0 as the Xbox's, but in a network game whose
 			version's layout says another height, network_distributed.c) */
-			if (rider_ejection &&
+			if (rider_ejection HALO2(&& __extension__ ({ /* port: a Halo 3 vehicle's riders thrown out by its own rule (spec h3/vehicles.md V2-F1, V2-F2: flyers and the Chopper never; the rest after the seat's turnover time) */ boolean h3_spec_vehicle_ejection_own(long vehicle_index); !h3_spec_vehicle_ejection_own(biped->object.parent_object_index); })) &&
 				vehicle->object.up.k<network_distributed_rider_ejection_up() &&
 				TEST_FLAG(vehicle->object.flags, _object_on_ground_bit))
 			{
@@ -4521,7 +4541,7 @@ boolean biped_update(
 			break;
 		}
 
-		if (magnitude_squared3d(&biped->unit.throttle)<0.1f*0.1f)
+		if (magnitude_squared3d(&biped->unit.throttle)<0.1f*0.1f HALO2(&& !__extension__ ({ boolean h3_phys_small_throttle(long, real); /* port: spec h3/physics.md P-6: the first fifteenth moves (h3_spec_physics.c) */ h3_phys_small_throttle(biped_index, magnitude3d(&biped->unit.throttle)); })))
 			biped->unit.throttle = *global_zero_vector3d;
 
 		if (TEST_FLAG(biped->biped.flags, _biped_airborne_bit))
@@ -4631,9 +4651,10 @@ boolean biped_update(
 							_first_person_weapon_animation_melee,
 							NONE);
 
-					melee_speedup_ticks = biped->biped.player_melee_ticks >> 2;
+					melee_speedup_ticks = biped->biped.player_melee_ticks >> 2; HALO2({ boolean h3_spec_rules(void); /* port: spec h3/animation-gameplay.md A-4/A-6: Halo 3's melee runs its whole first-person animation (AR: ready again 31 ticks after the press), not 3/4 of it */ if (h3_spec_rules()) melee_speedup_ticks = 0; })
 					biped->biped.player_melee_ticks -= melee_speedup_ticks;
 					biped->biped.player_melee_attack_tick -= melee_speedup_ticks;
+					HALO2({ void h3_anim_player_melee(long, long, char *, char *); /* port: spec h3/animation.md AN-7: ready again when both strikes are over */ h3_anim_player_melee(biped_index, weapon_index, &biped->biped.player_melee_ticks, &biped->biped.player_melee_attack_tick); }) HALO2({ void h2_spec_play_melee_strike(long, long, char *, char *); /* port: spec h2/animation.md AN-M (h2_spec_play.c) */ h2_spec_play_melee_strike(biped_index, weapon_index, &biped->biped.player_melee_ticks, &biped->biped.player_melee_attack_tick); })
 				}
 				/* port: Stubbs mode's melee, his hands (port/linux/game/stubbs_player.c) */
 				else if (stubbs_mode_active())

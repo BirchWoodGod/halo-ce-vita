@@ -1,0 +1,11 @@
+# Audit round 2, Drones on 05a_deltaapproach (BSP 1): approach_buggers (6) with its own order, the player (deathless, still) at
+# tower1_player0, made known at 2 s - flight speed, heights, spread (swarming), voices; then shot dead at 30 s
+log on
+load audit_campaign
+wait 30
+hs (switch_bsp 1)
+wait 30
+hs (object_teleport (list_get (players) 0) tower1_player0)
+wait 15
+watch @approach_buggers 40 see=2
+exit

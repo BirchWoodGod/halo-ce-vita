@@ -4884,6 +4884,7 @@ void game_engine_post_rasterize(
 			break;
 		case game_engine_mode_postgame_rasterize_delay:
 		case game_engine_mode_postgame_rasterize:
+			HALO2(boolean h2_menu_postgame_wanted(void); if (!h2_menu_postgame_wanted()))
 			game_engine_post_rasterize_post_game();
 			break;
 		default:
@@ -4930,6 +4931,7 @@ void game_engine_nonplayer_post_rasterize(
 				rectangle2d window_bounds;
 				long local_player_index;
 
+				HALO2(int h2_menu_postgame_draw(void); if (!h2_menu_postgame_draw()))
 				game_engine_post_rasterize_post_game();
 				window_bounds.x0 = 0;
 				window_bounds.x1 = 640;
@@ -5492,7 +5494,7 @@ void game_engine_update(
 		game_engine_update_vehicle_respawn();
 
 		{
-			struct data_iterator player_iterator;
+			struct data_iterator player_iterator; HALO2(extern boolean h2_rules_update_teleporters(void); extern void h2_medals_update(void); boolean h2_teleporters = h2_rules_update_teleporters(); h2_medals_update();)
 
 			data_iterator_new(&player_iterator, player_data);
 			while (data_iterator_next(&player_iterator))
@@ -5846,7 +5848,7 @@ void game_engine_player_killed(
 	dead_player = player_get(dead_player_index);
 
 	/* (a team change's death says nothing: team_change.c tells the player) */
-	if (!team_change && !dead_player->quit_out_of_game)
+	HALO2(extern boolean h2_hud_kill_told(long, long, long, boolean); if (!team_change && !dead_player->quit_out_of_game && h2_hud_kill_told(killing_player_index, killing_object_index, dead_player_index, friendly_fire)) return;) if (!team_change && !dead_player->quit_out_of_game)
 	{
 		if (killing_player_index == NONE)
 		{
@@ -5987,6 +5989,9 @@ void game_engine_update_non_deterministic(
 			if (game_engine_globals.postgame_progress > 1.0f)
 				game_engine_globals.postgame_progress = 1.0f;
 
+			/* port: Halo 2's own report's choice when it is up (h2_menu.c:
+			1 the host's lobby, 2 leave), not the buttons */
+			HALO2({ boolean h2_menu_postgame_up(void); int h2_menu_postgame_take(void); if (h2_menu_postgame_up()) { int h2_action = h2_menu_postgame_take(); if (h2_action == 1 && global_network_game_server_get()) network_game_server_reset_to_pregame(global_network_game_server_get()); else if (h2_action == 2) network_game_abort(); postgame_prompt.pressed_button = NONE; break; } })
 			/* port: or a click or tap on the prompt's part
 			(postgame_prompt) */
 			if (test_any_gamepad_button(0) || test_any_gamepad_button(12) ||
@@ -6830,7 +6835,7 @@ void game_engine_render_nav_points(
 							global_goal[goal_index].nav_index,
 							render_type,
 							global_variant.universal_variant.goal_radar == _radar_nav_point_in_view,
-							headhunter_enabled() ? "crown_blue" : NULL);
+							headhunter_enabled() ? "crown_blue" : NULL); HALO2(h2_hud_nav_point_tint(NONE);)
 					}
 				}
 			}
@@ -9077,7 +9082,7 @@ boolean game_engine_vehicle_placement_allowed(
 	short side, type;
 	byte set;
 
-	if (!game_engine || placement->palette_entry_index == NONE)
+	HALO2_HOOK_VEHICLE_PLACEMENT(placement); if (!game_engine || placement->palette_entry_index == NONE)
 		return TRUE;
 	side = global_variant.universal_variant.teams ? game_engine_nearest_team(&placement->position) : 0;
 	set = options->vehicle_set[side];
@@ -9187,9 +9192,9 @@ real game_engine_get_damage_multiplier(
 long game_engine_remap_vehicle(
 	long vehicle_definition_index)
 {
-	long result = vehicle_definition_index;
+	long result = vehicle_definition_index; HALO2(extern long halo2_mode_rules_vehicle_set_remap(long, int, int, int); long h2_remapped = game_engine ? halo2_mode_rules_vehicle_set_remap(result, global_variant.universal_variant.vehicle_set, game_variant_options_get()->vehicle_set[0], game_variant_options_get()->vehicle_set[1]) : -2; if (h2_remapped != -2) return h2_remapped;)
 
-	if (mcc_vehicle_placement_rules())
+	HALO2(HALO2_HOOK_VEHICLE_REMAP(result)) if (mcc_vehicle_placement_rules())
 		return result;
 
 #ifdef HALO_CUSTOM_EDITION
@@ -10447,7 +10452,7 @@ static void game_engine_update_item_spawn(
 	if (game_engine_shadowrun_slayer_shop())
 		return;
 
-	for (equipment_index = 0;
+	HALO2_HOOK_ITEMS(); for (equipment_index = 0;
 		equipment_index < scenario->netgame_equipment.count;
 		equipment_index++)
 	{
@@ -10594,7 +10599,7 @@ static void handle_custom_starting_equipment(
 						&placement_data,
 						definition_index,
 						NONE);
-					weapon_index = object_new(&placement_data);
+					HALO2({ extern void h3_gameplay_starting_weapon_place(long, struct object_placement_data *) __attribute__((weak)); if (h3_gameplay_starting_weapon_place) h3_gameplay_starting_weapon_place(unit_index, &placement_data); /* port: a Halo 3 level's starting weapon made where its player stands - at the origin, outside Guardian's map, it was not connected and not given (h3_gameplay.c) */ }) weapon_index = object_new(&placement_data);
 					if (weapon_index != NONE)
 					{
 						struct object_datum *weapon = object_get_and_verify_type(
@@ -10691,7 +10696,7 @@ static void game_engine_give_loadout(
 		if (definition_index == NONE)
 			continue;
 		object_placement_data_new(&placement_data, definition_index, NONE);
-		weapon_index = object_new(&placement_data);
+		HALO2({ extern void h3_gameplay_starting_weapon_place(long, struct object_placement_data *) __attribute__((weak)); if (h3_gameplay_starting_weapon_place) h3_gameplay_starting_weapon_place(unit_index, &placement_data); /* port: a Halo 3 level's starting weapon made where its player stands - at the origin, outside Guardian's map, it was not connected and not given (h3_gameplay.c) */ }) weapon_index = object_new(&placement_data);
 		if (weapon_index == NONE)
 			continue;
 		if (!first && unit_has_weapon_definition_index(unit_index, definition_index))
@@ -10813,7 +10818,7 @@ void game_engine_postspawn_player_update(
 #endif
 
 		/* port: a custom loadout's weapons (game_variant_options) */
-		if (game_variant_options_get()->loadout == _loadout_custom)
+		HALO2_HOOK_STARTING_GRENADES(TEST_FLAG(game_engine_globals.flags, _game_engine_9_or_more_players_bit), &starting_fragmentation_grenade_count, &starting_plasma_grenade_count) if (game_variant_options_get()->loadout == _loadout_custom)
 		{
 			game_engine_give_loadout(unit_index);
 #ifdef HALO_GAME_BROWSER
@@ -11520,5 +11525,16 @@ void game_engine_network_state_byte_swap(
 	case game_engine_bomb: game_engine_bomb_network_state_byte_swap(buffer, size); break;
 #endif
 	}
+}
+#endif
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: an item collection's random choice for the mode's
+rules (h2_rules.c: a netgame item's respawn - Coagulation's random
+powerup), as Project Ark's game_engine.c gives it */
+long game_engine_random_item(
+	long item_collection_index)
+{
+	return random_item(item_collection_index);
 }
 #endif

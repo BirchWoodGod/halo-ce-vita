@@ -291,6 +291,7 @@ static void game_state_call_after_load_procs(
 	{
 		(*proc)();
 	}
+	HALO2({ void h3_spec_game_state_loaded(void); /* port: the Halo 3 spec rules' own tables forgotten at a load (h3_spec_rules.c) */ h3_spec_game_state_loaded(); })
 
 	return;
 }
@@ -407,7 +408,7 @@ void game_state_save(
 	game_state_globals.saved_game_valid = (game_state_write_to_file()!=FALSE);
 	main_start_time();
 	game_state_note_event("checkpoint saved");
-	game_state_checkpoints_saved++;
+	game_state_checkpoints_saved++; HALO2(if (halo2_checkpoint_to_profile(TRUE)) { game_state_write_to_persistent_storage(game_state_globals.base_address, &game_state_globals.header->checksum, sizeof(*game_state_globals.header), GAME_STATE_SIZE); halo2_checkpoint_to_profile(FALSE); })
 
 	return;
 }
@@ -1139,7 +1140,7 @@ boolean game_state_image_accept(
 		struct data_array const *globals = game_state_image_pointer(image, hs_global_data);
 		/* (and OpenSauce's after the map's, on an OpenSauce map:
 		port/linux/game/opensauce_scripts.c) */
-		long scenario_count = global_scenario_get()->hs_globals.count + opensauce_script_global_count();
+		long scenario_count = global_scenario_get()->hs_globals.count + opensauce_script_global_count(); HALO2({ boolean halo2_hs_threads_on_demand(void); if (halo2_hs_threads_on_demand()) scenario_count = 0x400 - hs_external_global_count; })
 
 		if (!game_state_image_hs_globals_valid(globals->count, hs_external_global_count, scenario_count))
 		{

@@ -214,7 +214,7 @@ typedef char render_object_globals_size_assert[
 	sizeof(struct render_object_globals) == 4 + MAXIMUM_RENDERED_OBJECTS * sizeof(long) ? 1 : -1];
 #else
 typedef char render_object_globals_size_assert[
-	sizeof(struct render_object_globals) == 0x404 ? 1 : -1];
+	sizeof(struct render_object_globals) == 0x404 ? 1 : -1]; HALO2(real const *h2_vehicle_render_values(long object_index, real const *values);)
 #endif
 
 /* ---------- prototypes */
@@ -513,7 +513,7 @@ static void find_rendered_objects(
 		cluster_get_next_noncollideable_object,
 		object_get_render_bounding_sphere,
 		object_unmarked_function,
-		object_mark_function);
+		object_mark_function); HALO2({ extern short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(long object_index), boolean (*mark)(long object_index)); render_object_globals.rendered_object_count += h3_outside_objects_find(&render_object_globals.rendered_object_indices[render_object_globals.rendered_object_count], MAXIMUM_RENDERED_OBJECTS - render_object_globals.rendered_object_count, object_unmarked_function, object_mark_function); })
 
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the dead bodies' ragdolls, found in the clusters they lie in,
@@ -740,7 +740,7 @@ static void render_object_list(
 							model_effect.intensity = active_camouflage;
 							model_effect.parameter = super_amount;
 						}
-					}
+					} HALO2(if (object->object.shield_vitality > 1.f && TEST_FLAG(_object_mask_unit, object->object.type)) { extern long h2_bipeds_overshield_shader(long definition_index); extern void h2_bipeds_overshield_colour(float amount, float colour[3]); static real_rgb_color overshield_colors[32][4]; static real overshield_values[32][4]; static long overshield_slot = 0; long shader_index = h2_bipeds_overshield_shader(object->definition_index); if (shader_index != NONE) { long slot = overshield_slot++ & 31; float colour[3]; real camouflage = unit_get(object_index)->unit.active_camouflage; h2_bipeds_overshield_colour((object->object.shield_vitality - 1.f) * 0.5f, colour); overshield_colors[slot][0].red = colour[0]; overshield_colors[slot][0].green = colour[1]; overshield_colors[slot][0].blue = colour[2]; overshield_values[slot][0] = PIN(1.f - camouflage + 0.25f, 0.f, 1.f); overshield_values[slot][1] = overshield_values[slot][2] = overshield_values[slot][3] = 0.f; model_effect.modifier_shader = shader_definition_get(shader_index); model_effect.modifier_animation.colors = overshield_colors[slot]; model_effect.modifier_animation.values = overshield_values[slot]; } })
 
 					if (TEST_FLAG(
 						definition->object.flags,
@@ -792,7 +792,7 @@ static void render_object_list(
 					render_model(
 						definition->object.model.index,
 						level_of_detail_pixels,
-						object_get_node_matrices(object_index),
+						HALO2_ELSE(__extension__ ({ real_matrix4x3 *h3_held_weapon_drawn(long, real_matrix4x3 *); h3_held_weapon_drawn(object_index, object_get_node_matrices(object_index)); }), object_get_node_matrices(object_index)),
 						object_get_region_permutations(object_index, &region_count),
 						render_object_change_colors(object_index),
 						object_get_function_values(object_index),
@@ -814,7 +814,7 @@ static void render_object_list(
 					render_model(
 						definition->object.model.index,
 						level_of_detail_pixels * 0.3f,
-						object_get_node_matrices(object_index),
+						HALO2_ELSE(__extension__ ({ real_matrix4x3 *h3_held_weapon_drawn(long, real_matrix4x3 *); h3_held_weapon_drawn(object_index, object_get_node_matrices(object_index)); }), object_get_node_matrices(object_index)),
 						object_get_region_permutations(object_index, &region_count),
 						render_object_change_colors(object_index),
 						object_get_function_values(object_index),
@@ -1094,7 +1094,7 @@ static void object_render_state_refresh(
 #else
 	long refresh_age = render.frame_index - state->refresh_frame_index;
 #endif
-	boolean refresh = FALSE;
+	boolean refresh = FALSE; HALO2({ extern boolean h2_scripts_object_cinematic_lit(long object_index); if (h2_scripts_object_cinematic_lit(object_index)) rebuild = TRUE; } static long refresh_divisor = -1; static unsigned long settings_seen; extern volatile unsigned long halo_settings_generation; if (refresh_divisor < 0 || settings_seen != halo_settings_generation) { settings_seen = halo_settings_generation; const char *setting = getenv("HALO_LIGHTING_REFRESH_DIVISOR"); refresh_divisor = setting && atoi(setting) > 1 ? atoi(setting) : 1; })
 
 	if (refresh_age < 0 || scene_age < 0)
 	{
@@ -1438,3 +1438,63 @@ static void process_rendered_objects(
 
 	return;
 }
+
+#ifdef HALO_HALO2
+/* port (Halo 2 mode, menu round 3): one object drawn alone, through its own
+camera, over the frame drawn so far - nothing cleared but the depth - for
+Halo 2's APPEARANCE screen's turning player model (port/linux/game/halo2/
+h2_menu.c h2_menu_model_render). A window of its own: the camera's
+viewport and frustum; lit by lighting (the object and its children - a
+held weapon - alike), else by the object's own lighting at its place */
+#include <xtl.h>
+#include "rasterizer/xbox/rasterizer_xbox.h"
+
+void render_object_alone(
+	long object_index,
+	struct render_camera const *camera,
+	struct render_lighting const *lighting)
+{
+	struct rasterizer_window_begin_parameters parameters;
+	struct render_camera saved_camera = render.camera;
+	struct render_frustum saved_frustum = render.frustum;
+	real_rectangle2d frustum_bounds;
+	struct render_frustum frustum;
+	struct object_render_data data;
+
+	if (object_index == NONE || !object_try_and_get(object_index))
+		return;
+	render_camera_build_frustum_bounds(camera, &frustum_bounds);
+	render_camera_build_frustum(camera, &frustum_bounds, &frustum, TRUE);
+	memset(&parameters, 0, sizeof(parameters));
+	parameters.camera = *camera;
+	parameters.frustum = frustum;
+	parameters.rasterizer_target = 0;   /* (the primary target) */
+	parameters.window_index = render.window_index;
+	parameters.suppress_clear = TRUE;
+	render.camera = *camera;
+	render.frustum = frustum;
+	rasterizer_window_begin(&parameters);
+	IDirect3DDevice8_Clear(global_d3d_device, 0, NULL, D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0f, 0);
+	rasterizer_models_begin(TRUE);
+	memset(&data, 0, sizeof(data));
+	data.shadow = FALSE;
+	data.object_index = object_index;
+	if (lighting)
+	{
+		struct render_lighting own = *lighting;
+		struct render_model_effect model_effect;
+
+		memset(&model_effect, 0, sizeof(model_effect));
+		model_effect.type = _render_model_effect_type_none;
+		data.lighting = &own;
+		data.no_planar_fog = TRUE;
+		render_object_list(&data, &model_effect, object_index);
+	}
+	else
+		render_object(&data);
+	rasterizer_models_end();
+	rasterizer_window_end();
+	render.camera = saved_camera;
+	render.frustum = saved_frustum;
+}
+#endif

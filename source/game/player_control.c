@@ -425,6 +425,10 @@ short debug_input_target = 0;
 real player_look_yaw_rate[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS] = {0};
 real player_look_pitch_rate[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS] = {0};
 boolean controls_enable_crouch = FALSE;
+/* (port: a game mode's say over the crouch button - Halo 3 mode's "toggle crouch" setting, h3_menu.c -,
+given the local player and whether the button is held, answering whether the unit crouches; NULL,
+as on every other build: the button itself) */
+boolean (*player_control_crouch_filter)(short local_player_index, boolean held) = NULL;
 boolean controls_enable_doubled_spin = FALSE;
 boolean controls_swap_doubled_spin_state = FALSE;
 /* The native builds read input once a frame and draw several frames per
@@ -881,7 +885,7 @@ static void handle_one_player_input(
 		}
 	}
 
-	player->control_flags = input.unit_control_flags;
+	HALO2_RANGE({ extern real h2_range_trigger_override(void); real range_trigger = h2_range_trigger_override(); if (range_trigger >= 0.0f && local_player_index == 0) { input.primary_trigger = range_trigger; SET_FLAG(input.unit_control_flags, _unit_control_weapon_primary_trigger_bit, range_trigger > 0.0f); } { extern unsigned long h2_range_control_flags(real *forward); real range_forward = 0.0f; unsigned long range_flags = h2_range_control_flags(&range_forward); if (local_player_index == 0) { input.unit_control_flags |= range_flags; if (range_forward != 0.0f) input.throttle.i = range_forward; } } }) player->control_flags = input.unit_control_flags;
 	player->throttle = input.throttle;
 	player->primary_trigger = input.primary_trigger;
 	match_assert_valid_real(
@@ -1270,7 +1274,7 @@ static void get_local_player_input_blob(
 			}
 
 			input->throttle.i = input_state->forward_movement;
-			input->throttle.j = input_state->strafe;
+			input->throttle.j = input_state->strafe; HALO2({ void h3_phys_throttle(real_vector2d *, short, long); /* port: spec h3/physics.md P-6: the stick in fifteenths (h3_spec_physics.c) */ h3_phys_throttle(&input->throttle, gamepad_index, player->unit_index); })
 			{
 				real absolute_pitch = fabs(input_state->pitch);
 				real absolute_yaw = fabs(input_state->yaw);
@@ -1382,7 +1386,7 @@ static void get_local_player_input_blob(
 					else
 					{
 						control->look_acceleration_time = 0.f;
-					}
+					} HALO2({ void h2_spec_foot_look(long, short, real, real, real *); /* port: a Halo 2 player on foot turns by AN-L2's ramp, before aim assist (h2_spec_play.c) */ h2_spec_foot_look(player->unit_index, local_player_index, clamped_yaw, time_delta_sec, &look_delta.yaw); })
 
 					{
 						real_euler_angles2d target_angular_position;
@@ -1440,7 +1444,7 @@ static void get_local_player_input_blob(
 						real facing_scale = time_delta_sec * TICKS_PER_SECOND;
 
 						input->facing_delta.yaw = facing_scale * look_delta.yaw;
-						input->facing_delta.pitch = facing_scale * look_delta.pitch;
+						input->facing_delta.pitch = facing_scale * look_delta.pitch; HALO2({ void h2_spec_seat_look(long, short, real, real, real *); /* port: spec h2/vehicles.md V-4b, animation.md AN-L3: a Halo 2 driver's look rate (h2_spec_play.c) */ h2_spec_seat_look(player->unit_index, local_player_index, clamped_yaw, facing_scale, &input->facing_delta.yaw); })
 					}
 					{
 						/* direct mouse aim (port/linux/src/xinput_sdl.c) */
@@ -1567,12 +1571,14 @@ static void get_local_player_input_blob(
 						(controls_enable_crouch ||
 						TEST_FLAG(biped->biped.flags, _biped_airborne_bit) ||
 						magnitude_squared2d(&input->throttle) < 0.98f * 0.98f ||
-						input_abstraction_port_crouch(gamepad_index)))
+						input_abstraction_port_crouch(gamepad_index) HALO2(|| __extension__ ({ boolean h3_anim_spec(void); /* port: spec h3/animation.md AN-2: Halo 3 crouches at a full stick (crouch-walk 0.90 wu/s) */ h3_anim_spec(); })) HALO2(|| __extension__ ({ boolean h2_spec_crouch_full_stick(void); /* port: spec h2/animation.md AN-1: Halo 2 crouches at a full stick too (0.90 wu/s, h2_spec_play.c) */ h2_spec_crouch_full_stick(); }))))
 					{
 						SET_FLAG(
 							input->unit_control_flags,
 							_unit_control_crouch_modifier_bit,
-							effective_buttons[_button_crouch]);
+							player_control_crouch_filter ?
+								player_control_crouch_filter(local_player_index, effective_buttons[_button_crouch]!=0) :
+								effective_buttons[_button_crouch]);
 					}
 				}
 
@@ -1618,7 +1624,7 @@ static void get_local_player_input_blob(
 					input->unit_control_flags,
 					_unit_control_swap_weapons_bit,
 					effective_buttons[_button_action_reload] >=
-						constants->minimum_weapon_swap_ticks);
+						constants->minimum_weapon_swap_ticks HALO2(+ __extension__ ({ short h3_anim_swap_ticks_extra(long, short, short); /* port: spec h3/weapons.md W-15: Halo 3 swaps in the 12th update after RB */ h3_anim_swap_ticks_extra(player->unit_index, constants->minimum_weapon_swap_ticks, effective_buttons[_button_action_reload]); })));
 				SET_FLAG(
 					input->unit_control_flags,
 					_unit_control_integrated_light_bit,
@@ -1635,6 +1641,7 @@ static void get_local_player_input_blob(
 					input->player_control_flags,
 					_player_control_rotate_weapons_bit,
 					effective_buttons[_button_switch_weapon] == TRUE);
+				HALO2({ boolean h3_anim_switch_on_release(short gamepad_index, byte held, boolean *rotate); boolean h3_rotate = FALSE; /* port: spec h3/animation.md AN-9: Halo 3's switch begins on Y's release */ if (h3_anim_switch_on_release((short)gamepad_index, effective_buttons[_button_switch_weapon], &h3_rotate)) SET_FLAG(input->player_control_flags, _player_control_rotate_weapons_bit, h3_rotate); }) HALO2({ boolean h2_dual_wield_switch_button(long, short, byte, boolean *, boolean *); boolean h2_rotate = FALSE, h2_take = FALSE; /* port: h2-build9, spec h2/animation.md AN-D: Y does nothing while dual wielding; Y held over a weapon that pairs asks the take in the action (INFERRED, h2_dual_wield.c) */ if (h2_dual_wield_switch_button(player->unit_index, (short)gamepad_index, effective_buttons[_button_switch_weapon], &h2_rotate, &h2_take)) SET_FLAG(input->player_control_flags, _player_control_rotate_weapons_bit, h2_rotate); SET_FLAG(input->unit_control_flags, _unit_control_dual_wield_bit, h2_take); })
 				SET_FLAG(
 					input->player_control_flags,
 					_player_control_rotate_grenades_bit,
@@ -1753,7 +1760,7 @@ static void get_local_player_input_blob(
 			_unit_control_user_animation2_bit,
 			input_key_is_down(_key_2) == TRUE);
 
-		if (magnitude_squared2d(&input->throttle) > 1.f)
+		if (magnitude_squared2d(&input->throttle) > 1.f HALO2(&& magnitude_squared2d(&input->throttle) > __extension__ ({ real h3_phys_throttle_most(long); /* port: spec h3/physics.md P-6: a full diagonal 2.244 wu/s (h3_spec_physics.c) */ h3_phys_throttle_most(player->unit_index); })))
 		{
 			real scale = 1.f / square_root(magnitude_squared2d(&input->throttle));
 
@@ -2019,7 +2026,7 @@ static void player_control_action_test_check_reset_input_blob(
 	struct player_control_globals_data *globals;
 
 	if (player_control_skip_press_new(input->accept != 0) &&
-		(cinematic_can_be_skipped() || network_coop_skip_offered()))
+		(cinematic_can_be_skipped() HALO2(&& __extension__ ({ boolean h2_bugfix1_cinematic_skip_allowed(void); /* port: Halo 2's skip rules (h2_bugfix1.c) */ h2_bugfix1_cinematic_skip_allowed(); })) || network_coop_skip_offered()))
 	{
 		/* port: in network co-op the players vote to skip (network_coop.c) */
 		if (!network_coop_vote_skip())
@@ -2324,3 +2331,314 @@ static void player_control_modify_desired_angles(
 
 	return;
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode's campaign harness (Project Ark's player_control.c):
+every action the scripts test for seen, as if the player had pressed
+everything since the last reset - a tutorial's "press X" waits passed */
+void player_control_action_test_pretend(
+	void)
+{
+	player_control_globals->action_flags = 0xFFFFFFFF;
+}
+#endif
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 and Halo 3 modes: the campaign harnesses' "@aim" (Project
+Ark's player_control.c): "face"/"near" [visible] [fight]: the first local
+player turned to the nearest living enemy (walked up to it), "object",
+"point", "look", "angles", and "pad lx ly rx ry buttons reads": the sticks
+and buttons held for that many pad reads (xinput_sdl.c) */
+#include "camera/observer.h"
+#include "game/game_allegiance.h"
+#include "physics/collisions.h"
+#include "scenario/scenario_definitions.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+void platform_log(char const *format, ...);
+
+static long aim_test_last = NONE, aim_test_ignored = NONE, aim_test_ignored_until, aim_test_repeats;
+static real aim_test_last_body;
+
+void player_control_aim_test_command(
+	char const *arguments)
+{
+	char word[16] = "";
+
+	/* (HALO_H2_RUN_AIM=0: the harnesses' aim and presses left out, as before
+	this engine had them) */
+	if (getenv("HALO_H2_RUN_AIM") && !atoi(getenv("HALO_H2_RUN_AIM")))
+		return;
+	sscanf(arguments, " %15s", word);
+	/* (a scripted fight's turns and trigger pulls wait out a cutscene, as
+	a player watching it would: a press there skips it) */
+	if ((!strcmp(word, "face") || !strcmp(word, "near") || !strcmp(word, "pad")) && strstr(arguments, " fight") &&
+		cinematic_in_progress())
+	{
+		return;
+	}
+	if (!strcmp(word, "angles"))
+	{
+		/* (the first local player's facing, in degrees, and on the
+		desktop whether the mouse aims: run_mouse_look_test.sh) */
+		struct player_control *control = player_control_get(0);
+		long player_index = local_player_get_player_index(0);
+		struct player_datum *player = player_index != NONE ? player_get(player_index) : NULL;
+		struct object_datum *unit = player && player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+		boolean alive = unit && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit);
+
+		platform_log("aim test: angles %.3f %.3f", (double)RADIANS_TO_DEGREES(control->desired_angles.yaw),
+			(double)RADIANS_TO_DEGREES(control->desired_angles.pitch));
+		/* (whether those are a living player's: a dead one's camera turns
+		nothing, run_mouse_look_test.sh's multiplayer cases) */
+		platform_log("aim test: player alive %d", alive ? 1 : 0);
+	}
+	else if (!strcmp(word, "object"))
+	{
+		/* ("object <name>": the player turned to face a named object - a
+		target a script waits to be shot, 04b's cables) */
+		char name[40] = "";
+		long player_index = local_player_get_player_index(0);
+		struct player_datum *player = player_index != NONE ? player_get(player_index) : NULL;
+		struct scenario *scenario = global_scenario_get();
+		long object_index = NONE;
+		short n;
+
+		sscanf(arguments, " %*s %39s", name);
+		for (n = 0; n < scenario->object_names.count && object_index == NONE; n++)
+		{
+			if (!strcmp(TAG_BLOCK_GET_ELEMENT(&scenario->object_names, n, struct scenario_object_name)->name, name))
+				object_index = object_index_from_name_index(n);
+		}
+		if (!player || player->unit_index == NONE || object_index == NONE)
+		{
+			platform_log("aim test: no %s to face", name);
+			return;
+		}
+		{
+			real_point3d eye;
+			real_vector3d direction;
+
+			object_get_origin(player->unit_index, &eye);
+			eye.z += 0.6f;
+			vector_from_points3d(&eye, &object_get(object_index)->object.bounding_sphere_center, &direction);
+			if (normalize3d(&direction) <= 0.f || !valid_real_normal3d(&direction))
+				return;
+			player_control_get(0)->desired_angles.yaw = (real)atan2(direction.j, direction.i);
+			if (player_control_get(0)->desired_angles.yaw < 0.f)
+				player_control_get(0)->desired_angles.yaw += 2.f * _pi;
+			if (!(player_control_get(0)->desired_angles.yaw >= 0.f && player_control_get(0)->desired_angles.yaw < 2.f * _pi))
+				player_control_get(0)->desired_angles.yaw = 0.f;
+			player_control_get(0)->desired_angles.pitch = (real)asin(PIN(direction.k, -0.98f, 0.98f));
+			platform_log("aim test: facing %s", name);
+		}
+	}
+	else if (!strcmp(word, "point"))
+	{
+		/* ("point x y z": the player turned to a point of the world) */
+		long player_index = local_player_get_player_index(0);
+		struct player_datum *player = player_index != NONE ? player_get(player_index) : NULL;
+		real_point3d point, eye;
+		real_vector3d direction;
+
+		if (sscanf(arguments, " %*s %f %f %f", &point.x, &point.y, &point.z) != 3 || !player || player->unit_index == NONE)
+			return;
+		object_get_origin(player->unit_index, &eye);
+		eye.z += 0.6f;
+		vector_from_points3d(&eye, &point, &direction);
+		if (normalize3d(&direction) <= 0.f || !valid_real_normal3d(&direction))
+			return;
+		player_control_get(0)->desired_angles.yaw = (real)atan2(direction.j, direction.i);
+		if (player_control_get(0)->desired_angles.yaw < 0.f)
+			player_control_get(0)->desired_angles.yaw += 2.f * _pi;
+		if (!(player_control_get(0)->desired_angles.yaw >= 0.f && player_control_get(0)->desired_angles.yaw < 2.f * _pi))
+			player_control_get(0)->desired_angles.yaw = 0.f;
+		player_control_get(0)->desired_angles.pitch = (real)asin(PIN(direction.k, -0.98f, 0.98f));
+		platform_log("aim test: facing %.2f %.2f %.2f", (double)point.x, (double)point.y, (double)point.z);
+	}
+	else if (!strcmp(word, "look"))
+	{
+		/* ("look <yaw> <pitch>", degrees: the first local player turned there) */
+		float yaw = 0.f, pitch = 0.f;
+		real_euler_angles2d angles;
+		real_vector3d facing;
+
+		sscanf(arguments, " %*s %f %f", &yaw, &pitch);
+		angles.yaw = DEGREES_TO_RADIANS(yaw);
+		angles.pitch = DEGREES_TO_RADIANS(pitch);
+		vector3d_from_euler_angles2d(&facing, &angles);
+		player_control_set_facing(0, &facing);
+	}
+	else if (!strcmp(word, "face") || !strcmp(word, "near"))
+	{
+		long player_index = local_player_get_player_index(0);
+		struct player_datum *player = player_index != NONE ? player_get(player_index) : NULL;
+		struct observer_result const *camera = observer_get_camera(0);
+		struct object_iterator iterator;
+		struct object_datum *object;
+		long nearest_index = NONE;
+		long living_count = 0, enemy_count = 0;
+		int team_counts[16] = { 0 };
+		real nearest_distance = 0.f;
+		real_vector3d nearest_direction = {0.f, 0.f, 0.f};
+
+		if (!player || player->unit_index == NONE)
+		{
+			platform_log("aim test: no player to turn");
+			return;
+		}
+		/* (from the player's own head, not the camera's - a cinematic's or
+		the debug camera can be far away) */
+		{
+			static struct observer_result eye;
+
+			eye = *camera;
+			object_get_origin(player->unit_index, &eye.position);
+			eye.position.z += 0.6f;
+			camera = &eye;
+		}
+		/* (a Halo CE campaign level: the player's unit's team - the player's
+		own is the multiplayer one, 0 - and never the player's or the humans'
+		team (1, 2): its allegiance table holds only each team's own until a
+		script's ai_allegiance - the campaign harness shot a10's crew) */
+		boolean h2_scripts_level(void);
+		boolean ce_campaign = !h2_scripts_level_fast() && global_scenario_get()->type == _scenario_type_solo;
+		short our_team = ce_campaign ? object_get(player->unit_index)->object.owner_team_index : (short)player->team_index;
+
+		object_iterator_new(&iterator, _object_mask_biped, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL)
+		{
+			real_vector3d direction;
+			real distance;
+			boolean enemy = game_team_is_enemy(our_team, object->object.owner_team_index) &&
+				!(ce_campaign && (object->object.owner_team_index == 1 || object->object.owner_team_index == 2));
+
+			if (iterator.index != player->unit_index && !TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+			{
+				living_count++;
+				if (object->object.owner_team_index >= 0 && object->object.owner_team_index < 16)
+					team_counts[object->object.owner_team_index]++;
+				if (enemy)
+					enemy_count++;
+			}
+			if (iterator.index == player->unit_index || TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
+				!enemy ||
+				(iterator.index == aim_test_ignored && game_time_get() < aim_test_ignored_until))
+			{
+				continue;
+			}
+			vector_from_points3d(&camera->position, &object->object.bounding_sphere_center, &direction);
+			/* ("face visible": only an enemy the level's structure does not
+			hide, the campaign playthroughs' scripted fights) */
+			if (strstr(arguments, "visible"))
+			{
+				struct collision_result collision;
+
+				/* (a hit at the target's own bounds is no wall between) */
+				if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit),
+					&camera->position, &direction, NONE, &collision) &&
+					collision.t * magnitude3d(&direction) < magnitude3d(&direction) - object->object.bounding_sphere_radius)
+				{
+					continue;
+				}
+			}
+			distance = normalize3d(&direction);
+			if (distance > 0.f && distance < 80.f && (nearest_index == NONE || distance < nearest_distance))
+			{
+				nearest_index = iterator.index;
+				nearest_distance = distance;
+				nearest_direction = direction;
+			}
+		}
+		if (nearest_index == NONE)
+		{
+			platform_log("aim test: no enemy to face (%ld living bipeds, %ld enemies of team %d; teams 0-7: %d %d %d %d %d %d %d %d)",
+				living_count, enemy_count, (int)player->team_index, team_counts[0], team_counts[1], team_counts[2], team_counts[3],
+				team_counts[4], team_counts[5], team_counts[6], team_counts[7]);
+			return;
+		}
+		/* ("near": the player first stood 5 m short of it on the way
+		there, where the level has room - a campaign playthrough's player
+		walking up to the fight) */
+		/* (only a player on foot: a seated unit's position is its place in the seat, relative to the vehicle - a world
+		point written there threw the rider 150 m off its Banshee, and 04a's (volume_test_objects vol_04a_game_won
+		(players)) never saw the player the harness flew there. HALO_H2_RUN_NEAR_SEATED=1: the old walk-up) */
+		if (!strcmp(word, "near") && nearest_distance > 6.f &&
+			(object_get(player->unit_index)->object.parent_object_index == NONE || HALO_ENV_ONCE("HALO_H2_RUN_NEAR_SEATED")))
+		{
+			real_point3d at;
+			struct collision_result collision;
+			real_vector3d down = { 0.f, 0.f, -3.f };
+
+			real along;
+			boolean found = FALSE;
+
+			/* (5 m short of it, else further back along the way) */
+			for (along = nearest_distance - 5.f; along > 1.f && !found; along -= 3.f)
+			{
+				point_from_line3d(&camera->position, &nearest_direction, along, &at);
+				at.z += 0.5f;
+				found = scenario_leaf_index_from_point(&at) != NONE &&
+					collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit),
+						&at, &down, NONE, &collision);
+			}
+			if (found)
+			{
+				at = collision.point;
+				at.z += 0.05f;
+				object_set_position(player->unit_index, &at, NULL, NULL);
+				vector_from_points3d(&at, &object_get(nearest_index)->object.bounding_sphere_center, &nearest_direction);
+				at.z += 0.6f;
+				vector_from_points3d(&at, &object_get(nearest_index)->object.bounding_sphere_center, &nearest_direction);
+				nearest_distance = normalize3d(&nearest_direction);
+			}
+		}
+		if (!valid_real_normal3d(&nearest_direction))
+			return;
+		player_control_get(0)->desired_angles.yaw = (real)atan2(nearest_direction.j, nearest_direction.i);
+		/* (in 0..2pi, as the desired angles are kept: atan2's negative
+		half failed player_control_modify_desired_angles' assert) */
+		if (player_control_get(0)->desired_angles.yaw < 0.f)
+			player_control_get(0)->desired_angles.yaw += 2.f * _pi;
+		player_control_get(0)->desired_angles.pitch = (real)asin(PIN(nearest_direction.k, -0.98f, 0.98f));
+		if (!(player_control_get(0)->desired_angles.yaw >= 0.f && player_control_get(0)->desired_angles.yaw < 2.f * _pi))
+			player_control_get(0)->desired_angles.yaw = 0.f;
+		/* (one faced again and again and not hurt - behind something the
+		ray missed -: left alone a while; "face watch": never - a capture
+		that keeps the view on the fight, the hurt or not) */
+		if (strstr(arguments, "watch"))
+			aim_test_repeats = 0;
+		else if (nearest_index == aim_test_last && object_get(nearest_index)->object.body_vitality >= aim_test_last_body)
+		{
+			if (++aim_test_repeats > 8)
+			{
+				aim_test_ignored = nearest_index;
+				aim_test_ignored_until = game_time_get() + 900;
+				aim_test_repeats = 0;
+			}
+		}
+		else
+			aim_test_repeats = 0;
+		aim_test_last = nearest_index;
+		aim_test_last_body = object_get(nearest_index)->object.body_vitality;
+		platform_log("aim test: facing %lx at %.2f (%s, body %.2f shield %.2f, parent %lx)", (unsigned long)nearest_index,
+			(double)nearest_distance, tag_get_name(object_get(nearest_index)->definition_index),
+			(double)object_get(nearest_index)->object.body_vitality, (double)object_get(nearest_index)->object.shield_vitality,
+			(unsigned long)object_get(nearest_index)->object.parent_object_index);
+	}
+	else if (!strcmp(word, "pad"))
+	{
+		extern void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, int reads);
+		float lx = 0.f, ly = 0.f, rx = 0.f, ry = 0.f;
+		int trigger = 0, reads = 1;
+
+		sscanf(arguments, " %*s %f %f %f %f %d %d", &lx, &ly, &rx, &ry, &trigger, &reads);
+		test_input_hold_pad(lx, ly, rx, ry, trigger, reads);
+	}
+	else
+	{
+		platform_log("aim test: unknown \"%s\"", arguments);
+	}
+}
+#endif

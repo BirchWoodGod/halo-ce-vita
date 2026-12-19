@@ -309,7 +309,7 @@ typedef char actor_firing_position_last_discard_valid_offset_assert[
 typedef char actor_firing_position_last_discard_temporary_offset_assert[
 	offsetof(struct actor_datum, firing_positions.last_discarded_firing_position_temporary) == 0x3D9 ? 1 : -1];
 typedef char actor_firing_position_last_discard_point_offset_assert[
-	offsetof(struct actor_datum, firing_positions.last_discarded_firing_position) == 0x3DC ? 1 : -1];
+	offsetof(struct actor_datum, firing_positions.last_discarded_firing_position) == 0x3DC ? 1 : -1]; HALO2(extern boolean h2_ai_firing_position_allowed(long actor_index, struct firing_position_definition const *position); extern boolean h2_ai_firing_position_search_area(struct firing_position_definition const *position);)
 
 /* ---------- prototypes */
 

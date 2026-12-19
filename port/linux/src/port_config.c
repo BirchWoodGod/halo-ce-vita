@@ -117,6 +117,10 @@ enum
 	added to an older one, but written as any other once it is changed (its
 	settings page), so a player who never plays the mode has none of it */
 	_platform_when_used = 256,
+	/* read and written (config_write adds its line, and its section), but
+	never listed in a new file nor added to an older one: Halo 2 and Halo 3
+	modes' own controls, which a Halo player's file need not show */
+	_platform_unlisted = 512,
 };
 
 /* where display.glow "shafts" draws the sun's light shafts: where
@@ -1524,6 +1528,16 @@ static const struct config_setting config_settings[] =
 		"The Custom controller layout from the Controls screen. It is a list of\n"
 		"action and button pairs separated by commas, like \"jump=B,melee=RB\".\n"
 		"Leave it empty for the default." },
+#endif
+
+#if defined(HALO_HALO2) && !defined(HALO_CONSOLE_NO_CONTROLS)
+	/* ---- Halo 2 mode's own button layout (port/linux/src/controller_layout.c, as
+	Halo: The Master Chief Collection keeps each game's; Halo 3 mode keeps its
+	own in its profile) */
+	{ "controls_halo2.button_layout", _config_string, "\"\"", "HALO_H2_BUTTON_LAYOUT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 2's button layout, by its name (\"Boxer\"), from Halo 2's BUTTONS\n"
+		"screen. Empty: Default. Halo's own is its profile's, apart from this." },
 #endif
 
 #ifndef HALO_CONSOLE_NO_FORGE
@@ -3298,6 +3312,8 @@ static int config_setting_written(const struct config_setting *setting)
 	if (!(setting->platforms & _platform_server))
 		return 0;
 #endif
+	if (setting->platforms & _platform_unlisted)
+		return 0;
 	return (setting->platforms & CONFIG_PLATFORM) != 0;
 }
 
@@ -8396,7 +8412,9 @@ const char *config_setting_name(int index)
 {
 	if (index < 0 || (size_t)index >= NUMBER_OF_CONFIG_SETTINGS)
 		return NULL;
-	return config_settings[index].platforms & CONFIG_PLATFORM ? config_settings[index].name : "";
+	/* (an unlisted one: not a row of the setup screen's either) */
+	return config_settings[index].platforms & CONFIG_PLATFORM && !(config_settings[index].platforms & _platform_unlisted) ?
+		config_settings[index].name : "";
 }
 
 const char *config_section_name(int index)
@@ -8416,7 +8434,8 @@ int config_setting_kind(const char *name)
 {
 	long index = config_setting_index(name);
 
-	if (index < 0 || !(config_settings[index].platforms & CONFIG_PLATFORM))
+	if (index < 0 || !(config_settings[index].platforms & CONFIG_PLATFORM) ||
+		(config_settings[index].platforms & _platform_unlisted))
 		return -1;
 	switch (config_settings[index].type)
 	{

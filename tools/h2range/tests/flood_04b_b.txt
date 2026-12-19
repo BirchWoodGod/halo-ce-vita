@@ -1,0 +1,20 @@
+# Audit round 2, Flood part 2 on 04b: carriers shot dead (infection forms out per carrier), infection forms next to the
+# control room's cutscene Elites (elite01, elite02, commander: created standing, no AI) - do they kill and reanimate them
+log on
+load audit_campaign
+wait 30
+hs (switch_bsp 3)
+wait 30
+hs (object_teleport (list_get (players) 0) lab_player0)
+wait 15
+watch @lab_carriers_01 20 shoot=3
+hs (switch_bsp 0)
+wait 30
+hs (object_teleport (list_get (players) 0) player0_control)
+wait 15
+hs (object_create_anew elite01)
+hs (object_create_anew elite02)
+hs (object_create_anew commander)
+wait 15
+watch @control_infection 30
+exit

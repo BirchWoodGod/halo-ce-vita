@@ -1330,7 +1330,7 @@ static void set_local_player_controls_from_player_profile(
 			break;
 	}
 
-	preferences.invert_look = controls->invert_look;
+	preferences.invert_look = controls->invert_look; HALO2_HOOK_GAME_BUTTONS(preferences.game_control_to_xbox_buttons)
 	preferences.invert_look_aircraft_control = controls->flight_stick_aircraft_controls;
 	controller_index = player_ui_globals.single_player_controller[local_player_index];
 	if (controller_index != NONE)

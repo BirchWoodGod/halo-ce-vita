@@ -1,0 +1,25 @@
+# (audit14) allies following the player, quiet, both engines: 05a's LZ Marines on allies_overlook_follow ("follow closest player",
+# follow radius 4, force combat status combat); the player stood at cutscene flags only (the real run teleports to them):
+# ally_start (0 s), lz_exit (20 s), bridge_player1 (40 s); every other actor erased first; a "player" row a second.
+# Real: MOVE_FLAGS=ally_start,lz_exit,bridge_player1
+log on
+load audit_campaign
+wait 30
+hs (sleep_forever mission)
+hs (ai_erase_all)
+hs (object_teleport (list_get (players) 0) lz_start_player0)
+wait 15
+hs (ai_erase_all)
+wait 2
+bipeds
+watch @allies_lz_ledge 80 orders=allies_overlook_follow quiet=all_enemies moves=0:-288.033142,-256.119232,39.149315;20:-273.080200,-245.074997,41.335991;40:-240.826569,-215.951309,41.325180
+bipeds
+hs (ai_erase_all)
+hs (object_teleport (list_get (players) 0) lz_start_player0)
+wait 15
+hs (ai_erase_all)
+wait 2
+bipeds
+watch @allies_lz_ridge 80 orders=allies_overlook_follow quiet=all_enemies moves=0:-288.033142,-256.119232,39.149315;20:-273.080200,-245.074997,41.335991;40:-240.826569,-215.951309,41.325180
+bipeds
+exit

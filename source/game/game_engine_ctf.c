@@ -614,6 +614,10 @@ static boolean ctf_engine_initialize_for_new_map(
 				starting_location_index,
 				starting_location->team_index);
 		}
+		/* port: a map with no flag of a team (a level made with no netgame
+		flags: create_the_flag found none) has no distances to measure */
+		else if (!ctf_globals.flags[0] || !ctf_globals.flags[1])
+			continue;
 		else if (match_game_type(game_engine_ctf, 4, starting_location->game_types))
 		{
 			boolean assault = game_engine_get_variant()->game_engine_variant.ctf.assault > 0;
@@ -848,7 +852,7 @@ static boolean ctf_weapon_pickup(
 				if (TEST_FLAG(weapon->weapon.flags, _ctf_weapon_handled_bit) &&
 					game_engine_can_score())
 				{
-					player->statistics.multiplayer_statistics.ctf_statistics.flag_returns++;
+					player->statistics.multiplayer_statistics.ctf_statistics.flag_returns++; HALO2({ extern void h2_medals_flag_returned(long player_index); h2_medals_flag_returned(player_index); })
 					ctf_show_touch_return(player_index);
 					if (VALID_INDEX(weapon->object.owner_team_index, NUMBER_OF_CTF_TEAMS))
 					{
@@ -869,7 +873,7 @@ static boolean ctf_weapon_pickup(
 			if (!TEST_FLAG(weapon->weapon.flags, _ctf_weapon_handled_bit) &&
 				game_engine_can_score())
 			{
-				player->statistics.multiplayer_statistics.ctf_statistics.flag_grabs++;
+				player->statistics.multiplayer_statistics.ctf_statistics.flag_grabs++; HALO2({ extern void h2_medals_flag_grabbed(long player_index); h2_medals_flag_grabbed(player_index); })
 				if (!game_engine_get_variant()->game_engine_variant.ctf.assault)
 				{
 					ctf_set_flag_warning(weapon->object.owner_team_index, TRUE);
@@ -1414,7 +1418,7 @@ static void ctf_flag_failure_sound(
 	{
 		if (player_index != NONE &&
 			player_get(player_index)->local_player_index != NONE)
-		{
+		{ HALO2(extern boolean h2_rules_level(void); extern void h2_hud_mp_event(int kind, int event, long cause_player_index, long effect_player_index); if (h2_rules_level()) h2_hud_mp_event(3, 13, player_index, NONE); else)
 			game_engine_play_multiplayer_sound(_multiplayer_sound_flag_failure);
 			ctf_globals.next_flag_failure_time =
 				game_time_get() + CTF_FLAG_FAILURE_SOUND_INTERVAL;

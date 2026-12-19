@@ -398,6 +398,9 @@ symbols in this file:
 #ifdef HALO_ARK
 #include "ark_mode.h" /* port: port/linux/game/ark_mode.c */
 #endif
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#endif
 #ifdef HALO_GAME_BROWSER
 #include "map_share.h" /* port: the map bot's fetch (port/linux/game/map_share_client.c) */
 #include "net_monitor.h" /* port: the server monitor (port/linux/game/net_monitor.c) */
@@ -1547,6 +1550,16 @@ boolean network_game_client_game_settings_updated(
 			(port/linux/game/ark_mode.c) */
 			if (!network_game_is_splitscreen_local() && !global_network_game_server_get() &&
 				ark_mode_join_refused(message_packet->map.name))
+			{
+				display_error_when_main_menu_loaded(_error_network_failed_to_join_game);
+				return FALSE;
+			}
+#endif
+#ifdef HALO_HALO2
+			/* port: Halo 2 mode joins no online games yet
+			(port/linux/game/halo2_mode.c) */
+			if (!network_game_is_splitscreen_local() && !global_network_game_server_get() &&
+				halo2_mode_join_refused(message_packet->map.name, client))
 			{
 				display_error_when_main_menu_loaded(_error_network_failed_to_join_game);
 				return FALSE;

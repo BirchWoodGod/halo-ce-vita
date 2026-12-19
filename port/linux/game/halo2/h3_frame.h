@@ -1,0 +1,166 @@
+/*
+H3_FRAME.H
+
+A Halo 3 level's frame (h3_frame.c): what Halo 3 does to every frame after
+its surfaces are lit - its atmosphere between the eye and each surface, its
+exposure, its bloom and its tone curve -, the one pass between the game's
+frame and the PC's GL (d3d8_gl.c). NULL on the Vita and the null build: no
+pass there, the level drawn as before.
+*/
+#ifndef H3_FRAME_H
+#define H3_FRAME_H
+
+/* Halo 3's atmosphere setting as its compute_scattering reads it
+(atmosphere.fx; h3_level.c's struct atmosphere) */
+struct halo_h3_frame_atmosphere
+{
+	int on;
+	float sun[3], sun_intensity[3];
+	float rayleigh[3], mie[3], rayleigh_theta[3], mie_theta[3];
+	float sea_level, rayleigh_height, mie_height, g, distance_bias, maximum_thickness;
+};
+
+/* (round 24) the sky model's distance by elevation, for a sky pixel's atmosphere: bins of 5 degrees from -30 to 90 */
+#define H3_SKY_RADIUS_BINS 24
+
+struct halo_h3_frame_parameters
+{
+	int viewport[4];                /* (x, y, width, height in the frame) */
+	float camera[3];                /* the eye, world */
+	float corner[4][3];             /* the world vector a unit of view depth: the view's left bottom, right bottom, left top, right top */
+	float z_near, z_far;
+	struct halo_h3_frame_atmosphere level, sky;
+	int sky_inscatter;              /* the sky's pixels drawn as the sky setting's inscatter alone (no sky model: Guardian); (round 24) 2: the
+	                                   sky's pixels through the sky setting's atmosphere to sky_radius (the model's maps made without it) */
+	float sky_radius[H3_SKY_RADIUS_BINS];
+	float bake_exposure;            /* the exposure the frame's light was made at (the lightmap's) */
+	float sky_bake_exposure;        /* the exposure the sky's pixels were made at */
+	float exposure;                 /* the exposure this frame is shown at */
+	float bloom_point, bloom_inherent, bloom_intensity;
+	float bloom_colors[3][3];       /* small, medium, large */
+	float effects_bloom;            /* (rfix3) the light the effects add, times this more, into the bloom's source (0: as before) */
+	float tone[4];                  /* the tone curve: its white (the clamp), linear, quadratic, cubic */
+	float display_power;            /* the display's encode: the frame's light to this power */
+	float meter_center;             /* the exposure meter's weight toward the view's middle (0 even) */
+	int debug;
+	/* (Halo 3: ODST's VISR, hud_camera_nightvision: on, the radius its
+	outlines fade by (on foot), their color and intensity (the
+	environment's) */
+	float visr[4];                  /* on, radius */
+	float visr_color[4];
+	/* (an area screen effect, sefc, applied to the finished frame - the
+	main menu's "ui" effect over its lobbies: on, desaturation, gamma
+	reduce, gamma enhance; its color filter (multiplied) and floor
+	(subtracted)) */
+	float screen_effect[4];
+	float screen_filter[4];
+	float screen_floor[4];
+	/* (the main menu, round 10: its sky's pixels under the horizon are a plain far below the camera that this
+	engine draws as sky, without depth - the level's atmosphere is drawn over them as far as a level plane:
+	on, the plane's height, the inscatter's scale) */
+	float sky_ground[4];
+	/* (round 16: the most exposed light a sky pixel is shown at - the frame's one range, what a level surface
+	can be shown at; 0 none) */
+	float sky_most;
+	/* (round 20: Halo 3's own meter - its exposure_downsample's grid. Not NULL: the pass also writes here the frame's
+	intensity (as the meter's, before the bloom) averaged over each of H3_FRAME_CELLS_X x H3_FRAME_CELLS_Y equal
+	cells, rows from the top; h3_frame.c weighs and logs them) */
+	float *meter_cells;
+	/* (round 21: > 0 the composite takes frame x bloom.a + bloom with the main menu's one-blur bloom - d3d8_gl.c) */
+	float bloom_alpha;
+};
+#define H3_FRAME_CELLS_X 18
+#define H3_FRAME_CELLS_Y 10
+
+/* the pass; measured: the frame's weighted mean log2 intensity and log2 of
+its mean intensity, as shown (at parameters->exposure), before its bloom */
+extern void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, float measured[2]);
+/* the frame's target holds more than white (a float target) while a Halo 3
+level's frame pass is on: its sun-lit surfaces past 1 are the bloom's */
+extern void (*halo_h3_frame_float)(int on);
+/* (round 12: the frame's colour copied as it stands; the pass's sky_ground[3] says to read it) */
+extern void (*halo_h3_frame_keep)(void);
+
+/* (render.c, after the frame's 3D and before its interface) */
+void h3_frame_render(void);
+/* (render.c, before the effects) the frame so far kept: what is drawn after
+it - the effects, made for a frame of display light - is added in the pass
+as it was drawn, not times the frame's exposure (a muzzle flash's sprites
+summed past white and exposed up in a dark place drew a white-yellow blot).
+HALO_H3_FRAME_EFFECTS=0: the effects exposed as the level */
+void h3_frame_effects_begin(void);
+extern void (*halo_h3_frame_effects_mark)(void);
+/* whether the pass draws the level's atmosphere (h3_level.c: then the made
+level has no fog of this engine's) */
+int h3_frame_atmosphere_enabled(void);
+/* whether the pass is on at all (HALO_H3_FRAME=0: off, the frame as before) */
+int h3_frame_enabled(void);
+/* (round 22: the main menu's picture from the data, round 21's, rather than round 20's - h3_frame.c) */
+int h3_frame_menu_from_data(void);
+
+/* (h3_level.c) the made level's values for the pass */
+enum { H3_FRAME_SETTINGS = 16, H3_FRAME_CLUSTERS = 512 };
+
+struct h3_frame_level
+{
+	int valid;
+	struct halo_h3_frame_atmosphere level, sky;
+	/* every atmosphere setting of the level and the one each cluster is drawn through (-1 the level's) */
+	int setting_count;
+	struct halo_h3_frame_atmosphere settings[H3_FRAME_SETTINGS];
+	char setting_names[H3_FRAME_SETTINGS][32];
+	signed char cluster_setting[H3_FRAME_CLUSTERS];
+	int sky_inscatter;              /* (as the parameters') */
+	float sky_radius[H3_SKY_RADIUS_BINS];
+	float bake_exposure, sky_bake_exposure;
+	/* (round 5) the brightest broad sky layer's mean light at exposure 1 (0: not known) */
+	float sky_light;
+	/* the level's camera fx (cfxs) */
+	float exposure_stops, exposure_minimum, exposure_maximum;   /* stops */
+	float exposure_maximum_change, exposure_blend_speed;
+	float exposure_target;          /* the "auto-exposure screen brightness", log2 */
+	float exposure_delay;
+	int exposure_flags;
+	float sensitivity, anti_bloom;
+	/* (round 20) Halo 3's auto exposure weight map (shaders\default_bitmaps\bitmaps\auto_exposure_weight, 18 x 10,
+	rows from the top, 0..1); meter_weights_read FALSE: not read (every cell 1) */
+	int meter_weights_read;
+	float meter_weights[H3_FRAME_CELLS_Y][H3_FRAME_CELLS_X];
+	float bloom_point, bloom_inherent, bloom_intensity;
+	float bloom_colors[3][3];       /* small, medium, large */
+	/* (round 16) its self-illumination exposure: the preferred stops (0xC8) and how much of the exposure's
+	change from them self-illumination follows (0xD8: 0 none, 1 all); self_illum_read FALSE: not read */
+	int self_illum_read;
+	float self_illum_preferred, self_illum_change;
+	/* (ODST: the map's vision mode, vmdx - the environment's outline color
+	times its intensity, the on-foot radius - and the level's vision mode
+	camera fx's exposure range, if it has one) */
+	int visr_valid;
+	float visr_color[3], visr_radius;
+	int visr_exposure_valid;
+	float visr_minimum, visr_maximum;
+};
+/* (ODST) VISR on or off - the HUD sets it from the player's flashlight */
+void h3_frame_visr_set(int on);
+/* (h3_menu.c: the atmosphere over the sky's pixels under the horizon, to a plane at that height - see sky_ground) */
+void h3_frame_sky_ground_set(int on, float height, float scale);
+/* (h3_menu_effects.inc: what that atmosphere leaves of a sky pixel's light along a ray from the eye, as the last frame's pass drew it) */
+void h3_frame_sky_ground_extinction(float const *eye, float const *ray, float *extinction);
+boolean h3_frame_sky_ground_on(void);
+/* (round 12, h3_menu_scene.c: the frame kept before the menu's effects are added; this frame's pass keeps what is added
+after it out of that haze. FALSE: not kept - no renderer for it, or no haze) */
+boolean h3_frame_keep_before_effects(void);
+float h3_frame_shown_exposure(void);
+/* a screen effect on the frame (h3_menu.c: the main menu's lobbies), NULL
+none: desaturation, gamma reduce, gamma enhance, then the filter's and the
+floor's red green blue */
+void h3_frame_screen_effect_set(float const *values);
+/* (the display settings' SCREEN BRIGHTNESS, h3_menu.c: 0 lowest .. 4 highest, 2 normal - the finished
+frame's encoded picture to a power) */
+void h3_frame_brightness_set(int level);
+/* (round 9: whether this level's scene has been in the frame yet - the pass's meter has read light) */
+boolean h3_frame_scene_lit(void);
+
+struct h3_frame_level *h3_frame_level(void);
+
+#endif

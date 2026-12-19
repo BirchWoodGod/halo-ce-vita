@@ -14,6 +14,9 @@ presence's (social.h). No SDL, no drawing, no game.
 static const char *const section_names[NUMBER_OF_SOCIAL_SECTIONS] =
 {
 	"FRIENDS", "PARTY", "CLAN", "PLAYERS HERE", "RECENT", "WORKSHOP", "SERVICE RECORD", "SETTINGS",
+#ifdef HALO_HALO2
+	"SWITCH GAME",
+#endif
 };
 
 const char *social_section_name(int section)

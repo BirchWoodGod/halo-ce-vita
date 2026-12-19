@@ -4106,7 +4106,7 @@ static void encounters_test_activation(
 		active = actor->meta.force_active;
 		active |= game_in_editor();
 		active |= !actor->meta.dormant_desire;
-		active |= ai_debug.force_all_active;
+		active |= ai_debug.force_all_active; HALO2(active |= h2_ai_actors_always_active();)
 		if (active)
 		{
 			encounterless_activate(actor_index);
@@ -4138,11 +4138,11 @@ static void encounters_test_activation(
 			encounter_definition->runtime_structure_bsp_reference_index == global_structure_bsp_index)
 		{
 			encounter_compute_activation_cluster_bit_vector(iterator.datum_index, TRUE, MAXIMUM_CLUSTERS_PER_STRUCTURE, combined_pvs, activation_cluster_bit_vector);
-			active |= bit_vector_and(structure_bsp->clusters.count, combined_pvs, activation_cluster_bit_vector, NULL);
+			active |= bit_vector_and(structure_bsp->clusters.count, combined_pvs, activation_cluster_bit_vector, NULL); HALO2(active |= h2_ai_actors_always_active();)
 		}
 		else
 		{
-			active = FALSE;
+			active = FALSE; HALO2(active = h2_ai_encounter_relocate(iterator.datum_index);)
 		}
 
 		if (active)
@@ -4173,7 +4173,7 @@ static void encounters_test_activation(
 			else
 				encounter_deactivate(iterator.datum_index);
 		}
-	}
+	} HALO2(h2_ai_actors_activation_by_location();)
 
 	return;
 }

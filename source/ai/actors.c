@@ -1407,7 +1407,7 @@ static boolean actor_get_timeslice(
 		{
 			jumping = TRUE;
 		}
-	}
+	} HALO2(if (h2_ai_budget_active()) { actor->meta.service_timer += 1; h2_ai_budget_prop_slot(actor_index); } else)
 
 	actor->meta.service_timer += jumping ? 3 : 1;
 
@@ -1506,6 +1506,10 @@ real actor_destination_tolerance(
 	{
 		return 0.7f;
 	}
+
+	/* port: a Halo 2 level's actor on foot stops 0.2 wu from its destination (spec h2/ai-movement.md AM-R12/R13,
+	h2-build8: port/linux/game/halo2/h2_ai_walk.inc, HALO_H2_WALK_ARRIVE) */
+	HALO2({ real h2_ai_destination_tolerance(long, real); if (HALO2_AI_ACTIVE()) tolerance = h2_ai_destination_tolerance(actor_index, tolerance); })
 
 	return MAX(tolerance, 0.2f);
 }
@@ -2418,7 +2422,7 @@ void actor_customize_unit(
 			unit_index,
 			&actor_variant_definition->unit.maximum_body_vitality,
 			&actor_variant_definition->unit.maximum_shield_vitality);
-	}
+	} HALO2({ extern void h2_ai_spec_legendary_vitality(long unit_index, struct actor_variant_definition const *variant); h2_ai_spec_legendary_vitality(unit_index, actor_variant_definition); })
 
 	if (actor_variant_definition->unit.forced_shader_permutation_index)
 	{
@@ -3248,7 +3252,7 @@ void actor_kill(
 	boolean delayed)
 {
 	struct actor_datum *actor = actor_get(actor_index);
-	long encounter_index = actor->meta.encounter_index;
+	long encounter_index = actor->meta.encounter_index; HALO2({ extern void h2_ai_unit_killed_by_script(long unit_index); h2_ai_unit_killed_by_script(actor->meta.swarm ? NONE : actor->meta.unit_index); })
 
 	if (actor->meta.swarm)
 	{
@@ -3388,7 +3392,7 @@ void actor_died(
 		real grenade_roll = real_seed_random(get_global_random_seed_address());
 		long weapon_index = unit_inventory_get_weapon(
 			actor->meta.unit_index,
-			unit_get(actor->meta.unit_index)->unit.current_weapon_index);
+			unit_get(actor->meta.unit_index)->unit.current_weapon_index); HALO2({ extern boolean h2_skull_on(short skull); if (h2_skull_on(9)) grenade_roll = 1.f; })
 
 		if (!ai_globals->grenades_enabled ||
 			grenade_roll < actor_variant_definition->items.dont_drop_grenades_chance)
@@ -3410,7 +3414,7 @@ void actor_died(
 				real amount = real_seed_random_range(
 					get_global_random_seed_address(),
 					weapon_loaded_lower_bound,
-					weapon_loaded_upper_bound);
+					weapon_loaded_upper_bound); HALO2({ extern boolean h2_skull_on(short skull); if (h2_skull_on(4)) amount *= 0.5f; })
 
 				weapon_set_current_amount(weapon_index, amount);
 			}
@@ -3431,7 +3435,7 @@ void actor_died(
 						get_global_random_seed_address(),
 						weapon_ammo_lower_bound,
 						weapon_ammo_upper_bound);
-				}
+				} HALO2({ extern boolean h2_skull_on(short skull); if (h2_skull_on(4)) rounds[0] /= 2; })
 				weapon_set_total_rounds(weapon_index, rounds);
 			}
 		}
@@ -3513,7 +3517,7 @@ void actor_handle_unit_effect(
 	if (game_connection() == _game_connection_local && ai_debug.deaf)
 	{
 		deaf = TRUE;
-	}
+	} HALO2({ extern boolean h2_ai_spec_deaf_to(long actor_index, long prop_index, short effect_type); if (h2_ai_spec_deaf_to(actor_index, prop_index, effect_type)) deaf = TRUE; })
 
 	if (prop->unit_effect == NONE || prop->unit_effect <= effect_type)
 	{
@@ -4224,7 +4228,7 @@ static void actor_unit_control(
 	}
 
 	return;
-}
+} HALO2(extern boolean h2_ai_command_scripts_run(long actor_index); static boolean actor_h2_command_scripts_run( long actor_index) { long updating_actor_index = global_updating_actor_index; boolean alive; global_updating_actor_index = NONE; alive = h2_ai_command_scripts_run(actor_index); global_updating_actor_index = alive ? updating_actor_index : NONE; return alive; })
 
 static void actor_update(
 	long actor_index)
@@ -4236,7 +4240,7 @@ static void actor_update(
 	{
 		actor_get_timeslice(actor_index);
 		actor_input_update(actor_index);
-		actor_perception_update(actor_index);
+		actor_perception_update(actor_index); HALO2_AI_PERCEIVED(actor_index)
 		actor_situation_update(actor_index);
 		actor_emotion_update(actor_index);
 		actor_clear_orders(actor_index);
@@ -4258,8 +4262,8 @@ static void actor_update(
 				AI navigation (port/linux/game/forge_ai_move.inc) */
 				forge_ai_move_actor_control(actor_index);
 #endif
-				actor_communication_update(actor_index);
-				actor_conversation_control(actor_index);
+				HALO2_AI_SPEAK_GATE(actor_index) actor_communication_update(actor_index);
+				actor_conversation_control(actor_index); HALO2_AI_ORDERS(actor_index)
 				actor_destination_update(actor_index);
 				actor_look_affect_movement(actor_index);
 				actor_move_update(actor_index);
@@ -4270,7 +4274,7 @@ static void actor_update(
 				drives (port/linux/game/forge_ai_move.inc) */
 				forge_ai_move_actor_output(actor_index);
 #endif
-				actor_unit_control(actor_index);
+				HALO2_AI_OUTPUT(actor_index) actor_unit_control(actor_index);
 			}
 		}
 	}
