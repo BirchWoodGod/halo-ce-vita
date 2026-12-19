@@ -185,7 +185,7 @@ turns all of them off.
 
 | Rule | Setting | Default | It fires when |
 | --- | --- | --- | --- |
-| `fire_rate` | `flag_fire_rate` | `150` | A player pulls a trigger faster than the weapon's rate allows, this percent of it, in one second (at least 3 pulls); or hits players with more projectiles than they fired |
+| `fire_rate` | `flag_fire_rate` | `150` | A player pulls a trigger faster than the weapon's rate allows, this percent of it, in one second (at least 3 pulls); or hits players with more projectiles than they fired (one projectile's hits on a vehicle's riders count once) |
 | `damage` | `flag_damage` | `300` | One hit does more than this percent of the most the damage's tag says it can do in one hit (a headshot that kills outright is never counted; a fair 16-bot game showed hits of up to twice the tag's figure) |
 | `no_shots` | `flag_no_shots` | `true` | A bullet or projectile hits with no shot from the player in the 3 seconds before |
 | `distance` | `flag_distance` | `125` | A kill comes from past this percent of the projectile's range (2 units allowed) |

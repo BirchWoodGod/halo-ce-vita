@@ -212,6 +212,9 @@ struct combat_log_hit
 	int killing;
 	/* a client's report of its own hit (Delta), not the server's own shot */
 	int reported;
+	/* another of one impact's hits: one projectile's on a vehicle's riders,
+	a hit each (counted as one hit, against the projectiles fired) */
+	int same_impact;
 };
 
 /* a kill as the adapter saw it */

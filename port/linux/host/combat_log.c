@@ -1143,8 +1143,9 @@ void combat_log_hit(
 	victim->attackers[index].hits++;
 	victim->attackers[index].headshots += hit->headshot ? 1 : 0;
 	victim->attackers[index].amount += hit->amount;
-	/* (a hit: a shot's, not a blow's, an explosion's or a vehicle's) */
-	if (!is_shot_kind(hit->kind) || hit->area)
+	/* (a hit: a shot's, not a blow's, an explosion's or a vehicle's; one
+	impact's once) */
+	if (!is_shot_kind(hit->kind) || hit->area || hit->same_impact)
 		return;
 	attacker->hits[attacker->hit_next] = combat.tick;
 	attacker->hit_next = (attacker->hit_next + 1) % HITS_KEPT;
