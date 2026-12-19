@@ -103,4 +103,17 @@ rule (its text, ASCII or UTF-8) names: their keys the same, and not empty.
 1, else 0 */
 int server_names_rule_matches(const char *rule, const unsigned int *characters, int count);
 
+/* the dedicated server's reserved names (server/docs/settings.md, Reserved
+names): whether a name (count characters, as Unicode code points) has word
+in it as a word of its own (word: lower case a-z). The name is folded as
+the blocked names' key folds it (lower case, accents dropped, look-alike
+letters read as Latin), a digit or sign followed by a letter read as the
+letter it stands for ("B0T": "bot"), and split into words at anything that
+is not a letter, so "BOT_SLAYER", "[bot] Sarge" and "B0T" have "bot" and
+"Robot" and "Abbott" don't. 1, else 0 */
+int server_names_has_word(const unsigned int *characters, int count, const char *word);
+
+/* the same, for a name in ASCII or UTF-8 */
+int server_names_has_word_text(const char *text, const char *word);
+
 #endif

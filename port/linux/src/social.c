@@ -553,11 +553,12 @@ static int one_of(const char *value, const char *const *values)
 }
 
 int social_friends_privacy_fields(char *fields, int size, const char *requests, const char *join,
-	const char *clan_presence)
+	const char *clan_presence, const char *page_presence)
 {
 	static const char *const request_rules[] = { "everyone", "friends_of_friends", "nobody", NULL };
 	static const char *const join_rules[] = { "anyone", "friends", "invite", NULL };
 	static const char *const presence_rules[] = { "friends", "friends_and_clan", NULL };
+	static const char *const page_rules[] = { "friends", "everyone", NULL };
 	int length;
 
 	if (size <= 0)
@@ -565,7 +566,9 @@ int social_friends_privacy_fields(char *fields, int size, const char *requests, 
 	fields[0] = 0;
 	if ((requests && requests[0] && !one_of(requests, request_rules)) || (join && join[0] && !one_of(join, join_rules)) ||
 		(clan_presence && clan_presence[0] && !one_of(clan_presence, presence_rules)) ||
-		!((requests && requests[0]) || (join && join[0]) || (clan_presence && clan_presence[0])))
+		(page_presence && page_presence[0] && !one_of(page_presence, page_rules)) ||
+		!((requests && requests[0]) || (join && join[0]) || (clan_presence && clan_presence[0]) ||
+			(page_presence && page_presence[0])))
 	{
 		return -1;
 	}
@@ -576,6 +579,8 @@ int social_friends_privacy_fields(char *fields, int size, const char *requests, 
 		length += snprintf(fields + length, (size_t)(size - length), ", \"join\": \"%s\"", join);
 	if (clan_presence && clan_presence[0] && length > 0 && length < size)
 		length += snprintf(fields + length, (size_t)(size - length), ", \"clan_presence\": \"%s\"", clan_presence);
+	if (page_presence && page_presence[0] && length > 0 && length < size)
+		length += snprintf(fields + length, (size_t)(size - length), ", \"page_presence\": \"%s\"", page_presence);
 	return fields_done(fields, size, length);
 }
 

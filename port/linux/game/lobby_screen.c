@@ -84,6 +84,7 @@ state with sample players over the main menu, for screenshots and tests.
 #include "tag_files/tag_groups.h"
 #include "game/game.h"
 #include "game/game_engine.h"
+#include "game/game_modes.h" /* (Headhunter's score: skulls) */
 #include "game/players.h"
 #include "interface/player_ui.h"
 #include "saved games/player_profile.h"
@@ -1100,7 +1101,16 @@ static void read_facts(struct network_game const *game)
 		return;
 	}
 	lobby.fact_count = 0;
-	if (score > 0)
+	/* (Headhunter's: skulls; Guven's words) */
+	if (game->variant.game_engine_index == game_engine_king &&
+		(game_mode_kind(&game->variant, game_mode_options_get()) & 0x7F) == NETWORK_RULES_MODE_HEADHUNTER)
+	{
+		if (score > 0)
+			snprintf(value, sizeof(value), "%ld skull%s", score, score == 1 ? "" : "s");
+		else
+			copy_text(value, sizeof(value), "No skull limit");
+	}
+	else if (score > 0)
 	{
 		snprintf(value, sizeof(value), "%ld%s", score, game->variant.game_engine_index == 2 ? " kills" :
 			game->variant.game_engine_index == 1 ? " captures" : "");

@@ -136,6 +136,8 @@ static const struct command_permission command_permissions[] =
 	{ "sv_team", CONTROL_PERMISSION_KICK, 1, 0 },
 	/* (sv_ban: BAN_TIMED or BAN by its duration, below) */
 	{ "sv_ban", CONTROL_PERMISSION_BAN, 1, 0 },
+	/* (every server sharing the bans file: an admin's, whatever its length) */
+	{ "sv_ban_shared", CONTROL_PERMISSION_BAN, 1, 0 },
 	{ "sv_unban", CONTROL_PERMISSION_UNBAN, 1, 0 },
 	/* (sv_ban_account: as sv_ban, by its duration) */
 	{ "sv_ban_account", CONTROL_PERMISSION_BAN, 1, 0 },
@@ -146,6 +148,9 @@ static const struct command_permission command_permissions[] =
 	{ "sv_reports", CONTROL_PERMISSION_WARN, 0, 0 },
 	{ "sv_report_close", CONTROL_PERMISSION_WARN, 1, 0 },
 	{ "sv_ban_lists", CONTROL_PERMISSION_VIEW, 0, 0 },
+	/* (who joined, and from which machine: an admin's, the file keeps their
+	addresses) */
+	{ "sv_history", CONTROL_PERMISSION_BAN, 0, 0 },
 	{ "sv_map", CONTROL_PERMISSION_MAP, 1, 0 },
 	{ "sv_mapcycle_next", CONTROL_PERMISSION_MAP, 1, 0 },
 	{ "sv_end_game", CONTROL_PERMISSION_MAP, 1, 0 },

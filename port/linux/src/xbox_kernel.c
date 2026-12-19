@@ -49,6 +49,41 @@ void platform_log_stderr_only(void)
 	platform_log_no_file = 1;
 }
 
+#ifdef HALO_64BIT
+/* the log's file, opened to add a line; one grown past PLATFORM_LOG_ROLL_SIZE
+rolled to debug.old.txt beside it first (the one before let go). The
+game's own lines roll at 64 MB (errors.c, which counts what it writes); a
+dedicated server whose lines are mostly these grew past that for good, so
+these roll too, by the file's real size, a little later */
+#define PLATFORM_LOG_ROLL_SIZE (96L * 1024 * 1024)
+
+static FILE *platform_log_open(
+	const char *path)
+{
+	FILE *handle = fopen(path, "a");
+	long size;
+	size_t length = strlen(path);
+
+	if (!handle || length < 9 || strcmp(path + length - 9, "debug.txt") || fseek(handle, 0, SEEK_END) ||
+		(size = ftell(handle)) < PLATFORM_LOG_ROLL_SIZE)
+	{
+		return handle;
+	}
+	fclose(handle);
+	{
+		char old_path[1100];
+
+		snprintf(old_path, sizeof(old_path), "%.*sdebug.old.txt", (int)(length - 9), path);
+		remove(old_path);
+		rename(path, old_path);
+	}
+	handle = fopen(path, "a");
+	if (handle)
+		fprintf(handle, PLATFORM_LOG_PREFIX "debug.txt was full: its earlier lines are in debug.old.txt\n");
+	return handle;
+}
+#endif
+
 void platform_log(const char *format, ...)
 {
 	va_list arguments;
@@ -109,7 +144,7 @@ void platform_log(const char *format, ...)
 		const char *saves = !PLATFORM_LOGS_FOLLOW_SAVES ? NULL :
 			loaded ? config_string("paths.saves") : getenv("HALO_SAVE_ROOT");
 
-		handle = platform_log_path[0] ? fopen(platform_log_path, "a") : NULL;
+		handle = platform_log_path[0] ? platform_log_open(platform_log_path) : NULL;
 		if (!platform_log_path[0] && port_folder_logs_override(logs, saves, folder, sizeof(folder)))
 		{
 			char *separator;
@@ -125,7 +160,7 @@ void platform_log(const char *format, ...)
 			}
 			posix_make_directory(folder);
 			snprintf(path, sizeof(path), "%s/debug.txt", folder);
-			handle = fopen(path, "a");
+			handle = platform_log_open(path);
 		}
 		/* (else the logs folder in the application's folder, when it has
 		one: the macOS application's, or an AppImage's, port_config.c) */
@@ -134,19 +169,19 @@ void platform_log(const char *format, ...)
 			snprintf(path, sizeof(path), "%s/logs", folder);
 			posix_make_directory(path);
 			snprintf(path, sizeof(path), "%s/logs/debug.txt", folder);
-			handle = fopen(path, "a");
+			handle = platform_log_open(path);
 		}
 	}
 	/* (else a logs folder there already, else where the log was before
 	there were logs folders) */
 	if (!handle)
-		handle = fopen("assets/logs/debug.txt", "a");
+		handle = platform_log_open("assets/logs/debug.txt");
 	if (!handle)
-		handle = fopen("logs/debug.txt", "a");
+		handle = platform_log_open("logs/debug.txt");
 	if (!handle)
-		handle = fopen("assets/debug.txt", "a");
+		handle = platform_log_open("assets/debug.txt");
 	if (!handle)
-		handle = fopen("debug.txt", "a");
+		handle = platform_log_open("debug.txt");
 	if (handle)
 	{
 		fprintf(handle, PLATFORM_LOG_PREFIX "%s\n", buffer);

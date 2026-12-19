@@ -175,6 +175,9 @@ enum
 	/* and a list's names (opence_names) asked again one at a time, at
 	least this long after the last one's asking ended */
 	CE_MAP_REFRESH_SPACING = 50,
+	/* names never asked about, asked in one look at the list for at most
+	this long (one at least); the rest the next frame (name_opence_mcc_maps) */
+	CE_MAP_FIRST_ASK_BUDGET = 4,
 	/* a failed download of the map a game was left for, shown this long
 	before the join is given up (A or B sooner) */
 	OFFER_FAILED_REJOIN_MILLISECONDS = 8000,
@@ -614,6 +617,20 @@ static boolean opence_bare_name(
 		!strpbrk(game->map, "\\/@") && map_family(game->map) == _map_family_custom_edition;
 }
 
+/* a bare name's slot in opence_names (NONE: never asked about) */
+static long opence_name_find(
+	char const *map)
+{
+	long entry;
+
+	for (entry = 0; entry < (long)NUMBEROF(opence_names); entry++)
+	{
+		if (opence_names[entry].listed[0] && !csstrcasecmp(opence_names[entry].listed, map))
+			return entry;
+	}
+	return NONE;
+}
+
 /* the answer for a bare name (opence_names), asked of the folders when
 never asked or old; past the last slot, the oldest name's slot taken */
 static long opence_name_entry(
@@ -623,16 +640,17 @@ static long opence_name_entry(
 	static long next;
 	/* (when the last asking ended) */
 	static unsigned long asked;
-	long entry, found = NONE;
+#ifdef HALO_CUSTOM_EDITION
+	/* (whether Custom Edition's resource maps are there, the same for every
+	name: asked of their files once a CE_MAP_CHECK_INTERVAL, not again for
+	each name. A list's first names, all asked in the frame the screen
+	opened, asked it each time: nine files a name, #2932) */
+	static boolean resources_ready;
+	static unsigned long resources_time;
+	static boolean resources_known;
+#endif
+	long found = opence_name_find(map);
 
-	for (entry = 0; entry < (long)NUMBEROF(opence_names); entry++)
-	{
-		if (opence_names[entry].listed[0] && !csstrcasecmp(opence_names[entry].listed, map))
-		{
-			found = entry;
-			break;
-		}
-	}
 	if (found != NONE && (system_milliseconds() - opence_names[found].time <= CE_MAP_CHECK_INTERVAL ||
 		system_milliseconds() - asked < CE_MAP_REFRESH_SPACING))
 	{
@@ -650,7 +668,13 @@ static long opence_name_entry(
 	opence_names[found].downloadable = FALSE;
 #ifdef HALO_CUSTOM_EDITION
 	opence_names[found].ce_present = ui_map_list_map_present(map);
-	opence_names[found].downloadable = map_family_resources_ready(NULL, 0) && map_download_possible(map);
+	if (!resources_known || system_milliseconds() - resources_time > CE_MAP_CHECK_INTERVAL)
+	{
+		resources_ready = map_family_resources_ready(NULL, 0);
+		resources_time = system_milliseconds();
+		resources_known = TRUE;
+	}
+	opence_names[found].downloadable = resources_ready && map_download_possible(map);
 #endif
 	if (!map_family_listed_mcc(map, version, opence_names[found].ce_present, mcc_level_at, mcc_maps_count(FALSE),
 		NULL, opence_names[found].level, sizeof(opence_names[found].level)))
@@ -665,21 +689,41 @@ static long opence_name_entry(
 the list marks them MCC, shows their Workshop item and lets them be
 joined; the join checks the host's content fingerprint as for any MCC game
 (mcc_identity.c). A name with no MCC level here, or a Custom Edition map
-here by it, stays as it was */
-static void name_opence_mcc_maps(
+here by it, stays as it was. Names never asked about are asked for at most
+CE_MAP_FIRST_ASK_BUDGET a look (one at least), and a game whose name waits
+is left out of the list till it is asked, a frame or a few later, never
+shown by a name this machine may know better. All asked at once, the
+first list's names locked up the frame the screen opened in (#2932).
+spread FALSE: every name asked now, every game kept (a link's game, looked
+up once). The games kept, from the first */
+static long name_opence_mcc_maps(
 	struct browser_game *games,
-	long count)
+	long count,
+	boolean spread)
 {
-	long index, entry;
+	long index, entry, kept = 0;
+	unsigned long started = system_milliseconds();
+	boolean asked_new = FALSE;
 
 	for (index = 0; index < count; index++)
 	{
-		if (!opence_bare_name(&games[index]))
-			continue;
-		entry = opence_name_entry(games[index].map, games[index].version);
-		if (opence_names[entry].level[0])
-			snprintf(games[index].map, sizeof(games[index].map), "%s", opence_names[entry].level);
+		if (opence_bare_name(&games[index]))
+		{
+			if (opence_name_find(games[index].map) == NONE)
+			{
+				if (spread && asked_new && system_milliseconds() - started >= CE_MAP_FIRST_ASK_BUDGET)
+					continue;
+				asked_new = TRUE;
+			}
+			entry = opence_name_entry(games[index].map, games[index].version);
+			if (opence_names[entry].level[0])
+				snprintf(games[index].map, sizeof(games[index].map), "%s", opence_names[entry].level);
+		}
+		if (kept != index)
+			games[kept] = games[index];
+		kept++;
 	}
+	return kept;
 }
 
 /* whether a listed game's map is a bare name of OpenCE's that this machine
@@ -2220,7 +2264,7 @@ static void fetch_games(
 		csstrncpy(invite, browser_screen.games[browser_screen.selected].invite, sizeof(invite) - 1);
 	invite[sizeof(invite) - 1] = 0;
 	browser_screen.count = (short)browser_get_games(browser_screen.games, BROWSER_MAXIMUM_GAMES);
-	name_opence_mcc_maps(browser_screen.games, browser_screen.count);
+	browser_screen.count = (short)name_opence_mcc_maps(browser_screen.games, browser_screen.count, TRUE);
 	/* (co-op games are listed with the others, whatever list they came from;
 	the filter, Back, picks which kind, in either list) */
 	for (index = other = 0; index < browser_screen.count; index++)
@@ -2847,7 +2891,7 @@ boolean browser_screen_invite_game(
 	if (length < BROWSER_INVITE_LENGTH)
 		return FALSE;
 	count = (short)browser_get_games(games, BROWSER_MAXIMUM_GAMES);
-	name_opence_mcc_maps(games, count);
+	name_opence_mcc_maps(games, count, FALSE);
 	for (index = 0; index < count; index++)
 	{
 		if (strlen(games[index].invite) == BROWSER_INVITE_LENGTH &&

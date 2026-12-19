@@ -1179,6 +1179,9 @@ static void shadowrun_content_tags_merge(
 	if (strstr(scenario_name, "levels\\ui\\"))
 	{
 		shadowrun_content_menus_logo(scenario_name);
+		/* (the level LOAD CAMPAIGN will play, in the log as the menus
+		open: shadowrun_mode.c) */
+		shadowrun_mode_campaign_level();
 		return;
 	}
 	if (shadowrun_mode_open_map_2005())

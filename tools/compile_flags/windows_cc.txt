@@ -1,5 +1,5 @@
 # windows_cc: $windows_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1385 units, 22 sets of flags (tools/compile_flags.py)
+# 1390 units, 22 sets of flags (tools/compile_flags.py)
 
 flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_USE_32BIT_TIME_T -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_JOLT -std=gnu11 -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Wno-microsoft-enum-forward-reference -Wno-language-extension-token -include port\windows\include\halo_windows_prefix.h -Iport\windows\include\posix -Iport\windows\include\crt -Iport\linux\src -Iport\windows\include -Iport\third_party\tomlc17 -Iport\third_party\expat -Iport\third_party\kcp -Iport\third_party\qrcodegen -Iport\third_party\monocypher -Iport\third_party\zlib -Iport\third_party\zstd\lib -Iport\third_party\opus\include -iquote port\linux\include -Isource -Isource/cseries -Ibuild/windows/third_party/SDL3-3.4.16/include -Iport\include\xdk
   build\windows\generated\hud_hires_assets.c -> build\windows\obj\build\windows\generated\hud_hires_assets.o
@@ -621,6 +621,7 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\guide_record.c -> build\windows\obj\port\linux\game\guide_record.o
   port\linux\game\guide_workshop.c -> build\windows\obj\port\linux\game\guide_workshop.o
   port\linux\game\halt_screen.c -> build\windows\obj\port\linux\game\halt_screen.o
+  port\linux\game\headhunter.c -> build\windows\obj\port\linux\game\headhunter.o
   port\linux\game\hit_sound.c -> build\windows\obj\port\linux\game\hit_sound.o
   port\linux\game\host_evidence.c -> build\windows\obj\port\linux\game\host_evidence.o
   port\linux\game\host_rules.c -> build\windows\obj\port\linux\game\host_rules.o
@@ -813,20 +814,24 @@ flags: --target=i686-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasi
   port\linux\game\ui_map_list.c -> build\windows\obj\port\linux\game\ui_map_list.o
   port\linux\game\view_dark.c -> build\windows\obj\port\linux\game\view_dark.o
   port\linux\game\voice_game.c -> build\windows\obj\port\linux\game\voice_game.o
+  port\linux\host\combat_log.c -> build\windows\obj\port\linux\host\combat_log.o
   port\linux\host\command_line.c -> build\windows\obj\port\linux\host\command_line.o
   port\linux\host\dedicated.c -> build\windows\obj\port\linux\host\dedicated.o
   port\linux\host\probe.c -> build\windows\obj\port\linux\host\probe.o
   port\linux\host\server_admin.c -> build\windows\obj\port\linux\host\server_admin.o
   port\linux\host\server_ce.c -> build\windows\obj\port\linux\host\server_ce.o
+  port\linux\host\server_combat.c -> build\windows\obj\port\linux\host\server_combat.o
   port\linux\host\server_commands.c -> build\windows\obj\port\linux\host\server_commands.o
   port\linux\host\server_conduct.c -> build\windows\obj\port\linux\host\server_conduct.o
   port\linux\host\server_config.c -> build\windows\obj\port\linux\host\server_config.o
   port\linux\host\server_delta_only.c -> build\windows\obj\port\linux\host\server_delta_only.o
   port\linux\host\server_gamespy.c -> build\windows\obj\port\linux\host\server_gamespy.o
   port\linux\host\server_gametype_variant.c -> build\windows\obj\port\linux\host\server_gametype_variant.o
+  port\linux\host\server_identity.c -> build\windows\obj\port\linux\host\server_identity.o
   port\linux\host\server_matchmaking.c -> build\windows\obj\port\linux\host\server_matchmaking.o
   port\linux\host\server_moderation.c -> build\windows\obj\port\linux\host\server_moderation.o
   port\linux\host\server_reports.c -> build\windows\obj\port\linux\host\server_reports.o
+  port\linux\host\server_shared_bans.c -> build\windows\obj\port\linux\host\server_shared_bans.o
   source\ai\action_alert.c -> build\windows\obj\source\ai\action_alert.o
   source\ai\action_avoid.c -> build\windows\obj\source\ai\action_avoid.o
   source\ai\action_charge.c -> build\windows\obj\source\ai\action_charge.o

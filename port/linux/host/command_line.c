@@ -32,7 +32,7 @@ static int reason_word(
 {
 	if (!strcmp(command, "sv_warn") || !strcmp(command, "sv_kick"))
 		return 2;
-	if (!strcmp(command, "sv_ban"))
+	if (!strcmp(command, "sv_ban") || !strcmp(command, "sv_ban_shared"))
 		return 3;
 	/* (a setting's value, and the welcome: a line of text, quoted or not) */
 	if (!strcmp(command, "sv_set"))

@@ -1023,7 +1023,17 @@ static struct
 	boolean following;
 	real follow_yaw;
 	real_vector3d follow_forward;
-} forge_globals = { FALSE, "", FALSE, FALSE, FALSE, 0, NONE, FALSE, NONE, 0.f, { 0.f }, { 0.f }, _forge_speed_normal };
+} forge_globals =
+{
+	/* (by name: a field added above must not move the others' values; the
+	rest start at zero - FALSE, empty, 0 for no marker) */
+	.unit_index = NONE,
+	.held_object_index = NONE,
+	.speed = _forge_speed_normal,
+	.nudge_object = NONE,
+	.properties_object_index = NONE,
+	.follow_object_index = NONE,
+};
 
 /* ---------- private code */
 

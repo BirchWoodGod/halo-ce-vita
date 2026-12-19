@@ -85,8 +85,9 @@ SERVER_NATIVE_SOURCES = [_unit("sdl_headless.c"), _unit("backtrace.c"),
                          _unit("server_roles.c"), _unit("control_link_protocol.c"),
                          _unit("control_link.c"), _unit("server_events.c"),
                          _unit("gamespy_listing.c"), _unit("ce_transport.c"),
-                         _unit("ce_messages.c"), _unit("server_bans.c"), _unit("delta_only.c"),
-                         _unit("report_queue.c")]
+                         _unit("ce_messages.c"), _unit("server_bans.c"), _unit("server_ban_file.c"),
+                         _unit("delta_only.c"), _unit("report_queue.c"), _unit("combat_log_file.c"),
+                         _unit("server_joins.c")]
 # the Windows server's own (tools/windows_build.py, ninja server-windows64):
 # Ctrl+C, and the Windows service
 SERVER_WINDOWS_SOURCES = [_unit("server_windows.c")]

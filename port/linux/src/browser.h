@@ -660,7 +660,7 @@ privacy setting of the site's changed ("hide_stats", "hide_heatmaps",
 void browser_profile_unlink(void);
 void browser_profile_privacy(const char *field, int value);
 /* a friends' privacy rule changed (friend_requests, who_can_join,
-clan_presence: the site's values) */
+clan_presence, page_presence: the site's values) */
 void browser_profile_friends_privacy(const char *field, const char *value);
 void browser_profile_action_seen(void);
 /* a clan's invite answered ("accept" or "decline", clan its ID), or the

@@ -231,7 +231,9 @@ static struct hud_nav_point_player_datum *nav_point_data;
 
 /* ---------- private code */
 
-short find_nav_point(
+/* port: find_nav_point's search, with no error for a nav point the map's
+HUD does not have */
+short hud_nav_point_index(
 	char const *name)
 {
 	short nav_index = NONE;
@@ -252,6 +254,15 @@ short find_nav_point(
 			}
 		}
 	}
+
+	return nav_index;
+}
+
+short find_nav_point(
+	char const *name)
+{
+	/* port: its search is hud_nav_point_index's */
+	short nav_index = hud_nav_point_index(name);
 
 	if (nav_index==NONE)
 	{
@@ -793,11 +804,53 @@ static void hud_nav_point_labels_draw(
 }
 #endif
 
+/* port: a nav point's arrow and its sprite for a view: the arrow's own, or,
+when it has none for that view, the fallback's (its sprite, bounds and
+style together); NULL for neither */
+static struct hud_waypoint_arrow *hud_nav_point_arrow(
+	short nav_index,
+	short waypoint_type,
+	char const *fallback_name,
+	struct bitmap_data const **bitmap,
+	real_rectangle2d const **clip)
+{
+	long bitmap_group_index = hud_globals->waypoint.arrow_bitmap.index;
+
+	while (nav_index >= 0 && nav_index < hud_globals->waypoint.arrows.count)
+	{
+		struct hud_waypoint_arrow *arrow = TAG_BLOCK_GET_ELEMENT(
+			&hud_globals->waypoint.arrows, nav_index, struct hud_waypoint_arrow);
+
+		*bitmap = NULL;
+		*clip = NULL;
+		hud_retrieve_bitmap_and_bounding_rect(bitmap_group_index, arrow->sequence_indices[waypoint_type], 0, bitmap, clip);
+		if (*bitmap && *clip)
+			return arrow;
+		if (!fallback_name)
+			break;
+		nav_index = hud_nav_point_index(fallback_name);
+		fallback_name = NULL;
+	}
+	return NULL;
+}
+
 void custom_render_nav_point(
 	short local_player_index,
 	real_point3d const *position,
 	short nav_index,
 	short waypoint_type)
+{
+	/* port: a goal's with an arrow in every view, its own alone */
+	hud_render_nav_point(local_player_index, position, nav_index, waypoint_type, FALSE, NULL);
+}
+
+void hud_render_nav_point(
+	short local_player_index,
+	real_point3d const *position,
+	short nav_index,
+	short waypoint_type,
+	boolean in_view_only,
+	char const *fallback_name)
 {
 	long return_eip = get_return_eip();
 	long stack_buffer[STACK_BUFFER_LENGTH];
@@ -812,6 +865,9 @@ void custom_render_nav_point(
 	real horizontal_component;
 	real radius_product;
 	real theta;
+	/* port: an arrow at the screen's edge's turn, for a fallback arrow's own
+	rotation flag */
+	real edge_theta = 0.0f;
 
 	csmemset(stack_buffer, 0x62, sizeof(stack_buffer));
 
@@ -902,9 +958,10 @@ void custom_render_nav_point(
 		screen_position.x *= scale;
 		screen_position.y *= scale;
 
+		edge_theta = -arctangent(screen_position.x, screen_position.y);
 		if (!TEST_FLAG(arrow->flags, _hud_waypoint_dont_rotate_offscreen_bit))
 		{
-			theta = -arctangent(screen_position.x, screen_position.y);
+			theta = edge_theta;
 		}
 	}
 
@@ -918,17 +975,40 @@ void custom_render_nav_point(
 		615,
 		waypoint_type!=NONE);
 
+	/* port: a goal in view only has no arrow at the screen's edge */
+	if (in_view_only && waypoint_type==_waypoint_off_screen)
+		return;
+
 	{
 		long bitmap_group_index = hud_globals->waypoint.arrow_bitmap.index;
 		struct bitmap_data const *bitmap = NULL;
 		real_rectangle2d const *clip = NULL;
 
-		hud_retrieve_bitmap_and_bounding_rect(
-			bitmap_group_index,
-			arrow->sequence_indices[waypoint_type],
-			0,
-			&bitmap,
-			&clip);
+		/* port: with a fallback, the first of the arrow and it that has a
+		sprite for the view, at its own rotation */
+		if (fallback_name)
+		{
+			struct hud_waypoint_arrow *chosen = hud_nav_point_arrow(nav_index, waypoint_type, fallback_name,
+				&bitmap, &clip);
+
+			if (!chosen)
+				return;
+			if (chosen != arrow)
+			{
+				arrow = chosen;
+				theta = waypoint_type==_waypoint_off_screen &&
+					!TEST_FLAG(arrow->flags, _hud_waypoint_dont_rotate_offscreen_bit) ? edge_theta : 0.0f;
+			}
+		}
+		else
+		{
+			hud_retrieve_bitmap_and_bounding_rect(
+				bitmap_group_index,
+				arrow->sequence_indices[waypoint_type],
+				0,
+				&bitmap,
+				&clip);
+		}
 
 		if (bitmap && _texture_cache_bitmap_get_hardware_format(
 			(struct bitmap_data *)bitmap, FALSE, TRUE))

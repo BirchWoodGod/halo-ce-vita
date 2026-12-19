@@ -504,7 +504,8 @@ static boolean privacy_friends_row(
 {
 	return profile_screen_privacy_site(privacy, "appear_offline") ||
 		profile_screen_privacy_site(privacy, "friend_requests") ||
-		profile_screen_privacy_site(privacy, "who_can_join") || profile_screen_privacy_site(privacy, "clan_presence");
+		profile_screen_privacy_site(privacy, "who_can_join") || profile_screen_privacy_site(privacy, "clan_presence") ||
+		profile_screen_privacy_site(privacy, "page_presence");
 }
 #endif
 
@@ -1988,6 +1989,22 @@ void menu_screens_render(
 
 	if (!menu_screens.active || !ui_overlay_available())
 		return;
+	/* (another screen or page than the last drawn: the overlay's art
+	atlas emptied for it first, so that its pictures all fit in its first
+	frame rather than one being left out for a frame, #2931) */
+	{
+		static struct menu_screen_class const *last_class;
+		static short last_screen = NONE, last_page = NONE;
+
+		if (menu_screens.class != last_class ||
+			(!menu_screens.class && (menu_screens.screen != last_screen || menu_screens.page != last_page)))
+		{
+			ui_overlay_art_fresh_screen();
+		}
+		last_class = menu_screens.class;
+		last_screen = menu_screens.screen;
+		last_page = menu_screens.page;
+	}
 	if (menu_screens.class)
 	{
 		ui_style_clock((unsigned int)system_milliseconds());

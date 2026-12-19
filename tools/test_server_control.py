@@ -139,6 +139,34 @@ def test_delta_only(tmp_path):
     assert run.returncode == 0, run.stdout + run.stderr
 
 
+def test_shared_ban_file(tmp_path):
+    """The bans file several servers share (server/platform/server_ban_file.c,
+    its tests in server/tests/ban_file_test.c): a ban one writes another
+    finds, lifts, hand-written lines, and many writers at once."""
+    cc = compiler()
+    if not cc:
+        pytest.skip("no C compiler")
+    if sys.platform == "win32":
+        pytest.skip("the test forks its writers")
+    binary = tmp_path / "ban_file_test"
+    build_sanitized(cc, binary, [ROOT / "server" / "tests" / "ban_file_test.c", PLATFORM / "server_ban_file.c", MONOCYPHER], "gnu11")
+    run = subprocess.run([str(binary)], capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
+def test_join_history(tmp_path):
+    """The join history's file (server/platform/server_joins.c, its tests in
+    server/tests/joins_test.c): lines kept whole, the old ones dropped, and
+    the lookups by name, hardware id, address and tag."""
+    cc = compiler()
+    if not cc:
+        pytest.skip("no C compiler")
+    binary = tmp_path / "joins_test"
+    build_sanitized(cc, binary, [ROOT / "server" / "tests" / "joins_test.c", PLATFORM / "server_joins.c", MONOCYPHER], "gnu11")
+    run = subprocess.run([str(binary)], capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
 # ---------- the console, control API and web page whole
 
 

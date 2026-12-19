@@ -1626,6 +1626,13 @@ int delta_peer_game_machine_is_bot(int machine_index)
 	return delta_peer_machine_is_bot(&delta_game.peer, GetTickCount(), machine_index);
 }
 
+int delta_peer_game_machine_is_legacy(int machine_index)
+{
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || !delta_game.ready || !delta_peer_game_on_delta())
+		return 0;
+	return delta_peer_machine_is_legacy(&delta_game.peer, GetTickCount(), machine_index);
+}
+
 int delta_peer_game_machine_pending(int machine_index)
 {
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
@@ -1645,6 +1652,15 @@ int delta_peer_game_machine_legacy_version(int machine_index)
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
 		return 0;
 	return delta_peer_machine_legacy_version(&delta_game.peer, machine_index);
+}
+
+int delta_peer_game_machine_build(int machine_index, char *text, int size)
+{
+	if (size > 0)
+		text[0] = 0;
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
+		return 0;
+	return delta_peer_machine_build(&delta_game.peer, machine_index, text, size);
 }
 
 int delta_peer_game_machine_platform(int machine_index)

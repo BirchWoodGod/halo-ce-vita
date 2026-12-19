@@ -173,15 +173,27 @@ enum
 	/* (then 6 reserved bytes, 0) */
 };
 
-/* the mode byte: OpenCE's game types played on the Slayer engine */
+/* the mode byte: OpenCE's game types played on the Slayer engine, and
+Headhunter (OpenCE's 46: docs/modes.md) on the King engine */
 enum
 {
 	NETWORK_RULES_MODE_NONE = 0,
 	NETWORK_RULES_MODE_SWAT,
 	NETWORK_RULES_MODE_INFECTION,
 	NETWORK_RULES_MODE_GUN_GAME,
+	NETWORK_RULES_MODE_HEADHUNTER,
 	NETWORK_RULES_NUMBER_OF_MODES
 };
+
+/* whether this build plays Headhunter (port/linux/game/headhunter.c, with
+the modes layer). It needs nothing of the other machines: a build without
+it plays the game as King of the Hill, so it has no bit in the modes a game
+needs, and a host of a build without it sends the mode as none */
+#ifdef HALO_GAME_BROWSER
+#define NETWORK_RULES_HEADHUNTER_PLAYED 1
+#else
+#define NETWORK_RULES_HEADHUNTER_PLAYED 0
+#endif
 
 /* the game modes as a build says them in its HELLO and WELCOME (Delta Peer's
 modes field, docs/delta/peer.md, "Game modes"): a bit a game type it plays by
@@ -210,6 +222,7 @@ of an older one reads a record without them) */
 /* the game engines, as the game's variant numbers them (1 CTF to 5 Race, 6
 Bomb: a game type of ours that plays no mode and no Hardcore) */
 #define NETWORK_RULES_ENGINE_SLAYER 2
+#define NETWORK_RULES_ENGINE_KING 4
 #define NETWORK_RULES_ENGINE_BOMB 6
 /* the modes a game needs: its (sanitized) options' mode as it plays on the
 variant's engine (1 CTF to 6 Bomb) and teams (network_rules_extended_options_mode),
@@ -233,6 +246,11 @@ the low 7 bits, Hardcore in bit 7; and the modes a listed game of a kind
 needs (as network_rules_modes_needed: the mode on the Slayer engine alone, an
 unknown mode none, Hardcore on any engine but Bomb) */
 int network_rules_kind_byte(int mode, int hardcore);
+/* the kind byte of a game of these (sanitized) options on the variant's
+engine and teams: its mode by network_rules_extended_options_engine_mode
+(Headhunter's 4 on the King engine, which needs no bit, included), and
+Hardcore but on the Bomb engine */
+int network_rules_kind_of(uint8_t const *options, int engine, int teams);
 unsigned network_rules_kind_needed(int kind, int engine);
 /* what a host does with a machine of its game when the game needs modes:
 plays, or is refused for its build (a Delta machine without the capability
@@ -294,6 +312,10 @@ the mode only on the Slayer engine (SWAT on any, Infection with teams alone,
 Gun Game free for all alone), else NETWORK_RULES_MODE_NONE; hardcore (on any
 engine) in *hardcore */
 int network_rules_extended_options_mode(uint8_t const *options, int slayer, int teams, int *hardcore);
+/* the same on the variant's engine (1 CTF to 6 Bomb): Slayer's modes on the
+Slayer engine as above, Headhunter on the King engine alone (free for all
+or teams), else none */
+int network_rules_extended_options_engine_mode(uint8_t const *options, int engine, int teams, int *hardcore);
 /* a game's kind byte in a listing or a LAN advertisement (version 37): the
 low seven bits an OpenCE game type's number (0 none, 1 SWAT, 2 Infection,
 3 Gun Game), bit 7 Hardcore. Its name for a list, in capitals, or NULL for

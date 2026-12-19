@@ -636,6 +636,7 @@ boolean cache_file_tags_are_ce(void);
 #include "mcc_player.h"
 #include "mcc_ui_teams.h"
 #include "game_modes.h" /* port: the game modes layer (docs/modes.md) */
+#include "headhunter.h" /* port: port/linux/game/headhunter.c */
 #include "game_engine_playlist.h" /* port: the built-ins' builders */
 #include "shadowrun_layouts.h" /* port: port/linux/game/shadowrun_layouts.c */
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
@@ -751,6 +752,10 @@ enum goal_radar
 	_radar_motion_tracker = 0,
 	_radar_nav_point,
 	_radar_none,
+	/* port: nav points only while in view, with no arrow at the screen's
+	edge (Headhunter's hills; OpenCE's goal radar 3). A build without it
+	shows none, as for _radar_none */
+	_radar_nav_point_in_view,
 };
 
 enum game_engine_vehicles
@@ -1830,6 +1835,9 @@ enum
 	logos' between place and name, when a row has one */
 	SCOREBOARD_PLACE_WIDTH = 55,
 	SCOREBOARD_PLATFORM_WIDTH = 20,
+	/* port: a Legacy player's tag in the logos' column, the Chupathingy
+	menus' alone (as wide as "Legacy" and a space) */
+	SCOREBOARD_LEGACY_WIDTH = 76,
 	/* port: the verified mark's, after the platform logo (or alone) */
 	SCOREBOARD_MARK_WIDTH = 22,
 	SCOREBOARD_NAME_WIDTH = 150,
@@ -2075,6 +2083,7 @@ short pc_menus_set(void);
 /* delta_peer_game.c's */
 int delta_peer_game_on_delta(void);
 int delta_peer_player_platform(int player_index);
+int delta_peer_game_machine_is_legacy(int machine_index);
 
 /* display.scoreboard_platforms: the menus whose look the logos take (as
 pc_menus_set), or NONE when they are not shown: "auto" with the
@@ -2114,6 +2123,40 @@ static int scoreboard_player_platform(
 	if (!delta_peer_game_on_delta())
 		return 0;
 	return delta_peer_player_platform((int)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index));
+}
+
+/* port: whether a player is a Legacy game's (OpenCE's: no Delta), as Delta
+Peer knows its machine (delta_peer_game_machine_is_legacy: the host's
+handshakes, or the host's roster on a client); never a player of this
+machine's own, a bot, or one of a game not on Delta */
+static boolean scoreboard_player_legacy(
+	long player_index)
+{
+	struct player_datum const *player = player_try_and_get(player_index);
+
+	return player && player->local_player_index == NONE && !scoreboard_player_bot(player) &&
+		delta_peer_game_machine_is_legacy(player->network_player_data.machine_index);
+}
+
+/* port: a Legacy player's tag, "Legacy", in the logos' column where a Delta
+player's platform logo is, in the row's colour dimmed (the Chupathingy
+menus') */
+static void scoreboard_draw_legacy(
+	boolean brighten,
+	real_argb_color const *row_color,
+	long row_index,
+	short top,
+	short left)
+{
+	static wchar_t const tag[] = { 'L', 'e', 'g', 'a', 'c', 'y', 0 };
+	real_argb_color color = *row_color;
+
+	color.red *= 0.6f;
+	color.green *= 0.6f;
+	color.blue *= 0.6f;
+	scoreboard_draw_row(tag, brighten, &color, row_index, top, (short)(left + SCOREBOARD_PLACE_WIDTH), FALSE);
+
+	return;
 }
 
 /* a row's platform logo, drawn by the overlay (ui_overlay.h) over the
@@ -2308,6 +2351,19 @@ static void game_engine_rasterize_scoreboard(
 			if (scoreboard_player_platform(ranked[index].player_index) > 0)
 			{
 				scoreboard_logos_width = SCOREBOARD_PLATFORM_WIDTH;
+				break;
+			}
+		}
+	}
+	/* (a Legacy player's tag, with the Chupathingy menus' logos: the
+	column as wide as it when one shows) */
+	if (platforms_style == 2 && !campaign)
+	{
+		for (index = 0; index < ranked_count; index++)
+		{
+			if (scoreboard_player_legacy(ranked[index].player_index))
+			{
+				scoreboard_logos_width = SCOREBOARD_LEGACY_WIDTH;
 				break;
 			}
 		}
@@ -2533,7 +2589,16 @@ static void game_engine_rasterize_scoreboard(
 				(short)(left + column * (SCOREBOARD_COLUMN_WIDTH + SCOREBOARD_COLUMN_GAP)));
 		}
 #ifdef HALO_GAME_BROWSER
-		if (scoreboard_logos_width)
+		if (scoreboard_logos_width == SCOREBOARD_LEGACY_WIDTH && scoreboard_player_legacy(entry->player_index))
+		{
+			scoreboard_draw_legacy(
+				player_index == entry->player_index,
+				row_color,
+				2 + row,
+				top,
+				(short)(left + column * (SCOREBOARD_COLUMN_WIDTH + SCOREBOARD_COLUMN_GAP)));
+		}
+		else if (scoreboard_logos_width)
 		{
 			scoreboard_draw_platform(
 				scoreboard_player_platform(entry->player_index),
@@ -6642,8 +6707,10 @@ short game_engine_player_get_custom_motion_sensor_positions(
 void game_engine_render_nav_points(
 	short local_player_index)
 {
+	/* port: and nav points in view only (Headhunter's hills) */
 	if (game_engine &&
-		global_variant.universal_variant.goal_radar == _radar_nav_point &&
+		(global_variant.universal_variant.goal_radar == _radar_nav_point ||
+			global_variant.universal_variant.goal_radar == _radar_nav_point_in_view) &&
 		local_player_index != NONE)
 	{
 		long player_index = local_player_get_player_index(local_player_index);
@@ -6669,11 +6736,16 @@ void game_engine_render_nav_points(
 							&global_goal[goal_index].position,
 							NONE);
 
-						custom_render_nav_point(
+						/* port: nav points in view only have no arrow at the
+						screen's edge, and Headhunter's skull falls back to
+						King's crown in a view whose HUD has no skull */
+						hud_render_nav_point(
 							local_player_index,
 							&global_goal[goal_index].position,
 							global_goal[goal_index].nav_index,
-							render_type);
+							render_type,
+							global_variant.universal_variant.goal_radar == _radar_nav_point_in_view,
+							headhunter_enabled() ? "crown_blue" : NULL);
 					}
 				}
 			}
@@ -8059,6 +8131,10 @@ struct game_variant *game_engine_get_variant_by_name(
 		result = *build_game_variant_hc_oddball(&temporary);
 	else if (csstrcmp(name, "hc_king") == 0)
 		result = *build_game_variant_hc_king(&temporary);
+	else if (csstrcmp(name, "headhunter") == 0)
+		result = *build_game_variant_headhunter(&temporary);
+	else if (csstrcmp(name, "team_headhunter") == 0)
+		result = *build_game_variant_team_headhunter(&temporary);
 #endif
 
 	*variant = result;
@@ -8250,6 +8326,43 @@ struct game_variant *build_game_variant_hc_king(
 {
 	return build_game_variant_hardcore_of(variant, build_game_variant_team_king, L"HC King");
 }
+
+/* (Headhunter: King of the Hill whose dead drop skulls to bring to a hill,
+port/linux/game/headhunter.c; its mode is the further options', its
+loadout and time limit the PC options': game_mode_builtin_options. Skulls to
+win, a hill that moves each minute, its nav point only while in view, and a
+5-second respawn, as OpenCE's built-ins have them; theirs play two hills at
+once, ours one: docs/modes.md) */
+static struct game_variant *build_game_variant_headhunter_of(
+	struct game_variant *variant,
+	struct game_variant *(*build)(struct game_variant *variant),
+	wchar_t const *name,
+	long skulls_to_win)
+{
+	struct game_variant result;
+
+	build(&result);
+	csmemset(result.human_readable_game_description, 0, sizeof(result.human_readable_game_description));
+	ustrncpy(result.human_readable_game_description, name, NUMBEROF(result.human_readable_game_description) - 1);
+	result.universal_variant.score_to_win = skulls_to_win;
+	result.universal_variant.goal_radar = _radar_nav_point_in_view;
+	result.universal_variant.respawn_time = 5 * TICKS_PER_SECOND;
+	result.game_engine_variant.king.moving_hill = TRUE;
+	*variant = result;
+	return variant;
+}
+
+struct game_variant *build_game_variant_headhunter(
+	struct game_variant *variant)
+{
+	return build_game_variant_headhunter_of(variant, build_game_variant_king, L"Headhunter", 25);
+}
+
+struct game_variant *build_game_variant_team_headhunter(
+	struct game_variant *variant)
+{
+	return build_game_variant_headhunter_of(variant, build_game_variant_team_king, L"Team Hunter", 50);
+}
 #endif
 
 void game_engine_variant_cleanup(
@@ -8404,8 +8517,8 @@ static void game_engine_predict_resources(
 	if (global_variant.game_engine_index == game_engine_oddball)
 		object_definition_predict(list_index_to_weapon_definition_index(_weapon_list_ball));
 #ifdef HALO_GAME_BROWSER
-	/* port: Bomb's bomb is the ball */
-	if (global_variant.game_engine_index == game_engine_bomb)
+	/* port: Bomb's bomb is the ball, and Headhunter's skulls are */
+	if (global_variant.game_engine_index == game_engine_bomb || headhunter_enabled())
 		object_definition_predict(list_index_to_weapon_definition_index(_weapon_list_ball));
 #endif
 
@@ -9072,9 +9185,9 @@ long game_engine_remap_weapon(
 	which the Xbox's maps have unfinished: neither is a multiplayer weapon.
 	The Xbox's maps only: on a Halo PC map the flamethrower is one, and HaloMD
 	maps put weapons of their own in those slots, such as Halo 2's battle
-	rifle; and the Shadowrun prototype's maps, whose slots hold its own, as
-	R6's flechette pistol) */
-	if (!CACHE_FILE_TAGS_ARE_CE() && !shadowrun_mode_active() &&
+	rifle; MCC maps too, such as the Aerial pack's chaingun; and the Shadowrun
+	prototype's maps, whose slots hold its own, as R6's flechette pistol) */
+	if (!CACHE_FILE_TAGS_ARE_CE() && !mcc_cache_tags_loaded() && !shadowrun_mode_active() &&
 		(weapon_list_index == _weapon_list_flamethrower || weapon_list_index == _weapon_list_gravity_rifle))
 		weapon_list_index = _weapon_list_rocket_launcher;
 
