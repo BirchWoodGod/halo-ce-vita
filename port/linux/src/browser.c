@@ -349,6 +349,7 @@ static struct
 	char game_friends_requests[24];
 	char game_friends_join[24];
 	char game_friends_presence[24];
+	char game_friends_page[24];
 	/* a clan request waiting (/v1/game/clan): its action and clan */
 	char game_clan_action[12];
 	int game_clan_id;
@@ -2134,7 +2135,7 @@ static void update_game_profile(void)
 	static struct delta_profile read;
 	char error[256], fields[256], path[512];
 	char clan_action[sizeof(browser.game_clan_action)];
-	char friends_requests[24], friends_join[24], friends_presence[24];
+	char friends_requests[24], friends_join[24], friends_presence[24], friends_page[24];
 	char clan_handle[sizeof(browser.game_clan_handle)];
 	char revoke[sizeof(browser.device_revoke)];
 	int wanted, unlink, privacy_count, status, no_key, ok, clan_id, index, sign_out;
@@ -2154,7 +2155,9 @@ static void update_game_profile(void)
 	memcpy(friends_requests, browser.game_friends_requests, sizeof(friends_requests));
 	memcpy(friends_join, browser.game_friends_join, sizeof(friends_join));
 	memcpy(friends_presence, browser.game_friends_presence, sizeof(friends_presence));
+	memcpy(friends_page, browser.game_friends_page, sizeof(friends_page));
 	browser.game_friends_requests[0] = browser.game_friends_join[0] = browser.game_friends_presence[0] = 0;
+	browser.game_friends_page[0] = 0;
 	memcpy(clan_action, browser.game_clan_action, sizeof(clan_action));
 	memcpy(clan_handle, browser.game_clan_handle, sizeof(clan_handle));
 	clan_id = browser.game_clan_id;
@@ -2255,12 +2258,12 @@ static void update_game_profile(void)
 			game_action_done(BROWSER_PROFILE_ACTION_FAILED, NOT_ANSWERING_MESSAGE);
 		pthread_mutex_unlock(&browser_lock);
 	}
-	if (friends_requests[0] || friends_join[0] || friends_presence[0])
+	if (friends_requests[0] || friends_join[0] || friends_presence[0] || friends_page[0])
 	{
-		char friends_fields[160];
+		char friends_fields[192];
 
 		if (social_friends_privacy_fields(friends_fields, sizeof(friends_fields), friends_requests, friends_join,
-			friends_presence) < 0)
+			friends_presence, friends_page) < 0)
 		{
 			status = -1;
 		}
@@ -2286,6 +2289,9 @@ static void update_game_profile(void)
 			if (friends_presence[0])
 				snprintf(browser.game_profile.clan_presence, sizeof(browser.game_profile.clan_presence), "%s",
 					friends_presence);
+			if (friends_page[0])
+				snprintf(browser.game_profile.page_presence, sizeof(browser.game_profile.page_presence), "%s",
+					friends_page);
 			game_action_done(BROWSER_PROFILE_ACTION_DONE, "Saved on the site.");
 			browser.game_profile_serial++;
 #ifndef HALO_CONSOLE_NO_GUIDE
@@ -5936,7 +5942,8 @@ void browser_profile_friends_privacy(const char *field, const char *value)
 	pthread_mutex_lock(&browser_lock);
 	pending = !strcmp(field, "friend_requests") ? browser.game_friends_requests :
 		!strcmp(field, "who_can_join") ? browser.game_friends_join :
-		!strcmp(field, "clan_presence") ? browser.game_friends_presence : NULL;
+		!strcmp(field, "clan_presence") ? browser.game_friends_presence :
+		!strcmp(field, "page_presence") ? browser.game_friends_page : NULL;
 	if (pending)
 	{
 		snprintf(pending, 24, "%s", value ? value : "");

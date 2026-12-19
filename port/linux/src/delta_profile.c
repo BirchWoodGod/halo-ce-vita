@@ -576,6 +576,8 @@ static void read_privacy(struct reader *reader, struct delta_profile *profile)
 			text_value(reader, profile->who_can_join, sizeof(profile->who_can_join));
 		else if (!strcmp(key, "clan_presence"))
 			text_value(reader, profile->clan_presence, sizeof(profile->clan_presence));
+		else if (!strcmp(key, "page_presence"))
+			text_value(reader, profile->page_presence, sizeof(profile->page_presence));
 		else
 			skip_value(reader, 1);
 	}
@@ -865,6 +867,8 @@ int delta_profile_parse_privacy(const char *text, struct delta_profile *profile)
 		memcpy(profile->who_can_join, read.who_can_join, sizeof(profile->who_can_join));
 	if (read.clan_presence[0])
 		memcpy(profile->clan_presence, read.clan_presence, sizeof(profile->clan_presence));
+	if (read.page_presence[0])
+		memcpy(profile->page_presence, read.page_presence, sizeof(profile->page_presence));
 	return 1;
 }
 
