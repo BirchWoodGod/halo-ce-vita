@@ -1592,6 +1592,16 @@ static void player_spawn(
 				{
 					unit_definition_index = player_information->player_unit.index;
 				}
+#ifdef HALO_HALO2
+				/* (port) Halo 2 mode: the player's own species, Spartan or
+				Elite, from its appearance (port/linux/game/halo2/player_models.c;
+				the host decides, every machine sees the unit it sent) */
+				{
+					long player_models_unit(long player_index, long unit_definition_index);
+
+					unit_definition_index = player_models_unit(player_index, unit_definition_index);
+				}
+#endif
 
 				object_placement_data_new(
 					&placement_data,

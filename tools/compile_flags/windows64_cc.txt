@@ -1,5 +1,5 @@
 # windows64_cc: $windows64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1360 units, 22 sets of flags (tools/compile_flags.py)
+# 1364 units, 22 sets of flags (tools/compile_flags.py)
 
 flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_JOLT -std=gnu11 -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Wno-microsoft-enum-forward-reference -Wno-language-extension-token -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -include port\windows\include\halo_windows_prefix.h -Iport\windows\include\posix -Iport\windows\include\crt -Iport\linux\src -Iport\windows\include -Iport\third_party\tomlc17 -Iport\third_party\expat -Iport\third_party\kcp -Iport\third_party\qrcodegen -Iport\third_party\monocypher -Iport\third_party\zlib -Iport\third_party\zstd\lib -Iport\third_party\opus\include -iquote port\linux\include -Isource -Isource/cseries -Ibuild/windows/third_party/SDL3-3.4.16/include -Iport\include\xdk -DHALO_BGFX -Ibuild\bgfx\bgfx\include -Ibuild\bgfx\bx\include -Ibuild\bgfx\bgfx\3rdparty\glslang -Ibuild\bgfx\bgfx\3rdparty\spirv-cross -Ibuild\bgfx\bgfx\3rdparty\khronos
   build\windows64\generated\hud_hires_assets.c -> build\windows64\obj\build\windows64\generated\hud_hires_assets.o
@@ -53,6 +53,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\src\gl_functions.c -> build\windows64\obj\port\linux\src\gl_functions.o
   port\linux\src\guide_layout.c -> build\windows64\obj\port\linux\src\guide_layout.o
   port\linux\src\gyro_aim.c -> build\windows64\obj\port\linux\src\gyro_aim.o
+  port\linux\src\halo2_files.c -> build\windows64\obj\port\linux\src\halo2_files.o
   port\linux\src\halo_linker_common.c -> build\windows64\obj\port\linux\src\halo_linker_common.o
   port\linux\src\hud_hires.c -> build\windows64\obj\port\linux\src\hud_hires.o
   port\linux\src\identity.c -> build\windows64\obj\port\linux\src\identity.o
@@ -125,6 +126,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\src\steam_bridge_find.c -> build\windows64\obj\port\linux\src\steam_bridge_find.o
   port\linux\src\steam_client_bridge.c -> build\windows64\obj\port\linux\src\steam_client_bridge.o
   port\linux\src\steam_workshop.c -> build\windows64\obj\port\linux\src\steam_workshop.o
+  port\linux\src\test_virtual_pad.c -> build\windows64\obj\port\linux\src\test_virtual_pad.o
   port\linux\src\text_hires.c -> build\windows64\obj\port\linux\src\text_hires.o
   port\linux\src\thread_stop.c -> build\windows64\obj\port\linux\src\thread_stop.o
   port\linux\src\title_tool.c -> build\windows64\obj\port\linux\src\title_tool.o
@@ -619,7 +621,9 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\guide.c -> build\windows64\obj\port\linux\game\guide.o
   port\linux\game\guide_logs.c -> build\windows64\obj\port\linux\game\guide_logs.o
   port\linux\game\guide_record.c -> build\windows64\obj\port\linux\game\guide_record.o
+  port\linux\game\guide_switch.c -> build\windows64\obj\port\linux\game\guide_switch.o
   port\linux\game\guide_workshop.c -> build\windows64\obj\port\linux\game\guide_workshop.o
+  port\linux\game\halo2_mode.c -> build\windows64\obj\port\linux\game\halo2_mode.o
   port\linux\game\halt_screen.c -> build\windows64\obj\port\linux\game\halt_screen.o
   port\linux\game\headhunter.c -> build\windows64\obj\port\linux\game\headhunter.o
   port\linux\game\hit_sound.c -> build\windows64\obj\port\linux\game\hit_sound.o
