@@ -1394,6 +1394,32 @@ static unsigned long local_view_times[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 /* the time getting in or out eases the view between the two widths over */
 #define VEHICLE_VIEW_EASE_MILLISECONDS 500
 
+#ifdef HALO_XBOX_CONSOLE
+/* the original Xbox: the share of the widening each view keeps as a zoom
+eases it (local_view_zoom_ease), and the time a whole zoom in or out takes.
+At 30 frames a second the game's own zoom angle gets there in a frame or
+two, so without it a wide view snaps to the Xbox's width (#2129); the PC's
+frames between ticks smooth it on their own */
+static real local_view_zoom_eased[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS] = { 1.f, 1.f, 1.f, 1.f };
+#define ZOOM_VIEW_EASE_MILLISECONDS 200
+
+/* the zoom weight (local_view_zoom_weight) eased toward its value over
+ZOOM_VIEW_EASE_MILLISECONDS, by the frame's time; any other view puts it
+at the unit's own width at once */
+static real local_view_zoom_ease(
+	short local_player_index,
+	real weight,
+	unsigned long milliseconds)
+{
+	real most = (real)milliseconds / (real)ZOOM_VIEW_EASE_MILLISECONDS;
+	real eased = local_view_zoom_eased[local_player_index];
+
+	most = PIN(most, 0.f, 1.f);
+	eased = weight > eased ? MIN(weight, eased + most) : MAX(weight, eased - most);
+	return local_view_zoom_eased[local_player_index] = eased;
+}
+#endif
+
 /* port: how much of display.field_of_view's widening a first-person view
 on foot keeps at the observer's field of view: all of it at the unit's own
 width, none at the weapon's first zoom level or closer, and in between while
@@ -1440,15 +1466,28 @@ static real local_view_field_of_view_update(
 	short perspective;
 	unsigned long now = system_milliseconds();
 	real step, weight, on_foot;
+#ifdef HALO_XBOX_CONSOLE
+	unsigned long elapsed;
+	boolean zoom_eased;
+#endif
 
 	if (local_player_index < 0 || local_player_index >= MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
 		return 1.f;
 	perspective = director_get_perspective(local_player_index);
 	step = (real)(now - local_view_times[local_player_index]) / (real)VEHICLE_VIEW_EASE_MILLISECONDS;
+#ifdef HALO_XBOX_CONSOLE
+	elapsed = now - local_view_times[local_player_index];
+	/* (the zoom's ease starts again from the unit's own width wherever the
+	view isn't first person on foot or seated: set below where it is) */
+	zoom_eased = FALSE;
+#endif
 	local_view_times[local_player_index] = now;
 	if (perspective != _director_perspective_first_person && perspective != _director_perspective_third_person)
 	{
 		local_view_vehicle_weights[local_player_index] = 0.f;
+#ifdef HALO_XBOX_CONSOLE
+		local_view_zoom_eased[local_player_index] = 1.f;
+#endif
 		return local_view_scales[local_player_index] = 1.f;
 	}
 	if (!local_player_seated(local_player_index))
@@ -1457,6 +1496,9 @@ static real local_view_field_of_view_update(
 		{
 			/* (third person on foot: death's view) */
 			local_view_vehicle_weights[local_player_index] = 0.f;
+#ifdef HALO_XBOX_CONSOLE
+			local_view_zoom_eased[local_player_index] = 1.f;
+#endif
 			return local_view_scales[local_player_index] = 1.f;
 		}
 		step = -step;
@@ -1473,9 +1515,17 @@ static real local_view_field_of_view_update(
 	if (local_view_scales[local_player_index] != 1.f && perspective == _director_perspective_first_person)
 	{
 		weight = local_view_zoom_weight(local_player_index, field_of_view);
+#ifdef HALO_XBOX_CONSOLE
+		weight = local_view_zoom_ease(local_player_index, weight, elapsed);
+		zoom_eased = TRUE;
+#endif
 		local_view_zoom_weights[local_player_index] = weight;
 		local_view_scales[local_player_index] = 1.f + (local_view_scales[local_player_index] - 1.f) * weight;
 	}
+#ifdef HALO_XBOX_CONSOLE
+	if (!zoom_eased)
+		local_view_zoom_eased[local_player_index] = 1.f;
+#endif
 
 	return local_view_scales[local_player_index];
 }
