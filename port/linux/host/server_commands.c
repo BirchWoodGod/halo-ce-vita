@@ -78,6 +78,7 @@ types only) */
 #ifdef HALO_SERVER
 #include "server_bans.h"
 #include "server_reports.h"
+#include "server_identity.h"
 #endif
 #include "cache_files.h"
 #include "shadowrun_layouts.h" /* port: port/linux/game/shadowrun_layouts.c */
@@ -357,6 +358,9 @@ static struct server_command const server_commands[] =
 	{ "sv_ban_lists", "sv_ban_lists", "The shared ban lists this server takes (picked on the site's My servers) and "
 		"whether it shares its own bans (ban_share).", 1, 1, FALSE, command_ban_lists,
 		HELP_GROUP_MODERATION, "sv_ban_lists" },
+	{ "sv_history", "sv_history <player|name|hwid|addr#tag>", "Every name a machine used here, and every machine a "
+		"name was used from, by hardware id or address (join_history.txt, with join_history on). Addresses show as "
+		"tags.", 2, 2, FALSE, server_identity_command_history, HELP_GROUP_MODERATION, "sv_history ifty" },
 #endif
 	{ "sv_map", "sv_map <map> <game type>", "Plays a map (bloodgulch, a Custom Edition map as name@ce, a HaloMD map as "
 		"name@md, a Halo PC map as name@pc, an Xbox map pack's as name@pack: wizard@cex) and game type (slayer, ctf, "
@@ -3484,6 +3488,7 @@ void server_commands_update(
 #ifdef HALO_SERVER
 	server_gamespy_update();
 	server_ce_update();
+	server_identity_update();
 #endif
 #ifdef HALO_SERVER
 	/* the console's and the control API's, as they came */

@@ -146,6 +146,9 @@ static const struct command_permission command_permissions[] =
 	{ "sv_reports", CONTROL_PERMISSION_WARN, 0, 0 },
 	{ "sv_report_close", CONTROL_PERMISSION_WARN, 1, 0 },
 	{ "sv_ban_lists", CONTROL_PERMISSION_VIEW, 0, 0 },
+	/* (who joined, and from which machine: an admin's, the file keeps their
+	addresses) */
+	{ "sv_history", CONTROL_PERMISSION_BAN, 0, 0 },
 	{ "sv_map", CONTROL_PERMISSION_MAP, 1, 0 },
 	{ "sv_mapcycle_next", CONTROL_PERMISSION_MAP, 1, 0 },
 	{ "sv_end_game", CONTROL_PERMISSION_MAP, 1, 0 },

@@ -11,6 +11,12 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- Join history: with `join_history` on, each player who joins or changes
+  their name is kept in `join_history.txt` (name, hardware id, address,
+  client and version), readable by the server's account alone, for 90 days
+  (`join_history_days`). `sv_history` and the panel's History tab show
+  every name a machine used and every machine a name was used from.
+  Addresses show only as tags. Off unless set.
 - `help` (and `sv_help`) lists the commands by task, with an example for
   each; `help maps` or `help kick` shows one part. `--help` is grouped the
   same way.

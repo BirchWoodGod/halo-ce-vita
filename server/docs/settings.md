@@ -34,6 +34,8 @@ the file.
 | `HALO_DEDICATED_OPENSAUCE_MAPS` | `false` | `true`: the server hosts OpenSauce multiplayer maps from `maps_os` that ask for OpenSauce's memory upgrades (the x64 server only). A game on one is played by Chupathingy players whose copy of the map is the server's: anyone else is dropped with one line, "This map needs Chupathingy", and a Chupathingy player with another copy is told "You need <map> (this exact version)". Other maps play as before (`opensauce_maps`). |
 | `HALO_DEDICATED_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE` | `false` | `true`: `enemy_vehicle_entry` below decides OpenCE's enemy vehicle entry on every map, in place of each game type's `vehicles.enemy_vehicle_entry`. It takes effect from the next map (`enemy_vehicle_entry_override_gametype`). |
 | `HALO_DEDICATED_ENEMY_VEHICLE_ENTRY` | `false` | With the override on, `true` turns on OpenCE 1.0.9's enemy vehicle entry: players may take an empty seat of a vehicle an opponent rides in (`enemy_vehicle_entry`). During a game with the rule on, the server advertises OpenCE's network version 45 (their flag 0x08 it sets always, as every host of ours does). Players whose build doesn't play it are refused with "version too old", and the ones already in the lobby are dropped as it starts: OpenCE 1.0.8 and older, Chupathingy 0.9.2c and older, and the consoles until their next build. With the rule off, the server advertises its own number and admits as before. |
+| `HALO_DEDICATED_JOIN_HISTORY` | `false` | `true`: each player who joins, or changes their name, is kept in `join_history.txt` in the data folder, with their machine's hardware id and address and their client, for `sv_history` ([moderation.md](moderation.md#join-history)). The file is readable by the server's account alone (`join_history`). |
+| `HALO_DEDICATED_JOIN_HISTORY_DAYS` | `90` | How many days a join is kept, 1 to 365 (`join_history_days`). |
 | `HALO_DEDICATED_BAN_SHARE` | `false` | `true`: while linked, your bans that name a Delta account or device go to your shared ban list on the site (`ban_share`). Never an address. |
 | `HALO_DEDICATED_WELCOME` | (none) | A welcome: a server message each Chupathingy player gets in their chat as they join, up to 127 printable ASCII characters (`sv_welcome` sets it). OpenCE players get it as the host's notice in their chat, while they may chat. |
 | `HALO_DEDICATED_WELCOME_EVERYONE` | `false` | `true`: the welcome (`welcome`) reaches every player: Chupathingy players as before, OpenCE players as the host's notice even while their chat is off, and Custom Edition players a minute into their first game. `ce_welcome` and `opence_welcome_text`, when set, are said to their own players in its place. With no welcome set, nobody gets a line. The control panel's first-run setup turns it on (`welcome_everyone`). |
@@ -70,7 +72,7 @@ The settings file's keys (`sv_settings` lists them, with where each value
 comes from): `name`, `maximum_players`, `minimum_players`, `idle_limit`,
 `public` (from the next start), `name_filter`, `chat`, `chat_filter`,
 `welcome`, `postgame_seconds`, `skip_lobby`, `chat_cooldown`, `team_change`
-(0 off, 1 balanced, 2 allow), `team_change_margin`, `playlist_shuffle`, `chat_legacy`, `gamespy_listing`, `gamespy_port`, `ce_joins`, `allow_player_names`, `allow_follow_camera`, `max_machines_per_address`, `betrayal_kick`, `afk_kick_minutes`, `keep_parties_together`, `late_join_hold`, `ban_share`, `voice`, `voice_team`, `voice_proximity`, `voice_everyone`, `voice_party`, `voice_lobby`, `voice_range`, `voice_kbps`, `opence_welcome`, `opence_welcome_text`, `welcome_everyone`, `air_turn_aim`, `opensauce_maps`, `enemy_vehicle_entry`, `enemy_vehicle_entry_override_gametype`, and the playlist
+(0 off, 1 balanced, 2 allow), `team_change_margin`, `playlist_shuffle`, `chat_legacy`, `gamespy_listing`, `gamespy_port`, `ce_joins`, `allow_player_names`, `allow_follow_camera`, `max_machines_per_address`, `betrayal_kick`, `afk_kick_minutes`, `keep_parties_together`, `late_join_hold`, `ban_share`, `voice`, `voice_team`, `voice_proximity`, `voice_everyone`, `voice_party`, `voice_lobby`, `voice_range`, `voice_kbps`, `opence_welcome`, `opence_welcome_text`, `welcome_everyone`, `air_turn_aim`, `opensauce_maps`, `enemy_vehicle_entry`, `enemy_vehicle_entry_override_gametype`, `join_history`, `join_history_days`, and the playlist
 `sv_playlist_use` chose. `sv_set welcome Hello and welcome` takes
 the rest of the line as the value (quotes optional).
 
@@ -369,7 +371,8 @@ accounts), `control_audit.log` (every change: [moderation.md](moderation.md)),
 `control_tls.key` (the panel's own certificate, when it is HTTPS),
 `delta_link.key` (the link to the Chupathingy site, once linked),
 `delta_roles.cache` (the site's roles, kept for a restart while the site is
-down), `reports.log` (players' reports), and
+down), `reports.log` (players' reports), `join_history.txt` (each join, with
+`join_history` on: [moderation.md](moderation.md#join-history)), and
 `admin/` (playlists, game types and settings made on the server:
 [playlists.md](playlists.md)). Keep them private, and back them up.
 

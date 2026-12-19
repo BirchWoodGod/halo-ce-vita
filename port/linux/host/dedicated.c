@@ -111,6 +111,9 @@ void opensauce_maps_set_online_hosting(int on);
 #ifdef HALO_SERVER
 /* (the shared ban lists', server_bans.h) */
 void server_bans_set_sharing(int sharing);
+/* (the join history's) */
+#include "server_identity.h"
+#include "server_joins.h"
 #endif
 /* (the limit on machines of one address, port/linux/game/network_distributed.c) */
 void network_distributed_set_address_limit(long maximum);
@@ -759,6 +762,12 @@ static void initialize(
 			on = settings.set[SERVER_SETTING_BAN_SHARE] && settings.values[SERVER_SETTING_BAN_SHARE];
 		server_bans_set_sharing(on);
 	}
+	/* each join kept (join_history.txt): off unless set; its lines 90 days
+	unless set */
+	server_identity_set_join_history(
+		setting_flag("HALO_DEDICATED_JOIN_HISTORY", &settings, SERVER_SETTING_JOIN_HISTORY, FALSE),
+		setting_number("HALO_DEDICATED_JOIN_HISTORY_DAYS", &settings, SERVER_SETTING_JOIN_HISTORY_DAYS,
+			SERVER_JOINS_DEFAULT_DAYS));
 #endif
 #ifdef HALO_PORT_VOICE
 	/* voice chat: off unless set (relaying costs the server's upload); once

@@ -3273,6 +3273,17 @@ int delta_peer_machine_legacy_version(const struct delta_peer *peer, int machine
 	return peer->peers[machine_index].hello.legacy_version;
 }
 
+int delta_peer_machine_build(const struct delta_peer *peer, int machine_index, char *text, int size)
+{
+	if (size <= 0)
+		return 0;
+	text[0] = 0;
+	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)
+		return 0;
+	snprintf(text, (size_t)size, "%s", peer->peers[machine_index].hello.build);
+	return 1;
+}
+
 int delta_peer_machine_platform(const struct delta_peer *peer, int machine_index)
 {
 	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)

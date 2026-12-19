@@ -1137,6 +1137,9 @@ HELLO, the newest whose rules it plays (DELTA_LEGACY_NEWEST; earlier builds
 said their HALO_PORT_NETWORK_VERSION, 32 or older): 0 for one without a session
 (an OpenCE machine, or one whose HELLO has not come yet) */
 int delta_peer_machine_legacy_version(const struct delta_peer *peer, int machine_index);
+/* (the host's) the build text a machine's HELLO said, into text: 1, else 0
+(no session) */
+int delta_peer_machine_build(const struct delta_peer *peer, int machine_index, char *text, int size);
 /* ... and the platform its HELLO's key names: 0 (unknown) for one without a
 session */
 int delta_peer_machine_platform(const struct delta_peer *peer, int machine_index);
@@ -1621,6 +1624,9 @@ int delta_peer_game_host_map_state(const char *map_name);
 /* ... and the network version its HELLO said (delta_peer_machine_legacy_version;
 0 while this host has no Delta, or the machine no session) */
 int delta_peer_game_machine_legacy_version(int machine_index);
+/* ... and the build text its HELLO said (delta_peer_machine_build; 0 as for
+the version) */
+int delta_peer_game_machine_build(int machine_index, char *text, int size);
 /* ... and whether its HELLO is under its platform's floor in the legacy
 table in use (delta_platform_floor_refuses: delta.h): 0 while this host has
 no Delta, or the machine no session */
