@@ -867,6 +867,36 @@ void h2_emblem_profile_get(long profile_index, struct h2_emblem *emblem)
 	}
 }
 
+/* the game's own colour (one of its eighteen) nearest the appearance's
+primary: what a player whose profile left its colour random asks a host for,
+so others see the armour chosen in Halo 2's menus; NONE: no appearance */
+short h2_emblem_profile_classic_color(long profile_index)
+{
+	struct h2_emblem emblem;
+	unsigned long wanted;
+	short best = NONE, c;
+	float best_distance = 0.0f;
+
+	if (profile_index == NONE)
+		return NONE;
+	h2_emblem_profile_get(profile_index, &emblem);
+	if (!h2_emblem_valid(&emblem))
+		return NONE;
+	wanted = h2_emblem_color_rgb(emblem.colors[0]);
+	for (c = 0; c < PLAYER_COSMETICS_CLASSIC_COLORS; c++)
+	{
+		unsigned long rgb = player_cosmetics_color_rgb(c);
+		float dr = (float)((long)((rgb >> 16) & 0xFF) - (long)((wanted >> 16) & 0xFF));
+		float dg = (float)((long)((rgb >> 8) & 0xFF) - (long)((wanted >> 8) & 0xFF));
+		float db = (float)((long)(rgb & 0xFF) - (long)(wanted & 0xFF));
+		float distance = dr * dr + dg * dg + db * db;
+
+		if (best == NONE || distance < best_distance)
+			best = c, best_distance = distance;
+	}
+	return best;
+}
+
 boolean h2_emblem_models_separate(long profile_index)
 {
 	byte values[8];

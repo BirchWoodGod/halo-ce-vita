@@ -1805,6 +1805,12 @@ boolean network_game_client_add_player(
 
 		if (first != NONE)
 			player_profile_get(first, &profile);
+		if (first != NONE && profile.primary_color_index == NONE)
+		{
+			short h2_emblem_profile_classic_color(long profile_index);
+
+			profile.primary_color_index = h2_emblem_profile_classic_color(first);
+		}
 		network_event("Halo 2 mode: the first player's profile #%ld, colour %d", first, (int)profile.primary_color_index);
 	}
 #endif
