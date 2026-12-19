@@ -274,6 +274,8 @@ enum
 {
 	MODE_OPTION_MODE = 0,
 	MODE_OPTION_HARDCORE = 1,
+	/* (Headhunter's mode byte, King's) */
+	MODE_HEADHUNTER = 4,
 	/* (SERVER_ENGINE_BOMB plays no mode and no Hardcore) */
 	MODE_ENGINE_BOMB = 6
 };
@@ -291,6 +293,8 @@ long server_gametype_base_mode_value(
 		return modes[MODE_OPTION_MODE];
 	if (field == SERVER_GAMETYPE_HARDCORE)
 		return modes[MODE_OPTION_HARDCORE];
+	if (field == SERVER_GAMETYPE_HEADHUNTER)
+		return server_builtins[base].engine == SERVER_ENGINE_KING && modes[MODE_OPTION_MODE] == MODE_HEADHUNTER;
 	return 0;
 }
 
@@ -307,6 +311,9 @@ void server_gametype_mode_options(
 		modes[MODE_OPTION_MODE] = (unsigned char)gametype->values[SERVER_GAMETYPE_MODE];
 	if (gametype->set[SERVER_GAMETYPE_HARDCORE])
 		modes[MODE_OPTION_HARDCORE] = gametype->values[SERVER_GAMETYPE_HARDCORE] ? 1 : 0;
+	/* (King's Headhunter, its mode byte) */
+	if (gametype->set[SERVER_GAMETYPE_HEADHUNTER] && server_builtins[base].engine == SERVER_ENGINE_KING)
+		modes[MODE_OPTION_MODE] = gametype->values[SERVER_GAMETYPE_HEADHUNTER] ? MODE_HEADHUNTER : 0;
 	/* (a Bomb game type plays neither) */
 	if (server_builtins[base].engine == MODE_ENGINE_BOMB)
 		modes[MODE_OPTION_MODE] = modes[MODE_OPTION_HARDCORE] = 0;
@@ -329,6 +336,15 @@ void server_gametype_variant_capture_modes(
 		{
 			gametype->values[SERVER_GAMETYPE_MODE] = (int)value;
 			gametype->set[SERVER_GAMETYPE_MODE] = TRUE;
+		}
+	}
+	if (server_builtins[base].engine == SERVER_ENGINE_KING)
+	{
+		value = modes[MODE_OPTION_MODE] == MODE_HEADHUNTER;
+		if (value != server_gametype_base_mode_value(base, SERVER_GAMETYPE_HEADHUNTER))
+		{
+			gametype->values[SERVER_GAMETYPE_HEADHUNTER] = (int)value;
+			gametype->set[SERVER_GAMETYPE_HEADHUNTER] = TRUE;
 		}
 	}
 	value = modes[MODE_OPTION_HARDCORE] != 0;
@@ -396,7 +412,7 @@ void server_gametype_variant_capture(
 		if (server_gametype_fields[field].engine && server_gametype_fields[field].engine != engine)
 			continue;
 		/* (the further options': server_gametype_variant_capture_modes) */
-		if (field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE)
+		if (field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE || field == SERVER_GAMETYPE_HEADHUNTER)
 			continue;
 		value = server_gametype_variant_value(field, variant, options);
 		if (value == server_gametype_variant_value(field, &base_variant, &base_options) || !field_holds(field, &value))

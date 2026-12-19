@@ -86,6 +86,7 @@ void ce_replay_check_tick(void);
 #include "mcc_network_messages.h"
 #include "net_monitor.h"
 #include "network_rules.h"
+#include "../include/delta.h" /* (the platform numbers, _delta_platform_xbox) */
 #include "content_sha256.h"
 #include "../src/delta_chat_bridge.h"
 #include "networking/opence_wire.h"
@@ -94,6 +95,8 @@ void ce_replay_check_tick(void);
 /* (delta_peer_game.c's: a machine's verified accounts, device and handles
 as a ban line's fields; 0 when it has none) */
 int delta_peer_game_machine_identity_text(int machine_index, char *text, int size);
+/* (the platform a Delta machine told, delta.h's _delta_platform_*: 0 none) */
+int delta_peer_game_machine_platform(int machine_index);
 #endif
 #ifdef HALO_PORT_CHAT
 #include "chat.h"
@@ -156,6 +159,11 @@ fast as time). Measured over each window this long (milliseconds)... */
 ahead of the host at its end: its players' predictions not taken (the
 host's copies go as its own ticks have them) ... */
 #define CLIENT_CLOCK_FAST_RATE 1.1f
+/* ... an original Xbox's ticks by its own frames: a PAL console (50 Hz)
+playing a 60 Hz game's tick timing runs exactly 60/50 as fast as time,
+which is no hack (the Warthog build, 0.9.2c), so its rate is held against
+the same margin over that: 1.2 times 1.1 */
+#define CLIENT_CLOCK_XBOX_RATE (60.0f / 50.0f)
 #define CLIENT_CLOCK_AHEAD_TICKS 15
 /* ... and so many windows in a row, dropped */
 #define CLIENT_CLOCK_FAST_WINDOWS 5
@@ -5966,6 +5974,20 @@ void network_distributed_kick_reason(
 	}
 }
 
+/* whether a client machine's clock ran fast over a window: its ticks going
+by faster than CLIENT_CLOCK_FAST_RATE times as fast as time (an original
+Xbox's, CLIENT_CLOCK_FAST_RATE times CLIENT_CLOCK_XBOX_RATE), and ahead of
+the host's */
+static boolean distributed_client_clock_fast(
+	real rate,
+	long ahead,
+	boolean original_xbox)
+{
+	real fastest = CLIENT_CLOCK_FAST_RATE * (original_xbox ? CLIENT_CLOCK_XBOX_RATE : 1.0f);
+
+	return rate > fastest && ahead > CLIENT_CLOCK_AHEAD_TICKS;
+}
+
 /* (the host) a client machine's tick, which one of its messages is
 stamped with: its clock measured, each window, against the host's; one
 whose game runs fast (distributed_client_clock) has its players'
@@ -6002,7 +6024,8 @@ static void distributed_note_client_clock(
 			((real)elapsed * (real)TICKS_PER_SECOND / 1000.0f);
 		long ahead = clock->latest_tick - game_time_get();
 
-		clock->fast = rate > CLIENT_CLOCK_FAST_RATE && ahead > CLIENT_CLOCK_AHEAD_TICKS;
+		clock->fast = distributed_client_clock_fast(rate, ahead,
+			delta_peer_game_machine_platform((int)machine_index) == _delta_platform_xbox);
 		/* (each window it ran fast, counted for the server's moderators) */
 		if (clock->fast)
 			host_evidence_note(machine_index, _host_evidence_clock);

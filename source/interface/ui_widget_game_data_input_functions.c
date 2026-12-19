@@ -1499,6 +1499,31 @@ static void server_list_menu_update(
 
 				teams_text->parameters.text_box.string_list_index =
 					(server->has_teams == TRUE) ? 12 : 13;
+				/* port: (Shadowrun) a host's game that has no game type yet
+				(its host still setting it up: no co-op level either) shows
+				its map, rules, teams and score limit as being set up, not the
+				first stage's and the zeros it advertises until then (Punny's
+				v0.2 test report) */
+				if (shadowrun_mode_active())
+				{
+					boolean cooperative = main_get_solo_level_from_name(map_name) != NONE;
+					boolean unresolved = server->engine_type == game_engine_none && !cooperative;
+
+					ui_widget_port_text_override_clear(map_name_text);
+					/* (a co-op game's lines as the co-op code above leaves them) */
+					if (!cooperative)
+					{
+						teams_text->visible = !unresolved;
+						score_limit_text->visible = !unresolved;
+						score_limit_type_text->visible = !unresolved;
+					}
+					if (unresolved)
+					{
+						map_bitmap->animation.current_frame_index = 13;
+						ui_widget_port_text_override_set(map_name_text, L"Being set up");
+						ui_widget_port_text_override_set(ruleset_text, L"Being set up");
+					}
+				}
 
 				number_of_players_text->parameters.text_box.text = ui_widget_realloc(
 					number_of_players_text->parameters.text_box.text,

@@ -490,6 +490,61 @@ static boolean shadowrun_capture_point_reaches(
 	return FALSE;
 }
 
+/* port: (a test: HALO_SHADOWRUN_TEST_DELIVERY_PROBE) the capture point's
+line-of-sight test against the places a carrier could stand within its
+reach: 16 directions round it at 0.5 and 0.95 world units, the carrier's
+middle 0, 0.3 and 0.6 above the point, each '.' clear or '#' behind a wall;
+the floor under the point, and where each blocked ray at 0.95 met the
+structure (Punny's v0.2 test report, RNA Yard R6) */
+static void shadowrun_capture_point_probe(
+	long point,
+	struct scenario_netgame_flag const *flag)
+{
+	static real const radii[] = { 0.5f, 0.95f };
+	static real const heights[] = { 0.0f, 0.3f, 0.6f };
+	long collision_flags = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_back_facing_surfaces_bit);
+	struct collision_result collision;
+	real_point3d origin = flag->position;
+	real_vector3d down = { 0.0f, 0.0f, -2.0f };
+	short radius, height, direction;
+
+	origin.z += 0.3f;
+	if (collision_test_vector(collision_flags, &origin, &down, NONE, &collision))
+	{
+		shadowrun_mode_log("test: delivery probe %ld: the floor %.3f below the point (%.2f %.2f %.2f), plane %.2f %.2f %.2f",
+			point, flag->position.z - collision.point.z, flag->position.x, flag->position.y, flag->position.z,
+			collision.plane.n.i, collision.plane.n.j, collision.plane.n.k);
+	}
+	else
+		shadowrun_mode_log("test: delivery probe %ld: no floor under the point", point);
+	for (radius = 0; radius < NUMBEROF(radii); radius++)
+	{
+		for (height = 0; height < NUMBEROF(heights); height++)
+		{
+			char line[17];
+
+			for (direction = 0; direction < 16; direction++)
+			{
+				real angle = (real)direction * (6.2831853f / 16.0f);
+				real_vector3d vector;
+
+				vector.i = flag->position.x + radii[radius] * cosf(angle) - origin.x;
+				vector.j = flag->position.y + radii[radius] * sinf(angle) - origin.y;
+				vector.k = flag->position.z + heights[height] - origin.z;
+				line[direction] = collision_test_vector(collision_flags, &origin, &vector, NONE, &collision) ? '#' : '.';
+				if (line[direction] == '#' && radius == NUMBEROF(radii) - 1 && height == 1)
+				{
+					shadowrun_mode_log("test: delivery probe %ld: direction %d blocked at %.2f of the way, (%.2f %.2f %.2f)",
+						point, direction, collision.t, collision.point.x, collision.point.y, collision.point.z);
+				}
+			}
+			line[16] = 0;
+			shadowrun_mode_log("test: delivery probe %ld: at %.2f, %.1f up: %s", point, radii[radius], heights[height], line);
+		}
+	}
+}
+
 /* the squared distance to the nearest artifact lying loose (its 0x96680) */
 static real shadowrun_nearest_loose_artifact(
 	real_point3d const *position)
@@ -759,6 +814,8 @@ static boolean shadowrun_engine_initialize_for_new_map(
 				shadowrun_globals.capture_points[index]->position.z,
 				shadowrun_capture_point_seconds(shadowrun_globals.capture_points[index]),
 				shadowrun_capture_point_radius(shadowrun_globals.capture_points[index]));
+			if (getenv("HALO_SHADOWRUN_TEST_DELIVERY_PROBE"))
+				shadowrun_capture_point_probe(index, shadowrun_globals.capture_points[index]);
 		}
 		count = find_netgame_flags(NULL, 0.0f, 0.0f, _netgame_flag_ctf_flag, pickup_team, MAXIMUM_SHADOWRUN_ARTIFACTS,
 			flag_indices);
@@ -1776,6 +1833,28 @@ boolean game_engine_shadowrun_resurrect(
 	return TRUE;
 }
 
+/* port: the time the HUD's round clock counts from: this machine's game
+time on the host (and in a game of its own); on a network client, the
+host's, as the phases' start times are: the host's latest tick it has heard
+and half the way back (network_distributed.c). A client's own clock can
+run ahead of the host's (a slow host, long frames), and its round clock ran
+out while the host's had a minute left (Punny's v0.2 test report). Without
+a word from the host yet, its own */
+static long game_engine_shadowrun_hud_time(
+	void)
+{
+	extern long distributed_latest_host_time(void);
+	extern real distributed_own_round_trip_ticks(void);
+	long host_time;
+
+	if (!network_game_distributed_client())
+		return game_time_get();
+	host_time = distributed_latest_host_time();
+	if (host_time == NONE)
+		return game_time_get();
+	return host_time + (long)(distributed_own_round_trip_ticks() * 0.5f);
+}
+
 boolean game_engine_shadowrun_hud_state(
 	long player_index,
 	struct shadowrun_hud_state *state)
@@ -1806,7 +1885,7 @@ boolean game_engine_shadowrun_hud_state(
 	{
 		end = shadowrun_globals.round_start_time + settings->round_seconds * TICKS_PER_SECOND;
 	}
-	state->ticks_left = end - game_time_get();
+	state->ticks_left = end - game_engine_shadowrun_hud_time();
 	state->overtime = state->phase == 0 && shadowrun_globals.overtime;
 	state->artifact_taken = shadowrun_globals.artifact_taken;
 	state->capturing = shadowrun_globals.capturing;

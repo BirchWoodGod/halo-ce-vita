@@ -241,12 +241,23 @@ int network_rules_extended_options_mode(uint8_t const *options, int slayer, int 
 	int mode = options[NETWORK_RULES_OPTION_MODE];
 
 	*hardcore = options[NETWORK_RULES_OPTION_HARDCORE] != 0;
+	/* (Headhunter is King's: network_rules_extended_options_engine_mode) */
 	if (!slayer || (mode == NETWORK_RULES_MODE_INFECTION && !teams) || (mode == NETWORK_RULES_MODE_GUN_GAME && teams) ||
-		mode >= NETWORK_RULES_NUMBER_OF_MODES)
+		mode == NETWORK_RULES_MODE_HEADHUNTER || mode >= NETWORK_RULES_NUMBER_OF_MODES)
 	{
 		return NETWORK_RULES_MODE_NONE;
 	}
 	return mode;
+}
+
+int network_rules_extended_options_engine_mode(uint8_t const *options, int engine, int teams, int *hardcore)
+{
+	if (options[NETWORK_RULES_OPTION_MODE] == NETWORK_RULES_MODE_HEADHUNTER)
+	{
+		*hardcore = options[NETWORK_RULES_OPTION_HARDCORE] != 0;
+		return engine == NETWORK_RULES_ENGINE_KING ? NETWORK_RULES_MODE_HEADHUNTER : NETWORK_RULES_MODE_NONE;
+	}
+	return network_rules_extended_options_mode(options, engine == NETWORK_RULES_ENGINE_SLAYER, teams, hardcore);
 }
 
 unsigned network_rules_modes_needed(uint8_t const *options, int engine, int teams)
@@ -294,7 +305,8 @@ void network_rules_mode_options_host(uint8_t *options)
 		(options[NETWORK_RULES_OPTION_MODE] == NETWORK_RULES_MODE_INFECTION &&
 			!(NETWORK_RULES_MODES_PLAYED & NETWORK_RULES_MODES_INFECTION)) ||
 		(options[NETWORK_RULES_OPTION_MODE] == NETWORK_RULES_MODE_GUN_GAME &&
-			!(NETWORK_RULES_MODES_PLAYED & NETWORK_RULES_MODES_GUN_GAME)))
+			!(NETWORK_RULES_MODES_PLAYED & NETWORK_RULES_MODES_GUN_GAME)) ||
+		(options[NETWORK_RULES_OPTION_MODE] == NETWORK_RULES_MODE_HEADHUNTER && !NETWORK_RULES_HEADHUNTER_PLAYED))
 	{
 		options[NETWORK_RULES_OPTION_MODE] = NETWORK_RULES_MODE_NONE;
 	}
@@ -315,6 +327,17 @@ int network_rules_kind_byte(int mode, int hardcore)
 	if (mode < 0 || mode >= NETWORK_RULES_NUMBER_OF_MODES)
 		mode = NETWORK_RULES_MODE_NONE;
 	return (mode & 0x7F) | (hardcore ? 0x80 : 0);
+}
+
+int network_rules_kind_of(uint8_t const *options, int engine, int teams)
+{
+	int hardcore = 0;
+	int mode;
+
+	if (engine == NETWORK_RULES_ENGINE_BOMB)
+		return 0;
+	mode = network_rules_extended_options_engine_mode(options, engine, teams, &hardcore);
+	return network_rules_kind_byte(mode, hardcore);
 }
 
 unsigned network_rules_kind_needed(int kind, int engine)
@@ -368,6 +391,7 @@ char const *network_rules_kind_name(int kind, int engine, int short_form)
 	static char const *const modes[][2] = {
 		{ "SWAT", "HC SWAT" }, { "INFECTION", "HC INFECTION" }, { "GUN GAME", "HC GUN GAME" } };
 	static char const *const modes_full[] = { "HARDCORE SWAT", "HARDCORE INFECTION", "HARDCORE GUN GAME" };
+	static char const *const headhunter[][2] = { { "HEADHUNTER", "HEADHUNTER" }, { "HARDCORE HEADHUNTER", "HC HEADHUNTER" } };
 	static char const *const engines[][2] = {
 		{ "HARDCORE CTF", "HC CTF" }, { "HARDCORE SLAYER", "HC SLAYER" }, { "HARDCORE ODDBALL", "HC ODDBALL" },
 		{ "HARDCORE KING", "HC KING" }, { "HARDCORE RACE", "HC RACE" } };
@@ -375,8 +399,12 @@ char const *network_rules_kind_name(int kind, int engine, int short_form)
 	int hardcore = (kind & 0x80) != 0;
 
 	short_form = short_form != 0;
-	if (engine == 2 && mode >= NETWORK_RULES_MODE_SWAT && mode < NETWORK_RULES_NUMBER_OF_MODES)
+	if (engine == 2 && mode >= NETWORK_RULES_MODE_SWAT && mode < NETWORK_RULES_MODE_HEADHUNTER)
 		return hardcore ? (short_form ? modes[mode - 1][1] : modes_full[mode - 1]) : modes[mode - 1][0];
+	/* (Headhunter, King's: played, so its name is never a reason to leave
+	the game, network_rules_kind_needed's none) */
+	if (engine == NETWORK_RULES_ENGINE_KING && mode == NETWORK_RULES_MODE_HEADHUNTER)
+		return headhunter[hardcore][short_form];
 	if (hardcore && engine >= 1 && engine <= 5)
 		return engines[engine - 1][short_form];
 	return NULL;

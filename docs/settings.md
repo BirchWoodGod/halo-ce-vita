@@ -179,6 +179,20 @@ overrides the file.
 
 Every setting, with its environment variable and default, is in [port/linux/README.md](../port/linux/README.md#settings).
 
+## Kept on the site
+
+Some rows of Delta Profile's PRIVACY are your Delta profile's, not
+`config.toml`'s. They show once your copy is linked, and a change goes to
+the site, so it follows you to every device. The FRIENDS page has these:
+
+| Row | Values | What it does |
+|---|---|---|
+| APPEAR OFFLINE | NO (the default), YES | Show as offline to your friends. |
+| FRIEND REQUESTS FROM | EVERYONE (the default), FRIENDS OF FRIENDS, NOBODY | Who can send you friend requests. |
+| WHO CAN JOIN ME | FRIENDS (the default), ANYONE, INVITE ONLY | Who can join your game from Delta. |
+| SHOW MY STATUS TO | FRIENDS, FRIENDS AND CLAN (the default) | Who sees when you're on and what you play. |
+| MY GAME ON MY PAGE | FRIENDS (the default), EVERYONE | Who sees your game on your profile page on the site. With FRIENDS, people who aren't your friends see nothing about what you play. The site's privacy panel has the same choice. Nothing the game sends changes: the site decides who sees it. |
+
 ## Shadowrun
 
 `shadowrun.gun_melee` (Shadowrun mode only) is on by default: a tap of melee swings any weapon, and holding it opens the item wheel. It is a hybrid fix: Shadowrun is built on Halo, and players coming from Halo expect B to melee. FASA's Shadowrun had no melee attack with guns; close combat was the melee weapons' job, the katana and razorclaws, which attack with fire. Turn it off to play it that way. In a network game the host's setting is played.

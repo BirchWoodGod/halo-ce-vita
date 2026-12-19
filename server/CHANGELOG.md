@@ -11,6 +11,10 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- An original Xbox on a PAL (50 Hz) TV is no longer kicked and banned for a
+  speed hack: its game runs at 60/50 of time, which the server now allows
+  for an Xbox. Real speed hacks, on an Xbox or anything else, are still
+  caught.
 - Reserved names: a player can't take a name that passes for the server's
   (BOT or SERVER as a word, its bots' names, its own name, or a name in
   `reserved_names.txt`). They are told why and kicked, as the name filter
@@ -21,9 +25,9 @@ gets "No server changes listed." Each version with release notes in
   hits, the aim just before) and each player's minute (accuracy, headshots,
   fire rate against the weapon's), every join and leave, each machine's
   hit reports and why any were refused, and each game's scoreboard in
-  `logs/combat.log`, one JSON object a line, a file a day kept 90 days (`combat_log_days`), readable by the
-  server's account only. On by default; `combat_log = false` turns it off.
-  [docs/combat.md](docs/combat.md)
+  `logs/combat.log`, one JSON object a line, a file a day kept 90 days
+  (`combat_log_days`), readable by the server's account only. On by
+  default; `combat_log = false` turns it off. [docs/combat.md](docs/combat.md)
 - `help` (and `sv_help`) lists the commands by task, with an example for
   each; `help maps` or `help kick` shows one part. `--help` is grouped the
   same way.

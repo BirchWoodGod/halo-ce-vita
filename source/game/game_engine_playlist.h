@@ -93,6 +93,12 @@ struct game_variant *build_game_variant_hc_oddball(
 	struct game_variant *variant);
 struct game_variant *build_game_variant_hc_king(
 	struct game_variant *variant);
+/* port: and Headhunter's (port/linux/game/headhunter.c), free for all and
+on teams */
+struct game_variant *build_game_variant_headhunter(
+	struct game_variant *variant);
+struct game_variant *build_game_variant_team_headhunter(
+	struct game_variant *variant);
 #endif
 struct game_variant *build_game_variant_team_king(
 	struct game_variant *variant);
