@@ -240,8 +240,8 @@ address too, and it's only for servers that can all reach the same folder
 - **Ban everywhere:** `sv_ban_shared <player> [duration] [reason]` bans as
   `sv_ban` does, here in `bans.txt`, and adds the machine to the shared file
   (its hardware ID, address and Delta proofs). In the panel, an admin's Ban
-  dialog has "On every server sharing the bans file". Admins and the
-  owner only, whatever the length.
+  dialog has "On every server sharing the bans file". Admins and up,
+  whatever the length.
 - **Name rules everywhere:** a `name=` line in the shared file (written by
   hand, as in `bans.txt`) works on every server. A machine it catches is
   banned in the shared file too.
