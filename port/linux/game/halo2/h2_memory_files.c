@@ -44,6 +44,11 @@ never in a field of the game's, h2_heap.h) */
 #undef free
 #undef strdup
 
+#ifdef _WIN32
+/* (the Windows platform layer's names for the Xbox path calls: windows_crt.c) */
+#define halo_linux_fopen halo_windows_fopen
+#define halo_linux_remove halo_windows_remove
+#endif
 FILE *halo_linux_fopen(const char *path, const char *mode);
 
 /* (glibc's fopencookie, which this build's strict headers leave out: its
