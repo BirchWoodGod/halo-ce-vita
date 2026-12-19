@@ -195,7 +195,61 @@ static struct
 	boolean hub_return;         /* (B on the main menu: the hub wanted again; taken by the hub) */
 	char map[96];               /* (the multiplayer map chosen last: a split screen game's lobby again after it) */
 	boolean lobby_again;        /* (... asked for once after the game) */
+	/* (a split screen game's other players - controllers 2 to 4 -, as they
+	were in the game: this engine's main menu, come up after the game,
+	takes every player out of multiplayer and off their profile, and the
+	lobby asked for again had the first player alone; they are put back
+	when that lobby is shown) */
+	boolean split_playing[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+	long split_profile_index[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+	struct player_profile split_profile[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+	boolean split_rejoin;       /* (... to be put back in the next lobby shown) */
 } h2_menu = { NONE };
+
+/* (each frame of a split screen game) who plays it beside the first player,
+and on which profile */
+static void h2_menu_split_players_note(void)
+{
+	short controller;
+
+	for (controller = 1; controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; controller++)
+	{
+		h2_menu.split_playing[controller] = player_ui_local_player_wants_to_play_multiplayer(controller);
+		if (h2_menu.split_playing[controller])
+		{
+			h2_menu.split_profile_index[controller] = player_ui_get_active_player_profile_index(controller);
+			player_ui_get_active_player_profile(controller, &h2_menu.split_profile[controller]);
+		}
+	}
+}
+
+static void h2_menu_split_players_forget(void)
+{
+	short controller;
+
+	h2_menu.split_rejoin = FALSE;
+	for (controller = 0; controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; controller++)
+		h2_menu.split_playing[controller] = FALSE;
+}
+
+/* (the split screen lobby shown again after a game) the game's other players
+in multiplayer again, on their profiles: the lobby asks its host for each,
+as it does when their START is pressed there */
+static void h2_menu_split_players_rejoin(void)
+{
+	short controller;
+
+	for (controller = 1; controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; controller++)
+	{
+		if (!h2_menu.split_playing[controller] || player_ui_local_player_wants_to_play_multiplayer(controller))
+			continue;
+		player_ui_set_active_player_profile(controller, h2_menu.split_profile_index[controller],
+			&h2_menu.split_profile[controller]);
+		player_ui_local_player_joined_multiplayer_game(controller);
+		platform_log("h2 lobby: split screen player %d in the lobby again", controller + 1);
+	}
+	h2_menu_split_players_forget();
+}
 
 /* (join by code: the virtual keyboard's - h2_menu_keyboard_update -) */
 static struct
@@ -4387,6 +4441,7 @@ static void h2_menu_choose(short screen, long item)
 				h2_menu.game_kind == 0 ? "split screen" : "hosted");
 			snprintf(h2_menu.map, sizeof(h2_menu.map), "%s", id);
 			h2_menu.lobby_again = FALSE;
+			h2_menu_split_players_forget();
 			network_test_request(id, h2_menu.variant, h2_menu.game_kind == 0);
 			h2_menu.leaving = TRUE;
 			h2_menu.returning = TRUE;
@@ -5793,6 +5848,8 @@ static void h2_menu_lobby_update(void)
 		for (k = 0; k < NUMBER_OF_H2_MENU_INPUTS; k++)
 			h2_menu.held[k] = TRUE;
 		platform_log("h2 lobby: shown over this engine's lobby");
+		if (h2_menu.split_rejoin && h2_menu.game_kind == 0)
+			h2_menu_split_players_rejoin();
 	}
 	if (h2_menu.lobby)
 	{
@@ -6530,13 +6587,18 @@ void h2_menu_main_menu_update(void)
 	if (h2_menu.returning && h2_menu_wanted())
 	{
 		if (!main_menu_is_active() && game_in_progress() && !h2_menu_scene())
+		{
 			h2_menu.away = TRUE;
+			if (h2_menu.game_kind == 0)
+				h2_menu_split_players_note();
+		}
 		else if (main_menu_is_active() && h2_menu.away && (global_network_game_server_get() || global_network_game_client_get()))
 		{
 			/* (a network game's end: its lobby again, the party kept - as
 			Halo 2's after a custom game -, Halo 2's drawn over it once it
 			is up; a split screen game's too) */
 			h2_menu.away = FALSE;
+			h2_menu.split_rejoin = h2_menu.game_kind == 0;
 			platform_log("h2 menu: the game over: back to Halo 2's lobby");
 		}
 		else if (main_menu_is_active() && h2_menu.away && h2_menu.game_kind == 0 && h2_menu.map[0] && !h2_menu.lobby_again)
@@ -6546,6 +6608,7 @@ void h2_menu_main_menu_update(void)
 			the same; once: a lobby left is not asked for again) */
 			h2_menu.away = FALSE;
 			h2_menu.lobby_again = TRUE;
+			h2_menu.split_rejoin = TRUE;
 			platform_log("h2 menu: the game over: back to Halo 2's split screen lobby (%s on %s)", h2_menu.variant, h2_menu.map);
 			network_test_request(h2_menu.map, h2_menu.variant, TRUE);
 		}
