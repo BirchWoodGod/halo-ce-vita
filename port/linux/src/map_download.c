@@ -1333,6 +1333,15 @@ int map_download_host_setting(void)
 #endif
 }
 
+int map_download_host_first(void)
+{
+#ifdef HALO_HOST_MAP_DOWNLOADS
+	return !config_chosen("network.map_downloads_from_host");
+#else
+	return 0;
+#endif
+}
+
 void map_download_host_set_setting(int setting)
 {
 #ifdef HALO_HOST_MAP_DOWNLOADS

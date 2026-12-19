@@ -2800,8 +2800,8 @@ def test_audio_spatial(program, directory, defaults, kind):
 def test_rows_downloads(program, directory, kind):
 	"""MAP DOWNLOADS (ASK, ALWAYS, NEVER) is the one row for missing maps and
 	playlists' maps, and a pick writes network.map_downloads alone; FROM
-	OTHER PLAYERS (network.map_downloads_from_host) stays its own row, off by
-	default; network.playlist_downloads has none."""
+	OTHER PLAYERS (network.map_downloads_from_host) stays its own row, ASK by
+	default (asked once, the first time); network.playlist_downloads has none."""
 	case = Case(program, directory / "rows_downloads")
 	text = fresh_file(case, kind)
 	_, output = case.run("rows", "value", "network.map_downloads", "network.map_downloads_from_host",
@@ -2812,7 +2812,7 @@ def test_rows_downloads(program, directory, kind):
 		return
 	check(rows["network.map_downloads"] == ("ASK", 0, 0, 3), f"rows/downloads: {rows}")
 	if rows["network.map_downloads_from_host"]:
-		check(rows["network.map_downloads_from_host"] == ("OFF", 0, 0, 3), f"rows/downloads: from host {rows}")
+		check(rows["network.map_downloads_from_host"] == ("ASK", 1, 1, 3), f"rows/downloads: from host {rows}")
 	# (a step: the older line commented out where it is, the choice decides)
 	older = with_lines(text, {"network.playlist_downloads": '"never"'})
 	case.path.write_text(older)

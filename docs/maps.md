@@ -227,10 +227,15 @@ map, or not the file the signed list names), Damaged (it fails the checks)
 or Failed (no answer). The full reason is in `logs/debug.txt`.
 
 **From the host.** Some maps aren't on HaloNet or Chupathingy maps. The game
-can get those from the game's host instead, peer to peer, but only if you
-turn it on. `network.map_downloads_from_host` in `config.toml` (MAPS FROM
-HOSTS in Network Settings, and in the setup screen's Network tab) is
-`"off"` by default. With `"ask"`, the game asks each time: "Download
+can get those from the game's host instead, peer to peer, if you allow it.
+`network.map_downloads_from_host` in `config.toml` (MAPS FROM HOSTS in
+Network Settings, and in the setup screen's Network tab) is `"ask"` by
+default. Left at the default, the first time a map would come from a host
+the game asks "Allow maps from other players?", with "Maps can come from
+other players, not from us. We don't check them. You can change this in
+Settings." under it. Allow writes `"always"` and downloads the map; Don't
+allow writes `"off"`. A `config.toml` that already names `"off"` keeps it.
+With `"ask"` written in the file, the game asks each time: "Download
 <name>.map from the host?", with this under it:
 
 > This map comes straight from the host, not from us,
