@@ -136,7 +136,7 @@ def test_shared_ban_file(tmp_path):
     if sys.platform == "win32":
         pytest.skip("the test forks its writers")
     binary = tmp_path / "ban_file_test"
-    build_sanitized(cc, binary, [ROOT / "server" / "tests" / "ban_file_test.c", PLATFORM / "server_ban_file.c", MONOCYPHER])
+    build_sanitized(cc, binary, [ROOT / "server" / "tests" / "ban_file_test.c", PLATFORM / "server_ban_file.c", MONOCYPHER], "gnu11")
     run = subprocess.run([str(binary)], capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
 
