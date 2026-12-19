@@ -22,7 +22,8 @@ and is in none of the unit's weapon slots. The table here is a cache of that: af
 the objects (h2_dual_wield_rebuild).
 
 In a network game the host decides, as it does every pick-up. A client's Y held over a weapon that pairs asks its host
-(_distributed_message_h2_dual_wield, a take, reliably: the player's input word has no room for the take's bit); the
+(_distributed_message_h2_dual_wield, a take, with its input in its next updates: the player's input word has no room
+for the take's bit); the
 host takes it as its own player's take would, and tells its clients every unit's left weapon, whenever that changes
 and twice a second. A client holds the left weapons its host says, and only those: it fires them with the triggers
 as the host does, and never lets one go by itself.
@@ -88,6 +89,9 @@ static unsigned char dw_pad_state[DW_PADS];
 
 static void dw_net_reset(void);
 static void dw_network_ask(long player_index);
+static void dw_network_ask_again(long player_index);
+static void dw_client_table_hold(long unit_index);
+static void dw_client_hold(long unit_index, long left);
 static boolean dw_take(long unit_index);
 
 /* ---------- small answers */
@@ -473,6 +477,12 @@ void h2_dual_wield_unit_update(long unit_index)
 
 	if (!dw_active())
 		return;
+	if (network_game_distributed_client())
+	{
+		if (unit_get(unit_index)->unit.player_index != NONE)
+			dw_network_ask_again(unit_get(unit_index)->unit.player_index);
+		dw_client_table_hold(unit_index);
+	}
 	if (dw_test_mode() == 5 && network_game_distributed_client())
 		dw_test_ask(unit_index);
 	else if (dw_test_mode() >= 2 && dw_test_mode() <= 3 && !network_game_distributed_client())
@@ -652,7 +662,8 @@ static boolean dw_take(long unit_index)
 Entries of 12 bytes, little endian: kind (1), the player's absolute index (1: a take's), the take's number (1),
 reserved (1), the unit (4: its datum index, which a client's copy shares) and its left weapon (4). The host's: a
 table (kind 1) first, then a held (kind 2) entry for each unit holding a left weapon, the whole of it each time; a
-client's: a take (kind 3) for one of its players, its unit and the weapon it saw (the host finds its own). A kind
+client's: a take (kind 3) for one of its players, numbered, sent in several updates, its unit and the weapon it saw
+(the host finds its own, and takes each number once). A kind
 not known is passed over. */
 
 enum
@@ -662,6 +673,8 @@ enum
 	DW_NET_TAKE = 3,
 	DW_NET_ENTRY_SIZE = 12,
 	DW_NET_ENTRIES = 32,
+	/* a client's take sent in this many updates (with its input, unreliably: the host takes each number once) */
+	DW_NET_ASK_UPDATES = 8,
 	/* the host's table told again this often without a change */
 	DW_NET_REFRESH_TICKS = 15,
 	DW_NET_PLAYERS = 256,
@@ -680,6 +693,12 @@ static struct
 	long sent_time;
 	/* (a client) its players' takes' numbers; (the host) the last taken of each player */
 	unsigned char asked[DW_NET_PLAYERS];
+	/* (a client) the updates each player's last take is still sent in */
+	unsigned char asking[DW_NET_PLAYERS];
+	/* (a client) the host's last table: a unit whose weapon it hadn't yet is given it when it has */
+	long table_units[DW_NET_ENTRIES];
+	long table_lefts[DW_NET_ENTRIES];
+	short table_count;
 	unsigned char taken[DW_NET_PLAYERS];
 	boolean taken_known[DW_NET_PLAYERS];
 } dw_net;
@@ -751,12 +770,46 @@ static void dw_network_ask(long player_index)
 		return;
 	}
 	dw_net.asked[absolute]++;
+	dw_net.asking[absolute] = DW_NET_ASK_UPDATES;
 	dw_net_put(message.entries[0], DW_NET_TAKE, (int)absolute, dw_net.asked[absolute], player->unit_index,
 		dw_weapon_to_take(player->unit_index));
-	dw_net_send(&message, 1, _distributed_to_host_reliably);
+	dw_net_send(&message, 1, _distributed_to_host);
 	if (dw_logging())
 		platform_log("h2 dual wield %ld: player %ld asks the host for the weapon nearby (take %d)", (long)game_time_get(),
 			absolute, (int)dw_net.asked[absolute]);
+}
+
+/* (a client, each update of its player's unit) the player's last take again, while it is still sent */
+static void dw_network_ask_again(long player_index)
+{
+	struct dw_net_message message;
+	struct player_datum *player;
+	long absolute;
+
+	if (player_index == NONE || (absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index)) < 0 || absolute >= DW_NET_PLAYERS ||
+		!dw_net.asking[absolute] || !(player = (struct player_datum *)datum_try_and_get(player_data, player_index)))
+	{
+		return;
+	}
+	dw_net.asking[absolute]--;
+	dw_net_put(message.entries[0], DW_NET_TAKE, (int)absolute, dw_net.asked[absolute], player->unit_index, NONE);
+	dw_net_send(&message, 1, _distributed_to_host);
+}
+
+/* (a client, each update of a unit) the left weapon its host's last table gives it, once this machine has it */
+static void dw_client_table_hold(long unit_index)
+{
+	short i;
+
+	for (i = 0; i < dw_net.table_count; i++)
+	{
+		if (dw_net.table_units[i] == unit_index)
+		{
+			if (dual_wield_left_weapon(unit_index) != dw_net.table_lefts[i])
+				dw_client_hold(unit_index, dw_net.table_lefts[i]);
+			return;
+		}
+	}
 }
 
 /* (the host, network_distributed.c's tick) every unit's left weapon to the clients, when it changed and twice a
@@ -787,9 +840,10 @@ void h2_dual_wield_network_host_tick(void)
 	{
 		return;
 	}
+	/* (a change reliably; the same again unreliably, for a client that joined since) */
+	dw_net_send(&message, count, checksum != dw_net.sent_checksum ? _distributed_to_clients_reliably : _distributed_to_clients);
 	dw_net.sent_checksum = checksum;
 	dw_net.sent_time = game_time_get();
-	dw_net_send(&message, count, _distributed_to_clients);
 }
 
 /* (a client) the unit holds the weapon in its left hand, as its host says */
@@ -842,9 +896,17 @@ void h2_dual_wield_network_handle(void const *entries, short count, long machine
 			struct dw_entry *slot;
 
 			if (entry[0] == DW_NET_TABLE)
+			{
 				table = TRUE;
+				dw_net.table_count = 0;
+			}
 			if (entry[0] != DW_NET_HELD || !table || !(slot = dw_entry_of(unit)))
 				continue;
+			if (dw_net.table_count < DW_NET_ENTRIES)
+			{
+				dw_net.table_units[dw_net.table_count] = unit;
+				dw_net.table_lefts[dw_net.table_count++] = left;
+			}
 			dw_client_hold(unit, left);
 			held[slot - dw_table] = TRUE;
 		}
