@@ -133,7 +133,8 @@ own copy of the box and its pieces (pause_box_unshare) and their parts too */
 #define UNICODE_STRING_LIST_TAG 'ustr'
 #define FONT_TAG 'font'
 #define SOUND_TAG 'snd!'
-#define MAXIMUM_STRINGS 64
+/* (the mouse's sensitivities: 80) */
+#define MAXIMUM_STRINGS 96
 #define MAXIMUM_TEXT 2048
 /* the size of a menu bitmap's D3D texture, which only stands for its PNG */
 #define PLACEHOLDER_SIZE 4

@@ -3751,9 +3751,10 @@ def test_rows_all(program, directory, kind):
 		case.path.write_text(fresh)
 		_, output = case.run("rows", "value", key)
 		page_row = row_values(output).get(key)
-		_, output = case.run("rows", *(["allstep", key, "1"] * 50))
+		# (enough steps to come round: the mouse's sensitivities have 80)
+		_, output = case.run("rows", *(["allstep", key, "1"] * 100))
 		shown = re.findall(rf"^{re.escape(key)}\.allvalue=(.*)$", output, re.M)
-		check(len(shown) == 50 and shown[0] != listed[key][2], f"all/{kind}/{key}: a step changes nothing: {shown[:3]}")
+		check(len(shown) == 100 and shown[0] != listed[key][2], f"all/{kind}/{key}: a step changes nothing: {shown[:3]}")
 		check(listed[key][2] in shown, f"all/{kind}/{key}: its values don't come round to {listed[key][2]}: {shown}")
 		case.path.write_text(fresh)
 		_, output = case.run("rows", "allstep", key, "1")
@@ -3865,7 +3866,9 @@ def menu_controls_lists():
 	"""port/linux/game/menu_controls.c's settings (the overlay's Controls
 	page): key -> its values ("%25:200:5" a percent's, as fractions)"""
 	text = (ROOT / "port/linux/game/menu_controls.c").read_text()
-	macros = dict(re.findall(r'^#define (\w+) "([^"]*)"$', text, re.M))
+	# (a macro's string may go on over lines: "a|b" \ "c")
+	macros = {name: "".join(re.findall(r'"([^"]*)"', value)) for name, value in
+		re.findall(r'^#define (\w+) ((?:\\\n\s*)?"[^"]*"(?: \\\n\s*"[^"]*")*)$', text, re.M)}
 	body = text[text.index("static struct setting const settings[] ="):]
 	body = body[:body.index("\n};")]
 	lists = {}
