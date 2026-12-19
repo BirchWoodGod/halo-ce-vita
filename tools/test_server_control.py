@@ -134,7 +134,7 @@ def test_join_history(tmp_path):
     if not cc:
         pytest.skip("no C compiler")
     binary = tmp_path / "joins_test"
-    build_sanitized(cc, binary, [ROOT / "server" / "tests" / "joins_test.c", PLATFORM / "server_joins.c", MONOCYPHER])
+    build_sanitized(cc, binary, [ROOT / "server" / "tests" / "joins_test.c", PLATFORM / "server_joins.c", MONOCYPHER], "gnu11")
     run = subprocess.run([str(binary)], capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
 
