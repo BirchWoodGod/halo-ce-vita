@@ -126,7 +126,11 @@ static void operand(struct xgpu_text *text, const DWORD *instruction, char which
 	operand_fields(instruction, which, &fields);
 	index = fields.index;
 	mux = fields.mux;
-	xgpu_text_append(text, "%s", fields.negate ? "-" : "");
+	/* (a negated operand is written times -1.0, not with a leading "-":
+	Nvidia Shield TV's GL ES driver drops the minus of a negated swizzled
+	operand, so skinning's "1 - weight" came out "1 + weight", #2118. The
+	same value on every driver, -0.0 included) */
+	xgpu_text_append(text, "%s", fields.negate ? "(" : "");
 	switch (mux)
 	{
 	case _mux_temporary:
@@ -152,6 +156,7 @@ static void operand(struct xgpu_text *text, const DWORD *instruction, char which
 	}
 	xgpu_text_append(text, ".%c%c%c%c",
 		swizzle_names[swizzle[0]], swizzle_names[swizzle[1]], swizzle_names[swizzle[2]], swizzle_names[swizzle[3]]);
+	xgpu_text_append(text, "%s", fields.negate ? " * -1.0)" : "");
 }
 
 /* ---------- model lighting
