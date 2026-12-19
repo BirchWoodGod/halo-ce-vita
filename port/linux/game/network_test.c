@@ -2242,7 +2242,11 @@ static void network_test_kill(
 	struct player_datum *player = player_get(player_index);
 	long damage_index;
 
-	damage_kill_object_for_player(unit_index, player_index);
+	void network_damage_host_kill_for_player(long object_index, long player_index);
+	void network_damage_host_deal_for_player(struct damage_data *damage, long object_index);
+
+	/* (the host deals a client's player's damage only as that client's report: this is dealt as one) */
+	network_damage_host_kill_for_player(unit_index, player_index);
 	if (TEST_FLAG(object_get(unit_index)->object.damage_flags, _object_dead_bit))
 		return;
 	tag_iterator_new(&tags, 'jpt!');
@@ -2254,7 +2258,7 @@ static void network_test_kill(
 	damage.owner_player_index = player_index;
 	damage.owner_object_index = player->unit_index;
 	damage.owner_team_index = (short)player->team_index;
-	object_cause_damage(&damage, unit_index, NONE, NONE, NONE, NULL);
+	network_damage_host_deal_for_player(&damage, unit_index);
 }
 
 /* debug.network_test_password: the host's game's password, as Server Setup's
