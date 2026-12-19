@@ -198,23 +198,27 @@ static struct
 	/* (a split screen game's other players - controllers 2 to 4 -, as they
 	were in the game: this engine's main menu, come up after the game,
 	takes every player out of multiplayer and off their profile, and the
-	lobby asked for again had the first player alone; they are put back
-	when that lobby is shown) */
+	lobby asked for again had the first player alone; the lobby shown
+	again asks its host for them) */
 	boolean split_playing[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 	long split_profile_index[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 	struct player_profile split_profile[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 	boolean split_rejoin;       /* (... to be put back in the next lobby shown) */
+	unsigned long split_rejoin_time; /* (... when they were last asked for) */
 } h2_menu = { NONE };
 
 /* (each frame of a split screen game) who plays it beside the first player,
-and on which profile */
+and on which profile; as the first player found them: END GAME takes the
+first player out first */
 static void h2_menu_split_players_note(void)
 {
 	short controller;
 
+	if (local_player_get_player_index(0) == NONE)
+		return;
 	for (controller = 1; controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; controller++)
 	{
-		h2_menu.split_playing[controller] = player_ui_local_player_wants_to_play_multiplayer(controller);
+		h2_menu.split_playing[controller] = local_player_get_player_index(controller) != NONE;
 		if (h2_menu.split_playing[controller])
 		{
 			h2_menu.split_profile_index[controller] = player_ui_get_active_player_profile_index(controller);
@@ -228,27 +232,61 @@ static void h2_menu_split_players_forget(void)
 	short controller;
 
 	h2_menu.split_rejoin = FALSE;
+	h2_menu.split_rejoin_time = 0;
 	for (controller = 0; controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; controller++)
 		h2_menu.split_playing[controller] = FALSE;
 }
 
-/* (the split screen lobby shown again after a game) the game's other players
-in multiplayer again, on their profiles: the lobby asks its host for each,
-as it does when their START is pressed there */
-static void h2_menu_split_players_rejoin(void)
+/* whether the controller's player of this machine is in the game */
+static boolean h2_menu_split_player_in(struct network_game const *game, short controller)
 {
-	short controller;
+	short machine_index = network_game_client_get_local_machine_index();
+	short k;
 
+	for (k = 0; machine_index != NONE && k < (short)NUMBEROF(game->players); k++)
+	{
+		if (network_player_is_valid(&game->players[k]) && (short)game->players[k].machine_index == machine_index &&
+			(short)game->players[k].controller_index == controller)
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* (each frame of the split screen lobby shown again after a game) the game's
+other players asked for again, on their profiles, once the first player is
+in: as their START pressed in the lobby asks for them. Done when all are in */
+static void h2_menu_split_players_rejoin(unsigned long now)
+{
+	void *client = global_network_game_client_get();
+	struct network_game *game = network_game_get_game();
+	short state_data;
+	short controller;
+	boolean waiting = FALSE;
+
+	if (!client || !game || network_game_client_get_state(client, &state_data) != 2 || !h2_menu_split_player_in(game, 0))
+		return;
 	for (controller = 1; controller < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; controller++)
 	{
-		if (!h2_menu.split_playing[controller] || player_ui_local_player_wants_to_play_multiplayer(controller))
+		if (!h2_menu.split_playing[controller] || h2_menu_split_player_in(game, controller))
+			continue;
+		waiting = TRUE;
+		/* (asked once a second until the host has them) */
+		if (h2_menu.split_rejoin_time && (long)(now - h2_menu.split_rejoin_time) < 1000)
 			continue;
 		player_ui_set_active_player_profile(controller, h2_menu.split_profile_index[controller],
 			&h2_menu.split_profile[controller]);
-		player_ui_local_player_joined_multiplayer_game(controller);
-		platform_log("h2 lobby: split screen player %d in the lobby again", controller + 1);
+		platform_log("h2 lobby: split screen player %d asked for again (%s)", controller + 1,
+			network_game_client_add_player(client, controller) ? "sent" : "not sent");
 	}
-	h2_menu_split_players_forget();
+	if (!waiting)
+	{
+		platform_log("h2 lobby: the split screen game's players are in the lobby again");
+		h2_menu_split_players_forget();
+	}
+	else if (!h2_menu.split_rejoin_time || (long)(now - h2_menu.split_rejoin_time) >= 1000)
+		h2_menu.split_rejoin_time = now ? now : 1;
 }
 
 /* (join by code: the virtual keyboard's - h2_menu_keyboard_update -) */
@@ -5848,14 +5886,14 @@ static void h2_menu_lobby_update(void)
 		for (k = 0; k < NUMBER_OF_H2_MENU_INPUTS; k++)
 			h2_menu.held[k] = TRUE;
 		platform_log("h2 lobby: shown over this engine's lobby");
-		if (h2_menu.split_rejoin && h2_menu.game_kind == 0)
-			h2_menu_split_players_rejoin();
 	}
 	if (h2_menu.lobby)
 	{
 		char const *step = h2_menu_test_step(now);
 		struct network_game *game = network_game_get_game();
 
+		if (h2_menu.split_rejoin && h2_menu.game_kind == 0)
+			h2_menu_split_players_rejoin(now);
 		if (step && !strncmp(step, "start:", 6) && global_network_game_server_get() && game &&
 			game->player_count >= atol(step + 6))
 		{
