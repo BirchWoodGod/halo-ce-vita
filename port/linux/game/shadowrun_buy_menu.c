@@ -82,6 +82,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "game/game_engine.h"
+#include "networking/network_game_globals.h"
 #include "text/font_group.h"
 #include "units/bipeds.h"
 #include "units/units.h"
@@ -1989,9 +1990,12 @@ static void shadowrun_test_plan(
 
 		if (game_engine_shadowrun_hud_state(player_index, &state))
 		{
-			shadowrun_mode_log("test: hud: phase %ld, %ld:%02ld left, %ld lives%s (game time %ld)", state.phase,
-				MAX(state.ticks_left, 0) / TICKS_PER_SECOND / 60, MAX(state.ticks_left, 0) / TICKS_PER_SECOND % 60,
-				state.lives, state.overtime ? ", overtime" : "", game_time_get());
+			extern long distributed_latest_host_time(void);
+
+			shadowrun_mode_log("test: hud: phase %ld, %ld:%02ld left, %ld lives%s (game time %ld, the host's %ld)",
+				state.phase, MAX(state.ticks_left, 0) / TICKS_PER_SECOND / 60,
+				MAX(state.ticks_left, 0) / TICKS_PER_SECOND % 60, state.lives, state.overtime ? ", overtime" : "",
+				game_time_get(), network_game_distributed_client() ? distributed_latest_host_time() : game_time_get());
 		}
 		else
 			shadowrun_mode_log("test: hud: none");

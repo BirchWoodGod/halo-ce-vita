@@ -1833,6 +1833,28 @@ boolean game_engine_shadowrun_resurrect(
 	return TRUE;
 }
 
+/* port: the time the HUD's round clock counts from: this machine's game
+time on the host (and in a game of its own); on a network client, the
+host's, as the phases' start times are: the host's latest tick it has heard
+and half the way back (network_distributed.c). A client's own clock can
+run ahead of the host's (a slow host, long frames), and its round clock ran
+out while the host's had a minute left (Punny's v0.2 test report). Without
+a word from the host yet, its own */
+static long game_engine_shadowrun_hud_time(
+	void)
+{
+	extern long distributed_latest_host_time(void);
+	extern real distributed_own_round_trip_ticks(void);
+	long host_time;
+
+	if (!network_game_distributed_client())
+		return game_time_get();
+	host_time = distributed_latest_host_time();
+	if (host_time == NONE)
+		return game_time_get();
+	return host_time + (long)(distributed_own_round_trip_ticks() * 0.5f);
+}
+
 boolean game_engine_shadowrun_hud_state(
 	long player_index,
 	struct shadowrun_hud_state *state)
@@ -1863,7 +1885,7 @@ boolean game_engine_shadowrun_hud_state(
 	{
 		end = shadowrun_globals.round_start_time + settings->round_seconds * TICKS_PER_SECOND;
 	}
-	state->ticks_left = end - game_time_get();
+	state->ticks_left = end - game_engine_shadowrun_hud_time();
 	state->overtime = state->phase == 0 && shadowrun_globals.overtime;
 	state->artifact_taken = shadowrun_globals.artifact_taken;
 	state->capturing = shadowrun_globals.capturing;
