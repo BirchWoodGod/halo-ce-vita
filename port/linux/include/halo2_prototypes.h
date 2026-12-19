@@ -162,6 +162,9 @@ long h2_dialogue_speech_play(long unit_index, short vocalization_type, float *se
 void h2_emblem_net_client_tick(void);
 unsigned short h2_emblem_net_entry_size(void);
 void h2_emblem_net_handle(void const *entries, short count, long machine_index);
+void h2_dual_wield_network_host_tick(void);
+void h2_dual_wield_network_handle(void const *entries, short count, long machine_index);
+unsigned short h2_dual_wield_network_entry_size(void);
 void h2_emblem_net_host_tick(void);
 void h2_emblem_net_send_all(long machine_index);
 void h2_hud_nav_point_tint(long rgb);

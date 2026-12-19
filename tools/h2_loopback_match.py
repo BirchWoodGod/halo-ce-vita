@@ -240,6 +240,16 @@ def main():
             break
         time.sleep(2)
     stop()
+    # (machines that joined, the clients' and any stranger's: a copy of the
+    # game outside this run that found the server spoils the comparison)
+    try:
+        joined = (server_folder / "logs" / "debug.txt").read_text(errors="replace").count("server added machine @")
+        # (the server's own machine is the first)
+        if joined > args.clients + 1:
+            print(f"warning: the server took {joined} machine joins for {args.clients} clients: a stranger "
+                  "(another copy of the game on this machine) may have joined; check the server's debug.txt", flush=True)
+    except OSError:
+        pass
     for name, process in zip(["server"] + [f"client-{n}" for n in range(1, len(processes))], processes):
         print(f"{name}: exit {process.returncode}")
     print(f"logs: {work}/*/out.log and */logs/debug.txt; compare with: grep 'network test' {work}/*/out.log")

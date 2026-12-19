@@ -4990,7 +4990,11 @@ struct network_game_server_client_machine *network_game_server_take_datagram_por
 
 		if (network_game_server_client_machine_addresses[i] == ip_address &&
 			network_game_server_client_machine_is_joined_to_game(server, candidate) &&
-			!network_game_server_client_machine_is_virtual(candidate))
+			!network_game_server_client_machine_is_virtual(candidate) &&
+			/* (not a dedicated server's own machine: it plays no one and
+			sends no game updates, and its client may have no port, which
+			would leave every copy on its own computer's loopback unheard) */
+			!(dedicated_server_active() && network_game_server_client_machine_is_local(server, candidate)))
 		{
 			candidate_count++;
 			machine = candidate;
