@@ -66,6 +66,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shaders/shader_definitions.h"
 #include "shaders/shaders.h"
 #include "tag_files/tag_files.h"
+#include "units/units.h"
 
 #include "../src/modern_lighting.h"
 #include "ai/ai_scenario_definitions.h"
@@ -129,6 +130,32 @@ static boolean object_level_shaded(long object_index, const struct object_datum 
 		answers[slot] = shaded;
 	}
 	return shaded;
+}
+
+/* the active camouflage past which an object is left out of the traced
+scene: about where its projected shadow, faded by the camouflage
+(render_objects.c's shadow_intensity), is gone more than half */
+#define ML_CAMOUFLAGE_LEFT_OUT 0.5f
+
+/* whether the object is drawn camouflaged: it or a unit it is attached to
+(the weapon a camouflaged unit holds is drawn with the unit's effect) under
+active camouflage, as drawn this frame. Its shadow, its occlusion and its
+reflection in the trace would show where an invisible player or AI is */
+static boolean object_camouflaged(long object_index)
+{
+	while (object_index != NONE)
+	{
+		struct object_datum *object = object_get(object_index);
+		real super_amount;
+
+		if (TEST_FLAG(_object_mask_unit, object->object.type) &&
+			unit_get_drawn_camouflage(object_index, &super_amount) > ML_CAMOUFLAGE_LEFT_OUT)
+		{
+			return TRUE;
+		}
+		object_index = object->object.parent_object_index;
+	}
+	return FALSE;
 }
 
 /* (a new frame: object_level_shaded asks again) */
@@ -333,7 +360,8 @@ static int scene_objects(const real_point3d *camera)
 		real distance;
 
 		if (TEST_FLAG(object->object.flags, _object_invisible_bit) ||
-			TEST_FLAG(object->object.flags, _object_outside_of_map_bit))
+			TEST_FLAG(object->object.flags, _object_outside_of_map_bit) ||
+			object_camouflaged(object_index))
 		{
 			continue;
 		}
@@ -818,7 +846,8 @@ static int scene_objects_render(const real_point3d *camera)
 		int part_count;
 
 		if (TEST_FLAG(object->object.flags, _object_invisible_bit) ||
-			TEST_FLAG(object->object.flags, _object_outside_of_map_bit))
+			TEST_FLAG(object->object.flags, _object_outside_of_map_bit) ||
+			object_camouflaged(object_index))
 		{
 			continue;
 		}
