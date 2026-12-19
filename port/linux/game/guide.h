@@ -45,6 +45,10 @@ void guide_pointer(struct halo_ui_pointer const *pointer);
 /* each frame, after the menus and the screens of code (the first player's
 render): the Guide, or a toast */
 void guide_render(void);
+/* the ui.map's plasma map handed to the overlay (ui_overlay_plasma_source)
+once it is in the texture cache: the Chupathingy menus on the overlay draw
+their plasma from it too (menu_screens.c) */
+void guide_plasma_look(void);
 
 /* while it is open: the first player's controls are the Guide's
 (player_control.c gives their player none) */

@@ -8135,12 +8135,14 @@ static const char bg_overlay_fragment_source[] =
 	/* (the plasma: ui_overlay.c's) */
 	"\tif (xT2.x < -3.5)\n"
 	"\t{\n"
-	"\t\tvec2 q = abs(xT1.xy) - xT1.zw + vec2(xT2.y);\n"
-	"\t\tfloat d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - xT2.y;\n"
+	"\t\tfloat r = abs(xT2.y);\n"
+	"\t\tvec2 q = abs(xT1.xy) - xT1.zw + vec2(r);\n"
+	"\t\tfloat d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
 	"\t\tvec4 t0 = texture(plasma, xT0.xy);\n"
 	"\t\tvec4 t1 = texture(plasma, xT0.xy * plasma_shift.z + plasma_shift.xy);\n"
 	"\t\tfloat a0 = t0.a * dot(t0.rgb, vec3(0.3333));\n"
 	"\t\tfloat a1 = t1.a * dot(t1.rgb, vec3(0.3333));\n"
+	UI_OVERLAY_MENU_PLASMA_GLSL("xT2", "xD0")
 	"\t\tfloat thread = pow(clamp(1.0 - abs(a0 - a1) * 3.0, 0.0, 1.0), 8.0);\n"
 	"\t\tvec3 color = xD0.rgb * (0.8 + 0.6 * a0 * a1) + plasma_thread.rgb * thread * 0.18;\n"
 	"\t\treturn vec4(color, xD0.a * clamp(0.5 - d, 0.0, 1.0) * (0.92 + 0.08 * thread));\n"

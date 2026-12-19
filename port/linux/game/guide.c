@@ -5018,6 +5018,11 @@ static void plasma_look(void)
 		platform_log("DELTA: no plasma map in ui.map; drawn from DELTA's own");
 }
 
+void guide_plasma_look(void)
+{
+	plasma_look();
+}
+
 /* (WORKSHOP's rows and options, for the pointer) */
 static void workshop_target(float x0, float y0, float x1, float y1, short kind, short index)
 {
