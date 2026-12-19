@@ -23,6 +23,7 @@ map, an OpenSauce map and an SPV3 one.
 | Downloaded | A map downloaded from a server. |
 | SPV3 | Any map played in SPV3 mode. |
 | Stubbs | Any map played in Stubbs mode. |
+| Shadowrun | Any map played in Shadowrun mode. |
 
 The log names each map's kinds as it loads: `map kind: b30: xbox`,
 `map kind: spv3a10@ce: custom edition, opensauce, spv3`.
@@ -35,9 +36,9 @@ The log names each map's kinds as it loads: `map kind: b30: xbox`,
 | HaloMD | The loader's messages. |
 | OpenSauce | The OpenSauce module: its tag layout, post-processing, script functions and globals, actor transforms, BSP sets, HUD and widget extensions (`opensauce_map_active`). |
 | MCC | Every MCC path: scripts, HUD, campaign, network (`mcc_cache_tags_loaded`). |
-| Chimera Lua | Nothing yet: it is there for the Lua layer to run a map's own script (#2107). |
+| Chimera Lua | Nothing: the Lua layer reads a map's own script from the map's header itself (`lua_scripting.c`). |
 | Downloaded | Map scripts: a downloaded map's may call and set less. |
-| SPV3, Stubbs | Their modes (`spv3_mode_active`, `stubbs_mode_active`), which are on for the whole run. |
+| SPV3, Stubbs, Shadowrun | Their modes (`spv3_mode_active`, `stubbs_mode_active`, `shadowrun_mode_active`), which are on for the whole run. |
 
 `cache_file_tags_are_ce`, `opensauce_map_active` and `mcc_cache_tags_loaded`
 stay as the names the code calls, and each one now reads the map's kind.
@@ -49,14 +50,15 @@ The map code (`map_kind.c`, `map_families.c`, `map_packs.c`,
 name. Each mode fills in a `struct map_kind_mode` (`map_kind.h`) with what it
 changes, and registers it once at the start of `main` (`shell_xbox.c`),
 before anything lists or opens a map. They're asked in the order they
-registered: SPV3, OpenSauce, Stubbs. A hook a mode leaves out changes
+registered: SPV3, OpenSauce, Stubbs, Shadowrun. A hook a mode leaves out changes
 nothing.
 
 | Mode | What it hooks |
 | --- | --- |
-| SPV3 (`spv3_mode.c`) | On while SPV3 mode is. Its maps first (`maps_spv3`), its own resource maps, its menus (`ui.yelo`). |
-| OpenSauce (`opensauce_map.c`) | Its header. A mod's maps and resource maps first, `maps_os` after Custom Edition's places and in the campaign's lists, local-only maps, a mod's menus. The tag cache's size, a Custom Edition map's checks (its header's asks, the online rule, the survey), the mod data set and the resource misses. |
+| SPV3 (`spv3_mode.c`) | On while SPV3 mode is. Its maps first (`assets_halo/spv3`), its own resource maps, its menus (`ui.yelo`). |
+| OpenSauce (`opensauce_map.c`) | Its header. A mod's maps and resource maps first, `assets_halo/os` after Custom Edition's places and in the campaign's lists, local-only maps, a mod's menus. The tag cache's size, a Custom Edition map's checks (its header's asks, the online rule, the survey), the mod data set and the resource misses. |
 | Stubbs (`stubbs_mode.c`) | On while Stubbs mode is. Its tag layout, its animation data, and its campaign kept out of the packs' list. |
+| Shadowrun (`shadowrun_mode.c`) | On while Shadowrun mode is. Whether its maps are there, and its levels kept out of the packs' campaign list. |
 
 ## How long a kind lasts
 
@@ -117,8 +119,8 @@ Chimera script has changed them to. A Chimera script's `hud_message` and
 Chimera's text on Halo PC was never hidden by OpenSauce's.
 
 **First-person legs.** A map whose scripts draw legs (SPV3's `fp_legs.lua`)
-draws its own. Once the game's first-person legs option lands (#1783), it
-stays off on those maps, so there are never two pairs. On `spv3b30_evolved`, SPV3's script
+draws its own. The game has no first-person legs of its own yet, so there
+are never two pairs. On `spv3b30_evolved`, SPV3's script
 logs `invalid tag in spawn_object` once and draws no legs. That map has no
 legs tag for its player (SPV3's other levels do), and Chimera gives the same
 error there.
