@@ -734,7 +734,7 @@
 		<string text="Shadows, lighting and detail."/>
 		<string text="The menus, text, buttons, HUD and scoreboard."/>
 		<string text="HDR, the HDR display, tone mapping and brightness."/>
-		<string text="Ray tracing. Off looks like the Xbox."/>
+		<string text="Glow. Off looks like the Xbox."/>
 		<string text="Adjust the field of view."/>
 		<string text="The field of view in vehicles.\nSame keeps it as before."/>
 		<string text="How wide your weapon is drawn.\nSame follows the view."/>
