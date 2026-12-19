@@ -142,6 +142,8 @@ long delta_legacy_announce(void);
 long delta_legacy_announce(void) { return 0; }
 long delta_peer_game_machine_identity_text(void);
 long delta_peer_game_machine_identity_text(void) { return 0; }
+long delta_peer_game_machine_platform(void);
+long delta_peer_game_machine_platform(void) { return 0; }
 long delta_peer_game_objects_clients(void);
 long delta_peer_game_objects_clients(void) { return 0; }
 long delta_peer_game_objects_ready(void);

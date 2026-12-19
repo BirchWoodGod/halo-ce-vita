@@ -704,6 +704,9 @@ struct delta_peer_machine
 	struct delta_platform_key key;
 	struct delta_wire_profile profile;
 	delta_u32 seen_time;
+	/* (a client's) the roster named it without Delta, and not as a bot: a
+	Legacy game's machine (OpenCE's), for the scoreboard */
+	unsigned char legacy;
 };
 
 /* the legacy table's relay with one machine (the host's with each client,
@@ -1151,6 +1154,11 @@ void delta_peer_set_bot_machines(struct delta_peer *peer, const unsigned char *b
 set them, a client's as its host's roster said (12 seconds after the roster
 last named it, no longer) */
 int delta_peer_machine_is_bot(const struct delta_peer *peer, delta_u32 now, int machine_index);
+/* whether a machine of the game is a Legacy game's (no Delta: OpenCE's):
+the host's from its handshakes (delta_peer_machine_session 0, not a bot), a
+client's as its host's roster said (an entry without Delta and not a bot;
+12 seconds after the roster last named it, no longer) */
+int delta_peer_machine_is_legacy(const struct delta_peer *peer, delta_u32 now, int machine_index);
 
 /* ---------- moderation (docs/delta/peer.md, Moderation)
 
@@ -1604,6 +1612,9 @@ bots): this machine's own, or, on a client, as its host's roster says (only
 to a client that agreed to platform: DELTA_ROSTER_BOT). 0 for any other, and
 in a game of a host that says nothing of them (an older build, OpenCE's) */
 int delta_peer_game_machine_is_bot(int machine_index);
+/* ... and whether it is a Legacy game's (delta_peer_machine_is_legacy): 0
+while this game isn't on Delta, so a Legacy host's game marks nobody */
+int delta_peer_game_machine_is_legacy(int machine_index);
 /* whether a player's machine agreed to a capability with the host, as this
 machine knows it (its own, the host's, the roster's); none for a player
 without one */

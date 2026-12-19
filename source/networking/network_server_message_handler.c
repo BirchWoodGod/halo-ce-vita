@@ -2351,6 +2351,7 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			{
 				advertisement.flags |= FLAG(_game_advertisement_open_bit);
 			}
+			network_game_server_capacity_log(server);
 
 			network_game_generate_join_game_token(advertisement.join_game_token);
 #ifdef HALO_BIG_ENDIAN

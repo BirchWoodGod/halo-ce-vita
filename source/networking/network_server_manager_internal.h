@@ -42,6 +42,10 @@ boolean network_game_server_game_is_loading(
 /* joining a distributed game in progress (network_server_manager.c) */
 boolean network_game_server_accepts_late_joins(
 	struct network_game_server *server);
+/* port: (Shadowrun) a log line when the game's capacity or its open state
+changes (network_server_manager.c) */
+void network_game_server_capacity_log(
+	struct network_game_server *server);
 boolean network_game_server_client_machine_is_loaded(
 	struct network_game_server *server,
 	struct network_game_server_client_machine *machine);

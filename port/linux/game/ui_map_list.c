@@ -2345,8 +2345,10 @@ Shadowrun 6's menus (the r6 folder's ui.map) point the rows of Beaver
 Creek, Sidewinder and Damnation at The Artifact's arena's string, "RNA
 Yard", so that four rows read alike; those rows, the arena's own aside
 (carousel, which is R6's RNA Yard), are named here as the 2004 build named
-them, without a description (the menus' would be RNA Yard's). The maps'
-files are not changed: this list alone names them. */
+them, without a description (the menus' would be RNA Yard's), and shown
+with the unknown map's picture, as their pictures in those menus are RNA
+Yard's too (Punny's v0.2 test report). The maps' files are not changed:
+this list alone names them. */
 static wchar_t const *const shadowrun_2004_names[XBOX_MAP_COUNT] =
 {
 	L"Beaver Creek", L"Sidewinder", L"Damnation", L"Rat Race", L"Prisoner", L"Hang 'Em High", L"Chill Out",
@@ -2397,6 +2399,9 @@ static void shadowrun_rows_named(
 		if (!entry->description)
 			entry->description = name;
 		entry->own_name = TRUE;
+		/* (and not RNA Yard's picture, which the menus give those rows
+		too: the unknown map's, until the 2004 build's own are brought in) */
+		entry->picture_index = ui_map_list_unknown_picture();
 	}
 }
 
