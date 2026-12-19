@@ -308,7 +308,10 @@ becomes its default, and a mode past 3 becomes none.
 | 0x23 | zombie shields | 1 | 0 or 1 |
 | 0x24 | weapon order | 0 | 0 to 2 (past 2: 0) |
 | 0x25 | melee demotes | 1 | 0 or 1 |
-| 0x26 to 0x2B | reserved | 0 | 0 |
+| 0x26 | reserved | 0 | 0 |
+| 0x27 | frag grenades | 0 | 0 the game's own count, else the count plus one, 0 to 4 (past 5: 0). The host alone reads it |
+| 0x28 | plasma grenades | 0 | as frag grenades |
+| 0x29 to 0x2B | reserved | 0 | 0 |
 
 The mode counts only on the Slayer engine (SWAT on any team setting,
 Infection with teams alone, Gun Game free for all alone). A reader that

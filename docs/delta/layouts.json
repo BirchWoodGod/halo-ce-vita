@@ -219,7 +219,32 @@
     {
      "at": 38,
      "name": "reserved",
-     "size": 6,
+     "default": 0
+    },
+    {
+     "at": 39,
+     "name": "frag_grenades",
+     "default": 0,
+     "range": [
+      0,
+      5
+     ],
+     "values": "0 the game's own count, else the count plus one (0 to 4); read by the host alone"
+    },
+    {
+     "at": 40,
+     "name": "plasma_grenades",
+     "default": 0,
+     "range": [
+      0,
+      5
+     ],
+     "values": "0 the game's own count, else the count plus one (0 to 4); read by the host alone"
+    },
+    {
+     "at": 41,
+     "name": "reserved",
+     "size": 3,
      "default": 0
     }
    ]

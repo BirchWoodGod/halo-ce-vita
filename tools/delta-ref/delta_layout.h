@@ -61,8 +61,14 @@ enum
 	DELTA_LAYOUT_OPTION_COUNTDOWN,
 	DELTA_LAYOUT_OPTION_ZOMBIE_SHIELDS,
 	DELTA_LAYOUT_OPTION_WEAPON_ORDER,
-	DELTA_LAYOUT_OPTION_MELEE_DEMOTES
-	/* (then 6 reserved bytes, 0) */
+	DELTA_LAYOUT_OPTION_MELEE_DEMOTES,
+	/* (a reserved byte, 0) */
+	DELTA_LAYOUT_OPTION_RESERVED_10,
+	/* the grenades of each kind a player spawns with, plus one: 0 the
+	game's own count, 1 to 5 a count of 0 to 4 */
+	DELTA_LAYOUT_OPTION_FRAG_GRENADES,
+	DELTA_LAYOUT_OPTION_PLASMA_GRENADES
+	/* (then 3 reserved bytes, 0) */
 };
 
 /* the join request's fill (a table's "join_request_fill": "zeros", or

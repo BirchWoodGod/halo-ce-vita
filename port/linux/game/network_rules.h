@@ -170,8 +170,21 @@ enum
 	NETWORK_RULES_OPTION_ZOMBIE_SHIELDS,
 	NETWORK_RULES_OPTION_WEAPON_ORDER,
 	NETWORK_RULES_OPTION_MELEE_DEMOTES,
-	/* (then 6 reserved bytes, 0) */
+	/* (a byte of OpenCE's this build leaves 0) */
+	NETWORK_RULES_OPTION_RESERVED_10,
+	/* Item Options' FRAG GRENADES and PLASMA GRENADES: the grenades of each
+	kind a player spawns with, as the count plus one, so the 0 an older
+	build leaves is the game's own count (OpenCE's bytes for them). The host
+	alone spawns players: a client reads them and does nothing with them */
+	NETWORK_RULES_OPTION_FRAG_GRENADES,
+	NETWORK_RULES_OPTION_PLASMA_GRENADES,
+	/* (then 3 reserved bytes, 0) */
 };
+
+/* the starting grenades bytes' values: 0 the game's own count, else one
+more than the count, 0 to 4 */
+#define NETWORK_RULES_STARTING_GRENADES_GAME 0
+#define NETWORK_RULES_STARTING_GRENADES_VALUES 6
 
 /* the mode byte: OpenCE's game types played on the Slayer engine, and
 Headhunter (OpenCE's 46: docs/modes.md) on the King engine */
