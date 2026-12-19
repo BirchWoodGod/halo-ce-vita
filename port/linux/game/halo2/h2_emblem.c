@@ -1218,6 +1218,19 @@ static void h2_emblem_armour_colours(long player_index, struct player_datum *pla
 	}
 	object->object.base_change_colors[2] = object->object.outgoing_change_colors[2] = primary;
 	object->object.base_change_colors[3] = object->object.outgoing_change_colors[3] = secondary;
+	if (getenv("HALO_H2_DEBUG"))
+	{
+		static long said[16];
+		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) & 15;
+
+		if (said[absolute] != player->unit_index)
+		{
+			said[absolute] = player->unit_index;
+			platform_log("h2 emblems: player %ld (local %d, colour %d) armour %.2f %.2f %.2f / %.2f %.2f %.2f", absolute,
+				(int)player->local_player_index, (int)player->network_player_data.primary_color_index,
+				primary.red, primary.green, primary.blue, secondary.red, secondary.green, secondary.blue);
+		}
+	}
 }
 
 /* ---------- the frame */
