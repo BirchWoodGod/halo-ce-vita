@@ -33,15 +33,18 @@ static int failures;
 
 /* the server's view: each update read onto the last */
 static struct ce_client_update server_view;
+static int server_updates;
 
 static void server_took(void *context, const struct ce_client_update *update)
 {
 	(void)context;
 	(void)update;
+	server_updates++;
 }
 
 static int server_reads(const unsigned char *payload, int length)
 {
+	server_updates = 0;
 	return ce_payload_read_client_updates(payload, length, &server_view, server_took, NULL);
 }
 
