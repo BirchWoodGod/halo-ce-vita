@@ -302,6 +302,7 @@ client's), world units */
 /* (hit_region_check) how far off the impact a head the client says it hit
 may be found (a hit on its edge), world units */
 #define REPORT_REGION_TOLERANCE 0.1f
+#define REPORT_REGION_PILL_RADIUS 0.25f
 /* (hit_explosion_check) how far an explosion's epicenter may be from the
 path the host had of the projectile (the client's own is fired from where
 it had the player), world units; and how far past where the host's went
@@ -3026,7 +3027,8 @@ static short distributed_region_ray(
 unless it is a material a hit does more on (a head) that the host does not
 find there: a ray along the shot through the impact on the host's copy of
 the target, and four more REPORT_REGION_TOLERANCE off it (a hit on the
-edge of the head). Not found, the hit lands where the host's ray did (a
+edge of the head), and a pill along it when none touches the target (a fat
+projectile's hit). Not found, the hit lands where the host's ray did (a
 body shot; with no material when the ray missed). TRUE when put right. */
 static boolean distributed_hit_region(
 	struct distributed_hit_report const *report,
@@ -3082,6 +3084,26 @@ static boolean distributed_hit_region(
 			point.z = impact.z + offset->k * sign;
 			if (distributed_region_ray(&instance, &point, &direction, length, &result) == *material_index)
 				return FALSE;
+		}
+		/* (no ray touched the target at all: a fat projectile's hit, a pill
+		as wide as REPORT_REGION_PILL_RADIUS along the line) */
+		if (host_material == NONE)
+		{
+			struct collision_model_test_pill_result pill;
+			real_point3d start;
+			real_vector3d vector;
+
+			start.x = impact.x - direction.i * length;
+			start.y = impact.y - direction.j * length;
+			start.z = impact.z - direction.k * length;
+			vector.i = direction.i * 2.0f * length;
+			vector.j = direction.j * 2.0f * length;
+			vector.k = direction.k * 2.0f * length;
+			if (collision_model_test_pill(&instance, &start, &vector, REPORT_REGION_PILL_RADIUS, &pill) &&
+				pill.bsp_result.material_index == *material_index)
+			{
+				return FALSE;
+			}
 		}
 		if (host_material != NONE)
 		{

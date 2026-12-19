@@ -104,6 +104,8 @@ long cinematic_stop(void);
 long cinematic_stop(void) { return 0; }
 long collision_model_instance_new(void);
 long collision_model_instance_new(void) { return 0; }
+long collision_model_test_pill(void);
+long collision_model_test_pill(void) { return 0; }
 long collision_model_test_vector(void);
 long collision_model_test_vector(void) { return 0; }
 long collision_test_vector(void);
