@@ -206,8 +206,16 @@ void platform_open_url(char const *url);
 capability, docs/delta/peer.md "Verified names") */
 int delta_peer_game_player_identity(int machine_index, int local_player, struct delta_peer_identity *identity);
 #endif
+short network_game_client_get_state(struct network_game_client *client, short *state_data);
 
 /* ---------- constants */
+
+/* the game client's state once its host took it in (network_client_manager.c's
+pregame; ingame and postgame after it) */
+enum
+{
+	MATCH_CLIENT_STATE_PREGAME = 2,
+};
 
 /* the panel's place, in the menus' 640x480 */
 enum
@@ -3417,7 +3425,11 @@ static void match_update(void)
 	if (guide.match_joining[0])
 	{
 		char invite[160];
-		boolean reached = global_network_game_client_get() != NULL && !global_network_game_server_get() &&
+		struct network_game_client *client = global_network_game_client_get();
+		/* (reached once the host took this machine in: its game's lobby or
+		the game itself, not a search or a join still waiting on the host) */
+		boolean reached = client != NULL && !global_network_game_server_get() &&
+			network_game_client_get_state(client, NULL) >= MATCH_CLIENT_STATE_PREGAME &&
 			p2p_joined_invite(invite, sizeof(invite)) && strstr(guide.match.join, invite) != NULL;
 
 		if (!guide.match_joined && reached)
@@ -3439,7 +3451,7 @@ static void match_update(void)
 			match_ticket_clear();
 			party_message_set("Couldn't reach the game.");
 		}
-		else if (guide.match_joined && !global_network_game_client_get())
+		else if (guide.match_joined && (!client || network_game_client_get_state(client, NULL) < MATCH_CLIENT_STATE_PREGAME))
 		{
 			/* (back from the game: the ticket was for that one alone) */
 			platform_log("Matchmaking: left the game");

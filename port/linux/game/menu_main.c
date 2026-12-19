@@ -16,8 +16,11 @@ the same history. This screen is up whenever that main menu is the screen
 up and nothing else of the overlay's is (menu_screens.c opens it), and goes
 when another screen of widgets opens over it; for a frame it steps aside
 when the menus' own work for the main menu is due (attract mode starting,
-an error to show), which only the screen of widgets does. The pointer picks a row, a
-click is A, a right click B.
+an error to show), which only the screen of widgets does. It also steps
+aside while Online Games is up over the main menu (a game found, a party's
+leader followed or an invite joined from outside it), whose join only goes
+on while it takes the frame. The pointer picks a row, a click is A, a right
+click B.
 */
 
 #include "halo_console_features.h"
@@ -49,6 +52,9 @@ boolean pc_menu_konami_event(boolean button, short index, short value);
 void pc_menu_konami_keys(void);
 boolean pc_menu_duct_tape_logo(int *drop);
 boolean ui_widget_port_main_menu_work(void);
+#ifdef HALO_GAME_BROWSER
+boolean browser_screen_active(void);
+#endif
 
 enum
 {
@@ -109,6 +115,10 @@ boolean menu_main_should_open(
 		menu_main.held = FALSE;
 		return FALSE;
 	}
+#ifdef HALO_GAME_BROWSER
+	if (browser_screen_active())
+		return FALSE;
+#endif
 	return menu_main_shown();
 }
 
@@ -139,6 +149,14 @@ static boolean main_process(
 		menu_screens_close();
 		return TRUE;
 	}
+#ifdef HALO_GAME_BROWSER
+	/* (Online Games opened over it: its join waits for its frame) */
+	if (browser_screen_active())
+	{
+		menu_screens_close();
+		return TRUE;
+	}
+#endif
 	if (ui_widget_port_main_menu_work())
 	{
 		menu_main.held = TRUE;
