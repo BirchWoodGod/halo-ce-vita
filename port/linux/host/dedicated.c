@@ -419,14 +419,54 @@ void dedicated_server_combat_settings(
 {
 	static struct server_settings none;
 	struct combat_log_settings combat;
+	struct
+	{
+		short setting;
+		int *value;
+	} const numbers[] = {
+		{ SERVER_SETTING_FLAG_FIRE_RATE, &combat.fire_rate_percent },
+		{ SERVER_SETTING_FLAG_DAMAGE, &combat.damage_percent },
+		{ SERVER_SETTING_FLAG_DISTANCE, &combat.distance_percent },
+		{ SERVER_SETTING_FLAG_FAST_KILLS, &combat.fast_kill_percent },
+		{ SERVER_SETTING_FLAG_FAST_KILLS_COUNT, &combat.fast_kill_count },
+		{ SERVER_SETTING_FLAG_FAST_KILLS_MINUTES, &combat.fast_kill_minutes },
+		{ SERVER_SETTING_FLAG_AIM_SNAP, &combat.aim_snap_degrees },
+		{ SERVER_SETTING_FLAG_FIRE_RATE_ACTION, &combat.actions[_combat_log_rule_fire_rate] },
+		{ SERVER_SETTING_FLAG_DAMAGE_ACTION, &combat.actions[_combat_log_rule_damage] },
+		{ SERVER_SETTING_FLAG_NO_SHOTS_ACTION, &combat.actions[_combat_log_rule_no_shots] },
+		{ SERVER_SETTING_FLAG_DISTANCE_ACTION, &combat.actions[_combat_log_rule_distance] },
+		{ SERVER_SETTING_FLAG_FAST_KILLS_ACTION, &combat.actions[_combat_log_rule_fast_kills] },
+		{ SERVER_SETTING_FLAG_AIM_SNAP_ACTION, &combat.actions[_combat_log_rule_aim_snap] },
+		{ SERVER_SETTING_FLAG_HEADSHOT_SHARE, &combat.headshot_share_percent },
+		{ SERVER_SETTING_FLAG_HEADSHOT_SHARE_HITS, &combat.headshot_share_hits },
+		{ SERVER_SETTING_FLAG_REFUSED_SHARE, &combat.refused_share_percent },
+		{ SERVER_SETTING_FLAG_NO_SIGHT, &combat.no_sight_distance },
+		{ SERVER_SETTING_FLAG_KILLS_PER_MINUTE, &combat.kills_per_minute },
+		{ SERVER_SETTING_FLAG_HEADSHOT_SHARE_ACTION, &combat.actions[_combat_log_rule_headshot_share] },
+		{ SERVER_SETTING_FLAG_REFUSED_SHARE_ACTION, &combat.actions[_combat_log_rule_refused_share] },
+		{ SERVER_SETTING_FLAG_NO_SIGHT_ACTION, &combat.actions[_combat_log_rule_no_sight] },
+		{ SERVER_SETTING_FLAG_KILLS_PER_MINUTE_ACTION, &combat.actions[_combat_log_rule_kills_per_minute] },
+		{ SERVER_SETTING_FLAG_BAN_MINUTES, &combat.ban_minutes },
+	};
 	long days;
+	long index;
 
 	if (!settings)
 		settings = &none;
 	/* (each the environment's, else the settings file's, else its default:
-	the log on, its files kept 90 days) */
+	combat_log_default_settings', the log and the flags on, every action
+	none) */
 	combat_log_default_settings(&combat);
 	combat.enabled = setting_flag("HALO_DEDICATED_COMBAT_LOG", settings, SERVER_SETTING_COMBAT_LOG, TRUE);
+	combat.flags = setting_flag("HALO_DEDICATED_COMBAT_FLAGS", settings, SERVER_SETTING_COMBAT_FLAGS, TRUE);
+	combat.no_shots = setting_flag("HALO_DEDICATED_FLAG_NO_SHOTS", settings, SERVER_SETTING_FLAG_NO_SHOTS, TRUE);
+	for (index = 0; index < (long)NUMBEROF(numbers); index++)
+	{
+		struct server_setting const *row = &server_settings_table[numbers[index].setting];
+		long value = setting_number(row->environment, settings, numbers[index].setting, *numbers[index].value);
+
+		*numbers[index].value = (int)PIN(value, row->minimum, row->maximum);
+	}
 	days = setting_number("HALO_DEDICATED_COMBAT_LOG_DAYS", settings, SERVER_SETTING_COMBAT_LOG_DAYS, 90);
 	server_combat_configure(&combat, (int)PIN(days, 0, 3650));
 }
@@ -819,12 +859,26 @@ static void initialize(
 			error(_error_silent, "dedicated: no limit on the machines from one internet address");
 	}
 #ifdef HALO_SERVER
-	/* the combat log (server_combat.h): on unless set off */
+	/* the combat log and its flags (server_combat.h): the log and the flags
+	on unless set off, every action none unless set */
 	dedicated_server_combat_settings(&settings);
-	if (!combat_log_settings_get()->enabled)
-		error(_error_silent, "dedicated: no combat log (combat_log is off)");
-	else
-		error(_error_silent, "dedicated: combat log on (logs/combat.log, kept %d days)", server_combat_keep_days());
+	{
+		struct combat_log_settings const *combat = combat_log_settings_get();
+
+		if (!combat->enabled)
+			error(_error_silent, "dedicated: no combat log (combat_log is off)");
+		else
+		{
+			long rule;
+			int acting = 0;
+
+			for (rule = 0; rule < NUMBER_OF_COMBAT_LOG_RULES; rule++)
+				acting += combat->actions[rule] != _combat_log_action_none;
+			error(_error_silent, "dedicated: combat log on (logs/combat.log, kept %d days), flags %s%s",
+				server_combat_keep_days(), combat->flags ? "on" : "off",
+				combat->flags && acting ? ", some act (kick or ban)" : combat->flags ? ", logged only" : "");
+		}
+	}
 #endif
 	/* the betrayal and AFK limits (server_conduct.h): off unless set */
 	{

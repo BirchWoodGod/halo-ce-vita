@@ -44,7 +44,7 @@ day's further lines are dropped). A file left from before a restart is renamed b
 the day it was last written.
 
 Each line is one JSON object, written as it happens (`jq` reads them:
-`jq -c 'select(.event == "kill")' logs/combat-*.log logs/combat.log`).
+`jq -c 'select(.event == "suspect")' logs/combat-*.log logs/combat.log`).
 New keys may be added to a line; none is renamed or removed.
 
 ## The lines
@@ -53,7 +53,7 @@ Every line begins with:
 
 | Key | What it is |
 | --- | --- |
-| `event` | `game`, `join`, `rename`, `leave`, `kill`, `minute`, `reports`, `no_sight`, `refused`, `evidence` or `score` |
+| `event` | `game`, `join`, `rename`, `leave`, `kill`, `minute`, `reports`, `no_sight`, `refused`, `evidence`, `score` or `suspect` |
 | `time` | UTC, to the second (`2026-12-18T21:04:55Z`) |
 | `game` | The game's number since the server started |
 | `tick` | The game's tick (30 a second) |
@@ -165,6 +165,47 @@ The server refused hits a client reported, or other messages from it
 once a second for a machine: `machine`, `player` (its first player),
 `kind` (what was refused) and `count` (how many since the last line).
 
+### suspect
+
+A [flag](#flags) fired: `rule`, `player`, `evidence` (what the server saw,
+in words), `more` (the times the rule fired again for the player since the
+last line: a rule writes a line at most once every 10 seconds a player),
+and `action` (`none`, `kick` or `ban`).
+
+## Flags
+
+The server looks for play that no weapon could make, and writes a
+`suspect` line when it sees some. It writes the same to `cheaters.txt`,
+marked `suspect (rule, not dropped)`. A flag does nothing more unless you
+give its rule an action. Bots are never flagged.
+
+The flags are on by default, and every action is `0` (none). Each rule's
+threshold is a setting; `0` turns the rule off. `combat_flags = false`
+turns all of them off.
+
+| Rule | Setting | Default | It fires when |
+| --- | --- | --- | --- |
+| `fire_rate` | `flag_fire_rate` | `150` | A player pulls a trigger faster than the weapon's rate allows, this percent of it, in one second (at least 3 pulls); or hits players with more projectiles than they fired |
+| `damage` | `flag_damage` | `300` | One hit does more than this percent of the most the damage's tag says it can do in one hit (a headshot that kills outright is never counted; a fair 16-bot game showed hits of up to twice the tag's figure) |
+| `no_shots` | `flag_no_shots` | `true` | A bullet or projectile hits with no shot from the player in the 3 seconds before |
+| `distance` | `flag_distance` | `125` | A kill comes from past this percent of the projectile's range (2 units allowed) |
+| `fast_kills` | `flag_fast_kills` | `50` | A kill is faster than this percent of the `least_time` the weapon needs for it, `flag_fast_kills_count` times (`3`) in `flag_fast_kills_minutes` (`5`) |
+| `aim_snap` | `flag_aim_snap` | `90` | A headshot kill comes just after the aim turned this many degrees in one tick, onto the victim |
+| `headshot_share` | `flag_headshot_share`, `flag_headshot_share_hits` | `80`, `20` | More than this percent of a machine's reported hits in a minute are headshots, over at least that many hits |
+| `refused_share` | `flag_refused_share` | `30` | More than this percent of a machine's hit reports in 20 seconds are refused (at least 10 reports) |
+| `no_sight` | `flag_no_sight` | `30` | A reported hit with no line of sight comes from farther than this many world units |
+| `kills_per_minute` | `flag_kills_per_minute` | `15` | A player makes more kills than this in a minute |
+
+Each rule's action is `flag_<rule>_action`: `0` nothing, `1` kick, `2`
+ban. A ban goes through the server's own bans (`sv_ban`, with the
+player's hardware ID) for `flag_ban_minutes` minutes (`0`, the default:
+for good). An action is recorded in `control_audit.log` as the
+`combat flags`.
+
+A rule's threshold leaves room for lag, a lost packet and the game's own
+rounding. A flag is evidence to look at, not proof: read the player's
+`kill` and `minute` lines around it before acting on it.
+
 ## Settings
 
 Set in `admin/settings.toml` or by `sv_set` (each takes effect at once),
@@ -174,6 +215,17 @@ or in the environment (which wins):
 | --- | --- | --- |
 | `combat_log` | `HALO_DEDICATED_COMBAT_LOG` | `true` |
 | `combat_log_days` | `HALO_DEDICATED_COMBAT_LOG_DAYS` | `90` (0 to 3650; 0: kept for ever) |
+| `combat_flags` | `HALO_DEDICATED_COMBAT_FLAGS` | `true` |
+| `flag_fire_rate`, `flag_damage`, `flag_distance` | `HALO_DEDICATED_FLAG_FIRE_RATE`, `_DAMAGE`, `_DISTANCE` | `150`, `300`, `125` (percent, 0 to 1000) |
+| `flag_no_shots` | `HALO_DEDICATED_FLAG_NO_SHOTS` | `true` |
+| `flag_fast_kills`, `flag_fast_kills_count`, `flag_fast_kills_minutes` | `HALO_DEDICATED_FLAG_FAST_KILLS`, `_COUNT`, `_MINUTES` | `50`, `3`, `5` |
+| `flag_aim_snap` | `HALO_DEDICATED_FLAG_AIM_SNAP` | `90` (degrees, 0 to 180) |
+| `flag_headshot_share`, `flag_headshot_share_hits` | `HALO_DEDICATED_FLAG_HEADSHOT_SHARE`, `_HITS` | `80` (percent), `20` |
+| `flag_refused_share` | `HALO_DEDICATED_FLAG_REFUSED_SHARE` | `30` (percent) |
+| `flag_no_sight` | `HALO_DEDICATED_FLAG_NO_SIGHT` | `30` (world units) |
+| `flag_kills_per_minute` | `HALO_DEDICATED_FLAG_KILLS_PER_MINUTE` | `15` |
+| `flag_<rule>_action` | `HALO_DEDICATED_FLAG_<RULE>_ACTION` | `0` (0 nothing, 1 kick, 2 ban) |
+| `flag_ban_minutes` | `HALO_DEDICATED_FLAG_BAN_MINUTES` | `0` (for good) |
 
 ## Its cost
 

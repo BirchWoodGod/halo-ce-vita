@@ -2,12 +2,13 @@
 COMBAT_LOG_TEST.C
 
 Tests of the dedicated server's combat log (port/linux/host/combat_log.c)
-and its file (server/platform/combat_log_file.c): the kill, minute, join,
-reports, evidence and score lines and what they say, JSON strings, and
-the file's turning over by day and size, its days kept and its mode. Built
-and run by tools/test_server_combat.py (with AddressSanitizer and
-UndefinedBehaviorSanitizer where the compiler has them); exits nonzero on
-a failure.
+and its file (server/platform/combat_log_file.c): the kill and minute
+lines and what they say, a game played fairly flagging nothing, each
+suspicion rule firing on the play it is for (and its line limited), a bot
+never flagged, JSON strings, and the file's turning over by day and size,
+its days kept and its mode. Built and run by tools/test_server_combat.py
+(with AddressSanitizer and UndefinedBehaviorSanitizer where the compiler
+has them); exits nonzero on a failure.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -45,10 +46,13 @@ static int checks;
 enum
 {
 	LINES_KEPT = 512,
+	SUSPECTS_KEPT = 64,
 };
 
 static char lines[LINES_KEPT][COMBAT_LOG_LINE_SIZE];
 static int line_count;
+static struct combat_log_suspect suspects[SUSPECTS_KEPT];
+static int suspect_count;
 
 static void sink(void *context, char const *line, int length)
 {
@@ -58,9 +62,17 @@ static void sink(void *context, char const *line, int length)
 		snprintf(lines[line_count++], COMBAT_LOG_LINE_SIZE, "%s", line);
 }
 
+static void suspect_sink(void *context, struct combat_log_suspect const *suspect)
+{
+	(void)context;
+	if (suspect_count < SUSPECTS_KEPT)
+		suspects[suspect_count++] = *suspect;
+}
+
 static void forget_output(void)
 {
 	line_count = 0;
+	suspect_count = 0;
 }
 
 /* the last line of an event, NULL for none */
@@ -86,6 +98,15 @@ static int count_lines(char const *event)
 	snprintf(key, sizeof(key), "{\"event\": \"%s\"", event);
 	for (index = 0; index < line_count; index++)
 		count += !strncmp(lines[index], key, strlen(key));
+	return count;
+}
+
+static int count_suspects(int rule, int slot)
+{
+	int index, count = 0;
+
+	for (index = 0; index < suspect_count; index++)
+		count += suspects[index].rule == rule && suspects[index].slot == slot;
 	return count;
 }
 
@@ -160,7 +181,7 @@ static void hit(int attacker, int victim, int headshot, float amount, float most
 	h.kind = _combat_log_kind_bullet;
 	h.headshot = headshot;
 	h.amount = amount;
-	(void)most;
+	h.most = most;
 	h.distance = distance;
 	h.killing = killing;
 	combat_log_hit(&h);
@@ -180,7 +201,7 @@ static void kill(int killer, int victim, float aim_error)
 static void new_game(struct combat_log_settings const *settings)
 {
 	combat_log_configure(settings);
-	combat_log_set_sink(sink, NULL);
+	combat_log_set_sinks(sink, suspect_sink, NULL);
 	at(0);
 	combat_log_game("bloodgulch", "slayer");
 	player(0, "Alpha", _combat_log_client_delta);
@@ -253,6 +274,7 @@ static void test_fair_game(void)
 	/* (a minute of them: nothing flagged) */
 	for (round = 0; round < 24; round++)
 		fair_pistol_kill(round & 1, (round & 1) ^ 1, 60 + round * 45);
+	CHECK(suspect_count == 0);
 	/* each player's minute, once it is up */
 	forget_output();
 	at(60 * COMBAT_LOG_TICKS_PER_SECOND + 1);
@@ -277,7 +299,7 @@ static void test_fair_game(void)
 	CHECK(last_line("kill") && strstr(last_line("kill"), "\"suicide\": true") &&
 		strstr(last_line("kill"), "\"killer\": null"));
 	kill(-1, 0, -1.0f);
-	CHECK(count_lines("kill") == 2);
+	CHECK(count_lines("kill") == 2 && suspect_count == 0);
 	/* an assault rifle held down: 15 a second is its rate */
 	forget_output();
 	{
@@ -290,6 +312,7 @@ static void test_fair_game(void)
 			hit(0, 1, 0, 0.05f, 0.5f, 20.0f, 0);
 		}
 	}
+	CHECK(suspect_count == 0);
 	/* a shotgun's pellets: fifteen hits of one pull */
 	forget_output();
 	at(6000);
@@ -300,6 +323,192 @@ static void test_fair_game(void)
 		for (pellet = 0; pellet < 15; pellet++)
 			hit(0, 1, 0, 0.05f, 0.5f, 3.0f, 0);
 	}
+	CHECK(suspect_count == 0);
+}
+
+static void test_rules(void)
+{
+	struct combat_log_settings settings;
+	long tick;
+	int index;
+
+	combat_log_default_settings(&settings);
+	settings.actions[_combat_log_rule_damage] = _combat_log_action_ban;
+
+	/* fire rate: the pistol pulled every tick */
+	forget_output();
+	new_game(&settings);
+	for (tick = 100; tick < 130; tick++)
+	{
+		at(tick);
+		combat_log_shot(0, &pistol, 1);
+	}
+	CHECK(count_suspects(_combat_log_rule_fire_rate, 0) == 1);
+	CHECK(count_lines("suspect") == 1);
+	CHECK(last_line("suspect") && well_formed(last_line("suspect")) &&
+		strstr(last_line("suspect"), "\"rule\": \"fire_rate\"") && strstr(last_line("suspect"), "\"action\": \"none\""));
+	/* (and again within ten seconds: counted, no line, until the next) */
+	for (tick = 130; tick < 160; tick++)
+	{
+		at(tick);
+		combat_log_shot(0, &pistol, 1);
+	}
+	CHECK(count_suspects(_combat_log_rule_fire_rate, 0) == 1);
+	at(160 + 11 * COMBAT_LOG_TICKS_PER_SECOND);
+	for (index = 0; index < 10; index++)
+		combat_log_shot(0, &pistol, 1);
+	CHECK(count_suspects(_combat_log_rule_fire_rate, 0) == 2);
+	CHECK(last_line("suspect") && !strstr(last_line("suspect"), "\"more\": 0"));
+
+	/* hits with no projectiles to match: a burst of reports */
+	forget_output();
+	new_game(&settings);
+	at(300);
+	combat_log_shot(1, &pistol, 1);
+	for (index = 0; index < 8; index++)
+		hit(1, 0, 0, 0.2f, 2.0f, 20.0f, 0);
+	CHECK(count_suspects(_combat_log_rule_fire_rate, 1) == 1);
+
+	/* damage past what one hit can, with its action */
+	forget_output();
+	new_game(&settings);
+	at(400);
+	combat_log_shot(1, &pistol, 1);
+	hit(1, 0, 0, 5.0f, 1.0f, 20.0f, 1);
+	CHECK(count_suspects(_combat_log_rule_damage, 1) == 1);
+	CHECK(suspect_count && suspects[0].action == _combat_log_action_ban);
+	/* (a headshot that kills outright is the game's own) */
+	forget_output();
+	at(420);
+	combat_log_shot(1, &pistol, 1);
+	hit(1, 3, 1, 5.0f, 1.0f, 20.0f, 1);
+	CHECK(count_suspects(_combat_log_rule_damage, 1) == 0);
+
+	/* a kill with no shot seen */
+	forget_output();
+	new_game(&settings);
+	at(500);
+	hit(1, 0, 0, 1.0f, 2.0f, 20.0f, 1);
+	kill(1, 0, 3.0f);
+	CHECK(count_suspects(_combat_log_rule_no_shots, 1) == 1);
+	CHECK(last_line("kill") && strstr(last_line("kill"), "\"shots\": 0"));
+
+	/* ... nor one whose shot the server saw only after the first hit */
+	forget_output();
+	new_game(&settings);
+	at(510);
+	hit(1, 0, 0, 1.0f, 2.0f, 20.0f, 0);
+	at(512);
+	combat_log_shot(1, &assault_rifle, 1);
+	at(515);
+	hit(1, 0, 0, 1.0f, 2.0f, 20.0f, 1);
+	kill(1, 0, 3.0f);
+	CHECK(count_suspects(_combat_log_rule_no_shots, 1) == 0);
+
+	/* ... but not one whose first shots were pushed out of the kept ones
+	(a long fight: the first hit long ago, many shots since) */
+	forget_output();
+	new_game(&settings);
+	at(520);
+	combat_log_shot(1, &assault_rifle, 1);
+	at(530);
+	hit(1, 0, 0, 1.0f, 2.0f, 20.0f, 0);
+	{
+		int shot;
+
+		for (shot = 0; shot < 80; shot++)
+		{
+			at(540 + shot * 3);
+			combat_log_shot(1, &assault_rifle, 1);
+		}
+	}
+	hit(1, 0, 0, 1.0f, 2.0f, 20.0f, 1);
+	kill(1, 0, 3.0f);
+	CHECK(count_suspects(_combat_log_rule_no_shots, 1) == 0);
+
+	/* a kill from beyond the weapon's range */
+	forget_output();
+	new_game(&settings);
+	at(600);
+	combat_log_shot(0, &shotgun, 15);
+	hit(0, 1, 0, 1.0f, 2.0f, 200.0f, 1);
+	kill(0, 1, 1.0f);
+	CHECK(count_suspects(_combat_log_rule_distance, 0) == 1);
+
+	/* kills faster than the weapon, three in five minutes */
+	forget_output();
+	new_game(&settings);
+	for (index = 0; index < 3; index++)
+	{
+		int shot;
+
+		at(1000 + index * 300);
+		for (shot = 0; shot < 5; shot++)
+		{
+			combat_log_shot(0, &pistol, 1);
+			hit(0, 1, shot == 4, 0.25f, 2.0f, 20.0f, shot == 4);
+		}
+		kill(0, 1, 1.0f);
+		player(1, "Bravo", _combat_log_client_legacy);
+		CHECK(count_suspects(_combat_log_rule_fast_kills, 0) == (index == 2));
+	}
+
+	/* a snap onto the head */
+	forget_output();
+	new_game(&settings);
+	for (tick = 2000; tick < 2010; tick++)
+	{
+		at(tick);
+		combat_log_aim(0, tick < 2008 ? 1.0f : 0.0f, tick < 2008 ? 0.0f : 1.0f, 0.0f);
+	}
+	combat_log_shot(0, &pistol, 1);
+	hit(0, 1, 1, 1.0f, 2.0f, 20.0f, 1);
+	kill(0, 1, 1.0f);
+	CHECK(count_suspects(_combat_log_rule_aim_snap, 0) == 1);
+	CHECK(last_line("kill") && strstr(last_line("kill"), "\"largest_turn\": 90.0"));
+	/* (the same turn, a body shot: none) */
+	forget_output();
+	player(1, "Bravo", _combat_log_client_legacy);
+	for (tick = 3000; tick < 3010; tick++)
+	{
+		at(tick);
+		combat_log_aim(0, tick < 3008 ? 1.0f : 0.0f, tick < 3008 ? 0.0f : 1.0f, 0.0f);
+	}
+	combat_log_shot(0, &pistol, 1);
+	hit(0, 1, 0, 1.0f, 2.0f, 20.0f, 1);
+	kill(0, 1, 1.0f);
+	CHECK(count_suspects(_combat_log_rule_aim_snap, 0) == 0);
+
+	/* a bot: never flagged */
+	forget_output();
+	new_game(&settings);
+	for (tick = 100; tick < 130; tick++)
+	{
+		at(tick);
+		combat_log_shot(2, &pistol, 1);
+	}
+	at(140);
+	hit(2, 0, 0, 5.0f, 1.0f, 20.0f, 1);
+	kill(2, 0, 1.0f);
+	CHECK(suspect_count == 0);
+
+	/* the flags off: no rule looked at */
+	settings.flags = 0;
+	forget_output();
+	new_game(&settings);
+	at(500);
+	hit(1, 0, 0, 9.0f, 1.0f, 900.0f, 1);
+	kill(1, 0, 1.0f);
+	CHECK(suspect_count == 0 && count_lines("kill") == 1);
+	/* ... and a threshold of 0 turns its rule off */
+	combat_log_default_settings(&settings);
+	settings.no_shots = 0;
+	forget_output();
+	new_game(&settings);
+	at(500);
+	hit(1, 0, 0, 1.0f, 2.0f, 20.0f, 1);
+	kill(1, 0, 1.0f);
+	CHECK(count_suspects(_combat_log_rule_no_shots, 1) == 0);
 }
 
 static void test_refused_and_names(void)
@@ -318,6 +527,7 @@ static void test_refused_and_names(void)
 	CHECK(!strcmp(out, "\"Bot \\\"C\\\"\\u000a\\u0001\""));
 	CHECK(combat_log_json_string("toolong", out, 5) == -1);
 	CHECK(combat_log_json_string("", out, 3) == 2 && !strcmp(out, "\"\""));
+	CHECK(!strcmp(combat_log_rule_name(_combat_log_rule_aim_snap), "aim_snap"));
 	CHECK(!strcmp(combat_log_client_name(99), "unknown"));
 	/* (out-of-range slots are let be) */
 	combat_log_player_seen(-1, NULL, 0);
@@ -376,17 +586,21 @@ static void test_reports_and_players(void)
 				h.kind = _combat_log_kind_bullet;
 				h.headshot = 1;
 				h.amount = 0.3f;
+				h.most = 2.0f;
 				h.distance = 20.0f;
 				h.reported = 1;
 				combat_log_hit(&h);
 			}
 		}
 	}
+	CHECK(count_suspects(_combat_log_rule_refused_share, 9) == 1);
+	CHECK(last_line("suspect") && strstr(last_line("suspect"), "hit reports refused"));
 	/* (one without a line of sight, from far: its line and the flag) */
 	combat_log_report(9, 9, "weapons\\pistol\\bullet", 0, 1, NULL, 1, 64.0f);
 	line = last_line("no_sight");
 	CHECK(line && well_formed(line) && strstr(line, "\"verdict\": \"taken\"") && strstr(line, "\"distance\": 64.00") &&
 		strstr(line, "\"target\": {\"slot\": 0"));
+	CHECK(count_suspects(_combat_log_rule_no_sight, 9) == 1);
 	combat_log_report(9, 9, "weapons\\pistol\\bullet", 0, 1, NULL, 1, 10.0f);
 	CHECK(count_lines("no_sight") == 1);
 	/* the minute: its reports line, the headshot share (8 of 8: fewer
@@ -397,6 +611,7 @@ static void test_reports_and_players(void)
 	CHECK(line && well_formed(line) && strstr(line, "\"span\": \"minute\"") && strstr(line, "\"reports\": 32") &&
 		strstr(line, "\"refused\": 22") && strstr(line, "\"reasons\": {\"rate\": 22}") &&
 		strstr(line, "\"headshot_share\": 1.000") && strstr(line, "\"no_sight_taken\": 2"));
+	CHECK(count_suspects(_combat_log_rule_headshot_share, 9) == 0);
 	for (index = 0; index < 20; index++)
 	{
 		struct combat_log_hit h;
@@ -408,10 +623,12 @@ static void test_reports_and_players(void)
 		h.headshot = 1;
 		h.reported = 1;
 		h.amount = 0.1f;
+		h.most = 2.0f;
 		combat_log_hit(&h);
 	}
 	at(3000 + 122 * COMBAT_LOG_TICKS_PER_SECOND);
 	combat_log_update();
+	CHECK(count_suspects(_combat_log_rule_headshot_share, 9) == 1);
 	/* kills per minute: 16 */
 	for (index = 0; index < 16; index++)
 	{
@@ -419,6 +636,7 @@ static void test_reports_and_players(void)
 		kill(9, 1, -1.0f);
 		player(1, "Bravo", _combat_log_client_legacy);
 	}
+	CHECK(count_suspects(_combat_log_rule_kills_per_minute, 9) == 1);
 	/* evidence, the scoreboard, a leave */
 	combat_log_evidence(9, 9, "game_end", 3, names, counts);
 	line = last_line("evidence");
@@ -566,6 +784,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	test_fair_game();
+	test_rules();
 	test_refused_and_names();
 	test_reports_and_players();
 	test_file(folder);
