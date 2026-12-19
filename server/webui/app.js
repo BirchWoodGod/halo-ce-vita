@@ -406,6 +406,7 @@
     maps: loadMaps,
     reports: loadReports,
     bans: loadBans,
+    history: loadHistory,
     log: loadLog,
     playlists: loadPlaylists,
     settings: loadSettings,
@@ -731,6 +732,7 @@
       }
       if (can(0x004)) actions.append(button('Kick', 'small', () => kick(player)));
       if (can(0x008)) actions.append(button('Ban', 'small danger', () => ban(player)));
+      if (can(0x010)) actions.append(button('History', 'small', () => showHistory(String(player.number))));
       row.append(
         element('td', player.number, 'num'),
         element('td', player.name),
@@ -1017,6 +1019,73 @@
     } catch (error) {
       failed(error);
     }
+  }
+
+  // ---------- join history (sv_history)
+
+  let historyAsked = '';
+
+  function showHistory(text) {
+    $('history-query').value = text;
+    historyAsked = text;
+    select('history');
+  }
+
+  function historyTime(seconds) {
+    return new Date(seconds * 1000).toLocaleString();
+  }
+
+  async function loadHistory() {
+    const results = $('history-results');
+    if (!historyAsked) {
+      $('history-count').textContent = '';
+      $('history-state').textContent = '';
+      results.replaceChildren();
+      return;
+    }
+    let data;
+    try {
+      data = await query('sv_history ' + quote(historyAsked));
+    } catch (error) {
+      results.replaceChildren();
+      $('history-count').textContent = '';
+      $('history-state').textContent = error.message;
+      return;
+    }
+    $('history-count').textContent = String(data.count);
+    $('history-state').textContent = data.count ? historyAsked + ': ' + data.count + (data.count === 1 ? ' machine' : ' machines') +
+      ' in the last ' + data.days + ' days, newest first' + (data.count > data.machines.length ? ' (' + data.machines.length + ' shown)' : '') + '.' :
+      'No joins of ' + historyAsked + ' in the last ' + data.days + ' days.';
+    results.replaceChildren(...data.machines.map((machine, index) => {
+      const block = element('div', null, 'history-machine');
+      const heading = element('h3', 'Machine ' + (index + 1));
+      const facts = element('p', 'Hardware id ' + (machine.hwid || 'none') + ', address ' + machine.address +
+        (machine.addresses > 1 ? ' (and ' + (machine.addresses - 1) + ' before)' : '') + ', ' + machine.joins +
+        (machine.joins === 1 ? ' join, ' : ' joins, ') + historyTime(machine.first) + ' to ' + historyTime(machine.last) + '.', 'hint');
+      const address = button('Same address', 'small', () => showHistory(machine.address));
+      const table = element('table');
+      const head = element('thead');
+      const headRow = element('tr');
+      ['Name', 'Client', 'Joins', 'Last', 'Version', ''].forEach((text) => headRow.append(element('th', text)));
+      head.append(headRow);
+      const body = element('tbody');
+      machine.names.forEach((used) => {
+        const row = element('tr');
+        const client = used.client === 'delta' ? (used.handle ? 'Delta, verified as ' + used.handle : 'Delta') :
+          used.client === 'legacy' ? 'Legacy' : used.client === 'ce' ? 'Custom Edition' : used.client;
+        const actions = element('td', null, 'actions');
+        actions.append(button('Look up', 'small', () => showHistory(used.name)));
+        row.append(element('td', used.name), element('td', client), element('td', used.joins, 'num'),
+          element('td', historyTime(used.last)), element('td', used.version || '-'), actions);
+        body.append(row);
+      });
+      table.append(head, body);
+      const wrap = element('div', null, 'table-wrap');
+      wrap.append(table);
+      block.append(heading, facts, address, wrap);
+      if (machine.more_names) block.append(element('p', 'More names than shown.', 'hint'));
+      return block;
+    }));
   }
 
   // ---------- log
@@ -1610,6 +1679,11 @@
     $('first-run-link-go').addEventListener('click', firstRunLink);
     $('first-run-done').addEventListener('click', () => firstRunDone('status'));
     $('set-form').addEventListener('submit', saveSetting);
+    $('history-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      historyAsked = $('history-query').value.trim();
+      refresh(false);
+    });
     $('say-form').addEventListener('submit', async (event) => {
       event.preventDefault();
       try {

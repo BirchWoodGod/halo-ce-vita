@@ -11,6 +11,12 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- Join history: with `join_history` on, each player who joins or changes
+  their name is kept in `join_history.txt` (name, hardware id, address,
+  client and version), readable by the server's account alone, for 90 days
+  (`join_history_days`). `sv_history` and the panel's History tab show
+  every name a machine used and every machine a name was used from.
+  Addresses show only as tags. Off unless set.
 - An original Xbox on a PAL (50 Hz) TV is no longer kicked and banned for a
   speed hack: its game runs at 60/50 of time, which the server now allows
   for an Xbox. Real speed hacks, on an Xbox or anything else, are still

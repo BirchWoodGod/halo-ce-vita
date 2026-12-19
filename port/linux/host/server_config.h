@@ -376,6 +376,11 @@ enum
 	ce_welcome and opence_welcome_text in its place for theirs when set
 	(port/linux/game/chat.h): off unless set */
 	SERVER_SETTING_WELCOME_EVERYONE,
+	/* each join kept in join_history.txt, with the machine's hardware id
+	and address (server_joins.h): off unless set; and how many days a line
+	is kept */
+	SERVER_SETTING_JOIN_HISTORY,
+	SERVER_SETTING_JOIN_HISTORY_DAYS,
 	/* the combat log (server_combat.h, server/docs/combat.md): written at
 	all (on unless set off), and the days its files are kept */
 	SERVER_SETTING_COMBAT_LOG,

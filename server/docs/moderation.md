@@ -26,6 +26,7 @@ and OpenCE players are kicked and banned like anyone else.
 | Ban for up to 7 days (`sv_ban <player> 2h`) | yes | yes | yes |
 | Ban for longer, or for ever (`sv_ban`, `sv_ban_account`) | | yes | yes |
 | Unban (`sv_unban`) | | yes | yes |
+| Join history (`sv_history`) | | yes | yes |
 | Maps and playlists (`sv_map`, `sv_mapcycle_next`, `sv_end_game`, `sv_playlist_*`) | | yes | yes |
 | Settings and game types (`sv_name`, `sv_maxplayers`, `sv_set`, `sv_gametype_*`) | | yes | yes |
 | Invite moderators to the control panel | | yes | yes |
@@ -224,6 +225,41 @@ player is safe to send to other servers. A player who proves neither (an
 OpenCE player, or a Chupathingy player who hasn't verified) isn't matched
 by any shared list. Your own `bans.txt` still bans them here by hardware ID
 or address, as always.
+
+### Join history
+
+Players who cheat often come back under a new name, from the same machine.
+With `join_history` on (`HALO_DEDICATED_JOIN_HISTORY=true`, or
+`sv_set join_history true`), the server keeps a line for each player who
+joins, or changes their name, in `join_history.txt` in the data folder:
+when, the name, the machine's hardware ID and address, the client (Delta,
+with the account it proved, Legacy, or Custom Edition) and its version.
+Computer players aren't kept. It's off unless you turn it on.
+
+The file is readable by the server's account alone, and keeps each line for
+`join_history_days` (90 unless set, up to 365). Older lines are dropped when
+the server starts, and every few hours after that while nobody is playing.
+
+`sv_history` (admins and up; the panel's History tab) answers two
+questions at once:
+
+- **Every name this machine used:** `sv_history 3` (a player's number from
+  `sv_players`) or `sv_history <hardware id>`.
+- **Every machine this name was used from:** `sv_history ifty`, the whole
+  name in any case.
+
+A machine is matched by its hardware ID, or by an address it came from, so
+a machine with no hardware ID (a Mac) is found too, and so is a second
+machine that came from the same address. Each machine shows its names, how
+many times each joined, when, and with which client. Addresses show only as
+a tag (`addr#3f2a9c`): the same for the same address until the server
+restarts, never the address. `sv_history addr#3f2a9c` lists everyone who
+came from it. The address itself stays in the file, for whoever runs the
+server: keep the file private, as you keep `bans.txt`.
+
+Players sharing an address (a household, a dorm, a carrier NAT) show up
+together. Treat a shared address as a lead, and the hardware ID as the
+stronger match.
 
 ### The combat log
 

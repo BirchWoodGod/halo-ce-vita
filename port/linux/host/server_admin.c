@@ -83,6 +83,10 @@ boolean host_rules_host_air_turn_aim(void);
 int server_bans_sharing(void);
 void server_bans_set_sharing(int sharing);
 #endif
+#ifdef HALO_SERVER
+/* (the join history's, server_identity.h) */
+#include "server_identity.h"
+#endif
 /* (the limit on machines of one address, port/linux/game/network_distributed.c) */
 void network_distributed_set_address_limit(long maximum);
 long network_distributed_address_limit(void);
@@ -1770,6 +1774,10 @@ static void setting_now(
 	case SERVER_SETTING_CE_JOINS: snprintf(text, (size_t)size, "%s", server_gamespy_joins() ? "true" : "false"); break;
 	case SERVER_SETTING_CE_WELCOME: snprintf(text, (size_t)size, "%s", server_ce_welcome()); break;
 	case SERVER_SETTING_BAN_SHARE: snprintf(text, (size_t)size, "%s", server_bans_sharing() ? "true" : "false"); break;
+	case SERVER_SETTING_JOIN_HISTORY:
+		snprintf(text, (size_t)size, "%s", server_identity_join_history() ? "true" : "false");
+		break;
+	case SERVER_SETTING_JOIN_HISTORY_DAYS: snprintf(text, (size_t)size, "%ld", server_identity_join_history_days()); break;
 	case SERVER_SETTING_COMBAT_LOG:
 	case SERVER_SETTING_COMBAT_LOG_DAYS:
 	case SERVER_SETTING_COMBAT_FLAGS:
@@ -1902,6 +1910,7 @@ static boolean setting_applies_now(
 		setting == SERVER_SETTING_LATE_JOIN_HOLD || setting == SERVER_SETTING_BAN_SHARE ||
 		setting == SERVER_SETTING_OPENCE_WELCOME || setting == SERVER_SETTING_OPENCE_WELCOME_TEXT ||
 		setting == SERVER_SETTING_WELCOME_EVERYONE ||
+		setting == SERVER_SETTING_JOIN_HISTORY || setting == SERVER_SETTING_JOIN_HISTORY_DAYS ||
 		setting == SERVER_SETTING_AIR_TURN_AIM ||
 		(setting >= SERVER_SETTING_COMBAT_LOG && setting <= SERVER_SETTING_FLAG_BAN_MINUTES) ||
 		(setting >= SERVER_SETTING_VOICE && setting <= SERVER_SETTING_VOICE_KBPS);
@@ -2022,7 +2031,8 @@ boolean server_admin_set(
 				"allow_player_names, allow_follow_camera, max_machines_per_address, betrayal_kick, "
 				"afk_kick_minutes, ce_welcome, keep_parties_together, late_join_hold, ban_share, voice, voice_team, "
 				"voice_proximity, voice_everyone, voice_party, voice_lobby, voice_range, voice_kbps, opence_welcome, "
-				"opence_welcome_text, air_turn_aim, opensauce_maps, welcome_everyone, combat_log, combat_log_days, "
+				"opence_welcome_text, air_turn_aim, opensauce_maps, welcome_everyone, join_history, "
+				"join_history_days, combat_log, combat_log_days, "
 				"combat_flags, flag_fire_rate, flag_damage, flag_no_shots, flag_distance, flag_fast_kills, "
 				"flag_fast_kills_count, flag_fast_kills_minutes, flag_aim_snap, flag_fire_rate_action, "
 				"flag_damage_action, flag_no_shots_action, flag_distance_action, flag_fast_kills_action, "
@@ -2132,6 +2142,12 @@ boolean server_admin_set(
 	case SERVER_SETTING_CE_JOINS: server_gamespy_set_joins(change.values[setting] ? TRUE : FALSE); break;
 	case SERVER_SETTING_CE_WELCOME: server_ce_set_welcome(change.ce_welcome); break;
 	case SERVER_SETTING_BAN_SHARE: server_bans_set_sharing(change.values[setting] ? TRUE : FALSE); break;
+	case SERVER_SETTING_JOIN_HISTORY:
+		server_identity_set_join_history(change.values[setting] ? TRUE : FALSE, server_identity_join_history_days());
+		break;
+	case SERVER_SETTING_JOIN_HISTORY_DAYS:
+		server_identity_set_join_history(server_identity_join_history(), change.values[setting]);
+		break;
 	default:
 		/* (the combat log's: all of them again, from the file just written) */
 		if (setting >= SERVER_SETTING_COMBAT_LOG && setting <= SERVER_SETTING_FLAG_BAN_MINUTES)

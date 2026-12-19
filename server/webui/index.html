@@ -98,6 +98,7 @@
       <button type="button" role="tab" data-tab="maps">Maps</button>
       <button type="button" role="tab" data-tab="reports" data-needs="2">Reports <span class="badge" id="reports-badge" hidden></span></button>
       <button type="button" role="tab" data-tab="bans">Bans</button>
+      <button type="button" role="tab" data-tab="history" data-needs="16">History</button>
       <button type="button" role="tab" data-tab="log">Log</button>
       <button type="button" role="tab" data-tab="playlists" data-needs="64">Playlists</button>
       <button type="button" role="tab" data-tab="settings">Settings</button>
@@ -198,6 +199,17 @@
           <tbody id="shared-body"></tbody>
         </table>
       </div>
+    </section>
+
+    <section class="panel" data-panel="history" hidden>
+      <h2>Join history <span class="count" id="history-count"></span></h2>
+      <form id="history-form" class="row">
+        <label>Player, name or hardware id <input id="history-query" maxlength="60" required></label>
+        <button type="submit" class="primary">Look up</button>
+      </form>
+      <p class="hint" id="history-state"></p>
+      <div id="history-results"></div>
+      <p class="hint">Every name a machine used here, and every machine a name was used from, matched by hardware id or address. A player's number (from Players) looks up their machine. Addresses show as tags (addr#...), the same for the same address until the server restarts: search a tag to see who else came from it.</p>
     </section>
 
     <section class="panel" data-panel="log" hidden>
