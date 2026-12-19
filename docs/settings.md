@@ -188,9 +188,9 @@ the site, so it follows you to every device. The FRIENDS page has these:
 | Row | Values | What it does |
 |---|---|---|
 | APPEAR OFFLINE | NO (the default), YES | Show as offline to your friends. |
-| FRIEND REQUESTS FROM | EVERYONE (the default), FRIENDS OF FRIENDS, NOBODY | Who can send you friend requests. |
+| FRIEND REQUESTS FROM | EVERYONE (the default), FRIENDS+ (your friends' friends too), NOBODY | Who can send you friend requests. |
 | WHO CAN JOIN ME | FRIENDS (the default), ANYONE, INVITE ONLY | Who can join your game from Delta. |
-| SHOW MY STATUS TO | FRIENDS, FRIENDS AND CLAN (the default) | Who sees when you're on and what you play. |
+| SHOW MY STATUS TO | FRIENDS, FRIENDS+CLAN (the default) | Who sees when you're on and what you play. |
 | MY GAME ON MY PAGE | FRIENDS (the default), EVERYONE | Who sees your game on your profile page on the site. With FRIENDS, people who aren't your friends see nothing about what you play. The site's privacy panel has the same choice. Nothing the game sends changes: the site decides who sees it. |
 
 ## Shadowrun
