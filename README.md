@@ -54,6 +54,8 @@ It plays like the Xbox game. Everything extra is a setting. You need your own co
 
 Step by step for your device: [Getting started](docs/play/getting-started.md).
 
+RecompLauncher can install and update Chupathingy too: every desktop download has a `recomplauncher.json` beside the game.
+
 <p align="center">
 <img src="docs/screenshots/online-games.jpg" width="49%" alt="Online Games">
 <img src="docs/screenshots/split-screen.jpg" width="49%" alt="Split screen">
