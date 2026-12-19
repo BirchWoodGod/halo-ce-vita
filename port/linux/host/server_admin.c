@@ -1726,6 +1726,10 @@ static void setting_now(
 		snprintf(text, (size_t)size, "%ld", network_distributed_address_limit());
 		break;
 	case SERVER_SETTING_BETRAYAL_KICK: snprintf(text, (size_t)size, "%d", server_conduct_betrayal_limit()); break;
+	case SERVER_SETTING_TEAM_DAMAGE_KICK: snprintf(text, (size_t)size, "%d", server_conduct_team_damage_limit()); break;
+	case SERVER_SETTING_RESERVED_NAMES:
+		snprintf(text, (size_t)size, "%s", server_commands_reserved_names() ? "true" : "false");
+		break;
 	case SERVER_SETTING_AFK_KICK_MINUTES: snprintf(text, (size_t)size, "%d", server_conduct_afk_minutes()); break;
 	case SERVER_SETTING_KEEP_PARTIES_TOGETHER:
 		snprintf(text, (size_t)size, "%s", party_teams_host_on() ? "true" : "false");
@@ -1830,6 +1834,7 @@ static boolean setting_applies_now(
 		setting == SERVER_SETTING_CE_JOINS || setting == SERVER_SETTING_ALLOW_PLAYER_NAMES ||
 		setting == SERVER_SETTING_ALLOW_FOLLOW_CAMERA || setting == SERVER_SETTING_MAX_MACHINES_PER_ADDRESS ||
 		setting == SERVER_SETTING_BETRAYAL_KICK || setting == SERVER_SETTING_AFK_KICK_MINUTES ||
+		setting == SERVER_SETTING_TEAM_DAMAGE_KICK || setting == SERVER_SETTING_RESERVED_NAMES ||
 		setting == SERVER_SETTING_CE_WELCOME || setting == SERVER_SETTING_KEEP_PARTIES_TOGETHER ||
 		setting == SERVER_SETTING_LATE_JOIN_HOLD || setting == SERVER_SETTING_BAN_SHARE ||
 		setting == SERVER_SETTING_OPENCE_WELCOME || setting == SERVER_SETTING_OPENCE_WELCOME_TEXT ||
@@ -1954,7 +1959,8 @@ boolean server_admin_set(
 				"allow_player_names, allow_follow_camera, max_machines_per_address, betrayal_kick, "
 				"afk_kick_minutes, ce_welcome, keep_parties_together, late_join_hold, ban_share, voice, voice_team, "
 				"voice_proximity, voice_everyone, voice_party, voice_lobby, voice_range, voice_kbps, opence_welcome, "
-				"opence_welcome_text, air_turn_aim, opensauce_maps, welcome_everyone, combat_log, combat_log_days)\n");
+				"opence_welcome_text, air_turn_aim, opensauce_maps, welcome_everyone, combat_log, combat_log_days, "
+				"team_damage_kick, reserved_names)\n");
 		return FALSE;
 	}
 	environment = environment_value((short)setting);
@@ -2016,6 +2022,8 @@ boolean server_admin_set(
 	case SERVER_SETTING_ALLOW_FOLLOW_CAMERA: host_rules_set_follow_camera(change.values[setting] ? TRUE : FALSE); break;
 	case SERVER_SETTING_MAX_MACHINES_PER_ADDRESS: network_distributed_set_address_limit(change.values[setting]); break;
 	case SERVER_SETTING_BETRAYAL_KICK: server_conduct_set_betrayal_limit(change.values[setting]); break;
+	case SERVER_SETTING_TEAM_DAMAGE_KICK: server_conduct_set_team_damage_limit(change.values[setting]); break;
+	case SERVER_SETTING_RESERVED_NAMES: server_commands_set_reserved_names(change.values[setting] ? TRUE : FALSE); break;
 	case SERVER_SETTING_AFK_KICK_MINUTES: server_conduct_set_afk_minutes(change.values[setting]); break;
 	case SERVER_SETTING_KEEP_PARTIES_TOGETHER: party_teams_host_set(change.values[setting] ? TRUE : FALSE); break;
 #ifdef HALO_PORT_VOICE

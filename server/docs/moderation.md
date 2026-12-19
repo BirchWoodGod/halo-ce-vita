@@ -230,10 +230,10 @@ the weapon, the distance, the time to kill, the shots and hits, the aim
 just before. When a player is reported for cheating, their lines show what
 the server saw. [combat.md](combat.md) has the lines and their settings.
 
-### Betrayal and AFK limits
+### Betrayal, team damage and AFK limits
 
-Two limits a server can turn on, both off unless set (Halo's own rules
-have neither):
+Three limits a server can turn on, all off unless set (Halo's own rules
+have none of them):
 
 - `betrayal_kick` (`HALO_DEDICATED_BETRAYAL_KICK`): a player who kills
   this many teammates in one game is kicked. One short of it, their game is
@@ -244,6 +244,13 @@ have neither):
   `bans.txt` as `sv_ban 30m` would make, by their machine's hardware id
   (their moderator key, or their address, if their game told none). The
   server keeps those 24 hours in memory: a restart forgets them.
+- `team_damage_kick` (`HALO_DEDICATED_TEAM_DAMAGE_KICK`): a player who
+  hits teammates this many times in one team game is kicked, warned one
+  short of it, and banned for 30 minutes for a second such kick within 24
+  hours, as `betrayal_kick` does. Each hit that hurts a teammate counts
+  once (a grenade that hurts two counts two); hurting yourself never
+  counts. It catches the player who shoots teammates without killing
+  them, which `betrayal_kick` never sees.
 - `afk_kick_minutes` (`HALO_DEDICATED_AFK_KICK_MINUTES`): a player whose
   game sends no input (no button, no turn, no move) for this many minutes
   while a game is played is warned 30 seconds before and then kicked. Time
@@ -253,9 +260,36 @@ have neither):
   kick never leads to a ban.
 
 Every warning, kick and ban either limit makes is in the log and the audit
-file, by "betrayal limit" or "afk limit", with the player's name and why;
-no address. `sv_set betrayal_kick 3` and `sv_set afk_kick_minutes 5` (or the
+file, by "betrayal limit", "team damage limit" or "afk limit", with the
+player's name and why; no address. `sv_set betrayal_kick 3`,
+`sv_set team_damage_kick 20` and `sv_set afk_kick_minutes 5` (or the
 panel's Settings) change them at once.
+
+### Reserved names
+
+A player can't take a name that passes for the server's own: it is on by
+default, and `reserved_names = false` (`HALO_DEDICATED_RESERVED_NAMES`)
+turns it off. A name is reserved when:
+
+- it has BOT, BOTS or SERVER as a word of its own (`BOT_SLAYER`,
+  `[bot] Sarge`, `B0T`, `The Server`; never `Robot`, `Abbott` or
+  `Observer`);
+- it is a bot's: a bot in the game, and on a server built with the Red vs
+  Blue bots, any of their names (Sarge, Grif, Simmons, Church, Tucker,
+  Caboose, Tex and the rest);
+- it is the server's own name; or
+- it is in `reserved_names.txt` in the data folder, a name a line (`#`
+  starts a comment), read as the server starts and again when the setting
+  is turned on.
+
+A whole name matches as a `bans.txt` name rule does: case, spaces and
+look-alike letters aside. A player with a reserved name is told "That name
+is kept for the server and its bots. Pick another and rejoin." (a
+Chupathingy game shows it as a server warning, an OpenCE game in its chat,
+a Custom Edition game in its chat too), then kicked three seconds later as
+the name filter kicks. They may rejoin under another name. The log names
+the player's slot and the rule that matched; the audit file names them, as
+"reserved names".
 
 ### Who can moderate
 

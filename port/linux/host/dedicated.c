@@ -826,15 +826,27 @@ static void initialize(
 	else
 		error(_error_silent, "dedicated: combat log on (logs/combat.log, kept %d days)", server_combat_keep_days());
 #endif
-	/* the betrayal and AFK limits (server_conduct.h): off unless set */
+	/* the reserved names (server_commands.c): on unless set off */
+	server_commands_set_reserved_names(setting_flag("HALO_DEDICATED_RESERVED_NAMES", &settings,
+		SERVER_SETTING_RESERVED_NAMES, TRUE));
+	if (!server_commands_reserved_names())
+		error(_error_silent, "dedicated: names that pass for the server's are let in (reserved_names is off)");
+	/* the betrayal, team damage and AFK limits (server_conduct.h): off unless set */
 	{
 		long betrayals = setting_number("HALO_DEDICATED_BETRAYAL_KICK", &settings, SERVER_SETTING_BETRAYAL_KICK, 0);
 		long minutes = setting_number("HALO_DEDICATED_AFK_KICK_MINUTES", &settings, SERVER_SETTING_AFK_KICK_MINUTES, 0);
+		long team_hits = setting_number("HALO_DEDICATED_TEAM_DAMAGE_KICK", &settings, SERVER_SETTING_TEAM_DAMAGE_KICK, 0);
 
 		server_conduct_set_betrayal_limit((int)PIN(betrayals, 0, SERVER_SETTINGS_MAXIMUM_BETRAYAL_KICK));
 		server_conduct_set_afk_minutes((int)PIN(minutes, 0, SERVER_SETTINGS_MAXIMUM_AFK_KICK_MINUTES));
+		server_conduct_set_team_damage_limit((int)PIN(team_hits, 0, SERVER_SETTINGS_MAXIMUM_TEAM_DAMAGE_KICK));
 		if (server_conduct_betrayal_limit())
 			error(_error_silent, "dedicated: a player is kicked after %d betrayals in a game", server_conduct_betrayal_limit());
+		if (server_conduct_team_damage_limit())
+		{
+			error(_error_silent, "dedicated: a player is kicked after %d hits on teammates in a game",
+				server_conduct_team_damage_limit());
+		}
 		if (server_conduct_afk_minutes())
 		{
 			error(_error_silent, "dedicated: a player is kicked after %d minutes without input in a game",

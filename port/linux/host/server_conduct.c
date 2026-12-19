@@ -1,11 +1,12 @@
 /*
 SERVER_CONDUCT.C
 
-A dedicated server's betrayal and AFK limits (server_conduct.h). The
-players of the game in progress are looked at each frame, on the host
-alone, from what the host already has: each player's betrayals (the game's
-own statistics, which its carnage report shows) and when their input last
-changed (network_distributed.c, as their machine sends it). A warning goes
+A dedicated server's betrayal, team damage and AFK limits
+(server_conduct.h). The players of the game in progress are looked at each
+frame, on the host alone, from what the host already has: each player's
+betrayals (the game's own statistics, which its carnage report shows),
+their hits on teammates (as damage.c deals them, game_events.c) and when
+their input last changed (network_distributed.c, as their machine sends it). A warning goes
 to the player's game as sv_warn's does (a Chupathingy game's Delta Peer
 notice), else as the server's line in their chat (an OpenCE game's chat,
 while it is bridged); a kick and a ban are sv_kick's and sv_ban's. Nothing
@@ -27,6 +28,8 @@ id, to know a second kick from a first.
 #include "networking/network_game_manager.h"
 #include "networking/network_game_protocol.h"
 #include "networking/network_server_manager.h"
+#include "objects/objects.h"
+#include "units/units.h"
 #include "conduct_rules.h"
 #include "dedicated.h"
 #include "server_conduct.h"
@@ -78,6 +81,7 @@ enum
 };
 
 #define BETRAYAL_ACTOR "betrayal limit"
+#define TEAM_DAMAGE_ACTOR "team damage limit"
 #define AFK_ACTOR "afk limit"
 
 /* ---------- globals */
@@ -86,6 +90,7 @@ static struct
 {
 	int betrayal_limit;
 	int afk_minutes;
+	int team_damage_limit;
 	struct conduct_kick_history history;
 	/* each player slot (the game's player's absolute index) */
 	struct
@@ -97,6 +102,10 @@ static struct
 		those counted against the limit since they were first seen */
 		short statistics_betrayals;
 		int betrayals;
+		/* their hits on teammates this game (server_conduct_team_damage), and
+		those already looked at against the limit */
+		int team_hits;
+		int team_hits_seen;
 		/* since when they are idle at the most (system_milliseconds: when
 		they were first seen this game), and whether they were warned */
 		unsigned long seen_time;
@@ -105,6 +114,7 @@ static struct
 		a ban (a second automatic kick within a day) */
 		unsigned long kick_time;
 		boolean kick_for_afk;
+		boolean kick_for_team_damage;
 		boolean kick_ban;
 	} slots[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 } server_conduct;
@@ -226,8 +236,16 @@ static boolean kick(
 		error(_error_silent, "dedicated: kicked %s: %s", name, reason);
 		return TRUE;
 	}
-	snprintf(reason, sizeof(reason), "%d betrayals in a game", server_conduct.slots[slot].betrayals);
+	if (server_conduct.slots[slot].kick_for_team_damage)
+		snprintf(reason, sizeof(reason), "%d hits on teammates in a game", server_conduct.slots[slot].team_hits);
+	else
+		snprintf(reason, sizeof(reason), "%d betrayals in a game", server_conduct.slots[slot].betrayals);
 	{
+		char const *actor = server_conduct.slots[slot].kick_for_team_damage ? TEAM_DAMAGE_ACTOR : BETRAYAL_ACTOR;
+		char const *told = server_conduct.slots[slot].kick_for_team_damage ? "Too much team damage" :
+			"Too many betrayals";
+		char told_again[64];
+
 		unsigned long address = ce_player ? ce_address : network_game_server_machine_address(machine_index);
 		char ban_reason[128];
 		boolean repeat = server_conduct.slots[slot].kick_ban;
@@ -235,26 +253,27 @@ static boolean kick(
 		/* (a second automatic kick within a day: a short ban, sv_ban's) */
 		if (repeat)
 		{
-			conduct_tell(player, machine_index, "Banned", "Too many betrayals, again: 30 minutes");
+			snprintf(told_again, sizeof(told_again), "%s, again: 30 minutes", told);
+			conduct_tell(player, machine_index, "Banned", told_again);
 			if (ce_player)
 				(void)server_ce_kick(machine_index, controller_index, NULL);
 			else if (!network_game_server_drop_machine(machine_index, _rejection_code_blacklisted_machine))
 				return FALSE;
 			snprintf(ban_reason, sizeof(ban_reason), "banned by the %s for 30m: %s, the second kick in a day",
-				BETRAYAL_ACTOR, reason);
+				actor, reason);
 			network_distributed_ban_until(ce_player ? NONE : machine_index, address, name, ban_reason,
 				(unsigned long)time(NULL) + CONDUCT_BAN_SECONDS);
-			server_audit("server", BETRAYAL_ACTOR, SERVER_ROLE_OWNER, "sv_ban", name, reason, TRUE,
+			server_audit("server", actor, SERVER_ROLE_OWNER, "sv_ban", name, reason, TRUE,
 				"30m: the second automatic kick within 24 hours");
 		}
 		else
 		{
-			conduct_tell(player, machine_index, "Kicked", "Too many betrayals");
+			conduct_tell(player, machine_index, "Kicked", told);
 			if (ce_player)
 				(void)server_ce_kick(machine_index, controller_index, NULL);
 			else if (!network_game_server_drop_machine(machine_index, _rejection_code_game_is_closed))
 				return FALSE;
-			server_audit("server", BETRAYAL_ACTOR, SERVER_ROLE_OWNER, "sv_kick", name, reason, TRUE, NULL);
+			server_audit("server", actor, SERVER_ROLE_OWNER, "sv_kick", name, reason, TRUE, NULL);
 		}
 		error(_error_silent, "dedicated: %s %s: %s", repeat ? "banned for 30 minutes" : "kicked", name, reason);
 	}
@@ -273,6 +292,49 @@ void server_conduct_set_afk_minutes(
 	int minutes)
 {
 	server_conduct.afk_minutes = minutes < 0 ? 0 : MIN(minutes, CONDUCT_MAXIMUM_AFK_MINUTES);
+}
+
+void server_conduct_set_team_damage_limit(
+	int hits)
+{
+	server_conduct.team_damage_limit = hits < 0 ? 0 : MIN(hits, CONDUCT_MAXIMUM_TEAM_HITS);
+}
+
+int server_conduct_team_damage_limit(
+	void)
+{
+	return server_conduct.team_damage_limit;
+}
+
+void server_conduct_team_damage(
+	long owner_player_index,
+	long victim_object_index)
+{
+	struct player_datum *owner;
+	struct player_datum *victim;
+	struct unit_datum *unit;
+	long absolute;
+
+	if (!server_conduct.team_damage_limit || owner_player_index == NONE || !player_data || !game_engine_running() ||
+		!game_engine_has_teams())
+	{
+		return;
+	}
+	unit = (struct unit_datum *)object_try_and_get_and_verify_type(victim_object_index, _object_mask_unit);
+	if (!unit || unit->unit.player_index == NONE || unit->unit.player_index == owner_player_index)
+		return;
+	owner = player_try_and_get(owner_player_index);
+	victim = player_try_and_get(unit->unit.player_index);
+	if (!owner || !victim || owner->team_index != victim->team_index)
+		return;
+	absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(owner_player_index);
+	/* (counted for the player the slot has now: server_conduct_update
+	starts a slot over for a new player) */
+	if (absolute >= 0 && absolute < HALO_PORT_MAXIMUM_NETWORK_PLAYERS &&
+		server_conduct.slots[absolute].player_index == owner_player_index)
+	{
+		server_conduct.slots[absolute].team_hits++;
+	}
 }
 
 int server_conduct_betrayal_limit(
@@ -305,7 +367,7 @@ void server_conduct_update(
 	}
 	/* (in a game in progress alone: never the lobby or the carnage report,
 	and every count starts over with the next game) */
-	if (!server_conduct.betrayal_limit && !server_conduct.afk_minutes)
+	if (!server_conduct.betrayal_limit && !server_conduct.afk_minutes && !server_conduct.team_damage_limit)
 	{
 		forget_players();
 		return;
@@ -388,9 +450,47 @@ void server_conduct_update(
 					conduct_note_automatic_kick(&server_conduct.history, key, (long long)time(NULL)) ? TRUE : FALSE;
 				server_conduct.slots[slot].kick_time = now ? now : 1;
 				server_conduct.slots[slot].kick_for_afk = FALSE;
+				server_conduct.slots[slot].kick_for_team_damage = FALSE;
 			}
 		}
 		server_conduct.slots[slot].statistics_betrayals = player->statistics.friendly_fire_kills;
+		/* team damage: hits on teammates since last looked at (the same
+		warning one short of the limit, kick at it, and ban for a second
+		kick in a day as betrayals) */
+		if (server_conduct.team_damage_limit && !server_conduct.slots[slot].kick_time &&
+			server_conduct.slots[slot].team_hits > server_conduct.slots[slot].team_hits_seen)
+		{
+			int previous = server_conduct.slots[slot].team_hits_seen;
+			int action = conduct_betrayal_action(server_conduct.team_damage_limit, previous,
+				server_conduct.slots[slot].team_hits);
+
+			server_conduct.slots[slot].team_hits_seen = server_conduct.slots[slot].team_hits;
+			if (action == _conduct_warn)
+			{
+				char name[16];
+				char reason[64];
+				boolean shown;
+
+				player_name(player, name, sizeof(name));
+				shown = conduct_tell(player, machine_index, NULL, "Team damage: once more and you are kicked");
+				snprintf(reason, sizeof(reason), "%d hits on teammates in a game (kicked at %d)",
+					server_conduct.slots[slot].team_hits, server_conduct.team_damage_limit);
+				server_audit("server", TEAM_DAMAGE_ACTOR, SERVER_ROLE_OWNER, "sv_warn", name, reason, TRUE,
+					shown ? NULL : "their game cannot show it");
+				error(_error_silent, "dedicated: warned %s: %s", name, reason);
+			}
+			else if (action == _conduct_kick)
+			{
+				char key[CONDUCT_KEY_SIZE];
+
+				machine_key(player, machine_index, key, sizeof(key));
+				server_conduct.slots[slot].kick_ban =
+					conduct_note_automatic_kick(&server_conduct.history, key, (long long)time(NULL)) ? TRUE : FALSE;
+				server_conduct.slots[slot].kick_time = now ? now : 1;
+				server_conduct.slots[slot].kick_for_afk = FALSE;
+				server_conduct.slots[slot].kick_for_team_damage = TRUE;
+			}
+		}
 		/* AFK: since their input last changed, or since they came, whichever
 		is later; only a machine whose input reaches the host this game (its
 		players' inputs: network_distributed.c), and never a moderator */
@@ -430,6 +530,7 @@ void server_conduct_update(
 			{
 				server_conduct.slots[slot].kick_time = now ? now : 1;
 				server_conduct.slots[slot].kick_for_afk = TRUE;
+				server_conduct.slots[slot].kick_for_team_damage = FALSE;
 			}
 		}
 	}

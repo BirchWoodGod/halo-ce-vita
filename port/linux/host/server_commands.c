@@ -118,6 +118,7 @@ char const *chat_host_welcome(void);
 void delta_peer_game_chat_mute(int machine_index, int mute, int minutes);
 int delta_peer_game_chat_muted(int machine_index);
 int delta_peer_game_chat_capable(int machine_index, int kind);
+int chat_host_notice(int machine_index, char const *text);
 #endif
 
 
@@ -139,6 +140,9 @@ enum
 	blocked name has to read the warning before they are kicked */
 	NAMES_CHECK_MILLISECONDS = 500,
 	NAMES_KICK_DELAY_MILLISECONDS = 3000,
+	/* reserved_names.txt's names, at most, and the file */
+	RESERVED_NAMES_KEPT = 64,
+	RESERVED_NAMES_FILE_SIZE = 4096,
 };
 
 /* (network_server_manager_internal.h's) */
@@ -530,6 +534,26 @@ static struct
 		unsigned long kick_time;
 	} slots[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 } server_names_globals;
+
+/* the reserved names (server_commands_set_reserved_names): on unless set
+off; reserved_names.txt's names, as read; and each player slot's name as
+it was last looked at, and a kick waiting for a player who was warned */
+static struct
+{
+	boolean off;
+	boolean loaded;
+	unsigned long check_time;
+	int count;
+	char names[RESERVED_NAMES_KEPT][32];
+	struct
+	{
+		boolean checked;
+		long machine_index;
+		unsigned int name[32];
+		long name_length;
+		unsigned long kick_time;
+	} slots[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+} server_reserved_names;
 
 /* bans.txt's name rules (name=): each player slot's name as it was last
 looked at, and a ban that could not drop its machine yet (tried again) */
@@ -3287,6 +3311,240 @@ static void names_update(
 	}
 }
 
+/* ---------- reserved names */
+
+#define RESERVED_NAMES_FILE "reserved_names.txt"
+#define RESERVED_NAMES_MESSAGE "That name is kept for the server and its bots. Pick another and rejoin."
+
+/* the names the Red vs Blue bots module plays (rvb-server's cast): kept on
+a server built with the bots, so no one passes for one of them */
+static char const *const reserved_bot_names[] =
+{
+	"Sarge", "Grif", "Simmons", "Donut", "Church", "Tucker", "Caboose", "Tex", "Lopez", "Doc", "Sister",
+	"Washington", "Carolina", "Meta", "York", "N. Dakota", "S. Dakota", "Wyoming", "Sheila",
+};
+
+/* reserved_names.txt (in the data folder) read again: a name a line, "#"
+a comment; no file, no names of its own */
+static void reserved_names_load(
+	void)
+{
+	static char text[RESERVED_NAMES_FILE_SIZE + 1];
+	FILE *file = fopen("d:\\" RESERVED_NAMES_FILE, "rb");
+	size_t length;
+	char *line;
+
+	server_reserved_names.loaded = TRUE;
+	server_reserved_names.count = 0;
+	if (!file)
+		return;
+	length = fread(text, 1, RESERVED_NAMES_FILE_SIZE, file);
+	fclose(file);
+	text[length] = 0;
+	for (line = strtok(text, "\r\n"); line && server_reserved_names.count < RESERVED_NAMES_KEPT;
+		line = strtok(NULL, "\r\n"))
+	{
+		while (*line == ' ' || *line == '\t')
+			line++;
+		if (!*line || *line == '#')
+			continue;
+		snprintf(server_reserved_names.names[server_reserved_names.count++], sizeof(server_reserved_names.names[0]),
+			"%s", line);
+	}
+	error(_error_silent, "dedicated: %d reserved names from %s", server_reserved_names.count, RESERVED_NAMES_FILE);
+}
+
+/* why a name passes for the server's (for the log), or NULL: BOT or SERVER
+a word of it, a bot's (one of this game's, or the bots module's cast), the
+server's own name, or reserved_names.txt's; a whole name matches as a
+bans.txt name rule does (server_names_rule_matches: case, spaces and
+look-alikes aside) */
+static char const *reserved_name_reason(
+	unsigned int const *name,
+	long length,
+	long machine_index,
+	struct network_game const *game)
+{
+	struct dedicated_status status;
+	long index;
+
+	if (server_names_has_word(name, (int)length, "bot") || server_names_has_word(name, (int)length, "bots"))
+		return "bot word";
+	if (server_names_has_word(name, (int)length, "server"))
+		return "server word";
+	dedicated_server_get_status(&status);
+	if (status.name[0] && server_names_rule_matches(status.name, name, (int)length))
+		return "the server's name";
+	if (SERVER_BOTS_ELSE(1, 0))
+	{
+		for (index = 0; index < (long)NUMBEROF(reserved_bot_names); index++)
+		{
+			if (server_names_rule_matches(reserved_bot_names[index], name, (int)length))
+				return "a bot's name";
+		}
+	}
+	/* (a bot of this game's, by whatever module: its name as it plays) */
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct network_player const *other = &game->players[index];
+		char text[64];
+		long character;
+
+		if (!network_player_is_valid(other) || other->machine_index == machine_index ||
+			!SERVER_BOTS_ELSE(server_bots_machine_is_bot(other->machine_index), 0))
+		{
+			continue;
+		}
+		for (character = 0; character < (long)NUMBEROF(other->name) && character < (long)sizeof(text) - 1 &&
+			other->name[character]; character++)
+		{
+			text[character] = other->name[character] < 0x80 ? (char)other->name[character] : '?';
+		}
+		text[character] = 0;
+		if (text[0] && server_names_rule_matches(text, name, (int)length))
+			return "a bot's name";
+	}
+	if (!server_reserved_names.loaded)
+		reserved_names_load();
+	for (index = 0; index < server_reserved_names.count; index++)
+	{
+		if (server_names_rule_matches(server_reserved_names.names[index], name, (int)length))
+			return RESERVED_NAMES_FILE;
+	}
+	return NULL;
+}
+
+static boolean reserved_name_tell(
+	struct network_player const *network_player)
+{
+	char line[128];
+
+	snprintf(line, sizeof(line), "Server warning: %s", RESERVED_NAMES_MESSAGE);
+#ifdef HALO_SERVER
+	if (server_ce_player(network_player->machine_index, network_player->controller_index, NULL))
+		return server_ce_tell(network_player->machine_index, network_player->controller_index, line);
+#endif
+	if (server_moderation_notice(network_player->machine_index, TRUE, NULL, RESERVED_NAMES_MESSAGE))
+		return TRUE;
+#ifdef HALO_GAME_BROWSER
+	return chat_host_notice((int)network_player->machine_index, line) != 0;
+#else
+	return FALSE;
+#endif
+}
+
+/* the players' names looked at against the reserved names (a player who
+joined, or whose name changed), unless the setting is off: one whose name
+passes for the server's is told why and kicked a few seconds on, as the
+name filter kicks (never a bot of the server's own). The log names the
+slot and the rule; the private audit file names the player */
+static void reserved_names_update(
+	void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
+	unsigned long now = system_milliseconds();
+	long index;
+
+	if (now - server_reserved_names.check_time < NAMES_CHECK_MILLISECONDS && server_reserved_names.check_time)
+		return;
+	server_reserved_names.check_time = now;
+	if (server_reserved_names.off || !game)
+	{
+		csmemset(server_reserved_names.slots, 0, sizeof(server_reserved_names.slots));
+		return;
+	}
+	for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct network_player *network_player = &game->players[index];
+		unsigned int name[32];
+		long length;
+		boolean same;
+
+		if (!network_player_is_valid(network_player) ||
+			SERVER_BOTS_ELSE(server_bots_machine_is_bot(network_player->machine_index), 0) ||
+			network_game_server_port_machine_is_virtual(network_player->machine_index))
+		{
+			server_reserved_names.slots[index].checked = FALSE;
+			server_reserved_names.slots[index].kick_time = 0;
+			continue;
+		}
+		for (length = 0; length < (long)NUMBEROF(network_player->name) && length < (long)NUMBEROF(name) &&
+			network_player->name[length]; length++)
+		{
+			name[length] = (unsigned short)network_player->name[length];
+		}
+		same = server_reserved_names.slots[index].checked &&
+			server_reserved_names.slots[index].machine_index == network_player->machine_index &&
+			server_reserved_names.slots[index].name_length == length &&
+			!memcmp(server_reserved_names.slots[index].name, name, (size_t)length * sizeof(name[0]));
+		if (!same)
+		{
+			char const *reason = reserved_name_reason(name, length, network_player->machine_index, game);
+
+			server_reserved_names.slots[index].checked = TRUE;
+			server_reserved_names.slots[index].machine_index = network_player->machine_index;
+			server_reserved_names.slots[index].name_length = length;
+			csmemcpy(server_reserved_names.slots[index].name, name, (size_t)length * sizeof(name[0]));
+			server_reserved_names.slots[index].kick_time = 0;
+			if (reason)
+			{
+				/* (told as the conduct limits tell: a Custom Edition player in
+				their chat by their own client, a Chupathingy game's notice, an
+				OpenCE game's chat; a game told nothing is kicked at once) */
+				boolean shown = reserved_name_tell(network_player);
+
+				error(_error_silent, "dedicated: player %ld has a reserved name (%s): warned, kicked in %d seconds",
+					index + 1, reason, shown ? (int)(NAMES_KICK_DELAY_MILLISECONDS / 1000) : 0);
+				server_reserved_names.slots[index].kick_time = shown ? now + NAMES_KICK_DELAY_MILLISECONDS : now;
+				if (!server_reserved_names.slots[index].kick_time)
+					server_reserved_names.slots[index].kick_time = 1;
+			}
+		}
+		if (server_reserved_names.slots[index].kick_time &&
+			(long)(now - server_reserved_names.slots[index].kick_time) >= 0)
+		{
+			char target[96];
+			char kicked_names[64];
+			boolean ok;
+
+			machine_names(network_player->machine_index, kicked_names, sizeof(kicked_names));
+			server_moderation_notice(network_player->machine_index, TRUE, "Kicked", RESERVED_NAMES_MESSAGE);
+#ifdef HALO_SERVER
+			/* (a Custom Edition player: their client alone, never the server
+			machine whose player they are) */
+			if (server_ce_kick(network_player->machine_index, network_player->controller_index, NULL))
+				ok = TRUE;
+			else
+#endif
+			ok = network_game_server_drop_machine(network_player->machine_index, _rejection_code_game_is_closed);
+			server_reserved_names.slots[index].kick_time = ok ? 0 : now + 1000;
+			if (ok)
+			{
+				snprintf(target, sizeof(target), "player %ld (%s)", index + 1, kicked_names);
+				server_audit("server", "reserved names", SERVER_ROLE_OWNER, "sv_kick", target, "reserved name", TRUE,
+					NULL);
+				error(_error_silent, "dedicated: kicked player %ld: reserved name", index + 1);
+			}
+		}
+	}
+}
+
+void server_commands_set_reserved_names(
+	boolean on)
+{
+	server_reserved_names.off = !on;
+	/* (the file read again as it is turned on: an edited file is taken) */
+	if (on)
+		reserved_names_load();
+}
+
+boolean server_commands_reserved_names(
+	void)
+{
+	return !server_reserved_names.off;
+}
+
 /* the players' names looked at against bans.txt's name rules (name=; a
 player who joined, or whose name changed): one a rule names is banned as
 sv_ban bans, told as sv_ban tells them, their machine refused with the
@@ -3483,6 +3741,7 @@ void server_commands_update(
 	timers, joins and leaves */
 	lua_sapp_update();
 	names_update();
+	reserved_names_update();
 	name_bans_update();
 	steam_update();
 	server_conduct_update();
