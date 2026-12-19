@@ -81,6 +81,11 @@ unsigned long long strtoull(char const *string, char **end, int base);
 FILE *fmemopen(void *buffer, size_t size, char const *mode);
 #define H2_MKDIR(path) mkdir((path), 0775)
 #include <unistd.h>
+#if defined(__linux__)
+/* (a recursive lock's kind: glibc's, which strict C leaves undeclared) */
+#include <pthread.h>
+int pthread_mutexattr_settype(pthread_mutexattr_t *attributes, int kind);
+#endif
 #ifndef _SC_PAGESIZE
 #define _SC_PAGESIZE 29
 #endif
