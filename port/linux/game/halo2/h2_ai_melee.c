@@ -51,12 +51,17 @@ one target in its strike (INFERRED: not measured). An unarmed Elite with the sto
 (upper 35, the spec's chain); any other unarmed unit keeps this engine's own strike. Audit L1: no strike or lunge
 through anything solid; L2: a held animation frame does not repeat an application; L7: a restart starts afresh.
 
+Campaign levels only: in a multiplayer game (a game engine running) an AI
+unit's swing, reach and strike are the engine's own (h2_weapons.c's load-time
+flag stays, so an armed one still strikes with its weapon's effect).
+
 HALO_H2_AI_MELEE=0: as before (build9). HALO_H2_AI_MELEE_LOG=1: a line a swing
 and a line an application (points to the shield and the body).
 */
 
 #include "cseries.h"
 #include "game/game.h"
+#include "game/game_engine.h"
 #include "memory/data.h"
 #include "objects/objects.h"
 #include "objects/damage.h"
@@ -199,7 +204,7 @@ static boolean melee_applies(long unit_index, struct unit_datum **unit_out)
 	struct unit_datum *unit;
 	real multiplier;
 
-	if (!melee_on() || !h2_rules_level_fast())
+	if (!melee_on() || !h2_rules_level_fast() || game_engine_running())
 		return FALSE;
 	object = object_try_and_get(unit_index);
 	if (!object || !TEST_FLAG(_object_mask_unit, object->object.type))
@@ -499,7 +504,7 @@ H2_ALIGN void h2_ai_melee_update(
 	struct actor_datum *actor;
 	long tick;
 
-	if (!melee_on() || !h2_rules_level_fast())
+	if (!melee_on() || !h2_rules_level_fast() || game_engine_running())
 		return;
 	tick = (long)game_time_get();
 	melee_test(tick);
