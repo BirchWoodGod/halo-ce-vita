@@ -426,13 +426,13 @@ versions (step 2), or the host stays unjoinable.
 45. It adds facts for versions past 44 when OpenCE raises again. Fetch
 `/v1/delta/legacy` and `/v1/delta/legacy.sig` from the list server
 (fallback: the `delta-table` branch on GitHub, "How it travels"), check the
-size (at most 16,384 bytes), then the Ed25519 signature over the
+size (at most 65,536 bytes; tables are published at 16,384 or less), then the Ed25519 signature over the
 document's exact bytes against the keys in [The key](#the-key), then parse.
 Never re-encode the document before checking or relaying it. Rows are by
 wire, and a client of another project's code has no wire: its `announce`,
 `minimum` and `maximum` are proofs for that wire's builds, not for yours.
 The `layouts` facts are facts about OpenCE's hosts, the same for every
-reader: take them from the newest wire's row (`chupa-44b` today) for
+reader: take them from the newest wire's row (`chupa-45a` today) for
 versions past 44, within the limits in "Layouts", and set your range from
 what you play.
 
