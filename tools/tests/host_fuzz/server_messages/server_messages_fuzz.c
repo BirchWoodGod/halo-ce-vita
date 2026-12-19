@@ -344,6 +344,11 @@ int network_game_has_free_player_slot_limit(void) { return 1; }
 int delta_peer_host_player_limit(void) { return 128; }
 byte network_game_should_accept_remote_connections(void) { return 1; }
 int delta_legacy_announce(void) { return 39; }
+/* (titles.c: Halo 1, whose host advertises its number as it is) */
+int title_current(void);
+int title_current(void) { return 1; }
+unsigned int title_advertised_version(unsigned int version);
+unsigned int title_advertised_version(unsigned int version) { return version; }
 
 /* ---------- the target */
 
