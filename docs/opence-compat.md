@@ -153,13 +153,16 @@ the wire (`opence_wire.h`), both reached through
   4), then 4 hill ids (4 bytes each, unused ones 0), little-endian. A client
   of ours takes the state at the plain size or the plain size plus 20
   (`opence_wire_king_state_plain`), reads the plain part as before (scores,
-  the hill, the game's end) and leaves the block. It draws only the first
-  hill. Before this, such a state was refused whole, so the host's King
-  scores and its game over never came through it. Our hosts never send the
-  block, so this is no new wire. In Headhunter the bytes of who is on the
-  hill count skulls; our clients never read those bytes from a host.
-- **Headhunter's mode byte** (4) is past the modes this build knows, so the
-  client's options make it none and the game plays as plain King.
+  the hill, the game's end), and finds each hill in the block by its id as
+  it finds the first: it draws each one, marks it as a goal, and counts a
+  player in it as on the hill. Before this, such a state was refused whole,
+  so the host's King scores and its game over never came through it. Our
+  hosts never send the block, so this is no new wire.
+- **Headhunter** (mode 4 on King, [modes.md](modes.md)) is played: our
+  machines read each player's skulls from the bytes of who is on the hill,
+  show the hill's skull marker in view only (goal radar 3), and show
+  skulls as the score. Our host plays one hill, so released Chupathingy
+  builds, which refuse the block, keep the scores.
 - **Starting grenades** (bytes 39 and 40 of the 44-byte gametype options:
   0 for the game's usual count, else the count plus one) are the host's
   alone: it gives them at a spawn, and the counts reach clients with the

@@ -206,6 +206,9 @@ enum
 	opponent rides in may be taken. A gametype with it on is what turns the
 	server's hosting of the rule on (docs/opence-compat.md) */
 	SERVER_GAMETYPE_ENEMY_VEHICLE_ENTRY,
+	/* Headhunter (King's): the mode byte 4 of the further options, as
+	OpenCE has it (docs/modes.md) */
+	SERVER_GAMETYPE_HEADHUNTER,
 
 	SERVER_GAMETYPE_FIELDS,
 	/* a side's vehicles, "pc": every one the map places, as Halo PC places

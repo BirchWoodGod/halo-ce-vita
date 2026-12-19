@@ -617,7 +617,8 @@ static void settings_from(
 		flags |= 1u << 5;
 	settings->universal[0] = universal->teams ? 1 : 0;
 	settings->universal[4] = flags;
-	settings->universal[5] = (unsigned int)universal->goal_radar;
+	/* (Headhunter's nav points in view only, 3, are none to Custom Edition) */
+	settings->universal[5] = universal->goal_radar == 3 ? 2u : (unsigned int)universal->goal_radar;
 	settings->universal[6] = universal->odd_man_out ? 1 : 0;
 	settings->universal[10] = (unsigned int)universal->respawn_time_growth;
 	settings->universal[11] = (unsigned int)universal->respawn_time;

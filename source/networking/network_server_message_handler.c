@@ -2331,12 +2331,13 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			{ unsigned char delta_peer_advertised_flags(void);
 			  void delta_peer_advertised_wire(unsigned char *reserved, int size, int engine, int kind);
 			  unsigned char const *network_game_server_mode_options(void);
-			  int hardcore;
-			  int mode = network_rules_modes_mode(network_rules_modes_needed(network_game_server_mode_options(),
-				  game->variant.game_engine_index, game->variant.universal_variant.teams != 0), &hardcore);
+			  int network_rules_kind_of(unsigned char const *options, int engine, int teams);
+			  /* (the kind: Headhunter's 4 on the King engine too) */
+			  int kind = network_rules_kind_of(network_game_server_mode_options(),
+				  game->variant.game_engine_index, game->variant.universal_variant.teams != 0);
 			  advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] |= delta_peer_advertised_flags();
 			  delta_peer_advertised_wire(advertisement.reserved, (int)sizeof(advertisement.reserved),
-				  (int)game->variant.game_engine_index, network_rules_kind_byte(mode, hardcore)); }
+				  (int)game->variant.game_engine_index, kind); }
 #endif
 			if (network_game_server_get_state(server, NULL) != _network_game_server_state_pregame ||
 				network_game_server_game_is_loading(server))

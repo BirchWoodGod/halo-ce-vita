@@ -2135,10 +2135,12 @@ static void network_game_server_list(
 #ifdef HALO_GAME_BROWSER
 	/* (and its kind, version 37: an OpenCE game type and Hardcore) */
 	{
-		int hardcore;
-		int mode = network_rules_modes_mode(network_game_server_modes_needed(server), &hardcore);
+		/* (Headhunter's 4 on the King engine too, as OpenCE's hosts list it:
+		it needs no mode of the machines) */
+		unsigned char const *network_game_server_mode_options(void);
 
-		p2p_set_game_kind(network_rules_kind_byte(mode, hardcore));
+		p2p_set_game_kind(network_rules_kind_of(network_game_server_mode_options(),
+			game->variant.game_engine_index, game->variant.universal_variant.teams != 0));
 	}
 	/* (and its bots and map's format, OpenCE's version 46: their browsers
 	show people and bots apart, so a game with bots lists them as bots) */
