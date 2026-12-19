@@ -30,8 +30,8 @@ gets "No server changes listed." Each version with release notes in
   makes), each written to the combat log and `cheaters.txt`. A flag does
   nothing more unless its rule is given an action (kick or ban).
 - Stricter checks of the hits clients report, each a setting and each off
-  by default: where a shot hit worked out by the server (no headshot the
-  impact doesn't bear out), each hit paid for by a shot the server saw,
+  by default: a headshot checked against the server's own copy of the
+  target, each hit paid for by a shot the server saw,
   each explosion on the path of a real projectile, hits outside the
   player's aim refused, melee blows from behind judged by where the server
   has the striker, and the hit rate and burst made tighter.

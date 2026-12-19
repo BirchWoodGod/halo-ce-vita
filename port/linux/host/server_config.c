@@ -375,7 +375,7 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 	{ "flag_ban_minutes", SERVER_FIELD_INTEGER, 0, 525600, "HALO_DEDICATED_FLAG_BAN_MINUTES",
 		"How long a flag's ban lasts, in minutes (0: for ever)" },
 	{ "hit_region_check", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_HIT_REGION_CHECK",
-		"Take a reported hit's region and material (a headshot) from the server's own copy of the target" },
+		"Check a reported headshot against the server's own copy of the target (a body shot where it isn't one)" },
 	{ "hit_shot_check", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_HIT_SHOT_CHECK",
 		"Refuse a reported shot's hit unless the server saw that player fire a shot for it" },
 	{ "hit_report_rate_percent", SERVER_FIELD_INTEGER, 100, 400, "HALO_DEDICATED_HIT_REPORT_RATE_PERCENT",

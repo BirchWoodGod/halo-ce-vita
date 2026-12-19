@@ -217,7 +217,7 @@ Turn them on after a trial on your own server, and watch the refusals in
 
 | Setting | Off | On, it |
 | --- | --- | --- |
-| `hit_region_check` | `false` | Works out where a shot hit (head, body, a vehicle's part) from the server's own copy of the target, along the shot's line through the impact. A report that says head where the impact was the chest becomes a body shot. A line that misses the target keeps the client's part, but never a head |
+| `hit_region_check` | `false` | Checks a headshot (or a hit on any part that takes more damage than the body) against the server's own copy of the target, along the shot's line through the impact. A report that says head where the impact was the chest becomes a body shot. Other hits keep the part the client reports |
 | `hit_shot_check` | `false` | Refuses a shot's hit (not a grenade's, an explosion's, a melee blow's or a vehicle's) unless the server saw that player fire a shot for it: each projectile pays for two hits. A hit that comes before its shot waits a third of a second for it (refused `shot`) |
 | `hit_report_rate_percent` | `200` | Lets a player's hits come at this percent of their weapon's fastest rate of fire, 100 to 400 (refused `rate`) |
 | `hit_report_burst_ms` | `3000` | Lets that many milliseconds of fire come in one burst, 250 to 3000 |

@@ -7,9 +7,10 @@ settings.md, the hit_ settings): every one off unless set, the host then
 checking a report as it always has. Nothing here goes on the wire: each is
 the host's own judgment of a report it already gets.
 
-- region: the hit's node, region and material from the host's own ray
-  through its copy of the target, not the client's word (a headshot where
-  the impact was the chest becomes a body shot).
+- region: a headshot (a hit on any material that takes more than the
+  body) checked by the host's own ray through its copy of the target, not
+  taken on the client's word (a headshot where the impact was the chest
+  becomes a body shot).
 - shots: each shot's hit (not a grenade's, an explosion's, a melee blow's
   or a vehicle's) paid for by a shot the host saw that player fire; one
   that comes before its shot waits a few ticks for it.

@@ -299,6 +299,9 @@ largest damage scale a client's hit has: a melee blow's, airborne
 may be at any distance (their sight points are the host's, not the
 client's), world units */
 #define REPORT_AIM_TOLERANCE 1.5f
+/* (hit_region_check) how far off the impact a head the client says it hit
+may be found (a hit on its edge), world units */
+#define REPORT_REGION_TOLERANCE 0.1f
 /* (hit_explosion_check) how far an explosion's epicenter may be from the
 path the host had of the projectile (the client's own is fired from where
 it had the player), world units; and how far past where the host's went
@@ -2991,12 +2994,40 @@ static boolean distributed_material_favored(
 	return (material->flags & 1) != 0 || material->body_damage_multiplier > 1.0f;
 }
 
-/* (hit_region_check) the node, region and material of the hit as the host
-has them: a ray along the shot's direction through the impact (where the
-report has it on the target, put on the host's target as it is now)
-against the target alone; one that misses it keeps the client's but for
-a material a hit does more on (TRUE when a material a hit does more on
-came or went) */
+/* (hit_region_check) a ray along the shot's direction through the point
+(where the report has the impact on the target, put on the host's target as
+it is now, and offset) against the target alone: the material it hits
+first, NONE when it misses; with its node and region */
+static short distributed_region_ray(
+	struct collision_model_instance const *instance,
+	real_point3d const *impact,
+	real_vector3d const *direction,
+	real length,
+	struct collision_model_test_vector_result *result)
+{
+	real_point3d start;
+	real_vector3d vector;
+
+	start.x = impact->x - direction->i * length;
+	start.y = impact->y - direction->j * length;
+	start.z = impact->z - direction->k * length;
+	vector.i = direction->i * 2.0f * length;
+	vector.j = direction->j * 2.0f * length;
+	vector.k = direction->k * 2.0f * length;
+	if (!collision_model_test_vector(instance, FLAG(_collision_test_front_facing_surfaces_bit) |
+			FLAG(_collision_test_ignore_invisible_surfaces_bit), &start, &vector, result))
+	{
+		return NONE;
+	}
+	return result->bsp_result.material_index;
+}
+
+/* (hit_region_check) the client's word on where the hit landed, taken
+unless it is a material a hit does more on (a head) that the host does not
+find there: a ray along the shot through the impact on the host's copy of
+the target, and four more REPORT_REGION_TOLERANCE off it (a hit on the
+edge of the head). Not found, the hit lands where the host's ray did (a
+body shot; with no material when the ray missed). TRUE when put right. */
 static boolean distributed_hit_region(
 	struct distributed_hit_report const *report,
 	long object_index,
@@ -3007,39 +3038,59 @@ static boolean distributed_hit_region(
 	struct object_datum *object = object_get(object_index);
 	struct collision_model_instance instance;
 	struct collision_model_test_vector_result result;
+	struct collision_model_test_vector_result first;
 	real_vector3d direction = report->damage.direction;
+	real_vector3d across;
+	real_vector3d other;
 	real_point3d origin;
-	real_point3d start;
-	real_vector3d vector;
+	real_point3d impact;
 	real length = object->object.bounding_sphere_radius + 1.0f;
+	short host_material = NONE;
+	short ray;
 
+	if (!distributed_material_favored(object_index, *material_index))
+		return FALSE;
 	object_get_origin(object_index, &origin);
+	impact.x = report->damage.origin.x - report->target_position.x + origin.x;
+	impact.y = report->damage.origin.y - report->target_position.y + origin.y;
+	impact.z = report->damage.origin.z - report->target_position.z + origin.z;
 	if (normalize3d(&direction) > 0.0f && collision_model_instance_new(&instance, object_index))
 	{
-		start.x = report->damage.origin.x - report->target_position.x + origin.x - direction.i * length;
-		start.y = report->damage.origin.y - report->target_position.y + origin.y - direction.j * length;
-		start.z = report->damage.origin.z - report->target_position.z + origin.z - direction.k * length;
-		vector.i = direction.i * 2.0f * length;
-		vector.j = direction.j * 2.0f * length;
-		vector.k = direction.k * 2.0f * length;
-		if (collision_model_test_vector(&instance, FLAG(_collision_test_front_facing_surfaces_bit) |
-				FLAG(_collision_test_ignore_invisible_surfaces_bit), &start, &vector, &result))
+		/* (two directions square to the shot's) */
+		across.i = -direction.j;
+		across.j = direction.i;
+		across.k = 0.0f;
+		if (normalize3d(&across) <= 0.0f)
 		{
-			boolean changed = distributed_material_favored(object_index, *material_index) !=
-				distributed_material_favored(object_index, result.bsp_result.material_index);
+			across.i = 1.0f;
+			across.j = 0.0f;
+		}
+		other.i = direction.j * across.k - direction.k * across.j;
+		other.j = direction.k * across.i - direction.i * across.k;
+		other.k = direction.i * across.j - direction.j * across.i;
+		host_material = distributed_region_ray(&instance, &impact, &direction, length, &first);
+		if (host_material == *material_index || distributed_material_favored(object_index, host_material))
+			return FALSE;
+		for (ray = 0; ray < 4; ray++)
+		{
+			real_vector3d const *offset = ray < 2 ? &across : &other;
+			real sign = ray & 1 ? -REPORT_REGION_TOLERANCE : REPORT_REGION_TOLERANCE;
+			real_point3d point;
 
-			*node_index = result.node_index;
-			*region_index = result.region_index;
-			*material_index = result.bsp_result.material_index;
-			return changed;
+			point.x = impact.x + offset->i * sign;
+			point.y = impact.y + offset->j * sign;
+			point.z = impact.z + offset->k * sign;
+			if (distributed_region_ray(&instance, &point, &direction, length, &result) == *material_index)
+				return FALSE;
+		}
+		if (host_material != NONE)
+		{
+			*node_index = first.node_index;
+			*region_index = first.region_index;
 		}
 	}
-	if (distributed_material_favored(object_index, *material_index))
-	{
-		*material_index = NONE;
-		return TRUE;
-	}
-	return FALSE;
+	*material_index = host_material;
+	return TRUE;
 }
 
 /* whether the host takes the report, which it makes the damage as the
@@ -3370,8 +3421,8 @@ static boolean distributed_report_valid(
 					(int)player_index, distributed_target_player_slot(target));
 		}
 	}
-	/* (hit_region_check) the node, region and material as the host has
-	them, for a hit at a point (not an explosion's) */
+	/* (hit_region_check) a headshot the host finds too, for a hit at a
+	point (not an explosion's) */
 	if (damage_checks.region && !area && !melee && !collision &&
 		distributed_hit_region(report, report->object_index, node_index, region_index, material_index))
 	{
