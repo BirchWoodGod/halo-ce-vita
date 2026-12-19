@@ -1288,8 +1288,13 @@ static void halo2_mode_view_hold(void)
 
 			if (!object)
 				return;
-			center = object->object.position;
+			object_get_origin(player->unit_index, &center);
 			center.z += 0.6f;
+			if (said != game_time_get() / 300)
+			{
+				said = game_time_get() / 300;
+				platform_log("h2 view: watching player %d at %.3f %.3f %.3f", watched, center.x, center.y, center.z - 0.6f);
+			}
 			at.x = center.x + x, at.y = center.y + y, at.z = center.z + z;
 			forward.i = center.x - at.x, forward.j = center.y - at.y, forward.k = center.z - at.z;
 			length = sqrtf(forward.i * forward.i + forward.j * forward.j + forward.k * forward.k);
