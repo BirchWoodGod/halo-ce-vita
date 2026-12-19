@@ -151,6 +151,17 @@ enum
 	OPENSAUCE_MOD_SET_HEADER_SIZE) */
 	CE_OPENSAUCE_HEADER_FLAGS_OFFSET = 0x06,
 	CE_OPENSAUCE_HEADER_READ_SIZE = 0x60,
+
+	/* what Halo CE itself takes, past which a map still loads here but
+	won't run there (ce_map_note_limits): its file size, its tag
+	instances' count (more with OpenSauce's memory upgrades), and the
+	scenario name in its header (cache_files_decompress_windows.c's
+	cache_file_header), which must be its file's name */
+	CE_HALO_CE_MAXIMUM_FILE_SIZE = 384 * 1024 * 1024,
+	CE_HALO_CE_MAXIMUM_TAG_COUNT = 5120,
+	CE_HALO_CE_OPENSAUCE_MAXIMUM_TAG_COUNT = 7680,
+	CE_HEADER_NAME_OFFSET = 0x20,
+	CE_HEADER_NAME_SIZE = 0x20,
 };
 
 /* ---------- structures */
@@ -251,6 +262,8 @@ struct ce_map_digests
 };
 static struct ce_map_digests ce_checked_digests;
 static struct ce_map_digests ce_checking_digests;
+/* the tags' count of the map being checked (ce_map_note_limits) */
+static long ce_checking_tag_count;
 /* the map open has changed since it was checked: a load of it found so
 (ce_map_loaded_changed), and the next open checks it again */
 static boolean ce_checked_stale;
@@ -738,6 +751,7 @@ static boolean ce_map_check_tags(
 		goto done;
 	}
 	tag_count = (long)header.tag_count;
+	ce_checking_tag_count = tag_count;
 	if (tag_count <= 0 || tag_count > CE_MAXIMUM_TAG_COUNT)
 	{
 		ce_refuse("it has %ld tags", tag_count);
@@ -1341,6 +1355,58 @@ void ce_map_checked_crc32_forget(
 	ce_checked_digests.crc32_known = FALSE;
 }
 
+/* a map that passed, logged for its maker where it goes past what Halo CE
+itself takes: it loads here all the same, but won't on Halo CE. Log lines
+only, nothing refused */
+static void ce_map_note_limits(
+	HANDLE file,
+	char const *map_name,
+	unsigned long file_size,
+	unsigned short opensauce_flags)
+{
+	char const *family = ce_map_family_name();
+	int name_length = ce_map_file_name_length(map_name);
+	char const *base_name = map_name;
+	char header_name[CE_HEADER_NAME_SIZE + 1];
+	long tag_limit = opensauce_flags ? CE_HALO_CE_OPENSAUCE_MAXIMUM_TAG_COUNT : CE_HALO_CE_MAXIMUM_TAG_COUNT;
+	boolean same_name;
+	int i;
+
+	if (file_size > CE_HALO_CE_MAXIMUM_FILE_SIZE)
+	{
+		error(_error_silent, "%s map %.*s: for mappers: it is %lu MiB, over Halo CE's %d MiB, so it won't load there",
+			family, name_length, map_name, file_size >> 20, CE_HALO_CE_MAXIMUM_FILE_SIZE >> 20);
+	}
+	if (ce_checking_tag_count > tag_limit)
+	{
+		error(_error_silent, "%s map %.*s: for mappers: it has %ld tags, over Halo CE's %ld%s, so it won't load there",
+			family, name_length, map_name, ce_checking_tag_count, tag_limit, opensauce_flags ? " (with OpenSauce)" : "");
+	}
+	/* (the map's name without any folder before it) */
+	for (i = 0; i < name_length; i++)
+	{
+		if (map_name[i] == '/' || map_name[i] == '\\')
+			base_name = map_name + i + 1;
+	}
+	name_length -= (int)(base_name - map_name);
+	memset(header_name, 0, sizeof(header_name));
+	if (!ce_file_read(file, CE_HEADER_NAME_OFFSET, header_name, CE_HEADER_NAME_SIZE))
+		return;
+	/* (letter case aside, as Windows names files) */
+	same_name = strlen(header_name) == (size_t)name_length;
+	for (i = 0; same_name && i < name_length; i++)
+	{
+		char a = header_name[i], b = base_name[i];
+
+		same_name = (a >= 'A' && a <= 'Z' ? a - 'A' + 'a' : a) == (b >= 'A' && b <= 'Z' ? b - 'A' + 'a' : b);
+	}
+	if (!same_name)
+	{
+		error(_error_silent, "%s map %.*s: for mappers: its header names it %s; Halo CE won't load it unless its "
+			"file is named the same", family, name_length, base_name, header_name);
+	}
+}
+
 /* a Custom Edition map, its header read and verified (cache_files_windows.c),
 checked as above before it is opened: FALSE, with the reason logged and shown,
 if it is refused */
@@ -1368,6 +1434,7 @@ boolean ce_map_check(
 	data set the one asked for: opensauce_map.c's hooks) */
 	map_kind_check_started(map_name);
 	ce_checking_bsp_count = 0;
+	ce_checking_tag_count = 0;
 	memset(&ce_checking_digests, 0, sizeof(ce_checking_digests));
 	/* (an OpenSauce map's survey, logged before the checks: nothing for
 	other maps outside SPV3 mode) */
@@ -1437,6 +1504,7 @@ boolean ce_map_check(
 		ce_checked_digests = ce_checking_digests;
 		ce_checked_stale = FALSE;
 		error(_error_silent, "%s map %s: checked (%lu ms)", family, map_name, system_milliseconds() - started);
+		ce_map_note_limits(file, map_name, file_size, opensauce_flags);
 		map_kind_checked(map_name, NULL);
 	}
 	return valid;
