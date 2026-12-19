@@ -6963,7 +6963,7 @@ void network_distributed_handle_stream_message(
 	word const *message,
 	word size)
 {
-	distributed_handling_stream_message = TRUE;
+	HALO2(if (size > 2 && ((byte const *)message)[2] == _distributed_message_h2_dual_wield && getenv("HALO_H2_DUAL_WIELD_LOG")) platform_log("h2 dual wield: machine %ld's stream message, %d bytes", machine_index, (int)size);) distributed_handling_stream_message = TRUE;
 	network_distributed_handle_message(machine_index, message, size);
 	distributed_handling_stream_message = FALSE;
 }

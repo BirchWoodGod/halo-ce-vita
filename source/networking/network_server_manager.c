@@ -4990,11 +4990,7 @@ struct network_game_server_client_machine *network_game_server_take_datagram_por
 
 		if (network_game_server_client_machine_addresses[i] == ip_address &&
 			network_game_server_client_machine_is_joined_to_game(server, candidate) &&
-			!network_game_server_client_machine_is_virtual(candidate) &&
-			/* (not a dedicated server's own machine: it plays no one and
-			sends no game updates, and its client may have no port, which
-			would leave every copy on its own computer's loopback unheard) */
-			!(dedicated_server_active() && network_game_server_client_machine_is_local(server, candidate)))
+			!network_game_server_client_machine_is_virtual(candidate))
 		{
 			candidate_count++;
 			machine = candidate;
@@ -5108,17 +5104,8 @@ word network_game_server_get_datagram_port(
 {
 	long index = (long)(client_machine - server->client_machines);
 
-	if (index < 0 || index >= MAXIMUM_NETWORK_MACHINE_COUNT)
-		return 0;
-	/* (a copy on this computer's loopback, 127/8, whose port isn't proven
-	yet: the port it is proving, not the client port, which another copy
-	here holds; nothing from elsewhere has such an address) */
-	if (!network_game_server_client_machine_datagram_ports[index] &&
-		(network_game_server_client_machine_addresses[index] >> 24) == 127)
-	{
-		return network_game_server_datagram_port_moves[index].candidate_port;
-	}
-	return network_game_server_client_machine_datagram_ports[index];
+	return index >= 0 && index < MAXIMUM_NETWORK_MACHINE_COUNT ?
+		network_game_server_client_machine_datagram_ports[index] : 0;
 }
 
 boolean network_game_server_game_can_start(
