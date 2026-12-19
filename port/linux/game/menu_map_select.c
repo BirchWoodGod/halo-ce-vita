@@ -426,6 +426,25 @@ static void picture_render(
 	boolean drawn = FALSE;
 
 	ui_overlay_rect(x, y, width, height, 4.0f, 0x0A1A33FF);
+	/* (the map has none of its own: the site's, once had; the unknown
+	level's picture until then, and if the site has none) */
+	if (ui_map_list_site_picture(frame) != NONE)
+	{
+		unsigned char const *pixels;
+		int art_width, art_height, serial;
+
+		if (ui_map_list_site_picture_pixels(frame, &pixels, &art_width, &art_height, &serial))
+		{
+			float scale = MIN(width / (float)art_width, height / (float)art_height);
+			float drawn_width = (float)art_width * scale, drawn_height = (float)art_height * scale;
+
+			ui_overlay_picture(serial, pixels, art_width, art_height, x + (width - drawn_width) * 0.5f,
+				y + (height - drawn_height) * 0.5f, drawn_width, drawn_height, 0xFFFFFFFF);
+			ui_overlay_outline(x, y, width, height, 4.0f, 1.0f, 0x2E8BFF80);
+			return;
+		}
+		frame = ui_map_list_unknown_picture();
+	}
 	if (ui_map_list_mcc_picture(frame) != NONE)
 		frame = ui_map_list_unknown_picture();
 	bitmap = ui_map_list_picture(frame);
