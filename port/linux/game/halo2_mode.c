@@ -1440,15 +1440,38 @@ boolean halo2_mode_switch_to_title(
 /* (each pass of the main loop) a copy started for another title's game:
 back to the mode it came from once the player is at the menus after that
 game, or when no game was joined in JOIN_WAIT seconds */
+/* (the question after the game: A starts the game again in the mode it came
+from, B stays in this one) */
+static void halo2_mode_switch_answer(
+	boolean yes)
+{
+#if !defined(HALO_SERVER)
+	if (yes)
+	{
+		launcher_title_return();
+		return;
+	}
+	int unsetenv(char const *name);
+
+	platform_log("halo2: staying in Halo 2 mode after the game list's game");
+	unsetenv("HALO_TITLE_RETURN");
+#else
+	(void)yes;
+#endif
+}
+
 static void halo2_mode_switch_update(
 	void)
 {
 #if !defined(HALO_SERVER)
-	enum { JOIN_WAIT = 90000 };
+	enum { JOIN_WAIT = 90000, TEST_ANSWER_WAIT = 4000 };
 	extern boolean main_menu_is_active(void);
 	extern boolean game_in_progress(void);
 	unsigned long system_milliseconds(void);
+	void invite_prompt_ask(char const *title, char const *question, char const *detail,
+		void (*answer_function)(boolean yes));
 	static boolean played;
+	static boolean asked;
 	static unsigned long menu_since;
 
 	if (!launcher_title_switched() || !halo2_mode_active())
@@ -1463,10 +1486,25 @@ static void halo2_mode_switch_update(
 		return;
 	if (!menu_since)
 		menu_since = system_milliseconds();
-	if (played || global_network_game_client_get() == NULL && system_milliseconds() - menu_since > JOIN_WAIT)
+	/* (back at the menus after the game: asked once whether to go back) */
+	if (played && !asked)
 	{
-		if (!played)
-			platform_log("halo2: no game joined for the game list's pick: going back");
+		asked = TRUE;
+		platform_log("halo2: the game list's game is over: asking whether to go back");
+		invite_prompt_ask("HALO 2 (BETA)", "Back to Halo?", "The game restarts in Halo.", halo2_mode_switch_answer);
+		return;
+	}
+	/* (tests: the network test answers yes after a moment) */
+	if (played && asked && getenv("HALO_NETWORK_TEST") && getenv("HALO_NETWORK_TEST")[0] &&
+		system_milliseconds() - menu_since > TEST_ANSWER_WAIT)
+	{
+		platform_log("halo2: the network test answers: back");
+		launcher_title_return();
+		return;
+	}
+	if (!played && global_network_game_client_get() == NULL && system_milliseconds() - menu_since > JOIN_WAIT)
+	{
+		platform_log("halo2: no game joined for the game list's pick: going back");
 		launcher_title_return();
 	}
 #endif

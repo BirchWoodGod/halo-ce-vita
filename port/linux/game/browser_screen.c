@@ -427,6 +427,11 @@ preview (_join_screen_connecting or _join_screen_downloading, its start) */
 	char password_name[64];
 	char password_text[PASSWORD_LENGTH + 1];
 	unsigned long password_time;
+	/* another title's game picked: the game starts again in its mode once
+	the line saying so has been up a moment (switch_follow) */
+	int switch_title;
+	char switch_link[16 + BROWSER_INVITE_LENGTH];
+	unsigned long switch_time;
 } browser_screen;
 
 /* ---------- private code */
@@ -1794,9 +1799,10 @@ static void join_selected(
 			return;
 		}
 		snprintf(link, sizeof(link), "halo://join/%s", game->invite);
-		set_status("Starting Halo 2 (Beta)...");
-		if (!halo2_mode_switch_to_title(game->title, link, 0))
-			set_status("Could not start Halo 2 (Beta).");
+		set_status("Restarting in Halo 2...");
+		browser_screen.switch_title = game->title;
+		snprintf(browser_screen.switch_link, sizeof(browser_screen.switch_link), "%s", link);
+		browser_screen.switch_time = system_milliseconds();
 		return;
 	}
 	if (game_type_blocker(game))
@@ -3253,12 +3259,27 @@ void browser_screen_debug_workshop_offer(
 	}
 }
 
+/* (another title's game picked: the restart, once "Restarting in Halo 2..."
+has been seen) */
+static void switch_follow(
+	void)
+{
+	enum { SWITCH_LINE_MILLISECONDS = 900 };
+
+	if (!browser_screen.switch_title || system_milliseconds() - browser_screen.switch_time < SWITCH_LINE_MILLISECONDS)
+		return;
+	if (!halo2_mode_switch_to_title(browser_screen.switch_title, browser_screen.switch_link, 0))
+		set_status("Could not restart in Halo 2.");
+	browser_screen.switch_title = 0;
+}
+
 void browser_screen_process(
 	void)
 {
 
 	struct event_record event;
 
+	switch_follow();
 	fetch_games();
 	if (browser_screen.join_preview)
 	{

@@ -2482,6 +2482,10 @@ static const struct config_setting config_settings[] =
 		_platform_all,
 		"An automated test host kills its last player every this many seconds.\n"
 		"0 never does." },
+	{ "debug.network_test_leave", _config_real, "0.0", "HALO_NETWORK_TEST_LEAVE", _environment_value,
+		_platform_all,
+		"An automated test client leaves its game this many seconds in, as\n"
+		"LEAVE GAME does. 0 never does." },
 	{ "debug.network_test_team_change", _config_real, "0.0", "HALO_NETWORK_TEST_TEAM_CHANGE", _environment_value,
 		_platform_all,
 		"A test player changes teams every this many seconds. 0 never does." },

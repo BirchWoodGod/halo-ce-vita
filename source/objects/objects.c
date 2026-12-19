@@ -5998,6 +5998,7 @@ static void object_compute_change_colors(
 				struct object_change_color_definition);
 
 			/* port: MCC signed RGB functions are clamped below, after darkening. */
+			HALO2({ real h2_value = change_color->scaled_by ? OBJECT_INCOMING_FUNCTION_GET_VALUE(object, change_color->scaled_by) : 0.f; static int h2_said; if ((h2_value < 0.f || h2_value > 1.f) && h2_said++ < 8) error(_error_silent, "h2 change color: %s's change color %d scaled by function %d, %f", tag_get_name(object->definition_index), cc_index, change_color->scaled_by, h2_value); })
 			if (change_color->scaled_by && !mcc_object_color_extrapolate(
 				&object->object.outgoing_change_colors[cc_index], change_color->scale_flags,
 				&change_color->color_lower_bound, &change_color->color_upper_bound,
