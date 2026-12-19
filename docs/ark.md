@@ -15,7 +15,9 @@ to try it, and where its Halo 3 knowledge comes from:
 ## Where its Halo 2 knowledge comes from
 
 No Halo 2 file ships, and none is copied or written: the maps, bitmaps and
-sounds are read at run time from the player's MCC install.
+sounds are read at run time from the player's own copy. The mode looks in a
+`maps_ark` folder in the data root first (a copy of, or a link to, MCC's
+Halo 2 maps folder), then in MCC's install in your Steam library.
 
 What the code knows of Halo 2 comes from:
 

@@ -146,16 +146,16 @@ When you pick a game whose playlist has a manifest, before joining:
    is there with the listed size. A file that is there with another size is
    a different version: it is never replaced, and is shown as such.
 3. If files are missing, it asks: "This playlist uses N maps. M aren't
-   installed (X MB): ... Download from Chupathingy?", with Yes, No and
-   Don't ask again. `own` files are listed as "Needs your own copy of
+   installed (X MB): ... Download from Chupathingy?", with YES, NO and a
+   DON'T ASK AGAIN FOR MAPS box. `own` files are listed as "Needs your own copy of
    <pack>".
 4. Yes downloads each missing file from its source into a temporary file,
    checks its size and SHA-256 against the manifest, and only then moves it
    into place. A file that does not match is deleted. Nothing outside the
    manifest's folders and names is ever written.
-5. Then it joins the game. No still joins it, with whatever maps you have.
+5. Then it joins the game. NO still joins it, with whatever maps you have.
 
-MAP DOWNLOADS in Network Settings (`network.map_downloads` in
+MAP DOWNLOADS in SETTINGS > NETWORK SETUP (`network.map_downloads` in
 config.toml) decides, as it does for a single missing Custom Edition map:
 `"ask"` (the default), `"always"` (download without asking) or `"never"`
 (don't check playlists). Don't ask again writes it there. An older file's
