@@ -5397,6 +5397,18 @@ static void event_handler_dispatch(
 	boolean close_current = FALSE;
 	boolean close_all = FALSE;
 
+#if defined(HALO_MAP_LIST) && !defined(HALO_GAME_BROWSER) && defined(HALO_CONSOLE_NETWORK_COOP)
+	/* the difficulty screen of a console's ONLINE CO-OP: the co-op game on
+	the level chosen (ui_widget_event_handler_functions.c) */
+	{
+		extern boolean ui_widget_port_console_cooperative_difficulty(struct widget_instance *widget,
+			boolean *widget_deleted);
+
+		if ((handler->event_type == _gamepad_analog_button_a || handler->event_type == _gamepad_binary_button_start) &&
+			ui_widget_port_console_cooperative_difficulty(widget, calling_widget_deleted))
+			return;
+	}
+#endif
 #if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_ONLINE_GAMES)
 	/* ONLINE GAMES (System Link's item copied): the game list's screen, not
 	System Link's */
