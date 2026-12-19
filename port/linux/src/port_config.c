@@ -1405,7 +1405,8 @@ static const struct config_setting config_settings[] =
 		"\"xbox\", \"playstation\" or \"switch\". The keyboard shows its keys.\n"
 		"The Xbox menus show their own." },
 	{ "input.button_look", _config_string, "\"gem\"", "HALO_BUTTON_LOOK", _environment_value, _platform_all,
-		"The look of the menus' and the Guide's buttons: \"gem\" or \"flat\"." },
+		"The look of the menus' and the Guide's buttons: \"gem\", \"flat\" or\n"
+		"\"dark_gems\" (the Duke's face buttons as the menus' own)." },
 	{ "input.hud_buttons", _config_string, "\"classic\"", "HALO_HUD_BUTTONS", _environment_value, _platform_all,
 		"The buttons in a game's prompts (\"Hold X to pick up\"): \"classic\", the\n"
 		"map's own, or \"hd\", input.button_style's flat buttons." },
@@ -5922,7 +5923,7 @@ static const struct
 	{ "display.title_font", { "classic", "cyborg", "halo", NULL }, "\"classic\"" },
 	{ "display.console_style", { "dropdown", "classic", NULL }, "\"dropdown\"" },
 	{ "input.button_style", { "auto", "duke", "xbox", "playstation", "switch", NULL }, "\"auto\"" },
-	{ "input.button_look", { "gem", "flat", NULL }, "\"gem\"" },
+	{ "input.button_look", { "gem", "flat", "dark_gems", NULL }, "\"gem\"" },
 	{ "input.hud_buttons", { "classic", "hd", NULL }, "\"classic\"" },
 	{ "display.player_names", { "all", "allies", "allys", "enemies", "none", NULL }, "\"none\"" },
 	{ "display.scoreboard_team_layout", { "teams", "score", NULL }, "\"teams\"" },

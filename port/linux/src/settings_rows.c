@@ -227,7 +227,7 @@ static const char *const hdr_peak_names[] = { "AUTO", "400", "600", "800", "1000
 /* the prompts' buttons (ui_overlay.c): input.button_style's, input.button_look's
 and input.hud_buttons' */
 static const char *const button_style_choices[] = { "auto", "duke", "xbox", "playstation", "switch", NULL };
-static const char *const button_look_choices[] = { "gem", "flat", NULL };
+static const char *const button_look_choices[] = { "gem", "flat", "dark_gems", NULL };
 static const char *const hud_buttons_choices[] = { "classic", "hd", NULL };
 #endif
 /* the reticle's size (display.reticle_scale), as Video Setup's View shows it */

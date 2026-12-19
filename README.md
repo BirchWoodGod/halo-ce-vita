@@ -152,7 +152,9 @@ Chupathingy was started by [Milenko](https://github.com/MrMilenko).
   Aerocatia's permission (`port/assets/hud/NOTICE.md`).
 - HD controller buttons by DKrumpp, used with permission
   (`port/assets/buttons_hd`); not under our license. Controller button icons
-  by snapchipper (CC0).
+  by snapchipper (CC0). The Duke's Dark Gems buttons by saulob and MrBruh,
+  from OpenCE before its license change (CC0), by way of OpenH1
+  (`port/assets/buttons_dark`).
 - Grifball: SlappyThePirate's "Grifball Beta" court, used with credit; the
   map isn't included.
 - Fonts: Cyborg Interface Gothic by fizzy, Chupathingy Titles (Newtown by

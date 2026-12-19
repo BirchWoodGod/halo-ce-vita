@@ -789,6 +789,23 @@
       ]
     },
     {
+      "name": "Dark Gems buttons",
+      "use": "The Duke's A, B, X and Y in the prompts when input.button_look is dark_gems.",
+      "source": "The menus' button redraws added to OpenCE by saulob (October 2, 2026) and adjusted by MrBruh (October 10, 2026), before its license change; the set OpenH1 shows as Dark Gems",
+      "copyright": [
+        "saulob",
+        "MrBruh"
+      ],
+      "license": "CC0-1.0",
+      "credit": "Dark Gems buttons by saulob and MrBruh (OpenCE, CC0 1.0), the set OpenH1 shows as Dark Gems.",
+      "packages": [
+        "game"
+      ],
+      "covers": [
+        "port/assets/buttons_dark"
+      ]
+    },
+    {
       "name": "Halo PC Restored HUD art",
       "use": "The high-res HUD on the Xbox maps, and on MCC maps that use MCC's stock HUD.",
       "source": "https://github.com/Aerocatia/halopc-restored (release r220)",
