@@ -185,7 +185,7 @@ turns all of them off.
 
 | Rule | Setting | Default | It fires when |
 | --- | --- | --- | --- |
-| `fire_rate` | `flag_fire_rate` | `150` | A player pulls a trigger faster than the weapon's rate allows, this percent of it, in one second (at least 3 pulls); or hits players with more projectiles than they fired |
+| `fire_rate` | `flag_fire_rate` | `150` | A player pulls a trigger faster than the weapon's rate allows, this percent of it, in one second (at least 3 pulls); or hits players with more projectiles than they fired (one projectile's hits on a vehicle's riders count once) |
 | `damage` | `flag_damage` | `300` | One hit does more than this percent of the most the damage's tag says it can do in one hit (a headshot that kills outright is never counted; a fair 16-bot game showed hits of up to twice the tag's figure) |
 | `no_shots` | `flag_no_shots` | `true` | A bullet or projectile hits with no shot from the player in the 3 seconds before |
 | `distance` | `flag_distance` | `125` | A kill comes from past this percent of the projectile's range (2 units allowed) |
@@ -205,6 +205,39 @@ for good). An action is recorded in `control_audit.log` as the
 A rule's threshold leaves room for lag, a lost packet and the game's own
 rounding. A flag is evidence to look at, not proof: read the player's
 `kill` and `minute` lines around it before acting on it.
+
+## Stricter checks of hit reports
+
+A Legacy or Chupathingy client tells the server what its player hit, and
+the server checks each report before it deals the damage (the `refused`
+reasons in the `reports` line). These settings make the checks stricter.
+Each is off by default, so the server checks reports as it always has.
+Turn them on after a trial on your own server, and watch the refusals in
+`combat.log`. Nothing about them changes what goes over the network.
+
+| Setting | Off | On, it |
+| --- | --- | --- |
+| `hit_region_check` | `false` | Checks a headshot (or a hit on any part that takes more damage than the body) against the server's own copy of the target, along the shot's line through the impact. A report that says head where the impact was the chest becomes a body shot. Other hits keep the part the client reports |
+| `hit_shot_check` | `false` | Refuses a shot's hit (not a grenade's, an explosion's, a melee blow's or a vehicle's) unless the server saw that player fire a shot for it: each projectile pays for two hits, and one impact's damage to a vehicle and its riders counts once. A hit that comes before its shot waits a third of a second for it (refused `shot`) |
+| `hit_report_rate_percent` | `200` | Lets a player's hits come at this percent of their weapon's fastest rate of fire, 100 to 400 (refused `rate`) |
+| `hit_report_burst_ms` | `3000` | Lets that many milliseconds of fire come in one burst, 250 to 3000 |
+| `hit_aim_cone` | `0` | Refuses a shot's hit whose impact is more than this many degrees off where the server had the player aiming since the shot, 1 to 90 (1.5 world units always allowed). Grenades, homing and lobbed projectiles are not checked (refused `aim`) |
+| `hit_explosion_check` | `false` | Refuses an explosion's hit unless it went off on the path of a projectile (a rocket, a grenade) the server had of that player's, or within two ticks of flight of where the player was firing from (refused `explosion`) |
+| `hit_melee_check` | `false` | Judges a melee blow from behind (an instant kill) from where the server has the striker, not where the client says they were |
+
+The server writes a line in `debug.txt` when it puts a hit's part or a
+melee blow right, or refuses a hit no shot paid for, and a count every 30
+seconds.
+
+With every check on or off, one impact's damage to a vehicle and its
+riders pays the hit rate once, and the same impact reported again on an
+object it already hit is refused (`rate`).
+
+In fair 16-bot test games with every check on, `hit_aim_cone = 20` and
+`hit_report_rate_percent = 150` refused no hits, with `hit_report_burst_ms
+= 2000` in free-for-all and `3000` in games with tanks. A rate of `100`
+with a one-second burst refused some fair hits. Together the checks cost
+the server under 10 microseconds a tick.
 
 ## Settings
 
@@ -226,6 +259,9 @@ or in the environment (which wins):
 | `flag_kills_per_minute` | `HALO_DEDICATED_FLAG_KILLS_PER_MINUTE` | `15` |
 | `flag_<rule>_action` | `HALO_DEDICATED_FLAG_<RULE>_ACTION` | `0` (0 nothing, 1 kick, 2 ban) |
 | `flag_ban_minutes` | `HALO_DEDICATED_FLAG_BAN_MINUTES` | `0` (for good) |
+| `hit_region_check`, `hit_shot_check`, `hit_explosion_check`, `hit_melee_check` | `HALO_DEDICATED_HIT_REGION_CHECK`, `_SHOT_CHECK`, `_EXPLOSION_CHECK`, `_MELEE_CHECK` | `false` |
+| `hit_report_rate_percent`, `hit_report_burst_ms` | `HALO_DEDICATED_HIT_REPORT_RATE_PERCENT`, `_BURST_MS` | `200`, `3000` |
+| `hit_aim_cone` | `HALO_DEDICATED_HIT_AIM_CONE` | `0` (off; degrees, 1 to 90) |
 
 ## Its cost
 

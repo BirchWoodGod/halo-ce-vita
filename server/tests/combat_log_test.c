@@ -369,6 +369,34 @@ static void test_rules(void)
 		hit(1, 0, 0, 0.2f, 2.0f, 20.0f, 0);
 	CHECK(count_suspects(_combat_log_rule_fire_rate, 1) == 1);
 
+	/* one projectile on a vehicle's riders, a hit each: one hit, no flag */
+	forget_output();
+	new_game(&settings);
+	for (index = 0; index < 4; index++)
+	{
+		int rider;
+
+		at(500 + index * 30);
+		combat_log_shot(1, &pistol, 1);
+		for (rider = 0; rider < 3; rider++)
+		{
+			struct combat_log_hit h;
+
+			memset(&h, 0, sizeof(h));
+			h.attacker = 1;
+			h.victim = rider == 1 ? 2 : rider == 2 ? 3 : 0;
+			h.damage_id = 900;
+			snprintf(h.damage_name, sizeof(h.damage_name), "weapons\\pistol\\bullet");
+			h.kind = _combat_log_kind_bullet;
+			h.amount = 0.2f;
+			h.most = 2.0f;
+			h.distance = 20.0f;
+			h.same_impact = rider > 0;
+			combat_log_hit(&h);
+		}
+	}
+	CHECK(count_suspects(_combat_log_rule_fire_rate, 1) == 0);
+
 	/* damage past what one hit can, with its action */
 	forget_output();
 	new_game(&settings);

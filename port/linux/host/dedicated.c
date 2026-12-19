@@ -83,6 +83,7 @@ played instead of HALO_DEDICATED's until HALO_DEDICATED is changed.
 #ifdef HALO_SERVER
 #include "combat_log.h"
 #include "server_combat.h"
+#include "network_damage_checks.h"
 #endif
 #include "server_config.h"
 #include "server_matchmaking.h"
@@ -476,6 +477,36 @@ void dedicated_server_combat_settings(
 	}
 	days = setting_number("HALO_DEDICATED_COMBAT_LOG_DAYS", settings, SERVER_SETTING_COMBAT_LOG_DAYS, 90);
 	server_combat_configure(&combat, (int)PIN(days, 0, 3650));
+	/* (the host's stricter checks of hit reports: each off unless set) */
+	{
+		struct network_damage_checks checks;
+		struct
+		{
+			short setting;
+			int *value;
+		} const hit_numbers[] = {
+			{ SERVER_SETTING_HIT_REPORT_RATE_PERCENT, &checks.rate_percent },
+			{ SERVER_SETTING_HIT_REPORT_BURST_MS, &checks.burst_milliseconds },
+			{ SERVER_SETTING_HIT_AIM_CONE, &checks.aim_degrees },
+		};
+
+		network_damage_checks_default(&checks);
+		checks.region = setting_flag("HALO_DEDICATED_HIT_REGION_CHECK", settings, SERVER_SETTING_HIT_REGION_CHECK,
+			FALSE);
+		checks.shots = setting_flag("HALO_DEDICATED_HIT_SHOT_CHECK", settings, SERVER_SETTING_HIT_SHOT_CHECK, FALSE);
+		checks.explosions = setting_flag("HALO_DEDICATED_HIT_EXPLOSION_CHECK", settings,
+			SERVER_SETTING_HIT_EXPLOSION_CHECK, FALSE);
+		checks.melee = setting_flag("HALO_DEDICATED_HIT_MELEE_CHECK", settings, SERVER_SETTING_HIT_MELEE_CHECK, FALSE);
+		for (index = 0; index < (long)NUMBEROF(hit_numbers); index++)
+		{
+			struct server_setting const *row = &server_settings_table[hit_numbers[index].setting];
+			long value = setting_number(row->environment, settings, hit_numbers[index].setting,
+				*hit_numbers[index].value);
+
+			*hit_numbers[index].value = (int)PIN(value, row->minimum, row->maximum);
+		}
+		network_damage_set_checks(&checks);
+	}
 }
 #endif
 

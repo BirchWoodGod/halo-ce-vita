@@ -68,6 +68,8 @@ Called each frame from game_stats_update (main.c).
 #include "mpbots.h"
 #endif
 
+#include "network_damage_checks.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1163,6 +1165,8 @@ void game_events_shots(
 {
 	int slot;
 
+	/* (the host's: each hit report paid for by a shot, hit_shot_check) */
+	network_damage_note_shots(owner_object_index, count);
 #ifdef HALO_SERVER
 	server_combat_shots(owner_object_index, weapon_definition_index, count);
 #endif

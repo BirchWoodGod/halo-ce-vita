@@ -141,6 +141,12 @@ static struct
 		/* the killer's aim as their killing blow landed, this tick */
 		float aim_error;
 		long aim_error_tick;
+		/* their last shot's hit on a player: its tick, damage and the
+		object it hit's outermost parent (one impact on a vehicle hits each
+		rider: one hit) */
+		long impact_tick;
+		long impact_definition_index;
+		long impact_parent_index;
 		/* an action to do: what (combat_log_action, none for none), why,
 		and when to try again */
 		int action;
@@ -554,6 +560,7 @@ static void forget_slot(
 	server_combat.slots[slot].player_index = NONE;
 	server_combat.slots[slot].unit_index = NONE;
 	server_combat.slots[slot].machine_index = NONE;
+	server_combat.slots[slot].impact_tick = NONE;
 }
 
 static void forget_game(
@@ -924,6 +931,17 @@ void server_combat_damage(
 		hit.amount = amount;
 		hit.killing = killing ? 1 : 0;
 		hit.reported = network_damage_dealing_report() ? 1 : 0;
+		if (hit.attacker >= 0 && !hit.area)
+		{
+			long parent_index = object_get_ultimate_parent(object_index);
+
+			hit.same_impact = server_combat.slots[hit.attacker].impact_tick == game_time_get() &&
+				server_combat.slots[hit.attacker].impact_definition_index == definition_index &&
+				server_combat.slots[hit.attacker].impact_parent_index == parent_index ? 1 : 0;
+			server_combat.slots[hit.attacker].impact_tick = game_time_get();
+			server_combat.slots[hit.attacker].impact_definition_index = definition_index;
+			server_combat.slots[hit.attacker].impact_parent_index = parent_index;
+		}
 		hit.most = hit.attacker >= 0 ? most_of_hit(definition_index, object_index, owner_player_index, victim_player_index,
 			hit.kind) : -1.0f;
 		hit.distance = -1.0f;

@@ -417,6 +417,16 @@ enum
 	SERVER_SETTING_FLAG_NO_SIGHT_ACTION,
 	SERVER_SETTING_FLAG_KILLS_PER_MINUTE_ACTION,
 	SERVER_SETTING_FLAG_BAN_MINUTES,
+	/* the host's stricter checks of its clients' hit reports
+	(network_damage_checks.h): each off unless set; the rate margin and
+	burst Halo's own unless set */
+	SERVER_SETTING_HIT_REGION_CHECK,
+	SERVER_SETTING_HIT_SHOT_CHECK,
+	SERVER_SETTING_HIT_REPORT_RATE_PERCENT,
+	SERVER_SETTING_HIT_REPORT_BURST_MS,
+	SERVER_SETTING_HIT_AIM_CONE,
+	SERVER_SETTING_HIT_EXPLOSION_CHECK,
+	SERVER_SETTING_HIT_MELEE_CHECK,
 	/* hits on teammates in a game that kick a player (server_conduct.h):
 	off unless set */
 	SERVER_SETTING_TEAM_DAMAGE_KICK,

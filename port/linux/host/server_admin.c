@@ -41,6 +41,7 @@ given both (dedicated.c). Nothing a client is sent is new.
 #include "server_config.h"
 #include "voice_game.h"
 #include "server_conduct.h"
+#include "network_damage_checks.h"
 #include "server_gametype_variant.h"
 #include "game/game_modes.h"
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
@@ -1849,6 +1850,28 @@ static void setting_now(
 			snprintf(text, (size_t)size, "%d", value);
 		break;
 	}
+	case SERVER_SETTING_HIT_REGION_CHECK:
+	case SERVER_SETTING_HIT_SHOT_CHECK:
+	case SERVER_SETTING_HIT_REPORT_RATE_PERCENT:
+	case SERVER_SETTING_HIT_REPORT_BURST_MS:
+	case SERVER_SETTING_HIT_AIM_CONE:
+	case SERVER_SETTING_HIT_EXPLOSION_CHECK:
+	case SERVER_SETTING_HIT_MELEE_CHECK:
+	{
+		struct network_damage_checks const *checks = network_damage_get_checks();
+		int value = setting == SERVER_SETTING_HIT_REGION_CHECK ? checks->region :
+			setting == SERVER_SETTING_HIT_SHOT_CHECK ? checks->shots :
+			setting == SERVER_SETTING_HIT_REPORT_RATE_PERCENT ? checks->rate_percent :
+			setting == SERVER_SETTING_HIT_REPORT_BURST_MS ? checks->burst_milliseconds :
+			setting == SERVER_SETTING_HIT_AIM_CONE ? checks->aim_degrees :
+			setting == SERVER_SETTING_HIT_EXPLOSION_CHECK ? checks->explosions : checks->melee;
+
+		if (server_settings_table[setting].kind == SERVER_FIELD_BOOLEAN)
+			snprintf(text, (size_t)size, "%s", value ? "true" : "false");
+		else
+			snprintf(text, (size_t)size, "%d", value);
+		break;
+	}
 #endif
 	case SERVER_SETTING_LATE_JOIN_HOLD:
 		snprintf(text, (size_t)size, "%s", host_rules_host_late_join_hold() ? "true" : "false");
@@ -1917,7 +1940,7 @@ static boolean setting_applies_now(
 		setting == SERVER_SETTING_JOIN_HISTORY || setting == SERVER_SETTING_JOIN_HISTORY_DAYS ||
 		setting == SERVER_SETTING_DELTA_ONLY ||
 		setting == SERVER_SETTING_AIR_TURN_AIM ||
-		(setting >= SERVER_SETTING_COMBAT_LOG && setting <= SERVER_SETTING_FLAG_BAN_MINUTES) ||
+		(setting >= SERVER_SETTING_COMBAT_LOG && setting <= SERVER_SETTING_HIT_MELEE_CHECK) ||
 		(setting >= SERVER_SETTING_VOICE && setting <= SERVER_SETTING_VOICE_KBPS);
 }
 
@@ -2043,8 +2066,9 @@ boolean server_admin_set(
 				"flag_damage_action, flag_no_shots_action, flag_distance_action, flag_fast_kills_action, "
 				"flag_aim_snap_action, flag_headshot_share, flag_headshot_share_hits, flag_refused_share, flag_no_sight, "
 				"flag_kills_per_minute, flag_headshot_share_action, flag_refused_share_action, flag_no_sight_action, "
-				"flag_kills_per_minute_action, flag_ban_minutes, "
-				"team_damage_kick, reserved_names, delta_only)\n");
+				"flag_kills_per_minute_action, flag_ban_minutes, hit_region_check, hit_shot_check, "
+				"hit_report_rate_percent, hit_report_burst_ms, hit_aim_cone, hit_explosion_check, "
+				"hit_melee_check, team_damage_kick, reserved_names, delta_only)\n");
 		return FALSE;
 	}
 	environment = environment_value((short)setting);
@@ -2156,7 +2180,7 @@ boolean server_admin_set(
 		break;
 	default:
 		/* (the combat log's: all of them again, from the file just written) */
-		if (setting >= SERVER_SETTING_COMBAT_LOG && setting <= SERVER_SETTING_FLAG_BAN_MINUTES)
+		if (setting >= SERVER_SETTING_COMBAT_LOG && setting <= SERVER_SETTING_HIT_MELEE_CHECK)
 		{
 			static struct server_settings saved;
 
