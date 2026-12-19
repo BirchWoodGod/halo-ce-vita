@@ -53,7 +53,7 @@ game ticks on every machine):
 | end_of_game | both machines reach the end (scores shown), then both play the next game (CTF) |
 | rejoin | the client leaves; a new copy joins the game in progress, plays with both players and sees a death (in a mode game, a team game, the late client leaves instead when it is on the host's team, as a team game whose other team is gone ends; the new copy comes back at its address) |
 | stability | no copy stops by itself (assertions a release build logs and goes on from are warnings) |
-| line_of_sight | (control-ours only, where the first client's test shots also go through walls, `debug.network_test_shoot_walls`) the host logs (or, with `network.hit_line_of_sight` on, refuses) some of the shots through walls for want of a line of sight, and no more of them than shots through walls; counted even though it is a baseline |
+| line_of_sight | (control-ours only, where the first client's test shots also go through walls, `debug.network_test_shoot_walls`) the host logs (or, with `network.hit_line_of_sight` on, refuses) no more shots for want of a line of sight than went through walls, and some when any were hidden (no line from the camera to the target's edges; the host also tries points beside the camera, so it may take the rest); counted even though it is a baseline |
 
 A Grifball direction (grifball; docs/bomb.md) has our host play Grifball, a
 game type only machines with Delta Peer's bomb capability play, with an
@@ -582,11 +582,16 @@ def check_direction(host, client, late, back, variants, leaver="first", score_to
         counts = [int(match.group(1)) for line in host.out() for match in [SIGHT_COUNTER.search(line)] if match]
         shots = [line for copy, _ in clients for line in copy.out() if "network test: player" in line and "shoots player" in line]
         walled = sum("through a wall" in line for line in shots)
+        # (the host takes a shot any of the shooter's points sees, a little to
+        # either side and above the camera too: one the camera's line alone
+        # missed may be in sight there, so some are owed only by the hidden
+        # ones, which no line from the camera to the target's edges reaches)
+        hidden = sum("(hidden)" in line for line in shots)
         if counts and walled:
             sight = max(counts)
-            steps["line_of_sight"] = step(0 < sight <= walled,
-                f"the clients' test shots: {len(shots) - walled} in sight, {walled} through walls; the host logged or refused "
-                f"{sight} for want of a line of sight")
+            steps["line_of_sight"] = step(sight <= walled and (sight > 0 or not hidden),
+                f"the clients' test shots: {len(shots) - walled} in sight, {walled} through walls ({hidden} hidden); "
+                f"the host logged or refused {sight} for want of a line of sight")
 
     # the first game's end, on the host and the client there then
     first = host_games[0]
@@ -659,6 +664,29 @@ def check_direction(host, client, late, back, variants, leaver="first", score_to
     return steps, versions
 
 
+def overlapping(game, others):
+    """The one of another machine's games whose seconds span most of this
+    one's (a new game starts its ticks again), or None"""
+    def overlap(other):
+        return min(game.last(), other.last()) - max(game.first(), other.first())
+    found = [other for other in others if other.ticks and overlap(other) > 0]
+    return max(found, key=overlap) if found else None
+
+
+def around(game, tick):
+    """A game's seconds around a tick: (before, after, share), the same one
+    twice (share 0) when it logged that tick, else the two a second apart at
+    most on either side and how far between them the tick is; None if not"""
+    import bisect
+    ticks = [entry[0] for entry in game.ticks]
+    index = bisect.bisect_left(ticks, tick)
+    if index < len(ticks) and ticks[index] == tick:
+        return game.ticks[index][1], game.ticks[index][1], 0.0
+    if 0 < index < len(ticks) and ticks[index] - ticks[index - 1] <= TICKS_PER_SECOND:
+        return game.ticks[index - 1][1], game.ticks[index][1], (tick - ticks[index - 1]) / (ticks[index] - ticks[index - 1])
+    return None
+
+
 def check_server(server, theirs, ours):
     """A dedicated server of ours with their client and ours: both join and
     play the server's game and see the same game (each other's player where
@@ -670,18 +698,27 @@ def check_server(server, theirs, ours):
     for copy in (theirs, ours):
         played = sum(game.both() for game in games[copy.name])
         steps[f"join_{copy.kind}"] = step(played >= 10, f"{copy.name}: {played} s played with both players")
-    ticks = {entry[0]: entry[1] for game in games[theirs.name] for entry in game.ticks}
+    # (a client that got into the game after it began logs its seconds at
+    # other ticks than the other client: each second of ours is compared with
+    # theirs at the same tick, or between their two seconds around it)
     gaps, agree, differ = [], 0, []
     for game in games[ours.name]:
+        other_game = overlapping(game, games[theirs.name])
+        if not other_game:
+            continue
         for tick, players, *_ in game.ticks:
-            other = ticks.get(tick)
-            if not other or len(other) != len(players) or len(players) < 2:
+            found = around(other_game, tick)
+            if not found:
+                continue
+            before, after, share = found
+            if len(before) != len(players) or len(after) != len(players) or len(players) < 2:
                 continue
             for index, state in players.items():
-                seen = other.get(index)
-                if state["alive"] and seen and seen["alive"]:
-                    gaps.append(distance(state["position"], seen["position"]))
-            if tally(players) == tally(other):
+                seen, next_seen = before.get(index), after.get(index)
+                if state["alive"] and seen and seen["alive"] and next_seen and next_seen["alive"]:
+                    position = tuple(a + (b - a) * share for a, b in zip(seen["position"], next_seen["position"]))
+                    gaps.append(distance(state["position"], position))
+            if tally(players) in (tally(before), tally(after)):
                 agree += 1
             else:
                 differ.append(tick)

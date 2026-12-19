@@ -210,3 +210,35 @@ def test_mode_host_of_ours_starts_later(tmp_path):
     assert ours["copies"][0][2]["HALO_NETWORK_TEST_SCORE"] == str(ours["score"]) == str(crossplay_test.SCORE_TO_WIN)
     assert theirs["copies"][0][2]["HALO_NETWORK_TEST_SCORE"] == str(theirs["score"]) == \
         str(crossplay_test.THEIR_HOST_SCORE)
+
+
+# ---------- the server direction: two clients that log at other ticks
+
+def moving_line(tick, x, kills=0):
+    """a second with two players, the first at x and moving"""
+    parts = [f"player 0: ({x:.3f} 2.000 3.000) h1.00/0.00 g0/0 s{kills} k{kills} d0 f0 t0 m1",
+             "player 1: (9.000 9.000 3.000) h1.00/0.00 g0/0 s0 k0 d0 f0 t1 m2"]
+    return (f"chupathingyce: network test: tick {tick} " + " ".join(parts) +
+            " | items 2 (+8 -0 !0 x0) | playing to 8 | sent 1 received 1 corrected 0 | hits 0 dealt 0 rejected 0"
+            " replayed 0 | local 0\n")
+
+
+def server_steps(tmp_path, their_start, their_shift):
+    """ours logs from tick 30, theirs from their_start, both a second apart,
+    the first player walking a unit a second (theirs their_shift units off)"""
+    ours = made_copy(tmp_path, "ours", [moving_line(tick, tick / 30) for tick in range(30, 31 * 30, 30)])
+    theirs = made_copy(tmp_path, "theirs", [moving_line(tick, tick / 30 + their_shift)
+                                            for tick in range(their_start, 31 * 30, 30)])
+    theirs.kind = "theirs"
+    return crossplay_test.check_server(None, theirs, ours)
+
+
+def test_server_clients_at_other_ticks(tmp_path):
+    # (their client got into the game 6 ticks late: no tick both logged)
+    same = server_steps(tmp_path, 36, 0.0)["same_game"]
+    assert same["pass"] and "kills and deaths the same at 29 seconds" in same["detail"]
+
+
+def test_server_clients_apart(tmp_path):
+    assert not server_steps(tmp_path, 36, 10.0)["same_game"]["pass"]
+    assert not server_steps(tmp_path, 30, 10.0)["same_game"]["pass"]
