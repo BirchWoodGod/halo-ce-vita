@@ -406,4 +406,27 @@ void gametype_files_import(
 	}
 }
 
+boolean gametype_files_read_game(
+	char const *name,
+	struct game_variant *variant,
+	struct game_variant_options *options,
+	unsigned char *modes)
+{
+	static char text[GAMETYPE_FOLDER_TEXT_SIZE];
+	struct server_gametype gametype;
+	char error[SERVER_CONFIG_ERROR_SIZE];
+	char title[SERVER_GAMETYPE_TITLE_SIZE];
+	int length = gametype_folder_read(folder(), name, text, sizeof(text));
+
+	if (length < 0 || !server_gametype_parse(text, (size_t)length, &gametype, error, sizeof(error)))
+	{
+		platform_log("game types: %s.toml is not read: %s", name, length < 0 ? "not there, or too large" : error);
+		return FALSE;
+	}
+	file_title(&gametype, name, title);
+	gametype_build(&gametype, title, variant, options);
+	server_gametype_mode_options(&gametype, modes);
+	return TRUE;
+}
+
 #endif
