@@ -373,6 +373,9 @@ enum
 	ce_welcome and opence_welcome_text in its place for theirs when set
 	(port/linux/game/chat.h): off unless set */
 	SERVER_SETTING_WELCOME_EVERYONE,
+	/* a machine with no Delta session (an OpenCE game) told how to get
+	Delta, then dropped (server_delta_only.h): off unless set */
+	SERVER_SETTING_DELTA_ONLY,
 	SERVER_SETTINGS,
 	/* a game's players, at most (halo_port_limits.h's) */
 	SERVER_SETTINGS_MAXIMUM_PLAYERS = 128,

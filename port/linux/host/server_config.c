@@ -314,6 +314,8 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 	{ "welcome_everyone", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_WELCOME_EVERYONE",
 		"The welcome reaches every player: Custom Edition and OpenCE players too (ce_welcome and "
 		"opence_welcome_text take its place for theirs when set)" },
+	{ "delta_only", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_DELTA_ONLY",
+		"Delta players only: a game without Delta (OpenCE's) is told how to get it, then dropped" },
 };
 
 /* ---------- private code */

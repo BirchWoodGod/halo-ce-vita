@@ -111,6 +111,8 @@ void opensauce_maps_set_online_hosting(int on);
 #ifdef HALO_SERVER
 /* (the shared ban lists', server_bans.h) */
 void server_bans_set_sharing(int sharing);
+/* (delta_only's, server_delta_only.h) */
+void server_delta_only_set(boolean on);
 #endif
 /* (the limit on machines of one address, port/linux/game/network_distributed.c) */
 void network_distributed_set_address_limit(long maximum);
@@ -759,6 +761,8 @@ static void initialize(
 			on = settings.set[SERVER_SETTING_BAN_SHARE] && settings.values[SERVER_SETTING_BAN_SHARE];
 		server_bans_set_sharing(on);
 	}
+	/* Delta players only: off unless set */
+	server_delta_only_set(setting_flag("HALO_DEDICATED_DELTA_ONLY", &settings, SERVER_SETTING_DELTA_ONLY, FALSE));
 #endif
 #ifdef HALO_PORT_VOICE
 	/* voice chat: off unless set (relaying costs the server's upload); once

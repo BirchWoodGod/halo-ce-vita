@@ -78,6 +78,7 @@ types only) */
 #ifdef HALO_SERVER
 #include "server_bans.h"
 #include "server_reports.h"
+#include "server_delta_only.h"
 #endif
 #include "cache_files.h"
 #include "shadowrun_layouts.h" /* port: port/linux/game/shadowrun_layouts.c */
@@ -3484,6 +3485,7 @@ void server_commands_update(
 #ifdef HALO_SERVER
 	server_gamespy_update();
 	server_ce_update();
+	server_delta_only_update();
 #endif
 #ifdef HALO_SERVER
 	/* the console's and the control API's, as they came */
