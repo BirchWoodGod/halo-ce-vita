@@ -111,6 +111,8 @@ void opensauce_maps_set_online_hosting(int on);
 #ifdef HALO_SERVER
 /* (the shared ban lists', server_bans.h) */
 void server_bans_set_sharing(int sharing);
+/* (the bans file several servers share, server_shared_bans.h) */
+boolean server_shared_bans_set(char const *path);
 #endif
 /* (the limit on machines of one address, port/linux/game/network_distributed.c) */
 void network_distributed_set_address_limit(long maximum);
@@ -759,6 +761,9 @@ static void initialize(
 			on = settings.set[SERVER_SETTING_BAN_SHARE] && settings.values[SERVER_SETTING_BAN_SHARE];
 		server_bans_set_sharing(on);
 	}
+	/* the bans file several servers share (a folder or a file; none unless
+	set): read after bans.txt at every join, written by sv_ban_shared */
+	server_shared_bans_set(getenv("HALO_DEDICATED_SHARED_BANS"));
 #endif
 #ifdef HALO_PORT_VOICE
 	/* voice chat: off unless set (relaying costs the server's upload); once

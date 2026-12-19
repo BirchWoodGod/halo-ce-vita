@@ -198,6 +198,16 @@
           <tbody id="shared-body"></tbody>
         </table>
       </div>
+      <div id="file-bans" hidden>
+        <h2>Shared bans file <span class="count" id="file-count"></span></h2>
+        <p class="hint">Bans every server reading this file keeps. Unban lifts one on all of them.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Banned on</th><th>Players</th><th>Left</th><th>Reason</th><th></th></tr></thead>
+            <tbody id="file-body"></tbody>
+          </table>
+        </div>
+      </div>
     </section>
 
     <section class="panel" data-panel="log" hidden>
@@ -403,6 +413,7 @@
     <label id="confirm-reason-label" hidden>Reason
       <input id="confirm-reason" maxlength="127">
     </label>
+    <label class="check" id="confirm-shared-label" hidden><input type="checkbox" id="confirm-shared"> On every server sharing the bans file</label>
     <div class="row end">
       <button value="cancel" type="submit">Cancel</button>
       <button value="ok" type="submit" class="danger" id="confirm-ok">Confirm</button>

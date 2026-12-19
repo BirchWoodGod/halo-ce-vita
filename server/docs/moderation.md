@@ -26,6 +26,7 @@ and OpenCE players are kicked and banned like anyone else.
 | Ban for up to 7 days (`sv_ban <player> 2h`) | yes | yes | yes |
 | Ban for longer, or for ever (`sv_ban`, `sv_ban_account`) | | yes | yes |
 | Unban (`sv_unban`) | | yes | yes |
+| Ban on every server (`sv_ban_shared`) | | yes | yes |
 | Maps and playlists (`sv_map`, `sv_mapcycle_next`, `sv_end_game`, `sv_playlist_*`) | | yes | yes |
 | Settings and game types (`sv_name`, `sv_maxplayers`, `sv_set`, `sv_gametype_*`) | | yes | yes |
 | Invite moderators to the control panel | | yes | yes |
@@ -222,6 +223,72 @@ player is safe to send to other servers. A player who proves neither (an
 OpenCE player, or a Chupathingy player who hasn't verified) isn't matched
 by any shared list. Your own `bans.txt` still bans them here by hardware ID
 or address, as always.
+
+### One ban list for all your servers
+
+If you run several servers, a cheater banned on one can just join the
+next. Point them all at one shared bans file and a ban made on any of them
+keeps the machine out of all of them. This is separate from the site's
+shared ban lists above: it needs no site link, it bans by hardware ID and
+address too, and it's only for servers that can all reach the same folder
+(several on one machine, or a network share).
+
+- **Set it up:** give every server the same folder,
+  `HALO_DEDICATED_SHARED_BANS=/shared` (or a file in it). The first server to
+  start makes `shared_bans.txt` in it, and `shared_bans.txt.key` beside it.
+  Every server reads the file at every join, after its own `bans.txt`.
+- **Ban everywhere:** `sv_ban_shared <player> [duration] [reason]` bans as
+  `sv_ban` does, here in `bans.txt`, and adds the machine to the shared file
+  (its hardware ID, address and Delta proofs). In the panel, an admin's Ban
+  dialog has "On every server sharing the bans file". Admins and the
+  owner only, whatever the length.
+- **Name rules everywhere:** a `name=` line in the shared file (written by
+  hand, as in `bans.txt`) works on every server. A machine it catches is
+  banned in the shared file too.
+- **See and lift:** `sv_banlist` (and the panel's Bans) lists the file's
+  bans as G and 8 hex digits (`G3f9a01c2`), with the server that banned.
+  `sv_unban G3f9a01c2` lifts it on every server reading the file. Bans made
+  only with `sv_ban` stay in that server's `bans.txt`.
+
+The file only ever grows: a ban adds a line and lifting one adds a `lift`
+line, so servers writing at the same moment never undo each other. Each
+server takes the file's lock for the moment it reads or writes, so nobody
+reads a half-written line. Addresses are kept as a keyed hash (`ip=b2:...`)
+made with the shared key, so the file names no one's address. A line you
+write by hand works as in `bans.txt`: `ip=` (a plain address too), `hwid=`,
+`account=`, `device=`, `name=`, `until=`, `reason=`, and `#` comments. Keep
+the folder private: every server must be able to write it, and nobody
+else should read it.
+
+#### Several servers on one machine
+
+Each server is its own container with its own data folder. Make one
+shared folder on the host, owned by the user the servers run as (1000 in
+our image), and mount it into every container at the same place:
+
+```sh
+sudo mkdir -p /opt/halo-dedicated/shared-bans
+sudo chown 1000:1000 /opt/halo-dedicated/shared-bans
+sudo chmod 700 /opt/halo-dedicated/shared-bans
+```
+
+With Docker Compose, in each server's `docker-compose.yml`:
+
+```yaml
+    volumes:
+      - ./data:/data
+      - /opt/halo-dedicated/shared-bans:/shared
+    environment:
+      HALO_DEDICATED_SHARED_BANS: /shared
+```
+
+With the `halo-dedicated@` services ([docker.md](docker.md#more-servers-on-the-same-host)),
+add `-v /opt/halo-dedicated/shared-bans:/shared` to `docker run` in the
+service file (and in `halo-dedicated.service` for the first server), and
+`HALO_DEDICATED_SHARED_BANS=/shared` to each server's `.env`. Restart each
+server once. Its log says `shared bans: /shared/shared_bans.txt (N in
+force)`; if the folder can't be written, it says so and the server keeps
+its own bans alone.
 
 ### Betrayal and AFK limits
 
