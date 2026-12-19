@@ -5192,7 +5192,9 @@ static void draw_map_picture(
 		boolean drawn = FALSE;
 		char art_path[64];
 
-		if (family == _map_family_xbox)
+		/* (a map pack's map has its stock map's file name, and the menus' Select Map
+		its stock map's picture: the same here) */
+		if (family == _map_family_xbox || family == _map_family_pack)
 		{
 			for (index = 0; index < NUMBEROF(map_picture_order); index++)
 			{
@@ -5248,12 +5250,9 @@ static void draw_map_picture(
 				drawn = TRUE;
 			}
 		}
-		/* (a map pack's map has its stock file's name, not its art: a card;
-		a custom map's is the site's own picture of it, if it has one) */
-		if (!drawn && family != _map_family_pack &&
-			(map_art_site_path(family == _map_family_xbox, file, art_path, (int)sizeof(art_path)) ||
-			((family == _map_family_halomd || family == _map_family_custom_edition) &&
-			map_art_custom_site_path(family == _map_family_halomd, file, art_path, (int)sizeof(art_path)))))
+		/* (a map pack's or a custom map's: the site's own picture of it, if
+		it has one) */
+		if (!drawn && ui_map_list_site_path(family, file, art_path, (long)sizeof(art_path)))
 		{
 			unsigned char const *pixels;
 			int art_width, art_height, serial;
