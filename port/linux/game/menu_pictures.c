@@ -9,8 +9,9 @@ drawn as the overlay's art (ui_overlay_art). The menus' own are drawn from
 their PNGs, so they are as sharp as the window; ui.map's at their own size.
 
 A picture is decoded the first time it is drawn and kept by the overlay
-under a key of its own; a map loaded (other tags) or the titles' font
-changed lets them all go. A row's picture of two (as it is and lit) has the
+under a key of its own (its pixels too, when the atlas needs the room for
+another screen's: ui_overlay_art_fresh_screen); a map loaded (other tags)
+or the titles' font changed lets them all go. A row's picture of two (as it is and lit) has the
 other decoded with it, so that moving to another row draws one already
 there (#2811).
 */
@@ -211,9 +212,11 @@ static boolean bitmap_part(
 	kind = ui_overlay_art_known(key) ? ui_overlay_art_load(key, NULL, 0.0f, 0.0f) : 0;
 	if (!kind)
 	{
-		/* (the menus' own art has its texture; ui.map's from the cache) */
+		/* (the menus' own art has its texture; ui.map's from the cache,
+		waited for: a picture still loading was left out of the screen's
+		first frames, #2931. Read once, then kept by the overlay) */
 		texture = bitmap->hardware_format ? xbox_pointer(bitmap->hardware_format) :
-			_texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE);
+			_texture_cache_bitmap_get_hardware_format(bitmap, TRUE, TRUE);
 		kind = texture ? ui_overlay_art_load(key, texture, width / MAX(u1 - u0, 0.01f), height / MAX(v1 - v0, 0.01f)) : 0;
 		if (!kind)
 			return FALSE;
