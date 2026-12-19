@@ -847,7 +847,7 @@ void h2_emblem_profile_get(long profile_index, struct h2_emblem *emblem)
 	}
 	/* (a profile with no Halo 2 profile yet: it starts from the profile's
 	own name and armour colour, the nearest of Halo 2's eighteen, and is
-	kept from then on: h2_port_stubs.c's halo2_profile.txt) */
+	kept from then on: title_profile.c) */
 	if (h2_emblem_load())
 	{
 		struct player_profile profile;

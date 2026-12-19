@@ -1,0 +1,35 @@
+/*
+TITLE_PROFILE.H
+
+(Halo 2 mode) a player's profile for each other Halo game the mode plays:
+one store in the player's one profile folder (titles.txt, under their one
+Delta identity), kept on this machine whether online or not. Each game is
+its Delta title number (2 Halo 2, 3 Halo 3) and keeps its own fields - a
+field a line of text, "<title> <field> <value>" - so a game adds what it
+customizes (Halo 2's appearance; Halo 3's armor) without a new file.
+
+A game's first field set also keeps the name the profile had then
+("<title> name ..."), the profile's own.
+*/
+
+#ifndef __TITLE_PROFILE_H
+#define __TITLE_PROFILE_H
+
+#include <stddef.h>
+
+enum
+{
+	TITLE_PROFILE_HALO2 = 2,
+	TITLE_PROFILE_HALO3 = 3,
+	/* (the longest value a field keeps) */
+	TITLE_PROFILE_VALUE_LENGTH = 192
+};
+
+/* a game's field's value (TRUE), or none kept (FALSE) */
+boolean title_profile_get(long player_profile_index, int title, char const *field, char *value, size_t size);
+/* a game's field kept (TRUE); FALSE with no profile or nowhere to write */
+boolean title_profile_set(long player_profile_index, int title, char const *field, char const *value);
+/* whether the profile keeps anything for the game yet */
+boolean title_profile_exists(long player_profile_index, int title);
+
+#endif
