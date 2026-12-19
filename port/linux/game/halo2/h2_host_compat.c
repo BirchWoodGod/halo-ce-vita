@@ -7,7 +7,8 @@
 	  spill) is a block of this process's heap, by a descriptor numbered
 	  above any the system gives; close of any other descriptor is the
 	  system's own
-	- fopencookie: a stream over such a file's functions, by funopen
+	- fopencookie: a stream over such a file's functions, by funopen (on
+	  Windows, a temporary file written back as it closes)
 	- mallinfo2, mallopt, pthread_setattr_default_np: the C heap's figures
 	  (none here), its arenas and the threads' default stack (left as they
 	  are)
@@ -265,15 +266,99 @@ struct host_cookie
 };
 
 #ifdef _WIN32
-/* (Windows' C library has no stream of the caller's functions: the memory
-file is not opened as a stream, and its caller goes on without it) */
+/* (Windows' C library has no stream of the caller's functions: the stream is
+a temporary file of the C library's, which holds the memory file's bytes
+from when it opens; h2_host_fclose, the units' fclose (h2_port.h), writes
+what it wrote back to the memory file as it closes) */
+#define H2_HOST_COOKIE_STREAMS 64
+#undef fclose
+
+/* (not host_lock: the memory file's functions take that one) */
+static pthread_mutex_t host_stream_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct host_cookie_stream
+{
+	FILE *stream;
+	void *cookie;
+	struct h2_host_cookie_functions functions;
+	long long length; /* the bytes it held when opened */
+	int writes, append;
+} host_cookie_streams[H2_HOST_COOKIE_STREAMS];
+
 FILE *h2_host_fopencookie(void *cookie, char const *mode, struct h2_host_cookie_functions functions)
 {
-	(void)cookie;
-	(void)mode;
-	(void)functions;
-	errno = ENOSYS;
-	return NULL;
+	static char buffer[1 << 16];
+	FILE *stream;
+	long long start = 0, length = 0, offset;
+	ssize_t got = 0;
+	int slot;
+
+	/* (where the caller's stream starts: an appending one at the end) */
+	if (functions.seek(cookie, &start, SEEK_CUR) != 0 || !(stream = tmpfile()))
+		return NULL;
+	pthread_mutex_lock(&host_stream_lock);
+	for (slot = 0; slot < H2_HOST_COOKIE_STREAMS && host_cookie_streams[slot].stream; slot++)
+		;
+	offset = 0;
+	if (slot < H2_HOST_COOKIE_STREAMS && functions.seek(cookie, &offset, SEEK_SET) == 0)
+	{
+		while ((got = functions.read(cookie, buffer, sizeof(buffer))) > 0 &&
+			fwrite(buffer, 1, (size_t)got, stream) == (size_t)got)
+			length += got;
+	}
+	offset = start;
+	if (slot >= H2_HOST_COOKIE_STREAMS || got < 0 || functions.seek(cookie, &offset, SEEK_SET) != 0 ||
+		_fseeki64(stream, start, SEEK_SET) != 0)
+	{
+		pthread_mutex_unlock(&host_stream_lock);
+		fclose(stream);
+		errno = EMFILE;
+		return NULL;
+	}
+	host_cookie_streams[slot].stream = stream;
+	host_cookie_streams[slot].cookie = cookie;
+	host_cookie_streams[slot].functions = functions;
+	host_cookie_streams[slot].length = length;
+	host_cookie_streams[slot].writes = strchr(mode, 'w') || strchr(mode, 'a') || strchr(mode, '+');
+	host_cookie_streams[slot].append = strchr(mode, 'a') != NULL;
+	pthread_mutex_unlock(&host_stream_lock);
+	return stream;
+}
+
+int h2_host_fclose(FILE *stream)
+{
+	static char buffer[1 << 16];
+	struct host_cookie_stream kept;
+	long long from;
+	size_t got;
+	int slot, result = 0;
+
+	pthread_mutex_lock(&host_stream_lock);
+	for (slot = 0; slot < H2_HOST_COOKIE_STREAMS && (!stream || host_cookie_streams[slot].stream != stream); slot++)
+		;
+	if (slot >= H2_HOST_COOKIE_STREAMS)
+	{
+		pthread_mutex_unlock(&host_stream_lock);
+		return fclose(stream);
+	}
+	kept = host_cookie_streams[slot];
+	memset(&host_cookie_streams[slot], 0, sizeof(host_cookie_streams[slot]));
+	/* (the buffer is shared: one stream written back at a time) */
+	if (kept.writes)
+	{
+		/* (an appending stream adds only what is past the bytes it held) */
+		from = kept.append ? kept.length : 0;
+		if (fflush(stream) != 0 || _fseeki64(stream, from, SEEK_SET) != 0 ||
+			kept.functions.seek(kept.cookie, &from, SEEK_SET) != 0)
+			result = EOF;
+		while (!result && (got = fread(buffer, 1, sizeof(buffer), stream)) > 0)
+			if (kept.functions.write(kept.cookie, buffer, got) != (ssize_t)got)
+				result = EOF;
+	}
+	pthread_mutex_unlock(&host_stream_lock);
+	if (fclose(stream) != 0)
+		result = EOF;
+	kept.functions.close(kept.cookie);
+	return result;
 }
 #else
 static int host_cookie_read(void *context, char *buffer, int size)
