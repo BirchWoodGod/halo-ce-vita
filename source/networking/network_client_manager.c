@@ -408,6 +408,7 @@ symbols in this file:
 #include "coop_progress.h" /* port: port/linux/game/coop_progress.c */
 #include "opence_wire.h" /* port: the OpenCE compatibility wire */
 #include "shadowrun_network.h" /* port: the Shadowrun console link (port/linux/game/shadowrun_network.c) */
+#include "titles.h" /* port: port/linux/game/titles.c */
 
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
 /* port: port/linux/game/profile_names.c's */
@@ -3023,6 +3024,12 @@ static boolean add_advertised_game(
 			network_game_client_advertised_versions[game_index].version = (word)(
 				advertisement->__unknown5A[HALO_PORT_ADVERTISED_VERSION_OFFSET] |
 				(advertisement->__unknown5A[HALO_PORT_ADVERTISED_VERSION_OFFSET + 1] << 8));
+			/* (port: its own title's host's number without the closed bit it
+			sets for the other titles, and another title's closed:
+			titles.h) */
+			network_game_client_advertised_versions[game_index].version = (word)titles_version_for(
+				network_game_client_advertised_versions[game_index].version,
+				titles_listed_title((int)advertisement->engine_type, 0), title_current());
 			network_game_client_advertised_versions[game_index].flags =
 				advertisement->__unknown5A[HALO_PORT_ADVERTISED_FLAGS_OFFSET];
 			csmemcpy(network_game_client_advertised_versions[game_index].reserved,
@@ -3965,6 +3972,24 @@ boolean network_game_client_advertised_game_compatible(
 					network_rules_fork_name(fork), theirs, base, (int)game->engine_type, reason);
 			}
 			network_game_client_refuse_text(reason, JOIN_HINT_FORK_PLAIN, tell);
+			return FALSE;
+		}
+	}
+	/* port: a game of another title (the Shadowrun prototype's, from
+	Halo): refused before joining, whatever its wire, since its maps and
+	game type are another game's (port/linux/include/titles.h) */
+	{
+		int title = titles_listed_title((int)game->engine_type, 0);
+
+		if (title != title_current())
+		{
+			char reason[96];
+
+			csprintf(reason, "This is a %s game.", titles_name(title));
+			if (tell)
+				network_event("not joining a game of another title (%s; this copy plays %s)", titles_key(title),
+					titles_key(title_current()));
+			network_game_client_refuse_text(reason, JOIN_HINT_OTHER_TITLE, tell);
 			return FALSE;
 		}
 	}

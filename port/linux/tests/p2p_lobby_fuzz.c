@@ -71,6 +71,17 @@ int delta_legacy_announce(void)
 	return 41;
 }
 
+/* (titles.c's: a Halo 1 copy) */
+int title_current(void)
+{
+	return 1;
+}
+
+unsigned int title_advertised_version(unsigned int version)
+{
+	return version;
+}
+
 void p2p_hex(const unsigned char *bytes, int size, char *text)
 {
 	static const char digits[] = "0123456789abcdef";

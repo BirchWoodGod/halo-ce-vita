@@ -6,7 +6,7 @@ Chupathingy plays like the Xbox game out of the box. Everything extra is a setti
 
 There are three places. They change the same settings.
 
-- **In the game:** **SETTINGS** on the main menu. It has **CONTROLS SETUP**, **VIDEO SETUP**, **AUDIO SETUP** and **NETWORK SETUP**.
+- **In the game:** **SETTINGS** on the main menu. It has **CONTROLS SETUP**, **VIDEO SETUP**, **AUDIO SETUP** and **NETWORK SETUP**. On a computer, **ADVANCED SETUP** restarts the game on the setup screen.
 - **In the Delta Guide:** press **F3** (backslash `\` on a Mac) and go to **SETTINGS**. It has pages for **DISPLAY**, **SOUND**, **GAME**, **MODS**, **GUIDE** and **ABOUT**, and works over a game in progress.
 - **On the setup screen:** hold **Shift** (or **Back** on a controller) while the game starts, then **SETTINGS**. It has the settings you may want before the game starts, such as the renderer.
 
@@ -77,7 +77,7 @@ The Delta Guide's **DISPLAY** page also has **FIELD OF VIEW** and **FRAME RATE**
 
 ## Renderer
 
-**RENDERER** is on the setup screen's **DISPLAY** tab. The default is **D3D12 (DEFAULT)** on Windows, **METAL (DEFAULT)** on a Mac and **VULKAN (DEFAULT)** on Linux. If the game crashes or shows a black screen, pick **OPENGL (FALLBACK)**. See [Fixing problems](fixing-problems.md#black-screen-or-a-crash-at-start).
+**RENDERER** is on the setup screen's **DISPLAY** tab. The default is **D3D12 (DEFAULT)** on Windows, **METAL (DEFAULT)** on a Mac and **VULKAN (DEFAULT)** on Linux and FreeBSD. The 32-bit builds use **OPENGL (DEFAULT)**. If the game crashes or shows a black screen, pick **OPENGL (FALLBACK)**. See [Fixing problems](fixing-problems.md#black-screen-or-a-crash-at-start).
 
 ## Sound
 

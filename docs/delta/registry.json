@@ -384,9 +384,9 @@
     {
       "bit": 28,
       "name": "biped_seats",
-      "status": "proposal",
+      "status": "in use",
       "ports_never_send": false,
-      "note": "OpenSauce's seats on bipeds; no message of its own. A host lets units take a biped's seat only while every machine in its game has it; built in Chupathingy, not released"
+      "note": "OpenSauce's seats on bipeds; no message of its own. A host lets units take a biped's seat only while every machine in its game has it. Offered by desktop builds with Custom Edition maps since 0.9.2c"
     },
     {
       "bit": 29,
@@ -394,6 +394,13 @@
       "status": "proposal",
       "ports_never_send": false,
       "note": "matchmaking: a client shows its host the network's signed ticket for its place in the match (MATCH_TICKET, 43); a host offers it only in matchmaking mode. Built in Chupathingy, not released"
+    },
+    {
+      "bit": 30,
+      "name": "script_rcon",
+      "status": "proposal",
+      "ports_never_send": false,
+      "note": "the scripts' rcon: a host sends a script's line for one player (SCRIPT_LINE, 44); a client sends its scripts' rcon command (SCRIPT_COMMAND, 45). Offered by builds with Lua once that side's scripts are set; a machine without it gets the line as the server's chat line. Built in Chupathingy, not released"
     },
     {
       "bit": 31,
@@ -575,7 +582,7 @@
     ],
     "closed_bit": {
       "value": 32768,
-      "meaning": "a GOAT H1 host closed to other builds sets bit 15 of its version: closed, never joinable"
+      "meaning": "a GOAT H1 host closed to other builds sets bit 15 of its version: closed, never joinable. A Chupathingy host of any title but Halo 1 (titles) sets it too; a copy of the same title reads it off by the title the listing already says (port/linux/include/titles.h)"
     },
     "modded_range": {
       "from": 65280,
@@ -589,6 +596,18 @@
     "system_link_search": 5151,
     "delta_peer": 5160,
     "map_share_tcp": 5153
+  },
+  "titles": {
+    "status": "internal",
+    "description": "which game a copy plays (port/linux/include/titles.h). One Delta profile plays every title; each title keeps its own lists, games and stats. Not said, or 0: Halo 1. Numbers are never reused",
+    "rows": [
+      { "value": 0, "key": "unknown", "meaning": "not said: read as halo1" },
+      { "value": 1, "key": "halo1", "meaning": "Halo: Combat Evolved, every content family (Xbox maps, CE+ Xbox, the packs, Custom Edition, HaloMD, Halo PC, MCC's Halo 1 maps, SPV3)" },
+      { "value": 2, "key": "halo2", "meaning": "Project Ark (Halo 2): the ark mode" },
+      { "value": 3, "key": "halo3", "meaning": "Project Ark (Halo 3): the halo3 mode" },
+      { "value": 4, "key": "stubbs", "meaning": "Stubbs the Zombie: the stubbs mode" },
+      { "value": 5, "key": "shadowrun", "meaning": "the Shadowrun prototype: the s mode, and the Shadowthingy Xbox build" }
+    ]
   },
   "xbox_title_id": {
     "value": "0x43480001",
@@ -659,7 +678,7 @@
         "join_players": 32,
         "join_players_opt_in": 128,
         "memory_class": 6,
-        "coop": false
+        "coop": true
       },
       {
         "platform": 7,
@@ -1328,6 +1347,18 @@
       "name": "MATCH_TICKET",
       "direction": "client to host",
       "capability": "match_ticket"
+    },
+    {
+      "type": 44,
+      "name": "SCRIPT_LINE",
+      "direction": "host to client",
+      "capability": "script_rcon"
+    },
+    {
+      "type": 45,
+      "name": "SCRIPT_COMMAND",
+      "direction": "client to host",
+      "capability": "script_rcon"
     },
     {
       "type": 46,

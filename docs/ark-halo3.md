@@ -38,7 +38,7 @@ No Halo 3 file ships, and none is downloaded, copied or written. The mode
 reads the player's own maps in place, from the first of these that holds
 them:
 
-1. A `maps_halo3` folder in the data root (beside `maps`): a copy of, or a
+1. A `maps_halo3` folder in the data root: a copy of, or a
    link to, the maps folder of your own Xbox 360 Halo 3 disc, or of MCC's
    `halo3/maps`.
 2. MCC's install in your Steam library (`halo3/maps`), read in place.

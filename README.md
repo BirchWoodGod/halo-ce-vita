@@ -50,7 +50,7 @@ It plays like the Xbox game. Everything extra is a setting. You need your own co
 
 1. Download Chupathingy for [Windows, Mac, Linux, Android or FreeBSD](https://github.com/ChupathingyCE/chupathingyce/releases/latest). Consoles run it as homebrew: [Xbox](https://github.com/ChupathingyCE/warthog-xbox/releases), [Xbox 360](https://github.com/ChupathingyCE/warthog-360/releases), [Wii U](https://github.com/ChupathingyCE/warthog-wiiu/releases) and [Switch](https://github.com/ChupathingyCE/warthog-switch/releases) (test builds).
 2. Start it and add your Xbox disc image.
-3. Play. For online games, pick **MULTIPLAYER**, then **SERVER BROWSER**.
+3. Play. For online games, pick **MULTIPLAYER**, then **ONLINE GAMES**.
 
 Step by step for your device: [Getting started](docs/play/getting-started.md).
 
@@ -87,13 +87,13 @@ You need your own copy of each game. Chupathingy doesn't include their files.
 </p>
 
 - **Halo CE+ Xbox.** VKMT's map pack, with its own menus. Put it in `assets_halo/cex` and pick it on the setup screen.
-- **Stubbs the Zombie.** Early, and off until you pick it. Put your Stubbs Xbox maps in `assets_stubbs/maps` and pick it on the setup screen.
+- **Stubbs the Zombie.** Early, and off until you pick it. Put your Stubbs Xbox maps in `assets_stubbs/maps` and pick it on the setup screen. [How](docs/stubbs.md).
 
 <p align="center">
 <img src="docs/screenshots/game-shadowrun.jpg" width="49%" alt="The Shadowrun prototype, with its own HUD">
 </p>
 
-- **Shadowrun.** FASA's unreleased prototype, which ran on Halo's engine. Off until you pick it: add your maps with **ADD SHADOWRUN MAPS** on the setup screen's MAPS page, then pick it in PLAY. Thanks to Halo Classic Hub for the RNA Yard R6 build.
+- **Shadowrun.** FASA's unreleased prototype, which ran on Halo's engine. Off until you pick it: add your maps with **ADD SHADOWRUN MAPS** on the setup screen's MAPS page, then pick it in PLAY. Thanks to Halo Classic Hub for the RNA Yard R6 build. [How](docs/shadowrun.md).
 
 <p align="center">
 <img src="docs/screenshots/game-project-ark-halo-2.jpg" width="49%" alt="Halo 2 in Project Ark">
@@ -109,6 +109,7 @@ You need your own copy of each game. Chupathingy doesn't include their files.
 - [Playing online](docs/play/playing-online.md): the game list, hosting, LAN, friends and parties
 - [Settings](docs/play/settings.md) and [Controls](docs/play/controls.md)
 - [Mods and custom maps](docs/play/mods-and-custom-maps.md): Custom Edition, MCC Workshop, Chimera scripts, SPV3
+- [Stubbs the Zombie](docs/stubbs.md) and [Shadowrun](docs/shadowrun.md)
 - [Fixing problems](docs/play/fixing-problems.md), and how to send your logs
 - Ask on the [Discord](https://discord.gg/chupathingy)
 
@@ -116,7 +117,7 @@ Running a server? See the [server guide](server/README.md).
 
 ## More
 
-- **Our issues:** most are plans, not bugs. The [board](https://github.com/orgs/ChupathingyCE/projects/1) is our roadmap: the 0.9.3 milestone is what's next, and the "what's left" threads are the best place to start.
+- **Our issues:** most are plans, not bugs. The [board](https://github.com/orgs/ChupathingyCE/projects/1) is our roadmap: the [milestones](https://github.com/ChupathingyCE/chupathingyce/milestones) show what's next, and the "what's left" threads are the best place to start.
 - **Build it:** `python3 configure.py && ninja` ([docs/building.md](docs/building.md)). All the technical docs are in [For developers](docs/developers.md). **Contribute:** read [CONTRIBUTING](CONTRIBUTING.md) and come say hi on [Discord](https://discord.gg/chupathingy).
 - **Support:** [Ko-fi](https://ko-fi.com/milenko) or [Patreon](https://www.patreon.com/c/chupathingy) pays for the site and the servers.
 

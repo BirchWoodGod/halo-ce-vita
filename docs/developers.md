@@ -7,6 +7,7 @@ The technical docs: how the game is built, how its parts work, and the formats o
 - [building.md](building.md): build the game on every platform.
 - [CONTRIBUTING](../CONTRIBUTING.md): how to send a change.
 - [ci.md](ci.md): the build and test workflows.
+- [modules.md](modules.md): the source manifest every build reads, and how to move a file.
 - [crash-symbols.md](crash-symbols.md): read a crash report with the release's symbols.
 - [license.md](license.md) and [permissions.md](permissions.md): the license, the console SDK permission, and who gave permission for what.
 - Platform notes: [Linux](../port/linux/README.md), [Windows](../port/windows/README.md), [macOS](../port/macos/README.md), [Android](../port/android/README.md), [FreeBSD](../port/unix/README.md), [iOS and tvOS](../port/ios/README.md).
@@ -26,6 +27,7 @@ The technical docs: how the game is built, how its parts work, and the formats o
 - [chimera-lua.md](chimera-lua.md): Chimera Lua scripts.
 - [spv3.md](spv3.md): SPV3.
 - [mcc.md](mcc.md) and [mcc_maps.md](mcc_maps.md): MCC Workshop and MCC maps.
+- [ark.md](ark.md) and [ark-halo3.md](ark-halo3.md): Project Ark, an early mode.
 - [forge.md](forge.md): Forge and its layout files.
 - [modes.md](modes.md), [bomb.md](bomb.md): game modes.
 - [map-kinds.md](map-kinds.md), [stock-map-pairs.md](stock-map-pairs.md), [playlist-maps.md](playlist-maps.md): how maps are told apart, and playlist map sets.
@@ -35,6 +37,7 @@ The technical docs: how the game is built, how its parts work, and the formats o
 
 - [delta.md](delta.md) and [delta/](delta/README.md): Delta, its services and the number registry.
 - [delta-implementation.md](delta-implementation.md), [delta-compatibility.md](delta-compatibility.md): how the game implements it.
+- [opence-compat.md](opence-compat.md): the OpenCE compatibility wire.
 - [server-badges.md](server-badges.md), [console-https.md](console-https.md).
 
 ## Servers
@@ -45,4 +48,5 @@ The technical docs: how the game is built, how its parts work, and the formats o
 ## Rendering and testing
 
 - [renderer/DESIGN.md](renderer/DESIGN.md), [renderer-gate.md](renderer-gate.md), [picture-checks.md](picture-checks.md).
+- [reading/](reading): notes on how Xbox audio and MCC level previews work.
 - [release-notes/](release-notes): every release's notes.

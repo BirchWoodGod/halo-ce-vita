@@ -16,7 +16,7 @@ whether to turn it on. Your answer is kept.
 
 ## Where your scripts go
 
-Put them in the data folder, the one that holds `maps`, laid out the way
+Put them in the data folder, the one that holds `assets_halo`, laid out the way
 Chimera lays out its `chimera` folder on Halo PC. You can copy your Halo PC
 `chimera\lua` folder over as it is.
 
@@ -28,7 +28,7 @@ Chimera lays out its `chimera` folder on Halo PC. You can copy your Halo PC
 | `chimera/lua/modules` | What `require`, `loadfile` and `dofile` find |
 | `chimera/lua/data` | Where a script's files go |
 
-The `lua` folder beside `maps` (the layout earlier versions used) works the
+The `lua` folder beside `assets_halo` (the layout earlier versions used) works the
 same way, with the same subfolders.
 
 ### On Android
@@ -36,7 +36,8 @@ same way, with the same subfolders.
 The 64-bit Android app runs Chimera scripts too, with the same limits.
 Android doesn't let file managers into the app's data folder, so use
 **Import maps, SPV3, Lua**: hold the app's icon and choose it, or
-open the touch controls' Options in the game and choose it. Pick
+open the touch controls' Options in the game and choose it, or pick
+IMPORT MAPS on the GAME page of the Delta Guide's SETTINGS. Pick
 `.lua` files, or a `.zip` of a `chimera\lua` folder. A script goes in
 `chimera/lua/scripts/global`, one in a `map` folder of the zip goes in
 `chimera/lua/scripts/map`, and the files under a `modules` folder go in
@@ -113,7 +114,7 @@ A map's own script gets a tighter sandbox, Chimera's map sandbox and more:
 
 ## Where it differs from Chimera
 
-- Lua here is 5.4, Chimera's 5.5. Older scripts' Lua 5.1 and LuaJIT habits
+- Lua here is 5.4. Older scripts' Lua 5.1 and LuaJIT habits
   work: `bit` (LuaJIT's, 32-bit signed), `bit32` (5.2's, unsigned),
   `unpack`, `loadstring`, `getfenv`, `setfenv`, `math.pow` and the other
   functions 5.1 had, `table.getn` and the like. A map's own script has no

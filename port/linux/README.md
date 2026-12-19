@@ -313,8 +313,7 @@ the function of a call on macOS, enter `atos -o chupathingy -l 0x100000000
 `addr2line -e chupathingy 0x2715b4`.
 
 Local builds send no crash reports. To test the crash reports with such a
-build, set the `HALO_CRASH_REPORTS_ANY_BUILD` environment variable. Android
-and the dedicated server have no crash reports.
+build, set the `HALO_CRASH_REPORTS_ANY_BUILD` environment variable. The older Android build and the dedicated server have no crash reports.
 
 ## Controls
 
@@ -1861,7 +1860,7 @@ crafted file) is refused, and the level starts over.
 
 | Area | Status |
 | --- | --- |
-| Game code | All 466 C files of the game. The changes are in "Game source changes". |
+| Game code | Every C file of the game that the build compiles (the `game` set of `tools/modules.txt`). The changes are in "Game source changes". |
 | Graphics | Direct3D 8 on OpenGL 4.5 core through SDL3 (`src/d3d8_gl.c`), or 3.3 core and up without the 4.3-4.5 functions on an older driver (`src/xgpu.h`). The port translates the NV2A vertex shaders and register combiners to GLSL. It decodes all the Xbox texture formats. The vertex and index buffers come from a GL copy of the Xbox memory. |
 | High-res HUD | The HUD is drawn from high-res assets: redraws at 8x the size of the maps' bitmaps (4x for the largest), in `port/assets/hud`. They cover the meters, counters, panels and their outlines, the motion sensor, reticles, waypoints and scopes, but no bitmap with English text. `tools/hud_assets.py` makes them from the SVG redraws, and the build embeds them in the executable. When the game uploads one of those bitmaps, `src/hud_hires.c` gives the high-res texture in its place, if the bitmap's pixels are those of the English maps: another language's maps keep their own. The game sizes and places the HUD from its tags as before. `display.high_res_hud = false` turns this off. |
 | High-res text | The menus' and HUD's text is drawn with Cyborg Interface Gothic (`port/assets/fonts`, by fizzy, SIL Open Font License) in place of the maps' bitmap fonts, which are Interstate. `src/text_hires.c` rasterizes each glyph with stb_truetype (`port/third_party/stb`) at the resolution the game draws at, into an atlas that a placeholder bitmap of the game stands for. The game lays the text out from its font tags as before. The menus' titles (the screens' headers and the main menu's items) are pictures of text in the maps, so they are drawn as the high-res HUD is: `tools/title_assets.py` sets each one again at 4x the bitmap's size over its own plate or glow, in two sets (`display.title_font`): in Chupathingy Titles, Roger White's public-domain Newtown respaced to match the maps' commercial title typeface (`tools/title_font.py`), each letter placed where the map's letter is, in `port/assets/titles`; and in Cyborg Interface Gothic, the text moved and tracked as a whole to cover the map's, in `port/assets/titles_cyborg`. The postgame carnage report's title is set over a hand-made SVG redraw of its panel (`port/assets/titles/svg`) instead. A third set ships nothing: with `display.title_font = "halo"`, `src/title_tool.c` reads the screens' headers out of the player's own `ui.map`, rebuilds each letter at a higher resolution from all the places it appears in them, and sets the headers again at 4x with those letters over their own plates, in memory, the first time one is drawn (under a second). `display.high_res_text = false` turns it off. |

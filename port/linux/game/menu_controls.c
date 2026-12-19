@@ -1043,8 +1043,15 @@ static void controls_render(
 		menu_screens_page_frame(menu_picture_size(TITLE_PICTURE, 0, &title_width, &title_height) ? NULL : "CONTROLS SETUP");
 		menu_picture(TITLE_PICTURE, 0, 35.0f, 11.0f, 605.0f, 0.0f, 0xFFFFFFFF);
 	}
+	/* (the row chosen drawn after the others, its frame on top of the next
+	row's picture: menu_screens.c's rows) */
 	for (index = 0; index < count; index++)
-		render_row(&rows[index], index, ROWS_TOP + index * ROW_SPACING, index == menu_controls.row);
+	{
+		if (index != menu_controls.row)
+			render_row(&rows[index], index, ROWS_TOP + index * ROW_SPACING, FALSE);
+	}
+	if (menu_controls.row < count)
+		render_row(&rows[menu_controls.row], menu_controls.row, ROWS_TOP + menu_controls.row * ROW_SPACING, TRUE);
 	if (menu_controls.row < count)
 		render_help(&rows[menu_controls.row]);
 	/* the prompts, where the page of widgets had them */

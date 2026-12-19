@@ -105,8 +105,9 @@ never carries: retired ones, and the game list's own.
 | 25 | `game_modes` | in use |  |  |
 | 26 | `lobby_ready` | in use |  |  |
 | 27 | `grenade_counts` | in use |  |  |
-| 28 | `biped_seats` | proposal |  | OpenSauce's seats on bipeds; no message of its own. A host lets units take a biped's seat only while every machine in its game has it; built in Chupathingy, not released |
+| 28 | `biped_seats` | in use |  | OpenSauce's seats on bipeds; no message of its own. A host lets units take a biped's seat only while every machine in its game has it. Offered by desktop builds with Custom Edition maps since 0.9.2c |
 | 29 | `match_ticket` | proposal |  | matchmaking: a client shows its host the network's signed ticket for its place in the match (MATCH_TICKET, 43); a host offers it only in matchmaking mode. Built in Chupathingy, not released |
+| 30 | `script_rcon` | proposal |  | the scripts' rcon: a host sends a script's line for one player (SCRIPT_LINE, 44); a client sends its scripts' rcon command (SCRIPT_COMMAND, 45). Offered by builds with Lua once that side's scripts are set; a machine without it gets the line as the server's chat line. Built in Chupathingy, not released |
 | 31 | `shadowrun` | proposal |  | the Shadowrun prototype's game type: a host sends its rounds, money and casts (SHADOWRUN_STATE, 46); a client sends its players' purchases and magic (SHADOWRUN_REQUEST, 47). Offered only in Shadowrun mode. Built in Chupathingy, not released |
 
 ## Wire IDs
@@ -202,7 +203,7 @@ Numbers seen in the wild:
 | 42 | ports that play 42's layout; Chupathingy's clients play it by the host's number |
 | 43 | OpenCE's 43 hosts; `chupa-43a`'s hosts of MCC maps (development builds, no release) |
 | 44 | current: announced when the signed table's row for a wire lists it for hosting (with no row, a desktop build or server hosts 41 and a console 32; the number built into the code is 32). From `chupa-44a`, the number a host plays an MCC map's game at ([peer.md](peer.md), HOST_NUMBER) |
-| version with bit 15 set (0x8000) | a GOAT H1 host closed to other builds: closed, never joinable |
+| version with bit 15 set (0x8000) | a GOAT H1 host closed to other builds: closed, never joinable. A Chupathingy host of any title but Halo 1 ([Titles](#titles)) sets it too, and a copy of the same title reads it off |
 | 0xFF00 to 0xFFFF | Content Evolved's modded games ([Content Evolved (Watanoge)](https://github.com/Watanoge/halo-content-evolved)): 0xFF00 plus the mod version (0xFF70 is mod version 112). All 26 of the advertisement's reserved bytes are then Content Evolved's ([LAN advertisement](#lan-advertisement)). Bit 15 is set here too: never joinable by another build |
 
 ## LAN advertisement
@@ -348,6 +349,8 @@ sent; none means any Delta session.
 | 41 | LOBBY_STATE | host to client | `lobby_ready` |
 | 42 | GRENADE_COUNTS | host to client | `grenade_counts` |
 | 43 | MATCH_TICKET | client to host | `match_ticket` |
+| 44 | SCRIPT_LINE | host to client | `script_rcon` |
+| 45 | SCRIPT_COMMAND | client to host | `script_rcon` |
 | 46 | SHADOWRUN_STATE | host to client | `shadowrun` |
 | 47 | SHADOWRUN_REQUEST | client to host | `shadowrun` |
 
@@ -507,6 +510,22 @@ line feed and part of the label.
 | `hceu/2` | hash | a keyed hash (HMAC) in internet play's signalling |
 | `hceu/3/` | topic | the MQTT topic prefix of internet play's signalling (probe answers too) ([list.md](list.md)) |
 | `doorbell/` | topic | the MQTT topic prefix of the doorbell ([link.md](link.md)) |
+
+## Titles
+
+Internal to Chupathingy for now: not in the spec. Which game a copy plays
+(`port/linux/include/titles.h`). One Delta profile plays every title; each
+title keeps its own lists, games and stats. A request or record that says
+no title is Halo 1. Numbers are never reused.
+
+| Number | Key | Game |
+| --- | --- | --- |
+| 0 | `unknown` | not said: read as `halo1` |
+| 1 | `halo1` | Halo: Combat Evolved, every content family (Xbox maps, CE+ Xbox, the packs, Custom Edition, HaloMD, Halo PC, MCC's Halo 1 maps, SPV3) |
+| 2 | `halo2` | Project Ark (Halo 2): the `ark` mode |
+| 3 | `halo3` | Project Ark (Halo 3): the `halo3` mode |
+| 4 | `stubbs` | Stubbs the Zombie: the `stubbs` mode |
+| 5 | `shadowrun` | the Shadowrun prototype: the `s` mode, and the Shadowthingy Xbox build |
 
 ## Other numbers
 

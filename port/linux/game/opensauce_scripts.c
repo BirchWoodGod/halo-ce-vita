@@ -783,8 +783,10 @@ static boolean opensauce_unit_integer(
 		}
 		return TRUE;
 	}
-	/* (bytes read unsigned, as OpenSauce reads them) */
-	*value = byte_field ? (long)(unsigned char)*byte_field : (long)*short_field;
+	/* (bytes and shorts read unsigned, as OpenSauce reads them:
+	UpdateTypeHolderFromPtrToData; a unit on foot has seat 65535, not -1,
+	and SPV3's scripts test for that) */
+	*value = byte_field ? (long)(unsigned char)*byte_field : (long)(unsigned short)*short_field;
 	return TRUE;
 }
 
@@ -1797,7 +1799,7 @@ static boolean opensauce_script_more(
 			opensauce_string_argument(arguments[2]), opensauce_string_argument(arguments[3]), &readonly) : NULL;
 
 		if (!set)
-			*value = field ? *field : NONE;
+			*value = field ? (long)(unsigned short)*field : NONE;
 		else if (field && !readonly)
 			*field = (short)arguments[4];
 	}

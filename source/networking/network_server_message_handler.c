@@ -255,6 +255,7 @@ symbols in this file:
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "titles.h" /* port: port/linux/game/titles.c */
 #include "game/players.h"
 #include "networking/network_connection.h"
 #include "networking/network_game_globals.h"
@@ -2313,7 +2314,10 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			of their optional rules, 45: opence_wire.h; otherwise the number
 			as ever) */
 			{
-				unsigned int advertised = opence_wire_host_advertised_version((unsigned int)delta_legacy_announce());
+				/* (a host of another title than Halo 1's with its closed
+				bit: no Halo build joins it, port/linux/include/titles.h) */
+				unsigned int advertised = title_advertised_version(
+					opence_wire_host_advertised_version((unsigned int)delta_legacy_announce()));
 
 				advertisement.reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET] = (byte)(advertised & 0xFF);
 				advertisement.reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET + 1] = (byte)(advertised >> 8);

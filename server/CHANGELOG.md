@@ -83,6 +83,20 @@ gets "No server changes listed." Each version with release notes in
 - Lua scripts written for SAPP run on the server: put them in `sapp/lua`
   and load them with `lua_load` (on the console, or in `sapp/init.txt`).
   Nothing runs until you load one. See [docs/lua.md](docs/lua.md).
+  Server scripts and players' Chimera scripts talk over rcon, as on Custom
+  Edition ([docs/lua.md](docs/lua.md#scripts-rcon)).
+- Matchmaking servers: `HALO_DEDICATED_MATCHMAKING` names the site's
+  matchmaking playlists a linked server plays. It is then on no list and
+  lets in only the players of the match the site gives it, each with a
+  ticket. [docs/settings.md](docs/settings.md#the-server)
+- Enemy vehicle entry (OpenCE 1.0.9's rule): a game type's
+  `vehicles.enemy_vehicle_entry`, or `enemy_vehicle_entry` with
+  `enemy_vehicle_entry_override_gametype` for every map. Off by default.
+- Game types take Headhunter (`king.headhunter`) and the grenades each
+  player spawns with (`items.frag_grenades`, `items.plasma_grenades`).
+  [docs/playlists.md](docs/playlists.md)
+- Custom Edition players hear "game over" once, and their grenade counts
+  stop at 7 instead of wrapping.
 - The server also reads the game's new folders, `assets_halo/maps`,
   `assets_halo/ce`, `assets_halo/<pack>` and the rest, where a data folder
   has them. It never moves a data folder's maps: `maps`, `maps_ce` and the

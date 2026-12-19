@@ -135,7 +135,6 @@ static char const *access_reason(
 {
 	switch (access)
 	{
-	case _guide_match_signed_out: return "Sign in to Delta to find a game.";
 	case _guide_match_not_answering: return "Matchmaking isn't answering right now.";
 	case _guide_match_leader_searches: return "Your party leader searches for the party.";
 	default: return NULL;
@@ -468,7 +467,7 @@ static void page_render(
 
 	if (!menu_picture("pc\\bitmaps\\gradient", 0, -400.0f, 0.0f, 1440.0f, 0.0f, 0xFFFFFFFF))
 		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x000A2080);
-	menu_screens_page_frame("FIND GAME");
+	menu_screens_page_frame("FIND GAME (BETA)");
 	/* (the search: its heading and lines, PARTY's) */
 	for (index = 0; index < line_count; index++)
 	{
@@ -544,7 +543,7 @@ static void box_render(
 	ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, XBOX_SHADE);
 	ui_overlay_gradient(BOX_X, top, BOX_WIDTH, height, 0.0f, XBOX_BOX_TOP, XBOX_BOX_BOTTOM);
 	ui_overlay_outline(BOX_X, top, BOX_WIDTH, height, 0.0f, 1.0f, XBOX_EDGE);
-	ui_overlay_text(UI_FONT_TITLE, 11.0f, BOX_X + 12.0f, top + 10.0f, UI_ALIGN_LEFT, XBOX_TEXT, "FIND GAME");
+	ui_overlay_text(UI_FONT_TITLE, 11.0f, BOX_X + 12.0f, top + 10.0f, UI_ALIGN_LEFT, XBOX_TEXT, "FIND GAME (BETA)");
 	ui_overlay_rect(BOX_X + 12.0f, top + 30.0f, BOX_WIDTH - 24.0f, 1.0f, 0.0f, XBOX_EDGE);
 	for (index = 0; index < line_count; index++)
 	{
@@ -648,7 +647,6 @@ wchar_t const *menu_find_game_description(
 	switch (guide_match_access())
 	{
 	case _guide_match_busy: return L"Searching for a game. \r\nOpen it to see how it's \r\ngoing.";
-	case _guide_match_signed_out: return L"Sign in to Delta to find \r\na game.";
 	case _guide_match_not_answering: return L"Matchmaking isn't \r\nanswering right now.";
 	case _guide_match_leader_searches: return L"Your party leader \r\nsearches for the party.";
 	default: return L"Pick a playlist and play \r\nwith people online.";

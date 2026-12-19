@@ -13,69 +13,66 @@ Workshop also has items for its other games, and those never show.
 
 ## Setting up
 
-While something is missing, rows at the top of the list say what to do
-next. Each row shows **Ready**, **To do**, **Working** or **Not available**,
-and has one button.
+The game downloads Workshop items itself, straight from Steam, on Windows,
+Mac and Linux. It needs no Steam client and no steamcmd.
 
-### Windows, and Linux with MCC in Steam
+1. **Link Steam.** While Steam isn't linked, a **STEAM** row (NOT LINKED)
+   sits at the top of the list. Pick it, or press **GET** on an item, or
+   choose **STEAM ACCOUNT** in the Guide's **Settings**. A QR code shows.
+   Open the Steam app on your phone, go to **Steam Guard**, scan it and
+   approve. The game never sees your password.
+2. **Own MCC.** Your Steam account needs Halo: The Master Chief
+   Collection. If it doesn't have it, an item's page says **Needs MCC** and
+   offers **STORE**.
 
-1. **Steam**: install Steam and sign in.
-2. **MCC**: own Halo: The Master Chief Collection. **STORE** opens its page.
-3. **Halo CE files**: in Steam, open MCC's **Properties**, then **DLC**, and
-   tick **Halo: Combat Evolved Anniversary**. Multiplayer is enough.
-   **OPEN STEAM** takes you there.
-
-To let the Workshop tab install items itself, choose **USE STEAM** on an
-item's page and confirm. Steam then shows MCC as running while the Workshop
-tab is open, and only then. Without it, **GET** opens the item's page in
-Steam and you subscribe there.
-
-### Mac, Linux, and Windows without MCC in Steam
-
-The game downloads Workshop items itself, straight from Steam, with no Steam
-client and no steamcmd.
-
-1. **Steam account**: in the Guide's **Settings**, choose **STEAM ACCOUNT**.
-   A QR code shows. Open the Steam app on your phone, go to **Steam Guard**,
-   scan it and approve. The game never sees your password. It keeps the
-   sign-in in the macOS Keychain (Windows: a file sealed to your Windows
-   account; Linux: your desktop's keyring, else a private file in the data
-   folder, which is not encrypted: Settings tells you when that is where it
-   is). Choose **STEAM ACCOUNT** again and confirm to unlink: the game
-   forgets the sign-in and tells Steam to revoke it.
-2. **MCC**: own Halo: The Master Chief Collection on Steam.
+The game keeps the sign-in in the macOS Keychain (Windows: a file sealed to
+your Windows account; Linux: your desktop's keyring, else a private file in
+the data folder, which is not encrypted). Choose **STEAM ACCOUNT** again and
+**UNLINK** to forget it: the game also tells Steam to revoke it.
 
 Your running Steam app stays signed in while the game downloads.
 
-Only **GET** and **UPDATE** need the Steam account; they say **LINK STEAM**
-until it is linked. Items already downloaded never need it: after you
-unlink, with Steam closed and no internet, they still show under
-**Installed** and in the map lists, and they load, host and join as before.
+Items already downloaded never need the link: after you unlink, with Steam
+closed and no internet, they still show as **Installed** and in the map
+lists, and they load, host and join as before.
 
 ## Getting items
 
-Pick an item and press **GET**. It shows **Downloading** with its progress,
-then **Installed**, and its maps join the map lists. An installed item
-offers **PLAY**, **UPDATE** when Steam has a newer version, and **REMOVE**.
-The list is Steam's, a page at a time: **More items** at the end of a page
-shows the next.
+Pick an item and press **GET**. It shows its progress, then **Installed**,
+and its maps join the map lists. While it downloads, **STOP** pauses it;
+**RESUME** goes on and **DELETE** throws the part away. If it fails,
+**RETRY** tries again. An installed item offers **PLAY**, **UPDATE** when
+Steam has a newer version, and **REMOVE**.
 
-The **Search** row filters the list by Steam's tags (**Multiplayer**,
-**Campaign**) or **Installed**, and sorts it **Popular**, **New**,
-**Top rated**, **Updated** or **A-Z**. Only the filters that some item has
-are offered.
+Above the items are three rows you step with left and right:
+
+- **SEARCH**: type to search Steam's list.
+- **SHOW**: ALL, MULTIPLAYER, CAMPAIGN or INSTALLED.
+- **SORT**: POPULAR, NEW, TOP RATED, UPDATED or A-Z.
+
+The list is Steam's, a page at a time. The **PAGE** row at the end shows
+which page you're on. LT and RT (Page Up and Page Down) turn the page from
+anywhere.
 
 ![Filters and sorts](screenshots/mcc-setup-find.jpg)
+
+**Items Steam already installed.** If you subscribed to items in Steam
+itself, they show as Installed too, with **OPEN IN STEAM** in place of
+REMOVE: the game never deletes Steam's files. Their maps join the map
+lists only with **STEAM'S MCC MAPS** on (`game.workshop_maps`, off by
+default). Until then, their page offers that row in place of PLAY.
 
 ## Joining a game with a Workshop map
 
 When you join a game whose MCC map you don't have, the game first asks
 Steam about the item. Only an MCC Halo CE item is offered, under Steam's
-own name for it and its size, never the name the host gives. Say yes and
-it downloads, then you join again. Nothing is downloaded unless you say
-yes, or you ticked **Don't ask again** with yes before
-(`network.workshop_downloads = "always"`). Even then, an item over 1 GB asks
-first (`network.workshop_downloads_limit_mb`). After the download, an item
+own name for it and its size, never the name the host gives: "Get <name>
+from the Steam Workshop?", with **YES**, **ALWAYS** and **NO**. YES
+downloads it, then you join again. ALWAYS does the same and stops asking
+from then on. Nothing is downloaded unless you say yes. **MAPS WHEN JOINING**
+in Settings (`network.workshop_downloads`) is ASK (the default), ALWAYS or
+NEVER. Even with ALWAYS, an item over 1 GB asks first
+(`network.workshop_downloads_limit_mb`). After the download, an item
 whose own files don't say Halo CE is not loaded.
 
 The game's own download refuses an item over 8 GB, a file over 4 GB, and an
@@ -84,7 +81,7 @@ item the disk has no room for (`game.workshop_item_limit_mb`,
 
 OpenCE players host MCC maps too. Their public listing names the map by its
 file alone (`portent`), as it names a Custom Edition map. When you have an
-MCC map by that name and no Custom Edition map by it, Online Games shows the
+MCC map by that name and no Custom Edition map by it, ONLINE GAMES shows the
 game as your MCC map, with the MCC tag and its Workshop picture, and you can
 join it. A Halo PC map, or one that can be downloaded, is offered as
 always. Otherwise, if you have neither kind, the list can't tell which it
@@ -103,7 +100,7 @@ Delta Guide's Workshop page with the store link; **Link Steam first** offers
 **LINK STEAM**, the Guide's Steam setting with the code to scan; **BACK**
 leaves it. A host whose MCC map isn't a Workshop
 item at all is told as that: there is nothing to fetch, you need the same
-package in `mcc_maps`.
+package in `assets_halo/mcc`.
 
 Maps never come from the host. OpenCE's hosts offer their MCC map package
 over the game's connection (their messages 103 and 104, from their network
@@ -132,13 +129,15 @@ campaign level, which our host doesn't plan yet.
 
 ## Where the files are
 
-- With the Steam client: Steam's own Workshop folder,
+- Installed by Steam itself: Steam's own Workshop folder,
   `steamapps/workshop/content/976730/<item>` in the Steam library that has
-  MCC.
+  MCC (listed with STEAM'S MCC MAPS on).
 - Downloaded by the game: the `steam` folder inside the game's data folder,
   `steam/steamapps/workshop/content/976730/<item>`, the same layout as
   Steam's. Set `paths.steam_downloads` in `config.toml` (Settings shows it
-  as **WORKSHOP FOLDER**) to put it on another drive. A download in
+  as **WORKSHOP FOLDER**) to put it on another drive.
+- Your own copies: `assets_halo/mcc`, a map's `.map` file or a Workshop
+  item's whole folder. See [mcc_maps.md](mcc_maps.md). A download in
   progress sits in `steam/steamapps/workshop/downloads/976730/<item>` and
   moves into place when every file is checked.
 
@@ -154,5 +153,5 @@ you is sent with them.
 A download talks to Steam only: it signs in with your linked account and
 fetches the item from Steam's content servers. Your Steam name is shown in
 Settings on this computer and is never sent to Delta, game servers, logs or
-crash reports. Online Games shows an MCC game's map picture from our site's
+crash reports. ONLINE GAMES shows an MCC game's map picture from our site's
 copy of it, else from Steam's picture server, before you download the map.

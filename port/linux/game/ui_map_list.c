@@ -58,6 +58,12 @@ asks whether the map is in its family's folders (ui_map_list_family_present).
 #include "halo_ui_map_list.h"
 #include "halomd_map_names.h"
 #include "mcc_maps.h"
+#ifdef HALO_GAME_BROWSER
+#include "../src/map_art.h"
+#include "interface/ui_widget.h"
+#include "bitmaps/bitmap_group.h"
+#include "bitmaps/bitmaps.h"
+#endif
 
 /* Halo PC's multiplayer maps, in the order of its map list (its strings and
 pictures), and an Xbox map of the same kind whose picture stands in
@@ -244,6 +250,9 @@ enum
 	/* and from here the campaign's level pictures (ui.map's sp_levels, a
 	frame for each level) */
 	UI_MAP_LIST_CAMPAIGN_PICTURE_BASE = 0x6000,
+	/* and from here the site's picture of a map that has none of its own: a
+	frame for each row's entry (ui_map_list_site_picture) */
+	UI_MAP_LIST_SITE_PICTURE_BASE = 0x2000,
 };
 
 /* (every row's strings have string list indices, shorts, and the menus'
@@ -2409,6 +2418,236 @@ static void shadowrun_rows_named(
 
 /* the list anew: the Xbox's maps (the game's thirteen names, in its order),
 then the Custom Edition maps found, then HaloMD's, then Halo PC retail's */
+#ifdef HALO_GAME_BROWSER
+/* ---------- the site's pictures of the maps that have none of their own
+(map_art.c, as Online Games' details use them) */
+
+/* the site's picture of a map by its family and file's name, as a path for
+map_art_get: 0 if the site has none of that name */
+boolean ui_map_list_site_path(
+	short family,
+	char const *file,
+	char *path,
+	long size)
+{
+	if (family == _map_family_xbox)
+		return map_art_site_path(1, file, path, (int)size) != 0;
+	/* (a map pack's map has its stock file's name only if it is one of those:
+	the site's picture of a custom map's file name, if it has one) */
+	if (family == _map_family_pack)
+		return map_art_custom_site_path(0, file, path, (int)size) != 0;
+	return map_art_site_path(0, file, path, (int)size) != 0 ||
+		((family == _map_family_halomd || family == _map_family_custom_edition) &&
+		map_art_custom_site_path(family == _map_family_halomd, file, path, (int)size) != 0);
+}
+
+/* a row of the list that shows the unknown level's picture, not a stock
+Xbox row: its frame is the site's, drawn when the site's picture is had
+(the unknown level's picture under it until then, and when the site has none
+of it) */
+static void site_pictures_mark(
+	void)
+{
+	long entry;
+	short unknown = ui_map_list_unknown_picture();
+
+	for (entry = 0; entry < ui_map_list_found_multiplayer; entry++)
+	{
+		struct ui_map_entry *row = &ui_map_list[entry];
+		char file[MAP_NAME_LENGTH], path[64];
+		short family;
+
+		if (row->xbox_index != NONE || (row->picture_index != unknown && row->picture_index != 9) ||
+			row->source == _ui_map_list_source_mcc)
+		{
+			continue;
+		}
+		family = map_family_parse_listed(row->map_name, file, sizeof(file));
+		if (ui_map_list_site_path(family, file, path, sizeof(path)))
+			row->picture_index = (short)(UI_MAP_LIST_SITE_PICTURE_BASE + entry);
+	}
+}
+
+short ui_map_list_site_picture(
+	short frame_index)
+{
+	return frame_index >= UI_MAP_LIST_SITE_PICTURE_BASE && frame_index < UI_MAP_LIST_SITE_PICTURE_BASE + MAXIMUM_MAP_LIST ?
+		(short)(frame_index - UI_MAP_LIST_SITE_PICTURE_BASE) : NONE;
+}
+
+/* the site's picture of an entry's map, if had (map_art_get: from the save
+root's cache, else downloaded while online play is on; never waits) */
+static boolean site_picture_get(
+	short entry,
+	unsigned char const **pixels,
+	int *width,
+	int *height,
+	int *serial)
+{
+	char file[MAP_NAME_LENGTH], path[64];
+	short family;
+
+	if (entry < 0 || entry >= ui_map_list_found_multiplayer)
+		return FALSE;
+	family = map_family_parse_listed(ui_map_list[entry].map_name, file, sizeof(file));
+	return ui_map_list_site_path(family, file, path, sizeof(path)) &&
+		map_art_get(path, pixels, width, height, serial) == MAP_ART_READY;
+}
+
+boolean ui_map_list_site_picture_pixels(
+	short frame_index,
+	unsigned char const **pixels,
+	int *width,
+	int *height,
+	int *serial)
+{
+	short entry = ui_map_list_site_picture(frame_index);
+
+	return entry != NONE && site_picture_get(entry, pixels, width, height, serial);
+}
+
+/* a picture of the site's as a texture for the menus' own drawing, kept for
+a few rows' pictures (the Xbox's cards) */
+static struct site_texture
+{
+	int serial;
+	struct bitmap_data *bitmap;
+	short width, height;
+	unsigned long used;
+} site_textures[4];
+static unsigned long site_texture_clock;
+
+static struct site_texture *site_texture_for(
+	unsigned char const *pixels,
+	int width,
+	int height,
+	int serial)
+{
+	struct site_texture *texture = NULL;
+	int index, x, y, source_width = width, source_height = height, source_x, source_y;
+	int out_width, out_height, texture_width = 1, texture_height = 1;
+	unsigned long *target;
+
+	for (index = 0; index < (int)NUMBEROF(site_textures); index++)
+	{
+		if (site_textures[index].bitmap && site_textures[index].serial == serial)
+		{
+			site_textures[index].used = ++site_texture_clock;
+			return &site_textures[index];
+		}
+		if (!texture || site_textures[index].used < texture->used)
+			texture = &site_textures[index];
+	}
+	if (texture->bitmap)
+		bitmap_delete(texture->bitmap);
+	memset(texture, 0, sizeof(*texture));
+	/* (the middle of it in the card's 140 by 116 shape, at twice the size) */
+	if (source_width * 116 > source_height * 140)
+		source_width = MAX(1, source_height * 140 / 116);
+	else
+		source_height = MAX(1, source_width * 116 / 140);
+	source_x = (width - source_width) / 2;
+	source_y = (height - source_height) / 2;
+	out_width = 280;
+	out_height = 232;
+	while (texture_width < out_width)
+		texture_width *= 2;
+	while (texture_height < out_height)
+		texture_height *= 2;
+	/* (uncompressed A8R8G8B8, as the MCC pictures are) */
+	texture->bitmap = bitmap_2d_new((short)texture_width, (short)texture_height, 0, 11);
+	if (!texture->bitmap || !texture->bitmap->base_address)
+	{
+		if (texture->bitmap)
+			bitmap_delete(texture->bitmap);
+		texture->bitmap = NULL;
+		return NULL;
+	}
+	target = (unsigned long *)xbox_pointer(texture->bitmap->base_address);
+	memset(target, 0, (size_t)texture_width * texture_height * sizeof(*target));
+	for (y = 0; y < out_height; y++)
+	{
+		for (x = 0; x < out_width; x++)
+		{
+			/* (the average of up to four of its pixels) */
+			unsigned long red = 0, green = 0, blue = 0, count = 0;
+			int sx0 = source_x + x * source_width / out_width, sx1 = source_x + (x + 1) * source_width / out_width;
+			int sy0 = source_y + y * source_height / out_height, sy1 = source_y + (y + 1) * source_height / out_height;
+			int sx, sy;
+
+			if (sx1 <= sx0)
+				sx1 = sx0 + 1;
+			if (sy1 <= sy0)
+				sy1 = sy0 + 1;
+			for (sy = sy0; sy < sy1 && sy < height; sy += MAX(1, (sy1 - sy0) / 2))
+			{
+				for (sx = sx0; sx < sx1 && sx < width; sx += MAX(1, (sx1 - sx0) / 2))
+				{
+					unsigned char const *pixel = pixels + ((size_t)sy * width + sx) * 4;
+
+					red += pixel[0];
+					green += pixel[1];
+					blue += pixel[2];
+					count++;
+				}
+			}
+			if (count)
+			{
+				target[y * texture_width + x] = 0xFF000000UL | ((red / count) << 16) | ((green / count) << 8) | (blue / count);
+			}
+		}
+	}
+	bitmap_rebuild(texture->bitmap);
+	if (!texture->bitmap->hardware_format)
+	{
+		bitmap_delete(texture->bitmap);
+		texture->bitmap = NULL;
+		return NULL;
+	}
+	texture->serial = serial;
+	texture->width = (short)out_width;
+	texture->height = (short)out_height;
+	texture->used = ++site_texture_clock;
+	return texture;
+}
+
+boolean ui_map_list_site_picture_draw(
+	short frame_index,
+	rectangle2d const *box,
+	rectangle2d const *parent_clip,
+	pixel32 color,
+	struct rasterizer_dynamic_screen_geometry_parameters *parameters)
+{
+	unsigned char const *pixels;
+	int width, height, serial;
+	struct site_texture *texture;
+	rectangle2d clip = *box, texels;
+
+	if (box->x1 <= box->x0 || box->y1 <= box->y0 ||
+		!ui_map_list_site_picture_pixels(frame_index, &pixels, &width, &height, &serial) ||
+		!(texture = site_texture_for(pixels, width, height, serial)))
+	{
+		return FALSE;
+	}
+	if (parent_clip)
+	{
+		clip.x0 = MAX(clip.x0, parent_clip->x0);
+		clip.y0 = MAX(clip.y0, parent_clip->y0);
+		clip.x1 = MIN(clip.x1, parent_clip->x1);
+		clip.y1 = MIN(clip.y1, parent_clip->y1);
+	}
+	set_rectangle2d(&texels, 0, 0, texture->width, texture->height);
+	if (clip.x1 > clip.x0 && clip.y1 > clip.y0)
+		draw_bitmap_in_rect(texture->bitmap, box, &texels, &clip, color, parameters, FALSE);
+	return TRUE;
+}
+#else
+static void site_pictures_mark(
+	void)
+{
+}
+#endif
+
 void ui_map_list_refresh(
 	char *const *xbox_maps)
 {
@@ -2529,6 +2768,7 @@ void ui_map_list_refresh(
 	counts[_map_family_pack] = found->count; UI_MAP_LIST_HALO2_ROWS(found);
 	(void)family;
 	ui_map_list_found_multiplayer = ui_map_list_count_value;
+	site_pictures_mark();
 #ifdef HALO_GUIDE
 	map_sets_build();
 	composed_serial++;

@@ -63,8 +63,8 @@ the same path (`HALO_CONSOLE_DELTA` or `HALO_CONSOLE_ONLINE_GAMES`).
 `delta_compat_read_project` reads the tag's layout 2, a host of another
 project's code (`DELTA_PROJECTS` in `delta.h`): such a host speaks Delta, so
 the client says HELLO and marks its join, but `delta_compat_decide` leaves
-it to the network number, and the system link list shows the project's
-name (`network_game_client_advertised_game_project`). This build never
+it to the network number, and the join's log line names the project
+(`network_game_client_advertised_game_compatible`). This build never
 writes layout 2.
 
 ## The protocol setting
@@ -310,7 +310,8 @@ stats.chupathingy.org/connect (and its QR code), then A to confirm.
 - **HTTPS later:** once a console has Mbed TLS (the site's key pinned, so no
   clock is needed), its port sets the hook's `https_request` and the same
   calls go to stats.chupathingy.org over TLS.
-- **Afterwards:** the console keeps the handle (`delta_link.txt`), and asks
+- **Afterwards:** the console keeps the handle (in the file its port names, `link_path`
+  in `console_link.h`), and asks
   `/v1/console/profile` (a signed one-use challenge) for its name and clan
   tag when Online Games opens; unlinked on the site, it forgets it. A
   linked console shares its ID in Delta Peer's PROFILE
