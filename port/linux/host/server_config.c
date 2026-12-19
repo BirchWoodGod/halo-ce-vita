@@ -384,6 +384,8 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 	{ "reserved_names", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_RESERVED_NAMES",
 		"Refuse names that pass for the server's: BOT or SERVER as a word, its bots' names, its own name, "
 		"reserved_names.txt's" },
+	{ "delta_only", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_DELTA_ONLY",
+		"Delta players only: a game without Delta (OpenCE's) is told how to get it, then dropped" },
 };
 
 /* ---------- private code */

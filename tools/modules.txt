@@ -424,6 +424,7 @@ port/linux/host/server_combat.c                                     server      
 port/linux/host/server_commands.c                                   server            director
 port/linux/host/server_conduct.c                                    server            director
 port/linux/host/server_config.c                                     server            director
+port/linux/host/server_delta_only.c                                 server            director
 port/linux/host/server_gamespy.c                                    server            director
 port/linux/host/server_gametype_variant.c                           server            director
 port/linux/host/server_identity.c                                   server            director
@@ -660,6 +661,9 @@ server/platform/control_tls.c                                       server      
 
 # server/platform/control_web.c
 server/platform/control_web.c                                       server            server-platform
+
+# server/platform/delta_only.c
+server/platform/delta_only.c                                        server            server-platform
 
 # server/platform/report_queue.c
 server/platform/report_queue.c                                      server            server-platform

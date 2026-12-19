@@ -1,5 +1,5 @@
 # linux-ark_cc: $linux_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1474 units, 23 sets of flags (tools/compile_flags.py)
+# 1475 units, 23 sets of flags (tools/compile_flags.py)
 
 flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double -fcommon -fno-pic -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -freg-struct-return -fno-omit-frame-pointer -ffp-contract=off -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -march=x86-64 --sysroot=build/linux/third_party/sysroot -isystem build/linux/third_party/SDL3/include -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_ARK -DHALO_BINK_FFMPEG -Ibuild/linux/ffmpeg/src -Ibuild/linux/ffmpeg/build -DHALO_CLIPS_VAAPI -Ibuild/linux/ffmpeg/va/include -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu11 -DZSTD_DISABLE_ASM=1 -DZSTD_LEGACY_SUPPORT=0 -DZSTD_TRACE=0 -DDEBUGLEVEL=0 -w
   port/third_party/zstd/lib/common/debug.c -> build/linux/obj/port/third_party/zstd/lib/common/debug.o
@@ -659,6 +659,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/host/server_commands.c -> build/linux/obj/port/linux/host/server_commands.o
   port/linux/host/server_conduct.c -> build/linux/obj/port/linux/host/server_conduct.o
   port/linux/host/server_config.c -> build/linux/obj/port/linux/host/server_config.o
+  port/linux/host/server_delta_only.c -> build/linux/obj/port/linux/host/server_delta_only.o
   port/linux/host/server_gamespy.c -> build/linux/obj/port/linux/host/server_gamespy.o
   port/linux/host/server_gametype_variant.c -> build/linux/obj/port/linux/host/server_gametype_variant.o
   port/linux/host/server_identity.c -> build/linux/obj/port/linux/host/server_identity.o

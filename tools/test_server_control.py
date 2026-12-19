@@ -126,6 +126,19 @@ def test_server_control(tmp_path):
     assert run.returncode == 0, run.stdout + run.stderr
 
 
+def test_delta_only(tmp_path):
+    """delta_only's decisions (server/platform/delta_only.c, its tests in
+    server/tests/delta_only_test.c): Delta and unknown machines untouched,
+    a Legacy one told and then dropped, the waits and the clock's wrap."""
+    cc = compiler()
+    if not cc:
+        pytest.skip("no C compiler")
+    binary = tmp_path / "delta_only_test"
+    build_sanitized(cc, binary, [ROOT / "server" / "tests" / "delta_only_test.c", PLATFORM / "delta_only.c"])
+    run = subprocess.run([str(binary)], capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+
+
 def test_shared_ban_file(tmp_path):
     """The bans file several servers share (server/platform/server_ban_file.c,
     its tests in server/tests/ban_file_test.c): a ban one writes another

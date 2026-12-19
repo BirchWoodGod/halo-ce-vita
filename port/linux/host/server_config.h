@@ -418,6 +418,9 @@ enum
 	/* names that are the server's refused at join (server_commands.c's
 	reserved names): on unless set off */
 	SERVER_SETTING_RESERVED_NAMES,
+	/* a machine with no Delta session (an OpenCE game) told how to get
+	Delta, then dropped (server_delta_only.h): off unless set */
+	SERVER_SETTING_DELTA_ONLY,
 	SERVER_SETTINGS,
 	/* a game's players, at most (halo_port_limits.h's) */
 	SERVER_SETTINGS_MAXIMUM_PLAYERS = 128,

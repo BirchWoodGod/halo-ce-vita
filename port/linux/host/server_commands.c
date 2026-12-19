@@ -78,6 +78,7 @@ types only) */
 #ifdef HALO_SERVER
 #include "server_bans.h"
 #include "server_reports.h"
+#include "server_delta_only.h"
 #include "server_ban_file.h"
 #include "server_shared_bans.h"
 #include "server_identity.h"
@@ -3837,6 +3838,7 @@ void server_commands_update(
 	server_gamespy_update();
 	server_ce_update();
 	server_identity_update();
+	server_delta_only_update();
 #endif
 #ifdef HALO_SERVER
 	/* the console's and the control API's, as they came */

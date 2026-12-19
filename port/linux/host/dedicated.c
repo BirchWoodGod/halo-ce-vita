@@ -115,6 +115,8 @@ void opensauce_maps_set_online_hosting(int on);
 #ifdef HALO_SERVER
 /* (the shared ban lists', server_bans.h) */
 void server_bans_set_sharing(int sharing);
+/* (delta_only's, server_delta_only.h) */
+void server_delta_only_set(boolean on);
 /* (the bans file several servers share, server_shared_bans.h) */
 boolean server_shared_bans_set(char const *path);
 /* (the join history's) */
@@ -827,6 +829,9 @@ static void initialize(
 			on = settings.set[SERVER_SETTING_BAN_SHARE] && settings.values[SERVER_SETTING_BAN_SHARE];
 		server_bans_set_sharing(on);
 	}
+	/* Delta players only: off unless set */
+	server_delta_only_set(setting_flag("HALO_DEDICATED_DELTA_ONLY", &settings, SERVER_SETTING_DELTA_ONLY, FALSE));
+
 	/* the bans file several servers share (a folder or a file; none unless
 	set): read after bans.txt at every join, written by sv_ban_shared */
 	server_shared_bans_set(getenv("HALO_DEDICATED_SHARED_BANS"));

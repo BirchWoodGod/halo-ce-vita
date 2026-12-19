@@ -11,6 +11,9 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- `delta_only`: a server can take Delta players alone. A game without
+  Delta is told "Delta players only here. Get Chupathingy:
+  chupathingy.org" and dropped a few seconds later. Off unless set.
 - One ban list for all your servers: `HALO_DEDICATED_SHARED_BANS` points
   several servers at one shared bans file. `sv_ban_shared` (and the panel's
   Ban dialog) bans a machine on all of them, by hardware id, address and

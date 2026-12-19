@@ -82,6 +82,9 @@ boolean host_rules_host_air_turn_aim(void);
 /* (the shared ban lists', server_bans.h) */
 int server_bans_sharing(void);
 void server_bans_set_sharing(int sharing);
+/* (delta_only's, server_delta_only.h) */
+void server_delta_only_set(boolean on);
+boolean server_delta_only(void);
 #endif
 #ifdef HALO_SERVER
 /* (the join history's, server_identity.h) */
@@ -1774,6 +1777,7 @@ static void setting_now(
 	case SERVER_SETTING_CE_JOINS: snprintf(text, (size_t)size, "%s", server_gamespy_joins() ? "true" : "false"); break;
 	case SERVER_SETTING_CE_WELCOME: snprintf(text, (size_t)size, "%s", server_ce_welcome()); break;
 	case SERVER_SETTING_BAN_SHARE: snprintf(text, (size_t)size, "%s", server_bans_sharing() ? "true" : "false"); break;
+	case SERVER_SETTING_DELTA_ONLY: snprintf(text, (size_t)size, "%s", server_delta_only() ? "true" : "false"); break;
 	case SERVER_SETTING_JOIN_HISTORY:
 		snprintf(text, (size_t)size, "%s", server_identity_join_history() ? "true" : "false");
 		break;
@@ -1911,6 +1915,7 @@ static boolean setting_applies_now(
 		setting == SERVER_SETTING_OPENCE_WELCOME || setting == SERVER_SETTING_OPENCE_WELCOME_TEXT ||
 		setting == SERVER_SETTING_WELCOME_EVERYONE ||
 		setting == SERVER_SETTING_JOIN_HISTORY || setting == SERVER_SETTING_JOIN_HISTORY_DAYS ||
+		setting == SERVER_SETTING_DELTA_ONLY ||
 		setting == SERVER_SETTING_AIR_TURN_AIM ||
 		(setting >= SERVER_SETTING_COMBAT_LOG && setting <= SERVER_SETTING_FLAG_BAN_MINUTES) ||
 		(setting >= SERVER_SETTING_VOICE && setting <= SERVER_SETTING_VOICE_KBPS);
@@ -2039,7 +2044,7 @@ boolean server_admin_set(
 				"flag_aim_snap_action, flag_headshot_share, flag_headshot_share_hits, flag_refused_share, flag_no_sight, "
 				"flag_kills_per_minute, flag_headshot_share_action, flag_refused_share_action, flag_no_sight_action, "
 				"flag_kills_per_minute_action, flag_ban_minutes, "
-				"team_damage_kick, reserved_names)\n");
+				"team_damage_kick, reserved_names, delta_only)\n");
 		return FALSE;
 	}
 	environment = environment_value((short)setting);
@@ -2142,6 +2147,7 @@ boolean server_admin_set(
 	case SERVER_SETTING_CE_JOINS: server_gamespy_set_joins(change.values[setting] ? TRUE : FALSE); break;
 	case SERVER_SETTING_CE_WELCOME: server_ce_set_welcome(change.ce_welcome); break;
 	case SERVER_SETTING_BAN_SHARE: server_bans_set_sharing(change.values[setting] ? TRUE : FALSE); break;
+	case SERVER_SETTING_DELTA_ONLY: server_delta_only_set(change.values[setting] ? TRUE : FALSE); break;
 	case SERVER_SETTING_JOIN_HISTORY:
 		server_identity_set_join_history(change.values[setting] ? TRUE : FALSE, server_identity_join_history_days());
 		break;

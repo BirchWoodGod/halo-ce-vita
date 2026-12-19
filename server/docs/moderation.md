@@ -227,6 +227,32 @@ OpenCE player, or a Chupathingy player who hasn't verified) isn't matched
 by any shared list. Your own `bans.txt` still bans them here by hardware ID
 or address, as always.
 
+### Delta players only
+
+Players on Delta (Chupathingy) prove who they are: their account, their
+device, their moderator key. Legacy players (OpenCE and other games without
+Delta) can't, so a cheater among them only needs a new name. A server can
+take Delta players alone: `delta_only` (`HALO_DEDICATED_DELTA_ONLY=true`, or
+`sv_set delta_only true`, which applies at once). It's off unless set, and
+while it's off nothing changes for anyone.
+
+When it's on, a machine that has no Delta session once Delta's handshake is
+over (a few seconds after it joins) is told, in its chat:
+
+> Delta players only here. Get Chupathingy: chupathingy.org
+
+and is dropped a few seconds later, the way a closed game drops a player.
+Every client knows that refusal, so a Legacy game never breaks. In a game
+the line comes once their player has spawned. In the lobby it comes only
+while OpenCE's chat is bridged (`chat_legacy`); otherwise they wait for the
+game to start, and after 90 seconds they're dropped without the line.
+
+Delta players, the server's own bots and anyone still in the handshake are
+never touched. Custom Edition players are decided by `ce_joins` alone. A
+server set to OpenCE's protocol alone (`HALO_NET_PROTOCOL=opence`) has no Delta at all, so
+`delta_only` lets everyone in there. The log says which machine was told and
+dropped, never who or from where.
+
 ### One ban list for all your servers
 
 If you run several servers, a cheater banned on one can just join the
