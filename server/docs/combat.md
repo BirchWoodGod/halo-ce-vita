@@ -229,6 +229,10 @@ The server writes a line in `debug.txt` when it puts a hit's part or a
 melee blow right, or refuses a hit no shot paid for, and a count every 30
 seconds.
 
+With every check on or off, one impact's damage to a vehicle and its
+riders pays the hit rate once, and the same impact reported again on an
+object it already hit is refused (`rate`).
+
 In fair 16-bot test games with every check on, `hit_aim_cone = 20` and
 `hit_report_rate_percent = 150` refused no hits, with `hit_report_burst_ms
 = 2000` in free-for-all and `3000` in games with tanks. A rate of `100`
