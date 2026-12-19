@@ -269,9 +269,10 @@ panel's Settings) change them at once.
 
 ### Reserved names
 
-A player can't take a name that passes for the server's own: it is on by
-default, and `reserved_names = false` (`HALO_DEDICATED_RESERVED_NAMES`)
-turns it off. A name is reserved when:
+A player can't take a name that passes for the server's own. It is on by
+default on a dedicated server, and `reserved_names = false`
+(`HALO_DEDICATED_RESERVED_NAMES`) turns it off. A game a player hosts from
+the menus never checks names this way. A name is reserved when:
 
 - it has BOT, BOTS or SERVER as a word of its own (`BOT_SLAYER`,
   `[bot] Sarge`, `B0T`, `The Server`; never `Robot`, `Abbott` or
