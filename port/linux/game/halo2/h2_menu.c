@@ -5823,6 +5823,14 @@ static void h2_menu_lobby_update(void)
 		{
 			h2_menu_test_step_done(now);
 			platform_log("h2 lobby: start game (the host)");
+#ifdef HALO_GAME_BROWSER
+			/* (as START GAME's press: the held countdown let run) */
+			{
+				extern void lobby_screen_start_from_halo2(void);
+
+				lobby_screen_start_from_halo2();
+			}
+#endif
 			network_game_client_request_immediate_start();
 			return;
 		}
