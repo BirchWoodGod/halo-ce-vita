@@ -1,16 +1,24 @@
 /*
 HEADHUNTER.C
 
-Headhunter, a mode of King of the Hill (game_modes.c), free for all or on
+Headhunter, a mode of King of the Hill (source/game/game_modes.c, the mode
+byte's 4; docs/modes.md), free for all or on
 teams. A player killed by an enemy drops a skull and every skull they
 carried (by themselves, a teammate or the map, only those carried); anyone
 walking over one picks it up, carried without being held, and delivers all
 they carry by stepping into a hill, each skull scoring one. Its built-in
-gametypes play two hills at once, which move each minute (King's moving
-hill, Multi-Hill's others with it), each showing its nav point while in
-view, with no arrow at the screen's edge to those out of it (game_engine.c's
-_radar_nav_point_in_view). Ten skulls delivered at once earn a
-Skullamanjaro. A skull no one picks up goes after HEADHUNTER_SKULL_TICKS.
+gametypes play a hill that moves each minute (King's moving hill), showing
+its nav point while in view, with no arrow at the screen's edge
+(game_engine.c's _radar_nav_point_in_view). Ten skulls delivered at once
+earn a Skullamanjaro. A skull no one picks up goes after
+HEADHUNTER_SKULL_TICKS.
+
+Written by Guven, with chester's fixes, for OpenCE (PRs #907 and #917),
+relicensed GPL-3.0 under their grant; hooked into our King engine
+(game_engine_king.c calls the hooks below) and our modes layer here. An
+OpenCE host's built-ins play two hills at once; this build's host plays one,
+so that our released builds, which read a one-hill King state only, keep
+the scores (docs/modes.md).
 
 Only the host decides, and sends its clients nothing of Headhunter's own, so
 a build that does not know it plays it as King: the skulls are the host's
@@ -18,9 +26,9 @@ objects (the map's Oddball ball), which no one picks up as a weapon
 (headhunter_allow_pick_up, and the host decides pickups); a delivery is
 King's score, a second of it a skull (king_globals, which the host sends
 its clients), which such a build shows as time; and the chat tells each
-player their own skulls carried, them alone (network_chat_host_say_to_player),
+player their own skulls carried, them alone (headhunter_say_to_player),
 and everyone each delivery, each Skullamanjaro and the hills' moving
-(network_chat_host_say). King's announcer says nothing of a hill controlled
+(headhunter_say). King's announcer says nothing of a hill controlled
 or contested in Headhunter (game_engine_king.c). A player killed on a hill
 drops nothing. The skulls each player carries go to the clients in King's
 state, in the bytes of its on_the_hill, which no client reads, so builds
@@ -41,11 +49,15 @@ Everyone starts with an assault rifle and a pistol (game_modes.c).
 #include "objects/objects.h"
 #include "text/unicode.h"
 #include "units/units.h"
-#include "game_modes.h"
+#include "game/game_modes.h"
+#include "chat.h"
 #include "headhunter.h"
-#include "network_chat.h"
+#include "network_distributed.h"
+#include "network_rules.h"
 
 #include <stdio.h>
+
+#ifdef HALO_GAME_BROWSER
 
 void platform_log(char const *format, ...);
 
@@ -84,8 +96,6 @@ struct headhunter_skull
 
 static struct
 {
-	struct game_engine engine;
-	struct game_engine king;
 	/* the host's: the skulls on the ground */
 	struct headhunter_skull skulls[HEADHUNTER_MAXIMUM_SKULLS];
 	/* the host's, by absolute player index: the player whose skulls they
@@ -101,7 +111,10 @@ static struct
 boolean headhunter_enabled(
 	void)
 {
-	return game_modes_mode() == _game_mode_headhunter;
+	struct game_variant const *variant = game_engine_get_variant();
+
+	return variant && variant->game_engine_index == game_engine_king &&
+		game_mode_active() == NETWORK_RULES_MODE_HEADHUNTER;
 }
 
 char const *headhunter_hill_nav_point(
@@ -203,6 +216,55 @@ void headhunter_skullamanjaro_text(
 	long size)
 {
 	snprintf(text, (size_t)size, "%s earned a Skullamanjaro! (%ld at once)", name, delivered);
+}
+
+/* ---- the chat (the host's lines) */
+
+/* (the host) a line to everyone: the server's line to every Chupathingy
+machine and this one's own player (chat_server_say), the host's notice to
+each OpenCE machine of a player (chat_host_notice_to_machine, which tells
+only those); a game of this machine's alone, a note of its own */
+static void headhunter_say(
+	char const *text)
+{
+	boolean told[HALO_PORT_MAXIMUM_NETWORK_MACHINES];
+	struct data_iterator iterator;
+
+	if (!chat_server_say(text) && game_connection() != _game_connection_network_server)
+	{
+		chat_note(text);
+		return;
+	}
+	csmemset(told, 0, sizeof(told));
+	data_iterator_new(&iterator, player_data);
+	while (data_iterator_next(&iterator))
+	{
+		long machine_index = distributed_player_machine((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index));
+
+		if (VALID_INDEX(machine_index, HALO_PORT_MAXIMUM_NETWORK_MACHINES) && !told[machine_index])
+		{
+			told[machine_index] = TRUE;
+			chat_host_notice_to_machine((short)machine_index, text);
+		}
+	}
+}
+
+/* (the host) a line to one player alone: their machine's (as the host's
+notice to it), or this machine's own for its own player; a bot's to no one */
+static void headhunter_say_to_player(
+	long player_index,
+	char const *text)
+{
+	long machine_index;
+
+	if (player_index == NONE)
+		return;
+	machine_index = game_connection() == _game_connection_network_server ?
+		distributed_player_machine((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index)) : NONE;
+	if (machine_index != NONE)
+		chat_host_notice(machine_index, text);
+	else if (player_get(player_index)->local_player_index != NONE)
+		chat_note(text);
 }
 
 /* ---- the host's skulls */
@@ -382,11 +444,11 @@ static void headhunter_deliver_skulls(
 	platform_log("headhunter: %s delivered %ld skulls, %ld in all", name, delivered, score);
 	headhunter_delivery_text(name, delivered, game_engine_has_teams() ? player->team_index : NONE, score,
 		score_to_win, text, sizeof(text));
-	network_chat_host_say(text);
+	headhunter_say(text);
 	if (headhunter_skullamanjaro(delivered))
 	{
 		headhunter_skullamanjaro_text(name, delivered, text, sizeof(text));
-		network_chat_host_say(text);
+		headhunter_say(text);
 	}
 	if (score_to_win > 0 && score >= score_to_win)
 		game_engine_end_game();
@@ -461,7 +523,7 @@ void headhunter_hills_moved(
 	void)
 {
 	if (headhunter_enabled() && !network_game_distributed_client())
-		network_chat_host_say("Destination moved!");
+		headhunter_say("Destination moved!");
 }
 
 /* (the host) a player's skulls carried, once they stop picking up: to them
@@ -479,12 +541,13 @@ static void headhunter_tell_carried(
 	if (!*carried)
 		return;
 	headhunter_carried_text(*carried, text, sizeof(text));
-	network_chat_host_say_to_player(player_index, text);
+	headhunter_say_to_player(player_index, text);
 }
 
-/* ---- the game engine */
+/* ---- the game engine's hooks (game_engine_king.c, in Headhunter alone
+but headhunter_initialize_for_new_map) */
 
-static boolean headhunter_initialize_for_new_map(
+void headhunter_initialize_for_new_map(
 	void)
 {
 	short index;
@@ -495,26 +558,21 @@ static boolean headhunter_initialize_for_new_map(
 	csmemset(headhunter.carried, 0, sizeof(headhunter.carried));
 	csmemset(headhunter.carried_tell_tick, 0xFF, sizeof(headhunter.carried_tell_tick));
 	csmemset(headhunter.carried_shown, 0, sizeof(headhunter.carried_shown));
-	return headhunter.king.initialize_for_new_map ? headhunter.king.initialize_for_new_map() : TRUE;
 }
 
-static void headhunter_game_starting(
+void headhunter_game_starting(
 	void)
 {
-	if (headhunter.king.game_starting)
-		headhunter.king.game_starting();
 	if (!network_game_distributed_client())
-		network_chat_host_say("Headhunter: bring the skulls of the dead to a hill");
+		headhunter_say("Headhunter: bring the skulls of the dead to a hill");
 }
 
-static void headhunter_update(
+void headhunter_update(
 	void)
 {
 	struct data_iterator iterator;
 	short index;
 
-	if (headhunter.king.update)
-		headhunter.king.update();
 	if (network_game_distributed_client())
 		return;
 	for (index = 0; index < HEADHUNTER_MAXIMUM_SKULLS; index++)
@@ -539,20 +597,14 @@ static void headhunter_update(
 }
 
 /* no skull is picked up as a weapon */
-static boolean headhunter_allow_pick_up(
-	long unit_index,
+boolean headhunter_allow_pick_up(
 	long weapon_index)
 {
-	if (headhunter_object_is_skull(weapon_index))
-		return FALSE;
-	return headhunter.king.allow_pick_up ? headhunter.king.allow_pick_up(unit_index, weapon_index) : TRUE;
+	return !headhunter_object_is_skull(weapon_index);
 }
 
-static void headhunter_player_killed_player(
-	long killing_player_index,
-	long killing_object_index,
-	long dead_player_index,
-	boolean friendly_fire)
+boolean headhunter_player_killed_before(
+	long dead_player_index)
 {
 	/* (King's handler takes them off the hill: whether they were, first) */
 	boolean on_hill = !network_game_distributed_client() && game_engine_king_player_on_hill(dead_player_index);
@@ -561,11 +613,15 @@ static void headhunter_player_killed_player(
 	they picked up there are delivered */
 	if (on_hill && game_engine_can_score())
 		headhunter_deliver_skulls(dead_player_index);
-	if (headhunter.king.player_killed_player)
-	{
-		headhunter.king.player_killed_player(killing_player_index, killing_object_index, dead_player_index,
-			friendly_fire);
-	}
+	return on_hill;
+}
+
+void headhunter_player_killed_after(
+	long killing_player_index,
+	long dead_player_index,
+	boolean friendly_fire,
+	boolean on_hill)
+{
 	if (!network_game_distributed_client() && !on_hill)
 	{
 		headhunter_drop_skulls(dead_player_index,
@@ -573,25 +629,16 @@ static void headhunter_player_killed_player(
 	}
 }
 
-/* the scores in skulls (King's in seconds, a second a skull) */
-static wchar_t *headhunter_format_player_score(
-	long player_index,
+/* the scores in skulls (King's in ticks, a second a skull) */
+wchar_t *headhunter_format_score(
+	long score,
 	wchar_t *string)
 {
-	usnprintf(string, 256, L"%d",
-		headhunter.king.get_player_score(player_index, _get_score_individual) / HEADHUNTER_SKULL_SCORE);
+	usnprintf(string, 256, L"%d", score / HEADHUNTER_SKULL_SCORE);
 	return string;
 }
 
-static wchar_t *headhunter_format_team_name(
-	long team_index,
-	wchar_t *string)
-{
-	usnprintf(string, 256, L"%d", king_get_team_score(team_index) / HEADHUNTER_SKULL_SCORE);
-	return string;
-}
-
-static wchar_t *headhunter_format_score_name(
+wchar_t *headhunter_format_score_name(
 	wchar_t *string)
 {
 	ustrncpy_terminated(string, L"Skulls", 256);
@@ -599,42 +646,30 @@ static wchar_t *headhunter_format_score_name(
 }
 
 /* on a hill: the player's place and their skulls (King's tells of whoever
-is on the hill and their seconds) */
-static boolean headhunter_format_message(
+is on the hill and their seconds); TRUE when it wrote the message, FALSE
+for King's own (*shown FALSE: none) */
+boolean headhunter_format_message(
 	long player_index,
 	long message,
-	long message_data,
+	long team_score,
 	wchar_t *buffer,
-	long buffer_size)
+	long buffer_size,
+	boolean *shown)
 {
+	*shown = TRUE;
 	switch (message)
 	{
 	case king_message_you_are_on_the_hill:
 		usnprintf(buffer, buffer_size, L"%s: %d skulls",
 			get_place_name(game_engine_get_place(player_index, _get_score_team)),
-			headhunter.king.get_player_score(player_index, _get_score_team) / HEADHUNTER_SKULL_SCORE);
+			team_score / HEADHUNTER_SKULL_SCORE);
 		return TRUE;
 	case king_message_ally_on_the_hill:
 	case king_message_enemy_on_the_hill:
-		return FALSE;
+		*shown = FALSE;
+		return TRUE;
 	}
-	return headhunter.king.format_message ?
-		headhunter.king.format_message(player_index, message, message_data, buffer, buffer_size) : FALSE;
+	return FALSE;
 }
 
-struct game_engine *headhunter_engine_get(
-	struct game_engine const *king)
-{
-	headhunter.king = *king;
-	headhunter.engine = *king;
-	headhunter.engine.initialize_for_new_map = headhunter_initialize_for_new_map;
-	headhunter.engine.game_starting = headhunter_game_starting;
-	headhunter.engine.update = headhunter_update;
-	headhunter.engine.allow_pick_up = headhunter_allow_pick_up;
-	headhunter.engine.player_killed_player = headhunter_player_killed_player;
-	headhunter.engine.format_player_score = headhunter_format_player_score;
-	headhunter.engine.format_team_name = headhunter_format_team_name;
-	headhunter.engine.format_score_name = headhunter_format_score_name;
-	headhunter.engine.format_message = headhunter_format_message;
-	return &headhunter.engine;
-}
+#endif /* HALO_GAME_BROWSER */
