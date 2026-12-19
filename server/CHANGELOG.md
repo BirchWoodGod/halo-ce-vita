@@ -11,6 +11,10 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- An original Xbox on a PAL (50 Hz) TV is no longer kicked and banned for a
+  speed hack: its game runs at 60/50 of time, which the server now allows
+  for an Xbox. Real speed hacks, on an Xbox or anything else, are still
+  caught.
 - `help` (and `sv_help`) lists the commands by task, with an example for
   each; `help maps` or `help kick` shows one part. `--help` is grouped the
   same way.
