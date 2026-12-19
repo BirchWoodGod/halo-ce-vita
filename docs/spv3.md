@@ -158,8 +158,11 @@ What works:
 
 Not working yet:
 
-- On bgfx with Vulkan, Direct3D 11 or Direct3D 12 and MSAA on, the effects
-  that need depth don't draw. OpenGL and Metal draw them.
+- On bgfx with Vulkan, Direct3D 11 or Direct3D 12, the effects that need
+  depth can't read multisampled depth, so anti-aliasing is off for the
+  session while a map's post-processing is drawn there (your setting comes
+  back when you leave). OpenGL and Metal keep it
+  ([#3005](https://github.com/ChupathingyCE/chupathingyce/issues/3005)).
 - Co-op is experimental. It is off by default (`network.opensauce_coop`).
   In online co-op, players who join see zero of the third and fourth
   grenade types, and keep the old skies and lighting.
