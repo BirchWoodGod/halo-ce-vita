@@ -3520,6 +3520,8 @@ void network_game_server_update_ticks(
 {
 	match_assert(NETWORK_SERVER_MANAGER_FILE, 0x553, server);
 
+	/* port: (Shadowrun) its capacity in the log as it changes */
+	network_game_server_capacity_log(server);
 	switch (network_game_server_get_state(server, NULL))
 	{
 		case _network_game_server_state_ingame:
@@ -3715,6 +3717,57 @@ boolean network_game_server_accepts_late_joins(
 	return server->state == _network_game_server_state_ingame &&
 		network_game_server_game_is_open(server) &&
 		network_game_has_free_player_slot(&server->game);
+}
+
+/* port: (Shadowrun) why the host's game takes no more joins (NULL while it
+takes them), and a line in the log whenever that, the game's most players,
+its players or its machines change: the advertisement's open flag and the
+join's admission read the same */
+static char const *network_game_server_closed_reason(
+	struct network_game_server *server)
+{
+	struct network_game *game = &server->game;
+
+	if (server->state == _network_game_server_state_postgame)
+		return "the game is over";
+	if (network_game_server_game_is_loading(server))
+		return "the machines are loading the game";
+	if (!network_game_server_game_is_open(server))
+		return "the host closed it";
+	if (game->player_count >= game->maximum_players)
+		return "the game's most players";
+#ifdef HALO_CONSOLE_HOST_PLAYERS
+	if (game->player_count >= HALO_CONSOLE_HOST_PLAYERS)
+		return "the console's hosting limit";
+#endif
+	if (!network_game_has_free_player_slot(game))
+		return "no free player slot";
+	return NULL;
+}
+
+void network_game_server_capacity_log(
+	struct network_game_server *server)
+{
+	static int last_open = -1, last_players = -1, last_machines = -1, last_maximum = -1;
+	char const *reason;
+	int open;
+
+	if (!server || !shadowrun_mode_active())
+		return;
+	reason = network_game_server_closed_reason(server);
+	open = reason == NULL;
+	if (open == last_open && server->game.player_count == last_players &&
+		server->game.machine_count == last_machines && server->game.maximum_players == last_maximum)
+	{
+		return;
+	}
+	last_open = open;
+	last_players = server->game.player_count;
+	last_machines = server->game.machine_count;
+	last_maximum = server->game.maximum_players;
+	network_event("capacity: %s, %d of %d players, %d machines (at most %d)%s%s",
+		open ? "open" : "closed", last_players, last_maximum, last_machines,
+		(int)MAXIMUM_NETWORK_MACHINE_COUNT, reason ? ": " : "", reason ? reason : "");
 }
 
 boolean network_game_server_client_machine_is_loaded(
@@ -5152,6 +5205,8 @@ boolean network_game_server_change_map_name(
 	return TRUE;
 }
 
+static void network_game_server_port_multiplayer_maximum(struct network_game_server *server);
+
 void network_game_server_change_game_variant(
 	struct network_game_server *server,
 	struct game_variant *variant)
@@ -5160,6 +5215,16 @@ void network_game_server_change_game_variant(
 	match_assert(NETWORK_SERVER_MANAGER_FILE, 0x7BF,
 		server->state == _network_game_server_state_pregame);
 
+	/* port: (Shadowrun) a game hosted with no game type yet (a console's
+	first game, before a game type was ever chosen: game_engine_playlist_next)
+	took co-op's most players (COOPERATIVE_HOSTED_PLAYER_COUNT, 4 on the
+	original Xbox); a multiplayer game type chosen for it takes the hosted
+	game's most again, or a console left a fifth player's game closed */
+	if (shadowrun_mode_active() && server->game.variant.game_engine_index == game_engine_none &&
+		variant->game_engine_index != game_engine_none)
+	{
+		network_game_server_port_multiplayer_maximum(server);
+	}
 	csmemcpy(&server->game.variant, variant, sizeof(server->game.variant));
 	network_game_server_variant_options(&server->game.variant, &server->game.variant_options);
 
@@ -5892,6 +5957,23 @@ static void network_game_server_port_settings_apply(
 	if (server->game.variant.game_engine_index == game_engine_none)
 		server->game.maximum_players = (byte)MIN(server->game.maximum_players, COOPERATIVE_HOSTED_PLAYER_COUNT);
 #endif
+}
+
+/* port: the hosted multiplayer game's most players (the settings' own, or
+the most this machine hosts), as a game leaving co-op takes them */
+static void network_game_server_port_multiplayer_maximum(
+	struct network_game_server *server)
+{
+	byte before = server->game.maximum_players;
+
+	server->game.maximum_players = network_game_server_port_settings.maximum_players > 0 ?
+		(byte)PIN(network_game_server_port_settings.maximum_players, 2, MAXIMUM_HOSTED_PLAYER_COUNT) :
+		(byte)MAXIMUM_HOSTED_PLAYER_COUNT;
+	if (server->game.maximum_players != before)
+	{
+		network_event("capacity: a multiplayer game type, %d players at most (was %d, co-op's)",
+			(int)server->game.maximum_players, (int)before);
+	}
 }
 
 void network_game_server_port_set_settings(
@@ -6800,6 +6882,8 @@ static boolean network_game_server_idle_pregame_tasks(
 						_rejection_code_game_is_full);
 			}
 		}
+		/* port: (Shadowrun) its capacity in the log as it changes */
+		network_game_server_capacity_log(server);
 
 		if (server->countdown_state.active == TRUE)
 		{
