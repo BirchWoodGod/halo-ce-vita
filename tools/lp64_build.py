@@ -39,6 +39,8 @@ from .linux_build import (
     HALO2_DEFINES,
     HALO2_DIR,
     HALO2_PORT_HEADER,
+    HALO2_WMA_FLAGS,
+    WMA_DIR,
     halo2_sources,
     LZMA_DIR,
     MBEDTLS_DIR,
@@ -187,8 +189,7 @@ class Lp64Host:
     # their own flags (its folders' includes)
     game_unit_sources: List[Path] = field(default_factory=list)
     game_unit_flags: List[str] = field(default_factory=list)
-    # Halo 2 mode (linux_build.py, HALO2_DIR): the Linux desktop build's,
-    # unless configure.py --no-halo2
+    # Halo 2 mode (linux_build.py, HALO2_DIR): only with configure.py --halo2
     halo2: bool = False
 
 
@@ -353,7 +354,11 @@ class Lp64Build:
         # Halo 2 mode's units (port/linux/game/halo2), as port/linux/game's
         if host.halo2:
             for source in halo2_sources():
-                add(lp64(source), f"{game_cflags} -include {_quote(lp64(HALO2_PORT_HEADER))}")
+                # (-iquote the sources' own folder: their includes of
+                # ../../../third_party, which the rewritten copy has none of)
+                add(lp64(source), f"{game_cflags} -DHALO2_UNIT {' '.join(HALO2_WMA_FLAGS)} "
+                    f"-iquote {_quote(HALO2_DIR)} -include {_quote(lp64(HALO2_PORT_HEADER))}")
+            add(WMA_DIR / "wma_decoder.c", " ".join([*host.target_flags, "-std=gnu11", "-O2", "-w"]), native=True)
         # the dedicated server's director, with the game browser (port/linux/host)
         if getattr(sln, "game_browser", False):
             for source in director_sources():

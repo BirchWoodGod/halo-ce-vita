@@ -248,8 +248,8 @@ def h2d_cflags(target: Sequence[str]) -> str:
 
 
 def halo2_sources() -> List[Path]:
-    """Halo 2 mode's units (port/linux/game/halo2)"""
-    return sorted(HALO2_DIR.glob("*.c"))
+    """Halo 2 mode's units (the manifest's halo2 set: port/linux/game/halo2)"""
+    return manifest().units("halo2")
 
 
 def jolt_sources() -> List[Path]:

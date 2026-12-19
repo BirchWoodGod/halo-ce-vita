@@ -167,6 +167,8 @@ def generate_macos_build(n: Writer, sln: Any) -> None:
             compressed_maps=True,
             lua=True,
             jolt=getattr(sln, "with_ragdolls", True),
+            # (Halo 2 mode's units: configure.py --halo2)
+            halo2=getattr(sln, "halo2", False),
             target_flags=[target],
             game_flags=MACOS_GAME_FLAGS,
             posix_flags=MACOS_POSIX_FLAGS,
