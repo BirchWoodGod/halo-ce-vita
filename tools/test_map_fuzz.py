@@ -1754,6 +1754,117 @@ def test_byte_swapped_functions_turned_back(built, tmp_path):
     assert "_function is" not in result.stderr, result.stderr[-4000:]
     assert "map_fuzz: the map loaded" in result.stderr, result.stderr[-4000:]
 
+def ce_map_gbxmodel(marker=(0, 0), parts=((3, (0, 1, 2), (0, 0)),), shader_type=4):
+    """ce_map_of_tags's map with a gbxmodel of one node, one region, one
+    marker instance (its region and node), one shader (a model shader, soso,
+    of that type) and one geometry of these parts: each its vertices' count,
+    its strip's indices and each vertex's two nodes (its vertices and strip in
+    the model data, after the map's structure BSP)"""
+    base = TAG_CACHE["ce"]
+    model_size = 0xE8 + 0x9C + 0x4C + 0x40 + 0x20 + 0x20 + 0x30 + 0x84 * len(parts)
+    data, offsets = ce_map_of_tags([(b"mod2", model_size), (b"soso", 0x200)])
+    model, shader = offsets["tags"]
+
+    def address(at):
+        return base + at - 0x800
+
+    node = model + 0xE8
+    region = node + 0x9C
+    marker_block = region + 0x4C
+    instance = marker_block + 0x40
+    shaders = instance + 0x20
+    geometry = shaders + 0x20
+    part_block = geometry + 0x30
+    # (the node, the root of its tree; the region; the marker and its one
+    # instance; the shader; the geometry)
+    struct.pack_into("<iI", data, model + 0xB8, 1, address(node))
+    struct.pack_into("<hhh", data, node + 0x20, -1, -1, -1)
+    struct.pack_into("<iI", data, model + 0xC4, 1, address(region))
+    struct.pack_into("<iI", data, model + 0xAC, 1, address(marker_block))
+    data[marker_block:marker_block + 6] = b"marker"
+    struct.pack_into("<iI", data, marker_block + 0x34, 1, address(instance))
+    struct.pack_into("<BBB", data, instance, marker[0], 0, marker[1])
+    struct.pack_into("<f", data, instance + 0x1C, 1.0)
+    struct.pack_into("<iI", data, model + 0xDC, 1, address(shaders))
+    struct.pack_into("<4sIiI", data, shaders, b"osos", 0, 0, ((0xE174 + 3) << 16) | 3)
+    struct.pack_into("<iI", data, model + 0xD0, 1, address(geometry))
+    struct.pack_into("<iI", data, geometry + 0x24, len(parts), address(part_block))
+    struct.pack_into("<h", data, shader + 0x24, shader_type)
+    # (the model shader's base, multipurpose and detail maps none)
+    for at in (0xB0, 0xC8, 0xE8):
+        struct.pack_into("<I", data, shader + at, 0xFFFFFFFF)
+    vertices = bytearray()
+    strips = bytearray()
+    for index, (vertex_count, strip, nodes) in enumerate(parts):
+        part = part_block + 0x84 * index
+        # (no local nodes, shader 0, its neighbours the parts beside it,
+        # its centroid's nodes the first; its strip and its vertices)
+        struct.pack_into("<Ihbbhh", data, part, 0, 0, index - 1, index + 1 if index + 1 < len(parts) else -1, 0, 0)
+        struct.pack_into("<hhii", data, part + 0x44, 1, 0, len(strip) - 2, len(strips))
+        struct.pack_into("<i", data, part + 0x58, vertex_count)
+        struct.pack_into("<I", data, part + 0x64, len(vertices))
+        strips += struct.pack("<%dH" % len(strip), *strip)
+        for _ in range(vertex_count):
+            # (its position, normal, binormal, tangent, texture coordinates,
+            # nodes and weights)
+            vertices += struct.pack("<3f3f3f3f2f2h2f", 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 0, *nodes, 1, 0)
+    model_offset = len(data)
+    data += vertices + strips + bytes((-len(strips)) % 4)
+    struct.pack_into("<i", data, 8, len(data))
+    struct.pack_into("<III", data, 0x800 + 0x14, model_offset, 0, len(vertices))
+    struct.pack_into("<I", data, 0x800 + 0x20, len(data) - model_offset)
+    return bytes(data)
+
+
+@pytest.mark.parametrize("case, repair, conversion", [
+    ("valid", None, None),
+    # (h3valhall's warthog's seats: a marker on region 1 of 1)
+    ("marker_region", "1 model markers on a region or node past their model's given its first", None),
+    # (Weapons Shoot Weapons: a marker on node 160)
+    ("marker_node", "1 model markers on a region or node past their model's given its first", None),
+    # (greatwall: a part without vertices, its strip naming vertex 2 of 0)
+    ("part_without_vertices", "1 parts without vertices dropped", None),
+    # (acrophobia's flamethrower: a strip naming vertex 1416 of 985)
+    ("strip_past_vertices", None, "0 vertices skinned past their model's nodes given their first node, "
+                                  "2 strip indices past their part's vertices made the one before"),
+    # (DehCure: a vertex skinned to node 27520 of 38; Pearl's sky: node 1 of
+    # 1)
+    ("vertex_node_past_nodes", None, "3 vertices skinned past their model's nodes given their first node, "
+                                     "0 strip indices"),
+    # (drunktank's cyborg armor, a model shader typed 0)
+    ("shader_type", "1 shaders given their group's type", None),
+])
+def test_old_halo_pc_mods_model_indices_repaired(built, tmp_path, case, repair, conversion):
+    """an old Halo PC mod's model and shader indices past what they index,
+    which Halo PC's engine let be: repaired, each kind counted on the map's
+    one line of repairs (or its models' conversion), not refused; a map of
+    none logs no more than before"""
+    binaries, _ = built
+    data = {
+        "valid": ce_map_gbxmodel(),
+        "marker_region": ce_map_gbxmodel(marker=(1, 0)),
+        "marker_node": ce_map_gbxmodel(marker=(0, 160)),
+        "part_without_vertices": ce_map_gbxmodel(parts=((0, (2, 1, 0), (0, 0)), (3, (0, 1, 2), (0, 0)))),
+        "strip_past_vertices": ce_map_gbxmodel(parts=((3, (0, 1, 2, 3, 1416), (0, 0)),)),
+        "vertex_node_past_nodes": ce_map_gbxmodel(parts=((3, (0, 1, 2), (27520, 1)),)),
+        "shader_type": ce_map_gbxmodel(shader_type=0),
+    }[case]
+    path = tmp_path / f"{case}.map"
+    path.write_bytes(data)
+    result = run(binaries["ce"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+    assert result.returncode == 0, result.stderr[-4000:]
+    assert "refused" not in result.stderr, result.stderr[-4000:]
+    assert "map_fuzz: the map loaded" in result.stderr, result.stderr[-4000:]
+    if repair:
+        assert repair in result.stderr, result.stderr[-4000:]
+    else:
+        assert "model markers on a region" not in result.stderr, result.stderr[-4000:]
+    if conversion:
+        assert conversion in result.stderr, result.stderr[-4000:]
+    else:
+        assert "1 gbxmodels made models (1 parts)\n" in result.stderr, result.stderr[-4000:]
+
+
 # ---------- longer runs
 
 
