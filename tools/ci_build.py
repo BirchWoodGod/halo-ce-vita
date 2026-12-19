@@ -85,6 +85,9 @@ OUTPUTS = {
     # the Windows one (ninja server-windows64; tools/windows_build.py)
     "server-windows64": ["build/server-windows64/chupathingyce-server.exe"],
 }
+# RecompLauncher's description of the game (recomplauncher.com's format),
+# copied into each desktop download and the AppImage's root
+RECOMPLAUNCHER_FILE = "recomplauncher.json"
 # the servers' Alpine Linux (--alpine), and Docker's name for each one's
 # architecture
 ALPINE_IMAGE = "alpine:3.22"
@@ -213,6 +216,11 @@ def main() -> int:
     # game's built-in list)
     if args.platform not in ANDROID_BUILDS and args.platform != "macos":
         shutil.copy2(ROOT / "port/assets/network/brokers.txt", dist / "brokers.txt")
+    # RecompLauncher's file (#2464), at the top of every desktop download,
+    # beside the game: the launcher reads it only from a release, so each
+    # release carries the repository's copy as it is then
+    if args.platform not in ANDROID_BUILDS:
+        shutil.copy2(ROOT / RECOMPLAUNCHER_FILE, dist / RECOMPLAUNCHER_FILE)
     return no_player_files(dist)
 
 

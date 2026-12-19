@@ -165,6 +165,9 @@ def main() -> int:
         for library in sorted((app / "usr/lib").glob("*.so*")):
             subprocess.run(["patchelf", "--set-rpath", "$ORIGIN", str(library)], check=True)
 
+    # (RecompLauncher's file at the AppDir's root, where the launcher reads an
+    # AppImage's, #2464; tools/ci_build.py puts it in the zips)
+    shutil.copy2(ROOT / "recomplauncher.json", app / "recomplauncher.json")
     (app / "AppRun").write_text(APP_RUN)
     (app / "AppRun").chmod(0o755)
     (app / f"{NAME}.desktop").write_text(DESKTOP_ENTRY)
