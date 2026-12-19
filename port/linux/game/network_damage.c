@@ -3570,6 +3570,7 @@ static void distributed_judge_hit(
 	real_vector3d const *object_normal)
 {
 	struct distributed_hit_report report;
+	struct player_datum *player;
 	long machine_index;
 	short player_index;
 
@@ -3580,8 +3581,9 @@ static void distributed_judge_hit(
 		return;
 	}
 	player_index = (short)DATUM_INDEX_TO_ABSOLUTE_INDEX(damage->owner_player_index);
-	if (player_index >= MAXIMUM_TRACKED_PLAYERS || (machine_index = distributed_player_machine(player_index)) == NONE ||
-		!combat_forge_machine_is_cheater(machine_index))
+	/* (a bot's machine is the server's own, virtual: the player's) */
+	if (player_index >= MAXIMUM_TRACKED_PLAYERS || !(player = player_try_and_get(damage->owner_player_index)) ||
+		!combat_forge_machine_is_cheater(machine_index = player->network_player_data.machine_index))
 	{
 		return;
 	}
