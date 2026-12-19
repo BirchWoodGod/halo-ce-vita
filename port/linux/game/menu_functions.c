@@ -5349,7 +5349,7 @@ static short const host_page_fields[NUMBER_OF_HOST_PAGES][24] =
 /* (GENERAL's last, past its room in the table above; and the game modes
 layer's MODE and HARDCORE, docs/modes.md) */
 static short const host_general_more[] = { SERVER_GAMETYPE_ODDBALL_TRAIT_WITHOUT_BALL, SERVER_GAMETYPE_RACE_TYPE,
-	SERVER_GAMETYPE_RACE_TEAM_SCORING, SERVER_GAMETYPE_MODE, SERVER_GAMETYPE_HARDCORE };
+	SERVER_GAMETYPE_RACE_TEAM_SCORING, SERVER_GAMETYPE_MODE, SERVER_GAMETYPE_HEADHUNTER, SERVER_GAMETYPE_HARDCORE };
 
 /* the base's values, for the settings the game type does not give */
 static void host_edit_base(void)
@@ -5374,7 +5374,7 @@ static long host_edit_value(short field)
 	if (host_setup.gametype.set[field])
 		return host_setup.gametype.values[field];
 	/* (the further options' settings: the base's own) */
-	if (field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE)
+	if (field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE || field == SERVER_GAMETYPE_HEADHUNTER)
 	{
 		return server_gametype_base_mode_value(PIN(host_setup.gametype.values[SERVER_GAMETYPE_BASE], 0,
 			server_builtin_count - 1), field);
@@ -5441,7 +5441,9 @@ static wchar_t const *host_edit_label(short field, wchar_t *text)
 	case SERVER_GAMETYPE_SCORE_LIMIT:
 		return host_edit_engine() == SERVER_ENGINE_CTF ? L"CAPTURES TO WIN:" :
 			host_edit_engine() == SERVER_ENGINE_RACE ? L"LAPS TO WIN:" :
-			host_edit_engine() == SERVER_ENGINE_SLAYER ? L"KILLS TO WIN:" : L"MINUTES TO WIN:";
+			host_edit_engine() == SERVER_ENGINE_SLAYER ? L"KILLS TO WIN:" :
+			host_edit_engine() == SERVER_ENGINE_KING && host_edit_value(SERVER_GAMETYPE_HEADHUNTER) ? L"SKULLS TO WIN:" :
+			L"MINUTES TO WIN:";
 	case SERVER_GAMETYPE_PLAYERS_ON_RADAR: return L"PLAYERS ON TRACKER:";
 	case SERVER_GAMETYPE_OBJECTIVES: return L"OBJECTIVES:";
 	case SERVER_GAMETYPE_RED_VEHICLES: return host_edit_value(SERVER_GAMETYPE_TEAMS) ? L"RED VEHICLES:" : L"VEHICLES:";
@@ -5494,6 +5496,9 @@ static boolean host_edit_value_text(short field, wchar_t *text)
 			ustrncpy(text, L"UNLIMITED", ROW_TEXT_LENGTH - 1);
 		else if (!value && field == SERVER_GAMETYPE_TIME_LIMIT)
 			ustrncpy(text, L"NONE", ROW_TEXT_LENGTH - 1);
+		else if (!value && field == SERVER_GAMETYPE_SCORE_LIMIT && host_edit_engine() == SERVER_ENGINE_KING &&
+			host_edit_value(SERVER_GAMETYPE_HEADHUNTER))
+			ustrncpy(text, L"NO SKULL LIMIT", ROW_TEXT_LENGTH - 1);
 		else if (!value && field == SERVER_GAMETYPE_VEHICLE_RESPAWN)
 			ustrncpy(text, L"NEVER", ROW_TEXT_LENGTH - 1);
 		else if (!value && field == SERVER_GAMETYPE_CTF_SINGLE_FLAG_TIME)
@@ -7402,6 +7407,9 @@ static struct
 {
 	short state;
 	boolean campaign;
+	/* the item has one map: the screen opened is skipped, that map chosen
+	there once it is up (workshop_play_choose_only_map), once */
+	boolean only_map;
 	char item[32];
 	unsigned long time;
 	/* when the main menu was first seen back (0: not yet) */
@@ -7424,6 +7432,11 @@ long ui_widget_port_active_screen_tag(void);
 boolean ui_widget_port_screen_shown_or_behind(long tag);
 boolean ui_widget_port_open_screen(char const *name);
 boolean browser_screen_create_game(void);
+boolean ui_widget_port_screen_press(short button);
+boolean ui_widget_port_map_select_up(void);
+short ui_widget_port_map_select_count(void);
+short ui_widget_port_mcc_campaign_count(void);
+char const *ui_widget_port_mcc_campaign_level(short row);
 void main_screen_shell_load(void);
 boolean ui_widget_port_history_set(long const *screens, short count, long opened);
 long ui_widget_port_history_top(void);
@@ -7519,6 +7532,40 @@ static void workshop_play_unpin(void)
 	mcc_maps_set_first_item(NULL);
 }
 
+/* an item of one map: its map chosen on the screen opened, as A there
+does, so that the player goes on to what comes after it (the game type,
+or the difficulty) and never sees a list of one (#2933). Once the screen
+is up with that map the one chosen: Select Map with the item's map alone,
+or the level select on the item's level, the first of MCC's rows. Back
+from what follows comes to it as ever */
+static void workshop_play_choose_only_map(long active)
+{
+	char prefix[48];
+	char const *level;
+
+	if (!workshop_play.only_map || active == NONE || active == workshop_play.from)
+		return;
+	if (!workshop_play.campaign)
+	{
+		if (!ui_widget_port_map_select_up() || ui_widget_port_map_select_count() != 1)
+			return;
+	}
+	else
+	{
+		snprintf(prefix, sizeof(prefix), MCC_MAPS_LEVEL_PREFIX "%s\\", workshop_play.item);
+		level = ui_widget_port_mcc_campaign_count() > 0 ? ui_widget_port_mcc_campaign_level(0) : NULL;
+		if (active != tag_loaded('DeLa', XBOX_SOLO_LEVEL_SELECT) || !level ||
+			_strnicmp(level, prefix, strlen(prefix)))
+		{
+			return;
+		}
+	}
+	workshop_play.only_map = FALSE;
+	platform_log("Workshop: PLAY's item %s has one map: %s chosen", workshop_play.item,
+		workshop_play.campaign ? "its level" : "its map");
+	ui_widget_port_screen_press(_gamepad_analog_button_a);
+}
+
 static boolean workshop_play_hand_over(void)
 {
 	/* (the screen opened is known once it is up, in place of the one up
@@ -7581,6 +7628,7 @@ boolean pc_menu_workshop_play(char const *item, char const *title)
 		return FALSE;
 	/* (a campaign item's own levels lead: its multiplayer maps are extras) */
 	workshop_play.campaign = campaign > 0;
+	workshop_play.only_map = campaign + multiplayer == 1;
 	snprintf(workshop_play.item, sizeof(workshop_play.item), "%s", item);
 	platform_log("Workshop: PLAY item %s: %s (%d campaign, %d multiplayer maps)", item,
 		workshop_play.campaign ? "the level select" : "Create Game", campaign, multiplayer);
@@ -7612,6 +7660,7 @@ void pc_menu_workshop_play_update(void)
 
 		if (workshop_play.screen == NONE && active != NONE && active != workshop_play.from)
 			workshop_play.screen = active;
+		workshop_play_choose_only_map(active);
 		/* (kept through the screens after it, as the difficulty after the
 		level select, and back again; let go at the main menu's own screen
 		or once a game starts) */

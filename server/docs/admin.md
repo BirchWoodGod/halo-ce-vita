@@ -36,7 +36,7 @@ the duration.
 | `help [task\|command]`, `sv_help` | Lists the commands by task (players, moderation, messages, maps, settings, access), each with an example. `help moderation` lists one task, and `help sv_kick` (or `help kick`) tells what one command does. |
 | `sv_status` | The server: name, version and network version, the OpenCE build it follows (the legacy table's, [Delta](../../docs/delta/versioning.md#legacy-compatibility)), state (lobby, loading, in game, carnage report), map and game type, playlist entry, players, whether it is public, uptime, and whether people can join: internet play's UDP port, the router's UPnP answer, the network's NAT as the STUN servers saw it, and whether the game is on the game list and why not (in JSON, `reach`; ports and states only, never an address). |
 | `sv_players` | The players: number, name, team, score and ping (in a game), and their machine's hardware id. |
-| `sv_evidence [player]` | What the server refused of each player's machine this game, by kind: `movement` and `vehicle` (predictions out of bounds), `hit_report` (hit reports that failed validation), `line_of_sight` (hits refused through walls), `clock` (two-second windows its game ran fast) and `malformed` (kept for checks to come, always 0 for now). Moderators and up. Evidence, never a verdict ([moderation.md](moderation.md#evidence)). |
+| `sv_evidence [player]` | What the server refused of each player's machine this game, by kind: `movement` and `vehicle` (predictions out of bounds), `hit_report` (hit reports that failed validation), `line_of_sight` (hits refused through walls), `clock` (two-second windows its game ran fast) `malformed` (kept for checks to come, always 0 for now), and `line_of_sight_taken` (hits taken though no line of sight was found, which the server only logs unless `network.hit_line_of_sight` is on). Moderators and up. Evidence, never a verdict ([moderation.md](moderation.md#evidence)). |
 | `sv_warn <player> <reason>` | Warns the player: a Chupathingy game shows the reason (Delta Peer); the warning is in the audit file either way. |
 | `sv_say <text>` | A server message: a line in the chat of every Chupathingy player, in their HUD font, marked "Server". In double quotes for more than a word. OpenCE players see it as the host's notice in their own chat, while they may chat (`chat_legacy`). In the audit file. |
 | `sv_chat [on\|team\|off]` | Shows or sets the players' text chat: `on`, `team` (team lines alone) or `off`. Saved in the settings file (`chat`: 2, 1 or 0), in effect at once. On unless set. |
@@ -49,6 +49,7 @@ the duration.
 | `sv_ban_shared <player> [duration] [reason]` | Bans as `sv_ban` does, and in the shared bans file, so every server reading it keeps the machine out ([moderation.md](moderation.md#one-ban-list-for-all-your-servers)). Admins and up. |
 | `sv_unban <ban>` | Takes a ban out, by its number in `sv_banlist`. A shared bans file's ban (G and its digits) is lifted on every server reading the file. |
 | `sv_banlist` | The bans: number, when, hardware id, how long is left, the players' names and why. Never their addresses. |
+| `sv_history <player\|name\|hwid\|addr#tag>` | Every name a machine used here, and every machine a name was used from, by hardware id or address, with each one's client and when ([moderation.md](moderation.md#join-history)). Needs `join_history` on. Addresses show as tags. Admins and up. |
 | `sv_map <map> <game type>` | Plays that map and game type now: the game in progress ends at once (no carnage report), and after the new one the playlist goes on where it was. In the lobby it is set at once. Maps: `bloodgulch`, a Custom Edition map as `<name>@ce`, a HaloMD map as `<name>@md`, a Halo PC map as `<name>@pc`, an Xbox map pack's as `<name>@<pack>` (`wizard@cex`); a name with a space in double quotes, `sv_map "skedar v2@ce" slayer` ([Playlists](playlists.md)). Game types: `slayer`, `team_slayer`, `ctf`, `king`, `oddball`, `race`, ... |
 | `sv_maps` | The maps this server can play (its multiplayer maps: Xbox, `<name>@ce`, `<name>@md`, `<name>@pc`, the Xbox map packs' `<name>@<pack>`) and the game types `sv_map` takes. In JSON (the control API), `map_packs` names each pack's map: `{"wizard@cex": {"name": "Gothra", "pack": "Halo CE+ Xbox", "tag": "CE+X"}}`. |
 | `sv_mapcycle` | The playlist, and which entry is playing or next. |
@@ -111,7 +112,9 @@ A ban is a line in `bans.txt` in the data folder, the same file the game's
 own host ban command and its cheat detection write. Each line has the
 machine's hardware id (`hwid=`, a hash the game makes from the machine's
 own id; not a serial, and the same on every server) and its address
-(`ip=`); a machine with either is refused when it joins. The address is
+(`ip=`); a machine with either is refused when it joins, and the log
+says which line matched and by what ("bans.txt line 4 matches by hardware
+id", with the line's players and reason). The address is
 kept as a keyed hash (`ip=h1:...`), with the key in `ban_addresses.key`
 beside it (made the first time a ban needs it, readable by the server's user only), so
 the file names no one's address. A line you write by hand with a plain

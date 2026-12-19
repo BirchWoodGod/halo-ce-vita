@@ -40,6 +40,8 @@ const struct server_builtin server_builtins[] =
 	{ "hc_ctf", SERVER_ENGINE_CTF },
 	{ "hc_oddball", SERVER_ENGINE_ODDBALL },
 	{ "hc_king", SERVER_ENGINE_KING },
+	{ "headhunter", SERVER_ENGINE_KING },
+	{ "team_headhunter", SERVER_ENGINE_KING },
 };
 
 const int server_builtin_count = (int)(sizeof(server_builtins) / sizeof(server_builtins[0]));
@@ -55,7 +57,7 @@ static const struct server_choice base_choices[] =
 	{ "team_king", 6 }, { "oddball", 7 }, { "team_oddball", 8 }, { "stalker", 9 }, { "accumulation", 10 },
 	{ "race", 11 }, { "team_race", 12 }, { "rally", 13 }, { "bomb", 14 }, { "grifball", 15 },
 	{ "grifball_open_pitch", 16 }, { "swat", 17 }, { "hardcore", 18 }, { "hc_ctf", 19 }, { "hc_oddball", 20 },
-	{ "hc_king", 21 },
+	{ "hc_king", 21 }, { "headhunter", 22 }, { "team_headhunter", 23 },
 };
 
 /* (the game modes layer's modes: network_rules.h's mode byte; those this
@@ -82,10 +84,11 @@ static const struct server_choice weapon_choices[] =
 	{ "needler", 9 },
 };
 
-/* (game_engine.c's goal_radar) */
+/* (game_engine.c's goal_radar; nav_points_in_view, Headhunter's, shows
+none on a build without it) */
 static const struct server_choice objectives_choices[] =
 {
-	{ "motion_tracker", 0 }, { "nav_points", 1 }, { "none", 2 },
+	{ "motion_tracker", 0 }, { "nav_points", 1 }, { "none", 2 }, { "nav_points_in_view", 3 },
 };
 
 static const struct server_choice radar_choices[] = { { "all", 0 }, { "friends", 1 }, { "none", 2 } };
@@ -218,6 +221,8 @@ const struct server_gametype_field server_gametype_fields[SERVER_GAMETYPE_FIELDS
 	{ "hardcore", BOOLEAN, 0, "Hardcore", "no motion tracker, no aim assist, a kill restores the killer" },
 	{ "vehicles.enemy_vehicle_entry", BOOLEAN, 0, "Enemy vehicle entry",
 		"an empty seat of a vehicle an opponent rides in may be taken (OpenCE 1.0.9's rule)" },
+	{ "king.headhunter", BOOLEAN, SERVER_ENGINE_KING, "Headhunter",
+		"the dead drop skulls; bring them to the hill to score" },
 };
 
 /* ---------- the settings file's */
@@ -314,6 +319,71 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 	{ "welcome_everyone", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_WELCOME_EVERYONE",
 		"The welcome reaches every player: Custom Edition and OpenCE players too (ce_welcome and "
 		"opence_welcome_text take its place for theirs when set)" },
+	{ "join_history", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_JOIN_HISTORY",
+		"Keep each join (name, hardware id, address, client) in join_history.txt, for sv_history" },
+	{ "join_history_days", SERVER_FIELD_INTEGER, 1, 365, "HALO_DEDICATED_JOIN_HISTORY_DAYS",
+		"Days a join is kept in join_history.txt" },
+	{ "combat_log", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_COMBAT_LOG",
+		"Write logs/combat.log: each kill, each player's minute, the server's refusals (private: it keeps addresses)" },
+	{ "combat_log_days", SERVER_FIELD_INTEGER, 0, 3650, "HALO_DEDICATED_COMBAT_LOG_DAYS",
+		"Days the combat log's files are kept (0: kept for ever)" },
+	{ "combat_flags", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_COMBAT_FLAGS",
+		"Flag kills and fire no weapon could make, in combat.log and cheaters.txt (the combat log must be on)" },
+	{ "flag_fire_rate", SERVER_FIELD_INTEGER, 0, 1000, "HALO_DEDICATED_FLAG_FIRE_RATE",
+		"Percent of a weapon's rate of fire (or of the projectiles fired, for hits) past which a second's fire is "
+		"flagged (0: off)" },
+	{ "flag_damage", SERVER_FIELD_INTEGER, 0, 1000, "HALO_DEDICATED_FLAG_DAMAGE",
+		"Percent of the most a hit's damage can do past which a hit is flagged (0: off)" },
+	{ "flag_no_shots", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_FLAG_NO_SHOTS",
+		"Flag a kill by a shot when no shot of the killer's was seen" },
+	{ "flag_distance", SERVER_FIELD_INTEGER, 0, 1000, "HALO_DEDICATED_FLAG_DISTANCE",
+		"Percent of a weapon's projectile range past which a kill is flagged (0: off)" },
+	{ "flag_fast_kills", SERVER_FIELD_INTEGER, 0, 100, "HALO_DEDICATED_FLAG_FAST_KILLS",
+		"Percent of the time a weapon needs for a kill's hits under which a kill is fast (0: off)" },
+	{ "flag_fast_kills_count", SERVER_FIELD_INTEGER, 1, 32, "HALO_DEDICATED_FLAG_FAST_KILLS_COUNT",
+		"Fast kills within flag_fast_kills_minutes that are flagged" },
+	{ "flag_fast_kills_minutes", SERVER_FIELD_INTEGER, 1, 60, "HALO_DEDICATED_FLAG_FAST_KILLS_MINUTES",
+		"Minutes the fast kills are counted over" },
+	{ "flag_aim_snap", SERVER_FIELD_INTEGER, 0, 180, "HALO_DEDICATED_FLAG_AIM_SNAP",
+		"Degrees the aim turns in one tick, onto the target, just before a headshot kill, that are flagged (0: off)" },
+	{ "flag_fire_rate_action", SERVER_FIELD_INTEGER, 0, 2, "HALO_DEDICATED_FLAG_FIRE_RATE_ACTION",
+		"What a fire_rate flag does: 0 nothing, 1 kick, 2 ban" },
+	{ "flag_damage_action", SERVER_FIELD_INTEGER, 0, 2, "HALO_DEDICATED_FLAG_DAMAGE_ACTION",
+		"What a damage flag does: 0 nothing, 1 kick, 2 ban" },
+	{ "flag_no_shots_action", SERVER_FIELD_INTEGER, 0, 2, "HALO_DEDICATED_FLAG_NO_SHOTS_ACTION",
+		"What a no_shots flag does: 0 nothing, 1 kick, 2 ban" },
+	{ "flag_distance_action", SERVER_FIELD_INTEGER, 0, 2, "HALO_DEDICATED_FLAG_DISTANCE_ACTION",
+		"What a distance flag does: 0 nothing, 1 kick, 2 ban" },
+	{ "flag_fast_kills_action", SERVER_FIELD_INTEGER, 0, 2, "HALO_DEDICATED_FLAG_FAST_KILLS_ACTION",
+		"What a fast_kills flag does: 0 nothing, 1 kick, 2 ban" },
+	{ "flag_aim_snap_action", SERVER_FIELD_INTEGER, 0, 2, "HALO_DEDICATED_FLAG_AIM_SNAP_ACTION",
+		"What an aim_snap flag does: 0 nothing, 1 kick, 2 ban" },
+	{ "flag_headshot_share", SERVER_FIELD_INTEGER, 0, 100, "HALO_DEDICATED_FLAG_HEADSHOT_SHARE",
+		"Percent of a machine's reported hits in a minute that are headshots past which it is flagged (0: off)" },
+	{ "flag_headshot_share_hits", SERVER_FIELD_INTEGER, 1, 1000, "HALO_DEDICATED_FLAG_HEADSHOT_SHARE_HITS",
+		"Reported hits in a minute flag_headshot_share needs" },
+	{ "flag_refused_share", SERVER_FIELD_INTEGER, 0, 100, "HALO_DEDICATED_FLAG_REFUSED_SHARE",
+		"Percent of a machine's hit reports refused within 20 seconds (at least 10) past which it is flagged (0: off)" },
+	{ "flag_no_sight", SERVER_FIELD_INTEGER, 0, 1000, "HALO_DEDICATED_FLAG_NO_SIGHT",
+		"World units past which a reported hit with no line of sight is flagged (0: off)" },
+	{ "flag_kills_per_minute", SERVER_FIELD_INTEGER, 0, 200, "HALO_DEDICATED_FLAG_KILLS_PER_MINUTE",
+		"Kills in the last minute past which a player is flagged (0: off)" },
+	{ "flag_headshot_share_action", SERVER_FIELD_INTEGER, 0, 2, "HALO_DEDICATED_FLAG_HEADSHOT_SHARE_ACTION",
+		"What a headshot_share flag does: 0 nothing, 1 kick, 2 ban" },
+	{ "flag_refused_share_action", SERVER_FIELD_INTEGER, 0, 2, "HALO_DEDICATED_FLAG_REFUSED_SHARE_ACTION",
+		"What a refused_share flag does: 0 nothing, 1 kick, 2 ban" },
+	{ "flag_no_sight_action", SERVER_FIELD_INTEGER, 0, 2, "HALO_DEDICATED_FLAG_NO_SIGHT_ACTION",
+		"What a no_sight flag does: 0 nothing, 1 kick, 2 ban" },
+	{ "flag_kills_per_minute_action", SERVER_FIELD_INTEGER, 0, 2, "HALO_DEDICATED_FLAG_KILLS_PER_MINUTE_ACTION",
+		"What a kills_per_minute flag does: 0 nothing, 1 kick, 2 ban" },
+	{ "flag_ban_minutes", SERVER_FIELD_INTEGER, 0, 525600, "HALO_DEDICATED_FLAG_BAN_MINUTES",
+		"How long a flag's ban lasts, in minutes (0: for ever)" },
+	{ "team_damage_kick", SERVER_FIELD_INTEGER, 0, SERVER_SETTINGS_MAXIMUM_TEAM_DAMAGE_KICK,
+		"HALO_DEDICATED_TEAM_DAMAGE_KICK", "Hits on teammates in a game that kick a player, warned one short of it; "
+		"a second kick in a day bans for 30 minutes (0: off)" },
+	{ "reserved_names", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_RESERVED_NAMES",
+		"Refuse names that pass for the server's: BOT or SERVER as a word, its bots' names, its own name, "
+		"reserved_names.txt's" },
 };
 
 /* ---------- private code */

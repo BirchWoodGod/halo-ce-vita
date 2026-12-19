@@ -295,3 +295,7 @@ tr.closed td { opacity: 0.55; }
 .log.command-output.bad { border-left: 3px solid var(--danger); }
 #setup-hint { margin-bottom: 12px; }
 #command-title { margin-top: 20px; }
+
+/* the join history: a block a machine */
+.history-machine { margin: 1rem 0 1.5rem; }
+.history-machine h3 { margin: 0 0 0.25rem; font-size: 1rem; }

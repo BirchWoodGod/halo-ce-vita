@@ -31,6 +31,8 @@ enum
 {
 	/* the most a limit may be set to: betrayals in a game, idle minutes */
 	CONDUCT_MAXIMUM_BETRAYALS = 100,
+	/* ... and hits on teammates in a game */
+	CONDUCT_MAXIMUM_TEAM_HITS = 1000,
 	CONDUCT_MAXIMUM_AFK_MINUTES = 120,
 	/* a second automatic kick within this long is a ban of this long */
 	CONDUCT_REPEAT_SECONDS = 24 * 60 * 60,

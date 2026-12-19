@@ -69,7 +69,10 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	memcpy(extended, data, sizeof(extended));
 	network_rules_extended_options_sanitize(extended);
 	network_rules_extended_options_mode(extended, data[2] & 1, data[2] & 2, &hardcore);
+	network_rules_extended_options_engine_mode(extended, (signed char)data[4], data[2] & 1, &hardcore);
 	network_rules_kind_name(data[3], (signed char)data[4], data[5] & 1);
+	if (network_rules_kind_of(extended, (signed char)data[4], data[2] & 1) & ~0xFF)
+		__builtin_trap();
 
 	/* (up to four facts from the input, a version, and the layout) */
 	used = 16;

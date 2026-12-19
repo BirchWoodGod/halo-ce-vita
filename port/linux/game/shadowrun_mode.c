@@ -376,22 +376,95 @@ unsigned long shadowrun_mode_tag_cache_offset(
 		CONTENT_MAP_TAG_BASE_SHADOWRUN_2005 - CONTENT_MAP_TAG_BASE_SHADOWRUN : 0;
 }
 
-/* the level LOAD CAMPAIGN plays (FASA's menus have no level list):
-config.toml's shadowrun.campaign, the Guide's SHADOWRUN page's CAMPAIGN,
-The Artifact (2005) or sp2 (2004, on Longest); the other where its build's
-maps are missing */
+/* the menus' build (shadowrun.menus: "2004", "2005" or "r6"), as the menus
+were read: the Xbox's from its folder (port/xbox/src/xbox_shadowrun.c) */
+static char const *shadowrun_mode_menus_build(
+	void)
+{
+#ifdef HALO_SHADOWRUN_XBOX
+	extern char const *xbox_shadowrun_menus(void);
+
+	return xbox_shadowrun_menus();
+#else
+	char const *config_string(char const *name);
+	char const *menus = config_string("shadowrun.menus");
+
+	return menus && menus[0] ? menus : "r6";
+#endif
+}
+
+/* the level LOAD CAMPAIGN plays (FASA's menus have no level list), worked
+out before the level is loaded: config.toml's shadowrun.campaign where it
+is given (the desktop's: the Guide's SHADOWRUN page's CAMPAIGN); else the
+version's own, sp2 (2004, on Longest) for the 2004 build as shipped, The
+Artifact (2005) for the 2005 build's; else the menus' build's, sp2 with the
+2004 menus and The Artifact with the others. The other where that build's
+map is missing. Each change of the choice is logged with what it came from */
 char const *shadowrun_mode_campaign_level(
 	void)
 {
 	extern boolean forge_ai_tags_map_readable(char const *map);
-	char const *config_string(char const *name);
-	char const *wanted = config_string("shadowrun.campaign");
-	boolean sp2 = wanted && !strcmp(wanted, "sp2");
+	static char logged[160];
+	char line[160];
+	char const *menus = shadowrun_mode_menus_build();
+	short version = shadowrun_mode_own_version();
+	char const *from;
+	char const *map;
+	char path[128];
+	boolean sp2;
+	boolean readable;
 
+#ifndef HALO_SHADOWRUN_XBOX
+	char const *config_string(char const *name);
+	int config_chosen(const char *name);
+	char const *wanted = config_chosen("shadowrun.campaign") ? config_string("shadowrun.campaign") : NULL;
+
+	if (wanted && wanted[0])
+	{
+		sp2 = !strcmp(wanted, "sp2");
+		from = "shadowrun.campaign";
+	}
+	else
+#endif
+	if (version == _shadowrun_version_2004 || version == _shadowrun_version_2005)
+	{
+		sp2 = version == _shadowrun_version_2004;
+		from = "the version";
+	}
+	else
+	{
+		sp2 = !_stricmp(menus, "2004");
+		from = "the menus";
+	}
 	if (sp2 && !forge_ai_tags_map_readable("sp2") && forge_ai_tags_map_readable("missionlet"))
+	{
 		sp2 = FALSE;
+		from = "no sp2.map";
+	}
 	else if (!sp2 && !forge_ai_tags_map_readable("missionlet") && forge_ai_tags_map_readable("sp2"))
+	{
 		sp2 = TRUE;
+		from = "no missionlet.map";
+	}
+	map = sp2 ? "sp2" : "missionlet";
+	readable = forge_ai_tags_map_readable(map);
+#ifdef HALO_SHADOWRUN_XBOX
+	{
+		extern char const *xbox_shadowrun_map_path(char const *map, char *path, unsigned int size);
+
+		xbox_shadowrun_map_path(map, path, sizeof(path));
+	}
+#else
+	snprintf(path, sizeof(path), "maps_s\\%s.map", map);
+#endif
+	snprintf(line, sizeof(line), "%s %s %s %s", menus, shadowrun_mode_version_name(version), map, from);
+	if (strcmp(line, logged))
+	{
+		snprintf(logged, sizeof(logged), "%s", line);
+		shadowrun_mode_log("campaign: menus %s, version %s: %s (%s), %s%s", menus,
+			shadowrun_mode_version_name(version), sp2 ? "levels\\test\\longest\\sp2" :
+			"levels\\test\\hangemhigh\\missionlet", from, path, readable ? "" : " (missing)");
+	}
 	return sp2 ? "levels\\test\\longest\\sp2" : "levels\\test\\hangemhigh\\missionlet";
 }
 

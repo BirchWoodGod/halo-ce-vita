@@ -679,7 +679,14 @@ void hud_render_damage_indicators(
 		rectangle2d safe_bounds;
 
 		hud_safe_zone_bounds(&safe_bounds);
+#ifndef HALO_CUSTOM_EDITION
 		scale *= mcc_hud_bitmap_scale(definition->indicator_bitmap.index);
+#endif
+		/* port: (with Custom Edition's, the indicator's group scale is
+		hud_bitmap_group_scale's, below, an MCC map's too, as the waypoint
+		arrows have it (hud_nav_points.c): MCC's indicators are twice the
+		Xbox's with the 0.5 HUD scale. Its MCC scale on top of that drew
+		them at a quarter of their size, #2934) */
 
 		player_effect_get_damage_indicators(
 			local_player_index,
