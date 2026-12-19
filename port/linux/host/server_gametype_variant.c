@@ -276,6 +276,10 @@ enum
 	MODE_OPTION_HARDCORE = 1,
 	/* (Headhunter's mode byte, King's) */
 	MODE_HEADHUNTER = 4,
+	/* (and the starting grenades': NETWORK_RULES_OPTION_FRAG_GRENADES and
+	_PLASMA_GRENADES, the count plus one, 0 the game's own) */
+	MODE_OPTION_FRAG_GRENADES = 11,
+	MODE_OPTION_PLASMA_GRENADES = 12,
 	/* (SERVER_ENGINE_BOMB plays no mode and no Hardcore) */
 	MODE_ENGINE_BOMB = 6
 };
@@ -295,6 +299,10 @@ long server_gametype_base_mode_value(
 		return modes[MODE_OPTION_HARDCORE];
 	if (field == SERVER_GAMETYPE_HEADHUNTER)
 		return server_builtins[base].engine == SERVER_ENGINE_KING && modes[MODE_OPTION_MODE] == MODE_HEADHUNTER;
+	if (field == SERVER_GAMETYPE_FRAG_GRENADES)
+		return modes[MODE_OPTION_FRAG_GRENADES];
+	if (field == SERVER_GAMETYPE_PLASMA_GRENADES)
+		return modes[MODE_OPTION_PLASMA_GRENADES];
 	return 0;
 }
 
@@ -314,6 +322,10 @@ void server_gametype_mode_options(
 	/* (King's Headhunter, its mode byte) */
 	if (gametype->set[SERVER_GAMETYPE_HEADHUNTER] && server_builtins[base].engine == SERVER_ENGINE_KING)
 		modes[MODE_OPTION_MODE] = gametype->values[SERVER_GAMETYPE_HEADHUNTER] ? MODE_HEADHUNTER : 0;
+	if (gametype->set[SERVER_GAMETYPE_FRAG_GRENADES])
+		modes[MODE_OPTION_FRAG_GRENADES] = (unsigned char)gametype->values[SERVER_GAMETYPE_FRAG_GRENADES];
+	if (gametype->set[SERVER_GAMETYPE_PLASMA_GRENADES])
+		modes[MODE_OPTION_PLASMA_GRENADES] = (unsigned char)gametype->values[SERVER_GAMETYPE_PLASMA_GRENADES];
 	/* (a Bomb game type plays neither) */
 	if (server_builtins[base].engine == MODE_ENGINE_BOMB)
 		modes[MODE_OPTION_MODE] = modes[MODE_OPTION_HARDCORE] = 0;
@@ -324,9 +336,25 @@ void server_gametype_variant_capture_modes(
 	unsigned char const *modes)
 {
 	int base = gametype->values[SERVER_GAMETYPE_BASE];
+	short const grenade_fields[] = { SERVER_GAMETYPE_FRAG_GRENADES, SERVER_GAMETYPE_PLASMA_GRENADES };
+	int index;
 	long value;
 
-	if (!modes || base < 0 || base >= server_builtin_count || server_builtins[base].engine == MODE_ENGINE_BOMB)
+	if (!modes || base < 0 || base >= server_builtin_count)
+		return;
+	/* (the starting grenades, on any engine) */
+	for (index = 0; index < (int)NUMBEROF(grenade_fields); index++)
+	{
+		value = modes[grenade_fields[index] == SERVER_GAMETYPE_FRAG_GRENADES ? MODE_OPTION_FRAG_GRENADES :
+			MODE_OPTION_PLASMA_GRENADES];
+		if (value != server_gametype_base_mode_value(base, grenade_fields[index]) &&
+			field_holds(grenade_fields[index], &value))
+		{
+			gametype->values[grenade_fields[index]] = (int)value;
+			gametype->set[grenade_fields[index]] = TRUE;
+		}
+	}
+	if (server_builtins[base].engine == MODE_ENGINE_BOMB)
 		return;
 	if (server_builtins[base].engine == SERVER_ENGINE_SLAYER)
 	{
@@ -412,7 +440,8 @@ void server_gametype_variant_capture(
 		if (server_gametype_fields[field].engine && server_gametype_fields[field].engine != engine)
 			continue;
 		/* (the further options': server_gametype_variant_capture_modes) */
-		if (field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE || field == SERVER_GAMETYPE_HEADHUNTER)
+		if (field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE || field == SERVER_GAMETYPE_HEADHUNTER ||
+			field == SERVER_GAMETYPE_FRAG_GRENADES || field == SERVER_GAMETYPE_PLASMA_GRENADES)
 			continue;
 		value = server_gametype_variant_value(field, variant, options);
 		if (value == server_gametype_variant_value(field, &base_variant, &base_options) || !field_holds(field, &value))
