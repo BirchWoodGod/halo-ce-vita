@@ -1,5 +1,10 @@
 # MCC gameplay icon placement
 
+The network version numbers in this note are OpenCE's protocol numbers, which
+Chupathingy reads through its legacy table ([versioning](delta/versioning.md)).
+Chupathingy's own network version is `HALO_PORT_NETWORK_VERSION` in
+`port/linux/include/halo_port_limits.h`.
+
 The gameplay messaging icon path uses one scale for the bitmap, its authored
 offsets and its extra text width. The port previously applied bitmap scaling
 only to the picture, leaving offsets and extra width in native font units.
@@ -37,10 +42,10 @@ negative fractional offsets, clipping, absolute width, pause-menu behavior,
 replacement buttons and MCC/legacy transitions. Negative controls restore
 the old offset scale, rounding and width behavior and must fail.
 
-Network version remains 42 for this testing fix series, as requested.
+The change keeps OpenCE network version 42.
 
 Local validation: 65 selected HUD and damage tests passed (14 new icon tests).
-Windows and web builds passed. The changed Android guest unit compiled and
+Windows builds passed. The changed Android guest unit compiled and
 assembled; the full Android target remains blocked by Windows-host tooling.
 A hidden Blood Covenant Mirrored smoke run reached 330 simulation ticks and
 exited normally. This does not constitute a visual pickup-prompt comparison
