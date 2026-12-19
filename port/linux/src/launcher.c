@@ -1375,7 +1375,7 @@ static void modes_find(void)
 	/* (Halo 2's maps, early: port/linux/game/halo2_mode.c. No ui.map: the
 	menus stay the game's own. Only with the player's own files here, in
 	maps_halo2 or MCC's install, never a download) */
-	mode_add(HALO2_FILES_MODE_ID, "Halo 2 (early)", "H2", HALO2_FILES_FOLDER, halo2_files_folder(NULL, 1024));
+	mode_add(HALO2_FILES_MODE_ID, "Halo 2 (Beta)", "H2", HALO2_FILES_FOLDER, halo2_files_folder(NULL, 1024));
 	/* (Halo 3's the same way: maps_halo3 or MCC's halo3/maps) */
 	mode_add(HALO3_FILES_MODE_ID, "Halo 3 (early)", "H3", HALO3_FILES_FOLDER, halo3_files_folder(NULL, 1024));
 #endif

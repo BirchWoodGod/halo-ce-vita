@@ -129,6 +129,8 @@ static struct
 	int melee_speed, warthog_contact, warthog_slope, look_table, flip_ground;
 } sw;
 
+int halo2_mode_game(void);
+
 static void spec_switches(void)
 {
 	if (sw.read)
@@ -194,6 +196,9 @@ static void spec_switches(void)
 			sw.strike20 = 0;
 	}
 	sw.log = getenv("HALO_H2_SPEC_PLAY_LOG") ? atoi(getenv("HALO_H2_SPEC_PLAY_LOG")) : 0;
+	/* (the switches in the log in Halo 2 mode only: a Halo 1 game reads them, unused) */
+	if (!halo2_mode_game())
+		return;
 	platform_log("h2 spec play (h2-build8): melee_speed %d warthog_contact %d warthog_slope %d seat_look_table %d flip_ground %d", sw.melee_speed,
 		sw.warthog_contact, sw.warthog_slope, sw.look_table, sw.flip_ground);
 	platform_log("h2 spec play: move %d action %d (remote players %d) switch %d reload %d frag %d boost_lt %d melee %d boost %d riders %d caps %d yaw %d stick %d deaths %d hatch %d vbo(decompilation-derived) %d",
