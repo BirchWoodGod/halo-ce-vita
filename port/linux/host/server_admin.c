@@ -1775,9 +1775,72 @@ static void setting_now(
 		break;
 	case SERVER_SETTING_JOIN_HISTORY_DAYS: snprintf(text, (size_t)size, "%ld", server_identity_join_history_days()); break;
 	case SERVER_SETTING_COMBAT_LOG:
-		snprintf(text, (size_t)size, "%s", combat_log_settings_get()->enabled ? "true" : "false");
+	case SERVER_SETTING_COMBAT_LOG_DAYS:
+	case SERVER_SETTING_COMBAT_FLAGS:
+	case SERVER_SETTING_FLAG_FIRE_RATE:
+	case SERVER_SETTING_FLAG_DAMAGE:
+	case SERVER_SETTING_FLAG_NO_SHOTS:
+	case SERVER_SETTING_FLAG_DISTANCE:
+	case SERVER_SETTING_FLAG_FAST_KILLS:
+	case SERVER_SETTING_FLAG_FAST_KILLS_COUNT:
+	case SERVER_SETTING_FLAG_FAST_KILLS_MINUTES:
+	case SERVER_SETTING_FLAG_AIM_SNAP:
+	case SERVER_SETTING_FLAG_FIRE_RATE_ACTION:
+	case SERVER_SETTING_FLAG_DAMAGE_ACTION:
+	case SERVER_SETTING_FLAG_NO_SHOTS_ACTION:
+	case SERVER_SETTING_FLAG_DISTANCE_ACTION:
+	case SERVER_SETTING_FLAG_FAST_KILLS_ACTION:
+	case SERVER_SETTING_FLAG_AIM_SNAP_ACTION:
+	case SERVER_SETTING_FLAG_HEADSHOT_SHARE:
+	case SERVER_SETTING_FLAG_HEADSHOT_SHARE_HITS:
+	case SERVER_SETTING_FLAG_REFUSED_SHARE:
+	case SERVER_SETTING_FLAG_NO_SIGHT:
+	case SERVER_SETTING_FLAG_KILLS_PER_MINUTE:
+	case SERVER_SETTING_FLAG_HEADSHOT_SHARE_ACTION:
+	case SERVER_SETTING_FLAG_REFUSED_SHARE_ACTION:
+	case SERVER_SETTING_FLAG_NO_SIGHT_ACTION:
+	case SERVER_SETTING_FLAG_KILLS_PER_MINUTE_ACTION:
+	case SERVER_SETTING_FLAG_BAN_MINUTES:
+	{
+		struct combat_log_settings const *combat = combat_log_settings_get();
+		int value = 0;
+
+		switch (setting)
+		{
+		case SERVER_SETTING_COMBAT_LOG: value = combat->enabled; break;
+		case SERVER_SETTING_COMBAT_LOG_DAYS: value = server_combat_keep_days(); break;
+		case SERVER_SETTING_COMBAT_FLAGS: value = combat->flags; break;
+		case SERVER_SETTING_FLAG_FIRE_RATE: value = combat->fire_rate_percent; break;
+		case SERVER_SETTING_FLAG_DAMAGE: value = combat->damage_percent; break;
+		case SERVER_SETTING_FLAG_NO_SHOTS: value = combat->no_shots; break;
+		case SERVER_SETTING_FLAG_DISTANCE: value = combat->distance_percent; break;
+		case SERVER_SETTING_FLAG_FAST_KILLS: value = combat->fast_kill_percent; break;
+		case SERVER_SETTING_FLAG_FAST_KILLS_COUNT: value = combat->fast_kill_count; break;
+		case SERVER_SETTING_FLAG_FAST_KILLS_MINUTES: value = combat->fast_kill_minutes; break;
+		case SERVER_SETTING_FLAG_AIM_SNAP: value = combat->aim_snap_degrees; break;
+		case SERVER_SETTING_FLAG_FIRE_RATE_ACTION: value = combat->actions[_combat_log_rule_fire_rate]; break;
+		case SERVER_SETTING_FLAG_DAMAGE_ACTION: value = combat->actions[_combat_log_rule_damage]; break;
+		case SERVER_SETTING_FLAG_NO_SHOTS_ACTION: value = combat->actions[_combat_log_rule_no_shots]; break;
+		case SERVER_SETTING_FLAG_DISTANCE_ACTION: value = combat->actions[_combat_log_rule_distance]; break;
+		case SERVER_SETTING_FLAG_FAST_KILLS_ACTION: value = combat->actions[_combat_log_rule_fast_kills]; break;
+		case SERVER_SETTING_FLAG_AIM_SNAP_ACTION: value = combat->actions[_combat_log_rule_aim_snap]; break;
+		case SERVER_SETTING_FLAG_HEADSHOT_SHARE: value = combat->headshot_share_percent; break;
+		case SERVER_SETTING_FLAG_HEADSHOT_SHARE_HITS: value = combat->headshot_share_hits; break;
+		case SERVER_SETTING_FLAG_REFUSED_SHARE: value = combat->refused_share_percent; break;
+		case SERVER_SETTING_FLAG_NO_SIGHT: value = combat->no_sight_distance; break;
+		case SERVER_SETTING_FLAG_KILLS_PER_MINUTE: value = combat->kills_per_minute; break;
+		case SERVER_SETTING_FLAG_HEADSHOT_SHARE_ACTION: value = combat->actions[_combat_log_rule_headshot_share]; break;
+		case SERVER_SETTING_FLAG_REFUSED_SHARE_ACTION: value = combat->actions[_combat_log_rule_refused_share]; break;
+		case SERVER_SETTING_FLAG_NO_SIGHT_ACTION: value = combat->actions[_combat_log_rule_no_sight]; break;
+		case SERVER_SETTING_FLAG_KILLS_PER_MINUTE_ACTION: value = combat->actions[_combat_log_rule_kills_per_minute]; break;
+		default: value = combat->ban_minutes; break;
+		}
+		if (server_settings_table[setting].kind == SERVER_FIELD_BOOLEAN)
+			snprintf(text, (size_t)size, "%s", value ? "true" : "false");
+		else
+			snprintf(text, (size_t)size, "%d", value);
 		break;
-	case SERVER_SETTING_COMBAT_LOG_DAYS: snprintf(text, (size_t)size, "%d", server_combat_keep_days()); break;
+	}
 #endif
 	case SERVER_SETTING_LATE_JOIN_HOLD:
 		snprintf(text, (size_t)size, "%s", host_rules_host_late_join_hold() ? "true" : "false");
@@ -1844,7 +1907,7 @@ static boolean setting_applies_now(
 		setting == SERVER_SETTING_WELCOME_EVERYONE ||
 		setting == SERVER_SETTING_JOIN_HISTORY || setting == SERVER_SETTING_JOIN_HISTORY_DAYS ||
 		setting == SERVER_SETTING_AIR_TURN_AIM ||
-		(setting == SERVER_SETTING_COMBAT_LOG || setting == SERVER_SETTING_COMBAT_LOG_DAYS) ||
+		(setting >= SERVER_SETTING_COMBAT_LOG && setting <= SERVER_SETTING_FLAG_BAN_MINUTES) ||
 		(setting >= SERVER_SETTING_VOICE && setting <= SERVER_SETTING_VOICE_KBPS);
 }
 
@@ -1964,7 +2027,13 @@ boolean server_admin_set(
 				"afk_kick_minutes, ce_welcome, keep_parties_together, late_join_hold, ban_share, voice, voice_team, "
 				"voice_proximity, voice_everyone, voice_party, voice_lobby, voice_range, voice_kbps, opence_welcome, "
 				"opence_welcome_text, air_turn_aim, opensauce_maps, welcome_everyone, join_history, "
-				"join_history_days, combat_log, combat_log_days)\n");
+				"join_history_days, combat_log, combat_log_days, "
+				"combat_flags, flag_fire_rate, flag_damage, flag_no_shots, flag_distance, flag_fast_kills, "
+				"flag_fast_kills_count, flag_fast_kills_minutes, flag_aim_snap, flag_fire_rate_action, "
+				"flag_damage_action, flag_no_shots_action, flag_distance_action, flag_fast_kills_action, "
+				"flag_aim_snap_action, flag_headshot_share, flag_headshot_share_hits, flag_refused_share, flag_no_sight, "
+				"flag_kills_per_minute, flag_headshot_share_action, flag_refused_share_action, flag_no_sight_action, "
+				"flag_kills_per_minute_action, flag_ban_minutes)\n");
 		return FALSE;
 	}
 	environment = environment_value((short)setting);
@@ -2073,7 +2142,7 @@ boolean server_admin_set(
 		break;
 	default:
 		/* (the combat log's: all of them again, from the file just written) */
-		if (setting == SERVER_SETTING_COMBAT_LOG || setting == SERVER_SETTING_COMBAT_LOG_DAYS)
+		if (setting >= SERVER_SETTING_COMBAT_LOG && setting <= SERVER_SETTING_FLAG_BAN_MINUTES)
 		{
 			static struct server_settings saved;
 

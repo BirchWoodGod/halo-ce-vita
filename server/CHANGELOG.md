@@ -28,6 +28,13 @@ gets "No server changes listed." Each version with release notes in
   `logs/combat.log`, one JSON object a line, a file a day kept 90 days
   (`combat_log_days`), readable by the server's account only. On by
   default; `combat_log = false` turns it off. [docs/combat.md](docs/combat.md)
+- Combat flags: play no weapon could make (fire faster than the weapon,
+  damage past one hit's, a kill with no shot, from past the weapon's range,
+  kills faster than the weapon again and again, an aim snap onto a head),
+  and hit reports no honest client sends (nearly every hit a headshot, many
+  refused, hits through walls from afar, more kills a minute than anyone
+  makes), each written to the combat log and `cheaters.txt`. A flag does
+  nothing more unless its rule is given an action (kick or ban).
 - `help` (and `sv_help`) lists the commands by task, with an example for
   each; `help maps` or `help kick` shows one part. `--help` is grouped the
   same way.

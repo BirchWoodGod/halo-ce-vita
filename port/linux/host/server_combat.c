@@ -1,14 +1,19 @@
 /*
 SERVER_COMBAT.C
 
-The dedicated server's combat log, the game's side
+The dedicated server's combat log and suspicion flags, the game's side
 (server_combat.h). Each player is looked at each frame (who they are: their
 name, machine, client and hardware id, and their address for the private
 log; and where they aim); each trigger pull, each hit on a player and each
 kill comes from Delta Stats' hooks (game_events.c), whether Delta Stats
 records or not. What it reads of the game it never changes: the units, the
-weapons' and damage's tags, the server's own records of machines; and
-nothing goes on the wire.
+weapons' and damage's tags, the server's own records of machines.
+
+A suspicion flag (combat_log.c) is written to combat.log and to
+cheaters.txt (network_distributed.c's file, an address there as a keyed
+hash), and its action done here: none unless the rule's action is set, a
+kick as sv_kick's, a ban as sv_ban's (bans.txt, with the hardware id). Never
+a bot of a server module's, never anything on the wire.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -32,6 +37,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/damage.h"
 #include "game/game_globals.h"
 #include "objects/damage_effect_definitions.h"
+#include "objects/damage_resistances.h"
+#include "physics/collision_model_definitions.h"
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
 #include "units/units.h"
@@ -40,6 +47,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "dedicated.h"
 #include "server_admin.h"
 #include "server_config.h"
+#include "server_moderation.h"
 #include "../src/port_folders.h"
 #include "combat_log.h"
 #include "combat_log_file.h"
@@ -61,11 +69,21 @@ int delta_peer_game_machine_session(int machine_index);
 /* network_damage.c's: whether the damage being dealt is a client's report */
 boolean network_damage_dealing_report(void);
 /* network_distributed.c's: a machine's address as text (no port), for the
-private log */
+private log; a suspect's line in cheaters.txt; and the host's bans */
 void network_distributed_machine_address(long machine_index, char *text, long size);
 void network_distributed_address_text(unsigned long address, char *text, long size);
+void network_distributed_note_suspect(long machine_index, char const *names, char const *reason);
+void network_distributed_ban_until(long machine_index, unsigned long address, char const *names, char const *reason,
+	unsigned long until);
 /* server_ce.c's: Custom Edition players, the server machine's own */
 boolean server_ce_player(long machine_index, long controller_index, unsigned long *address);
+boolean server_ce_kick(long machine_index, long controller_index, unsigned long *address);
+#ifdef HALO_COMBAT_FORGE
+/* (the test module's, tools/tests/combat_forge: a bot it plays as a cheater,
+looked at as a player's machine) */
+int combat_forge_machine_is_cheater(long machine_index);
+void combat_forge_frame(void);
+#endif
 
 /* ---------- constants */
 
@@ -77,6 +95,9 @@ enum
 	REFUSALS_MILLISECONDS = 1000,
 	/* a weapon's tags read once a game (a power of two) */
 	WEAPON_CACHE_SIZE = 128,
+	/* an action that could not be done (the machine still joining): tried
+	again this long after */
+	ACTION_RETRY_MILLISECONDS = 1000,
 	/* a machine none of whose players was seen this long is another's when
 	one is again (seconds) */
 	MACHINE_GONE_SECONDS = 300,
@@ -84,6 +105,7 @@ enum
 	TIMING_REPORT_TICKS = 3 * 60 * 30,
 };
 
+#define COMBAT_ACTOR "combat flags"
 #define DEGREES_PER_RADIAN 57.29577951308232
 
 /* ---------- structures */
@@ -119,6 +141,12 @@ static struct
 		/* the killer's aim as their killing blow landed, this tick */
 		float aim_error;
 		long aim_error_tick;
+		/* an action to do: what (combat_log_action, none for none), why,
+		and when to try again */
+		int action;
+		int rule;
+		char evidence[COMBAT_LOG_EVIDENCE_SIZE];
+		unsigned long action_time;
 	} slots[COMBAT_LOG_SLOTS];
 	/* each machine: who is on it this server's run (its id, from its join),
 	as last seen, and when (the wall clock) */
@@ -160,6 +188,10 @@ static void sink(
 	server_combat.timed_lines++;
 	combat_log_file_write(line, length);
 }
+
+static void suspect_found(
+	void *context,
+	struct combat_log_suspect const *suspect);
 
 static void configure_defaults(
 	void)
@@ -238,6 +270,10 @@ static int client_of(
 {
 	int session;
 
+#ifdef HALO_COMBAT_FORGE
+	if (combat_forge_machine_is_cheater(machine_index))
+		return _combat_log_client_legacy;
+#endif
 	if (SERVER_BOTS_ELSE(server_bots_machine_is_bot(machine_index), 0))
 		return _combat_log_client_bot;
 	if (server_ce_player(machine_index, controller_index, ce_address))
@@ -434,6 +470,61 @@ static int kind_of(
 	return kind;
 }
 
+/* the most a hit of the damage can take of a unit's shield and body
+together, in damage points (as the game counts them, damage.c's): its
+damage at the most, by the game type's and the players' multipliers and
+the strongest of the damage's material modifiers and the unit's shield and
+body multipliers; less than 0 when it cannot be known */
+static float most_of_hit(
+	long definition_index,
+	long victim_object_index,
+	long attacker_player_index,
+	long victim_player_index,
+	int kind)
+{
+	struct damage_effect_definition *definition;
+	struct object_datum *victim = (struct object_datum *)object_try_and_get(victim_object_index);
+	struct object_definition const *object_definition;
+	real points, modifier = 1.0f, body_multiplier = 1.0f;
+	real most = 0.0f;
+	short index;
+
+	if (!victim || definition_index == NONE || !tag_index_is_group(definition_index, DAMAGE_EFFECT_DEFINITION_TAG))
+		return -1.0f;
+	/* (a vehicle's and a fall's grow with speed, as an explosion's with how
+	many it hits: no bound here) */
+	if (kind != _combat_log_kind_bullet && kind != _combat_log_kind_projectile && kind != _combat_log_kind_melee)
+		return -1.0f;
+	definition = damage_effect_definition_get(definition_index);
+	points = MAX(definition->damage.damage_minimum, definition->damage.damage_upper_bound);
+	/* (a melee blow in the air hits harder: twice, at the most) */
+	if (kind == _combat_log_kind_melee)
+		points *= 2.0f;
+	if (game_engine_running())
+		points *= game_engine_get_damage_multiplier(attacker_player_index, victim_player_index);
+	for (index = 0; index < NUMBER_OF_HALO_MATERIAL_TYPES; index++)
+		modifier = MAX(modifier, definition->damage.material_modifiers[index]);
+	object_definition = object_definition_get(victim->definition_index);
+	if (object_definition->object.collision_model.index != NONE)
+	{
+		struct collision_model const *model = collision_model_definition_get(object_definition->object.collision_model.index);
+
+		for (index = 0; index < model->resistance.materials.count; index++)
+		{
+			struct damage_resistance_material const *material = TAG_BLOCK_GET_ELEMENT(
+				&model->resistance.materials, index, struct damage_resistance_material);
+
+			body_multiplier = MAX(body_multiplier, material->body_damage_multiplier);
+			body_multiplier = MAX(body_multiplier, material->shield_damage_multiplier);
+		}
+	}
+	/* (in damage points, as the hit's amount is: the shield's and the
+	body's together never more than the blow's points, scaled by the most
+	any of its modifiers and the victim's multipliers can make them) */
+	most = points * MAX(modifier, body_multiplier);
+	return most > 0.0f ? most : -1.0f;
+}
+
 static boolean object_center(
 	long object_index,
 	real_point3d *center)
@@ -474,6 +565,96 @@ static void forget_game(
 		forget_slot(slot);
 	csmemset(server_combat.refusals, 0, sizeof(server_combat.refusals));
 	forget_weapons();
+}
+
+/* a flagged player's action, done (TRUE), or not yet (the machine still
+joining) */
+static boolean act(
+	long slot,
+	struct player_datum const *player)
+{
+	long machine_index = player->network_player_data.machine_index;
+	long controller_index = player->network_player_data.controller_index;
+	int action = server_combat.slots[slot].action;
+	char const *rule = combat_log_rule_name(server_combat.slots[slot].rule);
+	unsigned long ce_address = 0;
+	boolean ce_player = server_ce_player(machine_index, controller_index, &ce_address);
+	char name[COMBAT_LOG_NAME_SIZE];
+	char reason[128];
+
+	player_name(player, name, sizeof(name));
+	snprintf(reason, sizeof(reason), "combat flag %s", rule);
+	if (action == _combat_log_action_kick)
+	{
+		if (!ce_player)
+			server_moderation_notice(machine_index, TRUE, "Kicked", "Removed by the server's cheat checks");
+		if (ce_player)
+			(void)server_ce_kick(machine_index, controller_index, NULL);
+		else if (!network_game_server_drop_machine(machine_index, _rejection_code_game_is_closed))
+			return FALSE;
+		server_audit("server", COMBAT_ACTOR, SERVER_ROLE_OWNER, "sv_kick", name, reason, TRUE,
+			server_combat.slots[slot].evidence);
+		error(_error_silent, "combat: kicked %s: %s", name, reason);
+		return TRUE;
+	}
+	if (action == _combat_log_action_ban)
+	{
+		int minutes = combat_log_settings_get()->ban_minutes;
+		unsigned long address = ce_player ? ce_address : network_game_server_machine_address(machine_index);
+		char ban_reason[160];
+		char detail[32];
+
+		if (!ce_player)
+			server_moderation_notice(machine_index, TRUE, "Banned", "Removed by the server's cheat checks");
+		if (ce_player)
+			(void)server_ce_kick(machine_index, controller_index, NULL);
+		else if (!network_game_server_drop_machine(machine_index, _rejection_code_blacklisted_machine))
+			return FALSE;
+		if (minutes > 0)
+			snprintf(detail, sizeof(detail), "for %dm", minutes);
+		else
+			snprintf(detail, sizeof(detail), "for ever");
+		snprintf(ban_reason, sizeof(ban_reason), "banned by the %s %s: %s", COMBAT_ACTOR, detail, reason);
+		/* (as sv_ban: bans.txt's line, with the machine's hardware id) */
+		network_distributed_ban_until(ce_player ? NONE : machine_index, address, name, ban_reason,
+			minutes > 0 ? (unsigned long)time(NULL) + (unsigned long)minutes * 60 : 0);
+		server_audit("server", COMBAT_ACTOR, SERVER_ROLE_OWNER, "sv_ban", name, reason, TRUE,
+			server_combat.slots[slot].evidence);
+		error(_error_silent, "combat: banned %s %s: %s", name, detail, reason);
+		return TRUE;
+	}
+	return TRUE;
+}
+
+static void suspect_found(
+	void *context,
+	struct combat_log_suspect const *suspect)
+{
+	long slot = suspect->slot;
+	char reason[COMBAT_LOG_EVIDENCE_SIZE + 64];
+	char names[COMBAT_LOG_NAME_SIZE];
+	struct player_datum *player;
+
+	(void)context;
+	if (slot < 0 || slot >= COMBAT_LOG_SLOTS || server_combat.slots[slot].player_index == NONE || !player_data)
+		return;
+	player = (struct player_datum *)datum_try_and_get(player_data, server_combat.slots[slot].player_index);
+	if (!player)
+		return;
+	player_name(player, names, sizeof(names));
+	snprintf(reason, sizeof(reason), "suspect (%s, not dropped): %s", combat_log_rule_name(suspect->rule),
+		suspect->evidence);
+	network_distributed_note_suspect(player->network_player_data.machine_index, names, reason);
+	error(_error_silent, "combat: %s flagged: %s", names, combat_log_rule_name(suspect->rule));
+	/* (an action, done next frame, not inside the game's damage) */
+	if (suspect->action != _combat_log_action_none && !server_combat.slots[slot].action)
+	{
+		server_combat.slots[slot].action = suspect->action;
+		server_combat.slots[slot].rule = suspect->rule;
+		snprintf(server_combat.slots[slot].evidence, sizeof(server_combat.slots[slot].evidence), "%s",
+			suspect->evidence);
+		server_combat.slots[slot].action_time = system_milliseconds() ? system_milliseconds() : 1;
+	}
 }
 
 /* each machine's refusals this game (host_evidence.h), as many more as
@@ -517,6 +698,7 @@ static void update_players(
 	struct player_datum *player;
 	boolean present[COMBAT_LOG_SLOTS];
 	boolean refresh = (server_combat.frames % IDENTITY_FRAMES) == 0;
+	unsigned long now = system_milliseconds();
 	long slot;
 
 	csmemset(present, 0, sizeof(present));
@@ -562,6 +744,14 @@ static void update_players(
 		unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
 		if (unit)
 			combat_log_aim((int)absolute, unit->unit.aiming_vector.i, unit->unit.aiming_vector.j, unit->unit.aiming_vector.k);
+		/* (an action waiting: done, or tried again in a second) */
+		if (server_combat.slots[absolute].action && (long)(now - server_combat.slots[absolute].action_time) >= 0)
+		{
+			if (act(absolute, player))
+				server_combat.slots[absolute].action = _combat_log_action_none;
+			else
+				server_combat.slots[absolute].action_time = now + ACTION_RETRY_MILLISECONDS;
+		}
 	}
 	for (slot = 0; slot < COMBAT_LOG_SLOTS; slot++)
 	{
@@ -602,7 +792,7 @@ void server_combat_configure(
 	}
 	server_combat.configured = TRUE;
 	combat_log_configure(settings);
-	combat_log_set_sink(sink, NULL);
+	combat_log_set_sinks(sink, suspect_found, NULL);
 	server_combat.keep_days = keep_days;
 	combat_log_file_configure(folder ? folder : "", keep_days,
 		(unsigned long)COMBAT_LOG_FILE_DEFAULT_MEGABYTES * 1024 * 1024);
@@ -685,6 +875,9 @@ void server_combat_update(
 			server_combat.timed_ticks = 0;
 			server_combat.timed_lines = 0;
 		}
+#ifdef HALO_COMBAT_FORGE
+		combat_forge_frame();
+#endif
 	}
 	server_combat.frames++;
 	if (server_combat.timing)
@@ -731,6 +924,8 @@ void server_combat_damage(
 		hit.amount = amount;
 		hit.killing = killing ? 1 : 0;
 		hit.reported = network_damage_dealing_report() ? 1 : 0;
+		hit.most = hit.attacker >= 0 ? most_of_hit(definition_index, object_index, owner_player_index, victim_player_index,
+			hit.kind) : -1.0f;
 		hit.distance = -1.0f;
 		attacker_object_index = player_unit(owner_player_index);
 		if (attacker_object_index == NONE)

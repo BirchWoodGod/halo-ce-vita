@@ -266,7 +266,11 @@ stronger match.
 The server writes each kill and each player's minute to `logs/combat.log`:
 the weapon, the distance, the time to kill, the shots and hits, the aim
 just before. When a player is reported for cheating, their lines show what
-the server saw. [combat.md](combat.md) has the lines and their settings.
+the server saw. The server also flags play no weapon could make (a fire
+rate past the weapon's, a hit past what it can do, a kill with no shot) in
+the same file and in `cheaters.txt`. A flag only writes a line unless you
+give its rule an action. [combat.md](combat.md) has the lines, the flags
+and their settings.
 
 ### Betrayal and AFK limits
 

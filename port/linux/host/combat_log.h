@@ -1,13 +1,14 @@
 /*
 COMBAT_LOG.H
 
-A dedicated server's combat log (server/docs/combat.md), the parts that
-need no game to decide: what each player fired, hit and killed, and how,
-kept for a few seconds; a line for each kill, each player's minute, each
-machine's hit reports, joins and leaves, and each game's scoreboard. The
-server's adapter (server_combat.c) tells it what the game did, as the
-host's own game had it; this unit writes JSON lines to the sink it is
-given. It only watches: nothing here changes the game. Nothing here has a dependency but the C library.
+A dedicated server's combat log and its suspicion flags (server/docs/
+combat.md), the parts that need no game to decide: what each player fired,
+hit and killed, and how, kept for a few seconds; a line for each kill and
+each player's minute; and the rules that flag a kill or a burst of fire no
+weapon could make. The server's adapter (server_combat.c) tells it what the
+game did, as the host's own game had it; this unit writes JSON lines to the
+sink it is given and says which rules fired. It only watches: nothing here
+changes the game. Nothing here has a dependency but the C library.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -30,6 +31,7 @@ enum
 	COMBAT_LOG_ID_SIZE = 40,
 	COMBAT_LOG_ADDRESS_SIZE = 48,
 	COMBAT_LOG_TAG_SIZE = 96,
+	COMBAT_LOG_EVIDENCE_SIZE = 384,
 	/* a line, at most */
 	COMBAT_LOG_LINE_SIZE = 2048,
 };
@@ -61,18 +63,87 @@ enum combat_log_client
 	_combat_log_client_legacy,
 	/* a Halo Custom Edition 1.0.10 client (server_ce.c) */
 	_combat_log_client_custom_edition,
-	/* one of a server module's bots */
+	/* one of a server module's bots: never flagged */
 	_combat_log_client_bot,
 	NUMBER_OF_COMBAT_LOG_CLIENTS
 };
 
+/* the suspicion rules */
+enum combat_log_rule
+{
+	/* a weapon fired, or its hits came, faster than its triggers allow */
+	_combat_log_rule_fire_rate,
+	/* one hit did more than the damage can */
+	_combat_log_rule_damage,
+	/* a kill by a shot with no shot of the killer's seen */
+	_combat_log_rule_no_shots,
+	/* a kill from farther than the weapon's projectiles go */
+	_combat_log_rule_distance,
+	/* kills, again and again, faster than the weapon could deal their hits */
+	_combat_log_rule_fast_kills,
+	/* the aim snapped onto the target just before a headshot kill */
+	_combat_log_rule_aim_snap,
+	/* a machine's reported hits, nearly all headshots */
+	_combat_log_rule_headshot_share,
+	/* a machine's hit reports, many refused within REFUSED_WINDOW_SECONDS */
+	_combat_log_rule_refused_share,
+	/* a reported hit with no line of sight, from far off */
+	_combat_log_rule_no_sight,
+	/* more kills in a minute than a player makes */
+	_combat_log_rule_kills_per_minute,
+	NUMBER_OF_COMBAT_LOG_RULES
+};
+
+/* what is done to a flagged player, a rule each */
+enum combat_log_action
+{
+	_combat_log_action_none,
+	_combat_log_action_kick,
+	_combat_log_action_ban,
+	NUMBER_OF_COMBAT_LOG_ACTIONS
+};
+
 /* ---------- structures */
 
-/* the settings (server/docs/combat.md) */
+/* the settings (server/docs/combat.md): each rule's threshold, 0 off */
 struct combat_log_settings
 {
 	/* the log written at all */
 	int enabled;
+	/* the rules looked at at all (their lines written) */
+	int flags;
+	/* shots or hits in a second above this percent of what the weapon fires */
+	int fire_rate_percent;
+	/* one hit above this percent of the most its damage can do */
+	int damage_percent;
+	/* kills by a shot with no shot seen (1 on) */
+	int no_shots;
+	/* a kill from beyond this percent of the projectile's range */
+	int distance_percent;
+	/* a kill under this percent of the time the weapon needs for its hits,
+	fast_kill_count times within fast_kill_minutes */
+	int fast_kill_percent;
+	int fast_kill_count;
+	int fast_kill_minutes;
+	/* the aim turned this many degrees in a tick within the kill's last
+	ticks, onto the target, for a headshot kill */
+	int aim_snap_degrees;
+	/* a machine's reported hits that are headshots, past this percent, over
+	at least headshot_share_hits of them in a minute */
+	int headshot_share_percent;
+	int headshot_share_hits;
+	/* a machine's hit reports refused, past this percent of them in the
+	window (at least 10 reports) */
+	int refused_share_percent;
+	/* a reported hit with no line of sight from farther than this (world
+	units) */
+	int no_sight_distance;
+	/* kills in the last minute past this */
+	int kills_per_minute;
+	/* each rule's action (combat_log_action) and a ban's minutes (0: for
+	ever) */
+	int actions[NUMBER_OF_COMBAT_LOG_RULES];
+	int ban_minutes;
 };
 
 /* who a player is: what the server has of their machine */
@@ -130,8 +201,10 @@ struct combat_log_hit
 	int area;
 	int headshot;
 	/* what the victim lost of their shield and body, in damage points
-	(damage.c's: a Cyborg has 75 of each) */
+	(damage.c's: a Cyborg has 75 of each), and the most the damage could
+	take from them in one hit (less than 0: not known) */
 	float amount;
+	float most;
 	/* from the attacker's unit to the victim's, world units (less than 0:
 	not known) */
 	float distance;
@@ -152,18 +225,31 @@ struct combat_log_kill
 	float aim_error;
 };
 
+/* what the unit tells its adapter: a rule that fired (its line already
+written), with its evidence */
+struct combat_log_suspect
+{
+	int rule;
+	int slot;
+	int action;
+	char evidence[COMBAT_LOG_EVIDENCE_SIZE];
+};
+
 /* where the lines go: one line (no newline) of length characters */
 typedef void (*combat_log_sink)(void *context, char const *line, int length);
+/* ... and the suspects */
+typedef void (*combat_log_suspect_sink)(void *context, struct combat_log_suspect const *suspect);
 
 /* ---------- prototypes */
 
-/* the settings at their defaults: the log on */
+/* the settings at their defaults: the log on, every rule's flag on with its
+default threshold, every action none */
 void combat_log_default_settings(struct combat_log_settings *settings);
 void combat_log_configure(struct combat_log_settings const *settings);
 struct combat_log_settings const *combat_log_settings_get(void);
 
-/* where lines go (NULL: nowhere) */
-void combat_log_set_sink(combat_log_sink sink, void *context);
+/* where lines and suspects go (NULL: nowhere) */
+void combat_log_set_sinks(combat_log_sink sink, combat_log_suspect_sink suspects, void *context);
 
 /* the wall clock (seconds since 1970, UTC) and the game's tick, before the
 calls of a frame */
@@ -220,6 +306,8 @@ void combat_log_update(void);
 /* names, for the lines and the settings */
 char const *combat_log_kind_name(int kind);
 char const *combat_log_client_name(int client);
+char const *combat_log_rule_name(int rule);
+char const *combat_log_action_name(int action);
 
 /* text as a JSON string, quotes and all, in out (size, with its end);
 its length, or -1 if it does not fit */
