@@ -310,6 +310,9 @@ off, or is now, the client's may have gone (its target further on), at
 most */
 #define REPORT_PROJECTILE_PATH_TOLERANCE 3.0f
 #define REPORT_PROJECTILE_PATH_EXTENSION 20.0f
+/* ... and how far one goes in a tick, at most, for one that went off before
+the host saw it in flight */
+#define REPORT_PROJECTILE_TICK_MAXIMUM 4.0f
 /* the parts of a unit a blow lands on (model_animations.c's
 NUMBER_OF_DAMAGE_PARTS): the aftermath's ping animation is chosen by one */
 #define DAMAGE_PART_COUNT 11
@@ -2931,11 +2934,14 @@ static real distributed_segment_distance_squared(
 projectile the host had of the player's since it could have gone off: its
 first point, the points kept, and where it is now (if still about), the
 last stretch carried on as far as it goes in a few ticks and the
-machine's round trip */
+machine's round trip; or, for one that went off within a couple of ticks
+of its flight from where the host had the player could fire from (fired
+and gone off within one of the host's ticks, never seen), near there */
 static boolean distributed_explosion_tracked(
 	long machine_index,
 	short player_index,
-	struct distributed_hit_report const *report)
+	struct distributed_hit_report const *report,
+	struct damage_reach const *reach)
 {
 	long round_trip = (long)distributed_machine_round_trip_ticks(machine_index);
 	long earliest = MIN(report->host_time, game_time_get() - round_trip - PLAYER_TRAIL_REPORT_SLACK_TICKS) -
@@ -2976,6 +2982,23 @@ static boolean distributed_explosion_tracked(
 			extension) <= tolerance_squared)
 		{
 			return TRUE;
+		}
+	}
+	{
+		real speed = MAX(reach->flight.initial_speed, reach->flight.final_speed);
+		real near = REPORT_PROJECTILE_PATH_TOLERANCE + 2.0f * PIN(speed, 0.0f, REPORT_PROJECTILE_TICK_MAXIMUM);
+		long time;
+
+		for (time = game_time_get(); time >= earliest; time--)
+		{
+			struct damage_sight live_sight;
+			struct damage_sight const *sight = distributed_sight_at(player_index, time, &live_sight);
+
+			for (index = 0; sight && index < sight->count; index++)
+			{
+				if (distributed_distance_squared(&report->damage.epicenter, &sight->points[index]) <= near * near)
+					return TRUE;
+			}
 		}
 	}
 	return FALSE;
@@ -3318,7 +3341,7 @@ static boolean distributed_report_valid(
 	/* (hit_explosion_check) an explosion on the path of a projectile the
 	host had of theirs */
 	if (damage_checks.explosions && area && !melee && !collision &&
-		!distributed_explosion_tracked(machine_index, player_index, report))
+		!distributed_explosion_tracked(machine_index, player_index, report, &fired_reach))
 	{
 		REPORT_REFUSED("explosion");
 	}
