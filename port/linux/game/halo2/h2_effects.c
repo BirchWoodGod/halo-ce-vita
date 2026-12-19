@@ -3323,9 +3323,14 @@ H2_ALIGN static void h2fx_target_add(short kind, short material, char const *nam
 {
 	struct h2fx_target *t;
 
-	if (effect == NONE ||
-		!h2fx_room((void **)&h2fx.targets, &h2fx.target_capacity, h2fx.target_count, 32, H2FX_MAXIMUM_TARGETS, sizeof(*h2fx.targets)))
+	if (effect == NONE)
 		return;
+	if (!h2fx_room((void **)&h2fx.targets, &h2fx.target_capacity, h2fx.target_count, 32, H2FX_MAXIMUM_TARGETS, sizeof(*h2fx.targets)))
+	{
+		/* (h3-gren1 audit M4: a full table said, not silent - the stand-in's effect stays) */
+		platform_log("h2 effects: the places table is full (%d): %s's effect left out, the stand-in's kept", (int)H2FX_MAXIMUM_TARGETS, name);
+		return;
+	}
 	/* (one found by name: once - two tags of one name) */
 	if (kind == _h2fx_target_named)
 	{

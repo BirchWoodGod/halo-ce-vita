@@ -151,6 +151,7 @@ static struct
 		short albedo, blend;
 		float palette_v;
 		float strip;            /* (a beam's: its thickness over its length - h3fx_sheet_for's strip, 0 none) */
+		float black;            /* (h3-gren1: its black point's cut, 0 none - h3fx_black_cut) */
 		boolean rows_known;
 		float rows[16][3];      /* (a palettized one: its palette's rows' mean colours, v 0..1 in 16) */
 	} keys[H2FX_MAXIMUM_SHEETS];
@@ -388,6 +389,9 @@ H2_ALIGN static void h3fx_sheet_refused(long tag)
 		h3_cache_tag_name(h3fx.cache, tag) : "none", h2fx.sheet_count, (int)H2FX_MAXIMUM_SHEETS);
 }
 
+/* (h3-gren1) the black point cut the next sheet is baked with (h3fx_emitter_make sets it around its sheet; 0 none) */
+static float h3fx_black_cut;
+
 /* (h3fx_sheet_for's strip, as made: its first row, rows, side) */
 static unsigned long h3fx_strip_first, h3fx_strip_rows, h3fx_strip_side;
 
@@ -440,7 +444,7 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 		struct h3fx_sheet_key const *k = &h3fx.keys[i];
 
 		if (k->base == base && k->palette == palette && k->alpha == alpha && k->albedo == albedo && k->blend == blend &&
-			fabsf(k->palette_v - palette_v) < 0.01f && fabsf(k->strip - strip) < 0.001f)
+			fabsf(k->palette_v - palette_v) < 0.01f && fabsf(k->strip - strip) < 0.001f && fabsf(k->black - h3fx_black_cut) < 0.01f)
 			return (short)i;
 	}
 	/* (h3-fx1: h3fx.keys holds H2FX_MAXIMUM_SHEETS - h2fx_room grows the sheets in steps of 8 past it, 224, and the
@@ -600,6 +604,13 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 		/* (and pre_multiplied_alpha's: this engine's alpha multiply add adds
 		its colour as it is over the frame darkened by its alpha - the
 		explosions' rolling smoke drew as squares) */
+		/* (h3-gren1 audit, the black frag smoke: the particle's black point - its
+		emitter's "alpha black point" (h3_fx_tags.c reads it; h3fx_black_cut) on a
+		render method whose black_point option is on: what is under it gone, the
+		rest stretched, as h3_menu_effects.inc's cut - INFERRED from the option's
+		name, not in the spec: Q-GR1-8) */
+		if (h3fx_black_cut > 0.001f)
+			a = h3fx_black_cut >= 0.999f ? 0.0f : h2fx_clamp01((a - h3fx_black_cut) / (1.0f - h3fx_black_cut));
 		if (blend == H3FX_BLEND_ADD_SRC_TIMES_SRCALPHA || blend == H3FX_BLEND_PRE_MULTIPLIED_ALPHA)
 		{
 			p[0] = (unsigned char)((float)p[0] * a + 0.5f);
@@ -801,6 +812,7 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 	h3fx.keys[h2fx.sheet_count].blend = blend;
 	h3fx.keys[h2fx.sheet_count].palette_v = palette_v;
 	h3fx.keys[h2fx.sheet_count].strip = strip;
+	h3fx.keys[h2fx.sheet_count].black = h3fx_black_cut;
 	if (h3fx.debug)
 		platform_log("h3 effects: sheet %ld: %s (albedo %d, blend %d, palette %s v %.2f, alpha %s, strip %.3f): %lux%lu, %ld sequences, %ld sprites",
 			h2fx.sheet_count, h3_cache_tag_name(cache, base), (int)albedo, (int)blend, palette != NONE ? h3_cache_tag_name(cache, palette) : "none",
@@ -1167,8 +1179,35 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	else if (distortion_map != NONE)
 		m->sheet = h3fx_sheet_for(build, distortion_map, NONE, NONE, albedo, blend_mode, 0.0f, 0.0f);
 	else
+	{
+		/* (h3-gren1: its black point, the cut at the middle of its life when it
+		follows its age - a smoke's rises as it thins -, its bounds' middle
+		otherwise: one sheet a cut, not a cut a frame. OFF unless
+		HALO_H3_GREN1_BLACKPOINT=1: the spec does not state the rule (Q-GR1-8), and
+		on Sandtrap it took the frag's smoke and fire away whole, not only the
+		black - kept for the spec writer's answer) */
+		h3fx_black_cut = 0.0f;
+		if (h3fx_option(p.address, "black_point") > 0 && h3_gren1_on("BLACKPOINT") && getenv("HALO_H3_GREN1_BLACKPOINT"))
+		{
+			struct h2fx_function black;
+			float bb[2];
+
+			h3fx_function_made(&read_emitter.black_point, &black);
+			if (black.present && h2fx_over_life(&black))
+				h3fx_black_cut = h2fx_clamp01(h2fx_scalar(&black, 0.5f, 0.5f, 0.0f));
+			else if (black.present)
+			{
+				h2fx_bounds(&black, 0.0f, bb);
+				h3fx_black_cut = h2fx_clamp01(0.5f * (bb[0] + bb[1]));
+			}
+			h3fx_black_cut = (float)(long)(h3fx_black_cut * 20.0f + 0.5f) / 20.0f;   /* (in 20ths: few sheets) */
+			if (h3fx.debug || getenv("HALO_H3_GREN1_LOG"))
+				platform_log("h3 gren1: particle %s: black point cut %.2f", h3_cache_tag_name(cache, prt3), h3fx_black_cut);
+		}
 		m->sheet = h3fx_sheet_for(build, h3fx_parameter_bitmap(p.address, "base_map"), h3fx_parameter_bitmap(p.address, "palette"),
 			h3fx_parameter_bitmap(p.address, "alpha_map"), albedo, blend_mode, palette_v, 0.0f);
+		h3fx_black_cut = 0.0f;
+	}
 	if (m->sheet == NONE)
 		return h3fx_emitter_refused = 5, FALSE;
 	m->shape = read_emitter.shape <= 10 ? read_emitter.shape : 0;
@@ -1287,6 +1326,18 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		}
 		for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
 			m->style.scale[s] = peak > 0.0f ? m->style.scale[s] / peak : 0.0f;
+		/* (h3-gren1 audit, the white detonation flash: an additive particle adds
+		its colour times its alpha (spec render-effects RE-2/RE-3: "additive x
+		alpha", the frag's fire flash gone by +5); this engine's additive blend
+		adds the colour alone, so the alpha over its life - the fade - was
+		lost and the flash drew at its peak for its whole life: the alpha
+		folded into the colour. HALO_H3_GREN1_FLASH=0: as before) */
+		if (h3fx_blend(blend_mode) == 3 && h3_gren1_on("FLASH"))
+		{
+			for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+				for (i = 0; i < 3; i++)
+					m->style.color[s][i] *= m->style.alpha[s];
+		}
 		/* (Halo 3's size: world units across - this engine's radius half
 		of it, Halo 2's rule kept: h2_particle_style_size_scale) */
 		if (h2fx_over_life(&size))
@@ -2929,6 +2980,9 @@ H2_ALIGN static long h3fx_material_effect(long foot, long event, char const *mat
 	return NONE;
 }
 
+/* (h3-gren1) set while a grenade's projectile is made: its bounces too */
+static boolean h3fx_gren1_grenade;
+
 /* a Halo 3 projectile's effects in the places of this engine's projectile
 named name: its detonation, and its impacts (material effects event 15) on
 each material */
@@ -2953,6 +3007,36 @@ H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, cha
 		h3fx_projectile_attachments(build, test != NONE && h3_cache_tag_get(cache, test, &tt) ? tt.address : t.address, name);
 	}
 	h2fx_target_add(_h2fx_target_projectile_effect, 0, name, 'proj', h3fx_effect_made(build, ground != NONE ? ground : airborne));
+	/* (h3-gren1, a test's: HALO_H3_GREN1_LOG=1 - the projectile's material
+	effects' events, each one's words and its first effects by material) */
+	if (getenv("HALO_H3_GREN1_LOG") && atoi(getenv("HALO_H3_GREN1_LOG")) && foot != NONE)
+	{
+		struct h3_cache_tag f;
+		long event_count, e;
+		unsigned long events;
+
+		if (h3_cache_tag_get(cache, foot, &f) && h3_cache_block(cache, f.address, 0x24, &event_count, &events))
+		{
+			platform_log("h3 gren1: %s: material effects %s: %ld events", name, h3_cache_tag_name(cache, foot), event_count);
+			for (e = 0; e < event_count; e++)
+			{
+				unsigned long at = events + 0x24 * (unsigned long)e, effects;
+				long effect_count = 0, q;
+
+				h3_cache_block(cache, at + 0x18, 0x28, &effect_count, &effects);
+				platform_log("h3 gren1:   event %ld: words %08lx %08lx %08lx (%s), %ld effects", e, h3_cache_read32(cache, at),
+					h3_cache_read32(cache, at + 0xC), h3_cache_read32(cache, at + 0x24 - 4), h3_cache_string(cache, h3_cache_read32(cache, at)),
+					effect_count);
+				for (q = 0; q < effect_count && q < 40; q++)
+				{
+					unsigned long x = effects + 0x28 * (unsigned long)q;
+
+					platform_log("h3 gren1:     %s: %s", h3_cache_string(cache, h3_cache_read32(cache, x + 0x20)),
+						h3_cache_tag_name(cache, h3_cache_reference(cache, x)));
+				}
+			}
+		}
+	}
 	if (getenv("HALO_H3_FX_IMPACTS") && !atoi(getenv("HALO_H3_FX_IMPACTS")))
 		return;
 	for (m = 0; m < (long)NUMBEROF(h2fx_materials); m++)
@@ -2968,13 +3052,52 @@ H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, cha
 		if (getenv("HALO_H3_FX_TEST_IMPACT") && h3fx_find_named('effe', getenv("HALO_H3_FX_TEST_IMPACT")) != NONE)
 			effect = h3fx_find_named('effe', getenv("HALO_H3_FX_TEST_IMPACT"));
 		if (effect == NONE)
+		{
+			/* (h3-gren1 audit M4: said, not silent - the stand-in's Custom Edition effect stays there) */
+			if (h3fx_gren1_grenade)
+				platform_log("h3 gren1: %s: no Halo 3 impact/detonation effect for material %d (%s): the stand-in's kept", name,
+					(int)h2fx_materials[m].ce, h2fx_materials[m].h2[0]);
 			continue;
+		}
 		k = h2fx.target_count;
 		h2fx_target_add(_h2fx_target_projectile_material, h2fx_materials[m].ce, name, 'proj', h3fx_effect_made(build, effect));
 		if (h2fx.target_count > k)
 			h2fx.targets[k].event = 15;
 		if (airborne != NONE || ground != NONE)
 			h2fx_target_add(_h2fx_target_projectile_detonation, h2fx_materials[m].ce, name, 'proj', h3fx_effect_made(build, effect));
+	}
+	/* (h3-gren1: a grenade's bounces and sticking - its material effects'
+	events 19 and 18, as Halo 2's numbering - from Halo 3's, in place of the
+	stand-in's Custom Edition reflections (the kit frag's "dirt reflection",
+	"metal reflection" ...): a frag bouncing on sand puffs bounce_sand.
+	HALO_H3_GREN1_EFFECTS=0: the stand-in's) */
+	if (h3fx_gren1_grenade && h3_gren1_on("EFFECTS"))
+	{
+		static long const events[2] = { 19, 18 };
+		long e;
+
+		for (e = 0; e < 2; e++)
+		{
+			for (m = 0; m < (long)NUMBEROF(h2fx_materials); m++)
+			{
+				long effect = NONE, k;
+
+				for (k = 0; k < 3 && h2fx_materials[m].h2[k] && effect == NONE; k++)
+					effect = h3fx_material_effect(foot, events[e], h2fx_materials[m].h2[k]);
+				if (effect == NONE)
+					effect = h3fx_material_effect(foot, events[e], "default_material");
+				if (effect == NONE)
+				{
+					platform_log("h3 gren1: %s: no Halo 3 %s effect for material %d (%s): the stand-in's kept", name,
+						events[e] == 19 ? "bounce" : "stick", (int)h2fx_materials[m].ce, h2fx_materials[m].h2[0]);
+					continue;
+				}
+				k = h2fx.target_count;
+				h2fx_target_add(_h2fx_target_projectile_material, h2fx_materials[m].ce, name, 'proj', h3fx_effect_made(build, effect));
+				if (h2fx.target_count > k)
+					h2fx.targets[k].event = (short)events[e];
+			}
+		}
 	}
 }
 
@@ -3720,11 +3843,26 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 		snprintf(name, sizeof(name), "h2\\vehicles\\%s", h2v.vehicles[i]->name);
 		h2fx_target_add(_h2fx_target_vehicle_destroyed, 0, name, 'vehi', h3fx_effect_made(build, tag));
 	}
-	/* the grenades (the kit's projectiles: Halo 3's in their place) */
-	h3fx_projectile_purposes(build, h3_cache_find_tag(cache, 'proj', "objects\\weapons\\grenade\\frag_grenade\\frag_grenade"),
-		"weapons\\frag grenade\\frag grenade");
-	h3fx_projectile_purposes(build, h3_cache_find_tag(cache, 'proj', "objects\\weapons\\grenade\\plasma_grenade\\plasma_grenade"),
-		"weapons\\plasma grenade\\plasma grenade");
+	/* the grenades (the kit's projectiles: Halo 3's in their place). (h3-gren1:
+	as a made weapon's projectile - its own Halo 3 lights and lens flares made
+	on it while it flies, the stand-in's dropped: the kit plasma grenade's
+	glow light is Custom Edition's. HALO_H3_GREN1_LIGHTS=0: the stand-in's
+	kept as before) */
+	h3fx_gren1_grenade = TRUE;
+	if (h3_gren1_on("LIGHTS"))
+	{
+		h3fx1_weapon_projectile(build, h3_cache_find_tag(cache, 'proj', "objects\\weapons\\grenade\\frag_grenade\\frag_grenade"),
+			"weapons\\frag grenade\\frag grenade");
+		h3fx1_weapon_projectile(build, h3_cache_find_tag(cache, 'proj', "objects\\weapons\\grenade\\plasma_grenade\\plasma_grenade"),
+			"weapons\\plasma grenade\\plasma grenade");
+	}
+	else
+	{
+		h3fx_projectile_purposes(build, h3_cache_find_tag(cache, 'proj', "objects\\weapons\\grenade\\frag_grenade\\frag_grenade"),
+			"weapons\\frag grenade\\frag grenade");
+		h3fx_projectile_purposes(build, h3_cache_find_tag(cache, 'proj', "objects\\weapons\\grenade\\plasma_grenade\\plasma_grenade"),
+			"weapons\\plasma grenade\\plasma grenade");
+	}
 	/* (a Halo 3 multiplayer level's spike and firebomb grenades: their own
 	projectiles, h3\\weapons\\<name> - h2_weapons.c's extra grenades; the
 	firebomb's detonation its fire's effect, h3_weapons.c's) */
@@ -3734,10 +3872,44 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 		struct h2w_extra_grenade const *x = &h2w.extra_grenade[i];
 
 		snprintf(name, sizeof(name), "h3\\weapons\\%s", x->name);
-		h3fx_projectile_purposes(build, h3_cache_find_tag(cache, 'proj', x->h3_projectile), name);
+		if (h3_gren1_on("LIGHTS"))
+			h3fx1_weapon_projectile(build, h3_cache_find_tag(cache, 'proj', x->h3_projectile), name);
+		else
+			h3fx_projectile_purposes(build, h3_cache_find_tag(cache, 'proj', x->h3_projectile), name);
 		if (x->h3_detonation[0])
 			h2fx_target_add(_h2fx_target_projectile_effect, 0, name, 'proj', h3fx_effect_made(build, h3_cache_find_tag(cache, 'effe',
 				x->h3_detonation)));
+	}
+	h3fx_gren1_grenade = FALSE;
+	/* (h3-gren1: the throw's own effect Halo 3's - its globals' frag grenade's
+	throwing effect (matg 0x41C, 0x34 each, the effect's reference at 4: the
+	MCC layout) - in place of the kit's Custom Edition "throw" effect, which
+	every grenade kind's globals entry names. HALO_H3_GREN1_EFFECTS=0: the
+	kit's) */
+	if (h3_gren1_on("EFFECTS"))
+	{
+		long globals = h3_cache_find_tag(cache, 'matg', NULL), count, throwing = NONE;
+		unsigned long elements;
+		struct h3_cache_tag t, e;
+
+		if (globals != NONE && h3_cache_tag_get(cache, globals, &t) && t.address && h3_cache_block(cache, t.address + 0x41C, 0x34, &count, &elements) &&
+			count > 0)
+		{
+			throwing = h3_cache_reference(cache, elements + 4);
+		}
+		if (throwing != NONE && h3_cache_tag_get(cache, throwing, &e) && e.group_tag == 'effe')
+		{
+			short made = h3fx_effect_made(build, throwing);
+
+			/* (one with nothing drawn - the disc's is sound\weapons\frag_grenade\frag_throw, a sound alone - leaves
+			the kit's, whose throw sound h3_sound.c already plays as Halo 3's frag_throw) */
+			if (made != NONE)
+				h2fx_target_add(_h2fx_target_effect, 0, "weapons\\frag grenade\\effects\\throw", 'effe', made);
+			platform_log("h3 gren1: the throw's effect %s (%s)", h3_cache_tag_name(cache, throwing), made != NONE ? "made, in place of the kit's" :
+				"nothing drawn: the kit's kept, its sound Halo 3's");
+		}
+		else
+			platform_log("h3 gren1: no throwing effect in Halo 3's globals (%lx): the kit's kept", (unsigned long)throwing);
 	}
 	/* (round 14: what the spike's and firebomb's detonations throw -
 	h3_grenades.c plays them by name: the fragments' trail, the fires'

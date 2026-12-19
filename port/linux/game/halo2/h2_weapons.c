@@ -770,6 +770,10 @@ static struct
 	struct h2w_grenade_data grenade_data[H2W_GRENADE_MAXIMUM];
 	/* (their multiplayer on-ground scales, Halo 2's equipment's @C4; 0: not read) */
 	float grenade_scale[H2W_GRENADE_MAXIMUM];
+	/* (h3-gren1: a Halo 3 level's frag and plasma maximum counts, its
+	globals' - 2 each, data-equipment DE-1 -, written over the kit's; 0 the
+	kit's kept) */
+	short grenade_maximum[H2W_GRENADE_COUNT];
 	/* (a Halo 3 level's extra grenade types made, 0..2 - h2w.grenades[2 +
 	k]: each its name ("claymore_grenade"), the kit grenade it is a copy of
 	(0 frag, 1 plasma), its globals' maximum count) */
@@ -6031,6 +6035,7 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 			h2w_model_finish(build, &h2w.grenades[k]);
 		/* (the equipment of the model's name: its multiplayer on-ground scale) */
 		h2w.grenade_scale[k] = 0.0f;
+		h2w.grenade_maximum[k] = 0;
 		for (i = 0; i < h2_cache_tag_count(build->cache); i++)
 		{
 			struct h2_cache_tag c;
@@ -7541,6 +7546,42 @@ H2_ALIGN static void h2w_extra_grenades_pickup_text(struct region *r, unsigned l
 	}
 }
 
+/* (h3-gren1, data-equipment DE-1: at most 2 of each kind carried) a Halo 3
+level's frag and plasma maximum counts (h2w.grenade_maximum, its globals')
+written into the kit globals' first two grenades; HALO_H3_GREN1_COUNTS=0:
+the kit's */
+H2_ALIGN static void h2w_grenade_maximum_write(struct region *r, unsigned long instances, long first)
+{
+	unsigned long globals = 0, field, block;
+	long count, k, i;
+
+	if (!h2w.grenade_maximum[0] && !h2w.grenade_maximum[1])
+		return;
+	for (i = 0; i < first && !globals; i++)
+	{
+		if (read32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * i)) == 'matg')
+			globals = h2w_root(r, instances, i);
+	}
+	if (!globals)
+		return;
+	field = globals + offsetof(struct game_globals, grenades);
+	count = (long)read32(region_at(r, field));
+	block = read32(region_at(r, field + 4));
+	if (count < 1 || !block || block - r->link >= r->b.size)
+		return;
+	block -= r->link;
+	for (k = 0; k < H2W_GRENADE_COUNT && k < count; k++)
+	{
+		unsigned long e = block + sizeof(struct game_globals_grenade) * (unsigned long)k + offsetof(struct game_globals_grenade, maximum_count);
+
+		if (h2w.grenade_maximum[k] <= 0)
+			continue;
+		platform_log("h3 grenades: %s maximum count %d -> %d (Halo 3's)", h2w_grenades[k].ce, (int)(short)read16(region_at(r, e)),
+			(int)h2w.grenade_maximum[k]);
+		write16(region_at(r, e), (unsigned short)h2w.grenade_maximum[k]);
+	}
+}
+
 /* a Halo 3 level's extra grenade types (h2w.extra_grenades, made by
 h3_weapons.c's h3_weapons_grenades_gather): each a kit-style pair of its
 own - the kit grenade's equipment and projectile (h2w.extra_grenade[k].base:
@@ -7761,6 +7802,7 @@ H2_ALIGN static void h2w_weapon_root_values_write(struct region *r, unsigned lon
 
 H2_ALIGN static unsigned long h2w_grenade_values_write(struct h2_cache *cache, struct region *r, unsigned long root,
 	struct h2w_grenade_data const *g, unsigned long damage_root, unsigned long attached_root, long slot, unsigned long instances);
+H2_ALIGN static void h2w_grenade_maximum_write(struct region *r, unsigned long instances, long first);
 H2_ALIGN static unsigned long h2w_effect_damage(struct region *r, unsigned long instances, long effect, long *tag);
 H2_ALIGN static long h2v_values_map_loaded(struct h2_cache *cache, struct region *loaded);
 H2_ALIGN static void h2w_magazine_values_write(struct region *r, unsigned long magazines, struct h2w_weapon const *w);
@@ -8935,6 +8977,8 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 		}
 	}
 	h2w_grenades_write(build, r, instances, first);
+	/* (h3-gren1) a Halo 3 level's frag and plasma maximum counts */
+	h2w_grenade_maximum_write(r, instances, first);
 	/* a Halo 3 level's spike and firebomb grenades: kit-style pairs of
 	their own, the globals' grenades four */
 	h2w_extra_grenades_write(build, r, instances, first, model_first);
