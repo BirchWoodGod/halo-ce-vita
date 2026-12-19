@@ -22,10 +22,14 @@ think ... is a tag index" halt, Oct 23). HALO_H2_NO_WEAPON_COUNTERS: none
 #include "cache/cache_files.h"
 #include "scenario/scenario.h"
 #include "tag_files/tag_groups.h"
+#include "units/units.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+boolean h3_hud1_enabled(void);
 
 /* (render_epoch.c: changes with every map and game state replaced; the
 shader images' and the digits' tags looked up for that one) */
@@ -38,6 +42,7 @@ static struct
 {
 	long scenario;
 	long digits[2][10];  /* the tens' and ones' shader tags 0..9; NONE */
+	long compass[8];     /* (hud1) a Halo 3 assault rifle's compass images' shader tags 0..7; NONE */
 } h2wc = { NONE };
 
 /* a Halo 2 shader's other images, picked by its object's input
@@ -300,9 +305,41 @@ long h2_weapon_counter_shader(long object_index, long shader)
 				snprintf(name, sizeof(name), "h2\\shaders\\digits %s %ld", which ? "ones" : "tens", digit);
 				h2wc.digits[which][digit] = tag_loaded('schi', name);
 			}
+		for (digit = 0; digit < 8; digit++)
+		{
+			snprintf(name, sizeof(name), "h2\\shaders\\compass %ld", digit);
+			h2wc.compass[digit] = tag_loaded('schi', name);
+		}
 	}
 	if (shader == NONE)
 		return shader;
+	/* (hud1, spec h3/hud-weapon-screens.md HW-4: a Halo 3 assault rifle's compass - one of its eight images by the
+	holder's facing, yaw degrees from +x counter-clockwise: image = floor(((yaw - 87) mod 360) / 40) mod 8 - nine
+	40 degree slots, image 0 two -, each frame) */
+	if (shader == h2wc.compass[0] && h3_hud1_enabled())
+	{
+		struct object_datum *holder;
+		real yaw;
+		long slot;
+
+		if (object_index == NONE || !(object = object_try_and_get(object_index)) || object->object.parent_object_index == NONE ||
+			!(holder = object_try_and_get(object->object.parent_object_index)) ||
+			!TEST_FLAG(_object_mask_unit, holder->object.type))
+		{
+			return shader;
+		}
+		{
+			real_vector3d facing;
+
+			unit_get_facing_vector(object->object.parent_object_index, &facing);
+			yaw = (real)atan2(facing.j, facing.i) * 57.29578f;
+		}
+		yaw = (real)fmod(yaw - 87.0f, 360.0f);
+		if (yaw < 0.0f)
+			yaw += 360.0f;
+		slot = ((long)(yaw / 40.0f)) % 8;
+		return h2wc.compass[slot] != NONE ? h2wc.compass[slot] : shader;
+	}
 	if (shader == h2wc.digits[0][0])
 		which = 0;
 	else if (shader == h2wc.digits[1][0])

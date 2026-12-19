@@ -254,6 +254,15 @@ static real sa_accuracy_now(long absolute, struct actor_datum *actor, long tick)
 	then. HALO_H3_SPEC_AI_ACCURACY_RAMP=1: the disc's rise over the difficulty's time, as round 2) */
 	if (!(getenv("HALO_H3_SPEC_AI_ACCURACY_RAMP") && atoi(getenv("HALO_H3_SPEC_AI_ACCURACY_RAMP"))))
 		t = 0.0f;
+	/* (h3-ai2 step 4, spec h3/ai-accuracy.md ACC-2: the rise from the low bound over the difficulty's time, again on every
+	new target - h3_ai_round2.c's accuracy) */
+	{
+		boolean h3_ai2_accuracy(long actor_index, real *accuracy);
+		real accuracy;
+
+		if (sa_actors[absolute].actor_index != NONE && h3_ai2_accuracy(sa_actors[absolute].actor_index, &accuracy))
+			return accuracy;
+	}
 	return sa_lerp(bounds[0], bounds[1], t);
 }
 

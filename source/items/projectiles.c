@@ -1617,7 +1617,7 @@ static void projectile_collision(
 			collision->node_index,
 			collision->region_index,
 			collision->material_index,
-			&collision->plane.n);
+			&collision->plane.n); HALO2({ void h2_glass_object_hit(struct collision_result const *, struct damage_data const *); /* port: h2-build10, a placed instance's pane struck (h2_glass.c) */ h2_glass_object_hit(collision, &damage); })
 
 		if (damage.material_type != NONE)
 			material_type = damage.material_type;

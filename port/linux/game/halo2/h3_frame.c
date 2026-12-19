@@ -1024,6 +1024,8 @@ static float h3_fp_env(char const *name, float fallback)
 	return value && *value ? (float)atof(value) : fallback;
 }
 
+boolean hud1_zoom_first_person_on_foot(short local_player_index);
+
 /* the view of local player lp (main.c's set_window_camera_values, after this engine has set it): eligible = on
 foot, unzoomed, first person; aspect = the viewport's width over height */
 void h3_first_person_view(short local_player_index, boolean eligible, float aspect, real *vertical_field_of_view,
@@ -1036,6 +1038,28 @@ void h3_first_person_view(short local_player_index, boolean eligible, float aspe
 		return;
 	h3_fp_view_pitch[local_player_index] = 0.0f;
 	h3_fp_view_half_height_tangent[local_player_index] = 0.0f;
+	/* (hud1, spec h3/hud-zoom.md HZ-2, HZ-4, HZ-5: a zoom's view in first person on foot - each level's own field of
+	view, moved over the updates after the press, the aim kept 7/32 of the half height under the middle as unzoomed;
+	hud1_zoom.c, which keeps the unzoomed view below. HALO_H3_HUD1=0: the engine's zoom as before) */
+	if (!eligible && !h3_menu_scene() && aspect > 0.0f && vertical_field_of_view && forward && up &&
+		hud1_zoom_first_person_on_foot(local_player_index))
+	{
+		boolean hud1_zoom_view(short local_player_index, float unzoomed_half, float aspect, float *half, float *pitch);
+		float zoom_half, zoom_pitch;
+
+		if (hud1_zoom_view(local_player_index, 0.0f, aspect, &zoom_half, &zoom_pitch))
+		{
+			float c = cosf(zoom_pitch), s = sinf(zoom_pitch);
+			real_vector3d f = *forward, u = *up;
+
+			*vertical_field_of_view = 2.0f * atanf(zoom_half);
+			forward->i = f.i * c + u.i * s, forward->j = f.j * c + u.j * s, forward->k = f.k * c + u.k * s;
+			up->i = u.i * c - f.i * s, up->j = u.j * c - f.j * s, up->k = u.k * c - f.k * s;
+			h3_fp_view_half_height_tangent[local_player_index] = zoom_half;
+			h3_fp_view_pitch[local_player_index] = zoom_pitch;
+		}
+		return;
+	}
 	if (!eligible || h3_menu_scene() || !(aspect > 0.0f) || !vertical_field_of_view || !forward || !up)
 		return;
 	half = tanf(0.5f * *vertical_field_of_view);
@@ -1050,6 +1074,24 @@ void h3_first_person_view(short local_player_index, boolean eligible, float aspe
 		half = across;
 	}
 	h3_fp_view_half_height_tangent[local_player_index] = half;
+	/* (hud1: the unzoomed view kept for a zoom's start and end; a zoom out still moving drawn by it) */
+	{
+		boolean hud1_zoom_view(short local_player_index, float unzoomed_half, float aspect, float *half, float *pitch);
+		float zoom_half, zoom_pitch;
+
+		if (hud1_zoom_view(local_player_index, half, aspect, &zoom_half, &zoom_pitch))
+		{
+			float c = cosf(zoom_pitch), s = sinf(zoom_pitch);
+			real_vector3d f = *forward, u = *up;
+
+			*vertical_field_of_view = 2.0f * atanf(zoom_half);
+			forward->i = f.i * c + u.i * s, forward->j = f.j * c + u.j * s, forward->k = f.k * c + u.k * s;
+			up->i = u.i * c - f.i * s, up->j = u.j * c - f.j * s, up->k = u.k * c - f.k * s;
+			h3_fp_view_half_height_tangent[local_player_index] = zoom_half;
+			h3_fp_view_pitch[local_player_index] = zoom_pitch;
+			return;
+		}
+	}
 	fraction = h3_fp_env("HALO_H3_RETICLE", 7.0f / 32.0f);
 	if (fraction > 0.0f && fraction < 1.0f)
 	{

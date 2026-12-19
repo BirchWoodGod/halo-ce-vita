@@ -227,6 +227,11 @@ static struct
 	/* (the log) who was in one last tick */
 	short rider_count;
 	long riders[PHANTOM_RIDERS_MAXIMUM];
+	/* (h2-build10, BC-3) the bipeds that glided out of a box, still in the air: their speed along the ground when
+	they left it, kept until they land (a ballistic fall, not steered) */
+	short glider_count;
+	long gliders[PHANTOM_RIDERS_MAXIMUM];
+	real glider_velocity[PHANTOM_RIDERS_MAXIMUM][2];
 } h2_phantoms;
 
 /* ---------- private code */
@@ -238,6 +243,27 @@ static int h2_phantoms_log_level(void)
 	if (level < 0)
 		level = getenv("HALO_H2_PHANTOM_LOG") ? atoi(getenv("HALO_H2_PHANTOM_LOG")) : 0;
 	return level;
+}
+
+/* (h2-build10, spec h2/boarding-craft.md BC-2/BC-3, answers.md R9-4: 01b's boarding ejector) a phantom type that names
+no ordinary marker takes its direction from its alignment marker (0x0C; the ejector's `wall_direction`), else the
+object's own forward - not world up; and a biped pushed sideways in a phantom that negates gravity glides (airborne,
+its own walk not holding it on the floor). HALO_H2_BREACHER=0: as h2-build9 (world up, the walk keeps it grounded) */
+static boolean h2_phantoms_breacher(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(HALO_ENV_ONCE("HALO_H2_BREACHER") && atoi(HALO_ENV_ONCE("HALO_H2_BREACHER")) == 0);
+	return on != 0;
+}
+
+/* (audit M3) the glide is Halo 2's alone: this file serves Halo 3's man cannons too */
+static boolean h2_phantoms_glide_level(void)
+{
+	boolean h2_rules_level(void);
+
+	return h2_rules_level();
 }
 
 static real h2_phantoms_read_real(struct h2_cache const *cache, unsigned long address)
@@ -361,6 +387,25 @@ static short h2_phantoms_kind_read(struct h2_cache *cache, long tag)
 		type->marker_forward = *global_up3d;
 		type->marker_found = type->marker[0] && render.address &&
 			h2_phantoms_marker(cache, render.address, type->marker, &type->marker_position, &type->marker_forward);
+		/* (h2-build10, BC-2: no ordinary marker - the alignment marker's frame, else the object's forward) */
+		if (!type->marker_found && h2_phantoms_breacher())
+		{
+			char alignment[32] = "";
+
+			h2_cache_string(cache, h2_cache_read32(cache, t + 0x0C), alignment, sizeof(alignment));
+			type->marker_found = alignment[0] && render.address &&
+				h2_phantoms_marker(cache, render.address, alignment, &type->marker_position, &type->marker_forward);
+			if (type->marker_found)
+				snprintf(type->marker, sizeof(type->marker), "%s", alignment);
+			else
+			{
+				type->marker_position.x = type->marker_position.y = type->marker_position.z = 0.f;
+				type->marker_forward = *global_forward3d;
+			}
+			platform_log("h2 phantoms: %s type %ld names no marker: its direction %s '%s' (forward %.2f %.2f %.2f)",
+				kind->name, k, type->marker_found ? "the alignment marker" : "the object's forward (no alignment marker)",
+				alignment, (double)type->marker_forward.i, (double)type->marker_forward.j, (double)type->marker_forward.k);
+		}
 		/* (h2-r5, R4-C10: every phantom type with a negative value, as the
 		level loads - round 4 made a negative direction acceleration push
 		the other way (h2_phantoms_accelerate); a negative axis
@@ -1528,6 +1573,20 @@ void h2_phantoms_tick(
 		h2_phantoms_objects_find();
 		h2_phantoms.objects_found_at = game_time_get();
 	}
+	/* (audit L10: a glider erased or given a parent in the air is let go here, not only when it is next iterated) */
+	for (o = 0; o < h2_phantoms.glider_count; o++)
+	{
+		struct object_datum const *glider = object_try_and_get(h2_phantoms.gliders[o]);
+
+		if (!glider || glider->object.parent_object_index != NONE)
+		{
+			h2_phantoms.gliders[o] = h2_phantoms.gliders[h2_phantoms.glider_count - 1];
+			h2_phantoms.glider_velocity[o][0] = h2_phantoms.glider_velocity[h2_phantoms.glider_count - 1][0];
+			h2_phantoms.glider_velocity[o][1] = h2_phantoms.glider_velocity[h2_phantoms.glider_count - 1][1];
+			h2_phantoms.glider_count--;
+			o--;
+		}
+	}
 	/* (perf/cairo-30fps-2) each owner looked up and its frame made once a
 	tick, not once for each unit and item: the loop below writes only the
 	riders' velocities and flags, nothing of a frame (HALO_PHANTOM_FRAMES=0:
@@ -1673,7 +1732,7 @@ void h2_phantoms_tick(
 		real reach;
 		real_point3d middle = object->object.bounding_sphere_center, feet;
 		real_vector3d velocity;
-		boolean in = FALSE, upward, negate_gravity = FALSE;
+		boolean in = FALSE, upward, negate_gravity = FALSE, glide = FALSE;
 
 		if (object->object.parent_object_index != NONE)
 			continue;
@@ -1831,6 +1890,15 @@ void h2_phantoms_tick(
 				h2_phantoms_pull(&velocity, &offset, type->center_acceleration, type->center_maximum, type->dead_radius);
 				h2_phantoms_pull(&velocity, &axis_offset, type->axis_acceleration, type->axis_maximum, type->dead_radius);
 				h2_phantoms_accelerate(&velocity, &direction, type->direction_acceleration, type->direction_maximum);
+				/* (h2-build10, BC-3: a push along the ground in a box that negates gravity - the ejector - is a glide) */
+				/* (audit M3: Halo 2 levels only, a near-level push only - the ejector's is level -, an AI's biped only:
+				a player keeps build9's push) */
+				if ((type->flags & FLAG(_h2_phantom_negates_gravity_bit)) && type->direction_acceleration > 0.f &&
+					fabsf(direction.k) < 0.2f && h2_phantoms_breacher() && h2_phantoms_glide_level() &&
+					!(TEST_FLAG(_object_mask_unit, object->object.type) && ((struct unit_datum *)object)->unit.player_index != NONE))
+				{
+					glide = TRUE;
+				}
 				if (h2_phantoms_log_level() >= 2 || (h2_phantoms_log_level() && !h2_phantoms_was_riding(iterator.index)))
 				{
 					platform_log("h2 phantoms: tick %ld %08lx %s in %s shape %d at %.2f %.2f %.2f: velocity %.2f %.2f %.2f -> %.2f %.2f %.2f wu/s",
@@ -1844,11 +1912,42 @@ void h2_phantoms_tick(
 			}
 		}
 		}
+		/* (h2-build10, BC-3: out of the box a glider falls as it was thrown - its own movement plays no part until it
+		lands, then the AI has it back) */
+		{
+			short g;
+
+			for (g = 0; g < h2_phantoms.glider_count && h2_phantoms.gliders[g] != iterator.index; g++)
+				;
+			if (g < h2_phantoms.glider_count && (glide || !biped ||
+				!TEST_FLAG(((struct biped_datum *)object)->biped.flags, _biped_airborne_bit) || !h2_phantoms_breacher()))
+			{
+				h2_phantoms.gliders[g] = h2_phantoms.gliders[h2_phantoms.glider_count - 1];
+				h2_phantoms.glider_velocity[g][0] = h2_phantoms.glider_velocity[h2_phantoms.glider_count - 1][0];
+				h2_phantoms.glider_velocity[g][1] = h2_phantoms.glider_velocity[h2_phantoms.glider_count - 1][1];
+				h2_phantoms.glider_count--;
+			}
+			else if (g < h2_phantoms.glider_count && !in)
+			{
+				object->object.translational_velocity.i = h2_phantoms.glider_velocity[g][0];
+				object->object.translational_velocity.j = h2_phantoms.glider_velocity[g][1];
+			}
+			if (glide && biped && h2_phantoms.glider_count < PHANTOM_RIDERS_MAXIMUM)
+			{
+				h2_phantoms.gliders[h2_phantoms.glider_count] = iterator.index;
+				h2_phantoms.glider_velocity[h2_phantoms.glider_count][0] = velocity.i / TICKS_PER_SECOND;
+				h2_phantoms.glider_velocity[h2_phantoms.glider_count][1] = velocity.j / TICKS_PER_SECOND;
+				h2_phantoms.glider_count++;
+			}
+		}
 		if (!in)
 			continue;
 		/* (gravity undone: the game's own, a tick's, given back) */
 		if (negate_gravity)
 			velocity.k += global_gravity * TICKS_PER_SECOND;
+		/* (h2-build10, BC-3: a gliding biped's height is held - no fall it brought in from its walk on the floor) */
+		if (glide && biped && velocity.k < global_gravity * TICKS_PER_SECOND)
+			velocity.k = global_gravity * TICKS_PER_SECOND;
 		if (rider_count < PHANTOM_RIDERS_MAXIMUM)
 			riders[rider_count++] = iterator.index;
 		upward = velocity.k > object->object.translational_velocity.k * TICKS_PER_SECOND + 1e-4f;
@@ -1858,6 +1957,11 @@ void h2_phantoms_tick(
 		SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
 		/* (a biped lifted leaves the ground: its own physics then fly it) */
 		if (biped && upward && velocity.k > 0.f)
+			SET_FLAG(((struct biped_datum *)object)->biped.flags, _biped_airborne_bit, TRUE);
+		/* (h2-build10, BC-3: in a phantom that negates gravity and pushes it along, a biped glides - airborne from the
+		first update, its height held - so its own walk on the floor neither holds nor steers it; out of the box it
+		falls to the floor and walks again) */
+		else if (biped && glide)
 			SET_FLAG(((struct biped_datum *)object)->biped.flags, _biped_airborne_bit, TRUE);
 	}
 	memcpy(h2_phantoms.riders, riders, sizeof(riders[0]) * rider_count);

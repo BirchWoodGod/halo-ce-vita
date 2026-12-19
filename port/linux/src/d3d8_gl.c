@@ -5237,7 +5237,13 @@ static void gl_check_errors(const char *where)
 
 /* the uniforms of the latest draws, converted from these inputs; the serial
 counts the conversions */
+#ifdef HALO_HALO2
+/* (rfix9: three more - a Halo 3 model draw's fog quartered, the fog's enable and its table mode: h3_obj8.inc reads
+fog_parameters.w) */
+#define DRAW_UNIFORM_INPUT_COUNT (4 + 4 + 16 + 1 + 16 + 2 + 4 + 1 + 1 + 7 * D3DTSS_MAXSTAGES + 3)
+#else
 #define DRAW_UNIFORM_INPUT_COUNT (4 + 4 + 16 + 1 + 16 + 2 + 4 + 1 + 1 + 7 * D3DTSS_MAXSTAGES)
+#endif
 
 static DWORD draw_uniform_inputs[DRAW_UNIFORM_INPUT_COUNT];
 static struct draw_uniforms draw_uniforms;
@@ -5351,6 +5357,9 @@ static struct program_entry *prepare_draw(BOOL immediate)
 	BOOL has_depth = FALSE;
 	unsigned int plasma_mask;
 	int stage;
+#ifdef HALO_HALO2
+	BOOL h3_quarter_fog = FALSE;
+#endif
 
 #ifdef HALO_CONSOLE_GL_LAYER
 	/* (any draw in full ends a visibility test run: its state is what the
@@ -5423,6 +5432,12 @@ static struct program_entry *prepare_draw(BOOL immediate)
 #endif
 
 	entry = HALO2_CUSTOM_PROGRAM(program, immediate);
+#ifdef HALO_HALO2
+	/* (rfix9, the rfix6 audit's H1: the model final combiner blends the fog colour in before nv2a_psh.c's x4, so a
+	tagged draw's fog colour is given at a quarter as its lights are - the translated program only: a custom one (h3_obj8.inc)
+	is not scaled) */
+	h3_quarter_fog = key.hdr == NUMBER_OF_XGPU_HDR_TAGS && !entry;
+#endif
 	/* the Light effects' lights of the draw (plasma_model_shader.c): drawn
 	by shaders of their own while one lights it, the game's otherwise */
 	plasma_mask = HALO2_ELSE(!entry, 1) && program->plasma_model && !program->plasma_lighting_failed ? plasma_model_lighting_mask() : 0;
@@ -5595,6 +5610,11 @@ static struct program_entry *prepare_draw(BOOL immediate)
 		inputs[count++] = D3D__RenderState[D3DRS_FOGDENSITY];
 		inputs[count++] = D3D__RenderState[D3DRS_ALPHAREF];
 		inputs[count++] = (DWORD)UI_OFFSET;
+#ifdef HALO_HALO2
+		inputs[count++] = (DWORD)h3_quarter_fog;
+		inputs[count++] = D3D__RenderState[D3DRS_FOGENABLE];
+		inputs[count++] = D3D__RenderState[D3DRS_FOGTABLEMODE];
+#endif
 		for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
 		{
 			DWORD *state = D3D__TextureState[stage];
@@ -5630,6 +5650,18 @@ static struct program_entry *prepare_draw(BOOL immediate)
 			converted->fog_parameters[1] = dword_to_float(D3D__RenderState[D3DRS_FOGEND]);
 			converted->fog_parameters[2] = dword_to_float(D3D__RenderState[D3DRS_FOGDENSITY]);
 			converted->fog_parameters[3] = 0.0f;
+#ifdef HALO_HALO2
+			/* (rfix9: fog_parameters.w, which the translated programs do not read - 0 no fog, else 1 + the table mode, for
+			h3_obj8.inc's program, which fogs as the final combiner does) */
+			if (D3D__RenderState[D3DRS_FOGENABLE])
+				converted->fog_parameters[3] = 1.0f + (float)D3D__RenderState[D3DRS_FOGTABLEMODE];
+			if (h3_quarter_fog)
+			{
+				converted->fog_color[0] *= 0.25f;
+				converted->fog_color[1] *= 0.25f;
+				converted->fog_color[2] *= 0.25f;
+			}
+#endif
 			converted->alpha_reference = (float)(D3D__RenderState[D3DRS_ALPHAREF] & 0xff);
 			for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
 			{
@@ -9032,7 +9064,7 @@ static struct
 {
 	const char *source;
 	GLuint fragment;
-	float uniforms[48][4];   /* (Halo 3 mode's water: 42) */
+	float uniforms[56][4];   /* (Halo 3 mode's water: 42; rfix9 RT-8: 52) */
 	int uniform_count;
 } halo2_custom_fragment;
 
@@ -9049,6 +9081,12 @@ static struct
 {
 	struct program_entry *entry;
 	GLint uniforms;
+	/* (rfix9, the rfix8 audit's M8: a fragment-only program's h2u as last uploaded - not uploaded again when the same -, and
+	its extra samplers' locations, looked up and set to their units once: a sampler uniform keeps its unit) */
+	float last[56][4];
+	int last_count;
+	BOOL samplers_known;
+	GLint sampler_locations[16];
 } halo2_custom_programs[HALO2_CUSTOM_PROGRAMS];
 static int halo2_custom_program_count;
 
@@ -9058,8 +9096,8 @@ static void halo2_custom_fragment_set(const char *source, const float *uniforms,
 
 	halo2_custom_fragment.source = source;
 	halo2_custom_fragment.fragment = 0;
-	if (vec4_count > 47)
-		vec4_count = 47;
+	if (vec4_count > 55)
+		vec4_count = 55;
 	halo2_custom_fragment.uniform_count = source ? vec4_count + 1 : 0;
 	if (source && uniforms && vec4_count > 0)
 		memcpy(&halo2_custom_fragment.uniforms[1][0], uniforms, sizeof(float) * 4 * (size_t)vec4_count);
@@ -9462,10 +9500,24 @@ static void h3t4_texture_stats(long *count, unsigned long long *bytes)
 }
 
 /* (the bound program's tex4..tex9 to their units, each texture there) */
-static void halo2_custom_extra_bind(struct program_entry *entry)
+static void halo2_custom_extra_bind(struct program_entry *entry, int known)
 {
 	int i;
 
+	/* (rfix9: a known program's sampler locations found and set once - known: its halo2_custom_programs index, -1 none) */
+	if (known >= 0 && !halo2_custom_programs[known].samplers_known)
+	{
+		for (i = 0; i < HALO2_CUSTOM_EXTRA_TEXTURES; i++)
+		{
+			char name[8];
+
+			snprintf(name, sizeof(name), "tex%d", D3DTSS_MAXSTAGES + i);
+			halo2_custom_programs[known].sampler_locations[i] = glGetUniformLocation(entry->program, name);
+			if (halo2_custom_programs[known].sampler_locations[i] >= 0)
+				glUniform1i(halo2_custom_programs[known].sampler_locations[i], D3DTSS_MAXSTAGES + i);
+		}
+		halo2_custom_programs[known].samplers_known = TRUE;
+	}
 	for (i = 0; i < HALO2_CUSTOM_EXTRA_TEXTURES; i++)
 	{
 		char name[8];
@@ -9473,11 +9525,19 @@ static void halo2_custom_extra_bind(struct program_entry *entry)
 
 		if (!halo2_custom_extra[i].texture)
 			continue;
-		snprintf(name, sizeof(name), "tex%d", D3DTSS_MAXSTAGES + i);
-		location = glGetUniformLocation(entry->program, name);
-		if (location < 0)
-			continue;
-		glUniform1i(location, D3DTSS_MAXSTAGES + i);
+		if (known >= 0)
+		{
+			if (halo2_custom_programs[known].sampler_locations[i] < 0)
+				continue;
+		}
+		else
+		{
+			snprintf(name, sizeof(name), "tex%d", D3DTSS_MAXSTAGES + i);
+			location = glGetUniformLocation(entry->program, name);
+			if (location < 0)
+				continue;
+			glUniform1i(location, D3DTSS_MAXSTAGES + i);
+		}
 		glActiveTexture(GL_TEXTURE0 + D3DTSS_MAXSTAGES + (GLenum)i);
 		glBindTexture(halo2_custom_extra[i].target, halo2_custom_extra[i].texture);
 		glBindSampler(D3DTSS_MAXSTAGES + (GLuint)i, halo2_custom_extra[i].sampler ? halo2_custom_extra[i].sampler :
@@ -9792,6 +9852,7 @@ void halo2_custom_uniforms(struct program_entry *entry)
 		location = glGetUniformLocation(entry->program, "h2u");
 		if (halo2_custom_program_count < HALO2_CUSTOM_PROGRAMS)
 		{
+			memset(&halo2_custom_programs[halo2_custom_program_count], 0, sizeof(halo2_custom_programs[0]));
 			halo2_custom_programs[halo2_custom_program_count].entry = entry;
 			halo2_custom_programs[halo2_custom_program_count++].uniforms = location;
 		}
@@ -9804,8 +9865,22 @@ void halo2_custom_uniforms(struct program_entry *entry)
 		halo2_custom_fragment.uniforms[0][0];
 	halo2_custom_fragment.uniforms[0][3] = (float)target_pixel((float)(device.viewport.Y + device.viewport.Height), 1) -
 		halo2_custom_fragment.uniforms[0][1];
+	if (i < halo2_custom_program_count)
+	{
+		size_t bytes = sizeof(float) * 4 * (size_t)halo2_custom_fragment.uniform_count;
+
+		if (halo2_custom_programs[i].last_count != halo2_custom_fragment.uniform_count ||
+			memcmp(halo2_custom_programs[i].last, halo2_custom_fragment.uniforms, bytes))
+		{
+			glUniform4fv(location, halo2_custom_fragment.uniform_count, &halo2_custom_fragment.uniforms[0][0]);
+			memcpy(halo2_custom_programs[i].last, halo2_custom_fragment.uniforms, bytes);
+			halo2_custom_programs[i].last_count = halo2_custom_fragment.uniform_count;
+		}
+		halo2_custom_extra_bind(entry, (int)i);
+		return;
+	}
 	glUniform4fv(location, halo2_custom_fragment.uniform_count, &halo2_custom_fragment.uniforms[0][0]);
-	halo2_custom_extra_bind(entry);
+	halo2_custom_extra_bind(entry, -1);
 }
 
 /* (prepare_draw: a draw whose translated uniforms are the last draw's
@@ -11178,4 +11253,6 @@ __attribute__((constructor)) static void halo3_screen_blur_install(void)
 	halo_screen_blur_pass = screen_blur_pass;
 	halo_screen_hold_pass = screen_hold_pass;
 }
+/* (h3-foliage1) a Halo 3 level's decorators */
+#include "h3_foliage_gl.inc"
 #endif

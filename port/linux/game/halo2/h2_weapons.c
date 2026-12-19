@@ -7886,6 +7886,15 @@ H2_ALIGN static void h2w_loaded_values_write(struct region *loaded, struct h2_ca
 			h2w_loaded_damage(loaded, cache, made, k ? H2W_SLOT_LUNGE_RESPONSE : H2W_SLOT_MELEE_RESPONSE, name, w->response_tags[k], NONE);
 		}
 		h2w_melee_root_values_write(loaded, (unsigned long)H2_XA(definition) - loaded->link, w);
+		/* (h2-build10, spec h2/combat-damage.md D-M1: an AI's strike is its weapon's melee effect - "non-players use
+		melee damage" set on a weapon with Halo 2's melee, at load only (no rebuild; HALO_H2_AI_MELEE=0: not set, as
+		before). The strike itself: h2_ai_melee.c) */
+		{
+			boolean h2_ai_melee_weapon_flag(void);
+
+			if (h2_ai_melee_weapon_flag() && TEST_FLAG(definition->weapon.flags, _weapon_h2_melee_bit))
+				SET_FLAG(definition->weapon.flags, _weapon_non_players_use_melee_damage_bit, TRUE);
+		}
 	}
 	/* its projectiles and their damage, where its triggers fire the made ones */
 	if (definition->weapon.triggers.count > 0)

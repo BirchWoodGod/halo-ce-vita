@@ -1580,6 +1580,12 @@ H2_ALIGN static void sound_impulse_start_evaluate(short function_index, long thr
 		}
 		script_sound_play(tag_index, a[1], argument_real(a, 2));
 		h2_scripts_globals.sounds_played++;
+		/* (h2-sfx1 H2S-1: the radio's static in at the line, out as it ends) */
+		if (function && function->definition.parameter_count > 3 && function->definition.parameter_types[3] == _hs_type_string &&
+			a[3] && a[3] != NONE && !strncmp((char const *)xbox_pointer(a[3]), "radio_", 6))
+		{
+			h2_sound_radio_effect((char const *)xbox_pointer(a[3]), seconds);
+		}
 	}
 	else if (a[0] != NONE)
 		h2_scripts_globals.sounds_not_carried++;

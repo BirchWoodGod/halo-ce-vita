@@ -11110,6 +11110,22 @@ H2_ALIGN boolean h2_ai_actor_follows_player(
 	return (rt.orders[s->order].flags & H2_ORDER_FOLLOW_CLOSEST_PLAYER) != 0;
 }
 
+/* (h2-build10, h2_ai_wander.c, spec ai-movement.md AM-R21) whether an actor may wander its order's area: a squad with
+an order that is not a follow order, and no command script running */
+H2_ALIGN boolean h2_ai_actor_may_wander(
+	long actor_index)
+{
+	short h2_squad = rt.loaded ? actor_h2_squad(actor_index) : NONE;
+	struct rt_squad const *s;
+
+	if (h2_squad == NONE || command_script_of_actor(actor_index))
+		return FALSE;
+	s = &rt.squads[h2_squad];
+	if (s->order < 0 || s->order >= rt.order_count)
+		return FALSE;
+	return (rt.orders[s->order].flags & (H2_ORDER_FOLLOW_CLOSEST_PLAYER | H2_ORDER_FOLLOW_SQUAD)) == 0;
+}
+
 H2_ALIGN short h2_ai_actor_forced_combat_status(
 	long actor_index)
 {
@@ -11944,7 +11960,11 @@ HALO_H2_CONSTANT_SOUND_OLD set: as before */
 boolean h2_ai_constant_sound_heard(void)
 {
 	boolean h2_scripts_level(void);
+	boolean h3_ai2_footsteps_silent(void);
 
+	/* (h3-ai2: a Halo 3 level's footsteps are not heard either, spec h3/ai-perception.md P-3) */
+	if (h3_ai2_footsteps_silent())
+		return FALSE;
 	return !rt.loaded || !h2_scripts_level() || HALO_ENV_ONCE("HALO_H2_CONSTANT_SOUND_OLD") != NULL;
 }
 
@@ -13755,7 +13775,8 @@ static void describe_object(long object_index, char *text, long size)
 			return;
 		}
 	}
-	snprintf(text, (size_t)size, "object %lx", object_index);
+	/* (h2-build10: and what it is - the audit's 05a "killed by object" deaths) */
+	snprintf(text, (size_t)size, "object %lx (%s)", object_index, tag_get_name(object->definition_index));
 }
 
 /* the unit's attacker that did it the most harm (NONE) */
@@ -16844,6 +16865,12 @@ H2_ALIGN void h2_ai_update(
 		h2_ai_game_state_reverted();
 	rt.last_update_time = game_time_get();
 	activation_watch();
+	{
+		/* (h2-build10, spec h2/combat-damage.md section 9: AI strikes, h2_ai_melee.c) */
+		void h2_ai_melee_update(void);
+
+		h2_ai_melee_update();
+	}
 	/* (tests) HALO_H2_AI_TEST_PLACE="tick:squad,squad;tick:...": those squads
 	placed as ai_place places them, at that tick of the level */
 	if (HALO_ENV_ONCE("HALO_H2_AI_TEST_PLACE"))

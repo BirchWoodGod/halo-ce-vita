@@ -607,6 +607,8 @@ H2_ALIGN static short h3w_shader(struct build *build, struct h3_spartan *sp, sho
 	sh->material.shader_specular_type = (signed char)m->specular_type;
 	sh->material.shader_lightmap_type = -1;
 	sh->material.lightmap_specular_brightness = -1.0f;
+	/* (rfix8: its render method, for the level's record of it - h3_obj8.inc) */
+	sh->h3_method_plus_one = m->render_method != NONE ? m->render_method + 1 : 0;
 	snprintf(sh->path, sizeof(sh->path), "%s", path);
 	return (short)build->shader_count++;
 }
@@ -663,6 +665,49 @@ H2_ALIGN static short h3w_digit_shader(struct build *build, struct h3_spartan *s
 		}
 	}
 	return (short)(build->h2w_digit_first + 10 * place);
+}
+
+/* (hud1, spec h3/hud-weapon-screens.md HW-4) a Halo 3 weapon's compass (the assault rifle's): eight added shaders of
+the model's compass bitmaps, "h2\shaders\compass 0..7" - h2_weapon_counter.c draws the one the holder's facing
+picks; the first's index, NONE if they cannot be made (the compass drawn as its first image then, as before) */
+H2_ALIGN static short h3w_compass_shader(struct build *build, struct h3_spartan *sp)
+{
+	long d;
+
+	if (build->h3w_compass_tried)
+		return build->h3w_compass_first;
+	build->h3w_compass_tried = TRUE;
+	build->h3w_compass_first = NONE;
+	for (d = 0; d < 8; d++)
+	{
+		if (sp->compass_bitmaps[d] == NONE)
+			return NONE;
+	}
+	if (build->shader_count + 8 > BUILD_SHADER_ROOM(build))
+		return NONE;
+	for (d = 0; d < 8; d++)
+	{
+		long b = h3w_bitmap(build, sp, sp->compass_bitmaps[d]);
+		struct shader *sh = &build->shaders[build->shader_count];
+
+		if (b == NONE)
+		{
+			build->h3w_compass_first = NONE;
+			return NONE;
+		}
+		memset(sh, 0, sizeof(*sh));
+		sh->h2_tag = NONE;
+		sh->bitmap = b;
+		sh->alpha_bitmap = sh->ripple_bitmap = sh->reflection_bitmap = NONE;
+		sh->group = 'schi';
+		sh->blend = 3;
+		sh->rendered = TRUE;
+		snprintf(sh->path, sizeof(sh->path), "h2\\shaders\\compass %ld", d);
+		if (build->h3w_compass_first == NONE)
+			build->h3w_compass_first = (short)build->shader_count;
+		build->shader_count++;
+	}
+	return build->h3w_compass_first;
 }
 
 /* a Halo 3 render model added to m (as h2w_model_add adds a Halo 2 one): its
@@ -930,6 +975,14 @@ H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model
 		still digit would lie) */
 		if (sp->materials[i].digit)
 			shaders[i] = h3w_digit_shader(build, sp, sp->materials[i].digit - 1);
+		/* (hud1: the compass - its eight images' shaders, the facing's picked as it is drawn) */
+		if (sp->materials[i].illum_only && !strcmp(sp->materials[i].name, "compass") && sp->compass_bitmaps[0] != NONE)
+		{
+			short first = h3w_compass_shader(build, sp);
+
+			if (first != NONE)
+				shaders[i] = first;
+		}
 	}
 	for (p = 0; p < sp->part_count; p++)
 	{

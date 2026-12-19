@@ -553,6 +553,17 @@ H2_ALIGN void h3_ai_fire_update(long actor_index, short state, boolean changed)
 	}
 	else
 		blend += seconds > 0.0f ? (end - start) / (TICKS_PER_SECOND * seconds) : end - start;
+	/* (h3-ai2 step 4, ACC-2: the accuracy by the time on this target, from the low bound again on a new one) */
+	{
+		boolean h3_ai2_accuracy(long actor_index, real *accuracy);
+		real accuracy;
+
+		if (h3_ai2_accuracy(actor_index, &accuracy))
+		{
+			blend = accuracy;
+			end = 1.0f;
+		}
+	}
 	if (blend < 0.0f)
 		blend = 0.0f;
 	else if (blend > end)
@@ -568,6 +579,40 @@ H2_ALIGN void h3_ai_fire_update(long actor_index, short state, boolean changed)
 		h3a.actors[absolute].pattern[i] = s->pattern_count < 2 ? s->patterns[0][i] :
 			s->patterns[0][i] * (1.0f - blend) + s->patterns[1][i] * blend;
 	}
+}
+
+/* (h3-ai2, h3_ai_round2.c) an actor's two disc patterns (its variant's source); FALSE none */
+H2_ALIGN boolean h3_ai_fire_patterns_of(long actor_index, float const **pattern0, float const **pattern1)
+{
+	struct actor_datum *actor = actor_try_and_get(actor_index);
+	struct actor_variant_definition const *variant;
+	short source;
+
+	if (!actor || !h3a.source_count || actor->meta.variant_definition_index == NONE)
+		return FALSE;
+	variant = actor_variant_definition_get(actor->meta.variant_definition_index);
+	if (variant->unused[0] != H3_AI_VARIANT_MARK || (source = (short)variant->unused[1]) < 0 || source >= h3a.source_count)
+		return FALSE;
+	*pattern0 = h3a.sources[source].patterns[0];
+	*pattern1 = h3a.sources[source].patterns[h3a.sources[source].pattern_count > 1 ? 1 : 0];
+	return TRUE;
+}
+
+/* (h3-ai3, h3_ai_round2.c) an actor's ramps for its weapon (the character's, as read: normal, heroic, legendary - start,
+end, seconds each); FALSE none */
+H2_ALIGN boolean h3_ai_fire_ramps_of(long actor_index, float const **ramps)
+{
+	struct actor_datum *actor = actor_try_and_get(actor_index);
+	struct actor_variant_definition const *variant;
+	short source;
+
+	if (!actor || !h3a.source_count || actor->meta.variant_definition_index == NONE)
+		return FALSE;
+	variant = actor_variant_definition_get(actor->meta.variant_definition_index);
+	if (variant->unused[0] != H3_AI_VARIANT_MARK || (source = (short)variant->unused[1]) < 0 || source >= h3a.source_count)
+		return FALSE;
+	*ramps = &h3a.sources[source].ramps[0][0];
+	return TRUE;
 }
 
 H2_ALIGN real const *h3_ai_fire_pattern(long actor_index)
@@ -602,7 +647,9 @@ H2_ALIGN void h3_ai_fire_log_burst(long actor_index, real distance, real origin_
 H2_ALIGN void h3_ai_fire_log_shot(long actor_index)
 {
 	struct actor_datum *actor;
+	void h3_ai1_metric_shot(long actor_index);
 
+	h3_ai1_metric_shot(actor_index);
 	if (!h3a_log() || !h3_level_direct_loaded())
 		return;
 	actor = actor_get(actor_index);
@@ -614,7 +661,9 @@ H2_ALIGN void h3_ai_fire_log_hit(long object_index, long owner_object_index, lon
 {
 	struct object_datum *object, *owner;
 	real_point3d a, b;
+	void h3_ai1_metric_hit(long object_index, long owner_object_index);
 
+	h3_ai1_metric_hit(object_index, owner_object_index);
 	if (!h3a_log() || !h3_level_direct_loaded() || !(object = object_try_and_get(object_index)) ||
 		object->object.type != _object_type_biped)
 	{
@@ -674,6 +723,12 @@ static void h3r_point_resolve(real_point3d const *point, short *cluster_index, l
 		}
 		down.k = -4.0f;
 	}
+}
+
+/* (h3_ai_round1.c, step 3: a firing position written from a task's area) */
+H2_ALIGN void h3_ai1_point_resolve(real_point3d const *point, short *cluster_index, long *surface_index)
+{
+	h3r_point_resolve(point, cluster_index, surface_index);
 }
 
 /* (as h3_campaign.c's encounter_prepare) */
@@ -893,8 +948,22 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 	struct object_datum *unit, *player_object;
 
 	h3t_actor_mark();
+	/* (h3-ai2 step 1, P-6: a command script's hold on its actor - h3_ai_round2.c) */
+	{
+		void h3_ai2_actor_orders(long actor_index);
+
+		h3_ai2_actor_orders(actor_index);
+	}
 	if (!h3a_allies_on())
 		return;
+	/* (h3-ai1 step 2/3, spec h3/ai-behaviours.md AIB-6: an ally held by a task with areas moves by its task - never this
+	ring, never put beside the player) */
+	{
+		boolean h3_ai1_actor_tasked(long actor_index);
+
+		if (h3_ai1_actor_tasked(actor_index))
+			return;
+	}
 	actor = actor_get(actor_index);
 	absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
 	if (absolute < 0 || absolute >= H3A_ALLIES_MAXIMUM)
@@ -1435,6 +1504,13 @@ H2_ALIGN static void h3a_allies_awake_update(void)
 
 	if (wanted < 0)
 		wanted = !(getenv("HALO_H3_ALLY_ACTIVE") && !atoi(getenv("HALO_H3_ALLY_ACTIVE")));
+	/* (h3-ai1 step 0, spec h3/ai-behaviours.md AIB-13: h3_ai_round1.c keeps the squads active - level-wide for allies) */
+	{
+		boolean h3_ai1_keeps_awake(void);
+
+		if (h3_ai1_keeps_awake())
+			return;
+	}
 	/* (h3-camp3: another level - its encounters are not the ones this file forced) */
 	if (h3a_allies.scenario != (void const *)scenario)
 	{
@@ -1628,6 +1704,16 @@ H2_ALIGN static void h3_ai_update_body(void)
 			platform_log("h3 ai: switches: %s (defaults: allies awake within %.0f wu, join %.0f, ledge drop provoked, berserk enemies only, "
 				"rolls by tick)", text[0] ? text : "none set", H3A_AWAKE_NEAR, H3A_JOIN);
 		}
+	}
+	{
+		void h3_ai1_update(void);
+
+		h3_ai1_update();
+	}
+	{
+		void h3_ai2_update(void);
+
+		h3_ai2_update();
 	}
 	h3a_berserk_update();
 	h3a_ledge_update();
@@ -1930,6 +2016,8 @@ void h3_ai_fire_update(long actor_index, short state, boolean changed)
 	(void)changed;
 }
 
+boolean h3_ai_fire_ramps_of(long actor_index, float const **ramps) { (void)actor_index; (void)ramps; return FALSE; }
+boolean h3_ai_fire_patterns_of(long actor_index, float const **pattern0, float const **pattern1) { (void)actor_index; (void)pattern0; (void)pattern1; return FALSE; }
 real const *h3_ai_fire_pattern(long actor_index)
 {
 	(void)actor_index;

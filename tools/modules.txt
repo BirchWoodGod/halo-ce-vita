@@ -351,6 +351,14 @@ port/linux/game/halo2/scene_pack_room.c                             modes/halo2 
 port/linux/game/halo2/scene_packs.c                                 modes/halo2       halo2
 port/linux/game/halo2/tag_relocate.c                                modes/halo2       halo2
 port/linux/game/halo2/xbox_adpcm_encoder.c                          modes/halo2       halo2
+port/linux/game/halo2/h2_ai_melee.c                                 modes/halo2       halo2
+port/linux/game/halo2/h2_ai_wander.c                                modes/halo2       halo2
+port/linux/game/halo2/h2_glass.c                                    modes/halo2       halo2
+port/linux/game/halo2/h3_ai_round1.c                                modes/halo2       halo2
+port/linux/game/halo2/h3_ai_round2.c                                modes/halo2       halo2
+port/linux/game/halo2/h3_foliage.c                                  modes/halo2       halo2
+port/linux/game/halo2/h3_sound1.c                                   modes/halo2       halo2
+port/linux/game/halo2/hud1_zoom.c                                   modes/halo2       halo2
 port/linux/game/halo2_mode.c                                        modes/halo2       port-game
 port/linux/game/halt_screen.c                                       ui                port-game
 port/linux/game/headhunter.c                                        gameplay          port-game
