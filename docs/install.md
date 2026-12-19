@@ -11,7 +11,7 @@ Get the latest release from the [Releases page](https://github.com/ChupathingyCE
 | Platform | Download | Notes |
 | --- | --- | --- |
 | Windows (64-bit) | `chupathingyce-windows64-release.zip` | Windows 10 or later, 64-bit. |
-| Windows (32-bit) | `chupathingyce-windows-release.zip` | Windows 10 or later, 64-bit. On a 32-bit Windows PC, use [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases). |
+| Windows (32-bit) | `chupathingyce-windows-release.zip` | 64-bit Windows 10 or later. On a 32-bit Windows PC, use [Chupathingy32](https://github.com/ChupathingyCE/chupathingy32/releases). |
 | Linux (64-bit), AppImage | `chupathingyce-linux64-release.AppImage` | One file: make it executable and run it. glibc 2.31 or later. Updates itself. |
 | Linux (64-bit) | `chupathingyce-linux64-release.zip` | glibc 2.31 or later (Debian 11, Ubuntu 20.04). Brings its own SDL3. See [port/linux/README.md](../port/linux/README.md). |
 | Linux (32-bit, older systems) | `chupathingyce-linux-release.zip` | glibc 2.31 or later (32-bit). Brings its own SDL3. See [port/linux/README.md](../port/linux/README.md). |
@@ -21,8 +21,8 @@ Get the latest release from the [Releases page](https://github.com/ChupathingyCE
 
 The program is `chupathingy.exe` on Windows and `chupathingy` on Linux and
 FreeBSD. Until 0.9.0 it was `halo.exe` and `halo`. 0.9.0 and 0.9.1 also had a
-small `halo.exe` (`halo` on Linux and FreeBSD) that started `chupathingy`;
-0.9.2 has none. It removes that small one if it is still in the folder,
+small `halo.exe` (`halo` on Linux and FreeBSD) that started `chupathingy`.
+Since 0.9.2 there is none. It removes that small one if it is still in the folder,
 and an old game of ours left there as `halo.exe`, but never any other
 `halo.exe`, such as Halo PC's own. Point any shortcut,
 script or Steam entry that starts `halo.exe` or `halo` at `chupathingy.exe`
@@ -32,7 +32,10 @@ The game checks for new releases when it starts and asks before updating. The Li
 The Windows and Linux builds are for x86 and x64 PCs; there are no ARM builds of
 the game for them yet.
 
-Your graphics need OpenGL 3.3 or later (OpenGL ES 3 on Android).
+The 64-bit builds draw with Direct3D 12 on Windows, Metal on a Mac and Vulkan on
+Linux, FreeBSD and Android. OpenGL 3.3 (OpenGL ES 3 on Android) is the fallback,
+one choice away on the setup screen's **RENDERER** row. The 32-bit builds use
+OpenGL.
 
 The builds aren't code signed yet, so the first start on Windows and on a
 Mac needs one extra step. See [Getting started](#getting-started).
@@ -144,7 +147,8 @@ setup screen's SETTINGS has a PATHS tab that shows each folder.
 The maps are in `assets_halo` in that folder: the Xbox maps in
 `assets_halo/maps`, and each other kind of map in a folder of its own beside
 them ([docs/maps.md](maps.md#the-data-folder)). Stubbs the Zombie's go in
-`assets_stubbs/maps`. Before 0.9.3 these were `maps`, `maps_ce` and so on, next
+`assets_stubbs/maps`, and **ADD SHADOWRUN MAPS** puts the Shadowrun prototype's
+in `assets_shadowrun`, `assets_shadowrun_2005` and `assets_shadowrun_r6` ([Stubbs](stubbs.md), [Shadowrun](shadowrun.md)). Before 0.9.3 these were `maps`, `maps_ce` and so on, next
 to each other. The first start of 0.9.3 moves them into `assets_halo` and
 `assets_stubbs`, without copying or deleting anything, leaves a link at each
 old name so older versions sharing the folder still find the maps, and lists

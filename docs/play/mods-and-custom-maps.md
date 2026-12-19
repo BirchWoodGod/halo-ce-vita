@@ -2,7 +2,7 @@
 
 Chupathingy plays twenty years of community maps and mods next to the Xbox game. Your Xbox maps are still needed for all of them. Retail maps and game files are never downloaded or included: you bring your own.
 
-Each kind of map has its own folder in `assets_halo` ([Your maps](your-maps.md#what-goes-where)). In the map lists, they show after the Xbox maps with a tag: **CE**, **MD**, **PC**, **MCC** or the map pack's.
+Each kind of map has its own folder in `assets_halo` ([Your maps](your-maps.md#what-goes-where)). In the map lists, they show after the Xbox maps (**XBX**) with a tag: **HCE** for Custom Edition, **HMD** for HaloMD, **GBX** for Halo PC, **MCC**, or the map pack's own, such as **CE+X**.
 
 The map lists have rows at the top to search, show one kind of map, and sort.
 
@@ -76,3 +76,10 @@ The `mods` folder in the data folder holds sound mods: music packs, weapon sound
 ## Forge
 
 Forge lets you build your own layouts of the multiplayer maps and campaign missions. It's on by default on computers: **FORGE** in the Delta Guide's **SETTINGS > GAME** turns it off. Forge games are local only. See [forge.md](../forge.md).
+
+## Other games
+
+Two more games run on the same engine. You need your own copy of each, and both are off until you pick them on the setup screen's **PLAY** page.
+
+- **Stubbs the Zombie**: early. Put your Stubbs Xbox maps in `assets_stubbs/maps`. See [stubbs.md](../stubbs.md).
+- **Shadowrun**: FASA's unreleased prototype. Add your maps with **ADD SHADOWRUN MAPS** on the setup screen's **MAPS** page. See [shadowrun.md](../shadowrun.md).
