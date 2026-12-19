@@ -23,7 +23,8 @@ PE = "main_menu/settings_select/player_setup/player_profile_edit"
 UPDATE_CHANNEL_HELP = "Testing gets new features first and may have bugs. Going back waits for the next release."
 YES_NO = [("YES", "true"), ("NO", "false")]
 ON_OFF = [("ON", "true"), ("OFF", "false")]
-SENSITIVITIES = [(f"{value:g}", f"{value:g}") for value in (0.1, 0.15, 0.25, 0.4, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4)]
+# the mouse's: 0.1 to 4 in steps of 0.05 (port/linux/src/settings_rows.c)
+SENSITIVITIES = [(f"{step / 20:g}", f"{step / 20:g}") for step in range(2, 81)]
 VOLUMES = [(str(step), f"{step / 10:g}") for step in range(11)]
 # how fast a zoomed view turns, on top of the zoom's own slowing
 # (5% steps, #1422; a value set by hand between them shows as the nearest)
