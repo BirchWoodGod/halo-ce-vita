@@ -199,6 +199,15 @@ static long player_of_object(
 		return NONE;
 	if (unit->unit.player_index != NONE)
 		return unit->unit.player_index;
+	/* (a vehicle: its gun's, the gunner's, else its driver's; a Warthog's
+	gun fires as the vehicle, and its gunner deals the hits) */
+	if (unit->unit.gunner_object_index != NONE)
+	{
+		struct unit_datum *gunner = unit_try_and_get(unit->unit.gunner_object_index);
+
+		if (gunner && gunner->unit.player_index != NONE)
+			return gunner->unit.player_index;
+	}
 	if (unit->unit.driver_object_index != NONE)
 	{
 		struct unit_datum *driver = unit_try_and_get(unit->unit.driver_object_index);
