@@ -378,6 +378,12 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 		"What a kills_per_minute flag does: 0 nothing, 1 kick, 2 ban" },
 	{ "flag_ban_minutes", SERVER_FIELD_INTEGER, 0, 525600, "HALO_DEDICATED_FLAG_BAN_MINUTES",
 		"How long a flag's ban lasts, in minutes (0: for ever)" },
+	{ "team_damage_kick", SERVER_FIELD_INTEGER, 0, SERVER_SETTINGS_MAXIMUM_TEAM_DAMAGE_KICK,
+		"HALO_DEDICATED_TEAM_DAMAGE_KICK", "Hits on teammates in a game that kick a player, warned one short of it; "
+		"a second kick in a day bans for 30 minutes (0: off)" },
+	{ "reserved_names", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_RESERVED_NAMES",
+		"Refuse names that pass for the server's: BOT or SERVER as a word, its bots' names, its own name, "
+		"reserved_names.txt's" },
 };
 
 /* ---------- private code */

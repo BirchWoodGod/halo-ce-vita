@@ -1800,6 +1800,30 @@ static void test_names(void)
 	}
 }
 
+/* the reserved names' words (server_names_has_word) */
+static void test_name_words(void)
+{
+	CHECK(server_names_has_word_text("BOT_SLAYER", "bot"));
+	CHECK(server_names_has_word_text("BOT_SERVER", "bot"));
+	CHECK(server_names_has_word_text("BOT_SERVER", "server"));
+	CHECK(server_names_has_word_text("[bot] Sarge", "bot"));
+	CHECK(server_names_has_word_text("Sarge (BOT)", "bot"));
+	CHECK(server_names_has_word_text("B0T", "bot"));
+	CHECK(server_names_has_word_text("bot7", "bot"));
+	CHECK(server_names_has_word_text("|BOT|", "bot"));
+	CHECK(server_names_has_word_text("SERV3R", "server"));
+	CHECK(server_names_has_word_text("The Server", "server"));
+	CHECK(server_names_has_word_text("\xef\xbc\xa2\xef\xbc\xaf\xef\xbc\xb4", "bot"));
+	CHECK(!server_names_has_word_text("Robot", "bot"));
+	CHECK(!server_names_has_word_text("Abbott", "bot"));
+	CHECK(!server_names_has_word_text("Bottle", "bot"));
+	CHECK(!server_names_has_word_text("R0B0T", "bot"));
+	CHECK(!server_names_has_word_text("Servers", "server"));
+	CHECK(!server_names_has_word_text("Observer", "server"));
+	CHECK(!server_names_has_word_text("", "bot"));
+	CHECK(!server_names_has_word_text("bot", ""));
+}
+
 /* a name (ASCII or UTF-8) as code points, against a name rule */
 static int name_rule_matches(const char *rule, const char *name)
 {
@@ -2603,6 +2627,7 @@ int main(int argc, char **argv)
 	test_match_admission();
 	test_match_room();
 	test_names();
+	test_name_words();
 	test_name_rules();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

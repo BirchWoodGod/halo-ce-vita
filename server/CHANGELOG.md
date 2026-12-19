@@ -21,6 +21,12 @@ gets "No server changes listed." Each version with release notes in
   speed hack: its game runs at 60/50 of time, which the server now allows
   for an Xbox. Real speed hacks, on an Xbox or anything else, are still
   caught.
+- Reserved names: a player can't take a name that passes for the server's
+  (BOT or SERVER as a word, its bots' names, its own name, or a name in
+  `reserved_names.txt`). They are told why and kicked, as the name filter
+  kicks. On by default; `reserved_names = false` turns it off.
+- `team_damage_kick`: hits on teammates in one game that kick a player,
+  warned one short of it, as `betrayal_kick` does for kills. Off by default.
 - The combat log: each kill (the weapon, distance, time to kill, shots and
   hits, the aim just before) and each player's minute (accuracy, headshots,
   fire rate against the weapon's), every join and leave, each machine's
