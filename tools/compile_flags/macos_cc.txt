@@ -445,6 +445,7 @@ flags: --target=arm64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -fn
   build/macos/lp64/port/linux/game/tag_validate.c -> build/macos/obj-arm64/port/linux/game/tag_validate.o
   build/macos/lp64/port/linux/game/tag_validate_report.c -> build/macos/obj-arm64/port/linux/game/tag_validate_report.o
   build/macos/lp64/port/linux/game/team_change.c -> build/macos/obj-arm64/port/linux/game/team_change.o
+  build/macos/lp64/port/linux/game/titles.c -> build/macos/obj-arm64/port/linux/game/titles.o
   build/macos/lp64/port/linux/game/touch_game.c -> build/macos/obj-arm64/port/linux/game/touch_game.o
   build/macos/lp64/port/linux/game/ui_map_list.c -> build/macos/obj-arm64/port/linux/game/ui_map_list.o
   build/macos/lp64/port/linux/game/view_dark.c -> build/macos/obj-arm64/port/linux/game/view_dark.o
@@ -1846,6 +1847,7 @@ flags: --target=x86_64-apple-macos13.0 -fms-extensions -fshort-wchar -fcommon -f
   build/macos/lp64/port/linux/game/tag_validate.c -> build/macos/obj-x86_64/port/linux/game/tag_validate.o
   build/macos/lp64/port/linux/game/tag_validate_report.c -> build/macos/obj-x86_64/port/linux/game/tag_validate_report.o
   build/macos/lp64/port/linux/game/team_change.c -> build/macos/obj-x86_64/port/linux/game/team_change.o
+  build/macos/lp64/port/linux/game/titles.c -> build/macos/obj-x86_64/port/linux/game/titles.o
   build/macos/lp64/port/linux/game/touch_game.c -> build/macos/obj-x86_64/port/linux/game/touch_game.o
   build/macos/lp64/port/linux/game/ui_map_list.c -> build/macos/obj-x86_64/port/linux/game/ui_map_list.o
   build/macos/lp64/port/linux/game/view_dark.c -> build/macos/obj-x86_64/port/linux/game/view_dark.o

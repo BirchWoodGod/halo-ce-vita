@@ -55,6 +55,7 @@ with it under the lock.
 #ifdef HALO_DELTA_PEER_IDENTITY
 #include "identity.h"
 #include "networks_game.h"
+#include "titles.h"
 #endif
 
 #include <stdarg.h>
@@ -2925,7 +2926,9 @@ static void announce(const char *invite, const struct hosted_game *game)
 	snprintf(text, sizeof(text), "%d", game->score_limit);
 	form_add(form, sizeof(form), "score_limit", text);
 	form_add(form, sizeof(form), "teams", game->teams ? "1" : "0");
-	snprintf(text, sizeof(text), "%d", delta_legacy_announce());
+	/* (another title's game with the closed bit: no Halo build lists it,
+	titles.h) */
+	snprintf(text, sizeof(text), "%u", title_advertised_version((unsigned int)delta_legacy_announce()));
 	form_add(form, sizeof(form), "version", text);
 	host_fields(form, sizeof(form), game);
 	/* (a dedicated server's playlist, as its host names it: HALO_PLAYLIST_ID,
@@ -3317,6 +3320,10 @@ static int parse_game(char *line, struct browser_game *game)
 		if (strlen(fields[18]) <= 8 && fields[18][strspn(fields[18], "0123456789abcdefABCDEF")] == 0)
 			game->capabilities = strtoul(fields[18], NULL, 16);
 	}
+	/* (another title's game is closed to this copy, and its own title's
+	open, by what it says: its engine and capabilities, titles.h) */
+	game->version = (unsigned short)titles_version_for(game->version,
+		titles_listed_title(game->engine, game->capabilities), title_current());
 	/* (then an Xbox map pack's map's name and its pack's, printable ASCII:
 	the menus draw them as they are) */
 	if (count >= 21)

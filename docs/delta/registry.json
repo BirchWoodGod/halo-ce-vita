@@ -575,7 +575,7 @@
     ],
     "closed_bit": {
       "value": 32768,
-      "meaning": "a GOAT H1 host closed to other builds sets bit 15 of its version: closed, never joinable"
+      "meaning": "a GOAT H1 host closed to other builds sets bit 15 of its version: closed, never joinable. A Chupathingy host of any title but Halo 1 (titles) sets it too; a copy of the same title reads it off by the title the listing already says (port/linux/include/titles.h)"
     },
     "modded_range": {
       "from": 65280,
@@ -589,6 +589,18 @@
     "system_link_search": 5151,
     "delta_peer": 5160,
     "map_share_tcp": 5153
+  },
+  "titles": {
+    "status": "internal",
+    "description": "which game a copy plays (port/linux/include/titles.h). One Delta profile plays every title; each title keeps its own lists, games and stats. Not said, or 0: Halo 1. Numbers are never reused",
+    "rows": [
+      { "value": 0, "key": "unknown", "meaning": "not said: read as halo1" },
+      { "value": 1, "key": "halo1", "meaning": "Halo: Combat Evolved, every content family (Xbox maps, CE+ Xbox, the packs, Custom Edition, HaloMD, Halo PC, MCC's Halo 1 maps, SPV3)" },
+      { "value": 2, "key": "halo2", "meaning": "Project Ark (Halo 2): the ark mode" },
+      { "value": 3, "key": "halo3", "meaning": "Project Ark (Halo 3): the halo3 mode" },
+      { "value": 4, "key": "stubbs", "meaning": "Stubbs the Zombie: the stubbs mode" },
+      { "value": 5, "key": "shadowrun", "meaning": "the Shadowrun prototype: the s mode, and the Shadowthingy Xbox build" }
+    ]
   },
   "xbox_title_id": {
     "value": "0x43480001",

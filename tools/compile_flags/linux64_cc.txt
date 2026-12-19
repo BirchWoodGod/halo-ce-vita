@@ -445,6 +445,7 @@ flags: --target=x86_64-linux-gnu -march=x86-64 --sysroot=build/linux64/third_par
   build/linux64/lp64/port/linux/game/tag_validate.c -> build/linux64/obj/port/linux/game/tag_validate.o
   build/linux64/lp64/port/linux/game/tag_validate_report.c -> build/linux64/obj/port/linux/game/tag_validate_report.o
   build/linux64/lp64/port/linux/game/team_change.c -> build/linux64/obj/port/linux/game/team_change.o
+  build/linux64/lp64/port/linux/game/titles.c -> build/linux64/obj/port/linux/game/titles.o
   build/linux64/lp64/port/linux/game/touch_game.c -> build/linux64/obj/port/linux/game/touch_game.o
   build/linux64/lp64/port/linux/game/ui_map_list.c -> build/linux64/obj/port/linux/game/ui_map_list.o
   build/linux64/lp64/port/linux/game/view_dark.c -> build/linux64/obj/port/linux/game/view_dark.o
