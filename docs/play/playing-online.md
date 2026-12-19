@@ -29,9 +29,11 @@ These steps use the Chupathingy menus, the default. The **MULTIPLAYER** menu has
 
 You can also see every game on [stats.chupathingy.org](https://stats.chupathingy.org) and press **Join** there.
 
-## Find a game (matchmaking)
+## Find a game (matchmaking, beta)
 
-1. From the main menu, pick **MULTIPLAYER**, then **FIND GAME**.
+Matchmaking is in beta. You don't need to sign in to Delta to use it.
+
+1. From the main menu, pick **MULTIPLAYER**, then **FIND GAME (BETA)**.
 2. Pick a playlist. The game searches for players and joins the match it finds.
 3. Pick **CANCEL** to stop searching. **B** goes back, and the search goes on.
 
