@@ -713,9 +713,15 @@ void unit_notify_impulse_sound(
 	ai_communication_packet_new(&speech_item.ai);
 	unit_speak(unit_index, play_type, &speech_item);
 
+	/* port: a dead unit refuses all but its death cry (unit_speak), so when
+	a script plays a sound on a body (sound_impulse_start with a unit killed
+	since) the speech below is not this sound's. The retail game, with its
+	asserts compiled out, carries on and marks that speech as played; so
+	does this, where the assert halted the game. */
 	match_assert(
 		"c:\\halo\\SOURCE\\units\\unit_dialogue.c",
 		406,
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ||
 		unit->unit.speech.current.sound_definition_index == sound_definition_index);
 
 	/* port: not the sound manager's index (below) */

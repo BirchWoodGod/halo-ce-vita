@@ -14,7 +14,8 @@ stands here. The player flow it follows: workshop-flow.md.
 - The right pane is the chosen item's page: its title, kind, size, author,
   where it stands, picture, the author's whole description (it scrolls)
   and a line over its buttons. The buttons are fixed by where the item
-  stands: GET; CANCEL while getting it; RETRY once that failed; STORE when
+  stands: GET; STOP while getting it (CANCEL where Steam itself gets it);
+  RESUME and DELETE once stopped; RETRY once that failed; STORE when
   the account doesn't own MCC; PLAY and REMOVE once installed (UPDATE
   between them when Steam has a newer one). An item Steam itself installed
   has OPEN IN STEAM in REMOVE's place (workshop_decisions.h).
@@ -137,6 +138,8 @@ enum
 {
 	_page_not_installed,
 	_page_getting,
+	/* the game's own download stopped partway: its part kept */
+	_page_stopped,
 	_page_failed,
 	_page_needs_mcc,
 	_page_installed,
@@ -149,6 +152,8 @@ enum
 {
 	_option_get,
 	_option_cancel,
+	_option_resume,
+	_option_discard,
 	_option_retry,
 	_option_store,
 	_option_play,
@@ -172,6 +177,7 @@ enum
 {
 	_confirm_none,
 	_confirm_remove,
+	_confirm_discard,
 };
 
 static struct
@@ -422,6 +428,8 @@ static short page_state(struct workshop_browser_item const *item, short view)
 	}
 	if (item->steam_error[0])
 		return !strcmp(item->steam_error, "Not owned") ? _page_needs_mcc : _page_failed;
+	if (item->state == WORKSHOP_ITEM_STOPPED)
+		return _page_stopped;
 	if (item->state == WORKSHOP_ITEM_WAITING || item->state == WORKSHOP_ITEM_DOWNLOADING ||
 		item->state == WORKSHOP_ITEM_INSTALLING)
 	{
@@ -433,7 +441,7 @@ static short page_state(struct workshop_browser_item const *item, short view)
 /* a failure in the player's words: the downloader's, as few as there are */
 static char const *failure_word(char const *error)
 {
-	static char const *const kept[] = { "Offline", "Disk full", "Too large", "Not owned" };
+	static char const *const kept[] = { "Offline", "Steam busy", "Disk full", "Too large", "Not owned" };
 	short index;
 
 	for (index = 0; index < (short)NUMBEROF(kept); index++)
@@ -495,8 +503,15 @@ static short options_of(struct workshop_browser_item const *item, short view, sh
 	case _page_getting:
 		options[count++] = _option_cancel;
 		break;
+	case _page_stopped:
+		options[count++] = _option_resume;
+		if (workshop_browser_part_kept(view))
+			options[count++] = _option_discard;
+		break;
 	case _page_failed:
 		options[count++] = _option_retry;
+		if (workshop_browser_part_kept(view))
+			options[count++] = _option_discard;
 		break;
 	case _page_needs_mcc:
 		options[count++] = _option_store;
@@ -530,7 +545,10 @@ static char const *option_label(short view, short option)
 	switch (option)
 	{
 	case _option_get: return "GET";
-	case _option_cancel: return "CANCEL";
+	/* (the game's own download keeps its part: STOP; Steam's own: CANCEL) */
+	case _option_cancel: return workshop_browser_link_offered() ? "STOP" : "CANCEL";
+	case _option_resume: return "RESUME";
+	case _option_discard: return "DELETE";
 	case _option_retry: return "RETRY";
 	case _option_store: return "STORE";
 	case _option_play: return "PLAY";
@@ -804,12 +822,15 @@ void guide_workshop_link_modal_press(void)
 	int link;
 
 	/* (a question: the left button CANCEL, the right its yes) */
-	if (workshop_view.confirm == _confirm_remove)
+	if (workshop_view.confirm == _confirm_remove || workshop_view.confirm == _confirm_discard)
 	{
 		short view = view_of(workshop_view.confirm_id);
 
-		if (workshop_view.modal_option && view != NONE && workshop_browser_remove(view))
+		if (workshop_view.modal_option && view != NONE && (workshop_view.confirm == _confirm_remove ?
+			workshop_browser_remove(view) : workshop_browser_discard(view)))
+		{
 			workshop_view.option = 0;
+		}
 		confirm_close();
 		return;
 	}
@@ -995,7 +1016,7 @@ static void modal_button(struct guide_rect box, char const *word, boolean on, sh
 void guide_workshop_link_modal_render(float left, float top, float right, float bottom,
 	void (*target)(float x0, float y0, float x1, float y1, short kind, short index))
 {
-	char text[256], error[24], status[48], question[96], line[160];
+	char text[256], error[24], status[48], question[96], line[WORKSHOP_BROWSER_TITLE_SIZE + 64];
 	int link = steam_link_poll(text, sizeof(text), error, sizeof(error));
 	boolean asking = workshop_view.confirm != _confirm_none || unlink_asked();
 	struct guide_rect area = { left, top, right - left, bottom - top };
@@ -1020,7 +1041,7 @@ void guide_workshop_link_modal_render(float left, float top, float right, float 
 		int count, index;
 		char const *yes;
 
-		if (workshop_view.confirm == _confirm_remove)
+		if (workshop_view.confirm == _confirm_remove || workshop_view.confirm == _confirm_discard)
 		{
 			char shown[WORKSHOP_BROWSER_TITLE_SIZE];
 
@@ -1030,9 +1051,18 @@ void guide_workshop_link_modal_render(float left, float top, float right, float 
 				snprintf(shown, sizeof(shown), "this item");
 			for (length = strlen(shown); length > 0 && shown[length - 1] == ' '; length--)
 				shown[length - 1] = 0;
-			snprintf(question, sizeof(question), "Remove %s?", shown);
-			snprintf(line, sizeof(line), "Its files are deleted.");
-			yes = "REMOVE";
+			if (workshop_view.confirm == _confirm_remove)
+			{
+				snprintf(question, sizeof(question), "Remove %s?", shown);
+				snprintf(line, sizeof(line), "Its files are deleted.");
+				yes = "REMOVE";
+			}
+			else
+			{
+				snprintf(question, sizeof(question), "Delete the download?");
+				snprintf(line, sizeof(line), "The part of %s downloaded so far is deleted.", shown);
+				yes = "DELETE";
+			}
 		}
 		else
 		{
@@ -1194,6 +1224,7 @@ static void option_run(short option)
 	switch (option)
 	{
 	case _option_get:
+	case _option_resume:
 	case _option_old_subscribe:
 		/* (not linked: the sign-in window, and the item once it's scanned) */
 		if (link_needed())
@@ -1208,6 +1239,13 @@ static void option_run(short option)
 	case _option_cancel:
 		workshop_browser_cancel(view);
 		workshop_view.option = 0;
+		return;
+	case _option_discard:
+		/* (asked first, the focus on CANCEL) */
+		workshop_view.confirm = _confirm_discard;
+		workshop_view.modal_option = 0;
+		snprintf(workshop_view.confirm_id, sizeof(workshop_view.confirm_id), "%s", item->id);
+		snprintf(workshop_view.confirm_title, sizeof(workshop_view.confirm_title), "%s", item->title);
 		return;
 	case _option_retry:
 		if (link_needed())
@@ -1273,6 +1311,7 @@ static unsigned int state_color(short state)
 	case _page_installed:
 	case _page_update: return COLOR_INSTALLED;
 	case _page_getting:
+	case _page_stopped:
 	case _page_updating:
 	case _page_failed:
 	case _page_needs_mcc: return COLOR_WAITING;
@@ -1285,6 +1324,7 @@ static char const *state_word(short state)
 	switch (state)
 	{
 	case _page_getting: return "Getting";
+	case _page_stopped: return "Stopped";
 	case _page_failed: return "Failed";
 	case _page_needs_mcc: return "Needs MCC";
 	case _page_installed: return "Installed";
@@ -2044,7 +2084,9 @@ static char const *page_note(struct workshop_browser_item const *item, short vie
 
 		workshop_browser_size_text((long long)item->downloaded, done, sizeof(done));
 		workshop_browser_size_text((long long)item->total, total, sizeof(total));
-		snprintf(line, (size_t)size, "%s %d%% - %s of %s", state == _page_updating ? "Updating" : "Getting",
+		/* (a chunk being tried again: Retrying, not a failure yet) */
+		snprintf(line, (size_t)size, "%s %d%% - %s of %s", item->retrying ? "Retrying..." :
+			state == _page_updating ? "Updating" : "Getting",
 			(int)(item->downloaded * 100 / item->total), done[0] ? done : "0 MB", total);
 		*bar = (float)item->downloaded / (float)item->total;
 		*bar = *bar < 0 ? 0 : *bar > 1 ? 1 : *bar;

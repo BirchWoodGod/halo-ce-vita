@@ -166,6 +166,7 @@ debug output, frames) are observations and stay cited. */
 #undef free
 #undef realloc
 #undef calloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 /* (the Vita tier: what a level's build allocates is the builder's own
 heap's, not the C heap's - h2_build_heap.h) */
@@ -5275,7 +5276,7 @@ H2_ALIGN static void squad_place(short h2_squad, short count, short location)
 			return;
 		squad->min_count = squad->max_count = location_place_count(s, squad, location);
 		squad->starting_locations.count = 1;
-		squad->starting_locations.address = TAG_BLOCK_GET_ELEMENT(&locations, location, struct actor_starting_location);
+		squad->starting_locations.address = XBOX_ADDRESS(TAG_BLOCK_GET_ELEMENT(&locations, location, struct actor_starting_location));
 		encounter_create(s->encounter, NONE, s->squad);
 		squad->starting_locations = locations;
 	}
@@ -5339,7 +5340,7 @@ H2_ALIGN static void squad_place(short h2_squad, short count, short location)
 			available[k / 32] &= ~(1UL << (k % 32));
 			squad->min_count = squad->max_count = location_place_count(s, squad, k);
 			squad->starting_locations.count = 1;
-			squad->starting_locations.address = TAG_BLOCK_GET_ELEMENT(&locations, k, struct actor_starting_location);
+			squad->starting_locations.address = XBOX_ADDRESS(TAG_BLOCK_GET_ELEMENT(&locations, k, struct actor_starting_location));
 			encounter_create(s->encounter, NONE, s->squad);
 			squad->starting_locations = locations;
 			squad->min_count = minimum;
@@ -6362,8 +6363,8 @@ H2_ALIGN static short encounter_order_page_in(short encounter_index, short order
 			return NONE;
 		}
 		if (count)
-			memcpy(fp_pool[encounter_index], encounter->firing_positions.address, sizeof(struct firing_position_definition) * (size_t)count);
-		encounter->firing_positions.address = fp_pool[encounter_index];
+			memcpy(fp_pool[encounter_index], H2_XP(encounter->firing_positions.address), sizeof(struct firing_position_definition) * (size_t)count);
+		encounter->firing_positions.address = H2_XA(fp_pool[encounter_index]);
 		rt.pool_owned[encounter_index] = TRUE;
 	}
 	/* (the order's areas' positions, in its areas' order - as the builder's order_positions) */
@@ -6717,7 +6718,7 @@ H2_ALIGN static void ai_vehicle_enter_evaluate(short function_index, long thread
 			char const *labels[2];
 			short actor_count = actors_of(a[0], actors, RT_MAXIMUM_ACTORS), n;
 
-			labels[0] = count > 2 && a[2] != NONE && a[2] ? (char const *)a[2] : "";
+			labels[0] = count > 2 && a[2] != NONE && a[2] ? (char const *)xbox_pointer(a[2]) : "";
 			labels[1] = NULL;
 			for (n = 0; n < actor_count; n++)
 			{
@@ -8048,8 +8049,8 @@ H2_ALIGN static void object_damage_damage_section_evaluate(short function_index,
 	{
 		extern boolean h2_vehicle_damage_section(long vehicle_index, char const *name);
 
-		if (argument_real(a[2]) >= 0.999f && !h2_vehicle_damage_section(a[0], (char const *)a[1]))
-			platform_log("h2 ai: %s has no damage section %s", tag_get_name(object->definition_index), (char const *)a[1]);
+		if (argument_real(a[2]) >= 0.999f && !h2_vehicle_damage_section(a[0], (char const *)xbox_pointer(a[1])))
+			platform_log("h2 ai: %s has no damage section %s", tag_get_name(object->definition_index), (char const *)xbox_pointer(a[1]));
 	}
 	else if (object && argument_real(a[2]) >= 0.999f &&
 		!TEST_FLAG(_object_mask_unit, object->object.type) && object->object.type != _object_type_vehicle)
@@ -8141,9 +8142,9 @@ H2_ALIGN static void object_set_permutation_evaluate(short function_index, long 
 	{
 		struct object_definition *definition = object_definition_get(object->definition_index);
 		struct model *model = definition->object.model.index != NONE ? model_definition_get(definition->object.model.index) : NULL;
-		short region = model ? model_region_find(model, (char const *)a[1]) : NONE;
+		short region = model ? model_region_find(model, (char const *)xbox_pointer(a[1])) : NONE;
 		short permutation = region != NONE ? model_permutation_find(TAG_BLOCK_GET_ELEMENT(&model->regions, region, struct model_region),
-			((char const *)a[2])[0] ? (char const *)a[2] : "none") : NONE;
+			((char const *)xbox_pointer(a[2]))[0] ? (char const *)xbox_pointer(a[2]) : "none") : NONE;
 
 		if (permutation != NONE)
 			object_region_permutation_set(a[0], region, (byte)permutation);
@@ -8170,7 +8171,7 @@ H2_ALIGN static void object_set_region_state_evaluate(short function_index, long
 	{
 		struct object_definition *definition = object_definition_get(object->definition_index);
 		struct model *model = definition->object.model.index != NONE ? model_definition_get(definition->object.model.index) : NULL;
-		short region = model ? model_region_find(model, (char const *)a[1]) : NONE;
+		short region = model ? model_region_find(model, (char const *)xbox_pointer(a[1])) : NONE;
 
 		if (region != NONE)
 		{
@@ -8198,7 +8199,7 @@ H2_ALIGN static void unit_set_emotional_state_evaluate(short function_index, lon
 	if (!a)
 		return;
 	if (count > 3 && a[0] != NONE && a[1])
-		h2_cinematics_emotion(a[0], (char const *)a[1], argument_real(a[2]), (long)(short)a[3]);
+		h2_cinematics_emotion(a[0], (char const *)xbox_pointer(a[1]), argument_real(a[2]), (long)(short)a[3]);
 	hs_return(thread_index, 0);
 	(void)function_index;
 }
@@ -8227,7 +8228,7 @@ H2_ALIGN static void object_set_variant_evaluate(short function_index, long thre
 		return;
 	if (count > 1 && a[0] != NONE && a[1] && object_try_and_get(a[0]))
 	{
-		short variant = variant_find(a[0], (char const *)a[1]);
+		short variant = variant_find(a[0], (char const *)xbox_pointer(a[1]));
 
 		if (variant != NONE)
 			h2_ai_object_variant(a[0], variant);
@@ -8827,7 +8828,7 @@ H2_ALIGN static short cs_play_line_step(struct rt_command_script *c, struct rt_c
 	if (action->started == NONE)
 	{
 		long speaker = c && actor_alive(c->actor_index) ? actor_get(c->actor_index)->meta.unit_index : NONE;
-		short ticks = dialogue_play(action->count > 0 ? (char const *)action->arguments[0] : NULL, speaker);
+		short ticks = dialogue_play(action->count > 0 ? (char const *)xbox_pointer(action->arguments[0]) : NULL, speaker);
 
 		action->started = game_time_get();
 		action->arguments[1] = ticks;
@@ -8855,14 +8856,14 @@ H2_ALIGN static void play_line_evaluate(short function_index, long thread_index,
 		return;
 	if (function && !strcmp(function->name, "ai_play_line_on_object"))
 	{
-		line = count > 1 ? (char const *)a[1] : NULL;
+		line = count > 1 ? (char const *)xbox_pointer(a[1]) : NULL;
 		speaker = a[0];
 	}
 	else if (count > 1)
 	{
 		short actor_count = actors_of(a[0], actors, RT_MAXIMUM_ACTORS), k;
 
-		line = (char const *)a[1];
+		line = (char const *)xbox_pointer(a[1]);
 		for (k = 0; k < actor_count && speaker == NONE; k++)
 		{
 			if (actor_alive(actors[k]))
@@ -13467,7 +13468,7 @@ H2_ALIGN static void ai_trigger_test_evaluate(short function_index, long thread_
 		if (count > 0 && function && (function->parameter_count <= 0 || function->parameter_types[0] == _hs_type_string) &&
 			(unsigned long)a[0] >= 0x10000UL && a[0] != NONE)
 		{
-			snprintf(name, sizeof(name), "%s", (char const *)a[0]);
+			snprintf(name, sizeof(name), "%s", (char const *)xbox_pointer(a[0]));
 			for (k = 0; k < rt.trigger_count && trigger == NONE; k++)
 			{
 				if (!strcmp(rt.triggers[k].name, name))
@@ -14148,7 +14149,7 @@ H2_ALIGN static void ai_scene_evaluate(short function_index, long thread_index, 
 		return;
 	for (k = 0; count > 0 && (unsigned long)a[0] >= 0x10000UL && a[0] != NONE && k < rt.scene_table_count; k++)
 	{
-		if (!strcmp(rt.scene_table[k].name, (char const *)a[0]))
+		if (!strcmp(rt.scene_table[k].name, (char const *)xbox_pointer(a[0])))
 		{
 			scene_index = k;
 			scene = &rt.scene_table[k];
@@ -14249,7 +14250,7 @@ H2_ALIGN static void cs_switch_evaluate(short function_index, long thread_index,
 
 		for (k = 0; k < scene->role_count && k < c->role_count; k++)
 		{
-			if (!strcmp(scene->role_names[k], (char const *)a[0]) && c->roles[k] != c->actor_index && actor_alive(c->roles[k]) &&
+			if (!strcmp(scene->role_names[k], (char const *)xbox_pointer(a[0])) && c->roles[k] != c->actor_index && actor_alive(c->roles[k]) &&
 				!command_script_of_actor(c->roles[k]))
 			{
 				actor_guard_refresh(c->actor_index);
@@ -14577,7 +14578,7 @@ H2_ALIGN static short cs_custom_animation_step(struct rt_command_script *c, stru
 	if (action->started == NONE)
 	{
 		action->started = game_time_get();
-		if (!h2_cinematics_object_animation(unit, action->arguments[0], action->arguments[1] ? (char const *)action->arguments[1] : "", NONE, NONE, FALSE))
+		if (!h2_cinematics_object_animation(unit, action->arguments[0], action->arguments[1] ? (char const *)xbox_pointer(action->arguments[1]) : "", NONE, NONE, FALSE))
 			return CS_STEP_DONE;
 	}
 	{
@@ -17016,9 +17017,9 @@ H2_ALIGN void h2_ai_update(
 				long element_size;
 				struct tag_block *datums = scenario_get_object_type_scenario_datums(global_scenario_get(), 7, &element_size);
 				struct scenario_object_datum const *placement = (struct scenario_object_datum const *)((char const *)
-					datums->address + element_size * entry->runtime_scenario_datum_index);
+					H2_XP(datums->address) + element_size * entry->runtime_scenario_datum_index);
 				struct tag_reference const *reference = (struct tag_reference const *)((char const *)
-					global_scenario_get()->machine_palette.address + 48 * placement->palette_entry_index);
+					xbox_pointer(global_scenario_get()->machine_palette.address) + 48 * placement->palette_entry_index);
 				struct location location;
 
 				scenario_location_from_point(&location, &placement->position);

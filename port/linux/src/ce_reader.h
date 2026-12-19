@@ -4,7 +4,7 @@ CE_READER.H
 Our client's reader of what a Custom Edition 1.0.10 server sends in a
 payload: its data packets (byte messages, version first, type last) and
 its message deltas, read into the same records our dedicated server
-writes them from (server/platform/ce_messages.h, the layouts checked
+writes them from (port/linux/host/ce_messages.h, the layouts checked
 against our captures of Custom Edition's own server).
 
 The game settings (33), the server's keep-alive (53) and the game's end
@@ -26,7 +26,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifndef CE_READER_H
 #define CE_READER_H
 
-#include "../../../server/platform/ce_messages.h"
+#include "../host/ce_messages.h"
 #include "ce_deltas.h"
 
 enum

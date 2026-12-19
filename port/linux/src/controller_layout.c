@@ -26,7 +26,7 @@ The controller's buttons for the game's actions (controller_layout.h).
 #define RS CONTROLLER_BUTTON_RIGHT_STICK
 
 /* the presets' layouts, as player_ui.c's set_local_player_controls_from_player_profile
-has them (tools/test_controller_layout.py checks the two agree) */
+has them (the two must agree) */
 static const unsigned char preset_layouts[CONTROLLER_PRESET_CUSTOM][CONTROLLER_ACTION_COUNT] =
 {
 	/* jump, switch grenade, action, switch weapon, melee, flashlight, grenade, fire, start, back, crouch, zoom */

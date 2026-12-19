@@ -567,6 +567,7 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_OBJECT_SKY(position, structure_bsp)
 #define HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, accuracy, diffuse_color, radiosity_normal)
 #define HALO2_HOOK_VEHICLE_PLACEMENT(placement)
+#define HALO2_HOOK_VEHICLE_REMAP(definition_index)
 #define HALO2_HOOK_ITEMS()
 #define HALO2_HOOK_STARTING_GRENADES(nine, fragmentation, plasma)
 #define HALO2_HUD_DRAWN(local_player_index, unit_index) 0

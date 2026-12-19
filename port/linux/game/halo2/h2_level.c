@@ -129,6 +129,7 @@ no NULL and which calloc is not: this file's memory is all its own) */
 #undef malloc
 #undef free
 #undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 /* (the Vita tier: what a level's build allocates is the builder's own
 heap's, not the C heap's - h2_build_heap.h) */
@@ -20171,9 +20172,9 @@ H2_ALIGN static void relink_word(struct relink *r, unsigned char *word)
 	if (r->done[offset / 32] & (1 << ((offset / 4) & 7)))
 		return;
 	value = read32(word);
-	if (value >= (unsigned long)r->from && value - (unsigned long)r->from < r->size)
+	if (value >= (unsigned long)H2_XA(r->from) && value - (unsigned long)H2_XA(r->from) < r->size)
 	{
-		write32(word, value - (unsigned long)r->from + r->link);
+		write32(word, value - (unsigned long)H2_XA(r->from) + r->link);
 		r->done[offset / 32] |= (unsigned char)(1 << ((offset / 4) & 7));
 	}
 }
@@ -20183,13 +20184,13 @@ H2_ALIGN static unsigned char *relink_target(struct relink *r, unsigned char con
 {
 	unsigned long value = read32(word);
 
-	if (value < (unsigned long)r->from || value - (unsigned long)r->from >= r->size ||
-		size > r->size - (value - (unsigned long)r->from))
+	if (value < (unsigned long)H2_XA(r->from) || value - (unsigned long)H2_XA(r->from) >= r->size ||
+		size > r->size - (value - (unsigned long)H2_XA(r->from)))
 	{
 		return NULL;
 	}
 
-	return r->base + (value - (unsigned long)r->from);
+	return r->base + (value - (unsigned long)H2_XA(r->from));
 }
 
 H2_ALIGN static void relink_walk(struct relink *r, unsigned short layout, unsigned char *at, int depth)
@@ -22237,12 +22238,12 @@ H2_ALIGN static void kit_references_walk(unsigned char *base, unsigned long size
 				long e;
 
 				if (n > 0 && field.child_size && field.child != HALO_TAG_LAYOUT_NONE &&
-					address >= (unsigned long)base && address - (unsigned long)base < size &&
-					(unsigned long)n * field.child_size <= size - (address - (unsigned long)base))
+					address >= (unsigned long)H2_XA(base) && address - (unsigned long)H2_XA(base) < size &&
+					(unsigned long)n * field.child_size <= size - (address - (unsigned long)H2_XA(base)))
 				{
 					for (e = 0; e < n; e++)
 						kit_references_walk(base, size, count, referenced, field.child,
-							(unsigned char *)address + field.child_size * e, depth + 1);
+							(unsigned char *)H2_XP(address) + field.child_size * e, depth + 1);
 				}
 				break;
 			}
@@ -22340,14 +22341,14 @@ H2_ALIGN static boolean kit_compact_plan(struct kit_compact *c, unsigned char *k
 		unsigned char *instance = instances + XBOX_TAG_INSTANCE_SIZE * i;
 		unsigned long root = read32(instance + 20);
 
-		if (root >= (unsigned long)kit && root - (unsigned long)kit < info->tags_size)
-			kit_references_walk(kit, info->tags_size, count, referenced, halo_tag_layout_root(read32(instance)), (unsigned char *)root, 0);
+		if (root >= (unsigned long)H2_XA(kit) && root - (unsigned long)H2_XA(kit) < info->tags_size)
+			kit_references_walk(kit, info->tags_size, count, referenced, halo_tag_layout_root(read32(instance)), (unsigned char *)H2_XP(root), 0);
 	}
 	for (i = 0; i < count; i++)
 	{
 		unsigned char *instance = instances + XBOX_TAG_INSTANCE_SIZE * i;
 		unsigned long group = read32(instance), root = read32(instance + 20);
-		char const *name = (char const *)read32(instance + 16);
+		char const *name = (char const *)H2_XP(read32(instance + 16));
 		boolean dialogue;
 
 		if (!root || !name)
@@ -22356,9 +22357,9 @@ H2_ALIGN static boolean kit_compact_plan(struct kit_compact *c, unsigned char *k
 			c->dropped_tag[i] = 1, c->dropped_bitmaps++;
 		else if (group == 'snd!' && sounds && h2_sound_table_replaces(name, &dialogue) && (!dialogue || language))
 		{
-			unsigned char *definition = (unsigned char *)root;
+			unsigned char *definition = (unsigned char *)H2_XP(root);
 			long ranges = (long)read32(definition + 0x98);
-			unsigned char *range = (unsigned char *)read32(definition + 0x9C);
+			unsigned char *range = (unsigned char *)H2_XP(read32(definition + 0x9C));
 			long r, p;
 
 			/* (Xbox ADPCM only: a block of it is the silence) */
@@ -22370,7 +22371,7 @@ H2_ALIGN static boolean kit_compact_plan(struct kit_compact *c, unsigned char *k
 			for (r = 0; r < ranges && range; r++)
 			{
 				long permutations = (long)read32(range + 0x48 * r + 0x3C);
-				unsigned char *permutation = (unsigned char *)read32(range + 0x48 * r + 0x40);
+				unsigned char *permutation = (unsigned char *)H2_XP(read32(range + 0x48 * r + 0x40));
 
 				for (p = 0; p < permutations && permutation; p++)
 				{
@@ -25233,7 +25234,7 @@ H2_ALIGN static boolean level_make(
 		tags.b.data = sink->tags_base;
 		tags.b.capacity = sink->tags_room;
 		tags.b.fixed = TRUE;
-		tags.link = sink->tags_link ? sink->tags_link : (unsigned long)sink->tags_base;
+		tags.link = sink->tags_link ? sink->tags_link : (unsigned long)H2_XA(sink->tags_base);
 	}
 	heap_base = heap_peak = heap_in_use();
 	bytes_window_peak = bytes_window_in_use;
@@ -30736,10 +30737,21 @@ H2_ALIGN static void *direct_make_thread(void *argument)
 	/* (its processor time: the make's cost apart from what else the machine runs;
 	Linux's clock 3, the calling thread's) */
 #ifndef CLOCK_THREAD_CPUTIME_ID
+#ifdef __APPLE__
+#define CLOCK_THREAD_CPUTIME_ID 16
+#else
 #define CLOCK_THREAD_CPUTIME_ID 3
 #endif
+#endif
 	{
+		/* (the host's struct timespec: two of its longs, 64-bit on the 64-bit
+		builds; Windows' own, from its platform layer's time.h) */
+#if defined(HALO_64BIT) && !defined(_WIN32)
+		struct { long long tv_sec, tv_nsec; } cpu;
+		int clock_gettime(int clock, void *time);
+#else
 		struct timespec cpu;
+#endif
 
 		if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu) == 0)
 			job->cpu_ms = cpu.tv_sec * 1000.0 + cpu.tv_nsec / 1e6;
@@ -30881,7 +30893,7 @@ boolean h2_level_direct_make(char const *name, unsigned char *tags, unsigned lon
 		h2_level_folder_create();
 		snprintf(path, sizeof(path), "%s\\%s.tags", H2_LEVEL_FOLDER, name);
 		dump = fopen(path, "wb");
-		unsigned long base = (unsigned long)tags;
+		unsigned long base = (unsigned long)H2_XA(tags);
 
 		if (dump)
 		{
@@ -31051,7 +31063,7 @@ void h2_level_direct_check(char const *map_name, unsigned char *tags, unsigned l
 	sink.kind = _level_sink_direct;
 	sink.tags_base = scratch;
 	sink.tags_room = tag_cache_size;
-	sink.tags_link = (unsigned long)tags;
+	sink.tags_link = (unsigned long)H2_XA(tags);
 	/* (the pixels kept: the virtual file's reads compared with the file's) */
 	sink.keep_pixels = TRUE;
 	sink.header = header;
@@ -31080,9 +31092,9 @@ void h2_level_direct_check(char const *map_name, unsigned char *tags, unsigned l
 	other differing word is a real difference, named by the tag that owns
 	it - the instance with the greatest base at or before it) */
 	{
-		unsigned char const *instances = tags + (read32(tags) - (unsigned long)tags);
+		unsigned char const *instances = tags + (read32(tags) - (unsigned long)H2_XA(tags));
 		long count = (long)read32(tags + 12), t;
-		unsigned long instances_offset = read32(tags) - (unsigned long)tags;
+		unsigned long instances_offset = read32(tags) - (unsigned long)H2_XA(tags);
 		unsigned long masked = 0, other = 0, compared = (tag_data_size < made_size ? tag_data_size : made_size) & ~3UL;
 		unsigned long masked_by_group[8] = { 0 }, masked_group[8] = { 0 };
 		char groups[160];
@@ -31105,12 +31117,12 @@ void h2_level_direct_check(char const *map_name, unsigned char *tags, unsigned l
 				{
 					unsigned long base = read32(instances + XBOX_TAG_INSTANCE_SIZE * t + 20);
 
-					if (base >= (unsigned long)tags && base - (unsigned long)tags <= i && base >= best)
+					if (base >= (unsigned long)H2_XA(tags) && base - (unsigned long)H2_XA(tags) <= i && base >= best)
 						best = base, owner = t;
 				}
 			}
 			if (level_word - XBOX_TAG_CACHE_ADDRESS < tag_cache_size &&
-				made_word - (unsigned long)tags == level_word - XBOX_TAG_CACHE_ADDRESS)
+				made_word - (unsigned long)H2_XA(tags) == level_word - XBOX_TAG_CACHE_ADDRESS)
 			{
 				unsigned long group = owner != NONE ? read32(instances + XBOX_TAG_INSTANCE_SIZE * owner) : 0;
 
@@ -31128,8 +31140,8 @@ void h2_level_direct_check(char const *map_name, unsigned char *tags, unsigned l
 				unsigned long name = read32(instance + 16);
 
 				snprintf(what, sizeof(what), "tag %ld '%c%c%c%c' %s +0x%lX", owner, instance[3], instance[2], instance[1], instance[0],
-					name >= (unsigned long)tags && name < (unsigned long)tags + tag_data_size ? (char const *)name : "?",
-					i - (best - (unsigned long)tags));
+					name >= (unsigned long)H2_XA(tags) && name < (unsigned long)H2_XA(tags) + tag_data_size ? (char const *)H2_XP(name) : "?",
+					i - (best - (unsigned long)H2_XA(tags)));
 			}
 			else if (i < instances_offset)
 				where = "the tag header";
@@ -31208,7 +31220,7 @@ void h2_level_direct_check(char const *map_name, unsigned char *tags, unsigned l
 							unsigned long file_word = read32(y + j), made_word = read32(x + j);
 
 							if (file_word != made_word && file_word - XBOX_TAG_CACHE_ADDRESS < tag_cache_size &&
-								made_word - (unsigned long)tags == file_word - XBOX_TAG_CACHE_ADDRESS)
+								made_word - (unsigned long)H2_XA(tags) == file_word - XBOX_TAG_CACHE_ADDRESS)
 							{
 								range_masked += 4;
 								j += 3;

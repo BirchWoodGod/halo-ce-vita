@@ -211,9 +211,11 @@ symbols in this file:
 unsigned delta_peer_game_host_number(void); /* port/linux/src/delta_peer_game.c */
 int delta_peer_game_host_agreed_mcc_maps(void); /* port/linux/src/delta_peer_game.c */
 #include "mcc_identity.h" /* port: the host's MCC content digest in a 43 record */
+#include "networking/opence_wire.h" /* port: the OpenCE compatibility wire */
 
 /* port/linux/game/network_distributed.c's */
 void network_distributed_handle_message(long machine_index, word const *message, word size);
+boolean network_distributed_lobby_message(long machine_index, void const *message, word size, boolean from_stream);
 boolean network_distributed_mcc_share_message(long machine_index, void const *message, word size);
 
 /* ---------- constants */
@@ -342,7 +344,11 @@ struct message_server_postgame_keep_alive
 
 struct message_server_begin_game
 {
-	long unused;
+	/* port: the host's game time, its low 16 bits (in place of an unused
+	long). The message carries the first two bytes as a short, which on a
+	big-endian machine are a long's high half, so it is a short here */
+	short unused;
+	short pad;
 };
 
 struct message_server_graceful_game_exit_pregame
@@ -758,6 +764,13 @@ boolean network_game_client_handle_message(
 				address */
 				if (network_game_client_address_matches_server(client, source_address))
 				{
+					/* port: OpenCE's lobby kinds (108 to 112), between rounds:
+					its lobby chat and lobby status (network_distributed.h) */
+					if (network_distributed_lobby_message(NONE, message, message_size,
+						!network_connection_last_read_was_unreliable()))
+					{
+						break;
+					}
 #ifdef HALO_GAME_BROWSER
 					/* port: map sharing's (83 to 86), to a map fetch alone
 					(port/linux/game/map_share_client.c); anything else's
@@ -907,6 +920,28 @@ static boolean network_game_client_handle_message_server_game_advertise(
 
 					xbox_winsock_tunnel_key(&advertisement.key_id);
 				}
+#ifdef HALO_CONSOLE_NETWORK_COOP
+#ifdef HALO_CONSOLE_COOP_PLAYERS
+				/* port: network co-op on the console, to its most players
+				(HALO_CONSOLE_COOP_PLAYERS): a co-op game that has as many
+				already is not listed, since this machine's player would be
+				one past them (a game between rounds has no engine either,
+				and is listed again with its next round's) */
+				if (xbox_coop_game(advertisement.engine_type) &&
+					advertisement.player_count >= HALO_CONSOLE_COOP_PLAYERS)
+				{
+					static boolean told = FALSE;
+
+					if (!told)
+					{
+						told = TRUE;
+						network_event("co-op: a host's co-op game of %d players left out of the list (the most this console plays is %d)",
+							(int)advertisement.player_count, (int)HALO_CONSOLE_COOP_PLAYERS);
+					}
+				}
+				else
+#endif
+#else
 				/* port: no network co-op on the console (port/xbox/game/
 				xbox_coop.c): a co-op game is not listed, so not joined */
 				if (xbox_coop_game(advertisement.engine_type))
@@ -920,6 +955,7 @@ static boolean network_game_client_handle_message_server_game_advertise(
 					}
 				}
 				else
+#endif
 #endif
 				{
 #ifdef HALO_GAME_BROWSER
@@ -1447,10 +1483,28 @@ static boolean network_game_client_receive_game_settings_piece(
 				{
 					return TRUE;
 				}
+#if defined(HALO_XBOX_CONSOLE) && defined(HALO_CONSOLE_NETWORK_COOP)
+#ifdef HALO_CONSOLE_COOP_PLAYERS
+				/* port: network co-op on the console, to its most players
+				(HALO_CONSOLE_COOP_PLAYERS, for its memory): a co-op game with
+				more, this machine's among them (it joined one listed with
+				fewer, and others came, or a listing missed it), is left, and
+				the player told */
+				if (xbox_coop_variant(network_game_client_settings_folded.variant.game_engine_index,
+					network_game_client_settings_folded.variant.human_readable_game_description) &&
+					network_game_client_settings_folded.player_count > HALO_CONSOLE_COOP_PLAYERS)
+				{
+					network_event("co-op: leaving the host's game: %d players, more than the %d this console plays in co-op",
+						(int)network_game_client_settings_folded.player_count, (int)HALO_CONSOLE_COOP_PLAYERS);
+					display_error_text_when_main_menu_loaded(L"This co-op game has more\r\nplayers than the original\r\nXbox can play.");
+					network_game_client_rejected_by_game(client, source_address, _rejection_code_game_is_closed);
+					return TRUE;
+				}
+#endif
+#elif defined(HALO_XBOX_CONSOLE)
 				/* port: no network co-op on the console (port/xbox/game/
 				xbox_coop.c): a game that turns co-op (its host set it in the
 				lobby, or a listing missed it) is left, and the player told */
-#ifdef HALO_XBOX_CONSOLE
 				if (xbox_coop_variant(network_game_client_settings_folded.variant.game_engine_index,
 					network_game_client_settings_folded.variant.human_readable_game_description))
 				{
@@ -1472,6 +1526,10 @@ static boolean network_game_client_receive_game_settings_piece(
 				}
 				result = network_game_client_game_settings_updated(client, &network_game_client_settings_staging.game);
 #endif
+				/* (port: OpenCE's optional rules the host turned on for the
+				round, said once as they change: opence_wire.h) */
+				if (result)
+					opence_wire_note_round();
 				if (!result)
 				{
 					network_event("network_game_client_game_settings_updated() failed");
@@ -1679,7 +1737,7 @@ static boolean network_game_client_handle_message_server_begin_game(
 			short packet_type = _message_server_begin_game;
 			short packet_version = NETWORK_GAME_MESSAGE_VERSION;
 
-			/* (it decodes 16 bits of its long: the rest zero) */
+			/* (it decodes a short: the pad stays zero) */
 			csmemset(&begin_game, 0, sizeof(begin_game));
 			message_size -= sizeof(word);
 			if (decode_network_game_message(
@@ -1693,7 +1751,7 @@ static boolean network_game_client_handle_message_server_begin_game(
 				/* (a game in progress: the host's time, network_client_manager.c;
 				the message carries 16 bits of it: the rest from the first
 				game update, network_game_client_handle_game_update) */
-				network_game_client_late_join_time = (long)((unsigned long)begin_game.unused & 0xFFFF);
+				network_game_client_late_join_time = (long)(unsigned short)begin_game.unused;
 #ifdef HALO_GAME_BROWSER
 				/* port: a map fetch's machine never loads the game: it stays
 				in the lobby until it leaves (port/linux/game/map_share_client.c) */

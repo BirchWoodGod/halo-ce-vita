@@ -91,15 +91,23 @@ int social_own_status(const struct discord_activity_game *game, char *text, int 
 	char doing[SOCIAL_STATUS_SIZE];
 	int length;
 
+	const char *where = "Online";
+
 	if (size <= 0)
 		return -1;
+	if (game && game->where == DISCORD_WHERE_SPLIT_SCREEN)
+		where = "Split screen";
+	else if (game && game->where == DISCORD_WHERE_SYSTEM_LINK)
+		where = "System Link";
+	else if (game && game->where == DISCORD_WHERE_OFFLINE)
+		where = "Offline";
 	if (!game || discord_activity_status_line(game, doing, sizeof(doing)) < 0)
-		length = snprintf(text, (size_t)size, "Online");
+		length = snprintf(text, (size_t)size, "%s", where);
 	else
-		length = snprintf(text, (size_t)size, "Online \xC2\xB7 %s", doing);
+		length = snprintf(text, (size_t)size, "%s \xC2\xB7 %s", where, doing);
 	if (length < 0 || length >= size)
 	{
-		social_copy_text(text, size, "Online");
+		social_copy_text(text, size, where);
 		return -1;
 	}
 	return length;
@@ -548,11 +556,12 @@ static int one_of(const char *value, const char *const *values)
 }
 
 int social_friends_privacy_fields(char *fields, int size, const char *requests, const char *join,
-	const char *clan_presence)
+	const char *clan_presence, const char *page_presence)
 {
 	static const char *const request_rules[] = { "everyone", "friends_of_friends", "nobody", NULL };
 	static const char *const join_rules[] = { "anyone", "friends", "invite", NULL };
 	static const char *const presence_rules[] = { "friends", "friends_and_clan", NULL };
+	static const char *const page_rules[] = { "friends", "everyone", NULL };
 	int length;
 
 	if (size <= 0)
@@ -560,7 +569,9 @@ int social_friends_privacy_fields(char *fields, int size, const char *requests, 
 	fields[0] = 0;
 	if ((requests && requests[0] && !one_of(requests, request_rules)) || (join && join[0] && !one_of(join, join_rules)) ||
 		(clan_presence && clan_presence[0] && !one_of(clan_presence, presence_rules)) ||
-		!((requests && requests[0]) || (join && join[0]) || (clan_presence && clan_presence[0])))
+		(page_presence && page_presence[0] && !one_of(page_presence, page_rules)) ||
+		!((requests && requests[0]) || (join && join[0]) || (clan_presence && clan_presence[0]) ||
+			(page_presence && page_presence[0])))
 	{
 		return -1;
 	}
@@ -571,6 +582,8 @@ int social_friends_privacy_fields(char *fields, int size, const char *requests, 
 		length += snprintf(fields + length, (size_t)(size - length), ", \"join\": \"%s\"", join);
 	if (clan_presence && clan_presence[0] && length > 0 && length < size)
 		length += snprintf(fields + length, (size_t)(size - length), ", \"clan_presence\": \"%s\"", clan_presence);
+	if (page_presence && page_presence[0] && length > 0 && length < size)
+		length += snprintf(fields + length, (size_t)(size - length), ", \"page_presence\": \"%s\"", page_presence);
 	return fields_done(fields, size, length);
 }
 
@@ -897,7 +910,7 @@ static int hex_of_length(const char *text, size_t length)
 }
 
 /* the actions /v1/party takes (puma's PARTY_ACTIONS, "" the read aside):
-each one DELTA sends is one of these (tools/test_c_units.py checks guide.c) */
+each one DELTA sends is one of these (guide.c's must match) */
 const char *const social_party_actions[] =
 {
 	"create", "invite", "accept", "decline", "join", "leave", "kick", "lead", "rule", "code", "go", NULL,
@@ -1362,4 +1375,175 @@ int social_presence_fields(char *fields, int size, const char *invite)
 		return -1;
 	}
 	return length;
+}
+
+/* ---------- matchmaking */
+
+const struct social_match_playlist *social_match_playlist(const struct social_match *match, const char *id)
+{
+	int index;
+
+	for (index = 0; match && id && id[0] && index < match->playlist_count; index++)
+	{
+		if (!strcmp(match->playlists[index].id, id))
+			return &match->playlists[index];
+	}
+	return NULL;
+}
+
+/* a playlist's ID as the site makes them: letters, digits, _ and - */
+static int match_word(const char *text, size_t most)
+{
+	size_t length = text ? strlen(text) : 0;
+	size_t index;
+
+	if (!length || length > most)
+		return 0;
+	for (index = 0; index < length; index++)
+	{
+		char c = text[index];
+
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+			return 0;
+	}
+	return 1;
+}
+
+/* a map set's name: 1 to 16 lowercase letters, digits and _ (length
+characters of text) */
+static int match_set_name(const char *text, size_t length)
+{
+	size_t index;
+
+	if (!length || length >= SOCIAL_MATCH_SET_SIZE)
+		return 0;
+	for (index = 0; index < length; index++)
+	{
+		char c = text[index];
+
+		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
+			return 0;
+	}
+	return 1;
+}
+
+/* whether the set name is one of has's ("xbox,ce") */
+static int match_has_set(const char *has, const char *set)
+{
+	size_t length = strlen(set);
+
+	while (has && *has)
+	{
+		const char *comma = strchr(has, ',');
+		size_t part = comma ? (size_t)(comma - has) : strlen(has);
+
+		if (part == length && length && !strncmp(has, set, length))
+			return 1;
+		has = comma ? comma + 1 : NULL;
+	}
+	return 0;
+}
+
+int social_match_playable(const struct social_match_playlist *playlist, const char *has)
+{
+	int index;
+
+	if (!playlist || playlist->need_count <= 0)
+		return 1;
+	for (index = 0; index < playlist->need_count && index < SOCIAL_MATCH_SETS; index++)
+	{
+		if (match_has_set(has, playlist->needs[index]))
+			return 1;
+	}
+	return 0;
+}
+
+int social_match_fields(char *fields, int size, const char *action, const char *value, int players, const char *name,
+	const char *platform, const char *has)
+{
+	char extra[96], who[64], sets[SOCIAL_MATCH_HAS_SIZE + 3 * SOCIAL_MATCH_SETS + 16];
+	int length, count = 0, used;
+
+	if (size <= 0 || !action || !plain_text(platform))
+		return -1;
+	fields[0] = 0;
+	extra[0] = 0;
+	if (!strcmp(action, "search"))
+	{
+		if (!match_word(value, SOCIAL_MATCH_ID_SIZE - 1))
+			return -1;
+		snprintf(extra, sizeof(extra), ", \"playlist\": \"%s\"", value);
+	}
+	else if (!strcmp(action, "joined") || !strcmp(action, "failed"))
+	{
+		if (!hex_of_length(value, 32))
+			return -1;
+		snprintf(extra, sizeof(extra), ", \"match\": \"%s\"", value);
+	}
+	else if (strcmp(action, "") && strcmp(action, "cancel"))
+		return -1;
+	if (players < 1 || players > 4)
+		players = 1;
+	who[0] = 0;
+	if (name && name[0])
+	{
+		char cleaned[48];
+		int out = 0;
+
+		/* (a quote or a backslash left out, as the party's) */
+		for (; *name && out < (int)sizeof(cleaned) - 1; name++)
+		{
+			if ((unsigned char)*name >= 0x20 && *name != '"' && *name != '\\')
+				cleaned[out++] = *name;
+		}
+		cleaned[out] = 0;
+		snprintf(who, sizeof(who), ", \"name\": \"%s\"", cleaned);
+	}
+	/* (the sets: names alone, at most SOCIAL_MATCH_SETS of them) */
+	used = snprintf(sets, sizeof(sets), ", \"has\": [");
+	while (has && *has && count < SOCIAL_MATCH_SETS)
+	{
+		const char *comma = strchr(has, ',');
+		size_t part = comma ? (size_t)(comma - has) : strlen(has);
+
+		if (match_set_name(has, part))
+		{
+			used += snprintf(sets + used, sizeof(sets) - (size_t)used, "%s\"%.*s\"", count ? ", " : "", (int)part, has);
+			count++;
+		}
+		has = comma ? comma + 1 : NULL;
+	}
+	snprintf(sets + used, sizeof(sets) - (size_t)used, "]");
+	length = snprintf(fields, (size_t)size, "\"action\": \"%s\"%s, \"players\": %d%s, \"platform\": \"%s\"%s", action,
+		extra, players, who, platform ? platform : "", sets);
+	return length < 0 || length >= size ? -1 : length;
+}
+
+int social_match_ticket_bytes(const char *hex, unsigned char *bytes)
+{
+	int index;
+
+	if (!hex || strlen(hex) != 2 * SOCIAL_MATCH_TICKET_BYTES)
+		return 0;
+	for (index = 0; index < 2 * SOCIAL_MATCH_TICKET_BYTES; index++)
+	{
+		char c = hex[index];
+		int digit = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 :
+			c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+
+		if (digit < 0)
+			return 0;
+		if (index & 1)
+			bytes[index / 2] = (unsigned char)(bytes[index / 2] | digit);
+		else
+			bytes[index / 2] = (unsigned char)(digit << 4);
+	}
+	return 1;
+}
+
+void social_match_time(int seconds, char *text, int size)
+{
+	if (seconds < 0)
+		seconds = 0;
+	snprintf(text, (size_t)size, "%d:%02d", seconds / 60, seconds % 60);
 }

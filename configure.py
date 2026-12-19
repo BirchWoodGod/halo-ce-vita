@@ -21,7 +21,7 @@ from tools.console_build import (GAME_ROOT, add_console_arguments, console_confi
 from tools.linux_build import generate_linux_build, linux_configure_inputs
 from tools.linux64_build import generate_linux64_build, linux64_configure_inputs
 from tools.macos_build import generate_macos_build, macos_configure_inputs
-from tools.server_build import generate_server_build, server_configure_inputs
+from tools.server_build import generate_server_build, server_configure_inputs, server_module_inputs
 from tools.unix64_build import generate_unix64_build, unix64_configure_inputs, unix_host
 from tools.update_sign import header_keys
 from tools.version import commit_inputs, release_build
@@ -100,10 +100,10 @@ parser.add_argument(
 parser.add_argument(
     "--halo2",
     action=argparse.BooleanOptionalAction,
-    default=True,
-    help="the 32-bit Linux build (ninja linux): Halo 2 mode, an early look (HALO_HALO2; "
-    "port/linux/game/halo2_mode.c and port/linux/game/halo2); on unless --no-halo2, which leaves every "
-    "unit as it is without the mode",
+    default=False,
+    help="the Linux and macOS desktop builds and the 64-bit dedicated servers: Project Ark's Halo 2 mode, an early look (HALO_HALO2; "
+    "port/linux/game/halo2_mode.c and port/linux/game/halo2), built in only with --halo2 and never with "
+    "--ark; without it every unit is as it is without the mode",
 )
 parser.add_argument(
     "--h2-decomp",
@@ -186,11 +186,23 @@ parser.add_argument(
     "Physics they need (port/third_party/jolt, C++17): for a toolchain that cannot build Jolt. The setting and "
     "its menu rows are left out too",
 )
+parser.add_argument(
+    "--server-module",
+    metavar="DIR",
+    type=Path,
+    action="append",
+    default=[],
+    help="the dedicated server (ninja server) with a server module's units: every C file under DIR, compiled as "
+    "port/linux/game's are, with the defines in DIR/server_module.json (tools/server_build.py, docs/building.md). "
+    "A module lives in its own repository, with the game as its submodule; without one the server is as it is",
+)
 add_console_arguments(parser)
 for port in console_ports:
     if hasattr(port.module, "add_arguments"):
         port.module.add_arguments(parser.add_argument_group(f"{port.name} ({port.root})"))
 args = parser.parse_args()
+if args.ark and args.halo2:
+    parser.error("--ark and --halo2 are two builds of Project Ark's mode: pick one")
 
 # (a release's build updates itself, so it must check the updates'
 # signatures: never one whose update keys are all zero)
@@ -207,6 +219,7 @@ sln = SimpleNamespace(
     game_browser=args.game_browser,
     console_limits=args.console_limits,
     window_rebase=args.window_rebase,
+    ark=args.ark,
     halo2=args.halo2,
     h2_decomp=args.halo2 and args.h2_decomp,
     packaged=args.packaged,
@@ -220,6 +233,7 @@ sln = SimpleNamespace(
     android_guest_cc=args.android_guest_cc,
     with_ffmpeg=args.with_ffmpeg,
     with_ragdolls=args.with_ragdolls,
+    server_modules=args.server_module,
     console_no_debug_asserts=args.console_no_debug_asserts,
     console_debug_tools=args.console_debug_tools,
     console_checkpoint_trace=args.console_checkpoint_trace,
@@ -285,6 +299,7 @@ n.build(
             *windows_configure_inputs(),
             *macos_configure_inputs(),
             *server_configure_inputs(),
+            *server_module_inputs(sln),
         ]),
         *(console_configure_inputs(console_ports) if console_ports else []),
         # (the commit the builds record: tools/version.py)

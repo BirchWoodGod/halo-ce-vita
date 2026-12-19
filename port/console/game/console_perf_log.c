@@ -9,8 +9,10 @@ the same lines, so a run on any console reads the same way: once a second,
 the frame time (average and worst), the game ticks, the render's parts,
 sound, network, present (on these consoles it holds the wait for the
 screen and for the graphics chip) and the wait before it, the draw calls
-and objects drawn; a second line splits the render finer. Times come from
-the performance counter. Counters and timers only between the lines.
+and objects drawn; more lines split the render, the objects' update and
+the bipeds' finer. Times come from the processor's time base on the
+PowerPC consoles, else the performance counter. Counters and timers only
+between the lines.
 
 With debug.gpu_stats as well, the GL layer adds its own line (draws,
 target changes, data streamed), and the Wii U's its frame split.
@@ -36,13 +38,67 @@ unsigned long halo_perf_counters[NUMBER_OF_HALO_PERF_COUNTERS];
 
 typedef long long perf_time;
 
+/* The PowerPC consoles read the processor's time base register: two
+instructions. The game's performance counter on the Xbox 360 goes through
+the port's clock (64-bit divisions in software and a lock, about 6 us a
+read in Xenia), and the log reads it a few times for every object, biped
+and collision test in a tick: it made a busy second slower with the log on
+than without it. The time base's rate is the port's to know, so it is
+measured against the performance counter over the log's first half second
+(perf_calibrate) */
+#if defined(__PPC__) || defined(__powerpc__) || defined(_M_PPC)
+#define PERF_TIME_BASE
+#endif
+
 static perf_time perf_now(void)
 {
+#ifdef PERF_TIME_BASE
+	unsigned long upper, lower, again;
+
+	/* (the 32-bit reads of the 64-bit register: the upper half read again
+	in case the lower carried into it between them) */
+	do
+	{
+		__asm__ __volatile__("mftbu %0" : "=r"(upper));
+		__asm__ __volatile__("mftb %0" : "=r"(lower));
+		__asm__ __volatile__("mftbu %0" : "=r"(again));
+	} while (upper != again);
+	return (perf_time)(((unsigned long long)upper << 32) | lower);
+#else
 	LARGE_INTEGER now;
 
 	QueryPerformanceCounter(&now);
 	return (perf_time)now.QuadPart;
+#endif
 }
+
+#ifdef PERF_TIME_BASE
+/* the time base's ticks a millisecond, from the performance counter: 0 until
+half a second has gone by since the first call, then the rate */
+static double perf_calibrate(void)
+{
+	static boolean begun = FALSE;
+	static perf_time time_base_start;
+	static LARGE_INTEGER counter_start, frequency;
+	LARGE_INTEGER counter;
+	double milliseconds;
+
+	if (!begun)
+	{
+		begun = TRUE;
+		if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0)
+			frequency.QuadPart = 1000000;
+		QueryPerformanceCounter(&counter_start);
+		time_base_start = perf_now();
+		return 0.0;
+	}
+	QueryPerformanceCounter(&counter);
+	milliseconds = (double)(counter.QuadPart - counter_start.QuadPart) * 1000.0 / (double)frequency.QuadPart;
+	if (milliseconds < 500.0)
+		return 0.0;
+	return (double)(perf_now() - time_base_start) / milliseconds;
+}
+#endif
 
 /* ---------- the second being measured */
 
@@ -227,6 +283,53 @@ static void perf_second_log(perf_time now)
 			(double)halo_perf_counters[_halo_perf_texture_loads] / frame_count);
 	}
 
+	/* the objects' update split (objects_update), in a second that ran it,
+	as the original Xbox's log has it (port/xbox/game/xbox_perf_log.c) */
+	if (perf.phase_total[_halo_perf_tick_objects] > 0)
+	{
+		static int const object_parts[] =
+		{
+			_halo_perf_objects_bipeds,
+			_halo_perf_objects_vehicles,
+			_halo_perf_objects_weapons,
+			_halo_perf_objects_items,
+			_halo_perf_objects_projectiles,
+			_halo_perf_objects_other_types,
+			_halo_perf_objects_damage,
+			_halo_perf_objects_nodes,
+			_halo_perf_objects_functions,
+			_halo_perf_objects_lights,
+			_halo_perf_objects_activation,
+			_halo_perf_objects_garbage
+		};
+		perf_time other = perf.phase_total[_halo_perf_tick_objects];
+		double ticks = halo_perf_counters[_halo_perf_ticks] > 0 ? (double)halo_perf_counters[_halo_perf_ticks] : 1.0;
+		int index;
+
+		/* (the objects' update less its parts: the loops over the objects
+		and the deletions) */
+		for (index = 0; index < (int)NUMBEROF(object_parts); index++)
+			other -= perf.phase_total[object_parts[index]];
+		error(_error_log,
+			"perf: objects detail: %.0f updated a tick; bipeds %.1f vehicles %.1f weapons %.1f items %.1f "
+			"projectiles %.1f other types %.1f; damage %.1f nodes %.1f functions %.1f lights %.1f "
+			"activation %.1f garbage %.1f other %.1f",
+			(double)halo_perf_counters[_halo_perf_objects_updated] / ticks,
+			perf_milliseconds(perf.phase_total[_halo_perf_objects_bipeds], frames),
+			perf_milliseconds(perf.phase_total[_halo_perf_objects_vehicles], frames),
+			perf_milliseconds(perf.phase_total[_halo_perf_objects_weapons], frames),
+			perf_milliseconds(perf.phase_total[_halo_perf_objects_items], frames),
+			perf_milliseconds(perf.phase_total[_halo_perf_objects_projectiles], frames),
+			perf_milliseconds(perf.phase_total[_halo_perf_objects_other_types], frames),
+			perf_milliseconds(perf.phase_total[_halo_perf_objects_damage], frames),
+			perf_milliseconds(perf.phase_total[_halo_perf_objects_nodes], frames),
+			perf_milliseconds(perf.phase_total[_halo_perf_objects_functions], frames),
+			perf_milliseconds(perf.phase_total[_halo_perf_objects_lights], frames),
+			perf_milliseconds(perf.phase_total[_halo_perf_objects_activation], frames),
+			perf_milliseconds(perf.phase_total[_halo_perf_objects_garbage], frames),
+			perf_milliseconds(other, frames));
+	}
+
 	/* the bipeds' update split (biped_update), in a second that ran it */
 	if (perf.phase_total[_halo_perf_objects_bipeds] > 0)
 	{
@@ -280,21 +383,34 @@ void halo_perf_frame(void)
 
 	if (known < 0)
 	{
-		LARGE_INTEGER frequency;
-
 		known = config_boolean("console.perf_log") ? 1 : 0;
-		halo_perf_log_on = known;
 		perf.render_part = NONE;
 		perf.zoom_level = NONE;
-		if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0)
-			frequency.QuadPart = 1000000;
-		perf.ticks_per_millisecond = (double)frequency.QuadPart / 1000.0;
-		if (known)
-			error(_error_log, "perf: timing on, a line a second (counter %.0f kHz): times in ms a frame",
-				perf.ticks_per_millisecond);
+#ifndef PERF_TIME_BASE
+		{
+			LARGE_INTEGER frequency;
+
+			if (!QueryPerformanceFrequency(&frequency) || frequency.QuadPart <= 0)
+				frequency.QuadPart = 1000000;
+			perf.ticks_per_millisecond = (double)frequency.QuadPart / 1000.0;
+		}
+#endif
 	}
-	if (!halo_perf_log_on)
+	if (!known)
 		return;
+	if (!halo_perf_log_on)
+	{
+		/* (on once the counter's rate is known: the time base's, after
+		its first half second) */
+#ifdef PERF_TIME_BASE
+		perf.ticks_per_millisecond = perf_calibrate();
+		if (perf.ticks_per_millisecond <= 0.0)
+			return;
+#endif
+		halo_perf_log_on = TRUE;
+		error(_error_log, "perf: timing on, a line a second (counter %.0f kHz): times in ms a frame",
+			perf.ticks_per_millisecond);
+	}
 
 	now = perf_now();
 	if (!perf.started)

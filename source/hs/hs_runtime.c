@@ -294,6 +294,10 @@ symbols in this file:
 /* port: bipeds.c's; cheats.c's (hs_evaluate_set) */
 extern boolean rider_ejection;
 void cheats_map_set_rider_ejection(boolean value);
+void cheats_map_set_player_autoaim(boolean value);
+void cheats_map_set_player_magnetism(boolean value);
+extern boolean player_autoaim_flag;
+extern boolean player_magnetism_flag;
 
 /* ---------- constants */
 
@@ -1341,6 +1345,61 @@ void hs_runtime_port_shift_sleep_times(
 		if (thread->previous_sleep_until > 0)
 			thread->previous_sleep_until += ticks;
 	}
+}
+
+/* port: a saved game's script stacks hold addresses in the game state as it
+lay when it was saved: each thread's top frame, and each frame's previous
+frame and result. A game state loaded at another address (the Xbox 360's
+memory window can lie elsewhere in a later boot) moves them by as much, or
+the next step of every script fails valid_thread. An address outside the
+saved game state is left as it is (game_state.c, game_state_image_accept) */
+static void *hs_runtime_rebase_pointer(
+	void *pointer,
+	byte const *old_base,
+	byte const *new_base,
+	long size)
+{
+	__UINTPTR_TYPE__ address = POINTER_BITS(pointer);
+	__UINTPTR_TYPE__ old_first = POINTER_BITS(old_base);
+
+	if (!pointer || address < old_first || address - old_first >= (__UINTPTR_TYPE__)size)
+		return pointer;
+
+	return (void *)(new_base + (address - old_first));
+}
+
+void hs_runtime_port_rebase_stacks(
+	void const *old_base,
+	void const *new_base,
+	long size)
+{
+	struct data_iterator iterator;
+	struct hs_thread_datum *thread;
+	long moved = 0;
+
+	if (!hs_thread_data || old_base == new_base)
+		return;
+	data_iterator_new(&iterator, hs_thread_data);
+	while ((thread = data_iterator_next(&iterator)) != NULL)
+	{
+		struct hs_stack_frame *frame;
+		long frames = 0;
+
+		thread->stack = hs_runtime_rebase_pointer(thread->stack, old_base, new_base, size);
+		/* (a frame lies in the thread's own stack, below the one after it;
+		one that doesn't ends the walk, and valid_thread says so) */
+		for (frame = thread->stack;
+			frame && (byte *)frame >= thread->stack_data && (byte *)(frame + 1) <= mcc_hs_stack_end(thread) &&
+				frames < HS_THREAD_STACK_SIZE / (long)sizeof(*frame);
+			frame = frame->previous, frames++)
+		{
+			frame->previous = hs_runtime_rebase_pointer(frame->previous, old_base, new_base, size);
+			frame->result = hs_runtime_rebase_pointer(frame->result, old_base, new_base, size);
+		}
+		moved++;
+	}
+	error(_error_silent, "scripts: %ld threads' stacks moved with the game state (%ld KB)",
+		moved, (long)(((byte const *)new_base - (byte const *)old_base) / 1024));
 }
 
 #ifndef HALO_CONSOLE_NO_FORGE
@@ -2491,10 +2550,17 @@ void hs_evaluate_set(
 		client in another's game keeps (cheats_network_client_enforce); the
 		console's sets are the player's, not the map's */
 		if (thread->type!=_hs_thread_type_console_command &&
-			HS_GLOBAL_DESIGNATOR_IS_EXTERNAL(variable->data) &&
-			hs_global_external_get(HS_GLOBAL_DESIGNATOR_TO_INDEX((short)variable->data))->address==&rider_ejection)
+			HS_GLOBAL_DESIGNATOR_IS_EXTERNAL(variable->data))
 		{
-			cheats_map_set_rider_ejection(rider_ejection);
+			void *address = hs_global_external_get(HS_GLOBAL_DESIGNATOR_TO_INDEX((short)variable->data))->address;
+
+			/* (and player_autoaim and player_magnetism, likewise) */
+			if (address==&rider_ejection)
+				cheats_map_set_rider_ejection(rider_ejection);
+			else if (address==&player_autoaim_flag)
+				cheats_map_set_player_autoaim(player_autoaim_flag);
+			else if (address==&player_magnetism_flag)
+				cheats_map_set_player_magnetism(player_magnetism_flag);
 		}
 
 		hs_return(thread_index, hs_global_evaluate((short)variable->data));
@@ -4386,7 +4452,7 @@ static void hs_runtime_dump_expression(
 	int depth)
 {
 	struct scenario *scenario = global_scenario_get();
-	char const *strings = (char const *)scenario->hs_string_constants.address;
+	char const *strings = (char const *)xbox_pointer(scenario->hs_string_constants.address);
 	long string_bytes = scenario->hs_string_constants.size;
 	struct hs_syntax_node *node;
 	char const *name;
@@ -4985,8 +5051,13 @@ void hs_runtime_dump_scripts_file(
 	char const *path)
 {
 	struct scenario *scenario = global_scenario_get();
+#if !defined(HALO_RELEASE)
 	FILE *h2_run_host_fopen(char const *path, char const *mode);
 	FILE *file = h2_run_host_fopen(path, "w");
+#else
+	/* (port: a release build has no test harness, h2_run.c) */
+	FILE *file = fopen(path, "w");
+#endif
 	long index;
 
 	for (index = 0; file && index < scenario->hs_scripts.count; index++)
@@ -5417,7 +5488,7 @@ static void hs_runtime_h2_run_call(
 	struct hs_syntax_node *node = hs_syntax_get(expression_index);
 	char const *name = hs_runtime_node_function_name(expression_index);
 	char const *kind = h2_run_watched_kind(name);
-	char const *strings = (char const *)scenario->hs_string_constants.address;
+	char const *strings = (char const *)xbox_pointer(scenario->hs_string_constants.address);
 	long string_bytes = scenario->hs_string_constants.size;
 	char text[300];
 	long used = 0, child;

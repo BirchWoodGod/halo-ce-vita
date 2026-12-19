@@ -288,10 +288,29 @@ void scenario_get_current_from_weather_palette(
 	short weather_palette_index)
 {
 	struct wind_state *state;
+	struct tag_block *weather_palette_block = &global_structure_bsp_get()->weather_palette;
 
 	if (VALID_INDEX(weather_palette_index, wind_globals.count))
 	{
 		state = &wind_globals.wind_states[weather_palette_index];
+		/* port: the wind states are the last wind_update's, made from the
+		bsp loaded then. A revert to a checkpoint in another bsp (or a
+		switch_bsp) loads that bsp before the next wind_update, and the
+		particles ask in between with its palette: the entry may be past
+		its end, or name no wind where the old bsp's did (an MCC Workshop
+		b30 asked for an empty 'wind' tag there, #2442). Such an entry has
+		no wind until wind_update makes its state again */
+		if (state->valid &&
+			(weather_palette_index >= weather_palette_block->count ||
+				TAG_BLOCK_GET_ELEMENT(
+					weather_palette_block,
+					weather_palette_index,
+					struct structure_weather_palette_entry)->wind.index == NONE))
+		{
+			*current = *global_zero_vector3d;
+
+			return;
+		}
 		if (state->valid)
 		{
 			struct structure_weather_palette_entry *weather_palette =

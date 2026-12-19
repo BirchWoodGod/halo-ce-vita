@@ -11,6 +11,9 @@ one server's own key, and the server proves it holds that key every time it
 is listed and every time someone joins. Badges never come from an address
 or a server name.
 
+No badge key has been made yet. Until it is, builds take no certificate
+and show no badge ([The keys](#the-keys)).
+
 ## For hosts
 
 1. Link your server to your profile (`sv_link`).
@@ -104,9 +107,9 @@ use have it.
 
 The command repository's **Issue server badge** workflow signs one
 certificate for a link key, tier, label and lifetime (a year by default,
-two at most). Only the owner runs it, by hand (its `BADGE_ISSUERS` list):
+two at most). Only the people on its `BADGE_ISSUERS` list run it, by hand:
 the site never starts it. An admin approving a request on the site (with
-the authenticator) queues it; the owner then runs the workflow with the
+the authenticator) queues it; an issuer then runs the workflow with the
 request's number, and the certificate goes back to the site at
 `POST /v1/badges/issued` (only for an approved request of the same key,
 tier and label) or is uploaded in the admin panel. Developer and community
@@ -129,9 +132,8 @@ client need the same check first.
 
 ## The test certificate
 
-Command's `tools/test_server_badge.py` makes it byte for byte, and this
-repository's `tools/test_server_badge.py` and puma's
-`test_server_badges.py` read it. It is a developer certificate labeled
+Command's `tools/test_server_badge.py` (since removed) made it byte for byte, and puma's
+`test_server_badges.py` reads it. It is a developer certificate labeled
 `Milenko`, issued 1790000000 and good until 1821536000, for the server key
 from the seed SHA-256(`chupathingy test server key`), signed with the test
 badge key from the seed SHA-256(`chupathingy test badge key`) (public key

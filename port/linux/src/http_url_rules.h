@@ -8,8 +8,7 @@ for tests), the host compared exactly, so that no other host whose name
 merely starts the same way gets it. And which redirects a download follows:
 one that started on https:// stays on https://.
 
-Header only, so that every build that has the requests has it; tested by
-port/linux/tests/http_url_rules_test.c (tools/test_http_url_rules.py).
+Header only, so that every build that has the requests has it.
 */
 
 #ifndef HTTP_URL_RULES_H

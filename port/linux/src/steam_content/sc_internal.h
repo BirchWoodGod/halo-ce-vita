@@ -182,4 +182,18 @@ void sc_prune(const char *folder, const char *relative, const struct sc_manifest
 (relative, no "..", no drive or control characters) */
 int sc_name_safe(const char *name);
 
+/* ---------- for the tests (steam_content.c) */
+
+/* a chunk's wait before its next try (first, longest) and a failed content
+server's rest (first, longest), in milliseconds */
+extern int sc_retry_wait_first, sc_retry_wait_most;
+extern int sc_server_rest_first, sc_server_rest_most;
+
+/* an item's content, as a download fetches it once the logon has given the
+depot key, the content servers ("host" or "host:port") and the manifest
+(the caller's, left as it is): STEAM_CONTENT_OK with the item in
+library/steamapps/workshop/content/976730/<id>/, else why */
+int sc_fetch_content(unsigned long long id, const char *library, const unsigned char key[32],
+	const char *const *hosts, int host_count, int tls, const struct sc_manifest *manifest, char *why, size_t why_size);
+
 #endif

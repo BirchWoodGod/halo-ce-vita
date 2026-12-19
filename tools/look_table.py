@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 # SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The look presets' table (display.look), made from the code so it can't drift.
+"""The looks' table (display.preset's Xbox and Chupathingy), made from the code so it can't drift.
 
 Reads port/linux/src/port_config.c: the settings each look sets
 (config_look_knobs), each setting's builds and default (the 64-bit
@@ -15,7 +15,9 @@ a line there fails (tools/test_look_table.py).
     python3 tools/look_table.py --check FILE     FILE's table is this one
     python3 tools/look_table.py --write FILE     FILE's table made this one
 
-The table sits in the file between BEGIN and END below.
+The table sits in the file between BEGIN and END below. The lighting's
+levels (display.lighting's Xbox, Enhanced and Max: config_lighting_knobs)
+have a table of their own, between LIGHTING_BEGIN and LIGHTING_END.
 """
 import argparse
 import os
@@ -34,32 +36,45 @@ INCLUDE = tuning_table.INCLUDE
 BEGIN = "<!-- look table: made by tools/look_table.py, don't edit by hand -->"
 END = "<!-- end of look table -->"
 LOOKS = ("chupathingy", "xbox")
+LIGHTING_BEGIN = "<!-- lighting table: made by tools/look_table.py, don't edit by hand -->"
+LIGHTING_END = "<!-- end of lighting table -->"
+LEVELS = ("xbox", "enhanced", "max")
 
 # What the Xbox look shows of each setting, in plain words.
 SHOWS = {
     "display.shadow_resolution": "Objects' shadows drawn into the Xbox's 128-pixel maps, with their soft, stepped edges.",
-    "display.light_effects": "No light from shots, muzzle flashes and glowing things: the Xbox's own lighting.",
-    "display.doors_block_light": "A light in the next room shines through a closed door, as on the Xbox.",
+    "display.anisotropic_filtering": "Textures sampled as the Xbox did, blurrier on floors and walls seen at a slant.",
+    "display.full_model_detail": "Models drawn simpler in the distance, as on the Xbox.",
+    "display.lighting": "The Xbox's lighting (the table below).",
     "display.scoreboard_background": "No panel behind the scoreboard's text, as on the Xbox.",
     "display.high_res_hud": "The HUD drawn from the maps' own pictures.",
     "display.high_res_text": "The menus' and the HUD's text in the maps' own bitmap fonts.",
     "display.hud_safe_zone": "The HUD 48 and 36 in from the screen's edges in split screen too.",
+    "display.performance_mode": "Everything drawn: no performance mode at the start.",
+}
+
+# The builds a setting is on when its platform flags don't say it (a
+# console's own, under a HALO_CONSOLE_* define).
+BUILDS = {
+    "display.performance_mode": "Steam Link (HALO_CONSOLE_PERFORMANCE_MODE)",
+    "display.glow": "64-bit Windows and Linux (HALO_PORT_MODERN_LIGHTING), 64-bit Android with bgfx",
 }
 
 
-def knobs(source):
-    """config_look_knobs' rows: dicts of name, short and looks."""
-    table = source[source.index("} config_look_knobs[] =") :]
+def knobs(source, name="config_look_knobs", count=len(LOOKS)):
+    """A table's rows (config_look_knobs', or config_lighting_knobs'): dicts
+    of name, short and looks (the values of each look, or level)."""
+    table = source[source.index(f"}} {name}[] =") :]
     table = table[: table.index("};")]
     rows = []
     for match in re.finditer(r'\{\s*"([^"]+)",\s*"([^"]+)",\s*\{([^}]*)\}\s*\}', table):
         looks = [None if value.strip() == "NULL" else tuning_table.strip_quotes(value.strip())
                  for value in match.group(3).split(",")]
-        if len(looks) != len(LOOKS):
-            raise ValueError(f"{match.group(1)}: {len(looks)} look values")
+        if len(looks) != count:
+            raise ValueError(f"{match.group(1)}: {len(looks)} values, not {count}")
         rows.append({"name": match.group(1), "short": match.group(2), "looks": looks})
     if not rows:
-        raise ValueError("no look settings found in port_config.c")
+        raise ValueError(f"no settings found in port_config.c's {name}")
     return rows
 
 
@@ -122,11 +137,12 @@ def builds(expression):
     return ", ".join(names)
 
 
-def rows():
-    """Each setting: its name, builds, default and what each look sets."""
+def rows(lighting=False):
+    """Each setting: its name, builds, default and what each look (or
+    lighting level) sets."""
     source = tuning_table.read(PORT_CONFIG)
-    table = knobs(source)
-    missing = [knob["name"] for knob in table if knob["name"] not in SHOWS]
+    table = knobs(source, "config_lighting_knobs", len(LEVELS)) if lighting else knobs(source)
+    missing = [knob["name"] for knob in table if knob["name"] not in SHOWS and not lighting]
     if missing:
         raise KeyError(f"no line in tools/look_table.py's SHOWS for: {', '.join(missing)}")
     settings = {knob["name"]: tuning_table.setting(source, knob["name"]) for knob in table}
@@ -137,9 +153,9 @@ def rows():
         _, default, where = settings[knob["name"]]
         default = tuning_table.strip_quotes(macros.get(default, default).replace('\\"', '"'))
         result.append({
-            "name": knob["name"], "builds": builds(where), "default": default,
+            "name": knob["name"], "builds": BUILDS.get(knob["name"]) or builds(where), "default": default,
             "looks": [None if value is None or value == default else value for value in knob["looks"]],
-            "shows": SHOWS[knob["name"]],
+            "shows": SHOWS.get(knob["name"], ""),
         })
     return result
 
@@ -150,7 +166,7 @@ def look_cell(value):
 
 def table():
     lines = [BEGIN, "",
-             "| Setting | Builds | Default | Chupathingy sets | Xbox sets | What the Xbox look shows |",
+             "| Setting | Builds | Default | Chupathingy sets | Xbox sets | What the Xbox preset shows |",
              "| --- | --- | --- | --- | --- | --- |"]
     for row in rows():
         lines.append(f"| `{row['name']}` | {row['builds']} | `{row['default']}` | {look_cell(row['looks'][0])} | "
@@ -159,12 +175,23 @@ def table():
     return "\n".join(lines)
 
 
-def in_file(path):
+def lighting_table():
+    lines = [LIGHTING_BEGIN, "",
+             "| Setting | Builds | Default | Xbox sets | Enhanced sets | Max sets |",
+             "| --- | --- | --- | --- | --- | --- |"]
+    for row in rows(lighting=True):
+        lines.append(f"| `{row['name']}` | {row['builds']} | `{row['default']}` | "
+                     + " | ".join(look_cell(value) for value in row["looks"]) + " |")
+    lines += ["", LIGHTING_END]
+    return "\n".join(lines)
+
+
+def in_file(path, begin=BEGIN, end=END):
     text = tuning_table.read(path)
-    if BEGIN not in text or END not in text:
-        raise LookupError(f"{path} has no look table (the lines {BEGIN!r} and {END!r})")
-    start = text.index(BEGIN)
-    return text, start, text.index(END, start) + len(END)
+    if begin not in text or end not in text:
+        raise LookupError(f"{path} has no table between the lines {begin!r} and {end!r}")
+    start = text.index(begin)
+    return text, start, text.index(end, start) + len(end)
 
 
 def main():
@@ -172,21 +199,23 @@ def main():
     parser.add_argument("--check", metavar="FILE")
     parser.add_argument("--write", metavar="FILE")
     arguments = parser.parse_args()
-    made = table()
+    tables = ((table(), BEGIN, END, "look"), (lighting_table(), LIGHTING_BEGIN, LIGHTING_END, "lighting"))
     if arguments.check:
-        text, start, end = in_file(arguments.check)
-        if text[start:end] != made:
-            print(f"{arguments.check}: the look table is not the code's; run "
-                  f"python3 tools/look_table.py --write {arguments.check}", file=sys.stderr)
-            return 1
-        print(f"{arguments.check}: the look table is the code's")
+        for made, begin, end_line, name in tables:
+            text, start, end = in_file(arguments.check, begin, end_line)
+            if text[start:end] != made:
+                print(f"{arguments.check}: the {name} table is not the code's; run "
+                      f"python3 tools/look_table.py --write {arguments.check}", file=sys.stderr)
+                return 1
+        print(f"{arguments.check}: the look and lighting tables are the code's")
         return 0
     if arguments.write:
-        text, start, end = in_file(arguments.write)
-        with open(arguments.write, "w", encoding="latin-1") as file:
-            file.write(text[:start] + made + text[end:])
+        for made, begin, end_line, _ in tables:
+            text, start, end = in_file(arguments.write, begin, end_line)
+            with open(arguments.write, "w", encoding="latin-1") as file:
+                file.write(text[:start] + made + text[end:])
         return 0
-    print(made)
+    print("\n\n".join(made for made, _, _, _ in tables))
     return 0
 
 

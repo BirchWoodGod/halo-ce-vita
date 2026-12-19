@@ -1,8 +1,8 @@
 /*
 H2_MEDALS_PROTOCOL.C
 
-See h2_medals_protocol.h. From the Halo 2 decompilation (halo2-decomp,
-GPL-3.0-or-later): the medal counters' order is the postgame report's
+See h2_medals_protocol.h. From the Halo 2 decompilation
+(kirklandsig/halo2-decompiled): the medal counters' order is the postgame report's
 (src/unknown_232d43.cpp, c_postgame_statistics_list_459500::fill_row: the
 string ids 0x741..0x758, each named by its length and the postgame string
 list's ids); nothing else of Halo 2's is here.

@@ -74,6 +74,9 @@ struct browser_game
 	short engine;
 	short players;
 	short maximum_players;
+	/* the bots among players, as its host's public listing says them
+	(p2p_listing's bot_count; 0 when it doesn't) */
+	short bots;
 	unsigned char open;
 	unsigned char teams;
 	unsigned short version;
@@ -130,6 +133,13 @@ struct browser_game
 	(p2p_listing's opence_server): the lists' neutral label
 	(HOST_LABEL_OPENCE_SERVER), nothing more */
 	unsigned char opence_server;
+	/* the game's title when it is another than this copy's that this copy
+can play (titles.h: Halo 2's, picked to start again in Halo 2 mode); 0
+for this copy's own */
+	unsigned char title;
+	/* its game type's name as the list says it (field 18: a Shadowrun
+	game's "Assault"; empty when it does not say) */
+	char gametype[16];
 	/* the host takes no new players now (sv_lock: the list's field 25) */
 	unsigned char joins_locked;
 	/* a dedicated server's signed badge, as the list says it (fields 26 and
@@ -155,7 +165,7 @@ void browser_server_badge_proven(const char *invite, const struct server_badge *
 
 /* the note a screen of listed games shows while the list is down and its
 games are those found directly (browser_list_status: BROWSER_LIST_FAILED) */
-#define BROWSER_LIST_OFFLINE_NOTE "The game list is offline; showing games found directly."
+#define BROWSER_LIST_OFFLINE_NOTE "The game list is offline. Showing games found directly."
 
 /* one player's line of a finished game's carnage report */
 struct browser_report_player
@@ -368,12 +378,12 @@ the listing is a public game's without a password (not one a password
 opened), whose invite a player in it shares on Discord too */
 int browser_join(const char *invite, int open);
 
-/* whether this copy is the dedicated server (server/src/dedicated.c:
+/* whether this copy is the dedicated server (port/linux/host/dedicated.c:
 HALO_DEDICATED names its playlist): it joins no invite, leaves the clipboard
 alone and plays no sound */
 int browser_dedicated(void);
 
-/* the invite this copy probes (server/src/probe.c: HALO_PROBE names it,
+/* the invite this copy probes (port/linux/host/probe.c: HALO_PROBE names it,
 its digits), NULL if it is not a probe: it reads the game the invite leads
 to, prints it, and quits */
 const char *browser_probe(void);
@@ -586,6 +596,21 @@ int browser_party_link(const char *text);
 /* the party link waiting (its code), taken: 1, or 0 for none */
 int browser_party_take_link(char *code, int size);
 
+/* matchmaking (social.h's /v1/match): the site's playlists and this copy's
+search as last heard into match, when its serial is not *serial; 1 when the
+site has matchmaking (FIND GAME shows), else 0 */
+struct social_match;
+int browser_match_get(struct social_match *match, int *serial);
+/* the playlists asked for again soon (the Guide opened) */
+void browser_match_list(void);
+/* an action ("search" a playlist ID, "cancel", "joined" or "failed" a match
+ID), with the local players and a copy with no profile's game name; one at a
+time (0 if one is waiting to go). Its result as browser_social_result's */
+int browser_match_act(const char *action, const char *value, int players, const char *name);
+/* the map sets this copy has ("xbox,ce"), sent with every POST from now */
+void browser_match_set_has(const char *has);
+void browser_match_result(struct browser_social_result *result);
+
 /* Delta Profile in the game (port/linux/game/profile_screen.c;
 delta_profile.h): this copy's own profile, as the site has it, kept in
 memory only. browser_profile_load asks the site for it (in the background:
@@ -639,7 +664,7 @@ privacy setting of the site's changed ("hide_stats", "hide_heatmaps",
 void browser_profile_unlink(void);
 void browser_profile_privacy(const char *field, int value);
 /* a friends' privacy rule changed (friend_requests, who_can_join,
-clan_presence: the site's values) */
+clan_presence, page_presence: the site's values) */
 void browser_profile_friends_privacy(const char *field, const char *value);
 void browser_profile_action_seen(void);
 /* a clan's invite answered ("accept" or "decline", clan its ID), or the

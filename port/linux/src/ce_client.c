@@ -4,7 +4,7 @@ CE_CLIENT.C
 Our client's side of a Custom Edition 1.0.10 connection (ce_client.h),
 written from our own captures of Custom Edition 1.0.10's client joining
 its dedicated server, and from our own server's side of the same wire
-(server/platform/ce_transport.c). No other project's code.
+(port/linux/host/ce_transport.c). No other project's code.
 
 The handshake, as the 1.0.10 client does it (each FE FE <type>
 <sequence:2> <next expected:2>, big-endian):

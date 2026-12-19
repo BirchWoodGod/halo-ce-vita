@@ -206,6 +206,7 @@ symbols in this file:
 #include "equipment.h"
 #include "weapon_datum_flags.h"
 #include "weapon_definitions.h"
+#include "headhunter.h" /* port: port/linux/game/headhunter.c */
 #include "weapon_export_function_mode.h"
 #include "projectile_definitions.h"
 #include "projectiles.h"
@@ -246,6 +247,8 @@ short pal_tags_first_person_frames(long graph_index, short animation_index, shor
 
 #include "muzzle_lighting.h" /* port: port/linux/game/muzzle_lighting.c */
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
 
 /* ---------- constants */
 
@@ -951,7 +954,9 @@ void weapon_delete(
 		Nothing follows that the check protects */
 		match_warn("c:\\halo\\SOURCE\\items\\weapons.c", 234, !weapon_is_flag(weapon_index));
 #else
-		match_assert("c:\\halo\\SOURCE\\items\\weapons.c", 234, !weapon_is_flag(weapon_index));
+		/* port: (but a Headhunter skull on the ground: headhunter.c) */
+		match_assert("c:\\halo\\SOURCE\\items\\weapons.c", 234,
+			!weapon_is_flag(weapon_index) || headhunter_can_delete_skull(weapon_index));
 #endif
 	}
 
@@ -2651,6 +2656,13 @@ static void trigger_create_projectiles(
 						trigger->error;
 
 					error= (1.0f-fraction)*trigger_definition->projectile_error_angle_lower_bound + fraction*trigger_definition->projectile_error_angle_upper_bound;
+				}
+
+				/* port: Shadowrun's Smartlink (2004's 0x1642D0: the weapon's
+				smart weapon data, its spread less, shadowrun_abilities.c) */
+				if (projectile_index==0 && unit && unit->unit.player_index!=NONE && shadowrun_mode_active())
+				{
+					error*= shadowrun_abilities_weapon_error_scale(unit->unit.player_index, weapon_index);
 				}
 
 				if (!TEST_FLAG(trigger_definition->flags, _weapon_trigger_use_error_when_unzoomed_bit) ||

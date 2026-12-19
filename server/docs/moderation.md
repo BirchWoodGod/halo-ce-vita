@@ -26,6 +26,8 @@ and OpenCE players are kicked and banned like anyone else.
 | Ban for up to 7 days (`sv_ban <player> 2h`) | yes | yes | yes |
 | Ban for longer, or for ever (`sv_ban`, `sv_ban_account`) | | yes | yes |
 | Unban (`sv_unban`) | | yes | yes |
+| Ban on every server (`sv_ban_shared`) | | yes | yes |
+| Join history (`sv_history`) | | yes | yes |
 | Maps and playlists (`sv_map`, `sv_mapcycle_next`, `sv_end_game`, `sv_playlist_*`) | | yes | yes |
 | Settings and game types (`sv_name`, `sv_maxplayers`, `sv_set`, `sv_gametype_*`) | | yes | yes |
 | Invite moderators to the control panel | | yes | yes |
@@ -132,7 +134,9 @@ are counted the same way: it is the server's own checks.
 
 The counts are evidence, never a verdict, and nothing bans or kicks on them.
 A bad connection makes refusals too (a game frozen for a few seconds and
-catching up counts as a fast clock once), so look for a pattern: one player
+catching up counts as a fast clock once; an original Xbox on a PAL TV runs
+its game 1.2 times as fast as time, which the server allows it), so look
+for a pattern: one player
 with hundreds of refusals while everyone else has a few is worth a look,
 a few on a laggy player are not. The clock check already drops a game that
 keeps running fast by its own rule, as it always has.
@@ -223,10 +227,148 @@ OpenCE player, or a Chupathingy player who hasn't verified) isn't matched
 by any shared list. Your own `bans.txt` still bans them here by hardware ID
 or address, as always.
 
-### Betrayal and AFK limits
+### Delta players only
 
-Two limits a server can turn on, both off unless set (Halo's own rules
-have neither):
+Players on Delta (Chupathingy) prove who they are: their account, their
+device, their moderator key. Legacy players (OpenCE and other games without
+Delta) can't, so a cheater among them only needs a new name. A server can
+take Delta players alone: `delta_only` (`HALO_DEDICATED_DELTA_ONLY=true`, or
+`sv_set delta_only true`, which applies at once). It's off unless set, and
+while it's off nothing changes for anyone.
+
+When it's on, a machine that has no Delta session once Delta's handshake is
+over (a few seconds after it joins) is told, in its chat:
+
+> Delta players only here. Get Chupathingy: chupathingy.org
+
+and is dropped a few seconds later, the way a closed game drops a player.
+Every client knows that refusal, so a Legacy game never breaks. In a game
+the line comes once their player has spawned. In the lobby it comes only
+while OpenCE's chat is bridged (`chat_legacy`); otherwise they wait for the
+game to start, and after 90 seconds they're dropped without the line.
+
+Delta players, the server's own bots and anyone still in the handshake are
+never touched. Custom Edition players are decided by `ce_joins` alone. A
+server set to OpenCE's protocol alone (`HALO_NET_PROTOCOL=opence`) has no Delta at all, so
+`delta_only` lets everyone in there. The log says which machine was told and
+dropped, never who or from where.
+
+### One ban list for all your servers
+
+If you run several servers, a cheater banned on one can just join the
+next. Point them all at one shared bans file and a ban made on any of them
+keeps the machine out of all of them. This is separate from the site's
+shared ban lists above: it needs no site link, it bans by hardware ID and
+address too, and it's only for servers that can all reach the same folder
+(several on one machine, or a network share).
+
+- **Set it up:** give every server the same folder,
+  `HALO_DEDICATED_SHARED_BANS=/shared` (or a file in it). The first server to
+  start makes `shared_bans.txt` in it, and `shared_bans.txt.key` beside it.
+  Every server reads the file at every join, after its own `bans.txt`.
+- **Ban everywhere:** `sv_ban_shared <player> [duration] [reason]` bans as
+  `sv_ban` does, here in `bans.txt`, and adds the machine to the shared file
+  (its hardware ID, address and Delta proofs). In the panel, an admin's Ban
+  dialog has "On every server sharing the bans file". Admins and up,
+  whatever the length.
+- **Name rules everywhere:** a `name=` line in the shared file (written by
+  hand, as in `bans.txt`) works on every server. A machine it catches is
+  banned in the shared file too.
+- **See and lift:** `sv_banlist` (and the panel's Bans) lists the file's
+  bans as G and 8 hex digits (`G3f9a01c2`), with the server that banned.
+  `sv_unban G3f9a01c2` lifts it on every server reading the file. Bans made
+  only with `sv_ban` stay in that server's `bans.txt`.
+
+The file only ever grows: a ban adds a line and lifting one adds a `lift`
+line, so servers writing at the same moment never undo each other. Each
+server takes the file's lock for the moment it reads or writes, so nobody
+reads a half-written line. Addresses are kept as a keyed hash (`ip=b2:...`)
+made with the shared key, so the file names no one's address. A line you
+write by hand works as in `bans.txt`: `ip=` (a plain address too), `hwid=`,
+`account=`, `device=`, `name=`, `until=`, `reason=`, and `#` comments. Keep
+the folder private: every server must be able to write it, and nobody
+else should read it.
+
+#### Several servers on one machine
+
+Each server is its own container with its own data folder. Make one
+shared folder on the host, owned by the user the servers run as (1000 in
+our image), and mount it into every container at the same place:
+
+```sh
+sudo mkdir -p /opt/halo-dedicated/shared-bans
+sudo chown 1000:1000 /opt/halo-dedicated/shared-bans
+sudo chmod 700 /opt/halo-dedicated/shared-bans
+```
+
+With Docker Compose, in each server's `docker-compose.yml`:
+
+```yaml
+    volumes:
+      - ./data:/data
+      - /opt/halo-dedicated/shared-bans:/shared
+    environment:
+      HALO_DEDICATED_SHARED_BANS: /shared
+```
+
+With the `halo-dedicated@` services ([docker.md](docker.md#more-servers-on-the-same-host)),
+add `-v /opt/halo-dedicated/shared-bans:/shared` to `docker run` in the
+service file (and in `halo-dedicated.service` for the first server), and
+`HALO_DEDICATED_SHARED_BANS=/shared` to each server's `.env`. Restart each
+server once. Its log says `shared bans: /shared/shared_bans.txt (N in
+force)`; if the folder can't be written, it says so and the server keeps
+its own bans alone.
+
+### Join history
+
+Players who cheat often come back under a new name, from the same machine.
+With `join_history` on (`HALO_DEDICATED_JOIN_HISTORY=true`, or
+`sv_set join_history true`), the server keeps a line for each player who
+joins, or changes their name, in `join_history.txt` in the data folder:
+when, the name, the machine's hardware ID and address, the client (Delta,
+with the account it proved, Legacy, or Custom Edition) and its version.
+Computer players aren't kept. It's off unless you turn it on.
+
+The file is readable by the server's account alone, and keeps each line for
+`join_history_days` (90 unless set, up to 365). Older lines are dropped when
+the server starts, and every few hours after that while nobody is playing.
+
+`sv_history` (admins and up; the panel's History tab) answers two
+questions at once:
+
+- **Every name this machine used:** `sv_history 3` (a player's number from
+  `sv_players`) or `sv_history <hardware id>`.
+- **Every machine this name was used from:** `sv_history ifty`, the whole
+  name in any case.
+
+A machine is matched by its hardware ID, or by an address it came from, so
+a machine with no hardware ID (a Mac) is found too, and so is a second
+machine that came from the same address. Each machine shows its names, how
+many times each joined, when, and with which client. Addresses show only as
+a tag (`addr#3f2a9c`): the same for the same address until the server
+restarts, never the address. `sv_history addr#3f2a9c` lists everyone who
+came from it. The address itself stays in the file, for whoever runs the
+server: keep the file private, as you keep `bans.txt`.
+
+Players sharing an address (a household, a dorm, a carrier NAT) show up
+together. Treat a shared address as a lead, and the hardware ID as the
+stronger match.
+
+### The combat log
+
+The server writes each kill and each player's minute to `logs/combat.log`:
+the weapon, the distance, the time to kill, the shots and hits, the aim
+just before. When a player is reported for cheating, their lines show what
+the server saw. The server also flags play no weapon could make (a fire
+rate past the weapon's, a hit past what it can do, a kill with no shot) in
+the same file and in `cheaters.txt`. A flag only writes a line unless you
+give its rule an action. [combat.md](combat.md) has the lines, the flags
+and their settings.
+
+### Betrayal, team damage and AFK limits
+
+Three limits a server can turn on, all off unless set (Halo's own rules
+have none of them):
 
 - `betrayal_kick` (`HALO_DEDICATED_BETRAYAL_KICK`): a player who kills
   this many teammates in one game is kicked. One short of it, their game is
@@ -237,6 +379,13 @@ have neither):
   `bans.txt` as `sv_ban 30m` would make, by their machine's hardware id
   (their moderator key, or their address, if their game told none). The
   server keeps those 24 hours in memory: a restart forgets them.
+- `team_damage_kick` (`HALO_DEDICATED_TEAM_DAMAGE_KICK`): a player who
+  hits teammates this many times in one team game is kicked, warned one
+  short of it, and banned for 30 minutes for a second such kick within 24
+  hours, as `betrayal_kick` does. Each hit that hurts a teammate counts
+  once (a grenade that hurts two counts two); hurting yourself never
+  counts. It catches the player who shoots teammates without killing
+  them, which `betrayal_kick` never sees.
 - `afk_kick_minutes` (`HALO_DEDICATED_AFK_KICK_MINUTES`): a player whose
   game sends no input (no button, no turn, no move) for this many minutes
   while a game is played is warned 30 seconds before and then kicked. Time
@@ -246,9 +395,37 @@ have neither):
   kick never leads to a ban.
 
 Every warning, kick and ban either limit makes is in the log and the audit
-file, by "betrayal limit" or "afk limit", with the player's name and why;
-no address. `sv_set betrayal_kick 3` and `sv_set afk_kick_minutes 5` (or the
+file, by "betrayal limit", "team damage limit" or "afk limit", with the
+player's name and why; no address. `sv_set betrayal_kick 3`,
+`sv_set team_damage_kick 20` and `sv_set afk_kick_minutes 5` (or the
 panel's Settings) change them at once.
+
+### Reserved names
+
+A player can't take a name that passes for the server's own. It is on by
+default on a dedicated server, and `reserved_names = false`
+(`HALO_DEDICATED_RESERVED_NAMES`) turns it off. A game a player hosts from
+the menus never checks names this way. A name is reserved when:
+
+- it has BOT, BOTS or SERVER as a word of its own (`BOT_SLAYER`,
+  `[bot] Sarge`, `B0T`, `The Server`; never `Robot`, `Abbott` or
+  `Observer`);
+- it is a bot's: a bot in the game, and on a server built with the Red vs
+  Blue bots, any of their names (Sarge, Grif, Simmons, Church, Tucker,
+  Caboose, Tex and the rest);
+- it is the server's own name; or
+- it is in `reserved_names.txt` in the data folder, a name a line (`#`
+  starts a comment), read as the server starts and again when the setting
+  is turned on.
+
+A whole name matches as a `bans.txt` name rule does: case, spaces and
+look-alike letters aside. A player with a reserved name is told "That name
+is kept for the server and its bots. Pick another and rejoin." (a
+Chupathingy game shows it as a server warning, an OpenCE game in its chat,
+a Custom Edition game in its chat too), then kicked three seconds later as
+the name filter kicks. They may rejoin under another name. The log names
+the player's slot and the rule that matched; the audit file names them, as
+"reserved names".
 
 ### Who can moderate
 

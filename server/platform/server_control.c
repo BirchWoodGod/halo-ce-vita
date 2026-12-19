@@ -4,7 +4,7 @@ SERVER_CONTROL.C
 The dedicated server's console and control API (server/docs/admin.md): a
 thread of their own reads commands typed on the server's standard input
 and the API's HTTP requests, and queues them for the game's main thread,
-which runs them (server/src/server_commands.c, each frame) and hands back
+which runs them (port/linux/host/server_commands.c, each frame) and hands back
 their output. Nothing here touches the game: it is built with the host's
 ABI, and what crosses to the game's units is plain types.
 
@@ -57,21 +57,21 @@ platform_log) are kept in a ring here, any public address in them hidden
 (control_protocol.h), whatever debug.log_addresses says.
 */
 
-#include "server_control.h"
+#include "../../port/linux/host/server_control.h"
 #include "control_protocol.h"
 #include "control_web.h"
 #include "control_roles.h"
 #include "control_accounts.h"
 #include "control_tls.h"
 #include "server_terminal.h"
-#include "../src/server_roles.h"
-#include "../src/server_link.h"
+#include "../../port/linux/host/server_roles.h"
+#include "../../port/linux/host/server_link.h"
 
 #include "monocypher.h"
 #include "qrcodegen.h"
 
 /* (the sockets, files and random bytes, on Linux and Windows) */
-#include "server_host.h"
+#include "../../port/linux/host/server_host.h"
 
 #include <pthread.h>
 #include <stdarg.h>
@@ -158,6 +158,13 @@ enum
 };
 
 #define CREDENTIALS_FILE "control_credentials.txt"
+/* the token of the first credential (or the one chupathingyce-server token
+reset made), for the server's own command tool: readable by the account
+the server runs as alone */
+#define TOKEN_FILE "control_token.txt"
+/* where the control API listens, for the command tool: written as it
+starts, taken out as the server stops or when the panel is off */
+#define LISTEN_FILE "control_listen.txt"
 #define ACCOUNTS_FILE "control_accounts.txt"
 /* the key the accounts' second factors are sealed with in ACCOUNTS_FILE: in
 the data folder, or where HALO_DEDICATED_CONTROL_TOTP_KEY_FILE says (a
@@ -257,6 +264,15 @@ static struct
 	straight over the network once (warned of) */
 	int listener_loopback;
 	int warned_direct;
+	/* this run made the first credential, and printed its token */
+	int token_printed;
+	/* the token file holds this run's first token */
+	int token_kept;
+	/* the credentials file as last read or written (note_credentials_file) */
+	int credentials_seen;
+	long long credentials_time;
+	long long credentials_size;
+	long long credentials_file;
 	struct control_web_sessions sessions;
 	/* the tokens checked right this run, by a keyed hash of each */
 	uint8_t run_key[32];
@@ -429,6 +445,119 @@ static void credentials_path(char *path, size_t size)
 	snprintf(path, size, "%s/%s", root && root[0] ? root : ".", CREDENTIALS_FILE);
 }
 
+/* a file of the data folder's, by its name */
+static void data_file_path(const char *name, char *path, size_t size)
+{
+	const char *root = platform_data_root();
+
+	snprintf(path, size, "%s/%s", root && root[0] ? root : ".", name);
+}
+
+/* a file of the data folder's written whole, text, readable by the
+account the server runs as alone (0600; on Windows, its folder's access):
+a new file beside it, then renamed over it. 1, else 0 (errno says why) */
+static int write_private_file(const char *name, const char *text)
+{
+	char path[1024];
+	char temporary[1040];
+	int fd;
+	FILE *out;
+	int ok;
+
+	data_file_path(name, path, sizeof(path));
+	snprintf(temporary, sizeof(temporary), "%s.new", path);
+	unlink(temporary);
+	fd = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+	out = fd >= 0 ? fdopen(fd, "w") : NULL;
+	if (!out)
+	{
+		if (fd >= 0)
+			close(fd);
+		return 0;
+	}
+	ok = fputs(text, out) >= 0;
+	ok = !fflush(out) && ok;
+	ok = !fsync(fileno(out)) && ok;
+	ok = !fclose(out) && ok;
+	if (!ok || rename(temporary, path))
+	{
+		int error = errno;
+
+		unlink(temporary);
+		errno = error;
+		return 0;
+	}
+	return 1;
+}
+
+/* the token file: the token of one credential (its id), for the server's
+own command tool (chupathingyce-server cmd) and for the person who runs the
+server to see again (chupathingyce-server token). 1, else 0 */
+static int write_token_file(const char *id, const char *token)
+{
+	char text[1024];
+	int ok;
+
+	snprintf(text, sizeof(text),
+		"# This server's control token (server/docs/admin.md). Anyone with it can run any\n"
+		"# command on the server: keep this file to yourself.\n"
+		"# chupathingyce-server cmd <command> uses it, chupathingyce-server token shows it,\n"
+		"# and chupathingyce-server token reset makes a new one.\n"
+		"credential %s\n"
+		"token %s\n", id, token);
+	ok = write_private_file(TOKEN_FILE, text);
+	crypto_wipe(text, sizeof(text));
+	return ok;
+}
+
+/* the token file's credential id and token: 1, else 0 (no file, or not
+one) */
+static int read_token_file(char id[CONTROL_ID_LENGTH + 1], char token[CONTROL_TOKEN_LENGTH + 1])
+{
+	char path[1024];
+	char line[256];
+	FILE *file;
+
+	id[0] = token[0] = 0;
+	data_file_path(TOKEN_FILE, path, sizeof(path));
+	file = fopen(path, "r");
+	if (!file)
+		return 0;
+	while (fgets(line, sizeof(line), file))
+	{
+		line[strcspn(line, "\r\n")] = 0;
+		if (!strncmp(line, "credential ", 11) && strlen(line + 11) == CONTROL_ID_LENGTH)
+			snprintf(id, CONTROL_ID_LENGTH + 1, "%s", line + 11);
+		else if (!strncmp(line, "token ", 6) && control_token_valid(line + 6))
+			snprintf(token, CONTROL_TOKEN_LENGTH + 1, "%s", line + 6);
+	}
+	crypto_wipe(line, sizeof(line));
+	fclose(file);
+	if (!token[0])
+	{
+		crypto_wipe(token, CONTROL_TOKEN_LENGTH + 1);
+		return 0;
+	}
+	return 1;
+}
+
+/* the credentials file as it is now (its time, size and file), so that
+check_token reads it again when something else has changed it
+(chupathingyce-server token reset) */
+static void note_credentials_file(void)
+{
+	char path[1024];
+	struct stat information;
+
+	credentials_path(path, sizeof(path));
+	if (stat(path, &information))
+		return;
+	control.credentials_seen = 1;
+	control.credentials_time = (long long)information.st_mtime;
+	control.credentials_size = (long long)information.st_size;
+	control.credentials_file = (long long)information.st_ino;
+}
+
 /* the credentials file's, or a new one made (and its token printed once):
 whether there is a credential to check tokens against */
 static int load_credentials(void)
@@ -467,6 +596,7 @@ static int load_credentials(void)
 			return 0;
 		}
 		notice("the control API's credentials: %d, from %s", control.credential_count, CREDENTIALS_FILE);
+		note_credentials_file();
 		return 1;
 	}
 	/* the first time: a token made, its hash kept, the token shown once */
@@ -518,20 +648,41 @@ static int load_credentials(void)
 			return 0;
 		}
 		control.credential_count = 1;
+		control.token_printed = 1;
+		note_credentials_file();
+		/* (kept for the command tool, readable by the server's account
+		alone) */
+		control.token_kept = write_token_file(credential->id, token);
 		/* (on the console only: never in debug.txt, nor the log the API
 		hands out) */
-		printf("\n"
-			"ChupathingyCE Dedicated Server: the control API's token, shown this once:\n"
-			"\n"
-			"    %s\n"
-			"\n"
-			"Keep it somewhere safe. The server keeps only its hash (%s in the data\n"
-			"folder): delete that file and restart the server for a new token.\n"
-			"\n", token, CREDENTIALS_FILE);
+		if (control.token_kept)
+		{
+			printf("\n"
+				"ChupathingyCE Dedicated Server: the control API's token:\n"
+				"\n"
+				"    %s\n"
+				"\n"
+				"It is kept in %s in the data folder, which only the account the server\n"
+				"runs as can read. chupathingyce-server token shows it again, and\n"
+				"chupathingyce-server token reset makes a new one.\n"
+				"\n", token, TOKEN_FILE);
+		}
+		else
+		{
+			printf("\n"
+				"ChupathingyCE Dedicated Server: the control API's token, shown this once:\n"
+				"\n"
+				"    %s\n"
+				"\n"
+				"Keep it somewhere safe. The server keeps only its hash (%s in the data\n"
+				"folder): chupathingyce-server token reset makes a new one.\n"
+				"\n", token, CREDENTIALS_FILE);
+		}
 		fflush(stdout);
 		crypto_wipe(token, sizeof(token));
-		notice("a new control API credential (%s %s): its token was printed once on the server's output, and "
-			"its hash kept in %s", credential->name, credential->id, CREDENTIALS_FILE);
+		notice("a new control API credential (%s %s): its token was printed on the server's output, its hash kept "
+			"in %s%s", credential->name, credential->id, CREDENTIALS_FILE, control.token_kept ? ", and the token in "
+			TOKEN_FILE : "");
 		return 1;
 	}
 }
@@ -1536,6 +1687,60 @@ const char *server_control_setting(void)
 	return setting ? setting : SERVER_CONTROL_DEFAULT;
 }
 
+/* where the control API listens, for the command tool (chupathingyce-server
+cmd) on this machine: the address to connect to (the loopback's when the
+listener takes every address) and whether it is HTTPS. Not secret: the
+token is what lets a command in */
+static void write_listen_file(const struct sockaddr_storage *address)
+{
+	char host[64] = "";
+	char text[160];
+	int port;
+
+	if (address->ss_family == AF_INET6)
+	{
+		struct in6_addr connect_to = ((const struct sockaddr_in6 *)address)->sin6_addr;
+
+		if (IN6_IS_ADDR_UNSPECIFIED(&connect_to))
+			connect_to = in6addr_loopback;
+		inet_ntop(AF_INET6, &connect_to, host, sizeof(host));
+		port = ntohs(((const struct sockaddr_in6 *)address)->sin6_port);
+		snprintf(text, sizeof(text), "%s [%s]:%d\n", control.tls ? "https" : "http", host, port);
+	}
+	else
+	{
+		struct in_addr connect_to = ((const struct sockaddr_in *)address)->sin_addr;
+
+		if (connect_to.s_addr == htonl(INADDR_ANY))
+			connect_to.s_addr = htonl(INADDR_LOOPBACK);
+		inet_ntop(AF_INET, &connect_to, host, sizeof(host));
+		port = ntohs(((const struct sockaddr_in *)address)->sin_port);
+		snprintf(text, sizeof(text), "%s %s:%d\n", control.tls ? "https" : "http", host, port);
+	}
+	{
+		char path[1024];
+		FILE *file;
+
+		data_file_path(LISTEN_FILE, path, sizeof(path));
+		file = fopen(path, "w");
+		if (file)
+		{
+			fprintf(file, "# Where this server's control API listens, for chupathingyce-server cmd. The\n"
+				"# server writes it as it starts.\n"
+				"%s", text);
+			fclose(file);
+		}
+	}
+}
+
+static void forget_listen_file(void)
+{
+	char path[1024];
+
+	data_file_path(LISTEN_FILE, path, sizeof(path));
+	unlink(path);
+}
+
 static int start_listener(const char *setting)
 {
 	struct sockaddr_storage address;
@@ -1608,7 +1813,8 @@ static int start_listener(const char *setting)
 				"HALO_DEDICATED_CONTROL=<port> picks another port, off turns the panel off", setting,
 				strerror(host_socket_errno()));
 		else
-			notice("the control API cannot listen on %s (%s): it is off", setting, strerror(host_socket_errno()));
+			notice("the control API cannot listen on %s (%s): it is off. Another program may have the port: "
+				"pick another (HALO_DEDICATED_CONTROL=<port>)", setting, strerror(host_socket_errno()));
 		host_socket_close(fd);
 		return 0;
 	}
@@ -1624,6 +1830,7 @@ static int start_listener(const char *setting)
 		snprintf(control.listen_setting, sizeof(control.listen_setting), "<this server's address>:%s", setting + 5);
 	else
 		snprintf(control.listen_setting, sizeof(control.listen_setting), "%s", setting);
+	write_listen_file(&address);
 	/* (on by default: said so, with how to turn it off) */
 	notice("the control API and web admin page listen on %s (%s; server/docs/admin.md)%s", setting,
 		control.tls ? "HTTPS" : "HTTP", getenv("HALO_DEDICATED_CONTROL") ? "" :
@@ -1723,6 +1930,10 @@ static void respond(struct connection *connection, int status, char *body, const
 }
 
 /* {"error": "<reason>"} */
+/* a wrong token's answer, with what to do */
+#define TOKEN_NOT_RIGHT "the token is not right: use the one the server printed when its control panel first " \
+	"started (for a new one, delete " CREDENTIALS_FILE " in the data folder and restart the server)"
+
 static void respond_error(struct connection *connection, int status, const char *reason, const char *extra_headers)
 {
 	char text[256];
@@ -1852,6 +2063,70 @@ static void warn_direct(struct connection *connection, const struct control_requ
 		"as Tailscale, reach it through an SSH tunnel or a TLS reverse proxy instead (server/docs/admin.md)", address);
 }
 
+static void forget_remembered(void);
+
+/* the credentials file read again when something other than this run has
+changed it (chupathingyce-server token reset, or someone's editor): the
+credentials it holds from now on, and the web sessions of any it no longer
+holds ended. A file that reads wrong, or holds none, changes nothing */
+static void reload_credentials_if_changed(void)
+{
+	char path[1024];
+	char line[CONTROL_CREDENTIAL_LINE + 2];
+	struct stat information;
+	struct control_credential loaded[MAXIMUM_CREDENTIALS];
+	int count = 0;
+	int skipped = 0;
+	int index;
+	FILE *file;
+
+	credentials_path(path, sizeof(path));
+	if (!control.credentials_seen || stat(path, &information) ||
+		(control.credentials_time == (long long)information.st_mtime &&
+		control.credentials_size == (long long)information.st_size &&
+		control.credentials_file == (long long)information.st_ino))
+	{
+		return;
+	}
+	note_credentials_file();
+	file = fopen(path, "r");
+	if (!file)
+		return;
+	while (fgets(line, sizeof(line), file))
+	{
+		if (line[0] == '#' || line[0] == '\n' || line[0] == '\r')
+			continue;
+		if (count >= MAXIMUM_CREDENTIALS || !control_credential_parse(line, &loaded[count]))
+			skipped++;
+		else
+			count++;
+	}
+	fclose(file);
+	if (skipped || !count)
+	{
+		notice("%s changed, but %s: the credentials read at start still hold", CREDENTIALS_FILE,
+			count ? "has lines that are no credential" : "holds no credential");
+		crypto_wipe(loaded, sizeof(loaded));
+		return;
+	}
+	for (index = 0; index < control.credential_count; index++)
+	{
+		int kept;
+
+		for (kept = 0; kept < count && strcmp(loaded[kept].id, control.credentials[index].id); kept++)
+			;
+		if (kept == count)
+			control_web_sessions_end_credential(&control.sessions, control.credentials[index].id);
+	}
+	crypto_wipe(control.credentials, sizeof(control.credentials));
+	memcpy(control.credentials, loaded, (size_t)count * sizeof(loaded[0]));
+	control.credential_count = count;
+	control.credentials_skipped = 0;
+	crypto_wipe(loaded, sizeof(loaded));
+	forget_remembered();
+	notice("%s changed: %d credential%s from now on", CREDENTIALS_FILE, count, count == 1 ? "" : "s");
+}
+
 /* a token checked as the API checks one (the limits, Argon2id, the audit
 line for a wrong one): the credential's index, or -1 with the response
 given */
@@ -1862,6 +2137,7 @@ static int check_token(struct connection *connection, const char *token, int64_t
 	int credential;
 	char address[64];
 
+	reload_credentials_if_changed();
 	/* (an address refused for wrong tokens still gets in with a token
 already checked right this run: behind a reverse proxy, everyone's address
 is the proxy's, and the admin is not locked out by someone guessing) */
@@ -1879,7 +2155,7 @@ is the proxy's, and the admin is not locked out by someone guessing) */
 		control_limiter_failed(&control.limiter, connection->tag, now);
 		address_text(connection->address, address, sizeof(address));
 		notice("a %s with a malformed token, from %s", what, address);
-		respond_error(connection, 401, "the token is not right", challenge);
+		respond_error(connection, 401, TOKEN_NOT_RIGHT, challenge);
 		return -1;
 	}
 	credential = authenticate(token, connection->tag, now);
@@ -1898,7 +2174,7 @@ is the proxy's, and the admin is not locked out by someone guessing) */
 		control_limiter_failed(&control.limiter, connection->tag, now);
 		address_text(connection->address, address, sizeof(address));
 		notice("a %s with a wrong token, from %s", what, address);
-		respond_error(connection, 401, "the token is not right", challenge);
+		respond_error(connection, 401, TOKEN_NOT_RIGHT, challenge);
 		return -1;
 	}
 	control_limiter_succeeded(&control.limiter, connection->tag);
@@ -2454,11 +2730,14 @@ checks a browser's change must pass; 0 with the response given */
 static int session_request(struct connection *connection, struct control_request *request, int64_t now,
 	struct auth *auth)
 {
-	int session = control_web_session_find(&control.sessions, request->session, now, request->background);
+	int session;
 	const char *reason;
 	char cookie[160];
 	int status;
 
+	/* (a credential taken out of the file since: its sessions end) */
+	reload_credentials_if_changed();
+	session = control_web_session_find(&control.sessions, request->session, now, request->background);
 	crypto_wipe(request->session, sizeof(request->session));
 	memset(auth, 0, sizeof(*auth));
 	auth->session = -1;
@@ -3869,6 +4148,7 @@ static int write_credentials(void)
 		unlink(temporary);
 		return 0;
 	}
+	note_credentials_file();
 	return 1;
 }
 
@@ -3888,8 +4168,9 @@ static int credential_named(const char *text)
 }
 
 /* a new credential named name, into *credential, and its token printed
-once: 1, else 0 (printed) */
-static int make_credential(const char *name, struct control_credential *credential)
+once (and copied into kept, if not NULL: CONTROL_TOKEN_LENGTH + 1 bytes):
+1, else 0 (printed) */
+static int make_credential(const char *name, struct control_credential *credential, char *kept)
 {
 	uint8_t token_bytes[CONTROL_TOKEN_BYTES];
 	uint8_t id[CONTROL_ID_LENGTH / 2];
@@ -3909,13 +4190,15 @@ static int make_credential(const char *name, struct control_credential *credenti
 	if (made)
 	{
 		printf("\n"
-			"The token of %s (%s), shown this once:\n"
+			"The token of %s (%s)%s:\n"
 			"\n"
 			"    %s\n"
-			"\n", credential->name, credential->id, token);
+			"\n", credential->name, credential->id, kept ? "" : ", shown this once", token);
 	}
 	else
 		printf("no memory to hash a token: nothing changed\n");
+	if (made && kept)
+		memcpy(kept, token, sizeof(token));
 	crypto_wipe(token, sizeof(token));
 	return made;
 }
@@ -3996,7 +4279,7 @@ static int console_admin(const char *line)
 			}
 			if (index < control.credential_count)
 				printf("there is a credential %s already (sv_admin_rotate gives it a new token)\n", words[1]);
-			else if (make_credential(words[1], &credential))
+			else if (make_credential(words[1], &credential, NULL))
 			{
 				control.credentials[control.credential_count++] = credential;
 				if (write_credentials())
@@ -4017,11 +4300,17 @@ static int console_admin(const char *line)
 	{
 		struct control_credential old = control.credentials[index];
 
+		char kept_id[CONTROL_ID_LENGTH + 1];
+		char kept_token[CONTROL_TOKEN_LENGTH + 1];
+		/* (the token file holds this credential's token: it follows) */
+		int in_token_file = read_token_file(kept_id, kept_token) && !strcmp(kept_id, old.id);
+
+		crypto_wipe(kept_token, sizeof(kept_token));
 		if (!strcmp(words[0], "sv_admin_rotate"))
 		{
 			struct control_credential credential;
 
-			if (make_credential(old.name, &credential))
+			if (make_credential(old.name, &credential, kept_token))
 			{
 				control.credentials[index] = credential;
 				if (write_credentials())
@@ -4029,6 +4318,8 @@ static int console_admin(const char *line)
 					int ended = control_web_sessions_end_credential(&control.sessions, old.id);
 
 					forget_remembered();
+					if (in_token_file && write_token_file(credential.id, kept_token))
+						printf("%s has the new token\n", TOKEN_FILE);
 					printf("%s's old token (%s) and its %d web session%s stop working now\n", old.name, old.id, ended,
 						ended == 1 ? "" : "s");
 					notice("a credential's token rotated: %s %s, now %s (sv_admin_rotate)", old.name, old.id,
@@ -4040,6 +4331,7 @@ static int console_admin(const char *line)
 					printf("(the token above does not work; the old one still does)\n");
 				}
 				crypto_wipe(&credential, sizeof(credential));
+				crypto_wipe(kept_token, sizeof(kept_token));
 			}
 		}
 		else if (control.credential_count == 1)
@@ -4058,6 +4350,15 @@ static int console_admin(const char *line)
 				forget_remembered();
 				printf("%s (%s) taken out: its token and its %d web session%s stop working now\n", old.name, old.id,
 					ended, ended == 1 ? "" : "s");
+				if (in_token_file)
+				{
+					char path[1024];
+
+					data_file_path(TOKEN_FILE, path, sizeof(path));
+					unlink(path);
+					printf("%s held its token, and is taken out too (chupathingyce-server token reset makes a new "
+						"one)\n", TOKEN_FILE);
+				}
 				notice("a credential taken out: %s %s (sv_admin_remove)", old.name, old.id);
 			}
 			else
@@ -4380,6 +4681,61 @@ int server_control_setup_waiting(void)
 	return setup_waiting();
 }
 
+/* how to reach the server, on its output once the console and the panel
+are up (or not): where to type commands, the panel's address and where its
+token is (never the token: load_credentials printed a new one above) */
+static void print_reach(int panel_wanted)
+{
+	printf("\n"
+		"How to reach this server:\n");
+	if (control.console)
+		printf("  Commands       type them here. help lists them.\n");
+	else
+	{
+		printf("  Commands       none typed here: standard input is not a terminal. %s,\n"
+			"                 or set HALO_DEDICATED_CONSOLE=true where you can type.\n",
+			control.listener >= 0 ? "Use the control panel" : "Turn on the control panel");
+	}
+	if (control.listener >= 0)
+	{
+		char id[CONTROL_ID_LENGTH + 1];
+		char token[CONTROL_TOKEN_LENGTH + 1];
+		int kept = read_token_file(id, token);
+
+		crypto_wipe(token, sizeof(token));
+		if (!control.tls)
+		{
+			printf("  Command tool   chupathingyce-server cmd <command>, on this machine, in the data\n"
+				"                 folder (with Docker: docker exec <container> %s cmd <command>).\n",
+				"/opt/chupathingyce/chupathingyce-server");
+		}
+		printf("  Control panel  %s://%s/%s\n", control.tls ? "https" : "http", control.listen_setting,
+			control.listener_loopback ? " (this machine only: from elsewhere, an SSH tunnel)" : "");
+		if (kept)
+		{
+			printf("  Token          %s%s in the data folder, readable by this account alone.\n"
+				"                 chupathingyce-server token shows it; token reset makes a new one.\n",
+				control.token_printed ? "printed above, and kept in " : "", TOKEN_FILE);
+		}
+		else if (control.token_printed)
+		{
+			printf("  Token          printed above, this once. Only its hash is kept, in\n"
+				"                 %s in the data folder.\n", CREDENTIALS_FILE);
+		}
+		else
+		{
+			printf("  Token          printed the first time the panel was on, and not kept.\n"
+				"                 chupathingyce-server token reset makes a new one that is kept.\n");
+		}
+	}
+	else if (panel_wanted)
+		printf("  Control panel  did not start (the log says why).\n");
+	else
+		printf("  Control panel  off (HALO_DEDICATED_CONTROL=8080 turns it on).\n");
+	printf("\n");
+	fflush(stdout);
+}
+
 void server_control_start(void)
 {
 	const char *console = getenv("HALO_DEDICATED_CONSOLE");
@@ -4398,6 +4754,8 @@ void server_control_start(void)
 		control.connections[index].ticket = -1;
 	}
 	control_limiter_initialize(&control.limiter);
+	/* (a file a run before left: written again once the listener is up) */
+	forget_listen_file();
 	/* the console: standard input, when it is a terminal or when asked */
 	control.console = console && console[0] ? truthy(console) : isatty(0);
 	if (setting && !falsy(setting))
@@ -4441,6 +4799,7 @@ void server_control_start(void)
 		}
 		crypto_wipe(session_key, sizeof(session_key));
 	}
+	print_reach(setting && !falsy(setting));
 	if (!control.console && control.listener < 0)
 		return;
 	if (host_wake_open(wake_pipe))
@@ -4585,5 +4944,368 @@ void server_control_log(const char *text)
 			pthread_mutex_unlock(&log_mutex);
 		}
 		text = *end ? end + 1 : end;
+	}
+}
+
+/* ---------- the command tool and the token (chupathingyce-server cmd and
+token, before the game starts: server_platform.c) */
+
+/* the credentials file's credentials into control.credentials: 1 if it
+was read (or there is none: 1, with none), 0 if it has lines that are no
+credential (printed) */
+static int read_credentials_quietly(int *exists)
+{
+	char path[1024];
+	char line[CONTROL_CREDENTIAL_LINE + 2];
+	FILE *file;
+
+	control.credential_count = 0;
+	credentials_path(path, sizeof(path));
+	file = fopen(path, "r");
+	*exists = file != NULL;
+	if (!file)
+		return 1;
+	while (fgets(line, sizeof(line), file))
+	{
+		if (line[0] == '#' || line[0] == '\n' || line[0] == '\r')
+			continue;
+		if (control.credential_count >= MAXIMUM_CREDENTIALS ||
+			!control_credential_parse(line, &control.credentials[control.credential_count]))
+		{
+			fclose(file);
+			fprintf(stderr, "%s in the data folder has lines that are no credential: fix or delete them first\n",
+				CREDENTIALS_FILE);
+			return 0;
+		}
+		control.credential_count++;
+	}
+	fclose(file);
+	return 1;
+}
+
+int server_control_token(int reset)
+{
+	char id[CONTROL_ID_LENGTH + 1];
+	char token[CONTROL_TOKEN_LENGTH + 1];
+	int kept = read_token_file(id, token);
+	int exists;
+	int index = -1;
+	int found;
+
+	if (!read_credentials_quietly(&exists))
+	{
+		crypto_wipe(token, sizeof(token));
+		return 1;
+	}
+	for (found = 0; kept && found < control.credential_count; found++)
+	{
+		if (!strcmp(control.credentials[found].id, id))
+			index = found;
+	}
+	if (!reset)
+	{
+		if (kept && index >= 0)
+		{
+			printf("%s\n", token);
+			crypto_wipe(token, sizeof(token));
+			return 0;
+		}
+		crypto_wipe(token, sizeof(token));
+		if (kept)
+			printf("%s holds a token the server no longer has (it was taken out or given a new one).\n", TOKEN_FILE);
+		else if (exists)
+		{
+			printf("This server's token is not kept in a file: it was printed once, when the server first\n"
+				"started with its control panel on, and only its hash is kept (%s).\n", CREDENTIALS_FILE);
+		}
+		else
+		{
+			printf("The data folder (%s) has no control token yet: the server makes one the first\n"
+				"time it starts with its control panel on.\n",
+				platform_data_root() && platform_data_root()[0] ? platform_data_root() : ".");
+		}
+		printf("chupathingyce-server token reset makes a new one and keeps it in %s%s.\n", TOKEN_FILE,
+			exists ? " (the old one stops working)" : "");
+		return 1;
+	}
+	crypto_wipe(token, sizeof(token));
+	/* (the token file's credential, else the one named admin, else the
+	first; a new admin if there is none) */
+	for (found = 0; index < 0 && found < control.credential_count; found++)
+	{
+		if (!strcmp(control.credentials[found].name, "admin"))
+			index = found;
+	}
+	if (index < 0 && control.credential_count)
+		index = 0;
+	{
+		struct control_credential credential;
+		struct control_credential old;
+		char kept_token[CONTROL_TOKEN_LENGTH + 1];
+
+		memset(&old, 0, sizeof(old));
+		if (index >= 0)
+			old = control.credentials[index];
+		/* (make_credential prints the token) */
+		if (!make_credential(index >= 0 ? old.name : "admin", &credential, kept_token))
+			return 1;
+		if (index >= 0)
+			control.credentials[index] = credential;
+		else
+			control.credentials[control.credential_count++] = credential;
+		if (!write_credentials())
+		{
+			crypto_wipe(kept_token, sizeof(kept_token));
+			printf("(the token above does not work%s)\n", index >= 0 ? "; the old one still does" : "");
+			return 1;
+		}
+		if (!write_token_file(credential.id, kept_token))
+		{
+			printf("It could not be kept in %s (%s): keep it somewhere safe.\n", TOKEN_FILE, strerror(errno));
+		}
+		else
+		{
+			printf("It is kept in %s in the data folder, which only this account can read.\n", TOKEN_FILE);
+		}
+		if (index >= 0)
+		{
+			printf("The old token of %s stops working, and its web sessions end, at the server's next\n"
+				"request (a server that is not running takes the new one when it starts).\n", old.name);
+		}
+		crypto_wipe(kept_token, sizeof(kept_token));
+		crypto_wipe(&credential, sizeof(credential));
+		crypto_wipe(&old, sizeof(old));
+	}
+	return 0;
+}
+
+/* a JSON string's text after "name": in a response body, decoded (as
+ASCII: anything else a ?): 1, else 0 */
+static int json_field_text(const char *body, const char *name, char *out, size_t size)
+{
+	char key[32];
+	const char *cursor;
+	size_t length = 0;
+
+	snprintf(key, sizeof(key), "\"%s\":", name);
+	cursor = strstr(body, key);
+	if (!cursor || !size)
+		return 0;
+	cursor += strlen(key);
+	while (*cursor == ' ')
+		cursor++;
+	if (*cursor++ != '"')
+		return 0;
+	while (*cursor && *cursor != '"' && length + 1 < size)
+	{
+		char c = *cursor++;
+
+		if (c == '\\')
+		{
+			c = *cursor++;
+			switch (c)
+			{
+			case 'n': c = '\n'; break;
+			case 't': c = '\t'; break;
+			case 'r': c = '\r'; break;
+			case 'b': c = '\b'; break;
+			case 'f': c = '\f'; break;
+			case 'u':
+			{
+				unsigned int code = 0;
+				int digit;
+
+				for (digit = 0; digit < 4 && cursor[digit]; digit++)
+				{
+					char h = cursor[digit];
+
+					code = code * 16 + (unsigned int)(h >= 'a' ? h - 'a' + 10 : h >= 'A' ? h - 'A' + 10 : h - '0');
+				}
+				cursor += digit;
+				c = code < 0x80 ? (char)code : '?';
+				break;
+			}
+			case 0: cursor--; c = '?'; break;
+			default: break;
+			}
+		}
+		out[length++] = c;
+	}
+	out[length] = 0;
+	return 1;
+}
+
+int server_control_cmd(const char *line)
+{
+	char path[1024];
+	char text[256];
+	char scheme[16] = "";
+	char where[128] = "";
+	char id[CONTROL_ID_LENGTH + 1];
+	char token[CONTROL_TOKEN_LENGTH + 1];
+	char command[CONTROL_MAXIMUM_COMMAND * 2 + 8];
+	char request[CONTROL_MAXIMUM_COMMAND * 2 + 512];
+	char host[96];
+	struct sockaddr_storage address;
+	socklen_t address_length;
+	int loopback;
+	char *response = NULL;
+	size_t response_length = 0;
+	const char *root = platform_data_root() && platform_data_root()[0] ? platform_data_root() : ".";
+	const char *body;
+	int status = 0;
+	int length;
+	int fd;
+	FILE *file;
+
+	data_file_path(LISTEN_FILE, path, sizeof(path));
+	file = fopen(path, "r");
+	while (file && fgets(text, sizeof(text), file))
+	{
+		if (text[0] != '#' && sscanf(text, "%15s %127s", scheme, where) == 2)
+			break;
+	}
+	if (file)
+		fclose(file);
+	if (!where[0])
+	{
+		fprintf(stderr,
+			"chupathingyce-server cmd: no running server's control panel in the data folder %s.\n"
+			"Run this in the server's data folder (or set HALO_DATA_ROOT to it). The control panel must be on\n"
+			"(HALO_DEDICATED_CONTROL; on by default, off in our Docker image): without it, type commands\n"
+			"on the server's console.\n", root);
+		return 1;
+	}
+	if (!read_token_file(id, token))
+	{
+		fprintf(stderr,
+			"chupathingyce-server cmd: no token kept in %s in the data folder %s.\n"
+			"chupathingyce-server token reset makes one (the server's old token stops working), and cmd\n"
+			"uses it from then on.\n", TOKEN_FILE, root);
+		return 1;
+	}
+	if (strcmp(scheme, "http"))
+	{
+		crypto_wipe(token, sizeof(token));
+		fprintf(stderr,
+			"chupathingyce-server cmd: this server's control panel is HTTPS (it listens beyond this machine),\n"
+			"which cmd does not speak yet. Use the control panel, or the control API with curl -k\n"
+			"(server/docs/admin.md).\n");
+		return 1;
+	}
+	/* (where: host:port, or [IPv6]:port) */
+	snprintf(host, sizeof(host), "%s", where);
+	if (!parse_listen_address(host, &address, &address_length, &loopback))
+	{
+		crypto_wipe(token, sizeof(token));
+		fprintf(stderr, "chupathingyce-server cmd: %s does not say where the server listens: start the server again\n",
+			LISTEN_FILE);
+		return 1;
+	}
+	if (control_json_string(line, command, sizeof(command)) < 0)
+	{
+		crypto_wipe(token, sizeof(token));
+		fprintf(stderr, "chupathingyce-server cmd: the command is too long\n");
+		return 2;
+	}
+	host_sockets_start();
+	fd = host_socket(address.ss_family, SOCK_STREAM, 0);
+	if (fd < 0 || connect(fd, (struct sockaddr *)&address, address_length))
+	{
+		crypto_wipe(token, sizeof(token));
+		fprintf(stderr,
+			"chupathingyce-server cmd: no server answers at %s (%s). Is it running? A server that\n"
+			"stopped leaves %s behind.\n", where, strerror(host_socket_errno()), LISTEN_FILE);
+		if (fd >= 0)
+			host_socket_close(fd);
+		return 1;
+	}
+	length = snprintf(request, sizeof(request),
+		"POST /v1/command HTTP/1.1\r\n"
+		"Host: %s\r\n"
+		"Authorization: Bearer %s\r\n"
+		"Content-Type: application/json\r\n"
+		"Content-Length: %d\r\n"
+		"Connection: close\r\n"
+		"\r\n"
+		"{\"command\": %s}", where, token, (int)strlen(command) + 13, command);
+	crypto_wipe(token, sizeof(token));
+	{
+		int sent = 0;
+
+		while (length > 0 && sent < length)
+		{
+			int count = (int)send(fd, request + sent, (size_t)(length - sent), MSG_NOSIGNAL);
+
+			if (count <= 0)
+				break;
+			sent += count;
+		}
+		crypto_wipe(request, sizeof(request));
+		if (sent < length)
+		{
+			host_socket_close(fd);
+			fprintf(stderr, "chupathingyce-server cmd: the server closed the connection\n");
+			return 1;
+		}
+	}
+	/* the response, whole, until the server closes the connection (a
+	command that loads a map may take some seconds) */
+	for (;;)
+	{
+		struct pollfd wait = { 0 };
+		char *grown;
+		int count;
+
+		wait.fd = fd;
+		wait.events = POLLIN;
+		if (poll(&wait, 1, (COMMAND_SECONDS + 10) * 1000) <= 0)
+			break;
+		grown = realloc(response, response_length + 4096 + 1);
+		if (!grown)
+			break;
+		response = grown;
+		count = (int)recv(fd, response + response_length, 4096, 0);
+		if (count <= 0)
+			break;
+		response_length += (size_t)count;
+		if (response_length > MAXIMUM_OUTPUT * 8)
+			break;
+	}
+	host_socket_close(fd);
+	if (!response)
+	{
+		fprintf(stderr, "chupathingyce-server cmd: no answer from the server at %s\n", where);
+		return 1;
+	}
+	response[response_length] = 0;
+	sscanf(response, "HTTP/1.%*c %d", &status);
+	body = strstr(response, "\r\n\r\n");
+	body = body ? body + 4 : "";
+	{
+		size_t size = strlen(body) + 1;
+		char *output = malloc(size);
+		int ok = strstr(body, "\"ok\": true") != NULL;
+
+		if (output && status == 200 && json_field_text(body, "output", output, size))
+		{
+			fputs(output, stdout);
+			if (output[0] && output[strlen(output) - 1] != '\n')
+				fputc('\n', stdout);
+		}
+		else if (output && json_field_text(body, "error", output, size))
+		{
+			fprintf(stderr, "chupathingyce-server cmd: %s\n", output);
+			ok = 0;
+		}
+		else
+		{
+			fprintf(stderr, "chupathingyce-server cmd: the server answered %d\n", status);
+			ok = 0;
+		}
+		free(output);
+		free(response);
+		fflush(stdout);
+		return ok ? 0 : 1;
 	}
 }

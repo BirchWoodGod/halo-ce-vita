@@ -5,8 +5,8 @@ The player's game type files and the game's saved gametypes, kept as one
 (gametype_files.h). A file is the dedicated server's (server/docs/
 playlists.md, Game type files): its base, a built-in game type, and the
 settings it changes, read and written by the server's own code
-(server/src/server_config.c) and played as the server plays it
-(server/src/server_gametype_variant.c). So a game type made in the game's
+(port/linux/host/server_config.c) and played as the server plays it
+(port/linux/host/server_gametype_variant.c). So a game type made in the game's
 editors plays the same on a dedicated server whose admin/gametypes it is
 copied to, and one from a server plays the same hosted here.
 
@@ -14,8 +14,10 @@ The game's gametype lists are its saved gametypes (playlist_profile.c), so
 each file has one of the same name: a saved gametype written (any of the
 menus' editors) writes its file, and one deleted deletes it; the files that
 have none, or were changed by hand, become saved gametypes as the menus'
-map loads. A file wins over its saved gametype only when they differ in
-what a file holds.
+map loads, and a saved gametype that has no file (one made before the
+files were) gets one then. A file wins over its saved gametype only when
+they differ in what a file holds. The saved gametypes stay in the profile
+save as the Xbox has them, so an older build still reads them.
 */
 
 #ifdef HALO_GAME_BROWSER
@@ -26,8 +28,8 @@ what a file holds.
 #include "saved games/saved_game_files.h"
 #include "text/unicode.h"
 
-#include "../../../server/src/server_config.h"
-#include "../../../server/src/server_gametype_variant.h"
+#include "../host/server_config.h"
+#include "../host/server_gametype_variant.h"
 #include "../src/gametype_folder.h"
 #include "../src/port_folders.h"
 #include "gametype_files.h"
@@ -318,6 +320,39 @@ void gametype_files_profile_deleted(
 		platform_log("game types: deleted %s.toml", name);
 }
 
+/* the saved gametypes of the player's that have no file (made before the
+files were, or with the Xbox's own editor in a build before this one): a
+file written for each, so that the game type editor's every list and a
+dedicated server have them. names: the folder's files, count of them */
+static void profiles_without_files(
+	char const names[][GAMETYPE_FOLDER_NAME_SIZE],
+	int count)
+{
+	long indices[MAXIMUM_GAMETYPES];
+	word profile_count = MAXIMUM_GAMETYPES;
+	word profile;
+
+	playlist_profiles_enumerate_available_to_local_player_index(0, &profile_count, indices);
+	for (profile = 0; profile < profile_count; profile++)
+	{
+		struct game_variant variant;
+		struct game_variant_options options;
+		char title[SERVER_GAMETYPE_TITLE_SIZE];
+		char name[GAMETYPE_FOLDER_NAME_SIZE];
+		int index;
+
+		if (((unsigned long)indices[profile] & READ_ONLY_BIT) || !profile_title(indices[profile], title))
+			continue;
+		gametype_files_name(title, name, sizeof(name));
+		for (index = 0; index < count && strcmp(names[index], name); index++)
+			;
+		if (index < count || !playlist_profile_get(indices[profile], &variant))
+			continue;
+		playlist_profile_get_options(indices[profile], &options);
+		gametype_files_profile_saved(indices[profile], &variant, &options);
+	}
+}
+
 void gametype_files_import(
 	void)
 {
@@ -325,6 +360,8 @@ void gametype_files_import(
 	static char text[GAMETYPE_FOLDER_TEXT_SIZE];
 	int count = gametype_folder_list(folder(), names, MAXIMUM_GAMETYPES);
 	int index;
+
+	profiles_without_files((char const (*)[GAMETYPE_FOLDER_NAME_SIZE])names, count);
 
 	for (index = 0; index < count; index++)
 	{
@@ -367,6 +404,29 @@ void gametype_files_import(
 		if (profile_write(&gametype, title) != NONE)
 			platform_log("game types: %s.toml is the saved gametype %s", names[index], title);
 	}
+}
+
+boolean gametype_files_read_game(
+	char const *name,
+	struct game_variant *variant,
+	struct game_variant_options *options,
+	unsigned char *modes)
+{
+	static char text[GAMETYPE_FOLDER_TEXT_SIZE];
+	struct server_gametype gametype;
+	char error[SERVER_CONFIG_ERROR_SIZE];
+	char title[SERVER_GAMETYPE_TITLE_SIZE];
+	int length = gametype_folder_read(folder(), name, text, sizeof(text));
+
+	if (length < 0 || !server_gametype_parse(text, (size_t)length, &gametype, error, sizeof(error)))
+	{
+		platform_log("game types: %s.toml is not read: %s", name, length < 0 ? "not there, or too large" : error);
+		return FALSE;
+	}
+	file_title(&gametype, name, title);
+	gametype_build(&gametype, title, variant, options);
+	server_gametype_mode_options(&gametype, modes);
+	return TRUE;
 }
 
 #endif

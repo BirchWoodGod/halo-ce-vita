@@ -361,6 +361,7 @@ symbols in this file:
 #include "halo_menus.h" /* port: PC_MENU_FUNCTION_BASE */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 
 #ifdef HALO_MAP_LIST
 #include "halo_ui_map_list.h"
@@ -790,6 +791,32 @@ void ui_widget_game_data_function_invoke(
 		game_data_input_function_list[(short)function](widget);
 		return;
 	}
+	/* port: the PC version numbers its own game data inputs on from the
+	Xbox's 41 (port/linux/game/menu_tags.c names them), and a Custom Edition
+	map's menus use them: SPV3's runs "common button bar update" (46) on
+	every button bar, every frame. The port's own of those names work on its
+	own menus' widgets, not a map's, so a map's are left alone: said once
+	each, not as an invalid function every frame */
+	if (function >= NUMBEROF(game_data_input_function_list) && function < PC_MENU_FUNCTION_BASE)
+	{
+		static unsigned long reported[(PC_MENU_FUNCTION_BASE + 31) / 32];
+#ifndef HALO_XBOX_CONSOLE
+		extern char const *pc_menu_game_data_input_name(long function_index);
+		char const *name = pc_menu_game_data_input_name((long)function - (NUMBEROF(game_data_input_function_list) - 1));
+#else
+		/* (the original Xbox builds none of the desktop's menus, nor their
+		names) */
+		char const *name = NULL;
+#endif
+
+		if (!(reported[function / 32] & (1UL << (function % 32))))
+		{
+			reported[function / 32] |= 1UL << (function % 32);
+			error(_error_silent, "game data input %d (the PC version's \"%s\") isn't run on a map's own menus",
+				function, name ? name : "unknown");
+		}
+		return;
+	}
 
 	error(2, "invalid game_data_input_reference_function");
 	return;
@@ -805,10 +832,15 @@ static void widget_function_null(
 /* port: a list whose extended description isn't laid out as the stock
 menus' (a map's own menus: SPV3's ui.yelo hangs one on a list of its own) has
 none drawn: the asserts below stopped the game for good. The stock maps'
-lists all pass, so nothing changes for them. Logged once per function */
+lists all pass, so nothing changes for them. Logged once per function. With
+more_children, one with more than the two it uses fits too: SPV3's level,
+skull and difficulty lists' descriptions are a picture, a text box and the
+profile's name, and the PC version, without the Xbox's asserts, sets the
+first two as it does a stock one's */
 static boolean extended_description_fits(
 	struct widget_instance *list_widget,
 	char const *function_name,
+	boolean more_children,
 	boolean *reported)
 {
 	struct widget_instance *description;
@@ -817,7 +849,8 @@ static boolean extended_description_fits(
 	description = list_widget ? list_widget->parameters.list.extended_description : NULL;
 	description_definition = description ? ui_widget_definition_get(description->definition_tag_index) : NULL;
 	if (list_widget && list_widget->focused_child && description && description_definition &&
-		description_definition->child_count == 2 && description->child && description->child->next)
+		(description_definition->child_count == 2 || (more_children && description_definition->child_count > 2)) &&
+		description->child && description->child->next)
 	{
 		return TRUE;
 	}
@@ -841,7 +874,7 @@ static void settings_menu_update_extended_description(
 	short index;
 	static boolean reported = FALSE;
 
-	if (!extended_description_fits(list_widget, "settings_menu_update_extended_description", &reported))
+	if (!extended_description_fits(list_widget, "settings_menu_update_extended_description", TRUE, &reported))
 		return;
 	description_definition = ui_widget_definition_get(
 		list_widget->parameters.list.extended_description->definition_tag_index);
@@ -854,7 +887,7 @@ static void settings_menu_update_extended_description(
 	match_vassert(
 		"c:\\halo\\SOURCE\\interface\\ui_widget_game_data_input_functions.c",
 		0x12D,
-		description_definition->child_count == 2,
+		description_definition->child_count >= 2, /* port: (extended_description_fits) */
 		"this doesn't look like the settings select widget to me");
 
 	description_picture = list_widget->parameters.list.extended_description->child;
@@ -903,7 +936,7 @@ static void playlist_settings_menu_update_extended_description(
 	static boolean reported = FALSE;
 
 	/* port: (extended_description_fits) */
-	if (!extended_description_fits(list_widget, "playlist_settings_menu_update_extended_description", &reported))
+	if (!extended_description_fits(list_widget, "playlist_settings_menu_update_extended_description", FALSE, &reported))
 		return;
 	match_vassert(
 		"c:\\halo\\SOURCE\\interface\\ui_widget_game_data_input_functions.c",
@@ -942,7 +975,8 @@ static void playlist_gametype_select_menu_update_extended_description(
 	static boolean reported = FALSE;
 
 	/* port: (extended_description_fits) */
-	if (!extended_description_fits(list_widget, "playlist_gametype_select_menu_update_extended_description", &reported))
+	if (!extended_description_fits(list_widget, "playlist_gametype_select_menu_update_extended_description", FALSE,
+		&reported))
 		return;
 	match_vassert(
 		"c:\\halo\\SOURCE\\interface\\ui_widget_game_data_input_functions.c",
@@ -1204,6 +1238,18 @@ static void server_list_menu_update(
 		{
 			widget->parameters.list.selected_list_item_index = 0;
 		}
+		/* port: the row drawn lit (the focused one) is the row chosen, the one
+		A takes. As games came and went, DIRECT IP stayed chosen while the
+		row lit stayed where it was, over a game that had come above it */
+		if (direct_ip_row && widget->focused_child &&
+			widget->parameters.list.selected_list_item_index >= 0)
+		{
+			struct widget_instance *chosen = widget_instance_get_nth_child(widget,
+				widget->parameters.list.selected_list_item_index);
+
+			if (chosen)
+				widget->focused_child = chosen;
+		}
 
 		milliseconds_since_creation = system_milliseconds() - widget->creation_time;
 		match_vassert(
@@ -1270,6 +1316,19 @@ static void server_list_menu_update(
 				score_limit_type_text &&
 					score_limit_type_text->type == _ui_widget_type_text_box,
 				"expected 'score limit type' textbox");
+#if defined(HALO_MAP_LIST) && defined(HALO_GAME_BROWSER)
+			/* port: the lines as the game's, a co-op game's changes (below)
+			undone: every line and the game type's picture shown, Number of
+			Players on its own line, between Mode's and Score Limit's */
+			game_type_bitmap->visible = TRUE;
+			teams_text->visible = TRUE;
+			score_limit_text->visible = TRUE;
+			score_limit_type_text->visible = TRUE;
+			number_of_players_text->vertical_offset = (short)(
+				(teams_text->vertical_offset + score_limit_text->vertical_offset) / 2);
+			if (message_text->next)
+				ui_widget_port_text_override_clear(message_text->next);
+#endif
 
 			/* port: (not DIRECT IP's row, which has no game) */
 			if (widget->parameters.list.selected_list_item_index >= 0 &&
@@ -1398,6 +1457,17 @@ static void server_list_menu_update(
 						_multiplayer_game_text_string_unknown_game_type;
 					break;
 				}
+#ifdef HALO_MAP_LIST
+				/* port: a Shadowrun game, as its host's variant is named
+				(its kind in the advertisement: network_client_manager.c) */
+				if (server->engine_type == game_engine_shadowrun)
+				{
+					ruleset_text->parameters.text_box.string_list_index = ui_map_list_text_index(
+						server->oddball_variant == 1 ? _ui_map_list_text_shadowrun_assault :
+						server->oddball_variant == 2 ? _ui_map_list_text_shadowrun_reversed :
+						_ui_map_list_text_shadowrun_2004);
+				}
+#endif
 #if defined(HALO_MAP_LIST) && defined(HALO_GAME_BROWSER)
 				/* port: a network co-op game (a campaign level): co-op, as the
 				menus' map list names its game */
@@ -1410,12 +1480,50 @@ static void server_list_menu_update(
 					{
 						ruleset_text->parameters.text_box.string_list_index =
 							ui_map_list_string_index(row, _ui_map_list_string_game_type);
+						/* (no Mode or Score Limit, which a co-op game has
+						not, and no game type's picture, which would be the
+						unknown one: Number of Players in Mode's line) */
+						game_type_bitmap->visible = FALSE;
+						teams_text->visible = FALSE;
+						score_limit_text->visible = FALSE;
+						score_limit_type_text->visible = FALSE;
+						number_of_players_text->vertical_offset = teams_text->vertical_offset;
+						if (message_text->next)
+						{
+							ui_widget_port_text_override_set(message_text->next,
+								L"Game Status:\r\nMap:\r\nGame Rules:\r\nNumber of Players:");
+						}
 					}
 				}
 #endif
 
 				teams_text->parameters.text_box.string_list_index =
 					(server->has_teams == TRUE) ? 12 : 13;
+				/* port: (Shadowrun) a host's game that has no game type yet
+				(its host still setting it up: no co-op level either) shows
+				its map, rules, teams and score limit as being set up, not the
+				first stage's and the zeros it advertises until then (Punny's
+				v0.2 test report) */
+				if (shadowrun_mode_active())
+				{
+					boolean cooperative = main_get_solo_level_from_name(map_name) != NONE;
+					boolean unresolved = server->engine_type == game_engine_none && !cooperative;
+
+					ui_widget_port_text_override_clear(map_name_text);
+					/* (a co-op game's lines as the co-op code above leaves them) */
+					if (!cooperative)
+					{
+						teams_text->visible = !unresolved;
+						score_limit_text->visible = !unresolved;
+						score_limit_type_text->visible = !unresolved;
+					}
+					if (unresolved)
+					{
+						map_bitmap->animation.current_frame_index = 13;
+						ui_widget_port_text_override_set(map_name_text, L"Being set up");
+						ui_widget_port_text_override_set(ruleset_text, L"Being set up");
+					}
+				}
 
 				number_of_players_text->parameters.text_box.text = ui_widget_realloc(
 					number_of_players_text->parameters.text_box.text,
@@ -1532,12 +1640,75 @@ static void server_list_menu_update(
 	return;
 }
 
+/* port: (Shadowrun mode) whether the screen's first six parts are laid out
+as Halo's are: four machine panels of six parts (the local one's last four
+players of three: bitmap, text, spinner list), then the status and the
+countdown text */
+static boolean network_pregame_status_screen_shadowrun_layout(
+	struct widget_instance *widget)
+{
+	struct widget_instance *part = widget->child;
+	long index;
+
+	for (index = 0; index < 6; index++, part = part->next)
+	{
+		if (!part)
+			return FALSE;
+		if (index < 4 && ui_widget_definition_get(part->definition_tag_index)->child_count != 6)
+			return FALSE;
+		if (index >= 4 && part->type != _ui_widget_type_text_box)
+			return FALSE;
+	}
+	part = widget->child->child;
+	for (index = 0; index < 6; index++, part = part ? part->next : NULL)
+	{
+		struct widget_instance *bitmap;
+
+		if (!part)
+			return FALSE;
+		if (index < 2)
+			continue;
+		bitmap = part->child;
+		if (ui_widget_definition_get(part->definition_tag_index)->child_count != 3 ||
+			!bitmap || bitmap->type != _ui_widget_type_bitmap ||
+			!bitmap->next || bitmap->next->type != _ui_widget_type_text_box ||
+			!bitmap->next->next || bitmap->next->next->type != _ui_widget_type_spinner_list)
+		{
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
 static void network_pregame_status_screen_update(
 	struct widget_instance *widget)
 {
 	struct network_game *game = network_game_get_game();
 
-	match_vassert(
+	/* port: the Shadowrun prototype's ui.map (with Halo Classic Hub's 16
+	player lobby in it) has a seventh part past Halo's six. Its own
+	executable's filler (0xC0A20) is Halo's: it fills the first six as
+	Halo does (no count checked); Halo Classic Hub's code (0x404300) then
+	fills the seventh, their roster (shadowrun_lobby_roster_update). Any other layout is left
+	unfilled, never a halt */
+	if (shadowrun_mode_active() && ui_widget_definition_get(widget->definition_tag_index)->child_count != 6)
+	{
+		static boolean logged = FALSE;
+		boolean filled = ui_widget_definition_get(widget->definition_tag_index)->child_count > 6 &&
+			network_pregame_status_screen_shadowrun_layout(widget);
+
+		if (!logged)
+		{
+			shadowrun_mode_log("menus: the network pregame screen has %d parts, not Halo's 6: %s",
+				(int)ui_widget_definition_get(widget->definition_tag_index)->child_count,
+				filled ? "the first six filled as Halo's (its 0xC0A20), the seventh Halo Classic Hub's roster (their 0x404300)" :
+				"not laid out as Halo's, left unfilled");
+			logged = TRUE;
+		}
+		if (!filled)
+			return;
+	}
+	else match_vassert(
 		"c:\\halo\\SOURCE\\interface\\ui_widget_game_data_input_functions.c",
 		0x3FC,
 		ui_widget_definition_get(widget->definition_tag_index)->child_count == 6,
@@ -1944,6 +2115,10 @@ static void network_pregame_status_screen_update(
 			}
 		}
 	}
+	/* port: Halo Classic Hub's 16 player roster in Shadowrun's seventh
+	part (shadowrun_mode.c; their 0x404300 runs after 0xC0A20) */
+	if (shadowrun_mode_active() && ui_widget_definition_get(widget->definition_tag_index)->child_count > 6)
+		shadowrun_lobby_roster_update(widget);
 	return;
 }
 
@@ -2911,7 +3086,10 @@ static void multiplayer_game_set_text_box_for_score_limit(
 			0xAC8);
 		if (widget->parameters.text_box.text)
 		{
-			usnprintf(widget->parameters.text_box.text, 7, L"%d", game->variant.universal_variant.score_to_win);
+			/* port: a Shadowrun game's rounds to win (its variant's score is
+			unused: game_engine_shadowrun.c) */
+			usnprintf(widget->parameters.text_box.text, 7, L"%d", game->variant.game_engine_index == game_engine_shadowrun ?
+				game_engine_shadowrun_listed_rounds_to_win() : game->variant.universal_variant.score_to_win);
 			widget->parameters.text_box.text[7] = 0;
 		}
 		return;
@@ -3697,6 +3875,21 @@ static void mutliplayer_settings_select_list_update_displayed_items(
 			{
 				long string_index = (profile->flags >> 8) + 10;
 
+				/* port: the Shadowrun prototype's Assault (the 2005
+				build's rules), past its map's 27 */
+				if (shadowrun_mode_active() && (profile->flags >> 8) >= 27)
+				{
+					if (label_box->parameters.text_box.text)
+					{
+						ustrncpy(label_box->parameters.text_box.text,
+							(profile->flags >> 8) >= 28 ?
+								L"Red steals the\r\nartifact from Blue's\r\nroom and brings it\r\nback home." :
+								L"Red takes the\r\nartifact to the\r\ndelivery point.\r\nBlue defends it.", 0xFF);
+						label_box->parameters.text_box.text[0xFF] = 0;
+					}
+					description_container->visible = TRUE;
+					continue;
+				}
 #ifdef HALO_GAME_BROWSER
 				/* port: Bomb's built-in game types, past the map's
 				descriptions */

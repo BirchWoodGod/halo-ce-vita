@@ -148,10 +148,19 @@ never define it. */
 #undef match_vassert
 #undef match_warn
 #undef match_vwarn
+#ifdef HALO_ASSERT_SCAN
+/* (tools/assert_side_effects.py: clang says, by -Wassume, where an
+expression these drop has side effects) */
+#define match_assert(file, line, expr) { __builtin_assume(!!(expr)); }
+#define match_vassert(file, line, expr, string) { __builtin_assume(!!(expr)); }
+#define match_warn(file, line, expr) { __builtin_assume(!!(expr)); }
+#define match_vwarn(file, line, expr, string) { __builtin_assume(!!(expr)); }
+#else
 #define match_assert(file, line, expr) if (0) { (void)(expr); }
 #define match_vassert(file, line, expr, string) if (0) { (void)(expr); }
 #define match_warn(file, line, expr) if (0) { (void)(expr); }
 #define match_vwarn(file, line, expr, string) if (0) { (void)(expr); }
+#endif
 #define match_assert_evaluated(file, line, expr) { (void)(expr); }
 #define match_vassert_evaluated(file, line, expr, string) { (void)(expr); }
 #else
@@ -200,7 +209,11 @@ never define it. */
 #define VALID_INDEX(index, count) (index>=0 && index<count)
 
 #define DATUM_INDEX_NEW(absolute_index, salt) ((absolute_index) | ((salt)<<SHORT_BITS))
-#define DATUM_INDEX_TO_ABSOLUTE_INDEX(datum_index) ((datum_index)&UNSIGNED_SHORT_MAX)
+/* port: a long, as on the Xbox. The limits' enum above has UNSIGNED_LONG_MAX,
+past an int, so gcc and clang give every one of its constants a 64-bit type,
+UNSIGNED_SHORT_MAX's too: the mask made the index 64-bit, and a printf-style
+call reading it as a long ("player%d") read the wrong bytes */
+#define DATUM_INDEX_TO_ABSOLUTE_INDEX(datum_index) ((long)((datum_index)&UNSIGNED_SHORT_MAX))
 #define DATUM_INDEX_TO_IDENTIFIER(datum_index) ((datum_index)>>SHORT_BITS)
 
 /* ---------- fixed math */

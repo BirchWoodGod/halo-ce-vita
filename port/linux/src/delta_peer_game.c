@@ -79,6 +79,10 @@ network_rules.c) */
 unsigned network_rules_layout_newest(void);
 /* (and the game modes this build plays: NETWORK_RULES_MODES_PLAYED) */
 #include "../game/network_rules.h"
+#include "../game/game_assets.h"
+
+/* (source/input/input.h's: boolean, a byte) */
+unsigned char input_has_gamepad(short gamepad_index);
 
 enum
 {
@@ -116,6 +120,11 @@ static struct
 	/* this machine's party tag, the Guide's (delta_peer_game_set_party_tag) */
 	int has_party_tag;
 	unsigned char party_tag[DELTA_WIRE_PARTY_TAG_SIZE];
+	/* this machine's match ticket, the matchmaking client's
+	(delta_peer_game_set_match_ticket); and, hosting, matchmaking mode */
+	int has_match_ticket;
+	unsigned char match_ticket[DELTA_WIRE_MATCH_TICKET_SIZE];
+	int match_host;
 	/* the host's advertisement has had the old layout (released clients
 	before the tag read it): set once, kept */
 	int advertised_old;
@@ -694,6 +703,9 @@ int delta_peer_protocol(void)
 		/* (changing teams during a game: a host offers it once its team
 		host is set, team_change.c) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_team_change;
+		/* (the Shadowrun game type's: offered only once Shadowrun mode set
+		its handlers, delta_peer.c's offered) */
+		local.capabilities |= (delta_u32)1 << _delta_capability_shadowrun;
 #if defined(HALO_MCC) && HALO_MCC
 		/* (MCC maps and their messages: mcc_network_messages.h; a build
 		without MCC maps, as a Windows app package's, says it has none) */
@@ -734,6 +746,10 @@ int delta_peer_protocol(void)
 		/* (a party's tag: the Guide's party says it to the host, and a host
 		keeps a party on one team where it can, party_teams.c) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_party_teams;
+		/* (matchmaking's tickets: the Guide's FIND GAME shows its host the
+		network's ticket; a host offers it only in matchmaking mode,
+		server_matchmaking.c) */
+		local.capabilities |= (delta_u32)1 << _delta_capability_match_ticket;
 #endif
 #endif
 		/* (moderation: a client signs with its player key's moderator key; a
@@ -746,6 +762,12 @@ int delta_peer_protocol(void)
 #ifdef HALO_DELTA_PEER_IDENTITY
 		/* (verified names: profile_names.c shows only these) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_identity;
+#endif
+#ifdef HALO_LUA
+		/* (the scripts' rcon: a dedicated server's scripts, lua_sapp.c, and
+		a player's Chimera scripts, lua_scripting.c, through script_rcon.c;
+		offered once the side's scripts are set) */
+		local.capabilities |= (delta_u32)1 << _delta_capability_script_rcon;
 #endif
 		/* (Bomb game types and their traits: game_engine_bomb.c) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_bomb;
@@ -965,19 +987,21 @@ static void client_map(void)
 		that have its file: port/linux/game/opensauce_session.c) */
 		if (theirs.family != _map_family_pack && opensauce_maps_named_flagged(name))
 			snprintf(message, sizeof(message), "You need %.63s (this exact version).", theirs.name);
-		/* (a map pack's, named <file>.<pack> in a MAP: its maps_<pack>) */
+		/* (a map pack's, named <file>.<pack> in a MAP: its assets_halo/<pack>) */
 		else if (theirs.family == _map_family_pack && strrchr(theirs.name, '.'))
 		{
 			const char *dot = strrchr(theirs.name, '.');
+			char folder[GAME_ASSETS_NAME_LENGTH + 1];
 
+			game_assets_pack_shown(dot + 1, folder, sizeof(folder));
 			snprintf(message, sizeof(message),
-				"Your maps_%s\\%.*s.map differs from the host's. Replace it with the host's in maps_%s.", dot + 1,
-				(int)(dot - theirs.name), theirs.name, dot + 1);
+				"Your %s/%.*s.map differs from the host's. Replace it with the host's in %s.", folder,
+				(int)(dot - theirs.name), theirs.name, folder);
 		}
 		else
 			snprintf(message, sizeof(message),
 				"Your %s map %.63s.map differs from the host's. Replace the one in %s with the host's.",
-				map_family_badge(theirs.family), theirs.name, map_family_folder(theirs.family));
+				map_family_kind(theirs.family), theirs.name, map_family_folder(theirs.family));
 		for (index = 0; message[index] && index < (int)(sizeof(text) / sizeof(text[0])) - 1; index++)
 			text[index] = (unsigned short)(unsigned char)message[index];
 		text[index] = 0;
@@ -1130,7 +1154,7 @@ static void client_badge(void)
 
 #ifdef HALO_SERVER
 /* (Delta Control's link: plain types) */
-#include "../../../server/src/server_link.h"
+#include "../host/server_link.h"
 
 /* a joining game's BADGE_ASK: the certificate and the link key's signature
 of its nonce, this server's invite and the game's session
@@ -1257,10 +1281,24 @@ void delta_peer_game_host_frame(const struct delta_peer_game_machine *machines, 
 		delta_game.binding_read = 1;
 	}
 #endif
+	delta_peer_set_match_host(&delta_game.peer, delta_game.match_host);
 	receive();
 	identity_revoked_changed();
 #ifdef HALO_SERVER
 	host_badge();
+#endif
+#if HALO_MPBOTS
+	/* (the multiplayer bots' machines, port/linux/game/mpbots.c: marked in
+	the rosters of the clients that agreed to platform) */
+	{
+		int mpbots_machine_is_bot(long machine_index);
+		unsigned char bots[DELTA_PEER_MAXIMUM_MACHINES];
+		int index;
+
+		for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+			bots[index] = (unsigned char)(mpbots_machine_is_bot(index) SERVER_BOTS(|| server_bots_machine_is_bot(index)) ? 1 : 0);
+		delta_peer_set_bot_machines(&delta_game.peer, bots);
+	}
 #endif
 	delta_peer_host_frame(&delta_game.peer, GetTickCount(), machines, count, player_machines);
 	host_map();
@@ -1295,6 +1333,19 @@ void delta_peer_game_client_frame(int joined, delta_u32 host_ipv4, int host_spea
 	receive();
 	identity_revoked_changed();
 	delta_peer_client_set_party_tag(&delta_game.peer, delta_game.has_party_tag ? delta_game.party_tag : NULL);
+	delta_peer_client_set_match_ticket(&delta_game.peer, delta_game.has_match_ticket ? delta_game.match_ticket : NULL);
+	/* (the players this machine may play with, said in its HELLO: its first
+	and each other controller with a gamepad, the ones split screen lets
+	join, lobby_screen.c's controller_can_join. A host waits for a late
+	joiner's other players only when there are some, #2067) */
+	{
+		short controller;
+		unsigned char count = 1;
+
+		for (controller = 1; controller < 4; controller++)
+			count += input_has_gamepad(controller) ? 1 : 0;
+		delta_game.peer.local.local_players = count;
+	}
 	delta_peer_client_frame(&delta_game.peer, GetTickCount(), joined, host_ipv4, DELTA_PEER_PORT, host_speaks_delta,
 		(unsigned char)(machine_index >= 0 && machine_index < DELTA_PEER_MAXIMUM_MACHINES ? machine_index :
 			DELTA_WIRE_NO_MACHINE),
@@ -1404,7 +1455,8 @@ int delta_peer_host_coop(void)
 	return delta_peer_room_coop(&delta_game.peer);
 }
 
-int delta_peer_machine_key(int machine_index, struct delta_platform_key *key)
+/* a game's machine's platform key (0 if not known) */
+static int delta_peer_machine_key(int machine_index, struct delta_platform_key *key)
 {
 	struct delta_peer_machine machine;
 
@@ -1551,6 +1603,13 @@ int delta_peer_game_machine_lacks(int machine_index, int capability)
 	return delta_peer_machine_lacks(&delta_game.peer, GetTickCount(), machine_index, capability);
 }
 
+int delta_peer_game_machine_local_players(int machine_index)
+{
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
+		return 0;
+	return delta_peer_machine_local_players(&delta_game.peer, machine_index);
+}
+
 unsigned delta_peer_game_machine_modes(int machine_index)
 {
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
@@ -1575,6 +1634,27 @@ int delta_peer_game_player_has(int player_index, int capability)
 	return (machine.capabilities & ((delta_u32)1 << capability)) != 0;
 }
 
+int delta_peer_game_machine_is_bot(int machine_index)
+{
+#if HALO_MPBOTS
+	int mpbots_machine_is_bot(long machine_index);
+
+	/* (this machine's own bots: a split screen game's too, with no Delta) */
+	if (machine_index >= 0 && mpbots_machine_is_bot(machine_index))
+		return 1;
+#endif
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || !delta_game.ready || delta_game.role != _role_client)
+		return 0;
+	return delta_peer_machine_is_bot(&delta_game.peer, GetTickCount(), machine_index);
+}
+
+int delta_peer_game_machine_is_legacy(int machine_index)
+{
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || !delta_game.ready || !delta_peer_game_on_delta())
+		return 0;
+	return delta_peer_machine_is_legacy(&delta_game.peer, GetTickCount(), machine_index);
+}
+
 int delta_peer_game_machine_pending(int machine_index)
 {
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
@@ -1596,11 +1676,27 @@ int delta_peer_game_machine_legacy_version(int machine_index)
 	return delta_peer_machine_legacy_version(&delta_game.peer, machine_index);
 }
 
+int delta_peer_game_machine_build(int machine_index, char *text, int size)
+{
+	if (size > 0)
+		text[0] = 0;
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
+		return 0;
+	return delta_peer_machine_build(&delta_game.peer, machine_index, text, size);
+}
+
 int delta_peer_game_machine_platform(int machine_index)
 {
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
 		return 0;
 	return delta_peer_machine_platform(&delta_game.peer, machine_index);
+}
+
+int delta_peer_game_machine_memory_class(int machine_index)
+{
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
+		return 0;
+	return delta_peer_machine_memory_class(&delta_game.peer, machine_index);
 }
 
 int delta_peer_game_machine_under_floor(int machine_index)
@@ -1663,6 +1759,10 @@ int delta_peer_game_host_summary(struct delta_peer_host_summary *summary)
 	delta_peer_protocol();
 	summary->key = peer->local.key;
 	summary->capabilities = peer->local.capabilities;
+	/* (the Shadowrun game type's only where it is offered, Shadowrun mode:
+	the game list shows a host's games by it, browser_screen.c) */
+	if (!peer->shadowrun)
+		summary->capabilities &= ~((delta_u32)1 << _delta_capability_shadowrun);
 	if (delta_game.role != _role_host && delta_peer_protocol() != _delta_peer_protocol_opence)
 		return 0;
 	summary->delta = delta_peer_hosting_delta();
@@ -1966,6 +2066,40 @@ int delta_peer_game_machine_party_tag(int machine_index, unsigned char *tag)
 	return delta_peer_machine_party_tag(&delta_game.peer, machine_index, tag);
 }
 
+void delta_peer_game_set_match_ticket(const unsigned char *ticket)
+{
+	delta_game.has_match_ticket = ticket != NULL;
+	if (ticket)
+		memcpy(delta_game.match_ticket, ticket, sizeof(delta_game.match_ticket));
+	else
+		memset(delta_game.match_ticket, 0, sizeof(delta_game.match_ticket));
+}
+
+void delta_peer_game_set_match_host(int on)
+{
+	delta_game.match_host = on != 0;
+}
+
+int delta_peer_game_machine_match_ticket(int machine_index, unsigned char *ticket, unsigned int *serial)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_machine_match_ticket(&delta_game.peer, machine_index, ticket, serial);
+}
+
+int delta_peer_game_machine_verified_account(int machine_index, unsigned char *account)
+{
+	struct delta_peer_identity identity;
+
+	if (!delta_game.ready || delta_game.role != _role_host ||
+		!delta_peer_game_player_identity(machine_index, 0, &identity) || !identity.bound || identity.other_network)
+	{
+		return 0;
+	}
+	memcpy(account, identity.account, DELTA_WIRE_PLAYER_ID_SIZE);
+	return 1;
+}
+
 int delta_peer_game_team_ready(void)
 {
 	return delta_game.ready && delta_game.role == _role_client && delta_peer_client_team_ready(&delta_game.peer);
@@ -1994,7 +2128,7 @@ int delta_peer_game_server_badge(struct server_badge *badge)
 	return 1;
 }
 
-/* ---------- reports (port/linux/game/report_player.c, server/src/server_reports.c) */
+/* ---------- reports (port/linux/game/report_player.c, port/linux/host/server_reports.c) */
 
 void delta_peer_game_set_lobby_host(const struct delta_peer_lobby_host *host)
 {
@@ -2037,6 +2171,45 @@ void delta_peer_game_set_report_host(const struct delta_peer_report_host *host)
 int delta_peer_game_report_ready(void)
 {
 	return delta_game.ready && delta_game.role == _role_client && delta_peer_client_report_ready(&delta_game.peer);
+}
+
+/* ---------- the scripts' rcon (port/linux/game/script_rcon.c) */
+
+void delta_peer_game_set_script_host(const struct delta_peer_script_host *host)
+{
+	delta_peer_protocol();
+	delta_peer_set_script_host(&delta_game.peer, host);
+}
+
+int delta_peer_game_script_capable(int machine_index)
+{
+	return delta_game.ready && delta_game.role == _role_host &&
+		delta_peer_script_capable(&delta_game.peer, machine_index);
+}
+
+int delta_peer_game_send_script_line(int machine_index, const struct delta_wire_script_line *line)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_send_script_line(&delta_game.peer, machine_index, line);
+}
+
+void delta_peer_game_set_script_client(const struct delta_peer_script_client *client)
+{
+	delta_peer_protocol();
+	delta_peer_set_script_client(&delta_game.peer, client);
+}
+
+int delta_peer_game_script_ready(void)
+{
+	return delta_game.ready && delta_game.role == _role_client && delta_peer_client_script_ready(&delta_game.peer);
+}
+
+int delta_peer_game_script_command(const struct delta_wire_script_command *command)
+{
+	if (!delta_game.ready || delta_game.role != _role_client)
+		return 0;
+	return delta_peer_client_script_command(&delta_game.peer, GetTickCount(), command);
 }
 
 unsigned int delta_peer_game_report(int machine_index, int player, int reason, int clip)
@@ -2119,5 +2292,39 @@ void delta_peer_game_set_grenades_client(const struct delta_peer_grenades_client
 {
 	delta_peer_protocol();
 	delta_peer_set_grenades_client(&delta_game.peer, client);
+}
+
+/* ---------- the Shadowrun game type's (port/linux/game/shadowrun_network.c) */
+
+void delta_peer_game_set_shadowrun(const struct delta_peer_shadowrun *shadowrun)
+{
+	delta_peer_protocol();
+	delta_peer_set_shadowrun(&delta_game.peer, shadowrun);
+}
+
+int delta_peer_game_shadowrun_clients(void)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_shadowrun_clients(&delta_game.peer);
+}
+
+int delta_peer_game_send_shadowrun_state(int machine_index, const unsigned char *bytes, int size)
+{
+	if (!delta_game.ready || delta_game.role != _role_host)
+		return 0;
+	return delta_peer_send_shadowrun_state(&delta_game.peer, machine_index, bytes, size);
+}
+
+int delta_peer_game_shadowrun_ready(void)
+{
+	return delta_game.ready && delta_game.role == _role_client && delta_peer_client_shadowrun_ready(&delta_game.peer);
+}
+
+int delta_peer_game_send_shadowrun_request(const unsigned char *bytes, int size)
+{
+	if (!delta_game.ready || delta_game.role != _role_client)
+		return 0;
+	return delta_peer_client_send_shadowrun_request(&delta_game.peer, bytes, size);
 }
 

@@ -1319,9 +1319,8 @@ static void update_peers(void)
 		}
 		else if (elapsed(peer->offered_time, PUNCH_TIMEOUT))
 		{
-			drop_peer(peer, "could not connect (both networks' NATs may be too strict for a direct "
-				"connection; forwarding network.tunnel_port on one router helps, as UPnP does where the "
-				"router allows it: network.allow_upnp)");
+			drop_peer(peer, "could not connect (a strict NAT on this side, the other or both; "
+				"network.allow_upnp, or network.tunnel_port forwarded on either router, can help)");
 		}
 		else if (public_active() && !peer->is_host)
 		{
@@ -2615,8 +2614,8 @@ static void stream_update(struct stream *stream)
 	ikcp_update(stream->kcp, p2p_now());
 	/* what this pass wrote goes out now, not on KCP's next tick up to
 	LOOP_INTERVAL later. The same messages in the same format, only
-	sooner; one flush a pass however many writes the pass made
-	(port/linux/tests/kcp_flush_test.c). Reworked for our engine, based on
+	sooner; one flush a pass however many writes the pass made.
+	Reworked for our engine, based on
 	work by goatbutt and the OpenH1 team. */
 	if (stream->written)
 	{
@@ -2861,6 +2860,14 @@ static int join_invite(const char *text, int public)
 	peer = find_peer(host);
 	if (peer && peer->connected)
 	{
+		/* (joined again through the invite: it is the joined one, as for
+		any join. A game hosted in between forgot it (p2p_joining_host),
+		and without it the host's verified names and this machine's game
+		report have no invite to go by) */
+		p2p.join_public = public;
+		memcpy(p2p.join_host, host, sizeof(host));
+		memcpy(p2p.join_host_hash, hash, sizeof(hash));
+		memcpy(p2p.join_token, token, sizeof(token));
 		platform_log("Internet play: already connected to that invite's host");
 		return 1;
 	}
@@ -3240,7 +3247,7 @@ static void update_joining(void)
 		p2p.joining = 0;
 		p2p_signal_stop_joining();
 		platform_log(p2p.join_host_answered ? "Internet play: could not connect to the invite's host (a strict NAT "
-			"on one side; the host can forward its UDP port or turn on UPnP)" :
+			"on this side, the host's or both; UPnP or a forwarded UDP port on either router can help)" :
 			"Internet play: no answer from the invite's host; it may have stopped hosting or quit");
 	}
 }
@@ -3301,6 +3308,25 @@ void p2p_new_invite_if_listed(void)
 		p2p.has_clipboard = 1;
 	}
 }
+
+#ifdef HALO_GAME_BROWSER
+void p2p_new_invite(void)
+{
+	pthread_mutex_lock(&p2p_lock);
+	if (p2p.has_token)
+	{
+		make_invite();
+		if (p2p.hosting)
+		{
+			p2p_signal_host(p2p.token);
+			memcpy(p2p.clipboard, p2p.invite, sizeof(p2p.clipboard));
+			p2p.has_clipboard = 1;
+		}
+		platform_log("Internet play: a new invite for the next match (the last one joins no more)");
+	}
+	pthread_mutex_unlock(&p2p_lock);
+}
+#endif
 
 void p2p_new_invite_for_password(const unsigned char *join_key)
 {
@@ -3679,7 +3705,7 @@ int p2p_hosting_status(char *text, int size)
 
 	if (upnp == _upnp_forwarded)
 	{
-		snprintf(text, (size_t)size, "Reachable: port forwarded by your router (UPnP).");
+		snprintf(text, (size_t)size, "Reachable. Your router forwards the port with UPnP.");
 		return 1;
 	}
 	if (strict)
@@ -3695,7 +3721,7 @@ int p2p_hosting_status(char *text, int size)
 		else
 		{
 			snprintf(text, (size_t)size, "Friends on strict networks may not reach you. Set a fixed PORT, "
-				"then forward it (UDP) on your router%s.", upnp_allowed && upnp == _upnp_not_asked ?
+				"then forward that UDP port on your router%s.", upnp_allowed && upnp == _upnp_not_asked ?
 				", or turn on UPnP there" : "");
 		}
 		if (upnp == _upnp_no_router || upnp == _upnp_refused)
@@ -3715,9 +3741,9 @@ int p2p_hosting_status(char *text, int size)
 			snprintf(text, (size_t)size, "%s If friends can't join, forward UDP %u on your router to this computer.",
 				reach, port);
 		else if (mapped >= 2)
-			snprintf(text, (size_t)size, "Reachable: most players can connect to you (UDP port %u).", port);
+			snprintf(text, (size_t)size, "Most players can reach you on UDP port %u.", port);
 		else
-			snprintf(text, (size_t)size, "Players can likely reach you (UDP port %u).", port);
+			snprintf(text, (size_t)size, "Players can likely reach you on UDP port %u.", port);
 		return 1;
 	}
 	if (!settled)
@@ -3730,7 +3756,7 @@ int p2p_hosting_status(char *text, int size)
 		snprintf(text, (size_t)size, "Can't check your network. If friends can't join, forward UDP %u on your "
 			"router to this computer.", port);
 	else
-		snprintf(text, (size_t)size, "Can't check your network: the STUN servers didn't answer.");
+		snprintf(text, (size_t)size, "Can't check your network right now.");
 	return 1;
 }
 
@@ -4671,4 +4697,13 @@ void p2p_initialize(unsigned long local_address)
 	}
 	else if (command_line_invite(invite, sizeof(invite)))
 		p2p_link_opened(invite, 0);
+	/* (a listed game of another title, this copy started in its mode to
+	join it: launcher.c's launcher_switch_title) */
+	else if (getenv("HALO_TITLE_JOIN") && getenv("HALO_TITLE_JOIN")[0] &&
+		strlen(getenv("HALO_TITLE_JOIN")) < sizeof(invite))
+	{
+		snprintf(invite, sizeof(invite), "%s", getenv("HALO_TITLE_JOIN"));
+		unsetenv("HALO_TITLE_JOIN");
+		p2p_link_opened(invite, 1);
+	}
 }

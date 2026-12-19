@@ -486,6 +486,67 @@ static float hrtf_mix_step(float mix, float ramp_mix, float end)
 	return (ramp_mix > 0.0f && mix > end) || (ramp_mix < 0.0f && mix < end) ? end : mix;
 }
 
+/* the frames of a run with the parameters held (past a ramp's end, or with
+none, and no crossfade going): each ear's line, then the output, each band
+at the same level and each ear's delay the same all through. The same sums
+as hrtf_process's, in the same order (no FMA: -ffp-contract=off), so the
+same samples; the bands' low passes side by side and the ears' sums side by
+side, which the compiler puts in vector registers, and nothing stepped */
+static void hrtf_run_held(const float *direct, float *output, unsigned long first, unsigned long last,
+	float line[2][HRTF_FRAMES + MIX_CHUNK_FRAMES], const struct hrtf_parameters *now, float mix,
+	float b0[HRTF_BANDS - 1], float b1[HRTF_BANDS - 1], float a1[HRTF_BANDS - 1], float a2[HRTF_BANDS - 1],
+	float s0[HRTF_BANDS - 1], float s1[HRTF_BANDS - 1])
+{
+	float weights[HRTF_BANDS][2];
+	unsigned long frame;
+	int ear, band;
+
+	for (band = 0; band < HRTF_BANDS; band++)
+	{
+		weights[band][0] = now->weights[0][band];
+		weights[band][1] = now->weights[1][band];
+	}
+	for (frame = first; frame < last; frame++)
+	{
+		float x = direct[frame], low[HRTF_BANDS - 1], heard[2];
+
+		for (band = 0; band < HRTF_BANDS - 1; band++)
+		{
+			float y = b0[band] * x + s0[band];
+
+			s0[band] = flush_denormal(b1[band] * x - a1[band] * y + s1[band]);
+			s1[band] = flush_denormal(b0[band] * x - a2[band] * y);
+			low[band] = y;
+		}
+		for (ear = 0; ear < 2; ear++)
+			heard[ear] = weights[HRTF_BANDS - 1][ear] * x;
+		for (band = 0; band < HRTF_BANDS - 1; band++)
+		{
+			for (ear = 0; ear < 2; ear++)
+				heard[ear] += weights[band][ear] * low[band];
+		}
+		line[0][HRTF_FRAMES + frame] = heard[0];
+		line[1][HRTF_FRAMES + frame] = heard[1];
+	}
+	for (ear = 0; ear < 2; ear++)
+	{
+		float delay = 1.0f + now->delay[ear], gain = now->gain;
+
+		for (frame = first; frame < last; frame++)
+		{
+			float heard = hrtf_read(line[ear] + HRTF_FRAMES + frame, delay) * gain * mix;
+
+			if (output_channels == 6)
+			{
+				output[frame * 6 + ear] += heard * now->pair[0];
+				output[frame * 6 + 4 + ear] += heard * now->pair[1];
+			}
+			else
+				output[frame * 2 + ear] += heard;
+		}
+	}
+}
+
 /* frames of a mono voice's direct path (direct) through the HRTF to each
 ear, added to output (frames of output_channels: on 5.1 to the front pair
 and the back pair, at their gains) at mix of the voice (the crossfade with
@@ -493,13 +554,17 @@ the pan, which the voice's mix added: hrtf_mix_step to mix_end), from the
 voice's parameters (stream->hrtf_current) to target, ramped over the
 ramp_frames left (more than frames: on in the next mix); a pass of its own
 over the mix, each ear's line one run of frames (the voice's last and
-these), so that it keeps to registers */
+these), so that it keeps to registers. The frames after a ramp's end (most
+of a mix: a ramp is PARAMETER_RAMP_FRAMES, and only when the voice moves)
+take hrtf_run_held, which steps nothing */
 static void hrtf_process(struct sdl_stream *stream, const float *direct, float *output, unsigned long frames,
 	unsigned long ramp_frames, const struct hrtf_parameters *target, float mix, float ramp_mix, float mix_end)
 {
 	float line[2][HRTF_FRAMES + MIX_CHUNK_FRAMES];
 	struct hrtf_parameters now = stream->hrtf_current, ramp;
-	float state[HRTF_BANDS - 1][2];
+	/* the low passes' coefficients and state, a band to an element */
+	float b0[HRTF_BANDS - 1], b1[HRTF_BANDS - 1], a1[HRTF_BANDS - 1], a2[HRTF_BANDS - 1];
+	float s0[HRTF_BANDS - 1], s1[HRTF_BANDS - 1];
 	float share = ramp_frames ? 1.0f / (float)ramp_frames : 0.0f;
 	unsigned long frame;
 	int ear, band;
@@ -514,38 +579,54 @@ static void hrtf_process(struct sdl_stream *stream, const float *direct, float *
 	ramp.gain = (target->gain - now.gain) * share;
 	ramp.pair[0] = (target->pair[0] - now.pair[0]) * share;
 	ramp.pair[1] = (target->pair[1] - now.pair[1]) * share;
-	memcpy(state, stream->hrtf_bands, sizeof(state));
+	for (band = 0; band < HRTF_BANDS - 1; band++)
+	{
+		b0[band] = hrtf.lowpass[band][0];
+		b1[band] = hrtf.lowpass[band][1];
+		a1[band] = hrtf.lowpass[band][2];
+		a2[band] = hrtf.lowpass[band][3];
+		s0[band] = stream->hrtf_bands[band][0];
+		s1[band] = stream->hrtf_bands[band][1];
+	}
 	for (frame = 0; frame < frames; frame++)
 	{
-		/* the low passes (transposed direct form II), then each ear its
-		bands' levels and its delay */
-		float x = direct[frame], low[HRTF_BANDS - 1];
-
-		for (band = 0; band < HRTF_BANDS - 1; band++)
+		/* (past the ramp's end, or with none, and no crossfade going: the
+		rest held) */
+		if (frame >= ramp_frames && (ramp_mix == 0.0f || mix == mix_end))
 		{
-			const float *c = hrtf.lowpass[band];
-			float y = c[0] * x + state[band][0];
-
-			state[band][0] = flush_denormal(c[1] * x - c[2] * y + state[band][1]);
-			state[band][1] = flush_denormal(c[0] * x - c[3] * y);
-			low[band] = y;
+			hrtf_run_held(direct, output, frame, frames, line, &now, mix, b0, b1, a1, a2, s0, s1);
+			break;
 		}
-		for (ear = 0; ear < 2; ear++)
 		{
-			const float *weights = now.weights[ear];
-			float heard = weights[HRTF_BANDS - 1] * x;
+			/* the low passes (transposed direct form II), then each ear its
+			bands' levels and its delay */
+			float x = direct[frame], low[HRTF_BANDS - 1];
 
 			for (band = 0; band < HRTF_BANDS - 1; band++)
-				heard += weights[band] * low[band];
-			line[ear][HRTF_FRAMES + frame] = heard;
-			heard = hrtf_read(line[ear] + HRTF_FRAMES + frame, 1.0f + now.delay[ear]) * now.gain * mix;
-			if (output_channels == 6)
 			{
-				output[frame * 6 + ear] += heard * now.pair[0];
-				output[frame * 6 + 4 + ear] += heard * now.pair[1];
+				float y = b0[band] * x + s0[band];
+
+				s0[band] = flush_denormal(b1[band] * x - a1[band] * y + s1[band]);
+				s1[band] = flush_denormal(b0[band] * x - a2[band] * y);
+				low[band] = y;
 			}
-			else
-				output[frame * 2 + ear] += heard;
+			for (ear = 0; ear < 2; ear++)
+			{
+				const float *weights = now.weights[ear];
+				float heard = weights[HRTF_BANDS - 1] * x;
+
+				for (band = 0; band < HRTF_BANDS - 1; band++)
+					heard += weights[band] * low[band];
+				line[ear][HRTF_FRAMES + frame] = heard;
+				heard = hrtf_read(line[ear] + HRTF_FRAMES + frame, 1.0f + now.delay[ear]) * now.gain * mix;
+				if (output_channels == 6)
+				{
+					output[frame * 6 + ear] += heard * now.pair[0];
+					output[frame * 6 + 4 + ear] += heard * now.pair[1];
+				}
+				else
+					output[frame * 2 + ear] += heard;
+			}
 		}
 		/* (at the ramp's end, exactly the new ones, held) */
 		if (frame + 1 == ramp_frames)
@@ -565,5 +646,9 @@ static void hrtf_process(struct sdl_stream *stream, const float *direct, float *
 		memcpy(stream->hrtf_frames[ear], line[ear] + frames, sizeof(stream->hrtf_frames[ear]));
 	memcpy(now.decibels, target->decibels, sizeof(now.decibels));
 	stream->hrtf_current = now;
-	memcpy(stream->hrtf_bands, state, sizeof(state));
+	for (band = 0; band < HRTF_BANDS - 1; band++)
+	{
+		stream->hrtf_bands[band][0] = s0[band];
+		stream->hrtf_bands[band][1] = s1[band];
+	}
 }

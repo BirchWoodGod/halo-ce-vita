@@ -2,11 +2,15 @@
 
 Forge is a layout editor for the multiplayer maps and the campaign missions. You fly the map as a monitor, place, move, turn and delete objects, put down your own spawn points, teleporters and game type objects (CTF flags, hill points, oddball spawns, race checkpoints), place AI characters (from your own campaign maps), and save the result as a layout. A saved layout can then be played as a normal game of any game type.
 
-It's off by default. Turn it on with FORGE in the Delta Guide's SETTINGS, or `game.forge = true` in `config.toml` (`HALO_FORGE=1`). The Multiplayer menu shows FORGE the next time the menus load. Forge is local only: a Forge game is a game you play alone, and a layout is played as a local game. Nothing of it is sent over the network.
+It's on by default on the computers. Turn it off or on with FORGE in the Delta Guide's SETTINGS, or `game.forge` in `config.toml` (`HALO_FORGE=1`). The Multiplayer menu shows or hides FORGE at once. Forge is local only: a Forge game is a game you play alone, and a layout is played as a local game. Nothing of it is sent over the network.
+
+Forge isn't in the console builds yet.
+
+On Android, Forge needs a controller: FORGE shows in the Guide's SETTINGS and in the Multiplayer menu while one is in use. The touch controls don't have Forge's buttons yet.
 
 ## Starting from the menus
 
-1. Main menu > MULTIPLAYER > FORGE. FORGE is in the Chupathingy menus (`display.menus = "chupathingy"`, the default); the Xbox menus stay as the Xbox has them.
+1. Main menu > MULTIPLAYER > FORGE. FORGE is in the Chupathingy menus (`display.menus = "chupathingy"`, the default). The Xbox menus have no FORGE row, by design: their Multiplayer menu stays as the Xbox has it. To use Forge with the Xbox menus, switch to the Chupathingy menus, or type `forge start <map>` in the console ([From the console](#from-the-console)).
 
    ![The Multiplayer menu with FORGE](screenshots/forge-multiplayer.jpg)
 
@@ -22,7 +26,7 @@ It's off by default. Turn it on with FORGE in the Delta Guide's SETTINGS, or `ga
 
 ## Building
 
-You start as the monitor. The prompts at the bottom of the screen say what the buttons do right now. They show your controller's buttons (`input.button_style`, and `input.hud_buttons = "hd"` for the HD buttons) or, after you use the keyboard, its keys.
+You start as the monitor, above where you spawned, looking toward the middle of the map. The prompts at the bottom of the screen say what the buttons do right now. They show your controller's buttons (`input.button_style`, and `input.hud_buttons = "hd"` for the HD buttons) or, after you use the keyboard, its keys.
 
 ![The monitor holding a Warthog](screenshots/forge-monitor.jpg)
 
@@ -41,7 +45,9 @@ You start as the monitor. The prompts at the bottom of the screen say what the b
 | RB (Black) | U | Set it upright |
 | LB (White) | Q | Flying speed; in rotate mode, the rotation snap (off, 15, 45, 90 degrees) |
 | X | E | The Forge menu; on an object or marker of your layout, its PROPERTIES |
-| Back + right stick click | M | Switch between the monitor and playing as the Spartan |
+| D-pad up (or Back + right stick click) | M | Switch between the monitor and playing as the Spartan, as in Halo 3 and Reach |
+
+In a Forge game the d-pad's up is only this switch, on the Forge player's controller: as the Spartan it doesn't walk you forward and doesn't open the quick chat lines. While the Forge menu or the Delta Guide is open it moves through their lists instead. Outside Forge, and for the other players in split screen, it does what it always did.
 
 Spawn points, teleporters and game type objects show as markers on the ground only while you're the monitor. Players don't see them, as a map's own teleporters have no marker: place a Teleporter or Teleporter Base from SCENERY where you want players to see one.
 
@@ -112,7 +118,7 @@ A multiplayer map has no AI characters in its files. Forge brings them in from y
 - **On a multiplayer map.** As a Forge game (or a layout played) of a multiplayer map starts, Forge reads the characters from the campaign maps in your maps folder: the Covenant from The Silent Cartographer (or Truth and Reconciliation, Assault on the Control Room, Keyes), the Marines from Halo (or Assault on the Control Room, The Silent Cartographer), the Flood and the Sentinels from The Library (or Keyes, 343 Guilty Spark, The Maw). Nothing is copied off your machine and nothing is kept: it takes a couple of seconds each time, and the pixels and sounds go in a file in the cache folder that is deleted when the map ends. A faction with none of its maps there isn't offered: the AI category says which are missing. Only the Xbox's map files are read.
 
   ![The AI category on Blood Gulch, with the Flood's and the Sentinels' campaign maps missing](screenshots/forge-ai-sources.jpg)
-- **Campaign vehicles and objects.** On a multiplayer map, the same reading brings the CAMPAIGN VEHICLES category (the Banshee, the Wraith, the Shade, the campaign's Ghost and Scorpion, the Pelican and the Covenant dropship, from Assault on the Control Room and The Silent Cartographer) and the CAMPAIGN OBJECTS category (Covenant crates, shield generators and uplinks, Forerunner lights, holo displays and doors, crashed Pelicans and dropships, metal barricades, trees, from 343 Guilty Spark and The Silent Cartographer). Each item's box says its group and the mission it came from, and a group whose maps are missing is listed as such. The vehicles drive and fire as in the campaign (the Wraith's driver's seat takes the Scorpion driver's animations, since a player's unit has none of an Elite's). In a Forge game the Pelican and the dropship can be flown: walk up to the Pelican's nose or the dropship's front left pod and press action (hold it to get out). Throttle with the stick, steer with the aim, jump to climb and crouch to come down; with neither, the craft holds its height. Up to ten players ride the Pelican and eight the dropship's pods. The dropship flies unarmed: its gun is its AI gunner's, which isn't brought in.
+- **Campaign vehicles and objects.** On a multiplayer map, the same reading brings the CAMPAIGN VEHICLES category (the Banshee, the Wraith, the Shade, the campaign's Ghost and Scorpion, the Pelican and the Covenant dropship, from Assault on the Control Room and The Silent Cartographer) and the CAMPAIGN OBJECTS category (Covenant crates, shield generators and uplinks, Forerunner lights, holo displays and doors, crashed Pelicans and dropships, metal barricades, trees, from 343 Guilty Spark and The Silent Cartographer). Each item's box says its group and the mission it came from, and a group whose maps are missing is listed as such. The vehicles drive and fire as in the campaign (the Wraith's driver's seat takes the Scorpion driver's animations, since a player's unit has none of an Elite's). In a Forge game the Pelican and the dropship can be flown, on a multiplayer map and on a campaign mission that has its own (Halo and Truth and Reconciliation have both): walk up to the Pelican's nose or the gun under the dropship's nose and press action (hold it to get out). Throttle with the stick, steer with the aim, jump to climb and crouch to come down; with neither, the craft holds its height. Up to ten players ride the Pelican and eight the dropship's pods. The dropship flies unarmed: its gun is its AI gunner's, which isn't brought in.
 
   ![The Pelican flown over Blood Gulch](screenshots/forge-pelican-flying.jpg)
 
@@ -185,7 +191,7 @@ Layouts are saved in `forge/<map>/<name>.hmv` in the save root. The name is made
 
 All little-endian. Versions 1 to 7 and 11 to 16 are read. Each version adds what a layout may hold (AI settings, spawn points, teleporters, game type objects, physics, the map's own objects taken away, AI movement; version 13: more than 256 records, up to 512; version 14: volumes; version 15: the sky and fog; version 16: effects and decals), and a layout is written as the lowest version that holds it, so a layout without the newer things stays readable by older builds, and a build from before the bigger budget reads a layout of more than 256 as one from a newer build. Versions 8 to 10 are kept for the layouts of the Vita build (game modes, boundaries, a lobby camera) and aren't read here; version 11 is the number the Halo CE Vita build uses for the same list of the map's own objects. `port/linux/game/forge_files.h` describes every byte.
 
-Every file goes through the validator before anything is read from it, whether you made it or it came from somewhere else. It checks the size, the header, the version, the map, the counts against the limits, the payload size and CRC-32, every path (characters, length, groups Forge places), every record (kind, path index, every field in range, finite floats inside the world, no unknown flags) and the texts (terminated UTF-8). A file that fails any check is refused whole and the log says why. When a layout is placed, a record whose tag the map doesn't have is skipped, and the budget and the map's bounds are checked again. `tools/test_forge_files.py` tests the validator against malformed files, and fuzzes it.
+Every file goes through the validator before anything is read from it, whether you made it or it came from somewhere else. It checks the size, the header, the version, the map, the counts against the limits, the payload size and CRC-32, every path (characters, length, groups Forge places), every record (kind, path index, every field in range, finite floats inside the world, no unknown flags) and the texts (terminated UTF-8). A file that fails any check is refused whole and the log says why. When a layout is placed, a record whose tag the map doesn't have is skipped, and the budget and the map's bounds are checked again.
 
 ## Console commands
 

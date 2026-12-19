@@ -32,8 +32,15 @@ the file.
 | `HALO_DEDICATED_LATE_JOIN_HOLD` | `false` | `true`: a player who joins a game in progress watches through the follow camera until the next game starts (everyone, OpenCE players too). `false` spawns them at once, as Halo does (`late_join_hold`). |
 | `HALO_DEDICATED_AIR_TURN_AIM` | `false` | `true`: a shot fired while turned around in mid-air goes where the player aims (the "180 glitch" fixed) for Chupathingy players, who are told over Delta Peer. OpenCE, Custom Edition, console and older Chupathingy players fire as on the Xbox (Chupathingy players' games draw their turned shots as fixed; hits follow each shooter's own game). It also lifts aim holding on the ground. `false` plays as the Xbox did (`air_turn_aim`). |
 | `HALO_DEDICATED_OPENSAUCE_MAPS` | `false` | `true`: the server hosts OpenSauce multiplayer maps from `maps_os` that ask for OpenSauce's memory upgrades (the x64 server only). A game on one is played by Chupathingy players whose copy of the map is the server's: anyone else is dropped with one line, "This map needs Chupathingy", and a Chupathingy player with another copy is told "You need <map> (this exact version)". Other maps play as before (`opensauce_maps`). |
+| `HALO_DEDICATED_ENEMY_VEHICLE_ENTRY_OVERRIDE_GAMETYPE` | `false` | `true`: `enemy_vehicle_entry` below decides OpenCE's enemy vehicle entry on every map, in place of each game type's `vehicles.enemy_vehicle_entry`. It takes effect from the next map (`enemy_vehicle_entry_override_gametype`). |
+| `HALO_DEDICATED_ENEMY_VEHICLE_ENTRY` | `false` | With the override on, `true` turns on OpenCE 1.0.9's enemy vehicle entry: players may take an empty seat of a vehicle an opponent rides in (`enemy_vehicle_entry`). During a game with the rule on, the server advertises OpenCE's network version 45 (their flag 0x08 it sets always, as every host of ours does). Players whose build doesn't play it are refused with "version too old", and the ones already in the lobby are dropped as it starts: OpenCE 1.0.8 and older, Chupathingy 0.9.2c and older, and the consoles until their next build. With the rule off, the server advertises its own number and admits as before. |
+| `HALO_DEDICATED_DELTA_ONLY` | `false` | `true`: Delta players only. A game without Delta (OpenCE's) is told how to get Chupathingy, then dropped ([moderation.md](moderation.md#delta-players-only)). Custom Edition players are `ce_joins`'s (`delta_only`). |
+| `HALO_DEDICATED_SHARED_BANS` | (none) | A folder (its `shared_bans.txt`) or a file that several of your servers share: each reads it at every join after its own `bans.txt`, and `sv_ban_shared` writes to it ([moderation.md](moderation.md#one-ban-list-for-all-your-servers)). Only from the environment, never from the panel. |
+| `HALO_DEDICATED_JOIN_HISTORY` | `false` | `true`: each player who joins, or changes their name, is kept in `join_history.txt` in the data folder, with their machine's hardware id and address and their client, for `sv_history` ([moderation.md](moderation.md#join-history)). The file is readable by the server's account alone (`join_history`). |
+| `HALO_DEDICATED_JOIN_HISTORY_DAYS` | `90` | How many days a join is kept, 1 to 365 (`join_history_days`). |
 | `HALO_DEDICATED_BAN_SHARE` | `false` | `true`: while linked, your bans that name a Delta account or device go to your shared ban list on the site (`ban_share`). Never an address. |
 | `HALO_DEDICATED_WELCOME` | (none) | A welcome: a server message each Chupathingy player gets in their chat as they join, up to 127 printable ASCII characters (`sv_welcome` sets it). OpenCE players get it as the host's notice in their chat, while they may chat. |
+| `HALO_DEDICATED_WELCOME_EVERYONE` | `false` | `true`: the welcome (`welcome`) reaches every player: Chupathingy players as before, OpenCE players as the host's notice even while their chat is off, and Custom Edition players a minute into their first game. `ce_welcome` and `opence_welcome_text`, when set, are said to their own players in its place. With no welcome set, nobody gets a line. The control panel's first-run setup turns it on (`welcome_everyone`). |
 | `HALO_DEDICATED_OPENCE_WELCOME` | `false` | `true`: each OpenCE player (no Delta) gets one line in their chat, a few seconds after they first spawn, once each time they join: that this is a Chupathingy server (`opence_welcome`). It goes as the host's notice, which OpenCE's client shows in its chat even where its own chat is off. Chupathingy players never see it. |
 | `HALO_DEDICATED_OPENCE_WELCOME_TEXT` | `A Chupathingy server. It plays better on Delta: chupathingy.org` | That line (`opence_welcome_text`): 1 to 63 printable ASCII characters without `|`, one line of OpenCE's chat. Empty, or anything else: the built-in line. `sv_set opence_welcome_text ...` changes it while the server runs. |
 | `HALO_DEDICATED_POSTGAME_SECONDS` | `20` | How long the carnage report shows after each game before the next game's lobby, 0 to 300 seconds. |
@@ -46,8 +53,16 @@ the file.
 | `HALO_DEDICATED_MAX_MACHINES_PER_ADDRESS` | `8` | The most machines that may join from one internet address, 0 to 16 (`max_machines_per_address`; 0: no limit). A machine past it is told there are too many players from its address. Local network addresses (10/8, 172.16/12, 192.168/16, 127/8, 169.254/16) are never limited. Players behind one carrier-grade NAT (100.64/10) can share an address, which is why the default is generous. Internet play counts each player by the address their connection comes from. |
 | `HALO_DEDICATED_CE_JOINS` | `false` | `true`: answer Halo Custom Edition 1.0.10 join attempts on the GameSpy port ([below](#custom-edition-join-attempts)); needs `gamespy_listing`. |
 | `HALO_DEDICATED_CE_WELCOME` | a line about cross-play | The chat line each Custom Edition player gets once, a minute into their first game (`ce_welcome`, up to 255 characters). Set but empty: none. |
-| `HALO_DEDICATED_BETRAYAL_KICK` | `0` | Betrayals (teammates killed) in one game that kick a player, 1 to 100; they are warned one short of it, and a second such kick within 24 hours bans them for 30 minutes ([moderation.md](moderation.md#betrayal-and-afk-limits)). `0`: off. `sv_set betrayal_kick 3` sets it while the server runs. |
-| `HALO_DEDICATED_AFK_KICK_MINUTES` | `0` | Minutes without input in a game in progress that kick a player, 1 to 120, warned 30 seconds before; never in the lobby or the carnage report, never a moderator ([moderation.md](moderation.md#betrayal-and-afk-limits)). `0`: off (`afk_kick_minutes`). |
+| `HALO_DEDICATED_BETRAYAL_KICK` | `0` | Betrayals (teammates killed) in one game that kick a player, 1 to 100; they are warned one short of it, and a second such kick within 24 hours bans them for 30 minutes ([moderation.md](moderation.md#betrayal-team-damage-and-afk-limits)). `0`: off. `sv_set betrayal_kick 3` sets it while the server runs. |
+| `HALO_DEDICATED_TEAM_DAMAGE_KICK` | `0` | Hits on teammates in one team game that kick a player, 1 to 1000; warned one short of it, and a second such kick within 24 hours bans them for 30 minutes ([moderation.md](moderation.md#betrayal-team-damage-and-afk-limits)). `0`: off (`team_damage_kick`). |
+| `HALO_DEDICATED_RESERVED_NAMES` | `true` | Refuse names that pass for the server's: BOT or SERVER as a word, its bots' names, its own name, and `reserved_names.txt`'s ([moderation.md](moderation.md#reserved-names)). A dedicated server's alone: games hosted from the menus never check. `false`: let them in (`reserved_names`). |
+| `HALO_DEDICATED_COMBAT_LOG` | `true` | Write `logs/combat.log`: each kill, each player's minute, and the hits the server refused ([combat.md](combat.md)). It keeps players' addresses: keep it private. `false`: none (`combat_log`). |
+| `HALO_DEDICATED_COMBAT_LOG_DAYS` | `90` | Days each day's combat log is kept, 0 to 3650 (`combat_log_days`; 0: for ever). |
+| `HALO_DEDICATED_COMBAT_FLAGS` | `true` | Flag play no weapon could make in `combat.log` and `cheaters.txt` (`combat_flags`). A flag only writes a line unless its rule has an action; each rule's threshold and action (`flag_fire_rate`, `flag_damage_action` and the others) are in [combat.md](combat.md#flags). |
+| `HALO_DEDICATED_HIT_REGION_CHECK`, `HALO_DEDICATED_HIT_SHOT_CHECK`, `HALO_DEDICATED_HIT_EXPLOSION_CHECK`, `HALO_DEDICATED_HIT_MELEE_CHECK` | `false` | Stricter checks of the hits clients report: a headshot checked against the server's copy of the target, each hit paid for by a shot, each explosion on a projectile's path, a melee blow from behind judged by where the server has the striker ([combat.md](combat.md#stricter-checks-of-hit-reports); `hit_region_check` and the others). |
+| `HALO_DEDICATED_HIT_REPORT_RATE_PERCENT`, `HALO_DEDICATED_HIT_REPORT_BURST_MS` | `200`, `3000` | How fast a player's reported hits may come against their weapon's fastest fire (100 to 400 percent) and the burst they may come in (250 to 3000 milliseconds) (`hit_report_rate_percent`, `hit_report_burst_ms`). |
+| `HALO_DEDICATED_HIT_AIM_CONE` | `0` | Degrees off the player's aim, as the server had it, past which a reported shot's hit is refused, 1 to 90; 0: not checked (`hit_aim_cone`). |
+| `HALO_DEDICATED_AFK_KICK_MINUTES` | `0` | Minutes without input in a game in progress that kick a player, 1 to 120, warned 30 seconds before; never in the lobby or the carnage report, never a moderator ([moderation.md](moderation.md#betrayal-team-damage-and-afk-limits)). `0`: off (`afk_kick_minutes`). |
 | `HALO_DEDICATED_KEEP_PARTIES_TOGETHER` | `false` | `true`: in team games, Chupathingy players in one party go to one team where the teams stay within one player of each other: in the lobby (a member moved, or traded with a player in no party), and a late joiner before they spawn. Players can still change team in the lobby afterwards. `false` places them as the Xbox did (`keep_parties_together`; [docs/delta/peer.md](../../docs/delta/peer.md#party-teams)). |
 | `HALO_DEDICATED_COMMANDS` | (none) | A file of [commands](admin.md#startup-commands) in the data folder, run once the server first hosts. |
 | `HALO_DEDICATED_CONSOLE` | on in a terminal | Commands typed on the server's standard input ([the console](admin.md#the-console)). `true`: read them even when it is not a terminal; `false`: never. |
@@ -59,6 +74,7 @@ the file.
 | `HALO_DEDICATED_CONTROL_CERT`, `HALO_DEDICATED_CONTROL_KEY` | (the server's own) | Your own certificate and key for the control panel's HTTPS (PEM, as certbot writes them; a path in the data folder or absolute). A renewal is taken within a minute. |
 | `HALO_DEDICATED_LINK` | `true` | `false` turns the [link to the Chupathingy site](moderation.md#the-link-to-the-chupathingy-site-optional) off for good. Until `sv_link`, it does nothing either way. |
 | `HALO_DEDICATED_LINK_URL` | `HALO_NET_BROWSER` if set, else `https://stats.chupathingy.org` | The site the server links to (HTTPS). |
+| `HALO_DEDICATED_MATCHMAKING` | (none) | Makes the server one of the site's matchmaking servers: the matchmaking playlists it plays, comma separated (`team_slayer,ffa`). The server is then on no list. It hosts its playlist's first game with the countdown held until the site gives it a match, then plays that match's map and game type and lets in only players with a ticket for the match. Needs `HALO_DEDICATED` too, and the server linked (`sv_link`) to a site that runs matchmaking. [docs/delta/control.md](../../docs/delta/control.md#matchmaking) |
 | `HALO_DEDICATED_LINK_ROLE` | `admin` | The most a role from the site may be on this server: `admin` or `moderator`. |
 | `HALO_DEDICATED_LINK_ROLE_HOURS` | `24` | How long the site's roles hold without the site answering (1 to 72 hours; more is taken as 72), kept in `delta_roles.cache` across restarts ([moderation.md](moderation.md#who-can-moderate)). |
 
@@ -66,7 +82,7 @@ The settings file's keys (`sv_settings` lists them, with where each value
 comes from): `name`, `maximum_players`, `minimum_players`, `idle_limit`,
 `public` (from the next start), `name_filter`, `chat`, `chat_filter`,
 `welcome`, `postgame_seconds`, `skip_lobby`, `chat_cooldown`, `team_change`
-(0 off, 1 balanced, 2 allow), `team_change_margin`, `playlist_shuffle`, `chat_legacy`, `gamespy_listing`, `gamespy_port`, `ce_joins`, `allow_player_names`, `allow_follow_camera`, `max_machines_per_address`, `betrayal_kick`, `afk_kick_minutes`, `keep_parties_together`, `late_join_hold`, `ban_share`, `voice`, `voice_team`, `voice_proximity`, `voice_everyone`, `voice_party`, `voice_lobby`, `voice_range`, `voice_kbps`, `opence_welcome`, `opence_welcome_text`, `air_turn_aim`, `opensauce_maps`, and the playlist
+(0 off, 1 balanced, 2 allow), `team_change_margin`, `playlist_shuffle`, `chat_legacy`, `gamespy_listing`, `gamespy_port`, `ce_joins`, `allow_player_names`, `allow_follow_camera`, `max_machines_per_address`, `betrayal_kick`, `afk_kick_minutes`, `keep_parties_together`, `late_join_hold`, `ban_share`, `voice`, `voice_team`, `voice_proximity`, `voice_everyone`, `voice_party`, `voice_lobby`, `voice_range`, `voice_kbps`, `opence_welcome`, `opence_welcome_text`, `welcome_everyone`, `delta_only`, `air_turn_aim`, `opensauce_maps`, `enemy_vehicle_entry`, `enemy_vehicle_entry_override_gametype`, `join_history`, `join_history_days`, `combat_log`, `combat_log_days`, `team_damage_kick`, `reserved_names`, `combat_flags` and the flags' settings, the `hit_` checks ([combat.md](combat.md#settings)), and the playlist
 `sv_playlist_use` chose. `sv_set welcome Hello and welcome` takes
 the rest of the line as the value (quotes optional).
 
@@ -116,8 +132,10 @@ looks at each player's name as they join and whenever it changes, and a
 player whose name is blocked is sent a warning, "That name isn't allowed
 here. Pick another and rejoin.", which a Chupathingy game shows, and is
 kicked three seconds later (at once if their game cannot show it), as
-`sv_kick` kicks. They may rejoin under another name. The log and the audit
-file say "kicked player 3: blocked name", never the name or the address.
+`sv_kick` kicks. They may rejoin under another name. The log says "kicked
+player 3: blocked name", never the name or the address; the audit file,
+which is private, names them ("player 3 (name)"), so a moderator can find
+them again.
 
 The names are `blocked_names.txt` in the data folder, which the server's
 download and its container's deploy scripts include: the same list the
@@ -240,7 +258,7 @@ Not yet:
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `HALO_DATA_ROOT` | the current folder, else the program's | The data folder: `maps/` (with `ui.map`), `maps_ce/`, `maps_md/`, `maps_pc/`, the Xbox map packs' `maps_<pack>/` (`maps_cex/`), `playlists/` (the older `maps/ce/`, `md_maps/` and OpenCE's `custom_maps/` are read too). The server's log goes in `logs/` here (`logs/debug.txt`). |
+| `HALO_DATA_ROOT` | the current folder, else the program's | The data folder: `maps/` (with `ui.map`), `maps_ce/`, `maps_md/`, `maps_pc/`, `maps_os/`, the Xbox map packs' `maps_<pack>/` (`maps_cex/`), `playlists/` (the older `maps/ce/`, `md_maps/` and OpenCE's `custom_maps/` are read too). The game's layout from 0.9.3 works as well: `assets_halo/maps/`, `assets_halo/ce/`, `assets_halo/md/`, `assets_halo/pc/`, `assets_halo/os/`, `assets_halo/<pack>/`. A map is read from its `assets_halo` folder when it is there, else from the old folder. The server never moves folders. The server's log goes in `logs/` here (`logs/debug.txt`). |
 | `HALO_SAVE_ROOT` | `~/.local/share/chupathingyce` (Windows: `%APPDATA%\ChupathingyCE`; `start-server.bat` and a Windows service: `saves` in the data folder) | Where the server keeps its saves (the game's profile and scratch files, about 33 MB). Give each server on a machine its own. |
 | `HALO_LOG_ROOT` | `logs/` in the data folder | Where the server's log (`debug.txt`) goes. |
 | `HALO_CACHE_ROOT` | `cache/` in the save folder (`/data/cache` in the Docker image) | Where the server keeps what it can make again. |
@@ -336,6 +354,9 @@ For testing and support. Leave them off on a real server.
 
 ```
 chupathingyce-server [--version | --help]
+chupathingyce-server cmd <command>
+chupathingyce-server token [reset]
+chupathingyce-server [--workshop-get <item id>]...
 chupathingyce-server.exe [--install-service [name] | --uninstall-service [name]]   (Windows)
 ```
 
@@ -343,6 +364,9 @@ chupathingyce-server.exe [--install-service [name] | --uninstall-service [name]]
 | --- | --- |
 | `--version`, `-v` | Prints the version, architecture and network version, and exits. |
 | `--help`, `-h` | Prints a summary of the settings, and exits. |
+| `cmd <command>` | Sends one command to the server running from the same data folder, through its control API, and prints the answer ([admin.md](admin.md#the-command-tool)). |
+| `token [reset]` | Prints the control API's token from `control_token.txt`; `reset` makes a new one, which the running server takes at once ([admin.md](admin.md#the-token)). |
+| `--workshop-get <item id>` | Fetches an MCC Workshop item once the server runs; give it more than once for more items ([admin.md](admin.md#mcc-workshop-maps)). |
 | `--install-service [name]` | Windows: makes a Windows service of the server (`ChupathingyServer` unless named), with the `HALO_*` settings set in that command prompt, and starts it. Run as administrator. `start-server.bat install` does it for you ([windows/README.txt](../windows/README.txt)). |
 | `--uninstall-service [name]` | Windows: stops the service and takes it out. |
 
@@ -356,21 +380,29 @@ playlist it cannot read; `2` an argument it does not know, or no playlist
 
 ## The files it writes
 
-In the data folder: `logs/debug.txt` (its log; `HALO_LOG_ROOT` puts `logs/` elsewhere, and `HALO_CACHE_ROOT` the cache, `/data/cache` in the Docker image), `bans.txt` (its bans, read on
-every join: [admin.md](admin.md#bans)), `cheaters.txt` (players dropped for
-cheating), `control_credentials.txt` (the control API's credentials, its tokens' hashes,
+In the data folder: `logs/debug.txt` (its log; `HALO_LOG_ROOT` puts `logs/` elsewhere, and `HALO_CACHE_ROOT` the cache, `/data/cache` in the Docker image), `logs/combat.log` and the
+days before it (`logs/combat-YYYY-MM-DD.log`: each kill and each player's
+minute, with their addresses, kept 90 days: [combat.md](combat.md)),
+`bans.txt` (its bans, read on
+every join: [admin.md](admin.md#bans)), `ban_addresses.key` (the key of the addresses' hashes in `bans.txt` and
+`cheaters.txt`), `control_token.txt` (the control API's token, for `cmd`),
+`control_totp.key` (the key the panel's second factors are sealed with), `cheaters.txt` (players dropped for
+cheating, and those the combat flags suspect), `control_credentials.txt` (the control API's credentials, its tokens' hashes,
 once the API is turned on), `control_accounts.txt` (the control panel's
 accounts), `control_audit.log` (every change: [moderation.md](moderation.md)),
 `moderators.txt` (moderators by moderator key), `control_tls.crt` and
 `control_tls.key` (the panel's own certificate, when it is HTTPS),
 `delta_link.key` (the link to the Chupathingy site, once linked),
 `delta_roles.cache` (the site's roles, kept for a restart while the site is
-down), `reports.log` (players' reports), and
+down), `reports.log` (players' reports), `join_history.txt` (each join, with
+`join_history` on: [moderation.md](moderation.md#join-history)), and
 `admin/` (playlists, game types and settings made on the server:
 [playlists.md](playlists.md)). Keep them private, and back them up.
 
 The server also reads `server_badge.cert` from the data folder, if you put
-one there ([Server badges](../../docs/server-badges.md)).
+one there ([Server badges](../../docs/server-badges.md)), `reserved_names.txt`
+([moderation.md](moderation.md#reserved-names)) and `blocked_names.txt`, and
+writes the shared bans file that `HALO_DEDICATED_SHARED_BANS` names.
 
 ## Probing a game
 

@@ -26,18 +26,22 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.nio.channels.FileChannel;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
 
 /**
  * Starts the game once its data is in place.
  *
- * The game reads the Xbox game data (the folder holding maps/) from the
+ * The game reads the Xbox game data (the folder holding assets_halo/maps/) from the
  * app's external files directory,
  * /sdcard/Android/data/dev.horrible.chupathingyce/files.
  * If it is missing, this screen lets the player pick an Xbox disc image of
  * the game (.xiso or .iso, any version) with the system file picker, and
  * copies its maps folder there (XisoExtractor), as the desktop games do; or
- * they can push the maps folder with adb.
+ * pick the maps folder's files themselves, or a .zip of them (MapImporter);
+ * or push the maps folder with adb.
  *
  * Before the game starts, when config.toml turns the Vulkan renderer's Turnip
  * driver on (display.vk_driver = "auto") on an Adreno whose data folder lacks
@@ -47,11 +51,14 @@ import java.util.Collections;
  */
 public class LauncherActivity extends Activity {
     private static final int PICK_IMAGE = 1;
+    /** the import's name, on the icon's shortcut and in the touch controls' Options (MapImporter takes all three) */
+    static final String IMPORT_LABEL = "Import maps, SPV3, Lua";
 
     private File dataRoot;
     private TextView status;
     private ProgressBar progress;
     private Button pick;
+    private Button pickMaps;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     @Override
@@ -60,8 +67,8 @@ public class LauncherActivity extends Activity {
         dataRoot = getExternalFilesDir(null);
         // created by the app, so that files pushed into it with adb stay
         // readable (a directory adb creates there belongs to the shell user)
-        if (dataRoot != null)
-            new File(dataRoot, "maps").mkdirs();
+        if (dataRoot != null && !new File(dataRoot, "maps").isDirectory())
+            new File(dataRoot, "assets_halo/maps").mkdirs();
         passOnHardwareId();
         passOnInvite(getIntent());
         addImportShortcut();
@@ -85,9 +92,8 @@ public class LauncherActivity extends Activity {
             return false;
         new AlertDialog.Builder(this)
             .setTitle("This device needs the 64-bit build")
-            .setMessage("The game could not start last time: Android's Java runtime on this device holds the "
-                + "memory this build needs at a fixed address.\n\nThe 64-bit build of the same version needs no "
-                + "fixed address. It installs over this one and keeps your game data and saves.")
+            .setMessage("The game couldn't start last time on this device.\n\nThe 64-bit build installs over this one "
+                + "and keeps your game data and saves.")
             .setCancelable(false)
             .setPositiveButton("Get the 64-bit build", (dialog, which) -> {
                 if (BuildConfig.HALO_RELEASE_BUILD) {
@@ -156,8 +162,9 @@ public class LauncherActivity extends Activity {
     }
 
     /**
-     * "Import maps" on the launcher icon (a long press): Halo PC maps from
-     * the system's file picker (MapImportActivity), for players whose file
+     * "Import maps, SPV3, Lua" on the launcher icon (a long press): Halo PC
+     * and Xbox maps, SPV3's release zip and Chimera Lua scripts from the
+     * system's file picker (MapImportActivity), for players whose file
      * manager cannot open the app's folder.
      */
     private void addImportShortcut() {
@@ -167,8 +174,8 @@ public class LauncherActivity extends Activity {
                 return;
             Intent intent = new Intent(this, MapImportActivity.class).setAction(Intent.ACTION_VIEW);
             ShortcutInfo shortcut = new ShortcutInfo.Builder(this, "import-maps")
-                .setShortLabel("Import maps")
-                .setLongLabel("Import Halo PC maps")
+                .setShortLabel("Import")
+                .setLongLabel(IMPORT_LABEL)
                 .setIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
                 .setIntent(intent)
                 .build();
@@ -179,7 +186,9 @@ public class LauncherActivity extends Activity {
     }
 
     private boolean haveData() {
-        return dataRoot != null && new File(dataRoot, "maps/ui.map").isFile();
+        // (assets_halo/maps, or maps as before 0.9.3: the game moves it)
+        return dataRoot != null && (new File(dataRoot, "assets_halo/maps/ui.map").isFile()
+            || new File(dataRoot, "maps/ui.map").isFile());
     }
 
     private boolean gameStarted;
@@ -188,7 +197,88 @@ public class LauncherActivity extends Activity {
         if (gameStarted)
             return;
         gameStarted = true;
-        startActivity(new Intent(this, HaloActivity.class));
+        // (with a mode installed beside Halo, the ways to play, as the setup
+        // screen asks on a computer: the game takes the one picked for this run)
+        List<String[]> modes = Updater.native64() ? modes() : new ArrayList<>();
+        if (modes.size() > 1) {
+            String[] names = new String[modes.size()];
+            for (int index = 0; index < names.length; index++)
+                names[index] = modes.get(index)[1];
+            new AlertDialog.Builder(this).setTitle("Play")
+                .setItems(names, (dialog, which) -> startGame(modes.get(which)[0]))
+                .setOnCancelListener(dialog -> finish())
+                .show();
+            return;
+        }
+        startGame(null);
+    }
+
+    /**
+     * The ways to play this data folder has, as the setup screen lists them on
+     * a computer (port/linux/src/launcher.c's modes_find): Halo, then each
+     * pack folder in assets_halo (or maps_&lt;pack&gt; beside it, as before 0.9.3)
+     * with its own menus: a ui.map (Halo CE+ Xbox and other Xbox map packs),
+     * or a ui.yelo (SPV3 and other OpenSauce mods); then Stubbs the Zombie
+     * with the player's own copy. Each is { id for --mode, name }.
+     */
+    private List<String[]> modes() {
+        List<String[]> modes = new ArrayList<>();
+        modes.add(new String[] { "vanilla", "Halo" });
+        if (dataRoot == null)
+            return modes;
+        List<File> folders = new ArrayList<>();
+        File[] packs = new File(dataRoot, "assets_halo").listFiles();
+        if (packs != null)
+            Collections.addAll(folders, packs);
+        File[] old = dataRoot.listFiles();
+        if (old != null) {
+            for (File folder : old) {
+                if (folder.getName().toLowerCase(Locale.ROOT).startsWith("maps_"))
+                    folders.add(folder);
+            }
+        }
+        Collections.sort(folders, (a, b) -> packName(a).compareTo(packName(b)));
+        for (File folder : folders) {
+            String name = packName(folder);
+            // (not a pack: Halo's own folders, the other games' maps, and
+            // OpenSauce maps without menus)
+            if (!folder.isDirectory() || !name.matches("[a-z0-9+]{1,8}") || name.equals("maps") || name.equals("bink")
+                || name.equals("ce") || name.equals("pc") || name.equals("md") || name.equals("mcc")
+                || name.equals("os") || name.equals("ark") || name.equals("stubbs"))
+                continue;
+            String id = name.equals("ceplus") || name.equals("ce+") ? "cex" : name;
+            if (!id.matches("[a-z0-9_]{1,16}") || hasMode(modes, id))
+                continue;
+            String shown = folder.getName().replaceFirst("(?i)^maps_", "");
+            if (new File(folder, "ui.yelo").isFile())
+                modes.add(new String[] { id, id.equals("spv3") ? "SPV3" : shown });
+            else if (new File(folder, "ui.map").isFile())
+                modes.add(new String[] { id, id.equals("cex") ? "Halo CE+ Xbox" : shown });
+        }
+        if (new File(dataRoot, "assets_stubbs/maps/ui.map").isFile()
+            || new File(dataRoot, "maps_stubbs/ui.map").isFile())
+            modes.add(new String[] { "stubbs", "Stubbs the Zombie (early)" });
+        return modes;
+    }
+
+    /** a pack folder's name, as the game names its mode: assets_halo/cex or maps_cex is cex */
+    private static String packName(File folder) {
+        return folder.getName().toLowerCase(Locale.ROOT).replaceFirst("^maps_", "");
+    }
+
+    private static boolean hasMode(List<String[]> modes, String id) {
+        for (String[] mode : modes) {
+            if (mode[0].equals(id))
+                return true;
+        }
+        return false;
+    }
+
+    private void startGame(String mode) {
+        Intent intent = new Intent(this, HaloActivity.class);
+        if (mode != null)
+            intent.putExtra(HaloActivity.EXTRA_MODE, mode);
+        startActivity(intent);
         finish();
     }
 
@@ -245,9 +335,9 @@ public class LauncherActivity extends Activity {
         layout.addView(title);
 
         TextView message = new TextView(this);
-        message.setText("This phone's GPU (" + choice.gpu + ") can run the game's Vulkan renderer on Turnip, the "
-            + "open-source Vulkan driver for Adreno GPUs. It is downloaded once into the game's data folder (about "
-            + ((choice.driver.size + (1 << 19)) >> 20) + " MB), and is used because display.vk_driver is \"auto\" in config.toml.");
+        message.setText("This phone's GPU, " + choice.gpu + ", can run the game's Vulkan renderer with Turnip, an "
+            + "open-source driver for Adreno GPUs. It downloads once, about "
+            + ((choice.driver.size + (1 << 19)) >> 20) + " MB.");
         message.setTextColor(Color.rgb(200, 205, 210));
         message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         message.setGravity(Gravity.CENTER);
@@ -299,10 +389,10 @@ public class LauncherActivity extends Activity {
         layout.addView(title);
 
         TextView message = new TextView(this);
-        message.setText("Choose an Xbox disc image of Halo: Combat Evolved (an .iso or .xiso file, any "
-            + "version) on this device. Its maps folder is copied into the app's storage (about 1.8 GB), "
-            + "and you can delete the image afterwards.\n\n"
-            + "You can also copy a maps folder from a computer:\n"
+        message.setText("Choose an Xbox disc image of Halo: Combat Evolved on this device, any .iso or .xiso. "
+            + "Its maps folder is copied into the app, about 1.8 GB. You can delete the image after.\n\n"
+            + "Or choose the .map files of an Xbox maps folder, or a .zip of them. ui.map is needed.\n\n"
+            + "Or copy a maps folder from a computer:\n"
             + "adb push <folder with maps>/. " + (dataRoot != null ? dataRoot.getAbsolutePath() : "") + "/");
         message.setTextColor(Color.rgb(200, 205, 210));
         message.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
@@ -322,6 +412,16 @@ public class LauncherActivity extends Activity {
         });
         layout.addView(pick, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        // (the maps folder's files, or a .zip of them: MapImporter puts each
+        // Xbox map in assets_halo/maps, as the disc image's go)
+        pickMaps = new Button(this);
+        pickMaps.setText("Choose map files");
+        pickMaps.setOnClickListener(v -> MapImporter.choose(this));
+        LinearLayout.LayoutParams mapsLayout = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT);
+        mapsLayout.topMargin = dp(8);
+        layout.addView(pickMaps, mapsLayout);
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(1000);
@@ -352,10 +452,27 @@ public class LauncherActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == MapImporter.REQUEST_CODE) {
+            // (the buttons off while it copies: onResume starts the game
+            // only once it is done)
+            pick.setEnabled(false);
+            pickMaps.setEnabled(false);
+            MapImporter.handleResult(this, resultCode, data, () -> {
+                pick.setEnabled(true);
+                pickMaps.setEnabled(true);
+                if (haveData()) {
+                    startGameAfterDriver();
+                } else if (status != null && resultCode == RESULT_OK) {
+                    status.setText("The game still needs ui.map and the other maps of an Xbox maps folder.");
+                }
+            });
+            return;
+        }
         if (requestCode != PICK_IMAGE || resultCode != RESULT_OK || data == null || data.getData() == null)
             return;
         Uri image = data.getData();
         pick.setEnabled(false);
+        pickMaps.setEnabled(false);
         progress.setVisibility(View.VISIBLE);
         status.setText("Reading the disc image...");
         new Thread(() -> importImage(image)).start();
@@ -375,6 +492,7 @@ public class LauncherActivity extends Activity {
             status.setText(text);
             progress.setVisibility(View.GONE);
             pick.setEnabled(true);
+            pickMaps.setEnabled(true);
             pick.requestFocus();
         });
     }
@@ -394,7 +512,7 @@ public class LauncherActivity extends Activity {
                 if (haveData()) {
                     startGameAfterDriver();
                 } else {
-                    fail("The extraction finished but maps/ui.map is missing.");
+                    fail("The extraction finished but assets_halo/maps/ui.map is missing.");
                 }
             });
         } catch (XisoExtractor.ExtractException exception) {

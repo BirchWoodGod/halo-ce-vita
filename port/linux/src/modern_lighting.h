@@ -125,9 +125,8 @@ int halo_ml_setting_is_lighting(const char *key);
 /* the menus' line for a MODERN LIGHTING setting that can't be on now
 ("RAY TRACING: NEEDS THE OPENGL RENDERER"), or NULL */
 const char *halo_ml_setting_note(const char *key);
-/* the menus' MODERN LIGHTING row's value (config.toml's, or the words
-given: a menu's choices not saved yet) */
-void halo_ml_settings_summary(char *text, int size);
+/* the menus' MODERN LIGHTING row's value, for the words given (config.toml's,
+or a menu's choices not saved yet) */
 void halo_ml_settings_summary_of(const char *ray_tracing, const char *glow, char *text, int size);
 /* debug.ray_tracing_geometry: 1 the render meshes (the default), 0 the
 collision models */

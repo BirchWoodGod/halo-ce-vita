@@ -30,6 +30,7 @@ checked allocator, whose free refuses what it did not give) */
 #undef free
 #undef realloc
 #undef calloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 /* (h3up: the Vita tier - what a Halo 3 level's make allocates is the
 builder's own heap's, user RAM outside newlib's 48 MB C heap, as Halo 2's

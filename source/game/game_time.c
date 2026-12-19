@@ -479,7 +479,7 @@ load, a hitch) is followed by shorter ones, and the guard needs two in a
 row with the second due more. Two growing stalls in a row on a machine
 that does keep up hold one frame to the few, and the next frame turns the
 guard off again: the host's clock covers what that frame left, as it did
-for the old cap of a second (tools/harness/tests/test_client_spiral_guard.py).
+for the old cap of a second.
 Hosts, local games and films never have it. A faster game (an MCC map's
 game speed) is due more ticks a frame at the same frame rate, so the few
 grow with the speed. Five: a client keeps every tick while a tick costs up

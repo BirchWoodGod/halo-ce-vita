@@ -41,6 +41,49 @@ void platform_log_durable(int on)
 	platform_log_sync_lines = on;
 }
 
+/* platform_log_stderr_only's: no log file this run */
+static int platform_log_no_file;
+
+void platform_log_stderr_only(void)
+{
+	platform_log_no_file = 1;
+}
+
+#ifdef HALO_64BIT
+/* the log's file, opened to add a line; one grown past PLATFORM_LOG_ROLL_SIZE
+rolled to debug.old.txt beside it first (the one before let go). The
+game's own lines roll at 64 MB (errors.c, which counts what it writes); a
+dedicated server whose lines are mostly these grew past that for good, so
+these roll too, by the file's real size, a little later */
+#define PLATFORM_LOG_ROLL_SIZE (96L * 1024 * 1024)
+
+static FILE *platform_log_open(
+	const char *path)
+{
+	FILE *handle = fopen(path, "a");
+	long size;
+	size_t length = strlen(path);
+
+	if (!handle || length < 9 || strcmp(path + length - 9, "debug.txt") || fseek(handle, 0, SEEK_END) ||
+		(size = ftell(handle)) < PLATFORM_LOG_ROLL_SIZE)
+	{
+		return handle;
+	}
+	fclose(handle);
+	{
+		char old_path[1100];
+
+		snprintf(old_path, sizeof(old_path), "%.*sdebug.old.txt", (int)(length - 9), path);
+		remove(old_path);
+		rename(path, old_path);
+	}
+	handle = fopen(path, "a");
+	if (handle)
+		fprintf(handle, PLATFORM_LOG_PREFIX "debug.txt was full: its earlier lines are in debug.old.txt\n");
+	return handle;
+}
+#endif
+
 void platform_log(const char *format, ...)
 {
 	va_list arguments;
@@ -83,7 +126,8 @@ void platform_log(const char *format, ...)
 	}
 #endif
 #ifdef HALO_64BIT
-
+	if (platform_log_no_file)
+		return;
 	{
 		/* the game's log, in the logs folder once it is known (xbox_files.c,
 		platform_folder): an application's working directory is / */
@@ -100,7 +144,7 @@ void platform_log(const char *format, ...)
 		const char *saves = !PLATFORM_LOGS_FOLLOW_SAVES ? NULL :
 			loaded ? config_string("paths.saves") : getenv("HALO_SAVE_ROOT");
 
-		handle = platform_log_path[0] ? fopen(platform_log_path, "a") : NULL;
+		handle = platform_log_path[0] ? platform_log_open(platform_log_path) : NULL;
 		if (!platform_log_path[0] && port_folder_logs_override(logs, saves, folder, sizeof(folder)))
 		{
 			char *separator;
@@ -116,7 +160,7 @@ void platform_log(const char *format, ...)
 			}
 			posix_make_directory(folder);
 			snprintf(path, sizeof(path), "%s/debug.txt", folder);
-			handle = fopen(path, "a");
+			handle = platform_log_open(path);
 		}
 		/* (else the logs folder in the application's folder, when it has
 		one: the macOS application's, or an AppImage's, port_config.c) */
@@ -125,19 +169,19 @@ void platform_log(const char *format, ...)
 			snprintf(path, sizeof(path), "%s/logs", folder);
 			posix_make_directory(path);
 			snprintf(path, sizeof(path), "%s/logs/debug.txt", folder);
-			handle = fopen(path, "a");
+			handle = platform_log_open(path);
 		}
 	}
 	/* (else a logs folder there already, else where the log was before
 	there were logs folders) */
 	if (!handle)
-		handle = fopen("assets/logs/debug.txt", "a");
+		handle = platform_log_open("assets/logs/debug.txt");
 	if (!handle)
-		handle = fopen("logs/debug.txt", "a");
+		handle = platform_log_open("logs/debug.txt");
 	if (!handle)
-		handle = fopen("assets/debug.txt", "a");
+		handle = platform_log_open("assets/debug.txt");
 	if (!handle)
-		handle = fopen("debug.txt", "a");
+		handle = platform_log_open("debug.txt");
 	if (handle)
 	{
 		fprintf(handle, PLATFORM_LOG_PREFIX "%s\n", buffer);
@@ -874,7 +918,9 @@ profiling. From Lord BirchWood's Vita port (its HALO_FIXED_DT). A console
 has it with its developer tools only (HALO_CONSOLE_NO_DRAW_HASH) */
 #ifndef HALO_CONSOLE_NO_DRAW_HASH
 static int fixed_step = -1;
-static unsigned long long fixed_step_frames;
+/* (a count of frames in a word every build has atomics for: the 32-bit
+consoles have none of 64 bits, and the count wraps after 4 years) */
+static unsigned long fixed_step_frames;
 
 int platform_fixed_step(void)
 {
@@ -901,7 +947,7 @@ BOOL WINAPI QueryPerformanceCounter(LARGE_INTEGER *count)
 		depended on the frames before the map. A frame a hair longer than
 		a tick is one tick, until the extra adds up to a whole one, every
 		50,000 frames) */
-		count->QuadPart = (LONGLONG)(__atomic_load_n(&fixed_step_frames, __ATOMIC_RELAXED) * 33334ULL);
+		count->QuadPart = (LONGLONG)((unsigned long long)__atomic_load_n(&fixed_step_frames, __ATOMIC_RELAXED) * 33334ULL);
 		return TRUE;
 	}
 #endif

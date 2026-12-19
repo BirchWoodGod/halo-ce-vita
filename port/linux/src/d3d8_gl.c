@@ -84,6 +84,7 @@ static void bg_draw_indexed(D3DPRIMITIVETYPE type, unsigned long count, const WO
 static void bg_draw_immediate(D3DPRIMITIVETYPE type, unsigned long count);
 static void bg_clear(DWORD count, const D3DRECT *rectangles, DWORD flags, D3DCOLOR color, float z, DWORD stencil);
 static void bg_present(void);
+static void bg_draw_picture(const unsigned char *rgba, long width, long height);
 static void bg_frame_account(char *text, size_t size);
 static void bg_mcc_texture_forget(const DWORD *resource);
 static void bg_visibility_begin(void);
@@ -735,6 +736,22 @@ long halo_shadow_map_scale(void)
 void halo_screen_ui_offset(unsigned char centered)
 {
 	ui_offset = centered ? (halo_screen_width() - 640) / 2 : 0;
+}
+
+long halo_screen_ui_view_offset(long view_width)
+{
+	long width = halo_screen_width();
+
+	if (width <= 640)
+		return 0;
+	if (view_width <= 0 || view_width >= width)
+		return (width - 640) / 2;
+	return (width - 640) * view_width / width / 2;
+}
+
+void halo_screen_ui_offset_view(long view_width)
+{
+	ui_offset = halo_screen_ui_view_offset(view_width);
 }
 
 /* ---------- state the XDK header's inline functions read and write */
@@ -1729,6 +1746,34 @@ GLuint xgpu_compile_shader(GLenum type, const char *source, const char *what)
 	double start = stats_seconds();
 #endif
 
+#ifdef HALO_HALO2
+	/* (Halo 2 mode's own shaders are written with 4.5's #version line: on a
+	context that takes an older one (macOS's 4.1, an older driver) they take
+	its line instead - they use nothing past 4.1) */
+	if (!strncmp(source, "#version 450 core\n", 18) && strcmp(XGPU_GL_VERSION_LINE, "#version 450 core\n"))
+	{
+		const char *parts[4];
+		int count = 0;
+		/* (a pass's vertex program that makes the screen position from the
+		Xbox's viewport as the translated programs do: on a context without
+		glClipControl it takes their rows from the bottom and depth -1..1
+		too, nv2a_vsh.c, or it draws upside down and apart from the base pass) */
+		boolean screen = type == GL_VERTEX_SHADER && XGPU_GL_LEGACY && strstr(source, "viewport_offset") &&
+			strstr(source, "void main()");
+
+		parts[count++] = XGPU_GL_VERSION_LINE;
+		if (screen)
+			parts[count++] = "#define main halo2_pass_main\n";
+		parts[count++] = source + 18;
+		if (screen)
+		{
+			parts[count++] = "\n#undef main\nvoid main()\n{\n\thalo2_pass_main();\n"
+				"\tgl_Position.y = -gl_Position.y;\n\tgl_Position.z = 2.0 * gl_Position.z - gl_Position.w;\n}\n";
+		}
+		glShaderSource(shader, count, parts, NULL);
+	}
+	else
+#endif
 	glShaderSource(shader, 1, &source, NULL);
 	glCompileShader(shader);
 	glGetShaderiv(shader, GL_COMPILE_STATUS, &status);
@@ -2557,6 +2602,13 @@ static void gl_initialize(void)
 	xgpu_shader_cache_warm(program_adopt);
 	xgpu_gl_state_invalidate();
 	device.gl_ready = TRUE;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	{
+		void halo2_custom_fragment_install(void);
+
+		halo2_custom_fragment_install();
+	}
+#endif
 	/* display.stats_log's line: the driver's own text for the renderer */
 	stats_log_set_renderer((const char *)glGetString(GL_VENDOR), (const char *)glGetString(GL_RENDERER));
 #ifndef HALO_CONSOLE_NO_LIGHT_EFFECTS
@@ -2820,7 +2872,7 @@ HRESULT WINAPI Direct3D_CreateDevice(UINT adapter, D3DDEVTYPE device_type, void 
 		backends, and the game stops, before any window: CI's check) */
 		bg_shader_check_if_asked();
 #endif
-		/* (the dedicated server and a probe draw nothing: server/src) */
+		/* (the dedicated server and a probe draw nothing: port/linux/host) */
 		if (!config_boolean("debug.null_renderer") &&
 #ifdef HALO_GAME_BROWSER
 			!browser_headless() &&
@@ -3228,9 +3280,13 @@ void WINAPI D3DDevice_BeginVisibilityTest(void)
 
 		device.counter_next = (device.counter_next + 1) % VISIBILITY_TEST_SLOTS;
 		device.counter_active = device.counter_next;
+		/* (zeroed in the command stream, before this test's draws and after
+		the slot's last ones: not through host_gl_buffer_write's
+		unsynchronized mapping, whose write the CPU makes at once, which
+		some drivers (#2472) lose under the counts their GPU still holds) */
 		glBindBuffer(GL_ATOMIC_COUNTER_BUFFER, device.visibility_counters);
-		host_gl_buffer_write(GL_ATOMIC_COUNTER_BUFFER, (unsigned int)(device.counter_active * sizeof(GLuint)),
-			sizeof(zero), &zero);
+		glBufferSubData(GL_ATOMIC_COUNTER_BUFFER, (GLintptr)(device.counter_active * sizeof(GLuint)), sizeof(zero),
+			&zero);
 		glBindBuffer(GL_ATOMIC_COUNTER_BUFFER, 0);
 		return;
 	}
@@ -4260,7 +4316,11 @@ has mip levels). */
 /* (a mode's own default when display.anisotropic_filtering is not chosen:
 Halo 3 mode sets 16 - its terrain is seen at a slant - h3_level.c; the
 variable is h3_frame.c's, as halo_h3_frame_pass is) */
+#ifdef HALO_HALO2
 extern int halo_anisotropy_default;
+#else
+static const int halo_anisotropy_default = 0;
+#endif
 
 static DWORD forced_anisotropy(void)
 {
@@ -4838,7 +4898,11 @@ and digging beams, screen quads, which have no depth of their own - is drawn
 at that depth and tested against the target's (less or equal, not written),
 whatever the render states say. Under 0, as always but around those quads:
 nothing changes */
+#ifdef HALO_HALO2
 extern float halo_h3_screen_quad_depth;
+#else
+static const float halo_h3_screen_quad_depth = -1.0f;
+#endif
 
 static void apply_raster_state(BOOL has_depth)
 {
@@ -6260,18 +6324,55 @@ static BOOL draw_log_arm(void)
 	return TRUE;
 }
 
+#ifdef _WIN32
+/* (Windows has no open_memstream: a temporary file, read back into the
+buffer when it closes) */
+static FILE *draw_log_stream_open(char **buffer, size_t *size)
+{
+	(void)buffer;
+	(void)size;
+	return tmpfile();
+}
+
+static void draw_log_stream_close(FILE *file, char **buffer, size_t *size)
+{
+	long length;
+
+	*buffer = NULL;
+	*size = 0;
+	if (!file)
+		return;
+	fflush(file);
+	length = ftell(file);
+	if (length > 0 && (*buffer = malloc((size_t)length)) != NULL)
+	{
+		rewind(file);
+		*size = fread(*buffer, 1, (size_t)length, file);
+	}
+	fclose(file);
+}
+#else
+#define draw_log_stream_open open_memstream
+
+static void draw_log_stream_close(FILE *file, char **buffer, size_t *size)
+{
+	(void)buffer;
+	(void)size;
+	if (file)
+		fclose(file);
+}
+#endif
+
 static void draw_log_frame_start(void)
 {
 	draw_list.text_buffer = draw_list.json_buffer = NULL;
 	draw_list.text_size = draw_list.json_size = 0;
-	draw_list.file = open_memstream(&draw_list.text_buffer, &draw_list.text_size);
-	draw_list.json = open_memstream(&draw_list.json_buffer, &draw_list.json_size);
+	draw_list.file = draw_log_stream_open(&draw_list.text_buffer, &draw_list.text_size);
+	draw_list.json = draw_log_stream_open(&draw_list.json_buffer, &draw_list.json_size);
 	if (!draw_list.file || !draw_list.json)
 	{
-		if (draw_list.file)
-			fclose(draw_list.file);
-		if (draw_list.json)
-			fclose(draw_list.json);
+		draw_log_stream_close(draw_list.file, &draw_list.text_buffer, &draw_list.text_size);
+		draw_log_stream_close(draw_list.json, &draw_list.json_buffer, &draw_list.json_size);
 		free(draw_list.text_buffer);
 		free(draw_list.json_buffer);
 		draw_list.file = draw_list.json = NULL;
@@ -6299,8 +6400,8 @@ static void draw_log_frame_end(void)
 	draw_list.listing = FALSE;
 	draw_list.logging = FALSE;
 	fprintf(draw_list.file, "# %lu operations, %lu left out\n", draw_list.operations, draw_list.skipped);
-	fclose(draw_list.file);
-	fclose(draw_list.json);
+	draw_log_stream_close(draw_list.file, &draw_list.text_buffer, &draw_list.text_size);
+	draw_log_stream_close(draw_list.json, &draw_list.json_buffer, &draw_list.json_size);
 	draw_list.file = draw_list.json = NULL;
 	keep = draw_log.shot[0] || draw_log.armed_tick >= 0;
 	if (draw_log.shot[0])
@@ -8202,6 +8303,15 @@ void halo_draw_picture(const unsigned char *rgba, long width, long height)
 	static long texture_width, texture_height;
 	struct render_target_entry *back_buffer;
 
+#ifdef HALO_BGFX
+	/* (bgfx's back buffer is its own: d3d8_bgfx.inl, game issue #2614) */
+	if (bg_active())
+	{
+		if (rgba && width > 0 && height > 0)
+			bg_draw_picture(rgba, width, height);
+		return;
+	}
+#endif
 	if (!device.gl_ready || !rgba || width <= 0 || height <= 0)
 		return;
 	back_buffer = render_target_get(&device.back_buffer);
@@ -8814,9 +8924,17 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 			unsigned long test;
 
 			/* the GPU has passed that frame's fence: its copy is complete,
-			and the slot is free for this frame's tests */
-			host_gl_read_buffer(device.counter_snapshots[ring], 0, VISIBILITY_TEST_SLOTS * sizeof(GLuint),
-				device.counter_values);
+			and the slot is free for this frame's tests. A driver that
+			won't map the copy (#2472: the counts all 0, no lens flares or
+			light glows) counts with the queries from now on, as an ES 3.0
+			GPU does: whether any pixel passed */
+			if (!host_gl_read_buffer(device.counter_snapshots[ring], 0, VISIBILITY_TEST_SLOTS * sizeof(GLuint),
+				device.counter_values))
+			{
+				platform_log("GPU: the visibility counts can't be read back; lens flares use queries");
+				xgpu_capabilities.atomic_counters = FALSE;
+				memset(device.ring_test_count, 0, sizeof(device.ring_test_count));
+			}
 			for (test = 0; test < device.ring_test_count[ring]; test++)
 			{
 				device.visibility_latest[device.ring_tests[ring][test][0]] = visibility_unscaled(
@@ -9713,7 +9831,9 @@ static void halo2_custom_pair_set(const char *vertex_source, const char *fragmen
 extern void (*h2_materials_custom_program)(const char *vertex_source, const char *fragment_source,
 	const float *uniforms, int vec4_count);
 
-__attribute__((constructor)) static void halo2_custom_fragment_install(void)
+/* (installed once OpenGL is ready, never under bgfx: their callers take a
+NULL pointer as no device that can run them) */
+void halo2_custom_fragment_install(void)
 {
 	halo_custom_fragment_program = halo2_custom_fragment_set;
 	halo_custom_fragment_extra = halo2_custom_extra_set;

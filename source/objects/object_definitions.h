@@ -39,6 +39,13 @@ enum
 	NUMBER_OF_OBJECT_DEFINITION_FLAGS,
 };
 
+/* port: MCC's (H1A tools'), read on an MCC map alone: after Halo's four,
+"extension of parent" (unused), then "cast shadow by default" (objects.c) */
+enum
+{
+	_object_mcc_cast_shadow_by_default_bit = 5,
+};
+
 enum
 {
 	_object_runtime_scaled_change_colors_bit = 0,

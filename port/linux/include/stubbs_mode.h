@@ -23,8 +23,20 @@ has a header and a file of its own, so work on one never touches another's:
 /* whether Stubbs mode is on: with the stubbs pack's menus */
 boolean stubbs_mode_active(void);
 
+/* its hooks in the map code (map_kind.h: its layout, its own data and its
+campaign), registered at the start (shell_xbox.c) */
+void stubbs_mode_register(void);
+
 /* the tag cache's address: Stubbs's in Stubbs mode, else halo_base */
 unsigned long stubbs_mode_tag_cache_base(unsigned long halo_base);
+
+/* port: the Shadowrun prototype's layout (shadowrun_mode.c), else Halo's
+as given: the tag cache's whole size (both of its builds' caches), the
+open map's tag cache past its start (its 2005 build's, 0x2EE000 higher),
+and the game state's address (above the 2005 build's structure bsps) */
+unsigned long stubbs_mode_tag_cache_region_size(unsigned long halo_size);
+unsigned long stubbs_mode_tag_cache_offset(void);
+unsigned long stubbs_mode_game_state_base(unsigned long halo_base);
 
 /* a line in debug.txt, in Stubbs mode only */
 void stubbs_mode_log(char const *format, ...);
@@ -32,6 +44,13 @@ void stubbs_mode_log(char const *format, ...);
 /* Stubbs's tags just read (Xbox maps) rewritten where Halo's differ, before
 the schema check: nothing outside Stubbs mode */
 void stubbs_mode_convert_tags(void *tag_cache, unsigned long tag_data_size);
+
+/* a unit seat's paired actions as Stubbs's animation graph has them (the
+moves two units play together), kept as stubbs_mode_convert_tags rewrites
+its seats in Halo's layout, which has no place for them: TRUE with their
+block's element count and its address (Xbox), FALSE for none */
+boolean stubbs_mode_animation_seat_pairs(long graph_index, short seat_index, unsigned long *count,
+	unsigned long *address);
 
 /* whether the map just read still has its script nodes in Stubbs's
 numbering: TRUE once after each stubbs_mode_convert_tags in Stubbs mode
@@ -42,10 +61,6 @@ boolean stubbs_mode_script_types_pending(void);
 /* how stubbs_mode_convert_tags reads the open map's file (cache_files.c):
 TRUE once size bytes at offset are in buffer */
 void stubbs_mode_set_file_reader(boolean (*read)(long offset, long size, void *buffer));
-
-/* whether size bytes at address are in the animation frame data Stubbs mode
-read from the map file (tag_validate.c) */
-boolean stubbs_mode_owns_data(void const *address, long size);
 
 /* a Stubbs structure BSP just read (its header at bsp_base, size bytes)
 rewritten where Halo's differs, before its schema check */

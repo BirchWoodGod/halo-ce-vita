@@ -976,47 +976,6 @@ int identity_token_sent(struct identity_state *state, int status, const char *re
 	return IDENTITY_SENT_DONE;
 }
 
-int identity_account_slot(const char *text, const char *profile)
-{
-	size_t length = profile ? strlen(profile) : 0;
-
-	while (text && *text && length)
-	{
-		const char *end = strchr(text, '\n');
-		size_t line = end ? (size_t)(end - text) : strlen(text);
-
-		/* ("name n": the name up to the last space, n 1 to 15) */
-		if (line > length + 1 && !strncmp(text, profile, length) && text[length] == ' ')
-		{
-			int slot = 0;
-			size_t at;
-
-			for (at = length + 1; at < line && text[at] >= '0' && text[at] <= '9' && slot < 100; at++)
-				slot = slot * 10 + (text[at] - '0');
-			while (at < line && (text[at] == '\r' || text[at] == ' '))
-				at++;
-			if (at == line && slot >= 1 && slot <= 15)
-				return slot;
-		}
-		text = end ? end + 1 : NULL;
-	}
-	return 0;
-}
-
-void identity_slot_files(int slot, char *key_name, char *cert_name, int size)
-{
-	if (slot <= 0)
-	{
-		snprintf(key_name, (size_t)size, "delta_device.key");
-		snprintf(cert_name, (size_t)size, "delta_device.cert");
-	}
-	else
-	{
-		snprintf(key_name, (size_t)size, "delta_device_%d.key", slot);
-		snprintf(cert_name, (size_t)size, "delta_device_%d.cert", slot);
-	}
-}
-
 int identity_key_allowed(const struct identity_state *state, unsigned long now)
 {
 	/* (a site that answered 404 for identity: it knows only the key) */

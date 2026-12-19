@@ -52,9 +52,11 @@ static boolean opensauce_mod_set_character(
 		(character >= '0' && character <= '9') || character == '_' || character == '-';
 }
 
-/* ---------- public code */
-
-short opensauce_mod_set_name(
+/* the set's name in OpenSauce's header (yelo: size bytes from its signature,
+OPENSAUCE_MOD_SET_HEADER_SIZE for all of it) into name
+(OPENSAUCE_MOD_SET_NAME_SIZE bytes, empty unless it is named):
+_opensauce_mod_set_* */
+static short opensauce_mod_set_name(
 	unsigned char const *yelo,
 	unsigned long size,
 	char *name)
@@ -79,6 +81,8 @@ short opensauce_mod_set_name(
 	name[length] = 0;
 	return _opensauce_mod_set_named;
 }
+
+/* ---------- public code */
 
 void opensauce_mod_set_check_started(
 	char const *map_name)

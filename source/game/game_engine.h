@@ -28,7 +28,15 @@ enum
 	_game_variant_always_invisible_bit,
 	/* (the starting equipment: generic, else the map's) */
 	_game_variant_generic_starting_equipment_bit,
+	/* port: OpenCE's vehicle riding (43), kept as a saved gametype has it
+	and not played by this build */
+	_game_variant_vehicle_riding_bit,
+	/* port: OpenCE's enemy vehicle entry (45; source/networking/
+	opence_wire.h): a local game plays it as the gametype says; a network
+	game by its host's round decision (cooperative_flags bit 4) alone */
+	_game_variant_enemy_vehicle_entry_bit,
 };
+typedef char game_variant_enemy_vehicle_entry_bit_assert[_game_variant_enemy_vehicle_entry_bit == 7 ? 1 : -1];
 
 enum game_engine_type
 {
@@ -43,6 +51,10 @@ enum game_engine_type
 	Delta Peer's bomb capability (docs/bomb.md) */
 	game_engine_bomb,
 	game_engine_stub,
+	/* port: the Shadowrun prototype's game type (game_engine_shadowrun.c),
+	in Shadowrun mode only; its own build has it in slot 6, Bomb's here, so
+	its maps' game type 6 is read as this one (match_game_type) */
+	game_engine_shadowrun,
 	number_of_game_engines,
 	first_usable_game_engine_index = game_engine_ctf,
 	last_usable_game_engine_index = game_engine_race,
@@ -256,6 +268,16 @@ enum
 	VARIANT_VEHICLE_SET_CUSTOM = 0xFF
 };
 
+/* port: a gametype's starting grenades of a kind (its further options,
+game_modes.h): the game's own, else one more than the count, so that the
+zero an older build leaves in that byte is the game's own */
+enum
+{
+	_starting_grenades_game = 0,
+	MAXIMUM_STARTING_GRENADES = 4,
+	NUMBER_OF_STARTING_GRENADES_VALUES = MAXIMUM_STARTING_GRENADES + 2
+};
+
 /* (the starting equipment, generic or the map's, is the variant's own:
 _game_variant_generic_starting_equipment_bit) */
 struct game_variant_options
@@ -357,10 +379,17 @@ struct game_engine
 		long value);
 	long (*did_player_win)(
 		long player_index);
+	/* port: past Halo's: whether a player due to spawn
+	(game_engine_should_spawn_player's answer, should_spawn) may: a
+	round-based game type's lives (the Shadowrun prototype's engine has it,
+	at 0x8C of its longer struct); NULL: Halo's answer */
+	boolean (*player_may_spawn)(
+		long player_index,
+		boolean should_spawn);
 };
 #ifndef HALO_64BIT
 
-typedef char verify_game_engine_size[sizeof(struct game_engine) == 0x88 ? 1 : -1];
+typedef char verify_game_engine_size[sizeof(struct game_engine) == 0x8C ? 1 : -1];
 typedef char verify_game_engine_player_update_each_tick_offset[
 	offsetof(struct game_engine, player_update_each_tick) == 0x34 ? 1 : -1];
 typedef char verify_game_engine_objective_weapon_update_offset[
@@ -708,6 +737,11 @@ boolean game_engine_can_score(
 real game_engine_get_starting_location_rating(
 	long player_index,
 	struct player_starting_location const *starting_location);
+/* port: a round-based game type's next round: a living unit back at a
+starting location, standing still and whole (game_engine.c) */
+void game_engine_unit_to_starting_location(
+	long unit_index,
+	struct player_starting_location const *location);
 boolean game_engine_should_spawn_player(
 	long player_index);
 void game_engine_client_respawn_countdown(
@@ -829,6 +863,21 @@ void game_engine_objective_weapon_deleted(
 
 long get_flag_definition_index(
 	void);
+
+/* port: game_engine_ctf.c's, shared with the Shadowrun prototype's game type
+(its artifact is CTF's flag: game_engine_shadowrun.c) */
+struct scenario_netgame_flag;
+long ctf_create_flag_object(
+	struct scenario_netgame_flag *flag);
+long ctf_find_flag_carrier(
+	long weapon_index);
+boolean ctf_format_message_with_scores(
+	long const *scores,
+	long player_index,
+	long message,
+	long parameter2,
+	wchar_t *buffer,
+	long buffer_size);
 
 long get_ball_definition_index(
 	void);
@@ -993,6 +1042,9 @@ and is not, NONE when it is not a PC host's (the caller reads it as its
 own) */
 long game_engine_network_state_fold(byte const *buffer, long size, void *state, long state_size,
 	struct game_engine_network_state_field const *fields, long field_count, char const *name);
+/* the size of a PC host's state by its fields (at the network's 128 slots),
+NONE for fields the fold does not take */
+long game_engine_network_state_fields_size(struct game_engine_network_state_field const *fields, long field_count);
 #ifdef HALO_BIG_ENDIAN
 /* a PC host's state (size bytes, not this build's state_size) between the
 wire's byte order and this machine's, by its fields; FALSE for another

@@ -1246,7 +1246,7 @@ static struct h3_water_vehicle const *h3_water_vehicle_values(long definition_in
 			if (strings->strings.count >= 1)
 			{
 				struct string_list_entry *entry = TAG_BLOCK_GET_ELEMENT(&strings->strings, 0, struct string_list_entry);
-				struct h2vp_definition const *candidate = (struct h2vp_definition const *)entry->string.address;
+				struct h2vp_definition const *candidate = (struct h2vp_definition const *)xbox_pointer(entry->string.address);
 
 				if (entry->string.size >= (long)sizeof(struct h2vp_definition) && candidate && candidate->magic == H2VP_MAGIC &&
 					candidate->version == H2VP_VERSION && candidate->hull_shape_count >= 0 &&

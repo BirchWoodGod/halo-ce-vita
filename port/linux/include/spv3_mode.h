@@ -19,20 +19,17 @@ its files ship.
 /* whether SPV3 mode is on: with the spv3 pack's menus (maps_spv3\ui.yelo) */
 boolean spv3_mode_active(void);
 
+/* its hooks in the map code (map_kind.h: its maps, resource maps and menus),
+registered at the start (shell_xbox.c) */
+void spv3_mode_register(void);
+
 /* at the start, in SPV3 mode: its profiles and saved games in a folder of
 their own, <save root>/spv3/, apart from Halo's campaign (as Stubbs mode's
 are), before the game opens any of its files on those drives */
 void spv3_mode_initialize_saves(void);
 
-/* whether the folder of a pack is SPV3's and has its ui.yelo */
-boolean spv3_mode_pack_present(char const *pack);
-
 /* a line in debug.txt, "spv3: ...", in SPV3 mode only */
 void spv3_mode_log(char const *format, ...);
-
-/* the path of maps_spv3\<file>.yelo (or .map) into path: FALSE if SPV3 mode
-is off or it is not there */
-boolean spv3_mode_map_path(char const *file, char *path, long size);
 
 /* whether a map named so is SPV3's menus' (ui), played from maps_spv3 as a
 Custom Edition map, in SPV3 mode */

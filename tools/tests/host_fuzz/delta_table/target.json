@@ -19,5 +19,5 @@
   "libraries": [
     "-lpthread"
   ],
-  "max_len": 16500
+  "max_len": 65600
 }

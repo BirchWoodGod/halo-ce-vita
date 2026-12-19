@@ -6,9 +6,10 @@ join flow (port/linux/game/browser_screen.c): the signed manifest fetched
 from the game list's site and checked (playlist_manifest.c), the files it
 names looked for in their folders, and on the player's yes the missing ones
 downloaded from their sources, each checked against its size and SHA-256
-before it is moved into place. network.playlist_downloads in config.toml
-says whether the game asks first, downloads without asking, or never
-checks; it is apart from network.map_downloads (map_download.h).
+before it is moved into place. network.map_downloads in config.toml (MAP
+DOWNLOADS, as for a missing map: map_download.h) says whether the game asks
+first, downloads without asking, or never checks; an older file's
+network.playlist_downloads while it isn't set (config_playlist_downloads).
 
 On a thread of its own; plain types only.
 */
@@ -16,7 +17,7 @@ On a thread of its own; plain types only.
 #ifndef PLAYLIST_DOWNLOAD_H
 #define PLAYLIST_DOWNLOAD_H
 
-/* (network.playlist_downloads's words: map_archive.h's MAP_DOWNLOADS_*) */
+/* (network.map_downloads's words: map_archive.h's MAP_DOWNLOADS_*) */
 #include "map_archive.h"
 
 enum
@@ -72,7 +73,8 @@ struct playlist_status
 	char message[160];
 };
 
-/* network.playlist_downloads (MAP_DOWNLOADS_*), and set (config.toml) */
+/* MAP DOWNLOADS for a playlist (MAP_DOWNLOADS_*: config_playlist_downloads),
+and set (network.map_downloads in config.toml) */
 int playlist_download_setting(void);
 void playlist_download_set_setting(int setting);
 

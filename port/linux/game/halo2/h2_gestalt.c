@@ -16,6 +16,7 @@ Halo 2 (MCC)'s sound gestalt read for the game (h2_gestalt.h).
 #undef free
 #undef calloc
 #undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 /* ---------- constants */
 

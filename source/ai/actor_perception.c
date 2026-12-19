@@ -710,7 +710,12 @@ struct actor_perception_unit_view
 
 struct actor_perception_target_unit_view
 {
+#ifdef HALO_BIG_ENDIAN
+	/* port: the low byte of the unit's word damage_flags (+0xB6), which a big-endian word keeps last */
+	byte __unknown000[0xB7];
+#else
 	byte __unknown000[0xB6];
+#endif
 	byte active_region_flags;
 };
 
@@ -730,7 +735,12 @@ struct actor_perception_vehicle_definition_view
 {
 	byte __unknown000[4];
 	real bounding_radius;
+#ifdef HALO_BIG_ENDIAN
+	/* port: the low byte of the tag's long flags (swapped as a long), which a big-endian long keeps last */
+	byte __unknown008[0x2EB];
+#else
 	byte __unknown008[0x2E8];
+#endif
 	byte danger_zone_flags;
 };
 
@@ -904,8 +914,10 @@ typedef char actor_perception_prop_view_dangerous_vehicle_driver_offset_assert[
 	offsetof(struct actor_perception_prop_view, dangerous_vehicle_driver) == 0x136 ? 1 : -1];
 typedef char actor_perception_status_unit_flags_offset_assert[
 	offsetof(struct actor_perception_status_unit_view, status_flags) == 0x1B4 ? 1 : -1];
+#ifndef HALO_BIG_ENDIAN
 typedef char actor_perception_target_unit_active_region_offset_assert[
 	offsetof(struct actor_perception_target_unit_view, active_region_flags) == 0xB6 ? 1 : -1];
+#endif
 typedef char actor_target_weight_definition_melee_velocity_offset_assert[
 	offsetof(struct actor_definition, berserk.melee_leap_velocity) == 0x38C ? 1 : -1];
 typedef char actor_target_weight_variant_melee_range_offset_assert[
@@ -972,8 +984,10 @@ typedef char actor_perception_definition_melee_range_offset_assert[
 	offsetof(struct actor_definition, berserk.melee_attack_range) == 0x37C ? 1 : -1];
 typedef char actor_perception_vehicle_definition_radius_offset_assert[
 	offsetof(struct actor_perception_vehicle_definition_view, bounding_radius) == 4 ? 1 : -1];
+#ifndef HALO_BIG_ENDIAN
 typedef char actor_perception_vehicle_definition_danger_zone_offset_assert[
 	offsetof(struct actor_perception_vehicle_definition_view, danger_zone_flags) == 0x2F0 ? 1 : -1];
+#endif
 typedef char actor_perception_responsible_unit_team_offset_assert[
 	offsetof(struct actor_perception_responsible_unit_view, team) == 0x68 ? 1 : -1];
 typedef char actor_perception_encounter_view_blind_offset_assert[
@@ -1739,7 +1753,9 @@ void actor_situation_update(
 				}
 				else if (friend_actor != NULL)
 				{
-					actor_type = friend_actor->meta.type;
+					/* port: counted as the Halo type it was copied from, for a
+					Shadowrun type (actor_types.c): the actor's counts are Halo's 16 */
+					actor_type = actor_type_get_halo_type(friend_actor->meta.type);
 				}
 				else
 				{
@@ -1950,6 +1966,13 @@ short actor_perception_aiming_vector_test_blockage(
 	real friend_distance;
 	real horizontal_error_squared;
 	short blockage = 0; HALO2({ /* port: the friend's offset to the aiming line is written only when the friend stands in front of the shot (below); on the early outs it was left unset, and actor_emotion_update's moving-into-the-player's-line-of-fire test read the caller's uninitialised vector - stack garbage, so a Marine's stop differed between builds (no-LTO / LTO, 03a tick 1227). Now: far from the line (no stop) */ if (friend_direction_to_aiming_vector) friend_direction_to_aiming_vector->i = friend_direction_to_aiming_vector->j = friend_direction_to_aiming_vector->k = 1.0e6f; })
+
+	if (friend_direction_to_aiming_vector != NULL)
+	{
+		/* port: the early outs below left this unset, and
+		actor_emotion_update() reads it anyway; start far from the line */
+		set_real_vector3d(friend_direction_to_aiming_vector, 1.0e6f, 1.0e6f, 1.0e6f);
+	}
 
 	source_planar_direction.i = source_vector->i;
 	source_planar_direction.j = source_vector->j;

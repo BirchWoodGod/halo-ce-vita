@@ -52,21 +52,47 @@ int halo_thread_index(void)
 
 /* (Ark's tools/map_validate.c and vita_main.c) a monotonic clock in
 microseconds, for the level builder's timings */
+/* (the C library's struct timespec: two longs of the host's - 64-bit on the
+64-bit builds, whose copies of these units spell long as int) */
+#ifdef _WIN32
+/* (Windows: the platform layer's clock_gettime and struct timespec) */
+#include <time.h>
+#define h2_timespec timespec
+#define seconds tv_sec
+#define nanoseconds tv_nsec
+#define H2_CLOCK_MONOTONIC CLOCK_MONOTONIC
+#else
 struct h2_timespec
 {
+#ifdef HALO_64BIT
+	long long seconds;
+	long long nanoseconds;
+#else
 	long seconds;
 	long nanoseconds;
+#endif
 };
 int clock_gettime(int clock, struct h2_timespec *now);
+/* (CLOCK_MONOTONIC: 1 on Linux, 6 on macOS; the game's units see no POSIX names) */
+#ifdef __APPLE__
+#define H2_CLOCK_MONOTONIC 6
+#else
+#define H2_CLOCK_MONOTONIC 1
+#endif
+#endif
 unsigned long long vita_host_time_us(void)
 {
 	struct h2_timespec now;
 
-	/* (CLOCK_MONOTONIC: 1 on Linux; the game's units see no POSIX names) */
-	if (clock_gettime(1, &now))
+	if (clock_gettime(H2_CLOCK_MONOTONIC, &now))
 		return 0;
 	return (unsigned long long)now.seconds * 1000000ULL + (unsigned long long)(now.nanoseconds / 1000);
 }
+#ifdef _WIN32
+#undef h2_timespec
+#undef seconds
+#undef nanoseconds
+#endif
 
 /* ---------- (Ark's engine) held back from this first step: no answer */
 
@@ -243,19 +269,36 @@ boolean game_state_persistent_storage_exists(void)
 	return TRUE;
 }
 
-/* (Ark's player profiles: the Halo 2 emblem a profile keeps - not kept yet) */
+#include "title_profile.h"
+
+/* ---- the player's Halo 2 profile: its appearance (the Spartan or Elite,
+the armor colors, the emblem - "c0 c1 c2 c3 foreground background flags
+model"), Halo 2's fields in the player's one store of each game's profile
+(title_profile.c) */
+
 boolean player_profile_emblem_get(long player_profile_index, byte *values)
 {
-	(void)player_profile_index;
-	(void)values;
-	return FALSE;
+	char text[TITLE_PROFILE_VALUE_LENGTH];
+	unsigned int v[8];
+	int k;
+
+	if (!title_profile_get(player_profile_index, TITLE_PROFILE_HALO2, "appearance", text, sizeof(text)) ||
+		sscanf(text, "%u %u %u %u %u %u %u %u", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) != 8)
+	{
+		return FALSE;
+	}
+	for (k = 0; k < 8; k++)
+		values[k] = (byte)v[k];
+	return TRUE;
 }
 
 boolean player_profile_emblem_set(long player_profile_index, byte const *values)
 {
-	(void)player_profile_index;
-	(void)values;
-	return FALSE;
+	char text[64];
+
+	snprintf(text, sizeof(text), "%u %u %u %u %u %u %u %u", values[0], values[1], values[2], values[3], values[4], values[5],
+		values[6], values[7]);
+	return title_profile_set(player_profile_index, TITLE_PROFILE_HALO2, "appearance", text);
 }
 
 /* (Ark's scene_pack_ce.c: Custom Edition maps as scene packs - this mode builds
@@ -287,6 +330,7 @@ void matrix4x3_multiply_orientation(real_matrix4x3 const *parent, real_orientati
 	matrix4x3_multiply(parent, result, result);
 }
 
+#ifdef __linux__
 /* (glibc 2.33's mallinfo2, which the level builder's memory log asks for: the
 portable build's glibc 2.31 has only mallinfo, whose counts are int) */
 struct h2_port_mallinfo2 { size_t arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost; };
@@ -310,6 +354,7 @@ struct h2_port_mallinfo2 h2_port_mallinfo2(void)
 	info.keepcost = (unsigned)old.keepcost;
 	return info;
 }
+#endif
 
 /* (Ark's Vita host) pins a builder thread to a core: nothing to do here */
 void vita_host_pin_current_thread(int core)
@@ -450,3 +495,17 @@ char const *custom_edition_maps_level_title(char const *level_name)
 	return halo2_mode_map_title(file);
 }
 
+
+/* (h2_port.h) */
+void *h2_window_calloc(unsigned long count, unsigned long size)
+{
+	unsigned long bytes = count * size;
+	void *data;
+
+	if (size && bytes / size != count)
+		return NULL;
+	data = malloc(bytes ? bytes : 1);
+	if (data)
+		memset(data, 0, bytes ? bytes : 1);
+	return data;
+}

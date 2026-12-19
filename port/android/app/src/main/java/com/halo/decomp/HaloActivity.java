@@ -43,9 +43,21 @@ public class HaloActivity extends SDLActivity {
     private static final int EXPORT_LAYOUT = 401, IMPORT_LAYOUT = 402;
     private String pendingLayoutExport;
 
+    /** the way to play the launcher picked: "spv3", or "vanilla" for the game's own menus */
+    static final String EXTRA_MODE = "dev.horrible.chupathingyce.MODE";
+
     @Override
     protected String[] getLibraries() {
         return new String[] { "SDL3", "main" };
+    }
+
+    /** the launcher's pick, for the game (android64_main.c): --mode <id> */
+    @Override
+    protected String[] getArguments() {
+        String mode = getIntent() != null ? getIntent().getStringExtra(EXTRA_MODE) : null;
+        if (mode == null || !mode.matches("[a-z0-9_]{1,16}"))
+            return new String[0];
+        return new String[] { "--mode", mode };
     }
 
     @Override
@@ -94,9 +106,17 @@ public class HaloActivity extends SDLActivity {
         state.putString("pending-layout-export", pendingLayoutExport);
     }
 
-    /** Halo PC maps from the system's file picker (MapImporter); no storage permission */
+    /**
+     * Halo PC maps from the system's file picker (MapImporter); no storage
+     * permission. The touch controls' Options call it, and the Delta Guide's
+     * IMPORT MAPS from the game's thread (host_touch.c's
+     * host_choose_map_files): the picker opens on the UI thread either way.
+     */
     public void chooseMapFiles() {
-        MapImporter.choose(this);
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed())
+                MapImporter.choose(this);
+        });
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {

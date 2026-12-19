@@ -29,6 +29,9 @@
 #include "units/units.h"
 #include "units/bipeds.h"
 #include "opensauce.h"
+#ifdef HALO_GAME_BROWSER
+#include "shadowrun_mode.h"
+#endif
 #include "units/unit_definitions.h"
 #include <string.h>
 #include "content_bytes.h"
@@ -49,13 +52,18 @@ boolean halo3_mode_active(void);
 boolean h3_level_direct_loaded(void);
 #endif
 
-/* whether the extra types are an OpenSauce map's (opensauce_map.c) - or,
- * in Halo 3 mode (HALO_HALO2 builds only), a made Halo 3 multiplayer level's
- * whose globals list its spike and firebomb grenades (h2_weapons.c's
- * h2w_extra_grenades_write): their counts kept as an OpenSauce map's, in
- * the biped's padding. Outside Halo 3 mode, and on the Xbox, as before */
+/* whether the extra types are an OpenSauce map's (opensauce_map.c), or the
+ * Shadowrun prototype's third, its anti-magic grenade (its unit's 0x2E4 count,
+ * kept as OpenSauce's are: shadowrun_mode.c) - or, in Halo 3 mode
+ * (HALO_HALO2 builds only), a made Halo 3 multiplayer level's whose globals
+ * list its spike and firebomb grenades (h2_weapons.c's
+ * h2w_extra_grenades_write): their counts kept as an OpenSauce map's, in the
+ * biped's padding */
 static boolean mcc_grenades_opensauce(void)
 {
+#ifdef HALO_GAME_BROWSER
+    if (shadowrun_mode_active()) return TRUE;
+#endif
 #ifdef HALO_HALO2
     if (!mcc_cache_tags_loaded() && halo3_mode_active() && h3_level_direct_loaded()) {
         struct game_globals *globals=scenario_get_game_globals();

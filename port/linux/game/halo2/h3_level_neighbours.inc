@@ -264,7 +264,7 @@ H3_ALIGN static void neighbours_read(struct build *build, struct h3_page_request
 				q->offset = r.offset[0];
 				q->size = (unsigned long)side * side * (j ? H3_INTENSITY_SLICES : H3_LIGHTPROBE_SLICES);
 				q->tag = j ? REQUEST_NEIGHBOUR_INTENSITY : REQUEST_NEIGHBOUR_LIGHTPROBE;
-				q->context = (void *)(NEIGHBOUR_COUNT - 1);
+				q->context = (void *)(uintptr_t)((NEIGHBOUR_COUNT - 1));
 			}
 			h3_resource_free(&r);
 		}

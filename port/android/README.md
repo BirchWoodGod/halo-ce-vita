@@ -8,8 +8,9 @@ older build, which is no longer released.
 `ninja android_apk` makes an app from it:
 `port/android/app/build/outputs/apk/debug/app-debug.apk`.
 
-The game shows its graphics with OpenGL ES 3. It plays sound through SDL3
-(AAudio). It accepts input from game controllers, for example a PlayStation
+The older build shows its graphics with OpenGL ES 3. (The 64-bit app draws
+with bgfx on Vulkan by default: refer to "Graphics: OpenGL ES and Vulkan".)
+It plays sound through SDL3 (AAudio). It accepts input from game controllers, for example a PlayStation
 5 DualSense on Bluetooth, and from the touchscreen (refer to "Controls"). The app needs Android 9 (API 28) or later. It
 operates on 64-bit-only devices, for example the Pixel 9 Pro XL.
 
@@ -52,8 +53,8 @@ Chupathingy. Refer to "App ID, signing and versions".
 `ninja android64` builds the game as native 64-bit code (LP64), as the
 Linux x86-64, Windows x64 and macOS builds do (`HALO_64BIT`,
 `tools/lp64_build.py`). It has no guest image and no host loader: the game
-and the platform layer are in `libmain.so`, which calls SDL3 and OpenGL ES
-3 directly. `port/android/native64/android64_main.c` is its entry point
+and the platform layer are in `libmain.so`, which calls SDL3 and its
+renderer directly (bgfx on Vulkan by default, OpenGL ES 3 as the fallback). `port/android/native64/android64_main.c` is its entry point
 (`SDL_main`) and does the work of `host_main.c`. The touch controls
 (`host/host_touch.c`) and the OpenGL ES helpers (`host/host_gl.c`) are
 shared with the usual build.
@@ -86,14 +87,16 @@ To build and install it:
 1. Enter `ninja android64_apk`.
 2. Enter `adb install -r port/android/app/build-native64/outputs/apk/debug/app-debug.apk`.
 
-A crash report gives addresses in `libmain.so`. To get the names, enter
-`llvm-symbolizer --obj=build/android64/jniLibs/arm64-v8a/libmain.so 0x<offset>`.
+Releases and nightlies write a crash report as the Linux build does (refer
+to "Crash reports" in [port/linux/README.md](../linux/README.md#crash-reports)),
+and Android's own tombstone is still made. A crash report gives addresses in
+`libmain.so`. To get the names, enter `llvm-symbolizer --obj=build/android64/jniLibs/arm64-v8a/libmain.so 0x<offset>`.
 
 ## Game data
 
-The game needs the `maps/` folder from an Xbox disc image (`.xiso` or
-`.iso`) of any version of the game. The app extracts `maps/` from the disc
-image, and the Bink movies (`bink/`) that the folder lacks, which the game
+The game needs the `maps` folder from an Xbox disc image (`.xiso` or
+`.iso`) of any version of the game. The app extracts it into `assets_halo/maps`
+from the disc image, and the Bink movies that `assets_halo/bink` lacks, which the game
 plays. The app keeps the data in
 `/sdcard/Android/data/dev.horrible.chupathingyce/files`.
 
@@ -107,6 +110,11 @@ To install the data with the app:
    game starts.
 6. You can delete the disc image.
 
+If you have the `maps` folder itself (from a console or a computer), push
+"Choose map files" instead and pick its `.map` files, or a `.zip` of them.
+The app copies them into `assets_halo/maps`; the game starts once `ui.map`
+is there.
+
 To install the data from a computer:
 
 1. Start the app one time. The app makes its folders.
@@ -115,9 +123,11 @@ To install the data from a computer:
 | Item | Location in `/sdcard/Android/data/dev.horrible.chupathingyce/files` |
 | --- | --- |
 | Saved games (`z:\` and `u:\`) | `save` |
-| Halo PC (Custom Edition) maps, with `bitmaps.map`, `sounds.map` and `loc.map` | `maps_ce` |
-| HaloMD maps | `maps_md` |
-| Halo PC (retail) maps | `maps_pc` |
+| Halo PC (Custom Edition) maps, with `bitmaps.map`, `sounds.map` and `loc.map` | `assets_halo/ce` |
+| HaloMD maps | `assets_halo/md` |
+| Halo PC (retail) maps | `assets_halo/pc` |
+| SPV3 (the 64-bit app) | `assets_halo/spv3` and `lua/spv3` |
+| Chimera Lua scripts (the 64-bit app) | `chimera/lua/scripts/global`, `chimera/lua/scripts/map`, `chimera/lua/modules` |
 | Log | `logs/debug.txt` (`debug.txt` until 0.8.0) |
 | Settings | `config.toml` |
 
@@ -128,25 +138,39 @@ The app plays Halo PC (Custom Edition, HaloMD and retail) maps as the other
 builds do: refer to "Halo PC maps" in
 [docs/maps.md](../../docs/maps.md#halo-pc-maps).
 
-To add maps on the device, use **Import maps**: hold the app's icon and
-choose Import Halo PC maps, or, in the game, open the touch controls'
-Options and choose Import maps. Android's own file picker opens (no
+To add maps on the device, use **Import maps, SPV3, Lua**: hold the app's
+icon and choose it, or, in the game, open the touch controls' Options and
+choose it. With a controller, use **IMPORT MAPS** on the Delta Guide's
+**SETTINGS > GAME** page instead (a handheld's front end shows no app
+shortcuts, and a controller can't reach the touch controls' Options; the
+Guide calls `HaloActivity.chooseMapFiles` through
+`host_choose_map_files`, `host/host_touch.c`). Android's own file picker opens (no
 storage permission is asked for). Pick one or more `.map` files, or `.zip`
 archives of them, and the app copies each into its folder by its header
 (`port/android/app/src/main/java/com/halo/decomp/MapImporter.java`): a
 Custom Edition map (cache version 609), and `bitmaps.map`, `sounds.map` and
-`loc.map`, into `maps_ce`; a Halo PC 1.0 map (version 7) into `maps_md`
+`loc.map`, into `assets_halo/ce`; a Halo PC 1.0 map (version 7) into `assets_halo/md`
 when it is named as HaloMD's are (`<name>_<number>.map`), else into
-`maps_pc`. Xbox maps are left out: they come from the disc image. A map
+`assets_halo/pc`. An Xbox map (version 5) goes into `assets_halo/maps`. A map
 replaces a file of the same name in its folder. From a zip, only the
 `.map` files are taken, by their names alone (never a folder from the
 archive). This is the way in on recent Android versions, where file
 managers cannot open the app's folder.
 
+The same picker takes two more kinds of file in the 64-bit app. SPV3's
+release zip is installed into `assets_halo/spv3` and `lua/spv3`, read where it
+is (refer to "Install it on Android" in [docs/spv3.md](../../docs/spv3.md));
+with SPV3 installed, the app asks Halo or SPV3 when it starts. Chimera Lua
+scripts (`.lua` files, or a `.zip` of a `chimera\lua` folder) go into
+`chimera/lua` (refer to "On Android" in
+[docs/chimera-lua.md](../../docs/chimera-lua.md)). They run sandboxed, as on a
+computer, while CHIMERA SCRIPTS is on, on the MODS page of the Guide's
+SETTINGS.
+
 Or copy the files from a computer, for example
-`adb push <folder>/. /sdcard/Android/data/dev.horrible.chupathingyce/files/maps_ce/`.
+`adb push <folder>/. /sdcard/Android/data/dev.horrible.chupathingyce/files/assets_halo/ce/`.
 The older `maps/ce` and `md_maps` of earlier versions are moved into
-`maps_ce` and `maps_md` when the game starts (unless
+`assets_halo/ce` and `assets_halo/md` when the game starts (unless
 `game.move_old_map_folders` is `"no"`).
 Refer to "Limits".
 
@@ -210,6 +234,8 @@ controller for player 1:
 | Light, Gren. type | white, black |
 | Pause, Back | start, back |
 | Up, Down, Left, Right | D-pad |
+| Guide | opens and closes the Delta Guide, as a controller's Guide button |
+| Talk | push to talk while held, as a controller's D-pad right; shown only while voice chat is push to talk (`audio.voice_chat`) |
 
 A finger that holds a button can also swipe to look, so you can fire and
 aim with one thumb. A short tap reaches the game even when it is shorter
@@ -257,8 +283,16 @@ log says `gyro aim: <controller> has no gyroscope SDL can read`.
 
 ## Settings
 
-The settings are in `config.toml` in the data folder of the app. To change
-them:
+Most settings are in the game: the menus' Settings, and the Delta Guide's
+SETTINGS, whose ALL page lists every setting its other pages don't have
+(text, keys and the `debug` settings aside).
+
+When the app has more than Halo to play (SPV3, Halo CE+ Xbox, another map
+pack with its own menus, or Stubbs the Zombie), it asks which one at each
+start.
+
+The settings are also in `config.toml` in the data folder of the app. To
+change them there:
 
 1. Enter `adb pull /sdcard/Android/data/dev.horrible.chupathingyce/files/config.toml`.
 2. Change the file.
@@ -273,7 +307,8 @@ These settings are only for Android:
 
 | Setting | Function |
 | --- | --- |
-| `input.touch_controls` | The touch controls in a game. `"on"` (the default): shown on a touchscreen, also with a controller connected. `"auto"`: shown only while no controller is connected. `"off"`: never shown. A device without a touchscreen never shows them. The menus take taps with each value. |
+| `input.touch_controls` | The touch controls in a game. `"auto"` (the default for a new install): shown on a touchscreen only while no controller is connected. `"on"`: shown also with a controller connected; a config.toml from an older version keeps it. `"off"`: never shown. The TOUCH CONTROLS row of the settings sets it. A device without a touchscreen never shows them. The menus take taps with each value. |
+| `input.raw_hid` | `false` (the default): controllers come through Android. `true`: the game reads USB controllers itself, through SDL's HIDAPI drivers, at the controller's own rate instead of after Android's input system. Android asks each time a controller is plugged in, and the game holds it while it runs. Bluetooth controllers don't change. Read at start. |
 | `display.screen_width` | The number of columns of the 480-line picture. `0` (the default): the shape of the display (1068 on a 20:9 phone). `640`: the 4:3 shape of the Xbox. |
 | `display.resolution_limit` | The lines the game draws at, scaled up to the display. `"480"` (the default): the game's own. `"720"`, `"900"`, `"1080"` (or any number between): sharper, but more work for the GPU and the battery. `"native"`: the display's own. Never more than the display has. Video Setup's Resolution sets it, and a change applies at once. |
 | `display.stats_log` | `false` (the default): `true` writes a line a second to the log with the frame rate, the mode, the map, the renderer and the size of the 3D view, for a bug report or to compare two builds. |
@@ -288,9 +323,10 @@ game, it puts the invite link on the clipboard and shows a notice.
 
 To join a game, do one of these steps:
 
-- Open the link. The app is the handler of `halo://join/...` links. If the
-  game does not operate, the app starts it. The app writes the link to
-  `files/join_link.txt`, and the game reads it.
+- Open the link. The app is the handler of `halo://join/...` links, and of
+  a party's `halo://party/...` and a player key's `halo://key/...` links, as
+  the desktop builds are. If the game does not operate, the app starts it.
+  The app writes the link to `files/join_link.txt`, and the game reads it.
 - Copy the link and select PASTE LINK in Join Game's Direct Link (or set
   `network.join_from_clipboard` to `"ask"` and go to the game).
 
@@ -322,7 +358,7 @@ signature. The release workflows sign each build with ChupathingyCE's key.
 If you installed a build that has a different signature (for example a
 pull request's build from GitHub Actions), remove that build before you
 install a new build. Removing the app deletes its data folder: first make a
-copy of `maps/` and `save/`.
+copy of `assets_halo` and `save/`.
 
 ## App ID, signing and versions
 
@@ -405,28 +441,24 @@ the full version, for example `0.6.2b-nightly.3`.
 
 ## Graphics: OpenGL ES and Vulkan
 
-The game draws with OpenGL ES by default. A Vulkan renderer is there to try,
-for phones whose OpenGL ES driver draws the game wrongly or slowly: in
-`config.toml`, in the `[display]` section, set `renderer = "vulkan"` and
-start the game again. If Vulkan cannot start, the game uses OpenGL ES, and
-the log says why. On a phone with a Qualcomm Adreno GPU, `vk_driver = "auto"`
-also uses Turnip, the open-source Vulkan driver, which the launcher downloads
-once into the game's data folder. [VULKAN.md](VULKAN.md) has the settings,
-what is not drawn with it yet, and how it is built. The renderer is
-thelinkin3000's (PR #152).
+The 64-bit app draws with bgfx, the desktop's renderer, on the phone's
+Vulkan driver by default (since 0.9.3). It runs on the same driver as the
+Vulkan renderer below (`vk_driver`, Turnip included, with the same check
+that the driver asked for is the one that loaded and the same start note),
+and falls back to OpenGL ES with a question if it can't start.
+`renderer = "gl"` picks OpenGL ES for good. A player who picked a renderer
+before 0.9.3 keeps it. `logs/debug.txt` names the renderer asked for and,
+in a `renderer=` line, the one that drew (`bgfx-vulkan`, or `gl` after a
+fallback).
 
-`renderer = "bgfx"` tries the desktop's bgfx renderer on the phone's Vulkan
-driver instead. It is there to test whether Android can share one Vulkan
-renderer with the desktop. It runs on the same driver as the
-Vulkan renderer (`vk_driver`, Turnip included, with the same check that the
-driver asked for is the one that loaded and the same start note), and falls
-back to OpenGL ES with the same question if it can't start.
-
-The bgfx tester builds (versions like `0.9.3-bgfx.3`) start on `"bgfx"` by
-default, as the desktop tester builds do. `renderer = "gl"` goes back to
-OpenGL ES. `logs/debug.txt` names the renderer asked for and, in a
-`renderer=` line, the one that drew (`bgfx-vulkan`, or `gl` after a
-fallback). Every other build keeps OpenGL ES as its default.
+Android's own Vulkan renderer is there to test: in `config.toml`, in the
+`[display]` section, set `renderer = "vulkan"` and start the game again. If
+Vulkan cannot start, the game uses OpenGL ES, and the log says why. On a
+phone with a Qualcomm Adreno GPU, `vk_driver = "auto"` also uses Turnip,
+the open-source Vulkan driver, which the launcher downloads once into the
+game's data folder. [VULKAN.md](VULKAN.md) has the settings, what is not
+drawn with it yet, and how it is built. The renderer is thelinkin3000's
+(PR #152).
 
 ## Widescreen
 
@@ -466,8 +498,7 @@ The guest is the game, the platform layer and a small runtime:
    `-fno-define-target-os-macros` hide the Darwin environment.
 2. `tools/android_asm_convert.py` changes the Mach-O assembly to ELF
    assembly. It renames symbols, but keeps string literals (`.ascii`,
-   `.asciz`) byte for byte: they hold tables as well as text
-   (`tools/test_android_asm_convert.py`).
+   `.asciz`) byte for byte: they hold tables as well as text.
 3. The AArch64 assembler makes the objects.
 4. `ld.lld` links the objects with `guest/guest.ld` to a static image,
    `build/android/halo_guest.elf`, at a fixed address above the Xbox memory

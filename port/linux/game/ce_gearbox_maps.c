@@ -21,6 +21,7 @@ by Aerocatia and Cambidd. GPL-3.0-only.
 #include "cseries.h"
 #include "errors.h"
 #include "ce_gearbox_maps.h"
+#include "content_map_header.h"
 
 #include <ctype.h>
 #include <string.h>
@@ -29,8 +30,6 @@ by Aerocatia and Cambidd. GPL-3.0-only.
 
 enum
 {
-	/* Custom Edition's cache version: Chimera's list is for its maps */
-	CE_GEARBOX_MAPS_CACHE_VERSION = 609,
 	CE_GEARBOX_MAPS_NAME_SIZE = 32,
 };
 
@@ -123,7 +122,8 @@ void ce_gearbox_maps_select(
 	int look;
 
 	ce_gearbox_maps_looks = 0;
-	if (!map_name || cache_version != CE_GEARBOX_MAPS_CACHE_VERSION)
+	/* (Chimera's list is for Custom Edition's maps) */
+	if (!map_name || content_map_family_of_version((uint32_t)cache_version) != CONTENT_MAP_FAMILY_CUSTOM_EDITION)
 		return;
 	/* (the header's name, lowercase, as Chimera compares it) */
 	for (index = 0; index < sizeof(name) - 1 && map_name[index]; index++)

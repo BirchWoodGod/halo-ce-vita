@@ -490,6 +490,7 @@ boolean h3_phys_landing(long biped_index, real *landing_velocity)
 		biped->biped.landing_recovery_time = 0;
 		ph_units.soft_tick[slot] = (long)game_time_get();
 	}
+#if !defined(HALO_RELEASE)
 	if (lock > 0 && ph_probe.revert_landing)
 	{
 		/* (tests, "phys revertland": the game reverted the update after a locked landing - the Fable h3-build7 audit's H-1) */
@@ -499,6 +500,7 @@ boolean h3_phys_landing(long biped_index, real *landing_velocity)
 		h2_range_inject("game_revert", 1);
 		platform_log("gp %ld phys: revertland: game_revert asked", (long)game_time_get());
 	}
+#endif
 	if (ph_log() && v >= 1.0f)
 		platform_log("h3 phys %ld: %lx lands at %.2f wu/s: stick off %d updates%s", (long)game_time_get(), (unsigned long)biped_index, v,
 			(int)lock, lock ? "" : " (the engine's soft landing)");

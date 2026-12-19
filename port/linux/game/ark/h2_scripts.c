@@ -33,11 +33,10 @@ engine's is given only calls whose values it can take: none that takes
 an AI, a tag, a team or another of the kinds above (its values are Halo
 2's), and only with the arguments and types it is defined with.
 
-Upstream behaviour: halo2-upstream-work's hs_evaluation.cpp /
-hs_scheduler.cpp (the runtime is the same design as this engine's); the
-functions' semantics from their documentation (hs_doc.txt, H2EK, private)
-and the levels' script sources (H2EK, private) read for what each call
-is used for. No Bungie text is kept here.
+Upstream behaviour: the Halo 2 decompilation's script evaluation and
+scheduler (the runtime is the same design as this engine's); the
+functions' semantics from their documentation (the H2EK's) and the levels'
+script sources (the H2EK's) read for what each call is used for. No Bungie text is kept here.
 */
 
 /* ---------- headers */
@@ -3240,9 +3239,8 @@ H2_ALIGN static void pvs_clear_evaluate(short function_index, long thread_index,
 }
 
 /* rasterizer_bloom_override (on), _reset (on), _threshold, _brightness
-(value), the rest logged: h2_bloom.c's override of the frame's bloom (MCC
-halo2.dll 0x18096fbf0: each value set replaces the frame's, after the sky's
-and its curve, unset -1). 01b's, 00a's and most scenes' lights rest on it */
+(value), the rest logged: h2_bloom.c's override of the frame's bloom (each
+value set replaces the frame's, after the sky's and its curve, unset -1). 01b's, 00a's and most scenes' lights rest on it */
 H2_ALIGN static void bloom_override_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_get(function_index, thread_index, initialize);
@@ -4916,7 +4914,7 @@ boolean h2_scripts_cinematic_lighting(
 
 					/* (the light's travel: from its pitch and yaw towards
 					the object - 03a's sun 43 up at yaw 122, its warm primary -:
-					MCC halo2.dll 0x1808d0950 negates the vector too) */
+					the vector negated, as 03a's sunlit side shows) */
 					direction[0] = -cosf(pitch) * cosf(yaw);
 					direction[1] = -cosf(pitch) * sinf(yaw);
 					direction[2] = -sinf(pitch);

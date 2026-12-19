@@ -172,7 +172,8 @@ enum
 };
 
 /* Privacy's rows (the overlay's; the Chupathingy menus' page
-has the same: tools/port_settings.py) */
+has the same: tools/port_settings.py). The stats sent and Discord's status
+are Network Setup's PRIVACY's, their one row in the menus */
 enum
 {
 	_privacy_game,
@@ -195,12 +196,6 @@ static struct privacy_row const privacy_rows[] =
 {
 	{ "SHARE MY PROFILE", _privacy_game, "network.share_profile", { "false", "true" }, { "OFF", "ON" },
 		"Show your verified Delta name to Chupathingy players." },
-	{ "RECORD GAMES I JOIN", _privacy_game, "network.report_joined_games", { "true", "false" }, { "ON", "OFF" },
-		"Report the games you join." },
-	{ "RECORD GAMES I HOST", _privacy_game, "network.report_hosted_games", { "true", "false" }, { "ON", "OFF" },
-		"Report the games you host." },
-	{ "DELTA STATS DETAIL", _privacy_game, "network.report_events", { "true", "false" }, { "ON", "OFF" },
-		"Send kills, weapons and medals as host." },
 	{ "HIDE MY RECORD", _privacy_site, "hide_stats", { "false", "true" }, { "NO", "YES" },
 		"Hide your record from other players." },
 	{ "HIDE MY HEATMAPS", _privacy_site, "hide_heatmaps", { "false", "true" }, { "NO", "YES" },
@@ -210,16 +205,16 @@ static struct privacy_row const privacy_rows[] =
 	/* (the friends' privacy, the site's friends.py) */
 	{ "APPEAR OFFLINE", _privacy_site, "appear_offline", { "false", "true" }, { "NO", "YES" },
 		"Show as offline to your friends." },
+	/* (short words, to fit the value's box: the same as the Chupathingy
+	menus' page, tools/port_settings.py) */
 	{ "FRIEND REQUESTS FROM", _privacy_site, "friend_requests", { "everyone", "friends_of_friends", "nobody" },
-		{ "EVERYONE", "FRIENDS OF FRIENDS", "NOBODY" }, "Who can send you friend requests." },
+		{ "EVERYONE", "FRIENDS+", "NOBODY" }, "Who can send you friend requests." },
 	{ "WHO CAN JOIN ME", _privacy_site, "who_can_join", { "friends", "anyone", "invite" },
 		{ "FRIENDS", "ANYONE", "INVITE ONLY" }, "Who can join your game from Delta." },
 	{ "SHOW MY STATUS TO", _privacy_site, "clan_presence", { "friends", "friends_and_clan" },
-		{ "FRIENDS", "FRIENDS AND CLAN" }, "Who sees when you're on and what you play." },
-#ifndef HALO_CONSOLE_NO_DISCORD
-	{ "DISCORD STATUS", _privacy_game, "discord.presence", { "full", "minimal", "off" }, { "FULL", "MINIMAL", "OFF" },
-		"What Discord shows while you play." },
-#endif
+		{ "FRIENDS", "FRIENDS+CLAN" }, "Who sees when you're on and what you play." },
+	{ "MY GAME ON MY PAGE", _privacy_site, "page_presence", { "friends", "everyone" },
+		{ "FRIENDS", "EVERYONE" }, "Who sees your game on your profile page." },
 	{ "SHOW PROFILE NAMES", _privacy_game, "display.profile_names", { "true", "false" }, { "ON", "OFF" },
 		"Show players by their Delta names." },
 };
@@ -413,8 +408,12 @@ short profile_screen_section_count(
 static char const *map_name(
 	char const *map)
 {
+	char const *shadowrun_mode_map_name(char const *map);
 	short index;
 
+	/* (the Shadowrun mode's arenas: Halo Classic Hub's names) */
+	if (shadowrun_mode_map_name(map))
+		return shadowrun_mode_map_name(map);
 	for (index = 0; index < NUMBEROF(map_names); index++)
 	{
 		if (!strcmp(map, map_names[index][0]))
@@ -1179,6 +1178,8 @@ boolean profile_screen_site_setting(
 		snprintf(text, (size_t)size, "%s", profile_screen.profile.who_can_join);
 	else if (!strcmp(field, "clan_presence") && profile_screen.profile.clan_presence[0])
 		snprintf(text, (size_t)size, "%s", profile_screen.profile.clan_presence);
+	else if (!strcmp(field, "page_presence") && profile_screen.profile.page_presence[0])
+		snprintf(text, (size_t)size, "%s", profile_screen.profile.page_presence);
 	else
 		return FALSE;
 	return TRUE;
@@ -1191,8 +1192,11 @@ boolean profile_screen_site_setting_write(
 	if (!linked() || profile_screen.profile.locked)
 		return FALSE;
 	/* (the friends' rules are words, sent with the friends' privacy) */
-	if (!strcmp(field, "friend_requests") || !strcmp(field, "who_can_join") || !strcmp(field, "clan_presence"))
+	if (!strcmp(field, "friend_requests") || !strcmp(field, "who_can_join") || !strcmp(field, "clan_presence") ||
+		!strcmp(field, "page_presence"))
+	{
 		browser_profile_friends_privacy(field, value);
+	}
 	else
 		browser_profile_privacy(field, !strcmp(value, "true"));
 	return TRUE;
@@ -2335,7 +2339,7 @@ static void draw_privacy(
 	{
 		struct privacy_row const *row = &privacy_rows[index];
 		char const *row_group = row->kind == _privacy_site ? "ON THE SITE" :
-			!strcmp(row->name, "discord.presence") || !strcmp(row->name, "display.profile_names") ? "ELSEWHERE" : "IN GAMES";
+			!strcmp(row->name, "display.profile_names") ? "ELSEWHERE" : "IN GAMES";
 		short value = privacy_value(row);
 		boolean picked = profile_screen.in_panel && index == profile_screen.row;
 		boolean off = value == NONE;
@@ -3047,6 +3051,73 @@ void profile_screen_pointer(
 		}
 		return;
 	}
+}
+
+/* ---------- Privacy's rows for the Chupathingy menus' page on the overlay
+(menu_screens.c): the same rows, values and help as this screen's */
+
+short profile_screen_privacy_count(
+	void)
+{
+	return (short)NUMBEROF(privacy_rows);
+}
+
+char const *profile_screen_privacy_label(
+	short row)
+{
+	return row >= 0 && row < (short)NUMBEROF(privacy_rows) ? privacy_rows[row].label : "";
+}
+
+char const *profile_screen_privacy_help(
+	short row)
+{
+	return row >= 0 && row < (short)NUMBEROF(privacy_rows) ? privacy_rows[row].help : NULL;
+}
+
+boolean profile_screen_privacy_site(
+	short row,
+	char const *field)
+{
+	return row >= 0 && row < (short)NUMBEROF(privacy_rows) && privacy_rows[row].kind == _privacy_site &&
+		(!field || !strcmp(privacy_rows[row].name, field));
+}
+
+short profile_screen_privacy_value_count(
+	short row)
+{
+	return row >= 0 && row < (short)NUMBEROF(privacy_rows) ? privacy_value_count(&privacy_rows[row]) : 0;
+}
+
+char const *profile_screen_privacy_value_name(
+	short row,
+	short value)
+{
+	if (row < 0 || row >= (short)NUMBEROF(privacy_rows) || value < 0 || value >= privacy_value_count(&privacy_rows[row]))
+		return "-";
+	return privacy_rows[row].shown[value];
+}
+
+short profile_screen_privacy_value_now(
+	short row)
+{
+	return row >= 0 && row < (short)NUMBEROF(privacy_rows) ? privacy_value(&privacy_rows[row]) : NONE;
+}
+
+boolean profile_screen_privacy_choose(
+	short row,
+	short value)
+{
+	struct privacy_row const *privacy;
+
+	if (row < 0 || row >= (short)NUMBEROF(privacy_rows) || value < 0 ||
+		value >= privacy_value_count(&privacy_rows[row]) || value == privacy_value(&privacy_rows[row]))
+	{
+		return FALSE;
+	}
+	privacy = &privacy_rows[row];
+	if (privacy->kind == _privacy_site)
+		return profile_screen_site_setting_write(privacy->name, privacy->values[value]);
+	return config_write(privacy->name, privacy->values[value]) != 0;
 }
 
 #endif

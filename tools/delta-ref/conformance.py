@@ -196,11 +196,17 @@ def check_hello(report, where, payload):
     if serial not in (0, 0xFFFFFFFF):
         report.warn(where, f"legacy table serial {serial}: only if you check and keep signed tables; "
                     "0xFFFFFFFF says you take none")
-    if rest not in (0, 4):
-        report.warn(where, f"{rest} bytes after the build: HELLO has 4 (the game modes) there")
+    if rest not in (0, 4, 8):
+        report.warn(where, f"{rest} bytes after the build: HELLO has 8 (the game modes, the local players) there")
     modes = struct.unpack_from("<I", payload, 20 + length)[0] if rest >= 4 else 0
     if modes and not capabilities & (1 << 25):
         report.fail(where, f"game modes 0x{modes:x} without the game_modes capability (bit 25)")
+    if rest >= 8:
+        local_players = payload[24 + length]
+        if local_players > 4:
+            report.fail(where, f"local players {local_players}: 1 to 4 (0 says nothing)")
+    else:
+        report.warn(where, "no local players field: hosts then wait a few seconds for split-screen players")
     key_text = check_key(report, where, payload[12:20])
     (report.ok if report.failed == failed else report.seen)(where, f"HELLO: build {build.decode('ascii', 'replace')!r}, machine {machine}, network version "
               f"{legacy}, capabilities 0x{capabilities:08x}, table serial 0x{serial:08x}; {key_text}")
@@ -631,7 +637,10 @@ def sanitize_extended(extended):
                                           6: (0, 30, 10)}.items():
         out[index] = out[index] if least <= out[index] <= most else default
     out[8] = out[8] if out[8] <= 2 else 0
-    for index in range(10, LAYOUT_EXTENDED):
+    out[10] = 0
+    for index in (11, 12):
+        out[index] = out[index] if out[index] <= 5 else 0
+    for index in range(13, LAYOUT_EXTENDED):
         out[index] = 0
     return bytes(out)
 

@@ -303,7 +303,7 @@ static void forge_effect_release(
 	for (piece = 0; piece < spawn->decal_piece_count && piece < FORGE_DECAL_MOST_PIECES; piece++)
 	{
 		if (global_decal_data && datum_try_and_get(global_decal_data, spawn->decal_pieces[piece]))
-			decal_delete(spawn->decal_pieces[piece]);
+			decal_delete_permanent(spawn->decal_pieces[piece]);
 	}
 	spawn->decal_piece_count = 0;
 	spawn->effect_started = FALSE;

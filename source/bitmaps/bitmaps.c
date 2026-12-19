@@ -236,6 +236,7 @@ symbols in this file:
 #include "math/integer_math.h"
 #include "rasterizer/rasterizer_swizzle.h"
 #include "rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.h"
+#include "map_kind.h" /* port: whether the open map is the Xbox's */
 #if defined(HALO_MCC) && HALO_MCC && defined(HALO_ADDRESS_TRANSLATED)
 #include "mcc_cache.h"
 #endif
@@ -1505,6 +1506,80 @@ static boolean bitmap_format_type_valid_depth(
 	short depth)
 {
 	return depth>0 && depth<=MAXIMUM_BITMAP_DEPTH && (depth==1 || type==_bitmap_type_3d);
+}
+
+#ifndef HALO_XBOX_CONSOLE
+/* (posix_files.c's and win32_files.c's: the desktop, Android and server
+builds) a code address's module and its offset in it */
+extern int posix_code_address_offset(void const *address, char *module, unsigned long module_size,
+	unsigned long long *offset) __attribute__((weak));
+#endif
+
+/* port: (bitmaps_inlines.h) a color past 0 to 1 or not a number handed to
+real_argb_color_to_pixel32, said once a run: its four values, the code that
+drew it (this function's caller, where the inline was drawn into) and that
+code's caller, each as an offset in its module, which the build's symbols
+name (#2618, #1380). On the original Xbox, the values only.
+
+On a map that isn't the Xbox's (MCC's, Custom Edition's, HaloMD's), the
+color held to 0 to 1 (not a number as 0) goes in clamped and this returns
+TRUE, so it is drawn clamped instead of one channel spilling into the next
+as it is packed. The Xbox's maps keep the Xbox's behavior */
+static real real_argb_channel_clamped(
+	real value)
+{
+	if (!(value > 0.0f))
+		return 0.0f;
+	return value < 1.0f ? value : 1.0f;
+}
+
+boolean real_argb_color_out_of_range(
+	real_argb_color const *color,
+	real_argb_color *clamped,
+	void const *caller)
+{
+	static boolean said;
+	boolean clamp = !map_kind_is(MAP_KIND_XBOX);
+
+	if (clamp)
+	{
+		clamped->alpha = real_argb_channel_clamped(color->alpha);
+		clamped->red = real_argb_channel_clamped(color->red);
+		clamped->green = real_argb_channel_clamped(color->green);
+		clamped->blue = real_argb_channel_clamped(color->blue);
+	}
+	if (said)
+		return clamp;
+	said = TRUE;
+#ifndef HALO_XBOX_CONSOLE
+	{
+		void const *site = __builtin_return_address(0);
+		char site_module[64] = "?";
+		char caller_module[64] = "?";
+		unsigned long long site_offset = 0;
+		unsigned long long caller_offset = 0;
+
+		if (posix_code_address_offset)
+		{
+			if (!posix_code_address_offset(site, site_module, sizeof(site_module), &site_offset))
+				site_offset = 0;
+			if (!caller || !posix_code_address_offset(caller, caller_module, sizeof(caller_module), &caller_offset))
+				caller_offset = 0;
+		}
+		error(_error_silent,
+			"a color past 0 to 1 (alpha %f, red %f, green %f, blue %f), drawn at %s+0x%lx, called from %s+0x%lx",
+			(double)color->alpha, (double)color->red, (double)color->green, (double)color->blue, site_module,
+			(unsigned long)site_offset, caller_module, (unsigned long)caller_offset);
+	}
+#else
+	/* (the values only: the Xbox build has no module lookup) */
+	(void)caller;
+	error(_error_silent, "a color past 0 to 1 (alpha %f, red %f, green %f, blue %f)", (double)color->alpha,
+		(double)color->red, (double)color->green, (double)color->blue);
+#endif
+	if (clamp)
+		error(_error_silent, "(drawn held to 0 to 1: the map isn't the Xbox's)");
+	return clamp;
 }
 
 /* port: (bitmaps_inlines.h) an alpha past 0 to 1, clamped; the first said */

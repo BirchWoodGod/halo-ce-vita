@@ -6,7 +6,8 @@ Automated system link sessions for testing the netcode without the menus
 
 - "host:<map>[:<variant>[,<variant>...]]" hosts a game on that
   multiplayer map (bloodgulch, ...) with one of the built-in game variants
-  (slayer by default; game_engine_get_variant_by_name), as the pregame
+  (slayer by default; game_engine_get_variant_by_name), or "file:<name>",
+  the save folder's game type file gametypes/<name>.toml, as the pregame
   screen's fast setup does, and starts it debug.network_test_start seconds
   later; with more variants, once a game is over (debug.network_test_score
   makes it short) the next, as the host's button on the scores does. A map
@@ -20,6 +21,10 @@ Automated system link sessions for testing the netcode without the menus
   the playlist skips it, and with none installed the test ends with exit
   code 2; a map the menus refuse a hosted game (one on
   Chupathingy maps' blacklist) ends the test with exit code 2;
+- "local:<map>[:<variant>...]" is the same with a local (split screen)
+  game, as Multiplayer, Split Screen sets one up (its lobby, no remote
+  connections): no other machine joins it, and nothing else about the test
+  changes (the map, the variant, controller 1's player, the start);
 - "join" searches for games and joins the first it finds, as picking it in
   the system link list does;
 - "watch" (a dedicated server's) logs the game each second and plays the
@@ -65,7 +70,15 @@ next with their weapon's projectile: a client's through its report to the
 host) and debug.network_test_vehicle (the host seats the last player as a
 vehicle's driver that many seconds in, takes them out 15 seconds on, and 5
 seconds later stands them at a vehicle's driver's entrance, where a joining
-machine's player holds the action button, as getting in does)
+machine's player holds the action button, as getting in does) and
+debug.network_test_enemy_entry (OpenCE's enemy vehicle entry, in a team
+game: the host seats the first player as a vehicle's driver that many
+seconds in, both machines stand the last player at another of its seats 5
+seconds on, where a joining machine's player holds the action button for
+six seconds, and every machine logs where the last player is 8 seconds later; with
+debug.network_test_enemy_entry_rule the host hosts the rule, on for every
+round as a dedicated server's override has it, so the last player gets in,
+else it stays out)
 and debug.network_test_pickup (the last player stands on a weapon lying
 about that many seconds in, and a joining machine's player holds the action
 button a second later, to pick it up; debug.network_test_pickup_every
@@ -87,6 +100,10 @@ debug.network_test_bomb_keep leaves the carrier where it picked the bomb
 up (with debug.network_test_melee: blows at a carrier), and
 debug.network_test_bomb_save has the host stand a defender on the bomb
 planted in its goal as it arms, which saves it.
+debug.network_test_elevator rides a campaign level's elevator in co-op
+(network_test_elevator: the host switches to its structure BSP, every
+machine stands its players on it, the host sends it up and down, and each
+machine logs its riders' heights over its floor each tick).
 debug.network_test_team_change has each machine's player ask to change
 teams every so often (team_change.c). debug.network_test_moderate has the
 host take that action of its Moderation screen ("Kick", "Ban forever", ...:
@@ -118,6 +135,7 @@ network_test_update, which does nothing there */
 #include "networking/network_game_globals.h"
 #include "networking/network_client_manager.h"
 #include "networking/network_server_manager.h"
+#include "networking/opence_wire.h"
 #include "game/game.h"
 #include "halo_port_features.h"
 #include "ai_nav.h" /* port: port/linux/game/ai_nav.c (HALO_AI_NAV_TEST) */
@@ -126,8 +144,19 @@ network_test_update, which does nothing there */
 #include "halo2_mode.h"
 #endif
 #include "game/game_modes.h" /* the game modes layer's built-ins (swat, hardcore, ...) */
+#include "gametype_files.h" /* "file:<name>", a game type file's game */
 #include "game/players.h"
 #include "objects/objects.h"
+#include "devices/devices.h"
+#include "ai/ai_script.h"
+#include "cutscene/cinematics.h"
+#include "network_coop.h"
+#if defined(HALO_MCC) && HALO_MCC
+#include "mcc_grenades.h"
+#endif
+#include "network_distributed.h"
+#include "devices/device_definitions.h"
+#include "units/bipeds.h"
 #include "units/units.h"
 #include "units/unit_definitions.h"
 #include "items/weapons.h"
@@ -202,6 +231,8 @@ enum
 static struct
 {
 	boolean checked;
+	/* "local:": a local (split screen) game, not a system link one */
+	boolean local;
 	short mode;
 	char map_name[64];
 	char variant_name[64];
@@ -248,7 +279,28 @@ static struct
 	real kill_interval;
 	real shoot_interval;
 	boolean shoot_walls;
+	/* debug.network_test_shoot_flight, debug.network_test_shoot_weapon: the
+	shots land after their projectile's flight (each one fired, not yet
+	landed: its shooter's player NONE for none), from the carried weapon whose
+	tag's name has that in it */
+	boolean shoot_flight;
+	char shoot_weapon[64];
+	struct
+	{
+		long player_index;
+		long target_index;
+		long damage_index;
+		long land_time;
+		long fired_host_time;
+	} shots_in_flight[16];
 	real vehicle_time;
+	/* debug.network_test_enemy_entry, _rule; and the vehicle the first
+	player drives */
+	real enemy_entry_time;
+	boolean enemy_entry_rule;
+	boolean enemy_entry_rule_set;
+	long enemy_entry_vehicle;
+	long enemy_entry_stood_at;
 	real pickup_time;
 	/* debug.network_test_pickup_every, debug.network_test_items; and the
 	game time the host's item spawns were logged at */
@@ -271,6 +323,22 @@ static struct
 	char place[400];
 	boolean placed;
 	real camouflage_time;
+	/* debug.network_test_elevator: the seconds between the host's sends of
+	the picked elevator (its ordinal among the map's elevators) to its other
+	end, the elevators listed, and the last tick its riders were logged */
+	real elevator_interval;
+	short elevator_pick;
+	real elevator_rise;
+	short elevator_structure_bsp;
+	boolean elevator_structure_bsp_set;
+	boolean elevator_riders_placed;
+	boolean elevators_listed;
+	long elevator_logged_tick;
+	long elevator_ticked;
+	long elevator_sent_tick;
+	long elevator_ready_tick;
+	long elevator_start_tick;
+	long elevator_settle_tick;
 	real melee_interval;
 	real team_change_interval;
 	/* debug.network_test_pause: the pause menu opened then, once */
@@ -404,12 +472,13 @@ static void network_test_read_settings(
 	char const *setting = config_string("debug.network_test");
 
 	network_test.checked = TRUE;
-	if (!strncmp(setting, "host:", 5) && setting[5])
+	if ((!strncmp(setting, "host:", 5) && setting[5]) || (!strncmp(setting, "local:", 6) && setting[6]))
 	{
 		char *colon;
 
 		network_test.mode = _network_test_host;
-		snprintf(network_test.map_name, sizeof(network_test.map_name), "%s", setting + 5);
+		network_test.local = setting[0] == 'l';
+		snprintf(network_test.map_name, sizeof(network_test.map_name), "%s", setting + (network_test.local ? 6 : 5));
 		snprintf(network_test.variant_name, sizeof(network_test.variant_name), "slayer");
 		colon = strchr(network_test.map_name, ':');
 		if (colon)
@@ -463,7 +532,20 @@ static void network_test_read_settings(
 	network_test.kill_interval = (real)config_real("debug.network_test_kill");
 	network_test.shoot_interval = (real)config_real("debug.network_test_shoot");
 	network_test.shoot_walls = config_boolean("debug.network_test_shoot_walls") != 0;
+	network_test.shoot_flight = config_boolean("debug.network_test_shoot_flight") != 0;
+	snprintf(network_test.shoot_weapon, sizeof(network_test.shoot_weapon), "%s",
+		config_string("debug.network_test_shoot_weapon"));
+	{
+		short shot;
+
+		for (shot = 0; shot < NUMBEROF(network_test.shots_in_flight); shot++)
+			network_test.shots_in_flight[shot].player_index = NONE;
+	}
 	network_test.vehicle_time = (real)config_real("debug.network_test_vehicle");
+	network_test.enemy_entry_time = (real)config_real("debug.network_test_enemy_entry");
+	network_test.enemy_entry_rule = config_boolean("debug.network_test_enemy_entry_rule") != 0;
+	network_test.enemy_entry_vehicle = NONE;
+	network_test.enemy_entry_stood_at = -1;
 	network_test.pickup_time = (real)config_real("debug.network_test_pickup");
 	network_test.pickup_every = (real)config_real("debug.network_test_pickup_every");
 	network_test.items_interval = (real)config_real("debug.network_test_items");
@@ -477,6 +559,25 @@ static void network_test_read_settings(
 	network_test.fall_interval = (real)config_real("debug.network_test_fall");
 	snprintf(network_test.place, sizeof(network_test.place), "%s", config_string("debug.network_test_place"));
 	network_test.camouflage_time = (real)config_real("debug.network_test_camouflage");
+	{
+		char const *elevator = config_string("debug.network_test_elevator");
+		float elevator_seconds = 0.0f;
+		float rise = 0.0f;
+		int pick = 0;
+		int structure_bsp = -1;
+		int fields = sscanf(elevator, "%f:%d:%f:%d", &elevator_seconds, &pick, &rise, &structure_bsp);
+
+		if (fields >= 1 && elevator_seconds > 0.0f)
+		{
+			network_test.elevator_interval = elevator_seconds;
+			network_test.elevator_pick = (short)MAX(pick, 0);
+			network_test.elevator_rise = fields >= 3 ? rise : 0.0f;
+			network_test.elevator_structure_bsp = fields >= 4 ? (short)MAX(structure_bsp, -1) : -2;
+			network_test.elevator_sent_tick = NONE;
+			network_test.elevator_start_tick = NONE;
+			network_test.elevator_settle_tick = NONE;
+		}
+	}
 	network_test.melee_interval = (real)config_real("debug.network_test_melee");
 	network_test.local_players = (short)PIN(config_integer("debug.network_test_local_players"), 1, 4);
 	{
@@ -607,12 +708,22 @@ static void network_test_log_players(
 			struct object_datum *placed = object->object.parent_object_index != NONE ?
 				object_get(object->object.parent_object_index) : object;
 
-			network_test_append(line, (int)sizeof(line), &length, " player %ld: (%.3f %.3f %.3f) h%.2f/%.2f%s%s g%d/%d w",
+			network_test_append(line, (int)sizeof(line), &length, " player %ld: (%.3f %.3f %.3f) h%.2f/%.2f%s%s g%d/%d",
 				(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), placed->object.position.x,
 				placed->object.position.y, placed->object.position.z, object->object.body_vitality,
 				object->object.shield_vitality, placed != object ? " riding" : "",
 				TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) ? " camo" : "",
 				unit->unit.grenade_counts[0], unit->unit.grenade_counts[1]);
+#if defined(HALO_MCC) && HALO_MCC
+			/* (an OpenSauce map's or MCC's third and fourth grenade types:
+			their counts, as this machine has them) */
+			if (mcc_grenades_active() && mcc_grenades_type_count() > 2)
+			{
+				network_test_append(line, (int)sizeof(line), &length, "/%d/%d",
+					mcc_grenades_get(player->unit_index, 2), mcc_grenades_get(player->unit_index, 3));
+			}
+#endif
+			network_test_append(line, (int)sizeof(line), &length, " w");
 			/* where it aims (yaw and pitch, degrees), its animation state and
 			how hard it is moving */
 			network_test_append(line, (int)sizeof(line), &length, " a%.0f/%.0f f%.0f l%.0f/%.0f as%d/%d st%d thr%.2f",
@@ -694,6 +805,95 @@ static void network_test_log_players(
 	}
 }
 
+/* how many ticks the projectile takes to fly the distance, as projectiles.c
+moves it in the air (its initial speed, slowed once its timer runs out
+toward its final speed, its gravity aside); -1 when it does not get there
+within ten seconds */
+static real network_test_projectile_flight_ticks(
+	struct projectile_definition const *projectile,
+	real distance)
+{
+	real initial = projectile->projectile.initial_velocity;
+	real final = projectile->projectile.final_velocity;
+	real lower = projectile->projectile.air_damage_range_lower_bound;
+	real span = projectile->projectile.air_damage_range_upper_bound - lower;
+	real deceleration = initial != final && span != 0.0f ? (initial * initial - final * final) / (2.0f * span) : 0.0f;
+	real timer = lower > 0.0f ? 0.0f : 1.0f;
+	real timer_delta = lower > 0.0f && initial > 0.0f ? lower / initial : 0.0f;
+	real speed = initial;
+	real covered = 0.0f;
+	long tick;
+
+	for (tick = 0; tick < 10 * TICKS_PER_SECOND; tick++)
+	{
+		real next = speed;
+		real average = speed;
+
+		timer += timer_delta;
+		if (timer >= 1.0f && speed > final && deceleration != 0.0f)
+		{
+			next = speed - deceleration;
+			if (next <= final)
+				next = final * 0.99f;
+			average = 0.5f * (speed + next);
+		}
+		else if (speed < final && speed > 0.0f)
+			next = average = final * 0.99f;
+		if (average > 0.0f && covered + average >= distance)
+			return (real)tick + (distance - covered) / average;
+		covered += average;
+		speed = next;
+	}
+	return -1.0f;
+}
+
+/* the shots in flight that land now: each hits its target as it is now,
+from its shooter (as the shot's impact would), unless one of them is gone */
+static void network_test_land_shots(
+	void)
+{
+	short shot;
+
+	for (shot = 0; shot < NUMBEROF(network_test.shots_in_flight); shot++)
+	{
+		long player_index = network_test.shots_in_flight[shot].player_index;
+		struct player_datum *player;
+		struct object_datum *target_object;
+		struct damage_data damage;
+		real_vector3d direction;
+
+		if (player_index == NONE || game_time_get() < network_test.shots_in_flight[shot].land_time)
+			continue;
+		network_test.shots_in_flight[shot].player_index = NONE;
+		player = (struct player_datum *)datum_try_and_get(player_data, player_index);
+		target_object = (struct object_datum *)object_try_and_get_and_verify_type(
+			network_test.shots_in_flight[shot].target_index, _object_mask_unit);
+		if (!player || player->unit_index == NONE || !target_object ||
+			TEST_FLAG(target_object->object.damage_flags, _object_dead_bit))
+		{
+			platform_log("network test: the shot fired at host tick %ld is lost",
+				network_test.shots_in_flight[shot].fired_host_time);
+			continue;
+		}
+		damage_data_new(&damage, network_test.shots_in_flight[shot].damage_index);
+		damage.owner_player_index = player_index;
+		damage.owner_object_index = player->unit_index;
+		damage.owner_team_index = object_get(player->unit_index)->object.owner_team_index;
+		damage.origin = target_object->object.position;
+		damage.epicenter = target_object->object.position;
+		direction.i = target_object->object.position.x - object_get(player->unit_index)->object.position.x;
+		direction.j = target_object->object.position.y - object_get(player->unit_index)->object.position.y;
+		direction.k = target_object->object.position.z - object_get(player->unit_index)->object.position.z;
+		normalize3d(&direction);
+		damage.direction = direction;
+		damage.scale = 1.0f;
+		scenario_location_from_point(&damage.location, &damage.epicenter);
+		object_cause_damage(&damage, network_test.shots_in_flight[shot].target_index, NONE, NONE, NONE, NULL);
+		platform_log("network test: the shot fired at host tick %ld lands (host tick %ld)",
+			network_test.shots_in_flight[shot].fired_host_time, distributed_latest_host_time());
+	}
+}
+
 /* each of this machine's players hits the next player with their weapon's
 projectile, as its impact would, when it is within the projectile's reach
 (as a real shot is: the host checks it) */
@@ -720,6 +920,8 @@ static void network_test_shoot(
 		struct object_datum *target_object;
 		real_vector3d direction;
 		boolean in_sight;
+		boolean walled;
+		long trigger_projectile_index = NONE;
 
 		if (player->local_player_index == NONE || player->unit_index == NONE)
 			continue;
@@ -739,6 +941,24 @@ static void network_test_shoot(
 			continue;
 		}
 		weapon_index = unit->unit.weapon_object_indices[unit->unit.current_weapon_index];
+		/* (debug.network_test_shoot_weapon: a carried weapon whose tag's
+		name has that in it, where one does) */
+		if (network_test.shoot_weapon[0])
+		{
+			short slot;
+
+			for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+			{
+				long carried_index = unit->unit.weapon_object_indices[slot];
+
+				if (carried_index != NONE &&
+					strstr(tag_get_name(object_get(carried_index)->definition_index), network_test.shoot_weapon))
+				{
+					weapon_index = carried_index;
+					break;
+				}
+			}
+		}
 		if (weapon_index == NONE)
 			continue;
 		weapon = weapon_definition_get(object_get(weapon_index)->definition_index);
@@ -749,6 +969,7 @@ static void network_test_shoot(
 			{
 				struct projectile_definition *projectile = projectile_definition_get(trigger->projectile.index);
 
+				trigger_projectile_index = trigger->projectile.index;
 				damage_index = projectile->projectile.impact_damage.index;
 				/* (how far it flies: its range, or at its speed for as long as
 				its timer runs; none for no bound, network_damage.c) */
@@ -808,6 +1029,81 @@ static void network_test_shoot(
 		}
 		if (!in_sight && !network_test.shoot_walls)
 			continue;
+		/* (for the host's line of sight check's log: a shot whose every line
+		the map's structure or scenery cuts, to the target's center and the
+		edges of its sphere and a little more, across and above and below,
+		not only a vehicle or a machine between: nowhere to be seen from) */
+		walled = FALSE;
+		if (!in_sight && global_current_collision_user_depth < MAXIMUM_COLLISION_USER_STACK_DEPTH)
+		{
+			struct collision_result collision;
+			real_point3d camera;
+			real_point3d const *center = &target_object->object.bounding_sphere_center;
+			real radius = target_object->object.bounding_sphere_radius + 0.1f;
+			real across_i;
+			real across_j;
+			real length;
+			unsigned long flags = FLAG(_collision_test_front_facing_surfaces_bit) |
+				FLAG(_collision_test_ignore_two_sided_surfaces_bit) | FLAG(_collision_test_ignore_invisible_surfaces_bit) |
+				FLAG(_collision_test_ignore_breakable_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit);
+			short point;
+
+			unit_get_camera_position(player->unit_index, &camera);
+			across_i = -(center->y - camera.y);
+			across_j = center->x - camera.x;
+			length = (real)sqrt(across_i * across_i + across_j * across_j);
+			if (length > 0.0001f)
+				across_i /= length, across_j /= length;
+			global_current_collision_users[global_current_collision_user_depth++] = _collision_user_debugging;
+			walled = TRUE;
+			for (point = 0; point < 5 && walled; point++)
+			{
+				real_point3d end = *center;
+
+				if (point == 1)
+					end.z += radius;
+				else if (point == 2)
+					end.z -= radius;
+				else if (point == 3)
+					end.x += across_i * radius, end.y += across_j * radius;
+				else if (point == 4)
+					end.x -= across_i * radius, end.y -= across_j * radius;
+				walled = collision_test_line(flags, &camera, &end, object_get_ultimate_parent(player->unit_index),
+					&collision);
+			}
+			--global_current_collision_user_depth;
+		}
+		/* (debug.network_test_shoot_flight: a projectile's lands as long
+		after as it takes to fly there, at the target as it is then) */
+		if (!melee && network_test.shoot_flight && trigger_projectile_index != NONE)
+		{
+			real_point3d camera;
+			real ticks;
+			short shot;
+
+			unit_get_camera_position(player->unit_index, &camera);
+			ticks = network_test_projectile_flight_ticks(projectile_definition_get(trigger_projectile_index),
+				(real)sqrt(distance_squared3d(&camera, &target_object->object.position)));
+			for (shot = 0; shot < NUMBEROF(network_test.shots_in_flight); shot++)
+			{
+				if (network_test.shots_in_flight[shot].player_index == NONE)
+					break;
+			}
+			if (ticks < 0.0f || shot == NUMBEROF(network_test.shots_in_flight))
+				continue;
+			network_test.shots_in_flight[shot].player_index = iterator.datum_index;
+			network_test.shots_in_flight[shot].target_index = target->unit_index;
+			network_test.shots_in_flight[shot].damage_index = damage_index;
+			network_test.shots_in_flight[shot].land_time = game_time_get() + (long)ceil(ticks);
+			network_test.shots_in_flight[shot].fired_host_time = distributed_latest_host_time();
+			platform_log("network test: player %ld fires at player %ld%s%s (host tick %ld), landing in %ld ticks",
+				(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index),
+				(long)(target - (struct player_datum *)xbox_pointer(player_data->data)),
+				in_sight ? "" : " through a wall", walled ? " (hidden)" : "", distributed_latest_host_time(),
+				(long)ceil(ticks));
+			continue;
+		}
 		damage_data_new(&damage, damage_index);
 		damage.owner_player_index = iterator.datum_index;
 		damage.owner_object_index = player->unit_index;
@@ -822,9 +1118,9 @@ static void network_test_shoot(
 		damage.scale = 1.0f;
 		scenario_location_from_point(&damage.location, &damage.epicenter);
 		HALO2(if (!__extension__ ({ struct damage_data; boolean h2_medals_test_head_shot(struct damage_data *, long); h2_medals_test_head_shot(&damage, target->unit_index); }))) object_cause_damage(&damage, target->unit_index, NONE, NONE, NONE, NULL);
-		platform_log("network test: player %ld shoots player %ld%s",
+		platform_log("network test: player %ld shoots player %ld%s%s (host tick %ld)",
 			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), (long)(target - (struct player_datum *)xbox_pointer(player_data->data)),
-			in_sight ? "" : " through a wall");
+			in_sight ? "" : " through a wall", walled ? " (hidden)" : "", distributed_latest_host_time());
 	}
 }
 
@@ -981,6 +1277,156 @@ static void network_test_vehicle(
 	}
 }
 
+/* debug.network_test_enemy_entry: the first player's and the last's, by
+the players' order, which every machine has alike */
+static void network_test_first_and_last(
+	struct player_datum **first,
+	struct player_datum **last)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	*first = *last = NULL;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (!*first)
+			*first = player;
+		*last = player;
+	}
+}
+
+/* ... the vehicle nearest the first player no one rides, the same on every
+machine (the lowest index) */
+static long network_test_enemy_entry_find_vehicle(
+	void)
+{
+	struct object_iterator vehicles;
+	long found = NONE;
+
+	object_iterator_new(&vehicles, _object_mask_vehicle, 0);
+	while (object_iterator_next(&vehicles))
+	{
+		struct unit_datum *vehicle = unit_get(vehicles.index);
+
+		if (vehicle->unit.driver_object_index != NONE || TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ||
+			unit_definition_get(object_get(vehicles.index)->definition_index)->unit.seats.count < 2)
+		{
+			continue;
+		}
+		if (found == NONE || DATUM_INDEX_TO_ABSOLUTE_INDEX(vehicles.index) < DATUM_INDEX_TO_ABSOLUTE_INDEX(found))
+			found = vehicles.index;
+	}
+	return found;
+}
+
+/* ... the host seats the first player as its driver */
+static void network_test_enemy_entry_drive(
+	void)
+{
+	struct player_datum *first, *last;
+	long vehicle_index = network_test_enemy_entry_find_vehicle();
+	short seat_index;
+
+	network_test_first_and_last(&first, &last);
+	if (!first || first == last || first->unit_index == NONE || vehicle_index == NONE)
+	{
+		platform_log("network test: enemy entry: no players or no vehicle");
+		return;
+	}
+	for (seat_index = 0; seat_index < unit_definition_get(object_get(vehicle_index)->definition_index)->unit.seats.count;
+		seat_index++)
+	{
+		if (unit_seat_is_driver(vehicle_index, seat_index) && unit_enter_seat(first->unit_index, vehicle_index, seat_index))
+		{
+			platform_log("network test: enemy entry: the first player (team %ld) drives vehicle %lx; the last is of team %ld",
+				(long)first->team_index, vehicle_index, (long)last->team_index);
+			return;
+		}
+	}
+	platform_log("network test: enemy entry: the first player cannot drive vehicle %lx", vehicle_index);
+}
+
+/* ... every machine stands the last player at the entrance of the first
+player's vehicle's first seat no one sits in (not the driver's) */
+static void network_test_enemy_entry_approach(
+	void)
+{
+	struct player_datum *first, *last;
+	long vehicle_index;
+	short seat_index;
+
+	network_test_first_and_last(&first, &last);
+	if (!first || !last || first == last || first->unit_index == NONE || last->unit_index == NONE ||
+		(vehicle_index = object_get(first->unit_index)->object.parent_object_index) == NONE)
+	{
+		platform_log("network test: enemy entry: the first player drives nothing");
+		return;
+	}
+	/* (once a window, as the update calls it each frame of one; and not
+	once the last player is in) */
+	if (object_get(last->unit_index)->object.parent_object_index != NONE ||
+		network_test.enemy_entry_stood_at == game_time_get() / TICKS_PER_SECOND)
+	{
+		return;
+	}
+	network_test.enemy_entry_stood_at = game_time_get() / TICKS_PER_SECOND;
+	network_test.enemy_entry_vehicle = vehicle_index;
+	for (seat_index = 0; seat_index < unit_definition_get(object_get(vehicle_index)->definition_index)->unit.seats.count;
+		seat_index++)
+	{
+		real_point3d entrance, seat;
+		long occupant = NONE;
+
+		if (unit_seat_is_driver(vehicle_index, seat_index))
+			continue;
+		unit_can_enter_seat(last->unit_index, vehicle_index, seat_index, &occupant);
+		if (occupant == NONE && unit_get_seat_entrance_point(last->unit_index, vehicle_index, seat_index, &entrance, &seat, NULL))
+		{
+			object_set_position(last->unit_index, &entrance, NULL, NULL);
+			platform_log("network test: enemy entry: the last player stands at seat %d (%s) of vehicle %lx (the rule %s, "
+				"the seat %s)", (int)seat_index,
+				TAG_BLOCK_GET_ELEMENT(&unit_definition_get(object_get(vehicle_index)->definition_index)->unit.seats, seat_index,
+					struct unit_seat)->label, vehicle_index,
+				opence_wire_rule_in_play(_opence_wire_rule_enemy_vehicle_entry) ? "on" : "off",
+				unit_can_enter_seat(last->unit_index, vehicle_index, seat_index, NULL) ? "open" : "refused");
+			return;
+		}
+	}
+	platform_log("network test: enemy entry: vehicle %lx has no free seat", vehicle_index);
+}
+
+/* ... and logs where the last player is */
+static void network_test_enemy_entry_result(
+	void)
+{
+	struct player_datum *first, *last;
+	long parent;
+
+	network_test_first_and_last(&first, &last);
+	if (!last || last->unit_index == NONE)
+		return;
+	parent = object_get(last->unit_index)->object.parent_object_index;
+	if (parent == NONE && network_test.enemy_entry_vehicle != NONE)
+	{
+		short seat_index = NONE;
+		short state = unit_find_nearby_seat(last->unit_index, network_test.enemy_entry_vehicle, &seat_index);
+
+		platform_log("network test: enemy entry: the seat nearby: state %d, seat %d", (int)state, (int)seat_index);
+	}
+	if (parent != NONE && parent == network_test.enemy_entry_vehicle)
+	{
+		platform_log("network test: enemy entry: the last player rides the first player's vehicle (seat %d; the rule %s)",
+			(int)unit_get(last->unit_index)->unit.parent_seat_index,
+			opence_wire_rule_in_play(_opence_wire_rule_enemy_vehicle_entry) ? "on" : "off");
+	}
+	else
+	{
+		platform_log("network test: enemy entry: the last player is not in the first player's vehicle (the rule %s)",
+			opence_wire_rule_in_play(_opence_wire_rule_enemy_vehicle_entry) ? "on" : "off");
+	}
+}
+
 /* both machines stand the last player at the driver's entrance of the
 nearest vehicle no one rides (a joining machine's player then holds the
 action button, as a player getting in does) */
@@ -1037,9 +1483,36 @@ static void network_test_vehicle_approach(
 	platform_log("network test: no vehicle to get into");
 }
 
-/* the host gives the last player a second weapon, lying about */
+/* whether the last player carries a weapon whose tag's name has the text in it */
+static boolean network_test_last_player_carries(
+	char const *text)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	struct player_datum *last = NULL;
+	struct unit_datum *unit;
+	short slot;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		last = player;
+	if (!last || last->unit_index == NONE)
+		return TRUE;
+	unit = unit_get(last->unit_index);
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+	{
+		long weapon_index = unit->unit.weapon_object_indices[slot];
+
+		if (weapon_index != NONE && strstr(tag_get_name(object_get(weapon_index)->definition_index), text))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* the host gives the last player a second weapon, lying about (one whose
+tag's name has the filter in it, when there is one) */
 static void network_test_second_weapon(
-	void)
+	char const *filter)
 {
 	struct data_iterator iterator;
 	struct player_datum *player;
@@ -1058,6 +1531,8 @@ static void network_test_second_weapon(
 		struct unit_datum *unit = unit_get(last->unit_index);
 		long current_index = unit->unit.weapon_object_indices[0];
 
+		if (filter && filter[0] && !strstr(tag_get_name(weapon->definition_index), filter))
+			continue;
 		if (weapon->object.parent_object_index == NONE && TEST_FLAG(weapon->object.flags, _object_connected_to_map_bit) &&
 			(current_index == NONE || object_get(current_index)->definition_index != weapon->definition_index) &&
 			unit_add_weapon_to_inventory(last->unit_index, weapons.index, TRUE))
@@ -1411,6 +1886,250 @@ static void network_test_place(
 	network_test.placed = TRUE;
 }
 
+/* debug.network_test_elevator = "<seconds>[:<elevator>[:<rise>[:<bsp>]]]":
+a co-op ride on a campaign level's elevator (#839). Every machine lists the
+map's elevators (machines of an elevator's definition, in object order, the
+same on every machine) and picks one (the first, 0, if not given). The
+level's opening cutscene is skipped (every machine votes, as the skip key
+does), and five seconds later, with a structure BSP (-1: the one that holds
+the elevator), the host switches to it (its clients follow) and erases the
+AI, so the riders live through the ride. With a rise, each machine puts its
+own players that high over the elevator's node (a little apart, out of a
+vehicle first) once its structure BSP holds the elevator. Three seconds after
+every player is in, the host sends the elevator to its other end (powered,
+through its position group or the device's own), then again every that many
+seconds. While it moves, and the second after, every machine logs each tick
+where the node is and each player's height over it, with the elevator its
+biped has (c: found this tick), a: airborne, s: a support surface. A rider
+that falls through shows as a height that drops below 0 and stays down. */
+static long network_test_elevator_find(
+	short pick,
+	boolean list)
+{
+	struct object_iterator iterator;
+	struct machine_datum *machine;
+	short ordinal = 0;
+	long found = NONE;
+
+	object_iterator_new(&iterator, _object_mask_machine, 0);
+	while ((machine = (struct machine_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		struct machine_definition *definition = machine_definition_get(machine->definition_index);
+		short node_index = definition->machine.elevator_node_index;
+
+		if (!TEST_FLAG(definition->machine.flags, _machine_is_elevator_bit) || node_index < 0 ||
+			node_index >= machine->object.node_matrices.size / (short)sizeof(real_matrix4x3))
+		{
+			continue;
+		}
+		if (list)
+		{
+			real_point3d const *node = &object_get_node_matrix(iterator.index, node_index)->position;
+
+			platform_log("network test: elevator %d: object %d %s at (%.2f %.2f %.2f) node (%.2f %.2f %.2f) "
+				"position %.3f power %.2f group %d%s", ordinal, (int)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index),
+				tag_get_name(machine->definition_index), machine->object.position.x, machine->object.position.y,
+				machine->object.position.z, node->x, node->y, node->z, machine->device.position,
+				machine->device.power, machine->device.position_group_index,
+				scenario_leaf_index_from_point(node) == NONE ? " (outside this BSP)" : "");
+		}
+		if (ordinal == pick)
+			found = iterator.index;
+		ordinal++;
+	}
+	return found;
+}
+
+static void network_test_elevator(
+	void)
+{
+	long interval = MAX(TICKS_PER_SECOND * 5, (long)(network_test.elevator_interval * TICKS_PER_SECOND));
+	long now = game_time_get();
+	long elevator_index;
+	struct machine_datum *machine;
+	struct machine_definition *definition;
+	real_point3d const *node;
+
+	if (now < 2 * TICKS_PER_SECOND)
+		return;
+	/* (the level's opening cutscene skipped first, every machine voting, as
+	the skip key does: the skip reverts the game to the cutscene's start) */
+	if (cinematic_in_progress())
+	{
+		if (network_test.mode == _network_test_host || network_coop_skip_offered())
+			network_coop_vote_skip();
+		return;
+	}
+	/* (and the scripts given five seconds after it, which may switch the
+	structure BSP themselves) */
+	if (network_test.elevator_settle_tick == NONE)
+		network_test.elevator_settle_tick = now + 5 * TICKS_PER_SECOND;
+	if (now < network_test.elevator_settle_tick)
+		return;
+	if (network_test.elevator_structure_bsp != -2 && !network_test.elevator_structure_bsp_set)
+	{
+		network_test.elevator_structure_bsp_set = TRUE;
+		network_test.elevator_ready_tick = now + 2 * TICKS_PER_SECOND;
+		if (network_test.mode == _network_test_host)
+		{
+			/* (-1: the structure BSP that holds the elevator's node, each tried) */
+			if (network_test.elevator_structure_bsp < 0)
+			{
+				short structure_bsp_index;
+
+				for (structure_bsp_index = 0;
+					structure_bsp_index < global_scenario_get()->structure_bsp_references.count;
+					structure_bsp_index++)
+				{
+					long found;
+
+					scenario_switch_structure_bsp(structure_bsp_index);
+					found = network_test_elevator_find(network_test.elevator_pick, FALSE);
+					if (found != NONE)
+					{
+						struct machine_datum *found_machine = (struct machine_datum *)object_get(found);
+						struct machine_definition *found_definition = machine_definition_get(found_machine->definition_index);
+
+						if (scenario_leaf_index_from_point(&object_get_node_matrix(found,
+							found_definition->machine.elevator_node_index)->position) != NONE)
+						{
+							network_test.elevator_structure_bsp = structure_bsp_index;
+							break;
+						}
+					}
+				}
+				if (network_test.elevator_structure_bsp < 0)
+					network_test.elevator_structure_bsp = 0;
+			}
+			scenario_switch_structure_bsp(network_test.elevator_structure_bsp);
+			ai_scripting_erase_all();
+			platform_log("network test: elevator: structure BSP %d, the AI erased", network_test.elevator_structure_bsp);
+		}
+		return;
+	}
+	if (now < network_test.elevator_ready_tick)
+		return;
+	if (!network_test.elevators_listed)
+		platform_log("network test: elevator: structure BSP %d of %d", global_structure_bsp_index_get(),
+			(int)global_scenario_get()->structure_bsp_references.count);
+	elevator_index = network_test_elevator_find(network_test.elevator_pick, !network_test.elevators_listed);
+	network_test.elevators_listed = TRUE;
+	if (elevator_index == NONE)
+		return;
+	machine = (struct machine_datum *)object_get_and_verify_type(elevator_index, _object_mask_machine);
+	definition = machine_definition_get(machine->definition_index);
+	node = &object_get_node_matrix(elevator_index, definition->machine.elevator_node_index)->position;
+
+	/* (each machine's own players onto it, once its structure BSP holds the
+	elevator: out of a vehicle first, as a level may start in one) */
+	if (network_test.elevator_rise != 0.0f && !network_test.elevator_riders_placed &&
+		scenario_leaf_index_from_point(node) != NONE)
+	{
+		short local_player_index;
+		boolean waiting = FALSE;
+
+		for (local_player_index = 0; local_player_index < MAXIMUM_LOCAL_PLAYERS; local_player_index++)
+		{
+			long player_index = local_player_get_player_index(local_player_index);
+			struct player_datum *player = player_index != NONE ? player_get(player_index) : NULL;
+			real_point3d position;
+
+			if (!player)
+				continue;
+			if (player->unit_index == NONE)
+			{
+				waiting = TRUE;
+				continue;
+			}
+			if (object_get(player->unit_index)->object.parent_object_index != NONE)
+			{
+				unit_exit_seat_end(player->unit_index);
+				waiting = TRUE;
+				continue;
+			}
+			position = *node;
+			position.x += 0.6f * (real)(DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) % 4) - 0.9f;
+			position.z += network_test.elevator_rise;
+			object_set_position(player->unit_index, &position, NULL, NULL);
+			platform_log("network test: elevator: local player %d put at (%.2f %.2f %.2f)", local_player_index,
+				position.x, position.y, position.z);
+		}
+		if (!waiting)
+			network_test.elevator_riders_placed = TRUE;
+	}
+
+	/* (the ride starts once every player is in the game, and this machine's
+	own on the elevator) */
+	if (network_test.elevator_start_tick == NONE)
+	{
+		struct data_iterator iterator;
+		struct player_datum *player;
+
+		if (network_test.elevator_rise != 0.0f && !network_test.elevator_riders_placed)
+			return;
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (player->unit_index == NONE)
+				return;
+		}
+		network_test.elevator_start_tick = now;
+		platform_log("network test: elevator: every player is in, tick %ld", now);
+	}
+
+	/* (the host: to its other end, each interval) */
+	if (network_test.mode == _network_test_host && now >= network_test.elevator_start_tick + 3 * TICKS_PER_SECOND &&
+		(network_test.elevator_sent_tick == NONE || now - network_test.elevator_sent_tick >= interval))
+	{
+		network_test.elevator_sent_tick = now;
+		real target = machine->device.position < 0.5f ? 1.0f : 0.0f;
+		real power = machine->device.power;
+		boolean sent;
+
+		/* (powered, whatever the level's scripts left it at) */
+		if (power < 1.0f)
+			device_set_power(elevator_index, 1.0f);
+		sent = machine->device.position_group_index != NONE ?
+			device_group_set_desired_value(machine->device.position_group_index, target) :
+			device_set_desired_position(elevator_index, target);
+
+		platform_log("network test: elevator: tick %ld sent to %.0f%s (power was %.2f)", now, target,
+			sent ? "" : " (refused)", power);
+	}
+
+	/* (its riders each tick while it moves, and the second after) */
+	if (machine->device.position_velocity != 0.0f)
+		network_test.elevator_logged_tick = now + TICKS_PER_SECOND;
+	if (now <= network_test.elevator_logged_tick)
+	{
+		struct data_iterator iterator;
+		struct player_datum *player;
+		char line[1024];
+		int length = 0;
+
+		line[0] = 0;
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			struct biped_datum *biped = player->unit_index != NONE ?
+				(struct biped_datum *)object_try_and_get_and_verify_type(player->unit_index, _object_mask_biped) : NULL;
+
+			if (!biped)
+				continue;
+			network_test_append(line, (int)sizeof(line), &length, " p%ld %.3f/%+.3f e%d%s%s%s",
+				(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), biped->object.position.z,
+				biped->object.position.z - node->z,
+				biped->biped.elevator_object_index == NONE ? -1 :
+					(int)DATUM_INDEX_TO_ABSOLUTE_INDEX(biped->biped.elevator_object_index),
+				biped->biped.elevator_ticks == 60 ? "c" : "",
+				TEST_FLAG(biped->biped.flags, _biped_airborne_bit) ? "a" : "",
+				biped->biped.support_surface_index != NONE ? "s" : "");
+		}
+		platform_log("network test: elevator: tick %ld position %.4f node %.3f%s", now, machine->device.position,
+			node->z, line);
+	}
+}
+
 /* debug.network_test_camouflage: every player keeps active camouflage from
 then, for 20 seconds (as cheat_active_camouflage gives it) */
 static void network_test_camouflage(
@@ -1511,6 +2230,37 @@ static void network_test_melee(
 }
 
 #ifdef HALO_GAME_BROWSER
+/* debug.network_test_kill's kill, credited to the player: the game's own (its
+falling damage, killing at once), or with a level whose globals have none
+(a Halo 2 level made in memory), the first damage effect killing at once */
+static void network_test_kill(
+	long unit_index,
+	long player_index)
+{
+	struct tag_iterator tags;
+	struct damage_data damage;
+	struct player_datum *player = player_get(player_index);
+	long damage_index;
+
+	void network_damage_host_kill_for_player(long object_index, long player_index);
+	void network_damage_host_deal_for_player(struct damage_data *damage, long object_index);
+
+	/* (the host deals a client's player's damage only as that client's report: this is dealt as one) */
+	network_damage_host_kill_for_player(unit_index, player_index);
+	if (TEST_FLAG(object_get(unit_index)->object.damage_flags, _object_dead_bit))
+		return;
+	tag_iterator_new(&tags, 'jpt!');
+	if ((damage_index = tag_iterator_next(&tags)) == NONE)
+		return;
+	damage_data_new(&damage, damage_index);
+	damage.scale = 1.0f;
+	SET_FLAG(damage.flags, _damage_kill_instantly_bit, TRUE);
+	damage.owner_player_index = player_index;
+	damage.owner_object_index = player->unit_index;
+	damage.owner_team_index = (short)player->team_index;
+	network_damage_host_deal_for_player(&damage, unit_index);
+}
+
 /* debug.network_test_password: the host's game's password, as Server Setup's
 PASSWORD sets it (its invite link a locked one); a joining machine's, typed
 as the password dialog would once its locked invite asks for it
@@ -1831,6 +2581,15 @@ void network_test_update(
 #endif
 	if (network_test.melee_interval > 0.0f && game_in_progress() && !main_menu_loaded)
 		network_test_melee();
+	if (network_test.shoot_flight && game_in_progress() && !main_menu_loaded)
+		network_test_land_shots();
+	/* (once a tick: the elevator's riders are logged tick by tick) */
+	if (network_test.elevator_interval > 0.0f && game_in_progress() && !main_menu_loaded &&
+		game_time_get() != network_test.elevator_ticked)
+	{
+		network_test.elevator_ticked = game_time_get();
+		network_test_elevator();
+	}
 	if (game_in_progress() && !main_menu_loaded && game_time_get() - network_test.logged_time >= TICKS_PER_SECOND)
 	{
 		network_test.logged_time = game_time_get();
@@ -1839,6 +2598,13 @@ void network_test_update(
 			network_test.split_leave_seconds > 0.0f)
 		{
 			network_test_split_update();
+		}
+		/* (debug.network_test_shoot_weapon: the host gives the last player
+		that weapon, lying about, while they carry none) */
+		if (network_test.mode == _network_test_host && network_test.shoot_interval > 0.0f && network_test.shoot_weapon[0] &&
+			!network_test_last_player_carries(network_test.shoot_weapon))
+		{
+			network_test_second_weapon(network_test.shoot_weapon);
 		}
 		if (network_test.shoot_interval > 0.0f &&
 			game_time_get() % MAX(1, (long)(network_test.shoot_interval * TICKS_PER_SECOND)) < TICKS_PER_SECOND)
@@ -1873,7 +2639,7 @@ void network_test_update(
 			if (network_test.mode == _network_test_host && game_time_get() >= pickup_time - 3 * TICKS_PER_SECOND &&
 				game_time_get() - (pickup_time - 3 * TICKS_PER_SECOND) < TICKS_PER_SECOND)
 			{
-				network_test_second_weapon();
+				network_test_second_weapon(NULL);
 			}
 
 			if (game_time_get() >= pickup_time && game_time_get() - pickup_time < TICKS_PER_SECOND)
@@ -1972,6 +2738,39 @@ void network_test_update(
 					game_time_get() < approach_time + 4 * TICKS_PER_SECOND);
 			}
 		}
+		/* debug.network_test_enemy_entry: the first player drives, the last
+		gets in beside them 5 seconds on (the button held for six), and
+		8 seconds after that every machine says where the last player is */
+		if (network_test.enemy_entry_time > 0.0f)
+		{
+			long drive_time = (long)(network_test.enemy_entry_time * TICKS_PER_SECOND);
+			long approach_time = drive_time + 5 * TICKS_PER_SECOND;
+			long result_time = approach_time + 8 * TICKS_PER_SECOND;
+
+			if (network_test.mode == _network_test_host && game_time_get() >= drive_time &&
+				game_time_get() - drive_time < TICKS_PER_SECOND)
+			{
+				network_test_enemy_entry_drive();
+			}
+			/* (again 2 and 4 seconds on while the last player is still out: a
+			stand that slid off the entrance) */
+			if ((game_time_get() >= approach_time && game_time_get() - approach_time < TICKS_PER_SECOND) ||
+				(network_test.enemy_entry_vehicle != NONE &&
+					((game_time_get() >= approach_time + 2 * TICKS_PER_SECOND &&
+						game_time_get() - approach_time - 2 * TICKS_PER_SECOND < TICKS_PER_SECOND) ||
+					(game_time_get() >= approach_time + 4 * TICKS_PER_SECOND &&
+						game_time_get() - approach_time - 4 * TICKS_PER_SECOND < TICKS_PER_SECOND))))
+			{
+				network_test_enemy_entry_approach();
+			}
+			if (network_test.mode == _network_test_join)
+			{
+				test_input_hold_action(game_time_get() >= approach_time + TICKS_PER_SECOND &&
+					game_time_get() < approach_time + 7 * TICKS_PER_SECOND);
+			}
+			if (game_time_get() >= result_time && game_time_get() - result_time < TICKS_PER_SECOND)
+				network_test_enemy_entry_result();
+		}
 		/* debug.network_test_pause: the first player's pause menu opened
 		that many seconds in, as START opens it (to see it) */
 		if (network_test.pause_time > 0.0f && !network_test.paused &&
@@ -2023,8 +2822,10 @@ void network_test_update(
 			}
 		}
 		/* debug.network_test_kill: the host kills the last player every so
-		often, to test deaths and respawns reaching the clients */
-		if (network_test.mode == _network_test_host && network_test.kill_interval > 0.0f &&
+		often, to test deaths and respawns reaching the clients (a dedicated
+		server's watch too) */
+		if ((network_test.mode == _network_test_host || network_test.mode == _network_test_watch) &&
+			network_test.kill_interval > 0.0f &&
 			game_time_get() % MAX(1, (long)(network_test.kill_interval * TICKS_PER_SECOND)) < TICKS_PER_SECOND)
 		{
 			struct data_iterator iterator;
@@ -2048,7 +2849,7 @@ void network_test_update(
 			{
 				/* killed by the first player: a kill that scores */
 				platform_log("network test: the first player kills the last");
-				damage_kill_object_for_player(last->unit_index, first_index);
+				network_test_kill(last->unit_index, first_index);
 				/* and picks up a weapon lying about, and two grenades of each kind */
 				{
 					struct object_iterator objects;
@@ -2117,6 +2918,9 @@ void network_test_update(
 			if (network_test.map_entry + 1 < network_test_map_count())
 				network_test.map_entry++;
 			network_test.started = FALSE;
+			/* (and its start, if the lobby holds it, asked again as the
+			first game's was: a team game waits for a player on each team) */
+			network_test.played = FALSE;
 			network_test.map_set = FALSE;
 			network_test.setup_seconds = 0.0f;
 			network_test.menu_seconds = 0.0f;
@@ -2166,20 +2970,44 @@ void network_test_update(
 				exit(2);
 			}
 			main_set_multiplayer_map_name(map);
-			/* (a map pack's own menus, SPV3's, have no lobby screen for the
-			fast setup to open, and it went back to the main menu without a
-			server: the server is made as it makes it, without the screen,
-			which the test doesn't need) */
-			if (tag_loaded(UI_WIDGET_DEFINITION_TAG, pc_menus_screen(
-				"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen")) != NONE)
+			if (network_test.local)
 			{
-				player_ui_fast_setup_network_server();
+				/* as Multiplayer, Split Screen does (split_screen_game_initialize),
+				on the split screen lobby the menus open */
+				ui_widgets_close_all();
+				dispose_global_network_game_server();
+				dispose_global_network_game_client();
+				network_game_accept_remote_connections(FALSE);
+				game_engine_playlist_initialize();
+				if (create_global_network_game_server())
+				{
+					game_engine_playlist_begin();
+					game_connection_set(_game_connection_network_server);
+				}
+				if (!global_network_game_client_get())
+					create_global_network_game_client();
+				ui_widget_load_by_name_or_tag(
+					"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\pregame\\splitscreen_pregame_wrapper_normal",
+					NONE, NULL, NONE, NONE, NONE, NONE);
+				platform_log("network test: a local game on %s", map);
 			}
-			else if (network_test_server_without_lobby())
+			else
 			{
-				platform_log("network test: these menus have no lobby screen; hosted without one");
+				/* (a map pack's own menus, SPV3's, have no lobby screen for the
+				fast setup to open, and it went back to the main menu without a
+				server: the server is made as it makes it, without the screen,
+				which the test doesn't need) */
+				if (tag_loaded(UI_WIDGET_DEFINITION_TAG,
+					"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen") != NONE)
+				{
+					player_ui_fast_setup_network_server();
+				}
+				else if (network_test_server_without_lobby())
+				{
+					platform_log("network test: these menus have no lobby screen; hosted without one");
+				}
+				platform_log("network test: hosting %s", map);
 			}
-			platform_log("network test: hosting %s", map);
 			/* (tests: HALO_NETWORK_TEST_SPLITSCREEN=1 makes the hosted game a
 			split screen one - no remote machines -, the multiplayer bots'
 			game, mpbots_lobby.c) */
@@ -2210,6 +3038,10 @@ void network_test_update(
 				char path[128];
 				char variant_name[64];
 				struct game_variant variant;
+#ifdef HALO_GAME_BROWSER
+				struct game_variant_options file_options;
+				byte file_modes[16];
+#endif
 
 				/* (a level of its own path, else a multiplayer map's name;
 				one not installed here skipped) */
@@ -2258,6 +3090,17 @@ void network_test_update(
 					network_game_server_change_map_name(global_network_game_server_get(), path);
 					/* the variant, as picking the game settings does */
 					variant = *game_engine_get_variant_by_name(&variant, variant_name);
+#ifdef HALO_GAME_BROWSER
+					/* ("file:<name>": the save folder's game type file
+					gametypes/<name>.toml, with its PC and further options,
+					given once the variant is below) */
+					if (!strncmp(variant_name, "file:", 5) &&
+						!gametype_files_read_game(variant_name + 5, &variant, &file_options, file_modes))
+					{
+						platform_log("network test: no game type file %s", variant_name + 5);
+						exit(2);
+					}
+#endif
 #ifdef HALO_HALO2
 					/* (Halo 2 mode: Halo 2's menu asks for Juggernaut, which the names
 					above don't hold - it came back an empty variant, a game with no
@@ -2276,6 +3119,11 @@ void network_test_update(
 						variant.universal_variant.score_to_win = network_test.score_to_win;
 					player_ui_set_game_variant(&variant);
 #ifdef HALO_GAME_BROWSER
+					if (!strncmp(variant_name, "file:", 5))
+					{
+						player_ui_set_game_variant_options(&file_options);
+						player_ui_set_game_mode_options(file_modes);
+					}
 					/* (a game modes layer built-in: its PC options and further
 					options too, as choosing it in the menus gives them) */
 					{
@@ -2335,6 +3183,16 @@ void network_test_update(
 				platform_log("network test: the lobby's map changed to %s", network_test.lobby_map);
 				network_test.setup_seconds = 0.0f;
 			}
+			/* (debug.network_test_enemy_entry_rule: the host hosts the rule,
+			on for every round, as a dedicated server's override does: 45
+			advertised, the round's bit, and the admission) */
+			if (network_test.enemy_entry_rule && !network_test.enemy_entry_rule_set && global_network_game_server_get() &&
+				network_test.map_set)
+			{
+				network_test.enemy_entry_rule_set = TRUE;
+				opence_wire_host_configure(1, 1, 1);
+				platform_log("network test: enemy vehicle entry on for the round");
+			}
 			if (network_test.setup_seconds >= network_test.start_delay && network_test.map_set &&
 				(!network_test.lobby_map[0] || network_test.lobby_map_set))
 			{
@@ -2352,7 +3210,15 @@ void network_test_update(
 			network_test.setup_seconds += seconds;
 			if (network_test.setup_seconds >= 5.0f)
 			{
+				extern boolean server_needs_more_teams(struct network_game_server *server);
+
 				network_test.setup_seconds = 0.0f;
+				/* (a team game the lobby holds for want of a team: the
+				host's player takes the other team from the client's, as a
+				player would; an OpenCE client's player may end up on the
+				host's team after its own team change) */
+				if (server_needs_more_teams(global_network_game_server_get()) && network_game_client_set_team(NONE))
+					platform_log("network test: the host's player changes team, for a team on each side");
 				network_game_client_request_immediate_start();
 				platform_log("network test: starting the game again");
 			}
@@ -2384,7 +3250,7 @@ void network_test_update(
 			network_test.joined = TRUE;
 			ui_widgets_close_all();
 			ui_widget_load_by_name_or_tag(
-				pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"),
+				"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
 				NONE, NULL, NONE, NONE, NONE, NONE);
 			platform_log("network test: joining");
 		}
@@ -2394,6 +3260,21 @@ void network_test_update(
 			if (network_test.joined_seconds >= 3.0f && global_network_game_client_get())
 			{
 				network_test.player_added = TRUE;
+				/* (a map pack's own menus, SPV3's, have no pregame screen to
+				ask for the players: they are added as it adds them) */
+				if (tag_loaded(UI_WIDGET_DEFINITION_TAG,
+					"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen") == NONE)
+				{
+					short controller;
+
+					for (controller = 0; controller < network_test.local_players; controller++)
+					{
+						if (network_game_client_add_player(global_network_game_client_get(), controller))
+							network_test.local_players_added++;
+					}
+					platform_log("network test: these menus have no lobby screen; %d player(s) added without one",
+						network_test.local_players_added);
+				}
 				/* (the probe: as OpenCE's client asks for a package it lacks,
 				in the lobby; the host's answer is in its log and ours) */
 				if (network_test.mcc_request && !network_test.mcc_requested)
@@ -2408,8 +3289,18 @@ void network_test_update(
 		else if (network_test.player_added && !network_test.team_set)
 		{
 			network_test.joined_seconds += seconds;
+			/* (HALO_NETWORK_TEST_JOIN_TEAM: that team instead, 0 or 1) */
 			if (network_test.joined_seconds >= 5.0f)
-				network_test.team_set = network_game_client_set_team(NONE);
+			{
+				char const *join_team = getenv("HALO_NETWORK_TEST_JOIN_TEAM");
+
+				/* (a split screen joining a host with no player of its own, a
+				dedicated server: its players on both teams) */
+				if (network_test.local_players > 1 && !join_team)
+					network_test.team_set = network_game_client_split_teams();
+				else
+					network_test.team_set = network_game_client_set_team(join_team ? (char)atoi(join_team) : NONE);
+			}
 		}
 		break;
 	}

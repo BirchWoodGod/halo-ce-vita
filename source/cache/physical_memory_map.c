@@ -65,7 +65,15 @@ typedef char physical_memory_tag_cache_below_game_state[
 port/linux/game/stubbs_mode.c) */
 #include "stubbs_mode.h"
 #define TAG_CACHE_BASE_ADDRESS stubbs_mode_tag_cache_base(0x803A6000)
+/* port: (the Shadowrun prototype's: both builds' caches, its game state
+above them, and each map's cache at its build's address) */
+#define TAG_CACHE_REGION_SIZE stubbs_mode_tag_cache_region_size(TAG_CACHE_MAXIMUM_SIZE)
+#define TAG_CACHE_MAP_OFFSET stubbs_mode_tag_cache_offset()
+#undef GAME_STATE_BASE_ADDRESS
+#define GAME_STATE_BASE_ADDRESS stubbs_mode_game_state_base(HALO_PORT_GAME_STATE_BASE_ADDRESS)
 #else
+#define TAG_CACHE_REGION_SIZE TAG_CACHE_MAXIMUM_SIZE
+#define TAG_CACHE_MAP_OFFSET 0
 #define TAG_CACHE_BASE_ADDRESS 0x803A6000
 #endif
 #ifndef HALO_XBOX_CONSOLE
@@ -152,8 +160,8 @@ void physical_memory_allocate(
 
 	/* port: (room for the largest a released build's maps use:
 	physical_memory_map.h) */
-	physical_memory_map_globals.tag_cache_base_address = XPhysicalAlloc(TAG_CACHE_MAXIMUM_SIZE, TAG_CACHE_BASE_ADDRESS & 0x7FFFFFFF, 0, PAGE_READWRITE);
-	PHYSICAL_MEMORY_LOG("tag cache", TAG_CACHE_MAXIMUM_SIZE, physical_memory_map_globals.tag_cache_base_address);
+	physical_memory_map_globals.tag_cache_base_address = XPhysicalAlloc(TAG_CACHE_REGION_SIZE, TAG_CACHE_BASE_ADDRESS & 0x7FFFFFFF, 0, PAGE_READWRITE);
+	PHYSICAL_MEMORY_LOG("tag cache", TAG_CACHE_REGION_SIZE, physical_memory_map_globals.tag_cache_base_address);
 #ifdef HALO_64BIT
 #line 50 "c:\\halo\\SOURCE\\cache\\physical_memory_map.c"
 	match_assert(__FILE__, __LINE__, XBOX_ADDRESS(physical_memory_map_globals.tag_cache_base_address)==TAG_CACHE_BASE_ADDRESS);
@@ -188,7 +196,7 @@ void physical_memory_verify(
 	unsigned long page_status;
 
 	for (address = physical_memory_map_globals.tag_cache_base_address;
-		address < (byte *)physical_memory_map_globals.tag_cache_base_address + TAG_CACHE_MAXIMUM_SIZE;
+		address < (byte *)physical_memory_map_globals.tag_cache_base_address + TAG_CACHE_REGION_SIZE;
 		address += 0x1000)
 	{
 		page_status = XQueryMemoryProtect(address);
@@ -232,7 +240,9 @@ void *physical_memory_get_game_state_base_address(
 void *physical_memory_get_tag_cache_base_address(
 	void)
 {
-	return physical_memory_map_globals.tag_cache_base_address;
+	if (!physical_memory_map_globals.tag_cache_base_address)
+		return NULL;
+	return (byte *)physical_memory_map_globals.tag_cache_base_address + TAG_CACHE_MAP_OFFSET;
 }
 
 void *physical_memory_get_texture_cache_base_address(

@@ -24,6 +24,7 @@ h2_build_heap.h) */
 #undef malloc
 #undef free
 #undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 #define H2_BUILD_HEAP_WRAP
 #include "h2_build_heap.h"
 

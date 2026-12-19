@@ -55,6 +55,14 @@ HALO_CONSOLE_MAP_LIST_TEXT
 	the original Xbox's 12288 (24 KB for its 128 rows; a row past it keeps
 	its names but not its description, and one without room for its names
 	is left out, both logged). Without it, room for every row's longest
+HALO_CONSOLE_MAP_SWAP_CACHE
+	a big-endian console's copies of each map's tags and structure BSPs as
+	they were swapped to its byte order, kept on its drive the first time
+	the map loads and read in place of the map's on later loads, which then
+	swap nothing (port/console/include/map_swap_cache.h, defined by the
+	console's port; console.map_swap_cache, off by default). A copy that
+	does not match its map, the swap code's version or its own hash is not
+	used, and the map is read and swapped as without it
 HALO_CONSOLE_NO_GUIDE
 	no Guide (port/linux/game/guide.c, over any screen) and no presence
 	sent to the site (browser.c, network.share_presence), their settings
@@ -103,6 +111,24 @@ HALO_CONSOLE_MAP_LOAD_HOOKS
 	scenario_load) and that compiles its shaders under the loading screen,
 	which waits for them (d3d8_gl_map_loading, d3d8_gl_map_progress,
 	d3d8_gl_map_waiting, from game_precache_new_map)
+HALO_CONSOLE_LOAD_TIMING
+	where a map load spends its time, a few lines in the log for each load
+	(port/console/game/map_load_timing.c): the copy into the cache file and
+	its reads, unpacking and writes, the scenario's load, the game's start,
+	the first frame, and the cache file's reads in the first seconds of
+	play. Times only. The Xbox 360's
+HALO_CONSOLE_COPY_OVERLAP
+	a map's copy into its cache file (cache_files_decompress_windows.c)
+	reads its map ahead and writes the cache file behind, on threads of
+	the platform layer's own (port/linux/src/xbox_files.c), so the drive's
+	reads and writes overlap the unpacking; the cleared header is on the
+	drive before the new map is written, and the map before its header.
+	The Xbox 360's, where the copy's reads, unpacking and writes took turns
+HALO_CONSOLE_CACHE_FILES_BY_USE
+	a map loaded from its cache file has the file's date set to now
+	(cache_files_precache_map_used), so a new map is copied over the cache
+	file used longest ago, not the one copied longest ago: a map played
+	again and again stays in its cache file. The Xbox 360's
 HALO_CONSOLE_STATUS_LINE
 	terminal_status_printf: one console line kept on screen and rewritten
 	(source/interface/terminal.c)
@@ -289,6 +315,12 @@ HALO_CONSOLE_MISSING_MAPS_SCREEN
 	(source/interface/missing_maps_screen.c), with the folder it looked in
 	and the maps it needs, until the player quits to the system's menu.
 	The menus' error screen is in ui.map itself. Every console
+HALO_CONSOLE_MAP_FOLDERS
+	the console's own layout of the data folder: maps, maps_ce, maps_<pack>
+	and the rest each in the data root, as the game's paths name them,
+	never the desktops' assets_<game> folders (port/linux/game/
+	game_assets.h), and no move into them at the first start
+	(xbox_files.c). Every console
 HALO_CONSOLE_APP_CERTIFICATES
 	a console whose own certificate authorities are too old for today's
 	servers: the app's bundle, which its launch script names in
@@ -516,6 +548,51 @@ HALO_CONSOLE_CLIENT_GUARD_TICKS
 	(dead bodies settling, a join into a busy game) runs two a frame and the
 	game jumps to the host's clock, instead of five a frame at three frames
 	a second. Hosts, local games and films never have the guard
+HALO_CONSOLE_CLIENT_RELAX_BUDGET
+	the most dead bodies a network client lets settle onto the ground in a
+	tick (the limp body's relaxation, biped_update_dead, source/units/
+	bipeds.c); the others wait their turn, holding their pose, and settle
+	in the next ticks. Each body still takes every step it would have, so
+	it ends in the same pose. The original Xbox's is 8: a join into a busy
+	game had about 60 bodies settling at once there, most of a 64 ms tick
+	(#2012). Hosts, local games and films let every body settle at once, as
+	the game does, and so does a client without it
+HALO_CONSOLE_NETWORK_COOP
+	network co-op on a console without the desktop's game browser: the
+	Multiplayer menu's ONLINE CO-OP hosts the campaign (ui_widget.c), Select
+	Map listing the campaign's levels alone and the level chosen going
+	straight to the lobby, and the console's lists keep co-op games
+	(network_client_message_handler.c). The port builds the co-op layer
+	(port/linux/game/network_coop.c and the coop_*.c beside it). The
+	original Xbox turns it on from its compile line (warthog-xbox's build)
+HALO_CONSOLE_COOP_PLAYERS
+	the most players of a network co-op game this console plays: a game it
+	hosts takes no more (network_server_manager.c), and it does not join
+	one that has as many already, or stays in one that grows past it
+	(network_client_message_handler.c). The original Xbox's is 4, for its
+	64 MB. Without it a co-op game takes as many as its host says (16 by
+	default)
+HALO_CONSOLE_COOP_HEAP
+	network co-op's large tables taken from the heap when a co-op game
+	first needs them and given back at the next game's start, instead of
+	held from the start for everything a map can hold (about 250 KB on the
+	original Xbox, which its multiplayer, with no AI and no co-op, keeps for
+	joining): the host's device groups and its record of what it last sent
+	of each object (network_coop.c), grown to the highest object index the
+	level uses, and the AI sync's actors (network_actors.c), grown to as
+	many as it drives at once. A co-op game that finds no room plays on
+	without what didn't fit, logged
+HALO_CONSOLE_TRANSIENT_TABLES
+	working tables a console keeps only while they are used instead of
+	holding them for good: the map families' list of the files found as a
+	folder is listed, from the heap (map_families.c, 16 KB), and the
+	distributed netcode's buffers for a message widened or narrowed to the
+	game's wire, on the stack of the call that uses them
+	(network_distributed.c, 12 KB)
+HALO_CONSOLE_NO_COOP_ENEMIES
+	no extra enemies for co-op's players on a host of this console
+	(coop_enemies.h's answers, without coop_enemies.c): the level's own, as
+	the original Xbox, which has no network.coop_enemies_mode, plays them
 HALO_CONSOLE_SERVER_CLOSE_GRACE
 	the original game's one-second wait when a hosted game ends, before the
 	host's transport closes (network_game_server_dispose, source/
@@ -638,6 +715,7 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_SERVER_CLOSE_GRACE 1
 #define HALO_CONSOLE_HOST_PLAYERS 16
 #define HALO_CONSOLE_CLIENT_GUARD_TICKS 2
+#define HALO_CONSOLE_CLIENT_RELAX_BUDGET 8
 #define HALO_CONSOLE_ANAMORPHIC_SCREEN 1
 #define HALO_CONSOLE_FRAME_RATE 1
 #define HALO_CONSOLE_VIEW_INTERPOLATION 1
@@ -648,6 +726,7 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
 #define HALO_CONSOLE_POINT_LEAF_CELLS 256
+#define HALO_CONSOLE_TRANSIENT_TABLES 1
 #define HALO_CONSOLE_NO_CE_GEARBOX_MAPS 1
 #define HALO_CONSOLE_RENDER_CACHES 1
 #define HALO_CONSOLE_SAFE_SAVES 1
@@ -705,6 +784,10 @@ larger maps take a campaign map's there as well) */
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
 #define HALO_CONSOLE_RENDER_CACHES 1
 #define HALO_CONSOLE_SAFE_SAVES 1
+#define HALO_CONSOLE_MAP_SWAP_CACHE 1
+#define HALO_CONSOLE_LOAD_TIMING 1
+#define HALO_CONSOLE_COPY_OVERLAP 1
+#define HALO_CONSOLE_CACHE_FILES_BY_USE 1
 /* (its shadow maps: 512x512 at most, beside the screen in its 10 MB of EDRAM;
 d3d8_gl.c) */
 #define HALO_CONSOLE_SHADOW_MAP_MAXIMUM 512
@@ -734,6 +817,13 @@ the larger one */
 #if (defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
 	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE)) && !defined(HALO_CONSOLE_XBOX_TAG_CACHE)
 #define HALO_CONSOLE_XBOX_TAG_CACHE 1
+#endif
+
+/* the data folder's own layout (game_assets.h): every console; the desktops,
+Android and the dedicated server keep their files in assets_<game> */
+#if (defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE)) && !defined(HALO_CONSOLE_MAP_FOLDERS)
+#define HALO_CONSOLE_MAP_FOLDERS 1
 #endif
 
 /* the plain missing maps screen (missing_maps_screen.c): every console; the
@@ -845,8 +935,8 @@ leave it out with the rest of HALO_CONSOLE_NO_DELTA_IDENTITY */
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_IDENTITY)
 #define HALO_DELTA_PEER_IDENTITY 1
 #endif
-/* a verified developer's blue flame (port/linux/game/developer_flames.c,
-display.developer_flames): the builds that check verified names in games and
+/* the flame on a verified tester's, developer's or project lead's helmet
+(port/linux/game/developer_flames.c, display.developer_flames): the builds that check verified names in games and
 draw them. The consoles don't offer verified names yet, so they have no card
 to draw one from, and leave it out with HALO_CONSOLE_NO_DELTA_IDENTITY; the
 dedicated server draws nothing */

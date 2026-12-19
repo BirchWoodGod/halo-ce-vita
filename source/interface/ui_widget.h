@@ -69,6 +69,10 @@ enum
 /* MCC menu actions use level names from their independent catalog. */
 boolean ui_widget_port_mcc_multiplayer_map_choose(char const *level_name);
 boolean ui_widget_port_mcc_cooperative_level_choose(char const *level_name, short difficulty);
+/* port: a text box shown in the port's words in place of its string list's
+(NULL: its own again); clear: its own again, if it was this box's */
+void ui_widget_port_text_override_set(struct widget_instance *box, wchar_t const *text);
+void ui_widget_port_text_override_clear(struct widget_instance *box);
 
 boolean event_controller_index_compatible_with_widget(
 	struct event_record const *event,
@@ -238,10 +242,6 @@ struct widget_instance *ui_widget_load_by_name_or_tag(
 	long invoking_widget_tag,
 	long focused_child_parent_widget_tag,
 	short focused_child_index);
-/* port: the screen the engine opens by name after a network game, or the
-PC menus' own where they are loaded (port/linux/game/menu_tags.c) */
-char const *pc_menus_screen(
-	char const *name);
 #ifdef HALO_GAME_BROWSER
 /* port: System Link's list when it ends with a DIRECT IP row (the
 Chupathingy menus'), NONE otherwise, and the DIRECT IP screen the row

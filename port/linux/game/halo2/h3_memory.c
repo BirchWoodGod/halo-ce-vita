@@ -28,9 +28,8 @@ void h3_level_spill_figures(unsigned long *held_kb, unsigned long *peak_kb);
 
 /* (the system's own open and read: this mode's fopen is the game's, which
 maps paths to its data folder - h2_port.h) */
+#include <unistd.h>
 extern int open(char const *path, int flags, ...);
-extern int read(int fd, void *buffer, unsigned int size);
-extern int close(int fd);
 
 /* a /proc file read whole (NUL-ended) into buffer; FALSE if not */
 static int h3m_read(char const *path, char *buffer, unsigned long size)

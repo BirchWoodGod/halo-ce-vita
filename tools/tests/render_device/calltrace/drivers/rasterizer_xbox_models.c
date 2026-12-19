@@ -348,6 +348,10 @@ void opensauce_shader_extensions_model_begin(struct shader const *shader)
 
 void opensauce_shader_extensions_model_end(void) { trace("opensauce_shader_extensions_model_end\n"); }
 
+/* (Halo's run: Stubbs mode off, so its hooks, stubbs_looks.c's, are never
+reached) */
+boolean stubbs_mode_active(void) { return FALSE; }
+
 void rasterizer_model_transparent_geometry_submit(struct shader *shader, short shader_permutation_index,
 	struct triangle_buffer const *triangle_buffer, long dynamic_triangle_buffer_index, long triangle_count,
 	struct vertex_buffer const *vertex_buffer, long dynamic_vertex_buffer_index, real_point3d const *centroid,

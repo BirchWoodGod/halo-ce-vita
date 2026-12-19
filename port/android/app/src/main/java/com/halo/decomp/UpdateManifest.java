@@ -22,8 +22,8 @@ import java.util.Map;
  * Android checks the list's signature where it has Ed25519 (Android 13 and
  * later); before that, the list's SHA-256 is checked and, as for every
  * update, Android installs the new app only when it is signed with the same
- * app key as the one installed. Nothing here needs Android, so its tests run
- * on a desktop Java (tools/test_update_manifest.py).
+ * app key as the one installed. Nothing here needs Android, so it runs
+ * on a desktop Java.
  *
  * The testing and nightly channels' feeds (update_manifest.h, the lists at
  * testing/updates.json and nightly/updates.json) are read as the desktop

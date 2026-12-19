@@ -18,10 +18,13 @@ card (its picture in its own shape, the map's name, the game type and the
 countdown), the rules (the score to win, the time limit, teams) and the
 menu of what this player can do.
 
-Three states, from what the game says:
+Four states, from what the game says:
 - hosted: this machine's server. START GAME lets the countdown run
   (CANCEL START holds it again), CHANGE MAP opens the Xbox's map select,
-  GAME SETUP the Chupathingy menus' setup, INVITE FRIENDS the Guide's party.
+  GAME SETUP the Chupathingy menus' setup, BOTS how many computer players
+  join (mpbots.count, each A one more, past 15 off; the bots' own rules,
+  mpbots_lobby.c, keep them to the room people leave), INVITE FRIENDS the
+  Guide's party.
 - joined: someone else's game. READY tells the host over Delta (lobby_ready:
   docs/delta/peer.md), CHANGE TEAM is the Xbox's swap, GAME DETAILS the rules.
   A host without Delta's READY (OpenCE's, an older build, the Xbox menus)
@@ -30,6 +33,15 @@ Three states, from what the game says:
   each of a split screen's players says READY on their own controller.
 - server: a dedicated server (a host machine with no player). As joined
   without READY: the server's own countdown decides.
+- local: split screen, this machine's game alone (over the Xbox's split
+  screen pregame screen). START GAME and BOTS as hosted; each player's row says
+  which player they are, X (or CHANGE TEAM) changes the team of the player
+  whose controller pressed it, CHANGE MAP opens split screen's map select
+  and GAME SETUP its game type and bots (GAME SETUP's own, without the
+  host's rows). A gamepad with no player joins with A
+  or START (on the profile no other player here has, else player 1's), a
+  guest's B takes them out, and player 1's B leaves for the Multiplayer
+  menu, which ends the game. No READY, INVITE FRIENDS or host's crown.
 
 The preview: a game under way is shown here before it is joined, from
 what the game list and the host's advertisement say (the roster, the map,
@@ -60,6 +72,7 @@ state with sample players over the main menu, for screenshots and tests.
 #ifdef HALO_GAME_BROWSER
 
 #include "cseries.h"
+#include "shadowrun_mode.h"
 #include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
 #include "input/input.h"
@@ -71,6 +84,7 @@ state with sample players over the main menu, for screenshots and tests.
 #include "tag_files/tag_groups.h"
 #include "game/game.h"
 #include "game/game_engine.h"
+#include "game/game_modes.h" /* (Headhunter's score: skulls) */
 #include "game/players.h"
 #include "interface/player_ui.h"
 #include "saved games/player_profile.h"
@@ -96,6 +110,11 @@ state with sample players over the main menu, for screenshots and tests.
 #include "voice_game.h"
 #include "chat.h"
 #include "guide.h"
+#include "halo_port_features.h"
+#if HALO_MPBOTS
+#include "mpbots.h"
+#include "networking/opence_wire.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -103,6 +122,8 @@ state with sample players over the main menu, for screenshots and tests.
 
 int config_boolean(char const *name);
 char const *config_string(char const *name);
+long config_integer(char const *name);
+int config_write(char const *name, char const *value);
 void platform_log(char const *format, ...);
 boolean pc_menus_chupathingy(void);
 boolean invite_prompt_active(void);
@@ -123,6 +144,7 @@ struct widget_instance *ui_widget_port_top_screen(void);
 void ui_widget_port_lobby_origin_set(boolean joined_from_online_games);
 boolean ui_widget_port_lobby_origin_online_games(void);
 void ui_widget_port_lobby_leave_history(void);
+void ui_widget_port_go_back(struct widget_instance *widget);
 void browser_screen_open(void);
 boolean ui_widget_port_open_screen(char const *name);
 int p2p_hosting_status(char *text, int size);
@@ -146,6 +168,12 @@ boolean profile_screen_active(void);
 /* (the Multiplayer menu, ONLINE GAMES' screen) */
 #define MULTIPLAYER_SCREEN "ui\\shell\\main_menu\\multiplayer_type_select\\multiplayer_type_select_screen"
 #define PREGAME_SCREEN "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"
+/* split screen's pregame screen, map select (as a finished game opens it)
+and Select Gametype */
+#define SPLIT_PREGAME_SCREEN \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\pregame\\splitscreen_pregame_wrapper_normal"
+#define SPLIT_MAP_SELECT_SCREEN \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\splitscreen_map_select_postgame_wrapper"
 #define MAP_SELECT_SCREEN "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper"
 #define HOST_SETUP_SCREEN "pc\\chupathingy\\host\\setup_screen"
 /* System Link's SELECT PROFILE (ui.map's four quarters), and a quarter
@@ -169,6 +197,7 @@ enum
 	_lobby_joined,
 	_lobby_server,
 	_lobby_preview,
+	_lobby_local,
 };
 
 enum
@@ -193,6 +222,7 @@ enum
 	_menu_invite,
 	_menu_join,
 	_menu_add_players,
+	_menu_bots,
 };
 
 enum
@@ -253,6 +283,9 @@ enum
 #define NOTE_SIZE 8.0f
 #define FACT_SIZE 9.0f
 #define STATUS_SIZE 8.5f
+/* the status line's lines at most, and how far apart */
+#define STATUS_LINES 3
+#define STATUS_LINE 11.0f
 #define PROMPT_BUTTON UI_PROMPT_BUTTON_SIZE
 #define PROMPT_TEXT 13.0f
 #define PROMPT_GAP 14.0f
@@ -330,6 +363,9 @@ struct lobby_row
 	boolean muted;
 	boolean ready;
 	boolean delta;
+	/* a computer player (the multiplayer bots): this host's, or one its
+	host's roster marks */
+	boolean bot;
 };
 
 struct lobby_menu_row
@@ -958,7 +994,18 @@ static void row_sub_line(struct lobby_row *row)
 	char const *team = lobby.teams ? (row->team ? "Blue team" : "Red team") : "";
 	char tag[32] = "";
 
-	if (row->you)
+	/* (split screen: each player here said by their controller; the others
+are the multiplayer bots, machines of the game's own) */
+	if (lobby.state == _lobby_local)
+	{
+		if (row->local)
+			snprintf(tag, sizeof(tag), "Player %d", row->controller_index + 1);
+		else
+			copy_text(tag, sizeof(tag), "Bot");
+	}
+	else if (row->bot)
+		copy_text(tag, sizeof(tag), "Bot");
+	else if (row->you)
 		copy_text(tag, sizeof(tag), "You");
 	else if (row->local)
 		snprintf(tag, sizeof(tag), "Player %d here", row->controller_index + 1);
@@ -972,6 +1019,16 @@ static void row_sub_line(struct lobby_row *row)
 		snprintf(row->sub, sizeof(row->sub), "%s  /  %s", team, tag);
 	else
 		snprintf(row->sub, sizeof(row->sub), "%s", team[0] ? team : tag);
+	/* (a machine's round trip, as OpenCE's lobby status says it: an OpenCE
+	host's of 46 to us, or ours to its clients; opence_wire.h) */
+	if (!row->local && !row->bot && (lobby.state == _lobby_hosted || lobby.state == _lobby_joined))
+	{
+		short ping = opence_wire_lobby_ping(row->machine_index);
+		size_t length = strlen(row->sub);
+
+		if (ping >= 0)
+			snprintf(row->sub + length, sizeof(row->sub) - length, "%s%d ms", length ? "  /  " : "", ping);
+	}
 }
 
 static void read_type(struct network_game const *game)
@@ -1032,7 +1089,9 @@ static void coop_facts(char const *map, long difficulty)
 static void read_facts(struct network_game const *game)
 {
 	char value[40];
-	long score = game->variant.universal_variant.score_to_win;
+	/* (a Shadowrun game's: its rounds to win, its variant's score unused) */
+	long score = game->variant.game_engine_index == game_engine_shadowrun ? game_engine_shadowrun_listed_rounds_to_win() :
+		game->variant.universal_variant.score_to_win;
 	short minutes = game->variant_options.time_limit;
 
 	/* (engine 0: a co-op game, on a campaign level) */
@@ -1042,7 +1101,16 @@ static void read_facts(struct network_game const *game)
 		return;
 	}
 	lobby.fact_count = 0;
-	if (score > 0)
+	/* (Headhunter's: skulls; Guven's words) */
+	if (game->variant.game_engine_index == game_engine_king &&
+		(game_mode_kind(&game->variant, game_mode_options_get()) & 0x7F) == NETWORK_RULES_MODE_HEADHUNTER)
+	{
+		if (score > 0)
+			snprintf(value, sizeof(value), "%ld skull%s", score, score == 1 ? "" : "s");
+		else
+			copy_text(value, sizeof(value), "No skull limit");
+	}
+	else if (score > 0)
 	{
 		snprintf(value, sizeof(value), "%ld%s", score, game->variant.game_engine_index == 2 ? " kills" :
 			game->variant.game_engine_index == 1 ? " captures" : "");
@@ -1124,7 +1192,9 @@ static void read_players(struct network_game const *game, short local_machine, s
 		row->platform = (short)delta_peer_player_platform((int)index);
 		row->delta = row->platform != _delta_platform_unknown ||
 			delta_peer_game_player_has((int)index, _delta_capability_platform) != 0;
-		row->host = (short)row->machine_index == host_machine && (short)row->controller_index == host_controller;
+		row->bot = delta_peer_game_machine_is_bot((int)row->machine_index) != 0;
+		row->host = (short)row->machine_index == host_machine && (short)row->controller_index == host_controller &&
+			lobby.state != _lobby_local;
 		row->local = (short)row->machine_index == local_machine;
 		row->you = row->local && row->controller_index == 0;
 		row->muted = chat_local_muted(row->machine_index, player->name);
@@ -1158,7 +1228,14 @@ static void read_band(struct network_game const *game, boolean hosting)
 		}
 	}
 	lobby.badge[0] = 0;
-	if (lobby.state == _lobby_server)
+	if (lobby.state == _lobby_local)
+	{
+		/* (no host to name: everyone plays here) */
+		copy_text(lobby.title, sizeof(lobby.title), "SPLIT SCREEN");
+		copy_text(lobby.kicker, sizeof(lobby.kicker), "LOCAL GAME");
+		lobby.host_name[0] = 0;
+	}
+	else if (lobby.state == _lobby_server)
 	{
 		struct server_badge badge;
 
@@ -1185,6 +1262,74 @@ static void menu_add(short action, char const *label, char const *note, boolean 
 	copy_text(row->label, sizeof(row->label), label);
 	copy_text(row->note, sizeof(row->note), note);
 	row->on = on;
+}
+
+/* the BOTS row (the multiplayer bots, mpbots_lobby.c): how many join a game
+hosted here between the arrows that change it (left and right, and A one
+more), or why this one takes none */
+static void menu_add_bots(boolean on)
+{
+#if HALO_MPBOTS
+	char note[40];
+	char count_text[16];
+	char const *refused = lobby.debug ? NULL : mpbots_lobby_refusal();
+	long count = config_integer("mpbots.count");
+
+	if (refused)
+	{
+		copy_text(note, sizeof(note), refused);
+		/* (said as a note: its first letter a capital) */
+		if (note[0] >= 'a' && note[0] <= 'z')
+			note[0] = (char)(note[0] - 'a' + 'A');
+	}
+	else
+	{
+		if (count <= 0)
+			copy_text(count_text, sizeof(count_text), "Off");
+		else
+			snprintf(count_text, sizeof(count_text), "%ld", count);
+		/* (the arrows while it can be changed: \xE2\x80\xB9 and \xE2\x80\xBA,
+		as the settings' rows have them) */
+		if (on)
+			snprintf(note, sizeof(note), "\xE2\x80\xB9  %s  \xE2\x80\xBA", count_text);
+		else
+			copy_text(note, sizeof(note), count_text);
+	}
+	menu_add(_menu_bots, "BOTS", note, on && !refused);
+#else
+	(void)on;
+#endif
+}
+
+/* BOTS changed by step (written to config.toml, as Settings' BOTS row is):
+A one more, past the most none (wrap); left and right one fewer or more,
+held at none and the most */
+static void change_bots(short step, boolean wrap)
+{
+#if HALO_MPBOTS
+	char text[8];
+	long was = config_integer("mpbots.count");
+	long count = was + step;
+
+	if (count < 0 || count > MPBOTS_MAXIMUM)
+		count = wrap ? 0 : PIN(count, 0, MPBOTS_MAXIMUM);
+	if (count == was)
+		return;
+	snprintf(text, sizeof(text), "%ld", count);
+	config_write("mpbots.count", text);
+	platform_log("lobby: BOTS %ld", count);
+#else
+	(void)step;
+	(void)wrap;
+#endif
+}
+
+/* whether left and right change the selected menu row (BOTS) rather than
+move between the panes */
+static boolean menu_row_steps(void)
+{
+	return lobby.pane == _pane_menu && lobby.menu_selected >= 0 && lobby.menu_selected < lobby.menu_count &&
+		lobby.menu[lobby.menu_selected].action == _menu_bots && lobby.menu[lobby.menu_selected].on && !lobby.debug;
 }
 
 static short not_ready_count(void)
@@ -1226,6 +1371,7 @@ static void read_menu(struct network_game_server *server)
 		}
 		menu_add(_menu_change_map, "CHANGE MAP", "", !lobby.started);
 		menu_add(_menu_game_setup, "GAME SETUP", "", !lobby.started);
+		menu_add_bots(!lobby.started);
 		menu_add(_menu_invite, "INVITE FRIENDS", "", TRUE);
 		break;
 	case _lobby_joined:
@@ -1255,6 +1401,27 @@ static void read_menu(struct network_game_server *server)
 		}
 		menu_add(_menu_details, "GAME DETAILS", "", TRUE);
 		menu_add(_menu_invite, "INVITE FRIENDS", "", TRUE);
+		break;
+	case _lobby_local:
+		/* (as hosted: no READY here, and nobody to invite) */
+		if (lobby.started)
+		{
+			boolean open = !server || network_game_server_lobby_is_open(server);
+
+			menu_add(_menu_start_sooner, "START SOONER", "", open);
+			menu_add(_menu_cancel_start, "CANCEL START", "", open);
+		}
+		else
+		{
+			if (server && !server_ok_to_countdown(server))
+				copy_text(note, sizeof(note), lobby.teams && lobby.count > 1 ? "Teams" : "Waiting for players");
+			menu_add(_menu_start, "START GAME", note, TRUE);
+		}
+		if (lobby.teams)
+			menu_add(_menu_change_team, "CHANGE TEAM", "", !lobby.started);
+		menu_add(_menu_change_map, "CHANGE MAP", "", !lobby.started);
+		menu_add(_menu_game_setup, "GAME SETUP", "", !lobby.started);
+		menu_add_bots(!lobby.started);
 		break;
 	case _lobby_preview:
 		menu_add(_menu_join, "JOIN THE GAME", lobby.preview_game.open ? "" : "Full",
@@ -1292,6 +1459,19 @@ static void read_status(struct network_game_server *server)
 		else
 			copy_text(lobby.status, sizeof(lobby.status), lobby.count < 2 ? "Waiting for players" : "Everyone is ready");
 		break;
+	case _lobby_local:
+		/* (split screen can start with one player: game.start_with_one_
+		player; the server says when it can't) */
+		if (server && !server_ok_to_countdown(server))
+		{
+			copy_text(lobby.status, sizeof(lobby.status), lobby.teams && lobby.count > 1 ? "Both teams need a player" :
+				"Waiting for players");
+		}
+		else if (lobby.started)
+			copy_text(lobby.status, sizeof(lobby.status), "Starting...");
+		else
+			copy_text(lobby.status, sizeof(lobby.status), lobby.count > 1 ? "Everyone is ready" : "Ready to start");
+		break;
 	case _lobby_joined:
 		copy_text(lobby.status, sizeof(lobby.status), lobby.has_ready && !lobby.my_ready[0] ? "You are not ready" :
 			"Waiting for the host");
@@ -1312,7 +1492,7 @@ static void read_status(struct network_game_server *server)
 		else
 		{
 			copy_text(lobby.status, sizeof(lobby.status), lobby.preview_game.open ?
-				"Game in progress: join now, or wait for the next one" : "Game in progress and full");
+				"Game in progress. Join now or wait for the next one" : "Game in progress and full");
 		}
 		break;
 	default:
@@ -1367,14 +1547,25 @@ static void read_game(void)
 		if (network_player_is_valid(&game->players[index]) && (short)game->players[index].machine_index == host_machine)
 			host_players++;
 	}
-	lobby.state = hosting ? _lobby_hosted : host_players ? _lobby_joined : _lobby_server;
-	if (hosting)
+	lobby.state = network_game_is_splitscreen_local() ? _lobby_local : hosting ? _lobby_hosted :
+		host_players ? _lobby_joined : _lobby_server;
+	if (lobby.state == _lobby_local)
+		lobby.has_ready = FALSE;
+	else if (hosting)
 		lobby.has_ready = TRUE;
 	else
 		client_ready_frame(game);
 	read_players(game, local, host_machine, hosting);
+	/* (split screen: room for this machine's controllers, not all the
+	game's: the open slots are the gamepads that may still join) */
+	if (lobby.state == _lobby_local)
+	{
+		short room = (short)(lobby.count + LOCAL_PLAYERS - machine_player_count(game));
+
+		lobby.maximum_players = MIN(lobby.maximum_players, room);
+	}
 	lobby.join_hint = controller_can_join(game);
-	if (hosting)
+	if (hosting && lobby.state != _lobby_local)
 		host_state_send(game);
 	lobby.seconds = network_game_client_get_seconds_to_game_start(client);
 	if (hosting && lobby.seconds > 0)
@@ -1490,9 +1681,15 @@ static void debug_sample(char const *spec)
 		players = atol(colon + 1);
 	players = PIN(players, 1, MAXIMUM_ROWS);
 	lobby.state = !strcmp(kind, "joined") ? _lobby_joined : !strcmp(kind, "server") ? _lobby_server :
-		!strcmp(kind, "preview") ? _lobby_preview : _lobby_hosted;
+		!strcmp(kind, "preview") ? _lobby_preview : !strcmp(kind, "local") ? _lobby_local : _lobby_hosted;
 	lobby.teams = teams;
 	lobby.maximum_players = (short)(players <= 16 ? 16 : players);
+	/* (split screen: this machine's controllers) */
+	if (lobby.state == _lobby_local)
+	{
+		players = MIN(players, LOCAL_PLAYERS);
+		lobby.maximum_players = LOCAL_PLAYERS;
+	}
 	copy_text(lobby.map, sizeof(lobby.map), "bloodgulch");
 	/* (map=<the game's map>, as the game names it: custom_maps\name) */
 	if (strstr(spec, "map="))
@@ -1521,10 +1718,14 @@ static void debug_sample(char const *spec)
 		row->platform = platforms[index % (short)NUMBEROF(platforms)];
 		row->delta = row->platform != _delta_platform_unknown;
 		row->verified = row->delta && (index % 3) != 2;
-		row->host = index == 0 && lobby.state != _lobby_server && lobby.state != _lobby_preview;
-		row->you = index == (lobby.state == _lobby_hosted ? 0 : 2);
-		row->local = row->you;
-		row->talking = index == 0 || index == 4;
+		row->host = index == 0 && lobby.state != _lobby_server && lobby.state != _lobby_preview &&
+			lobby.state != _lobby_local;
+		row->you = index == (lobby.state == _lobby_hosted || lobby.state == _lobby_local ? 0 : 2);
+		row->local = row->you || lobby.state == _lobby_local;
+		row->controller_index = (short)(lobby.state == _lobby_local ? index : 0);
+		if (lobby.state == _lobby_local)
+			row->machine_index = 0;
+		row->talking = (index == 0 || index == 4) && lobby.state != _lobby_local;
 		row->muted = index == 7;
 		row->ready = (index % 4) != 2 || lobby.state == _lobby_preview;
 		if (lobby.state == _lobby_preview)
@@ -1540,9 +1741,15 @@ static void debug_sample(char const *spec)
 			copy_text(row->name, sizeof(row->name), names[index % NUMBEROF(names)]);
 		{
 			char const *team = teams ? (row->team ? "Blue team" : "Red team") : "";
+			char player[16];
 			char const *tag = row->you ? "You" : index == 1 ? "Party" : index == 3 ? "Friend" :
 				!row->delta && !row->host ? "Legacy" : "";
 
+			if (lobby.state == _lobby_local)
+			{
+				snprintf(player, sizeof(player), "Player %d", index + 1);
+				tag = player;
+			}
 			if (team[0] && tag[0])
 				snprintf(row->sub, sizeof(row->sub), "%s  /  %s", team, tag);
 			else
@@ -1570,6 +1777,10 @@ static void debug_sample(char const *spec)
 		copy_text(lobby.kicker, sizeof(lobby.kicker), "JOINED GAME");
 		copy_text(lobby.title, sizeof(lobby.title), "GAME LOBBY");
 		break;
+	case _lobby_local:
+		copy_text(lobby.kicker, sizeof(lobby.kicker), "LOCAL GAME");
+		copy_text(lobby.title, sizeof(lobby.title), "SPLIT SCREEN");
+		break;
 	case _lobby_server:
 	case _lobby_preview:
 		copy_text(lobby.kicker, sizeof(lobby.kicker), "DEDICATED SERVER");
@@ -1590,7 +1801,7 @@ static void debug_sample(char const *spec)
 	lobby.join_hint = strstr(spec, "join") != NULL && lobby.state != _lobby_preview;
 	read_menu(NULL);
 	read_status(NULL);
-	if (lobby.state == _lobby_hosted && strstr(spec, "countdown"))
+	if ((lobby.state == _lobby_hosted || lobby.state == _lobby_local) && strstr(spec, "countdown"))
 	{
 		lobby.started = TRUE;
 		read_menu(NULL);
@@ -1609,11 +1820,13 @@ boolean lobby_screen_active(void)
 	return (lobby.covering || lobby.preview || lobby.debug) && !lobby.adding;
 }
 
-/* whether the widget up is the Xbox's pregame screen */
+/* whether the widget up is the Xbox's pregame screen (split screen's, in
+its game) */
 static boolean pregame_screen_up(void)
 {
 	struct widget_instance *top = ui_widget_port_top_screen();
-	long pregame = tag_loaded(UI_WIDGET_DEFINITION_TAG, PREGAME_SCREEN);
+	long pregame = tag_loaded(UI_WIDGET_DEFINITION_TAG, network_game_is_splitscreen_local() ? SPLIT_PREGAME_SCREEN :
+		PREGAME_SCREEN);
 
 	return top && pregame != NONE && top->definition_tag_index == pregame;
 }
@@ -2015,6 +2228,8 @@ void lobby_screen_update(boolean menu_open)
 		lobby.from_list = FALSE;
 		lobby_opened();
 		event_manager_flush();
+		platform_log("game lobby: opened over %s pregame screen", network_game_is_splitscreen_local() ?
+			"split screen's" : "the network game's");
 	}
 	else if (!covering && lobby.covering)
 	{
@@ -2152,6 +2367,18 @@ static void leave(short controller)
 	{
 		struct widget_instance *leaf = lobby.widget;
 
+		/* (split screen: back to the Multiplayer menu, which ends the
+		game, for every player here; the Xbox screen's B took out only
+		the player who pressed it while others stayed) */
+		if (lobby.state == _lobby_local)
+		{
+			while (leaf->focused_child)
+				leaf = leaf->focused_child;
+			ui_widget_port_lobby_leave_history();
+			platform_log("split screen lobby: left with %d player(s)", lobby.count);
+			ui_widget_port_go_back(leaf);
+			return;
+		}
 		/* (back goes where the game came from, not through the new
 		game's setup: ui_widget.c) */
 		ui_widget_port_lobby_leave_history();
@@ -2279,10 +2506,12 @@ static void menu_act(short controller)
 		if (!lobby.debug)
 		{
 			ui_widgets_close_all();
-			ui_widget_load_by_name_or_tag(MAP_SELECT_SCREEN, NONE, NULL, NONE, NONE, NONE, NONE);
+			ui_widget_load_by_name_or_tag(lobby.state == _lobby_local ? SPLIT_MAP_SELECT_SCREEN : MAP_SELECT_SCREEN,
+				NONE, NULL, NONE, NONE, NONE, NONE);
 		}
 		break;
 	case _menu_game_setup:
+		/* (split screen's too: its game type, which Y edits, and its bots) */
 		if (!lobby.debug)
 			ui_widget_port_open_screen(HOST_SETUP_SCREEN);
 		break;
@@ -2312,6 +2541,10 @@ static void menu_act(short controller)
 	case _menu_add_players:
 		if (lobby.preview)
 			add_players_open(controller);
+		break;
+	case _menu_bots:
+		if (!lobby.debug)
+			change_bots(1, TRUE);
 		break;
 	default:
 		break;
@@ -2464,10 +2697,95 @@ static void held_step(short button)
 	{
 	case _gamepad_binary_button_dpad_up: step(-1); break;
 	case _gamepad_binary_button_dpad_down: step(1); break;
-	case _gamepad_binary_button_dpad_left: step_pane(-1); break;
-	case _gamepad_binary_button_dpad_right: step_pane(1); break;
+	case _gamepad_binary_button_dpad_left:
+		if (menu_row_steps())
+			change_bots(-1, FALSE);
+		else
+			step_pane(-1);
+		break;
+	case _gamepad_binary_button_dpad_right:
+		if (menu_row_steps())
+			change_bots(1, FALSE);
+		else
+			step_pane(1);
+		break;
 	default: break;
 	}
+}
+
+/* split screen: a gamepad with no player joins the game here, on the first
+saved profile no other player here has, else player 1's (the game tells
+the names apart, "<name> 2", as after split screen's SELECT PROFILE) */
+boolean ui_widget_port_multiplayer_player(short controller_index, long profile_index);
+
+enum
+{
+	LOCAL_JOIN_PROFILES = 100,
+};
+
+static void local_join(short controller)
+{
+	struct network_game_client *client = global_network_game_client_get();
+	struct network_game *game = network_game_get_game();
+	long profiles[LOCAL_JOIN_PROFILES];
+	word count = LOCAL_JOIN_PROFILES, index;
+	long profile = NONE;
+
+	if (!client || !game || controller <= 0 || controller >= LOCAL_PLAYERS || local_player_of(game, controller) != NONE)
+		return;
+	if (lobby.count >= lobby.maximum_players)
+	{
+		platform_log("split screen lobby: P%d can't join: the game is full", controller + 1);
+		ui_play_audio_feedback_sound(SOUND_ERROR);
+		return;
+	}
+	player_profiles_enumerate_available_to_local_player_index(controller, &count, profiles, FALSE);
+	for (index = 0; index < count && index < LOCAL_JOIN_PROFILES && profile == NONE; index++)
+	{
+		short other;
+		boolean taken = FALSE;
+
+		for (other = 0; other < LOCAL_PLAYERS; other++)
+		{
+			taken |= other != controller && local_player_of(game, other) != NONE &&
+				player_ui_get_active_player_profile_index(other) == profiles[index];
+		}
+		if (!taken)
+			profile = profiles[index];
+	}
+	if (profile == NONE)
+		profile = player_ui_get_active_player_profile_index(first_local_controller(game));
+	if (!ui_widget_port_multiplayer_player(controller, profile))
+		return;
+	if (!network_game_client_add_player(client, controller))
+	{
+		platform_log("split screen lobby: P%d's join could not be asked for", controller + 1);
+		return;
+	}
+	platform_log("split screen lobby: P%d joins", controller + 1);
+}
+
+/* split screen: a guest's B takes their player out, the others staying, as
+the Xbox screen's own B does (netgame_unjoin_player). Sent to the split
+screen pregame screen's focused widget, as guest_press sends it, it took
+nobody out */
+boolean ui_widget_port_unjoin_player(struct widget_instance *widget, struct event_record *event,
+	boolean *widget_deleted);
+
+static void local_leave(short controller)
+{
+	struct event_record event;
+	boolean deleted = FALSE;
+
+	if (!lobby.widget)
+		return;
+	memset(&event, 0, sizeof(event));
+	event.type = LOBBY_EVENT_BUTTON;
+	event.controller_index = controller;
+	event.data.button.index = _gamepad_analog_button_b;
+	event.data.button.value = 1;
+	ui_widget_port_unjoin_player(lobby.widget, &event, &deleted);
+	platform_log("split screen lobby: P%d leaves", controller + 1);
 }
 
 /* a second controller's START (it joins split screen) and B (its player
@@ -2539,8 +2857,26 @@ static void press(short button, short controller)
 		struct network_game const *game = network_game_get_game();
 		boolean own_player = local_player_of(game, controller) != NONE;
 
+		/* (split screen: a gamepad with no player joins with A or START;
+		its other buttons, and B, do nothing: it is nobody's yet) */
+		if (lobby.state == _lobby_local && !own_player)
+		{
+			if ((button == _gamepad_analog_button_a || button == _gamepad_binary_button_start) &&
+				lobby.dialog == _dialog_none)
+			{
+				local_join(controller);
+			}
+			return;
+		}
+
 		/* (START joins; B takes out a guest, a player of its own with the
 		machine's others staying) */
+		if (button == _gamepad_analog_button_b && own_player && machine_player_count(game) > 1 &&
+			lobby.state == _lobby_local)
+		{
+			local_leave(controller);
+			return;
+		}
 		if (button == _gamepad_binary_button_start ||
 			(button == _gamepad_analog_button_b && own_player && machine_player_count(game) > 1))
 		{
@@ -2610,7 +2946,7 @@ static void press(short button, short controller)
 		break;
 	case _gamepad_analog_button_b:
 		/* (the host with others in: asked first) */
-		if (lobby.state == _lobby_hosted && lobby.count > 1 && !lobby.debug)
+		if ((lobby.state == _lobby_hosted || lobby.state == _lobby_local) && lobby.count > 1 && !lobby.debug)
 			lobby.dialog = _dialog_leave;
 		else
 			leave(controller);
@@ -3003,6 +3339,44 @@ static void draw_list(void)
 	}
 }
 
+/* the card's map name at y in width, never cut: on two lines where one
+isn't enough, smaller where two aren't, and read left to right (a marquee)
+where even that isn't. Where the line under it goes */
+static float draw_card_map_name(float x, float y, float width)
+{
+	static float const sizes[] = { 12.0f, 10.0f };
+	static char shown[sizeof(lobby.map_name)];
+	static unsigned long since;
+	char lines[2][GUIDE_LAYOUT_LINE_SIZE];
+	char text[GUIDE_LAYOUT_LINE_SIZE];
+	short index, line;
+
+	for (index = 0; index < (short)NUMBEROF(sizes); index++)
+	{
+		int cut = 0;
+		int count = guide_layout_wrap(lobby.map_name, width, sizes[index], measure, NULL, 2, lines, &cut);
+
+		if (cut)
+			continue;
+		for (line = 0; line < count; line++)
+		{
+			ui_overlay_text_glow(UI_FONT_MENU, sizes[index], x, y, UI_ALIGN_LEFT, COLOR_TEXT, 0, lines[line]);
+			y += sizes[index] + 2;
+		}
+		return y + 2;
+	}
+	/* (the marquee starts again for another name) */
+	if (strcmp(shown, lobby.map_name))
+	{
+		copy_text(shown, sizeof(shown), lobby.map_name);
+		since = system_milliseconds();
+	}
+	guide_layout_marquee(lobby.map_name, width, sizes[0], measure, NULL, system_milliseconds() - since, text,
+		sizeof(text));
+	ui_overlay_text_glow(UI_FONT_MENU, sizes[0], x, y, UI_ALIGN_LEFT, COLOR_TEXT, 0, text);
+	return y + 16;
+}
+
 static void draw_card(void)
 {
 	struct lobby_layout const *layout = &lobby.layout;
@@ -3030,9 +3404,7 @@ static void draw_card(void)
 	ui_overlay_text(UI_FONT_MENU, 6.5f, text_x, y, UI_ALIGN_LEFT, COLOR_DIM,
 		lobby.state == _lobby_preview ? "NOW PLAYING" : lobby.state == _lobby_server ? "NEXT GAME" : "MAP");
 	y += 10;
-	fitted(lobby.map_name, text_width, 12.0f, text, sizeof(text));
-	ui_overlay_text_glow(UI_FONT_MENU, 12.0f, text_x, y, UI_ALIGN_LEFT, COLOR_TEXT, 0, text);
-	y += 16;
+	y = draw_card_map_name(text_x, y, text_width);
 	fitted(lobby.type_name, text_width, 9.0f, text, sizeof(text));
 	ui_overlay_text_glow(UI_FONT_MENU, 9.0f, text_x, y, UI_ALIGN_LEFT, COLOR_TITLE, 0, text);
 	/* the countdown, under them */
@@ -3108,7 +3480,6 @@ static void draw_bar(void)
 	boolean on[4];
 	short count = 0, index;
 	float width = 0, x;
-	char text[160];
 
 	/* (the bar to the screen's bottom, its prompts in its middle) */
 	ui_overlay_prompt_bar(layout->bar.x, layout->bar.x + layout->bar.width, LOBBY_LAYOUT_BAR_TOP, LOBBY_LAYOUT_HEIGHT);
@@ -3130,11 +3501,21 @@ static void draw_bar(void)
 	for (index = 0; index < count; index++)
 		width += prompt_width(buttons[index], words[index], PROMPT_BUTTON, PROMPT_TEXT) + (index ? PROMPT_GAP : 0);
 	x = right - width;
-	/* the status line, in the room left of the prompts */
-	fitted(lobby.status, x - PROMPTS_RIGHT_EDGE - 16, STATUS_SIZE, text, sizeof(text));
-	ui_overlay_text_glow(UI_FONT_MENU, STATUS_SIZE, PROMPTS_RIGHT_EDGE,
-		LOBBY_LAYOUT_BAR_TOP + (LOBBY_LAYOUT_HEIGHT - LOBBY_LAYOUT_BAR_TOP - STATUS_SIZE) / 2 + 0.5f, UI_ALIGN_LEFT,
-		COLOR_DIM, 0, text);
+	/* the status line, in the room left of the prompts: on more lines (in
+	the middle of the bar) where the prompts leave too little for one */
+	{
+		char lines[STATUS_LINES][GUIDE_LAYOUT_LINE_SIZE];
+		int line, lines_count = guide_layout_wrap(lobby.status, x - PROMPTS_RIGHT_EDGE - 16, STATUS_SIZE, measure, NULL,
+			STATUS_LINES, lines, NULL);
+		float line_y = LOBBY_LAYOUT_BAR_TOP +
+			(LOBBY_LAYOUT_HEIGHT - LOBBY_LAYOUT_BAR_TOP - (lines_count * STATUS_LINE - (STATUS_LINE - STATUS_SIZE))) / 2 + 0.5f;
+
+		for (line = 0; line < lines_count; line++)
+		{
+			ui_overlay_text_glow(UI_FONT_MENU, STATUS_SIZE, PROMPTS_RIGHT_EDGE, line_y + line * STATUS_LINE, UI_ALIGN_LEFT,
+				COLOR_DIM, 0, lines[line]);
+		}
+	}
 	for (index = 0; index < count; index++)
 	{
 		x = prompt(buttons[index], words[index], x, y, PROMPT_BUTTON, PROMPT_TEXT, on[index], LOBBY_LAYOUT_BAR_TOP,
@@ -3151,7 +3532,7 @@ static void draw_dialog(void)
 	int buttons[2] = { UI_BUTTON_B, UI_BUTTON_A };
 	char const *words[2] = { "=BACK", "=SELECT" };
 	float prompts_width = 0, px;
-	short index;
+	short index, prompt_count = 2;
 
 	ui_overlay_layer(1);
 	ui_overlay_rect(layout->band.x, LOBBY_LAYOUT_BAND_BOTTOM + 1, layout->band.width, LOBBY_LAYOUT_BAR_TOP - LOBBY_LAYOUT_BAND_BOTTOM - 2, 0,
@@ -3177,7 +3558,7 @@ static void draw_dialog(void)
 			ui_overlay_text(UI_FONT_MENU, DIALOG_SIZE, x + 16, line_y, UI_ALIGN_LEFT, COLOR_DELTA, "Verified Delta profile");
 			line_y += 13;
 		}
-		if (row->platform)
+		if (row->platform && lobby.state != _lobby_local)
 		{
 			ui_overlay_text(UI_FONT_MENU, DIALOG_SIZE, x + 16, line_y, UI_ALIGN_LEFT, COLOR_DIM,
 				delta_platform_label(row->platform));
@@ -3204,8 +3585,14 @@ static void draw_dialog(void)
 				0, label);
 			line_y += 17;
 		}
+		/* (yourself, or split screen's players here: nothing to pick, so
+		B alone) */
 		if (!count)
-			ui_overlay_text(UI_FONT_MENU, DIALOG_SIZE, x + 16, line_y, UI_ALIGN_LEFT, COLOR_DIM, "This is you");
+		{
+			if (lobby.state != _lobby_local)
+				ui_overlay_text(UI_FONT_MENU, DIALOG_SIZE, x + 16, line_y, UI_ALIGN_LEFT, COLOR_DIM, "This is you");
+			prompt_count = 1;
+		}
 		break;
 	}
 	case _dialog_details:
@@ -3240,10 +3627,10 @@ static void draw_dialog(void)
 	default:
 		break;
 	}
-	for (index = 0; index < 2; index++)
+	for (index = 0; index < prompt_count; index++)
 		prompts_width += prompt_width(buttons[index], words[index], 14.0f, 10.0f) + (index ? PROMPT_GAP : 0);
 	px = x + width - 14 - prompts_width;
-	for (index = 0; index < 2; index++)
+	for (index = 0; index < prompt_count; index++)
 		px = prompt(buttons[index], words[index], px, y + height - 24, 14.0f, 10.0f, TRUE, y + height - 30, y + height) + PROMPT_GAP;
 	ui_overlay_layer(0);
 }

@@ -34,6 +34,7 @@ collision point (within a few centimetres of its plane, its nearest).
 #undef malloc
 #undef free
 #undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 /* ---------- constants */
 
@@ -68,7 +69,7 @@ static struct
 
 /* (a compressed environment vertex: 32 bytes, its point first) */
 #define material_vertex(material, index) \
-	((struct environment_vertex_compressed const *)((char const *)(material)->compressed_vertex_data.address + 32 * (index)))
+	((struct environment_vertex_compressed const *)((char const *)H2_XP((material)->compressed_vertex_data.address) + 32 * (index)))
 
 static boolean material_usable(struct structure_lightmap const *lightmap, struct structure_material const *material)
 {

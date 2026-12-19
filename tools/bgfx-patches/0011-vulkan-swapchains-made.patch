@@ -1,11 +1,10 @@
 diff --git a/src/bgfx.cpp b/src/bgfx.cpp
 --- a/src/bgfx.cpp
 +++ b/src/bgfx.cpp
-@@ -51,6 +51,14 @@
- // swapchain again (it declares the same variable).
+@@ -53,6 +53,14 @@ int bgfx_vk_gpu_timer;
  extern "C" int bgfx_vsync_relaxed;
  int bgfx_vsync_relaxed = 0;
-+
+ 
 +// The swapchains the Vulkan renderer has made, the first one and each one
 +// made again (a resize, a reset's new format, or a driver that answered
 +// OUT_OF_DATE or SUBOPTIMAL): read by the application, which tells a start
@@ -13,13 +12,14 @@ diff --git a/src/bgfx.cpp b/src/bgfx.cpp
 +// same variable).
 +extern "C" int bgfx_vk_swapchains_made;
 +int bgfx_vk_swapchains_made = 0;
- 
++
  namespace bgfx
  {
+ #define BGFX_API_THREAD_MAGIC UINT32_C(0x78666762)
 diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
 --- a/src/renderer_vk.cpp
 +++ b/src/renderer_vk.cpp
-@@ -143,6 +143,9 @@
+@@ -143,6 +143,9 @@ namespace bgfx { namespace vk
  		VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
  	};
  
@@ -29,7 +29,7 @@ diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
  	struct PresentMode
  	{
  		VkPresentModeKHR mode;
-@@ -9998,6 +10001,8 @@
+@@ -11383,6 +11386,8 @@ VK_DESTROY
  			return result;
  		}
  

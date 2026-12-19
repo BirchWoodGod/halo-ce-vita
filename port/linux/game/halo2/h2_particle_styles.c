@@ -202,7 +202,7 @@ struct h2_particle_mesh const *h2_particle_style_mesh(void const *definition)
 	if (mark != STYLE_MARK_VALUE)
 		return NULL;
 	memcpy(&mesh, p + STYLE_MESH, 4);
-	return (struct h2_particle_mesh const *)(unsigned long)mesh;
+	return (struct h2_particle_mesh const *)H2_XP(mesh);
 }
 
 int h2_particle_style_apply(void const *definition, float age_fraction, float *scale, float *fade,

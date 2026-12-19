@@ -225,6 +225,8 @@ boolean ce_map_check(HANDLE file, char const *map_name, long file_length, long t
 char const *ce_map_refusal_message(void);
 unsigned long ce_map_checked_tags_tail(void);
 long ce_map_header_tag_data_size(long version, long file_length, long tag_data_offset, long tag_data_size);
+long ce_map_header_file_length(long version, long file_length, long tag_data_offset, long tag_data_size,
+	unsigned long file_size);
 boolean ce_map_bsp_reference_checked(void const *reference);
 extern long ce_map_cache_version;
 boolean ce_resources_tags_loaded(void *tag_instances, long tag_count, unsigned long first_free,
@@ -266,6 +268,20 @@ void mcc_vorbis_free(short *samples);
 void mcc_loading_pulse(void);
 void mcc_loading_pulse(void)
 {
+}
+#endif
+
+#if defined(MAP_FUZZ_CE) || defined(MAP_FUZZ_FORGE_AI)
+/* (bitmaps.c asks MCC's texture cache for a bitmap's pixels first,
+mcc_cache.c: nothing is in it here) */
+struct bitmap_data;
+void const *mcc_cache_bitmap_pixels(struct bitmap_data const *bitmap, unsigned long *bytes, int *coverage);
+void const *mcc_cache_bitmap_pixels(struct bitmap_data const *bitmap, unsigned long *bytes, int *coverage)
+{
+	(void)bitmap;
+	(void)bytes;
+	(void)coverage;
+	return NULL;
 }
 #endif
 
@@ -516,6 +532,18 @@ char *csprintf(char *buffer, char *format, ...)
 	vsnprintf(buffer, 256, format, arguments);
 	va_end(arguments);
 	return buffer;
+}
+
+/* (posix_files.c's, which bitmaps.c's color note asks for: weak there, but
+a Mach-O link wants it defined) */
+int posix_code_address_offset(void const *address, char *module, unsigned long module_size,
+	unsigned long long *offset)
+{
+	(void)address;
+	(void)module;
+	(void)module_size;
+	(void)offset;
+	return 0;
 }
 
 void error(short priority, char const *format, ...)
@@ -1582,6 +1610,16 @@ static void fuzz_ce(unsigned char const *data, size_t size)
 	cache_files_windows.c reads it) */
 	if (!header_copy.file_length && size <= 0x7fffffff)
 		header_copy.file_length = (long)size;
+	/* (a length short of where its tag data ends within the file, read as
+	the file's, as cache_files_windows.c reads it) */
+	{
+		long file_length = ce_map_header_file_length(header_copy.version, header_copy.file_length,
+			header_copy.tag_data_offset, header_copy.tag_data_size, (unsigned long)size);
+
+		if (fuzz_verbose && file_length != header_copy.file_length)
+			fprintf(stderr, "map_fuzz: the header's length is short of its tag data's end: read as %ld\n", file_length);
+		header_copy.file_length = file_length;
+	}
 	/* (a HaloMD map's tag data size given as its file's length, read as
 	the rest of the file, as cache_file_header_verify reads it) */
 	{
@@ -1680,6 +1718,35 @@ void platform_log(char const *format, ...)
 boolean forge_ai_tags_wanted(char const *scenario_name)
 {
 	return TRUE;
+}
+
+/* (forge.c's: other maps' objects stay off here, so no catalog is asked) */
+boolean forge_ai_tags_import_allowed(void)
+{
+	return FALSE;
+}
+
+boolean forge_ai_tags_catalog_offers(unsigned long group_tag, char const *path)
+{
+	(void)group_tag;
+	(void)path;
+	return FALSE;
+}
+
+/* (the platform's contiguous memory: the arena's, in the Xbox's address
+space as the game's is; its blocks are aligned to 16) */
+void *platform_contiguous_alloc(unsigned long size, unsigned long alignment, unsigned long physical_address,
+	DWORD protect)
+{
+	(void)physical_address;
+	(void)protect;
+	return alignment <= 16 ? fuzz_arena_allocate(size, FALSE) : NULL;
+}
+
+void platform_contiguous_free(void *address)
+{
+	if (address)
+		fuzz_arena_free(address);
 }
 
 void *cache_files_tag_instances(long *count)
@@ -2073,59 +2140,85 @@ boolean pc_menu_owns(unsigned long address, long size)
 }
 
 #include "opensauce.h"
-#include "opensauce_maps.h"
 #include "opensauce_mod_sets.h"
-/* (SPV3 mode, spv3_mode.c, and OpenSauce's larger tag window,
-opensauce_maps.c, not in the harness: always off, so the checks see Custom
-Edition's own limits. A mod data set alone is accepted as opensauce_maps.c
-accepts it, its name read by opensauce_mod_sets.c, which is in the harness,
-and its resources checked against the stock files: ce_resources.c) */
-boolean spv3_mode_active(void) { return FALSE; }
-unsigned long opensauce_maps_tag_cache_size(unsigned long custom_edition_size) { return custom_edition_size; }
-boolean opensauce_maps_accepts_header(char const *map_name, unsigned short flags)
+#include "map_kind.h"
+/* (the modes' hooks, map_kind.c, not in the harness, nor the modes: SPV3
+mode, spv3_mode.c, Stubbs mode, stubbs_mode.c, and OpenSauce's larger tag
+window and its log, opensauce_maps.c and opensauce_survey.c. No mode is on,
+none owns tag data, and the checks see Custom Edition's own limits. A mod
+data set alone is accepted as opensauce_map.c's hooks accept it, its name
+read by opensauce_mod_sets.c, which is in the harness, and its resources
+checked against the stock files: ce_resources.c) */
+/* (no map is open, so it is of no kind: bitmaps.c reads it to hold a
+color to 0 to 1 on maps that aren't the Xbox's) */
+unsigned long map_kind_flags;
+boolean map_kind_mode_on(unsigned long kinds)
+{
+	(void)kinds;
+	return FALSE;
+}
+boolean map_kind_owns_data(void const *address, long size)
+{
+	(void)address;
+	(void)size;
+	return FALSE;
+}
+unsigned long map_kind_tag_cache_size(unsigned long custom_edition_size) { return custom_edition_size; }
+/* (opensauce_mod_sets.c is in the Custom Edition target alone, as
+ce_map_checks.c and ce_resources.c, which call these, are) */
+void map_kind_check_started(char const *map_name)
+{
+#ifdef MAP_FUZZ_CE
+	opensauce_mod_set_check_started(map_name);
+#else
+	(void)map_name;
+#endif
+}
+boolean map_kind_header_accepted(char const *map_name, void const *header, unsigned long size, unsigned short flags)
 {
 	(void)map_name;
 #ifdef MAP_FUZZ_CE
+	if ((flags & (1 << _opensauce_header_uses_mod_data_files_bit)) &&
+		!opensauce_mod_set_header((unsigned char const *)header, size))
+	{
+		return FALSE;
+	}
 	return flags == (1 << _opensauce_header_uses_mod_data_files_bit) && opensauce_mod_set_accepted();
 #else
+	(void)header;
+	(void)size;
 	(void)flags;
 	return FALSE;
 #endif
 }
-void opensauce_maps_check_started(void) { }
-void opensauce_maps_session_now(struct opensauce_maps_session *session)
-{
-	memset(session, 0, sizeof(*session));
-}
-boolean opensauce_maps_online_allows(char const *map_name, unsigned short flags,
-	struct opensauce_maps_session const *session)
-{
-	(void)map_name;
-	(void)flags;
-	(void)session;
-	return TRUE;
-}
-short opensauce_maps_online_rule(char const *map_name, unsigned short flags, boolean multiplayer,
-	struct opensauce_maps_session const *session)
+short map_kind_online_rule(char const *map_name, unsigned short flags, boolean multiplayer)
 {
 	(void)map_name;
 	(void)flags;
 	(void)multiplayer;
-	(void)session;
-	return _opensauce_online_allowed;
+	return _map_kind_online_allowed;
 }
-void opensauce_maps_check_done(void) { }
-void spv3_mode_log(char const *format, ...) { (void)format; }
-
-/* (an OpenSauce map's log, opensauce_survey.c, not in the harness: nothing
-logged) */
-boolean opensauce_survey_wanted(void const *cache_header)
+void map_kind_check_done(boolean passed)
+{
+#ifdef MAP_FUZZ_CE
+	opensauce_mod_set_check_done(passed);
+#else
+	(void)passed;
+#endif
+}
+void map_kind_checked(char const *map_name, char const *refusal)
+{
+	(void)map_name;
+	(void)refusal;
+}
+unsigned long map_kind_survey_limit(void) { return 0; }
+boolean map_kind_survey_wanted(void const *cache_header)
 {
 	(void)cache_header;
 	return FALSE;
 }
-void opensauce_survey_map(char const *map_name, void const *cache_header, void const *tags,
-	unsigned long tag_data_size, unsigned long file_size)
+void map_kind_survey(char const *map_name, void const *cache_header, void const *tags, unsigned long tag_data_size,
+	unsigned long file_size)
 {
 	(void)map_name;
 	(void)cache_header;
@@ -2133,27 +2226,16 @@ void opensauce_survey_map(char const *map_name, void const *cache_header, void c
 	(void)tag_data_size;
 	(void)file_size;
 }
-void opensauce_survey_checked(char const *map_name, char const *refusal)
+char const *map_kind_stock_resource_set(void)
 {
-	(void)map_name;
-	(void)refusal;
+#ifdef MAP_FUZZ_CE
+	return opensauce_mod_set_stock();
+#else
+	return NULL;
+#endif
 }
-void opensauce_survey_note_resource_miss(char const *kind, char const *tag_name)
+void map_kind_resource_miss(char const *kind, char const *tag_name)
 {
 	(void)kind;
 	(void)tag_name;
-}
-
-/* (tag_validate.c asks whether tag data is Stubbs the Zombie's own, and
-whether Stubbs mode is on for its layout: stubbs_mode.c, not in the
-harness) */
-boolean stubbs_mode_owns_data(void const *address, long size)
-{
-	(void)address;
-	(void)size;
-	return FALSE;
-}
-boolean stubbs_mode_active(void)
-{
-	return FALSE;
 }

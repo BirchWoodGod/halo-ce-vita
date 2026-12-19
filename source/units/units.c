@@ -649,6 +649,7 @@ symbols in this file:
 #include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #include "units.h"
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#include "networking/opence_wire.h" /* port: OpenCE's optional rules */
 
 #include "bipeds.h"
 #include "biped_definitions.h"
@@ -667,6 +668,7 @@ symbols in this file:
 #include "effects/material_effect_definitions.h"
 #include "game/cheats.h"
 #include "mcc_script_effects.h" /* port: MCC host-approved jetpack prediction */
+#include "map_kind.h" /* port: unit_align_facing's, outside Xbox content */
 #include "game/game_allegiance.h"
 #include "game/game_globals.h"
 #include "game/game_engine.h"
@@ -702,6 +704,7 @@ symbols in this file:
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_engine.h" /* port: port/linux/game/stubbs_engine.c */
+#include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
 #include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
 #include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
 #endif
@@ -713,6 +716,10 @@ symbols in this file:
 #ifdef HALO_GAME_BROWSER
 #include "host_rules.h" /* port: network.air_turn_aim */
 #endif
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "shadowrun_grapple.h" /* port: port/linux/game/shadowrun_grapple.c */
+#include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
 
 /* port: the control and animation impulses the host's actors give their
 units go to the clients' copies (port/linux/game/network_actors.c) */
@@ -1052,6 +1059,13 @@ void units_initialize_for_new_map(
 {
 	if (mcc_grenades_active()) mcc_grenades_reset();
 	memset(unit_globals, 0, offsetof(struct unit_globals, used_time));
+	/* port: the Shadowrun prototype's abilities (shadowrun_abilities.c) */
+	if (shadowrun_mode_active())
+	{
+		shadowrun_abilities_reset();
+		shadowrun_buy_menu_reset();
+		shadowrun_grapple_reset();
+	}
 
 	return;
 }
@@ -3143,7 +3157,13 @@ boolean unit_can_enter_seat(
 			else if (unit->unit.player_index!=NONE &&
 				game_team_is_enemy(
 					unit->object.owner_team_index,
-					child_object->object.owner_team_index) HALO2(&& !__extension__ ({ boolean unit_boarding_seat_beside_enemies(long, short); unit_boarding_seat_beside_enemies(target_unit_index, seat_index); })))
+					child_object->object.owner_team_index) &&
+				/* port: OpenCE's enemy vehicle entry, when the host turns it
+				on for the round: an empty seat of a vehicle an opponent
+				rides in may be taken (source/networking/opence_wire.h) */
+				!opence_wire_enemy_seat_allowed(
+					opence_wire_rule_in_play(_opence_wire_rule_enemy_vehicle_entry),
+					target_unit->object.type==_object_type_vehicle) HALO2(&& !__extension__ ({ boolean unit_boarding_seat_beside_enemies(long, short); unit_boarding_seat_beside_enemies(target_unit_index, seat_index); })))
 			{
 				result = FALSE;
 			}
@@ -4715,7 +4735,14 @@ boolean unit_throw_grenade_begin(
 void scripting_magic_melee_attack(
 	void)
 {
-	unit_melee_attack_begin(player_get(0)->unit_index, FALSE, 0);
+	long unit_index = player_get(0)->unit_index;
+
+	/* port: a script's (magic_melee_attack) while the player has no unit
+	(Stubbs's a10_plaza tutorial can call it then) does nothing, where it
+	halted the game; the retail game read past the objects there */
+	if (unit_index == NONE)
+		return;
+	unit_melee_attack_begin(unit_index, FALSE, 0);
 
 	return;
 }
@@ -6498,6 +6525,15 @@ boolean unit_update(
 		}
 	}
 
+	/* port: the Shadowrun prototype's abilities, after the rest of the
+	unit's tick as its own executable has them (shadowrun_abilities.c) */
+	if (shadowrun_mode_active())
+	{
+		shadowrun_abilities_unit_update(unit_index);
+		/* (and its 2005 build's Grapple: shadowrun_grapple.c) */
+		shadowrun_grapple_unit_update(unit_index);
+	}
+
 	unit_verify_vectors(unit_index, "unit-update-end");
 	
 	HALO_PERF_END(_halo_perf_bipeds_unit);
@@ -7880,6 +7916,22 @@ static void unit_ready_desired_weapon(
 	struct unit_definition *unit_definition = unit_definition_get(unit->definition_index);
 	long desired_weapon_index = unit_get_desired_weapon_index(unit_index);
 	long current_weapon_index = unit_get_current_weapon_index(unit_index);
+
+	/* port: a current weapon no longer attached to the unit (a co-op
+	client's, which the host's updates gave to another unit or dropped) is
+	not put away: it was detached from a parent it doesn't have, an assert
+	in a debug build and its new parent's links undone in a release one. The
+	unit holds none, and readies the one it wants */
+	if (current_weapon_index!=NONE)
+	{
+		struct object_datum *current_weapon = object_try_and_get(current_weapon_index);
+
+		if (!current_weapon || current_weapon->object.parent_object_index!=unit_index)
+		{
+			unit->unit.current_weapon_index = NONE;
+			current_weapon_index = NONE;
+		}
+	}
 
 	if (current_weapon_index!=NONE && weapon_put_away(current_weapon_index, immediate))
 	{
@@ -9480,9 +9532,26 @@ void unit_cause_player_melee_damage(
 			}
 		}
 
+#ifdef HALO_GAME_BROWSER
+		/* port: the Shadowrun prototype's Spirit Animal: its blow while it
+		lasts (its 0x163B6F: its magic3 tag's 0x84 "spiritanimal") */
+		if (shadowrun_mode_active())
+		{
+			long spirit_damage_index = shadowrun_abilities_spirit_animal_melee(unit_index);
+
+			if (spirit_damage_index!=NONE)
+				melee_damage_effect_index = spirit_damage_index;
+		}
+#endif
 		if (melee_damage_effect_index==NONE)
 		{
 			melee_damage_effect_index = unit_definition->unit.melee_damage.index;
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+			/* port: Stubbs's combo, each blow's own damage (Stubbs mode
+			only: port/linux/game/stubbs_player.c) */
+			if (stubbs_mode_active())
+				melee_damage_effect_index = stubbs_player_melee_damage(unit_index);
+#endif
 		}
 		/* port: a player with no weapon (a gametype's loadout of none), whose
 		biped has no blow of its own: unit_unarmed_melee_damage's, and its
@@ -9657,6 +9726,21 @@ static void unit_align_facing(
 	real_vector2d const *alignment_vector)
 {
 	struct unit_datum *unit = unit_get(unit_index);
+	real_vector2d normal_alignment;
+
+	/* port: outside Xbox content, a facing that isn't one unit long made one.
+	Some of the game's alignments are the flat part of a facing that looks
+	up or down (a berserk actor's with no target, actor_moving.c), shorter
+	than one: the unit's forward was set to it, and every update after
+	asserted in unit_verify_vectors (an ODST marine in an MCC Workshop
+	campaign, #2617). Xbox content keeps the game's own (keep it Halo) */
+	if (!map_kind_is(MAP_KIND_XBOX) && !valid_real_normal2d(alignment_vector))
+	{
+		normal_alignment = *alignment_vector;
+		if (normalize2d(&normal_alignment) == 0.f)
+			return;
+		alignment_vector = &normal_alignment;
+	}
 
 	if (unit->object.parent_object_index==NONE)
 	{
@@ -10670,6 +10754,13 @@ short unit_update_animation(
 			unit_index,
 			unit->object.animation.animation_graph_index,
 			&unit->object.animation.state);
+
+#ifdef HALO_GAME_BROWSER
+		/* port: the Shadowrun prototype's actors cast at their animation's
+		next key frame or end, as its 0x1793D0 has them (shadowrun_abilities.c) */
+		if (shadowrun_mode_active() && (animation_update_result==1 || animation_update_result==2))
+			shadowrun_abilities_unit_animation_event(unit_index);
+#endif
 
 		if (animation_update_result==1)
 		{
@@ -11850,6 +11941,20 @@ static void unit_throw_grenade_release(
 
 	if (unit->unit.grenade_throw_state==_unit_grenade_throw_in_hand)
 	{
+		/* port: a grenade in the unit's hand that is gone, or no longer
+		attached to it (a checkpoint, a script or a network update left the
+		unit throwing one it doesn't hold: #2607, an MCC Workshop campaign),
+		was detached from a parent it doesn't have, a crash. It is taken as
+		already let go */
+		if (unit->unit.grenade_object_index!=NONE)
+		{
+			struct object_datum *grenade = object_try_and_get(unit->unit.grenade_object_index);
+
+			if (!grenade || grenade->object.parent_object_index!=unit_index)
+			{
+				unit->unit.grenade_object_index = NONE;
+			}
+		}
 		if (unit->unit.grenade_object_index!=NONE)
 		{
 			long grenade_index = unit->unit.grenade_object_index;
@@ -12083,6 +12188,15 @@ static void unit_drop_item(
 
 	item_in_unit_inventory(item_index, NONE);
 	object_detach(item_index);
+	/* port: a weapon dropped with nobody's trigger on it. The game's own
+	drops already have none (the weapon put away, or let go of at death),
+	but a network game's drops on the host's word and a script's came
+	straight here, and a weapon dropped with its trigger held fires on its
+	own until its magazine is empty */
+	if (item->object.type == _object_type_weapon)
+	{
+		weapon_get(item_index)->weapon.control_flags = 0;
+	}
 	
 	item->object.translational_velocity = *global_zero_vector3d;
 	item->object.angular_velocity = *global_zero_vector3d;

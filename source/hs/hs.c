@@ -14858,7 +14858,7 @@ clip distances (what the player sees of the world, kept into the maps
 played after it), and a file written (the debug camera's, a core save). The
 gameplay settings Halo PC lets a map set for its own games, rider_ejection
 and stun_enable, it may set: they are put back as they were when the map is
-unloaded (hs_downloaded_map_settings_restore) */
+unloaded (hs_map_settings_restore), as any map's are */
 static char const *const hs_functions_denied_to_downloaded_maps[]=
 {
 	"player0_look_invert_pitch",
@@ -14885,9 +14885,13 @@ static char const *const hs_globals_denied_to_downloaded_maps[]=
 static boolean hs_scenario_downloaded = FALSE;
 
 #ifdef HALO_CUSTOM_EDITION
-/* port: the gameplay settings a downloaded map may set, as they were before
-it was loaded: put back when it is unloaded, so the maps played after it play
-as they would have (hs_globals_denied_to_downloaded_maps) */
+/* port: the gameplay settings a map's scripts may set (rider_ejection,
+stun_enable), as they were before the map was loaded (the console's or the
+config's): put back when it is unloaded, so the maps played after it play as
+they would have. Any map's, not only a downloaded one's: Extinction's and
+Hugeass's scripts turn rider_ejection off, and a host kept it off for every
+map after them while its clients started each map with it on, so a flipped
+vehicle's riders were thrown out on the clients and kept in on the host */
 extern boolean rider_ejection;
 extern boolean stun_enable;
 static struct
@@ -14895,26 +14899,26 @@ static struct
 	boolean saved;
 	boolean rider_ejection;
 	boolean stun_enable;
-} hs_downloaded_map_settings;
+} hs_map_settings;
 
-static void hs_downloaded_map_settings_save(
+static void hs_map_settings_save(
 	void)
 {
-	hs_downloaded_map_settings.saved = TRUE;
-	hs_downloaded_map_settings.rider_ejection = rider_ejection;
-	hs_downloaded_map_settings.stun_enable = stun_enable;
+	hs_map_settings.saved = TRUE;
+	hs_map_settings.rider_ejection = rider_ejection;
+	hs_map_settings.stun_enable = stun_enable;
 
 	return;
 }
 
-static void hs_downloaded_map_settings_restore(
+static void hs_map_settings_restore(
 	void)
 {
-	if (!hs_downloaded_map_settings.saved)
+	if (!hs_map_settings.saved)
 		return;
-	hs_downloaded_map_settings.saved = FALSE;
-	rider_ejection = hs_downloaded_map_settings.rider_ejection;
-	stun_enable = hs_downloaded_map_settings.stun_enable;
+	hs_map_settings.saved = FALSE;
+	rider_ejection = hs_map_settings.rider_ejection;
+	stun_enable = hs_map_settings.stun_enable;
 
 	return;
 }
@@ -15300,8 +15304,6 @@ static void hs_scenario_functions_check(
 	if (hs_scenario_downloaded)
 	{
 		error(_error_silent, "%s is a downloaded map: its scripts may call and set less", cache_file_loaded_map_name());
-		hs_downloaded_map_settings_restore();
-		hs_downloaded_map_settings_save();
 	}
 #endif
 #ifdef HALO_MAP_LIST
@@ -15835,6 +15837,10 @@ void hs_initialize_for_new_map(
 	/* port: Halo PC's movement settings the last map's scripts set, put
 	back (input_abstraction.c) */
 	input_abstraction_script_movement_reset();
+	/* port: the settings a map's scripts may set, kept before its scripts
+	run, put back when it is unloaded (hs_dispose_from_old_map) */
+	hs_map_settings_restore();
+	hs_map_settings_save();
 #endif
 	scenario = global_scenario_index != NONE ? global_scenario_get() : NULL;
 	hs_allocate();
@@ -15866,7 +15872,7 @@ void hs_dispose_from_old_map(
 	csmemset(hs_scenario_disabled_globals, 0, sizeof(hs_scenario_disabled_globals));
 	csmemset(hs_scenario_skipped_nodes, 0, sizeof(hs_scenario_skipped_nodes));
 #ifdef HALO_CUSTOM_EDITION
-	hs_downloaded_map_settings_restore();
+	hs_map_settings_restore();
 #endif
 	hs_runtime_dispose_from_old_map();
 	object_lists_dispose_from_old_map();
@@ -18114,6 +18120,44 @@ static boolean hs_expression_changes_no_game(
 	return TRUE;
 }
 
+/* port: whether an expression names a cheat (a cheat_ function or global,
+"set cheat_jetpack true" too, in either case) */
+static boolean hs_expression_names_cheat(
+	char const *expression)
+{
+	char const *character = expression;
+
+	while (*character)
+	{
+		char const *start;
+
+		if (*character == '"')
+		{
+			character = strchr(character + 1, '"');
+			if (!character)
+				return FALSE;
+			character++;
+			continue;
+		}
+		if (isspace((unsigned char)*character) || *character == '(' || *character == ')')
+		{
+			character++;
+			continue;
+		}
+		start = character;
+		while (*character && !isspace((unsigned char)*character) && *character != '(' && *character != ')' &&
+			*character != '"')
+		{
+			character++;
+		}
+		if (character - start > 6 && !_strnicmp(start, "cheat_", 6))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+boolean shadowrun_mode_active(void); /* port: port/linux/game/shadowrun_mode.c */
+
 static boolean hs_compile_and_evaluate_command(
 	char const *expression);
 
@@ -18169,6 +18213,100 @@ static boolean hs_compile_and_evaluate_command(
 	(players.c; a client is told it is the host's) */
 	if (hs_host_player_command(expression, "bringto"))
 		return players_coop_bring_to_host();
+	/* port: SPV3's maps take no cheats, typed, bound or from a script's
+	execute_script (cheats.c's cheats_refused_on_map); its map's own scripts
+	never come here */
+	if (cheats_refused_on_map() && hs_expression_names_cheat(expression))
+	{
+		console_warning(CHEATS_REFUSED_ON_MAP_TEXT);
+		error(_error_log, "cheats: \"%s\" refused (an SPV3 map)", expression);
+		return FALSE;
+	}
+	/* port: the Shadowrun prototype's commands, only in Shadowrun mode
+	(port/linux/game/shadowrun_mode.c); elsewhere they are unknown, as before */
+	if (shadowrun_mode_active())
+	{
+		/* port: the prototype's cheats, Halo's debug teleport and every
+		cheat_ global, refused in an online game, network.host_cheats or
+		not (shadowrun_mode.c's shadowrun_mode_cheat_refused: a dedicated
+		server never applies one). Its game options (dynamic difficulty, AI
+		drops) are the host's, as ever */
+		{
+			static char const *const cheats[] =
+			{
+				"shadowrun_spawn", "shadowrun_recording", "cheats_loadout", "debug_teleport_player",
+				"debug_player_teleport", "sr_place_ninjas",
+			};
+			boolean shadowrun_mode_cheat_refused(char const *what);
+			char const *text = expression;
+			short cheat;
+
+			for (cheat = 0; cheat < (short)NUMBEROF(cheats); cheat++)
+			{
+				if (hs_host_player_command(expression, cheats[cheat]) && shadowrun_mode_cheat_refused(cheats[cheat]))
+					return FALSE;
+			}
+			while (*text == ' ' || *text == '\t' || *text == '(')
+				text++;
+			/* (a global set, "set cheat_deathless_player true", too) */
+			if (!_strnicmp(text, "set", 3) && (text[3] == ' ' || text[3] == '\t'))
+			{
+				for (text += 3; *text == ' ' || *text == '\t';)
+					text++;
+			}
+			if (!_strnicmp(text, "cheat_", 6) && shadowrun_mode_cheat_refused("cheat_"))
+				return FALSE;
+		}
+		/* port: the Shadowrun prototype's game_difficulty_set_ratio <r> and
+		game_difficulty_get_ratio (its 2005 build's: shadowrun_abilities.c) */
+		{
+			char const *text = hs_host_player_command(expression, "game_difficulty_set_ratio");
+			boolean shadowrun_abilities_difficulty_command(char const *command, char const *arguments);
+
+			if (text)
+				return shadowrun_abilities_difficulty_command("game_difficulty_set_ratio", text);
+			if (hs_host_player_command(expression, "game_difficulty_get_ratio"))
+				return shadowrun_abilities_difficulty_command("game_difficulty_get_ratio", NULL);
+		}
+		/* port: the Shadowrun prototype's unused content: "shadowrun_spawn
+		<tag path>|list" and "shadowrun_recording <name>|list [object]"
+		(port/linux/game/shadowrun_abilities.c) */
+		{
+			char const *text = hs_host_player_command(expression, "shadowrun_spawn");
+			boolean shadowrun_abilities_spawn_command(char const *arguments);
+			boolean shadowrun_abilities_recording_command(char const *arguments);
+
+			if (text && shadowrun_abilities_spawn_command(text))
+				return TRUE;
+			text = hs_host_player_command(expression, "shadowrun_recording");
+			if (text && shadowrun_abilities_recording_command(text))
+				return TRUE;
+		}
+		/* port: the Shadowrun prototype's "ai_drop_equipment_when_dead <ai>
+		<type>" (its 0xB0EE0: port/linux/game/shadowrun_abilities.c) */
+		{
+			char const *text = hs_host_player_command(expression, "ai_drop_equipment_when_dead");
+
+			if (text)
+			{
+				boolean shadowrun_abilities_drop_command(char const *arguments);
+
+				return shadowrun_abilities_drop_command(text);
+			}
+		}
+		/* port: the Shadowrun prototype's "cheats_loadout <n>" (its 0xAFFB0:
+		port/linux/game/shadowrun_abilities.c), no script's there */
+		{
+			char const *text = hs_host_player_command(expression, "cheats_loadout");
+
+			if (text)
+			{
+				boolean shadowrun_abilities_loadout_command(char const *arguments);
+
+				return shadowrun_abilities_loadout_command(text);
+			}
+		}
+	}
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the ragdolls' commands ("ragdolls stats", and with
 	debug.ragdolls the tests': port/linux/game/ragdolls.c), which are no
@@ -18323,7 +18461,7 @@ static boolean hs_compile_and_evaluate_command(
 		error(_error_log, "the host's console: a command that changes the game refused (a public game)");
 		return FALSE;
 	}
-	csstrncpy(buffer, expression, sizeof(buffer));
+	csstrncpy(buffer, expression, sizeof(buffer)); SERVER_BOTS(if (server_bots_console_command(expression)) return TRUE;)
 	buffer[sizeof(buffer)-1] = 0;
 	if (strchr(buffer, ';'))
 		buffer[0] = 0;

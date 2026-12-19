@@ -1248,7 +1248,8 @@ static struct tag_schema_field const animation_graph_fields[] =
 
 static struct tag_schema_definition const model_schema =
 	TAG_SCHEMA_DEFINITION(model, struct model, model_fields);
-static struct tag_schema_definition const animation_graph_schema =
+/* (and OpenSauce's model_animations_yelo's stock part: tag_schema_opensauce.c) */
+struct tag_schema_definition const animation_graph_schema =
 	TAG_SCHEMA_DEFINITION(animation_graph, struct animation_graph, animation_graph_fields);
 
 struct tag_schema_group const tag_schema_model_groups[] =

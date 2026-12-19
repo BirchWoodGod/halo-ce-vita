@@ -53,6 +53,7 @@ HALO_H3_SOUND=0: the stand-ins as before.
 #undef free
 #undef realloc
 #undef calloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 void platform_log(char const *format, ...);
 char const *h3_maps_directory_of(char const *name);
@@ -342,13 +343,13 @@ static void row_apply(char const *stand_in, char const *h3)
 		p->samples.pad = H3_SOUND_MAGIC;
 	}
 	range->permutations.count = count;
-	range->permutations.address = permutations;
+	range->permutations.address = XBOX_ADDRESS(permutations);
 	range->actual_permutation_count = (short)count;
 	range->played_permutation_mask = 0;
 	range->previous_permutation_index = NONE;
 	range->forced_permutation_index = NONE;
 	d->pitch_ranges.count = 1;
-	d->pitch_ranges.address = range;
+	d->pitch_ranges.address = XBOX_ADDRESS(range);
 	d->sample_rate = 0;
 	d->encoding = 0;
 	d->compression = 1;

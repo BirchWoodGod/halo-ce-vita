@@ -12,14 +12,26 @@ Custom Edition client has). This machine alone runs the bots
   on teams as mpbots.teams says: "even" evens the teams with the players,
   "against" puts every bot on the team the players are not on. The players
   may change teams in the lobby, and the bots follow.
-- Not in the games other machines join (system link, internet), nor on a
-  dedicated server. In co-op (no game engine) the bots play nothing.
+- A game this machine hosts for others (system link) takes them too, inside
+  its player limit, people first: the bots fill the slots the players
+  leave, up to mpbots.count, so BOTS at 15 fills a 16 player game (and a
+  full game takes no one else). As people leave, bots come back, up to
+  mpbots.count. In the lobby at once; in a game under way one at a time,
+  a few seconds apart, the leaving bot from the larger team. Not in a public
+  internet game (one anyone may join from the game list) unless
+  mpbots.public says so, nor in co-op, nor on a dedicated server, nor in a
+  game this machine joined. Every other machine sees each bot as an
+  ordinary machine with one player (no new message for an older build or
+  OpenCE's); a Delta client that agreed to platform is told which
+  machines are bots (delta_peer.c's roster, flag 0x08), to mark them.
+- In co-op (no game engine) the bots play nothing.
 
 The bots' machine indices are mpbots.c's (mpbots_set_machine): only this host
 knows which players are bots.
 */
 
 #include "halo_port_features.h"
+#include "halo_port_limits.h"
 
 #if HALO_MPBOTS
 
@@ -39,13 +51,25 @@ void network_event(char *format, ...);
 #include <string.h>
 
 void platform_log(char const *format, ...);
+int config_boolean(char const *name);
+unsigned long system_milliseconds(void);
+#ifdef HALO_GAME_BROWSER
+/* (p2p.c's) this copy hosts an internet game anyone may join */
+int p2p_hosting_public_game(void);
+/* (delta_peer_game.c's) the most players the hosted game's machines take */
+int delta_peer_host_player_limit(void);
+#endif
 
 enum
 {
 	/* network_server_manager.c's server state: the lobby */
 	_mpbots_lobby_server_pregame = 0,
+	_mpbots_lobby_server_ingame = 1,
 	/* (network_server_manager.c's: red and blue) */
 	NUMBER_OF_MULTIPLAYER_TEAMS = 2,
+	/* a hosted game under way: one bot joins or leaves at a time, this far
+	apart (ms) */
+	MPBOTS_LOBBY_INGAME_GAP = 3000,
 };
 
 static struct
@@ -54,7 +78,11 @@ static struct
 	struct network_game_server *server;
 	/* the most bots, as last logged (NONE: never) */
 	long said;
-} mpbots_lobby = { NULL, NONE };
+	/* why a hosted game takes none, as last logged */
+	char const *refused;
+	/* when a bot last joined or left a game under way */
+	unsigned long changed_time;
+} mpbots_lobby = { NULL, NONE, NULL, 0 };
 
 /* the bots in the game: each bot's slot of the game's players (NONE: not
 in it yet, its player queued to join the game in progress), and how many
@@ -112,34 +140,77 @@ static long mpbots_lobby_counts(struct network_game *game, long *team_counts, lo
 	return people;
 }
 
+char const *mpbots_lobby_refusal(void)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	struct network_game *game;
+
+#ifdef HALO_SERVER
+	return "dedicated server";
+#else
+	if (!server)
+		return "no game hosted here";
+	if (network_game_is_splitscreen_local())
+		return NULL;
+	game = network_game_server_get_game(server);
+	if (!game || !game->variant.game_engine_index)
+		return "co-op";
+#ifdef HALO_GAME_BROWSER
+	if (p2p_hosting_public_game() && !config_boolean("mpbots.public"))
+		return "public game";
+#endif
+	return NULL;
+#endif
+}
+
+/* the players and machines a hosted game has room for now, past those in
+it (each bot is a machine and a player): its own limit, the most its
+machines take (an Xbox's), and the slots */
+static long mpbots_lobby_room(struct network_game *game)
+{
+	long players = MIN((long)game->maximum_players, (long)HALO_PORT_MAXIMUM_NETWORK_PLAYERS);
+	long room;
+
+#ifdef HALO_GAME_BROWSER
+	players = MIN(players, (long)delta_peer_host_player_limit());
+#endif
+	room = players - game->player_count;
+	room = MIN(room, (long)HALO_PORT_MAXIMUM_NETWORK_MACHINES - game->machine_count);
+	return MAX(room, 0);
+}
+
 /* the most bots the game takes now (0: none) */
-static long mpbots_lobby_wanted(struct network_game_server *server, struct network_game *game, long people)
+static long mpbots_lobby_wanted(struct network_game_server *server, struct network_game *game, long people, long bots)
 {
 	long wanted = 0;
+	char const *refused = mpbots_lobby_refusal();
 
 	(void)server;
-	(void)game;
 #ifndef HALO_SERVER
-	if (network_game_is_splitscreen_local())
+	if (!refused)
 		wanted = mpbots_wanted_count();
-#ifdef HALO_HALO2
-	/* (Halo 3 mode: a system link game hosted from Halo 3's Custom Games lobby takes them too - halo2/h3_net.c) */
-	else
-	{
-		int h3_net_bots_hosted(void);
-
-		if (h3_net_bots_hosted())
-			wanted = mpbots_wanted_count();
-	}
-#endif
+	/* (a hosted game: people first. The bots in it and the room left: BOTS
+	at 15 fills a 16 player game, as split screen's does; public games take
+	no bots at all) */
+	if (wanted && !network_game_is_splitscreen_local())
+		wanted = MIN(wanted, bots + mpbots_lobby_room(game));
 	/* (no bots before a person is in: the lobby's own first player) */
 	if (people <= 0)
 		wanted = 0;
+	wanted = PIN(wanted, 0, MPBOTS_MAXIMUM);
+	if (refused != mpbots_lobby.refused && refused && mpbots_wanted_count())
+		platform_log("mpbots: no bots in this game (%s)", refused);
+	mpbots_lobby.refused = refused;
 	if (wanted != mpbots_lobby.said)
 	{
 		mpbots_lobby.said = wanted;
 		platform_log("mpbots: %ld wanted in this %s game", wanted, network_game_is_splitscreen_local() ? "local" : "hosted");
 	}
+#else
+	(void)game;
+	(void)people;
+	(void)bots;
+	(void)refused;
 #endif
 	return PIN(wanted, 0, MPBOTS_MAXIMUM);
 }
@@ -202,7 +273,7 @@ void mpbots_lobby_update(void)
 	long slot_of_bot[MPBOTS_MAXIMUM];
 	long team_counts[NUMBER_OF_MULTIPLAYER_TEAMS], bot_team_counts[NUMBER_OF_MULTIPLAYER_TEAMS];
 	long human_team, people, bots, wanted, bot_index;
-	boolean teams;
+	boolean teams, ingame;
 	word state;
 
 	if (server != mpbots_lobby.server)
@@ -217,12 +288,22 @@ void mpbots_lobby_update(void)
 		return;
 	game = network_game_server_get_game(server);
 	state = network_game_server_get_state(server, NULL);
-	if (state != _mpbots_lobby_server_pregame || !network_game_server_lobby_is_open(server))
+	/* (a hosted game's under way too: people join and leave it) */
+	ingame = state == _mpbots_lobby_server_ingame && !network_game_is_splitscreen_local();
+	if (!ingame && (state != _mpbots_lobby_server_pregame || !network_game_server_lobby_is_open(server)))
 		return;
 	bots = mpbots_lobby_slots(game, slot_of_bot);
 	people = mpbots_lobby_counts(game, team_counts, bot_team_counts, &human_team);
-	wanted = mpbots_lobby_wanted(server, game, people);
+	wanted = mpbots_lobby_wanted(server, game, people, bots);
 	teams = game->variant.universal_variant.teams ? TRUE : FALSE;
+	if (ingame)
+	{
+		/* (one at a time, a few seconds apart: a bot's leaving is a
+		player's quitting on every machine) */
+		if (bots == wanted || system_milliseconds() - mpbots_lobby.changed_time < MPBOTS_LOBBY_INGAME_GAP)
+			return;
+		mpbots_lobby.changed_time = system_milliseconds();
+	}
 
 	/* those not wanted leave: of the larger team in a team game, else the last */
 	while (bots > wanted)
@@ -248,10 +329,13 @@ void mpbots_lobby_update(void)
 		slot_of_bot[leaving] = NONE;
 		mpbots_lobby_leave(leaving, "fewer bots wanted");
 		bots--;
+		if (ingame)
+			return;
 	}
 
-	/* the bots' teams follow the players' */
-	if (teams)
+	/* the bots' teams follow the players' (in the lobby: a game under way
+	keeps its teams) */
+	if (teams && !ingame)
 	{
 		boolean changed = FALSE;
 		long counts[NUMBER_OF_MULTIPLAYER_TEAMS];

@@ -47,6 +47,11 @@ first entry (size bytes; NULL or 0 for a malformed message, dropped and
 logged once), from a machine (the host's, NONE on a client), and whether it
 came over the sender's stream (anything else is dropped) */
 void chat_bridge_message(long machine_index, int type, void const *entry, int size, int from_stream);
+/* (network_distributed.c) one of OpenCE's lobby chat messages, between a
+network game's rounds (DELTA_CHAT_BRIDGE_LOBBY_UP, _DOWN or _CONFIG): its
+entry (size bytes), from a machine (the host's, NONE on a client), over the
+sender's stream (network_distributed_lobby_message takes no other) */
+void chat_bridge_lobby_message(long machine_index, int type, void const *entry, int size);
 
 /* (network_distributed.c, a client) the host's notice for the console
 (_distributed_message_notice), printable ASCII: also a system line of the
@@ -76,6 +81,12 @@ void chat_host_set_cooldown(int seconds);
 int chat_host_cooldown(void);
 void chat_host_set_welcome(char const *text);
 char const *chat_host_welcome(void);
+/* (a dedicated server's welcome_everyone) the welcome reaches every player:
+OpenCE players too whether or not their chat is on (the OpenCE line's text
+in its place when that is set), and Custom Edition players (server_ce.c,
+unless ce_welcome is set). Off unless set */
+void chat_host_set_welcome_everyone(int everyone);
+int chat_host_welcome_everyone(void);
 
 /* the line each OpenCE player (no Delta session) is sent once a join, a few
 seconds after they spawn, that this is a Chupathingy game (opence_welcome.h):

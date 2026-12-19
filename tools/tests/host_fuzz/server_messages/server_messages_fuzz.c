@@ -313,6 +313,14 @@ void network_connection_get_address(void *connection, struct transport_address *
 /* (the lobby's budget, Delta's join mark, map sharing and the distributed
 netcode: their own targets) */
 byte network_distributed_lobby_message_allowed(int machine_index) { (void)machine_index; return 1; }
+byte network_distributed_lobby_message(int machine_index, void const *message, word size, byte from_stream)
+{
+	(void)machine_index;
+	(void)message;
+	(void)size;
+	(void)from_stream;
+	return 0;
+}
 byte map_share_host_message(int machine_index, void const *message, int size)
 {
 	(void)machine_index;
@@ -336,6 +344,11 @@ int network_game_has_free_player_slot_limit(void) { return 1; }
 int delta_peer_host_player_limit(void) { return 128; }
 byte network_game_should_accept_remote_connections(void) { return 1; }
 int delta_legacy_announce(void) { return 39; }
+/* (titles.c: Halo 1, whose host advertises its number as it is) */
+int title_current(void);
+int title_current(void) { return 1; }
+unsigned int title_advertised_version(unsigned int version);
+unsigned int title_advertised_version(unsigned int version) { return version; }
 
 /* ---------- the target */
 

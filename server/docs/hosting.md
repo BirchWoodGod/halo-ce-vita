@@ -5,7 +5,8 @@ with no player of its own, and shows up on
 [stats.chupathingy.org](https://stats.chupathingy.org) and in the in-game
 Server Browser. Anyone can run one.
 
-This page is the short path. The site has the same guide at
+New to this? [Run your own server: quick start](quickstart.md) is four
+steps. This page is the short path. The site has the same guide at
 [stats.chupathingy.org/host](https://stats.chupathingy.org/host). The other
 documents here go deeper.
 
@@ -25,7 +26,9 @@ You also need the game's maps. The server comes with no game files.
    own ([Playlists](playlists.md)).
 
 Halo PC maps go in folders next to `maps`: `maps_ce` for Custom Edition,
-`maps_md` for HaloMD, `maps_pc` for Halo PC.
+`maps_md` for HaloMD, `maps_pc` for Halo PC. The game's folders from 0.9.3
+(`assets_halo/maps`, `assets_halo/ce`, ...) work too
+([Playlists](playlists.md)).
 
 ## Pick a way to run it
 
@@ -85,7 +88,9 @@ HALO_DEDICATED=playlists/free_for_all.txt HALO_DEDICATED_NAME="My Server" \
 ```
 
 Leave it running. Ctrl+C stops it. The log is `logs/debug.txt` in the data
-folder. To keep it running after you log out, use Docker or the systemd
+folder. Beside it, `logs/combat.log` records each kill, for checking a
+report of cheating ([The combat log](combat.md)). It keeps players'
+addresses, so keep the folder private. To keep it running after you log out, use Docker or the systemd
 service in [Docker and systemd](docker.md).
 
 ## Windows
@@ -169,6 +174,64 @@ ssh -N -L 8080:127.0.0.1:8080 you@your-server
 Then open `http://127.0.0.1:8080/` in your browser. Nothing else needs to be
 open. For HTTPS on a public address, with the server's own certificate or
 yours, see [Remote access, safely](moderation.md#remote-access-safely).
+
+## Send commands
+
+Commands such as `sv_players`, `sv_kick`, `sv_map` and `sv_welcome` work
+the same from anywhere. `help` lists them by task, `help moderation` lists
+one task, and `help sv_kick` explains one command.
+Where you type them depends on how the server runs:
+
+| The server runs | Send commands |
+|-----|----------|
+| In a terminal | Type them in that terminal. |
+| With Docker | `docker exec <container> /opt/chupathingyce/chupathingyce-server cmd <command>`, or `docker attach <container>`, type them, then leave with Ctrl+P then Ctrl+Q (Ctrl+C there stops the server). |
+| In a window on Windows | Type them in its window. |
+| As a systemd or Windows service | `chupathingyce-server cmd <command>` in the data folder, or the control panel (its tabs do most of what the commands do). A service has no console to type into. |
+
+`chupathingyce-server cmd` works on the machine the server runs on, run in
+its data folder: `chupathingyce-server cmd sv_players`. It needs the
+control panel on (our Docker image keeps it off until you set
+`HALO_DEDICATED_CONTROL`). More in
+[The command tool](admin.md#the-command-tool).
+
+For commands you want every time, put them in a startup file
+(`HALO_DEDICATED_COMMANDS`, [admin.md](admin.md#startup-commands)).
+
+The control API and the command tool use the token the server printed the
+first time the panel was on. It is kept in `control_token.txt` in the data
+folder: `chupathingyce-server token` shows it, and
+`chupathingyce-server token reset` makes a new one (the old one stops
+working). Servers set up before 0.9.3 have no such file until you run
+`token reset` once ([The token](admin.md#the-token)).
+
+## Welcome players
+
+Players can get a line in their chat as they join. There are three
+settings, one for each kind of player:
+
+| Setting | Who sees it |
+|-----|----------|
+| `welcome` (`sv_welcome <text>`) | Chupathingy players (with Server Messages on, the default), and OpenCE players while the server allows chat. None until you set it. |
+| `opence_welcome` | OpenCE players: one extra line, a few seconds after they first spawn, that this is a Chupathingy server. Off unless you turn it on. |
+| `ce_welcome` (`HALO_DEDICATED_CE_WELCOME`) | Custom Edition players (when the server takes them): one line, a minute into their first game. On by default, with a line about cross-play. |
+
+For most servers, `sv_welcome` is the one to set. It is saved and works at
+once. [Settings](settings.md) has the details of each.
+
+To have one welcome reach everyone, turn on `welcome_everyone`:
+
+```
+sv_set welcome_everyone true
+sv_welcome "Welcome! Be nice, have fun."
+```
+
+Then the welcome goes to Chupathingy, OpenCE and Custom Edition players
+alike, and consoles running Chupathingy. `ce_welcome` and
+`opence_welcome_text` become overrides: set one and its players get that
+line instead. A server set up in the control panel's first-run setup has
+`welcome_everyone` on already. Servers set up before keep it off, so
+nothing changes for them until you turn it on.
 
 ## Link it to your profile
 

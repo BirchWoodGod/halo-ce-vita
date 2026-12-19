@@ -212,6 +212,16 @@ int player_index_from_unit_index(int unit_index)
 	return NONE;
 }
 
+/* (the host: its tables for its clients' hit reports, and every stricter
+check of them on, network_damage_checks.h) */
+byte network_damage_host_tables_allocate(void);
+struct fuzz_damage_checks
+{
+	int region, shots, rate_percent, burst_milliseconds, aim_degrees, explosions, melee;
+};
+void network_damage_set_checks(const struct fuzz_damage_checks *checks);
+void network_damage_host_tick(void);
+
 /* ---------- the target */
 
 static void fuzz_put_handles(byte *entries, size_t size)
@@ -244,6 +254,13 @@ int LLVMFuzzerTestOneInput(const byte *data, size_t size)
 	fuzz_time = FUZZ_GAME_TIME + (data[0] & 0x7F);
 	fuzz_connection = data[0] & 0x80 ? 2 : 1;
 	distributed_messages_fuzz_world_reset();
+	if (fuzz_connection == 2)
+	{
+		static const struct fuzz_damage_checks checks = { 1, 1, 100, 250, 10, 1, 1 };
+
+		network_damage_set_checks(&checks);
+		network_damage_host_tables_allocate();
+	}
 	network_objects_new_game();
 	network_distributed_new_game();
 	while (offset + 3 <= size)
@@ -273,5 +290,8 @@ int LLVMFuzzerTestOneInput(const byte *data, size_t size)
 				(word)(2 + length));
 		free(message);
 	}
+	/* (the host's tick after: the reports that wait for their shot) */
+	if (fuzz_connection == 2)
+		network_damage_host_tick();
 	return 0;
 }

@@ -125,13 +125,13 @@ boolean h2_load_tags_place(struct h2_load_tags *make, long index, void *root)
 		make->failed = TRUE;
 		return FALSE;
 	}
-	write_u32(make->instances + INSTANCE_SIZE * (unsigned long)index + 20, (unsigned long)p);
+	write_u32(make->instances + INSTANCE_SIZE * (unsigned long)index + 20, (unsigned long)H2_XA(p));
 	return TRUE;
 }
 
 unsigned long h2_load_tags_link(struct h2_load_tags const *make)
 {
-	return (unsigned long)make->tags;
+	return (unsigned long)H2_XA(make->tags);
 }
 
 unsigned char *h2_load_tags_instance(struct h2_load_tags const *make, long index)
@@ -176,9 +176,9 @@ static boolean test_make(struct h2_load_tags *make, long first, long count, char
 			return FALSE;
 		memcpy(data, text, sizeof(text));
 		write_u32(root, 1);
-		write_u32(root + 4, (unsigned long)element);
+		write_u32(root + 4, (unsigned long)H2_XA(element));
 		write_u32(element, sizeof(text));
-		write_u32(element + 12, (unsigned long)data);
+		write_u32(element + 12, (unsigned long)H2_XA(data));
 		if (!h2_load_tags_place(make, first + k, root))
 			return FALSE;
 	}
@@ -237,13 +237,13 @@ boolean h2_load_tags_make(unsigned char const *file_header, unsigned char *tags,
 	make.tags = tags;
 	make.used = *tag_data_size;
 	make.count = (long)read_u32(tags + 12);
-	make.instances = tags + (read_u32(tags) - (unsigned long)tags);
+	make.instances = tags + (read_u32(tags) - (unsigned long)H2_XA(tags));
 	/* (the structure BSP loads at the top: its room what the header's tag
 	cache room has past the tags and the ranges' reserve) */
 	bsp_room = recorded > *tag_data_size + reserve ? recorded - *tag_data_size - reserve : 0;
 	make.limit = tag_cache_size > bsp_room ? tag_cache_size - bsp_room : 0;
-	if (ranges > H2_LOAD_TAGS_MAXIMUM_RANGES || make.count <= 0 || read_u32(tags) < (unsigned long)tags ||
-		read_u32(tags) - (unsigned long)tags > *tag_data_size - INSTANCE_SIZE * (unsigned long)make.count || !recorded)
+	if (ranges > H2_LOAD_TAGS_MAXIMUM_RANGES || make.count <= 0 || read_u32(tags) < (unsigned long)H2_XA(tags) ||
+		read_u32(tags) - (unsigned long)H2_XA(tags) > *tag_data_size - INSTANCE_SIZE * (unsigned long)make.count || !recorded)
 	{
 		platform_log("h2 load tags: %s: its header's ranges or its tag table cannot be trusted", map_name);
 		return FALSE;
@@ -321,9 +321,9 @@ void h2_load_tags_buffers_register(void)
 
 		memset(header, 0, sizeof(header));
 		write_u32(header + 16, (unsigned long)buffer_tables[k].vertex_buffer_count);
-		write_u32(header + 20, (unsigned long)buffer_tables[k].vertex_buffers);
+		write_u32(header + 20, (unsigned long)H2_XA(buffer_tables[k].vertex_buffers));
 		write_u32(header + 24, (unsigned long)buffer_tables[k].index_buffer_count);
-		write_u32(header + 28, (unsigned long)buffer_tables[k].index_buffers);
+		write_u32(header + 28, (unsigned long)H2_XA(buffer_tables[k].index_buffers));
 		tags_header_register_vertex_and_index_buffers((struct cache_file_tag_header *)header);
 	}
 	buffer_table_count = 0;

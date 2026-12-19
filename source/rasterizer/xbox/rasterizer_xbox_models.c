@@ -137,6 +137,8 @@ long rasterizer_frame_statistics_count_static_vertices(
 #include "needler_lighting.h" /* port: port/linux/game/needler_lighting.c */
 #include "ammo_counter_lighting.h" /* port: port/linux/game/ammo_counter_lighting.c */
 #include "opensauce_shader_extensions.h" /* port: port/linux/game/opensauce_shader_extensions.c */
+#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
 
 /* ---------- constants */
 
@@ -2208,6 +2210,10 @@ void _rasterizer_model_draw(
 				/* port: an OpenSauce map's normal maps, specular maps and
 				specular lighting for this shader (bgfx) */
 				opensauce_shader_extensions_model_begin(shader); HALO3_HOOK_OBJ8_COLOURS(local_parameters->animation.colors) HALO3_HOOK_OBJ8_BEGIN(shader, 0, &local_parameters->lighting, !alpha_blended_decal && !TEST_FLAG(shader_model->model.flags, _shader_model_not_alpha_tested_bit), alpha_blended_decal, TEST_FLAG(shader_model->model.flags, _shader_model_true_atmospheric_fog_bit))
+				/* port: a Stubbs model shader's bump map, lit for each pixel
+				where the retail game lights it so (stubbs_looks.c, bgfx) */
+				if (stubbs_mode_active())
+					stubbs_looks_model_shader_begin(shader, shader_permutation_index);
 
 				rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
 
@@ -2292,6 +2298,8 @@ void _rasterizer_model_draw(
 				}
 				/* port: the screen's output as it was, before the fog or the next material */
 				ammo_counter_lighting_draw_end();
+				if (stubbs_mode_active())
+					stubbs_looks_model_shader_end();
 				opensauce_shader_extensions_model_end(); HALO3_HOOK_OBJ8_END() HALO2_MODEL_PASS(shader_model, shader_permutation_index, triangle_buffer, dynamic_triangle_buffer_index, triangle_count, vertex_buffer, dynamic_vertex_buffer_index, alpha_blended_decal)
 			}
 

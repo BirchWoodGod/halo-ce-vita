@@ -4,9 +4,10 @@ A bot is a player whose controls come from code instead of a controller: it
 is in the lobby, the scores and the game's rules as any player is, spawns
 and respawns, and scores. Each bot is the one player of a virtual machine of
 the game's server (network_server_manager.c: a machine slot with no
-connection), in a split screen game's lobby (mpbots_lobby.c adds and removes
-them); this machine alone runs them. A bot has no view: nothing is drawn for
-it.
+connection), in a split screen game's lobby or a game this machine hosts
+for others (mpbots_lobby.c adds and removes them); this machine alone runs
+them, and its clients drive their copies of them by the input it relays, as
+they drive any player's. A bot has no view: nothing is drawn for it.
 
 The desktop builds and Android only (HALO_MPBOTS, halo_port_features.h). */
 #ifndef HALO_MPBOTS_H
@@ -63,7 +64,12 @@ void mpbots_initialize_for_new_map(void);
 void mpbots_dispose_from_old_map(void);
 
 /* (mpbots_lobby.c) every frame (main.c): the bots join and leave a split
-screen game's lobby as the settings ask */
+screen game's lobby, and a hosted game's (system link) lobby and game, as
+the settings ask and as people come and go */
 void mpbots_lobby_update(void);
+/* why the game this machine hosts takes no bots ("public game", "co-op",
+...), or NULL when it takes them (mpbots.count of them, as far as it has
+room); the lobby's BOTS row says it */
+char const *mpbots_lobby_refusal(void);
 
 #endif

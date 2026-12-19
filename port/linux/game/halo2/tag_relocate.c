@@ -30,6 +30,7 @@ void platform_log(const char *format, ...);
 void *halo_custom_edition_memory_alloc(unsigned long bytes);
 void halo_custom_edition_memory_free(void *address);
 #include <string.h>
+#include <stdint.h>
 
 #include "tag_relocate.h"
 /* (the tag cache's size: the Xbox's 22 MB, the PC tier's more) */
@@ -82,7 +83,9 @@ static unsigned char xbox_relocated[WINDOW_WORDS / 8];
 static struct
 {
 	unsigned char *window;
-	unsigned long bias;
+	/* (where a linked address is in this process: the address and this;
+	pointer-wide, as the window is anywhere in a 64-bit build's memory) */
+	uintptr_t bias;
 	/* port: what a relocated pointer is moved by: the bias, but for a
 	structure BSP linked elsewhere than it is loaded in the window
 	(halo_tag_relocate_linked_structure_bsp_rebase) */
@@ -129,6 +132,10 @@ void halo_tag_walk_unlock(void)
 	pthread_mutex_unlock(&tag_walk_mutex);
 }
 
+/* (port) a linked address held as a pointer (a pointer less the bias), as
+a 32-bit address */
+#define XB(pointer) ((unsigned long)(uintptr_t)(pointer))
+
 static int loaded(unsigned long xbox_address)
 {
 	return (xbox_address >= relocation.link_base && xbox_address < relocation.tags_end) ||
@@ -173,7 +180,7 @@ static unsigned char *relocate_word(unsigned char *location)
 	/* (relocated already: where it points in this process, from where it
 	was moved to) */
 	if (relocation.relocated[word / 8] & (1 << (word % 8)))
-		return (unsigned char *)(value - relocation.store_bias + relocation.bias);
+		return (unsigned char *)((uintptr_t)(unsigned long)(value - relocation.store_bias) + relocation.bias);
 	if (value - relocation.link_base >= relocation.link_size)
 	{
 		if (value)
@@ -184,7 +191,7 @@ static unsigned char *relocate_word(unsigned char *location)
 	relocation.pointers++;
 	stored = (unsigned int)(value + relocation.store_bias);
 	memcpy(location, &stored, 4);
-	return (unsigned char *)(value + relocation.bias);
+	return (unsigned char *)((uintptr_t)value + relocation.bias);
 }
 
 /* port: an inconsistency the walk found (HALO_TAG_RELOCATION_REPORT=1 logs
@@ -224,9 +231,9 @@ static void walk(unsigned short struct_index, unsigned char *address)
 			{
 				if (count < 0 || !elements ||
 					(unsigned long)count > relocation.link_size / field->child_size ||
-					!region_fits((unsigned long)(elements - relocation.bias), (unsigned long)count * field->child_size))
+					!region_fits(XB(elements - relocation.bias), (unsigned long)count * field->child_size))
 				{
-					walk_invalid("block", (unsigned long)count, (unsigned long)elements, field->child_size);
+					walk_invalid("block", (unsigned long)count, (unsigned long)H2_XA(elements), field->child_size);
 				}
 				else if (field->child != NO_LAYOUT)
 				{
@@ -310,7 +317,7 @@ static void relocate_buffers(unsigned char *array, long count)
 
 	/* port: the buffer array (12 bytes each) must fit the loaded region */
 	if (!array || count <= 0 || (unsigned long)count > relocation.link_size / 12 ||
-		!region_fits((unsigned long)(array - relocation.bias), (unsigned long)count * 12))
+		!region_fits(XB(array - relocation.bias), (unsigned long)count * 12))
 		return;
 	for (index = 0; index < count; index++)
 		relocate_word(array + index * 12 + 4);
@@ -322,7 +329,7 @@ static void dump(void *data, unsigned long size, const char *name)
 	static int dump_index;
 	char path[512];
 	FILE *file;
-	unsigned long xbox_address = (unsigned long)data - relocation.bias;
+	unsigned long xbox_address = XB((unsigned char *)data - relocation.bias);
 
 	if (!directory)
 		return;
@@ -342,8 +349,10 @@ static void begin(void *tag_cache)
 
 	relocation.report = value && value[0] == '1';
 	relocation.window = tag_cache;
-	relocation.bias = (unsigned long)tag_cache - relocation.link_base;
-	relocation.store_bias = relocation.bias;
+	relocation.bias = (uintptr_t)tag_cache - relocation.link_base;
+	/* (what is stored: the window's Xbox address - the host's on a 32-bit
+	build, xbox_address.h) */
+	relocation.store_bias = (unsigned long)XBOX_ADDRESS(tag_cache) - relocation.link_base;
 	relocation.pointers = relocation.outside = relocation.walked = relocation.invalid = relocation.stale = 0;
 }
 
@@ -351,7 +360,7 @@ static void finish(const char *what, unsigned long size)
 {
 	if (relocation.report)
 		platform_log("tag-relocate: %s: %lu bytes, bias 0x%08lx: %lu pointers relocated, %lu structs walked, "
-			"%lu pointer fields outside the window, %lu inconsistencies, %lu stale references", what, size, relocation.bias,
+			"%lu pointer fields outside the window, %lu inconsistencies, %lu stale references", what, size, (unsigned long)relocation.bias,
 			relocation.pointers, relocation.walked, relocation.outside, relocation.invalid, relocation.stale);
 }
 
@@ -417,7 +426,7 @@ static void relocate_instances(unsigned char *instances, long count)
 	/* port: the instance array (32 bytes each) must fit the loaded tags: a
 	crafted tag count cannot send the walk off the end */
 	if (!instances || count <= 0 || (unsigned long)count > relocation.link_size / 32 ||
-		!region_fits((unsigned long)(instances - relocation.bias), (unsigned long)count * 32))
+		!region_fits(XB(instances - relocation.bias), (unsigned long)count * 32))
 	{
 		relocation.instances = NULL;
 		relocation.instance_count = 0;
@@ -439,7 +448,7 @@ static void relocate_instances(unsigned char *instances, long count)
 			halo_tag_relocate_progress();
 		relocate_word(instance + 16);
 		base = relocate_word(instance + 20);
-		if (!base || !loaded((unsigned long)(base - relocation.bias)))
+		if (!base || !loaded(XB(base - relocation.bias)))
 			continue;
 		memcpy(&group_tag, instance, 4);
 		for (group = 0; group < sizeof(tag_layout_groups) / sizeof(tag_layout_groups[0]); group++)
@@ -451,7 +460,7 @@ static void relocate_instances(unsigned char *instances, long count)
 				a crafted map's last tag); a root that is not is left for the
 				tag check, which refuses it */
 				if (tag_layout_groups[group].root != NO_LAYOUT &&
-					region_fits((unsigned long)(base - relocation.bias), layout_extent(tag_layout_groups[group].root, 0)))
+					region_fits(XB(base - relocation.bias), layout_extent(tag_layout_groups[group].root, 0)))
 				{
 					walk(tag_layout_groups[group].root, base);
 				}
@@ -479,7 +488,7 @@ static void halo_tag_relocate_tags_unlocked(void *tag_cache, unsigned long size)
 	/* (a new map's instances: none until relocate_instances finds them) */
 	relocation.instances = NULL;
 	relocation.instance_count = 0;
-	if (!relocation.bias)
+	if (!relocation.store_bias)
 		return;
 	/* the header: tag instances, count, vertex and index buffers */
 	instances = relocate_word(header);
@@ -524,7 +533,7 @@ static int halo_tag_relocate_linked_tags_unlocked(void *tag_cache, unsigned long
 	relocation.bsp_start = relocation.bsp_end = 0;
 	relocation.instances = NULL;
 	relocation.instance_count = 0;
-	if (!relocation.bias)
+	if (!relocation.store_bias)
 		return 1;
 	/* the Custom Edition tag index: tag instances, scenario, checksum,
 	count, then model data offsets and sizes (no pointers) */
@@ -550,9 +559,9 @@ static void halo_tag_relocate_linked_structure_bsp_unlocked(void *tag_cache, voi
 	relocation.relocated = linked_relocated;
 	relocation.tags_end = linked_tags_end;
 	begin(tag_cache);
-	relocation.bsp_start = (unsigned long)bsp - relocation.bias;
+	relocation.bsp_start = XB((unsigned char *)bsp - relocation.bias);
 	relocation.bsp_end = relocation.bsp_start + size;
-	if (!relocation.bias)
+	if (!relocation.store_bias)
 		return;
 	start_word = (unsigned long)(header - relocation.window) / 4;
 	end_word = start_word + (size + 3) / 4;
@@ -562,7 +571,7 @@ static void halo_tag_relocate_linked_structure_bsp_unlocked(void *tag_cache, voi
 		relocation.relocated[word / 8] &= (unsigned char)~(1 << (word % 8));
 	/* the Custom Edition header: the BSP tag, then no Xbox vertex buffers */
 	structure = relocate_word(header);
-	if (structure && loaded((unsigned long)(structure - relocation.bias)))
+	if (structure && loaded(XB(structure - relocation.bias)))
 		walk(TAG_LAYOUT_STRUCTURE_BSP, structure);
 	finish("custom edition structure bsp", size);
 }
@@ -605,7 +614,7 @@ static void halo_tag_relocate_linked_structure_bsp_rebase_unlocked(void *bsp, un
 	relocation.instances = instances;
 	relocation.instance_count = instance_count;
 	structure = relocate_word(header);
-	if (structure && loaded((unsigned long)(structure - relocation.bias)))
+	if (structure && loaded(XB(structure - relocation.bias)))
 		walk(TAG_LAYOUT_STRUCTURE_BSP, structure);
 	finish("halo: ce anniversary structure bsp moved", size);
 	halo_custom_edition_memory_free(relocated);
@@ -629,9 +638,9 @@ static void halo_tag_relocate_structure_bsp_unlocked(void *tag_cache, void *bsp,
 	use_xbox_window();
 	begin(tag_cache);
 	dump(bsp, size, "bsp");
-	relocation.bsp_start = (unsigned long)bsp - relocation.bias;
+	relocation.bsp_start = XB((unsigned char *)bsp - relocation.bias);
 	relocation.bsp_end = relocation.bsp_start + size;
-	if (!relocation.bias)
+	if (!relocation.store_bias)
 		return;
 	/* this BSP replaces whatever was loaded there before */
 	start_word = (unsigned long)(header - relocation.window) / 4;
@@ -646,7 +655,7 @@ static void halo_tag_relocate_structure_bsp_unlocked(void *tag_cache, void *bsp,
 	memcpy(&lightmap_vertex_buffer_count, header + 12, 4);
 	relocate_buffers(relocate_word(header + 8), vertex_buffer_count);
 	relocate_buffers(relocate_word(header + 16), lightmap_vertex_buffer_count);
-	if (structure && loaded((unsigned long)(structure - relocation.bias)))
+	if (structure && loaded(XB(structure - relocation.bias)))
 		walk(TAG_LAYOUT_STRUCTURE_BSP, structure);
 	finish("structure bsp", size);
 }
@@ -730,7 +739,7 @@ static unsigned long halo_tag_relocate_pack_unlocked(void *blob, unsigned long s
 	relocation.instance_count = 0;
 	/* (a pack read where it is linked: nothing to move, but every pointer
 	is still checked by the walk's bounds, below) */
-	if (!relocation.bias)
+	if (!relocation.store_bias)
 		relocation.store_bias = 0;
 	instances = relocate_word(header);
 	memcpy(&count, header + 12, 4);
@@ -739,9 +748,9 @@ static unsigned long halo_tag_relocate_pack_unlocked(void *blob, unsigned long s
 	/* (the header's arrays must fit the pack: relocate_buffers and
 	relocate_instances pass over ones that do not, which is a refusal here) */
 	if (!instances || count <= 0 || (unsigned long)count > size / 32 ||
-		!region_fits((unsigned long)(instances - relocation.bias), (unsigned long)count * 32))
+		!region_fits(XB(instances - relocation.bias), (unsigned long)count * 32))
 	{
-		walk_invalid("pack instances", (unsigned long)count, (unsigned long)instances, size);
+		walk_invalid("pack instances", (unsigned long)count, (unsigned long)H2_XA(instances), size);
 	}
 	if (vertex_buffer_count < 0 || index_buffer_count < 0 ||
 		(unsigned long)vertex_buffer_count > size / 12 || (unsigned long)index_buffer_count > size / 12)
@@ -754,11 +763,11 @@ static unsigned long halo_tag_relocate_pack_unlocked(void *blob, unsigned long s
 		unsigned char *index_buffers = relocate_word(header + 28);
 
 		if ((vertex_buffer_count && (!vertex_buffers ||
-				!region_fits((unsigned long)(vertex_buffers - relocation.bias), (unsigned long)vertex_buffer_count * 12))) ||
+				!region_fits(XB(vertex_buffers - relocation.bias), (unsigned long)vertex_buffer_count * 12))) ||
 			(index_buffer_count && (!index_buffers ||
-				!region_fits((unsigned long)(index_buffers - relocation.bias), (unsigned long)index_buffer_count * 12))))
+				!region_fits(XB(index_buffers - relocation.bias), (unsigned long)index_buffer_count * 12))))
 		{
-			walk_invalid("pack buffer arrays", (unsigned long)vertex_buffers, (unsigned long)index_buffers, size);
+			walk_invalid("pack buffer arrays", (unsigned long)H2_XA(vertex_buffers), (unsigned long)H2_XA(index_buffers), size);
 		}
 		else
 		{
@@ -797,7 +806,7 @@ static unsigned long halo_tag_relocate_pack_unlocked(void *blob, unsigned long s
 			memcpy(&name, instance + 16, 4);
 			memcpy(&base, instance + 20, 4);
 			if (halo_tag_layout_root(group_tag) == HALO_TAG_LAYOUT_UNKNOWN ||
-				!region_fits(name - relocation.bias, 1) || !region_fits(base - relocation.bias, 4))
+				!region_fits(name - relocation.store_bias, 1) || !region_fits(base - relocation.store_bias, 4))
 			{
 				walk_invalid("pack tag", group_tag, name, base);
 			}
@@ -941,9 +950,9 @@ unsigned long halo_tag_relocate_linked_tags_isolated(void *tag_cache, unsigned l
 	instances = relocate_word(header);
 	memcpy(&count, header + 12, 4);
 	if (!instances || count <= 0 || count > 0x8000 ||
-		!region_fits((unsigned long)(instances - relocation.bias), (unsigned long)count * 32))
+		!region_fits(XB(instances - relocation.bias), (unsigned long)count * 32))
 	{
-		walk_invalid("custom edition instances", (unsigned long)count, (unsigned long)instances, size);
+		walk_invalid("custom edition instances", (unsigned long)count, (unsigned long)H2_XA(instances), size);
 	}
 	else
 	{

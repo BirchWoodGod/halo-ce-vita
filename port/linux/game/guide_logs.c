@@ -300,7 +300,9 @@ void guide_logs_modal_render(float left, float top, float right, float bottom,
 		break;
 	case _logs_sent:
 		title = "SENT";
-		text = "Paste this code in #bug-reports with your report.";
+		/* (a log with nothing of this run: said instead, the code still
+		shown to paste) */
+		text = log_send_stale() ? LOG_SEND_STALE_TEXT : "Paste this code in #bug-reports with your report.";
 		extra = 40 + gap;
 		break;
 	case _logs_failed:

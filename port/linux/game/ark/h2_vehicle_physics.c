@@ -2042,8 +2042,7 @@ boolean h2_vehicle_physics_rider_ejected(
 /* (units.c, each unit's update) a vehicle whose aim turns only so far aims no
 further from its forward, whoever sits in it, a player or an actor: its
 desired and actual aiming turned back within its yaw and pitch limits, as
-Halo 2's unit clamps its aim to its aim screen (0xcba50, 0xc7840,
-halo2-decomp src/unit_object_type.cpp); the looking vector stays free */
+Halo 2's unit clamps its aim to its aim screen; the looking vector stays free */
 void h2_vehicle_seat_aim_limits(
 	long unit_index)
 {

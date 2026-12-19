@@ -852,6 +852,33 @@ done:
 	return !no_vehicles_moving;
 }
 
+/* port: vehicle_moving_near_any_player's test for one unit, any player's (it
+looks only at the machine's local players), for the network co-op checkpoint
+rule (players_coop_safe_to_save) */
+boolean vehicle_moving_near_unit(
+	long unit_index)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	real_point3d center;
+	real radius;
+
+	if (((struct unit_datum *)unit_get(unit_index))->object.parent_object_index != NONE)
+		return FALSE;
+	object_get_bounding_sphere(unit_index, &center, &radius);
+	object_iterator_new(&iterator, _object_mask_vehicle, 0);
+	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		if (distance_squared3d(&center, &object->object.bounding_sphere_center) < 100.0f &&
+			magnitude_squared3d(&object->object.translational_velocity) >= (real)((1.0/30.0)*(1.0/30.0)))
+		{
+			return TRUE;
+		}
+	}
+
+	return FALSE;
+}
+
 long vehicle_find_pathfinding_surface_index(
 	long vehicle_index,
 	real_point3d *position)

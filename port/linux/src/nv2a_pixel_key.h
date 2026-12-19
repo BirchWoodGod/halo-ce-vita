@@ -2,8 +2,7 @@
 NV2A_PIXEL_KEY.H
 
 The pixel shader key (xgpu.h), by itself: what the shader key lists'
-reader and writer need of it (xgpu_shader_keys.c), and their host test
-(port/linux/tests/shader_keys_test.c) with them. DWORD and D3DRS_PS_MAX
+reader and writer need of it (xgpu_shader_keys.c). DWORD and D3DRS_PS_MAX
 come from the includer.
 */
 

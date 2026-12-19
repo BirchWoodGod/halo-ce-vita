@@ -315,7 +315,7 @@ enum
 	NUMBER_OF_UNIT_WEAPON_CLASS_ANIMATIONS,
 };
 
-#ifdef HALO_HALO2
+#if defined(HALO_ARK) || defined(HALO_HALO2)
 /* port: Halo 2's gestures, which its vocalizations play (the dialogue
 globals' vocalization "animation impulse": shakefist, cheer, taunt, point,
 hold, wave, advance, fallback) - slots after this engine's, which only a

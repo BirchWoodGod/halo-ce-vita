@@ -49,6 +49,9 @@ int p2p_hosting_listable_invite(char *text, int size);
 public now, so going private or setting a password makes a new one; one
 that is no longer public is replaced at once */
 void p2p_hosting_invite_announced(const char *invite);
+/* a new invite for the game hosted, at once (a matchmaking server's, for
+each match: port/linux/host/server_matchmaking.c); the last one joins no more */
+void p2p_new_invite(void);
 /* whether the game this machine hosts has a password (Server Setup's
 PASSWORD: p2p_set_hosting_password): its host then takes joins from the
 internet only through the locked invite (network_server_manager.c) */
@@ -239,6 +242,21 @@ one as it was): the game's server calls it as they change (calling it with
 the same again costs little) */
 void p2p_set_game_listing(const char *name, const char *map, const char *gametype, int engine_type, int open,
 	int in_progress, int has_teams);
+/* the map's format in a listing (OpenCE's network version 46: its stamp's
+fourth byte), by its family: not said, an Xbox map, a Custom Edition map,
+an MCC map */
+enum
+{
+	P2P_MAP_UNKNOWN = 0,
+	P2P_MAP_XBOX = 1,
+	P2P_MAP_CE = 2,
+	P2P_MAP_MCC = 3
+};
+/* the hosted game's bots among the players p2p_set_game_player_counts says
+(-1: not known) and its map's format (P2P_MAP_*): its listing then counts
+people and bots apart, as OpenCE's browsers of 46 show them, when they fit
+(p2p_listing_population_fits). The game's server calls it as they change */
+void p2p_set_game_population(int bot_count, int map_format);
 /* the server browser: while on, the public games are gathered (asked for
 when turned on, and by p2p_lobby_refresh) */
 void p2p_lobby_browse(int on);
@@ -256,7 +274,13 @@ enum
 	P2P_LISTING_SIGNING_KEY_SIZE = 32,
 	P2P_LISTING_KEY_HASH_SIZE = 16,
 	P2P_LISTING_SEALED_TOKEN_SIZE = 56,
+	/* the most players a listing that counts bots apart may say (OpenCE's
+	browsers of 46 turn away one with more) */
+	P2P_LISTING_MAXIMUM_PLAYERS = 128,
 };
+/* whether people and bots may be listed apart: both said, and together no
+more than the most players, which is 1 to P2P_LISTING_MAXIMUM_PLAYERS */
+int p2p_listing_population_fits(int people, int bots, int maximum);
 
 struct p2p_listing
 {
@@ -288,6 +312,12 @@ struct p2p_listing
 	seven bits, Hardcore in bit 7; 0 for a stock game or an older host),
 	read from the listing's stamp; only a name for the list */
 	unsigned char kind;
+	/* the stamp's bots (OpenCE's version 46): player_count is then the
+	people alone; -1 when the listing does not say (player_count is
+	everyone) */
+	short bot_count;
+	/* the map's format (P2P_MAP_*), from the same stamp */
+	unsigned char map_format;
 	/* an OpenCE dedicated server's game, by its flags
 	(delta_compat_opence_server_listing): only a label in the lists */
 	unsigned char opence_server;

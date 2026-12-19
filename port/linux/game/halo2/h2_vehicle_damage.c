@@ -1387,7 +1387,7 @@ static short h2vd_definition_from_level(long definition_index)
 	entry = TAG_BLOCK_GET_ELEMENT(&strings->strings, 1, struct string_list_entry);
 	if (!(d = calloc(1, sizeof(*d))))
 		return NONE;
-	if (h2vd_unpack((unsigned char const *)entry->string.address, entry->string.size, d) && !strcmp(d->vehicle, tag_get_name(definition_index)) &&
+	if (h2vd_unpack((unsigned char const *)xbox_pointer(entry->string.address), entry->string.size, d) && !strcmp(d->vehicle, tag_get_name(definition_index)) &&
 		h2vd_definition_count < H2VD_MAXIMUM_DEFINITIONS)
 	{
 		made = (short)h2vd_definition_count;

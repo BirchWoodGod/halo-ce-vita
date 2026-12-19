@@ -213,6 +213,9 @@ symbols in this file:
 #include "real_math.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
+#include "shadowrun_test_carry.h"
 #include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
 #include "stubbs_engine.h" /* port: port/linux/game/stubbs_engine.c */
 #include "stubbs_possession.h" /* port: port/linux/game/stubbs_possession.c */
@@ -449,7 +452,14 @@ short unit_get_local_player_index(
 	long player_index = unit_get(unit_index)->unit.player_index;
 
 	if (player_index!=NONE)
-		return player_get(player_index)->local_player_index;
+	{
+		/* port: a unit can keep the index of a player who is gone, and the
+		renderer asks between ticks (render_interpolation_view_turn). A gone
+		player is no local player; one still there answers as before */
+		struct player_datum *player = player_try_and_get(player_index);
+
+		return player ? player->local_player_index : NONE;
+	}
 
 	return NONE;
 }
@@ -744,7 +754,7 @@ static void handle_one_player_input(
 		/* port: Stubbs's hand (Stubbs mode only: port/linux/game/stubbs_engine.c) */
 		if (stubbs_mode_active())
 			stubbs_engine_player_input(local_player_index, &input.player_control_flags,
-				FLAG(_player_control_rotate_grenades_bit), input.unit_control_flags);
+				FLAG(_player_control_rotate_grenades_bit), &input.unit_control_flags, &input.throttle);
 		/* port: and the hand on a human's head (port/linux/game/stubbs_possession.c) */
 		if (stubbs_mode_active())
 			stubbs_possession_player_input(local_player_index, input.unit_control_flags);
@@ -753,6 +763,15 @@ static void handle_one_player_input(
 		{
 			unit_debug_ninja_rope(player->unit_index);
 		}
+	}
+
+	/* port: the Shadowrun prototype's buy menu, magic wheel and casts take
+	their buttons and stick first (port/linux/game/shadowrun_buy_menu.c) */
+	if (shadowrun_mode_active())
+	{
+		shadowrun_buy_menu_player_input(local_player_index, &input.throttle.i, &input.throttle.j,
+			&input.unit_control_flags, input.accept, input.back);
+		shadowrun_test_carry_input(local_player_index, &input.throttle.i, &input.throttle.j, &input.unit_control_flags);
 	}
 
 	if (player->unit_index != NONE)
@@ -1038,7 +1057,7 @@ void player_control_unzoom(
 		}
 #ifdef HALO_SERVER
 		/* port: a Custom Edition player's choices are kept for it as a local
-		player's are here (server/src/server_ce.c) */
+		player's are here (port/linux/host/server_ce.c) */
 		else
 		{
 			void server_ce_unzoom(long player_index);
@@ -1125,10 +1144,23 @@ void player_control_set_facing(
 	real_vector3d const *facing_direction)
 {
 	struct player_control *player_control = player_control_get(local_player_index);
+	/* port: a facing straight up or down (a script teleporting a player onto
+	a cutscene flag that faces so, #2372) has no yaw and a pitch past what a
+	player can look: the yaw stays the one the player had, and the pitch
+	stops where a player's look does, so player_control_get_facing_angles'
+	check holds. Halo's own flags never face so; any other facing is as
+	before. */
+	real old_yaw = player_control->desired_angles.yaw;
+	boolean vertical = facing_direction->i * facing_direction->i +
+		facing_direction->j * facing_direction->j < _real_epsilon * _real_epsilon;
 
 	euler_angles2d_from_vector3d(
 		&player_control->desired_angles,
 		facing_direction);
+	if (vertical)
+		player_control->desired_angles.yaw = valid_real(old_yaw) ? old_yaw : 0.f;
+	player_control->desired_angles.pitch = PIN(player_control->desired_angles.pitch,
+		-DEGREES_TO_RADIANS(85.5f), DEGREES_TO_RADIANS(85.5f));
 	match_assert_valid_real(
 		"c:\\halo\\SOURCE\\game\\player_control.c",
 		0xBB,

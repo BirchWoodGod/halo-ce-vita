@@ -101,6 +101,9 @@ symbols in this file:
 #define REAL_MATH_EXTERNAL_REAL_LOCAL_RANDOM_RANGE
 #include "interface/first_person_weapons.h"
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
+#ifndef HALO_XBOX_CONSOLE
+#include "opensauce_additive.h" /* port: OpenSauce's weapon position on its maps */
+#endif
 
 #include "cache/predicted_resources.h"
 #include "camera/director.h"
@@ -1264,6 +1267,12 @@ static void first_person_weapon_set_state(
 								local_player_index,
 								interpolation_frame_count);
 						}
+						else
+						{
+							/* port: a cut, not blended between ticks either
+							(port/linux/game/render_interpolation.c) */
+							render_interpolation_first_person_cut(local_player_index);
+						}
 						first_person_weapon->state= new_state;
 						first_person_weapon->state_animation.index= animation_index;
 						first_person_weapon->state_animation.frame_index= 0;
@@ -1663,7 +1672,19 @@ static void first_person_weapon_build_node_matrices(
 		animation_graph_node_matrices_from_orientations(
 			weapon_definition->weapon.interface_definition.first_person_animations.index,
 			first_person_weapon->node_matrices,
+#ifdef HALO_PORT_FRAMES_BETWEEN_TICKS
+			/* port: the pose between the last two ticks, node by node
+			(render_interpolation.c); no more nodes than the weapon's
+			orientations hold (a map's count) */
+			render_interpolation_first_person_pose(
+				local_player_index,
+				first_person_weapon->node_orientations,
+				(short)MIN(animation_graph->nodes.count, MAXIMUM_NODES_PER_ANIMATION),
+				first_person_weapon->weapon_index,
+				weapon_definition->weapon.interface_definition.first_person_animations.index),
+#else
 			first_person_weapon->node_orientations,
+#endif
 			&render.camera.position,
 			&render.camera.forward,
 			&render.camera.up); HALO2_HOOK_FP_OFFSET(weapon_definition, first_person_weapon->node_matrices, animation_graph->nodes.count);
@@ -1681,16 +1702,13 @@ static void first_person_weapon_build_node_matrices(
 			}
 		}
 #endif
-#ifdef HALO_PORT_FRAMES_BETWEEN_TICKS
-		/* the pose between the last two ticks (render_interpolation.c) */
-		/* port: no more nodes than the weapon's matrices hold (a map's count) */
-		render_interpolation_first_person(
-			local_player_index,
+#ifndef HALO_XBOX_CONSOLE
+		/* port: on an OpenSauce map, the player's weapon position, as
+		OpenSauce's weapon view had it; drawn only (opensauce_additive.c) */
+		opensauce_additive_first_person_offset(
 			first_person_weapon->node_matrices,
 			(short)MIN(animation_graph->nodes.count, MAXIMUM_NODES_PER_ANIMATION),
-			&render.camera,
-			first_person_weapon->weapon_index,
-			weapon_definition->weapon.interface_definition.first_person_animations.index);
+			&render.camera);
 #endif
 	}
 

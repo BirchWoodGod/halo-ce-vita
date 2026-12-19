@@ -1,8 +1,7 @@
 /*
 HIT_SOUND_DECODE.H
 
-The hit tone's samples (hit_sound.c), whole in this header so that its test
-(port/linux/tests/hit_sound_test.c) builds it alone: Custom Edition's ting
+The hit tone's samples (hit_sound.c), whole in this header so that it builds alone: Custom Edition's ting
 found in its sounds.map (the resource sound\sfx\impulse\ting\ting: the
 sound, its pitch ranges and its permutations, laid out as ce_resources.c
 reads them, the samples at the file offset the first permutation gives) or

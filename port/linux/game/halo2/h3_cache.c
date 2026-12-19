@@ -47,6 +47,7 @@ tag fields 0): they are opened for their pages only.
 #undef free
 #undef realloc
 #undef calloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 /* (h3up: the Vita tier - what a Halo 3 level's make allocates is the
 builder's own heap's, user RAM outside newlib's 48 MB C heap, as Halo 2's

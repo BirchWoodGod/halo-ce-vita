@@ -6,8 +6,9 @@ the gametype's further options say (the 16 bytes past the PC options,
 network_rules.h: a mode byte, Hardcore, and each mode's own). The modes are
 OpenCE's game types, played by their version 35 rules so that a game means
 one thing on every machine: SWAT (no shields, a headshot kills) and Hardcore
-(no motion sensor, no aim assist, a kill restores the killer) in this
-build; Gun Game and Infection to come.
+(no motion sensor, no aim assist, a kill restores the killer) and
+Headhunter (King of the Hill whose dead drop skulls to bring to a hill:
+port/linux/game/headhunter.c) in this build; Gun Game and Infection to come.
 
 The options reach the game as the network game's variant does
 (network_game_manager.c: the host's own, a client's from its host's record)
@@ -35,10 +36,15 @@ byte const *game_mode_options_get(void);
 void game_mode_options_default(byte *options);
 
 /* the mode the game plays now (NETWORK_RULES_MODE_*: SWAT on the Slayer
-engine; none on any other, or with no options), and whether Hardcore is on
+engine, Headhunter on the King engine; none on any other, or with no
+options), and whether Hardcore is on
 (any engine but Bomb) */
 long game_mode_active(void);
 boolean game_mode_hardcore(void);
+/* the game's starting grenades of a kind (_unit_grenade_human_fragmentation
+or _covenant_plasma): its further options' byte, 0 for the game's own count,
+else one more than the count (game_engine.h's _starting_grenades_game) */
+byte game_mode_starting_grenades(long grenade_type);
 /* the modes a game of the variant and options needs of every machine
 (NETWORK_RULES_MODES_* bits; network_rules_modes_needed) */
 unsigned long game_mode_needed(struct game_variant const *variant, byte const *options);
@@ -61,11 +67,12 @@ boolean game_mode_no_aim_assist(void);
 void game_mode_player_killed(long killing_player_index, long dead_player_index, boolean friendly_fire);
 
 /* the built-in game types of the layer (SWAT, Hardcore, HC CTF, HC Oddball,
-HC King: the names game_engine_get_variant_by_name knows, "swat",
-"hardcore", "hc_ctf", "hc_oddball", "hc_king"), in their order after the
+HC King, Headhunter, Team Hunter: the names game_engine_get_variant_by_name
+knows, "swat", "hardcore", "hc_ctf", "hc_oddball", "hc_king",
+"headhunter", "team_headhunter"), in their order after the
 Bomb game types: each one's PC options (the variant's defaults, and SWAT's
 loadout) and further options */
-#define NUMBER_OF_GAME_MODE_BUILTINS 5
+#define NUMBER_OF_GAME_MODE_BUILTINS 7
 struct game_mode_builtin
 {
 	char const *name;

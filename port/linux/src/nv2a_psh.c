@@ -435,7 +435,9 @@ static void texture_stage(struct xgpu_text *text, const struct nv2a_pixel_shader
 			xgpu_text_append(text,
 				"\t{\n\t\tvec2 uv = (%s).xy * texture_scale[0].xy;\n"
 				"\t\tivec2 size = textureSize(tex0, 0);\n"
-				"\t\tivec2 pixel = clamp(ivec2(floor(uv * vec2(size))), ivec2(0), size - 1);\n"
+				/* (clamped as floats: a compiler with no integer clamp,
+				Wine's "Gladio": #2827) */
+				"\t\tivec2 pixel = ivec2(clamp(floor(uv * vec2(size)), vec2(0.0), vec2(size - 1)));\n"
 				"\t\tfloat threshold = texelFetch(tex0, pixel, 0).r;\n"
 				"\t\tif (threshold > 0.0) t0.rb = vec2(threshold);\n\t}\n", coordinates);
 		}
@@ -732,7 +734,9 @@ static void opensauce_model_declarations(struct xgpu_text *text, const struct nv
 		if (features & OPENSAUCE_MODEL_FLAG(_opensauce_model_normal_map_bit))
 		{
 			xgpu_text_append(text,
-				"\tvec4 base = texture(os_tex0, xT0.xy);\n"
+				/* (its coordinates the base map's, by os_model[0].w where it
+				is set: a Stubbs model shader's bump scale, stubbs_looks.c) */
+				"\tvec4 base = texture(os_tex0, xT0.xy * (os_model[0].w != 0.0 ? os_model[0].w : 1.0));\n"
 				"\tbump = vec4((base.xyz * 2.0 - 1.0) * vec3(os_model[0].x, os_model[0].x, os_model[0].y), base.w);\n");
 		}
 		if (features & OPENSAUCE_MODEL_FLAG(_opensauce_model_detail_normal_bit))

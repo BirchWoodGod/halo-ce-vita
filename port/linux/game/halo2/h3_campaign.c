@@ -79,6 +79,7 @@ boolean h3_spec_rules(void);
 #undef free
 #undef realloc
 #undef calloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 #undef fopen
 
 void platform_log(char const *format, ...);

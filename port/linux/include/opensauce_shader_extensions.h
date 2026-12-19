@@ -6,7 +6,7 @@ a model shader in a map built with OpenSauce's tools may carry, in its tag's
 padding, a base normal map, two detail normal maps, a specular color map and
 specular lighting, which OpenSauce draws for each pixel. The bgfx renderer
 draws them (d3d8_bgfx.inl, nv2a_psh.c) on such maps alone, with
-display.opensauce_shaders; nothing changes on any other map, and OpenGL
+display.opensauce_effects; nothing changes on any other map, and OpenGL
 draws every map as before.
 */
 

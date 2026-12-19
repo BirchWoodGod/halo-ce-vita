@@ -45,8 +45,9 @@ def commands(build):
     return compiles, link
 
 
-def retarget(words, build, output_dir):
-    """a compile command with its output in output_dir and the sanitizers"""
+def retarget(words, build, output_dir, flags=None):
+    """a compile command with its output in output_dir and the sanitizers
+    (or the flags given)"""
     result = []
     skip = False
     prefix = f"build/{build}/obj/"
@@ -62,34 +63,24 @@ def retarget(words, build, output_dir):
         if word.startswith(prefix):
             word = str(output_dir / "obj" / word[len(prefix):])
         result.append(word)
-    return result + SANITIZE
+    return result + (SANITIZE if flags is None else flags)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--build", default="macos")
-    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
-    parser.add_argument("--clean", action="store_true", help="compile every unit again")
-    parser.add_argument("--recover", action="store_true",
-                        help="AddressSanitizer reports and goes on (ASAN_OPTIONS=halt_on_error=0), so that one run "
-                        "collects every report; give it with --clean the first time")
-    options = parser.parse_args()
-    if options.recover:
-        SANITIZE.append("-fsanitize-recover=address")
-
-    subprocess.run(["ninja", f"build/{options.build}/chupathingy"], cwd=ROOT, check=True)
-    output_dir = Path(f"build/{options.build}-asan")
-    compiles, link = commands(options.build)
-    objects = []
+def build_variant(build, output_dir, flags, link_flags, jobs, clean=False):
+    """the build's units compiled again with flags into output_dir, and linked
+    (with link_flags) as output_dir/chupathingy, which it returns"""
+    subprocess.run(["ninja", f"build/{build}/chupathingy"], cwd=ROOT, check=True)
+    output_dir = Path(output_dir)
+    compiles, link = commands(build)
 
     def compile_one(words):
-        command = retarget(words, options.build, output_dir)
+        command = retarget(words, build, output_dir, flags)
         output = Path(command[command.index("-o") + 1])
         original = Path(words[words.index("-o") + 1])
         (ROOT / output).parent.mkdir(parents=True, exist_ok=True)
         # (an object newer than the build's own is current, if built with these
         # flags: --clean otherwise)
-        if not options.clean and (ROOT / output).exists() and \
+        if not clean and (ROOT / output).exists() and \
                 (ROOT / output).stat().st_mtime >= (ROOT / original).stat().st_mtime:
             return None
         result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
@@ -97,7 +88,7 @@ def main():
             return f"{output}: {result.stderr[-2000:]}"
         return None
 
-    with ThreadPoolExecutor(options.jobs) as pool:
+    with ThreadPoolExecutor(jobs) as pool:
         failures = [failure for failure in pool.map(compile_one, compiles) if failure]
     if failures:
         sys.exit("\n".join(failures))
@@ -111,7 +102,7 @@ def main():
     for word in link:
         if word.startswith("@"):
             # (the response file's: the target's explicit inputs)
-            query = subprocess.run(["ninja", "-t", "query", f"build/{options.build}/chupathingy"], cwd=ROOT, check=True,
+            query = subprocess.run(["ninja", "-t", "query", f"build/{build}/chupathingy"], cwd=ROOT, check=True,
                                    capture_output=True, text=True).stdout.splitlines()
             listed = []
             for line in query[2:]:
@@ -120,7 +111,7 @@ def main():
                 item = line.strip()
                 if not item.startswith("|"):
                     listed.append(item)
-            prefix = f"build/{options.build}/obj/"
+            prefix = f"build/{build}/obj/"
             # (an object the build makes otherwise than by compiling it - the
             # 32-bit Linux build's libh2d.o, a relocatable link - is linked as
             # the build made it, without the sanitizers)
@@ -131,16 +122,31 @@ def main():
         elif word.startswith("-flto") or word.startswith("-fprofile") or word.startswith("-Wl,-cache_path") or \
                 word.startswith("-Wl,--thinlto"):
             continue
-        elif word == f"build/{options.build}/chupathingy":
+        elif word == f"build/{build}/chupathingy":
             words.append(str(output_dir / "chupathingy"))
         else:
             words.append(word)
-    subprocess.run([*words, "-fsanitize=address,undefined"], cwd=ROOT, check=True)
+    subprocess.run([*words, *link_flags], cwd=ROOT, check=True)
     # (the 32-bit Linux build finds its SDL beside it: $ORIGIN)
-    sdl = ROOT / f"build/{options.build}/libSDL3.so.0"
+    sdl = ROOT / f"build/{build}/libSDL3.so.0"
     if sdl.exists() and not (ROOT / output_dir / "libSDL3.so.0").exists():
         (ROOT / output_dir / "libSDL3.so.0").symlink_to(os.path.relpath(sdl, ROOT / output_dir))
-    print(output_dir / "chupathingy")
+    return output_dir / "chupathingy"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--build", default="macos")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
+    parser.add_argument("--clean", action="store_true", help="compile every unit again")
+    parser.add_argument("--recover", action="store_true",
+                        help="AddressSanitizer reports and goes on (ASAN_OPTIONS=halt_on_error=0), so that one run "
+                        "collects every report; give it with --clean the first time")
+    options = parser.parse_args()
+    if options.recover:
+        SANITIZE.append("-fsanitize-recover=address")
+    print(build_variant(options.build, Path(f"build/{options.build}-asan"), SANITIZE,
+                        ["-fsanitize=address,undefined"], options.jobs, options.clean))
 
 
 if __name__ == "__main__":

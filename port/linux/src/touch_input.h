@@ -48,6 +48,10 @@ void touch_input_look(float scale, float *yaw, float *pitch);
 
 /* port 0's motors, for the phone's vibration while the touch controls show */
 void touch_input_rumble(unsigned int left, unsigned int right);
+
+/* whether the touch controls' Guide is held (read by touch_input_controls):
+it opens and closes the Delta Guide as a controller's Guide button does */
+int touch_input_guide_held(void);
 #endif
 
 #endif

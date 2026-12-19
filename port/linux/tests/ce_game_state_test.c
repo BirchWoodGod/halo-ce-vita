@@ -4,7 +4,7 @@ CE_GAME_STATE_TEST.C
 Tests of how our client reads a Custom Edition server's word on the game
 (port/linux/src/ce_game_state.c): scores, game type states, statistics,
 the game's end, kills and action results written by our own dedicated
-server's writers (server/platform/ce_messages.c) read back; reloads, which
+server's writers (port/linux/host/ce_messages.c) read back; reloads, which
 our server doesn't send, made by hand; and fields made hostile by hand
 refused, left out or put in range. Run by tools/test_ce_client.py.
 

@@ -16,9 +16,9 @@ manifest's size and CRC-32 and, for each file the game uses, its package,
 size and CRC-32 (facts about the release, read from the player's copy of
 it). Only those files are written, and only where the game reads them:
 
-  maps\*.yelo, bitmaps.map, sounds.map, loc.map  ->  maps_spv3\
-  attract.bik, credits.bik, credits_xbox.bik     ->  maps_spv3\bink\
-  initc.txt, spv33.xml                           ->  maps_spv3\
+  maps\*.yelo, bitmaps.map, sounds.map, loc.map  ->  assets_halo\spv3\
+  attract.bik, credits.bik, credits_xbox.bik     ->  assets_halo\spv3\bink\
+  initc.txt, spv33.xml                           ->  assets_halo\spv3\
   chimera\lua\global\init.lua                    ->  lua\spv3\scripts\global\init.lua
   lua\CMT, lua\halo_classes, lua\class, JSON.lua ->  lua\spv3\modules\
 
@@ -41,8 +41,10 @@ run's, or a link of any kind someone put there) is removed, never written
 through: the new one is made fresh. The free space is checked first.
 */
 
-/* (the desktop ports only: the Android app imports the game data itself) */
-#ifndef HALO_ANDROID
+/* (the desktop ports and the native 64-bit Android build, where the app's
+import runs it on the zip the player picked: port/android/native64/
+android64_spv3.c; not the Android guest build, which has no SPV3 mode) */
+#if !defined(HALO_ANDROID) || defined(HALO_64BIT)
 
 #include "spv3_installer.h"
 #ifdef HALO_SPV3_INSTALLER_STANDALONE
@@ -63,6 +65,10 @@ void platform_log(const char *format, ...);
 #include <string.h>
 #include <unistd.h>
 #include "../game/content_bytes.h"
+#include "../game/game_assets.h"
+
+/* (SPV3's folder: assets_halo/spv3, game_assets.h) */
+#define SPV3_FOLDER GAME_ASSETS_SHOWN_SPV3 "/"
 
 #ifndef O_BINARY
 #define O_BINARY 0
@@ -236,40 +242,40 @@ static const struct spv3_file spv3_files[] =
 	{ "62f0dfe5-addf-4e44-84f5-ca3092af3469", "lua/spv3/modules/halo_classes/tags/unit_hud_interface.lua", 86736UL, 0x0b0ecbd0UL },
 	{ "1dee7e5d-30d0-40d3-9464-218b675b258e", "lua/spv3/modules/halo_classes/tags/weapon.lua", 27845UL, 0xe6b629e4UL },
 	{ "09f093df-762c-4c90-85d8-e100efd9dbc7", "lua/spv3/scripts/global/init.lua", 3282UL, 0xb97ad33eUL },
-	{ "9f2a5611-a559-47e3-bb9c-b64e38cd79f9", "maps_spv3/bink/attract.bik", 7383548UL, 0xb2b14d3dUL },
-	{ "d8096b06-7088-4cd6-b0c3-e55d2dadb692", "maps_spv3/bink/credits.bik", 110617348UL, 0x67f2c12fUL },
-	{ "710456fb-f49c-4945-b03f-7936e40964b8", "maps_spv3/bink/credits_xbox.bik", 200614260UL, 0xf102124eUL },
-	{ "180dc0b9-2089-442e-a12c-8595099adaa9", "maps_spv3/bitmaps.map", 2061280753UL, 0x07236f48UL },
-	{ "40f670b0-6b8c-4160-819c-48c0fa560012", "maps_spv3/initc.txt", 1342UL, 0x04daa6acUL },
-	{ "ccd0cc64-9d05-422c-b887-0d38689fe2ad", "maps_spv3/loc.map", 923240UL, 0x88201ed7UL },
-	{ "424e27ae-8a3a-4b9c-91f9-14811964f2d0", "maps_spv3/sounds.map", 628546085UL, 0x17cd2b7fUL },
-	{ "a6894342-48ff-406b-9d73-c8c0eeaa2270", "maps_spv3/spv33.xml", 5224UL, 0x53cc011cUL },
-	{ "b9d69ff1-47f7-492f-8c51-888ef33d6816", "maps_spv3/spv3_engine_flood.yelo", 490048803UL, 0x814262b1UL },
-	{ "24165bea-0b06-4805-9d8b-36a92986b88a", "maps_spv3/spv3_engine_spartan.yelo", 455158528UL, 0xe69c3400UL },
-	{ "14c353db-20e9-44f1-a9cb-1f20d50cedaf", "maps_spv3/spv3_lumoria_a.yelo", 489565132UL, 0x44f7c6f8UL },
-	{ "a61cb084-a013-4e60-aa60-746afd68efb1", "maps_spv3/spv3_lumoria_b.yelo", 501726836UL, 0x6e6de08bUL },
-	{ "31bee259-03c5-42af-988a-1c2d2aa59eb7", "maps_spv3/spv3_lumoria_cd.yelo", 513364829UL, 0xb2ba8051UL },
-	{ "52bd58bc-29cb-463d-be88-3ee54554a3b6", "maps_spv3/spv3_rockslide_flood.yelo", 401786079UL, 0x51a42d39UL },
-	{ "f8613750-ad5e-4c5c-9ef9-9270d50c3c04", "maps_spv3/spv3_rockslide_spartan.yelo", 409825137UL, 0x769d6bafUL },
-	{ "1b1b3242-04fb-41ae-8ac1-72860ecc5e7a", "maps_spv3/spv3a05.yelo", 364389821UL, 0xf1ba4fe9UL },
-	{ "2849e811-7511-4670-a799-aeaba294a647", "maps_spv3/spv3a10.yelo", 476380365UL, 0x6e4b8cd8UL },
-	{ "06b64279-9232-445d-9ecd-e1f6e54ceb5a", "maps_spv3/spv3a30.yelo", 320939220UL, 0x0c42e72fUL },
-	{ "5470804f-6f18-4757-81a3-fc3e95fd4581", "maps_spv3/spv3a50.yelo", 412403649UL, 0x57dfdee9UL },
-	{ "27255f6e-559a-4ce0-b953-96d019d25fa1", "maps_spv3/spv3b30.yelo", 299452265UL, 0x3b953e54UL },
-	{ "d9995d68-0c91-4eda-85d3-b17f27e3060c", "maps_spv3/spv3b30_evolved.yelo", 406807556UL, 0x614169f9UL },
-	{ "e319d002-573c-4f07-b67c-f77344385580", "maps_spv3/spv3b40.yelo", 364075039UL, 0x69c44262UL },
-	{ "f3735005-e224-4288-8520-e8e4e61829c8", "maps_spv3/spv3c10.yelo", 332156681UL, 0x8a1b267aUL },
-	{ "b6f3aad3-881e-4fbe-ade6-fe6dd4794126", "maps_spv3/spv3c20.yelo", 235716919UL, 0x3961814eUL },
-	{ "b347b750-0550-4f1b-b216-567c07a4893e", "maps_spv3/spv3c40.yelo", 362472380UL, 0x64425c77UL },
-	{ "27f4e6d2-c3f9-4f39-87d0-e7b56c205c8b", "maps_spv3/spv3d20.yelo", 272422863UL, 0x22cca854UL },
-	{ "2bf9016d-b99f-4efc-bc60-97349b85249b", "maps_spv3/spv3d25.yelo", 361379245UL, 0x072190a7UL },
-	{ "e488856c-df7b-4eb6-908d-34c121870632", "maps_spv3/spv3d30.yelo", 301743978UL, 0x3021e1f6UL },
-	{ "bdaa3768-c960-4116-a738-80f77a0e37eb", "maps_spv3/spv3d30_evolved.yelo", 389208131UL, 0x403ae826UL },
-	{ "52af0e5b-c176-4e9d-84ad-c803ca443a76", "maps_spv3/spv3d40.yelo", 525160917UL, 0x7ee6574bUL },
-	{ "a8a4fec5-8be4-4f4e-819f-9df62e051f6e", "maps_spv3/ui.yelo", 574822415UL, 0x00605c90UL },
+	{ "9f2a5611-a559-47e3-bb9c-b64e38cd79f9", SPV3_FOLDER "bink/attract.bik", 7383548UL, 0xb2b14d3dUL },
+	{ "d8096b06-7088-4cd6-b0c3-e55d2dadb692", SPV3_FOLDER "bink/credits.bik", 110617348UL, 0x67f2c12fUL },
+	{ "710456fb-f49c-4945-b03f-7936e40964b8", SPV3_FOLDER "bink/credits_xbox.bik", 200614260UL, 0xf102124eUL },
+	{ "180dc0b9-2089-442e-a12c-8595099adaa9", SPV3_FOLDER "bitmaps.map", 2061280753UL, 0x07236f48UL },
+	{ "40f670b0-6b8c-4160-819c-48c0fa560012", SPV3_FOLDER "initc.txt", 1342UL, 0x04daa6acUL },
+	{ "ccd0cc64-9d05-422c-b887-0d38689fe2ad", SPV3_FOLDER "loc.map", 923240UL, 0x88201ed7UL },
+	{ "424e27ae-8a3a-4b9c-91f9-14811964f2d0", SPV3_FOLDER "sounds.map", 628546085UL, 0x17cd2b7fUL },
+	{ "a6894342-48ff-406b-9d73-c8c0eeaa2270", SPV3_FOLDER "spv33.xml", 5224UL, 0x53cc011cUL },
+	{ "b9d69ff1-47f7-492f-8c51-888ef33d6816", SPV3_FOLDER "spv3_engine_flood.yelo", 490048803UL, 0x814262b1UL },
+	{ "24165bea-0b06-4805-9d8b-36a92986b88a", SPV3_FOLDER "spv3_engine_spartan.yelo", 455158528UL, 0xe69c3400UL },
+	{ "14c353db-20e9-44f1-a9cb-1f20d50cedaf", SPV3_FOLDER "spv3_lumoria_a.yelo", 489565132UL, 0x44f7c6f8UL },
+	{ "a61cb084-a013-4e60-aa60-746afd68efb1", SPV3_FOLDER "spv3_lumoria_b.yelo", 501726836UL, 0x6e6de08bUL },
+	{ "31bee259-03c5-42af-988a-1c2d2aa59eb7", SPV3_FOLDER "spv3_lumoria_cd.yelo", 513364829UL, 0xb2ba8051UL },
+	{ "52bd58bc-29cb-463d-be88-3ee54554a3b6", SPV3_FOLDER "spv3_rockslide_flood.yelo", 401786079UL, 0x51a42d39UL },
+	{ "f8613750-ad5e-4c5c-9ef9-9270d50c3c04", SPV3_FOLDER "spv3_rockslide_spartan.yelo", 409825137UL, 0x769d6bafUL },
+	{ "1b1b3242-04fb-41ae-8ac1-72860ecc5e7a", SPV3_FOLDER "spv3a05.yelo", 364389821UL, 0xf1ba4fe9UL },
+	{ "2849e811-7511-4670-a799-aeaba294a647", SPV3_FOLDER "spv3a10.yelo", 476380365UL, 0x6e4b8cd8UL },
+	{ "06b64279-9232-445d-9ecd-e1f6e54ceb5a", SPV3_FOLDER "spv3a30.yelo", 320939220UL, 0x0c42e72fUL },
+	{ "5470804f-6f18-4757-81a3-fc3e95fd4581", SPV3_FOLDER "spv3a50.yelo", 412403649UL, 0x57dfdee9UL },
+	{ "27255f6e-559a-4ce0-b953-96d019d25fa1", SPV3_FOLDER "spv3b30.yelo", 299452265UL, 0x3b953e54UL },
+	{ "d9995d68-0c91-4eda-85d3-b17f27e3060c", SPV3_FOLDER "spv3b30_evolved.yelo", 406807556UL, 0x614169f9UL },
+	{ "e319d002-573c-4f07-b67c-f77344385580", SPV3_FOLDER "spv3b40.yelo", 364075039UL, 0x69c44262UL },
+	{ "f3735005-e224-4288-8520-e8e4e61829c8", SPV3_FOLDER "spv3c10.yelo", 332156681UL, 0x8a1b267aUL },
+	{ "b6f3aad3-881e-4fbe-ade6-fe6dd4794126", SPV3_FOLDER "spv3c20.yelo", 235716919UL, 0x3961814eUL },
+	{ "b347b750-0550-4f1b-b216-567c07a4893e", SPV3_FOLDER "spv3c40.yelo", 362472380UL, 0x64425c77UL },
+	{ "27f4e6d2-c3f9-4f39-87d0-e7b56c205c8b", SPV3_FOLDER "spv3d20.yelo", 272422863UL, 0x22cca854UL },
+	{ "2bf9016d-b99f-4efc-bc60-97349b85249b", SPV3_FOLDER "spv3d25.yelo", 361379245UL, 0x072190a7UL },
+	{ "e488856c-df7b-4eb6-908d-34c121870632", SPV3_FOLDER "spv3d30.yelo", 301743978UL, 0x3021e1f6UL },
+	{ "bdaa3768-c960-4116-a738-80f77a0e37eb", SPV3_FOLDER "spv3d30_evolved.yelo", 389208131UL, 0x403ae826UL },
+	{ "52af0e5b-c176-4e9d-84ad-c803ca443a76", SPV3_FOLDER "spv3d40.yelo", 525160917UL, 0x7ee6574bUL },
+	{ "a8a4fec5-8be4-4f4e-819f-9df62e051f6e", SPV3_FOLDER "ui.yelo", 574822415UL, 0x00605c90UL },
 #else
 	{ "00000000-0000-4000-8000-000000000001", "lua/spv3/modules/test.lua", 50UL, 0xb9eddbfeUL },
-	{ "00000000-0000-4000-8000-000000000002", "maps_spv3/test.yelo", 3000UL, 0xb26b8940UL },
+	{ "00000000-0000-4000-8000-000000000002", SPV3_FOLDER "test.yelo", 3000UL, 0xb26b8940UL },
 #endif
 };
 
@@ -597,14 +603,11 @@ static void release_close(struct release *release)
 	release->entries = NULL;
 }
 
-/* opens the release at path: a zip or a folder; 0 if it is neither */
-static int release_open(struct release *release, const char *path)
+/* the zip open as descriptor (its own copy of it, closed with the release);
+0 if it isn't a zip with a manifest */
+static int release_open_zip(struct release *release, int descriptor)
 {
-	memset(release, 0, sizeof(*release));
-	release->descriptor = -1;
-	if (folder_find(path, release->folder, sizeof(release->folder)))
-		return 1;
-	release->descriptor = open(path, O_RDONLY | O_BINARY | O_LARGEFILE | O_CLOEXEC);
+	release->descriptor = descriptor;
 	if (release->descriptor < 0)
 		return 0;
 	release->file_size = file_size(release->descriptor);
@@ -615,6 +618,28 @@ static int release_open(struct release *release, const char *path)
 		return 0;
 	}
 	return 1;
+}
+
+/* opens the release at path: a zip or a folder; 0 if it is neither. On
+Android, a zip open already is given as fd:<number> (SPV3_DESCRIPTOR_PREFIX) */
+static int release_open(struct release *release, const char *path)
+{
+	memset(release, 0, sizeof(*release));
+	release->descriptor = -1;
+#ifdef HALO_ANDROID
+	if (!strncmp(path, SPV3_DESCRIPTOR_PREFIX, sizeof(SPV3_DESCRIPTOR_PREFIX) - 1))
+	{
+		char *end;
+		long given = strtol(path + sizeof(SPV3_DESCRIPTOR_PREFIX) - 1, &end, 10);
+
+		if (*end || given < 0 || given > 0x7fffffff)
+			return 0;
+		return release_open_zip(release, fcntl((int)given, F_DUPFD_CLOEXEC, 0));
+	}
+#endif
+	if (folder_find(path, release->folder, sizeof(release->folder)))
+		return 1;
+	return release_open_zip(release, open(path, O_RDONLY | O_BINARY | O_LARGEFILE | O_CLOEXEC));
 }
 
 /* ---------- private code: streams */
@@ -802,11 +827,13 @@ static int target_folder_open(const char *destination, const char *target, struc
 	char *error, int error_size)
 {
 	const char *start = target, *slash;
-	int top = 1;
+	/* (the folders at the target's top that may be links: assets_halo and
+	spv3 in it, or lua) */
+	int depth = 0, links = !strncmp(target, GAME_ASSETS_HALO "/", sizeof(GAME_ASSETS_HALO)) ? 2 : 1;
 
-	/* (the data folder, and the folder a target is in at its top, maps_spv3
-	or lua, may be links: a player moves 11 GB to another drive so; a link
-	further down is refused) */
+	/* (the data folder, and the folder a target is in at its top,
+	assets_halo/spv3 or lua, may be links: a player moves 11 GB to another
+	drive so; a link further down is refused) */
 	folder->descriptor = -1;
 	snprintf(folder->path, sizeof(folder->path), "%s", destination);
 #ifdef SPV3_FOLDER_DESCRIPTORS
@@ -814,7 +841,7 @@ static int target_folder_open(const char *destination, const char *target, struc
 	if (folder->descriptor < 0)
 		return refuse(error, error_size, "Couldn't open the data folder: %s.", strerror(errno));
 #endif
-	for (slash = strchr(start, '/'); slash; start = slash + 1, slash = strchr(start, '/'), top = 0)
+	for (slash = strchr(start, '/'); slash; start = slash + 1, slash = strchr(start, '/'), depth++)
 	{
 		char name[MAXIMUM_NAME];
 		size_t length = (size_t)(slash - start);
@@ -829,7 +856,7 @@ static int target_folder_open(const char *destination, const char *target, struc
 			int next;
 
 			posix_make_directory_at(folder->descriptor, name);
-			next = openat(folder->descriptor, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC | (top ? 0 : O_NOFOLLOW));
+			next = openat(folder->descriptor, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC | (depth < links ? 0 : O_NOFOLLOW));
 			if (next < 0)
 			{
 				int reason = errno;
@@ -850,7 +877,7 @@ static int target_folder_open(const char *destination, const char *target, struc
 		between the check and the write is followed. Only someone already
 		able to write in the player's data folder, as the player, can do
 		that; there is no openat to close it) */
-		if (!top && posix_is_link(folder->path))
+		if (depth >= links && posix_is_link(folder->path))
 			return refuse(error, error_size, "%.*s is a link; SPV3 isn't written through one.", (int)(slash - target),
 				target);
 		posix_make_directory(folder->path);
@@ -984,7 +1011,7 @@ static int install_file(struct release *release, const char *destination, const 
 	{
 		stream_close(&member);
 		stream_close(&package);
-		return refuse(error, error_size, "That copy of SPV3 is damaged: %s isn't what SPV3 " RELEASE_NAME " has.",
+		return refuse(error, error_size, "That copy of SPV3 is damaged. %s isn't what SPV3 " RELEASE_NAME " has.",
 			base_name(file->target));
 	}
 	snprintf(part, sizeof(part), "%s.part", folder->name);
@@ -1022,7 +1049,7 @@ static int install_file(struct release *release, const char *destination, const 
 
 		if (count < 0 || written + (unsigned long long)(count > 0 ? count : 0) > file->size)
 		{
-			ok = refuse(error, error_size, "That copy of SPV3 is damaged: %s doesn't unpack.",
+			ok = refuse(error, error_size, "That copy of SPV3 is damaged. %s doesn't unpack.",
 				base_name(file->target));
 			break;
 		}
@@ -1047,7 +1074,7 @@ static int install_file(struct release *release, const char *destination, const 
 	}
 	if (ok && (written != file->size || check != file->crc))
 	{
-		ok = refuse(error, error_size, "That copy of SPV3 is damaged: %s doesn't match SPV3 " RELEASE_NAME ".",
+		ok = refuse(error, error_size, "That copy of SPV3 is damaged. %s doesn't match SPV3 " RELEASE_NAME ".",
 			base_name(file->target));
 	}
 	if (output >= 0)
@@ -1242,7 +1269,7 @@ int spv3_installer_install(const char *release_path, const char *destination, ca
 	free(buffer);
 	release_close(&release);
 	if (ok)
-		platform_log("spv3 installer: SPV3 " RELEASE_NAME " is in maps_spv3 and lua/spv3");
+		platform_log("spv3 installer: SPV3 " RELEASE_NAME " is in " GAME_ASSETS_SHOWN_SPV3 " and lua/spv3");
 	else
 		platform_log("spv3 installer: stopped: %s", error);
 	return ok;

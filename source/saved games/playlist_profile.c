@@ -84,6 +84,7 @@ symbols in this file:
 #include "saved games/saved_game_files.h"
 #include "tag_files/files.h"
 #include "game/game_engine_playlist.h"
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "text/text_group.h"
 #include "tag_files/tag_groups.h"
 #ifdef HALO_GAME_BROWSER
@@ -252,14 +253,16 @@ static struct playlist_profile_data playlist_profile_default_data =
 #ifdef HALO_GAME_BROWSER
 /* port: the port's own built-in gametypes, after the map's 26 (their names
 are the port's: the map's string list has none) */
-static struct
+struct playlist_profile_port_default
 {
 	struct game_variant *(*build)(struct game_variant *variant);
 	wchar_t const *name;
 	/* (the game modes layer's built-ins: game_mode_builtin's index, whose
 	PC options and further options the file holds; NONE for the others) */
 	long mode_builtin;
-} const playlist_profile_port_defaults[] =
+};
+
+static struct playlist_profile_port_default const playlist_profile_port_defaults_list[] =
 {
 	{ build_game_variant_bomb, L"Bomb", NONE },
 	{ build_game_variant_grifball, L"Grifball", NONE },
@@ -269,12 +272,63 @@ static struct
 	{ build_game_variant_hc_ctf, L"HC CTF", 2 },
 	{ build_game_variant_hc_oddball, L"HC Oddball", 3 },
 	{ build_game_variant_hc_king, L"HC King", 4 },
+	{ build_game_variant_headhunter, L"Headhunter", 5 },
+	{ build_game_variant_team_headhunter, L"Team Hunter", 6 },
 };
 #define NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES \
-	(short)(sizeof(playlist_profile_port_defaults) / sizeof(playlist_profile_port_defaults[0]))
+	(short)(sizeof(playlist_profile_port_defaults_list) / sizeof(playlist_profile_port_defaults_list[0]))
+
+/* port: the Shadowrun prototype's own after its map's list (ShadowRun, the
+2004 build's rules, then Halo's 26): Assault, the 2005 build's rules
+(game_engine_shadowrun.c) */
+static struct playlist_profile_port_default const playlist_profile_shadowrun_defaults[] =
+{
+	{ build_game_variant_shadowrun_assault, L"Assault", NONE },
+	/* (Shadowrun, as HCH's 2005 menus name the reversed game) */
+	{ build_game_variant_shadowrun_reversed, L"Shadowrun", NONE },
+};
+
+#define playlist_profile_port_defaults \
+	(shadowrun_mode_active() ? playlist_profile_shadowrun_defaults : playlist_profile_port_defaults_list)
 #else
 #define NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES 0
 #endif
+
+/* port: the defaults the map's string list names
+(ui\\default_multiplayer_game_setting_names): Halo's 26, after the Shadowrun
+prototype's own first in Shadowrun mode (its executable's list, 0x174A40,
+has 27: ShadowRun, then Halo's) */
+static long playlist_profile_map_default_count(
+	void)
+{
+	return NUMBER_OF_DEFAULT_PLAYLIST_PROFILES + (shadowrun_mode_active() ? 1 : 0);
+}
+
+/* port: the port's own built-ins after them (in Shadowrun mode its own
+one, Assault: Bomb's slot is its game type's) */
+static long playlist_profile_port_default_count(
+	void)
+{
+#ifdef HALO_GAME_BROWSER
+	return shadowrun_mode_active() ? (long)NUMBEROF(playlist_profile_shadowrun_defaults) : NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES;
+#else
+	return shadowrun_mode_active() ? 0 : NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES;
+#endif
+}
+
+/* port: the map's default profile_index, built */
+static struct game_variant *playlist_profile_map_default_build(
+	long profile_index,
+	struct game_variant *variant)
+{
+	if (shadowrun_mode_active())
+	{
+		if (profile_index == 0)
+			return build_game_variant_shadowrun(variant);
+		profile_index--;
+	}
+	return playlist_profile_default_data.default_variant_building_functions[profile_index](variant);
+}
 
 /* port: a default gametype's name: the map's string list's, else the
 port's own (NULL for none) */
@@ -283,14 +337,18 @@ wchar_t const *playlist_profile_default_name(
 	long string_list_index)
 {
 #ifdef HALO_GAME_BROWSER
-	if (profile_index >= NUMBER_OF_DEFAULT_PLAYLIST_PROFILES &&
-		profile_index < NUMBER_OF_DEFAULT_PLAYLIST_PROFILES + NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES)
+	if (profile_index >= playlist_profile_map_default_count() &&
+		profile_index < playlist_profile_map_default_count() + playlist_profile_port_default_count())
 	{
-		return playlist_profile_port_defaults[profile_index - NUMBER_OF_DEFAULT_PLAYLIST_PROFILES].name;
+		return playlist_profile_port_defaults[profile_index - playlist_profile_map_default_count()].name;
 	}
 #endif
-	if (profile_index < 0 || profile_index >= NUMBER_OF_DEFAULT_PLAYLIST_PROFILES || string_list_index == NONE)
+	if (profile_index < 0 || profile_index >= playlist_profile_map_default_count() || string_list_index == NONE)
 		return NULL;
+	/* port: the map's first in Shadowrun mode is the 2004 build's rules,
+	named apart from the 2005 menus' Shadowrun */
+	if (shadowrun_mode_active() && profile_index == 0)
+		return L"ShadowRun 2004";
 	return unicode_string_list_get_string(string_list_index, profile_index);
 }
 
@@ -708,22 +766,21 @@ static void playlist_profile_create_default_profiles_on_disk(
 		long profile_index;
 
 		for (profile_index = 0;
-			profile_index < NUMBER_OF_DEFAULT_PLAYLIST_PROFILES + NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES;
+			profile_index < playlist_profile_map_default_count() + playlist_profile_port_default_count();
 			profile_index++)
 		{
 			wchar_t const *display_name;
 			boolean file_written = FALSE;
 
 #ifdef HALO_GAME_BROWSER
-			if (profile_index >= NUMBER_OF_DEFAULT_PLAYLIST_PROFILES)
+			if (profile_index >= playlist_profile_map_default_count())
 			{
-				variant = *playlist_profile_port_defaults[profile_index - NUMBER_OF_DEFAULT_PLAYLIST_PROFILES].build(
+				variant = *playlist_profile_port_defaults[profile_index - playlist_profile_map_default_count()].build(
 					&temporary);
 			}
 			else
 #endif
-			variant = *playlist_profile_default_data.default_variant_building_functions[
-				profile_index](&temporary);
+			variant = *playlist_profile_map_default_build(profile_index, &temporary);
 
 			display_name = playlist_profile_default_name((short)profile_index, string_list_index);
 
@@ -748,14 +805,14 @@ static void playlist_profile_create_default_profiles_on_disk(
 			/* port: a game modes layer built-in's PC options and further
 			options (SWAT's loadout, Hardcore's flag: game_modes.c), after
 			the checksum as a saved gametype's are */
-			if (profile_index >= NUMBER_OF_DEFAULT_PLAYLIST_PROFILES &&
-				playlist_profile_port_defaults[profile_index - NUMBER_OF_DEFAULT_PLAYLIST_PROFILES].mode_builtin != NONE)
+			if (profile_index >= playlist_profile_map_default_count() &&
+				playlist_profile_port_defaults[profile_index - playlist_profile_map_default_count()].mode_builtin != NONE)
 			{
 				struct game_variant_options options;
 				byte modes[PLAYLIST_PROFILE_MODE_OPTIONS_SIZE];
 
 				game_mode_builtin_options(
-					playlist_profile_port_defaults[profile_index - NUMBER_OF_DEFAULT_PLAYLIST_PROFILES].mode_builtin,
+					playlist_profile_port_defaults[profile_index - playlist_profile_map_default_count()].mode_builtin,
 					&variant, &options, modes);
 				playlist_profile_options_to_block(block, &options, modes);
 			}

@@ -69,6 +69,7 @@ HALO_H2_GLASS_LOG=1: a line per test and per break.
 #include <string.h>
 #ifdef HALO_LINUX
 #include "render_epoch.h" /* HALO_ENV_ONCE */
+boolean tag_index_is_group(long tag_index, long group_tag);
 #endif
 
 #define H2_ALIGN __attribute__((force_align_arg_pointer))

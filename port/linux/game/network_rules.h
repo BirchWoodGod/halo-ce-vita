@@ -11,9 +11,7 @@ message, how near a static target's copy must be), and the layouts those
 versions' facts make, which a signed legacy table extends for newer versions
 (delta.h, "layouts"), a host's budget for its client machines' lobby
 messages, and which machines a host's limit on machines of one address
-refuses. network_distributed.c asks, the unit tests (port/linux/tests/
-network_rules_test.c, lobby_budget_test.c, address_limit_test.c) check the
-answers byte for byte. Nothing here has
+refuses. network_distributed.c asks. Nothing here has
 a dependency but the C library and delta.h's numbers; multi-byte values are
 little-endian, as on every machine the game runs on.
 */
@@ -63,9 +61,11 @@ the 32-byte action and the buttons of four ticks (52 bytes in all) */
 /* ---------- prototypes/NETWORK_RULES.C */
 
 /* whether a biped is in floor contact with its elevator: not in the air,
-with a support surface, and its elevator counter just set (an elevator it
-remembers after a jump or a step off is not contact) */
-int network_rules_floor_contact(int airborne, int has_support_surface, int elevator_ticks);
+and its elevator counter just set (an elevator it remembers after a jump or
+a step off is not contact). A support surface is not asked for: that is a
+structure BSP's surface, and a biped standing on a machine's floor has none,
+so asking for one left every rider out. */
+int network_rules_floor_contact(int airborne, int elevator_ticks);
 
 /* (the host) whether a unit rides an elevator, for taking a client's word on
 where it is: its biped has an elevator that is a machine, and either that is
@@ -170,18 +170,43 @@ enum
 	NETWORK_RULES_OPTION_ZOMBIE_SHIELDS,
 	NETWORK_RULES_OPTION_WEAPON_ORDER,
 	NETWORK_RULES_OPTION_MELEE_DEMOTES,
-	/* (then 6 reserved bytes, 0) */
+	/* (a byte of OpenCE's this build leaves 0) */
+	NETWORK_RULES_OPTION_RESERVED_10,
+	/* Item Options' FRAG GRENADES and PLASMA GRENADES: the grenades of each
+	kind a player spawns with, as the count plus one, so the 0 an older
+	build leaves is the game's own count (OpenCE's bytes for them). The host
+	alone spawns players: a client reads them and does nothing with them */
+	NETWORK_RULES_OPTION_FRAG_GRENADES,
+	NETWORK_RULES_OPTION_PLASMA_GRENADES,
+	/* (then 3 reserved bytes, 0) */
 };
 
-/* the mode byte: OpenCE's game types played on the Slayer engine */
+/* the starting grenades bytes' values: 0 the game's own count, else one
+more than the count, 0 to 4 */
+#define NETWORK_RULES_STARTING_GRENADES_GAME 0
+#define NETWORK_RULES_STARTING_GRENADES_VALUES 6
+
+/* the mode byte: OpenCE's game types played on the Slayer engine, and
+Headhunter (OpenCE's 46: docs/modes.md) on the King engine */
 enum
 {
 	NETWORK_RULES_MODE_NONE = 0,
 	NETWORK_RULES_MODE_SWAT,
 	NETWORK_RULES_MODE_INFECTION,
 	NETWORK_RULES_MODE_GUN_GAME,
+	NETWORK_RULES_MODE_HEADHUNTER,
 	NETWORK_RULES_NUMBER_OF_MODES
 };
+
+/* whether this build plays Headhunter (port/linux/game/headhunter.c, with
+the modes layer). It needs nothing of the other machines: a build without
+it plays the game as King of the Hill, so it has no bit in the modes a game
+needs, and a host of a build without it sends the mode as none */
+#ifdef HALO_GAME_BROWSER
+#define NETWORK_RULES_HEADHUNTER_PLAYED 1
+#else
+#define NETWORK_RULES_HEADHUNTER_PLAYED 0
+#endif
 
 /* the game modes as a build says them in its HELLO and WELCOME (Delta Peer's
 modes field, docs/delta/peer.md, "Game modes"): a bit a game type it plays by
@@ -210,6 +235,7 @@ of an older one reads a record without them) */
 /* the game engines, as the game's variant numbers them (1 CTF to 5 Race, 6
 Bomb: a game type of ours that plays no mode and no Hardcore) */
 #define NETWORK_RULES_ENGINE_SLAYER 2
+#define NETWORK_RULES_ENGINE_KING 4
 #define NETWORK_RULES_ENGINE_BOMB 6
 /* the modes a game needs: its (sanitized) options' mode as it plays on the
 variant's engine (1 CTF to 6 Bomb) and teams (network_rules_extended_options_mode),
@@ -233,6 +259,11 @@ the low 7 bits, Hardcore in bit 7; and the modes a listed game of a kind
 needs (as network_rules_modes_needed: the mode on the Slayer engine alone, an
 unknown mode none, Hardcore on any engine but Bomb) */
 int network_rules_kind_byte(int mode, int hardcore);
+/* the kind byte of a game of these (sanitized) options on the variant's
+engine and teams: its mode by network_rules_extended_options_engine_mode
+(Headhunter's 4 on the King engine, which needs no bit, included), and
+Hardcore but on the Bomb engine */
+int network_rules_kind_of(uint8_t const *options, int engine, int teams);
 unsigned network_rules_kind_needed(int kind, int engine);
 /* what a host does with a machine of its game when the game needs modes:
 plays, or is refused for its build (a Delta machine without the capability
@@ -294,6 +325,10 @@ the mode only on the Slayer engine (SWAT on any, Infection with teams alone,
 Gun Game free for all alone), else NETWORK_RULES_MODE_NONE; hardcore (on any
 engine) in *hardcore */
 int network_rules_extended_options_mode(uint8_t const *options, int slayer, int teams, int *hardcore);
+/* the same on the variant's engine (1 CTF to 6 Bomb): Slayer's modes on the
+Slayer engine as above, Headhunter on the King engine alone (free for all
+or teams), else none */
+int network_rules_extended_options_engine_mode(uint8_t const *options, int engine, int teams, int *hardcore);
 /* a game's kind byte in a listing or a LAN advertisement (version 37): the
 low seven bits an OpenCE game type's number (0 none, 1 SWAT, 2 Infection,
 3 Gun Game), bit 7 Hardcore. Its name for a list, in capitals, or NULL for
@@ -411,6 +446,18 @@ laid out anew, 94 and 95 the map vote), none of which this build plays */
 #define NETWORK_RULES_VOTE_STATUS_KIND 79
 #define NETWORK_RULES_MAP_VOTE_STATUS_KIND 94
 #define NETWORK_RULES_MAP_VOTE_CHOICE_KIND 95
+/* OpenCE's lobby kinds, between a network game's rounds: its chat there (108
+a line up, 109 a line down, 110 the host's chat settings, which its hosts
+send every client in the lobby, of any version: the chat bridge's) and
+network version 46's lobby status (111 the host's, 112 a client's answer,
+only on a connection whose join word asked for them, bit 13:
+opence_wire_lobby.c). Each is one entry, the largest 111's */
+#define NETWORK_RULES_LOBBY_FIRST_KIND 108
+#define NETWORK_RULES_LOBBY_CHAT_LAST_KIND 110
+#define NETWORK_RULES_LOBBY_STATUS_KIND 111
+#define NETWORK_RULES_LOBBY_REPLY_KIND 112
+#define NETWORK_RULES_LOBBY_LAST_KIND 112
+#define NETWORK_RULES_LOBBY_ENTRY_LIMIT 264
 
 struct network_rules_layout
 {
@@ -503,6 +550,14 @@ of the version (its layout's), into tail (room bytes): zeros, and the
 version word where the layout says. Returns how many, or -1 if room is
 too small */
 int network_rules_join_request_tail(unsigned version, uint8_t *tail, int room);
+/* ... the same with word in the version word's place (the OpenCE compatibility
+wire's, source/networking/opence_wire.h: 45 with the features offered, to a
+host that reads them) */
+int network_rules_join_request_tail_word(unsigned version, unsigned word, uint8_t *tail, int room);
+/* ... and a request's version word, read as a host of the version reads it
+(tail_size bytes past 0x70); -1 when the version's layout has none or the
+request is not of its length */
+int network_rules_join_request_word(unsigned version, uint8_t const *tail, int tail_size);
 /* (a host) whether a client machine's ready takes the full snapshot of the
 host's objects (else "objects synchronized" alone): one it has never had,
 one asked again (again_due: its count 1, the resend's wait over), one of
@@ -545,6 +600,12 @@ own machine (hosting), which joined its game at home, always the number
 it announces, whose record its server writes it at every send; another
 machine its host's (joined, NETWORK_RULES_VERSION_UNKNOWN when not known) */
 unsigned network_rules_client_settings_version(unsigned joined, int hosting, unsigned announce);
+/* (a host's lobby) whether a team game's countdown waits for a player on
+each team: always, but for a game that may start alone (start_alone,
+game.start_with_one_player) while it has one player. Two players or more on
+one team would start a game that ends at once, its only team left
+(game_engine_should_end_game) */
+int network_rules_lobby_needs_both_teams(int teams, int start_alone, long player_count);
 /* (a client) the version to send its join request again as, once, when the
 host was not told it (joined NETWORK_RULES_VERSION_UNKNOWN: an address
 joined without an advertisement), it is not its own host's machine, and the

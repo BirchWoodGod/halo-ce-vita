@@ -31,7 +31,8 @@ ship: bring your own copy of MCC.
 
 ## What works
 
-- The 32-bit Linux build only, for now (the 64-bit builds leave it out).
+- The 32-bit Linux build and the 64-bit macOS and Linux builds
+  (`configure.py --halo2`). Windows doesn't yet.
 - Zanzibar, Ascension, Coagulation and the other multiplayer maps with
   vehicles play: the level at its lightmaps' full light, its scenery,
   weapons, items and vehicles by Halo 2's rules, its bitmaps read from your
@@ -47,8 +48,8 @@ ship: bring your own copy of MCC.
 ## What doesn't yet
 
 Halo 2's object lighting, materials, bloom, sky and water, physics props,
-ragdolls, Territories, campaign AI, multiplayer bots, and the 64-bit and
-other desktop builds. They come in the following steps.
+ragdolls, Territories, campaign AI, multiplayer bots, and the Windows
+build. They come in the following steps.
 
 ## Halo 3 (early)
 
@@ -79,8 +80,10 @@ mission to its scripts' `game_won`.
   by kirklandsig and its contributors (GPL-3.0-or-later since 2026-10-27,
   CC0 before): many of the mode's Halo 2 game rules (AI, scripts, units,
   vehicles, damage, weapons) were written from what it shows Halo 2 does,
-  and its own leaf rules are built in (`port/third_party/halo2-decompiled`,
-  opt-in with `HALO_H2_DECOMP_LEAVES=1`).
+  and its library is vendored at commit 84bef2f1
+  (`port/third_party/halo2-decompiled`, GPL-3.0, off unless a build asks
+  for it with `configure.py --h2-decomp`; its leaf rules then with
+  `HALO_H2_DECOMP_LEAVES=1`).
 
 ## For developers
 
@@ -91,8 +94,8 @@ mission to its scripts' `game_won`.
   it at 0x84400000, both only with the mode on) and its offline rules.
 - `port/linux/src/halo2_files.c`: where the player's files are.
 - `port/linux/game/halo2/`: Project Ark's Halo 2 units, as they are, built
-  only with `HALO_HALO2` (`configure.py --halo2`, the default; `--no-halo2`
-  leaves every unit of the game as it was). `h2_port.h` is force-included
+  only with `HALO_HALO2` (`configure.py --halo2`; off by default, and without it
+  every unit of the game is as it was). `h2_port.h` is force-included
   ahead of each and gives what they took from Ark's engine; it routes what
   they write to `h2_memory_files.c`, which keeps it in memory.
 - The engine's calls into the mode are each behind `#ifdef HALO_HALO2`

@@ -301,11 +301,11 @@ static void mkdir_p(
 		if (*s == '/')
 		{
 			*s = 0;
-			mkdir(copy, 0775);
+			H2_MKDIR(copy);
 			*s = '/';
 		}
 	}
-	mkdir(copy, 0775);
+	H2_MKDIR(copy);
 }
 
 void h2_tag_dump_cache(

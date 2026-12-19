@@ -3,7 +3,7 @@ CE_CORRECTION_TEST.C
 
 Our player's corrections from a Custom Edition server's local player
 updates (port/linux/src/ce_correction.c), the updates written by our
-dedicated server's writers (server/platform/ce_messages.c) and read by
+dedicated server's writers (port/linux/host/ce_messages.c) and read by
 our client's reader (ce_reader.c).
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors

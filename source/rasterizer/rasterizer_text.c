@@ -94,6 +94,7 @@ int text_hires_enabled(void);
 int text_hires_covers(long font, unsigned long code);
 int text_hires_glyph(long font, unsigned long code, struct text_hires_glyph *glyph);
 void text_hires_register_atlas(unsigned long const *texture, unsigned long width, unsigned long height);
+int text_hires_font_measures(long font, float *scale, float *width, int *large);
 
 /* ---------- constants */
 
@@ -844,6 +845,10 @@ static long hires_text_font_get(
 	if (font_index == NONE || !text_hires_enabled())
 		return NONE;
 	font = font_definition_get(font_index);
+	/* The outline atlas expects Unicode input. Keep packed text in the
+	original bitmap atlas, including text that happens to contain ASCII. */
+	if (font_uses_packed_character_codes(font))
+		return NONE;
 	for (font_slot = 0; font_slot < MAXIMUM_HIRES_TEXT_FONTS; font_slot++)
 	{
 		if (hires_text_fonts[font_slot].font == font && hires_text_fonts[font_slot].oversample == oversample &&
@@ -893,6 +898,62 @@ static long hires_text_font_get(
 	hires_text_next_font = (short)((hires_text_next_font + 1) % MAXIMUM_HIRES_TEXT_FONTS);
 
 	return hires_font;
+}
+
+/* port: rasterizer_text_lay_out's characters, handed on */
+static rasterizer_text_glyph_proc text_lay_out_glyph;
+static void *text_lay_out_context;
+
+static void rasterizer_text_lay_out_character(
+	struct parse_string_state *state,
+	struct font_header *font,
+	struct font_character *font_character,
+	unsigned long color,
+	short x0,
+	short y0,
+	short x,
+	short y,
+	short dx,
+	short dy)
+{
+	(void)state;
+	(void)font;
+	(void)dx;
+	(void)dy;
+	/* (the pen and the baseline, as rasterizer_draw_hires_glyph has them) */
+	text_lay_out_glyph(text_lay_out_context, font_character->character, (real)(x0 - x + font_character->bitmap_origin_x),
+		(real)font_character->character_width, (real)(y0 - y + font_character->bitmap_origin_y), color);
+}
+
+boolean rasterizer_text_lay_out(
+	rectangle2d const *bounds,
+	wchar_t const *string,
+	rasterizer_text_glyph_proc glyph,
+	void *context,
+	real *scale,
+	real *width,
+	boolean *large)
+{
+	long font = hires_text_atlas ? hires_text_font_get(draw_string_get_font(), 1.0f) : NONE;
+	float font_scale, font_width;
+	int font_large;
+	long index;
+
+	if (font == NONE || !string || !text_hires_font_measures(font, &font_scale, &font_width, &font_large))
+		return FALSE;
+	for (index = 0; string[index]; index++)
+	{
+		if (!text_hires_covers(font, (word)string[index]))
+			return FALSE;
+	}
+	*scale = font_scale;
+	*width = font_width;
+	*large = font_large ? TRUE : FALSE;
+	text_lay_out_glyph = glyph;
+	text_lay_out_context = context;
+	draw_unicode_string(rasterizer_text_lay_out_character, bounds, NULL, NULL, 0, string);
+	text_lay_out_glyph = NULL;
+	return TRUE;
 }
 
 /* port: the font tag's character's ink in its bitmap's columns x0 to x1 and

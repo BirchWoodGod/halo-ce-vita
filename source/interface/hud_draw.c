@@ -1944,7 +1944,10 @@ static void hud_draw_bitmap_internal(
 	parameters.map_scale[0].j = 1.0f;
 	parameters.map_scale[0].i = 1.0f;
 	parameters.meter_parameters = meter_parameters;
-	parameters.point_sampled = meter_parameters && hud_point_sampled(xy_scale);
+	/* port: and an MCC map's own meter sheet, drawn larger than its texels
+	(mcc_hud_meter_point_sampled) */
+	parameters.point_sampled = meter_parameters &&
+		(hud_point_sampled(xy_scale) || mcc_hud_meter_point_sampled(bitmap));
 	parameters.framebuffer_blend_function =
 		_shader_framebuffer_blend_function_alpha_multiply_add;
 	parameters.map[0] = (struct bitmap_data *)bitmap;
@@ -2440,8 +2443,11 @@ void hud_draw_numbers(
 	{
 		struct hud_number_definition const *hud_number =
 			hud_number_definition_get(hud_number_index);
-		struct bitmap_group const *bitmap_group =
-			bitmap_group_get(hud_number->number_bitmap.index);
+		/* port: a map's HUD number may name no bitmap, or one with no
+		bitmap for its first digit: nothing is drawn (the texture cache read
+		the missing bitmap and crashed) */
+		struct bitmap_group const *bitmap_group = hud_number->number_bitmap.index != NONE ?
+			bitmap_group_get(hud_number->number_bitmap.index) : NULL;
 		struct bitmap_data *source_bitmap = bitmap_group_get_bitmap_from_sequence(
 			hud_number->number_bitmap.index,
 			0,
@@ -2450,10 +2456,10 @@ void hud_draw_numbers(
 		/* port: the digits are sprites of one bitmap, as the Xbox's are, or
 		a Halo PC map's may give each its own bitmap (a sequence of bitmaps
 		without sprites: [h3]_sandtrap's), each drawn from its own as before */
-		boolean digits_on_one_bitmap = bitmap_group->sequences.count <= 0 ||
+		boolean digits_on_one_bitmap = !bitmap_group || bitmap_group->sequences.count <= 0 ||
 			TAG_BLOCK_GET_ELEMENT(&bitmap_group->sequences, 0, struct bitmap_group_sequence)->sprites.count > 0;
 
-		if (_texture_cache_bitmap_get_hardware_format(source_bitmap, FALSE, TRUE))
+		if (source_bitmap && _texture_cache_bitmap_get_hardware_format(source_bitmap, FALSE, TRUE))
 		{
 			boolean negative = value < 0;
 			real digit_count = (real)(numbers->digits +

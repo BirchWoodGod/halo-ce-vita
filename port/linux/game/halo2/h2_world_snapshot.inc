@@ -269,9 +269,9 @@ static void world_snapshot_atlas_bitmap(short a, unsigned char *texels, unsigned
 	bitmap->flags = 1;
 	bitmap->cache_block_index = NONE;
 	bitmap->pixels_size = (long)((unsigned long)LIGHTMAP_ATLAS * LIGHTMAP_ATLAS * texel_bytes);
-	bitmap->base_address = texels;
+	bitmap->base_address = H2_XA(texels);
 	texture_cache_hardware_format_make(bitmap, h2_world.atlas_hardware + a * texture_cache_hardware_format_size());
-	bitmap->hardware_format = h2_world.atlas_hardware + a * texture_cache_hardware_format_size();
+	bitmap->hardware_format = H2_XA(h2_world.atlas_hardware + a * texture_cache_hardware_format_size());
 	h2_world.atlas_texels[a] = texels;
 }
 
@@ -400,7 +400,7 @@ static boolean world_snapshot_restore(char const *maps_directory, char const *na
 	key_map = world_snapshot_key_map(maps_directory, name);
 	key_tags = world_snapshot_key_tags();
 	key_build = world_snapshot_key_build(texel_bytes);
-	if (strcmp(h.level, name) || h.bsp != (unsigned long)bsp || h.room_address != (unsigned long)room || h.room_size != room_size)
+	if (strcmp(h.level, name) || h.bsp != (unsigned long)bsp || h.room_address != (unsigned long)H2_XA(room) || h.room_size != room_size)
 		why = "another level, BSP or room";
 	else if (h.key_map != key_map || !key_map)
 		why = "the map changed";
@@ -444,7 +444,7 @@ static boolean world_snapshot_restore(char const *maps_directory, char const *na
 	records = calloc(h.group_count + 1, sizeof(*records));
 	ranges = h.ranges_total ? calloc(h.ranges_total, sizeof(*ranges)) : NULL;
 	h2_world.groups = calloc(h.group_count + 1, sizeof(*h2_world.groups));
-	h2_world.atlas_hardware = calloc(MAXIMUM_ATLASES, texture_cache_hardware_format_size());
+	h2_world.atlas_hardware = h2_window_calloc(MAXIMUM_ATLASES, texture_cache_hardware_format_size());
 	if (!records || (h.ranges_total && !ranges) || !h2_world.groups || !h2_world.atlas_hardware)
 		why = "out of memory for its records";
 	if (!why && (!world_snapshot_read(&r, records, h.group_count * sizeof(*records)) ||
@@ -677,7 +677,7 @@ a fresh build's is. One sequential write; the first switch to a BSP pays it */
 static void world_snapshot_write(void)
 {
 	struct world_snapshot_header *h = &world_snapshot_writer.header;
-	unsigned char const *room = (unsigned char const *)h->room_address;
+	unsigned char const *room = (unsigned char const *)H2_XP(h->room_address);
 	FILE *file;
 	unsigned long sum = 2166136261UL;
 	boolean ok;
@@ -847,7 +847,7 @@ static void world_snapshot_write_begin(char const *maps_directory, char const *n
 	h->header_bytes = sizeof(*h);
 	snprintf(h->level, sizeof(h->level), "%s", name);
 	h->bsp = (unsigned long)bsp;
-	h->room_address = (unsigned long)room;
+	h->room_address = (unsigned long)H2_XA(room);
 	h->room_size = room_size;
 	h->room_used = h2_world.room_used;
 	h->apart_size = h2_world.apart ? h2_world.apart_size : 0;

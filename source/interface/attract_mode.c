@@ -32,6 +32,13 @@ enum
 
 /* ---------- prototypes */
 
+#ifdef HALO_GUIDE
+/* port: the Delta Guide and the menu screens drawn on it (port/linux/game) */
+boolean guide_active(void);
+boolean menu_screens_active(void);
+boolean menu_screens_main_menu_up(void);
+#endif
+
 /* ---------- globals */
 
 static unsigned long attract_mode_countdown_timer;
@@ -62,8 +69,21 @@ boolean attract_mode_should_start(
 		!bink_playback_active())
 	{
 		unsigned long time_elapsed;
-		unsigned long current_time = system_milliseconds();
-		unsigned long time_since_last_event = event_manager_time_of_last_event();
+		unsigned long current_time;
+		unsigned long time_since_last_event;
+
+#ifdef HALO_GUIDE
+		/* port: the overlay takes input before the event manager sees it, so time
+		in it would count as idle. Hold the countdown while it is open, or a menu
+		screen other than the main menu's own is; closing it leaves the full
+		countdown */
+		if (guide_active() || (menu_screens_active() && !menu_screens_main_menu_up()))
+		{
+			attract_mode_reset_timer();
+		}
+#endif
+		current_time = system_milliseconds();
+		time_since_last_event = event_manager_time_of_last_event();
 		
 		time_since_last_event = MAX(attract_mode_countdown_timer, time_since_last_event);
 		time_elapsed = current_time-time_since_last_event;

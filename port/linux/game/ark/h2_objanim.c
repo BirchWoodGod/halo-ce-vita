@@ -760,8 +760,7 @@ H2_ALIGN static boolean animation_make(struct h2_objanim *anim, struct h2_cache 
 		/* (its last frame not its first - Ivory Tower's elevator: each
 		platform rises one floor, holds, then is at its start again, the
 		next one in its place -: Halo 2's position is a ratio of the frames
-		less one, no frame between last and first, set_frame_ratio 0x1c6620,
-		halo2-decomp src/unknown_1c62f0.cpp; played as a wrap the platform
+		less one, no frame between last and first; played as a wrap the platform
 		sank back through its rider in a third of a second) */
 		else
 		{

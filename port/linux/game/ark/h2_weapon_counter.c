@@ -104,8 +104,7 @@ static void h2_shader_images_find(void)
 	}
 }
 
-/* an object's "random constant" (Halo 2's object function input, MCC
-halo2.dll 0x1808d36c3): its datum index through a linear congruential step,
+/* an object's "random constant" (Halo 2's object function input): its datum index through a linear congruential step,
 the high half over 65535 - 0..1, the same each frame and on every machine
 that numbers the object alike */
 static real h2_object_random_constant(long object_index)

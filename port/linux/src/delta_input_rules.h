@@ -2,8 +2,7 @@
 DELTA_INPUT_RULES.H
 
 How DELTA's ways in read the keyboard and the controller, kept apart from
-SDL so their tests build anywhere (port/linux/tests/delta_input_rules_test.c,
-tools/test_c_units.py):
+SDL so that they build anywhere:
 
 - controls.delta names one key or a few, separated by commas, as the game's
   other controls do ("F3, Backslash"). On a Mac, F3 is Mission Control and the
@@ -107,16 +106,16 @@ int delta_back_start_step(struct delta_back_start *hold, int back_down, int star
 
 /* ---------- the hint on reaching the main menu (with delta.menu_item off):
 "Press F3 for the Delta Guide" (its line: friends, party and settings), by the
-device used last, the first
-DELTA_HINT_TIMES times the main menu is reached (delta.hint_shown counts) */
+device used last, the first DELTA_HINT_TIMES times the main menu is reached
+each time the game starts */
 
 enum
 {
-	DELTA_HINT_TIMES = 3,
+	DELTA_HINT_TIMES = 1,
 };
 
-/* whether it shows now: fewer than DELTA_HINT_TIMES shown, and no DELTA row
-in the menus */
+/* whether it shows now: fewer than DELTA_HINT_TIMES shown since the game
+started, and no DELTA row in the menus */
 int delta_hint_due(int shown, int menu_item);
 /* its title: with a pad used last (pad: its prompt scheme,
 halo_prompt_schemes.h's, the buttons it draws; 0 the keyboard's), "Hold

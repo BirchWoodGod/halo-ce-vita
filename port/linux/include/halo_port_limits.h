@@ -69,6 +69,16 @@ this before any of them is read) */
 
 #include "halo_port_features.h"
 
+/* ---------- Project Ark's hooks in the shared code: nothing without HALO_ARK
+(ark_hooks.h) */
+
+#include "ark_hooks.h"
+
+/* ---------- a dedicated server's bots, a module of their own: the shared
+code's hooks for them, nothing without the module (server_bots_hooks.h) */
+
+#include "server_bots_hooks.h"
+
 /* ---------- struct network_game layout
 
 The game settings record (struct network_game) is declared separately in
@@ -116,7 +126,7 @@ the other version does not know it drops). Which are which is delta.h's
 table (DELTA_LEGACY_VERSIONS): the minimum is its newest breaking version,
 the maximum its newest and the next (DELTA_LEGACY_PRESUMED): hosts of
 OpenCE's next versions are joined before a release follows them, as most of its raises leave the game's
-messages as they were (tools/test_delta.py checks them; they stay numbers
+messages as they were (they stay numbers
 here, which the command repository reads). A host
 never checks a client's version: the client does (network_client_manager.c),
 so the range is the client's. */
@@ -150,6 +160,39 @@ announces 39 or later (delta_peer_advertised_flags); hosts of the old Delta
 layout set 0x04 for Delta (delta.h's DELTA_ADVERTISED_FLAG) */
 #define HALO_PORT_ADVERTISED_DEDICATED_FLAG 0x04
 #define HALO_PORT_ADVERTISED_DEDICATED_VERSION 39
+/* Only hosts setting this flag understand the high bits of the join word.
+A plain 43, 44 or 45 promises no extensions. */
+#define HALO_PORT_ADVERTISED_CAPABILITIES_FLAG 0x08
+#define HALO_PORT_JOIN_UTF8 0x4000
+#define HALO_PORT_CHAT_CAPABILITIES HALO_PORT_JOIN_UTF8
+
+#define HALO_PORT_JOIN_ENEMY_ENTRY 0x8000
+#define HALO_PORT_VEHICLE_CAPABILITIES HALO_PORT_JOIN_ENEMY_ENTRY
+
+#define HALO_PORT_JOIN_FEATURES (HALO_PORT_CHAT_CAPABILITIES | HALO_PORT_VEHICLE_CAPABILITIES)
+#define HALO_PORT_JOIN_MASK (HALO_PORT_JOIN_UTF8 | HALO_PORT_JOIN_ENEMY_ENTRY)
+#define HALO_PORT_JOIN_VERSION(value) (((value) & ~HALO_PORT_JOIN_MASK) == 45 ? 45 : (value))
+/* OpenCE's network version 46 (its hosts advertise 44, the number its
+browsers of 44 and 45 list): the advertisement's flag 0x10 says the host
+answers a roster preview before joining (messages 126 and 127) and reads
+bit 13 of the join word (lobby status, distributed messages 111 and 112).
+Its client of 46 sends 46 with bits 13 to 15 only to a host that sets 0x08
+and 0x10 (or 0x08 and advertises 46); to 0x08 alone it sends 45 with bits
+14 and 15, as a client of 45 does. No host of ours sets 0x10, so their
+clients of 46 join ours as clients of 45, and ours offer 45 to their hosts
+of 46, which take it. Delta never gives 0x10 or bit 13 a meaning of its own
+(tools/test_opence_join_features.py) */
+#define HALO_PORT_ADVERTISED_PREVIEW_FLAG 0x10
+#define HALO_PORT_JOIN_LOBBY 0x2000
+
+/* (OpenCE's 45, as this build plays it: enemy vehicle entry and UTF-8
+chat. A client of ours offers them (45 | 0xC000) only to a host whose
+advertisement carries the flag; to any other it says its host's number alone
+(network_rules_join_request_tail). Every host of ours sets the flag, so
+OpenCE's clients of 45 offer it their features, and those that offered UTF-8
+chat get the chat bridge's lines as UTF-8 (delta_chat_bridge.h). All of it goes through the
+OpenCE compatibility wire, source/networking/opence_wire.h;
+tools/test_opence_join_features.py and tools/test_opence_wire.py check it.) */
 
 /* a message header's 12-bit length allows messages of up to 0xFFF bytes,
 header included; the per-tick update of 128 players is 3,857 */

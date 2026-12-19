@@ -22,6 +22,7 @@ float game_time_get_tick_fraction(void);
 void render_interpolation_tick(void);
 void render_interpolation_reset(void);
 void render_interpolation_camera_cut(short local_player_index);
+void render_interpolation_first_person_cut(short local_player_index);
 void render_interpolation_frame_begin(void);
 void render_interpolation_frame_end(void);
 float render_interpolation_fraction(void);
@@ -43,8 +44,9 @@ struct observer_result const *render_interpolation_camera(short local_player_ind
 union real_vector3d;
 void render_interpolation_view_turn(long unit_index, union real_point3d *position, union real_vector3d *forward,
 	union real_vector3d *up);
-void render_interpolation_first_person(short local_player_index, struct real_matrix4x3 *node_matrices,
-	short node_count, struct render_camera const *camera, long weapon_index, long graph_index);
+struct real_orientation;
+struct real_orientation const *render_interpolation_first_person_pose(short local_player_index,
+	struct real_orientation const *orientations, short node_count, long weapon_index, long graph_index);
 float render_interpolation_game_time_sec(long ticks);
 float render_interpolation_ticks_since(long now, long then);
 
@@ -60,6 +62,14 @@ two (display.shadow_resolution) */
 long halo_shadow_map_scale(void);
 /* while TRUE, drawing shifts right to center 640-column layouts */
 void halo_screen_ui_offset(unsigned char centered);
+/* the centering offset of a view view_width wide (the screen's units): a
+split screen view narrower than the screen (three or four players' quarters)
+has its share of the 640 columns, centered in it; the whole screen's for a
+view as wide as the screen or 0 */
+long halo_screen_ui_view_offset(long view_width);
+/* the drawing's shift for a view view_width wide (halo_screen_ui_offset's
+TRUE for a view as wide as the screen) */
+void halo_screen_ui_offset_view(long view_width);
 #ifdef HALO_CONSOLE_ANAMORPHIC_SCREEN
 /* a console's 640 pixels stretched to a 16:9 television (halo_console_features.h):
 the present flags that ask for the mode, the interface's units for one of the

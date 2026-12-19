@@ -19,6 +19,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 every unit sees the same side of the switch) */
 #include "halo_console_features.h"
 
+/* (a stick's throttle: real_math.h) */
+union real_vector2d;
+
 /* Stubbs's special attacks, as his unit definition lists them */
 enum
 {
@@ -44,6 +47,8 @@ struct stubbs_special_attack
 	unsigned long object_group;
 	long ready_effect_index;
 	long throw_effect_index;
+	/* the effect as the part the attack took grows back (NONE for none) */
+	long regrow_effect_index;
 	real speed;
 	short cost;
 	short initial_count;
@@ -52,6 +57,11 @@ struct stubbs_special_attack
 	short maximum_count;
 	/* seconds of brains credit for one more (0: none this way) */
 	real regeneration_period;
+	/* the region of the thrower's model the attack takes away while its
+	object is out ("armleft" the hand, "head" the head; empty: none), and
+	the marker the object leaves from ("melee" the gut grenade) */
+	char region_name[32];
+	char marker_name[32];
 };
 
 #ifndef HALO_CONSOLE_NO_STUBBS
@@ -84,9 +94,14 @@ void stubbs_engine_tags_new_map(void);
 /* a local player's input of a tick (player_control.c's
 handle_one_player_input): the hand thrown, recalled or put on a human's
 head. hand_button is the hand's bit among the player control flags (Halo's
-switch grenades, black), taken out of them */
+switch grenades, black), taken out of them. The other attacks come from
+the unit control flags: flatulence on Halo's jump (A), the gut grenade on
+its grenade (left trigger; again sets it off) and the head on its
+flashlight (white; again while rolling it blows it up). Stubbs doesn't
+jump: A is his flatulence, taken out of his body's unit control flags.
+The head rolls by the stick (throttle) the way the camera faces */
 void stubbs_engine_player_input(short local_player_index, unsigned long *player_control_flags,
-	unsigned long hand_button, unsigned long unit_control_flags);
+	unsigned long hand_button, unsigned long *unit_control_flags, union real_vector2d const *throttle);
 
 /* a player's unit died (units.c): TRUE when it was the hand or a body the
 hand rides, and the player is back in Stubbs's body (the player doesn't
@@ -127,8 +142,8 @@ static __inline void stubbs_engine_note_unit_definition(void const *tag_instance
 { (void)tag_instance; (void)definition; (void)tag_cache; (void)tag_data_size; }
 static __inline void stubbs_engine_tags_new_map(void) { }
 static __inline void stubbs_engine_player_input(short local_player_index, unsigned long *player_control_flags,
-	unsigned long hand_button, unsigned long unit_control_flags)
-{ (void)local_player_index; (void)player_control_flags; (void)hand_button; (void)unit_control_flags; }
+	unsigned long hand_button, unsigned long *unit_control_flags, union real_vector2d const *throttle)
+{ (void)local_player_index; (void)player_control_flags; (void)hand_button; (void)unit_control_flags; (void)throttle; }
 static __inline boolean stubbs_engine_player_unit_died(long unit_index, long player_index)
 { (void)unit_index; (void)player_index; return FALSE; }
 static __inline boolean stubbs_engine_special_attack(long unit_index, short special_attack)

@@ -114,6 +114,7 @@ symbols in this file:
 #include "tag_files/tag_files.h"
 #include "text/draw_string.h"
 #include "coop_spectate.h" /* port: port/linux/game/coop_spectate.c */
+#include "headhunter.h" /* port: port/linux/game/headhunter.c */
 #include "follow_camera.h" /* port: port/linux/game/follow_camera.c */
 #include "powerup_timers.h" /* port: port/linux/game/powerup_timers.c */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
@@ -122,6 +123,7 @@ symbols in this file:
 #endif
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "text/font_group.h"
 #include "text/text_group.h"
 #include "units/unit_definitions.h"
@@ -983,7 +985,10 @@ static void hud_draw_friendly_indicator(
 			interface_get_tag_index(_interface_bitmap_multiplayer_hud),
 			0,
 			0);
-		if (_texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE))
+		/* port: a map whose multiplayer HUD bitmap has none (a Halo PC
+		campaign map's, SPV3's) draws no indicator: the original read the
+		missing bitmap and crashed the moment a co-op teammate was in view */
+		if (bitmap && _texture_cache_bitmap_get_hardware_format(bitmap, FALSE, TRUE))
 		{
 			position.x =
 				(short)fast_ftol(screen_position.x) - render.camera.viewport_bounds.x0;
@@ -1291,6 +1296,8 @@ static void hud_draw_player_name(
 			name[index] = shown[index];
 		name[NUMBEROF(player->name)] = 0;
 	}
+	/* port: Headhunter's skulls carried after it, "Guven (4)" */
+	headhunter_name_with_skulls(headhunter_player_skulls(player_index), name, NUMBEROF(name));
 	if (ally)
 	{
 		hud_get_text_color(&color);
@@ -1534,8 +1541,10 @@ void hud_draw_screen(
 		if (cinematic_in_progress())
 			coop_skip_vote_draw(render.local_player_index);
 #ifdef HALO_PORT_CHAT
-		/* port: text chat's lines (port/linux/game/chat.c) */
-		if (!cinematic_in_progress())
+		/* port: text chat's lines (port/linux/game/chat.c); in network co-op
+		through cinematics too, so the players can talk over a cutscene (only
+		a menu hides them there) */
+		if (!cinematic_in_progress() || network_coop_active())
 			chat_draw(render.local_player_index);
 #endif
 #ifndef HALO_CONSOLE_NO_FORGE
@@ -1564,11 +1573,15 @@ void hud_draw_screen(
 				/* port: Stubbs's weapon HUDs are laid out his own way (the dam's
 				track halted drawing one): his HUD is stubbs_player_hud_draw's
 				(Stubbs mode only: port/linux/game/stubbs_player.c) */
-				if (!stubbs_mode_active() && !HALO2_HUD_DRAWN(render.local_player_index, player->unit_index))
+				if (!stubbs_mode_active() && !shadowrun_mode_hud_replaces_stock() &&
+					!HALO2_HUD_DRAWN(render.local_player_index, player->unit_index))
 					hud_render_weapon_interface(player);
 				hud_show_action_response(player_index);
 				hud_play_unit_sounds(player, hud_scripted_globals->show_hud);
-				if (!HALO2_HUD_SHOWN()) hud_render_unit_interface(player);
+				/* port: the Shadowrun prototype's 2005 HUD style draws its own
+				in their place (port/linux/game/shadowrun_buy_menu.c) */
+				if (!shadowrun_mode_hud_replaces_stock() && !HALO2_HUD_SHOWN())
+					hud_render_unit_interface(player);
 				hud_render_nav_points(render.local_player_index);
 				if (!HALO2_HUD_SHOWN()) hud_render_damage_indicators(render.local_player_index);
 			}

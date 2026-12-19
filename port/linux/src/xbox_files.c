@@ -24,18 +24,27 @@ game's log, d:\debug.txt (and debug.old.txt), is in logs/.
 #include "port_folders.h"
 #include "save_folder.h"
 #include "steam_workshop.h"
+#include "ark_files.h"
 #include "halo2_files.h"
 #include "mcc_local_package.h"
+#include "../game/content_map_header.h"
+#include "../game/game_assets.h"
 
 #include <ctype.h>
+#include <stdarg.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
+#endif
+#ifdef _WIN32
+#define strncasecmp _strnicmp
+#define strcasecmp _stricmp
 #endif
 
 /* ---------- paths */
@@ -47,13 +56,26 @@ static BOOL directory_exists(const char *path)
 	return posix_stat(path, &information) == 0;
 }
 
-/* whether directory has a maps folder, in any case */
+/* whether directory has a maps folder, in any case: assets_halo/maps, or
+maps itself as before 0.9.3 (game_assets.h) */
 static BOOL has_maps(const char *directory)
 {
 	char on_disk[256];
 
-	return directory_exists(directory) &&
-		posix_find_entry_case_insensitive(directory, "maps", on_disk, sizeof(on_disk));
+	if (!directory_exists(directory))
+		return FALSE;
+	if (posix_find_entry_case_insensitive(directory, "maps", on_disk, sizeof(on_disk)))
+		return TRUE;
+#ifndef HALO_CONSOLE_MAP_FOLDERS
+	if (posix_find_entry_case_insensitive(directory, GAME_ASSETS_HALO, on_disk, sizeof(on_disk)))
+	{
+		char game[1100];
+
+		snprintf(game, sizeof(game), "%s/%s", directory, on_disk);
+		return posix_find_entry_case_insensitive(game, "maps", on_disk, sizeof(on_disk)) != 0;
+	}
+#endif
+	return FALSE;
 }
 
 #ifdef HALO_64BIT
@@ -65,6 +87,12 @@ static void trim_separators(char *path)
 	while (strlen(path) > 1 && path[strlen(path) - 1] == '/')
 		path[strlen(path) - 1] = '\0';
 }
+
+#if !defined(HALO_CONSOLE_MAP_FOLDERS) && !defined(HALO_SERVER)
+static BOOL child_path(const char *directory, const char *name, char *path, unsigned long size);
+static void assets_move(const char *root, BOOL logs_before);
+static int map_file_family(const char *path, long *version);
+#endif
 
 const char *platform_data_root(void)
 {
@@ -176,10 +204,27 @@ const char *platform_data_root(void)
 				platform_log("no maps/ folder found; set paths.data in config.toml to the folder that holds maps/");
 		}
 		trim_separators(root);
+#if !defined(HALO_CONSOLE_MAP_FOLDERS) && !defined(HALO_SERVER)
+		{
+			char logs_path[MAX_PATH + 8];
+			BOOL logs_before;
+
+			/* (whether Chupathingy has used it before: its logs folder
+			there before this start makes one, game_assets.h) */
+			logs_before = child_path(root, GAME_ASSETS_CHUPATHINGY_MARKER, logs_path, sizeof(logs_path)) &&
+				directory_exists(logs_path);
+#endif
 		/* (the logs folder first, the log's place: "logs folder: ...", the
 		game's log, debug.txt, in it) */
 		platform_folder(_port_folder_logs);
 		platform_log("data root: %s", root);
+#if !defined(HALO_CONSOLE_MAP_FOLDERS) && !defined(HALO_SERVER)
+			/* (the folders from before 0.9.3 into each game's: game_assets.h.
+			Not on a dedicated server, whose data folder several images and
+			pinned servers share: it reads the old folders where they are) */
+			assets_move(root, logs_before);
+		}
+#endif
 	}
 	return root;
 }
@@ -528,6 +573,12 @@ static int translate_workshop(const char *cursor, char *resolved, unsigned long 
 		if (posix_find_entry_case_insensitive(data_folder, id, local_name, sizeof(local_name)))
 			return 0;
 	}
+	/* (in maps_mcc's new place too: assets_halo/mcc, game_assets.h) */
+	if (platform_assets_folder(platform_data_root(), folder, data_folder, sizeof(data_folder)) &&
+		posix_find_entry_case_insensitive(data_folder, id, local_name, sizeof(local_name)))
+	{
+		return 0;
+	}
 	if (!steam_workshop_package_folder(id, package, sizeof(package)) ||
 		strlen(package) >= size)
 		return 0;
@@ -537,6 +588,43 @@ static int translate_workshop(const char *cursor, char *resolved, unsigned long 
 	return 1;
 }
 
+#ifdef HALO_ARK
+/* maps_ark\... where the data root has no such folder with the mode's maps: their folder in MCC's install in
+the player's Steam library (ark_files.h), read in place. The rest of the path after the folder in rest */
+static void translate_ark(const char *cursor, char *resolved, unsigned long size, const char **rest)
+{
+	static const char folder[] = ARK_FILES_FOLDER;
+	char found[1024];
+	unsigned long length = sizeof(folder) - 1;
+
+	while (*cursor == '\\' || *cursor == '/')
+		cursor++;
+	if (strncasecmp(cursor, folder, length) || (cursor[length] && cursor[length] != '\\' && cursor[length] != '/'))
+		return;
+	if (ark_files_local() || !ark_files_folder(found, sizeof(found)) || strlen(found) >= size)
+		return;
+	snprintf(resolved, size, "%s", found);
+	*rest = cursor + length;
+}
+
+/* maps_halo3\... the same way, for the mode's Halo 3: MCC's halo3/maps in place where the data root has no
+maps_halo3 with Halo 3's maps (ark_files.h) */
+static void translate_ark_halo3(const char *cursor, char *resolved, unsigned long size, const char **rest)
+{
+	static const char folder[] = ARK_FILES_HALO3_FOLDER;
+	char found[1024];
+	unsigned long length = sizeof(folder) - 1;
+
+	while (*cursor == '\\' || *cursor == '/')
+		cursor++;
+	if (strncasecmp(cursor, folder, length) || (cursor[length] && cursor[length] != '\\' && cursor[length] != '/'))
+		return;
+	if (ark_files_halo3_local() || !ark_files_halo3_folder(found, sizeof(found)) || strlen(found) >= size)
+		return;
+	snprintf(resolved, size, "%s", found);
+	*rest = cursor + length;
+}
+#endif
 #ifdef HALO_HALO2
 /* maps_halo2\... where the data root has no such folder with Halo 2's maps: MCC's own folder of them in the
 player's Steam library (halo2_files.h), read in place. The rest of the path after the folder in rest. Halo 3
@@ -566,6 +654,294 @@ static void translate_halo2(const char *cursor, char *resolved, unsigned long si
 }
 #endif
 
+/* the games in folders of their own, assets_<game> (one folder per game:
+its maps in assets_<game>/maps), by the pack id their maps are read as
+(maps_<pack>, still read where assets_<game>/maps is not). Halo's and
+Stubbs' move here with their own change */
+static const struct
+{
+	const char *pack;
+	const char *game;
+} platform_game_assets[] =
+{
+	/* the Shadowrun prototype (port/linux/game/shadowrun_mode.c): one
+	folder per build of it, all read as its pack's: its 2004 build
+	(02.03.22.0274, the multiplayer arenas), its 2005 build (01.12.07.0132,
+	The Artifact) and Halo Classic Hub's RNA Yard R6 of the 2005 build (its
+	own carousel.map and ui.map). A file is taken from the first of them
+	that has it, in this order unless HALO_SHADOWRUN_BUILD (2005 or r6)
+	puts that build's first (its ui.map then the menus') */
+	{ "s", "shadowrun" },
+	{ "s", "shadowrun_2005" },
+	{ "s", "shadowrun_r6" },
+};
+
+#define PLATFORM_GAME_ASSETS_COUNT ((int)(sizeof(platform_game_assets) / sizeof(platform_game_assets[0])))
+
+/* a file of one game's folder read under a name of its own, where another
+of its pack's folders has a file of the same name first: RNA Yard R6's
+carousel.map, which the 2004 build's carousel.map would hide, played as
+carousel_r6. Only the name in the game changes: the file on disk keeps its
+own (and its hash, launcher.c's) */
+static const struct
+{
+	const char *pack;
+	const char *alias;
+	const char *game;
+	const char *file;
+	const char *title;
+} platform_game_assets_aliases[] =
+{
+	{ "s", "carousel_r6", "shadowrun_r6", "carousel", "RNA Yard R6" },
+	/* (the 2004 build's menus, whose logo the newer menus show:
+	shadowrun_content.c; no map of the lists, no title) */
+	{ "s", "ui_2004", "shadowrun", "ui", NULL },
+};
+
+#define PLATFORM_GAME_ASSETS_ALIAS_COUNT \
+	((int)(sizeof(platform_game_assets_aliases) / sizeof(platform_game_assets_aliases[0])))
+
+const char *platform_game_assets_alias(int index, const char **pack, const char **title)
+{
+	if (index < 0 || index >= PLATFORM_GAME_ASSETS_ALIAS_COUNT)
+		return NULL;
+	if (pack)
+		*pack = platform_game_assets_aliases[index].pack;
+	if (title)
+		*title = platform_game_assets_aliases[index].title;
+	return platform_game_assets_aliases[index].alias;
+}
+
+/* the file an alias of a pack's is read from (its name without .map), NULL
+for a name that is no alias */
+const char *platform_game_assets_alias_file(const char *pack, const char *alias)
+{
+	int index;
+
+	for (index = 0; index < PLATFORM_GAME_ASSETS_ALIAS_COUNT; index++)
+	{
+		if (pack && alias && !strcasecmp(pack, platform_game_assets_aliases[index].pack) &&
+			!strcasecmp(alias, platform_game_assets_aliases[index].alias))
+		{
+			return platform_game_assets_aliases[index].file;
+		}
+	}
+	return NULL;
+}
+
+/* the folder whose menus (ui.map) the Shadowrun mode plays, by its setting
+shadowrun.menus (2004, 2005 or r6: the newest, R6's, by default), NULL
+where HALO_SHADOWRUN_BUILD puts one build's folder first for every file */
+static const char *game_assets_menus_game(void)
+{
+	const char *build = getenv("HALO_SHADOWRUN_BUILD");
+	const char *menus;
+
+	if (build && build[0])
+		return NULL;
+	menus = config_string("shadowrun.menus");
+	if (menus && !strcasecmp(menus, "2004"))
+		return "shadowrun";
+	if (menus && !strcasecmp(menus, "2005"))
+		return "shadowrun_2005";
+	return "shadowrun_r6";
+}
+
+const char *platform_game_assets_game(int index, const char **pack)
+{
+	if (index < 0 || index >= PLATFORM_GAME_ASSETS_COUNT)
+		return NULL;
+	if (pack)
+		*pack = platform_game_assets[index].pack;
+	return platform_game_assets[index].game;
+}
+
+/* the order a pack's folders are tried in: the table's, with the game
+HALO_SHADOWRUN_BUILD names (assets_shadowrun_<it>) first */
+static int game_assets_order(int position)
+{
+	static int order[PLATFORM_GAME_ASSETS_COUNT];
+	static int ready = 0;
+
+	if (!ready)
+	{
+		const char *build = getenv("HALO_SHADOWRUN_BUILD");
+		char wanted[64];
+		int index, count = 0;
+
+		snprintf(wanted, sizeof(wanted), "shadowrun_%s", build ? build : "");
+		for (index = 0; index < PLATFORM_GAME_ASSETS_COUNT; index++)
+		{
+			if (build && build[0] && !strcasecmp(platform_game_assets[index].game, wanted))
+				order[count++] = index;
+		}
+		for (index = 0; index < PLATFORM_GAME_ASSETS_COUNT; index++)
+		{
+			if (!(build && build[0] && !strcasecmp(platform_game_assets[index].game, wanted)))
+				order[count++] = index;
+		}
+		if (build && build[0])
+			platform_log("Shadowrun: HALO_SHADOWRUN_BUILD %s: assets_%s first", build, wanted);
+		ready = 1;
+	}
+	return order[position];
+}
+
+/* the data root's assets_<game>/maps folder for a pack id, its host path
+in folder: FALSE where the pack is no such game's or no folder of it is
+there. Of a pack with several, the first (game_assets_order) whose folder
+has file (its first part: a name in the folder) when one is given, else
+the first there; its game in game */
+static int game_assets_maps_folder(const char *pack, unsigned long pack_length, const char *file,
+	char *folder, unsigned long size, const char **found_game, char *alias_file)
+{
+	const char *game;
+	char name[64], on_disk[256], assets[1100], candidate[1400], file_name[256];
+	int position, index, found = 0;
+	unsigned long length;
+
+	file_name[0] = 0;
+	if (file)
+	{
+		while (*file == '\\' || *file == '/')
+			file++;
+		for (length = 0; file[length] && file[length] != '\\' && file[length] != '/' && length < sizeof(file_name) - 1;
+			length++)
+		{
+			file_name[length] = file[length];
+		}
+		file_name[length] = 0;
+	}
+	/* (a name of its own of one folder's file: platform_game_assets_aliases) */
+	for (index = 0; file_name[0] && index < PLATFORM_GAME_ASSETS_ALIAS_COUNT; index++)
+	{
+		char alias[80];
+
+		snprintf(alias, sizeof(alias), "%s.map", platform_game_assets_aliases[index].alias);
+		if (strlen(platform_game_assets_aliases[index].pack) != pack_length ||
+			strncasecmp(platform_game_assets_aliases[index].pack, pack, pack_length) || strcasecmp(file_name, alias))
+		{
+			continue;
+		}
+		snprintf(name, sizeof(name), "assets_%s", platform_game_assets_aliases[index].game);
+		if (!posix_find_entry_case_insensitive(platform_data_root(), name, on_disk, sizeof(on_disk)))
+			return 0;
+		snprintf(assets, sizeof(assets), "%s/%s", platform_data_root(), on_disk);
+		if (!posix_find_entry_case_insensitive(assets, "maps", on_disk, sizeof(on_disk)))
+			return 0;
+		if (found_game)
+			*found_game = platform_game_assets_aliases[index].game;
+		if (alias_file)
+			snprintf(alias_file, 64, "%s.map", platform_game_assets_aliases[index].file);
+		return snprintf(folder, size, "%s/%s", assets, on_disk) < (int)size;
+	}
+	/* (the Shadowrun mode's menus from the build its setting names, where
+	that folder has them) */
+	if (file_name[0] && !strcasecmp(file_name, "ui.map") && pack_length == 1 && !strncasecmp(pack, "s", 1) &&
+		(game = game_assets_menus_game()) != NULL)
+	{
+		snprintf(name, sizeof(name), "assets_%s", game);
+		if (posix_find_entry_case_insensitive(platform_data_root(), name, on_disk, sizeof(on_disk)))
+		{
+			snprintf(assets, sizeof(assets), "%s/%s", platform_data_root(), on_disk);
+			if (posix_find_entry_case_insensitive(assets, "maps", on_disk, sizeof(on_disk)))
+			{
+				snprintf(candidate, sizeof(candidate), "%s/%s", assets, on_disk);
+				if (posix_find_entry_case_insensitive(candidate, file_name, on_disk, sizeof(on_disk)))
+				{
+					if (found_game)
+						*found_game = game;
+					return snprintf(folder, size, "%s", candidate) < (int)size;
+				}
+			}
+		}
+	}
+	for (position = 0; position < PLATFORM_GAME_ASSETS_COUNT; position++)
+	{
+		index = game_assets_order(position);
+		game = platform_game_assets[index].game;
+		if (strlen(platform_game_assets[index].pack) != pack_length ||
+			strncasecmp(platform_game_assets[index].pack, pack, pack_length))
+		{
+			continue;
+		}
+		snprintf(name, sizeof(name), "assets_%s", game);
+		if (!posix_find_entry_case_insensitive(platform_data_root(), name, on_disk, sizeof(on_disk)))
+			continue;
+		snprintf(assets, sizeof(assets), "%s/%s", platform_data_root(), on_disk);
+		if (!posix_find_entry_case_insensitive(assets, "maps", on_disk, sizeof(on_disk)))
+			continue;
+		snprintf(candidate, sizeof(candidate), "%s/%s", assets, on_disk);
+		if (file_name[0] && !posix_find_entry_case_insensitive(candidate, file_name, on_disk, sizeof(on_disk)))
+		{
+			/* (the first there, should no folder have the file) */
+			if (!found)
+			{
+				found = snprintf(folder, size, "%s", candidate) < (int)size;
+				if (found && found_game)
+					*found_game = game;
+			}
+			continue;
+		}
+		if (found_game)
+			*found_game = game;
+		return snprintf(folder, size, "%s", candidate) < (int)size;
+	}
+	return found;
+}
+
+int platform_game_assets_present(const char *pack, char *game, unsigned long game_size)
+{
+	char folder[1200];
+	const char *found_game = NULL;
+
+	if (!pack || !game_assets_maps_folder(pack, (unsigned long)strlen(pack), NULL, folder, sizeof(folder), &found_game,
+		NULL))
+		return 0;
+	snprintf(game, game_size, "%s", found_game ? found_game : "");
+	return 1;
+}
+
+/* the rest of the path of a file read by a name of its own (below), the
+calling thread's: in the block the port keeps for each thread on a console
+whose executables have no thread-local storage (the Wii U's) */
+typedef char game_assets_alias_rest_t[80];
+#ifdef HALO_CONSOLE_NO_THREAD_LOCAL
+PLATFORM_THREAD_LOCAL_SLOT(game_assets_alias_rest_t, game_assets_alias_rest)
+#define game_assets_alias_rest (*game_assets_alias_rest_slot())
+#else
+static __thread game_assets_alias_rest_t game_assets_alias_rest;
+#endif
+
+/* d:\maps_<pack>\... of a game in assets_<game>: its assets_<game>/maps,
+where the data root has it. The rest of the path after the folder in rest */
+static void translate_game_assets(const char *cursor, char *resolved, unsigned long size, const char **rest)
+{
+	unsigned long length;
+
+	while (*cursor == '\\' || *cursor == '/')
+		cursor++;
+	if (strncasecmp(cursor, "maps_", 5))
+		return;
+	for (length = 5; cursor[length] && cursor[length] != '\\' && cursor[length] != '/'; length++)
+		;
+	{
+		/* (a file read by a name of its own: the rest is its own name) */
+		char alias_file[64];
+
+		alias_file[0] = 0;
+		if (game_assets_maps_folder(cursor + 5, length - 5, cursor + length, resolved, size, NULL, alias_file))
+		{
+			*rest = cursor + length;
+			if (alias_file[0])
+			{
+				snprintf(game_assets_alias_rest, sizeof(game_assets_alias_rest), "/%s", alias_file);
+				*rest = game_assets_alias_rest;
+			}
+		}
+	}
+}
+
 /* the save root's folder of the drives (platform_save_drive_folder) */
 static char save_drive_folder[32];
 
@@ -582,6 +958,685 @@ FILE *platform_host_fopen(const char *path, const char *mode)
 	return fopen(path, mode);
 }
 
+/* each part of an Xbox path after a folder (resolved, size bytes) added to
+it, in the case each part has on disk */
+static void append_components(char *resolved, unsigned long size, const char *cursor)
+{
+	unsigned long length;
+
+	while (*cursor)
+	{
+		char component[256];
+		char on_disk[256];
+		unsigned long component_length = 0;
+
+		while (*cursor == '\\' || *cursor == '/')
+			cursor++;
+		while (*cursor && *cursor != '\\' && *cursor != '/' && component_length + 1 < sizeof(component))
+			component[component_length++] = *cursor++;
+		component[component_length] = '\0';
+		/* . and .. (and Windows' spellings of them, with trailing dots and
+		spaces) are skipped: FATX names are never only dots, and .. would
+		leave the root */
+		if (!component_length || strspn(component, ". ") == component_length)
+			continue;
+
+		if (posix_find_entry_case_insensitive(resolved, component, on_disk, sizeof(on_disk)))
+		{
+			/* prefer an exact match when several spellings exist */
+			char exact[1100];
+			struct posix_file_information information;
+
+			snprintf(exact, sizeof(exact), "%s/%s", resolved, component);
+			if (posix_stat(exact, &information) == 0)
+				snprintf(on_disk, sizeof(on_disk), "%s", component);
+		}
+		else
+		{
+			snprintf(on_disk, sizeof(on_disk), "%s", component);
+		}
+		length = strlen(resolved);
+		snprintf(resolved + length, size - length, "/%s", on_disk);
+	}
+}
+
+/* ---------- each game's folder (game_assets.h) */
+
+#ifndef HALO_CONSOLE_MAP_FOLDERS
+/* an entry of directory by its name, in the case it has on disk (or as
+named, when there is none), into path; whether it is there */
+static BOOL child_path(const char *directory, const char *name, char *path, unsigned long size)
+{
+	char on_disk[256];
+	BOOL found = posix_find_entry_case_insensitive(directory, name, on_disk, sizeof(on_disk)) != 0;
+
+	snprintf(path, size, "%s/%s", directory, found ? on_disk : name);
+	return found;
+}
+
+/* the two places of the root's folder of an old name (length characters of
+name: maps_ce): its new one (root/assets_halo/ce) into new_path, its old
+one (root/maps_ce) into old_path, each in the case it has on disk. FALSE for
+a name that is no one's */
+static BOOL assets_places(const char *root, const char *name, size_t length, char *new_path, char *old_path,
+	unsigned long size)
+{
+	char game[GAME_ASSETS_NAME_LENGTH + 1], folder[GAME_ASSETS_NAME_LENGTH + 1], old[GAME_ASSETS_NAME_LENGTH + 1];
+	char game_path[1024];
+
+	if (length > GAME_ASSETS_NAME_LENGTH || !game_assets_place(name, length, game, folder))
+		return FALSE;
+	memcpy(old, name, length);
+	old[length] = '\0';
+	child_path(root, game, game_path, sizeof(game_path));
+	child_path(game_path, folder, new_path, size);
+	child_path(root, old, old_path, size);
+	return TRUE;
+}
+
+/* an Xbox path under the data root (root, cursor just after d:) whose first
+part is a folder's old name: its host path, in the folder's new place when
+the file is there or the old place doesn't have it, else in the old place
+(a copy by hand, a move that was left: still read). FALSE for any other
+path */
+static BOOL assets_translate(const char *root, const char *cursor, char *host_path, unsigned long host_path_size)
+{
+	char new_path[1024], old_path[1024];
+	size_t length;
+	BOOL new_there, old_there;
+	struct posix_file_information information;
+
+	while (*cursor == '\\' || *cursor == '/')
+		cursor++;
+	length = strcspn(cursor, "\\/");
+	if (!length || !assets_places(root, cursor, length, new_path, old_path, sizeof(new_path)))
+		return FALSE;
+	/* (the folder's own: the new place unless only the old one is there) */
+	new_there = posix_stat(new_path, &information) == 0;
+	old_there = !new_there && posix_stat(old_path, &information) == 0;
+	append_components(new_path, sizeof(new_path), cursor + length);
+	append_components(old_path, sizeof(old_path), cursor + length);
+	if (posix_stat(new_path, &information) == 0)
+		old_there = FALSE;
+	else if (posix_stat(old_path, &information) == 0)
+		old_there = TRUE;
+	if (old_there)
+	{
+		snprintf(host_path, host_path_size, "%s", old_path);
+		return TRUE;
+	}
+	/* (where neither place is: the new one, but nothing made for it. A
+	lookup never makes a folder; CreateDirectoryA makes the game's folder
+	when it is asked for a folder in it) */
+	snprintf(host_path, host_path_size, "%s", new_path);
+	return TRUE;
+}
+
+/* the game's folder (root/assets_halo) of a host path in it (path: root's
+folder of an old name in its new place, or anything in that), made when it
+isn't there, for a folder asked for in it (CreateDirectoryA, a move of the
+older map folders). TRUE when it was made here */
+static BOOL assets_make_game_folder(const char *root, const char *path)
+{
+	int index;
+	size_t root_length = strlen(root);
+
+	if (strncmp(path, root, root_length) || path[root_length] != '/')
+		return FALSE;
+	for (index = 0; index < GAME_ASSETS_GAME_COUNT; index++)
+	{
+		const char *game = game_assets_games[index];
+		size_t length = strlen(game);
+		char game_path[1100];
+
+		if (strncasecmp(path + root_length + 1, game, length) || path[root_length + 1 + length] != '/')
+			continue;
+		if (child_path(root, game, game_path, sizeof(game_path)) || !directory_exists(root))
+			return FALSE;
+		return posix_make_directory(game_path) == 0;
+	}
+	return FALSE;
+}
+#endif
+
+#if !defined(HALO_CONSOLE_MAP_FOLDERS) && !defined(HALO_SERVER)
+/* (the move's record, in the data root's data folder: once it is there, the
+move is done) */
+#define ASSETS_MOVED_FILE "assets_moved.txt"
+
+/* the move's line in the log, and in its record (moves, size bytes) */
+static void assets_moved_line(char *moves, size_t size, const char *format, ...)
+	__attribute__((format(printf, 3, 4)));
+static void assets_moved_line(char *moves, size_t size, const char *format, ...)
+{
+	char line[1400];
+	size_t length = strlen(moves);
+	va_list arguments;
+
+	va_start(arguments, format);
+	vsnprintf(line, sizeof(line), format, arguments);
+	va_end(arguments);
+	platform_log("map folders: %s", line);
+	if (length + strlen(line) + 2 < size)
+		snprintf(moves + length, size - length, "%s\n", line);
+}
+
+/* whether a folder is a link (or, on Windows, a junction) */
+static BOOL is_link(const char *path)
+{
+	return posix_is_link(path) != 0;
+}
+
+/* the old folder from (its name in the root: shown) put into its new place
+to, a folder there already: each of its entries moved in, when none of them
+is there by its name (in any case), and from then taken away, being empty;
+else nothing moved. TRUE when it was */
+static BOOL assets_merge(const char *from, const char *to, const char *shown, const char *to_shown, char *moves,
+	size_t size)
+{
+	char name[256], on_disk[256], first[256] = "";
+	long entries = 0, clashes = 0, moved = 0;
+	void *directory;
+
+	/* (into a link: its folder may be on another drive, or another game's) */
+	if (is_link(to))
+	{
+		assets_moved_line(moves, size, "left %s where it is: %s is a link", shown, to_shown);
+		return FALSE;
+	}
+	directory = posix_directory_open(from);
+	if (!directory)
+		return FALSE;
+	while (posix_directory_next(directory, name, sizeof(name)))
+	{
+		entries++;
+		if (posix_find_entry_case_insensitive(to, name, on_disk, sizeof(on_disk)))
+		{
+			if (!clashes++)
+				snprintf(first, sizeof(first), "%s", name);
+		}
+	}
+	posix_directory_close(directory);
+	if (clashes)
+	{
+		assets_moved_line(moves, size, "left %s where it is: %s has %s%s too (still read from %s)", shown,
+			to_shown, first, clashes > 1 ? " and more of its files" : "", shown);
+		return FALSE;
+	}
+	directory = posix_directory_open(from);
+	if (!directory)
+		return FALSE;
+	/* (one entry moved at a time: the next read again from the start) */
+	while (posix_directory_next(directory, name, sizeof(name)))
+	{
+		char entry[1400], destination[1400];
+
+		snprintf(entry, sizeof(entry), "%s/%s", from, name);
+		snprintf(destination, sizeof(destination), "%s/%s", to, name);
+		if (posix_rename_directory(entry, destination) != 0)
+		{
+			assets_moved_line(moves, size, "could not move %s/%s into %s; the rest of %s stays where it is, and "
+				"still plays", shown, name, to_shown, shown);
+			posix_directory_close(directory);
+			return moved > 0;
+		}
+		moved++;
+		posix_directory_close(directory);
+		directory = posix_directory_open(from);
+		if (!directory)
+			break;
+	}
+	if (directory)
+		posix_directory_close(directory);
+	/* (empty now: rmdir takes nothing else) */
+	rmdir(from);
+	assets_moved_line(moves, size, "moved %s into %s (%ld of %ld)", shown, to_shown, moved, entries);
+	return TRUE;
+}
+
+/* the first thing in root that says OpenCE uses it too (custom_maps,
+game_assets.h), its name on disk into marker (size bytes); FALSE for none */
+static BOOL assets_opence_marker(const char *root, char *marker, unsigned long size)
+{
+	int index;
+
+	for (index = 0; index < GAME_ASSETS_OPENCE_MARKER_COUNT; index++)
+	{
+		if (posix_find_entry_case_insensitive(root, game_assets_opence_markers[index], marker, size))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* the first thing in root that says it is a Halo PC or Custom Edition
+install (haloce.exe, Strings.dll, controls: game_assets.h), as above */
+static BOOL assets_halo_pc_marker(const char *root, char *marker, unsigned long size)
+{
+	int index;
+
+	for (index = 0; index < GAME_ASSETS_HALO_PC_MARKER_COUNT; index++)
+	{
+		if (posix_find_entry_case_insensitive(root, game_assets_halo_pc_markers[index], marker, size))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* whether root is the platform's own Chupathingy folder (macOS'
+Application Support/ChupathingyCE, a packaged Linux install's
+~/.local/share/chupathingyce: platform_app_folder) */
+static BOOL assets_own_folder(const char *root)
+{
+#if !defined(_WIN32) && !defined(HALO_ANDROID)
+	char app_folder[MAX_PATH], real_root[PATH_MAX], real_app[PATH_MAX];
+
+	return platform_app_folder(app_folder, sizeof(app_folder)) && realpath(root, real_root) &&
+		realpath(app_folder, real_app) && !strcmp(real_root, real_app);
+#else
+	(void)root;
+	return FALSE;
+#endif
+}
+
+/* whether the Xbox maps' ui.map is in root's maps folder (either place):
+an Xbox cache by its header, not Halo PC's or MCC's */
+static BOOL assets_xbox_ui_map(const char *root)
+{
+	char maps[1100], on_disk[256], ui[1400];
+
+	if (!platform_assets_folder(root, "maps", maps, sizeof(maps)) ||
+		!posix_find_entry_case_insensitive(maps, "ui.map", on_disk, sizeof(on_disk)))
+	{
+		return FALSE;
+	}
+	snprintf(ui, sizeof(ui), "%s/%s", maps, on_disk);
+	return map_file_family(ui, NULL) == CONTENT_MAP_FAMILY_XBOX;
+}
+
+/* whether links can be made in root, and followed: one made, read through
+and taken away again. (Read through, not only looked at: on Windows a link
+can be made where it can't be followed, on a network share with remote
+links turned off, and a stat of it reads the link itself) */
+static BOOL assets_links_work(const char *root)
+{
+	char check[1100], name[256];
+	struct posix_file_information information;
+	void *directory;
+	BOOL works;
+
+	snprintf(check, sizeof(check), "%s/.assets_link_check", root);
+	if (is_link(check))
+		posix_remove_link(check);
+	if (posix_make_directory_link(".", check) != 0)
+		return FALSE;
+	works = is_link(check) && posix_stat(check, &information) == 0 &&
+		(information.flags & _posix_file_is_directory);
+	/* (the link leads to root itself, so its own name is in what it lists) */
+	if (works)
+	{
+		works = FALSE;
+		directory = posix_directory_open(check);
+		while (directory && !works && posix_directory_next(directory, name, sizeof(name)))
+			works = !strcmp(name, ".assets_link_check");
+		if (directory)
+			posix_directory_close(directory);
+	}
+	posix_remove_link(check);
+	return works;
+}
+
+/* the link at a folder's old name, made under another name first (staged)
+before anything moves, so a move never ends with no link at the old name:
+root/.<name>.assets_link */
+static void assets_staged_link_path(const char *root, const char *name, char *path, size_t size)
+{
+	snprintf(path, size, "%s/.%s.assets_link", root, name);
+}
+
+/* a folder of the old names missing from the data root while its new place
+is there (a start stopped between a folder's move and its link): the link
+made, so older builds find it again */
+static void assets_links_missing(const char *root, BOOL opence, char *moves, size_t size)
+{
+	int game;
+
+	for (game = 0; game < GAME_ASSETS_GAME_COUNT; game++)
+	{
+		char game_path[1100], name[256], old[GAME_ASSETS_NAME_LENGTH + 1], from[1100], to[1100], relative[256],
+			staged[1200];
+		struct posix_file_information information;
+		void *directory;
+
+		if (!child_path(root, game_assets_games[game], game_path, sizeof(game_path)) || is_link(game_path) ||
+			!(directory = posix_directory_open(game_path)))
+		{
+			continue;
+		}
+		while (posix_directory_next(directory, name, sizeof(name)))
+		{
+			if (name[0] == '.' || !game_assets_old_name(game_assets_games[game], name, old) ||
+				(opence && game_assets_opence_reads(old, strlen(old))))
+			{
+				continue;
+			}
+			snprintf(to, sizeof(to), "%s/%s", game_path, name);
+			/* (any case: maps or Maps is there already) */
+			if (child_path(root, old, from, sizeof(from)) || is_link(from) || posix_stat(to, &information) != 0 ||
+				!(information.flags & _posix_file_is_directory))
+			{
+				continue;
+			}
+			snprintf(relative, sizeof(relative), "%s/%s", game_assets_games[game], name);
+			assets_staged_link_path(root, old, staged, sizeof(staged));
+			if (is_link(staged))
+				posix_remove_link(staged);
+			if (posix_make_directory_link(relative, from) == 0)
+				assets_moved_line(moves, size, "%s is a link to %s now (it was missing)", old, relative);
+			else
+				assets_moved_line(moves, size, "no link could be made at %s for %s: older builds won't find it "
+					"there", old, relative);
+		}
+		posix_directory_close(directory);
+	}
+}
+
+/* the move's record (record, its lines moves) written: once it is there,
+the move is done */
+static void assets_moved_record(const char *data, const char *record, const char *moves)
+{
+	struct posix_file_information information;
+	FILE *file;
+
+	if (posix_stat(data, &information) != 0)
+		posix_make_directory(data);
+	file = fopen(record, "wb");
+	if (!file)
+	{
+		platform_log("map folders: could not write %s; the move is tried again at the next start", record);
+		return;
+	}
+	fputs("Chupathingy 0.9.3 puts each game's files in its own folder: assets_halo, assets_stubbs.\n"
+		"Each folder moved left a link at its old name (maps, maps_ce, ...), so older builds, OpenCE and\n"
+		"older servers sharing this folder still find it; a later release takes those links away.\n"
+		"A folder that was left still plays where it is.\n\n", file);
+	fputs(moves[0] ? moves : "Nothing to move.\n", file);
+	fclose(file);
+}
+
+/* the data root's folders of the old names (maps, maps_ce, maps_<pack>,
+maps_stubbs, bink) moved into each game's folder (game_assets.h), once, each
+leaving a link at its old name for the builds that read it there (0.9.2c,
+OpenCE, older servers: TRANSITION, those links go again in a later release,
+about 0.9.4). Only in a data folder Chupathingy has clearly used before (its
+logs folder there before this start, logs_before, or the platform's own
+Chupathingy folder) whose maps/ui.map is the Xbox's, and never in a Halo PC
+or Custom Edition install. Each folder is renamed whole (a link moved as a
+link, a relative one with its target fixed; one that leads nowhere left
+where it is), never copied; into a folder there already only when none of
+its files is there too. Where links can't be made, nothing moves and every
+folder is read where it is. A data root OpenCE uses too keeps the folders
+OpenCE reads (maps, bink) where they are. What moved and what was left is
+logged and kept in data/assets_moved.txt, whose being there says it is done
+(it is safe to run again: what was left is still read where it is) */
+static void assets_move(const char *root, BOOL logs_before)
+{
+	char data[1100], record[1200], names[64][GAME_ASSETS_NAME_LENGTH + 1], moves[4096] = "", opence[256] = "",
+		marker[256];
+	int count = 0, index;
+	void *directory;
+	struct posix_file_information information;
+	BOOL links;
+
+	child_path(root, port_folder_name(_port_folder_data), data, sizeof(data));
+	snprintf(record, sizeof(record), "%s/%s", data, ASSETS_MOVED_FILE);
+	if (posix_stat(record, &information) == 0)
+		return;
+	/* (a source checkout's assets folder, a developer's maps that tools and
+	other checkouts link to: read where they are, never moved) */
+	{
+		char git[1200];
+		size_t length = strlen(root);
+
+		snprintf(git, sizeof(git), "%s/../.git", root);
+		if (length >= 6 && !strcmp(root + length - 6, "assets") && (length == 6 || root[length - 7] == '/') &&
+			posix_stat(git, &information) == 0)
+		{
+			platform_log("map folders: %s is a source checkout's assets folder; its folders stay where they are",
+				root);
+			return;
+		}
+	}
+	/* (only a data root: one with the Xbox's maps, in either place) */
+	if (!has_maps(root))
+		return;
+	/* (a Halo PC or Custom Edition install, Chupathingy run from it or
+	pointed at it: its maps are Halo PC's own, never ours to move) */
+	if (assets_halo_pc_marker(root, marker, sizeof(marker)))
+	{
+		platform_log("map folders: %s is a Halo PC or Custom Edition install (it has %s); its folders stay where "
+			"they are", root, marker);
+		return;
+	}
+	/* (a folder Chupathingy hasn't clearly used before: OpenCE's with none
+	of its markers yet, someone else's. Kept as it is for good, since this
+	start's own logs folder would say otherwise next time) */
+	if (!logs_before && !assets_own_folder(root))
+	{
+		assets_moved_line(moves, sizeof(moves), "nothing moved: Chupathingy has not used %s before (no %s folder), "
+			"so every folder stays where it is and plays there", root, GAME_ASSETS_CHUPATHINGY_MARKER);
+		assets_moved_record(data, record, moves);
+		return;
+	}
+	/* (Xbox maps only: a maps folder of another game's maps is left, and
+	looked at again at the next start) */
+	if (!assets_xbox_ui_map(root))
+	{
+		platform_log("map folders: %s has no Xbox ui.map; its folders stay where they are", root);
+		return;
+	}
+	/* (OpenCE's too: its maps and the movies stay where it reads them, and
+	nothing of its own is touched; ours move) */
+	if (assets_opence_marker(root, opence, sizeof(opence)))
+	{
+		assets_moved_line(moves, sizeof(moves), "OpenCE uses this folder too (it has %s): maps and bink stay where "
+			"they are and still play; only Chupathingy's own folders move", opence);
+	}
+	directory = posix_directory_open(root);
+	if (!directory)
+		return;
+	{
+		char name[256], game[GAME_ASSETS_NAME_LENGTH + 1], folder[GAME_ASSETS_NAME_LENGTH + 1];
+
+		while (count < 64 && posix_directory_next(directory, name, sizeof(name)))
+		{
+			if (strlen(name) <= GAME_ASSETS_NAME_LENGTH && game_assets_place(name, strlen(name), game, folder) &&
+				!(opence[0] && game_assets_opence_reads(name, strlen(name))))
+			{
+				snprintf(names[count++], sizeof(names[0]), "%s", name);
+			}
+		}
+	}
+	posix_directory_close(directory);
+	/* (each move leaves a link at the old name: where none can be made,
+	nothing moves) */
+	links = assets_links_work(root);
+	if (count && !links)
+	{
+		assets_moved_line(moves, sizeof(moves), "nothing moved: links can't be made in %s, so every folder stays "
+			"where it is and plays there", root);
+		count = 0;
+	}
+	for (index = 0; index < count; index++)
+	{
+		char from[1100], to[1100], game_path[1100], game[GAME_ASSETS_NAME_LENGTH + 1],
+			folder[GAME_ASSETS_NAME_LENGTH + 1], to_shown[GAME_ASSETS_NAME_LENGTH * 2 + 2], staged[1200];
+		const char *name = names[index], *relative;
+		BOOL link, made = FALSE, moved = FALSE;
+
+		game_assets_place(name, strlen(name), game, folder);
+		snprintf(from, sizeof(from), "%s/%s", root, name);
+		snprintf(to_shown, sizeof(to_shown), "%s/%s", game, folder);
+		link = is_link(from);
+		/* (a link that leads nowhere: moved, it would never lead anywhere
+		again; it stays, and is read there if its target comes back) */
+		if (link && posix_stat(from, &information) != 0)
+		{
+			assets_moved_line(moves, sizeof(moves), "left %s (a link) where it is: it leads nowhere now", name);
+			continue;
+		}
+		if (!link && (posix_stat(from, &information) != 0 || !(information.flags & _posix_file_is_directory)))
+			continue;
+		/* (the game's folder made only for a folder that moves into it) */
+		if (!child_path(root, game, game_path, sizeof(game_path)))
+		{
+			if (posix_make_directory(game_path) != 0)
+			{
+				assets_moved_line(moves, sizeof(moves), "could not make %s; %s stays where it is, and still plays",
+					game, name);
+				continue;
+			}
+			made = TRUE;
+		}
+		if (is_link(game_path))
+		{
+			assets_moved_line(moves, sizeof(moves), "left %s where it is: %s is a link", name, game);
+			continue;
+		}
+		/* (the link at the old name made first, under another name: where it
+		can't be, nothing moves. Its target is the folder's place to come) */
+		child_path(game_path, folder, to, sizeof(to));
+		relative = to + strlen(root) + 1;
+		assets_staged_link_path(root, name, staged, sizeof(staged));
+		if (is_link(staged))
+			posix_remove_link(staged);
+		if (posix_make_directory_link(relative, staged) != 0)
+		{
+			assets_moved_line(moves, sizeof(moves), "left %s where it is: no link could be made at its name", name);
+			if (made)
+				rmdir(game_path);
+			continue;
+		}
+		/* (nothing there by that name: the folder renamed, a link as itself) */
+		if (!child_path(game_path, folder, to, sizeof(to)) && !is_link(to))
+		{
+			if (link)
+				moved = posix_move_link(from, to, 1) != 0;
+			else
+				moved = posix_rename_directory(from, to) == 0;
+			if (!moved)
+			{
+				assets_moved_line(moves, sizeof(moves), "could not move %s%s to %s; it stays where it is, and still "
+					"plays", name, link ? " (a link)" : "", to_shown);
+				posix_remove_link(staged);
+				/* (the game's folder made for it taken away again, being empty) */
+				if (made)
+					rmdir(game_path);
+				continue;
+			}
+		}
+		else if (link)
+		{
+			assets_moved_line(moves, sizeof(moves), "left %s (a link) where it is: %s is there already (both are "
+				"read)", name, to_shown);
+			posix_remove_link(staged);
+			continue;
+		}
+		else if (posix_stat(to, &information) != 0 || !(information.flags & _posix_file_is_directory))
+		{
+			assets_moved_line(moves, sizeof(moves), "left %s where it is: %s is not a folder", name, to_shown);
+			posix_remove_link(staged);
+			continue;
+		}
+		else
+		{
+			assets_merge(from, to, name, to_shown, moves, sizeof(moves));
+			/* (a merge left part way stays a folder, read where it is) */
+			if (posix_stat(from, &information) == 0 || is_link(from))
+			{
+				posix_remove_link(staged);
+				continue;
+			}
+		}
+		/* (the old name a link to the new place, for the builds that read
+		it there; relative, so it moves with the data folder: the staged
+		link renamed to it, else one made there) */
+		if (posix_rename_directory(staged, from) != 0)
+			posix_remove_link(staged);
+		if (is_link(from) || posix_make_directory_link(relative, from) == 0)
+		{
+			if (moved)
+				assets_moved_line(moves, sizeof(moves), "moved %s%s to %s (%s is a link to it now)", name,
+					link ? " (a link)" : "", to_shown, name);
+			else
+				assets_moved_line(moves, sizeof(moves), "%s is a link to %s now", name, to_shown);
+			continue;
+		}
+		/* (no link: the folder put back where it was, when it was moved
+		whole) */
+		if (moved && (link ? posix_move_link(to, from, -1) != 0 : posix_rename_directory(to, from) == 0))
+		{
+			assets_moved_line(moves, sizeof(moves), "left %s where it is: no link could be made at its name", name);
+			if (made)
+				rmdir(game_path);
+			continue;
+		}
+		assets_moved_line(moves, sizeof(moves), "moved %s to %s, but no link could be made at %s: older builds "
+			"won't find it there", name, to_shown, name);
+	}
+	/* (a link a stopped start didn't make) */
+	if (links)
+		assets_links_missing(root, opence[0] != 0, moves, sizeof(moves));
+	/* (the record, which also says it is done) */
+	assets_moved_record(data, record, moves);
+	if (!moves[0])
+		platform_log("map folders: nothing to move into assets_halo");
+}
+#endif
+
+int platform_assets_folder(const char *root, const char *name, char *path, unsigned long size)
+{
+	struct posix_file_information information;
+#ifndef HALO_CONSOLE_MAP_FOLDERS
+	char old_path[1024];
+
+	if (assets_places(root, name, strlen(name), path, old_path, size))
+	{
+		if (posix_stat(path, &information) == 0)
+			return 1;
+		if (posix_stat(old_path, &information) == 0)
+		{
+			snprintf(path, size, "%s", old_path);
+			return 1;
+		}
+		return 0;
+	}
+#endif
+	{
+		char on_disk[256];
+
+		if (!posix_find_entry_case_insensitive(root, name, on_disk, sizeof(on_disk)))
+			snprintf(on_disk, sizeof(on_disk), "%s", name);
+		snprintf(path, size, "%s/%s", root, on_disk);
+	}
+	return posix_stat(path, &information) == 0;
+}
+
+int platform_assets_folder_make(const char *root, const char *name, char *path, unsigned long size)
+{
+	if (platform_assets_folder(root, name, path, size))
+		return 1;
+#ifndef HALO_CONSOLE_MAP_FOLDERS
+	{
+		char game[GAME_ASSETS_NAME_LENGTH + 1], folder[GAME_ASSETS_NAME_LENGTH + 1], game_path[1024];
+
+		if (game_assets_place(name, strlen(name), game, folder) && !child_path(root, game, game_path, sizeof(game_path)))
+			posix_make_directory(game_path);
+	}
+#endif
+	posix_make_directory(path);
+	return directory_exists(path);
+}
+
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size)
 {
 	char resolved[1024];
@@ -593,7 +1648,6 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 #endif
 	const char *log_name = log_file_name(xbox_path);
 	const char *save_name = save_root_file_name(xbox_path);
-	unsigned long length;
 
 	if (log_name)
 	{
@@ -629,9 +1683,20 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 				posix_make_directory(resolved);
 		}
 		cursor += 2;
+		/* port: a game's own folder, assets_<game> (platform_game_assets) */
+		if (drive == 'd')
+			translate_game_assets(cursor, resolved, sizeof(resolved), &cursor);
 		/* port: an MCC Workshop item's maps, in place (steam_workshop.c) */
 		if (drive == 'd')
 			translate_workshop(cursor, resolved, sizeof(resolved), &cursor);
+#ifdef HALO_ARK
+		/* port: Project Ark's files in MCC's install, in place (ark_files.c) */
+		if (drive == 'd')
+			translate_ark(cursor, resolved, sizeof(resolved), &cursor);
+		/* (and the mode's Halo 3 maps) */
+		if (drive == 'd')
+			translate_ark_halo3(cursor, resolved, sizeof(resolved), &cursor);
+#endif
 #ifdef HALO_HALO2
 		/* port: Halo 2 mode's files in MCC's install, in place (halo2_files.c) */
 		if (drive == 'd')
@@ -644,76 +1709,42 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 		translate_workshop(cursor, resolved, sizeof(resolved), &cursor);
 	}
 
-	while (*cursor)
-	{
-		char component[256];
-		char on_disk[256];
-		unsigned long component_length = 0;
-
-		while (*cursor == '\\' || *cursor == '/')
-			cursor++;
-		while (*cursor && *cursor != '\\' && *cursor != '/' && component_length + 1 < sizeof(component))
-			component[component_length++] = *cursor++;
-		component[component_length] = '\0';
-		/* . and .. (and Windows' spellings of them, with trailing dots and
-		spaces) are skipped: FATX names are never only dots, and .. would
-		leave the root */
-		if (!component_length || strspn(component, ". ") == component_length)
-			continue;
-
-		if (posix_find_entry_case_insensitive(resolved, component, on_disk, sizeof(on_disk)))
-		{
-			/* prefer an exact match when several spellings exist */
-			char exact[1100];
-			struct posix_file_information information;
-
-			snprintf(exact, sizeof(exact), "%s/%s", resolved, component);
-			if (posix_stat(exact, &information) == 0)
-				snprintf(on_disk, sizeof(on_disk), "%s", component);
-		}
-		else
-		{
-			snprintf(on_disk, sizeof(on_disk), "%s", component);
-		}
-		length = strlen(resolved);
-		snprintf(resolved + length, sizeof(resolved) - length, "/%s", on_disk);
-	}
+#ifndef HALO_CONSOLE_MAP_FOLDERS
+	/* port: a folder of the data root by its old name (maps, maps_ce,
+	maps_<pack>), in its assets_<game> folder, else where it was
+	(game_assets.h) */
+	if (!strcmp(resolved, platform_data_root()) && assets_translate(resolved, cursor, host_path, host_path_size))
+		return;
+#endif
+	append_components(resolved, sizeof(resolved), cursor);
 	snprintf(host_path, host_path_size, "%s", resolved);
 }
 
 /* ---------- the maps folder's maps */
 
-enum
-{
-	/* a cache file's header: 'head' and its version */
-	MAP_HEADER_SIGNATURE = 0x68656164,
-	XBOX_MAP_VERSION = 5,
-	/* (Halo PC's: retail's, HaloMD's maps' too, and Custom Edition's) */
-	HALO_PC_MAP_VERSION = 7,
-	CUSTOM_EDITION_MAP_VERSION = 609,
-};
-
-/* a map file's cache version, by its header; 0 if it is not a cache file */
-static long map_file_version(const char *path)
+/* a map file's family by its header (content_map_header.h; a compressed
+map's is none here, as the game can't read it from maps/); version its
+version as the header has it, 0 if it is not a cache file */
+static int map_file_family(const char *path, long *version)
 {
 	unsigned char header[8];
 	FILE *file = fopen(path, "rb");
-	long version = 0;
+	struct content_map_info map;
+	int family = CONTENT_MAP_FAMILY_UNKNOWN;
 
+	if (version)
+		*version = 0;
 	if (!file)
-		return 0;
-	if (fread(header, 1, sizeof(header), file) == sizeof(header) &&
-		(header[0] | header[1] << 8 | header[2] << 16 | (unsigned long)header[3] << 24) == MAP_HEADER_SIGNATURE)
+		return family;
+	if (fread(header, 1, sizeof(header), file) == sizeof(header) && content_map_probe(header, sizeof(header), &map))
 	{
-		version = (long)(header[4] | header[5] << 8 | header[6] << 16 | (unsigned long)header[7] << 24);
+		if (version)
+			*version = (long)map.version;
+		if (!map.compressed)
+			family = map.family;
 	}
 	fclose(file);
-	return version;
-}
-
-static BOOL map_version_is_pc(long version)
-{
-	return version == HALO_PC_MAP_VERSION || version == CUSTOM_EDITION_MAP_VERSION;
+	return family;
 }
 
 static BOOL name_ends_with(const char *name, const char *ending)
@@ -757,7 +1788,7 @@ static long pc_maps_in(const char *xbox_folder, BOOL skip_suffixed, char *names,
 			continue;
 		}
 		snprintf(path, sizeof(path), "%s/%s", folder, name);
-		if (!map_version_is_pc(map_file_version(path)))
+		if (!content_map_family_is_halo_pc(map_file_family(path, NULL)))
 			continue;
 		if (names && count < PLATFORM_MAPS_FOLDER_NAMED)
 		{
@@ -792,15 +1823,20 @@ void platform_maps_folder_check(struct platform_maps_folder *maps)
 	{
 		snprintf(maps->root, sizeof(maps->root), "%s", root);
 	}
+	/* (the Xbox maps' folder where it is: the data root's part of its path
+	given whole) */
+	platform_translate_path("d:\\maps", path, sizeof(path));
+	snprintf(maps->maps_folder, sizeof(maps->maps_folder), "%s%s", maps->root,
+		strncmp(path, root, strlen(root)) ? "/maps" : path + strlen(root));
 	platform_translate_path("d:\\maps\\ui.map", path, sizeof(path));
-	maps->ui_version = map_file_version(path);
+	maps->ui_family = map_file_family(path, &maps->ui_version);
 	maps->stray_pc_maps = pc_maps_in("d:\\maps", TRUE, maps->stray_names, sizeof(maps->stray_names));
 	maps->pc_maps_beside = pc_maps_in("d:\\maps_ce", FALSE, NULL, 0) + pc_maps_in("d:\\maps_md", FALSE, NULL, 0) +
 		pc_maps_in("d:\\maps_pc", FALSE, NULL, 0) + pc_maps_in("d:\\maps\\ce", FALSE, NULL, 0) +
 		pc_maps_in("d:\\md_maps", FALSE, NULL, 0) + pc_maps_in("d:\\custom_maps", FALSE, NULL, 0);
-	if (maps->ui_version == XBOX_MAP_VERSION)
+	if (maps->ui_family == CONTENT_MAP_FAMILY_XBOX)
 		maps->state = _maps_folder_xbox;
-	else if (map_version_is_pc(maps->ui_version))
+	else if (content_map_family_is_halo_pc(maps->ui_family))
 		maps->state = _maps_folder_halo_pc;
 	else
 		maps->state = _maps_folder_no_ui;
@@ -860,10 +1896,12 @@ int platform_old_map_folders(char *description, unsigned long size)
 		if (size)
 		{
 			size_t length = strlen(description);
+			char maps[GAME_ASSETS_NAME_LENGTH * 2 + 2], to_shown[GAME_ASSETS_NAME_LENGTH * 2 + 2];
 
-			/* (as the player sees them: maps/ce, maps_ce) */
-			snprintf(description + length, size - length, "%s%s to %s", length ? "\n" : "",
-				index == 0 ? "maps/ce" : "md_maps", index == 0 ? "maps_ce" : "maps_md");
+			/* (as the player sees them: assets_halo/maps/ce, assets_halo/ce) */
+			snprintf(description + length, size - length, "%s%s%s to %s", length ? "\n" : "",
+				index == 0 ? game_assets_shown("maps", maps, sizeof(maps)) : "md_maps", index == 0 ? "/ce" : "",
+				game_assets_shown(index == 0 ? "maps_ce" : "maps_md", to_shown, sizeof(to_shown)));
 		}
 		count++;
 	}
@@ -879,8 +1917,16 @@ int platform_old_map_folders_move(void)
 	{
 		char from[1024], to[1024];
 
+		BOOL made;
+
 		if (!old_map_folder_movable(index, from, to, sizeof(from)))
 			continue;
+#ifndef HALO_CONSOLE_MAP_FOLDERS
+		/* (into its game's folder, made for it if need be: game_assets.h) */
+		made = assets_make_game_folder(platform_data_root(), to);
+#else
+		made = FALSE;
+#endif
 		if (posix_rename_directory(from, to) == 0)
 		{
 			platform_log("map folders: moved %s to %s", from, to);
@@ -889,6 +1935,16 @@ int platform_old_map_folders_move(void)
 		else
 		{
 			platform_log("map folders: could not move %s to %s; its maps stay there and still play", from, to);
+			/* (the game's folder made for it taken away again, being empty) */
+			if (made)
+			{
+				char game[1024];
+
+				snprintf(game, sizeof(game), "%s", to);
+				if (strrchr(game, '/'))
+					*strrchr(game, '/') = '\0';
+				rmdir(game);
+			}
 		}
 	}
 	return moved;
@@ -902,10 +1958,18 @@ struct platform_file
 	char path[1024];
 };
 
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+static void copy_stream_forget(struct platform_file *file);
+static void copy_stream_settle(struct platform_file *file);
+#endif
+
 static void file_destroy(struct platform_handle *handle)
 {
 	struct platform_file *file = handle->data;
 
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	copy_stream_forget(file);
+#endif
 	close(file->descriptor);
 	free(file);
 }
@@ -1138,6 +2202,444 @@ static unsigned long long overlapped_offset(LPOVERLAPPED overlapped)
 	return ((unsigned long long)overlapped->OffsetHigh << 32) | overlapped->Offset;
 }
 
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+/* ---------- a map's copy: its reads ahead, its writes behind
+
+A map copied into its cache file (source/cache/cache_files_decompress_windows.c)
+is read, unpacked and written by one thread, and this file's ReadFileEx and
+WriteFileEx are done as they are issued: the drive and the unpacking took
+turns. During a copy its map file is read ahead, a megabyte at a time, by a
+thread of this file's (the copy's reads are then copies out of memory), and
+its cache file's writes are handed to another (a copy of the data is taken,
+and the write is complete for the copy at once; the next waits for it). A
+write that failed fails the next one, and platform_file_written. Only the
+copy's two files, while it runs; every other file is read and written as
+before. */
+
+#include <time.h>
+
+enum
+{
+	READ_AHEAD_CHUNK_SIZE = 0x100000,
+	READ_AHEAD_CHUNKS = 4,
+
+	_chunk_free = 0,
+	_chunk_reading,
+	_chunk_ready,
+};
+
+struct read_ahead_chunk
+{
+	char *data;
+	unsigned long long offset;
+	DWORD size;
+	int state;
+};
+
+static struct
+{
+	pthread_mutex_t lock;
+	pthread_cond_t changed;
+	int started;
+	/* the reads */
+	struct platform_file *read_file;
+	unsigned long long read_next;
+	unsigned long long read_end;
+	DWORD read_error;
+	struct read_ahead_chunk chunks[READ_AHEAD_CHUNKS];
+	/* the writes */
+	struct platform_file *write_file;
+	char *write_data;
+	size_t write_capacity;
+	unsigned long long write_offset;
+	DWORD write_count;
+	int write_pending;
+	DWORD write_error;
+	/* the threads' time at the drive */
+	unsigned long long read_nanoseconds;
+	unsigned long long write_nanoseconds;
+} copy_stream = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER };
+
+static unsigned long long copy_stream_now(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (unsigned long long)now.tv_sec * 1000000000ULL + (unsigned long long)now.tv_nsec;
+}
+
+static void *copy_stream_reader(void *unused)
+{
+	(void)unused;
+	pthread_mutex_lock(&copy_stream.lock);
+	for (;;)
+	{
+		struct read_ahead_chunk *chunk = NULL;
+		struct platform_file *file;
+		unsigned long long start;
+		DWORD done = 0;
+		BOOL result;
+		int index;
+
+		if (copy_stream.read_file && copy_stream.read_next < copy_stream.read_end && !copy_stream.read_error)
+		{
+			for (index = 0; index < READ_AHEAD_CHUNKS; index++)
+			{
+				if (copy_stream.chunks[index].state == _chunk_free)
+				{
+					chunk = &copy_stream.chunks[index];
+					break;
+				}
+			}
+		}
+		if (!chunk)
+		{
+			pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+			continue;
+		}
+		file = copy_stream.read_file;
+		chunk->state = _chunk_reading;
+		chunk->offset = copy_stream.read_next;
+		chunk->size = copy_stream.read_end - chunk->offset < READ_AHEAD_CHUNK_SIZE ?
+			(DWORD)(copy_stream.read_end - chunk->offset) : READ_AHEAD_CHUNK_SIZE;
+		copy_stream.read_next += chunk->size;
+		pthread_mutex_unlock(&copy_stream.lock);
+		start = copy_stream_now();
+		result = read_at(file, chunk->data, chunk->size, &done, TRUE, chunk->offset);
+		pthread_mutex_lock(&copy_stream.lock);
+		copy_stream.read_nanoseconds += copy_stream_now() - start;
+		if (!result)
+			copy_stream.read_error = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
+		/* (a file cut short: the rest is not there to read) */
+		chunk->size = done;
+		chunk->state = _chunk_ready;
+		pthread_cond_broadcast(&copy_stream.changed);
+	}
+	return NULL;
+}
+
+static void *copy_stream_writer(void *unused)
+{
+	(void)unused;
+	pthread_mutex_lock(&copy_stream.lock);
+	for (;;)
+	{
+		struct platform_file *file;
+		unsigned long long start;
+		BOOL result;
+
+		if (copy_stream.write_pending != 1)
+		{
+			pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+			continue;
+		}
+		copy_stream.write_pending = 2;
+		file = copy_stream.write_file;
+		pthread_mutex_unlock(&copy_stream.lock);
+		start = copy_stream_now();
+		result = write_at(file, copy_stream.write_data, copy_stream.write_count, NULL, TRUE,
+			copy_stream.write_offset);
+		pthread_mutex_lock(&copy_stream.lock);
+		copy_stream.write_nanoseconds += copy_stream_now() - start;
+		if (!result && !copy_stream.write_error)
+			copy_stream.write_error = GetLastError() ? GetLastError() : ERROR_GEN_FAILURE;
+		copy_stream.write_pending = 0;
+		pthread_cond_broadcast(&copy_stream.changed);
+	}
+	return NULL;
+}
+
+/* (with the lock held) */
+static BOOL copy_stream_start(void)
+{
+	pthread_t thread;
+
+	if (copy_stream.started)
+		return copy_stream.started > 0;
+	copy_stream.started = -1;
+	if (pthread_create(&thread, NULL, copy_stream_reader, NULL) != 0)
+		return FALSE;
+	pthread_detach(thread);
+	if (pthread_create(&thread, NULL, copy_stream_writer, NULL) != 0)
+		return FALSE;
+	pthread_detach(thread);
+	copy_stream.started = 1;
+	return TRUE;
+}
+
+/* (with the lock held) the writes handed over, done */
+static void copy_stream_wait_for_write(void)
+{
+	while (copy_stream.write_pending)
+		pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+}
+
+/* (with the lock held) the reads ahead stopped and their memory freed */
+static void copy_stream_stop_reads(void)
+{
+	int index;
+
+	copy_stream.read_file = NULL;
+	for (index = 0; index < READ_AHEAD_CHUNKS; index++)
+	{
+		while (copy_stream.chunks[index].state == _chunk_reading)
+			pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+		free(copy_stream.chunks[index].data);
+		copy_stream.chunks[index].data = NULL;
+		copy_stream.chunks[index].state = _chunk_free;
+	}
+}
+
+BOOL platform_file_read_ahead(HANDLE handle, BOOL on)
+{
+	struct platform_file *file = file_from_handle(handle);
+	struct posix_file_information information;
+	BOOL result = FALSE;
+	int index;
+
+	pthread_mutex_lock(&copy_stream.lock);
+	copy_stream_stop_reads();
+	if (on && file && posix_fstat(file->descriptor, &information) == 0 && copy_stream_start())
+	{
+		for (index = 0; index < READ_AHEAD_CHUNKS; index++)
+		{
+			copy_stream.chunks[index].data = malloc(READ_AHEAD_CHUNK_SIZE);
+			if (!copy_stream.chunks[index].data)
+				break;
+		}
+		if (index == READ_AHEAD_CHUNKS)
+		{
+			copy_stream.read_file = file;
+			copy_stream.read_next = 0;
+			copy_stream.read_end = ((unsigned long long)information.size_high << 32) | information.size_low;
+			copy_stream.read_error = 0;
+			copy_stream.read_nanoseconds = 0;
+			copy_stream.write_nanoseconds = 0;
+			result = TRUE;
+		}
+		else
+		{
+			/* (no memory for it: read as before) */
+			copy_stream_stop_reads();
+		}
+		pthread_cond_broadcast(&copy_stream.changed);
+	}
+	pthread_mutex_unlock(&copy_stream.lock);
+	return result;
+}
+
+BOOL platform_file_write_behind(HANDLE handle, BOOL on)
+{
+	struct platform_file *file = file_from_handle(handle);
+	BOOL result = FALSE;
+
+	pthread_mutex_lock(&copy_stream.lock);
+	copy_stream_wait_for_write();
+	copy_stream.write_file = NULL;
+	if (on && file && copy_stream_start())
+	{
+		copy_stream.write_file = file;
+		copy_stream.write_error = 0;
+		result = TRUE;
+	}
+	else if (!on)
+	{
+		free(copy_stream.write_data);
+		copy_stream.write_data = NULL;
+		copy_stream.write_capacity = 0;
+	}
+	pthread_mutex_unlock(&copy_stream.lock);
+	return result;
+}
+
+BOOL platform_file_written(HANDLE handle, BOOL flush)
+{
+	struct platform_file *file = file_from_handle(handle);
+	DWORD error = 0;
+
+	if (!file)
+		return FALSE;
+	pthread_mutex_lock(&copy_stream.lock);
+	if (copy_stream.write_file == file)
+	{
+		copy_stream_wait_for_write();
+		error = copy_stream.write_error;
+	}
+	pthread_mutex_unlock(&copy_stream.lock);
+	if (!error && flush)
+	{
+		unsigned long long start = copy_stream_now();
+
+		if (posix_sync(file->descriptor) != 0)
+			error = ERROR_GEN_FAILURE;
+		pthread_mutex_lock(&copy_stream.lock);
+		copy_stream.write_nanoseconds += copy_stream_now() - start;
+		pthread_mutex_unlock(&copy_stream.lock);
+	}
+	if (error)
+	{
+		SetLastError(error);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+void platform_file_copy_times(unsigned long *read_milliseconds, unsigned long *write_milliseconds)
+{
+	pthread_mutex_lock(&copy_stream.lock);
+	*read_milliseconds = (unsigned long)(copy_stream.read_nanoseconds / 1000000ULL);
+	*write_milliseconds = (unsigned long)(copy_stream.write_nanoseconds / 1000000ULL);
+	pthread_mutex_unlock(&copy_stream.lock);
+}
+
+/* (with the lock held) the file's writes handed over, done, before it is
+used otherwise */
+static void copy_stream_settle_locked(struct platform_file *file)
+{
+	if (copy_stream.write_file == file)
+		copy_stream_wait_for_write();
+}
+
+static void copy_stream_settle(struct platform_file *file)
+{
+	pthread_mutex_lock(&copy_stream.lock);
+	copy_stream_settle_locked(file);
+	pthread_mutex_unlock(&copy_stream.lock);
+}
+
+/* a file closed: no more of the copy's */
+static void copy_stream_forget(struct platform_file *file)
+{
+	pthread_mutex_lock(&copy_stream.lock);
+	if (copy_stream.write_file == file)
+	{
+		copy_stream_wait_for_write();
+		copy_stream.write_file = NULL;
+	}
+	if (copy_stream.read_file == file)
+		copy_stream_stop_reads();
+	pthread_mutex_unlock(&copy_stream.lock);
+}
+
+/* a read of the file being read ahead, from the chunks read (waiting for
+the one being read); a part they no longer hold is read as before. 1 read,
+0 not the file read ahead, -1 failed */
+static int copy_stream_read(struct platform_file *file, LPVOID buffer, DWORD count, LPDWORD bytes_read,
+	unsigned long long offset)
+{
+	DWORD total = 0;
+	DWORD rest = 0;
+	BOOL result;
+
+	pthread_mutex_lock(&copy_stream.lock);
+	if (copy_stream.read_file != file)
+	{
+		pthread_mutex_unlock(&copy_stream.lock);
+		return 0;
+	}
+	while (total < count)
+	{
+		unsigned long long position = offset + total;
+		struct read_ahead_chunk *chunk = NULL;
+		int index;
+
+		if (position >= copy_stream.read_end)
+			break;
+		for (index = 0; index < READ_AHEAD_CHUNKS; index++)
+		{
+			struct read_ahead_chunk *candidate = &copy_stream.chunks[index];
+
+			if (candidate->state != _chunk_free && position >= candidate->offset &&
+				position < candidate->offset + candidate->size)
+			{
+				chunk = candidate;
+				break;
+			}
+		}
+		if (!chunk)
+		{
+			/* (still to be read: waited for) */
+			if (position >= copy_stream.read_next && !copy_stream.read_error)
+			{
+				pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+				continue;
+			}
+			/* (read and gone, cut short, or failed: the rest read as before) */
+			break;
+		}
+		if (chunk->state == _chunk_reading)
+		{
+			pthread_cond_wait(&copy_stream.changed, &copy_stream.lock);
+			continue;
+		}
+		{
+			DWORD available = (DWORD)(chunk->offset + chunk->size - position);
+			DWORD wanted = count - total < available ? count - total : available;
+
+			memcpy((char *)buffer + total, chunk->data + (position - chunk->offset), wanted);
+#ifdef HALO_CONSOLE_NO_WRITE_WATCH
+			/* (as read_at says of a read into the window) */
+			if (platform_is_contiguous((char *)buffer + total))
+				memory_watch_prepare_write((char *)buffer + total, wanted);
+#endif
+			total += wanted;
+			/* (read to its end: free for the next) */
+			if (position + wanted >= chunk->offset + chunk->size)
+			{
+				chunk->state = _chunk_free;
+				pthread_cond_broadcast(&copy_stream.changed);
+			}
+		}
+	}
+	pthread_mutex_unlock(&copy_stream.lock);
+	result = TRUE;
+	if (total < count && offset + total < copy_stream.read_end)
+		result = read_at(file, (char *)buffer + total, count - total, &rest, TRUE, offset + total);
+	if (bytes_read)
+		*bytes_read = total + rest;
+	return result ? 1 : -1;
+}
+
+/* a write of the file written behind, handed to its thread. 1 handed over,
+0 not the file written behind (or no memory for it: written as before), -1
+failed (a write before it failed) */
+static int copy_stream_write(struct platform_file *file, LPCVOID buffer, DWORD count, unsigned long long offset)
+{
+	pthread_mutex_lock(&copy_stream.lock);
+	if (copy_stream.write_file != file)
+	{
+		pthread_mutex_unlock(&copy_stream.lock);
+		return 0;
+	}
+	copy_stream_wait_for_write();
+	if (copy_stream.write_error)
+	{
+		SetLastError(copy_stream.write_error);
+		pthread_mutex_unlock(&copy_stream.lock);
+		return -1;
+	}
+	if (count > copy_stream.write_capacity)
+	{
+		char *data = realloc(copy_stream.write_data, count);
+
+		if (!data)
+		{
+			pthread_mutex_unlock(&copy_stream.lock);
+			return 0;
+		}
+		copy_stream.write_data = data;
+		copy_stream.write_capacity = count;
+	}
+	memcpy(copy_stream.write_data, buffer, count);
+	copy_stream.write_offset = offset;
+	copy_stream.write_count = count;
+	copy_stream.write_pending = 1;
+	pthread_cond_broadcast(&copy_stream.changed);
+	pthread_mutex_unlock(&copy_stream.lock);
+	return 1;
+}
+#endif
+
 BOOL WINAPI ReadFile(HANDLE handle, LPVOID buffer, DWORD count, LPDWORD bytes_read, LPOVERLAPPED overlapped)
 {
 	struct platform_file *file = file_from_handle(handle);
@@ -1146,6 +2648,9 @@ BOOL WINAPI ReadFile(HANDLE handle, LPVOID buffer, DWORD count, LPDWORD bytes_re
 
 	if (!file)
 		return FALSE;
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	copy_stream_settle(file);
+#endif
 	result = read_at(file, buffer, count, &done, overlapped != NULL, overlapped ? overlapped_offset(overlapped) : 0);
 	if (bytes_read)
 		*bytes_read = done;
@@ -1167,6 +2672,9 @@ BOOL WINAPI WriteFile(HANDLE handle, LPCVOID buffer, DWORD count, LPDWORD bytes_
 
 	if (!file)
 		return FALSE;
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	copy_stream_settle(file);
+#endif
 	result = write_at(file, buffer, count, &done, overlapped != NULL, overlapped ? overlapped_offset(overlapped) : 0);
 	if (bytes_written)
 		*bytes_written = done;
@@ -1204,7 +2712,22 @@ BOOL WINAPI ReadFileEx(HANDLE handle, LPVOID buffer, DWORD count, LPOVERLAPPED o
 			SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	/* (a map's copy reading its map: copy_stream_read) */
+	{
+		int streamed = copy_stream_read(file, buffer, count, &done, overlapped_offset(overlapped));
+
+		if (streamed)
+			result = streamed > 0;
+		else
+		{
+			copy_stream_settle(file);
+			result = read_at(file, buffer, count, &done, TRUE, overlapped_offset(overlapped));
+		}
+	}
+#else
 	result = read_at(file, buffer, count, &done, TRUE, overlapped_offset(overlapped));
+#endif
 	overlapped->Internal = result ? ERROR_SUCCESS : GetLastError();
 	if (result && done == 0 && count > 0)
 		overlapped->Internal = ERROR_HANDLE_EOF;
@@ -1227,7 +2750,23 @@ BOOL WINAPI WriteFileEx(HANDLE handle, LPCVOID buffer, DWORD count, LPOVERLAPPED
 			SetLastError(ERROR_INVALID_PARAMETER);
 		return FALSE;
 	}
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	/* (a map's copy writing its cache file: copy_stream_write; the write is
+	complete for the copy once it is handed over) */
+	{
+		int streamed = copy_stream_write(file, buffer, count, overlapped_offset(overlapped));
+
+		if (streamed)
+		{
+			result = streamed > 0;
+			done = result ? count : 0;
+		}
+		else
+			result = write_at(file, buffer, count, &done, TRUE, overlapped_offset(overlapped));
+	}
+#else
 	result = write_at(file, buffer, count, &done, TRUE, overlapped_offset(overlapped));
+#endif
 	overlapped->Internal = result ? ERROR_SUCCESS : GetLastError();
 	overlapped->InternalHigh = done;
 	platform_queue_apc(file_completion_apc, (void *)completion_routine, overlapped, NULL);
@@ -1289,6 +2828,9 @@ BOOL WINAPI SetEndOfFile(HANDLE handle)
 
 	if (!file)
 		return FALSE;
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	copy_stream_settle(file);
+#endif
 	if (posix_seek(file->descriptor, 0, 0, SEEK_CUR, &low, &high) != 0 ||
 		posix_truncate(file->descriptor, low, high) != 0)
 	{
@@ -1678,6 +3220,21 @@ BOOL WINAPI CreateDirectoryA(LPCSTR path_name, LPSECURITY_ATTRIBUTES security_at
 	platform_translate_path(path_name, path, sizeof(path));
 	if (posix_make_directory(path) != 0)
 	{
+		int error = errno;
+
+#ifndef HALO_CONSOLE_MAP_FOLDERS
+		/* port: a folder in a game's folder (d:\maps_ce: assets_halo/ce)
+		asked for before the game's folder is there: that made first
+		(game_assets.h; a lookup never makes it) */
+		if (error == ENOENT && assets_make_game_folder(platform_data_root(), path))
+		{
+			platform_log("map folders: made the game's folder for %s", path_name);
+			if (posix_make_directory(path) == 0)
+				return TRUE;
+			error = errno;
+		}
+#endif
+		errno = error;
 		platform_set_last_error_from_errno(errno);
 		return FALSE;
 	}
@@ -1734,13 +3291,22 @@ struct platform_find
 	void *directory;
 	char directory_path[1024];
 	char pattern[MAX_PATH];
+	/* port: after it, a folder's other place (game_assets.h: its old one,
+	or its new one when only the old one was there), whose entries the first
+	didn't have; or, for the data root itself, each game's folders by their
+	old names (maps_ce for assets_halo/ce), that the root didn't have. stage
+	1 is the other place's, 2 and up the games' (game index + 2) */
+	char other_path[1024];
+	int stage;
+	BOOL data_root;
 };
 
 static void find_destroy(struct platform_handle *handle)
 {
 	struct platform_find *find = handle->data;
 
-	posix_directory_close(find->directory);
+	if (find->directory)
+		posix_directory_close(find->directory);
 	free(find);
 }
 
@@ -1775,19 +3341,103 @@ static BOOL wildcard_match(const char *pattern, const char *name)
 	return *name == '\0';
 }
 
+#ifndef HALO_CONSOLE_MAP_FOLDERS
+/* the next place a find reads, once the one it read is done (struct
+platform_find's stage): FALSE when there is none */
+static BOOL find_next_place(struct platform_find *find)
+{
+	if (find->directory)
+		posix_directory_close(find->directory);
+	find->directory = NULL;
+	while (!find->directory)
+	{
+		find->stage++;
+		if (find->stage == 1)
+		{
+			if (!find->other_path[0])
+				continue;
+			find->directory = posix_directory_open(find->other_path);
+		}
+		else if (find->data_root && find->stage - 2 < GAME_ASSETS_GAME_COUNT)
+		{
+			char game[1100];
+
+			if (child_path(platform_data_root(), game_assets_games[find->stage - 2], game, sizeof(game)))
+				find->directory = posix_directory_open(game);
+		}
+		else
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* an entry of the place a find reads (name, its own spelling there): FALSE
+to skip it, else its path into full_path and the name the find gives it
+into shown */
+static BOOL find_entry_shown(struct platform_find *find, const char *name, char *full_path, unsigned long size,
+	char *shown, unsigned long shown_size)
+{
+	char on_disk[256];
+
+	snprintf(shown, shown_size, "%s", name);
+	if (find->stage == 0)
+	{
+		snprintf(full_path, size, "%s/%s", find->directory_path, name);
+		return TRUE;
+	}
+	if (find->stage == 1)
+	{
+		/* (the other place's: those the first didn't have) */
+		if (posix_find_entry_case_insensitive(find->directory_path, name, on_disk, sizeof(on_disk)))
+			return FALSE;
+		snprintf(full_path, size, "%s/%s", find->other_path, name);
+		return TRUE;
+	}
+	/* (a game's folder: by its old name, when the root has none of that
+	name) */
+	{
+		char game[1100];
+
+		if (!game_assets_old_name(game_assets_games[find->stage - 2], name, shown) ||
+			posix_find_entry_case_insensitive(find->directory_path, shown, on_disk, sizeof(on_disk)))
+		{
+			return FALSE;
+		}
+		child_path(platform_data_root(), game_assets_games[find->stage - 2], game, sizeof(game));
+		snprintf(full_path, size, "%s/%s", game, name);
+	}
+	return TRUE;
+}
+#endif
+
 static BOOL find_next_entry(struct platform_find *find, LPWIN32_FIND_DATAA data)
 {
 	char name[MAX_PATH];
 
-	while (posix_directory_next(find->directory, name, sizeof(name)))
+	for (;;)
 	{
 		char full_path[1400];
+		char shown[MAX_PATH];
 		struct posix_file_information information;
 		WIN32_FILE_ATTRIBUTE_DATA attributes;
 
-		if (!wildcard_match(find->pattern, name))
+		if (!find->directory || !posix_directory_next(find->directory, name, sizeof(name)))
+		{
+#ifndef HALO_CONSOLE_MAP_FOLDERS
+			if (find_next_place(find))
+				continue;
+#endif
+			break;
+		}
+#ifndef HALO_CONSOLE_MAP_FOLDERS
+		if (!find_entry_shown(find, name, full_path, sizeof(full_path), shown, sizeof(shown)))
 			continue;
+#else
+		snprintf(shown, sizeof(shown), "%s", name);
 		snprintf(full_path, sizeof(full_path), "%s/%s", find->directory_path, name);
+#endif
+		if (!wildcard_match(find->pattern, shown))
+			continue;
 		if (posix_stat(full_path, &information) != 0)
 			continue;
 		fill_attribute_data(&information, &attributes);
@@ -1798,12 +3448,47 @@ static BOOL find_next_entry(struct platform_find *find, LPWIN32_FIND_DATAA data)
 		data->ftLastWriteTime = attributes.ftLastWriteTime;
 		data->nFileSizeHigh = attributes.nFileSizeHigh;
 		data->nFileSizeLow = attributes.nFileSizeLow;
-		snprintf(data->cFileName, sizeof(data->cFileName), "%s", name);
+		snprintf(data->cFileName, sizeof(data->cFileName), "%s", shown);
 		return TRUE;
 	}
 	SetLastError(ERROR_NO_MORE_FILES);
 	return FALSE;
 }
+
+#ifndef HALO_CONSOLE_MAP_FOLDERS
+/* the places a find of an Xbox folder reads after its own (struct
+platform_find): the folder's other place, when it is a data root folder's
+by its old name; each game's folders, when it is the data root itself */
+static void find_places(struct platform_find *find, const char *xbox_directory)
+{
+	const char *cursor = xbox_directory;
+	char root[1024], new_path[1024], old_path[1024];
+	size_t length;
+
+	if (((cursor[0] | 0x20) == 'd') && cursor[1] == ':')
+		cursor += 2;
+	else if (cursor[0] && cursor[1] == ':')
+		return;
+	platform_translate_path("d:\\", root, sizeof(root));
+	while (*cursor == '\\' || *cursor == '/')
+		cursor++;
+	if (!*cursor)
+	{
+		find->data_root = !strcmp(find->directory_path, root);
+		return;
+	}
+	length = strcspn(cursor, "\\/");
+	if (!assets_places(root, cursor, length, new_path, old_path, sizeof(new_path)))
+		return;
+	append_components(new_path, sizeof(new_path), cursor + length);
+	append_components(old_path, sizeof(old_path), cursor + length);
+	/* (the one translated is read first: the other after it) */
+	snprintf(find->other_path, sizeof(find->other_path), "%s",
+		!strcmp(find->directory_path, new_path) ? old_path : new_path);
+	if (!strcmp(find->other_path, find->directory_path) || !directory_exists(find->other_path))
+		find->other_path[0] = '\0';
+}
+#endif
 
 HANDLE WINAPI FindFirstFileA(LPCSTR file_name, LPWIN32_FIND_DATAA data)
 {
@@ -1830,7 +3515,15 @@ HANDLE WINAPI FindFirstFileA(LPCSTR file_name, LPWIN32_FIND_DATAA data)
 		snprintf(find->pattern, sizeof(find->pattern), "%s", file_name);
 	}
 	platform_translate_path(xbox_directory, find->directory_path, sizeof(find->directory_path));
+#ifndef HALO_CONSOLE_MAP_FOLDERS
+	find_places(find, xbox_directory);
+#endif
 	find->directory = posix_directory_open(find->directory_path);
+#ifndef HALO_CONSOLE_MAP_FOLDERS
+	/* (a folder only in its other place, or no root folder but the games') */
+	if (!find->directory && (find->other_path[0] || find->data_root))
+		find_next_place(find);
+#endif
 	if (!find->directory)
 	{
 		platform_set_last_error_from_errno(errno);

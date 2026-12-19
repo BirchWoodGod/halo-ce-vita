@@ -2,7 +2,7 @@
 H2_EMBLEM.C
 
 Halo 2's player emblems: see h2_emblem.h. Halo 2's rules, from its maps and
-the decompilation (halo2-decomp, GPL-3.0-or-later):
+the Halo 2 decompilation (kirklandsig/halo2-decompiled):
 
 - the maps' channels: red the a layer's value, green its alpha, blue the b
   layer's value, alpha the b layer's alpha (MCC's textures.dat holds them

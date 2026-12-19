@@ -33,10 +33,10 @@ the duration.
 
 | Command | What it does |
 | --- | --- |
-| `help [command]` | Lists the commands, or tells what one does. |
+| `help [task\|command]`, `sv_help` | Lists the commands by task (players, moderation, messages, maps, settings, access), each with an example. `help moderation` lists one task, and `help sv_kick` (or `help kick`) tells what one command does. |
 | `sv_status` | The server: name, version and network version, the OpenCE build it follows (the legacy table's, [Delta](../../docs/delta/versioning.md#legacy-compatibility)), state (lobby, loading, in game, carnage report), map and game type, playlist entry, players, whether it is public, uptime, and whether people can join: internet play's UDP port, the router's UPnP answer, the network's NAT as the STUN servers saw it, and whether the game is on the game list and why not (in JSON, `reach`; ports and states only, never an address). |
 | `sv_players` | The players: number, name, team, score and ping (in a game), and their machine's hardware id. |
-| `sv_evidence [player]` | What the server refused of each player's machine this game, by kind: `movement` and `vehicle` (predictions out of bounds), `hit_report` (hit reports that failed validation), `line_of_sight` (hits refused through walls), `clock` (two-second windows its game ran fast) and `malformed` (kept for checks to come, always 0 for now). Moderators and up. Evidence, never a verdict ([moderation.md](moderation.md#evidence)). |
+| `sv_evidence [player]` | What the server refused of each player's machine this game, by kind: `movement` and `vehicle` (predictions out of bounds), `hit_report` (hit reports that failed validation), `line_of_sight` (hits refused through walls), `clock` (two-second windows its game ran fast) `malformed` (kept for checks to come, always 0 for now), and `line_of_sight_taken` (hits taken though no line of sight was found, which the server only logs unless `network.hit_line_of_sight` is on). Moderators and up. Evidence, never a verdict ([moderation.md](moderation.md#evidence)). |
 | `sv_warn <player> <reason>` | Warns the player: a Chupathingy game shows the reason (Delta Peer); the warning is in the audit file either way. |
 | `sv_say <text>` | A server message: a line in the chat of every Chupathingy player, in their HUD font, marked "Server". In double quotes for more than a word. OpenCE players see it as the host's notice in their own chat, while they may chat (`chat_legacy`). In the audit file. |
 | `sv_chat [on\|team\|off]` | Shows or sets the players' text chat: `on`, `team` (team lines alone) or `off`. Saved in the settings file (`chat`: 2, 1 or 0), in effect at once. On unless set. |
@@ -46,8 +46,10 @@ the duration.
 | `sv_team <player> <red\|blue>` | In a team game, moves the player to that team: their unit dies as nobody's kill (no death, suicide or penalty is counted) and they respawn on the new team, as changing teams from the pause menu does, whatever `team_change` says. Never the last player of a team (that would end the game). A Chupathingy player is told an admin moved them. In the audit file. |
 | `sv_kick <player> [reason]` | Drops the player, and every other player on their machine (split screen). They see "game closed" and may join again; a Chupathingy game is told the reason first. |
 | `sv_ban <player> [duration] [reason]` | Drops the player and keeps their machine out: for ever, or for a while (`30m`, `2h`, `7d`, `1w`, `1d12h`; a bare number is minutes). Every player in the game is told. bans.txt's reason says by whom, how long and why. |
-| `sv_unban <ban>` | Takes a ban out, by its number in `sv_banlist`. |
+| `sv_ban_shared <player> [duration] [reason]` | Bans as `sv_ban` does, and in the shared bans file, so every server reading it keeps the machine out ([moderation.md](moderation.md#one-ban-list-for-all-your-servers)). Admins and up. |
+| `sv_unban <ban>` | Takes a ban out, by its number in `sv_banlist`. A shared bans file's ban (G and its digits) is lifted on every server reading the file. |
 | `sv_banlist` | The bans: number, when, hardware id, how long is left, the players' names and why. Never their addresses. |
+| `sv_history <player\|name\|hwid\|addr#tag>` | Every name a machine used here, and every machine a name was used from, by hardware id or address, with each one's client and when ([moderation.md](moderation.md#join-history)). Needs `join_history` on. Addresses show as tags. Admins and up. |
 | `sv_map <map> <game type>` | Plays that map and game type now: the game in progress ends at once (no carnage report), and after the new one the playlist goes on where it was. In the lobby it is set at once. Maps: `bloodgulch`, a Custom Edition map as `<name>@ce`, a HaloMD map as `<name>@md`, a Halo PC map as `<name>@pc`, an Xbox map pack's as `<name>@<pack>` (`wizard@cex`); a name with a space in double quotes, `sv_map "skedar v2@ce" slayer` ([Playlists](playlists.md)). Game types: `slayer`, `team_slayer`, `ctf`, `king`, `oddball`, `race`, ... |
 | `sv_maps` | The maps this server can play (its multiplayer maps: Xbox, `<name>@ce`, `<name>@md`, `<name>@pc`, the Xbox map packs' `<name>@<pack>`) and the game types `sv_map` takes. In JSON (the control API), `map_packs` names each pack's map: `{"wizard@cex": {"name": "Gothra", "pack": "Halo CE+ Xbox", "tag": "CE+X"}}`. |
 | `sv_mapcycle` | The playlist, and which entry is playing or next. |
@@ -110,7 +112,9 @@ A ban is a line in `bans.txt` in the data folder, the same file the game's
 own host ban command and its cheat detection write. Each line has the
 machine's hardware id (`hwid=`, a hash the game makes from the machine's
 own id; not a serial, and the same on every server) and its address
-(`ip=`); a machine with either is refused when it joins. The address is
+(`ip=`); a machine with either is refused when it joins, and the log
+says which line matched and by what ("bans.txt line 4 matches by hardware
+id", with the line's players and reason). The address is
 kept as a keyed hash (`ip=h1:...`), with the key in `ban_addresses.key`
 beside it (made the first time a ban needs it, readable by the server's user only), so
 the file names no one's address. A line you write by hand with a plain
@@ -148,7 +152,8 @@ accents, color codes (`^` and a digit) or spaces: `IFTY`, `^1ifty` and
 `fifty`, `ifty2` and `1fty` don't. `until=` works on a name rule too, and
 `sv_banlist` lists it (as `name=ifty`), so `sv_unban` can take it out. A
 rule is only for this server: player hosts and the shared ban lists
-ignore it. The address goes in `bans.txt` alone, never in the log.
+ignore it. To have a rule on all your servers, put it in the shared bans
+file instead ([moderation.md](moderation.md#one-ban-list-for-all-your-servers)). The address goes in `bans.txt` alone, never in the log.
 
 ### Why there is no `sv_password`
 
@@ -189,6 +194,30 @@ container, run it with `docker run -it` (and `docker attach` to it), or set
 `HALO_DEDICATED_CONSOLE=true` to read commands from a pipe; `false` turns
 the console off even in a terminal.
 
+### The command tool
+
+On the machine the server runs on, `chupathingyce-server cmd` sends one
+command to the running server and prints what it answers, however the
+server was started (a terminal, a service, Docker):
+
+```sh
+cd /path/to/data
+chupathingyce-server cmd sv_players
+chupathingyce-server cmd sv_kick 3 spawn camping
+chupathingyce-server cmd help moderation
+docker exec <container> /opt/chupathingyce/chupathingyce-server cmd sv_status
+```
+
+It finds the server through two files in the data folder: `control_listen.txt`,
+which the server writes as its control API starts (where it listens), and
+`control_token.txt` (the token). So it needs the control API on (the
+default, but off in our Docker image until `HALO_DEDICATED_CONTROL` is set),
+listening on this machine's own address or every address, as plain HTTP.
+A panel that is HTTPS only (an address beyond the machine) is not one it
+reaches yet. Commands that are the console's own (`sv_admin_*`,
+`sv_account_*`) still need the console. The exit status is 0 when the
+command did what it was asked.
+
 ## Startup commands
 
 `HALO_DEDICATED_COMMANDS` names a file in the data folder (as
@@ -202,6 +231,9 @@ sv_name "Friday Night"
 sv_maxplayers 16
 sv_map ratrace slayer
 ```
+
+Lua scripts written for SAPP load with `lua_load`, here, on the console or
+from `sapp/init.txt` ([lua.md](lua.md)).
 
 ## The control API
 
@@ -226,22 +258,34 @@ printed at start) or yours.
 ### The token
 
 There is no default password. The first time the API is turned on, the
-server makes a token and prints it once, on its output (not in
-`debug.txt`):
+server makes a token and prints it on its output (not in `debug.txt`):
 
 ```
-ChupathingyCE Dedicated Server: the control API's token, shown this once:
+ChupathingyCE Dedicated Server: the control API's token:
 
     chce_4f0c...e91a
 ```
 
-Copy it somewhere safe. The server keeps only a salted Argon2id hash of it,
-in `control_credentials.txt` in the data folder (readable by its owner
-only). With Docker the token is in `docker logs` too; once you have it,
-`docker logs` can be cleared by recreating the container.
+It is kept in `control_token.txt` in the data folder, which only the
+account the server runs as can read (on Windows, the data folder's own
+permissions protect it). The server itself checks requests against a
+salted Argon2id hash of it, in `control_credentials.txt`.
 
-Lost it, or think someone else has it? Delete `control_credentials.txt` and
-restart the server: it makes a new token, and the old one stops working.
+```sh
+chupathingyce-server token          # prints the token again
+chupathingyce-server token reset    # makes a new one; the old one stops working
+```
+
+Run them in the data folder (or with `HALO_DATA_ROOT` set to it), as the
+account the server runs as. With Docker:
+`docker exec <container> /opt/chupathingyce/chupathingyce-server token`. A reset works while
+the server runs: it notices the new token at its next request, and web
+sessions logged in with the old one end.
+
+Servers set up before 0.9.3 have no `control_token.txt`: their token was
+printed once and only its hash kept. `chupathingyce-server token reset`
+gives them one that is kept. Deleting `control_credentials.txt` and
+restarting the server still works too.
 
 Every request sends it:
 
@@ -257,10 +301,11 @@ Authorization: Bearer chce_4f0c...e91a
 | `GET /v1/players` | `sv_players` as JSON. |
 | `GET /v1/evidence` | `sv_evidence` as JSON: `{"kinds": ["movement", ...], "players": [{"number": 1, "name": "Player", "machine": 1, "total": 4, "evidence": {"movement": 3, "hit_report": 1, ...}}], "count": 1}`. Moderators and up (the warn permission). |
 | `POST /v1/command` with `{"command": "<command>"}` | `{"ok": true, "output": "..."}`: whether the command did what it was asked, and what it printed. Any command above. |
-| `GET /v1/bans` | `sv_banlist` as JSON: `{"bans": [{"number": 1, "when": "2026-10-05 02:18:03", "id": "c382...", "players": "Player", "reason": "...", "until": 1791182883, "seconds_left": 1793}], "count": 1}`. `until` and `seconds_left` are `null` for a ban for ever. |
+| `GET /v1/bans` | `sv_banlist` as JSON: `{"bans": [{"number": 1, "when": "2026-10-05 02:18:03", "id": "c382...", "players": "Player", "reason": "...", "until": 1791182883, "seconds_left": 1793}], "count": 1}`. `until` and `seconds_left` are `null` for a ban for ever. Then the shared lists' (`shared`, `shared_count`) and the shared bans file's (`file`: `{"number": "G3f9a01c2", "server": ..., "hwid": ..., "players": ..., "reason": ..., "when": ..., "until": ...}`, `file_count`, `file_on`). |
 | `GET /v1/mapcycle` | `sv_mapcycle` as JSON: the playlist's `entries` (`number`, `map`, `game_type`), the `entry` playing, `state`, and what a command `chosen` now or set `next` (or `null`). |
 | `GET /v1/maps` | `sv_maps` as JSON: `{"maps": ["beavercreek", ..., "wizard@cex"], "game_types": ["slayer", ...], "map_packs": {"wizard@cex": {"name": "Gothra", "pack": "Halo CE+ Xbox", "tag": "CE+X"}}}` (`map_packs` since map packs: the Xbox map packs' maps' names). |
-| `GET /v1/playlists`, `/v1/gametypes`, `/v1/settings`, `/v1/moderators`, `/v1/link` | `sv_playlists`, `sv_gametypes`, `sv_settings`, `sv_mod_list`, `sv_link_status` as JSON. |
+| `GET /v1/playlists`, `/v1/gametypes`, `/v1/settings`, `/v1/moderators`, `/v1/link`, `/v1/ban_lists` | `sv_playlists`, `sv_gametypes`, `sv_settings`, `sv_mod_list`, `sv_link_status`, `sv_ban_lists` as JSON. `/v1/moderators` needs the owner's role. |
+| `GET /v1/reports` | `sv_reports all` as JSON: players' reports, open and closed. Moderators and up. |
 | `POST /v1/query` with `{"command": "sv_playlist big"}` | A read command's JSON (`sv_playlist`, `sv_gametype`, ...). |
 | `POST /v1/file` with `{"kind": "playlist", "name": "big", "text": "..."}` | A playlist's (or, `"gametype"`, a game type's) file, saved whole, checked first: `{"ok", "output"}`. |
 | `GET /v1/audit` | The audit file's last 200 lines (JSON objects). |

@@ -89,6 +89,7 @@ index and tag, since the map placed them at the same index everywhere.
 #include "interface/hud_messaging.h"
 #include "interface/hud_unit.h"
 #include "interface/hud_weapon.h"
+#include "items/items.h"
 #include "main/main.h"
 #include "models/model_animation_definitions.h"
 #include "models/model_definitions.h"
@@ -186,6 +187,23 @@ enum
 
 /* (devices.c's literal count: a change there is one here) */
 typedef char device_groups_count_assert[MAXIMUM_DEVICE_GROUPS == 1024 ? 1 : -1];
+
+/* the host's tables of what it last sent of each object (host_sent_devices,
+host_sent_transforms, host_sent_looks) and of the device groups
+(host_devices), 165 KB for every object a map can hold: held from the
+start, or on a console with HALO_CONSOLE_COOP_HEAP (halo_console_features.h)
+taken from the heap as a co-op game's host first needs them, the object
+tables only as long as the highest object index the level has used (a
+level's objects take the lowest free indices: data.c's datum_new), and
+given back at the next game's start (host_tables_take, host_objects_fit) */
+#ifdef HALO_CONSOLE_COOP_HEAP
+#define HOST_TABLE(name, count) *name
+#define HOST_OBJECT_FITS(absolute_index) host_objects_fit(absolute_index)
+static boolean host_objects_fit(short absolute_index);
+#else
+#define HOST_TABLE(name, count) name[count]
+#define HOST_OBJECT_FITS(absolute_index) ((absolute_index) < MAXIMUM_OBJECTS_PER_MAP)
+#endif
 
 /* distributed_coop_event.kind */
 enum
@@ -495,7 +513,18 @@ static struct
 	boolean moved[MAXIMUM_DEVICE_GROUPS];
 	short refresh_next, moved_refresh_next;
 	struct distributed_coop_device_groups_message message;
-} host_devices;
+#ifdef HALO_CONSOLE_COOP_HEAP
+	/* (host_send_device_groups' list of group indices) */
+	short group_indices[MAXIMUM_DEVICE_GROUPS];
+#endif
+}
+#ifdef HALO_CONSOLE_COOP_HEAP
+	/* (one of the host's tables: host_tables_take) */
+	*host_devices_table;
+#define host_devices (*host_devices_table)
+#else
+	host_devices;
+#endif
 
 /* The players' maximum vitality, once the scripts have set a player's: on
 the host as they set it, on a client as the host's presentation has it.
@@ -863,7 +892,11 @@ within a tick or two instead of after a pass through hundreds. */
 static void host_send_device_groups(
 	void)
 {
+#ifdef HALO_CONSOLE_COOP_HEAP
+	short *group_indices = host_devices.group_indices;
+#else
 	static short group_indices[MAXIMUM_DEVICE_GROUPS];
+#endif
 	struct distributed_coop_device_group *entries = host_devices.message.groups;
 	short count = device_group_entries(entries, group_indices);
 	short moved_count = 0, moved_index = 0;
@@ -968,7 +1001,7 @@ static struct
 	boolean moved;
 	real position;
 	real power;
-} host_sent_devices[MAXIMUM_OBJECTS_PER_MAP];
+} HOST_TABLE(host_sent_devices, MAXIMUM_OBJECTS_PER_MAP);
 
 /* host: the structure BSP each client player's machine last said it has,
 NONE before its first input */
@@ -991,7 +1024,7 @@ static void host_send_device_states(
 		struct distributed_coop_device_state *state;
 		boolean changed;
 
-		if (absolute_index < 0 || absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
+		if (absolute_index < 0 || !HOST_OBJECT_FITS(absolute_index))
 			continue;
 		if (host_sent_devices[absolute_index].object_index != iterator.index)
 		{
@@ -1035,7 +1068,7 @@ static struct
 	boolean moved;
 	real_point3d position;
 	real_vector3d forward;
-} host_sent_transforms[MAXIMUM_OBJECTS_PER_MAP];
+} HOST_TABLE(host_sent_transforms, MAXIMUM_OBJECTS_PER_MAP);
 
 /* host, each tick: the scenery and machines that moved (and, every
 OBJECT_REFRESH_TICKS, all that ever have) */
@@ -1054,7 +1087,7 @@ static void host_send_object_transforms(
 		struct distributed_coop_object_transform *transform;
 		boolean moving;
 
-		if (object->object.parent_object_index != NONE || absolute_index < 0 || absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
+		if (object->object.parent_object_index != NONE || absolute_index < 0 || !HOST_OBJECT_FITS(absolute_index))
 			continue;
 		if (host_sent_transforms[absolute_index].object_index != iterator.index)
 		{
@@ -1099,7 +1132,143 @@ static struct
 	boolean changed;
 	byte region_permutations[MAXIMUM_REGIONS_PER_OBJECT];
 	real scale;
-} host_sent_looks[MAXIMUM_OBJECTS_PER_MAP];
+} HOST_TABLE(host_sent_looks, MAXIMUM_OBJECTS_PER_MAP);
+
+#ifdef HALO_CONSOLE_COOP_HEAP
+/* The host's tables (HOST_TABLE), as a co-op game's host first needs them:
+the device groups' whole, and the objects' grown as the level's highest
+object index grows, OBJECT_TABLE_STEP at a time, cleared. When the heap has
+no room, the devices, moved objects and looks of the objects past what is
+there are not sent (logged once a game), and the next tick asks again. */
+enum
+{
+	OBJECT_TABLE_STEP = 128,
+};
+
+static struct
+{
+	boolean taken;
+	/* the objects the object tables hold, and the most they held this game */
+	short object_capacity;
+	short object_peak;
+	boolean told;
+} host_tables;
+
+static boolean host_tables_take(
+	void)
+{
+	if (host_tables.taken)
+		return TRUE;
+	host_devices_table = system_malloc(sizeof(*host_devices_table));
+	if (!host_devices_table)
+	{
+		if (!host_tables.told)
+			error(_error_silent, "co-op: no room for the host's device groups (%lu KB): devices not sent",
+				(unsigned long)sizeof(*host_devices_table) / 1024);
+		host_tables.told = TRUE;
+		return FALSE;
+	}
+	csmemset(host_devices_table, 0, sizeof(*host_devices_table));
+	host_tables.taken = TRUE;
+	error(_error_silent, "co-op: the host's device groups taken from the heap (%lu KB)",
+		(unsigned long)sizeof(*host_devices_table) / 1024);
+	return TRUE;
+}
+
+/* one of the object tables at a new size, what it held copied and the
+rest cleared (the old one is left for the caller); NULL when the heap has
+no room */
+static void *host_object_table_grow(
+	void *table,
+	short old_capacity,
+	short capacity,
+	unsigned long entry_size)
+{
+	byte *grown = system_malloc(capacity * entry_size);
+
+	if (!grown)
+		return NULL;
+	if (table)
+		csmemcpy(grown, table, old_capacity * entry_size);
+	csmemset(grown + old_capacity * entry_size, 0, (capacity - old_capacity) * entry_size);
+	return grown;
+}
+
+/* whether the object tables hold the object at this index, grown to it if
+they don't yet */
+static boolean host_objects_fit(
+	short absolute_index)
+{
+	short capacity;
+	void *devices, *transforms, *looks;
+
+	if (absolute_index < host_tables.object_capacity)
+		return TRUE;
+	if (absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
+		return FALSE;
+	/* (to every object the level has made so far at once, not a step at a
+	time as the first tick meets them: one allocation, not eight) */
+	capacity = (short)MAX(absolute_index + 1, object_header_data ? object_header_data->count : 0);
+	capacity = (short)MIN((capacity + OBJECT_TABLE_STEP - 1) / OBJECT_TABLE_STEP * OBJECT_TABLE_STEP,
+		MAXIMUM_OBJECTS_PER_MAP);
+	devices = host_object_table_grow(host_sent_devices, host_tables.object_capacity, capacity, sizeof(*host_sent_devices));
+	transforms = devices ? host_object_table_grow(host_sent_transforms, host_tables.object_capacity, capacity,
+		sizeof(*host_sent_transforms)) : NULL;
+	looks = transforms ? host_object_table_grow(host_sent_looks, host_tables.object_capacity, capacity,
+		sizeof(*host_sent_looks)) : NULL;
+	/* (all three, or none: the tables stay at the size they had) */
+	if (!looks)
+	{
+		if (devices)
+			system_free(devices);
+		if (transforms)
+			system_free(transforms);
+		if (!host_tables.told)
+			error(_error_silent, "co-op: no room for the host's object tables at %d objects: objects past %d not sent",
+				(int)capacity, (int)host_tables.object_capacity);
+		host_tables.told = TRUE;
+		return FALSE;
+	}
+	if (host_sent_devices)
+	{
+		system_free(host_sent_devices);
+		system_free(host_sent_transforms);
+		system_free(host_sent_looks);
+	}
+	host_sent_devices = devices;
+	host_sent_transforms = transforms;
+	host_sent_looks = looks;
+	host_tables.object_capacity = capacity;
+	host_tables.object_peak = MAX(host_tables.object_peak, capacity);
+	error(_error_silent, "co-op: the host's object tables grown to %d objects (%lu KB)", (int)capacity,
+		(unsigned long)(capacity * (sizeof(*host_sent_devices) + sizeof(*host_sent_transforms) +
+			sizeof(*host_sent_looks))) / 1024);
+	return TRUE;
+}
+
+static void host_tables_give_back(
+	void)
+{
+	if (host_tables.taken || host_tables.object_capacity)
+	{
+		error(_error_silent, "co-op: the host's tables given back: %d objects held at most",
+			(int)host_tables.object_peak);
+	}
+	if (host_devices_table)
+		system_free(host_devices_table);
+	if (host_sent_devices)
+		system_free(host_sent_devices);
+	if (host_sent_transforms)
+		system_free(host_sent_transforms);
+	if (host_sent_looks)
+		system_free(host_sent_looks);
+	host_devices_table = NULL;
+	host_sent_devices = NULL;
+	host_sent_transforms = NULL;
+	host_sent_looks = NULL;
+	csmemset(&host_tables, 0, sizeof(host_tables));
+}
+#endif
 
 /* host, each tick: the objects whose looks changed (and, every
 OBJECT_REFRESH_TICKS, all whose looks ever have) */
@@ -1118,7 +1287,7 @@ static void host_send_object_looks(
 		struct distributed_coop_object_look *look;
 		boolean changing;
 
-		if (absolute_index < 0 || absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
+		if (absolute_index < 0 || !HOST_OBJECT_FITS(absolute_index))
 			continue;
 		if (host_sent_looks[absolute_index].object_index != iterator.index)
 		{
@@ -1282,6 +1451,18 @@ static struct
 	real scale;
 } host_looping_sounds[MAXIMUM_LOOPING_SOUNDS];
 static short host_looping_sound_count;
+
+/* client: the looping sounds that play once (a cutscene's music or
+dialogue: fake impulse ones) the host's events started here. One that is no
+longer playing here has played out, but the host's copy can play on longer
+(a dedicated server, which renders no sound, never finishes it), and its
+resends would start it again from the beginning, over and over. The host's
+stop forgets it, so the scripts can start it again. */
+static struct
+{
+	long definition_indices[MAXIMUM_LOOPING_SOUNDS];
+	short count;
+} client_looping_sounds;
 
 static void host_send_object_names(
 	void)
@@ -1693,6 +1874,43 @@ static void client_apply_scenery_animation(
 		scenery_animation_start_at_frame(scenery_index, event->tag_index, animation->name, event->frame);
 }
 
+/* index of the looping sound in client_looping_sounds, or NONE */
+static short client_looping_sound_find(
+	long definition_index)
+{
+	short index;
+
+	for (index = 0; index < client_looping_sounds.count; index++)
+	{
+		if (client_looping_sounds.definition_indices[index] == definition_index)
+			return index;
+	}
+	return NONE;
+}
+
+static void client_looping_sound_started(
+	long definition_index)
+{
+	struct looping_sound_definition *definition = looping_sound_definition_get(definition_index);
+
+	if (TEST_FLAG(definition->flags, _looping_sound_fake_impulse_sound_bit) &&
+		definition->runtime_scripting_sound_index != NONE &&
+		client_looping_sound_find(definition_index) == NONE &&
+		client_looping_sounds.count < MAXIMUM_LOOPING_SOUNDS)
+	{
+		client_looping_sounds.definition_indices[client_looping_sounds.count++] = definition_index;
+	}
+}
+
+static void client_looping_sound_forget(
+	long definition_index)
+{
+	short index = client_looping_sound_find(definition_index);
+
+	if (index != NONE)
+		client_looping_sounds.definition_indices[index] = client_looping_sounds.definition_indices[--client_looping_sounds.count];
+}
+
 static void client_apply_sound(
 	struct distributed_coop_event const *event)
 {
@@ -1711,16 +1929,22 @@ static void client_apply_sound(
 		}
 		break;
 	case _coop_sound_looping_start:
-		/* a resent sound that is already playing here is left alone */
+		/* a resent sound that is already playing here is left alone, and so
+		is one that has played out here (client_looping_sounds) */
 		if (distributed_tag_of_group(event->tag_index, LOOPING_SOUND_DEFINITION_TAG) &&
-			looping_sound_definition_get(event->tag_index)->runtime_scripting_sound_index == NONE)
+			looping_sound_definition_get(event->tag_index)->runtime_scripting_sound_index == NONE &&
+			client_looping_sound_find(event->tag_index) == NONE)
 		{
 			scripted_looping_sound_start(event->tag_index, object_index, scale);
+			client_looping_sound_started(event->tag_index);
 		}
 		break;
 	case _coop_sound_looping_stop:
 		if (distributed_tag_of_group(event->tag_index, LOOPING_SOUND_DEFINITION_TAG))
+		{
+			client_looping_sound_forget(event->tag_index);
 			scripted_looping_sound_stop(event->tag_index);
+		}
 		break;
 	default:
 		break;
@@ -1807,6 +2031,24 @@ static void client_apply_attach(
 		objects_scripting_detach(parent_index, child_index);
 	else
 	{
+		struct object_datum *child = object_get(child_index);
+
+		/* (a child this machine holds off the map: an item an inventory here
+		named carried, taken off the map and hidden. Resent to a client that
+		joined after the script attached it, it asserted. One in a unit's
+		inventory here is left to that unit's next inventory; any other is
+		put back on the map, seen, and attached) */
+		if (child->object.parent_object_index == NONE &&
+			!TEST_FLAG(child->object.flags, _object_connected_to_map_bit))
+		{
+			if (TEST_FLAG(_object_mask_item, child->object.type) &&
+				TEST_FLAG(item_get(child_index)->item.flags, _item_attached_to_unit_bit))
+			{
+				return;
+			}
+			object_reconnect_to_map(child_index, NULL);
+			object_set_visibility(child_index, TRUE);
+		}
 		objects_scripting_attach(parent_index, object_marker_name(parent_index, event->value), child_index,
 			object_marker_name(child_index, event->frame));
 	}
@@ -1968,19 +2210,27 @@ void network_coop_new_game(
 {
 	csmemset(&coop_presentation, 0, sizeof(coop_presentation));
 	csmemset(&coop_events, 0, sizeof(coop_events));
+#ifndef HALO_CONSOLE_COOP_HEAP
 	csmemset(&host_devices, 0, sizeof(host_devices));
+#endif
 	csmemset(&client_devices, 0, sizeof(client_devices));
 	csmemset(client_names_differing, 0, sizeof(client_names_differing));
 	csmemset(client_script_sounds.definition_indices, NONE, sizeof(client_script_sounds.definition_indices));
+#ifdef HALO_CONSOLE_COOP_HEAP
+	/* (taken again, cleared, by a co-op host's first tick) */
+	host_tables_give_back();
+#else
 	csmemset(host_sent_transforms, 0, sizeof(host_sent_transforms));
 	csmemset(host_sent_looks, 0, sizeof(host_sent_looks));
 	csmemset(host_sent_devices, 0, sizeof(host_sent_devices));
+#endif
 	csmemset(host_player_structure_bsps, NONE, sizeof(host_player_structure_bsps));
 	csmemset(&host_sent_screen_effect, 0, sizeof(host_sent_screen_effect));
 	csmemset(&host_resend, 0, sizeof(host_resend));
 	csmemset(&players_vitality, 0, sizeof(players_vitality));
 	host_attachment_count = 0;
 	host_looping_sound_count = 0;
+	client_looping_sounds.count = 0;
 	host_hud_state.objective = NONE;
 	host_hud_state.nav_point_count = 0;
 	skip_vote_clear();
@@ -2128,7 +2378,13 @@ void network_coop_note_device_snap(
 	short group_index)
 {
 	if (coop_host() && group_index >= 0 && group_index < MAXIMUM_DEVICE_GROUPS)
+	{
+#ifdef HALO_CONSOLE_COOP_HEAP
+		if (!host_tables_take())
+			return;
+#endif
 		host_devices.snap_counts[group_index]++;
+	}
 }
 
 /* index of the looping sound in host_looping_sounds, or NONE */
@@ -2276,6 +2532,25 @@ static void send_nav_point(
 	event->reals[0] = vertical_offset;
 }
 
+/* host: whether a nav point is on an object that is gone or dead, which a
+player's HUD drops (hud_update_nav_point_local_player). It is kept, not
+forgotten: the list is outside the checkpoint, and a revert brings the
+object back with the script that marked it already past. */
+static boolean host_nav_point_object_dead(
+	short index)
+{
+	struct object_datum *object;
+
+	if (host_hud_state.nav_points[index].kind != _coop_nav_point_team_object &&
+		host_hud_state.nav_points[index].kind != _coop_nav_point_unit_object)
+	{
+		return FALSE;
+	}
+	object = object_try_and_get(host_hud_state.nav_points[index].marker);
+
+	return !object || TEST_FLAG(object->object.damage_flags, _object_dead_bit);
+}
+
 void network_coop_note_nav_point(
 	short kind,
 	short nav_index,
@@ -2304,9 +2579,19 @@ void network_coop_note_nav_point(
 	}
 	if (index == host_hud_state.nav_point_count)
 	{
+		/* (full: one on a dead object makes way, the dead kept but never sent) */
 		if (index == MAXIMUM_NAV_POINTS)
-			return;
-		host_hud_state.nav_point_count++;
+		{
+			for (index = 0; index < host_hud_state.nav_point_count && !host_nav_point_object_dead(index); index++)
+			{
+			}
+			if (index == host_hud_state.nav_point_count)
+				return;
+		}
+		else
+		{
+			host_hud_state.nav_point_count++;
+		}
 	}
 	host_hud_state.nav_points[index].kind = kind;
 	host_hud_state.nav_points[index].nav_index = nav_index;
@@ -2336,6 +2621,11 @@ static void host_send_hud_state(
 	}
 	for (index = 0; index < host_hud_state.nav_point_count; index++)
 	{
+		/* (not one on a dead object: a script rarely takes one off a dead
+		enemy, and resent, it flashed up on every client until the client
+		dropped it again) */
+		if (host_nav_point_object_dead(index))
+			continue;
 		send_nav_point(host_hud_state.nav_points[index].kind, host_hud_state.nav_points[index].nav_index,
 			host_hud_state.nav_points[index].target, host_hud_state.nav_points[index].marker,
 			host_hud_state.nav_points[index].vertical_offset);
@@ -2682,12 +2972,17 @@ void network_coop_host_tick(
 	host_count_skip_votes();
 	host_presentation(&message.presentation);
 	send_to_clients(&message, _distributed_message_coop_presentation, 1, sizeof(message.presentation));
-	host_send_device_groups();
+#ifdef HALO_CONSOLE_COOP_HEAP
+	if (host_tables_take())
+#endif
+		host_send_device_groups();
 	if (host_resend.joined || game_time_get() % OBJECT_NAMES_INTERVAL_TICKS == 0)
 		host_send_object_names();
-	host_send_object_transforms();
-	host_send_device_states();
-	host_send_object_looks();
+	{
+		host_send_object_transforms();
+		host_send_device_states();
+		host_send_object_looks();
+	}
 	host_send_screen_effect();
 	host_send_attachments();
 	host_send_looping_sounds();
@@ -2808,6 +3103,24 @@ word network_coop_object_transform_entry_size(
 	return sizeof(struct distributed_coop_object_transform);
 }
 
+/* port: a netcode write of an object's place (a correction, a blend, a
+co-op transform) moves its own nodes only (object_set_position); its
+children's (a held weapon, the units seated in a vehicle, what is attached)
+waited for their next update, and a frame drawn before it showed them left
+behind, then jumping after. They are worked out again now, the whole chain */
+static void network_coop_children_follow(
+	long object_index)
+{
+	long child_index;
+
+	for (child_index = object_get(object_index)->object.first_child_object_index;
+		child_index != NONE;
+		child_index = object_get(child_index)->object.next_object_index)
+	{
+		object_compute_node_matrices_recursive(child_index);
+	}
+}
+
 void network_coop_handle_object_transforms(
 	void const *entries,
 	short count)
@@ -2829,7 +3142,10 @@ void network_coop_handle_object_transforms(
 		distributed_vector_unpack(&transform->forward, DISTRIBUTED_UNIT_SCALE, &forward);
 		distributed_vector_unpack(&transform->up, DISTRIBUTED_UNIT_SCALE, &up);
 		if (distributed_point_valid(&transform->position, UNIT_WORLD_BOUND) && distributed_axes_make_valid(&forward, &up))
+		{
 			object_set_position(object_index, &transform->position, &forward, &up);
+			network_coop_children_follow(object_index);
+		}
 	}
 }
 

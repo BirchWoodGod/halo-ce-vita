@@ -530,6 +530,7 @@ static struct bitmap_data *h2_menu_texture_new(char const *name, unsigned short 
 {
 	struct bitmap_data *bitmap;
 	boolean made;
+	void *staged = NULL;
 
 	if (!width || !height || width > 2048 || height > 2048 || (width & (width - 1)) || (height & (height - 1)))
 		return NULL;
@@ -546,7 +547,14 @@ static struct bitmap_data *h2_menu_texture_new(char const *name, unsigned short 
 	bitmap->flags = FLAG(H2_MENU_BITMAP_POWER_OF_TWO_BIT) | (swizzled ? FLAG(H2_MENU_BITMAP_SWIZZLED_BIT) : 0);
 	bitmap->tag_index = NONE;
 	bitmap->cache_block_index = NONE;
-	bitmap->base_address = (void *)pixels;
+	/* (the pixels by an address a 32-bit field holds while they upload: a
+	copy in the mode's heap where they lie outside it, h2_heap.h) */
+	{
+		void *copy;
+
+		bitmap->base_address = (unsigned long)(__UINTPTR_TYPE__)h2_heap_address_for(pixels, (size_t)width * height * 4, &copy);
+		staged = copy;
+	}
 	/* (its memory the side blocks': on the Vita user RAM, outside the
 	memory window and the C heap - xbox_memory.c; the window on the PC
 	tiers) */
@@ -555,7 +563,9 @@ static struct bitmap_data *h2_menu_texture_new(char const *name, unsigned short 
 	if (made)
 		rasterizer_bitmap_changed(bitmap);
 	platform_contiguous_side_end();
-	bitmap->base_address = NULL;
+	bitmap->base_address = XBOX_NULL;
+	if (staged)
+		h2_heap_free(staged);
 	if (!made)
 	{
 		free(bitmap);
@@ -2105,6 +2115,8 @@ playlist editors, its network adapter, keyboard and appearance screens, the
 video options this engine sets elsewhere or not at all, Xbox Live's profile
 and clan, the Assault game -: drawn greyed, as Halo 2 greys an item it
 cannot offer, and A says so */
+static char const *h2_menu_variant(char const *game);
+
 static boolean h2_menu_item_unavailable(short screen, char const *id)
 {
 	static struct
@@ -2129,7 +2141,6 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		{ H2_MENU_SCREEN_AUDIO, "speaker_config" },
 		{ H2_MENU_SCREEN_LIVE, "view_live_profile" },
 		{ H2_MENU_SCREEN_LIVE, "clan" },
-		{ H2_MENU_SCREEN_GAME_SELECT, "assault" },
 	};
 	long k;
 
@@ -2138,6 +2149,10 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		if (unavailable[k].screen == screen && !strcmp(unavailable[k].id, id))
 			return TRUE;
 	}
+	/* (SELECT GAME: the game types this engine plays, h2_menu_variant's
+	table - one more row there is one more type offered) */
+	if (screen == H2_MENU_SCREEN_GAME_SELECT && !h2_menu_variant(id))
+		return TRUE;
 	/* (Appearance: the Xbox's own screen, where the emblems can be had) */
 	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "appearance_settings"))
 		return !(h2_menu.file->screens[H2_MENU_SCREEN_APPEARANCE].item_count > 0 && h2_emblem_available());
@@ -3853,6 +3868,15 @@ static void h2_menu_campaign_refresh(short screen)
 static void h2_menu_open(short screen)
 {
 	h2_menu_campaign_refresh(screen);
+	/* (Player Profiles with no profile yet, a new install: one made as the
+	game's Settings makes it, menu_functions.c, so the Halo 2 profile its
+	Appearance sets is kept) */
+	if (screen == H2_MENU_SCREEN_PLAYER && player_models_first_profile() == NONE)
+	{
+		boolean pc_menu_profile_edit_begin(void);
+
+		pc_menu_profile_edit_begin();
+	}
 	if (h2_menu.depth < H2_MENU_STACK && (h2_menu.file->screens[screen].item_count > 0 ||
 		(screen == H2_MENU_SCREEN_KEYBOARD && h2_menu.file->key_count > 0) || screen == H2_MENU_SCREEN_ERROR ||
 		screen == H2_MENU_SCREEN_BROWSER || screen == H2_MENU_SCREEN_SQUAD_BROWSER || (screen == H2_MENU_SCREEN_ABOUT && h2_menu.file->screens[screen].name[0])))
@@ -3935,9 +3959,8 @@ static char const *h2_menu_variant(char const *game)
 		{ "oddball", "oddball" },
 		{ "juggernaut", "juggernaut" },
 		{ "ctf", "ctf" },
-		/* (Territories: not offered - h2_territories.c is held back (h2_port_stubs.c), and the name
-		is no variant of this engine's: it started a game with no game engine, nothing to score;
-		Assault likewise is not offered) */
+		/* (not offered yet: Territories - h2_territories.c is held back, h2_port_stubs.c -
+		and Assault; each is one row here once it plays, { "territories", ... }) */
 	};
 	long k;
 
@@ -5115,7 +5138,7 @@ static void h2_menu_squad_join_update(void)
 				h2_menu_squad.joining = FALSE;
 				ui_widgets_close_all();
 				ui_widget_load_by_name_or_tag(
-					pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"),
+					"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
 					NONE, NULL, NONE, NONE, NONE, NONE);
 				platform_log("h2 menu: available games: joining (this engine's pregame screen, Halo 2's lobby over it)");
 				return;
@@ -5804,6 +5827,14 @@ static void h2_menu_lobby_update(void)
 		{
 			h2_menu_test_step_done(now);
 			platform_log("h2 lobby: start game (the host)");
+#ifdef HALO_GAME_BROWSER
+			/* (as START GAME's press: the held countdown let run) */
+			{
+				extern void lobby_screen_start_from_halo2(void);
+
+				lobby_screen_start_from_halo2();
+			}
+#endif
 			network_game_client_request_immediate_start();
 			return;
 		}

@@ -2,10 +2,11 @@
 """Compare two per-tick state traces (the chupa-state-trace format) and report
 the first tick and field where they differ, plus a per-field summary.
 
-The format (version 1; docs/verify.md has the full description):
+The format (version 1; written by port/linux/game/ark/ark_state_trace.c,
+which describes every column):
 
     # chupa-state-trace 1
-    # source=chupathingy | xemu | xenia | ...
+    # source=chupathingy | <another program's name>
     # game=halo1 | halo2 | halo3
     # tick_rate=30
     # map=<map name>
@@ -18,8 +19,8 @@ The format (version 1; docs/verify.md has the full description):
   object's datum index) in place of "player"; the tool takes either.
 - Comment lines (#) carry key=value metadata; any other comment is ignored.
 - Columns may be left out, in any order, or left empty in a row: only fields
-  both traces hold are compared, so an emulator trace may give only what its
-  memory reads find (tick, player, x, y, z, body, shield ...).
+  both traces hold are compared, so a trace from another program may give only
+  what it can read (tick, player, x, y, z, body, shield ...).
 - Units: world units, world units per second, radians, vitality as a
   fraction of the maximum (0..1), rounds as counts, hashes as hex text.
 - Unknown extra columns are allowed and compared like the rest (as numbers
@@ -31,8 +32,8 @@ default. A trace pair from different sources gets the default tolerances
 build writes are not compared.
 
     python3 tools/state_trace_diff.py A.csv B.csv
-    python3 tools/state_trace_diff.py ours.csv xemu.csv --offset -412 --fields x,y,z,body,shield
-    python3 tools/state_trace_diff.py ours.csv xenia.csv --align auto --tol x=0.05
+    python3 tools/state_trace_diff.py ours.csv other.csv --offset -412 --fields x,y,z,body,shield
+    python3 tools/state_trace_diff.py ours.csv other.csv --align auto --tol x=0.05
     python3 tools/state_trace_diff.py A.csv B.csv --json report.json
 
 Exit status: 0 when every compared field agrees (within tolerance), 1 when
@@ -47,9 +48,9 @@ import sys
 KEY_FIELDS = ("tick", "player", "object")
 ANGLE_FIELDS = ("yaw", "pitch")
 # fields only this build writes (digests and counts of its own memory):
-# compared between two of its traces, not against an emulator's
+# compared between two of its traces, not against another program's
 OWN_FIELDS = ("objects", "actors", "rng", "h_objects", "h_actors")
-# default tolerances between different sources (ours vs an emulator)
+# default tolerances between different sources (ours vs another program's)
 TOLERANCES = {
     "x": 0.01, "y": 0.01, "z": 0.01,
     "vx": 0.05, "vy": 0.05, "vz": 0.05,

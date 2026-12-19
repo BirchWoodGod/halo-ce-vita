@@ -83,11 +83,6 @@ manager" on the main menu's version line and in the log.
 
 The system side (the HTTPS download, the files, starting the new game) is
 update.h's: posix_update.c on Linux, win32_update.c on Windows.
-
-A build for the updater's own test (HALO_UPDATE_TEST, with a test key:
-tools/test_update_install.py) looks for updates though it is no release's,
-at the server HALO_UPDATE_TEST_SERVER names in place of GitHub. No release
-is built with it.
 */
 
 #include "rename_stub.h"
@@ -139,14 +134,9 @@ release's does. Never a console port's (no channels there) */
 #define UPDATER_PRERELEASE_BUILD 0
 #endif
 /* whether this build looks for updates at all */
-#define UPDATER_LOOKS (HALO_RELEASE_BUILD || UPDATER_PRERELEASE_BUILD || UPDATER_TEST)
-/* (a release's or a prerelease's build, not a test's, with no update key) */
-#define UPDATER_KEYLESS ((HALO_RELEASE_BUILD || UPDATER_PRERELEASE_BUILD) && !UPDATER_TEST && !update_signature_required())
-#ifdef HALO_UPDATE_TEST
-#define UPDATER_TEST 1
-#else
-#define UPDATER_TEST 0
-#endif
+#define UPDATER_LOOKS (HALO_RELEASE_BUILD || UPDATER_PRERELEASE_BUILD)
+/* (a release's or a prerelease's build with no update key) */
+#define UPDATER_KEYLESS ((HALO_RELEASE_BUILD || UPDATER_PRERELEASE_BUILD) && !update_signature_required())
 #ifdef __APPLE__
 /* (the macOS application does not replace itself yet: a release's build
 looks for a new version and offers its download page) */
@@ -233,7 +223,8 @@ download once (update.offer_64bit, updater_poll): its graphics drivers'
 /* the release's list of its update files (update_manifest.h) */
 #define UPDATE_MANIFEST "updates.json"
 #define UPDATE_DIRECTORY "update.partial"
-#define MAXIMUM_UPDATE_FILES 32
+/* the most files a release's zip may have (zip_extract refuses one with more) */
+#define MAXIMUM_UPDATE_FILES 64
 /* the most a download may be: GitHub's answer about the latest release or a
 release's list, a release's zip (about 30 MB), a signature */
 #define MAXIMUM_CHECK_SIZE (1024ULL * 1024)
@@ -362,20 +353,9 @@ static const char *updater_asset(void)
 	return name;
 }
 
-/* where releases are looked for and downloaded from: GitHub, or a test's
-server (HALO_UPDATE_TEST) */
+/* where releases are looked for and downloaded from: GitHub */
 static void updater_url(char *url, size_t size, int api, const char *path)
 {
-#ifdef HALO_UPDATE_TEST
-	const char *server = getenv("HALO_UPDATE_TEST_SERVER");
-
-	if (server && *server)
-	{
-		snprintf(url, size, "%s/%s/%s", server, api ? "repos/" UPDATE_REPOSITORY : UPDATE_REPOSITORY "/releases/download",
-			path);
-		return;
-	}
-#endif
 #ifdef UPDATE_GAME_REPOSITORY
 	if (updater_from_game_releases)
 	{
@@ -607,7 +587,7 @@ static int zip_extract(SDL_IOStream *zip, char names[][256], int *executable, in
 	unsigned char tail[65536 + 22];
 	Sint64 size;
 	size_t tail_size, index;
-	unsigned long entries = 0, directory_offset = 0, entry;
+	unsigned long entries = 0, directory_offset = 0, entry, allowed = 0;
 	int found = 0, succeeded = 0;
 
 	*name_count = 0;
@@ -630,6 +610,35 @@ static int zip_extract(SDL_IOStream *zip, char names[][256], int *executable, in
 		}
 	}
 	if (!found || SDL_SeekIO(zip, (Sint64)directory_offset, SDL_IO_SEEK_SET) < 0)
+		goto done;
+	/* (the release's files counted first: one with more than this build can
+	take is refused whole, nothing unpacked, rather than put in place in part
+	with the rest left out) */
+	for (entry = 0; entry < entries; entry++)
+	{
+		unsigned char header[46];
+		char name[256];
+		unsigned long name_length;
+
+		if (SDL_ReadIO(zip, header, sizeof(header)) != sizeof(header) || zip_long(header) != 0x02014b50)
+			goto done;
+		name_length = zip_word(header + 28);
+		if (name_length >= sizeof(name) || SDL_ReadIO(zip, name, name_length) != name_length)
+			goto done;
+		name[name_length] = 0;
+		if (!memchr(name, 0, name_length) && !zip_name_players(name) && zip_name_allowed(name))
+			allowed++;
+		if (SDL_SeekIO(zip, (Sint64)(zip_word(header + 30) + zip_word(header + 32)), SDL_IO_SEEK_CUR) < 0)
+			goto done;
+	}
+	if (allowed > MAXIMUM_UPDATE_FILES)
+	{
+		snprintf(error, error_size, "the release has %lu files, and this build can install at most %d",
+			allowed, MAXIMUM_UPDATE_FILES);
+		platform_log("update: %s", error);
+		goto done;
+	}
+	if (SDL_SeekIO(zip, (Sint64)directory_offset, SDL_IO_SEEK_SET) < 0)
 		goto done;
 	for (entry = 0; entry < entries; entry++)
 	{
@@ -2495,16 +2504,14 @@ void updater_poll(SDL_Window *window)
 		{
 			snprintf(message, sizeof(message),
 				"Chupathingy %s is out. You have %s.\n\n"
-				"This PC runs 64-bit Windows, and you have the 32-bit build. The 64-bit build runs better here "
-				"and crashes less in graphics drivers.\n\n"
+				"This PC runs 64-bit Windows, and you have the 32-bit build.\n\n"
 				"Update to the 64-bit build? Your saves and settings stay. The game will restart.",
 				updater_latest_version, HALO_VERSION);
 		}
 		else
 		{
 			snprintf(message, sizeof(message),
-				"This PC runs 64-bit Windows, and you have the 32-bit build of Chupathingy. The 64-bit build "
-				"runs better here and crashes less in graphics drivers.\n\n"
+				"This PC runs 64-bit Windows, and you have the 32-bit build of Chupathingy.\n\n"
 				"Switch to the 64-bit build? Your saves and settings stay. The game will restart.");
 		}
 		{

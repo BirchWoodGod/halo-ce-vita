@@ -53,6 +53,10 @@ they cost nothing: no thread, no buffers, one test a frame. */
 
 /* the input's: save the clip (any thread) */
 void capture_request_clip(void);
+/* whether this system has no encoder for clips (Linux without a VAAPI
+H.264 encoder: capture_clips.c), which Settings' CLIPS row shows. The first
+call looks, which can take a moment */
+int capture_clips_unavailable(void);
 /* the renderer's, at each present: whether a frame is wanted now (clips on,
 its time come, and room for it), and the size to make it from a back buffer
 of source_width by source_height (*width, *height: the GPU's scaled copy;

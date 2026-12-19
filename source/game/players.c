@@ -254,6 +254,7 @@ symbols in this file:
 #include "interface/ui_widget.h"
 #include "items/equipment.h"
 #include "items/equipment_definitions.h"
+#include "items/items.h"
 #include "items/projectiles.h"
 #include "items/weapon_definitions.h"
 #include "items/weapons.h"
@@ -289,9 +290,13 @@ symbols in this file:
 #include "networking/network_messages.h"
 #endif
 #include "mcc_seats.h" /* port: port/linux/game/mcc_seats.c */
+#include "lua_sapp.h" /* port: a server script's block_all_objects (port/linux/game/lua_sapp.c) */
 #if HALO_MPBOTS
 #include "mpbots.h" /* port: port/linux/game/mpbots.c */
 #endif
+#include "shadowrun_network.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -950,58 +955,63 @@ boolean player_input_enabled(
 	return !players_globals->input_disabled;
 }
 
-boolean any_player_is_in_the_air(
-	void)
+/* port: any_player_is_in_the_air's test of one player, for the network co-op
+checkpoint rule (players_coop_safe_to_save) */
+static boolean player_is_in_the_air(
+	struct player_datum const *player)
 {
-	struct data_iterator iterator;
-	struct player_datum *player;
 	struct unit_datum *unit;
 	struct object_datum *root_object;
 	struct players_vehicle_datum *vehicle;
 	struct unit_definition *vehicle_definition;
 	long root_object_index;
 
+	if (player->unit_index == NONE)
+		return FALSE;
+
+	unit = unit_get(player->unit_index);
+	root_object_index = object_get_ultimate_parent(player->unit_index);
+	root_object = object_get(root_object_index);
+	if (TEST_FLAG(root_object->object.flags, _object_outside_of_map_bit))
+		return TRUE;
+
+	if (unit->object.parent_object_index == NONE)
+	{
+		if (unit->object.type == _object_type_biped)
+			return biped_flying_through_air(player->unit_index);
+		if (unit->object.type != _object_type_vehicle)
+			return FALSE;
+		vehicle = (struct players_vehicle_datum *)unit;
+	}
+	else
+	{
+		vehicle = (struct players_vehicle_datum *)object_try_and_get_and_verify_type(
+			unit->object.parent_object_index,
+			_object_mask_vehicle);
+		if (!vehicle)
+			return FALSE;
+		vehicle_definition = vehicle_definition_get(vehicle->definition_index);
+		if (!TEST_FLAG(
+				vehicle_definition->unit.flags,
+				_unit_causes_passenger_dialogue_bit))
+		{
+			return FALSE;
+		}
+	}
+
+	return vehicle->vehicle.unknown_state > 2;
+}
+
+boolean any_player_is_in_the_air(
+	void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
 	data_iterator_new(&iterator, player_data);
 	while (player = data_iterator_next(&iterator))
 	{
-		if (player->unit_index == NONE)
-			continue;
-
-		unit = unit_get(player->unit_index);
-		root_object_index = object_get_ultimate_parent(player->unit_index);
-		root_object = object_get(root_object_index);
-		if (TEST_FLAG(root_object->object.flags, _object_outside_of_map_bit))
-			return TRUE;
-
-		if (unit->object.parent_object_index == NONE)
-		{
-			if (unit->object.type == _object_type_biped)
-			{
-				if (biped_flying_through_air(player->unit_index))
-					return TRUE;
-				continue;
-			}
-			if (unit->object.type != _object_type_vehicle)
-				continue;
-			vehicle = (struct players_vehicle_datum *)unit;
-		}
-		else
-		{
-			vehicle = (struct players_vehicle_datum *)object_try_and_get_and_verify_type(
-				unit->object.parent_object_index,
-				_object_mask_vehicle);
-			if (!vehicle)
-				continue;
-			vehicle_definition = vehicle_definition_get(vehicle->definition_index);
-			if (!TEST_FLAG(
-					vehicle_definition->unit.flags,
-					_unit_causes_passenger_dialogue_bit))
-			{
-				continue;
-			}
-		}
-
-		if (vehicle->vehicle.unknown_state > 2)
+		if (player_is_in_the_air(player))
 			return TRUE;
 	}
 
@@ -1333,6 +1343,37 @@ long player_new(
 	return player_index;
 }
 
+/* port: how near another player's unit makes a starting location taken,
+in world units (a biped is about 0.7 tall) */
+#define STARTING_LOCATION_TAKEN_DISTANCE 0.5f
+
+/* port: TRUE if another player's unit stands on the starting location
+(find_best_starting_location_index's pick for a map with no game engine) */
+static boolean starting_location_taken(
+	long player_index,
+	struct player_starting_location const *starting_location)
+{
+	struct data_iterator iterator;
+	struct player_datum *other;
+
+	if (!starting_location)
+		return TRUE;
+	data_iterator_new(&iterator, player_data);
+	while ((other = data_iterator_next(&iterator)) != NULL)
+	{
+		real_point3d origin;
+
+		if (iterator.datum_index != player_index && other->unit_index != NONE &&
+			distance_squared3d(object_get_origin(other->unit_index, &origin), &starting_location->position) <
+				STARTING_LOCATION_TAKEN_DISTANCE * STARTING_LOCATION_TAKEN_DISTANCE)
+		{
+			return TRUE;
+		}
+	}
+
+	return FALSE;
+}
+
 long find_best_starting_location_index(
 	long player_index)
 {
@@ -1383,8 +1424,24 @@ long find_best_starting_location_index(
 	(outside the map, with no pause menu) */
 	if (best_starting_location_index == NONE && !game_engine_running() && starting_location_count > 0)
 	{
-		best_starting_location_index = (short)PIN(
+		short first_index = (short)PIN(
 			(short)(real_random_range(0.0f, 1.0f) * starting_location_count), 0, starting_location_count - 1);
+		short offset;
+
+		/* port: one nobody else stands on, when there is one: split screen
+		players given the same one start inside each other and push each
+		other up into the sky for good */
+		best_starting_location_index = first_index;
+		for (offset = 0; offset < starting_location_count; offset++)
+		{
+			short index = (short)((first_index + offset) % starting_location_count);
+
+			if (!starting_location_taken(player_index, player_get_starting_location(index)))
+			{
+				best_starting_location_index = index;
+				break;
+			}
+		}
 	}
 
 	return best_starting_location_index;
@@ -1535,6 +1592,16 @@ static void player_spawn(
 				{
 					unit_definition_index = player_information->player_unit.index;
 				}
+#ifdef HALO_HALO2
+				/* (port) Halo 2 mode: the player's own species, Spartan or
+				Elite, from its appearance (port/linux/game/halo2/player_models.c;
+				the host decides, every machine sees the unit it sent) */
+				{
+					long player_models_unit(long player_index, long unit_definition_index);
+
+					unit_definition_index = player_models_unit(player_index, unit_definition_index);
+				}
+#endif
 
 				object_placement_data_new(
 					&placement_data,
@@ -3208,7 +3275,10 @@ void players_note_checkpoint(
 	{
 		short index = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
 
-		if (player->unit_index != NONE)
+		/* (a player in the air or off the map, allowed by the network co-op
+		rule (players_coop_safe_to_save), has no spot either: on a respawn
+		there they come back beside the others) */
+		if (player->unit_index != NONE && !player_is_in_the_air(player))
 		{
 			players_checkpoint.positions[index] = object_get(player->unit_index)->object.bounding_sphere_center;
 			players_checkpoint.has_position[index] = TRUE;
@@ -3217,6 +3287,52 @@ void players_note_checkpoint(
 	}
 
 	return;
+}
+
+/* port: the network co-op host's checkpoints (main_save_map_private). The
+game's own test (game_safe_to_save) wants every player safe at once, which
+with several players online rarely happens within its 8 seconds, so few
+checkpoints were taken. Here the world must still be quiet (no live
+projectile, grenade about to go off, nor unit throwing or falling dead), and
+one living player is enough: on the ground, not seen by enemies, and with no
+dangerous effect or moving vehicle near them. Single player and split screen
+keep the game's rule. */
+boolean players_coop_checkpoint_rule(
+	void)
+{
+	return game_connection() == _game_connection_network_server && network_coop_active();
+}
+
+boolean players_coop_safe_to_save(
+	void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	if (dangerous_projectiles_near_player() ||
+		dangerous_items_near_player() ||
+		any_unit_is_dangerous())
+	{
+		return FALSE;
+	}
+	data_iterator_new(&iterator, player_data);
+	while ((player = data_iterator_next(&iterator)) != NULL)
+	{
+		if (player->unit_index == NONE ||
+			TEST_FLAG(object_get(player->unit_index)->object.damage_flags, _object_dead_bit))
+		{
+			continue;
+		}
+		if (!player_is_in_the_air(player) &&
+			!ai_port_enemies_can_see_unit(player->unit_index) &&
+			!dangerous_effects_near_unit(player->unit_index) &&
+			!vehicle_moving_near_unit(player->unit_index))
+		{
+			return TRUE;
+		}
+	}
+
+	return FALSE;
 }
 
 /* Everyone back after all died: each where they were at the last checkpoint
@@ -4042,6 +4158,10 @@ static void player_examine_nearby_vehicle(
 	real flipping_angle;
 	short seat_state;
 
+	/* port: a player a server script keeps out of vehicles
+	(block_all_vehicles, port/linux/game/lua_sapp.c) */
+	if (lua_sapp_player_blocked(player_index, TRUE))
+		return;
 	player = player_get(player_index);
 	vehicle = (struct players_vehicle_datum *)vehicle_get(vehicle_index);
 	if (!TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit))
@@ -4137,6 +4257,10 @@ static void player_examine_nearby_item(
 	struct equipment_definition *current_equipment_definition;
 	long current_equipment_index;
 
+	/* port: a player a server script keeps from picking anything up
+	(block_all_objects, port/linux/game/lua_sapp.c) */
+	if (lua_sapp_player_blocked(player_index, FALSE))
+		return;
 	player = player_get(player_index);
 	unit = unit_get(player->unit_index);
 	item = item_get(item_index);
@@ -4145,6 +4269,10 @@ static void player_examine_nearby_item(
 	{
 		return;
 	}
+	/* port: Shadowrun's magic and tech pickups (the 2005 build's 0xAD010:
+	shadowrun_abilities.c) */
+	if (shadowrun_mode_active() && shadowrun_abilities_touch_item(player_index, item_index))
+		return;
 
 	{
 		short inventory_index;
@@ -4233,11 +4361,29 @@ static void player_examine_nearby_item(
 		long weapon_item_index;
 		boolean weapon_trigger_active;
 		boolean current_weapon_does_not_count;
+		/* port: the weapons a player carries: Halo's two, or Shadowrun
+		mode's weapon slots (shadowrun_mode.c) */
+		long weapon_limit = shadowrun_mode_weapon_slots();
 
 		weapon_item_index = item_index;
 		weapon = weapon_try_and_get(weapon_item_index);
 		if (!weapon || !unit_can_use_weapon(player->unit_index, weapon_item_index))
 		{
+			/* port: (Shadowrun mode) said once a weapon, for its QA */
+			if (weapon && shadowrun_mode_active())
+			{
+				static long said[8] = { NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE };
+				long said_index;
+
+				for (said_index = 0; said_index < 8 && said[said_index] != weapon->definition_index && said[said_index] != NONE; said_index++)
+					;
+				if (said_index < 8 && said[said_index] == NONE)
+				{
+					said[said_index] = weapon->definition_index;
+					shadowrun_mode_log("pickup: %s: the player's unit can't use it (its animations have no label for it)",
+						tag_get_name(weapon->definition_index));
+				}
+			}
 			return;
 		}
 
@@ -4250,7 +4396,7 @@ static void player_examine_nearby_item(
 			unit_get(player->unit_index)->unit.current_weapon_index);
 		weapon_count = unit_get_weapon_count(player->unit_index);
 		current_weapon_does_not_count = FALSE;
-		if (weapon_count >= 2 &&
+		if (weapon_count >= weapon_limit &&
 			current_weapon_index != NONE &&
 			!TEST_FLAG(
 				weapon_definition->weapon.flags,
@@ -4293,7 +4439,11 @@ static void player_examine_nearby_item(
 			unit_approve_weapon_swap(player->unit_index, weapon_item_index))
 		{
 			current_weapon = weapon_try_and_get(current_weapon_index);
-			if (weapon_count == 1 &&
+			/* (port: with more than two slots, into an empty one while it
+			carries none of its kind) */
+			if ((weapon_limit == 2 ? weapon_count == 1 :
+					weapon_count < weapon_limit &&
+					!unit_has_weapon_definition_index(player->unit_index, weapon->definition_index)) &&
 				current_weapon &&
 				current_weapon->definition_index != weapon->definition_index)
 			{
@@ -4421,6 +4571,34 @@ static void player_handle_powerup_equipment(
 	object_delete(equipment_index);
 
 	return;
+}
+
+/* port: a server script's powerup_interact (port/linux/game/lua_sapp.c,
+SAPP's): the powerup given to the player as if they had picked it up (and
+the powerup gone); FALSE when it isn't a powerup this game has, the player
+has no unit, or the powerup did nothing (a full overshield) */
+boolean player_take_powerup(
+	long player_index,
+	long equipment_index)
+{
+	struct player_datum *player = player_data ? (struct player_datum *)datum_try_and_get(player_data, player_index) : NULL;
+	struct item_datum *equipment = equipment_try_and_get(equipment_index);
+	short powerup_type;
+
+	if (!player || player->unit_index == NONE || !unit_try_and_get(player->unit_index) || !equipment ||
+		equipment->object.parent_object_index != NONE)
+	{
+		return FALSE;
+	}
+	powerup_type = equipment_definition_get(equipment->definition_index)->equipment.powerup_type;
+	if (powerup_type != _equipment_powerup_double_speed && powerup_type != _equipment_powerup_overshield &&
+		powerup_type != _equipment_powerup_active_camouflage && powerup_type != _equipment_powerup_full_spectrum_vision &&
+		powerup_type != _equipment_powerup_health)
+	{
+		return FALSE;
+	}
+	player_handle_powerup_equipment(player_index, equipment_index);
+	return equipment_try_and_get(equipment_index) == NULL;
 }
 
 void players_handle_deleted_object(
@@ -4720,7 +4898,7 @@ void players_update_before_game(
 		(port/linux/game/mpbots.c), in place of what their queues held */
 		mpbots_update_actions(actions);
 #endif
-		data_iterator_new(&iterator, player_data);
+		data_iterator_new(&iterator, player_data); SERVER_BOTS(server_bots_update_actions(actions);)
 		while (player = data_iterator_next(&iterator))
 		{
 			action_index = (short)iterator.datum_index;
@@ -4864,6 +5042,10 @@ void players_update_before_game(
 
 					control_data.control_flags =
 						(word)(action->control_flags & ~FLAG(UNIT_CONTROL_PORT_ACTION_ONLY_BIT));
+					/* port: the Shadowrun prototype's grenade button casts with a
+					magic selected (its 0x9B810), for every machine's players
+					(shadowrun_abilities.c; Shadowrun mode only) */
+					shadowrun_abilities_player_control(iterator.datum_index, &control_data.control_flags);
 					player_aiming_vector_from_facing(
 						iterator.datum_index,
 						&control_data.aiming_vector,

@@ -63,7 +63,9 @@ symbols in this file:
 #include "interface/terminal.h"
 #include "math/real_math.h"
 #include "lua_scripting.h"
+#include "script_rcon.h"
 #include "spv3_mode.h" /* port: SPV3's initc.txt (port/linux/game/spv3_mode.c) */
+#include "opensauce_initc.h" /* port: OpenSauce's initc.txt (port/linux/game/opensauce_initc.c) */
 #if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
 #include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
 #endif
@@ -267,8 +269,7 @@ private/console_history.txt, oldest first (read when the console first
 opens, written after each command) */
 #define CONSOLE_PERSISTENT_HISTORY
 /* port/linux/src/platform.h's, and port_folders.h's _port_folder_private
-(the save root's private/; port/linux/tests/port_folders_test.c checks the
-number) */
+(the save root's private/) */
 const char *platform_folder(int folder);
 #define CONSOLE_HISTORY_FOLDER 3
 /* port/linux/src/xbox_files.c's: a host path opened as it is (this unit's
@@ -582,6 +583,22 @@ static boolean console_process_command(
 	(port/linux/game/lua_scripting.c, its "command" callback) */
 	if (!lua_scripting_command(command))
 		return TRUE;
+#ifdef HALO_LUA
+	/* port: rcon <password> <command>, Halo PC's: to the host's scripts
+	(port/linux/game/script_rcon.c), as a Custom Edition server's take it */
+	{
+		char const *trimmed = command;
+
+		while (*trimmed == ' ' || *trimmed == '(')
+			trimmed++;
+		if (!strncmp(trimmed, "rcon", 4) && (trimmed[4] == ' ' || trimmed[4] == '\t' || !trimmed[4]))
+		{
+			if (!script_rcon_send(trimmed + 4))
+				terminal_printf(NULL, "rcon: usage rcon <password> <command>, in a game whose host takes it");
+			return TRUE;
+		}
+	}
+#endif
 #ifdef CONSOLE_SHELL
 	/* port: the drop-down console's shell: its own commands, then the line
 	made the scripts' expression (console_shell.h) */
@@ -931,6 +948,9 @@ void console_startup(
 	/* port: in SPV3 mode, SPV3's initc.txt after it, with its launcher's
 	resume (spv3_mode.c) */
 	spv3_mode_run_initc();
+	/* port: and outside SPV3 mode, OpenSauce's initc.txt from where its maps
+	are, its player settings only (opensauce_initc.c) */
+	opensauce_initc_run();
 #endif
 
 	return;

@@ -4,8 +4,7 @@ FORGE_FILES.H
 Forge's layout files (forge_files.c): the format, its writer, and the
 validator every file goes through before anything reads a byte of it, a
 file made on this machine or one from anywhere else alike. Pure C with no
-game dependency: the unit test (port/linux/tests/forge_files_test.c,
-tools/test_forge_files.py) builds it on its own.
+game dependency.
 
 A layout is <stem>.hmv in the Forge folder's folder of its map
 (forge_store.h: <save root>/forge/<map>/). Binary, little-endian, at most

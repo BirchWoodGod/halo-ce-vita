@@ -11,6 +11,98 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- `delta_only`: a server can take Delta players alone. A game without
+  Delta is told "Delta players only here. Get Chupathingy:
+  chupathingy.org" and dropped a few seconds later. Off unless set.
+- One ban list for all your servers: `HALO_DEDICATED_SHARED_BANS` points
+  several servers at one shared bans file. `sv_ban_shared` (and the panel's
+  Ban dialog) bans a machine on all of them, by hardware id, address and
+  Delta proofs; `name=` rules in the file work everywhere; `sv_unban G...`
+  lifts a ban on all of them. Safe with several servers writing at once.
+- Join history: with `join_history` on, each player who joins or changes
+  their name is kept in `join_history.txt` (name, hardware id, address,
+  client and version), readable by the server's account alone, for 90 days
+  (`join_history_days`). `sv_history` and the panel's History tab show
+  every name a machine used and every machine a name was used from.
+  Addresses show only as tags. Off unless set.
+- An original Xbox on a PAL (50 Hz) TV is no longer kicked and banned for a
+  speed hack: its game runs at 60/50 of time, which the server now allows
+  for an Xbox. Real speed hacks, on an Xbox or anything else, are still
+  caught.
+- Reserved names: a player can't take a name that passes for the server's
+  (BOT or SERVER as a word, its bots' names, its own name, or a name in
+  `reserved_names.txt`). They are told why and kicked, as the name filter
+  kicks. On by default; `reserved_names = false` turns it off.
+- `team_damage_kick`: hits on teammates in one game that kick a player,
+  warned one short of it, as `betrayal_kick` does for kills. Off by default.
+- The combat log: each kill (the weapon, distance, time to kill, shots and
+  hits, the aim just before) and each player's minute (accuracy, headshots,
+  fire rate against the weapon's), every join and leave, each machine's
+  hit reports and why any were refused, and each game's scoreboard in
+  `logs/combat.log`, one JSON object a line, a file a day kept 90 days
+  (`combat_log_days`), readable by the server's account only. On by
+  default; `combat_log = false` turns it off. [docs/combat.md](docs/combat.md)
+- Combat flags: play no weapon could make (fire faster than the weapon,
+  damage past one hit's, a kill with no shot, from past the weapon's range,
+  kills faster than the weapon again and again, an aim snap onto a head),
+  and hit reports no honest client sends (nearly every hit a headshot, many
+  refused, hits through walls from afar, more kills a minute than anyone
+  makes), each written to the combat log and `cheaters.txt`. A flag does
+  nothing more unless its rule is given an action (kick or ban).
+- Stricter checks of the hits clients report, each a setting and each off
+  by default: a headshot checked against the server's own copy of the
+  target, each hit paid for by a shot the server saw,
+  each explosion on the path of a real projectile, hits outside the
+  player's aim refused, melee blows from behind judged by where the server
+  has the striker, and the hit rate and burst made tighter.
+  [docs/combat.md](docs/combat.md#stricter-checks-of-hit-reports)
+- `help` (and `sv_help`) lists the commands by task, with an example for
+  each; `help maps` or `help kick` shows one part. `--help` is grouped the
+  same way.
+- At start the server says how to reach it: where to type commands, the
+  control panel's address and where its token is.
+- `chupathingyce-server cmd <command>` sends a command to the server
+  running from the same data folder, with no token to copy. The control
+  token is kept in `control_token.txt`, readable by the server's account
+  alone: `chupathingyce-server token` shows it, `token reset` makes a new
+  one, and the running server takes it at once.
+- Error messages say what to do next: which list to look at, which help to
+  read, or which setting to change.
+- `welcome_everyone`: when on, the welcome reaches every player, Custom
+  Edition and OpenCE players too, and `ce_welcome` and
+  `opence_welcome_text` take its place for theirs when set. Off unless set,
+  so running servers keep what they do; a new server set up in the control
+  panel has it on.
+- The control panel's Log tab has a box to run a command, and the account
+  pages use plainer words.
+- A quick start for running your own server: [docs/quickstart.md](docs/quickstart.md).
+- As a game starts, the log says how long each machine took to load the
+  map, then the whole wait and which machine everyone waited for (the server
+  itself when it took longest). A machine left out for still loading is
+  named too. The lines begin with `load times:`.
+- Lua scripts written for SAPP run on the server: put them in `sapp/lua`
+  and load them with `lua_load` (on the console, or in `sapp/init.txt`).
+  Nothing runs until you load one. See [docs/lua.md](docs/lua.md).
+  Server scripts and players' Chimera scripts talk over rcon, as on Custom
+  Edition ([docs/lua.md](docs/lua.md#scripts-rcon)).
+- Matchmaking servers: `HALO_DEDICATED_MATCHMAKING` names the site's
+  matchmaking playlists a linked server plays. It is then on no list and
+  lets in only the players of the match the site gives it, each with a
+  ticket. [docs/settings.md](docs/settings.md#the-server)
+- Enemy vehicle entry (OpenCE 1.0.9's rule): a game type's
+  `vehicles.enemy_vehicle_entry`, or `enemy_vehicle_entry` with
+  `enemy_vehicle_entry_override_gametype` for every map. Off by default.
+- Game types take Headhunter (`king.headhunter`) and the grenades each
+  player spawns with (`items.frag_grenades`, `items.plasma_grenades`).
+  [docs/playlists.md](docs/playlists.md)
+- Custom Edition players hear "game over" once, and their grenade counts
+  stop at 7 instead of wrapping.
+- The server also reads the game's new folders, `assets_halo/maps`,
+  `assets_halo/ce`, `assets_halo/<pack>` and the rest, where a data folder
+  has them. It never moves a data folder's maps: `maps`, `maps_ce` and the
+  others stay where they are and still play, so a data folder shared with
+  older servers keeps working.
+
 ## 0.9.2c
 
 - Custom Edition 1.0.10 players: the internet list shows the server with

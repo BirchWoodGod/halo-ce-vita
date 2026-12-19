@@ -78,6 +78,7 @@ Halo 2's player emblems: see h2_emblem.h. Halo 2's rules, from its maps
 #undef malloc
 #undef free
 #undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 #define H2_ALIGN __attribute__((force_align_arg_pointer))
 
@@ -701,7 +702,7 @@ H2_ALIGN static boolean h2_emblem_texture_make(struct h2_emblem_texture *texture
 	bitmap->tag_index = NONE;
 	bitmap->cache_block_index = NONE;
 	bitmap->pixels_size = total;
-	bitmap->base_address = pixels;
+	bitmap->base_address = H2_XA(pixels);
 	if (!rasterizer_bitmap_new(bitmap) || !bitmap->hardware_format)
 	{
 		free(pixels);
@@ -709,7 +710,7 @@ H2_ALIGN static boolean h2_emblem_texture_make(struct h2_emblem_texture *texture
 		return FALSE;
 	}
 	rasterizer_bitmap_changed(bitmap);
-	bitmap->base_address = NULL;
+	bitmap->base_address = XBOX_NULL;
 	free(pixels);
 	return TRUE;
 }
@@ -839,10 +840,14 @@ void h2_emblem_profile_get(long profile_index, struct h2_emblem *emblem)
 		saved.flags = (uint8_t)(values[6] & ~H2_EMBLEM_PROFILE_SEPARATE_MODELS);
 		saved.model = values[7];
 		if (h2_emblem_valid(&saved))
+		{
 			*emblem = saved;
+			return;
+		}
 	}
-	/* (one armour colour: the profile's, whichever game; Halo 2 wears the
-	nearest of its eighteen) */
+	/* (a profile with no Halo 2 profile yet: it starts from the profile's
+	own name and armour colour, the nearest of Halo 2's eighteen, and is
+	kept from then on: title_profile.c) */
 	if (h2_emblem_load())
 	{
 		struct player_profile profile;
@@ -853,6 +858,11 @@ void h2_emblem_profile_get(long profile_index, struct h2_emblem *emblem)
 
 			if (color != NONE)
 				emblem->colors[0] = (uint8_t)h2_emblem_nearest_color(player_cosmetics_color_rgb(color));
+			if (h2_emblem_valid(emblem))
+			{
+				platform_log("halo2: a Halo 2 profile made from the profile's name and colour");
+				h2_emblem_profile_save_separate(profile_index, emblem, FALSE);
+			}
 		}
 	}
 }

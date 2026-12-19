@@ -15,9 +15,9 @@ typedef char network_rules_layout_kinds_fit[sizeof(((struct network_rules_layout
 	DELTA_LAYOUT_KIND_BYTES ? 1 : -1];
 typedef char network_rules_layout_head_fits[NETWORK_RULES_SETTINGS_HEAD_SIZE == 0x3320 ? 1 : -1];
 
-int network_rules_floor_contact(int airborne, int has_support_surface, int elevator_ticks)
+int network_rules_floor_contact(int airborne, int elevator_ticks)
 {
-	return !airborne && has_support_surface && elevator_ticks == NETWORK_RULES_ELEVATOR_CONTACT_TICKS;
+	return !airborne && elevator_ticks == NETWORK_RULES_ELEVATOR_CONTACT_TICKS;
 }
 
 int network_rules_riding_elevator(int elevator_is_machine, int elevator_moving, int floor_contact)
@@ -232,7 +232,12 @@ void network_rules_extended_options_sanitize(uint8_t *options)
 	if (options[NETWORK_RULES_OPTION_WEAPON_ORDER] > 2)
 		options[NETWORK_RULES_OPTION_WEAPON_ORDER] = 0;
 	options[NETWORK_RULES_OPTION_MELEE_DEMOTES] = options[NETWORK_RULES_OPTION_MELEE_DEMOTES] != 0;
-	for (index = NETWORK_RULES_OPTION_MELEE_DEMOTES + 1; index < NETWORK_RULES_EXTENDED_OPTIONS_SIZE; index++)
+	options[NETWORK_RULES_OPTION_RESERVED_10] = 0;
+	if (options[NETWORK_RULES_OPTION_FRAG_GRENADES] >= NETWORK_RULES_STARTING_GRENADES_VALUES)
+		options[NETWORK_RULES_OPTION_FRAG_GRENADES] = NETWORK_RULES_STARTING_GRENADES_GAME;
+	if (options[NETWORK_RULES_OPTION_PLASMA_GRENADES] >= NETWORK_RULES_STARTING_GRENADES_VALUES)
+		options[NETWORK_RULES_OPTION_PLASMA_GRENADES] = NETWORK_RULES_STARTING_GRENADES_GAME;
+	for (index = NETWORK_RULES_OPTION_PLASMA_GRENADES + 1; index < NETWORK_RULES_EXTENDED_OPTIONS_SIZE; index++)
 		options[index] = 0;
 }
 
@@ -241,12 +246,23 @@ int network_rules_extended_options_mode(uint8_t const *options, int slayer, int 
 	int mode = options[NETWORK_RULES_OPTION_MODE];
 
 	*hardcore = options[NETWORK_RULES_OPTION_HARDCORE] != 0;
+	/* (Headhunter is King's: network_rules_extended_options_engine_mode) */
 	if (!slayer || (mode == NETWORK_RULES_MODE_INFECTION && !teams) || (mode == NETWORK_RULES_MODE_GUN_GAME && teams) ||
-		mode >= NETWORK_RULES_NUMBER_OF_MODES)
+		mode == NETWORK_RULES_MODE_HEADHUNTER || mode >= NETWORK_RULES_NUMBER_OF_MODES)
 	{
 		return NETWORK_RULES_MODE_NONE;
 	}
 	return mode;
+}
+
+int network_rules_extended_options_engine_mode(uint8_t const *options, int engine, int teams, int *hardcore)
+{
+	if (options[NETWORK_RULES_OPTION_MODE] == NETWORK_RULES_MODE_HEADHUNTER)
+	{
+		*hardcore = options[NETWORK_RULES_OPTION_HARDCORE] != 0;
+		return engine == NETWORK_RULES_ENGINE_KING ? NETWORK_RULES_MODE_HEADHUNTER : NETWORK_RULES_MODE_NONE;
+	}
+	return network_rules_extended_options_mode(options, engine == NETWORK_RULES_ENGINE_SLAYER, teams, hardcore);
 }
 
 unsigned network_rules_modes_needed(uint8_t const *options, int engine, int teams)
@@ -294,7 +310,8 @@ void network_rules_mode_options_host(uint8_t *options)
 		(options[NETWORK_RULES_OPTION_MODE] == NETWORK_RULES_MODE_INFECTION &&
 			!(NETWORK_RULES_MODES_PLAYED & NETWORK_RULES_MODES_INFECTION)) ||
 		(options[NETWORK_RULES_OPTION_MODE] == NETWORK_RULES_MODE_GUN_GAME &&
-			!(NETWORK_RULES_MODES_PLAYED & NETWORK_RULES_MODES_GUN_GAME)))
+			!(NETWORK_RULES_MODES_PLAYED & NETWORK_RULES_MODES_GUN_GAME)) ||
+		(options[NETWORK_RULES_OPTION_MODE] == NETWORK_RULES_MODE_HEADHUNTER && !NETWORK_RULES_HEADHUNTER_PLAYED))
 	{
 		options[NETWORK_RULES_OPTION_MODE] = NETWORK_RULES_MODE_NONE;
 	}
@@ -315,6 +332,17 @@ int network_rules_kind_byte(int mode, int hardcore)
 	if (mode < 0 || mode >= NETWORK_RULES_NUMBER_OF_MODES)
 		mode = NETWORK_RULES_MODE_NONE;
 	return (mode & 0x7F) | (hardcore ? 0x80 : 0);
+}
+
+int network_rules_kind_of(uint8_t const *options, int engine, int teams)
+{
+	int hardcore = 0;
+	int mode;
+
+	if (engine == NETWORK_RULES_ENGINE_BOMB)
+		return 0;
+	mode = network_rules_extended_options_engine_mode(options, engine, teams, &hardcore);
+	return network_rules_kind_byte(mode, hardcore);
 }
 
 unsigned network_rules_kind_needed(int kind, int engine)
@@ -368,6 +396,7 @@ char const *network_rules_kind_name(int kind, int engine, int short_form)
 	static char const *const modes[][2] = {
 		{ "SWAT", "HC SWAT" }, { "INFECTION", "HC INFECTION" }, { "GUN GAME", "HC GUN GAME" } };
 	static char const *const modes_full[] = { "HARDCORE SWAT", "HARDCORE INFECTION", "HARDCORE GUN GAME" };
+	static char const *const headhunter[][2] = { { "HEADHUNTER", "HEADHUNTER" }, { "HARDCORE HEADHUNTER", "HC HEADHUNTER" } };
 	static char const *const engines[][2] = {
 		{ "HARDCORE CTF", "HC CTF" }, { "HARDCORE SLAYER", "HC SLAYER" }, { "HARDCORE ODDBALL", "HC ODDBALL" },
 		{ "HARDCORE KING", "HC KING" }, { "HARDCORE RACE", "HC RACE" } };
@@ -375,8 +404,12 @@ char const *network_rules_kind_name(int kind, int engine, int short_form)
 	int hardcore = (kind & 0x80) != 0;
 
 	short_form = short_form != 0;
-	if (engine == 2 && mode >= NETWORK_RULES_MODE_SWAT && mode < NETWORK_RULES_NUMBER_OF_MODES)
+	if (engine == 2 && mode >= NETWORK_RULES_MODE_SWAT && mode < NETWORK_RULES_MODE_HEADHUNTER)
 		return hardcore ? (short_form ? modes[mode - 1][1] : modes_full[mode - 1]) : modes[mode - 1][0];
+	/* (Headhunter, King's: played, so its name is never a reason to leave
+	the game, network_rules_kind_needed's none) */
+	if (engine == NETWORK_RULES_ENGINE_KING && mode == NETWORK_RULES_MODE_HEADHUNTER)
+		return headhunter[hardcore][short_form];
 	if (hardcore && engine >= 1 && engine <= 5)
 		return engines[engine - 1][short_form];
 	return NULL;
@@ -1141,6 +1174,11 @@ static void rules_header_size(uint8_t *message, int size)
 
 int network_rules_join_request_tail(unsigned version, uint8_t *tail, int room)
 {
+	return network_rules_join_request_tail_word(version, version, tail, room);
+}
+
+int network_rules_join_request_tail_word(unsigned version, unsigned word, uint8_t *tail, int room)
+{
 	struct network_rules_layout layout;
 
 	if (version == NETWORK_RULES_VERSION_UNKNOWN)
@@ -1150,7 +1188,7 @@ int network_rules_join_request_tail(unsigned version, uint8_t *tail, int room)
 		return -1;
 	memset(tail, 0, (size_t)layout.join_request_extra);
 	if (layout.join_request_version_at >= 0 && layout.join_request_version_at + 2 <= layout.join_request_extra)
-		rules_put_codec_word(tail + layout.join_request_version_at, version);
+		rules_put_codec_word(tail + layout.join_request_version_at, word);
 	return layout.join_request_extra;
 }
 
@@ -1242,6 +1280,11 @@ unsigned network_rules_client_settings_version(unsigned joined, int hosting, uns
 	return hosting ? announce : joined;
 }
 
+int network_rules_lobby_needs_both_teams(int teams, int start_alone, long player_count)
+{
+	return teams && (!start_alone || player_count > 1);
+}
+
 unsigned network_rules_join_retry_version(unsigned joined, int hosting, unsigned long waited)
 {
 	struct network_rules_layout layout;
@@ -1252,6 +1295,21 @@ unsigned network_rules_join_retry_version(unsigned joined, int hosting, unsigned
 	newest = network_rules_layout_newest();
 	network_rules_layout(newest, &layout);
 	return layout.join_request_version_at >= 0 ? newest : 0;
+}
+
+int network_rules_join_request_word(unsigned version, uint8_t const *tail, int tail_size)
+{
+	struct network_rules_layout layout;
+
+	if (version == NETWORK_RULES_VERSION_UNKNOWN || !tail)
+		return -1;
+	network_rules_layout(version, &layout);
+	if (layout.join_request_version_at < 0 || tail_size != layout.join_request_extra ||
+		layout.join_request_version_at + 2 > tail_size)
+	{
+		return -1;
+	}
+	return (int)content_u16be(tail + layout.join_request_version_at);
 }
 
 int network_rules_join_request_refused(unsigned version, uint8_t const *tail, int tail_size)

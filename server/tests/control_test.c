@@ -1,22 +1,22 @@
 /*
 CONTROL_TEST.C
 
-Tests of the dedicated server's command lines (server/src/command_line.c)
+Tests of the dedicated server's command lines (port/linux/host/command_line.c)
 and its control API's requests, credentials, limits and log
 (server/platform/control_protocol.c), and its web admin page's sessions,
 checks, headers and files (server/platform/control_web.c, with the page's
 files as tools/embed_webui.py embeds them), Delta Control's roles, accounts
 and link (control_roles.c, control_accounts.c, control_link_protocol.c),
 and the server's playlists, game types and settings as text
-(server/src/server_config.c): well-formed input, malformed,
+(port/linux/host/server_config.c): well-formed input, malformed,
 oversized and cut-short input, and a few thousand random requests (built
 with AddressSanitizer and UndefinedBehaviorSanitizer where the compiler has
 them). Built and run by tools/test_server_control.py; exits nonzero on a
 failure.
 */
 
-#include "../src/command_line.h"
-#include "../src/server_config.h"
+#include "../../port/linux/host/command_line.h"
+#include "../../port/linux/host/server_config.h"
 #include "../../port/linux/src/server_names.h"
 #include "../platform/control_protocol.h"
 #include "../platform/control_web.h"
@@ -1603,6 +1603,24 @@ static void test_server_config(int rounds)
 	CHECK(!server_gametype_parse("score_limit = 50\n", 17, &gametype, error, sizeof(error)));
 	CHECK(!server_gametype_parse("base = \"oddball\"\nscore_limit = 100000\n", 38, &gametype, error, sizeof(error)));
 	CHECK(!server_gametype_parse("base = \"oddball\"\nnothing = 1\n", 29, &gametype, error, sizeof(error)));
+	/* (the starting grenades: a count of 0 to 4, kept as one more, or
+	"default"; written back as the number) */
+	{
+		const char *grenades = "base = \"slayer\"\n[items]\nfrag_grenades = 0\nplasma_grenades = 4\n";
+
+		CHECK(server_gametype_parse(grenades, strlen(grenades), &gametype, error, sizeof(error)) &&
+			gametype.set[SERVER_GAMETYPE_FRAG_GRENADES] && gametype.values[SERVER_GAMETYPE_FRAG_GRENADES] == 1 &&
+			gametype.values[SERVER_GAMETYPE_PLASMA_GRENADES] == 5);
+		CHECK(server_gametype_format(&gametype, "grenades", text, sizeof(text)) > 0 &&
+			strstr(text, "frag_grenades = 0\n") && strstr(text, "plasma_grenades = 4\n"));
+		grenades = "base = \"slayer\"\n[items]\nfrag_grenades = \"default\"\nplasma_grenades = \"2\"\n";
+		CHECK(server_gametype_parse(grenades, strlen(grenades), &gametype, error, sizeof(error)) &&
+			gametype.values[SERVER_GAMETYPE_FRAG_GRENADES] == 0 && gametype.values[SERVER_GAMETYPE_PLASMA_GRENADES] == 3);
+		grenades = "base = \"slayer\"\n[items]\nfrag_grenades = 5\n";
+		CHECK(!server_gametype_parse(grenades, strlen(grenades), &gametype, error, sizeof(error)));
+		grenades = "base = \"slayer\"\n[items]\nfrag_grenades = -1\n";
+		CHECK(!server_gametype_parse(grenades, strlen(grenades), &gametype, error, sizeof(error)));
+	}
 	CHECK(server_settings_parse("name = \"Friday\"\nmaximum_players = 16\n", 37, &settings, error, sizeof(error)));
 	CHECK(!server_settings_parse("maximum_players = 500\n", 22, &settings, error, sizeof(error)));
 	/* random text: never a crash, nor more than the buffers */
@@ -1730,7 +1748,7 @@ static void test_gametype_files(int rounds)
 
 /* ---------- Delta Control's link (control_link_protocol.c) */
 
-/* ---------- blocked names (server/blocked_names.txt) */
+/* ---------- blocked names (port/linux/host/blocked_names.txt) */
 
 /* a name written in ROT13 (as the list is, so this file prints no slurs)
 decoded; anything but ASCII letters as it is */
@@ -1762,8 +1780,8 @@ static void test_names(void)
 	size_t length = 0;
 	static const unsigned int empty[] = { 0 };
 
-	/* (the repository's list, beside this folder) */
-	snprintf(path, sizeof(path), "%.*s/../blocked_names.txt", slash ? (int)(slash - __FILE__) : 1,
+	/* (the repository's list, port/linux/host's) */
+	snprintf(path, sizeof(path), "%.*s/../../port/linux/host/blocked_names.txt", slash ? (int)(slash - __FILE__) : 1,
 		slash ? __FILE__ : ".");
 	file = fopen(path, "rb");
 	CHECK(file != NULL);
@@ -1798,6 +1816,30 @@ static void test_names(void)
 
 		CHECK(server_names_parse(bad, sizeof(bad) - 1) == 0);
 	}
+}
+
+/* the reserved names' words (server_names_has_word) */
+static void test_name_words(void)
+{
+	CHECK(server_names_has_word_text("BOT_SLAYER", "bot"));
+	CHECK(server_names_has_word_text("BOT_SERVER", "bot"));
+	CHECK(server_names_has_word_text("BOT_SERVER", "server"));
+	CHECK(server_names_has_word_text("[bot] Sarge", "bot"));
+	CHECK(server_names_has_word_text("Sarge (BOT)", "bot"));
+	CHECK(server_names_has_word_text("B0T", "bot"));
+	CHECK(server_names_has_word_text("bot7", "bot"));
+	CHECK(server_names_has_word_text("|BOT|", "bot"));
+	CHECK(server_names_has_word_text("SERV3R", "server"));
+	CHECK(server_names_has_word_text("The Server", "server"));
+	CHECK(server_names_has_word_text("\xef\xbc\xa2\xef\xbc\xaf\xef\xbc\xb4", "bot"));
+	CHECK(!server_names_has_word_text("Robot", "bot"));
+	CHECK(!server_names_has_word_text("Abbott", "bot"));
+	CHECK(!server_names_has_word_text("Bottle", "bot"));
+	CHECK(!server_names_has_word_text("R0B0T", "bot"));
+	CHECK(!server_names_has_word_text("Servers", "server"));
+	CHECK(!server_names_has_word_text("Observer", "server"));
+	CHECK(!server_names_has_word_text("", "bot"));
+	CHECK(!server_names_has_word_text("bot", ""));
 }
 
 /* a name (ASCII or UTF-8) as code points, against a name rule */
@@ -2356,6 +2398,225 @@ static void test_link_extras(int rounds)
 		CONTROL_PERMISSION_BAN);
 }
 
+/* matchmaking: the site's reservation in a poll, and its tickets */
+static void test_link_match(int rounds)
+{
+	static const char answer[] = "{\"commands\": [], \"match\": {\"id\": \"00112233445566778899aabbccddeeff\", "
+		"\"playlist\": \"team_slayer\", \"map\": \"bloodgulch\", \"game_type\": \"team_slayer\", \"teams\": true, "
+		"\"min_players\": 4, \"expires\": 1791168674, \"ticket_key\": "
+		"\"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a\", \"players\": ["
+		"{\"account\": \"0123456789abcdef0123456789abcdef\", \"slot\": 0, \"team\": 0, \"players\": 2, "
+		"\"kind\": \"profile\"}, "
+		"{\"account\": \"fedcba9876543210fedcba9876543210\", \"slot\": 1, \"team\": 1, \"kind\": \"guest\"}], "
+		"\"now\": 1791168600}, "
+		"\"match_done\": \"ffeeddccbbaa99887766554433221100\"}";
+	/* (RFC 8032's first test key: its seed, whose public key the answer names) */
+	static const uint8_t seed[32] = {
+		0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec, 0x2c, 0xc4,
+		0x44, 0x49, 0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19, 0x70, 0x3b, 0xac, 0x03, 0x1c, 0xae, 0x7f, 0x60 };
+	static const uint8_t server[8] = { 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef };
+	static struct control_link_poll poll;
+	struct control_link_ticket ticket, read;
+	uint8_t bytes[CONTROL_LINK_TICKET_BYTES];
+	char text[1400];
+	int index;
+
+	CHECK(control_link_parse_poll(answer, sizeof(answer) - 1, &poll) && poll.has_match && !poll.match_refused);
+	CHECK(!strcmp(poll.match.id, "00112233445566778899aabbccddeeff") && !strcmp(poll.match.map, "bloodgulch") &&
+		poll.match.teams && poll.match.minimum_players == 4 && poll.match.player_count == 2 &&
+		poll.match.players[0].players == 2 && poll.match.players[0].team == 0 && poll.match.players[1].players == 1 &&
+		poll.match.players[1].slot == 1 && poll.match.expires == 1791168674);
+	/* (newer sites: whose each slot is, and the site's clock) */
+	CHECK(poll.match.players[0].profile && !poll.match.players[1].profile && poll.match.site_time == 1791168600);
+	CHECK(!strcmp(poll.match_done, "ffeeddccbbaa99887766554433221100") && !poll.match_cancel[0]);
+	/* (a reservation that is not right is left out; the rest of the answer stands) */
+	snprintf(text, sizeof(text), "{\"commands\": [], \"match\": {\"id\": \"x\"}, \"match_cancel\": "
+		"\"00112233445566778899aabbccddeeff\"}");
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && !poll.has_match && poll.match_refused &&
+		!strcmp(poll.match_cancel, "00112233445566778899aabbccddeeff"));
+	snprintf(text, sizeof(text), "%s", answer);
+	memcpy(strstr(text, "\"slot\": 1"), "\"slot\": 0", 9);
+	CHECK(control_link_parse_poll(text, strlen(text), &poll) && !poll.has_match);
+	CHECK(control_link_parse_poll("{\"commands\": []}", 16, &poll) && !poll.has_match && !poll.match_refused);
+	/* tickets */
+	CHECK(control_link_parse_poll(answer, sizeof(answer) - 1, &poll) && poll.has_match);
+	memset(&ticket, 0, sizeof(ticket));
+	ticket.players = 2;
+	ticket.team = 0;
+	ticket.slot = 0;
+	ticket.issued = 1791168000;
+	ticket.expires = 1791168120;
+	memcpy(ticket.match, "\x00\x11\x22\x33\x44\x55\x66\x77\x88\x99\xaa\xbb\xcc\xdd\xee\xff", 16);
+	memcpy(ticket.server, server, 8);
+	memcpy(ticket.account, "\x01\x23\x45\x67\x89\xab\xcd\xef\x01\x23\x45\x67\x89\xab\xcd\xef", 16);
+	control_link_sign_ticket(&ticket, seed, bytes);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) ==
+		CONTROL_LINK_TICKET_GOOD && read.slot == 0 && read.players == 2 && read.team == 0 && read.profile);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdee", 1791168010, &read) ==
+		CONTROL_LINK_TICKET_OTHER_SERVER);
+	/* (a clock a little apart: taken up to CONTROL_LINK_TICKET_SKEW past) */
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168120 + CONTROL_LINK_TICKET_SKEW - 1,
+		&read) == CONTROL_LINK_TICKET_GOOD);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168120 + CONTROL_LINK_TICKET_SKEW,
+		&read) == CONTROL_LINK_TICKET_EXPIRED);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168000 - 301, &read) ==
+		CONTROL_LINK_TICKET_EXPIRED);
+	bytes[100] ^= 1;
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) ==
+		CONTROL_LINK_TICKET_NOT_SIGNED);
+	/* (another slot's account, and more players than reserved) */
+	ticket.slot = 1;
+	control_link_sign_ticket(&ticket, seed, bytes);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) ==
+		CONTROL_LINK_TICKET_NOT_RESERVED);
+	ticket.slot = 0;
+	ticket.players = 3;
+	control_link_sign_ticket(&ticket, seed, bytes);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) ==
+		CONTROL_LINK_TICKET_NOT_RESERVED);
+	ticket.players = 1;
+	ticket.match[0] ^= 1;
+	control_link_sign_ticket(&ticket, seed, bytes);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) ==
+		CONTROL_LINK_TICKET_OTHER_MATCH);
+	memcpy(bytes, "CMTX", 4);
+	CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) ==
+		CONTROL_LINK_TICKET_MALFORMED);
+	for (index = 0; index < rounds; index++)
+	{
+		int at;
+
+		for (at = 0; at < CONTROL_LINK_TICKET_BYTES; at++)
+			bytes[at] = (uint8_t)random_next();
+		if (index & 1)
+			memcpy(bytes, "CMTK\x01", 5);
+		CHECK(control_link_check_ticket(bytes, &poll.match, "s0123456789abcdef", 1791168010, &read) !=
+			CONTROL_LINK_TICKET_GOOD);
+	}
+}
+
+/* matchmaking: who gets how long for a ticket or a proof, and who is a
+no-show */
+static void test_match_admission(void)
+{
+	/* (a server as big as the match, 8 on 8: a joiner's own place is in the
+	game before its ticket comes, and is never counted against it) */
+	CHECK(!control_link_match_crowded(8, 1, 1, 8));
+	CHECK(!control_link_match_crowded(8, 8, 1, 1));
+	CHECK(!control_link_match_crowded(16, 16, 8, 8));
+	CHECK(!control_link_match_crowded(16, 9, 2, 1));
+	/* (full, and more ticketless players than open reserved places: some
+	are not the match's) */
+	CHECK(control_link_match_crowded(8, 8, 2, 1));
+	CHECK(control_link_match_crowded(8, 8, 1, 0));
+	/* (7 admitted on 8, a ticketless intruder in the last place: the 8th
+	player is shut out, so the intruder gets the short wait) */
+	CHECK(control_link_match_full(8, 8, 1));
+	CHECK(!control_link_match_full(8, 7, 1));
+	CHECK(!control_link_match_full(8, 8, 0));
+	CHECK(control_link_match_ticket_wait(0, 0, 0) == CONTROL_LINK_MATCH_TICKET_WAIT);
+	CHECK(control_link_match_ticket_wait(1, 0, 0) == CONTROL_LINK_MATCH_PLAYING_WAIT);
+	CHECK(control_link_match_ticket_wait(0, 1, 0) == CONTROL_LINK_MATCH_FULL_WAIT);
+	CHECK(control_link_match_ticket_wait(0, 1, 1) == CONTROL_LINK_MATCH_REFUSED_WAIT);
+	CHECK(control_link_match_ticket_wait(0, 0, 1) == CONTROL_LINK_MATCH_REFUSED_WAIT);
+	/* (the full wait outlasts a lost first ticket: the client sends it again
+	at half a second, three times, after WELCOME) */
+	CHECK(CONTROL_LINK_MATCH_FULL_WAIT < CONTROL_LINK_MATCH_TICKET_WAIT && CONTROL_LINK_MATCH_FULL_WAIT >= 5000);
+	/* (a profile's ticket: the proof gap is 10 s, so one lost proof is
+	never the end; a machine dropped before for no proof gets one gap) */
+	CHECK(control_link_match_identity_wait(0) >= 2 * 10000 + 5000);
+	CHECK(control_link_match_identity_wait(1) > 10000 && control_link_match_identity_wait(1) < control_link_match_identity_wait(0));
+	CHECK(control_link_match_pending(0, 0, 0, 10001, 0) == CONTROL_LINK_MATCH_PENDING_WAIT);
+	CHECK(control_link_match_pending(0, 0, 0, (unsigned int)CONTROL_LINK_MATCH_IDENTITY_WAIT, 0) == CONTROL_LINK_MATCH_PENDING_NOT_VERIFIED);
+	CHECK(control_link_match_pending(0, 0, 0, (unsigned int)CONTROL_LINK_MATCH_REFUSED_IDENTITY_WAIT, 1) ==
+		CONTROL_LINK_MATCH_PENDING_NOT_VERIFIED);
+	CHECK(control_link_match_pending(0, 1, 1, 5, 0) == CONTROL_LINK_MATCH_PENDING_ADMIT);
+	CHECK(control_link_match_pending(0, 1, 0, 5, 0) == CONTROL_LINK_MATCH_PENDING_OTHER_ACCOUNT);
+	/* (its slot taken by another machine meanwhile: dropped at once, even
+	verified) */
+	CHECK(control_link_match_pending(1, 0, 0, 0, 0) == CONTROL_LINK_MATCH_PENDING_SLOT_TAKEN);
+	CHECK(control_link_match_pending(1, 1, 1, 0, 0) == CONTROL_LINK_MATCH_PENDING_SLOT_TAKEN);
+	/* (no-shows: only after the whole wait, never for a player kept out) */
+	CHECK(control_link_match_no_show(0, 1, 0));
+	CHECK(!control_link_match_no_show(1, 1, 0));
+	CHECK(!control_link_match_no_show(0, 0, 0));
+	CHECK(!control_link_match_no_show(0, 1, 1));
+}
+
+/* the room as the server's wait notes it each frame, before anyone is
+dropped (server_matchmaking.c's note_room, then the drops) */
+static void room_frames(struct control_link_match_room *room, unsigned int *now, unsigned int milliseconds,
+	int maximum, int players, int unticketed, const int *open)
+{
+	int open_places = 0, slot;
+	unsigned int end = *now + milliseconds;
+
+	for (slot = 0; slot < CONTROL_LINK_MATCH_ROOM_SLOTS; slot++)
+		open_places += open[slot];
+	for (; *now < end; *now += 33)
+	{
+		int crowded = control_link_match_crowded(maximum, players, unticketed, open_places);
+
+		control_link_match_note_room(room, control_link_match_full(maximum, players, open_places), crowded, *now, open,
+			CONTROL_LINK_MATCH_ROOM_SLOTS);
+	}
+}
+
+static void test_match_room(void)
+{
+	struct control_link_match_room room;
+	int open[CONTROL_LINK_MATCH_ROOM_SLOTS];
+	unsigned int now = 100000;
+	int round;
+
+	/* (8 for 8, 7 in; the 8th, slot 7, joins without a ticket for the full
+	wait and is dropped: 5 s is no reason to spare anyone) */
+	memset(&room, 0, sizeof(room));
+	memset(open, 0, sizeof(open));
+	open[7] = 1;
+	room_frames(&room, &now, CONTROL_LINK_MATCH_FULL_WAIT, 8, 8, 1, open);
+	room_frames(&room, &now, 10000, 8, 7, 0, open);
+	CHECK(!control_link_match_kept_out(&room, 7));
+	CHECK(control_link_match_no_show(0, 1, control_link_match_kept_out(&room, 7)));
+	/* (and again: three spells of the full wait stay under the room's
+	limit; a fourth passes it, and only the place that was open is spared,
+	never the others) */
+	for (round = 0; round < 2; round++)
+	{
+		room_frames(&room, &now, CONTROL_LINK_MATCH_FULL_WAIT, 8, 8, 1, open);
+		room_frames(&room, &now, 10000, 8, 7, 0, open);
+	}
+	CHECK(!control_link_match_kept_out(&room, 7));
+	room_frames(&room, &now, CONTROL_LINK_MATCH_FULL_WAIT, 8, 8, 1, open);
+	CHECK(control_link_match_kept_out(&room, 7));
+	CHECK(!control_link_match_kept_out(&room, 6) && !control_link_match_kept_out(&room, 0));
+	/* (crowded: a mass join without tickets on a bigger server; those
+	machines are dropped at once, and the full game counts for nothing, the
+	whole wait long) */
+	memset(&room, 0, sizeof(room));
+	memset(open, 0, sizeof(open));
+	open[2] = open[3] = 1;
+	room_frames(&room, &now, 45000, 16, 16, 12, open);
+	CHECK(!control_link_match_kept_out(&room, 2) && !control_link_match_kept_out(&room, 3));
+	/* (an intruder holding the last place the whole wait: the player of
+	that place is spared, the others who never came are not) */
+	memset(&room, 0, sizeof(room));
+	memset(open, 0, sizeof(open));
+	open[5] = 1;
+	room_frames(&room, &now, 30000, 8, 8, 1, open);
+	CHECK(control_link_match_kept_out(&room, 5) && !control_link_match_kept_out(&room, 4));
+	/* (a gap between frames, as a stall: counted a second at most) */
+	memset(&room, 0, sizeof(room));
+	control_link_match_note_room(&room, 1, 0, 1000, open, CONTROL_LINK_MATCH_ROOM_SLOTS);
+	control_link_match_note_room(&room, 1, 0, 61000, open, CONTROL_LINK_MATCH_ROOM_SLOTS);
+	CHECK(room.held[5] == 1000);
+	/* (not full: the spell ends, the next starts from nothing) */
+	control_link_match_note_room(&room, 0, 0, 62000, open, CONTROL_LINK_MATCH_ROOM_SLOTS);
+	CHECK(room.last == 0);
+	control_link_match_note_room(&room, 1, 0, 90000, open, CONTROL_LINK_MATCH_ROOM_SLOTS);
+	CHECK(room.held[5] == 1000);
+}
+
 int main(int argc, char **argv)
 {
 	int rounds = argc > 1 ? atoi(argv[1]) : 5000;
@@ -2380,7 +2641,11 @@ int main(int argc, char **argv)
 	test_link(rounds);
 	test_roles_cache(rounds);
 	test_link_extras(rounds);
+	test_link_match(rounds / 10 + 1);
+	test_match_admission();
+	test_match_room();
 	test_names();
+	test_name_words();
 	test_name_rules();
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

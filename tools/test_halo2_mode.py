@@ -1,7 +1,7 @@
 """Halo 2 mode (port/linux/game/halo2_mode.c), an early look: off unless
 picked, compiled in only with HALO_HALO2, and every call the engine makes into
-it behind that define, so a build without it (configure.py --no-halo2, and
-every build but the 32-bit Linux one for now) compiles as it did. The mode is
+it behind that define, so a build without it (configure.py without --halo2)
+compiles as it did. The mode is
 listed in the setup screen's Play list and opens Halo 2's own front end
 (Project Ark's h2_menu.c, from the player's mainmenu.map), plays offline
 only, and writes no file: each Halo 2 level is made in memory
@@ -80,7 +80,8 @@ def test_halo3_is_a_mode_beside_halo2():
     lines = text.splitlines()
     entry = [number for number, line in enumerate(lines) if '"Halo 3 (early)"' in line]
     assert entry and all(guarded[number] for number in entry)
-    assert "halo3_files_folder(NULL" in lines[entry[0]]
+    # (its entry in the table of titles: its files found by halo3_files_folder)
+    assert "halo3_files_folder" in lines[entry[0]]
     mode = read(MODE)
     # (Halo 2's front end, rules and lighting stay Halo 2 mode's own)
     for gate in ("halo2_mode_game() == 2 && h2_menu_draw()", "halo2_mode_game() == 2 && !testing)\n\t\th2_menu_main_menu_update()",
@@ -94,13 +95,14 @@ def test_the_play_list_has_it_by_its_files():
     text = read(LAUNCHER)
     guarded = guarded_lines(text)
     lines = text.splitlines()
-    entry = [number for number, line in enumerate(lines) if '"Halo 2 (early)"' in line]
+    entry = [number for number, line in enumerate(lines) if '"Halo 2 (Beta)"' in line]
     assert entry and all(guarded[number] for number in entry)
-    assert "halo2_files_folder(NULL" in lines[entry[0]]
+    # (its entry in the table of titles: its files found by halo2_files_folder)
+    assert "halo2_files_folder" in lines[entry[0]]
 
 
 def test_offline_only():
-    assert "halo2_mode_remote_machine_refused()" in read(SERVER)
+    assert "halo2_mode_remote_machine_refused(" in read(SERVER)
     assert "halo2_mode_join_refused(" in read(CLIENT)
     text = read(MODE)
     assert "JOIN_FAILED_TITLE" in text and "platform_show_message" in text
@@ -130,9 +132,13 @@ def test_a_level_has_no_file_in_its_cache_slot():
     guarded = guarded_lines(text)
     lines = text.splitlines()
     # (its header the mode's, nothing copied, its reads the mode's)
-    for needle in ("halo2_mode_direct_header(cache_map_name", "halo2_mode_direct_read(", "direct_slot_release("):
+    # (through ark_direct.h, the calls it shares with Project Ark's mode:
+    # ARK_DIRECT_LEVELS is defined only with HALO_HALO2 or HALO_ARK)
+    direct = [stack for stack in guarded_lines(text.replace("ARK_DIRECT_LEVELS", "HALO_HALO2"))]
+    for needle in ("ark_direct_header(cache_map_name", "ark_direct_read(", "direct_slot_release("):
         found = [number for number, line in enumerate(lines) if needle in line]
-        assert found and all(guarded[number] for number in found), needle
+        assert found and all(direct[number] for number in found), needle
+    assert '#include "halo2_mode.h"' in read(ROOT / "port" / "linux" / "include" / "ark_direct.h")
 
 
 def test_the_map_list_has_its_maps():
@@ -172,5 +178,8 @@ def test_halo2_opens_its_own_front_end():
     assert "HALO2_HOOK_HUD_MENU()" in read(ROOT / "source" / "interface" / "hud.c")
 
 
-def test_the_64_bit_build_leaves_it_out_for_now():
-    assert re.search(r"halo2=False", read(LINUX64))
+def test_the_64_bit_builds_take_it_when_asked():
+    # (configure.py --halo2: the 64-bit Linux and macOS builds as the 32-bit
+    # one; off by default)
+    assert 'halo2=getattr(sln, "halo2", False)' in read(LINUX64)
+    assert 'halo2=getattr(sln, "halo2", False)' in read(ROOT / "tools" / "macos_build.py")

@@ -140,12 +140,16 @@ static boolean forge_halo3_palette_build(
 		char list[256], *entry, *rest = NULL;
 
 		snprintf(list, sizeof(list), "%s", getenv("HALO_H3_FORGE_RUN_TIME"));
-		for (entry = strtok_r(list, ";", &rest); entry; entry = strtok_r(NULL, ";", &rest))
+		/* (split by hand: strtok_r is not declared on every host the game builds on) */
+		for (entry = list; entry; entry = rest)
 		{
-			char *colon = strchr(entry, ':');
+			char *colon;
 			int minimum = 0, maximum = 0;
 			short k;
 
+			if ((rest = strchr(entry, ';')) != NULL)
+				*rest++ = 0;
+			colon = strchr(entry, ':');
 			if (!colon || sscanf(colon + 1, "%d:%d", &minimum, &maximum) != 2)
 				continue;
 			*colon = 0;

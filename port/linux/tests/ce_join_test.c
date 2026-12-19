@@ -3,7 +3,7 @@ CE_JOIN_TEST.C
 
 Tests our client's join of a Custom Edition 1.0.10 server
 (port/linux/src/ce_join.c, ce_reader.c, ce_map_checksum.c) against our
-dedicated server's side of the wire (server/platform/ce_transport.c,
+dedicated server's side of the wire (port/linux/host/ce_transport.c,
 ce_messages.c), with a stand-in for the server's game that takes or
 refuses joins as server_ce.c does, in one process on a made-up clock with
 packets lost on the way. Also the known values from our captures of
@@ -16,7 +16,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "../src/ce_join.h"
 #include "../src/ce_map_checksum.h"
-#include "../../../server/platform/ce_transport.h"
+#include "../host/ce_transport.h"
 
 #include <math.h>
 #include <netinet/in.h>

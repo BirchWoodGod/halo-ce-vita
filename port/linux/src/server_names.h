@@ -3,11 +3,10 @@ SERVER_NAMES.H
 
 The blocked names: the dedicated server's (sv_name_filter, server/docs/
 settings.md: the list file, blocked_names.txt in the data folder,
-server/blocked_names.txt in the repository, the same list the ChupathingyCE
+port/linux/host/blocked_names.txt in the repository, the same list the ChupathingyCE
 site uses) and the game lists' (browser.c: the site's /v1/blocked-names,
 else the built-in copy), and whether a name is on one. Plain C, with no game
-types, so the same unit is built into the game, the server and the tests
-(server/tests/control_test.c, port/linux/tests/game_list_rules_test.c).
+types, so the same unit is built into the game and the server.
 
 The list's words are written in ROT13 and decoded as it is read. A name is
 compared as its key, exactly as the site compares it: lower case, accents
@@ -103,5 +102,18 @@ int server_names_rule_key_text(const char *text, char *key, size_t size);
 rule (its text, ASCII or UTF-8) names: their keys the same, and not empty.
 1, else 0 */
 int server_names_rule_matches(const char *rule, const unsigned int *characters, int count);
+
+/* the dedicated server's reserved names (server/docs/settings.md, Reserved
+names): whether a name (count characters, as Unicode code points) has word
+in it as a word of its own (word: lower case a-z). The name is folded as
+the blocked names' key folds it (lower case, accents dropped, look-alike
+letters read as Latin), a digit or sign followed by a letter read as the
+letter it stands for ("B0T": "bot"), and split into words at anything that
+is not a letter, so "BOT_SLAYER", "[bot] Sarge" and "B0T" have "bot" and
+"Robot" and "Abbott" don't. 1, else 0 */
+int server_names_has_word(const unsigned int *characters, int count, const char *word);
+
+/* the same, for a name in ASCII or UTF-8 */
+int server_names_has_word_text(const char *text, const char *word);
 
 #endif

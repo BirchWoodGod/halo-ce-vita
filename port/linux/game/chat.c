@@ -39,9 +39,22 @@ settings (chat.enabled, chat.show, the filter, mutes) decide the rest, as for
 Delta's lines. An OpenCE machine's line
 passes the same checks as a Delta machine's (the budget, the text, the mute,
 the host's mode and filter), and a refusal is told it as the host's notice.
-Text goes to OpenCE as printable ASCII (delta_chat_bridge_to_ascii), at
-most 63 characters. A message of the wrong size is dropped, said in the log
+Text goes to OpenCE as UTF-8 where the other side takes it (their network
+version 45: a client that offered join bit 14, a host whose settings set
+their UTF-8 flag), else as printable ASCII (delta_chat_bridge_to_ascii); at
+most 63 bytes either way. Their text comes as UTF-8, checked
+(delta_chat_bridge_clean_utf8). A message of the wrong size is dropped, said in the log
 once.
+
+Between a network game's rounds, in its lobby, OpenCE's builds of
+2026-12-14 on chat with three kinds of their own (108 to 110: the same
+entries, a line's player its place in the network game's list, over the
+sender's stream; network_distributed.c's network_distributed_lobby_*). The
+bridge takes them the same way: a host of ours tells its OpenCE machines its
+settings there every few seconds and sends them the lobby's lines, and takes
+theirs; a client of ours with an OpenCE host says and hears the lobby's lines
+once the host's settings came. Written from OpenCE's wire format (chester's
+and Guven's, OpenCE PR #904).
 
 debug.chat_test runs a script of lines, for the automated tests.
 
@@ -63,6 +76,7 @@ keeps fewer lines. HALO_CONSOLE_NO_CHAT leaves all of it out.
 #include "cseries.h"
 #include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
+#include "cutscene/cinematics.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/players.h"
@@ -82,6 +96,7 @@ keeps fewer lines. HALO_CONSOLE_NO_CHAT leaves all of it out.
 #include "halo_keyboard.h"
 #include "network_coop.h"
 #include "network_distributed.h"
+#include "networking/opence_wire.h"
 #include "opence_welcome.h"
 #include "../src/delta_chat.h"
 #include "../src/delta_chat_bridge.h"
@@ -89,6 +104,7 @@ keeps fewer lines. HALO_CONSOLE_NO_CHAT leaves all of it out.
 #include "../src/delta_moderation.h"
 
 #include "chat.h"
+#include "lua_sapp.h"
 #ifdef HALO_GAME_BROWSER
 #include "../src/ui_overlay.h"
 #include "lobby_screen.h"
@@ -145,10 +161,12 @@ enum
 	OpenCE's host does: one that joined since learns them) */
 	BRIDGE_CONFIG_TIME = 3000,
 	/* the server's lines kept in the chat, a host's notices and Delta's
-	server lines alike: the same line again within this long
-	(milliseconds) is left out, of the last few (a screen of notices sent
-	each second, or a host that sends a line both ways) */
-	NOTICE_REPEAT_TIME = 15000,
+	server lines alike: the same line again within this long of its last
+	coming (milliseconds) is left out, of the last few (a host that sends
+	a line both ways, or a screen of notices sent each second); one the
+	host repeats on purpose, further apart, shows each time (game issue
+	#1530) */
+	NOTICE_REPEAT_TIME = 2000,
 	NOTICE_RECENT = 8,
 };
 
@@ -236,6 +254,10 @@ static struct
 	/* a dedicated server's welcome (empty: none), and the machines sent it
 	since their player joined */
 	char host_welcome[DELTA_WIRE_CHAT_TEXT_SIZE + 1];
+	/* the welcome reaches every player (a dedicated server's
+	welcome_everyone): OpenCE players as the host's notice even while their
+	chat is off, the OpenCE line's own text in its place when one is set */
+	boolean host_welcome_everyone;
 #ifdef CHAT_HOST
 	boolean welcomed[MACHINES];
 	struct delta_chat_filter host_filter;
@@ -266,6 +288,18 @@ static struct
 	struct delta_chat_bridge_budget bridge_budgets[MACHINES];
 #endif
 	boolean bridge_logged;
+	/* ... in the lobby between rounds (108 to 110): a client's host's
+	settings there (none till they come) and the machine running the game
+	(-1 not said); the host's settings each OpenCE machine was last sent
+	there, and when */
+	boolean lobby_known;
+	int lobby_flags;
+	int lobby_host_machine;
+#ifdef CHAT_HOST
+	boolean lobby_sent[MACHINES];
+	int lobby_sent_flags[MACHINES];
+	unsigned long lobby_sent_time[MACHINES];
+#endif
 	/* the server's lines put in the chat lately (their fingerprints, and
 	when) */
 	delta_u32 notice_fingerprints[NOTICE_RECENT];
@@ -361,6 +395,35 @@ static struct network_game *chat_game(void)
 /* the part this copy plays (as delta_peer_game_role: 1 a client, 2 the
 host, 0 none): Delta's, or, with no Delta session (Delta off, or not
 started), the game's own in a network game, for OpenCE's chat */
+/* (OpenCE's lobby chat) this copy hosts a network game, or joined one,
+between its rounds: in its lobby, or loading the next */
+static boolean lobby_hosting(void)
+{
+	return global_network_game_server_get() != NULL && network_distributed_between_rounds();
+}
+
+static boolean lobby_joined(void)
+{
+	return global_network_game_server_get() == NULL && global_network_game_client_get() != NULL &&
+		network_distributed_between_rounds();
+}
+
+/* (OpenCE's UTF-8 chat, network version 45) the host's: whether an
+OpenCE machine offered it in its join (join bit 14), so its lines go to it as
+UTF-8, else as ASCII; a client's: whether its host's settings, the round's or
+the lobby's, take it, so its lines go up as UTF-8, else as ASCII */
+#ifdef CHAT_HOST
+static boolean bridge_machine_utf8(short machine)
+{
+	return machine >= 0 && opence_wire_host_machine_utf8_chat(machine);
+}
+#endif
+
+static boolean bridge_host_utf8(void)
+{
+	return ((lobby_joined() ? chat.lobby_flags : chat.bridge_flags) & DELTA_CHAT_BRIDGE_UTF8) != 0;
+}
+
 static int chat_role(void)
 {
 	int role = delta_peer_game_role();
@@ -372,6 +435,12 @@ static int chat_role(void)
 		else if (game_connection() == _game_connection_network_client)
 			role = 1;
 	}
+	/* (and in the lobby, with no Delta session: an OpenCE host's, its chat
+	there OpenCE's lobby chat) */
+	if (!role && lobby_hosting())
+		role = 2;
+	else if (!role && lobby_joined())
+		role = 1;
 	return role;
 }
 
@@ -485,9 +554,9 @@ static void filter_read(void)
 #endif
 }
 
-/* whether the server's line was put in the chat within NOTICE_REPEAT_TIME
-(its text, spaces at either end left out); if not, it is noted as put there
-now */
+/* whether the server's line came within NOTICE_REPEAT_TIME of its last
+coming (its text, spaces at either end left out): a burst of the same line
+shows once, however long it goes on; either way, it is noted as come now */
 static boolean server_line_repeated(char const *text, int length)
 {
 	unsigned long now = system_milliseconds();
@@ -507,6 +576,7 @@ static boolean server_line_repeated(char const *text, int length)
 		if (chat.notice_times[index] && chat.notice_fingerprints[index] == fingerprint &&
 			now - chat.notice_times[index] < NOTICE_REPEAT_TIME)
 		{
+			chat.notice_times[index] = now ? now : 1;
 			return TRUE;
 		}
 	}
@@ -531,6 +601,17 @@ static void line_heard(struct delta_wire_chat_line const *line)
 	short machine = line->speaker_machine == DELTA_WIRE_NO_MACHINE ? NONE : line->speaker_machine;
 	int blocked;
 
+	/* (debug.chat_test, the automated tests' alone: each line heard said in
+	the log, where it was heard; nothing said is written down otherwise) */
+	{
+		char const *script = config_string("debug.chat_test");
+
+		if (script && script[0])
+		{
+			platform_log("chat test: heard %s%.*s: %.*s", network_distributed_between_rounds() ? "(lobby) " : "",
+				(int)line->name_length, line->name, (int)line->length, line->text);
+		}
+	}
 	/* (the server monitor counts every line heard, and keeps the server's) */
 	net_monitor_chat(!server ? 0 : line->kind == _delta_chat_kind_server ? 1 : 2, line->length,
 		server ? line->text : NULL);
@@ -643,6 +724,8 @@ static void bridge_send(short machine, struct delta_chat_bridge_line const *line
 		(word)sizeof(message));
 }
 
+static void bridge_lobby_send(short machine, struct delta_chat_bridge_line const *line);
+
 /* (the host) its notice to an OpenCE machine: the text alone */
 static void bridge_notice(short machine, char const *text)
 {
@@ -650,7 +733,11 @@ static void bridge_notice(short machine, char const *text)
 
 	csmemset(&line, 0, sizeof(line));
 	line.flags = DELTA_CHAT_BRIDGE_NOTICE;
-	if (delta_chat_bridge_to_ascii(text, (int)strlen(text), line.text))
+	if (!delta_chat_bridge_text_for(text, (int)strlen(text), bridge_machine_utf8(machine), line.text))
+		return;
+	if (lobby_hosting())
+		bridge_lobby_send(machine, &line);
+	else
 		bridge_send(machine, &line);
 }
 
@@ -675,12 +762,16 @@ static short bridge_player(long list_index)
 /* (the host) a line routed to a machine that takes OpenCE's: a player's
 line from their player, the host's own (server, system) as its notice;
 nothing while its chat is off for OpenCE */
+static boolean bridge_lobby_line(short machine, struct delta_wire_chat_line const *line);
+
 static boolean bridge_line(short machine, struct delta_wire_chat_line const *line)
 {
 	struct delta_chat_bridge_line out;
 	boolean server = line->kind == _delta_chat_kind_server || line->kind == _delta_chat_kind_system;
 	short player;
 
+	if (lobby_hosting())
+		return bridge_lobby_line(machine, line);
 	if (!bridge_hosting() || !bridge_machine(machine) || !(bridge_host_flags() & DELTA_CHAT_BRIDGE_ALLOWED))
 		return FALSE;
 	csmemset(&out, 0, sizeof(out));
@@ -694,7 +785,7 @@ static boolean bridge_line(short machine, struct delta_wire_chat_line const *lin
 		out.player = (unsigned char)player;
 		out.flags = (unsigned char)delta_chat_bridge_flags(line->scope);
 	}
-	if (!delta_chat_bridge_to_ascii(line->text, line->length, out.text))
+	if (!delta_chat_bridge_text_for(line->text, line->length, bridge_machine_utf8(machine), out.text))
 		return FALSE;
 	bridge_send(machine, &out);
 	return TRUE;
@@ -741,6 +832,89 @@ static void bridge_host_frame(void)
 			chat.bridge_sent[index] = FALSE;
 			csmemset(&chat.bridge_budgets[index], 0, sizeof(chat.bridge_budgets[index]));
 		}
+	}
+}
+
+/* ---------- the host's side of OpenCE's lobby chat (108 to 110) */
+
+/* (the host, in the lobby) a line to one machine as OpenCE's lobby line */
+static void bridge_lobby_send(short machine, struct delta_chat_bridge_line const *line)
+{
+	unsigned char entry[DELTA_CHAT_BRIDGE_LINE_SIZE];
+
+	delta_chat_bridge_write_line(entry, line);
+	network_distributed_lobby_send(machine, DELTA_CHAT_BRIDGE_LOBBY_DOWN, entry, (int)sizeof(entry));
+}
+
+/* (the host, in the lobby) a line routed to an OpenCE machine there: a
+player's from their place in the network game's list (the speaker's own,
+in Delta's line), marked as the host's player's when it plays here; the
+host's own as its notice */
+static boolean bridge_lobby_line(short machine, struct delta_wire_chat_line const *line)
+{
+	struct delta_chat_bridge_line out;
+	boolean server = line->kind == _delta_chat_kind_server || line->kind == _delta_chat_kind_system;
+
+	if (!bridge_machine(machine) || !(bridge_host_flags() & DELTA_CHAT_BRIDGE_ALLOWED))
+		return FALSE;
+	csmemset(&out, 0, sizeof(out));
+	if (server)
+		out.flags = DELTA_CHAT_BRIDGE_NOTICE;
+	else
+	{
+		if (line->speaker_player == 255 || line->speaker_player >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+			return FALSE;
+		out.player = line->speaker_player;
+		out.flags = (unsigned char)delta_chat_bridge_flags(line->scope);
+		if (line->speaker_machine == network_game_client_get_local_machine_index())
+			out.flags |= DELTA_CHAT_BRIDGE_HOST;
+	}
+	if (!delta_chat_bridge_text_for(line->text, line->length, bridge_machine_utf8(machine), out.text))
+		return FALSE;
+	bridge_lobby_send(machine, &out);
+	return TRUE;
+}
+
+/* (the host, each frame in the lobby) its settings told each OpenCE
+machine of the network game as they change and each
+DELTA_CHAT_BRIDGE_LOBBY_CONFIG_TIME, with the machine it plays on; a machine
+gone forgotten */
+static void bridge_lobby_host_frame(void)
+{
+	struct network_game *game = lobby_hosting() ? chat_game() : NULL;
+	boolean present[MACHINES];
+	int flags = bridge_host_flags();
+	unsigned long now = system_milliseconds();
+	short local = network_game_client_get_local_machine_index();
+	long index;
+
+	csmemset(present, 0, sizeof(present));
+	for (index = 0; game && index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		short machine = game->players[index].machine_index;
+		unsigned char entry[DELTA_CHAT_BRIDGE_CONFIG_SIZE];
+
+		if (!network_player_is_valid(&game->players[index]) || machine < 0 || machine >= MACHINES ||
+			present[machine] || !bridge_machine(machine))
+		{
+			continue;
+		}
+		present[machine] = TRUE;
+		if (chat.lobby_sent[machine] && chat.lobby_sent_flags[machine] == flags &&
+			now - chat.lobby_sent_time[machine] < DELTA_CHAT_BRIDGE_LOBBY_CONFIG_TIME)
+		{
+			continue;
+		}
+		chat.lobby_sent[machine] = TRUE;
+		chat.lobby_sent_flags[machine] = flags;
+		chat.lobby_sent_time[machine] = now;
+		delta_chat_bridge_write_config_host(entry, flags, local);
+		network_distributed_lobby_send(machine, DELTA_CHAT_BRIDGE_LOBBY_CONFIG, entry, (int)sizeof(entry));
+	}
+	for (index = 0; index < MACHINES; index++)
+	{
+		if (!present[index])
+			chat.lobby_sent[index] = FALSE;
 	}
 }
 
@@ -795,6 +969,10 @@ static int host_line(int machine_index, int scope, char const *text, int length)
 
 	if (player == NONE)
 		return _delta_chat_refused_off;
+	/* the dedicated server's Lua scripts' EVENT_CHAT, and their commands (a
+	line beginning with a slash or a backslash, which nobody hears): lua_sapp.c */
+	if (!lua_sapp_chat(player, scope, text, length))
+		return _delta_chat_refused_none;
 	if (chat.host_filtering)
 		blocked = delta_chat_filter_check(&chat.host_filter, text, length, NULL, 0) > 0;
 	reason = delta_chat_host_decide(chat.host_mode, scope, teams, FALSE, blocked);
@@ -886,8 +1064,18 @@ static void host_welcome(void)
 			started, unless its chat is off) */
 			else if (bridge_hosting() && bridge_machine((short)index))
 			{
-				if (bridge_host_flags() & DELTA_CHAT_BRIDGE_ALLOWED)
+				if (!chat.host_welcome_everyone)
+				{
+					if (bridge_host_flags() & DELTA_CHAT_BRIDGE_ALLOWED)
+						bridge_notice((short)index, chat.host_welcome);
+				}
+				/* (welcome_everyone: the OpenCE line's text, when set, in
+				place of the welcome; none here when that line goes anyway,
+				host_opence_welcome) */
+				else if (!chat.opence_welcome_text[0])
 					bridge_notice((short)index, chat.host_welcome);
+				else if (!chat_host_opence_welcome())
+					bridge_notice((short)index, chat.opence_welcome_text);
 				chat.welcomed[index] = TRUE;
 			}
 		}
@@ -990,6 +1178,16 @@ void chat_host_set_welcome(char const *text)
 char const *chat_host_welcome(void)
 {
 	return chat.host_welcome;
+}
+
+void chat_host_set_welcome_everyone(int everyone)
+{
+	chat.host_welcome_everyone = everyone != 0;
+}
+
+int chat_host_welcome_everyone(void)
+{
+	return chat.host_welcome_everyone;
 }
 
 void chat_host_set_opence_welcome(int on, char const *text)
@@ -1233,6 +1431,11 @@ static void bridge_up(long machine_index, void const *entry, int size)
 chat, and its settings allowing it */
 static boolean bridge_client(void)
 {
+	if (lobby_joined())
+	{
+		return !delta_peer_game_chat_ready() && !delta_capability_disabled(_delta_capability_chat) &&
+			delta_chat_bridge_client_allowed(chat.lobby_known, chat.lobby_flags);
+	}
 	return game_connection() == _game_connection_network_client && game_in_progress() &&
 		!delta_peer_game_chat_ready() && !delta_capability_disabled(_delta_capability_chat) &&
 		delta_chat_bridge_client_allowed(chat.bridge_known, chat.bridge_flags);
@@ -1316,6 +1519,126 @@ void chat_bridge_message(long machine_index, int type, void const *entry, int si
 	}
 }
 
+#ifdef CHAT_HOST
+/* (the host, in the lobby) an OpenCE machine's lobby line: its player, by
+their place in the network game's list, one of that machine's; then checked
+and routed as its round's lines are (bridge_up) */
+static void bridge_lobby_up(long machine_index, void const *entry, int size)
+{
+	struct network_game *game = chat_game();
+	struct delta_chat_bridge_line line;
+	unsigned long now = system_milliseconds();
+	short machine = (short)machine_index;
+	int length, scope, reason, paused = 0;
+
+	if (!lobby_hosting() || !game || machine_index < 0 || machine_index >= MACHINES || !bridge_machine(machine))
+		return;
+	if (!delta_chat_bridge_read_line((unsigned char const *)entry, size, &line))
+		return;
+	if (line.player >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS || !network_player_is_valid(&game->players[line.player]) ||
+		game->players[line.player].machine_index != machine_index)
+	{
+		bridge_malformed(machine_index, DELTA_CHAT_BRIDGE_LOBBY_UP);
+		return;
+	}
+	length = (int)strlen(line.text);
+	scope = delta_chat_bridge_scope(line.flags);
+	if (scope == _delta_chat_scope_team && !game_teams(game))
+		scope = _delta_chat_scope_all;
+	if (!(bridge_host_flags() & DELTA_CHAT_BRIDGE_ALLOWED))
+		reason = _delta_chat_refused_off;
+	else if (delta_peer_game_chat_muted(machine))
+		reason = _delta_chat_refused_muted;
+	else if (delta_wire_chat_text_valid(line.text, length, DELTA_WIRE_CHAT_SAY_CHARACTERS) < 0)
+		reason = _delta_chat_refused_bad_text;
+	else
+	{
+		reason = delta_chat_bridge_take(&chat.bridge_budgets[machine], now, (delta_u32)chat_host_cooldown() * 1000u,
+			line.text, length, &paused);
+		if (!reason)
+			reason = host_line(machine, scope, line.text, length);
+	}
+	if (reason)
+	{
+		bridge_notice(machine, refusal_text(reason, scope, paused));
+		return;
+	}
+	delta_chat_bridge_said(&chat.bridge_budgets[machine], now, line.text, length);
+}
+#endif
+
+/* (a client, in the lobby) the host's lobby line, or its notice, heard as
+Delta's: its speaker from the network game's list, by their place in it */
+static void bridge_lobby_down(void const *entry, int size)
+{
+	struct network_game *game = chat_game();
+	struct delta_chat_bridge_line in;
+	struct delta_wire_chat_line line;
+
+	if (!lobby_joined() || !game || delta_peer_game_chat_ready() || delta_capability_disabled(_delta_capability_chat) ||
+		!delta_chat_bridge_read_line((unsigned char const *)entry, size, &in))
+	{
+		return;
+	}
+	csmemset(&line, 0, sizeof(line));
+	line.speaker_machine = DELTA_WIRE_NO_MACHINE;
+	line.speaker_player = 255;
+	if (in.flags & DELTA_CHAT_BRIDGE_NOTICE)
+		line.kind = _delta_chat_kind_system;
+	else
+	{
+		struct network_player const *player;
+
+		if (in.player >= HALO_PORT_MAXIMUM_NETWORK_PLAYERS || !network_player_is_valid(&game->players[in.player]))
+			return;
+		player = &game->players[in.player];
+		line.kind = _delta_chat_kind_player;
+		line.scope = (unsigned char)delta_chat_bridge_scope(in.flags);
+		if (player->machine_index >= 0 && player->machine_index < MACHINES)
+			line.speaker_machine = (unsigned char)player->machine_index;
+		line.speaker_player = in.player;
+		line.name_length = wide_to_utf8(player->name, NUMBEROF(player->name), line.name, (int)sizeof(line.name));
+	}
+	line.length = (int)strlen(in.text);
+	csmemcpy(line.text, in.text, line.length);
+	line_heard(&line);
+}
+
+void chat_bridge_lobby_message(long machine_index, int type, void const *entry, int size)
+{
+	switch (type)
+	{
+#ifdef CHAT_HOST
+	case DELTA_CHAT_BRIDGE_LOBBY_UP:
+		if (machine_index != NONE)
+			bridge_lobby_up(machine_index, entry, size);
+		break;
+#endif
+	case DELTA_CHAT_BRIDGE_LOBBY_DOWN:
+		if (machine_index == NONE)
+			bridge_lobby_down(entry, size);
+		break;
+	case DELTA_CHAT_BRIDGE_LOBBY_CONFIG:
+		if (machine_index == NONE && lobby_joined())
+		{
+			int flags = delta_chat_bridge_read_config((unsigned char const *)entry, size);
+
+			if (flags >= 0)
+			{
+				if (!chat.lobby_known || flags != chat.lobby_flags)
+					platform_log("chat: the host's OpenCE lobby chat is %s", flags & DELTA_CHAT_BRIDGE_ALLOWED ? "on" :
+						"off");
+				chat.lobby_known = TRUE;
+				chat.lobby_flags = flags;
+				chat.lobby_host_machine = delta_chat_bridge_read_config_host((unsigned char const *)entry, size);
+			}
+		}
+		break;
+	default:
+		break;
+	}
+}
+
 /* (a client) the host's console notice as a system line too, as an OpenCE
 host's own players see it in their chat: any host's, one with Delta's chat
 too (a dedicated server of ours, or one built on it, may send its welcome
@@ -1355,14 +1678,33 @@ static boolean bridge_say(short scope, char const *text, int length)
 {
 	struct bridge_message message;
 	struct delta_chat_bridge_line line;
-	long player = local_player_get_player_index(local_player_get_next(NONE));
+	long player;
+
+	/* (in the lobby: OpenCE's lobby line, from this machine's first player
+	of the network game's list, by their place in it) */
+	if (lobby_joined())
+	{
+		unsigned char entry[DELTA_CHAT_BRIDGE_LINE_SIZE];
+
+		player = machine_player(chat_game(), network_game_client_get_local_machine_index());
+		if (player == NONE || player > 255)
+			return FALSE;
+		csmemset(&line, 0, sizeof(line));
+		line.player = (unsigned char)player;
+		line.flags = (unsigned char)delta_chat_bridge_flags(scope);
+		if (!delta_chat_bridge_text_for(text, length, bridge_host_utf8(), line.text))
+			return FALSE;
+		delta_chat_bridge_write_line(entry, &line);
+		return network_distributed_lobby_send(NONE, DELTA_CHAT_BRIDGE_LOBBY_UP, entry, (int)sizeof(entry)) > 0;
+	}
+	player = local_player_get_player_index(local_player_get_next(NONE));
 
 	if (player == NONE)
 		return FALSE;
 	csmemset(&line, 0, sizeof(line));
 	line.player = distributed_player_to_byte(player);
 	line.flags = (unsigned char)delta_chat_bridge_flags(scope);
-	if (!delta_chat_bridge_to_ascii(text, length, line.text))
+	if (!delta_chat_bridge_text_for(text, length, bridge_host_utf8(), line.text))
 		return FALSE;
 	csmemset(&message, 0, sizeof(message));
 	delta_chat_bridge_write_line(message.entry, &line);
@@ -1505,7 +1847,7 @@ static boolean command(char const *text, int length, int role)
 	}
 #endif
 	(void)role;
-	note("Only the host can mute players; the chat log (H) mutes one for you");
+	note("Only the host can mute players. Mute one for yourself in the chat log.");
 	return TRUE;
 }
 
@@ -1760,6 +2102,19 @@ static short quick_lines(char lines[MAXIMUM_QUICK][QUICK_SIZE])
 	return count;
 }
 
+/* whether the Shadowrun prototype's buy menu or item wheel is up for the
+first player: the chat's keys and the d-pad are its (shadowrun_buy_menu.c) */
+static boolean chat_shadowrun_menu_up(void)
+{
+#if defined(HALO_MAP_LIST) && (!defined(HALO_CONSOLE_NO_STUBBS) || defined(HALO_SHADOWRUN_XBOX))
+	extern boolean shadowrun_buy_menu_takes_input(short local_player_index);
+
+	return shadowrun_buy_menu_takes_input(0);
+#else
+	return FALSE;
+#endif
+}
+
 static void quick_buttons(void)
 {
 	struct gamepad_state const *pad;
@@ -1771,7 +2126,30 @@ static void quick_buttons(void)
 	if (!input_has_gamepad(controller) || !(pad = input_get_gamepad_state(controller)))
 		return;
 	up = pad->buttons[_gamepad_binary_button_dpad_up] == 1;
+#ifndef HALO_CONSOLE_NO_FORGE
+	/* (a Forge session's player's d-pad up is its monitor and Spartan
+	button: forge.c) */
+	{
+		extern boolean forge_takes_dpad_up(short gamepad_index);
+
+		if (forge_takes_dpad_up(controller))
+			up = FALSE;
+	}
+#endif
 	down = pad->buttons[_gamepad_binary_button_dpad_down] == 1;
+#if defined(HALO_MAP_LIST) && (!defined(HALO_CONSOLE_NO_STUBBS) || defined(HALO_SHADOWRUN_XBOX))
+	/* (the Shadowrun prototype's buy menu and item wheel take the d-pad:
+	shadowrun_buy_menu.c) */
+	{
+		extern boolean shadowrun_buy_menu_takes_input(short local_player_index);
+
+		if (shadowrun_buy_menu_takes_input(controller))
+		{
+			up = down = FALSE;
+			chat.quick_shown = FALSE;
+		}
+	}
+#endif
 	if (chat.quick_shown && system_milliseconds() - chat.quick_time > QUICK_TIME)
 		chat.quick_shown = FALSE;
 	if (!up && !down)
@@ -1925,6 +2303,12 @@ void chat_update(void)
 	/* (a client's OpenCE host tells its settings again in each game) */
 	if (game_connection() != _game_connection_network_client || !game_in_progress())
 		chat.bridge_known = FALSE;
+	/* (and its lobby's settings in each lobby) */
+	if (!lobby_joined())
+	{
+		chat.lobby_known = FALSE;
+		chat.lobby_host_machine = -1;
+	}
 #ifdef CHAT_HOST
 	if (role == 2)
 	{
@@ -1932,6 +2316,7 @@ void chat_update(void)
 		host_welcome();
 		host_opence_welcome();
 		bridge_host_frame();
+		bridge_lobby_host_frame();
 	}
 #endif
 	if (role == 1)
@@ -2004,7 +2389,7 @@ void chat_update(void)
 			typing_keys();
 		else if (chat.log_open)
 			log_keys();
-		else if (ui_widgets_take_input())
+		else if (ui_widgets_take_input() || chat_shadowrun_menu_up())
 		{
 			/* (a menu's input: the pause menu's and Game Setup's rows are
 			moved through with the d-pad and the arrow keys, the quick
@@ -2365,6 +2750,17 @@ void chat_draw(short local_player_index)
 	area.y0 = (short)(window.y0 - render.camera.viewport_bounds.y0);
 	area.y1 = (short)(window.y1 - render.camera.viewport_bounds.y0);
 	bottom = (short)(area.y1 - CHAT_ABOVE_BOTTOM);
+	/* (network co-op draws them through cinematics, hud_draw_screen: kept
+	above the letterbox's bottom bar, an eighth of the view at its fullest,
+	which is drawn over the HUD) */
+	if (cinematic_in_progress() && cinematic_globals && cinematic_globals->letterbox_amount > 0.f)
+	{
+		real viewport_height = (real)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+		short above_bar = (short)(viewport_height - cinematic_globals->letterbox_amount * 0.125f * viewport_height - 1.f);
+
+		if (bottom > above_bar)
+			bottom = above_bar;
+	}
 	/* (drawn CHAT_SCALE times the size about the lines' lower left: laid
 	out over the area as it is before the scale) */
 	anchor_x = (real)area.x0;
@@ -2704,6 +3100,41 @@ void chat_draw_overlay(float left, float top, float right, float bottom)
 		bottom = entry_top - OVERLAY_ENTRY_GAP;
 		shown++;
 	}
+}
+#endif
+
+#if defined(HALO_SERVER_BOTS) && defined(CHAT_HOST)
+/* (a dedicated server's bots, server_bots_hooks.h) a line said by the one
+player of one of the host's virtual machines, to everyone, as its own line
+goes (every Delta machine, and OpenCE's while its chat is bridged, shows it
+as that player's). The server's own: not the players' filter or the Lua
+scripts' chat event, which are for what people say. 1 if it went */
+int chat_virtual_player_say(int machine_index, char const *text)
+{
+	struct network_game *game = chat_game();
+	long player = game ? machine_player(game, machine_index) : NONE;
+	boolean teams = game_teams(game);
+	struct delta_wire_chat_line line;
+	int length;
+
+	if (player == NONE || !text || delta_peer_game_role() != 2 ||
+		delta_chat_host_decide(chat.host_mode, _delta_chat_scope_all, teams, FALSE, 0))
+	{
+		return 0;
+	}
+	csmemset(&line, 0, sizeof(line));
+	line.kind = _delta_chat_kind_player;
+	line.scope = _delta_chat_scope_all;
+	line.speaker_machine = (unsigned char)machine_index;
+	line.speaker_player = (unsigned char)player;
+	line.name_length = wide_to_utf8(game->players[player].name, NUMBEROF(game->players[player].name), line.name,
+		(int)sizeof(line.name));
+	length = (int)strlen(text);
+	line.length = MIN(length, DELTA_WIRE_CHAT_TEXT_SIZE);
+	csmemcpy(line.text, text, line.length);
+	if (delta_wire_chat_text_valid(line.text, line.length, 0) < 0)
+		return 0;
+	return route(&line, player_team(game, player), teams) > 0;
 }
 #endif
 

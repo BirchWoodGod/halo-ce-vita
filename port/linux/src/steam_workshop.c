@@ -14,6 +14,7 @@ The subscribed Steam Workshop items' Halo CE maps, found in place (steam_worksho
 #include "mcc_json.h" /* port: our own JSON lookups, json_reader.h */
 #include "port_config.h"
 #include "posix.h"
+#include "../game/game_assets.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -824,14 +825,15 @@ int steam_workshop_package_folder(const char *item_id, char *folder, unsigned lo
 /* Only the two resource names in MCC package/shared namespaces are redirected.
  * Keep validation, complete-reference matching and fingerprints in mcc_resources.c. */
 /* port: the data root's own copy of relative (and resource in it, when
-named) in maps_mcc or GulchCE's mcc_maps (mcc_maps.h) */
+named) in assets_halo/mcc (game_assets.h), maps_mcc as before 0.9.3, or
+GulchCE's mcc_maps (mcc_maps.h) */
 static int local_mcc(const char *data_root, const char *relative, const char *resource, char *found, unsigned size)
 {
-	static const char *const folders[] = { "maps_mcc", "mcc_maps" };
+	static const char *const folders[] = { GAME_ASSETS_HALO "/mcc", "maps_mcc", "mcc_maps" };
 	char local[200];
 	int index;
 
-	for (index = 0; index < 2; index++)
+	for (index = 0; index < (int)(sizeof(folders) / sizeof(folders[0])); index++)
 	{
 		if (resource)
 			snprintf(local, sizeof(local), "%s/%s/%s", folders[index], relative, resource);
@@ -984,6 +986,27 @@ int steam_workshop_resource_path(const char *request, const char *data_root, cha
 	return result;
 }
 
+#ifdef HALO_ARK
+int steam_workshop_mcc_install(int which, char *path, unsigned long size)
+{
+	char (*paths)[STEAM_WORKSHOP_PATH_SIZE];
+	int count, library, seen = 0, result = 0;
+
+	if (which < 0 || !path || !size)
+		return 0;
+	paths = malloc(sizeof(*paths) * 2 * STEAM_WORKSHOP_MAXIMUM_LIBRARIES);
+	if (!paths)
+		return 0;
+	count = libraries(paths, 2 * STEAM_WORKSHOP_MAXIMUM_LIBRARIES);
+	for (library = 0; library < count && !result; library++)
+	{
+		if (mcc_install_folder(paths[library], path, (unsigned)size) && is_directory(path) && seen++ == which)
+			result = 1;
+	}
+	free(paths);
+	return result;
+}
+#endif
 #ifdef HALO_HALO2
 int steam_workshop_mcc_folder(const char *relative, char *path, unsigned long size)
 {

@@ -36,7 +36,19 @@ an environment switch) is the tool's own, written as asked.
 #undef fopen
 #undef remove
 #undef rename
+/* (the C library's heap, on the 64-bit builds too: the files' bytes are
+never in a field of the game's, h2_heap.h) */
+#undef malloc
+#undef calloc
+#undef realloc
+#undef free
+#undef strdup
 
+#ifdef _WIN32
+/* (the Windows platform layer's names for the Xbox path calls: windows_crt.c) */
+#define halo_linux_fopen halo_windows_fopen
+#define halo_linux_remove halo_windows_remove
+#endif
 FILE *halo_linux_fopen(const char *path, const char *mode);
 
 /* (glibc's fopencookie, which this build's strict headers leave out: its
@@ -90,7 +102,8 @@ static int xbox_path(char const *path)
 
 /* a player's own file, which is kept on disk as any game keeps a player's
 progress: a profile's (the u: drive) Halo 2 campaign progress and saved
-game (h2_progress.c's campaign_h2.txt, h2_port_stubs.c's savegame_h2.bin
+game (h2_progress.c's campaign_h2.txt, h2_port_stubs.c's savegame_h2.bin and
+titles.txt, the player's profile for each game (title_profile.c)
 - the game's state, not a made level) */
 static int player_file(char const *path)
 {
@@ -99,7 +112,8 @@ static int player_file(char const *path)
 	if (slash > last)
 		last = slash;
 	last = last ? last + 1 : path;
-	return (path[0] == 'u' || path[0] == 'U') && (!strcasecmp(last, "campaign_h2.txt") || !strcasecmp(last, "savegame_h2.bin"));
+	return (path[0] == 'u' || path[0] == 'U') && (!strcasecmp(last, "campaign_h2.txt") || !strcasecmp(last, "savegame_h2.bin") ||
+		!strcasecmp(last, "titles.txt"));
 }
 
 static char *fold(char const *path)

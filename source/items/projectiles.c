@@ -143,6 +143,7 @@ symbols in this file:
 #include "units/units.h"
 
 #include "mcc_cache.h" /* port: mcc_cache_tags_loaded */
+#include "stubbs_mode.h" /* port: stubbs_mode_active */
 
 /* ---------- constants */
 
@@ -395,6 +396,19 @@ void projectile_delete(
 	long projectile_index)
 {
 	return;
+}
+
+/* port: a projectile told to go off at its next update, wherever it is (in
+flight, attached or at rest), as its own timer running out would have it.
+Halo never asks: Stubbs mode's gut grenade, set off by its button again
+(port/linux/game/stubbs_engine.c) */
+void projectile_detonate_soon(
+	long projectile_index)
+{
+	struct projectile_datum *projectile = projectile_get(projectile_index);
+
+	SET_FLAG(projectile->projectile.flags, _projectile_counting_down_bit, TRUE);
+	projectile->projectile.detonation_timer = 1.f;
 }
 
 void projectile_set_target_object_index(
@@ -972,7 +986,21 @@ boolean projectile_update(
 		}
 		else
 		{
-			if (collision_count == MAXIMUM_PROJECTILE_COLLISIONS_PER_UPDATE)
+			/* port: in Stubbs mode a projectile come to the ground at its
+			slowest (its final velocity), its collisions only the hops that
+			speed gives it, lies there for its timer; Halo sets it off
+			(Stubbs's gut grenade waits to be set off by its button) */
+			if (collision_count == MAXIMUM_PROJECTILE_COLLISIONS_PER_UPDATE &&
+				stubbs_mode_active() &&
+				TEST_FLAG(projectile->projectile.flags, _projectile_collided_once_bit) &&
+				magnitude3d(&new_velocity) <= definition->projectile.final_velocity &&
+				definition->projectile.timer_upper_bound > 0.0f)
+			{
+				SET_FLAG(projectile->projectile.flags, _projectile_stopped_after_collision_bit, TRUE);
+				SET_FLAG(projectile->object.flags, _object_at_rest_bit, TRUE);
+				new_velocity = *global_zero_vector3d;
+			}
+			else if (collision_count == MAXIMUM_PROJECTILE_COLLISIONS_PER_UPDATE)
 				projectile_set_action(projectile_index, _projectile_action_detonate);
 			time_remaining = 0.0f;
 		}

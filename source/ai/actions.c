@@ -251,6 +251,16 @@ symbols in this file:
 #include "units/vehicle_definitions.h"
 #include "units/vehicles.h"
 #include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+#include "shadowrun_enemies.h" /* port: port/linux/game/shadowrun_enemies.c */
+#define SHADOWRUN_TELEPORT_DODGES(actor_index) shadowrun_enemies_teleport_dodges(actor_index)
+#define SHADOWRUN_TELEPORT_DODGE shadowrun_enemies_teleport_dodge
+#define SHADOWRUN_ESCAPE_DISTANCE(actor_index, untested) shadowrun_enemies_escape_distance(actor_index, untested)
+#else
+#define SHADOWRUN_TELEPORT_DODGES(actor_index) FALSE
+#define SHADOWRUN_TELEPORT_DODGE(actor_index, direction, distance, alignment, ledge) FALSE
+#define SHADOWRUN_ESCAPE_DISTANCE(actor_index, untested) (-1.0f)
+#endif
 
 /* ---------- constants */
 
@@ -4015,6 +4025,13 @@ static boolean actor_action_find_escape_from_danger(
 	boolean selected_is_ledge = FALSE;
 	real evade_distance = unit_definition->unit.dive_distance;
 	real_vector2d alignment_vector = *global_forward2d;
+	/* port: the Shadowrun prototype's teleporting actors escape as far as
+	their teleport's least distance, the way out not tested (its 0x1C8F0) */
+	boolean escape_untested = FALSE;
+	real shadowrun_distance = SHADOWRUN_ESCAPE_DISTANCE(actor_index, &escape_untested);
+
+	if (shadowrun_distance >= 0.0f)
+		evade_distance = shadowrun_distance;
 
 	match_assert(
 		"c:\\halo\\SOURCE\\ai\\actions.c",
@@ -4092,7 +4109,8 @@ static boolean actor_action_find_escape_from_danger(
 		right_position.z = right_vector.k * evade_distance +
 			actor->input.position.body_position.z;
 
-		left_found = actor_move_try_evasion_vector(
+		left_is_ledge = FALSE;
+		left_found = escape_untested || actor_move_try_evasion_vector(
 			actor_index,
 			(real_vector2d const *)&left_vector,
 			evade_distance,
@@ -4106,7 +4124,8 @@ static boolean actor_action_find_escape_from_danger(
 		left_clear = left_found &&
 			left_distance > actor->danger_zone.danger_radius;
 
-		right_found = actor_move_try_evasion_vector(
+		right_is_ledge = FALSE;
+		right_found = escape_untested || actor_move_try_evasion_vector(
 			actor_index,
 			(real_vector2d const *)&right_vector,
 			evade_distance,
@@ -4688,7 +4707,7 @@ boolean actor_action_handle_danger_avoidance(
 					goto try_avoid_action;
 				}
 
-				if (actor->danger_zone.allow_dive_evasion &&
+				if ((actor->danger_zone.allow_dive_evasion || SHADOWRUN_TELEPORT_DODGES(actor_index)) &&
 					actor->input.vehicle_index == NONE)
 				{
 					boolean should_dive = FALSE;
@@ -4745,6 +4764,14 @@ boolean actor_action_handle_danger_avoidance(
 								_actor_definition_dive_off_ledges_bit) ?
 								8.0f : 0.0f;
 
+						/* port: the Shadowrun prototype's actors that teleport
+						out of danger instead (shadowrun_enemies.c) */
+						if (SHADOWRUN_TELEPORT_DODGES(actor_index))
+						{
+							result = SHADOWRUN_TELEPORT_DODGE(actor_index, escape_direction, escape_distance,
+								&alignment_vector, ledge_avoidance_distance);
+						}
+						else
 						result = actor_action_try_to_dive(
 							actor_index,
 							escape_direction,

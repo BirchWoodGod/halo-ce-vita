@@ -31,6 +31,7 @@ no code of it is here. tools/spv3_scan.py writes the same survey offline.
 #include "opensauce_maps.h"
 #include "opensauce_survey.h"
 #include "spv3_mode.h"
+#include "content_map_header.h"
 
 #ifdef OPENSAUCE_SURVEY
 
@@ -42,8 +43,8 @@ no code of it is here. tools/spv3_scan.py writes the same survey offline.
 
 enum
 {
-	SURVEY_TAG_BASE = 0x40440000,
-	SURVEY_HEADER_YELO_OFFSET = 0x70,
+	SURVEY_TAG_BASE = CONTENT_MAP_TAG_BASE_HALO_PC,
+	SURVEY_HEADER_YELO_OFFSET = CONTENT_MAP_OPENSAUCE_OFFSET,
 	SURVEY_TAG_INSTANCE_SIZE = 0x20,
 	SURVEY_SCENARIO_BSPS_OFFSET = 0x5A4,
 	SURVEY_SCENARIO_SYNTAX_OFFSET = 0x474,
@@ -58,8 +59,6 @@ enum
 	SURVEY_MAXIMUM_GROUPS = 128,
 	SURVEY_CORRECTIONS_LOGGED = 32,
 	SURVEY_RESOURCE_MISSES_LOGGED = 32,
-	/* 'yelo', as the header's bytes read little-endian */
-	SURVEY_YELO_SIGNATURE = 0x79656C6F,
 };
 
 /* OpenSauce's header flags (cache_files_structures_yelo.hpp) */
@@ -80,7 +79,7 @@ static char const survey_stock_groups[][5] =
 	"hud#", "hudg", "item", "itmc", "jpt!", "lens", "lifi", "ligh", "lsnd", "mach", "matg", "metr", "mgs2", "mod2",
 	"mode", "mply", "ngpr", "obje", "part", "pctl", "phys", "plac", "pphy", "proj", "rain", "sbsp", "scen", "scex",
 	"schi", "scnr", "senv", "sgla", "shdr", "sky ", "smet", "snd!", "snde", "soso", "sotr", "Soul", "spla", "ssce",
-	"str#", "swat", "tagc", "trak", "udlg", "unhi", "unic", "unit", "ustr", "vcky", "vehi", "weap", "wind", "wphi",
+	"str#", "swat", "tagc", "trak", "udlg", "unhi", "unit", "ustr", "vcky", "vehi", "weap", "wind", "wphi",
 };
 
 /* OpenSauce's groups, by name, for the log */
@@ -93,7 +92,7 @@ static struct
 {
 	{ "yelo", "project_yellow", "checked; read: gravity honored, the rest logged (opensauce_map.c)" },
 	{ "gelo", "project_yellow_globals", "checked; read and logged (opensauce_map.c)" },
-	{ "gelc", "project_yellow_globals_cv", "not supported, not read" },
+	{ "gelc", "project_yellow_globals_cv", "held as it is: OpenSauce's game reads none of it (opensauce_map.c)" },
 	{ "shpp", "shader_postprocess", "the base of shader_postprocess_generic, its only kind: drawn as one "
 		"(opensauce_postprocess.c)" },
 	{ "shpg", "shader_postprocess_generic", "checked; drawn (its compiled effects translated: opensauce_postprocess.c)" },
@@ -105,10 +104,13 @@ static struct
 	{ "avtc", "actor_variant_transform_collection", "checked; actors transform (opensauce_transforms.c)" },
 	{ "avti", "actor_variant_transform_in", "checked; read by the transforms (opensauce_transforms.c)" },
 	{ "avto", "actor_variant_transform_out", "checked; read by the transforms (opensauce_transforms.c)" },
-	{ "magy", "model_animations_yelo", "not supported, not read" },
-	{ "eqhi", "equipment_hud_interface", "not supported, not read" },
-	{ "sidy", "string_id_yelo", "not supported, not read" },
-	{ "sily", "text_value_pair_definition", "not supported, not read" },
+	{ "magy", "model_animations_yelo", "checked; a kind of model_animations, taken wherever one is "
+		"(its own part is OpenSauce's tools', as in its game)" },
+	{ "eqhi", "equipment_hud_interface", "held as it is: OpenSauce's game reads none of it (opensauce_map.c)" },
+	{ "unic", "multilingual_unicode_string_list", "held as it is: OpenSauce's game reads none of it "
+		"(opensauce_map.c)" },
+	{ "sidy", "string_id_yelo", "held as it is: OpenSauce's game reads none of it (opensauce_map.c)" },
+	{ "sily", "text_value_pair_definition", "held as it is: OpenSauce's game reads none of it (opensauce_map.c)" },
 	{ "tag+", "tag_database", "not supported, not read" },
 	{ "memg", "cache_memory_gestalt", "not supported, not read" },
 	{ "meml", "cache_memory_layout_table", "not supported, not read" },
@@ -168,8 +170,7 @@ boolean opensauce_survey_wanted(
 {
 	if (spv3_mode_active())
 		return TRUE;
-	return cache_header &&
-		survey_read32((unsigned char const *)cache_header + SURVEY_HEADER_YELO_OFFSET, 0) == SURVEY_YELO_SIGNATURE;
+	return cache_header && content_map_has_opensauce(cache_header);
 }
 
 void opensauce_survey_checked(
@@ -270,7 +271,7 @@ void opensauce_survey_map(
 		survey_globals.surveyed[0] = 0;
 		return;
 	}
-	survey_globals.checking = survey_read32(yelo, 0) == SURVEY_YELO_SIGNATURE;
+	survey_globals.checking = content_map_has_opensauce(header);
 	if (!tags || tag_data_size < 0x28)
 		return;
 	/* (once a map: checked, then loaded, it is read twice) */
@@ -285,7 +286,7 @@ void opensauce_survey_map(
 		"tag data %lu bytes at %lu", map_name, survey_read32(header, 4), (char const *)header + 0x20,
 		(char const *)header + 0x40, survey_read32(header, 0x60), file_size, survey_read32(header, 8), tag_data_size,
 		survey_read32(header, 0x10));
-	if (survey_read32(yelo, 0) == SURVEY_YELO_SIGNATURE)
+	if (content_map_has_opensauce(header))
 	{
 		unsigned short flags = survey_read16(yelo, 6);
 		unsigned long upgrade_bits = survey_read32(yelo, 0x0C);

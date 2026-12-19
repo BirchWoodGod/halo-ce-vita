@@ -223,8 +223,6 @@ void debug_free(void *pointer, char const *file, long line)
 	free(pointer);
 }
 
-/* (Stubbs mode's animation data block, port/linux/game/stubbs_mode.c: the
-validator alone never runs Stubbs mode, so it owns nothing) */
 #ifdef HALO_HALO2
 /* (Halo 2 mode's tag cache size, physical_memory_map.h: the validator checks
 maps as the game does with no mode on) */
@@ -243,14 +241,18 @@ unsigned char halo2_mode_pixels_range_contains(long offset, long size)
 }
 #endif
 
-unsigned char stubbs_mode_owns_data(void const *address, long size)
+/* (the modes' hooks, port/linux/game/map_kind.c: the validator alone never
+runs a mode, Stubbs mode with its animation data block among them, so none
+is on and none owns data) */
+unsigned char map_kind_owns_data(void const *address, long size)
 {
 	(void)address;
 	(void)size;
 	return 0;
 }
-unsigned char stubbs_mode_active(void)
+unsigned char map_kind_mode_on(unsigned long kinds)
 {
+	(void)kinds;
 	return 0;
 }
 

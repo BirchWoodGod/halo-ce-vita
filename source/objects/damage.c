@@ -147,10 +147,12 @@ symbols in this file:
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_regions.h" /* port: port/linux/game/stubbs_regions.c */
 #include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
+#include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
 #include "game/game_modes.h" /* port: SWAT's headshots (docs/modes.md) */
 #include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
 #include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
 #include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
+#include "lua_sapp.h" /* port: the dedicated server's Lua scripts */
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -388,6 +390,10 @@ static void damage_effect_new_at_location(
 static void object_destroy_region(
 	long object_index,
 	short region_index);
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+/* port: whose damage destroys a region now (stubbs_horde.c's region stun) */
+static long stubbs_region_attacker_object_index = NONE;
+#endif
 static void damage_material_type_error(
 	short material_type);
 
@@ -1447,8 +1453,28 @@ static void object_damage_body(
 #endif
 			)
 		{
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+			/* port: the region's stun is from this damage's owner (Stubbs
+			mode only: port/linux/game/stubbs_horde.c) */
+			stubbs_region_attacker_object_index = damage->owner_object_index;
+#endif
 			object_destroy_region(object_index, region_index);
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+			stubbs_region_attacker_object_index = NONE;
+#endif
 			SET_FLAG(*being_damaged_flags, _object_being_damaged_region_destroyed_bit, TRUE);
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+			/* port: a region lost with under a second left of a region's
+			stun kills (Stubbs mode only: port/linux/game/stubbs_horde.c) */
+			if (stubbs_mode_active() && stubbs_horde_region_destroyed_kills(object_index))
+			{
+				object->object.body_vitality = 0.f;
+				object_deplete_body(object_index);
+				*being_damaged_flags |=
+					FLAG(_object_being_damaged_body_depleted_bit) |
+					FLAG(_object_being_damaged_killed_instantly_bit);
+			}
+#endif
 		}
 	}
 
@@ -1507,7 +1533,14 @@ static void object_damage_body(
 		}
 		else if (body_vitality < 0.f)
 		{
-			if (!TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+			if (!TEST_FLAG(object->object.damage_flags, _object_dead_bit)
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+				/* port: Stubbs's blows knock out instead (Stubbs mode only:
+				port/linux/game/stubbs_horde.c) */
+				&& !(stubbs_mode_active() &&
+					stubbs_horde_knock_out(object_index, damage_definition, damage, *being_damaged_flags, damage_amount))
+#endif
+				)
 			{
 				short dying_region_index;
 
@@ -1689,6 +1722,15 @@ void object_cause_damage(
 	{
 		total_damage *= game_difficulty_get_value(_game_difficulty_value_enemy_damage);
 		damage_was_modified = TRUE;
+	}
+
+	/* port: the dedicated server's Lua scripts' EVENT_DAMAGE_APPLICATION
+	(port/linux/game/lua_sapp.c), on a player's unit: the damage changed, or
+	none done; nothing in any other build */
+	if (!lua_sapp_damage(object_index, damage->definition_index, damage->owner_player_index,
+		damage->owner_object_index, &total_damage, NULL, FALSE))
+	{
+		return;
 	}
 
 	damaged_object_count = 0;
@@ -2590,11 +2632,30 @@ static void object_destroy_region(
 
 			SET_FLAG(object->object.regions_destroyed_flags, region_index, TRUE);
 			object_type_handle_region_destroyed(object_index, region_index, region->flags); HALO2({ extern void h2_bipeds_children_region_destroyed(long object_index, char const *region_name); h2_bipeds_children_region_destroyed(object_index, region->name); })
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+			/* port: its stun (Stubbs mode only: port/linux/game/stubbs_horde.c) */
+			if (stubbs_mode_active())
+				stubbs_horde_region_destroyed(object_index, region_index, stubbs_region_attacker_object_index);
+#endif
 		}
 	}
 
 	return;
 }
+
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+/* port: a region torn off by Stubbs's limb tear, as one destroyed by damage
+(Stubbs mode only: port/linux/game/stubbs_horde.c) */
+void stubbs_object_destroy_region(
+	long object_index,
+	short region_index,
+	long attacker_object_index)
+{
+	stubbs_region_attacker_object_index = attacker_object_index;
+	object_destroy_region(object_index, region_index);
+	stubbs_region_attacker_object_index = NONE;
+}
+#endif
 
 static void area_of_effect_cause_damage_to_object(
 	struct damage_data *damage,

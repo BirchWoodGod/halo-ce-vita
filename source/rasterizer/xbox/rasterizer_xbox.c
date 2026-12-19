@@ -420,6 +420,9 @@ symbols in this file:
 #include "rasterizer_xbox_vertex_shaders.h"
 
 #include "plasma_model_shader.h" /* port: port/linux/game/plasma_lighting.c */
+#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "scenario/scenario.h"
+#include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
 
 /* ---------- constants */
 
@@ -2310,6 +2313,30 @@ void rasterizer_set_framebuffer_blend_function(
 	return;
 }
 
+/* port: Stubbs mode's paletted bump maps are read through Stubbs's own
+vector palette (stubbs_looks.c), put in the stages' palette once, at the
+first frame with a map open in Stubbs mode (the renderers key a paletted
+texture by its palette, so one drawn before is drawn again); again for a
+palette made again with the device */
+static void rasterizer_stubbs_vector_palette(
+	void)
+{
+	static D3DPalette *installed = NULL;
+	unsigned long const *palette;
+	D3DCOLOR *palette_data = NULL;
+	short stage;
+
+	if (installed == d3d_palette || !d3d_palette || (palette = stubbs_looks_vector_palette()) == NULL)
+		return;
+	installed = d3d_palette;
+	if (IDirect3DPalette8_Lock(d3d_palette, &palette_data, 0) < 0 || !palette_data)
+		return;
+	csmemcpy(palette_data, palette, NUMBER_OF_ENTRIES_IN_PALETTE * sizeof(*palette));
+	IDirect3DPalette8_Unlock(d3d_palette);
+	for (stage = 0; stage < 4; stage++)
+		IDirect3DDevice8_SetPalette(global_d3d_device, stage, d3d_palette);
+}
+
 void _rasterizer_frame_begin(
 	struct rasterizer_frame_begin_parameters const *parameters)
 {
@@ -2317,6 +2344,10 @@ void _rasterizer_frame_begin(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox.c",
 		1256,
 		global_d3d_device);
+	/* (once a map is open: the mode is settled by then, and stubbs_mode_active
+	keeps its first answer) */
+	if (global_scenario_index != NONE && stubbs_mode_active())
+		rasterizer_stubbs_vector_palette();
 	rasterizer_globals.near_clip_distance = rasterizer_get_near_clip_distance();
 	global_frame_parameters.game_time_sec = parameters->game_time_sec;
 	rasterizer_profile_frame_begin();
@@ -3871,6 +3902,12 @@ static void rasterizer_filthy_bitmap_defaults_initialize(
 	{
 		pixels[0] = DEFAULT_BITMAP_PIXEL0;
 		pixels[1] = DEFAULT_BITMAP_PIXEL1;
+#if defined(__BIG_ENDIAN__) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+		/* (port: the textures' texels are the map's byte order, little-endian,
+		as its bitmaps' are: rasterizer_text.c) */
+		pixels[0] = (word)((pixels[0] << 8) | (pixels[0] >> 8));
+		pixels[1] = (word)((pixels[1] << 8) | (pixels[1] >> 8));
+#endif
 		result = IDirect3DTexture8_LockRect(
 			default_2d_hardware_format,
 			0,

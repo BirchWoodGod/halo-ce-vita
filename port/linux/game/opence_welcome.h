@@ -8,9 +8,7 @@ seconds after they first spawn, as the host's notice (the game's notice
 message, which OpenCE's own servers use for their server messages, and
 which OpenCE's client shows in its chat). Off unless the host turns it on:
 a dedicated server's opence_welcome, a player's host's
-network.opence_welcome. Nothing here has a dependency but the C library;
-port/linux/tests/opence_welcome_test.c tests it
-(tools/test_opence_welcome.py).
+network.opence_welcome. Nothing here has a dependency but the C library.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev

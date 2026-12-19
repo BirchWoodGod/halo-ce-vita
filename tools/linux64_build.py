@@ -31,6 +31,7 @@ from .lp64_build import (
     lp64_game_flags,
 )
 from .ninja_syntax import Writer
+from .unix64_build import pkg_config_variable
 
 LINUX64_TARGET = "--target=x86_64-linux-gnu"
 # the CMake toolchain of the portable build's SDL3
@@ -95,6 +96,13 @@ def generate_linux64_build(n: Writer, sln: Any) -> None:
     sdl = (portable_sdl(n, sln, build_dir, cc, sysroot, sysroot_stamp, name="linux64", arch="amd64",
                         toolchain=SYSROOT_TOOLCHAIN)
            if getattr(sln, "port_portable", False) else None)
+    # (else this machine's SDL3, which may sit where the linker doesn't look
+    # by itself: SDL built from source goes to /usr/local/lib/<triple>)
+    system_sdl_ldflags: List[str] = []
+    if sdl is None:
+        sdl_libdir = pkg_config_variable("sdl3", "libdir", "")
+        if sdl_libdir and sdl_libdir not in ("/usr/lib", "/usr/lib64", "/usr/lib/x86_64-linux-gnu"):
+            system_sdl_ldflags = [f"-L{sdl_libdir}"]
     n.rule(
         name="linux64_link",
         command=(
@@ -120,10 +128,8 @@ def generate_linux64_build(n: Writer, sln: Any) -> None:
         compressed_maps=True,
         lua=True,
         jolt=getattr(sln, "with_ragdolls", True),
-        # (Halo 2 mode's units, Project Ark's, are 32-bit code still: they read
-        # tag data's Xbox addresses as pointers. The 64-bit build leaves the
-        # mode out until they are ported to the 64-bit rewrite, xbox_pointer)
-        halo2=False,
+        # (Halo 2 mode's units: configure.py --halo2)
+        halo2=getattr(sln, "halo2", False),
         target_flags=[LINUX64_TARGET, march_flag(sln), *(sdl.cflags if sdl else [])],
         game_flags=LINUX64_GAME_FLAGS,
         posix_flags=LINUX64_POSIX_FLAGS,
@@ -148,7 +154,8 @@ def generate_linux64_build(n: Writer, sln: Any) -> None:
             # (not position-independent, as the 32-bit build: the addresses
             # of a crash report's calls, in debug.txt, are the executable's
             # own, the same from run to run)
-            "ldflags": " ".join([LINUX64_TARGET, "-g", "-no-pie", *(sdl.ldflags if sdl else []), *lto_ldflags]),
+            "ldflags": " ".join([LINUX64_TARGET, "-g", "-no-pie", *(sdl.ldflags if sdl else []), *system_sdl_ldflags,
+                                *lto_ldflags]),
             # (bgfx's and Jolt's C++: the system's libstdc++, which every
             # distribution has)
             "libs": " ".join([*(str(library) for library in bgfx_libraries), *ffmpeg_libs,

@@ -2,7 +2,7 @@
 H2_MEDALS.C
 
 A Halo 2 level's medals and post-game counts (h2_medals.h). Halo 2's rules,
-from the decompilation (halo2-decomp, GPL-3.0-or-later):
+from the Halo 2 decompilation (kirklandsig/halo2-decompiled):
 
 - A kill's medals (src/unknown_157450.cpp 3905-3922, at the attacker's kill
   of another player who is not a teammate): the chain's - its kills within
@@ -31,10 +31,9 @@ from the decompilation (halo2-decomp, GPL-3.0-or-later):
   statistics 0x1c, the victim on the hill, and 0x1b, the killer on it, neither
   a betrayal nor a suicide), Territories' taken and lost (territory_set_holder:
   0x2b the new holder, 0x2c the old).
-- A vehicle destroyed (medal 10): no award in the Xbox build (no call of
-  function_1970a0 gives it), but MCC's halo2.dll names it (read as a string,
-  _game_results_medal_new_destroy_opponents_vehicle_killing_driver): given by
-  that name alone, to the killer of an opponent driving a vehicle that died.
+- A vehicle destroyed (medal 10): no award in the Xbox build (nothing
+  gives it), but Halo 2 on PC has it: given to the killer of an opponent
+  driving a vehicle that died.
 The bomb's (21-23): no Assault here, never given.
 
 Counted where the game is run (the host, a local game); a joiner is sent

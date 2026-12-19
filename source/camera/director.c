@@ -127,6 +127,7 @@ symbols in this file:
 #include "coop_spectate.h" /* port: port/linux/game/coop_spectate.c */
 #include "follow_camera.h" /* port: port/linux/game/follow_camera.c */
 #include "late_join.h" /* port: port/linux/game/late_join.c */
+#include "host_rules.h" /* port: port/linux/game/host_rules.c */
 #include "editor_flying_camera.h"
 #include "first_person_camera.h"
 #include "flying_camera.h"
@@ -257,8 +258,9 @@ int halo_linux_debug_camera_input(short gamepad_index, int free_camera, int *up,
 gamepad (the desktop's first: halo_linux_debug_camera_input): the middle
 button held flies a free camera, R raises it and F lowers it, the wheel
 turned while the middle button is held changes its speed (up faster), and
-Backspace held switches the camera as the black button (RB) does. None on
-a console (HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS). */
+Backspace held switches the camera (as the black button, RB, does outside a
+game: director_update_controls). None on a console
+(HALO_CONSOLE_NO_DEBUG_CAMERA_KEYS). */
 static void director_debug_keys_read(
 	short gamepad_index,
 	boolean free_camera,
@@ -856,7 +858,7 @@ static void director_choose_camera_game(
 		the level's first checkpoint, watches too */
 		boolean use_dead_camera = player->unit_index == NONE &&
 			(player->statistics.deaths > 0 || players_coop_waiting_to_start(player_index) ||
-				late_join_waiting(player_index));
+				late_join_waiting(player_index) || host_rules_host_spectates(player_index));
 
 		/* (port: not a client in another's game, the host's rules: a flying
 		camera would see all of it, and one behind the player round its
@@ -998,7 +1000,16 @@ static boolean director_update_controls(
 		notches are counted once) */
 		director_debug_keys_read((short)player_index, free_camera, &keys);
 		key_ticks = director_debug_switch_key_ticks(local_player_index, keys.switch_key);
-		ticks = MAX(gamepad->buttons[_gamepad_analog_button_black], key_ticks); HALO2({ /* port: not in Halo 3, where the button is RB (enter/leave a seat); h3_spec_vehicles.c */ boolean h3_camera_switch_by_pad(void); if (!h3_camera_switch_by_pad()) ticks = key_ticks; })
+		/* port: in a game the black button is a player's control (switch
+		grenades, or melee in Bumper Jumper), and holding it never switched
+		the camera there in retail, whose director_choose_camera_game leaves
+		the switch unread: only the editor's and the script camera
+		recorder's switch with it (game issue #2471: a player holding it
+		cycled from first person to the flying and following cameras each
+		second). Backspace still switches in a game */
+		ticks = director_globals.game_mode == _director_mode_game ||
+			director_globals.game_mode == _director_mode_netgame ? key_ticks :
+			MAX(gamepad->buttons[_gamepad_analog_button_black], key_ticks); HALO2({ /* port: not in Halo 3, where the button is RB (enter/leave a seat); h3_spec_vehicles.c */ boolean h3_camera_switch_by_pad(void); if (!h3_camera_switch_by_pad()) ticks = key_ticks; })
 
 		if (director_camera_switch_fast)
 		{

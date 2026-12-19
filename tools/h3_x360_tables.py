@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""h3_tables.py: writes port/linux/game/halo2/h3_x360_tags.inc, the tables that
+"""h3_x360_tables.py: writes port/linux/game/ark/h3_x360_tags.inc, the tables that
 rebuild an Xbox 360 Halo 3 tag (big-endian, the retail disc's layout, build
 11855) in MCC's layout (little-endian), the one h3_level.c and the other h3_*
 makers read.
@@ -9,13 +9,23 @@ reference for the field offsets and types only: src/Assembly/Plugins/Halo3
 (the 360 retail layout) and src/Assembly/Plugins/Halo3MCC (MCC's; a group with
 no MCC plugin has the 360 layout there too, as Assembly's own fallback says).
 Nothing of Assembly's code is used; the .inc holds offsets, sizes and kinds.
+The script value types' sizes come from the same repository's
+src/Blamite/Formats/Halo3/H3_Scripting.xml (its valueTypes: opcode and size).
+
+The table checked in is fd14ef3's; to make it again:
+
+  git clone https://github.com/XboxChaos/Assembly && git -C Assembly checkout fd14ef3
+  ASSEMBLY_COMMIT=fd14ef3 python3 tools/h3_x360_tables.py Assembly/src/Assembly/Plugins \
+      port/linux/game/ark/h3_x360_tags.inc
+
+and the file comes out byte for byte the same.
 
 The two layouts are lined up field by field, by name (difflib), per struct:
 the root and each tag block. What MCC has and the 360 does not is left zero
 (MCC's 64-bit runtime pointers, its added blocks); what the 360 has and MCC
 does not is dropped.
 
-  python3 tools/h3_x360_tables.py ASSEMBLY/src/Assembly/Plugins port/linux/game/halo2/h3_x360_tags.inc [--report]
+  python3 tools/h3_x360_tables.py ASSEMBLY/src/Assembly/Plugins port/linux/game/ark/h3_x360_tags.inc [--report]
 """
 import difflib
 import os
@@ -204,7 +214,7 @@ def main():
     m_size, m_fields = load(os.path.join(m_dir, 'Lbsp.xml'))
     groups.append(('Lbsp', t.pair(lb.children, lb.element_size, m_fields, m_size, 'Lbsp<-sLdT/' + lb.name)))
     lbsp_block = lb.offset
-    # the script value types' sizes (Blamite's Formats/Halo3/H3_Scripting.xml):
+    # the script value types' sizes (the repository's src/Blamite/Formats/Halo3/H3_Scripting.xml):
     # an expression's 4-byte value holds one of them, big-endian on the 360
     formats = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(plugins))), 'Blamite', 'Formats', 'Halo3',
                            'H3_Scripting.xml')

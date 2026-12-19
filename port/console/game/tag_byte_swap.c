@@ -43,8 +43,8 @@ static unsigned long swap32(unsigned long value)
 }
 
 #ifdef TAG_BYTE_SWAP_EMULATE_BIG_ENDIAN
-/* host-side test: a little-endian machine reading and writing words as the
-big-endian console does (port/console/tests/tag_byte_swap_test.c) */
+/* host-side test build: a little-endian machine reading and writing words as
+the big-endian console does */
 static unsigned long read32(const unsigned char *at)
 {
 	return ((unsigned long)at[0] << 24) | ((unsigned long)at[1] << 16) | ((unsigned long)at[2] << 8) | at[3];
@@ -126,6 +126,8 @@ point both at them: they are swapped once, as the first to reach them */
 static unsigned char *swap_done_base;
 static unsigned long swap_done_size;
 static unsigned long *swap_done;
+/* (tag_byte_swap_last_complete) */
+static int swap_last_complete;
 
 /* whether the op bytes at at were swapped already; marks them if not */
 static int swap_done_mark(const unsigned char *at, unsigned long op)
@@ -143,6 +145,20 @@ static int swap_done_mark(const unsigned char *at, unsigned long op)
 	for (index = 0; index < op && offset + index < swap_done_size; index++)
 		swap_done[(offset + index) / 32] |= 1UL << ((offset + index) % 32);
 	return 0;
+}
+
+/* the same for the swaps of the data the tags only hold as bytes, done by
+their own code as the tags are swapped (model_animations.c's
+animation_graph_byte_swap_data: Halo CE+'s animation graphs point several
+animations at one frame info or one frames' data) */
+static unsigned long swap_marked_again;
+
+int tag_byte_swap_mark(const void *at, unsigned long size)
+{
+	if (!swap_done_mark(at, size))
+		return 0;
+	swap_marked_again++;
+	return 1;
 }
 
 static void swap_fields(unsigned char *at, unsigned long op, unsigned long count)
@@ -584,6 +600,7 @@ void tag_byte_swap_tags(void *base, unsigned long base_address, unsigned long si
 	region.size = size;
 	instances = read32(region.base + TAG_HEADER_INSTANCES);
 	count = read32(region.base + TAG_HEADER_COUNT);
+	swap_last_complete = 0;
 	if (!region_holds(&region, instances, count * TAG_INSTANCE_SIZE))
 	{
 		error(_error_silent, "tag byte swap: the tag index is not in the tag data");
@@ -591,8 +608,10 @@ void tag_byte_swap_tags(void *base, unsigned long base_address, unsigned long si
 	}
 	shared = shared_tags_find(region.base + (instances - base_address), count);
 	swap_done = swap_calloc((size + 31) / 32, sizeof(*swap_done));
+	swap_last_complete = shared && swap_done;
 	swap_done_base = region.base;
 	swap_done_size = size;
+	swap_marked_again = 0;
 	for (index = 0; index < count; index++)
 	{
 		unsigned char *instance = region.base + (instances - base_address) + index * TAG_INSTANCE_SIZE;
@@ -643,6 +662,11 @@ void tag_byte_swap_tags(void *base, unsigned long base_address, unsigned long si
 	free(shared);
 	if (shared_count)
 		error(_error_silent, "tag byte swap: %lu tags share another's data, swapped once with it", shared_count);
+	if (swap_marked_again)
+	{
+		error(_error_silent, "tag byte swap: %lu words of animation data are more than one animation's, swapped once",
+			swap_marked_again);
+	}
 	/* (the models' indices, once all are known) */
 	model_index_ranges = swap_index_ranges(&region);
 	free(swap_done);
@@ -674,12 +698,14 @@ void tag_byte_swap_structure_bsp(void *bsp, unsigned long bsp_address, unsigned 
 	region.base = (unsigned char *)bsp - (bsp_address - region_address);
 	region.address = region_address;
 	region.size = region_size;
+	swap_last_complete = 0;
 	if (layout == NONE || !region_holds(&region, bsp_address, tag_swap_layouts[layout].size))
 	{
 		error(_error_silent, "tag byte swap: the structure bsp cannot be swapped");
 		return;
 	}
 	swap_done = swap_calloc((region_size + 31) / 32, sizeof(*swap_done));
+	swap_last_complete = swap_done != NULL;
 	swap_done_base = region.base;
 	swap_done_size = region_size;
 	swap_layout(&region, (unsigned long)layout, bsp_address, 0);
@@ -689,4 +715,42 @@ void tag_byte_swap_structure_bsp(void *bsp, unsigned long bsp_address, unsigned 
 	swap_done = NULL;
 	error(_error_silent, "tag byte swap: structure bsp: %lu blocks, %lu elements; %lu blocks not swapped",
 		region.blocks, region.elements, region.bad_blocks);
+}
+
+int tag_byte_swap_last_complete(void)
+{
+	return swap_last_complete;
+}
+
+/* FNV-1a over bytes */
+static unsigned long version_hash(unsigned long hash, const void *data, unsigned long size)
+{
+	const unsigned char *bytes = data;
+	unsigned long index;
+
+	for (index = 0; index < size; index++)
+		hash = ((hash ^ bytes[index]) * 16777619UL) & 0xFFFFFFFFUL;
+	return hash;
+}
+
+unsigned long tag_byte_swap_version(void)
+{
+	static unsigned long version;
+	unsigned long code = TAG_BYTE_SWAP_CODE_VERSION, op_count = 0;
+	unsigned long hash = 2166136261UL;
+	int index;
+
+	if (version)
+		return version;
+	for (index = 0; index < tag_swap_layout_count; index++)
+	{
+		if (tag_swap_layouts[index].first_op + tag_swap_layouts[index].op_count > op_count)
+			op_count = tag_swap_layouts[index].first_op + tag_swap_layouts[index].op_count;
+	}
+	hash = version_hash(hash, &code, sizeof(code));
+	hash = version_hash(hash, tag_swap_ops, op_count * sizeof(tag_swap_ops[0]));
+	hash = version_hash(hash, tag_swap_layouts, (unsigned long)tag_swap_layout_count * sizeof(tag_swap_layouts[0]));
+	hash = version_hash(hash, tag_swap_groups, (unsigned long)tag_swap_group_count * sizeof(tag_swap_groups[0]));
+	version = hash ? hash : 1;
+	return version;
 }

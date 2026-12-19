@@ -83,6 +83,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "models/model_definitions.h"
 #include "tag_schema.h"
 #include "forge_ai_tags.h"
+#include "content_map_header.h"
+#include "map_kind.h"
 #include "../../third_party/zlib/zlib_prefixed.h"
 
 #include <xtl.h>
@@ -105,8 +107,7 @@ char const *forge_mission_title(char const *short_name);
 enum
 {
 	/* (the Xbox's maps) */
-	FORGE_AI_CACHE_VERSION = 5,
-	FORGE_AI_HEADER_SIZE = 0x800,
+	FORGE_AI_HEADER_SIZE = CONTENT_MAP_HEADER_SIZE,
 	/* a mission's expanded size and tag data at most */
 	FORGE_AI_MAXIMUM_FILE = 512 * 1024 * 1024,
 	FORGE_AI_MAXIMUM_TAG_DATA = 0x01600000,
@@ -137,7 +138,6 @@ enum
 
 /* the Xbox's tag cache, where a map's tags are linked */
 #define FORGE_AI_TAG_CACHE_BASE 0x803A6000UL
-#define FORGE_AI_HEADER_SIGNATURE 'head'
 #define FORGE_AI_TAGS_SIGNATURE 'tags'
 #define FORGE_AI_DIALOGUE_TAG 'udlg'
 #define FORGE_AI_ACTOR_VARIANT_TAG 'actv'
@@ -345,6 +345,8 @@ struct forge_ai_extent
 struct forge_ai_source
 {
 	char map[16];
+	/* where its tags are linked (its build's: content_map_probe) */
+	unsigned long tag_base;
 	/* (while it is read) its tags: tag_data_size bytes, its header first */
 	byte *tags;
 	unsigned long tag_data_size;
@@ -440,6 +442,24 @@ static struct
 	struct forge_ai_catalog_entry *entries;
 	long count;
 } forge_ai_catalog;
+
+/* (forge_ai_tags_import_pack, while it runs) groups whose tags are
+brought in even where the map has one of that group and path (a list
+ending with 0), or NULL */
+static unsigned long const *forge_ai_forced_groups;
+
+static boolean forced_group(
+	unsigned long group_tag)
+{
+	unsigned long const *group;
+
+	for (group = forge_ai_forced_groups; group && *group; group++)
+	{
+		if (*group == group_tag)
+			return TRUE;
+	}
+	return FALSE;
+}
 
 /* the tag cache's room past the map's tags the bytes kept go in, and how
 much of it they take */
@@ -547,8 +567,12 @@ static struct tag_schema_definition const *schema_root(
 	unsigned long group_tag)
 {
 	struct tag_schema_group const *const *list;
+	/* (the Shadowrun prototype's maps: its own groups too, and the
+	references it put in Halo's: tag_schema_shadowrun.c) */
+	struct tag_schema_layout const *layout = map_kind_mode_on(MAP_KIND_SHADOWRUN) ?
+		&tag_schema_shadowrun_layout : &tag_schema_xbox_layout;
 
-	for (list = tag_schema_xbox_layout.group_lists; *list; list++)
+	for (list = layout->group_lists; *list; list++)
 	{
 		struct tag_schema_group const *group;
 
@@ -692,7 +716,7 @@ static boolean source_move(
 
 	csmemset(&walk, 0, sizeof(walk));
 	walk.source = source;
-	walk.from = FORGE_AI_TAG_CACHE_BASE;
+	walk.from = source->tag_base ? source->tag_base : FORGE_AI_TAG_CACHE_BASE;
 	walk.to = address_of(source->tags);
 	walk.visited = zeroed(source->tag_data_size / 32 + 1, sizeof(unsigned long));
 	if (!walk.visited)
@@ -799,7 +823,13 @@ static char const *source_tag_name(
 	struct forge_ai_source const *source,
 	long absolute)
 {
-	return (char const *)source_at(source, (unsigned long)source_instance(source, absolute)->name);
+	unsigned long name = (unsigned long)source_instance(source, absolute)->name;
+
+	/* (a name the checks found in a tag's data is their own empty one, not
+	in the tags: tag_validate.c. RNA Yard R6's map has two) */
+	if (name - address_of(source->tags) >= source->tag_data_size)
+		return (char const *)xbox_pointer(source_instance(source, absolute)->name);
+	return (char const *)source_at(source, name);
 }
 
 /* (the reach, or the renumbering when renumber) an element's references
@@ -890,6 +920,8 @@ static HANDLE source_open(
 	byte header[FORGE_AI_HEADER_SIZE];
 	DWORD read = 0;
 	HANDLE file;
+	struct content_map_info found;
+	boolean readable;
 	long version;
 	long file_length;
 	long tag_data_offset;
@@ -909,11 +941,17 @@ static HANDLE source_open(
 		return NULL;
 	}
 	csmemcpy(&version, header + 4, 4);
-	csmemcpy(&file_length, header + 8, 4);
-	csmemcpy(&tag_data_offset, header + 16, 4);
-	csmemcpy(&tag_data_size, header + 20, 4);
-	if (*(unsigned long *)header != FORGE_AI_HEADER_SIGNATURE || version != FORGE_AI_CACHE_VERSION ||
-		file_length <= FORGE_AI_HEADER_SIZE || file_length > FORGE_AI_MAXIMUM_FILE ||
+	readable = content_map_probe(header, sizeof(header), &found) && !found.compressed &&
+		found.family == CONTENT_MAP_FAMILY_XBOX;
+#ifdef HALO_BIG_ENDIAN
+	/* (a mission's tags are read as its file has them, little-endian, which
+	a big-endian build can't use) */
+	readable = FALSE;
+#endif
+	file_length = readable ? (long)found.file_length : 0;
+	tag_data_offset = readable ? (long)found.tag_data_offset : 0;
+	tag_data_size = readable ? (long)found.tag_data_size : 0;
+	if (!readable || file_length <= FORGE_AI_HEADER_SIZE || file_length > FORGE_AI_MAXIMUM_FILE ||
 		tag_data_size < (long)sizeof(struct forge_ai_tag_header) || tag_data_size > FORGE_AI_MAXIMUM_TAG_DATA ||
 		tag_data_offset < FORGE_AI_HEADER_SIZE || tag_data_offset > file_length - tag_data_size)
 	{
@@ -922,6 +960,10 @@ static HANDLE source_open(
 		return NULL;
 	}
 	source->file_length = (unsigned long)file_length;
+	/* (a Shadowrun map's own base, in Shadowrun mode; every other map's
+	sources walked from Halo's, as before) */
+	source->tag_base = map_kind_mode_on(MAP_KIND_SHADOWRUN) && found.tag_base ? (unsigned long)found.tag_base :
+		FORGE_AI_TAG_CACHE_BASE;
 	source->tag_data_offset = (unsigned long)tag_data_offset;
 	source->tag_data_size = (unsigned long)tag_data_size;
 	return file;
@@ -1426,6 +1468,9 @@ static boolean source_keep(
 			continue;
 		definition = schema_root((unsigned long)instance->group_tag);
 		extent_add(&walk, (unsigned long)instance->base_address, (unsigned long)definition->size);
+		/* (a name in the tags: the checks' empty one is kept where it is,
+		source_tag_name) */
+		if ((unsigned long)instance->name - address_of(source->tags) < source->tag_data_size)
 		{
 			char const *name = source_tag_name(source, absolute);
 
@@ -1809,7 +1854,8 @@ static short source_reach(
 		/* (one the map has of the same group and name is the map's; a
 		dialogue none: no further) */
 		if ((unsigned long)instance->group_tag == FORGE_AI_DIALOGUE_TAG ||
-			tag_loaded(instance->group_tag, source_tag_name(source, absolute)) != NONE || !definition ||
+			(tag_loaded(instance->group_tag, source_tag_name(source, absolute)) != NONE &&
+				!forced_group((unsigned long)instance->group_tag)) || !definition ||
 			!instance->base_address)
 		{
 			continue;
@@ -1846,7 +1892,8 @@ static boolean source_number(
 			source->wanted[absolute] = FALSE;
 			continue;
 		}
-		source->new_index[absolute] = tag_loaded(instance->group_tag, source_tag_name(source, absolute));
+		source->new_index[absolute] = forced_group((unsigned long)instance->group_tag) ? NONE :
+			tag_loaded(instance->group_tag, source_tag_name(source, absolute));
 		if (source->new_index[absolute] != NONE)
 		{
 			/* (the map's own: not brought in) */
@@ -1886,7 +1933,8 @@ static void source_table(
 		instances[table_index] = *instance;
 		instances[table_index].tag_index = source->new_index[absolute];
 		instances[table_index].base_address = (XPTR(void))kept_address(source, (unsigned long)instance->base_address);
-		instances[table_index].name = (XPTR(char))kept_address(source, (unsigned long)instance->name);
+		instances[table_index].name = (unsigned long)instance->name - address_of(source->tags) < source->tag_data_size ?
+			(XPTR(char))kept_address(source, (unsigned long)instance->name) : instance->name;
 	}
 	source->registered = TRUE;
 	for (index = 0; index < source->buffer_count; index++)
@@ -2594,41 +2642,37 @@ long forge_ai_tags_catalog(
 	return forge_ai_catalog.count;
 }
 
-long forge_ai_tags_import(
+/* (forge_ai_tags_import, forge_ai_tags_import_pack) roots (each "<group>
+<path>") of a map brought in, with every tag they reach, as one source:
+how many of the roots the map has (0 or NONE: nothing brought in, why says
+why). forced: groups brought in even where this map has their path (NULL:
+none) */
+static long import_roots(
 	char const *map,
-	unsigned long group_tag,
-	char const *path,
+	char const *const *roots,
+	short root_count,
+	unsigned long const *forced,
 	char *why,
 	int why_size)
 {
 	struct forge_ai_faction_definition definition;
 	struct forge_ai_source *source;
 	struct forge_ai_source probe;
-	char root[160];
 	unsigned long started = system_milliseconds();
 	unsigned long room_used;
 	unsigned long kept_total = 0;
 	unsigned long data_total = 0;
-	long tag_index;
 	long next;
 	long *pending;
 	short source_index;
 	short index;
+	short found;
 	HANDLE file;
 
-	why[0] = 0;
-	tag_index = tag_loaded((long)group_tag, path);
-	if (tag_index != NONE)
-		return tag_index;
-	if (!forge_ai_tags_import_allowed())
+	if (!map || !map[0] || strlen(map) >= sizeof(source->map) || root_count <= 0 ||
+		root_count > FORGE_AI_MAXIMUM_ROOTS)
 	{
-		snprintf(why, (size_t)why_size, "%s", "other maps' objects are off");
-		return NONE;
-	}
-	if (!map || !map[0] || strlen(map) >= sizeof(source->map) || !path || strlen(path) + 6 >= sizeof(root) ||
-		!catalog_path_offered(group_tag, path))
-	{
-		snprintf(why, (size_t)why_size, "%s", "not an object Forge brings in");
+		snprintf(why, (size_t)why_size, "%s", "nothing to bring in");
 		return NONE;
 	}
 	if (forge_ai_tags.import_count >= FORGE_AI_MAXIMUM_IMPORTS || forge_ai_tags.source_count >= FORGE_AI_MAXIMUM_SOURCES)
@@ -2674,22 +2718,23 @@ long forge_ai_tags_import(
 	next = forge_ai_tags.first_index + forge_ai_tags.count;
 	pending = NULL;
 	file = NULL;
+	forge_ai_forced_groups = forced;
 	if (!source_read(source, map, why, why_size))
 		goto failed;
 	source->import_number = forge_ai_tags.import_sources;
-	/* (the object as a pack of one: its root and all it reaches) */
+	/* (the objects as a pack: their roots and all they reach) */
 	csmemset(&definition, 0, sizeof(definition));
 	definition.name = "Other maps";
-	snprintf(root, sizeof(root), "%c%c%c%c %s", (char)(group_tag >> 24), (char)(group_tag >> 16), (char)(group_tag >> 8),
-		(char)group_tag, path);
-	definition.roots[0] = root;
+	for (index = 0; index < root_count; index++)
+		definition.roots[index] = roots[index];
 	pending = malloc((size_t)source->tag_count * sizeof(long));
 	if (!pending)
 	{
 		snprintf(why, (size_t)why_size, "%s", "out of memory");
 		goto failed;
 	}
-	if (!source_reach(source, &definition, pending))
+	found = source_reach(source, &definition, pending);
+	if (!found)
 	{
 		snprintf(why, (size_t)why_size, "%s", "not on that map");
 		goto failed;
@@ -2704,6 +2749,7 @@ long forge_ai_tags_import(
 	}
 	CloseHandle(file);
 	file = NULL;
+	forge_ai_forced_groups = NULL;
 	source_table(source, forge_ai_tags.instances);
 	source_done(source);
 	tag_validate_other_tags_room(FALSE);
@@ -2715,26 +2761,18 @@ long forge_ai_tags_import(
 	forge_ai_tags.count = next - forge_ai_tags.first_index;
 	cache_files_reserved_after_tags = forge_ai_tag_room_used;
 	cache_files_set_tag_instances(forge_ai_tags.instances, next);
-	tag_index = tag_loaded((long)group_tag, path);
-	if (tag_index != NONE)
-	{
-		forge_ai_tags.imports[forge_ai_tags.import_count].group_tag = group_tag;
-		snprintf(forge_ai_tags.imports[forge_ai_tags.import_count].path,
-			sizeof(forge_ai_tags.imports[forge_ai_tags.import_count].path), "%s", path);
-		forge_ai_tags.imports[forge_ai_tags.import_count].source = source_index;
-		forge_ai_tags.import_count++;
-	}
-	platform_log("forge ai: %s brought in from %s.map: %lu tags (%lu KB of tags in the %s, %lu KB of pixels and samples, "
-		"%ld buffers) in %lu ms", path, map, source->tags_brought, source->kept_size >> 10,
-		source->kept_in_room ? "tag cache's room" : "contiguous memory",
+	platform_log("forge ai: %s and %d more brought in from %s.map: %lu tags (%lu KB of tags in the %s, %lu KB of pixels "
+		"and samples, %ld buffers) in %lu ms", root_path(roots[0]), root_count - 1, map, source->tags_brought,
+		source->kept_size >> 10, source->kept_in_room ? "tag cache's room" : "contiguous memory",
 		source->data_bytes >> 10, source->buffer_count, system_milliseconds() - started);
-	return tag_index;
+	return found;
 
 failed:
+	forge_ai_forced_groups = NULL;
 	if (file)
 		CloseHandle(file);
 	release(pending);
-	platform_log("forge ai: %s can't be brought in from %s.map: %s", path, map, why);
+	platform_log("forge ai: %s can't be brought in from %s.map: %s", root_path(roots[0]), map, why);
 	/* (nothing of it in the table: its tags let go, the room it took back) */
 	source_free(source);
 	forge_ai_tag_room_used = room_used;
@@ -2743,6 +2781,60 @@ failed:
 	forge_ai_room = NULL;
 	forge_ai_room_size = 0;
 	return NONE;
+}
+
+long forge_ai_tags_import(
+	char const *map,
+	unsigned long group_tag,
+	char const *path,
+	char *why,
+	int why_size)
+{
+	char root[160];
+	char const *roots[1];
+	long tag_index;
+
+	why[0] = 0;
+	tag_index = tag_loaded((long)group_tag, path);
+	if (tag_index != NONE)
+		return tag_index;
+	if (!forge_ai_tags_import_allowed())
+	{
+		snprintf(why, (size_t)why_size, "%s", "other maps' objects are off");
+		return NONE;
+	}
+	if (!map || !map[0] || !path || strlen(path) + 6 >= sizeof(root) || !catalog_path_offered(group_tag, path))
+	{
+		snprintf(why, (size_t)why_size, "%s", "not an object Forge brings in");
+		return NONE;
+	}
+	snprintf(root, sizeof(root), "%c%c%c%c %s", (char)(group_tag >> 24), (char)(group_tag >> 16), (char)(group_tag >> 8),
+		(char)group_tag, path);
+	roots[0] = root;
+	if (import_roots(map, roots, 1, NULL, why, why_size) <= 0)
+		return NONE;
+	tag_index = tag_loaded((long)group_tag, path);
+	if (tag_index != NONE)
+	{
+		forge_ai_tags.imports[forge_ai_tags.import_count].group_tag = group_tag;
+		snprintf(forge_ai_tags.imports[forge_ai_tags.import_count].path,
+			sizeof(forge_ai_tags.imports[forge_ai_tags.import_count].path), "%s", path);
+		forge_ai_tags.imports[forge_ai_tags.import_count].source = (short)(forge_ai_tags.source_count - 1);
+		forge_ai_tags.import_count++;
+	}
+	return tag_index;
+}
+
+long forge_ai_tags_import_pack(
+	char const *map,
+	char const *const *roots,
+	short root_count,
+	unsigned long const *forced_groups,
+	char *why,
+	int why_size)
+{
+	why[0] = 0;
+	return import_roots(map, roots, root_count, forced_groups, why, why_size);
 }
 
 boolean forge_ai_tags_imported(

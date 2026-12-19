@@ -19,11 +19,12 @@ from xml.sax.saxutils import quoteattr
 
 PE = "main_menu/settings_select/player_setup/player_profile_edit"
 # update.channel's help line (port/linux/src/update.h's UPDATE_CHANNEL_HELP,
-# which the setup screen shows: tools/test_update_channels.py checks they agree)
+# which the setup screen shows: the two must agree)
 UPDATE_CHANNEL_HELP = "Testing gets new features first and may have bugs. Going back waits for the next release."
 YES_NO = [("YES", "true"), ("NO", "false")]
 ON_OFF = [("ON", "true"), ("OFF", "false")]
-SENSITIVITIES = [(f"{value:g}", f"{value:g}") for value in (0.1, 0.15, 0.25, 0.4, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4)]
+# the mouse's: 0.1 to 4 in steps of 0.05 (port/linux/src/settings_rows.c)
+SENSITIVITIES = [(f"{step / 20:g}", f"{step / 20:g}") for step in range(2, 81)]
 VOLUMES = [(str(step), f"{step / 10:g}") for step in range(11)]
 # how fast a zoomed view turns, on top of the zoom's own slowing
 # (5% steps, #1422; a value set by hand between them shows as the nearest)
@@ -41,7 +42,7 @@ class Action(tuple):
 
 
 # update.h's UPDATER_GAMESCOPE_WHERE names the page: Settings > Network Setup >
-# Updates (tools/test_update_install.py checks they agree)
+# Updates (the two must agree)
 INSTALL_UPDATE = Action("INSTALL UPDATE:", "install_update", "port update install",
                         "Download the new version. Chupathingy restarts.", "desktop")
 
@@ -67,7 +68,7 @@ SCREENS = {
         "header": ("header_profile_video_settings", f"{PE}/video_settings/header_profile_video_settings"),
         # (24, Controls Setup's, with the help line a little lower than the
         # other screens' for the desktop's main list: its six places and
-        # five links end at 341: tools/test_settings_layout.py)
+        # five links end at 341)
         "spacing": 24,
         "help_top": 368,
         # (nested lists of more rows than fit above the help line, which
@@ -77,12 +78,7 @@ SCREENS = {
         # Resolution's, port/linux/game/menu_functions.c showing the one the
         # display mode chosen uses; Android's resolution and anti-aliasing in
         # the desktop's; the consoles' frame rate in the others')
-        "same_place": ["display.window_size", "resolution_android", "display.interpolation",
-                       "anti_aliasing_android", "max_fps_console"],
-        # (rows written but placed on no page: Smooth Motion, which Frame
-        # Rate sets on every platform, kept so the rows after it keep their
-        # strings)
-        "unplaced": ["display.interpolation"],
+        "same_place": ["display.window_size", "resolution_android", "anti_aliasing_android", "max_fps_console"],
         "rows": [
             ("DISPLAY MODE:", "display.mode",
              [("FULLSCREEN", "fullscreen"), ("BORDERLESS", "borderless"), ("WINDOWED", "windowed")],
@@ -102,28 +98,31 @@ SCREENS = {
              [("480 (XBOX)", "480"), ("720", "720"), ("900", "900"), ("1080", "1080"), ("NATIVE", "native")],
              "Higher is sharper, but uses more battery.",
              "android", "resolution_android"),
-            ("V-SYNC:", "display.vsync", ON_OFF,
+            # (display.vsync and tuning.present_mode as one row:
+            # port/linux/game/menu_functions.c's setting_text and setting_write,
+            # port_config.c's config_vsync_shown; ADAPTIVE, the last, left out
+            # where the build has no tuning.present_mode, the Mac's: setting_load)
+            ("V-SYNC:", "display.vsync", ON_OFF + [("ADAPTIVE", "adaptive")],
              "Sync frames to the display.", NOT_CONSOLE),
             # (display.vrr: sdl_platform.c's platform_vrr, port/linux/src/vrr.h)
             ("VARIABLE REFRESH:", "display.vrr", [("OFF", "off"), ("ON", "on"), ("AUTO", "auto")],
-             "For G-SYNC or FreeSync. V-Sync with the frame rate\nheld under the refresh rate. Auto follows the system.",
+             "For G-SYNC or FreeSync displays.\nAuto follows the system.",
              "desktop"),
-            # (port/linux/game/menu_functions.c: 30 also turns display.interpolation
-            # off, the others on, on every platform. Instant Aim,
-            # display.direct_camera, is in config.toml alone)
+            # (30 draws the game's own frames, the others smooth motion:
+            # port_config.c's config_interpolation, with an older file's
+            # display.interpolation while display.max_fps isn't set. Instant
+            # Aim, display.direct_camera, is in config.toml alone)
             ("FRAME RATE:", "display.max_fps",
-             [("30 (XBOX)", "30"), ("AUTO", "0"), ("60", "60"), ("120", "120"), ("144", "144"),
-              ("165", "165"), ("240", "240"), ("NONE", "-1")],
-             "The frame rate limit; 30 is the Xbox's. Auto is twice\nthe display's refresh rate.",
+             [("30 (XBOX)", "30"), ("60", "60"), ("120", "120"), ("144", "144"), ("DISPLAY", "0"),
+              ("UNLIMITED", "-1")],
+             "30 is the Xbox's. The others are smoothed.",
              NOT_CONSOLE),
             # (the Xbox 360 and the Wii U always wait for the TV and have no
             # limiter: there a number above the TV's rate is the same as AUTO,
             # #1675)
-            ("FRAME RATE:", "display.max_fps", [("30 (XBOX)", "30"), ("AUTO", "0")],
-             "The frame rate; 30 is the Xbox's. Auto is the TV's.",
+            ("FRAME RATE:", "display.max_fps", [("30 (XBOX)", "30"), ("DISPLAY", "0")],
+             "30 is the Xbox's. Display is the TV's, smoothed.",
              CONSOLE, "max_fps_console"),
-            ("SMOOTH MOTION:", "display.interpolation", ON_OFF,
-             "Draw a frame for every display refresh.", "android"),
             ("ANTI-ALIASING:", "display.anti_aliasing",
              [("OFF", "off"), ("FXAA", "fxaa"), ("SMAA", "smaa"), ("SSAA 2X", "ssaa2x"), ("MSAA 2X", "msaa2x"),
               ("MSAA 4X", "msaa4x"), ("MSAA 8X", "msaa8x")],
@@ -133,16 +132,28 @@ SCREENS = {
              [("OFF", "off"), ("FXAA", "fxaa"), ("MSAA 2X", "msaa2x"), ("MSAA 4X", "msaa4x")],
              "Smooth jagged edges.",
              "android", "anti_aliasing_android"),
-            # (display.look: port_config.c's config_look_apply sets the
-            # shadows, lights, HUD and scoreboard rows the player left alone)
-            ("LOOK:", "display.look", [("CHUPATHINGY", "chupathingy"), ("XBOX", "xbox")],
-             "Xbox draws the game as the original did.\nA setting you changed keeps your value.", None),
+            # (display.preset: port_config.c's config_presets_apply sets the
+            # shadows, lights, HUD, scoreboard and performance rows again;
+            # CUSTOM shows once one is the player's own, and choosing it
+            # keeps them: menu_functions.c's setting_text and setting_write)
+            ("PRESET:", "display.preset",
+             [("XBOX", "xbox"), ("CHUPATHINGY", "chupathingy"), ("PERFORMANCE", "performance"), ("CUSTOM", "custom")],
+             "Xbox looks like the original game.\nPerformance draws less for a higher frame rate.", None),
+            # (display.lighting: port_config.c's config_lighting_apply sets
+            # the light effects, the doors, per-pixel lighting and the glow
+            # again; CUSTOM shows once one is the player's own, set in
+            # config.toml, and choosing it keeps them: menu_functions.c's
+            # setting_text and setting_write. The glow's strength,
+            # display.glow_intensity, is in config.toml alone)
+            ("LIGHTING:", "display.lighting",
+             [("XBOX", "xbox"), ("ENHANCED", "enhanced"), ("MAX", "max"), ("CUSTOM", "custom")],
+             "Xbox looks like the original.", None),
         ],
         # (rows that open a nested list in the same screen: VIEWS)
         "views": [
             # (the view's own rows, the field of view first: a page of their
             # own, so that the main list and ADVANCED sit 24 apart)
-            ("view", "VIEW", "The field of view, the weapon and the reticle.", [
+            ("view", "VIEW", "The field of view, the weapon, the reticle and the follow camera.", [
                 ("FIELD OF VIEW:", "display.field_of_view",
                  [(f"{value}" + (" (XBOX)" if value == 70 else ""), f"{value}")
                   for value in (60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 120)],
@@ -160,6 +171,9 @@ SCREENS = {
                  "The reticle's size. 100% is the Xbox's.", None),
                 ("WEAPON MODEL:", "display.first_person_weapon", ON_OFF,
                  "Draw your weapon and arms. Off hides them.", None),
+                ("FOLLOW CAMERA:", "display.follow_camera",
+                 [("OFF", "off"), ("LONG WAITS", "long_waits"), ("ALWAYS", "always")],
+                 "While dead, follow a player's view,\nif the host allows it.", None),
             ]),
             ("advanced", "ADVANCED", "Shadows, lighting and detail.", [
                 # (out of the main list, so that its rows sit 24 apart as
@@ -172,16 +186,8 @@ SCREENS = {
                  None),
                 ("SOFT SHADOWS:", "display.shadow_filtering", ON_OFF,
                  "Soften the edges of object shadows.\nOff draws them sharp.", None),
-                ("PER-PIXEL LIGHTING:", "display.per_pixel_lighting", ON_OFF,
-                 "Light models per pixel instead of per vertex.", None),
-                ("LIGHT EFFECTS:", "display.light_effects",
-                 [("AUTO", "auto"), ("HIGH", "high"), ("LOW", "low"), ("OFF", "off")],
-                 "Light from shots, muzzle flashes and glowing things.\nOff looks like the Xbox. Auto turns it off when slow.",
-                 "desktop"),
                 ("CAMO WEAPON FIX:", "display.camo_weapon_fix", ON_OFF,
                  "Walls never cut your camouflaged weapon.\nOff looks like the Xbox.", None),
-                ("DOORS BLOCK LIGHT:", "display.doors_block_light", ON_OFF,
-                 "A closed door stops light from the other side.\nOff lets it through, as on the Xbox.", None),
                 ("PLASMA SPARKS:", "display.plasma_sparks", ON_OFF,
                  "Sparks off a live plasma grenade.\nOff looks like the Xbox.", None),
                 ("FULL MODEL DETAIL:", "display.full_model_detail", ON_OFF,
@@ -235,7 +241,7 @@ SCREENS = {
                  [("AUTO", "auto"), ("DUKE", "duke"), ("XBOX", "xbox"), ("PLAYSTATION", "playstation"),
                   ("SWITCH", "switch")],
                  "The buttons in prompts. Auto follows the controller\nyou use.", "desktop android switch"),
-                ("MENU BUTTONS:", "input.button_look", [("GEM", "gem"), ("FLAT", "flat")],
+                ("MENU BUTTONS:", "input.button_look", [("GEM", "gem"), ("FLAT", "flat"), ("DARK GEMS", "dark_gems")],
                  "The buttons in menus and the Guide.", "desktop android switch"),
                 ("HUD BUTTONS:", "input.hud_buttons", [("CLASSIC", "classic"), ("HD", "hd")],
                  "The buttons in a game's prompts. Classic is\nthe map's own, HD the flat ones.", "desktop android switch"),
@@ -256,9 +262,6 @@ SCREENS = {
                 ("MATCH TIMER:", "display.match_timer",
                  [("OFF", "off"), ("REMAINING", "remaining"), ("ELAPSED", "elapsed")],
                  "Show the time left, or the time played, in multiplayer.", None),
-                ("FOLLOW CAMERA:", "display.follow_camera",
-                 [("OFF", "off"), ("LONG WAITS", "long_waits"), ("ALWAYS", "always")],
-                 "While dead, follow a player's view,\nif the host allows it.", None),
             ]),
             ("hdr", "HDR SETUP", "HDR, the HDR display, tone mapping and brightness.", [
                 ("HDR:", "display.hdr", ON_OFF,
@@ -281,17 +284,14 @@ SCREENS = {
                  [("SAME", "0")] + [(f"{value}", f"{value}") for value in (80, 100, 120, 160, 200, 250, 300, 400, 500)],
                  "The HUD's and menus' white on an HDR display,\nin nits.", "desktop"),
             ]),
-            # (port/linux/src/modern_lighting.c,
-            # live, no restart. Its row shows what is on (VALUED_LINKS,
-            # menu_functions.c's lighting_link_show); a GPU without ray
-            # tracing, or a renderer not OpenGL, shows NOT SUPPORTED:
-            # menu_tags.c's spinner_split)
-            ("lighting", "MODERN LIGHTING", "Ray tracing and glow. Off looks like the Xbox.", [
-                ("GLOW:", "display.glow", [("OFF", "off"), ("ON", "on")],
-                 "A soft glow around lights and bright things.\nOff looks like the Xbox.", "desktop"),
-                ("GLOW STRENGTH:", "display.glow_intensity",
-                 [("50%", "0.225"), ("75%", "0.34"), ("100%", "0.45"), ("125%", "0.56"), ("150%", "0.68"), ("200%", "0.9")],
-                 "How strong the glow is.", "desktop"),
+            # (port/linux/src/modern_lighting.c's ray tracing, live, no
+            # restart: parked until bgfx draws it, so menu_functions.c hides
+            # its row in the main list. Its row shows what is on
+            # (VALUED_LINKS, menu_functions.c's lighting_link_show); a GPU
+            # without ray tracing, or a renderer not OpenGL, shows NOT
+            # SUPPORTED: menu_tags.c's spinner_split)
+            # (menu_functions.c names ray tracing in its help where it runs)
+            ("lighting", "MODERN LIGHTING", "Glow. Off looks like the Xbox.", [
                 ("RAY TRACING:", "display.ray_tracing",
                  [("OFF", "off"), ("SHADOWS", "shadows"), ("SHADOWS + AO", "ao")],
                  "Ray-traced sun shadows of characters and vehicles,\nand AO. Off looks like the Xbox.", "desktop"),
@@ -305,8 +305,8 @@ SCREENS = {
     "audio_settings": {
         "screen": "audio_settings_screen",
         "header": ("header_profile_audio_settings", f"{PE}/audio_settings/header_profile_audio_settings"),
-        # (30, as the Xbox's lists, with the help line a little lower for
-        # its ten rows, as Network Setup's: the last, MODS, ends at 371)
+        # (30, as the Xbox's lists, with the help line a little lower, as
+        # Network Setup's)
         "spacing": 30,
         "help_top": 376,
         "rows": [
@@ -322,10 +322,12 @@ SCREENS = {
             # (read when the game starts: dsound_sdl.c)
             ("SPEAKERS:", "audio.channels", [("AUTO", "auto"), ("STEREO", "stereo"), ("5.1", "5.1"), ("7.1", "7.1")],
              "Stereo or surround. Takes effect on restart.", "desktop"),
-            ("HEADPHONE 3D:", "audio.hrtf", [("OFF", "off"), ("ON", "on"), ("AUTO", "auto")],
-             "3D sound as on the Xbox. Turn off for speakers.", None),
-            ("REVERB:", "audio.reverb", ON_OFF,
-             "Echo that matches the place you are in.", None),
+            # (audio.spatial: the HRTF and the reverb as one, port_config.c's
+            # config_audio_spatial_word, an older file's two while it isn't set;
+            # menu_functions.c writes it with config_audio_spatial_choose)
+            ("3D AUDIO:", "audio.spatial", [("OFF", "off"), ("REVERB", "reverb"), ("HEADPHONES", "headphones"),
+                                       ("AUTO", "auto")],
+             "Headphones is the Xbox's 3D sound and echo.\nReverb alone suits speakers.", None),
             ("DOPPLER:", "audio.doppler", ON_OFF,
              "Pitch shift of moving sounds, as on the Xbox.", None),
             ("HIT SOUNDS:", "audio.hit_sounds", ON_OFF,
@@ -355,7 +357,7 @@ SCREENS = {
             ("UPNP PORT FORWARDING:", "network.allow_upnp", ON_OFF,
              "Ask the router to forward the game's port.", NOT_CONSOLE),
             ("MAP DOWNLOADS:", "network.map_downloads", [("ASK", "ask"), ("ALWAYS", "always"), ("NEVER", "never")],
-             "Download missing Custom Edition maps.", NOT_CONSOLE),
+             "Download missing maps, for games and playlists.", NOT_CONSOLE),
             # (port/linux/src/map_download.c, "From the host": its help is the
             # disclaimer, the one place besides the download's own question
             # where ALWAYS can be picked)
@@ -761,8 +763,7 @@ def _setting_rows(base: str, spec: dict) -> tuple:
             extra += _link_row(base, key, label_index, view in VALUED_LINKS)
         else:
             _, row, key, place, label_index = entry
-            if row[1] not in spec.get("unplaced", ()):
-                rows.append((f"{base}/op_{key}", row[4], place))
+            rows.append((f"{base}/op_{key}", row[4], place))
             if isinstance(row, Action):
                 extra += _action_row(base, row, key, label_index)
             else:
@@ -999,7 +1000,9 @@ CHUPATHINGY_PAGES = [CONTROLS_SCREEN, *SCREENS]
 # Delta Profile's PRIVACY (chupathingy/delta_profile.xml opens it;
 # port/linux/game/profile_screen.c has the same rows for the other menus).
 # A "site." row is the profile's own setting on the site, which
-# menu_functions.c reads from and writes to it
+# menu_functions.c reads from and writes to it. The stats sent and Discord's
+# status are Network Setup's PRIVACY's: a setting has one row in the menus
+# (tools/test_port_config.py's test_menus_one_home)
 DELTA_PRIVACY = "delta_privacy_setup"
 CHUPATHINGY_ONLY = {
     DELTA_PRIVACY: {
@@ -1009,25 +1012,17 @@ CHUPATHINGY_ONLY = {
         "consoles": False,
         "header": ("header_privacy", "chupathingy/delta_profile/header_privacy"),
         "spacing": 30,
-        # (the help line under the ten rows: the last, FRIENDS, ends at 371)
+        # (the help line where Network Setup's is, under its rows)
         "help_top": 376,
         "rows": [
             ("SHARE MY PROFILE:", "network.share_profile", ON_OFF,
              "Show your verified Delta name to Chupathingy players.", None),
-            ("RECORD GAMES I JOIN:", "network.report_joined_games", ON_OFF,
-             "Report the games you join.", None),
-            ("RECORD GAMES I HOST:", "network.report_hosted_games", ON_OFF,
-             "Report the games you host.", None),
-            ("DELTA STATS DETAIL:", "network.report_events", ON_OFF,
-             "Send kills, weapons and medals as host.", None),
             ("HIDE MY RECORD:", "site.hide_stats", [("NO", "false"), ("YES", "true")],
              "Hide your record from other players.", None),
             ("HIDE MY HEATMAPS:", "site.hide_heatmaps", [("NO", "false"), ("YES", "true")],
              "Hide your heatmaps from other players.", None),
             ("SHOW CLAN TAG:", "site.show_clan_tag", ON_OFF,
              "Show your clan tag to Chupathingy players.", None),
-            ("DISCORD STATUS:", "discord.presence", [("FULL", "full"), ("MINIMAL", "minimal"), ("OFF", "off")],
-             "What Discord shows while you play.", "desktop"),
             ("SHOW PROFILE NAMES:", "display.profile_names", ON_OFF,
              "Show players by their Delta names.", None),
         ],
@@ -1046,6 +1041,9 @@ CHUPATHINGY_ONLY = {
                 ("SHOW MY STATUS TO:", "site.clan_presence",
                  [("FRIENDS", "friends"), ("FRIENDS+CLAN", "friends_and_clan")],
                  "Who sees when you're on and what you play.", None),
+                ("MY GAME ON MY PAGE:", "site.page_presence",
+                 [("FRIENDS", "friends"), ("EVERYONE", "everyone")],
+                 "Who sees your game on your profile page.", None),
             ]),
         ],
     },
@@ -1120,117 +1118,26 @@ def replaced(folder: str) -> bool:
     those below it: the controls' advanced screen, the video test). Mouse
     Setup's and Gamepads' are Controls Setup's now"""
     return any(folder == path or folder.startswith(f"{path}/")
-               for path in [*(f"{PE}/{name}" for name in [*SCREENS, CONTROLS_SCREEN, "mouse_settings",
-                                                          "gamepad_setup"]),
-                            *REPLACED_FOLDERS])
+               for path in (f"{PE}/{name}" for name in [*SCREENS, CONTROLS_SCREEN, "mouse_settings", "gamepad_setup"]))
 
 
 # ---------- multiplayer (PLAN.md section 11)
 
 MT = "main_menu/multiplayer_type_select"
-PM = "main_menu/profile_manager"
 
-# strings added to the PC version's lists: (at, strings) of each list. Slayer's
-# kills to win goes up to 500, for big games (the Xbox editor's are
-# source/interface/ui_widget.c's kills_to_win_extra_strings): the values,
-# and their helps after the five of its own (its helps are the rows' values'
-# in turn: menu_functions.c's gametype_option_help)
-SLAYER_EDIT = "main_menu/settings_select/multiplayer_setup/playlist_edit/slayer_edit"
+# strings added to the PC version's lists: (at, strings) of each list
 STRING_INSERTS = {
     f"{PE}/profile_edit_options": [(10, ["PRIVACY", "INTERFACE", "CONTROLS SETUP", "VIDEO SETUP", "AUDIO SETUP", "NETWORK SETUP"])],
-    f"{SLAYER_EDIT}/var_kills_to_win": [(5, ["75", "100", "150", "200", "250", "500"])],
-    f"{SLAYER_EDIT}/cap_slayer": [(11, [
-        "Seventy-five kills to win.",
-        "A hundred kills to win.",
-        "A hundred and fifty kills to win.",
-        "Two hundred kills to win.",
-        "Two hundred and fifty kills to win.",
-        "Five hundred kills to win.",
-    ]), (26, [
-        # (the game modes layer's MODE, after TIME LIMIT's: docs/modes.md;
-        # menu_tags.c's EDITOR_*_HELP_* for the Xbox's menus)
-        "No mode. The game plays by the rules above.",
-        "SWAT. No shields, and one shot to the head kills.",
-    ])],
-    "main_menu/settings_select/multiplayer_setup/player_options_edit/cap_player_options": [(28, [
-        "The usual motion tracker and aim assist.",
-        "No motion tracker and no aim assist. A kill brings\\nyour health and shields back to full.",
-    ])],
 }
 
 
-# a custom loadout's weapons (game_engine.h's _loadout_weapon_*)
-LOADOUT_WEAPONS = ["NONE", "RANDOM", "ASSAULT RIFLE", "PISTOL", "SHOTGUN", "SNIPER RIFLE", "ROCKET LAUNCHER",
-                   "PLASMA PISTOL", "PLASMA RIFLE", "NEEDLER"]
-
-
-def LOADOUT_HELPS(slot: str) -> list:
-    """the helps of a custom loadout's weapon's values"""
-    helps = [f"No {slot} weapon.", f"A random {slot} weapon each time you spawn."]
-    for weapon in LOADOUT_WEAPONS[2:]:
-        article = "an" if weapon[0] in "AEIOU" else "a"
-        helps.append(f"Everyone spawns with {article} {weapon.lower()} as their {slot}\\nweapon.")
-    return helps
-
-
 STRING_OVERRIDES.update({
-    f"{MT}/multiplayer_options": ["JOIN GAME", "CREATE GAME", "INTERNET", "LAN", "DIRECT LINK", "EDIT GAMETYPES",
-                                  "SERVER BROWSER", "CO-OP CAMPAIGN"],
-    f"{MT}/multiplayer_option_descriptions": [
-        "Browse the games on the\\nInternet.",
-        "Join a multiplayer game on\\nyour LAN.",
-        "Join a game by its invite\\nlink.",
-        "Host a game on the\\nInternet.",
-        "Host a game on your LAN\\nonly.",
-        "Play the campaign with a\\nfriend in split screen.",
-        "Set all the attributes for your \\nmultiplayer gametypes and\\nkeep them for future use.",
-    ],
     # (DIRECT IP: a game joined by its address, port/linux/game/
     # direct_join.c. The PC version's PASSWORD row is RECENT, the addresses
     # joined before: a system link join has no password)
     f"{MT}/direct_ip/cap_direct_ip_options": ["Enter the host's address or name.", "Pick a server you joined before."],
     f"{MT}/direct_ip/direct_ip_options": ["SERVER ADDRESS", "RECENT"],
-    "main_menu/gametype_select/var_gametype_banks": ["STANDARD", "CUSTOM"],
-    # (the PC's weapon sets, then the Xbox's NO GRENADES: menu_functions.c's
-    # gametype_options maps them to the engine's)
-    "main_menu/settings_select/multiplayer_setup/item_options_edit/item_options_labels": ["INFINITE GRENADES:", "WEAPON SET:", "VEHICLE SET:", "STARTING EQUIPMENT:",
-                                  "VEHICLE RESPAWN TIME:", "LOADOUT:", "PRIMARY WEAPON:", "SECONDARY WEAPON:",
-                                  "MAP WEAPONS:"],
-    # (the helps of each option's values in turn: menu_functions.c's
-    # gametype_option_help)
-    "main_menu/settings_select/multiplayer_setup/item_options_edit/cap_item_options": [
-        "Everyone has a limitless supply of grenades, which\\nmakes for loud, explosive and occasionally messy fun.",
-        "Each player can only carry up to 4 grenades of each\\ntype at any given time.",
-        "The map will contain whatever weapons the designers\\nplaced on it.",
-        "All the weapons on the map will be replaced by\\npistols.",
-        "All the weapons on the map will be replaced by\\nassault rifles and plasma rifles.",
-        "All the weapons on the map will be replaced by\\nplasma weapons.",
-        "The guns on the map will be replaced by weapons\\nwith sniper scopes.",
-        "Sniper rifles and pistols will not appear on the map.",
-        "All the weapons on the map will be replaced by\\nrocket launchers.",
-        "All the weapons on the map will be replaced by\\nshotguns.",
-        "All the weapons on the map are only effective at\\nshort ranges.",
-        "There are no weapons on the map that were made in\\nCovenant sweat shops.",
-        "Only weapons made by the Covenant will appear\\nin the map.",
-        "The flamethrower and fuel rod gun will not appear\\nin the map.",
-        "Only the most devastating and dangerous of weapons\\nwill appear in the map.",
-        "The map's weapons, without any grenades.",
-        "You will start the game with the weapon set that the \\nmap designers custom tailored for it.",
-        "Use the generic starting weapons across all maps.",
-        "The map's weapons appear where its designers\\nplaced them.",
-        "No weapons appear on the map.",
-        "The weapons follow the weapon set above.",
-        "Everyone starts with the primary and secondary\\nweapons below.",
-        *LOADOUT_HELPS("primary"),
-        *LOADOUT_HELPS("secondary"),
-    ],
-    "main_menu/settings_select/multiplayer_setup/item_options_edit/var_weapon_set": [
-        "NORMAL", "PISTOLS", "RIFLES", "PLASMA WEAPONS", "SNIPER", "NO SNIPING", "ROCKET LAUNCHERS", "SHOTGUNS",
-        "SHORT RANGE", "HUMAN", "COVENANT", "CLASSIC", "HEAVY WEAPONS", "NO GRENADES"],
 })
-
-# the map lists' first row: SINGLEPLAYER or MULTIPLAYER maps (_map_kind)
-MAP_KIND_CHOOSER = "main_menu/new_select/list_item_0_map_kind"
 
 # changes to the PC version's widgets (by our names): attributes set, all
 # their handlers replaced, children added, game data inputs added
@@ -1255,11 +1162,6 @@ WIDGET_PATCHES = {
         '<on event="start" run="direct ip edit field"/>',
         '<on event="left_mouse" run="mouse emit accept event"/>',
     ]} for row in ("server_address", "server_password")},
-    # The host returns here after a round with no menu history. Back must
-    # reopen the main menu when it closes the last screen, as the lobby does.
-    f"{MT}/connected/connected_map_select_wrapper": {"set": {
-        "flags": "pass_unhandled_to_focused_child pause_game main_menu_if_no_history tag_controller_index force_handle_mouse",
-    }},
     # (the rows in the order Change Name, Change Color, Controls, Display,
     # Audio, Online, About, 33 apart as the PC version's: each in the place
     # of the PC version's row before it ("swap"; Controls Setup's row is
@@ -1286,13 +1188,6 @@ WIDGET_PATCHES = {
         f'<on event="start" open="{PE}/{CONTROLS_SCREEN}/{CONTROLS_SPEC["screen"]}"/>',
         '<on event="left_mouse" run="mouse emit accept event"/>',
     ]},
-    # (the PC version's GAMEPADS and MOUSE rows, left out of the list: their
-    # screens are Controls Setup's now)
-    **{f"{PE}/{row}_profile_item": {"handlers": [
-        f'<on event="a" open="{PE}/{CONTROLS_SCREEN}/{CONTROLS_SPEC["screen"]}"/>',
-        f'<on event="start" open="{PE}/{CONTROLS_SCREEN}/{CONTROLS_SPEC["screen"]}"/>',
-        '<on event="left_mouse" run="mouse emit accept event"/>',
-    ]} for row in ("gamepads", "mouse_settings")},
     # (ABOUT: the About screen, in the Guide: menu_functions.c's about_open)
     f"{PE}/about_item": {"handlers": [
         '<on event="a" run="port about open"/>',
@@ -1304,107 +1199,6 @@ WIDGET_PATCHES = {
     # button settings, BITMAP_FRAMES; menu_functions.c's
     # profile_gamepad_layout)
     f"{PE}/profile_edit_extended_desc_pic": {"inputs": ["port gamepad layout preview"]},
-    # (straight to their screens: no "checking for updates" dialog, which
-    # asked the PC version's servers)
-    f"{MT}/multiplayer_type_join_internet_item": {"set": {"string_index": 6}, "handlers": [
-        f'<on event="a" run="mp type set mode" open="{MT}/join_game/join_game_screen"/>',
-        f'<on event="start" run="mp type set mode" open="{MT}/join_game/join_game_screen"/>',
-        '<on event="left_mouse" run="mouse emit accept event"/>',
-    ]},
-    f"{MT}/multiplayer_type_create_internet_item": {"handlers": [
-        '<on event="a" run="join controller to mp game"/>',
-        f'<on event="a" run="mp type set mode" open="{MT}/connected/connected_map_select_wrapper"/>',
-        '<on event="left_mouse" run="mouse emit accept event"/>',
-    ]},
-    f"{MT}/multiplayer_type_join_direct_item": {"handlers": [
-        f'<on event="a" run="mp type set mode" open="{MT}/join_game/join_game_screen"/>',
-        f'<on event="start" run="mp type set mode" open="{MT}/join_game/join_game_screen"/>',
-        '<on event="left_mouse" run="mouse emit accept event"/>',
-    ]},
-    # (Co-op, after Create Game's: _coop)
-    f"{MT}/multiplayer_type_select_list": {"insert_before": {
-        f"{MT}/multiplayer_type_gametypes_item": [f'<child widget="{MT}/multiplayer_type_coop_item" y="309"/>'],
-    }},
-    # (the Map screen's and New Game's lists: SINGLEPLAYER or MULTIPLAYER
-    # maps, the first row's chooser's (_map_kind); B on the Map screen goes
-    # from a co-op level's difficulties back to the level, else out of the
-    # screen: menu_functions.c's map list)
-    f"{MT}/mp_map_select/mp_map_select_list_2": {"swap": {"main_menu/new_select/list_item_0": MAP_KIND_CHOOSER},
-                                                 "handlers": [
-        '<on event="created" run="mp level list initialize"/>',
-        '<on event="deleted" run="mp level list dispose"/>',
-        f'<on event="custom_activation" run="mp level select" open="{MT}/connected/gametype_select_screen_wrapper"/>',
-        '<on event="b" run="port map list back"/>',
-        '<on event="back" run="port map list back"/>',
-    ]},
-    "main_menu/solo_level_select/solo_level_select_list": {"swap": {"main_menu/new_select/list_item_0": MAP_KIND_CHOOSER}},
-    # (each description shows the other kind's maps too: a campaign level's
-    # picture, name and words on the Map screen, a multiplayer map's on New
-    # Game's)
-    f"{MT}/mp_map_select/mp_map_right_item": {"children": [
-        '<child widget="main_menu/solo_level_select/replay_level_right_name"/>',
-        '<child widget="main_menu/solo_level_select/replay_level_right_pic"/>',
-        '<child widget="main_menu/solo_level_select/replay_level_right_data"/>',
-    ]},
-    "main_menu/solo_level_select/replay_level_right_item": {"children": [
-        f'<child widget="{MT}/mp_map_select/mp_map_right_name"/>',
-        f'<child widget="{MT}/mp_map_select/mp_map_right_pic"/>',
-        f'<child widget="{MT}/mp_map_select/mp_map_right_data"/>',
-    ]},
-    f"{MT}/join_game/header_join_game": {"children": [
-        f'<child widget="{MT}/join_game/header_server_browser"/>',
-        f'<child widget="{MT}/join_game/header_direct_link"/>',
-    ]},
-    # (the small font's line does not fit below their 4 units of offset)
-    f"{MT}/join_game/ticker_player_info": {"set": {"text_y": 1}},
-    f"{MT}/join_game/ticker_rules_info": {"set": {"text_y": 1}},
-    # (Item Options' loadout rows, over its buttons)
-    "main_menu/settings_select/multiplayer_setup/item_options_edit/item_options_menu": {"insert_before": {
-        "main_menu/settings_select/multiplayer_setup/item_options_edit/item_button_bar": [
-            f'<child widget="main_menu/settings_select/multiplayer_setup/item_options_edit/op_map_weapons" x="54" y="163"/>',
-            f'<child widget="main_menu/settings_select/multiplayer_setup/item_options_edit/op_loadout" x="54" y="193"/>',
-            f'<child widget="main_menu/settings_select/multiplayer_setup/item_options_edit/op_primary_weapon" x="54" y="223"/>',
-            f'<child widget="main_menu/settings_select/multiplayer_setup/item_options_edit/op_secondary_weapon" x="54" y="253"/>',
-        ]}},
-    # (the game modes layer's rows, docs/modes.md: Slayer's MODE under TIME
-    # LIMIT, the player options' HARDCORE under SUICIDE PENALTY)
-    "main_menu/settings_select/multiplayer_setup/playlist_edit/slayer_edit/slayer_options_menu": {"insert_before": {
-        "main_menu/settings_select/multiplayer_setup/playlist_edit/slayer_edit/slayer_button_bar": [
-            '<child widget="main_menu/settings_select/multiplayer_setup/playlist_edit/slayer_edit/op_mode" x="54" y="253"/>',
-        ]}},
-    # (a ninth row: the help text and the buttons move down to make room)
-    "main_menu/settings_select/multiplayer_setup/player_options_edit/player_options_menu": {"insert_before": {
-        "main_menu/settings_select/multiplayer_setup/player_options_edit/player_button_bar": [
-            '<child widget="main_menu/settings_select/multiplayer_setup/player_options_edit/op_hardcore" x="54" y="313"/>',
-        ]}, "offsets": {"main_menu/settings_select/multiplayer_setup/player_options_edit/player_button_bar": (0, 430)}},
-    "main_menu/settings_select/multiplayer_setup/player_options_edit/player_options_help": {"set": {"top": 350}},
-    # (the PC's Vehicles row's Start opened Item Options)
-    "main_menu/settings_select/multiplayer_setup/playlist_edit/playlist_edit_vehicles_list_item": {"handlers": [
-        '<on event="a" open="main_menu/settings_select/multiplayer_setup/vehicle_options_edit/vehicle_options_screen"/>',
-        '<on event="start" open="main_menu/settings_select/multiplayer_setup/vehicle_options_edit/vehicle_options_screen"/>',
-        '<on event="left_mouse" run="mouse emit accept event"/>',
-    ]},
-    # (Direct Link's clipboard button in the place of the PC version's
-    # Refresh, and Refresh in Get List's: the Server Browser's only, which
-    # asks the public games' hosts again; "swap" puts another widget in a
-    # child's place)
-    f"{MT}/join_game/join_game_button_bar": {"swap": {
-        f"{MT}/join_game/join_game_button_refresh": f"{MT}/join_game/button_clipboard",
-        f"{MT}/join_game/join_game_button_update": f"{MT}/join_game/join_game_button_refresh",
-    }},
-    # (the profile's "Delta:" line under the Spartan, and DELTA, Delta
-    # Profile, between DELETE and OK: their widgets are _profile_manager_extras';
-    # the buttons narrower to fit five)
-    f"{PM}/player_profile_extended_desc": {"children": [
-        f'<child widget="{PM}/delta_line" x="428" y="296"/>',
-    ]},
-    f"{PM}/profile_manager_button_bar": {
-        "insert_before": {f"{PM}/profile_manager_button_ok": [
-            f'<child widget="{PM}/profile_manager_button_delta" x="246" y="1"/>']},
-        "offsets": {f"{PM}/profile_manager_button_new": (6, 1), f"{PM}/profile_manager_button_delete": (126, 1),
-                    f"{PM}/profile_manager_button_ok": (366, 1), "common_button_back": (486, 1)},
-    },
-    **{f"{PM}/profile_manager_button_{name}": {"set": {"width": 116}} for name in ("new", "delete", "ok")},
 }
 
 # frames added after a PC bitmap's (by our names): (the Xbox map's bitmap,
@@ -1428,18 +1222,10 @@ BITMAP_FRAMES = {
 # the titles this port has that the PC version has not, set as its headers
 # are (port/assets/menus/port_svg): bitmap name, text
 TITLES = {
-    f"{MT}/join_game/header_server_browser": "SERVER BROWSER",
-    f"{MT}/join_game/header_direct_link": "DIRECT LINK",
-    f"{MT}/join_game/header_password": "PASSWORD",
-    f"{MT}/lobby/header_lobby": "GAME LOBBY",
-    f"{MT}/coop/header_player_2": "PLAYER 2 PROFILE",
-    f"{MT}/lobby/header_add_player": "ADD PLAYER",
     # (the Chupathingy menus' GAME SETUP and game type editor:
-    # port/assets/menus/chupathingy/host_setup.xml; Server Setup's HOST
-    # OPTIONS)
+    # port/assets/menus/chupathingy/host_setup.xml)
     f"{MT}/host_setup/header_game_setup": "GAME SETUP",
     f"{MT}/host_setup/header_edit_game_type": "EDIT GAME TYPE",
-    f"{MT}/server_settings/header_host_options": "HOST OPTIONS",
 }
 
 # the titles of the Chupathingy menus' own screens, which their files name
@@ -1447,6 +1233,9 @@ TITLES = {
 CHUPATHINGY_TITLES = {
     "chupathingy/delta_profile/header_delta_profile": "DELTA PROFILE",
     "chupathingy/delta_profile/header_privacy": "PRIVACY",
+    # (GAME SETUP's HOST RULES: port/assets/menus/chupathingy/host_setup.xml)
+    "chupathingy/host/header_host_rules": "HOST RULES",
+    "chupathingy/host/header_bots": "BOTS",
 }
 
 
@@ -1472,691 +1261,9 @@ TITLE_LEFT, TITLE_TOP, TITLE_CAP = 30.68, 33.5, 21.5
 TITLE_COLOR = (0x29, 0x95, 0xFD, 255)
 
 
-def _header(name: str, bitmap: str, platform=None) -> list:
-    return _widget(name, [("controller", 1), ("left", 35), ("top", 11), ("width", 363), ("height", 59),
-                          ("bitmap", bitmap), ("platform", platform)], [])
-
-
-# a text field's B and Back do nothing of their own (the engine would go
-# back from the field): its screen's (SCREEN_BACK) cancel the edit, else
-# leave
-FIELD_BACK = ['<on event="b"/>', '<on event="back"/>']
-SCREEN_BACK = ['<on event="b" run="gamespy back handler"/>', '<on event="back" run="gamespy back handler"/>']
-
-
-def _value_row(base: str, key: str, label_index: int, run: str) -> list:
-    """a row of a label and a value the player sets (A edits it)"""
-    lines = _widget(f"{base}/op_{key}", [("width", 512), ("height", 28), ("flags", "pass_unhandled_to_focused_child"),
-                                         ("bitmap", "bitmaps/option_bkds"), ("color", "#FF2896FF")],
-                    [f'<on event="a" run="{run}"/>', f'<on event="start" run="{run}"/>', *FIELD_BACK,
-                     '<on event="left_mouse" run="mouse emit accept event"/>',
-                     f'<child widget="{base}/{key}_label"/>', f'<child widget="{base}/{key}_value" x="230" y="1"/>'])
-    lines += _widget(f"{base}/{key}_label", [("type", "text"), ("controller", 1), ("width", 230), ("height", 22),
-                                             ("string_list", f"{base}/labels"), ("string_index", label_index or None),
-                                             ("font", "ui\\large_ui"), ("color", "#FF2896FF"), ("text_x", 13),
-                                             ("text_y", 4)], [])
-    lines += _widget(f"{base}/{key}_value", [("type", "text"), ("controller", 1), ("width", 280), ("height", 22),
-                                             ("font", "ui\\small_ui"), ("color", "#FF2896FF"), ("align", "center"),
-                                             ("text_y", 5), ("text_flags", "no_focus_test")], [])
-    return lines
-
-
-def _join_game_extras() -> list:
-    """the browser's added titles, Direct Link's clipboard button, and the
-    password screen"""
-    base = f"{MT}/join_game"
-    lines = _password_screen()
-    lines += _header(f"{base}/header_server_browser", f"{base}/header_server_browser")
-    lines += _header(f"{base}/header_direct_link", f"{base}/header_direct_link")
-    lines += _widget(f"{base}/button_clipboard", [("type", "text"), ("width", 128), ("height", 24),
-                                                  ("bitmap", "bitmaps/text_button_background"),
-                                                  ("text", "PASTE LINK"), ("font", "ui\\small_ui"),
-                                                  ("color", "#FFFFFFFF"), ("align", "center"), ("text_y", 2)],
-                     ['<on event="a" run="direct ip connect go"/>', '<on event="start" run="direct ip connect go"/>',
-                      '<on event="left_mouse" run="mouse emit accept event"/>'])
-    return lines
-
-
-def _password_screen() -> list:
-    """the server browser's password screen: a game with a password chosen
-    (menu_functions.c's lobby_browser_select), its password typed (shown as
-    stars), JOIN GAME joins it if it is the game's; else its help says so"""
-    base = f"{MT}/join_game/password"
-    spec = {"screen": "password_screen", "spacing": 28, "help_top": 120,
-            "header": ("header_password", f"{MT}/join_game/header_password")}
-    extra = _value_row(base, "password", 0, "port password edit")
-    extra += _button(f"{base}/button_defaults", 3, [])
-    extra += _widget(f"{base}/button_ok", [("type", "text"), ("width", 128), ("height", 24),
-                                           ("bitmap", "bitmaps/text_button_background"), ("text", "JOIN GAME"),
-                                           ("font", "ui\\small_ui"), ("color", "#FFFFFFFF"), ("align", "center"),
-                                           ("text_y", 2)],
-                     ['<on event="a" run="port password join"/>', '<on event="start" run="port password join"/>',
-                      '<on event="left_mouse" run="mouse emit accept event"/>'])
-    extra += _strings(f"{base}/labels", ["PASSWORD:"])
-    # (by its state: menu_functions.c's password_screen_update)
-    extra += _strings(f"{base}/help_strings", [
-        "",
-        "Enter the game's password.",
-        "Incorrect password.",
-        "Could not join the game.",
-    ])
-    lines = _screen(base, spec, [(f"{base}/op_password", None)], ["port password update"],
-                    ['<on event="created" run="port password init"/>'], extra)
-    # (no Defaults: the bar is JOIN GAME and CANCEL; B goes back at once,
-    # even while typing, which the screen starts with)
-    lines = [line.replace(f'<child widget="{base}/button_defaults" y="1"/>', "") for line in lines]
-    lines = [line.replace('<on event="b" back="true"/>', '<on event="b" run="port password back"/>')
-             .replace('<on event="back" back="true"/>', '<on event="back" run="port password back"/>')
-             for line in lines]
-    return lines
-
-
-def _server_settings() -> list:
-    """Create Game's server settings (in the PC version's place): the game's
-    name, the most players (up to the port's 128), its invite link, and
-    whether the server browser lists it (PUBLIC or PRIVATE: an internet
-    game's)"""
-    base = f"{MT}/server_settings"
-    # (eleven rows: closer together, the help lower)
-    spec = {"screen": "server_settings_screen", "spacing": 24, "help_top": 366,
-            "header": ("header_server_settings", f"{base}/header_server_settings")}
-    rows, extra = [], []
-    extra += _value_row(base, "server_name", 0, "ss edit server name")
-    rows.append((f"{base}/op_server_name", None))
-    extra += _widget(f"{base}/op_max_players", [("width", 512), ("height", 28),
-                                                ("flags", "pass_unhandled_to_focused_child"),
-                                                ("bitmap", "bitmaps/option_bkds"), ("color", "#FF2896FF")],
-                     [f'<child widget="{base}/max_players_label"/>',
-                      f'<child widget="{base}/max_players_spinner" x="320" y="1"/>'])
-    extra += _widget(f"{base}/max_players_label", [("type", "text"), ("controller", 1), ("width", 300),
-                                                   ("height", 22), ("string_list", f"{base}/labels"),
-                                                   ("string_index", 1), ("font", "ui\\large_ui"),
-                                                   ("color", "#FF2896FF"), ("text_x", 13), ("text_y", 4)], [])
-    extra += _widget(f"{base}/max_players_spinner",
-                     [("type", "spinner"), ("left", 3), ("top", 2), ("width", 147), ("height", 20),
-                      ("flags", "pass_unhandled_to_focused_child left_right_tabs_items"),
-                      ("strings", "|".join(str(count) for count in MAXIMUM_PLAYERS)), ("font", "ui\\large_ui"),
-                      ("color", "#FF2896FF"), ("align", "center"), ("text_y", 1),
-                      ("header_bitmap", "bitmaps/arrow_sm_left"), ("footer_bitmap", "bitmaps/arrow_sm_right"),
-                      ("header_bounds", "7 -6 19 0"), ("footer_bounds", "7 150 19 156")], [])
-    rows.append((f"{base}/op_max_players", None))
-    extra += _value_row(base, "invite", 2, "ss copy invite")
-    rows.append((f"{base}/op_invite", None))
-    # (PUBLIC or PRIVATE: menu_functions.c's server_settings_update)
-    extra += _widget(f"{base}/op_listing", [("width", 512), ("height", 28),
-                                            ("flags", "pass_unhandled_to_focused_child"),
-                                            ("bitmap", "bitmaps/option_bkds"), ("color", "#FF2896FF")],
-                     [f'<child widget="{base}/listing_label"/>',
-                      f'<child widget="{base}/listing_spinner" x="320" y="1"/>'])
-    extra += _widget(f"{base}/listing_label", [("type", "text"), ("controller", 1), ("width", 300),
-                                               ("height", 22), ("string_list", f"{base}/labels"),
-                                               ("string_index", 9), ("font", "ui\\large_ui"),
-                                               ("color", "#FF2896FF"), ("text_x", 13), ("text_y", 4)], [])
-    extra += _widget(f"{base}/listing_spinner",
-                     [("type", "spinner"), ("left", 3), ("top", 2), ("width", 147), ("height", 20),
-                      ("flags", "pass_unhandled_to_focused_child left_right_tabs_items"),
-                      ("strings", "PUBLIC|PRIVATE"), ("font", "ui\\large_ui"),
-                      ("color", "#FF2896FF"), ("align", "center"), ("text_y", 1),
-                      ("header_bitmap", "bitmaps/arrow_sm_left"), ("footer_bitmap", "bitmaps/arrow_sm_right"),
-                      ("header_bounds", "7 -6 19 0"), ("footer_bounds", "7 150 19 156")],
-                     ['<on event="left_mouse" run="mouse spinner 1wide click"/>'])
-    rows.append((f"{base}/op_listing", None))
-    # PASSWORD (a public internet game's: menu_functions.c's server_settings_update),
-    # which players from the server browser must type
-    extra += _value_row(base, "password", 15, "ss edit server password")
-    rows.append((f"{base}/op_password", None))
-    # co-op's FRIENDLY FIRE (between its players), in the place of the
-    # gametype's rows, which co-op hides as multiplayer hides it, laid out
-    # as Teamplay Options' (menu_functions.c's server_settings_update); its
-    # choice kept in network.coop_friendly_fire
-    extra += _widget(f"{base}/op_friendly_fire", [("width", 512), ("height", 28),
-                                                  ("flags", "pass_unhandled_to_focused_child"),
-                                                  ("bitmap", "bitmaps/option_bkds"), ("color", "#FF2896FF")],
-                     [f'<child widget="{base}/friendly_fire_label"/>',
-                      f'<child widget="{base}/friendly_fire_spinner" x="286" y="1"/>'])
-    extra += _widget(f"{base}/friendly_fire_label", [("type", "text"), ("controller", 1), ("width", 300),
-                                                     ("height", 22), ("string_list", f"{base}/labels"),
-                                                     ("string_index", 10), ("font", "ui\\large_ui"),
-                                                     ("color", "#FF2896FF"), ("text_x", 13), ("text_y", 4)], [])
-    extra += _widget(f"{base}/friendly_fire_spinner",
-                     [("type", "spinner"), ("top", 2), ("width", 206), ("height", 20),
-                      ("flags", "pass_unhandled_to_focused_child left_right_tabs_items"),
-                      ("strings", "OFF|ON|SHIELD ONLY|EXPLOSIVES ONLY"), ("setting", "network.coop_friendly_fire"),
-                      ("values", "|".join(COOP_FRIENDLY_FIRE_VALUES)), ("font", "ui\\large_ui"),
-                      ("color", "#FF2896FF"), ("align", "center"), ("text_y", 4),
-                      ("header_bitmap", "bitmaps/arrow_sm_left"), ("footer_bitmap", "bitmaps/arrow_sm_right"),
-                      ("header_bounds", "7 -13 19 -7"), ("footer_bounds", "7 208 19 214")],
-                     ['<on event="created" run="port setting load"/>', '<on event="deleted" run="port setting save"/>',
-                      '<on event="left_mouse" run="mouse spinner 1wide click"/>'])
-    rows.append((f"{base}/op_friendly_fire", None, 5))
-    # ... and its EXTRA ENEMIES (port/linux/game/coop_enemies.c), below it:
-    # NONE, PER PLAYER or STATIC MULTIPLIER, and below that the amount of the
-    # one chosen (its own row, the other hidden: menu_functions.c's
-    # server_settings_update); each kept in its network.coop_enemies setting
-    def spinner_row(key, label_index, strings, setting, values):
-        nonlocal extra
-        extra += _widget(f"{base}/op_{key}", [("width", 512), ("height", 28),
-                                              ("flags", "pass_unhandled_to_focused_child"),
-                                              ("bitmap", "bitmaps/option_bkds"), ("color", "#FF2896FF")],
-                         [f'<child widget="{base}/{key}_label"/>',
-                          f'<child widget="{base}/{key}_spinner" x="286" y="1"/>'])
-        extra += _widget(f"{base}/{key}_label", [("type", "text"), ("controller", 1), ("width", 300),
-                                                 ("height", 22), ("string_list", f"{base}/labels"),
-                                                 ("string_index", label_index), ("font", "ui\\large_ui"),
-                                                 ("color", "#FF2896FF"), ("text_x", 13), ("text_y", 4)], [])
-        extra += _widget(f"{base}/{key}_spinner",
-                         [("type", "spinner"), ("top", 2), ("width", 206), ("height", 20),
-                          ("flags", "pass_unhandled_to_focused_child left_right_tabs_items"),
-                          ("strings", "|".join(strings)), ("setting", setting),
-                          ("values", "|".join(str(value) for value in values)), ("font", "ui\\large_ui"),
-                          ("color", "#FF2896FF"), ("align", "center"), ("text_y", 4),
-                          ("header_bitmap", "bitmaps/arrow_sm_left"), ("footer_bitmap", "bitmaps/arrow_sm_right"),
-                          ("header_bounds", "7 -13 19 -7"), ("footer_bounds", "7 208 19 214")],
-                         ['<on event="created" run="port setting load"/>',
-                          '<on event="deleted" run="port setting save"/>',
-                          '<on event="left_mouse" run="mouse spinner 1wide click"/>'])
-
-    spinner_row("extra_enemies", 11, ["NONE", "PER PLAYER", "STATIC MULTIPLIER"], "network.coop_enemies_mode",
-                COOP_ENEMIES_MODES)
-    rows.append((f"{base}/op_extra_enemies", None, 6))
-    spinner_row("enemies_per_player", 12, [f"{value}%" for value in COOP_ENEMIES_PERCENTAGES],
-                "network.coop_enemies", COOP_ENEMIES_PERCENTAGES)
-    rows.append((f"{base}/op_enemies_per_player", None, 7))
-    spinner_row("enemies_multiplier", 13, [f"{value}X" for value in COOP_ENEMIES_MULTIPLIERS],
-                "network.coop_enemies_multiplier", COOP_ENEMIES_MULTIPLIERS)
-    rows.append((f"{base}/op_enemies_multiplier", None, 7))
-    # ... and its PLAYER COLLISIONS, below them (network.coop_player_collisions,
-    # which the host sends its players as the game begins: menu_functions.c's
-    # server_start)
-    spinner_row("player_collisions", 14, ["ON", "OFF"], "network.coop_player_collisions", ["true", "false"])
-    rows.append((f"{base}/op_player_collisions", None, 8))
-    # the gametype's options for this game (the gametype editor's screens,
-    # editing a copy of the gametype chosen: "port setup edit")
-    for index, (key, screen) in enumerate(SETUP_OPTION_SCREENS):
-        target = f"main_menu/settings_select/multiplayer_setup/{screen}"
-        extra += _widget(f"{base}/op_{key}", [("width", 512), ("height", 28),
-                                             ("flags", "pass_unhandled_to_focused_child"),
-                                             ("bitmap", "bitmaps/option_bkds"), ("color", "#FF2896FF")],
-                         [f'<on event="a" run="port setup edit" open="{target}"/>',
-                          f'<on event="start" run="port setup edit" open="{target}"/>',
-                          '<on event="left_mouse" run="mouse emit accept event"/>',
-                          f'<child widget="{base}/{key}_label"/>', f'<child widget="{base}/{key}_value" x="230" y="1"/>'])
-        extra += _widget(f"{base}/{key}_label", [("type", "text"), ("controller", 1), ("width", 230), ("height", 22),
-                                                 ("string_list", f"{base}/labels"), ("string_index", 3 + index),
-                                                 ("font", "ui\\large_ui"), ("color", "#FF2896FF"), ("text_x", 13),
-                                                 ("text_y", 4)], [])
-        extra += _widget(f"{base}/{key}_value", [("type", "text"), ("controller", 1), ("width", 280), ("height", 22),
-                                                 ("font", "ui\\small_ui"), ("color", "#FF2896FF"), ("align", "center"),
-                                                 ("text_y", 5), ("text_flags", "no_focus_test")], [])
-        rows.append((f"{base}/op_{key}", None, 5 + index))
-    # HOST OPTIONS: the host's rules of config.toml (HOST_OPTIONS' screen,
-    # below), in co-op too
-    target = f"{base}/host_options/{HOST_OPTIONS['screen']}"
-    extra += _widget(f"{base}/op_host_options", [("width", 512), ("height", 28),
-                                                ("flags", "pass_unhandled_to_focused_child"),
-                                                ("bitmap", "bitmaps/option_bkds"), ("color", "#FF2896FF")],
-                     [f'<on event="a" open="{target}"/>', f'<on event="start" open="{target}"/>',
-                      '<on event="left_mouse" run="mouse emit accept event"/>',
-                      f'<child widget="{base}/host_options_label"/>'])
-    extra += _widget(f"{base}/host_options_label", [("type", "text"), ("controller", 1), ("width", 300),
-                                                    ("height", 22), ("string_list", f"{base}/labels"),
-                                                    ("string_index", 16), ("font", "ui\\large_ui"),
-                                                    ("color", "#FF2896FF"), ("text_x", 13), ("text_y", 4)], [])
-    rows.append((f"{base}/op_host_options", None, 11))
-    extra += _button(f"{base}/button_defaults", 3, [])
-    extra += _widget(f"{base}/button_ok", [("type", "text"), ("width", 128), ("height", 24),
-                                           ("bitmap", "bitmaps/text_button_background"), ("text", "START GAME"),
-                                           ("font", "ui\\small_ui"), ("color", "#FFFFFFFF"), ("align", "center"),
-                                           ("text_y", 2)],
-                     [f'<on event="a" run="ss start game" open="{MT}/lobby/lobby_screen"/>',
-                      f'<on event="start" run="ss start game" open="{MT}/lobby/lobby_screen"/>',
-                      '<on event="left_mouse" run="mouse emit accept event"/>'])
-    extra += _strings(f"{base}/labels", ["GAME NAME:", "MAXIMUM PLAYERS:", "INVITE LINK:", "GAME TYPE:",
-                                         "PLAYER OPTIONS:", "ITEM OPTIONS:", "VEHICLE OPTIONS:", "INDICATOR OPTIONS:",
-                                         "TEAMPLAY OPTIONS:", "LISTING:", "FRIENDLY FIRE:", "EXTRA ENEMIES:",
-                                         "PER PLAYER:", "MULTIPLIER:", "PLAYER COLLISIONS:", "PASSWORD:",
-                                         "HOST OPTIONS"])
-    extra += _strings(f"{base}/help_strings", [
-        "",
-        "The game's name in the game list.",
-        "The most players allowed in the game.",
-        "Press %a-button to copy the invite link.",
-        "Choose the gametype.",
-        "Lives, health, shields and respawning.",
-        "Weapons, grenades and starting equipment.",
-        "Vehicles and their respawn time.",
-        "The motion tracker and nav points.",
-        "Friendly fire and team balance.",
-        # (LISTING's, by its choice)
-        "Anyone can join from the Server Browser.",
-        "Only players with your invite link can join.",
-        # (FRIENDLY FIRE's, by its choice, as Teamplay Options' words them)
-        "Players can not be hurt by weapons and explosives\\nfired by the other players.",
-        "Players can be hurt by weapons or explosives\\nfired by the other players.",
-        "Damage from the other players will only reduce\\nshields. Health will be unaffected.",
-        "Players can be hurt by damage from explosives\\nfired by the other players.",
-        # (EXTRA ENEMIES', by its choice: COOP_ENEMIES_MODES' order)
-        "Normal enemy squads.",
-        "Enemy squads grow with each player.",
-        "Enemy squads grow by the multiplier below.",
-        # (PER PLAYER's and MULTIPLIER's)
-        "Extra enemies for each player past the first.",
-        "Each enemy squad is this many times as large.",
-        # (PLAYER COLLISIONS', by its choice)
-        "Players bump into each other.",
-        "Players walk through each other.",
-        # (PASSWORD's)
-        "Required to join from the Server Browser.",
-        # (HOST OPTIONS')
-        "Team switching, chat filter, aim assist and port.",
-    ])
-    lines = _screen(base, spec, rows, ["server settings update"],
-                    ['<on event="created" run="server settings init"/>'], extra)
-    # (no Defaults: the bar is START and CANCEL; B cancels the name's edit
-    # first)
-    lines = [line.replace(f'<child widget="{base}/button_defaults" y="1"/>', "") for line in lines]
-    lines = [line.replace('<on event="b" back="true"/>', SCREEN_BACK[0])
-             .replace('<on event="back" back="true"/>', SCREEN_BACK[1]) for line in lines]
-    return lines
-
-
-MAXIMUM_PLAYERS = [2, 4, 8, 12, 16, 24, 32, 48, 64, 96, 128]
-# Server Setup's HOST OPTIONS: the host's rules of config.toml, as the
-# Chupathingy menus' GAME SETUP has them (menu_functions.c), on a settings
-# screen of their own
-HOST_OPTIONS = {
-    "screen": "host_options_screen",
-    "header": ("header_host_options", f"{MT}/server_settings/header_host_options"),
-    "spacing": 30,
-    "rows": [
-        ("TEAM SWITCHING:", "network.team_change", [("OFF", "off"), ("BALANCED", "balanced"), ("ALLOW", "allow")],
-         "When players can change teams.",
-         None),
-        ("TEAM SWITCH MARGIN:", "network.team_change_margin", [(str(count), str(count)) for count in range(17)],
-         "How uneven the teams can get when BALANCED.", None),
-        ("CHAT FILTER:", "network.chat_filter", [("ON", "true"), ("OFF", "false")],
-         "Block chat lines with blocked words.", None),
-        ("MOUSE AIM ASSIST:", "network.block_mouse_aim_assist", [("ALLOWED", "false"), ("BLOCKED", "true")],
-         "Allow or block aim assist for mouse players.",
-         None),
-        ("PLAYER NAMES:", "network.allow_player_names", [("OFF", "false"), ("ALLOWED", "true")],
-         "Let players show names above heads.\nOff, as on the Xbox.", None),
-        ("FOLLOW CAMERA:", "network.allow_follow_camera", [("OFF", "false"), ("ALLOWED", "true")],
-         "Let players watch others while they wait to respawn.", None),
-        ("PORT:", "network.tunnel_port", [("RANDOM", "0")] + [(str(port), str(port)) for port in range(2302, 2311)],
-         "The UDP port for hosting. Forward it if friends can't join.",
-         None),
-    ],
-}
-# network.coop_friendly_fire's values, as Server Setup's FRIENDLY FIRE shows
-# them (menu_functions.c's cooperative_friendly_fire_modes, in this order)
-COOP_FRIENDLY_FIRE_VALUES = ["off", "on", "shields_only", "explosives_only"]
-# Server Setup's EXTRA ENEMIES: network.coop_enemies_mode's values (in
-# coop_enemies.c's order), and the amounts of PER PLAYER (network.coop_enemies,
-# percentages) and STATIC MULTIPLIER (network.coop_enemies_multiplier)
-COOP_ENEMIES_MODES = ["none", "per_player", "multiplier"]
-COOP_ENEMIES_PERCENTAGES = [25, 50, 100, 150, 200]
-COOP_ENEMIES_MULTIPLIERS = [2, 4, 8, 16, 32]
-# Server Setup's rows of the gametype's options: the gametype editor's
-# screens
-SETUP_OPTION_SCREENS = [
-    ("game_type", "playlist_edit/game_type_select/gametype_select_screen"),
-    ("player_options", "player_options_edit/player_options_screen"),
-    ("item_options", "item_options_edit/item_options_screen"),
-    ("vehicle_options", "vehicle_options_edit/vehicle_options_screen"),
-    ("indicator_options", "indicator_options_edit/indicator_options_screen"),
-    ("team_options", "teamplay_options_edit/teamplay_options_screen"),
-]
-
-
-def _lobby() -> list:
-    """the lobby the host's and the joining players wait in (the Xbox's
-    pregame's functions, which need no widget of theirs): up to the port's
-    128 players, scrolling; the game's map and gametype; the countdown"""
-    base = f"{MT}/lobby"
-    # (split screen: another controller's START joins it, its B leaves alone:
-    # menu_functions.c's lobby_join. After a game it is the only screen,
-    # network_game_reset_to_pregame_ui opening it in place of the Xbox's
-    # pregame: leaving it goes to the main menu, as the PC version's postgame
-    # screens do)
-    lines = _widget(f"{base}/lobby_screen", [("width", 640), ("height", 480),
-                                             ("flags", "pass_unhandled_to_focused_child main_menu_if_no_history"),
-                                             ("bitmap", "bitmaps/gradient")],
-                    ['<on event="created" run="port lobby open"/>',
-                     '<on event="created" run="net server accept conx"/>',
-                     '<on event="created" run="net server allow start"/>',
-                     '<on event="b" run="port lobby leave" back="true"/>',
-                     '<on event="back" run="port lobby leave" back="true"/>',
-                     f'<on event="start" run="port lobby join" open="{base}/player_profile_screen" branch="true"/>',
-                     '<child widget="main_menu/new_select/sel_list_desc_bkd"/>',
-                     f'<child widget="{base}/lobby_list"/>',
-                     f'<child widget="{base}/header_lobby"/>',
-                     f'<child widget="{base}/lobby_join_help"/>'])
-    lines += _header(f"{base}/header_lobby", f"{base}/header_lobby")
-    lines += _widget(f"{base}/lobby_join_help", [("type", "text"), ("controller", 1), ("left", 355), ("top", 446),
-                                                 ("width", 275), ("height", 24), ("font", "ui\\small_ui"),
-                                                 ("color", "#FF2896FF"), ("align", "right"), ("text_y", 5),
-                                                 ("text_flags", "no_focus_test")], [])
-    # (its rows: any controller's left and right switch its own player's team,
-    # on the rows only, so that they move along the buttons)
-    rows = [f'<child widget="{base}/list_item_{index}" x="20" y="{73 + 30 * index}"/>' for index in range(11)]
-    lines += _widget(f"{base}/lobby_list", [("type", "column_list"), ("width", 640), ("height", 480),
-                                            ("flags", "pass_unhandled_to_focused_child up_down_tabs_children"),
-                                            ("description", f"{base}/lobby_desc")],
-                     ['<data input="net splitscreen prejoin players"/>', '<data input="port lobby update"/>',
-                      *rows,
-                      f'<child widget="{base}/lobby_button_bar" y="414"/>'])
-    for index in range(11):
-        lines += _widget(f"{base}/list_item_{index}",
-                         [("width", 390), ("height", 28),
-                          ("bitmap", "bitmaps/sel_list_item_bkd_top" if index == 0 else "bitmaps/sel_list_item_bkd"),
-                          ("font", "ui\\large_ui"), ("color", "#FF2896FF"), ("align", "center"), ("text_y", 3)],
-                         ['<on event="left right" run="swap player team"/>',
-                          '<child widget="main_menu/new_select/list_item_text" x="25"/>',
-                          '<child widget="main_menu/new_select/list_item_arrows"/>'])
-    lines += _widget(f"{base}/lobby_desc", [("width", 640), ("height", 480)],
-                     ['<child widget="main_menu/current_profile_name"/>',
-                      f'<child widget="{base}/lobby_right_item" x="22" y="2"/>'])
-    lines += _widget(f"{base}/lobby_right_item", [("controller", 1), ("left", 406), ("top", 75), ("width", 162),
-                                                  ("height", 326),
-                                                  ("bitmap", "bitmaps/spinner_list_3_wide_item_background")],
-                     # (a campaign level's picture and name in place of the
-                     # map's, for network co-op: menu_functions.c's
-                     # lobby_map_show)
-                     [f'<child widget="{base}/lobby_map_pic"/>', f'<child widget="{base}/lobby_map_name"/>',
-                      '<child widget="main_menu/solo_level_select/replay_level_right_pic"/>',
-                      '<child widget="main_menu/solo_level_select/replay_level_right_name"/>',
-                      f'<child widget="{base}/lobby_game_data"/>'])
-    lines += _widget(f"{base}/lobby_map_pic", [("controller", 1), ("left", 419), ("top", 87), ("width", 140),
-                                               ("height", 114), ("bitmap", "ui\\shell\\bitmaps\\mp_map_grafix")], [])
-    lines += _widget(f"{base}/lobby_map_name", [("type", "text"), ("controller", 1), ("left", 417), ("top", 204),
-                                                ("width", 146), ("height", 43), ("string_list", "main_menu/mp_map_list"),
-                                                ("font", "ui\\large_ui"), ("color", "#FF2896FF")], [])
-    lines += _widget(f"{base}/lobby_game_data", [("type", "text"), ("controller", 1), ("left", 417), ("top", 250),
-                                                 ("width", 146), ("height", 144), ("font", "ui\\small_ui"),
-                                                 ("color", "#FF2896FF")], [])
-    lines += _widget(f"{base}/lobby_button_bar", [("type", "column_list"), ("width", 640), ("height", 28),
-                                                  ("flags", "pass_unhandled_to_focused_child left_right_tabs_items")],
-                     # (SWITCH TEAM first: hidden in a game without teams, which
-                     # moves the focus to the first shown, START NOW; at the end
-                     # it traps none)
-                     [f'<child widget="{base}/lobby_button_team" x="120" y="1"/>',
-                      f'<child widget="{base}/lobby_button_start" x="250" y="1"/>',
-                      f'<child widget="{base}/lobby_button_add" x="380" y="1"/>',
-                      f'<child widget="{base}/lobby_button_leave" x="510" y="1"/>'])
-    for key, caption, handlers in (
-        ("add", "ADD PLAYER", ['<on event="a" run="port lobby add player"/>',
-                               '<on event="start" run="port lobby add player"/>']),
-        ("team", "SWITCH TEAM", ['<on event="a" run="swap player team"/>', '<on event="start" run="swap player team"/>']),
-        ("start", "START NOW", ['<on event="a" run="net game speed start"/>',
-                                '<on event="start" run="net game speed start"/>']),
-        ("leave", "LEAVE", ['<on event="a" run="mouse emit back event"/>',
-                            '<on event="start" run="mouse emit back event"/>'])):
-        lines += _widget(f"{base}/lobby_button_{key}", [("type", "text"), ("width", 128), ("height", 24),
-                                                       ("bitmap", "bitmaps/text_button_background"),
-                                                       ("text", caption), ("font", "ui\\small_ui"),
-                                                       ("color", "#FFFFFFFF"), ("align", "center"), ("text_y", 2)],
-                         handlers + ['<on event="left_mouse" run="mouse emit accept event"/>'])
-    # a split screen player's profile, chosen as they join the lobby (any
-    # controller's presses: Co-op's rows; the host's countdown waits)
-    lines += _widget(f"{base}/player_profile_screen", [("width", 640), ("height", 480),
-                                                       ("flags", "pass_unhandled_to_focused_child"),
-                                                       ("bitmap", "bitmaps/gradient")],
-                     ['<on event="created" run="net server defer start"/>',
-                      '<child widget="main_menu/new_select/sel_list_desc_bkd"/>',
-                      f'<child widget="{base}/player_profile_list"/>',
-                      f'<child widget="{base}/header_add_player"/>',
-                      f'<child widget="{base}/player_profile_help" x="20" y="416"/>'])
-    lines += _header(f"{base}/header_add_player", f"{base}/header_add_player")
-    lines += _widget(f"{base}/player_profile_list",
-                     [("type", "column_list"), ("width", 640), ("height", 480),
-                      ("flags", "pass_unhandled_to_focused_child up_down_tabs_children"),
-                      ("description", "main_menu/profile_manager/player_profile_extended_desc")],
-                     ['<data input="3wide player profile list update"/>',
-                      '<on event="created" run="port lobby player list initialize"/>',
-                      '<on event="deleted" run="player profile list dispose"/>',
-                      '<on event="custom_activation" run="port lobby player choose" back="true" branch="true"/>',
-                      *[f'<child widget="{MT}/coop/list_item_{index}" x="20" y="{73 + 30 * index}"/>'
-                        for index in range(11)],
-                      f'<child widget="{MT}/coop/player_2_button_bar" y="414"/>'])
-    lines += _widget(f"{base}/player_profile_help", [("type", "text"), ("width", 350), ("height", 24),
-                                                     ("text", "Choose the new player's profile."),
-                                                     ("font", "ui\\small_ui"), ("color", "#FF2896FF"), ("text_y", 5),
-                                                     ("text_flags", "no_focus_test")], [])
-    # a game under way's lobby, before joining it (the browser's rows of
-    # games in progress): what its advertisement tells, JOIN GAME. Split
-    # screen players join here, as in the lobby, before JOIN GAME: the game
-    # starts at once for the machine, with the players it brings
-    lines += _widget(f"{base}/preview_screen", [("width", 640), ("height", 480),
-                                                ("flags", "pass_unhandled_to_focused_child"),
-                                                ("bitmap", "bitmaps/gradient")],
-                     ['<on event="created" run="port lobby open"/>',
-                      '<on event="b" run="port lobby preview leave" back="true"/>',
-                      '<on event="back" run="port lobby preview leave" back="true"/>',
-                      f'<on event="start" run="port lobby preview add" open="{base}/player_profile_screen" branch="true"/>',
-                      '<child widget="main_menu/new_select/sel_list_desc_bkd"/>',
-                      f'<child widget="{base}/preview_list"/>',
-                      f'<child widget="{base}/header_lobby"/>',
-                      f'<child widget="{base}/lobby_join_help"/>'])
-    lines += _widget(f"{base}/preview_list", [("type", "column_list"), ("width", 640), ("height", 480),
-                                              ("flags", "pass_unhandled_to_focused_child up_down_tabs_children"),
-                                              ("description", f"{base}/lobby_desc")],
-                     ['<data input="port lobby preview update"/>',
-                      f'<child widget="{base}/preview_status" x="30" y="75"/>',
-                      f'<child widget="{base}/preview_button_bar" y="414"/>'])
-    lines += _widget(f"{base}/preview_status", [("type", "text"), ("controller", 1), ("width", 360), ("height", 300),
-                                                ("font", "ui\\large_ui"), ("color", "#FF2896FF")], [])
-    lines += _widget(f"{base}/preview_button_bar", [("type", "column_list"), ("width", 640), ("height", 28),
-                                                    ("flags", "pass_unhandled_to_focused_child left_right_tabs_items")],
-                     [f'<child widget="{base}/preview_button_join" x="250" y="1"/>',
-                      f'<child widget="{base}/preview_button_add" x="380" y="1"/>',
-                      f'<child widget="{base}/preview_button_back" x="510" y="1"/>'])
-    for key, caption, run in (("join", "JOIN GAME", "port lobby preview join"),
-                              ("add", "ADD PLAYER", "port lobby add player"),
-                              ("back", "BACK", "mouse emit back event")):
-        lines += _widget(f"{base}/preview_button_{key}", [("type", "text"), ("width", 128), ("height", 24),
-                                                         ("bitmap", "bitmaps/text_button_background"),
-                                                         ("text", caption), ("font", "ui\\small_ui"),
-                                                         ("color", "#FFFFFFFF"), ("align", "center"), ("text_y", 2)],
-                         [f'<on event="a" run="{run}"/>', f'<on event="start" run="{run}"/>',
-                          '<on event="left_mouse" run="mouse emit accept event"/>'])
-    return lines
-
-
-def _coop() -> list:
-    """Co-op, the campaign for two players on this machine in split screen
-    (the Xbox's Cooperative Play): Multiplayer's CO-OP CAMPAIGN, then player
-    2's profile, chosen with player 2's controller (its rows take any
-    controller's presses, as the shared rows do only controller 1's), then
-    New Game's levels and difficulty, which either player's controller uses
-    (ui_widget.c's widget_takes_events_of_controller; menu_functions.c's
-    coop_begin)"""
-    base = f"{MT}/coop"
-    lines = _widget(f"{MT}/multiplayer_type_coop_item",
-                    [("type", "text"), ("left", 51), ("width", 232), ("height", 32), ("bitmap", "bitmaps/list_item_bkd"),
-                     ("string_list", f"{MT}/multiplayer_options"), ("string_index", 7), ("font", "ui\\large_ui"),
-                     ("color", "#FF2896FF"), ("text_x", 13), ("text_y", 5)],
-                    [f'<on event="a" run="port coop begin" open="{base}/player_2_profile_screen" branch="true"/>',
-                     f'<on event="start" run="port coop begin" open="{base}/player_2_profile_screen" branch="true"/>',
-                     '<on event="left_mouse" run="mouse emit accept event"/>'])
-    lines += _widget(f"{base}/player_2_profile_screen", [("width", 640), ("height", 480),
-                                                         ("flags", "pass_unhandled_to_focused_child"),
-                                                         ("bitmap", "bitmaps/gradient")],
-                     ['<child widget="main_menu/new_select/sel_list_desc_bkd"/>',
-                      f'<child widget="{base}/player_2_profile_list"/>',
-                      f'<child widget="{base}/header_player_2"/>',
-                      f'<child widget="{base}/player_2_help" x="20" y="416"/>'])
-    lines += _header(f"{base}/header_player_2", f"{base}/header_player_2")
-    rows = [f'<child widget="{base}/list_item_{index}" x="20" y="{73 + 30 * index}"/>' for index in range(11)]
-    lines += _widget(f"{base}/player_2_profile_list",
-                     [("type", "column_list"), ("width", 640), ("height", 480),
-                      ("flags", "pass_unhandled_to_focused_child up_down_tabs_children"),
-                      ("description", "main_menu/profile_manager/player_profile_extended_desc")],
-                     ['<data input="3wide player profile list update"/>',
-                      '<on event="created" run="port coop player 2 list initialize"/>',
-                      '<on event="deleted" run="player profile list dispose"/>',
-                      '<on event="custom_activation" run="port coop player 2" '
-                      'open="main_menu/solo_level_select/solo_level_select_screen" branch="true"/>',
-                      *rows, f'<child widget="{base}/player_2_button_bar" y="414"/>'])
-    for index in range(11):
-        lines += _widget(f"{base}/list_item_{index}",
-                         [("width", 390), ("height", 28),
-                          ("bitmap", "bitmaps/sel_list_item_bkd_top" if index == 0 else "bitmaps/sel_list_item_bkd"),
-                          ("font", "ui\\large_ui"), ("color", "#FF2896FF"), ("align", "center"), ("text_y", 3)],
-                         ['<on event="a" run="single prev cl item activated"/>',
-                          '<on event="start" run="single prev cl item activated"/>',
-                          '<on event="left_mouse" run="mouse emit accept event"/>',
-                          '<child widget="main_menu/new_select/list_item_text" x="25"/>',
-                          '<child widget="main_menu/new_select/list_item_arrows"/>'])
-    lines += _widget(f"{base}/player_2_help", [("type", "text"), ("width", 350), ("height", 24),
-                                               ("text", "Player 2, choose a profile."),
-                                               ("font", "ui\\small_ui"), ("color", "#FF2896FF"), ("text_y", 5),
-                                               ("text_flags", "no_focus_test")], [])
-    lines += _widget(f"{base}/player_2_button_bar", [("type", "column_list"), ("width", 640), ("height", 28),
-                                                     ("flags", "pass_unhandled_to_focused_child left_right_tabs_items")],
-                     ['<data input="common button bar update"/>',
-                      '<child widget="main_menu/profile_manager/profile_manager_button_ok" x="380" y="1"/>',
-                      '<child widget="common_button_back" x="510" y="1"/>'])
-    return lines
-
-
-def _item_options_extras() -> list:
-    """Item Options' rows of the port's: the map's weapons (YES or NO), and
-    the loadout, CATEGORY (the weapon set) or CUSTOM (each player's primary
-    and secondary weapons)"""
-    base = "main_menu/settings_select/multiplayer_setup/item_options_edit"
-    lines = []
-    for key, strings, label in (("map_weapons", "var_map_weapons", 8), ("loadout", "var_loadout", 5),
-                                ("primary_weapon", "var_loadout_weapon", 6),
-                                ("secondary_weapon", "var_loadout_weapon", 7)):
-        lines += _widget(f"{base}/op_{key}", [("width", 512), ("height", 28),
-                                               ("flags", "pass_unhandled_to_focused_child"),
-                                               ("bitmap", "bitmaps/option_bkds"), ("color", "#FF2896FF")],
-                         [f'<child widget="{base}/{key}_label"/>',
-                          f'<child widget="{base}/{key}_spinner" x="286" y="1"/>'])
-        lines += _widget(f"{base}/{key}_label", [("type", "text"), ("controller", 1), ("width", 300), ("height", 22),
-                                                   ("string_list", f"{base}/item_options_labels"),
-                                                   ("string_index", label), ("font", "ui\\large_ui"),
-                                                   ("color", "#FF2896FF"), ("text_x", 13), ("text_y", 4)], [])
-        lines += _widget(f"{base}/{key}_spinner",
-                         [("type", "spinner"), ("top", 2), ("width", 206), ("height", 20),
-                          ("flags", "pass_unhandled_to_focused_child left_right_tabs_items"),
-                          ("string_list", f"{base}/{strings}"), ("font", "ui\\large_ui"), ("color", "#FF2896FF"),
-                          ("align", "center"), ("text_y", 4), ("list_flags", "items_from_strings"),
-                          ("header_bitmap", "bitmaps/arrow_sm_left"), ("footer_bitmap", "bitmaps/arrow_sm_right"),
-                          ("header_bounds", "7 -13 19 -7"), ("footer_bounds", "7 208 19 214")],
-                         ['<on event="left_mouse" run="mouse spinner 1wide click"/>'])
-    lines += _strings(f"{base}/var_map_weapons", ["YES", "NO"])
-    lines += _strings(f"{base}/var_loadout", ["CATEGORY", "CUSTOM"])
-    lines += _strings(f"{base}/var_loadout_weapon", LOADOUT_WEAPONS)
-    return lines
-
-
-SLAYER_EDIT_BASE = "main_menu/settings_select/multiplayer_setup/playlist_edit/slayer_edit"
-PLAYER_OPTIONS_BASE = "main_menu/settings_select/multiplayer_setup/player_options_edit"
-
-
-def _mode_row(base: str, key: str, label: str, strings: list) -> list:
-    """one option row of the game modes layer's (docs/modes.md), in the
-    screen's own geometry: its label (a string list of its own), and a
-    spinner the game fills by name (menu_functions.c's gametype_options)"""
-    lines = _widget(f"{base}/op_{key}", [("width", 512), ("height", 28),
-                                          ("flags", "pass_unhandled_to_focused_child"),
-                                          ("bitmap", "bitmaps/option_bkds"), ("color", "#FF2896FF")],
-                    [f'<child widget="{base}/{key}_label"/>',
-                     f'<child widget="{base}/{key}_spinner" x="320" y="1"/>'])
-    lines += _widget(f"{base}/{key}_label", [("type", "text"), ("controller", 1), ("width", 300), ("height", 22),
-                                              ("string_list", f"{base}/{key}_labels"), ("font", "ui\\large_ui"),
-                                              ("color", "#FF2896FF"), ("text_x", 13), ("text_y", 4)], [])
-    lines += _widget(f"{base}/{key}_spinner",
-                     [("type", "spinner"), ("left", 2), ("top", 2), ("width", 148), ("height", 20),
-                      ("flags", "pass_unhandled_to_focused_child left_right_tabs_items"),
-                      ("string_list", f"{base}/var_{key}"), ("font", "ui\\large_ui"), ("color", "#FF2896FF"),
-                      ("align", "center"), ("text_y", 4), ("list_flags", "items_from_strings"),
-                      ("header_bitmap", "bitmaps/arrow_sm_left"), ("footer_bitmap", "bitmaps/arrow_sm_right"),
-                      ("header_bounds", "7 -6 19 0"), ("footer_bounds", "7 150 19 156")],
-                     ['<on event="left_mouse" run="mouse spinner 1wide click"/>'])
-    lines += _strings(f"{base}/{key}_labels", [label])
-    lines += _strings(f"{base}/var_{key}", strings)
-    return lines
-
-
-def _slayer_mode_extras() -> list:
-    """the Slayer rules screen's MODE row (NONE, SWAT: docs/modes.md)"""
-    return _mode_row(SLAYER_EDIT_BASE, "mode", "MODE:", ["NONE", "SWAT"])
-
-
-def _player_hardcore_extras() -> list:
-    """the player options screen's HARDCORE row (OFF, ON)"""
-    return _mode_row(PLAYER_OPTIONS_BASE, "hardcore", "HARDCORE:", ["OFF", "ON"])
-
-
-def _map_kind() -> list:
-    """the map lists' first row (New Game's and the Map screen's), as the
-    gametype list's chooser: a spinner of SINGLEPLAYER or MULTIPLAYER maps,
-    for either controller (split screen co-op's New Game takes both)"""
-    lines = _widget(MAP_KIND_CHOOSER, [("width", 256), ("height", 28), ("flags", "pass_unhandled_to_focused_child"),
-                                       ("bitmap", "bitmaps/option_bkds_sm"), ("font", "ui\\large_ui"),
-                                       ("color", "#FF2896FF"), ("align", "center"), ("text_y", 3)],
-                    [f'<child widget="{MAP_KIND_CHOOSER}_spinner" x="15" y="2"/>'])
-    lines += _widget(f"{MAP_KIND_CHOOSER}_spinner",
-                     [("type", "spinner"), ("width", 226), ("height", 22), ("flags", "left_right_tabs_items"),
-                      ("string_list", "main_menu/new_select/var_map_kinds"), ("font", "ui\\large_ui"),
-                      ("color", "#FF2896FF"), ("align", "center"), ("text_y", 1), ("list_flags", "items_from_strings"),
-                      ("header_bitmap", "bitmaps/arrow_sm_left"), ("footer_bitmap", "bitmaps/arrow_sm_right"),
-                      ("header_bounds", "7 -6 19 0"), ("footer_bounds", "7 226 19 232")],
-                     ['<on event="left_mouse" run="mouse spinner 1wide click"/>'])
-    lines += _strings("main_menu/new_select/var_map_kinds", ["SINGLEPLAYER", "MULTIPLAYER"])
-    return lines
-
-
-def _profile_manager_extras() -> list:
-    """the profile manager's widgets of the port's (WIDGET_PATCHES places
-    them): a Halo profile's "Delta:" line (menu_functions.c), and DELTA,
-    Delta Profile (port/linux/game/profile_screen.c; hidden with
-    display.delta_profile or without a game list: menu_functions.c)"""
-    lines = _widget(f"{PM}/delta_line", [("type", "text"), ("controller", 1), ("width", 150), ("height", 20),
-                                         ("font", "ui\\small_ui"), ("color", "#FF2896FF"), ("align", "center")], [])
-    lines += _widget(f"{PM}/profile_manager_button_delta",
-                     [("type", "text"), ("width", 116), ("height", 24), ("bitmap", "bitmaps/text_button_background"),
-                      ("text", "DELTA"), ("font", "ui\\small_ui"), ("color", "#FFFFFFFF"), ("align", "center"),
-                      ("text_y", 2)],
-                     ['<on event="a" run="port delta profile open"/>',
-                      '<on event="start" run="port delta profile open"/>',
-                      '<on event="left_mouse" run="port delta profile open"/>'])
-    return lines
-
-
-def multiplayer_files() -> dict:
-    """the port's multiplayer widgets: the browser's additions, the server
-    settings, the lobby"""
-    head = ['<?xml version="1.0" encoding="UTF-8"?>',
-            "<!-- The port's multiplayer screens, in the PC version's style (tools/port_settings.py) -->", "<menus>"]
-    return {
-        f"{MT}/join_game".replace("/", ".") + ".port.xml": head + _join_game_extras() + ["</menus>", ""],
-        f"{MT}/server_settings".replace("/", ".") + ".xml": head + _server_settings() +
-        _setting_screen(f"{MT}/server_settings/host_options", HOST_OPTIONS) + ["</menus>", ""],
-        f"{MT}/lobby".replace("/", ".") + ".xml": head + _lobby() + ["</menus>", ""],
-        f"{MT}/coop".replace("/", ".") + ".xml": head + _coop() + ["</menus>", ""],
-        "main_menu/new_select".replace("/", ".") + ".port.xml": head + _map_kind() + ["</menus>", ""],
-        "main_menu/settings_select/multiplayer_setup/item_options_edit".replace("/", ".") + ".port.xml": head + _item_options_extras() + ["</menus>", ""],
-        SLAYER_EDIT_BASE.replace("/", ".") + ".port.xml": head + _slayer_mode_extras() + ["</menus>", ""],
-        PLAYER_OPTIONS_BASE.replace("/", ".") + ".port.xml": head + _player_hardcore_extras() + ["</menus>", ""],
-    }
-
-
-REPLACED_FOLDERS = [f"{MT}/server_settings"]
-
-
 def generated_files() -> dict:
     """every file the rows here make, by its path in port/assets/menus, as
-    tools/ce_menus.py --settings writes it (tools/test_settings_generated.py
-    checks the committed ones are the same)"""
-    files = {f"ce/{name}": "\n".join(lines) for name, lines in [*settings_files().items(),
-                                                                 *multiplayer_files().items()]}
-    files["ce/main_menu.profile_manager.port.xml"] = "\n".join(
-        ['<?xml version="1.0" encoding="UTF-8"?>',
-         "<!-- The port's widgets of the profile manager, in the PC version's style (tools/port_settings.py) -->",
-         "<menus>", *_profile_manager_extras(), "</menus>", ""])
+    tools/ce_menus.py --settings writes it (the committed ones are the same)"""
+    files = {f"ce/{name}": "\n".join(lines) for name, lines in settings_files().items()}
     files["chupathingy/settings_pages.xml"] = "\n".join(chupathingy_settings_pages())
     return files

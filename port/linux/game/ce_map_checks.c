@@ -72,11 +72,9 @@ with the check as they load.
 #include "tag_files/tag_groups.h"
 #include "ce_map_checks.h"
 #include "content_sha256.h"
+#include "content_map_header.h"
 #include "../../port/third_party/zlib/zlib_prefixed.h"
-#include "opensauce.h"
-#include "opensauce_maps.h"
-#include "opensauce_mod_sets.h"
-#include "opensauce_survey.h"
+#include "map_kind.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -145,13 +143,25 @@ enum
 	CE_DATA_ARRAY_COUNT_OFFSET = 0x2e,
 	CE_SCRIPT_SYNTAX_NODE_SIZE = 0x14, /* (hs_compile.c's hs_syntax_node) */
 
-	/* OpenSauce's header, in the padding of a Custom Edition cache's: its
-	signature, then its version (a short) and its flags (a short), which ask
-	for what only OpenSauce provides (memory upgrades, mod data files, game
-	state upgrades and the like) */
-	CE_OPENSAUCE_HEADER_OFFSET = 0x70,
-	CE_OPENSAUCE_HEADER_SIGNATURE = 'yelo',
+	/* OpenSauce's header, in the padding of a Custom Edition cache's
+	(content_map_header.h): its signature, then its version (a short) and
+	its flags (a short), which ask for what only OpenSauce provides (memory
+	upgrades, mod data files, game state upgrades and the like); and the
+	bytes of it read, to its mod data set's name (opensauce_mod_sets.h's
+	OPENSAUCE_MOD_SET_HEADER_SIZE) */
 	CE_OPENSAUCE_HEADER_FLAGS_OFFSET = 0x06,
+	CE_OPENSAUCE_HEADER_READ_SIZE = 0x60,
+
+	/* what Halo CE itself takes, past which a map still loads here but
+	won't run there (ce_map_note_limits): its file size, its tag
+	instances' count (more with OpenSauce's memory upgrades), and the
+	scenario name in its header (cache_files_decompress_windows.c's
+	cache_file_header), which must be its file's name */
+	CE_HALO_CE_MAXIMUM_FILE_SIZE = 384 * 1024 * 1024,
+	CE_HALO_CE_MAXIMUM_TAG_COUNT = 5120,
+	CE_HALO_CE_OPENSAUCE_MAXIMUM_TAG_COUNT = 7680,
+	CE_HEADER_NAME_OFFSET = 0x20,
+	CE_HEADER_NAME_SIZE = 0x20,
 };
 
 /* ---------- structures */
@@ -252,6 +262,8 @@ struct ce_map_digests
 };
 static struct ce_map_digests ce_checked_digests;
 static struct ce_map_digests ce_checking_digests;
+/* the tags' count of the map being checked (ce_map_note_limits) */
+static long ce_checking_tag_count;
 /* the map open has changed since it was checked: a load of it found so
 (ce_map_loaded_changed), and the next open checks it again */
 static boolean ce_checked_stale;
@@ -350,25 +362,20 @@ static boolean ce_needs_opensauce(
 	char const *map_name,
 	unsigned short *opensauce_flags)
 {
-	byte header[OPENSAUCE_MOD_SET_HEADER_SIZE];
-	unsigned long signature;
+	byte header[CE_OPENSAUCE_HEADER_READ_SIZE];
 	unsigned short flags;
 
 	*opensauce_flags = 0;
-	if (!ce_file_read(file, CE_OPENSAUCE_HEADER_OFFSET, header, sizeof(header)))
+	if (!ce_file_read(file, CONTENT_MAP_OPENSAUCE_OFFSET, header, sizeof(header)))
 		return FALSE;
-	memcpy(&signature, header, sizeof(signature));
 	memcpy(&flags, header + CE_OPENSAUCE_HEADER_FLAGS_OFFSET, sizeof(flags));
-	if (signature != (unsigned long)CE_OPENSAUCE_HEADER_SIGNATURE || !flags)
+	if (!content_map_opensauce_block(header) || !flags)
 		return FALSE;
 	*opensauce_flags = flags;
-	/* (a mod data set: its name, for the stock resource maps' check,
-	opensauce_mod_sets.c) */
-	if ((flags & (1 << _opensauce_header_uses_mod_data_files_bit)) && !opensauce_mod_set_header(header, sizeof(header)))
-		return TRUE;
-	/* (OpenSauce's memory upgrades are read with the larger tag window, and
-	nothing else of its header's asks: port/linux/game/opensauce_maps.c) */
-	return !opensauce_maps_accepts_header(map_name, flags);
+	/* (a mod data set's name, for the stock resource maps' check, and
+	OpenSauce's memory upgrades, read with the larger tag window, and nothing
+	else of its header's asks: opensauce_map.c's hooks) */
+	return !map_kind_header_accepted(map_name, header, sizeof(header), flags);
 }
 
 /* whether a map is a multiplayer map: its header's scenario type */
@@ -377,46 +384,39 @@ static boolean ce_map_multiplayer(
 {
 	byte type[2];
 
-	return ce_file_read(file, OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET, type, sizeof(type)) &&
-		(type[0] | (type[1] << 8)) == OPENSAUCE_MAPS_SCENARIO_MULTIPLAYER;
+	return ce_file_read(file, CONTENT_MAP_TYPE_OFFSET, type, sizeof(type)) &&
+		content_u16le(type) == CONTENT_MAP_TYPE_MULTIPLAYER;
 }
 
-/* the survey of an OpenSauce map, and of any map in SPV3 mode
-(port/linux/game/opensauce_survey.c): its header and its tag data read
-again, for the log only */
-static void ce_opensauce_survey(
+/* a mode's survey of a map (map_kind_survey: an OpenSauce map's, and any
+map's in SPV3 mode, port/linux/game/opensauce_survey.c): its header and its
+tag data read again, for the log only */
+static void ce_survey(
 	HANDLE file,
 	char const *map_name,
 	unsigned long file_size,
 	unsigned long tag_data_offset,
 	unsigned long tag_data_size)
 {
-#ifdef OPENSAUCE_SURVEY
+	unsigned long limit = map_kind_survey_limit();
 	byte header[CE_HEADER_SIZE];
 	byte *tags;
 
-	if (!ce_range_within(tag_data_offset, tag_data_size, file_size) || tag_data_size > OPENSAUCE_TAG_CACHE_SIZE ||
+	if (!limit || !ce_range_within(tag_data_offset, tag_data_size, file_size) || tag_data_size > limit ||
 		!ce_file_read(file, 0, header, sizeof(header)))
 	{
 		return;
 	}
-	if (!opensauce_survey_wanted(header))
+	if (!map_kind_survey_wanted(header))
 	{
 		/* (no survey: the last one's over) */
-		opensauce_survey_map(map_name, header, NULL, 0, file_size);
+		map_kind_survey(map_name, header, NULL, 0, file_size);
 		return;
 	}
 	tags = malloc(tag_data_size);
 	if (tags && ce_file_read(file, tag_data_offset, tags, tag_data_size))
-		opensauce_survey_map(map_name, header, tags, tag_data_size, file_size);
+		map_kind_survey(map_name, header, tags, tag_data_size, file_size);
 	free(tags);
-#else
-	(void)file;
-	(void)map_name;
-	(void)file_size;
-	(void)tag_data_offset;
-	(void)tag_data_size;
-#endif
 }
 
 /* the instance at a tag handle, if it is the handle of one */
@@ -523,6 +523,14 @@ static boolean ce_scripts_check(
 	{
 		return FALSE;
 	}
+	/* (none at all: the map has no scripts. The game postprocesses the
+	syntax only when it has some (hs.c's hs_initialize) and runs none
+	without it (hs_allocate). Halo PC's tools could strip a scenario's
+	scripts so, and Halo PC's tag schema leaves a map's scripts so when
+	their syntax is damaged (tag_schema_scenario.c, scenario_check_scripts),
+	before the map is checked again as it loads) */
+	if (!syntax_size)
+		return TRUE;
 	if (syntax_size < CE_DATA_ARRAY_HEADER_SIZE)
 		return ce_refuse("its scripts' syntax (%lu bytes) has no header", syntax_size);
 	memcpy(&maximum_count, syntax + CE_DATA_ARRAY_MAXIMUM_COUNT_OFFSET, sizeof(maximum_count));
@@ -743,6 +751,7 @@ static boolean ce_map_check_tags(
 		goto done;
 	}
 	tag_count = (long)header.tag_count;
+	ce_checking_tag_count = tag_count;
 	if (tag_count <= 0 || tag_count > CE_MAXIMUM_TAG_COUNT)
 	{
 		ce_refuse("it has %ld tags", tag_count);
@@ -1346,6 +1355,58 @@ void ce_map_checked_crc32_forget(
 	ce_checked_digests.crc32_known = FALSE;
 }
 
+/* a map that passed, logged for its maker where it goes past what Halo CE
+itself takes: it loads here all the same, but won't on Halo CE. Log lines
+only, nothing refused */
+static void ce_map_note_limits(
+	HANDLE file,
+	char const *map_name,
+	unsigned long file_size,
+	unsigned short opensauce_flags)
+{
+	char const *family = ce_map_family_name();
+	int name_length = ce_map_file_name_length(map_name);
+	char const *base_name = map_name;
+	char header_name[CE_HEADER_NAME_SIZE + 1];
+	long tag_limit = opensauce_flags ? CE_HALO_CE_OPENSAUCE_MAXIMUM_TAG_COUNT : CE_HALO_CE_MAXIMUM_TAG_COUNT;
+	boolean same_name;
+	int i;
+
+	if (file_size > CE_HALO_CE_MAXIMUM_FILE_SIZE)
+	{
+		error(_error_silent, "%s map %.*s: for mappers: it is %lu MiB, over Halo CE's %d MiB, so it won't load there",
+			family, name_length, map_name, file_size >> 20, CE_HALO_CE_MAXIMUM_FILE_SIZE >> 20);
+	}
+	if (ce_checking_tag_count > tag_limit)
+	{
+		error(_error_silent, "%s map %.*s: for mappers: it has %ld tags, over Halo CE's %ld%s, so it won't load there",
+			family, name_length, map_name, ce_checking_tag_count, tag_limit, opensauce_flags ? " (with OpenSauce)" : "");
+	}
+	/* (the map's name without any folder before it) */
+	for (i = 0; i < name_length; i++)
+	{
+		if (map_name[i] == '/' || map_name[i] == '\\')
+			base_name = map_name + i + 1;
+	}
+	name_length -= (int)(base_name - map_name);
+	memset(header_name, 0, sizeof(header_name));
+	if (!ce_file_read(file, CE_HEADER_NAME_OFFSET, header_name, CE_HEADER_NAME_SIZE))
+		return;
+	/* (letter case aside, as Windows names files) */
+	same_name = strlen(header_name) == (size_t)name_length;
+	for (i = 0; same_name && i < name_length; i++)
+	{
+		char a = header_name[i], b = base_name[i];
+
+		same_name = (a >= 'A' && a <= 'Z' ? a - 'A' + 'a' : a) == (b >= 'A' && b <= 'Z' ? b - 'A' + 'a' : b);
+	}
+	if (!same_name)
+	{
+		error(_error_silent, "%s map %.*s: for mappers: its header names it %s; Halo CE won't load it unless its "
+			"file is named the same", family, name_length, base_name, header_name);
+	}
+}
+
 /* a Custom Edition map, its header read and verified (cache_files_windows.c),
 checked as above before it is opened: FALSE, with the reason logged and shown,
 if it is refused */
@@ -1362,24 +1423,23 @@ boolean ce_map_check(
 	boolean valid;
 	char const *family = ce_map_family_name();
 	unsigned short opensauce_flags = 0;
-	struct opensauce_maps_session session;
-	short online = _opensauce_online_allowed;
+	short online = _map_kind_online_allowed;
 
 	ce_retry = FALSE;
 	ce_refusal[0] = 0;
 	ce_explanation[0] = 0;
 	ce_message[0] = 0;
 	ce_checking = TRUE;
-	/* (the tag cache's size is this map's while it is checked:
-	opensauce_maps.c) */
-	opensauce_maps_check_started();
-	opensauce_mod_set_check_started(map_name);
+	/* (the tag cache's size is this map's while it is checked, and its mod
+	data set the one asked for: opensauce_map.c's hooks) */
+	map_kind_check_started(map_name);
 	ce_checking_bsp_count = 0;
+	ce_checking_tag_count = 0;
 	memset(&ce_checking_digests, 0, sizeof(ce_checking_digests));
 	/* (an OpenSauce map's survey, logged before the checks: nothing for
 	other maps outside SPV3 mode) */
 	if (file_size != INVALID_FILE_SIZE && !file_size_high)
-		ce_opensauce_survey(file, map_name, file_size, (unsigned long)tag_data_offset, (unsigned long)tag_data_size);
+		ce_survey(file, map_name, file_size, (unsigned long)tag_data_offset, (unsigned long)tag_data_size);
 	if (file_size == INVALID_FILE_SIZE || file_size_high || file_size > CE_MAXIMUM_FILE_SIZE)
 		valid = ce_refuse("its size could not be read, or is over 2 GB");
 	else if (file_length < CE_HEADER_SIZE || (unsigned long)file_length > file_size)
@@ -1389,22 +1449,21 @@ boolean ce_map_check(
 		ce_refusal_explain("It needs OpenSauce.");
 		valid = ce_refuse("it needs OpenSauce (its OpenSauce header asks for memory upgrades or mod data)");
 	}
-	else if (opensauce_flags && (opensauce_maps_session_now(&session),
-		(online = opensauce_maps_online_rule(map_name, opensauce_flags, ce_map_multiplayer(file), &session)) !=
-			_opensauce_online_allowed))
+	else if (opensauce_flags &&
+		(online = map_kind_online_rule(map_name, opensauce_flags, ce_map_multiplayer(file))) != _map_kind_online_allowed)
 	{
 		/* (an OpenSauce map only this game reads, in an online game: its
 		multiplayer maps in a game of Chupathingy machines with the host's
 		file alone, its campaigns offline, opensauce_maps.c) */
-		if (online == _opensauce_online_wait)
+		if (online == _map_kind_online_wait)
 		{
 			/* (the host's map not known yet: asked again, nothing said) */
 			ce_retry = TRUE;
 			valid = ce_refuse("it is an OpenSauce map, and the host's file of it is not known yet");
 		}
-		else if (online == _opensauce_online_needs_host_file)
+		else if (online == _map_kind_online_needs_host_file)
 		{
-			ce_refusal_explain("You need %.*s (this exact version).", ce_map_file_name_length(map_name), map_name);
+			ce_refusal_explain("You need this exact version of %.*s.", ce_map_file_name_length(map_name), map_name);
 			valid = ce_refuse("it is an OpenSauce map, and this file is not the host's");
 		}
 		else
@@ -1416,14 +1475,13 @@ boolean ce_map_check(
 	else
 		valid = ce_map_check_tags(file, file_size, (unsigned long)tag_data_offset, (unsigned long)tag_data_size);
 	ce_checking = FALSE;
-	opensauce_maps_check_done();
-	opensauce_mod_set_check_done(valid);
+	map_kind_check_done(valid);
 	if (!valid && ce_retry)
 		ce_message[0] = 0;
 	else if (!valid)
 	{
 		error(_error_silent, "%s map %s refused: %s", family, map_name, ce_refusal);
-		opensauce_survey_checked(map_name, ce_refusal);
+		map_kind_checked(map_name, ce_refusal);
 		console_warning("%s map %s refused: %s", family, map_name, ce_refusal);
 		/* (the game shows it in place of the damaged disc error:
 		cache_files_windows.c) */
@@ -1434,7 +1492,7 @@ boolean ce_map_check(
 		}
 		else
 		{
-			snprintf(ce_message, sizeof(ce_message), "The %s map %.*s can't be played: it is damaged or unsupported.", family, ce_map_file_name_length(map_name),
+			snprintf(ce_message, sizeof(ce_message), "The %s map %.*s can't be played. It is damaged or unsupported.", family, ce_map_file_name_length(map_name),
 				map_name);
 		}
 	}
@@ -1446,7 +1504,8 @@ boolean ce_map_check(
 		ce_checked_digests = ce_checking_digests;
 		ce_checked_stale = FALSE;
 		error(_error_silent, "%s map %s: checked (%lu ms)", family, map_name, system_milliseconds() - started);
-		opensauce_survey_checked(map_name, NULL);
+		ce_map_note_limits(file, map_name, file_size, opensauce_flags);
+		map_kind_checked(map_name, NULL);
 	}
 	return valid;
 }
@@ -1513,7 +1572,7 @@ boolean ce_map_check_loaded(
 
 		error(_error_silent, "%s map %s refused as it loaded: %s", family, map_name, ce_refusal);
 		console_warning("%s map %s refused as it loaded: %s", family, map_name, ce_refusal);
-		snprintf(ce_message, sizeof(ce_message), "The %s map %.*s can't be played: it is damaged or unsupported.",
+		snprintf(ce_message, sizeof(ce_message), "The %s map %.*s can't be played. It is damaged or unsupported.",
 			family, ce_map_file_name_length(map_name), map_name);
 	}
 	return valid;
@@ -1598,6 +1657,28 @@ long ce_map_header_tag_data_size(
 		return file_length - tag_data_offset;
 	}
 	return tag_data_size;
+}
+
+long ce_map_header_file_length(
+	long version,
+	long file_length,
+	long tag_data_offset,
+	long tag_data_size,
+	unsigned long file_size)
+{
+	long size = ce_map_header_tag_data_size(version, file_length, tag_data_offset, tag_data_size);
+
+	/* (a length of the header's own at least, its tag data past that length
+	and within the file: Halo PC's engine never checked a map's length
+	against where its tag data ends, only that it was no more than its
+	largest, and read the tag data from the file, cache_files.c) */
+	if (file_length >= CE_HEADER_SIZE && file_size <= 0x7fffffff && (unsigned long)file_length < file_size &&
+		tag_data_offset >= CE_HEADER_SIZE && size > 0 && (unsigned long)size <= file_size &&
+		tag_data_offset > file_length - size && (unsigned long)tag_data_offset <= file_size - (unsigned long)size)
+	{
+		return (long)file_size;
+	}
+	return file_length;
 }
 
 boolean ce_map_loaded_tags_unchanged(

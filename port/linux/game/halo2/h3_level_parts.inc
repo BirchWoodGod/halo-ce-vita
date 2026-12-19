@@ -127,7 +127,7 @@ its water and atmospheres; its objects made at the next tick
 (h3_level_parts_update) */
 void h3_level_structure_bsp_entered(short index)
 {
-	unsigned char *tags = (unsigned char *)parts.tags_link;
+	unsigned char *tags = (unsigned char *)H2_XP(parts.tags_link);
 	struct h3_part *p;
 	long bsp, k;
 
@@ -162,8 +162,8 @@ void h3_level_structure_bsp_entered(short index)
 	instances' table - to the heap, with tags it adds after the room -
 	as the map loads) */
 	{
-		unsigned char *instances = (unsigned char *)read32(tags);
-		unsigned char *vertex_table = (unsigned char *)read32(tags + 20), *index_table = (unsigned char *)read32(tags + 28);
+		unsigned char *instances = (unsigned char *)H2_XP(read32(tags));
+		unsigned char *vertex_table = (unsigned char *)H2_XP(read32(tags + 20)), *index_table = (unsigned char *)H2_XP(read32(tags + 28));
 
 		if (!instances || (long)read32(tags + 12) < parts.tag_base + parts.tag_room || !vertex_table || !index_table ||
 			(long)read32(tags + 16) < parts.table_base + parts.table_room || (long)read32(tags + 24) < parts.table_base + parts.table_room)
@@ -229,7 +229,7 @@ void h3_level_structure_bsp_entered(short index)
 
 		for (d = 0; d < 8; d++)
 		{
-			unsigned char const *e = (unsigned char *)read32(tags) + (size_t)(parts.tag_base + 2 + d) * XBOX_TAG_INSTANCE_SIZE;
+			unsigned char const *e = (unsigned char *)H2_XP(read32(tags)) + (size_t)(parts.tag_base + 2 + d) * XBOX_TAG_INSTANCE_SIZE;
 
 			platform_log("h3 parts: debug: installed tag %ld: %08lx at %08lx", parts.tag_base + 2 + d, read32(e), read32(e + 20));
 		}
@@ -244,11 +244,11 @@ void h3_level_structure_bsp_entered(short index)
 	if (getenv("HALO_H3_PARTS_DEBUG") && p->placed.count)
 	{
 		long t = p->placed.items[0].tag_index;
-		unsigned char const *e = (unsigned char *)read32(tags) + (size_t)t * XBOX_TAG_INSTANCE_SIZE;
-		unsigned char const *o = read32(e + 20) ? (unsigned char const *)read32(e + 20) : NULL;
+		unsigned char const *e = (unsigned char *)H2_XP(read32(tags)) + (size_t)t * XBOX_TAG_INSTANCE_SIZE;
+		unsigned char const *o = read32(e + 20) ? (unsigned char const *)H2_XP(read32(e + 20)) : NULL;
 
 		platform_log("h3 parts: debug: placement 0's tag %ld: group %08lx datum %08lx name '%s' at %08lx, its type %d",
-			t, read32(e), read32(e + 12), read32(e + 16) ? (char const *)read32(e + 16) : "", read32(e + 20), o ? (int)read16(o) : -1);
+			t, read32(e), read32(e + 12), read32(e + 16) ? (char const *)H2_XP(read32(e + 16)) : "", read32(e + 20), o ? (int)read16(o) : -1);
 		parts_debug_entry = (unsigned long *)(e + 20);
 	}
 }
@@ -445,7 +445,7 @@ records after the level's, its ranges in the virtual file, its entry in the
 scenario's structure BSPs - ready to switch to */
 H3_ALIGN static boolean part_publish(struct h3_part *p)
 {
-	unsigned char *tags = (unsigned char *)parts.tags_link;
+	unsigned char *tags = (unsigned char *)H2_XP(parts.tags_link);
 	long base, i, ce;
 
 	ce = p->bsp >= 0 && p->bsp < PARTS_MAXIMUM ? parts.ce_of_bsp[p->bsp] : NONE;

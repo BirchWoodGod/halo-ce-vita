@@ -202,6 +202,9 @@ struct game_options;
 #include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #include "opensauce_bsp_sets.h" /* port: port/linux/game/opensauce_bsp_sets.c */
 #include "opensauce_scripts.h" /* port: port/linux/game/opensauce_scripts.c */
+#ifdef HALO_CONSOLE_LOAD_TIMING
+#include "map_load_timing.h" /* port: port/console/game/map_load_timing.c */
+#endif
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -333,7 +336,11 @@ void game_initialize(
 	/* port: the Stubbs scripts' activation list, in the game state, in
 	Stubbs mode only (port/linux/game/stubbs_functions.c) */
 	if (stubbs_mode_active())
+	{
 		stubbs_functions_activation_initialize();
+		/* (and the knocked out: port/linux/game/stubbs_horde.c) */
+		stubbs_horde_knockout_initialize();
+	}
 
 	return;
 }
@@ -723,6 +730,9 @@ boolean game_load(
 	{
 		game_globals->map_loaded = TRUE;
 	}
+#ifdef HALO_CONSOLE_LOAD_TIMING
+	map_load_timing_step("scenario");
+#endif
 
 	mcc_loading_end(game_globals->map_loaded); /* port: includes failed MCC loads */
 	return game_globals->map_loaded;
@@ -763,7 +773,10 @@ void game_initialize_for_new_map(
 	objects_initialize_for_new_map();
 	/* port: (Stubbs mode only: port/linux/game/stubbs_functions.c) */
 	if (stubbs_mode_active())
+	{
 		stubbs_functions_activation_initialize_for_new_map();
+		stubbs_horde_knockout_initialize_for_new_map();
+	}
 	/* nothing of the distributed netcode's carried into the new game
 	(port/linux/game/network_distributed.c), before anything of the map
 	makes an object: a client makes the map's objects, and the game type's
@@ -821,7 +834,7 @@ void game_initialize_for_new_map(
 		ai_place();
 	/* (the map's objects, placed as on the host: a distributed client's own
 	from now on go elsewhere, port/linux/game/network_objects.c) */
-	network_objects_placed();
+	network_objects_placed(); SERVER_BOTS(server_bots_map_loaded();)
 	ui_widgets_safe_to_load(TRUE);
 	/* port: mods' Lua scripts: the map's load, and their "map load"
 	(port/linux/game/lua_scripting.c) */
@@ -967,6 +980,10 @@ static boolean game_precache_map(
 		hold_milliseconds = 0;
 	}
 
+#ifdef HALO_CONSOLE_LOAD_TIMING
+	if (blocking)
+		map_load_timing_begin(map_name, cache_files_precache_map_loaded(map_name));
+#endif
 	if (!cache_files_precache_map_loaded(map_name))
 	{
 		if (cache_files_precache_in_progress() &&
@@ -1115,6 +1132,17 @@ static boolean game_precache_map(
 			globals->loading_progress = 1.0f;
 		}
 	}
+#ifdef HALO_CONSOLE_CACHE_FILES_BY_USE
+	/* port: (cache_files_windows.c) */
+	else if (blocking)
+	{
+		extern void cache_files_precache_map_used(const char *map_name);
+
+		cache_files_precache_map_used(map_name);
+		if (hold_milliseconds > 0)
+			game_loading_screen_hold(hold_start, hold_milliseconds);
+	}
+#endif
 	else if (hold_milliseconds > 0)
 	{
 		/* port: a map already in its cache file loads at once; the loading
@@ -1124,6 +1152,9 @@ static boolean game_precache_map(
 
 	if (blocking)
 	{
+#ifdef HALO_CONSOLE_LOAD_TIMING
+		map_load_timing_step("loading screen");
+#endif
 		match_assert(
 			"c:\\halo\\SOURCE\\game\\game.c",
 			0x123,
@@ -1161,7 +1192,7 @@ void game_dispose_from_old_map(
 {
 	/* port: the map's Lua scripts' "unload", and they close
 	(port/linux/game/lua_scripting.c) */
-	lua_scripting_map_unload();
+	lua_scripting_map_unload(); SERVER_BOTS(server_bots_map_disposed();)
 #ifdef HALO_XBOX_CONSOLE
 	/* port: and at its end, with the objects' peaks over it */
 	{

@@ -48,6 +48,7 @@ Nothing of Halo 2's text is kept in the code: it is read at run time.
 #undef free
 #undef realloc
 #undef calloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 #define H2_ALIGN __attribute__((force_align_arg_pointer))
 

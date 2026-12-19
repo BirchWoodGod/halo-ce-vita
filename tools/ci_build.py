@@ -85,6 +85,9 @@ OUTPUTS = {
     # the Windows one (ninja server-windows64; tools/windows_build.py)
     "server-windows64": ["build/server-windows64/chupathingyce-server.exe"],
 }
+# RecompLauncher's description of the game (recomplauncher.com's format),
+# copied into each desktop download and the AppImage's root
+RECOMPLAUNCHER_FILE = "recomplauncher.json"
 # the servers' Alpine Linux (--alpine), and Docker's name for each one's
 # architecture
 ALPINE_IMAGE = "alpine:3.22"
@@ -114,12 +117,16 @@ def main() -> int:
     parser.add_argument("--window-rebase", action="store_true",
                         help="windows: the Xbox memory window wherever it fits (configure.py --window-rebase), "
                         "as Chupathingy32's Windows build has it")
+    parser.add_argument("--halo2", action="store_true",
+                        help="a 64-bit server with Halo 2 mode (configure.py --halo2), for a Halo 2 server's image")
     args = parser.parse_args()
     server = args.platform.startswith("server-")
+    if args.halo2 and args.platform not in ("server-x64", "server-arm64"):
+        parser.error("--halo2 is for the 64-bit servers (the desktop builds always have it)")
     if args.alpine:
         if not server:
             parser.error("--alpine builds the servers only")
-        return alpine_build(args.platform, args.config)
+        return alpine_build(args.platform, args.config, args.halo2)
 
     configure = [sys.executable, "configure.py", "--portable"]
     if server:
@@ -135,6 +142,10 @@ def main() -> int:
         configure += ["--compiler-launcher", launcher]
     if args.without_ragdolls:
         configure.append("--without-ragdolls")
+    # (the desktop 64-bit builds carry Halo 2 mode, which stays off until
+    # the player picks it: configure.py --halo2)
+    if args.platform in ("macos", "linux64", "windows64") or args.halo2:
+        configure.append("--halo2")
     if args.window_rebase:
         if args.platform != "windows":
             parser.error("--window-rebase builds the 32-bit Windows build only")
@@ -213,6 +224,11 @@ def main() -> int:
     # game's built-in list)
     if args.platform not in ANDROID_BUILDS and args.platform != "macos":
         shutil.copy2(ROOT / "port/assets/network/brokers.txt", dist / "brokers.txt")
+    # RecompLauncher's file (#2464), at the top of every desktop download,
+    # beside the game: the launcher reads it only from a release, so each
+    # release carries the repository's copy as it is then
+    if args.platform not in ANDROID_BUILDS:
+        shutil.copy2(ROOT / RECOMPLAUNCHER_FILE, dist / RECOMPLAUNCHER_FILE)
     return no_player_files(dist)
 
 
@@ -230,12 +246,16 @@ def game_features(platform: str) -> list:
     """the parts only some games have (tools/third_party_notices.py): the
     SDL3 library (every build but FreeBSD's, whose SDL3 is the system's
     package), the movies' FFmpeg when the build made it (all but one
-    configured --without-ffmpeg: tools/ffmpeg_build.py), the bgfx renderer of
+    configured --without-ffmpeg: tools/ffmpeg_build.py) with libva's headers
+    on Linux, the bgfx renderer of
     the 64-bit desktop builds when built, its Vulkan back end on Linux,
     FreeBSD and Windows, and its SPIRV-Cross on macOS and 64-bit Windows"""
     features = [] if platform == "freebsd64" else ["sdl3"]
     if ffmpeg_built(platform):
         features.append("ffmpeg")
+        # (Linux: libva's headers, which its VAAPI is built with)
+        if (ROOT / "build" / platform / "ffmpeg" / "va" / "libva_loader.a").is_file():
+            features.append("libva")
     if (ROOT / "build" / platform / "bgfx").is_dir():
         features.append("bgfx")
         if platform in ("linux64", "windows64", "freebsd64"):
@@ -268,7 +288,7 @@ def write_licenses(dist: Path, package: str, features: list) -> None:
           f" -> {dist.relative_to(ROOT)}", flush=True)
 
 
-def alpine_build(platform: str, config: str) -> int:
+def alpine_build(platform: str, config: str, halo2: bool = False) -> int:
     """the server, built by this script in Alpine's container of its
     architecture with the checkout mounted in it (and its compile cache,
     with CCACHE_DIR in the checkout)"""
@@ -285,7 +305,7 @@ def alpine_build(platform: str, config: str) -> int:
     # (the checkout's commit, which git in the container may not read: the
     # checkout's owner is another user there)
     environment += ["-e", f"HALO_COMMIT={commit()}"]
-    script = f"apk add --no-cache -q {' '.join(ALPINE_PACKAGES)} && python3 tools/ci_build.py {platform} {config}"
+    script = f"apk add --no-cache -q {' '.join(ALPINE_PACKAGES)} && python3 tools/ci_build.py {platform} {config}{' --halo2' if halo2 else ''}"
     # (--pull=always: the image is one tag for every architecture, and Docker
     # runs one already there as it is, so after an x86 build the x64 one
     # would build in the x86 container)
@@ -403,7 +423,7 @@ def server_dist(platform: str, config: str, output: str) -> int:
     for playlist in sorted((ROOT / "server/playlists").glob("*.txt")):
         shutil.copy2(playlist, dist / "playlists")
     # (sv_name_filter's list, read from the data folder)
-    shutil.copy2(ROOT / "server/blocked_names.txt", dist / "blocked_names.txt")
+    shutil.copy2(ROOT / "port/linux/host/blocked_names.txt", dist / "blocked_names.txt")
     write_build_ids(symbols)
     write_licenses(dist, "server", [])
     print(f"{output} -> {dist.relative_to(ROOT)}", flush=True)

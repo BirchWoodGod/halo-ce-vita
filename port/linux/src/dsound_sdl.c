@@ -22,8 +22,8 @@ resampling) and applies:
 	  and occlusion levels, their high frequency levels a low pass at the
 	  environment's HF reference: a sound behind a wall is muffled.
 3D voices also send to the Xbox's reverb of the environment the listener is
-in (reverb: dsound_xbox_reverb.inl). On stereo output with audio.hrtf on, 3D
-voices go through the Xbox's HRTF instead of the pan (hrtf:
+in (reverb: dsound_xbox_reverb.inl). On stereo output with the HRTF on
+(audio.spatial "headphones"), 3D voices go through the Xbox's HRTF instead of the pan (hrtf:
 dsound_xbox_hrtf.inl). A moving 3D voice is
 Doppler shifted (doppler_ratio; audio.doppler = false leaves it), and a
 voice whose tag gives it a sound cone is quieter facing away
@@ -59,8 +59,10 @@ The audio probe (port/linux/game/audio_probe.c) records the mixer's output,
 and the reverb's input and output apart (recording).
 
 audio.volume sets the master volume (default 1.0); audio.loudness the
-output's level ("xbox" or "louder"); audio.reverb = false
-turns the reverb off; audio.resampling = "sinc" resamples with a longer
+output's level ("xbox" or "louder"); audio.spatial turns the
+reverb and the HRTF on or off (port_config.c's config_audio_reverb and
+config_audio_hrtf, an older file's audio.reverb and audio.hrtf while it
+isn't set); audio.resampling = "sinc" resamples with a longer
 windowed sinc, "linear" by linear interpolation (resampling);
 audio.enabled = false skips opening a
 device; audio.buffer_frames sets the device's buffer; audio.channels
@@ -111,6 +113,12 @@ each side, Kaiser windowed */
 #define XBOX_RESAMPLER_ZERO_CROSSINGS 4
 #define XBOX_RESAMPLER_KAISER_BETA 8.3
 #define XBOX_RESAMPLER_TAPS (2 * XBOX_RESAMPLER_ZERO_CROSSINGS)
+
+/* the frames a voice cut off by Flush fades out over (voice_cut_tail): 5 ms.
+Each weapon fires on its object's one channel, so a weapon that fires faster
+than its sound lasts (the plasma pistol and rifle) cuts its last shot off at
+every shot; dropped from wherever it was to silence, each cut clicked */
+#define CUT_FADE_FRAMES 240
 
 /* the frames a voice's volume, pan, pitch (its Doppler shift too), low
 passes and way through the HRTF take to move to new ones: 64 (1.3 ms),
@@ -250,6 +258,18 @@ struct sdl_stream
 	float hrtf_frames[2][HRTF_FRAMES];
 	float hrtf_bands[HRTF_BANDS - 1][2];
 	BOOL hrtf_valid;
+
+	/* the fade of the voice Flush cut off (voice_cut_tail): CUT_FADE_FRAMES
+	frames of the output's channels (cut_tail_channels of them), then as
+	many of the reverb's send, already faded; the frames of it left to play
+	and where they start. Made the first time the stream is cut. flushing
+	is set while Flush runs: the game's callback, called as each packet is
+	given back, may flush the stream again */
+	float *cut_tail;
+	unsigned long cut_tail_channels;
+	unsigned long cut_tail_left;
+	unsigned long cut_tail_read;
+	BOOL flushing;
 };
 
 static pthread_mutex_t mixer_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -308,7 +328,7 @@ static DSI3DL2LISTENER environment =
 	DSBVOLUME_MIN, 0, 0.0f, 1.49f, 0.83f, -2602, 0.007f, 200, 0.011f, 100.0f, 100.0f, 5000.0f
 };
 static unsigned long environment_serial;
-/* audio.reverb */
+/* the reverb (audio.spatial: config_audio_reverb) */
 static BOOL reverb_enabled = TRUE;
 /* audio.resampling: the Xbox's low pass ("xbox", the default), the long
 windowed sinc ("sinc") or between the frames either side ("linear") */
@@ -338,12 +358,15 @@ static enum resampling_mode resampling_mode_read(void)
 		return RESAMPLING_SINC;
 	return setting && !strcmp(setting, "linear") ? RESAMPLING_LINEAR : RESAMPLING_XBOX;
 }
-/* audio.hrtf: whether 3D voices are rendered for headphones (hrtf_update),
+/* the HRTF (audio.spatial: config_audio_hrtf): whether 3D voices are rendered for headphones (hrtf_update),
 and how far the mixer has faded to it (0 to 1) */
 static volatile BOOL hrtf_wanted = FALSE;
 /* audio.doppler */
 static BOOL doppler_enabled = TRUE;
 static float hrtf_level = 0.0f;
+/* the 3D voices of the mix going, and those through the HRTF (mix_voice,
+for mix_cost_add) */
+static unsigned long mix_voices_now, mix_hrtf_voices_now;
 
 static float gain_from_millibels(LONG millibels)
 {
@@ -955,8 +978,8 @@ static void voice_surround_gains(const struct sdl_stream *stream, float gains[2]
 
 /* ---------- the HRTF
 
-audio.hrtf = "on" (or "auto", on an output whose name says it is
-headphones) renders 3D voices on stereo output through the Xbox's own
+The HRTF on (audio.spatial "headphones", or "auto" on an output whose name says
+it is headphones: config_audio_hrtf) renders 3D voices on stereo output through the Xbox's own
 head-related transfer function, as measured on an Xbox (dsound_xbox_hrtf.inl:
 each ear's level in nine bands and its delay, for every direction, fitted to
 recordings of an Xbox's output; OpenH1's model, brought over by chester in
@@ -977,7 +1000,7 @@ static BOOL hrtf_ready;
 #include "dsound_xbox_hrtf.inl"
 
 /* how much of a 3D voice the HRTF takes (0 to 1), the rest the stereo
-pan's: none on surround output or with audio.hrtf off, and the fade between
+pan's: none on surround output or with the HRTF off, and the fade between
 while it is turned on or off */
 static float hrtf_share(const struct sdl_stream *stream)
 {
@@ -1427,7 +1450,7 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 	float target_surround[2][MAXIMUM_OUTPUT_CHANNELS], surround_gains[2][MAXIMUM_OUTPUT_CHANNELS];
 	float ramp_surround[2][MAXIMUM_OUTPUT_CHANNELS];
 	unsigned long speaker;
-	/* on stereo output with audio.hrtf, the binaural rendering's share of a
+	/* on stereo output with the HRTF on, the binaural rendering's share of a
 	3D voice, and its targets (hrtf) */
 	float share, target_hrtf = 0.0f;
 	struct hrtf_parameters hrtf_parameters;
@@ -1709,8 +1732,13 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 	stream->direct_lowpass[1] = direct_state[1];
 	stream->room_lowpass = room_state;
 	/* (the frames mixed: all of them, or those before the voice ran dry) */
+	if (stream->has_3d)
+		mix_voices_now++;
 	if (binaural && frame)
+	{
+		mix_hrtf_voices_now++;
 		hrtf_mix(stream, hrtf_mono, output, frame, &hrtf_parameters);
+	}
 	else if (!binaural && stream->hrtf_valid)
 		hrtf_reset(stream);
 	/* where the ramp got to, and the frames of it left */
@@ -1725,6 +1753,83 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 	stream->ramp_frames = ramp_frames > frame ? ramp_frames - frame : 0;
 }
 
+/* the voice's next CUT_FADE_FRAMES, mixed now at its gains and faded out
+from whole to nothing over them (a half cosine), kept to be played under
+whatever the stream plays next (voice_cut_tail_mix): Flush gives its
+packets back to the game at once, and the game refills them, so nothing of
+theirs is kept but these frames. What was left of an earlier cut's fade
+plays on under this one. Called with the lock held */
+static void voice_cut_tail(struct sdl_stream *stream)
+{
+	static float output[CUT_FADE_FRAMES * MAXIMUM_OUTPUT_CHANNELS], send[CUT_FADE_FRAMES];
+	unsigned long channels = output_channels, frame, channel, count;
+	const float *old_send;
+
+	if (stream->paused || !stream->packet_count || !stream->gains_valid || channels > MAXIMUM_OUTPUT_CHANNELS)
+		return;
+	if (!stream->cut_tail || stream->cut_tail_channels != channels)
+	{
+		float *tail = realloc(stream->cut_tail, CUT_FADE_FRAMES * (channels + 1) * sizeof(float));
+
+		if (!tail)
+			return;
+		stream->cut_tail = tail;
+		stream->cut_tail_channels = channels;
+		stream->cut_tail_left = 0;
+	}
+	memset(output, 0, CUT_FADE_FRAMES * channels * sizeof(float));
+	memset(send, 0, sizeof(send));
+	mix_voice(stream, output, send, CUT_FADE_FRAMES);
+	for (frame = 0; frame < CUT_FADE_FRAMES; frame++)
+	{
+		float gain = 0.5f + 0.5f * cosf(3.14159265f * ((float)frame + 0.5f) / (float)CUT_FADE_FRAMES);
+
+		for (channel = 0; channel < channels; channel++)
+			output[frame * channels + channel] *= gain;
+		send[frame] *= gain;
+	}
+	count = stream->cut_tail_left;
+	old_send = stream->cut_tail + CUT_FADE_FRAMES * channels;
+	for (frame = 0; frame < count; frame++)
+	{
+		for (channel = 0; channel < channels; channel++)
+			output[frame * channels + channel] += stream->cut_tail[(stream->cut_tail_read + frame) * channels + channel];
+		send[frame] += old_send[stream->cut_tail_read + frame];
+	}
+	memcpy(stream->cut_tail, output, CUT_FADE_FRAMES * channels * sizeof(float));
+	memcpy(stream->cut_tail + CUT_FADE_FRAMES * channels, send, sizeof(send));
+	stream->cut_tail_left = CUT_FADE_FRAMES;
+	stream->cut_tail_read = 0;
+}
+
+/* the cut voice's fade (voice_cut_tail), as much of it as the mix has room
+for, into output and the reverb's send */
+static void voice_cut_tail_mix(struct sdl_stream *stream, float *output, float *send, unsigned long frames)
+{
+	unsigned long channels = stream->cut_tail_channels, count, frame, channel;
+	const float *tail, *tail_send;
+
+	if (!stream->cut_tail_left)
+		return;
+	/* (the output changed its channels since: let go) */
+	if (channels != output_channels)
+	{
+		stream->cut_tail_left = 0;
+		return;
+	}
+	count = frames < stream->cut_tail_left ? frames : stream->cut_tail_left;
+	tail = stream->cut_tail + stream->cut_tail_read * channels;
+	tail_send = stream->cut_tail + CUT_FADE_FRAMES * channels + stream->cut_tail_read;
+	for (frame = 0; frame < count; frame++)
+	{
+		for (channel = 0; channel < channels; channel++)
+			output[frame * channels + channel] += tail[frame * channels + channel];
+		send[frame] += tail_send[frame];
+	}
+	stream->cut_tail_read += count;
+	stream->cut_tail_left -= count;
+}
+
 /* ---------- reverb
 
 The Xbox's own reverb (dsound_xbox_reverb.inl): the I3DL2 reverb of the
@@ -1737,8 +1842,8 @@ before: each 3D voice's room send, at the listener's and its own room
 levels with occlusion, low passed at the HF reference (voice_gains), on a
 mono bus (reverb.send); it plays from the front and back pairs on
 surround output, and on stereo each side's back channel at -3 dB with its
-front, as the Xbox's stereo downmix did. audio.reverb = false fades it out
-and stops it. */
+front, as the Xbox's stereo downmix did. The reverb off (audio.spatial "off" or
+"hrtf": config_audio_reverb) fades it out and stops it. */
 
 #include "dsound_xbox_reverb.inl"
 
@@ -2114,7 +2219,7 @@ void audio_capture_stop(void)
 	capture.ring = NULL;
 }
 
-/* hrtf_level moved towards audio.hrtf's (hrtf_update) */
+/* hrtf_level moved towards the HRTF's setting (hrtf_update) */
 static void hrtf_fade(unsigned long frames)
 {
 	float target = hrtf_wanted && output_channels == 2 ? 1.0f : 0.0f;
@@ -2156,8 +2261,74 @@ static void output_scale(float *output, float *send, unsigned long frames, float
 	}
 }
 
+/* ---------- what the mixer costs: its time against the time it mixed, and
+its 3D voices, those through the HRTF, told in debug.txt once a minute by
+the game's thread (mix_cost_say), so that a report from a slow phone or
+console says whether the sound is what holds it up. Written by the mixer's
+thread alone, read and emptied by the game's */
+static struct
+{
+	/* (microseconds and frames: a minute's fits a 32-bit word, which the
+	32-bit consoles' atomics take) */
+	unsigned long microseconds, frames;
+	/* the slowest mix's time over its own frames' (per mille), and the most
+	voices and HRTF voices in one */
+	unsigned long peak, voices, hrtf_voices;
+} mix_cost;
+
+static unsigned long mix_clock(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (unsigned long)now.tv_sec * 1000000ul + (unsigned long)(now.tv_nsec / 1000);
+}
+
+/* a mix's cost added to the minute's */
+static void mix_cost_add(unsigned long started, unsigned long frames)
+{
+	unsigned long took = mix_clock() - started;
+	/* (per mille of the mix's own time) */
+	unsigned long share = frames ? (unsigned long)((double)took * OUTPUT_RATE / 1000.0 / frames) : 0;
+
+	__atomic_fetch_add(&mix_cost.microseconds, took, __ATOMIC_RELAXED);
+	__atomic_fetch_add(&mix_cost.frames, frames, __ATOMIC_RELAXED);
+	if (share > __atomic_load_n(&mix_cost.peak, __ATOMIC_RELAXED))
+		__atomic_store_n(&mix_cost.peak, share, __ATOMIC_RELAXED);
+	if (mix_voices_now > __atomic_load_n(&mix_cost.voices, __ATOMIC_RELAXED))
+		__atomic_store_n(&mix_cost.voices, mix_voices_now, __ATOMIC_RELAXED);
+	if (mix_hrtf_voices_now > __atomic_load_n(&mix_cost.hrtf_voices, __ATOMIC_RELAXED))
+		__atomic_store_n(&mix_cost.hrtf_voices, mix_hrtf_voices_now, __ATOMIC_RELAXED);
+}
+
+/* the last minute's cost in debug.txt, if anything was mixed (the game's
+thread) */
+static void mix_cost_say(void)
+{
+	static unsigned long said_at;
+	unsigned long now = (unsigned long)SDL_GetTicks();
+	unsigned long microseconds, frames, peak, voices, hrtf_voices;
+
+	if (!said_at)
+		said_at = now;
+	if (now - said_at < 60000)
+		return;
+	said_at = now;
+	microseconds = __atomic_exchange_n(&mix_cost.microseconds, 0, __ATOMIC_RELAXED);
+	frames = __atomic_exchange_n(&mix_cost.frames, 0, __ATOMIC_RELAXED);
+	peak = __atomic_exchange_n(&mix_cost.peak, 0, __ATOMIC_RELAXED);
+	voices = __atomic_exchange_n(&mix_cost.voices, 0, __ATOMIC_RELAXED);
+	hrtf_voices = __atomic_exchange_n(&mix_cost.hrtf_voices, 0, __ATOMIC_RELAXED);
+	if (!frames)
+		return;
+	platform_log("audio: the mixer took %.1f%% of a core over the last minute (its slowest mix %.1f%% of the "
+		"time it played), up to %lu 3D voices at once, %lu of them through the HRTF",
+		(double)microseconds * OUTPUT_RATE / 1.0e4 / (double)frames, (double)peak / 10.0, voices, hrtf_voices);
+}
+
 static void mix(float *output, unsigned long frames)
 {
+	unsigned long started = mix_clock();
 	struct sdl_stream *stream;
 	DSI3DL2LISTENER properties;
 	BOOL enabled = reverb_enabled, changed = FALSE;
@@ -2167,12 +2338,14 @@ static void mix(float *output, unsigned long frames)
 
 	memset(output, 0, frames * output_channels * sizeof(float));
 	memset(reverb.send, 0, frames * sizeof(float));
+	mix_voices_now = mix_hrtf_voices_now = 0;
 	hrtf_fade(frames);
 	pthread_mutex_lock(&mixer_lock);
 	/* (a voice at a time, the game let in between them: mixer_lock_wanted) */
 	for (stream = streams; stream; stream = mix_cursor)
 	{
 		mix_voice(stream, output, reverb.send, frames);
+		voice_cut_tail_mix(stream, output, reverb.send, frames);
 		mix_cursor = stream->next;
 		if (mix_cursor && __atomic_load_n(&mixer_lock_wanted, __ATOMIC_RELAXED))
 		{
@@ -2219,6 +2392,7 @@ static void mix(float *output, unsigned long frames)
 	/* (the clips' sound, when they are on: capture_clips.c) */
 	capture_clip_audio(output, frames, output_channels);
 #endif
+	mix_cost_add(started, frames);
 }
 
 /* ---------- output */
@@ -2390,7 +2564,7 @@ static void audio_device_update(void)
 }
 
 /* whether the output's name says it is headphones (a headset, earbuds),
-for audio.hrtf = "auto": SDL does not say what is plugged in, but the
+for audio.spatial = "auto": SDL does not say what is plugged in, but the
 systems name a headphone output so (macOS "External Headphones", AirPods,
 PipeWire's and Windows' "Headphones", a USB or Bluetooth headset) */
 static BOOL audio_output_is_headphones(char *name, unsigned long name_size)
@@ -2419,7 +2593,8 @@ static BOOL audio_output_is_headphones(char *name, unsigned long name_size)
 	return FALSE;
 }
 
-/* audio.hrtf read again (the game's thread): "on", "off", or "auto" for on
+/* the HRTF's setting read again (the game's thread, config_audio_hrtf):
+"on", "off", or "auto" for on
 when the output is headphones, checked again as the output changes; the
 responses loaded the first time they are wanted, here, not on the mixer's
 thread */
@@ -2428,7 +2603,7 @@ static BOOL hrtf_automatic = FALSE;
 static void hrtf_update(void)
 {
 	static int logged = -1;
-	const char *setting = config_string("audio.hrtf");
+	const char *setting = config_audio_hrtf();
 	char name[256] = "";
 	BOOL wanted;
 
@@ -2443,7 +2618,8 @@ static void hrtf_update(void)
 		wanted = FALSE;
 	if ((int)wanted != logged)
 	{
-		platform_log("audio: the Xbox's HRTF (audio.hrtf \"%s\") %s%s%s%s", setting, wanted ? "on" : "off",
+		platform_log("audio: the Xbox's HRTF (audio.spatial \"%s\") %s%s%s%s",
+			config_audio_spatial_word() ? config_audio_spatial_word() : setting, wanted ? "on" : "off",
 			name[0] ? " (output \"" : "", name, name[0] ? "\")" : "");
 		logged = (int)wanted;
 	}
@@ -2504,7 +2680,7 @@ static void audio_start(void)
 #endif
 	master_volume = (float)config_real("audio.volume");
 	output_loudness_read();
-	reverb_enabled = config_boolean("audio.reverb");
+	reverb_enabled = config_audio_reverb();
 	resampling_mode = resampling_mode_read();
 	doppler_enabled = config_boolean("audio.doppler");
 	resampler_initialize();
@@ -2627,7 +2803,7 @@ static ULONG STDMETHODCALLTYPE stream_add_reference(IDirectSoundStream *object)
 	return count;
 }
 
-static HRESULT STDMETHODCALLTYPE stream_flush(IDirectSoundStream *object);
+static void stream_cut(struct sdl_stream *stream, BOOL fade);
 
 static ULONG STDMETHODCALLTYPE stream_release(IDirectSoundStream *object)
 {
@@ -2641,7 +2817,8 @@ static ULONG STDMETHODCALLTYPE stream_release(IDirectSoundStream *object)
 	if (count)
 		return count;
 
-	stream_flush(object);
+	/* (no fade: nothing would play it) */
+	stream_cut(stream, FALSE);
 	mixer_lock_take();
 	for (link = &streams; *link; link = &(*link)->next)
 	{
@@ -2655,6 +2832,7 @@ static ULONG STDMETHODCALLTYPE stream_release(IDirectSoundStream *object)
 		}
 	}
 	pthread_mutex_unlock(&mixer_lock);
+	free(stream->cut_tail);
 	free(stream);
 	return 0;
 }
@@ -2746,11 +2924,21 @@ static HRESULT STDMETHODCALLTYPE stream_discontinuity(IDirectSoundStream *object
 	return S_OK;
 }
 
-static HRESULT STDMETHODCALLTYPE stream_flush(IDirectSoundStream *object)
+/* the stream's packets given back to the game, flushed; faded out over
+CUT_FADE_FRAMES first (voice_cut_tail) when fade is set */
+static void stream_cut(struct sdl_stream *stream, BOOL fade)
 {
-	struct sdl_stream *stream = stream_from_interface(object);
-
 	mixer_lock_take();
+	/* (a flush under way: the game's callback flushing again as a packet
+	comes back goes on with it, not over) */
+	if (stream->flushing)
+	{
+		pthread_mutex_unlock(&mixer_lock);
+		return;
+	}
+	stream->flushing = TRUE;
+	if (fade)
+		voice_cut_tail(stream);
 	while (stream->packet_count)
 	{
 		struct voice_packet *head = &stream->packets[stream->packet_head];
@@ -2762,7 +2950,13 @@ static HRESULT STDMETHODCALLTYPE stream_flush(IDirectSoundStream *object)
 	}
 	stream->cursor = 0;
 	resampler_reset(stream);
+	stream->flushing = FALSE;
 	pthread_mutex_unlock(&mixer_lock);
+}
+
+static HRESULT STDMETHODCALLTYPE stream_flush(IDirectSoundStream *object)
+{
+	stream_cut(stream_from_interface(object), TRUE);
 	return S_OK;
 }
 
@@ -2806,7 +3000,7 @@ VOID WINAPI DirectSoundDoWork(void)
 {
 	static unsigned long volume_read_at = (unsigned long)-1;
 
-	/* (audio.volume, audio.loudness, audio.reverb, audio.resampling and
+	/* (audio.volume, audio.loudness, audio.spatial, audio.resampling and
 	audio.device read again when the settings change: on the game's thread,
 	not the mixer's, whose lock the config's file I/O would hold) */
 	if (volume_read_at != config_changes())
@@ -2814,7 +3008,7 @@ VOID WINAPI DirectSoundDoWork(void)
 		volume_read_at = config_changes();
 		master_volume = (float)config_real("audio.volume");
 		output_loudness_read();
-		reverb_enabled = config_boolean("audio.reverb");
+		reverb_enabled = config_audio_reverb();
 		resampling_mode = resampling_mode_read();
 		doppler_enabled = config_boolean("audio.doppler");
 		audio_device_update();
@@ -2833,6 +3027,7 @@ VOID WINAPI DirectSoundDoWork(void)
 		}
 	}
 	streams_complete_finished();
+	mix_cost_say();
 }
 
 VOID WINAPI DirectSoundUseFullHRTF(void)
@@ -3382,7 +3577,7 @@ Each speaker heard in voice chat plays through a voice of its own here,
 beside the game's: mono 16-bit PCM at the output rate (no resampling), fed
 20 ms at a time as it is decoded. A voice heard from where its speaker is
 (a proximity voice) is a 3D voice placed at the speaker, so it takes the
-mixer's distance rolloff, its pan or Headphone 3D (audio.hrtf) and the
+mixer's distance rolloff, its pan or Headphone 3D (audio.spatial) and the
 reverb's send like the game's own sounds. Any other plays in the middle, at
 its gain. With audio.voice_positional off a proximity voice is panned and
 faded by distance alone (dsound_voice_place). Called on the game's thread,

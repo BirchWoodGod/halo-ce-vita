@@ -231,13 +231,6 @@ static struct
 
 /* ---------- small helpers */
 
-static real nav_distance2d(real_point3d const *a, real_point3d const *b)
-{
-	real dx = a->x - b->x, dy = a->y - b->y;
-
-	return (real)sqrt(dx * dx + dy * dy);
-}
-
 static real nav_distance3d(real_point3d const *a, real_point3d const *b)
 {
 	real dx = a->x - b->x, dy = a->y - b->y, dz = a->z - b->z;

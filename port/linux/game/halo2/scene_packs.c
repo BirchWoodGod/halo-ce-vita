@@ -584,7 +584,7 @@ static unsigned char *tag_cache_room_xbox(unsigned char **room_end)
 		{
 			struct scenario_structure_bsp_reference const *reference = TAG_BLOCK_GET_ELEMENT(
 				&scenario->structure_bsp_references, index, struct scenario_structure_bsp_reference);
-			unsigned char *place = reference->base_address;
+			unsigned char *place = H2_XP(reference->base_address);
 			/* (and a Halo 2 level's room after it for its collision BSP read
 			from the map: h2_world.h) */
 			unsigned long room = h2_world_structure_bsp_room(reference);
@@ -3373,7 +3373,7 @@ static void vehicle_tag_report(
 				physics->water_density, physics->air_friction, physics->xx_moment, physics->yy_moment, physics->zz_moment);
 			for (point = 0; point < physics->powered_mass_points.count; point++)
 			{
-				unsigned char const *element = (unsigned char const *)physics->powered_mass_points.address + point * 0x80;
+				unsigned char const *element = (unsigned char const *)xbox_pointer(physics->powered_mass_points.address) + point * 0x80;
 				real const *values = (real const *)(element + 0x24);
 
 				platform_log("scene packs: vehicle: powered mass point %ld: %.31s, flags %02lx, antigrav strength %.3f offset %.3f "

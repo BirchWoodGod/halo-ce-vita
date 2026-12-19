@@ -23,6 +23,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -31,9 +32,10 @@ from .linux_build import (CUSTOM_EDITION_DEFINES, MODS_DEFINES, LINUX_PROFILE, M
                           musl_math_sources, pgo_mode, pgo_profile,
                           profile_use_flags, updater_defines, xdk_headers)
 from .embed_assets import hud_assets_build, hud_configure_inputs, ui_fonts_build
+from .host_sources import director_sources
+from .modules import configure_inputs as modules_configure_inputs, manifest
 from .ninja_syntax import Writer
 from .third_party_notices import ninja_build as ninja_notices
-from .version import VERSION_SOURCES
 
 PORT_DIR = Path("port/android")
 LINUX_DIR = Path("port/linux")
@@ -57,6 +59,12 @@ ZLIB_DEFINES = ("-DZ_PREFIX", "-Dz_errmsg=z_port_errmsg")
 MUSL_VERSION = "1.2.5"
 MUSL_DIR = THIRD_PARTY / f"musl-{MUSL_VERSION}"
 MUSL_URL = f"https://musl.libc.org/releases/musl-{MUSL_VERSION}.tar.gz"
+# (the same file where musl's own site can't be reached: each is held to
+# MUSL_SHA256 all the same)
+MUSL_MIRRORS = (
+    f"https://deb.debian.org/debian/pool/main/m/musl/musl_{MUSL_VERSION}.orig.tar.gz",
+    f"https://sources.buildroot.net/musl/musl-{MUSL_VERSION}.tar.gz",
+)
 # (the download's SHA-256, and the tag's commit, when they were pinned)
 MUSL_SHA256 = "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4"
 SDL_TAG = "release-3.4.16"
@@ -165,15 +173,9 @@ MUSL_EXCLUDE = {
     "string/memcmp.c",
 }
 # game files that call variadic functions without a prototype in scope, which
-# only works under x86's calling convention (tools/android_abi_check.py)
-VARIADIC_PROTOTYPE_FILES = {
-    "source/ai/action_uncover.c", "source/ai/ai.c", "source/ai/ai_debug.c",
-    "source/bungie_net/common/public_key_crypt.c", "source/camera/editor_flying_camera.c",
-    "source/game/cheats.c", "source/game/game_engine.c", "source/game/players.c",
-    "source/hs/hs.c", "source/interface/hud_nav_points.c",
-    "source/networking/telnet_console.c", "source/rasterizer/xbox/rasterizer_xbox_errors.c",
-    "source/render/render.c",
-}
+# only works under x86's calling convention (tools/android_abi_check.py): the
+# manifest's variadic-prototypes tag (the Switch's build reads this name)
+VARIADIC_PROTOTYPE_FILES = {path.as_posix() for path in manifest().tagged("variadic-prototypes")}
 
 HOST_LIBRARIES = ["SDL3", "GLESv3", "EGL", "log", "android", "m", "dl"]
 
@@ -230,23 +232,54 @@ def check_sdl_commit(directory: Path) -> None:
         raise SystemExit(f"SDL3 {SDL_TAG} is {commit}, not the pinned {SDL_COMMIT}")
 
 
+# (a download or clone tried this many times, FETCH_RETRY_SECONDS apart: a
+# server that drops one connection, as CI meets now and then, doesn't take
+# the Android targets out of the build)
+FETCH_ATTEMPTS = 3
+FETCH_RETRY_SECONDS = 10
+
+
+def _fetch(command: List[str], leftover: Optional[Path] = None) -> None:
+    """command run until it succeeds, FETCH_ATTEMPTS times at most; leftover
+    (a clone's folder) removed after a failed try"""
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        try:
+            subprocess.run(command, check=True)
+            return
+        except subprocess.CalledProcessError:
+            if leftover is not None and leftover.exists():
+                shutil.rmtree(leftover, ignore_errors=True)
+            if attempt == FETCH_ATTEMPTS:
+                raise
+            print(f"{command[0]} failed (try {attempt} of {FETCH_ATTEMPTS}): trying again in {FETCH_RETRY_SECONDS} s",
+                  file=sys.stderr)
+            time.sleep(FETCH_RETRY_SECONDS)
+
+
 def fetch_third_party() -> None:
     """Download musl and SDL3 (configure time, once)."""
     THIRD_PARTY.mkdir(parents=True, exist_ok=True)
     if not MUSL_DIR.is_dir():
-        print(f"Downloading {MUSL_URL}")
         archive = THIRD_PARTY / f"musl-{MUSL_VERSION}.tar.gz"
-        subprocess.run(["curl", "-sSfL", "-o", str(archive), MUSL_URL], check=True)
-        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-        if digest != MUSL_SHA256:
-            archive.unlink()
-            raise SystemExit(f"{MUSL_URL}: SHA-256 {digest}, not the pinned {MUSL_SHA256}")
+        for url in (MUSL_URL,) + MUSL_MIRRORS:
+            print(f"Downloading {url}")
+            try:
+                _fetch(["curl", "-sSfL", "--connect-timeout", "30", "--max-time", "300", "-o", str(archive), url])
+            except subprocess.CalledProcessError:
+                if url == MUSL_MIRRORS[-1]:
+                    raise
+                print(f"{url} could not be reached: trying the next copy", file=sys.stderr)
+                continue
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            if digest != MUSL_SHA256:
+                archive.unlink()
+                raise SystemExit(f"{url}: SHA-256 {digest}, not the pinned {MUSL_SHA256}")
+            break
         subprocess.run(["tar", "xzf", archive.name], cwd=THIRD_PARTY, check=True)
         archive.unlink()
     if not SDL_DIR.is_dir():
         print(f"Cloning SDL3 {SDL_TAG}")
-        subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", SDL_TAG, SDL_URL, str(SDL_DIR)],
-                       check=True)
+        _fetch(["git", "clone", "-q", "--depth", "1", "--branch", SDL_TAG, SDL_URL, str(SDL_DIR)], SDL_DIR)
         check_sdl_commit(SDL_DIR)
     apply_sdl_patch(SDL_ANDROID_MOUSE_PATCH)
 
@@ -383,7 +416,7 @@ def _musl_sources() -> List[Path]:
 
 def android_configure_inputs() -> List[Path]:
     return [Path(__file__), SDL_ANDROID_MOUSE_PATCH, PORT_DIR / "guest" / "runtime", PORT_DIR / "host",
-            LINUX_DIR / "src", *hud_configure_inputs()]
+            LINUX_DIR / "src", *hud_configure_inputs(), *modules_configure_inputs()]
 
 
 def generate_android_build(n: Writer, sln: Any) -> None:
@@ -398,6 +431,7 @@ def generate_android_build(n: Writer, sln: Any) -> None:
         fetch_third_party()
     except (subprocess.CalledProcessError, OSError) as error:
         print(f"Android build disabled: cannot fetch musl/SDL3 ({error})", file=sys.stderr)
+        n.comment(f"Android build: cannot fetch musl/SDL3 ({error})")
         return
     import json
     config: Dict[str, Any] = json.loads(config_path.read_text(encoding="utf-8"))
@@ -623,16 +657,17 @@ def generate_android_build(n: Writer, sln: Any) -> None:
         f"-iquote {Path(config['game_sources'])}",
         game_defines_and_includes(config), *libc_includes, f"-idirafter {XDK_INCLUDE}",
     ])
+    modules = manifest()
     for source in game_sources(config):
         cflags = game_cflags
-        if source.as_posix() in VARIADIC_PROTOTYPE_FILES:
+        if modules.has(source, "variadic-prototypes"):
             cflags += f" -include {PORT_DIR}/include/halo_android_variadic_prototypes.h"
         objects.append(guest_object(source, cflags))
-    for source in sorted(Path(config["game_sources"]).glob("*.c")):
+    for source in modules.units("port-game"):
         objects.append(guest_object(source, game_cflags))
-    # the dedicated server's director, with the game browser (server/)
+    # the dedicated server's director, with the game browser (port/linux/host)
     if getattr(sln, "game_browser", False):
-        for source in sorted(Path("server/src").glob("*.c")):
+        for source in director_sources():
             objects.append(guest_object(source, game_cflags))
 
     # the platform layer shared with Linux, and the guest runtime
@@ -648,17 +683,18 @@ def generate_android_build(n: Writer, sln: Any) -> None:
         *(["-DHALO_BINK_FFMPEG", f"-I{ffmpeg_guest}/src", f"-I{ffmpeg_guest}/build"]
           if ffmpeg_stamp else []),
     ])
-    guest_host_only = {"memory_watch.c"}  # replaced by guest_memory_watch.c
-    # (the overlay's fonts are plain C, drawn in the guest with the overlay:
-    # stb_truetype; the fonts, tools/embed_assets.py --fonts)
-    guest_posix = {"posix_ui_font.c": f"-I{STB_DIR}"}
-    for source in sorted((LINUX_DIR / "src").glob("*.c")):
-        if source.name in guest_posix:
-            objects.append(guest_object(source, f"{platform_cflags} {guest_posix[source.name]}"))
+    # (the platform layer: the manifest's platform set, but the host-abi
+    # units, which the host has, and android-host-only's memory_watch.c,
+    # which guest_memory_watch.c replaces. The overlay's fonts are plain C,
+    # drawn in the guest with the overlay: stb_truetype; the fonts,
+    # tools/embed_assets.py --fonts)
+    for source in modules.units("platform"):
+        if modules.has(source, "stb"):
+            objects.append(guest_object(source, f"{platform_cflags} -I{STB_DIR}"))
             continue
-        if source.name.startswith("posix_") or source.name in guest_host_only:
+        if modules.has(source, "host-abi") or modules.has(source, "android-host-only"):
             continue
-        if source.name in VERSION_SOURCES:
+        if modules.has(source, "version"):
             # (the version and the build's identity, as the other ports'
             # have them; the app's own version is build.gradle's, the same)
             objects.append(guest_object(source, f"{platform_cflags} "
@@ -708,11 +744,10 @@ def generate_android_build(n: Writer, sln: Any) -> None:
         f"-I{PORT_DIR}/guest/runtime", f"-I{PORT_DIR}/include", f"-I{LINUX_DIR}/src",
         f"-I{SDL_DIR}/include", f"-I{gl_include}", *libc_includes,
     ])
-    runtime_dir = PORT_DIR / "guest" / "runtime"
-    for source in sorted(runtime_dir.glob("*.c")):
-        if source.name in ("guest_thread.c", "guest_start.c"):
+    for source in modules.units("android-guest"):
+        if modules.has(source, "runtime-internal"):
             objects.append(guest_object(source, runtime_internal_cflags))
-        elif source.name == "guest_memory_watch.c":
+        elif modules.has(source, "platform-flags"):
             objects.append(guest_object(source, platform_cflags))
         else:
             objects.append(guest_object(source, runtime_cflags))
@@ -770,11 +805,11 @@ def generate_android_build(n: Writer, sln: Any) -> None:
         f"-I{TOML_DIR}",
     ])
     # (not the Vulkan renderer's backend, host_vk*.c: the native 64-bit app's, tools/android64_build.py)
-    host_sources = sorted(path for path in (PORT_DIR / "host").glob("*.c") if not path.name.startswith("host_vk")) + [
-        LINUX_DIR / "src" / "posix_files.c", LINUX_DIR / "src" / "posix_net.c",
-        LINUX_DIR / "src" / "posix_mcc_preview.c",
+    host_sources = modules.units("android-host", without=["vulkan"]) + [
+        modules.find("posix_files.c"), modules.find("posix_net.c"),
+        modules.find("posix_mcc_preview.c"),
         # the phone's gyroscope's filter (host_touch.c)
-        LINUX_DIR / "src" / "gyro_aim.c",
+        modules.find("gyro_aim.c"),
         # the app reads debug.sample_seconds from config.toml (host_main.c)
         TOML_DIR / "tomlc17.c",
     ]
@@ -786,7 +821,7 @@ def generate_android_build(n: Writer, sln: Any) -> None:
     # as the other posix_*.c in the host
     miniupnpc_cflags = " ".join([host_cflags, f"-I{MINIUPNPC_DIR / 'include'}", f"-I{MINIUPNPC_DIR / 'src'}",
                                  *MINIUPNPC_DEFINES])
-    for source in [LINUX_DIR / "src" / "posix_upnp.c", *miniupnpc_sources()]:
+    for source in [modules.find("posix_upnp.c"), *miniupnpc_sources()]:
         obj = host_obj_dir / ("miniupnpc_" + source.name + ".o" if source.parent.parent == MINIUPNPC_DIR
                               else source.name + ".o")
         n.build(outputs=obj, rule="android_host_cc", inputs=source,
@@ -797,7 +832,7 @@ def generate_android_build(n: Writer, sln: Any) -> None:
     # host
     if getattr(sln, "game_browser", False):
         mbedtls_cflags = " ".join([host_cflags, *game_browser_defines(sln), f"-I{MBEDTLS_DIR / 'include'}"])
-        for source in [LINUX_DIR / "src" / "posix_browser.c", *sorted((MBEDTLS_DIR / "library").glob("*.c"))]:
+        for source in [modules.find("posix_browser.c"), *sorted((MBEDTLS_DIR / "library").glob("*.c"))]:
             obj = host_obj_dir / ("mbedtls_" + source.name + ".o" if source.parent.parent == MBEDTLS_DIR
                                   else source.name + ".o")
             n.build(outputs=obj, rule="android_host_cc", inputs=source,

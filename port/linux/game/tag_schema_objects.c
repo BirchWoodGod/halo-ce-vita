@@ -971,6 +971,10 @@ static struct tag_schema_field const actor_definition_fields[] =
 	TAG_SCHEMA_END
 };
 
+/* the actor type field, whose maximum a layout may raise (the Shadowrun
+prototype's: tag_schema_groups.c) */
+struct tag_schema_field const *const tag_schema_actor_type_field = &actor_definition_fields[0];
+
 /* actor variants */
 
 static struct tag_schema_field const actor_variant_change_colors_fields[] =

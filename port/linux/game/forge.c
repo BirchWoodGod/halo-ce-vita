@@ -29,8 +29,15 @@ ends it. The lobby (or "forge start <map> <layout>") starts it with a saved
 layout placed; its PLAY (or "forge play <map> <layout> [game type]") plays
 one as a game of that type.
 
-The monitor and the Spartan, flipped by Back and the right stick's click
-together (controls.forge_monitor on the keyboard, or "forge" alone): as the
+The monitor and the Spartan, flipped by the d-pad's up, as Halo 3's and
+Reach's Forge do, or Back and the right stick's click together
+(controls.forge_monitor on the keyboard, or "forge" alone). In a Forge
+session the d-pad's up is Forge's alone, on its player's controller: the
+Spartan does not step forward by it (input_abstraction.c) and the quick chat
+lines do not open on it (chat.c); outside Forge, and on the other split
+screen players' controllers, it is as ever. While the Forge menu or the
+Delta Guide is open it is theirs (their lists), and a press held from one of
+them closing does not flip (forge_dpad_toggle). As the
 monitor the player's unit stays where it stood, hidden and unhurt, its
 controls not read, and the director flies the flying camera from where the
 player's eyes were, by the monitor's controls (forge_camera_input). Flipped
@@ -179,6 +186,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/players.h"
 #include "input/input.h"
 #include "interface/hud_messaging.h"
+#include "interface/hud.h"
+#include "interface/hud_definitions.h"
 #include "items/equipment_definitions.h"
 #include "items/item_definitions.h"
 #include "items/items.h"
@@ -205,6 +214,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "text/draw_string.h"
 #include "text/font_group.h"
+#include "text/text_group.h"
 #include "units/unit_control_data.h"
 #include "units/bipeds.h"
 #include "units/biped_definitions.h"
@@ -221,6 +231,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "halo_port_features.h"
 #include "ai_nav.h" /* port: port/linux/game/ai_nav.c */
 #include "halo_keyboard.h"
+#ifdef HALO_GUIDE
+#include "guide.h"
+#endif
 
 #include <math.h>
 #include <stdarg.h>
@@ -235,6 +248,59 @@ calls unused, the 360's links every one, so they are nothing here) */
 #define director_forge_camera(local_player_index, fly, position, forward) \
 	((void)(local_player_index), (void)(fly), (void)(position), (void)(forward))
 #define halo_forge_keys() 0UL
+/* (nor forge_ai_tags.c, Forge's characters and other maps' objects, nor
+game_engine.c's vehicle home forget: the answers a build without them
+gives, here, so that no console needs them made up for it) */
+#define forge_ai_tags_update forge_left_out_update
+#define forge_ai_tags_pending forge_left_out_pending
+#define forge_ai_tags_source_map forge_left_out_source_map
+#define forge_ai_tags_faction_count forge_left_out_faction_count
+#define forge_ai_tags_faction forge_left_out_faction
+#define forge_ai_tags_faction_category forge_left_out_faction_category
+#define forge_ai_tags_offered forge_left_out_offered
+#define forge_ai_tags_faction_of forge_left_out_faction_of
+#define forge_ai_tags_catalog forge_left_out_catalog
+#define forge_ai_tags_map_readable forge_left_out_map_readable
+#define forge_ai_tags_import forge_left_out_import
+#define forge_ai_tags_imported forge_left_out_imported
+#define game_engine_vehicle_home_forget forge_left_out_vehicle_home_forget
+static boolean forge_left_out_update(void) { return FALSE; }
+static boolean forge_left_out_pending(void) { return FALSE; }
+static char const *forge_left_out_source_map(long tag_index) { (void)tag_index; return NULL; }
+static short forge_left_out_faction_count(void) { return 0; }
+static boolean forge_left_out_faction(short faction, char const **name, char const **map)
+{
+	(void)faction;
+	if (name)
+		*name = NULL;
+	if (map)
+		*map = NULL;
+	return FALSE;
+}
+static short forge_left_out_faction_category(short faction) { (void)faction; return 0; }
+/* (every tag the map's own: Forge offers what it always did) */
+static boolean forge_left_out_offered(long tag_index) { (void)tag_index; return TRUE; }
+static short forge_left_out_faction_of(long tag_index) { (void)tag_index; return NONE; }
+static long forge_left_out_catalog(char const *map, struct forge_ai_catalog_entry const **entries)
+{
+	(void)map;
+	if (entries)
+		*entries = NULL;
+	return 0;
+}
+static boolean forge_left_out_map_readable(char const *map) { (void)map; return FALSE; }
+static long forge_left_out_import(char const *map, unsigned long group_tag, char const *path, char *why,
+	int why_size)
+{
+	(void)map;
+	(void)group_tag;
+	(void)path;
+	if (why && why_size > 0)
+		snprintf(why, (size_t)why_size, "%s", "not on this console");
+	return NONE;
+}
+static boolean forge_left_out_imported(long tag_index) { (void)tag_index; return FALSE; }
+static void forge_left_out_vehicle_home_forget(long object_index) { (void)object_index; }
 #endif
 
 void platform_log(const char *format, ...);
@@ -312,6 +378,11 @@ enum
 #define FORGE_CAMERA_THRUST 4.f
 #define FORGE_CAMERA_LOOK_RATE 2.5f
 #define FORGE_PICK_RANGE 60.f
+/* (a Forge game's first view, forge_start_view) how far above the
+player's eyes it starts, and how far its look must reach before the
+structure for its way to the map's middle to stay */
+#define FORGE_START_RAISE 3.f
+#define FORGE_START_CLEAR 8.f
 /* (game.forge_grab_range) how far the crosshair takes an object or a
 marker: "near", "medium", or "far" (FORGE_PICK_RANGE, the default) */
 #define FORGE_GRAB_RANGE_NEAR 20.f
@@ -648,8 +719,8 @@ struct forge_pad
 	/* the mouse's look this frame, radians */
 	real look_yaw;
 	real look_pitch;
-	/* the monitor and the Spartan's combo held (Back + the right stick's
-	click, or controls.forge_monitor) */
+	/* the monitor and the Spartan's button held (the d-pad's up, Back + the
+	right stick's click, or controls.forge_monitor) */
 	boolean toggle;
 	/* the keyboard's: controls.forge_fast held (thrust, as the left trigger
 	is with nothing held), and controls.forge_nearer and _farther's wheel
@@ -861,6 +932,9 @@ static struct
 	/* the buttons down last frame */
 	boolean was_down[NUMBER_OF_GAMEPAD_BUTTONS];
 	boolean toggle_was_down;
+	/* the d-pad's up held since the Forge menu or the Guide had it (its press
+	theirs: no flip until it is let go) */
+	boolean dpad_up_theirs;
 	boolean nearer_was_down;
 	boolean farther_was_down;
 	/* (forge press, forge stick) the buttons and sticks the tests hold */
@@ -982,7 +1056,17 @@ static struct
 	boolean following;
 	real follow_yaw;
 	real_vector3d follow_forward;
-} forge_globals = { FALSE, "", FALSE, FALSE, FALSE, 0, NONE, FALSE, NONE, 0.f, { 0.f }, { 0.f }, _forge_speed_normal };
+} forge_globals =
+{
+	/* (by name: a field added above must not move the others' values; the
+	rest start at zero - FALSE, empty, 0 for no marker) */
+	.unit_index = NONE,
+	.held_object_index = NONE,
+	.speed = _forge_speed_normal,
+	.nudge_object = NONE,
+	.properties_object_index = NONE,
+	.follow_object_index = NONE,
+};
 
 /* ---------- private code */
 
@@ -1093,6 +1177,8 @@ static boolean forge_placed_dead(struct forge_placed const *placed);
 static short forge_packs_of(short pack_category);
 static void forge_campaign_seats_tune(void);
 static void forge_flyable_tune(void);
+static void forge_flyable_map_loaded(void);
+static void forge_flyable_mission_update(void);
 static void forge_ai_count(void);
 static short forge_ai_alive(void);
 static short forge_ai_dead_only(void);
@@ -1110,7 +1196,6 @@ static void forge_ai_move_from_record(struct forge_placed *placed, struct forge_
 static void forge_ai_move_properties_get(struct forge_placed const *placed, struct forge_properties *properties);
 static boolean forge_ai_move_property_apply(struct forge_placed *placed, short property, short step);
 static void forge_ai_move_log(void);
-static boolean forge_campaign_map_loaded(void);
 static short forge_campaign_spawn_location(long player_index, struct player_starting_location *location);
 static void forge_category_choose(short category, short item_index);
 static short forge_map_of_level(char const *level_name);
@@ -1961,7 +2046,7 @@ static short forge_group_delete(
 	if (!deleted && !kept)
 		forge_menu_notice(("No %s to delete"), forge_category_name(category));
 	else if (kept)
-		forge_menu_notice(("Deleted all %s: %d (%d in use kept)"), forge_category_name(category), deleted, kept);
+		forge_menu_notice(("Deleted all %s: %d, kept %d in use"), forge_category_name(category), deleted, kept);
 	else
 		forge_menu_notice(("Deleted all %s: %d"), forge_category_name(category), deleted);
 	return deleted;
@@ -1979,6 +2064,28 @@ static short forge_placed_of_tag(
 			count++;
 	}
 	return count;
+}
+
+/* the d-pad's up as the monitor and the Spartan's button (forge_pad_get): not
+while the Forge menu or the Delta Guide is open, whose lists it moves through,
+nor while a press begun there is still held */
+static boolean forge_dpad_toggle(
+	boolean down)
+{
+	boolean theirs = forge_menu_game_open()
+#ifdef HALO_GUIDE
+		|| guide_active()
+#endif
+		;
+
+	if (!down)
+	{
+		forge_globals.dpad_up_theirs = FALSE;
+		return FALSE;
+	}
+	if (theirs)
+		forge_globals.dpad_up_theirs = TRUE;
+	return !forge_globals.dpad_up_theirs;
 }
 
 /* ---- the controller */
@@ -2018,9 +2125,10 @@ static void forge_pad_get(
 			}
 		}
 	}
-	/* (Back and the right stick's click together: the monitor and the
-	Spartan flipped) */
+	/* (the d-pad's up, Halo 3's and Reach's, or Back and the right stick's
+	click together: the monitor and the Spartan flipped) */
 	pad->toggle = pad->down[_gamepad_binary_button_back] && pad->down[_gamepad_binary_button_right_thumb];
+	pad->toggle |= forge_dpad_toggle(pad->down[_gamepad_binary_button_dpad_up]);
 	/* (the keyboard and mouse, the first controller's: Forge's own keys,
 	controls.forge_*, as the buttons they stand for, and the movement keys
 	as the left stick) */
@@ -2253,6 +2361,76 @@ static real forge_structure_distance(
 		return collision.t * FORGE_PICK_RANGE;
 	}
 	return FORGE_PICK_RANGE;
+}
+
+/* a Forge game's first view, from the player's eyes as they spawned:
+above them (below a ceiling), looking a little down toward the map's
+middle (its structure's bounds'), or, if the structure is near that way (a
+wall, a cliff: Battle Creek's spawns), the way of the sixteen around that
+sees farthest */
+static void forge_start_view(
+	real_point3d *position,
+	real_vector3d *forward)
+{
+	/* (the sixteen ways around, a 22.5 degree step) */
+	static real const ways[16][2] =
+	{
+		{ 1.f, 0.f }, { 0.92388f, 0.38268f }, { 0.70711f, 0.70711f }, { 0.38268f, 0.92388f },
+		{ 0.f, 1.f }, { -0.38268f, 0.92388f }, { -0.70711f, 0.70711f }, { -0.92388f, 0.38268f },
+		{ -1.f, 0.f }, { -0.92388f, -0.38268f }, { -0.70711f, -0.70711f }, { -0.38268f, -0.92388f },
+		{ 0.f, -1.f }, { 0.38268f, -0.92388f }, { 0.70711f, -0.70711f }, { 0.92388f, -0.38268f },
+	};
+	struct collision_result collision;
+	real_vector3d up, level, best;
+	real reach, best_reach;
+	short way;
+
+	up.i = 0.f;
+	up.j = 0.f;
+	up.k = FORGE_START_RAISE;
+	position->z += collision_test_vector(FLAG(_collision_test_structure_bit) |
+		FLAG(_collision_test_front_facing_surfaces_bit), position, &up, NONE, &collision) ?
+		MAX(0.f, collision.t * FORGE_START_RAISE - 0.25f) : FORGE_START_RAISE;
+	best.i = forward->i;
+	best.j = forward->j;
+	best.k = 0.f;
+	{
+		struct structure_bsp *structure = global_structure_bsp_get();
+
+		if (structure)
+		{
+			real_vector3d middle;
+
+			middle.i = (structure->world_bounds.x0 + structure->world_bounds.x1) * 0.5f - position->x;
+			middle.j = (structure->world_bounds.y0 + structure->world_bounds.y1) * 0.5f - position->y;
+			middle.k = 0.f;
+			if (magnitude3d(&middle) > 1.f)
+				best = middle;
+		}
+	}
+	if (magnitude3d(&best) < 0.01f)
+	{
+		best.i = 1.f;
+		best.j = 0.f;
+	}
+	fast_normalize3d(&best);
+	best_reach = forge_structure_distance(position, &best);
+	for (way = 0; best_reach < FORGE_START_CLEAR && way < (short)NUMBEROF(ways); way++)
+	{
+		level.i = ways[way][0];
+		level.j = ways[way][1];
+		level.k = 0.f;
+		reach = forge_structure_distance(position, &level);
+		if (reach > best_reach)
+		{
+			best = level;
+			best_reach = reach;
+		}
+	}
+	/* (about 14 degrees down) */
+	forward->i = best.i * 0.97f;
+	forward->j = best.j * 0.97f;
+	forward->k = -0.243f;
 }
 
 /* the object under the crosshair: the first the camera's line meets - by
@@ -4365,7 +4543,18 @@ static void forge_session_update(
 		player_index = local_player_get_player_index(0);
 		if (player_index != NONE && player_get(player_index)->unit_index != NONE && forge_begin())
 		{
+			real_point3d position;
+			real_vector3d forward;
+
 			forge_globals.game_requested = FALSE;
+			/* (the monitor's first view: forge_start_view) */
+			if (forge_camera_get(&position, &forward))
+			{
+				forge_start_view(&position, &forward);
+				director_forge_camera(forge_globals.local_player_index, TRUE, &position, &forward);
+				platform_log("forge: the first view at %.2f %.2f %.2f, facing %.2f %.2f", position.x, position.y,
+					position.z, forward.i, forward.j);
+			}
 			platform_log("forge: the Forge game of %s starts", forge_globals.game_map);
 			/* (a multiplayer map: the AI characters its campaign maps gave,
 			said, and the factions none of whose campaign maps is there) */
@@ -4484,6 +4673,24 @@ boolean forge_enabled(
 	void)
 {
 	return config_boolean("game.forge") != 0;
+}
+
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+/* xinput_sdl.c's: a controller in use */
+int platform_gamepad_in_use(void);
+#endif
+
+/* whether the Multiplayer menu offers FORGE (ui_widget.c): on 64-bit
+Android only with a controller, which Forge's buttons are made for; the
+touch controls have none of them yet */
+boolean forge_offered(
+	void)
+{
+#if defined(HALO_ANDROID) && defined(HALO_64BIT)
+	if (!platform_gamepad_in_use())
+		return FALSE;
+#endif
+	return forge_enabled();
 }
 
 /* game.forge_full_list (HALO_FORGE_FULL_LIST): the Forge menu lists every
@@ -5418,6 +5625,9 @@ void forge_map_loaded(
 		forge_maps[forge_map_of_level(scenario_name)].campaign;
 	if (forge_globals.campaign)
 		platform_log("forge: %s is a campaign mission: its scripts and encounters are left out", scenario_name);
+	/* (the Pelican and dropship a player flies: none of the last map's,
+	forge_flyable.inc) */
+	forge_flyable_map_loaded();
 	/* (the layout's markers: the layout's, before anyone spawns -
 	forge_spawns.inc; none of another map's, nor in another game) */
 	forge_spawns_clear();
@@ -5483,6 +5693,17 @@ boolean forge_monitor_takes_mouse(
 	short local_player_index)
 {
 	return forge_globals.active && local_player_index == forge_globals.local_player_index;
+}
+
+boolean forge_takes_dpad_up(
+	short gamepad_index)
+{
+	long player_index;
+
+	if (!forge_game_active())
+		return FALSE;
+	player_index = local_player_get_player_index(forge_globals.local_player_index);
+	return player_index != NONE && player_get(player_index)->local_player_index == gamepad_index;
 }
 
 char const *forge_category_name(
@@ -5925,6 +6146,8 @@ void forge_update(
 		forge_campaign_seats_tune();
 		forge_flyable_tune();
 	}
+	/* (a campaign mission's own Pelican and dropship: forge_flyable.inc) */
+	forge_flyable_mission_update();
 	forge_session_update();
 	/* (the layout's teleporters and flags the engine's, before the tick) */
 	forge_netgame_update();
@@ -6258,7 +6481,7 @@ static void forge_draw_prompts(
 	do { prompts[count].button = (button_); prompts[count].key = (key_); prompts[count++].word = (word_); } while (0)
 	if (!forge_globals.active)
 	{
-		FORGE_PROMPT(UI_BUTTON_BACK, HALO_FORGE_KEY_MONITOR, "+ RS: MONITOR");
+		FORGE_PROMPT(NONE, HALO_FORGE_KEY_MONITOR, "D-PAD UP: MONITOR");
 	}
 	else if (forge_globals.rotating)
 	{
@@ -6289,7 +6512,7 @@ static void forge_draw_prompts(
 		}
 		FORGE_PROMPT(UI_BUTTON_X, HALO_FORGE_KEY_MENU, forge_globals.hud_properties ? "PROPERTIES" : "FORGE MENU");
 		FORGE_PROMPT(UI_BUTTON_LEFT_SHOULDER, HALO_FORGE_KEY_SPEED, speed);
-		FORGE_PROMPT(UI_BUTTON_BACK, HALO_FORGE_KEY_MONITOR, "+ RS: SPARTAN");
+		FORGE_PROMPT(NONE, HALO_FORGE_KEY_MONITOR, "D-PAD UP: SPARTAN");
 	}
 #undef FORGE_PROMPT
 	forge_menu_draw_prompts(prompts, count);

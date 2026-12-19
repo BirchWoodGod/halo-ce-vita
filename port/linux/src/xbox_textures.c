@@ -128,18 +128,6 @@ static BOOL kind_compressed(unsigned char kind)
 
 /* ---------- geometry of a texture in memory */
 
-static unsigned long floor_log2(unsigned long value)
-{
-	unsigned long result = 0;
-
-	while (value > 1)
-	{
-		value >>= 1;
-		result++;
-	}
-	return result;
-}
-
 static unsigned long level_dimension(unsigned long base, unsigned long level)
 {
 	unsigned long value = base >> level;
@@ -231,63 +219,6 @@ unsigned long xgpu_texture_level_pitch(const struct xgpu_texture_description *de
 	if (description->compressed)
 		return ((level_dimension(description->width, level) + 3) / 4) * information.bytes;
 	return level_dimension(description->width, level) * information.bytes;
-}
-
-/* ---------- swizzling */
-
-struct swizzle_masks
-{
-	unsigned long x, y, z;
-};
-
-static struct swizzle_masks swizzle_masks(unsigned long width, unsigned long height, unsigned long depth)
-{
-	struct swizzle_masks masks = { 0, 0, 0 };
-	unsigned long bit = 1, mask_bit = 1;
-	BOOL done;
-
-	/* bits of x, y and z alternate until each dimension runs out */
-	do
-	{
-		done = TRUE;
-		if (bit < width)
-		{
-			masks.x |= mask_bit;
-			mask_bit <<= 1;
-			done = FALSE;
-		}
-		if (bit < height)
-		{
-			masks.y |= mask_bit;
-			mask_bit <<= 1;
-			done = FALSE;
-		}
-		if (bit < depth)
-		{
-			masks.z |= mask_bit;
-			mask_bit <<= 1;
-			done = FALSE;
-		}
-		bit <<= 1;
-	} while (!done);
-	return masks;
-}
-
-static unsigned long spread(unsigned long mask, unsigned long value)
-{
-	unsigned long result = 0, bit = 1;
-
-	while (value && bit)
-	{
-		if (mask & bit)
-		{
-			if (value & 1)
-				result |= bit;
-			value >>= 1;
-		}
-		bit <<= 1;
-	}
-	return result;
 }
 
 /* ---------- texel conversion */
@@ -413,20 +344,21 @@ static BOOL decode_level(const struct xgpu_texture_description *description, uns
 		return TRUE;
 	}
 	{
-		struct swizzle_masks masks = swizzle_masks(width, height, depth);
+		unsigned long masks[3];
 		unsigned long *x_offsets = malloc(width * sizeof(unsigned long));
 
 		if (!x_offsets)
 			return FALSE;
+		content_swizzle_masks(width, height, depth, masks);
 		for (x = 0; x < width; x++)
-			x_offsets[x] = spread(masks.x, x);
+			x_offsets[x] = content_swizzle_spread(masks[0], x);
 		for (z = 0; z < depth; z++)
 		{
-			unsigned long z_offset = spread(masks.z, z);
+			unsigned long z_offset = content_swizzle_spread(masks[2], z);
 
 			for (y = 0; y < height; y++)
 			{
-				unsigned long y_offset = spread(masks.y, y) | z_offset;
+				unsigned long y_offset = content_swizzle_spread(masks[1], y) | z_offset;
 
 				for (x = 0; x < width; x++)
 				{
@@ -1038,6 +970,27 @@ static GLuint texture_name_new(void)
 }
 
 #ifndef HALO_CONSOLE_NO_GUIDE
+unsigned char *xgpu_texture_override_rgba(const DWORD *resource, unsigned long *width, unsigned long *height)
+{
+	struct xgpu_texture_description description;
+	DWORD data = resource[1];
+	long asset;
+#ifdef HALO_64BIT
+	unsigned long address = (unsigned int)data | PLATFORM_CONTIGUOUS_BASE;
+#else
+	unsigned long address = (unsigned long)PLATFORM_PHYSICAL_TO_VIRTUAL(data);
+#endif
+
+	*width = *height = 0;
+	xgpu_texture_describe(resource[3], resource[4], &description);
+	if (description.cube_map || description.depth != 1 || !description.width || !description.height)
+		return NULL;
+	/* (as the texture cache finds it: xgpu_texture_upload above) */
+	asset = hud_hires_override_find(address, description.width, description.height, description.levels > 1 ?
+		xgpu_texture_level_offset(&description, 1) : xgpu_texture_face_size(&description));
+	return asset >= 0 ? hud_hires_override_pixels(asset, width, height) : NULL;
+}
+
 unsigned char *xgpu_texture_rgba(const DWORD *resource, unsigned long *width, unsigned long *height)
 {
 	return xgpu_texture_rgba_palette(resource, NULL, width, height);

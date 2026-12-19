@@ -68,6 +68,7 @@ HALO_H3_AI3_LOG=1: each event logged.
 #include "objects/damage.h"
 #include "game/game_globals.h"
 #include "objects/damage_effect_definitions.h"
+#include "scenario/scenario.h"
 #include "units/units.h"
 #include "units/bipeds.h"
 #include "ai/ai.h"

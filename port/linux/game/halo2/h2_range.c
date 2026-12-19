@@ -222,7 +222,7 @@ static char const *region_name(long object_index, short region)
 
 	if (!resistance || region < 0 || region >= resistance->regions.count)
 		return "-";
-	return (char const *)resistance->regions.address + 0x54 * region;   /* (damage.c's struct damage_region: the name first) */
+	return (char const *)xbox_pointer(resistance->regions.address) + 0x54 * region;   /* (damage.c's struct damage_region: the name first) */
 }
 
 static real distance_from_player(real_point3d const *point)

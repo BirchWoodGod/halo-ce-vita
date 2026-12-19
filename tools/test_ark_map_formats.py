@@ -1,0 +1,144 @@
+"""Project Ark's map loaders (port/linux/game/ark/map_loaders.c): a map's
+format told from its header alone, and what its loader says it is.
+
+map_loaders.c is compiled against stand-ins for the engine's headers and the
+level makers, and run on made-up headers (no game file): Halo 1's, Halo 2's
+(Xbox and MCC), Halo 3's MCC (version 13, little-endian, 0x4000 bytes) and
+the Xbox 360 disc's (version 11, big-endian, 0x3000 bytes: its name at 0x18C,
+its scenario at 0x1B0). A truncated or damaged header is no format."""
+import shutil
+import struct
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+ARK = ROOT / "port" / "linux" / "game" / "ark"
+
+STUB_CSERIES = r"""
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+typedef unsigned char boolean;
+#define TRUE 1
+#define FALSE 0
+#define NONE -1
+#ifndef _stricmp
+#define _stricmp strcasecmp
+#endif
+#include <strings.h>
+"""
+STUB_LEVELS = r"""
+struct h2_level_build_result { char why[160]; };
+#define H2_LEVEL_NO_TEXTURES "no textures"
+boolean h2_level_direct_enabled(void);
+boolean h2_level_direct_prepare(char const *, char const *, char *, long, char *, long);
+boolean h2_level_cache_path(char const *, char const *, char *, long, struct h2_level_build_result *);
+boolean h2_level_first_start(char const *, char const *);
+boolean h2_level_name_plain(char const *);
+boolean h2_level_textures_missing(void);
+boolean h3_level_direct_enabled(void);
+boolean h3_level_direct_prepare(char const *, char const *, char *, long, char *, long);
+"""
+HARNESS = r"""
+#include "cseries.h"
+#include "map_loaders.h"
+#include "h2_level.h"
+boolean h2_level_direct_enabled(void) { return FALSE; }
+boolean h2_level_direct_prepare(char const *a, char const *b, char *c, long d, char *e, long f)
+{ (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; return FALSE; }
+boolean h2_level_cache_path(char const *a, char const *b, char *c, long d, struct h2_level_build_result *e)
+{ (void)a; (void)b; (void)c; (void)d; (void)e; return FALSE; }
+boolean h2_level_first_start(char const *a, char const *b) { (void)a; (void)b; return FALSE; }
+boolean h2_level_name_plain(char const *a) { (void)a; return TRUE; }
+boolean h2_level_textures_missing(void) { return FALSE; }
+boolean h3_level_direct_enabled(void) { return FALSE; }
+boolean h3_level_direct_prepare(char const *a, char const *b, char *c, long d, char *e, long f)
+{ (void)a; (void)b; (void)c; (void)d; (void)e; (void)f; return FALSE; }
+int main(int count, char **paths)
+{
+	int index;
+	for (index = 1; index < count; index++)
+	{
+		struct map_loader_entry entry;
+		struct map_loader const *loader = map_loader_for_file(paths[index], &entry);
+		printf("%d %s|%s|%s\n", map_format_of_file(paths[index]), loader ? loader->label : "-",
+			loader ? entry.name : "", loader ? entry.scenario : "");
+	}
+	return 0;
+}
+"""
+
+
+def header_x360(name=b"guardian", scenario=b"levels\\multi\\guardian\\guardian", size=0x3000, foot=True):
+    data = bytearray(size)
+    data[0:8] = b"head" + struct.pack(">I", 11)
+    data[0x18C:0x18C + len(name)] = name
+    data[0x1B0:0x1B0 + len(scenario)] = scenario
+    if foot and size >= 0x3000:
+        data[0x2FFC:0x3000] = b"foot"
+    return bytes(data)
+
+
+def header_mcc3(name=b"guardian", scenario=b"levels\\multi\\guardian\\guardian"):
+    data = bytearray(0x4000)
+    data[0:8] = b"daeh" + struct.pack("<I", 13)
+    data[0xC0:0xC0 + len(name)] = name
+    data[0xE0:0xE0 + len(scenario)] = scenario
+    data[0x3FFC:0x4000] = b"toof"
+    return bytes(data)
+
+
+def header_halo1():
+    data = bytearray(0x800)
+    data[0:8] = b"daeh" + struct.pack("<I", 5)
+    data[0x7FC:0x800] = b"toof"
+    return bytes(data)
+
+
+@pytest.fixture(scope="module")
+def program(tmp_path_factory):
+    compiler = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+    if not compiler:
+        pytest.skip("no C compiler")
+    work = tmp_path_factory.mktemp("map_formats")
+    shutil.copy(ARK / "map_loaders.c", work / "map_loaders.c")
+    shutil.copy(ARK / "map_loaders.h", work / "map_loaders.h")
+    (work / "cseries.h").write_text(STUB_CSERIES)
+    (work / "cseries_windows.h").write_text("")
+    (work / "h2_level.h").write_text(STUB_LEVELS)
+    (work / "h3_level.h").write_text("")
+    (work / "harness.c").write_text(HARNESS)
+    binary = work / "harness"
+    subprocess.run([compiler, "-std=gnu11", "-w", "-o", str(binary), str(work / "harness.c"),
+                    str(work / "map_loaders.c")], check=True)
+    return binary
+
+
+def formats(program, tmp_path, **files):
+    paths = []
+    for name, data in files.items():
+        path = tmp_path / f"{name}.map"
+        path.write_bytes(data)
+        paths.append(str(path))
+    lines = subprocess.run([str(program), *paths], capture_output=True, text=True, check=True).stdout.splitlines()
+    return dict(zip(files, lines))
+
+
+def test_the_360_discs_maps(program, tmp_path):
+    result = formats(program, tmp_path, guardian=header_x360())
+    assert result["guardian"].split(" ", 1)[1] == "Halo 3 (Xbox 360)|guardian|levels\\multi\\guardian\\guardian"
+
+
+def test_mccs_halo_3_and_halo_1_maps_unchanged(program, tmp_path):
+    result = formats(program, tmp_path, mcc=header_mcc3(), halo1=header_halo1())
+    assert result["mcc"].split(" ", 1)[1] == "Halo 3|guardian|levels\\multi\\guardian\\guardian"
+    assert result["halo1"].split(" ", 1)[1].startswith("Halo|")
+
+
+def test_a_short_or_damaged_360_header_is_no_format(program, tmp_path):
+    result = formats(program, tmp_path, short=header_x360(size=0x2000), nofoot=header_x360(foot=False),
+                     version=b"head" + struct.pack(">I", 12) + bytes(0x3000 - 8))
+    for name in ("short", "nofoot", "version"):
+        assert result[name] == "0 -||", (name, result[name])

@@ -3,7 +3,7 @@ connection (port/linux/src/ce_client.c, with the shared wire in
 ce_wire.c), its join (ce_join.c, ce_reader.c, ce_deltas.c,
 ce_map_checksum.c), its player's updates (ce_input.c) and corrections
 (ce_correction.c) against our dedicated server's side of the same wire
-(server/platform/ce_transport.c, ce_messages.c), in one process on a
+(port/linux/host/ce_transport.c, ce_messages.c), in one process on a
 made-up clock with packets lost on the way (port/linux/tests/
 ce_client_test.c, ce_join_test.c, ce_input_test.c,
 ce_correction_test.c, the game settings' clean-up in ce_settings_test.c, and the object and
@@ -26,8 +26,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 
 SRC = ROOT / "port" / "linux" / "src"
-SHARED = [SRC / "ce_client.c", SRC / "ce_wire.c", ROOT / "server" / "platform" / "ce_transport.c",
-          ROOT / "server" / "platform" / "ce_messages.c"]
+SHARED = [SRC / "ce_client.c", SRC / "ce_wire.c", ROOT / "port" / "linux" / "host" / "ce_transport.c",
+          ROOT / "port" / "linux" / "host" / "ce_messages.c"]
 TESTS = {
     "ce_client_test": [ROOT / "port" / "linux" / "tests" / "ce_client_test.c"],
     "ce_join_test": [ROOT / "port" / "linux" / "tests" / "ce_join_test.c", SRC / "ce_join.c", SRC / "ce_reader.c", SRC / "ce_deltas.c",

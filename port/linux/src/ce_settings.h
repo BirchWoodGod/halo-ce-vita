@@ -31,7 +31,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifndef CE_SETTINGS_H
 #define CE_SETTINGS_H
 
-#include "../../../server/platform/ce_messages.h"
+#include "../host/ce_messages.h"
 
 enum
 {

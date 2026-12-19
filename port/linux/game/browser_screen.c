@@ -36,11 +36,13 @@ network.map_downloads says): A joins the game's invite, and once its host
 advertises the game, the screen offers the map (Yes, No, Don't ask again),
 downloads it with its progress shown (B cancels), checks it against the
 host's version of it, and joins. When the repositories don't give it, the
-game's host may, as network.map_downloads_from_host says (off unless the
-player turns it on: map_download.c, "From the host"): "ask" offers it from
-the host with a word that the file comes from the host, not from us, and
-isn't checked as our site checks maps (Yes, No, Don't ask again, which
-turns "always" on); "always" goes on without asking. That download
+game's host may, as network.map_downloads_from_host says (map_download.c,
+"From the host"): at its default the first time asks whether maps may come
+from other players at all (Allow or Don't allow, the answer written:
+"always" or "off"); "ask" chosen offers it from the host each time with a
+word that the file comes from the host, not from us, and isn't checked as
+our site checks maps (Yes, No, Don't ask again, which turns "always" on);
+"always" goes on without asking. That download
 (map_share_client.c's map_share_player_start) joins the host as a machine
 with no player, shows its progress the same way (B cancels), leaves the
 host's game once the file is whole, and joins again once it passes its
@@ -73,9 +75,9 @@ the profile it was typed for, to confirm with A or refuse with B
 
 The menus' pointer (the mouse, or the touchscreen's taps and drags:
 halo_ui_pointer.h) works it as the PC menus' lists: a click on a game picks
-it and a click on the picked game joins it, the wheel or a drag steps
-through the games, a click on a button's prompt presses that button, and
-the right button is B.
+it and a click on the picked game joins it, the wheel steps through the
+pages of games (a drag through the games), a click on a button's prompt
+presses that button, and the right button is B.
 */
 
 #ifdef HALO_GAME_BROWSER
@@ -107,7 +109,9 @@ the right button is B.
 #include "delta.h"
 #include "halo_port_limits.h"
 #include "halo_join_reasons.h"
+#include "game_assets.h"
 #include "network_rules.h"
+#include "shadowrun_mode.h"
 #include "../src/browser_ping.h"
 #include "../src/campaign_levels.h"
 #include "../src/map_art.h"
@@ -122,6 +126,8 @@ the right button is B.
 #include "lobby_screen.h"
 #include "halo_ui_map_list.h"
 #include "halo_ui_pointer.h"
+#include "titles.h" /* port: port/linux/game/titles.c */
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
 #ifdef HALO_HOST_MAP_DOWNLOADS
 #include "map_share.h"
 #endif
@@ -170,6 +176,12 @@ enum
 	/* whether the selected game's Halo PC map is in its family's folders,
 	asked again this often */
 	CE_MAP_CHECK_INTERVAL = 1000,
+	/* and a list's names (opence_names) asked again one at a time, at
+	least this long after the last one's asking ended */
+	CE_MAP_REFRESH_SPACING = 50,
+	/* names never asked about, asked in one look at the list for at most
+	this long (one at least); the rest the next frame (name_opence_mcc_maps) */
+	CE_MAP_FIRST_ASK_BUDGET = 4,
 	/* a failed download of the map a game was left for, shown this long
 	before the join is given up (A or B sooner) */
 	OFFER_FAILED_REJOIN_MILLISECONDS = 8000,
@@ -366,6 +378,9 @@ preview (_join_screen_connecting or _join_screen_downloading, its start) */
 	int offer_workshop_check;
 	long long offer_workshop_size;
 	boolean offer_dont_ask;
+	/* the first map from a host, the setting never chosen: Allow or Don't
+	allow, the answer kept (map_download_host_first) */
+	boolean offer_host_first;
 	struct map_download_progress offer_progress;
 	/* when it was offered (the A that joined, still held, answers nothing) */
 	unsigned long offer_time;
@@ -473,6 +488,10 @@ static char const *map_display_name(
 	long index;
 	short family = map_file(path, file, sizeof(file));
 
+	/* (the Shadowrun mode's arenas: Halo Classic Hub's names) */
+	if (shadowrun_mode_map_name(file))
+		return shadowrun_mode_map_name(file);
+
 	/* (an MCC map, mcc_maps\<package>\<map>: this machine's catalog's name
 	for it (a Workshop item's title, "Blood Gulch" for 20.map) or its Steam
 	item's, else as the map list names it, or its file's name with the [MCC]
@@ -544,6 +563,19 @@ static char const *game_map_display_name(
 	char *text,
 	long size)
 {
+	/* (another title's game: its map as that game names it, and the title,
+	"Zanzibar - Halo 2 (Beta)") */
+	if (game->title == TITLE_HALO2)
+	{
+		char file[BROWSER_MAP_LENGTH];
+		char const *last = strrchr(game->map, '\\');
+
+		snprintf(file, sizeof(file), "%s", last ? last + 1 : game->map);
+		if (strchr(file, '@'))
+			*strchr(file, '@') = 0;
+		snprintf(text, (size_t)size, "%s - Halo 2 (Beta)", halo2_mode_map_title(file));
+		return text;
+	}
 	if (map_family(game->map) == _map_family_pack && game->map_title[0])
 	{
 		snprintf(text, (size_t)size, "%s", game->map_title);
@@ -574,7 +606,15 @@ do a Custom Edition map (tools/tests/opence_mcc: "portent" for
 mcc_maps\<item id>\portent). What this machine makes of each such name,
 asked of its folders at most every CE_MAP_CHECK_INTERVAL: its MCC level of
 that file (map_family_listed_mcc), else whether it has a Custom Edition
-map by it. One for each game a list holds, so a list's every name is kept */
+map by it. One for each game a list holds, so a list's every name is kept.
+A name not asked about before is asked at once; one whose answer is old is
+asked again only CE_MAP_REFRESH_SPACING after the last asking ended, and
+keeps its old answer till then. Asked together, a list's names all came due
+in the same frame, which then asked about each of them again, every second:
+a map's six places and the three resource maps' three each, some fifteen
+files a name. A stutter each second on a desktop's disk; on the Switch's
+card, where a list of twenty took longer than a second to ask about, every
+frame */
 static struct
 {
 	char listed[BROWSER_MAP_LENGTH];
@@ -597,6 +637,20 @@ static boolean opence_bare_name(
 		!strpbrk(game->map, "\\/@") && map_family(game->map) == _map_family_custom_edition;
 }
 
+/* a bare name's slot in opence_names (NONE: never asked about) */
+static long opence_name_find(
+	char const *map)
+{
+	long entry;
+
+	for (entry = 0; entry < (long)NUMBEROF(opence_names); entry++)
+	{
+		if (opence_names[entry].listed[0] && !csstrcasecmp(opence_names[entry].listed, map))
+			return entry;
+	}
+	return NONE;
+}
+
 /* the answer for a bare name (opence_names), asked of the folders when
 never asked or old; past the last slot, the oldest name's slot taken */
 static long opence_name_entry(
@@ -604,18 +658,24 @@ static long opence_name_entry(
 	long version)
 {
 	static long next;
-	long entry, found = NONE;
+	/* (when the last asking ended) */
+	static unsigned long asked;
+#ifdef HALO_CUSTOM_EDITION
+	/* (whether Custom Edition's resource maps are there, the same for every
+	name: asked of their files once a CE_MAP_CHECK_INTERVAL, not again for
+	each name. A list's first names, all asked in the frame the screen
+	opened, asked it each time: nine files a name, #2932) */
+	static boolean resources_ready;
+	static unsigned long resources_time;
+	static boolean resources_known;
+#endif
+	long found = opence_name_find(map);
 
-	for (entry = 0; entry < (long)NUMBEROF(opence_names); entry++)
+	if (found != NONE && (system_milliseconds() - opence_names[found].time <= CE_MAP_CHECK_INTERVAL ||
+		system_milliseconds() - asked < CE_MAP_REFRESH_SPACING))
 	{
-		if (opence_names[entry].listed[0] && !csstrcasecmp(opence_names[entry].listed, map))
-		{
-			found = entry;
-			break;
-		}
-	}
-	if (found != NONE && system_milliseconds() - opence_names[found].time <= CE_MAP_CHECK_INTERVAL)
 		return found;
+	}
 	if (found == NONE)
 	{
 		found = next;
@@ -628,14 +688,20 @@ static long opence_name_entry(
 	opence_names[found].downloadable = FALSE;
 #ifdef HALO_CUSTOM_EDITION
 	opence_names[found].ce_present = ui_map_list_map_present(map);
-	opence_names[found].downloadable = map_family_resources_ready(NULL, 0) && map_download_possible(map);
+	if (!resources_known || system_milliseconds() - resources_time > CE_MAP_CHECK_INTERVAL)
+	{
+		resources_ready = map_family_resources_ready(NULL, 0);
+		resources_time = system_milliseconds();
+		resources_known = TRUE;
+	}
+	opence_names[found].downloadable = resources_ready && map_download_possible(map);
 #endif
 	if (!map_family_listed_mcc(map, version, opence_names[found].ce_present, mcc_level_at, mcc_maps_count(FALSE),
 		NULL, opence_names[found].level, sizeof(opence_names[found].level)))
 	{
 		opence_names[found].level[0] = 0;
 	}
-	opence_names[found].time = system_milliseconds();
+	opence_names[found].time = asked = system_milliseconds();
 	return found;
 }
 
@@ -643,21 +709,41 @@ static long opence_name_entry(
 the list marks them MCC, shows their Workshop item and lets them be
 joined; the join checks the host's content fingerprint as for any MCC game
 (mcc_identity.c). A name with no MCC level here, or a Custom Edition map
-here by it, stays as it was */
-static void name_opence_mcc_maps(
+here by it, stays as it was. Names never asked about are asked for at most
+CE_MAP_FIRST_ASK_BUDGET a look (one at least), and a game whose name waits
+is left out of the list till it is asked, a frame or a few later, never
+shown by a name this machine may know better. All asked at once, the
+first list's names locked up the frame the screen opened in (#2932).
+spread FALSE: every name asked now, every game kept (a link's game, looked
+up once). The games kept, from the first */
+static long name_opence_mcc_maps(
 	struct browser_game *games,
-	long count)
+	long count,
+	boolean spread)
 {
-	long index, entry;
+	long index, entry, kept = 0;
+	unsigned long started = system_milliseconds();
+	boolean asked_new = FALSE;
 
 	for (index = 0; index < count; index++)
 	{
-		if (!opence_bare_name(&games[index]))
-			continue;
-		entry = opence_name_entry(games[index].map, games[index].version);
-		if (opence_names[entry].level[0])
-			snprintf(games[index].map, sizeof(games[index].map), "%s", opence_names[entry].level);
+		if (opence_bare_name(&games[index]))
+		{
+			if (opence_name_find(games[index].map) == NONE)
+			{
+				if (spread && asked_new && system_milliseconds() - started >= CE_MAP_FIRST_ASK_BUDGET)
+					continue;
+				asked_new = TRUE;
+			}
+			entry = opence_name_entry(games[index].map, games[index].version);
+			if (opence_names[entry].level[0])
+				snprintf(games[index].map, sizeof(games[index].map), "%s", opence_names[entry].level);
+		}
+		if (kept != index)
+			games[kept] = games[index];
+		kept++;
 	}
+	return kept;
 }
 
 /* whether a listed game's map is a bare name of OpenCE's that this machine
@@ -785,6 +871,7 @@ void game_connection_set(short connection);
 this machine's, as its Y makes one) */
 boolean ui_online_games_start_network(void);
 boolean ui_widget_online_games_create_game(void);
+boolean ui_widget_online_games_create_game_from_list(void);
 
 static void utf8_name(unsigned short const *name, char *text, long size);
 
@@ -877,10 +964,10 @@ static char const *workshop_why_sentence(
 	switch (workshop_why_kind(why))
 	{
 	case _workshop_why_not_owned:
-		return "This Steam account doesn't own Halo: The Master Chief Collection, which Workshop maps need. "
+		return "This Steam account doesn't own Halo: The Master Chief Collection. "
 			"The Delta Guide's Workshop has the store link.";
 	case _workshop_why_not_linked:
-		return "Link Steam first: the Delta Guide's Workshop shows a code to scan with the Steam app.";
+		return "Link Steam in the Delta Guide's Workshop.";
 	default:
 		return why && why[0] ? why : "Steam didn't answer.";
 	}
@@ -940,7 +1027,7 @@ static void rejoin_given_up(
 			map_download_refusal_label(refusal));
 	else
 		snprintf(text, sizeof(text), "You don't have the %s map %.31s. Copy %.31s.map into %s.",
-			map_family_badge(_map_family_custom_edition), browser_screen.offer_file, browser_screen.offer_file,
+			map_family_kind(_map_family_custom_edition), browser_screen.offer_file, browser_screen.offer_file,
 			map_family_folder(_map_family_custom_edition));
 	browser_screen.offer_workshop = FALSE;
 	for (index = 0; text[index] && index < NUMBEROF(message) - 1; index++)
@@ -1187,7 +1274,7 @@ static void follow_workshop_check(
 	if (state != WORKSHOP_CHECK_OK)
 	{
 		char const *why = state == WORKSHOP_CHECK_REFUSED ? "Steam says it isn't a Halo CE item." :
-			"Steam didn't answer.";
+			state == WORKSHOP_CHECK_HIDDEN ? "This Workshop map is private or removed." : "Steam didn't answer.";
 
 		csstrncpy(browser_screen.offer_workshop_why, why, sizeof(browser_screen.offer_workshop_why) - 1);
 		if (browser_screen.rejoin_pending)
@@ -1243,7 +1330,7 @@ static void offer_given_up(
 	{
 		char file[BROWSER_MAP_LENGTH + 16];
 
-		snprintf(file, sizeof(file), "maps_ce/%s.map", browser_screen.offer_display);
+		snprintf(file, sizeof(file), GAME_ASSETS_SHOWN_CE "/%s.map", browser_screen.offer_display);
 		snprintf(text, sizeof(text), JOIN_REASON_MAP_MISSING, file);
 		set_status(text);
 	}
@@ -1348,6 +1435,7 @@ static void follow_download(
 		case MAP_HOST_STEP_ASK:
 			browser_screen.offer = _offer_asking_host;
 			browser_screen.offer_dont_ask = FALSE;
+			browser_screen.offer_host_first = map_download_host_first() != 0;
 			browser_screen.offer_time = system_milliseconds();
 			return;
 		case MAP_HOST_STEP_START:
@@ -1423,17 +1511,18 @@ static void offer_button(
 	case _offer_asking_host:
 		if (button == _gamepad_analog_button_a)
 		{
-			if (browser_screen.offer_dont_ask)
+			if (browser_screen.offer_dont_ask || browser_screen.offer_host_first)
 				map_download_host_set_setting(MAP_HOST_DOWNLOADS_ALWAYS);
 			start_host_download();
 		}
 		else if (button == _gamepad_analog_button_b)
 		{
-			if (browser_screen.offer_dont_ask)
+			if (browser_screen.offer_dont_ask || browser_screen.offer_host_first)
 				map_download_host_set_setting(MAP_HOST_DOWNLOADS_OFF);
 			offer_given_up(NULL);
 		}
-		else if (button == _gamepad_analog_button_y)
+		/* (the first time: no tick, the answer is kept either way) */
+		else if (button == _gamepad_analog_button_y && !browser_screen.offer_host_first)
 			browser_screen.offer_dont_ask = !browser_screen.offer_dont_ask;
 		break;
 #endif
@@ -1508,7 +1597,7 @@ static void password_open(struct browser_game const *game);
 static void fetch_games(void);
 
 /* a game's playlist's map set checked, if it has one this run has not
-answered and network.playlist_downloads is not "never": TRUE while it is
+answered and MAP DOWNLOADS is not "never": TRUE while it is
 (the join waits) */
 static boolean playlist_offer_begin(
 	struct browser_game const *game)
@@ -1622,7 +1711,7 @@ static void playlist_offer_follow(
 
 /* the offer's buttons: while checking, B skips it; while asking, A
 downloads, B joins without, Y ticks "Don't ask again" (kept with the
-answer: network.playlist_downloads); while downloading, B cancels; once
+answer: network.map_downloads); while downloading, B cancels; once
 done with some not installed, A joins and B goes back */
 static void playlist_offer_button(
 	short button)
@@ -1691,6 +1780,23 @@ static void join_selected(
 	if (!game->open)
 	{
 		set_status(JOIN_REASON_NOT_OPEN);
+		return;
+	}
+	/* (another title's game this copy can play: the game starts again in
+	that title's mode, which joins it - halo2_mode.c, launcher.c) */
+	if (game->title && game->title != title_current())
+	{
+		char link[16 + BROWSER_INVITE_LENGTH];
+
+		if (game->locked)
+		{
+			set_status("Pick Halo 2 (Beta) in the setup screen to join a game with a password.");
+			return;
+		}
+		snprintf(link, sizeof(link), "halo://join/%s", game->invite);
+		set_status("Starting Halo 2 (Beta)...");
+		if (!halo2_mode_switch_to_title(game->title, link, 0))
+			set_status("Could not start Halo 2 (Beta).");
 		return;
 	}
 	if (game_type_blocker(game))
@@ -2017,8 +2123,6 @@ static void wait_for_host(
 	joined = network_game_client_join_invite_host(browser_screen.connecting_invite);
 	if (joined > 0)
 	{
-		extern char const *pc_menus_screen(char const *name);
-
 		platform_log("online games: joined; the pregame screen asks the host for P1 %d, P2 %d, P3 %d, P4 %d "
 			"(1: joining)", (int)player_ui_local_player_wants_to_play_multiplayer(0),
 			(int)player_ui_local_player_wants_to_play_multiplayer(1),
@@ -2028,9 +2132,8 @@ static void wait_for_host(
 		browser_screen.active = FALSE;
 		ui_widgets_close_all();
 		lobby_screen_joined_from_list();
-		/* (the PC menus' lobby, when they are the menus) */
 		ui_widget_load_by_name_or_tag(
-			pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"),
+			"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
 			NONE, NULL, NONE, NONE, NONE, NONE);
 	}
 	else if (joined < 0)
@@ -2061,6 +2164,18 @@ static long compare_names(
 			return (long)x - (long)y;
 	}
 	return 0;
+}
+
+/* whether a game is listed at all: in Shadowrun mode (shadowrun_mode.c)
+only the games of hosts that play its game type (Delta's shadowrun
+capability, which a host lists only in Shadowrun mode); outside it, every
+game */
+static boolean mode_has(
+	struct browser_game const *game)
+{
+	if (!shadowrun_mode_active())
+		return TRUE;
+	return (game->capabilities & 1ul << _delta_capability_shadowrun) != 0;
 }
 
 /* whether a game is in the view shown */
@@ -2188,12 +2303,14 @@ static void fetch_games(
 		csstrncpy(invite, browser_screen.games[browser_screen.selected].invite, sizeof(invite) - 1);
 	invite[sizeof(invite) - 1] = 0;
 	browser_screen.count = (short)browser_get_games(browser_screen.games, BROWSER_MAXIMUM_GAMES);
-	name_opence_mcc_maps(browser_screen.games, browser_screen.count);
+	browser_screen.count = (short)name_opence_mcc_maps(browser_screen.games, browser_screen.count, TRUE);
 	/* (co-op games are listed with the others, whatever list they came from;
 	the filter, Back, picks which kind, in either list) */
 	for (index = other = 0; index < browser_screen.count; index++)
 	{
-		if (browser_list_filter_allows(browser_screen.games[index].map) && view_has(&browser_screen.games[index]))
+		if ((shadowrun_mode_active() || browser_list_filter_allows(browser_screen.games[index].map)) &&
+			mode_has(&browser_screen.games[index]) &&
+			view_has(&browser_screen.games[index]))
 			browser_screen.games[other++] = browser_screen.games[index];
 	}
 	browser_screen.count = other;
@@ -2303,6 +2420,14 @@ static short find_game(
 /* the game types this build plays: the Xbox's (0 is co-op), and Bomb
 (game_engine_bomb.c) in a build with it; a game of another (a newer
 build's) is listed, marked and not joined */
+/* a Shadowrun server's game: its game type's, from a host with the
+Shadowrun capability (shadowrun_mode.c's) */
+static boolean shadowrun_game(
+	struct browser_game const *game)
+{
+	return game->engine == game_engine_shadowrun && (game->capabilities & 1ul << _delta_capability_shadowrun) != 0;
+}
+
 static char const *game_type_blocker(
 	struct browser_game const *game)
 {
@@ -2328,6 +2453,13 @@ static char const *game_type_blocker(
 	}
 	if (game->engine >= 0 && game->engine <= last)
 		return NULL;
+	/* (a Shadowrun game: joined in Shadowrun mode; outside the mode a
+	Shadowrun server's game, which says so, needs the mode, not an update:
+	one line for it, shadowrun_mode.h) */
+	if (game->engine == game_engine_shadowrun && shadowrun_mode_active())
+		return NULL;
+	if (shadowrun_game(game))
+		return SHADOWRUN_MODE_NEEDS_MODE;
 	return game->engine == game_engine_bomb ? JOIN_REASON_NEEDS_BOMB : JOIN_REASON_NEEDS_UPDATE;
 }
 
@@ -2378,12 +2510,12 @@ static char const *ce_map_blocker(
 				;
 			/* (A gets it through the player's Steam: offer_workshop_item) */
 			if (mcc_workshop_offerable(game))
-				snprintf(text, (size_t)size, "Not installed: JOIN gets it from the Steam Workshop.");
+				snprintf(text, (size_t)size, "Not installed. JOIN gets it from the Steam Workshop.");
 			else if (digits && index == digits && digits < 24)
 				snprintf(text, (size_t)size, "Missing: Steam Workshop item %.*s", (int)digits, package);
 			else
 			{
-				snprintf(path, sizeof(path), "maps_mcc/%s.map", package);
+				snprintf(path, sizeof(path), GAME_ASSETS_SHOWN_MCC "/%s.map", package);
 				snprintf(text, (size_t)size, JOIN_REASON_MAP_MISSING, path);
 			}
 			return text;
@@ -2403,13 +2535,14 @@ static char const *ce_map_blocker(
 			snprintf(path, sizeof(path), "%s/%s.map", map_family_folder(family), display);
 			snprintf(text, (size_t)size, JOIN_REASON_MAP_DOWNLOAD, path);
 		}
-		/* (a pack's map: its pack's folder, maps_<pack>) */
+		/* (a pack's map: its pack's folder, assets_halo/<pack>) */
 		else if (family == _map_family_pack)
 		{
-			char pack[MAP_PACK_ID_LENGTH + 1], path[MAP_PACK_ID_LENGTH + BROWSER_MAP_LENGTH + 16];
+			char pack[MAP_PACK_ID_LENGTH + 1], path[GAME_ASSETS_NAME_LENGTH + BROWSER_MAP_LENGTH + 16];
+			char folder[GAME_ASSETS_NAME_LENGTH + 1];
 
 			map_family_pack_id(game->map, pack, sizeof(pack));
-			snprintf(path, sizeof(path), "maps_%s/%s.map", pack, file);
+			snprintf(path, sizeof(path), "%s/%s.map", game_assets_pack_shown(pack, folder, sizeof(folder)), file);
 			snprintf(text, (size_t)size, JOIN_REASON_MAP_MISSING, path);
 		}
 		else
@@ -2797,7 +2930,7 @@ boolean browser_screen_invite_game(
 	if (length < BROWSER_INVITE_LENGTH)
 		return FALSE;
 	count = (short)browser_get_games(games, BROWSER_MAXIMUM_GAMES);
-	name_opence_mcc_maps(games, count);
+	name_opence_mcc_maps(games, count, FALSE);
 	for (index = 0; index < count; index++)
 	{
 		if (strlen(games[index].invite) == BROWSER_INVITE_LENGTH &&
@@ -2857,7 +2990,7 @@ static void create_game(
 	void)
 {
 	join_first_player();
-	if (ui_widget_online_games_create_game())
+	if (ui_widget_online_games_create_game_from_list())
 		browser_screen.active = FALSE;
 	else
 		set_status("Could not create a game.");
@@ -3013,7 +3146,10 @@ offer's while it is) */
 			create_game();
 		break;
 	case _gamepad_binary_button_back:
-		/* (Back: the filter, All / Multiplayer / Co-op) */
+		/* (Back: the filter, All / Multiplayer / Co-op; none in Shadowrun
+		mode) */
+		if (shadowrun_mode_active())
+			break;
 		browser_list_filter_cycle();
 		fetch_games();
 		browser_screen.selected = 0;
@@ -3347,6 +3483,14 @@ static char const *type_name(
 	if (engine)
 	{
 		snprintf(text, (size_t)size, "%s", engine);
+		return text;
+	}
+	/* (Shadowrun mode's own game type: shadowrun_mode.c; a Shadowrun
+	server's, outside the mode too) */
+	if (game->engine == game_engine_shadowrun && (shadowrun_mode_active() || shadowrun_game(game)))
+	{
+		/* (its variant's name as its host lists it: Assault) */
+		snprintf(text, (size_t)size, "%s", game->gametype[0] ? game->gametype : "Shadowrun");
 		return text;
 	}
 	/* (as the game list names it: network_rules_engine_name) */
@@ -4209,23 +4353,28 @@ static float draw_fitted_lines(
 	return y;
 }
 
-/* the offer's "Don't ask again" at y, ticked or not (Y, or a click on it) */
+/* (the tick of the map offers and the playlist offer, whose answer is MAP
+DOWNLOADS's for both: config_map_downloads_choose) */
+#define DONT_ASK_MAPS "DON'T ASK AGAIN FOR MAPS"
+
+/* the offer's "Don't ask again" (label) at y, ticked or not (Y, or a click on it) */
 static void draw_dont_ask(
-	float y)
+	float y,
+	char const *label)
 {
 	float center = CONNECT_X + CONNECT_WIDTH / 2;
 	float glyph = 15.0f, box = 10.0f;
 	float width, x;
 
 	width = ui_overlay_button_width(UI_BUTTON_Y, glyph) + 6 + box + 6 +
-		ui_overlay_text_width(UI_FONT_MENU, 11.0f, "DON'T ASK AGAIN");
+		ui_overlay_text_width(UI_FONT_MENU, 11.0f, label);
 	x = center - width / 2;
 	x += ui_overlay_button(UI_BUTTON_Y, glyph, x, y, 0xFFFFFFFF) + 6;
 	ui_overlay_outline(x, y + (glyph - box) / 2, box, box, 2, 1.0f, COLOR_PROMPT);
 	if (browser_screen.offer_dont_ask)
 		ui_overlay_rect(x + 2.5f, y + (glyph - box) / 2 + 2.5f, box - 5, box - 5, 1, COLOR_PROMPT);
 	ui_overlay_text_glow(UI_FONT_MENU, 11.0f, x + box + 6, y + (glyph - 11.0f) / 2 + 0.5f, UI_ALIGN_LEFT,
-		COLOR_PROMPT, 0x3D8BFF60, "DON'T ASK AGAIN");
+		COLOR_PROMPT, 0x3D8BFF60, label);
 	add_target(center - width / 2 - 6, y - 6, center + width / 2 + 6, y + glyph + 6, UI_BUTTON_Y);
 }
 
@@ -4356,7 +4505,7 @@ static void draw_map_offer(
 				dialog_prompts(NUMBEROF(workshop_buttons), workshop_buttons, workshop_words);
 				break;
 			}
-			draw_dont_ask(y);
+			draw_dont_ask(y, "DON'T ASK AGAIN");
 			dialog_prompts(NUMBEROF(buttons), buttons, words);
 			break;
 		}
@@ -4367,7 +4516,7 @@ static void draw_map_offer(
 		ui_overlay_text_glow(UI_FONT_MENU, 15.0f, center, CONNECT_Y + 86, UI_ALIGN_CENTER, 0xFFFFFFFF, 0x3D8BFF90, text);
 		ui_overlay_text_glow(UI_FONT_MENU, 15.0f, center, CONNECT_Y + 106, UI_ALIGN_CENTER, 0xFFFFFFFF, 0x3D8BFF90,
 			browser_screen.offer_ours ? "HaloNet or " MAP_REPO_TITLE "?" : "community map repository?");
-		draw_dont_ask(y);
+		draw_dont_ask(y, DONT_ASK_MAPS);
 		dialog_prompts(NUMBEROF(buttons), buttons, words);
 		break;
 	}
@@ -4376,18 +4525,32 @@ static void draw_map_offer(
 	{
 		static int const buttons[] = { UI_BUTTON_B, UI_BUTTON_A };
 		static char const *const words[] = { "=NO", "=YES" };
+		static char const *const first_words[] = { "=DON'T ALLOW", "=ALLOW" };
 
 		/* (the disclaimer: where the file comes from, and that we don't check
 		it as we do our site's maps) */
 		snprintf(text, sizeof(text), "The map sites don't have %s.map.", browser_screen.offer_display);
 		ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, center, CONNECT_Y + 62, UI_ALIGN_CENTER, COLOR_DIM, text);
+		/* (the first time, the setting never chosen: whether maps may come
+		from hosts at all, the answer kept, MAP_HOST_FIRST_*) */
+		if (browser_screen.offer_host_first)
+		{
+			ui_overlay_text_glow(UI_FONT_MENU, 15.0f, center, CONNECT_Y + 92, UI_ALIGN_CENTER, 0xFFFFFFFF, 0x3D8BFF90,
+				MAP_HOST_FIRST_QUESTION);
+			ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, center, CONNECT_Y + 128, UI_ALIGN_CENTER, COLOR_WARN,
+				MAP_HOST_FIRST_WARNING_FIRST);
+			ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, center, CONNECT_Y + 144, UI_ALIGN_CENTER, COLOR_WARN,
+				MAP_HOST_FIRST_WARNING_SECOND);
+			dialog_prompts(NUMBEROF(buttons), buttons, first_words);
+			break;
+		}
 		snprintf(text, sizeof(text), "Download %s.map from the host?", browser_screen.offer_display);
 		ui_overlay_text_glow(UI_FONT_MENU, 15.0f, center, CONNECT_Y + 92, UI_ALIGN_CENTER, 0xFFFFFFFF, 0x3D8BFF90, text);
 		ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, center, CONNECT_Y + 128, UI_ALIGN_CENTER, COLOR_WARN,
 			MAP_HOST_DISCLAIMER_FIRST);
 		ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, center, CONNECT_Y + 144, UI_ALIGN_CENTER, COLOR_WARN,
 			MAP_HOST_DISCLAIMER_SECOND);
-		draw_dont_ask(CONNECT_Y + 196);
+		draw_dont_ask(CONNECT_Y + 196, "DON'T ASK AGAIN");
 		dialog_prompts(NUMBEROF(buttons), buttons, words);
 		break;
 	}
@@ -4590,14 +4753,14 @@ static void draw_playlist_offer(
 				"Download from Chupathingy?");
 			y = CONNECT_Y + 262;
 			width = ui_overlay_button_width(UI_BUTTON_Y, glyph) + 6 + box + 6 +
-				ui_overlay_text_width(UI_FONT_MENU, 11.0f, "DON'T ASK AGAIN");
+				ui_overlay_text_width(UI_FONT_MENU, 11.0f, DONT_ASK_MAPS);
 			x = center - width / 2;
 			x += ui_overlay_button(UI_BUTTON_Y, glyph, x, y, 0xFFFFFFFF) + 6;
 			ui_overlay_outline(x, y + (glyph - box) / 2, box, box, 2, 1.0f, COLOR_PROMPT);
 			if (browser_screen.playlist_dont_ask)
 				ui_overlay_rect(x + 2.5f, y + (glyph - box) / 2 + 2.5f, box - 5, box - 5, 1, COLOR_PROMPT);
 			ui_overlay_text_glow(UI_FONT_MENU, 11.0f, x + box + 6, y + (glyph - 11.0f) / 2 + 0.5f, UI_ALIGN_LEFT,
-				COLOR_PROMPT, 0x3D8BFF60, "DON'T ASK AGAIN");
+				COLOR_PROMPT, 0x3D8BFF60, DONT_ASK_MAPS);
 			add_target(center - width / 2 - 6, y - 6, center + width / 2 + 6, y + glyph + 6, UI_BUTTON_Y);
 			dialog_prompts(NUMBEROF(buttons), buttons, download_words);
 		}
@@ -4622,8 +4785,6 @@ static void draw_playlist_offer(
 		snprintf(text, sizeof(text), "File %d of %d, %.1f of %.1f MB", status->done + 1 > status->total ? status->total :
 			status->done + 1, status->total, status->received / 1048576.0, status->current_total / 1048576.0);
 		ui_overlay_text(UI_FONT_MENU, 10.0f, center, CONNECT_Y + 150, UI_ALIGN_CENTER, COLOR_TEXT, text);
-		ui_overlay_text(UI_FONT_MENU_SMALL, 9.5f, center, CONNECT_Y + 176, UI_ALIGN_CENTER, COLOR_DIM,
-			"Each file is checked against Chupathingy's signed list.");
 		dialog_prompt(UI_BUTTON_B, "=CANCEL");
 		break;
 	}
@@ -5023,7 +5184,8 @@ static void draw_list_footer(
 		snprintf(text, sizeof(text), "SORTED BY PLAYERS%s%s%s%s",
 			browser_screen.sort == SORT_PLAYERS ? "" : ", THEN ",
 			browser_screen.sort == SORT_PLAYERS ? "" : sort_names[browser_screen.sort],
-			browser_list_filter() ? "  \xC2\xB7  ONLY " : "", browser_list_filter() ? browser_list_filter_name() : "");
+			browser_list_filter() && !shadowrun_mode_active() ? "  \xC2\xB7  ONLY " : "",
+			browser_list_filter() && !shadowrun_mode_active() ? browser_list_filter_name() : "");
 		width = ui_overlay_text(UI_FONT_MENU_SMALL, FOOT_SIZE, x, text_y, UI_ALIGN_LEFT, COLOR_HEAD, text);
 		add_target(LIST_X, y, x + width + 10, y + LIST_FOOT, UI_BUTTON_RIGHT_TRIGGER);
 	}
@@ -5062,7 +5224,9 @@ static void draw_map_picture(
 		boolean drawn = FALSE;
 		char art_path[64];
 
-		if (family == _map_family_xbox)
+		/* (a map pack's map has its stock map's file name, and the menus' Select Map
+		its stock map's picture: the same here) */
+		if (family == _map_family_xbox || family == _map_family_pack)
 		{
 			for (index = 0; index < NUMBEROF(map_picture_order); index++)
 			{
@@ -5118,12 +5282,9 @@ static void draw_map_picture(
 				drawn = TRUE;
 			}
 		}
-		/* (a map pack's map has its stock file's name, not its art: a card;
-		a custom map's is the site's own picture of it, if it has one) */
-		if (!drawn && family != _map_family_pack &&
-			(map_art_site_path(family == _map_family_xbox, file, art_path, (int)sizeof(art_path)) ||
-			((family == _map_family_halomd || family == _map_family_custom_edition) &&
-			map_art_custom_site_path(family == _map_family_halomd, file, art_path, (int)sizeof(art_path)))))
+		/* (a map pack's or a custom map's: the site's own picture of it, if
+		it has one) */
+		if (!drawn && ui_map_list_site_path(family, file, art_path, (long)sizeof(art_path)))
 		{
 			unsigned char const *pixels;
 			int art_width, art_height, serial;
@@ -5189,7 +5350,6 @@ char const *browser_screen_map_name(
 static void draw_details(
 	struct browser_game const *selected)
 {
-	short map_frame = NUMBEROF(map_picture_order);
 	char file[BROWSER_MAP_LENGTH], map_name[64], text[160], name[64];
 	char const *map_label;
 	char item_id[24];
@@ -5274,6 +5434,11 @@ the map's name over its family's color (a custom map's) */
 	DETAIL_LINE("Rules:", text);
 	/* (its machines by platform, as its Delta host counts them) */
 	snprintf(text, sizeof(text), "%d of %d", selected->players, selected->maximum_players);
+	if (selected->bots > 0)
+	{
+		snprintf(text + strlen(text), sizeof(text) - strlen(text), selected->bots == 1 ? ", 1 bot" : ", %d bots",
+			selected->bots);
+	}
 	{
 		char machines[96];
 
@@ -5373,9 +5538,14 @@ static void draw_bar_prompts(
 	}
 
 	snprintf(filter_word, sizeof(filter_word), "=%s", browser_list_filter_label());
-	width = prompts_width(count, buttons, words, PROMPT_BUTTON, PROMPT_TEXT);
-	prompts(count, buttons, words, on, PROMPTS_RIGHT - width, BAR_Y + (BAR_BOTTOM - BAR_Y - PROMPT_BUTTON) / 2,
-		PROMPT_BUTTON, PROMPT_TEXT, BAR_Y, 480);
+	/* (Shadowrun mode: no co-op filter, its games are its game type's) */
+	{
+		short first = shadowrun_mode_active() ? 1 : 0;
+
+		width = prompts_width((short)(count - first), buttons + first, words + first, PROMPT_BUTTON, PROMPT_TEXT);
+		prompts((short)(count - first), buttons + first, words + first, on + first, PROMPTS_RIGHT - width,
+			BAR_Y + (BAR_BOTTOM - BAR_Y - PROMPT_BUTTON) / 2, PROMPT_BUTTON, PROMPT_TEXT, BAR_Y, 480);
+	}
 }
 
 /* ---------- the join screen: the Xbox's loading screen while a game is
@@ -5613,8 +5783,8 @@ void browser_screen_render(
 /* the menus' pointer, each frame while the screen is up (ui_widget.c), in
 the menus' 640x480: a click presses the button whose prompt it is on, or
 picks the game it is on, or joins that game if it is the one picked; the
-wheel (a drag on the touchscreen) steps through the games; the right
-button is B */
+wheel steps through the pages of games (a drag on the touchscreen through
+the games); the right button is B */
 void browser_screen_pointer(
 	struct halo_ui_pointer const *pointer)
 {
@@ -5629,10 +5799,12 @@ void browser_screen_pointer(
 	}
 	if (pointer->right_clicks)
 		press(_gamepad_analog_button_b);
-	/* (positive: away from the player, or a finger moving down: back) */
+	/* (positive: away from the player, or a finger moving down: back. The
+	wheel moves a page a notch, as the d-pad's left and right; a drag a game
+	a step) */
 	if (pointer->wheel_steps && !browser_screen.connect_open && browser_screen.offer == _offer_none &&
 		browser_screen.playlist_offer == _playlist_none)
-		step((short)-pointer->wheel_steps);
+		step((short)(-pointer->wheel_steps * (pointer->touch ? 1 : ROWS_PER_PAGE)));
 	if (!pointer->left_clicks || !browser_screen.active)
 		return;
 	/* (debug.touch_targets: each tap, as the menus' are logged) */

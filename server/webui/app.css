@@ -287,3 +287,15 @@ td.actions select { padding: 3px 6px; font-size: 13px; margin-right: 6px; }
 /* the Reports tab's count of open reports, and closed rows */
 .badge { display: inline-block; min-width: 1.4em; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: var(--accent); color: var(--accent-text); font-size: 0.75em; line-height: 1.5; text-align: center; }
 tr.closed td { opacity: 0.55; }
+
+/* the Log tab's command box: its output a short log of its own */
+.row label.grow { flex: 1 1 280px; }
+.row label.grow input { width: 100%; }
+.log.command-output { height: auto; min-height: 0; max-height: 50vh; margin-top: 10px; }
+.log.command-output.bad { border-left: 3px solid var(--danger); }
+#setup-hint { margin-bottom: 12px; }
+#command-title { margin-top: 20px; }
+
+/* the join history: a block a machine */
+.history-machine { margin: 1rem 0 1.5rem; }
+.history-machine h3 { margin: 0 0 0.25rem; font-size: 1rem; }

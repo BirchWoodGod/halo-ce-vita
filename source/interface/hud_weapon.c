@@ -1341,9 +1341,16 @@ static void crosshairs_draw(
 											zoomed world is drawn at the Xbox's width to match
 											(main.c, local_view_zoom_weight) */
 											struct hud_placement_definition placement = item->placement;
+#ifdef HALO_XBOX_CONSOLE
+											/* (the original Xbox: zoomed too, as the world is while
+											its zoom eases in or out, main.c's local_view_zoom_ease;
+											the scope's own size once it is in, 1 there, #2129) */
+											real reticle_scale = first_person_reticle_scale(render.local_player_index);
+#else
 											real reticle_scale = crosshair->states[_crosshair_state_zoom].value.reference_data > 0 ?
 												1.0f :
 												first_person_reticle_scale(render.local_player_index);
+#endif
 
 											placement.offset.x = (short)fast_ftol(placement.offset.x * reticle_scale);
 											placement.offset.y = (short)fast_ftol(placement.offset.y * reticle_scale);

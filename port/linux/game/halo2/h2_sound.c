@@ -152,6 +152,7 @@ inflated pieces, KB (HALO_H2_SOUND_SEGMENT_KB; 0: none, as the desktop) */
 #undef malloc
 #undef free
 #undef calloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 /* ---------- constants */
 
@@ -1192,7 +1193,7 @@ static long tag_holding(unsigned long address)
 	tag_iterator_new(&iterator, NONE);
 	while ((tag_index = tag_iterator_next(&iterator)) != NONE)
 	{
-		unsigned long start = (unsigned long)tag_get(tag_get_group_tag(tag_index), tag_index);
+		unsigned long start = (unsigned long)H2_XA(tag_get(tag_get_group_tag(tag_index), tag_index));
 
 		if (start && start <= address && start >= best_start)
 		{
@@ -1212,7 +1213,7 @@ and its length, then the tag's index (the tag instances' own entries have
 no parent groups, 0xFFFFFFFF, where a reference has the name's length) */
 static long pool_unreferenced(long *tags, long count)
 {
-	unsigned long base = (unsigned long)physical_memory_get_tag_cache_base_address();
+	unsigned long base = (unsigned long)H2_XA(physical_memory_get_tag_cache_base_address());
 	unsigned long size = TAG_CACHE_SIZE;
 	uint32_t const *words;
 	unsigned long n, w;
@@ -1220,11 +1221,11 @@ static long pool_unreferenced(long *tags, long count)
 	long k, kept = 0;
 
 	if (custom_edition_cache_tags_loaded())
-		base = (unsigned long)custom_edition_cache_tag_cache(&size);
+		base = (unsigned long)H2_XA(custom_edition_cache_tag_cache(&size));
 	if (!base || count <= 0)
 		return count;
 	memset(referenced, 0, sizeof(referenced));
-	words = (uint32_t const *)base;
+	words = (uint32_t const *)H2_XP(base);
 	n = size / 4;
 	for (w = 0; w + 3 < n; w++)
 	{
@@ -2828,8 +2829,8 @@ static void palette_update(void)
 			if (!strncmp((char const *)entry->unused0, h2_sound_globals.palette_environments[k].name, 31))
 			{
 				entry->sound_environment.group_tag = SOUND_ENVIRONMENT_TAG;
-				entry->sound_environment.name = (char *)tag_get_name(h2_sound_globals.palette_environments[k].tag_index);
-				entry->sound_environment.name_length = (long)strlen(entry->sound_environment.name);
+				entry->sound_environment.name = H2_XA(tag_get_name(h2_sound_globals.palette_environments[k].tag_index));
+				entry->sound_environment.name_length = (long)strlen(H2_XP(entry->sound_environment.name));
 				entry->sound_environment.index = h2_sound_globals.palette_environments[k].tag_index;
 				if (setting("HALO_H2_MUSIC_DUMP", 0))
 					platform_log("h2 sound: sound environment \"%.31s\" of %s is %s", h2_sound_globals.palette_environments[k].name,
@@ -2851,8 +2852,8 @@ static void palette_update(void)
 			if (!strncmp((char const *)entry->unused0, h2_sound_globals.palette_loops[k].name, 31))
 			{
 				entry->background_sound.group_tag = LOOPING_SOUND_DEFINITION_TAG;
-				entry->background_sound.name = (char *)tag_get_name(h2_sound_globals.palette_loops[k].tag_index);
-				entry->background_sound.name_length = (long)strlen(entry->background_sound.name);
+				entry->background_sound.name = H2_XA(tag_get_name(h2_sound_globals.palette_loops[k].tag_index));
+				entry->background_sound.name_length = (long)strlen(H2_XP(entry->background_sound.name));
 				entry->background_sound.index = h2_sound_globals.palette_loops[k].tag_index;
 				if (setting("HALO_H2_MUSIC_DUMP", 0))
 					platform_log("h2 sound: background sound \"%.31s\" of %s is %s", h2_sound_globals.palette_loops[k].name,
@@ -2866,8 +2867,8 @@ static void palette_update(void)
 static void loop_reference(struct tag_reference *reference, long tag_index)
 {
 	reference->group_tag = tag_index != NONE ? SOUND_DEFINITION_TAG : 0;
-	reference->name = tag_index != NONE ? (char *)tag_get_name(tag_index) : NULL;
-	reference->name_length = reference->name ? (long)strlen(reference->name) : 0;
+	reference->name = tag_index != NONE ? H2_XA(tag_get_name(tag_index)) : XBOX_NULL;
+	reference->name_length = reference->name ? (long)strlen(H2_XP(reference->name)) : 0;
 	reference->index = tag_index;
 }
 
@@ -3074,9 +3075,9 @@ static void loops_make(
 		definition->runtime_scripting_sound_index = NONE;
 		definition->runtime_maximum_distance = distance > 0.f ? distance : 40.f;
 		definition->tracks.count = plan->track_count;
-		definition->tracks.address = own;
+		definition->tracks.address = XBOX_ADDRESS(own);
 		definition->details.count = 0;
-		definition->details.address = NULL;
+		definition->details.address = XBOX_NULL;
 		snprintf(h2_sound_globals.loops[h2_sound_globals.loop_count].name, sizeof(h2_sound_globals.loops[0].name), "%s", plan->name);
 		h2_sound_globals.loops[h2_sound_globals.loop_count].tag_index = tag_index;
 		h2_sound_globals.loop_count++;
@@ -3098,7 +3099,7 @@ palettes, each struct's words pointing into the arena made offsets too */
 static void sound_words_write(FILE *f, void const *data, unsigned long bytes)
 {
 	unsigned char const *p = (unsigned char const *)data;
-	unsigned long base = (unsigned long)h2_sound_globals.arena, end = base + h2_sound_globals.arena_bytes, i;
+	unsigned long base = (unsigned long)H2_XA(h2_sound_globals.arena), end = base + h2_sound_globals.arena_bytes, i;
 
 	for (i = 0; i + 4 <= bytes; i += 4)
 	{
@@ -4201,7 +4202,7 @@ void h2_sounds_map_loaded(
 		loop_tracks = (struct looping_sound_track *)(h2_sound_globals.arena + offset);
 		offset += (unsigned long)loop_plan_count * LOOP_TRACKS * sizeof(struct looping_sound_track);
 		h2_sound_globals.work_bytes = H2_SOUND_CODEC_WORK_BYTES;
-		h2_sound_globals.work = (byte *)(((unsigned long)(h2_sound_globals.arena + offset) + 15) & ~15UL);
+		h2_sound_globals.work = (byte *)(((uintptr_t)(h2_sound_globals.arena + offset) + 15) & ~(uintptr_t)15);
 
 		/* (sorted: the permutations name sources by their index before the sort) */
 		if (!remap || !sorted)
@@ -4302,9 +4303,9 @@ void h2_sounds_map_loaded(
 					longest = chain_bytes;
 			}
 			range->permutations.count = p->permutation_count;
-			range->permutations.address = &permutations[p->permutation_first];
+			range->permutations.address = XBOX_ADDRESS(&permutations[p->permutation_first]);
 			d->pitch_ranges.count = 1;
-			d->pitch_ranges.address = range;
+			d->pitch_ranges.address = XBOX_ADDRESS(range);
 			d->sample_rate = p->out_rate == 44100 ? 1 : 0;
 			d->encoding = p->out_channels == 2 ? 1 : 0;
 			d->compression = 1;
@@ -5824,7 +5825,7 @@ static int cache_sink_put(void *context, uint8_t const *bytes, uint32_t size, ui
 
 static int cache_dat_read(void *context, uint32_t offset, uint32_t size, void *buffer)
 {
-	return dat_read((unsigned long)context, offset, size, buffer);
+	return dat_read((unsigned long)(uintptr_t)context, offset, size, buffer);
 }
 
 /* ---------- the transcoding thread: a permutation made into its sound
@@ -5886,7 +5887,7 @@ static void sound_job_make(struct sound_job const *job)
 	sink.bytes = job->bytes;
 	memset(job->buffer, 0, job->bytes);
 	memset(&result, 0, sizeof(result));
-	status = h2_sound_codec_transcode_from(&job->stream, cache_dat_read, (void *)(job->pad & 0xFF), sound_jobs.work,
+	status = h2_sound_codec_transcode_from(&job->stream, cache_dat_read, (void *)(uintptr_t)(job->pad & 0xFF), sound_jobs.work,
 		H2_SOUND_CODEC_WORK_BYTES, job->pad & (1UL << 12) ? 44100 : H2_SOUND_OUTPUT_RATE, (int)((job->pad >> 8) & 0xF),
 		staging, sizeof(staging), sink.bytes, job->stream.first_frame, cache_sink_put, &sink, &result);
 	took = vita_host_time_us() - started;
@@ -5941,7 +5942,7 @@ static boolean sound_jobs_start(void)
 		return TRUE;
 	if (!allocated && !(allocated = (byte *)malloc(H2_SOUND_CODEC_WORK_BYTES + 16)))
 		return FALSE;
-	sound_jobs.work = (byte *)(((unsigned long)allocated + 15) & ~15UL);
+	sound_jobs.work = (byte *)(((uintptr_t)(allocated) + 15) & ~(uintptr_t)15);
 	if (pthread_create(&sound_jobs.thread, NULL, sound_jobs_thread, NULL) != 0)
 		return FALSE;
 	pthread_detach(sound_jobs.thread);

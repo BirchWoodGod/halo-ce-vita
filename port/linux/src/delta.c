@@ -116,7 +116,7 @@ static const char *const delta_capability_names[] =
 	"console_slots", "moderation", "bomb", "ping", "bomb_movement", "bomb_traits", "team_change",
 	"server_badge", "object_sync", "host_cheats", "host_rules", "identity",
 	"party_teams", "voice", "reports", "mcc_maps", "game_modes", "lobby_ready",
-	"grenade_counts", "biped_seats",
+	"grenade_counts", "biped_seats", "match_ticket", "script_rcon", "shadowrun",
 };
 _Static_assert(sizeof(delta_capability_names) / sizeof(*delta_capability_names) == NUMBER_OF_DELTA_CAPABILITIES,
 	"a name for each capability");
@@ -619,10 +619,30 @@ static int json_fact(struct json *json, struct delta_layout_fact *fact)
 	return json_take(json, '}');
 }
 
+/* a version as a JSON string's text ("44"): 0 if it is not one */
+static int json_version_text(const char *text, int length, long long *version)
+{
+	struct json number;
+
+	/* (its digits read as a number would be) */
+	number.at = text;
+	number.end = text + length;
+	number.depth = 0;
+	return length >= 1 && text[0] != ' ' && json_integer(&number, 1, MAXIMUM_VERSION, version) &&
+		number.at == number.end;
+}
+
 /* a row's "layouts": {"<version>": fact, ...}, at most DELTA_LAYOUT_FACTS,
-each version once, kept oldest first */
+each version once, kept oldest first. A version's fact may be another
+version's of the row, by its number as a string ("46": "44", an alias): it
+takes that version's fact, which must be one of its own (not another alias).
+Builds before this one refuse a row with an alias (tools/delta_table.py
+publishes one only in the rows of wires that read them) */
 static int json_layouts(struct json *json, struct delta_table *table)
 {
+	unsigned short aliases[DELTA_LAYOUT_FACTS];
+	int index;
+
 	if (!json_take(json, '{'))
 		return 0;
 	if (json_take(json, '}'))
@@ -631,35 +651,66 @@ static int json_layouts(struct json *json, struct delta_table *table)
 	do
 	{
 		struct delta_layout_fact fact;
-		struct json number;
-		const char *key;
-		int length, escaped, index;
-		long long version;
+		const char *key, *target;
+		int length, target_length, escaped;
+		long long version, alias = 0;
 
-		if (!json_string(json, &key, &length, &escaped) || escaped || !json_take(json, ':'))
-			return 0;
-		/* (the key a version: its digits read as a number would be) */
-		number.at = key;
-		number.end = key + length;
-		number.depth = 0;
-		if (length < 1 || key[0] == ' ' || !json_integer(&number, 1, MAXIMUM_VERSION, &version) ||
-			number.at != number.end)
+		if (!json_string(json, &key, &length, &escaped) || escaped || !json_take(json, ':') ||
+			!json_version_text(key, length, &version))
 		{
 			return 0;
 		}
 		memset(&fact, 0, sizeof(fact));
 		fact.version = (unsigned short)version;
-		if (table->layout_count >= DELTA_LAYOUT_FACTS || !json_fact(json, &fact))
+		if (table->layout_count >= DELTA_LAYOUT_FACTS)
+			return 0;
+		json_space(json);
+		if (json->at < json->end && *json->at == '"')
+		{
+			if (!json_string(json, &target, &target_length, &escaped) || escaped ||
+				!json_version_text(target, target_length, &alias) || alias == version)
+			{
+				return 0;
+			}
+		}
+		else if (!json_fact(json, &fact))
 			return 0;
 		for (index = table->layout_count; index > 0 && table->layouts[index - 1].version > fact.version; index--)
+		{
 			table->layouts[index] = table->layouts[index - 1];
+			aliases[index] = aliases[index - 1];
+		}
 		if (index > 0 && table->layouts[index - 1].version == fact.version)
 			return 0;
 		table->layouts[index] = fact;
+		aliases[index] = (unsigned short)alias;
 		table->layout_count++;
 	} while (json_take(json, ','));
 	json->depth--;
-	return json_take(json, '}');
+	if (!json_take(json, '}'))
+		return 0;
+	/* (each alias its version's copy of a fact of the row's own) */
+	for (index = 0; index < table->layout_count; index++)
+	{
+		int target;
+
+		if (!aliases[index])
+			continue;
+		for (target = 0; target < table->layout_count; target++)
+		{
+			if (table->layouts[target].version == aliases[index] && !aliases[target])
+				break;
+		}
+		if (target == table->layout_count)
+			return 0;
+		{
+			unsigned short own = table->layouts[index].version;
+
+			table->layouts[index] = table->layouts[target];
+			table->layouts[index].version = own;
+		}
+	}
+	return 1;
 }
 
 /* a row's "hosting": [V, ...], the versions the cross-play gate proved for

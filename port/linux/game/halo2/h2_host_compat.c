@@ -1,0 +1,670 @@
+/* H2_HOST_COMPAT.C
+	(port) What Halo 2 mode's units ask of Linux's C library that other hosts
+	have no such call for, made here for them (macOS):
+
+	- memfd_create, pread64, pwrite64, ftruncate64, fallocate64 and close:
+	  an anonymous memory file (h2_memory_files.c's kept files, h3_level.c's
+	  spill) is a block of this process's heap, by a descriptor numbered
+	  above any the system gives; close of any other descriptor is the
+	  system's own
+	- fopencookie: a stream over such a file's functions, by funopen (on
+	  Windows, a temporary file written back as it closes)
+	- mallinfo2, mallopt, pthread_setattr_default_np: the C heap's figures
+	  (none here), its arenas and the threads' default stack (left as they
+	  are)
+
+	The units' own declarations name these as Linux has them; h2_port.h
+	renames them to the ones here on such a host. Linux builds compile
+	none of that.
+
+	And on every 64-bit build, the heap h2_heap.h gives the units in place
+	of the C library's: TLSF (port/third_party/tlsf, h2_tlsf.c) over two
+	ranges of the Xbox address space no one else maps (xbox_memory.c,
+	xbox_heap.c): 0xC0000000 up, above the 1 GB contiguous window, then
+	0x01000000 up to the Custom Edition tag cache - mapped as each is first
+	needed, backed by the host as it is touched. */
+
+#define H2_HEAP_IMPLEMENTATION
+
+#if !defined(__linux__)
+
+#define H2_HOST_COMPAT_IMPLEMENTATION
+/* (no cseries.h: the C library's own allocator, as the units' files are
+outside the game's Xbox address space) */
+
+#include <errno.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+#ifdef _WIN32
+/* (realpath: the C runtime's _fullpath, into a PATH_MAX-sized buffer as
+POSIX's, or one of its own) */
+char *_fullpath(char *absolute, char const *relative, size_t size);
+char *h2_port_realpath(char const *path, char *resolved)
+{
+	return _fullpath(resolved, path, 4096);
+}
+#endif
+
+#ifdef _WIN32
+#include <unistd.h> /* (ssize_t: the platform layer's POSIX headers) */
+#endif
+
+#undef memfd_create
+#undef pread64
+#undef pwrite64
+#undef ftruncate64
+#undef fallocate64
+#undef close
+#undef fopencookie
+#undef mallopt
+#undef pthread_setattr_default_np
+#undef malloc
+#undef free
+#undef realloc
+
+#ifdef _WIN32
+#include <io.h>
+#define close _close
+#else
+int close(int fd);
+#endif
+#ifndef _WIN32
+FILE *funopen(const void *cookie, int (*readfn)(void *, char *, int), int (*writefn)(void *, const char *, int),
+	fpos_t (*seekfn)(void *, fpos_t, int), int (*closefn)(void *));
+#endif
+
+/* the memory files: descriptors from H2_HOST_FD_BASE up */
+#define H2_HOST_FD_BASE 0x40000000
+#define H2_HOST_FILE_COUNT 1024
+
+struct host_memory_file
+{
+	int used;
+	unsigned char *data;
+	size_t size, capacity;
+};
+
+static pthread_mutex_t host_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct host_memory_file host_files[H2_HOST_FILE_COUNT];
+
+static struct host_memory_file *host_file(int fd)
+{
+	if (fd < H2_HOST_FD_BASE || fd >= H2_HOST_FD_BASE + H2_HOST_FILE_COUNT)
+		return NULL;
+	return host_files[fd - H2_HOST_FD_BASE].used ? &host_files[fd - H2_HOST_FD_BASE] : NULL;
+}
+
+/* (the lock held) room for size bytes, the new bytes zero */
+static int host_file_reserve(struct host_memory_file *file, size_t size)
+{
+	unsigned char *data;
+	size_t capacity = file->capacity ? file->capacity : 65536;
+
+	if (size <= file->capacity)
+		return 1;
+	while (capacity < size)
+	{
+		if (capacity > ((size_t)-1) / 2)
+			return 0;
+		capacity *= 2;
+	}
+	if (!(data = realloc(file->data, capacity)))
+		return 0;
+	memset(data + file->capacity, 0, capacity - file->capacity);
+	file->data = data;
+	file->capacity = capacity;
+	return 1;
+}
+
+int h2_host_memfd_create(char const *name, unsigned int flags)
+{
+	int k;
+
+	(void)name;
+	(void)flags;
+	pthread_mutex_lock(&host_lock);
+	for (k = 0; k < H2_HOST_FILE_COUNT; k++)
+	{
+		if (!host_files[k].used)
+		{
+			memset(&host_files[k], 0, sizeof(host_files[k]));
+			host_files[k].used = 1;
+			pthread_mutex_unlock(&host_lock);
+			return H2_HOST_FD_BASE + k;
+		}
+	}
+	pthread_mutex_unlock(&host_lock);
+	errno = EMFILE;
+	return -1;
+}
+
+ssize_t h2_host_pread64(int fd, void *buffer, size_t count, long long offset)
+{
+	struct host_memory_file *file;
+	size_t n = 0;
+
+	pthread_mutex_lock(&host_lock);
+	if (!(file = host_file(fd)) || offset < 0)
+	{
+		pthread_mutex_unlock(&host_lock);
+		errno = EBADF;
+		return -1;
+	}
+	if ((unsigned long long)offset < file->size)
+	{
+		n = file->size - (size_t)offset;
+		if (n > count)
+			n = count;
+		memcpy(buffer, file->data + offset, n);
+	}
+	pthread_mutex_unlock(&host_lock);
+	return (ssize_t)n;
+}
+
+ssize_t h2_host_pwrite64(int fd, void const *buffer, size_t count, long long offset)
+{
+	struct host_memory_file *file;
+	size_t end;
+
+	pthread_mutex_lock(&host_lock);
+	if (!(file = host_file(fd)) || offset < 0)
+	{
+		pthread_mutex_unlock(&host_lock);
+		errno = EBADF;
+		return -1;
+	}
+	end = (size_t)offset + count;
+	if (end < count || !host_file_reserve(file, end))
+	{
+		pthread_mutex_unlock(&host_lock);
+		errno = ENOSPC;
+		return -1;
+	}
+	memcpy(file->data + offset, buffer, count);
+	if (end > file->size)
+		file->size = end;
+	pthread_mutex_unlock(&host_lock);
+	return (ssize_t)count;
+}
+
+int h2_host_ftruncate64(int fd, long long length)
+{
+	struct host_memory_file *file;
+
+	pthread_mutex_lock(&host_lock);
+	if (!(file = host_file(fd)) || length < 0 || !host_file_reserve(file, (size_t)length))
+	{
+		pthread_mutex_unlock(&host_lock);
+		errno = EINVAL;
+		return -1;
+	}
+	if ((size_t)length < file->size)
+		memset(file->data + length, 0, file->size - (size_t)length);
+	file->size = (size_t)length;
+	pthread_mutex_unlock(&host_lock);
+	return 0;
+}
+
+/* (only the hole punch h3_level.c asks for, FALLOC_FL_PUNCH_HOLE |
+FALLOC_FL_KEEP_SIZE: the range's bytes zero) */
+int h2_host_fallocate64(int fd, int mode, long long offset, long long length)
+{
+	struct host_memory_file *file;
+
+	(void)mode;
+	pthread_mutex_lock(&host_lock);
+	if (!(file = host_file(fd)) || offset < 0 || length < 0)
+	{
+		pthread_mutex_unlock(&host_lock);
+		errno = EBADF;
+		return -1;
+	}
+	if ((unsigned long long)offset < file->size)
+	{
+		size_t n = file->size - (size_t)offset;
+
+		if ((unsigned long long)length < n)
+			n = (size_t)length;
+		memset(file->data + offset, 0, n);
+	}
+	pthread_mutex_unlock(&host_lock);
+	return 0;
+}
+
+int h2_host_close(int fd)
+{
+	struct host_memory_file *file;
+
+	pthread_mutex_lock(&host_lock);
+	if ((file = host_file(fd)) != NULL)
+	{
+		free(file->data);
+		memset(file, 0, sizeof(*file));
+		pthread_mutex_unlock(&host_lock);
+		return 0;
+	}
+	pthread_mutex_unlock(&host_lock);
+	return close(fd);
+}
+
+/* fopencookie's functions, as glibc declares them (h2_memory_files.c's) */
+struct h2_host_cookie_functions
+{
+	ssize_t (*read)(void *cookie, char *buffer, size_t size);
+	ssize_t (*write)(void *cookie, char const *buffer, size_t size);
+	int (*seek)(void *cookie, long long *offset, int whence);
+	int (*close)(void *cookie);
+};
+
+struct host_cookie
+{
+	void *cookie;
+	struct h2_host_cookie_functions functions;
+};
+
+#ifdef _WIN32
+/* (Windows' C library has no stream of the caller's functions: the stream is
+a temporary file of the C library's, which holds the memory file's bytes
+from when it opens; h2_host_fclose, the units' fclose (h2_port.h), writes
+what it wrote back to the memory file as it closes) */
+#define H2_HOST_COOKIE_STREAMS 64
+#undef fclose
+
+/* (not host_lock: the memory file's functions take that one) */
+static pthread_mutex_t host_stream_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct host_cookie_stream
+{
+	FILE *stream;
+	void *cookie;
+	struct h2_host_cookie_functions functions;
+	long long length; /* the bytes it held when opened */
+	int writes, append;
+} host_cookie_streams[H2_HOST_COOKIE_STREAMS];
+
+FILE *h2_host_fopencookie(void *cookie, char const *mode, struct h2_host_cookie_functions functions)
+{
+	static char buffer[1 << 16];
+	FILE *stream;
+	long long start = 0, length = 0, offset;
+	ssize_t got = 0;
+	int slot;
+
+	/* (where the caller's stream starts: an appending one at the end) */
+	if (functions.seek(cookie, &start, SEEK_CUR) != 0 || !(stream = tmpfile()))
+		return NULL;
+	pthread_mutex_lock(&host_stream_lock);
+	for (slot = 0; slot < H2_HOST_COOKIE_STREAMS && host_cookie_streams[slot].stream; slot++)
+		;
+	offset = 0;
+	if (slot < H2_HOST_COOKIE_STREAMS && functions.seek(cookie, &offset, SEEK_SET) == 0)
+	{
+		while ((got = functions.read(cookie, buffer, sizeof(buffer))) > 0 &&
+			fwrite(buffer, 1, (size_t)got, stream) == (size_t)got)
+			length += got;
+	}
+	offset = start;
+	if (slot >= H2_HOST_COOKIE_STREAMS || got < 0 || functions.seek(cookie, &offset, SEEK_SET) != 0 ||
+		_fseeki64(stream, start, SEEK_SET) != 0)
+	{
+		pthread_mutex_unlock(&host_stream_lock);
+		fclose(stream);
+		errno = EMFILE;
+		return NULL;
+	}
+	host_cookie_streams[slot].stream = stream;
+	host_cookie_streams[slot].cookie = cookie;
+	host_cookie_streams[slot].functions = functions;
+	host_cookie_streams[slot].length = length;
+	host_cookie_streams[slot].writes = strchr(mode, 'w') || strchr(mode, 'a') || strchr(mode, '+');
+	host_cookie_streams[slot].append = strchr(mode, 'a') != NULL;
+	pthread_mutex_unlock(&host_stream_lock);
+	return stream;
+}
+
+int h2_host_fclose(FILE *stream)
+{
+	static char buffer[1 << 16];
+	struct host_cookie_stream kept;
+	long long from;
+	size_t got;
+	int slot, result = 0;
+
+	pthread_mutex_lock(&host_stream_lock);
+	for (slot = 0; slot < H2_HOST_COOKIE_STREAMS && (!stream || host_cookie_streams[slot].stream != stream); slot++)
+		;
+	if (slot >= H2_HOST_COOKIE_STREAMS)
+	{
+		pthread_mutex_unlock(&host_stream_lock);
+		return fclose(stream);
+	}
+	kept = host_cookie_streams[slot];
+	memset(&host_cookie_streams[slot], 0, sizeof(host_cookie_streams[slot]));
+	/* (the buffer is shared: one stream written back at a time) */
+	if (kept.writes)
+	{
+		/* (an appending stream adds only what is past the bytes it held) */
+		from = kept.append ? kept.length : 0;
+		if (fflush(stream) != 0 || _fseeki64(stream, from, SEEK_SET) != 0 ||
+			kept.functions.seek(kept.cookie, &from, SEEK_SET) != 0)
+			result = EOF;
+		while (!result && (got = fread(buffer, 1, sizeof(buffer), stream)) > 0)
+			if (kept.functions.write(kept.cookie, buffer, got) != (ssize_t)got)
+				result = EOF;
+	}
+	pthread_mutex_unlock(&host_stream_lock);
+	if (fclose(stream) != 0)
+		result = EOF;
+	kept.functions.close(kept.cookie);
+	return result;
+}
+#else
+static int host_cookie_read(void *context, char *buffer, int size)
+{
+	struct host_cookie *c = context;
+
+	return c->functions.read ? (int)c->functions.read(c->cookie, buffer, (size_t)size) : 0;
+}
+
+static int host_cookie_write(void *context, char const *buffer, int size)
+{
+	struct host_cookie *c = context;
+
+	if (!c->functions.write)
+	{
+		errno = EBADF;
+		return -1;
+	}
+	return (int)c->functions.write(c->cookie, buffer, (size_t)size);
+}
+
+static fpos_t host_cookie_seek(void *context, fpos_t offset, int whence)
+{
+	struct host_cookie *c = context;
+	long long to = (long long)offset;
+
+	if (!c->functions.seek || c->functions.seek(c->cookie, &to, whence) != 0)
+		return (fpos_t)-1;
+	return (fpos_t)to;
+}
+
+static int host_cookie_close(void *context)
+{
+	struct host_cookie *c = context;
+	int result = c->functions.close ? c->functions.close(c->cookie) : 0;
+
+	free(c);
+	return result;
+}
+
+FILE *h2_host_fopencookie(void *cookie, char const *mode, struct h2_host_cookie_functions functions)
+{
+	struct host_cookie *c = malloc(sizeof(*c));
+	FILE *stream;
+
+	(void)mode;
+	if (!c)
+		return NULL;
+	c->cookie = cookie;
+	c->functions = functions;
+	stream = funopen(c, host_cookie_read, host_cookie_write, host_cookie_seek, host_cookie_close);
+	if (!stream)
+		free(c);
+	return stream;
+}
+
+#endif
+
+/* (the C heap's figures: none kept on this host; the logs read zero) */
+struct h2_host_mallinfo2 { size_t arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost; };
+struct h2_host_mallinfo2 h2_host_mallinfo2(void) __asm__("mallinfo2");
+struct h2_host_mallinfo2 h2_host_mallinfo2(void)
+{
+	struct h2_host_mallinfo2 info;
+
+	memset(&info, 0, sizeof(info));
+	return info;
+}
+
+int h2_host_mallopt(int parameter, int value)
+{
+	(void)parameter;
+	(void)value;
+	return 0;
+}
+
+int h2_host_pthread_setattr_default_np(pthread_attr_t const *attributes)
+{
+	(void)attributes;
+	return -1;
+}
+
+#endif
+
+#ifdef HALO_64BIT
+
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include "xbox_address.h"
+#include "../../../third_party/tlsf/tlsf.h"
+
+#undef malloc
+#undef calloc
+#undef realloc
+#undef free
+#undef strdup
+
+void platform_log(char const *format, ...);
+
+/* the heap's ranges, as Xbox addresses */
+static struct
+{
+	unsigned int base, size;
+} const h2_heap_ranges[] =
+{
+	{ 0xC0000000U, 0x3FF00000U },
+	{ 0x01000000U, 0x3F000000U },
+};
+
+static pthread_mutex_t h2_heap_lock = PTHREAD_MUTEX_INITIALIZER;
+static tlsf_t h2_heap_tlsf;
+static int h2_heap_ranges_mapped;
+static size_t h2_heap_in_use, h2_heap_peak;
+
+/* (the lock held) the next range mapped and given to the heap; FALSE when
+there is none left */
+static int h2_heap_grow(void)
+{
+	void *range;
+	unsigned int base, size;
+
+	if (h2_heap_ranges_mapped >= (int)(sizeof(h2_heap_ranges) / sizeof(*h2_heap_ranges)))
+		return 0;
+	base = h2_heap_ranges[h2_heap_ranges_mapped].base;
+	size = h2_heap_ranges[h2_heap_ranges_mapped].size;
+	h2_heap_ranges_mapped++;
+	range = xbox_pointer(base);
+	if (mmap(range, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != range)
+	{
+		platform_log("halo2: the heap's range 0x%08x to 0x%08x could not be mapped", base, base + size);
+		return 0;
+	}
+	if (!h2_heap_tlsf)
+	{
+		h2_heap_tlsf = tlsf_create_with_pool(range, size);
+		if (!h2_heap_tlsf)
+			return 0;
+	}
+	else if (!tlsf_add_pool(h2_heap_tlsf, range, size))
+		return 0;
+	platform_log("halo2: the heap has 0x%08x to 0x%08x of the Xbox address space (%u MB)", base, base + size,
+		size >> 20);
+	return 1;
+}
+
+static int h2_heap_owns(void const *pointer)
+{
+	unsigned long long offset = (unsigned long long)(uintptr_t)pointer - (unsigned long long)XBOX_ADDRESS_SPACE_BASE;
+	int k;
+
+	if (!pointer || offset >= XBOX_ADDRESS_SPACE_SIZE)
+		return 0;
+	for (k = 0; k < h2_heap_ranges_mapped; k++)
+	{
+		if (offset >= h2_heap_ranges[k].base && offset - h2_heap_ranges[k].base < h2_heap_ranges[k].size)
+			return 1;
+	}
+	return 0;
+}
+
+void *h2_heap_malloc(size_t size)
+{
+	void *pointer = NULL;
+
+	pthread_mutex_lock(&h2_heap_lock);
+	do
+	{
+		if (h2_heap_tlsf && (pointer = tlsf_malloc(h2_heap_tlsf, size ? size : 1)) != NULL)
+			break;
+	}
+	while (h2_heap_grow());
+	if (pointer)
+	{
+		h2_heap_in_use += tlsf_block_size(pointer);
+		if (h2_heap_in_use > h2_heap_peak)
+			h2_heap_peak = h2_heap_in_use;
+	}
+	pthread_mutex_unlock(&h2_heap_lock);
+	if (!pointer)
+	{
+		static int told;
+
+		if (!told)
+		{
+			told = 1;
+			platform_log("halo2: the heap is full (%lu MB in use): the C library's from here, which a 32-bit "
+				"field cannot hold", (unsigned long)(h2_heap_in_use >> 20));
+		}
+		pointer = malloc(size);
+	}
+	return pointer;
+}
+
+void *h2_heap_aligned_alloc(size_t alignment, size_t size)
+{
+	void *pointer = NULL;
+
+	pthread_mutex_lock(&h2_heap_lock);
+	do
+	{
+		if (h2_heap_tlsf && (pointer = tlsf_memalign(h2_heap_tlsf, alignment, size ? size : 1)) != NULL)
+			break;
+	}
+	while (h2_heap_grow());
+	if (pointer)
+	{
+		h2_heap_in_use += tlsf_block_size(pointer);
+		if (h2_heap_in_use > h2_heap_peak)
+			h2_heap_peak = h2_heap_in_use;
+	}
+	pthread_mutex_unlock(&h2_heap_lock);
+	return pointer;
+}
+
+void *h2_heap_calloc(size_t count, size_t size)
+{
+	void *pointer;
+
+	if (size && count > ((size_t)-1) / size)
+		return NULL;
+	if ((pointer = h2_heap_malloc(count * size)) != NULL)
+		memset(pointer, 0, count * size);
+	return pointer;
+}
+
+void h2_heap_free(void *pointer)
+{
+	if (!pointer)
+		return;
+	if (!h2_heap_owns(pointer))
+	{
+		free(pointer);
+		return;
+	}
+	pthread_mutex_lock(&h2_heap_lock);
+	h2_heap_in_use -= tlsf_block_size(pointer);
+	tlsf_free(h2_heap_tlsf, pointer);
+	pthread_mutex_unlock(&h2_heap_lock);
+}
+
+void *h2_heap_realloc(void *pointer, size_t size)
+{
+	void *moved;
+	size_t had = 0;
+
+	if (!pointer)
+		return h2_heap_malloc(size);
+	if (!size)
+	{
+		h2_heap_free(pointer);
+		return NULL;
+	}
+	if (h2_heap_owns(pointer))
+	{
+		pthread_mutex_lock(&h2_heap_lock);
+		had = tlsf_block_size(pointer);
+		moved = tlsf_realloc(h2_heap_tlsf, pointer, size);
+		if (moved)
+		{
+			h2_heap_in_use = h2_heap_in_use - had + tlsf_block_size(moved);
+			if (h2_heap_in_use > h2_heap_peak)
+				h2_heap_peak = h2_heap_in_use;
+		}
+		pthread_mutex_unlock(&h2_heap_lock);
+		if (moved)
+			return moved;
+	}
+	else
+		return realloc(pointer, size); /* (the C library's block stays the C library's) */
+	/* (no room where it is: moved) */
+	if (!(moved = h2_heap_malloc(size)))
+		return NULL;
+	memcpy(moved, pointer, had < size ? had : size);
+	h2_heap_free(pointer);
+	return moved;
+}
+
+unsigned int h2_heap_address_for(void const *data, size_t size, void **copy)
+{
+	unsigned long long offset = (unsigned long long)(uintptr_t)data - (unsigned long long)XBOX_ADDRESS_SPACE_BASE;
+
+	*copy = NULL;
+	if (!data)
+		return 0;
+	if (offset < XBOX_ADDRESS_SPACE_SIZE)
+		return (unsigned int)offset;
+	if (!(*copy = h2_heap_malloc(size)) || !h2_heap_owns(*copy))
+	{
+		h2_heap_free(*copy);
+		*copy = NULL;
+		return 0;
+	}
+	memcpy(*copy, data, size);
+	return (unsigned int)((uintptr_t)*copy - (uintptr_t)XBOX_ADDRESS_SPACE_BASE);
+}
+
+char *h2_heap_strdup(char const *text)
+{
+	size_t length = strlen(text) + 1;
+	char *copy = h2_heap_malloc(length);
+
+	if (copy)
+		memcpy(copy, text, length);
+	return copy;
+}
+
+#endif

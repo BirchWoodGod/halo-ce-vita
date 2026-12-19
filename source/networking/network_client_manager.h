@@ -46,18 +46,6 @@ boolean network_game_client_set_team(
 boolean network_game_client_advertised_game_in_progress(
 	struct network_game_client *client,
 	struct network_advertised_game const *game);
-#if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_DELTA)
-/* port: whether the advertised game is an OpenCE dedicated server's (a label) */
-boolean network_game_client_advertised_game_opence_server(
-	struct network_game_client *client,
-	struct network_advertised_game const *game);
-/* port: the project's name when the advertised game's host runs another
-project's code and says so in its Delta tag (layout 2: "Content Evolved"), a
-label; NULL for none, or a project this build doesn't know */
-char const *network_game_client_advertised_game_project(
-	struct network_game_client *client,
-	struct network_advertised_game const *game);
-#endif
 boolean network_game_client_advertised_game_compatible(
 	struct network_game_client *client,
 	struct network_advertised_game const *game,
@@ -68,7 +56,7 @@ screen shows the player */
 char const *network_game_client_refusal(void);
 #ifdef HALO_GAME_BROWSER
 /* the advertisement of the game an invite's host advertises (the game
-list's probe, server/src/probe.c) */
+list's probe, port/linux/host/probe.c) */
 struct network_invite_advertisement
 {
 	/* (NETWORK_GAME_NAME_LENGTH's 16) */
@@ -166,7 +154,7 @@ boolean network_game_client_add_player(
 	struct network_game_client *client,
 	short local_player_index);
 /* port: a player of this machine's that no profile of its own names (the
-dedicated server's Custom Edition players: server/src/server_ce.c), asked
+dedicated server's Custom Edition players: port/linux/host/server_ce.c), asked
 for as network_game_client_add_player asks */
 boolean network_game_client_add_named_player(
 	struct network_game_client *client,

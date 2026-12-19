@@ -1,7 +1,7 @@
 /*
 DELTA_FUZZ.C
 
-libFuzzer's entry for Delta Peer (tools/test_delta_peer.py builds it with
+libFuzzer's entry for Delta Peer (tools/test_host_fuzz.py builds it with
 -fsanitize=fuzzer,address,undefined where clang has libFuzzer, and runs it
 for a bounded number of inputs): each input is one datagram, given to every
 parser and to a host's and a client's session (each with a legacy table to
@@ -256,6 +256,23 @@ static void names(void *context, const struct delta_wire_object_names *names)
 
 static const struct delta_peer_team_host team_host = { NULL, team_request };
 
+static void script_command(void *context, int machine_index, const struct delta_wire_script_command *command)
+{
+	(void)context;
+	if (machine_index < 0 || command->length < 1 || command->length > DELTA_WIRE_SCRIPT_TEXT_SIZE)
+		__builtin_trap();
+}
+
+static void script_line(void *context, const struct delta_wire_script_line *line)
+{
+	(void)context;
+	if (line->length < 1 || line->length > DELTA_WIRE_SCRIPT_TEXT_SIZE)
+		__builtin_trap();
+}
+
+static const struct delta_peer_script_host script_host = { NULL, script_command };
+static const struct delta_peer_script_client script_client = { NULL, script_line };
+
 static int lobby_ready(void *context, int machine_index, int player, int ready)
 {
 	(void)context;
@@ -287,7 +304,7 @@ static void start(void)
 	memset(&local, 0, sizeof(local));
 	/* (every capability this build knows: each message's handling is
 	reached) */
-	local.capabilities = (1u << NUMBER_OF_DELTA_CAPABILITIES) - 1;
+	local.capabilities = (2u << (NUMBER_OF_DELTA_CAPABILITIES - 1)) - 1;
 	local.legacy_version = 18;
 	delta_platform_policy_default(_delta_platform_pc_linux, &local.key);
 	local.has_profile = 1;
@@ -304,6 +321,8 @@ static void start(void)
 	delta_peer_set_badge_host(&host, &badge_host);
 	delta_peer_set_voice_client(&client, &voice_client);
 	delta_peer_set_objects_client(&client, &objects_client);
+	delta_peer_set_script_host(&host, &script_host);
+	delta_peer_set_script_client(&client, &script_client);
 	{
 		struct delta_wire_voice_config rules;
 
@@ -478,6 +497,46 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 			if (delta_wire_read_badge(payload, header.length, &badge) &&
 				badge.certificate_length > DELTA_WIRE_BADGE_CERTIFICATE_SIZE)
 				__builtin_trap();
+		}
+		{
+			unsigned char ticket[DELTA_WIRE_MATCH_TICKET_SIZE];
+			unsigned char again[DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_MATCH_TICKET_SIZE];
+
+			/* (a ticket read is written back byte for byte) */
+			if (delta_wire_read_match_ticket(data + DELTA_WIRE_HEADER_SIZE, header.length, ticket) &&
+				(delta_wire_write_match_ticket(again, header.session, ticket) !=
+					DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_MATCH_TICKET_SIZE ||
+					memcmp(again + DELTA_WIRE_HEADER_SIZE, ticket, sizeof(ticket))))
+			{
+				__builtin_trap();
+			}
+		}
+		{
+			static struct delta_wire_script_line line, line_again;
+			static struct delta_wire_script_command command, command_again;
+			static unsigned char again[DELTA_WIRE_MAXIMUM_DATAGRAM];
+
+			/* (a script's line or command read is printable, within its sizes,
+			and written back reads the same) */
+			if (delta_wire_read_script_line(data + DELTA_WIRE_HEADER_SIZE, header.length, &line) &&
+				(line.length < 1 || line.length > DELTA_WIRE_SCRIPT_TEXT_SIZE || (int)strlen(line.text) != line.length ||
+					!delta_wire_write_script_line(again, header.session, &line) ||
+					!delta_wire_read_script_line(again + DELTA_WIRE_HEADER_SIZE, DELTA_WIRE_SCRIPT_LINE_SIZE + line.length,
+						&line_again) || strcmp(line.text, line_again.text)))
+			{
+				__builtin_trap();
+			}
+			if (delta_wire_read_script_command(data + DELTA_WIRE_HEADER_SIZE, header.length, &command) &&
+				(command.length < 1 || command.length > DELTA_WIRE_SCRIPT_TEXT_SIZE ||
+					command.password_length > DELTA_WIRE_SCRIPT_PASSWORD_SIZE || strchr(command.password, ' ') ||
+					(int)strlen(command.text) != command.length ||
+					!delta_wire_write_script_command(again, header.session, &command) ||
+					!delta_wire_read_script_command(again + DELTA_WIRE_HEADER_SIZE,
+						DELTA_WIRE_SCRIPT_COMMAND_SIZE + command.password_length + command.length, &command_again) ||
+					strcmp(command.text, command_again.text) || strcmp(command.password, command_again.password)))
+			{
+				__builtin_trap();
+			}
 		}
 		{
 			static struct delta_wire_grenade_counts counts;

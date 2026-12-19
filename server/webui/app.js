@@ -39,7 +39,7 @@
     return node;
   }
 
-  // a word of a command line (server/src/command_line.c): quoted, with \ and " escaped
+  // a word of a command line (port/linux/host/command_line.c): quoted, with \ and " escaped
   function quote(text) {
     return '"' + String(text).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
   }
@@ -103,9 +103,12 @@
 
   // a confirmation in the page (a <dialog>, never the browser's own)
   // (with a duration and a reason, an object { duration, reason })
-  function confirmAction(text, okText, withDuration, withReason) {
+  function confirmAction(text, okText, withDuration, withReason, withShared) {
     return new Promise((resolve) => {
       const dialog = $('confirm');
+      // (the shared bans file's choice: an admin's, on a server that has one)
+      $('confirm-shared-label').hidden = !withShared;
+      $('confirm-shared').checked = false;
       $('confirm-text').textContent = text;
       $('confirm-ok').textContent = okText;
       $('confirm-duration-label').hidden = !withDuration;
@@ -122,7 +125,8 @@
         dialog.removeEventListener('close', done);
         if (dialog.returnValue !== 'ok') return resolve(null);
         if (!withDuration && !withReason) return resolve(true);
-        resolve({ duration: $('confirm-duration').value, reason: $('confirm-reason').value.trim() });
+        resolve({ duration: $('confirm-duration').value, reason: $('confirm-reason').value.trim(),
+          shared: !!withShared && $('confirm-shared').checked });
       });
       dialog.showModal();
     });
@@ -162,7 +166,7 @@
       const needs = parseInt(node.dataset.needs || '0', 10);
       node.hidden = (needs && !can(needs)) || (node.dataset.tab === 'account' && data.kind !== 'account');
     });
-    show(data.restricted ? 'The owner requires a second factor: set one up under My account first.' : '');
+    show(data.restricted ? 'This server requires a second factor: set one up under My account first.' : '');
     nudge();
     select(data.restricted ? 'account' : (location.hash.slice(1) || 'status'));
     // (a server waiting for its first-run setup: the owner finishes it first)
@@ -246,6 +250,8 @@
     if (!$('first-run-players').disabled) lines.push('sv_maxplayers ' + most);
     if (!$('first-run-public').disabled) lines.push('sv_set public ' + ($('first-run-public').checked ? 'true' : 'false'));
     if ($('first-run-playlist').value) lines.push('sv_playlist_use ' + $('first-run-playlist').value);
+    // (a new server's welcome, once one is set, reaches every player)
+    lines.push('sv_set welcome_everyone true');
     try {
       for (const line of lines) {
         const result = await api('/v1/command', { body: { command: line } });
@@ -357,7 +363,7 @@
     $('setup').hidden = false;
     $('setup-code').value = code;
     $('setup-form').dataset.kind = kind;
-    $('setup-title').textContent = kind === 'setup' ? 'Make the owner\'s account' : 'Accept an invitation';
+    $('setup-title').textContent = kind === 'setup' ? 'Make your account' : 'Accept an invitation';
     $('setup-hint').textContent = kind === 'setup'
       ? 'Enter the one-time code from the server\'s output, or from control_setup_code.txt in its data folder. Then choose a name and a password of at least 12 characters.'
       : 'Choose a name and a password of at least 12 characters (for a password reset, your account\'s name).';
@@ -404,6 +410,7 @@
     maps: loadMaps,
     reports: loadReports,
     bans: loadBans,
+    history: loadHistory,
     log: loadLog,
     playlists: loadPlaylists,
     settings: loadSettings,
@@ -729,6 +736,7 @@
       }
       if (can(0x004)) actions.append(button('Kick', 'small', () => kick(player)));
       if (can(0x008)) actions.append(button('Ban', 'small danger', () => ban(player)));
+      if (can(0x010)) actions.append(button('History', 'small', () => showHistory(String(player.number))));
       row.append(
         element('td', player.number, 'num'),
         element('td', player.name),
@@ -830,12 +838,25 @@
     }
   }
 
+  // whether the server reads a shared bans file (sv_banlist's file_on), asked
+  // once a session
+  let fileBansOn = null;
+
   async function ban(player) {
-    const answer = await confirmAction('Ban ' + player.name + '? Their machine is dropped and kept out.', 'Ban', true, true);
+    if (fileBansOn === null && can(0x010)) {
+      try {
+        fileBansOn = !!(await api('/v1/bans')).file_on;
+      } catch (error) {
+        fileBansOn = false;
+      }
+    }
+    const answer = await confirmAction('Ban ' + player.name + '? Their machine is dropped and kept out.', 'Ban', true, true,
+      can(0x010) && fileBansOn);
     if (!answer) return;
     try {
       if (!(await stillThere(player))) return;
-      await command('sv_ban ' + player.number + ' ' + answer.duration + (answer.reason ? ' ' + quote(answer.reason) : ''));
+      await command((answer.shared ? 'sv_ban_shared ' : 'sv_ban ') + player.number + ' ' + answer.duration +
+        (answer.reason ? ' ' + quote(answer.reason) : ''));
       await loadPlayers(false);
     } catch (error) {
       failed(error);
@@ -929,6 +950,7 @@
     $('bans-count').textContent = String(data.count);
     body.replaceChildren();
     loadShared(data);
+    loadFileBans(data);
     if (!data.bans.length) {
       const row = element('tr');
       const cell = element('td', 'No bans', 'empty');
@@ -946,6 +968,49 @@
         element('td', entry.when || '-'),
         element('td', entry.players || '-'),
         element('td', entry.until === null ? 'forever' : duration(entry.seconds_left)),
+        element('td', entry.reason || '-'),
+        actions,
+      );
+      body.append(row);
+    });
+  }
+
+  // the shared bans file's (sv_banlist's "file": G and 8 hex digits each)
+  function loadFileBans(data) {
+    fileBansOn = !!data.file_on;
+    $('file-bans').hidden = !data.file_on;
+    const body = $('file-body');
+    const entries = data.file || [];
+    $('file-count').textContent = String(data.file_count || 0);
+    body.replaceChildren();
+    if (!entries.length) {
+      const row = element('tr');
+      const cell = element('td', 'No bans in the file', 'empty');
+      cell.colSpan = 6;
+      row.append(cell);
+      body.append(row);
+    }
+    const now = Date.now() / 1000;
+    entries.forEach((entry) => {
+      const row = element('tr');
+      const actions = element('td', null, 'actions');
+      if (can(0x020)) {
+        actions.append(button('Unban', 'small', async () => {
+          if (!(await confirmAction('Lift ' + entry.number + ' (' + (entry.players || '-') + ') on every server sharing the file?',
+            'Unban'))) return;
+          try {
+            await command('sv_unban ' + entry.number);
+            await loadBans();
+          } catch (error) {
+            failed(error);
+          }
+        }));
+      }
+      row.append(
+        element('td', entry.number, 'num'),
+        element('td', entry.server || 'by hand'),
+        element('td', entry.players || '-'),
+        element('td', entry.until === null ? 'forever' : duration(Math.max(0, entry.until - now))),
         element('td', entry.reason || '-'),
         actions,
       );
@@ -1017,6 +1082,73 @@
     }
   }
 
+  // ---------- join history (sv_history)
+
+  let historyAsked = '';
+
+  function showHistory(text) {
+    $('history-query').value = text;
+    historyAsked = text;
+    select('history');
+  }
+
+  function historyTime(seconds) {
+    return new Date(seconds * 1000).toLocaleString();
+  }
+
+  async function loadHistory() {
+    const results = $('history-results');
+    if (!historyAsked) {
+      $('history-count').textContent = '';
+      $('history-state').textContent = '';
+      results.replaceChildren();
+      return;
+    }
+    let data;
+    try {
+      data = await query('sv_history ' + quote(historyAsked));
+    } catch (error) {
+      results.replaceChildren();
+      $('history-count').textContent = '';
+      $('history-state').textContent = error.message;
+      return;
+    }
+    $('history-count').textContent = String(data.count);
+    $('history-state').textContent = data.count ? historyAsked + ': ' + data.count + (data.count === 1 ? ' machine' : ' machines') +
+      ' in the last ' + data.days + ' days, newest first' + (data.count > data.machines.length ? ' (' + data.machines.length + ' shown)' : '') + '.' :
+      'No joins of ' + historyAsked + ' in the last ' + data.days + ' days.';
+    results.replaceChildren(...data.machines.map((machine, index) => {
+      const block = element('div', null, 'history-machine');
+      const heading = element('h3', 'Machine ' + (index + 1));
+      const facts = element('p', 'Hardware id ' + (machine.hwid || 'none') + ', address ' + machine.address +
+        (machine.addresses > 1 ? ' (and ' + (machine.addresses - 1) + ' before)' : '') + ', ' + machine.joins +
+        (machine.joins === 1 ? ' join, ' : ' joins, ') + historyTime(machine.first) + ' to ' + historyTime(machine.last) + '.', 'hint');
+      const address = button('Same address', 'small', () => showHistory(machine.address));
+      const table = element('table');
+      const head = element('thead');
+      const headRow = element('tr');
+      ['Name', 'Client', 'Joins', 'Last', 'Version', ''].forEach((text) => headRow.append(element('th', text)));
+      head.append(headRow);
+      const body = element('tbody');
+      machine.names.forEach((used) => {
+        const row = element('tr');
+        const client = used.client === 'delta' ? (used.handle ? 'Delta, verified as ' + used.handle : 'Delta') :
+          used.client === 'legacy' ? 'Legacy' : used.client === 'ce' ? 'Custom Edition' : used.client;
+        const actions = element('td', null, 'actions');
+        actions.append(button('Look up', 'small', () => showHistory(used.name)));
+        row.append(element('td', used.name), element('td', client), element('td', used.joins, 'num'),
+          element('td', historyTime(used.last)), element('td', used.version || '-'), actions);
+        body.append(row);
+      });
+      table.append(head, body);
+      const wrap = element('div', null, 'table-wrap');
+      wrap.append(table);
+      block.append(heading, facts, address, wrap);
+      if (machine.more_names) block.append(element('p', 'More names than shown.', 'hint'));
+      return block;
+    }));
+  }
+
   // ---------- log
 
   async function loadLog(background) {
@@ -1036,6 +1168,24 @@
     logNext = data.next;
     if ($('log-follow').checked) pre.scrollTop = pre.scrollHeight;
     if (data.lines.length >= 500) setTimeout(() => refresh(true), 0);
+  }
+
+  // a command typed in the Log tab, its output below it (the server checks
+  // the role, as it does every command)
+  async function runCommand(event) {
+    event.preventDefault();
+    const line = $('command-line').value.trim();
+    if (!line) return;
+    const output = $('command-output');
+    try {
+      const result = await api('/v1/command', { body: { command: line } });
+      output.textContent = '> ' + line + '\n' + (result.output.trim() || (result.ok ? 'done' : 'failed'));
+      output.classList.toggle('bad', !result.ok);
+      output.hidden = false;
+      if (result.ok) $('command-line').value = '';
+    } catch (error) {
+      failed(error);
+    }
   }
 
   // ---------- settings
@@ -1590,6 +1740,11 @@
     $('first-run-link-go').addEventListener('click', firstRunLink);
     $('first-run-done').addEventListener('click', () => firstRunDone('status'));
     $('set-form').addEventListener('submit', saveSetting);
+    $('history-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      historyAsked = $('history-query').value.trim();
+      refresh(false);
+    });
     $('say-form').addEventListener('submit', async (event) => {
       event.preventDefault();
       try {
@@ -1669,6 +1824,7 @@
       });
     }).observe($('app'), { childList: true, subtree: true });
     $('log-clear').addEventListener('click', () => $('log-lines').replaceChildren());
+    $('command-form').addEventListener('submit', runCommand);
     window.addEventListener('hashchange', () => {
       const hash = location.hash.slice(1);
       if (hash.startsWith('setup=') || hash.startsWith('invite=')) {

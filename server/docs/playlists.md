@@ -98,7 +98,10 @@ The older folders still work: `maps/ce/` (Chupathingy 0.7.0b and before),
 `md_maps/`, and OpenCE's `custom_maps/` for Custom Edition maps. A file
 named `<name>@ce.map` (`@md`, `@pc`) in `maps/` plays too. The server reads
 the old folders where they are and never moves them (the game's
-`HALO_MOVE_OLD_MAP_FOLDERS` does nothing on the server).
+`HALO_MOVE_OLD_MAP_FOLDERS` does nothing on the server). It also reads the
+game's folders from 0.9.3 on, `assets_halo/maps`, `assets_halo/ce`,
+`assets_halo/<pack>` and the rest, where a data folder has them; it never
+moves a data folder into them.
 
 ## The playlist's map set
 
@@ -138,6 +141,17 @@ own fields: `bomb.arm_time`, `bomb.reset_time` and `bomb.round_time`
 (seconds), `bomb.new_round_on_score`, `bomb.melee_only`, and `bomb.traits`
 (`"none"`, `"grifball"`, `"open_pitch"`).
 
+### Enemy vehicle entry
+
+A game type file can set `vehicles.enemy_vehicle_entry = true`, OpenCE
+1.0.9's rule: players may take an empty seat of a vehicle an opponent rides
+in. Occupied seats stay closed, and only vehicles are affected. The server's
+`enemy_vehicle_entry_override_gametype` and `enemy_vehicle_entry` settings
+can set it for every map instead. While a game has the rule on, players
+whose build doesn't play it are refused or dropped as it starts, with
+"version too old" (OpenCE 1.0.8 and older, Chupathingy 0.9.2c and older, the
+consoles until their next build).
+
 ### SWAT and Hardcore
 
 The game modes ([docs/modes.md](../../docs/modes.md)) are OpenCE's game
@@ -147,6 +161,10 @@ announcing network version 35 or later. The built-ins are `swat`,
 file with a Slayer base can set `mode = "swat"` (or `"none"`), and one with
 any base but Bomb `hardcore = true`. Chupathingy players on a build without
 the modes are dropped from such a game with a notice, as from a Bomb game.
+
+Headhunter (King's) is `headhunter` and `team_headhunter`, or any King game
+type with `king.headhunter = true`; its objectives are `nav_points_in_view`.
+Every player joins it: a build without Headhunter plays it as King.
 
 Settings of the server's (`config.toml`, or their environment
 variables) tune them:
@@ -234,6 +252,14 @@ A side's vehicles (`vehicles.red`, `vehicles.blue`) are a vehicle set,
 `"pc"` (every vehicle the map places, as Halo PC places them) or
 `"custom"` (the counts in `vehicles.red_warthog` and the rest).
 
+`items.frag_grenades` and `items.plasma_grenades` are the grenades of each
+kind every player spawns with, 0 to 4 (`frag_grenades = 2` under
+`[items]`). They replace the game's usual count, which depends on the
+map, the number of players and the weapon set, and never go past what a
+player can carry. `"default"`, or no setting, keeps the usual count. With
+`infinite_grenades` the count never goes down. The game keeps them where
+OpenCE does, so a game type means the same on both.
+
 The game writes the same files. Every gametype a player saves, in any of
 the menus' editors (the Chupathingy menus' EDIT GAME TYPE, Gearbox's and the
 Xbox's), is also saved as `gametypes/<name>.toml` in their save folder, and
@@ -241,4 +267,4 @@ a file put there shows up in the game's gametype lists the next time the
 main menu loads. So a game type made in the game can be copied into a
 server's `admin/gametypes/` and played there, and one from a server can be
 hosted from the game; both read and play it with the same code
-(`server/src/server_config.c`, `server/src/server_gametype_variant.c`).
+(`port/linux/host/server_config.c`, `port/linux/host/server_gametype_variant.c`).

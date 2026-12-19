@@ -1953,7 +1953,7 @@ static void choose(long unit, real_point3d const *here)
 			{
 				if (names[n] < 0 || names[n] >= scenario->cutscene_flags.count || given_up(GOAL_POINT, 100000 + names[n]))
 					continue;
-				memcpy(&at, (unsigned char const *)scenario->cutscene_flags.address + 0x5C * names[n] + 0x24, sizeof(at));
+				memcpy(&at, (unsigned char const *)xbox_pointer(scenario->cutscene_flags.address) + 0x5C * names[n] + 0x24, sizeof(at));
 				snprintf(text, sizeof(text), "a flag %s waits for him within %.1f of", object_scripts[n], (double)values[n]);
 				goal_set(GOAL_POINT, 100000 + names[n], &at, text);
 				return;
@@ -3076,7 +3076,7 @@ void h2_play_update(void)
 
 			if (kinds[0] == 2 && targets[0] < global_scenario_get()->cutscene_flags.count)
 			{
-				memcpy(&at, (unsigned char const *)global_scenario_get()->cutscene_flags.address + 0x5C * targets[0] + 0x24, sizeof(at));
+				memcpy(&at, (unsigned char const *)xbox_pointer(global_scenario_get()->cutscene_flags.address) + 0x5C * targets[0] + 0x24, sizeof(at));
 				found = TRUE;
 			}
 			else if (kinds[0] == 1 && object_index_from_name_index((short)targets[0]) != NONE)
