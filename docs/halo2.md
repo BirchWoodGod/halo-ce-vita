@@ -31,8 +31,8 @@ ship: bring your own copy of MCC.
 
 ## What works
 
-- The 32-bit Linux build and the 64-bit macOS build (`configure.py --halo2`).
-  The 64-bit Linux build compiles the same units; Windows doesn't yet.
+- The 32-bit Linux build and the 64-bit macOS and Linux builds
+  (`configure.py --halo2`). Windows doesn't yet.
 - Zanzibar, Ascension, Coagulation and the other multiplayer maps with
   vehicles play: the level at its lightmaps' full light, its scenery,
   weapons, items and vehicles by Halo 2's rules, its bitmaps read from your
