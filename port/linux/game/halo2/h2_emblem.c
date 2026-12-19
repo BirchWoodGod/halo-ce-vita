@@ -877,7 +877,9 @@ short h2_emblem_profile_classic_color(long profile_index)
 	short best = NONE, c;
 	float best_distance = 0.0f;
 
-	if (profile_index == NONE)
+	/* (Halo 2's colours come with the emblems' pack: none made yet, the
+	host's choice) */
+	if (profile_index == NONE || !h2_emblem_load())
 		return NONE;
 	h2_emblem_profile_get(profile_index, &emblem);
 	if (!h2_emblem_valid(&emblem))
