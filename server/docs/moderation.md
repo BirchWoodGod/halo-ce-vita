@@ -238,7 +238,7 @@ The file is readable by the server's account alone, and keeps each line for
 `join_history_days` (90 unless set, up to 365). Older lines are dropped when
 the server starts, and every few hours after that while nobody is playing.
 
-`sv_history` (admins and the owner; the panel's History tab) answers two
+`sv_history` (admins and up; the panel's History tab) answers two
 questions at once:
 
 - **Every name this machine used:** `sv_history 3` (a player's number from
