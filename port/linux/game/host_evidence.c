@@ -21,6 +21,7 @@ static char const *const host_evidence_kind_names[NUMBER_OF_HOST_EVIDENCE_KINDS]
 	"clock",
 	"line_of_sight",
 	"malformed",
+	"line_of_sight_taken",
 };
 
 /* ---------- private code */

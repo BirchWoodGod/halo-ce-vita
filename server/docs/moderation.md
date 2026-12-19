@@ -225,6 +225,13 @@ OpenCE player, or a Chupathingy player who hasn't verified) isn't matched
 by any shared list. Your own `bans.txt` still bans them here by hardware ID
 or address, as always.
 
+### The combat log
+
+The server writes each kill and each player's minute to `logs/combat.log`:
+the weapon, the distance, the time to kill, the shots and hits, the aim
+just before. When a player is reported for cheating, their lines show what
+the server saw. [combat.md](combat.md) has the lines and their settings.
+
 ### Betrayal and AFK limits
 
 Two limits a server can turn on, both off unless set (Halo's own rules

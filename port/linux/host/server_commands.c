@@ -78,6 +78,7 @@ types only) */
 #ifdef HALO_SERVER
 #include "server_bans.h"
 #include "server_reports.h"
+#include "server_combat.h"
 #endif
 #include "cache_files.h"
 #include "shadowrun_layouts.h" /* port: port/linux/game/shadowrun_layouts.c */
@@ -3265,16 +3266,20 @@ static void names_update(
 		}
 		if (server_names_globals.slots[index].kick_time && (long)(now - server_names_globals.slots[index].kick_time) >= 0)
 		{
-			char target[32];
+			char target[96];
+			char kicked_names[64];
 			boolean ok;
 
+			/* (the private audit file names them: who was kicked, for a
+			moderator to find again) */
+			machine_names(network_player->machine_index, kicked_names, sizeof(kicked_names));
 			server_moderation_notice(network_player->machine_index, TRUE, "Kicked", NAMES_MESSAGE);
 			ok = network_game_server_drop_machine(network_player->machine_index, _rejection_code_game_is_closed);
 			/* (a machine that has not joined yet: tried again in a second) */
 			server_names_globals.slots[index].kick_time = ok ? 0 : now + 1000;
 			if (ok)
 			{
-				snprintf(target, sizeof(target), "player %ld", index + 1);
+				snprintf(target, sizeof(target), "player %ld (%s)", index + 1, kicked_names);
 				server_audit("server", "name filter", SERVER_ROLE_OWNER, "sv_kick", target, "blocked name", TRUE, NULL);
 				error(_error_silent, "dedicated: kicked player %ld: blocked name", index + 1);
 			}
@@ -3347,7 +3352,7 @@ static void name_bans_update(
 			char names[96];
 			char reason[160];
 			char comment[256];
-			char target[32];
+			char target[96];
 			char when[32] = "";
 			time_t clock = time(NULL);
 			struct tm *local = localtime(&clock);
@@ -3365,7 +3370,7 @@ static void name_bans_update(
 			snprintf(reason, sizeof(reason), "banned by the server: name rule %s", rule);
 			snprintf(comment, sizeof(comment), "%s name rule name=%s matched \"%s\": their machine is banned on the "
 				"next line", when, rule, player->name);
-			snprintf(target, sizeof(target), "player %ld", index + 1);
+			snprintf(target, sizeof(target), "player %ld (%s)", index + 1, player->name);
 #ifdef HALO_SERVER
 			/* (a Custom Edition player: by their address, which their next
 			join is checked against, as sv_ban bans them) */
@@ -3482,6 +3487,8 @@ void server_commands_update(
 	steam_update();
 	server_conduct_update();
 #ifdef HALO_SERVER
+	/* the combat log (server_combat.h): aim, minutes, flags' actions */
+	server_combat_update();
 	server_gamespy_update();
 	server_ce_update();
 #endif
