@@ -2185,8 +2185,10 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 	itself) */
 	{
 		extern unsigned char main_menu_is_active(void);
+		/* (Halo 2's and Halo 3's own menus, over their menu level) */
+		int halo2_mode_menu_scene(void);
 
-		if (main_menu_is_active())
+		if (main_menu_is_active() || halo2_mode_menu_scene())
 			return;
 	}
 	t = (double)SDL_GetTicks() / 1000.0 + seed * 1.7;

@@ -557,6 +557,14 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 	/* spec h3/vehicles.md V2-W3: the walls at deep water's edge (round 4: their own switch, sw_walls_on) */
 	if (halo3_mode_active())
 		sw_walls(vehicle_index, object_get(vehicle_index));
+	/* (vehphys1: the Warthog, Mongoose and Ghost drive by their own tyres and engine stand-in, h2_vehphys1.inc - no
+	governor, no turn cap, no heading hold; HALO_H3_VEHPHYS1=0 as before) */
+	{
+		boolean vehphys1_handles(long vehicle_index);
+
+		if (vehphys1_handles(vehicle_index))
+			return;
+	}
 	/* (HALO_H3_SPEC_VEHICLE_LOG=1 with the rules off: the speeds logged, not held) */
 	if (!apply && !(sv.log && halo3_mode_active()))
 		return;

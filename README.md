@@ -100,7 +100,7 @@ You need your own copy of each game. Chupathingy doesn't include their files.
 <img src="docs/screenshots/game-project-ark-halo-3.jpg" width="49%" alt="Halo 3 in Project Ark">
 </p>
 
-- **Halo 2 and Halo 3, with Project Ark.** [Lord BirchWood](https://github.com/BirchWoodGod)'s work to play them on the same engine, from your own copy. It's in progress and will come as a mode. Screenshots by Lord BirchWood.
+- **Halo 2 and Halo 3, with Project Ark.** [Lord BirchWood](https://github.com/BirchWoodGod)'s work to play them on the same engine, from your own copy. It's in progress and will come as a mode. Screenshots by Lord BirchWood. Many of its Halo 2 rules come from [kirklandsig](https://github.com/kirklandsig)'s [halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled) (GPL-3.0).
 
 ## Help
 

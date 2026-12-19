@@ -840,10 +840,14 @@ void h2_emblem_profile_get(long profile_index, struct h2_emblem *emblem)
 		saved.flags = (uint8_t)(values[6] & ~H2_EMBLEM_PROFILE_SEPARATE_MODELS);
 		saved.model = values[7];
 		if (h2_emblem_valid(&saved))
+		{
 			*emblem = saved;
+			return;
+		}
 	}
-	/* (one armour colour: the profile's, whichever game; Halo 2 wears the
-	nearest of its eighteen) */
+	/* (a profile with no Halo 2 profile yet: it starts from the profile's
+	own name and armour colour, the nearest of Halo 2's eighteen, and is
+	kept from then on: title_profile.c) */
 	if (h2_emblem_load())
 	{
 		struct player_profile profile;
@@ -854,6 +858,11 @@ void h2_emblem_profile_get(long profile_index, struct h2_emblem *emblem)
 
 			if (color != NONE)
 				emblem->colors[0] = (uint8_t)h2_emblem_nearest_color(player_cosmetics_color_rgb(color));
+			if (h2_emblem_valid(emblem))
+			{
+				platform_log("halo2: a Halo 2 profile made from the profile's name and colour");
+				h2_emblem_profile_save_separate(profile_index, emblem, FALSE);
+			}
 		}
 	}
 }

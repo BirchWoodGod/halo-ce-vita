@@ -1589,6 +1589,13 @@ H2_ALIGN boolean h2_ai_spec_deaf_to(
 	struct prop_datum *prop;
 	struct object_datum *hearer, *shooter;
 
+	/* (h3-ai2: a Halo 3 level's hearing, spec h3/ai-perception.md P-3 - h3_ai_round2.c) */
+	if (__extension__ ({ boolean h3_level_direct_loaded(void); h3_level_direct_loaded(); }))
+	{
+		boolean h3_ai2_deaf_to(long actor_index, long prop_index, short effect_type);
+
+		return h3_ai2_deaf_to(actor_index, prop_index, effect_type);
+	}
 	if (effect_type != 1 /* (_ai_unit_effect_shooting) */ || !spec_on() || !(actor = actor_try_and_get(actor_index)) ||
 		!spec_covenant(actor) || actor->meta.unit_index == NONE || !(hearer = object_try_and_get(actor->meta.unit_index)))
 	{
@@ -1725,6 +1732,13 @@ H2_ALIGN boolean h2_ai_spec_no_friend_knowledge(
 
 	short kind;
 
+	/* (h3-ai2: a Halo 3 level, spec h3/ai-perception.md P-5 - no knowledge from a friend, the alarm by distance alone) */
+	if (__extension__ ({ boolean h3_level_direct_loaded(void); h3_level_direct_loaded(); }))
+	{
+		boolean h3_ai2_no_friend_knowledge(long actor_index, long source_actor_index);
+
+		return h3_ai2_no_friend_knowledge(actor_index, source_actor_index);
+	}
 	if (source_actor_index == NONE || !spec_on() || !(actor = actor_try_and_get(actor_index)))
 		return FALSE;
 	/* (combined build, the Fable milestone A audit's A-3: only the kinds the spec measured - Covenant Grunts, Elites

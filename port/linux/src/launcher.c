@@ -1223,6 +1223,40 @@ Read without opening any map but the menus' (this runs at every start):
 vanilla, then each pack folder (maps_<pack>) with its own ui.map, then the
 packs the library knows that aren't here. */
 
+#ifdef HALO_HALO2
+/* the other Halo games the Halo 2 mode plays, each a Play pick of its own:
+one more row here is one more game (Delta's title number, its pick's name
+and tag, the game's name, its maps folder and how its files are found) */
+struct launcher_title
+{
+	int delta_title;
+	const char *id;
+	const char *title;
+	const char *tag;
+	const char *game;
+	const char *folder;
+	int (*found)(char *path, unsigned long size);
+};
+
+static const struct launcher_title launcher_titles[] =
+{
+	{ 2, HALO2_FILES_MODE_ID, "Halo 2 (Beta)", "H2", "Halo 2", HALO2_FILES_FOLDER, halo2_files_folder },
+	{ 3, HALO3_FILES_MODE_ID, "Halo 3 (early)", "H3", "Halo 3", HALO3_FILES_FOLDER, halo3_files_folder },
+};
+
+static const struct launcher_title *launcher_title_find(const char *id)
+{
+	size_t index;
+
+	for (index = 0; index < sizeof(launcher_titles) / sizeof(*launcher_titles); index++)
+	{
+		if (!strcmp(launcher_titles[index].id, id))
+			return &launcher_titles[index];
+	}
+	return NULL;
+}
+#endif
+
 static struct mode *mode_add(const char *id, const char *name, const char *tag, const char *folder, int installed)
 {
 	struct mode *mode;
@@ -1372,12 +1406,15 @@ static void modes_find(void)
 	}
 #endif
 #ifdef HALO_HALO2
-	/* (Halo 2's maps, early: port/linux/game/halo2_mode.c. No ui.map: the
-	menus stay the game's own. Only with the player's own files here, in
-	maps_halo2 or MCC's install, never a download) */
-	mode_add(HALO2_FILES_MODE_ID, "Halo 2 (Beta)", "H2", HALO2_FILES_FOLDER, halo2_files_folder(NULL, 1024));
-	/* (Halo 3's the same way: maps_halo3 or MCC's halo3/maps) */
-	mode_add(HALO3_FILES_MODE_ID, "Halo 3 (early)", "H3", HALO3_FILES_FOLDER, halo3_files_folder(NULL, 1024));
+	/* (the other Halo games the Halo 2 mode plays, launcher_titles above,
+	port/linux/game/halo2_mode.c. No ui.map: the menus stay each game's own. Only with
+	the player's own files here, in its maps folder or MCC's install, never
+	a download) */
+	for (index = 0; index < sizeof(launcher_titles) / sizeof(*launcher_titles); index++)
+	{
+		mode_add(launcher_titles[index].id, launcher_titles[index].title, launcher_titles[index].tag,
+			launcher_titles[index].folder, launcher_titles[index].found(NULL, 1024));
+	}
 #endif
 	for (index = 0; index < sizeof(xbox_mod_packs) / sizeof(*xbox_mod_packs); index++)
 	{
@@ -3396,12 +3433,11 @@ static void act(const struct row *row)
 			launcher.section = _section_maps;
 			enter_screen(_screen_maps);
 #ifdef HALO_HALO2
-			if (!strcmp(launcher.modes[row->argument].id, HALO2_FILES_MODE_ID))
-				set_status(COLOR_AMBER, "Install Halo 2 in MCC on Steam, or copy its maps folder to %s, then check again.",
-					launcher.modes[row->argument].folder);
-			else if (!strcmp(launcher.modes[row->argument].id, HALO3_FILES_MODE_ID))
-				set_status(COLOR_AMBER, "Install Halo 3 in MCC on Steam, or copy its maps folder to %s, then check again.",
-					launcher.modes[row->argument].folder);
+			const struct launcher_title *title = launcher_title_find(launcher.modes[row->argument].id);
+
+			if (title)
+				set_status(COLOR_AMBER, "Install %s in MCC on Steam, or copy its maps folder to %s, then check again.",
+					title->game, launcher.modes[row->argument].folder);
 			else
 #endif
 			set_status(COLOR_AMBER, "Put the %s maps in %s, with its ui.map, then check again.",

@@ -67,6 +67,7 @@ agree with Halo 2's meaning, else "?" and left alone):
 #include "h3_spartan.h"
 #include "h3_animation.h"
 #include "h3_grenades.h"
+#include "h3_gren1.h"
 #include "h3_forge_ui.h"
 #include "h3_spec_rules.h"
 
@@ -607,6 +608,8 @@ H2_ALIGN static short h3w_shader(struct build *build, struct h3_spartan *sp, sho
 	sh->material.shader_specular_type = (signed char)m->specular_type;
 	sh->material.shader_lightmap_type = -1;
 	sh->material.lightmap_specular_brightness = -1.0f;
+	/* (rfix8: its render method, for the level's record of it - h3_obj8.inc) */
+	sh->h3_method_plus_one = m->render_method != NONE ? m->render_method + 1 : 0;
 	snprintf(sh->path, sizeof(sh->path), "%s", path);
 	return (short)build->shader_count++;
 }
@@ -663,6 +666,49 @@ H2_ALIGN static short h3w_digit_shader(struct build *build, struct h3_spartan *s
 		}
 	}
 	return (short)(build->h2w_digit_first + 10 * place);
+}
+
+/* (hud1, spec h3/hud-weapon-screens.md HW-4) a Halo 3 weapon's compass (the assault rifle's): eight added shaders of
+the model's compass bitmaps, "h2\shaders\compass 0..7" - h2_weapon_counter.c draws the one the holder's facing
+picks; the first's index, NONE if they cannot be made (the compass drawn as its first image then, as before) */
+H2_ALIGN static short h3w_compass_shader(struct build *build, struct h3_spartan *sp)
+{
+	long d;
+
+	if (build->h3w_compass_tried)
+		return build->h3w_compass_first;
+	build->h3w_compass_tried = TRUE;
+	build->h3w_compass_first = NONE;
+	for (d = 0; d < 8; d++)
+	{
+		if (sp->compass_bitmaps[d] == NONE)
+			return NONE;
+	}
+	if (build->shader_count + 8 > BUILD_SHADER_ROOM(build))
+		return NONE;
+	for (d = 0; d < 8; d++)
+	{
+		long b = h3w_bitmap(build, sp, sp->compass_bitmaps[d]);
+		struct shader *sh = &build->shaders[build->shader_count];
+
+		if (b == NONE)
+		{
+			build->h3w_compass_first = NONE;
+			return NONE;
+		}
+		memset(sh, 0, sizeof(*sh));
+		sh->h2_tag = NONE;
+		sh->bitmap = b;
+		sh->alpha_bitmap = sh->ripple_bitmap = sh->reflection_bitmap = NONE;
+		sh->group = 'schi';
+		sh->blend = 3;
+		sh->rendered = TRUE;
+		snprintf(sh->path, sizeof(sh->path), "h2\\shaders\\compass %ld", d);
+		if (build->h3w_compass_first == NONE)
+			build->h3w_compass_first = (short)build->shader_count;
+		build->shader_count++;
+	}
+	return build->h3w_compass_first;
 }
 
 /* a Halo 3 render model added to m (as h2w_model_add adds a Halo 2 one): its
@@ -930,6 +976,14 @@ H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model
 		still digit would lie) */
 		if (sp->materials[i].digit)
 			shaders[i] = h3w_digit_shader(build, sp, sp->materials[i].digit - 1);
+		/* (hud1: the compass - its eight images' shaders, the facing's picked as it is drawn) */
+		if (sp->materials[i].illum_only && !strcmp(sp->materials[i].name, "compass") && sp->compass_bitmaps[0] != NONE)
+		{
+			short first = h3w_compass_shader(build, sp);
+
+			if (first != NONE)
+				shaders[i] = first;
+		}
 	}
 	for (p = 0; p < sp->part_count; p++)
 	{
@@ -2380,7 +2434,11 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 	h2w.extra_grenades = 0;
 	/* (the spike and firebomb grenades: on a Halo 3 multiplayer level,
 	where the globals list them. HALO_H3_EXTRA_GRENADES=0: none, as before) */
-	if (h3w_level.on && !h3_sandbox_mission_level && !(getenv("HALO_H3_EXTRA_GRENADES") && !atoi(getenv("HALO_H3_EXTRA_GRENADES"))))
+	/* (h3-gren1: on a campaign level too - its globals list the same four,
+	and Brutes throw spike grenades, ai-model.md AM-11 - unless
+	HALO_H3_GREN1_CAMPAIGN=0) */
+	if (h3w_level.on && (!h3_sandbox_mission_level || h3_gren1_on("CAMPAIGN")) &&
+		!(getenv("HALO_H3_EXTRA_GRENADES") && !atoi(getenv("HALO_H3_EXTRA_GRENADES"))))
 		wanted = H2W_GRENADE_MAXIMUM;
 	for (k = 0; k < wanted; k++)
 	{
@@ -2388,6 +2446,15 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 		long tag;
 		short maximum = 0;
 
+		/* (h3-gren1, data-equipment DE-1: the frag's and plasma's maximum
+		counts Halo 3's - its globals', 2 each -, written over the kit's.
+		HALO_H3_GREN1_COUNTS=0: the kit's) */
+		if (k < H2W_GRENADE_COUNT)
+		{
+			h2w.grenade_maximum[k] = 0;
+			if (h3_gren1_on("COUNTS") && h3w_globals_grenade(cache, k, &maximum) && maximum > 0)
+				h2w.grenade_maximum[k] = maximum;
+		}
 		if (k >= H2W_GRENADE_COUNT)
 		{
 			char const *listed = h3w_globals_grenade(cache, k, &maximum);
@@ -2472,7 +2539,32 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 			firebomb lying in the world; and its detonation effect the fire's,
 			its first thrown projectile's attachment (primary_loop)) */
 			if (!explosion.valid)
+			{
 				h3w_extra_grenade_fire(cache, a, k, x, &explosion);
+				/* (h3-gren1, spec h3/grenades.md section 1: a thrown firebomb's own
+				hit is its impact damage - "firebomb impact" 60 on a Spartan, seen
+				only within 0.32 wu, nothing past ~0.4 -, the fire doing the rest;
+				the equipment's blast, 37.5 out to 1.25, is a firebomb lying in the
+				world set off, not one thrown. Its impact damage (proj 0x1F0) has no
+				radius on the disc: given the spec's 0.32 full, 0.4 outer
+				(STAND-IN radius, Q-GR1-1). HALO_H3_GREN1_FIREBOMB=0: the
+				equipment's blast as before) */
+				if (h3_gren1_on("FIREBOMB"))
+				{
+					struct h3w_jpt impact;
+
+					if (h3w_jpt_read(cache, h3_cache_reference(cache, a + H3W_PROJ_IMPACT_DAMAGE), &impact))
+					{
+						impact.radius[0] = 0.32f;
+						impact.radius[1] = 0.4f;
+						impact.radius[2] = 0.32f;
+						impact.damage[0] = impact.damage[1];
+						explosion = impact;
+						platform_log("h3 weapons: grenade %s: thrown, its impact damage %s (%.0f..%.0f, x%.2f/x%.2f on a Spartan) within 0.32..0.40 "
+							"(h3-gren1)", x->name, impact.name, impact.damage[0], impact.damage[1], impact.spartan[0], impact.spartan[1]);
+					}
+				}
+			}
 			h2w.extra_grenades = k - H2W_GRENADE_COUNT + 1;
 			/* (round 14: what its detonation throws - the spike's shrapnel, the
 			firebomb's fire - and the spike's sticking, h3_grenades.c) */
@@ -2538,6 +2630,14 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 			explosion.name, explosion.radius[0], explosion.radius[1], explosion.radius[2], explosion.damage[0], explosion.damage[1],
 			explosion.damage[2], explosion.acceleration, attached.valid ? "; attached " : "", attached.valid ? attached.name : "");
 	}
+}
+
+/* (h3-gren1: h3_characters.c's AI grenade types) how many of Halo 3's
+third and fourth grenade types (spike, firebomb) this level made: an AI's
+type 2 + k is thrown as itself when k is under it */
+long h3_weapons_extra_grenade_count(void)
+{
+	return h2w.extra_grenades;
 }
 
 /* whether the grenades are Halo 3's: h2_weapons_map_loaded then leaves

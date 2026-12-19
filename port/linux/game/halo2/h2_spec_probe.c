@@ -211,11 +211,22 @@ static void probe_line(long tick, long unit_index)
 				}
 				pr.last_vehicle_position = *p;
 				pr.have_vehicle_position = TRUE;
-				snprintf(vtext, sizeof(vtext), " | veh %s seat %d spd %.3f fwd %.3f moved %.3f mfwd %.3f vz %.3f yaw %.2f rate %.1f wz %.1f up %.2f fk %.2f body %.4f dead %d",
+				/* (vehphys1: the body's whole orientation appended - pitch (nose up +), roll (left side up +), the
+				sideways speed, the forward and up vectors - so slip and roll can be read) */
+				real_vector3d const *fv = &vehicle->object.forward, *uv = &vehicle->object.up;
+				real_vector3d lv;
+				long h2_vehicle_physics_contacts(long vehicle_index);
+
+				cross_product3d(uv, fv, &lv);
+				snprintf(vtext, sizeof(vtext), " | veh %s seat %d spd %.3f fwd %.3f moved %.3f mfwd %.3f vz %.3f yaw %.2f rate %.1f wz %.1f up %.2f fk %.2f body %.4f dead %d"
+					" | pitch %.2f roll %.2f side %.3f f %.4f %.4f %.4f u %.4f %.4f %.4f contacts %ld",
 					probe_short_name(vehicle->definition_index), (int)unit->unit.parent_seat_index,
 					sqrtf(v->i * v->i + v->j * v->j + v->k * v->k) * TICKS_PER_SECOND, vforward, dall, dfwd, v->k * TICKS_PER_SECOND, yaw, rate,
 					vehicle->object.angular_velocity.k * TICKS_PER_SECOND * 57.29578f, vehicle->object.up.k, vehicle->object.forward.k,
-					vehicle->object.body_vitality, TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ? 1 : 0);
+					vehicle->object.body_vitality, TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ? 1 : 0,
+					asinf(fv->k < -1.0f ? -1.0f : fv->k > 1.0f ? 1.0f : fv->k) * 57.29578f, atan2f(lv.k, uv->k) * 57.29578f,
+					(v->i * lv.i + v->j * lv.j + v->k * lv.k) * TICKS_PER_SECOND, fv->i, fv->j, fv->k, uv->i, uv->j, uv->k,
+					h2_vehicle_physics_contacts(unit->object.parent_object_index));
 			}
 		}
 	}
@@ -255,7 +266,7 @@ static void probe_line(long tick, long unit_index)
 		platform_log("h2 probe %ld: grenade %lx gone (%ld ticks after it was made)", tick, (unsigned long)pr.grenade, tick - pr.grenade_since);
 		pr.grenade = NONE;
 	}
-	platform_log("probe %ld: pos %.3f %.3f %.3f spd %.3f fwd %.3f thr %.2f %.2f ctl %lx | base %s act %s ov %s | w%d %s ld %d tot %d st %d/%d ms %d/%d | gr %d %d th %d | sh %.3f bo %.3f dead %d crouch %.2f%s | pvz %.3f | lk %.3f",
+	platform_log("probe %ld: pos %.3f %.3f %.3f spd %.3f fwd %.3f thr %.2f %.2f ctl %lx | base %s act %s ov %s | w%d %s ld %d tot %d st %d/%d ms %d/%d | gr %d %d th %d | sh %.3f bo %.3f dead %d crouch %.2f%s | pvz %.3f | lk %.3f | zoom %d %d %d",
 		tick, unit->object.position.x, unit->object.position.y, unit->object.position.z, speed, forward_speed, unit->unit.throttle.i,
 		unit->unit.throttle.j, (unsigned long)unit->unit.control_flags, base, action, overlay, (int)slot,
 		weapon ? probe_short_name(weapon->definition_index) : "-", weapon ? (int)weapon->weapon.magazines[0].rounds_loaded : -1,
@@ -267,7 +278,9 @@ static void probe_line(long tick, long unit_index)
 		unit->object.type == _object_type_biped ? ((struct biped_datum *)unit)->biped.crouch : 0.0f, vtext,
 		unit->object.translational_velocity.k * TICKS_PER_SECOND,
 		/* (h2-build7: the camera's yaw, degrees - the look rate per update at any frame rate) */
-		player_control_get(0)->desired_angles.yaw * 57.29578f);
+		player_control_get(0)->desired_angles.yaw * 57.29578f,
+		/* (hud1: the zoom - the player's control's level, the unit's desired and current) */
+		(int)player_control_get(0)->zoom_level, (int)unit->unit.desired_zoom_level, (int)unit->unit.current_zoom_level);
 }
 
 static void probe_spawn(long unit_index, char const *name, real distance, tag group)
@@ -374,10 +387,59 @@ static void probe_command(long tick, long unit_index, char const *text)
 		test_input_hold_pad(s[0], s[1], s[2], s[3], (int)buttons, n > 0 ? 100000 : 0);
 		pr.hold_until = n > 0 ? tick + n : NONE;
 	}
+	else if (!strcmp(word, "revert"))
+	{
+		/* (tests, hud1: the pause menu's REVERT TO LAST SAVE) */
+		void main_revert_map(void);
+
+		main_revert_map();
+	}
 	else if (!strcmp(word, "trace"))
 		pr.trace_until = tick + atol(text + used);
 	else if (!strcmp(word, "cmd"))
 		h2_range_inject(text + used, 0);
+	else if (!strcmp(word, "explode"))
+	{
+		/* (h2-build10, spec breakable-glass.md T-G2: "explode NAME X Y Z" - the damage effect named NAME (a Halo 2
+		level's own first) set off as area damage at the point, owned by no one) */
+		struct tag_iterator tags;
+		long tag_index, found = NONE;
+		char name[96] = "";
+		struct damage_data damage;
+		real_point3d at;
+
+		if (sscanf(text + used, "%95s %f %f %f", name, &at.x, &at.y, &at.z) == 4)
+		{
+			tag_iterator_new(&tags, 'jpt!');
+			while ((tag_index = tag_iterator_next(&tags)) != NONE)
+			{
+				char const *tag_name = tag_get_name(tag_index);
+
+				if (strstr(tag_name, name) && (found == NONE || !strncmp(tag_name, "h2\\", 3)))
+					found = tag_index;
+			}
+		}
+		if (found != NONE)
+		{
+			damage_data_new(&damage, found);
+			SET_FLAG(damage.flags, _damage_area_of_effect_bit, TRUE);
+			damage.epicenter = at;
+			damage.origin = at;
+			scenario_location_from_point(&damage.location, &at);
+			platform_log("h2 probe: explode %s at %.2f %.2f %.2f", tag_get_name(found), at.x, at.y, at.z);
+			area_of_effect_cause_damage(&damage, NONE);
+		}
+		else
+		{
+			platform_log("h2 probe: explode: no damage effect %s; the level's explosions:", name);
+			tag_iterator_new(&tags, 'jpt!');
+			while ((tag_index = tag_iterator_next(&tags)) != NONE)
+			{
+				if (strstr(tag_get_name(tag_index), "xplosion"))
+					platform_log("h2 probe:   jpt! %s", tag_get_name(tag_index));
+			}
+		}
+	}
 	else if (!strcmp(word, "spawn"))
 	{
 		char name[64] = "";
@@ -607,6 +669,67 @@ static void probe_command(long tick, long unit_index, char const *text)
 				platform_log("h2 probe: nearveh: the player %.2f wu (level) from %lx's centre", distance, (unsigned long)pr.vehicle);
 			}
 		}
+	}
+	else if (!strcmp(word, "vsave") || !strcmp(word, "vload") || !strcmp(word, "vlift") || !strcmp(word, "vlook"))
+	{
+		/* (vehphys1) the vehicle the player sits in: "vsave" its place kept, "vload" put back there at rest, "vlift DZ"
+		lifted DZ wu straight up, level, at rest (drops, VP-7), each with its force model's state forgotten (a vehicle
+		just boarded); "vlook" the player's look turned to its heading (the spec's "look along the lane") */
+		static real_point3d saved_position;
+		static real_vector3d saved_forward, saved_up;
+		static boolean saved;
+		static long saved_vehicle = NONE;
+		struct unit_datum *unit = unit_try_and_get(unit_index);
+		long vehicle_index = unit ? unit->object.parent_object_index : NONE;
+		struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
+		void h2_vehicle_physics_forget(long vehicle_index);
+
+		/* (thrown out by a flip: back in the saved vehicle's driver's seat, put back first) */
+		if (!vehicle && unit && saved && !strcmp(word, "vload") && saved_vehicle != NONE && object_try_and_get(saved_vehicle))
+		{
+			object_set_position(saved_vehicle, &saved_position, &saved_forward, &saved_up);
+			if (unit_enter_seat(unit_index, saved_vehicle, 0))
+			{
+				vehicle_index = saved_vehicle;
+				vehicle = object_get(saved_vehicle);
+			}
+		}
+		if (vehicle && !strcmp(word, "vsave"))
+		{
+			saved_vehicle = vehicle_index;
+			saved_position = vehicle->object.position;
+			saved_forward = vehicle->object.forward;
+			saved_up = vehicle->object.up;
+			saved = TRUE;
+		}
+		else if (vehicle && !strcmp(word, "vlook"))
+		{
+			real_vector3d facing = vehicle->object.forward;
+
+			facing.k = 0.0f;
+			if (normalize3d(&facing) > 0.01f)
+				player_control_set_facing(0, &facing);
+		}
+		else if (vehicle && (saved || !strcmp(word, "vlift")))
+		{
+			real_point3d at = vehicle->object.position;
+			real_vector3d forward = vehicle->object.forward, up = { 0.0f, 0.0f, 1.0f };
+
+			if (!strcmp(word, "vload"))
+				at = saved_position, forward = saved_forward, up = saved_up;
+			else
+			{
+				forward.k = 0.0f;
+				normalize3d(&forward);
+				at.z += (real)atof(text + used);
+			}
+			object_set_position(vehicle_index, &at, &forward, &up);
+			vehicle->object.translational_velocity.i = vehicle->object.translational_velocity.j = vehicle->object.translational_velocity.k = 0.0f;
+			vehicle->object.angular_velocity.i = vehicle->object.angular_velocity.j = vehicle->object.angular_velocity.k = 0.0f;
+			h2_vehicle_physics_forget(vehicle_index);
+			vehicle->object.flags &= ~FLAG(_object_at_rest_bit);
+		}
+		platform_log("h2 probe %ld: %s: %s", tick, word, vehicle ? "done" : "not in a vehicle");
 	}
 	else if (!strcmp(word, "lookveh"))
 	{

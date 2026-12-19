@@ -3,9 +3,9 @@ H3_OBJECT_LIGHT.C
 
 A Halo 3 level's objects lit by Halo 3's own light probes.
 
-Halo 3 lights an object with spherical harmonics (the kit's entry_points.fx
-static_sh: the diffuse light ravi_order_3 of the object's coefficients at
-each normal - spherical_harmonics.fx, read for its rule). Where the
+Halo 3 lights an object with spherical harmonics (spec h3/render-lighting.md
+RL-7: the diffuse light of the object's nine coefficients at
+each normal). Where the
 coefficients come from:
 
 - a placed scenery: its own probe, baked with the lightmap - the scenario
@@ -14,10 +14,10 @@ coefficients come from:
   object here is found by that position);
 - anything else: the level's lightprobe texture at the lightmapped surface
   under it (the coefficients the level's own surfaces are lit by, order 2
-  with the dominant light - ravi_order_2_with_dominant_light), and, with no
+  with the dominant light, RL-3), and, with no
   such surface under it, the scenario lightmap's air probes nearest it
   (the two nearest, by distance). Which of these Halo 3 picks for a moving
-  object is its engine's, not in the kit's text: assumed.
+  object is its engine's, not in the spec: assumed (INFERRED).
 
 This engine lights an object by an ambient color and two distant lights
 that multiply its maps as they are on the screen, so the probe's light E(n)
@@ -42,6 +42,9 @@ no lights (a test of the model path's scale).
 #include "math/real_math.h"
 #include "objects/objects.h"
 #include "units/units.h"
+#include "ai/actors.h"
+#include "ai/actor_definitions.h"
+#include "objects/object_definitions.h"
 #include "render/render.h"
 #include "render/render_cameras.h"
 #include "render/render_cameras_internal.h"
@@ -70,10 +73,14 @@ static struct
 	boolean ready;
 } globals;
 
+static void dominants_clear(void);
+
 void h3_object_light_begin(void)
 {
 	globals.count = 0;
 	globals.ready = FALSE;
+	/* (rfix10, the rfix9 audit's L1: no probe entry carried from the last level) */
+	dominants_clear();
 }
 
 void h3_object_light_probe_add(int kind, float const position[3], float const direction[3], float const intensity[3],
@@ -107,7 +114,7 @@ void h3_object_light_end(float exposure, short lightprobe_atlas)
 }
 
 /* Halo 3's diffuse light at a normal from nine coefficients a channel
-(ravi_order_3 over pack_constants_texture_array's packing) */
+(spec RL-7; the coefficients' order and signs: INFERRED, PV-11 has not separated them) */
 static void order_3_light(float const terms[9][3], float const n[3], float light[3])
 {
 	static const float c1 = 0.429043f, c2 = 0.511664f, c4 = 0.886227f;
@@ -124,7 +131,7 @@ static void order_3_light(float const terms[9][3], float const n[3], float light
 }
 
 /* the level's surfaces' light at a normal: order 2 less the dominant light,
-and the dominant light's lobe (ravi_order_2_with_dominant_light) */
+and the dominant light's lobe (spec RL-3) */
 static void order_2_dominant_light(float const sh[4][3], float const direction[3], float const intensity[3], float const n[3],
 	float light[3])
 {
@@ -146,7 +153,7 @@ static void order_2_dominant_light(float const sh[4][3], float const direction[3
 }
 
 /* a probe's dominant light's direction: the linear coefficients' luminance
-(lightmap_sampling.fx) */
+(spec RL-3 step 1) */
 static boolean dominant_direction(float const terms[][3], float d[3])
 {
 	float length;
@@ -230,39 +237,233 @@ struct render_lighting *h3_first_person_lighting(long unit_index, struct render_
 0) */
 int h3_obj8_on(char const *name)
 {
+	/* (rfix9, the rfix8 audit's L4/M8: each name's setting read once - the names are the callers' constants, so known by
+	their address; called for every object light and every model draw) */
 	static int master = -1;
+	static struct { char const *name; int on; } known[32];
+	static int known_count;
 	char const *setting;
+	int i, on;
 
 	if (master < 0)
 		master = !(getenv("HALO_H3_OBJ_MATERIALS") && !atoi(getenv("HALO_H3_OBJ_MATERIALS")));
 	if (!master)
 		return 0;
-	setting = name ? getenv(name) : NULL;
-	return !(setting && *setting && !atoi(setting));
+	if (!name)
+		return 1;
+	for (i = 0; i < known_count; i++)
+		if (known[i].name == name)
+			return known[i].on;
+	setting = getenv(name);
+	on = !(setting && *setting && !atoi(setting));
+	if (known_count < 32)
+	{
+		known[known_count].name = name;
+		known[known_count++].on = on;
+	}
+	return on;
 }
 
 static int model_scale_active;
+/* (rfix9, the rfix6/7 audit's L5) whether this model draw may take RT-8's program (h3_obj8.inc): a Halo 3 level's, not the
+sky's, the menu's or an effect's, the frame pass drawing - apart from HALO_H3_OBJECT_UNCAPPED, which no longer turns the
+program off (=0: the lights capped at 1, the translated draws not scaled, the program still drawn) */
+static int model_obj8_active;
 
-/* (rfix7, h3_obj8.inc) the view's rays at the screen's centre, right edge and top, from the camera, world space */
-void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3])
+/* (rfix9) the model being drawn (HALO3_HOOK_MODEL_BEGIN): its object (the model draw's unique identifier - the object's
+index; a first-person draw's is its weapon's) and whether first person. (rfix10, the rfix9 audit's H1: a datum index has its
+identifier's top bit set, so every object's is negative: tested against NONE, never by sign) */
+static long model_object = NONE;
+static int model_first_person;
+
+/* (rfix9, the rfix7 audit's M4, render-lighting.md RL-7: "analytic specular from the dominant light") each object's probe's
+dominant light as h3_object_light found it - its direction (toward the light) and intensity x the exposure, light units -
+by the object's index (its slot; the whole index checked); the first-person view's (the player's probe) apart */
+#define H3_DOMINANT_SLOTS 4096
+static struct h3_dominant
 {
+	long object;
+	float direction[3], intensity[3];
+	/* (rfix9, RL-7: the probe itself where it is order 2 with the dominant light - its four terms x the exposure - for
+	RT-8 to light each pixel by it; has_sh FALSE: an order 3 probe, the fit's lights used) */
+	boolean has_sh;
+	float sh[4][3];
+} dominants[H3_DOMINANT_SLOTS], dominant_first_person;
+
+static void dominant_keep(long object_index, float const d[3], float const intensity[3], float exposure, float const (*sh)[3])
+{
+	struct h3_dominant *k = h3_first_person_light_pass ? &dominant_first_person : &dominants[object_index & (H3_DOMINANT_SLOTS - 1)];
+	int i, c;
+
+	k->object = h3_first_person_light_pass ? -2 : object_index;
+	for (i = 0; i < 3; i++)
+	{
+		k->direction[i] = d[i];
+		k->intensity[i] = intensity[i] > 0.0f ? intensity[i] * exposure : 0.0f;
+	}
+	k->has_sh = sh != NULL;
+	for (c = 0; sh && c < 4; c++)
+		for (i = 0; i < 3; i++)
+			k->sh[c][i] = sh[c][i] * exposure;
+}
+
+static void dominants_clear(void)
+{
+	int i;
+
+	for (i = 0; i < H3_DOMINANT_SLOTS; i++)
+		dominants[i].object = NONE;
+	dominant_first_person.object = NONE;
+}
+
+/* (rfix10, the rfix9 audit's L1) an object's (or the first-person view's) entry dropped: every h3_object_light call starts
+with it, so an early return (no source, a lobby's light, the test light) leaves no stale probe from an earlier call or
+level; dominant_keep fills it again on the full path */
+static void dominant_forget(long object_index)
+{
+	struct h3_dominant *k = h3_first_person_light_pass ? &dominant_first_person : &dominants[object_index & (H3_DOMINANT_SLOTS - 1)];
+
+	if (h3_first_person_light_pass || k->object == object_index)
+		k->object = NONE;
+}
+
+/* (h3_obj8.inc) the model being drawn's order-2 probe (x the exposure, light units) and its dominant direction and
+intensity: TRUE when known */
+int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3])
+{
+	struct h3_dominant const *k;
+
+	if (model_first_person)
+		k = &dominant_first_person;
+	else if (model_object != NONE)
+		k = &dominants[model_object & (H3_DOMINANT_SLOTS - 1)];
+	else
+		return 0;
+	if (k->object != (model_first_person ? -2 : model_object) || !k->has_sh)
+		return 0;
+	memcpy(sh, k->sh, sizeof(k->sh));
+	memcpy(direction, k->direction, sizeof(k->direction));
+	memcpy(intensity, k->intensity, sizeof(k->intensity));
+	return 1;
+}
+
+/* (h3_obj8.inc) the dominant light of the model being drawn: TRUE and its direction (toward the light) and intensity */
+int h3_obj8_dominant(float direction[3], float intensity[3])
+{
+	struct h3_dominant const *k;
+
+	if (model_first_person)
+		k = &dominant_first_person;
+	else if (model_object != NONE)
+		k = &dominants[model_object & (H3_DOMINANT_SLOTS - 1)];
+	else
+		return 0;
+	if (k->object != (model_first_person ? -2 : model_object))
+		return 0;
+	memcpy(direction, k->direction, sizeof(k->direction));
+	memcpy(intensity, k->intensity, sizeof(k->intensity));
+	return 1;
+}
+
+/* (rfix9, the rfix7 audit's M3 / rfix8's H3) the model draw's two point lights as rasterizer_set_model_lighting gave them to
+the vertex programs, before HALO3_HOOK_MODEL_LIGHTING scales them (position, 1 / radius squared; cone axis, falloff
+scale; colour, falloff offset: rasterizer_xbox.c's rasterizer_point_light_constants), for RT-8's program */
+static float model_point_lights[2][12];
+
+void h3_obj8_point_lights(void const *constants)
+{
+	memcpy(model_point_lights, constants, sizeof(model_point_lights));
+}
+
+void h3_obj8_point_lights_get(float out[2][12])
+{
+	memcpy(out, model_point_lights, sizeof(model_point_lights));
+}
+
+/* (render11, the rfix10 audit's M3) the definition (its tag datum) of the object whose model is being drawn - a
+first-person draw's none -, NONE: h3_obj8.inc's per-object change colours (RT-3b) */
+long h3_obj8_model_definition(void)
+{
+	struct object_datum *object;
+
+	if (model_first_person || model_object == NONE || !(object = object_try_and_get(model_object)))
+		return NONE;
+	return object->definition_index;
+}
+
+/* (rfix9, the rfix8 audit's M5) which change colours the model being drawn has, from what it is rather than its colours'
+values - 0 none (the material's own), 1 the object's A..D (a vehicle, a weapon, a unit with a definition that names
+them), 2 its C and D (an AI's unit: h3_characters.c gives its actor variant the biped's colours as C and D, A and B white).
+colours: the draw's (a first-person draw's are its weapon's or, the arms', its unit's) */
+int h3_obj8_colour_mode(void const *colours)
+{
+	long index = model_object, owner;
+	struct object_datum *object;
+	struct object_definition const *definition;
+
+	if (!colours || index == NONE || !(object = object_try_and_get(index)))
+		return 0;
+	/* (a first-person draw whose colours are not its weapon's: the arms', its unit's - the weapon's owner) */
+	if (model_first_person && colours != (void const *)object_get_change_colors(index))
+	{
+		owner = object->object.parent_object_index;
+		if (owner == NONE || !(object = object_try_and_get(owner)) || colours != (void const *)object_get_change_colors(owner))
+			return 0;
+		index = owner;
+	}
+	if (TEST_FLAG(_object_mask_unit, object->object.type))
+	{
+		struct unit_datum *unit = unit_get(index);
+		struct actor_datum *actor = unit->unit.actor_index != NONE ? actor_try_and_get(unit->unit.actor_index) : NULL;
+
+		if (actor && actor->meta.variant_definition_index != NONE &&
+			actor_variant_definition_get(actor->meta.variant_definition_index)->change_colors.count > 0)
+		{
+			return 2;
+		}
+	}
+	definition = object_definition_get(object->definition_index);
+	return definition && definition->object.change_colors.count > 0 ? 1 : 0;
+}
+
+/* (rfix7, h3_obj8.inc) the view's rays at the screen's centre, right edge and top, from the camera, world space; (rfix9)
+and the camera's place. Kept while the camera and frustum stay as they were (M8: once a window a frame, not three
+render_camera_screen_to_world a draw) */
+void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3], float origin[3])
+{
+	static struct render_camera last_camera;
+	static struct render_frustum last_frustum;
+	static float last_rays[3][3], last_origin[3];
+	static boolean known;
 	real_point2d screen;
-	real_point3d origin;
+	real_point3d place;
 	real_vector3d centre, right, up;
 	int k;
 
+	if (known && !memcmp(&last_camera, camera, sizeof(last_camera)) && !memcmp(&last_frustum, frustum, sizeof(last_frustum)))
+	{
+		memcpy(rays, last_rays, sizeof(last_rays));
+		memcpy(origin, last_origin, sizeof(last_origin));
+		return;
+	}
 	screen.x = 0.0f, screen.y = 0.0f;
-	render_camera_screen_to_world(camera, frustum, &screen, &origin, &centre);
+	render_camera_screen_to_world(camera, frustum, &screen, &place, &centre);
 	screen.x = 1.0f, screen.y = 0.0f;
-	render_camera_screen_to_world(camera, frustum, &screen, &origin, &right);
+	render_camera_screen_to_world(camera, frustum, &screen, &place, &right);
 	screen.x = 0.0f, screen.y = -1.0f;
-	render_camera_screen_to_world(camera, frustum, &screen, &origin, &up);
+	render_camera_screen_to_world(camera, frustum, &screen, &place, &up);
 	for (k = 0; k < 3; k++)
 	{
 		rays[0][k] = centre.n[k];
 		rays[1][k] = right.n[k] - centre.n[k];
 		rays[2][k] = up.n[k] - centre.n[k];
+		origin[k] = ((struct render_camera const *)camera)->position.n[k];
 	}
+	memcpy(&last_camera, camera, sizeof(last_camera));
+	memcpy(&last_frustum, frustum, sizeof(last_frustum));
+	memcpy(last_rays, rays, sizeof(last_rays));
+	memcpy(last_origin, origin, sizeof(last_origin));
+	known = TRUE;
 }
 
 /* (rfix7, h3_obj8.inc) a model draw's light: its ambient, its first distant light's travel and colour, its second's */
@@ -312,19 +513,37 @@ static int model_scale_on(void)
 	return uncapped_on() && globals.ready && h3_frame_pass_drawing() && !h3_menu_scene();
 }
 
-void h3_model_scale_begin(int sky, int effect_type, int first_person)
+void h3_model_scale_begin(int sky, int effect_type, int first_person, long unique_identifier)
 {
 	int halo2_mode_game(void);
+	int h3_frame_pass_drawing(void);
+	boolean h3_menu_scene(void);
 
-	(void)first_person;
 	model_scale_active = !sky && effect_type == 0 && halo2_mode_game() == 3 && model_scale_on();
+	model_obj8_active = !sky && effect_type == 0 && halo2_mode_game() == 3 && globals.ready && h3_frame_pass_drawing() &&
+		!h3_menu_scene();
+	model_object = unique_identifier;
+	model_first_person = first_person;
 	halo_h3_model_scale_draw = 0;
 }
 
 void h3_model_scale_end(void)
 {
 	model_scale_active = 0;
+	model_obj8_active = 0;
+	model_object = NONE;
+	model_first_person = 0;
 	halo_h3_model_scale_draw = 0;
+}
+
+int h3_model_obj8_is_active(void)
+{
+	return model_obj8_active;
+}
+
+int h3_model_first_person(void)
+{
+	return model_first_person;
 }
 
 float h3_model_scale_light(void)
@@ -351,6 +570,7 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 	float nearest_distance[2] = { 1e30f, 1e30f }, scenery_nearest = 1e30f, menu_gain = 1.0f;
 	int k, s;
 
+	dominant_forget(object_index);
 	if (on < 0)
 	{
 		char const *setting = getenv("HALO_H3_OBJECT_LIGHT");
@@ -481,7 +701,10 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 	place some as machines, The Storm's cage crates among them - its own instance probe: h3_level.c gives every one
 	placed as an object its light, per vertex or by its own lightmap coordinates; HALO_H3_INSTANCE_OWN_PROBE=0 or
 	HALO_H3_OBJ_MATERIALS=0: scenery only, as rfix6) */
-	if (object->object.type == _object_type_scenery || h3_obj8_on("HALO_H3_INSTANCE_OWN_PROBE"))
+	/* (rfix9, the rfix7 audit's M2: the level places its instances as scenery and machines only - the other types no longer
+	search the instance probes, a cost of objects x probes on every light call) */
+	if (object->object.type == _object_type_scenery || (object->object.type == _object_type_machine &&
+		h3_obj8_on("HALO_H3_INSTANCE_OWN_PROBE")))
 	{
 		boolean scenery_type = object->object.type == _object_type_scenery;
 
@@ -665,6 +888,10 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 		for (k = 0; k < 3; k++)
 			drawn[s][k] = light[k] > 0.0f ? sqrtf(light[k] * globals.exposure) * gain * menu_gain : 0.0f;
 	}
+	/* (rfix9, M4: the dominant light kept for RT-8's analytic specular - the probe's own intensity: the scenery and air
+	probes' as baked, the lightprobe's and the per-vertex mean's as read) */
+	dominant_keep(object_index, d, order_3 ? blended.intensity : intensity, globals.exposure * gain * gain * menu_gain * menu_gain,
+		order_3 ? NULL : (float const (*)[3])sh);
 	lighting->distant_light_count = 2;
 	for (k = 0; k < 3; k++)
 	{
@@ -724,10 +951,18 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 	(void)object_index; (void)lighting; (void)sampled; (void)lightmap_bitmap; (void)u; (void)v;
 	return FALSE;
 }
-void h3_model_scale_begin(int sky, int effect_type, int first_person) { (void)sky; (void)effect_type; (void)first_person; }
+void h3_model_scale_begin(int sky, int effect_type, int first_person, long unique_identifier) { (void)sky; (void)effect_type; (void)first_person; (void)unique_identifier; }
 void h3_model_scale_end(void) { }
+int h3_model_obj8_is_active(void) { return 0; }
+int h3_model_first_person(void) { return 0; }
+int h3_obj8_dominant(float direction[3], float intensity[3]) { (void)direction; (void)intensity; return 0; }
+int h3_obj8_probe(float sh[4][3], float direction[3], float intensity[3]) { (void)sh; (void)direction; (void)intensity; return 0; }
+void h3_obj8_point_lights(void const *constants) { (void)constants; }
+void h3_obj8_point_lights_get(float out[2][12]) { memset(out, 0, sizeof(float[2][12])); }
+int h3_obj8_colour_mode(void const *colours) { (void)colours; return 0; }
+long h3_obj8_model_definition(void) { return -1; }
 int h3_obj8_on(char const *name) { (void)name; return 0; }
-void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3]) { (void)camera; (void)frustum; memset(rays, 0, sizeof(float[3][3])); }
+void h3_obj8_view(void const *camera, void const *frustum, float rays[3][3], float origin[3]) { (void)camera; (void)frustum; memset(rays, 0, sizeof(float[3][3])); memset(origin, 0, sizeof(float[3])); }
 void h3_obj8_lighting(void const *lighting, float out[5][3]) { (void)lighting; memset(out, 0, sizeof(float[5][3])); }
 int h3_model_scale_is_active(void) { return 0; }
 float h3_model_scale_light(void) { return 1.0f; }

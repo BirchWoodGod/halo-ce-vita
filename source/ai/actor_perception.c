@@ -1965,7 +1965,7 @@ short actor_perception_aiming_vector_test_blockage(
 	real projection;
 	real friend_distance;
 	real horizontal_error_squared;
-	short blockage = 0;
+	short blockage = 0; HALO2({ /* port: the friend's offset to the aiming line is written only when the friend stands in front of the shot (below); on the early outs it was left unset, and actor_emotion_update's moving-into-the-player's-line-of-fire test read the caller's uninitialised vector - stack garbage, so a Marine's stop differed between builds (no-LTO / LTO, 03a tick 1227). Now: far from the line (no stop) */ if (friend_direction_to_aiming_vector) friend_direction_to_aiming_vector->i = friend_direction_to_aiming_vector->j = friend_direction_to_aiming_vector->k = 1.0e6f; })
 
 	if (friend_direction_to_aiming_vector != NULL)
 	{
@@ -2246,7 +2246,7 @@ range_weight_done:
 			(short)weights.preferred_weight) +
 		(knowledge_weight + range_weight);
 
-	/* Preserve January's swapped target/distance scale constants. */
+	/* Preserve January's swapped target/distance scale constants. */ HALO2({ extern void h3_ai2_target_weight(long actor_index, long prop_index, long *weight, real *bonus); /* port: h3-ai2, spec h3/ai-accuracy.md ACC-9 */ h3_ai2_target_weight(actor_index, prop_index, &weights.target_weight, &weights.bonus_weight); })
 	return
 		weights.target_weight * 10.0f +
 		(5.0f / (prop->distance * 0.1f + 1.0f) +
@@ -2481,7 +2481,7 @@ short actor_visibility_at_point(
 				system_exit(-1);
 				break;
 			}
-			maximum_distance *= knowledge_factor;
+			maximum_distance *= knowledge_factor; HALO2({ extern boolean h3_ai2_full_sight(long actor_index); /* port: h3-ai2, spec h3/ai-perception.md section 3: no knowledge-scaled sight distance on a Halo 3 level */ if (h3_ai2_full_sight(actor_index)) maximum_distance /= knowledge_factor; })
 		}
 
 		{
@@ -2582,7 +2582,7 @@ perception_factor_ready:
 									facing.k,
 									square_root(
 										facing.i * facing.i +
-											facing.j * facing.j));
+											facing.j * facing.j)); HALO2({ extern boolean h3_ai2_full_sight(long actor_index); /* port: h3-ai2: no hard pitch window on a Halo 3 level (the cone alone) */ if (h3_ai2_full_sight(actor_index)) pitch = 0.0f; })
 
 							if (pitch > 0.5235988f ||
 								pitch < -0.7853982f)
@@ -4287,7 +4287,7 @@ void prop_status_refresh(
 				else if (prop->unit_effect == _ai_unit_effect_shooting ||
 					prop->unit_effect == _ai_unit_effect_death_scream)
 				{
-					prop->audibility = _actor_perception_unmistakable;
+					prop->audibility = _actor_perception_unmistakable; HALO2({ extern boolean h3_ai2_full_sight(long actor_index); /* port: h3-ai2, spec h3/ai-perception.md P-3: on a Halo 3 level a shot or a death heard gives no awareness of its source (a search toward it, h3_ai_round2.c) */ if (h3_ai2_full_sight(actor_index) && !prop_acknowledged(prop)) prop->audibility = _actor_perception_none; })
 				}
 				else
 				{
@@ -6643,7 +6643,7 @@ void actor_perception_update(
 						}
 					} HALO2(if (HALO_ENV_ONCE("HALO_H2_NOTICE_LOG")) platform_log("h2 notice: tick %ld actor %08lx prop %08lx knowledge %d perception %d speed %d delta %.3f awareness %.3f h2 %d", (long)game_time_get(), (unsigned long)actor_index, (unsigned long)iterator.index, (int)knowledge_type, (int)prop->perception, (int)awareness_speed, awareness_delta, prop->awareness, h2_ai_perception(actor_index) != NULL); if (h2_ai_perception(actor_index) && knowledge_type <= 1 && awareness_delta > 1.0f / 20.0f && !HALO_ENV_ONCE("HALO_H2_AI_NOTICE_INSTANT")) { if (prop->awareness == 0.0f && real_seed_random(get_global_random_seed_address()) < 0.34f) prop->awareness = -0.79f; awareness_delta = 1.0f / 20.0f; })
 
-					prop->awareness += awareness_delta;
+					HALO2({ extern boolean h3_ai2_awareness(long actor_index, long prop_index, short knowledge_type, real *delta); /* port: h3-ai2, spec h3/ai-perception.md P-1..P-4: the time to notice on a Halo 3 level */ h3_ai2_awareness(actor_index, iterator.index, knowledge_type, &awareness_delta); }) prop->awareness += awareness_delta;
 					if (prop->awareness >= 1.0f)
 					{
 						new_state = _prop_state_acknowledged;

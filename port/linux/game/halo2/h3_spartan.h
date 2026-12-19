@@ -126,6 +126,7 @@ struct h3_spartan_material
 	boolean visor;               /* the player's visor colour tints its reflection */
 	boolean illuminated;         /* green of the multipurpose map glows */
 	boolean additive;            /* Halo 3 adds it: lights, drawn only by their glow */
+	unsigned char blend_mode;    /* (rfix9) its template's blend option: 0 opaque, 1 additive, 2 multiply, 3 alpha blend */
 	float detail_scale[2];
 	float bump_scale[2];
 	/* the highlight: its colour facing and glancing (0xRRGGBB), its curve
@@ -143,6 +144,9 @@ struct h3_spartan_material
 	a weapon's counter, the model's digit_bitmaps drawn by its rounds) */
 	boolean illum_only;
 	short digit;
+	/* (rfix8) its render method's tag (rmsh) in the cache it was read from, NONE none: a Halo 3 level's sandbox reads
+	from the level's own map - the 360 disc's -, so the level draws it with that material's own record (h3_obj8.inc) */
+	long render_method;
 };
 
 struct h3_spartan
@@ -173,6 +177,9 @@ struct h3_spartan
 	/* (a weapon's counter: its numbers bitmap's ten images, tinted; NONE each
 	when it has none) */
 	short digit_bitmaps[10];
+	/* (hud1, HW-4: the assault rifle's compass - its bitmap's eight images, made as its own, picked by the facing;
+	NONE each when there is none) */
+	short compass_bitmaps[8];
 };
 
 /* the armour a model offers (h3_spartan_catalog): each region's permutations

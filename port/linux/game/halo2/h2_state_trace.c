@@ -14,7 +14,8 @@ HALO_STATE_TRACE_EVERY=<N>   one tick in N (default 1: every tick)
 HALO_STATE_TRACE_LABEL=<s>   a "# label=" line (the harness's name for the run)
 HALO_STATE_TRACE_OBJECTS=<file>  also every object, a row each tick (finding which object a
                              digest difference comes from): tick,object,tag,parent,x,y,z,
-                             vx,vy,vz,body,shield (the same CSV rules; "object" keys the rows)
+                             vx,vy,vz,body,shield,yaw,pitch,roll (the same CSV rules; "object" keys the rows;
+                             vehphys1: yaw/pitch/roll radians, roll = left side up)
 HALO_STATE_TRACE_ACTORS=<file>   also every AI actor, a row each tick. Halo 3 levels (with
                              HALO_STATE_TRACE; AI behaviour against an emulator's: docs/verify.md
                              "actors table"): tick,actor,unit,char,team,x,y,z,body,shield,dead,
@@ -146,7 +147,7 @@ static void state_trace_open(
 		state_trace_globals.objects = fopen(path, "w");
 		if (state_trace_globals.objects)
 			fprintf(state_trace_globals.objects, "# chupa-state-trace %d\n# source=chupathingy\n# kind=objects\n"
-				"tick,object,tag,parent,x,y,z,vx,vy,vz,body,shield\n", STATE_TRACE_VERSION);
+				"tick,object,tag,parent,x,y,z,vx,vy,vz,body,shield,yaw,pitch,roll\n", STATE_TRACE_VERSION);
 	}
 	every = getenv("HALO_STATE_TRACE_EVERY");
 	state_trace_globals.every = every && atol(every) > 0 ? atol(every) : 1;
@@ -383,13 +384,20 @@ void h2_state_trace_tick(
 				char const *name = tag_get_name(object->definition_index);
 				char const *slash = name ? strrchr(name, '\\') : NULL;
 
-				fprintf(state_trace_globals.objects, "%ld,%ld,%s,%ld,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
+				/* (vehphys1: the orientation too - yaw of the forward vector, pitch (nose up +), roll (the left vector's
+				height over the up vector's: left side up +), radians - so a vehicle's slide and body roll can be read) */
+				real_vector3d const *fv = &object->object.forward, *uv = &object->object.up;
+				real_vector3d lv;
+
+				cross_product3d(uv, fv, &lv);
+				fprintf(state_trace_globals.objects, "%ld,%ld,%s,%ld,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
 					tick, (long)objects.index, slash ? slash + 1 : name ? name : "", (long)object->object.parent_object_index,
 					object->object.position.x, object->object.position.y, object->object.position.z,
 					object->object.translational_velocity.i * TICKS_PER_SECOND,
 					object->object.translational_velocity.j * TICKS_PER_SECOND,
 					object->object.translational_velocity.k * TICKS_PER_SECOND,
-					object->object.body_vitality, object->object.shield_vitality);
+					object->object.body_vitality, object->object.shield_vitality,
+					atan2(fv->j, fv->i), asin(fv->k < -1.0f ? -1.0f : fv->k > 1.0f ? 1.0f : fv->k), atan2(lv.k, uv->k));
 			}
 			object_count++;
 		}

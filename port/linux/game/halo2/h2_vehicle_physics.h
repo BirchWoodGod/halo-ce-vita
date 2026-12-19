@@ -20,7 +20,7 @@ list tag named "h2\vehicles\<name> physics"; the game finds it by that name.
 /* ---------- constants */
 
 #define H2VP_MAGIC 0x50563248UL     /* 'H2VP' */
-#define H2VP_VERSION 12UL
+#define H2VP_VERSION 13UL
 #define H2VP_MAXIMUM_CHILD_NODES 16
 
 enum
@@ -224,6 +224,10 @@ struct h2vp_definition
 	struct h2vp_gear gears[H2VP_MAXIMUM_GEARS];
 	struct h2vp_friction_point friction[H2VP_MAXIMUM_POINTS];
 	struct h2vp_antigrav_point antigrav[H2VP_MAXIMUM_POINTS];
+	/* (vehphys2: the havok vehicle physics' +0x1C, "maximum normal force contribution" by the public tag
+	definitions - Halo 3's Warthog 2.2, Mongoose 2.0, Ghost 3: how far past one g a contact's normal force may go;
+	0 not read) */
+	float maximum_normal_force;
 	unsigned long end;                  /* (0: the string list's terminator) */
 };
 

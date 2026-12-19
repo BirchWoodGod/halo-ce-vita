@@ -830,7 +830,7 @@ void first_person_weapon_render_update(
 		{
 			boolean visible= director_get_perspective(render.local_player_index)==_director_perspective_first_person &&
 				player_control_get_zoom_level(render.local_player_index)==NONE &&
-				!mcc_skull_active(MCC_SKULL_BLIND); /* port: MCC's Blind skull (mcc_skulls.c) */
+				!mcc_skull_active(MCC_SKULL_BLIND); /* port: MCC's Blind skull (mcc_skulls.c) */ HALO2({ boolean hud1_zoom_weapon_shown(short, boolean *, real *); boolean hud1_shown; real hud1_drop; /* port (hud1): a Halo 2 / Halo 3 zoom's timing - the weapon goes after the press and comes back raised after a zoom out (hud1_zoom.c) */ if (hud1_zoom_weapon_shown(render.local_player_index, &hud1_shown, &hud1_drop)) visible= director_get_perspective(render.local_player_index)==_director_perspective_first_person && hud1_shown && !mcc_skull_active(MCC_SKULL_BLIND); })
 
 			first_person_weapon_set_visibility(render.local_player_index, visible);
 			if (first_person_weapon->visible)
@@ -2734,6 +2734,25 @@ void halo2_first_person_offset(
 				matrix->position.x= render.camera.position.x+offset.i;
 				matrix->position.y= render.camera.position.y+offset.j;
 				matrix->position.z= render.camera.position.z+offset.k;
+			}
+		}
+	}
+
+	/* (hud1) a zoom out's raise: the arms and weapon brought back up from below the view over the updates after it
+	comes back (hud1_zoom.c; spec h2/render.md RZ-8, h3/hud-zoom.md HZ-5) - 0.15 world units down at its start
+	(INFERRED: the specs say "raised in from below", not how far) */
+	{
+		boolean hud1_zoom_weapon_shown(short local_player_index, boolean *shown, real *drop);
+		boolean shown;
+		real drop;
+
+		if (hud1_zoom_weapon_shown(render.local_player_index, &shown, &drop) && drop>0.0f)
+		{
+			for (node_index= 0; node_index<MIN(node_count, MAXIMUM_NODES_PER_ANIMATION); node_index++)
+			{
+				node_matrices[node_index].position.x-= render.camera.up.i*0.15f*drop;
+				node_matrices[node_index].position.y-= render.camera.up.j*0.15f*drop;
+				node_matrices[node_index].position.z-= render.camera.up.k*0.15f*drop;
 			}
 		}
 	}
