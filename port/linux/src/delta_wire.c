@@ -177,7 +177,9 @@ int delta_platform_policy_coop(int platform)
 	12 platform key (8)
 	20 build (the length's bytes)
 	then, from chupa-44b on, the game modes (4): a build before them reads
-	the fields it knows and sends none (read as 0) */
+	the fields it knows and sends none (read as 0)
+	then, from 0.9.3 on, the local players (1: 1 to 4) and 3 reserved
+	bytes: a build before them sends none (read as 0, not said) */
 
 int delta_wire_read_hello(const unsigned char *payload, int size, struct delta_wire_hello *hello)
 {
@@ -197,6 +199,8 @@ int delta_wire_read_hello(const unsigned char *payload, int size, struct delta_w
 	read_text(payload + DELTA_WIRE_HELLO_SIZE, length, hello->build);
 	if (size >= DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE)
 		hello->modes = content_u32le(payload + DELTA_WIRE_HELLO_SIZE + length);
+	if (size >= DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE)
+		hello->local_players = payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE];
 	return 1;
 }
 
@@ -213,9 +217,14 @@ int delta_wire_write_hello(unsigned char *data, delta_u32 session, const struct 
 	delta_wire_write_key(payload + 12, &hello->key);
 	write_text(payload + DELTA_WIRE_HELLO_SIZE, hello->build, length);
 	write_u32(payload + DELTA_WIRE_HELLO_SIZE + length, hello->modes);
+	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE] = hello->local_players;
+	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + 1] = 0;
+	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + 2] = 0;
+	payload[DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + 3] = 0;
 	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_hello,
-		DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE, session);
-	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE;
+		DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE + DELTA_WIRE_LOCAL_PLAYERS_SIZE, session);
+	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_HELLO_SIZE + length + DELTA_WIRE_MODES_SIZE +
+		DELTA_WIRE_LOCAL_PLAYERS_SIZE;
 }
 
 /* ---------- WELCOME

@@ -61,6 +61,7 @@ static struct dref_hello port_hello(void)
 	hello.table_serial = DREF_NO_TABLES;
 	hello.key = key_of(DREF_PLATFORM_N64, 0, 0, 8, 16, 3);
 	strcpy(hello.build, "n64-port 0.1");
+	hello.local_players = 1;
 	return hello;
 }
 
@@ -94,6 +95,7 @@ static void test_written(void)
 	hello.key = key_of(3, 0, 128, 128, 128, 12);
 	strcpy(hello.build, "0.9.2");
 	hello.modes = 3;
+	hello.local_players = 2;
 	size = dref_hello_write(data, (int)sizeof(data), 0x89ABCDEFu, &hello);
 	CHECK(same(data, size, golden_hello_pc, (int)sizeof(golden_hello_pc)));
 
@@ -130,7 +132,10 @@ static void test_read(void)
 	CHECK(hello.capabilities == 1 && hello.legacy_version == 44 && hello.machine_index == 2 &&
 		hello.table_serial == DREF_NO_TABLES && hello.key.platform == DREF_PLATFORM_N64 &&
 		hello.key.join_players == 8 && hello.key.memory_class == 3 && !strcmp(hello.build, "n64-port 0.1") &&
-		hello.modes == 0);
+		hello.modes == 0 && hello.local_players == 1);
+	/* (a HELLO of a build before the local players: read as 0) */
+	CHECK(dref_hello_read(golden_hello_port + DREF_HEADER_SIZE, header.length - 4, &hello) &&
+		hello.local_players == 0);
 	/* (a length that is not the datagram's: not a header) */
 	CHECK(!dref_header_read(golden_hello_port, (int)sizeof(golden_hello_port) - 1, &header));
 

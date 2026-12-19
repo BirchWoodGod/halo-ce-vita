@@ -114,11 +114,13 @@ int dref_empty_write(uint8_t *out, int out_size, int major, int type, uint32_t s
 /* ---------- HELLO and WELCOME
 
 HELLO:   capabilities (4), legacy version (2), machine index (1), build
-         length (1), table serial (4), platform key (8), build, modes (4)
+         length (1), table serial (4), platform key (8), build, modes (4),
+         local players (1), reserved (3)
 WELCOME: capabilities (4), agreed (4), legacy version (2), the host's
          machine index (1), build length (1), table serial (4), platform
          key (8), build, modes (4)
-The modes came with chupa-44b: an older build sends none (read as 0). */
+The modes came with chupa-44b, HELLO's local players with 0.9.3: an older
+build sends none (read as 0). */
 
 static int build_length(const char *build)
 {
@@ -150,7 +152,9 @@ static int greeting_write(uint8_t *out, int out_size, uint32_t session, const st
 {
 	int fixed = welcome ? 24 : 20;
 	int length = build_length(message->build);
-	int total = DREF_HEADER_SIZE + fixed + length + 4;
+	/* (the modes, and HELLO's local players) */
+	int after = welcome ? 4 : 8;
+	int total = DREF_HEADER_SIZE + fixed + length + after;
 	uint8_t *p = out + DREF_HEADER_SIZE;
 
 	if (!out || out_size < total)
@@ -168,7 +172,9 @@ static int greeting_write(uint8_t *out, int out_size, uint32_t session, const st
 	key_write(p + 12, &message->key);
 	build_put(p + 20, message->build, length);
 	put32(p + 20 + length, message->modes);
-	header_write(out, DREF_MAJOR, welcome ? DREF_WELCOME : DREF_HELLO, fixed + length + 4, session);
+	if (!welcome)
+		put32(p + 24 + length, message->local_players);
+	header_write(out, DREF_MAJOR, welcome ? DREF_WELCOME : DREF_HELLO, fixed + length + after, session);
 	return total;
 }
 
@@ -197,6 +203,8 @@ static int greeting_read(const uint8_t *p, int size, struct dref_hello *message,
 	build_get(p + 20, length, message->build);
 	if (size >= fixed + length + 4)
 		message->modes = get32(p + 20 + length);
+	if (!welcome && size >= fixed + length + 8)
+		message->local_players = p[24 + length];
 	return 1;
 }
 

@@ -161,6 +161,10 @@ struct dref_hello
 	/* the game modes it plays (bit 0 SWAT, 1 Hardcore, 2 Gun Game, 3
 	Infection); 0 for a plain port */
 	uint32_t modes;
+	/* HELLO only: the players this machine may play with (1 to 4: split
+	screen's), so a host waits for its other players only when it has
+	some; 0 not said */
+	uint8_t local_players;
 };
 
 /* ROSTER's room fields (its entries are read one at a time) */

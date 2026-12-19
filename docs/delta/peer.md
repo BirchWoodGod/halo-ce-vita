@@ -242,7 +242,7 @@ a later version may append):
 
 | Type | Name | Way | Payload |
 | --- | --- | --- | --- |
-| 1 | HELLO | client to host | capabilities (4), legacy number (2), machine index (1), build length (1, at most 31), legacy table serial (4), platform key (8), build (printable ASCII); then, from `chupa-44b`, the game modes it plays (4: bit 0 SWAT, 1 Hardcore, 2 Gun Game, 3 Infection; a build before them sends none, read as 0) |
+| 1 | HELLO | client to host | capabilities (4), legacy number (2), machine index (1), build length (1, at most 31), legacy table serial (4), platform key (8), build (printable ASCII); then, from `chupa-44b`, the game modes it plays (4: bit 0 SWAT, 1 Hardcore, 2 Gun Game, 3 Infection; a build before them sends none, read as 0); then, from 0.9.3, its local players (1: the players it may play with, 1 to 4, its first and each other controller that could join it by split screen; 0 or none sent, not said) and reserved (3). See "Late joiners' other players" |
 | 2 | WELCOME | host to client | host's capabilities (4), agreed (4), legacy number (2), host's machine index (1; 255 none), build length (1), legacy table serial (4), platform key (8), build; then, from `chupa-44b`, the game modes the host plays (4, as HELLO's) |
 | 3 | LEGACY | host to client | none (the header's major is the host's) |
 | 4 | ROSTER | host to client | room capabilities (4), room's player limit (1), reserved (3), entry count (1, at most 32), reserved (3), then 36-byte entries: machine index (1), flags (1: 0x01 Delta, 0x02 platform key present, 0x04 profile present), reserved (2), agreed capabilities (4), platform key (8), profile revision (4), player ID (16) |
@@ -344,10 +344,10 @@ checks every block below against them byte for byte, so this page can't
 drift from the code. The session is 0x1234abcd in each.
 
 A port's HELLO: an N64 with machine index 2, playing network version 44,
-offering `platform` alone and taking no tables (48 bytes):
+offering `platform` alone and taking no tables, with one local player (52 bytes):
 
 ```hex golden_hello_port
-44 50 01 01 24 00 00 00 cd ab 34 12   header: HELLO, 36 bytes of payload, session 0x1234abcd
+44 50 01 01 28 00 00 00 cd ab 34 12   header: HELLO, 40 bytes of payload, session 0x1234abcd
 01 00 00 00                           capabilities: platform
 2c 00                                 network version 44
 02                                    machine index 2
@@ -356,6 +356,7 @@ ff ff ff ff                           legacy table serial: takes no tables
 11 01 00 00 08 10 03 00               platform key: n64, v1, hosts 0, joins 8 (16 opted in), 8 MB
 6e 36 34 2d 70 6f 72 74 20 30 2e 31   build "n64-port 0.1"
 00 00 00 00                           game modes: none
+01 00 00 00                           local players: 1, reserved
 ```
 
 A dedicated server's WELCOME to it (52 bytes):
@@ -866,6 +867,19 @@ of Delta's goes into the game protocol.
   - A message of the wrong size is dropped and the log says so once (the
     machine's index, never its address); nothing about chat ever ends a
     connection.
+
+## Late joiners' other players
+
+A machine that joins a game in progress may have more players to come: on
+split screen, the players on its other controllers join after its first.
+A Chupathingy host keeps such a machine on its pregame screen for a few
+seconds (the host's `network.late_join_wait`, 5 by default) so they can.
+HELLO's **local players** field says whether to wait: the players the
+machine may play with, 1 to 4 (its first, and each other controller that
+could join it). The host waits only while the machine has fewer players in
+the game than it said. A machine that says 1 starts at once. A HELLO
+without the field (a build before it), or one not heard yet, is waited for
+as before. Machines without Delta are never waited for.
 
 ## Game modes
 

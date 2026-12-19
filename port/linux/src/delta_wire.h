@@ -751,6 +751,11 @@ struct delta_wire_hello
 	/* the game modes it plays (network_rules.h's NETWORK_RULES_MODES_*),
 	after the build text; 0 from a build before them (docs/modes.md) */
 	delta_u32 modes;
+	/* the players it may play with (its first and each other controller
+	that could join: split screen), 1 to 4, after the modes; 0 not said (a
+	build before it). A host waits for a late joiner's other players only
+	when it says it has some */
+	unsigned char local_players;
 };
 
 struct delta_wire_welcome
@@ -771,6 +776,9 @@ struct delta_wire_welcome
 
 /* the modes field's size, after the build text of a HELLO or WELCOME */
 #define DELTA_WIRE_MODES_SIZE 4
+/* HELLO's local players field, after its modes: the count (1) and 3
+reserved bytes */
+#define DELTA_WIRE_LOCAL_PLAYERS_SIZE 4
 
 enum
 {
