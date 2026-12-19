@@ -14,18 +14,18 @@ It prints `PASS` or `FAIL` with the reasons, and writes `report.md`,
 macOS (Metal):
 
 ```
-HALO_DATA_ROOT_SCRIPT=~/halo-maps/new-data-root.sh \
+HALO_DATA_ROOT_SCRIPT=<script that makes a data root of links to the maps> \
 python3 tools/renderer_gate.py --binary build/macos/chupathingy \
-    --maps ~/halo-maps/maps --maps-ce path/to/ce/maps --maps-mcc path/to/workshop/content/976730 \
+    --maps <stock Xbox maps> --maps-ce path/to/ce/maps --maps-mcc path/to/workshop/content/976730 \
     --bench --bench-map bloodgulch --bench-map damnation \
-    --out /tmp/gate
+    --out gate
 ```
 
 Linux (Vulkan), with each copy on its own Xvfb display:
 
 ```
 python3 tools/renderer_gate.py --binary build/linux64/chupathingy --xvfb :93 \
-    --env HALO_VULKAN_BLOCKLIST=false --out /tmp/gate ...
+    --env HALO_VULKAN_BLOCKLIST=false --out gate ...
 ```
 
 `HALO_VULKAN_BLOCKLIST=false` lets bgfx run on Mesa's software Vulkan
@@ -73,7 +73,7 @@ nothing captures the screen and the tool works the same on every system. A
 view is taken again until two pictures in a row are the same, which waits
 out textures still streaming in and bgfx's shaders still compiling.
 
-Each pair is compared three ways:
+Each pair is compared four ways:
 
 | Measure | What it catches | Limit (option) |
 | --- | --- | --- |
@@ -83,7 +83,7 @@ Each pair is compared three ways:
 | Change in average brightness | a picture that is darker or brighter overall (gamma, fog, lighting) | `--max-brightness 1.5` |
 
 The 2x2 average keeps anti-aliasing at edges from counting on its own. A
-view that is inside all three limits matches. The report shows OpenGL, the
+view that is inside all four limits matches. The report shows OpenGL, the
 other renderer and a picture of the difference (OpenGL faded, the changed
 pixels red) for each view.
 
@@ -131,7 +131,7 @@ A change to one renderer's internals (the order it draws in, a scissor, a
 state it skips) should leave every picture as it was. `tools/draw_hash.py`
 shows that without comparing screenshots by eye (#1553):
 
-    python3 tools/draw_hash.py run build/linux64/chupathingy --out /tmp/dh --xvfb :96 \
+    python3 tools/draw_hash.py run build/linux64/chupathingy --out dh --xvfb :96 \
         --a HALO_MY_SWITCH=0 --b HALO_MY_SWITCH=1 --map b30 --map d40 --repeat
 
 With `debug.draw_hash` on, the game logs a line each frame with three
@@ -248,6 +248,13 @@ Migration):
 (no fallback), and the frame-time rules on every bench map. Without
 `--bench` the best it says is `PASS (looks only)`.
 
+## When to run it
+
+The gate and the draw hash are for changes to the shared renderer core: the
+Direct3D 8 front end, the `rd_` lowering, the bgfx backend and the code the
+renderers share. A change outside that doesn't need them, and a pull request
+doesn't have to show their output. Say in the pull request which you ran.
+
 ## In CI
 
 The runs are as fixed as they can be: a fixed tick, a fixed window size,
@@ -274,7 +281,7 @@ Software rendering is fine for looks and says nothing about frame time,
 which is measured on real GPUs before a platform's default changes.
 
 bgfx's shaders are compiled for each backend (`tools/bgfx_shader_check.py`)
-in the nightly.
+in the Build workflow (the nightly, test builds and releases).
 
 `tools/picture_check.py` checks bgfx too: `--renderer bgfx
 --reference-renderer gl` compares the build drawing with bgfx against the

@@ -5,12 +5,15 @@ This is the plan for the renderer's second stage: the game's rasterizer
 the Xbox's Direct3D 8. On the desktop and Android, bgfx is behind it. Each
 console gets its own backend later, through the same interface.
 
-Status: design. Nothing here changes how the game looks.
+Status: under way. `render_device.h`, its contract test and the transitional
+backend (`render_device_d3d8.h`) are in, and a dozen calling files in
+`source/rasterizer/xbox/` already draw through it. The native backends below
+are still design. Nothing here changes how the game looks.
 
 ## Why
 
 Today every draw goes through an imitation of the Xbox's Direct3D 8
-(`port/linux/src/d3d8_gl.c`, 8,300 lines, with `d3d8_bgfx.inl`, 8,400 more,
+(`port/linux/src/d3d8_gl.c`, 8,500 lines, with `d3d8_bgfx.inl`, 10,700 more,
 included at its end). The game writes render states one at a time, and the
 layer reads the whole device back at each draw, guesses what changed, and
 guesses how long each piece of data lives. Most of the bgfx problems we see
@@ -313,16 +316,18 @@ virtual calls and no extra indirection per draw.
   `RD_API` is empty, and the calls are ordinary functions linked from the
   one backend the build compiles.
 - Every call is made from one thread, the one that draws.
-- The desktop and Android builds compile `port/linux/src/rd_bgfx.c` (the
-  bgfx backend). The frozen OpenGL path stays behind the Direct3D 8 front end
-  (below) until it is retired, so it needs no `rd_` backend of its own.
+- The desktop and Android builds are to compile a bgfx backend of their own
+  (a planned `port/linux/src/rd_bgfx.c`; today bgfx sits under the Direct3D 8
+  front end, `d3d8_bgfx.inl`). The frozen OpenGL path stays behind the
+  Direct3D 8 front end (below) until it is retired, so it needs no `rd_`
+  backend of its own.
 - A console port's `build.py` (loaded by `configure.py --console-port`) adds
   its include folder and `-DRD_BACKEND_HEADER="<rd_xbox.h>"`, or adds its
   backend's sources.
 
 | Platform | Backend | Where it lives |
 | --- | --- | --- |
-| Windows, Linux, macOS, FreeBSD, Android | bgfx (Vulkan, D3D11/12, Metal, bgfx's OpenGL) | main, `port/linux/src/rd_bgfx.c` |
+| Windows, Linux, macOS, FreeBSD, Android | bgfx (Vulkan, D3D11/12, Metal, bgfx's OpenGL) | main; planned as `port/linux/src/rd_bgfx.c`, today `d3d8_bgfx.inl` under the front end |
 | Original Xbox | `rd_xbox.h`: static inline functions onto the real Direct3D 8 | warthog-xbox |
 | Xbox 360 | Xenos, direct (EDRAM targets, tiled textures, microcode cache) | warthog-360 |
 | Wii U | GX2, direct | warthog-wiiu |
@@ -386,7 +391,7 @@ What would move out of main later, once each console's backend exists
   warthog-360, replaced by its `rd_` backend.
 - The `HALO_CONSOLE_GPU_RESOURCE_HOOKS` parts of `d3d8_resources.c`
   (buffer renaming, busy resources) go to the consoles that use them.
-- Console branches in `d3d8_gl.c` (82 console checks today) and
+- Console branches in `d3d8_gl.c` (83 console checks today) and
   `xbox_textures.c` go once the consoles no longer build the OpenGL path.
 - In `source/rasterizer/xbox/`, the `HALO_XBOX_CONSOLE` and `HALO_CONSOLE`
   checks in eleven files (`rasterizer_xbox.c` has 18,
@@ -675,15 +680,19 @@ and no other platform.
 ## Gates, for every step
 
 - The draw hash (`tools/draw_hash.py`, #1553), in the retail look, on b30
-  and d40 at least, with `--repeat`. Below the Direct3D 8 line (steps 2, 3, 4a, 4b) the `stream` and
+  and d40 at least, with `--repeat`. These steps change the shared renderer
+  core, which is when the draw hash is needed ([renderer-gate.md](../renderer-gate.md)). Below the Direct3D 8 line (steps 2, 3, 4a, 4b) the `stream` and
   `set` hashes must be identical. Once files move, the hash is taken at the
   `rd_` line too (an `rd_` draw hash, added in 4b). A moved file must give
   the same `rd_` hash as its unmoved self.
 - Pictures in the retail look: bgfx before and after, pixel for pixel on Metal and on lavapipe
   (`debug.screenshot_every` under `debug.fixed_step`, or
   `tools/picture_check.py`). OpenGL unchanged.
-- The determinism replay identical.
-- Builds: macOS, Linux, Windows, Android in CI, `ninja xbox` for the
+- The determinism replay identical. It needs maps, so no CI job runs it: it
+  runs on a machine that has them (`tools/safety_net.py`), not on every pull
+  request.
+- Builds: macOS, Linux, Windows, Android in the nightly (the pull request's own
+  CI builds 32-bit Linux and the 64-bit Linux server), `ninja xbox` for the
   original Xbox, the 360 and Wii U configure-and-compile for any shared file
   touched, and the contract test.
 - Numbers, before and after, in the pull request: vertex buffer handles,

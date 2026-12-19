@@ -2,19 +2,21 @@
 
 | Workflow | When | What |
 |---|---|---|
-| PR (`pr.yml`) | every push to a pull request | the 32-bit Linux build and the tests against it, and the 64-bit Linux server with its start checks. `ci-ok` sums them up |
-| Build (`build.yml`) | the nightly, test builds and releases (started by the release workflows); pushes to release branches; any branch by hand | every platform: Linux 32- and 64-bit, Windows 32- and 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
+| PR (`pr.yml`) | every push to a pull request | the 32-bit Linux build and the tests against it, the 64-bit Linux server with its start checks, and the compile flags of every Linux and Android unit. `ci-ok` sums them up |
+| Build (`build.yml`) | the nightly, test builds and releases (started by ChupathingyCE/command); pushes to `release-*` and `release/**` branches; any branch by hand | every platform: Linux 32- and 64-bit, Windows 32- and 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
 | iOS (`ios.yml`) | a pull request that changes `port/ios/`; any branch by hand | the iPhone and iPad app and the Apple TV's, unsigned, each `.ipa` kept three days. The port isn't shipped yet, so it's not part of `ci-ok` or the nightly and a red run holds nothing up |
 | No runner (`rerun-unacquired.yml`) | when a Build run fails | runs its jobs again, once, when GitHub gave one no runner (macOS at busy hours), so nightlies, test builds and releases don't need a rerun by hand |
-| Fuzz (`fuzz.yml`) | every night, and by hand | fuzzes the host's parsers, the Steam readers and the map loader |
-| Server image (`server-image.yml`) | each release | pushes the server's container image |
+| Compile flags (`compile-flags.yml`) | a pull request that changes the build tools (macOS and Windows), a push to `main`, and by hand | holds every unit's compile flags against `tools/compile_flags/` |
+| Fuzz (`fuzz.yml`) | every night, and by hand | fuzzes the host's parsers, the Steam readers and the map loader (a bounded run) |
+| Server image (`server-image.yml`) | when a release is published, and by hand | pushes the server's container image |
 | board status (`board-status.yml`) | issue and pull request events | keeps the Roadmap board's Status in step, and labels a pull request's areas (`.github/labeler.yml`) when it is opened or reopened (not on later pushes) |
 
 ## Pull requests
 
 `main` requires `ci-ok`. A pull request's run uses GitHub's Linux runners only, so it never waits on a macOS, Windows or console runner, and `ci-ok` always reports (a failed or canceled job fails it). There is no merge queue: a reviewed pull request with a green `ci-ok` is merged directly. A newer push cancels the run still going.
 
-A pull request isn't built for the other platforms. To build every platform for one before merging (a change to the build itself, say), start Build by hand on its branch: `gh workflow run build.yml --ref <branch>`.
+A pull request isn't built for the other platforms.
+ To build every platform for one before merging (a change to the build itself, say), start Build by hand on its branch: `gh workflow run build.yml --ref <branch>`.
 
 GitHub doesn't run a pull request's checks while it has merge conflicts: merge `main` into it first.
 
@@ -38,10 +40,22 @@ Only tests that have caught a real break run in CI, and the server start checks 
 - `tools/test_linux_port.py`: the network version guard and the platform layer's build checks;
 - `tools/test_server_control.py`: the dedicated server's control API;
 - `tools/test_delta_docs.py`: the Delta docs against the code;
-- `tools/test_host_fuzz.py`: the host's fuzz targets, replaying their saved inputs only.
+- `tools/test_host_fuzz.py`: the host's fuzz targets, replaying their saved inputs only;
+- `tools/test_ce_client.py`: the Custom Edition client's messages;
+- `tools/test_render_device.py`, `tools/test_rd_lower.py`, `tools/test_render_device_calltrace.py` and `tools/test_draw_hash_forms.py`: the renderer interface's contract, the lowering of the game's state to it, the call trace of the files moved onto it, and the draw hash's forms (no maps, no game);
+- `tools/test_assert_side_effects.py`: no assert hides a call the game needs;
+- `tools/test_clips_vaapi.py`: the clips' VAAPI encoder against a stand-in for libva;
+- `tools/test_opensauce_initc.py` and `tools/test_bgfx_backend_order.py`: OpenSauce's init.txt reading and the order bgfx tries its backends in;
 - `tools/test_port_config.py`: the settings' table and `config.toml` handling, for every kind of build (it stopped compiling once without anyone seeing).
 
-A new test goes in only when it guards against a break that has really happened and could happen again. Fuzz looks for new crashes every night, on `main`, never on someone else's pull request.
+A new test goes in only when it guards against a break that has really happened and could happen again.
+
+## What isn't in CI
+
+- **Fuzz** runs in CI only. A pull request replays the saved inputs; `fuzz.yml` looks for new crashes every night, on `main`, never on someone else's pull request. Nobody has to run it by hand.
+- **Determinism** (`tools/test_determinism.py`, a recorded Blood Gulch game replayed) needs maps. Maps never go into CI, a cache or an artifact, so no CI job runs it. It runs on a machine that has the maps, as part of the safety net below, and a pull request doesn't have to show it.
+- **Draw hashes** (`tools/draw_hash.py`) and the renderer gate and picture checks are for changes to the shared renderer core only: [renderer-gate.md](renderer-gate.md). They need maps too, so they run by hand.
+- **Pull request text** is a few lines: what changed and how it was tested.
 
 ## Shared steps and caches
 
@@ -53,7 +67,7 @@ A new test goes in only when it guards against a break that has really happened 
 
 ## The safety net (cleanups)
 
-A cleanup (dead code taken out, loaders made one, settings merged, text changed, files moved) should change nothing it doesn't mean to. `tools/safety_net.py` checks that on your own machine (macOS or Linux), in one command:
+A big cleanup (dead code taken out, loaders made one, settings merged, text changed, files moved) should change nothing it doesn't mean to. `tools/safety_net.py` checks that on your own machine (macOS or Linux), in one command. It is for cleanups that touch a lot, not something every pull request runs:
 
     HALO_DATA_ROOT_SCRIPT=~/halo-maps/new-data-root.sh python3 tools/safety_net.py --maps-mcc <MCC>/halo1/maps
 

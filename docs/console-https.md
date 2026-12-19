@@ -139,9 +139,10 @@ workflow after each renewal of the site's certificate.
 
 ### Making the pin keys
 
-The keys in `console_pins_key.h` are zero until this is done. A build with
-no key takes no pin document and keeps to its built-in pins and the
-backstop.
+`console_pins_key.h` holds the primary and recovery public keys now, so a
+build takes pin documents. These steps make a new pair, if one is ever lost
+or leaked. A build whose keys are all zero takes no pin document and keeps to
+its built-in pins and the backstop.
 
 1. On a computer that stays offline, with OpenSSL 3:
    `python3 tools/console_pins.py keygen --out console-pins-primary.pem`
