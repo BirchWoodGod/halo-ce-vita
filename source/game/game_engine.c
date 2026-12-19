@@ -5318,9 +5318,11 @@ void game_engine_vehicle_home_forget(
 }
 #endif
 
-/* port: Halo PC's countdown of a time limit's end. Each local player's
-HUD messages get a line when twenty, fifteen and ten minutes are left, at
-each whole minute from five down to one, and with thirty seconds left, then at each whole second from
+/* port: Halo PC's countdown of a time limit's end, on a Custom Edition or
+Halo PC map alone (the Xbox game had no time limit: its maps, Stubbs' and
+CE+ Xbox's show nothing). Each local player's HUD messages get a line when twenty,
+fifteen and ten minutes are left, at each whole minute from five down to
+one, and with thirty seconds left, then at each whole second from
 GAME_ENGINE_TIME_REMAINING_SECONDS down to one, " :05 Remaining": the game's
 time string and multiplayer_game_text's " Remaining" (189), as Custom
 Edition and MCC show them. Every machine counts from the game time it has,
@@ -5347,7 +5349,7 @@ static void game_engine_update_time_remaining(
 	long left = game_engine_time_limit_ticks_left();
 	long second;
 
-	if (left == NONE || game_engine_globals.postgame_state != game_engine_mode_active)
+	if (left == NONE || game_engine_globals.postgame_state != game_engine_mode_active || !CACHE_FILE_TAGS_ARE_CE())
 	{
 		game_engine_time_remaining_second = NONE;
 		return;
@@ -5363,8 +5365,10 @@ static void game_engine_update_time_remaining(
 		wchar_t time_string[32];
 		wchar_t message[64];
 		long string_list_index = tag_loaded('ustr', "ui\\multiplayer_game_text");
-		wchar_t *remaining_string = string_list_index != NONE ?
-			unicode_string_list_get_string(string_list_index, 189) : L"";
+		/* (Halo PC's words where a map's list has no string 189) */
+		wchar_t *remaining_string = string_list_index != NONE &&
+			unicode_string_list_definition_get(string_list_index)->strings.count > 189 ?
+			unicode_string_list_get_string(string_list_index, 189) : L" Remaining";
 		struct data_iterator iterator;
 		struct player_datum *player;
 
