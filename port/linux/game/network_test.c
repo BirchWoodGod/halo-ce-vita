@@ -2230,6 +2230,33 @@ static void network_test_melee(
 }
 
 #ifdef HALO_GAME_BROWSER
+/* debug.network_test_kill's kill, credited to the player: the game's own (its
+falling damage, killing at once), or with a level whose globals have none
+(a Halo 2 level made in memory), the first damage effect killing at once */
+static void network_test_kill(
+	long unit_index,
+	long player_index)
+{
+	struct tag_iterator tags;
+	struct damage_data damage;
+	struct player_datum *player = player_get(player_index);
+	long damage_index;
+
+	damage_kill_object_for_player(unit_index, player_index);
+	if (TEST_FLAG(object_get(unit_index)->object.damage_flags, _object_dead_bit))
+		return;
+	tag_iterator_new(&tags, 'jpt!');
+	if ((damage_index = tag_iterator_next(&tags)) == NONE)
+		return;
+	damage_data_new(&damage, damage_index);
+	damage.scale = 1.0f;
+	SET_FLAG(damage.flags, _damage_kill_instantly_bit, TRUE);
+	damage.owner_player_index = player_index;
+	damage.owner_object_index = player->unit_index;
+	damage.owner_team_index = (short)player->team_index;
+	object_cause_damage(&damage, unit_index, NONE, NONE, NONE, NULL);
+}
+
 /* debug.network_test_password: the host's game's password, as Server Setup's
 PASSWORD sets it (its invite link a locked one); a joining machine's, typed
 as the password dialog would once its locked invite asks for it
@@ -2818,7 +2845,7 @@ void network_test_update(
 			{
 				/* killed by the first player: a kill that scores */
 				platform_log("network test: the first player kills the last");
-				damage_kill_object_for_player(last->unit_index, first_index);
+				network_test_kill(last->unit_index, first_index);
 				/* and picks up a weapon lying about, and two grenades of each kind */
 				{
 					struct object_iterator objects;

@@ -1744,7 +1744,7 @@ void distributed_send(
 	word size,
 	short destination)
 {
-	if (distributed_held_back(type))
+	HALO2(if (type == _distributed_message_h2_dual_wield && destination == _distributed_to_host_reliably && getenv("HALO_H2_DUAL_WIELD_LOG")) platform_log("h2 dual wield: to the host, %d bytes%s", (int)size, distributed_held_back(type) ? " (held back)" : "");) if (distributed_held_back(type))
 		return;
 	distributed_fill_header(message, type, count, size); WIRE_MESSAGE_OUT(message, size);
 	switch (destination)
@@ -6286,7 +6286,7 @@ static void distributed_handle_message(
 			net_monitor_warning(_net_monitor_mcc, header.type, size);
 		return;
 	}
-	/* (a kind this build does not know: dropped before anything reads it) */
+	HALO2(if (header.type == _distributed_message_h2_dual_wield && getenv("HALO_H2_DUAL_WIELD_LOG")) platform_log("h2 dual wield: a message of %d entries, %d bytes, from machine %ld", (int)header.count, (int)size, machine_index);) /* (a kind this build does not know: dropped before anything reads it) */
 	if (!distributed_kind_known(header.type))
 	{
 		net_monitor_warning(_net_monitor_unknown_kind, header.type, size);

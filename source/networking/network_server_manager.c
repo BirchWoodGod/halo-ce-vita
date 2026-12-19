@@ -5108,8 +5108,17 @@ word network_game_server_get_datagram_port(
 {
 	long index = (long)(client_machine - server->client_machines);
 
-	return index >= 0 && index < MAXIMUM_NETWORK_MACHINE_COUNT ?
-		network_game_server_client_machine_datagram_ports[index] : 0;
+	if (index < 0 || index >= MAXIMUM_NETWORK_MACHINE_COUNT)
+		return 0;
+	/* (a copy on this computer's loopback, 127/8, whose port isn't proven
+	yet: the port it is proving, not the client port, which another copy
+	here holds; nothing from elsewhere has such an address) */
+	if (!network_game_server_client_machine_datagram_ports[index] &&
+		(network_game_server_client_machine_addresses[index] >> 24) == 127)
+	{
+		return network_game_server_datagram_port_moves[index].candidate_port;
+	}
+	return network_game_server_client_machine_datagram_ports[index];
 }
 
 boolean network_game_server_game_can_start(
