@@ -1242,8 +1242,8 @@ player's unit is kept 2 units behind the eye each pass, out of the view
 (its arm and body were in the frame; HALO_H2_VIEW_PLAYER=stay leaves it).
 HALO_H2_VIEW_PLAYER=watch:<n>: the camera instead follows player n's unit (n counted
 in the players' table)
-(a joined client's view of another player), x y z then its offset from the
-unit, the camera facing it; the local player left where it is.
+(a joined client's view of another player), x y z then where it stands from the
+unit (ahead along its facing, to its left, up), the camera facing it; the local player left where it is.
 Halo 2 mode only, main menu scene and levels alike) */
 static void halo2_mode_view_hold(void)
 {
@@ -1295,7 +1295,14 @@ static void halo2_mode_view_hold(void)
 				said = game_time_get() / 300;
 				platform_log("h2 view: watching player %d at %.3f %.3f %.3f", watched, center.x, center.y, center.z - 0.6f);
 			}
-			at.x = center.x + x, at.y = center.y + y, at.z = center.z + z;
+			{
+				/* (x ahead of the unit along its facing, y to its left, z up) */
+				real_vector3d const *ahead = &object->object.forward;
+				float flat = sqrtf(ahead->i * ahead->i + ahead->j * ahead->j);
+				float fi = flat > 0.01f ? ahead->i / flat : 1.0f, fj = flat > 0.01f ? ahead->j / flat : 0.0f;
+
+				at.x = center.x + x * fi - y * fj, at.y = center.y + x * fj + y * fi, at.z = center.z + z;
+			}
 			forward.i = center.x - at.x, forward.j = center.y - at.y, forward.k = center.z - at.z;
 			length = sqrtf(forward.i * forward.i + forward.j * forward.j + forward.k * forward.k);
 			if (length < 0.01f)
