@@ -426,6 +426,7 @@ port/linux/host/server_conduct.c                                    server      
 port/linux/host/server_config.c                                     server            director
 port/linux/host/server_gamespy.c                                    server            director
 port/linux/host/server_gametype_variant.c                           server            director
+port/linux/host/server_identity.c                                   server            director
 port/linux/host/server_input.c                                      server            server-host
 port/linux/host/server_matchmaking.c                                server            director
 port/linux/host/server_moderation.c                                 server            director
@@ -670,6 +671,9 @@ server/platform/server_control.c                                    server      
 
 # server/platform/server_events.c
 server/platform/server_events.c                                     server            server-platform
+
+# server/platform/server_joins.c
+server/platform/server_joins.c                                      server            server-platform
 
 # server/platform/server_roles.c
 server/platform/server_roles.c                                      server            server-platform

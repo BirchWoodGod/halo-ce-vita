@@ -319,6 +319,10 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 	{ "welcome_everyone", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_WELCOME_EVERYONE",
 		"The welcome reaches every player: Custom Edition and OpenCE players too (ce_welcome and "
 		"opence_welcome_text take its place for theirs when set)" },
+	{ "join_history", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_JOIN_HISTORY",
+		"Keep each join (name, hardware id, address, client) in join_history.txt, for sv_history" },
+	{ "join_history_days", SERVER_FIELD_INTEGER, 1, 365, "HALO_DEDICATED_JOIN_HISTORY_DAYS",
+		"Days a join is kept in join_history.txt" },
 	{ "combat_log", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_COMBAT_LOG",
 		"Write logs/combat.log: each kill, each player's minute, the server's refusals (private: it keeps addresses)" },
 	{ "combat_log_days", SERVER_FIELD_INTEGER, 0, 3650, "HALO_DEDICATED_COMBAT_LOG_DAYS",
@@ -388,6 +392,12 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 		"Refuse a reported explosion's hit unless it went off on the path of that player's projectile" },
 	{ "hit_melee_check", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_HIT_MELEE_CHECK",
 		"Judge a melee blow from behind by where the server has the striker, not where the client says" },
+	{ "team_damage_kick", SERVER_FIELD_INTEGER, 0, SERVER_SETTINGS_MAXIMUM_TEAM_DAMAGE_KICK,
+		"HALO_DEDICATED_TEAM_DAMAGE_KICK", "Hits on teammates in a game that kick a player, warned one short of it; "
+		"a second kick in a day bans for 30 minutes (0: off)" },
+	{ "reserved_names", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_RESERVED_NAMES",
+		"Refuse names that pass for the server's: BOT or SERVER as a word, its bots' names, its own name, "
+		"reserved_names.txt's" },
 };
 
 /* ---------- private code */

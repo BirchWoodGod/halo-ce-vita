@@ -9185,9 +9185,9 @@ long game_engine_remap_weapon(
 	which the Xbox's maps have unfinished: neither is a multiplayer weapon.
 	The Xbox's maps only: on a Halo PC map the flamethrower is one, and HaloMD
 	maps put weapons of their own in those slots, such as Halo 2's battle
-	rifle; and the Shadowrun prototype's maps, whose slots hold its own, as
-	R6's flechette pistol) */
-	if (!CACHE_FILE_TAGS_ARE_CE() && !shadowrun_mode_active() &&
+	rifle; MCC maps too, such as the Aerial pack's chaingun; and the Shadowrun
+	prototype's maps, whose slots hold its own, as R6's flechette pistol) */
+	if (!CACHE_FILE_TAGS_ARE_CE() && !mcc_cache_tags_loaded() && !shadowrun_mode_active() &&
 		(weapon_list_index == _weapon_list_flamethrower || weapon_list_index == _weapon_list_gravity_rifle))
 		weapon_list_index = _weapon_list_rocket_launcher;
 

@@ -1452,6 +1452,18 @@ static struct
 } host_looping_sounds[MAXIMUM_LOOPING_SOUNDS];
 static short host_looping_sound_count;
 
+/* client: the looping sounds that play once (a cutscene's music or
+dialogue: fake impulse ones) the host's events started here. One that is no
+longer playing here has played out, but the host's copy can play on longer
+(a dedicated server, which renders no sound, never finishes it), and its
+resends would start it again from the beginning, over and over. The host's
+stop forgets it, so the scripts can start it again. */
+static struct
+{
+	long definition_indices[MAXIMUM_LOOPING_SOUNDS];
+	short count;
+} client_looping_sounds;
+
 static void host_send_object_names(
 	void)
 {
@@ -1862,6 +1874,43 @@ static void client_apply_scenery_animation(
 		scenery_animation_start_at_frame(scenery_index, event->tag_index, animation->name, event->frame);
 }
 
+/* index of the looping sound in client_looping_sounds, or NONE */
+static short client_looping_sound_find(
+	long definition_index)
+{
+	short index;
+
+	for (index = 0; index < client_looping_sounds.count; index++)
+	{
+		if (client_looping_sounds.definition_indices[index] == definition_index)
+			return index;
+	}
+	return NONE;
+}
+
+static void client_looping_sound_started(
+	long definition_index)
+{
+	struct looping_sound_definition *definition = looping_sound_definition_get(definition_index);
+
+	if (TEST_FLAG(definition->flags, _looping_sound_fake_impulse_sound_bit) &&
+		definition->runtime_scripting_sound_index != NONE &&
+		client_looping_sound_find(definition_index) == NONE &&
+		client_looping_sounds.count < MAXIMUM_LOOPING_SOUNDS)
+	{
+		client_looping_sounds.definition_indices[client_looping_sounds.count++] = definition_index;
+	}
+}
+
+static void client_looping_sound_forget(
+	long definition_index)
+{
+	short index = client_looping_sound_find(definition_index);
+
+	if (index != NONE)
+		client_looping_sounds.definition_indices[index] = client_looping_sounds.definition_indices[--client_looping_sounds.count];
+}
+
 static void client_apply_sound(
 	struct distributed_coop_event const *event)
 {
@@ -1880,16 +1929,22 @@ static void client_apply_sound(
 		}
 		break;
 	case _coop_sound_looping_start:
-		/* a resent sound that is already playing here is left alone */
+		/* a resent sound that is already playing here is left alone, and so
+		is one that has played out here (client_looping_sounds) */
 		if (distributed_tag_of_group(event->tag_index, LOOPING_SOUND_DEFINITION_TAG) &&
-			looping_sound_definition_get(event->tag_index)->runtime_scripting_sound_index == NONE)
+			looping_sound_definition_get(event->tag_index)->runtime_scripting_sound_index == NONE &&
+			client_looping_sound_find(event->tag_index) == NONE)
 		{
 			scripted_looping_sound_start(event->tag_index, object_index, scale);
+			client_looping_sound_started(event->tag_index);
 		}
 		break;
 	case _coop_sound_looping_stop:
 		if (distributed_tag_of_group(event->tag_index, LOOPING_SOUND_DEFINITION_TAG))
+		{
+			client_looping_sound_forget(event->tag_index);
 			scripted_looping_sound_stop(event->tag_index);
+		}
 		break;
 	default:
 		break;
@@ -2175,6 +2230,7 @@ void network_coop_new_game(
 	csmemset(&players_vitality, 0, sizeof(players_vitality));
 	host_attachment_count = 0;
 	host_looping_sound_count = 0;
+	client_looping_sounds.count = 0;
 	host_hud_state.objective = NONE;
 	host_hud_state.nav_point_count = 0;
 	skip_vote_clear();
@@ -2476,6 +2532,25 @@ static void send_nav_point(
 	event->reals[0] = vertical_offset;
 }
 
+/* host: whether a nav point is on an object that is gone or dead, which a
+player's HUD drops (hud_update_nav_point_local_player). It is kept, not
+forgotten: the list is outside the checkpoint, and a revert brings the
+object back with the script that marked it already past. */
+static boolean host_nav_point_object_dead(
+	short index)
+{
+	struct object_datum *object;
+
+	if (host_hud_state.nav_points[index].kind != _coop_nav_point_team_object &&
+		host_hud_state.nav_points[index].kind != _coop_nav_point_unit_object)
+	{
+		return FALSE;
+	}
+	object = object_try_and_get(host_hud_state.nav_points[index].marker);
+
+	return !object || TEST_FLAG(object->object.damage_flags, _object_dead_bit);
+}
+
 void network_coop_note_nav_point(
 	short kind,
 	short nav_index,
@@ -2504,9 +2579,19 @@ void network_coop_note_nav_point(
 	}
 	if (index == host_hud_state.nav_point_count)
 	{
+		/* (full: one on a dead object makes way, the dead kept but never sent) */
 		if (index == MAXIMUM_NAV_POINTS)
-			return;
-		host_hud_state.nav_point_count++;
+		{
+			for (index = 0; index < host_hud_state.nav_point_count && !host_nav_point_object_dead(index); index++)
+			{
+			}
+			if (index == host_hud_state.nav_point_count)
+				return;
+		}
+		else
+		{
+			host_hud_state.nav_point_count++;
+		}
 	}
 	host_hud_state.nav_points[index].kind = kind;
 	host_hud_state.nav_points[index].nav_index = nav_index;
@@ -2536,6 +2621,11 @@ static void host_send_hud_state(
 	}
 	for (index = 0; index < host_hud_state.nav_point_count; index++)
 	{
+		/* (not one on a dead object: a script rarely takes one off a dead
+		enemy, and resent, it flashed up on every client until the client
+		dropped it again) */
+		if (host_nav_point_object_dead(index))
+			continue;
 		send_nav_point(host_hud_state.nav_points[index].kind, host_hud_state.nav_points[index].nav_index,
 			host_hud_state.nav_points[index].target, host_hud_state.nav_points[index].marker,
 			host_hud_state.nav_points[index].vertical_offset);

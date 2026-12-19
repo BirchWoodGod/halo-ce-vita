@@ -116,6 +116,9 @@ void opensauce_maps_set_online_hosting(int on);
 #ifdef HALO_SERVER
 /* (the shared ban lists', server_bans.h) */
 void server_bans_set_sharing(int sharing);
+/* (the join history's) */
+#include "server_identity.h"
+#include "server_joins.h"
 #endif
 /* (the limit on machines of one address, port/linux/game/network_distributed.c) */
 void network_distributed_set_address_limit(long maximum);
@@ -853,6 +856,12 @@ static void initialize(
 			on = settings.set[SERVER_SETTING_BAN_SHARE] && settings.values[SERVER_SETTING_BAN_SHARE];
 		server_bans_set_sharing(on);
 	}
+	/* each join kept (join_history.txt): off unless set; its lines 90 days
+	unless set */
+	server_identity_set_join_history(
+		setting_flag("HALO_DEDICATED_JOIN_HISTORY", &settings, SERVER_SETTING_JOIN_HISTORY, FALSE),
+		setting_number("HALO_DEDICATED_JOIN_HISTORY_DAYS", &settings, SERVER_SETTING_JOIN_HISTORY_DAYS,
+			SERVER_JOINS_DEFAULT_DAYS));
 #endif
 #ifdef HALO_PORT_VOICE
 	/* voice chat: off unless set (relaying costs the server's upload); once
@@ -911,15 +920,27 @@ static void initialize(
 		}
 	}
 #endif
-	/* the betrayal and AFK limits (server_conduct.h): off unless set */
+	/* the reserved names (server_commands.c): on unless set off */
+	server_commands_set_reserved_names(setting_flag("HALO_DEDICATED_RESERVED_NAMES", &settings,
+		SERVER_SETTING_RESERVED_NAMES, TRUE));
+	if (!server_commands_reserved_names())
+		error(_error_silent, "dedicated: names that pass for the server's are let in (reserved_names is off)");
+	/* the betrayal, team damage and AFK limits (server_conduct.h): off unless set */
 	{
 		long betrayals = setting_number("HALO_DEDICATED_BETRAYAL_KICK", &settings, SERVER_SETTING_BETRAYAL_KICK, 0);
 		long minutes = setting_number("HALO_DEDICATED_AFK_KICK_MINUTES", &settings, SERVER_SETTING_AFK_KICK_MINUTES, 0);
+		long team_hits = setting_number("HALO_DEDICATED_TEAM_DAMAGE_KICK", &settings, SERVER_SETTING_TEAM_DAMAGE_KICK, 0);
 
 		server_conduct_set_betrayal_limit((int)PIN(betrayals, 0, SERVER_SETTINGS_MAXIMUM_BETRAYAL_KICK));
 		server_conduct_set_afk_minutes((int)PIN(minutes, 0, SERVER_SETTINGS_MAXIMUM_AFK_KICK_MINUTES));
+		server_conduct_set_team_damage_limit((int)PIN(team_hits, 0, SERVER_SETTINGS_MAXIMUM_TEAM_DAMAGE_KICK));
 		if (server_conduct_betrayal_limit())
 			error(_error_silent, "dedicated: a player is kicked after %d betrayals in a game", server_conduct_betrayal_limit());
+		if (server_conduct_team_damage_limit())
+		{
+			error(_error_silent, "dedicated: a player is kicked after %d hits on teammates in a game",
+				server_conduct_team_damage_limit());
+		}
 		if (server_conduct_afk_minutes())
 		{
 			error(_error_silent, "dedicated: a player is kicked after %d minutes without input in a game",

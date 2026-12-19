@@ -96,6 +96,9 @@ void server_combat_damage(long object_index, long definition_index, long owner_p
 	short category, int area_of_effect, int headshot, float amount, int killing);
 void server_combat_shots(long owner_object_index, long weapon_definition_index, short count);
 void server_combat_player_killed(long killing_player_index, long dead_player_index, int friendly_fire);
+/* (port/linux/host/server_conduct.c) a hit counted against the team damage
+limit when it is a teammate's */
+void server_conduct_team_damage(long owner_player_index, long victim_object_index);
 #endif
 
 /* ---------- constants */
@@ -1120,6 +1123,8 @@ void game_events_damage(
 #ifdef HALO_SERVER
 	server_combat_damage(object_index, definition_index, owner_player_index, owner_object_index, category,
 		area_of_effect, headshot, amount, killing);
+	if (amount > 0.0f)
+		server_conduct_team_damage(owner_player_index, object_index);
 #endif
 	if (!game_events.recording)
 		return;

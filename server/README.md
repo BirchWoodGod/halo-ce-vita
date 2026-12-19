@@ -111,8 +111,8 @@ ready image, `ghcr.io/chupathingyce/server`: see
   default, `HALO_NET_HIT_LINE_OF_SIGHT`), lobby requests past a burst of 32 and 16
   a second from one machine, and more than 8 machines from one internet
   address (`HALO_DEDICATED_MAX_MACHINES_PER_ADDRESS`). Moderators see the
-  refusals with `sv_evidence`. Betrayal and AFK kicks are there too, off
-  unless set ([docs/moderation.md](docs/moderation.md#betrayal-and-afk-limits)).
+  refusals with `sv_evidence`. Betrayal, team damage and AFK kicks are there too, off
+  unless set ([docs/moderation.md](docs/moderation.md#betrayal-team-damage-and-afk-limits)).
 - Has moderators, admins and owners of its own, with accounts, a second
   factor, in-game moderation and an audit file
   ([docs/moderation.md](docs/moderation.md)).

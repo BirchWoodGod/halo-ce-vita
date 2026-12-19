@@ -376,6 +376,11 @@ enum
 	ce_welcome and opence_welcome_text in its place for theirs when set
 	(port/linux/game/chat.h): off unless set */
 	SERVER_SETTING_WELCOME_EVERYONE,
+	/* each join kept in join_history.txt, with the machine's hardware id
+	and address (server_joins.h): off unless set; and how many days a line
+	is kept */
+	SERVER_SETTING_JOIN_HISTORY,
+	SERVER_SETTING_JOIN_HISTORY_DAYS,
 	/* the combat log (server_combat.h, server/docs/combat.md): written at
 	all (on unless set off), and the days its files are kept */
 	SERVER_SETTING_COMBAT_LOG,
@@ -417,6 +422,12 @@ enum
 	SERVER_SETTING_HIT_AIM_CONE,
 	SERVER_SETTING_HIT_EXPLOSION_CHECK,
 	SERVER_SETTING_HIT_MELEE_CHECK,
+	/* hits on teammates in a game that kick a player (server_conduct.h):
+	off unless set */
+	SERVER_SETTING_TEAM_DAMAGE_KICK,
+	/* names that are the server's refused at join (server_commands.c's
+	reserved names): on unless set off */
+	SERVER_SETTING_RESERVED_NAMES,
 	SERVER_SETTINGS,
 	/* a game's players, at most (halo_port_limits.h's) */
 	SERVER_SETTINGS_MAXIMUM_PLAYERS = 128,
@@ -429,6 +440,8 @@ enum
 	/* (conduct_rules.h's CONDUCT_MAXIMUM_BETRAYALS, CONDUCT_MAXIMUM_AFK_MINUTES) */
 	SERVER_SETTINGS_MAXIMUM_BETRAYAL_KICK = 100,
 	SERVER_SETTINGS_MAXIMUM_AFK_KICK_MINUTES = 120,
+	/* (conduct_rules.h's CONDUCT_MAXIMUM_TEAM_HITS) */
+	SERVER_SETTINGS_MAXIMUM_TEAM_DAMAGE_KICK = 1000,
 	/* a welcome's characters, at most (a reason's: command_line.h) */
 	SERVER_SETTINGS_WELCOME_SIZE = 128,
 	/* a Custom Edition welcome's characters, at most (its chat line's) */
