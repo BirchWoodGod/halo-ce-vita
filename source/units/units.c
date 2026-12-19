@@ -715,11 +715,11 @@ symbols in this file:
 #include "halo_perf_log.h" /* port: console.perf_log */
 #ifdef HALO_GAME_BROWSER
 #include "host_rules.h" /* port: network.air_turn_aim */
+#endif
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
 #include "shadowrun_grapple.h" /* port: port/linux/game/shadowrun_grapple.c */
 #include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
-#endif
 
 /* port: the control and animation impulses the host's actors give their
 units go to the clients' copies (port/linux/game/network_actors.c) */
