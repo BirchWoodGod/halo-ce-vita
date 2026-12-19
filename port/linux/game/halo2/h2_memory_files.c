@@ -97,7 +97,8 @@ static int xbox_path(char const *path)
 
 /* a player's own file, which is kept on disk as any game keeps a player's
 progress: a profile's (the u: drive) Halo 2 campaign progress and saved
-game (h2_progress.c's campaign_h2.txt, h2_port_stubs.c's savegame_h2.bin
+game (h2_progress.c's campaign_h2.txt, h2_port_stubs.c's savegame_h2.bin and
+halo2_profile.txt, the player's Halo 2 profile
 - the game's state, not a made level) */
 static int player_file(char const *path)
 {
@@ -106,7 +107,8 @@ static int player_file(char const *path)
 	if (slash > last)
 		last = slash;
 	last = last ? last + 1 : path;
-	return (path[0] == 'u' || path[0] == 'U') && (!strcasecmp(last, "campaign_h2.txt") || !strcasecmp(last, "savegame_h2.bin"));
+	return (path[0] == 'u' || path[0] == 'U') && (!strcasecmp(last, "campaign_h2.txt") || !strcasecmp(last, "savegame_h2.bin") ||
+		!strcasecmp(last, "halo2_profile.txt"));
 }
 
 static char *fold(char const *path)

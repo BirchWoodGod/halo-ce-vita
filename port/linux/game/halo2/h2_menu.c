@@ -3863,6 +3863,15 @@ static void h2_menu_campaign_refresh(short screen)
 static void h2_menu_open(short screen)
 {
 	h2_menu_campaign_refresh(screen);
+	/* (Player Profiles with no profile yet, a new install: one made as the
+	game's Settings makes it, menu_functions.c, so the Halo 2 profile its
+	Appearance sets is kept) */
+	if (screen == H2_MENU_SCREEN_PLAYER && player_models_first_profile() == NONE)
+	{
+		boolean pc_menu_profile_edit_begin(void);
+
+		pc_menu_profile_edit_begin();
+	}
 	if (h2_menu.depth < H2_MENU_STACK && (h2_menu.file->screens[screen].item_count > 0 ||
 		(screen == H2_MENU_SCREEN_KEYBOARD && h2_menu.file->key_count > 0) || screen == H2_MENU_SCREEN_ERROR ||
 		screen == H2_MENU_SCREEN_BROWSER || screen == H2_MENU_SCREEN_SQUAD_BROWSER || (screen == H2_MENU_SCREEN_ABOUT && h2_menu.file->screens[screen].name[0])))

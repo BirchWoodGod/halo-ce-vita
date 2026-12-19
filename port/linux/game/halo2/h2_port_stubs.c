@@ -269,19 +269,83 @@ boolean game_state_persistent_storage_exists(void)
 	return TRUE;
 }
 
-/* (Ark's player profiles: the Halo 2 emblem a profile keeps - not kept yet) */
+#include "saved games/player_profile.h"
+
+/* ---- the player's Halo 2 profile (halo2_profile.txt in the profile's folder)
+
+A player has one profile, the game's, under their one Delta identity; its
+Halo 2 side - the Spartan or Elite, the armour colours and the emblem, as
+the Appearance screen sets them - is kept beside it in a small text file
+of its own, on this machine, online or not. A profile with no file yet
+has none: h2_emblem.c then starts from the profile's own name and colour
+and writes the file at the first change. */
+
+static boolean h2_profile_path(long player_profile_index, char *path, size_t size)
+{
+	char directory[256];
+	size_t length;
+
+	directory[0] = 0;
+	if (player_profile_index == NONE || !player_profile_get_enclosing_directory_path(player_profile_index, directory) ||
+		!directory[0])
+	{
+		return FALSE;
+	}
+	length = strlen(directory);
+	snprintf(path, size, "%s%shalo2_profile.txt", directory,
+		directory[length - 1] == '\\' || directory[length - 1] == '/' ? "" : "/");
+	return TRUE;
+}
+
 boolean player_profile_emblem_get(long player_profile_index, byte *values)
 {
-	(void)player_profile_index;
-	(void)values;
-	return FALSE;
+	char path[300], line[160];
+	FILE *file;
+	boolean found = FALSE;
+
+	if (!h2_profile_path(player_profile_index, path, sizeof(path)) || !(file = fopen(path, "rb")))
+		return FALSE;
+	while (fgets(line, sizeof(line), file))
+	{
+		unsigned int v[8];
+		int k;
+
+		if (sscanf(line, "appearance %u %u %u %u %u %u %u %u", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6],
+			&v[7]) == 8)
+		{
+			for (k = 0; k < 8; k++)
+				values[k] = (byte)v[k];
+			found = TRUE;
+		}
+	}
+	fclose(file);
+	return found;
 }
 
 boolean player_profile_emblem_set(long player_profile_index, byte const *values)
 {
-	(void)player_profile_index;
-	(void)values;
-	return FALSE;
+	char path[300], name[64];
+	struct player_profile profile;
+	FILE *file;
+	int k;
+
+	if (!h2_profile_path(player_profile_index, path, sizeof(path)))
+		return FALSE;
+	/* (the name the Halo 2 profile was made with: the profile's own) */
+	name[0] = 0;
+	if (player_profile_get(player_profile_index, &profile))
+	{
+		for (k = 0; k < (int)sizeof(name) - 1 && k < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH && profile.player_name[k]; k++)
+			name[k] = profile.player_name[k] < 0x80 && profile.player_name[k] >= 0x20 ? (char)profile.player_name[k] : '?';
+		name[k] = 0;
+	}
+	if (!(file = fopen(path, "wb")))
+		return FALSE;
+	fprintf(file, "# Halo 2 profile\nname %s\nappearance %u %u %u %u %u %u %u %u\n", name, values[0], values[1], values[2],
+		values[3], values[4], values[5], values[6], values[7]);
+	fclose(file);
+	platform_log("halo2: the Halo 2 profile kept in %s", path);
+	return TRUE;
 }
 
 /* (Ark's scene_pack_ce.c: Custom Edition maps as scene packs - this mode builds
