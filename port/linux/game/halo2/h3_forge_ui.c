@@ -1234,8 +1234,17 @@ static void h3fu_load(void)
 			255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
 			255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
 		};
+		/* (its pixels from a copy in the heap: the bitmap's pixel field is an
+		Xbox address, which the program's own data has none of on 64-bit) */
+		unsigned char *pixels = malloc(sizeof(white));
 
-		h3fu.white = texture_new(4, 4, white);
+		h3fu.white = NULL;
+		if (pixels)
+		{
+			memcpy(pixels, white, sizeof(white));
+			h3fu.white = texture_new(4, 4, pixels);
+			free(pixels);
+		}
 	}
 	h3fu.loaded = h3fu.screens[H3_FORGE_UI_CREATE].read && h3fs.string_count > 0;
 	platform_log("h3 forge ui: %s: Halo 3's Forge screens %s (creation %d widgets, properties %d, budget %d; %ld strings, %d categories, %ld textures)",

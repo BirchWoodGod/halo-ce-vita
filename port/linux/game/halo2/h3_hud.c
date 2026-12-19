@@ -1092,8 +1092,17 @@ static void h3_hud_load(void)
 			255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
 			255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
 		};
+		/* (its pixels from a copy in the heap: the bitmap's pixel field is an
+		Xbox address, which the program's own data has none of on 64-bit) */
+		unsigned char *pixels = malloc(sizeof(white));
 
-		h3_hud.white = texture_new(4, 4, white);
+		h3_hud.white = NULL;
+		if (pixels)
+		{
+			memcpy(pixels, white, sizeof(white));
+			h3_hud.white = texture_new(4, 4, pixels);
+			free(pixels);
+		}
 	}
 	h3_hud.loaded = h3_hud.unit_definition != NONE;
 	platform_log("h3 hud: %s: %ld HUDs (%ld weapons'), %ld widgets, %ld bitmaps and texts%s", scenario + 3, h3_hud.definition_count,

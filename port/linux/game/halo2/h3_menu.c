@@ -3718,8 +3718,17 @@ static void h3m_load(void)
 			255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
 			255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
 		};
+		/* (its pixels from a copy in the heap: the bitmap's pixel field is an
+		Xbox address, which the program's own data has none of on 64-bit) */
+		unsigned char *pixels = malloc(sizeof(white));
 
-		h3m.white = texture_new(4, 4, white);
+		h3m.white = NULL;
+		if (pixels)
+		{
+			memcpy(pixels, white, sizeof(white));
+			h3m.white = texture_new(4, 4, pixels);
+			free(pixels);
+		}
 	}
 	h3m.loaded = h3m.screens[_h3m_screen_main].read && h3m.string_count > 0;
 	/* (menu round 24: the custom games lobby's first map The Pit, as a new profile's on the 360 - Xenia's lobby with a

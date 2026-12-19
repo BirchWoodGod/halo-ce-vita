@@ -1152,8 +1152,21 @@ static void sky_textures_make(void)
 			t[0] = t[1] = t[2] = (unsigned char)(v * 255.0f);
 			t[3] = 255;
 		}
-	h3s_sky.glow = sky_texture(H3S_GLOW, H3S_GLOW, glow);
-	h3s_sky.line = sky_texture(16, 4, line);
+	/* (each from a copy in the heap: the bitmap's pixel field is an Xbox
+	address, which the program's own data has none of on 64-bit) */
+	h3s_sky.glow = h3s_sky.line = NULL;
+	{
+		unsigned char *copy = malloc(sizeof(glow) > sizeof(line) ? sizeof(glow) : sizeof(line));
+
+		if (copy)
+		{
+			memcpy(copy, glow, sizeof(glow));
+			h3s_sky.glow = sky_texture(H3S_GLOW, H3S_GLOW, copy);
+			memcpy(copy, line, sizeof(line));
+			h3s_sky.line = sky_texture(16, 4, copy);
+			free(copy);
+		}
+	}
 	/* (the lightning's bitmap: its light times its alpha, added) */
 	if (h3s_bolt_read && h3s_bolt_read_width >= 4 && h3s_bolt_read_height >= 4 && h3s_bolt_read_width <= 1024 && h3s_bolt_read_height <= 1024)
 	{
