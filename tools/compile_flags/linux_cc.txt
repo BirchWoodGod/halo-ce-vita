@@ -1,5 +1,5 @@
 # linux_cc: $linux_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1380 units, 22 sets of flags (tools/compile_flags.py)
+# 1381 units, 22 sets of flags (tools/compile_flags.py)
 
 flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double -fcommon -fno-pic -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -freg-struct-return -fno-omit-frame-pointer -ffp-contract=off -O2 -g -fno-builtin-wcslen -fno-builtin-wcsnlen -fno-builtin-wcschr -fno-builtin-wcsrchr -fno-builtin-wcscmp -fno-builtin-wcsncmp -fno-builtin-wcscpy -fno-builtin-wcsncpy -fno-builtin-wcscat -fno-builtin-wcsncat -fno-builtin-wmemchr -fno-builtin-wmemcmp -fno-builtin-wmemcpy -fno-builtin-wmemmove -fno-builtin-wmemset -march=x86-64 --sysroot=build/linux/third_party/sysroot -isystem build/linux/third_party/SDL3/include -fstack-protector-strong -DHALO_GAME_BROWSER -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_MODS -DHALO_COMPRESSED_MAPS -DHALO_BINK_FFMPEG -Ibuild/linux/ffmpeg/src -Ibuild/linux/ffmpeg/build -DHALO_CLIPS_VAAPI -Ibuild/linux/ffmpeg/va/include -DHALO_LUA -idirafter port/third_party/lua -DHALO_JOLT -std=gnu11 -DZSTD_DISABLE_ASM=1 -DZSTD_LEGACY_SUPPORT=0 -DZSTD_TRACE=0 -DDEBUGLEVEL=0 -w
   port/third_party/zstd/lib/common/debug.c -> build/linux/obj/port/third_party/zstd/lib/common/debug.o
@@ -455,6 +455,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/guide_record.c -> build/linux/obj/port/linux/game/guide_record.o
   port/linux/game/guide_workshop.c -> build/linux/obj/port/linux/game/guide_workshop.o
   port/linux/game/halt_screen.c -> build/linux/obj/port/linux/game/halt_screen.o
+  port/linux/game/headhunter.c -> build/linux/obj/port/linux/game/headhunter.o
   port/linux/game/hit_sound.c -> build/linux/obj/port/linux/game/hit_sound.o
   port/linux/game/host_evidence.c -> build/linux/obj/port/linux/game/host_evidence.o
   port/linux/game/host_rules.c -> build/linux/obj/port/linux/game/host_rules.o

@@ -162,6 +162,10 @@ file with a Slayer base can set `mode = "swat"` (or `"none"`), and one with
 any base but Bomb `hardcore = true`. Chupathingy players on a build without
 the modes are dropped from such a game with a notice, as from a Bomb game.
 
+Headhunter (King's) is `headhunter` and `team_headhunter`, or any King game
+type with `king.headhunter = true`; its objectives are `nav_points_in_view`.
+Every player joins it: a build without Headhunter plays it as King.
+
 Settings of the server's (`config.toml`, or their environment
 variables) tune them:
 

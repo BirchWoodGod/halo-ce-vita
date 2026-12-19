@@ -40,6 +40,8 @@ const struct server_builtin server_builtins[] =
 	{ "hc_ctf", SERVER_ENGINE_CTF },
 	{ "hc_oddball", SERVER_ENGINE_ODDBALL },
 	{ "hc_king", SERVER_ENGINE_KING },
+	{ "headhunter", SERVER_ENGINE_KING },
+	{ "team_headhunter", SERVER_ENGINE_KING },
 };
 
 const int server_builtin_count = (int)(sizeof(server_builtins) / sizeof(server_builtins[0]));
@@ -55,7 +57,7 @@ static const struct server_choice base_choices[] =
 	{ "team_king", 6 }, { "oddball", 7 }, { "team_oddball", 8 }, { "stalker", 9 }, { "accumulation", 10 },
 	{ "race", 11 }, { "team_race", 12 }, { "rally", 13 }, { "bomb", 14 }, { "grifball", 15 },
 	{ "grifball_open_pitch", 16 }, { "swat", 17 }, { "hardcore", 18 }, { "hc_ctf", 19 }, { "hc_oddball", 20 },
-	{ "hc_king", 21 },
+	{ "hc_king", 21 }, { "headhunter", 22 }, { "team_headhunter", 23 },
 };
 
 /* (the game modes layer's modes: network_rules.h's mode byte; those this
@@ -82,10 +84,11 @@ static const struct server_choice weapon_choices[] =
 	{ "needler", 9 },
 };
 
-/* (game_engine.c's goal_radar) */
+/* (game_engine.c's goal_radar; nav_points_in_view, Headhunter's, shows
+none on a build without it) */
 static const struct server_choice objectives_choices[] =
 {
-	{ "motion_tracker", 0 }, { "nav_points", 1 }, { "none", 2 },
+	{ "motion_tracker", 0 }, { "nav_points", 1 }, { "none", 2 }, { "nav_points_in_view", 3 },
 };
 
 static const struct server_choice radar_choices[] = { { "all", 0 }, { "friends", 1 }, { "none", 2 } };
@@ -218,6 +221,8 @@ const struct server_gametype_field server_gametype_fields[SERVER_GAMETYPE_FIELDS
 	{ "hardcore", BOOLEAN, 0, "Hardcore", "no motion tracker, no aim assist, a kill restores the killer" },
 	{ "vehicles.enemy_vehicle_entry", BOOLEAN, 0, "Enemy vehicle entry",
 		"an empty seat of a vehicle an opponent rides in may be taken (OpenCE 1.0.9's rule)" },
+	{ "king.headhunter", BOOLEAN, SERVER_ENGINE_KING, "Headhunter",
+		"the dead drop skulls; bring them to the hill to score" },
 };
 
 /* ---------- the settings file's */

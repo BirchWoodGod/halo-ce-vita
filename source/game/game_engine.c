@@ -636,6 +636,7 @@ boolean cache_file_tags_are_ce(void);
 #include "mcc_player.h"
 #include "mcc_ui_teams.h"
 #include "game_modes.h" /* port: the game modes layer (docs/modes.md) */
+#include "headhunter.h" /* port: port/linux/game/headhunter.c */
 #include "game_engine_playlist.h" /* port: the built-ins' builders */
 #include "shadowrun_layouts.h" /* port: port/linux/game/shadowrun_layouts.c */
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
@@ -751,6 +752,10 @@ enum goal_radar
 	_radar_motion_tracker = 0,
 	_radar_nav_point,
 	_radar_none,
+	/* port: nav points only while in view, with no arrow at the screen's
+	edge (Headhunter's hills; OpenCE's goal radar 3). A build without it
+	shows none, as for _radar_none */
+	_radar_nav_point_in_view,
 };
 
 enum game_engine_vehicles
@@ -6702,8 +6707,10 @@ short game_engine_player_get_custom_motion_sensor_positions(
 void game_engine_render_nav_points(
 	short local_player_index)
 {
+	/* port: and nav points in view only (Headhunter's hills) */
 	if (game_engine &&
-		global_variant.universal_variant.goal_radar == _radar_nav_point &&
+		(global_variant.universal_variant.goal_radar == _radar_nav_point ||
+			global_variant.universal_variant.goal_radar == _radar_nav_point_in_view) &&
 		local_player_index != NONE)
 	{
 		long player_index = local_player_get_player_index(local_player_index);
@@ -6729,11 +6736,16 @@ void game_engine_render_nav_points(
 							&global_goal[goal_index].position,
 							NONE);
 
-						custom_render_nav_point(
+						/* port: nav points in view only have no arrow at the
+						screen's edge, and Headhunter's skull falls back to
+						King's crown in a view whose HUD has no skull */
+						hud_render_nav_point(
 							local_player_index,
 							&global_goal[goal_index].position,
 							global_goal[goal_index].nav_index,
-							render_type);
+							render_type,
+							global_variant.universal_variant.goal_radar == _radar_nav_point_in_view,
+							headhunter_enabled() ? "crown_blue" : NULL);
 					}
 				}
 			}
@@ -8119,6 +8131,10 @@ struct game_variant *game_engine_get_variant_by_name(
 		result = *build_game_variant_hc_oddball(&temporary);
 	else if (csstrcmp(name, "hc_king") == 0)
 		result = *build_game_variant_hc_king(&temporary);
+	else if (csstrcmp(name, "headhunter") == 0)
+		result = *build_game_variant_headhunter(&temporary);
+	else if (csstrcmp(name, "team_headhunter") == 0)
+		result = *build_game_variant_team_headhunter(&temporary);
 #endif
 
 	*variant = result;
@@ -8310,6 +8326,43 @@ struct game_variant *build_game_variant_hc_king(
 {
 	return build_game_variant_hardcore_of(variant, build_game_variant_team_king, L"HC King");
 }
+
+/* (Headhunter: King of the Hill whose dead drop skulls to bring to a hill,
+port/linux/game/headhunter.c; its mode is the further options', its
+loadout and time limit the PC options': game_mode_builtin_options. Skulls to
+win, a hill that moves each minute, its nav point only while in view, and a
+5-second respawn, as OpenCE's built-ins have them; theirs play two hills at
+once, ours one: docs/modes.md) */
+static struct game_variant *build_game_variant_headhunter_of(
+	struct game_variant *variant,
+	struct game_variant *(*build)(struct game_variant *variant),
+	wchar_t const *name,
+	long skulls_to_win)
+{
+	struct game_variant result;
+
+	build(&result);
+	csmemset(result.human_readable_game_description, 0, sizeof(result.human_readable_game_description));
+	ustrncpy(result.human_readable_game_description, name, NUMBEROF(result.human_readable_game_description) - 1);
+	result.universal_variant.score_to_win = skulls_to_win;
+	result.universal_variant.goal_radar = _radar_nav_point_in_view;
+	result.universal_variant.respawn_time = 5 * TICKS_PER_SECOND;
+	result.game_engine_variant.king.moving_hill = TRUE;
+	*variant = result;
+	return variant;
+}
+
+struct game_variant *build_game_variant_headhunter(
+	struct game_variant *variant)
+{
+	return build_game_variant_headhunter_of(variant, build_game_variant_king, L"Headhunter", 25);
+}
+
+struct game_variant *build_game_variant_team_headhunter(
+	struct game_variant *variant)
+{
+	return build_game_variant_headhunter_of(variant, build_game_variant_team_king, L"Team Hunter", 50);
+}
 #endif
 
 void game_engine_variant_cleanup(
@@ -8464,8 +8517,8 @@ static void game_engine_predict_resources(
 	if (global_variant.game_engine_index == game_engine_oddball)
 		object_definition_predict(list_index_to_weapon_definition_index(_weapon_list_ball));
 #ifdef HALO_GAME_BROWSER
-	/* port: Bomb's bomb is the ball */
-	if (global_variant.game_engine_index == game_engine_bomb)
+	/* port: Bomb's bomb is the ball, and Headhunter's skulls are */
+	if (global_variant.game_engine_index == game_engine_bomb || headhunter_enabled())
 		object_definition_predict(list_index_to_weapon_definition_index(_weapon_list_ball));
 #endif
 
