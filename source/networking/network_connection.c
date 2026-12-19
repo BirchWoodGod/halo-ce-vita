@@ -363,6 +363,8 @@ static boolean network_connection_write_reliable(
 	struct network_connection *connection,
 	void const *message,
 	word buffer_size);
+static boolean network_connection_make_outgoing_queue(
+	struct network_connection *connection);
 static boolean network_connection_flush_reliable(
 	struct network_connection *connection);
 static void network_connection_flush_reliable_last(
@@ -1055,6 +1057,23 @@ static struct network_connection *network_connection_create_client_from_endpoint
 			network_connection_delete(connection);
 			return NULL;
 		}
+#ifdef HALO_CONSOLE_NETWORK_COOP
+		/* port: a console hosting co-op makes each machine's outgoing queue
+		as it joins, while the lobby has the memory: late in a level the
+		heap can be too full for it, and a send that had to wait then
+		dropped the game for everyone (The Pillar of Autumn's last
+		cutscene on a 64 MB Xbox). Without the room now, it is made when
+		first needed, as before */
+		{
+			extern boolean network_game_server_port_hosting_cooperative(void);
+
+			if (network_game_server_port_hosting_cooperative() &&
+				!network_connection_make_outgoing_queue(connection))
+			{
+				error(_error_silent, "no memory for a joining machine's outgoing queue yet");
+			}
+		}
+#endif
 		connection->reliable_address_valid =
 			get_endpoint_address(reliable_endpoint, &connection->reliable_address) == _transport_error_none;
 
@@ -1953,6 +1972,37 @@ boolean network_connection_idle(
 
 /* ---------- private code */
 
+/* the connection's outgoing queue, made if it has none: a few seconds of
+what a host sends a machine joining a game in progress. FALSE when there is
+no memory for it. On a console a heap too full for the whole queue (a 64 MB
+Xbox late in a co-op level) gives a smaller one, down to the size of a
+host's incoming queue for each machine: a game goes on with less room to
+wait in rather than dropping the machine at once */
+static boolean network_connection_make_outgoing_queue(
+	struct network_connection *connection)
+{
+	long size = NETWORK_CONNECTION_RELIABLE_QUEUE_SIZE;
+
+	if (connection->reliable_outgoing_queue)
+	{
+		return TRUE;
+	}
+	connection->reliable_outgoing_queue = circular_queue_new("outgoing-reliable", size);
+#ifdef HALO_PORT_CONSOLE_LIMITS
+	while (!connection->reliable_outgoing_queue && size > NETWORK_CONNECTION_CLIENT_QUEUE_SIZE)
+	{
+		size /= 2;
+		connection->reliable_outgoing_queue = circular_queue_new("outgoing-reliable", size);
+		if (connection->reliable_outgoing_queue)
+		{
+			error(_error_silent, "the reliable outgoing queue is %ld KB, all the memory had room for", size >> 10);
+		}
+	}
+#endif
+
+	return connection->reliable_outgoing_queue != NULL;
+}
+
 /* the message after what the stream has waiting; FALSE when the stream is
 lost (the caller closes the connection) */
 static boolean network_connection_write_reliable(
@@ -1994,17 +2044,9 @@ static boolean network_connection_write_reliable(
 
 	if (bytes_sent < buffer_size)
 	{
-		if (!connection->reliable_outgoing_queue)
+		if (!network_connection_make_outgoing_queue(connection))
 		{
-			/* a few seconds of what a host sends a machine joining a game in
-			progress */
-			connection->reliable_outgoing_queue = circular_queue_new(
-				"outgoing-reliable",
-				NETWORK_CONNECTION_RELIABLE_QUEUE_SIZE);
-			if (!connection->reliable_outgoing_queue)
-			{
-				return FALSE;
-			}
+			return FALSE;
 		}
 		if (!circular_queue_size(connection->reliable_outgoing_queue))
 		{
