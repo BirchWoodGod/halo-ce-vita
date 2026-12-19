@@ -85,6 +85,13 @@ boolean halo2_mode_multiplayer_map(char const *map_name);
 another title names it: 2 (Halo 2) when this build has Halo 2 mode and the
 player's Halo 2 files have it as a multiplayer map, else 0 */
 int halo2_mode_title_of_map(char const *map_name);
+/* (titles.c) whether this copy can play a game of title (2: Halo 2, with
+this build's Halo 2 mode and the player's files here) */
+int halo2_mode_title_playable(int title);
+/* a game of title picked in a game list, by its invite link or its address
+(host order; 0 for none): this copy started again in that title's mode to
+join it (launcher.c); FALSE when it can't be */
+boolean halo2_mode_switch_to_title(int title, char const *link, unsigned long address);
 
 /* (cache_files_windows.c) the header of the Halo 2 level map_name, prepared
 by its resolve (halo2_mode_map_path) and made in memory as it loads: no

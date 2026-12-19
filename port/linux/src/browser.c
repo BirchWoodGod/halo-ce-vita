@@ -56,6 +56,8 @@ with it under the lock.
 #include "identity.h"
 #include "networks_game.h"
 #include "titles.h"
+/* (port/linux/game/halo2_mode.c) whether this copy can play a game of that title */
+int halo2_mode_title_playable(int title);
 #endif
 
 #include <stdarg.h>
@@ -3322,8 +3324,20 @@ static int parse_game(char *line, struct browser_game *game)
 	}
 	/* (another title's game is closed to this copy, and its own title's
 	open, by what it says: its engine and capabilities, titles.h) */
-	game->version = (unsigned short)titles_version_for(game->version,
-		title_of_listed_game(game->engine, game->capabilities, game->version, game->map), title_current());
+	/* (and another title's game this copy can play is shown open, marked
+with its title: picking it starts the game again in that title's mode,
+	halo2_mode_switch_to_title) */
+	{
+		int title = title_of_listed_game(game->engine, game->capabilities, game->version, game->map);
+
+		if (title != title_current() && halo2_mode_title_playable(title))
+		{
+			game->title = (unsigned char)title;
+			game->version = (unsigned short)titles_version_for(game->version, title, title);
+		}
+		else
+			game->version = (unsigned short)titles_version_for(game->version, title, title_current());
+	}
 	/* (then an Xbox map pack's map's name and its pack's, printable ASCII:
 	the menus draw them as they are) */
 	if (count >= 21)

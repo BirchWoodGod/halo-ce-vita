@@ -3267,6 +3267,93 @@ int launcher_restart_to_setup(void)
 	return 1;
 }
 
+/* ---------- another title's game picked in a game list
+
+A game of another title this copy can play (Project Ark's Halo 2, with the
+player's Halo 2 files here: titles.h) is joined by starting the game again
+in that title's mode, which joins it once its menus are up: by its invite
+(HALO_TITLE_JOIN, p2p.c) or its address (HALO_CONNECT, direct_join.c). The
+mode this copy played goes with it (HALO_TITLE_RETURN), and once the player
+is back at the menus from that game, the game starts again in it
+(launcher_title_return). Its mode can't change in a running copy: the
+memory it lays out at start is the mode's. */
+static void title_restart(const char *mode)
+{
+	char path[PATH_SIZE], argument[64];
+
+	if (!executable_path(path, sizeof(path)))
+	{
+		platform_log("launcher: could not find the game's executable to start it again");
+		return;
+	}
+	closing_on_purpose();
+	snprintf(argument, sizeof(argument), "--mode=%s", mode[0] ? mode : "vanilla");
+#ifdef __linux__
+	if (update_start_in_place_with(path, argument))
+	{
+		platform_release_window();
+		exit(EXIT_SUCCESS);
+	}
+#endif
+	if (!update_launch_with(path, argument))
+	{
+		platform_log("launcher: could not start again in %s", argument + 7);
+		return;
+	}
+	platform_release_window();
+	exit(EXIT_SUCCESS);
+}
+
+int launcher_switch_title(const char *mode, const char *link, const char *address)
+{
+	const char *current = config_string("game.pack_menus");
+
+	if (!mode || !mode[0] || (!(link && link[0]) && !(address && address[0])))
+		return 0;
+	/* (the mode to come back to, once; a copy already switched keeps its
+	own) */
+	if (!getenv("HALO_TITLE_RETURN"))
+		setenv("HALO_TITLE_RETURN", current && current[0] ? current : "vanilla", 1);
+	setenv("HALO_PACK_MENUS", mode, 1);
+	if (link && link[0])
+		setenv("HALO_TITLE_JOIN", link, 1);
+	else
+		unsetenv("HALO_TITLE_JOIN");
+	if (address && address[0])
+		setenv("HALO_CONNECT", address, 1);
+	else
+		unsetenv("HALO_CONNECT");
+	platform_log("launcher: a game of another title: starting again in %s to join it", mode);
+	title_restart(mode);
+	return 0;
+}
+
+int launcher_title_switched(void)
+{
+	const char *back = getenv("HALO_TITLE_RETURN");
+
+	return back && back[0];
+}
+
+void launcher_title_return(void)
+{
+	char mode[64];
+	const char *back = getenv("HALO_TITLE_RETURN");
+
+	if (!back || !back[0])
+		return;
+	snprintf(mode, sizeof(mode), "%s", back);
+	unsetenv("HALO_TITLE_RETURN");
+	unsetenv("HALO_TITLE_JOIN");
+	unsetenv("HALO_CONNECT");
+	if (!strcmp(mode, "vanilla"))
+		unsetenv("HALO_PACK_MENUS");
+	else
+		setenv("HALO_PACK_MENUS", mode, 1);
+	platform_log("launcher: the other title's game is over: starting again in %s", mode);
+	title_restart(!strcmp(mode, "vanilla") ? "" : mode);
+}
+
 static void play(void)
 {
 	if (!mode_maps_ready(launcher.mode))

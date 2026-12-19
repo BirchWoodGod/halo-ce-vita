@@ -25,6 +25,7 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "halo2_mode.h"
 #include "bungie_net/network/transport.h"
 #include "networking/network_client_manager.h"
+#include "networking/network_game_globals.h"
 #include "network_rules.h"
 #if defined(HALO_HALO2)
 #include "input/input.h"
@@ -1326,9 +1327,96 @@ static void halo2_mode_view_hold(void)
 }
 #endif
 
+/* ---------- a game of another title, from a game list
+
+A copy of one title that can play another's games (titles.h: this build has
+Halo 2 mode, and the player's Halo 2 files are here) joins one by starting
+again in that mode (launcher.c's launcher_switch_title), and comes back to
+its own once the player leaves that game */
+
+int halo2_mode_title_playable(
+	int title)
+{
+#ifdef HALO_HALO2
+	return title == 2 && halo2_files_folder(NULL, 1024);
+#else
+	(void)title;
+	return FALSE;
+#endif
+}
+
+#if defined(HALO_HALO2) && !defined(HALO_SERVER)
+int launcher_switch_title(const char *mode, const char *link, const char *address);
+int launcher_title_switched(void);
+void launcher_title_return(void);
+#endif
+
+boolean halo2_mode_switch_to_title(
+	int title,
+	char const *link,
+	unsigned long address)
+{
+#if defined(HALO_HALO2) && !defined(HALO_SERVER)
+	char text[24];
+
+	if (!halo2_mode_title_playable(title) || title == (halo2_mode_game() == 2 ? 2 : 0))
+		return FALSE;
+	text[0] = 0;
+	if (address)
+	{
+		snprintf(text, sizeof(text), "%lu.%lu.%lu.%lu", (address >> 24) & 0xFF, (address >> 16) & 0xFF,
+			(address >> 8) & 0xFF, address & 0xFF);
+	}
+	return launcher_switch_title(HALO2_MODE_PACK_ID, link, text[0] ? text : NULL) != 0;
+#else
+	(void)title;
+	(void)link;
+	(void)address;
+	return FALSE;
+#endif
+}
+
+#ifdef HALO_HALO2
+/* (each pass of the main loop) a copy started for another title's game:
+back to the mode it came from once the player is at the menus after that
+game, or when no game was joined in JOIN_WAIT seconds */
+static void halo2_mode_switch_update(
+	void)
+{
+#if !defined(HALO_SERVER)
+	enum { JOIN_WAIT = 90000 };
+	extern boolean main_menu_is_active(void);
+	extern boolean game_in_progress(void);
+	unsigned long system_milliseconds(void);
+	static boolean played;
+	static unsigned long menu_since;
+
+	if (!launcher_title_switched() || !halo2_mode_active())
+		return;
+	if (game_in_progress() && !main_menu_is_active())
+	{
+		played = TRUE;
+		menu_since = 0;
+		return;
+	}
+	if (!main_menu_is_active())
+		return;
+	if (!menu_since)
+		menu_since = system_milliseconds();
+	if (played || global_network_game_client_get() == NULL && system_milliseconds() - menu_since > JOIN_WAIT)
+	{
+		if (!played)
+			platform_log("halo2: no game joined for the game list's pick: going back");
+		launcher_title_return();
+	}
+#endif
+}
+#endif
+
 void halo2_mode_menu_update(void)
 {
 #ifdef HALO_HALO2
+	halo2_mode_switch_update();
 	halo2_mode_view_hold();
 #if defined(HALO_H2_DECOMP)
 	/* (test builds: HALO_H2_DECOMP_ORACLE, the decompilation's oracle,
@@ -1362,6 +1450,10 @@ void halo2_mode_menu_update(void)
 		/* (and a dedicated server, HALO_DEDICATED: no one sits at its front
 		end, and its playlist hosts the games) */
 		if (getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0])
+			testing = TRUE;
+		/* (and a copy started for a game picked in another title's game
+		list: it joins that game, then goes back, halo2_mode_switch_update) */
+		if (getenv("HALO_TITLE_RETURN") && getenv("HALO_TITLE_RETURN")[0])
 			testing = TRUE;
 	}
 	/* (Halo 2's own front end asked for at once, as the hub asks for it -

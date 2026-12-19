@@ -4697,4 +4697,13 @@ void p2p_initialize(unsigned long local_address)
 	}
 	else if (command_line_invite(invite, sizeof(invite)))
 		p2p_link_opened(invite, 0);
+	/* (a listed game of another title, this copy started in its mode to
+	join it: launcher.c's launcher_switch_title) */
+	else if (getenv("HALO_TITLE_JOIN") && getenv("HALO_TITLE_JOIN")[0] &&
+		strlen(getenv("HALO_TITLE_JOIN")) < sizeof(invite))
+	{
+		snprintf(invite, sizeof(invite), "%s", getenv("HALO_TITLE_JOIN"));
+		unsetenv("HALO_TITLE_JOIN");
+		p2p_link_opened(invite, 1);
+	}
 }

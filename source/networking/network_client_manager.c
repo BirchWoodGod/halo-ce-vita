@@ -3992,6 +3992,25 @@ boolean network_game_client_advertised_game_compatible(
 		{
 			char reason[96];
 
+#ifdef HALO_HALO2
+			/* (port: one this copy can play, joined by its address: the
+			game starts again in that title's mode, which joins it,
+			halo2_mode.c) */
+			if (tell && halo2_mode_title_playable(title))
+			{
+				byte const *ina = game->xnaddr.data + 8;
+				unsigned long address = title_index >= 0 && title_index < MAXIMUM_NETWORK_ADVERTISED_GAMES &&
+					network_game_client_advertised_versions[title_index].source_address ?
+					(unsigned long)network_game_client_advertised_versions[title_index].source_address :
+					((unsigned long)ina[0] << 24) | ((unsigned long)ina[1] << 16) | ((unsigned long)ina[2] << 8) |
+					(unsigned long)ina[3];
+
+				network_event("a game of another title (%s) this copy plays: starting again in its mode to join it",
+					titles_key(title));
+				if (halo2_mode_switch_to_title(title, NULL, address))
+					return FALSE;
+			}
+#endif
 			csprintf(reason, "This is a %s game.", titles_name(title));
 			if (tell)
 				network_event("not joining a game of another title (%s; this copy plays %s)", titles_key(title),

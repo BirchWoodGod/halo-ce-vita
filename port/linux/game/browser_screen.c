@@ -126,6 +126,8 @@ presses that button, and the right button is B.
 #include "lobby_screen.h"
 #include "halo_ui_map_list.h"
 #include "halo_ui_pointer.h"
+#include "titles.h" /* port: port/linux/game/titles.c */
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
 #ifdef HALO_HOST_MAP_DOWNLOADS
 #include "map_share.h"
 #endif
@@ -561,6 +563,19 @@ static char const *game_map_display_name(
 	char *text,
 	long size)
 {
+	/* (another title's game: its map as that game names it, and the title,
+	"Zanzibar - Halo 2 (Beta)") */
+	if (game->title == TITLE_HALO2)
+	{
+		char file[BROWSER_MAP_LENGTH];
+		char const *last = strrchr(game->map, '\\');
+
+		snprintf(file, sizeof(file), "%s", last ? last + 1 : game->map);
+		if (strchr(file, '@'))
+			*strchr(file, '@') = 0;
+		snprintf(text, (size_t)size, "%s - Halo 2 (Beta)", halo2_mode_map_title(file));
+		return text;
+	}
 	if (map_family(game->map) == _map_family_pack && game->map_title[0])
 	{
 		snprintf(text, (size_t)size, "%s", game->map_title);
@@ -1765,6 +1780,23 @@ static void join_selected(
 	if (!game->open)
 	{
 		set_status(JOIN_REASON_NOT_OPEN);
+		return;
+	}
+	/* (another title's game this copy can play: the game starts again in
+	that title's mode, which joins it - halo2_mode.c, launcher.c) */
+	if (game->title && game->title != title_current())
+	{
+		char link[16 + BROWSER_INVITE_LENGTH];
+
+		if (game->locked)
+		{
+			set_status("Pick Halo 2 (Beta) in the setup screen to join a game with a password.");
+			return;
+		}
+		snprintf(link, sizeof(link), "halo://join/%s", game->invite);
+		set_status("Starting Halo 2 (Beta)...");
+		if (!halo2_mode_switch_to_title(game->title, link, 0))
+			set_status("Could not start Halo 2 (Beta).");
 		return;
 	}
 	if (game_type_blocker(game))
