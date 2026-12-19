@@ -1800,14 +1800,15 @@ static const struct config_setting config_settings[] =
 		"blacklist of maps that crash games is still fetched and checked (see\n"
 		"network.maps_url)." },
 #ifdef HALO_HOST_MAP_DOWNLOADS
-	{ "network.map_downloads_from_host", _config_string, "\"off\"", "HALO_NET_MAP_DOWNLOADS_FROM_HOST",
+	{ "network.map_downloads_from_host", _config_string, "\"ask\"", "HALO_NET_MAP_DOWNLOADS_FROM_HOST",
 		_environment_value, _platform_all,
 		"When neither the community repositories nor Chupathingy maps have a\n"
-		"missing Custom Edition map, get it from the game's host: \"off\" (the\n"
-		"default), \"ask\" each time, or \"always\". Maps from hosts come\n"
-		"straight from them, not from us, and we haven't checked them. Turn\n"
-		"this on only if you're OK with that. Blocked maps stay blocked, and\n"
-		"no map comes from a host until the blacklist is loaded." },
+		"missing Custom Edition map, get it from the game's host: \"off\",\n"
+		"\"ask\" or \"always\". Left at the default, the game asks the first\n"
+		"time (Allow or Don't allow) and writes your answer here; set to\n"
+		"\"ask\", it asks each time. Maps from hosts come straight from them,\n"
+		"not from us, and we haven't checked them. Blocked maps stay blocked,\n"
+		"and no map comes from a host until the blacklist is loaded." },
 	{ "network.map_downloads_from_host_limit", _config_integer, "512", "HALO_NET_MAP_DOWNLOADS_FROM_HOST_LIMIT",
 		_environment_value, _platform_all,
 		"The largest map taken from a game's host, in MB: 16 to 768." },
@@ -4489,6 +4490,13 @@ static const struct
 	that names "ask" keeps it, one that left it commented out follows
 	"never" without a question */
 	{ "network.join_from_clipboard", "\"ask\"", 0, NULL, 0 },
+#ifdef HALO_HOST_MAP_DOWNLOADS
+	/* maps from hosts off, the default until 0.9.3 asked the first time one
+	would come (browser_screen.c): a file that names "off" keeps it, one that
+	left it commented out follows without a question here, the map's own
+	question being the one */
+	{ "network.map_downloads_from_host", "\"off\"", 0, NULL, 0 },
+#endif
 	/* the community site's first address, the default until stats.chupathingy.org
 	(the same server, so a file that holds it follows without a question) */
 	{ "network.browser_url", "\"https://halo.milenko.org\"", 1, NULL, 0 },
@@ -5968,7 +5976,7 @@ static const struct
 	{ "network.map_downloads", { "ask", "always", "never", NULL }, "\"ask\"" },
 	{ "network.workshop_downloads", { "ask", "always", "never", NULL }, "\"ask\"" },
 #ifdef HALO_HOST_MAP_DOWNLOADS
-	{ "network.map_downloads_from_host", { "off", "ask", "always", NULL }, "\"off\"" },
+	{ "network.map_downloads_from_host", { "off", "ask", "always", NULL }, "\"ask\"" },
 #endif
 	{ "network.playlist_downloads", { "ask", "always", "never", NULL }, "\"ask\"" },
 	{ "network.join_from_clipboard", { "ask", "always", "never", NULL }, "\"never\"" },

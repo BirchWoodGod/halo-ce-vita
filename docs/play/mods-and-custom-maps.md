@@ -15,7 +15,7 @@ A few maps can't download:
 - Halo PC's own maps (Blood Gulch, Timberland and the rest). Copy them from your own Halo PC into `assets_halo/pc` or `assets_halo/ce`.
 - HaloMD maps. Download them from HaloMD yourself and put them in `assets_halo/md`. The game says which file it needs.
 
-The game can also get a map from the game's host, if you allow it: **MAPS FROM HOSTS** on the setup screen's NETWORK tab. It's off by default, and those maps aren't checked.
+The game can also get a map from the game's host, if you allow it. The first time, it asks: Allow or Don't allow. It remembers your answer, and you can change it with **MAPS FROM HOSTS** on the setup screen's NETWORK tab. Those maps come from other players and aren't checked by us.
 
 ## Custom Edition maps
 

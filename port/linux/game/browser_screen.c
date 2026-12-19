@@ -36,11 +36,13 @@ network.map_downloads says): A joins the game's invite, and once its host
 advertises the game, the screen offers the map (Yes, No, Don't ask again),
 downloads it with its progress shown (B cancels), checks it against the
 host's version of it, and joins. When the repositories don't give it, the
-game's host may, as network.map_downloads_from_host says (off unless the
-player turns it on: map_download.c, "From the host"): "ask" offers it from
-the host with a word that the file comes from the host, not from us, and
-isn't checked as our site checks maps (Yes, No, Don't ask again, which
-turns "always" on); "always" goes on without asking. That download
+game's host may, as network.map_downloads_from_host says (map_download.c,
+"From the host"): at its default the first time asks whether maps may come
+from other players at all (Allow or Don't allow, the answer written:
+"always" or "off"); "ask" chosen offers it from the host each time with a
+word that the file comes from the host, not from us, and isn't checked as
+our site checks maps (Yes, No, Don't ask again, which turns "always" on);
+"always" goes on without asking. That download
 (map_share_client.c's map_share_player_start) joins the host as a machine
 with no player, shows its progress the same way (B cancels), leaves the
 host's game once the file is whole, and joins again once it passes its
@@ -374,6 +376,9 @@ preview (_join_screen_connecting or _join_screen_downloading, its start) */
 	int offer_workshop_check;
 	long long offer_workshop_size;
 	boolean offer_dont_ask;
+	/* the first map from a host, the setting never chosen: Allow or Don't
+	allow, the answer kept (map_download_host_first) */
+	boolean offer_host_first;
 	struct map_download_progress offer_progress;
 	/* when it was offered (the A that joined, still held, answers nothing) */
 	unsigned long offer_time;
@@ -1415,6 +1420,7 @@ static void follow_download(
 		case MAP_HOST_STEP_ASK:
 			browser_screen.offer = _offer_asking_host;
 			browser_screen.offer_dont_ask = FALSE;
+			browser_screen.offer_host_first = map_download_host_first() != 0;
 			browser_screen.offer_time = system_milliseconds();
 			return;
 		case MAP_HOST_STEP_START:
@@ -1490,17 +1496,18 @@ static void offer_button(
 	case _offer_asking_host:
 		if (button == _gamepad_analog_button_a)
 		{
-			if (browser_screen.offer_dont_ask)
+			if (browser_screen.offer_dont_ask || browser_screen.offer_host_first)
 				map_download_host_set_setting(MAP_HOST_DOWNLOADS_ALWAYS);
 			start_host_download();
 		}
 		else if (button == _gamepad_analog_button_b)
 		{
-			if (browser_screen.offer_dont_ask)
+			if (browser_screen.offer_dont_ask || browser_screen.offer_host_first)
 				map_download_host_set_setting(MAP_HOST_DOWNLOADS_OFF);
 			offer_given_up(NULL);
 		}
-		else if (button == _gamepad_analog_button_y)
+		/* (the first time: no tick, the answer is kept either way) */
+		else if (button == _gamepad_analog_button_y && !browser_screen.offer_host_first)
 			browser_screen.offer_dont_ask = !browser_screen.offer_dont_ask;
 		break;
 #endif
@@ -4486,11 +4493,25 @@ static void draw_map_offer(
 	{
 		static int const buttons[] = { UI_BUTTON_B, UI_BUTTON_A };
 		static char const *const words[] = { "=NO", "=YES" };
+		static char const *const first_words[] = { "=DON'T ALLOW", "=ALLOW" };
 
 		/* (the disclaimer: where the file comes from, and that we don't check
 		it as we do our site's maps) */
 		snprintf(text, sizeof(text), "The map sites don't have %s.map.", browser_screen.offer_display);
 		ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, center, CONNECT_Y + 62, UI_ALIGN_CENTER, COLOR_DIM, text);
+		/* (the first time, the setting never chosen: whether maps may come
+		from hosts at all, the answer kept, MAP_HOST_FIRST_*) */
+		if (browser_screen.offer_host_first)
+		{
+			ui_overlay_text_glow(UI_FONT_MENU, 15.0f, center, CONNECT_Y + 92, UI_ALIGN_CENTER, 0xFFFFFFFF, 0x3D8BFF90,
+				MAP_HOST_FIRST_QUESTION);
+			ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, center, CONNECT_Y + 128, UI_ALIGN_CENTER, COLOR_WARN,
+				MAP_HOST_FIRST_WARNING_FIRST);
+			ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, center, CONNECT_Y + 144, UI_ALIGN_CENTER, COLOR_WARN,
+				MAP_HOST_FIRST_WARNING_SECOND);
+			dialog_prompts(NUMBEROF(buttons), buttons, first_words);
+			break;
+		}
 		snprintf(text, sizeof(text), "Download %s.map from the host?", browser_screen.offer_display);
 		ui_overlay_text_glow(UI_FONT_MENU, 15.0f, center, CONNECT_Y + 92, UI_ALIGN_CENTER, 0xFFFFFFFF, 0x3D8BFF90, text);
 		ui_overlay_text(UI_FONT_MENU_SMALL, 10.0f, center, CONNECT_Y + 128, UI_ALIGN_CENTER, COLOR_WARN,
