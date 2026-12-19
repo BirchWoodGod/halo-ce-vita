@@ -50,7 +50,8 @@ small VPS will do.
    Edition's `bitmaps.map`, `sounds.map` and `loc.map`) in `maps_ce`,
    HaloMD maps in `maps_md`, Halo PC retail maps in `maps_pc`, an Xbox map
    pack's maps (Halo CE+ Xbox's) in its own folder (`maps_cex`)
-   ([Playlists](docs/playlists.md)).
+   ([Playlists](docs/playlists.md)). The game's folders from 0.9.3
+   (`assets_halo/maps`, `assets_halo/ce`, ...) work too.
 3. Put a playlist in the data folder's `playlists` folder (the download's,
    or your own), and start the server:
 

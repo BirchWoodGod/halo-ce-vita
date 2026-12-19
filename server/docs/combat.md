@@ -30,9 +30,10 @@ name the address.
   panel, the game list or the site. Don't paste its addresses into a public
   post, issue or chat.
 
-Where the server's other files ([settings.md](settings.md#the-files-it-writes))
-keep an address, they keep a keyed hash of it. The combat log keeps it as
-it is, so keep the logs folder private, out of public backups.
+Most of the server's other files ([settings.md](settings.md#the-files-it-writes))
+keep a keyed hash of an address. The combat log keeps it as it is, and so
+does `join_history.txt` when `join_history` is on, so keep the logs folder
+and that file private, out of public backups.
 
 ## The files
 
@@ -251,14 +252,14 @@ or in the environment (which wins):
 | `combat_flags` | `HALO_DEDICATED_COMBAT_FLAGS` | `true` |
 | `flag_fire_rate`, `flag_damage`, `flag_distance` | `HALO_DEDICATED_FLAG_FIRE_RATE`, `_DAMAGE`, `_DISTANCE` | `150`, `300`, `125` (percent, 0 to 1000) |
 | `flag_no_shots` | `HALO_DEDICATED_FLAG_NO_SHOTS` | `true` |
-| `flag_fast_kills`, `flag_fast_kills_count`, `flag_fast_kills_minutes` | `HALO_DEDICATED_FLAG_FAST_KILLS`, `_COUNT`, `_MINUTES` | `50`, `3`, `5` |
+| `flag_fast_kills`, `flag_fast_kills_count`, `flag_fast_kills_minutes` | `HALO_DEDICATED_FLAG_FAST_KILLS`, `_COUNT`, `_MINUTES` | `50` (percent, 0 to 100), `3` (1 to 32), `5` (minutes, 1 to 60) |
 | `flag_aim_snap` | `HALO_DEDICATED_FLAG_AIM_SNAP` | `90` (degrees, 0 to 180) |
-| `flag_headshot_share`, `flag_headshot_share_hits` | `HALO_DEDICATED_FLAG_HEADSHOT_SHARE`, `_HITS` | `80` (percent), `20` |
-| `flag_refused_share` | `HALO_DEDICATED_FLAG_REFUSED_SHARE` | `30` (percent) |
-| `flag_no_sight` | `HALO_DEDICATED_FLAG_NO_SIGHT` | `30` (world units) |
-| `flag_kills_per_minute` | `HALO_DEDICATED_FLAG_KILLS_PER_MINUTE` | `15` |
+| `flag_headshot_share`, `flag_headshot_share_hits` | `HALO_DEDICATED_FLAG_HEADSHOT_SHARE`, `_HITS` | `80` (percent, 0 to 100), `20` (1 to 1000) |
+| `flag_refused_share` | `HALO_DEDICATED_FLAG_REFUSED_SHARE` | `30` (percent, 0 to 100) |
+| `flag_no_sight` | `HALO_DEDICATED_FLAG_NO_SIGHT` | `30` (world units, 0 to 1000) |
+| `flag_kills_per_minute` | `HALO_DEDICATED_FLAG_KILLS_PER_MINUTE` | `15` (0 to 200) |
 | `flag_<rule>_action` | `HALO_DEDICATED_FLAG_<RULE>_ACTION` | `0` (0 nothing, 1 kick, 2 ban) |
-| `flag_ban_minutes` | `HALO_DEDICATED_FLAG_BAN_MINUTES` | `0` (for good) |
+| `flag_ban_minutes` | `HALO_DEDICATED_FLAG_BAN_MINUTES` | `0` (for good; up to 525600, a year) |
 | `hit_region_check`, `hit_shot_check`, `hit_explosion_check`, `hit_melee_check` | `HALO_DEDICATED_HIT_REGION_CHECK`, `_SHOT_CHECK`, `_EXPLOSION_CHECK`, `_MELEE_CHECK` | `false` |
 | `hit_report_rate_percent`, `hit_report_burst_ms` | `HALO_DEDICATED_HIT_REPORT_RATE_PERCENT`, `_BURST_MS` | `200`, `3000` |
 | `hit_aim_cone` | `HALO_DEDICATED_HIT_AIM_CONE` | `0` (off; degrees, 1 to 90) |

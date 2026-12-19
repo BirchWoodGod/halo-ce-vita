@@ -74,7 +74,7 @@ the file.
 | `HALO_DEDICATED_CONTROL_CERT`, `HALO_DEDICATED_CONTROL_KEY` | (the server's own) | Your own certificate and key for the control panel's HTTPS (PEM, as certbot writes them; a path in the data folder or absolute). A renewal is taken within a minute. |
 | `HALO_DEDICATED_LINK` | `true` | `false` turns the [link to the Chupathingy site](moderation.md#the-link-to-the-chupathingy-site-optional) off for good. Until `sv_link`, it does nothing either way. |
 | `HALO_DEDICATED_LINK_URL` | `HALO_NET_BROWSER` if set, else `https://stats.chupathingy.org` | The site the server links to (HTTPS). |
-| `HALO_DEDICATED_MATCHMAKING` | (none) | A proposal, for testing: the playlists of the site's matchmaking this server plays (`team_slayer,ffa`). The server is then on no list and plays only the site's matches, letting in only players with a ticket for the match. Needs the server linked (`sv_link`) to a site that runs matchmaking. [docs/delta/control.md](../../docs/delta/control.md#matchmaking) |
+| `HALO_DEDICATED_MATCHMAKING` | (none) | Makes the server one of the site's matchmaking servers: the matchmaking playlists it plays, comma separated (`team_slayer,ffa`). The server is then on no list. It hosts its playlist's first game with the countdown held until the site gives it a match, then plays that match's map and game type and lets in only players with a ticket for the match. Needs `HALO_DEDICATED` too, and the server linked (`sv_link`) to a site that runs matchmaking. [docs/delta/control.md](../../docs/delta/control.md#matchmaking) |
 | `HALO_DEDICATED_LINK_ROLE` | `admin` | The most a role from the site may be on this server: `admin` or `moderator`. |
 | `HALO_DEDICATED_LINK_ROLE_HOURS` | `24` | How long the site's roles hold without the site answering (1 to 72 hours; more is taken as 72), kept in `delta_roles.cache` across restarts ([moderation.md](moderation.md#who-can-moderate)). |
 
@@ -258,7 +258,7 @@ Not yet:
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `HALO_DATA_ROOT` | the current folder, else the program's | The data folder: `maps/` (with `ui.map`), `maps_ce/`, `maps_md/`, `maps_pc/`, the Xbox map packs' `maps_<pack>/` (`maps_cex/`), `playlists/` (the older `maps/ce/`, `md_maps/` and OpenCE's `custom_maps/` are read too). The server's log goes in `logs/` here (`logs/debug.txt`). |
+| `HALO_DATA_ROOT` | the current folder, else the program's | The data folder: `maps/` (with `ui.map`), `maps_ce/`, `maps_md/`, `maps_pc/`, `maps_os/`, the Xbox map packs' `maps_<pack>/` (`maps_cex/`), `playlists/` (the older `maps/ce/`, `md_maps/` and OpenCE's `custom_maps/` are read too). The game's layout from 0.9.3 works as well: `assets_halo/maps/`, `assets_halo/ce/`, `assets_halo/md/`, `assets_halo/pc/`, `assets_halo/os/`, `assets_halo/<pack>/`. A map is read from its `assets_halo` folder when it is there, else from the old folder. The server never moves folders. The server's log goes in `logs/` here (`logs/debug.txt`). |
 | `HALO_SAVE_ROOT` | `~/.local/share/chupathingyce` (Windows: `%APPDATA%\ChupathingyCE`; `start-server.bat` and a Windows service: `saves` in the data folder) | Where the server keeps its saves (the game's profile and scratch files, about 33 MB). Give each server on a machine its own. |
 | `HALO_LOG_ROOT` | `logs/` in the data folder | Where the server's log (`debug.txt`) goes. |
 | `HALO_CACHE_ROOT` | `cache/` in the save folder (`/data/cache` in the Docker image) | Where the server keeps what it can make again. |
@@ -354,6 +354,9 @@ For testing and support. Leave them off on a real server.
 
 ```
 chupathingyce-server [--version | --help]
+chupathingyce-server cmd <command>
+chupathingyce-server token [reset]
+chupathingyce-server [--workshop-get <item id>]...
 chupathingyce-server.exe [--install-service [name] | --uninstall-service [name]]   (Windows)
 ```
 
@@ -361,6 +364,9 @@ chupathingyce-server.exe [--install-service [name] | --uninstall-service [name]]
 | --- | --- |
 | `--version`, `-v` | Prints the version, architecture and network version, and exits. |
 | `--help`, `-h` | Prints a summary of the settings, and exits. |
+| `cmd <command>` | Sends one command to the server running from the same data folder, through its control API, and prints the answer ([admin.md](admin.md#the-command-tool)). |
+| `token [reset]` | Prints the control API's token from `control_token.txt`; `reset` makes a new one, which the running server takes at once ([admin.md](admin.md#the-token)). |
+| `--workshop-get <item id>` | Fetches an MCC Workshop item once the server runs; give it more than once for more items ([admin.md](admin.md#mcc-workshop-maps)). |
 | `--install-service [name]` | Windows: makes a Windows service of the server (`ChupathingyServer` unless named), with the `HALO_*` settings set in that command prompt, and starts it. Run as administrator. `start-server.bat install` does it for you ([windows/README.txt](../windows/README.txt)). |
 | `--uninstall-service [name]` | Windows: stops the service and takes it out. |
 
@@ -378,7 +384,9 @@ In the data folder: `logs/debug.txt` (its log; `HALO_LOG_ROOT` puts `logs/` else
 days before it (`logs/combat-YYYY-MM-DD.log`: each kill and each player's
 minute, with their addresses, kept 90 days: [combat.md](combat.md)),
 `bans.txt` (its bans, read on
-every join: [admin.md](admin.md#bans)), `cheaters.txt` (players dropped for
+every join: [admin.md](admin.md#bans)), `ban_addresses.key` (the key of the addresses' hashes in `bans.txt` and
+`cheaters.txt`), `control_token.txt` (the control API's token, for `cmd`),
+`control_totp.key` (the key the panel's second factors are sealed with), `cheaters.txt` (players dropped for
 cheating, and those the combat flags suspect), `control_credentials.txt` (the control API's credentials, its tokens' hashes,
 once the API is turned on), `control_accounts.txt` (the control panel's
 accounts), `control_audit.log` (every change: [moderation.md](moderation.md)),
@@ -392,7 +400,9 @@ down), `reports.log` (players' reports), `join_history.txt` (each join, with
 [playlists.md](playlists.md)). Keep them private, and back them up.
 
 The server also reads `server_badge.cert` from the data folder, if you put
-one there ([Server badges](../../docs/server-badges.md)).
+one there ([Server badges](../../docs/server-badges.md)), `reserved_names.txt`
+([moderation.md](moderation.md#reserved-names)) and `blocked_names.txt`, and
+writes the shared bans file that `HALO_DEDICATED_SHARED_BANS` names.
 
 ## Probing a game
 
