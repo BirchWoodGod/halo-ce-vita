@@ -751,22 +751,33 @@ boolean halo2_mode_map_installed(
 #endif
 }
 
-/* whether map_name is one of Halo 2's multiplayer maps among the player's
-files, whichever game this copy plays now (the game list's Halo 2 games:
-titles.c) */
+/* whether map_name is one of Halo 2's (game 2) or Halo 3's (game 3)
+multiplayer maps among the player's files, whichever game this copy plays now
+(the game list's Halo 2 games: titles.c; a Halo 3 mode server's playlist) */
 static boolean halo2_mode_files_multiplayer_map(
-	char const *map_name)
+	char const *map_name,
+	int game)
 {
 #ifdef HALO_HALO2
 	char const *name;
 	char path[300], file[64];
 	struct map_loader_entry entry;
 
-	if (!halo2_files_folder(NULL, 1024) || !(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
-		snprintf(path, sizeof(path), "%s%s.map", HALO2_MODE_MAPS_PATH, name) >= (int)sizeof(path) ||
+	if (!(game == 3 ? halo3_files_folder(NULL, 1024) : halo2_files_folder(NULL, 1024)) ||
+		!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
+		snprintf(path, sizeof(path), "%s%s.map", game == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH, name) >=
+			(int)sizeof(path) ||
 		!map_loader_for_file(path, &entry))
 	{
 		return FALSE;
+	}
+	if (game == 3)
+	{
+		/* (Halo 3's multiplayer levels are under levels\multi; its campaign's
+		under levels\solo, its front end's under levels\ui) */
+		if (entry.format != _map_format_halo3_mcc && entry.format != _map_format_halo3_xbox360)
+			return FALSE;
+		return entry.scenario[0] && strstr(entry.scenario, "\\multi\\") != NULL;
 	}
 	if (entry.format != _map_format_halo2_mcc && entry.format != _map_format_halo2_xbox)
 		return FALSE;
@@ -775,6 +786,7 @@ static boolean halo2_mode_files_multiplayer_map(
 	return entry.scenario[0] && !strstr(entry.scenario, "\\solo\\");
 #else
 	(void)map_name;
+	(void)game;
 	return FALSE;
 #endif
 }
@@ -782,13 +794,15 @@ static boolean halo2_mode_files_multiplayer_map(
 boolean halo2_mode_multiplayer_map(
 	char const *map_name)
 {
-	return halo2_mode_game() == 2 && halo2_mode_files_multiplayer_map(map_name);
+	int game = halo2_mode_game();
+
+	return (game == 2 || game == 3) && halo2_mode_files_multiplayer_map(map_name, game);
 }
 
 int halo2_mode_title_of_map(
 	char const *map_name)
 {
-	return halo2_mode_game() != 3 && halo2_mode_files_multiplayer_map(map_name) ? 2 : 0;
+	return halo2_mode_game() != 3 && halo2_mode_files_multiplayer_map(map_name, 2) ? 2 : 0;
 }
 
 void halo2_mode_map_loaded(

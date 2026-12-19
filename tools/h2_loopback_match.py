@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
-"""A Halo 2 mode dedicated server and N joining clients on this machine:
-headless server, isolated clients, logs kept per copy. Builds nothing.
+"""A Halo 2 (or Halo 3) mode dedicated server and N joining clients on this
+machine: headless server, isolated clients, logs kept per copy. Builds nothing.
 
     python3 tools/h2_loopback_match.py --game build/linux64/chupathingy \\
         --h2-maps ~/mcc/halo2/h2_maps_win64_dx11 --halo-maps ~/halo/maps \\
         --map zanzibar --gametype slayer --clients 2 --seconds 180 --work /tmp/h2match
+
+    python3 tools/h2_loopback_match.py --title 3 --game build/linux64/chupathingy \\
+        --h3-maps ~/halo3/maps --halo-maps ~/halo/maps \\
+        --map riverworld --gametype slayer --clients 2 --seconds 180 --work /tmp/h3match
+
+--title 3 plays Halo 3 mode (Delta title 3): every copy picks Halo 3 mode, the
+data folders link --h3-maps as maps_halo3, and the server's playlist hosts
+Halo 3 multiplayer maps (riverworld is Valhalla, cyberdyne The Pit).
 
 Each copy (server, client-1, ...) gets its own folder under --work: its own
 HOME, save folder, log folder, screenshots and data folder. The data folder
@@ -52,20 +60,21 @@ def client_addresses(count):
     return ["127.0.0.1"] * count
 
 
-def data_folder(folder, halo_maps, h2_maps, playlist):
+def data_folder(folder, halo_maps, title_maps, playlist):
+    """title_maps: (folder name, path) of the Halo 2 or Halo 3 maps"""
     data = folder / "data"
     (data / "playlists").mkdir(parents=True, exist_ok=True)
-    for name, target in (("maps", halo_maps), ("maps_halo2", h2_maps)):
+    for name, target in (("maps", halo_maps), title_maps):
         link = data / name
         if link.is_symlink() or link.exists():
             link.unlink()
         link.symlink_to(Path(target).resolve())
     if playlist:
-        (data / "playlists" / "h2.txt").write_text(playlist)
+        (data / "playlists" / playlist[0]).write_text(playlist[1])
     return data
 
 
-def environment(folder, data, renderer, extra):
+def environment(folder, data, renderer, extra, pack="halo2"):
     for name in ("home", "save", "logs", "shots"):
         (folder / name).mkdir(parents=True, exist_ok=True)
     env = {
@@ -88,7 +97,7 @@ def environment(folder, data, renderer, extra):
         "HALO_NET_JOIN_FROM_CLIPBOARD": "false",
         "HALO_NET_ALLOW_UPNP": "false",
         "HALO_DEDICATED_PUBLIC": "false",
-        "HALO_PACK_MENUS": "halo2",
+        "HALO_PACK_MENUS": pack,
         "HALO_RENDERER": renderer,
     }
     # (a display for the clients' windows: the caller's)
@@ -139,9 +148,12 @@ def pairs(values):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--game", required=True, help="the game's executable (a --halo2 build)")
-    parser.add_argument("--h2-maps", required=True, help="the folder of the Halo 2 maps (MCC's h2_maps_win64_dx11)")
+    parser.add_argument("--title", type=int, choices=(2, 3), default=2, help="the mode every copy plays: 2 (Halo 2) "
+                        "or 3 (Halo 3)")
+    parser.add_argument("--h2-maps", help="the folder of the Halo 2 maps (MCC's h2_maps_win64_dx11): --title 2")
+    parser.add_argument("--h3-maps", help="the folder of the Halo 3 maps (riverworld.map, ...): --title 3")
     parser.add_argument("--halo-maps", required=True, help="Halo 1's maps folder (bloodgulch.map at least)")
-    parser.add_argument("--map", default="zanzibar")
+    parser.add_argument("--map", help="the server's map (default zanzibar; riverworld with --title 3)")
     parser.add_argument("--gametype", default="slayer")
     parser.add_argument("--clients", type=int, default=2)
     parser.add_argument("--seconds", type=float, default=180.0, help="how long the match runs once the clients start")
@@ -160,6 +172,13 @@ def main():
     parser.add_argument("--server-env", action="append", help="NAME=VALUE for the server")
     parser.add_argument("--client-env", action="append", help="NAME=VALUE for each client")
     args = parser.parse_args()
+    title_maps = args.h3_maps if args.title == 3 else args.h2_maps
+    if not title_maps:
+        parser.error(f"--title {args.title} needs --h{args.title}-maps")
+    title_maps = (f"maps_halo{args.title}", title_maps)
+    pack = f"halo{args.title}"
+    if not args.map:
+        args.map = "riverworld" if args.title == 3 else "zanzibar"
 
     work = Path(args.work).resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -189,10 +208,11 @@ def main():
 
     common = pairs(args.env)
     server_folder = work / "server"
-    server_data = data_folder(server_folder, args.halo_maps, args.h2_maps, f"{args.map} {args.gametype}\n")
+    playlist = f"h{args.title}.txt"
+    server_data = data_folder(server_folder, args.halo_maps, title_maps, (playlist, f"{args.map} {args.gametype}\n"))
     server_env = environment(server_folder, server_data, "gl", {
         **common,
-        "HALO_DEDICATED": "playlists/h2.txt",
+        "HALO_DEDICATED": f"playlists/{playlist}",
         "HALO_DEDICATED_CONSOLE": "false",
         "HALO_DEDICATED_MINIMUM_PLAYERS": str(max(1, args.clients)),
         "HALO_NULL_RENDERER": "true",
@@ -201,7 +221,7 @@ def main():
         "HALO_NET_ADDRESS": server_address,
         "HALO_NET_BROADCAST": ",".join(sorted(set([server_address, *addresses]))),
         **pairs(args.server_env),
-    })
+    }, pack)
     with open(server_folder / "out.log", "w") as log:
         processes.append(subprocess.Popen([game], cwd=server_folder, env=server_env, stdout=log, stderr=subprocess.STDOUT))
     print(f"server: pid {processes[-1].pid}, {args.map} {args.gametype}; logs in {server_folder}", flush=True)
@@ -209,7 +229,7 @@ def main():
 
     for number, address in enumerate(addresses, 1):
         folder = work / f"client-{number}"
-        data = data_folder(folder, args.halo_maps, args.h2_maps, None)
+        data = data_folder(folder, args.halo_maps, title_maps, None)
         extra = {
             **common,
             "HALO_NETWORK_TEST": "join",
@@ -227,7 +247,7 @@ def main():
             extra["HALO_NULL_RENDERER"] = "true"
         else:
             extra["HALO_HIDDEN_WINDOW"] = "true"
-        env = environment(folder, data, args.renderer, extra)
+        env = environment(folder, data, args.renderer, extra, pack)
         with open(folder / "out.log", "w") as log:
             processes.append(subprocess.Popen([game], cwd=folder, env=env, stdout=log, stderr=subprocess.STDOUT))
         print(f"client-{number}: pid {processes[-1].pid} at {address}; logs in {folder}", flush=True)
