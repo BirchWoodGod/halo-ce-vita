@@ -432,6 +432,7 @@ port/linux/host/server_matchmaking.c                                server      
 port/linux/host/server_moderation.c                                 server            director
 port/linux/host/server_platform.c                                   server            server-host
 port/linux/host/server_reports.c                                    server            director
+port/linux/host/server_shared_bans.c                                server            director
 port/linux/host/server_windows.c                                    server            server-host
 
 # port/linux/src
@@ -662,6 +663,9 @@ server/platform/control_web.c                                       server      
 
 # server/platform/report_queue.c
 server/platform/report_queue.c                                      server            server-platform
+
+# server/platform/server_ban_file.c
+server/platform/server_ban_file.c                                   server            server-platform
 
 # server/platform/server_bans.c
 server/platform/server_bans.c                                       server            server-platform

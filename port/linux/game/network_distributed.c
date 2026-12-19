@@ -5473,6 +5473,18 @@ boolean network_distributed_name_banned(
 	return banned;
 }
 
+/* (the dedicated server's, server_shared_bans.c: the bans file several
+servers share, checked after BANS_FILE; NULL none) a machine's address as
+BANS_FILE matches it (dotted, or empty), its hardware id, and its proven
+accounts and device as a line of BANS_FILE has them (or empty) */
+static boolean (*distributed_more_bans)(char const *address, char const *hardware_id, char const *identity);
+
+void network_distributed_set_more_bans(
+	boolean (*check)(char const *address, char const *hardware_id, char const *identity))
+{
+	distributed_more_bans = check;
+}
+
 /* (the dedicated server: server_commands.c) a comment line in BANS_FILE,
 "# " and the text (kept to printable ASCII): TRUE if written */
 boolean network_distributed_ban_comment(
@@ -5575,7 +5587,7 @@ boolean network_distributed_banned(
 		text[0] = 0;
 	file = fopen(BANS_FILE, "r");
 	if (!file)
-		return FALSE;
+		return distributed_more_bans && distributed_more_bans(strcmp(text, "unknown") ? text : "", kept_hardware_id, "");
 	/* (a line's address as kept, or as written by hand: either is taken) */
 	if (text[0] && strcmp(text, "unknown"))
 		distributed_ban_address(text, hashed, sizeof(hashed));
@@ -5632,6 +5644,8 @@ boolean network_distributed_banned(
 		}
 	}
 	fclose(file);
+	if (!banned && distributed_more_bans)
+		banned = distributed_more_bans(strcmp(text, "unknown") ? text : "", kept_hardware_id, "");
 	return banned;
 }
 
@@ -5672,7 +5686,7 @@ boolean network_distributed_identity_banned(
 	distributed_ban_field(identity, "device=", device, sizeof(device));
 	file = fopen(BANS_FILE, "r");
 	if (!file)
-		return FALSE;
+		return distributed_more_bans && distributed_more_bans("", "", identity);
 	while (!banned && fgets(line, sizeof(line), file))
 	{
 		unsigned long until = distributed_ban_until(line);
@@ -5702,6 +5716,8 @@ boolean network_distributed_identity_banned(
 		}
 	}
 	fclose(file);
+	if (!banned && distributed_more_bans)
+		banned = distributed_more_bans("", "", identity);
 	return banned;
 }
 #endif

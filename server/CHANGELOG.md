@@ -11,6 +11,11 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- One ban list for all your servers: `HALO_DEDICATED_SHARED_BANS` points
+  several servers at one shared bans file. `sv_ban_shared` (and the panel's
+  Ban dialog) bans a machine on all of them, by hardware id, address and
+  Delta proofs; `name=` rules in the file work everywhere; `sv_unban G...`
+  lifts a ban on all of them. Safe with several servers writing at once.
 - Join history: with `join_history` on, each player who joins or changes
   their name is kept in `join_history.txt` (name, hardware id, address,
   client and version), readable by the server's account alone, for 90 days

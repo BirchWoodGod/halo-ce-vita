@@ -115,6 +115,8 @@ void opensauce_maps_set_online_hosting(int on);
 #ifdef HALO_SERVER
 /* (the shared ban lists', server_bans.h) */
 void server_bans_set_sharing(int sharing);
+/* (the bans file several servers share, server_shared_bans.h) */
+boolean server_shared_bans_set(char const *path);
 /* (the join history's) */
 #include "server_identity.h"
 #include "server_joins.h"
@@ -825,6 +827,10 @@ static void initialize(
 			on = settings.set[SERVER_SETTING_BAN_SHARE] && settings.values[SERVER_SETTING_BAN_SHARE];
 		server_bans_set_sharing(on);
 	}
+	/* the bans file several servers share (a folder or a file; none unless
+	set): read after bans.txt at every join, written by sv_ban_shared */
+	server_shared_bans_set(getenv("HALO_DEDICATED_SHARED_BANS"));
+
 	/* each join kept (join_history.txt): off unless set; its lines 90 days
 	unless set */
 	server_identity_set_join_history(
