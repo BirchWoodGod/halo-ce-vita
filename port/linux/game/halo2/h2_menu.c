@@ -2115,6 +2115,8 @@ playlist editors, its network adapter, keyboard and appearance screens, the
 video options this engine sets elsewhere or not at all, Xbox Live's profile
 and clan, the Assault game -: drawn greyed, as Halo 2 greys an item it
 cannot offer, and A says so */
+static char const *h2_menu_variant(char const *game);
+
 static boolean h2_menu_item_unavailable(short screen, char const *id)
 {
 	static struct
@@ -2139,7 +2141,6 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		{ H2_MENU_SCREEN_AUDIO, "speaker_config" },
 		{ H2_MENU_SCREEN_LIVE, "view_live_profile" },
 		{ H2_MENU_SCREEN_LIVE, "clan" },
-		{ H2_MENU_SCREEN_GAME_SELECT, "assault" },
 	};
 	long k;
 
@@ -2148,6 +2149,10 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 		if (unavailable[k].screen == screen && !strcmp(unavailable[k].id, id))
 			return TRUE;
 	}
+	/* (SELECT GAME: the game types this engine plays, h2_menu_variant's
+	table - one more row there is one more type offered) */
+	if (screen == H2_MENU_SCREEN_GAME_SELECT && !h2_menu_variant(id))
+		return TRUE;
 	/* (Appearance: the Xbox's own screen, where the emblems can be had) */
 	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "appearance_settings"))
 		return !(h2_menu.file->screens[H2_MENU_SCREEN_APPEARANCE].item_count > 0 && h2_emblem_available());
@@ -3954,9 +3959,8 @@ static char const *h2_menu_variant(char const *game)
 		{ "oddball", "oddball" },
 		{ "juggernaut", "juggernaut" },
 		{ "ctf", "ctf" },
-		/* (Territories: not offered - h2_territories.c is held back (h2_port_stubs.c), and the name
-		is no variant of this engine's: it started a game with no game engine, nothing to score;
-		Assault likewise is not offered) */
+		/* (not offered yet: Territories - h2_territories.c is held back, h2_port_stubs.c -
+		and Assault; each is one row here once it plays, { "territories", ... }) */
 	};
 	long k;
 
