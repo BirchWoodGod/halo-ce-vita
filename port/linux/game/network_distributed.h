@@ -77,8 +77,9 @@ enum
 	/* (Halo 2 mode) dual wielding: a client's take of the weapon nearby in
 	its player's left hand, to the host in its next updates, and the host's table of
 	every unit's left weapon, to its clients when it changes and twice a
-	second (h2_dual_wield.c). Kept whatever the build, as the two above */
-	_distributed_message_h2_dual_wield = 54,
+	second (h2_dual_wield.c). Kept whatever the build, as the two above.
+	(54 is the lobby's emblems on the connection streams, h2_emblem_net.c) */
+	_distributed_message_h2_dual_wield = 55,
 	/* the host's actors' units: their control and state (network_actors.c).
 	A number of its own, clear of the kinds upstream adds: a build without
 	it drops the message as a kind it does not know, so the network version
