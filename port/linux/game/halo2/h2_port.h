@@ -42,10 +42,10 @@ unused[0]: it holds a weapon by its graph's grip marker, or by the origin
 #endif
 
 #include <stdint.h> /* (uintptr_t: a pointer kept as a whole number) */
-#ifdef __APPLE__
-/* (macOS: the game's units build with _ANSI_SOURCE, which hides the C
-library's POSIX functions these units call; their own prototypes, which the
-library has whatever the macro) */
+#if defined(__APPLE__) || defined(HALO_64BIT)
+/* (macOS's and 64-bit Linux's game units build in strict C, which hides the
+C library's POSIX functions these units call: their own prototypes, which
+the library has whatever the mode) */
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
