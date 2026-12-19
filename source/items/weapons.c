@@ -206,6 +206,7 @@ symbols in this file:
 #include "equipment.h"
 #include "weapon_datum_flags.h"
 #include "weapon_definitions.h"
+#include "headhunter.h" /* port: port/linux/game/headhunter.c */
 #include "weapon_export_function_mode.h"
 #include "projectile_definitions.h"
 #include "projectiles.h"
@@ -953,7 +954,9 @@ void weapon_delete(
 		Nothing follows that the check protects */
 		match_warn("c:\\halo\\SOURCE\\items\\weapons.c", 234, !weapon_is_flag(weapon_index));
 #else
-		match_assert("c:\\halo\\SOURCE\\items\\weapons.c", 234, !weapon_is_flag(weapon_index));
+		/* port: (but a Headhunter skull on the ground: headhunter.c) */
+		match_assert("c:\\halo\\SOURCE\\items\\weapons.c", 234,
+			!weapon_is_flag(weapon_index) || headhunter_can_delete_skull(weapon_index));
 #endif
 	}
 

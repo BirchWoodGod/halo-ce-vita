@@ -212,6 +212,7 @@ port/linux/game/guide_logs.c                                        ui          
 port/linux/game/guide_record.c                                      delta             port-game
 port/linux/game/guide_workshop.c                                    workshop          port-game
 port/linux/game/halt_screen.c                                       ui                port-game
+port/linux/game/headhunter.c                                        gameplay          port-game
 port/linux/game/hit_sound.c                                         audio             port-game
 port/linux/game/host_evidence.c                                     online-core       port-game
 port/linux/game/host_rules.c                                        online-core       port-game

@@ -11,13 +11,17 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+- An original Xbox on a PAL (50 Hz) TV is no longer kicked and banned for a
+  speed hack: its game runs at 60/50 of time, which the server now allows
+  for an Xbox. Real speed hacks, on an Xbox or anything else, are still
+  caught.
 - The combat log: each kill (the weapon, distance, time to kill, shots and
   hits, the aim just before) and each player's minute (accuracy, headshots,
   fire rate against the weapon's), every join and leave, each machine's
   hit reports and why any were refused, and each game's scoreboard in
-  `logs/combat.log`, one JSON object a line, a file a day kept 90 days (`combat_log_days`), readable by the
-  server's account only. On by default; `combat_log = false` turns it off.
-  [docs/combat.md](docs/combat.md)
+  `logs/combat.log`, one JSON object a line, a file a day kept 90 days
+  (`combat_log_days`), readable by the server's account only. On by
+  default; `combat_log = false` turns it off. [docs/combat.md](docs/combat.md)
 - Combat flags: play no weapon could make (fire faster than the weapon,
   damage past one hit's, a kill with no shot, from past the weapon's range,
   kills faster than the weapon again and again, an aim snap onto a head),

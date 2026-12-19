@@ -504,7 +504,8 @@ static boolean privacy_friends_row(
 {
 	return profile_screen_privacy_site(privacy, "appear_offline") ||
 		profile_screen_privacy_site(privacy, "friend_requests") ||
-		profile_screen_privacy_site(privacy, "who_can_join") || profile_screen_privacy_site(privacy, "clan_presence");
+		profile_screen_privacy_site(privacy, "who_can_join") || profile_screen_privacy_site(privacy, "clan_presence") ||
+		profile_screen_privacy_site(privacy, "page_presence");
 }
 #endif
 

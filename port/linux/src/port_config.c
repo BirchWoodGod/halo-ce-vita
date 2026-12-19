@@ -877,7 +877,8 @@ static const struct config_setting config_settings[] =
 		"verified players. false shows just names and scores." },
 	{ "display.scoreboard_platforms", _config_string, "\"auto\"", "HALO_SCOREBOARD_PLATFORMS", _environment_value,
 		_platform_all,
-		"Show each Chupathingy player's platform logo on the scoreboard.\n"
+		"Show each Chupathingy player's platform logo on the scoreboard,\n"
+		"and \"Legacy\" by players without Delta (with the Chupathingy menus).\n"
 		"\"auto\" shows them only with the Chupathingy menus. \"on\" always\n"
 		"shows them, and \"off\" never does. With scoreboard_icons = false\n"
 		"there are no logos, whatever this says." },

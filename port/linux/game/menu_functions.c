@@ -5349,7 +5349,7 @@ static short const host_page_fields[NUMBER_OF_HOST_PAGES][24] =
 /* (GENERAL's last, past its room in the table above; and the game modes
 layer's MODE and HARDCORE, docs/modes.md) */
 static short const host_general_more[] = { SERVER_GAMETYPE_ODDBALL_TRAIT_WITHOUT_BALL, SERVER_GAMETYPE_RACE_TYPE,
-	SERVER_GAMETYPE_RACE_TEAM_SCORING, SERVER_GAMETYPE_MODE, SERVER_GAMETYPE_HARDCORE };
+	SERVER_GAMETYPE_RACE_TEAM_SCORING, SERVER_GAMETYPE_MODE, SERVER_GAMETYPE_HEADHUNTER, SERVER_GAMETYPE_HARDCORE };
 
 /* the base's values, for the settings the game type does not give */
 static void host_edit_base(void)
@@ -5374,7 +5374,7 @@ static long host_edit_value(short field)
 	if (host_setup.gametype.set[field])
 		return host_setup.gametype.values[field];
 	/* (the further options' settings: the base's own) */
-	if (field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE)
+	if (field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE || field == SERVER_GAMETYPE_HEADHUNTER)
 	{
 		return server_gametype_base_mode_value(PIN(host_setup.gametype.values[SERVER_GAMETYPE_BASE], 0,
 			server_builtin_count - 1), field);
@@ -5441,7 +5441,9 @@ static wchar_t const *host_edit_label(short field, wchar_t *text)
 	case SERVER_GAMETYPE_SCORE_LIMIT:
 		return host_edit_engine() == SERVER_ENGINE_CTF ? L"CAPTURES TO WIN:" :
 			host_edit_engine() == SERVER_ENGINE_RACE ? L"LAPS TO WIN:" :
-			host_edit_engine() == SERVER_ENGINE_SLAYER ? L"KILLS TO WIN:" : L"MINUTES TO WIN:";
+			host_edit_engine() == SERVER_ENGINE_SLAYER ? L"KILLS TO WIN:" :
+			host_edit_engine() == SERVER_ENGINE_KING && host_edit_value(SERVER_GAMETYPE_HEADHUNTER) ? L"SKULLS TO WIN:" :
+			L"MINUTES TO WIN:";
 	case SERVER_GAMETYPE_PLAYERS_ON_RADAR: return L"PLAYERS ON TRACKER:";
 	case SERVER_GAMETYPE_OBJECTIVES: return L"OBJECTIVES:";
 	case SERVER_GAMETYPE_RED_VEHICLES: return host_edit_value(SERVER_GAMETYPE_TEAMS) ? L"RED VEHICLES:" : L"VEHICLES:";
@@ -5494,6 +5496,9 @@ static boolean host_edit_value_text(short field, wchar_t *text)
 			ustrncpy(text, L"UNLIMITED", ROW_TEXT_LENGTH - 1);
 		else if (!value && field == SERVER_GAMETYPE_TIME_LIMIT)
 			ustrncpy(text, L"NONE", ROW_TEXT_LENGTH - 1);
+		else if (!value && field == SERVER_GAMETYPE_SCORE_LIMIT && host_edit_engine() == SERVER_ENGINE_KING &&
+			host_edit_value(SERVER_GAMETYPE_HEADHUNTER))
+			ustrncpy(text, L"NO SKULL LIMIT", ROW_TEXT_LENGTH - 1);
 		else if (!value && field == SERVER_GAMETYPE_VEHICLE_RESPAWN)
 			ustrncpy(text, L"NEVER", ROW_TEXT_LENGTH - 1);
 		else if (!value && field == SERVER_GAMETYPE_CTF_SINGLE_FLAG_TIME)
