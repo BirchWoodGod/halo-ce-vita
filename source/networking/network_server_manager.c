@@ -3191,6 +3191,12 @@ boolean network_game_server_accept_client_machine_into_game(
 						struct network_game_server_client_machine *other = &server->client_machines[other_index];
 
 						if (other != machine &&
+							/* (not on this computer's loopback, 127/8: copies
+							of the game on the host's own computer, told
+							apart by their ports, network_game_server_get_
+							client_machine_at_datagram_source; nothing from
+							elsewhere has such an address) */
+							(address.address.long_words[0] >> 24) != 127 &&
 							network_game_server_client_machine_is_joined_to_game(server, other) &&
 							network_game_server_client_machine_addresses[other_index] == address.address.long_words[0] &&
 							!network_game_server_client_machine_is_local(server, other) &&

@@ -2791,8 +2791,10 @@ void network_test_update(
 			}
 		}
 		/* debug.network_test_kill: the host kills the last player every so
-		often, to test deaths and respawns reaching the clients */
-		if (network_test.mode == _network_test_host && network_test.kill_interval > 0.0f &&
+		often, to test deaths and respawns reaching the clients (a dedicated
+		server's watch too) */
+		if ((network_test.mode == _network_test_host || network_test.mode == _network_test_watch) &&
+			network_test.kill_interval > 0.0f &&
 			game_time_get() % MAX(1, (long)(network_test.kill_interval * TICKS_PER_SECOND)) < TICKS_PER_SECOND)
 		{
 			struct data_iterator iterator;

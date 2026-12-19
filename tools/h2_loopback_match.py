@@ -21,15 +21,11 @@ Clients use the windowed game (--renderer gl) unless --null-clients.
 
 Addresses: the server's game listens at UDP/TCP 5150 (5160 for Delta), so
 only one match runs on a machine at a time (wrap the command
-in lockf/flock on a shared lock file if others test there too). A server
-takes one machine per address, so each client needs an address of its own:
-on Linux 127.0.0.<10 + n> (the whole 127/8 is loopback); on macOS 127.0.0.1,
-then this machine's other IPv4 addresses (a LAN address, a VPN's) and any
-lo0 aliases (`sudo ifconfig lo0 alias 127.0.0.11`); with two or more
-clients the server listens on the second address and every client joins it
-there by address (HALO_CONNECT). Traffic to the machine's own addresses never
-leaves it, but the server's port is open on that address while the match
-runs.
+in lockf/flock on a shared lock file if others test there too). Clients use
+127.0.0.<10 + n> on Linux (the whole 127/8 is loopback) and 127.0.0.1 on
+macOS, where the server tells them apart by their ports (a server takes one
+machine per address from elsewhere, but any number from loopback). Nothing
+listens beyond loopback.
 
 --input sets a client's scripted pad (HALO_TEST_INPUT) for all clients, and
 --env NAME=VALUE (repeatable) adds settings to every copy, --server-env and
@@ -41,7 +37,6 @@ folder.
 import argparse
 import os
 import platform
-import re
 import signal
 import subprocess
 import sys
@@ -49,31 +44,12 @@ import time
 from pathlib import Path
 
 
-def local_addresses():
-    """IPv4 addresses this machine has, 127.0.0.1 first"""
-    found = []
-    try:
-        if platform.system() == "Darwin":
-            text = subprocess.run(["ifconfig"], capture_output=True, text=True).stdout
-        else:
-            text = subprocess.run(["ip", "-4", "-o", "addr"], capture_output=True, text=True).stdout
-    except OSError:
-        text = ""
-    for address in re.findall(r"inet (\d+\.\d+\.\d+\.\d+)", text):
-        if address not in found:
-            found.append(address)
-    found.sort(key=lambda address: (address != "127.0.0.1", not address.startswith("127."), address))
-    return found or ["127.0.0.1"]
-
-
 def client_addresses(count):
     if platform.system() == "Linux":
         return [f"127.0.0.{10 + n}" for n in range(count)]
-    addresses = local_addresses()
-    if len(addresses) < count:
-        sys.exit(f"{count} clients need {count} addresses of this machine; it has {', '.join(addresses)} "
-                 "(add lo0 aliases: sudo ifconfig lo0 alias 127.0.0.11)")
-    return addresses[:count]
+    # (macOS: 127.0.0.1 alone; the server tells its copies apart by their
+    # ports, as it does copies on its own computer's loopback)
+    return ["127.0.0.1"] * count
 
 
 def data_folder(folder, halo_maps, h2_maps, playlist):
@@ -171,6 +147,8 @@ def main():
     parser.add_argument("--seconds", type=float, default=180.0, help="how long the match runs once the clients start")
     parser.add_argument("--server-start", type=float, default=25.0, help="seconds the server gets to load first")
     parser.add_argument("--shoot", default="3", help="each client's shot every this many seconds (0: none)")
+    parser.add_argument("--kill", default="0", help="the server's first player kills its last every this many "
+                        "seconds (0: never), for deaths, respawns and the score")
     parser.add_argument("--input", default="", help="every client's scripted pad (default bot:<41 + 2n>)")
     parser.add_argument("--renderer", default="gl", help="the clients' renderer (gl, bgfx)")
     parser.add_argument("--halo1-clients", type=int, default=0,
@@ -188,11 +166,6 @@ def main():
     game = str(Path(args.game).resolve())
     addresses = client_addresses(args.clients)
     server_address = "127.0.0.1"
-    # (macOS: a socket bound to 127.0.0.1 can't be reached at this machine's
-    # other addresses, so with more than one client the server takes the
-    # second client's address and every client joins it there by address)
-    if platform.system() == "Darwin" and len(addresses) > 1:
-        server_address = addresses[1]
     processes = []
 
     def stop(*_):
@@ -224,6 +197,7 @@ def main():
         "HALO_DEDICATED_MINIMUM_PLAYERS": str(max(1, args.clients)),
         "HALO_NULL_RENDERER": "true",
         "HALO_NETWORK_TEST": "watch",
+        "HALO_NETWORK_TEST_KILL": args.kill,
         "HALO_NET_ADDRESS": server_address,
         "HALO_NET_BROADCAST": ",".join(sorted(set([server_address, *addresses]))),
         **pairs(args.server_env),
@@ -245,11 +219,7 @@ def main():
             "HALO_NET_BROADCAST": address if address != "127.0.0.1" and not address.startswith("127.") else server_address,
             **pairs(args.client_env),
         }
-        # (on macOS, by the server's address: a search's answer doesn't come
-        # back across this machine's addresses)
-        if platform.system() == "Darwin":
-            extra["HALO_CONNECT"] = server_address
-            extra["HALO_NET_BROADCAST"] = server_address
+
         if number > args.clients - args.halo1_clients:
             extra["HALO_PACK_MENUS"] = ""
             extra["HALO_CONNECT"] = server_address
