@@ -252,6 +252,14 @@ A side's vehicles (`vehicles.red`, `vehicles.blue`) are a vehicle set,
 `"pc"` (every vehicle the map places, as Halo PC places them) or
 `"custom"` (the counts in `vehicles.red_warthog` and the rest).
 
+`items.frag_grenades` and `items.plasma_grenades` are the grenades of each
+kind every player spawns with, 0 to 4 (`frag_grenades = 2` under
+`[items]`). They replace the game's usual count, which depends on the
+map, the number of players and the weapon set, and never go past what a
+player can carry. `"default"`, or no setting, keeps the usual count. With
+`infinite_grenades` the count never goes down. The game keeps them where
+OpenCE does, so a game type means the same on both.
+
 The game writes the same files. Every gametype a player saves, in any of
 the menus' editors (the Chupathingy menus' EDIT GAME TYPE, Gearbox's and the
 Xbox's), is also saved as `gametypes/<name>.toml` in their save folder, and

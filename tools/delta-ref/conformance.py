@@ -631,7 +631,10 @@ def sanitize_extended(extended):
                                           6: (0, 30, 10)}.items():
         out[index] = out[index] if least <= out[index] <= most else default
     out[8] = out[8] if out[8] <= 2 else 0
-    for index in range(10, LAYOUT_EXTENDED):
+    out[10] = 0
+    for index in (11, 12):
+        out[index] = out[index] if out[index] <= 5 else 0
+    for index in range(13, LAYOUT_EXTENDED):
         out[index] = 0
     return bytes(out)
 

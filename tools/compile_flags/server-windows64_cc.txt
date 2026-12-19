@@ -1,5 +1,5 @@
 # server-windows64_cc: $server-windows64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1114 units, 20 sets of flags (tools/compile_flags.py)
+# 1118 units, 20 sets of flags (tools/compile_flags.py)
 
 flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -DHALO_SERVER -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -std=gnu11 -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Wno-microsoft-enum-forward-reference -Wno-language-extension-token -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -include port\windows\include\halo_windows_prefix.h -Iport\windows\include\posix -Iport\windows\include\crt -Iport\linux\src -Iport\windows\include -Iport\third_party\tomlc17 -Iport\third_party\expat -Iport\third_party\kcp -Iport\third_party\qrcodegen -Iport\third_party\monocypher -Iport\third_party\zlib -Iport\third_party\zstd\lib -Iport\third_party\opus\include -iquote port\linux\include -Isource -Isource/cseries -Ibuild/windows/third_party/SDL3-3.4.16/include -Iport\include\xdk
   build\server-windows64\generated\hud_hires_assets.c -> build\server-windows64\obj\build\server-windows64\generated\hud_hires_assets.o
@@ -337,7 +337,9 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   server\platform\control_roles.c -> build\server-windows64\obj\server\platform\control_roles.o
   server\platform\control_tls.c -> build\server-windows64\obj\server\platform\control_tls.o
   server\platform\control_web.c -> build\server-windows64\obj\server\platform\control_web.o
+  server\platform\delta_only.c -> build\server-windows64\obj\server\platform\delta_only.o
   server\platform\report_queue.c -> build\server-windows64\obj\server\platform\report_queue.o
+  server\platform\server_ban_file.c -> build\server-windows64\obj\server\platform\server_ban_file.o
   server\platform\server_bans.c -> build\server-windows64\obj\server\platform\server_bans.o
   server\platform\server_control.c -> build\server-windows64\obj\server\platform\server_control.o
   server\platform\server_events.c -> build\server-windows64\obj\server\platform\server_events.o
@@ -702,12 +704,14 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\host\server_commands.c -> build\server-windows64\obj\port\linux\host\server_commands.o
   port\linux\host\server_conduct.c -> build\server-windows64\obj\port\linux\host\server_conduct.o
   port\linux\host\server_config.c -> build\server-windows64\obj\port\linux\host\server_config.o
+  port\linux\host\server_delta_only.c -> build\server-windows64\obj\port\linux\host\server_delta_only.o
   port\linux\host\server_gamespy.c -> build\server-windows64\obj\port\linux\host\server_gamespy.o
   port\linux\host\server_gametype_variant.c -> build\server-windows64\obj\port\linux\host\server_gametype_variant.o
   port\linux\host\server_identity.c -> build\server-windows64\obj\port\linux\host\server_identity.o
   port\linux\host\server_matchmaking.c -> build\server-windows64\obj\port\linux\host\server_matchmaking.o
   port\linux\host\server_moderation.c -> build\server-windows64\obj\port\linux\host\server_moderation.o
   port\linux\host\server_reports.c -> build\server-windows64\obj\port\linux\host\server_reports.o
+  port\linux\host\server_shared_bans.c -> build\server-windows64\obj\port\linux\host\server_shared_bans.o
   source\ai\action_alert.c -> build\server-windows64\obj\source\ai\action_alert.o
   source\ai\action_avoid.c -> build\server-windows64\obj\source\ai\action_avoid.o
   source\ai\action_charge.c -> build\server-windows64\obj\source\ai\action_charge.o

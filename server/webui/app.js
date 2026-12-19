@@ -103,9 +103,12 @@
 
   // a confirmation in the page (a <dialog>, never the browser's own)
   // (with a duration and a reason, an object { duration, reason })
-  function confirmAction(text, okText, withDuration, withReason) {
+  function confirmAction(text, okText, withDuration, withReason, withShared) {
     return new Promise((resolve) => {
       const dialog = $('confirm');
+      // (the shared bans file's choice: an admin's, on a server that has one)
+      $('confirm-shared-label').hidden = !withShared;
+      $('confirm-shared').checked = false;
       $('confirm-text').textContent = text;
       $('confirm-ok').textContent = okText;
       $('confirm-duration-label').hidden = !withDuration;
@@ -122,7 +125,8 @@
         dialog.removeEventListener('close', done);
         if (dialog.returnValue !== 'ok') return resolve(null);
         if (!withDuration && !withReason) return resolve(true);
-        resolve({ duration: $('confirm-duration').value, reason: $('confirm-reason').value.trim() });
+        resolve({ duration: $('confirm-duration').value, reason: $('confirm-reason').value.trim(),
+          shared: !!withShared && $('confirm-shared').checked });
       });
       dialog.showModal();
     });
@@ -834,12 +838,25 @@
     }
   }
 
+  // whether the server reads a shared bans file (sv_banlist's file_on), asked
+  // once a session
+  let fileBansOn = null;
+
   async function ban(player) {
-    const answer = await confirmAction('Ban ' + player.name + '? Their machine is dropped and kept out.', 'Ban', true, true);
+    if (fileBansOn === null && can(0x010)) {
+      try {
+        fileBansOn = !!(await api('/v1/bans')).file_on;
+      } catch (error) {
+        fileBansOn = false;
+      }
+    }
+    const answer = await confirmAction('Ban ' + player.name + '? Their machine is dropped and kept out.', 'Ban', true, true,
+      can(0x010) && fileBansOn);
     if (!answer) return;
     try {
       if (!(await stillThere(player))) return;
-      await command('sv_ban ' + player.number + ' ' + answer.duration + (answer.reason ? ' ' + quote(answer.reason) : ''));
+      await command((answer.shared ? 'sv_ban_shared ' : 'sv_ban ') + player.number + ' ' + answer.duration +
+        (answer.reason ? ' ' + quote(answer.reason) : ''));
       await loadPlayers(false);
     } catch (error) {
       failed(error);
@@ -933,6 +950,7 @@
     $('bans-count').textContent = String(data.count);
     body.replaceChildren();
     loadShared(data);
+    loadFileBans(data);
     if (!data.bans.length) {
       const row = element('tr');
       const cell = element('td', 'No bans', 'empty');
@@ -950,6 +968,49 @@
         element('td', entry.when || '-'),
         element('td', entry.players || '-'),
         element('td', entry.until === null ? 'forever' : duration(entry.seconds_left)),
+        element('td', entry.reason || '-'),
+        actions,
+      );
+      body.append(row);
+    });
+  }
+
+  // the shared bans file's (sv_banlist's "file": G and 8 hex digits each)
+  function loadFileBans(data) {
+    fileBansOn = !!data.file_on;
+    $('file-bans').hidden = !data.file_on;
+    const body = $('file-body');
+    const entries = data.file || [];
+    $('file-count').textContent = String(data.file_count || 0);
+    body.replaceChildren();
+    if (!entries.length) {
+      const row = element('tr');
+      const cell = element('td', 'No bans in the file', 'empty');
+      cell.colSpan = 6;
+      row.append(cell);
+      body.append(row);
+    }
+    const now = Date.now() / 1000;
+    entries.forEach((entry) => {
+      const row = element('tr');
+      const actions = element('td', null, 'actions');
+      if (can(0x020)) {
+        actions.append(button('Unban', 'small', async () => {
+          if (!(await confirmAction('Lift ' + entry.number + ' (' + (entry.players || '-') + ') on every server sharing the file?',
+            'Unban'))) return;
+          try {
+            await command('sv_unban ' + entry.number);
+            await loadBans();
+          } catch (error) {
+            failed(error);
+          }
+        }));
+      }
+      row.append(
+        element('td', entry.number, 'num'),
+        element('td', entry.server || 'by hand'),
+        element('td', entry.players || '-'),
+        element('td', entry.until === null ? 'forever' : duration(Math.max(0, entry.until - now))),
         element('td', entry.reason || '-'),
         actions,
       );

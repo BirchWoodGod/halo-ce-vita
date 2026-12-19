@@ -424,6 +424,7 @@ port/linux/host/server_combat.c                                     server      
 port/linux/host/server_commands.c                                   server            director
 port/linux/host/server_conduct.c                                    server            director
 port/linux/host/server_config.c                                     server            director
+port/linux/host/server_delta_only.c                                 server            director
 port/linux/host/server_gamespy.c                                    server            director
 port/linux/host/server_gametype_variant.c                           server            director
 port/linux/host/server_identity.c                                   server            director
@@ -432,6 +433,7 @@ port/linux/host/server_matchmaking.c                                server      
 port/linux/host/server_moderation.c                                 server            director
 port/linux/host/server_platform.c                                   server            server-host
 port/linux/host/server_reports.c                                    server            director
+port/linux/host/server_shared_bans.c                                server            director
 port/linux/host/server_windows.c                                    server            server-host
 
 # port/linux/src
@@ -660,8 +662,14 @@ server/platform/control_tls.c                                       server      
 # server/platform/control_web.c
 server/platform/control_web.c                                       server            server-platform
 
+# server/platform/delta_only.c
+server/platform/delta_only.c                                        server            server-platform
+
 # server/platform/report_queue.c
 server/platform/report_queue.c                                      server            server-platform
+
+# server/platform/server_ban_file.c
+server/platform/server_ban_file.c                                   server            server-platform
 
 # server/platform/server_bans.c
 server/platform/server_bans.c                                       server            server-platform

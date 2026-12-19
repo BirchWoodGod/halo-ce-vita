@@ -75,9 +75,10 @@ Everything a mode needs travels in the game settings record that every
 machine already reads: the gametype's PC options grew from 0x1C to 0x2C
 bytes in OpenCE's version 35, and the 16 further bytes carry the mode (byte
 0x1C: 0 none, 1 SWAT, 2 Infection, 3 Gun Game, 4 Headhunter), Hardcore
-(0x1D), and each
-mode's own options (0x1E to 0x25; the rest reserved). Every machine
-sanitizes them the same way: an out-of-range byte becomes its default,
+(0x1D), and each mode's own options (0x1E to 0x25), then the starting
+grenades (0x27 and 0x28: FRAG GRENADES and PLASMA GRENADES, the count plus
+one, 0 the game's own; the host alone reads them; the rest reserved). Every
+machine sanitizes them the same way: an out-of-range byte becomes its default,
 never clamped. `port/linux/game/network_rules.c` holds the rules.
 
 - **As a client**: our build reads a 35+ host's record and plays SWAT and

@@ -72,6 +72,13 @@ static const struct server_choice weapon_set_choices[] =
 	{ "no_grenades", 10 }, { "covenant", 11 }, { "classic", 12 }, { "heavy", 13 },
 };
 
+/* (the further options' starting grenades: the game's own count, else the
+count plus one; game_engine.h's _starting_grenades_game) */
+static const struct server_choice starting_grenades_choices[] =
+{
+	{ "default", 0 }, { "0", 1 }, { "1", 2 }, { "2", 3 }, { "3", 4 }, { "4", 5 },
+};
+
 static const struct server_choice starting_equipment_choices[] = { { "map", 0 }, { "generic", 1 } };
 
 /* (game_engine.h's loadouts and their weapons) */
@@ -223,6 +230,10 @@ const struct server_gametype_field server_gametype_fields[SERVER_GAMETYPE_FIELDS
 		"an empty seat of a vehicle an opponent rides in may be taken (OpenCE 1.0.9's rule)" },
 	{ "king.headhunter", BOOLEAN, SERVER_ENGINE_KING, "Headhunter",
 		"the dead drop skulls; bring them to the hill to score" },
+	{ "items.frag_grenades", CHOICE(starting_grenades_choices), 0, "Frag grenades",
+		"each player spawns with; default: the game's own count" },
+	{ "items.plasma_grenades", CHOICE(starting_grenades_choices), 0, "Plasma grenades",
+		"each player spawns with; default: the game's own count" },
 };
 
 /* ---------- the settings file's */
@@ -398,6 +409,8 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 	{ "reserved_names", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_RESERVED_NAMES",
 		"Refuse names that pass for the server's: BOT or SERVER as a word, its bots' names, its own name, "
 		"reserved_names.txt's" },
+	{ "delta_only", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_DELTA_ONLY",
+		"Delta players only: a game without Delta (OpenCE's) is told how to get it, then dropped" },
 };
 
 /* ---------- private code */
@@ -1019,6 +1032,15 @@ static int field_value(int field_index, const struct toml_value *value, int line
 		*result = value->integer;
 		return 1;
 	case SERVER_FIELD_CHOICE:
+		/* (a choice named by a number may be given as it: frag_grenades = 2) */
+		if (value->kind == TOML_INTEGER)
+		{
+			char number[24];
+
+			snprintf(number, sizeof(number), "%d", value->integer);
+			if (choice_find(field, number, result))
+				return 1;
+		}
 		if (value->kind != TOML_STRING || !choice_find(field, value->string, result))
 		{
 			char names[SERVER_CONFIG_ERROR_SIZE];
@@ -1148,7 +1170,11 @@ void server_gametype_value_text(int field, int value, char *text, size_t size)
 	{
 		const char *name = choice_name(description, value);
 
-		snprintf(text, size, "\"%s\"", name ? name : "?");
+		/* (one named by a number as that number) */
+		if (name && name[0] >= '0' && name[0] <= '9')
+			snprintf(text, size, "%s", name);
+		else
+			snprintf(text, size, "\"%s\"", name ? name : "?");
 	}
 	else
 		snprintf(text, size, "%d", value);

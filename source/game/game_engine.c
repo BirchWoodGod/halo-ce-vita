@@ -1170,6 +1170,19 @@ static long game_engine_did_team_win(
 }
 
 
+/* port: the ticks left of the gametype's time limit (game_variant_options),
+none below zero. NONE without a time limit */
+static long game_engine_time_limit_ticks_left(
+	void)
+{
+	long left;
+
+	if (game_variant_options_get()->time_limit <= 0)
+		return NONE;
+	left = game_variant_options_get()->time_limit * 60L * TICKS_PER_SECOND - game_time_get();
+
+	return MAX(left, 0);
+}
 
 static void game_engine_generate_title_string(
 	wchar_t *title_string,
@@ -5305,6 +5318,76 @@ void game_engine_vehicle_home_forget(
 }
 #endif
 
+/* port: Halo PC's countdown of a time limit's end, on a Custom Edition or
+Halo PC map alone (the Xbox game had no time limit: its maps, Stubbs' and
+CE+ Xbox's show nothing). Each local player's HUD messages get a line when twenty,
+fifteen and ten minutes are left, at each whole minute from five down to
+one, and with thirty seconds left, then at each whole second from
+GAME_ENGINE_TIME_REMAINING_SECONDS down to one, " :05 Remaining": the game's
+time string and multiplayer_game_text's " Remaining" (189), as Custom
+Edition and MCC show them. Every machine counts from the game time it has,
+so the host sends nothing for it. A game joined during the countdown starts
+at the next line due */
+enum
+{
+	GAME_ENGINE_TIME_REMAINING_SECONDS = 5
+};
+
+static boolean game_engine_time_remaining_shown_at(
+	long second)
+{
+	return (second >= 1 && second <= GAME_ENGINE_TIME_REMAINING_SECONDS) ||
+		second == 30 || (second >= 60 && second <= 5 * 60 && second % 60 == 0) ||
+		second == 10 * 60 || second == 15 * 60 || second == 20 * 60;
+}
+
+static long game_engine_time_remaining_second = NONE;
+
+static void game_engine_update_time_remaining(
+	void)
+{
+	long left = game_engine_time_limit_ticks_left();
+	long second;
+
+	if (left == NONE || game_engine_globals.postgame_state != game_engine_mode_active || !CACHE_FILE_TAGS_ARE_CE())
+	{
+		game_engine_time_remaining_second = NONE;
+		return;
+	}
+
+	/* (the seconds left, rounded up: the line for five is due when five
+	seconds are left to the tick) */
+	second = (left + TICKS_PER_SECOND - 1) / TICKS_PER_SECOND;
+	/* (NONE, the first second seen, below every second: only noted) */
+	if (second < game_engine_time_remaining_second &&
+		game_engine_time_remaining_shown_at(second))
+	{
+		wchar_t time_string[32];
+		wchar_t message[64];
+		long string_list_index = tag_loaded('ustr', "ui\\multiplayer_game_text");
+		/* (Halo PC's words where a map's list has no string 189) */
+		wchar_t *remaining_string = string_list_index != NONE &&
+			unicode_string_list_definition_get(string_list_index)->strings.count > 189 ?
+			unicode_string_list_get_string(string_list_index, 189) : L" Remaining";
+		struct data_iterator iterator;
+		struct player_datum *player;
+
+		ticks_to_unicode_time_string(second * TICKS_PER_SECOND, NUMBEROF(time_string), time_string);
+		usnprintf(message, NUMBEROF(message), L"%s%s", time_string, remaining_string);
+		message[NUMBEROF(message) - 1] = 0;
+
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (player->local_player_index != NONE)
+				hud_print_message(player->local_player_index, message);
+		}
+	}
+	game_engine_time_remaining_second = second;
+
+	return;
+}
+
 static void game_engine_update_vehicle_respawn(
 	void)
 {
@@ -5428,6 +5511,8 @@ void game_engine_update(
 
 		if (game_engine->update)
 			game_engine->update();
+		/* port: the last seconds of a time limit */
+		game_engine_update_time_remaining();
 		/* port: (Shadowrun mode) Slayer with the shop: the mode's network
 		state and its spells' upkeep, as its own game type has them */
 		if (game_engine_shadowrun_slayer_shop())
@@ -10651,6 +10736,21 @@ static void game_engine_shadowrun_slayer_loadout(
 	}
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port: the grenades of a kind a player spawns with: the gametype's own
+(its further options' starting grenades), up to what a player carries,
+else the count the game gave */
+static long game_engine_starting_grenade_count(
+	byte starting_grenades,
+	long count,
+	struct game_globals_grenade const *grenade)
+{
+	if (starting_grenades == _starting_grenades_game || starting_grenades >= NUMBER_OF_STARTING_GRENADES_VALUES)
+		return count;
+	return MIN(starting_grenades - 1, grenade->maximum_count);
+}
+#endif
+
 void game_engine_postspawn_player_update(
 	long player_index)
 {
@@ -10770,6 +10870,19 @@ void game_engine_postspawn_player_update(
 			starting_plasma_grenade_count = MIN(
 				starting_plasma_grenade_count,
 				plasma_grenade_count);
+#ifdef HALO_GAME_BROWSER
+			/* port: a gametype's FRAG GRENADES and PLASMA GRENADES, over the
+			player count's, the weapon set's and the map's (infinite grenades
+			then keep them from running out) */
+			starting_fragmentation_grenade_count = game_engine_starting_grenade_count(
+				game_mode_starting_grenades(_unit_grenade_human_fragmentation),
+				starting_fragmentation_grenade_count,
+				fragmentation_grenade);
+			starting_plasma_grenade_count = game_engine_starting_grenade_count(
+				game_mode_starting_grenades(_unit_grenade_covenant_plasma),
+				starting_plasma_grenade_count,
+				plasma_grenade);
+#endif
 			unit->unit.grenade_counts[
 				_unit_grenade_human_fragmentation] =
 				(char)starting_fragmentation_grenade_count;

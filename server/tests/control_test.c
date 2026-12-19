@@ -1603,6 +1603,24 @@ static void test_server_config(int rounds)
 	CHECK(!server_gametype_parse("score_limit = 50\n", 17, &gametype, error, sizeof(error)));
 	CHECK(!server_gametype_parse("base = \"oddball\"\nscore_limit = 100000\n", 38, &gametype, error, sizeof(error)));
 	CHECK(!server_gametype_parse("base = \"oddball\"\nnothing = 1\n", 29, &gametype, error, sizeof(error)));
+	/* (the starting grenades: a count of 0 to 4, kept as one more, or
+	"default"; written back as the number) */
+	{
+		const char *grenades = "base = \"slayer\"\n[items]\nfrag_grenades = 0\nplasma_grenades = 4\n";
+
+		CHECK(server_gametype_parse(grenades, strlen(grenades), &gametype, error, sizeof(error)) &&
+			gametype.set[SERVER_GAMETYPE_FRAG_GRENADES] && gametype.values[SERVER_GAMETYPE_FRAG_GRENADES] == 1 &&
+			gametype.values[SERVER_GAMETYPE_PLASMA_GRENADES] == 5);
+		CHECK(server_gametype_format(&gametype, "grenades", text, sizeof(text)) > 0 &&
+			strstr(text, "frag_grenades = 0\n") && strstr(text, "plasma_grenades = 4\n"));
+		grenades = "base = \"slayer\"\n[items]\nfrag_grenades = \"default\"\nplasma_grenades = \"2\"\n";
+		CHECK(server_gametype_parse(grenades, strlen(grenades), &gametype, error, sizeof(error)) &&
+			gametype.values[SERVER_GAMETYPE_FRAG_GRENADES] == 0 && gametype.values[SERVER_GAMETYPE_PLASMA_GRENADES] == 3);
+		grenades = "base = \"slayer\"\n[items]\nfrag_grenades = 5\n";
+		CHECK(!server_gametype_parse(grenades, strlen(grenades), &gametype, error, sizeof(error)));
+		grenades = "base = \"slayer\"\n[items]\nfrag_grenades = -1\n";
+		CHECK(!server_gametype_parse(grenades, strlen(grenades), &gametype, error, sizeof(error)));
+	}
 	CHECK(server_settings_parse("name = \"Friday\"\nmaximum_players = 16\n", 37, &settings, error, sizeof(error)));
 	CHECK(!server_settings_parse("maximum_players = 500\n", 22, &settings, error, sizeof(error)));
 	/* random text: never a crash, nor more than the buffers */
