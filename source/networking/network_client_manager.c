@@ -3029,7 +3029,9 @@ static boolean add_advertised_game(
 			titles.h) */
 			network_game_client_advertised_versions[game_index].version = (word)titles_version_for(
 				network_game_client_advertised_versions[game_index].version,
-				titles_listed_title((int)advertisement->engine_type, 0), title_current());
+				title_of_listed_game((int)advertisement->engine_type, 0,
+					network_game_client_advertised_versions[game_index].version, advertisement->map.name),
+				title_current());
 			network_game_client_advertised_versions[game_index].flags =
 				advertisement->__unknown5A[HALO_PORT_ADVERTISED_FLAGS_OFFSET];
 			csmemcpy(network_game_client_advertised_versions[game_index].reserved,
@@ -3979,7 +3981,12 @@ boolean network_game_client_advertised_game_compatible(
 	Halo): refused before joining, whatever its wire, since its maps and
 	game type are another game's (port/linux/include/titles.h) */
 	{
-		int title = titles_listed_title((int)game->engine_type, 0);
+		long title_index = client ? game - client->available_games : NONE;
+		/* (by the version as it was advertised, closed bit and all) */
+		unsigned int advertised = title_index >= 0 && title_index < MAXIMUM_NETWORK_ADVERTISED_GAMES ?
+			(unsigned int)(network_game_client_advertised_versions[title_index].reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET] |
+				(network_game_client_advertised_versions[title_index].reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET + 1] << 8)) : 0;
+		int title = title_of_listed_game((int)game->engine_type, 0, advertised, game->map.name);
 
 		if (title != title_current())
 		{

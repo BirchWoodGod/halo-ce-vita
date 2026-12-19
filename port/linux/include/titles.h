@@ -154,5 +154,10 @@ static inline unsigned int titles_version_for(unsigned int version, int game_tit
 a host by it */
 int title_current(void);
 unsigned int title_advertised_version(unsigned int version);
+/* ... and the title of a listed or advertised game by its engine, its
+host's Delta capabilities, the network version it advertises (closed bit
+and all) and its map: a closed game on a map this copy has as another
+title's (Project Ark's Halo 2 maps) is that title's */
+int title_of_listed_game(int engine, unsigned long capabilities, unsigned int version, char const *map_name);
 
 #endif

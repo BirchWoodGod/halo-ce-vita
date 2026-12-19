@@ -81,6 +81,10 @@ boolean halo2_mode_map_installed(char const *map_name);
 Halo 2's multiplayer maps in maps_halo2: Halo 2 mode only, never a campaign
 level */
 boolean halo2_mode_multiplayer_map(char const *map_name);
+/* (titles.c) the title whose maps include map_name, as a closed game of
+another title names it: 2 (Halo 2) when this build has Halo 2 mode and the
+player's Halo 2 files have it as a multiplayer map, else 0 */
+int halo2_mode_title_of_map(char const *map_name);
 
 /* (cache_files_windows.c) the header of the Halo 2 level map_name, prepared
 by its resolve (halo2_mode_map_path) and made in memory as it loads: no

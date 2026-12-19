@@ -318,6 +318,14 @@ int delta_legacy_announce(void) { return 39; }
 /* (titles.c: Halo 1, whose host advertises its number as it is) */
 int title_current(void);
 int title_current(void) { return 1; }
+int title_of_listed_game(int engine, unsigned long capabilities, unsigned int version, char const *map_name);
+int title_of_listed_game(int engine, unsigned long capabilities, unsigned int version, char const *map_name)
+{
+	(void)capabilities;
+	(void)version;
+	(void)map_name;
+	return engine == 8 ? 5 : 1;
+}
 unsigned int title_advertised_version(unsigned int version);
 unsigned int title_advertised_version(unsigned int version) { return version; }
 

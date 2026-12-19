@@ -3323,7 +3323,7 @@ static int parse_game(char *line, struct browser_game *game)
 	/* (another title's game is closed to this copy, and its own title's
 	open, by what it says: its engine and capabilities, titles.h) */
 	game->version = (unsigned short)titles_version_for(game->version,
-		titles_listed_title(game->engine, game->capabilities), title_current());
+		title_of_listed_game(game->engine, game->capabilities, game->version, game->map), title_current());
 	/* (then an Xbox map pack's map's name and its pack's, printable ASCII:
 	the menus draw them as they are) */
 	if (count >= 21)

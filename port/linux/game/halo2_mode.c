@@ -743,7 +743,10 @@ boolean halo2_mode_map_installed(
 #endif
 }
 
-boolean halo2_mode_multiplayer_map(
+/* whether map_name is one of Halo 2's multiplayer maps among the player's
+files, whichever game this copy plays now (the game list's Halo 2 games:
+titles.c) */
+static boolean halo2_mode_files_multiplayer_map(
 	char const *map_name)
 {
 #ifdef HALO_HALO2
@@ -751,7 +754,7 @@ boolean halo2_mode_multiplayer_map(
 	char path[300], file[64];
 	struct map_loader_entry entry;
 
-	if (halo2_mode_game() != 2 || !(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
+	if (!halo2_files_folder(NULL, 1024) || !(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
 		snprintf(path, sizeof(path), "%s%s.map", HALO2_MODE_MAPS_PATH, name) >= (int)sizeof(path) ||
 		!map_loader_for_file(path, &entry))
 	{
@@ -766,6 +769,18 @@ boolean halo2_mode_multiplayer_map(
 	(void)map_name;
 	return FALSE;
 #endif
+}
+
+boolean halo2_mode_multiplayer_map(
+	char const *map_name)
+{
+	return halo2_mode_game() == 2 && halo2_mode_files_multiplayer_map(map_name);
+}
+
+int halo2_mode_title_of_map(
+	char const *map_name)
+{
+	return halo2_mode_game() != 3 && halo2_mode_files_multiplayer_map(map_name) ? 2 : 0;
 }
 
 void halo2_mode_map_loaded(
