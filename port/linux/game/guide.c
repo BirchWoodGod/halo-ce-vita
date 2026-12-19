@@ -3576,25 +3576,6 @@ The same search as PARTY's, from the menus' own screen (menu_find_game.c):
 its pick is the playlists, its A match_search, its CANCEL the leader's,
 and a game found is joined by match_update as it is from PARTY. */
 
-/* whether this copy is signed in to Delta: asked again at most every few
-seconds (the Guide's own guide.linked is read as it opens) */
-static boolean match_signed_in(void)
-{
-	static unsigned long asked_time;
-	static boolean linked;
-
-	if (debug_sample())
-		return TRUE;
-	if (!asked_time || system_milliseconds() - asked_time >= 5000)
-	{
-		char handle[64];
-
-		asked_time = system_milliseconds() | 1;
-		linked = browser_profile_linked(handle, sizeof(handle)) != 0;
-	}
-	return linked;
-}
-
 short guide_match_access(void)
 {
 	short preview = match_preview();
@@ -3605,8 +3586,9 @@ short guide_match_access(void)
 		return _guide_match_leader_searches;
 	if (preview == _match_preview_down)
 		return _guide_match_not_answering;
+	/* (signed in or not: a guest's copy searches too) */
 	if (!guide.match_known || guide.match.playlist_count <= 0)
-		return match_signed_in() ? _guide_match_not_answering : _guide_match_signed_out;
+		return _guide_match_not_answering;
 	return _guide_match_open;
 }
 
@@ -6186,7 +6168,7 @@ static void render_party(void)
 		ui_style_text(UI_TEXT_HEADING, x, BODY_Y, UI_ALIGN_LEFT, guide.party.members[guide.party_member].name);
 	else if (guide.match_pick || match_busy() || match_state() == SOCIAL_MATCH_NO_GAME)
 	{
-		ui_style_text(UI_TEXT_HEADING, x, BODY_Y, UI_ALIGN_LEFT, "MATCHMAKING");
+		ui_style_text(UI_TEXT_HEADING, x, BODY_Y, UI_ALIGN_LEFT, "MATCHMAKING (BETA)");
 	}
 	else
 		ui_style_text(UI_TEXT_HEADING, x, BODY_Y, UI_ALIGN_LEFT, "PARTY");

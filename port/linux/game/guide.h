@@ -74,8 +74,6 @@ enum
 	_guide_match_open,
 	/* a search, or a game found: shown, CANCEL the leader's */
 	_guide_match_busy,
-	/* no playlists heard, on a copy not signed in to Delta */
-	_guide_match_signed_out,
 	/* no playlists heard: the site's matchmaking isn't answering */
 	_guide_match_not_answering,
 	/* in a party, not its leader: the leader searches */
