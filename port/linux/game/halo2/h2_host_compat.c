@@ -38,6 +38,16 @@ outside the game's Xbox address space) */
 #include <string.h>
 #include <sys/types.h>
 #ifdef _WIN32
+/* (realpath: the C runtime's _fullpath, into a PATH_MAX-sized buffer as
+POSIX's, or one of its own) */
+char *_fullpath(char *absolute, char const *relative, size_t size);
+char *h2_port_realpath(char const *path, char *resolved)
+{
+	return _fullpath(resolved, path, 4096);
+}
+#endif
+
+#ifdef _WIN32
 #include <unistd.h> /* (ssize_t: the platform layer's POSIX headers) */
 #endif
 

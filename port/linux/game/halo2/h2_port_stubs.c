@@ -54,6 +54,14 @@ int halo_thread_index(void)
 microseconds, for the level builder's timings */
 /* (the C library's struct timespec: two longs of the host's - 64-bit on the
 64-bit builds, whose copies of these units spell long as int) */
+#ifdef _WIN32
+/* (Windows: the platform layer's clock_gettime and struct timespec) */
+#include <time.h>
+#define h2_timespec timespec
+#define seconds tv_sec
+#define nanoseconds tv_nsec
+#define H2_CLOCK_MONOTONIC CLOCK_MONOTONIC
+#else
 struct h2_timespec
 {
 #ifdef HALO_64BIT
@@ -71,6 +79,7 @@ int clock_gettime(int clock, struct h2_timespec *now);
 #else
 #define H2_CLOCK_MONOTONIC 1
 #endif
+#endif
 unsigned long long vita_host_time_us(void)
 {
 	struct h2_timespec now;
@@ -79,6 +88,11 @@ unsigned long long vita_host_time_us(void)
 		return 0;
 	return (unsigned long long)now.seconds * 1000000ULL + (unsigned long long)(now.nanoseconds / 1000);
 }
+#ifdef _WIN32
+#undef h2_timespec
+#undef seconds
+#undef nanoseconds
+#endif
 
 /* ---------- (Ark's engine) held back from this first step: no answer */
 

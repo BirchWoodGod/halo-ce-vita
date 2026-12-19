@@ -20296,7 +20296,7 @@ H3_ALIGN static boolean level_read(struct build *build)
 				continue;
 			}
 			for (k = first; k < request_count; k++)
-				requests[k].context = (void *)(-2L - i);
+				requests[k].context = (void *)(intptr_t)(-2L - i);
 		}
 	}
 

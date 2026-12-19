@@ -30626,8 +30626,8 @@ H2_ALIGN static void *direct_make_thread(void *argument)
 #endif
 	{
 		/* (the host's struct timespec: two of its longs, 64-bit on the 64-bit
-		builds) */
-#ifdef HALO_64BIT
+		builds; Windows' own, from its platform layer's time.h) */
+#if defined(HALO_64BIT) && !defined(_WIN32)
 		struct { long long tv_sec, tv_nsec; } cpu;
 		int clock_gettime(int clock, void *time);
 #else

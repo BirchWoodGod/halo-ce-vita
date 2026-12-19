@@ -52,7 +52,8 @@ POSIX's, beside the platform layer's POSIX headers, port/windows/include/posix) 
 #define strtok_r strtok_s
 #define strcasecmp _stricmp
 #define strncasecmp _strnicmp
-#define realpath(path, resolved) _fullpath((resolved), (path), 260)
+char *h2_port_realpath(char const *path, char *resolved);
+#define realpath h2_port_realpath
 static __inline int h2_port_setenv(char const *name, char const *value, int overwrite)
 {
 	if (!overwrite && getenv(name))
@@ -60,6 +61,8 @@ static __inline int h2_port_setenv(char const *name, char const *value, int over
 	return _putenv_s(name, value) ? -1 : 0;
 }
 #define setenv h2_port_setenv
+/* (a folder made: Windows' mkdir takes no mode) */
+#define H2_MKDIR(path) mkdir(path)
 #define usleep(us) Sleep((unsigned long)((us) + 999) / 1000)
 __declspec(dllimport) void __stdcall Sleep(unsigned long milliseconds);
 #elif defined(__APPLE__) || defined(HALO_64BIT)
@@ -76,10 +79,15 @@ int setenv(char const *name, char const *value, int overwrite);
 int mkdir(char const *path, mode_t mode);
 unsigned long long strtoull(char const *string, char **end, int base);
 FILE *fmemopen(void *buffer, size_t size, char const *mode);
+#define H2_MKDIR(path) mkdir((path), 0775)
 #include <unistd.h>
 #ifndef _SC_PAGESIZE
 #define _SC_PAGESIZE 29
 #endif
+#endif
+
+#ifndef H2_MKDIR
+#define H2_MKDIR(path) mkdir((path), 0775)
 #endif
 
 /* (port) Halo 2 mode writes no file: what the units write by an Xbox path is
