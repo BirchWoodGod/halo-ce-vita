@@ -37,8 +37,18 @@ What is here:
   that particle system is not made here); this engine's Halo 1 shards
   (globals' glass material) are not played on a Halo 2 level.
 - The player's melee meeting an instance's pane (no target needed) breaks it.
+- A network game: the host's tests alone break panes. Each break goes to the
+  clients as network_coop.c's surface note - in co-op and, on a Halo 2
+  level, in a versus game too (the note at the hit as it breaks, three
+  ticks' messages; the broken panes again a few at a time in rotation,
+  without shards, for a machine that joined since or lost the note). A
+  client's own tests break nothing: its random numbers are not the host's.
 
-HALO_H2_GLASS_LOG=1: a line per test and per break.
+HALO_H2_GLASS_LOG=1: a line per test and per break, the broken panes after
+each change and every ten seconds of a network game.
+HALO_H2_GLASS_TEST_BREAK=<seconds> (tests): in a network game, every that
+many seconds each machine breaks its lowest intact pane as a hit at its
+middle would - the host's breaks, a client's is refused.
 */
 
 #include "cseries.h"
@@ -447,6 +457,28 @@ static real glass_pane_distance(short index, real_point3d const *p)
 	return best;
 }
 
+/* ---------- the log's broken panes (one machine's against another's) */
+
+static void glass_log_state(void)
+{
+	char text[1100];
+	short index, count = glass_pane_count(), broken = 0;
+	size_t used = 0;
+
+	if (!glass_log())
+		return;
+	text[0] = 0;
+	for (index = 0; index < count; index++)
+	{
+		if (breakable_surface_extant(index))
+			continue;
+		broken++;
+		if (used + 8 < sizeof(text))
+			used += (size_t)snprintf(text + used, sizeof(text) - used, " %d", (int)index);
+	}
+	platform_log("h2 glass: tick %ld state: %d of %d panes broken:%s", (long)game_time_get(), (int)broken, (int)count, text);
+}
+
 /* ---------- the break */
 
 static void glass_effect_at(long definition, real_point3d const *point, real_vector3d const *direction)
@@ -549,6 +581,14 @@ static void glass_break(short index, real_point3d const *hit, real_vector3d cons
 
 	if (index < 0 || index >= MAXIMUM_BREAKABLE_SURFACES_PER_MAP || !breakable_surface_extant(index))
 		return;
+	/* (a network game's client: the host's test decides, and its break comes
+	as network_coop.c's note - this machine's random numbers are its own) */
+	if (game_connection() == _game_connection_network_client)
+	{
+		if (glass_log())
+			platform_log("h2 glass: tick %ld pane %d not broken here (%s): the host decides", (long)game_time_get(), (int)index, why);
+		return;
+	}
 	breakable_surface_get(index)->vitality = 0.0f;
 	BIT_VECTOR_SET_FLAG(flags, index, FALSE);
 	if (glass_log())
@@ -556,6 +596,7 @@ static void glass_break(short index, real_point3d const *hit, real_vector3d cons
 			hit->x, hit->y, hit->z);
 	glass_break_effects(index, hit, direction);
 	network_coop_note_surface_broken(index, hit);
+	glass_log_state();
 }
 
 /* (breakable_surfaces.c, a networked break on a co-op client) the shards
@@ -564,8 +605,61 @@ H2_ALIGN boolean h2_glass_break_effect(short index, struct damage_data const *da
 {
 	if (!h2_glass_on() || !damage)
 		return FALSE;
+	if (glass_log())
+		platform_log("h2 glass: tick %ld pane %d broken (the host's) at %.2f %.2f %.2f", (long)game_time_get(), (int)index,
+			damage->epicenter.x, damage->epicenter.y, damage->epicenter.z);
 	glass_break_effects(index, &damage->epicenter, &damage->direction);
+	glass_log_state();
 	return TRUE;
+}
+
+/* (network_coop.c, a client) the host's pane INDEX, broken some time ago
+(its rotation, for a machine that joined since or lost the note): its bit
+alone, no shards; TRUE: done here (FALSE: not a Halo 2 level's - the
+engine's own break) */
+H2_ALIGN boolean h2_glass_net_set_broken(short index)
+{
+	if (!h2_glass_on())
+		return FALSE;
+	if (glass_entry(index) && breakable_surface_extant(index))
+	{
+		breakable_surface_get(index)->vitality = 0.0f;
+		BIT_VECTOR_SET_FLAG((long *)breakable_surface_flags_get(), index, FALSE);
+		if (glass_log())
+			platform_log("h2 glass: tick %ld pane %d broken (the host's, from its rotation)", (long)game_time_get(), (int)index);
+		glass_log_state();
+	}
+	return TRUE;
+}
+
+/* (network_coop.c, each machine after each tick of a network game) the
+tests' break and the log's broken panes */
+H2_ALIGN void h2_glass_net_tick(void)
+{
+	static int interval = -1;
+	long time = game_time_get();
+
+	if (interval < 0)
+	{
+		char const *text = HALO_ENV_ONCE("HALO_H2_GLASS_TEST_BREAK");
+
+		interval = text ? (int)(atof(text) * 30.0) : 0;
+		if (interval < 0)
+			interval = 0;
+	}
+	if ((!interval && !glass_log()) || !h2_glass_on() || time <= 0)
+		return;
+	if (interval && time % interval == 0)
+	{
+		short index, count = glass_pane_count();
+
+		for (index = 0; index < count && !breakable_surface_extant(index); index++)
+			;
+		if (index < count)
+			glass_break(index, &glass_entry(index)->centroid, global_up3d, "test");
+	}
+	if (glass_log() && time % 300 == 0)
+		glass_log_state();
 }
 
 /* BG-9: one test - the hit's points x the effect's modifier for MATERIAL_TYPE / 1.0 against random */

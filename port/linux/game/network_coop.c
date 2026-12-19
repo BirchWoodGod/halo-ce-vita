@@ -566,7 +566,7 @@ static struct
 
 static void client_play_presentation(void);
 /* unit_scripting_commands.c */
-void unit_scripting_set_current_vitality_of(long unit_index, real body_vitality, real shield_vitality);
+void unit_scripting_set_current_vitality_of(long unit_index, real body_vitality, real shield_vitality); HALO2(static boolean h2_versus_glass_host(void); static boolean h2_versus_glass_client(void); static void h2_versus_glass_tick(void); static void h2_versus_glass_refresh_mark(short index); boolean h2_glass_net_set_broken(short index); /* port (Halo 2 mode: a versus game's glass, at the file's end - one line, so that the mode-off build's line numbers stay) */)
 
 /* ---------- private code */
 
@@ -699,7 +699,7 @@ static struct distributed_coop_event *event_new(
 {
 	struct distributed_coop_event *event;
 
-	if (!coop_host())
+	if (!coop_host() HALO2(&& !(kind == _coop_event_surface_broken && h2_versus_glass_host())))
 		return NULL;
 	if (coop_events.count == MAXIMUM_QUEUED_EVENTS)
 	{
@@ -1870,7 +1870,7 @@ static void client_apply_event(
 		{
 			real_point3d epicenter = { event->reals[0], event->reals[1], event->reals[2] };
 
-			breakable_surface_port_break(event->value, &epicenter);
+			HALO2(if (!(event->type == 1 && h2_glass_net_set_broken(event->value)))) breakable_surface_port_break(event->value, &epicenter);
 		}
 		break;
 	case _coop_event_unit_open:
@@ -2568,7 +2568,7 @@ static void host_send_broken_surfaces(
 			struct structure_breakable_surface *surface = TAG_BLOCK_GET_ELEMENT(&structure_bsp->breakable_surfaces,
 				index, struct structure_breakable_surface);
 
-			network_coop_note_surface_broken(index, &surface->centroid);
+			network_coop_note_surface_broken(index, &surface->centroid); HALO2(h2_versus_glass_refresh_mark(index);)
 			sent++;
 		}
 	}
@@ -2674,7 +2674,7 @@ void network_coop_host_tick(
 {
 	struct distributed_coop_presentation_message message;
 
-	if (!coop_game())
+	HALO2(h2_versus_glass_tick();) if (!coop_game())
 		return;
 	host_resend_update();
 	players_vitality_keep();
@@ -2701,7 +2701,7 @@ void network_coop_client_tick(
 	void)
 {
 	/* (a multiplayer game's input and camera are its own) */
-	if (!coop_client())
+	HALO2(h2_versus_glass_tick();) if (!coop_client())
 		return;
 	client_play_presentation();
 	players_vitality_keep();
@@ -2992,7 +2992,7 @@ void network_coop_handle_events(
 	struct distributed_coop_event const *events = entries;
 	short index;
 
-	if (!coop_client())
+	if (!coop_client() HALO2(&& !h2_versus_glass_client()))
 		return;
 	for (index = 0; index < count; index++)
 	{
@@ -3007,7 +3007,7 @@ void network_coop_handle_events(
 		{
 			continue;
 		}
-		client_apply_event(&events[index]);
+		HALO2(if (coop_client() || events[index].kind == _coop_event_surface_broken)) client_apply_event(&events[index]);
 	}
 }
 
@@ -3485,5 +3485,66 @@ word network_coop_wire_sample(
 	}
 	}
 	return 0;
+}
+#endif
+
+#ifdef HALO_HALO2
+/* ---------- Halo 2 mode: glass in a versus game (port/linux/game/halo2/h2_glass.c)
+
+Last in the file, so that a build without the mode compiles it line for
+line as before. Co-op tells its clients each breakable surface the host
+breaks (the surface note above). A versus game on a Halo 2 level does too:
+there the panes stand in the players' way and a round's one test breaks
+them by the host's random number, so a client's own test is not the host's
+(h2_glass.c: on a client it breaks nothing). The same event carries it, in
+the same message, with the same three sends and the same rotation for a
+machine that joined since or lost it - only what the host queues and what
+a client takes differ: surface notes alone. A note from the rotation is
+marked (its type 1) and breaks the pane without its shards. */
+
+boolean h2_glass_on(void);
+void h2_glass_net_tick(void);
+
+static boolean h2_versus_glass(
+	void)
+{
+	return !coop_game() && h2_glass_on() && global_structure_bsp_get() != NULL;
+}
+
+static boolean h2_versus_glass_host(
+	void)
+{
+	return game_connection() == _game_connection_network_server && h2_versus_glass();
+}
+
+static boolean h2_versus_glass_client(
+	void)
+{
+	return game_connection() == _game_connection_network_client && h2_versus_glass();
+}
+
+/* host: the note just queued for pane `index` is the rotation's */
+static void h2_versus_glass_refresh_mark(
+	short index)
+{
+	struct distributed_coop_event *event = coop_events.count ? &coop_events.events[coop_events.count - 1] : NULL;
+
+	if (event && h2_glass_on() && event->kind == _coop_event_surface_broken && event->value == index &&
+		!coop_events.sends[coop_events.count - 1])
+	{
+		event->type = 1;
+	}
+}
+
+/* each machine, after each tick of a network game (before co-op's own) */
+static void h2_versus_glass_tick(
+	void)
+{
+	h2_glass_net_tick();
+	if (!h2_versus_glass_host())
+		return;
+	host_resend_update();
+	host_send_broken_surfaces();
+	host_send_events();
 }
 #endif
