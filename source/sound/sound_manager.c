@@ -2588,7 +2588,7 @@ long sound_new_impulse(
 	short track_data_size)
 {
 	long sound_index = NONE;
-	struct sound_definition *definition = sound_definition_get(definition_index);
+	struct sound_definition *definition = sound_definition_get(definition_index); HALO2({ extern boolean h3_sound1_ce_impulse(long, struct sound_source const *, long); /* port: a Halo 3 level's own sound plays for it, this one silent (h3_sound1.c, spec h3/sound.md S-5) */ if (h3_sound1_ce_impulse(definition_index, source, source_identifier)) source->gain = 0.f; })
 	real scale = source->scale;
 
 	match_assert(

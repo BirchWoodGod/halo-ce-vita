@@ -673,7 +673,7 @@ action_guard_perform(
 	struct path_state workspace;
 	struct actor_datum *actor = actor_get(actor_index);
 	struct actor_definition *definition = actor_definition_get(actor->meta.definition_index);
-	struct guard_state_data *state_data = &actor->state.action_data.guard;
+	struct guard_state_data *state_data = &actor->state.action_data.guard; HALO2(extern boolean h2_guard_wander(long, struct guard_state_data *); /* port: h2-build10, spec h2/ai-movement.md AM-R21: an idle actor with an order wanders its area (h2_ai_wander.c) */ if (h2_guard_wander(actor_index, state_data)) return FALSE;)
 
 	if (actor->meta.swarm)
 	{

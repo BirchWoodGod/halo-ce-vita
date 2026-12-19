@@ -974,6 +974,11 @@ H3_ALIGN boolean h3_cache_is_x360(struct h3_cache const *cache)
 	return cache && cache->x360;
 }
 
+H3_ALIGN boolean h3_cache_translation_shared(struct h3_cache const *cache, struct h3_cache const *other)
+{
+	return cache && other && cache->x360 && other->x360 && cache->x_shared && other->x_shared && cache->x.data == other->x.data;
+}
+
 H3_ALIGN char const *h3_cache_name(struct h3_cache const *cache)
 {
 	return cache->name;

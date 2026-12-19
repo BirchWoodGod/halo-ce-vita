@@ -269,19 +269,36 @@ boolean game_state_persistent_storage_exists(void)
 	return TRUE;
 }
 
-/* (Ark's player profiles: the Halo 2 emblem a profile keeps - not kept yet) */
+#include "title_profile.h"
+
+/* ---- the player's Halo 2 profile: its appearance (the Spartan or Elite,
+the armor colors, the emblem - "c0 c1 c2 c3 foreground background flags
+model"), Halo 2's fields in the player's one store of each game's profile
+(title_profile.c) */
+
 boolean player_profile_emblem_get(long player_profile_index, byte *values)
 {
-	(void)player_profile_index;
-	(void)values;
-	return FALSE;
+	char text[TITLE_PROFILE_VALUE_LENGTH];
+	unsigned int v[8];
+	int k;
+
+	if (!title_profile_get(player_profile_index, TITLE_PROFILE_HALO2, "appearance", text, sizeof(text)) ||
+		sscanf(text, "%u %u %u %u %u %u %u %u", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]) != 8)
+	{
+		return FALSE;
+	}
+	for (k = 0; k < 8; k++)
+		values[k] = (byte)v[k];
+	return TRUE;
 }
 
 boolean player_profile_emblem_set(long player_profile_index, byte const *values)
 {
-	(void)player_profile_index;
-	(void)values;
-	return FALSE;
+	char text[64];
+
+	snprintf(text, sizeof(text), "%u %u %u %u %u %u %u %u", values[0], values[1], values[2], values[3], values[4], values[5],
+		values[6], values[7]);
+	return title_profile_set(player_profile_index, TITLE_PROFILE_HALO2, "appearance", text);
 }
 
 /* (Ark's scene_pack_ce.c: Custom Edition maps as scene packs - this mode builds

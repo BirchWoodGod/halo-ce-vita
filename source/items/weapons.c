@@ -1807,7 +1807,7 @@ static void weapon_magazine_start_reload(
 				short reload_type = NONE;
 
 				weapon_set_state(weapon_index, (short)(_weapon_state_primary_reload+magazine_index), FALSE);
-				weapon_effect_new(weapon_index, magazine_definition->reloading_effect.index, 0.0f, 0.0f);
+				weapon_effect_new(weapon_index, magazine_definition->reloading_effect.index, 0.0f, 0.0f); HALO2({ extern void h3_sound1_unit_event(long, short); /* port: a Halo 3 weapon's own reload sound (h3_sound1.c, spec h3/sound.md S-5) */ h3_sound1_unit_event(weapon_index, 6); })
 				first_person_weapon_message_from_weapon(weapon_index, (short)(9+(magazine->rounds_loaded!=0)));
 
 				if (weapon_definition->weapon.weapon_type==1)
@@ -2598,7 +2598,7 @@ static void trigger_create_projectiles(
 			}
 			else if (actor_index!=NONE)
 			{
-				target_object_index= actor_aim_projectile(actor_index, &origin, &forward, &error); HALO2({ extern void h2_ai_fire_log_shot(long actor_index); h2_ai_fire_log_shot(actor_index); })
+				target_object_index= actor_aim_projectile(actor_index, &origin, &forward, &error); HALO2({ extern void h2_ai_fire_log_shot(long actor_index); h2_ai_fire_log_shot(actor_index); }) HALO2({ extern boolean h3_ai3_round_unguided(long actor_index); /* port: h3-ai3, spec h3/ai-accuracy.md ACC-10/ACC-11: on a Halo 3 level an AI's rounds leave on their aim and do not home on the target */ if (h3_ai3_round_unguided(actor_index)) target_object_index= NONE; })
 			}
 		} HALO2({ extern void h2_ai_spec_shot(long unit_index, real_point3d const *origin, real_vector3d const *forward); h2_ai_spec_shot(owner_object_index, &origin, &forward); })
 
@@ -3025,7 +3025,7 @@ static void weapon_trigger_fire(
 	}
 
 	SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, FALSE); HALO2(if (h2_weapon_fields_get(weapon->definition_index)) trigger->flags ^= FLAG(_weapon_trigger_half_tick_owed_bit); { extern void h2_burst_fired(long, short); extern void h2_burst_stop(long, short); if (fired && !misfired) h2_burst_fired(weapon_index, trigger_index); else h2_burst_stop(weapon_index, trigger_index); })
-	weapon_effect_new(weapon_index, effect_index, effect_scale, effect_error);
+	weapon_effect_new(weapon_index, effect_index, effect_scale, effect_error); HALO2({ extern void h3_sound1_weapon_round(long, short, short); /* port: a Halo 3 weapon's own round sound (h3_sound1.c, spec h3/sound.md S-5) */ h3_sound1_weapon_round(weapon_index, trigger_index, (short)(!fired ? 2 : misfired ? 1 : 0)); })
 
 	return;
 }
@@ -3083,7 +3083,7 @@ static void weapon_trigger_begin_firing(
 			{
 				if (weapon_definition->weapon.triggers.count>1)
 				{
-					trigger->charging_effect_index= weapon_effect_new(weapon_index, trigger_definition->charging_effect.index, 0.0f, 0.0f);
+					trigger->charging_effect_index= weapon_effect_new(weapon_index, trigger_definition->charging_effect.index, 0.0f, 0.0f); HALO2({ extern void h3_sound1_unit_event(long, short); /* port: a Halo 3 weapon's own charge (h3_sound1.c, spec h3/sound.md S-5) */ h3_sound1_unit_event(weapon_index, 8); })
 				}
 				else if (trigger->rate_of_fire>0.0f)
 				{

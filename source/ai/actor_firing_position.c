@@ -1060,7 +1060,7 @@ long actor_get_firing_position_group(
 		result = squad->firing_position_groups[index];
 	}
 
-	return result;
+	HALO2({ extern long h3_ai1_position_groups(long actor_index, boolean searching, long engine_groups); result = h3_ai1_position_groups(actor_index, actor->state.searching || group_selection_mode == _firing_position_group_when_searching || evaluation_mode == _firing_point_evaluation_mode_pursue, result); }) return result;
 }
 
 void actor_clear_discarded_firing_positions(

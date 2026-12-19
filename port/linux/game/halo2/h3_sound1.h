@@ -1,0 +1,116 @@
+/*
+H3_SOUND1.H
+
+Halo 3's sound played natively on a Halo 3 level (h3_sound1.c, builder round
+h3-sound1, from work/spec/h3/sound.md S-1..S-12): Halo 3's own sound tags
+(snd!) and looping sounds (lsnd) read from the player's Xbox 360 map, their
+XMA2 decoded at their own rate and channels (FFmpeg, the repo's decoder),
+played through the port's DirectSound voices (dsound_sdl.c: 3D, stereo or 5.1,
+LFE) at the tags' gains - the level's ambience bed, its sound scenery, the
+mission scripts' sounds, music and dialogue, and the weapons' own sounds.
+
+HALO_H3_SOUND1=0: none of it - Halo 3 levels sound as B.3 (h3_sound.c's
+stand-in table).
+*/
+
+#ifndef __H3_SOUND1_H
+#define __H3_SOUND1_H
+
+#include "cseries.h"
+
+struct h3_cache;
+struct sound_source;
+
+/* the switch (HALO_H3_SOUND1, default on) */
+boolean h3_sound1_wanted(void);
+/* (h3_sound.c's decoding thread) the shared map's reads held apart from this one's */
+void h3_sound1_cache_lock(
+	boolean take);
+/* whether it plays now (a Halo 3 level loaded with it on) */
+boolean h3_sound1_active(void);
+
+/* a Halo 3 level's map open (h3_sound.c gives its cache; it stays open
+until h3_sound1_level_unloaded) */
+void h3_sound1_level_loaded(
+	struct h3_cache *cache,
+	char const *map_name);
+void h3_sound1_level_unloaded(void);
+
+/* every frame (game_sound_update's HALO2 hook, through h2_sounds_update) */
+void h3_sound1_update(
+	real dt);
+
+/* (sound_manager.c's sound_new_impulse, HALO2 hook) a Custom Edition sound
+the engine starts on a Halo 3 level: TRUE when Halo 3's own plays for it
+here (or none should), the engine's then kept silent */
+boolean h3_sound1_ce_impulse(
+	long definition_index,
+	struct sound_source const *source,
+	long source_identifier);
+
+/* (weapons.c, HALO2 hook) a weapon's round: kind 0 fired, 1 misfired, 2 empty */
+void h3_sound1_weapon_round(
+	long weapon_index,
+	short trigger_index,
+	short kind);
+
+/* (weapons.c's reload, units.c's melee, HALO2 hooks) a weapon's (or a
+unit's weapon's) own sound of that class: 6 reload, 11 melee */
+void h3_sound1_unit_event(
+	long object_index,
+	short sound_class);
+
+/* ---------- the mission scripts (h3_campaign.c) */
+
+/* (h3_campaign.c's checkpoint_take / checkpoint_restore / campaign_start)
+the scripts' sound kept with the walker's checkpoint and put back with it:
+H3_SOUND1_CHECKPOINT_TAKE the sound clock, the scripts' looping sounds
+(music, cues) and the classes' script gains kept; _RESTORE those put back
+(a loop started since stopped, one stopped since started again), the
+mission lines queued or playing dropped, the line clock set to the
+checkpoint's tick; _BEGIN the scripts begin again (their loops stopped, the
+classes' gains whole) */
+enum
+{
+	H3_SOUND1_CHECKPOINT_TAKE = 0,
+	H3_SOUND1_CHECKPOINT_RESTORE,
+	H3_SOUND1_CHECKPOINT_BEGIN,
+};
+void h3_sound1_checkpoint(
+	int what);
+
+
+/* whether a script function is one of the sound calls played here */
+boolean h3_sound1_script_function(
+	char const *name);
+
+enum
+{
+	H3_SOUND1_ARGUMENTS = 6,
+	/* an argument's kinds */
+	H3_SOUND1_ARGUMENT_NONE = 0,  /* (none, or not known) */
+	H3_SOUND1_ARGUMENT_TAG,       /* a tag (its datum) */
+	H3_SOUND1_ARGUMENT_NUMBER,
+	H3_SOUND1_ARGUMENT_TEXT,      /* a string id's or a string's text */
+	H3_SOUND1_ARGUMENT_OBJECT,    /* an object of this engine */
+	H3_SOUND1_ARGUMENT_POINT,     /* a place (a named object not made here) */
+};
+
+struct h3_sound1_argument
+{
+	short kind;
+	unsigned long datum;
+	float number;
+	char text[64];
+	long object;
+	float point[3];
+};
+
+/* a call (its function's name, its arguments): played; its length in ticks
+(the lines', the impulses'), 0 for one with none, -1 when nothing played */
+long h3_sound1_script_call(
+	char const *name,
+	struct h3_sound1_argument const *arguments,
+	long count);
+
+#endif

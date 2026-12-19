@@ -80,8 +80,10 @@ mission to its scripts' `game_won`.
   by kirklandsig and its contributors (GPL-3.0-or-later since 2026-10-27,
   CC0 before): many of the mode's Halo 2 game rules (AI, scripts, units,
   vehicles, damage, weapons) were written from what it shows Halo 2 does,
-  and its own leaf rules are built in (`port/third_party/halo2-decompiled`,
-  opt-in with `HALO_H2_DECOMP_LEAVES=1`).
+  and its library is vendored at commit 84bef2f1
+  (`port/third_party/halo2-decompiled`, GPL-3.0, off unless a build asks
+  for it with `configure.py --h2-decomp`; its leaf rules then with
+  `HALO_H2_DECOMP_LEAVES=1`).
 
 ## For developers
 

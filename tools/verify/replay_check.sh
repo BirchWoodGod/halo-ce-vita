@@ -112,7 +112,27 @@ bin_info() {
       [ -n "$(git -C "$w" status --porcelain --untracked-files=no)" ] && how="$how, worktree has uncommitted changes"
     else c=unknown; how="no BIN_COMMIT and no README line"; fi
   fi
-  printf 'binary %s\nmd5 %s\ncommit %s (%s)\n' "$b" "$m" "$c" "$how"
+  printf 'binary %s\nmd5 %s\ncommit %s (%s)\nconfig %s\n' "$b" "$m" "$c" "$how" "$(bin_config "$b" $1)"
+}
+# bin_config PATH GAME (vehphys2, audit M6): the configure.py arguments the binary was built with - BIN_CONFIG_H3/H2, else
+# a "config ARGS" line in the README.txt beside it (or one folder up) that also carries its md5, else the
+# "configure_args = ..." of the build.ninja of the worktree it was built in; "unknown" if none. LTO changes the
+# result: B.3's 03a baseline (--lto off) failed on every --lto thin build of the same source (review vehphys2 section 2)
+bin_config() {
+  local b=$1 c="" m r w
+  c=$BIN_CONFIG_H2; [ "$2" = h3 ] && c=$BIN_CONFIG_H3
+  [ -n "$c" ] && { echo "$c"; return; }
+  m=$(md5sum < "$b" 2>/dev/null | cut -d' ' -f1)
+  for r in "$(dirname "$b")/README.txt" "$(dirname "$(dirname "$b")")/README.txt"; do
+    [ -f "$r" ] || continue
+    c=$(grep -F "$m" "$r" | grep -o 'config .*' | head -1 | sed 's/^config //')
+    [ -n "$c" ] && { echo "$c"; return; }
+  done
+  w=$(cd "$(dirname "$b")/../.." 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null)
+  if [ -n "$w" ] && [ -f "$w/build.ninja" ] && [ "$b" = "$(readlink -f $w/build/linux/chupathingy)" ]; then
+    sed -n 's/^configure_args = //p' "$w/build.ninja" | head -1; return
+  fi
+  echo unknown
 }
 
 # play NAME SCEN det-mode inputs-file : one run, trace in runs/NAME/trace.csv
@@ -159,6 +179,13 @@ one() {
     mkdir -p $base
     bin_info $GAME > $base/build.txt
     sed 's/^/  checked with /' $base/build.txt >> $SUM
+    # (vehphys2, audit M6: a check only against a baseline recorded with the same build configuration; a baseline
+    # without a config line is checked, with a warning; REPLAY_ANY_CONFIG=1 checks anyway)
+    local bconf=$(sed -n 's/^config //p' $b/build.txt | head -1) hconf=$(sed -n 's/^config //p' $base/build.txt | head -1)
+    if [ -z "$bconf" ]; then echo "  warning: the baseline records no build configuration (this binary: $hconf)" >> $SUM
+    elif [ "$bconf" != "$hconf" ] && [ -z "$REPLAY_ANY_CONFIG" ]; then
+      echo "  REFUSED: baseline built '$bconf', this binary '$hconf' (REPLAY_ANY_CONFIG=1 to check anyway): FAIL" >> $SUM; return 1
+    fi
     PLAY_TICKS=${TICKS_SET:-$bt} play rp-$scen-$STAMP/replay $scen replay $b/inputs.bin || { echo "  FAIL (run)" >> $SUM; return 1; }
     $DIFF $b/trace.csv $V/runs/rp-$scen-$STAMP/replay/trace.csv > $base/diff.txt 2>&1; local s=$?
     sed 's/^/  /' $base/diff.txt | head -4 >> $SUM
