@@ -28,7 +28,10 @@ stricter checks (network_damage_checks.h, the hit_ settings), each line
 - explosion: a grenade's explosion at the target, after a throw the host
   is told of, with no grenade about (hit_explosion_check);
 - melee: a blow from in front of the target that says it came from behind
-  (hit_melee_check): whether the target died of it.
+  (hit_melee_check): whether the target died of it;
+- duplicate: one body hit after a shot, the same report sent
+  FORGE_DUPLICATES times in one tick (checks on or off): how many were
+  dealt (one should be).
 
 HALO_COMBAT_FORGE_ALL=1 instead looks at every bot as a Legacy client's and
 forges nothing: their fair play, against the flags (none should fire), and
@@ -85,6 +88,8 @@ enum
 	FORGE_REGION_TICK = 14 * TICKS_PER_SECOND,
 	FORGE_EXPLOSION_TICK = 16 * TICKS_PER_SECOND,
 	FORGE_MELEE_TICK = 18 * TICKS_PER_SECOND,
+	FORGE_DUPLICATE_TICK = 19 * TICKS_PER_SECOND,
+	FORGE_DUPLICATES = 10,
 	FORGE_SETTLE_TICKS = 3,
 };
 
@@ -95,11 +100,12 @@ enum
 	_forge_region,
 	_forge_explosion,
 	_forge_melee,
+	_forge_duplicate,
 	NUMBER_OF_FORGE_CHECKS
 };
 
 static char const *const forge_check_names[NUMBER_OF_FORGE_CHECKS] = {
-	"no_shot", "aimless", "region", "explosion", "melee"
+	"no_shot", "aimless", "region", "explosion", "melee", "duplicate"
 };
 
 static long forge_cheater_player = NONE;
@@ -415,6 +421,33 @@ static void forge_scenario_report(
 		damage.epicenter.z = victim->object.bounding_sphere_center.z;
 		SET_FLAG(damage.flags, _damage_area_of_effect_bit, TRUE);
 		break;
+	case _forge_duplicate:
+	{
+		/* (half the damage it can do, each copy dealt telling in the
+		victim's vitality) */
+		short copy, dealt = 0;
+
+		network_damage_note_shots(player->unit_index, 1);
+		damage.scale = 0.5f;
+		for (copy = 0; copy < FORGE_DUPLICATES; copy++)
+		{
+			real before = victim->object.body_vitality + victim->object.shield_vitality;
+
+			network_damage_forge_report(player->network_player_data.machine_index, &damage, forge_scenario.victim_index,
+				NONE);
+			victim = unit_try_and_get(forge_scenario.victim_index);
+			if (!victim || TEST_FLAG(victim->object.damage_flags, _object_dead_bit))
+			{
+				dealt++;
+				break;
+			}
+			if (victim->object.body_vitality + victim->object.shield_vitality < before)
+				dealt++;
+		}
+		error(_error_silent, "combat forge: %s sent: %d copies, %d dealt, victim %s", name, (int)FORGE_DUPLICATES,
+			(int)dealt, victim && !TEST_FLAG(victim->object.damage_flags, _object_dead_bit) ? "alive" : "died");
+		return;
+	}
 	}
 	network_damage_forge_report(player->network_player_data.machine_index, &damage, forge_scenario.victim_index,
 		material);
@@ -432,7 +465,8 @@ static boolean forge_scenarios(
 	long damage_index)
 {
 	static long const ticks[NUMBER_OF_FORGE_CHECKS] = {
-		FORGE_NO_SHOT_TICK, FORGE_AIMLESS_TICK, FORGE_REGION_TICK, FORGE_EXPLOSION_TICK, FORGE_MELEE_TICK
+		FORGE_NO_SHOT_TICK, FORGE_AIMLESS_TICK, FORGE_REGION_TICK, FORGE_EXPLOSION_TICK, FORGE_MELEE_TICK,
+		FORGE_DUPLICATE_TICK
 	};
 	short check;
 

@@ -196,6 +196,7 @@ enum
 	(the oldest's place given to a new one), and the points of each one's
 	path kept (a tick apart, its first besides) */
 	MAXIMUM_TRACKED_PROJECTILES = 16,
+	MAXIMUM_IMPACT_OBJECTS = 8,
 	PROJECTILE_TRACK_POINTS = 16,
 };
 
@@ -480,11 +481,14 @@ struct damage_player
 	/* the last hit at a point taken: its tick, damage, impact and the
 	object it hit's outermost parent (the same impact's damage to more than
 	one object, a vehicle and its riders, a report each, is paid for once
-	that tick: its rate and its shot) */
+	that tick: its rate and its shot), and the objects it hit (each once: a
+	second report on one is refused; past as many as kept, each pays) */
 	long impact_time;
 	long impact_definition_index;
 	real_point3d impact_point;
 	long impact_parent_index;
+	long impact_objects[MAXIMUM_IMPACT_OBJECTS];
+	short impact_object_count;
 };
 /* ... the explosions whose hits came this tick, each paid for once, and
 the objects each hit (each once), each player's (in the host's tables too) */
@@ -2770,6 +2774,24 @@ static long distributed_fired_earliest(
 		game_time_get() - PLAYER_TRAIL_TICKS);
 }
 
+/* the object already hit by the impact a hit's report shares with the
+player's last this tick (one projectile hits an object once: the same
+report sent twice is refused) */
+static boolean distributed_impact_object_hit(
+	short player_index,
+	long object_index)
+{
+	struct damage_player const *impact = &damage_players[player_index];
+	short index;
+
+	for (index = 0; index < impact->impact_object_count; index++)
+	{
+		if (impact->impact_objects[index] == object_index)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* (hit_shot_check) the oldest shot the host saw the player fire since the
 earliest tick with a hit left to pay for, NONE for none */
 static short distributed_shot_seen(
@@ -3219,6 +3241,7 @@ static boolean distributed_report_valid(
 	short grenade_type;
 	short throw_index = NONE;
 	short shot_index = NONE;
+	boolean impact_kept;
 	boolean same_impact;
 
 	/* that machine's player */
@@ -3326,12 +3349,16 @@ static boolean distributed_report_valid(
 	/* (hit_shot_check) a shot's hit paid for by a shot the host saw them
 	fire since it could have been (none yet: it may wait for it,
 	network_damage_handle_reports) */
-	same_impact = !area && !melee && !collision && damage_players[player_index].impact_time == now &&
+	impact_kept = !area && !melee && !collision && damage_players[player_index].impact_time == now &&
 		damage_players[player_index].impact_definition_index == report->damage.definition_index &&
 		damage_players[player_index].impact_point.x == report->damage.origin.x &&
 		damage_players[player_index].impact_point.y == report->damage.origin.y &&
 		damage_players[player_index].impact_point.z == report->damage.origin.z &&
 		damage_players[player_index].impact_parent_index == object_get_ultimate_parent(report->object_index);
+	if (impact_kept && distributed_impact_object_hit(player_index, report->object_index))
+		REPORT_REFUSED("rate");
+	/* (past as many objects as kept, each pays) */
+	same_impact = impact_kept && damage_players[player_index].impact_object_count < MAXIMUM_IMPACT_OBJECTS;
 	if (damage_checks.shots && !area && !melee && !collision && grenade_type == NONE && !same_impact)
 	{
 		shot_index = distributed_shot_seen(player_index,
@@ -3529,10 +3556,18 @@ static boolean distributed_report_valid(
 		damage_players[player_index].shot_hits[shot_index]--;
 	if (!area && !melee && !collision)
 	{
-		damage_players[player_index].impact_time = now;
-		damage_players[player_index].impact_definition_index = report->damage.definition_index;
-		damage_players[player_index].impact_point = report->damage.origin;
-		damage_players[player_index].impact_parent_index = object_get_ultimate_parent(report->object_index);
+		struct damage_player *impact = &damage_players[player_index];
+
+		if (!impact_kept)
+		{
+			impact->impact_time = now;
+			impact->impact_definition_index = report->damage.definition_index;
+			impact->impact_point = report->damage.origin;
+			impact->impact_parent_index = object_get_ultimate_parent(report->object_index);
+			impact->impact_object_count = 0;
+		}
+		if (impact->impact_object_count < MAXIMUM_IMPACT_OBJECTS)
+			impact->impact_objects[impact->impact_object_count++] = report->object_index;
 	}
 	return TRUE;
 }
@@ -4277,6 +4312,7 @@ static void damage_host_tables_reset(
 		for (index = 0; index < MAXIMUM_SEEN_SHOTS; index++)
 			damage_players[player_index].shot_times[index] = NONE;
 		damage_players[player_index].impact_time = NONE;
+		damage_players[player_index].impact_object_count = 0;
 		for (index = 0; index < MAXIMUM_TRACKED_PROJECTILES; index++)
 			damage_projectiles[player_index][index].object_index = NONE;
 		damage_explosions[player_index].time = NONE;
