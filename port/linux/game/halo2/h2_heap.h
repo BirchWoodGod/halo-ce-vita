@@ -21,6 +21,8 @@ void *h2_heap_calloc(size_t count, size_t size);
 void *h2_heap_realloc(void *pointer, size_t size);
 void h2_heap_free(void *pointer);
 char *h2_heap_strdup(char const *text);
+/* (C11's aligned_alloc, from the heap: freed by h2_heap_free) */
+void *h2_heap_aligned_alloc(size_t alignment, size_t size);
 /* the Xbox address of size bytes a 32-bit field points to for a while (a
 bitmap's pixels while they are uploaded): their own when they are in the
 Xbox address space, else a copy's in the heap (*copy, given back with
@@ -33,11 +35,13 @@ unsigned int h2_heap_address_for(void const *data, size_t size, void **copy);
 #undef realloc
 #undef free
 #undef strdup
+#undef aligned_alloc
 #define malloc h2_heap_malloc
 #define calloc h2_heap_calloc
 #define realloc h2_heap_realloc
 #define free h2_heap_free
 #define strdup h2_heap_strdup
+#define aligned_alloc h2_heap_aligned_alloc
 #endif
 #else
 #define h2_heap_address_for(data, size, copy) (*(copy) = 0, (void *)(data))

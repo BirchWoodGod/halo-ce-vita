@@ -42,7 +42,27 @@ unused[0]: it holds a weapon by its graph's grip marker, or by the origin
 #endif
 
 #include <stdint.h> /* (uintptr_t: a pointer kept as a whole number) */
-#if defined(__APPLE__) || defined(HALO_64BIT)
+#ifdef _WIN32
+/* (64-bit Windows: the C runtime's names for what the units call by
+POSIX's, beside the platform layer's POSIX headers, port/windows/include/posix) */
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#define strtok_r strtok_s
+#define strcasecmp _stricmp
+#define strncasecmp _strnicmp
+#define realpath(path, resolved) _fullpath((resolved), (path), 260)
+static __inline int h2_port_setenv(char const *name, char const *value, int overwrite)
+{
+	if (!overwrite && getenv(name))
+		return 0;
+	return _putenv_s(name, value) ? -1 : 0;
+}
+#define setenv h2_port_setenv
+#define usleep(us) Sleep((unsigned long)((us) + 999) / 1000)
+__declspec(dllimport) void __stdcall Sleep(unsigned long milliseconds);
+#elif defined(__APPLE__) || defined(HALO_64BIT)
 /* (macOS's and 64-bit Linux's game units build in strict C, which hides the
 C library's POSIX functions these units call: their own prototypes, which
 the library has whatever the mode) */

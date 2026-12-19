@@ -459,6 +459,27 @@ void *h2_heap_malloc(size_t size)
 	return pointer;
 }
 
+void *h2_heap_aligned_alloc(size_t alignment, size_t size)
+{
+	void *pointer = NULL;
+
+	pthread_mutex_lock(&h2_heap_lock);
+	do
+	{
+		if (h2_heap_tlsf && (pointer = tlsf_memalign(h2_heap_tlsf, alignment, size ? size : 1)) != NULL)
+			break;
+	}
+	while (h2_heap_grow());
+	if (pointer)
+	{
+		h2_heap_in_use += tlsf_block_size(pointer);
+		if (h2_heap_in_use > h2_heap_peak)
+			h2_heap_peak = h2_heap_in_use;
+	}
+	pthread_mutex_unlock(&h2_heap_lock);
+	return pointer;
+}
+
 void *h2_heap_calloc(size_t count, size_t size)
 {
 	void *pointer;
