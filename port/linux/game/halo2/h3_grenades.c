@@ -49,6 +49,7 @@ screen shake), as h3_equipment.c's explosions do.
 
 #include "cseries.h"
 #include "h3_grenades.h"
+#include "h3_gren1.h"
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
@@ -69,6 +70,8 @@ screen shake), as h3_equipment.c's explosions do.
 #include "physics/collisions.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
+#include "effects/contrails.h"
+#include "objects/object_definitions.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -118,6 +121,7 @@ struct h3g_type
 	char made[64];                   /* "h3\\weapons\\claymore_grenade" */
 	long made_tag;                   /* (NONE: not made) */
 	boolean sticks;
+	char attach_effect[160];         /* (h3-gren1 audit M3: its material effects' stick effect, made "h3\\<name>"; "" none) */
 	short kind_count;
 	struct h3g_kind kinds[H3G_MAXIMUM_KINDS];
 };
@@ -157,11 +161,64 @@ static struct
 	struct h3g_type types[H3G_MAXIMUM_TYPES];
 	long effect_count;
 	long effects[H3G_MAXIMUM_EFFECTS];       /* (the cache's: h3_effects.inc makes them) */
-	struct h3g_watched watched[H3G_MAXIMUM_WATCHED];
-	struct h3g_thrown thrown[H3G_MAXIMUM_THROWN];
 	long base_damage_tag;
 	long serial;
 } h3g;
+
+/* (h3-gren1 audit M5) what is live in a game - the grenades watched, the
+things their detonations threw and the fires burning - kept in the saved
+game state: the CPU game state's unused tail (game_state_port_cpu_region,
+below what MCC's checkpoint footer reserves: mcc_checkpoint_script_storage),
+which every checkpoint and revert carries whole with the objects. Where the
+tail has no room, this file's own copy, forgotten at every load (no
+phantom fires either way). HALO_H3_GREN1_SAVED=0: the file's copy, as before */
+struct h3g_live
+{
+	unsigned long magic;
+	struct h3g_watched watched[H3G_MAXIMUM_WATCHED];
+	struct h3g_thrown thrown[H3G_MAXIMUM_THROWN];
+};
+
+#define H3G_LIVE_MAGIC 0x6833676CUL      /* 'h3gl' */
+
+void *game_state_port_cpu_region(unsigned long *used, unsigned long *capacity);
+void *mcc_checkpoint_script_storage(void *image, unsigned long used, unsigned long capacity, unsigned long bytes);
+unsigned long h3_spec_load_epoch(void);
+
+static struct h3g_live h3g_own;
+
+static struct h3g_live *h3g_live(void)
+{
+	static int saved = -1;
+	static struct h3g_live *at;
+	static unsigned long epoch;
+
+	if (saved < 0)
+	{
+		unsigned long used = 0, capacity = 0;
+		void *image = game_state_port_cpu_region(&used, &capacity);
+
+		saved = h3_gren1_on("SAVED");
+		at = saved && image ? (struct h3g_live *)mcc_checkpoint_script_storage(image, used, capacity, (unsigned long)sizeof(struct h3g_live)) : NULL;
+		platform_log("h3 grenades: live grenades and fires (%lu bytes) %s", (unsigned long)sizeof(struct h3g_live),
+			at ? "in the saved game state's tail" : "in this file's own copy, forgotten at each load");
+		if (!at)
+			saved = 0;
+	}
+	if (at)
+		return at;
+	if (epoch != h3_spec_load_epoch())
+	{
+		long i;
+
+		epoch = h3_spec_load_epoch();
+		for (i = 0; i < H3G_MAXIMUM_WATCHED; i++)
+			h3g_own.watched[i].object_index = NONE;
+		for (i = 0; i < H3G_MAXIMUM_THROWN; i++)
+			h3g_own.thrown[i].type = NONE;
+	}
+	return &h3g_own;
+}
 
 /* ---------- private code */
 
@@ -364,6 +421,36 @@ void h3_grenades_gather(
 			}
 		}
 	}
+	/* (h3-gren1 audit M3: the one that sticks to everything plays its own stick
+	effect there - its material effects (proj 0x80) event 18, the default
+	material's: the spike's fx\\attach -, not the stand-in's bounce) */
+	if (type->sticks)
+	{
+		long foot = h3_cache_reference(cache, t.address + 0x80 + object_shift), count, q;
+		unsigned long fevents, effects;
+		struct h3_cache_tag f;
+
+		if (foot != NONE && h3_cache_tag_get(cache, foot, &f) && h3_cache_block(cache, f.address, 0x24, &count, &fevents) && count > 18 &&
+			h3_cache_block(cache, fevents + 0x24 * 18 + 0x18, 0x28, &count, &effects))
+		{
+			for (q = 0; q < count && !type->attach_effect[0]; q++)
+			{
+				char const *n = h3_cache_tag_name(cache, h3_cache_reference(cache, effects + 0x28 * (unsigned long)q));
+
+				if (n && n[0])
+				{
+					long tag = h3_cache_reference(cache, effects + 0x28 * (unsigned long)q), j;
+
+					snprintf(type->attach_effect, sizeof(type->attach_effect), "h3\\%s", n);
+					/* (made by name with the rest, h3_effects.inc) */
+					for (j = 0; j < h3g.effect_count && h3g.effects[j] != tag; j++)
+						;
+					if (j == h3g.effect_count && h3g.effect_count < H3G_MAXIMUM_EFFECTS)
+						h3g.effects[h3g.effect_count++] = tag;
+				}
+			}
+		}
+	}
 	if (type->kind_count > 0 || type->sticks)
 		h3g.type_count++;
 }
@@ -393,6 +480,7 @@ static void h3g_resolve(void)
 		{
 			struct projectile_definition *definition = (struct projectile_definition *)tag_get('proj', type->made_tag);
 			long count = definition->projectile.material_responses.count, r;
+			long attach = type->attach_effect[0] ? tag_loaded('effe', type->attach_effect) : NONE;
 
 			for (r = 0; r < count; r++)
 			{
@@ -401,7 +489,14 @@ static void h3g_resolve(void)
 
 				response->default_response = _projectile_material_response_attach;
 				response->potential_response = _projectile_material_response_attach;
+				if (attach != NONE && h3_gren1_on("EFFECTS"))
+				{
+					response->default_effect.group_tag = 'effe';
+					response->default_effect.index = attach;
+				}
 			}
+			platform_log("h3 grenades: %s: its stick effect %s: %s", type->made, type->attach_effect[0] ? type->attach_effect : "none",
+				attach != NONE ? (h3_gren1_on("EFFECTS") ? "on every surface" : "not used (HALO_H3_GREN1_EFFECTS=0)") : "not made: the stand-in's kept");
 			platform_log("h3 grenades: %s sticks to every surface (%ld material responses made attach)", type->made, count);
 		}
 		platform_log("h3 grenades: %s %s", type->made, type->made_tag != NONE ? "watched" : "not made: nothing done");
@@ -572,8 +667,8 @@ static void h3g_detonated(struct h3g_watched const *w)
 
 			for (i = 0; i < H3G_MAXIMUM_THROWN && !t; i++)
 			{
-				if (h3g.thrown[i].type == NONE)
-					t = &h3g.thrown[i];
+				if (h3g_live()->thrown[i].type == NONE)
+					t = &h3g_live()->thrown[i];
 			}
 			if (!t)
 				break;
@@ -628,10 +723,10 @@ static void h3g_watch(void)
 			continue;
 		for (i = 0; i < H3G_MAXIMUM_WATCHED && !w; i++)
 		{
-			if (h3g.watched[i].object_index == iterator.index)
-				w = &h3g.watched[i];
-			else if (h3g.watched[i].object_index == NONE && !free_one)
-				free_one = &h3g.watched[i];
+			if (h3g_live()->watched[i].object_index == iterator.index)
+				w = &h3g_live()->watched[i];
+			else if (h3g_live()->watched[i].object_index == NONE && !free_one)
+				free_one = &h3g_live()->watched[i];
 		}
 		if (!w)
 		{
@@ -685,7 +780,7 @@ static void h3g_watch(void)
 	}
 	for (i = 0; i < H3G_MAXIMUM_WATCHED; i++)
 	{
-		struct h3g_watched *w = &h3g.watched[i];
+		struct h3g_watched *w = &h3g_live()->watched[i];
 
 		if (w->object_index == NONE || w->seen_tick == now)
 			continue;
@@ -702,7 +797,7 @@ static void h3g_thrown_update(void)
 
 	for (i = 0; i < H3G_MAXIMUM_THROWN; i++)
 	{
-		struct h3g_thrown *t = &h3g.thrown[i];
+		struct h3g_thrown *t = &h3g_live()->thrown[i];
 		struct h3g_kind const *kind;
 		struct collision_result hit;
 		real_vector3d step;
@@ -842,12 +937,67 @@ boolean h3_grenades_test_throw(
 	return made != NONE;
 }
 
+/* (h3-gren1 audit, the violet plasma streak) a grenade's contrails start
+when it leaves the hand: while it hangs from its thrower (in the hand, a
+parent set) its contrail laid points in the parent's space beside the
+camera, joined to its first point in the world - a streak across the view.
+So a grenade with a parent has none (deleted), and gets them made as it
+flies free. HALO_H3_GREN1_CONTRAIL=0: as before */
+static void h3g_contrails_at_release(void)
+{
+	static int on = -1;
+	struct game_globals *globals = scenario_get_game_globals();
+	struct object_iterator iterator;
+	struct object_datum *object;
+
+	if (on < 0)
+		on = h3_gren1_on("CONTRAIL");
+	if (!on || !globals || globals->grenades.count <= 0)
+		return;
+	object_iterator_new(&iterator, _object_mask_projectile, 0);
+	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		struct object_definition *definition;
+		long g, k;
+		boolean grenade = FALSE;
+
+		for (g = 0; g < globals->grenades.count && !grenade; g++)
+		{
+			struct game_globals_grenade *e = TAG_BLOCK_GET_ELEMENT(&globals->grenades, g, struct game_globals_grenade);
+
+			grenade = e && e->projectile.index == object->definition_index;
+		}
+		if (!grenade)
+			continue;
+		definition = (struct object_definition *)tag_get('obje', object->definition_index);
+		for (k = 0; k < definition->object.attachments.count && k < MAXIMUM_NUMBER_OF_ATTACHMENTS_PER_OBJECT; k++)
+		{
+			struct object_attachment_definition *a = TAG_BLOCK_GET_ELEMENT(&definition->object.attachments, k, struct object_attachment_definition);
+
+			if (a->type.group_tag != 'cont')
+				continue;
+			if (object->object.parent_object_index != NONE && object->object.attachment_indices[k] != NONE)
+			{
+				contrail_delete(object->object.attachment_indices[k]);
+				object->object.attachment_indices[k] = NONE;
+			}
+			else if (object->object.parent_object_index == NONE && object->object.attachment_indices[k] == NONE && a->type.index != NONE)
+			{
+				object->object.attachment_indices[k] = contrail_new(a->type.index, iterator.index, (short)k);
+				object->object.attachment_types[k] = _object_attachment_type_contrail;
+			}
+		}
+	}
+}
+
 void h3_grenades_update(void)
 {
 	static long seen_serial = NONE;
 	static long seen_scenario = NONE;
 	int i;
 
+	if (h3_level_direct_loaded())
+		h3g_contrails_at_release();
 	if (h3g.type_count == 0 || !h3_level_direct_loaded())
 		return;
 	if (seen_serial != h3g.serial || seen_scenario != global_scenario_index || game_time_get() < 2)
@@ -856,9 +1006,9 @@ void h3_grenades_update(void)
 		seen_scenario = global_scenario_index;
 		h3g.resolved = FALSE;
 		for (i = 0; i < H3G_MAXIMUM_WATCHED; i++)
-			h3g.watched[i].object_index = NONE;
+			h3g_live()->watched[i].object_index = NONE;
 		for (i = 0; i < H3G_MAXIMUM_THROWN; i++)
-			h3g.thrown[i].type = NONE;
+			h3g_live()->thrown[i].type = NONE;
 	}
 	if (!h3g.resolved)
 	{

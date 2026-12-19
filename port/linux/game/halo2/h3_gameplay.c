@@ -353,6 +353,8 @@ void h3_gameplay_map_loaded(void)
 #include "game/players.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
+#include "items/projectile_definitions.h"
+#include "effects/effect_definitions.h"
 #include "objects/damage.h"
 #include "objects/objects.h"
 #include "objects/object_definitions.h"
@@ -1601,6 +1603,44 @@ static void gp_watch(long tick)
 		platform_log("gp %ld board: %s up %.2f", tick, gp_short_name(action_object->definition_index), action_object->object.up.k);
 }
 
+/* (h3-gren1: dblast's blast) the damage effect damage_index exploding BEHIND
+world units behind the dummy's origin and UP above it, the dummy's loss
+logged: FALSE when no dummy or no effect */
+static boolean gp_dblast(long found, float behind, float up)
+{
+	struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
+
+	if (!dummy || found == NONE)
+		return FALSE;
+	{
+		struct damage_data data;
+		real_point3d at = dummy->object.position;
+		real fi = dummy->object.forward.i, fj = dummy->object.forward.j, f = sqrtf(fi * fi + fj * fj);
+
+		if (f < 0.01f)
+			fi = 1.0f, fj = 0.0f, f = 1.0f;
+		at.x -= fi / f * behind;
+		at.y -= fj / f * behind;
+		at.z += up;
+		damage_data_new(&data, found);
+		data.origin = data.epicenter = at;
+		data.location = dummy->object.location;
+		data.direction.i = data.direction.j = 0.0f;
+		data.direction.k = -1.0f;
+		gp.dummy_shield = dummy->object.shield_vitality;
+		gp.dummy_body = dummy->object.body_vitality;
+		area_of_effect_cause_damage(&data, NONE);
+		platform_log("gp: dblast %s %.3f behind %.3f up: dummy shield %.4f body %.4f points %.3f dead %d", tag_get_name(found), behind, up,
+			dummy->object.shield_vitality, dummy->object.body_vitality,
+			(gp.dummy_shield - dummy->object.shield_vitality) * dummy->object.maximum_shield_vitality +
+			(gp.dummy_body - dummy->object.body_vitality) * dummy->object.maximum_body_vitality,
+			TEST_FLAG(dummy->object.damage_flags, _object_dead_bit) ? 1 : 0);
+		gp.dummy_shield = dummy->object.shield_vitality;
+		gp.dummy_body = dummy->object.body_vitality;
+	}
+	return TRUE;
+}
+
 static boolean gp_test_command(char const *command)
 {
 	long unit_index, n = 0;
@@ -2762,7 +2802,6 @@ static boolean gp_test_command(char const *command)
 		/* ("dblast NAME BEHIND UP", build round 1: the damage effect so named
 		exploding BEHIND world units behind the dummy's origin (along its
 		facing, negative: in front) and UP above it) */
-		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
 		char name[96] = "";
 		float behind = 0.0f, up = 0.35f;
 		struct tag_iterator tags;
@@ -2781,35 +2820,131 @@ static boolean gp_test_command(char const *command)
 			if (strstr(tag_get_name(tag_index), name))
 				found = tag_index;
 		}
-		if (dummy && found != NONE)
+		if (!gp_dblast(found, behind, up))
+			platform_log("gp: dblast %s: dummy %d effect %lx", name, gp.dummy != NONE && object_try_and_get(gp.dummy), (unsigned long)found);
+	}
+	else if (!strncmp(command, "tags ", 5))
+	{
+		/* ("tags PATTERN", h3-gren1: every loaded tag whose name holds PATTERN ('+' a space) logged with its group) */
+		struct tag_iterator tags;
+		long tag_index;
+		char pattern[96] = "", *c;
+
+		sscanf(command + 5, "%95s", pattern);
+		for (c = pattern; *c; c++)
 		{
-			struct damage_data data;
-			real_point3d at = dummy->object.position;
-			real fi = dummy->object.forward.i, fj = dummy->object.forward.j, f = sqrtf(fi * fi + fj * fj);
+			if (*c == '+')
+				*c = ' ';
+		}
+		{
+			static unsigned long const groups[] = { 'snd!', 'lsnd', 'effe', 'jpt!', 'proj', 'eqip', 'mode', 'foot', 'ligh', 'lens', 'cont', 'part', 'pctl', 'deca', 'grhi' };
+			long g;
+
+			for (g = 0; g < (long)NUMBEROF(groups); g++)
+			{
+				tag_iterator_new(&tags, groups[g]);
+				while ((tag_index = tag_iterator_next(&tags)) != NONE)
+				{
+					if (tag_get_name(tag_index) && strstr(tag_get_name(tag_index), pattern))
+						platform_log("gp tags: %c%c%c%c %s", (int)(groups[g] >> 24), (int)(groups[g] >> 16 & 0xFF), (int)(groups[g] >> 8 & 0xFF),
+							(int)(groups[g] & 0xFF), tag_get_name(tag_index));
+				}
+			}
+		}
+	}
+	else if (!strncmp(command, "nadeat ", 7))
+	{
+		/* ("nadeat K D [V]", h3-gren1: a grenade of the globals' type K made D world
+		units in front of the player at his chest, flying at him at V wu/s (6), thrown
+		by the dummy when there is one (an enemy's grenade), else by no one: a
+		grenade stuck to the player - spec h3/grenades.md X-9, damage.md D-15) */
+		struct game_globals *globals = scenario_get_game_globals();
+		int k = 1;
+		float d = 1.5f, v = 6.0f;
+		struct object_datum *thrower = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
+		long grenade = NONE, projectile = NONE;
+
+		sscanf(command + 7, "%d %f %f", &k, &d, &v);
+		if (globals && k >= 0 && k < globals->grenades.count)
+		{
+			struct game_globals_grenade *g = TAG_BLOCK_GET_ELEMENT(&globals->grenades, k, struct game_globals_grenade);
+
+			projectile = g ? g->projectile.index : NONE;
+		}
+		if (projectile != NONE)
+		{
+			struct object_placement_data data;
+			real fi = unit->object.forward.i, fj = unit->object.forward.j, f = sqrtf(fi * fi + fj * fj);
 
 			if (f < 0.01f)
 				fi = 1.0f, fj = 0.0f, f = 1.0f;
-			at.x -= fi / f * behind;
-			at.y -= fj / f * behind;
-			at.z += up;
-			damage_data_new(&data, found);
-			data.origin = data.epicenter = at;
-			data.location = dummy->object.location;
-			data.direction.i = data.direction.j = 0.0f;
-			data.direction.k = -1.0f;
-			gp.dummy_shield = dummy->object.shield_vitality;
-			gp.dummy_body = dummy->object.body_vitality;
-			area_of_effect_cause_damage(&data, NONE);
-			platform_log("gp: dblast %s %.3f behind %.3f up: dummy shield %.4f body %.4f points %.3f dead %d", tag_get_name(found), behind, up,
-				dummy->object.shield_vitality, dummy->object.body_vitality,
-				(gp.dummy_shield - dummy->object.shield_vitality) * dummy->object.maximum_shield_vitality +
-				(gp.dummy_body - dummy->object.body_vitality) * dummy->object.maximum_body_vitality,
-				TEST_FLAG(dummy->object.damage_flags, _object_dead_bit) ? 1 : 0);
-			gp.dummy_shield = dummy->object.shield_vitality;
-			gp.dummy_body = dummy->object.body_vitality;
+			fi /= f, fj /= f;
+			object_placement_data_new(&data, projectile, thrower ? gp.dummy : NONE);
+			data.position = unit->object.position;
+			data.position.x += fi * d;
+			data.position.y += fj * d;
+			data.position.z += 0.4f;
+			data.forward.i = -fi, data.forward.j = -fj, data.forward.k = 0.0f;
+			data.up.i = data.up.j = 0.0f, data.up.k = 1.0f;
+			grenade = object_new(&data);
+			if (grenade != NONE)
+			{
+				struct object_datum *made = object_get(grenade);
+
+				made->object.translational_velocity.i = -fi * v / TICKS_PER_SECOND;
+				made->object.translational_velocity.j = -fj * v / TICKS_PER_SECOND;
+				made->object.translational_velocity.k = 0.0f;
+				if (thrower)
+				{
+					made->object.owner_object_index = gp.dummy;
+					made->object.owner_team_index = thrower->object.owner_team_index;
+				}
+			}
 		}
-		else
-			platform_log("gp: dblast %s: dummy %d effect %lx", name, dummy != NULL, (unsigned long)found);
+		platform_log("gp %ld: nadeat %d (%s) %.2f wu at %.1f wu/s: %lx, thrower %lx", (long)game_time_get(), k,
+			projectile != NONE ? tag_get_name(projectile) : "none", d, v, (unsigned long)grenade, thrower ? (unsigned long)gp.dummy : 0xFFFFFFFFUL);
+	}
+	else if (!strncmp(command, "dblastg ", 8))
+	{
+		/* ("dblastg K BEHIND UP [A]", h3-gren1: as dblast, the damage of the
+		globals' grenade type K's projectile - its detonation effect's first
+		damage part, or with A its attached detonation damage: the thrown
+		grenade's own, whatever its tag's name) */
+		struct game_globals *globals = scenario_get_game_globals();
+		int k = 0, attached = 0;
+		float behind = 0.0f, up = 0.35f;
+		long found = NONE;
+
+		sscanf(command + 8, "%d %f %f %d", &k, &behind, &up, &attached);
+		if (globals && k >= 0 && k < globals->grenades.count)
+		{
+			struct game_globals_grenade *grenade = TAG_BLOCK_GET_ELEMENT(&globals->grenades, k, struct game_globals_grenade);
+			struct projectile_definition *projectile = grenade && grenade->projectile.index != NONE ?
+				(struct projectile_definition *)tag_get('proj', grenade->projectile.index) : NULL;
+
+			if (projectile && attached)
+				found = projectile->projectile.attached_detonation_damage.index;
+			else if (projectile && projectile->projectile.effect.index != NONE)
+			{
+				struct effect_definition *effect = (struct effect_definition *)tag_get('effe', projectile->projectile.effect.index);
+				long e, q;
+
+				for (e = 0; effect && e < effect->events.count && found == NONE; e++)
+				{
+					struct effect_event_definition *event = TAG_BLOCK_GET_ELEMENT(&effect->events, e, struct effect_event_definition);
+
+					for (q = 0; q < event->parts.count && found == NONE; q++)
+					{
+						struct effect_part_definition *part = TAG_BLOCK_GET_ELEMENT(&event->parts, q, struct effect_part_definition);
+
+						if (part->reference.group_tag == 'jpt!' && part->reference.index != NONE)
+							found = part->reference.index;
+					}
+				}
+			}
+		}
+		if (!gp_dblast(found, behind, up))
+			platform_log("gp: dblastg %d: dummy %d effect %lx", k, gp.dummy != NONE && object_try_and_get(gp.dummy), (unsigned long)found);
 	}
 	else if (!strncmp(command, "dummyset ", 9))
 	{
@@ -2868,6 +3003,12 @@ static boolean gp_test_command(char const *command)
 			biped->biped.opensauce_grenade_counts[1] = (char)fb;
 		}
 		unit->unit.current_grenade_index = (char)cur;
+		/* (h3-gren1: the desired one too - else the unit's update turns it back to the desired kind) */
+		unit->unit.desired_grenade_index = (char)cur;
+		struct player_control *player_control_get(short local_player_index);
+
+		if (unit->unit.player_index != NONE && player_control_get(0))
+			player_control_get(0)->desired_grenade_index = (short)cur;
 		platform_log("gp: grenades %d %d %d %d, current %d", f, pl, sp, fb, cur);
 	}
 	else if (!strcmp(command, "nades"))
