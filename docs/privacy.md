@@ -6,7 +6,7 @@ When you host, your game also sends the match details (kills, medals, accuracy) 
 
 Your game never sends stats.chupathingy.org anyone's address or a hardware ID. Other players can still find your internet address, though: see [Your internet address](#your-internet-address).
 
-You can turn each of these off on the setup screen's NETWORK tab, on the Privacy page in Settings, or under `[network]` in `config.toml`:
+You can turn each of these off on the setup screen's NETWORK tab, on the PRIVACY page of Network Setup, or under `[network]` in `config.toml`:
 
 | Setting | Turns off |
 | --- | --- |
@@ -57,13 +57,18 @@ For each device the site keeps its device ID and public key, the copy it enrolle
 
 ## Games you host
 
-Set `report_events = false` under `[network]` in `config.toml`. It's on by default: the games you host send their Delta Stats (kills with positions, accuracy, medals, objectives) to stats.chupathingy.org for its match pages and heatmaps. Never anyone's address or hardware ID; OpenCE players are only their name, team and that game's score, kills and deaths. This stops Delta Stats only: a listed game's carnage report is still sent. To keep your hosted games listed but send neither, set `report_hosted_games = false`; `list_hosted_games = false` stops the listing too. In the Chupathingy menus, the PRIVACY page of Network Settings has `report_hosted_games` (HOSTED GAME STATS) and `report_events` (DELTA STATS). The setup screen's Network tab has all three, `list_hosted_games` as LIST MY GAMES.
+Set `report_events = false` under `[network]` in `config.toml`. It's on by default: the games you host send their Delta Stats (kills with positions, accuracy, medals, objectives) to stats.chupathingy.org for its match pages and heatmaps. Never anyone's address or hardware ID; OpenCE players are only their name, team and that game's score, kills and deaths. This stops Delta Stats only: a listed game's carnage report is still sent. To keep your hosted games listed but send neither, set `report_hosted_games = false`; `list_hosted_games = false` stops the listing too. In the Chupathingy menus, the PRIVACY page of Network Setup has `report_hosted_games` (HOSTED GAME STATS), `report_events` (DELTA STATS) and `report_joined_games` (JOINED GAME STATS). The setup screen's Network tab has those and `list_hosted_games` as LIST MY GAMES.
 
 ## Voice chat
 
-Voice chat is off until you turn it on. Your voice goes through the game's
-host to the players who can hear you. Nobody records it, and it never goes
-to stats.chupathingy.org.
+On computers and Android, voice chat is push to talk by default since
+0.9.3. You hear other players, and nothing of yours is sent until you hold
+the talk key (V, or the D-pad right). The microphone opens only the first
+time you talk. Set VOICE CHAT to OFF (`voice_chat = "off"` under `[audio]`)
+to neither talk nor hear anyone. The consoles don't have voice chat.
+
+Your voice goes through the game's host to the players who can hear you.
+Nobody records it, and it never goes to stats.chupathingy.org.
 
 ## Logs and crash reports
 
@@ -75,7 +80,7 @@ network addresses are taken out first. Player names aren't.
 
 After a crash, the game asks once whether to send crash reports. Your
 answer is kept as `upload` under `[crash_reports]` in `config.toml`, and
-CRASH REPORTS on the setup screen's NETWORK tab changes it. A crash report
+CRASH REPORTS on the setup screen's NETWORK tab and on Network Setup's PRIVACY page changes it. A crash report
 has the build, your system, where the game crashed and the last lines of the
 log, with addresses taken out. On Windows it can also hold a small minidump:
 the crashed threads' stacks and registers, not the game's other memory.
