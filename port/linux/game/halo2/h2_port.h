@@ -81,6 +81,11 @@ unsigned long long strtoull(char const *string, char **end, int base);
 FILE *fmemopen(void *buffer, size_t size, char const *mode);
 #define H2_MKDIR(path) mkdir((path), 0775)
 #include <unistd.h>
+#if defined(__linux__)
+/* (a recursive lock's kind: glibc's, which strict C leaves undeclared) */
+#include <pthread.h>
+int pthread_mutexattr_settype(pthread_mutexattr_t *attributes, int kind);
+#endif
 #ifndef _SC_PAGESIZE
 #define _SC_PAGESIZE 29
 #endif
@@ -102,6 +107,12 @@ int h2_files_rename(char const *old_path, char const *new_path);
 #define fopen h2_files_fopen
 #define remove h2_files_remove
 #define rename h2_files_rename
+#ifdef _WIN32
+/* (a kept file's stream writes its bytes back as it closes: h2_host_compat.c) */
+#undef fclose
+int h2_host_fclose(FILE *stream);
+#define fclose h2_host_fclose
+#endif
 
 /* (Ark's render_epoch.h) a switch's value, read from the environment once a run */
 #include <stdlib.h>

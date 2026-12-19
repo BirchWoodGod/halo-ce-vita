@@ -6324,18 +6324,55 @@ static BOOL draw_log_arm(void)
 	return TRUE;
 }
 
+#ifdef _WIN32
+/* (Windows has no open_memstream: a temporary file, read back into the
+buffer when it closes) */
+static FILE *draw_log_stream_open(char **buffer, size_t *size)
+{
+	(void)buffer;
+	(void)size;
+	return tmpfile();
+}
+
+static void draw_log_stream_close(FILE *file, char **buffer, size_t *size)
+{
+	long length;
+
+	*buffer = NULL;
+	*size = 0;
+	if (!file)
+		return;
+	fflush(file);
+	length = ftell(file);
+	if (length > 0 && (*buffer = malloc((size_t)length)) != NULL)
+	{
+		rewind(file);
+		*size = fread(*buffer, 1, (size_t)length, file);
+	}
+	fclose(file);
+}
+#else
+#define draw_log_stream_open open_memstream
+
+static void draw_log_stream_close(FILE *file, char **buffer, size_t *size)
+{
+	(void)buffer;
+	(void)size;
+	if (file)
+		fclose(file);
+}
+#endif
+
 static void draw_log_frame_start(void)
 {
 	draw_list.text_buffer = draw_list.json_buffer = NULL;
 	draw_list.text_size = draw_list.json_size = 0;
-	draw_list.file = open_memstream(&draw_list.text_buffer, &draw_list.text_size);
-	draw_list.json = open_memstream(&draw_list.json_buffer, &draw_list.json_size);
+	draw_list.file = draw_log_stream_open(&draw_list.text_buffer, &draw_list.text_size);
+	draw_list.json = draw_log_stream_open(&draw_list.json_buffer, &draw_list.json_size);
 	if (!draw_list.file || !draw_list.json)
 	{
-		if (draw_list.file)
-			fclose(draw_list.file);
-		if (draw_list.json)
-			fclose(draw_list.json);
+		draw_log_stream_close(draw_list.file, &draw_list.text_buffer, &draw_list.text_size);
+		draw_log_stream_close(draw_list.json, &draw_list.json_buffer, &draw_list.json_size);
 		free(draw_list.text_buffer);
 		free(draw_list.json_buffer);
 		draw_list.file = draw_list.json = NULL;
@@ -6363,8 +6400,8 @@ static void draw_log_frame_end(void)
 	draw_list.listing = FALSE;
 	draw_list.logging = FALSE;
 	fprintf(draw_list.file, "# %lu operations, %lu left out\n", draw_list.operations, draw_list.skipped);
-	fclose(draw_list.file);
-	fclose(draw_list.json);
+	draw_log_stream_close(draw_list.file, &draw_list.text_buffer, &draw_list.text_size);
+	draw_log_stream_close(draw_list.json, &draw_list.json_buffer, &draw_list.json_size);
 	draw_list.file = draw_list.json = NULL;
 	keep = draw_log.shot[0] || draw_log.armed_tick >= 0;
 	if (draw_log.shot[0])
