@@ -5317,6 +5317,19 @@ void network_distributed_address_text(
 	distributed_address_text(address, text, size);
 }
 
+/* (the host) a player a dedicated server's combat flags suspect: a line in
+CHEATERS_FILE (the address as a keyed hash), neither dropped nor banned */
+void network_distributed_note_suspect(
+	long machine_index,
+	char const *names,
+	char const *reason)
+{
+	char address[32];
+
+	distributed_machine_address_text(machine_index, address, sizeof(address));
+	distributed_write_player_record(CHEATERS_FILE, address, machine_index, names, reason, 0);
+}
+
 /* (the host) a player dropped for cheating: in CHEATERS_FILE, and banned
 (BANS_FILE) */
 static void distributed_log_cheater(

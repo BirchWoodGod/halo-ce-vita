@@ -3090,6 +3090,32 @@ static void distributed_send_kills_reliably(
 	}
 }
 
+#ifdef HALO_COMBAT_FORGE
+/* (a test build's alone, the combat log's test module tools/tests/
+combat_forge: never a release's) a hit report as a cheating client sends
+one, made on the host and checked and dealt as one from that machine: the
+damage on the object, at the host's object as it is now, on a material of
+its (a head's, for a headshot) */
+void network_damage_forge_report(
+	long machine_index,
+	struct damage_data const *damage,
+	long object_index,
+	short material_index)
+{
+	struct distributed_hit_report report;
+
+	csmemset(&report, 0, sizeof(report));
+	report.object_index = object_index;
+	distributed_damage_from_data(damage, &report.damage);
+	object_get_origin(object_index, &report.target_position);
+	report.node_index = 0;
+	report.region_index = 0;
+	report.material_index = material_index;
+	report.host_time = game_time_get();
+	network_damage_handle_reports(machine_index, &report, 1);
+}
+#endif
+
 void network_damage_host_tick(
 	void)
 {
