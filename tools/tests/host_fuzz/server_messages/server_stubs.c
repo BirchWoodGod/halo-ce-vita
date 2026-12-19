@@ -173,6 +173,8 @@ long game_set_game_mode_options(void);
 long game_set_game_mode_options(void) { return 0; }
 long delta_peer_game_machine_modes(void);
 long delta_peer_game_machine_modes(void) { return 0; }
+int delta_peer_game_machine_local_players(int machine_index);
+int delta_peer_game_machine_local_players(int machine_index) { (void)machine_index; return 0; }
 static unsigned char stub_mode_options[16];
 unsigned char const *player_ui_get_game_mode_options(void);
 unsigned char const *player_ui_get_game_mode_options(void) { return stub_mode_options; }

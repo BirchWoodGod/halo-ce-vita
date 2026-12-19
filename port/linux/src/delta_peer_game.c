@@ -81,6 +81,9 @@ unsigned network_rules_layout_newest(void);
 #include "../game/network_rules.h"
 #include "../game/game_assets.h"
 
+/* (source/input/input.h's: boolean, a byte) */
+unsigned char input_has_gamepad(short gamepad_index);
+
 enum
 {
 	_role_none = 0,
@@ -1331,6 +1334,18 @@ void delta_peer_game_client_frame(int joined, delta_u32 host_ipv4, int host_spea
 	identity_revoked_changed();
 	delta_peer_client_set_party_tag(&delta_game.peer, delta_game.has_party_tag ? delta_game.party_tag : NULL);
 	delta_peer_client_set_match_ticket(&delta_game.peer, delta_game.has_match_ticket ? delta_game.match_ticket : NULL);
+	/* (the players this machine may play with, said in its HELLO: its first
+	and each other controller with a gamepad, the ones split screen lets
+	join, lobby_screen.c's controller_can_join. A host waits for a late
+	joiner's other players only when there are some, #2067) */
+	{
+		short controller;
+		unsigned char count = 1;
+
+		for (controller = 1; controller < 4; controller++)
+			count += input_has_gamepad(controller) ? 1 : 0;
+		delta_game.peer.local.local_players = count;
+	}
 	delta_peer_client_frame(&delta_game.peer, GetTickCount(), joined, host_ipv4, DELTA_PEER_PORT, host_speaks_delta,
 		(unsigned char)(machine_index >= 0 && machine_index < DELTA_PEER_MAXIMUM_MACHINES ? machine_index :
 			DELTA_WIRE_NO_MACHINE),
@@ -1586,6 +1601,13 @@ int delta_peer_game_machine_lacks(int machine_index, int capability)
 	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
 		return 1;
 	return delta_peer_machine_lacks(&delta_game.peer, GetTickCount(), machine_index, capability);
+}
+
+int delta_peer_game_machine_local_players(int machine_index)
+{
+	if (delta_peer_protocol() == _delta_peer_protocol_opence || delta_game.role != _role_host || !delta_game.port)
+		return 0;
+	return delta_peer_machine_local_players(&delta_game.peer, machine_index);
 }
 
 unsigned delta_peer_game_machine_modes(int machine_index)

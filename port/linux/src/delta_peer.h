@@ -672,6 +672,9 @@ struct delta_peer_local
 	/* the game modes it plays (network_rules.h's NETWORK_RULES_MODES_*),
 	said in its HELLO and WELCOME (docs/modes.md) */
 	delta_u32 modes;
+	/* the players it may play with, said in its HELLO (1 to 4: its first
+	and each other controller that could join; 0 not said) */
+	unsigned char local_players;
 	unsigned short legacy_version;
 	/* (with no legacy_table_serial in the env: this, which never changes) */
 	delta_u32 legacy_table_serial;
@@ -1126,6 +1129,10 @@ int delta_peer_machine_lacks(const struct delta_peer *peer, delta_u32 now, int m
 machine is not the host, the machine has no session, or its build said none:
 docs/modes.md) */
 delta_u32 delta_peer_machine_modes(const struct delta_peer *peer, int machine_index);
+/* (the host's) the players a machine's HELLO said it may play with (1 to 4;
+0 while this machine is not the host, the machine has no session, or its
+build said none) */
+int delta_peer_machine_local_players(const struct delta_peer *peer, int machine_index);
 /* ... and whether one is still in its window: in the game, not the host's,
 no session yet and its window not over (a game that needs the capability
 waits for it) */
@@ -1610,6 +1617,9 @@ int delta_peer_game_machine_lacks(int machine_index, int capability);
 /* ... and the game modes its HELLO said it plays (delta_peer_machine_modes;
 0 while this host has no Delta, or the machine no session) */
 unsigned delta_peer_game_machine_modes(int machine_index);
+/* ... and the players its HELLO said it may play with (1 to 4; 0 not
+said, or no Delta: delta_peer_machine_local_players) */
+int delta_peer_game_machine_local_players(int machine_index);
 /* whether a machine of the game is a computer player's (the multiplayer
 bots): this machine's own, or, on a client, as its host's roster says (only
 to a client that agreed to platform: DELTA_ROSTER_BOT). 0 for any other, and

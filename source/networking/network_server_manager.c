@@ -3973,8 +3973,10 @@ the game in progress, and its pregame screen stays up a few seconds more,
 long enough for the players on its other controllers to press A and join
 too (split screen); started at once when all four are in, and at once for
 a machine that has no other players to wait for: a Custom Edition client's
-or a bot's (virtual), or one that joined a Delta host without Delta
-(OpenCE's: game issue #2067). When its first player was added
+or a bot's (virtual), one that joined a Delta host without Delta
+(OpenCE's), or one whose HELLO says it has no more players to come
+(network_game_server_late_joiner_expects_players: game issue #2067). When
+its first player was added
 (system_milliseconds, 0 for not yet) */
 long config_integer(const char *name);
 unsigned long config_changes(void);
@@ -3997,6 +3999,11 @@ static long network_game_server_late_join_wait_milliseconds(
 	return milliseconds;
 }
 static unsigned long network_game_server_late_joiner_first_added[MAXIMUM_NETWORK_MACHINE_COUNT];
+#ifdef HALO_GAME_BROWSER
+int delta_peer_game_machine_local_players(int machine_index); /* (port/linux/src/delta_peer_game.c) */
+#else
+#define delta_peer_game_machine_local_players(machine_index) ((void)(machine_index), 0)
+#endif
 
 /* the players of the machine in the game */
 static short network_game_server_machine_player_count(
@@ -4015,6 +4022,20 @@ static short network_game_server_machine_player_count(
 		}
 	}
 	return count;
+}
+
+/* whether a late joiner may still have players to come: its HELLO said how
+many players it may play with (1 to 4: its first and each other controller
+that could join), and it has fewer in the game; or it said nothing (a build
+before it, or a HELLO not heard yet), and it is waited for as before.
+Delta's HELLO, docs/delta/peer.md (#2067) */
+static boolean network_game_server_late_joiner_expects_players(
+	struct network_game_server *server,
+	struct network_game_server_client_machine *machine)
+{
+	int said = delta_peer_game_machine_local_players(machine->machine_index);
+
+	return said <= 0 || network_game_server_machine_player_count(server, machine->machine_index) < said;
 }
 
 /* the settings (with the machine's players) and the start, to the machine
@@ -4040,7 +4061,8 @@ static void network_game_server_start_late_joiner(
 				!network_game_server_client_machine_is_virtual(machine) &&
 				!network_game_server_machine_without_delta(server, machine) &&
 				now - network_game_server_late_joiner_first_added[slot] < (unsigned long)wait_milliseconds &&
-				network_game_server_machine_player_count(server, machine->machine_index) < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS)
+				network_game_server_machine_player_count(server, machine->machine_index) < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS &&
+				network_game_server_late_joiner_expects_players(server, machine))
 			{
 				if (!network_game_server_late_joiner_waiting[slot])
 				{

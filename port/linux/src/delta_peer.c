@@ -3312,6 +3312,13 @@ int delta_peer_machine_memory_class(const struct delta_peer *peer, int machine_i
 	return peer->peers[machine_index].hello.key.memory_class;
 }
 
+int delta_peer_machine_local_players(const struct delta_peer *peer, int machine_index)
+{
+	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)
+		return 0;
+	return peer->peers[machine_index].hello.local_players;
+}
+
 delta_u32 delta_peer_machine_modes(const struct delta_peer *peer, int machine_index)
 {
 	if (peer->mode != _mode_host || !valid_machine(machine_index) || !peer->peers[machine_index].used)
@@ -3503,6 +3510,7 @@ static void client_send_hello(struct delta_peer *peer, delta_u32 now)
 	hello.key = peer->local.key;
 	memcpy(hello.build, peer->local.build, sizeof(hello.build));
 	hello.modes = peer->local.modes;
+	hello.local_players = peer->local.local_players;
 	peer_send(peer, peer->host_ipv4, peer->host_port, data, delta_wire_write_hello(data, peer->session, &hello));
 	peer->hello_time = now;
 }
