@@ -6947,16 +6947,23 @@ static boolean console_host_cooperative_shown(
 		!network_game_is_splitscreen_local();
 }
 
-/* a level chosen there: the co-op game set up on it at the difficulty last
-played, and the lobby in Select Map's place, as the gametypes' choice
-opens it (the Xbox's menus have no GAME SETUP). FALSE stays on Select Map */
-static boolean console_host_cooperative_choose(
+#define CONSOLE_COOP_LOBBY_SCREEN \
+	"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"
+#define CONSOLE_COOP_DIFFICULTY_SCREEN "ui\\shell\\main_menu\\difficulty_select\\difficulty_select_list_screen"
+#define CONSOLE_COOP_DIFFICULTY_LIST "ui\\shell\\main_menu\\difficulty_select\\difficulty_select_list"
+
+/* the level chosen in ONLINE CO-OP's Select Map, while its difficulty is
+chosen (empty: none) */
+static char console_cooperative_level[128];
+
+/* the co-op game set up on the level at the difficulty, and the lobby in
+the screen's place. FALSE stays where it is */
+static boolean console_host_cooperative_start(
 	struct widget_instance *widget,
 	char const *map_name,
+	short difficulty,
 	boolean *widget_deleted)
 {
-	short difficulty = (short)PIN(main_get_difficulty(), 0, NUMBER_OF_GAME_DIFFICULTY_LEVELS - 1);
-
 	if (!ui_widget_port_cooperative_level_choose(map_name, difficulty))
 	{
 		ui_play_audio_feedback_sound(4);
@@ -6966,9 +6973,76 @@ static boolean console_host_cooperative_choose(
 	SETUP starts co-op so too, menu_functions.c's host_starts_private) */
 	p2p_set_hosting_public(config_boolean("network.coop_public"));
 	ui_play_audio_feedback_sound(2);
-	return ui_widget_port_open(widget,
-		"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
-		widget_deleted);
+	return ui_widget_port_open(widget, CONSOLE_COOP_LOBBY_SCREEN, widget_deleted);
+}
+
+/* a level chosen there: the campaign's difficulty screen in Select Map's
+place, as the Xbox's campaign asks it before a level, then the lobby
+(ui_widget_port_console_cooperative_difficulty, below; the Xbox's menus have
+no GAME SETUP). Without the screen, the difficulty last played. FALSE stays
+on Select Map */
+static boolean console_host_cooperative_choose(
+	struct widget_instance *widget,
+	char const *map_name,
+	boolean *widget_deleted)
+{
+	console_cooperative_level[0] = 0;
+	if (!map_name || main_get_solo_level_from_name(map_name) == NONE)
+	{
+		ui_play_audio_feedback_sound(4);
+		return FALSE;
+	}
+	if (tag_loaded(UI_WIDGET_DEFINITION_TAG, CONSOLE_COOP_DIFFICULTY_SCREEN) != NONE)
+	{
+		csstrncpy(console_cooperative_level, map_name, NUMBEROF(console_cooperative_level) - 1);
+		console_cooperative_level[NUMBEROF(console_cooperative_level) - 1] = 0;
+		if (ui_widget_port_open(widget, CONSOLE_COOP_DIFFICULTY_SCREEN, widget_deleted))
+		{
+			ui_play_audio_feedback_sound(2);
+			return TRUE;
+		}
+		console_cooperative_level[0] = 0;
+	}
+	return console_host_cooperative_start(widget, map_name,
+		(short)PIN(main_get_difficulty(), 0, NUMBER_OF_GAME_DIFFICULTY_LEVELS - 1), widget_deleted);
+}
+
+/* (ui_widget.c's event_handler_dispatch) A or Start on the difficulty screen
+ONLINE CO-OP opened: the difficulty set as the campaign's screen sets it,
+and the co-op game started on the level chosen, rather than the campaign's
+own handlers (which start a level of one's own). TRUE when it was this */
+boolean ui_widget_port_console_cooperative_difficulty(
+	struct widget_instance *widget,
+	boolean *widget_deleted)
+{
+	long list_tag;
+	struct widget_instance *list;
+	char map_name[NUMBEROF(console_cooperative_level)];
+	short difficulty;
+
+	if (!console_cooperative_level[0])
+		return FALSE;
+	/* (the difficulty screen as a co-op game's host: a campaign of one's
+	own, with no server, has the screen as it was) */
+	if (!global_network_game_server_get() || network_game_is_splitscreen_local())
+	{
+		console_cooperative_level[0] = 0;
+		return FALSE;
+	}
+	list_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, CONSOLE_COOP_DIFFICULTY_LIST);
+	for (list = widget; list && list->definition_tag_index != list_tag; list = list->parent)
+		;
+	if (list_tag == NONE || !list)
+		return FALSE;
+	difficulty = list->parameters.list.selected_index;
+	if (difficulty < 0 || difficulty >= NUMBER_OF_GAME_DIFFICULTY_LEVELS)
+		return FALSE;
+	csstrncpy(map_name, console_cooperative_level, NUMBEROF(map_name) - 1);
+	map_name[NUMBEROF(map_name) - 1] = 0;
+	main_set_difficulty(difficulty);
+	if (console_host_cooperative_start(widget, map_name, difficulty, widget_deleted))
+		console_cooperative_level[0] = 0;
+	return TRUE;
 }
 #endif
 
