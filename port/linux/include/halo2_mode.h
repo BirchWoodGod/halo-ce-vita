@@ -77,6 +77,10 @@ unsigned long halo2_mode_game_state_base(unsigned long halo_base);
 /* (cache_files.c) whether map_name (as a game names it, its path or its bare
 name) is a Halo 2 map in maps_halo2: Halo 2 mode only */
 boolean halo2_mode_map_installed(char const *map_name);
+/* (the dedicated server's playlist and sv_map) whether map_name is one of
+Halo 2's multiplayer maps in maps_halo2: Halo 2 mode only, never a campaign
+level */
+boolean halo2_mode_multiplayer_map(char const *map_name);
 
 /* (cache_files_windows.c) the header of the Halo 2 level map_name, prepared
 by its resolve (halo2_mode_map_path) and made in memory as it loads: no

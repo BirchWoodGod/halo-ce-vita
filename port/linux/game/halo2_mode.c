@@ -743,6 +743,31 @@ boolean halo2_mode_map_installed(
 #endif
 }
 
+boolean halo2_mode_multiplayer_map(
+	char const *map_name)
+{
+#ifdef HALO_HALO2
+	char const *name;
+	char path[300], file[64];
+	struct map_loader_entry entry;
+
+	if (halo2_mode_game() != 2 || !(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
+		snprintf(path, sizeof(path), "%s%s.map", HALO2_MODE_MAPS_PATH, name) >= (int)sizeof(path) ||
+		!map_loader_for_file(path, &entry))
+	{
+		return FALSE;
+	}
+	if (entry.format != _map_format_halo2_mcc && entry.format != _map_format_halo2_xbox)
+		return FALSE;
+	/* (a campaign level's scenario is under scenarios\solo; the shared maps
+	hold none) */
+	return entry.scenario[0] && !strstr(entry.scenario, "\\solo\\");
+#else
+	(void)map_name;
+	return FALSE;
+#endif
+}
+
 void halo2_mode_map_loaded(
 	void)
 {
@@ -1319,6 +1344,10 @@ void halo2_mode_menu_update(void)
 		harness on levels begun from Halo 2's menus, the saved game's test) */
 		if (getenv("HALO_TEST_FRONT_END") && getenv("HALO_TEST_FRONT_END")[0] == '1' && !(test && test[0]))
 			testing = FALSE;
+		/* (and a dedicated server, HALO_DEDICATED: no one sits at its front
+		end, and its playlist hosts the games) */
+		if (getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0])
+			testing = TRUE;
 	}
 	/* (Halo 2's own front end asked for at once, as the hub asks for it -
 	not after this engine's main menu has stood 2.5 s, which showed it
