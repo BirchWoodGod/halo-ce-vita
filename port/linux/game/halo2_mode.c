@@ -35,6 +35,7 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "math/real_math.h"
 #include "game/players.h"
 #include "objects/objects.h"
+#include "memory/data.h"
 #include <math.h>
 #endif
 
@@ -1239,6 +1240,10 @@ tangent 0.6258 at rest - this engine's fov lines up with it as it is);
 the HUD and the first-person weapon go with the scripted camera. The first
 player's unit is kept 2 units behind the eye each pass, out of the view
 (its arm and body were in the frame; HALO_H2_VIEW_PLAYER=stay leaves it).
+HALO_H2_VIEW_PLAYER=watch:<n>: the camera instead follows player n's unit (n counted
+in the players' table)
+(a joined client's view of another player), x y z then its offset from the
+unit, the camera facing it; the local player left where it is.
 Halo 2 mode only, main menu scene and levels alike) */
 static void halo2_mode_view_hold(void)
 {
@@ -1263,6 +1268,41 @@ static void halo2_mode_view_hold(void)
 	}
 	if (parsed < 0 || halo2_mode_game() != 2 || !game_in_progress() || game_time_get() < tick)
 		return;
+	{
+		char const *setting = getenv("HALO_H2_VIEW_PLAYER");
+		int watched;
+
+		if (setting && sscanf(setting, "watch:%d", &watched) == 1)
+		{
+			struct player_datum *player = NULL;
+			struct data_iterator iterator;
+			int place = 0;
+			struct object_datum *object;
+
+			data_iterator_new(&iterator, player_data);
+			while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL && place++ < watched)
+				;
+			object = player && player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+			real_point3d center;
+			float length;
+
+			if (!object)
+				return;
+			center = object->object.position;
+			center.z += 0.6f;
+			at.x = center.x + x, at.y = center.y + y, at.z = center.z + z;
+			forward.i = center.x - at.x, forward.j = center.y - at.y, forward.k = center.z - at.z;
+			length = sqrtf(forward.i * forward.i + forward.j * forward.j + forward.k * forward.k);
+			if (length < 0.01f)
+				return;
+			forward.i /= length, forward.j /= length, forward.k /= length;
+			a = atan2f(forward.j, forward.i), p = asinf(forward.k);
+			up.i = -cosf(a) * sinf(p), up.j = -sinf(a) * sinf(p), up.k = cosf(p);
+			director_script_camera(TRUE);
+			scripted_camera_set_camera_point_absolute(&at, &forward, &up, fov * 0.01745329f, 0);
+			return;
+		}
+	}
 	a = yaw * 0.01745329f, p = pitch * 0.01745329f;
 	at.x = x, at.y = y, at.z = z;
 	forward.i = cosf(a) * cosf(p), forward.j = sinf(a) * cosf(p), forward.k = sinf(p);
