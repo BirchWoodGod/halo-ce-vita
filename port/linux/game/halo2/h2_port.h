@@ -82,7 +82,7 @@ does not read them yet (PLAN-next: texture streaming) */
 #define levels_dropped mipmap_pad
 #define BITMAP_LEVELS_DROPPED_STREAM 0x100
 
-/* (Ark's game_engine.h: Halo 2's Territories, held back: h2_port_stubs.c) */
+/* (Ark's game_engine.h: Halo 2's Territories, h2_territories.c) */
 #define MAXIMUM_TERRITORIES 8
 unsigned char territories_active(void); /* (boolean) */
 #endif

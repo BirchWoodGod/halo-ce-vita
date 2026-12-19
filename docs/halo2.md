@@ -47,7 +47,7 @@ ship: bring your own copy of MCC.
 ## What doesn't yet
 
 Halo 2's object lighting, materials, bloom, sky and water, physics props,
-ragdolls, Territories, campaign AI, multiplayer bots, and the 64-bit and
+ragdolls, campaign AI, multiplayer bots, and the 64-bit and
 other desktop builds. They come in the following steps.
 
 ## Halo 3 (early)
@@ -78,7 +78,7 @@ mission to its scripts' `game_won`.
   [kirklandsig/halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled),
   by kirklandsig and its contributors (GPL-3.0-or-later since 2026-10-27,
   CC0 before): many of the mode's Halo 2 game rules (AI, scripts, units,
-  vehicles, damage, weapons) were written from what it shows Halo 2 does,
+  vehicles, damage, weapons, the Territories game type) were written from what it shows Halo 2 does,
   and its own leaf rules are built in (`port/third_party/halo2-decompiled`,
   opt-in with `HALO_H2_DECOMP_LEAVES=1`).
 
