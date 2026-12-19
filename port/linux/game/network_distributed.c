@@ -3034,7 +3034,7 @@ static void distributed_handle_unit_state(
 
 		if (same)
 			*disagreement = 0;
-		else if (!local || ++*disagreement > MAX(SEAT_DISAGREEMENT_TICKS,
+		else if (!local HALO2(|| __extension__ ({ extern boolean h2_board_net_seat_now(long unit_index, long vehicle_index, short seat_index); h2_board_net_seat_now(unit_index, state->vehicle_index, state->seat_index); })) || ++*disagreement > MAX(SEAT_DISAGREEMENT_TICKS,
 			(short)ceil(distributed_own_round_trip) + SEAT_DISAGREEMENT_SLACK_TICKS))
 		{
 			network_objects_set_seat(unit_index, state->vehicle_index, state->seat_index);

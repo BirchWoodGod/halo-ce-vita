@@ -44,6 +44,7 @@ test (see h2_board_net_test_tick).
 #include "objects/object_definitions.h"
 #include "objects/objects.h"
 #include "tag_files/tag_groups.h"
+#include "cache/cache_files.h"
 #include "units/units.h"
 #include "units/unit_definitions.h"
 
@@ -67,6 +68,9 @@ void network_objects_h2_board_animation(long unit_index, short animation_index);
 enum
 {
 	H2_BOARD_NET_UNITS = 64,
+	/* (a joiner's own player thrown out: how long after the host's ejection
+	began here the host's word that it is out of the seat is taken at once) */
+	H2_BOARD_NET_EJECTION_TICKS = 3 * TICKS_PER_SECOND,
 };
 
 static boolean h2_board_net_log(void)
@@ -121,6 +125,7 @@ static struct
 {
 	long unit_index;
 	unsigned long generation;
+	long tick;          /* (when it was played here, NONE if it was not) */
 	byte number;
 } h2_board_net_played[H2_BOARD_NET_UNITS];
 
@@ -158,11 +163,13 @@ void h2_board_net_handle_animation(long unit_index, short animation_index, byte 
 	h2_board_net_played[slot].unit_index = unit_index;
 	h2_board_net_played[slot].generation = halo_map_generation;
 	h2_board_net_played[slot].number = number;
+	h2_board_net_played[slot].tick = NONE;
 	/* (a seat's animation: only in a seat. A unit this machine has out of
 	it already - its own player's, who left - keeps what it does) */
 	if (unit->object.parent_object_index == NONE || unit->unit.parent_seat_index == NONE)
 		return;
 	unit_port_play_user_animation(unit_index, graph_index, animation_index, FALSE, 0);
+	h2_board_net_played[slot].tick = game_time_get();
 	if (h2_board_net_log())
 	{
 		platform_log("h2 board net: tick %ld: unit %08lx plays the host's animation %d (%s)", (long)game_time_get(),
@@ -181,6 +188,27 @@ boolean h2_board_net_seat_boarded(long unit_index, long vehicle_index, short sea
 		unit->object.parent_object_index == vehicle_index && unit->unit.parent_seat_index != NONE &&
 		unit->unit.parent_seat_index != seat_index &&
 		unit_seat_boarding_target(vehicle_index, unit->unit.parent_seat_index) == seat_index;
+}
+
+/* (network_distributed.c's distributed_handle_unit_state: a joiner's own
+player's seat, which waits out its prediction's round trip before the
+host's is taken) whether the host's seat for the unit is boarding's doing,
+taken at once: the seat its boarding seat boards, or out of the seat the
+host's ejection was just played in - neither is a seat the player could
+have predicted otherwise */
+boolean h2_board_net_seat_now(long unit_index, long vehicle_index, short seat_index)
+{
+	struct unit_datum *unit = (struct unit_datum *)object_try_and_get_and_verify_type(unit_index, _object_mask_unit);
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) % H2_BOARD_NET_UNITS;
+
+	if (!unit || !h2_boarding_rules() || unit->object.parent_object_index == NONE || unit->unit.parent_seat_index == NONE)
+		return FALSE;
+	if (vehicle_index != NONE)
+		return h2_board_net_seat_boarded(unit_index, vehicle_index, seat_index);
+	return h2_board_net_played[slot].unit_index == unit_index && h2_board_net_played[slot].generation == halo_map_generation &&
+		h2_board_net_played[slot].tick != NONE && game_time_get() >= h2_board_net_played[slot].tick &&
+		game_time_get() - h2_board_net_played[slot].tick < H2_BOARD_NET_EJECTION_TICKS &&
+		unit_seat_boarding_target(unit->object.parent_object_index, unit->unit.parent_seat_index) == NONE;
 }
 
 /* (network_objects_set_seat, the unit moved) the boarder in the seat: it
@@ -325,6 +353,30 @@ void h2_board_net_test_tick(void)
 			}
 		}
 		h2_board_net_test.step = NONE;      /* (once a game, whatever comes of it) */
+		/* (none of that name about: one made beside the rider, if the level
+		has its tag) */
+		if (nearest_index == NONE && name && *name)
+		{
+			struct tag_iterator tags;
+			long tag_index;
+
+			tag_iterator_new(&tags, 'vehi');
+			while (nearest_index == NONE && (tag_index = tag_iterator_next(&tags)) != NONE)
+			{
+				struct object_placement_data placement;
+				struct object_datum *rider = object_get(rider_index);
+
+				if (!strstr(tag_get_name(tag_index), name))
+					continue;
+				object_placement_data_new(&placement, tag_index, NONE);
+				placement.position = rider->object.position;
+				placement.position.x += 4.0f * rider->object.forward.i;
+				placement.position.y += 4.0f * rider->object.forward.j;
+				placement.position.z += 1.5f;
+				nearest_index = object_new(&placement);
+				platform_log("h2 board test: vehicle %08lx %s made beside the rider", (unsigned long)nearest_index, tag_get_name(tag_index));
+			}
+		}
 		if (nearest_index == NONE)
 		{
 			platform_log("h2 board test: no vehicle to board");
@@ -337,6 +389,11 @@ void h2_board_net_test_tick(void)
 				boarding_seat_index = seat_index;
 				break;
 			}
+		}
+		if (boarding_seat_index == NONE)
+		{
+			platform_log("h2 board test: vehicle %08lx has no boarding seat", (unsigned long)nearest_index);
+			return;
 		}
 		if (!unit_enter_seat(rider_index, nearest_index, unit_seat_boarding_target(nearest_index, boarding_seat_index)))
 		{
