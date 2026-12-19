@@ -2984,7 +2984,7 @@ its own: the ticket goes to Delta Peer (delta_peer_game_set_match_ticket),
 the game's link is joined, and the site is told joined, or failed when it
 isn't reached in SOCIAL_MATCH_JOIN_TIME. Back from the game, SEARCH AGAIN.
 A playlist that needs maps this copy hasn't got (social_match_playable)
-shows Missing maps, greyed, as one the party is too big for.
+isn't listed (match_names_shown).
 
 HALO_MATCH_PREVIEW (none, pick, searching, looking, found, no_game) shows
 sample data instead of the site's, for screenshots (member: as a party's
@@ -3143,9 +3143,11 @@ static void match_has_refresh(void)
 	browser_match_set_has(has);
 }
 
-/* a playlist's name without the site's note of the maps some of its games
-need, on a copy that has them: "Big Team (needs Custom Edition maps)" is Big
-Team with Custom Edition's maps here (match_has_refresh's "ce") */
+/* the playlists as this copy shows them: one that needs maps this copy
+hasn't got (social_match_playable) left out, and the rest without the
+site's note of the maps some of their games need: "Big Team (needs Custom
+Edition maps)" is Big Team with Custom Edition's maps here
+(match_has_refresh's "ce") */
 static void match_names_shown(struct social_match *match)
 {
 	static struct
@@ -3156,9 +3158,18 @@ static void match_names_shown(struct social_match *match)
 	{
 		{ "ce", " (needs Custom Edition maps)" },
 	};
-	short index, note;
+	short index, note, kept = 0;
 
 	for (index = 0; index < match->playlist_count && index < SOCIAL_MATCH_PLAYLISTS; index++)
+	{
+		if (!social_match_playable(&match->playlists[index], guide.match_has))
+			continue;
+		if (kept != index)
+			match->playlists[kept] = match->playlists[index];
+		kept++;
+	}
+	match->playlist_count = kept;
+	for (index = 0; index < match->playlist_count; index++)
 	{
 		char *name = match->playlists[index].name;
 		size_t length = strlen(name);
