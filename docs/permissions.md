@@ -53,6 +53,10 @@ authors.
 - **The menu redraws** (`port/assets/menus/svg`), CC0 1.0: added by MrBruh
   on 2026-10-04, before the license change. Who drew them is not confirmed
   yet ([NOTICE](../port/assets/menus/NOTICE.md)).
+- **The Dark Gems buttons** (`port/assets/buttons_dark`), CC0 1.0: the
+  menus' A, B, X and Y redraws added by saulob on 2026-10-02 and adjusted by
+  MrBruh on 2026-10-10, before the license change. OpenH1 shows the same
+  files as its Dark Gems button style.
 - **The main menu's Halo logo** (`port/assets/menus/svg/shell/main_menu/halo_logo.png`
   and the frames drawn from it): NinjaMilez's own redraw, given under
   GPL-3.0-or-later ([NOTICE](../port/assets/menus/NOTICE.md)).

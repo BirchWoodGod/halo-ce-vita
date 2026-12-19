@@ -240,7 +240,7 @@ SCREENS = {
                  [("AUTO", "auto"), ("DUKE", "duke"), ("XBOX", "xbox"), ("PLAYSTATION", "playstation"),
                   ("SWITCH", "switch")],
                  "The buttons in prompts. Auto follows the controller\nyou use.", "desktop android switch"),
-                ("MENU BUTTONS:", "input.button_look", [("GEM", "gem"), ("FLAT", "flat")],
+                ("MENU BUTTONS:", "input.button_look", [("GEM", "gem"), ("FLAT", "flat"), ("DARK GEMS", "dark_gems")],
                  "The buttons in menus and the Guide.", "desktop android switch"),
                 ("HUD BUTTONS:", "input.hud_buttons", [("CLASSIC", "classic"), ("HD", "hd")],
                  "The buttons in a game's prompts. Classic is\nthe map's own, HD the flat ones.", "desktop android switch"),
