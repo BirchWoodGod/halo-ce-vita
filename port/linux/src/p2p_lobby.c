@@ -78,6 +78,7 @@ the signature is still checked before a game is shown.
 #include "p2p_internal.h"
 #include "halo_port_limits.h"
 #include "delta_compat.h"
+#include "titles.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -329,7 +330,9 @@ static int listing_make(unsigned char *bytes, int flags)
 	unsigned char data[sizeof(signature_label) - 1 + MAXIMUM_LISTING_SIZE];
 	int size = 0;
 	int players_at;
-	int version = delta_legacy_announce();
+	/* (another title's game with the closed bit: no Halo build lists it,
+	titles.h) */
+	int version = (int)title_advertised_version((unsigned int)delta_legacy_announce());
 
 	if (lobby.has_password && !(flags & _listing_closed))
 		flags |= _listing_password;
@@ -461,6 +464,10 @@ static int listing_read(const unsigned char *bytes, int size, struct listing *li
 	listing->player_count = bytes[offset++];
 	listing->maximum_player_count = bytes[offset++];
 	listing->engine_type = bytes[offset++];
+	/* (another title's game is closed to this copy, and its own title's
+	open, by the engine it says: titles.h) */
+	listing->version = (int)titles_version_for((unsigned int)listing->version,
+		titles_listed_title(listing->engine_type, 0), title_current());
 	/* (the name's bytes as sent, before get_text makes them ASCII) */
 	if (offset < size && bytes[offset] <= P2P_LISTING_NAME_SIZE && offset + 1 + bytes[offset] <= size)
 		copy_utf8(listing->name_utf8, P2P_LISTING_NAME_SIZE, (const char *)bytes + offset + 1, bytes[offset]);
@@ -560,7 +567,7 @@ static void update_hosting(const unsigned char *token, int player_count, int max
 		return;
 	}
 	if ((lobby.republish_wanted && (long)(p2p_now() - lobby.republish_time) >= 0) ||
-		elapsed(lobby.published_time, REPUBLISH_INTERVAL) || delta_legacy_announce() != lobby.listing_version)
+		elapsed(lobby.published_time, REPUBLISH_INTERVAL) || (int)title_advertised_version((unsigned int)delta_legacy_announce()) != lobby.listing_version)
 	{
 		publish();
 	}

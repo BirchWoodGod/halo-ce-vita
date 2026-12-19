@@ -315,6 +315,11 @@ void network_distributed_handle_message(int machine_index, word const *message, 
 	(void)size;
 }
 int delta_legacy_announce(void) { return 39; }
+/* (titles.c: Halo 1, whose host advertises its number as it is) */
+int title_current(void);
+int title_current(void) { return 1; }
+unsigned int title_advertised_version(unsigned int version);
+unsigned int title_advertised_version(unsigned int version) { return version; }
 
 /* ---------- the target */
 

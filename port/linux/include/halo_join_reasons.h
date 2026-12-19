@@ -126,6 +126,9 @@ neither is blamed) */
 /* another project's game this build doesn't play (network_rules.h, "other
 projects' hosts": the reason is its own sentence), whose plain games it does */
 #define JOIN_HINT_FORK_PLAIN "Ask the host for a plain game."
+/* a game of another title than this copy's (titles.h): the mode that plays
+it is picked in the setup screen */
+#define JOIN_HINT_OTHER_TITLE "Pick its mode in the setup screen to join it."
 /* a failed connection's reason and hint, as one line */
 #define JOIN_REASON_NO_CONNECTION_LINE JOIN_REASON_NO_CONNECTION " " JOIN_HINT_NO_CONNECTION
 
