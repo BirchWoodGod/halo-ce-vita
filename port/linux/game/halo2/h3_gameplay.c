@@ -3130,7 +3130,10 @@ first press and no other - spec h2/render.md RZ "ours" 3. The game's own
 zoom is not changed) */
 void h3_gameplay_h2_tick(void)
 {
+#if !defined(HALO_RELEASE)
+	/* (the test commands' holds: not in a release build, which has no harness) */
 	gp_hold_update((long)game_time_get());
+#endif
 	gp_tick_now = (long)game_time_get();
 }
 
