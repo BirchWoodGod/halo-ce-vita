@@ -45,6 +45,7 @@ the left and its middle 190 down.
 #undef free
 #undef calloc
 #undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 #pragma push_macro("fopen")
 #undef fopen
@@ -465,7 +466,7 @@ static boolean h2f_point(struct h2f_made *made, struct font_header *font)
 		if (font->character_tables.count < 1 || !tables)
 			return FALSE;
 		tables->character_indices.count = 256;
-		tables->character_indices.address = made->table;
+		tables->character_indices.address = XBOX_ADDRESS(made->table);
 	}
 	/* (the characters keep this alone: tables 1.. point to none, past 255) */
 	{
@@ -480,9 +481,9 @@ static boolean h2f_point(struct h2f_made *made, struct font_header *font)
 	}
 	made->characters_address = made->characters;
 	font->characters.count = glyphs;
-	font->characters.address = made->characters;
+	font->characters.address = XBOX_ADDRESS(made->characters);
 	font->pixels.size = made->pixels_size;
-	font->pixels.address = made->pixels ? made->pixels : (void *)made->characters;
+	font->pixels.address = XBOX_ADDRESS(made->pixels ? made->pixels : (void *)made->characters);
 	return TRUE;
 }
 
@@ -526,7 +527,7 @@ boolean h2_font_is_halo2(long font_index)
 	font = font_definition_get(font_index);
 	for (k = 0; k < H2F_FONTS; k++)
 	{
-		if (h2f_made[k].characters && h2f_made[k].font == font && font->characters.address == h2f_made[k].characters_address)
+		if (h2f_made[k].characters && h2f_made[k].font == font && font->characters.address == H2_XA(h2f_made[k].characters_address))
 			return TRUE;
 	}
 	return FALSE;
@@ -551,7 +552,7 @@ void h2_font_ensure(void)
 		font = font_definition_get(fonts[k]);
 		same_scale = h2f_made[k].characters && fabs((double)(h2f_made[k].scale - scale)) < 0.001;
 		/* (already ours, at this size) */
-		if (same_scale && h2f_made[k].font == font && font->characters.address == h2f_made[k].characters_address)
+		if (same_scale && h2f_made[k].font == font && font->characters.address == H2_XA(h2f_made[k].characters_address))
 			continue;
 		/* (made at this size, the tag another's - a new map's, or put back
 		as it was: pointed at what is made again, no file read) */

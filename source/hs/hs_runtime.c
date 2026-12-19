@@ -4452,7 +4452,7 @@ static void hs_runtime_dump_expression(
 	int depth)
 {
 	struct scenario *scenario = global_scenario_get();
-	char const *strings = (char const *)scenario->hs_string_constants.address;
+	char const *strings = (char const *)xbox_pointer(scenario->hs_string_constants.address);
 	long string_bytes = scenario->hs_string_constants.size;
 	struct hs_syntax_node *node;
 	char const *name;
@@ -5483,7 +5483,7 @@ static void hs_runtime_h2_run_call(
 	struct hs_syntax_node *node = hs_syntax_get(expression_index);
 	char const *name = hs_runtime_node_function_name(expression_index);
 	char const *kind = h2_run_watched_kind(name);
-	char const *strings = (char const *)scenario->hs_string_constants.address;
+	char const *strings = (char const *)xbox_pointer(scenario->hs_string_constants.address);
 	long string_bytes = scenario->hs_string_constants.size;
 	char text[300];
 	long used = 0, child;

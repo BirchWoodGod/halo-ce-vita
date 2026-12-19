@@ -88,7 +88,7 @@ H2_ALIGN static unsigned char const *models_load_instance(struct models_load_con
 
 H2_ALIGN static unsigned long models_load_offset_of(struct models_load_context const *c, unsigned long address)
 {
-	unsigned long link = c->main ? c->main->link : (unsigned long)c->base;
+	unsigned long link = c->main ? c->main->link : (unsigned long)H2_XA(c->base);
 
 	return address >= link && address - link < c->scratch_at ? address - link : 0;
 }
@@ -322,7 +322,7 @@ H2_ALIGN static void models_load_host_make(struct h2_biped_host *host, struct mo
 	/* (as a level is made, its parts' vertices may be in the build's spill
 	file: read back as they are written) */
 	host->spill_get = biped_host_spill_get;
-	host->link = c->main ? c->main->link : (unsigned long)c->base;
+	host->link = c->main ? c->main->link : (unsigned long)H2_XA(c->base);
 	host->models_only = TRUE;
 }
 
@@ -816,13 +816,13 @@ boolean h2_models_load_make(struct h2_load_tags *make, long first, long count, c
 	}
 	memset(&c, 0, sizeof(c));
 	c.r = &c.scratch;
-	c.base = (unsigned char *)h2_load_tags_link(make);
+	c.base = (unsigned char *)H2_XP(h2_load_tags_link(make));
 	c.instances = h2_load_tags_instance(make, 0);
 	c.tag_count = h2_load_tags_count(make);
 	h2_load_tags_room(make, &used, &limit);
 	at = (used + 15) & ~15UL;
 	c.scratch_at = at;
-	c.scratch.link = (unsigned long)c.base + at;
+	c.scratch.link = (unsigned long)H2_XA(c.base) + at;
 	c.build = calloc(1, sizeof(*c.build));
 	c.roots = calloc((size_t)(c.tag_count + 1), sizeof(*c.roots));
 	if (!c.build || !c.roots)
@@ -928,7 +928,7 @@ H2_ALIGN static unsigned char *models_compare_made(struct models_load_context *c
 		return NULL;
 	if (p >= link)
 		return p - link <= c->r->b.size && size <= c->r->b.size - (p - link) ? region_at(c->r, p - link) : NULL;
-	return (unsigned char *)p;
+	return (unsigned char *)H2_XP(p);
 }
 
 H2_ALIGN static void models_compare_note(struct models_compare *m, char const *what, unsigned long offset)
@@ -1082,7 +1082,7 @@ H2_ALIGN static void models_compare_children(struct models_compare *m, unsigned 
 			}
 			if (n <= 0 || !field.child_size)
 				continue;
-			a = (unsigned char const *)read32(loaded + f + 4);
+			a = (unsigned char const *)H2_XP(read32(loaded + f + 4));
 			c = models_compare_made(m->c, read32(made + f + 4), bytes);
 			if (!a || !c)
 			{
@@ -1107,7 +1107,7 @@ H2_ALIGN static void models_compare_children(struct models_compare *m, unsigned 
 			}
 			if (!n)
 				continue;
-			a = (unsigned char const *)read32(loaded + f + 12);
+			a = (unsigned char const *)H2_XP(read32(loaded + f + 12));
 			c = models_compare_made(m->c, read32(made + f + 12), n);
 			m->bytes += n;
 			if (!a || !c)
@@ -1134,7 +1134,7 @@ vertices 0x60), 32 bytes a compressed vertex */
 H2_ALIGN static void models_compare_model_buffers(struct models_compare *m, unsigned char const *loaded, unsigned char const *made)
 {
 	long g, geometry_count = (long)read32(loaded + 0xD0);
-	unsigned char const *a = (unsigned char const *)read32(loaded + 0xD0 + 4);
+	unsigned char const *a = (unsigned char const *)H2_XP(read32(loaded + 0xD0 + 4));
 	unsigned char const *c = models_compare_made(m->c, read32(made + 0xD0 + 4), (unsigned long)geometry_count * 0x30);
 
 	if (geometry_count <= 0 || !a || !c || (long)read32(made + 0xD0) != geometry_count)
@@ -1142,7 +1142,7 @@ H2_ALIGN static void models_compare_model_buffers(struct models_compare *m, unsi
 	for (g = 0; g < geometry_count; g++)
 	{
 		long p, part_count = (long)read32(a + 0x30 * g + 0x24);
-		unsigned char const *pa = (unsigned char const *)read32(a + 0x30 * g + 0x24 + 4);
+		unsigned char const *pa = (unsigned char const *)H2_XP(read32(a + 0x30 * g + 0x24 + 4));
 		unsigned char const *pc = models_compare_made(m->c, read32(c + 0x30 * g + 0x24 + 4), (unsigned long)part_count * 0x68);
 
 		if (part_count <= 0 || !pa || !pc || (long)read32(c + 0x30 * g + 0x24) != part_count)
@@ -1151,8 +1151,8 @@ H2_ALIGN static void models_compare_model_buffers(struct models_compare *m, unsi
 		{
 			unsigned char const *x = pa + 0x68 * p, *y = pc + 0x68 * p;
 			unsigned long vertex_bytes = read32(x + 0x58) * 32UL, strip_bytes = (read32(x + 0x48) + 2UL) * 2UL;
-			unsigned char const *va = (unsigned char const *)read32(x + 0x60), *vc;
-			unsigned char const *sa = (unsigned char const *)read32(x + 0x4C), *sc;
+			unsigned char const *va = (unsigned char const *)H2_XP(read32(x + 0x60)), *vc;
+			unsigned char const *sa = (unsigned char const *)H2_XP(read32(x + 0x4C)), *sc;
 
 			if (read32(x + 0x58) != read32(y + 0x58) || read32(x + 0x48) != read32(y + 0x48))
 				continue;
@@ -1950,7 +1950,7 @@ boolean h2_models_weapons_load_make(struct h2_load_tags *make, long first, long 
 	memset(&c, 0, sizeof(c));
 	c.r = &c.scratch;
 	c.whole = TRUE;
-	c.base = (unsigned char *)h2_load_tags_link(make);
+	c.base = (unsigned char *)H2_XP(h2_load_tags_link(make));
 	c.instances = h2_load_tags_instance(make, 0);
 	c.tag_count = h2_load_tags_count(make);
 	h2_load_tags_room(make, &used, &limit);
@@ -1962,7 +1962,7 @@ boolean h2_models_weapons_load_make(struct h2_load_tags *make, long first, long 
 	c.scratch.b.capacity = limit;
 	c.scratch.b.fixed = TRUE;
 	c.scratch.b.failed = at > limit;
-	c.scratch.link = (unsigned long)c.base;
+	c.scratch.link = (unsigned long)H2_XA(c.base);
 	c.build = calloc(1, sizeof(*c.build));
 	c.roots = calloc((size_t)(c.tag_count + 1), sizeof(*c.roots));
 	if (!c.build || !c.roots)
@@ -2025,8 +2025,8 @@ H2_ALIGN static void models_load_weapons_check(char const *map_name, struct h2_c
 	c.whole = TRUE;
 	c.base = base;
 	c.scratch_at = copied;
-	c.scratch.link = (unsigned long)base;
-	c.instances = (unsigned char *)read32(c.base);
+	c.scratch.link = (unsigned long)H2_XA(base);
+	c.instances = (unsigned char *)H2_XP(read32(c.base));
 	c.tag_count = (long)read32(c.base + 12);
 	c.build = calloc(1, sizeof(*c.build));
 	c.roots = calloc((size_t)(c.tag_count + 1), sizeof(*c.roots));
@@ -2091,8 +2091,8 @@ void h2_models_map_loaded(char const *map_name)
 	c.r = &c.scratch;
 	c.base = (unsigned char *)physical_memory_get_tag_cache_base_address();
 	c.scratch_at = (unsigned long)TAG_CACHE_SIZE;
-	c.scratch.link = (unsigned long)c.base + c.scratch_at;
-	c.instances = (unsigned char *)read32(c.base);
+	c.scratch.link = (unsigned long)H2_XA(c.base) + c.scratch_at;
+	c.instances = (unsigned char *)H2_XP(read32(c.base));
 	c.tag_count = (long)read32(c.base + 12);
 	c.build = calloc(1, sizeof(*c.build));
 	c.roots = calloc((size_t)(c.tag_count + 1), sizeof(*c.roots));

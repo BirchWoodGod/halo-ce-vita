@@ -34,7 +34,32 @@ unused[0]: it holds a weapon by its graph's grip marker, or by the origin
 
 #include <sys/mman.h>
 #ifndef MAP_ANONYMOUS
+#ifdef MAP_ANON
+#define MAP_ANONYMOUS MAP_ANON
+#else
 #define MAP_ANONYMOUS 0x20
+#endif
+#endif
+
+#include <stdint.h> /* (uintptr_t: a pointer kept as a whole number) */
+#ifdef __APPLE__
+/* (macOS: the game's units build with _ANSI_SOURCE, which hides the C
+library's POSIX functions these units call; their own prototypes, which the
+library has whatever the macro) */
+#include <stddef.h>
+#include <stdint.h>
+#include <sys/types.h>
+char *strtok_r(char *string, char const *separators, char **rest);
+int strcasecmp(char const *a, char const *b);
+int strncasecmp(char const *a, char const *b, size_t count);
+int setenv(char const *name, char const *value, int overwrite);
+int mkdir(char const *path, mode_t mode);
+unsigned long long strtoull(char const *string, char **end, int base);
+FILE *fmemopen(void *buffer, size_t size, char const *mode);
+#include <unistd.h>
+#ifndef _SC_PAGESIZE
+#define _SC_PAGESIZE 29
+#endif
 #endif
 
 /* (port) Halo 2 mode writes no file: what the units write by an Xbox path is
@@ -85,4 +110,32 @@ does not read them yet (PLAN-next: texture streaming) */
 /* (Ark's game_engine.h: Halo 2's Territories, held back: h2_port_stubs.c) */
 #define MAXIMUM_TERRITORIES 8
 unsigned char territories_active(void); /* (boolean) */
+/* (64-bit) a pointer into the Xbox address space as the 32-bit address the
+data hold, and back (cseries/xbox_address.h; the same value on a 32-bit
+build). Expanded where used, after cseries.h */
+#define H2_XA(pointer) ((unsigned long)(__UINTPTR_TYPE__)XBOX_ADDRESS(pointer))
+#define H2_XP(address) xbox_pointer((unsigned long)(address))
+/* (calloc in the Xbox address space - the game's heap, xbox_heap.c - for
+what a 32-bit field of the game's structures points to; freed with the
+game's free) */
+void *h2_window_calloc(unsigned long count, unsigned long size);
+
+#if !defined(__linux__)
+/* (a host without Linux's anonymous memory files, fopencookie and glibc's
+heap calls: h2_host_compat.c's, under the names the units declare) */
+#define memfd_create h2_host_memfd_create
+#define pread64 h2_host_pread64
+#define pwrite64 h2_host_pwrite64
+#define ftruncate64 h2_host_ftruncate64
+#define fallocate64 h2_host_fallocate64
+#define close h2_host_close
+#define fopencookie h2_host_fopencookie
+#define mallopt h2_host_mallopt
+#define pthread_setattr_default_np h2_host_pthread_setattr_default_np
+int h2_host_close(int fd);
+#endif
+
+/* (64-bit: the units' C heap in the Xbox address space, h2_heap.h) */
+#include "h2_heap.h"
+
 #endif

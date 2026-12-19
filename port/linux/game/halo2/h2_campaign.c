@@ -681,7 +681,7 @@ H2_ALIGN static void activate_team_nav_point_position_evaluate(short function_in
 		point.x = value_real(a[2]);
 		point.y = value_real(a[3]);
 		point.z = value_real(a[4]);
-		index = nav_point_position_index((char const *)a[5], &point);
+		index = nav_point_position_index((char const *)xbox_pointer(a[5]), &point);
 		if (index != NONE)
 			hud_port_activate_nav_point_with_position(navpoint_index(a[0], "breadcrumbs_activate_team_nav_point_position"), index,
 				value_real(a[6]));
@@ -700,7 +700,7 @@ H2_ALIGN static void deactivate_team_nav_point_position_evaluate(short function_
 		return;
 	if (count == 2 && a[1])
 	{
-		long index = nav_point_position_index((char const *)a[1], NULL);
+		long index = nav_point_position_index((char const *)xbox_pointer(a[1]), NULL);
 
 		if (index != NONE)
 			hud_port_deactivate_nav_point_with_position(index);

@@ -41,6 +41,7 @@ HALO_H3_MENU_IDLE_SPEED=x: the idle's speed (1). HALO_H3_MENU_IDLE_LOG=1.
 #undef free
 #undef calloc
 #undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 void platform_log(char const *format, ...);
 
@@ -392,11 +393,11 @@ static byte *model_part(struct model *model, long wanted)
 
 	for (g = 0; g < model->geometries.count; g++)
 	{
-		byte *geometry = (byte *)model->geometries.address + GEOMETRY_SIZE * g;
+		byte *geometry = (byte *)xbox_pointer(model->geometries.address) + GEOMETRY_SIZE * g;
 		struct tag_block const *parts = (struct tag_block const *)(geometry + GEOMETRY_PARTS);
 
 		if (wanted < seen + parts->count)
-			return (byte *)parts->address + PART_SIZE * (wanted - seen);
+			return (byte *)H2_XP(parts->address) + PART_SIZE * (wanted - seen);
 		seen += parts->count;
 	}
 	return NULL;
@@ -481,9 +482,9 @@ static void character_show_pose(struct character *character, float frame_real, b
 		if (!made->rest || !buffer || buffer->count != made->vertex_count)
 			continue;
 		if (buffer->hardware_format)
-			D3DVertexBuffer_Lock((struct D3DVertexBuffer *)buffer->hardware_format, 0, (unsigned int)(made->vertex_count * VERTEX_SIZE), &out, 0);
+			D3DVertexBuffer_Lock((struct D3DVertexBuffer *)H2_XP(buffer->hardware_format), 0, (unsigned int)(made->vertex_count * VERTEX_SIZE), &out, 0);
 		if (!out)
-			out = (unsigned char *)buffer->base_address;
+			out = (unsigned char *)H2_XP(buffer->base_address);
 		/* (an armour that is not the one worn: its vertices gathered at the model's origin - no
 		triangle of it is left to draw) */
 		if (made->region >= 0 && character->species != NONE && (short)made->permutation != appearance_stored(character->species, made->region))
@@ -1209,7 +1210,7 @@ static boolean held_pixel_lit(struct object_datum const *object)
 	model = (struct model *)tag_get('mode', definition->object.model.index);
 	if (model->shaders.count < 1)
 		return FALSE;
-	name = tag_get_name(((struct tag_reference const *)model->shaders.address)->index);
+	name = tag_get_name(((struct tag_reference const *)xbox_pointer(model->shaders.address))->index);
 	return name && strstr(name, "assault_rifle") != NULL;
 }
 

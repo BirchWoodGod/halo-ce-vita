@@ -58,7 +58,7 @@ static void run_items(void (*function)(void *context, long index), void *context
 static void *worker(void *argument)
 {
 	unsigned long seen = 0;
-	int core = (int)(long)argument;
+	int core = (int)(long)(uintptr_t)argument;
 
 	if (vita_host_pin_current_thread && core >= 0)
 		vita_host_pin_current_thread(core);
@@ -114,7 +114,7 @@ static void bench_empty(void *context, long index)
 
 static void bench_work(void *context, long index)
 {
-	unsigned long x = (unsigned long)index + 1, k, rounds = (unsigned long)(long)context;
+	unsigned long x = (unsigned long)index + 1, k, rounds = (unsigned long)(uintptr_t)context;
 
 	for (k = 0; k < rounds; k++)
 		x = x * 1103515245UL + 12345UL;
@@ -138,7 +138,7 @@ int halo_mt_workers(void)
 			pthread_attr_init(&attributes);
 			pthread_attr_setstacksize(&attributes, 1024 * 1024);
 			/* (the Vita: the fourth core, then the second) */
-			if (pthread_create(&pool.threads[k], &attributes, worker, (void *)(long)(k == 0 ? 3 : 1)) != 0)
+			if (pthread_create(&pool.threads[k], &attributes, worker, (void *)(uintptr_t)(k == 0 ? 3 : 1)) != 0)
 			{
 				pthread_attr_destroy(&attributes);
 				break;
@@ -466,7 +466,7 @@ static void mt_pool_bench(int batches)
 		return;
 	/* (rounds for an item of about 20 us) */
 	started = vita_host_time_us();
-	bench_work((void *)rounds, 0);
+	bench_work((void *)(uintptr_t)(rounds), 0);
 	calibrate_us = vita_host_time_us() - started;
 	if (calibrate_us > 0)
 		rounds = (long)((double)rounds * 20.0 / (double)calibrate_us);
@@ -482,12 +482,12 @@ static void mt_pool_bench(int batches)
 		long index;
 
 		for (index = 0; index < items; index++)
-			bench_work((void *)rounds, index);
+			bench_work((void *)(uintptr_t)(rounds), index);
 	}
 	alone_us = vita_host_time_us() - started;
 	started = vita_host_time_us();
 	for (k = 0; k < batches; k++)
-		halo_mt_run(items, bench_work, (void *)rounds);
+		halo_mt_run(items, bench_work, (void *)(uintptr_t)(rounds));
 	parallel_us = vita_host_time_us() - started;
 	platform_log("multi-core bench: a fork-join of %ld empty items %.1f us; %ld items of ~20 us: %.1f us alone, %.1f us "
 		"on the workers and the caller (%d batches)", items, (double)empty_us / batches, items, (double)alone_us / batches,

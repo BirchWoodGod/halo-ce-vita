@@ -136,4 +136,69 @@ short unit_seat_boarding_seat_nearest(long unit_index, long vehicle_index, short
 long unit_seat_occupant(long vehicle_index, short seat_index);
 unsigned char halo2_mode_active(void);
 
+/* (the 64-bit builds: what the mode's units and the engine's Halo 2 hooks
+call without a prototype in scope, which the 32-bit build let pass - on a
+64-bit build a pointer result read as an int loses its high half) */
+struct real_matrix4x3;
+struct real_orientation;
+struct render_camera;
+struct render_frustum;
+struct vertex_buffer;
+struct network_game_server;
+struct h2_weapon_fields;
+union real_point2d;
+unsigned char actor_action_test_grenade(long actor_index);
+void cinematic_show_letterbox_immediate(unsigned char show);
+long config_integer(const char *name);
+int config_write_integer(const char *name, long value);
+void custom_render_nav_point(short local_player_index, union real_point3d const *position, short nav_index,
+	short waypoint_type);
+void h2_ai_actors_activation_by_location(void);
+void h2_ai_behaviour_voice(long unit_index, char const *vocalization);
+void h2_damage_body_update(long object_index);
+void h2_damage_transferring(unsigned char transferring);
+void h2_dialogue_speech_notified(long unit_index, short vocalization_type);
+long h2_dialogue_speech_play(long unit_index, short vocalization_type, float *seconds);
+void h2_emblem_net_client_tick(void);
+unsigned short h2_emblem_net_entry_size(void);
+void h2_emblem_net_handle(void const *entries, short count, long machine_index);
+void h2_emblem_net_host_tick(void);
+void h2_emblem_net_send_all(long machine_index);
+void h2_hud_nav_point_tint(long rgb);
+void h2_lighting_object_type(short type);
+unsigned short h2_medals_network_entry_size(void);
+void h2_medals_network_handle(void const *entries, short count, long machine_index);
+void h2_medals_network_send_all(long machine_index);
+void h2_medals_network_send(unsigned char refresh);
+struct h2_weapon_fields const *h2_weapon_fields_get(long definition_index);
+unsigned char *h3_level_bump_p8_make(unsigned char const *rgba, unsigned long w, unsigned long h, unsigned long *size,
+	unsigned short *mipmaps);
+unsigned char h3_level_direct_loaded(void);
+unsigned char h3_menu_subtitles_shown(void);
+void halo_menus_file_free(unsigned char *data);
+unsigned char *halo_packs_file_read(char const *path, unsigned long *size);
+void main_save_map_nonsafe(void);
+void matrix4x3_multiply_orientation(struct real_matrix4x3 const *parent, struct real_orientation const *orientation,
+	struct real_matrix4x3 *result);
+void menu_scene_spartan_color(short color_index);
+void menu_scene_spartan_hide(void);
+int menu_scene_spartan_show(char const *camera, char const *placement, short color_index);
+unsigned char network_game_server_send_game_data_pregame(struct network_game_server *server);
+unsigned char *physical_memory_tag_cache_relocation_bits(void);
+void physics_hull_state(long object_index, struct mass_point_datum *mass_points, unsigned long passive_mass_points,
+	unsigned long touching_mass_points, union real_vector3d const *last_velocity,
+	union real_vector3d const *last_angular_velocity, union real_vector3d *force, union real_vector3d *torque);
+void player_control_aim_test_command(char const *arguments);
+void projectile_attach_at(long projectile_index, long object_index, short node_index, union real_point3d const *position);
+void rasterizer_vertex_buffer_delete(struct vertex_buffer *vertex_buffer);
+void render_camera_screen_to_world(struct render_camera const *camera, struct render_frustum const *frustum,
+	union real_point2d const *screen_point, union real_point3d *world_point, union real_vector3d *world_vector);
+unsigned long system_milliseconds(void);
+char *tag_get_name(long tag_index);
+void tag_validate_allow_tool_maximums(unsigned char allowed);
+void tag_validate_pack_allow_globals(unsigned char allowed);
+void tag_validate_pack_allow_structure(unsigned char allowed);
+char const *ui_widget_port_active_screen_name(void);
+int usnprintf(unsigned short *string, unsigned long size, unsigned short const *format, ...);
+
 #endif

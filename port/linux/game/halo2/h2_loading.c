@@ -54,6 +54,7 @@ Vita's shaders.pak lacks.
 #undef malloc
 #undef free
 #undef calloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 void platform_log(const char *format, ...);
 
@@ -155,15 +156,23 @@ static struct bitmap_data *h2l_texture(unsigned char *pixels, long width, long h
 	bitmap->flags = FLAG(0);
 	bitmap->tag_index = NONE;
 	bitmap->cache_block_index = NONE;
-	bitmap->base_address = pixels;
-	if (!rasterizer_bitmap_new(bitmap) || !bitmap->hardware_format)
+	/* (the pixels' Xbox address, a copy's on a 64-bit build when they are
+	the stack's or the C library's: h2_heap.h) */
 	{
-		bitmap->base_address = NULL;
-		free(bitmap);
-		return NULL;
+		void *copy;
+
+		bitmap->base_address = h2_heap_address_for(pixels, (size_t)width * (size_t)height * 4, &copy);
+		if (!bitmap->base_address || !rasterizer_bitmap_new(bitmap) || !bitmap->hardware_format)
+		{
+			bitmap->base_address = XBOX_NULL;
+			h2_heap_free(copy);
+			free(bitmap);
+			return NULL;
+		}
+		rasterizer_bitmap_changed(bitmap);
+		bitmap->base_address = XBOX_NULL;
+		h2_heap_free(copy);
 	}
-	rasterizer_bitmap_changed(bitmap);
-	bitmap->base_address = NULL;
 	return bitmap;
 }
 

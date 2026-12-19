@@ -36,6 +36,13 @@ an environment switch) is the tool's own, written as asked.
 #undef fopen
 #undef remove
 #undef rename
+/* (the C library's heap, on the 64-bit builds too: the files' bytes are
+never in a field of the game's, h2_heap.h) */
+#undef malloc
+#undef calloc
+#undef realloc
+#undef free
+#undef strdup
 
 FILE *halo_linux_fopen(const char *path, const char *mode);
 

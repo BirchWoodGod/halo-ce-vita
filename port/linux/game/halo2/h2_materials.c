@@ -44,6 +44,7 @@ written as the primary.
 
 #undef malloc
 #undef free
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 /* (see h2_level.c: this file's SSE moves want a 16 byte stack) */
 #define H2_ALIGN __attribute__((force_align_arg_pointer))

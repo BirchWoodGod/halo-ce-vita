@@ -140,6 +140,7 @@ void h3_menu_declined_reset(void) {}
 #undef free
 #undef calloc
 #undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 void platform_log(char const *format, ...);
 void platform_contiguous_side_begin(void);
@@ -2761,13 +2762,13 @@ static struct bitmap_data *texture_new(long width, long height, unsigned char co
 	bitmap->flags = FLAG(0);
 	bitmap->tag_index = NONE;
 	bitmap->cache_block_index = NONE;
-	bitmap->base_address = (void *)bgra;
+	bitmap->base_address = H2_XA(bgra);
 	platform_contiguous_side_begin();
 	made = rasterizer_bitmap_new(bitmap) && bitmap->hardware_format;
 	if (made)
 		rasterizer_bitmap_changed(bitmap);
 	platform_contiguous_side_end();
-	bitmap->base_address = NULL;
+	bitmap->base_address = XBOX_NULL;
 	if (!made)
 	{
 		free(bitmap);

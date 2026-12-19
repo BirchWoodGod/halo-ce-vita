@@ -1181,6 +1181,8 @@ its light - a Halo 2 level's, and a Halo 3 level's made for the overbright pass 
 sqrt(light x exposure) / 2, h3_level.c light_texel). Halo 3's never took the doubling (this asked Halo 2's game alone),
 so its static light reached the frame at a quarter - two stops under the lightmap's own scale. HALO_H3_LIGHT_ROUND5=0:
 not doubled, as rfix4) */
+int halo2_mode_lighting_overbright(void);
+
 #ifdef HALO_HALO2
 int halo2_mode_environment_overbright(void)
 {

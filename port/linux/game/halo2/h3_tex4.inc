@@ -159,8 +159,6 @@ H3_ALIGN static long h3t4_vm_mb(void)
 	/* (statm's first number: the pages of the address space; read with the system's own calls - the game's file calls
 	look under its data folder) */
 	extern int open(char const *, int, ...);
-	extern int read(int, void *, unsigned int);
-	extern int close(int);
 	char text[64];
 	int fd = open("/proc/self/statm", 0), n;
 

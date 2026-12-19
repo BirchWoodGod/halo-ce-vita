@@ -100,7 +100,7 @@ static void h2_shadows_find_sun(
 					material->vertices.type != _rasterizer_vertex_type_environment_compressed))
 				continue;
 			lightmap_vertices = (struct environment_lightmap_vertex_compressed const *)
-				((struct environment_vertex_compressed const *)material->compressed_vertex_data.address + material->vertices.count);
+				((struct environment_vertex_compressed const *)xbox_pointer(material->compressed_vertex_data.address) + material->vertices.count);
 			for (v = 0; v < material->vertices.count; v++)
 			{
 				real_vector3d incident;

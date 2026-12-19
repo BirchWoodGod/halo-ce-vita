@@ -199,12 +199,12 @@ static void world_collision_install(boolean install)
 		{
 			static unsigned long const sizes[8] = { 12, 16, 8, 8, 20, 12, 24, 16 };
 			struct tag_block const *mine = (struct tag_block const *)h2_world.collision_element;
-			struct tag_block const *level = (struct tag_block const *)block->address;
+			struct tag_block const *level = (struct tag_block const *)H2_XP(block->address);
 			int k, same = 0;
 
 			for (k = 0; k < 8; k++)
 				same += mine[k].count == level[k].count &&
-					(!mine[k].count || !memcmp(mine[k].address, level[k].address, (unsigned long)mine[k].count * sizes[k]));
+					(!mine[k].count || !memcmp(H2_XP(mine[k].address), H2_XP(level[k].address), (unsigned long)mine[k].count * sizes[k]));
 			platform_log("h2 world: the collision BSP read from the map: %d of its 8 blocks the level's to the byte "
 				"(%ld surfaces, %ld nodes; the level's %ld, %ld)", same, mine[5].count, mine[0].count, level[5].count, level[0].count);
 			h2_world.collision_compared = TRUE;
@@ -217,11 +217,11 @@ static void world_collision_install(boolean install)
 					h2_world.group_count, bsp->surfaces.count, bsp->lightmaps.count);
 			}
 		}
-		h2_world.level_collision_address = block->address;
-		block->address = h2_world.collision_element;
+		h2_world.level_collision_address = H2_XP(block->address);
+		block->address = XBOX_ADDRESS(h2_world.collision_element);
 	}
-	else if (h2_world.collision_element && block->address == h2_world.collision_element)
-		block->address = h2_world.level_collision_address;
+	else if (h2_world.collision_element && block->address == H2_XA(h2_world.collision_element))
+		block->address = XBOX_ADDRESS(h2_world.level_collision_address);
 	h2_world.collision_installed = install;
 }
 
@@ -325,7 +325,7 @@ static boolean world_run_data(struct h2_world_group const *group, BYTE **vertice
 	*vertices = *indices = NULL;
 	if (!group->index_buffer || !group->buffers || !group->buffers[0].hardware_format)
 		return FALSE;
-	IDirect3DVertexBuffer8_Lock((D3DVertexBuffer *)group->buffers[0].hardware_format, 0, 0, vertices, D3DLOCK_READONLY);
+	IDirect3DVertexBuffer8_Lock((D3DVertexBuffer *)H2_XP(group->buffers[0].hardware_format), 0, 0, vertices, D3DLOCK_READONLY);
 	IDirect3DIndexBuffer8_Lock((D3DIndexBuffer *)group->index_buffer, 0, 0, indices, D3DLOCK_READONLY);
 	return *vertices && *indices;
 }
@@ -521,7 +521,7 @@ long h2_world_triangles_near(float const center[3], float radius,
 				}
 				if (!vertices)
 				{
-					IDirect3DVertexBuffer8_Lock((D3DVertexBuffer *)group->buffers[0].hardware_format, 0, 0, &vertices, D3DLOCK_READONLY);
+					IDirect3DVertexBuffer8_Lock((D3DVertexBuffer *)H2_XP(group->buffers[0].hardware_format), 0, 0, &vertices, D3DLOCK_READONLY);
 					IDirect3DIndexBuffer8_Lock((D3DIndexBuffer *)group->index_buffer, 0, 0, &indices, D3DLOCK_READONLY);
 					if (!vertices || !indices)
 						break;
@@ -593,8 +593,8 @@ boolean h2_world_surface_below(float const point[3], float depth, float *height,
 
 				if (!vertices)
 				{
-					IDirect3DVertexBuffer8_Lock((D3DVertexBuffer *)group->buffers[0].hardware_format, 0, 0, &vertices, D3DLOCK_READONLY);
-					IDirect3DVertexBuffer8_Lock((D3DVertexBuffer *)group->buffers[1].hardware_format, 0, 0, &lightmaps, D3DLOCK_READONLY);
+					IDirect3DVertexBuffer8_Lock((D3DVertexBuffer *)H2_XP(group->buffers[0].hardware_format), 0, 0, &vertices, D3DLOCK_READONLY);
+					IDirect3DVertexBuffer8_Lock((D3DVertexBuffer *)H2_XP(group->buffers[1].hardware_format), 0, 0, &lightmaps, D3DLOCK_READONLY);
 					IDirect3DIndexBuffer8_Lock((D3DIndexBuffer *)group->index_buffer, 0, 0, &indices, D3DLOCK_READONLY);
 					if (!vertices || !indices || !lightmaps)
 						break;
@@ -1135,9 +1135,9 @@ H2_ALIGN static boolean world_atlas_close(struct build *build, short a)
 		bitmap->flags = 1;  /* (power of two) */
 		bitmap->cache_block_index = NONE;
 		bitmap->pixels_size = (long)((unsigned long)LIGHTMAP_ATLAS * LIGHTMAP_ATLAS * texel_bytes);
-		bitmap->base_address = texels;
+		bitmap->base_address = H2_XA(texels);
 		texture_cache_hardware_format_make(bitmap, h2_world.atlas_hardware + a * texture_cache_hardware_format_size());
-		bitmap->hardware_format = h2_world.atlas_hardware + a * texture_cache_hardware_format_size();
+		bitmap->hardware_format = H2_XA(h2_world.atlas_hardware + a * texture_cache_hardware_format_size());
 		h2_world.atlas_texels[a] = texels;
 	}
 	{
@@ -1381,7 +1381,7 @@ H2_ALIGN static boolean world_collision_read(struct build *build)
 	memset(&r, 0, sizeof(r));
 	r.b.data = h2_world.collision_memory;
 	r.b.capacity = size + 64;
-	r.link = (unsigned long)h2_world.collision_memory;
+	r.link = (unsigned long)H2_XA(h2_world.collision_memory);
 	region_alloc(&r, 16);
 	element = region_block(&r, 0, 1, 0x60);
 	if (r.b.failed || r.b.data != h2_world.collision_memory || !collision_convert(build, &r, element, h2, NONE) ||
@@ -1412,7 +1412,7 @@ H2_ALIGN static boolean world_collision_into(struct build *build, unsigned char 
 	r.b.data = room;
 	r.b.capacity = room_size;
 	r.b.fixed = TRUE;
-	r.link = (unsigned long)room;
+	r.link = (unsigned long)H2_XA(room);
 	region_alloc(&r, 16);
 	element = region_block(&r, 0, 1, 0x60);
 	if (r.b.failed || !collision_convert(build, &r, element, h2, NONE) || r.b.failed || r.b.data != room)
@@ -1433,7 +1433,7 @@ in the tag cache -, as the made BSP's own buffers are registered
 owned; unplace frees the buffer's record alone */
 H2_ALIGN static boolean world_vertex_buffer_place(struct vertex_buffer *vertex_buffer, long vertex_type, long count, void *vertices)
 {
-	D3DVertexBuffer *buffer = calloc(1, sizeof(*buffer));
+	D3DVertexBuffer *buffer = h2_window_calloc(1, sizeof(*buffer));
 
 	memset(vertex_buffer, 0, sizeof(*vertex_buffer));
 	if (!buffer)
@@ -1443,9 +1443,9 @@ H2_ALIGN static boolean world_vertex_buffer_place(struct vertex_buffer *vertex_b
 	IDirect3DVertexBuffer8_Register(buffer, vertices);
 	vertex_buffer->count = count;
 	vertex_buffer->offset = 0;
-	vertex_buffer->base_address = vertices;
+	vertex_buffer->base_address = H2_XA(vertices);
 	vertex_buffer->type = (short)vertex_type;
-	vertex_buffer->hardware_format = buffer;
+	vertex_buffer->hardware_format = H2_XA(buffer);
 	halo_d3d_buffer_in_place(buffer, TRUE);
 	return TRUE;
 }
@@ -1454,8 +1454,8 @@ H2_ALIGN static void world_vertex_buffer_unplace(struct vertex_buffer *vertex_bu
 {
 	if (vertex_buffer->hardware_format)
 	{
-		halo_d3d_buffer_in_place(vertex_buffer->hardware_format, FALSE);
-		free(vertex_buffer->hardware_format);
+		halo_d3d_buffer_in_place(H2_XP(vertex_buffer->hardware_format), FALSE);
+		free(H2_XP(vertex_buffer->hardware_format));
 	}
 	memset(vertex_buffer, 0, sizeof(*vertex_buffer));
 }
@@ -1894,8 +1894,8 @@ H2_ALIGN static void world_buffers_make(void)
 			rasterizer_vertex_buffer_new(&g->buffers[1], _rasterizer_vertex_type_environment_lightmap_compressed,
 				g->vertex_count, g->lightmap_vertices, g->vertex_count * 8))
 		{
-			halo_d3d_buffer_in_place(g->buffers[0].hardware_format, TRUE);
-			halo_d3d_buffer_in_place(g->buffers[1].hardware_format, TRUE);
+			halo_d3d_buffer_in_place(H2_XP(g->buffers[0].hardware_format), TRUE);
+			halo_d3d_buffer_in_place(H2_XP(g->buffers[1].hardware_format), TRUE);
 		}
 		/* (the buffers hold their own copies: the run's let go; a run in
 		the room owns nothing) */
@@ -1941,7 +1941,7 @@ H2_ALIGN static void world_load_body(char const *maps_directory, char const *nam
 		return;
 	page_neutral_reset();
 	/* (the atlases' bitmaps' hardware formats, for those closed as they fill) */
-	h2_world.atlas_hardware = calloc(MAXIMUM_ATLASES, texture_cache_hardware_format_size());
+	h2_world.atlas_hardware = h2_window_calloc(MAXIMUM_ATLASES, texture_cache_hardware_format_size());
 	memset(&result, 0, sizeof(result));
 	build->result = &result;
 	/* (the level's load keeps one open of its map and serves it to each
@@ -2028,7 +2028,7 @@ H2_ALIGN static void world_load_body(char const *maps_directory, char const *nam
 			r.b.data = room;
 			r.b.capacity = room_size;
 			r.b.fixed = TRUE;
-			r.link = (unsigned long)room;
+			r.link = (unsigned long)H2_XA(room);
 			if (!(ok = bsp_write(build, &r, &ids)) || r.b.failed || r.b.data != room)
 			{
 				ok = FALSE;
@@ -2514,9 +2514,9 @@ boolean h2_world_structure_bsp_read(struct scenario_structure_bsp_reference cons
 	if (global_scenario_index == NONE || !world_maps_directory[0] || !bsp_base)
 		return FALSE;
 	scenario = tag_get('scnr', global_scenario_index);
-	if (!scenario || (unsigned char const *)reference < (unsigned char const *)scenario->structure_bsp_references.address)
+	if (!scenario || (unsigned char const *)reference < (unsigned char const *)xbox_pointer(scenario->structure_bsp_references.address))
 		return FALSE;
-	index = (long)(((unsigned char const *)reference - (unsigned char const *)scenario->structure_bsp_references.address) /
+	index = (long)(((unsigned char const *)reference - (unsigned char const *)xbox_pointer(scenario->structure_bsp_references.address)) /
 		sizeof(struct scenario_structure_bsp_reference));
 	if (index >= scenario->structure_bsp_references.count)
 		return FALSE;

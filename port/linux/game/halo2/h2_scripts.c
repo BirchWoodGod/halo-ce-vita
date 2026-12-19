@@ -114,6 +114,7 @@ is used for. No Bungie text is kept here.
 #undef free
 #undef realloc
 #undef calloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 /* host paths, not the game's Xbox paths (port/linux/include/stdio.h) */
 #undef fopen
 
@@ -874,6 +875,23 @@ H2_ALIGN boolean h2_scripts_write(
 	return !host->failed(host->context);
 }
 
+/* (a string node's value: its text's Xbox address on a 64-bit build, an
+empty string's - in the Xbox window, as the engine's own default is
+(hs_runtime.c) - for none) */
+#ifdef HALO_64BIT
+static long h2_empty_string_address(void)
+{
+	static char *empty;
+
+	if (!empty && (empty = malloc(1)) != NULL)
+		empty[0] = 0;
+	return empty ? (long)XBOX_ADDRESS(empty) : 0;
+}
+#define H2_STRING_VALUE(text) ((text) ? (long)XBOX_ADDRESS(text) : h2_empty_string_address())
+#else
+#define H2_STRING_VALUE(text) ((long)((text) ? (text) : ""))
+#endif
+
 /* ---------- the runtime: functions */
 
 struct h2_function
@@ -888,9 +906,23 @@ struct h2_function
 	long calls;
 };
 
+#ifdef HALO_64BIT
+/* (64-bit: the definition is padded to its pointers' alignment, and the rest
+of the parameter types start sizeof(definition) in, as the engine's own
+functions' do - hs.h HS_FUNCTION_PARAMETER_TYPE) */
+typedef char h2_function_parameters_follow[
+	offsetof(struct h2_function, more_parameter_types) ==
+		offsetof(struct h2_function, definition) + sizeof(struct hs_function_definition) ? 1 : -1];
+#define H2_PARAMETER_TYPE(function, index) \
+	(*((index) == 0 ? &(function)->definition.parameter_types[0] : &(function)->more_parameter_types[(index) - 1]))
+#define H2_DEFINITION_PARAMETER_TYPE(definition, index) HS_FUNCTION_PARAMETER_TYPE(definition, index)
+#else
 typedef char h2_function_parameters_follow[
 	offsetof(struct h2_function, more_parameter_types) ==
 		offsetof(struct h2_function, definition) + offsetof(struct hs_function_definition, parameter_types) + sizeof(short) ? 1 : -1];
+#define H2_PARAMETER_TYPE(function, index) ((function)->definition.parameter_types[index])
+#define H2_DEFINITION_PARAMETER_TYPE(definition, index) ((definition)->parameter_types[index])
+#endif
 
 static struct
 {
@@ -1124,7 +1156,7 @@ H2_ALIGN static void print_evaluate(short function_index, long thread_index, boo
 	{
 		char const *thread = hs_runtime_get_executing_thread_name();
 
-		platform_log("h2 script print: %s [tick %ld %s]", a[0] ? (char const *)a[0] : "", (long)game_time_get(), thread ? thread : "?");
+		platform_log("h2 script print: %s [tick %ld %s]", a[0] ? (char const *)xbox_pointer(a[0]) : "", (long)game_time_get(), thread ? thread : "?");
 	}
 	hs_return(thread_index, 0);
 }
@@ -1301,7 +1333,7 @@ H2_ALIGN static void objects_distance_to_flag_evaluate(short function_index, lon
 	if (flag >= 0 && flag < scenario->cutscene_flags.count)
 	{
 		real_point3d point;
-		unsigned char const *f = (unsigned char const *)scenario->cutscene_flags.address + CE_CUTSCENE_FLAG_SIZE * flag;
+		unsigned char const *f = (unsigned char const *)xbox_pointer(scenario->cutscene_flags.address) + CE_CUTSCENE_FLAG_SIZE * flag;
 
 		memcpy(&point, f + 0x24, sizeof(point));
 		d = objects_distance_to_point(a[0], &point);
@@ -1535,8 +1567,8 @@ H2_ALIGN static void sound_impulse_start_evaluate(short function_index, long thr
 		/* (only _start_effect's fourth is a name: _trigger's is its flags -
 07a's council cry, sound_impulse_trigger ... 1, read as a string at 0x1) */
 		if (function && function->definition.parameter_count > 3 &&
-			function->definition.parameter_types[3] == _hs_type_string && a[3] && (char const *)a[3] != (char const *)NONE &&
-			!strncmp((char const *)a[3], "radio_default", 13))
+			H2_PARAMETER_TYPE(function, 3) == _hs_type_string && a[3] && a[3] != NONE &&
+			!strncmp((char const *)xbox_pointer(a[3]), "radio_default", 13))
 		{
 			long i;
 
@@ -1853,7 +1885,7 @@ H2_ALIGN static void device_set_position_track_evaluate(short function_index, lo
 		motion kept: h2_cinematics.c. HALO_H2_NO_DEVICE_TRACKS: as before,
 		the device standing still) */
 		played = !getenv("HALO_H2_NO_DEVICE_TRACKS") &&
-			h2_cinematics_device_track(a[0], a[1] ? (char const *)a[1] : "", argument_real(a, 2));
+			h2_cinematics_device_track(a[0], a[1] ? (char const *)xbox_pointer(a[1]) : "", argument_real(a, 2));
 		device_animation_start(a[0], 0.0f, 0.0f);
 		/* (the device placed at the new track's start - its position 0,
 		as above - before it is re-placed; h2_cinematics_device_track posed its nodes at the last
@@ -1884,7 +1916,7 @@ H2_ALIGN static void device_set_overlay_track_evaluate(short function_index, lon
 	if (!a)
 		return;
 	if (a[0] != NONE && object_try_and_get(a[0]) && !getenv("HALO_H2_NO_DEVICE_TRACKS"))
-		played = h2_cinematics_device_overlay(a[0], a[1] ? (char const *)a[1] : "");
+		played = h2_cinematics_device_overlay(a[0], a[1] ? (char const *)xbox_pointer(a[1]) : "");
 	hs_return(thread_index, return_boolean(played));
 }
 
@@ -1925,8 +1957,8 @@ H2_ALIGN static void vehicle_unload_evaluate(short function_index, long thread_i
 	if (a[0] != NONE && object_try_and_get_and_verify_type(a[0], _object_mask_unit))
 	{
 		/* (a carrier's cargo - a Ghost in a Phantom or a Shadow: h2_ai.c) */
-		count = h2_ai_vehicle_unload_cargo(a[0], (char const *)a[1]);
-		count += vehicle_scripting_unload(a[0], (char const *)a[1]);
+		count = h2_ai_vehicle_unload_cargo(a[0], (char const *)xbox_pointer(a[1]));
+		count += vehicle_scripting_unload(a[0], (char const *)xbox_pointer(a[1]));
 	}
 	hs_return(thread_index, return_short(count));
 }
@@ -1946,9 +1978,9 @@ H2_ALIGN static void vehicle_load_magic_evaluate(short function_index, long thre
 	{
 		/* (vehicles carried as cargo, h2_ai.c; this engine seats no vehicle
 		in a vehicle) */
-		count = h2_ai_vehicle_load_cargo(a[0], (char const *)a[1], a[2]);
+		count = h2_ai_vehicle_load_cargo(a[0], (char const *)xbox_pointer(a[1]), a[2]);
 		if (!count && !object_try_and_get(a[2]))
-			count = vehicle_scripting_load_magic(a[0], (char const *)a[1], a[2]);
+			count = vehicle_scripting_load_magic(a[0], (char const *)xbox_pointer(a[1]), a[2]);
 		/* (one unit passed as itself - 04b's player into the falling Banshee,
 		whose banshee_killer kills a player not in banshee_d; the Scarab's
 		gunners -: the seat named, else its first free one) */
@@ -1958,7 +1990,7 @@ H2_ALIGN static void vehicle_load_magic_evaluate(short function_index, long thre
 
 			if (object_get(a[2])->object.parent_object_index != NONE)
 				object_detach(a[2]);
-			seat_count = vehicle_scripting_find_available_seats(a[0], (char const *)a[1], NONE, seats, NUMBEROF(seats));
+			seat_count = vehicle_scripting_find_available_seats(a[0], (char const *)xbox_pointer(a[1]), NONE, seats, NUMBEROF(seats));
 			if (seat_count <= 0)
 				seat_count = vehicle_scripting_find_available_seats(a[0], "", NONE, seats, NUMBEROF(seats));
 			for (k = 0; k < seat_count && !count; k++)
@@ -1967,7 +1999,7 @@ H2_ALIGN static void vehicle_load_magic_evaluate(short function_index, long thre
 					count = 1;
 			}
 			platform_log("h2 scripts: vehicle_load_magic: %s into %s seat '%s': %s (%d free)", tag_get_name(object_get(a[2])->definition_index),
-				tag_get_name(object_get(a[0])->definition_index), a[1] ? (char const *)a[1] : "", count ? "seated" : "not seated", (int)seat_count);
+				tag_get_name(object_get(a[0])->definition_index), a[1] ? (char const *)xbox_pointer(a[1]) : "", count ? "seated" : "not seated", (int)seat_count);
 		}
 	}
 	hs_return(thread_index, return_short(count));
@@ -2064,11 +2096,12 @@ name), else "" (no marker: the object's origin) */
 static char const *script_string(long value)
 {
 	struct scenario *scenario = global_scenario_get();
-	char const *base = (char const *)scenario->hs_string_constants.address;
+	char const *base = (char const *)xbox_pointer(scenario->hs_string_constants.address);
+	char const *text = value ? (char const *)xbox_pointer(value) : NULL;
 
-	if (!value || !base || (char const *)value < base || (char const *)value >= base + scenario->hs_string_constants.size)
+	if (!text || !base || text < base || text >= base + scenario->hs_string_constants.size)
 		return "";
-	return (char const *)value;
+	return text;
 }
 
 /* objects_attach (parent marker child marker) / objects_detach (parent
@@ -2290,19 +2323,19 @@ H2_ALIGN static void text_evaluate(short function_index, long thread_index, bool
 	if (!a || !function)
 		return;
 	if (!strcmp(function->name, "hud_set_training_text"))
-		shown = h2_script_text_training(a[0] ? (char const *)a[0] : "");
+		shown = h2_script_text_training(a[0] ? (char const *)xbox_pointer(a[0]) : "");
 	else if (!strcmp(function->name, "hud_show_training_text"))
 		h2_script_text_training_show(argument_boolean(a, 0));
 	else if (!strcmp(function->name, "cinematic_subtitle"))
-		shown = h2_script_text_subtitle(a[0] ? (char const *)a[0] : "", argument_real(a, 1));
+		shown = h2_script_text_subtitle(a[0] ? (char const *)xbox_pointer(a[0]) : "", argument_real(a, 1));
 	else if (!strcmp(function->name, "cinematic_set_title"))
 		shown = h2_script_text_title(argument_short(a, 0));
 	else
 		shown = h2_script_text_objective(a[0], strstr(function->name, "finish") != NULL);
 	if (!shown)
 	{
-		if (function->definition.parameter_types[0] == _hs_type_string)
-			platform_log("h2 scripts: %s %s: no such string", function->name, a[0] ? (char const *)a[0] : "");
+		if (H2_PARAMETER_TYPE(function, 0) == _hs_type_string)
+			platform_log("h2 scripts: %s %s: no such string", function->name, a[0] ? (char const *)xbox_pointer(a[0]) : "");
 		else
 			platform_log("h2 scripts: %s %ld: no such objective", function->name, a[0]);
 	}
@@ -2324,7 +2357,7 @@ H2_ALIGN static void engine_guard_evaluate(short function_index, long thread_ind
 		return;
 	for (p = 0; p < function->definition.parameter_count; p++)
 	{
-		if (HS_TYPE_IS_OBJECT(function->definition.parameter_types[p]) && (a[p] == NONE || !object_try_and_get(a[p])))
+		if (HS_TYPE_IS_OBJECT(H2_PARAMETER_TYPE(function, p)) && (a[p] == NONE || !object_try_and_get(a[p])))
 		{
 			function->calls++;
 			hs_return(thread_index, hs_runtime_type_default(function->definition.return_type));
@@ -2366,7 +2399,7 @@ H2_ALIGN static void effect_new_evaluate(short function_index, long thread_index
 	{
 		if (a[1] != NONE && object_try_and_get(a[1]))
 		{
-			hs_effect_new_from_object_marker(effect, a[1], a[2] ? (char const *)a[2] : "");
+			hs_effect_new_from_object_marker(effect, a[1], a[2] ? (char const *)xbox_pointer(a[2]) : "");
 			h2_scripts_globals.effects_played++;
 		}
 	}
@@ -2786,7 +2819,7 @@ H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index
 	found = damage_tag_loaded(a[0]);
 	if (found != NONE && argument_short(a, 1) >= 0 && argument_short(a, 1) < global_scenario_get()->cutscene_flags.count)
 	{
-		unsigned char const *flag = (unsigned char const *)global_scenario_get()->cutscene_flags.address +
+		unsigned char const *flag = (unsigned char const *)xbox_pointer(global_scenario_get()->cutscene_flags.address) +
 			CE_CUTSCENE_FLAG_SIZE * argument_short(a, 1);
 		struct damage_data damage;
 		boolean r3 = HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_R3") != NULL, spared = FALSE;
@@ -3353,7 +3386,7 @@ H2_ALIGN static void camera_set_animation_evaluate(short function_index, long th
 
 	if (!a)
 		return;
-	h2_cinematics_camera_animation(a[0], a[1] ? (char const *)a[1] : "", a[2], argument_short(a, 3));
+	h2_cinematics_camera_animation(a[0], a[1] ? (char const *)xbox_pointer(a[1]) : "", a[2], argument_short(a, 3));
 	hs_return(thread_index, 0);
 }
 
@@ -3415,7 +3448,7 @@ H2_ALIGN static void object_animation_evaluate(short function_index, long thread
 	scene 07, asked a tick after its switch_bsp, which this engine makes
 	between ticks: the BSP's anchor_outro2 not made yet -: the camera's
 	anchor flag, where Halo 2's cinematic anchors stand) */
-	played = h2_cinematics_object_animation(a[0], a[1], a[2] ? (char const *)a[2] : "", anchor,
+	played = h2_cinematics_object_animation(a[0], a[1], a[2] ? (char const *)xbox_pointer(a[2]) : "", anchor,
 		strstr(function->name, "_relative") && anchor == NONE ? H2_CINEMATICS_CAMERA_ANCHOR : NONE, loop) != 0;
 	/* (custom_animation gives whether it started) */
 	hs_return(thread_index, scenery ? 0 : return_boolean(played));
@@ -3458,7 +3491,7 @@ H2_ALIGN static void nav_point_activate_evaluate(short function_index, long thre
 
 	if (!a || !function)
 		return;
-	if (function->definition.parameter_types[2] == _hs_type_object)
+	if (H2_PARAMETER_TYPE(function, 2) == _hs_type_object)
 	{
 		if (a[2] != NONE && object_try_and_get(a[2]))
 			hud_activate_team_nav_point_with_object(argument_short(a, 0), argument_short(a, 1), a[2], argument_real(a, 3));
@@ -3496,7 +3529,7 @@ H2_ALIGN static void nav_point_deactivate_evaluate(short function_index, long th
 
 	if (!a || !function)
 		return;
-	if (function->definition.parameter_types[1] == _hs_type_object)
+	if (H2_PARAMETER_TYPE(function, 1) == _hs_type_object)
 		hud_deactivate_team_nav_point_with_object(argument_short(a, 0), a[1]);
 	else if (argument_short(a, 1) >= 0 && argument_short(a, 1) < global_scenario_get()->cutscene_flags.count)
 		hud_deactivate_team_nav_point_with_flag(argument_short(a, 0), argument_short(a, 1));
@@ -3720,7 +3753,7 @@ H2_ALIGN static void interpolator_start_evaluate(short function_index, long thre
 
 	if (!a)
 		return;
-	name = a[0] ? (char const *)a[0] : "";
+	name = a[0] ? (char const *)xbox_pointer(a[0]) : "";
 	if (!getenv("HALO_H2_NO_SCREEN_BLUR") && (strstr(name, "blur") || strstr(name, "vision")))
 	{
 		real target = PIN(argument_real(a, 1), 0.f, 1.f) * 4.f;
@@ -3938,7 +3971,7 @@ H2_ALIGN static void object_set_function_variable_evaluate(short function_index,
 
 	if (!a)
 		return;
-	if (a[0] != NONE && object_try_and_get(a[0]) && a[1] && (v = object_variable_find(a[0], (char const *)a[1], TRUE)) != NULL)
+	if (a[0] != NONE && object_try_and_get(a[0]) && a[1] && (v = object_variable_find(a[0], (char const *)xbox_pointer(a[1]), TRUE)) != NULL)
 	{
 		real seconds = argument_real(a, 3);
 		boolean fresh = !v->set;
@@ -3962,7 +3995,7 @@ H2_ALIGN static void object_clear_function_variable_evaluate(short function_inde
 	if (!a || !function)
 		return;
 	if (a[0] != NONE)
-		object_variable_remove(a[0], function->definition.parameter_count > 1 && a[1] ? (char const *)a[1] : NULL);
+		object_variable_remove(a[0], function->definition.parameter_count > 1 && a[1] ? (char const *)xbox_pointer(a[1]) : NULL);
 	hs_return(thread_index, 0);
 }
 
@@ -4285,7 +4318,7 @@ static long function_for_name(char const *name, short kind, short engine_index, 
 		function->definition.evaluate = engine_guard_evaluate;
 		function->definition.parameter_count = engine->parameter_count;
 		for (p = 0; p < engine->parameter_count && p < MAXIMUM_ARGUMENTS; p++)
-			function->definition.parameter_types[p] = engine->parameter_types[p];
+			H2_PARAMETER_TYPE(function, p) = H2_DEFINITION_PARAMETER_TYPE(engine, p);
 	}
 	else if (native)
 	{
@@ -4295,7 +4328,7 @@ static long function_for_name(char const *name, short kind, short engine_index, 
 		function->definition.evaluate = native->evaluate;
 		function->definition.parameter_count = native->parameter_count == NONE ? 0 : native->parameter_count;
 		for (p = 0; p < function->definition.parameter_count && p < MAXIMUM_ARGUMENTS; p++)
-			function->definition.parameter_types[p] = native->parameter_types[p];
+			H2_PARAMETER_TYPE(function, p) = native->parameter_types[p];
 	}
 	else
 	{
@@ -4374,7 +4407,7 @@ static boolean engine_call_fits(struct conversion const *c, short index, struct 
 		return FALSE;
 	for (argument = node_get(c, name_node->next_node_index); argument; argument = node_get(c, argument->next_node_index))
 	{
-		if (count >= definition->parameter_count || argument->type != definition->parameter_types[count] ||
+		if (count >= definition->parameter_count || argument->type != H2_DEFINITION_PARAMETER_TYPE(definition, count) ||
 			type_is_halo2s(argument->type))
 		{
 			return FALSE;
@@ -4462,7 +4495,7 @@ static boolean call_convert(struct conversion *c, struct hs_syntax_node *call)
 		/* (one that takes objects is called through engine_guard_evaluate;
 		the others are called as they are, listed for the counts) */
 		for (p = 0; engine->parse == hs_macro_function_parse && p < engine->parameter_count; p++)
-			guarded = guarded || HS_TYPE_IS_OBJECT(engine->parameter_types[p]);
+			guarded = guarded || HS_TYPE_IS_OBJECT(H2_DEFINITION_PARAMETER_TYPE(engine, p));
 		if (engine->parameter_count > MAXIMUM_ARGUMENTS)
 			guarded = FALSE;
 		entry = function_for_name(name, _kind_engine, engine_index, NULL);
@@ -4621,10 +4654,10 @@ boolean h2_scripts_postprocess(
 
 	memset(&c, 0, sizeof(c));
 	c.scenario = scenario;
-	c.syntax = (struct data_array *)scenario->hs_syntax_data.address;
+	c.syntax = (struct data_array *)xbox_pointer(scenario->hs_syntax_data.address);
 	c.nodes = (struct hs_syntax_node *)((char *)c.syntax + sizeof(struct data_array));
 	c.node_count = c.syntax->count;
-	c.strings = scenario->hs_string_constants.address;
+	c.strings = xbox_pointer(scenario->hs_string_constants.address);
 	c.string_bytes = scenario->hs_string_constants.size;
 	/* (once a load: the strings' offsets are made pointers) */
 	if (!strcmp(c.syntax->name, "h2 script node"))
@@ -4709,7 +4742,7 @@ when none is so named) */
 			node->data = arrows && arrows->count > 0 ? 0 : NONE;
 			for (k = 0; arrows && name && k < arrows->count; k++)
 			{
-				if (!strcmp((char const *)arrows->address + 0x68 * k, name))
+				if (!strcmp((char const *)xbox_pointer(arrows->address) + 0x68 * k, name))
 				{
 					node->data = k;
 					break;
@@ -5013,7 +5046,7 @@ when none is so named) */
 			/* (a string's text, a string id's name: where the node's text is) */
 			char const *text = string_at(&c, node->string_offset);
 
-			node->data = (long)(text ? text : "");
+			node->data = H2_STRING_VALUE(text);
 			if (node->type != _hs_type_string)
 			{
 				node_make_inert(&c, node);
@@ -5586,8 +5619,8 @@ long h2_scripts_sound_names(char const **names, long maximum)
 	if (scenario_index == NONE || strncmp(tag_get_name(scenario_index), "h2\\", 3))
 		return 0;
 	scenario = (struct scenario *)tag_get(SCENARIO_TAG, scenario_index);
-	syntax = (struct data_array const *)scenario->hs_syntax_data.address;
-	strings = scenario->hs_string_constants.address;
+	syntax = (struct data_array const *)xbox_pointer(scenario->hs_syntax_data.address);
+	strings = xbox_pointer(scenario->hs_string_constants.address);
 	string_bytes = scenario->hs_string_constants.size;
 	if (!syntax_array_readable(scenario, syntax, strings))
 	{
@@ -5643,8 +5676,8 @@ long h2_scripts_looping_sound_names(char const **names, long maximum)
 	if (scenario_index == NONE || strncmp(tag_get_name(scenario_index), "h2\\", 3))
 		return 0;
 	scenario = (struct scenario *)tag_get(SCENARIO_TAG, scenario_index);
-	syntax = (struct data_array const *)scenario->hs_syntax_data.address;
-	strings = scenario->hs_string_constants.address;
+	syntax = (struct data_array const *)xbox_pointer(scenario->hs_syntax_data.address);
+	strings = xbox_pointer(scenario->hs_string_constants.address);
 	string_bytes = scenario->hs_string_constants.size;
 	if (!syntax_array_readable(scenario, syntax, strings))
 	{

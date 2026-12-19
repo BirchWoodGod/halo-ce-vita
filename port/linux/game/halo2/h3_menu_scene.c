@@ -64,6 +64,7 @@ HALO_H3_MENU_SCENE=0: none of this. HALO_H3_MENU_SCENE_LOG=1: each mover's place
 #undef free
 #undef calloc
 #undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 void h3_menu_scene_update(void);
 void h3_menu_scene_draw(void);
@@ -352,11 +353,11 @@ static byte *storm_model_part(struct model *model, long wanted)
 
 	for (g = 0; g < model->geometries.count; g++)
 	{
-		byte *geometry = (byte *)model->geometries.address + H3S_GEOMETRY_SIZE * g;
+		byte *geometry = (byte *)xbox_pointer(model->geometries.address) + H3S_GEOMETRY_SIZE * g;
 		struct tag_block const *parts = (struct tag_block const *)(geometry + H3S_GEOMETRY_PARTS);
 
 		if (wanted < seen + parts->count)
-			return (byte *)parts->address + H3S_PART_SIZE * (wanted - seen);
+			return (byte *)H2_XP(parts->address) + H3S_PART_SIZE * (wanted - seen);
 		seen += parts->count;
 	}
 	return NULL;
@@ -419,9 +420,9 @@ static boolean storm_rings_show(float const *angles)
 		if (!turns)
 			continue;
 		if (buffer->hardware_format)
-			D3DVertexBuffer_Lock((struct D3DVertexBuffer *)buffer->hardware_format, 0, (unsigned int)(made->vertex_count * H3S_VERTEX_SIZE), &out, 0);
+			D3DVertexBuffer_Lock((struct D3DVertexBuffer *)H2_XP(buffer->hardware_format), 0, (unsigned int)(made->vertex_count * H3S_VERTEX_SIZE), &out, 0);
 		if (!out)
-			out = (unsigned char *)buffer->base_address;
+			out = (unsigned char *)H2_XP(buffer->base_address);
 		for (v = 0; out && v < made->vertex_count; v++)
 		{
 			float const *rest = made->rest + 3 * v;
@@ -1110,13 +1111,13 @@ static struct bitmap_data *sky_texture(long width, long height, unsigned char co
 	bitmap->flags = FLAG(0);
 	bitmap->tag_index = NONE;
 	bitmap->cache_block_index = NONE;
-	bitmap->base_address = (void *)bgra;
+	bitmap->base_address = H2_XA(bgra);
 	platform_contiguous_side_begin();
 	made = rasterizer_bitmap_new(bitmap) && bitmap->hardware_format;
 	if (made)
 		rasterizer_bitmap_changed(bitmap);
 	platform_contiguous_side_end();
-	bitmap->base_address = NULL;
+	bitmap->base_address = XBOX_NULL;
 	if (!made)
 	{
 		free(bitmap);

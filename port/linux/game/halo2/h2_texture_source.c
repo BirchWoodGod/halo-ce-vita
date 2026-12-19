@@ -34,6 +34,7 @@ bitmap's pixels are made there and freed here) */
 #undef malloc
 #undef free
 #undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 /* (the Vita tier: a derived bitmap's pixels made by the worker are the
 derive arena's - h2_build_heap.h - and freed there, wherever freed) */
 #define H2_BUILD_HEAP_WRAP

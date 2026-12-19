@@ -2227,7 +2227,7 @@ static boolean shader_bumps_valid(unsigned char *tags)
 
 		if (read_u32(instance) != 'soso' || !base)
 			continue;
-		bump = shader_bump_index((unsigned char *)base + SHADER_MODEL_EXTENSION);
+		bump = shader_bump_index((unsigned char *)H2_XP(base) + SHADER_MODEL_EXTENSION);
 		if (!bump)
 			continue;
 		bitmap = (long)(short)read_u32(bump);
@@ -4424,7 +4424,7 @@ static boolean scene_pack_build_custom_edition_from(
 	state.cancel = cancel;
 	state.custom_edition = ce;
 	state.tags = scene_pack_ce_tags(state.custom_edition, &state.tags_size);
-	state.source_address = (unsigned long)state.tags;
+	state.source_address = (unsigned long)H2_XA(state.tags);
 	state.pack_index = malloc(sizeof(long) * 0x8000);
 	state.pack_tags = malloc(sizeof(struct build_tag) * SCENE_PACK_MAXIMUM_TAGS);
 	if (!state.pack_index || !state.pack_tags)
@@ -5581,7 +5581,7 @@ boolean scene_pack_load_file_checked(
 	unsigned long crc = 0, done = 0;
 	boolean read;
 
-	if (!destination || ((unsigned long)destination & 3))
+	if (!destination || ((__UINTPTR_TYPE__)destination & 3))
 	{
 		why_set(why, why_size, "there is no room for it%s", NULL);
 		return FALSE;
@@ -5703,7 +5703,7 @@ static unsigned char *loaded_resolve(void *context, unsigned long address, unsig
 {
 	(void)context;
 	(void)size;
-	return address ? (unsigned char *)address : NULL;
+	return address ? (unsigned char *)H2_XP(address) : NULL;
 }
 
 struct rebase_walk
@@ -5738,7 +5738,7 @@ static void rebase_visit(void *context, struct tag_schema_field const *field, un
 	/* (a file's data, a sound's samples, at the pack's own file offsets) */
 	if (field->type == _tag_schema_file_data)
 	{
-		struct tag_data *data = (struct tag_data *)address;
+		struct tag_data *data = (struct tag_data *)H2_XP(address);
 
 		/* (port: not a stream of MCC's CELT banks, the bank's own place:
 		scene_pack_ce_permutation_write) */
@@ -5749,7 +5749,7 @@ static void rebase_visit(void *context, struct tag_schema_field const *field, un
 	/* (references are the layouts' walk's, below: each once) */
 	if (field->type != _tag_schema_tag_index)
 		return;
-	value = (unsigned char *)address;
+	value = (unsigned char *)H2_XP(address);
 	write_u32(value, rebased(rebase, read_u32(value)));
 }
 
@@ -5775,7 +5775,7 @@ static void layout_rebase(struct rebase_walk const *rebase, unsigned short layou
 		case HALO_TAG_LAYOUT_FIELD_BLOCK:
 		{
 			long elements = (long)read_u32(at);
-			unsigned char *first = (unsigned char *)read_u32(at + 4);
+			unsigned char *first = (unsigned char *)H2_XP(read_u32(at + 4));
 			long element;
 
 			if (field.child == HALO_TAG_LAYOUT_NONE || elements <= 0 || !first)
@@ -5836,11 +5836,11 @@ void scene_pack_rebase_again(
 		if (group && group->definition && base)
 			schema_walk_element(&walk, group->definition, base, 0);
 		if (base && halo_tag_layout_root(group_tag) < HALO_TAG_LAYOUT_UNKNOWN)
-			layout_rebase(&rebase, halo_tag_layout_root(group_tag), (unsigned char *)base, 0);
+			layout_rebase(&rebase, halo_tag_layout_root(group_tag), (unsigned char *)H2_XP(base), 0);
 		/* (a model shader's bump map) */
 		if (group_tag == 'soso' && base)
 		{
-			unsigned char *bump = shader_bump_index((unsigned char *)base + SHADER_MODEL_EXTENSION);
+			unsigned char *bump = shader_bump_index((unsigned char *)H2_XP(base) + SHADER_MODEL_EXTENSION);
 
 			if (bump)
 				write_u32(bump, rebased(&rebase, read_u32(bump)));
@@ -5848,27 +5848,27 @@ void scene_pack_rebase_again(
 		/* (a bitmap's pixels at the pack's own file offsets) */
 		if (group_tag == BITMAP_GROUP_TAG && base)
 		{
-			struct bitmap_group *bitmaps = (struct bitmap_group *)base;
+			struct bitmap_group *bitmaps = (struct bitmap_group *)H2_XP(base);
 			long bitmap_index;
 
 			for (bitmap_index = 0; bitmap_index < bitmaps->bitmaps.count; bitmap_index++)
-				((struct bitmap_data *)bitmaps->bitmaps.address + bitmap_index)->pixels_offset += file_delta;
+				((struct bitmap_data *)H2_XP(bitmaps->bitmaps.address) + bitmap_index)->pixels_offset += file_delta;
 		}
 		/* (a sound's permutations name the sound: sound_check) */
 		if (group_tag == 'snd!' && base)
 		{
-			struct sound_definition *definition = (struct sound_definition *)base;
+			struct sound_definition *definition = (struct sound_definition *)H2_XP(base);
 			unsigned long own = rebased(&rebase, read_u32(instance + 12));
 			long range_index;
 
 			for (range_index = 0; range_index < definition->pitch_ranges.count; range_index++)
 			{
-				struct sound_pitch_range *range = (struct sound_pitch_range *)definition->pitch_ranges.address + range_index;
+				struct sound_pitch_range *range = (struct sound_pitch_range *)H2_XP(definition->pitch_ranges.address) + range_index;
 				long permutation;
 
 				for (permutation = 0; permutation < range->permutations.count; permutation++)
 				{
-					struct sound_permutation *sound = (struct sound_permutation *)range->permutations.address + permutation;
+					struct sound_permutation *sound = (struct sound_permutation *)H2_XP(range->permutations.address) + permutation;
 
 					sound->unknown2 = own;
 					sound->unknown3 = own;
@@ -5895,7 +5895,7 @@ struct file_data_walk
 static void file_data_visit(void *context, struct tag_schema_field const *field, unsigned long address)
 {
 	struct file_data_walk const *walk = context;
-	struct tag_data *data = (struct tag_data *)address;
+	struct tag_data *data = (struct tag_data *)H2_XP(address);
 
 	if (field->type == _tag_schema_file_data && data->size > 0)
 		walk->visit(walk->context, walk->tag_index, walk->group_tag, &data->file_offset, data->size, data, FALSE);
@@ -5933,12 +5933,12 @@ void scene_pack_file_data_each(
 			schema_walk_element(&walk, group->definition, base, 0);
 		if (group_tag == BITMAP_GROUP_TAG)
 		{
-			struct bitmap_group *bitmaps = (struct bitmap_group *)base;
+			struct bitmap_group *bitmaps = (struct bitmap_group *)H2_XP(base);
 			long bitmap_index;
 
 			for (bitmap_index = 0; bitmap_index < bitmaps->bitmaps.count; bitmap_index++)
 			{
-				struct bitmap_data *bitmap = (struct bitmap_data *)bitmaps->bitmaps.address + bitmap_index;
+				struct bitmap_data *bitmap = (struct bitmap_data *)H2_XP(bitmaps->bitmaps.address) + bitmap_index;
 
 				if (bitmap->pixels_size > 0)
 					visit(context, index, group_tag, &bitmap->pixels_offset, bitmap->pixels_size, bitmap, TRUE);
@@ -5954,7 +5954,7 @@ void *scene_pack_instances(
 	unsigned char *header = tags;
 
 	*count = (long)read_u32(header + 12);
-	return (void *)read_u32(header);
+	return (void *)H2_XP(read_u32(header));
 }
 
 long scene_pack_find(
@@ -5969,7 +5969,7 @@ long scene_pack_find(
 	for (index = 0; index < count; index++)
 	{
 		unsigned char *instance = instances + index * TAG_INSTANCE_SIZE;
-		char const *name = (char const *)read_u32(instance + 16);
+		char const *name = (char const *)H2_XP(read_u32(instance + 16));
 
 		if (read_u32(instance) == group_tag && name && names_match(name, path))
 			return index;

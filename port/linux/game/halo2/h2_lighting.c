@@ -54,6 +54,7 @@ h2_level.c frees) */
 #undef malloc
 #undef free
 #undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 void platform_log(char const *format, ...);
 

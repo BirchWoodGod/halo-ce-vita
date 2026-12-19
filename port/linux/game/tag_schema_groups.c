@@ -126,7 +126,13 @@ struct tag_schema_layout const tag_schema_shadowrun_layout =
 	"Shadowrun",
 	tag_schema_shadowrun_group_lists,
 	NULL,
+#ifdef HALO_HALO2
+	/* (Halo's TAG_CACHE_SIZE: with Halo 2 mode built in it is the mode's,
+	chosen at run time, physical_memory_map.h) */
+	0x1600000,
+#else
 	TAG_CACHE_SIZE,
+#endif
 	0,
 	tag_schema_shadowrun_field_maximum
 };

@@ -364,13 +364,13 @@ static boolean h2_hud_loaded_texture(void *context, char const *path, unsigned s
 	bitmap->flags = FLAG(0) | FLAG(1);   /* (power of two, compressed) */
 	bitmap->tag_index = NONE;
 	bitmap->cache_block_index = NONE;
-	bitmap->base_address = (void *)pixels;
+	bitmap->base_address = H2_XA(pixels);
 	platform_contiguous_side_begin();
 	made = rasterizer_bitmap_new(bitmap) && bitmap->hardware_format;
 	if (made)
 		rasterizer_bitmap_changed(bitmap);
 	platform_contiguous_side_end();
-	bitmap->base_address = NULL;
+	bitmap->base_address = XBOX_NULL;
 	if (!made)
 	{
 		free(bitmap);

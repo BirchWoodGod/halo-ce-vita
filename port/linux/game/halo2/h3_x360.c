@@ -34,6 +34,7 @@ table, its blocks and data with it; a tag of a group the tables do not know
 #undef free
 #undef realloc
 #undef calloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 #define H3X_ALIGN __attribute__((force_align_arg_pointer))
 

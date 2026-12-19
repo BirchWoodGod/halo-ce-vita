@@ -546,7 +546,7 @@ static struct bitmap_data *h2_menu_texture_new(char const *name, unsigned short 
 	bitmap->flags = FLAG(H2_MENU_BITMAP_POWER_OF_TWO_BIT) | (swizzled ? FLAG(H2_MENU_BITMAP_SWIZZLED_BIT) : 0);
 	bitmap->tag_index = NONE;
 	bitmap->cache_block_index = NONE;
-	bitmap->base_address = (void *)pixels;
+	bitmap->base_address = H2_XA(pixels);
 	/* (its memory the side blocks': on the Vita user RAM, outside the
 	memory window and the C heap - xbox_memory.c; the window on the PC
 	tiers) */
@@ -555,7 +555,7 @@ static struct bitmap_data *h2_menu_texture_new(char const *name, unsigned short 
 	if (made)
 		rasterizer_bitmap_changed(bitmap);
 	platform_contiguous_side_end();
-	bitmap->base_address = NULL;
+	bitmap->base_address = XBOX_NULL;
 	if (!made)
 	{
 		free(bitmap);
@@ -5115,7 +5115,7 @@ static void h2_menu_squad_join_update(void)
 				h2_menu_squad.joining = FALSE;
 				ui_widgets_close_all();
 				ui_widget_load_by_name_or_tag(
-					pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"),
+					"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
 					NONE, NULL, NONE, NONE, NONE, NONE);
 				platform_log("h2 menu: available games: joining (this engine's pregame screen, Halo 2's lobby over it)");
 				return;

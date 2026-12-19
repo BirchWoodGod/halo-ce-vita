@@ -52,18 +52,30 @@ int halo_thread_index(void)
 
 /* (Ark's tools/map_validate.c and vita_main.c) a monotonic clock in
 microseconds, for the level builder's timings */
+/* (the C library's struct timespec: two longs of the host's - 64-bit on the
+64-bit builds, whose copies of these units spell long as int) */
 struct h2_timespec
 {
+#ifdef HALO_64BIT
+	long long seconds;
+	long long nanoseconds;
+#else
 	long seconds;
 	long nanoseconds;
+#endif
 };
 int clock_gettime(int clock, struct h2_timespec *now);
+/* (CLOCK_MONOTONIC: 1 on Linux, 6 on macOS; the game's units see no POSIX names) */
+#ifdef __APPLE__
+#define H2_CLOCK_MONOTONIC 6
+#else
+#define H2_CLOCK_MONOTONIC 1
+#endif
 unsigned long long vita_host_time_us(void)
 {
 	struct h2_timespec now;
 
-	/* (CLOCK_MONOTONIC: 1 on Linux; the game's units see no POSIX names) */
-	if (clock_gettime(1, &now))
+	if (clock_gettime(H2_CLOCK_MONOTONIC, &now))
 		return 0;
 	return (unsigned long long)now.seconds * 1000000ULL + (unsigned long long)(now.nanoseconds / 1000);
 }
@@ -287,6 +299,7 @@ void matrix4x3_multiply_orientation(real_matrix4x3 const *parent, real_orientati
 	matrix4x3_multiply(parent, result, result);
 }
 
+#ifdef __linux__
 /* (glibc 2.33's mallinfo2, which the level builder's memory log asks for: the
 portable build's glibc 2.31 has only mallinfo, whose counts are int) */
 struct h2_port_mallinfo2 { size_t arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost; };
@@ -310,6 +323,7 @@ struct h2_port_mallinfo2 h2_port_mallinfo2(void)
 	info.keepcost = (unsigned)old.keepcost;
 	return info;
 }
+#endif
 
 /* (Ark's Vita host) pins a builder thread to a core: nothing to do here */
 void vita_host_pin_current_thread(int core)
@@ -450,3 +464,17 @@ char const *custom_edition_maps_level_title(char const *level_name)
 	return halo2_mode_map_title(file);
 }
 
+
+/* (h2_port.h) */
+void *h2_window_calloc(unsigned long count, unsigned long size)
+{
+	unsigned long bytes = count * size;
+	void *data;
+
+	if (size && bytes / size != count)
+		return NULL;
+	data = malloc(bytes ? bytes : 1);
+	if (data)
+		memset(data, 0, bytes ? bytes : 1);
+	return data;
+}

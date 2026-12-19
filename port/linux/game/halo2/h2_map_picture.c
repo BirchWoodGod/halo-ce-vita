@@ -23,6 +23,7 @@ h2_map_picture.h.
 h2_cache.c's are - h2_level_map_picture_read's buffer is freed here) */
 #undef malloc
 #undef free
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 /* ---------- constants */
 
@@ -257,17 +258,17 @@ static void h2_map_picture_made(struct h2_map_picture_slot *slot)
 	bitmap->flags = FLAG(H2_MAP_PICTURE_POWER_OF_TWO_BIT);
 	bitmap->tag_index = NONE;
 	bitmap->cache_block_index = NONE;
-	bitmap->base_address = canvas;
+	bitmap->base_address = H2_XA(canvas);
 	if (!rasterizer_bitmap_new(bitmap) || !bitmap->hardware_format)
 	{
-		bitmap->base_address = NULL;
+		bitmap->base_address = XBOX_NULL;
 		free(canvas);
 		free(bitmap);
 		platform_log("h2 map picture: %s: no texture made", slot->name);
 		return;
 	}
 	rasterizer_bitmap_changed(bitmap);
-	bitmap->base_address = NULL;
+	bitmap->base_address = XBOX_NULL;
 	free(canvas);
 	slot->bitmap = bitmap;
 	slot->u1 = 1.0f;

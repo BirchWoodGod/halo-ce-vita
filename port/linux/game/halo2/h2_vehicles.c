@@ -6402,8 +6402,8 @@ H2_ALIGN static boolean h2v_made_is_h3(char const *vehicle_name)
 		strings = (struct tag_block const *)tag_get('str#', index);
 		if (strings->count < 1 || !strings->address)
 			return FALSE;
-		string = (struct tag_data const *)strings->address;
-		to = (struct h2vp_definition const *)string->address;
+		string = (struct tag_data const *)H2_XP(strings->address);
+		to = (struct h2vp_definition const *)H2_XP(string->address);
 		return string->size == (long)sizeof(*to) && to && to->magic == H2VP_MAGIC && to->pad == 1;
 	}
 	return FALSE;
@@ -6433,8 +6433,8 @@ H2_ALIGN static void h2v_force_model_scalars_write(struct h2_cache *cache, struc
 	strings = (struct tag_block const *)tag_get('str#', list);
 	if (strings->count < 1 || !strings->address)
 		return;
-	string = (struct tag_data const *)strings->address;
-	to = (struct h2vp_definition *)string->address;
+	string = (struct tag_data const *)H2_XP(strings->address);
+	to = (struct h2vp_definition *)H2_XP(string->address);
 	if (string->size != (long)sizeof(*to) || !to || to->magic != H2VP_MAGIC || to->version != H2VP_VERSION)
 		return;
 	/* (Halo 2's force model read as made, with no model: its markers'
@@ -6530,7 +6530,7 @@ H2_ALIGN static long h2v_values_map_loaded(struct h2_cache *cache, struct region
 			writef(root + offsetof(struct unit_definition, object.acceleration_scale), 77.0f);
 		if (getenv("HALO_H2_WEAPON_VALUES_CHECK") && (before = malloc(0x400)) != NULL)
 			memcpy(before, root, 0x400);
-		h2v_root_values_write(loaded, (unsigned long)root - loaded->link, v);
+		h2v_root_values_write(loaded, (unsigned long)H2_XA(root) - loaded->link, v);
 		h2v_force_model_scalars_write(cache, v, t.address, name);
 		written++;
 		if (before)

@@ -87,6 +87,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 
 #include "tag_relocate.h"
 
+#include <unistd.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -97,6 +98,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #undef free
 #undef realloc
 #undef calloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 /* (h3up: the Vita tier - what a Halo 3 level's make allocates is the
 builder's own heap's, user RAM outside newlib's 48 MB C heap, as Halo 2's
@@ -12089,8 +12091,8 @@ enum
 };
 
 int memfd_create(char const *name, unsigned int flags);
-long pread64(int fd, void *buffer, unsigned long count, long long offset);
-long pwrite64(int fd, void const *buffer, unsigned long count, long long offset);
+ssize_t pread64(int fd, void *buffer, size_t count, long long offset);
+ssize_t pwrite64(int fd, void const *buffer, size_t count, long long offset);
 int fallocate64(int fd, int mode, long long offset, long long length);
 
 static struct
@@ -20139,7 +20141,7 @@ H3_ALIGN static boolean level_read(struct build *build)
 			r->offset = build->bsp_geometry.resource.offset[0] + v->offset;
 			r->size = (unsigned long)v->count * 20;
 			r->tag = REQUEST_VERTEX_LIGHT;
-			r->context = (void *)(long)vb;
+			r->context = (void *)(uintptr_t)(vb);
 			v->light_done = TRUE;   /* (asked for once) */
 		}
 		for (i = 0; i < build->bsp_geometry.vertex_buffer_count; i++)
@@ -20320,7 +20322,7 @@ H3_ALIGN static boolean level_read(struct build *build)
 		q->offset = build->bitmaps[i].offset;
 		q->size = build->bitmaps[i].size;
 		q->tag = REQUEST_BITMAP;
-		q->context = (void *)i;
+		q->context = (void *)(uintptr_t)(i);
 	}
 	/* (rfix4: the store's textures not read yet - h3_tex4.inc) */
 	for (i = 0; h3t4.textures && i < h3t4.texture_count; i++)
@@ -20337,7 +20339,7 @@ H3_ALIGN static boolean level_read(struct build *build)
 		q->offset = t->source.offset;
 		q->size = t->source.size;
 		q->tag = REQUEST_T4;
-		q->context = (void *)i;
+		q->context = (void *)(uintptr_t)(i);
 	}
 
 	/* every request's context, then the pages read */
@@ -20390,7 +20392,7 @@ H3_ALIGN static boolean level_read(struct build *build)
 		}
 		else if (q->tag >= 1000 && q->tag < 1008)
 		{
-			long which = (long)q->context;
+			long which = (long)(uintptr_t)q->context;
 
 			c->kind = which == -1 ? REQUEST_COLLISION : REQUEST_DEFINITION_COLLISION;
 			c->index = which == -1 ? 0 : -2 - which;
@@ -20401,7 +20403,7 @@ H3_ALIGN static boolean level_read(struct build *build)
 		else
 		{
 			c->kind = q->tag;
-			c->index = (long)q->context;
+			c->index = (long)(uintptr_t)q->context;
 		}
 		if (c->kind == REQUEST_GEOMETRY || c->kind == REQUEST_SKY_GEOMETRY)
 		{
@@ -23489,9 +23491,9 @@ H3_ALIGN static void relink_word(struct relink *r, unsigned char *word)
 	if (r->done[offset / 32] & (1 << ((offset / 4) & 7)))
 		return;
 	value = read32(word);
-	if (value >= (unsigned long)r->base && value - (unsigned long)r->base < r->size)
+	if (value >= (unsigned long)H2_XA(r->base) && value - (unsigned long)H2_XA(r->base) < r->size)
 	{
-		write32(word, value - (unsigned long)r->base + r->link);
+		write32(word, value - (unsigned long)H2_XA(r->base) + r->link);
 		r->done[offset / 32] |= (unsigned char)(1 << ((offset / 4) & 7));
 	}
 }
@@ -23500,13 +23502,13 @@ H3_ALIGN static unsigned char *relink_target(struct relink *r, unsigned char con
 {
 	unsigned long value = read32(word);
 
-	if (value < (unsigned long)r->base || value - (unsigned long)r->base >= r->size ||
-		size > r->size - (value - (unsigned long)r->base))
+	if (value < (unsigned long)H2_XA(r->base) || value - (unsigned long)H2_XA(r->base) >= r->size ||
+		size > r->size - (value - (unsigned long)H2_XA(r->base)))
 	{
 		return NULL;
 	}
 
-	return (unsigned char *)value;
+	return (unsigned char *)H2_XP(value);
 }
 
 H3_ALIGN static void relink_walk(struct relink *r, unsigned short layout, unsigned char *at, int depth)
@@ -26431,7 +26433,7 @@ H3_ALIGN static boolean level_make(
 	tags.b.data = tags_base;
 	tags.b.capacity = room;
 	tags.b.fixed = TRUE;
-	tags.link = (unsigned long)tags_base;
+	tags.link = (unsigned long)H2_XA(tags_base);
 	if (make_part.active)
 	{
 		/* (its table's instances and buffers written to a copy of the level's
@@ -28392,7 +28394,7 @@ H3_ALIGN void h3_level_native_bitmaps_warm(void)
 		/* (its bitmaps block: count at 0x60, its first element's address at 0x64 - bitmap_write's) */
 		if (!group || read32(group + 0x60) < 1)
 			continue;
-		data = (struct bitmap_data *)(unsigned long)read32(group + 0x64);
+		data = (struct bitmap_data *)H2_XP(read32(group + 0x64));
 		if (data)
 		{
 			_texture_cache_bitmap_get_hardware_format(data, FALSE, TRUE);
@@ -28649,7 +28651,7 @@ boolean h3_level_direct_in_place_range(unsigned char **first, unsigned char **en
 	tag check - h3_level_parts_check_size) */
 	if (parts.on && parts.bsp_of_ce[0] != NONE && parts.part[parts.bsp_of_ce[0]].size)
 	{
-		*first = (unsigned char *)parts.image_link;
+		*first = (unsigned char *)H2_XP(parts.image_link);
 		*end = *first + parts.part[parts.bsp_of_ce[0]].size;
 		return TRUE;
 	}

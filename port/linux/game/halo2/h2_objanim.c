@@ -65,6 +65,7 @@ How each piece becomes this engine's:
 #undef malloc
 #undef free
 #undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 /* (the Vita tier: what a level's build allocates is the builder's own
 heap's, not the C heap's - h2_build_heap.h) */

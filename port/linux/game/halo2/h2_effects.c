@@ -6998,7 +6998,7 @@ of the tag cache, its room after the map's tags) */
 boolean h2_effects_load_make(struct h2_load_tags *make, long first, long count, char const *map_name)
 {
 	long tags = h2_load_tags_count(make), i, context = NONE;
-	unsigned char *base = (unsigned char *)h2_load_tags_link(make);
+	unsigned char *base = (unsigned char *)H2_XP(h2_load_tags_link(make));
 	unsigned char const *blob = NULL;
 	unsigned long blob_size = 0, used, limit, instances;
 	struct fxc_header h;
@@ -7017,20 +7017,20 @@ boolean h2_effects_load_make(struct h2_load_tags *make, long first, long count, 
 	for (i = 0; i < tags && context == NONE; i++)
 	{
 		unsigned char const *instance = h2_load_tags_instance(make, i);
-		char const *name = (char const *)read32(instance + 16);
+		char const *name = (char const *)H2_XP(read32(instance + 16));
 
 		if (read32(instance) == 'str#' && name && !strcmp(name, H2_EFFECTS_CONTEXT_NAME))
 			context = i;
 	}
 	if (context != NONE)
 	{
-		unsigned char const *list = (unsigned char const *)read32(h2_load_tags_instance(make, context) + 20);
-		unsigned char const *element = list && read32(list) == 1 ? (unsigned char const *)read32(list + 4) : NULL;
+		unsigned char const *list = (unsigned char const *)H2_XP(read32(h2_load_tags_instance(make, context) + 20));
+		unsigned char const *element = list && read32(list) == 1 ? (unsigned char const *)H2_XP(read32(list + 4)) : NULL;
 
 		if (element)
 		{
 			blob_size = read32(element);
-			blob = (unsigned char const *)read32(element + 12);
+			blob = (unsigned char const *)H2_XP(read32(element + 12));
 		}
 	}
 	if (!blob || blob_size < sizeof(h))
@@ -7181,8 +7181,8 @@ boolean h2_effects_load_make(struct h2_load_tags *make, long first, long count, 
 	loaded.b.size = used;
 	loaded.b.capacity = limit;
 	loaded.b.fixed = TRUE;
-	loaded.link = (unsigned long)base;
-	instances = read32(base) - (unsigned long)base;
+	loaded.link = (unsigned long)H2_XA(base);
+	instances = read32(base) - (unsigned long)H2_XA(base);
 	h2_effects_write(standin, &loaded, instances, h.fx_first, h.vessel_first, h.bitmap_first, h.decal_first);
 	if (!loaded.b.failed && !result.why[0])
 		h2_effects_bitmaps_write(standin, &loaded, instances, h.bitmap_first);
@@ -7341,7 +7341,7 @@ H2_ALIGN static void fx_hash_children(struct fx_hash *x, unsigned short layout, 
 		else if (field.kind == HALO_TAG_LAYOUT_FIELD_BLOCK)
 		{
 			long n = (long)read32(p + f), e;
-			unsigned char const *a = (unsigned char const *)read32(p + f + 4);
+			unsigned char const *a = (unsigned char const *)H2_XP(read32(p + f + 4));
 
 			fx_hash_bytes(x, p + f, 4);
 			if (n <= 0 || !field.child_size)
@@ -7357,7 +7357,7 @@ H2_ALIGN static void fx_hash_children(struct fx_hash *x, unsigned short layout, 
 		else if (field.kind == HALO_TAG_LAYOUT_FIELD_DATA)
 		{
 			unsigned long n = read32(p + f);
-			unsigned char const *a = (unsigned char const *)read32(p + f + 12);
+			unsigned char const *a = (unsigned char const *)H2_XP(read32(p + f + 12));
 
 			fx_hash_bytes(x, p + f, 4);
 			if (!n)
@@ -7441,13 +7441,13 @@ void h2_tags_hash_dump(unsigned char *tags, unsigned long tag_data_size, char co
 	if (!path || !path[0] || !tags)
 		return;
 	count = (long)read32(tags + 12);
-	if (read32(tags) < (unsigned long)tags || read32(tags) - (unsigned long)tags > tag_data_size)
+	if (read32(tags) < (unsigned long)H2_XA(tags) || read32(tags) - (unsigned long)H2_XA(tags) > tag_data_size)
 	{
 		platform_log("h2 tags hash: %s: the tag table's address %08lx is not in the tags (%08lx, %lu bytes)", map_name ? map_name : "?",
-			read32(tags), (unsigned long)tags, tag_data_size);
+			read32(tags), (unsigned long)H2_XA(tags), tag_data_size);
 		return;
 	}
-	instances = tags + (read32(tags) - (unsigned long)tags);
+	instances = tags + (read32(tags) - (unsigned long)H2_XA(tags));
 	/* (the game's file paths: the levels' folder, HALO_H2_TAGS_HASH its file's name) */
 	h2_level_folder_create();
 	snprintf(file, sizeof(file), "%s\\%s%s", H2_LEVEL_FOLDER, path, fx_hash_suffix);
@@ -7461,8 +7461,8 @@ void h2_tags_hash_dump(unsigned char *tags, unsigned long tag_data_size, char co
 	{
 		unsigned char const *instance = instances + XBOX_TAG_INSTANCE_SIZE * (unsigned long)i;
 		unsigned long group = read32(instance);
-		char const *name = (char const *)read32(instance + 16);
-		unsigned char const *data = (unsigned char const *)read32(instance + 20);
+		char const *name = (char const *)H2_XP(read32(instance + 16));
+		unsigned char const *data = (unsigned char const *)H2_XP(read32(instance + 20));
 		long size = fx_hash_root_size(group);
 		struct fx_hash x;
 		char pixels[64];
@@ -7479,7 +7479,7 @@ void h2_tags_hash_dump(unsigned char *tags, unsigned long tag_data_size, char co
 		if (group == 'bitm' && data && data + 0x68 <= x.hi && data >= x.lo)
 		{
 			long n = (long)read32(data + 0x60), k;
-			unsigned char const *images = (unsigned char const *)read32(data + 0x64);
+			unsigned char const *images = (unsigned char const *)H2_XP(read32(data + 0x64));
 
 			if (n > 0 && images >= x.lo && images + 48 * (unsigned long)n <= x.hi)
 			{

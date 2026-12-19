@@ -77,6 +77,7 @@ the owner's shared.map; Assembly's Halo 2 plugins as a guide):
 #undef malloc
 #undef free
 #undef realloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 /* (the Vita tier: what a level's build allocates is the builder's own
 heap's, not the C heap's - h2_build_heap.h) */
@@ -6325,8 +6326,8 @@ H2_ALIGN void h2_bipeds_part_palettes(
 		{
 			continue;
 		}
-		geometry_parts = (struct tag_block const *)((unsigned char *)model->geometries.address + GEOMETRY_PARTS);
-		if (geometry_parts->count > 0 && TEST_FLAG(*(unsigned long *)geometry_parts->address, PART_PALETTE_MADE_BIT))
+		geometry_parts = (struct tag_block const *)((unsigned char *)xbox_pointer(model->geometries.address) + GEOMETRY_PARTS);
+		if (geometry_parts->count > 0 && TEST_FLAG(*(unsigned long *)H2_XP(geometry_parts->address), PART_PALETTE_MADE_BIT))
 			return;
 	}
 	custom_edition_part_palette_add(NULL, NULL, 0);
@@ -6342,12 +6343,12 @@ H2_ALIGN void h2_bipeds_part_palettes(
 		for (g = 0; g < model->geometries.count; g++)
 		{
 			struct tag_block const *geometry_parts =
-				(struct tag_block const *)((unsigned char *)model->geometries.address + CE_MODEL_GEOMETRY_SIZE * g + GEOMETRY_PARTS);
+				(struct tag_block const *)((unsigned char *)xbox_pointer(model->geometries.address) + CE_MODEL_GEOMETRY_SIZE * g + GEOMETRY_PARTS);
 			long p;
 
 			for (p = 0; p < geometry_parts->count; p++)
 			{
-				unsigned char *part = (unsigned char *)geometry_parts->address + PART_BYTES * p;
+				unsigned char *part = (unsigned char *)H2_XP(geometry_parts->address) + PART_BYTES * p;
 				unsigned long *flags = (unsigned long *)part;
 				struct vertex_buffer *buffer = (struct vertex_buffer *)(part + PART_VERTEX_BUFFER);
 				long vertex_count = *(long *)(part + PART_VERTEX_BUFFER + 4);
@@ -6498,7 +6499,7 @@ static unsigned long loaded_block(void *context, unsigned long field, long count
 		h->failed = TRUE;
 		return 0;
 	}
-	return (unsigned long)((unsigned char *)block->address - h->base);
+	return (unsigned long)((unsigned char *)H2_XP(block->address) - h->base);
 }
 
 static boolean loaded_failed(void *context)
@@ -6580,16 +6581,16 @@ void h2_bipeds_globals_map_loaded(char const *map_name)
 	host.failed = loaded_failed;
 	host.kit_find = loaded_kit_find;
 	host.root_of = loaded_root_of;
-	host.link = (unsigned long)loaded.base;
+	host.link = (unsigned long)H2_XA(loaded.base);
 	root = (unsigned char *)tag_get('matg', globals);
 	if (getenv("HALO_H2_WEAPON_VALUES_PERTURB"))
 	{
 		struct game_globals *g = (struct game_globals *)root;
 
 		if (g->player_control.count > 0)
-			((struct game_globals_player_control *)g->player_control.address)->look_acceleration_time = 9.0f;
+			((struct game_globals_player_control *)xbox_pointer(g->player_control.address))->look_acceleration_time = 9.0f;
 		if (g->player_information.count > 0)
-			((struct game_globals_player_information *)g->player_information.address)->run_forward_speed = 0.1f;
+			((struct game_globals_player_information *)xbox_pointer(g->player_information.address))->run_forward_speed = 0.1f;
 	}
 	{
 		struct game_globals *g = (struct game_globals *)root;
@@ -6600,10 +6601,10 @@ void h2_bipeds_globals_map_loaded(char const *map_name)
 
 		parts[part_count].at = root, parts[part_count].size = sizeof(struct game_globals), parts[part_count++].what = "root";
 		if (g->player_control.count > 0)
-			parts[part_count].at = g->player_control.address, parts[part_count].size = sizeof(struct game_globals_player_control),
+			parts[part_count].at = H2_XP(g->player_control.address), parts[part_count].size = sizeof(struct game_globals_player_control),
 				parts[part_count++].what = "player control";
 		if (g->player_information.count > 0)
-			parts[part_count].at = g->player_information.address, parts[part_count].size = sizeof(struct game_globals_player_information),
+			parts[part_count].at = H2_XP(g->player_information.address), parts[part_count].size = sizeof(struct game_globals_player_information),
 				parts[part_count++].what = "player information";
 		for (k = 0; k < 4; k++)
 		{

@@ -386,10 +386,10 @@ static boolean source_read(struct stream_source *source)
 		SwitchToThread();
 	if (done != TRUE)
 		return FALSE;
-	bitmap->base_address = source->base;
+	bitmap->base_address = H2_XA(source->base);
 	texture_cache_hardware_format_make(bitmap, source->hardware_format);
-	bitmap->hardware_format = source->hardware_format;
-	by_address_put((unsigned long)source->base, source - h2_texture_stream.sources);
+	bitmap->hardware_format = H2_XA(source->hardware_format);
+	by_address_put((unsigned long)H2_XA(source->base), source - h2_texture_stream.sources);
 	return TRUE;
 }
 
@@ -430,10 +430,10 @@ static void source_read_end(struct stream_source *source)
 {
 	struct bitmap_data *bitmap = source->bitmap;
 
-	bitmap->base_address = source->base;
+	bitmap->base_address = H2_XA(source->base);
 	texture_cache_hardware_format_make(bitmap, source->hardware_format);
-	bitmap->hardware_format = source->hardware_format;
-	by_address_put((unsigned long)source->base, source - h2_texture_stream.sources);
+	bitmap->hardware_format = H2_XA(source->hardware_format);
+	by_address_put((unsigned long)H2_XA(source->base), source - h2_texture_stream.sources);
 }
 
 /* a source whose base could not be read: its record as it was */
@@ -446,8 +446,8 @@ static void source_undo(struct stream_source *source)
 	bitmap->height = source->height;
 	bitmap->mipmap_count = source->mipmap_count;
 	bitmap->levels_dropped = 0;
-	bitmap->base_address = NULL;
-	bitmap->hardware_format = NULL;
+	bitmap->base_address = XBOX_NULL;
+	bitmap->hardware_format = XBOX_NULL;
 	source->bitmap = NULL;
 }
 
@@ -478,7 +478,7 @@ static boolean stream_allocate(void)
 		h2_texture_stream.by_address = calloc(ADDRESS_SLOTS, sizeof(h2_texture_stream.by_address[0]));
 	if (!h2_texture_stream.hardware_formats)
 		h2_texture_stream.hardware_formats =
-			calloc(H2_TEXTURE_STREAM_MAXIMUM_SOURCES, texture_cache_hardware_format_size());
+			h2_window_calloc(H2_TEXTURE_STREAM_MAXIMUM_SOURCES, texture_cache_hardware_format_size());
 	h2_texture_stream.block_size = block_size_wanted();
 	return h2_texture_stream.sources && h2_texture_stream.by_address && h2_texture_stream.hardware_formats;
 }
@@ -660,7 +660,7 @@ void h2_texture_stream_map_loaded(char const *map_name)
 	last map is decoded again) */
 	for (index = 0; index < (unsigned long)h2_texture_stream.piece_count; index++)
 		if (h2_texture_stream.pieces[index].used)
-			platform_contiguous_side_mark((unsigned long)h2_texture_stream.pieces[index].base,
+			platform_contiguous_side_mark((unsigned long)H2_XA(h2_texture_stream.pieces[index].base),
 				h2_texture_stream.pieces[index].used, h2_texture_stream.serial);
 	h2_texture_stream.active = read > 0;
 	h2_texture_stream.load_us = halo_load_profile_now() - started;

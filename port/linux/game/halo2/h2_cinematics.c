@@ -78,6 +78,7 @@ boolean h2_cinematics_ever;
 #undef free
 #undef realloc
 #undef calloc
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
 
 #define H2_ALIGN __attribute__((force_align_arg_pointer))
 
@@ -394,7 +395,7 @@ static boolean flag_place(short flag_index, struct place *place)
 
 	if (flag_index < 0 || flag_index >= scenario->cutscene_flags.count)
 		return FALSE;
-	flag = (unsigned char const *)scenario->cutscene_flags.address + CUTSCENE_FLAG_SIZE * flag_index;
+	flag = (unsigned char const *)xbox_pointer(scenario->cutscene_flags.address) + CUTSCENE_FLAG_SIZE * flag_index;
 	memcpy(&place->position, flag + 0x24, sizeof(place->position));
 	memcpy(&yaw, flag + 0x30, 4);
 	memcpy(&pitch, flag + 0x34, 4);
@@ -1220,6 +1221,8 @@ static struct face_block
 	char path[512];
 } face_blocks[FACE_BLOCK_ENTRIES];
 static unsigned long face_block_clock, face_block_bytes, face_block_hits, face_block_checked, face_block_different;
+
+static int face_memo_setting(void);
 
 static long face_gestalt(struct h2_cache *cache)
 {

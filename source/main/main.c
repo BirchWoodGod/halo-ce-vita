@@ -6772,7 +6772,7 @@ static void main_test_autoplay(
 				{
 					real_point3d at;
 
-					memcpy(&at, (unsigned char const *)scenario->cutscene_flags.address + 0x5C * names[n] + 0x24, sizeof(at));
+					memcpy(&at, (unsigned char const *)xbox_pointer(scenario->cutscene_flags.address) + 0x5C * names[n] + 0x24, sizeof(at));
 					at.x += MAX(0.5f, MIN(values[n] * 0.5f, 2.f));
 					at.z += 0.2f;
 					main_test_move_player_unit(player_get(local_player_get_player_index(0))->unit_index, &at);
@@ -7805,7 +7805,7 @@ static void main_test_h2run_update(
 					{
 						/* (a flag's point at 0x24 of its 0x5C, Halo CE's and as
 						h2_scripts.c reads Halo 2's) */
-						memcpy(&target, (unsigned char const *)global_scenario_get()->cutscene_flags.address + 0x5C * targets[n] +
+						memcpy(&target, (unsigned char const *)xbox_pointer(global_scenario_get()->cutscene_flags.address) + 0x5C * targets[n] +
 							0x24, sizeof(target));
 						found = -1;
 						chosen = player->unit_index;
