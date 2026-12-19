@@ -94,7 +94,7 @@ def test_the_play_list_has_it_by_its_files():
     text = read(LAUNCHER)
     guarded = guarded_lines(text)
     lines = text.splitlines()
-    entry = [number for number, line in enumerate(lines) if '"Halo 2 (early)"' in line]
+    entry = [number for number, line in enumerate(lines) if '"Halo 2 (Beta)"' in line]
     assert entry and all(guarded[number] for number in entry)
     assert "halo2_files_folder(NULL" in lines[entry[0]]
 
