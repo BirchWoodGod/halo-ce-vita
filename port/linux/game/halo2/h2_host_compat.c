@@ -37,6 +37,9 @@ outside the game's Xbox address space) */
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
+#ifdef _WIN32
+#include <unistd.h> /* (ssize_t: the platform layer's POSIX headers) */
+#endif
 
 #undef memfd_create
 #undef pread64
@@ -51,9 +54,16 @@ outside the game's Xbox address space) */
 #undef free
 #undef realloc
 
+#ifdef _WIN32
+#include <io.h>
+#define close _close
+#else
 int close(int fd);
+#endif
+#ifndef _WIN32
 FILE *funopen(const void *cookie, int (*readfn)(void *, char *, int), int (*writefn)(void *, const char *, int),
 	fpos_t (*seekfn)(void *, fpos_t, int), int (*closefn)(void *));
+#endif
 
 /* the memory files: descriptors from H2_HOST_FD_BASE up */
 #define H2_HOST_FD_BASE 0x40000000
@@ -244,6 +254,18 @@ struct host_cookie
 	struct h2_host_cookie_functions functions;
 };
 
+#ifdef _WIN32
+/* (Windows' C library has no stream of the caller's functions: the memory
+file is not opened as a stream, and its caller goes on without it) */
+FILE *h2_host_fopencookie(void *cookie, char const *mode, struct h2_host_cookie_functions functions)
+{
+	(void)cookie;
+	(void)mode;
+	(void)functions;
+	errno = ENOSYS;
+	return NULL;
+}
+#else
 static int host_cookie_read(void *context, char *buffer, int size)
 {
 	struct host_cookie *c = context;
@@ -297,6 +319,8 @@ FILE *h2_host_fopencookie(void *cookie, char const *mode, struct h2_host_cookie_
 		free(c);
 	return stream;
 }
+
+#endif
 
 /* (the C heap's figures: none kept on this host; the logs read zero) */
 struct h2_host_mallinfo2 { size_t arena, ordblks, smblks, hblks, hblkhd, usmblks, fsmblks, uordblks, fordblks, keepcost; };
@@ -369,7 +393,7 @@ static int h2_heap_grow(void)
 	size = h2_heap_ranges[h2_heap_ranges_mapped].size;
 	h2_heap_ranges_mapped++;
 	range = xbox_pointer(base);
-	if (mmap(range, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0) != range)
+	if (mmap(range, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != range)
 	{
 		platform_log("halo2: the heap's range 0x%08x to 0x%08x could not be mapped", base, base + size);
 		return 0;
