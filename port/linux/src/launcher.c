@@ -43,6 +43,7 @@ upload, which have threads of their own.
 #include "update.h"
 #include "log_send.h"
 #include "map_pack_folders.h"
+#include "spv3_updates.h"
 #include "../game/content_map_header.h"
 #include "../game/game_assets.h"
 #include "../game/content_sha256.h"
@@ -178,6 +179,7 @@ enum
 	_action_add_file,
 	_action_add_halo_pc,
 	_action_add_spv3,
+	_action_spv3_updates,
 	_action_make_folders,
 	_action_open_game_folder,
 	_action_open_family_folder,
@@ -249,7 +251,7 @@ struct row
 	char sub[96];
 	char value[72];
 	unsigned int value_color;
-	char help[200];
+	char help[320];
 	int disabled;
 	/* drawn dimmed, still picked (a mode not installed) */
 	int dim;
@@ -1809,6 +1811,73 @@ static void settings_rows_build(void)
 	}
 }
 
+#if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
+/* SPV3's folder, when it is installed (a mode in Play) */
+static int spv3_folder(char *path, size_t size)
+{
+	int index;
+
+	for (index = 0; index < launcher.mode_count; index++)
+	{
+		if (!strcmp(launcher.modes[index].id, "spv3") && launcher.modes[index].installed)
+		{
+			root_path(launcher.modes[index].folder, path, size);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* SPV3's updates and news, as SPV3.4's launcher shows them
+(spv3_updates.c), once SPV3 is installed: its files from SPV3's own page */
+static void spv3_update_rows(void)
+{
+	char folder[PATH_SIZE], news[sizeof(launcher.rows[0].help)];
+	struct row *row;
+	int count, state;
+
+	if (!spv3_folder(folder, sizeof(folder)))
+		return;
+	spv3_updates_check(folder, 0);
+	state = spv3_updates_state(&count, news, sizeof(news), NULL, 0);
+	row = row_add(_action_spv3_updates, "SPV3 UPDATES");
+	switch (state)
+	{
+	case SPV3_UPDATES_DONE:
+		if (count)
+		{
+			snprintf(row->value, sizeof(row->value), "%d file%s", count, count == 1 ? "" : "s");
+			row->value_color = COLOR_AMBER;
+			snprintf(row->help, sizeof(row->help), count == 1 ? "1 SPV3 file has an update." :
+				"%d SPV3 files have updates.", count);
+		}
+		else
+		{
+			snprintf(row->value, sizeof(row->value), "Up to date");
+			row->value_color = COLOR_GREEN;
+		}
+		break;
+	case SPV3_UPDATES_OFF:
+		snprintf(row->value, sizeof(row->value), "Off");
+		row->value_color = COLOR_GREY;
+		break;
+	case SPV3_UPDATES_FAILED:
+		snprintf(row->value, sizeof(row->value), "Couldn't check");
+		row->value_color = COLOR_AMBER;
+		break;
+	default:
+		snprintf(row->value, sizeof(row->value), "Checking");
+		row->value_color = COLOR_GREY;
+		break;
+	}
+	if (news[0])
+	{
+		row = row_add(_action_none, "SPV3 NEWS");
+		snprintf(row->help, sizeof(row->help), "%s", news);
+	}
+}
+#endif
+
 static void build_rows(void)
 {
 	struct row *row;
@@ -1894,6 +1963,7 @@ static void build_rows(void)
 		/* (SPV3 from the player's own copy of its release: spv3_installer.c) */
 		row = row_add(_action_add_spv3, "ADD SPV3");
 		snprintf(row->help, sizeof(row->help), "Pick SPV3's release zip. Bring your own copy.");
+		spv3_update_rows();
 #endif
 #if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
 		/* (the Shadowrun prototype's maps, from the player's own copy:
@@ -3420,6 +3490,23 @@ static void act(const struct row *row)
 		else
 			launcher.status[0] = '\0';
 		break;
+#if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
+	case _action_spv3_updates:
+	{
+		/* (SPV3's page when files have updates; else a look again) */
+		char page[512], folder[PATH_SIZE];
+		int count, state = spv3_updates_state(&count, NULL, 0, page, sizeof(page));
+
+		if (state == SPV3_UPDATES_DONE && count)
+		{
+			if (!SDL_OpenURL(page))
+				set_status(COLOR_AMBER, "We couldn't open your browser. The link is %s", page);
+		}
+		else if (spv3_folder(folder, sizeof(folder)))
+			spv3_updates_check(folder, 1);
+		break;
+	}
+#endif
 	case _action_discord:
 		if (!SDL_OpenURL(LAUNCHER_DISCORD_URL))
 			set_status(COLOR_AMBER, "We couldn't open your browser. The link is %s", LAUNCHER_DISCORD_URL);
