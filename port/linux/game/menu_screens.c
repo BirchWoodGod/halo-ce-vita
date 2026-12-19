@@ -213,7 +213,8 @@ static struct screen_page const video_pages[] =
 	{ "advanced", "ADVANCED", "Shadows, lighting and detail.", video_advanced },
 	{ "interface", "INTERFACE", "The menus, text, buttons, HUD and scoreboard.", video_interface },
 	{ "hdr", "HDR SETUP", "HDR, the HDR display, tone mapping and brightness.", video_hdr },
-	{ "lighting", "MODERN LIGHTING", "Ray tracing and glow. Off looks like the Xbox.", video_lighting },
+	/* (ray tracing named where it runs: line_shown) */
+	{ "lighting", "MODERN LIGHTING", "Glow. Off looks like the Xbox.", video_lighting },
 };
 
 static char const *const audio_main[] =
@@ -1176,8 +1177,10 @@ static void line_shown(
 			else
 				snprintf(glow_value, sizeof(glow_value), "%s", config_string("display.glow"));
 			halo_ml_settings_summary_of(ray_tracing_value, glow_value, value, value_size);
-			if (!halo_ml_ray_tracing_shown())
-				*help = "Glow. Off looks like the Xbox.";
+			/* (ray tracing only where it runs: OpenGL on 64-bit Linux, a GPU
+			with it) */
+			if (halo_ml_ray_tracing_support(TRUE) > 0)
+				*help = "Ray tracing and glow. Off looks like the Xbox.";
 		}
 #endif
 		break;

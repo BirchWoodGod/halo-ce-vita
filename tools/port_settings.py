@@ -290,7 +290,8 @@ SCREENS = {
             # (VALUED_LINKS, menu_functions.c's lighting_link_show); a GPU
             # without ray tracing, or a renderer not OpenGL, shows NOT
             # SUPPORTED: menu_tags.c's spinner_split)
-            ("lighting", "MODERN LIGHTING", "Ray tracing. Off looks like the Xbox.", [
+            # (menu_functions.c names ray tracing in its help where it runs)
+            ("lighting", "MODERN LIGHTING", "Glow. Off looks like the Xbox.", [
                 ("RAY TRACING:", "display.ray_tracing",
                  [("OFF", "off"), ("SHADOWS", "shadows"), ("SHADOWS + AO", "ao")],
                  "Ray-traced sun shadows of characters and vehicles,\nand AO. Off looks like the Xbox.", "desktop"),
