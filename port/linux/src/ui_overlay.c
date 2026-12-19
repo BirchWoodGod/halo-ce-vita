@@ -113,6 +113,9 @@ enum
 	ART_PICTURE_ROWS = 512,
 	ART_GAP = 2,
 	ART_COLUMN = 8,
+	/* (the decoded pieces kept beside the atlas, at most this many bytes:
+	ui_overlay_art_load) */
+	MAXIMUM_KEPT_ART_BYTES = 32 * 1024 * 1024,
 	/* (the atlas's serials, apart from the callers' picture serials) */
 	ART_SERIAL_BASE = 0x40000000,
 };
@@ -190,6 +193,20 @@ static struct
 	start, art_place; and whether it was empty at this frame's start, or
 	made again before any of it was drawn) */
 	int art_forget_next, art_fresh;
+	/* (each piece's pixels as decoded, kept when the atlas is made again,
+	so that a piece let go for room is put back without being decoded
+	again: a screen's pictures that never fit the atlas beside another
+	screen's came back late, decoded again each time the screen opened,
+	#2931. The least lately used go past MAXIMUM_KEPT_ART_BYTES) */
+	struct
+	{
+		int key, width, height, whole;
+		unsigned int used;
+		unsigned char *pixels;
+	} kept[MAXIMUM_ART];
+	int kept_count;
+	size_t kept_bytes;
+	unsigned int kept_clock;
 	/* the plasma's noise map (ui_overlay_plasma_source, else the overlay's
 	own noise: serial -1), the serial in its texture, and the second map's
 	place from the first's this frame (x, y, then its scale), and whether a
@@ -1026,17 +1043,89 @@ static int art_index(int key)
 	return -1;
 }
 
-int ui_overlay_art_known(int key)
+static int kept_index(int key)
 {
-	return key && art_index(key) >= 0;
+	int index;
+
+	for (index = 0; index < overlay.kept_count; index++)
+	{
+		if (overlay.kept[index].key == key)
+			return index;
+	}
+	return -1;
 }
 
-void ui_overlay_art_forget(void)
+static void kept_drop(int index)
+{
+	overlay.kept_bytes -= (size_t)overlay.kept[index].width * (size_t)overlay.kept[index].height * 4;
+	free(overlay.kept[index].pixels);
+	overlay.kept[index] = overlay.kept[--overlay.kept_count];
+}
+
+/* a piece's pixels kept (taken: freed by the overlay), as placed */
+static void kept_add(int key, unsigned char *pixels, int width, int height, int whole)
+{
+	size_t bytes = (size_t)width * (size_t)height * 4;
+	int index = kept_index(key);
+
+	if (index >= 0)
+		kept_drop(index);
+	if (bytes > MAXIMUM_KEPT_ART_BYTES)
+	{
+		free(pixels);
+		return;
+	}
+	while (overlay.kept_count && (overlay.kept_count >= MAXIMUM_ART ||
+		overlay.kept_bytes + bytes > MAXIMUM_KEPT_ART_BYTES))
+	{
+		int oldest = 0;
+
+		for (index = 1; index < overlay.kept_count; index++)
+		{
+			if (overlay.kept[index].used < overlay.kept[oldest].used)
+				oldest = index;
+		}
+		kept_drop(oldest);
+	}
+	index = overlay.kept_count++;
+	overlay.kept[index].key = key;
+	overlay.kept[index].pixels = pixels;
+	overlay.kept[index].width = width;
+	overlay.kept[index].height = height;
+	overlay.kept[index].whole = whole;
+	overlay.kept[index].used = ++overlay.kept_clock;
+	overlay.kept_bytes += bytes;
+}
+
+int ui_overlay_art_known(int key)
+{
+	return key && (art_index(key) >= 0 || kept_index(key) >= 0);
+}
+
+/* the atlas emptied (the pieces' pixels kept) */
+static void art_clear(void)
 {
 	overlay.art_count = 0;
 	memset(overlay.art_skyline, 0, sizeof(overlay.art_skyline));
 	overlay.art_picture_serial = 0;
 	overlay.art_serial++;
+}
+
+void ui_overlay_art_forget(void)
+{
+	art_clear();
+	while (overlay.kept_count)
+		kept_drop(overlay.kept_count - 1);
+}
+
+void ui_overlay_art_fresh_screen(void)
+{
+	/* (only before any of this frame's art is drawn: art_place) */
+	if (!overlay.art_drawn && overlay.art_count)
+	{
+		art_clear();
+		overlay.art_fresh = 1;
+	}
 }
 
 /* a piece put in the atlas (its edge texels repeated into the gap around
@@ -1150,7 +1239,7 @@ static int art_place(int key, unsigned char *pixels, const unsigned char *fixed,
 	{
 		if (!overlay.art_drawn && overlay.art_count)
 		{
-			ui_overlay_art_forget();
+			art_clear();
 			overlay.art_fresh = 1;
 		}
 		else if (!overlay.art_fresh)
@@ -1175,7 +1264,7 @@ static void art_frame_done(void)
 	if (overlay.art_forget_next)
 	{
 		overlay.art_forget_next = 0;
-		ui_overlay_art_forget();
+		art_clear();
 	}
 	/* (what doesn't fit an atlas the frame starts empty is too much for it) */
 	overlay.art_fresh = !overlay.art_count;
@@ -1247,6 +1336,21 @@ int ui_overlay_art_load(int key, const void *texture, float draw_width, float dr
 	index = art_index(key);
 	if (index >= 0)
 		return overlay.art[index].whole ? 2 : 1;
+	/* (a piece let go for room: put back as it was decoded) */
+	index = kept_index(key);
+	if (index >= 0)
+	{
+		int kept = index;
+
+		width = (unsigned long)overlay.kept[kept].width;
+		height = (unsigned long)overlay.kept[kept].height;
+		overlay.kept[kept].used = ++overlay.kept_clock;
+		index = art_place(key, NULL, overlay.kept[kept].pixels, &width, &height);
+		if (index < 0)
+			return 0;
+		overlay.art[index].whole = overlay.kept[kept].whole;
+		return overlay.kept[kept].whole ? 2 : 1;
+	}
 	if (!texture)
 		return 0;
 #ifndef HALO_CONSOLE_NO_GUIDE
@@ -1280,10 +1384,13 @@ int ui_overlay_art_load(int key, const void *texture, float draw_width, float dr
 		art_halve(pixels, &width, &height);
 	}
 	index = art_place(key, pixels, NULL, &width, &height);
-	free(pixels);
 	if (index < 0)
+	{
+		free(pixels);
 		return 0;
+	}
 	overlay.art[index].whole = whole;
+	kept_add(key, pixels, (int)width, (int)height, whole);
 	return whole ? 2 : 1;
 }
 
