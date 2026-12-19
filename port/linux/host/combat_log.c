@@ -1,10 +1,11 @@
 /*
 COMBAT_LOG.C
 
-A dedicated server's combat log (combat_log.h). Each player slot keeps its
-last shots, the hits it dealt and took, and its last aim; a kill is written
-with what led to it, and each player's minute and hit reports once a
-minute. It writes nothing to the game.
+A dedicated server's combat log and its suspicion flags (combat_log.h).
+Each player slot keeps its last shots, the hits it dealt and took, and its
+last aim; a kill is written with what led to it, each player's minute once
+a minute, and each rule is looked at as its evidence comes. It writes
+nothing to the game.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -25,26 +26,47 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 enum
 {
-	/* a player's last trigger pulls and aims kept */
+	/* a player's last trigger pulls, hits dealt and aims kept */
 	SHOTS_KEPT = 64,
+	HITS_KEPT = 64,
 	AIMS_KEPT = 16,
 	/* the players whose hits on a player's life are kept */
 	ATTACKERS_KEPT = 8,
+	/* a player's fast kills kept (fast_kill_count at the most) */
+	FAST_KILLS_KEPT = 32,
 	/* a second of ticks: the fire rate's window */
 	RATE_TICKS = COMBAT_LOG_TICKS_PER_SECOND,
+	/* the hits looked at against the projectiles fired: this window of
+	hits, against the projectiles of this much more before it (a client's
+	report comes up to three seconds after its shot) */
+	HIT_WINDOW_TICKS = 3 * COMBAT_LOG_TICKS_PER_SECOND,
+	HIT_LEAD_TICKS = 3 * COMBAT_LOG_TICKS_PER_SECOND,
 	/* a run of fire: shots no further apart than this */
 	BURST_GAP_TICKS = 3 * COMBAT_LOG_TICKS_PER_SECOND / 2,
 	/* a kill's shots looked for back from its first hit */
 	FIRST_SHOT_TICKS = 3 * COMBAT_LOG_TICKS_PER_SECOND,
+	/* first_shot_of_run's answer when the shots before the tick are no
+	longer kept */
+	FIRST_SHOT_UNKNOWN = -2,
 	/* a weapon fired this recently is the one a hit or a kill was by */
 	WEAPON_TICKS = 10 * COMBAT_LOG_TICKS_PER_SECOND,
 	/* the aims looked at before a kill: the largest turn in a tick, and the
 	turn over them all */
 	AIM_TICKS = 5,
+	/* a rule's line for a player, at most once in this many seconds (the
+	others counted in the next) */
+	SUSPECT_SECONDS = 10,
 	/* each player's minute */
 	MINUTE_SECONDS = 60,
+	/* a machine's last hit reports kept, and the window its refused share
+	is looked at over (at least REFUSED_LEAST of them) */
+	REPORTS_KEPT = 128,
+	REFUSED_WINDOW_SECONDS = 20,
+	REFUSED_LEAST = 10,
 	/* the refusals' reasons counted apart */
 	REASONS_KEPT = 16,
+	/* a player's last kills kept (kills_per_minute's window) */
+	KILLS_KEPT = 64,
 	/* a hit without a line of sight: a line a player a second at most */
 	SIGHT_LINE_SECONDS = 1,
 };
@@ -109,12 +131,20 @@ struct report_counts
 	int reason_count;
 };
 
+struct report_record
+{
+	long long time;
+	int accepted;
+};
+
 struct slot
 {
 	int present;
 	struct combat_log_player player;
 	struct shot shots[SHOTS_KEPT];
 	int shot_next, shot_count;
+	long hits[HITS_KEPT];
+	int hit_next, hit_count;
 	struct aim aims[AIMS_KEPT];
 	int aim_next, aim_count;
 	/* the hits taken this life */
@@ -128,9 +158,18 @@ struct slot
 	long killing_tick;
 	int killing_set;
 	struct minute minute;
-	/* their hit reports this minute and this game */
+	long long fast_kills[FAST_KILLS_KEPT];
+	int fast_next;
+	long long flagged[NUMBER_OF_COMBAT_LOG_RULES];
+	int unflagged[NUMBER_OF_COMBAT_LOG_RULES];
+	/* their hit reports this minute and this game, and the last ones */
 	struct report_counts minute_reports;
 	struct report_counts game_reports;
+	struct report_record reports[REPORTS_KEPT];
+	int report_next, report_count;
+	/* their last kills, by the wall clock */
+	long long kills[KILLS_KEPT];
+	int kill_next, kill_count;
 	/* the last line of a hit without a line of sight, and those since */
 	long long sight_line;
 	int sight_more;
@@ -146,6 +185,7 @@ static struct
 	struct combat_log_settings settings;
 	int configured;
 	combat_log_sink sink;
+	combat_log_suspect_sink suspects;
 	void *context;
 	long long now;
 	long tick;
@@ -164,6 +204,17 @@ static char const *const kind_names[NUMBER_OF_COMBAT_LOG_KINDS] =
 static char const *const client_names[NUMBER_OF_COMBAT_LOG_CLIENTS] =
 {
 	"unknown", "delta", "legacy", "custom_edition", "bot"
+};
+
+static char const *const rule_names[NUMBER_OF_COMBAT_LOG_RULES] =
+{
+	"fire_rate", "damage", "no_shots", "distance", "fast_kills", "aim_snap", "headshot_share", "refused_share",
+	"no_sight", "kills_per_minute"
+};
+
+static char const *const action_names[NUMBER_OF_COMBAT_LOG_ACTIONS] =
+{
+	"none", "kick", "ban"
 };
 
 /* ---------- private code */
@@ -441,6 +492,26 @@ static void aim_turns(
 	}
 }
 
+/* the projectiles a player fired from one tick to another (both in) */
+static int projectiles_between(
+	struct slot const *slot,
+	long first,
+	long last)
+{
+	int index, count = 0;
+
+	for (index = 0; index < slot->shot_count; index++)
+	{
+		struct shot const *shot = &slot->shots[(slot->shot_next - 1 - index + SHOTS_KEPT) % SHOTS_KEPT];
+
+		if (shot->tick < first)
+			break;
+		if (shot->tick <= last)
+			count += shot->projectiles > 0 ? shot->projectiles : 1;
+	}
+	return count;
+}
+
 /* the trigger pulls of a weapon in the second up to now */
 static int pulls_in_second(
 	struct slot const *slot,
@@ -460,6 +531,22 @@ static int pulls_in_second(
 	return count;
 }
 
+/* the hits a player dealt since a tick */
+static int hits_since(
+	struct slot const *slot,
+	long first)
+{
+	int index, count = 0;
+
+	for (index = 0; index < slot->hit_count; index++)
+	{
+		if (slot->hits[(slot->hit_next - 1 - index + HITS_KEPT) % HITS_KEPT] < first)
+			break;
+		count++;
+	}
+	return count;
+}
+
 /* the first shot of the run of fire that came to a tick: the earliest
 shot no further than BURST_GAP_TICKS from the next, back from the last at
 or before it, within FIRST_SHOT_TICKS; NONE (-1) for none */
@@ -470,6 +557,13 @@ static long first_shot_of_run(
 	int index;
 	long first = -1;
 
+	/* (the ring full of shots all after the tick: the run's start is no
+	longer kept, which is not the same as no shot) */
+	if (slot->shot_count == SHOTS_KEPT &&
+		slot->shots[(slot->shot_next - slot->shot_count + SHOTS_KEPT) % SHOTS_KEPT].tick > tick)
+	{
+		return FIRST_SHOT_UNKNOWN;
+	}
 	for (index = 0; index < slot->shot_count; index++)
 	{
 		struct shot const *shot = &slot->shots[(slot->shot_next - 1 - index + SHOTS_KEPT) % SHOTS_KEPT];
@@ -496,6 +590,43 @@ static int is_shot_kind(
 	return kind == _combat_log_kind_bullet || kind == _combat_log_kind_projectile;
 }
 
+/* a rule fired: its line (at most once in SUSPECT_SECONDS a player and
+rule, the others counted), and the adapter told */
+static void suspect(
+	int rule,
+	int index,
+	char const *evidence)
+{
+	struct slot *slot = slot_get(index);
+	struct combat_log_suspect found;
+	struct line line;
+
+	if (!slot || !slot->present || !combat.settings.flags || slot->player.client == _combat_log_client_bot)
+		return;
+	if (slot->flagged[rule] && combat.now - slot->flagged[rule] < SUSPECT_SECONDS)
+	{
+		slot->unflagged[rule]++;
+		return;
+	}
+	line_begin(&line, "suspect");
+	line_add(&line, ", \"rule\": \"%s\"", combat_log_rule_name(rule));
+	line_player(&line, "player", index);
+	line_add(&line, ", \"evidence\": ");
+	line_string(&line, evidence);
+	line_add(&line, ", \"more\": %d, \"action\": \"%s\"", slot->unflagged[rule],
+		combat_log_action_name(combat.settings.actions[rule]));
+	line_end(&line);
+	slot->flagged[rule] = combat.now ? combat.now : 1;
+	slot->unflagged[rule] = 0;
+	memset(&found, 0, sizeof(found));
+	found.rule = rule;
+	found.slot = index;
+	found.action = combat.settings.actions[rule];
+	snprintf(found.evidence, sizeof(found.evidence), "%s", evidence);
+	if (combat.suspects)
+		combat.suspects(combat.context, &found);
+}
+
 /* each player's minute, written (those who did anything) and begun again */
 static void write_minutes(
 	void)
@@ -510,7 +641,19 @@ static void write_minutes(
 
 		if (slot->present)
 		{
-			write_reports(index, "minute", &slot->minute_reports);
+			struct report_counts *reports = &slot->minute_reports;
+
+			/* (a machine whose reported hits were nearly all headshots) */
+			if (combat.settings.headshot_share_percent > 0 && reports->hits >= combat.settings.headshot_share_hits &&
+				reports->hits > 0 && reports->headshots * 100 > reports->hits * combat.settings.headshot_share_percent)
+			{
+				char evidence[COMBAT_LOG_EVIDENCE_SIZE];
+
+				snprintf(evidence, sizeof(evidence), "%d of %d reported hits in a minute were headshots",
+					reports->headshots, reports->hits);
+				suspect(_combat_log_rule_headshot_share, index, evidence);
+			}
+			write_reports(index, "minute", reports);
 		}
 		memset(&slot->minute_reports, 0, sizeof(slot->minute_reports));
 		if (!slot->present || (!minute->kills && !minute->deaths && !minute->shots && !minute->hits))
@@ -544,14 +687,35 @@ static void write_minutes(
 void combat_log_default_settings(
 	struct combat_log_settings *settings)
 {
+	int rule;
+
 	memset(settings, 0, sizeof(*settings));
 	settings->enabled = 1;
+	settings->flags = 1;
+	settings->fire_rate_percent = 150;
+	settings->damage_percent = 300;
+	settings->no_shots = 1;
+	settings->distance_percent = 125;
+	settings->fast_kill_percent = 50;
+	settings->fast_kill_count = 3;
+	settings->fast_kill_minutes = 5;
+	settings->aim_snap_degrees = 90;
+	settings->headshot_share_percent = 80;
+	settings->headshot_share_hits = 20;
+	settings->refused_share_percent = 30;
+	settings->no_sight_distance = 30;
+	settings->kills_per_minute = 15;
+	for (rule = 0; rule < NUMBER_OF_COMBAT_LOG_RULES; rule++)
+		settings->actions[rule] = _combat_log_action_none;
+	settings->ban_minutes = 0;
 }
 
 void combat_log_configure(
 	struct combat_log_settings const *settings)
 {
 	combat.settings = *settings;
+	if (combat.settings.fast_kill_count > FAST_KILLS_KEPT)
+		combat.settings.fast_kill_count = FAST_KILLS_KEPT;
 	combat.configured = 1;
 }
 
@@ -566,11 +730,13 @@ struct combat_log_settings const *combat_log_settings_get(
 	return &combat.settings;
 }
 
-void combat_log_set_sink(
+void combat_log_set_sinks(
 	combat_log_sink sink,
+	combat_log_suspect_sink suspects,
 	void *context)
 {
 	combat.sink = sink;
+	combat.suspects = suspects;
 	combat.context = context;
 }
 
@@ -734,6 +900,7 @@ void combat_log_report(
 {
 	struct slot *slot = slot_get(index);
 	struct report_counts *spans[2];
+	struct report_record *record;
 	int span;
 
 	if (!slot || !slot->present)
@@ -755,6 +922,12 @@ void combat_log_report(
 		else if (sight == 0)
 			spans[span]->sight_refused++;
 	}
+	record = &slot->reports[slot->report_next];
+	slot->report_next = (slot->report_next + 1) % REPORTS_KEPT;
+	if (slot->report_count < REPORTS_KEPT)
+		slot->report_count++;
+	record->time = combat.now;
+	record->accepted = accepted ? 1 : 0;
 	/* (a hit without a line of sight: its line, a second a player at most) */
 	if (sight == 0 || sight == 1)
 	{
@@ -776,6 +949,37 @@ void combat_log_report(
 			line_end(&line);
 			slot->sight_line = combat.now ? combat.now : 1;
 			slot->sight_more = 0;
+		}
+		if (combat.settings.no_sight_distance > 0 && sight_distance > (float)combat.settings.no_sight_distance)
+		{
+			char evidence[COMBAT_LOG_EVIDENCE_SIZE];
+
+			snprintf(evidence, sizeof(evidence), "a hit with %s through no line of sight from %.1f units (%s)",
+				damage_name ? damage_name : "?", (double)sight_distance, sight ? "taken" : "refused");
+			suspect(_combat_log_rule_no_sight, index, evidence);
+		}
+	}
+	/* (many of a machine's reports refused, of late) */
+	if (!accepted && combat.settings.refused_share_percent > 0)
+	{
+		int seen = 0, refused = 0, back;
+
+		for (back = 0; back < slot->report_count; back++)
+		{
+			struct report_record const *old = &slot->reports[(slot->report_next - 1 - back + REPORTS_KEPT) % REPORTS_KEPT];
+
+			if (combat.now - old->time > REFUSED_WINDOW_SECONDS)
+				break;
+			seen++;
+			refused += !old->accepted;
+		}
+		if (seen >= REFUSED_LEAST && refused * 100 > seen * combat.settings.refused_share_percent)
+		{
+			char evidence[COMBAT_LOG_EVIDENCE_SIZE];
+
+			snprintf(evidence, sizeof(evidence), "%d of %d hit reports refused in %d s (the last: %s)", refused, seen,
+				REFUSED_WINDOW_SECONDS, refusal ? refusal : "other");
+			suspect(_combat_log_rule_refused_share, index, evidence);
 		}
 	}
 }
@@ -871,6 +1075,17 @@ void combat_log_shot(
 			slot->minute.fire_rate = ratio;
 			snprintf(slot->minute.fire_rate_weapon, sizeof(slot->minute.fire_rate_weapon), "%s", weapon->name);
 		}
+		/* the rule: more pulls in a second than the rate allows, by the
+		threshold, and one more for the window's ends */
+		if (combat.settings.fire_rate_percent > 0 && pulls >= 3 &&
+			(float)pulls > weapon->rate * (float)combat.settings.fire_rate_percent / 100.0f + 1.0f)
+		{
+			char evidence[COMBAT_LOG_EVIDENCE_SIZE];
+
+			snprintf(evidence, sizeof(evidence), "%d trigger pulls of %s in a second; it fires %.2f a second",
+				pulls, weapon->name, (double)weapon->rate);
+			suspect(_combat_log_rule_fire_rate, index, evidence);
+		}
 	}
 }
 
@@ -931,7 +1146,39 @@ void combat_log_hit(
 	/* (a hit: a shot's, not a blow's, an explosion's or a vehicle's) */
 	if (!is_shot_kind(hit->kind) || hit->area)
 		return;
+	attacker->hits[attacker->hit_next] = combat.tick;
+	attacker->hit_next = (attacker->hit_next + 1) % HITS_KEPT;
+	if (attacker->hit_count < HITS_KEPT)
+		attacker->hit_count++;
 	attacker->minute.hits++;
+	/* the rules: more hits than projectiles fired (a client's report comes
+	up to three seconds late), by the threshold, and two more */
+	if (combat.settings.fire_rate_percent > 0)
+	{
+		int hits = hits_since(attacker, combat.tick - HIT_WINDOW_TICKS + 1);
+		int fired = projectiles_between(attacker, combat.tick - HIT_WINDOW_TICKS - HIT_LEAD_TICKS + 1, combat.tick);
+
+		if (hits >= 3 && (float)hits > (float)fired * (float)combat.settings.fire_rate_percent / 100.0f + 2.0f)
+		{
+			char evidence[COMBAT_LOG_EVIDENCE_SIZE];
+
+			snprintf(evidence, sizeof(evidence), "%d hits in %d seconds, %d projectiles fired in %d seconds (%s)", hits,
+				HIT_WINDOW_TICKS / COMBAT_LOG_TICKS_PER_SECOND, fired,
+				(HIT_WINDOW_TICKS + HIT_LEAD_TICKS) / COMBAT_LOG_TICKS_PER_SECOND, hit->damage_name);
+			suspect(_combat_log_rule_fire_rate, hit->attacker, evidence);
+		}
+	}
+	/* ... a hit that did more than its damage can (a headshot that kills
+	outright is the game's own) */
+	if (combat.settings.damage_percent > 0 && hit->most > 0.0f && !(hit->headshot && hit->killing) &&
+		hit->amount > hit->most * (float)combat.settings.damage_percent / 100.0f)
+	{
+		char evidence[COMBAT_LOG_EVIDENCE_SIZE];
+
+		snprintf(evidence, sizeof(evidence), "one hit of %s took %.2f of shield and body; it can take %.2f", hit->damage_name,
+			(double)hit->amount, (double)hit->most);
+		suspect(_combat_log_rule_damage, hit->attacker, evidence);
+	}
 }
 
 void combat_log_kill(
@@ -955,6 +1202,29 @@ void combat_log_kill(
 	if (victim->killing_set && victim->killing_tick == combat.tick)
 		blow = &victim->killing_hit;
 	victim->minute.deaths++;
+	/* (more kills in a minute than a player makes) */
+	if (killer && killer->present && !suicide && !kill->friendly)
+	{
+		int back, count = 0;
+
+		killer->kills[killer->kill_next] = combat.now;
+		killer->kill_next = (killer->kill_next + 1) % KILLS_KEPT;
+		if (killer->kill_count < KILLS_KEPT)
+			killer->kill_count++;
+		for (back = 0; back < killer->kill_count; back++)
+		{
+			if (combat.now - killer->kills[(killer->kill_next - 1 - back + KILLS_KEPT) % KILLS_KEPT] >= MINUTE_SECONDS)
+				break;
+			count++;
+		}
+		if (combat.settings.kills_per_minute > 0 && count > combat.settings.kills_per_minute)
+		{
+			char evidence[COMBAT_LOG_EVIDENCE_SIZE];
+
+			snprintf(evidence, sizeof(evidence), "%d kills in the last minute", count);
+			suspect(_combat_log_rule_kills_per_minute, kill->killer, evidence);
+		}
+	}
 	if (killer && killer->present && !suicide)
 	{
 		for (index = 0; index < victim->attacker_count; index++)
@@ -1046,6 +1316,74 @@ void combat_log_kill(
 	line_add(&line, "}, \"friendly\": %s, \"suicide\": %s", kill->friendly ? "true" : "false",
 		suicide ? "true" : "false");
 	line_end(&line);
+	/* the rules: a kill by another player, by a shot */
+	if (killer && killer->present && !suicide && blow && is_shot_kind(blow->kind) && !blow->area)
+	{
+		char evidence[COMBAT_LOG_EVIDENCE_SIZE];
+
+		/* no shot of the killer's seen from three seconds before their
+		first hit on this life to the kill (a shot seen only after the
+		first hit is still a shot: the hit may come first in the game's
+		own order) */
+		if (combat.settings.no_shots && first_shot == -1 &&
+			!projectiles_between(killer, (attacker ? attacker->first_hit : combat.tick) - FIRST_SHOT_TICKS, combat.tick))
+		{
+			snprintf(evidence, sizeof(evidence), "killed %s with %s, %d hits, and no shot of theirs was seen",
+				victim->player.name, blow->damage_name, attacker ? attacker->hits : 1);
+			suspect(_combat_log_rule_no_shots, kill->killer, evidence);
+		}
+		/* from beyond the projectile's range (and two world units more:
+		the target's size, both moving) */
+		if (combat.settings.distance_percent > 0 && blow->distance >= 0.0f && weapon && weapon->range > 0.0f &&
+			blow->distance > weapon->range * (float)combat.settings.distance_percent / 100.0f + 2.0f)
+		{
+			snprintf(evidence, sizeof(evidence), "killed %s from %.1f world units with %s; its projectiles go %.1f",
+				victim->player.name, (double)blow->distance, weapon->name, (double)weapon->range);
+			suspect(_combat_log_rule_distance, kill->killer, evidence);
+		}
+		/* faster than the weapon could deal the hits, again and again */
+		if (combat.settings.fast_kill_percent > 0 && combat.settings.fast_kill_count > 0 && least_time > 0.0 &&
+			time_to_kill >= 0.0 && time_to_kill * 100.0 < least_time * combat.settings.fast_kill_percent)
+		{
+			int count = 0;
+			long long since = combat.now - (long long)combat.settings.fast_kill_minutes * 60;
+
+			killer->fast_kills[killer->fast_next] = combat.now ? combat.now : 1;
+			killer->fast_next = (killer->fast_next + 1) % FAST_KILLS_KEPT;
+			for (index = 0; index < FAST_KILLS_KEPT; index++)
+			{
+				if (killer->fast_kills[index] && (combat.settings.fast_kill_minutes <= 0 ||
+					killer->fast_kills[index] >= since))
+				{
+					count++;
+				}
+			}
+			if (count >= combat.settings.fast_kill_count)
+			{
+				snprintf(evidence, sizeof(evidence), "%d kills in %d minutes faster than the weapon allows; this one "
+					"%d hits in %.2f s with %s, which needs %.2f s", count, combat.settings.fast_kill_minutes,
+					attacker ? attacker->hits : 0, time_to_kill, weapon ? weapon->name : "?", least_time);
+				suspect(_combat_log_rule_fast_kills, kill->killer, evidence);
+			}
+		}
+		/* the aim snapped onto them just before a headshot kill: a turn of
+		the threshold in a tick, and the aim on them as they died (within
+		ten degrees, or what a head is from their middle up close) */
+		if (combat.settings.aim_snap_degrees > 0 && blow->headshot && largest_turn >= (float)combat.settings.aim_snap_degrees &&
+			kill->aim_error >= 0.0f)
+		{
+			double near = blow->distance > 0.0f ? atan2(0.7, (double)blow->distance) * 180.0 / 3.14159265358979323846 :
+				90.0;
+
+			if (kill->aim_error <= (near > 10.0 ? near : 10.0))
+			{
+				snprintf(evidence, sizeof(evidence), "headshot kill of %s after a turn of %.1f degrees in a tick "
+					"(%.1f in the last %d ticks), aim %.1f degrees off", victim->player.name, (double)largest_turn,
+					(double)turn, AIM_TICKS, (double)kill->aim_error);
+				suspect(_combat_log_rule_aim_snap, kill->killer, evidence);
+			}
+		}
+	}
 	forget_life(victim);
 }
 
@@ -1097,6 +1435,18 @@ char const *combat_log_client_name(
 	int client)
 {
 	return client >= 0 && client < NUMBER_OF_COMBAT_LOG_CLIENTS ? client_names[client] : "unknown";
+}
+
+char const *combat_log_rule_name(
+	int rule)
+{
+	return rule >= 0 && rule < NUMBER_OF_COMBAT_LOG_RULES ? rule_names[rule] : "?";
+}
+
+char const *combat_log_action_name(
+	int action)
+{
+	return action >= 0 && action < NUMBER_OF_COMBAT_LOG_ACTIONS ? action_names[action] : "none";
 }
 
 int combat_log_json_string(

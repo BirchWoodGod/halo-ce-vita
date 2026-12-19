@@ -220,6 +220,10 @@ pixels */
 int ui_overlay_art_load(int key, const void *texture, float draw_width, float draw_height);
 int ui_overlay_art_size(int key, int *width, int *height);
 void ui_overlay_art_forget(void);
+/* a screen opened: the atlas emptied before its first art is drawn, so
+that its pictures all fit at once (the pieces' pixels are kept, and put
+back as they are drawn) */
+void ui_overlay_art_fresh_screen(void);
 
 /* a medal's icon (medal_icons.h's index: the site's medals, as
 stats.chupathingy.org draws them), size square, x, y its top left, tinted by
