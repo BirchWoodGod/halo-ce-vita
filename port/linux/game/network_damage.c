@@ -301,7 +301,7 @@ client's), world units */
 #define REPORT_AIM_TOLERANCE 1.5f
 /* (hit_region_check) how far off the impact a head the client says it hit
 may be found (a hit on its edge), world units */
-#define REPORT_REGION_TOLERANCE 0.1f
+#define REPORT_REGION_TOLERANCE 0.05f
 #define REPORT_REGION_PILL_RADIUS 0.25f
 /* (hit_explosion_check) how far an explosion's epicenter may be from the
 path the host had of the projectile (the client's own is fired from where
@@ -474,6 +474,12 @@ struct damage_player
 	long shot_times[MAXIMUM_SEEN_SHOTS];
 	short shot_hits[MAXIMUM_SEEN_SHOTS];
 	short shot_next;
+	/* ... and the last hit a shot paid for: its tick, damage and impact
+	(the same impact's damage to more than one object, a vehicle and its
+	riders, comes free that tick) */
+	long shot_hit_time;
+	long shot_hit_definition_index;
+	real_point3d shot_hit_point;
 };
 /* ... the explosions whose hits came this tick, each paid for once, and
 the objects each hit (each once), each player's (in the host's tables too) */
@@ -3025,11 +3031,14 @@ static short distributed_region_ray(
 
 /* (hit_region_check) the client's word on where the hit landed, taken
 unless it is a material a hit does more on (a head) that the host does not
-find there: a ray along the shot through the impact on the host's copy of
-the target, and four more REPORT_REGION_TOLERANCE off it (a hit on the
-edge of the head), and a pill along it when none touches the target (a fat
-projectile's hit). Not found, the hit lands where the host's ray did (a
-body shot; with no material when the ray missed). TRUE when put right. */
+find there, on its copy of the target as it is now (the impact put on it
+where the report has it on the target): along the surface's normal into
+the impact (the report's, the plane the hit landed on) and along the
+shot's direction through it; each through the impact and four more
+REPORT_REGION_TOLERANCE off it (a hit on the edge of the head); and a pill
+along the first when no ray touches the target (a fat projectile's hit).
+Not found, the hit lands where the host's first ray did (a body shot; with
+no material when it missed). TRUE when put right. */
 static boolean distributed_hit_region(
 	struct distributed_hit_report const *report,
 	long object_index,
@@ -3041,14 +3050,14 @@ static boolean distributed_hit_region(
 	struct collision_model_instance instance;
 	struct collision_model_test_vector_result result;
 	struct collision_model_test_vector_result first;
-	real_vector3d direction = report->damage.direction;
-	real_vector3d across;
-	real_vector3d other;
+	real_vector3d directions[2];
 	real_point3d origin;
 	real_point3d impact;
 	real length = object->object.bounding_sphere_radius + 1.0f;
 	short host_material = NONE;
-	short ray;
+	short direction_count = 0;
+	short direction_index;
+	boolean touched = FALSE;
 
 	if (!distributed_material_favored(object_index, *material_index))
 		return FALSE;
@@ -3056,60 +3065,88 @@ static boolean distributed_hit_region(
 	impact.x = report->damage.origin.x - report->target_position.x + origin.x;
 	impact.y = report->damage.origin.y - report->target_position.y + origin.y;
 	impact.z = report->damage.origin.z - report->target_position.z + origin.z;
-	if (normalize3d(&direction) > 0.0f && collision_model_instance_new(&instance, object_index))
+	if (report->has_normal)
 	{
-		/* (two directions square to the shot's) */
-		across.i = -direction.j;
-		across.j = direction.i;
+		directions[direction_count].i = -report->object_normal.i;
+		directions[direction_count].j = -report->object_normal.j;
+		directions[direction_count].k = -report->object_normal.k;
+		if (normalize3d(&directions[direction_count]) > 0.0f)
+			direction_count++;
+	}
+	directions[direction_count] = report->damage.direction;
+	if (normalize3d(&directions[direction_count]) > 0.0f)
+		direction_count++;
+	if (direction_count == 0 || !collision_model_instance_new(&instance, object_index))
+	{
+		*material_index = NONE;
+		return TRUE;
+	}
+	for (direction_index = 0; direction_index < direction_count; direction_index++)
+	{
+		real_vector3d const *direction = &directions[direction_index];
+		real_vector3d across;
+		real_vector3d other;
+		short ray;
+
+		/* (two directions square to it) */
+		across.i = -direction->j;
+		across.j = direction->i;
 		across.k = 0.0f;
 		if (normalize3d(&across) <= 0.0f)
 		{
 			across.i = 1.0f;
 			across.j = 0.0f;
 		}
-		other.i = direction.j * across.k - direction.k * across.j;
-		other.j = direction.k * across.i - direction.i * across.k;
-		other.k = direction.i * across.j - direction.j * across.i;
-		host_material = distributed_region_ray(&instance, &impact, &direction, length, &first);
-		if (host_material == *material_index || distributed_material_favored(object_index, host_material))
-			return FALSE;
-		for (ray = 0; ray < 4; ray++)
+		other.i = direction->j * across.k - direction->k * across.j;
+		other.j = direction->k * across.i - direction->i * across.k;
+		other.k = direction->i * across.j - direction->j * across.i;
+		for (ray = 0; ray < 5; ray++)
 		{
-			real_vector3d const *offset = ray < 2 ? &across : &other;
-			real sign = ray & 1 ? -REPORT_REGION_TOLERANCE : REPORT_REGION_TOLERANCE;
-			real_point3d point;
+			real_point3d point = impact;
+			short material;
 
-			point.x = impact.x + offset->i * sign;
-			point.y = impact.y + offset->j * sign;
-			point.z = impact.z + offset->k * sign;
-			if (distributed_region_ray(&instance, &point, &direction, length, &result) == *material_index)
-				return FALSE;
-		}
-		/* (no ray touched the target at all: a fat projectile's hit, a pill
-		as wide as REPORT_REGION_PILL_RADIUS along the line) */
-		if (host_material == NONE)
-		{
-			struct collision_model_test_pill_result pill;
-			real_point3d start;
-			real_vector3d vector;
-
-			start.x = impact.x - direction.i * length;
-			start.y = impact.y - direction.j * length;
-			start.z = impact.z - direction.k * length;
-			vector.i = direction.i * 2.0f * length;
-			vector.j = direction.j * 2.0f * length;
-			vector.k = direction.k * 2.0f * length;
-			if (collision_model_test_pill(&instance, &start, &vector, REPORT_REGION_PILL_RADIUS, &pill) &&
-				pill.bsp_result.material_index == *material_index)
+			if (ray > 0)
 			{
+				real_vector3d const *offset = ray < 3 ? &across : &other;
+				real sign = ray & 1 ? -REPORT_REGION_TOLERANCE : REPORT_REGION_TOLERANCE;
+
+				point.x += offset->i * sign;
+				point.y += offset->j * sign;
+				point.z += offset->k * sign;
+			}
+			material = distributed_region_ray(&instance, &point, direction, length, &result);
+			if (material == *material_index || distributed_material_favored(object_index, material))
 				return FALSE;
+			if (material != NONE && !touched)
+			{
+				touched = TRUE;
+				host_material = material;
+				first = result;
 			}
 		}
-		if (host_material != NONE)
+	}
+	if (!touched)
+	{
+		struct collision_model_test_pill_result pill;
+		real_point3d start;
+		real_vector3d vector;
+
+		start.x = impact.x - directions[0].i * length;
+		start.y = impact.y - directions[0].j * length;
+		start.z = impact.z - directions[0].k * length;
+		vector.i = directions[0].i * 2.0f * length;
+		vector.j = directions[0].j * 2.0f * length;
+		vector.k = directions[0].k * 2.0f * length;
+		if (collision_model_test_pill(&instance, &start, &vector, REPORT_REGION_PILL_RADIUS, &pill) &&
+			pill.bsp_result.material_index == *material_index)
 		{
-			*node_index = first.node_index;
-			*region_index = first.region_index;
+			return FALSE;
 		}
+	}
+	else
+	{
+		*node_index = first.node_index;
+		*region_index = first.region_index;
 	}
 	*material_index = host_material;
 	return TRUE;
@@ -3263,7 +3300,12 @@ static boolean distributed_report_valid(
 	/* (hit_shot_check) a shot's hit paid for by a shot the host saw them
 	fire since it could have been (none yet: it may wait for it,
 	network_damage_handle_reports) */
-	if (damage_checks.shots && !area && !melee && !collision && grenade_type == NONE)
+	if (damage_checks.shots && !area && !melee && !collision && grenade_type == NONE &&
+		!(damage_players[player_index].shot_hit_time == now &&
+			damage_players[player_index].shot_hit_definition_index == report->damage.definition_index &&
+			damage_players[player_index].shot_hit_point.x == report->damage.origin.x &&
+			damage_players[player_index].shot_hit_point.y == report->damage.origin.y &&
+			damage_players[player_index].shot_hit_point.z == report->damage.origin.z))
 	{
 		shot_index = distributed_shot_seen(player_index,
 			distributed_fired_earliest(machine_index, report->host_time, &fired_reach));
@@ -3450,13 +3492,18 @@ static boolean distributed_report_valid(
 	{
 		damage_corrected_regions++;
 		if (line_of_sight_log_allowed(&damage_correction_log_limit, now, REPORT_LOG_TICKS))
-			error(_error_silent, "damage: hit's region put right: shooter %d target %ld material %d to %d",
+			error(_error_silent, "damage: hit's region put right: shooter %d target %ld material %d to %d (%s)",
 				(int)player_index, distributed_target_player_slot(target), (int)report->material_index,
-				(int)*material_index);
+				(int)*material_index, tag_get_name(report->damage.definition_index));
 	}
 	/* (its shot's hit spent) */
 	if (shot_index != NONE)
+	{
 		damage_players[player_index].shot_hits[shot_index]--;
+		damage_players[player_index].shot_hit_time = now;
+		damage_players[player_index].shot_hit_definition_index = report->damage.definition_index;
+		damage_players[player_index].shot_hit_point = report->damage.origin;
+	}
 	return TRUE;
 }
 
@@ -3492,6 +3539,20 @@ static boolean distributed_handle_report(
 	{
 		if (damage_report_waits_for_shot && !last_chance)
 			return TRUE;
+		/* (a hit no shot paid for: whose, and their last shot's age) */
+		if (damage_report_waits_for_shot &&
+			line_of_sight_log_allowed(&damage_correction_log_limit, game_time_get(), REPORT_LOG_TICKS))
+		{
+			short player_index = (short)DATUM_INDEX_TO_ABSOLUTE_INDEX(report->damage.owner_player_index);
+			long last = NONE;
+			short index;
+
+			for (index = 0; player_index < MAXIMUM_TRACKED_PLAYERS && index < MAXIMUM_SEEN_SHOTS; index++)
+				last = MAX(last, damage_players[player_index].shot_times[index]);
+			error(_error_silent, "damage: hit with no shot: shooter %d damage %s stamp %ld now %ld last shot %ld",
+				(int)player_index, tag_get_name(report->damage.definition_index), report->host_time, game_time_get(),
+				last);
+		}
 		if (!judge)
 		{
 			damage_rejected_reports++;
@@ -4185,6 +4246,7 @@ static void damage_host_tables_reset(
 		damage_players[player_index].hit_seconds = (real)damage_checks.burst_milliseconds / 1000.0f;
 		for (index = 0; index < MAXIMUM_SEEN_SHOTS; index++)
 			damage_players[player_index].shot_times[index] = NONE;
+		damage_players[player_index].shot_hit_time = NONE;
 		for (index = 0; index < MAXIMUM_TRACKED_PROJECTILES; index++)
 			damage_projectiles[player_index][index].object_index = NONE;
 		damage_explosions[player_index].time = NONE;

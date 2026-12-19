@@ -218,7 +218,7 @@ Turn them on after a trial on your own server, and watch the refusals in
 | Setting | Off | On, it |
 | --- | --- | --- |
 | `hit_region_check` | `false` | Checks a headshot (or a hit on any part that takes more damage than the body) against the server's own copy of the target, along the shot's line through the impact. A report that says head where the impact was the chest becomes a body shot. Other hits keep the part the client reports |
-| `hit_shot_check` | `false` | Refuses a shot's hit (not a grenade's, an explosion's, a melee blow's or a vehicle's) unless the server saw that player fire a shot for it: each projectile pays for two hits. A hit that comes before its shot waits a third of a second for it (refused `shot`) |
+| `hit_shot_check` | `false` | Refuses a shot's hit (not a grenade's, an explosion's, a melee blow's or a vehicle's) unless the server saw that player fire a shot for it: each projectile pays for two hits, and one impact's damage to a vehicle and its riders counts once. A hit that comes before its shot waits a third of a second for it (refused `shot`) |
 | `hit_report_rate_percent` | `200` | Lets a player's hits come at this percent of their weapon's fastest rate of fire, 100 to 400 (refused `rate`) |
 | `hit_report_burst_ms` | `3000` | Lets that many milliseconds of fire come in one burst, 250 to 3000 |
 | `hit_aim_cone` | `0` | Refuses a shot's hit whose impact is more than this many degrees off where the server had the player aiming since the shot, 1 to 90 (1.5 world units always allowed). Grenades, homing and lobbed projectiles are not checked (refused `aim`) |
@@ -226,7 +226,13 @@ Turn them on after a trial on your own server, and watch the refusals in
 | `hit_melee_check` | `false` | Judges a melee blow from behind (an instant kill) from where the server has the striker, not where the client says they were |
 
 The server writes a line in `debug.txt` when it puts a hit's part or a
-melee blow right, and a count every 30 seconds.
+melee blow right, or refuses a hit no shot paid for, and a count every 30
+seconds.
+
+In a fair 16-bot test game with every check on, `hit_aim_cone = 20`,
+`hit_report_rate_percent = 150` and `hit_report_burst_ms = 2000` refused
+no hits. A rate of `100` with a one-second burst refused some fair hits.
+Together the checks cost the server well under 10 microseconds a tick.
 
 ## Settings
 
