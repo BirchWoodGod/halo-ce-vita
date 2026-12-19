@@ -209,6 +209,11 @@ enum
 	/* Headhunter (King's): the mode byte 4 of the further options, as
 	OpenCE has it (docs/modes.md) */
 	SERVER_GAMETYPE_HEADHUNTER,
+	/* the grenades of each kind every player spawns with: "default" (the
+	game's own count) or "0" to "4"; their values are the further options'
+	bytes, the count plus one (server_gametype_mode_options) */
+	SERVER_GAMETYPE_FRAG_GRENADES,
+	SERVER_GAMETYPE_PLASMA_GRENADES,
 
 	SERVER_GAMETYPE_FIELDS,
 	/* a side's vehicles, "pc": every one the map places, as Halo PC places

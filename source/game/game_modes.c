@@ -121,6 +121,19 @@ boolean game_mode_hardcore(
 	return (needed_now() & NETWORK_RULES_MODES_HARDCORE) != 0;
 }
 
+byte game_mode_starting_grenades(
+	long grenade_type)
+{
+	switch (grenade_type)
+	{
+	case _unit_grenade_human_fragmentation:
+		return options_now()[NETWORK_RULES_OPTION_FRAG_GRENADES];
+	case _unit_grenade_covenant_plasma:
+		return options_now()[NETWORK_RULES_OPTION_PLASMA_GRENADES];
+	}
+	return NETWORK_RULES_STARTING_GRENADES_GAME;
+}
+
 unsigned long game_mode_needed(
 	struct game_variant const *variant,
 	byte const *options)

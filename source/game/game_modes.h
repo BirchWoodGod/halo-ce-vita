@@ -41,6 +41,10 @@ options), and whether Hardcore is on
 (any engine but Bomb) */
 long game_mode_active(void);
 boolean game_mode_hardcore(void);
+/* the game's starting grenades of a kind (_unit_grenade_human_fragmentation
+or _covenant_plasma): its further options' byte, 0 for the game's own count,
+else one more than the count (game_engine.h's _starting_grenades_game) */
+byte game_mode_starting_grenades(long grenade_type);
 /* the modes a game of the variant and options needs of every machine
 (NETWORK_RULES_MODES_* bits; network_rules_modes_needed) */
 unsigned long game_mode_needed(struct game_variant const *variant, byte const *options);

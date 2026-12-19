@@ -6,7 +6,8 @@ Automated system link sessions for testing the netcode without the menus
 
 - "host:<map>[:<variant>[,<variant>...]]" hosts a game on that
   multiplayer map (bloodgulch, ...) with one of the built-in game variants
-  (slayer by default; game_engine_get_variant_by_name), as the pregame
+  (slayer by default; game_engine_get_variant_by_name), or "file:<name>",
+  the save folder's game type file gametypes/<name>.toml, as the pregame
   screen's fast setup does, and starts it debug.network_test_start seconds
   later; with more variants, once a game is over (debug.network_test_score
   makes it short) the next, as the host's button on the scores does. A map
@@ -140,6 +141,7 @@ network_test_update, which does nothing there */
 #include "ai_nav.h" /* port: port/linux/game/ai_nav.c (HALO_AI_NAV_TEST) */
 #include "game/game_engine.h"
 #include "game/game_modes.h" /* the game modes layer's built-ins (swat, hardcore, ...) */
+#include "gametype_files.h" /* "file:<name>", a game type file's game */
 #include "game/players.h"
 #include "objects/objects.h"
 #include "devices/devices.h"
@@ -2904,6 +2906,10 @@ void network_test_update(
 				char path[128];
 				char variant_name[64];
 				struct game_variant variant;
+#ifdef HALO_GAME_BROWSER
+				struct game_variant_options file_options;
+				byte file_modes[16];
+#endif
 
 				/* (a level of its own path, else a multiplayer map's name;
 				one not installed here skipped) */
@@ -2952,12 +2958,28 @@ void network_test_update(
 					network_game_server_change_map_name(global_network_game_server_get(), path);
 					/* the variant, as picking the game settings does */
 					variant = *game_engine_get_variant_by_name(&variant, variant_name);
+#ifdef HALO_GAME_BROWSER
+					/* ("file:<name>": the save folder's game type file
+					gametypes/<name>.toml, with its PC and further options,
+					given once the variant is below) */
+					if (!strncmp(variant_name, "file:", 5) &&
+						!gametype_files_read_game(variant_name + 5, &variant, &file_options, file_modes))
+					{
+						platform_log("network test: no game type file %s", variant_name + 5);
+						exit(2);
+					}
+#endif
 					platform_log("network test: game %d, %s", network_test.variant_index + 1, variant_name);
 					/* debug.network_test_score: a short game, to test the next */
 					if (network_test.score_to_win > 0)
 						variant.universal_variant.score_to_win = network_test.score_to_win;
 					player_ui_set_game_variant(&variant);
 #ifdef HALO_GAME_BROWSER
+					if (!strncmp(variant_name, "file:", 5))
+					{
+						player_ui_set_game_variant_options(&file_options);
+						player_ui_set_game_mode_options(file_modes);
+					}
 					/* (a game modes layer built-in: its PC options and further
 					options too, as choosing it in the menus gives them) */
 					{

@@ -259,7 +259,10 @@ void delta_layout_extended_sanitize(uint8_t *extended)
 	if (extended[DELTA_LAYOUT_OPTION_WEAPON_ORDER] > 2)
 		extended[DELTA_LAYOUT_OPTION_WEAPON_ORDER] = 0;
 	extended[DELTA_LAYOUT_OPTION_MELEE_DEMOTES] = extended[DELTA_LAYOUT_OPTION_MELEE_DEMOTES] != 0;
-	for (index = DELTA_LAYOUT_OPTION_MELEE_DEMOTES + 1; index < DELTA_LAYOUT_EXTENDED_SIZE; index++)
+	extended[DELTA_LAYOUT_OPTION_RESERVED_10] = 0;
+	extended[DELTA_LAYOUT_OPTION_FRAG_GRENADES] = ranged(extended[DELTA_LAYOUT_OPTION_FRAG_GRENADES], 0, 5, 0);
+	extended[DELTA_LAYOUT_OPTION_PLASMA_GRENADES] = ranged(extended[DELTA_LAYOUT_OPTION_PLASMA_GRENADES], 0, 5, 0);
+	for (index = DELTA_LAYOUT_OPTION_PLASMA_GRENADES + 1; index < DELTA_LAYOUT_EXTENDED_SIZE; index++)
 		extended[index] = 0;
 }
 

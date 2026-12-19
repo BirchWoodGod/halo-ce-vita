@@ -5332,7 +5332,7 @@ static short const host_page_fields[NUMBER_OF_HOST_PAGES][24] =
 	{
 		SERVER_GAMETYPE_WEAPON_SET, SERVER_GAMETYPE_LOADOUT, SERVER_GAMETYPE_PRIMARY_WEAPON,
 		SERVER_GAMETYPE_SECONDARY_WEAPON, SERVER_GAMETYPE_STARTING_EQUIPMENT, SERVER_GAMETYPE_MAP_WEAPONS,
-		SERVER_GAMETYPE_INFINITE_GRENADES, NONE
+		SERVER_GAMETYPE_INFINITE_GRENADES, SERVER_GAMETYPE_FRAG_GRENADES, SERVER_GAMETYPE_PLASMA_GRENADES, NONE
 	},
 	{
 		SERVER_GAMETYPE_VEHICLE_RESPAWN, SERVER_GAMETYPE_RED_VEHICLES, SERVER_GAMETYPE_RED_WARTHOG,
@@ -5374,7 +5374,8 @@ static long host_edit_value(short field)
 	if (host_setup.gametype.set[field])
 		return host_setup.gametype.values[field];
 	/* (the further options' settings: the base's own) */
-	if (field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE || field == SERVER_GAMETYPE_HEADHUNTER)
+	if (field == SERVER_GAMETYPE_MODE || field == SERVER_GAMETYPE_HARDCORE || field == SERVER_GAMETYPE_HEADHUNTER ||
+		field == SERVER_GAMETYPE_FRAG_GRENADES || field == SERVER_GAMETYPE_PLASMA_GRENADES)
 	{
 		return server_gametype_base_mode_value(PIN(host_setup.gametype.values[SERVER_GAMETYPE_BASE], 0,
 			server_builtin_count - 1), field);
@@ -5536,6 +5537,8 @@ static void host_edit_help(short field, wchar_t *text, short size)
 		{ SERVER_GAMETYPE_PRIMARY_WEAPON, L"Everyone spawns with this weapon." },
 		{ SERVER_GAMETYPE_SECONDARY_WEAPON, L"Everyone spawns with this second weapon." },
 		{ SERVER_GAMETYPE_MAP_WEAPONS, L"Weapons placed on the map." },
+		{ SERVER_GAMETYPE_FRAG_GRENADES, L"Frag grenades everyone spawns with." },
+		{ SERVER_GAMETYPE_PLASMA_GRENADES, L"Plasma grenades everyone spawns with." },
 		{ SERVER_GAMETYPE_RED_VEHICLES, L"Red's vehicles." },
 		{ SERVER_GAMETYPE_BLUE_VEHICLES, L"Blue's vehicles." },
 		{ SERVER_GAMETYPE_PLAYERS_ON_RADAR, L"Which players the motion tracker shows." },

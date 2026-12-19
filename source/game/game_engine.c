@@ -10651,6 +10651,21 @@ static void game_engine_shadowrun_slayer_loadout(
 	}
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port: the grenades of a kind a player spawns with: the gametype's own
+(its further options' starting grenades), up to what a player carries,
+else the count the game gave */
+static long game_engine_starting_grenade_count(
+	byte starting_grenades,
+	long count,
+	struct game_globals_grenade const *grenade)
+{
+	if (starting_grenades == _starting_grenades_game || starting_grenades >= NUMBER_OF_STARTING_GRENADES_VALUES)
+		return count;
+	return MIN(starting_grenades - 1, grenade->maximum_count);
+}
+#endif
+
 void game_engine_postspawn_player_update(
 	long player_index)
 {
@@ -10770,6 +10785,19 @@ void game_engine_postspawn_player_update(
 			starting_plasma_grenade_count = MIN(
 				starting_plasma_grenade_count,
 				plasma_grenade_count);
+#ifdef HALO_GAME_BROWSER
+			/* port: a gametype's FRAG GRENADES and PLASMA GRENADES, over the
+			player count's, the weapon set's and the map's (infinite grenades
+			then keep them from running out) */
+			starting_fragmentation_grenade_count = game_engine_starting_grenade_count(
+				game_mode_starting_grenades(_unit_grenade_human_fragmentation),
+				starting_fragmentation_grenade_count,
+				fragmentation_grenade);
+			starting_plasma_grenade_count = game_engine_starting_grenade_count(
+				game_mode_starting_grenades(_unit_grenade_covenant_plasma),
+				starting_plasma_grenade_count,
+				plasma_grenade);
+#endif
 			unit->unit.grenade_counts[
 				_unit_grenade_human_fragmentation] =
 				(char)starting_fragmentation_grenade_count;
