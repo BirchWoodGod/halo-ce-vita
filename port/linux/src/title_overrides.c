@@ -10,6 +10,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 */
 
 #include "title_overrides.h"
+#include "titles.h"
 #include "port_config.h"
 #include "platform.h"
 #include "opensauce_postprocess.h"
@@ -35,7 +36,7 @@ static const struct title_override title_overrides[] =
 	those effects out there. Anti-aliasing is off while the map's
 	post-processing is drawn. Remove this entry when game issue #3005 is
 	fixed. */
-	{ TITLE_SPV3 | TITLE_OPENSAUCE, TITLE_PLATFORM_ANY,
+	{ TITLE_HALO1, TITLE_CONTENT_SPV3 | TITLE_CONTENT_OPENSAUCE, TITLE_PLATFORM_ANY,
 	  TITLE_RENDERER_VULKAN | TITLE_RENDERER_D3D11 | TITLE_RENDERER_D3D12 | TITLE_RENDERER_BGFX_GL,
 	  "display.anti_aliasing", "off", "OFF",
 	  "the map's depth effects can't read multisampled depth on this renderer (#3005)",
@@ -77,10 +78,11 @@ const struct title_override *title_override_at(int index)
 	return index >= 0 && index < NUMBER_OF_TITLE_OVERRIDES ? &title_overrides[index] : NULL;
 }
 
-int title_override_matches(const struct title_override *entry, unsigned titles, unsigned platform,
+int title_override_matches(const struct title_override *entry, int title, unsigned content, unsigned platform,
 	unsigned renderer)
 {
-	return (entry->titles & titles) && (entry->platforms & platform) && (entry->renderers & renderer);
+	return (entry->title == TITLE_UNKNOWN || entry->title == title) && (!entry->content || (entry->content & content)) &&
+		(entry->platforms & platform) && (entry->renderers & renderer);
 }
 
 void title_overrides_update(const char *renderer_word)
@@ -89,20 +91,20 @@ void title_overrides_update(const char *renderer_word)
 	port_config.c keeps a pointer to) */
 	static int applied[NUMBER_OF_TITLE_OVERRIDES];
 	static char notes[NUMBER_OF_TITLE_OVERRIDES][64];
-	unsigned titles = title_overrides_titles_now(), renderer = title_renderer_of_word(renderer_word);
-	int index;
+	int title = title_current(), index;
+	unsigned content = title_overrides_content_now(), renderer = title_renderer_of_word(renderer_word);
 
 	for (index = 0; index < NUMBER_OF_TITLE_OVERRIDES; index++)
 	{
 		const struct title_override *entry = &title_overrides[index];
-		int wanted = title_override_matches(entry, titles, TITLE_PLATFORM_NOW, renderer) &&
+		int wanted = title_override_matches(entry, title, content, TITLE_PLATFORM_NOW, renderer) &&
 			(!entry->needed || entry->needed());
 
 		if (wanted)
 		{
 			/* (the title in the note: SPV3 by name, any other by its map) */
 			snprintf(notes[index], sizeof(notes[index]), "%s %s ON THIS RENDERER", entry->shown,
-				titles & TITLE_SPV3 ? "IN SPV3" : "FOR THIS MAP");
+				content & TITLE_CONTENT_SPV3 ? "IN SPV3" : "FOR THIS MAP");
 			if (!applied[index])
 			{
 				applied[index] = config_override(entry->key, entry->value, notes[index]);

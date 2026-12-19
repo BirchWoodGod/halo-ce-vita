@@ -2,16 +2,17 @@
 built on its own, its settings and the game's titles stood in for, and
 asked as the frames ask it (title_overrides_update).
 
-	title_overrides_test match <titles> <platform> <renderer word>
+	title_overrides_test match <title> <content> <platform> <renderer word>
 		the keys of the entries for them, "key=value" each, one line
-	title_overrides_test session <renderer word> <titles>,<drawn>...
+	title_overrides_test session <renderer word> <title>:<content>,<drawn>...
 		each frame's settings after title_overrides_update, one line a
 		frame: "anti_aliasing=<value in effect>|<note or ->"; then the
 		log's lines
 
-titles: "spv3", "opensauce", "spv3+opensauce" or "none"; platform:
-windows, linux, macos, android, freebsd; drawn: whether the map's
-post-processing is drawn (0 or 1). */
+title: a titles.h key ("halo1", "stubbs", "shadowrun"...); content:
+"spv3", "opensauce", "spv3+opensauce" or "none"; platform: windows, linux,
+macos, android, freebsd; drawn: whether the map's post-processing is
+drawn (0 or 1). */
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -19,10 +20,12 @@ post-processing is drawn (0 or 1). */
 #include <string.h>
 
 #include "title_overrides.h"
+#include "titles.h"
 
 /* ---------- stand-ins */
 
-static unsigned titles_now;
+static int title_now = TITLE_HALO1;
+static unsigned content_now;
 static int drawn_now;
 /* display.anti_aliasing: the player's, and an override's */
 static char player_value[32] = "msaa2x";
@@ -31,9 +34,14 @@ static const char *override_note;
 static int overridden;
 static char log_lines[4096];
 
-unsigned title_overrides_titles_now(void)
+int title_current(void)
 {
-	return titles_now;
+	return title_now;
+}
+
+unsigned title_overrides_content_now(void)
+{
+	return content_now;
 }
 
 int opensauce_postprocess_drawn(void)
@@ -78,15 +86,15 @@ void platform_log(const char *format, ...)
 
 /* ---------- the program */
 
-static unsigned titles_of(const char *text)
+static unsigned content_of(const char *text)
 {
-	unsigned titles = 0;
+	unsigned content = 0;
 
 	if (strstr(text, "spv3"))
-		titles |= TITLE_SPV3;
+		content |= TITLE_CONTENT_SPV3;
 	if (strstr(text, "opensauce"))
-		titles |= TITLE_OPENSAUCE;
-	return titles;
+		content |= TITLE_CONTENT_OPENSAUCE;
+	return content;
 }
 
 static unsigned platform_of(const char *text)
@@ -100,15 +108,15 @@ int main(int argc, char **argv)
 {
 	int index;
 
-	if (argc >= 5 && !strcmp(argv[1], "match"))
+	if (argc >= 6 && !strcmp(argv[1], "match"))
 	{
 		const struct title_override *entry;
 		int printed = 0;
 
 		for (index = 0; (entry = title_override_at(index)) != NULL; index++)
 		{
-			if (title_override_matches(entry, titles_of(argv[2]), platform_of(argv[3]),
-				title_renderer_of_word(argv[4])))
+			if (title_override_matches(entry, titles_from_key(argv[2]), content_of(argv[3]), platform_of(argv[4]),
+				title_renderer_of_word(argv[5])))
 				printf("%s%s=%s", printed++ ? " " : "", entry->key, entry->value);
 		}
 		printf("\n");
@@ -118,13 +126,15 @@ int main(int argc, char **argv)
 	{
 		for (index = 3; index < argc; index++)
 		{
-			char titles[64];
-			const char *comma = strchr(argv[index], ',');
+			char title[64];
+			const char *colon = strchr(argv[index], ':'), *comma = strchr(argv[index], ',');
 
-			snprintf(titles, sizeof(titles), "%.*s", comma ? (int)(comma - argv[index]) : (int)strlen(argv[index]),
-				argv[index]);
-			titles_now = titles_of(titles);
-			drawn_now = comma ? atoi(comma + 1) : 1;
+			if (!colon || !comma || comma < colon)
+				return 2;
+			snprintf(title, sizeof(title), "%.*s", (int)(colon - argv[index]), argv[index]);
+			title_now = titles_from_key(title);
+			content_now = content_of(colon + 1);
+			drawn_now = atoi(comma + 1);
 			title_overrides_update(argv[2]);
 			printf("anti_aliasing=%s|%s\n", overridden ? override_value : player_value,
 				overridden && override_note ? override_note : "-");

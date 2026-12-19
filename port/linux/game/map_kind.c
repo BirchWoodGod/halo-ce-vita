@@ -457,17 +457,18 @@ void map_kind_resource_miss(
 	}
 }
 
-/* the titles played now, for the settings a title needs different on a
-renderer (title_overrides.c): SPV3 while its mode is on, OpenSauce while a
-map with its header is open */
-unsigned title_overrides_titles_now(
+/* the content played now, for the settings a title needs different on a
+renderer (title_overrides.c; the title itself is titles.c's
+title_current): SPV3 while its mode is on, OpenSauce while a map with its
+header is open */
+unsigned title_overrides_content_now(
 	void)
 {
-	unsigned titles = 0;
+	unsigned content = 0;
 
 	if (map_kind_mode_on(MAP_KIND_SPV3))
-		titles |= TITLE_SPV3;
+		content |= TITLE_CONTENT_SPV3;
 	if (map_kind_is(MAP_KIND_OPENSAUCE))
-		titles |= TITLE_OPENSAUCE;
-	return titles;
+		content |= TITLE_CONTENT_OPENSAUCE;
+	return content;
 }
