@@ -2602,6 +2602,13 @@ static void gl_initialize(void)
 	xgpu_shader_cache_warm(program_adopt);
 	xgpu_gl_state_invalidate();
 	device.gl_ready = TRUE;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	{
+		void halo2_custom_fragment_install(void);
+
+		halo2_custom_fragment_install();
+	}
+#endif
 	/* display.stats_log's line: the driver's own text for the renderer */
 	stats_log_set_renderer((const char *)glGetString(GL_VENDOR), (const char *)glGetString(GL_RENDERER));
 #ifndef HALO_CONSOLE_NO_LIGHT_EFFECTS
@@ -9720,7 +9727,9 @@ static void halo2_custom_pair_set(const char *vertex_source, const char *fragmen
 extern void (*h2_materials_custom_program)(const char *vertex_source, const char *fragment_source,
 	const float *uniforms, int vec4_count);
 
-__attribute__((constructor)) static void halo2_custom_fragment_install(void)
+/* (installed once OpenGL is ready, never under bgfx: their callers take a
+NULL pointer as no device that can run them) */
+void halo2_custom_fragment_install(void)
 {
 	halo_custom_fragment_program = halo2_custom_fragment_set;
 	halo_custom_fragment_extra = halo2_custom_extra_set;
