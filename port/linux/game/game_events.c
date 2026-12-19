@@ -87,6 +87,14 @@ int delta_peer_player_platform(int player_index);
 /* network_distributed.c's: a player's round trip (milliseconds), NONE */
 long distributed_player_ping(short player_index);
 long game_engine_report_lines(struct browser_report_player *players, long maximum);
+#ifdef HALO_SERVER
+/* the dedicated server's combat log (port/linux/host/server_combat.c): told
+every shot, hit and kill too, whether Delta Stats records or not */
+void server_combat_damage(long object_index, long definition_index, long owner_player_index, long owner_object_index,
+	short category, int area_of_effect, int headshot, float amount, int killing);
+void server_combat_shots(long owner_object_index, long weapon_definition_index, short count);
+void server_combat_player_killed(long killing_player_index, long dead_player_index, int friendly_fire);
+#endif
 
 /* ---------- constants */
 
@@ -1107,6 +1115,10 @@ void game_events_damage(
 	long victim_player_index;
 	int dealer, taker;
 
+#ifdef HALO_SERVER
+	server_combat_damage(object_index, definition_index, owner_player_index, owner_object_index, category,
+		area_of_effect, headshot, amount, killing);
+#endif
 	if (!game_events.recording)
 		return;
 	if (killing)
@@ -1146,6 +1158,9 @@ void game_events_shots(
 {
 	int slot;
 
+#ifdef HALO_SERVER
+	server_combat_shots(owner_object_index, weapon_definition_index, count);
+#endif
 	if (!game_events.recording || count <= 0)
 		return;
 	slot = slot_of(player_of_object(owner_object_index));
@@ -1167,6 +1182,9 @@ void game_events_player_killed(
 	struct kill_context *context = &game_events.kill;
 	boolean have_context;
 
+#ifdef HALO_SERVER
+	server_combat_player_killed(killing_player_index, dead_player_index, friendly_fire);
+#endif
 	if (!game_events.recording || dead_player_index == NONE)
 		return;
 	dead = player_get(dead_player_index);

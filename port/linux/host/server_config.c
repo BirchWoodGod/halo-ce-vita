@@ -314,6 +314,10 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 	{ "welcome_everyone", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_WELCOME_EVERYONE",
 		"The welcome reaches every player: Custom Edition and OpenCE players too (ce_welcome and "
 		"opence_welcome_text take its place for theirs when set)" },
+	{ "combat_log", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_COMBAT_LOG",
+		"Write logs/combat.log: each kill, each player's minute, the server's refusals (private: it keeps addresses)" },
+	{ "combat_log_days", SERVER_FIELD_INTEGER, 0, 3650, "HALO_DEDICATED_COMBAT_LOG_DAYS",
+		"Days the combat log's files are kept (0: kept for ever)" },
 };
 
 /* ---------- private code */

@@ -32,7 +32,7 @@ enum
 	/* the files, at most */
 	SERVER_PLAYLIST_TEXT_SIZE = 8192,
 	SERVER_GAMETYPE_TEXT_SIZE = 4096,
-	SERVER_SETTINGS_TEXT_SIZE = 4096,
+	SERVER_SETTINGS_TEXT_SIZE = 8192,
 	/* a game type's title (its name in the game, 11 characters) with its end */
 	SERVER_GAMETYPE_TITLE_SIZE = 12,
 	/* a path in the data folder the settings name, with its end */
@@ -373,6 +373,10 @@ enum
 	ce_welcome and opence_welcome_text in its place for theirs when set
 	(port/linux/game/chat.h): off unless set */
 	SERVER_SETTING_WELCOME_EVERYONE,
+	/* the combat log (server_combat.h, server/docs/combat.md): written at
+	all (on unless set off), and the days its files are kept */
+	SERVER_SETTING_COMBAT_LOG,
+	SERVER_SETTING_COMBAT_LOG_DAYS,
 	SERVER_SETTINGS,
 	/* a game's players, at most (halo_port_limits.h's) */
 	SERVER_SETTINGS_MAXIMUM_PLAYERS = 128,

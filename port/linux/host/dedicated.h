@@ -91,6 +91,12 @@ void dedicated_server_set_name_filter(boolean name_filter);
 void dedicated_server_set_postgame_seconds(long seconds);
 void dedicated_server_set_skip_lobby(boolean skip_lobby);
 void dedicated_server_set_playlist_shuffle(boolean shuffle);
+#ifdef HALO_SERVER
+struct server_settings;
+/* the combat log's settings (server_combat.h) from the environment, else
+the settings file's (NULL: none), else their defaults */
+void dedicated_server_combat_settings(struct server_settings const *settings);
+#endif
 
 /* a playlist (a path in the data folder, "admin/playlists/x.txt") played
 from the next game, or at once in the lobby; from its first entry, or
