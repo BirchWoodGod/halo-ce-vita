@@ -530,6 +530,7 @@ static struct bitmap_data *h2_menu_texture_new(char const *name, unsigned short 
 {
 	struct bitmap_data *bitmap;
 	boolean made;
+	void *staged = NULL;
 
 	if (!width || !height || width > 2048 || height > 2048 || (width & (width - 1)) || (height & (height - 1)))
 		return NULL;
@@ -546,7 +547,14 @@ static struct bitmap_data *h2_menu_texture_new(char const *name, unsigned short 
 	bitmap->flags = FLAG(H2_MENU_BITMAP_POWER_OF_TWO_BIT) | (swizzled ? FLAG(H2_MENU_BITMAP_SWIZZLED_BIT) : 0);
 	bitmap->tag_index = NONE;
 	bitmap->cache_block_index = NONE;
-	bitmap->base_address = H2_XA(pixels);
+	/* (the pixels by an address a 32-bit field holds while they upload: a
+	copy in the mode's heap where they lie outside it, h2_heap.h) */
+	{
+		void *copy;
+
+		bitmap->base_address = (unsigned long)(__UINTPTR_TYPE__)h2_heap_address_for(pixels, (size_t)width * height * 4, &copy);
+		staged = copy;
+	}
 	/* (its memory the side blocks': on the Vita user RAM, outside the
 	memory window and the C heap - xbox_memory.c; the window on the PC
 	tiers) */
@@ -556,6 +564,8 @@ static struct bitmap_data *h2_menu_texture_new(char const *name, unsigned short 
 		rasterizer_bitmap_changed(bitmap);
 	platform_contiguous_side_end();
 	bitmap->base_address = XBOX_NULL;
+	if (staged)
+		h2_heap_free(staged);
 	if (!made)
 	{
 		free(bitmap);
