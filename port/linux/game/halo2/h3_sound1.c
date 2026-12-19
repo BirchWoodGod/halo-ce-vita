@@ -86,6 +86,9 @@ seen). HALO_H3_SOUND1_TEST="tick:cmd;..." starts sounds for tests.
 #include <xtl.h>
 #include <math.h>
 #include <pthread.h>
+/* (the 64-bit builds compile the units as strict C, which hides this one
+of the POSIX threads calls; the C library has it whatever the macros) */
+int pthread_mutexattr_settype(pthread_mutexattr_t *attributes, int kind);
 #include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
