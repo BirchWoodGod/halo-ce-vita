@@ -407,6 +407,12 @@ enum
 	SERVER_SETTING_FLAG_NO_SIGHT_ACTION,
 	SERVER_SETTING_FLAG_KILLS_PER_MINUTE_ACTION,
 	SERVER_SETTING_FLAG_BAN_MINUTES,
+	/* hits on teammates in a game that kick a player (server_conduct.h):
+	off unless set */
+	SERVER_SETTING_TEAM_DAMAGE_KICK,
+	/* names that are the server's refused at join (server_commands.c's
+	reserved names): on unless set off */
+	SERVER_SETTING_RESERVED_NAMES,
 	SERVER_SETTINGS,
 	/* a game's players, at most (halo_port_limits.h's) */
 	SERVER_SETTINGS_MAXIMUM_PLAYERS = 128,
@@ -419,6 +425,8 @@ enum
 	/* (conduct_rules.h's CONDUCT_MAXIMUM_BETRAYALS, CONDUCT_MAXIMUM_AFK_MINUTES) */
 	SERVER_SETTINGS_MAXIMUM_BETRAYAL_KICK = 100,
 	SERVER_SETTINGS_MAXIMUM_AFK_KICK_MINUTES = 120,
+	/* (conduct_rules.h's CONDUCT_MAXIMUM_TEAM_HITS) */
+	SERVER_SETTINGS_MAXIMUM_TEAM_DAMAGE_KICK = 1000,
 	/* a welcome's characters, at most (a reason's: command_line.h) */
 	SERVER_SETTINGS_WELCOME_SIZE = 128,
 	/* a Custom Edition welcome's characters, at most (its chat line's) */

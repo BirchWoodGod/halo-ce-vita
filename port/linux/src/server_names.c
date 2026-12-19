@@ -547,3 +547,54 @@ int server_names_blocked_text(const char *text)
 {
 	return server_names_list_blocked_text(names_list, text);
 }
+
+int server_names_has_word(const unsigned int *characters, int count, const char *word)
+{
+	char folded[NAMES_KEY_SIZE];
+	size_t length = 0;
+	size_t word_length = word ? strlen(word) : 0;
+	size_t index, start;
+	int character;
+
+	if (!characters || count <= 0 || !word_length)
+		return 0;
+	if (count > NAMES_MAXIMUM_CHARACTERS)
+		count = NAMES_MAXIMUM_CHARACTERS;
+	folded[0] = 0;
+	for (character = 0; character < count; character++)
+		fold_character(characters[character], folded, &length, sizeof(folded));
+	/* (a digit or sign before a letter: the letter it stands for; any other
+	character not a-z: a break between words) */
+	for (index = length; index-- > 0;)
+	{
+		char c = folded[index];
+
+		if (c >= 'a' && c <= 'z')
+			continue;
+		/* ("|" and "!" are bars around a word as often: never letters here) */
+		c = c == '|' || c == '!' ? ' ' : look_alike_letter(c);
+		if (c >= 'a' && c <= 'z' && index + 1 < length && folded[index + 1] >= 'a' && folded[index + 1] <= 'z')
+			folded[index] = c;
+		else
+			folded[index] = ' ';
+	}
+	for (start = 0; start < length;)
+	{
+		size_t end = start;
+
+		while (end < length && folded[end] != ' ')
+			end++;
+		if (end - start == word_length && !memcmp(folded + start, word, word_length))
+			return 1;
+		start = end + 1;
+	}
+	return 0;
+}
+
+int server_names_has_word_text(const char *text, const char *word)
+{
+	unsigned int characters[NAMES_MAXIMUM_CHARACTERS];
+	int count = decode_text(text, characters);
+
+	return server_names_has_word(characters, count, word);
+}
