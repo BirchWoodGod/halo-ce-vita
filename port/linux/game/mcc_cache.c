@@ -394,6 +394,8 @@ struct cache_file_tag_header *mcc_cache_tags_load(char const *name, void *header
 {
     struct mcc_runtime *runtime = &mcc_loaded_cache;
     struct mcc_cache_identity identity;
+    struct scenario *scenario;
+    void *thread_storage;
     unsigned char *raw = NULL;
     enum mcc_cache_status status;
     uint32_t package_checksum;
@@ -489,7 +491,11 @@ struct cache_file_tag_header *mcc_cache_tags_load(char const *name, void *header
     /* The cache header checksum feeds native save validation as well as the lobby. */
     memcpy((unsigned char *)header + 0x64, &package_checksum, 4);
     problem = "Not enough memory to prepare its scripts. Close other applications and try again.";
-    if (!mcc_script_threads_prepare()) goto failed;
+    thread_storage = mcc_script_threads_prepare();
+    if (!thread_storage) goto failed;
+    scenario = mcc_validation_tag_get(NULL, runtime->report.scenario_handle, SCENARIO_TAG);
+    problem = "Not enough game-state memory for this map's squads and platoons.";
+    if (!scenario || !mcc_checkpoint_prepare_encounters(&scenario->ai_encounters, thread_storage)) goto failed;
     mcc_loaded = TRUE;
     map_kind_mcc_loaded(cache_file_loaded_map_name());
     mcc_loading_stage(MCC_LOADING_SCENARIO);
