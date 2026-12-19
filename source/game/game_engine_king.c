@@ -191,6 +191,29 @@ real global_default_animation_values[4];
 
 static struct king_globals king_globals = { 0 };
 
+#ifdef HALO_GAME_BROWSER
+/* port: (a client) an OpenCE host's hills in play past the first, from the
+block of hills past its plain King state (its Multi-Hill King, its
+Headhunter's: opence_wire.h), each found here as the first is (find_hill).
+Our hosts play one hill: none */
+struct king_hill_shape
+{
+	long hill_id;
+	long point_count;
+	real_point3d points[MAXIMUM_HILL_POINTS];
+	real_point2d convex_hull[MAXIMUM_HILL_POINTS];
+	real_point3d center;
+	real top;
+	real bottom;
+};
+
+static struct
+{
+	long count;
+	struct king_hill_shape shapes[OPENCE_WIRE_KING_EXTRA_HILLS];
+} king_extra_hills;
+#endif
+
 #ifdef HALO_SERVER
 /* port: King of the Hill's scores (by team, a free-for-all's player its
 own) and its hill, as Custom Edition's clients are told them
@@ -254,12 +277,14 @@ static void king_engine_pregame_post_rasterize(
 	return;
 }
 
-static void king_engine_post_rasterize(
-	void)
+/* port: a hill's outline (king_engine_post_rasterize: the hill in play, and
+an OpenCE host's others) */
+static void king_draw_hill(
+	real_point3d const *hill_points,
+	long hill_point_count)
 {
 	struct game_globals *game_globals;
 	struct game_globals_multiplayer_information *multiplayer_information;
-	long hill_point_count;
 	long shader_index;
 	long point_index;
 	real hill_perimeter;
@@ -276,14 +301,13 @@ static void king_engine_post_rasterize(
 		struct game_globals_multiplayer_information);
 	hill_perimeter = 0.0f;
 	shader_index = multiplayer_information->hill_shader.index;
-	hill_point_count = king_globals.hill_point_count;
 
-	for (point_index = 0; point_index < king_globals.hill_point_count; point_index++)
+	for (point_index = 0; point_index < hill_point_count; point_index++)
 	{
 		hill_perimeter += distance3d(
-			&king_globals.hill_points[point_index],
-			&king_globals.hill_points[
-				point_index + 1 == king_globals.hill_point_count ? 0 : point_index + 1]);
+			&hill_points[point_index],
+			&hill_points[
+				point_index + 1 == hill_point_count ? 0 : point_index + 1]);
 	}
 
 	inverse_segment_count = (real)(1.0/floor(hill_perimeter + 0.5f));
@@ -297,17 +321,17 @@ static void king_engine_post_rasterize(
 		real_vector3d sides[2];
 		real_vector3d normal;
 		real edge_length = distance3d(
-			&king_globals.hill_points[point_index],
-			&king_globals.hill_points[
+			&hill_points[point_index],
+			&hill_points[
 				point_index + 1 == hill_point_count ? 0 : point_index + 1]);
 		real edge_end_u = (edge_length + accumulated_distance)*texels_per_unit;
 
 		accumulated_distance = edge_length + accumulated_distance;
 		csmemset(vertices, 0, sizeof(vertices));
-		vertices[1].position = king_globals.hill_points[point_index];
+		vertices[1].position = hill_points[point_index];
 		vertices[1].position.z += 0.8f;
-		vertices[0].position = king_globals.hill_points[point_index];
-		vertices[2].position = vertices[3].position = king_globals.hill_points[
+		vertices[0].position = hill_points[point_index];
+		vertices[2].position = vertices[3].position = hill_points[
 			point_index + 1 == hill_point_count ? 0 : point_index + 1];
 		vertices[2].position.z += 0.8f;
 
@@ -335,6 +359,27 @@ static void king_engine_post_rasterize(
 			1.0f/inverse_segment_count,
 			1.0f);
 	}
+
+	return;
+}
+
+static void king_engine_post_rasterize(
+	void)
+{
+	king_draw_hill(king_globals.hill_points, king_globals.hill_point_count);
+#ifdef HALO_GAME_BROWSER
+	/* port: and an OpenCE host's other hills (its Multi-Hill King, its
+	Headhunter's two) */
+	{
+		long hill_index;
+
+		for (hill_index = 0; hill_index < king_extra_hills.count; hill_index++)
+		{
+			if (king_extra_hills.shapes[hill_index].point_count > 0)
+				king_draw_hill(king_extra_hills.shapes[hill_index].points, king_extra_hills.shapes[hill_index].point_count);
+		}
+	}
+#endif
 
 	return;
 }
@@ -461,8 +506,12 @@ static boolean king_engine_initialize_for_new_map(
 
 	csmemset(&king_globals, 0, sizeof(king_globals));
 	king_engine_num_hills = 0;
-	/* port: (no Headhunter skulls carried or on the ground: headhunter.c) */
+	/* port: (no Headhunter skulls carried or on the ground: headhunter.c;
+	no other hills of a host's) */
 	headhunter_initialize_for_new_map();
+#ifdef HALO_GAME_BROWSER
+	csmemset(&king_extra_hills, 0, sizeof(king_extra_hills));
+#endif
 	for (flag_index = 0; flag_index < scenario->netgame_flags.count; flag_index++)
 	{
 		struct scenario_netgame_flag *flag = TAG_BLOCK_GET_ELEMENT(
@@ -940,11 +989,33 @@ static void king_engine_update(
 	{
 		console_printf(FALSE, "FAILED TO FIND HILL");
 	}
+#ifdef HALO_GAME_BROWSER
+	/* port: and an OpenCE host's other hills, each its goal after the first */
+	{
+		short hill_index;
+
+		for (hill_index = 0; hill_index < OPENCE_WIRE_KING_EXTRA_HILLS; hill_index++)
+		{
+			struct king_hill_shape const *shape = &king_extra_hills.shapes[hill_index];
+
+			if (hill_index < king_extra_hills.count && shape->point_count > 0)
+			{
+				real_point3d position = shape->center;
+
+				game_engine_set_goal_position(hill_index + 1, &position, 0.0f, headhunter_hill_nav_point(), NONE, NONE,
+					NONE);
+			}
+			else if (game_engine_get_goal_in_use(hill_index + 1))
+				game_engine_clear_goal_position(hill_index + 1);
+		}
+	}
+#endif
 	king_calculate_hill_state();
 #ifdef HALO_GAME_BROWSER
 	/* port: Headhunter's skulls (the host's: headhunter.c) */
 	if (headhunter_enabled())
 		headhunter_update();
+#endif
 
 	return;
 }
@@ -968,8 +1039,17 @@ static void point3d_to_point2d(
 	return;
 }
 
-static void find_hill(
-	void)
+/* port: find_hill's search for any hill: its points (the flags' convex
+hull), its hull in the plane, its middle, top and bottom; *point_count 0
+for none (and the rest left) */
+static void king_find_hill_shape(
+	long hill_id,
+	long *hill_point_count,
+	real_point3d *hill_points,
+	real_point2d *convex_hull,
+	real_point3d *hill_center,
+	real *hill_top,
+	real *hill_bottom)
 {
 	struct scenario *scenario = global_scenario_get();
 	long flag_indices[MAXIMUM_HILL_POINTS];
@@ -986,10 +1066,10 @@ static void find_hill(
 		0.0f,
 		0.0f,
 		_netgame_flag_hill,
-		(short)king_globals.hill_id,
+		(short)hill_id,
 		MAXIMUM_HILL_POINTS,
 		flag_indices);
-	king_globals.hill_point_count = point_count;
+	*hill_point_count = point_count;
 	if (point_count)
 	{
 		for (i = 0; i < point_count; i++)
@@ -1024,30 +1104,61 @@ static void find_hill(
 		hull_point_count = convex_hull2d(point_count, points2d, hull_indices);
 		for (i = 0; i < hull_point_count; i++)
 		{
-			king_globals.hill_points[i] = points[hull_indices[i]];
-			king_globals.convex_hull[i] = points2d[hull_indices[i]];
+			hill_points[i] = points[hull_indices[i]];
+			convex_hull[i] = points2d[hull_indices[i]];
 		}
-		king_globals.hill_point_count = hull_point_count;
+		*hill_point_count = hull_point_count;
 
-		minimum = king_globals.hill_points[0];
-		maximum = king_globals.hill_points[0];
+		minimum = hill_points[0];
+		maximum = hill_points[0];
 		for (i = 0; i < hull_point_count; i++)
 		{
-			minimum.x = MIN(minimum.x, king_globals.hill_points[i].x);
-			minimum.y = MIN(minimum.y, king_globals.hill_points[i].y);
-			minimum.z = MIN(minimum.z, king_globals.hill_points[i].z);
-			maximum.x = MAX(maximum.x, king_globals.hill_points[i].x);
-			maximum.y = MAX(maximum.y, king_globals.hill_points[i].y);
-			maximum.z = MAX(maximum.z, king_globals.hill_points[i].z);
+			minimum.x = MIN(minimum.x, hill_points[i].x);
+			minimum.y = MIN(minimum.y, hill_points[i].y);
+			minimum.z = MIN(minimum.z, hill_points[i].z);
+			maximum.x = MAX(maximum.x, hill_points[i].x);
+			maximum.y = MAX(maximum.y, hill_points[i].y);
+			maximum.z = MAX(maximum.z, hill_points[i].z);
 		}
-		king_globals.hill_bottom = minimum.z - 0.1f;
-		king_globals.hill_top = maximum.z + 0.8f;
-		king_globals.hill_center.x = (maximum.x + minimum.x)*0.5f;
-		king_globals.hill_center.y = (maximum.y + minimum.y)*0.5f;
-		king_globals.hill_center.z = (maximum.z + minimum.z)*0.5f;
+		*hill_bottom = minimum.z - 0.1f;
+		*hill_top = maximum.z + 0.8f;
+		hill_center->x = (maximum.x + minimum.x)*0.5f;
+		hill_center->y = (maximum.y + minimum.y)*0.5f;
+		hill_center->z = (maximum.z + minimum.z)*0.5f;
 	}
 
 	return;
+}
+
+static void find_hill(
+	void)
+{
+	king_find_hill_shape(king_globals.hill_id, &king_globals.hill_point_count, king_globals.hill_points,
+		king_globals.convex_hull, &king_globals.hill_center, &king_globals.hill_top, &king_globals.hill_bottom);
+
+	return;
+}
+
+/* port: whether a point is within a hill's outline, between its bottom and
+top (player_inside_hill's test, for any hill) */
+static boolean king_point_inside_hill(
+	real_point3d const *position,
+	long hill_point_count,
+	real_point2d const *convex_hull,
+	real hill_top,
+	real hill_bottom)
+{
+	boolean inside = FALSE;
+
+	if (position->z >= hill_bottom && position->z <= hill_top)
+	{
+		real_point2d point;
+
+		point.x = position->x;
+		point.y = position->y;
+		inside = convex_hull2d_test_point(hill_point_count, convex_hull, &point, 0.0f);
+	}
+	return inside;
 }
 
 static boolean player_inside_hill(
@@ -1064,17 +1175,20 @@ static boolean player_inside_hill(
 			struct unit_datum *unit = unit_get(player->unit_index);
 			real_point3d const *position = &unit->object.bounding_sphere_center;
 
-			if (position->z >= king_globals.hill_bottom && position->z <= king_globals.hill_top)
+			inside = king_point_inside_hill(position, king_globals.hill_point_count, king_globals.convex_hull,
+				king_globals.hill_top, king_globals.hill_bottom);
+#ifdef HALO_GAME_BROWSER
+			/* port: or one of an OpenCE host's others */
 			{
-				real_point2d point;
+				long hill_index;
 
-				point.x = position->x;
-				point.y = position->y;
-				inside = convex_hull2d_test_point(
-					king_globals.hill_point_count,
-					king_globals.convex_hull,
-					&point,
-					0.0f);
+				for (hill_index = 0; !inside && hill_index < king_extra_hills.count; hill_index++)
+				{
+					struct king_hill_shape const *shape = &king_extra_hills.shapes[hill_index];
+
+					inside = shape->point_count > 0 &&
+						king_point_inside_hill(position, shape->point_count, shape->convex_hull, shape->top, shape->bottom);
+				}
 			}
 #endif
 		}
@@ -1348,6 +1462,41 @@ long game_engine_king_write_network_state(
 	return sizeof(king_globals);
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port: (a client) an OpenCE host's other hills, from its block past the
+plain state of plain_size bytes (none without one), each found by its id as
+the first is; a hill already found is kept */
+static void king_read_extra_hills(
+	byte const *buffer,
+	long size,
+	long plain_size)
+{
+	struct opence_wire_king_hills hills;
+	long hill_index;
+
+	if (size == plain_size || opence_wire_king_state_plain(buffer, size, plain_size, &hills) != plain_size)
+		hills.count = 0;
+	for (hill_index = 0; hill_index < OPENCE_WIRE_KING_EXTRA_HILLS; hill_index++)
+	{
+		struct king_hill_shape *shape = &king_extra_hills.shapes[hill_index];
+
+		if (hill_index >= hills.count)
+		{
+			shape->point_count = 0;
+			shape->hill_id = NONE;
+			continue;
+		}
+		if (shape->point_count > 0 && shape->hill_id == hills.hill_ids[hill_index])
+			continue;
+		shape->hill_id = hills.hill_ids[hill_index];
+		shape->point_count = 0;
+		king_find_hill_shape(shape->hill_id, &shape->point_count, shape->points, shape->convex_hull, &shape->center,
+			&shape->top, &shape->bottom);
+	}
+	king_extra_hills.count = hills.count;
+}
+#endif
+
 /* a client: the sounds of a team's score passing from previous_score to
 score (the host's as king_engine_player_update plays them each tick) */
 static void king_client_score_sounds(
@@ -1409,15 +1558,21 @@ boolean game_engine_king_read_network_state(
 {
 	struct king_globals state;
 	long team_index;
+	long whole_size = size;
 #ifdef HALO_PORT_CONSOLE_LIMITS
 	long folded;
 #endif
 
 	/* (an OpenCE host's game of more than one hill: its block of hills past
-	the plain state is left; the plain part is read as ever) */
+	the plain state is read apart, the plain part as ever) */
 	size = king_network_state_plain_size(buffer, size);
 	if (size == NONE)
 		return FALSE;
+#ifdef HALO_GAME_BROWSER
+	king_read_extra_hills(buffer, whole_size, size);
+#else
+	(void)whole_size;
+#endif
 #ifdef HALO_PORT_CONSOLE_LIMITS
 	folded = game_engine_network_state_fold(buffer, size, &state, sizeof(state), king_network_state_fields,
 		KING_NETWORK_STATE_FIELDS, "king");
