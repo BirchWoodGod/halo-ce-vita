@@ -304,7 +304,8 @@ Authorization: Bearer chce_4f0c...e91a
 | `GET /v1/bans` | `sv_banlist` as JSON: `{"bans": [{"number": 1, "when": "2026-10-05 02:18:03", "id": "c382...", "players": "Player", "reason": "...", "until": 1791182883, "seconds_left": 1793}], "count": 1}`. `until` and `seconds_left` are `null` for a ban for ever. Then the shared lists' (`shared`, `shared_count`) and the shared bans file's (`file`: `{"number": "G3f9a01c2", "server": ..., "hwid": ..., "players": ..., "reason": ..., "when": ..., "until": ...}`, `file_count`, `file_on`). |
 | `GET /v1/mapcycle` | `sv_mapcycle` as JSON: the playlist's `entries` (`number`, `map`, `game_type`), the `entry` playing, `state`, and what a command `chosen` now or set `next` (or `null`). |
 | `GET /v1/maps` | `sv_maps` as JSON: `{"maps": ["beavercreek", ..., "wizard@cex"], "game_types": ["slayer", ...], "map_packs": {"wizard@cex": {"name": "Gothra", "pack": "Halo CE+ Xbox", "tag": "CE+X"}}}` (`map_packs` since map packs: the Xbox map packs' maps' names). |
-| `GET /v1/playlists`, `/v1/gametypes`, `/v1/settings`, `/v1/moderators`, `/v1/link` | `sv_playlists`, `sv_gametypes`, `sv_settings`, `sv_mod_list`, `sv_link_status` as JSON. |
+| `GET /v1/playlists`, `/v1/gametypes`, `/v1/settings`, `/v1/moderators`, `/v1/link`, `/v1/ban_lists` | `sv_playlists`, `sv_gametypes`, `sv_settings`, `sv_mod_list`, `sv_link_status`, `sv_ban_lists` as JSON. `/v1/moderators` needs the owner's role. |
+| `GET /v1/reports` | `sv_reports all` as JSON: players' reports, open and closed. Moderators and up. |
 | `POST /v1/query` with `{"command": "sv_playlist big"}` | A read command's JSON (`sv_playlist`, `sv_gametype`, ...). |
 | `POST /v1/file` with `{"kind": "playlist", "name": "big", "text": "..."}` | A playlist's (or, `"gametype"`, a game type's) file, saved whole, checked first: `{"ok", "output"}`. |
 | `GET /v1/audit` | The audit file's last 200 lines (JSON objects). |
