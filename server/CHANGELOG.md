@@ -29,6 +29,13 @@ gets "No server changes listed." Each version with release notes in
   refused, hits through walls from afar, more kills a minute than anyone
   makes), each written to the combat log and `cheaters.txt`. A flag does
   nothing more unless its rule is given an action (kick or ban).
+- Stricter checks of the hits clients report, each a setting and each off
+  by default: where a shot hit worked out by the server (no headshot the
+  impact doesn't bear out), each hit paid for by a shot the server saw,
+  each explosion on the path of a real projectile, hits outside the
+  player's aim refused, melee blows from behind judged by where the server
+  has the striker, and the hit rate and burst made tighter.
+  [docs/combat.md](docs/combat.md#stricter-checks-of-hit-reports)
 - `help` (and `sv_help`) lists the commands by task, with an example for
   each; `help maps` or `help kick` shows one part. `--help` is grouped the
   same way.

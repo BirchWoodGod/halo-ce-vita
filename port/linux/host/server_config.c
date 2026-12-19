@@ -374,6 +374,20 @@ const struct server_setting server_settings_table[SERVER_SETTINGS] =
 		"What a kills_per_minute flag does: 0 nothing, 1 kick, 2 ban" },
 	{ "flag_ban_minutes", SERVER_FIELD_INTEGER, 0, 525600, "HALO_DEDICATED_FLAG_BAN_MINUTES",
 		"How long a flag's ban lasts, in minutes (0: for ever)" },
+	{ "hit_region_check", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_HIT_REGION_CHECK",
+		"Take a reported hit's region and material (a headshot) from the server's own copy of the target" },
+	{ "hit_shot_check", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_HIT_SHOT_CHECK",
+		"Refuse a reported shot's hit unless the server saw that player fire a shot for it" },
+	{ "hit_report_rate_percent", SERVER_FIELD_INTEGER, 100, 400, "HALO_DEDICATED_HIT_REPORT_RATE_PERCENT",
+		"Percent of a weapon's fastest rate of fire a player's reported hits may come at (200: Halo's own)" },
+	{ "hit_report_burst_ms", SERVER_FIELD_INTEGER, 250, 3000, "HALO_DEDICATED_HIT_REPORT_BURST_MS",
+		"Milliseconds of fire a player's reported hits may come in one burst (3000: Halo's own)" },
+	{ "hit_aim_cone", SERVER_FIELD_INTEGER, 0, 90, "HALO_DEDICATED_HIT_AIM_CONE",
+		"Degrees off the shooter's aim, as the server had it, past which a reported shot's hit is refused (0: off)" },
+	{ "hit_explosion_check", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_HIT_EXPLOSION_CHECK",
+		"Refuse a reported explosion's hit unless it went off on the path of that player's projectile" },
+	{ "hit_melee_check", SERVER_FIELD_BOOLEAN, 0, 1, "HALO_DEDICATED_HIT_MELEE_CHECK",
+		"Judge a melee blow from behind by where the server has the striker, not where the client says" },
 };
 
 /* ---------- private code */

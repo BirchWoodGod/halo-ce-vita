@@ -102,6 +102,10 @@ long cinematic_start(void);
 long cinematic_start(void) { return 0; }
 long cinematic_stop(void);
 long cinematic_stop(void) { return 0; }
+long collision_model_instance_new(void);
+long collision_model_instance_new(void) { return 0; }
+long collision_model_test_vector(void);
+long collision_model_test_vector(void) { return 0; }
 long collision_test_vector(void);
 long collision_test_vector(void) { return 0; }
 long conduct_input_active(void);
@@ -204,6 +208,8 @@ long halo_cos(void);
 long halo_cos(void) { return 0; }
 long halo_sin(void);
 long halo_sin(void) { return 0; }
+long halo_tan(void);
+long halo_tan(void) { return 0; }
 long host_evidence_note(void);
 long host_evidence_note(void) { return 0; }
 long host_evidence_reset(void);

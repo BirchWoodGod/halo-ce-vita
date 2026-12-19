@@ -206,6 +206,28 @@ A rule's threshold leaves room for lag, a lost packet and the game's own
 rounding. A flag is evidence to look at, not proof: read the player's
 `kill` and `minute` lines around it before acting on it.
 
+## Stricter checks of hit reports
+
+A Legacy or Chupathingy client tells the server what its player hit, and
+the server checks each report before it deals the damage (the `refused`
+reasons in the `reports` line). These settings make the checks stricter.
+Each is off by default, so the server checks reports as it always has.
+Turn them on after a trial on your own server, and watch the refusals in
+`combat.log`. Nothing about them changes what goes over the network.
+
+| Setting | Off | On, it |
+| --- | --- | --- |
+| `hit_region_check` | `false` | Works out where a shot hit (head, body, a vehicle's part) from the server's own copy of the target, along the shot's line through the impact. A report that says head where the impact was the chest becomes a body shot. A line that misses the target keeps the client's part, but never a head |
+| `hit_shot_check` | `false` | Refuses a shot's hit (not a grenade's, an explosion's, a melee blow's or a vehicle's) unless the server saw that player fire a shot for it: each projectile pays for two hits. A hit that comes before its shot waits a third of a second for it (refused `shot`) |
+| `hit_report_rate_percent` | `200` | Lets a player's hits come at this percent of their weapon's fastest rate of fire, 100 to 400 (refused `rate`) |
+| `hit_report_burst_ms` | `3000` | Lets that many milliseconds of fire come in one burst, 250 to 3000 |
+| `hit_aim_cone` | `0` | Refuses a shot's hit whose impact is more than this many degrees off where the server had the player aiming since the shot, 1 to 90 (1.5 world units always allowed). Grenades, homing and lobbed projectiles are not checked (refused `aim`) |
+| `hit_explosion_check` | `false` | Refuses an explosion's hit unless it went off on the path of a projectile (a rocket, a grenade) the server had of that player's (refused `explosion`) |
+| `hit_melee_check` | `false` | Judges a melee blow from behind (an instant kill) from where the server has the striker, not where the client says they were |
+
+The server writes a line in `debug.txt` when it puts a hit's part or a
+melee blow right, and a count every 30 seconds.
+
 ## Settings
 
 Set in `admin/settings.toml` or by `sv_set` (each takes effect at once),
@@ -226,6 +248,9 @@ or in the environment (which wins):
 | `flag_kills_per_minute` | `HALO_DEDICATED_FLAG_KILLS_PER_MINUTE` | `15` |
 | `flag_<rule>_action` | `HALO_DEDICATED_FLAG_<RULE>_ACTION` | `0` (0 nothing, 1 kick, 2 ban) |
 | `flag_ban_minutes` | `HALO_DEDICATED_FLAG_BAN_MINUTES` | `0` (for good) |
+| `hit_region_check`, `hit_shot_check`, `hit_explosion_check`, `hit_melee_check` | `HALO_DEDICATED_HIT_REGION_CHECK`, `_SHOT_CHECK`, `_EXPLOSION_CHECK`, `_MELEE_CHECK` | `false` |
+| `hit_report_rate_percent`, `hit_report_burst_ms` | `HALO_DEDICATED_HIT_REPORT_RATE_PERCENT`, `_BURST_MS` | `200`, `3000` |
+| `hit_aim_cone` | `HALO_DEDICATED_HIT_AIM_CONE` | `0` (off; degrees, 1 to 90) |
 
 ## Its cost
 
