@@ -1,5 +1,5 @@
 # server-windows64_cc: $server-windows64_cc -MMD -MF $out.d $cflags -c $in -o $out
-# 1122 units, 20 sets of flags (tools/compile_flags.py)
+# 1121 units, 20 sets of flags (tools/compile_flags.py)
 
 flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -fno-omit-frame-pointer -ffp-contract=off -O2 -g -gcodeview -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_WINSOCK_DEPRECATED_NO_WARNINGS -D_CRT_NON_CONFORMING_SWPRINTFS -D_CRT_NON_CONFORMING_WCSTOK -DHALO_64BIT -DHALO_CUSTOM_EDITION -DHALO_MAP_LIST -DHALO_COMPRESSED_MAPS -DHALO_LUA -idirafter port\third_party\lua -DHALO_SERVER -march=x86-64 -fstack-protector-strong -DHALO_GAME_BROWSER -std=gnu11 -DHALO_LINUX_PLATFORM_LAYER -Wall -Wno-unused-function -Wno-unknown-pragmas -Wno-microsoft-anon-tag -Wno-pragma-pack -Wno-ignored-attributes -Wno-duplicate-decl-specifier -Wno-missing-braces -Wno-unused-variable -Wno-ignored-pragmas -Wno-microsoft-enum-forward-reference -Wno-language-extension-token -Werror=incompatible-pointer-types -Werror=int-to-pointer-cast -Werror=pointer-to-int-cast -Werror=void-pointer-to-int-cast -Werror=int-conversion -include port\windows\include\halo_windows_prefix.h -Iport\windows\include\posix -Iport\windows\include\crt -Iport\linux\src -Iport\windows\include -Iport\third_party\tomlc17 -Iport\third_party\expat -Iport\third_party\kcp -Iport\third_party\qrcodegen -Iport\third_party\monocypher -Iport\third_party\zlib -Iport\third_party\zstd\lib -Iport\third_party\opus\include -iquote port\linux\include -Isource -Isource/cseries -Ibuild/windows/third_party/SDL3-3.4.16/include -Iport\include\xdk
   build\server-windows64\generated\hud_hires_assets.c -> build\server-windows64\obj\build\server-windows64\generated\hud_hires_assets.o
@@ -693,7 +693,6 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\tag_validate.c -> build\server-windows64\obj\port\linux\game\tag_validate.o
   port\linux\game\tag_validate_report.c -> build\server-windows64\obj\port\linux\game\tag_validate_report.o
   port\linux\game\team_change.c -> build\server-windows64\obj\port\linux\game\team_change.o
-  port\linux\game\titles.c -> build\server-windows64\obj\port\linux\game\titles.o
   port\linux\game\touch_game.c -> build\server-windows64\obj\port\linux\game\touch_game.o
   port\linux\game\ui_map_list.c -> build\server-windows64\obj\port\linux\game\ui_map_list.o
   port\linux\game\view_dark.c -> build\server-windows64\obj\port\linux\game\view_dark.o
