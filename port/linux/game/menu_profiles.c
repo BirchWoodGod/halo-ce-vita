@@ -781,7 +781,7 @@ extern struct menu_screen_class const menu_profiles_screen;
 static void profiles_render(
 	void)
 {
-	short items, row;
+	short items, row, pass;
 	char text[96];
 
 	/* (the keyboard covers the screen while it's up) */
@@ -793,12 +793,17 @@ static void profiles_render(
 	items = pc_menu_profiles_items();
 	rows_scroll();
 	menu_profiles.rows_shown = (short)MIN(items - menu_profiles.first, MAXIMUM_ROWS);
+	/* (the row chosen drawn after the others, its frame on top: the rows
+	are 32 high and 30 apart, and the next row covered its bottom edge) */
+	for (pass = 0; pass < 2; pass++)
 	for (row = 0; row < menu_profiles.rows_shown; row++)
 	{
 		short item = (short)(menu_profiles.first + row);
 		boolean lit = item == pc_menu_profiles_chosen();
 		float top = ROW_Y + row * ROW_SPACING;
 
+		if (lit != (pass == 1))
+			continue;
 		menu_picture_in_widget(row ? "pc\\bitmaps\\list_item_bkd" : "pc\\bitmaps\\list_item_bkd_top", lit ? 1 : 0, ROW_X,
 			top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, COLOR_WHITE);
 		if (lit)
@@ -811,7 +816,7 @@ static void profiles_render(
 	and the Xbox's plasma over it) */
 	menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + PANEL_WIDTH, PANEL_Y + PANEL_HEIGHT,
 		COLOR_WHITE);
-	ui_overlay_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f, 8.0f, 0xFFFFFF08, (unsigned int)system_milliseconds());
+	menu_screens_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f);
 	card_render();
 	{
 		char const *const words[4] = { "create_new", "delete", "back", "select" };
