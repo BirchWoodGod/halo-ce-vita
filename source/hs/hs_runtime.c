@@ -5051,8 +5051,13 @@ void hs_runtime_dump_scripts_file(
 	char const *path)
 {
 	struct scenario *scenario = global_scenario_get();
+#if !defined(HALO_RELEASE)
 	FILE *h2_run_host_fopen(char const *path, char const *mode);
 	FILE *file = h2_run_host_fopen(path, "w");
+#else
+	/* (port: a release build has no test harness, h2_run.c) */
+	FILE *file = fopen(path, "w");
+#endif
 	long index;
 
 	for (index = 0; file && index < scenario->hs_scripts.count; index++)
