@@ -412,6 +412,7 @@ port/linux/game/voice_game.c                                        delta       
 port/linux/host/backtrace.c                                         server            server-host
 port/linux/host/ce_messages.c                                       server            server-host
 port/linux/host/ce_transport.c                                      server            server-host
+port/linux/host/combat_log.c                                        server            director
 port/linux/host/command_line.c                                      server            director
 port/linux/host/dedicated.c                                         server            director
 port/linux/host/gamespy_listing.c                                   server            server-host
@@ -419,6 +420,7 @@ port/linux/host/probe.c                                             server      
 port/linux/host/sdl_headless.c                                      server            server-host
 port/linux/host/server_admin.c                                      server            director
 port/linux/host/server_ce.c                                         server            director
+port/linux/host/server_combat.c                                     server            director
 port/linux/host/server_commands.c                                   server            director
 port/linux/host/server_conduct.c                                    server            director
 port/linux/host/server_config.c                                     server            director
@@ -636,6 +638,9 @@ port/windows/src/windows_crt.c                                      platform/win
 
 # server/platform/control_accounts.c
 server/platform/control_accounts.c                                  server            server-platform
+
+# server/platform/combat_log_file.c
+server/platform/combat_log_file.c                                   server            server-platform
 
 # server/platform/control_link.c
 server/platform/control_link.c                                      server            server-platform

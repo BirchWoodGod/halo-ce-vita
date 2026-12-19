@@ -5305,6 +5305,26 @@ static void distributed_write_player_record(
 	fclose(file);
 }
 
+/* (the host) a client machine's address as text, its real one (an internet
+play peer's), without its port, and an address as the server has it: for a
+dedicated server's private combat log alone (server_combat.c), never the
+log or anything shown */
+void network_distributed_machine_address(
+	long machine_index,
+	char *text,
+	long size)
+{
+	distributed_machine_address_text(machine_index, text, size);
+}
+
+void network_distributed_address_text(
+	unsigned long address,
+	char *text,
+	long size)
+{
+	distributed_address_text(address, text, size);
+}
+
 /* (the host) a player dropped for cheating: in CHEATERS_FILE, and banned
 (BANS_FILE) */
 static void distributed_log_cheater(
@@ -5530,6 +5550,8 @@ boolean network_distributed_banned(
 	char hashed[48];
 	char line[512];
 	char kept_hardware_id[40];
+	char const *matched = NULL;
+	long line_number = 0;
 	FILE *file;
 	boolean banned = FALSE;
 
@@ -5555,6 +5577,7 @@ boolean network_distributed_banned(
 		size_t hashed_length = csstrlen(hashed);
 		size_t hardware_id_length = csstrlen(kept_hardware_id);
 
+		line_number++;
 		/* (not a comment, nor a ban for a while that is over) */
 		if (!distributed_ban_line(line) || (until && (unsigned long)time(NULL) >= until))
 			continue;
@@ -5565,12 +5588,14 @@ boolean network_distributed_banned(
 				ip[3 + length] == ' ' || ip[3 + length] == 0))
 		{
 			banned = TRUE;
+			matched = "address";
 		}
 		if (hashed_length && ip && !strncmp(ip + 3, hashed, hashed_length) &&
 			(ip[3 + hashed_length] == '\t' || ip[3 + hashed_length] == '\n' || ip[3 + hashed_length] == '\r' ||
 				ip[3 + hashed_length] == ' ' || ip[3 + hashed_length] == 0))
 		{
 			banned = TRUE;
+			matched = "address";
 		}
 		/* (or the whole hardware id) */
 		if (hardware_id_length && hwid && !strncmp(hwid + 5, kept_hardware_id, hardware_id_length) &&
@@ -5579,6 +5604,18 @@ boolean network_distributed_banned(
 				hwid[5 + hardware_id_length] == 0))
 		{
 			banned = TRUE;
+			matched = matched ? "address and hardware id" : "hardware id";
+		}
+		/* (which ban it was, for the host's log: the line, its players and
+		its reason, never the address) */
+		if (banned)
+		{
+			char players[64], reason[96];
+
+			distributed_ban_field(line, "players=", players, sizeof(players));
+			distributed_ban_field(line, "reason=", reason, sizeof(reason));
+			error(_error_log, "bans.txt line %ld matches by %s (players %s, reason %s)", line_number, matched,
+				players[0] ? players : "-", reason[0] ? reason : "-");
 		}
 	}
 	fclose(file);

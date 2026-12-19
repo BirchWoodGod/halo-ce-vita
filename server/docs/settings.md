@@ -52,6 +52,8 @@ the file.
 | `HALO_DEDICATED_CE_JOINS` | `false` | `true`: answer Halo Custom Edition 1.0.10 join attempts on the GameSpy port ([below](#custom-edition-join-attempts)); needs `gamespy_listing`. |
 | `HALO_DEDICATED_CE_WELCOME` | a line about cross-play | The chat line each Custom Edition player gets once, a minute into their first game (`ce_welcome`, up to 255 characters). Set but empty: none. |
 | `HALO_DEDICATED_BETRAYAL_KICK` | `0` | Betrayals (teammates killed) in one game that kick a player, 1 to 100; they are warned one short of it, and a second such kick within 24 hours bans them for 30 minutes ([moderation.md](moderation.md#betrayal-and-afk-limits)). `0`: off. `sv_set betrayal_kick 3` sets it while the server runs. |
+| `HALO_DEDICATED_COMBAT_LOG` | `true` | Write `logs/combat.log`: each kill, each player's minute, and the hits the server refused ([combat.md](combat.md)). It keeps players' addresses: keep it private. `false`: none (`combat_log`). |
+| `HALO_DEDICATED_COMBAT_LOG_DAYS` | `90` | Days each day's combat log is kept, 0 to 3650 (`combat_log_days`; 0: for ever). |
 | `HALO_DEDICATED_AFK_KICK_MINUTES` | `0` | Minutes without input in a game in progress that kick a player, 1 to 120, warned 30 seconds before; never in the lobby or the carnage report, never a moderator ([moderation.md](moderation.md#betrayal-and-afk-limits)). `0`: off (`afk_kick_minutes`). |
 | `HALO_DEDICATED_KEEP_PARTIES_TOGETHER` | `false` | `true`: in team games, Chupathingy players in one party go to one team where the teams stay within one player of each other: in the lobby (a member moved, or traded with a player in no party), and a late joiner before they spawn. Players can still change team in the lobby afterwards. `false` places them as the Xbox did (`keep_parties_together`; [docs/delta/peer.md](../../docs/delta/peer.md#party-teams)). |
 | `HALO_DEDICATED_COMMANDS` | (none) | A file of [commands](admin.md#startup-commands) in the data folder, run once the server first hosts. |
@@ -72,7 +74,7 @@ The settings file's keys (`sv_settings` lists them, with where each value
 comes from): `name`, `maximum_players`, `minimum_players`, `idle_limit`,
 `public` (from the next start), `name_filter`, `chat`, `chat_filter`,
 `welcome`, `postgame_seconds`, `skip_lobby`, `chat_cooldown`, `team_change`
-(0 off, 1 balanced, 2 allow), `team_change_margin`, `playlist_shuffle`, `chat_legacy`, `gamespy_listing`, `gamespy_port`, `ce_joins`, `allow_player_names`, `allow_follow_camera`, `max_machines_per_address`, `betrayal_kick`, `afk_kick_minutes`, `keep_parties_together`, `late_join_hold`, `ban_share`, `voice`, `voice_team`, `voice_proximity`, `voice_everyone`, `voice_party`, `voice_lobby`, `voice_range`, `voice_kbps`, `opence_welcome`, `opence_welcome_text`, `welcome_everyone`, `air_turn_aim`, `opensauce_maps`, `enemy_vehicle_entry`, `enemy_vehicle_entry_override_gametype`, `join_history`, `join_history_days`, and the playlist
+(0 off, 1 balanced, 2 allow), `team_change_margin`, `playlist_shuffle`, `chat_legacy`, `gamespy_listing`, `gamespy_port`, `ce_joins`, `allow_player_names`, `allow_follow_camera`, `max_machines_per_address`, `betrayal_kick`, `afk_kick_minutes`, `keep_parties_together`, `late_join_hold`, `ban_share`, `voice`, `voice_team`, `voice_proximity`, `voice_everyone`, `voice_party`, `voice_lobby`, `voice_range`, `voice_kbps`, `opence_welcome`, `opence_welcome_text`, `welcome_everyone`, `air_turn_aim`, `opensauce_maps`, `enemy_vehicle_entry`, `enemy_vehicle_entry_override_gametype`, `join_history`, `join_history_days`, `combat_log`, `combat_log_days`, and the playlist
 `sv_playlist_use` chose. `sv_set welcome Hello and welcome` takes
 the rest of the line as the value (quotes optional).
 
@@ -122,8 +124,10 @@ looks at each player's name as they join and whenever it changes, and a
 player whose name is blocked is sent a warning, "That name isn't allowed
 here. Pick another and rejoin.", which a Chupathingy game shows, and is
 kicked three seconds later (at once if their game cannot show it), as
-`sv_kick` kicks. They may rejoin under another name. The log and the audit
-file say "kicked player 3: blocked name", never the name or the address.
+`sv_kick` kicks. They may rejoin under another name. The log says "kicked
+player 3: blocked name", never the name or the address; the audit file,
+which is private, names them ("player 3 (name)"), so a moderator can find
+them again.
 
 The names are `blocked_names.txt` in the data folder, which the server's
 download and its container's deploy scripts include: the same list the
@@ -362,7 +366,10 @@ playlist it cannot read; `2` an argument it does not know, or no playlist
 
 ## The files it writes
 
-In the data folder: `logs/debug.txt` (its log; `HALO_LOG_ROOT` puts `logs/` elsewhere, and `HALO_CACHE_ROOT` the cache, `/data/cache` in the Docker image), `bans.txt` (its bans, read on
+In the data folder: `logs/debug.txt` (its log; `HALO_LOG_ROOT` puts `logs/` elsewhere, and `HALO_CACHE_ROOT` the cache, `/data/cache` in the Docker image), `logs/combat.log` and the
+days before it (`logs/combat-YYYY-MM-DD.log`: each kill and each player's
+minute, with their addresses, kept 90 days: [combat.md](combat.md)),
+`bans.txt` (its bans, read on
 every join: [admin.md](admin.md#bans)), `cheaters.txt` (players dropped for
 cheating), `control_credentials.txt` (the control API's credentials, its tokens' hashes,
 once the API is turned on), `control_accounts.txt` (the control panel's

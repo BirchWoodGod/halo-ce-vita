@@ -86,7 +86,9 @@ HALO_DEDICATED=playlists/free_for_all.txt HALO_DEDICATED_NAME="My Server" \
 ```
 
 Leave it running. Ctrl+C stops it. The log is `logs/debug.txt` in the data
-folder. To keep it running after you log out, use Docker or the systemd
+folder. Beside it, `logs/combat.log` records each kill, for checking a
+report of cheating ([The combat log](combat.md)). It keeps players'
+addresses, so keep the folder private. To keep it running after you log out, use Docker or the systemd
 service in [Docker and systemd](docker.md).
 
 ## Windows

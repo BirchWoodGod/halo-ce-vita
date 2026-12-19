@@ -76,6 +76,9 @@ void opensauce_maps_set_online_hosting(int on);
 int opensauce_maps_online_hosting(void);
 boolean host_rules_host_air_turn_aim(void);
 #ifdef HALO_SERVER
+/* (the combat log's, server_combat.h) */
+#include "combat_log.h"
+#include "server_combat.h"
 /* (the shared ban lists', server_bans.h) */
 int server_bans_sharing(void);
 void server_bans_set_sharing(int sharing);
@@ -1771,6 +1774,10 @@ static void setting_now(
 		snprintf(text, (size_t)size, "%s", server_identity_join_history() ? "true" : "false");
 		break;
 	case SERVER_SETTING_JOIN_HISTORY_DAYS: snprintf(text, (size_t)size, "%ld", server_identity_join_history_days()); break;
+	case SERVER_SETTING_COMBAT_LOG:
+		snprintf(text, (size_t)size, "%s", combat_log_settings_get()->enabled ? "true" : "false");
+		break;
+	case SERVER_SETTING_COMBAT_LOG_DAYS: snprintf(text, (size_t)size, "%d", server_combat_keep_days()); break;
 #endif
 	case SERVER_SETTING_LATE_JOIN_HOLD:
 		snprintf(text, (size_t)size, "%s", host_rules_host_late_join_hold() ? "true" : "false");
@@ -1837,6 +1844,7 @@ static boolean setting_applies_now(
 		setting == SERVER_SETTING_WELCOME_EVERYONE ||
 		setting == SERVER_SETTING_JOIN_HISTORY || setting == SERVER_SETTING_JOIN_HISTORY_DAYS ||
 		setting == SERVER_SETTING_AIR_TURN_AIM ||
+		(setting == SERVER_SETTING_COMBAT_LOG || setting == SERVER_SETTING_COMBAT_LOG_DAYS) ||
 		(setting >= SERVER_SETTING_VOICE && setting <= SERVER_SETTING_VOICE_KBPS);
 }
 
@@ -1956,7 +1964,7 @@ boolean server_admin_set(
 				"afk_kick_minutes, ce_welcome, keep_parties_together, late_join_hold, ban_share, voice, voice_team, "
 				"voice_proximity, voice_everyone, voice_party, voice_lobby, voice_range, voice_kbps, opence_welcome, "
 				"opence_welcome_text, air_turn_aim, opensauce_maps, welcome_everyone, join_history, "
-				"join_history_days)\n");
+				"join_history_days, combat_log, combat_log_days)\n");
 		return FALSE;
 	}
 	environment = environment_value((short)setting);
@@ -2062,6 +2070,16 @@ boolean server_admin_set(
 		break;
 	case SERVER_SETTING_JOIN_HISTORY_DAYS:
 		server_identity_set_join_history(server_identity_join_history(), change.values[setting]);
+		break;
+	default:
+		/* (the combat log's: all of them again, from the file just written) */
+		if (setting == SERVER_SETTING_COMBAT_LOG || setting == SERVER_SETTING_COMBAT_LOG_DAYS)
+		{
+			static struct server_settings saved;
+
+			if (server_admin_read_settings(&saved))
+				dedicated_server_combat_settings(&saved);
+		}
 		break;
 #endif
 	case SERVER_SETTING_LATE_JOIN_HOLD: host_rules_set_late_join_hold(change.values[setting] ? TRUE : FALSE); break;

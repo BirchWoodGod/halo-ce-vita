@@ -80,6 +80,10 @@ played instead of HALO_DEDICATED's until HALO_DEDICATED is changed.
 #include "command_line.h"
 #include "server_admin.h"
 #include "server_conduct.h"
+#ifdef HALO_SERVER
+#include "combat_log.h"
+#include "server_combat.h"
+#endif
 #include "server_config.h"
 #include "server_matchmaking.h"
 #include "voice_game.h"
@@ -411,6 +415,25 @@ static boolean setting_flag(
 		return settings->values[setting] ? TRUE : FALSE;
 	return default_value;
 }
+
+#ifdef HALO_SERVER
+void dedicated_server_combat_settings(
+	struct server_settings const *settings)
+{
+	static struct server_settings none;
+	struct combat_log_settings combat;
+	long days;
+
+	if (!settings)
+		settings = &none;
+	/* (each the environment's, else the settings file's, else its default:
+	the log on, its files kept 90 days) */
+	combat_log_default_settings(&combat);
+	combat.enabled = setting_flag("HALO_DEDICATED_COMBAT_LOG", settings, SERVER_SETTING_COMBAT_LOG, TRUE);
+	days = setting_number("HALO_DEDICATED_COMBAT_LOG_DAYS", settings, SERVER_SETTING_COMBAT_LOG_DAYS, 90);
+	server_combat_configure(&combat, (int)PIN(days, 0, 3650));
+}
+#endif
 
 static void initialize(
 	void)
@@ -804,6 +827,14 @@ static void initialize(
 		else
 			error(_error_silent, "dedicated: no limit on the machines from one internet address");
 	}
+#ifdef HALO_SERVER
+	/* the combat log (server_combat.h): on unless set off */
+	dedicated_server_combat_settings(&settings);
+	if (!combat_log_settings_get()->enabled)
+		error(_error_silent, "dedicated: no combat log (combat_log is off)");
+	else
+		error(_error_silent, "dedicated: combat log on (logs/combat.log, kept %d days)", server_combat_keep_days());
+#endif
 	/* the betrayal and AFK limits (server_conduct.h): off unless set */
 	{
 		long betrayals = setting_number("HALO_DEDICATED_BETRAYAL_KICK", &settings, SERVER_SETTING_BETRAYAL_KICK, 0);

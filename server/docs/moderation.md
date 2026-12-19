@@ -261,6 +261,13 @@ Players sharing an address (a household, a dorm, a carrier NAT) show up
 together. Treat a shared address as a lead, and the hardware ID as the
 stronger match.
 
+### The combat log
+
+The server writes each kill and each player's minute to `logs/combat.log`:
+the weapon, the distance, the time to kill, the shots and hits, the aim
+just before. When a player is reported for cheating, their lines show what
+the server saw. [combat.md](combat.md) has the lines and their settings.
+
 ### Betrayal and AFK limits
 
 Two limits a server can turn on, both off unless set (Halo's own rules

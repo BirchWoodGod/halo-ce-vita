@@ -413,6 +413,12 @@ static struct distributed_damage_event damage_events[MAXIMUM_DAMAGE_EVENTS_PER_T
 static short damage_event_count;
 /* ... dealing a client's report */
 static boolean damage_dealing_report;
+/* ... why the last report was refused (distributed_report_valid), and its
+line of sight: not looked at (NONE), blocked and refused (0), blocked and
+taken (1), clear or undecided (2), at the distance; for the combat log */
+static char const *damage_report_refusal;
+static short damage_report_sight;
+static real damage_report_sight_distance;
 /* ... each player's weapons of late, and hits left (in the host's tables,
 damage_host, below) */
 struct damage_player
@@ -899,6 +905,21 @@ void network_damage_host_kill_for_player(
 
 /* whether a client replaying the host's killing blow leaves out its
 players' screen effects (which came as their own) */
+/* (the host) whether the damage being dealt is a client's report of its own
+hit (network_damage_handle_reports), for the dedicated server's combat log */
+boolean network_damage_dealing_report(
+	void)
+{
+	return damage_dealing_report;
+}
+
+#ifdef HALO_SERVER
+/* the dedicated server's combat log (port/linux/host/server_combat.c): each
+client hit report, taken or refused (and why), and its line of sight */
+void server_combat_report(long machine_index, short player_index, long damage_definition_index, long target_object_index,
+	int accepted, char const *refusal, short sight, float sight_distance);
+#endif
+
 boolean network_damage_replaying_kill(
 	void)
 {
@@ -2547,6 +2568,9 @@ at the target in each, and what hits at a point within its reach of where
 the host had the player since it was fired; and area damage or not as the
 game deals it, an explosion's direction and scale from the epicenter to the
 target. */
+/* (a report refused, and why: the server's combat log, server_combat.h) */
+#define REPORT_REFUSED(reason) do { damage_report_refusal = (reason); return FALSE; } while (0)
+
 static boolean distributed_report_valid(
 	long machine_index,
 	struct distributed_hit_report const *report,
@@ -2574,18 +2598,18 @@ static boolean distributed_report_valid(
 	if (player_index == NO_PLAYER || player_index >= MAXIMUM_TRACKED_PLAYERS ||
 		!(player = distributed_player(player_index)) || !distributed_machine_has_player(machine_index, player_index))
 	{
-		return FALSE;
+		REPORT_REFUSED("player");
 	}
 	/* one of the host's objects (the index whole: identifier 0 is any
 	object at the index) */
 	if (!distributed_object_index_valid(report->object_index))
-		return FALSE;
+		REPORT_REFUSED("target");
 	target = (struct object_datum *)object_try_and_get_and_verify_type(report->object_index,
 		_object_mask_biped | _object_mask_vehicle | _object_mask_weapon | _object_mask_equipment);
 	if (!target && static_target(report->object_index))
 		target = object_get(report->object_index);
 	if (!target || !tag_index_is_group(report->damage.definition_index, DAMAGE_EFFECT_DEFINITION_TAG))
-		return FALSE;
+		REPORT_REFUSED("target");
 	/* numbers the game can take */
 	if (!distributed_damage_numbers_valid(&report->damage) ||
 		!distributed_point_valid(&report->target_position, REPORT_WORLD_BOUND) ||
@@ -2593,7 +2617,7 @@ static boolean distributed_report_valid(
 		!distributed_damage_indices_valid(report->object_index, report->node_index, report->region_index,
 			report->material_index))
 	{
-		return FALSE;
+		REPORT_REFUSED("numbers");
 	}
 	/* made at a tick of the host's not later than now nor long before (one
 	held back is refused, as a burst after the network was lost is), and
@@ -2614,14 +2638,14 @@ static boolean distributed_report_valid(
 				logged = TRUE;
 			}
 		}
-		return FALSE;
+		REPORT_REFUSED("stamp");
 	}
 	ticks = MIN(now - report->host_time + TARGET_HISTORY_SLACK_TICKS, TARGET_HISTORY_TICKS - 1);
 	/* damage that player could deal, and how they deal it */
 	rate = distributed_player_deals(player_index, report->damage.definition_index, &kinds, &fired_reach,
 		&grenade_type);
 	if (rate <= 0.0f)
-		return FALSE;
+		REPORT_REFUSED("weapon");
 	/* ... of its shape: at a point, else a melee blow, else a collision; and
 	area damage as the game deals it (the report's only when the damage is
 	dealt both ways) */
@@ -2648,19 +2672,19 @@ static boolean distributed_report_valid(
 	}
 	else
 	{
-		return FALSE;
+		REPORT_REFUSED("shape");
 	}
 	/* ... no harder than it can be (all of it, but an airborne melee
 	blow's) */
 	if (!(report->damage.scale >= 0.0f && report->damage.scale <= (melee ? REPORT_MAXIMUM_MELEE_SCALE : 1.0f)))
-		return FALSE;
+		REPORT_REFUSED("scale");
 	/* the origin at the target (an explosion's within its reach) */
 	definition = damage_effect_definition_get(report->damage.definition_index);
 	reach = target->object.bounding_sphere_radius + REPORT_IMPACT_TOLERANCE;
 	if (area)
 		reach += definition->cutoff_radius;
 	if (!(distributed_distance_squared(&report->damage.origin, &report->target_position) <= reach * reach))
-		return FALSE;
+		REPORT_REFUSED("origin");
 	/* what only a grenade of theirs deals, from one the host saw them throw
 	that has not gone off: its explosion once (the explosion's other objects
 	that tick come free, distributed_report_paid, and its other damage takes
@@ -2670,13 +2694,13 @@ static boolean distributed_report_valid(
 	{
 		throw_index = distributed_grenade_throw(player_index, grenade_type);
 		if (throw_index == NONE)
-			return FALSE;
+			REPORT_REFUSED("grenade");
 	}
 	/* no more than the weapon fires */
 	if (!distributed_report_paid(player_index, report, rate, area && !melee && !collision,
 		definition->cutoff_radius > 0.0f))
 	{
-		return FALSE;
+		REPORT_REFUSED("rate");
 	}
 	/* (the grenade gone off: its throw spent) */
 	if (throw_index != NONE && area && !melee && !collision)
@@ -2687,12 +2711,12 @@ static boolean distributed_report_valid(
 	if (melee && (!distributed_player_was_near(player_index, &report->damage.epicenter, ticks) ||
 		!distributed_player_was_near(player_index, &report->damage.origin, ticks)))
 	{
-		return FALSE;
+		REPORT_REFUSED("melee");
 	}
 	if (collision && !distributed_player_drove_into(player_index, &report->damage.epicenter, &report->target_position,
 		target->object.bounding_sphere_radius, ticks))
 	{
-		return FALSE;
+		REPORT_REFUSED("collision");
 	}
 	/* what hits at a point (a shot, an explosion) within its reach of where
 	the host had the player since it was fired, where the tags bound that
@@ -2701,14 +2725,14 @@ static boolean distributed_report_valid(
 		!distributed_player_could_fire(machine_index, player_index, &report->damage.origin, &fired_reach,
 			report->host_time))
 	{
-		return FALSE;
+		REPORT_REFUSED("reach");
 	}
 	/* the target about where the host had it when the shooter saw it: a
 	player's unit or vehicle as far back as the report was made, else (what
 	no player has) about where it is */
 	seen = distributed_target_seen(report->object_index, &report->target_position, ticks);
 	if (seen == FALSE)
-		return FALSE;
+		REPORT_REFUSED("target_position");
 	if (seen == NONE)
 	{
 		real_point3d origin;
@@ -2721,7 +2745,7 @@ static boolean distributed_report_valid(
 		tolerance = REPORT_TARGET_TOLERANCE + REPORT_TARGET_LEAD_TICKS *
 			(real)sqrt(velocity.i * velocity.i + velocity.j * velocity.j + velocity.k * velocity.k);
 		if (!(distributed_distance_squared(&report->target_position, &origin) <= tolerance * tolerance))
-			return FALSE;
+			REPORT_REFUSED("target_position");
 	}
 	/* a line of sight to the target where the shooter saw it: a shot's
 	from the shooter, an explosion's from its epicenter (not a melee blow's
@@ -2736,6 +2760,9 @@ static boolean distributed_report_valid(
 		int clear = distributed_report_in_sight(player_index, report, target, definition, &fired_reach, area,
 			&sight_distance, &window);
 		enum line_of_sight_verdict verdict = line_of_sight_verdict(clear, damage_line_of_sight_enforced);
+
+		damage_report_sight = verdict == _line_of_sight_refuse ? 0 : verdict == _line_of_sight_take_and_log ? 1 : 2;
+		damage_report_sight_distance = sight_distance;
 
 		/* (the automated tests', debug.network_test: every hit's line, with
 		the ticks the shooter was rewound to) */
@@ -2757,7 +2784,7 @@ static boolean distributed_report_valid(
 		if (verdict == _line_of_sight_refuse)
 		{
 			damage_report_refused_line_of_sight = TRUE;
-			return FALSE;
+			REPORT_REFUSED("line_of_sight");
 		}
 		if (verdict == _line_of_sight_take_and_log)
 			damage_line_of_sight_logged++;
@@ -2765,7 +2792,7 @@ static boolean distributed_report_valid(
 	/* the damage as the host deals it: what a client's hit can be, from the
 	player's own */
 	if (!distributed_damage_to_data(&report->damage, damage))
-		return FALSE;
+		REPORT_REFUSED("numbers");
 	damage->flags &= REPORT_DAMAGE_FLAGS;
 	SET_FLAG(damage->flags, _damage_area_of_effect_bit, area);
 	/* ... an explosion's direction and scale as the game gives them
@@ -2861,6 +2888,9 @@ void network_damage_handle_reports(
 			}
 		}
 		damage_report_refused_line_of_sight = FALSE;
+		damage_report_refusal = NULL;
+		damage_report_sight = NONE;
+		damage_report_sight_distance = -1.0f;
 		if (!distributed_report_valid(machine_index, report, &damage))
 		{
 			damage_rejected_reports++;
@@ -2869,8 +2899,20 @@ void network_damage_handle_reports(
 			/* (counted for the server's moderators: host_evidence.h) */
 			host_evidence_note(machine_index,
 				damage_report_refused_line_of_sight ? _host_evidence_line_of_sight : _host_evidence_hit_report);
+#ifdef HALO_SERVER
+			server_combat_report(machine_index, report->damage.owner_player_index, report->damage.definition_index,
+				report->object_index, FALSE, damage_report_refusal ? damage_report_refusal : "other",
+				damage_report_sight, damage_report_sight_distance);
+#endif
 			continue;
 		}
+		/* (a hit taken with no line of sight, counted too: host_evidence.h) */
+		if (damage_report_sight == 1)
+			host_evidence_note(machine_index, _host_evidence_line_of_sight_taken);
+#ifdef HALO_SERVER
+		server_combat_report(machine_index, report->damage.owner_player_index, report->damage.definition_index,
+			report->object_index, TRUE, NULL, damage_report_sight, damage_report_sight_distance);
+#endif
 		damage_dealt_reports++;
 		damage_dealing_report = TRUE;
 		object_cause_damage(&damage, report->object_index, report->node_index, report->region_index,
