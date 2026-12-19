@@ -6,9 +6,11 @@ texture_decode_fuzz decodes every level of every face of one texture, given
 its header's Format and Size words and the port's Common bits, in the order
 and at the offsets the uploads read them (upload here, bg_texture_upload in
 d3d8_bgfx.inl): each level from an allocation of exactly the bytes
-xgpu_texture_level_bytes gives it, into one of exactly the texels its
+level_bytes gives it, into one of exactly the texels its
 dimensions give, so that AddressSanitizer reports a decoder that reads or
-writes past either. The texture as a whole must fit in its faces' bytes
+writes past either. (level_bytes, which xgpu_texture_level_bytes gives in a
+build with bgfx: this target builds without bgfx too, as CI does when its
+sources can't be fetched.) The texture as a whole must fit in its faces' bytes
 (xgpu_texture_face_size), which is what the texture cache maps. Not compiled
 with LP64's rewrite: unsigned int here, as the unit's unsigned long is. */
 
@@ -26,7 +28,7 @@ static void texture_decode_fuzz_level(const struct xgpu_texture_description *des
 	unsigned int width = level_dimension(description->width, level);
 	unsigned int height = level_dimension(description->height, level);
 	unsigned int depth = level_dimension(description->depth, level);
-	unsigned int size = xgpu_texture_level_bytes(description, level);
+	unsigned int size = level_bytes(description, level);
 	unsigned char *source = malloc(size ? size : 1);
 	D3DCOLOR *destination = malloc((size_t)width * height * depth * sizeof(*destination));
 
@@ -104,7 +106,7 @@ int texture_decode_fuzz(unsigned int format_word, unsigned int size_word, unsign
 	{
 		for (level = 0; level < description.levels; level++)
 		{
-			unsigned int size = xgpu_texture_level_bytes(&description, level);
+			unsigned int size = level_bytes(&description, level);
 
 			offset = face * face_size + xgpu_texture_level_offset(&description, level);
 			/* (Halo PC's cube map: its levels one after another, each the
