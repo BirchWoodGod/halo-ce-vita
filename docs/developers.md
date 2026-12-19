@@ -7,6 +7,7 @@ The technical docs: how the game is built, how its parts work, and the formats o
 - [building.md](building.md): build the game on every platform.
 - [CONTRIBUTING](../CONTRIBUTING.md): how to send a change.
 - [ci.md](ci.md): the build and test workflows.
+- [crash-symbols.md](crash-symbols.md): read a crash report with the release's symbols.
 - [license.md](license.md) and [permissions.md](permissions.md): the license, the console SDK permission, and who gave permission for what.
 - Platform notes: [Linux](../port/linux/README.md), [Windows](../port/windows/README.md), [macOS](../port/macos/README.md), [Android](../port/android/README.md), [FreeBSD](../port/unix/README.md), [iOS and tvOS](../port/ios/README.md).
 

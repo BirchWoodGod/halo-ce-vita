@@ -1830,6 +1830,9 @@ enum
 	logos' between place and name, when a row has one */
 	SCOREBOARD_PLACE_WIDTH = 55,
 	SCOREBOARD_PLATFORM_WIDTH = 20,
+	/* port: a Legacy player's tag in the logos' column, the Chupathingy
+	menus' alone (as wide as "Legacy" and a space) */
+	SCOREBOARD_LEGACY_WIDTH = 76,
 	/* port: the verified mark's, after the platform logo (or alone) */
 	SCOREBOARD_MARK_WIDTH = 22,
 	SCOREBOARD_NAME_WIDTH = 150,
@@ -2075,6 +2078,7 @@ short pc_menus_set(void);
 /* delta_peer_game.c's */
 int delta_peer_game_on_delta(void);
 int delta_peer_player_platform(int player_index);
+int delta_peer_game_machine_is_legacy(int machine_index);
 
 /* display.scoreboard_platforms: the menus whose look the logos take (as
 pc_menus_set), or NONE when they are not shown: "auto" with the
@@ -2114,6 +2118,40 @@ static int scoreboard_player_platform(
 	if (!delta_peer_game_on_delta())
 		return 0;
 	return delta_peer_player_platform((int)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index));
+}
+
+/* port: whether a player is a Legacy game's (OpenCE's: no Delta), as Delta
+Peer knows its machine (delta_peer_game_machine_is_legacy: the host's
+handshakes, or the host's roster on a client); never a player of this
+machine's own, a bot, or one of a game not on Delta */
+static boolean scoreboard_player_legacy(
+	long player_index)
+{
+	struct player_datum const *player = player_try_and_get(player_index);
+
+	return player && player->local_player_index == NONE && !scoreboard_player_bot(player) &&
+		delta_peer_game_machine_is_legacy(player->network_player_data.machine_index);
+}
+
+/* port: a Legacy player's tag, "Legacy", in the logos' column where a Delta
+player's platform logo is, in the row's colour dimmed (the Chupathingy
+menus') */
+static void scoreboard_draw_legacy(
+	boolean brighten,
+	real_argb_color const *row_color,
+	long row_index,
+	short top,
+	short left)
+{
+	static wchar_t const tag[] = { 'L', 'e', 'g', 'a', 'c', 'y', 0 };
+	real_argb_color color = *row_color;
+
+	color.red *= 0.6f;
+	color.green *= 0.6f;
+	color.blue *= 0.6f;
+	scoreboard_draw_row(tag, brighten, &color, row_index, top, (short)(left + SCOREBOARD_PLACE_WIDTH), FALSE);
+
+	return;
 }
 
 /* a row's platform logo, drawn by the overlay (ui_overlay.h) over the
@@ -2308,6 +2346,19 @@ static void game_engine_rasterize_scoreboard(
 			if (scoreboard_player_platform(ranked[index].player_index) > 0)
 			{
 				scoreboard_logos_width = SCOREBOARD_PLATFORM_WIDTH;
+				break;
+			}
+		}
+	}
+	/* (a Legacy player's tag, with the Chupathingy menus' logos: the
+	column as wide as it when one shows) */
+	if (platforms_style == 2 && !campaign)
+	{
+		for (index = 0; index < ranked_count; index++)
+		{
+			if (scoreboard_player_legacy(ranked[index].player_index))
+			{
+				scoreboard_logos_width = SCOREBOARD_LEGACY_WIDTH;
 				break;
 			}
 		}
@@ -2533,7 +2584,16 @@ static void game_engine_rasterize_scoreboard(
 				(short)(left + column * (SCOREBOARD_COLUMN_WIDTH + SCOREBOARD_COLUMN_GAP)));
 		}
 #ifdef HALO_GAME_BROWSER
-		if (scoreboard_logos_width)
+		if (scoreboard_logos_width == SCOREBOARD_LEGACY_WIDTH && scoreboard_player_legacy(entry->player_index))
+		{
+			scoreboard_draw_legacy(
+				player_index == entry->player_index,
+				row_color,
+				2 + row,
+				top,
+				(short)(left + column * (SCOREBOARD_COLUMN_WIDTH + SCOREBOARD_COLUMN_GAP)));
+		}
+		else if (scoreboard_logos_width)
 		{
 			scoreboard_draw_platform(
 				scoreboard_player_platform(entry->player_index),

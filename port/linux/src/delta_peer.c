@@ -2991,6 +2991,20 @@ int delta_peer_machine_is_bot(const struct delta_peer *peer, delta_u32 now, int 
 		!elapsed(now, machine->seen_time, DELTA_PEER_ROSTER_EXPIRY);
 }
 
+int delta_peer_machine_is_legacy(const struct delta_peer *peer, delta_u32 now, int machine_index)
+{
+	const struct delta_peer_machine *machine;
+
+	if (!valid_machine(machine_index))
+		return 0;
+	/* (the host's: no Delta session after the handshake's window, and not
+	one of its bots) */
+	if (peer->mode == _mode_host)
+		return !peer->bot_machines[machine_index] && delta_peer_machine_session(peer, now, machine_index) == 0;
+	machine = &peer->machines[machine_index];
+	return !machine->known && machine->legacy && !elapsed(now, machine->seen_time, DELTA_PEER_ROSTER_EXPIRY);
+}
+
 /* the game's map to each client that agreed to ce_maps: at once when it
 changed, then every DELTA_PEER_MAP_INTERVAL */
 static void host_send_maps(struct delta_peer *peer, delta_u32 now)
@@ -3693,8 +3707,8 @@ void delta_peer_client_frame(struct delta_peer *peer, delta_u32 now, int joined,
 			int players = 0;
 			int player;
 
-			/* (a bot the roster stopped naming) */
-			if (!machine->known && (machine->flags & DELTA_ROSTER_BOT) &&
+			/* (a bot, or a Legacy machine, the roster stopped naming) */
+			if (!machine->known && ((machine->flags & DELTA_ROSTER_BOT) || machine->legacy) &&
 				elapsed(now, machine->seen_time, DELTA_PEER_ROSTER_EXPIRY))
 			{
 				memset(machine, 0, sizeof(*machine));
@@ -4090,6 +4104,13 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 					CAPABILITY(_delta_capability_platform)))
 				{
 					machine->flags = DELTA_ROSTER_BOT;
+					machine->seen_time = now;
+				}
+				/* (a machine of the game without Delta: a Legacy game's,
+				marked on the scoreboard too) */
+				else if (!(entry->flags & DELTA_ROSTER_BOT))
+				{
+					machine->legacy = 1;
 					machine->seen_time = now;
 				}
 				continue;

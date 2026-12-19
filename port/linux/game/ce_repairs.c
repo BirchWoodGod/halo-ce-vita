@@ -36,6 +36,16 @@ or reads past a tag's end:
     vehicle's and a water shader's none: beavercreek_rev_beta's), which
     the game's tag_get checks a vehicle against as an object: given its
     group's;
+  - in a model of an old Halo PC mod (each of which Halo PC's engine let be):
+    a marker on a region or node past the model's (h3valhall's warthog has
+    its seats' on region 1 of 1), given the first, as Halo PC's tag schema
+    corrects it when the tags load; a part without vertices, its strip
+    naming vertices it does not have (greatwall's has one naming vertex 2 of
+    0), dropped (its neighbours' links to it cut, those after it numbered
+    as they now are). Its strip's indices and its vertices' nodes, in the
+    model data, are repaired as the model is converted (ce_models.c);
+  - a shader whose type is not its group's (drunktank's cyborg armor, a
+    model shader typed 0): given its group's;
   - a model's or animation graph's nodes linked into a loop (a node's
     sibling or child one reached already: [h3]_sandtrap's cyborg graph has
     its spine's next sibling the pelvis, the first node), which the game
@@ -154,6 +164,25 @@ enum
 	MODEL_SHADER_SIZE = 0x20,
 	MODEL_HEADER_SIZE = 0xe8,
 	SHADER_GROUP = 'shdr',
+	/* a model's markers, regions and geometries (ce_models.c): each
+	marker's instances, each its region's and node's index (bytes); each
+	geometry's parts, each its neighbours (signed bytes) and its vertices'
+	count */
+	MODEL_MARKERS_OFFSET = 0xac,
+	MODEL_REGIONS_OFFSET = 0xc4,
+	MODEL_GEOMETRIES_OFFSET = 0xd0,
+	MODEL_MARKER_SIZE = 0x40,
+	MODEL_MARKER_INSTANCES_OFFSET = 0x34,
+	MODEL_MARKER_INSTANCE_SIZE = 0x20,
+	MODEL_MARKER_INSTANCE_REGION_OFFSET = 0x00,
+	MODEL_MARKER_INSTANCE_NODE_OFFSET = 0x02,
+	MODEL_REGION_SIZE = 0x4c,
+	MODEL_GEOMETRY_SIZE = 0x30,
+	MODEL_GEOMETRY_PARTS_OFFSET = 0x24,
+	MODEL_PART_SIZE = 0x84,
+	MODEL_PART_PREVIOUS_PART_OFFSET = 0x06,
+	MODEL_PART_NEXT_PART_OFFSET = 0x07,
+	MODEL_PART_VERTEX_COUNT_OFFSET = 0x58,
 	SCENARIO_GROUP = 'scnr',
 
 	/* a model's and an animation graph's nodes (model_definitions.h,
@@ -182,6 +211,9 @@ struct ce_repair_counts
 	long bc7_bitmaps;
 	long deterministic_effects;
 	long bitmaps_reduced;
+	long markers_repaired;
+	long parts_dropped;
+	long shader_types;
 };
 
 /* ---------- globals */
@@ -542,6 +574,150 @@ static void ce_node_links_repair(
 	}
 }
 
+/* a model's marker instances on a region or node past the model's given its
+first, as Halo PC's tag schema corrects them when the tags load (tag_validate.c;
+h3valhall's warthog has its seats' markers on region 1 of 1, which Halo PC's
+engine found with the object's permutation of a region it does not have) */
+static void ce_model_markers_repair(
+	struct ce_image const *image,
+	byte *model,
+	struct ce_repair_counts *counts)
+{
+	long marker_count, region_count, node_count, marker;
+	byte *markers = ce_block(image, model + MODEL_MARKERS_OFFSET, MODEL_MARKER_SIZE, &marker_count);
+
+	ce_block(image, model + MODEL_REGIONS_OFFSET, MODEL_REGION_SIZE, &region_count);
+	ce_block(image, model + MODEL_NODES_OFFSET, MODEL_NODE_SIZE, &node_count);
+	/* (a model of no regions or nodes is left to the checks, which refuse
+	it) */
+	if (!region_count || !node_count)
+		return;
+	for (marker = 0; markers && marker < marker_count; marker++)
+	{
+		long count, index;
+		byte *instances = ce_block(image, markers + marker * MODEL_MARKER_SIZE + MODEL_MARKER_INSTANCES_OFFSET,
+			MODEL_MARKER_INSTANCE_SIZE, &count);
+
+		for (index = 0; instances && index < count; index++)
+		{
+			byte *instance = instances + index * MODEL_MARKER_INSTANCE_SIZE;
+			byte *region = instance + MODEL_MARKER_INSTANCE_REGION_OFFSET;
+			byte *node = instance + MODEL_MARKER_INSTANCE_NODE_OFFSET;
+
+			if ((*region < region_count && *node < node_count) ||
+				!ce_tags_writable(instance, MODEL_MARKER_INSTANCE_SIZE))
+			{
+				continue;
+			}
+			if (*region >= region_count)
+				*region = 0;
+			if (*node >= node_count)
+				*node = 0;
+			counts->markers_repaired++;
+		}
+	}
+}
+
+/* a model's parts without vertices dropped (each part's strip names at least
+two vertices: ce_models_check would refuse them), the rest moved down over
+them and the count lessened; a neighbour's link to one cut, a link to a part
+after it made the number that part now has */
+static void ce_model_parts_repair(
+	struct ce_image const *image,
+	byte *model,
+	struct ce_repair_counts *counts)
+{
+	long geometry_count, geometry;
+	byte *geometries = ce_block(image, model + MODEL_GEOMETRIES_OFFSET, MODEL_GEOMETRY_SIZE, &geometry_count);
+
+	for (geometry = 0; geometries && geometry < geometry_count; geometry++)
+	{
+		byte *field = geometries + geometry * MODEL_GEOMETRY_SIZE + MODEL_GEOMETRY_PARTS_OFFSET;
+		/* (each part's number once those are dropped, NONE if it is: a
+		neighbour is a signed byte, and names one of the first 128) */
+		signed char numbers[128];
+		long count, index, kept = 0;
+		byte *parts = ce_block(image, field, MODEL_PART_SIZE, &count);
+
+		if (!parts)
+			continue;
+		for (index = 0; index < count; index++)
+		{
+			boolean dropped = !ce_read_long(parts + index * MODEL_PART_SIZE + MODEL_PART_VERTEX_COUNT_OFFSET);
+
+			if (index < (long)NUMBEROF(numbers))
+				numbers[index] = dropped ? NONE : (signed char)kept;
+			if (!dropped)
+				kept++;
+		}
+		if (kept == count || !ce_tags_writable(field, 4) ||
+			!ce_tags_writable(parts, (unsigned long)count * MODEL_PART_SIZE))
+		{
+			continue;
+		}
+		counts->parts_dropped += count - kept;
+		kept = 0;
+		for (index = 0; index < count; index++)
+		{
+			byte *part = parts + index * MODEL_PART_SIZE;
+			long side;
+
+			if (!ce_read_long(part + MODEL_PART_VERTEX_COUNT_OFFSET))
+				continue;
+			for (side = 0; side < 2; side++)
+			{
+				signed char *neighbour = (signed char *)(part + (side ? MODEL_PART_NEXT_PART_OFFSET :
+					MODEL_PART_PREVIOUS_PART_OFFSET));
+
+				/* (one past the parts is left to the checks, which refuse it) */
+				if (*neighbour >= 0 && *neighbour < count)
+					*neighbour = numbers[(long)*neighbour];
+			}
+			if (kept != index)
+				memmove(parts + kept * MODEL_PART_SIZE, part, MODEL_PART_SIZE);
+			kept++;
+		}
+		ce_write_long(field, (unsigned long)kept);
+	}
+}
+
+/* a shader given its group's type, if it has another (Halo PC's numbering:
+ce_models.c's ce_shaders_check, and ce_shaders_tags_loaded, which makes it
+the Xbox's after this) */
+static void ce_shader_type_repair(
+	struct ce_image const *image,
+	struct ce_tag_instance const *instance,
+	struct ce_repair_counts *counts)
+{
+	static struct
+	{
+		unsigned long group_tag;
+		short type;
+	} const types[] =
+	{
+		{ 'senv', 3 }, { 'soso', 4 }, { 'sotr', 5 }, { 'schi', 6 }, { 'scex', 7 },
+		{ 'swat', 8 }, { 'sgla', 9 }, { 'smet', 10 }, { 'spla', 11 },
+	};
+	byte *shader;
+	long index;
+
+	for (index = 0; index < (long)NUMBEROF(types); index++)
+	{
+		if (types[index].group_tag == instance->group_tag)
+			break;
+	}
+	if (index >= (long)NUMBEROF(types))
+		return;
+	shader = ce_image_pointer(image, instance->base_address, SHADER_TYPE_OFFSET + sizeof(short));
+	if (!shader || ce_read_short(shader + SHADER_TYPE_OFFSET) == types[index].type ||
+		!ce_tags_writable(shader + SHADER_TYPE_OFFSET, sizeof(short)))
+	{
+		return;
+	}
+	ce_write_short(shader + SHADER_TYPE_OFFSET, types[index].type);
+	counts->shader_types++;
+}
+
 /* a tag given its group's parent groups, if it has others */
 static void ce_parent_groups_repair(
 	struct ce_tag_instance *instance,
@@ -726,23 +902,30 @@ static void ce_repairs_log(
 	struct ce_repair_counts const *counts)
 {
 	char reduced[64] = "";
+	char models[256] = "";
 
 	if (ce_map_checking() || !(counts->predicted_resources_dropped | counts->predicted_resources_salted |
 		counts->object_types | counts->modifier_shaders | counts->model_shaders | counts->node_links |
-		counts->parent_groups | counts->bc7_bitmaps | counts->deterministic_effects | counts->bitmaps_reduced))
+		counts->parent_groups | counts->bc7_bitmaps | counts->deterministic_effects | counts->bitmaps_reduced |
+		counts->markers_repaired | counts->parts_dropped | counts->shader_types))
 	{
 		return;
 	}
+	/* (an old Halo PC mod's alone, so that other maps' line is as it was) */
+	if (counts->markers_repaired | counts->parts_dropped | counts->shader_types)
+		snprintf(models, sizeof(models), "; %ld model markers on a region or node past their model's given its "
+			"first, %ld parts without vertices dropped, %ld shaders given their group's type", counts->markers_repaired,
+			counts->parts_dropped, counts->shader_types);
 	/* (a 64 MB console's alone: ce_bitmap_reduce.h) */
 	if (counts->bitmaps_reduced > 0)
 		snprintf(reduced, sizeof(reduced), "; %ld bitmaps without their top levels (a 64 MB console)",
 			counts->bitmaps_reduced);
 	error(_error_silent, "%s map: %ld predicted resources dropped and %ld given their tags' salts, %ld object "
 		"types, %ld modifier shaders and %ld model shaders repaired, %ld node links looping back or out of the nodes, "
-		"%ld tags' parent groups, %ld BC7 bitmaps; %ld effects deterministic%s", ce_map_family_name(),
+		"%ld tags' parent groups, %ld BC7 bitmaps; %ld effects deterministic%s%s", ce_map_family_name(),
 		counts->predicted_resources_dropped, counts->predicted_resources_salted, counts->object_types,
 		counts->modifier_shaders, counts->model_shaders, counts->node_links, counts->parent_groups,
-		counts->bc7_bitmaps, counts->deterministic_effects, reduced);
+		counts->bc7_bitmaps, counts->deterministic_effects, models, reduced);
 }
 
 /* ---------- public code */
@@ -800,6 +983,13 @@ void ce_repairs_apply(
 	/* (first: the repairs below find objects and shaders by their parents) */
 	for (index = 0; index < tag_count; index++)
 		ce_parent_groups_repair(ce_instance(tag_instances, index), &counts);
+	/* (and the shaders' types: an object's modifier shader is kept by its
+	shader's type) */
+	for (index = 0; index < tag_count; index++)
+	{
+		if (ce_is_shader(ce_instance(tag_instances, index)))
+			ce_shader_type_repair(image, ce_instance(tag_instances, index), &counts);
+	}
 #ifdef HALO_CONSOLE_CE_SHARED_TAG_CACHE
 	/* (and on a 64 MB console, the bitmaps the HUD and menus draw, which
 	keep every level) */
@@ -832,6 +1022,12 @@ void ce_repairs_apply(
 			data = ce_image_pointer(image, instance->base_address, MODEL_NODES_OFFSET + 0xc);
 			if (data)
 				ce_node_links_repair(image, data + MODEL_NODES_OFFSET, MODEL_NODE_SIZE, &counts);
+			data = ce_image_pointer(image, instance->base_address, MODEL_HEADER_SIZE);
+			if (data)
+			{
+				ce_model_markers_repair(image, data, &counts);
+				ce_model_parts_repair(image, data, &counts);
+			}
 		}
 		else if (instance->group_tag == 'bitm')
 			ce_bitmaps_repair(image, instance, &counts);

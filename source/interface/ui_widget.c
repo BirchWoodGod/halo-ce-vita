@@ -7475,6 +7475,11 @@ void main_screen_shell_load(
 		}
 		perform_filesystem_initialization();
 		input_abstraction_reset_controller_detection_timer();
+		/* port: the MCC maps' catalog read now, behind the intro or the
+		menus' loading, not in the frame of the first screen that asks for
+		it (Online Games' first open, #2932). Read once; a rescan is as
+		before */
+		mcc_maps_count(FALSE);
 	}
 	if (load_main_menu)
 	{

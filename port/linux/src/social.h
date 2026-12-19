@@ -486,10 +486,11 @@ int social_state_fields(char *fields, int size, const char *cursor, int limit);
 int social_action_fields(char *fields, int size, const char *action, const char *handle);
 int social_join_fields(char *fields, int size, const char *handle);
 /* /v1/game/friends' privacy change: who may send requests, who may join,
-who sees this player's status (each NULL or "" left as it is); -1 for a
-value the site doesn't take, or none */
+who sees this player's status, who sees its game on its page on the site
+(each NULL or "" left as it is); -1 for a value the site doesn't take, or
+none */
 int social_friends_privacy_fields(char *fields, int size, const char *requests, const char *join,
-	const char *clan_presence);
+	const char *clan_presence, const char *page_presence);
 /* invite: the game's invite (social_presence_invite_valid), or "" for the
 one presence told the site */
 int social_invite_fields(char *fields, int size, const char *handle, const char *invite);

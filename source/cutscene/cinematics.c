@@ -74,6 +74,7 @@ symbols in this file:
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "text/draw_string.h"
+#include "text/font_group.h"
 #include "text/text_group.h"
 #include "mcc_hud_draw.h" /* port: port/linux/game/mcc_hud_draw.c */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
@@ -367,6 +368,40 @@ static short cinematic_title_edge_shift(
 	return x < 320 ? 0 : x > 320 ? extra : (short)(extra / 2);
 }
 
+/* port: draw_string cuts the text at its box's bottom, and a title's box can
+end above the font's descenders: the chapter titles' box on b40 is 19 rows,
+and the HUD's title font has 17 above the baseline and 4 below, so the tail
+of a g, y or p was cut off (the "g" of "Rolling Thunder"). The bottom moves
+down to the descenders of the last line that starts in the box, never far
+enough to let another line in, so the text stays where it was and no line is
+added or lost */
+static void cinematic_title_fit_descenders(
+	rectangle2d *bounds,
+	long font_index,
+	short style)
+{
+	struct font_header *font;
+	long styled_font_index = font_index;
+	short line_height;
+	short first_baseline;
+	short last_baseline;
+
+	if (style != _text_style_plain && style >= 0 && style < NUMBER_OF_TEXT_STYLES &&
+		font_definition_get(font_index)->style_fonts[style].index != NONE)
+	{
+		styled_font_index = font_definition_get(font_index)->style_fonts[style].index;
+	}
+	font = font_definition_get(styled_font_index);
+
+	line_height = (short)(font->leading_height + font->descending_height + font->ascending_height);
+	first_baseline = (short)(bounds->y0 + font->ascending_height);
+	if (font->descending_height <= 0 || line_height <= font->descending_height || first_baseline >= bounds->y1)
+		return;
+
+	last_baseline = (short)(first_baseline + (bounds->y1 - 1 - first_baseline) / line_height * line_height);
+	bounds->y1 = MAX(bounds->y1, (short)(last_baseline + font->descending_height));
+}
+
 void cinematic_render(
 	void)
 {
@@ -554,6 +589,7 @@ void cinematic_render(
 					wide_bounds.x1 += cinematic_title_edge_shift(title_bounds->x1, extra);
 					/* port: MCC title layout uses the final screen anchor. */
 					mcc_hud_title_bounds(&wide_bounds, title->justification, title->text_flags);
+					cinematic_title_fit_descenders(&wide_bounds, font_index, (short)(title->style - 1));
 					title_bounds = &wide_bounds;
 				}
 				/* port: an MCC title's line breaks as MCC counts them

@@ -133,7 +133,9 @@ are counted the same way: it is the server's own checks.
 
 The counts are evidence, never a verdict, and nothing bans or kicks on them.
 A bad connection makes refusals too (a game frozen for a few seconds and
-catching up counts as a fast clock once), so look for a pattern: one player
+catching up counts as a fast clock once; an original Xbox on a PAL TV runs
+its game 1.2 times as fast as time, which the server allows it), so look
+for a pattern: one player
 with hundreds of refusals while everyone else has a few is worth a look,
 a few on a laggy player are not. The clock check already drops a game that
 keeps running fast by its own rule, as it always has.
