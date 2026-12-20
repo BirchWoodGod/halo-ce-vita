@@ -75,6 +75,9 @@ Tests (change nothing): HALO_H3_AI2_LOG=1 events logged.
 
 #undef malloc
 #undef free
+#ifdef HALO_64BIT
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
+#endif
 
 #define H2_ALIGN __attribute__((force_align_arg_pointer))
 

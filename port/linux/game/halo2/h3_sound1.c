@@ -86,6 +86,9 @@ seen). HALO_H3_SOUND1_TEST="tick:cmd;..." starts sounds for tests.
 #include <xtl.h>
 #include <math.h>
 #include <pthread.h>
+/* (the 64-bit builds compile the units as strict C, which hides this one
+of the POSIX threads calls; the C library has it whatever the macros) */
+int pthread_mutexattr_settype(pthread_mutexattr_t *attributes, int kind);
 #include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -101,6 +104,9 @@ seen). HALO_H3_SOUND1_TEST="tick:cmd;..." starts sounds for tests.
 #undef free
 #undef realloc
 #undef calloc
+#ifdef HALO_64BIT
+#include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
+#endif
 
 void platform_log(char const *format, ...);
 long h3_level_made_bsp(void);

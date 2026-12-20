@@ -22,6 +22,9 @@ exposes it as every level surface.
 extern void (*SDL_GL_GetProcAddress(char const *proc))(void);
 static void (*h3_foliage_glVertexAttribDivisor)(GLuint index, GLuint divisor);
 static void (*h3_foliage_glDrawArraysInstancedBaseInstance)(GLenum mode, GLint first, GLsizei count, GLsizei instances, GLuint base);
+/* (a context without base instances - macOS's 4.1, an older driver's 3.3: the instance attributes are pointed at the
+first instance before each plain instanced draw instead) */
+static void (*h3_foliage_glDrawArraysInstanced)(GLenum mode, GLint first, GLsizei count, GLsizei instances);
 
 static struct
 {
@@ -111,11 +114,54 @@ static const char h3_foliage_fragment_source[] =
 	"	color = vec4(sqrt(max(lin(t.rgb), vec3(0.0)) * lit) * bake.y, 1.0);\n"
 	"}\n";
 
-/* (rfix10, the rfix9 audit's M2) whether this GL can draw the decorators: a 4.5 core context - the legacy (3.3/4.1) path
-and GL ES cannot compile the program; the make keeps rfix6's baked decorators there */
+/* (rfix10, the rfix9 audit's M2) whether this GL can draw the decorators: a 4.5 core context, or the legacy (3.3/4.1)
+desktop path with its own version line, rows and depth (h3_foliage_vertex_text) and no base instances (GL ES has none of
+this file); the make keeps rfix6's baked decorators where it can't */
 static int h3_foliage_gl_capable(void)
 {
-	return !XGPU_GL_LEGACY && !h3_foliage_gl.failed;
+	return !h3_foliage_gl.failed;
+}
+
+/* the vertex program's text for this context: on the legacy path its version line, and gl_Position's rows from the
+bottom and depth -1..1, as the translated programs make them there (nv2a_vsh.c) */
+static const char *h3_foliage_vertex_text(void)
+{
+	static char text[sizeof(h3_foliage_vertex_source) + 256];
+	static const char version[] = "#version 450 core\n";
+
+	if (!XGPU_GL_LEGACY)
+		return h3_foliage_vertex_source;
+	snprintf(text, sizeof(text), "%s#define main h3_foliage_main\n%s\n#undef main\nvoid main()\n{\n\th3_foliage_main();\n"
+		"\tgl_Position.y = -gl_Position.y;\n\tgl_Position.z = 2.0 * gl_Position.z - gl_Position.w;\n}\n",
+		XGPU_GL_VERSION_LINE, h3_foliage_vertex_source + sizeof(version) - 1);
+	return text;
+}
+
+/* the fragment program's: on the legacy path its version line */
+static const char *h3_foliage_fragment_text(void)
+{
+	static char text[sizeof(h3_foliage_fragment_source) + 32];
+	static const char version[] = "#version 450 core\n";
+
+	if (!XGPU_GL_LEGACY)
+		return h3_foliage_fragment_source;
+	snprintf(text, sizeof(text), "%s%s", XGPU_GL_VERSION_LINE, h3_foliage_fragment_source + sizeof(version) - 1);
+	return text;
+}
+
+/* (a context without base instances) the instance attributes - placements and their baked light - pointed at the
+placement first, as glDrawArraysInstancedBaseInstance's base would; the vertex array is bound */
+static void h3_foliage_instances_point(size_t first)
+{
+	size_t at = first * H3_FOLIAGE_INSTANCE_FLOATS * 4;
+
+	glBindBuffer(GL_ARRAY_BUFFER, h3_foliage_gl.instances);
+	glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, H3_FOLIAGE_INSTANCE_FLOATS * 4, (const void *)(at + 0));
+	glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, H3_FOLIAGE_INSTANCE_FLOATS * 4, (const void *)(at + 16));
+	glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, H3_FOLIAGE_INSTANCE_FLOATS * 4, (const void *)(at + 32));
+	glBindBuffer(GL_ARRAY_BUFFER, h3_foliage_gl.light);
+	glVertexAttribPointer(5, 3, GL_FLOAT, GL_FALSE, 12, (const void *)(first * 12));
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
 static BOOL h3_foliage_gl_ready(void)
@@ -126,16 +172,18 @@ static BOOL h3_foliage_gl_ready(void)
 	if (h3_foliage_gl.program || h3_foliage_gl.failed)
 		return h3_foliage_gl.program != 0;
 	h3_foliage_glVertexAttribDivisor = (__typeof__(h3_foliage_glVertexAttribDivisor))SDL_GL_GetProcAddress("glVertexAttribDivisor");
-	h3_foliage_glDrawArraysInstancedBaseInstance =
+	h3_foliage_glDrawArraysInstancedBaseInstance = XGPU_GL_LEGACY ? NULL :
 		(__typeof__(h3_foliage_glDrawArraysInstancedBaseInstance))SDL_GL_GetProcAddress("glDrawArraysInstancedBaseInstance");
-	if (!h3_foliage_glVertexAttribDivisor || !h3_foliage_glDrawArraysInstancedBaseInstance)
+	h3_foliage_glDrawArraysInstanced =
+		(__typeof__(h3_foliage_glDrawArraysInstanced))SDL_GL_GetProcAddress("glDrawArraysInstanced");
+	if (!h3_foliage_glVertexAttribDivisor || (!h3_foliage_glDrawArraysInstancedBaseInstance && !h3_foliage_glDrawArraysInstanced))
 	{
 		h3_foliage_gl.failed = TRUE;
 		platform_log("h3 foliage: GL has no instanced drawing: no decorators drawn");
 		return FALSE;
 	}
-	vertex_shader = xgpu_compile_shader(GL_VERTEX_SHADER, h3_foliage_vertex_source, "h3 foliage vertex");
-	fragment_shader = xgpu_compile_shader(GL_FRAGMENT_SHADER, h3_foliage_fragment_source, "h3 foliage fragment");
+	vertex_shader = xgpu_compile_shader(GL_VERTEX_SHADER, h3_foliage_vertex_text(), "h3 foliage vertex");
+	fragment_shader = xgpu_compile_shader(GL_FRAGMENT_SHADER, h3_foliage_fragment_text(), "h3 foliage fragment");
 	if (vertex_shader && fragment_shader)
 	{
 		GLuint program = glCreateProgram();
@@ -287,7 +335,8 @@ static void h3_foliage_gl_draw(struct halo_h3_foliage_frame const *frame)
 	glDepthFunc(GL_LEQUAL);
 	glDepthMask(GL_TRUE);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-	glFrontFace(frame->front_clockwise ? GL_CW : GL_CCW);
+	/* (the legacy path's row flip turns the winding round, as for the translated draws) */
+	glFrontFace((frame->front_clockwise != 0) != (XGPU_GL_LEGACY != 0) ? GL_CW : GL_CCW);
 	glUniform4fv(h3_foliage_gl.to_clip, 4, frame->world_to_clip);   /* (its rows, one after another) */
 	{ float h3_v_[4] = { frame->camera[0], frame->camera[1], frame->camera[2], frame->fade_factor }; glUniform4fv(h3_foliage_gl.camera, 1, h3_v_); }
 	{ float h3_v_[4] = { frame->sun[0], frame->sun[1], frame->sun[2], (float)(frame->debug > 0 ? frame->debug : 0) }; glUniform4fv(h3_foliage_gl.sun, 1, h3_v_); }
@@ -327,9 +376,20 @@ static void h3_foliage_gl_draw(struct halo_h3_foliage_frame const *frame)
 			{ float h3_v_[4] = { (float)s->texture_linear, (float)s->shader, s->shaded_dark, s->shaded_bright }; glUniform4fv(h3_foliage_gl.params, 1, h3_v_); }
 			last_set = d->set;
 		}
-		h3_foliage_glDrawArraysInstancedBaseInstance(GL_TRIANGLES, (GLint)s->variant_first[d->variant], (GLsizei)s->variant_count[d->variant],
-			(GLsizei)d->count, (GLuint)d->first);
+		if (h3_foliage_glDrawArraysInstancedBaseInstance)
+		{
+			h3_foliage_glDrawArraysInstancedBaseInstance(GL_TRIANGLES, (GLint)s->variant_first[d->variant],
+				(GLsizei)s->variant_count[d->variant], (GLsizei)d->count, (GLuint)d->first);
+		}
+		else
+		{
+			h3_foliage_instances_point((size_t)d->first);
+			h3_foliage_glDrawArraysInstanced(GL_TRIANGLES, (GLint)s->variant_first[d->variant], (GLsizei)s->variant_count[d->variant],
+				(GLsizei)d->count);
+		}
 	}
+	if (!h3_foliage_glDrawArraysInstancedBaseInstance)
+		h3_foliage_instances_point(0);
 	if (frame->debug < 0)
 	{
 		glEndQuery(GL_TIME_ELAPSED);
