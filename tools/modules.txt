@@ -212,7 +212,6 @@ port/linux/game/guide_logs.c                                        ui          
 port/linux/game/guide_record.c                                      delta             port-game
 port/linux/game/guide_switch.c                                      ui                port-game
 port/linux/game/guide_workshop.c                                    workshop          port-game
-port/linux/game/halo2/cache_file_formats.c                          modes/halo2       halo2
 port/linux/game/halo2/fsb5.c                                        modes/halo2       halo2
 port/linux/game/halo2/h2_ai.c                                       modes/halo2       halo2
 port/linux/game/halo2/h2_ai_budget.c                                modes/halo2       halo2
@@ -243,6 +242,7 @@ port/linux/game/halo2/h2_host_compat.c                              modes/halo2 
 port/linux/game/halo2/h2_hud.c                                      modes/halo2       halo2
 port/linux/game/halo2/h2_hud_make.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_item_physics.c                             modes/halo2       halo2
+port/linux/game/halo2/h2_left_out.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_level.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_lighting.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_load_tags.c                                modes/halo2       halo2

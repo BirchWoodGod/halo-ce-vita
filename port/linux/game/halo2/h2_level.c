@@ -81,6 +81,7 @@ const char *cache_files_map_directory(void);
 #include "scene_pack.h"
 #include "scene_packs.h"
 #include "cache_file_formats.h"
+#include "../content_map_header.h"
 #include "mcc_content.h"
 #include "tag_schema.h"
 #include "h2_sound.h"
@@ -20652,8 +20653,8 @@ H2_ALIGN static boolean kit_open(struct build *build, char const *maps_directory
 			char source_path[512];
 			FILE *source;
 			long size;
-			int opensauce;
-			enum cache_file_format format;
+			struct content_map_info info;
+			boolean mcc;
 
 			snprintf(source_path, sizeof(source_path), "%sbloodgulch.map", folder);
 			if ((source = fopen(source_path, "rb")) == NULL)
@@ -20666,10 +20667,13 @@ H2_ALIGN static boolean kit_open(struct build *build, char const *maps_directory
 			fseek(source, 0, SEEK_END);
 			size = ftell(source);
 			fclose(source);
-			format = cache_file_header_format(header, &opensauce);
-			if ((format != _cache_file_format_custom_edition_cache && format != _cache_file_format_mcc_cea_cache) ||
-				size <= 0)
+			/* (a Custom Edition map, or MCC's own Halo 1 map: 'head', 'foot'
+			at the end of the header, and its version; content_map_header.h) */
+			if (!content_map_probe(header, sizeof(header), &info) || info.footer != 1 ||
+				(info.compressed || (info.family != CONTENT_MAP_FAMILY_CUSTOM_EDITION &&
+				info.family != CONTENT_MAP_FAMILY_MCC)) || size <= 0)
 				continue;
+			mcc = info.family == CONTENT_MAP_FAMILY_MCC;
 			kit_source.custom_edition = TRUE;
 			/* (Halo PC's and MCC's multiplayer maps name the Warthog
 			mp_warthog: asked for by that name first - a build that fails on
@@ -20684,18 +20688,18 @@ H2_ALIGN static boolean kit_open(struct build *build, char const *maps_directory
 			effects and sounds 1.3 MB more tags a level carries, over the
 			Vita's multiplayer slot for Headlong; left out, as the Xbox kit
 			has none) */
-			kit_source.mcc = format == _cache_file_format_mcc_cea_cache;
+			kit_source.mcc = mcc;
 			if (!kit_recipe_text(superset, text, sizeof(text), TRUE) ||
 				!scene_pack_recipe_parse(text, (long)strlen(text), recipe, why, sizeof(why)) ||
 				!scene_pack_source_check(recipe, folder, NULL, 0, NULL, why, sizeof(why)))
 			{
 				platform_log("h2 level: the kit from %s (%s): %s", source_path,
-					format == _cache_file_format_mcc_cea_cache ? "MCC's own map" : "Halo Custom Edition's map", why);
+					mcc ? "MCC's own map" : "Halo Custom Edition's map", why);
 				memset(&kit_source, 0, sizeof(kit_source));
 				continue;
 			}
 			platform_log("h2 level: the kit (the game's globals, the player's weapons) from %s, %s",
-				source_path, format == _cache_file_format_mcc_cea_cache ? "MCC's own map" : "Halo Custom Edition's map");
+				source_path, mcc ? "MCC's own map" : "Halo Custom Edition's map");
 			kit_maps_directory = folder;
 			snprintf(folder_of_kit, sizeof(folder_of_kit), "%s", folder);
 			scene_packs_mcc_sound_hooks();

@@ -130,6 +130,7 @@ not, and how far from the camera).
 #include "h2_sound_codec.h"
 #include "xbox_adpcm_encoder.h"
 #include "cache/sound_cache.h"
+#include "memory/crc.h"
 #include "game/game.h"
 
 boolean sound_cache_sound_in_use(struct sound_permutation *sound);
@@ -3799,7 +3800,11 @@ void h2_sounds_map_loaded(
 
 			fseek(map, 0, SEEK_END);
 			h2_sound_globals.map_bytes = (unsigned long)ftell(map);
-			h2_sound_globals.map_crc = cache_file_crc32_update(0, header, (uint32_t)got);
+			/* (the game's CRC-32 from 0: the reflected polynomial, no
+			inversions) */
+			h2_sound_globals.map_crc = 0;
+			crc_checksum_buffer(&h2_sound_globals.map_crc, header, (long)got);
+			h2_sound_globals.map_crc &= 0xFFFFFFFFUL;
 			fclose(map);
 		}
 	}
@@ -6189,7 +6194,7 @@ boolean h2_sound_source_crc(
 	long index = source_find(pad, (uint32_t)dat_offset, (uint32_t)raw_bytes);
 	struct source const *s;
 	unsigned char buffer[4096];
-	uint32_t value = 0;
+	unsigned long value = 0;
 	long k;
 
 	if (index == NONE)
@@ -6206,11 +6211,11 @@ boolean h2_sound_source_crc(
 
 			if (!dat_read(s->dat, chunk->offset + done, size, buffer))
 				return FALSE;
-			value = cache_file_crc32_update(value, buffer, (uint32_t)size);
+			crc_checksum_buffer(&value, buffer, (long)size);
 			done += size;
 		}
 	}
-	*crc = value;
+	*crc = value & 0xFFFFFFFFUL;
 	return TRUE;
 }
 
