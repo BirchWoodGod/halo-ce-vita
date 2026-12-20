@@ -109,6 +109,16 @@ boolean menu_main_should_open(
 		menu_main.held = FALSE;
 		return FALSE;
 	}
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: this engine's main menu only Halo 2's front end's
+	stand-in, halo2_mode.c) */
+	{
+		extern int halo2_mode_shell_hidden(void);
+
+		if (halo2_mode_shell_hidden())
+			return FALSE;
+	}
+#endif
 	return menu_main_shown();
 }
 

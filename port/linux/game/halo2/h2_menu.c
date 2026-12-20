@@ -6588,6 +6588,34 @@ void h2_menu_main_menu_update(void)
 			platform_log("h2 menu: the game over: back to Halo 2's main menu");
 		}
 	}
+	/* (Halo 2 mode: this engine's main menu back while this menu was asked
+	for and no game of this menu's is on - a join refused, a load that went
+	back -: this menu asked for again, at once; this engine's menu is only
+	ever its stand-in, h2_menu_shell_standing_in) */
+	{
+		static unsigned long stuck_since;
+
+		if (h2_menu.asked && halo2_mode_game() == 2 && h2_menu_wanted() && main_menu_is_active() && game_in_progress() &&
+			!h2_menu_scene() && !h2_menu_lobby_shown() && !h2_menu.lobby &&
+			/* (a game asked for that never came: no level of its, no network
+			game - Xbox Live's join refused) */
+			(!h2_menu.returning || (!h2_menu.away && !global_network_game_server_get() && !global_network_game_client_get())))
+		{
+			if (!stuck_since)
+				stuck_since = system_milliseconds() | 1;
+			else if (system_milliseconds() - stuck_since > (h2_menu.returning ? 3000UL : 1500UL))
+			{
+				stuck_since = 0;
+				h2_menu.returning = FALSE;
+				h2_menu.asked = FALSE;
+				h2_menu.hub_now = TRUE;
+				h2_menu.scenario_index = NONE;
+				platform_log("h2 menu: this engine's main menu came back: Halo 2's asked for again");
+			}
+		}
+		else
+			stuck_since = 0;
+	}
 	if (h2_menu.asked || !h2_menu_wanted() || !main_menu_is_active())
 	{
 		main_menu_since = 0;
@@ -6615,6 +6643,20 @@ void h2_menu_main_menu_update(void)
 	main_set_map_name("scenarios\\ui\\mainmenu\\mainmenu");
 }
 
+
+/* (Halo 2 mode) whether this engine's main menu is up only as Halo 2's
+front end's stand-in - its level (ui.map) loaded, Halo 2's main menu not
+yet, no lobby of Halo 2's over it -: then nothing of it is drawn, heard or
+pressed (halo2_mode.c: its widgets, the overlay's main menu, its music,
+its loading screen) */
+boolean h2_menu_shell_standing_in(void)
+{
+	if (halo2_mode_game() != 2 || !h2_menu_wanted() || h2_menu_scene() || h2_menu_lobby_shown() || h2_menu.lobby)
+		return FALSE;
+	if (getenv("HALO_TEST_PAD") && getenv("HALO_TEST_PAD")[0])
+		return FALSE;
+	return main_menu_is_active();
+}
 
 /* (h2_sound.c, as the level loads) the Halo 2 sounds the main menu plays,
 as the maps name them without "sound\" ("S:" kept stereo): none on

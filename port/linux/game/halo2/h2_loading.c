@@ -55,6 +55,7 @@ Vita's shaders.pak lacks.
 #undef free
 #undef calloc
 #include "h2_heap.h" /* (64-bit: the C heap in the Xbox address space) */
+#include "halo2_mode.h"
 
 void platform_log(const char *format, ...);
 
@@ -816,8 +817,11 @@ boolean h2_loading_pregame_draw(void)
 {
 	real progress = h2e_progress(), held;
 
+	/* (Halo 2 mode: this engine's loading screen and its monks never - a
+	load without Halo 2's own screen, this engine's main menu's as Halo 2's
+	front end's stand-in, shows nothing new) */
 	if (!h2c.active)
-		return FALSE;
+		return halo2_mode_game() == 2;
 	/* (held up for display.loading_screen's seconds, game.c: the hold's
 	time moves the sweep too) */
 	if (game_map_loading_in_progress(&held) && held > progress && held < 1.0f)

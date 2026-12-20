@@ -911,6 +911,7 @@ boolean h2_menu_scene(void);
 int h2_menu_draw(void);
 void h2_menu_main_menu_update(void);
 int h2_menu_lobby_shown(void);
+boolean h2_menu_shell_standing_in(void);
 int h2_menu_lobby_draw(void const *bounds);
 int h2_menu_lobby_holds_input(void);
 boolean h2_menu_pause_open(void);
@@ -1533,7 +1534,21 @@ int halo2_mode_menu_draw(void)
 int halo2_mode_menu_lobby_shown(void)
 {
 #ifdef HALO_HALO2
-	return halo2_mode_game() == 2 && h2_menu_lobby_shown();
+	/* (and this engine's main menu as Halo 2's front end's stand-in: hidden
+	under the same dark quad, h2_menu_shell_standing_in) */
+	return halo2_mode_game() == 2 && (h2_menu_lobby_shown() || h2_menu_shell_standing_in());
+#else
+	return 0;
+#endif
+}
+
+/* (menu_main.c, the overlay's main menu; ui_widget.c, the main menu's
+music) Halo 2 mode: this engine's main menu is Halo 2's front end's
+stand-in, never shown or heard */
+int halo2_mode_shell_hidden(void)
+{
+#ifdef HALO_HALO2
+	return halo2_mode_game() == 2 && h2_menu_shell_standing_in();
 #else
 	return 0;
 #endif
@@ -1552,7 +1567,7 @@ int halo2_mode_menu_lobby_draw(void const *bounds)
 int halo2_mode_menu_lobby_holds_input(void)
 {
 #ifdef HALO_HALO2
-	return halo2_mode_game() == 2 && h2_menu_lobby_holds_input();
+	return halo2_mode_game() == 2 && (h2_menu_lobby_holds_input() || h2_menu_shell_standing_in());
 #else
 	return 0;
 #endif
