@@ -218,6 +218,22 @@ static boolean h3_gameplay_boarding_level_any(void)
 	return answer;
 }
 
+/* (the two below) a Halo 2 level's seat the same: Halo 2 offers the seat
+whose entrance is nearest, within its entry radius, as Halo 3 does - this
+engine's nearer of the entrance and the seat itself, and its liking for
+the driver's seat, gave the Warthog's driver's seat at the turret's
+entrance, so its gunner's could not be had. HALO_H2_SEAT_BY_ENTRANCE=0:
+as before */
+static boolean h2_gameplay_seat_by_entrance(void)
+{
+	boolean h2_rules_level(void);
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H2_SEAT_BY_ENTRANCE") && !atoi(getenv("HALO_H2_SEAT_BY_ENTRANCE"));
+	return !off && h2_rules_level();
+}
+
 boolean h3_gameplay_boarding_level(void)
 {
 	static int off = -1;
@@ -267,7 +283,7 @@ boolean h3_gameplay_seat_by_entrance(void)
 
 	if (off < 0)
 		off = getenv("HALO_H3_SEAT_BY_ENTRANCE") && !atoi(getenv("HALO_H3_SEAT_BY_ENTRANCE"));
-	return !off && h3_gameplay_boarding_level_any();
+	return !off && (h3_gameplay_boarding_level_any() || h2_gameplay_seat_by_entrance());
 }
 
 /* (units.c's unit_find_nearby_seat) a Halo 3 level's nearest seat offered,
@@ -280,7 +296,7 @@ boolean h3_gameplay_nearest_seat(void)
 
 	if (off < 0)
 		off = getenv("HALO_H3_NEAREST_SEAT") && !atoi(getenv("HALO_H3_NEAREST_SEAT"));
-	return !off && h3_gameplay_boarding_level_any();
+	return !off && (h3_gameplay_boarding_level_any() || h2_gameplay_seat_by_entrance());
 }
 
 /* (units.c's unit_find_nearby_seat, campaign round 10) on a Halo 3 level a
