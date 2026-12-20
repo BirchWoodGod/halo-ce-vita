@@ -3107,15 +3107,21 @@ void h2_scripts_skull_sound(void)
 /* (biped_ragdoll <unit>): hs_doc "given a dead biped, turns on ragdoll" */
 H2_ALIGN static void biped_ragdoll_evaluate(short function_index, long thread_index, boolean initialize)
 {
+#ifdef HALO_PORT_RAGDOLLS
 	void ragdolls_unit_died(long unit_index);
+#endif
 	long *a = arguments_any(function_index, thread_index, 1, initialize);
 	struct object_datum *object;
 
 	if (!a)
 		return;
 	object = a[0] != NONE ? object_try_and_get(a[0]) : NULL;
+#ifdef HALO_PORT_RAGDOLLS
 	if (object && object->object.type == _object_type_biped && TEST_FLAG(object->object.damage_flags, _object_dead_bit))
 		ragdolls_unit_died(a[0]);
+#else
+	(void)object;
+#endif
 	hs_return(thread_index, 0);
 }
 
