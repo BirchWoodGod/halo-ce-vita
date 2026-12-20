@@ -342,7 +342,9 @@ made - and the weapon drawn by its own table alone, as Project Ark's */
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count) \
 	{ boolean halo2_mode_active(void); \
 	void halo2_first_person_offset(struct weapon_definition const *, struct real_matrix4x3 *, long); \
-	if (halo2_mode_active()) halo2_first_person_offset((weapon_definition), (node_matrices), (long)(node_count)); }
+	void h2_dual_fp_right_arm(struct weapon_definition const *, struct real_matrix4x3 *, long); \
+	if (halo2_mode_active()) { halo2_first_person_offset((weapon_definition), (node_matrices), (long)(node_count)); \
+	h2_dual_fp_right_arm((weapon_definition), (node_matrices), (long)(node_count)); } }
 
 /* (rfix2, the rasterizer's draw code) the per-draw log's label for the draws
 that follow: the pass and the shader's tag data (d3d8_gl.c,
