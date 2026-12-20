@@ -257,6 +257,7 @@ static void interrupt_time_error(
 	char const *message);
 static boolean dsound_channel_queue_packet(
 	short index);
+HALO2(extern long h2_sound_cache_bytes(struct sound_permutation const *permutation);)
 static void dsound_channel_fill(
 	short index);
 static void dsound_channel_queue_sound(
@@ -2823,20 +2824,21 @@ static boolean dsound_channel_queue_packet(
 			/* port: the size is the map's: one that is negative, or runs
 			past the cache (the end wrapped), or that the channel has played
 			past, is outside the range too (it reached the decoder as a
-			packet of nearly 4 GB) */
+			packet of nearly 4 GB). A Halo 2 sound's is what the sound cache
+			holds of it, which is made from the map's (h2_sound.c) */
 			if ((byte *)xbox_pointer(channel->playing_permutation->cache_base_address)>=
 					(byte *)physical_memory_get_sound_cache_base_address() &&
-				channel->playing_permutation->samples.size>=0 &&
-				channel->playing_permutation->samples.size<=SOUND_CACHE_SIZE &&
+				HALO2_ELSE(h2_sound_cache_bytes(channel->playing_permutation), channel->playing_permutation->samples.size)>=0 &&
+				HALO2_ELSE(h2_sound_cache_bytes(channel->playing_permutation), channel->playing_permutation->samples.size)<=SOUND_CACHE_SIZE &&
 				(unsigned long)((byte *)xbox_pointer(channel->playing_permutation->cache_base_address)-
 					(byte *)physical_memory_get_sound_cache_base_address())<=
-					(unsigned long)(SOUND_CACHE_SIZE-channel->playing_permutation->samples.size) &&
+					(unsigned long)(SOUND_CACHE_SIZE-HALO2_ELSE(h2_sound_cache_bytes(channel->playing_permutation), channel->playing_permutation->samples.size)) &&
 				channel->sample_offset>=0 &&
-				channel->sample_offset<=channel->playing_permutation->samples.size)
+				channel->sample_offset<=HALO2_ELSE(h2_sound_cache_bytes(channel->playing_permutation), channel->playing_permutation->samples.size))
 			{
 				struct sound_permutation *sound= channel->playing_permutation;
 				XMEDIAPACKET packet;
-				long remaining_size= sound->samples.size-channel->sample_offset;
+				long remaining_size= HALO2_ELSE(h2_sound_cache_bytes(sound), sound->samples.size)-channel->sample_offset;
 				HRESULT result;
 
 				channel->packet_count++;
