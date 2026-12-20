@@ -306,6 +306,16 @@ particles (blend 0: smoke, dust, steam - the spec's rule), "all" every
 Halo 2 particle, 0 none (build10) */
 unsigned char h2_rules_level(void);
 #include <strings.h>
+int h2_particle_style_grows(void const *definition)
+{
+	unsigned char const *p = (unsigned char const *)definition;
+	unsigned long mark;
+	char const *setting = HALO_ENV_ONCE("HALO_H2_PARTICLE_GROWS");
+
+	memcpy(&mark, p + STYLE_MARK, 4);
+	return mark == STYLE_MARK_VALUE && (p[STYLE_FLAGS] & H2_PARTICLE_STYLE_GROWS) && !(setting && !strcmp(setting, "0"));
+}
+
 /* (audit M5) the size over life: off by default - the spec names tint and alpha; 05a/06a sweeps too thin to judge sizes - HALO_H2_PARTICLE_LIFE_SIZE=1 adds it */
 #define H2_PARTICLE_LIFE_SIZE_DEFAULT 0
 
@@ -331,7 +341,15 @@ int h2_particle_life_style(void const *definition, short blend, float age, float
 		size = !z || !*z ? H2_PARTICLE_LIFE_SIZE_DEFAULT :
 			!(!strcmp(z, "0") || !strcasecmp(z, "off") || !strcasecmp(z, "false") || !strcasecmp(z, "no"));
 	}
-	if (!mode || (mode == 1 && blend != 0) || !h2_rules_level())
+	if (!mode || !h2_rules_level())
+		return 0;
+	/* (a particle that grows from little over its life - a muzzle flash, small and bright at its start, large and
+	gone at its end - drawn by its size, alpha and colour over its life whatever its blend: drawn at its largest and
+	brightest for all of its life, the first-person flashes covered a third of the view. HALO_H2_PARTICLE_GROWS=0: as
+	before) */
+	if (h2_particle_style_grows(definition))
+		return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, scale, fade, argb + 1, 0.0f, 0.0f);
+	if (mode == 1 && blend != 0)
 		return 0;
 	return h2_particle_style_apply(definition, lifespan > 0.0f ? age / lifespan : 0.0f, size ? scale : &unscaled, fade, argb + 1, 0.0f, 0.0f);
 }
