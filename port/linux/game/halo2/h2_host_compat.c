@@ -26,6 +26,46 @@
 
 #define H2_HEAP_IMPLEMENTATION
 
+#if defined(__linux__) && defined(HALO_MUSL)
+/* (musl: its own file calls take 64-bit offsets already; it has no arenas to
+cap, so mallopt does nothing and says so) */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <fcntl.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+int fallocate(int fd, int mode, off_t offset, off_t length);
+
+ssize_t h2_host_pread64(int fd, void *buffer, size_t count, long long offset)
+{
+	return pread(fd, buffer, count, (off_t)offset);
+}
+
+ssize_t h2_host_pwrite64(int fd, void const *buffer, size_t count, long long offset)
+{
+	return pwrite(fd, buffer, count, (off_t)offset);
+}
+
+int h2_host_ftruncate64(int fd, long long length)
+{
+	return ftruncate(fd, (off_t)length);
+}
+
+int h2_host_fallocate64(int fd, int mode, long long offset, long long length)
+{
+	return fallocate(fd, mode, (off_t)offset, (off_t)length);
+}
+
+int h2_host_mallopt(int parameter, int value)
+{
+	(void)parameter;
+	(void)value;
+	return 0;
+}
+#endif
+
 #if !defined(__linux__)
 
 #define H2_HOST_COMPAT_IMPLEMENTATION
