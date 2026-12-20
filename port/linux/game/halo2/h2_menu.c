@@ -52,6 +52,7 @@ skin's words' height below the one before.
 #include "h2_menu.h"
 #include "h2_emblem.h"
 #include "player_models.h"
+#include "title_profile.h"
 #include "game/game.h"
 #include "input/input.h"
 #include "interface/ui_widget.h"
@@ -301,7 +302,22 @@ static struct
 	boolean looking_up;         /* (a code joined from here: its lookup watched at this engine's menus) */
 	unsigned long looked_up_at;
 	boolean held_keys[64];
+	boolean capitals, shifted;  /* (a name: CAPS LOCK held, SHIFT for one letter) */
 } h2_menu_keyboard;
+
+/* (PROFILE NAME typed with no profile to keep it in: this run's) */
+static char h2_menu_name_this_run[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
+
+/* the name Halo 2's profile plays under: the one typed at PROFILE NAME,
+kept with the profile for Halo 2 (title_profile.c), else the profile's own -
+Halo's -, else "Player" */
+static void h2_menu_profile_name(char *name, size_t size)
+{
+	if (h2_menu_name_this_run[0])
+		snprintf(name, size, "%s", h2_menu_name_this_run);
+	else if (!title_profile_name_get(player_models_first_profile(), TITLE_PROFILE_HALO2, name, size))
+		snprintf(name, size, "%s", "Player");
+}
 
 /* (the tint's scale: Halo 2's desaturate template brightens what it
 tints; this engine's filter multiplies the scene's grey by the tint) */
@@ -3023,7 +3039,8 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				text[n] = 0;
 			}
 			else
-				snprintf(text, sizeof(text), "%s", h2_menu_keyboard.hint[0] ? h2_menu_keyboard.hint : "Type the host's code, then DONE");
+				snprintf(text, sizeof(text), "%s", h2_menu_keyboard.hint[0] ? h2_menu_keyboard.hint :
+					h2_menu_keyboard.naming ? "Type your name, then DONE" : "Type the host's code, then DONE");
 			h2_menu_draw_text(frame, &shown, text, 0.0f, 0.0f, 1.0f);
 		}
 		else if (!t->words[0] && index == H2_MENU_SCREEN_SP_PAUSE)
@@ -3202,22 +3219,15 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				/* (EDIT PLAYER: the profile's name after it, as Halo 2 shows it) */
 				if (index == H2_MENU_SCREEN_PLAYER)
 				{
-					struct player_profile profile;
-					char named[H2_MENU_WORDS + MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
-					long c, n;
+					char named[H2_MENU_WORDS + 64], name[64];
+					long c;
 
-					player_ui_get_active_player_profile(0, &profile);
-					n = snprintf(named, sizeof(named), "%s", screen->header);
-					for (c = 0; c < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH && profile.player_name[c] && n < (long)sizeof(named) - 1; c++)
-						named[n++] = profile.player_name[c] < 0x80 ? (char)profile.player_name[c] : '?';
-					named[n] = 0;
-					/* (menu round 5, the Xbox's: a profile of no name its name
-					as APPEARANCE gives it - "Player" -, and the whole header in
-					capitals, "EDIT PROFILE: ALPACA" as the retail captures) */
+					h2_menu_profile_name(name, sizeof(name));
+					snprintf(named, sizeof(named), "%s%s", screen->header, name);
+					/* (menu round 5, the Xbox's: the whole header in capitals,
+					"EDIT PROFILE: ALPACA" as the retail captures) */
 					if (h2_menu_xbox())
 					{
-						if (!c)
-							snprintf(named + n, sizeof(named) - (size_t)n, "%s", "Player");
 						for (c = 0; named[c]; c++)
 							named[c] = named[c] >= 'a' && named[c] <= 'z' ? (char)(named[c] - 32) : named[c];
 					}
@@ -3444,9 +3454,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	{
 		struct h2_emblem emblem;
 		struct bitmap_data *whole, *white = h2_hud_white_bitmap();
-		struct player_profile profile;
-		char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH + 1];
-		long c;
+		char name[64];
 
 		h2_menu_fade = list_fade;
 		h2_menu_appearance_shown(&emblem);
@@ -3462,12 +3470,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				frame->y - (H2_MENU_APPEARANCE_EMBLEM_TOP - H2_MENU_APPEARANCE_EMBLEM_TALL) * frame->scale, 1.0f / 12.0f, 1.0f / 12.0f + cut,
 				11.0f / 12.0f, 11.0f / 12.0f - cut, h2_menu_color(h2_menu_fade, 1.0f, 1.0f, 1.0f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
 		}
-		player_ui_get_active_player_profile(0, &profile);
-		for (c = 0; c < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH && profile.player_name[c]; c++)
-			name[c] = profile.player_name[c] < 0x80 ? (char)profile.player_name[c] : '?';
-		name[c] = 0;
-		if (!name[0])
-			snprintf(name, sizeof(name), "%s", "Player");
+		h2_menu_profile_name(name, sizeof(name));
 		/* (menu round 2: the name bar - the screen's player skin's bar in the
 		primary colour, the small emblem at its left, the profile's name in
 		it, as the retail game shows it) */
@@ -3888,9 +3891,8 @@ static void h2_menu_profile_set(short look_sensitivity, short invert_look);
 static struct
 {
 	short vibration_disabled, joystick_preset, button_preset;
-	boolean name;               /* (the profile's name: h2_menu_keyboard.code) */
 	short autocenter;
-} h2_menu_profile_more = { -1, -1, -1, FALSE, -1 };
+} h2_menu_profile_more = { -1, -1, -1, -1 };
 
 /* Halo 2's button layout chosen on BUTTONS: in force for every player, and
 kept (controls_halo2.button_layout, by its name) */
@@ -3937,16 +3939,7 @@ static void h2_menu_profile_set(short look_sensitivity, short invert_look)
 	if (h2_menu_profile_more.autocenter >= 0)
 		profile.controller_settings.autocenter = h2_menu_profile_more.autocenter != 0;
 	h2_menu_profile_more.autocenter = -1;
-	if (h2_menu_profile_more.name)
-	{
-		long c;
-
-		for (c = 0; c < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 1 && h2_menu_keyboard.code[c]; c++)
-			profile.player_name[c] = (wchar_t)(unsigned char)h2_menu_keyboard.code[c];
-		profile.player_name[c] = 0;
-	}
 	h2_menu_profile_more.vibration_disabled = h2_menu_profile_more.joystick_preset = h2_menu_profile_more.button_preset = -1;
-	h2_menu_profile_more.name = FALSE;
 	if (index != NONE)
 		player_profile_save(index, &profile);
 	player_ui_set_active_player_profile(0, index, &profile);
@@ -4335,9 +4328,15 @@ static void h2_menu_choose(short screen, long item)
 	/* (Rename Player: the profile's name typed on the virtual keyboard) */
 	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "rename_profile"))
 	{
+		struct key_stroke key;
+
 		h2_menu_keyboard_open();
 		h2_menu_keyboard.naming = TRUE;
+		h2_menu_profile_name(h2_menu_keyboard.code, MAXIMUM_PLAYER_PROFILE_NAME_LENGTH);
 		snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "Type your name, then DONE");
+		/* (the PC's keys typed before it opened: not its letters) */
+		while (input_get_key(&key))
+			;
 		return;
 	}
 	for (k = 0; k < (long)NUMBEROF(h2_menu_opens); k++)
@@ -4745,6 +4744,7 @@ static void h2_menu_keyboard_open(void)
 
 	memset(h2_menu_keyboard.code, 0, sizeof(h2_menu_keyboard.code));
 	h2_menu_keyboard.naming = FALSE;
+	h2_menu_keyboard.capitals = h2_menu_keyboard.shifted = FALSE;
 	snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "Type the host's code, then DONE");
 	h2_menu_open(H2_MENU_SCREEN_KEYBOARD);
 	/* (the focus on its first letter) */
@@ -4775,16 +4775,24 @@ static void h2_menu_keyboard_done(void)
 
 	if (h2_menu_keyboard.naming)
 	{
+		size_t length = strlen(h2_menu_keyboard.code);
+		long index = player_models_first_profile();
+
+		while (length > 0 && h2_menu_keyboard.code[length - 1] == ' ')
+			h2_menu_keyboard.code[--length] = 0;
 		if (!h2_menu_keyboard.code[0])
 		{
 			snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "A name has a letter at least");
 			h2_menu_sound(_h2_menu_sound_error);
 			return;
 		}
-		platform_log("h2 menu: the profile renamed %s", h2_menu_keyboard.code);
+		if (index != NONE && title_profile_set(index, TITLE_PROFILE_HALO2, "name", h2_menu_keyboard.code))
+			h2_menu_name_this_run[0] = 0;
+		else
+			snprintf(h2_menu_name_this_run, sizeof(h2_menu_name_this_run), "%s", h2_menu_keyboard.code);
+		platform_log("h2 menu: Halo 2's profile named %s (%s)", h2_menu_keyboard.code,
+			h2_menu_name_this_run[0] ? "no profile: this run" : "kept");
 		h2_menu_sound(_h2_menu_sound_forward);
-		h2_menu_profile_more.name = TRUE;
-		h2_menu_profile_set(0, -1);
 		h2_menu_back();
 		return;
 	}
@@ -4815,7 +4823,28 @@ static void h2_menu_keyboard_press(long key)
 	if (c)
 	{
 		h2_menu_sound(_h2_menu_sound_cursor);
+		if (h2_menu_keyboard.naming && c >= 'a' && c <= 'z' && h2_menu_keyboard.capitals != h2_menu_keyboard.shifted)
+			c = (char)(c - 'a' + 'A');
+		h2_menu_keyboard.shifted = FALSE;
 		h2_menu_keyboard_type(c);
+	}
+	else if (h2_menu_keyboard.naming && !strcmp(id, "space") && h2_menu_keyboard.code[0])
+	{
+		h2_menu_sound(_h2_menu_sound_cursor);
+		h2_menu_keyboard_type(' ');
+	}
+	else if (h2_menu_keyboard.naming && (!strcmp(id, "caps_lock") || !strcmp(id, "shift")))
+	{
+		h2_menu_sound(_h2_menu_sound_cursor);
+		if (!strcmp(id, "caps_lock"))
+			h2_menu_keyboard.capitals = !h2_menu_keyboard.capitals;
+		else
+			h2_menu_keyboard.shifted = !h2_menu_keyboard.shifted;
+	}
+	else if (!strcmp(id, "cancel"))
+	{
+		h2_menu_sound(_h2_menu_sound_back);
+		h2_menu_back();
 	}
 	else if (!strcmp(id, "backspace"))
 	{
@@ -4869,7 +4898,29 @@ static void h2_menu_keyboard_update(unsigned long now)
 	long *focus = &h2_menu.focus[H2_MENU_SCREEN_KEYBOARD];
 	long k, next = *focus;
 
-	for (k = 0; k < (long)NUMBEROF(typed); k++)
+	/* (a name: the PC's keys as they type - capitals, spaces, marks -; Enter
+and Escape the screen's own) */
+	if (h2_menu_keyboard.naming)
+	{
+		struct key_stroke key;
+
+		while (input_get_key(&key))
+		{
+			if (key.key_code == _key_backspace)
+			{
+				size_t length = strlen(h2_menu_keyboard.code);
+
+				if (length)
+					h2_menu_keyboard.code[length - 1] = 0;
+			}
+			else if ((unsigned char)key.ascii_code >= ' ' && (unsigned char)key.ascii_code <= '~' &&
+				(key.ascii_code != ' ' || h2_menu_keyboard.code[0]))
+			{
+				h2_menu_keyboard_type(key.ascii_code);
+			}
+		}
+	}
+	for (k = 0; k < (long)NUMBEROF(typed) && !h2_menu_keyboard.naming; k++)
 	{
 		boolean down = input_key_is_down(typed[k].key);
 
