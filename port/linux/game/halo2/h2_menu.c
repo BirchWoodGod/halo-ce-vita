@@ -5533,7 +5533,14 @@ static void h2_menu_squad_choose(long item)
 		h2_menu_keyboard.code[0] = 0;
 		h2_menu_keyboard.looking_up = TRUE;
 		h2_menu_keyboard.looked_up_at = system_milliseconds();
-		p2p_lobby_join(entry->id, NULL);
+		{
+			boolean halo2_mode_join_invite(char const *link, int open);
+
+			/* (Halo 2 mode's shell: joined from this main menu itself,
+			halo2_mode.c) */
+			if (!halo2_mode_join_invite(entry->id, 0))
+				p2p_lobby_join(entry->id, NULL);
+		}
 		h2_menu.leaving = TRUE;
 		h2_menu.returning = TRUE;
 		h2_menu.away = FALSE;
@@ -5584,7 +5591,9 @@ static void h2_menu_squad_join_update(void)
 	struct network_game_client *client;
 	long k;
 
-	if (!h2_menu_squad.joining || !main_menu_is_active() || h2_menu_scene())
+	/* (this engine's main menu: in Halo 2 mode, Halo 2's main menu itself -
+	halo2_mode.c's shell) */
+	if (!h2_menu_squad.joining || !main_menu_is_active())
 		return;
 	client = global_network_game_client_get();
 	if (!h2_menu_squad.join_set_up)
@@ -5928,6 +5937,18 @@ static void h2_menu_leave_for_hub(char const *why)
 	h2_menu_squad_search(FALSE);
 	if (h2_menu.leaving)
 		return;
+	/* (Halo 2 mode's shell - halo2_mode.c -: this menu is the main menu, and
+	there is no other to go to; it stays, as Halo 2's own main menu does) */
+	{
+		boolean halo2_mode_shell_active(void);
+
+		if (halo2_mode_shell_active() && h2_menu_scene() && main_menu_is_active())
+		{
+			platform_log("h2 menu: %s: Halo 2's main menu stays (it is the main menu)", why);
+			h2_menu_target[0] = 0;
+			return;
+		}
+	}
 	/* (Halo 2 mode: this engine's main menu is never its own - its B goes
 	to the game hub, as the menu asked for by the hub does) */
 	if (!h2_menu.hub && halo2_mode_active())
@@ -7167,6 +7188,15 @@ void h2_menu_main_menu_update(void)
 	if (h2_menu.asked || !h2_menu_wanted() || !main_menu_is_active())
 	{
 		main_menu_since = 0;
+		return;
+	}
+	/* (Halo 2 mode's shell - halo2_mode.c -: this engine's main menu's map is
+	Halo 2's main menu itself, up already: nothing to ask for) */
+	if (h2_menu_scene())
+	{
+		h2_menu.asked = TRUE;
+		h2_menu.hub_now = FALSE;
+		platform_log("h2 menu: Halo 2's main menu is the main menu (%s)", h2_menu.hub ? "the hub" : "HALO_H2_MENU");
 		return;
 	}
 	/* (a join from outside this menu still to begin - the command line's

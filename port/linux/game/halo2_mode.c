@@ -47,6 +47,9 @@ Offline and split screen only for now, as Stubbs mode is.
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#if defined(HALO_HALO2) && !defined(_WIN32)
+#include <dlfcn.h>
+#endif
 
 #define HALO2_JOIN_FROM_HALO2_MODE "Halo 2 mode doesn't join online games yet. " \
 	"Pick another mode in the setup screen to play online."
@@ -1016,6 +1019,182 @@ int h2_menu_lobby_holds_input(void);
 boolean h2_menu_pause_open(void);
 #endif
 
+/* ---------- the shell: Halo 2's main menu in this engine's main menu's place
+
+In Halo 2 mode the main menu's map is Halo 2's own (scenarios\ui\mainmenu\
+mainmenu), loaded as this engine's main menu loads its ui map: every return
+to the menus - the start, a game's end, a game left, a join or a load that
+failed - comes back to it, and a join begins from it as from this engine's
+main menu. Halo's own ui map and its screens are never loaded. Not on a
+dedicated server, which has no menus, nor when the player's files have no
+Halo 2 main menu (this engine's menus then, as before). HALO_H2_SHELL=0:
+the ui map under Halo 2's main menu, as before (a test's comparison) */
+
+#ifdef HALO_HALO2
+#define HALO2_MODE_SHELL_MAP "scenarios\\ui\\mainmenu\\mainmenu"
+
+boolean h2_menu_wanted(void);
+boolean h2_level_textures_missing(void);
+
+boolean halo2_mode_shell_active(void)
+{
+	static int dedicated = -1, off = -1;
+
+	if (halo2_mode_game() != 2)
+		return FALSE;
+	if (dedicated < 0)
+	{
+		dedicated = getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0];
+		off = getenv("HALO_H2_SHELL") && !strcmp(getenv("HALO_H2_SHELL"), "0");
+	}
+	return !dedicated && !off && h2_menu_wanted() && !h2_level_textures_missing();
+}
+
+/* (the caller of a request for the menus, as debug.txt names it: its
+function, or its address) */
+static void halo2_mode_shell_caller(void const *caller, char *text, size_t size)
+{
+#ifndef _WIN32
+	Dl_info info;
+
+	if (caller && dladdr(caller, &info) && info.dli_sname)
+	{
+		snprintf(text, size, "%s+0x%lx", info.dli_sname, (unsigned long)((char const *)caller - (char const *)info.dli_saddr));
+		return;
+	}
+#endif
+	snprintf(text, size, "%p", caller);
+}
+
+/* (main.c, main_load_ui_scenario) the main menu's map: Halo 2's in the
+mode, ui_map_name otherwise */
+char const *halo2_mode_shell_map(char const *ui_map_name)
+{
+	return halo2_mode_shell_active() ? HALO2_MODE_SHELL_MAP : ui_map_name;
+}
+
+/* (main.c) the menus asked for (what: the request; caller: its return
+address) - logged with the caller in the mode. TRUE when Halo 2's main menu
+is already this engine's main menu, with no level asked for: nothing to
+load again (main_goto_main_menu) */
+boolean halo2_mode_shell_note(char const *what, void const *caller, boolean menu_loaded)
+{
+	extern boolean main_menu_is_active(void);
+	boolean h2_menu_scene(void);
+	char text[160];
+	boolean up;
+
+	if (!halo2_mode_shell_active())
+		return FALSE;
+	up = menu_loaded && main_menu_is_active() && h2_menu_scene();
+	halo2_mode_shell_caller(caller, text, sizeof(text));
+	platform_log("halo2 shell: %s from %s: %s", what, text, up ? "Halo 2's main menu is up already" : "Halo 2's main menu");
+	return up;
+}
+
+/* (main.c, main_set_map_name) a level asked for by name that is Halo's
+own ui map: TRUE in the mode - the menus asked for in its place (logged with
+the caller) */
+boolean halo2_mode_shell_map_name(char const *map_name, void const *caller)
+{
+	char const *name;
+	char text[160];
+
+	if (!map_name || !halo2_mode_shell_active())
+		return FALSE;
+	name = strrchr(map_name, '\\') ? strrchr(map_name, '\\') + 1 : map_name;
+	if (_stricmp(name, "ui"))
+		return FALSE;
+	halo2_mode_shell_caller(caller, text, sizeof(text));
+	platform_log("halo2 shell: the map %s asked for from %s: Halo 2's main menu in its place", map_name, text);
+	return TRUE;
+}
+
+/* a game joined by its invite from Halo 2's main menu - an invite link
+opened, a game picked in Halo 2's game list -, as Online Games joins one
+but with none of its screens: the network searching, the invite's host
+reached (browser_join), and its game joined once the host advertises it
+through the tunnel; Halo 2's menu takes the join as its own
+(h2_menu_join_from_outside) and adds its player. Given up, the network let
+go, if the host is not reached in HALO2_MODE_INVITE_JOIN_WAIT */
+#define HALO2_MODE_INVITE_JOIN_WAIT 40000UL
+#define HALO2_MODE_INVITE_DIGITS 64
+
+static struct
+{
+	boolean on;
+	unsigned long since;
+	char invite[HALO2_MODE_INVITE_DIGITS + 1];
+} halo2_mode_invite_join;
+
+boolean halo2_mode_join_invite(char const *link, int open)
+{
+	char const *p2p_invite_link_digits(char const *text);
+	int browser_join(const char *invite, int open);
+	boolean ui_online_games_start_network(void);
+	void h2_menu_join_from_outside(int system_link);
+	unsigned long system_milliseconds(void);
+	char const *start;
+	long length = 0;
+
+	if (!link || !halo2_mode_shell_active())
+		return FALSE;
+	start = p2p_invite_link_digits(link) ? p2p_invite_link_digits(link) : link;
+	while (length < HALO2_MODE_INVITE_DIGITS && ((start[length] >= '0' && start[length] <= '9') ||
+		((start[length] | 0x20) >= 'a' && (start[length] | 0x20) <= 'f')))
+	{
+		halo2_mode_invite_join.invite[length] = start[length];
+		length++;
+	}
+	halo2_mode_invite_join.invite[length] = 0;
+	/* (at least the host's identifier, an invite's first 12 digits: a
+	game list's row may keep only the first 32) */
+	if (length < 12)
+		return FALSE;
+	if (!ui_online_games_start_network())
+		platform_log("halo2 shell: the network could not be started for the join");
+	if (!browser_join(halo2_mode_invite_join.invite, open))
+	{
+		platform_log("halo2 shell: the invite was not joined (internet play is off)");
+		return FALSE;
+	}
+	halo2_mode_invite_join.on = TRUE;
+	halo2_mode_invite_join.since = system_milliseconds();
+	h2_menu_join_from_outside(0);
+	platform_log("halo2 shell: joining an invite (%.8s...) from Halo 2's main menu, no screen of this engine's",
+		halo2_mode_invite_join.invite);
+	return TRUE;
+}
+
+/* (each pass of the main loop) that join followed */
+static void halo2_mode_invite_join_update(void)
+{
+	void game_connection_set(short connection);
+	long network_game_client_join_invite_host(char const *invite);
+	unsigned long system_milliseconds(void);
+	long joined;
+
+	if (!halo2_mode_invite_join.on)
+		return;
+	joined = network_game_client_join_invite_host(halo2_mode_invite_join.invite);
+	if (joined > 0)
+	{
+		halo2_mode_invite_join.on = FALSE;
+		platform_log("halo2 shell: the invite's game joined (%lu ms)", system_milliseconds() - halo2_mode_invite_join.since);
+	}
+	else if (joined < 0 || system_milliseconds() - halo2_mode_invite_join.since > HALO2_MODE_INVITE_JOIN_WAIT)
+	{
+		halo2_mode_invite_join.on = FALSE;
+		platform_log("halo2 shell: the invite's game not joined: %s", joined < 0 ? (network_game_client_refusal()[0] ?
+			network_game_client_refusal() : "refused") : "its host did not answer");
+		/* (the network let go: Halo 2's menu says the join failed) */
+		if (global_network_game_client_get())
+			dispose_global_network_game_client();
+		game_connection_set(_game_connection_local);
+	}
+}
+#endif
+
 /* ---------- Halo 2's own front end (port/linux/game/halo2/h2_menu.c), the
 mode's menus: the engine's calls (halo2_hooks.h), nothing outside the mode */
 
@@ -1720,6 +1899,8 @@ void halo2_mode_menu_update(void)
 			h2_menu_hub_request();
 		}
 	}
+	if (halo2_mode_game() == 2)
+		halo2_mode_invite_join_update();
 	{
 		void h2_menu_outside_join_update(void);
 
