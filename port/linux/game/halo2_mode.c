@@ -1531,19 +1531,27 @@ static void halo2_mode_switch_update(
 	void invite_prompt_ask_words(char const *title, char const *question, char const *detail,
 		char const *yes, char const *no, void (*answer_function)(boolean yes));
 	static boolean played;
+	static boolean joined;
 	static boolean asked;
 	static unsigned long menu_since;
 	boolean h2_menu_scene(void);
 
 	if (!launcher_title_switched() || !halo2_mode_active())
 		return;
-	if (game_in_progress() && !main_menu_is_active())
+	/* (Halo 2's main menu is a level of its own, played as a game: at the
+	menus too) */
+	boolean at_menus = main_menu_is_active() || (halo2_mode_game() == 2 && h2_menu_scene());
+
+	if (global_network_game_client_get())
+		joined = TRUE;
+
+	if (game_in_progress() && !at_menus)
 	{
 		played = TRUE;
 		menu_since = 0;
 		return;
 	}
-	if (!main_menu_is_active())
+	if (!at_menus)
 		return;
 	if (!menu_since)
 		menu_since = system_milliseconds();
@@ -1551,7 +1559,7 @@ static void halo2_mode_switch_update(
 	away -, not a game's end, after which the server carries its players to
 	its next map: asked once whether to go back, over this mode's own main
 	menu once it is up) */
-	if (played && !asked && global_network_game_client_get() == NULL &&
+	if ((played || joined) && !asked && global_network_game_client_get() == NULL &&
 		(halo2_mode_game() != 2 || h2_menu_scene() || system_milliseconds() - menu_since > 10000) &&
 		system_milliseconds() - menu_since > 1000)
 	{
@@ -1563,14 +1571,14 @@ static void halo2_mode_switch_update(
 		return;
 	}
 	/* (tests: the network test answers yes after a moment) */
-	if (played && asked && getenv("HALO_NETWORK_TEST") && getenv("HALO_NETWORK_TEST")[0] &&
+	if ((played || joined) && asked && getenv("HALO_NETWORK_TEST") && getenv("HALO_NETWORK_TEST")[0] &&
 		system_milliseconds() - menu_since > TEST_ANSWER_WAIT)
 	{
 		platform_log("halo2: the network test answers: back");
 		launcher_title_return();
 		return;
 	}
-	if (!played && global_network_game_client_get() == NULL && system_milliseconds() - menu_since > JOIN_WAIT)
+	if (!played && !joined && global_network_game_client_get() == NULL && system_milliseconds() - menu_since > JOIN_WAIT)
 	{
 		platform_log("halo2: no game joined for the game list's pick: going back");
 		launcher_title_return();

@@ -587,6 +587,17 @@ void invite_prompt_update(
 {
 	char text[INVITE_TEXT_SIZE];
 
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: its own main menu, a level of its own with no menu of
+	this engine's up, is a menu the question opens over) */
+	{
+		boolean halo2_mode_active(void);
+		boolean h2_menu_scene(void);
+
+		if (!menu_open && halo2_mode_active() && h2_menu_scene())
+			menu_open = TRUE;
+	}
+#endif
 	take_opened_link();
 
 	/* (a question asked while an invite's waited, once that is answered) */

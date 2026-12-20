@@ -188,6 +188,7 @@ static struct
 	char const *pause_fallback; /* (this engine's pause screen to open, between frames: Settings) */
 	boolean returning;          /* (a game started here: this menu again after it) */
 	boolean outside_join;       /* (a join begun outside this menu, its player not yet in: h2_menu_outside_join_update) */
+	boolean outside_joined;     /* (this menu's game was joined from outside it: its main menu after, not a screen of its own) */
 	boolean away;               /* (... and that game since begun) */
 	/* (Project Ark's game hub, menu_functions.c: HALO 2 picked there asks
 	for this menu as the dev switch does; its B then goes back to the hub) */
@@ -404,6 +405,7 @@ void h2_menu_join_from_outside(int system_link)
 	engine's pregame screen, which asks for them) */
 	player_ui_local_player_joined_multiplayer_game(0);
 	h2_menu.outside_join = TRUE;
+	h2_menu.outside_joined = TRUE;
 	h2_menu.asked = TRUE;
 	h2_menu.hub_now = FALSE;
 	h2_menu.returning = TRUE;
@@ -3594,6 +3596,14 @@ static boolean h2_menu_input_down(short input)
 static boolean h2_menu_pressed(short input, unsigned long now)
 {
 	boolean down = h2_menu_input_down(input), pressed = FALSE;
+	boolean invite_prompt_active(void);
+
+	/* (a question over the menu - invite_prompt.c - takes the presses) */
+	if (invite_prompt_active())
+	{
+		h2_menu.held[input] = down;
+		return FALSE;
+	}
 
 	/* (the mouse's, as the pad's presses) */
 	if (h2_menu_pointer.presses[input] > 0)
@@ -5992,8 +6002,9 @@ static void h2_menu_lobby_update(void)
 		h2_menu.returning = h2_menu.away = FALSE;
 		h2_menu.asked = FALSE;
 		h2_menu.scenario_index = NONE;
-		/* (a system link game joined from AVAILABLE GAMES: that screen again) */
-		if (h2_menu.reopen <= 0)
+		/* (a system link game joined from AVAILABLE GAMES: that screen again;
+		one joined from outside this menu: its main menu) */
+		if (h2_menu.reopen <= 0 && !h2_menu.outside_joined)
 			h2_menu.reopen = h2_menu.game_kind == 1 && !global_network_game_server_get() && global_network_game_client_get() ?
 				H2_MENU_SCREEN_SQUAD_BROWSER : H2_MENU_SCREEN_GAME_SELECT;
 		/* (the game hosted for it let go, as leaving this engine's lobby
@@ -6005,6 +6016,7 @@ static void h2_menu_lobby_update(void)
 			network_game_accept_remote_connections(FALSE);
 			game_connection_set(_game_connection_local);
 		}
+		h2_menu.outside_joined = FALSE;
 		platform_log("h2 lobby: left: back to Halo 2's main menu (client state %d)", (int)h2_menu_client_state());
 	}
 	if (!main_menu_is_active())
