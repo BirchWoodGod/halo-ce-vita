@@ -2999,6 +2999,7 @@ static void biped_update_physics(
 			}
 		}
 	}
+	HALO2(if (collision_count < 16 && __extension__ ({ boolean h2_player_physics_ground_hold(long, boolean, unsigned long, real, real, real, real_point3d *, real_vector3d *, struct collision_plane *, short); /* port: Halo 2's walking held to the ground over a rise and along a wall (h2_player_physics.c) */ h2_player_physics_ground_hold(physics->biped_index, !(physics->in_flags & (FLAG(_biped_physics_in_airborne_bit) | FLAG(_biped_physics_in_flying_bit) | FLAG(_biped_physics_in_dead_bit) | FLAG(_biped_physics_in_no_collision_bit) | FLAG(_biped_physics_in_absolute_movement_bit) | FLAG(_biped_physics_in_climb_anything_bit))), collision_flags, physics->height, physics->width, physics->minimum_normal_k, &clipped_position, &clipped_velocity, collisions, collision_count); })) collision_count++;)
 
 	{
 		real magnitude_squared = facing.j * facing.j + facing.i * facing.i;
