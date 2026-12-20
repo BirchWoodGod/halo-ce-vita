@@ -110,10 +110,10 @@ struct h2_snd_range
 {
 	short first_permutation;
 	short permutation_count;
-	/* (the Xbox's: its pitch parameters, cents - the pitch it was recorded
+	/* (its pitch parameters, cents - the pitch it was recorded
 	at, and the pitches it plays for: a sound plays in the first of its
 	ranges whose pitch bounds hold its pitch, at its pitch less the range's
-	natural one; have_pitch FALSE for MCC's) */
+	natural one; have_pitch FALSE when it has none) */
 	boolean have_pitch;
 	short natural_pitch_cents;
 	short bend_lower_cents, bend_upper_cents;

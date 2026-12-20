@@ -2523,6 +2523,7 @@ static void update_channel_for_impulse_sound(
 			"c:\\halo\\SOURCE\\sound\\sound_manager.c",
 			0x79A,
 			sound_cache_sound_loaded(permutation));
+		HALO2({ extern void h2_sound_start_log(long, short, short, real, real, real, real, real, short, real_point3d const *); /* port: HALO_H2_SOUND_DUMP=3 (h2_sound.c) */ h2_sound_start_log(sound->definition_index, sound->type, sound->pitch_range_index, sound->pitch, properties.pitch, properties.gain, properties.minimum_distance, properties.maximum_distance, sound->source.spatialization_mode, &sound->source.location.position); })
 		channel_set_properties_hardware(channel_index, &properties, FALSE);
 		channel_queue_sound(channel_index, permutation);
 		sound->playing_channel_index = channel_index;
@@ -3198,6 +3199,7 @@ static void update_channel_for_looping_sound(
 			"c:\\halo\\SOURCE\\sound\\sound_manager.c",
 			0x9DA,
 			sound_cache_sound_loaded(permutation));
+		HALO2({ extern void h2_sound_start_log(long, short, short, real, real, real, real, real, short, real_point3d const *); /* port: HALO_H2_SOUND_DUMP=3 (h2_sound.c) */ h2_sound_start_log(sound->definition_index, sound->type, sound->pitch_range_index, pitch, properties.pitch, properties.gain, properties.minimum_distance, properties.maximum_distance, sound->source.spatialization_mode, &sound->source.location.position); })
 		channel_set_properties_hardware(channel_index, &properties, FALSE);
 		channel_queue_sound(channel_index, permutation);
 		sound->playing_channel_index = channel_index;
@@ -3214,6 +3216,7 @@ static void update_channel_for_looping_sound(
 				pitch_range->natural_pitch,
 			definition->maximum_bend_per_second);
 		properties.pitch = pitch * pitch_range->playback_rate;
+		HALO2({ extern void h2_sound_start_log(long, short, short, real, real, real, real, real, short, real_point3d const *); /* port: HALO_H2_SOUND_DUMP=3, a loop as it plays (type + 16) */ h2_sound_start_log(sound->definition_index, (short)(sound->type + 16), sound->pitch_range_index, pitch, properties.pitch, properties.gain, properties.minimum_distance, properties.maximum_distance, sound->source.spatialization_mode, &sound->source.location.position); })
 
 		if (sound->type == _sound_loop_track &&
 			(sound->fade_start_time == sound->fade_stop_time ||

@@ -84,7 +84,10 @@ HALO_H2_LOOP_TEST="<seconds>:<name>" starts one, HALO_H2_MUSIC_SOLO=1 silences
 all but the music (tests).
 
 HALO_H2_SOUND=0 leaves the stand-ins; HALO_H2_SOUND_DUMP=1 logs every sound
-tag of the level (name, class, permutations, rate) and each row's outcome.
+tag of the level (name, class, permutations, rate) and each row's outcome;
+HALO_H2_SOUND_DUMP=3 also each sound as it starts and each loop twice a
+second (its pitch range, the rate it plays at, gain, distances, placed or
+not, and how far from the camera).
 */
 
 /* ---------- headers */
@@ -377,7 +380,7 @@ struct pending_sound
 	first line's alone (a foley line's 5 units made a group's mission lines
 	inaudible past them) */
 	float group_minimum, group_maximum;
-	/* (an Xbox map's sound whose pitch ranges play at their own pitches: an
+	/* (a sound whose pitch ranges play at their own pitches: an
 	engine's, a crash's) its ranges, each with its permutations - those of
 	range 0 first, then 1's... 0: one range of them all */
 	long range_count;
@@ -849,7 +852,7 @@ static boolean h2_sound_find(
 	return FALSE;
 }
 
-/* whether an Xbox map's sound keeps its pitch ranges (HALO_H2_SOUND_PITCH_RANGES=0:
+/* whether a sound keeps its pitch ranges (HALO_H2_SOUND_PITCH_RANGES=0:
 never, one range of them all, as before): its candidates are all one
 name's, its ranges no more than H2_SOUND_PITCH_RANGES and told apart by
 their pitch bounds (a vehicle's engine, a crash: each range recorded at its
@@ -6533,4 +6536,54 @@ boolean h2_sound_cache_load(
 			(double)took / 1000.0, (unsigned long)job.bytes);
 	}
 	return TRUE;
+}
+
+/* (HALO_H2_SOUND_DUMP=3: each sound as its channel starts - its pitch
+range, the rate it plays at against its made rate, its gain, distances and
+how far from the camera it is, placed or not: sound_manager.c) */
+void h2_sound_start_log(
+	long definition_index,
+	short type,
+	short range_index,
+	real pitch,
+	real ratio,
+	real gain,
+	real minimum,
+	real maximum,
+	short spatialization,
+	real_point3d const *position)
+{
+	static int level = -1;
+	struct sound_definition const *d;
+	struct sound_pitch_range const *range;
+	struct observer_result const *camera;
+	real distance = 0.f;
+
+	if (level < 0)
+		level = (int)setting("HALO_H2_SOUND_DUMP", 0);
+	if (level < 3 || !h2_sound_globals.loaded || definition_index == NONE)
+		return;
+	/* (a loop as it plays: twice a second) */
+	if (type >= 16)
+	{
+		static long said_at[256];
+		long now = game_time_get();
+
+		if (now - said_at[definition_index & 0xff] < 15 && now >= said_at[definition_index & 0xff])
+			return;
+		said_at[definition_index & 0xff] = now;
+	}
+	d = sound_definition_get(definition_index);
+	range = TAG_BLOCK_GET_ELEMENT(&d->pitch_ranges, range_index, struct sound_pitch_range);
+	camera = observer_get_camera(0);
+	if (camera && position)
+	{
+		real x = camera->position.x - position->x, y = camera->position.y - position->y, z = camera->position.z - position->z;
+
+		distance = (real)sqrt(x * x + y * y + z * z);
+	}
+	platform_log("h2 sound start: %s type %d range %d/%d natural %.3f pitch %.3f plays %.3f (%.0f Hz of %d) gain %.3f dist %.2f..%.2f "
+		"spatial %d at %.2f", tag_get_name(definition_index), (int)type, (int)range_index, (int)d->pitch_ranges.count, range->natural_pitch,
+		pitch, ratio, ratio * (d->sample_rate == 1 ? 44100.0 : 22050.0), d->sample_rate == 1 ? 44100 : 22050, gain, minimum, maximum,
+		(int)spatialization, distance);
 }

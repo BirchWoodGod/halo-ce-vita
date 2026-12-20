@@ -27,6 +27,7 @@ enum
 	GESTALT_CODECS = 16,
 	GESTALT_PLAYBACK_BLOCK = 1,
 	GESTALT_SCALE_BLOCK = 2,
+	GESTALT_PITCH_PARAMETERS_BLOCK = 4,
 	GESTALT_RANGE_BLOCK = 5,
 	GESTALT_PERMUTATION_BLOCK = 6,
 	GESTALT_CHUNK_BLOCK = 12,
@@ -316,6 +317,12 @@ boolean h2_gestalt_sound(
 	if (!p)
 		return FALSE;
 	sound->flags = (unsigned short)((unsigned)p[0] | (unsigned)p[1] << 8);
+	/* (MCC's flags have two more bits, 10 and 11, ahead of the Xbox's 10 to
+	13 - its class distance flags among them -, which are its 12 to 15: put
+	where the Xbox has them, the flags read alike for either map; on
+	Coagulation every sound both have reads the same) */
+	if (!gestalt->is_xbox)
+		sound->flags = (unsigned short)((sound->flags & 0x3FF) | ((sound->flags >> 2) & 0x3C00));
 	sound->sound_class = p[2];
 	/* (the Xbox's: its encoding 2, "codec", a whole ASF file of WMA - the
 	announcer's compression 4, the main menu music's 1 -: h2_sound_codec.c) */
@@ -393,11 +400,12 @@ boolean h2_gestalt_range(
 	range->first_permutation = le16s(p + 8);
 	range->permutation_count = le16s(p + 10);
 	range->have_pitch = FALSE;
-	if (gestalt->is_xbox)
 	{
 		/* (+2: its record in the pitch range parameters, 10 bytes: the
-		natural pitch, the bend bounds and the pitch bounds) */
-		unsigned char const *q = element(gestalt, XBOX_PITCH_PARAMETERS_BLOCK, le16s(p + 2), PITCH_PARAMETERS_BYTES);
+		natural pitch, the bend bounds and the pitch bounds - block 3 on the
+		Xbox, 4 in MCC's) */
+		unsigned char const *q = element(gestalt, gestalt->is_xbox ? XBOX_PITCH_PARAMETERS_BLOCK : GESTALT_PITCH_PARAMETERS_BLOCK,
+			le16s(p + 2), PITCH_PARAMETERS_BYTES);
 
 		if (q)
 		{
