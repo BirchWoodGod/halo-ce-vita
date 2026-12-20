@@ -410,9 +410,9 @@ int h2_menu_postgame_draw(void);
 boolean h2_menu_postgame_wanted(void);
 boolean h2_menu_postgame_up(void);
 
-/* (player_control.c) whether Halo 2's pause has the local player's
-controller */
-boolean h2_menu_pause_has_controller(short local_player_index);
+/* (player_control.c) whether Halo 2's pause has a controller (the first:
+the one that drives it), the player's input not the player's while it does */
+boolean h2_menu_pause_has_controller(short gamepad_index);
 
 /* (main.c, each frame) the main menu asks for Halo 2's once, when the dev
 switch is on */

@@ -189,6 +189,7 @@ static struct
 	short lobby_tab;            /* (0 START GAME, 1 GAME SETUP) */
 	short reopen;               /* (the screen this menu opens at when asked again: NONE the main one) */
 	boolean pause_paused;       /* (... and it paused the game's time: the campaign's) */
+	boolean pause_release;      /* (... and it just closed: the player's controls wait for its press to be let go) */
 	char const *pause_fallback; /* (this engine's pause screen to open, between frames: Settings) */
 	boolean returning;          /* (a game started here: this menu again after it) */
 	boolean outside_join;       /* (a join begun outside this menu, its player not yet in: h2_menu_outside_join_update) */
@@ -4393,6 +4394,7 @@ static void h2_menu_pause_close(char const *why)
 	if (h2_menu.pause_paused)
 		game_time_set_paused(FALSE);
 	h2_menu.pause_paused = FALSE;
+	h2_menu.pause_release = TRUE;
 	platform_log("h2 pause: closed (%s)", why);
 }
 
@@ -6837,9 +6839,28 @@ boolean h2_menu_hud_text_metrics(short custom_font, real scale, real *ascent, re
 	return FALSE;
 }
 
-boolean h2_menu_pause_has_controller(short local_player_index)
+/* whether the pause has the first controller (player_control.c): while it
+is up the player stands still - a network game goes on under it, as the
+retail game's, but its presses move the menu, not the player - and as it
+closes the press that closed it (B, Start, A on an item) is let go of first,
+not a melee or a jump as the game comes back */
+boolean h2_menu_pause_has_controller(short gamepad_index)
 {
-	return h2_menu.pause && local_player_index == 0;
+	struct gamepad_state const *pad;
+
+	if (gamepad_index != 0)
+		return FALSE;
+	if (h2_menu.pause)
+		return TRUE;
+	if (!h2_menu.pause_release)
+		return FALSE;
+	pad = input_has_gamepad(0) ? input_get_gamepad_state(0) : NULL;
+	if ((pad && (pad->buttons[_gamepad_analog_button_a] || pad->buttons[_gamepad_analog_button_b] ||
+		pad->buttons[_gamepad_binary_button_back] || pad->buttons[_gamepad_binary_button_start])) ||
+		input_key_is_down(_key_return) || input_key_is_down(_key_escape))
+		return TRUE;
+	h2_menu.pause_release = FALSE;
+	return FALSE;
 }
 
 boolean h2_menu_pause_test(char const *id);
