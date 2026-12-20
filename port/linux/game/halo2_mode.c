@@ -2104,6 +2104,22 @@ char const *halo2_mode_movie_path(short movie)
 #endif
 }
 
+/* the version on the menus in Halo 2 or Halo 3 mode: on Halo 2's main menu
+itself alone, none on Halo 3's (its logo is there) or on any screen after
+it; -1 outside those modes (this engine's own rule) */
+int halo2_mode_version_shown(void)
+{
+#ifdef HALO_HALO2
+	boolean h2_menu_version_shown(void);
+
+	if (halo2_mode_game() == 2)
+		return h2_menu_version_shown() ? 1 : 0;
+	if (halo2_mode_game() == 3)
+		return 0;
+#endif
+	return -1;
+}
+
 int halo2_mode_shell_hidden(void)
 {
 #ifdef HALO_HALO2
