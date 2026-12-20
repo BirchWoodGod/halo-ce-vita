@@ -856,6 +856,21 @@ own pitch and played for the pitches its bounds hold, as on the Xbox; a
 sound whose ranges all have the same bounds - shell casings, rocks - picks
 among them by its rate limit, which this does not have: one range of them
 all). Its ranges to `ranges`; their count, 0 when it does not */
+/* the stand-ins' Halo 2 random gain, quarter dB (a tag index's low 16
+bits; set as the level's sounds are made) */
+static signed char gain_variance_quarter_db[0x10000];
+
+/* a sound's random gain, dB: as the Xbox's Halo 2 has it, each time a sound
+plays its playback record's variance times a random 0..1 is added to its
+gain (0: none; HALO_H2_SOUND_RANDOM_GAIN=0 never) */
+real h2_sound_random_gain_variance(
+	long definition_index)
+{
+	if (!h2_sound_globals.loaded || definition_index == NONE)
+		return 0.f;
+	return 0.25f * (real)gain_variance_quarter_db[definition_index & 0xffff];
+}
+
 static long snd_ranges_told_apart(
 	struct h2_gestalt const *gestalt,
 	struct h2_snd const *snd,
@@ -4477,6 +4492,7 @@ void h2_sounds_map_loaded(
 		free(remap);
 		free(sorted);
 
+		memset(gain_variance_quarter_db, 0, sizeof(gain_variance_quarter_db));
 		for (i = 0; i < pending_count; i++, range_next += pending[i - 1].range_count > 1 ? pending[i - 1].range_count : 1)
 		{
 			struct pending_sound *p = &pending[i];
@@ -4644,6 +4660,11 @@ void h2_sounds_map_loaded(
 				float gain_db = pb && pb->gain_db >= -64.f && pb->gain_db <= 12.f ? pb->gain_db : 0.f;
 				float lower_db = 0.f, upper_db = 0.f;
 				boolean mix = setting("HALO_H2_SOUND_MIX", 1) != 0;
+
+				gain_variance_quarter_db[p->tag_index & 0xffff] = (signed char)(pb && setting("HALO_H2_SOUND_RANDOM_GAIN", 1) &&
+					pb->gain_variance_db >= -24.f && pb->gain_variance_db <= 24.f ? (long)floorf(pb->gain_variance_db * 4.f + 0.5f) : 0);
+				if (dump && gain_variance_quarter_db[p->tag_index & 0xffff])
+					platform_log("h2 sound: %s: a random gain of 0..%.2f dB", tag_get_name(p->tag_index), pb->gain_variance_db);
 
 				if (mix && classes.read && p->snd.sound_class < SOUND_CLASS_COUNT)
 				{

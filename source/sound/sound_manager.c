@@ -2689,6 +2689,20 @@ long sound_new_impulse(
 									sound->flags = 0;
 									sound->source_identifier = source_identifier;
 									sound->source = *source;
+#ifdef HALO_HALO2
+									/* (port, Halo 2 mode: a Halo 2 sound's random
+									gain, each time it plays: h2_sound.c) */
+									{
+										extern real h2_sound_random_gain_variance(long definition_index);
+										real variance_db = h2_sound_random_gain_variance(definition_index);
+
+										if (variance_db != 0.f)
+										{
+											sound->source.gain *= (real)pow(10.0,
+												real_seed_random_range(get_global_local_random_seed_address(), 0.f, variance_db) / 20.0);
+										}
+									}
+#endif
 									sound->track_proc = track_proc;
 
 									if (track_proc)
