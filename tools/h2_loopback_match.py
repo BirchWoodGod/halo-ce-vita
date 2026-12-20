@@ -178,6 +178,11 @@ def main():
                         "Halo 1 clients join from Online Games")
     parser.add_argument("--broker-delay", type=float, default=0.0,
                         help="seconds the broker holds each message (--game-list): a slow internet's join")
+    parser.add_argument("--time-limit", type=int, default=0,
+                        help="the game's time limit in minutes (0: the game type's own), for a game's end")
+    parser.add_argument("--client-delay", type=float, default=4.0,
+                        help="seconds between one client's start and the next's (a later client joins a game in "
+                        "progress)")
     parser.add_argument("--work", required=True, help="the run's folder (made)")
     parser.add_argument("--env", action="append", help="NAME=VALUE for every copy")
     parser.add_argument("--server-env", action="append", help="NAME=VALUE for the server")
@@ -238,7 +243,12 @@ def main():
         }
         time.sleep(2)
     server_folder = work / "server"
-    server_data = data_folder(server_folder, args.halo_maps, args.h2_maps, f"{args.map} {args.gametype}\n")
+    gametype = "timed" if args.time_limit > 0 else args.gametype
+    server_data = data_folder(server_folder, args.halo_maps, args.h2_maps, f"{args.map} {gametype}\n")
+    if args.time_limit > 0:
+        (server_data / "admin" / "gametypes").mkdir(parents=True, exist_ok=True)
+        (server_data / "admin" / "gametypes" / "timed.toml").write_text(
+            f'base = "{args.gametype}"\nname = "Timed"\ntime_limit = {args.time_limit}\n')
     server_env = environment(server_folder, server_data, "gl", {
         **listed,
         **({"HALO_NET_LIST_GAMES": "true", "HALO_DEDICATED_PUBLIC": "true"} if args.game_list else {}),
@@ -287,7 +297,7 @@ def main():
         with open(folder / "out.log", "w") as log:
             processes.append(subprocess.Popen([game], cwd=folder, env=env, stdout=log, stderr=subprocess.STDOUT))
         print(f"client-{number}: pid {processes[-1].pid} at {address}; logs in {folder}", flush=True)
-        time.sleep(4)
+        time.sleep(args.client_delay)
 
     def keep_shots():
         # (a client that starts again, a game of another title's switch,

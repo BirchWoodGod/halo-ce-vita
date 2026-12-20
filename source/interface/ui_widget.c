@@ -7506,7 +7506,7 @@ void main_screen_shell_load(
 		{
 			extern char const *pc_menus_root_name(void);
 
-			if (!ui_widget_load_by_name_or_tag(pc_menus_root_name(), NONE, NULL, NONE, NONE, NONE, NONE))
+			if (HALO2(!__extension__ ({ boolean halo2_mode_shell_active(void); /* port: Halo 2 mode's main menu is its own (halo2_mode.c): no screen of this engine's over it */ halo2_mode_shell_active(); }) &&) !ui_widget_load_by_name_or_tag(pc_menus_root_name(), NONE, NULL, NONE, NONE, NONE, NONE))
 				error(_error_silent, "failed to load main screen shell window");
 		}
 #ifdef HALO_GAME_BROWSER
