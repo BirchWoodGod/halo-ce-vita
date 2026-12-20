@@ -192,6 +192,7 @@ game; if there isn't one, that player waits for a second.
 | `bloodgulch.txt` | Blood Gulch only, Team Slayer and Slayer in turn, for the biggest games. |
 | `gearbox.txt` | Halo PC's stock maps as Custom Edition has them (`@ce`), Slayer and Team Slayer in turn. |
 | `grifball.txt` | Grifball: Open Pitch on Blood Gulch, then Grifball on the smaller CTF maps. Chupathingy clients only. |
+| `halo3_beta.txt` | Halo 3 mode only: Slayer on Valhalla, Slayer on The Pit, CTF on Construct. |
 
 ## Event playlists
 
