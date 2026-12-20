@@ -468,7 +468,7 @@ enum
 	                                        halved to args[3] and made DXT1 - h2w_texture_reduced */
 	_derived_recipe_effect_dxt3,         /* an effect's sheet image: textures.dat's DXT3 (args[0] reference, args[1] bytes)
 	                                        made DXT5 - h2_effects.c h2fx_image_dxt3 */
-	_derived_recipe_effect_premultiplied /* (h2-bugfix1) an additive user's copy of an effect's sheet image on an Xbox map:
+	_derived_recipe_effect_premultiplied /* (h2-bugfix1) an additive user's copy of an effect's sheet image (Xbox or MCC):
 	                                        the cache's DXT3/DXT5/A8Y8/A4R4G4B4/A8R8G8B8 (args[0] reference, args[1] bytes,
 	                                        args[2] its format) with its colour times its alpha - h2_effects.c
 	                                        h2fx_image_premultiplied_copy, h2fx_premultiply_pixels */
