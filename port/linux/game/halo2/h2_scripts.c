@@ -5330,6 +5330,12 @@ static void kill_volumes_update(void)
 				unit_kill(iterator.index);
 				h2_scripts_globals.kills++;
 			}
+			/* (a flag or a ball is the game type's and may not be deleted:
+			objects.c halts. It lies there until its game type sends it home,
+			as it does any dropped flag or ball) */
+			else if (object->object.type == _object_type_weapon && weapon_is_flag(iterator.index))
+			{
+			}
 			else
 			{
 				platform_log("h2 scripts: kill volume %d took %s %08lx", h2_scripts_globals.kill_volumes[k],
