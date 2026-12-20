@@ -35,6 +35,7 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "math/real_math.h"
 #include "game/players.h"
 #include "objects/objects.h"
+#include "interface/attract_mode.h"
 #include "saved games/player_profile.h"
 #include "interface/player_ui.h"
 #include "memory/data.h"
@@ -1545,6 +1546,52 @@ int halo2_mode_menu_lobby_shown(void)
 /* (menu_main.c, the overlay's main menu; ui_widget.c, the main menu's
 music) Halo 2 mode: this engine's main menu is Halo 2's front end's
 stand-in, never shown or heard */
+/* (attract_mode.c, a movie's path) Halo 2 mode: Halo's own movies never -
+its intro is Halo 2's, from the bink folder beside Halo 2's maps (MCC's
+intro_60.bik) when there, else none (""); the attract and credits movies
+none. NULL: not Halo 2 mode, Halo's as always */
+char const *halo2_mode_movie_path(short movie)
+{
+#ifdef HALO_HALO2
+	static char path[1100];
+	char folder[1024];
+
+	if (halo2_mode_game() != 2)
+		return NULL;
+	path[0] = 0;
+	/* (the bink folder beside Halo 2's maps folder - a link to it resolved -,
+	as Halo 3 mode's attract videos, h3_menu.c) */
+	if (movie == _bink_intro_movie && halo2_files_folder(folder, sizeof(folder) - 1))
+	{
+		char resolved[1024];
+#ifdef _WIN32
+		char *real = _fullpath(resolved, folder, sizeof(resolved));
+#else
+		extern char *realpath(char const *, char *);
+		char *real = realpath(folder, resolved);
+#endif
+		char *slash;
+		extern int access(char const *, int);
+
+		snprintf(path, sizeof(path), "%s", real ? real : folder);
+		while ((slash = strrchr(path, '/')) != NULL && !slash[1])
+			*slash = 0;
+		if ((slash = strrchr(path, '/')) != NULL)
+			snprintf(slash, sizeof(path) - (size_t)(slash - path), "/bink/intro_60.bik");
+		else
+			path[0] = 0;
+		/* (the host's path, not an Xbox one: access, not the port's fopen) */
+		if (path[0] && access(path, 4) != 0)
+			path[0] = 0;
+	}
+	platform_log("halo2: movie %d: %s", (int)movie, path[0] ? path : "none (Halo's own not played)");
+	return path;
+#else
+	(void)movie;
+	return NULL;
+#endif
+}
+
 int halo2_mode_shell_hidden(void)
 {
 #ifdef HALO_HALO2
