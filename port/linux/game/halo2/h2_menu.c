@@ -6029,6 +6029,8 @@ static void h2_menu_blue_behind(struct h2_menu_frame const *frame, real alpha)
 		frame->y + 482.0f * frame->scale, 0.0f, 0.0f, 1.0f, 1.0f, h2_menu_color(alpha, 0.0f, 0.07f, 0.17f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
 }
 
+static boolean h2_menu_scene_lobby(void);
+
 int h2_menu_draw(void)
 {
 	struct h2_menu_frame frame;
@@ -6095,6 +6097,18 @@ int h2_menu_draw(void)
 						keys->x[q], keys->y[q], keys->z[q]);
 			}
 		}
+	}
+	/* (a game joined from here, in its pregame: Halo 2's lobby over the
+	scene, its presses the lobby's - h2_menu_lobby_update) */
+	if (h2_menu.lobby && h2_menu_scene_lobby())
+	{
+		h2_menu_pointer_begin(h2_menu_pointer_margin());
+		h2_menu_music_update();
+		h2_menu_grade_update();
+		h2_menu_frame_get(&frame);
+		h2_menu_motion_on = FALSE;
+		h2_menu_draw_screen(&frame, H2_MENU_SCREEN_LOBBY, now, seconds);
+		return TRUE;
 	}
 	h2_menu_update(now);
 	h2_menu_pointer_begin(h2_menu_pointer_margin());
@@ -6329,13 +6343,69 @@ static boolean h2_menu_network_game_begun(void)
 	return h2_menu_client_state() >= 3;
 }
 
+static boolean h2_menu_scene_lobby(void);
+
 static boolean h2_menu_pregame_up(void)
 {
 	char const *screen_name = ui_widget_port_active_screen_name();
 
+	/* (Halo 2's own main menu level, a network game joined from it in its
+	pregame: Halo 2's lobby is the only one, drawn over its scene) */
+	if (h2_menu_scene_lobby())
+		return TRUE;
 	return main_menu_is_active() && (strstr(screen_name, "connected_pregame_screen") ||
 		strstr(screen_name, "h3\\pregame\\screen") || strstr(screen_name, "online\\pregame\\screen") ||
 		strstr(screen_name, "splitscreen_pregame") || h2_menu_postgame_select_up());
+}
+
+/* a network game joined while Halo 2's main menu level is up - no screen of
+this engine's under it -, its client in the game's pregame */
+static boolean h2_menu_scene_lobby(void)
+{
+	return h2_menu_scene() && !global_network_game_server_get() && h2_menu_client_state() == 2;
+}
+
+/* (h2_menu_lobby_update) Halo 2's lobby over its main menu level, a game
+joined from there: the local player asked into it, and B leaves */
+static void h2_menu_scene_lobby_update(unsigned long now)
+{
+	static unsigned long asked_at;
+	struct network_game_client *client = global_network_game_client_get();
+	struct network_game *game = network_game_get_game();
+	short index;
+	boolean in = FALSE;
+
+	if (h2_menu_pressed(_h2_menu_back, now))
+	{
+		h2_menu_sound(_h2_menu_sound_back);
+		platform_log("h2 lobby: left from Halo 2's main menu");
+		dispose_global_network_game_client();
+		game_connection_set(_game_connection_local);
+		h2_menu.lobby = h2_menu.lobby_seen = FALSE;
+		h2_menu.returning = h2_menu.away = FALSE;
+		h2_menu.outside_join = h2_menu.outside_joined = FALSE;
+		h2_menu.depth = 1;
+		h2_menu.stack[0] = H2_MENU_SCREEN_MAIN;
+		h2_menu.open_time = h2_menu.focus_time = now;
+		return;
+	}
+	if (!client || !game)
+		return;
+	for (index = 0; index < (short)NUMBEROF(game->players); index++)
+	{
+		if (network_player_is_valid(&game->players[index]) && network_game_player_is_local(&game->players[index]) &&
+			game->players[index].controller_index == 0)
+		{
+			in = TRUE;
+		}
+	}
+	if (in || (asked_at && now - asked_at < 1000))
+		return;
+	asked_at = now;
+	if (!player_ui_local_player_wants_to_play_multiplayer(0))
+		player_ui_local_player_joined_multiplayer_game(0);
+	if (network_game_client_add_player(client, 0))
+		platform_log("h2 lobby: the player asked into the game (Halo 2's main menu)");
 }
 
 /* (each frame) the lobby: shown while this engine's lobby is up for a game
@@ -6392,6 +6462,14 @@ static void h2_menu_lobby_update(void)
 			}
 #endif
 			network_game_client_request_immediate_start();
+			return;
+		}
+		/* (Halo 2's own lobby over its main menu level: its player asked
+		into the game - no screen of this engine's asks for them -, and its
+		B leaves the game, as Halo 2's does) */
+		if (h2_menu_scene_lobby())
+		{
+			h2_menu_scene_lobby_update(now);
 			return;
 		}
 		/* (menu round 5: a party's joiner has no tabs - h2_menu_lobby_contents) */
