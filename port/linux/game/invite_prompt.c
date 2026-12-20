@@ -151,6 +151,10 @@ static struct
 	char ask_title[24];
 	char ask_question[64];
 	char ask_detail[96];
+	/* (its buttons' words, "=YES" and "=NO" when none are given:
+	invite_prompt_ask_words) */
+	char ask_yes[32];
+	char ask_no[32];
 	void (*ask_answer)(boolean yes);
 } invite_prompt;
 
@@ -490,6 +494,7 @@ void invite_prompt_ask(
 	snprintf(invite_prompt.ask_title, sizeof(invite_prompt.ask_title), "%s", title);
 	snprintf(invite_prompt.ask_question, sizeof(invite_prompt.ask_question), "%s", question);
 	snprintf(invite_prompt.ask_detail, sizeof(invite_prompt.ask_detail), "%s", detail ? detail : "");
+	invite_prompt.ask_yes[0] = invite_prompt.ask_no[0] = 0;
 	invite_prompt.ask_answer = answer_function;
 	/* (an invite's question waiting is never overwritten: this one waits) */
 	if (invite_prompt.pending && !invite_prompt.asking)
@@ -502,6 +507,21 @@ void invite_prompt_ask(
 	invite_prompt.password = FALSE;
 	invite_prompt.pending = TRUE;
 	invite_prompt.active = FALSE;
+}
+
+/* port: invite_prompt_ask with its buttons' own words ("YES", "STAY IN HALO 2"):
+shown as "=YES" and "=STAY IN HALO 2" */
+void invite_prompt_ask_words(
+	char const *title,
+	char const *question,
+	char const *detail,
+	char const *yes,
+	char const *no,
+	void (*answer_function)(boolean yes))
+{
+	invite_prompt_ask(title, question, detail, answer_function);
+	snprintf(invite_prompt.ask_yes, sizeof(invite_prompt.ask_yes), "=%s", yes ? yes : "YES");
+	snprintf(invite_prompt.ask_no, sizeof(invite_prompt.ask_no), "=%s", no ? no : "NO");
 }
 
 /* port: the question asked by invite_prompt_ask with this answer, taken back
@@ -567,6 +587,17 @@ void invite_prompt_update(
 {
 	char text[INVITE_TEXT_SIZE];
 
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: its own main menu, a level of its own with no menu of
+	this engine's up, is a menu the question opens over) */
+	{
+		boolean halo2_mode_active(void);
+		boolean h2_menu_scene(void);
+
+		if (!menu_open && halo2_mode_active() && h2_menu_scene())
+			menu_open = TRUE;
+	}
+#endif
 	take_opened_link();
 
 	/* (a question asked while an invite's waited, once that is answered) */
@@ -723,14 +754,19 @@ void invite_prompt_render(
 	}
 
 	/* B before A, as the Xbox's dialogs have them */
-	width = prompt_width(UI_BUTTON_B, "=NO") + PROMPT_GAP + prompt_width(UI_BUTTON_A, "=YES");
-	x = center - width / 2;
-	invite_prompt.no_x0 = x - 6;
-	x = prompt(UI_BUTTON_B, "=NO", x, PROMPT_Y, question_box);
-	invite_prompt.no_x1 = x + 6;
-	x += PROMPT_GAP;
-	invite_prompt.yes_x0 = x - 6;
-	x = prompt(UI_BUTTON_A, "=YES", x, PROMPT_Y, question_box);
+	{
+		char const *no = invite_prompt.asking && invite_prompt.ask_no[0] ? invite_prompt.ask_no : "=NO";
+		char const *yes = invite_prompt.asking && invite_prompt.ask_yes[0] ? invite_prompt.ask_yes : "=YES";
+
+		width = prompt_width(UI_BUTTON_B, no) + PROMPT_GAP + prompt_width(UI_BUTTON_A, yes);
+		x = center - width / 2;
+		invite_prompt.no_x0 = x - 6;
+		x = prompt(UI_BUTTON_B, no, x, PROMPT_Y, question_box);
+		invite_prompt.no_x1 = x + 6;
+		x += PROMPT_GAP;
+		invite_prompt.yes_x0 = x - 6;
+		x = prompt(UI_BUTTON_A, yes, x, PROMPT_Y, question_box);
+	}
 	invite_prompt.yes_x1 = x + 6;
 	ui_overlay_layer(0);
 }
@@ -753,6 +789,19 @@ void invite_prompt_ask(
 	(void)detail;
 	if (answer_function)
 		answer_function(TRUE);
+}
+
+void invite_prompt_ask_words(
+	char const *title,
+	char const *question,
+	char const *detail,
+	char const *yes,
+	char const *no,
+	void (*answer_function)(boolean yes))
+{
+	(void)yes;
+	(void)no;
+	invite_prompt_ask(title, question, detail, answer_function);
 }
 
 void invite_prompt_ask_cancel(

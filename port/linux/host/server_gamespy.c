@@ -34,6 +34,7 @@ server's own.
 #include "dedicated.h"
 #include "server_admin.h"
 #include "server_config.h"
+#include "titles.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -266,7 +267,9 @@ void server_gamespy_update(
 		configure_from_settings();
 	while (gamespy_listing_next_notice(notice, sizeof(notice)))
 		error(_error_silent, "%s", notice);
-	if (!gamespy.enabled)
+	/* (a server of another title than Halo 1's is never listed for Custom
+	Edition: its games are another game's, titles.h) */
+	if (!gamespy.enabled || title_current() != TITLE_HALO1)
 	{
 		if (gamespy_listing_running())
 		{

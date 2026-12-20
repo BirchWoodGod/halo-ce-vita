@@ -482,6 +482,13 @@ static void game_setup_render(
 	}
 	if (view.page == page)
 	{
+		short pass;
+
+		/* (the row focused drawn after the others, its frame on top: the
+		game type editor's rows are 24 apart and 28 high, and the next row
+		covered its bottom edge; the pointer's targets stay in the rows'
+		order) */
+		for (pass = 0; pass < 2; pass++)
 		for (slot = 0; slot < view.slot_count; slot++)
 		{
 			float top = rows_y + slot * spacing;
@@ -489,16 +496,22 @@ static void game_setup_render(
 
 			if (!view.shown[slot])
 				continue;
+			if (pass == 0)
+			{
+				if (view.arrows[slot])
+				{
+					/* (the value's half steps it, the label's is A) */
+					add_target(ROW_X + SPINNER_X - 12.0f, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, slot, NONE, NONE);
+				}
+				add_target(ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, slot, NONE, NONE);
+			}
+			if (lit != (pass == 1))
+				continue;
 			/* (a row as its widgets draw it: row_0's picture, label and
 			spinner, or the value shown in its place) */
 			menu_screens_row(SCREENS "row_0", ROW_X, top, lit, view.label[slot], 0,
 				view.arrows[slot] ? view.value[slot] : NULL, 0, view.arrows[slot]);
-			if (view.arrows[slot])
-			{
-				/* (the value's half steps it, the label's is A) */
-				add_target(ROW_X + SPINNER_X - 12.0f, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, slot, NONE, NONE);
-			}
-			else if (view.value[slot][0])
+			if (!view.arrows[slot] && view.value[slot][0])
 			{
 				struct menu_widget_look look;
 				char const *shown;
@@ -507,7 +520,6 @@ static void game_setup_render(
 				if (pc_menu_widget_child(SCREENS "row_0", 2, &shown, &x, &y) && pc_menu_widget_look(shown, &look))
 					menu_widget_text(&look, ROW_X + x, top + y, 0, view.value[slot]);
 			}
-			add_target(ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, slot, NONE, NONE);
 		}
 		help_render(view.help);
 	}

@@ -1018,6 +1018,18 @@ void network_damage_host_kill_for_player(
 	damage_dealing_report = FALSE;
 }
 
+/* (the host) a damage dealt now for a player who may be another machine's,
+as their own report would deal it: the network test's kill on a level whose
+globals have no falling damage */
+void network_damage_host_deal_for_player(
+	struct damage_data *damage,
+	long object_index)
+{
+	damage_dealing_report = TRUE;
+	object_cause_damage(damage, object_index, NONE, NONE, NONE, NULL);
+	damage_dealing_report = FALSE;
+}
+
 /* whether a client replaying the host's killing blow leaves out its
 players' screen effects (which came as their own) */
 /* (the host) whether the damage being dealt is a client's report of its own

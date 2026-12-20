@@ -46,6 +46,15 @@ void launcher_at_start(void);
 /* the menus' SETUP (launcher.menu_entry): Chupathingy started again on this
 screen (--setup), and this one quits; 0 if it could not be started */
 int launcher_restart_to_setup(void);
+/* a game of another title picked in a game list (titles.h): Chupathingy
+started again in that title's mode (its id, "halo2"), which joins the game
+by its invite link or its address and comes back to this copy's mode once
+the player leaves it (launcher_title_return); 0 if it could not be */
+int launcher_switch_title(const char *mode, const char *link, const char *address);
+/* whether this copy was started for another title's game, and starting
+again in the mode it came from */
+int launcher_title_switched(void);
+void launcher_title_return(void);
 #endif
 
 #endif

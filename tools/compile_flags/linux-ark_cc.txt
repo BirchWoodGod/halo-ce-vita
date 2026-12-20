@@ -649,6 +649,7 @@ flags: --target=i686-linux-gnu -m32 -fms-extensions -fshort-wchar -malign-double
   port/linux/game/tag_validate.c -> build/linux/obj/port/linux/game/tag_validate.o
   port/linux/game/tag_validate_report.c -> build/linux/obj/port/linux/game/tag_validate_report.o
   port/linux/game/team_change.c -> build/linux/obj/port/linux/game/team_change.o
+  port/linux/game/titles.c -> build/linux/obj/port/linux/game/titles.o
   port/linux/game/touch_game.c -> build/linux/obj/port/linux/game/touch_game.o
   port/linux/game/ui_map_list.c -> build/linux/obj/port/linux/game/ui_map_list.o
   port/linux/game/view_dark.c -> build/linux/obj/port/linux/game/view_dark.o

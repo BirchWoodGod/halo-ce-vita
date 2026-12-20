@@ -33,6 +33,13 @@ On a computer, the setup screen opens it for you: **MAPS**, pick a kind of map, 
 
 The `maps` folder must hold the Xbox maps. Halo PC and Custom Edition maps go in their own folders. If they end up in `maps`, the game opens the setup screen and says what's wrong.
 
+Two other games have folders of their own, beside `assets_halo`:
+
+| Folder | What goes in it |
+| --- | --- |
+| `assets_stubbs/maps` | your Stubbs the Zombie Xbox maps ([Stubbs](../stubbs.md)) |
+| `assets_shadowrun`, `assets_shadowrun_2005`, `assets_shadowrun_r6` | the Shadowrun prototype's maps. **ADD SHADOWRUN MAPS** on the MAPS page copies them in ([Shadowrun](../shadowrun.md)). |
+
 **MAKE THE FOLDERS** on the setup screen's MAPS page makes the empty folders for you.
 
 Older versions (before 0.9.3) used `maps`, `maps_ce`, `maps_pc` and `maps_md` side by side. The first start of 0.9.3 moves them into `assets_halo` for you. Maps you copy into the old folders are still found.

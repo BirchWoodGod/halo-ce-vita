@@ -7999,7 +7999,7 @@ static void widget_instance_render_text_box(
 #endif
 #ifdef HALO_GUIDE
 		else if (ui_widget_find_game_item(widget))
-			string = L"FIND GAME";
+			string = L"FIND GAME (BETA)";
 		else if (online_games.find_game_described && widget->definition_tag_index == online_games.description_text_tag)
 		{
 			extern wchar_t const *menu_find_game_description(void);
@@ -10512,6 +10512,7 @@ static void widget_instance_render_recursive(
 	struct bitmap_data *bitmap;
 	/* port: an MCC map's picture (ui_map_list_mcc_picture), and the frame drawn */
 	short mcc_picture = NONE;
+	short site_picture = NONE;
 	short picture_frame = widget->animation.current_frame_index;
 	/* port: the plain gamepad drawn instead (UI_WIDGET_PLAIN_GAMEPAD_FRAME) */
 	boolean plain_gamepad = picture_frame == UI_WIDGET_PLAIN_GAMEPAD_FRAME;
@@ -10551,6 +10552,11 @@ static void widget_instance_render_recursive(
 	menus' map list's own, past ui.map's */
 	mcc_picture = ui_map_list_mcc_picture(widget->animation.current_frame_index);
 	picture_frame = mcc_picture != NONE ? ui_map_list_unknown_picture() : widget->animation.current_frame_index;
+	/* (the site's picture of a map that has none of its own, drawn below
+	when had; the unknown level's picture under it until then) */
+	site_picture = ui_map_list_site_picture(picture_frame) != NONE ? picture_frame : NONE;
+	if (site_picture != NONE)
+		picture_frame = ui_map_list_unknown_picture();
 	bitmap = ui_map_list_picture(picture_frame);
 	if (!bitmap)
 #endif
@@ -10664,6 +10670,14 @@ static void widget_instance_render_recursive(
 			/* port: an MCC map's own picture, fitted to the box, instead */
 			if (mcc_picture != NONE && mcc_menu_preview_draw(mcc_picture, &bounds, clip, color, &multitexture_params))
 				shown = FALSE;
+#ifdef HALO_MAP_LIST
+			/* port: the site's picture of a map without one of its own, fitted to the box */
+			else if (site_picture != NONE &&
+				ui_map_list_site_picture_draw(site_picture, &bounds, clip, color, &multitexture_params))
+			{
+				shown = FALSE;
+			}
+#endif
 			else if (pc_menu_button_key_cap(
 				definition->background_bitmap.index,
 				bounds.x0,

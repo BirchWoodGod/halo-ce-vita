@@ -205,7 +205,10 @@ older server never shows `status.match`, so it never gets one.
   full with reserved places open; 2 for a machine dropped before in the
   match for no ticket or no proof; none when the game is full and
   ticketless machines would push out a reserved player), and
-  puts their players on the ticket's team. A good ticket always lets its
+  puts their players on the ticket's team. A profile's ticket counts only
+  once its machine proves that account, within 30 seconds (12 for a machine
+  dropped before); a machine still waiting for its proof is dropped once
+  another takes its slot. A good ticket always lets its
   machine in, whatever happened before. While
   the match is on, the site makes a player's ticket again on their polls,
   so one who drops can come back.

@@ -693,6 +693,7 @@ flags: --target=x86_64-pc-windows-msvc -fms-extensions -fcommon -fno-strict-alia
   port\linux\game\tag_validate.c -> build\server-windows64\obj\port\linux\game\tag_validate.o
   port\linux\game\tag_validate_report.c -> build\server-windows64\obj\port\linux\game\tag_validate_report.o
   port\linux\game\team_change.c -> build\server-windows64\obj\port\linux\game\team_change.o
+  port\linux\game\titles.c -> build\server-windows64\obj\port\linux\game\titles.o
   port\linux\game\touch_game.c -> build\server-windows64\obj\port\linux\game\touch_game.o
   port\linux\game\ui_map_list.c -> build\server-windows64\obj\port\linux\game\ui_map_list.o
   port\linux\game\view_dark.c -> build\server-windows64\obj\port\linux\game\view_dark.o

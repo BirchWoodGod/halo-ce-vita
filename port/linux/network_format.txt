@@ -61,6 +61,7 @@ enum _distributed_message_coop_sounds_retired 67
 enum _distributed_message_damage_animations 75
 enum _distributed_message_damage_events 10
 enum _distributed_message_game_state 7
+enum _distributed_message_h2_dual_wield 55
 enum _distributed_message_h2_emblems 53
 enum _distributed_message_h2_medals 52
 enum _distributed_message_hit_reports 11

@@ -1,5 +1,10 @@
 # Game modes
 
+This page is about modes inside a game type. The other games Chupathingy
+plays from the setup screen's PLAY list have their own pages:
+[SPV3](spv3.md), [Stubbs the Zombie](stubbs.md), [Shadowrun](shadowrun.md)
+and [Project Ark](ark.md).
+
 Game modes are rule sets laid over a game engine: SWAT over Slayer,
 Headhunter over King of the Hill, Hardcore over any game type. They are OpenCE's game types, played by the rules of
 OpenCE's network version 35 so that a SWAT game means the same thing on

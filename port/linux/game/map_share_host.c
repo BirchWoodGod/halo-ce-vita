@@ -44,6 +44,7 @@ log_address (a tag for a public one).
 #include "networking/network_game_globals.h"
 #include "halo_map_families.h"
 #include "map_share.h"
+#include "titles.h"
 #include "../src/map_share_files.h"
 
 #include <stdio.h>
@@ -486,7 +487,9 @@ static void host_answer(
 	machine->waiting_hash = FALSE;
 	if (!host_current_map(level, &version, &in_progress))
 		return;
-	if (!host_sharing())
+	/* (another title's game offers no map: a Halo 2 server's maps are its
+	own, titles.h) */
+	if (!host_sharing() || title_current() != TITLE_HALO1)
 	{
 		host_offer(machine_index, machine->pending_level, MAP_SHARE_OFFER_SHARING_OFF, in_progress);
 		machine->pending = FALSE;

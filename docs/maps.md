@@ -19,7 +19,12 @@ assets_halo/
   bink/        the movies from your disc
 assets_stubbs/
   maps/        Stubbs the Zombie's Xbox maps
+assets_shadowrun/  Shadowrun's maps (also assets_shadowrun_2005 and assets_shadowrun_r6)
+maps_ark/      Project Ark (Halo 2)
 ```
+
+Stubbs and Shadowrun have pages of their own: [stubbs.md](stubbs.md) and
+[shadowrun.md](shadowrun.md). Project Ark is on [ark.md](ark.md).
 
 Before 0.9.3 each of these was a folder of its own next to the others: `maps`, `maps_ce`, `maps_pc`, `maps_md`,
 `maps_cex` (or another `maps_<pack>`), `maps_spv3`, `maps_mcc`, `maps_os`, `maps_stubbs` and `bink`. The first start of
@@ -59,7 +64,7 @@ says so in one line.
 **A dedicated server** never moves its data folder, which several servers and older versions may share. It reads
 the old folders where they are, and the new ones too.
 
-The move is the only thing that makes these folders, besides **Make the folders** and an import or download that
+The move is the only thing that makes these folders, besides **MAKE THE FOLDERS** and an import or download that
 saves into one. Starting the game with no maps leaves the data folder as it was.
 
 The consoles keep their own folders: `maps`, `maps_ce` and the rest, as before.
@@ -69,12 +74,20 @@ The consoles keep their own folders: `maps`, `maps_ce` and the rest, as before.
 The first-start screen takes your Xbox disc image. It also accepts your Halo PC retail CD image (`.iso`), which fills
 `assets_halo/pc`, and the Halo Custom Edition installer (`halocesetup_en_1.00.exe`),
 which fills `assets_halo/ce` (not on Android yet, where **Import maps, SPV3, Lua** takes
-loose `.map` files or a `.zip` of them). Or choose **Make the folders** to get empty `assets_halo/maps`,
-`assets_halo/ce`, `assets_halo/pc` and `assets_halo/md` folders and copy the files in yourself. It also makes `assets_halo/cex`
-(Halo CE+ Xbox), `assets_halo/spv3` (SPV3) and `assets_halo/mcc` (Halo MCC custom maps), each with a short
-`README.txt` that says what goes there. It never replaces a `README.txt` that is already there, and
-it doesn't make `assets_halo/cex` next to `maps_ceplus` or `maps_ce+`, or `assets_halo/mcc` next to `mcc_maps`.
-If you already have a maps folder somewhere else, choose **I already have a maps folder** and pick it.
+loose `.map` files or a `.zip` of them).
+
+The first-start screen has four choices:
+
+- **COPY FROM MY XBOX DISC IMAGE** fills `assets_halo/maps` from your disc image.
+- **MAKE THE FOLDERS, I'LL ADD THE FILES** makes empty `assets_halo/maps`, `assets_halo/ce`, `assets_halo/pc` and
+  `assets_halo/md` folders, each with a `What goes here.txt`, and you copy the files in yourself.
+- **ADD HALO PC OR CUSTOM EDITION TOO** takes the Halo PC CD image or the Custom Edition installer.
+- **I ALREADY HAVE A MAPS FOLDER** lets you pick a maps folder you already have somewhere else.
+
+Making the folders also makes `assets_halo/cex` (Halo CE+ Xbox), `assets_halo/spv3` (SPV3), `assets_halo/mcc`
+(Halo MCC custom maps) and `assets_halo/os` (OpenSauce maps), each with a short `README.txt` that says what goes
+there. It never replaces a `README.txt` that is already there, and it doesn't make `assets_halo/cex` next to
+`maps_ceplus` or `maps_ce+`, or `assets_halo/mcc` next to `mcc_maps`.
 
 The folders it makes, and what goes in each, are below.
 
@@ -89,29 +102,42 @@ It opens by itself when your Xbox maps are missing. To open it any other time:
 
 In Steam Deck Game Mode it only opens when you ask for it.
 
-**Settings** has the settings you may want before the game starts, such as the renderer and the update channel.
+It has five sections: **PLAY**, **MAPS**, **SETTINGS**, **LOGS & HELP** and **ABOUT**.
 
-**Maps** lists every kind of map you have, with its state: Ready, how many maps, or what's missing. Pick one to open
-its folder, check its maps, or add maps from a disc image or installer. You can also drop a disc image on the window.
+**PLAY** lists the ways you can play, each with its state (Ready, or which maps it still needs):
 
-**Logs & help** opens your logs folder, copies your version, and sends your logs to dump.chupathingy.org. It asks
-each time whether to send your `config.toml` too. Addresses are taken out first. You get a short code to paste in
-Discord with your report.
+- Vanilla Halo.
+- Each map pack that has its own menus (an `assets_halo/<pack>` folder with its `ui.map`, such as Halo CE+ Xbox in
+  `assets_halo/cex`).
+- SPV3, and OpenSauce mods with their own menus, on the 64-bit desktop builds.
+- Stubbs the Zombie (early), if you put your own Stubbs Xbox maps in `assets_stubbs/maps`.
+- Shadowrun, if you add your own Shadowrun maps.
 
-**Play** lists the ways you can play: Vanilla Halo, and each map pack that has its own menus (an `assets_halo/<pack>` folder
-with its `ui.map`, such as Halo CE+ Xbox in `assets_halo/cex`). Stubbs the Zombie is there too, as an early test, if you put
-your own Stubbs Xbox maps in `assets_stubbs/maps`. Once you have more than one, the game asks once whether to pick
-each time or always play the one you have. **Start in this mode** changes that later, and X makes the selected mode
-the default. `--play` starts the default mode without asking, and `--mode cex` (or `--mode vanilla`) starts that one.
+Once you have more than one, the game asks once whether to pick each time or always play the one you have.
+**START WITH** changes that later (ALWAYS ASK, or one of them), and X (**MAKE DEFAULT**) makes the selected one the
+default. `--play` starts the default without asking, and `--mode cex` (or `--mode vanilla`) starts that one.
+
+**MAPS** lists every kind of map you have, with its state: Ready, how many maps, or what's missing. Pick one to open
+its folder (**OPEN FOLDER**), check its maps (**CHECK MY MAPS**), or add maps from a disc image or installer. Below
+the list are **ADD MAPS FROM A FILE**, **ADD SPV3** (64-bit desktop builds), **ADD SHADOWRUN MAPS**, **MAKE THE
+FOLDERS** and **OPEN GAME FOLDER**. While older map folders are still in the data folder, **MOVE TO THE NEW FOLDERS**
+is there too. You can also drop a disc image on the window.
+
+**SETTINGS** has the settings you may want before the game starts, such as the renderer and the update channel.
+
+**LOGS & HELP** has **SEND MY LOGS**, **OPEN LOGS FOLDER**, **LAST CRASH** (after a crash), **COPY VERSION INFO** and
+**GET HELP ON DISCORD**. SEND MY LOGS sends your logs to dump.chupathingy.org. It asks each time whether to send
+your settings (`config.toml`) too. Your computer's account name and network addresses are taken out first. You get
+a short code to paste in Discord with your report.
 
 `launcher.show_at_start = "always"` in `config.toml` opens it every time. `launcher.hold_to_open = false` turns the held key off.
 
 ## Halo PC maps
 
 Every Chupathingy build also plays Halo PC multiplayer maps: Windows
-(32-bit and 64-bit), Mac, Linux (32-bit and 64-bit), Android and the
+(32-bit and 64-bit), Mac, Linux (32-bit and 64-bit), FreeBSD, Android and the
 dedicated server. The original Xbox test builds play Custom Edition maps too,
-and their Map Browser (Multiplayer > MAP BROWSER) downloads them. Each kind has a folder of its own in
+and their map browser (MAP BROWSER under ONLINE GAMES) downloads them. Each kind has a folder of its own in
 `assets_halo`, beside the Xbox maps:
 
 | Folder | What goes in it | Played online as |
@@ -136,7 +162,7 @@ puts each in its folder. Include `bitmaps.map`,
 `sounds.map` and `loc.map` from Custom Edition in `assets_halo/ce`: every Halo PC
 map reads them. Halo PC's own `ui.map` there adds its map names and
 pictures. The maps appear in the multiplayer map list after the Xbox maps,
-marked [CE], [MD] or [PC]. In Online Games, a game on a Halo PC map is
+marked [CE], [MD] or [PC]. In ONLINE GAMES, a game on a Halo PC map is
 badged, and it can be joined only by players who have that map: the game
 says which file is missing and where it goes. The Xbox maps from your disc
 image are still needed. Chupathingy doesn't come with any of these files.
@@ -183,14 +209,14 @@ map you don't have, the game offers to download it from the community map
 repositories (the public map repositories Halo PC players have used for
 years, as Chimera downloads from them: maps.halonet.net, then its mirrors
 maps2 and maps1, over HTTPS): "Download <name>.map from the community map
-repository?", with Yes, No and Don't ask again. HaloNet's locator only
+repository?", with YES, NO and a DON'T ASK AGAIN FOR MAPS box. HaloNet's locator only
 finds files whose names are all lowercase, so when it doesn't have the map
 the game also asks for `maps/<name>.zip` by each spelling HaloNet's own
 listing has (`BattleCraft.zip` for a host playing `battlecraft`). The
 download shows its progress and can be cancelled. Every download is written
 into `assets_halo/quarantine` (beside `assets_halo/ce`) and stays there until it passes.
 Before the map goes in `assets_halo/ce`, the game checks it: the quick checks a map
-from a host gets (its tag data's offsets and tables), and no more than 200 MB, downloaded and unpacked; only `<name>.map`
+from a host gets (its tag data's offsets and tables), and no more than 1 GB, downloaded and unpacked; only `<name>.map`
 taken from the archive, never a path from it; its size and CRC-32 as the
 archive states them; a Custom Edition multiplayer map whose header names the
 map asked for; and the host's version of it (the checksum in its header,
@@ -198,7 +224,7 @@ which the host advertises with its game). It never replaces a file that is
 there. Then the game joins, and the map's own checks run as for any map. A
 downloaded map is listed in `assets_halo/ce/downloaded_maps.txt`: its scripts are
 held to a downloaded map's tighter rules. `network.map_downloads` in
-`config.toml` (or SETTINGS > Network Setup) says `"ask"` (the
+`config.toml` (MAP DOWNLOADS in SETTINGS > NETWORK SETUP) says `"ask"` (the
 default), `"always"` or `"never"`. `"never"` means no map is ever
 downloaded, but the game still fetches Chupathingy maps' small signed index
 for its blacklist (below) and checks your maps against it. Desktop and Android builds download maps;
@@ -229,20 +255,20 @@ or Failed (no answer). The full reason is in `logs/debug.txt`.
 **From the host.** Some maps aren't on HaloNet or Chupathingy maps. The game
 can get those from the game's host instead, peer to peer, if you allow it.
 `network.map_downloads_from_host` in `config.toml` (MAPS FROM HOSTS in
-Network Settings, and in the setup screen's Network tab) is `"ask"` by
+NETWORK SETUP, and in the setup screen's NETWORK tab) is `"ask"` by
 default. Left at the default, the first time a map would come from a host
-the game asks "Allow maps from other players?", with "Maps can come from
-other players, not from us. We don't check them. You can change this in
-Settings." under it. Allow writes `"always"` and downloads the map; Don't
-allow writes `"off"`. A `config.toml` that already names `"off"` keeps it.
+the game says "The map sites don't have <name>.map." and asks "Allow maps
+from other players?", with "Maps can come from other players, not from us.
+We don't check them. You can change this in Settings." under it. ALLOW
+writes `"always"` and downloads the map; DON'T ALLOW writes `"off"`. A `config.toml` that already names `"off"` keeps it.
 With `"ask"` written in the file, the game asks each time: "Download
 <name>.map from the host?", with this under it:
 
 > This map comes straight from the host, not from us,
 > and we haven't checked it.
 
-Yes downloads it. Don't ask again with Yes switches the setting to
-`"always"`, and with No to `"off"`. `"always"` downloads from the host
+YES downloads it. DON'T ASK AGAIN with YES switches the setting to
+`"always"`, and with NO to `"off"`. `"always"` downloads from the host
 without asking. Either way the host comes last: HaloNet first, then
 Chupathingy maps, then the host. The host isn't asked when the blacklist
 refused the map, when you cancelled, or when `network.map_downloads` is
@@ -300,13 +326,6 @@ until it's back. `network.maps_url` in `config.toml` says where the lists
 come from. Set it to `""` to turn Chupathingy maps off: nothing is fetched
 from it, and no map is blocked. With `network.online` off the game asks it
 nothing either, and holds maps to the blacklist it kept last time.
-
-**Testing Chupathingy maps.** Build the game with a test key in
-`port/linux/src/maps_key.h`, then set `HALO_MAP_REPO_GAME` (the executable),
-`HALO_MAP_REPO_KEY` (the key's PEM file), `HALO_MAP_REPO_MAP` (a Custom
-Edition map) and `HALO_MAP_REPO_XBOX_MAPS` (your Xbox maps folder). The game
-uses its own data folder, and `debug.map_repositories` points it at the fake
-repository in place of HaloNet's.
 
 **When the host changes map.** If a game you're in moves on to a Custom
 Edition map you don't have (a dedicated server's playlist going to its next
@@ -381,7 +400,7 @@ Chupathingy never ships or downloads these files: they are yours.
 
 The maps appear in the multiplayer map list after the Halo PC maps, marked
 [MD], with their names from HaloMD's list. Online, a HaloMD map is played as
-`<name>@md` (`bgplus_5@md`), badged HALOMD in Online Games, and joined only by
+`<name>@md` (`bgplus_5@md`), badged HALOMD in ONLINE GAMES, and joined only by
 players who have the same map file.
 
 HaloMD's plug-ins aren't part of Chupathingy. A few maps were made for one:
@@ -430,7 +449,7 @@ between Chupathingy players: an OpenCE player who joins is let go, and the
 others are told why.
 
 The pack's own `ui.map` isn't used: the game's menus stay the game's. To play
-with the pack's own menus instead, pick it in the setup screen's Play section
+with the pack's own menus instead, pick it in the setup screen's PLAY section
 (or set `launcher.mode = "cex"` in `config.toml`). On a build without the setup
 screen, set `game.pack_menus = "cex"` and restart. With the pack's menus, the game plays the pack's
 own movies too: put them in a `bink` folder beside its `ui.map`
@@ -483,8 +502,8 @@ builds and the 64-bit Android app (its Import maps, SPV3, Lua puts them there):
 - a map that asks for OpenSauce's protection or game state upgrades is
   refused, and the log says why;
 - a mod with its own menus (its `ui.yelo`) goes in its own folder,
-  `assets_halo/<name>`, with its maps and resource maps, and shows as a mode in
-  Play, like a map pack. Its menus' scripts may do no more than any map's;
+  `assets_halo/<name>`, with its maps and resource maps, and shows in
+  the setup screen's PLAY list, like a map pack. Its menus' scripts may do no more than any map's;
 - an `initc.txt` in `assets_halo/os` (or in a mod's own folder, when you play
   that mod) runs at startup right after `init.txt`, the way OpenSauce runs it.
   It's your own file, like `init.txt`: no download or import ever writes one.

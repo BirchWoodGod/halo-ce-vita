@@ -26,7 +26,9 @@ You also need the game's maps. The server comes with no game files.
    own ([Playlists](playlists.md)).
 
 Halo PC maps go in folders next to `maps`: `maps_ce` for Custom Edition,
-`maps_md` for HaloMD, `maps_pc` for Halo PC.
+`maps_md` for HaloMD, `maps_pc` for Halo PC. The game's folders from 0.9.3
+(`assets_halo/maps`, `assets_halo/ce`, ...) work too
+([Playlists](playlists.md)).
 
 ## Pick a way to run it
 

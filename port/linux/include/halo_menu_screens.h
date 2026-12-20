@@ -208,6 +208,9 @@ arrows (arrows), each color 0 for the widget's own */
 /* the plasma ui_widget.c adds to the picture of a list's item with the
 focus, over its box */
 void menu_screens_focus_plasma(float x0, float y0, float x1, float y1);
+/* the same plasma over a list's panel (its description), as ui_widget.c
+draws it there */
+void menu_screens_panel_plasma(float x, float y, float width, float height);
 void menu_screens_row(char const *row_widget, float x, float y, boolean lit, char const *label,
 	unsigned int label_color, char const *value, unsigned int value_color, boolean arrows);
 /* a page laid out as the settings pages (Video Setup's): the screen of

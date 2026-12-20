@@ -11,7 +11,7 @@ Linux build's, and [port/linux/README.md](../linux/README.md) describes them.
 
 - macOS 13 or later on Apple silicon.
 - The Xcode command line tools (`xcode-select --install`): clang and the SDK.
-- SDL3 and ninja from Homebrew: `brew install sdl3 ninja`. The movies' FFmpeg is
+- SDL3 and ninja from Homebrew (found in `/opt/homebrew`): `brew install sdl3 ninja`. `--portable` builds its own SDL3 instead, and needs CMake. The movies' FFmpeg is
   built by the build itself (`tools/ffmpeg_build.py`).
 - The game data in `assets/maps` (see [docs/install.md](../../docs/install.md)).
 

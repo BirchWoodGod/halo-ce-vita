@@ -147,8 +147,26 @@ struct bitmap_data *ui_map_list_picture(short frame_index);
 catalog index, whose own picture (its package's, else Steam's picture of
 its Workshop item) mcc_menu_preview_draw draws; NONE for another frame */
 short ui_map_list_mcc_picture(short frame_index);
+/* the site's picture of a map that has none of its own (a custom map's, a
+map pack's, Halo PC's without Halo PC's ui.map: map_art.h; builds with the
+game list): a frame of its own for each such row, its entry's, or NONE for
+another frame; its pixels (RGBA, rows from the top: map_art_get's rules, never
+waits) once had, and the same drawn in a card's box as the menus' cards draw
+their pictures (FALSE until had: the unknown level's picture shows) */
+short ui_map_list_site_picture(short frame_index);
+boolean ui_map_list_site_picture_pixels(short frame_index, unsigned char const **pixels, int *width, int *height, int *serial);
+boolean ui_map_list_site_path(short family, char const *file, char *path, long size);
+struct rasterizer_dynamic_screen_geometry_parameters;
+union rectangle2d;
+boolean ui_map_list_site_picture_draw(short frame_index, union rectangle2d const *box, union rectangle2d const *parent_clip,
+	unsigned long color, struct rasterizer_dynamic_screen_geometry_parameters *parameters);
 /* the frame of the unknown level's picture, drawn when an MCC map has none */
 short ui_map_list_unknown_picture(void);
+#ifndef HALO_GAME_BROWSER
+#define ui_map_list_site_picture(a0) ((void)sizeof(a0), (short)NONE)
+#define ui_map_list_site_picture_pixels(a0, a1, a2, a3, a4) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (void)sizeof(a4), (boolean)0)
+#define ui_map_list_site_picture_draw(a0, a1, a2, a3, a4) ((void)sizeof(a0), (void)sizeof(a1), (void)sizeof(a2), (void)sizeof(a3), (void)sizeof(a4), (boolean)0)
+#endif
 /* the text of a string list index of this list's, or NULL for ui.map's */
 wchar_t const *ui_map_list_text(short string_list_index);
 

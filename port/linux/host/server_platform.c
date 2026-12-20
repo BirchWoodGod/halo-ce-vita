@@ -800,3 +800,55 @@ int server_platform_reach(char *text, int size, int json)
 	}
 	return 1;
 }
+
+#ifdef HALO_HALO2
+/* ---------- Halo 2 mode's (configure.py --halo2), where the desktop's
+units that give them are not in the server: no test pad (xinput_sdl.c's),
+no Jolt Physics (physics_jolt.c's clock, which Halo 3 mode's physics times
+itself by) and no Opus (Halo 2's sound banks, which no one hears here: a
+stream that can't be decoded is skipped, h2_sound_codec.c) */
+#include <time.h>
+
+void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, int reads)
+{
+	(void)lx;
+	(void)ly;
+	(void)rx;
+	(void)ry;
+	(void)trigger;
+	(void)reads;
+}
+
+unsigned int physics_jolt_clock_us(void)
+{
+	struct timespec now;
+
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (unsigned int)((unsigned long long)now.tv_sec * 1000000ull + (unsigned long long)now.tv_nsec / 1000ull);
+}
+
+int opus_decoder_get_size(int channels)
+{
+	(void)channels;
+	return 0x7FFFFFFF;
+}
+
+int opus_decoder_init(void *decoder, int rate, int channels)
+{
+	(void)decoder;
+	(void)rate;
+	(void)channels;
+	return -1;
+}
+
+int opus_decode(void *decoder, unsigned char const *data, int length, short *pcm, int frames, int fec)
+{
+	(void)decoder;
+	(void)data;
+	(void)length;
+	(void)pcm;
+	(void)frames;
+	(void)fec;
+	return -1;
+}
+#endif

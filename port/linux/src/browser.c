@@ -55,6 +55,11 @@ with it under the lock.
 #ifdef HALO_DELTA_PEER_IDENTITY
 #include "identity.h"
 #include "networks_game.h"
+#include "titles.h"
+#ifdef HALO_HALO2
+/* (port/linux/game/halo2_mode.c) whether this copy can play a game of that title */
+int halo2_mode_title_playable(int title);
+#endif
 #endif
 
 #include <stdarg.h>
@@ -2925,7 +2930,13 @@ static void announce(const char *invite, const struct hosted_game *game)
 	snprintf(text, sizeof(text), "%d", game->score_limit);
 	form_add(form, sizeof(form), "score_limit", text);
 	form_add(form, sizeof(form), "teams", game->teams ? "1" : "0");
-	snprintf(text, sizeof(text), "%d", delta_legacy_announce());
+	/* (Project Ark's games say their title, "halo2" or "halo3"; Halo 1's
+	none, as before: titles.h) */
+	if (titles_report_key(title_current()))
+		form_add(form, sizeof(form), "title", titles_report_key(title_current()));
+	/* (another title's game with the closed bit: no Halo build lists it,
+	titles.h) */
+	snprintf(text, sizeof(text), "%u", title_advertised_version((unsigned int)delta_legacy_announce()));
 	form_add(form, sizeof(form), "version", text);
 	host_fields(form, sizeof(form), game);
 	/* (a dedicated server's playlist, as its host names it: HALO_PLAYLIST_ID,
@@ -3239,16 +3250,17 @@ maximum_players open version age score_limit teams roster, and (as asked:
 capabilities, an Xbox map pack's map's name, pack and tag, (?fields=23)
 the playlist, (?fields=24) "opence_server" for an OpenCE dedicated
 server's game, (?fields=25) 1 when the host's joins are locked,
-(?fields=27) a server badge and its label, and (?fields=28) the server
-key its certificate names (a list from before them sends 19, 22, 23, 24,
-25 or 27) */
+(?fields=27) a server badge and its label, (?fields=28) the server
+key its certificate names, and (?fields=29) the game's title's key, as its
+host advertised it (a list from before them sends 19, 22, 23, 24, 25, 27
+or 28) */
 static int parse_game(char *line, struct browser_game *game)
 {
-	char *fields[28];
+	char *fields[29];
 	int count = 0;
 	char *cursor = line;
 
-	while (count < 28)
+	while (count < 29)
 	{
 		fields[count++] = cursor;
 		cursor = strchr(cursor, '\t');
@@ -3316,6 +3328,35 @@ static int parse_game(char *line, struct browser_game *game)
 		fields[18][strcspn(fields[18], "\r\n")] = 0;
 		if (strlen(fields[18]) <= 8 && fields[18][strspn(fields[18], "0123456789abcdefABCDEF")] == 0)
 			game->capabilities = strtoul(fields[18], NULL, 16);
+	}
+	/* (another title's game is closed to this copy, and its own title's
+	open, by what it says: its engine and capabilities, titles.h) */
+	/* (and another title's game this copy can play is shown open, marked
+with its title: picking it starts the game again in that title's mode,
+	halo2_mode_switch_to_title) */
+	{
+		/* (the title the host advertised, ?fields=29, when the list says it;
+		else told by what the game says, title_of_listed_game, as an older
+		host's or list's) */
+		int title = TITLE_UNKNOWN;
+
+		if (count >= 29)
+		{
+			fields[28][strcspn(fields[28], "\r\n")] = 0;
+			title = titles_from_key(fields[28]);
+		}
+		if (title == TITLE_UNKNOWN)
+			title = title_of_listed_game(game->engine, game->capabilities, game->version, game->map);
+
+#ifdef HALO_HALO2
+		if (title != title_current() && halo2_mode_title_playable(title))
+		{
+			game->title = (unsigned char)title;
+			game->version = (unsigned short)titles_version_for(game->version, title, title);
+		}
+		else
+#endif
+			game->version = (unsigned short)titles_version_for(game->version, title, title_current());
 	}
 	/* (then an Xbox map pack's map's name and its pack's, printable ASCII:
 	the menus draw them as they are) */
@@ -3422,7 +3463,7 @@ static void update_list(void)
 	}
 	/* (with the host's fields: a list from before them sends what it has; and
 	co-op games, which the list sends only when asked, for the lists' filter) */
-	server_url("/v1/games.txt?fields=28&coop=1", url, sizeof(url));
+	server_url("/v1/games.txt?fields=29&coop=1&title=all", url, sizeof(url));
 	status = posix_browser_request(url, NULL, NULL, response, sizeof(response), error, sizeof(error));
 	if (!p2p_hosting_invite(own, sizeof(own)))
 		own[0] = 0;
