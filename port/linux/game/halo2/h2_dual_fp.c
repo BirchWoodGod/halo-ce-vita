@@ -93,14 +93,39 @@ static boolean dual_fp_logging(void)
 	return answer == 1;
 }
 
-/* the graph's animation for the slot, NONE */
+/* (first_person_weapons.c) which of a first-person graph's sets of animations a weapon held by the unit plays: the
+second (its "first_person:dual:" animations, h2_weapons.c) while the unit wields two weapons, as Halo 2 plays its
+"dual" mode's for both hands - its right weapon's as well as its left's -, else the first */
+short h2_dual_fp_set(long unit_index, long set_count)
+{
+	return set_count > 1 && unit_index != NONE && dual_fp_on() && dual_wield_units_ever &&
+		object_try_and_get_and_verify_type(unit_index, _object_mask_unit) && dual_wield_left_weapon(unit_index) != NONE ? 1 : 0;
+}
+
+/* (first_person_weapons.c) on a Halo 2 level, the blend into a first-person animation as Halo 2's: kind 0 cut (fire,
+misfire, overheat, ready, the end of a reload), 1 four updates (melee, reloads), 2 eight (the rest); elsewhere the
+engine's own frames. HALO_H2_FP_BLEND=0: the engine's own everywhere */
+short h2_fp_blend_frames(short kind, short frames)
+{
+	static int answer = -1;
+	boolean halo3_mode_active(void);
+
+	if (answer < 0)
+		answer = getenv("HALO_H2_FP_BLEND") && !atoi(getenv("HALO_H2_FP_BLEND")) ? 0 : 1;
+	if (answer != 1 || !h2_scripts_level_fast() || halo3_mode_active())
+		return frames;
+	return kind == 0 ? 0 : kind == 1 ? 4 : 8;
+}
+
+/* the graph's animation for the slot, NONE (its dual wielded set's: the left hand's are the dual set's too) */
 static short dual_fp_animation(struct animation_graph *graph, long slot)
 {
 	struct dual_fp_graph_weapon_animations *animations;
 
 	if (slot < 0 || !graph->first_person_weapon_animations.count)
 		return NONE;
-	animations = TAG_BLOCK_GET_ELEMENT(&graph->first_person_weapon_animations, 0, struct dual_fp_graph_weapon_animations);
+	animations = TAG_BLOCK_GET_ELEMENT(&graph->first_person_weapon_animations, graph->first_person_weapon_animations.count > 1 ? 1 : 0,
+		struct dual_fp_graph_weapon_animations);
 	if (!animations || !VALID_INDEX(slot, animations->animations.count))
 		return NONE;
 	return animation_graph_animation_index_get(&animations->animations)[slot].animation_index;

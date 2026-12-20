@@ -268,6 +268,61 @@ struct h2_projectile_port const *h2_projectile_port(struct projectile_definition
 	return words[0] == H2_PROJECTILE_PORT_TAG ? (struct h2_projectile_port const *)words : NULL;
 }
 
+/* (projectiles.c, a projectile's move, before this engine's own slowing: speeds in world units an update,
+time_remaining the update's share left) Halo 2's speed over the distance flown: its initial speed until its
+acceleration range's lower end, then straight to its final speed at the upper end, and the final speed after - the
+rocket 8 to 20 over its first 20 units, the Brute Shot's shell 20 to 10 between 4 and 15, the Wraith's mortar 20 to
+15 (Kirk's halo2-decompiled: the projectile update sets the speed from the odometer this way each update, the
+acceleration range, not the air damage range, being the distance). This engine instead slowed a projectile over
+its air damage range and set one slower than its final speed straight to the final speed, so the rocket flew at 20
+from its first update and the Brute Shot's shell never slowed. TRUE: the speed is set here (the engine's slowing
+skipped). HALO_H2_PROJECTILE_RAMP=0: as before */
+boolean h2_projectile_speed(long projectile_index, real time_remaining, real_vector3d *new_velocity, real_vector3d *average_velocity,
+	real *average_speed)
+{
+	static int answer = -1;
+	struct projectile_datum *projectile;
+	struct projectile_definition const *definition;
+	struct h2_projectile_port const *port;
+	real now, next, length, lower, upper;
+
+	if (answer < 0)
+		answer = getenv("HALO_H2_PROJECTILE_RAMP") && !atoi(getenv("HALO_H2_PROJECTILE_RAMP")) ? 0 : 1;
+	if (!answer || !(projectile = (struct projectile_datum *)object_try_and_get(projectile_index)))
+		return FALSE;
+	definition = (struct projectile_definition const *)tag_get('proj', object_get(projectile_index)->definition_index);
+	if (!definition || !(port = h2_projectile_port(definition)) || !TEST_FLAG(port->flags, _h2_projectile_accelerates_bit))
+		return FALSE;
+	length = magnitude3d(new_velocity);
+	if (length < 1e-6f)
+		return FALSE;
+	lower = port->acceleration_range[0];
+	upper = port->acceleration_range[1];
+	{
+		real odometer = projectile->projectile.odometer;
+		real t;
+
+		t = upper > lower ? (odometer - lower) / (upper - lower) : (odometer >= lower ? 1.0f : 0.0f);
+		t = PIN(t, 0.0f, 1.0f);
+		now = definition->projectile.initial_velocity + (definition->projectile.final_velocity - definition->projectile.initial_velocity) * t;
+		odometer += now * time_remaining;
+		t = upper > lower ? (odometer - lower) / (upper - lower) : (odometer >= lower ? 1.0f : 0.0f);
+		t = PIN(t, 0.0f, 1.0f);
+		next = definition->projectile.initial_velocity + (definition->projectile.final_velocity - definition->projectile.initial_velocity) * t;
+	}
+	if (next < 1e-6f)
+		return FALSE;
+	/* (HALO_H2_PROJECTILE_RAMP_LOG=1: each update's distance and speed, world units a second) */
+	if (getenv("HALO_H2_PROJECTILE_RAMP_LOG"))
+		platform_log("h2 projectile %lx %ld: flown %.2f, speed %.2f -> %.2f (was %.2f)", (unsigned long)projectile_index, (long)game_time_get(),
+			projectile->projectile.odometer, now * 30.0f, next * 30.0f, length * 30.0f);
+	scale_vector3d(new_velocity, next / length, new_velocity);
+	*average_velocity = *new_velocity;
+	scale_vector3d(average_velocity, 0.5f * (now + next) / next, average_velocity);
+	*average_speed = 0.5f * (now + next);
+	return TRUE;
+}
+
 real h2_projectile_guided_angular_velocity(struct h2_projectile_port const *port, long projectile_index)
 {
 	/* (PRJ-3: a random one between the bounds for each

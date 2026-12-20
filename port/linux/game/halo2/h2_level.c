@@ -9603,7 +9603,13 @@ plasma_done:;
 					alpha: the brightness -, which this engine's reflection pass
 					does not draw; unmasked, Cairo's panel_hab walls were red
 					sheets, 1.2x the tag test) */
+					/* (not Halo 2's defaults - shaders\default_bitmaps\bitmaps\default_additive_cube_map,
+					rasterizer\default_cube_map, 4x4 and black: a template's stand-in for an environment map the
+					shader left unset, which adds nothing on the Xbox; taken for a reflection, it marked the
+					surface reflective and took its specular away - the shotgun's, the sniper rifle's grip,
+					the rocket's hull dark. HALO_H2_DEFAULT_CUBES=1: as before) */
 					if ((strstr(template_name, "env") || strstr(template_name, "\\prt_")) && s->cube_bitmap == NONE && !getenv("HALO_H2_NO_ENV") &&
+						(!strstr(h2_cache_tag_name(build->cache, b), "\\default_") || getenv("HALO_H2_DEFAULT_CUBES")) &&
 						bitmap_tag_is_cube(build, b) && !(strstr(template_name, "fast_masked") && bitmap_tag_monochrome(build, b)) &&
 						(made = bitmap_for(build, b)) != NONE && build->bitmaps[made].type == 2)
 					{

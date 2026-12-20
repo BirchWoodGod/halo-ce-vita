@@ -1226,6 +1226,7 @@ static void first_person_weapon_set_state(
 					break;
 			}
 		}
+		HALO2({ short h2_fp_blend_frames(short kind, short frames); /* port: a Halo 2 level's blends from one first-person animation into the next (h2_dual_fp.c) */ switch (new_state) { case _first_person_weapon_state_primary_fire: case _first_person_weapon_state_secondary_fire: case _first_person_weapon_state_primary_misfire: case _first_person_weapon_state_secondary_misfire: case _first_person_weapon_state_overheated: case _first_person_weapon_state_ready: case _first_person_weapon_state_overheating_again: case _first_person_weapon_state_shotgun_exit_reload_empty: case _first_person_weapon_state_shotgun_exit_reload_full: interpolation_frame_count= h2_fp_blend_frames(0, interpolation_frame_count); break; case _first_person_weapon_state_melee: case _first_person_weapon_state_reload_while_empty: case _first_person_weapon_state_reload_while_full: case _first_person_weapon_state_shotgun_enter_reload: interpolation_frame_count= h2_fp_blend_frames(1, interpolation_frame_count); break; default: interpolation_frame_count= h2_fp_blend_frames(2, interpolation_frame_count); break; } })
 
 		if (first_person_weapon->unit_index!=NONE &&
 			first_person_weapon->weapon_index!=NONE)
@@ -1240,7 +1241,7 @@ static void first_person_weapon_set_state(
 				struct animation_graph_first_person_weapon_animations *first_person_weapon_animations=
 					TAG_BLOCK_GET_ELEMENT(
 						&animation_graph->first_person_weapon_animations,
-						0,
+						HALO2_ELSE((__extension__ ({ short h2_dual_fp_set(long, long); /* port: a dual wielder's weapons play their graph's dual wielded set (h2_dual_fp.c) */ h2_dual_fp_set(first_person_weapon->unit_index, animation_graph->first_person_weapon_animations.count); })), (0)),
 						struct animation_graph_first_person_weapon_animations);
 
 				if (first_person_weapon_animations &&
@@ -1382,7 +1383,7 @@ static void first_person_weapon_build_node_matrices(
 			struct animation_graph_first_person_weapon_animations *first_person_weapon_animations=
 				TAG_BLOCK_GET_ELEMENT(
 					&animation_graph->first_person_weapon_animations,
-					0,
+					HALO2_ELSE((__extension__ ({ short h2_dual_fp_set(long, long); /* port: a dual wielder's weapons play their graph's dual wielded set (h2_dual_fp.c) */ h2_dual_fp_set(first_person_weapon->unit_index, animation_graph->first_person_weapon_animations.count); })), (0)),
 					struct animation_graph_first_person_weapon_animations);
 
 			if (first_person_weapon_animations)
@@ -1878,7 +1879,7 @@ static void first_person_weapon_switch_weapons(
 					struct animation_graph_first_person_weapon_animations *first_person_weapon_animations=
 						TAG_BLOCK_GET_ELEMENT(
 							&animation_graph->first_person_weapon_animations,
-							0,
+							HALO2_ELSE((__extension__ ({ short h2_dual_fp_set(long, long); /* port: a dual wielder's weapons play their graph's dual wielded set (h2_dual_fp.c) */ h2_dual_fp_set(first_person_weapon->unit_index, animation_graph->first_person_weapon_animations.count); })), (0)),
 							struct animation_graph_first_person_weapon_animations);
 
 					if (first_person_weapon_animations)
@@ -2177,7 +2178,7 @@ static void first_person_weapon_update(
 					NULL :
 					TAG_BLOCK_GET_ELEMENT(
 						&animation_graph->first_person_weapon_animations,
-						0,
+						HALO2_ELSE((__extension__ ({ short h2_dual_fp_set(long, long); /* port: a dual wielder's weapons play their graph's dual wielded set (h2_dual_fp.c) */ h2_dual_fp_set(first_person_weapon->unit_index, animation_graph->first_person_weapon_animations.count); })), (0)),
 						struct animation_graph_first_person_weapon_animations);
 
 			first_person_weapon->moving_animation.frame_index= 0;
@@ -2206,7 +2207,7 @@ static void first_person_weapon_update(
 						NULL :
 						TAG_BLOCK_GET_ELEMENT(
 							&animation_graph->first_person_weapon_animations,
-							0,
+							HALO2_ELSE((__extension__ ({ short h2_dual_fp_set(long, long); /* port: a dual wielder's weapons play their graph's dual wielded set (h2_dual_fp.c) */ h2_dual_fp_set(first_person_weapon->unit_index, animation_graph->first_person_weapon_animations.count); })), (0)),
 							struct animation_graph_first_person_weapon_animations);
 
 				first_person_weapon->overcharged_jitter_animation.frame_index= 0.0f;
@@ -2448,7 +2449,7 @@ static void weapon_play_first_person_weapon_sound(
 							NULL :
 							TAG_BLOCK_GET_ELEMENT(
 								&animation_graph->first_person_weapon_animations,
-								0,
+								HALO2_ELSE((__extension__ ({ short h2_dual_fp_set(long, long); /* port: a dual wielder's weapons play their graph's dual wielded set (h2_dual_fp.c) */ h2_dual_fp_set(weapon->object.parent_object_index, animation_graph->first_person_weapon_animations.count); })), (0)),
 								struct animation_graph_first_person_weapon_animations);
 					/* port: and the graph has first-person animations (a map's
 					graph without them was a NULL read) */
