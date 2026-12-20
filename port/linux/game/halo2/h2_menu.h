@@ -362,6 +362,7 @@ boolean h2_menu_image_make(struct h2_cache *cache, long bitmap_tag, short image,
 
 /* whether the loaded level is Halo 2's main menu scene */
 boolean h2_menu_scene(void);
+boolean h2_menu_shell_standing_in(void);
 
 /* whether the dev switch asks for it (HALO_H2_MENU=1), or the game hub did */
 boolean h2_menu_wanted(void);

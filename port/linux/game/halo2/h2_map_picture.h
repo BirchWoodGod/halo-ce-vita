@@ -53,6 +53,11 @@ for every frame until shown; the game thread's share logged */
 void h2_map_picture_test(char const *name);
 void h2_map_picture_test_frame(void);
 
+/* (tests: HALO_H2_DUMP_MAP_PICTURES=<folder>) every multiplayer map's
+picture, as the menus read it, written to <folder>/<map>.png and a
+463x152 <map>.jpg, then the game quits; nothing without the variable */
+void h2_map_picture_dump_update(void);
+
 /* the textures kept: their count and bytes (the memory cost) */
 void h2_map_picture_usage(long *count, long *bytes);
 

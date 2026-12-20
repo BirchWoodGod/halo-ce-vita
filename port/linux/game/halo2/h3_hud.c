@@ -422,6 +422,7 @@ static struct bitmap_data *texture_new(long width, long height, unsigned char co
 {
 	struct bitmap_data *bitmap = malloc(sizeof(*bitmap));
 	boolean made;
+	void *staged = NULL;
 
 	if (!bitmap)
 		return NULL;
@@ -435,13 +436,17 @@ static struct bitmap_data *texture_new(long width, long height, unsigned char co
 	bitmap->flags = FLAG(0);   /* (power of two) */
 	bitmap->tag_index = NONE;
 	bitmap->cache_block_index = NONE;
-	bitmap->base_address = H2_XA(bgra);
+	/* (the pixels by an address a 32-bit field holds while they upload: a
+	copy in the mode's heap where they lie outside it, h2_heap.h) */
+	bitmap->base_address = (unsigned long)(__UINTPTR_TYPE__)h2_heap_address_for(bgra, (size_t)width * height * 4, &staged);
 	platform_contiguous_side_begin();
 	made = rasterizer_bitmap_new(bitmap) && bitmap->hardware_format;
 	if (made)
 		rasterizer_bitmap_changed(bitmap);
 	platform_contiguous_side_end();
 	bitmap->base_address = XBOX_NULL;
+	if (staged)
+		h2_heap_free(staged);
 	if (!made)
 	{
 		free(bitmap);
@@ -452,9 +457,14 @@ static struct bitmap_data *texture_new(long width, long height, unsigned char co
 
 static void texture_update(struct bitmap_data *bitmap, unsigned char const *bgra)
 {
-	bitmap->base_address = H2_XA(bgra);
+	void *staged = NULL;
+
+	/* (as texture_new: a heap copy where the pixels lie outside the Xbox address space) */
+	bitmap->base_address = (unsigned long)(__UINTPTR_TYPE__)h2_heap_address_for(bgra, (size_t)bitmap->width * bitmap->height * 4, &staged);
 	rasterizer_bitmap_changed(bitmap);
 	bitmap->base_address = XBOX_NULL;
+	if (staged)
+		h2_heap_free(staged);
 }
 
 static void texture_free(struct bitmap_data *bitmap)
