@@ -720,6 +720,7 @@ struct h2v_vehicle
 		float camera_points[16][7];
 		long track_slot;
 		unsigned long enter_string;  /* (0x84) its prompt, a string of ui\hud\hud_messages ("ghost_enter") */
+		float acceleration_range[3]; /* (0x24) its rider's acceleration scale: forward, left, up */
 	} seats[16];
 	/* (its child objects' seats - the Warthog's gunner on its turret -: for
 	their cameras alone, h2v_seat_track_tag; their slots after the seats') */
@@ -2958,6 +2959,10 @@ H2_ALIGN static boolean h2v_seat_read(struct h2_cache *cache, unsigned long at, 
 	h2v_seat_track_read(cache, at, &seat->camera_point_count, seat->camera_points);
 	seat->maximum_relative_velocity = h2w_read_real(cache, at + 0xA4);
 	seat->enter_string = h2_cache_read32(cache, at + 0x84);
+	/* (0x24: its rider's acceleration scale, forward, left and up) */
+	seat->acceleration_range[0] = h2w_read_real(cache, at + 0x24);
+	seat->acceleration_range[1] = h2w_read_real(cache, at + 0x28);
+	seat->acceleration_range[2] = h2w_read_real(cache, at + 0x2C);
 	return TRUE;
 }
 
@@ -4687,6 +4692,37 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 						seats[i].label, label, v->damage_seats[d].scales[0], v->damage_seats[d].scales[3], v->damage_seats[d].scales[2],
 						v->damage_seats[d].scales[1]);
 			}
+		}
+	}
+	/* (each seat's rider's acceleration overlays at Halo 2's scale: Halo 2
+	takes the seat's acceleration in world units a second squared, times
+	the seat's own scale, as the overlay's distance from its middle frame
+	(half of it, 0.5 the middle); units.c takes it a tick squared, times the
+	stand-in's scale, as that distance itself - the stand-in Warthog's 100
+	four times Halo 2's, the rider thrown to the ends of the overlays at
+	every bump. The seat Halo 2's of the same label, else of the same
+	marker. HALO_H2_SEAT_ACCELERATION_STOCK=1: the stand-in's) */
+	if (!h2v_kinds[v->kind].h3 && !(getenv("HALO_H2_SEAT_ACCELERATION_STOCK") && atoi(getenv("HALO_H2_SEAT_ACCELERATION_STOCK"))))
+	{
+		for (i = 0; i < count + boarded; i++)
+		{
+			long q;
+
+			for (k = 0; k < v->seat_count && strcmp(v->seats[k].label, seats[i].label); k++)
+				;
+			for (q = 0; k >= v->seat_count && q < v->seat_count; q++)
+			{
+				if (v->seats[q].marker[0] && !strcmp(v->seats[q].marker, seats[i].marker_name))
+					k = q;
+			}
+			if (k >= v->seat_count)
+				continue;
+			seats[i].acceleration_scale.i = v->seats[k].acceleration_range[0] * 0.5f * TICKS_PER_SECOND * TICKS_PER_SECOND;
+			seats[i].acceleration_scale.j = v->seats[k].acceleration_range[1] * 0.5f * TICKS_PER_SECOND * TICKS_PER_SECOND;
+			seats[i].acceleration_scale.k = v->seats[k].acceleration_range[2] * 0.5f * TICKS_PER_SECOND * TICKS_PER_SECOND;
+			if (getenv("HALO_H2_DEBUG"))
+				platform_log("h2 vehicles: %s seat %s: acceleration scale %.1f %.1f %.1f (Halo 2's %s)", v->name, seats[i].label,
+					seats[i].acceleration_scale.i, seats[i].acceleration_scale.j, seats[i].acceleration_scale.k, v->seats[k].label);
 		}
 	}
 	to = region_block(r, field, count + boarded, sizeof(*seats));

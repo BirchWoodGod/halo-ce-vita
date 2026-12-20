@@ -17,7 +17,10 @@ its apex 1.086 wu up; this engine's the same tick for tick.)
 */
 
 #include "cseries/cseries.h"
+#include "math/real_math.h"
 #include "physics/physics.h"
+#include "physics/collision_features.h"
+#include "physics/collisions.h"
 #include "h2_player_physics.h"
 
 #include <stdlib.h>
@@ -27,6 +30,14 @@ its apex 1.086 wu up; this engine's the same tick for tick.)
 
 /* Halo CE's (physics.c) */
 #define CE_GRAVITY 0.0035651792f
+
+/* (the ground's hold) the steepest drop a walking biped is held to the ground
+over, world units down for each one along (1: 45 degrees), and the most it is
+pulled down in a tick */
+#define GROUND_HOLD_SLOPE 1.0f
+#define GROUND_HOLD_MAXIMUM 0.15f
+/* (collision_bsp.c's surface flags) a climbable surface, ground at any slope */
+#define COLLISION_SURFACE_CLIMBABLE_BIT 2
 
 /* ---------- globals */
 
@@ -47,4 +58,74 @@ boolean h2_player_physics_level(
 	void)
 {
 	return h2_player_physics_is_level;
+}
+
+/* (bipeds.c, a walking biped's move, when it met no ground) Halo 2 keeps a
+walking character on the ground it runs over: across a rise, or along a
+rock's steep face, its feet stay down and it walks on. Halo CE's move leaves
+the ground at every rise it runs up and over and whenever all it touches is
+too steep to stand on - a biped on a Halo 2 level's rolling ground
+(Coagulation's) went airborne for a few ticks at each one, its legs in the
+airborne pose, then back in the run from its first frame, again and again.
+So on a Halo 2 level a biped that was on the ground and met none it can stand
+on is moved down onto such ground within its tick's horizontal move
+(GROUND_HOLD_SLOPE), if there is any, and its velocity off that ground taken
+away: TRUE, that ground added after the collisions. Not off a ledge (no
+ground that near), not once it jumps or is thrown (airborne already).
+HALO_H2_GROUND_HOLD=0: as Halo CE */
+boolean h2_player_physics_ground_hold(
+	long biped_index,
+	boolean walking,
+	unsigned long collision_flags,
+	real height,
+	real width,
+	real minimum_normal_k,
+	real_point3d *position,
+	real_vector3d *velocity,
+	struct collision_plane *collisions,
+	short collision_count)
+{
+	static int enabled = -1;
+	struct collision_plane found[4];
+	real_point3d down_position;
+	real_vector3d down, down_velocity;
+	real reach, away;
+	short count, i, best = NONE;
+
+	if (enabled < 0)
+		enabled = !(getenv("HALO_H2_GROUND_HOLD") && !atoi(getenv("HALO_H2_GROUND_HOLD")));
+	if (!h2_player_physics_is_level || !enabled || !walking)
+		return FALSE;
+	/* (ground met this tick: as Halo CE) */
+	for (i = 0; i < collision_count; i++)
+	{
+		if (collisions[i].plane.n.k >= minimum_normal_k || TEST_FLAG(collisions[i].flags, COLLISION_SURFACE_CLIMBABLE_BIT))
+			return FALSE;
+	}
+	reach = square_root(velocity->i * velocity->i + velocity->j * velocity->j) * GROUND_HOLD_SLOPE +
+		MAX(velocity->k, 0.0f) + 0.01f;
+	if (reach > GROUND_HOLD_MAXIMUM)
+		reach = GROUND_HOLD_MAXIMUM;
+	down.i = 0.0f;
+	down.j = 0.0f;
+	down.k = -reach;
+	count = collision_move_pill(collision_flags, position, &down, height, width, biped_index, &down_position, &down_velocity,
+		NUMBEROF(found), found);
+	for (i = 0; i < count; i++)
+	{
+		if (found[i].plane.n.k >= minimum_normal_k && (best == NONE || found[i].plane.n.k > found[best].plane.n.k))
+			best = i;
+	}
+	if (best == NONE)
+		return FALSE;
+	*position = down_position;
+	away = dot_product3d(&found[best].plane.n, velocity);
+	if (away > 0.0f)
+	{
+		velocity->i -= found[best].plane.n.i * away;
+		velocity->j -= found[best].plane.n.j * away;
+		velocity->k -= found[best].plane.n.k * away;
+	}
+	collisions[collision_count] = found[best];
+	return TRUE;
 }
