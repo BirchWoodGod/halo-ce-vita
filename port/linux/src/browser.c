@@ -56,8 +56,10 @@ with it under the lock.
 #include "identity.h"
 #include "networks_game.h"
 #include "titles.h"
+#ifdef HALO_HALO2
 /* (port/linux/game/halo2_mode.c) whether this copy can play a game of that title */
 int halo2_mode_title_playable(int title);
+#endif
 #endif
 
 #include <stdarg.h>
@@ -3346,12 +3348,14 @@ with its title: picking it starts the game again in that title's mode,
 		if (title == TITLE_UNKNOWN)
 			title = title_of_listed_game(game->engine, game->capabilities, game->version, game->map);
 
+#ifdef HALO_HALO2
 		if (title != title_current() && halo2_mode_title_playable(title))
 		{
 			game->title = (unsigned char)title;
 			game->version = (unsigned short)titles_version_for(game->version, title, title);
 		}
 		else
+#endif
 			game->version = (unsigned short)titles_version_for(game->version, title, title_current());
 	}
 	/* (then an Xbox map pack's map's name and its pack's, printable ASCII:
