@@ -263,7 +263,10 @@ enum
 	ROW_SCRIPT_GROUP,
 	/* a sound a looping sound's track plays (its in, loop, out...) given the
 	next music sound tag, kept stereo, its permutations as long as they are */
-	ROW_MUSIC
+	ROW_MUSIC,
+	/* a stand-in sound Halo 2 has no sound for (Halo 1's health heartbeat):
+	kept, but silent on a Halo 2 level */
+	ROW_SILENT
 };
 
 struct row
@@ -302,6 +305,7 @@ structures follow the sources' (below). */
 #define H2_SOUND_ROW(ce, h2, trim) { ROW_PLAIN, ce, h2, trim, 0 },
 #define H2_SOUND_POOL(ce) { ROW_POOL, ce, NULL, 0.f },
 #define H2_SOUND_VESSEL(h2, trim) { ROW_VESSEL, NULL, h2, trim },
+#define H2_SOUND_SILENT(ce) { ROW_SILENT, ce, NULL, 0.f },
 static struct row const static_rows[] =
 {
 #include "h2_sound_table.inc"
@@ -309,6 +313,7 @@ static struct row const static_rows[] =
 };
 #undef H2_SOUND_ROW
 #undef H2_SOUND_VESSEL
+#undef H2_SOUND_SILENT
 
 /* ---------- structures */
 
@@ -3335,6 +3340,7 @@ void h2_sounds_map_loaded(
 	unsigned long long started = vita_host_time_us();
 	long row_index, row_count = 0, dat;
 	long applied = 0, missing_stand_in = 0, missing_h2 = 0, skipped_permutations = 0, auto_rows = 0;
+	long silenced = 0;
 	unsigned long arena_bytes, offset;
 	char why[160];
 	boolean dump = setting("HALO_H2_SOUND_DUMP", 0) != 0;
@@ -3839,6 +3845,21 @@ void h2_sounds_map_loaded(
 
 		if (row->kind == ROW_POOL)
 			continue;
+		if (row->kind == ROW_SILENT)
+		{
+			if ((tag_index = tag_loaded(SOUND_DEFINITION_TAG, row->ce)) != NONE)
+			{
+				struct sound_definition *silent = (struct sound_definition *)tag_get(SOUND_DEFINITION_TAG, tag_index);
+
+				silent->gain_modifier = 0.f;
+				silent->zero_gain_modifier = 0.f;
+				silent->one_gain_modifier = 0.f;
+				silenced++;
+				if (dump)
+					platform_log("h2 sound: %s <- silence: 0 permutations (Halo 2 has no sound for it)", row->ce);
+			}
+			continue;
+		}
 		if (row->kind == ROW_MUSIC)
 		{
 			if (music_next >= music_tag_count || h2_sound_globals.vessel_count >= MAXIMUM_VESSELS)
@@ -4522,6 +4543,8 @@ void h2_sounds_map_loaded(
 			h2_sound_globals.emitter_count, h2_sound_globals.source_count, copied, adpcm / 1024, h2_sound_globals.arena_bytes / 1024,
 			(double)(vita_host_time_us() - started) / 1000.0, (double)(opened_at - started) / 1000.0, (double)(named_at - opened_at) / 1000.0);
 	}
+	if (silenced)
+		platform_log("h2 sound: %s: %ld stand-in sounds Halo 2 has no sound for kept silent", map_name, silenced);
 	h2_load_step("sounds: the emitters and looping sounds");
 	/* (a check: HALO_H2_SOUND_TABLES_DUMP=<file>: the loaded tables written,
 	the arena's words that point into it made offsets - two loads compared) */

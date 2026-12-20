@@ -4,7 +4,8 @@ A row: the stand-in sound's tag name (the Custom Edition sound of the globals' p
 Halo 2 sound tags that replace it (names without their "sound" folder's extension, as the maps spell
 them, '|' apart: their permutations are taken together, at most 32 evenly; a name that begins "1:" gives only
 the first pitch range's, for the engine loops, whose ranges are engine speeds), and a trim in dB added to the
-gain Halo 2 sets (0 where none is needed). A row whose stand-in the level does not have is left alone (a
+gain Halo 2 sets (0 where none is needed). H2_SOUND_SILENT names a stand-in Halo 2 has no sound for: it is
+kept silent on a Halo 2 level. A row whose stand-in the level does not have is left alone (a
 branch with its own weapon tags adds rows for them), and a stand-in with no row stays the Custom Edition
 sound. docs/h2_sound_table.md is this table for reading. */
 
@@ -273,6 +274,13 @@ H2_SOUND_ROW("sound\\sfx\\ui\\pickup_health", "ui\\pickup_health", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\ui\\pickup_invis", "ui\\powerup_invis", 0.0f)
 H2_SOUND_ROW("sound\\dialog\\chief\\deathquiet", "dialog\\combat\\masterchief\\death|dialog\\combat\\masterchief\\pain", 0.0f)
 H2_SOUND_ROW("sound\\dialog\\chief\\deathviolent", "dialog\\combat\\masterchief\\fall_death|dialog\\combat\\masterchief\\death", 0.0f)
+/* Halo 1 sounds Halo 2 has none for: the health heartbeat (Halo 2 has no health meter), the overshield's pickup
+(Halo 2's overshield has no pickup sound) */
+H2_SOUND_SILENT("sound\\sfx\\ui\\health_low_heart")
+H2_SOUND_SILENT("sound\\sfx\\ui\\pickup_dbl_shield")
+/* (and the magnum's posing and the Warthog's suspension, which Halo 2 gives no sound) */
+H2_SOUND_SILENT("sound\\sfx\\weapons\\weapon_anims\\pistol_posing")
+H2_SOUND_SILENT("sound\\sfx\\impulse\\impacts\\warthog_suspension")
 /* UI and game tones (Halo 2's game_sfx) */
 H2_SOUND_ROW("sound\\sfx\\ui\\countdown_for_respawn", "game_sfx\\multiplayer\\countdown_for_respawn", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\ui\\countdown_timer", "game_sfx\\multiplayer\\countdown_timer", 0.0f)
