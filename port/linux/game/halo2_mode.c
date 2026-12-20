@@ -802,7 +802,12 @@ boolean halo2_mode_multiplayer_map(
 int halo2_mode_title_of_map(
 	char const *map_name)
 {
-	return halo2_mode_game() != 3 && halo2_mode_files_multiplayer_map(map_name, 2) ? 2 : 0;
+	/* (a copy in Halo 3 mode: Halo 3's multiplayer maps, its own title's;
+	one map name both games have - zanzibar - is taken as this copy's own
+	title's: a copy of another title asks Halo 2's files first) */
+	if (halo2_mode_game() == 3)
+		return halo2_mode_files_multiplayer_map(map_name, 3) ? 3 : 0;
+	return halo2_mode_files_multiplayer_map(map_name, 2) ? 2 : 0;
 }
 
 void halo2_mode_map_loaded(

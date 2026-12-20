@@ -61,7 +61,8 @@ unsigned int title_advertised_version(
 /* the title of a listed or advertised game (titles.h): what it says of
 itself (titles_listed_title), else, when its host set the closed bit, the
 title whose maps this copy has its map among (a Halo 2 host's game on
-zanzibar, with the player's Halo 2 files here); else Halo 1 */
+zanzibar, with the player's Halo 2 files here; a Halo 3 host's on
+riverworld, to a copy in Halo 3 mode); else Halo 1 */
 int title_of_listed_game(
 	int engine,
 	unsigned long capabilities,
@@ -76,6 +77,8 @@ int title_of_listed_game(
 
 		if (other == 2)
 			return TITLE_HALO2;
+		if (other == 3)
+			return TITLE_HALO3;
 	}
 	return title;
 }
