@@ -440,7 +440,7 @@ static void hud_show_action_response(
 	{
 		item_name_index = object_definition_get(
 			object_get(player->action_object_index)->definition_index)->object.icon_text_index;
-	}
+	} HALO2({ /* port: a Halo 2 weapon's prompt in Halo 2's words and its own name, not its stand-in's (h2_hud.c) */ boolean h2_hud_weapon_prompt_show(short local_player_index, long player_index); if (h2_hud_weapon_prompt_show(render.local_player_index, player_index)) return; })
 
 	switch (player->action_result)
 	{

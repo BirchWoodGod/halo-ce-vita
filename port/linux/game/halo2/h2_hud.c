@@ -45,6 +45,7 @@ the screen in four mirrored quarters, dim, red).
 #include "h2_emblem.h"
 #include "h2_player_models.h"
 #include "h2_level.h"
+#include "h2_font.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/game_globals.h"
@@ -3172,7 +3173,7 @@ static void h2_hud_wide_append(wchar_t *out, long out_count, wchar_t const *text
 
 static void h2_hud_ascii_append(wchar_t *out, long out_count, char const *text)
 {
-	wchar_t wide[24];
+	wchar_t wide[64];
 	long i;
 
 	for (i = 0; i < (long)NUMBEROF(wide) - 1 && text[i]; i++)
@@ -3263,6 +3264,208 @@ long h2_hud_weapon_object_definition(long weapon_index)
 	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
 
 	return weapon ? weapon->definition_index : NONE;
+}
+
+/* a Halo 2 weapon's prompt line or lines in this engine's custom message
+form: the hold verb "Hold", the action button "%action", the switch weapon
+button "%rotate-weapons" (drawn as the player's own button or key), the
+weapon's picture Halo 2's font's (its name where that font has none), a new line "|n"; buttons=FALSE: the words after
+the first button only (a line that follows this engine's own button) */
+/* (HALO_H2_PROMPT_NAMES=1: the weapon's name in its prompt, not its
+picture) */
+static boolean h2_hud_prompt_names(void)
+{
+	char const *value = getenv("HALO_H2_PROMPT_NAMES");
+
+	return value && atoi(value) != 0;
+}
+
+static void h2_hud_prompt_words(wchar_t const *text, wchar_t const *name, boolean buttons, wchar_t *out, long out_count)
+{
+	boolean after_button = buttons;
+
+	out[0] = 0;
+	for (; *text; text++)
+	{
+		wchar_t c = *text;
+
+		if (c == L'\r')
+			continue;
+		if (c >= 0xE440 && c < 0xE470)
+		{
+			if (!after_button)
+				after_button = TRUE;
+			else
+				h2_hud_ascii_append(out, out_count, c == 0xE449 || c == 0xE46A ? "%rotate-weapons" : "%action");
+			continue;
+		}
+		if (!after_button)
+			continue;
+		if (c == L'\n')
+		{
+			if (!buttons)
+				break;
+			h2_hud_ascii_append(out, out_count, "|n");
+		}
+		else if (c == 0xE47C || c == 0xE47D)
+			h2_hud_ascii_append(out, out_count, "Hold");
+		else if (c >= 0xE100 && c < 0xE200)
+		{
+			/* (the weapon's picture, as Halo 2 draws it, where the font
+			made from Halo 2's has it; its name where not) */
+			wchar_t picture[2] = { h2_font_picture_character(hud_get_font_index(), c), 0 };
+
+			h2_hud_wide_append(out, out_count, picture[0] && !h2_hud_prompt_names() ? picture : name);
+		}
+		else if (c >= 0xE000 && c <= 0xF8FF)
+			continue;
+		else
+		{
+			wchar_t one[2] = { c, 0 };
+
+			h2_hud_wide_append(out, out_count, one);
+		}
+	}
+	/* (no trailing spaces: the picture's own space before nothing) */
+	{
+		long length = 0;
+
+		while (out[length])
+			length++;
+		while (length > 0 && out[length - 1] == L' ')
+			out[--length] = 0;
+	}
+}
+
+/* (hud.c hud_show_action_response) a Halo 2 weapon's pickup or swap
+prompt, and the dual wield prompt under it, in Halo 2's words with the
+weapon's own name: before, the name was the text of the kit weapon it is
+made from ("plasma pistol" for every one). The map's own prompt lines first
+(h2_hud_weapon_message), ours where it has none. In a game the prompt is a
+custom message with the player's buttons in it; out of one (a campaign
+level) this engine's pickup or swap message, its words after the button
+Halo 2's (no dual wield line). TRUE: the prompt is set.
+HALO_H2_WEAPON_PROMPT_OLD=1: as before */
+long h2_dual_wield_candidate(long unit_index);
+void hud_h2_prompt_tail_set(short local_player_index, wchar_t const *tail);
+
+boolean h2_hud_weapon_prompt_show(short local_player_index, long player_index)
+{
+	static wchar_t tails[4][256];
+	struct player_datum *player = player_index != NONE ? player_get(player_index) : NULL;
+	long object_index, definition_index, dual = NONE, k;
+	int which, which_dual = NONE;
+	char const *ours, *ours_dual = NULL;
+	wchar_t const *line, *name;
+	wchar_t *out;
+	wchar_t dual_words[64];
+	boolean in_game = game_engine_running();
+
+	if (!player || player->unit_index == NONE || local_player_index < 0 || local_player_index >= 4 ||
+		(getenv("HALO_H2_WEAPON_PROMPT_OLD") && atoi(getenv("HALO_H2_WEAPON_PROMPT_OLD"))))
+	{
+		return FALSE;
+	}
+	object_index = player->action_object_index;
+	switch (player->action_result)
+	{
+	case _player_action_result_pickup_weapon:
+	case _player_action_result_add_weapon_to_inventory:
+		which = H2_HUD_PROMPT_PICKUP, which_dual = H2_HUD_PROMPT_PICKUP_OR_DUAL;
+		ours = "Press %action to pick up ";
+		break;
+	case _player_action_result_swap_for_weapon:
+		which = H2_HUD_PROMPT_SWAP, which_dual = H2_HUD_PROMPT_SWAP_OR_DUAL;
+		ours = "Hold %action to swap for ";
+		break;
+	default:
+		object_index = NONE;
+		which = H2_HUD_PROMPT_DUAL;
+		ours = NULL;
+		break;
+	}
+	if (in_game)
+		dual = h2_dual_wield_candidate(player->unit_index);
+	if (object_index == NONE)
+		object_index = dual;
+	else if (dual != object_index)
+		dual = NONE;
+	definition_index = h2_hud_weapon_object_definition(object_index);
+	if (object_index == NONE || (k = h2_hud_weapon_entry(definition_index)) == NONE)
+		return FALSE;
+	h2_hud_localization_read();
+	name = h2_hud_weapon_words[k].name;
+	out = tails[local_player_index];
+	/* (our dual wield line: "Hold <switch weapon> to dual wield <name>") */
+	dual_words[0] = 0;
+	h2_hud_ascii_append(dual_words, NUMBEROF(dual_words), "Hold %rotate-weapons ");
+	h2_hud_wide_append(dual_words, NUMBEROF(dual_words), h2_hud_dual_wield_words());
+	h2_hud_ascii_append(dual_words, NUMBEROF(dual_words), " ");
+	/* (the map's line: with a weapon the left hand could take, its
+	pickup-or-dual or swap-or-dual line; without one, its own line and ours
+	for the dual wield under it) */
+	line = NULL;
+	if (dual != NONE && which_dual != NONE)
+	{
+		line = h2_hud_weapon_message(definition_index, which_dual);
+		if (!line)
+			ours_dual = "";
+	}
+	if (!line)
+		line = h2_hud_weapon_message(definition_index, which);
+	if (!in_game)
+	{
+		/* (this engine's message, the words after its button ours) */
+		if (!ours)
+			return FALSE;
+		if (line)
+			h2_hud_prompt_words(line, name, FALSE, out, 256);
+		else
+		{
+			out[0] = 0;
+			h2_hud_ascii_append(out, 256, strstr(ours, "to ") - 1);
+			h2_hud_wide_append(out, 256, name);
+		}
+		hud_set_state_message(local_player_index, which == H2_HUD_PROMPT_SWAP ? 4 : 0);
+		hud_h2_prompt_tail_set(local_player_index, out);
+		return TRUE;
+	}
+	if (line)
+		h2_hud_prompt_words(line, name, TRUE, out, 256);
+	else
+	{
+		out[0] = 0;
+		if (ours)
+		{
+			h2_hud_ascii_append(out, 256, ours);
+			h2_hud_wide_append(out, 256, name);
+		}
+		else
+		{
+			h2_hud_wide_append(out, 256, dual_words);
+			h2_hud_wide_append(out, 256, name);
+		}
+	}
+	/* (the map's swap line without its dual wield line: ours under it) */
+	if (ours_dual)
+	{
+		h2_hud_ascii_append(out, 256, "|n");
+		h2_hud_wide_append(out, 256, dual_words);
+		h2_hud_wide_append(out, 256, name);
+	}
+	hud_enable_custom_state_message(local_player_index, TRUE);
+	hud_set_state_text(local_player_index, out);
+	if (getenv("HALO_H2_EVENT_LOG"))
+	{
+		char text[256];
+		long i;
+
+		for (i = 0; i < 255 && out[i]; i++)
+			text[i] = out[i] < 0x80 ? (char)out[i] : '?';
+		text[i] = 0;
+		platform_log("h2 hud: weapon prompt: \"%s\"", text);
+	}
+	return TRUE;
 }
 
 /* a prompt's text with a count put in for U+E422 and its other glyphs
