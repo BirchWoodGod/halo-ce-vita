@@ -53,6 +53,7 @@ Called each frame from the main loop (main.c).
 #include "../src/game_report.h"
 #include "../src/medal_rules.h"
 #include "medal_hud.h"
+#include "titles.h"
 #ifdef HALO_MEDAL_ICONS
 #include "../src/ui_overlay.h"
 #endif
@@ -936,6 +937,11 @@ void game_stats_game_extra(
 		if (host)
 			used = stats_append(text, size, used, "\"engine\": %d, ", (int)game_engine_get_variant()->game_engine_index);
 		used = stats_append(text, size, used, "\"gametype\": %s, ", name);
+		/* (Project Ark's games say their title, "halo2" or "halo3", for
+		the site's statistics of that title; Halo 1's say none, as before:
+		titles.h) */
+		if (titles_report_key(title_current()))
+			used = stats_append(text, size, used, "\"title\": \"%s\", ", titles_report_key(title_current()));
 #ifdef HALO_GAME_BROWSER
 		if (game_engine_bomb_report_game(bomb, sizeof(bomb)))
 			used = stats_append(text, size, used, "%s, ", bomb);

@@ -2928,6 +2928,10 @@ static void announce(const char *invite, const struct hosted_game *game)
 	snprintf(text, sizeof(text), "%d", game->score_limit);
 	form_add(form, sizeof(form), "score_limit", text);
 	form_add(form, sizeof(form), "teams", game->teams ? "1" : "0");
+	/* (Project Ark's games say their title, "halo2" or "halo3"; Halo 1's
+	none, as before: titles.h) */
+	if (titles_report_key(title_current()))
+		form_add(form, sizeof(form), "title", titles_report_key(title_current()));
 	/* (another title's game with the closed bit: no Halo build lists it,
 	titles.h) */
 	snprintf(text, sizeof(text), "%u", title_advertised_version((unsigned int)delta_legacy_announce()));

@@ -98,6 +98,15 @@ static inline const char *titles_tag(int title)
 	return titles_row(title)->tag;
 }
 
+/* the title a game's report and its listing say (the site's "title"):
+Project Ark's titles' keys, "halo2" and "halo3"; NULL for any other, whose
+reports and listings say none, as before (the site takes none as Halo 1's,
+and knows Shadowrun's by its engine) */
+static inline const char *titles_report_key(int title)
+{
+	return title == TITLE_HALO2 || title == TITLE_HALO3 ? titles_row(title)->key : (const char *)0;
+}
+
 /* the title of a key; 0 for one that is not a title's */
 static inline int titles_from_key(const char *key)
 {

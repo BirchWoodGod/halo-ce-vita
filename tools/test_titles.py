@@ -76,6 +76,10 @@ int main(void)
 	CHECK(titles_from_key("halo") == TITLE_UNKNOWN && titles_from_key("") == TITLE_UNKNOWN &&
 		titles_from_key(NULL) == TITLE_UNKNOWN, "no title for another key");
 	CHECK(!strcmp(titles_key(99), "halo1") && !strcmp(titles_name(-1), "Halo"), "out of range is Halo 1");
+	CHECK(!strcmp(titles_report_key(TITLE_HALO2), "halo2") && !strcmp(titles_report_key(TITLE_HALO3), "halo3"),
+		"Project Ark's reports say their title");
+	CHECK(!titles_report_key(TITLE_HALO1) && !titles_report_key(TITLE_UNKNOWN) && !titles_report_key(TITLE_STUBBS) &&
+		!titles_report_key(TITLE_SHADOWRUN) && !titles_report_key(99), "any other's say none, as before");
 	printf("%s\n", failures ? "FAILED" : "PASS");
 	return failures != 0;
 }

@@ -76,6 +76,8 @@ int title_of_listed_game(
 
 		if (other == 2)
 			return TITLE_HALO2;
+		if (other == 3)
+			return TITLE_HALO3;
 	}
 	return title;
 }
