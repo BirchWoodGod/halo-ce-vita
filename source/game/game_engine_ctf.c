@@ -772,7 +772,7 @@ static void ctf_engine_weapon_update(
 
 	ticks = game_time_get();
 	if (!network_game_distributed_client() &&
-		(unsigned long)(ticks - weapon->item.last_owned_time) > CTF_FLAG_RETURN_TIME &&
+		(unsigned long)(ticks - weapon->item.last_owned_time) > HALO2((unsigned long)__extension__ ({ extern long h2_rules_ctf_flag_return_ticks(long ticks); h2_rules_ctf_flag_return_ticks(CTF_FLAG_RETURN_TIME); }) + 0 *) CTF_FLAG_RETURN_TIME &&
 		weapon_is_flag(weapon_index))
 	{
 		boolean connected_to_map = TEST_FLAG(

@@ -22,6 +22,15 @@ void h2_rules_map_loaded(char const *map_name);
 
 /* a Halo 2 level is loaded (its scenario named "h2\...") */
 boolean h2_rules_level(void);
+
+/* (game_engine_king.c) King counts the hill's time for its only holder: a
+Halo 2 level's */
+boolean h2_rules_king_uncontested(void);
+/* (game_engine_oddball.c) Juggernaut by Halo 2's rules (the juggernaut's
+kills alone score; never without a juggernaut): a Halo 2 level's; and the
+living player who becomes one, at random (NONE: nobody lives) */
+boolean h2_rules_juggernaut(void);
+long h2_rules_juggernaut_pick(long dead_player_index);
 /* (perf/ce-floor-2) h2_rules_level_fast: h2_level_fast.h */
 #include "h2_level_fast.h"
 

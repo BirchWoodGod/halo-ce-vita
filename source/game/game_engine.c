@@ -8757,7 +8757,7 @@ void game_engine_initialize_for_new_map(
 		shadowrun_layouts_ctf_flags();
 		game_engine_verify_current_map();
 		game_engine_intialize_queued_sounds();
-		csmemset(global_goal, 0, sizeof(global_goal));
+		csmemset(global_goal, 0, sizeof(global_goal)); HALO2({ extern void h2_rules_variant_defaults(struct game_variant *variant); h2_rules_variant_defaults(&global_variant); /* port: a Halo 2 level's stock game types are Halo 2's default variants of them, on every machine alike (h2_rules.c) */ })
 		game_engine_globals.next_team_index = 0;
 		csmemset(game_engine_betrayal_penalty, 0, sizeof(game_engine_betrayal_penalty));
 		game_engine_vehicle_home_count = NONE;
