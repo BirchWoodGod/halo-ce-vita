@@ -2744,10 +2744,18 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 		for (n = 0; k < game->player_count && n < 12 && n < (long)sizeof(name) - 1 && game->players[k].name[n]; n++)
 			name[n] = game->players[k].name[n] < 0x80 ? (char)game->players[k].name[n] : '?';
 		name[k < game->player_count ? n : 0] = 0;
+		/* (a dedicated server's game, no player of its own: its game's name -
+		the one the game list shows - waited for instead; no leader line) */
+		if (!name[0] && !host && game->name[0])
+		{
+			for (n = 0; n < (long)NUMBEROF(game->name) && n < (long)sizeof(name) - 1 && game->name[n]; n++)
+				name[n] = game->name[n] >= 0x20 && game->name[n] < 0x80 ? (char)game->name[n] : '?';
+			name[n] = 0;
+		}
 		/* (the Xbox's leader line shares its place with the START GAME
 		tab - its code shows one or the other -: under the tabs, it is left
 		out) */
-		if (name[0] && (h2_menu_lobby_leader_shown() || h2_menu_lobby_joiner(host)))
+		if (name[0] && k < game->player_count && (h2_menu_lobby_leader_shown() || h2_menu_lobby_joiner(host)))
 		{
 			snprintf(text, sizeof(text), "%s%s", name, h2_menu_lobby_words("party_leader"));
 			h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_LEADER, 320, -650, 280, -30, 1.0f, 1.0f, 1.0f, text);
