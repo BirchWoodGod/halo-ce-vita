@@ -47,7 +47,7 @@ Offline and split screen only for now, as Stubbs mode is.
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
-#if defined(HALO_HALO2) && !defined(_WIN32)
+#if defined(HALO_HALO2) && defined(__APPLE__)
 #include <dlfcn.h>
 #endif
 
@@ -1051,10 +1051,11 @@ boolean halo2_mode_shell_active(void)
 }
 
 /* (the caller of a request for the menus, as debug.txt names it: its
-function, or its address) */
+function on macOS, its address elsewhere - Dl_info is a GNU extension
+there, which this file's headers don't ask for) */
 static void halo2_mode_shell_caller(void const *caller, char *text, size_t size)
 {
-#ifndef _WIN32
+#ifdef __APPLE__
 	Dl_info info;
 
 	if (caller && dladdr(caller, &info) && info.dli_sname)
