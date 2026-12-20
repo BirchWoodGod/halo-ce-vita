@@ -45,6 +45,7 @@ the screen in four mirrored quarters, dim, red).
 #include "h2_emblem.h"
 #include "h2_player_models.h"
 #include "h2_level.h"
+#include "h2_font.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/game_globals.h"
@@ -3268,8 +3269,17 @@ long h2_hud_weapon_object_definition(long weapon_index)
 /* a Halo 2 weapon's prompt line or lines in this engine's custom message
 form: the hold verb "Hold", the action button "%action", the switch weapon
 button "%rotate-weapons" (drawn as the player's own button or key), the
-weapon's picture its name, a new line "|n"; buttons=FALSE: the words after
+weapon's picture Halo 2's font's (its name where that font has none), a new line "|n"; buttons=FALSE: the words after
 the first button only (a line that follows this engine's own button) */
+/* (HALO_H2_PROMPT_NAMES=1: the weapon's name in its prompt, not its
+picture) */
+static boolean h2_hud_prompt_names(void)
+{
+	char const *value = getenv("HALO_H2_PROMPT_NAMES");
+
+	return value && atoi(value) != 0;
+}
+
 static void h2_hud_prompt_words(wchar_t const *text, wchar_t const *name, boolean buttons, wchar_t *out, long out_count)
 {
 	boolean after_button = buttons;
@@ -3300,7 +3310,13 @@ static void h2_hud_prompt_words(wchar_t const *text, wchar_t const *name, boolea
 		else if (c == 0xE47C || c == 0xE47D)
 			h2_hud_ascii_append(out, out_count, "Hold");
 		else if (c >= 0xE100 && c < 0xE200)
-			h2_hud_wide_append(out, out_count, name);
+		{
+			/* (the weapon's picture, as Halo 2 draws it, where the font
+			made from Halo 2's has it; its name where not) */
+			wchar_t picture[2] = { h2_font_picture_character(hud_get_font_index(), c), 0 };
+
+			h2_hud_wide_append(out, out_count, picture[0] && !h2_hud_prompt_names() ? picture : name);
+		}
 		else if (c >= 0xE000 && c <= 0xF8FF)
 			continue;
 		else

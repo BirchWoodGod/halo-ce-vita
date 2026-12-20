@@ -69,6 +69,14 @@ enum
 	H2F_FONT_GLYPHS = 0x40400,
 	H2F_CHARACTER_SIZE = 0x14,
 	H2F_MAXIMUM_GLYPHS = 224,
+	/* (Halo 2's weapon and item pictures: the font file's characters
+	U+E110..U+E12F, which the prompts' texts name - "Hold X to pick up" and
+	the picture. The tag's table here is the first 256 characters' only, so
+	they sit in its unused 0x80..0x9F) */
+	H2F_PICTURE_FIRST = 0xE110,
+	H2F_PICTURES = 32,
+	H2F_PICTURE_SLOT = 0x80,
+	H2F_GLYPHS = 95 + 96 + H2F_PICTURES,
 	/* the table of the font file the HUD's text is in (font_table.txt: conduit-13) */
 	H2F_HUD_FONT = 4,
 	H2F_FONTS = 2,
@@ -286,7 +294,13 @@ static void h2f_let_go(struct h2f_made *made)
 /* the glyph of a character: its index in the font file (0xFFFF: none) */
 static long h2f_glyph_char(long k)
 {
-	return k < 95 ? H2F_FIRST_GLYPH + k : 160 + (k - 95);
+	return k < 95 ? H2F_FIRST_GLYPH + k : k < 95 + 96 ? 160 + (k - 95) : H2F_PICTURE_FIRST + (k - 95 - 96);
+}
+
+/* the table's entry of a character of the font file */
+static long h2f_table_slot(long c)
+{
+	return c >= H2F_PICTURE_FIRST ? H2F_PICTURE_SLOT + (c - H2F_PICTURE_FIRST) : c;
 }
 
 static boolean h2f_point(struct h2f_made *made, struct font_header *font);
@@ -299,7 +313,7 @@ static boolean h2f_make(struct h2f_made *made, struct font_header *font, real re
 	FILE *file;
 	unsigned char head[12], record[16];
 	unsigned long file_size;
-	long k, total = 0, glyphs = 95 + 96;
+	long k, total = 0, glyphs = H2F_GLYPHS;
 	struct h2f_character *characters;
 	short *table;
 	unsigned char *pixels = NULL;
@@ -365,7 +379,7 @@ static boolean h2f_make(struct h2f_made *made, struct font_header *font, real re
 		ch->character = (word)c;
 		ch->hardware_character_index = NONE;
 		ch->character_width = (short)floor(scale * (real)(short)h2f_read16(record) + 0.5f);
-		table[c] = (short)k;
+		table[h2f_table_slot(c)] = (short)k;
 		if (!w || !h || !size)
 			continue;
 		texels = calloc((size_t)(w * h), 2);
@@ -453,7 +467,7 @@ static boolean h2f_make(struct h2f_made *made, struct font_header *font, real re
 pixels, made once): cheap, no file read */
 static boolean h2f_point(struct h2f_made *made, struct font_header *font)
 {
-	long glyphs = 95 + 96;
+	long glyphs = H2F_GLYPHS;
 
 	made->font = font;
 	font->ascending_height = made->ascent;
@@ -531,6 +545,25 @@ boolean h2_font_is_halo2(long font_index)
 			return TRUE;
 	}
 	return FALSE;
+}
+
+/* the character a Halo 2 text's picture (U+E110..U+E12F: a weapon's,
+a flag's, a skull's) is drawn by in font `font_index`, made from Halo 2's
+font file; 0 where it has none */
+wchar_t h2_font_picture_character(long font_index, wchar_t c)
+{
+	struct font_header *font;
+	long k;
+
+	if (c < H2F_PICTURE_FIRST || c >= H2F_PICTURE_FIRST + H2F_PICTURES || !h2_font_is_halo2(font_index))
+		return 0;
+	font = font_definition_get(font_index);
+	for (k = 0; k < H2F_FONTS; k++)
+	{
+		if (h2f_made[k].font == font && h2f_made[k].table && h2f_made[k].table[h2f_table_slot(c)] >= 0)
+			return (wchar_t)h2f_table_slot(c);
+	}
+	return 0;
 }
 
 void h2_font_ensure(void)
