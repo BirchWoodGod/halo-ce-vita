@@ -210,6 +210,8 @@ enum
 	SOUND_CLASS_COUNT = 64,
 	SOUND_CLASS_BYTES = 120,
 	XBOX_SOUND_CLASS_BYTES = 0x5C,
+	/* Halo 2's unit_footsteps class */
+	H2_SOUND_CLASS_FOOTSTEPS = 18,
 	/* the ambience bed's names and the machines' loops, in the table by their names */
 	SCENERY_PERIOD_DEFAULT_MINIMUM = 10,
 	SCENERY_PERIOD_DEFAULT_MAXIMUM = 30
@@ -4470,6 +4472,10 @@ void h2_sounds_map_loaded(
 				{
 					lower_db = classes.gain_lower_db[p->snd.sound_class];
 					upper_db = classes.gain_upper_db[p->snd.sound_class];
+					/* (footsteps: this engine's start at scale 0, Halo 2's at 1
+					unless the biped is blending out of its animation) */
+					if (p->snd.sound_class == H2_SOUND_CLASS_FOOTSTEPS)
+						lower_db = upper_db;
 				}
 				if (mix && p->have_scale && p->scale.gain_lower_db >= -64.f && p->scale.gain_lower_db <= 12.f &&
 					p->scale.gain_upper_db >= -64.f && p->scale.gain_upper_db <= 12.f)
