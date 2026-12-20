@@ -53,8 +53,14 @@ def lan_address():
         probe.close()
 
 
+# (--halo1: every copy in Halo 1, not Halo 2 mode)
+HALO1 = False
+
+
 def offline(env):
     """nothing published, nothing fetched"""
+    if HALO1:
+        env.pop("HALO_PACK_MENUS", None)
     env.update({
         "HALO_NET_ONLINE": "false",
         "HALO_NET_LIST_GAMES": "false",
@@ -74,6 +80,8 @@ def main():
     parser.add_argument("--h2-maps", required=True, help="the folder of the Halo 2 maps (MCC's h2_maps_win64_dx11)")
     parser.add_argument("--halo-maps", required=True, help="Halo 1's maps folder (bloodgulch.map at least)")
     parser.add_argument("--maps", default="zanzibar lockout", help="the server's rotation, Slayer on each")
+    parser.add_argument("--halo1", action="store_true",
+                        help="every copy plays Halo 1 (not Halo 2 mode): --maps are Halo 1's, as bloodgulch putput")
     parser.add_argument("--gametype", default="slayer")
     parser.add_argument("--time-limit", type=int, default=0,
                         help="minutes each game lasts (a Slayer game type of the server's own, \"timed\"); 0: none")
@@ -89,6 +97,8 @@ def main():
     parser.add_argument("--lock", default="/Volumes/NVMe/chupathingyce-work/port5150.lock",
                         help="the lock file the session holds (empty: none)")
     args = parser.parse_args()
+    global HALO1
+    HALO1 = args.halo1
 
     work = Path(args.work).resolve()
     work.mkdir(parents=True, exist_ok=True)
@@ -218,7 +228,13 @@ Logs: {work}/*/out.log
 
     try:
         if player:
-            while player.poll() is None and processes[0].poll() is None:
+            # (until the player's window closes: a server that stops leaves
+            # it at its menus, as a server gone away online does)
+            said = False
+            while player.poll() is None:
+                if processes[0].poll() is not None and not said:
+                    said = True
+                    print("the server stopped; the game stays open until you quit it.", flush=True)
                 time.sleep(2)
         else:
             deadline = time.time() + args.seconds

@@ -2504,6 +2504,14 @@ static char const *ce_map_blocker(
 	char file[BROWSER_MAP_LENGTH], display[BROWSER_MAP_LENGTH];
 	short family = map_file(game->map, file, sizeof(file));
 
+	/* (another title's game this copy can play: its map is that title's,
+	in its own files - joining it starts the game again in that title) */
+	if (game->title && game->title != title_current())
+		return NULL;
+	/* (and in Halo 2 or Halo 3 mode, its own title's game on a map of its
+	own files) */
+	if (title_current() != TITLE_HALO1 && halo2_mode_title_of_map(game->map) == title_current())
+		return NULL;
 	/* (OpenCE's bare name of a map that may be either kind: said so, and
 	joined to find out) */
 	if (ce_map_ask_host(game))

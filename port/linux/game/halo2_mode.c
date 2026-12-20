@@ -1533,6 +1533,7 @@ static void halo2_mode_switch_update(
 	static boolean played;
 	static boolean asked;
 	static unsigned long menu_since;
+	boolean h2_menu_scene(void);
 
 	if (!launcher_title_switched() || !halo2_mode_active())
 		return;
@@ -1548,8 +1549,10 @@ static void halo2_mode_switch_update(
 		menu_since = system_milliseconds();
 	/* (the server left - the player quit, was kicked, or the server went
 	away -, not a game's end, after which the server carries its players to
-	its next map: asked once whether to go back, on this mode's own menu) */
+	its next map: asked once whether to go back, over this mode's own main
+	menu once it is up) */
 	if (played && !asked && global_network_game_client_get() == NULL &&
+		(halo2_mode_game() != 2 || h2_menu_scene() || system_milliseconds() - menu_since > 10000) &&
 		system_milliseconds() - menu_since > 1000)
 	{
 		asked = TRUE;
@@ -1666,6 +1669,13 @@ void halo2_mode_menu_update(void)
 	{
 		static boolean asked;
 
+		boolean direct_join_command_line_pending(void);
+
+		/* (not with a join from outside the menu to begin - the command
+		line's address, another title's game's invite -: the menu is asked
+		for after its game, h2_menu_join_from_outside) */
+		if (!asked && (direct_join_command_line_pending() || (getenv("HALO_TITLE_JOIN") && getenv("HALO_TITLE_JOIN")[0])))
+			asked = TRUE;
 		if (halo2_mode_game() == 2 && !testing && !asked && !(getenv("HALO_TEST_PAD") && getenv("HALO_TEST_PAD")[0]))
 		{
 			void h2_menu_hub_request(void);

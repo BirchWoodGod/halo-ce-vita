@@ -373,6 +373,13 @@ void h2_menu_hub_request(void)
 		platform_log("h2 menu: the hub asked for Halo 2's main menu: no textures.dat, not asked for");
 		return;
 	}
+	/* (a join from outside this menu under way: its main menu after that
+	game, h2_menu_join_from_outside) */
+	if (h2_menu.outside_join)
+	{
+		platform_log("h2 menu: the hub asked for Halo 2's main menu: a join under way, asked for after its game");
+		return;
+	}
 	h2_menu.hub = TRUE;
 	h2_menu.hub_now = TRUE;
 	h2_menu.hub_return = FALSE;
@@ -2525,8 +2532,11 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 	if (!game)
 		return;
 	/* (what it waits for, its leader, the party open) */
-	/* (the leader: the host's player, the game's first) */
+	/* (the leader: the host's player, the game's first - on the host's own
+	machine, #0: a dedicated server's game has no leader) */
 	k = 0;
+	if (game->player_count > 0 && game->players[0].machine_index != 0)
+		k = game->player_count;
 	{
 		long n;
 
@@ -2619,7 +2629,9 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 	the motion sensor draws; the starting weapon is the map's here) */
 	{
 		struct universal_variant const *rules = &game->variant.universal_variant;
-		struct game_variant_options const *options = game_variant_options_get();
+		/* (the game's own options, as its host sent them - this copy's
+		would say a joined game's time limit is none) */
+		struct game_variant_options const *options = &game->variant_options;
 		/* (game_engine.c enum game_engine_weapons, in its order) */
 		static char const *const weapon_sets[] =
 		{
