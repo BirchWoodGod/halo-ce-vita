@@ -882,7 +882,11 @@ static void row_format(
 }
 
 /* a source for the permutation (its chunks added to the pool when new);
-the index in `sources`, NONE if it cannot be */
+the index in `sources`, NONE if it cannot be. `own_file` is the Xbox file
+the gestalt came from (0 the level's map, 2 shared.map): a chunk "in the
+map itself" is in that file, not in the level's - shared.map's own sounds
+read for a level that does not list them (the main menu: the announcer's
+lines were looked for in mainmenu.map and skipped, "no frames") */
 static long source_add(
 	struct source *sources,
 	long *source_count,
@@ -893,7 +897,8 @@ static long source_add(
 	struct h2_snd_permutation const *permutation,
 	int out_channels,
 	long out_rate,
-	unsigned long maximum_bytes)
+	unsigned long maximum_bytes,
+	long own_file)
 {
 	int channels = h2_gestalt_codec_channels(snd->codec);
 	long rate = h2_gestalt_codec_rate(snd->codec);
@@ -945,8 +950,10 @@ static long source_add(
 		boolean mixed = FALSE;
 
 		if (h2_gestalt_chunk(gestalt, 0, permutation->first_chunk, &chunk) && chunk.file >= 0 && chunk.file < DAT_COUNT &&
-			h2_sound_globals.dats[chunk.file])
+			h2_sound_globals.dats[chunk.file ? chunk.file : own_file])
 		{
+			if (!chunk.file)
+				chunk.file = (short)own_file;
 			dat = (unsigned long)chunk.file;
 			/* (each chunk in a map that is open, and in it) */
 			for (k = 0; dat < DAT_COUNT && k < permutation->chunk_count; k++)
@@ -954,11 +961,13 @@ static long source_add(
 				unsigned long file;
 
 				if (!h2_gestalt_chunk(gestalt, 0, permutation->first_chunk + k, &chunk) || chunk.file < 0 ||
-					chunk.file >= DAT_COUNT || !h2_sound_globals.dats[chunk.file])
+					chunk.file >= DAT_COUNT || !h2_sound_globals.dats[chunk.file ? chunk.file : own_file])
 				{
 					dat = DAT_COUNT;
 					break;
 				}
+				if (!chunk.file)
+					chunk.file = (short)own_file;
 				file = (unsigned long)chunk.file;
 				mixed |= file != dat;
 				if (pool[*pool_count + k].offset > h2_sound_globals.dat_sizes[file] ||
@@ -3973,7 +3982,8 @@ void h2_sounds_map_loaded(
 			for (chosen = 0; chosen < candidate_count && h2_sound_globals.vessel_count < MAXIMUM_VESSELS; chosen++)
 			{
 				long source = source_add(sources, &source_count, pool, &pool_count, caches.gestalt[candidates[chosen].which],
-					&candidates[chosen].snd, &candidates[chosen].permutation, out_channels, out_rate, SHORT_PERMUTATION_BYTES);
+					&candidates[chosen].snd, &candidates[chosen].permutation, out_channels, out_rate, SHORT_PERMUTATION_BYTES,
+					candidates[chosen].which ? 2 : 0);
 				char const *bare_name = script_sound_names[candidate_name[chosen]];
 				size_t length = strlen(bare_name);
 				struct vessel *v;
@@ -4102,7 +4112,8 @@ void h2_sounds_map_loaded(
 			long links = 1, link;   /* (one: a long permutation is chained by custom_edition_sounds.c) */
 			long source = source_add(sources, &source_count, pool, &pool_count, caches.gestalt[candidates[c].which],
 				&candidates[c].snd, &candidates[c].permutation, out_channels, out_rate,
-				row->kind == ROW_MUSIC || (row->h2 && strstr(row->h2, "main_menu_music")) ? LONG_PERMUTATION_BYTES : SHORT_PERMUTATION_BYTES);
+				row->kind == ROW_MUSIC || (row->h2 && strstr(row->h2, "main_menu_music")) ? LONG_PERMUTATION_BYTES : SHORT_PERMUTATION_BYTES,
+				candidates[c].which ? 2 : 0);
 
 			if (source == NONE)
 			{
@@ -5568,7 +5579,7 @@ long h2_sound_voice_play(
 				h2_voice.refused++;
 				return NONE;
 			}
-			source = source_add(made, &made_count, pool, &pool_count, gestalt, &snd, &permutation, 1, H2_SOUND_OUTPUT_RATE, SHORT_PERMUTATION_BYTES);
+			source = source_add(made, &made_count, pool, &pool_count, gestalt, &snd, &permutation, 1, H2_SOUND_OUTPUT_RATE, SHORT_PERMUTATION_BYTES, 0);
 			if (source == NONE)
 			{
 				h2_voice.refused++;
