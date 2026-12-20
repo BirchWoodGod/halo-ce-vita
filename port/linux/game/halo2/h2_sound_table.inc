@@ -3,7 +3,8 @@
 A row: the stand-in sound's tag name (the Custom Edition sound of the globals' pack the level carries), the
 Halo 2 sound tags that replace it (names without their "sound" folder's extension, as the maps spell
 them, '|' apart: their permutations are taken together, at most 32 evenly; a name that begins "1:" gives only
-the first pitch range's, for the engine loops, whose ranges are engine speeds), and a trim in dB added to the
+the first pitch range's, for the engine loops, whose ranges are engine speeds; a name that begins "?:" is
+taken only when no name before it is in the maps), and a trim in dB added to the
 gain Halo 2 sets (0 where none is needed). H2_SOUND_SILENT names a stand-in Halo 2 has no sound for: it is
 kept silent on a Halo 2 level. A row whose stand-in the level does not have is left alone (a
 branch with its own weapon tags adds rows for them), and a stand-in with no row stays the Custom Edition
@@ -138,7 +139,7 @@ H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\lrgrocks", "materials\\hard\\terrain
 H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\dirt_burst", "materials\\tough\\terrain_dirt\\dirt_burst", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\water_burst", "materials\\liquid\\water_burst", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\med_splash", "materials\\liquid\\water_med", 0.0f)
-H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\metal_chips", "materials\\hard\\metal_thin\\metal_thin_small_panel_particles", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\metal_chips", "materials\\hard\\metal_thin\\metal_thin_small_panel_particles|?:materials\\hard\\metal_thin\\metal_thin_small", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\metal_chip_med", "materials\\hard\\metal_thick\\metal_thick_small", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\blood_splatters", "materials\\particles\\blood_splats", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\shellcasings\\single_shell_dirt", "materials\\particles\\shell_casings\\dirt\\308", 0.0f)

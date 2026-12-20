@@ -558,7 +558,7 @@ static float cents_to_ratio(short cents)
 /* a Halo 2 sound's name without the table's prefixes */
 static char const *bare(char const *name)
 {
-	while ((name[0] == 'S' || name[0] == '1') && name[1] == ':')
+	while ((name[0] == 'S' || name[0] == '1' || name[0] == '?') && name[1] == ':')
 		name += 2;
 	return name;
 }
@@ -3842,6 +3842,8 @@ void h2_sounds_map_loaded(
 		struct pending_sound *p;
 		char names[MAXIMUM_NAMES][NAME_BYTES];
 		boolean first_only[MAXIMUM_NAMES];
+		/* ("?:" before a name: taken only when no name before it gave a sound) */
+		boolean fallback[MAXIMUM_NAMES];
 		boolean want_stereo = FALSE;
 		long name_count = 0;
 		long n;
@@ -4023,7 +4025,13 @@ void h2_sounds_map_loaded(
 			{
 				long length = 0;
 				boolean first = FALSE;
+				boolean spare = FALSE;
 
+				if (text[0] == '?' && text[1] == ':')
+				{
+					spare = TRUE;
+					text += 2;
+				}
 				if (text[0] == 'S' && text[1] == ':')
 				{
 					want_stereo = TRUE;
@@ -4040,6 +4048,7 @@ void h2_sounds_map_loaded(
 					length = NAME_BYTES - 8;
 				snprintf(names[name_count], NAME_BYTES, "sound\\%.*s", (int)length, text);
 				first_only[name_count] = first;
+				fallback[name_count] = spare;
 				name_count++;
 				text += length;
 				if (*text == '|')
@@ -4058,6 +4067,8 @@ void h2_sounds_map_loaded(
 			struct h2_snd snd;
 			long r;
 
+			if (fallback[n] && candidate_count > 0)
+				continue;
 			if (!h2_sound_find(sound_names, sound_name_count, names[n], &which, &tag) || !caches.gestalt[which] ||
 				!h2_gestalt_sound(caches.gestalt[which], tag.address, &snd))
 			{
