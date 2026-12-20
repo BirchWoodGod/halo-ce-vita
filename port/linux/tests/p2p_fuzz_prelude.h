@@ -12,9 +12,11 @@ functions the units call, declared. The harnesses define them.
 
 void platform_log(const char *format, ...);
 
+#define WSAEACCES 10013
 #define WSAEWOULDBLOCK 10035
 #define WSAEINPROGRESS 10036
 #define WSAEMSGSIZE 10040
+#define WSAEADDRINUSE 10048
 #define WSAECONNRESET 10054
 
 #ifdef __HALO_LINUX_POSIX_H
