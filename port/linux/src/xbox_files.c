@@ -78,6 +78,28 @@ static BOOL has_maps(const char *directory)
 	return FALSE;
 }
 
+#if defined(HALO_HALO2) && !defined(HALO_ANDROID)
+/* whether a folder (a data root to be) has the player's Halo 2 files beside
+where its maps would be (maps_halo2 with shared.map), or MCC's install
+has them: the first start's Welcome, which asks for Halo's Xbox maps, is
+not needed for Halo 2 mode (halo2_files.c finds them once the data root
+is known) */
+static BOOL has_halo2_files(const char *directory)
+{
+	char on_disk[256], folder[STEAM_WORKSHOP_PATH_SIZE + 300];
+
+	if (directory_exists(directory) && posix_find_entry_case_insensitive(directory, HALO2_FILES_FOLDER, on_disk,
+		sizeof(on_disk)))
+	{
+		snprintf(folder, sizeof(folder), "%s/%s", directory, on_disk);
+		if (posix_find_entry_case_insensitive(folder, "shared.map", on_disk, sizeof(on_disk)))
+			return TRUE;
+	}
+	return steam_workshop_mcc_folder(HALO2_FILES_MCC_FOLDER, folder, sizeof(folder)) &&
+		posix_find_entry_case_insensitive(folder, "shared.map", on_disk, sizeof(on_disk));
+}
+#endif
+
 #ifdef HALO_64BIT
 char platform_log_path[MAX_PATH];
 #endif
@@ -189,6 +211,16 @@ const char *platform_data_root(void)
 				snprintf(offered, sizeof(offered), "%s", destination);
 				if (!has_maps(root) && destination[0] && has_maps(destination))
 					snprintf(root, sizeof(root), "%s", destination);
+#ifdef HALO_HALO2
+				/* (Halo 2 mode's files here or in MCC's install: no Welcome,
+				data_check_maps and the setup screen say what Halo 2 mode
+				still needs) */
+				else if (!has_maps(root) && destination[0] && has_halo2_files(destination))
+				{
+					platform_log("no maps/ folder, but Halo 2's files are here: no Welcome");
+					snprintf(root, sizeof(root), "%s", destination);
+				}
+#endif
 				else if (!has_maps(root) && destination[0] && platform_offer_game_data(offered, sizeof(offered)) &&
 					has_maps(offered))
 				{
@@ -651,6 +683,29 @@ static void translate_halo2(const char *cursor, char *resolved, unsigned long si
 	if (*rest != cursor)
 		return;
 	translate_game_folder(cursor, resolved, size, rest, HALO3_FILES_FOLDER, halo3_files_local, halo3_files_folder);
+}
+
+/* mcc\... (the Halo content folder Halo 2 mode's kit looks in for MCC's own
+bloodgulch.map, h2_level.c) where the data root has no mcc folder: MCC's
+install in the player's Steam library, read in place. Halo 2 mode only */
+static void translate_mcc_install(const char *cursor, char *resolved, unsigned long size, const char **rest)
+{
+	const char *pack = config_string("game.pack_menus");
+	char found[1024], on_disk[256];
+
+	while (*cursor == '\\' || *cursor == '/')
+		cursor++;
+	if (!pack || (strcasecmp(pack, HALO2_FILES_MODE_ID) && strcasecmp(pack, HALO2_FILES_FOLDER)))
+		return;
+	if (strncasecmp(cursor, "mcc", 3) || (cursor[3] && cursor[3] != '\\' && cursor[3] != '/'))
+		return;
+	if (posix_find_entry_case_insensitive(platform_data_root(), "mcc", on_disk, sizeof(on_disk)) ||
+		!halo2_files_mcc_install(found, sizeof(found)) || strlen(found) >= size)
+	{
+		return;
+	}
+	snprintf(resolved, size, "%s", found);
+	*rest = cursor + 3;
 }
 #endif
 
@@ -1701,6 +1756,9 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 		/* port: Halo 2 mode's files in MCC's install, in place (halo2_files.c) */
 		if (drive == 'd')
 			translate_halo2(cursor, resolved, sizeof(resolved), &cursor);
+		/* (and MCC's Halo CE maps for its kit) */
+		if (drive == 'd')
+			translate_mcc_install(cursor, resolved, sizeof(resolved), &cursor);
 #endif
 	}
 	else

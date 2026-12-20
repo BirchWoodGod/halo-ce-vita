@@ -26,6 +26,21 @@ int halo2_files_folder(char *path, unsigned long size);
 /* whether that folder is the data root's own (0: MCC's, or none) */
 int halo2_files_local(void);
 
+/* the Halo CE map Halo 2 mode makes its kit of Halo 1 effects and sounds
+from (port/linux/game/halo2/h2_level.c's kit_open), and the sentence
+shown when no copy of it is here */
+#define HALO2_FILES_KIT_MAP "bloodgulch.map"
+#define HALO2_FILES_KIT_NEEDED "Halo 2 mode needs a bloodgulch.map from Halo CE, Custom Edition or MCC."
+
+/* MCC's own install folder (the one holding halo1, halo2 ...) in a Steam
+library: 1 and the path, or 0 with none. Looked for once a run. */
+int halo2_files_mcc_install(char *path, unsigned long size);
+
+/* whether a map the kit can be made from is here: bloodgulch.map in the
+Xbox maps folder, the Custom Edition maps folder, the data root's mcc
+folder or MCC's own Halo CE maps in a Steam library */
+int halo2_files_kit_source(void);
+
 /* Halo 3's the same way (Halo 3 mode, the halo3 id): the data root's
 maps_halo3 (a copy of, or links to, MCC's halo3/maps with its info folder),
 else MCC's own halo3/maps; a folder counts once it holds shared.map */

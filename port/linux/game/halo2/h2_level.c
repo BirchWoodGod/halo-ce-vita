@@ -20637,15 +20637,15 @@ H2_ALIGN static boolean kit_open(struct build *build, char const *maps_directory
 	memset(&kit_build_result, 0, sizeof(kit_build_result));
 	/* (port) the player with MCC alone (Setup's Automatic way) has no Xbox
 	bloodgulch.map: the kit is made from a Halo Custom Edition or MCC
-	bloodgulch.map instead - the maps folder's, else MCC's own in the Halo
-	content folder - through the Custom Edition reader (scene_pack_ce.c), the
+	bloodgulch.map instead - the maps folder's, else the Custom Edition maps
+	folder's, else MCC's own in the Halo content folder - through the Custom Edition reader (scene_pack_ce.c), the
 	recipe's "map" line made a "cemap" line of that file's size and checksum */
 	if (!scene_pack_source_check(recipe, maps_directory, NULL, 0, NULL, why, sizeof(why)))
 	{
-		static char const *const folders[2] = { NULL, MCC_CONTENT_MAPS_DIRECTORY };
+		static char const *const folders[3] = { NULL, "d:\\maps_ce\\", MCC_CONTENT_MAPS_DIRECTORY };
 		long k;
 
-		for (k = 0; strstr(superset, "map bloodgulch\n") && k < 2; k++)
+		for (k = 0; strstr(superset, "map bloodgulch\n") && k < 3; k++)
 		{
 			char const *folder = folders[k] ? folders[k] : maps_directory;
 			unsigned char header[0x800];

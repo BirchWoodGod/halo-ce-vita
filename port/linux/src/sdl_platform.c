@@ -27,6 +27,7 @@ and the debug keyboard that the game's console reads.
 #include "map_repo.h"
 #include "crash_report.h"
 #include "launcher.h"
+#include "halo2_files.h"
 #include "vrr.h"
 #include "map_pack_folders.h"
 #include "../game/content_map_header.h"
@@ -446,6 +447,38 @@ void console_setup_start(void);
 void console_setup_after_data(const char *data_root);
 #endif
 
+#ifdef HALO_HALO2
+/* whether this run starts in Halo 2 mode, asked before the launcher sets
+game.pack_menus for it: --mode, else HALO_PACK_MENUS, else launcher.mode
+(launcher.c's mode_default and mode_apply, in their order), else
+game.pack_menus */
+static BOOL halo2_mode_is_id(const char *id)
+{
+	return id && (!SDL_strcasecmp(id, HALO2_FILES_MODE_ID) || !SDL_strcasecmp(id, HALO2_FILES_FOLDER));
+}
+
+static BOOL halo2_mode_wanted(void)
+{
+#ifdef HALO_LAUNCHER
+	char argument[512];
+	int index;
+	const char *named;
+
+	for (index = 1; posix_command_line_argument(index, argument, sizeof(argument)); index++)
+	{
+		if (!strncmp(argument, "--mode=", 7))
+			return halo2_mode_is_id(argument + 7);
+		if (!strcmp(argument, "--mode"))
+			return posix_command_line_argument(index + 1, argument, sizeof(argument)) && halo2_mode_is_id(argument);
+	}
+	named = config_launcher_mode_named();
+	if (!getenv("HALO_PACK_MENUS") && named && named[0])
+		return halo2_mode_is_id(named);
+#endif
+	return halo2_mode_is_id(config_string("game.pack_menus"));
+}
+#endif
+
 /* the maps folder checked to hold the Xbox maps (platform_maps_folder_check).
 When it holds Halo PC's instead, or no ui.map, the player is told where each
 kind goes and the game quits, rather than failing to load Halo PC's ui.map
@@ -478,6 +511,30 @@ static void data_check_maps(void)
 		}
 	}
 	platform_maps_folder_check(&maps);
+#ifdef HALO_HALO2
+	/* (Halo 2 mode never loads Halo's ui.map: with the player's Halo 2 files
+	it needs only a bloodgulch.map for its kit, h2_level.c's kit_open - an
+	Xbox, Custom Edition or MCC one) */
+	if (maps.state != _maps_folder_xbox && halo2_mode_wanted() && halo2_files_folder(NULL, 1024))
+	{
+		if (halo2_files_kit_source())
+		{
+			platform_log("maps folder: %s is not the Xbox maps, but Halo 2 mode doesn't need them", maps.maps_folder);
+			return;
+		}
+		platform_log("maps folder: Halo 2 mode: %s", HALO2_FILES_KIT_NEEDED);
+#ifdef HALO_LAUNCHER
+		if (!quiet)
+		{
+			launcher_open_on_maps_saying(HALO2_FILES_KIT_NEEDED);
+			return;
+		}
+#endif
+		if (!quiet)
+			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Chupathingy", HALO2_FILES_KIT_NEEDED, NULL);
+		exit(EXIT_FAILURE);
+	}
+#endif
 	snprintf(where, sizeof(where),
 		"Put the Xbox maps from your Halo: Combat Evolved disc image in %s. "
 		"Custom Edition maps go in " GAME_ASSETS_SHOWN_CE ", HaloMD maps in " GAME_ASSETS_SHOWN_MD

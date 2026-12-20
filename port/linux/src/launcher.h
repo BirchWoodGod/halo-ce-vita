@@ -38,6 +38,8 @@ int launcher_welcome(char *destination, unsigned long size);
 /* the maps folder isn't the Xbox maps (data_check_maps): the launcher opens
 on Maps when the window opens, rather than the game quitting */
 void launcher_open_on_maps(void);
+/* ... saying status there (Halo 2 mode without a map for its kit) */
+void launcher_open_on_maps_saying(const char *status);
 
 /* the window and its OpenGL context made (platform_video_initialize): the
 launcher, when something asked for it; returns when the player picks PLAY */
