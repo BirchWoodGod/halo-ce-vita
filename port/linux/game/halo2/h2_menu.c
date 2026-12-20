@@ -5898,14 +5898,17 @@ static void h2_menu_update(unsigned long now)
 					}
 				}
 				/* (AVAILABLE GAMES' "game": no step until a game is listed, then
-				the first one chosen) */
+				the first one chosen - Xbox Live's list has no Create New Game
+				row before it) */
 				else if (screen == H2_MENU_SCREEN_SQUAD_BROWSER && !strcmp(id, "game"))
 				{
-					if (h2_menu_squad.rows >= 2)
+					long first = h2_menu_squad_online.on ? 0 : 1;
+
+					if (h2_menu_squad.rows > first && h2_menu_squad.games[first] != NONE)
 					{
-						*focus = 1;
+						*focus = first;
 						platform_log("h2 menu path: the first listed game");
-						h2_menu_choose(screen, 1);
+						h2_menu_choose(screen, first);
 						step++;
 					}
 					next_step = now + 1500;

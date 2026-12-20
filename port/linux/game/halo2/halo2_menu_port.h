@@ -13,13 +13,15 @@
 #define HALO_VITA_VERSION_SHOWN "Chupathingy"
 #endif
 
-/* (Ark's p2p.h: its online lobby's listing, as the menu reads it) */
+/* (Ark's p2p.h: its online lobby's listing, as the menu reads it; its id
+the game list's whole invite, 64 digits - Ark's own lobby ids are 32 -,
+since a join needs every digit of it: browser_join) */
 #define P2P_CODE_SIZE 10
 #define P2P_CODE_HIDDEN 1
 #define P2P_LOBBY_JOIN_GONE (-2)
 struct p2p_lobby_entry
 {
-	char id[33], name[33], map[33], gametype[25], rules[96], players_line[64];
+	char id[65], name[33], map[33], gametype[25], rules[96], players_line[64];
 	int players, maximum, score_limit, bots, compatible, version, own, locked, pc_map, halo2;
 };
 int h2_menu_offline_code(char *code, int size);
