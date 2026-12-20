@@ -1007,7 +1007,13 @@ void h2_explosive_damaged(long object_index)
 	struct h2_explosive_port const *port = h2_explosive_port_of(object);
 	long now = game_time_get(), slot = NONE, i, s;
 
-	if (!port || network_game_distributed_client() || HALO_ENV_ONCE("HALO_H2_NO_EXPLOSIVE_STAGES"))
+	/* (a network client too: the host's damage to the map's scenery reaches every client's own copy
+	(network_damage.c), which runs the same stages from it - their sparks and smoke, held alive through its fuse and
+	blown at its end as the host's is, as every Xbox in the game shows the object's damage states. A client stopped
+	here before: no stage effects, and the copy broke at the blow that emptied its body, its fuse's seconds before
+	the host's blast. HALO_H2_EXPLOSIVE_STAGES_HOST_ONLY=1: as before) */
+	if (!port || (network_game_distributed_client() && HALO_ENV_ONCE("HALO_H2_EXPLOSIVE_STAGES_HOST_ONLY")) ||
+		HALO_ENV_ONCE("HALO_H2_NO_EXPLOSIVE_STAGES"))
 		return;
 	if (HALO_ENV_ONCE("HALO_H2_HIT_LOG"))
 		platform_log("h2 explosive: %08lx body %.3f", (unsigned long)object_index, object->object.body_vitality);
