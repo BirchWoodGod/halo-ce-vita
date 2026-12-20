@@ -569,8 +569,29 @@ static void take_opened_link(
 	map_name does, takes it there, as a link opened in a game) */
 	if (!main_menu_seen && !(game_in_progress() && !main_menu_is_active()))
 		return;
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: not under the intro, whose end brings the main menu
+	back and lets the join go) */
+	{
+		boolean halo2_mode_active(void);
+		boolean bink_playback_active(void);
+
+		if (halo2_mode_active() && bink_playback_active())
+			return;
+	}
+#endif
 	if (!p2p_take_link_join(link, sizeof(link), &open))
 		return;
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: joined from Halo 2's own main menu, no screen of this
+	engine's - halo2_mode.c -: its menu takes the join as its own) */
+	{
+		boolean halo2_mode_join_invite(char const *link, int open);
+
+		if (halo2_mode_join_invite(link, open))
+			return;
+	}
+#endif
 	/* (named as the game list names it, if it lists it) */
 	if (!browser_screen_invite_game(link, name, sizeof(name), map, sizeof(map)))
 		csstrncpy(name, "the game", sizeof(name) - 1);

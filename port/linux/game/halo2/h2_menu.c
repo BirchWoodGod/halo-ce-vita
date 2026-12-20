@@ -190,6 +190,9 @@ static struct
 	boolean returning;          /* (a game started here: this menu again after it) */
 	boolean outside_join;       /* (a join begun outside this menu, its player not yet in: h2_menu_outside_join_update) */
 	boolean outside_joined;     /* (this menu's game was joined from outside it: its main menu after, not a screen of its own) */
+	unsigned long outside_since; /* (when that join began: given up if no client comes) */
+	boolean outside_client;     /* (its network client was seen) */
+	boolean outside_landed;     /* (its client reached the game's lobby or the game) */
 	boolean away;               /* (... and that game since begun) */
 	/* (Project Ark's game hub, menu_functions.c: HALO 2 picked there asks
 	for this menu as the dev switch does; its B then goes back to the hub) */
@@ -500,6 +503,10 @@ void h2_menu_hub_request(void)
 	platform_log("h2 menu: Halo 2's main menu asked for (the hub)");
 }
 
+/* (how long a join begun outside this menu may take to make its network
+client: an invite's host reached over the internet first) */
+#define H2_MENU_OUTSIDE_JOIN_WAIT 45000UL
+
 /* (direct_join.c, p2p.c) a join begun from outside this menu - the
 command line's address, another title's game picked in Halo's list -:
 taken as this menu's own joins are (System Link's, Xbox Live's), its
@@ -515,6 +522,9 @@ void h2_menu_join_from_outside(int system_link)
 	player_ui_local_player_joined_multiplayer_game(0);
 	h2_menu.outside_join = TRUE;
 	h2_menu.outside_joined = TRUE;
+	h2_menu.outside_since = system_milliseconds() | 1;
+	h2_menu.outside_client = FALSE;
+	h2_menu.outside_landed = FALSE;
 	h2_menu.asked = TRUE;
 	h2_menu.hub_now = FALSE;
 	h2_menu.returning = TRUE;
@@ -539,10 +549,56 @@ void h2_menu_outside_join_update(void)
 	if (!h2_menu.outside_join)
 		return;
 	state = client ? network_game_client_get_state(client, &state_data) : NONE;
+	/* (an address's join given up before its game's lobby - direct_join.c:
+	no answer, or refused -: the client it left searching let go, and the
+	join has failed) */
+	{
+		boolean direct_join_active(void);
+
+		if (h2_menu.game_kind == 1 && !h2_menu.outside_landed && state == 0 && !direct_join_active())
+		{
+			platform_log("h2 menu: the address's join was given up (client state %d)", (int)state);
+			dispose_global_network_game_client();
+			game_connection_set(_game_connection_local);
+			client = NULL;
+			state = NONE;
+			h2_menu.outside_client = TRUE;
+		}
+	}
 	game = network_game_get_game();
+	if (state != NONE)
+		h2_menu.outside_client = TRUE;
+	if (state >= 2)
+		h2_menu.outside_landed = TRUE;
+	/* (no client yet: the join is still being set up - an invite's host
+	reached over the internet first -, and the menu waits for it; a client
+	that went away before the game's lobby or the game, or none after
+	OUTSIDE_JOIN_WAIT, is a join that failed: Halo 2's main menu, and a
+	line that says so) */
+	if (state == NONE && (h2_menu.outside_client || system_milliseconds() - h2_menu.outside_since > H2_MENU_OUTSIDE_JOIN_WAIT))
+	{
+		h2_menu.outside_join = FALSE;
+		if (!h2_menu.outside_landed)
+		{
+			h2_menu.outside_joined = FALSE;
+			h2_menu.returning = h2_menu.away = FALSE;
+			h2_menu.asked = FALSE;
+			h2_menu.hub_now = TRUE;
+			h2_menu.scenario_index = NONE;
+			platform_log("h2 menu: the join begun outside this menu failed: Halo 2's main menu");
+#ifdef HALO_GUIDE
+			{
+				void guide_toast(char const *title, char const *line);
+
+				guide_toast("HALO 2", "Couldn't join that game.");
+			}
+#endif
+		}
+		return;
+	}
 	if (state == NONE || state >= 3 || !game || !player_ui_local_player_wants_to_play_multiplayer(0))
 	{
-		if (state == NONE || state >= 3)
+		if (state >= 3)
 			h2_menu.outside_join = FALSE;
 		return;
 	}
@@ -561,6 +617,18 @@ void h2_menu_outside_join_update(void)
 	asked_at = system_milliseconds();
 	if (network_game_client_add_player(client, 0))
 		platform_log("h2 menu: the outside join's player asked into the game");
+}
+
+/* (halo2_mode.c) a join begun outside this menu is still under way */
+boolean h2_menu_outside_join_pending(void)
+{
+	return h2_menu.outside_join;
+}
+
+/* (halo2_mode.c) that join reached its game's lobby or its game */
+boolean h2_menu_outside_join_landed(void)
+{
+	return h2_menu.outside_landed;
 }
 
 void h2_menu_hub_release(void)
@@ -2692,10 +2760,18 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 		for (n = 0; k < game->player_count && n < 12 && n < (long)sizeof(name) - 1 && game->players[k].name[n]; n++)
 			name[n] = game->players[k].name[n] < 0x80 ? (char)game->players[k].name[n] : '?';
 		name[k < game->player_count ? n : 0] = 0;
+		/* (a dedicated server's game, no player of its own: its game's name -
+		the one the game list shows - waited for instead; no leader line) */
+		if (!name[0] && !host && game->name[0])
+		{
+			for (n = 0; n < (long)NUMBEROF(game->name) && n < (long)sizeof(name) - 1 && game->name[n]; n++)
+				name[n] = game->name[n] >= 0x20 && game->name[n] < 0x80 ? (char)game->name[n] : '?';
+			name[n] = 0;
+		}
 		/* (the Xbox's leader line shares its place with the START GAME
 		tab - its code shows one or the other -: under the tabs, it is left
 		out) */
-		if (name[0] && (h2_menu_lobby_leader_shown() || h2_menu_lobby_joiner(host)))
+		if (name[0] && k < game->player_count && (h2_menu_lobby_leader_shown() || h2_menu_lobby_joiner(host)))
 		{
 			snprintf(text, sizeof(text), "%s%s", name, h2_menu_lobby_words("party_leader"));
 			h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_LEADER, 320, -650, 280, -30, 1.0f, 1.0f, 1.0f, text);
@@ -2711,8 +2787,9 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 	else
 		snprintf(text, sizeof(text), "%s", h2_menu_lobby_words(host ? "game_start_when_you_get_off_your_ass" : "not_squad_leader"));
 	/* (menu round 5: the joiner's "Waiting for  to start the game" - the
-	string's gap the leader's name, as Halo 2 fills it) */
-	if (!host && name[0])
+	string's gap the leader's name, as Halo 2 fills it; the countdown's
+	line has none) */
+	if (!host && name[0] && seconds <= 0)
 	{
 		char *gap = strstr(text, "  ");
 
@@ -3729,14 +3806,36 @@ static boolean h2_menu_input_down(short input)
 	return down;
 }
 
+/* a join under way that isn't this menu's own search or lobby: the menu's
+presses wait for it to land or fail */
+int h2_menu_lobby_shown(void);
+
+static boolean h2_menu_join_under_way(void)
+{
+	struct network_game_client *client = global_network_game_client_get();
+	short state_data = 0;
+	short state;
+
+	/* (a game's lobby takes its own presses) */
+	if (h2_menu_lobby_shown() || h2_menu.lobby)
+		return FALSE;
+	if (h2_menu.outside_join)
+		return TRUE;
+	if (!client || h2_menu_squad.searching)
+		return FALSE;
+	state = network_game_client_get_state(client, &state_data);
+	return state >= 0 && state <= 2;
+}
+
 /* a press (its first frame down, then repeated while held: up and down) */
 static boolean h2_menu_pressed(short input, unsigned long now)
 {
 	boolean down = h2_menu_input_down(input), pressed = FALSE;
 	boolean invite_prompt_active(void);
 
-	/* (a question over the menu - invite_prompt.c - takes the presses) */
-	if (invite_prompt_active())
+	/* (a question over the menu - invite_prompt.c - takes the presses; a
+	join under way holds them until it lands or fails) */
+	if (invite_prompt_active() || h2_menu_join_under_way())
 	{
 		h2_menu.held[input] = down;
 		return FALSE;
@@ -5043,6 +5142,8 @@ and Escape the screen's own) */
 /* (at this engine's menus, a code joined from Halo 2's: its lookup failed -
 "no game has code ..." - its join let go and Halo 2's menu again, the
 error dialog over Xbox Live saying why) */
+static short h2_menu_client_state(void);
+
 static void h2_menu_code_watch(void)
 {
 	char status[256];
@@ -5063,7 +5164,8 @@ static void h2_menu_code_watch(void)
 		lost = p2p_lobby_join_state() == P2P_LOBBY_JOIN_GONE;
 	/* (reached: Halo 2's lobby; or a minute and a half with no answer and
 	no host reached - Online never connected -) */
-	if (h2_menu.lobby)
+	/* (and a game in progress joined at once: its client in the game) */
+	if (h2_menu.lobby || h2_menu_client_state() >= 2)
 	{
 		h2_menu_keyboard.looking_up = FALSE;
 		return;
@@ -5459,7 +5561,14 @@ static void h2_menu_squad_choose(long item)
 		h2_menu_keyboard.code[0] = 0;
 		h2_menu_keyboard.looking_up = TRUE;
 		h2_menu_keyboard.looked_up_at = system_milliseconds();
-		p2p_lobby_join(entry->id, NULL);
+		{
+			boolean halo2_mode_join_invite(char const *link, int open);
+
+			/* (Halo 2 mode's shell: joined from this main menu itself,
+			halo2_mode.c) */
+			if (!halo2_mode_join_invite(entry->id, 0))
+				p2p_lobby_join(entry->id, NULL);
+		}
 		h2_menu.leaving = TRUE;
 		h2_menu.returning = TRUE;
 		h2_menu.away = FALSE;
@@ -5510,7 +5619,9 @@ static void h2_menu_squad_join_update(void)
 	struct network_game_client *client;
 	long k;
 
-	if (!h2_menu_squad.joining || !main_menu_is_active() || h2_menu_scene())
+	/* (this engine's main menu: in Halo 2 mode, Halo 2's main menu itself -
+	halo2_mode.c's shell) */
+	if (!h2_menu_squad.joining || !main_menu_is_active())
 		return;
 	client = global_network_game_client_get();
 	if (!h2_menu_squad.join_set_up)
@@ -5854,6 +5965,22 @@ static void h2_menu_leave_for_hub(char const *why)
 	h2_menu_squad_search(FALSE);
 	if (h2_menu.leaving)
 		return;
+	/* (Halo 2 mode's shell - halo2_mode.c -: this menu is the main menu, and
+	there is no other to go to; it stays, as Halo 2's own main menu does) */
+	{
+		boolean halo2_mode_shell_active(void);
+
+		if (halo2_mode_shell_active() && h2_menu_scene() && main_menu_is_active())
+		{
+			platform_log("h2 menu: %s: Halo 2's main menu stays (it is the main menu)", why);
+			h2_menu_target[0] = 0;
+			return;
+		}
+	}
+	/* (Halo 2 mode: this engine's main menu is never its own - its B goes
+	to the game hub, as the menu asked for by the hub does) */
+	if (!h2_menu.hub && halo2_mode_active())
+		h2_menu.hub = TRUE;
 	platform_log("h2 menu: %s: %s", why, h2_menu.hub ? "the game hub" : "this engine's main menu");
 	h2_menu.leaving = TRUE;
 	if (h2_menu.hub)
@@ -5951,6 +6078,8 @@ static void h2_menu_blue_behind(struct h2_menu_frame const *frame, real alpha)
 		frame->y + 482.0f * frame->scale, 0.0f, 0.0f, 1.0f, 1.0f, h2_menu_color(alpha, 0.0f, 0.07f, 0.17f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
 }
 
+static boolean h2_menu_scene_lobby(void);
+
 int h2_menu_draw(void)
 {
 	struct h2_menu_frame frame;
@@ -6017,6 +6146,18 @@ int h2_menu_draw(void)
 						keys->x[q], keys->y[q], keys->z[q]);
 			}
 		}
+	}
+	/* (a game joined from here, in its pregame: Halo 2's lobby over the
+	scene, its presses the lobby's - h2_menu_lobby_update) */
+	if (h2_menu.lobby && h2_menu_scene_lobby())
+	{
+		h2_menu_pointer_begin(h2_menu_pointer_margin());
+		h2_menu_music_update();
+		h2_menu_grade_update();
+		h2_menu_frame_get(&frame);
+		h2_menu_motion_on = FALSE;
+		h2_menu_draw_screen(&frame, H2_MENU_SCREEN_LOBBY, now, seconds);
+		return TRUE;
 	}
 	h2_menu_update(now);
 	h2_menu_pointer_begin(h2_menu_pointer_margin());
@@ -6198,9 +6339,27 @@ engine's lobby: its GAME SETUP tab chosen (START GAME: this engine's lobby
 starts the game, as it does) */
 static boolean h2_menu_postgame_select_up(void);
 
+static boolean h2_menu_join_holds_input(void);
+static short h2_menu_client_state(void);
+
 int h2_menu_lobby_holds_input(void)
 {
-	return h2_menu.lobby && (h2_menu.lobby_tab == 1 || h2_menu_postgame_select_up());
+	return (h2_menu.lobby && (h2_menu.lobby_tab == 1 || h2_menu_postgame_select_up())) || h2_menu_join_holds_input();
+}
+
+/* a join on its way in - not yet in Halo 2's lobby, or its map still being
+read under it -: this engine's screens under Halo 2's take no presses, so a
+stray B can't let it go */
+static boolean h2_menu_join_holds_input(void)
+{
+	boolean cache_files_precache_in_progress(void);
+	short state = h2_menu_client_state();
+
+	if (global_network_game_server_get())
+		return FALSE;
+	if (h2_menu.outside_join && !h2_menu.lobby)
+		return TRUE;
+	return state == 1 || (state == 2 && (!h2_menu.lobby || cache_files_precache_in_progress()));
 }
 
 /* whether the Xbox's map choice after a network game is up for its host
@@ -6233,13 +6392,69 @@ static boolean h2_menu_network_game_begun(void)
 	return h2_menu_client_state() >= 3;
 }
 
+static boolean h2_menu_scene_lobby(void);
+
 static boolean h2_menu_pregame_up(void)
 {
 	char const *screen_name = ui_widget_port_active_screen_name();
 
+	/* (Halo 2's own main menu level, a network game joined from it in its
+	pregame: Halo 2's lobby is the only one, drawn over its scene) */
+	if (h2_menu_scene_lobby())
+		return TRUE;
 	return main_menu_is_active() && (strstr(screen_name, "connected_pregame_screen") ||
 		strstr(screen_name, "h3\\pregame\\screen") || strstr(screen_name, "online\\pregame\\screen") ||
 		strstr(screen_name, "splitscreen_pregame") || h2_menu_postgame_select_up());
+}
+
+/* a network game joined while Halo 2's main menu level is up - no screen of
+this engine's under it -, its client in the game's pregame */
+static boolean h2_menu_scene_lobby(void)
+{
+	return h2_menu_scene() && !global_network_game_server_get() && h2_menu_client_state() == 2;
+}
+
+/* (h2_menu_lobby_update) Halo 2's lobby over its main menu level, a game
+joined from there: the local player asked into it, and B leaves */
+static void h2_menu_scene_lobby_update(unsigned long now)
+{
+	static unsigned long asked_at;
+	struct network_game_client *client = global_network_game_client_get();
+	struct network_game *game = network_game_get_game();
+	short index;
+	boolean in = FALSE;
+
+	if (h2_menu_pressed(_h2_menu_back, now))
+	{
+		h2_menu_sound(_h2_menu_sound_back);
+		platform_log("h2 lobby: left from Halo 2's main menu");
+		dispose_global_network_game_client();
+		game_connection_set(_game_connection_local);
+		h2_menu.lobby = h2_menu.lobby_seen = FALSE;
+		h2_menu.returning = h2_menu.away = FALSE;
+		h2_menu.outside_join = h2_menu.outside_joined = FALSE;
+		h2_menu.depth = 1;
+		h2_menu.stack[0] = H2_MENU_SCREEN_MAIN;
+		h2_menu.open_time = h2_menu.focus_time = now;
+		return;
+	}
+	if (!client || !game)
+		return;
+	for (index = 0; index < (short)NUMBEROF(game->players); index++)
+	{
+		if (network_player_is_valid(&game->players[index]) && network_game_player_is_local(&game->players[index]) &&
+			game->players[index].controller_index == 0)
+		{
+			in = TRUE;
+		}
+	}
+	if (in || (asked_at && now - asked_at < 1000))
+		return;
+	asked_at = now;
+	if (!player_ui_local_player_wants_to_play_multiplayer(0))
+		player_ui_local_player_joined_multiplayer_game(0);
+	if (network_game_client_add_player(client, 0))
+		platform_log("h2 lobby: the player asked into the game (Halo 2's main menu)");
 }
 
 /* (each frame) the lobby: shown while this engine's lobby is up for a game
@@ -6296,6 +6511,14 @@ static void h2_menu_lobby_update(void)
 			}
 #endif
 			network_game_client_request_immediate_start();
+			return;
+		}
+		/* (Halo 2's own lobby over its main menu level: its player asked
+		into the game - no screen of this engine's asks for them -, and its
+		B leaves the game, as Halo 2's does) */
+		if (h2_menu_scene_lobby())
+		{
+			h2_menu_scene_lobby_update(now);
 			return;
 		}
 		/* (menu round 5: a party's joiner has no tabs - h2_menu_lobby_contents) */
@@ -7065,7 +7288,7 @@ void h2_menu_main_menu_update(void)
 	{
 		static unsigned long stuck_since;
 
-		if (h2_menu.asked && halo2_mode_game() == 2 && h2_menu_wanted() && main_menu_is_active() && game_in_progress() &&
+		if (h2_menu.asked && !h2_menu.outside_join && !h2_menu_keyboard.looking_up && halo2_mode_game() == 2 && h2_menu_wanted() && main_menu_is_active() && game_in_progress() &&
 			!h2_menu_scene() && !h2_menu_lobby_shown() && !h2_menu.lobby &&
 			/* (a game asked for that never came: no level of its, no network
 			game - Xbox Live's join refused) */
@@ -7089,6 +7312,15 @@ void h2_menu_main_menu_update(void)
 	if (h2_menu.asked || !h2_menu_wanted() || !main_menu_is_active())
 	{
 		main_menu_since = 0;
+		return;
+	}
+	/* (Halo 2 mode's shell - halo2_mode.c -: this engine's main menu's map is
+	Halo 2's main menu itself, up already: nothing to ask for) */
+	if (h2_menu_scene())
+	{
+		h2_menu.asked = TRUE;
+		h2_menu.hub_now = FALSE;
+		platform_log("h2 menu: Halo 2's main menu is the main menu (%s)", h2_menu.hub ? "the hub" : "HALO_H2_MENU");
 		return;
 	}
 	/* (a join from outside this menu still to begin - the command line's

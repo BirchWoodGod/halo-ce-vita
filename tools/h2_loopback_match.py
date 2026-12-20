@@ -176,6 +176,17 @@ def main():
     parser.add_argument("--game-list", default="", metavar="LIST_SERVER",
                         help="the list server's list_server.py: the game list and a broker on this machine, and the "
                         "Halo 1 clients join from Online Games")
+    parser.add_argument("--broker-delay", type=float, default=0.0,
+                        help="seconds the broker holds each message (--game-list): a slow internet's join")
+    parser.add_argument("--time-limit", type=int, default=0,
+                        help="the game's time limit in minutes (0: the game type's own), for a game's end")
+    parser.add_argument("--client-delay", type=float, default=4.0,
+                        help="seconds between one client's start and the next's (a later client joins a game in "
+                        "progress)")
+    parser.add_argument("--join-invite", action="store_true",
+                        help="with --game-list: the clients start in Halo 2 mode with the server's invite, as a "
+                        "copy started again for a game of another title's list does (HALO_TITLE_JOIN), its menus "
+                        "up (no network test)")
     parser.add_argument("--work", required=True, help="the run's folder (made)")
     parser.add_argument("--env", action="append", help="NAME=VALUE for every copy")
     parser.add_argument("--server-env", action="append", help="NAME=VALUE for the server")
@@ -216,7 +227,8 @@ def main():
         (work / "brokers.txt").write_text(f"127.0.0.1:{BROKER_PORT}\n")
         with open(work / "broker.log", "w") as log:
             processes.append(subprocess.Popen([sys.executable, str(here / "mqtt_loopback_broker.py"), "--port",
-                                               str(BROKER_PORT), "--log", str(work / "broker.log")],
+                                               str(BROKER_PORT), "--log", str(work / "broker.log"),
+                                               "--delay", str(args.broker_delay)],
                                               stdout=log, stderr=subprocess.STDOUT))
         with open(work / "list.log", "w") as log:
             processes.append(subprocess.Popen([sys.executable, str(Path(args.game_list).resolve()), "--address",
@@ -235,7 +247,12 @@ def main():
         }
         time.sleep(2)
     server_folder = work / "server"
-    server_data = data_folder(server_folder, args.halo_maps, args.h2_maps, f"{args.map} {args.gametype}\n")
+    gametype = "timed" if args.time_limit > 0 else args.gametype
+    server_data = data_folder(server_folder, args.halo_maps, args.h2_maps, f"{args.map} {gametype}\n")
+    if args.time_limit > 0:
+        (server_data / "admin" / "gametypes").mkdir(parents=True, exist_ok=True)
+        (server_data / "admin" / "gametypes" / "timed.toml").write_text(
+            f'base = "{args.gametype}"\nname = "Timed"\ntime_limit = {args.time_limit}\n')
     server_env = environment(server_folder, server_data, "gl", {
         **listed,
         **({"HALO_NET_LIST_GAMES": "true", "HALO_DEDICATED_PUBLIC": "true"} if args.game_list else {}),
@@ -256,6 +273,15 @@ def main():
     print(f"server: pid {processes[-1].pid}, {args.map} {args.gametype}; logs in {server_folder}", flush=True)
     time.sleep(args.server_start)
 
+    invite = ""
+    if args.join_invite:
+        try:
+            for line in (server_folder / "logs" / "debug.txt").read_text(errors="replace").splitlines():
+                if "Invite players with this link" in line and "halo://join/" in line:
+                    invite = "halo://join/" + line.split("halo://join/", 1)[1].split()[0]
+        except OSError:
+            pass
+        print(f"the server's invite: {invite[:24] + '...' if invite else 'none'}", flush=True)
     for number, address in enumerate(addresses, 1):
         folder = work / f"client-{number}"
         data = data_folder(folder, args.halo_maps, args.h2_maps, None)
@@ -267,6 +293,7 @@ def main():
             "HALO_NETWORK_TEST_SHOOT": args.shoot,
             "HALO_NET_ADDRESS": address,
             "HALO_NET_BROADCAST": address if not address.startswith("127.") else "127.0.0.1",
+            **({"HALO_NETWORK_TEST": "", "HALO_TITLE_JOIN": invite} if invite else {}),
             **pairs(args.client_env),
         }
 
@@ -284,7 +311,7 @@ def main():
         with open(folder / "out.log", "w") as log:
             processes.append(subprocess.Popen([game], cwd=folder, env=env, stdout=log, stderr=subprocess.STDOUT))
         print(f"client-{number}: pid {processes[-1].pid} at {address}; logs in {folder}", flush=True)
-        time.sleep(4)
+        time.sleep(args.client_delay)
 
     def keep_shots():
         # (a client that starts again, a game of another title's switch,

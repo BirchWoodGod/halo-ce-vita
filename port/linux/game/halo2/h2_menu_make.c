@@ -388,7 +388,7 @@ recorded:
 /* (the collection's files are the host's) */
 #pragma push_macro("fopen")
 #undef fopen
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
 char *realpath(char const *path, char *resolved);
 #endif
 void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
@@ -438,13 +438,21 @@ H2_ALIGN static boolean h2m_fonts_directory(struct build *build, char *out, long
 			}
 		}
 	}
-	snprintf(guest, sizeof(guest), "%s%s.map", h2_level_maps_directory(), h2_cache_name(build->cache));
+	/* (the folder of the map being made - no Halo 2 level may have been
+loaded yet: a join's lobby made first) */
+	{
+		char const *directory = h2_maps_directory_of(h2_cache_name(build->cache));
+
+		snprintf(guest, sizeof(guest), "%s%s.map", directory ? directory : h2_level_maps_directory(),
+			h2_cache_name(build->cache));
+	}
 	host[0] = 0;
 	platform_translate_path(guest, host, sizeof(host));
 	if (!host[0])
 		return FALSE;
 	snprintf(resolved, sizeof(resolved), "%s", host);
-#ifdef __linux__
+	/* (a maps folder that is a link to MCC's: the fonts beside the real one) */
+#if defined(__linux__) || defined(__APPLE__)
 	{
 		char real[1024];
 
@@ -2318,8 +2326,13 @@ H2_ALIGN boolean h2_menu_make_loaded(char const *map_name, short what, struct h2
 	boolean ok;
 
 	*image_count = 0;
+	why[0] = 0;
 	if (!directory || !h2_level_is_halo2_map(directory, map_name) || !(cache = h2_cache_open(directory, map_name, why, sizeof(why))))
+	{
+		platform_log("h2 menu: %s: its map can't be read (%s)", map_name ? map_name : "(none)",
+			!directory ? "no Halo 2 maps folder" : why[0] ? why : "not a Halo 2 map");
 		return FALSE;
+	}
 	if (!(build = calloc(1, sizeof(*build))))
 	{
 		h2_cache_close(cache);
@@ -2354,8 +2367,10 @@ H2_ALIGN boolean h2_menu_make_loaded(char const *map_name, short what, struct h2
 	h2_menu_make_into(build, menu);
 	h2m.at_load = FALSE;
 	h2m.lobby = FALSE;
+	/* (the lobby's: its images made when first drawn - only its font pages
+are textures now, and with no h2_fonts folder there are none) */
 	ok = build->bitmap_count > 0 && !h2m_texture.failed && (what == H2_MENU_MADE_TEXTURES ? h2m_texture.given == build->bitmap_count :
-		h2m_texture.given > 0);
+		what == H2_MENU_MADE_ART || h2m_texture.given > 0);
 	*image_count = h2m_texture.given;
 	if (ok)
 		platform_log("h2 menu: %s: %ld bitmaps, %lu KB, made at load from the MCC map (no file)", map_name, h2m_texture.given,
