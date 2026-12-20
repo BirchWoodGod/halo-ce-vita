@@ -4703,7 +4703,11 @@ void p2p_initialize(unsigned long local_address)
 		strlen(getenv("HALO_TITLE_JOIN")) < sizeof(invite))
 	{
 		snprintf(invite, sizeof(invite), "%s", getenv("HALO_TITLE_JOIN"));
+#ifdef _WIN32
+		_putenv_s("HALO_TITLE_JOIN", "");
+#else
 		unsetenv("HALO_TITLE_JOIN");
+#endif
 		p2p_link_opened(invite, 1);
 #ifdef HALO_HALO2
 		/* (Halo 2 mode's menu: this join taken as its own, h2_menu.c) */
