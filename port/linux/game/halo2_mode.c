@@ -757,11 +757,9 @@ boolean halo2_mode_map_installed(
 #endif
 }
 
-/* whether map_name is one of Halo 2's multiplayer maps among the player's
-files, whichever game this copy plays now (the game list's Halo 2 games:
-titles.c) */
 /* whether map_name is one of a title's (2: Halo 2, 3: Halo 3) multiplayer
-maps in the player's files of that title */
+maps in the player's files of that title, whichever game this copy plays now
+(the game list's games: titles.c; a Halo 3 mode server's playlist) */
 static boolean halo2_mode_title_files_multiplayer_map(
 	int title,
 	char const *map_name)
@@ -779,8 +777,15 @@ static boolean halo2_mode_title_files_multiplayer_map(
 	{
 		return FALSE;
 	}
-	if (title == 3 ? (entry.format != _map_format_halo3_mcc && entry.format != _map_format_halo3_xbox360) :
-		(entry.format != _map_format_halo2_mcc && entry.format != _map_format_halo2_xbox))
+	if (title == 3)
+	{
+		/* (Halo 3's multiplayer levels are under levels\multi; its campaign's
+		under levels\solo, its front end's under levels\ui) */
+		if (entry.format != _map_format_halo3_mcc && entry.format != _map_format_halo3_xbox360)
+			return FALSE;
+		return entry.scenario[0] && strstr(entry.scenario, "\\multi\\") != NULL;
+	}
+	if (entry.format != _map_format_halo2_mcc && entry.format != _map_format_halo2_xbox)
 	{
 		return FALSE;
 	}
@@ -794,16 +799,12 @@ static boolean halo2_mode_title_files_multiplayer_map(
 #endif
 }
 
-static boolean halo2_mode_files_multiplayer_map(
-	char const *map_name)
-{
-	return halo2_mode_title_files_multiplayer_map(2, map_name);
-}
-
 boolean halo2_mode_multiplayer_map(
 	char const *map_name)
 {
-	return halo2_mode_game() == 2 && halo2_mode_files_multiplayer_map(map_name);
+	int game = halo2_mode_game();
+
+	return (game == 2 || game == 3) && halo2_mode_title_files_multiplayer_map(game, map_name);
 }
 
 int halo2_mode_title_of_map(
