@@ -209,6 +209,7 @@ enum
 	MAXIMUM_EMITTERS = 64,
 	SOUND_CLASS_COUNT = 64,
 	SOUND_CLASS_BYTES = 120,
+	XBOX_SOUND_CLASS_BYTES = 0x5C,
 	/* the ambience bed's names and the machines' loops, in the table by their names */
 	SCENERY_PERIOD_DEFAULT_MINIMUM = 10,
 	SCENERY_PERIOD_DEFAULT_MAXIMUM = 30
@@ -1289,11 +1290,11 @@ static void dump_stand_ins(void)
 	}
 }
 
-/* Halo 2's sound class table (sound_classes, 120 bytes a class, the same
-fields as this engine's from +24: the distances): the class a Halo 2 sound is
-of gives the distances its playback record leaves out. `minimum` and
-`maximum` (SOUND_CLASS_COUNT each) are 0 where there is none. */
-/* Halo 2's sound classes (shared.map's sound\sound_classes, 0x78 a class):
+/* Halo 2's sound class table: a Halo 2 sound's class gives its distances
+where its flags say so (snd_distances). `minimum` and `maximum`
+(SOUND_CLASS_COUNT each) are 0 where there is none. */
+/* Halo 2's sound classes (shared.map's sound\sound_classes: 0x5C a class
+on the Xbox, 0x78 in MCC's, the same fields first):
 each one's distance bounds at +24 and gain bounds (dB) at +32 - the gain a
 sound of the class plays at, its lower bound at scale 0 and its upper at
 scale 1 (SND-1: they add to the sound's own gain modifiers; the sound's
@@ -1339,14 +1340,16 @@ static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_c
 				long entries;
 				unsigned long elements;
 
-				if (h2_cache_block(caches->cache[c], t.address, SOUND_CLASS_BYTES, &entries, &elements))
+				unsigned long stride = h2_cache_is_mcc(caches->cache[c]) ? SOUND_CLASS_BYTES : XBOX_SOUND_CLASS_BYTES;
+
+				if (h2_cache_block(caches->cache[c], t.address, stride, &entries, &elements))
 				{
 					long k;
 
 					for (k = 0; k < entries && k < SOUND_CLASS_COUNT; k++)
 					{
 						unsigned char const *p = (unsigned char const *)h2_cache_at(caches->cache[c], elements + (unsigned long)k *
-							SOUND_CLASS_BYTES, SOUND_CLASS_BYTES);
+							stride, stride);
 						union { unsigned long bits; float value; } u;
 
 						if (!p)
@@ -1371,6 +1374,35 @@ static void sound_classes_read(struct h2_caches const *caches, struct h2_sound_c
 			}
 		}
 	}
+}
+
+/* a Halo 2 sound's distance bounds: each one its class's when the sound's
+flags say so (0x400 the minimum, 0x800 the maximum), otherwise its playback
+record's (playback NULL: none). FALSE when they are not usable bounds. */
+enum
+{
+	H2_SND_CLASS_MINIMUM = 0x400,
+	H2_SND_CLASS_MAXIMUM = 0x800
+};
+
+static boolean snd_distances(struct h2_snd const *snd, struct h2_snd_playback const *playback, float *minimum, float *maximum)
+{
+	boolean from_class = classes.read && snd->sound_class < SOUND_CLASS_COUNT;
+	float low = 0.f, high = 0.f;
+
+	if (snd->flags & H2_SND_CLASS_MINIMUM)
+		low = from_class ? classes.minimum[snd->sound_class] : 0.f;
+	else if (playback)
+		low = playback->minimum_distance;
+	if (snd->flags & H2_SND_CLASS_MAXIMUM)
+		high = from_class ? classes.maximum[snd->sound_class] : 0.f;
+	else if (playback)
+		high = playback->maximum_distance;
+	if (!(low > 0.f) || !(high > low) || high > 10000.f)
+		return FALSE;
+	*minimum = low;
+	*maximum = high;
+	return TRUE;
 }
 
 /* the scenery and machines of the level's scenario made emitters: each
@@ -3394,7 +3426,6 @@ void h2_sounds_map_loaded(
 	unsigned long arena_bytes, offset;
 	char why[160];
 	boolean dump = setting("HALO_H2_SOUND_DUMP", 0) != 0;
-	float const *class_minimum = classes.minimum, *class_maximum = classes.maximum;
 	long pool_tags[MAXIMUM_POOL];
 	long pool_count_tags = 0, pool_next = 0, script_sounds_carried = 0;
 	long plan_count = 0;
@@ -4009,19 +4040,9 @@ void h2_sounds_map_loaded(
 				{
 					struct h2_snd_playback playback;
 					float minimum = 0.f, maximum = 0.f;
+					boolean have = h2_gestalt_playback(caches.gestalt[which], snd.playback_index, &playback);
 
-					if (h2_gestalt_playback(caches.gestalt[which], snd.playback_index, &playback) && playback.minimum_distance > 0.f &&
-						playback.maximum_distance > playback.minimum_distance)
-					{
-						minimum = playback.minimum_distance;
-						maximum = playback.maximum_distance;
-					}
-					else if (snd.sound_class < SOUND_CLASS_COUNT && class_minimum[snd.sound_class] > 0.f &&
-						class_maximum[snd.sound_class] > class_minimum[snd.sound_class] && class_maximum[snd.sound_class] < 1000.f)
-					{
-						minimum = class_minimum[snd.sound_class];
-						maximum = class_maximum[snd.sound_class];
-					}
+					snd_distances(&snd, have ? &playback : NULL, &minimum, &maximum);
 					if (maximum > p->group_maximum)
 						p->group_maximum = maximum;
 					if (minimum > p->group_minimum)
@@ -4405,21 +4426,12 @@ void h2_sounds_map_loaded(
 			d->encoding = p->out_channels == 2 ? 1 : 0;
 			d->compression = 1;
 			SET_FLAG(d->flags, _sound_definition_linked_permutations_bit, chained);
-			/* the distances: the playback record's, else the Halo 2 class's, else the stand-in's */
+			/* the distances: the Halo 2 sound's (its class's or its playback
+			record's, as its flags say), else the stand-in's */
 			{
 				float minimum = 0.f, maximum = 0.f;
 
-				if (p->have_playback && p->playback.minimum_distance > 0.f && p->playback.maximum_distance > p->playback.minimum_distance)
-				{
-					minimum = p->playback.minimum_distance;
-					maximum = p->playback.maximum_distance;
-				}
-				else if (p->snd.sound_class < SOUND_CLASS_COUNT && class_minimum[p->snd.sound_class] > 0.f &&
-					class_maximum[p->snd.sound_class] > class_minimum[p->snd.sound_class] && class_maximum[p->snd.sound_class] < 1000.f)
-				{
-					minimum = class_minimum[p->snd.sound_class];
-					maximum = class_maximum[p->snd.sound_class];
-				}
+				snd_distances(&p->snd, p->have_playback ? &p->playback : NULL, &minimum, &maximum);
 				if (p->group_maximum > p->group_minimum && p->group_minimum > 0.f)
 				{
 					minimum = p->group_minimum;
@@ -4727,7 +4739,7 @@ done:
 }
 
 /* Halo 2's own sound classes' limits (shared.map's sound\sound_classes,
-0x78 a class: its sounds at once of one tag and of one tag from one object,
+0x5C a class on the Xbox: its sounds at once of one tag and of one tag from one object,
 its preemption time and priority) set on this engine's classes of the same
 numbers (0 to 35, and 44 to 47, the dialogue's) while a Halo 2 level's
 sounds are loaded; Halo 1's again after. A weapon's fire 8 and 2 (Halo 1's 4
