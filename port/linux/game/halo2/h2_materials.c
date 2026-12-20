@@ -658,6 +658,11 @@ H2_ALIGN boolean h2_material_read(
 	material->detail_tag = material_bitmap(cache, bitmap_tags, bitmap_count, t->map_detail);
 	material->secondary_tag = material_bitmap(cache, bitmap_tags, bitmap_count, t->map_secondary);
 	material->cube_tag = t->map_cube >= 0 && t->map_cube < bitmap_count ? bitmap_tags[t->map_cube] : NONE;
+	/* (Halo 2's default cube - 4x4, black, a template's stand-in for an unset environment map - no reflection: it
+	adds nothing on the Xbox, and a material with one had its specular cut to the reflection's share.
+	HALO_H2_DEFAULT_CUBES=1: as before) */
+	if (material->cube_tag != NONE && strstr(h2_cache_tag_name(cache, material->cube_tag), "\\default_") && !getenv("HALO_H2_DEFAULT_CUBES"))
+		material->cube_tag = NONE;
 	/* (tex_bump_alpha_test...: their second map the one whose alpha they
 	test - the H2EK's "alpha test map"; color_white, a default: none) */
 	if (!strncmp(t->name, "tex_bump_alpha_test", 19))
