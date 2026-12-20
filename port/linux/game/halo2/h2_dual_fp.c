@@ -6,12 +6,16 @@ Halo 2 mode: the left weapon of a dual wielder drawn in first person.
 Halo 2 keeps two first-person weapons for each local player, the second for
 the left hand: its own first-person model and animations, posed as the right
 weapon's are and mirrored onto the left side of the view (with thanks to
-Kirk's halo2-decompiled, GPL-3, for how retail does this). Here the left
-weapon's first-person model, which carries its arms, is posed by its own
-graph - its ready animation when it is taken, its firing animation when it
-fires, its reloads, its idle otherwise, with its ammunition overlay - then
-placed as the right weapon is (halo2_first_person_offset) and reflected
-across the view's up-forward plane.
+Kirk's halo2-decompiled, GPL-3, for how retail does this: the second weapon
+shows only the arms model's left arm, its gun mirrored into the left hand).
+Here the left weapon's first-person model, which carries both arms, is posed
+by its own graph - its ready animation when it is taken, its firing animation
+when it fires, its reloads, its idle otherwise, with its ammunition overlay -
+then placed as the right weapon is (halo2_first_person_offset) and reflected
+across the view's up-forward plane; the reflected right arm's pose is given
+to the left arm's nodes and the right arm is not drawn, so a left arm holds
+the left weapon (before, the reflected right arm was drawn: a right arm on
+the left side. HALO_H2_DUAL_FP_RIGHT_ARM=1: that).
 
 Drawn after the right weapon (first_person_weapons.c's first_person_weapon_draw,
 one HALO2 hook), with the same lighting and effect. Only on a Halo 2 level,
@@ -242,6 +246,45 @@ static void dual_fp_hide_arm(long graph_index, struct real_matrix4x3 *matrices, 
 	}
 }
 
+/* the left arm's nodes ("l " names) given the pose of their right arm partners ("r " and the same name), already
+reflected (dual_fp_mirror): the reflected right arm's pose drawn with the left arm's mesh, a left arm. FALSE if the
+graph has no such pairs */
+static boolean dual_fp_left_arm_from_right(long graph_index, struct real_matrix4x3 *matrices, long count)
+{
+	struct animation_graph *graph = animation_graph_definition_get(graph_index);
+	short l, r, paired = 0;
+	short limit = (short)MIN(MIN(count, graph->nodes.count), MAXIMUM_NODES_PER_ANIMATION);
+
+	for (l = 0; l < limit; l++)
+	{
+		char const *name = TAG_BLOCK_GET_ELEMENT(&graph->nodes, l, struct dual_fp_graph_node)->name;
+
+		if (name[0] != 'l' || name[1] != ' ')
+			continue;
+		for (r = 0; r < limit; r++)
+		{
+			char const *other = TAG_BLOCK_GET_ELEMENT(&graph->nodes, r, struct dual_fp_graph_node)->name;
+
+			if (other[0] == 'r' && other[1] == ' ' && !csstrcmp(other + 2, name + 2))
+			{
+				matrices[l] = matrices[r];
+				paired++;
+				break;
+			}
+		}
+	}
+	return paired > 0;
+}
+
+static boolean dual_fp_right_arm_old(void)
+{
+	static int answer = -1;
+
+	if (answer < 0)
+		answer = getenv("HALO_H2_DUAL_FP_RIGHT_ARM") && atoi(getenv("HALO_H2_DUAL_FP_RIGHT_ARM")) ? 1 : 0;
+	return answer == 1;
+}
+
 /* (first_person_weapons.c, HALO2_HOOK_FP_OFFSET: the right weapon's pose) while dual wielding, the right weapon's
 other arm not drawn */
 void h2_dual_fp_right_arm(struct weapon_definition const *definition, struct real_matrix4x3 *matrices, long count)
@@ -344,8 +387,11 @@ void h2_dual_fp_draw(long unit_index, struct render_lighting const *lighting, st
 	animation_graph_node_matrices_from_orientations(graph_index, matrices, orientations, &render.camera.position,
 		&render.camera.forward, &render.camera.up);
 	halo2_first_person_offset(definition, matrices, node_count);
-	dual_fp_hide_arm(graph_index, matrices, node_count, 'l');
 	dual_fp_mirror(matrices, node_count);
+	if (!dual_fp_right_arm_old() && dual_fp_left_arm_from_right(graph_index, matrices, node_count))
+		dual_fp_hide_arm(graph_index, matrices, node_count, 'r');
+	else
+		dual_fp_hide_arm(graph_index, matrices, node_count, 'l');
 	{
 		struct model *model = model_definition_get(model_index);
 
