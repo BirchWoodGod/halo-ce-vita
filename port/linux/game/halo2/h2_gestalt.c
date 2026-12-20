@@ -333,6 +333,15 @@ boolean h2_gestalt_sound(
 	sound->range_count = (signed char)p[10];
 	sound->scale_index = (signed char)p[11];
 	sound->maximum_play_ms = (long)le32(p + 16);
+	sound->source_rate = h2_gestalt_codec_rate(sound->codec);
+	if (!gestalt->is_xbox && p[3] < gestalt->codec_count)
+	{
+		/* (its sample rate: 0 22.05 kHz, 1 44.1, 2 32, 3 48 - Opus's) */
+		static long const rates[] = { 22050, 44100, 32000, 48000 };
+		unsigned char rate_index = gestalt->codecs[p[3]][0];
+
+		sound->source_rate = rate_index < sizeof(rates) / sizeof(rates[0]) ? rates[rate_index] : 0;
+	}
 	return TRUE;
 }
 

@@ -76,6 +76,9 @@ struct h2_snd
 	/* (block 2's; NONE when the tag has none) */
 	short scale_index;
 	long maximum_play_ms;
+	/* the rate it was made at, Hz: its codec's, or MCC's platform codec's
+	sample rate (48 kHz for its Opus); 0 not known */
+	long source_rate;
 };
 
 /* a scale parameters record (block 2): what a sound's scale (0 to 1: an
