@@ -1150,15 +1150,15 @@ boolean halo2_mode_join_invite(char const *link, int open)
 		length++;
 	}
 	halo2_mode_invite_join.invite[length] = 0;
-	/* (at least the host's identifier, an invite's first 12 digits: a
-	game list's row may keep only the first 32) */
+	/* (at least the host's identifier, an invite's first 12 digits; a join
+	needs the whole invite, which a game list's row keeps) */
 	if (length < 12)
 		return FALSE;
 	if (!ui_online_games_start_network())
 		platform_log("halo2 shell: the network could not be started for the join");
 	if (!browser_join(halo2_mode_invite_join.invite, open))
 	{
-		platform_log("halo2 shell: the invite was not joined (internet play is off)");
+		platform_log("halo2 shell: the invite was not joined (internet play is off, or the invite is cut short)");
 		return FALSE;
 	}
 	halo2_mode_invite_join.on = TRUE;
