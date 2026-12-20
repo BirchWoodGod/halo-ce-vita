@@ -182,3 +182,14 @@ def test_listed_game_title_by_map(modes_binary):
     # open one, or one on another map, stays Halo 1's)
     words = subprocess.run([str(modes_binary), ""], capture_output=True, text=True, check=True).stdout.split()
     assert [int(word) for word in words[2:]] == [2, 1, 1]
+
+
+def test_list_prefers_the_advertised_title():
+    # (the list's field 29, the title the host advertised, before the map
+    # rule, which stays for an older host's or list's line)
+    source = (ROOT / "port/linux/src/browser.c").read_text(encoding="utf-8")
+    assert 'games.txt?fields=29&coop=1' in source
+    parse = source[source.index("static int parse_game("):source.index("static void update_list(")]
+    assert "char *fields[29];" in parse and "while (count < 29)" in parse
+    assert parse.index("titles_from_key(fields[28])") < parse.index("title_of_listed_game(")
+    assert "if (title == TITLE_UNKNOWN)\n\t\t\ttitle = title_of_listed_game(" in parse

@@ -75,10 +75,14 @@ def main():
     parser.add_argument("--halo-maps", required=True, help="Halo 1's maps folder (bloodgulch.map at least)")
     parser.add_argument("--maps", default="zanzibar lockout", help="the server's rotation, Slayer on each")
     parser.add_argument("--gametype", default="slayer")
+    parser.add_argument("--time-limit", type=int, default=0,
+                        help="minutes each game lasts (a Slayer game type of the server's own, \"timed\"); 0: none")
     parser.add_argument("--bots", type=int, default=2, help="bot clients that join and fight (0 to 3)")
     parser.add_argument("--lan", action="store_true",
                         help="the server on this computer's network address, for another computer (no bots)")
     parser.add_argument("--address", default="", help="with --lan, the address (default: this computer's own)")
+    parser.add_argument("--player-env", action="append", default=[], metavar="NAME=VALUE",
+                        help="test: a setting for your copy (HALO_EXIT_AFTER=120, say)")
     parser.add_argument("--no-player", action="store_true", help="no window of yours: the server and bots alone")
     parser.add_argument("--seconds", type=float, default=180.0, help="with --no-player, how long it runs")
     parser.add_argument("--work", default=str(Path.home() / "h2-play-rig"), help="the session's folder (made)")
@@ -120,9 +124,14 @@ def main():
     signal.signal(signal.SIGINT, lambda *_: (stop(), sys.exit(130)))
     signal.signal(signal.SIGTERM, lambda *_: (stop(), sys.exit(143)))
 
-    playlist = "".join(f"{name} {args.gametype}\n" for name in args.maps.split())
+    gametype = "timed" if args.time_limit > 0 else args.gametype
+    playlist = "".join(f"{name} {gametype}\n" for name in args.maps.split())
     folder = work / "server"
     data = data_folder(folder, args.halo_maps, args.h2_maps, playlist)
+    if args.time_limit > 0:
+        (data / "admin" / "gametypes").mkdir(parents=True, exist_ok=True)
+        (data / "admin" / "gametypes" / "timed.toml").write_text(
+            f'base = "{args.gametype}"\nname = "Timed"\ntime_limit = {args.time_limit}\n')
     env = offline(environment(folder, data, "gl", {
         "HALO_DEDICATED": "playlists/h2.txt",
         "HALO_DEDICATED_CONSOLE": "false",
@@ -133,6 +142,7 @@ def main():
         # played a few ticks alone, network_server_manager.c)
         "HALO_DEDICATED_MINIMUM_PLAYERS": "1",
         "HALO_NULL_RENDERER": "true",
+        "HALO_NO_AUDIO": "1",
         "HALO_NETWORK_TEST": "watch",
         "HALO_NET_ADDRESS": address,
         "HALO_NET_BROADCAST": "127.0.0.1",
@@ -181,6 +191,8 @@ def main():
             # (names with "bot" in them are a dedicated server's reserved names)
             "HALO_NETWORK_TEST_NAME": ["Johnson", "Keyes", "Miranda"][number - 1],
             "HALO_HIDDEN_WINDOW": "true",
+            # (no sound: a bot's would play through this computer's speakers)
+            "HALO_NO_AUDIO": "1",
         })
         # (the next joins once this one plays: its port is then the
         # server's, and a second copy of 127.0.0.1 can't take it)
@@ -188,7 +200,7 @@ def main():
 
     player = None
     if not args.no_player:
-        client("player", {"HALO_CONNECT": address})
+        client("player", {"HALO_CONNECT": address, **dict(pair.split("=", 1) for pair in args.player_env)})
         player = processes[-1]
 
     pids = " ".join(str(process.pid) for process in processes)

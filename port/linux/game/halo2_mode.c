@@ -1528,8 +1528,8 @@ static void halo2_mode_switch_update(
 	extern boolean main_menu_is_active(void);
 	extern boolean game_in_progress(void);
 	unsigned long system_milliseconds(void);
-	void invite_prompt_ask(char const *title, char const *question, char const *detail,
-		void (*answer_function)(boolean yes));
+	void invite_prompt_ask_words(char const *title, char const *question, char const *detail,
+		char const *yes, char const *no, void (*answer_function)(boolean yes));
 	static boolean played;
 	static boolean asked;
 	static unsigned long menu_since;
@@ -1546,12 +1546,17 @@ static void halo2_mode_switch_update(
 		return;
 	if (!menu_since)
 		menu_since = system_milliseconds();
-	/* (back at the menus after the game: asked once whether to go back) */
-	if (played && !asked)
+	/* (the server left - the player quit, was kicked, or the server went
+	away -, not a game's end, after which the server carries its players to
+	its next map: asked once whether to go back, on this mode's own menu) */
+	if (played && !asked && global_network_game_client_get() == NULL &&
+		system_milliseconds() - menu_since > 1000)
 	{
 		asked = TRUE;
-		platform_log("halo2: the game list's game is over: asking whether to go back");
-		invite_prompt_ask(halo2_mode_game() == 3 ? "HALO 3 (BETA)" : "HALO 2 (BETA)", "Back to Halo?", "The game restarts in Halo.", halo2_mode_switch_answer);
+		platform_log("halo2: the game list's server left: asking whether to go back");
+		invite_prompt_ask_words(halo2_mode_game() == 3 ? "HALO 3 (BETA)" : "HALO 2 (BETA)", "Back to the game list?",
+			"The game restarts in Halo 1.", "YES", halo2_mode_game() == 3 ? "STAY IN HALO 3" : "STAY IN HALO 2",
+			halo2_mode_switch_answer);
 		return;
 	}
 	/* (tests: the network test answers yes after a moment) */
@@ -1650,10 +1655,10 @@ void halo2_mode_menu_update(void)
 		end, and its playlist hosts the games) */
 		if (getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0])
 			testing = TRUE;
-		/* (and a copy started for a game picked in another title's game
-		list: it joins that game, then goes back, halo2_mode_switch_update) */
-		if (getenv("HALO_TITLE_RETURN") && getenv("HALO_TITLE_RETURN")[0])
-			testing = TRUE;
+		/* (a copy started for a game picked in another title's game list
+		keeps this mode's menu: its join is taken as the menu's own,
+		h2_menu_join_from_outside, and once the server is left its question,
+		halo2_mode_switch_update, is asked over this mode's main menu) */
 	}
 	/* (Halo 2's own front end asked for at once, as the hub asks for it -
 	not after this engine's main menu has stood 2.5 s, which showed it
@@ -1668,6 +1673,12 @@ void halo2_mode_menu_update(void)
 			asked = TRUE;
 			h2_menu_hub_request();
 		}
+	}
+	{
+		void h2_menu_outside_join_update(void);
+
+		if (halo2_mode_game() == 2)
+			h2_menu_outside_join_update();
 	}
 	if (halo2_mode_game() == 2 && !testing)
 		h2_menu_main_menu_update();

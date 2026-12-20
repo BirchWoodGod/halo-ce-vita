@@ -3248,16 +3248,17 @@ maximum_players open version age score_limit teams roster, and (as asked:
 capabilities, an Xbox map pack's map's name, pack and tag, (?fields=23)
 the playlist, (?fields=24) "opence_server" for an OpenCE dedicated
 server's game, (?fields=25) 1 when the host's joins are locked,
-(?fields=27) a server badge and its label, and (?fields=28) the server
-key its certificate names (a list from before them sends 19, 22, 23, 24,
-25 or 27) */
+(?fields=27) a server badge and its label, (?fields=28) the server
+key its certificate names, and (?fields=29) the game's title's key, as its
+host advertised it (a list from before them sends 19, 22, 23, 24, 25, 27
+or 28) */
 static int parse_game(char *line, struct browser_game *game)
 {
-	char *fields[28];
+	char *fields[29];
 	int count = 0;
 	char *cursor = line;
 
-	while (count < 28)
+	while (count < 29)
 	{
 		fields[count++] = cursor;
 		cursor = strchr(cursor, '\t');
@@ -3332,7 +3333,18 @@ static int parse_game(char *line, struct browser_game *game)
 with its title: picking it starts the game again in that title's mode,
 	halo2_mode_switch_to_title) */
 	{
-		int title = title_of_listed_game(game->engine, game->capabilities, game->version, game->map);
+		/* (the title the host advertised, ?fields=29, when the list says it;
+		else told by what the game says, title_of_listed_game, as an older
+		host's or list's) */
+		int title = TITLE_UNKNOWN;
+
+		if (count >= 29)
+		{
+			fields[28][strcspn(fields[28], "\r\n")] = 0;
+			title = titles_from_key(fields[28]);
+		}
+		if (title == TITLE_UNKNOWN)
+			title = title_of_listed_game(game->engine, game->capabilities, game->version, game->map);
 
 		if (title != title_current() && halo2_mode_title_playable(title))
 		{
@@ -3447,7 +3459,7 @@ static void update_list(void)
 	}
 	/* (with the host's fields: a list from before them sends what it has; and
 	co-op games, which the list sends only when asked, for the lists' filter) */
-	server_url("/v1/games.txt?fields=28&coop=1", url, sizeof(url));
+	server_url("/v1/games.txt?fields=29&coop=1", url, sizeof(url));
 	status = posix_browser_request(url, NULL, NULL, response, sizeof(response), error, sizeof(error));
 	if (!p2p_hosting_invite(own, sizeof(own)))
 		own[0] = 0;
