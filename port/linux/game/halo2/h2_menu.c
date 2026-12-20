@@ -544,6 +544,10 @@ static long h2_menu_level_scenario = NONE;
 /* (the lobby's menu made at load, kept for the lobby's next read: the main
 menu's make takes seconds on a Vita, a copy of its menu 600 KB) */
 static struct h2_menu_file *h2_menu_lobby_made;
+/* (the level's menu made at load, for h2_menu_level_scenario: read again
+from here, not made again, when the postgame report - the lobby's menu -
+and the level take turns at h2_menu_load each frame) */
+static struct h2_menu_file *h2_menu_level_made;
 /* (lazy textures: the frame, the bytes made now, the map open this frame) */
 static unsigned long h2_menu_frame;
 static unsigned long h2_menu_lazy_bytes;
@@ -986,11 +990,20 @@ static void h2_menu_load(void)
 				made = TRUE;
 			}
 		}
+		else if (h2_menu_level_made && h2_menu_level_scenario != NONE && h2_menu_level_scenario == global_scenario_index)
+		{
+			/* (made for this level already, its textures kept: the
+			lobby's kept too, the report over the level wanting it again) */
+			memcpy(f, h2_menu_level_made, sizeof(*f));
+			made = TRUE;
+		}
 		else
 		{
 			made = h2_menu_make_at_load(tag_get_name(global_scenario_index) + 3, h2_menu_scene() ? H2_MENU_MADE_LAZY :
 				H2_MENU_MADE_TEXTURES, f, &h2_menu_level);
 			h2_menu_level_scenario = made ? global_scenario_index : NONE;
+			if (made && (h2_menu_level_made || (h2_menu_level_made = malloc(sizeof(*h2_menu_level_made))) != NULL))
+				memcpy(h2_menu_level_made, f, sizeof(*f));
 			/* (the lobby's menu and its art's textures let go while a game
 			level plays - 600 KB of the C heap, ~18 MB of user RAM: made again
 			from mainmenu.map when the lobby is next up; kept over the main
