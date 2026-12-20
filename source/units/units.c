@@ -11652,7 +11652,7 @@ void unit_preprocess_node_orientations(
 				struct animation_aiming_screen_bounds const *looking_bounds =
 					&unit_seat->looking_screen_bounds;
 
-				if (unit->unit.animation.looking_screen_index != NONE &&
+				if (unit->unit.animation.looking_screen_index != NONE HALO2(&& !__extension__ ({ boolean halo2_mode_active(void); /* port: Halo 2 mode, a seat with no looking screen of its own (the turret's gunner, the Warthog's driver and gunner, the Banshee's pilot on the Spartan's graph) looks with its aim alone: the look overlay still chosen for the seat before (the standing one's, units.c picks it once) through an empty screen was its first frame, a corner - the head and body turned hard right */ halo2_mode_active() && !(looking_bounds->negative_yaw_frame_count | looking_bounds->positive_yaw_frame_count | looking_bounds->negative_pitch_frame_count | looking_bounds->positive_pitch_frame_count) && !(getenv("HALO_H2_LOOK_UNSCREENED") && atoi(getenv("HALO_H2_LOOK_UNSCREENED"))); })) &&
 					(animation = unit_animation_get_fitting(animation_graph,
 						unit->unit.animation.looking_screen_index, model_node_count)) != NULL)
 				{
