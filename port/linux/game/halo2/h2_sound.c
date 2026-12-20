@@ -353,6 +353,10 @@ struct pending_permutation
 	pending one before it) and its place in the range */
 	uint16_t link;
 	uint16_t place;
+	/* (the Xbox's) the permutation's own gain, dB */
+	float gain_db;
+	/* (a sound kept in its pitch ranges: pending_sound) its range */
+	uint16_t range;
 };
 
 struct pending_sound
@@ -373,6 +377,14 @@ struct pending_sound
 	first line's alone (a foley line's 5 units made a group's mission lines
 	inaudible past them) */
 	float group_minimum, group_maximum;
+	/* (an Xbox map's sound whose pitch ranges play at their own pitches: an
+	engine's, a crash's) its ranges, each with its permutations - those of
+	range 0 first, then 1's... 0: one range of them all */
+	long range_count;
+	struct h2_snd_range ranges[H2_SOUND_PITCH_RANGES];
+	/* (its first name's, a sound of one pitch range) the pitch it was
+	recorded at, cents */
+	short natural_pitch_cents;
 };
 
 struct h2_caches
@@ -386,6 +398,9 @@ struct candidate
 	long which;
 	struct h2_snd snd;
 	struct h2_snd_permutation permutation;
+	/* (its name's index in the row, and its pitch range's in the sound) */
+	short name;
+	short range;
 };
 
 /* a Halo 2 sound carried by a pool sound */
@@ -832,6 +847,73 @@ static boolean h2_sound_find(
 		return TRUE;
 	}
 	return FALSE;
+}
+
+/* whether an Xbox map's sound keeps its pitch ranges (HALO_H2_SOUND_PITCH_RANGES=0:
+never, one range of them all, as before): its candidates are all one
+name's, its ranges no more than H2_SOUND_PITCH_RANGES and told apart by
+their pitch bounds (a vehicle's engine, a crash: each range recorded at its
+own pitch and played for the pitches its bounds hold, as on the Xbox; a
+sound whose ranges all have the same bounds - shell casings, rocks - picks
+among them by its rate limit, which this does not have: one range of them
+all). Its ranges to `ranges`; their count, 0 when it does not */
+/* the stand-ins' Halo 2 random gain, quarter dB (a tag index's low 16
+bits; set as the level's sounds are made) */
+static signed char gain_variance_quarter_db[0x10000];
+
+/* a sound's random gain, dB: as the Xbox's Halo 2 has it, each time a sound
+plays its playback record's variance times a random 0..1 is added to its
+gain (0: none; HALO_H2_SOUND_RANDOM_GAIN=0 never) */
+real h2_sound_random_gain_variance(
+	long definition_index)
+{
+	if (!h2_sound_globals.loaded || definition_index == NONE)
+		return 0.f;
+	return 0.25f * (real)gain_variance_quarter_db[definition_index & 0xffff];
+}
+
+static long snd_ranges_told_apart(
+	struct h2_gestalt const *gestalt,
+	struct h2_snd const *snd,
+	struct h2_snd_range *ranges)
+{
+	boolean told_apart = FALSE;
+	long i;
+
+	if (!gestalt || snd->range_count < 2 || snd->range_count > H2_SOUND_PITCH_RANGES || !setting("HALO_H2_SOUND_PITCH_RANGES", 1))
+		return 0;
+	for (i = 0; i < snd->range_count; i++)
+	{
+		if (!h2_gestalt_range(gestalt, snd->first_range + i, &ranges[i]) || !ranges[i].have_pitch ||
+			ranges[i].pitch_lower_cents > ranges[i].pitch_upper_cents)
+		{
+			return 0;
+		}
+		if (ranges[i].pitch_lower_cents != ranges[0].pitch_lower_cents || ranges[i].pitch_upper_cents != ranges[0].pitch_upper_cents ||
+			ranges[i].natural_pitch_cents != ranges[0].natural_pitch_cents)
+		{
+			told_apart = TRUE;
+		}
+	}
+	return told_apart ? snd->range_count : 0;
+}
+
+static long pitch_ranges_kept(
+	struct h2_gestalt const *gestalt,
+	struct candidate const *candidates,
+	long count,
+	struct h2_snd_range *ranges)
+{
+	long i;
+
+	if (count < 2)
+		return 0;
+	for (i = 0; i < count; i++)
+	{
+		if (candidates[i].name != candidates[0].name)
+			return 0;
+	}
+	return snd_ranges_told_apart(gestalt, &candidates[0].snd, ranges);
 }
 
 static long cap_index(long i, long count)
@@ -3536,7 +3618,7 @@ void h2_sounds_map_loaded(
 	static char extra_rows[2048];
 	long sound_name_count = 0;
 	unsigned long long opened_at, named_at;
-	long pending_count = 0, pending_permutation_count = 0, source_count = 0, pool_count = 0;
+	long pending_count = 0, pending_permutation_count = 0, source_count = 0, pool_count = 0, range_total = 0;
 	unsigned long long started = vita_host_time_us();
 	long row_index, row_count = 0, dat;
 	long applied = 0, missing_stand_in = 0, missing_h2 = 0, skipped_permutations = 0, auto_rows = 0;
@@ -4054,6 +4136,8 @@ void h2_sounds_map_loaded(
 		long n;
 		long candidate_count = 0;
 		long first_candidate_cache = NONE;
+		static long order[H2_SOUND_RANGE_PERMUTATIONS * H2_SOUND_PITCH_RANGES];
+		long order_count;
 		long permutation_cap;
 		long chosen;
 		int out_channels;
@@ -4194,6 +4278,7 @@ void h2_sounds_map_loaded(
 					continue;
 				}
 				pending_permutations[pending_permutation_count].source = (uint32_t)source;
+				pending_permutations[pending_permutation_count].gain_db = candidates[chosen].permutation.gain_db;
 				snprintf(pending_permutations[pending_permutation_count].name, sizeof(pending_permutations[0].name), "%s",
 					length > 28 ? bare_name + length - 28 : bare_name);
 				pending_permutation_count++;
@@ -4273,10 +4358,23 @@ void h2_sounds_map_loaded(
 			}
 			if (first_candidate_cache == NONE)
 			{
+				struct h2_snd_range only;
+
+				if (snd.range_count == 1 && h2_gestalt_range(caches.gestalt[which], snd.first_range, &only) && only.have_pitch)
+					p->natural_pitch_cents = only.natural_pitch_cents;
 				first_candidate_cache = which;
 				p->snd = snd;
 				p->have_playback = h2_gestalt_playback(caches.gestalt[which], snd.playback_index, &p->playback);
 				p->have_scale = h2_gestalt_scale(caches.gestalt[which], snd.scale_index, &p->scale);
+			}
+			/* ("1:", the first range's only, was for an engine before its
+			ranges were kept: they are now, all of them) */
+			if (first_only[n] && name_count == 1)
+			{
+				struct h2_snd_range told[H2_SOUND_PITCH_RANGES];
+
+				if (snd_ranges_told_apart(caches.gestalt[which], &snd, told))
+					first_only[n] = FALSE;
 			}
 			for (r = 0; r < snd.range_count && !(first_only[n] && r > 0); r++)
 			{
@@ -4292,6 +4390,8 @@ void h2_sounds_map_loaded(
 					{
 						candidates[candidate_count].which = which;
 						candidates[candidate_count].snd = snd;
+						candidates[candidate_count].name = (short)n;
+						candidates[candidate_count].range = (short)r;
 						candidate_count++;
 					}
 				}
@@ -4311,10 +4411,47 @@ void h2_sounds_map_loaded(
 		row_format(candidates, candidate_count, want_stereo, &out_channels, &out_rate);
 		p->out_channels = out_channels;
 		p->out_rate = out_rate;
-		permutation_cap = candidate_count < H2_SOUND_RANGE_PERMUTATIONS ? candidate_count : H2_SOUND_RANGE_PERMUTATIONS;
-		for (chosen = 0; chosen < permutation_cap; chosen++)
+		/* the permutations it keeps: at most H2_SOUND_RANGE_PERMUTATIONS of
+		them all, evenly; or, a sound kept in its pitch ranges, as many of
+		each range's */
+		p->range_count = row->kind != ROW_MUSIC && row->kind != ROW_VESSEL ?
+			pitch_ranges_kept(caches.gestalt[candidates[0].which], candidates, candidate_count, p->ranges) : 0;
+		order_count = 0;
+		if (p->range_count)
 		{
-			long c = cap_index(chosen, candidate_count);
+			long k;
+
+			for (k = 0; k < p->range_count; k++)
+			{
+				long in_range = 0, taken, t, c;
+
+				for (c = 0; c < candidate_count; c++)
+					in_range += candidates[c].range == k;
+				taken = in_range < H2_SOUND_RANGE_PERMUTATIONS ? in_range : H2_SOUND_RANGE_PERMUTATIONS;
+				for (t = 0; t < taken; t++)
+				{
+					long wanted = cap_index(t, in_range), seen = 0;
+
+					for (c = 0; c < candidate_count; c++)
+					{
+						if (candidates[c].range == k && seen++ == wanted)
+						{
+							order[order_count++] = c;
+							break;
+						}
+					}
+				}
+			}
+		}
+		else
+		{
+			permutation_cap = candidate_count < H2_SOUND_RANGE_PERMUTATIONS ? candidate_count : H2_SOUND_RANGE_PERMUTATIONS;
+			for (chosen = 0; chosen < permutation_cap; chosen++)
+				order[order_count++] = cap_index(chosen, candidate_count);
+		}
+		for (chosen = 0; chosen < order_count; chosen++)
+		{
+			long c = order[chosen];
 			long links = 1, link;   /* (one: a long permutation is chained by custom_edition_sounds.c) */
 			long source = source_add(sources, &source_count, pool, &pool_count, caches.gestalt[candidates[c].which],
 				&candidates[c].snd, &candidates[c].permutation, out_channels, out_rate,
@@ -4334,6 +4471,8 @@ void h2_sounds_map_loaded(
 			{
 				pending_permutations[pending_permutation_count].source = (uint32_t)(source + link);
 				pending_permutations[pending_permutation_count].link = (uint16_t)link;
+				pending_permutations[pending_permutation_count].gain_db = candidates[c].permutation.gain_db;
+				pending_permutations[pending_permutation_count].range = (uint16_t)(p->range_count ? candidates[c].range : 0);
 				if (row->kind == ROW_VESSEL || row->kind == ROW_MUSIC)
 				{
 					char const *bare_name = bare(row->h2);
@@ -4399,8 +4538,10 @@ void h2_sounds_map_loaded(
 	}
 
 	/* the block: the chunks, the sources (sorted), the ranges and permutations, the work */
+	for (row_index = 0; row_index < pending_count; row_index++)
+		range_total += pending[row_index].range_count > 1 ? pending[row_index].range_count : 1;
 	arena_bytes = (unsigned long)pool_count * sizeof(struct h2_sound_codec_chunk) + (unsigned long)source_count * sizeof(struct source) +
-		(unsigned long)pending_count * sizeof(struct sound_pitch_range) +
+		(unsigned long)range_total * sizeof(struct sound_pitch_range) +
 		(unsigned long)pending_permutation_count * sizeof(struct sound_permutation) +
 		(unsigned long)loop_plan_count * LOOP_TRACKS * sizeof(struct looping_sound_track) + 64;
 	/* (port: the level's memory window when it has room, else the C heap -
@@ -4425,7 +4566,7 @@ void h2_sounds_map_loaded(
 	{
 		struct sound_pitch_range *ranges = (struct sound_pitch_range *)(h2_sound_globals.arena + offset);
 		struct sound_permutation *permutations;
-		long i, j;
+		long i, j, range_next = 0;
 		uint32_t *remap = (uint32_t *)calloc((size_t)source_count + 1, sizeof(uint32_t));
 		struct sorted_source
 		{
@@ -4433,7 +4574,7 @@ void h2_sounds_map_loaded(
 			uint32_t original;
 		} *sorted = (struct sorted_source *)calloc((size_t)source_count + 1, sizeof(struct sorted_source));
 
-		offset += (unsigned long)pending_count * sizeof(struct sound_pitch_range);
+		offset += (unsigned long)range_total * sizeof(struct sound_pitch_range);
 		permutations = (struct sound_permutation *)(h2_sound_globals.arena + offset);
 		offset += (unsigned long)pending_permutation_count * sizeof(struct sound_permutation);
 		loop_tracks = (struct looping_sound_track *)(h2_sound_globals.arena + offset);
@@ -4467,13 +4608,14 @@ void h2_sounds_map_loaded(
 		free(sorted);
 
 		memset(always_spatialized, 0, sizeof(always_spatialized));
-		for (i = 0; i < pending_count; i++)
+		memset(gain_variance_quarter_db, 0, sizeof(gain_variance_quarter_db));
+		for (i = 0; i < pending_count; i++, range_next += pending[i - 1].range_count > 1 ? pending[i - 1].range_count : 1)
 		{
 			struct pending_sound *p = &pending[i];
 			struct sound_definition *d = (struct sound_definition *)tag_get(SOUND_DEFINITION_TAG, p->tag_index);
 			struct sound_pitch_range *template_range;
 			struct sound_permutation template_permutation;
-			struct sound_pitch_range *range = &ranges[i];
+			struct sound_pitch_range *range = &ranges[range_next];
 			uint32_t longest = 0, chain_bytes = 0;
 			float trim = rows[p->row].trim_db;
 			boolean chained = FALSE;
@@ -4516,7 +4658,10 @@ void h2_sounds_map_loaded(
 				memset(permutation->name, 0, sizeof(permutation->name));
 				strncpy(permutation->name, q->name, sizeof(permutation->name) - 1);
 				permutation->skip_fraction = 0.f;
-				permutation->gain = 1.f;
+				/* (its own gain, added to the sound's as the Xbox's Halo 2 adds
+				it; HALO_H2_SOUND_PERMUTATION_GAIN=0 leaves it out) */
+				permutation->gain = setting("HALO_H2_SOUND_PERMUTATION_GAIN", 1) && q->gain_db >= -64.f && q->gain_db <= 12.f ?
+					db_to_gain(q->gain_db) : 1.f;
 				permutation->compression = H2_SOUND_PERMUTATION_COMPRESSION;
 				/* (a chain's: its next link) */
 				permutation->next_permutation_index = j + 1 < p->permutation_count && q[1].link ? (short)q[1].place : NONE;
@@ -4542,8 +4687,52 @@ void h2_sounds_map_loaded(
 			}
 			range->permutations.count = p->permutation_count;
 			range->permutations.address = XBOX_ADDRESS(&permutations[p->permutation_first]);
+			/* (its pitch: the Halo 2 sound's, not the stand-in's - a Halo 1
+			range's natural pitch, played at its inverse, made the Ghost's
+			sounds 6 semitones low and the rocks' an octave) */
+			if (dump && template_range->playback_rate != 1.f)
+				platform_log("h2 sound: %s: the stand-in's playback rate %.3f, the Halo 2 sound's natural pitch %d cents",
+					tag_get_name(p->tag_index), template_range->playback_rate, (int)p->natural_pitch_cents);
+			if (setting("HALO_H2_SOUND_NATURAL_PITCH", 1))
+			{
+				range->natural_pitch = cents_to_ratio(p->natural_pitch_cents);
+				range->playback_rate = 1.f / range->natural_pitch;
+			}
 			d->pitch_ranges.count = 1;
 			d->pitch_ranges.address = XBOX_ADDRESS(range);
+			/* (a sound kept in its pitch ranges: each its own permutations, at
+			its own natural pitch, played for the pitches its bounds hold;
+			Halo 1's pitches are ratios where Halo 2's are cents) */
+			if (p->range_count > 1 && !chained)
+			{
+				long k, first = 0;
+
+				for (k = 0; k < p->range_count; k++)
+				{
+					struct sound_pitch_range *kept = &ranges[range_next + k];
+					long in_range = 0;
+
+					for (j = 0; j < p->permutation_count; j++)
+						in_range += pending_permutations[p->permutation_first + j].range == k;
+					if (k)
+						*kept = *range;
+					kept->natural_pitch = cents_to_ratio(p->ranges[k].natural_pitch_cents);
+					kept->bend_bounds.lower = cents_to_ratio(p->ranges[k].pitch_lower_cents);
+					kept->bend_bounds.upper = cents_to_ratio(p->ranges[k].pitch_upper_cents);
+					kept->playback_rate = 1.f / kept->natural_pitch;
+					kept->actual_permutation_count = (short)in_range;
+					kept->played_permutation_mask = 0;
+					kept->previous_permutation_index = NONE;
+					kept->forced_permutation_index = NONE;
+					kept->permutations.count = in_range;
+					kept->permutations.address = XBOX_ADDRESS(&permutations[p->permutation_first + first]);
+					first += in_range;
+					if (dump)
+						platform_log("h2 sound: %s: pitch range %ld: %ld permutations, natural %d cents, plays for %d..%d", tag_get_name(p->tag_index),
+							k, in_range, (int)p->ranges[k].natural_pitch_cents, (int)p->ranges[k].pitch_lower_cents, (int)p->ranges[k].pitch_upper_cents);
+				}
+				d->pitch_ranges.count = p->range_count;
+			}
 			d->sample_rate = p->out_rate == 44100 ? 1 : 0;
 			d->encoding = p->out_channels == 2 ? 1 : 0;
 			d->compression = 1;
@@ -4591,6 +4780,11 @@ void h2_sounds_map_loaded(
 				float lower_db = 0.f, upper_db = 0.f;
 				boolean mix = setting("HALO_H2_SOUND_MIX", 1) != 0;
 
+				gain_variance_quarter_db[p->tag_index & 0xffff] = (signed char)(pb && setting("HALO_H2_SOUND_RANDOM_GAIN", 1) &&
+					pb->gain_variance_db >= -24.f && pb->gain_variance_db <= 24.f ? (long)floorf(pb->gain_variance_db * 4.f + 0.5f) : 0);
+				if (dump && gain_variance_quarter_db[p->tag_index & 0xffff])
+					platform_log("h2 sound: %s: a random gain of 0..%.2f dB", tag_get_name(p->tag_index), pb->gain_variance_db);
+
 				if (mix && classes.read && p->snd.sound_class < SOUND_CLASS_COUNT)
 				{
 					lower_db = classes.gain_lower_db[p->snd.sound_class];
@@ -4623,6 +4817,15 @@ void h2_sounds_map_loaded(
 					d->skip_fraction = pb->skip_fraction > 0.f && pb->skip_fraction < 1.f ? pb->skip_fraction : 0.f;
 					d->zero_skip_fraction_modifier = 1.f;
 					d->one_skip_fraction_modifier = 1.f;
+					/* (the chance it is skipped: its playback record's skip
+					fraction times its scale's skip bounds, picked by its scale,
+					as the Xbox's Halo 2 has it) */
+					if (p->have_scale && p->scale.skip_lower >= 0.f && p->scale.skip_lower <= 1.f && p->scale.skip_upper >= 0.f &&
+						p->scale.skip_upper <= 1.f)
+					{
+						d->zero_skip_fraction_modifier = p->scale.skip_lower;
+						d->one_skip_fraction_modifier = p->scale.skip_upper;
+					}
 					if (pb->pitch_lower_cents || pb->pitch_upper_cents)
 					{
 						d->random_pitch_bounds.lower = cents_to_ratio(pb->pitch_lower_cents);
@@ -4649,6 +4852,19 @@ void h2_sounds_map_loaded(
 						p->have_scale ? p->scale.gain_lower_db : 0.f, p->have_scale ? p->scale.gain_upper_db : 0.f,
 						d->skip_fraction, p->have_scale ? p->scale.skip_lower : 0.f, p->have_scale ? p->scale.skip_upper : 0.f,
 						d->random_pitch_bounds.lower, d->random_pitch_bounds.upper, d->longest_permutation_length);
+				{
+					float low = 0.f, high = 0.f;
+
+					for (j = 0; j < p->permutation_count; j++)
+					{
+						float g = pending_permutations[p->permutation_first + j].gain_db;
+
+						low = j == 0 || g < low ? g : low;
+						high = j == 0 || g > high ? g : high;
+					}
+					if (low != 0.f || high != 0.f)
+						platform_log("h2 sound: %s: its permutations' own gains %.0f..%.0f dB", tag_get_name(p->tag_index), low, high);
+				}
 			}
 		}
 	}
@@ -5822,7 +6038,7 @@ long h2_sound_voice_play(
 			memset(p->name, 0, sizeof(p->name));
 			strncpy(p->name, length > 28 ? bare_name + length - 28 : bare_name, sizeof(p->name) - 1);
 			p->skip_fraction = 0.f;
-			p->gain = 1.f;
+			p->gain = permutation.gain_db >= -64.f && permutation.gain_db <= 12.f ? db_to_gain(permutation.gain_db) : 1.f;
 			p->compression = H2_SOUND_PERMUTATION_COMPRESSION;
 			p->next_permutation_index = NONE;
 			p->sample_buffer_size = made[0].adpcm_bytes;
