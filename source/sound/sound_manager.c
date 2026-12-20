@@ -759,6 +759,21 @@ static struct sound_manager_globals sound_manager_globals = { 0 };
 boolean debug_sound;
 boolean debug_sound_channels;
 
+#ifdef HALO_HALO2
+/* (port, Halo 2 mode: set while a Halo 2 level's sounds are loaded
+(h2_sound.c): a sound's channel is given the sound's maximum distance, for
+Halo 2's distance falloff (dsound_sdl.c), not Halo 1's none) */
+boolean sound_distance_falloff_halo2;
+/* (port, Halo 2 mode: set while a Halo 2 level's sounds are loaded
+(h2_sound.c): its mono 44.1 kHz Xbox ADPCM sounds play on the mono 44 kHz
+channels, as the Xbox's Halo 2 played them; otherwise those channels are
+never used, and a mono 44 kHz sound is turned away as Halo 1 turns it) */
+boolean sound_mono_44k_enabled;
+/* (and its stereo sounds: placed in the world on the stereo 3D channels,
+played unplaced (a local player's own: h2_sound_local) on the stereo ones) */
+boolean sound_stereo_3d_enabled;
+#endif
+
 /* ---------- public code */
 
 boolean sound_valid_for_channel(
@@ -790,6 +805,22 @@ boolean sound_valid_for_channel(
 	{
 		valid = FALSE;
 	}
+
+#ifdef HALO_HALO2
+	if (!sound_mono_44k_enabled &&
+		!TEST_FLAG(channel_type_flags, _sound_channel_stereo_bit) &&
+		TEST_FLAG(channel_type_flags, _sound_channel_44k_bit))
+	{
+		valid = FALSE;
+	}
+	if (TEST_FLAG(channel_type_flags, _sound_channel_stereo_bit) &&
+		(sound_stereo_3d_enabled ?
+			!TEST_FLAG(channel_type_flags, _sound_channel_3d_bit) != (spatialization_mode == _sound_spatialization_mode_none) :
+			TEST_FLAG(channel_type_flags, _sound_channel_3d_bit)))
+	{
+		valid = FALSE;
+	}
+#endif
 
 	if (!TEST_FLAG(channel_type_flags, _sound_channel_stereo_bit) &&
 		!TEST_FLAG(channel_type_flags, _sound_channel_3d_bit) !=
@@ -2475,6 +2506,13 @@ static void update_channel_for_impulse_sound(
 		properties.minimum_distance = sound_definition_get_minimum_distance(
 			sound->definition_index);
 		properties.maximum_distance = FLT_MAX;
+#ifdef HALO_HALO2
+		if (sound_distance_falloff_halo2)
+		{
+			properties.maximum_distance = sound_definition_get_maximum_distance(
+				sound->definition_index);
+		}
+#endif
 		properties.cone_inside_angle = definition->inner_cone_angle;
 		properties.cone_outside_angle = definition->outer_cone_angle;
 		properties.cone_outside_gain = definition->outer_cone_gain;
@@ -2640,6 +2678,10 @@ long sound_new_impulse(
 #endif
 			((definition->encoding == _sound_encoding_mono &&
 				definition->sample_rate == 0) ||
+#ifdef HALO_HALO2
+				(definition->encoding == _sound_encoding_mono && sound_mono_44k_enabled &&
+					definition->compression == _sound_compression_xbox_adpcm) ||
+#endif
 				definition->encoding == _sound_encoding_stereo))
 		{
 			if (source->scale != 0.f || definition->zero_gain_modifier != 0.f)
@@ -2689,6 +2731,20 @@ long sound_new_impulse(
 									sound->flags = 0;
 									sound->source_identifier = source_identifier;
 									sound->source = *source;
+#ifdef HALO_HALO2
+									/* (port, Halo 2 mode: a Halo 2 sound's random
+									gain, each time it plays: h2_sound.c) */
+									{
+										extern real h2_sound_random_gain_variance(long definition_index);
+										real variance_db = h2_sound_random_gain_variance(definition_index);
+
+										if (variance_db != 0.f)
+										{
+											sound->source.gain *= (real)pow(10.0,
+												real_seed_random_range(get_global_local_random_seed_address(), 0.f, variance_db) / 20.0);
+										}
+									}
+#endif
 									sound->track_proc = track_proc;
 
 									if (track_proc)
@@ -3102,6 +3158,13 @@ static void update_channel_for_looping_sound(
 	properties.minimum_distance = sound_definition_get_minimum_distance(
 		sound->definition_index);
 	properties.maximum_distance = FLT_MAX;
+#ifdef HALO_HALO2
+	if (sound_distance_falloff_halo2)
+	{
+		properties.maximum_distance = sound_definition_get_maximum_distance(
+			sound->definition_index);
+	}
+#endif
 	properties.cone_inside_angle = definition->inner_cone_angle;
 	properties.cone_outside_angle = definition->outer_cone_angle;
 	properties.cone_outside_gain = definition->outer_cone_gain;

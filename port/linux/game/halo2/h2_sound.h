@@ -42,6 +42,8 @@ enum
 	H2_SOUND_OUTPUT_RATE = 22050,
 	/* the most permutations a pitch range gets (the played mask is 32 bits) */
 	H2_SOUND_RANGE_PERMUTATIONS = 32,
+	/* the most pitch ranges a sound keeps (more: one range of them all) */
+	H2_SOUND_PITCH_RANGES = 8,
 	/* the events of a machine (h2_sound_machine_event) */
 	H2_SOUND_MACHINE_OPEN = 1,
 	H2_SOUND_MACHINE_OPENED,
@@ -106,6 +108,9 @@ long h2_sound_looping(
 /* (h2_menu.c) the main menu's music, its looping sound tag (its in, then
 its loop); NONE where the main menu's level has none */
 long h2_sound_menu_music(void);
+/* whether a sound on an object plays unplaced: a local player's own, in
+first or third person (h2_sound.c) */
+boolean h2_sound_local(long definition_index, long object_index);
 /* (h2_scripts.c, h2_ai.c) the length in ticks of a script sound or a
 mission dialogue line, carried or not (the longest permutation, from the
 level's gestalt at load - Halo 2's sound_impulse_language_time knows every
