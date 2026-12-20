@@ -5114,6 +5114,8 @@ and Escape the screen's own) */
 /* (at this engine's menus, a code joined from Halo 2's: its lookup failed -
 "no game has code ..." - its join let go and Halo 2's menu again, the
 error dialog over Xbox Live saying why) */
+static short h2_menu_client_state(void);
+
 static void h2_menu_code_watch(void)
 {
 	char status[256];
@@ -5134,7 +5136,8 @@ static void h2_menu_code_watch(void)
 		lost = p2p_lobby_join_state() == P2P_LOBBY_JOIN_GONE;
 	/* (reached: Halo 2's lobby; or a minute and a half with no answer and
 	no host reached - Online never connected -) */
-	if (h2_menu.lobby)
+	/* (and a game in progress joined at once: its client in the game) */
+	if (h2_menu.lobby || h2_menu_client_state() >= 2)
 	{
 		h2_menu_keyboard.looking_up = FALSE;
 		return;
@@ -7140,7 +7143,7 @@ void h2_menu_main_menu_update(void)
 	{
 		static unsigned long stuck_since;
 
-		if (h2_menu.asked && !h2_menu.outside_join && halo2_mode_game() == 2 && h2_menu_wanted() && main_menu_is_active() && game_in_progress() &&
+		if (h2_menu.asked && !h2_menu.outside_join && !h2_menu_keyboard.looking_up && halo2_mode_game() == 2 && h2_menu_wanted() && main_menu_is_active() && game_in_progress() &&
 			!h2_menu_scene() && !h2_menu_lobby_shown() && !h2_menu.lobby &&
 			/* (a game asked for that never came: no level of its, no network
 			game - Xbox Live's join refused) */
