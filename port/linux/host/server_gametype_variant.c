@@ -254,6 +254,23 @@ long server_gametype_variant_value(
 	return 0;
 }
 
+#ifdef HALO_HALO2
+/* Halo 2 mode's Juggernaut, which has no name in
+game_engine_get_variant_by_name: the engine's own built-in, as the network
+test's host builds it */
+void server_builtin_variant_halo2(
+	struct game_variant *variant,
+	const char *name)
+{
+	if (!strcmp(name, "juggernaut"))
+	{
+		struct game_variant *build_game_variant_juggernaut(struct game_variant *variant);
+
+		build_game_variant_juggernaut(variant);
+	}
+}
+#endif
+
 void server_gametype_variant_build(
 	struct server_gametype const *gametype,
 	struct game_variant *variant,
@@ -265,14 +282,7 @@ void server_gametype_variant_build(
 		base = 0;
 	game_engine_get_variant_by_name(variant, server_builtins[base].name);
 #ifdef HALO_HALO2
-	/* (Juggernaut has no name in game_engine_get_variant_by_name: the
-	engine's own built-in, as the network test's host builds it) */
-	if (!strcmp(server_builtins[base].name, "juggernaut"))
-	{
-		struct game_variant *build_game_variant_juggernaut(struct game_variant *variant);
-
-		build_game_variant_juggernaut(variant);
-	}
+	server_builtin_variant_halo2(variant, server_builtins[base].name);
 #endif
 	game_variant_options_default(variant, options);
 	server_gametype_variant_apply(gametype, variant, options);

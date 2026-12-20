@@ -578,6 +578,9 @@ boolean server_gametype_resolve(
 		long mode_builtin = game_mode_builtin_named(name);
 
 		game_engine_get_variant_by_name(variant, name);
+#ifdef HALO_HALO2
+		server_builtin_variant_halo2(variant, name);
+#endif
 		if (mode_builtin != NONE)
 			game_mode_builtin_options(mode_builtin, variant, options, server_gametype_resolved_mode_bytes);
 		else
