@@ -3,8 +3,10 @@
 A row: the stand-in sound's tag name (the Custom Edition sound of the globals' pack the level carries), the
 Halo 2 sound tags that replace it (names without their "sound" folder's extension, as the maps spell
 them, '|' apart: their permutations are taken together, at most 32 evenly; a name that begins "1:" gives only
-the first pitch range's, for the engine loops, whose ranges are engine speeds), and a trim in dB added to the
-gain Halo 2 sets (0 where none is needed). A row whose stand-in the level does not have is left alone (a
+the first pitch range's, for the engine loops, whose ranges are engine speeds; a name that begins "?:" is
+taken only when no name before it is in the maps), and a trim in dB added to the
+gain Halo 2 sets (0 where none is needed). H2_SOUND_SILENT names a stand-in Halo 2 has no sound for: it is
+kept silent on a Halo 2 level. A row whose stand-in the level does not have is left alone (a
 branch with its own weapon tags adds rows for them), and a stand-in with no row stays the Custom Edition
 sound. docs/h2_sound_table.md is this table for reading. */
 
@@ -51,7 +53,7 @@ H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_anims\\sniper_melee", "weapons\\sniper
 H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_anims\\sniper_posing", "weapons\\sniper_rifle\\sniper_posing", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_pickup_ammo\\sniper_ammo", "weapons\\sniper_rifle\\sniper_ammo", 0.0f)
 /* weapons: plasma rifle */
-H2_SOUND_ROW("sound\\sfx\\weapons\\plasma rifle\\fire", "weapons\\plasma_rifle\\plasma_rifle_fire|weapons\\plasma_rifle\\plas_rifle_fire", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\weapons\\plasma rifle\\fire", "weapons\\plasma_rifle\\plas_rifle_fire", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\weapons\\plasma rifle\\overheat", "weapons\\plasma_rifle\\plasrifle_overheat", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\weapons\\plasma rifle\\plasmahit", "weapons\\plasma_rifle\\plasma_hit", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_anims\\plasrifle_overheat", "weapons\\plasma_rifle\\plasrifle_overheat", 0.0f)
@@ -107,7 +109,7 @@ H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_anims\\flag_melee", "weapons\\flag\\fl
 H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_anims\\ball_ready", "weapons\\ball\\ball_ready", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_anims\\ball_posing", "weapons\\ball\\ball_posing_var0|weapons\\ball\\ball_posing_var1", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_anims\\ball_melee", "weapons\\ball\\ball_melee_var1|weapons\\ball\\ball_melee_var2|weapons\\ball\\ball_melee_var3", 0.0f)
-H2_SOUND_ROW("sound\\sfx\\weapons\\chaingun\\fire", "weapons\\chain_gun\\warthog_gun", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\weapons\\chaingun\\fire", "weapons\\chain_gun\\fire", 0.0f)
 /* bullets: impacts and ricochets (material effects of the stand-in weapons) */
 H2_SOUND_ROW("sound\\sfx\\impulse\\material_effects\\impacts_dirt", "weapons\\impacts_riccs\\bullet_impact_dirt", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\material_effects\\impacts_concrete", "weapons\\impacts_riccs\\bullet_impact_stone", 0.0f)
@@ -137,7 +139,7 @@ H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\lrgrocks", "materials\\hard\\terrain
 H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\dirt_burst", "materials\\tough\\terrain_dirt\\dirt_burst", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\water_burst", "materials\\liquid\\water_burst", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\med_splash", "materials\\liquid\\water_med", 0.0f)
-H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\metal_chips", "materials\\hard\\metal_thin\\metal_thin_small_panel_particles", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\metal_chips", "materials\\hard\\metal_thin\\metal_thin_small_panel_particles|?:materials\\hard\\metal_thin\\metal_thin_small", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\metal_chip_med", "materials\\hard\\metal_thick\\metal_thick_small", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\blood_splatters", "materials\\particles\\blood_splats", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\shellcasings\\single_shell_dirt", "materials\\particles\\shell_casings\\dirt\\308", 0.0f)
@@ -161,6 +163,15 @@ H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\melee_impact_fleshy", "materials\\soft
 H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\melee_armor", "materials\\hard\\metal_thick\\metal_thick_small", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\melee_water", "materials\\liquid\\water_small", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\melee_grass", "materials\\tough\\terrain_grass\\grass_small", 0.0f)
+/* melee: the weapon's own hit (Halo 2 has one for human weapons and one for Covenant) */
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\assault_impact", "materials\\hard\\metal_thin\\human_weap_melee", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\pistol_impact", "materials\\hard\\metal_thin\\human_weap_melee", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\shotgun_impact", "materials\\hard\\metal_thin\\human_weap_melee", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\rlauncher_impact", "materials\\hard\\metal_thin\\human_weap_melee", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\flame_impact", "materials\\hard\\metal_thin\\human_weap_melee", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\plasma_impact", "materials\\hard\\metal_thin\\cov_weap_melee", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\needle_impact", "materials\\hard\\metal_thin\\cov_weap_melee", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\melee_snow", "materials\\soft\\terrain_snow\\snow_small", 0.0f)
 /* vehicles */
 H2_SOUND_ROW("sound\\sfx\\vehicles\\warthog_engine_start", "1:vehicles\\warthog\\new_warthog_left\\track1\\in", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\vehicles\\warthog_engine", "1:vehicles\\warthog\\new_warthog_left\\track1\\loop", 0.0f)
@@ -223,6 +234,14 @@ H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\grass\\run", "characters\\
 H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\grass\\shuffle", "characters\\footsteps\\chief\\grass\\shuffle", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\grass\\jump", "characters\\footsteps\\chief\\grass\\jump_land", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\jump\\genericjump", "characters\\footsteps\\chief\\dirt\\jump", 0.0f)
+/* snow */
+H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\snow\\walk", "characters\\footsteps\\chief\\snow\\walk", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\snow\\run", "characters\\footsteps\\chief\\snow\\run", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\snow\\shuffle", "characters\\footsteps\\chief\\snow\\shuffle", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\snow\\jump", "characters\\footsteps\\chief\\snow\\jump", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\snow\\jump_up", "characters\\footsteps\\chief\\snow\\jump", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\material_effects\\impacts_snow", "materials\\soft\\terrain_snow\\snow_small", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\snow_hits", "materials\\soft\\terrain_snow\\snow_small", 0.0f)
 /* body falls, vehicle seats */
 H2_SOUND_ROW("sound\\sfx\\impulse\\bodyfalls\\marines\\general", "characters\\bodyfalls\\generic_non_havok|characters\\bodyfalls\\soft_non_havok|characters\\bodyfalls\\bodythud", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\bodyfalls\\marines\\skillfrontgut", "characters\\bodyfalls\\bodythud", 0.0f)
@@ -239,6 +258,14 @@ H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\b_driver_enter", "charact
 H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\b_driver_exit", "characters\\masterchief\\mc_banshee_exit", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\scorpion_driver_enter", "characters\\masterchief\\mc_scorpion_d_enter", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\scorpion_driver_exit", "characters\\masterchief\\mc_scorpion_d_exit", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\p_rider_rf_enter", "characters\\masterchief\\mc_warthog_p_enter", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\p_rider_rf_exit", "characters\\masterchief\\mc_warthog_p_exit", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\p_rider_lf_enter", "characters\\masterchief\\mc_warthog_p_enter", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\p_rider_lf_exit", "characters\\masterchief\\mc_warthog_p_exit", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\gt_gunner_enter", "characters\\masterchief\\mc_stationary_turret", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\gt_gunner_exit", "characters\\masterchief\\mc_stationarty_turret_exit", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\wraith_driver_enter", "characters\\masterchief\\mc_wraith_d_enter", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\wraith_driver_exit", "characters\\masterchief\\mc_wraith_d_exit", 0.0f)
 /* the player: shields, pickups, deaths and pain */
 H2_SOUND_ROW("sound\\sfx\\ui\\shield_hit", "ui\\shield_hit", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\ui\\shield_charge", "ui\\shield_charge\\charge\\loop", 0.0f)
@@ -248,6 +275,13 @@ H2_SOUND_ROW("sound\\sfx\\ui\\pickup_health", "ui\\pickup_health", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\ui\\pickup_invis", "ui\\powerup_invis", 0.0f)
 H2_SOUND_ROW("sound\\dialog\\chief\\deathquiet", "dialog\\combat\\masterchief\\death|dialog\\combat\\masterchief\\pain", 0.0f)
 H2_SOUND_ROW("sound\\dialog\\chief\\deathviolent", "dialog\\combat\\masterchief\\fall_death|dialog\\combat\\masterchief\\death", 0.0f)
+/* Halo 1 sounds Halo 2 has none for: the health heartbeat (Halo 2 has no health meter), the overshield's pickup
+(Halo 2's overshield has no pickup sound) */
+H2_SOUND_SILENT("sound\\sfx\\ui\\health_low_heart")
+H2_SOUND_SILENT("sound\\sfx\\ui\\pickup_dbl_shield")
+/* (and the magnum's posing and the Warthog's suspension, which Halo 2 gives no sound) */
+H2_SOUND_SILENT("sound\\sfx\\weapons\\weapon_anims\\pistol_posing")
+H2_SOUND_SILENT("sound\\sfx\\impulse\\impacts\\warthog_suspension")
 /* UI and game tones (Halo 2's game_sfx) */
 H2_SOUND_ROW("sound\\sfx\\ui\\countdown_for_respawn", "game_sfx\\multiplayer\\countdown_for_respawn", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\ui\\countdown_timer", "game_sfx\\multiplayer\\countdown_timer", 0.0f)
