@@ -3381,6 +3381,9 @@ void launcher_title_return(void)
 		return;
 	snprintf(mode, sizeof(mode), "%s", back);
 	unsetenv("HALO_TITLE_RETURN");
+	/* (the copy started again knows it came back: an automated test's
+	browse:join picks no game again) */
+	setenv("HALO_TITLE_RETURNED", "1", 1);
 	unsetenv("HALO_TITLE_JOIN");
 	unsetenv("HALO_CONNECT");
 	if (!strcmp(mode, "vanilla"))

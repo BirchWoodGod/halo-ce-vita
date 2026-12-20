@@ -427,6 +427,11 @@ preview (_join_screen_connecting or _join_screen_downloading, its start) */
 	char password_name[64];
 	char password_text[PASSWORD_LENGTH + 1];
 	unsigned long password_time;
+	/* another title's game picked: the game starts again in its mode once
+	the line saying so has been up a moment (switch_follow) */
+	int switch_title;
+	char switch_link[16 + BROWSER_INVITE_LENGTH];
+	unsigned long switch_time;
 } browser_screen;
 
 /* ---------- private code */
@@ -565,7 +570,7 @@ static char const *game_map_display_name(
 {
 	/* (another title's game: its map as that game names it, and the title,
 	"Zanzibar - Halo 2 (Beta)") */
-	if (game->title == TITLE_HALO2)
+	if (game->title == TITLE_HALO2 || game->title == TITLE_HALO3)
 	{
 		char file[BROWSER_MAP_LENGTH];
 		char const *last = strrchr(game->map, '\\');
@@ -573,7 +578,8 @@ static char const *game_map_display_name(
 		snprintf(file, sizeof(file), "%s", last ? last + 1 : game->map);
 		if (strchr(file, '@'))
 			*strchr(file, '@') = 0;
-		snprintf(text, (size_t)size, "%s - Halo 2 (Beta)", halo2_mode_map_title(file));
+		snprintf(text, (size_t)size, "%s - %s", halo2_mode_title_map_title(game->title, file),
+			halo2_mode_title_name(game->title));
 		return text;
 	}
 	if (map_family(game->map) == _map_family_pack && game->map_title[0])
@@ -1790,13 +1796,23 @@ static void join_selected(
 
 		if (game->locked)
 		{
-			set_status("Pick Halo 2 (Beta) in the setup screen to join a game with a password.");
+			char line[96];
+
+			snprintf(line, sizeof(line), "Pick %s in the setup screen to join a game with a password.",
+				halo2_mode_title_name(game->title));
+			set_status(line);
 			return;
 		}
 		snprintf(link, sizeof(link), "halo://join/%s", game->invite);
-		set_status("Starting Halo 2 (Beta)...");
-		if (!halo2_mode_switch_to_title(game->title, link, 0))
-			set_status("Could not start Halo 2 (Beta).");
+		{
+			char line[64];
+
+			snprintf(line, sizeof(line), "Restarting in %s...", game->title == TITLE_HALO3 ? "Halo 3" : "Halo 2");
+			set_status(line);
+		}
+		browser_screen.switch_title = game->title;
+		snprintf(browser_screen.switch_link, sizeof(browser_screen.switch_link), "%s", link);
+		browser_screen.switch_time = system_milliseconds();
 		return;
 	}
 	if (game_type_blocker(game))
@@ -3253,12 +3269,28 @@ void browser_screen_debug_workshop_offer(
 	}
 }
 
+/* (another title's game picked: the restart, once "Restarting in Halo 2..."
+has been seen) */
+static void switch_follow(
+	void)
+{
+	enum { SWITCH_LINE_MILLISECONDS = 900 };
+
+	if (!browser_screen.switch_title || system_milliseconds() - browser_screen.switch_time < SWITCH_LINE_MILLISECONDS)
+		return;
+	if (!halo2_mode_switch_to_title(browser_screen.switch_title, browser_screen.switch_link, 0))
+		set_status(browser_screen.switch_title == TITLE_HALO3 ? "Could not restart in Halo 3." :
+			"Could not restart in Halo 2.");
+	browser_screen.switch_title = 0;
+}
+
 void browser_screen_process(
 	void)
 {
 
 	struct event_record event;
 
+	switch_follow();
 	fetch_games();
 	if (browser_screen.join_preview)
 	{

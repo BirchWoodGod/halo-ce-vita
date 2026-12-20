@@ -36,6 +36,8 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "math/real_math.h"
 #include "game/players.h"
 #include "objects/objects.h"
+#include "saved games/player_profile.h"
+#include "interface/player_ui.h"
 #include "memory/data.h"
 #include <math.h>
 #endif
@@ -751,27 +753,27 @@ boolean halo2_mode_map_installed(
 #endif
 }
 
-/* whether map_name is one of Halo 2's (game 2) or Halo 3's (game 3)
-multiplayer maps among the player's files, whichever game this copy plays now
-(the game list's Halo 2 games: titles.c; a Halo 3 mode server's playlist) */
-static boolean halo2_mode_files_multiplayer_map(
-	char const *map_name,
-	int game)
+/* whether map_name is one of a title's (2: Halo 2, 3: Halo 3) multiplayer
+maps in the player's files of that title, whichever game this copy plays now
+(the game list's games: titles.c; a Halo 3 mode server's playlist) */
+static boolean halo2_mode_title_files_multiplayer_map(
+	int title,
+	char const *map_name)
 {
 #ifdef HALO_HALO2
 	char const *name;
 	char path[300], file[64];
 	struct map_loader_entry entry;
 
-	if (!(game == 3 ? halo3_files_folder(NULL, 1024) : halo2_files_folder(NULL, 1024)) ||
+	if (!(title == 3 ? halo3_files_folder(NULL, 1024) : halo2_files_folder(NULL, 1024)) ||
 		!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
-		snprintf(path, sizeof(path), "%s%s.map", game == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH, name) >=
-			(int)sizeof(path) ||
+		snprintf(path, sizeof(path), "%s%s.map", title == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH,
+			name) >= (int)sizeof(path) ||
 		!map_loader_for_file(path, &entry))
 	{
 		return FALSE;
 	}
-	if (game == 3)
+	if (title == 3)
 	{
 		/* (Halo 3's multiplayer levels are under levels\multi; its campaign's
 		under levels\solo, its front end's under levels\ui) */
@@ -780,13 +782,15 @@ static boolean halo2_mode_files_multiplayer_map(
 		return entry.scenario[0] && strstr(entry.scenario, "\\multi\\") != NULL;
 	}
 	if (entry.format != _map_format_halo2_mcc && entry.format != _map_format_halo2_xbox)
+	{
 		return FALSE;
+	}
 	/* (a campaign level's scenario is under scenarios\solo; the shared maps
 	hold none) */
 	return entry.scenario[0] && !strstr(entry.scenario, "\\solo\\");
 #else
+	(void)title;
 	(void)map_name;
-	(void)game;
 	return FALSE;
 #endif
 }
@@ -796,18 +800,19 @@ boolean halo2_mode_multiplayer_map(
 {
 	int game = halo2_mode_game();
 
-	return (game == 2 || game == 3) && halo2_mode_files_multiplayer_map(map_name, game);
+	return (game == 2 || game == 3) && halo2_mode_title_files_multiplayer_map(game, map_name);
 }
 
 int halo2_mode_title_of_map(
 	char const *map_name)
 {
-	/* (a copy in Halo 3 mode: Halo 3's multiplayer maps, its own title's;
-	one map name both games have - zanzibar - is taken as this copy's own
-	title's: a copy of another title asks Halo 2's files first) */
+	/* (a map of both, zanzibar, is this copy's own title's in Halo 3 mode,
+	else Halo 2's) */
 	if (halo2_mode_game() == 3)
-		return halo2_mode_files_multiplayer_map(map_name, 3) ? 3 : 0;
-	return halo2_mode_files_multiplayer_map(map_name, 2) ? 2 : 0;
+		return halo2_mode_title_files_multiplayer_map(3, map_name) ? 3 :
+			halo2_mode_title_files_multiplayer_map(2, map_name) ? 2 : 0;
+	return halo2_mode_title_files_multiplayer_map(2, map_name) ? 2 :
+		halo2_mode_title_files_multiplayer_map(3, map_name) ? 3 : 0;
 }
 
 void halo2_mode_map_loaded(
@@ -840,6 +845,42 @@ static struct
 	{ "06a_sentinelwalls", "Sacred Icon" }, { "06b_floodzone", "Quarantine Zone" }, { "07a_highcharity", "Gravemind" },
 	{ "07b_forerunnership", "High Charity" }, { "08a_deltacliffs", "Uprising" }, { "08b_deltacontrol", "The Great Journey" },
 };
+
+/* Halo 3's multiplayer maps as its menus name them, by file */
+static struct
+{
+	char const *file;
+	char const *title;
+} const halo2_mode_halo3_titles[] =
+{
+	{ "riverworld", "Valhalla" }, { "cyberdyne", "The Pit" }, { "construct", "Construct" },
+	{ "guardian", "Guardian" }, { "isolation", "Isolation" }, { "salvation", "Epitaph" },
+	{ "snowbound", "Snowbound" }, { "chill", "Narrows" }, { "deadlock", "High Ground" },
+	{ "shrine", "Sandtrap" }, { "zanzibar", "Last Resort" },
+};
+
+/* a listed game's map as its title's menus name it: Halo 3's (3) or Halo
+2's (else), by file; a map not known is named by its file */
+char const *halo2_mode_title_map_title(
+	int title,
+	char const *file)
+{
+	size_t index;
+
+	if (title != 3)
+		return halo2_mode_map_title(file);
+	for (index = 0; file && index < sizeof(halo2_mode_halo3_titles) / sizeof(*halo2_mode_halo3_titles); index++)
+		if (!_stricmp(halo2_mode_halo3_titles[index].file, file))
+			return halo2_mode_halo3_titles[index].title;
+	return file;
+}
+
+/* a title's name in the game list and its lines: "Halo 2 (Beta)" */
+char const *halo2_mode_title_name(
+	int title)
+{
+	return title == 3 ? "Halo 3 (Beta)" : "Halo 2 (Beta)";
+}
 
 char const *halo2_mode_map_title(
 	char const *file)
@@ -1415,7 +1456,7 @@ int halo2_mode_title_playable(
 	int title)
 {
 #ifdef HALO_HALO2
-	return title == 2 && halo2_files_folder(NULL, 1024);
+	return (title == 2 && halo2_files_folder(NULL, 1024)) || (title == 3 && halo3_files_folder(NULL, 1024));
 #else
 	(void)title;
 	return FALSE;
@@ -1436,7 +1477,7 @@ boolean halo2_mode_switch_to_title(
 #if defined(HALO_HALO2) && !defined(HALO_SERVER)
 	char text[24];
 
-	if (!halo2_mode_title_playable(title) || title == (halo2_mode_game() == 2 ? 2 : 0))
+	if (!halo2_mode_title_playable(title) || title == halo2_mode_game())
 		return FALSE;
 	text[0] = 0;
 	if (address)
@@ -1444,7 +1485,8 @@ boolean halo2_mode_switch_to_title(
 		snprintf(text, sizeof(text), "%lu.%lu.%lu.%lu", (address >> 24) & 0xFF, (address >> 16) & 0xFF,
 			(address >> 8) & 0xFF, address & 0xFF);
 	}
-	return launcher_switch_title(HALO2_MODE_PACK_ID, link, text[0] ? text : NULL) != 0;
+	return launcher_switch_title(title == 3 ? HALO3_MODE_PACK_ID : HALO2_MODE_PACK_ID, link,
+		text[0] ? text : NULL) != 0;
 #else
 	(void)title;
 	(void)link;
@@ -1457,15 +1499,38 @@ boolean halo2_mode_switch_to_title(
 /* (each pass of the main loop) a copy started for another title's game:
 back to the mode it came from once the player is at the menus after that
 game, or when no game was joined in JOIN_WAIT seconds */
+/* (the question after the game: A starts the game again in the mode it came
+from, B stays in this one) */
+static void halo2_mode_switch_answer(
+	boolean yes)
+{
+#if !defined(HALO_SERVER)
+	if (yes)
+	{
+		launcher_title_return();
+		return;
+	}
+	int unsetenv(char const *name);
+
+	platform_log("halo2: staying in Halo 2 mode after the game list's game");
+	unsetenv("HALO_TITLE_RETURN");
+#else
+	(void)yes;
+#endif
+}
+
 static void halo2_mode_switch_update(
 	void)
 {
 #if !defined(HALO_SERVER)
-	enum { JOIN_WAIT = 90000 };
+	enum { JOIN_WAIT = 90000, TEST_ANSWER_WAIT = 4000 };
 	extern boolean main_menu_is_active(void);
 	extern boolean game_in_progress(void);
 	unsigned long system_milliseconds(void);
+	void invite_prompt_ask(char const *title, char const *question, char const *detail,
+		void (*answer_function)(boolean yes));
 	static boolean played;
+	static boolean asked;
 	static unsigned long menu_since;
 
 	if (!launcher_title_switched() || !halo2_mode_active())
@@ -1480,21 +1545,70 @@ static void halo2_mode_switch_update(
 		return;
 	if (!menu_since)
 		menu_since = system_milliseconds();
-	if (played || global_network_game_client_get() == NULL && system_milliseconds() - menu_since > JOIN_WAIT)
+	/* (back at the menus after the game: asked once whether to go back) */
+	if (played && !asked)
 	{
-		if (!played)
-			platform_log("halo2: no game joined for the game list's pick: going back");
+		asked = TRUE;
+		platform_log("halo2: the game list's game is over: asking whether to go back");
+		invite_prompt_ask(halo2_mode_game() == 3 ? "HALO 3 (BETA)" : "HALO 2 (BETA)", "Back to Halo?", "The game restarts in Halo.", halo2_mode_switch_answer);
+		return;
+	}
+	/* (tests: the network test answers yes after a moment) */
+	if (played && asked && getenv("HALO_NETWORK_TEST") && getenv("HALO_NETWORK_TEST")[0] &&
+		system_milliseconds() - menu_since > TEST_ANSWER_WAIT)
+	{
+		platform_log("halo2: the network test answers: back");
+		launcher_title_return();
+		return;
+	}
+	if (!played && global_network_game_client_get() == NULL && system_milliseconds() - menu_since > JOIN_WAIT)
+	{
+		platform_log("halo2: no game joined for the game list's pick: going back");
 		launcher_title_return();
 	}
 #endif
 }
 #endif
 
+/* (network_client_manager.c, HALO2_HOOK_JOIN_PROFILE) Halo 2 mode's menus
+choose no Halo profile for the first player: a join asked for with the one
+its appearance belongs to, and with the game's colour nearest the
+appearance's primary when the profile leaves its colour random - so the
+host gives the player the armour chosen in Halo 2's menus */
+void halo2_mode_join_profile(short local_player_index, struct player_profile *profile)
+{
+#ifdef HALO_HALO2
+	long player_models_first_profile(void);
+	short h2_emblem_profile_classic_color(long profile_index);
+	long first;
+
+	if (local_player_index != 0 || halo2_mode_game() != 2 || player_ui_get_active_player_profile_index(0) != NONE)
+		return;
+	first = player_models_first_profile();
+	if (first == NONE || !player_profile_get(first, profile))
+		return;
+	if (profile->primary_color_index == NONE)
+		profile->primary_color_index = h2_emblem_profile_classic_color(first);
+	platform_log("halo2: a join with profile %ld, colour %d", first, (int)profile->primary_color_index);
+#else
+	(void)local_player_index;
+	(void)profile;
+#endif
+}
+
 void halo2_mode_menu_update(void)
 {
 #ifdef HALO_HALO2
 	halo2_mode_switch_update();
 	halo2_mode_view_hold();
+	/* (each pass: every player's armour colours and emblem, the settings
+	panel's choices taken: halo2/h2_emblem.c) */
+	{
+		extern void h2_emblem_update(void);
+
+		if (halo2_mode_game() == 2)
+			h2_emblem_update();
+	}
 #if defined(HALO_H2_DECOMP)
 	/* (test builds: HALO_H2_DECOMP_ORACLE, the decompilation's oracle,
 	halo2/h2d_oracle.c; once, at the first frame) */

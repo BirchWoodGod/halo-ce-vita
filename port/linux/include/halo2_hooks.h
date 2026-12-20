@@ -29,6 +29,18 @@ menu's level asked for, its lobby's state (port/linux/game/halo2/h2_menu.c) */
 	platform_log("main: the game lost: the first player's unit %08lx%s", (unsigned long)halo2_unit, \
 	halo2_unit != NONE && !object_try_and_get(halo2_unit) ? " (no longer an object)" : ""); } }
 
+/* (players.c player_spawn) Halo 2 mode: the player's own species, Spartan or
+Elite, from its appearance (port/linux/game/halo2/player_models.c; the host
+decides, every machine sees the unit it sent) */
+#define HALO2_HOOK_PLAYER_UNIT(player_index, unit_definition_index) \
+	{ extern long player_models_unit(long, long); (unit_definition_index) = player_models_unit((player_index), (unit_definition_index)); }
+
+/* (network_client_manager.c, a player's join asked for) Halo 2 mode's menus
+choose no Halo profile for the first player: the one its appearance belongs
+to, so the host gives the player its own colour (halo2_mode.c) */
+#define HALO2_HOOK_JOIN_PROFILE(local_player_index, profile) \
+	{ extern void halo2_mode_join_profile(short, struct player_profile *); halo2_mode_join_profile((local_player_index), (profile)); }
+
 /* (players.c player_spawn) nor any to spawn: its camera is its own */
 #define HALO2_HOOK_PLAYER_SPAWN() \
 	{ extern int halo2_mode_menu_scene(void); if (halo2_mode_menu_scene()) return; }
@@ -583,6 +595,8 @@ void platform_log(const char *format, ...);
 #define HALO2_PROMPT_BUTTON_TEXT(button) NULL
 #define HALO2_HOOK_LOST_MAP()
 #define HALO2_HOOK_PLAYER_SPAWN()
+#define HALO2_HOOK_PLAYER_UNIT(player_index, unit_definition_index)
+#define HALO2_HOOK_JOIN_PROFILE(local_player_index, profile)
 #define HALO2_HOOK_CINEMATIC_LETTERBOX(letterbox)
 #define HALO2_HOOK_HUD_MENU()
 #define HALO2_HOOK_UI_LOBBY(first)

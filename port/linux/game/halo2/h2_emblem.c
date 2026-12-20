@@ -867,6 +867,38 @@ void h2_emblem_profile_get(long profile_index, struct h2_emblem *emblem)
 	}
 }
 
+/* the game's own colour (one of its eighteen) nearest the appearance's
+primary: what a player whose profile left its colour random asks a host for,
+so others see the armour chosen in Halo 2's menus; NONE: no appearance */
+short h2_emblem_profile_classic_color(long profile_index)
+{
+	struct h2_emblem emblem;
+	unsigned long wanted;
+	short best = NONE, c;
+	float best_distance = 0.0f;
+
+	/* (Halo 2's colours come with the emblems' pack: none made yet, the
+	host's choice) */
+	if (profile_index == NONE || !h2_emblem_load())
+		return NONE;
+	h2_emblem_profile_get(profile_index, &emblem);
+	if (!h2_emblem_valid(&emblem))
+		return NONE;
+	wanted = h2_emblem_color_rgb(emblem.colors[0]);
+	for (c = 0; c < PLAYER_COSMETICS_CLASSIC_COLORS; c++)
+	{
+		unsigned long rgb = player_cosmetics_color_rgb(c);
+		float dr = (float)((long)((rgb >> 16) & 0xFF) - (long)((wanted >> 16) & 0xFF));
+		float dg = (float)((long)((rgb >> 8) & 0xFF) - (long)((wanted >> 8) & 0xFF));
+		float db = (float)((long)(rgb & 0xFF) - (long)(wanted & 0xFF));
+		float distance = dr * dr + dg * dg + db * db;
+
+		if (best == NONE || distance < best_distance)
+			best = c, best_distance = distance;
+	}
+	return best;
+}
+
 boolean h2_emblem_models_separate(long profile_index)
 {
 	byte values[8];
@@ -1186,6 +1218,19 @@ static void h2_emblem_armour_colours(long player_index, struct player_datum *pla
 	}
 	object->object.base_change_colors[2] = object->object.outgoing_change_colors[2] = primary;
 	object->object.base_change_colors[3] = object->object.outgoing_change_colors[3] = secondary;
+	if (getenv("HALO_H2_DEBUG"))
+	{
+		static long said[16];
+		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) & 15;
+
+		if (said[absolute] != player->unit_index)
+		{
+			said[absolute] = player->unit_index;
+			platform_log("h2 emblems: player %ld (local %d, colour %d) armour %.2f %.2f %.2f / %.2f %.2f %.2f", absolute,
+				(int)player->local_player_index, (int)player->network_player_data.primary_color_index,
+				primary.red, primary.green, primary.blue, secondary.red, secondary.green, secondary.blue);
+		}
+	}
 }
 
 /* ---------- the frame */

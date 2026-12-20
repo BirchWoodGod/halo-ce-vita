@@ -35,6 +35,15 @@ loopback); on macOS all use 127.0.0.1, where the server tells them apart by thei
 machine per address from elsewhere, but any number from loopback). Nothing
 listens beyond loopback.
 
+--game-list LIST_SERVER runs the game list too, on this machine alone: the
+given list server (the list server's list_server.py) on 127.0.0.1:18390 and a
+small MQTT broker (tools/mqtt_loopback_broker.py) on 127.0.0.1:18830 for
+internet play's signalling, with STUN pointed nowhere. The server lists its
+game there, and the Halo 1 clients (--halo1-clients) find it in Online Games
+and pick it, as a player does (the network test's browse:join): the list
+shows it as a Halo 2 game, and picking it starts the game again in Halo 2
+mode, which joins it by its invite.
+
 --input sets a client's scripted pad (HALO_TEST_INPUT) for all clients, and
 --env NAME=VALUE (repeatable) adds settings to every copy, --server-env and
 --client-env to one side (HALO_TEST_COMMANDS for screenshots, say).
@@ -50,6 +59,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+
+# (the game list's and the broker's ports, with --game-list)
+LIST_PORT = 18390
+BROKER_PORT = 18830
 
 
 def client_addresses(count):
@@ -172,6 +186,13 @@ def main():
                         help="the last this many clients start in Halo 1 and join by starting again in Halo 2 mode "
                         "(the game list's switch), coming back to Halo 1 after the game")
     parser.add_argument("--null-clients", action="store_true", help="clients without a window, drawing nothing")
+    parser.add_argument("--server-address", default="",
+                        help="the server's address (default 127.0.0.2 on Linux, 127.0.0.1 elsewhere; with --game-list, one of this machine's own that is not loopback: "
+                        "a game on loopback is not hosted for internet play; its announcements still go to loopback "
+                        "alone)")
+    parser.add_argument("--game-list", default="", metavar="LIST_SERVER",
+                        help="the list server's list_server.py: the game list and a broker on this machine, and the "
+                        "Halo 1 clients join from Online Games")
     parser.add_argument("--work", required=True, help="the run's folder (made)")
     parser.add_argument("--env", action="append", help="NAME=VALUE for every copy")
     parser.add_argument("--server-env", action="append", help="NAME=VALUE for the server")
@@ -189,10 +210,10 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     game = str(Path(args.game).resolve())
     addresses = client_addresses(args.clients)
-    # (Linux: the server on an address of its own, 127.0.0.2: a client's
-    # 127.0.0.1 is its own network.address - xnet.c -, so a server there
-    # was joined as the client itself and refused; macOS: 127.0.0.1)
-    server_address = "127.0.0.2" if platform.system() == "Linux" else "127.0.0.1"
+    # (Linux: the server on an address of its own, 127.0.0.2 by default: a
+    # client's 127.0.0.1 is its own network.address - xnet.c -, so a server
+    # there was joined as the client itself and refused; macOS: 127.0.0.1)
+    server_address = args.server_address or ("127.0.0.2" if platform.system() == "Linux" else "127.0.0.1")
     processes = []
 
     def stop(*_):
@@ -215,6 +236,31 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: (stop(), sys.exit(143)))
 
     common = pairs(args.env)
+    listed = {}
+    if args.game_list:
+        here = Path(__file__).resolve().parent
+        (work / "list").mkdir(exist_ok=True)
+        (work / "brokers.txt").write_text(f"127.0.0.1:{BROKER_PORT}\n")
+        with open(work / "broker.log", "w") as log:
+            processes.append(subprocess.Popen([sys.executable, str(here / "mqtt_loopback_broker.py"), "--port",
+                                               str(BROKER_PORT), "--log", str(work / "broker.log")],
+                                              stdout=log, stderr=subprocess.STDOUT))
+        with open(work / "list.log", "w") as log:
+            processes.append(subprocess.Popen([sys.executable, str(Path(args.game_list).resolve()), "--address",
+                                               "127.0.0.1", "--port", str(LIST_PORT), "--data", str(work / "list"),
+                                               "--games-per-address", "50", "--lobby-brokers", "", "--opence-masters", "",
+                                               "--delta-table", "http://127.0.0.1:9", "--playlist-maps",
+                                               "http://127.0.0.1:9"],
+                                              cwd=str(Path(args.game_list).resolve().parent), stdout=log,
+                                              stderr=subprocess.STDOUT))
+        print(f"game list: 127.0.0.1:{LIST_PORT}, broker 127.0.0.1:{BROKER_PORT}; logs in {work}", flush=True)
+        listed = {
+            "HALO_NET_ONLINE": "true",
+            "HALO_NET_BROWSER": f"http://127.0.0.1:{LIST_PORT}",
+            "HALO_NET_BROKERS_FILE": str(work / "brokers.txt"),
+            "HALO_NET_STUN": "127.0.0.1:9",
+        }
+        time.sleep(2)
     server_folder = work / "server"
     playlist = f"h{args.title}.txt"
     if args.playlist and Path(args.playlist).is_file():
@@ -230,6 +276,8 @@ def main():
         for file in args.gametype_file:
             (gametypes / Path(file).name).write_text(Path(file).read_text())
     server_env = environment(server_folder, server_data, "gl", {
+        **listed,
+        **({"HALO_NET_LIST_GAMES": "true", "HALO_DEDICATED_PUBLIC": "true"} if args.game_list else {}),
         **common,
         "HALO_DEDICATED": f"playlists/{playlist}",
         "HALO_DEDICATED_CONSOLE": "false",
@@ -238,11 +286,12 @@ def main():
         "HALO_NETWORK_TEST": "watch",
         "HALO_NETWORK_TEST_KILL": args.kill,
         "HALO_NET_ADDRESS": server_address,
-        "HALO_NET_BROADCAST": ",".join(sorted(set([server_address, *addresses]))),
+        "HALO_NET_BROADCAST": ",".join(sorted(set(["127.0.0.1", server_address, *addresses]))),
         **pairs(args.server_env),
     }, pack)
     with open(server_folder / "out.log", "w") as log:
         processes.append(subprocess.Popen([game], cwd=server_folder, env=server_env, stdout=log, stderr=subprocess.STDOUT))
+    server_process = processes[-1]
     print(f"server: pid {processes[-1].pid}, {' / '.join(entries.split(chr(10))[:-1])}; logs in {server_folder}",
           flush=True)
     time.sleep(args.server_start)
@@ -251,18 +300,22 @@ def main():
         folder = work / f"client-{number}"
         data = data_folder(folder, args.halo_maps, title_maps, None)
         extra = {
+            **listed,
             **common,
             "HALO_NETWORK_TEST": "join",
             "HALO_TEST_INPUT": args.input or f"bot:{39 + 2 * number}",
             "HALO_NETWORK_TEST_SHOOT": args.shoot,
             "HALO_NET_ADDRESS": address,
-            "HALO_NET_BROADCAST": address if address != "127.0.0.1" and not address.startswith("127.") else server_address,
+            "HALO_NET_BROADCAST": address if not address.startswith("127.") else server_address,
             **pairs(args.client_env),
         }
 
         if number > args.clients - args.halo1_clients:
             extra["HALO_PACK_MENUS"] = ""
-            extra["HALO_CONNECT"] = server_address
+            if args.game_list:
+                extra["HALO_NETWORK_TEST"] = "browse:join"
+            else:
+                extra["HALO_CONNECT"] = server_address
         if args.null_clients:
             extra["HALO_NULL_RENDERER"] = "true"
         else:
@@ -273,13 +326,38 @@ def main():
         print(f"client-{number}: pid {processes[-1].pid} at {address}; logs in {folder}", flush=True)
         time.sleep(4)
 
+    def keep_shots():
+        # (a client that starts again, a game of another title's switch,
+        # numbers its frames from 0 again: each is kept under the time it was
+        # taken, in shots/kept, as PNG)
+        for number in range(1, args.clients + 1):
+            shots = work / f"client-{number}" / "shots"
+            kept = shots / "kept"
+            for frame in sorted(shots.glob("*.bmp")):
+                try:
+                    if time.time() - frame.stat().st_mtime < 1.0:
+                        continue
+                    kept.mkdir(exist_ok=True)
+                    stamp = time.strftime("%H%M%S", time.localtime(frame.stat().st_mtime))
+                    target = kept / f"{stamp}-{frame.stem}.png"
+                    if platform.system() == "Darwin":
+                        subprocess.run(["sips", "-s", "format", "png", str(frame), "--out", str(target)],
+                                       capture_output=True)
+                    else:
+                        subprocess.run(["convert", str(frame), str(target)], capture_output=True)
+                    frame.unlink()
+                except OSError:
+                    pass
+
     deadline = time.time() + args.seconds
     while time.time() < deadline:
-        if processes[0].poll() is not None:
-            print(f"server stopped by itself (exit {processes[0].returncode})", flush=True)
+        keep_shots()
+        if server_process.poll() is not None:
+            print(f"server stopped by itself (exit {server_process.returncode})", flush=True)
             break
         time.sleep(2)
     stop()
+    keep_shots()
     # (machines that joined, the clients' and any stranger's: a copy of the
     # game outside this run that found the server spoils the comparison)
     try:
@@ -290,7 +368,8 @@ def main():
                   "(another copy of the game on this machine) may have joined; check the server's debug.txt", flush=True)
     except OSError:
         pass
-    for name, process in zip(["server"] + [f"client-{n}" for n in range(1, len(processes))], processes):
+    names = (["broker", "list"] if args.game_list else []) + ["server"] + [f"client-{n}" for n in range(1, args.clients + 1)]
+    for name, process in zip(names, processes):
         print(f"{name}: exit {process.returncode}")
     print(f"logs: {work}/*/out.log and */logs/debug.txt; compare with: grep 'network test' {work}/*/out.log")
     return 0

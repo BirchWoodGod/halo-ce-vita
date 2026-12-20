@@ -167,6 +167,8 @@ boolean halo2_mode_map_picture(short frame, void **bitmap);
 
 /* Halo 2's own name for the map file (zanzibar: Zanzibar), else file */
 char const *halo2_mode_map_title(char const *file);
+char const *halo2_mode_title_map_title(int title, char const *file);
+char const *halo2_mode_title_name(int title);
 
 /* whether a game on another machine is not joined: in Halo 2 mode, one
 whose host is not on this network (system link plays: the host's address

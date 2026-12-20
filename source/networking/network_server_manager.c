@@ -4977,6 +4977,7 @@ struct network_game_server_client_machine *network_game_server_take_datagram_por
 	struct network_game_server_datagram_port_move *move;
 	unsigned long now;
 	long candidate_count = 0;
+	long unproven_count = 0;
 	long index;
 	long i;
 
@@ -4994,6 +4995,11 @@ struct network_game_server_client_machine *network_game_server_take_datagram_por
 		{
 			candidate_count++;
 			machine = candidate;
+			if (!network_game_server_client_machine_is_local(server, candidate) &&
+				!network_game_server_client_machine_datagram_ports[i])
+			{
+				unproven_count++;
+			}
 			if (network_game_server_client_machine_is_local(server, candidate))
 				local = candidate;
 			/* (of those with no port yet, the one proving this port,
@@ -5070,6 +5076,18 @@ struct network_game_server_client_machine *network_game_server_take_datagram_por
 		move->moved_time = now;
 		move->moved = TRUE;
 		network_event("client machine #%d's datagrams moved to another port", machine->machine_index);
+	}
+	/* (two machines or more of one address with no port yet: only copies of
+	the game on the host's own computer, 127/8, which the join rule lets
+	share an address. Which of them a port is can't be told from its
+	updates, which carry no machine's mark, nor from its connection (whose
+	reliable port is another): one may take the other's port, and the two
+	then have each other's datagrams. Remote machines never share an
+	address: the join rule drops the earlier) */
+	if (unproven_count > 1)
+	{
+		network_event("client machine #%d's datagrams taken from port %d of %ld machines of one address with no port yet "
+			"(copies on this computer)", machine->machine_index, port, unproven_count);
 	}
 	network_game_server_client_machine_datagram_ports[index] = port;
 	move->noted_port_time = now;
