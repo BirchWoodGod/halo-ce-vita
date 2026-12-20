@@ -1378,6 +1378,13 @@ void halo2_mode_menu_update(void)
 {
 #ifdef HALO_HALO2
 	halo2_mode_view_hold();
+	/* (tests: HALO_H2_DUMP_MAP_PICTURES, halo2/h2_map_picture.c) */
+	{
+		extern void h2_map_picture_dump_update(void);
+
+		if (halo2_mode_game() == 2)
+			h2_map_picture_dump_update();
+	}
 	/* (each pass: every player's armour colours and emblem, the settings
 	panel's choices taken: halo2/h2_emblem.c) */
 	{

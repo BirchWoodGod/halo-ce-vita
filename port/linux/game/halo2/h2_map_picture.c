@@ -476,3 +476,106 @@ void h2_map_picture_usage(long *count, long *bytes)
 		}
 	}
 }
+
+/* ---------- tests: the pictures written out (HALO_H2_DUMP_MAP_PICTURES) */
+
+/* (written by the host's own path, not an Xbox one: the C library's fopen) */
+#undef fopen
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "../../../third_party/stb/stb_image_write.h"
+
+long halo2_mode_list_maps(boolean campaign, void (*found)(char const *file, char const *title, void *context), void *context);
+void platform_log(char const *format, ...);
+
+enum
+{
+	H2_MAP_PICTURE_DUMP_WIDTH = 463,
+	H2_MAP_PICTURE_DUMP_HEIGHT = 152,
+};
+
+static void h2_map_picture_dump_one(char const *file, char const *title, void *context)
+{
+	char const *folder = context;
+	char why[256], path[1024];
+	long width = 0, height = 0, k, x, y;
+	unsigned char *pixels = h2_level_map_picture_read(h2_maps_directory_of(file), file, FALSE, &width, &height, why, sizeof(why));
+	unsigned char *rgb, *small;
+
+	(void)title;
+	if (!pixels || width <= 0 || height <= 0)
+	{
+		platform_log("h2 map picture dump: %s has none (%s)", file, pixels ? "empty" : why);
+		free(pixels);
+		return;
+	}
+	rgb = malloc((size_t)(width * height * 3));
+	small = malloc((size_t)(H2_MAP_PICTURE_DUMP_WIDTH * H2_MAP_PICTURE_DUMP_HEIGHT * 3));
+	if (rgb && small)
+	{
+		/* (B8G8R8A8 to RGB) */
+		for (k = 0; k < width * height; k++)
+		{
+			rgb[3 * k] = pixels[4 * k + 2];
+			rgb[3 * k + 1] = pixels[4 * k + 1];
+			rgb[3 * k + 2] = pixels[4 * k];
+		}
+		snprintf(path, sizeof(path), "%s/%s.png", folder, file);
+		platform_log("h2 map picture dump: %s %ldx%ld %s", path, width, height,
+			stbi_write_png(path, (int)width, (int)height, 3, rgb, (int)(width * 3)) ? "written" : "NOT written");
+		/* (the small one: the middle band at the site's shape, bilinear) */
+		{
+			real aspect = (real)H2_MAP_PICTURE_DUMP_WIDTH / (real)H2_MAP_PICTURE_DUMP_HEIGHT;
+			real cw = (real)width, ch = (real)width / aspect, cx = 0.0f, cy;
+
+			if (ch > (real)height)
+			{
+				ch = (real)height;
+				cw = ch * aspect;
+				cx = ((real)width - cw) / 2.0f;
+			}
+			cy = ((real)height - ch) / 2.0f;
+			for (y = 0; y < H2_MAP_PICTURE_DUMP_HEIGHT; y++)
+			{
+				real sy = cy + ((real)y + 0.5f) * ch / H2_MAP_PICTURE_DUMP_HEIGHT - 0.5f;
+				long y0 = sy < 0.0f ? 0 : (long)sy, y1 = y0 + 1 < height ? y0 + 1 : y0;
+				real fy = sy < 0.0f ? 0.0f : sy - (real)y0;
+
+				for (x = 0; x < H2_MAP_PICTURE_DUMP_WIDTH; x++)
+				{
+					real sx = cx + ((real)x + 0.5f) * cw / H2_MAP_PICTURE_DUMP_WIDTH - 0.5f;
+					long x0 = sx < 0.0f ? 0 : (long)sx, x1 = x0 + 1 < width ? x0 + 1 : x0, c;
+					real fx = sx < 0.0f ? 0.0f : sx - (real)x0;
+
+					for (c = 0; c < 3; c++)
+					{
+						real top = rgb[3 * (y0 * width + x0) + c] * (1.0f - fx) + rgb[3 * (y0 * width + x1) + c] * fx;
+						real bottom = rgb[3 * (y1 * width + x0) + c] * (1.0f - fx) + rgb[3 * (y1 * width + x1) + c] * fx;
+
+						small[3 * (y * H2_MAP_PICTURE_DUMP_WIDTH + x) + c] = (unsigned char)(top * (1.0f - fy) + bottom * fy + 0.5f);
+					}
+				}
+			}
+		}
+		snprintf(path, sizeof(path), "%s/%s.jpg", folder, file);
+		platform_log("h2 map picture dump: %s %s", path,
+			stbi_write_jpg(path, H2_MAP_PICTURE_DUMP_WIDTH, H2_MAP_PICTURE_DUMP_HEIGHT, 3, small, 90) ? "written" : "NOT written");
+	}
+	free(small);
+	free(rgb);
+	free(pixels);
+}
+
+void h2_map_picture_dump_update(void)
+{
+	static boolean done;
+	char const *folder;
+
+	if (done)
+		return;
+	done = TRUE;
+	if (!(folder = getenv("HALO_H2_DUMP_MAP_PICTURES")) || !folder[0])
+		return;
+	platform_log("h2 map picture dump: %ld maps", halo2_mode_list_maps(FALSE, h2_map_picture_dump_one, (void *)folder));
+	exit(0);
+}
