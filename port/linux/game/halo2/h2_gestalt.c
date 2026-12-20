@@ -57,6 +57,8 @@ enum
 	XBOX_GESTALT_BLOCKS = 11,
 	XBOX_PLAYBACK_BLOCK = 0,
 	XBOX_SCALE_BLOCK = 1,
+	XBOX_PITCH_PARAMETERS_BLOCK = 3,
+	PITCH_PARAMETERS_BYTES = 10,
 	XBOX_RANGE_BLOCK = 4,
 	XBOX_PERMUTATION_BLOCK = 5,
 	XBOX_CHUNK_BLOCK = 8,
@@ -390,6 +392,23 @@ boolean h2_gestalt_range(
 		return FALSE;
 	range->first_permutation = le16s(p + 8);
 	range->permutation_count = le16s(p + 10);
+	range->have_pitch = FALSE;
+	if (gestalt->is_xbox)
+	{
+		/* (+2: its record in the pitch range parameters, 10 bytes: the
+		natural pitch, the bend bounds and the pitch bounds) */
+		unsigned char const *q = element(gestalt, XBOX_PITCH_PARAMETERS_BLOCK, le16s(p + 2), PITCH_PARAMETERS_BYTES);
+
+		if (q)
+		{
+			range->have_pitch = TRUE;
+			range->natural_pitch_cents = le16s(q);
+			range->bend_lower_cents = le16s(q + 2);
+			range->bend_upper_cents = le16s(q + 4);
+			range->pitch_lower_cents = le16s(q + 6);
+			range->pitch_upper_cents = le16s(q + 8);
+		}
+	}
 	return TRUE;
 }
 

@@ -42,6 +42,8 @@ enum
 	H2_SOUND_OUTPUT_RATE = 22050,
 	/* the most permutations a pitch range gets (the played mask is 32 bits) */
 	H2_SOUND_RANGE_PERMUTATIONS = 32,
+	/* the most pitch ranges a sound keeps (more: one range of them all) */
+	H2_SOUND_PITCH_RANGES = 8,
 	/* the events of a machine (h2_sound_machine_event) */
 	H2_SOUND_MACHINE_OPEN = 1,
 	H2_SOUND_MACHINE_OPENED,
