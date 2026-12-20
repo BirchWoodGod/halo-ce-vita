@@ -303,6 +303,7 @@ static struct
 	unsigned long looked_up_at;
 	boolean held_keys[64];
 	boolean capitals, shifted;  /* (a name: CAPS LOCK held, SHIFT for one letter) */
+	boolean then_browse;        /* (the beta's XBOX LIVE: the games' list once named) */
 } h2_menu_keyboard;
 
 /* (PROFILE NAME typed with no profile to keep it in: this run's) */
@@ -2025,6 +2026,7 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 
 static long h2_menu_current_choice(short screen);
 static void h2_menu_squad_open(void);
+static void h2_menu_squad_open_online(void);
 static void h2_menu_squad_choose(long item);
 static void h2_menu_squad_join_update(void);
 
@@ -2310,6 +2312,25 @@ and clan, the Assault game -: drawn greyed, as Halo 2 greys an item it
 cannot offer, and A says so */
 static char const *h2_menu_variant(char const *game);
 
+/* the beta's main menu (HALO_H2_BETA_MENU, on unless 0): SETTINGS, XBOX
+LIVE - the game list's Halo 2 games - and QUIT; the rest greyed until they
+play end to end */
+static boolean h2_menu_beta(void)
+{
+	static int beta = -1;
+
+	if (beta < 0)
+	{
+		char const *setting = getenv("HALO_H2_BETA_MENU");
+
+		beta = !(setting && !strcmp(setting, "0"));
+	}
+	return beta != 0;
+}
+
+/* (the level whose main menu the beta's focus was set in) */
+static long h2_menu_beta_focus_scenario = NONE;
+
 static boolean h2_menu_item_unavailable(short screen, char const *id)
 {
 	static struct
@@ -2341,6 +2362,11 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 	{
 		if (unavailable[k].screen == screen && !strcmp(unavailable[k].id, id))
 			return TRUE;
+	}
+	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta() && (!strcmp(id, "campaign") || !strcmp(id, "splitscreen") ||
+		!strcmp(id, "systemlink") || !strcmp(id, "ark_media") || !strcmp(id, "ark_modes")))
+	{
+		return TRUE;
 	}
 	/* (SELECT GAME: the game types this engine plays, h2_menu_variant's
 	table - one more row there is one more type offered) */
@@ -4274,6 +4300,20 @@ static void h2_menu_browser_open(void);
 static void h2_menu_browser_choose(long item);
 static void h2_menu_keyboard_open(void);
 
+/* PROFILE NAME opened, the name it has filled in */
+static void h2_menu_choose_rename(void)
+{
+	struct key_stroke key;
+
+	h2_menu_keyboard_open();
+	h2_menu_keyboard.naming = TRUE;
+	h2_menu_profile_name(h2_menu_keyboard.code, MAXIMUM_PLAYER_PROFILE_NAME_LENGTH);
+	snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "Type your name, then DONE");
+	/* (the PC's keys typed before it opened: not its letters) */
+	while (input_get_key(&key))
+		;
+}
+
 static void h2_menu_choose(short screen, long item)
 {
 	struct h2_menu_file_screen const *s = &h2_menu.file->screens[screen];
@@ -4325,15 +4365,33 @@ static void h2_menu_choose(short screen, long item)
 	/* (Rename Player: the profile's name typed on the virtual keyboard) */
 	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "rename_profile"))
 	{
-		struct key_stroke key;
+		h2_menu_choose_rename();
+		return;
+	}
+	/* (the beta's XBOX LIVE: a profile - one made if there is none - with
+	its Halo 2 name - PROFILE NAME first if it has none yet -, then the
+	game list's Halo 2 games) */
+	if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "xbox_live") && h2_menu_beta())
+	{
+		char name[64];
+		long profile;
 
-		h2_menu_keyboard_open();
-		h2_menu_keyboard.naming = TRUE;
-		h2_menu_profile_name(h2_menu_keyboard.code, MAXIMUM_PLAYER_PROFILE_NAME_LENGTH);
-		snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "Type your name, then DONE");
-		/* (the PC's keys typed before it opened: not its letters) */
-		while (input_get_key(&key))
-			;
+		if (player_models_first_profile() == NONE)
+		{
+			boolean pc_menu_profile_edit_begin(void);
+
+			pc_menu_profile_edit_begin();
+		}
+		profile = player_models_first_profile();
+		h2_menu.game_kind = 2;
+		if (profile != NONE && !title_profile_get(profile, TITLE_PROFILE_HALO2, "name", name, sizeof(name)))
+		{
+			platform_log("h2 menu: xbox live: the profile has no Halo 2 name yet");
+			h2_menu_choose_rename();
+			h2_menu_keyboard.then_browse = TRUE;
+			return;
+		}
+		h2_menu_squad_open_online();
 		return;
 	}
 	for (k = 0; k < (long)NUMBEROF(h2_menu_opens); k++)
@@ -4742,6 +4800,7 @@ static void h2_menu_keyboard_open(void)
 	memset(h2_menu_keyboard.code, 0, sizeof(h2_menu_keyboard.code));
 	h2_menu_keyboard.naming = FALSE;
 	h2_menu_keyboard.capitals = h2_menu_keyboard.shifted = FALSE;
+	h2_menu_keyboard.then_browse = FALSE;
 	snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "Type the host's code, then DONE");
 	h2_menu_open(H2_MENU_SCREEN_KEYBOARD);
 	/* (the focus on its first letter) */
@@ -4791,6 +4850,11 @@ static void h2_menu_keyboard_done(void)
 			h2_menu_name_this_run[0] ? "no profile: this run" : "kept");
 		h2_menu_sound(_h2_menu_sound_forward);
 		h2_menu_back();
+		if (h2_menu_keyboard.then_browse)
+		{
+			h2_menu_keyboard.then_browse = FALSE;
+			h2_menu_squad_open_online();
+		}
 		return;
 	}
 	if (strlen(h2_menu_keyboard.code) != 8)
@@ -5181,6 +5245,61 @@ static void h2_menu_squad_search(boolean on)
 	}
 }
 
+/* (the beta's XBOX LIVE, h2_menu_beta: AVAILABLE GAMES made of the game
+list's Halo 2 games - halo2_menu_port.h's p2p_lobby_entry -, no Create New
+Game; a row chosen joins its game by its invite) */
+static struct
+{
+	boolean on;
+	unsigned long refreshed;
+	long count;
+	struct p2p_lobby_entry entries[H2_MENU_MAXIMUM_ITEMS];
+} h2_menu_squad_online;
+
+static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
+{
+	unsigned long now = system_milliseconds();
+	long rows = 0, k;
+
+	if (!h2_menu_squad_online.refreshed || now - h2_menu_squad_online.refreshed >= 1000)
+	{
+		struct p2p_lobby_entry entry;
+
+		h2_menu_squad_online.refreshed = now | 1;
+		h2_menu_squad_online.count = 0;
+		p2p_lobby_browse(TRUE);
+		for (k = 0; h2_menu_squad_online.count < H2_MENU_MAXIMUM_ITEMS && p2p_lobby_entry((int)k, &entry); k++)
+		{
+			if (entry.halo2 && !entry.own)
+				h2_menu_squad_online.entries[h2_menu_squad_online.count++] = entry;
+		}
+	}
+	for (k = 0; k < h2_menu_squad_online.count; k++)
+	{
+		struct p2p_lobby_entry const *entry = &h2_menu_squad_online.entries[k];
+
+		snprintf(screen->items[rows], H2_MENU_WORDS, "%s", entry->name);
+		snprintf(screen->item_ids[rows], sizeof(screen->item_ids[rows]), "game:%s", entry->id);
+		screen->descriptions[rows][0] = 0;
+		h2_menu_squad.games[rows] = (short)k;
+		snprintf(h2_menu_squad.maps[rows], sizeof(h2_menu_squad.maps[rows]), "%s", entry->map);
+		snprintf(h2_menu_squad.type_words[rows], H2_MENU_WORDS, "%s", entry->gametype[0] ? entry->gametype : h2_menu_squad.unknown);
+		snprintf(h2_menu_squad.states[rows], H2_MENU_WORDS, "%d/%d%s", entry->players, entry->maximum,
+			!entry->compatible ? "  closed" : entry->locked ? "  password" : "");
+		rows++;
+	}
+	if (!rows)
+	{
+		snprintf(screen->items[0], H2_MENU_WORDS, "%s", "NO HALO 2 GAMES FOUND");
+		snprintf(screen->item_ids[0], sizeof(screen->item_ids[0]), "%s", "none");
+		screen->descriptions[0][0] = 0;
+		h2_menu_squad.games[0] = NONE;
+		h2_menu_squad.states[0][0] = 0;
+		rows = 1;
+	}
+	return rows;
+}
+
 static void h2_menu_squad_ascii(wchar_t const *from, char *to, long size)
 {
 	long c;
@@ -5228,6 +5347,16 @@ static void h2_menu_squad_fill(void)
 	}
 	snprintf(focused, sizeof(focused), "%s", h2_menu.focus[H2_MENU_SCREEN_SQUAD_BROWSER] < screen->item_count ?
 		screen->item_ids[h2_menu.focus[H2_MENU_SCREEN_SQUAD_BROWSER]] : "");
+	if (h2_menu_squad_online.on)
+	{
+		rows = h2_menu_squad_online_fill(screen);
+		if (rows != h2_menu_squad.said)
+		{
+			h2_menu_squad.said = rows;
+			platform_log("h2 menu: available games: %ld on the game list", h2_menu_squad_online.count);
+		}
+		goto filled;
+	}
 	snprintf(screen->items[0], H2_MENU_WORDS, "%s", h2_menu_squad.create);
 	snprintf(screen->item_ids[0], sizeof(screen->item_ids[0]), "%s", "create_new_game");
 	screen->descriptions[0][0] = 0;
@@ -5268,6 +5397,7 @@ static void h2_menu_squad_fill(void)
 			platform_log("h2 menu: available games: \"%s\" on %s, %s, %s", screen->items[k], h2_menu_squad.maps[k],
 				h2_menu_squad.type_words[k], h2_menu_squad.states[k]);
 	}
+filled:
 	h2_menu_squad.rows = rows;
 	screen->item_count = rows;
 	if (h2_menu.focus[H2_MENU_SCREEN_SQUAD_BROWSER] >= rows)
@@ -5281,7 +5411,19 @@ static void h2_menu_squad_fill(void)
 
 static void h2_menu_squad_open(void)
 {
+	h2_menu_squad_online.on = FALSE;
 	h2_menu_squad_search(TRUE);
+	h2_menu_squad_fill();
+	h2_menu_open(H2_MENU_SCREEN_SQUAD_BROWSER);
+}
+
+static void h2_menu_squad_open_online(void)
+{
+	h2_menu_squad_search(FALSE);
+	h2_menu_squad_online.on = TRUE;
+	h2_menu_squad_online.refreshed = 0;
+	h2_menu_squad.said = NONE;
+	h2_menu.focus[H2_MENU_SCREEN_SQUAD_BROWSER] = 0;
 	h2_menu_squad_fill();
 	h2_menu_open(H2_MENU_SCREEN_SQUAD_BROWSER);
 }
@@ -5292,6 +5434,35 @@ main menu, where the join is made (h2_menu_squad_join_update) */
 static void h2_menu_squad_choose(long item)
 {
 	struct network_game_client *client = global_network_game_client_get();
+
+	if (h2_menu_squad_online.on)
+	{
+		struct p2p_lobby_entry const *entry;
+
+		if (item < 0 || item >= h2_menu_squad.rows || h2_menu_squad.games[item] == NONE)
+		{
+			h2_menu_sound(_h2_menu_sound_error);
+			return;
+		}
+		entry = &h2_menu_squad_online.entries[h2_menu_squad.games[item]];
+		if (!entry->compatible || entry->locked)
+		{
+			h2_menu_error_open(!entry->compatible ? entry->rules :
+				"That game has a password: ask its host for its code, then press Y on Xbox Live to type it.");
+			return;
+		}
+		platform_log("h2 menu: available games: joining the listed game \"%s\"", entry->name);
+		h2_menu.game_kind = 2;
+		h2_menu_keyboard.code[0] = 0;
+		h2_menu_keyboard.looking_up = TRUE;
+		h2_menu_keyboard.looked_up_at = system_milliseconds();
+		p2p_lobby_join(entry->id, NULL);
+		h2_menu.leaving = TRUE;
+		h2_menu.returning = TRUE;
+		h2_menu.away = FALSE;
+		main_goto_main_menu();
+		return;
+	}
 
 	if (item <= 0 || item >= h2_menu_squad.rows || h2_menu_squad.games[item] == NONE)
 	{
@@ -5427,7 +5598,7 @@ static void h2_menu_update(unsigned long now)
 	made again each frame) */
 	if (!h2_menu.pause)
 	{
-		h2_menu_squad_search(screen == H2_MENU_SCREEN_SQUAD_BROWSER);
+		h2_menu_squad_search(screen == H2_MENU_SCREEN_SQUAD_BROWSER && !h2_menu_squad_online.on);
 		if (screen == H2_MENU_SCREEN_SQUAD_BROWSER)
 		{
 			h2_menu_squad_fill();
@@ -5450,6 +5621,19 @@ static void h2_menu_update(unsigned long now)
 			platform_log("h2 menu: the attract screen left for the main menu");
 		}
 		return;
+	}
+	/* (the beta's main menu, once a level: the focus off a greyed row, on
+	the first that plays - XBOX LIVE) */
+	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta() && h2_menu_beta_focus_scenario != h2_menu.scenario_index)
+	{
+		long k;
+
+		h2_menu_beta_focus_scenario = h2_menu.scenario_index;
+		for (k = 0; k < s->item_count && h2_menu_item_unavailable(screen, s->item_ids[h2_menu.focus[screen]]); k++)
+		{
+			if (!h2_menu_item_unavailable(screen, s->item_ids[k]))
+				h2_menu.focus[screen] = k;
+		}
 	}
 	if (screen == H2_MENU_SCREEN_BROWSER)
 	{

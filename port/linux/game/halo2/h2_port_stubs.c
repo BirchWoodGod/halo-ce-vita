@@ -344,16 +344,59 @@ int h2_menu_offline_zero(void)
 	return 0;
 }
 
+/* (the beta's XBOX LIVE, HALO_H2_BETA_MENU: the game list's Halo 2 games,
+this engine's browser.c - those this copy plays as its own title, open to
+it - taken once a browse asks for them) */
+#include "../../src/browser.h"
+#include "titles.h"
+static struct
+{
+	struct browser_game games[BROWSER_MAXIMUM_GAMES];
+	int count;
+} h2_menu_listed;
+
 void h2_menu_offline_browse(int on)
 {
-	(void)on;
+	struct browser_game *games = h2_menu_listed.games;
+	int count, k;
+
+	h2_menu_listed.count = 0;
+	if (!on)
+		return;
+	count = browser_get_games(games, BROWSER_MAXIMUM_GAMES);
+	for (k = 0; k < count; k++)
+	{
+		if (games[k].title || (games[k].version & TITLES_CLOSED_VERSION) || !browser_game_shown(&games[k]))
+			continue;
+		games[h2_menu_listed.count++] = games[k];
+	}
 }
 
 int h2_menu_offline_entry(int index, struct p2p_lobby_entry *entry)
 {
-	(void)index;
-	(void)entry;
-	return 0;
+	struct browser_game const *game;
+	int c;
+
+	if (index < 0 || index >= h2_menu_listed.count)
+		return 0;
+	game = &h2_menu_listed.games[index];
+	memset(entry, 0, sizeof(*entry));
+	snprintf(entry->id, sizeof(entry->id), "%s", game->invite);
+	for (c = 0; c < (int)sizeof(entry->name) - 1 && c < BROWSER_NAME_LENGTH && game->name[c]; c++)
+		entry->name[c] = game->name[c] >= 32 && game->name[c] < 127 ? (char)game->name[c] : '?';
+	snprintf(entry->map, sizeof(entry->map), "%s", game->map_title[0] ? game->map_title : game->map);
+	snprintf(entry->gametype, sizeof(entry->gametype), "%s", game->gametype);
+	snprintf(entry->rules, sizeof(entry->rules), "%s", game->joins_locked ? "That game takes no new players now." :
+		game->gametype[0] ? game->gametype : "Halo 2");
+	snprintf(entry->players_line, sizeof(entry->players_line), "%d of %d players", game->players, game->maximum_players);
+	entry->players = game->players;
+	entry->maximum = game->maximum_players;
+	entry->score_limit = game->score_limit;
+	entry->bots = game->bots;
+	entry->compatible = !game->joins_locked;
+	entry->locked = game->locked;
+	entry->halo2 = 1;
+	return 1;
 }
 
 int h2_menu_offline_status(char *text, int size)
@@ -365,9 +408,8 @@ int h2_menu_offline_status(char *text, int size)
 
 int h2_menu_offline_join(char const *id, char const *password)
 {
-	(void)id;
 	(void)password;
-	return 0;
+	return id && id[0] && browser_join(id, 0);
 }
 
 /* (Ark's carnage_report.c: its postgame statistics, which this engine
