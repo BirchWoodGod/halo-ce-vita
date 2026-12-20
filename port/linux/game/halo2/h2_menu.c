@@ -7445,6 +7445,16 @@ void h2_menu_main_menu_update(void)
 }
 
 
+/* (Halo 2 mode) whether the version is drawn: on Halo 2's main menu itself
+alone (its first screen, no screen, lobby, postgame report or pause over
+it), as the main menu's version box was */
+boolean h2_menu_postgame_up(void);
+boolean h2_menu_version_shown(void)
+{
+	return h2_menu_scene() && h2_menu.depth == 1 && h2_menu.stack[0] == H2_MENU_SCREEN_MAIN &&
+		!h2_menu.lobby && !h2_menu.pause && !h2_menu_lobby_shown() && !h2_menu_postgame_up();
+}
+
 /* (Halo 2 mode) whether this engine's main menu is up only as Halo 2's
 front end's stand-in - its level (ui.map) loaded, Halo 2's main menu not
 yet, no lobby of Halo 2's over it -: then nothing of it is drawn, heard or

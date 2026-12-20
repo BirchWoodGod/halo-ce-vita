@@ -4004,6 +4004,7 @@ static void main_version_watermark_render(
 		shown = main_version_box_frame == render.frame_index; HALO2(extern int halo2_mode_shell_hidden(void); if (halo2_mode_shell_hidden()) shown = FALSE;)
 	else
 		shown = config_boolean("display.version_watermark") && !ui_widgets_active();
+	HALO2(extern int halo2_mode_version_shown(void); if (main_menu_is_active() && halo2_mode_version_shown() >= 0) shown = halo2_mode_version_shown() != 0;)
 	/* (port: not over the Shadowrun prototype's menus, which are its own:
 	port/linux/game/shadowrun_mode.c) */
 	{
