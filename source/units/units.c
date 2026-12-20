@@ -9530,7 +9530,7 @@ void unit_cause_player_melee_damage(
 				melee_response_effect_index =
 					weapon_definition->weapon.melee_attack_response.index;
 			}
-		}
+		} HALO2({ long h2_sword_strike_damage(long, long, long *, boolean); /* port: Halo 2's energy sword: its lunge's blow on the one it lunged at and its battery (h2_sword.c) */ melee_damage_effect_index = h2_sword_strike_damage(unit_index, melee_damage_effect_index, &best_object_index, breakable_surface_index!=NONE); })
 
 #ifdef HALO_GAME_BROWSER
 		/* port: the Shadowrun prototype's Spirit Animal: its blow while it

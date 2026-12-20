@@ -77,6 +77,11 @@ flips only for a tank at rest; the Wraith dash table 16 wide.
 #include <stdlib.h>
 #include <string.h>
 
+/* (h2_sword.c) */
+void h2_sword_player_action(long unit_index, void *player_action);
+boolean h2_sword_melee_start(long biped_index, long weapon_index, char *ticks, char *attack_tick);
+void h2_sword_update(void);
+
 void platform_log(char const *format, ...);
 void h2_spec_probe_update(void);
 void h2_spec_probe_tick_end(void);
@@ -1433,6 +1438,8 @@ void h2_spec_player_action(long player_index, long unit_index, void *player_acti
 	unsigned long now_flags;
 	real now_trigger;
 
+	/* (the energy sword's fire button swings it: h2_sword.c) */
+	h2_sword_player_action(unit_index, player_action);
 	if (!spec_level() || slot < 0 || slot >= SPEC_MAXIMUM_PLAYERS || !(unit = unit_try_and_get(unit_index)))
 		return;
 	/* BOOST_LT (spec h2/vehicles.md V-3): a driver's left trigger - his grenade - is the vehicle's boost, its crouch */
@@ -1934,6 +1941,12 @@ void h2_spec_play_melee_strike(long biped_index, long weapon_index, char *ticks,
 
 	if (!spec_level() || !(unit = unit_try_and_get(biped_index)) || unit->unit.player_index == NONE)
 		return;
+	if (sw.log)
+		platform_log("h2 spec play %ld: melee starts: %s, %d ticks, the blow at %d", (long)game_time_get(),
+			weapon_index != NONE ? spec_short_name(object_get(weapon_index)->definition_index) : "-", (int)*ticks, (int)*attack_tick);
+	/* (the energy sword's swing and lunge are its own: h2_sword.c) */
+	if (h2_sword_melee_start(biped_index, weapon_index, ticks, attack_tick))
+		return;
 	/* (h2-build8, MELEE_SPEED: his speed on the ground, his fall, at the press - before any lunge) */
 	if (sw.melee_speed)
 	{
@@ -2235,6 +2248,7 @@ void h2_spec_play_tick_end(void)
 void h2_spec_play_update(void)
 {
 	h2_spec_probe_update();
+	h2_sword_update();
 	if (spec_level() && sw.lunge)
 		spec_lunge_update();
 	if (spec_level() && sw.flips)
