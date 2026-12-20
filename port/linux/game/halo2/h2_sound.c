@@ -4495,10 +4495,11 @@ void h2_sounds_map_loaded(
 			applied++;
 			if (dump)
 			{
-					platform_log("h2 sound: %s <- %s: %ld permutations, %d ch %ld Hz, class %d, codec %d, dist %.2f-%.2f (the engine's class: "
+					platform_log("h2 sound: %s <- %s: %ld permutations, %d ch %ld Hz, flags %04x, class %d, codec %d, dist %.2f-%.2f (the engine's class: "
 						"%.2f-%.2f) gain %.3f (scale 0 %.3f, 1 %.3f: class %.1f..%.1f dB, own %.1f..%.1f dB, skip %.2f x %.2f..%.2f) pitch %.3f-%.3f, "
 						"longest %ld ms (Halo 2's own frames)",
-						tag_get_name(p->tag_index), rows[p->row].h2, p->permutation_count, p->out_channels, p->out_rate, (int)p->snd.sound_class,
+						tag_get_name(p->tag_index), rows[p->row].h2, p->permutation_count, p->out_channels, p->out_rate, (unsigned)p->snd.flags,
+						(int)p->snd.sound_class,
 						(int)p->snd.codec, d->minimum_distance, d->maximum_distance,
 						sound_class_get(d->sound_class)->minimum_distance, sound_class_get(d->sound_class)->maximum_distance,
 						d->gain_modifier, d->zero_gain_modifier, d->one_gain_modifier,
