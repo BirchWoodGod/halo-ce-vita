@@ -1706,10 +1706,18 @@ static void halo2_mode_switch_answer(
 		launcher_title_return();
 		return;
 	}
-	int unsetenv(char const *name);
-
 	platform_log("halo2: staying in Halo 2 mode after the game list's game");
-	unsetenv("HALO_TITLE_RETURN");
+#ifdef _WIN32
+	{
+		int _putenv_s(char const *name, char const *value);
+		_putenv_s("HALO_TITLE_RETURN", "");
+	}
+#else
+	{
+		int unsetenv(char const *name);
+		unsetenv("HALO_TITLE_RETURN");
+	}
+#endif
 #else
 	(void)yes;
 #endif
