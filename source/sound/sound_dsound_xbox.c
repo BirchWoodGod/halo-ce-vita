@@ -30,7 +30,11 @@ enum
 {
 	NUMBER_OF_SOUND_SAMPLE_RATES = 2,
 	MAXIMUM_SOUND_CHANNELS = 256,
-#ifdef HALO_CUSTOM_EDITION
+#if defined(HALO_CUSTOM_EDITION) && defined(HALO_HALO2)
+	/* (sound_preferences.c: the Xbox's four, the port's four of PCM and the
+	Halo 2 mode's two of mono 44.1 kHz Xbox ADPCM) */
+	NUMBER_OF_SOUND_CHANNEL_TYPES = 10,
+#elif defined(HALO_CUSTOM_EDITION)
 	/* (sound_preferences.c: the Xbox's four, and the port's four of PCM) */
 	NUMBER_OF_SOUND_CHANNEL_TYPES = 8,
 #else

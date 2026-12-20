@@ -862,9 +862,28 @@ static boolean xbox_map_file(char const *directory, char const *map_name)
 	return is_xbox;
 }
 
+/* whether the level's sounds are an Xbox map's (in the maps, Xbox ADPCM and
+WMA), not MCC's dats */
+static boolean xbox_maps;
+
+/* whether an Xbox map's sounds keep their own rate (HALO_H2_SOUND_RATE=0:
+22.05 kHz, as before; the Vita's default) */
+static boolean xbox_rates(void)
+{
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	return xbox_maps && setting("HALO_H2_SOUND_RATE", 0) != 0;
+#else
+	return xbox_maps && setting("HALO_H2_SOUND_RATE", 1) != 0;
+#endif
+}
+
 /* the made format a sound row keeps its candidates in: stereo when asked for
 and every candidate is, at 44.1 kHz when every one is Xbox ADPCM at that rate
-(copied as it lies), else 22.05 kHz */
+(copied as it lies), else 22.05 kHz. An Xbox map's sounds are played at
+their own rate, as the Xbox's Halo 2 played them: a row with any candidate
+above 22.05 kHz (44.1 kHz Xbox ADPCM, 32 kHz, the WMA) is made at 44.1 kHz,
+a mono 44.1 kHz one copied as it lies, never taken down to 22.05 kHz
+(xbox_rates) */
 static void row_format(
 	struct candidate const *candidates,
 	long count,
@@ -885,6 +904,14 @@ static void row_format(
 	}
 	*channels = want_stereo && all_stereo ? 2 : 1;
 	*rate = *channels == 2 && all_copy ? 44100 : H2_SOUND_OUTPUT_RATE;
+	if (xbox_rates())
+	{
+		for (i = 0; i < count; i++)
+		{
+			if (!h2_gestalt_codec_is_opus(candidates[i].snd.codec) && h2_gestalt_codec_rate(candidates[i].snd.codec) > H2_SOUND_OUTPUT_RATE)
+				*rate = 44100;
+		}
+	}
 }
 
 /* a source for the permutation (its chunks added to the pool when new);
@@ -3478,9 +3505,12 @@ void h2_sounds_map_loaded(
 	/* (an Xbox map's sounds are in the maps: its chunks' files - the map
 	itself, mainmenu.map, shared.map, single_player_shared.map - are the
 	dats, by the two top bits of a chunk's pointer: h2_gestalt.c) */
+	xbox_maps = FALSE;
 	if (!h2_sound_globals.dats[0] && xbox_map_file(directory, map_name))
 	{
 		static char const *const xbox_files[] = { NULL, "mainmenu", "shared", "single_player_shared" };
+
+		xbox_maps = TRUE;
 
 		for (dat = 0; dat < (long)NUMBEROF(xbox_files); dat++)
 		{
@@ -4783,6 +4813,13 @@ static void h2_sound_classes_halo2(boolean halo2)
 {
 	long i;
 
+	/* (the mono 44.1 kHz channels: a Halo 2 map's sounds at their own rate,
+	row_format) */
+	{
+		extern boolean sound_mono_44k_enabled;
+
+		sound_mono_44k_enabled = halo2;
+	}
 	/* (HALO_H2_SOUND_CLASSES=0 keeps Halo 1's: a test's) */
 	if (halo2 == h2_sound_class_limits_set || (halo2 && !setting("HALO_H2_SOUND_CLASSES", 1)))
 		return;

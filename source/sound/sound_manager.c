@@ -759,6 +759,14 @@ static struct sound_manager_globals sound_manager_globals = { 0 };
 boolean debug_sound;
 boolean debug_sound_channels;
 
+#ifdef HALO_HALO2
+/* (port, Halo 2 mode: set while a Halo 2 level's sounds are loaded
+(h2_sound.c): its mono 44.1 kHz Xbox ADPCM sounds play on the mono 44 kHz
+channels, as the Xbox's Halo 2 played them; otherwise those channels are
+never used, and a mono 44 kHz sound is turned away as Halo 1 turns it) */
+boolean sound_mono_44k_enabled;
+#endif
+
 /* ---------- public code */
 
 boolean sound_valid_for_channel(
@@ -790,6 +798,15 @@ boolean sound_valid_for_channel(
 	{
 		valid = FALSE;
 	}
+
+#ifdef HALO_HALO2
+	if (!sound_mono_44k_enabled &&
+		!TEST_FLAG(channel_type_flags, _sound_channel_stereo_bit) &&
+		TEST_FLAG(channel_type_flags, _sound_channel_44k_bit))
+	{
+		valid = FALSE;
+	}
+#endif
 
 	if (!TEST_FLAG(channel_type_flags, _sound_channel_stereo_bit) &&
 		!TEST_FLAG(channel_type_flags, _sound_channel_3d_bit) !=
@@ -2640,6 +2657,10 @@ long sound_new_impulse(
 #endif
 			((definition->encoding == _sound_encoding_mono &&
 				definition->sample_rate == 0) ||
+#ifdef HALO_HALO2
+				(definition->encoding == _sound_encoding_mono && sound_mono_44k_enabled &&
+					definition->compression == _sound_compression_xbox_adpcm) ||
+#endif
 				definition->encoding == _sound_encoding_stereo))
 		{
 			if (source->scale != 0.f || definition->zero_gain_modifier != 0.f)
