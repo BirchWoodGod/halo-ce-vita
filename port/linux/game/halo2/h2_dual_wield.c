@@ -627,6 +627,15 @@ boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boole
 	return TRUE;
 }
 
+/* (h2_hud.c, the dual wield prompt) the weapon on the ground Y would take into the unit's left hand now, NONE none.
+Not on a network client, which cannot ask for the take (h2_dual_wield_switch_button). Read only */
+long h2_dual_wield_candidate(long unit_index)
+{
+	if (!dw_active() || network_game_distributed_client() || unit_index == NONE)
+		return NONE;
+	return dw_weapon_to_take(unit_index);
+}
+
 /* (players.c, a player's action applied in the game's update) the take asked by the action's dual wield bit */
 void h2_dual_wield_player_action(long player_index, long unit_index, unsigned long control_flags)
 {
