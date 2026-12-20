@@ -13159,7 +13159,7 @@ static void unit_boarding_eject(
 	for (k = 0; k < UNIT_BOARDING_MAXIMUM_VICTIMS && unit_boarding_victims[k].unit_index != NONE &&
 		unit_boarding_victims[k].unit_index != occupant_index && unit_boarding_victims[k].unit_index != 0; k++)
 		;
-	if (ejection[0] && k < UNIT_BOARDING_MAXIMUM_VICTIMS && unit_start_user_animation(occupant_index, graph_index, ejection, FALSE))
+	if (ejection[0] && k < UNIT_BOARDING_MAXIMUM_VICTIMS && __extension__ ({ extern boolean h2_board_net_start_animation(long unit_index, long graph_index, char const *name); h2_board_net_start_animation(occupant_index, graph_index, ejection); }))
 	{
 		unit_boarding_victims[k].unit_index = occupant_index;
 		unit_boarding_victims[k].vehicle_index = vehicle_index;
@@ -13212,8 +13212,8 @@ void units_boarding_update(
 	long now = game_time_get();
 
 	if (network_game_distributed_client())
-		return;
-	unit_boarding_victims_update();
+		{ extern void h2_board_net_client_tick(void); h2_board_net_client_tick(); return; }
+	unit_boarding_victims_update(); { extern void h2_board_net_test_tick(void); h2_board_net_test_tick(); }
 	object_iterator_new(&iterator, _object_mask_biped, 0);
 	while ((unit = (struct unit_datum *)object_iterator_next(&iterator)) != NULL)
 	{
