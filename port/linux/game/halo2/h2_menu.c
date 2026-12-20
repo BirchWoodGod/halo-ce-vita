@@ -5792,6 +5792,27 @@ static void h2_menu_squad_join_update(void)
 	}
 }
 
+/* (the attract screen's PRESS ANY KEY: any key or mouse button, newly
+down - not one held since before the screen) */
+static boolean h2_menu_attract_any_key(void)
+{
+	static boolean held = TRUE;
+	boolean down = FALSE;
+	short key;
+
+	for (key = 0; key < NUMBER_OF_KEYS && !down; key++)
+		down = input_key_is_down(key);
+	for (key = 0; key < 3 && !down; key++)
+		down = input_mouse_button_is_down(key);
+	if (down && !held)
+	{
+		held = TRUE;
+		return TRUE;
+	}
+	held = down;
+	return FALSE;
+}
+
 static void h2_menu_update(unsigned long now)
 {
 	short screen = h2_menu_screen();
@@ -5818,7 +5839,7 @@ static void h2_menu_update(unsigned long now)
 	if (screen == H2_MENU_SCREEN_START)
 	{
 		boolean any = h2_menu_pressed(_h2_menu_accept, now) | h2_menu_pressed(_h2_menu_back, now) |
-			h2_menu_pressed(_h2_menu_up, now) | h2_menu_pressed(_h2_menu_down, now);
+			h2_menu_pressed(_h2_menu_up, now) | h2_menu_pressed(_h2_menu_down, now) | h2_menu_attract_any_key();
 
 		if (any || (getenv("HALO_H2_MENU_PATH") && getenv("HALO_H2_MENU_PATH")[0] && now - h2_menu.open_time >= 1000))
 		{
