@@ -183,6 +183,10 @@ def main():
     parser.add_argument("--client-delay", type=float, default=4.0,
                         help="seconds between one client's start and the next's (a later client joins a game in "
                         "progress)")
+    parser.add_argument("--join-invite", action="store_true",
+                        help="with --game-list: the clients start in Halo 2 mode with the server's invite, as a "
+                        "copy started again for a game of another title's list does (HALO_TITLE_JOIN), its menus "
+                        "up (no network test)")
     parser.add_argument("--work", required=True, help="the run's folder (made)")
     parser.add_argument("--env", action="append", help="NAME=VALUE for every copy")
     parser.add_argument("--server-env", action="append", help="NAME=VALUE for the server")
@@ -269,6 +273,15 @@ def main():
     print(f"server: pid {processes[-1].pid}, {args.map} {args.gametype}; logs in {server_folder}", flush=True)
     time.sleep(args.server_start)
 
+    invite = ""
+    if args.join_invite:
+        try:
+            for line in (server_folder / "logs" / "debug.txt").read_text(errors="replace").splitlines():
+                if "Invite players with this link" in line and "halo://join/" in line:
+                    invite = "halo://join/" + line.split("halo://join/", 1)[1].split()[0]
+        except OSError:
+            pass
+        print(f"the server's invite: {invite[:24] + '...' if invite else 'none'}", flush=True)
     for number, address in enumerate(addresses, 1):
         folder = work / f"client-{number}"
         data = data_folder(folder, args.halo_maps, args.h2_maps, None)
@@ -280,6 +293,7 @@ def main():
             "HALO_NETWORK_TEST_SHOOT": args.shoot,
             "HALO_NET_ADDRESS": address,
             "HALO_NET_BROADCAST": address if not address.startswith("127.") else "127.0.0.1",
+            **({"HALO_NETWORK_TEST": "", "HALO_TITLE_JOIN": invite} if invite else {}),
             **pairs(args.client_env),
         }
 
