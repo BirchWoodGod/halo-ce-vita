@@ -113,6 +113,7 @@ tag of the level (name, class, permutations, rate) and each row's outcome.
 #include "devices/devices.h"
 #include "sound/sound_manager.h"
 #include "camera/observer.h"
+#include "camera/director.h"
 #include "h2_sound.h"
 #include "h3_sound.h"
 #include "h2_gestalt.h"
@@ -877,6 +878,26 @@ static boolean xbox_rates(void)
 #endif
 }
 
+/* the stand-ins whose Halo 2 sound has its "always spatialize" flag (a
+tag index's low 16 bits; set as the level's sounds are made) */
+static unsigned char always_spatialized[0x10000 / 8];
+/* (h2_sound_local: HALO_H2_SOUND_LOCAL, and whether to log, read as the
+level's sounds are) */
+static boolean local_unplaced, local_log;
+
+/* whether an Xbox map's stereo sounds stay stereo (HALO_H2_SOUND_STEREO=0:
+made mono, as before; the Vita's default): the local player's own weapon,
+footsteps and vehicle play them as they are, as the Xbox's Halo 2 played
+them, and the world's copies are placed as stereo voices (h2_sound_local) */
+static boolean xbox_stereo(void)
+{
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	return xbox_rates() && setting("HALO_H2_SOUND_STEREO", 0) != 0;
+#else
+	return xbox_rates() && setting("HALO_H2_SOUND_STEREO", 1) != 0;
+#endif
+}
+
 /* the made format a sound row keeps its candidates in: stereo when asked for
 and every candidate is, at 44.1 kHz when every one is Xbox ADPCM at that rate
 (copied as it lies), else 22.05 kHz. An Xbox map's sounds are played at
@@ -902,7 +923,7 @@ static void row_format(
 		all_copy = all_copy && !h2_gestalt_codec_is_opus(codec) && codec != H2_SOUND_CODEC_WMA && h2_gestalt_codec_channels(codec) == 2 &&
 			h2_gestalt_codec_rate(codec) == 44100;
 	}
-	*channels = want_stereo && all_stereo ? 2 : 1;
+	*channels = (want_stereo || xbox_stereo()) && all_stereo ? 2 : 1;
 	*rate = *channels == 2 && all_copy ? 44100 : H2_SOUND_OUTPUT_RATE;
 	if (xbox_rates())
 	{
@@ -1818,6 +1839,70 @@ boolean h2_sound_object_loops(void)
 
 /* (game_sound.c's HALO2 line: the impulses at a gain play; off, they answer
 0 as the stubs did) */
+/* whether a sound on an object plays unplaced, at the listener, while a
+Halo 2 level is loaded: as on the Xbox's Halo 2, a sound on a local
+player's own unit, on what it carries (its weapon) or on what carries it
+(its vehicle) plays unspatialized while that player's camera is first or
+third person, stereo where the sound is - unless the Halo 2 sound is
+flagged to be always spatialized. Every other player's copy stays placed in
+the world. HALO_H2_SOUND_LOCAL=0 places them all, as before */
+/* whether `carried` is `carrier` or is held, at any depth, by it */
+static boolean object_carries(
+	long carrier,
+	long carried)
+{
+	long depth = 0;
+
+	while (carried != NONE && depth++ < 16)
+	{
+		struct object_datum *object;
+
+		if (carried == carrier)
+			return TRUE;
+		object = object_try_and_get(carried);
+		if (!object)
+			return FALSE;
+		carried = object->object.parent_object_index;
+	}
+	return FALSE;
+}
+
+boolean h2_sound_local(
+	long definition_index,
+	long object_index)
+{
+	short local_player_index;
+
+	if (!h2_sound_globals.loaded || object_index == NONE || definition_index == NONE ||
+		!local_unplaced || (always_spatialized[(definition_index & 0xffff) >> 3] & (1 << (definition_index & 7))))
+	{
+		return FALSE;
+	}
+	for (local_player_index = 0; local_player_index < local_player_count(); local_player_index++)
+	{
+		long player_index = local_player_get_player_index(local_player_index);
+		struct player_datum *player;
+		long unit_index;
+		short perspective;
+
+		if (player_index == NONE)
+			continue;
+		player = player_get(player_index);
+		unit_index = player->unit_index;
+		if (unit_index == NONE)
+			continue;
+		if (!object_carries(unit_index, object_index) && !object_carries(object_index, unit_index))
+			continue;
+		perspective = (short)director_get_perspective(local_player_index);
+		if (perspective != _director_perspective_first_person && perspective != _director_perspective_third_person)
+			return FALSE;
+		if (local_log)
+			platform_log("h2 sound: %s plays unplaced: local player %d's own", tag_get_name(definition_index), (int)local_player_index);
+		return TRUE;
+	}
+	return FALSE;
+}
+
 boolean h2_sound_gain_impulses(void)
 {
 	return h2_sound_object_loops();
@@ -4381,6 +4466,7 @@ void h2_sounds_map_loaded(
 		free(remap);
 		free(sorted);
 
+		memset(always_spatialized, 0, sizeof(always_spatialized));
 		for (i = 0; i < pending_count; i++)
 		{
 			struct pending_sound *p = &pending[i];
@@ -4461,6 +4547,9 @@ void h2_sounds_map_loaded(
 			d->sample_rate = p->out_rate == 44100 ? 1 : 0;
 			d->encoding = p->out_channels == 2 ? 1 : 0;
 			d->compression = 1;
+			/* (its "always spatialize" flag: h2_sound_local) */
+			if (p->snd.flags & 4)
+				always_spatialized[(p->tag_index & 0xffff) >> 3] |= (unsigned char)(1 << (p->tag_index & 7));
 			SET_FLAG(d->flags, _sound_definition_linked_permutations_bit, chained);
 			/* the distances: the Halo 2 sound's (its class's or its playback
 			record's, as its flags say), else the stand-in's */
@@ -4816,9 +4905,12 @@ static void h2_sound_classes_halo2(boolean halo2)
 	/* (the mono 44.1 kHz channels: a Halo 2 map's sounds at their own rate,
 	row_format) */
 	{
-		extern boolean sound_mono_44k_enabled;
+		extern boolean sound_mono_44k_enabled, sound_stereo_3d_enabled;
 
 		sound_mono_44k_enabled = halo2;
+		sound_stereo_3d_enabled = halo2 && xbox_stereo();
+		local_unplaced = halo2 && setting("HALO_H2_SOUND_LOCAL", 1) != 0;
+		local_log = setting("HALO_H2_SOUND_DUMP", 0) != 0;
 	}
 	/* (HALO_H2_SOUND_CLASSES=0 keeps Halo 1's: a test's) */
 	if (halo2 == h2_sound_class_limits_set || (halo2 && !setting("HALO_H2_SOUND_CLASSES", 1)))

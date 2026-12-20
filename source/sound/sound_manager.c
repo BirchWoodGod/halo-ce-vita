@@ -765,6 +765,9 @@ boolean debug_sound_channels;
 channels, as the Xbox's Halo 2 played them; otherwise those channels are
 never used, and a mono 44 kHz sound is turned away as Halo 1 turns it) */
 boolean sound_mono_44k_enabled;
+/* (and its stereo sounds: placed in the world on the stereo 3D channels,
+played unplaced (a local player's own: h2_sound_local) on the stereo ones) */
+boolean sound_stereo_3d_enabled;
 #endif
 
 /* ---------- public code */
@@ -803,6 +806,13 @@ boolean sound_valid_for_channel(
 	if (!sound_mono_44k_enabled &&
 		!TEST_FLAG(channel_type_flags, _sound_channel_stereo_bit) &&
 		TEST_FLAG(channel_type_flags, _sound_channel_44k_bit))
+	{
+		valid = FALSE;
+	}
+	if (TEST_FLAG(channel_type_flags, _sound_channel_stereo_bit) &&
+		(sound_stereo_3d_enabled ?
+			!TEST_FLAG(channel_type_flags, _sound_channel_3d_bit) != (spatialization_mode == _sound_spatialization_mode_none) :
+			TEST_FLAG(channel_type_flags, _sound_channel_3d_bit)))
 	{
 		valid = FALSE;
 	}

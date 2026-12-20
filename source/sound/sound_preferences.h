@@ -22,9 +22,10 @@ struct sound_preferences
 	ADPCM, then the port's four of 16-bit PCM, for Halo PC's Ogg Vorbis sounds,
 	decoded) */
 #ifdef HALO_HALO2
-	/* (and the Halo 2 mode's two of mono 44.1 kHz Xbox ADPCM) */
-	short actual_channel_counts[10];
-	short virtual_channel_counts[10];
+	/* (and the Halo 2 mode's two of mono 44.1 kHz Xbox ADPCM and two of
+	stereo 3D) */
+	short actual_channel_counts[12];
+	short virtual_channel_counts[12];
 #else
 	short actual_channel_counts[8];
 	short virtual_channel_counts[8];
@@ -46,7 +47,7 @@ void write_sound_preferences(
 /* ---------- globals */
 
 #if defined(HALO_CUSTOM_EDITION) && defined(HALO_HALO2)
-extern short sound_channel_type_flags[10];
+extern short sound_channel_type_flags[12];
 #elif defined(HALO_CUSTOM_EDITION)
 extern short sound_channel_type_flags[8];
 #else
