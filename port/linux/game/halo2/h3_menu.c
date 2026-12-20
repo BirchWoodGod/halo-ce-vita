@@ -183,6 +183,9 @@ enum
 	H3M_REPEAT_FIRST_MS = 400,
 	H3M_REPEAT_MS = 150,
 	H3M_STICK_PUSH = 20000,
+	/* (the stick let go only back under this, so a stick resting near the
+	push is not pressed again and again) */
+	H3M_STICK_LET_GO = 12000,
 	/* (the lobbies' camera scripts, read from the scenario's script: "camera_set X_in 0, camera_set
 	X 11" - the fly in takes 11 ticks -, a second later "camera_set X_path_02 700", and every
 	"sleep_ui 250" the next point, 700 ticks each: the camera eases towards a point it never
@@ -6335,6 +6338,18 @@ static short test_press(void)
 	return NONE;
 }
 
+/* the stick pushed one way (sign: -1 left or down, 1 right or up; the
+axis's value): past H3M_STICK_PUSH, and held until it is back under
+H3M_STICK_LET_GO */
+static boolean stick_toward(short input, short value, int sign)
+{
+	static boolean pushed[NUMBER_OF_H3M_INPUTS];
+	long along = sign * (long)value;
+
+	pushed[input] = along > H3M_STICK_PUSH || (pushed[input] && along > H3M_STICK_LET_GO);
+	return pushed[input];
+}
+
 static boolean input_down(short input)
 {
 	struct gamepad_state const *pad = input_has_gamepad(0) ? input_get_gamepad_state(0) : NULL;
@@ -6350,16 +6365,16 @@ static boolean input_down(short input)
 	switch (input)
 	{
 	case _h3m_up:
-		return (pad && (pad->buttons[_gamepad_binary_button_dpad_up] || pad->sticks[_gamepad_stick_left].y > H3M_STICK_PUSH)) ||
+		return (pad && (stick_toward(input, pad->sticks[_gamepad_stick_left].y, 1) | (pad->buttons[_gamepad_binary_button_dpad_up] != 0))) ||
 			input_key_is_down(_key_up_arrow);
 	case _h3m_down:
-		return (pad && (pad->buttons[_gamepad_binary_button_dpad_down] || pad->sticks[_gamepad_stick_left].y < -H3M_STICK_PUSH)) ||
+		return (pad && (stick_toward(input, pad->sticks[_gamepad_stick_left].y, -1) | (pad->buttons[_gamepad_binary_button_dpad_down] != 0))) ||
 			input_key_is_down(_key_down_arrow);
 	case _h3m_left:
-		return (pad && (pad->buttons[_gamepad_binary_button_dpad_left] || pad->sticks[_gamepad_stick_left].x < -H3M_STICK_PUSH)) ||
+		return (pad && (stick_toward(input, pad->sticks[_gamepad_stick_left].x, -1) | (pad->buttons[_gamepad_binary_button_dpad_left] != 0))) ||
 			input_key_is_down(_key_left_arrow);
 	case _h3m_right:
-		return (pad && (pad->buttons[_gamepad_binary_button_dpad_right] || pad->sticks[_gamepad_stick_left].x > H3M_STICK_PUSH)) ||
+		return (pad && (stick_toward(input, pad->sticks[_gamepad_stick_left].x, 1) | (pad->buttons[_gamepad_binary_button_dpad_right] != 0))) ||
 			input_key_is_down(_key_right_arrow);
 	case _h3m_accept:
 		return (pad && pad->buttons[_gamepad_analog_button_a]) || input_key_is_down(_key_return);

@@ -127,8 +127,11 @@ void platform_log(char const *format, ...);
 
 enum
 {
-	/* (the stick: past this a push, repeated while held) */
+	/* (the stick: past this a push, repeated while held; let go only back
+	under the second, so a stick resting near the first is not pressed
+	again and again) */
 	H2_MENU_STICK_PUSH = 20000,
+	H2_MENU_STICK_LET_GO = 12000,
 	H2_MENU_REPEAT_FIRST_MS = 400,
 	H2_MENU_REPEAT_MS = 150,
 	/* (the blend functions: this engine's alpha blend and multiply) */
@@ -1060,14 +1063,76 @@ char const *h2_menu_target_take(void)
 	return taken;
 }
 
+/* the two menus a game's end has up at once - the lobby's (the report)
+and the level's (its HUD's words) -, each kept as it was loaded: going
+from one to the other is a switch, not a load (they took turns every
+frame, each load remaking the menu) */
+static struct h2_menu_slot
+{
+	boolean valid;
+	long scenario_index;
+	struct h2_menu_file *file;
+	long bitmap_tags[H2_MENU_MAXIMUM_BITMAPS];
+	long bitmap_other_tags[H2_MENU_MAXIMUM_BITMAPS];
+	long font_tags[H2_MENU_MAXIMUM_FONTS];
+} h2_menu_slots[2];
+/* (the menu loads write to this one; a switch points h2_menu.file at a slot's) */
+static struct h2_menu_file *h2_menu_load_file;
+
+enum { H2_MENU_SLOT_LOBBY, H2_MENU_SLOT_LEVEL };
+
+static void h2_menu_slot_forget(int which)
+{
+	h2_menu_slots[which].valid = FALSE;
+}
+
+/* the menu just loaded kept in its slot */
+static void h2_menu_slot_keep(int which)
+{
+	struct h2_menu_slot *slot = &h2_menu_slots[which];
+
+	if (!slot->file && !(slot->file = malloc(sizeof(*slot->file))))
+		return;
+	memcpy(slot->file, h2_menu.file, sizeof(*slot->file));
+	memcpy(slot->bitmap_tags, h2_menu.bitmap_tags, sizeof(slot->bitmap_tags));
+	memcpy(slot->bitmap_other_tags, h2_menu.bitmap_other_tags, sizeof(slot->bitmap_other_tags));
+	memcpy(slot->font_tags, h2_menu.font_tags, sizeof(slot->font_tags));
+	slot->scenario_index = h2_menu.scenario_index;
+	slot->valid = TRUE;
+}
+
+/* from the other slot's menu to this one's, both kept: TRUE, switched */
+static boolean h2_menu_slot_switch(int which, long scenario_index)
+{
+	struct h2_menu_slot *slot = &h2_menu_slots[which], *other = &h2_menu_slots[!which];
+
+	if (!slot->valid || slot->scenario_index != scenario_index || !other->valid || other->scenario_index != h2_menu.scenario_index ||
+		!h2_menu.loaded)
+	{
+		return FALSE;
+	}
+	h2_menu.scenario_index = scenario_index;
+	h2_menu.file = slot->file;
+	memcpy(h2_menu.bitmap_tags, slot->bitmap_tags, sizeof(h2_menu.bitmap_tags));
+	memcpy(h2_menu.bitmap_other_tags, slot->bitmap_other_tags, sizeof(h2_menu.bitmap_other_tags));
+	memcpy(h2_menu.font_tags, slot->font_tags, sizeof(h2_menu.font_tags));
+	h2_menu_campaign_master_valid = FALSE;
+	return TRUE;
+}
+
 static void h2_menu_load(void)
 {
 	long k;
 	struct h2_menu_file *f;
 	boolean made = FALSE;
+	long wanted = h2_menu.lobby_loading ? H2_MENU_LOBBY_LOADED : global_scenario_index;
 
-	if (h2_menu.scenario_index == (h2_menu.lobby_loading ? H2_MENU_LOBBY_LOADED : global_scenario_index))
+	if (h2_menu.scenario_index == wanted)
 		return;
+	if (h2_menu_slot_switch(h2_menu.lobby_loading ? H2_MENU_SLOT_LOBBY : H2_MENU_SLOT_LEVEL, wanted))
+		return;
+	if (h2_menu_load_file)
+		h2_menu.file = h2_menu_load_file;
 	h2_menu.scenario_index = h2_menu.lobby_loading ? H2_MENU_LOBBY_LOADED : global_scenario_index;
 	h2_menu.loaded = FALSE;
 	h2_menu.depth = 1;
@@ -1078,9 +1143,13 @@ static void h2_menu_load(void)
 	h2_menu.difficulty = h2_progress_difficulty();
 	h2_menu.start_time = h2_menu.focus_time = system_milliseconds();
 	h2_menu.leaving = FALSE;
-	memset(h2_menu.held, 0, sizeof(h2_menu.held));
+	/* (the pad's held buttons kept as they are: in a game the report's and
+	the lobby's menu and the level's take turns being loaded, every frame,
+	and a button let go here was a new press each frame - the pages turned
+	as fast as the frames came) */
 	if (!h2_menu.file && !(h2_menu.file = malloc(sizeof(*h2_menu.file))))
 		return;
+	h2_menu_load_file = h2_menu.file;
 	f = h2_menu.file;
 	/* (made from the MCC map now, in memory - the lobby's once a run, a
 	level's as it loads: no menu file, the level builder's, any more) */
@@ -1122,6 +1191,7 @@ static void h2_menu_load(void)
 				free(h2_menu_lobby_made);
 				h2_menu_lobby_made = NULL;
 				h2_menu_textures_discard(&h2_menu_art);
+				h2_menu_slot_forget(H2_MENU_SLOT_LOBBY);
 			}
 		}
 	}
@@ -1213,6 +1283,7 @@ static void h2_menu_load(void)
 		}
 		platform_log("h2 menu: %ld bitmaps, %ld texts, %ld fonts, %ld skins (%s)", f->bitmap_count, f->text_count, f->font_count,
 			f->skin_count, "made at load, no file");
+		h2_menu_slot_keep(h2_menu.lobby_loading ? H2_MENU_SLOT_LOBBY : H2_MENU_SLOT_LEVEL);
 		/* (the C heap and the window with the menu up: file and made at load compared) */
 		platform_memory_log(h2_menu.lobby_loading ? "h2 lobby menu loaded" : "h2 menu loaded",
 			h2_menu.lobby_loading ? "mainmenu" : tag_get_name(global_scenario_index) + 3);
@@ -1229,6 +1300,7 @@ static void h2_menu_level_textures_update(void)
 	{
 		h2_menu_textures_discard(&h2_menu_level);
 		h2_menu_level_scenario = NONE;
+		h2_menu_slot_forget(H2_MENU_SLOT_LEVEL);
 	}
 	/* (made at load: a Halo 2 level's pause menu made as the level starts,
 	not when the pause is first opened - the make takes a Vita a moment) */
@@ -1245,12 +1317,15 @@ until another level is up: the next level's make has their user RAM (the
 side blocks). The lobby's art stays, as h2_menu_load keeps it */
 void h2_menu_map_unloaded(void)
 {
+	/* (the next map's scenario may have this one's tag index) */
+	h2_menu_slot_forget(H2_MENU_SLOT_LEVEL);
 	if (h2_menu_level.count)
 	{
 		platform_log("h2 menu: %ld level textures let go with the map", h2_menu_level.count);
 		h2_menu_lazy_close();
 		h2_menu_textures_discard(&h2_menu_level);
 		h2_menu_level_scenario = NONE;
+		h2_menu_slot_forget(H2_MENU_SLOT_LEVEL);
 		h2_menu.scenario_index = NONE;
 	}
 }
@@ -3687,6 +3762,18 @@ static void h2_menu_music_update(void)
 
 /* ---- the controller */
 
+/* the stick pushed one way (sign: -1 left or down, 1 right or up; the
+axis's value): past H2_MENU_STICK_PUSH, and held until it is back under
+H2_MENU_STICK_LET_GO */
+static boolean h2_menu_stick_toward(short input, short value, int sign)
+{
+	static boolean pushed[NUMBER_OF_H2_MENU_INPUTS];
+	long along = sign * (long)value;
+
+	pushed[input] = along > H2_MENU_STICK_PUSH || (pushed[input] && along > H2_MENU_STICK_LET_GO);
+	return pushed[input];
+}
+
 static boolean h2_menu_input_down(short input)
 {
 	struct gamepad_state const *pad = input_has_gamepad(0) ? input_get_gamepad_state(0) : NULL;
@@ -3695,11 +3782,11 @@ static boolean h2_menu_input_down(short input)
 	switch (input)
 	{
 		case _h2_menu_up:
-			down = (pad && (pad->buttons[_gamepad_binary_button_dpad_up] || pad->sticks[_gamepad_stick_left].y > H2_MENU_STICK_PUSH)) ||
+			down = (pad && (h2_menu_stick_toward(input, pad->sticks[_gamepad_stick_left].y, 1) | (pad->buttons[_gamepad_binary_button_dpad_up] != 0))) ||
 				input_key_is_down(_key_up_arrow);
 			break;
 		case _h2_menu_down:
-			down = (pad && (pad->buttons[_gamepad_binary_button_dpad_down] || pad->sticks[_gamepad_stick_left].y < -H2_MENU_STICK_PUSH)) ||
+			down = (pad && (h2_menu_stick_toward(input, pad->sticks[_gamepad_stick_left].y, -1) | (pad->buttons[_gamepad_binary_button_dpad_down] != 0))) ||
 				input_key_is_down(_key_down_arrow);
 			break;
 		case _h2_menu_accept:
@@ -3712,11 +3799,11 @@ static boolean h2_menu_input_down(short input)
 				(h2_menu.pause && pad->buttons[_gamepad_binary_button_start]))) || input_key_is_down(_key_escape);
 			break;
 		case _h2_menu_left:
-			down = (pad && (pad->buttons[_gamepad_binary_button_dpad_left] || pad->sticks[_gamepad_stick_left].x < -H2_MENU_STICK_PUSH)) ||
+			down = (pad && (h2_menu_stick_toward(input, pad->sticks[_gamepad_stick_left].x, -1) | (pad->buttons[_gamepad_binary_button_dpad_left] != 0))) ||
 				input_key_is_down(_key_left_arrow);
 			break;
 		case _h2_menu_right:
-			down = (pad && (pad->buttons[_gamepad_binary_button_dpad_right] || pad->sticks[_gamepad_stick_left].x > H2_MENU_STICK_PUSH)) ||
+			down = (pad && (h2_menu_stick_toward(input, pad->sticks[_gamepad_stick_left].x, 1) | (pad->buttons[_gamepad_binary_button_dpad_right] != 0))) ||
 				input_key_is_down(_key_right_arrow);
 			break;
 		case _h2_menu_x:
@@ -6272,7 +6359,7 @@ static void h2_menu_lobby_update(void)
 		h2_menu.lobby_tab = 0;
 		h2_menu.lobby_seen = TRUE;
 		for (k = 0; k < NUMBER_OF_H2_MENU_INPUTS; k++)
-			h2_menu.held[k] = TRUE;
+			h2_menu.held[k] = TRUE, h2_menu.next_repeat[k] = system_milliseconds() + H2_MENU_REPEAT_FIRST_MS;
 		platform_log("h2 lobby: shown over this engine's lobby");
 	}
 	if (h2_menu.lobby)
@@ -6398,7 +6485,7 @@ boolean h2_menu_pause_open(void)
 	h2_menu.start_time = h2_menu.focus_time = h2_menu.open_time = system_milliseconds();
 	/* (the press that opened it is not its first: held until let go) */
 	for (k = 0; k < NUMBER_OF_H2_MENU_INPUTS; k++)
-		h2_menu.held[k] = TRUE;
+		h2_menu.held[k] = TRUE, h2_menu.next_repeat[k] = system_milliseconds() + H2_MENU_REPEAT_FIRST_MS;
 	/* (tests: HALO_H2_TEST_OBJECTIVES=n - the first n objectives shown, the
 	first finished, as the scripts would have by then) */
 	if (screen == H2_MENU_SCREEN_SP_PAUSE && getenv("HALO_H2_TEST_OBJECTIVES"))
@@ -7686,6 +7773,12 @@ static void h2_pcr_step_tab(int step)
 		h2_pcr.tab = tab;
 		h2_pcr.offset = 0;
 		h2_menu_sound(_h2_menu_sound_cursor);
+		{
+			struct gamepad_state const *pad = input_has_gamepad(0) ? input_get_gamepad_state(0) : NULL;
+
+			platform_log("h2 pcr: page %s (%+d; the stick at %d) at %lu ms", h2_pcr_tab_name(tab), step, pad ? (int)pad->sticks[_gamepad_stick_left].x : 0,
+				(unsigned long)system_milliseconds());
+		}
 	}
 }
 
@@ -8117,9 +8210,25 @@ static int h2_menu_postgame_draw_inner(void)
 		h2_pcr.focus = local_row != NONE ? local_row : 0;
 		h2_pcr.said[0] = 0;
 		for (k = 0; k < NUMBER_OF_H2_MENU_INPUTS; k++)
-			h2_menu.held[k] = TRUE;
+			h2_menu.held[k] = TRUE, h2_menu.next_repeat[k] = system_milliseconds() + H2_MENU_REPEAT_FIRST_MS;
 		platform_log("h2 pcr: Halo 2's postgame carnage report opened (%s, %ld rows, %s)", report->teams ? "teams" : "free for all",
 			report->row_count, global_network_game_server_get() ? "the host" : "joined");
+	}
+	/* (HALO_H2_PCR_LOG: the pad's left stick, as read and as the pad gave it, twice a second) */
+	if (getenv("HALO_H2_PCR_LOG"))
+	{
+		static unsigned long said_stick;
+		void input_left_stick_raw(short gamepad_index, short *x, short *y);
+		struct gamepad_state const *pad = input_has_gamepad(0) ? input_get_gamepad_state(0) : NULL;
+		short raw_x, raw_y;
+
+		if (now - said_stick >= 500)
+		{
+			said_stick = now;
+			input_left_stick_raw(0, &raw_x, &raw_y);
+			platform_log("h2 pcr: at %lu ms the stick %d (as the pad gave it %d), d-pad right %d", now, pad ? (int)pad->sticks[_gamepad_stick_left].x : 0,
+				(int)raw_x, pad ? (int)pad->buttons[_gamepad_binary_button_dpad_right] : -1);
+		}
 	}
 	/* the question B asked: up and down its rows, A its row, B stays */
 	if (h2_pcr.asking)
