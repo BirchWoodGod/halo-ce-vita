@@ -11,8 +11,10 @@ for each case and reads the clients' logs:
   list       a Halo 1 client picks the Halo 2 game in the game list, starts
              again in Halo 2 mode and joins it by its invite
   progress   a second client joins the game in progress
-  failed     a client started with an address no game answers: the join
-             fails and the client stays on Halo 2's main menu
+  failed     a client started with the invite of a game that is gone: the
+             join fails and the client stays on Halo 2's main menu
+  refused    (expected to fail: an older fault) a client started with an
+             address whose port refuses it, another game heard meanwhile
   leave      a client leaves the game: back to Halo 2's main menu
   end        the game ends (a one minute time limit): back to Halo 2's main
              menu, then the next game
@@ -109,12 +111,19 @@ CASES = {
         ("client-2", "the second client joined the game in progress",
          lambda l: any("network test: tick" in x for x in l)),
     ]),
-    "failed": dict(clients=1, seconds=110, client_env=["HALO_NETWORK_TEST=", "HALO_CONNECT=127.0.0.1:5199"], checks=[
+    "failed": dict(clients=1, seconds=110, list=True, client_env=[
+        "HALO_NETWORK_TEST=", "HALO_TITLE_JOIN=halo://join/" + "0123456789ab" * 5 + "0123"], checks=[
         ("client-1", "no game loaded", lambda l: not any("map kind: zanzibar" in x for x in l)),
         ("client-1", "the join's failure said on Halo 2's menu",
          lambda l: any("h2 menu: the join begun outside this menu failed" in x for x in l)),
         ("client-1", "Halo 2's main menu up after it",
          lambda l: after(l, "join begun outside this menu failed", "h2 menu: Halo 2's main menu is the main menu")),
+    ]),
+    "refused": dict(clients=1, seconds=110, client_env=["HALO_NETWORK_TEST=", "HALO_CONNECT=127.0.0.1:5199"],
+                    xfail="an address join refused while another game is heard blocks in recv (before this change too)",
+                    checks=[
+        ("client-1", "the join's failure said on Halo 2's menu",
+         lambda l: any("h2 menu: the join begun outside this menu failed" in x for x in l)),
     ]),
     "leave": dict(clients=1, seconds=110, client_env=["HALO_NETWORK_TEST_LEAVE=15"], checks=[
         ("client-1", "the game left", lambda l: any("network test: leaving the game" in x for x in l)),

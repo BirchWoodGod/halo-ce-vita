@@ -549,6 +549,22 @@ void h2_menu_outside_join_update(void)
 	if (!h2_menu.outside_join)
 		return;
 	state = client ? network_game_client_get_state(client, &state_data) : NONE;
+	/* (an address's join given up before its game's lobby - direct_join.c:
+	no answer, or refused -: the client it left searching let go, and the
+	join has failed) */
+	{
+		boolean direct_join_active(void);
+
+		if (h2_menu.game_kind == 1 && !h2_menu.outside_landed && state == 0 && !direct_join_active())
+		{
+			platform_log("h2 menu: the address's join was given up (client state %d)", (int)state);
+			dispose_global_network_game_client();
+			game_connection_set(_game_connection_local);
+			client = NULL;
+			state = NONE;
+			h2_menu.outside_client = TRUE;
+		}
+	}
 	game = network_game_get_game();
 	if (state != NONE)
 		h2_menu.outside_client = TRUE;
