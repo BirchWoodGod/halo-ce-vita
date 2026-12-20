@@ -65,6 +65,10 @@ Logs: HALO_H3_SOUND1_LOG=1 (every start), =2 (and the Custom Edition sounds
 seen). HALO_H3_SOUND1_TEST="tick:cmd;..." starts sounds for tests.
 */
 
+/* (glibc names the recursive mutex type only with its extensions on) */
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #include "cseries.h"
 #include "h3_sound1.h"
 #include "h3_cache.h"

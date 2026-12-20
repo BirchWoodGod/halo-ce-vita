@@ -701,6 +701,19 @@ struct xbox_mod_map
 #include "ark_names.h"
 #include "halo2_files.h"
 
+#ifdef _WIN32
+/* (Windows has no setenv or unsetenv: its _putenv_s, an empty value
+removing the variable) */
+static int launcher_setenv(const char *name, const char *value, int overwrite)
+{
+	if (!overwrite && getenv(name))
+		return 0;
+	return _putenv_s(name, value) ? -1 : 0;
+}
+#define setenv launcher_setenv
+#define unsetenv(name) _putenv_s((name), "")
+#endif
+
 /* the known pack whose folder (maps_<name>) this is, by its id or one of
 its aliases; NULL for none */
 static const struct xbox_mod_pack *known_pack(const char *name)
