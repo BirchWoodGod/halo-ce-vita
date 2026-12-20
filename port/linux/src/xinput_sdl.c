@@ -2176,7 +2176,7 @@ static void test_input_gamepad(XINPUT_GAMEPAD *pad)
 	{
 		/* (standing still, the button held from a second on) */
 		if (SDL_GetTicks() - test_input_holding_action_since >= 1000)
-			pad->bAnalogButtons[XINPUT_GAMEPAD_X] = 255;
+			pad->bAnalogButtons[HALO2_ELSE(__extension__ ({ unsigned char buttons[CONTROLLER_ACTION_COUNT]; /* port: the action's button in the layout of the game in force (Halo 3's default: RB; its X uses equipment) */ controller_layout_game_buttons(buttons) && buttons[CONTROLLER_ACTION_ACTION] <= CONTROLLER_BUTTON_RIGHT_TRIGGER ? buttons[CONTROLLER_ACTION_ACTION] : XINPUT_GAMEPAD_X; }), XINPUT_GAMEPAD_X)] = 255;
 		return;
 	}
 	/* (not in the menus: the bot's presses and turns there picked whatever
