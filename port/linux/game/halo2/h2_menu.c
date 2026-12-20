@@ -3555,9 +3555,12 @@ h2_menu_sound_names) */
 
 static char const *const h2_menu_sounds[] =
 {
-	"ui\\cursor1",
-	"ui\\forward1",
-	"ui\\back1",
+	/* (the list's, kept stereo: Halo 2's own 44.1 kHz stereo, copied as it
+	lies - made 22 kHz mono they lose their tops, forward1 nearly all of it,
+	and play 6 dB under) */
+	"S:ui\\cursor1",
+	"S:ui\\forward1",
+	"S:ui\\back1",
 	/* (the UI globals' error sound (wigl 0xA0): a choice with nothing behind it) */
 	"ui\\flag_fail",
 	/* (stereo: the loop's permutations, 36 s to 2.5 min, are 0.9 to 3.7 MB of
