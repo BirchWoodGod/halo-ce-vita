@@ -3045,7 +3045,11 @@ void h3_sound1_level_loaded(struct h3_cache *cache, char const *map_name)
 		pthread_mutex_init(&s1.lock, NULL);
 		pthread_cond_init(&s1.work, NULL);
 		pthread_mutexattr_init(&recursive);
+#if defined(__GLIBC__)
+		pthread_mutexattr_settype(&recursive, PTHREAD_MUTEX_RECURSIVE_NP);
+#else
 		pthread_mutexattr_settype(&recursive, PTHREAD_MUTEX_RECURSIVE);
+#endif
 		pthread_mutex_init(&s1.cache_lock, &recursive);
 		pthread_mutexattr_destroy(&recursive);
 		s1.locks_made = TRUE;
