@@ -286,13 +286,38 @@ def main():
         print(f"client-{number}: pid {processes[-1].pid} at {address}; logs in {folder}", flush=True)
         time.sleep(4)
 
+    def keep_shots():
+        # (a client that starts again, a game of another title's switch,
+        # numbers its frames from 0 again: each is kept under the time it was
+        # taken, in shots/kept, as PNG)
+        for number in range(1, args.clients + 1):
+            shots = work / f"client-{number}" / "shots"
+            kept = shots / "kept"
+            for frame in sorted(shots.glob("*.bmp")):
+                try:
+                    if time.time() - frame.stat().st_mtime < 1.0:
+                        continue
+                    kept.mkdir(exist_ok=True)
+                    stamp = time.strftime("%H%M%S", time.localtime(frame.stat().st_mtime))
+                    target = kept / f"{stamp}-{frame.stem}.png"
+                    if platform.system() == "Darwin":
+                        subprocess.run(["sips", "-s", "format", "png", str(frame), "--out", str(target)],
+                                       capture_output=True)
+                    else:
+                        subprocess.run(["convert", str(frame), str(target)], capture_output=True)
+                    frame.unlink()
+                except OSError:
+                    pass
+
     deadline = time.time() + args.seconds
     while time.time() < deadline:
+        keep_shots()
         if server_process.poll() is not None:
             print(f"server stopped by itself (exit {server_process.returncode})", flush=True)
             break
         time.sleep(2)
     stop()
+    keep_shots()
     # (machines that joined, the clients' and any stranger's: a copy of the
     # game outside this run that found the server spoils the comparison)
     try:
