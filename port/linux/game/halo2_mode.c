@@ -1682,6 +1682,10 @@ void halo2_mode_menu_update(void)
 		/* (and a scripted harness run, HALO_TEST_COMMANDS: it loads its own
 		level) */
 		testing = (test && test[0]) || (getenv("HALO_TEST_COMMANDS") && getenv("HALO_TEST_COMMANDS")[0]);
+		/* (a test's copy started again for a game it picked in Halo's list
+		joins as a player's does: through this mode's front end) */
+		if (test && !strncmp(test, "browse", 6) && getenv("HALO_TITLE_RETURN") && getenv("HALO_TITLE_RETURN")[0])
+			testing = FALSE;
 		/* (tests: HALO_TEST_COMMANDS_FRONT_END=1 keeps the front end with them - Halo 3's START FORGE driven
 		by HALO_TEST_H3_MENU, then "L<tick>:" commands in the level it starts) */
 		if (testing && !(test && test[0]) && getenv("HALO_TEST_COMMANDS_FRONT_END") && atoi(getenv("HALO_TEST_COMMANDS_FRONT_END")))

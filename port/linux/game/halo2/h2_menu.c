@@ -6276,9 +6276,27 @@ engine's lobby: its GAME SETUP tab chosen (START GAME: this engine's lobby
 starts the game, as it does) */
 static boolean h2_menu_postgame_select_up(void);
 
+static boolean h2_menu_join_holds_input(void);
+static short h2_menu_client_state(void);
+
 int h2_menu_lobby_holds_input(void)
 {
-	return h2_menu.lobby && (h2_menu.lobby_tab == 1 || h2_menu_postgame_select_up());
+	return (h2_menu.lobby && (h2_menu.lobby_tab == 1 || h2_menu_postgame_select_up())) || h2_menu_join_holds_input();
+}
+
+/* a join on its way in - not yet in Halo 2's lobby, or its map still being
+read under it -: this engine's screens under Halo 2's take no presses, so a
+stray B can't let it go */
+static boolean h2_menu_join_holds_input(void)
+{
+	boolean cache_files_precache_in_progress(void);
+	short state = h2_menu_client_state();
+
+	if (global_network_game_server_get())
+		return FALSE;
+	if (h2_menu.outside_join && !h2_menu.lobby)
+		return TRUE;
+	return state == 1 || (state == 2 && (!h2_menu.lobby || cache_files_precache_in_progress()));
 }
 
 /* whether the Xbox's map choice after a network game is up for its host
