@@ -264,7 +264,10 @@ enum
 	ROW_SCRIPT_GROUP,
 	/* a sound a looping sound's track plays (its in, loop, out...) given the
 	next music sound tag, kept stereo, its permutations as long as they are */
-	ROW_MUSIC
+	ROW_MUSIC,
+	/* a stand-in sound Halo 2 has no sound for (Halo 1's health heartbeat):
+	kept, but silent on a Halo 2 level */
+	ROW_SILENT
 };
 
 struct row
@@ -303,6 +306,7 @@ structures follow the sources' (below). */
 #define H2_SOUND_ROW(ce, h2, trim) { ROW_PLAIN, ce, h2, trim, 0 },
 #define H2_SOUND_POOL(ce) { ROW_POOL, ce, NULL, 0.f },
 #define H2_SOUND_VESSEL(h2, trim) { ROW_VESSEL, NULL, h2, trim },
+#define H2_SOUND_SILENT(ce) { ROW_SILENT, ce, NULL, 0.f },
 static struct row const static_rows[] =
 {
 #include "h2_sound_table.inc"
@@ -310,6 +314,7 @@ static struct row const static_rows[] =
 };
 #undef H2_SOUND_ROW
 #undef H2_SOUND_VESSEL
+#undef H2_SOUND_SILENT
 
 /* ---------- structures */
 
@@ -556,7 +561,7 @@ static float cents_to_ratio(short cents)
 /* a Halo 2 sound's name without the table's prefixes */
 static char const *bare(char const *name)
 {
-	while ((name[0] == 'S' || name[0] == '1') && name[1] == ':')
+	while ((name[0] == 'S' || name[0] == '1' || name[0] == '?') && name[1] == ':')
 		name += 2;
 	return name;
 }
@@ -880,7 +885,11 @@ static void row_format(
 }
 
 /* a source for the permutation (its chunks added to the pool when new);
-the index in `sources`, NONE if it cannot be */
+the index in `sources`, NONE if it cannot be. `own_file` is the Xbox file
+the gestalt came from (0 the level's map, 2 shared.map): a chunk "in the
+map itself" is in that file, not in the level's - shared.map's own sounds
+read for a level that does not list them (the main menu: the announcer's
+lines were looked for in mainmenu.map and skipped, "no frames") */
 static long source_add(
 	struct source *sources,
 	long *source_count,
@@ -891,7 +900,8 @@ static long source_add(
 	struct h2_snd_permutation const *permutation,
 	int out_channels,
 	long out_rate,
-	unsigned long maximum_bytes)
+	unsigned long maximum_bytes,
+	long own_file)
 {
 	int channels = h2_gestalt_codec_channels(snd->codec);
 	long rate = h2_gestalt_codec_rate(snd->codec);
@@ -943,8 +953,10 @@ static long source_add(
 		boolean mixed = FALSE;
 
 		if (h2_gestalt_chunk(gestalt, 0, permutation->first_chunk, &chunk) && chunk.file >= 0 && chunk.file < DAT_COUNT &&
-			h2_sound_globals.dats[chunk.file])
+			h2_sound_globals.dats[chunk.file ? chunk.file : own_file])
 		{
+			if (!chunk.file)
+				chunk.file = (short)own_file;
 			dat = (unsigned long)chunk.file;
 			/* (each chunk in a map that is open, and in it) */
 			for (k = 0; dat < DAT_COUNT && k < permutation->chunk_count; k++)
@@ -952,11 +964,13 @@ static long source_add(
 				unsigned long file;
 
 				if (!h2_gestalt_chunk(gestalt, 0, permutation->first_chunk + k, &chunk) || chunk.file < 0 ||
-					chunk.file >= DAT_COUNT || !h2_sound_globals.dats[chunk.file])
+					chunk.file >= DAT_COUNT || !h2_sound_globals.dats[chunk.file ? chunk.file : own_file])
 				{
 					dat = DAT_COUNT;
 					break;
 				}
+				if (!chunk.file)
+					chunk.file = (short)own_file;
 				file = (unsigned long)chunk.file;
 				mixed |= file != dat;
 				if (pool[*pool_count + k].offset > h2_sound_globals.dat_sizes[file] ||
@@ -3376,6 +3390,7 @@ void h2_sounds_map_loaded(
 	unsigned long long started = vita_host_time_us();
 	long row_index, row_count = 0, dat;
 	long applied = 0, missing_stand_in = 0, missing_h2 = 0, skipped_permutations = 0, auto_rows = 0;
+	long silenced = 0;
 	unsigned long arena_bytes, offset;
 	char why[160];
 	boolean dump = setting("HALO_H2_SOUND_DUMP", 0) != 0;
@@ -3880,6 +3895,8 @@ void h2_sounds_map_loaded(
 		struct pending_sound *p;
 		char names[MAXIMUM_NAMES][NAME_BYTES];
 		boolean first_only[MAXIMUM_NAMES];
+		/* ("?:" before a name: taken only when no name before it gave a sound) */
+		boolean fallback[MAXIMUM_NAMES];
 		boolean want_stereo = FALSE;
 		long name_count = 0;
 		long n;
@@ -3892,6 +3909,21 @@ void h2_sounds_map_loaded(
 
 		if (row->kind == ROW_POOL)
 			continue;
+		if (row->kind == ROW_SILENT)
+		{
+			if ((tag_index = tag_loaded(SOUND_DEFINITION_TAG, row->ce)) != NONE)
+			{
+				struct sound_definition *silent = (struct sound_definition *)tag_get(SOUND_DEFINITION_TAG, tag_index);
+
+				silent->gain_modifier = 0.f;
+				silent->zero_gain_modifier = 0.f;
+				silent->one_gain_modifier = 0.f;
+				silenced++;
+				if (dump)
+					platform_log("h2 sound: %s <- silence: 0 permutations (Halo 2 has no sound for it)", row->ce);
+			}
+			continue;
+		}
 		if (row->kind == ROW_MUSIC)
 		{
 			if (music_next >= music_tag_count || h2_sound_globals.vessel_count >= MAXIMUM_VESSELS)
@@ -4005,7 +4037,8 @@ void h2_sounds_map_loaded(
 			for (chosen = 0; chosen < candidate_count && h2_sound_globals.vessel_count < MAXIMUM_VESSELS; chosen++)
 			{
 				long source = source_add(sources, &source_count, pool, &pool_count, caches.gestalt[candidates[chosen].which],
-					&candidates[chosen].snd, &candidates[chosen].permutation, out_channels, out_rate, SHORT_PERMUTATION_BYTES);
+					&candidates[chosen].snd, &candidates[chosen].permutation, out_channels, out_rate, SHORT_PERMUTATION_BYTES,
+					candidates[chosen].which ? 2 : 0);
 				char const *bare_name = script_sound_names[candidate_name[chosen]];
 				size_t length = strlen(bare_name);
 				struct vessel *v;
@@ -4045,7 +4078,13 @@ void h2_sounds_map_loaded(
 			{
 				long length = 0;
 				boolean first = FALSE;
+				boolean spare = FALSE;
 
+				if (text[0] == '?' && text[1] == ':')
+				{
+					spare = TRUE;
+					text += 2;
+				}
 				if (text[0] == 'S' && text[1] == ':')
 				{
 					want_stereo = TRUE;
@@ -4062,6 +4101,7 @@ void h2_sounds_map_loaded(
 					length = NAME_BYTES - 8;
 				snprintf(names[name_count], NAME_BYTES, "sound\\%.*s", (int)length, text);
 				first_only[name_count] = first;
+				fallback[name_count] = spare;
 				name_count++;
 				text += length;
 				if (*text == '|')
@@ -4080,6 +4120,8 @@ void h2_sounds_map_loaded(
 			struct h2_snd snd;
 			long r;
 
+			if (fallback[n] && candidate_count > 0)
+				continue;
 			if (!h2_sound_find(sound_names, sound_name_count, names[n], &which, &tag) || !caches.gestalt[which] ||
 				!h2_gestalt_sound(caches.gestalt[which], tag.address, &snd))
 			{
@@ -4134,7 +4176,8 @@ void h2_sounds_map_loaded(
 			long links = 1, link;   /* (one: a long permutation is chained by custom_edition_sounds.c) */
 			long source = source_add(sources, &source_count, pool, &pool_count, caches.gestalt[candidates[c].which],
 				&candidates[c].snd, &candidates[c].permutation, out_channels, out_rate,
-				row->kind == ROW_MUSIC || (row->h2 && strstr(row->h2, "main_menu_music")) ? LONG_PERMUTATION_BYTES : SHORT_PERMUTATION_BYTES);
+				row->kind == ROW_MUSIC || (row->h2 && strstr(row->h2, "main_menu_music")) ? LONG_PERMUTATION_BYTES : SHORT_PERMUTATION_BYTES,
+				candidates[c].which ? 2 : 0);
 
 			if (source == NONE)
 			{
@@ -4575,6 +4618,8 @@ void h2_sounds_map_loaded(
 			h2_sound_globals.emitter_count, h2_sound_globals.source_count, copied, adpcm / 1024, h2_sound_globals.arena_bytes / 1024,
 			(double)(vita_host_time_us() - started) / 1000.0, (double)(opened_at - started) / 1000.0, (double)(named_at - opened_at) / 1000.0);
 	}
+	if (silenced)
+		platform_log("h2 sound: %s: %ld stand-in sounds Halo 2 has no sound for kept silent", map_name, silenced);
 	h2_load_step("sounds: the emitters and looping sounds");
 	/* (a check: HALO_H2_SOUND_TABLES_DUMP=<file>: the loaded tables written,
 	the arena's words that point into it made offsets - two loads compared) */
@@ -5603,7 +5648,7 @@ long h2_sound_voice_play(
 				h2_voice.refused++;
 				return NONE;
 			}
-			source = source_add(made, &made_count, pool, &pool_count, gestalt, &snd, &permutation, 1, H2_SOUND_OUTPUT_RATE, SHORT_PERMUTATION_BYTES);
+			source = source_add(made, &made_count, pool, &pool_count, gestalt, &snd, &permutation, 1, H2_SOUND_OUTPUT_RATE, SHORT_PERMUTATION_BYTES, 0);
 			if (source == NONE)
 			{
 				h2_voice.refused++;
