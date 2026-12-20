@@ -2076,6 +2076,11 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 			/* (the campaign pause's icon: an objective's each, drawn with them) */
 			if ((owner == H2_MENU_SCREEN_SP_PAUSE || owner == H2_MENU_SCREEN_MP_PAUSE) && h2_menu_xbox() && strstr(b->tag, "live_icons"))
 				continue;
+			/* (MCC's GAME MENU: its online status and rank icons, which
+			MCC's own code fills in - drawn here as the tag stands, over
+			and beside the items -: left out, as on the Xbox's files) */
+			if (owner == H2_MENU_SCREEN_MP_PAUSE && (strstr(b->tag, "live_icons") || strstr(b->tag, "rank_icons")))
+				continue;
 			/* (the lobby's slots a player's each - their speakers, their
 			downloads -: drawn by its rows, h2_menu_lobby_contents) */
 			if (owner == H2_MENU_SCREEN_LOBBY && (strstr(b->tag, "speaker") || strstr(b->tag, "download") || strstr(b->tag, "favorites")))
