@@ -51,7 +51,7 @@ H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_anims\\sniper_melee", "weapons\\sniper
 H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_anims\\sniper_posing", "weapons\\sniper_rifle\\sniper_posing", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_pickup_ammo\\sniper_ammo", "weapons\\sniper_rifle\\sniper_ammo", 0.0f)
 /* weapons: plasma rifle */
-H2_SOUND_ROW("sound\\sfx\\weapons\\plasma rifle\\fire", "weapons\\plasma_rifle\\plasma_rifle_fire|weapons\\plasma_rifle\\plas_rifle_fire", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\weapons\\plasma rifle\\fire", "weapons\\plasma_rifle\\plas_rifle_fire", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\weapons\\plasma rifle\\overheat", "weapons\\plasma_rifle\\plasrifle_overheat", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\weapons\\plasma rifle\\plasmahit", "weapons\\plasma_rifle\\plasma_hit", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_anims\\plasrifle_overheat", "weapons\\plasma_rifle\\plasrifle_overheat", 0.0f)
@@ -107,7 +107,7 @@ H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_anims\\flag_melee", "weapons\\flag\\fl
 H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_anims\\ball_ready", "weapons\\ball\\ball_ready", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_anims\\ball_posing", "weapons\\ball\\ball_posing_var0|weapons\\ball\\ball_posing_var1", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\weapons\\weapon_anims\\ball_melee", "weapons\\ball\\ball_melee_var1|weapons\\ball\\ball_melee_var2|weapons\\ball\\ball_melee_var3", 0.0f)
-H2_SOUND_ROW("sound\\sfx\\weapons\\chaingun\\fire", "weapons\\chain_gun\\warthog_gun", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\weapons\\chaingun\\fire", "weapons\\chain_gun\\fire", 0.0f)
 /* bullets: impacts and ricochets (material effects of the stand-in weapons) */
 H2_SOUND_ROW("sound\\sfx\\impulse\\material_effects\\impacts_dirt", "weapons\\impacts_riccs\\bullet_impact_dirt", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\material_effects\\impacts_concrete", "weapons\\impacts_riccs\\bullet_impact_stone", 0.0f)
@@ -161,6 +161,15 @@ H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\melee_impact_fleshy", "materials\\soft
 H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\melee_armor", "materials\\hard\\metal_thick\\metal_thick_small", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\melee_water", "materials\\liquid\\water_small", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\melee_grass", "materials\\tough\\terrain_grass\\grass_small", 0.0f)
+/* melee: the weapon's own hit (Halo 2 has one for human weapons and one for Covenant) */
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\assault_impact", "materials\\hard\\metal_thin\\human_weap_melee", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\pistol_impact", "materials\\hard\\metal_thin\\human_weap_melee", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\shotgun_impact", "materials\\hard\\metal_thin\\human_weap_melee", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\rlauncher_impact", "materials\\hard\\metal_thin\\human_weap_melee", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\flame_impact", "materials\\hard\\metal_thin\\human_weap_melee", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\plasma_impact", "materials\\hard\\metal_thin\\cov_weap_melee", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\needle_impact", "materials\\hard\\metal_thin\\cov_weap_melee", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\melee\\melee_snow", "materials\\soft\\terrain_snow\\snow_small", 0.0f)
 /* vehicles */
 H2_SOUND_ROW("sound\\sfx\\vehicles\\warthog_engine_start", "1:vehicles\\warthog\\new_warthog_left\\track1\\in", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\vehicles\\warthog_engine", "1:vehicles\\warthog\\new_warthog_left\\track1\\loop", 0.0f)
@@ -223,6 +232,14 @@ H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\grass\\run", "characters\\
 H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\grass\\shuffle", "characters\\footsteps\\chief\\grass\\shuffle", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\grass\\jump", "characters\\footsteps\\chief\\grass\\jump_land", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\jump\\genericjump", "characters\\footsteps\\chief\\dirt\\jump", 0.0f)
+/* snow */
+H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\snow\\walk", "characters\\footsteps\\chief\\snow\\walk", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\snow\\run", "characters\\footsteps\\chief\\snow\\run", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\snow\\shuffle", "characters\\footsteps\\chief\\snow\\shuffle", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\snow\\jump", "characters\\footsteps\\chief\\snow\\jump", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\footsteps\\cyborg\\snow\\jump_up", "characters\\footsteps\\chief\\snow\\jump", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\material_effects\\impacts_snow", "materials\\soft\\terrain_snow\\snow_small", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\impacts\\snow_hits", "materials\\soft\\terrain_snow\\snow_small", 0.0f)
 /* body falls, vehicle seats */
 H2_SOUND_ROW("sound\\sfx\\impulse\\bodyfalls\\marines\\general", "characters\\bodyfalls\\generic_non_havok|characters\\bodyfalls\\soft_non_havok|characters\\bodyfalls\\bodythud", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\bodyfalls\\marines\\skillfrontgut", "characters\\bodyfalls\\bodythud", 0.0f)
@@ -239,6 +256,14 @@ H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\b_driver_enter", "charact
 H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\b_driver_exit", "characters\\masterchief\\mc_banshee_exit", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\scorpion_driver_enter", "characters\\masterchief\\mc_scorpion_d_enter", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\scorpion_driver_exit", "characters\\masterchief\\mc_scorpion_d_exit", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\p_rider_rf_enter", "characters\\masterchief\\mc_warthog_p_enter", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\p_rider_rf_exit", "characters\\masterchief\\mc_warthog_p_exit", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\p_rider_lf_enter", "characters\\masterchief\\mc_warthog_p_enter", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\p_rider_lf_exit", "characters\\masterchief\\mc_warthog_p_exit", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\gt_gunner_enter", "characters\\masterchief\\mc_stationary_turret", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\gt_gunner_exit", "characters\\masterchief\\mc_stationarty_turret_exit", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\wraith_driver_enter", "characters\\masterchief\\mc_wraith_d_enter", 0.0f)
+H2_SOUND_ROW("sound\\sfx\\impulse\\animations\\cyborg\\wraith_driver_exit", "characters\\masterchief\\mc_wraith_d_exit", 0.0f)
 /* the player: shields, pickups, deaths and pain */
 H2_SOUND_ROW("sound\\sfx\\ui\\shield_hit", "ui\\shield_hit", 0.0f)
 H2_SOUND_ROW("sound\\sfx\\ui\\shield_charge", "ui\\shield_charge\\charge\\loop", 0.0f)
