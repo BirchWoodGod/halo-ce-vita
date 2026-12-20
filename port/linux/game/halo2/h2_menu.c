@@ -4061,8 +4061,10 @@ static char const *h2_menu_variant(char const *game)
 		{ "oddball", "oddball" },
 		{ "juggernaut", "juggernaut" },
 		{ "ctf", "ctf" },
-		/* (not offered yet: Territories - h2_territories.c is held back, h2_port_stubs.c -
-		and Assault; each is one row here once it plays, { "territories", ... }) */
+		/* (h2_territories.c: MCC's "3 Plots", a team game) */
+		{ "territories", "territories" },
+		/* (Assault is not offered: the name is no variant of this engine's - it started a game
+		with no game engine, nothing to score) */
 	};
 	long k;
 
