@@ -217,6 +217,9 @@ void test_virtual_pad_start(void)
 		platform_log("virtual pad: can't read %s", path);
 		return;
 	}
+	/* (a test's window need not have the focus: SDL otherwise stops passing
+	on the pad's changes once the window is in the background) */
+	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 	SDL_INIT_INTERFACE(&desc);
 	desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
 	desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
