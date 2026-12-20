@@ -74,9 +74,12 @@ lobby (lobby_screen.c) not drawn under it */
 	memset(&(event), 0, sizeof(event)); } }
 
 /* (ui_widget.c, START pressed in a game) a Halo 2 level's own pause menu
-opened in this engine's place */
+opened in this engine's place; on Halo 2's front end (its main menu's scene
+is a game to this engine) START is the front end's own button, any
+controller's: no pause screen of this engine over it */
 #define HALO2_HOOK_PAUSE(controller_index, result) \
-	{ extern int halo2_mode_menu_pause_open(void); \
+	{ extern int halo2_mode_menu_pause_open(void); extern int halo2_mode_menu_scene(void); \
+	if (!widget_globals.active_widgets[controller_index] && halo2_mode_menu_scene()) return (result); \
 	if ((controller_index) == 0 && !widget_globals.active_widgets[0] && halo2_mode_menu_pause_open()) return (result); }
 
 /* (hs.c hs_function_get) a Halo 2 level's own script functions, past this

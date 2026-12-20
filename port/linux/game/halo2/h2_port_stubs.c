@@ -7,42 +7,9 @@
 #include <string.h>
 #include <stdio.h>
 #include "h2_cache.h"
-#include "h2_territories.h"
 
 unsigned long halo_map_generation = 1;
 volatile unsigned long halo_settings_generation = 1;
-
-/* ---------- Halo 2's Territories (h2_territories.c, held back: it needs the
-King variant's Territories fields, game_engine.h) */
-
-unsigned char territories_active(void)
-{
-	return FALSE;
-}
-
-void h2_territories_map_loaded(struct h2_cache *cache, char const *map_name)
-{
-	(void)cache;
-	(void)map_name;
-}
-
-void h2_territories_map_cleared(void)
-{
-}
-
-long h2_territories_hud(long player_index, long *holders, long *contenders, real *fractions, long maximum, real *charge)
-{
-	(void)player_index; (void)holders; (void)contenders; (void)fractions; (void)maximum;
-	if (charge)
-		*charge = 0.0f;
-	return 0;
-}
-
-long h2_territories_held(long player_index, real_point3d *centers, long maximum)
-{
-	(void)player_index; (void)centers; (void)maximum;
-	return 0;
-}
 
 /* (render_epoch.h) this engine's one game thread */
 int halo_thread_index(void)

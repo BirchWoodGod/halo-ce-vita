@@ -3818,7 +3818,7 @@ long game_engine_port_player_goals(
 	long count = 0;
 
 	if (!player)
-		return 0;
+		return 0; HALO2({ extern boolean territories_active(void); extern long territories_bot_goals(long, real_point3d *, long); if (territories_active()) return territories_bot_goals(player_index, positions, maximum); /* port: Territories (h2_territories.c): the territories the bot's side does not hold */ })
 	for (goal_index = 0; goal_index < (long)NUMBEROF(global_goal) && count < maximum; goal_index++)
 	{
 		if (goal_matches_player(player, player_index, goal_index))
@@ -6824,7 +6824,7 @@ void game_engine_render_nav_points(
 							local_player_index,
 							&head_position,
 							&global_goal[goal_index].position,
-							NONE);
+							NONE); HALO2({ extern boolean territories_goal_color(long, long, unsigned long *); unsigned long h2_tint; h2_hud_nav_point_tint(territories_goal_color(player_index, goal_index, &h2_tint) ? (long)h2_tint : NONE); /* port: a territory's nav point in its holder's colour (h2_territories.c) */ })
 
 						/* port: nav points in view only have no arrow at the
 						screen's edge, and Headhunter's skull falls back to
@@ -8227,7 +8227,7 @@ struct game_variant *game_engine_get_variant_by_name(
 		result = *build_game_variant_team_headhunter(&temporary);
 #endif
 
-	*variant = result;
+	HALO2({ extern struct game_variant *build_game_variant_territories(struct game_variant *); extern struct game_variant *build_game_variant_ffa_territories(struct game_variant *); if (csstrcmp(name, "territories") == 0) result = *build_game_variant_territories(&temporary); else if (csstrcmp(name, "ffa_territories") == 0) result = *build_game_variant_ffa_territories(&temporary); /* port: Halo 2's Territories (h2_territories.c) */ }) *variant = result;
 
 	return variant;
 }
@@ -8646,7 +8646,7 @@ void game_engine_initialize(
 		global_variant = *variant;
 		game_engine_variant_cleanup(&global_variant);
 		/* port: the cleaned variant's (the one given may be any number) */
-		game_engine = game_engines[global_variant.game_engine_index];
+		game_engine = game_engines[global_variant.game_engine_index]; HALO2({ extern boolean territories_variant(struct game_variant const *); extern void territories_variant_clamp(struct game_variant *); extern struct game_engine *territories_engine_get(void); if (territories_variant(&global_variant)) { territories_variant_clamp(&global_variant); game_engine = territories_engine_get(); } /* port: a Territories game type plays King with Halo 2's Territories' rules over it (h2_territories.c) */ })
 	}
 
 	return;
@@ -8741,7 +8741,7 @@ void game_engine_initialize_for_new_map(
 	void)
 {
 	if (game_engine)
-	{
+	{ HALO2({ extern boolean territories_variant(struct game_variant const *); extern struct game_engine *territories_engine_get(void); extern boolean h2_rules_level(void); if (territories_variant(&global_variant)) game_engine = h2_rules_level() ? territories_engine_get() : game_engines[game_engine_king]; /* port: Territories on a Halo 2 level alone (its territories are the map's); on another map, King */ })
 		/* port: (Shadowrun mode) The Artifact (2005) played as an arena: a
 		layout of Punny88's (shadowrun_layouts.c) */
 		if (shadowrun_mode_active())
@@ -8757,7 +8757,7 @@ void game_engine_initialize_for_new_map(
 		shadowrun_layouts_ctf_flags();
 		game_engine_verify_current_map();
 		game_engine_intialize_queued_sounds();
-		csmemset(global_goal, 0, sizeof(global_goal));
+		csmemset(global_goal, 0, sizeof(global_goal)); HALO2({ extern void h2_rules_variant_defaults(struct game_variant *variant); h2_rules_variant_defaults(&global_variant); /* port: a Halo 2 level's stock game types are Halo 2's default variants of them, on every machine alike (h2_rules.c) */ })
 		game_engine_globals.next_team_index = 0;
 		csmemset(game_engine_betrayal_penalty, 0, sizeof(game_engine_betrayal_penalty));
 		game_engine_vehicle_home_count = NONE;
@@ -11333,7 +11333,7 @@ long game_engine_write_network_state(
 	case game_engine_ctf: written = game_engine_ctf_write_network_state(buffer, size); break;
 	case game_engine_slayer: written = game_engine_slayer_write_network_state(buffer, size); break;
 	case game_engine_oddball: written = game_engine_oddball_write_network_state(buffer, size); break;
-	case game_engine_king: written = game_engine_king_write_network_state(buffer, size); break;
+	case game_engine_king: HALO2({ extern boolean territories_active(void); extern long territories_write_network_state(byte *, long); if (territories_active()) { written = territories_write_network_state(buffer, size); break; } /* port: Territories' state in King's place (h2_territories.c) */ }) written = game_engine_king_write_network_state(buffer, size); break;
 	case game_engine_race: written = game_engine_race_write_network_state(buffer, size); break;
 #ifdef HALO_GAME_BROWSER
 	case game_engine_bomb: written = game_engine_bomb_write_network_state(buffer, size); break;
@@ -11466,7 +11466,7 @@ void game_engine_read_network_state(
 	case game_engine_ctf: read = game_engine_ctf_read_network_state(buffer, size, first); break;
 	case game_engine_slayer: read = game_engine_slayer_read_network_state(buffer, size, first); break;
 	case game_engine_oddball: read = game_engine_oddball_read_network_state(buffer, size, first); break;
-	case game_engine_king: read = game_engine_king_read_network_state(buffer, size, first); break;
+	case game_engine_king: HALO2({ extern boolean territories_active(void); extern boolean territories_read_network_state(byte const *, long, boolean); if (territories_active()) { read = territories_read_network_state(buffer, size, first); break; } }) read = game_engine_king_read_network_state(buffer, size, first); break;
 	case game_engine_race: read = game_engine_race_read_network_state(buffer, size, first); break;
 #ifdef HALO_GAME_BROWSER
 	case game_engine_bomb: read = game_engine_bomb_read_network_state(buffer, size, first); break;
@@ -11519,7 +11519,7 @@ void game_engine_network_state_byte_swap(
 	case game_engine_ctf: game_engine_ctf_network_state_byte_swap(buffer, size); break;
 	case game_engine_slayer: game_engine_slayer_network_state_byte_swap(buffer, size); break;
 	case game_engine_oddball: game_engine_oddball_network_state_byte_swap(buffer, size); break;
-	case game_engine_king: game_engine_king_network_state_byte_swap(buffer, size); break;
+	case game_engine_king: HALO2({ extern boolean territories_active(void); extern void territories_network_state_byte_swap(byte *, long); if (territories_active()) { territories_network_state_byte_swap(buffer, size); break; } }) game_engine_king_network_state_byte_swap(buffer, size); break;
 	case game_engine_race: game_engine_race_network_state_byte_swap(buffer, size); break;
 #ifdef HALO_GAME_BROWSER
 	case game_engine_bomb: game_engine_bomb_network_state_byte_swap(buffer, size); break;

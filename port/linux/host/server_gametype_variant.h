@@ -24,6 +24,9 @@ void server_gametype_variant_apply(struct server_gametype const *gametype, struc
 
 /* the game a game type makes: its base's variant and PC options, with its
 settings given to them */
+#ifdef HALO_HALO2
+void server_builtin_variant_halo2(struct game_variant *variant, const char *name);
+#endif
 void server_gametype_variant_build(struct server_gametype const *gametype, struct game_variant *variant,
 	struct game_variant_options *options);
 

@@ -958,7 +958,7 @@ static void oddball_engine_update(
 	if (oddball_ball_transfer_by_killing())
 	{
 		for (ball_index = 0; ball_index < ball_spawn_count; ball_index++)
-		{
+		{ HALO2(if (!network_game_distributed_client() && game_engine_can_score() && oddball_globals.ball_spawn_timer[ball_index] == 0 && (oddball_globals.current_ball_owner[ball_index] == NONE || !player_try_and_get(oddball_globals.current_ball_owner[ball_index])) && __extension__ ({ extern boolean h2_rules_juggernaut(void); h2_rules_juggernaut(); })) { extern long h2_rules_juggernaut_pick(long dead_player_index); long h2_picked = h2_rules_juggernaut_pick(NONE); if (h2_picked != NONE) { game_show_score_you_ally_enemy(h2_picked, NONE, _oddball_message_ally_is_it, _oddball_message_enemy_is_it, h2_picked); oddball_events.transfers++; oddball_events.transfer_player = (byte)DATUM_INDEX_TO_ABSOLUTE_INDEX(h2_picked); oddball_globals.current_ball_owner[ball_index] = h2_picked; } /* port: Halo 2's Juggernaut is never without one: a living player at random (h2_rules.c) */ })
 			long owner_player_index = oddball_globals.current_ball_owner[ball_index];
 			/* port: an owner who quit keeps the ball here (it passes by
 			killing him, and his unit was deleted, not killed), and his slot
@@ -1086,7 +1086,7 @@ static void oddball_engine_player_killed_player(
 			if (player_has_ball(dead_player_index))
 			{
 				killer->statistics.multiplayer_statistics.oddball_statistics.ball_carrier_kills++;
-				if (terminator_scoring_rules() && game_engine_can_score() && !network_game_distributed_client())
+				if (terminator_scoring_rules() && game_engine_can_score() && !network_game_distributed_client() HALO2(&& !__extension__ ({ extern boolean h2_rules_juggernaut(void); h2_rules_juggernaut(); })))
 					oddball_add_score(killing_player_index);
 			}
 			else if (player_has_ball(killing_player_index))

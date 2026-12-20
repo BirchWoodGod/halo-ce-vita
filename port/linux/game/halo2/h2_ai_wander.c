@@ -42,6 +42,9 @@ from the first idle actor on (audit L12; deterministic). Not in the saved game: 
 at once (INFERRED). Alerted, targeting, cowering, post-combat, seated, swarm
 and scripted actors are left to the engine as before (AM-R21 builder plan 3).
 
+Campaign levels only: in a multiplayer game (a game engine running) the guard
+is the engine's own, as with the switch off.
+
 HALO_H2_IDLE_WANDER=0: as before (build9). HALO_H2_IDLE_WANDER_LOG=1: a line
 per trip.
 */
@@ -54,6 +57,7 @@ per trip.
 #include "ai/ai_scenario_definitions.h"
 #include "ai/encounters.h"
 #include "game/game.h"
+#include "game/game_engine.h"
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "objects/objects.h"
@@ -229,7 +233,7 @@ H2_ALIGN boolean h2_guard_wander(
 	struct wander_slot *w;
 	long now, absolute;
 
-	if (!h2_rules_level_fast() || !wander_on())
+	if (!h2_rules_level_fast() || !wander_on() || game_engine_running())
 		return FALSE;
 	absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
 	if (absolute < 0 || absolute >= WANDER_SLOTS)

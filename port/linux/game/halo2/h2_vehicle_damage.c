@@ -1908,6 +1908,11 @@ static void h2vd_hull_grenade(long unit_index, long vehicle_index, short seat_in
 			(unsigned long)vehicle_index);
 }
 
+/* (h2_board_net.c: the animation started and sent to the joiners; the
+network test's presses) */
+boolean h2_board_net_start_animation(long unit_index, long graph_index, char const *name);
+unsigned long h2_board_net_test_pressed(long unit_index);
+
 /* (units.c's units_boarding_update, the host's: each boarder seated on a
 tank's hull, its board done) */
 void h2_vehicle_hull_boarder(long unit_index, long vehicle_index, short seat_index, short target_seat_index)
@@ -1960,6 +1965,7 @@ void h2_vehicle_hull_boarder(long unit_index, long vehicle_index, short seat_ind
 		}
 	}
 	pressed = unit->unit.control_flags & ~h2vd_boarders[k].held;
+	pressed |= h2_board_net_test_pressed(unit_index);   /* (the network test's scripted boarder: h2_board_net.c) */
 	h2vd_boarders[k].held = unit->unit.control_flags;
 	if (now < h2vd_boarders[k].busy_until)
 		return;
@@ -1983,7 +1989,7 @@ void h2_vehicle_hull_boarder(long unit_index, long vehicle_index, short seat_ind
 			return;
 		}
 		name = h2vd_seat_animation(unit, graph_index, action ? H2VD_SEAT_ANIMATION_THROW_GRENADE : H2VD_SEAT_ANIMATION_MELEE, &frames);
-		if (name && !unit_start_user_animation(unit_index, graph_index, name, FALSE))
+		if (name && !h2_board_net_start_animation(unit_index, graph_index, name))
 			name = NULL;
 		if (frames < 2)
 			frames = 30;
