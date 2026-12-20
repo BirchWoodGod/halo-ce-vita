@@ -3041,13 +3041,17 @@ static long environments_make(struct h2_caches const *caches, boolean dump)
 					{
 						definition->priority = (short)(p[at] | p[at + 1] << 8);
 						memcpy(&definition->room_intensity, p + at + 4, 12 * sizeof(real));
-						/* (Halo 2's intensities are decibels; this engine's are
-						gains, none above 1 - its DirectSound layer asserts it) */
+						/* (Halo 2's intensities are decibels, the I3DL2 levels
+						themselves; this engine's are gains of at most 1, its
+						DirectSound layer taking 1 as each level's top: the
+						room's 0 dB, the reflections' +10 dB and the reverb's
+						+20 dB) */
 						definition->room_intensity = db_to_gain(definition->room_intensity > 0.f ? 0.f : definition->room_intensity);
 						definition->room_intensity_hf = db_to_gain(definition->room_intensity_hf > 0.f ? 0.f : definition->room_intensity_hf);
-						definition->reflections_intensity =
-							db_to_gain(definition->reflections_intensity > 0.f ? 0.f : definition->reflections_intensity);
-						definition->reverb_intensity = db_to_gain(definition->reverb_intensity > 0.f ? 0.f : definition->reverb_intensity);
+						definition->reflections_intensity = db_to_gain(
+							(definition->reflections_intensity > 10.f ? 10.f : definition->reflections_intensity) - 10.f);
+						definition->reverb_intensity = db_to_gain(
+							(definition->reverb_intensity > 20.f ? 20.f : definition->reverb_intensity) - 20.f);
 						break;
 					}
 				}
