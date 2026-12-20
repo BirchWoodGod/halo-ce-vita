@@ -31,5 +31,8 @@ boolean title_profile_get(long player_profile_index, int title, char const *fiel
 boolean title_profile_set(long player_profile_index, int title, char const *field, char const *value);
 /* whether the profile keeps anything for the game yet */
 boolean title_profile_exists(long player_profile_index, int title);
+/* the name the profile plays under in a game: the game's own name when it
+keeps one, else the profile's; FALSE with neither (no profile) */
+boolean title_profile_name_get(long player_profile_index, int title, char *name, size_t size);
 
 #endif

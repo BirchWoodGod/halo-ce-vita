@@ -52,6 +52,7 @@ skin's words' height below the one before.
 #include "h2_menu.h"
 #include "h2_emblem.h"
 #include "player_models.h"
+#include "title_profile.h"
 #include "game/game.h"
 #include "input/input.h"
 #include "interface/ui_widget.h"
@@ -304,7 +305,23 @@ static struct
 	boolean looking_up;         /* (a code joined from here: its lookup watched at this engine's menus) */
 	unsigned long looked_up_at;
 	boolean held_keys[64];
+	boolean capitals, shifted;  /* (a name: CAPS LOCK held, SHIFT for one letter) */
+	boolean then_browse;        /* (the beta's XBOX LIVE: the games' list once named) */
 } h2_menu_keyboard;
+
+/* (PROFILE NAME typed with no profile to keep it in: this run's) */
+static char h2_menu_name_this_run[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
+
+/* the name Halo 2's profile plays under: the one typed at PROFILE NAME,
+kept with the profile for Halo 2 (title_profile.c), else the profile's own -
+Halo's -, else "Player" */
+static void h2_menu_profile_name(char *name, size_t size)
+{
+	if (h2_menu_name_this_run[0])
+		snprintf(name, size, "%s", h2_menu_name_this_run);
+	else if (!title_profile_name_get(player_models_first_profile(), TITLE_PROFILE_HALO2, name, size))
+		snprintf(name, size, "%s", "Player");
+}
 
 /* (the tint's scale: Halo 2's desaturate template brightens what it
 tints; this engine's filter multiplies the scene's grey by the tint) */
@@ -2061,6 +2078,7 @@ static void h2_menu_draw_bitmaps(struct h2_menu_frame const *frame, unsigned cha
 
 static long h2_menu_current_choice(short screen);
 static void h2_menu_squad_open(void);
+static void h2_menu_squad_open_online(void);
 static void h2_menu_squad_choose(long item);
 static void h2_menu_squad_join_update(void);
 
@@ -2346,6 +2364,25 @@ and clan, the Assault game -: drawn greyed, as Halo 2 greys an item it
 cannot offer, and A says so */
 static char const *h2_menu_variant(char const *game);
 
+/* the beta's main menu (HALO_H2_BETA_MENU, on unless 0): SETTINGS, XBOX
+LIVE - the game list's Halo 2 games - and QUIT; the rest greyed until they
+play end to end */
+static boolean h2_menu_beta(void)
+{
+	static int beta = -1;
+
+	if (beta < 0)
+	{
+		char const *setting = getenv("HALO_H2_BETA_MENU");
+
+		beta = !(setting && !strcmp(setting, "0"));
+	}
+	return beta != 0;
+}
+
+/* (the level whose main menu the beta's focus was set in) */
+static long h2_menu_beta_focus_scenario = NONE;
+
 static boolean h2_menu_item_unavailable(short screen, char const *id)
 {
 	static struct
@@ -2377,6 +2414,11 @@ static boolean h2_menu_item_unavailable(short screen, char const *id)
 	{
 		if (unavailable[k].screen == screen && !strcmp(unavailable[k].id, id))
 			return TRUE;
+	}
+	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta() && (!strcmp(id, "campaign") || !strcmp(id, "splitscreen") ||
+		!strcmp(id, "systemlink") || !strcmp(id, "ark_media") || !strcmp(id, "ark_modes")))
+	{
+		return TRUE;
 	}
 	/* (SELECT GAME: the game types this engine plays, h2_menu_variant's
 	table - one more row there is one more type offered) */
@@ -3075,7 +3117,8 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				text[n] = 0;
 			}
 			else
-				snprintf(text, sizeof(text), "%s", h2_menu_keyboard.hint[0] ? h2_menu_keyboard.hint : "Type the host's code, then DONE");
+				snprintf(text, sizeof(text), "%s", h2_menu_keyboard.hint[0] ? h2_menu_keyboard.hint :
+					h2_menu_keyboard.naming ? "Type your name, then DONE" : "Type the host's code, then DONE");
 			h2_menu_draw_text(frame, &shown, text, 0.0f, 0.0f, 1.0f);
 		}
 		else if (!t->words[0] && index == H2_MENU_SCREEN_SP_PAUSE)
@@ -3254,22 +3297,15 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				/* (EDIT PLAYER: the profile's name after it, as Halo 2 shows it) */
 				if (index == H2_MENU_SCREEN_PLAYER)
 				{
-					struct player_profile profile;
-					char named[H2_MENU_WORDS + MAXIMUM_PLAYER_PROFILE_NAME_LENGTH];
-					long c, n;
+					char named[H2_MENU_WORDS + 64], name[64];
+					long c;
 
-					player_ui_get_active_player_profile(0, &profile);
-					n = snprintf(named, sizeof(named), "%s", screen->header);
-					for (c = 0; c < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH && profile.player_name[c] && n < (long)sizeof(named) - 1; c++)
-						named[n++] = profile.player_name[c] < 0x80 ? (char)profile.player_name[c] : '?';
-					named[n] = 0;
-					/* (menu round 5, the Xbox's: a profile of no name its name
-					as APPEARANCE gives it - "Player" -, and the whole header in
-					capitals, "EDIT PROFILE: ALPACA" as the retail captures) */
+					h2_menu_profile_name(name, sizeof(name));
+					snprintf(named, sizeof(named), "%s%s", screen->header, name);
+					/* (menu round 5, the Xbox's: the whole header in capitals,
+					"EDIT PROFILE: ALPACA" as the retail captures) */
 					if (h2_menu_xbox())
 					{
-						if (!c)
-							snprintf(named + n, sizeof(named) - (size_t)n, "%s", "Player");
 						for (c = 0; named[c]; c++)
 							named[c] = named[c] >= 'a' && named[c] <= 'z' ? (char)(named[c] - 32) : named[c];
 					}
@@ -3496,9 +3532,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	{
 		struct h2_emblem emblem;
 		struct bitmap_data *whole, *white = h2_hud_white_bitmap();
-		struct player_profile profile;
-		char name[MAXIMUM_PLAYER_PROFILE_NAME_LENGTH + 1];
-		long c;
+		char name[64];
 
 		h2_menu_fade = list_fade;
 		h2_menu_appearance_shown(&emblem);
@@ -3514,12 +3548,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				frame->y - (H2_MENU_APPEARANCE_EMBLEM_TOP - H2_MENU_APPEARANCE_EMBLEM_TALL) * frame->scale, 1.0f / 12.0f, 1.0f / 12.0f + cut,
 				11.0f / 12.0f, 11.0f / 12.0f - cut, h2_menu_color(h2_menu_fade, 1.0f, 1.0f, 1.0f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
 		}
-		player_ui_get_active_player_profile(0, &profile);
-		for (c = 0; c < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH && profile.player_name[c]; c++)
-			name[c] = profile.player_name[c] < 0x80 ? (char)profile.player_name[c] : '?';
-		name[c] = 0;
-		if (!name[0])
-			snprintf(name, sizeof(name), "%s", "Player");
+		h2_menu_profile_name(name, sizeof(name));
 		/* (menu round 2: the name bar - the screen's player skin's bar in the
 		primary colour, the small emblem at its left, the profile's name in
 		it, as the retail game shows it) */
@@ -3959,9 +3988,8 @@ static void h2_menu_profile_set(short look_sensitivity, short invert_look);
 static struct
 {
 	short vibration_disabled, joystick_preset, button_preset;
-	boolean name;               /* (the profile's name: h2_menu_keyboard.code) */
 	short autocenter;
-} h2_menu_profile_more = { -1, -1, -1, FALSE, -1 };
+} h2_menu_profile_more = { -1, -1, -1, -1 };
 
 /* Halo 2's button layout chosen on BUTTONS: in force for every player, and
 kept (controls_halo2.button_layout, by its name) */
@@ -4008,16 +4036,7 @@ static void h2_menu_profile_set(short look_sensitivity, short invert_look)
 	if (h2_menu_profile_more.autocenter >= 0)
 		profile.controller_settings.autocenter = h2_menu_profile_more.autocenter != 0;
 	h2_menu_profile_more.autocenter = -1;
-	if (h2_menu_profile_more.name)
-	{
-		long c;
-
-		for (c = 0; c < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 1 && h2_menu_keyboard.code[c]; c++)
-			profile.player_name[c] = (wchar_t)(unsigned char)h2_menu_keyboard.code[c];
-		profile.player_name[c] = 0;
-	}
 	h2_menu_profile_more.vibration_disabled = h2_menu_profile_more.joystick_preset = h2_menu_profile_more.button_preset = -1;
-	h2_menu_profile_more.name = FALSE;
 	if (index != NONE)
 		player_profile_save(index, &profile);
 	player_ui_set_active_player_profile(0, index, &profile);
@@ -4355,6 +4374,20 @@ static void h2_menu_browser_open(void);
 static void h2_menu_browser_choose(long item);
 static void h2_menu_keyboard_open(void);
 
+/* PROFILE NAME opened, the name it has filled in */
+static void h2_menu_choose_rename(void)
+{
+	struct key_stroke key;
+
+	h2_menu_keyboard_open();
+	h2_menu_keyboard.naming = TRUE;
+	h2_menu_profile_name(h2_menu_keyboard.code, MAXIMUM_PLAYER_PROFILE_NAME_LENGTH);
+	snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "Type your name, then DONE");
+	/* (the PC's keys typed before it opened: not its letters) */
+	while (input_get_key(&key))
+		;
+}
+
 static void h2_menu_choose(short screen, long item)
 {
 	struct h2_menu_file_screen const *s = &h2_menu.file->screens[screen];
@@ -4406,9 +4439,33 @@ static void h2_menu_choose(short screen, long item)
 	/* (Rename Player: the profile's name typed on the virtual keyboard) */
 	if (screen == H2_MENU_SCREEN_PLAYER && !strcmp(id, "rename_profile"))
 	{
-		h2_menu_keyboard_open();
-		h2_menu_keyboard.naming = TRUE;
-		snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "Type your name, then DONE");
+		h2_menu_choose_rename();
+		return;
+	}
+	/* (the beta's XBOX LIVE: a profile - one made if there is none - with
+	its Halo 2 name - PROFILE NAME first if it has none yet -, then the
+	game list's Halo 2 games) */
+	if (screen == H2_MENU_SCREEN_MAIN && !strcmp(id, "xbox_live") && h2_menu_beta())
+	{
+		char name[64];
+		long profile;
+
+		if (player_models_first_profile() == NONE)
+		{
+			boolean pc_menu_profile_edit_begin(void);
+
+			pc_menu_profile_edit_begin();
+		}
+		profile = player_models_first_profile();
+		h2_menu.game_kind = 2;
+		if (profile != NONE && !title_profile_get(profile, TITLE_PROFILE_HALO2, "name", name, sizeof(name)))
+		{
+			platform_log("h2 menu: xbox live: the profile has no Halo 2 name yet");
+			h2_menu_choose_rename();
+			h2_menu_keyboard.then_browse = TRUE;
+			return;
+		}
+		h2_menu_squad_open_online();
 		return;
 	}
 	for (k = 0; k < (long)NUMBEROF(h2_menu_opens); k++)
@@ -4816,6 +4873,8 @@ static void h2_menu_keyboard_open(void)
 
 	memset(h2_menu_keyboard.code, 0, sizeof(h2_menu_keyboard.code));
 	h2_menu_keyboard.naming = FALSE;
+	h2_menu_keyboard.capitals = h2_menu_keyboard.shifted = FALSE;
+	h2_menu_keyboard.then_browse = FALSE;
 	snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "Type the host's code, then DONE");
 	h2_menu_open(H2_MENU_SCREEN_KEYBOARD);
 	/* (the focus on its first letter) */
@@ -4846,17 +4905,30 @@ static void h2_menu_keyboard_done(void)
 
 	if (h2_menu_keyboard.naming)
 	{
+		size_t length = strlen(h2_menu_keyboard.code);
+		long index = player_models_first_profile();
+
+		while (length > 0 && h2_menu_keyboard.code[length - 1] == ' ')
+			h2_menu_keyboard.code[--length] = 0;
 		if (!h2_menu_keyboard.code[0])
 		{
 			snprintf(h2_menu_keyboard.hint, sizeof(h2_menu_keyboard.hint), "%s", "A name has a letter at least");
 			h2_menu_sound(_h2_menu_sound_error);
 			return;
 		}
-		platform_log("h2 menu: the profile renamed %s", h2_menu_keyboard.code);
+		if (index != NONE && title_profile_set(index, TITLE_PROFILE_HALO2, "name", h2_menu_keyboard.code))
+			h2_menu_name_this_run[0] = 0;
+		else
+			snprintf(h2_menu_name_this_run, sizeof(h2_menu_name_this_run), "%s", h2_menu_keyboard.code);
+		platform_log("h2 menu: Halo 2's profile named %s (%s)", h2_menu_keyboard.code,
+			h2_menu_name_this_run[0] ? "no profile: this run" : "kept");
 		h2_menu_sound(_h2_menu_sound_forward);
-		h2_menu_profile_more.name = TRUE;
-		h2_menu_profile_set(0, -1);
 		h2_menu_back();
+		if (h2_menu_keyboard.then_browse)
+		{
+			h2_menu_keyboard.then_browse = FALSE;
+			h2_menu_squad_open_online();
+		}
 		return;
 	}
 	if (strlen(h2_menu_keyboard.code) != 8)
@@ -4886,7 +4958,28 @@ static void h2_menu_keyboard_press(long key)
 	if (c)
 	{
 		h2_menu_sound(_h2_menu_sound_cursor);
+		if (h2_menu_keyboard.naming && c >= 'a' && c <= 'z' && h2_menu_keyboard.capitals != h2_menu_keyboard.shifted)
+			c = (char)(c - 'a' + 'A');
+		h2_menu_keyboard.shifted = FALSE;
 		h2_menu_keyboard_type(c);
+	}
+	else if (h2_menu_keyboard.naming && !strcmp(id, "space") && h2_menu_keyboard.code[0])
+	{
+		h2_menu_sound(_h2_menu_sound_cursor);
+		h2_menu_keyboard_type(' ');
+	}
+	else if (h2_menu_keyboard.naming && (!strcmp(id, "caps_lock") || !strcmp(id, "shift")))
+	{
+		h2_menu_sound(_h2_menu_sound_cursor);
+		if (!strcmp(id, "caps_lock"))
+			h2_menu_keyboard.capitals = !h2_menu_keyboard.capitals;
+		else
+			h2_menu_keyboard.shifted = !h2_menu_keyboard.shifted;
+	}
+	else if (!strcmp(id, "cancel"))
+	{
+		h2_menu_sound(_h2_menu_sound_back);
+		h2_menu_back();
 	}
 	else if (!strcmp(id, "backspace"))
 	{
@@ -4940,7 +5033,29 @@ static void h2_menu_keyboard_update(unsigned long now)
 	long *focus = &h2_menu.focus[H2_MENU_SCREEN_KEYBOARD];
 	long k, next = *focus;
 
-	for (k = 0; k < (long)NUMBEROF(typed); k++)
+	/* (a name: the PC's keys as they type - capitals, spaces, marks -; Enter
+and Escape the screen's own) */
+	if (h2_menu_keyboard.naming)
+	{
+		struct key_stroke key;
+
+		while (input_get_key(&key))
+		{
+			if (key.key_code == _key_backspace)
+			{
+				size_t length = strlen(h2_menu_keyboard.code);
+
+				if (length)
+					h2_menu_keyboard.code[length - 1] = 0;
+			}
+			else if ((unsigned char)key.ascii_code >= ' ' && (unsigned char)key.ascii_code <= '~' &&
+				(key.ascii_code != ' ' || h2_menu_keyboard.code[0]))
+			{
+				h2_menu_keyboard_type(key.ascii_code);
+			}
+		}
+	}
+	for (k = 0; k < (long)NUMBEROF(typed) && !h2_menu_keyboard.naming; k++)
 	{
 		boolean down = input_key_is_down(typed[k].key);
 
@@ -5204,6 +5319,61 @@ static void h2_menu_squad_search(boolean on)
 	}
 }
 
+/* (the beta's XBOX LIVE, h2_menu_beta: AVAILABLE GAMES made of the game
+list's Halo 2 games - halo2_menu_port.h's p2p_lobby_entry -, no Create New
+Game; a row chosen joins its game by its invite) */
+static struct
+{
+	boolean on;
+	unsigned long refreshed;
+	long count;
+	struct p2p_lobby_entry entries[H2_MENU_MAXIMUM_ITEMS];
+} h2_menu_squad_online;
+
+static long h2_menu_squad_online_fill(struct h2_menu_file_screen *screen)
+{
+	unsigned long now = system_milliseconds();
+	long rows = 0, k;
+
+	if (!h2_menu_squad_online.refreshed || now - h2_menu_squad_online.refreshed >= 1000)
+	{
+		struct p2p_lobby_entry entry;
+
+		h2_menu_squad_online.refreshed = now | 1;
+		h2_menu_squad_online.count = 0;
+		p2p_lobby_browse(TRUE);
+		for (k = 0; h2_menu_squad_online.count < H2_MENU_MAXIMUM_ITEMS && p2p_lobby_entry((int)k, &entry); k++)
+		{
+			if (entry.halo2 && !entry.own)
+				h2_menu_squad_online.entries[h2_menu_squad_online.count++] = entry;
+		}
+	}
+	for (k = 0; k < h2_menu_squad_online.count; k++)
+	{
+		struct p2p_lobby_entry const *entry = &h2_menu_squad_online.entries[k];
+
+		snprintf(screen->items[rows], H2_MENU_WORDS, "%s", entry->name);
+		snprintf(screen->item_ids[rows], sizeof(screen->item_ids[rows]), "game:%s", entry->id);
+		screen->descriptions[rows][0] = 0;
+		h2_menu_squad.games[rows] = (short)k;
+		snprintf(h2_menu_squad.maps[rows], sizeof(h2_menu_squad.maps[rows]), "%s", entry->map);
+		snprintf(h2_menu_squad.type_words[rows], H2_MENU_WORDS, "%s", entry->gametype[0] ? entry->gametype : h2_menu_squad.unknown);
+		snprintf(h2_menu_squad.states[rows], H2_MENU_WORDS, "%d/%d%s", entry->players, entry->maximum,
+			!entry->compatible ? "  closed" : entry->locked ? "  password" : "");
+		rows++;
+	}
+	if (!rows)
+	{
+		snprintf(screen->items[0], H2_MENU_WORDS, "%s", "NO HALO 2 GAMES FOUND");
+		snprintf(screen->item_ids[0], sizeof(screen->item_ids[0]), "%s", "none");
+		screen->descriptions[0][0] = 0;
+		h2_menu_squad.games[0] = NONE;
+		h2_menu_squad.states[0][0] = 0;
+		rows = 1;
+	}
+	return rows;
+}
+
 static void h2_menu_squad_ascii(wchar_t const *from, char *to, long size)
 {
 	long c;
@@ -5251,6 +5421,16 @@ static void h2_menu_squad_fill(void)
 	}
 	snprintf(focused, sizeof(focused), "%s", h2_menu.focus[H2_MENU_SCREEN_SQUAD_BROWSER] < screen->item_count ?
 		screen->item_ids[h2_menu.focus[H2_MENU_SCREEN_SQUAD_BROWSER]] : "");
+	if (h2_menu_squad_online.on)
+	{
+		rows = h2_menu_squad_online_fill(screen);
+		if (rows != h2_menu_squad.said)
+		{
+			h2_menu_squad.said = rows;
+			platform_log("h2 menu: available games: %ld on the game list", h2_menu_squad_online.count);
+		}
+		goto filled;
+	}
 	snprintf(screen->items[0], H2_MENU_WORDS, "%s", h2_menu_squad.create);
 	snprintf(screen->item_ids[0], sizeof(screen->item_ids[0]), "%s", "create_new_game");
 	screen->descriptions[0][0] = 0;
@@ -5291,6 +5471,7 @@ static void h2_menu_squad_fill(void)
 			platform_log("h2 menu: available games: \"%s\" on %s, %s, %s", screen->items[k], h2_menu_squad.maps[k],
 				h2_menu_squad.type_words[k], h2_menu_squad.states[k]);
 	}
+filled:
 	h2_menu_squad.rows = rows;
 	screen->item_count = rows;
 	if (h2_menu.focus[H2_MENU_SCREEN_SQUAD_BROWSER] >= rows)
@@ -5304,7 +5485,19 @@ static void h2_menu_squad_fill(void)
 
 static void h2_menu_squad_open(void)
 {
+	h2_menu_squad_online.on = FALSE;
 	h2_menu_squad_search(TRUE);
+	h2_menu_squad_fill();
+	h2_menu_open(H2_MENU_SCREEN_SQUAD_BROWSER);
+}
+
+static void h2_menu_squad_open_online(void)
+{
+	h2_menu_squad_search(FALSE);
+	h2_menu_squad_online.on = TRUE;
+	h2_menu_squad_online.refreshed = 0;
+	h2_menu_squad.said = NONE;
+	h2_menu.focus[H2_MENU_SCREEN_SQUAD_BROWSER] = 0;
 	h2_menu_squad_fill();
 	h2_menu_open(H2_MENU_SCREEN_SQUAD_BROWSER);
 }
@@ -5315,6 +5508,35 @@ main menu, where the join is made (h2_menu_squad_join_update) */
 static void h2_menu_squad_choose(long item)
 {
 	struct network_game_client *client = global_network_game_client_get();
+
+	if (h2_menu_squad_online.on)
+	{
+		struct p2p_lobby_entry const *entry;
+
+		if (item < 0 || item >= h2_menu_squad.rows || h2_menu_squad.games[item] == NONE)
+		{
+			h2_menu_sound(_h2_menu_sound_error);
+			return;
+		}
+		entry = &h2_menu_squad_online.entries[h2_menu_squad.games[item]];
+		if (!entry->compatible || entry->locked)
+		{
+			h2_menu_error_open(!entry->compatible ? entry->rules :
+				"That game has a password: ask its host for its code, then press Y on Xbox Live to type it.");
+			return;
+		}
+		platform_log("h2 menu: available games: joining the listed game \"%s\"", entry->name);
+		h2_menu.game_kind = 2;
+		h2_menu_keyboard.code[0] = 0;
+		h2_menu_keyboard.looking_up = TRUE;
+		h2_menu_keyboard.looked_up_at = system_milliseconds();
+		p2p_lobby_join(entry->id, NULL);
+		h2_menu.leaving = TRUE;
+		h2_menu.returning = TRUE;
+		h2_menu.away = FALSE;
+		main_goto_main_menu();
+		return;
+	}
 
 	if (item <= 0 || item >= h2_menu_squad.rows || h2_menu_squad.games[item] == NONE)
 	{
@@ -5450,7 +5672,7 @@ static void h2_menu_update(unsigned long now)
 	made again each frame) */
 	if (!h2_menu.pause)
 	{
-		h2_menu_squad_search(screen == H2_MENU_SCREEN_SQUAD_BROWSER);
+		h2_menu_squad_search(screen == H2_MENU_SCREEN_SQUAD_BROWSER && !h2_menu_squad_online.on);
 		if (screen == H2_MENU_SCREEN_SQUAD_BROWSER)
 		{
 			h2_menu_squad_fill();
@@ -5473,6 +5695,19 @@ static void h2_menu_update(unsigned long now)
 			platform_log("h2 menu: the attract screen left for the main menu");
 		}
 		return;
+	}
+	/* (the beta's main menu, once a level: the focus off a greyed row, on
+	the first that plays - XBOX LIVE) */
+	if (screen == H2_MENU_SCREEN_MAIN && h2_menu_beta() && h2_menu_beta_focus_scenario != h2_menu.scenario_index)
+	{
+		long k;
+
+		h2_menu_beta_focus_scenario = h2_menu.scenario_index;
+		for (k = 0; k < s->item_count && h2_menu_item_unavailable(screen, s->item_ids[h2_menu.focus[screen]]); k++)
+		{
+			if (!h2_menu_item_unavailable(screen, s->item_ids[k]))
+				h2_menu.focus[screen] = k;
+		}
 	}
 	if (screen == H2_MENU_SCREEN_BROWSER)
 	{

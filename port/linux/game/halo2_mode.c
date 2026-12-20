@@ -1607,16 +1607,34 @@ void halo2_mode_join_profile(short local_player_index, struct player_profile *pr
 #ifdef HALO_HALO2
 	long player_models_first_profile(void);
 	short h2_emblem_profile_classic_color(long profile_index);
-	long first;
+	boolean title_profile_name_get(long player_profile_index, int title, char *name, size_t size);
+	long first, index;
+	char name[64];
 
-	if (local_player_index != 0 || halo2_mode_game() != 2 || player_ui_get_active_player_profile_index(0) != NONE)
+	if (halo2_mode_game() != 2)
 		return;
-	first = player_models_first_profile();
-	if (first == NONE || !player_profile_get(first, profile))
-		return;
-	if (profile->primary_color_index == NONE)
-		profile->primary_color_index = h2_emblem_profile_classic_color(first);
-	platform_log("halo2: a join with profile %ld, colour %d", first, (int)profile->primary_color_index);
+	index = local_player_index == 0 ? player_models_first_profile() : player_ui_get_active_player_profile_index(local_player_index);
+	if (local_player_index == 0 && player_ui_get_active_player_profile_index(0) == NONE)
+	{
+		first = index;
+		if (first != NONE && player_profile_get(first, profile))
+		{
+			if (profile->primary_color_index == NONE)
+				profile->primary_color_index = h2_emblem_profile_classic_color(first);
+			platform_log("halo2: a join with profile %ld, colour %d", first, (int)profile->primary_color_index);
+		}
+	}
+	/* (the name the player gave Halo 2's profile - PROFILE NAME -, which
+	other players see: title_profile.c, Delta title 2) */
+	if (title_profile_name_get(index, 2, name, sizeof(name)))
+	{
+		long c;
+
+		for (c = 0; c < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 1 && name[c]; c++)
+			profile->player_name[c] = (wchar_t)(unsigned char)name[c];
+		profile->player_name[c] = 0;
+		platform_log("halo2: player %d joins as %s", (int)local_player_index, name);
+	}
 #else
 	(void)local_player_index;
 	(void)profile;

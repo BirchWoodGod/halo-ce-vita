@@ -114,6 +114,17 @@ static void title_profile_name(long player_profile_index, char *name, size_t siz
 	name[k] = 0;
 }
 
+boolean title_profile_name_get(long player_profile_index, int title, char *name, size_t size)
+{
+	name[0] = 0;
+	if (player_profile_index == NONE)
+		return FALSE;
+	if (title_profile_get(player_profile_index, title, "name", name, size) && name[0])
+		return TRUE;
+	title_profile_name(player_profile_index, name, size);
+	return name[0] != 0;
+}
+
 boolean title_profile_set(long player_profile_index, int title, char const *field, char const *value)
 {
 	static char lines[TITLE_PROFILE_LINES][TITLE_PROFILE_LINE];
