@@ -986,7 +986,7 @@ int steam_workshop_resource_path(const char *request, const char *data_root, cha
 	return result;
 }
 
-#ifdef HALO_ARK
+#if defined(HALO_ARK) || defined(HALO_HALO2)
 int steam_workshop_mcc_install(int which, char *path, unsigned long size)
 {
 	char (*paths)[STEAM_WORKSHOP_PATH_SIZE];
