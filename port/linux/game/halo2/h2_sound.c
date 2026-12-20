@@ -84,7 +84,10 @@ HALO_H2_LOOP_TEST="<seconds>:<name>" starts one, HALO_H2_MUSIC_SOLO=1 silences
 all but the music (tests).
 
 HALO_H2_SOUND=0 leaves the stand-ins; HALO_H2_SOUND_DUMP=1 logs every sound
-tag of the level (name, class, permutations, rate) and each row's outcome.
+tag of the level (name, class, permutations, rate) and each row's outcome;
+HALO_H2_SOUND_DUMP=3 also each sound as it starts and each loop twice a
+second (its pitch range, the rate it plays at, gain, distances, placed or
+not, and how far from the camera).
 */
 
 /* ---------- headers */
@@ -377,7 +380,7 @@ struct pending_sound
 	first line's alone (a foley line's 5 units made a group's mission lines
 	inaudible past them) */
 	float group_minimum, group_maximum;
-	/* (an Xbox map's sound whose pitch ranges play at their own pitches: an
+	/* (a sound whose pitch ranges play at their own pitches: an
 	engine's, a crash's) its ranges, each with its permutations - those of
 	range 0 first, then 1's... 0: one range of them all */
 	long range_count;
@@ -849,7 +852,7 @@ static boolean h2_sound_find(
 	return FALSE;
 }
 
-/* whether an Xbox map's sound keeps its pitch ranges (HALO_H2_SOUND_PITCH_RANGES=0:
+/* whether a sound keeps its pitch ranges (HALO_H2_SOUND_PITCH_RANGES=0:
 never, one range of them all, as before): its candidates are all one
 name's, its ranges no more than H2_SOUND_PITCH_RANGES and told apart by
 their pitch bounds (a vehicle's engine, a crash: each range recorded at its
@@ -945,18 +948,14 @@ static boolean xbox_map_file(char const *directory, char const *map_name)
 	return is_xbox;
 }
 
-/* whether the level's sounds are an Xbox map's (in the maps, Xbox ADPCM and
-WMA), not MCC's dats */
-static boolean xbox_maps;
-
-/* whether an Xbox map's sounds keep their own rate (HALO_H2_SOUND_RATE=0:
-22.05 kHz, as before; the Vita's default) */
-static boolean xbox_rates(void)
+/* whether a Halo 2 level's sounds keep their own rate, an Xbox map's or
+MCC's (HALO_H2_SOUND_RATE=0: 22.05 kHz, as before; the Vita's default) */
+static boolean own_rates(void)
 {
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
-	return xbox_maps && setting("HALO_H2_SOUND_RATE", 0) != 0;
+	return setting("HALO_H2_SOUND_RATE", 0) != 0;
 #else
-	return xbox_maps && setting("HALO_H2_SOUND_RATE", 1) != 0;
+	return setting("HALO_H2_SOUND_RATE", 1) != 0;
 #endif
 }
 
@@ -967,26 +966,28 @@ static unsigned char always_spatialized[0x10000 / 8];
 level's sounds are) */
 static boolean local_unplaced, local_log;
 
-/* whether an Xbox map's stereo sounds stay stereo (HALO_H2_SOUND_STEREO=0:
-made mono, as before; the Vita's default): the local player's own weapon,
-footsteps and vehicle play them as they are, as the Xbox's Halo 2 played
-them, and the world's copies are placed as stereo voices (h2_sound_local) */
-static boolean xbox_stereo(void)
+/* whether a Halo 2 level's stereo sounds stay stereo, an Xbox map's or
+MCC's (HALO_H2_SOUND_STEREO=0: made mono, as before; the Vita's default):
+the local player's own weapon, footsteps and vehicle play them as they are,
+as the Xbox's Halo 2 played them, and the world's copies are placed as
+stereo voices (h2_sound_local) */
+static boolean own_stereo(void)
 {
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
-	return xbox_rates() && setting("HALO_H2_SOUND_STEREO", 0) != 0;
+	return own_rates() && setting("HALO_H2_SOUND_STEREO", 0) != 0;
 #else
-	return xbox_rates() && setting("HALO_H2_SOUND_STEREO", 1) != 0;
+	return own_rates() && setting("HALO_H2_SOUND_STEREO", 1) != 0;
 #endif
 }
 
 /* the made format a sound row keeps its candidates in: stereo when asked for
 and every candidate is, at 44.1 kHz when every one is Xbox ADPCM at that rate
-(copied as it lies), else 22.05 kHz. An Xbox map's sounds are played at
+(copied as it lies), else 22.05 kHz. A Halo 2 level's sounds are played at
 their own rate, as the Xbox's Halo 2 played them: a row with any candidate
-above 22.05 kHz (44.1 kHz Xbox ADPCM, 32 kHz, the WMA) is made at 44.1 kHz,
-a mono 44.1 kHz one copied as it lies, never taken down to 22.05 kHz
-(xbox_rates) */
+made above 22.05 kHz (an Xbox map's 44.1 kHz Xbox ADPCM, 32 kHz, the WMA;
+MCC's Opus made from 44.1 kHz, which decodes at 48) is made at 44.1 kHz, a
+mono 44.1 kHz Xbox ADPCM one copied as it lies, never taken down to
+22.05 kHz (own_rates) */
 static void row_format(
 	struct candidate const *candidates,
 	long count,
@@ -1005,13 +1006,13 @@ static void row_format(
 		all_copy = all_copy && !h2_gestalt_codec_is_opus(codec) && codec != H2_SOUND_CODEC_WMA && h2_gestalt_codec_channels(codec) == 2 &&
 			h2_gestalt_codec_rate(codec) == 44100;
 	}
-	*channels = (want_stereo || xbox_stereo()) && all_stereo ? 2 : 1;
+	*channels = (want_stereo || own_stereo()) && all_stereo ? 2 : 1;
 	*rate = *channels == 2 && all_copy ? 44100 : H2_SOUND_OUTPUT_RATE;
-	if (xbox_rates())
+	if (own_rates())
 	{
 		for (i = 0; i < count; i++)
 		{
-			if (!h2_gestalt_codec_is_opus(candidates[i].snd.codec) && h2_gestalt_codec_rate(candidates[i].snd.codec) > H2_SOUND_OUTPUT_RATE)
+			if (candidates[i].snd.source_rate > H2_SOUND_OUTPUT_RATE)
 				*rate = 44100;
 		}
 	}
@@ -3672,12 +3673,9 @@ void h2_sounds_map_loaded(
 	/* (an Xbox map's sounds are in the maps: its chunks' files - the map
 	itself, mainmenu.map, shared.map, single_player_shared.map - are the
 	dats, by the two top bits of a chunk's pointer: h2_gestalt.c) */
-	xbox_maps = FALSE;
 	if (!h2_sound_globals.dats[0] && xbox_map_file(directory, map_name))
 	{
 		static char const *const xbox_files[] = { NULL, "mainmenu", "shared", "single_player_shared" };
-
-		xbox_maps = TRUE;
 
 		for (dat = 0; dat < (long)NUMBEROF(xbox_files); dat++)
 		{
@@ -5124,7 +5122,7 @@ static void h2_sound_classes_halo2(boolean halo2)
 		extern boolean sound_mono_44k_enabled, sound_stereo_3d_enabled;
 
 		sound_mono_44k_enabled = halo2;
-		sound_stereo_3d_enabled = halo2 && xbox_stereo();
+		sound_stereo_3d_enabled = halo2 && own_stereo();
 		local_unplaced = halo2 && setting("HALO_H2_SOUND_LOCAL", 1) != 0;
 		local_log = setting("HALO_H2_SOUND_DUMP", 0) != 0;
 	}
@@ -6533,4 +6531,54 @@ boolean h2_sound_cache_load(
 			(double)took / 1000.0, (unsigned long)job.bytes);
 	}
 	return TRUE;
+}
+
+/* (HALO_H2_SOUND_DUMP=3: each sound as its channel starts - its pitch
+range, the rate it plays at against its made rate, its gain, distances and
+how far from the camera it is, placed or not: sound_manager.c) */
+void h2_sound_start_log(
+	long definition_index,
+	short type,
+	short range_index,
+	real pitch,
+	real ratio,
+	real gain,
+	real minimum,
+	real maximum,
+	short spatialization,
+	real_point3d const *position)
+{
+	static int level = -1;
+	struct sound_definition const *d;
+	struct sound_pitch_range const *range;
+	struct observer_result const *camera;
+	real distance = 0.f;
+
+	if (level < 0)
+		level = (int)setting("HALO_H2_SOUND_DUMP", 0);
+	if (level < 3 || !h2_sound_globals.loaded || definition_index == NONE)
+		return;
+	/* (a loop as it plays: twice a second) */
+	if (type >= 16)
+	{
+		static long said_at[256];
+		long now = game_time_get();
+
+		if (now - said_at[definition_index & 0xff] < 15 && now >= said_at[definition_index & 0xff])
+			return;
+		said_at[definition_index & 0xff] = now;
+	}
+	d = sound_definition_get(definition_index);
+	range = TAG_BLOCK_GET_ELEMENT(&d->pitch_ranges, range_index, struct sound_pitch_range);
+	camera = observer_get_camera(0);
+	if (camera && position)
+	{
+		real x = camera->position.x - position->x, y = camera->position.y - position->y, z = camera->position.z - position->z;
+
+		distance = (real)sqrt(x * x + y * y + z * z);
+	}
+	platform_log("h2 sound start: %s type %d range %d/%d natural %.3f pitch %.3f plays %.3f (%.0f Hz of %d) gain %.3f dist %.2f..%.2f "
+		"spatial %d at %.2f", tag_get_name(definition_index), (int)type, (int)range_index, (int)d->pitch_ranges.count, range->natural_pitch,
+		pitch, ratio, ratio * (d->sample_rate == 1 ? 44100.0 : 22050.0), d->sample_rate == 1 ? 44100 : 22050, gain, minimum, maximum,
+		(int)spatialization, distance);
 }
