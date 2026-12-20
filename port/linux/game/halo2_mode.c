@@ -1117,6 +1117,7 @@ reached (browser_join), and its game joined once the host advertises it
 through the tunnel; Halo 2's menu takes the join as its own
 (h2_menu_join_from_outside) and adds its player. Given up, the network let
 go, if the host is not reached in HALO2_MODE_INVITE_JOIN_WAIT */
+#if !defined(HALO_SERVER)
 #define HALO2_MODE_INVITE_JOIN_WAIT 40000UL
 #define HALO2_MODE_INVITE_DIGITS 64
 
@@ -1193,6 +1194,19 @@ static void halo2_mode_invite_join_update(void)
 		game_connection_set(_game_connection_local);
 	}
 }
+#else
+/* (a dedicated server joins no game) */
+boolean halo2_mode_join_invite(char const *link, int open)
+{
+	(void)link;
+	(void)open;
+	return FALSE;
+}
+
+static void halo2_mode_invite_join_update(void)
+{
+}
+#endif
 #endif
 
 /* ---------- Halo 2's own front end (port/linux/game/halo2/h2_menu.c), the
