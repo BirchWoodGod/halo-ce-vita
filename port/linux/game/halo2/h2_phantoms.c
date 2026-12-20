@@ -22,7 +22,8 @@ wu/s, held to its axis 6 to 3) and at its top one out over the roof
 Halo 2's own is Havok's phantom finding who overlaps the shape and Bungie's
 code accelerating them; here each tick (the machine that runs the game: the
 host, or a game played alone) every unit, vehicle and loose item whose middle
-is in a phantom of a level object is accelerated so. Gravity is the game's
+is in a phantom of a level object is accelerated so, and on a network client
+its own players' units and their vehicles (what it moves itself). Gravity is the game's
 as ever: the rider rises at direction acc less gravity.
 
 The phantoms are read from the level's Halo 2 map when it loads (the
@@ -43,6 +44,7 @@ HALO_H2_PHANTOM_LOG=1 logs the phantoms found and each object entering one;
 #include "objects/objects.h"
 #include "objects/object_definitions.h"
 #include "units/units.h"
+#include "game/players.h"
 #include "devices/devices.h"
 #include "units/bipeds.h"
 #include "units/biped_definitions.h"
@@ -1555,6 +1557,27 @@ static boolean h2_phantoms_contains_before(struct phantom_kind const *kind, stru
 		(biped && h2_phantoms_shape_contains(kind, shape, owner, &before_feet, reach));
 }
 
+/* (a network client) whether an object is one this machine moves itself: a local player's unit, or the vehicle it
+drives - the host takes where the client has them (network_distributed.c), so the client's own simulation is what
+must be pushed; every other object is the host's, its place sent from there */
+static boolean h2_phantoms_client_moves(long object_index)
+{
+	short local;
+
+	for (local = 0; local < local_player_count(); local++)
+	{
+		long player_index = local_player_get_player_index(local);
+		struct player_datum *player = player_index != NONE ? player_get(player_index) : NULL;
+		struct object_datum const *unit = player && player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+
+		if (!unit)
+			continue;
+		if (player->unit_index == object_index || unit->object.parent_object_index == object_index)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 void h2_phantoms_tick(
 	void)
 {
@@ -1564,7 +1587,9 @@ void h2_phantoms_tick(
 	short rider_count = 0;
 	short o;
 
-	if (!h2_phantoms.kind_count || game_connection() == _game_connection_network_client)
+	boolean client = game_connection() == _game_connection_network_client;
+
+	if (!h2_phantoms.kind_count)
 		return;
 	/* (the level's objects, found once it runs, again now and then) */
 	if (h2_phantoms.objects_found_at == NONE || game_time_get() - h2_phantoms.objects_found_at >= 10 * TICKS_PER_SECOND ||
@@ -1736,6 +1761,10 @@ void h2_phantoms_tick(
 
 		if (object->object.parent_object_index != NONE)
 			continue;
+		/* (a network client pushes what it moves itself: its own players, as the host pushes everyone else - a client's
+		player stepping into a lift went up only when the host's push reached it as a correction, from part way) */
+		if (client && !h2_phantoms_client_moves(iterator.index))
+			continue;
 		if (bounds_on && frames_on)
 		{
 			double gap = ((double)object->object.bounding_sphere_radius + 8.0) * 1.001 + 0.01 + bounds_slack;
@@ -1901,9 +1930,10 @@ void h2_phantoms_tick(
 				}
 				if (h2_phantoms_log_level() >= 2 || (h2_phantoms_log_level() && !h2_phantoms_was_riding(iterator.index)))
 				{
-					platform_log("h2 phantoms: tick %ld %08lx %s in %s shape %d at %.2f %.2f %.2f: velocity %.2f %.2f %.2f -> %.2f %.2f %.2f wu/s",
+					platform_log("h2 phantoms: tick %ld %08lx %s in %s shape %d at %.2f %.2f %.2f (its marker %.2f %.2f %.2f, up it %.2f %.2f %.2f): velocity %.2f %.2f %.2f -> %.2f %.2f %.2f wu/s",
 						(long)game_time_get(), (unsigned long)iterator.index, tag_get_name(object->definition_index), kind->name, (int)s,
-						(double)middle.x, (double)middle.y, (double)middle.z,
+						(double)middle.x, (double)middle.y, (double)middle.z, (double)marker.x, (double)marker.y, (double)marker.z,
+						(double)direction.i, (double)direction.j, (double)direction.k,
 						(double)(object->object.translational_velocity.i * TICKS_PER_SECOND),
 						(double)(object->object.translational_velocity.j * TICKS_PER_SECOND),
 						(double)(object->object.translational_velocity.k * TICKS_PER_SECOND),
