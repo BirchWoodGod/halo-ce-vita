@@ -229,6 +229,7 @@ port/linux/game/halo2/h2_cinematics.c                               modes/halo2 
 port/linux/game/halo2/h2_collision_damage.c                         modes/halo2       halo2
 port/linux/game/halo2/h2_damage.c                                   modes/halo2       halo2
 port/linux/game/halo2/h2_dialogue.c                                 modes/halo2       halo2
+port/linux/game/halo2/h2_dual_fp.c                                  modes/halo2       halo2
 port/linux/game/halo2/h2_dual_wield.c                               modes/halo2       halo2
 port/linux/game/halo2/h2_sword.c                                    modes/halo2       halo2
 port/linux/game/halo2/h2_effects.c                                  modes/halo2       halo2

@@ -4,8 +4,9 @@ H2_DUAL_WIELD.C
 port (h2-build9, rewritten after the audit work/review-fable/h2-build9-review.md M-3): Halo 2's dual wielding on a
 Halo 2 level. Written from the clean-room spec only:
 - animation.md AN-D: RT fires the right weapon, LT the left; no grenades while dual; X reloads both at once; B drops the
-  left weapon and the right one strikes (AN-M3: the drop in the same update); Y does nothing; held RT+LT, the two guns
-  fire one update apart.
+  left weapon and the right one strikes (AN-M3: the drop in the same update); held RT+LT, the two guns fire one update
+  apart. Y switches to the holstered weapon, which lets the left weapon fall, as Halo 2's does (the spec's AN-D had Y
+  do nothing).
 - data-weapons.md DW-13: the six dual-wieldable weapons (h2_weapons.c sets this engine's flag on them).
 - answers.md "Initial weapon - exceptions" 4 / ai-model.md R-IW1: the same weapon as primary and secondary = dual wield.
 - answers.md Round 7: R7-8 (the player: Y held 8 updates within ~0.54 wu takes a weapon; a shorter press switches on
@@ -984,7 +985,7 @@ void h2_dual_wield_network_handle(void const *entries, short count, long machine
 *take). R7-8: with a dual-wieldable weapon in the right hand, Y held 8 updates within reach of a dual-wieldable weapon on
 the ground takes it (*take: the action's _unit_control_dual_wield_bit, recorded and replayed with the other buttons,
 done in players.c's update); walking up with Y held works. A press that took nothing switches on its release (with one
-weapon carried this engine's switch does nothing, as R7-8). Holding a left weapon, Y does nothing (AN-D). Another
+weapon carried this engine's switch does nothing, as R7-8). Holding a left weapon, Y's release switches to the holstered weapon (the left one falls). Another
 weapon in the right hand: Y as before (AN-W1, the switch from the press). Reads the game only. Not on a network client
 (audit M-2: the host decides; its remote players' actions carry a word of buttons, so they cannot ask - not handled) */
 boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boolean *rotate, boolean *take)
@@ -1001,15 +1002,19 @@ boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boole
 	if (held == 0)
 	{
 		dw_pad_state[pad] = 0;
-		/* (released without a take: the switch now) */
-		*rotate = state == 1;
+		/* (released without a take: the switch now; dual wielding, the switch to the holstered weapon, which lets
+		the left weapon fall - h2_dual_wield_unit_update - as Halo 2's Y does) */
+		*rotate = state == 1 || state == 3;
+		if (state == 3 && dw_logging())
+			platform_log("h2 dual wield %ld: Y while dual wielding: the switch asked (the left weapon falls)", (long)game_time_get());
 		return state != 0;
 	}
 	if (unit_index == NONE || !(unit = unit_try_and_get(unit_index)))
 		return FALSE;
 	if (dual_wield_left_weapon(unit_index) != NONE)
 	{
-		dw_pad_state[pad] = 3;
+		if (state == 0 || state == 3)
+			dw_pad_state[pad] = 3;
 		return TRUE;
 	}
 	if (state == 0)
@@ -1035,10 +1040,10 @@ boolean h2_dual_wield_switch_button(long unit_index, short pad, byte held, boole
 }
 
 /* (h2_hud.c, the dual wield prompt) the weapon on the ground Y would take into the unit's left hand now, NONE none.
-Not on a network client, which cannot ask for the take (h2_dual_wield_switch_button). Read only */
+A network client's too: its Y asks its host for the take (h2_dual_wield_switch_button). Read only */
 long h2_dual_wield_candidate(long unit_index)
 {
-	if (!dw_active() || network_game_distributed_client() || unit_index == NONE)
+	if (!dw_active() || unit_index == NONE)
 		return NONE;
 	return dw_weapon_to_take(unit_index);
 }

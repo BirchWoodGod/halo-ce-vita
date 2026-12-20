@@ -686,6 +686,7 @@ void first_person_weapon_draw(
 							0,
 							FLAG(_render_model_first_person_bit));
 					}
+					HALO2({ void h2_dual_fp_draw(long, struct render_lighting const *, struct render_model_effect const *); /* port: a dual wielder's left weapon in first person (h2_dual_fp.c) */ h2_dual_fp_draw(unit_index, lighting, &model_effect); })
 				}
 			}
 		}
