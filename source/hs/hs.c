@@ -17959,7 +17959,7 @@ boolean hs_scenario_postprocess(
 	}
 #ifdef HALO_ADDRESS_TRANSLATED
 	hs_syntax_data = (struct data_array *)xbox_pointer(scenario->hs_syntax_data.address);
-	hs_syntax_data->data = xbox_address((char *)hs_syntax_data+sizeof(struct data_array));
+	hs_syntax_data->data = xbox_address((char *)hs_syntax_data+sizeof(struct data_array)); HALO2_HOOK_HS_POSTPROCESS(scenario, success, restore_syntax_data, saved_syntax_data);
 #else
 	hs_syntax_data = (struct data_array *)scenario->hs_syntax_data.address;
 	hs_syntax_data->data = (char *)hs_syntax_data+sizeof(struct data_array); HALO2_HOOK_HS_POSTPROCESS(scenario, success, restore_syntax_data, saved_syntax_data);
