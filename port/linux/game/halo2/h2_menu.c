@@ -3446,6 +3446,16 @@ static void h2_menu_music_update(void)
 	}
 	if (h2_menu.leaving)
 		return;
+	/* (the level's looping sound when it has one: the loop follows the in
+	with no gap) */
+	if (h2_sound_menu_music() != NONE)
+	{
+		/* (and again if something stopped it) */
+		if (!in_played || looping_sound_definition_get(h2_sound_menu_music())->runtime_scripting_sound_index == NONE)
+			scripted_looping_sound_start(h2_sound_menu_music(), NONE, 1.0f);
+		in_played = TRUE;
+		return;
+	}
 	if (!in_played)
 	{
 		in_played = TRUE;

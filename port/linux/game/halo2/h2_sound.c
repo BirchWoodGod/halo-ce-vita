@@ -530,6 +530,8 @@ static struct
 	unsigned long random;
 	/* a pool sound's sound tags handed out so far */
 	long pool_used;
+	/* the main menu's music, its looping sound's name ("" for none) */
+	char menu_music[160];
 } h2_sound_globals = { FALSE, "", 0, 0, 0, { 0 }, { NULL }, PTHREAD_MUTEX_INITIALIZER };
 
 /* ---------- private code */
@@ -2654,6 +2656,7 @@ static long loop_plans_read(
 	char const *names[MAXIMUM_LOOPS];
 	long n = h2_scripts_looping_sound_names(names, MAXIMUM_LOOPS), i, count = 0;
 	struct scenario const *scenario = NULL;
+	boolean main_menu = FALSE;
 
 	/* (the level's scenario tag: the scenario is not the game's yet) */
 	{
@@ -2663,7 +2666,10 @@ static long loop_plans_read(
 		tag_iterator_new(&iterator, SCENARIO_TAG);
 		scenario_index = tag_iterator_next(&iterator);
 		if (scenario_index != NONE)
+		{
 			scenario = (struct scenario const *)tag_get(SCENARIO_TAG, scenario_index);
+			main_menu = !strcmp(tag_get_name(scenario_index), "h2\\mainmenu");
+		}
 	}
 
 	*music_count = 0;
@@ -2690,6 +2696,37 @@ static long loop_plans_read(
 			count++;
 		else if (dump)
 			platform_log("h2 music: the scripts' looping sound %s is not in the maps", names[i]);
+	}
+	/* the main menu's music: its looping sound (in, then its loop again
+	and again) made one of the level's, so that the loop follows the in with
+	no gap, at its track's gain, as the music it is (h2_menu.c starts it) */
+	h2_sound_globals.menu_music[0] = 0;
+	if (main_menu && count < MAXIMUM_LOOPS &&
+		setting("HALO_H2_MENU_MUSIC_LOOP", 1))
+	{
+		long which;
+
+		for (which = 0; which < 2 && !h2_sound_globals.menu_music[0]; which++)
+		{
+			struct h2_cache *cache = caches->cache[which];
+			long k, tag_count = cache ? h2_cache_tag_count(cache) : 0;
+
+			for (k = 0; k < tag_count; k++)
+			{
+				struct h2_cache_tag t;
+
+				if (!h2_cache_tag_get(cache, k, &t) || t.group_tag != 'lsnd' || !strstr(h2_cache_tag_name(cache, k), "main_menu_music"))
+					continue;
+				memset(&plans[count], 0, sizeof(plans[count]));
+				snprintf(plans[count].name, sizeof(plans[count].name), "%s", h2_cache_tag_name(cache, k));
+				if (loop_plan_read(caches, which, k, &plans[count], music_names, music_count, dump))
+				{
+					snprintf(h2_sound_globals.menu_music, sizeof(h2_sound_globals.menu_music), "%s", plans[count].name);
+					count++;
+				}
+				break;
+			}
+		}
 	}
 	/* the clusters' background sounds (the level's ambience bed: Zanzibar's
 	"zanzibar ambience" and "ocean waves", each the looping sound its palette
@@ -3041,6 +3078,9 @@ static void loops_make(
 			{
 				sounds[q] = plan->tracks[k].sounds[q] != NONE ? music_vessel(music_names[plan->tracks[k].sounds[q]]) : NONE;
 				carried += sounds[q] != NONE;
+				/* (the main menu's music is music: audio.music_volume sets it) */
+				if (sounds[q] != NONE && !strcmp(plan->name, h2_sound_globals.menu_music))
+					sound_definition_get(sounds[q])->sound_class = _sound_class_music;
 				if (sounds[q] != NONE && sound_definition_get(sounds[q])->maximum_distance > distance)
 					distance = sound_definition_get(sounds[q])->maximum_distance;
 			}
@@ -3793,6 +3833,18 @@ void h2_sounds_map_loaded(
 		static char const *menu_sounds[8];
 		long n = h2_menu_sound_names(menu_sounds, 8), q;
 
+		/* (its music not again when its looping sound carries it) */
+		if (h2_sound_globals.menu_music[0])
+		{
+			long kept = 0;
+
+			for (q = 0; q < n; q++)
+			{
+				if (!strstr(menu_sounds[q], "main_menu_music"))
+					menu_sounds[kept++] = menu_sounds[q];
+			}
+			n = kept;
+		}
 		if (n > 0 && row_count + n < MAXIMUM_ROWS - 1)
 		{
 			memmove(rows + n, rows, (size_t)row_count * sizeof(*rows));
@@ -4837,6 +4889,11 @@ long h2_sound_looping(
 			return h2_sound_globals.loops[i].tag_index;
 	}
 	return NONE;
+}
+
+long h2_sound_menu_music(void)
+{
+	return h2_sound_globals.menu_music[0] ? h2_sound_looping(h2_sound_globals.menu_music) : NONE;
 }
 
 long h2_sound_vessel(

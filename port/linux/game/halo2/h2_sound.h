@@ -103,6 +103,9 @@ played by this engine's looping sounds (scripted_looping_sound_start...);
 NONE if none */
 long h2_sound_looping(
 	char const *h2_name);
+/* (h2_menu.c) the main menu's music, its looping sound tag (its in, then
+its loop); NONE where the main menu's level has none */
+long h2_sound_menu_music(void);
 /* (h2_scripts.c, h2_ai.c) the length in ticks of a script sound or a
 mission dialogue line, carried or not (the longest permutation, from the
 level's gestalt at load - Halo 2's sound_impulse_language_time knows every
