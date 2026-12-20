@@ -2771,8 +2771,9 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 	else
 		snprintf(text, sizeof(text), "%s", h2_menu_lobby_words(host ? "game_start_when_you_get_off_your_ass" : "not_squad_leader"));
 	/* (menu round 5: the joiner's "Waiting for  to start the game" - the
-	string's gap the leader's name, as Halo 2 fills it) */
-	if (!host && name[0])
+	string's gap the leader's name, as Halo 2 fills it; the countdown's
+	line has none) */
+	if (!host && name[0] && seconds <= 0)
 	{
 		char *gap = strstr(text, "  ");
 
