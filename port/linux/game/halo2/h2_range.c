@@ -435,6 +435,15 @@ static boolean player_unit_get(void)
 {
 	long player_index = local_player_get_player_index(0);
 
+	/* (HALO_H2_RANGE_FIRST_PLAYER=1: a dedicated server's range drives the
+	first player's unit, a joined client's, for a network test of what the
+	host decides) */
+	if (player_index == NONE && getenv("HALO_H2_RANGE_FIRST_PLAYER") && atoi(getenv("HALO_H2_RANGE_FIRST_PLAYER")))
+	{
+		for (player_index = data_next_index(player_data, NONE); player_index != NONE && player_get(player_index)->unit_index == NONE;
+			player_index = data_next_index(player_data, player_index))
+			;
+	}
 	R.player_unit = player_index != NONE ? player_get(player_index)->unit_index : NONE;
 	return R.player_unit != NONE && object_try_and_get(R.player_unit) != NULL;
 }
@@ -875,7 +884,8 @@ static void player_stand(real_point3d const *at, real yaw)
 	position.z += 0.05f;
 	object_set_position(R.player_unit, &position, &forward, &up);
 	look = forward;
-	player_control_set_facing(0, &look);
+	if (local_player_get_player_index(0) != NONE)
+		player_control_set_facing(0, &look);
 }
 
 static void player_aim_at(real_point3d const *point)
@@ -2211,7 +2221,8 @@ static boolean line_start(char const *line)
 		R.log_rounds = strstr(line, "on") != NULL;
 		return FALSE;
 	}
-	if (!strcmp(word, "scan") || !strcmp(word, "sight") || !strcmp(word, "variants") || !strcmp(word, "squads") || !strcmp(word, "spot") || !strcmp(word, "tags"))
+	if (!strcmp(word, "scan") || !strcmp(word, "sight") || !strcmp(word, "variants") || !strcmp(word, "squads") || !strcmp(word, "spot") || !strcmp(word, "tags") ||
+		!strcmp(word, "devices"))
 	{
 		h2_range_command(line);
 		return FALSE;
@@ -3198,6 +3209,69 @@ H2_ALIGN void h2_range_command(char const *text)
 						object->object.outgoing_change_colors[0].red, object->object.outgoing_change_colors[0].green,
 						object->object.outgoing_change_colors[0].blue, object->object.incoming_function_values[0]);
 				}
+			}
+		}
+	}
+	/* ("@range_devices": every machine and control - its tag, its power and
+	position groups and their values, its own power and position, whether a
+	player could change it; "@range_devices use INDEX": the control at that
+	object index used as a player's action uses it, logged before and after) */
+	else if (!strcmp(word, "devices"))
+	{
+		long use_index = NONE, object_index;
+
+		if (!strncmp(rest, "use ", 4))
+			use_index = strtol(rest + 4, NULL, 16);
+		if (!strncmp(rest, "aim ", 4))
+		{
+			struct object_datum *target = object_try_and_get(strtol(rest + 4, NULL, 16));
+
+			if (target && player_unit_get())
+				player_aim_at(&target->object.bounding_sphere_center);
+			return;
+		}
+		{
+			long player_index = data_next_index(player_data, NONE);
+			struct player_datum *player = player_index != NONE ? player_get(player_index) : NULL;
+
+			if (player && player->unit_index != NONE)
+			{
+				struct object_datum const *unit = object_get(player->unit_index);
+
+				platform_log("range: devices: player at %.2f %.2f %.2f, action result %d object %08lx",
+					(double)unit->object.position.x, (double)unit->object.position.y, (double)unit->object.position.z,
+					(int)player->action_result, (unsigned long)player->action_object_index);
+			}
+		}
+		for (object_index = data_next_index(object_header_data, NONE); object_index != NONE;
+			object_index = data_next_index(object_header_data, object_index))
+		{
+			struct object_datum *object = object_get(object_index);
+			struct device_datum *device;
+
+			if (!TEST_FLAG(_object_mask_device, object->object.type) || object->object.type == _object_type_light_fixture)
+				continue;
+			if (use_index != NONE && object_index != use_index)
+				continue;
+			device = (struct device_datum *)object;
+			platform_log("range: device %08lx %s %s: name %d flags %lx power group %d (%.3f) position group %d (%.3f), "
+				"power %.3f position %.4f velocity %.4f, changeable %d, at %.2f %.2f %.2f r %.2f",
+				(unsigned long)object_index, object->object.type == _object_type_control ? "ctrl" : "mach",
+				tag_get_name(object->definition_index), (int)object->object.name_index, (unsigned long)device->device.flags,
+				(int)device->device.power_group_index,
+				device->device.power_group_index != NONE ? (double)device_group_get_value(device->device.power_group_index) : -1.0,
+				(int)device->device.position_group_index,
+				device->device.position_group_index != NONE ? (double)device_group_get_value(device->device.position_group_index) : -1.0,
+				(double)device->device.power, (double)device->device.position, (double)device->device.position_velocity,
+				(int)device_can_change_position(object_index), (double)object->object.bounding_sphere_center.x,
+				(double)object->object.bounding_sphere_center.y, (double)object->object.bounding_sphere_center.z,
+				(double)object->object.bounding_sphere_radius);
+			if (use_index != NONE && object->object.type == _object_type_control)
+			{
+				device_touched(object_index, R.player_unit);
+				platform_log("range: device %08lx used: position group %d now wants %.3f", (unsigned long)object_index,
+					(int)device->device.position_group_index,
+					device->device.position_group_index != NONE ? (double)device_group_get_value(device->device.position_group_index) : -1.0);
 			}
 		}
 	}

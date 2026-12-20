@@ -9124,8 +9124,12 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 		if (strstr(template_name, "\\transparent\\two_alpha_detail_masked") && !foam && !getenv("HALO_H2_MATTE_ADD"))
 			s->blend = 0;
 		/* (a multiplayer object's glow - the teleporters' emitter beam and
-		energy, single planes - seen from both sides, as Halo 2 draws them) */
-		if (additive && strstr(h2_cache_tag_name(build->cache, tag), "objects\\multi\\") && !getenv("HALO_H2_ONE_SIDED_GLOW"))
+		energy, single planes - seen from both sides, as Halo 2 draws them;
+		and a multiplayer level's own, scenarios\shaders\multi\: Lockout's
+		gravity lift tube, a plasma column seen only on its near half and not
+		at all from inside) */
+		if (additive && (strstr(h2_cache_tag_name(build->cache, tag), "objects\\multi\\") ||
+				strstr(h2_cache_tag_name(build->cache, tag), "scenarios\\shaders\\multi\\")) && !getenv("HALO_H2_ONE_SIDED_GLOW"))
 			s->blend |= 0x100;
 		/* (plasma - the flywheels' lightning and static: its mask's glow
 		in its colours, added, not its offset map) */
