@@ -2,8 +2,8 @@
 H2_BURST.C
 
 port: a Halo 2 weapon's burst on a Halo 2 level (items/weapons.c's three
-HALO2 hooks). Derived from the retail Xbox game in xemu (h2-game round 1,
-2026-12-08, work/h2-game/results.md, the BR rows), not from any
+HALO2 hooks). Derived from the retail Xbox game in xemu (measured
+2026-12-08, battle rifle traces), not from any
 decompilation: the battle rifle fires three rounds a pull, two ticks apart
 (its trigger's 15 rounds a second); a tap fires all three, the trigger held
 fires one burst and no more until it is let go (its latch); the rounds of a
@@ -51,11 +51,11 @@ enum
 	H2_BURST_LEFT_SHIFT = 16,
 	H2_BURST_LEFT_MASK = 0xF,
 	H2_BURST_GRENADE_HELD_BIT = 20,
-	/* (the retail game in xemu, round 4: a battle rifle emptied by its last
+	/* (the retail game in xemu: a battle rifle emptied by its last
 	round starts its reload 13 ticks after that round, its rounds full 57
-	later - br-left1-1: round 9565, full 9635; br-left2-1: last round 9799,
+	later - one trace: last round 9565, full 9635; another: last round 9799,
 	full 9869; 70 = 13 + 57, the reload's own 57 measured alone in
-	br-reload-1/2/3) */
+	three reload traces) */
 	H2_BURST_RELOAD_WAIT_TICKS = 13,
 	H2_RECOVERY_OWED_BIT = 21,
 	H2_RECOVERY_PENDING_BIT = 22,
@@ -224,9 +224,9 @@ H2_ALIGN int h2_burst_can_fire(long weapon_index, short trigger_index, real requ
 	}
 	trigger = &weapon_get(weapon_index)->weapon.triggers[trigger_index];
 	since = (real)trigger->idle_ticks + 1.0f;
-	/* (round 4: an emptied magazine waiting for its reload is not fired dry
+	/* (an emptied magazine waiting for its reload is not fired dry
 	- a dry shot locks a held trigger, and a locked trigger never reloads:
-	round 2's reverted attempt, work/h2-game2/runs/r2-held) */
+	an earlier, reverted attempt showed this) */
 	if (h2_burst_magazine_empty(weapon_get(weapon_index), definition))
 		return FALSE;
 	if (h2_burst_left(trigger))
@@ -240,19 +240,19 @@ H2_ALIGN int h2_burst_can_fire(long weapon_index, short trigger_index, real requ
 way fires on with the trigger let go - but it ends, its rounds forgotten,
 once the weapon could not fire them now: no holder (dropped), the weapon's
 state timer running (readied, put away), its magazine not idle (a reload
-started) or overheated. Round 2 (2026-12-09, work/h2-game2/results.md, the
-audit's F1/C6), the retail game in xemu: a battle rifle with 1 or 2 rounds
+started) or overheated. Measured in
+the retail game in xemu: a battle rifle with 1 or 2 rounds
 loaded fires them, reloads, and fires nothing more until the trigger is
-pulled again (traces br-left1-1, br-left2-1) - before, the rounds left of
+pulled again (two traces) - before, the rounds left of
 the burst fired by themselves after the reload; it is asked every tick,
 even with the trigger held, so a held trigger cannot fire them either. A
 melee or a grenade pressed inside the burst does not end it: the three
-rounds go, then the melee or the throw (br-melee-d150, br-melee-d250,
-br-grenade-d250) - so a busy user does not stop it. (h2-r5: br-grenade-d250's
+rounds go, then the melee or the throw (melee 150 and 250 ms in,
+grenade 250 ms in) - so a busy user does not stop it. (Later traces: that grenade's
 press landed after the burst; a grenade press inside it can cut its last
 round - h2_burst_holds_grenade.) A weapon switch inside
 a burst was not seen (the press did not register): put away still ends it.
-Round 4: the magazine emptied by the burst ends it too (no dry round: see
+The magazine emptied by the burst ends it too (no dry round: see
 h2_burst_can_fire). */
 H2_ALIGN boolean h2_burst_continues(long weapon_index, short trigger_index)
 {
@@ -386,7 +386,7 @@ H2_ALIGN void h2_burst_trigger_note(long weapon_index, short trigger_index, bool
 /* (weapons.c, the idle trigger: an empty magazine's reload) whether the
 reload waits: a burst weapon's emptied magazine starts it 13 ticks after
 the last round (H2_BURST_RELOAD_WAIT_TICKS), the trigger held or not (the
-held trigger is not fired dry meanwhile: h2_burst_can_fire). Round 2's
+held trigger is not fired dry meanwhile: h2_burst_can_fire). An earlier
 attempt waited too but fired the held trigger dry, which locked it, and the
 weapon never reloaded. A weapon without a burst reloads the next tick, as
 before */
@@ -402,17 +402,17 @@ H2_ALIGN boolean h2_burst_reload_waits(long weapon_index, short trigger_index)
 /* (units.c, the unit's grenade throw, every tick) whether the throw press
 is held back: a press first seen while the unit's burst weapon has rounds
 of a burst still to fire is lost - it throws nothing, even held past the
-burst, until it is let go and pressed again. Round 4, the retail game in
-xemu (traces work/h2-game2/xemu/traces, presses in .notes.jsonl, every tick
+burst, until it is let go and pressed again. Measured in the retail game in
+xemu (presses logged beside the traces, every tick
 +-1 and a row every other tick; each press reaches the game a fixed 4-6
 ticks after its label, the fire press's label-to-first-round time):
-- br-grenade-1: fire and grenade 30 ms apart (one frame: the same tick) -
+- fire and grenade 30 ms apart (one frame: the same tick) -
   the throw wins, no round fires (frags 1 -> 0 at 10158, magazine 33);
-- br-grenade-d150: fire 25852, grenade 25854, first round 25856 (4 after
+- grenade 150 ms after fire: fire 25852, grenade 25854, first round 25856 (4 after
   its press): the grenade reached the game at ~25858, the second round's
   tick - all three rounds fire (25856/58/60), the throw is lost (frags 2
   to the trace's end);
-- br-grenade-d250: fire 26051, grenade 26057, first round 26057 (6 after
+- grenade 250 ms after fire: fire 26051, grenade 26057, first round 26057 (6 after
   its press): the grenade reached it at ~26063, after the burst's last
   round (26061) - thrown at once (frags 2 -> 1 at 26063, 6 after its
   label like the round).
@@ -420,18 +420,18 @@ A press with the pull (no round fired yet) is not held back: the throw
 begins and the trigger cannot fire (the engine's busy unit), as retail's
 first case. Not observed: a press inside the burst still held when it
 ends (retail's 120 ms press was let go about then).
-(h2-r5, R4-C12) Eleven more retail presses (xemu, Zanzibar split screen,
-the map's BR, input latency 3-5 ticks; work/h2-r5/xemu/results.md section
-5): in 7 the throw cut the burst - rounds 1 and 2 fired, round 3 never did,
+Eleven more retail presses (xemu, Zanzibar split screen,
+the map's BR, input latency 3-5 ticks):
+in 7 of them the throw cut the burst - rounds 1 and 2 fired, round 3 never did,
 the grenade in the hand 3 ticks after round 2 (one after round 3 was due);
 in 3 the press was lost and the burst completed; one control after the
-burst threw 3 ticks after round 3. With that latency round 2's d250 press
+burst threw 3 ticks after round 3. With that latency the earlier 250 ms press
 landed after the burst: it was the control's case, not one inside it. So
 here: a press first seen while the burst's last round is still to come
 cuts the burst (that round forgotten) and the throw goes on; one first seen
 earlier in the burst is lost as before. Where retail's boundary between
 the two lies is not settled (the press's arrival tick is +-2 at that
-latency). HALO_H2_BURST_GRENADE_R4=1: round 4's rule (every press inside
+latency). HALO_H2_BURST_GRENADE_R4=1: the older rule (every press inside
 a burst lost) */
 H2_ALIGN boolean h2_burst_holds_grenade(long unit_index, boolean pressed)
 {
@@ -449,7 +449,7 @@ H2_ALIGN boolean h2_burst_holds_grenade(long unit_index, boolean pressed)
 	}
 	if (trigger->flags & held)
 		return TRUE;
-	/* (h2-r5) a press first seen with only the burst's last round to come
+	/* a press first seen with only the burst's last round to come
 	cuts the burst: that round is not fired and the throw goes on */
 	if (h2_burst_left(trigger) == 1 && !HALO_ENV_ONCE("HALO_H2_BURST_GRENADE_R4"))
 	{

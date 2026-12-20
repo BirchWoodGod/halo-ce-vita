@@ -1,9 +1,9 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked CMP-n here were
+/* Not yet confirmed against the original game. The rule below was
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  CMP-1 the BSP switch for placed objects: an unparented placed object stays
+this port on the retail maps.
+  The BSP switch for placed objects: an unparented placed object stays
         when its policy says so (its own BSP, the manual BSPs, any) or a
         player is in it; else a persistent kind (bipeds, vehicles, weapons,
         equipment, garbage, machines, controls, crates, creatures) is hidden
@@ -11,7 +11,7 @@ this port on the owner's maps.
         objects stay, go and come back over a mission's BSP switches in MCC
         (08b's walkways over the boss room, 03b, 05a), and a Warthog driven
         through a switch.
-The placement policy bit the level builder writes is LVL-3 (h2_level.c). */
+The placement policy bit the level builder writes is in h2_level.c. */
 
 /*
 H2_CAMPAIGN.C
@@ -52,7 +52,7 @@ boolean h2_campaign_placement_bsps(
 	return TRUE;
 }
 
-/* (h2-play3) a placement of a level's instanced geometry is placed in its
+/* a placement of a level's instanced geometry is placed in its
 own BSP only. The level builder makes each BSP's instances placements of
 their own, marked with that BSP (h2_level.c); object_types.c gave every
 model-less object with collision every BSP it processed - the structure's
@@ -61,7 +61,7 @@ instances: 01b's BSP 2 seals its doorway at 57.3 -37.3 behind the player
 with a closed door (h2\instances\145, int_door_hab_large_closed_19, the
 doors_large_poop shader) where BSP 0 has the open door the player walks
 through, and that closed door stood in BSP 0's open doorway. Retail RAM there
-shows only the door machines (xemu round 2). HALO_H2_INSTANCES_EVERY_BSP=1:
+shows only the door machines (the Xbox game under xemu). HALO_H2_INSTANCES_EVERY_BSP=1:
 as before */
 boolean h2_campaign_instance_off_bsp(
 	struct scenario_object_datum const *placement,
@@ -82,22 +82,22 @@ boolean h2_campaign_instance_off_bsp(
 	return !TEST_FLAG(bsps, structure_bsp_index);
 }
 
-/* (h2-play3, objects.c's object_reconnect_to_map) a level's instanced-geometry
+/* (objects.c's object_reconnect_to_map) a level's instanced-geometry
 object whose sphere's middle and origin are both outside the structure's
 open space - set in a wall or floor - is connected from a point in the
 open beside it, else stays outside the map. Outside the map it is in no
 cluster and no collision test finds it: 01b's upside-down stairwell was so
-(fixed in the level builder, 319/320), and 13 of BSP 0's instances still
+(fixed in the level builder), and 13 of BSP 0's instances still
 were (the play harness's census).
-(h2-r4) The point: of the six half its radius from its middle along its
+The point: of the six half its radius from its middle along its
 forward, left and up (each way), the first in the open from which a ray -
 at its middle, at its origin, down or up - meets a front face of its own
-collision - the side its surfaces face, where a player is. Round 3 took the first in the open,
+collision - the side its surfaces face, where a player is. Taking the first in the open,
 which for a piece set in a wall between two spaces can be the far side.
 None such: it stays outside the map (said with HALO_H2_INSTANCE_LOG).
-(h2-r5) After the six, its sphere's middle and its origin, as the census
-tries them (HALO_H2_INSTANCE_LOCATION_SIX=1: the six alone, as round 4).
-HALO_H2_INSTANCE_LOCATION_ANY_SIDE=1: round 3's first point in the open;
+After the six, its sphere's middle and its origin, as the census
+tries them (HALO_H2_INSTANCE_LOCATION_SIX=1: the six alone).
+HALO_H2_INSTANCE_LOCATION_ANY_SIDE=1: the first point in the open;
 HALO_H2_INSTANCE_LOCATION_OLD=1: none */
 #include "physics/collision_models.h"
 #include "physics/collision_bsp.h"
@@ -129,10 +129,10 @@ void h2_instance_location_fallback(
 	have_model = collision_model_instance_new(&model, object_index);
 	cross_product3d(&object->object.up, &object->object.forward, &left);
 	axes[0] = &object->object.forward, axes[1] = &left, axes[2] = &object->object.up;
-	/* (h2-r5, R4-C8: and then, as the census does, its sphere's middle and its
-	origin themselves - a = 3, 4. Round 4's six points alone left pieces
+	/* (and then, as the census does, its sphere's middle and its
+	origin themselves - a = 3, 4. The six points alone left pieces
 	outside the map that a census ray from the middle or the origin finds
-	on their facing side: 06a found 540 against round 3's 590) */
+	on their facing side: 06a found 540 against 590 with the first point in the open) */
 	for (a = 0; a < 5; a++)
 	{
 		for (sign = -1; sign <= 1; sign += 2)
@@ -222,7 +222,7 @@ void h2_campaign_placement_made(
 	object->object.scenery_idx = (long)(H2_PLACED_MARK | bsps);
 }
 
-/* (CMP-1) a unit a player is in, or one of its children's or
+/* (the BSP switch rule above) a unit a player is in, or one of its children's or
 its children's children's */
 static boolean h2_campaign_object_has_player(
 	long object_index,
@@ -251,7 +251,7 @@ static boolean h2_campaign_object_has_player(
 	return FALSE;
 }
 
-/* Halo 2's structure BSP switch for the placed objects (CMP-1): each placed
+/* Halo 2's structure BSP switch for the placed objects (not yet confirmed): each placed
 object with no parent stays when its BSP policy says so ("its own" - the
 origin BSP -, "manual" - the manual BSPs -; "any" stays, h2_level.c's bit
 15 - its cluster test is not made: it always stays here) or a player is in
@@ -298,7 +298,7 @@ void h2_campaign_bsp_switched(
 		{
 			if (!stays)
 				continue;
-			/* (back: CMP-1) */
+			/* (back) */
 			if (!(mark & H2_PLACED_WAS_INACTIVE))
 				SET_FLAG(object->object.flags, _object_cannot_be_activated_bit, FALSE);
 			if (!(mark & H2_PLACED_WAS_INVISIBLE))
@@ -310,7 +310,7 @@ void h2_campaign_bsp_switched(
 		}
 		else if (!stays)
 		{
-			/* (gone: CMP-1, a persistent kind) */
+			/* (gone: a persistent kind) */
 			if (TEST_FLAG(object->object.flags, _object_cannot_be_activated_bit))
 				mark |= H2_PLACED_WAS_INACTIVE;
 			if (TEST_FLAG(object->object.flags, _object_invisible_bit))

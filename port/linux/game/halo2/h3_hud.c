@@ -6,7 +6,7 @@ this engine's unit and weapon HUD: the map's own chud tags, read from the
 player's MCC Halo 3 map as the level's HUD is first drawn - nothing of them is
 kept in any file.
 
-What is read (MCC's layouts, checked against the owner's guardian.map and
+What is read (MCC's layouts, checked against the retail guardian.map and
 010_jungle.map with a local tag dump; the field
 names are Assembly's Halo 3 plugins', a reference, where they still hold):
 - chud_definition ('chdt'): widgets 0 (0x50 each: name string id, special HUD
@@ -40,10 +40,10 @@ names are Assembly's Halo 3 plugins', a reference, where they still hold):
   each - left 8, right 0xC, top 0x10, bottom 0x14 of the image).
 
 How it is drawn: what each of Halo 3's chud shaders does to a sprite's texels
-(simple, meter, shield meter, gradient meter, crosshair, text: spec
-h3/render-hud.md PV-2..PV-5 where measured, the rest INFERRED) is worked out here on the processor into a small texture a
+(simple, meter, shield meter, gradient meter, crosshair, text: as
+measured on the 360 where it was, the rest INFERRED) is worked out here on the processor into a small texture a
 sprite - made again when its meter's value changes - and drawn as this
-engine's screen quads. PV-1 (h3-pv1 round 2): the 360 blends the HUD in the target's stored values (32 x c,
+engine's screen quads. Measured on the 360: it blends the HUD in the target's stored values (32 x c,
 linear); this engine draws the HUD on the finished screen, so it is a STAND-IN: each sprite is made premultiplied in
 stored space (its colour x its alpha, x 32, then the output ramp) and drawn src x 1 + dst x (1 - alpha). Exact over
 black; over a lit scene the screen value under the sprite is used as it is, not taken back to the stored space first
@@ -51,7 +51,7 @@ black; over a lit scene the screen value under the sprite is used as it is, not 
 alpha blending (no ODST measurement). The numbers are this engine's stroke
 font (h2_hud_font.inc): Halo 3's fonts are not in the maps.
 
-The helmet's curve is spec h3/render-hud.md PV-6 (h3_hud_warp).
+The helmet's curve is the 360's, as measured (h3_hud_warp).
 
 The widgets' animations - the flashes, the sensor's ping, the dimming, a
 weapon's picture coming and going - are the map's own, played by
@@ -108,7 +108,7 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 
 int h3_hud_draw(short local_player_index, long unit_index);
 
-/* (hud1, spec h3/hud-zoom.md HZ-1..8 and hud-weapon-screens.md HW-1..7: the scopes, the zoom's view and timing, the
+/* (the scopes, the zoom's view and timing, the
 assault rifle's screen; HALO_H3_HUD1=0 leaves all of it as before) */
 boolean h3_hud1_enabled(void)
 {
@@ -126,7 +126,7 @@ boolean h3_hud1_enabled(void)
 	return on;
 }
 
-/* (pv1, spec h3/render-hud.md PV-1..PV-6 and render-textures.md PV-7: the HUD colour stored x 32 and shown through the
+/* (the HUD colour stored x 32 and shown through the
 game's output ramp, the helmet curve's numbers, the albedo option 9's black point; HALO_H3_PV1=0 leaves all of it as before) */
 boolean h3_pv1_enabled(void)
 {
@@ -392,7 +392,7 @@ static struct
 	struct chud_widget widgets[CHUD_MAXIMUM_WIDGETS];
 	struct chud_item items[CHUD_MAXIMUM_ITEMS];
 	long unit_definition;
-	/* (multiplayer round 13) Halo 3 Forge's monitor HUD, ui\chud\sandbox (NONE: none) */
+	/* Halo 3 Forge's monitor HUD, ui\chud\sandbox (NONE: none) */
 	long sandbox_definition;
 	/* Halo 3's score display, ui\chud\scoreboard (NONE: none - the plain bars), and its two lines' string ids */
 	long scoreboard_definition;
@@ -427,7 +427,7 @@ static struct
 	but three things differ in their values - the inputs from 4 on are two
 	lower (shield 4, clip 6, autoaim 11), the sensor range's word is not
 	carried over (a 16-bit field on the 360, 32-bit on MCC), and the grenade
-	kinds are bits 2..5 of their word, not 8..11 - read from the owner's
+	kinds are bits 2..5 of their word, not 8..11 - read from the retail
 	construct.map and guardian.map) */
 	boolean x360;
 	float basis[9][2];
@@ -809,10 +809,10 @@ static long definition_read(struct h3_cache *cache, long tag)
 				if (item->anim != NONE)
 					item->hidden = FALSE;
 				item->rest_alpha = 1.0f;
-				/* (PV-2: a widget's alpha scale (constant c31.w, 0.25 on the helmet's edges) scales the sprite's alpha.
+				/* (a widget's alpha scale (constant c31.w, 0.25 on the helmet's edges) scales the sprite's alpha.
 				INFERRED: that c31.w is the last key of the alpha block of the item's second animation, as ODST's
 				reading - it gives 0.25 on the edges and 1 on the tracker, the two measured points; it also gives
-				motion_tracker/voice_broadcast2 0.6 and vip_info/in_vip_aura 0.3, unmeasured (Q-PV-9). Read at the
+				motion_tracker/voice_broadcast2 0.6 and vip_info/in_vip_aura 0.3, unmeasured. Read at the
 				level's load: a change of HALO_H3_PV1 needs a level reload. HALO_H3_PV1=0: ODST's only) */
 				if (h3_hud.odst || h3_pv1_enabled())
 					animation_rest_read(cache, ia + 0x20, item);
@@ -857,7 +857,7 @@ static boolean item_wanted(struct chud_widget const *w, struct chud_item const *
 
 	if (item->hidden || !item->render.present)
 		return FALSE;
-	/* (a scope's: the zoomed states alone - drawn with hud1's scopes, HZ-3) */
+	/* (a scope's: the zoomed states alone - drawn with the scopes) */
 	if (!h3_hud1_enabled() &&
 		((w->state[CHUD_STATE_ZOOM] && !(w->state[CHUD_STATE_ZOOM] & 1)) || (item->state[CHUD_STATE_ZOOM] && !(item->state[CHUD_STATE_ZOOM] & 1))))
 		return FALSE;
@@ -1146,7 +1146,7 @@ static void h3_hud_load(void)
 			h3_hud.north = h3_cache_readf(cache, st.address + 0xC);
 	}
 	h3_hud.unit_definition = unit_tag != NONE ? definition_read(cache, unit_tag) : NONE;
-	/* (multiplayer round 13: Forge's monitor HUD, a multiplayer map's) */
+	/* (Forge's monitor HUD, a multiplayer map's) */
 	{
 		long sandbox_tag = h3_cache_find_tag(cache, 'chdt', "ui\\chud\\sandbox");
 
@@ -1305,16 +1305,16 @@ float h3_hud_fade_set(float fade)
 
 /* ---------- private code: where things go */
 
-/* ---------- the helmet's curve (spec h3/render-hud.md PV-6)
+/* ---------- the helmet's curve (as measured on the 360)
 
 A point of the canvas (0..1 across and down) is a direction between four corner
 directions, turned from one to the next along great circles (top row, bottom row,
 then top to bottom), and is seen from a point 0.95 behind the sphere's middle:
 x = centre.x * scale / (offset_z + centre.z). With HALO_H3_PV1 (the default) the
-corners are PV-6's numbers (+-0.0938208, +-0.078113, 0.99252), the normalisers
+corners are the measured numbers (+-0.0938208, +-0.078113, 0.99252), the normalisers
 0.453206 and 0.544341, the offset -0.95. HALO_H3_PV1=0 keeps what this had before:
 corners made from the globals' warp angle x amount (0.0942 rad) pitched by the
-canvas's height over its width (0.053 - the aspect-scaled guess PV-6 corrects), fitted to
+canvas's height over its width (0.053 - the aspect-scaled guess the measurement corrects), fitted to
 17 points of the HUD at 1280x720. HALO_H3_HUD_WARP=0: flat (the corners where they
 are, straight between) */
 
@@ -1374,7 +1374,7 @@ static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 		h3_hud_curve.offset_z = h3_hud.warp_direction;
 		if (h3_hud_curve.pv1 && !h3_hud.odst)
 		{
-			/* (PV-6: the corner directions and the normalisers as measured) */
+			/* (the corner directions and the normalisers as measured) */
 			h3_hud_curve.flat = setting && !atoi(setting);
 			for (k = 0; k < 4; k++)
 			{
@@ -1396,7 +1396,7 @@ static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 	}
 	if (h3_hud.odst && !((h3_hud_setting("HALO_H3_HUD_WARP") && !atoi(h3_hud_setting("HALO_H3_HUD_WARP")))))
 	{
-		/* (ODST's HUD transform, INFERRED - no spec: the canvas's point, -1..1 across and down, a
+		/* (ODST's HUD transform, INFERRED - not measured: the canvas's point, -1..1 across and down, a
 		biquadratic of the globals' nine basis pairs - x2y2, x2y, x2, xy2, xy,
 		x, y2, y, 1 -, then the safe frame's share of the view about its middle) */
 		float nx = 2.0f * x / w - 1.0f, ny = 2.0f * y / h - 1.0f, xx = nx * nx, yy = ny * ny, o[2];
@@ -1665,11 +1665,11 @@ static boolean h3_hud_gamma(void)
 	return on;
 }
 
-/* (PV-1: a HUD colour c is stored 32 x c, linearly, in the 10-bit float target of RL-9 (3-bit exponent, bias 3, 7-bit
+/* (as measured on the 360: a HUD colour c is stored 32 x c, linearly, in the 10-bit float target (3-bit exponent, bias 3, 7-bit
 mantissa, below 0.25 without the hidden bit; 1 and over clip at code 1023); the screen shows its 10 bits as a plain
-0..1023 number through the game's gamma ramp (RL-9's table, linear between). So c reaches the screen as
+0..1023 number through the game's gamma ramp (its table, linear between). So c reaches the screen as
 ramp(code(32 c)): 1 -> 1.0, 0.5 -> 0.668, 0.25 -> 0.440, 0.125 -> 0.285. HALO_H3_PV1=0: the square root, as before.
-ODST: the square root too - PV-1 was measured on Halo 3 only) */
+ODST: the square root too - this was measured on Halo 3 only) */
 static float hud_encode(float c)
 {
 	static float const ramp[34] = { 0.0000f, 0.0137f, 0.0205f, 0.0274f, 0.0342f, 0.0401f, 0.0459f, 0.0528f, 0.0587f, 0.0714f, 0.0841f,
@@ -1698,8 +1698,8 @@ static float hud_encode(float c)
 	return ramp[i] + (ramp[i + 1] - ramp[i]) * f;
 }
 
-/* (PV-1's third point: sprites blend in the stored space. STAND-IN, see the header: the sprite's colour x its alpha is
-encoded, and drawn src x 1 + dst x (1 - alpha); over black that is what the 360 shows. Halo 3 with PV1 and the gamma on) */
+/* (the 360's sprites blend in the stored space. STAND-IN, see the header: the sprite's colour x its alpha is
+encoded, and drawn src x 1 + dst x (1 - alpha); over black that is what the 360 shows. Halo 3 with HALO_H3_PV1 and the gamma on) */
 static boolean hud_premultiplied(void)
 {
 	return h3_hud_gamma() && h3_pv1_enabled() && !h3_hud.odst;
@@ -1812,7 +1812,7 @@ static pixel32 hud_vertex_color(float alpha, boolean premultiplied)
 	return premultiplied ? (a << 24) | (a << 16) | (a << 8) | a : (a << 24) | 0xFFFFFFUL;
 }
 
-/* a texel through the item's shader (spec h3/render-hud.md PV-2..PV-5 where measured, INFERRED where a case says so): t the sprite's
+/* a texel through the item's shader (as measured on the 360 where it was, INFERRED where a case says so): t the sprite's
 RGBA (0..1), u its place across the sprite; out its colour and alpha (premultiplied: not encoded - item_bake encodes) */
 static void shade(struct chud_render const *render, float const scalar[6], float const *t, float u, float out[4])
 {
@@ -1822,10 +1822,10 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 	switch (render->shader)
 	{
 	case CHUD_SHADER_METER:
-		/* (PV-3: blue the texel's meter value - a round's number; filled
+		/* (blue the texel's meter value - a round's number; filled
 		when the amount >= it: the primary and secondary colours by green, else the
 		empty colour at t.a x the empty alpha scalar (D here). INFERRED: the filled
-		part's alpha t.a x scalar C - PV-3 gives no filled alpha, Q-PV-8) */
+		part's alpha t.a x scalar C - no filled alpha was measured) */
 		if (255.0f * t[2] - scalar[0] < 0.5f)
 		{
 			for (k = 0; k < 3; k++)
@@ -1855,11 +1855,11 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 		break;
 	case CHUD_SHADER_METER_SHIELD:
 	{
-		/* (PV-4, colour only: the meter's value across the sprite; up to the
+		/* (measured, colour only: the meter's value across the sprite; up to the
 		amount the primary and secondary colours, from there to the amount it
 		had - the damage just taken - the flash colour coming in over a quarter
 		of the gap, past that the empty colour D.
-		INFERRED (PV-4: "alpha not separated", Q-PV-8): both alpha formulas below,
+		INFERRED (the measurement did not separate alpha): both alpha formulas below,
 		the empty part's second colour E and its blend by scalar E (flash_amount)) */
 		float const *e = output_color(render, 4);
 		float value = 255.0f * u, regular = scalar[0], previous = scalar[1], radius = 0.25f * (previous - regular);
@@ -1910,7 +1910,7 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 	}
 	case CHUD_SHADER_METER_SINGLE:
 		/* (Forge's budget meter: its value - the first scalar, the input: the money's share spent -
-		across the sprite. Round 14, as Halo 3's own budget meter shows (MCC's Halo 3 Forge, public
+		across the sprite, as Halo 3's own budget meter shows (MCC's Halo 3 Forge, public
 		pictures: an opaque bar in the primary colour, the spent share at its left lightened towards
 		white): the whole sprite in the primary colour at its own alpha, the spent part lightened.
 		INFERRED, no rule measured yet - to measure on the 360 referee) */
@@ -1937,15 +1937,15 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 		}
 		break;
 	case CHUD_SHADER_CROSSHAIR:
-		/* (PV-5: the neutral colour, else the friendly one - which state value picks which is INFERRED: the
-		hostile at 1, the friendly at -1; PV-5 did not hit the hostile pattern, Q-PV-10) */
+		/* (the neutral colour, else the friendly one - which state value picks which is INFERRED: the
+		hostile at 1, the friendly at -1; the measurement did not hit the hostile pattern) */
 		a = scalar[0] >= 1.0f ? b : scalar[0] <= -1.0f ? c : a;
 		for (k = 0; k < 3; k++)
 			out[k] = a[k];
 		out[3] = t[3];
 		break;
 	default:
-		/* (PV-2, measured on Simple and Really Simple: the primary and secondary colours by green,
+		/* (measured on Simple and Really Simple: the primary and secondary colours by green,
 		the highlight colour by blue. INFERRED: the same for every other shader type that lands here) */
 		for (k = 0; k < 3; k++)
 			out[k] = a[k] * t[1] + b[k] * (1.0f - t[1]) + c[k] * t[2];
@@ -1954,7 +1954,7 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 	}
 	for (k = 0; k < 4; k++)
 		out[k] = out[k] < 0.0f ? 0.0f : out[k] > 1.0f ? 1.0f : out[k];
-	/* (PV-1: the colour is stored 32 x c and shown through the output ramp, hud_encode; before it was the square root
+	/* (the colour is stored 32 x c and shown through the output ramp, hud_encode; before it was the square root
 	into the gamma 2 frame. HALO_H3_HUD_GAMMA=0: as it is) */
 	if (h3_hud_gamma() && !hud_premultiplied())
 	{
@@ -2121,7 +2121,7 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 
 				if (premultiplied)
 				{
-					/* (PV-1 stand-in: the mean of colour x alpha, linear as the stored value is, then encoded) */
+					/* (stored-space stand-in: the mean of colour x alpha, linear as the stored value is, then encoded) */
 					o[0] = (unsigned char)(255.0f * hud_encode(sum[2] / n) + 0.5f);
 					o[1] = (unsigned char)(255.0f * hud_encode(sum[1] / n) + 0.5f);
 					o[2] = (unsigned char)(255.0f * hud_encode(sum[0] / n) + 0.5f);
@@ -2146,7 +2146,7 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 					o[2] = (unsigned char)(255.0f * sum[0] / sum[3] + 0.5f);
 				}
 				o[3] = (unsigned char)(255.0f * sum[3] / n + 0.5f);
-				/* (hud1, HZ-3: a scope mask's black is blended in linear light on the 360 - its frame a gamma target -,
+				/* (a scope mask's black is blended in linear light on the 360 - its frame a gamma target -,
 				this engine's HUD in the screen's encoded values: the alpha that darkens the encoded value as much,
 				1 - (1 - a)^(1/2) for the 360's gamma ramp taken as 2.0 (INFERRED; the masks' alphas 0.52 / 0.88 give
 				x0.69 battle rifle / x0.35 sniper outside, measured x0.70 / x0.28-0.29)) */
@@ -2318,7 +2318,7 @@ static void item_draw_window(struct chud_item const *item, float x0, float y0, f
 	}
 }
 
-/* (hud1, HZ-3) a scope mask's darkening past its four mirrored quarters: the canvas round the box x0..x0+wide by
+/* a scope mask's darkening past its four mirrored quarters: the canvas round the box x0..x0+wide by
 y0..y0+high and its mirror about (twice_x / 2, twice_y / 2) drawn with the sprite's corner texel away from the point,
 out past the screen's edges (the warp's curve too) */
 static void item_draw_beyond(struct chud_item const *item, float x0, float y0, float wide, float high, float twice_x, float twice_y,
@@ -2417,7 +2417,7 @@ static float text_width(char const *text, float height)
 static void text_draw(char const *text, float x, float y, float height, float const *rgb, float alpha)
 {
 	boolean gamma = h3_hud_gamma(), premultiplied = hud_premultiplied();
-	/* (PV-1 stand-in: premultiplied, the encoded colour is of colour x alpha) */
+	/* (stored-space stand-in: premultiplied, the encoded colour is of colour x alpha) */
 	float f = premultiplied ? (alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha) : 1.0f;
 	pixel32 color = ((pixel32)(255.0f * alpha + 0.5f) << 24) | ((pixel32)(255.0f * (gamma ? hud_encode(f * rgb[0]) : rgb[0]) + 0.5f) << 16) |
 		((pixel32)(255.0f * (gamma ? hud_encode(f * rgb[1]) : rgb[1]) + 0.5f) << 8) | (pixel32)(255.0f * (gamma ? hud_encode(f * rgb[2]) : rgb[2]) + 0.5f);
@@ -2428,7 +2428,7 @@ static void text_draw(char const *text, float x, float y, float height, float co
 	for (; *text; text++)
 	{
 		long glyph = NONE, i, s;
-		/* (round 14: the font has no '$' - Forge's money, "$487" -: its S with a bar through it) */
+		/* (the font has no '$' - Forge's money, "$487" -: its S with a bar through it) */
 		boolean dollar = *text == '$';
 		/* (nor a '+' - a pickup's "+96" -: its '-' with an upright bar of the same length through the middle) */
 		boolean plus = *text == '+';
@@ -2912,11 +2912,11 @@ static boolean state_holds(unsigned short const *wanted, unsigned short const *s
 	return TRUE;
 }
 
-/* (hud1, HZ-3) a zoomed weapon's scope drawn this frame: the shield bar, the motion tracker and the score's corner
+/* a zoomed weapon's scope drawn this frame: the shield bar, the motion tracker and the score's corner
 gone, as retail's zoomed frames - none of their widgets carries a zoom state, so the rule is the special HUD types
 (3 the shield meter, 6 the motion tracker; INFERRED that it is by type) */
 static boolean h3_hud1_zoomed;
-/* (hud1) the scope under the rest of the HUD: 1 its zoom-only items alone (drawn first), 2 the rest; 0 all */
+/* the scope under the rest of the HUD: 1 its zoom-only items alone (drawn first), 2 the rest; 0 all */
 static int h3_hud1_pass;
 
 /* whether an item is a scope's - drawn in the zoomed states alone */
@@ -2973,7 +2973,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				continue;
 			if (h3_hud1_pass && (h3_hud1_pass == 1) != h3_hud1_scope_item(widget, item))
 				continue;
-			/* (hud1, tests only: HALO_HUD1_NO_MASK=1 the scopes' masks not drawn - their darkening measured against it) */
+			/* (tests only: HALO_HUD1_NO_MASK=1 the scopes' masks not drawn - their darkening measured against it) */
 			if ((item->flags & 7) == 7 && h3_hud_setting("HALO_HUD1_NO_MASK"))
 				continue;
 			values->flash = 0.0f;
@@ -3010,9 +3010,9 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				;
 			else if (h3_hud.odst)
 				alpha *= item->rest_alpha;
-			/* (PV-2: the widget's alpha scale on Simple and Really Simple sprites - the helmet's edges 0.25; where the scale is
-			read from is INFERRED, see animation_rest_read's caller. INFERRED: the meters keep none (PV-3 / PV-4 name no scale,
-			Q-PV-8); not the scopes' items (hud1's), not an item whose rest is clear: those are the flashes, whose animations
+			/* (the widget's alpha scale on Simple and Really Simple sprites - the helmet's edges 0.25; where the scale is
+			read from is INFERRED, see animation_rest_read's caller. INFERRED: the meters keep none (none was measured on them,
+			so none is applied); not the scopes' items, not an item whose rest is clear: those are the flashes, whose animations
 			this HUD does not play) */
 			else if (h3_pv1_enabled() && item->rest_alpha > 0.0f && !h3_hud1_scope_item(widget, item) &&
 				(item->render.shader == CHUD_SHADER_SIMPLE || item->render.shader == 24))
@@ -3029,7 +3029,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 
 				/* (a number: the strings' "chud_out_a" is the input's value; the
 				pickups' counts are not shown) */
-				/* (round 14: Forge's label - the sandbox's "BUDGET" over its meter -: its string's
+				/* (Forge's label - the sandbox's "BUDGET" over its meter -: its string's
 				words, the map's English, in capitals) */
 				if (item->render.input == CHUD_INPUT_ZERO && item->string_id && definition == h3_hud.sandbox_definition)
 				{
@@ -3049,7 +3049,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 						platform_log("h3 hud: %s/%s/%s: \"%s\" at %.0f %.0f", d->name, widget->name, item->name, words, x, y);
 					continue;
 				}
-				/* (hud1, HZ-3: a scope's words - "5x", "10x", "DIST / ELEV" - its string's, the map's English, in its
+				/* (a scope's words - "5x", "10x", "DIST / ELEV" - its string's, the map's English, in its
 				output colour; right-justified at its point where its origin is its right, else from it) */
 				if (h3_hud1_enabled() && item->render.input == CHUD_INPUT_ZERO && item->string_id &&
 					(item->state[CHUD_STATE_ZOOM] & 6) && !(item->state[CHUD_STATE_ZOOM] & 1))
@@ -3072,7 +3072,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				/* (Halo 3's font 8 - the HUD's small numbers - has its cap top 6
 				units under the text's point and caps 9 units high: the tag
 				test's frames) */
-				/* (round 14: Forge's money - the sandbox's - right-justified at its point, its baseline:
+				/* (Forge's money - the sandbox's - right-justified at its point, its baseline:
 				left of the meter, as Halo 3's "$2317") */
 				if (definition == h3_hud.sandbox_definition && item->render.input == CHUD_INPUT_BUDGET_LEFT)
 					text_draw(text, x - text_width(text, 9.0f * fabsf(scale[1])), y - 9.0f * fabsf(scale[1]), 9.0f * fabsf(scale[1]),
@@ -3163,7 +3163,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				other corner) */
 				if (item->flags & 1)
 					item_draw_rectangle(item, 2.0f * x - x0 - wide, y0, 2.0f * x - x0, y0 + high, !(scale[0] < 0.0f), scale[1] < 0.0f, alpha);
-				/* (hud1, HZ-3: flag 1 drawn again mirrored about its point up and down - with flag 0 into all four quarters,
+				/* (flag 1 drawn again mirrored about its point up and down - with flag 0 into all four quarters,
 				a scope's mask -; flag 2 the sprite's far corner texel out to the screen's edges round them - the mask's
 				darkening past the bitmap. INFERRED meanings of the flags: what the scope items carry, 7 the masks, 1 and 2
 				their paired marks) */
@@ -3307,7 +3307,7 @@ static boolean weapon_draw(short local_player_index, long weapon_index, struct c
 	return TRUE;
 }
 
-/* (hud1) whether a weapon's Halo 3 HUD has scope items of its own (drawn in the zoomed states) - the stand-in screen
+/* whether a weapon's Halo 3 HUD has scope items of its own (drawn in the zoomed states) - the stand-in screen
 effect of the weapon's tag is left off only where they are */
 boolean h3_hud1_weapon_has_scope(long weapon_index)
 {
@@ -3546,7 +3546,7 @@ int h3_hud_draw(
 	nothing drawn while zoomed) */
 	values.state[CHUD_STATE_ZOOM] = (unsigned short)(unit->unit.current_zoom_level == NONE || !h3_hud_setting("HALO_H3_HUD_ZOOM_STATE") ? 1 :
 		unit->unit.current_zoom_level == 0 ? 2 : 4);
-	/* (hud1, HZ-3, HZ-5: Halo 3's zoom states - the scope and its marks drawn, the shield bar and the motion tracker
+	/* (Halo 3's zoom states - the scope and its marks drawn, the shield bar and the motion tracker
 	gone - from the update after next after the press, as hud1_zoom.c times them) */
 	h3_hud1_zoomed = FALSE;
 	if (h3_hud1_enabled())
@@ -3607,7 +3607,7 @@ int h3_hud_draw(
 			values.shield, values.shield_previous, values.body, (int)values.grenade_counts[0], (int)values.grenade_counts[1],
 			(int)values.grenade_counts[2], (int)values.grenade_counts[3], (int)unit->unit.current_grenade_index,
 			mcc_grenades_active() ? (int)mcc_grenades_type_count() : 2, values.state[CHUD_STATE_UNIT], values.state[CHUD_STATE_GRENADES]);
-	/* (hud1, HZ-3: the scope - mask and marks - under the HUD it keeps: the grenades and the weapon's panel drawn
+	/* (the scope - mask and marks - under the HUD it keeps: the grenades and the weapon's panel drawn
 	over its darkening, as retail's zoomed frames show them) */
 	if (h3_hud1_zoomed)
 	{
@@ -3663,7 +3663,7 @@ int h3_hud_draw(
 	return weapon_drawn || weapon_index == NONE ? 1 : 2;
 }
 
-/* (multiplayer round 13, Forge: forge_halo3.inc) Halo 3 Forge's monitor HUD - the map's
+/* (Forge: forge_halo3.inc) Halo 3 Forge's monitor HUD - the map's
 ui\chud\sandbox -, drawn while the local player is the monitor (no unit: the Spartan's HUD is
 not drawn); FALSE when there is none (this engine's Forge lines then). Its state words as the
 Spartan's in a multiplayer game; HALO_H3_HUD_SANDBOX=0: not drawn */

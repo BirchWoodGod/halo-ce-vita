@@ -1,24 +1,24 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked HUD-n here were
+/* Not yet confirmed against the original game: the rules listed here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  HUD-1 the score display: the charge meter ("player is arming bomb": the
+this port on the retail maps.
+  - the score display: the charge meter ("player is arming bomb": the
         bomb's arming or a territory's taking) and the Territories bars,
         each in its holder's (else contender's) team colour, filled to its
         fraction. Observe: MCC Territories frames while a territory is taken
         and held (the bars' spacing is the image's own width here,
         unobserved).
-  HUD-2 a score bar's fill: the owner's score over the score to win, or over
+  - a score bar's fill: the owner's score over the score to win, or over
         the higher score when there is none. Observe: MCC Slayer frames with
         and without a score limit.
-  HUD-3 time and timed scores written m:ss, " :ss" under a minute. Observe:
+  - time and timed scores written m:ss, " :ss" under a minute. Observe:
         MCC King and Oddball HUD frames under and over a minute.
-  HUD-4 the motion sensor shows a player's unit moving faster than 1.05 x
+  - the motion sensor shows a player's unit moving faster than 1.05 x
         the globals' sneak forward speed (a crouched walk does not show);
         others by the HUD globals' minimum. Observe: a crouch-walking and a
         walking player on another player's motion sensor in MCC.
-  HUD-5 the rows' colours: a free for all's each player's armour primary, a
+  - the rows' colours: a free for all's each player's armour primary, a
         team game's the multiplayer globals' team colours; the leader's row
         on top, a tie keeps the player's own on top. Observe: MCC
         free-for-all and team frames, a tied score. */
@@ -134,7 +134,7 @@ static char const *h2_hud_getenv(char const *name)
 }
 #define getenv(name) h2_hud_getenv(name)
 
-/* (hud1, spec h2/render.md section 5: the scopes RZ-1..8 and the zoom - its
+/* (the scopes and the zoom - its
 levels' views, timing, aim point; HALO_H2_HUD1=0 leaves all of it as before) */
 boolean h2_hud1_enabled(void)
 {
@@ -143,12 +143,12 @@ boolean h2_hud1_enabled(void)
 	return !(value && *value && atoi(value) == 0);
 }
 
-/* (hud1, RZ-5..RZ-7) while a zoomed weapon's scope is drawn: the middle's widgets laid out in Halo 2's own 640x480
+/* while a zoomed weapon's scope is drawn: the middle's widgets laid out in Halo 2's own 640x480
 HUD - a unit of the HUD file h2_hud1_scope_unit pixels, a 4:3 frame the view's height, centred - and that frame
 stretched across a wider view as the console stretches its 640x480 picture to 16:9 (h2_hud1_scope_stretch times
 about the view's middle, h2_hud_quad_shaded; at most 16:9's 4/3). 0 / 1: not (the classic HUD's own layout) */
 static real h2_hud1_scope_unit, h2_hud1_scope_stretch = 1.0f, h2_hud1_scope_middle;
-/* (hud1, RZ-8) the update after a zoom's press, before its scope: the motion tracker and its shield already gone */
+/* the update after a zoom's press, before its scope: the motion tracker and its shield already gone */
 static boolean h2_hud1_tracker_hidden;
 
 /* (perf/cairo-30fps-2) floor of a screen coordinate: below 2^23 a float
@@ -766,9 +766,9 @@ struct h2_hud_state
 	long player_index, rival_player_index;
 	real self_rgb[3], rival_rgb[3];
 	/* (King's, Oddball's and Territories' scores are times: Halo 2 writes
-	them m:ss, ":05" under a minute - HUD-3, modes 3, 4, 8) */
+	them m:ss, ":05" under a minute - not yet confirmed, modes 3, 4, 8) */
 	boolean time_scores;
-	/* (Halo 2's score display, HUD-1:)
+	/* (Halo 2's score display, not yet confirmed:)
 	the charge - the bomb's arming, or the player's taking of the territory
 	he stands in - the "player is arming bomb" flag's meter shows (its
 	fraction), and a Territories game's territories' bars: each one's colour
@@ -795,7 +795,7 @@ struct h2_hud_state
 };
 
 /* the HUD's colours, the local player's species' (Halo 2's: the Spartan's
-blue, the Elite's purple; sampled from the owner's MCC frames): [0] its
+blue, the Elite's purple; sampled from MCC captures): [0] its
 panels' fill (the fill image's grey is 0.62 to 1 of it), [1] its marks' -
 outlines, icons, the reticle -, [2] the meters' lit marks, [3] the shield
 bar, [4] the motion sensor's disc */
@@ -937,7 +937,7 @@ static real h2_hud_user_scale(void)
 /* the HUD's scale (the view's units a unit of Halo 2's 640x480 layout, the
 player's size times) on a view so tall: MCC's classic HUD is the display's
 height over 960 display pixels a unit on a display 960 lines or more (the
-owner's 1080-line frames: 1.125, the weapon panel 231 pixels of its 206
+MCC's 1080-line captures: 1.125, the weapon panel 231 pixels of its 206
 units) and one pixel a unit on a shorter one - not made smaller (MCC in a
 1280x720 window, 696 lines: the panel 204 pixels, the motion sensor and the
 reticle as big against 1080 lines' as 1/1.125). A view shared by players'
@@ -962,7 +962,7 @@ static void h2_hud_point(short local_player_index, struct h2_hud_file_widget con
 {
 	/* (the whole view, not this engine's title-safe window: Halo 2's HUD
 	sits about 5% of the view's height in from its edges, at any shape -
-	the owner's MCC frames, 16:9 and 4:3 alike) */
+	MCC captures, 16:9 and 4:3 alike) */
 	real x0 = 0.0f, y0 = 0.0f;
 	real width = (real)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
 	real height = (real)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
@@ -970,7 +970,7 @@ static void h2_hud_point(short local_player_index, struct h2_hud_file_widget con
 	height in at any size - MCC's 696 and 1080-line frames) */
 	real s = h2_hud_view_scale(height), margin = 0.05f * height, x, y;
 
-	/* (hud1: a scope's middle - Halo 2's 640x480 units, about the aim) */
+	/* (a scope's middle - Halo 2's 640x480 units, about the aim) */
 	if (h2_hud1_scope_unit > 0.0f && widget->anchor != H2_HUD_ANCHOR_TOP_RIGHT && widget->anchor != H2_HUD_ANCHOR_TOP_LEFT &&
 		widget->anchor != H2_HUD_ANCHOR_BOTTOM_LEFT && widget->anchor != H2_HUD_ANCHOR_BOTTOM_RIGHT)
 	{
@@ -992,7 +992,7 @@ static void h2_hud_point(short local_player_index, struct h2_hud_file_widget con
 		case H2_HUD_ANCHOR_BOTTOM_RIGHT: x = x0 + width - margin; y = y0 + height - margin; break;
 		default:
 		{
-			/* (h2-bugfix1, spec h2/render.md RV-4: the view pitched over the aim, the reticle - the middle's
+			/* (the view pitched over the aim, the reticle - the middle's
 			widgets - on the aim, under the middle) */
 			short h2_first_person_reticle_pixels(short local_player_index, short half_height);
 
@@ -1231,7 +1231,7 @@ static void h2_hud_draw_bitmap(short local_player_index, struct h2_hud_widget co
 				(int)f->canvas_width, (int)f->canvas_height, (int)f->unused[0], (int)f->anchor, (int)f->offset[0], (int)f->offset[1],
 				(int)bitmap->width, (int)bitmap->height);
 	}
-	/* (hud1, tests only: HALO_HUD1_NO_MASK=1 the scope's mask not drawn - its darkening measured against it) */
+	/* (tests only: HALO_HUD1_NO_MASK=1 the scope's mask not drawn - its darkening measured against it) */
 	if (f->shader == H2_HUD_SHADER_SCOPE && getenv("HALO_HUD1_NO_MASK"))
 		return;
 	if (f->shader == H2_HUD_SHADER_SCOPE)
@@ -1239,7 +1239,7 @@ static void h2_hud_draw_bitmap(short local_player_index, struct h2_hud_widget co
 		/* the scope's mask: its quarter (registered at its far corner) at
 		the middle of the screen, mirrored about it into the four quarters,
 		its outermost texel stretched over the rest of the screen (Halo 2's
-		"scope stretch"); drawn at the HUD's own size (the owner's MCC frames:
+		"scope stretch"); drawn at the HUD's own size (MCC captures:
 		the sniper's 392 unit quarter 437 pixels wide at 1080 lines) */
 		rectangle2d window = render.camera.window_bounds;
 		/* (the whole view, past the window's safe area) */
@@ -1254,7 +1254,7 @@ static void h2_hud_draw_bitmap(short local_player_index, struct h2_hud_widget co
 		scale *= (real)(1 << (f->unused[0] < 4 ? f->unused[0] : 0));
 		w = (real)f->width * scale;
 		h = (real)f->height * scale;
-		/* (hud1, RZ-5: on the aim point - the middle's widget point -, one bitmap texel a unit of the 640x480 HUD
+		/* (on the aim point - the middle's widget point -, one bitmap texel a unit of the 640x480 HUD
 		(h2_hud1_scope_unit: the scale above is it), the edge texel out past the screen however it is stretched
 		(retail's quads are 11 times the bitmap); alpha blended in the bitmap's own colour) */
 		if (h2_hud1_scope_unit > 0.0f)
@@ -1290,7 +1290,7 @@ static void h2_hud_draw_bitmap(short local_player_index, struct h2_hud_widget co
 	if (f->unused[0] && f->unused[0] < 4)
 		scale *= (real)(1 << f->unused[0]);
 	/* (the reticles' images: drawn at half the size of the rest - the
-	owner's frames: the ring 104 pixels across on a 220 pixel image) */
+	MCC captures: the ring 104 pixels across on a 220 pixel image) */
 	if (strstr(f->bitmap, "hud_reticles"))
 		scale *= 0.5f;
 	/* (an enemy in the weapon's autoaim range - Halo 2's weapon tag's, in
@@ -1315,7 +1315,7 @@ static void h2_hud_draw_bitmap(short local_player_index, struct h2_hud_widget co
 	type 7, at the crosshair anchor under the reticle): a bar a territory in
 	play, side by side about the widget's point, each the image dim and
 	filled from the left to its fraction in its holder's (or contender's)
-	side's colour - HUD-1. (The bars' spacing is not observed: the image's
+	side's colour - not yet confirmed. (The bars' spacing is not observed: the image's
 	own width here) */
 	if (f->special == 7)
 	{
@@ -1363,7 +1363,7 @@ static void h2_hud_draw_bitmap(short local_player_index, struct h2_hud_widget co
 		leads or ties -, each bar outlined in its owner's colour over a dark
 		translucent inside, filled from the left in that colour to the
 		owner's score over the score to win - or the higher score where
-		there is none to win, HUD-2 -; the number in the HUD's
+		there is none to win, not yet confirmed -; the number in the HUD's
 		own colour) */
 		if (f->inputs[0] == 0x40 || f->inputs[0] == 0x41)
 		{
@@ -1947,7 +1947,7 @@ static void h2_hud_draw_string(short local_player_index, struct h2_hud_file_widg
 	long i;
 
 	text[0] = 0;
-	/* (the time left of a timed game: HUD-3 - m:ss, under a minute " :ss") */
+	/* (the time left of a timed game: not yet confirmed - m:ss, under a minute " :ss") */
 	if (f->text_input == H2_HUD_TEXT_TIME_LEFT)
 	{
 		if (state->time_left == NONE)
@@ -2035,7 +2035,7 @@ static void h2_hud_draw_text(short local_player_index, struct h2_hud_widget cons
 	h2_hud_point(local_player_index, f, &point, &scale);
 	/* (the stroke font, h2_hud_font.inc: a counter's digits 21.8 units tall,
 	the scoreboard's 20, their tops 10.2 and 11.6 under the widget's point -
-	the owner's MCC frames; a score's right edge 8 units in) */
+	MCC captures; a score's right edge 8 units in) */
 	{
 		boolean score = f->text_input == H2_HUD_TEXT_PLAYER_SCORE || f->text_input == H2_HUD_TEXT_OTHER_SCORE;
 		pixel32 color = h2_hud_tinted(f->shader == H2_HUD_SHADER_DIM ? 0x73FFFFFFUL : 0xFFFFFFFFUL, 1);
@@ -2102,7 +2102,7 @@ static void h2_hud_motion_ping(point2d const *center, real radius)
 
 /* (hud_messaging.c) a Halo 2 level's pickup prompt and messages: where Halo
 2 puts them - 58 of 1080 lines in from the left, the first line's text
-centred 190 lines down (the owner's MCC frames; the point is the first line's top) */
+centred 190 lines down (MCC captures; the point is the first line's top) */
 int h2_hud_message_point(point2d *point)
 {
 	real height = (real)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
@@ -3165,7 +3165,7 @@ static void h2_hud_mp_line(struct h2_hud_mp_event const *event, long cause_playe
 /* (motion_sensor.c) the slowest speed a player's unit moves at to show on
 a Halo 2 level's motion sensor, world units a tick: 1.05 times the globals'
 player information's sneak forward speed (a crouched walk shows not;
-HUD-4: a biped or
+not yet confirmed: a biped or
 vehicle with a player against the globals' 0x134 block's +0x3C times 1.05,
 others against the HUD globals' minimum). FALSE: not a Halo 2 level or none
 read */
@@ -3390,7 +3390,7 @@ static void h2_hud_spree_update(void)
 }
 
 /* (h2_hud_kill_told) a Halo 2 level's kill told as Halo 2 tells it, from
-the events the multiplayer globals list (read from the owner's maps: the
+the events the multiplayer globals list (read from the retail maps: the
 general list's gen_kill_*, gen_killed_by_falling, gen_killed_by_unknown,
 gen_suicide, gen_kill_teammate; the flavor list's double_kill ..
 killimanjaro, killing_spree, running_riot, 15_kills, 20_kills, 25_kills,
@@ -4368,11 +4368,11 @@ hud_list:
 			icon beside the weapon panel) */
 			if (h2_hud_backpack && !((widget->file.draw_flags[4] | (widget->file.draw_flags[5] << 8)) & (1 << 2)))
 				continue;
-			/* (hud1, RZ-8: the update between a zoom's press and its scope - the motion tracker and the shield over it
+			/* (the update between a zoom's press and its scope - the motion tracker and the shield over it
 			gone already) */
 			if (h2_hud1_tracker_hidden && (!strncmp(widget->file.name, "motion_tracker", 14) || !strncmp(widget->file.name, "shield", 6)))
 				continue;
-			/* (hud1, RZ-7: the scope's middle stretched with the 640x480 HUD across a wide view; the corners as they are) */
+			/* (the scope's middle stretched with the 640x480 HUD across a wide view; the corners as they are) */
 			h2_hud1_scope_stretch = 1.0f;
 			if (h2_hud1_scope_unit > 0.0f && widget->file.anchor != H2_HUD_ANCHOR_TOP_RIGHT && widget->file.anchor != H2_HUD_ANCHOR_TOP_LEFT &&
 				widget->file.anchor != H2_HUD_ANCHOR_BOTTOM_LEFT && widget->file.anchor != H2_HUD_ANCHOR_BOTTOM_RIGHT)
@@ -4679,7 +4679,7 @@ int h2_hud_draw(
 	if (h2_hud_elite)
 		state.unit |= 1 << 13;
 	{
-		/* (hud1, RZ-8: the scope's level as the press's timing has it - hud1_zoom.c; the tracker gone an update before) */
+		/* (the scope's level as the press's timing has it - hud1_zoom.c; the tracker gone an update before) */
 		boolean hud1_zoom_scope_level(short local_player_index, short *level);
 		boolean hud1_zoom_hud_zoomed(short local_player_index, boolean *zoomed);
 		short level = unit->unit.current_zoom_level;
@@ -4689,7 +4689,7 @@ int h2_hud_draw(
 		if (h2_hud1_enabled() && hud1_zoom_scope_level(local_player_index, &level) && hud1_zoom_hud_zoomed(local_player_index, &zoomed))
 			h2_hud1_tracker_hidden = zoomed && level == NONE;
 		state.unit |= level == NONE ? 1 << 6 : level == 0 ? 1 << 7 : 1 << 8;
-		/* (the scope's layout while its level is drawn: RZ-5..RZ-7) */
+		/* (the scope's layout while its level is drawn) */
 		h2_hud1_scope_unit = 0.0f;
 		h2_hud1_scope_stretch = 1.0f;
 		if (h2_hud1_enabled() && level != NONE)
@@ -4791,7 +4791,7 @@ int h2_hud_draw(
 		}
 		/* the rows' colours: a free for all's the players' own (the armour's
 		primary), a team game's the multiplayer globals' team colours
-		(HUD-5) */
+		(not yet confirmed) */
 		{
 			extern union real_rgb_color *game_engine_player_get_change_color(union real_rgb_color *change_color, long player_index);
 			real_rgb_color rgb;
@@ -4821,13 +4821,13 @@ int h2_hud_draw(
 			state.score_limit *= 60;
 			state.time_scores = TRUE;
 		}
-		/* (leading while no one has more, HUD-5; a tie keeps
+		/* (leading while no one has more, not yet confirmed; a tie keeps
 		this player's row on top) */
 		state.leading = state.score >= state.other_score;
 		state.engine |= state.leading ? 1 << 4 : 1 << 5;
 		state.engine |= state.other_score_valid ? 1 << 8 : 1 << 9;
 		/* a Territories game's bars and the player's charge (Halo 2's
-		score display, HUD-1: each territory's bar in its holder's - or,
+		score display, not yet confirmed: each territory's bar in its holder's - or,
 		neutral, its contender's - team colour; a free for all's one default
 		colour, not read: the HUD's own mark colour here; a player taking
 		a territory has a charge, and the "player is arming bomb" flag's meter
@@ -4919,7 +4919,7 @@ int h2_hud_draw(
 			}
 		}
 	}
-	/* (hud1: the scope's layout for this HUD's widgets alone) */
+	/* (the scope's layout for this HUD's widgets alone) */
 	h2_hud1_scope_unit = 0.0f;
 	h2_hud1_scope_stretch = 1.0f;
 	return TRUE;
@@ -4980,14 +4980,14 @@ static boolean h2_hud_game_over_line(long player_index, wchar_t *out, long out_c
 /* (game_engine.c, a Halo 2 level's) the score held open as Halo 2 lays it
 out: "Winning with N of M" (or the leader) over a list - a header bar,
 Name and Score, a row each, the player's own brighter - in the HUD's
-colour, at Halo 2's place (the owner's MCC frames: its left 0.48 of the
+colour, at Halo 2's place (MCC captures: its left 0.48 of the
 view's height left of the middle, 0.8 of it wide); TRUE if drawn */
 int h2_hud_draw_scores(long player_index, real alpha)
 {
 	struct { long player; long score; long place; } rows[16];
 	long count = 0, i, k, white, limit;
 	/* (the columns, of the view's height: the place, the emblem, the name,
-	the score - the owner's MCC frame: a place column 0.05 wide, the emblem
+	the score - an MCC capture: a place column 0.05 wide, the emblem
 	beside the name, the score's column 0.11 wide after a rule) */
 	real place_width, emblem_size, score_width;
 	struct data_iterator iterator;

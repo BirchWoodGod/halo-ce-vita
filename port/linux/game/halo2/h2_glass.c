@@ -1,9 +1,9 @@
 /*
 H2_GLASS.C
 
-port (h2-build10): Halo 2's breakable glass on a Halo 2 level. Built from the
-behaviour spec only (work/spec/h2/breakable-glass.md BG-1..BG-22, answers.md
-R9-1); HALO_H2_GLASS=0 = as before (h2-build9: Halo 1's rules).
+port: Halo 2's breakable glass on a Halo 2 level. Built from what the
+original game was observed to do (Halo 2 on the Xbox under xemu, glass
+measured); HALO_H2_GLASS=0 = as before (Halo 1's rules).
 
 The level builder (h2_level.c) already writes a Halo 2 BSP's panes as this
 engine's breakable surfaces - the structure's own at their pane numbers, then
@@ -14,17 +14,17 @@ per-BSP flags (game state: saved with checkpoints, kept per BSP, reset at map
 start, the scripts' enable and reset) hides its triangles (structure_render.c).
 What is here:
 
-- BG-9..BG-11, BG-13: one test a hit, no damage that adds up: chance = the
+- One test a hit, no damage that adds up: chance = the
   hit's damage (this engine's draw, scaled as it scales it) x the damage
   effect's modifier for the pane's material (the made Halo 2 effects carry
   Halo 2's table there - the brittle_glass column) / 1.0 (globals\glass's
-  maximum vitality, BG-8); the pane breaks when the chance is at least a
+  maximum vitality); the pane breaks when the chance is at least a
   uniform random number 0..1.
-- BG-12: a blast tests every pane whose polygon (its collision surfaces)
+- A blast tests every pane whose polygon (its collision surfaces)
   comes within the effect's outer radius, by the pane's NEAREST point, with
-  the damage there (combat-damage.md D-12: lower + (upper - lower) s, s by the
+  the damage there (lower + (upper - lower) s, s by the
   distance between the inner and outer radius, a hard edge at the outer).
-- BG-1, BG-2, BG-16, BG-19: an instance's panes. A hit on a placed instance's
+- An instance's panes. A hit on a placed instance's
   collision object (h2\instances\N, its pane surfaces flagged breakable with
   their pane among the instance's, material "breakable D") finds the BSP's
   entry for (that instance, that pane) and tests it; a broken pane's surfaces
@@ -93,7 +93,7 @@ extern unsigned long halo_map_generation;
 enum
 {
 	GLASS_INSTANCE_MARK = 0x696E7374,  /* 'inst': h2_level.c's H2_BREAKABLE_INSTANCE_MARK */
-	GLASS_MAXIMUM_LOCAL = 32,          /* (an instance's panes: retail at most 8, BG-19) */
+	GLASS_MAXIMUM_LOCAL = 32,          /* (an instance's panes: retail at most 8) */
 	GLASS_MAXIMUM_POLYGON = 32,
 	GLASS_OBJECT_SLOTS = 4096,
 	GLASS_SURFACE_BREAKABLE = 1 << 3,  /* collision_bsp.c's _collision_surface_breakable_bit */
@@ -777,7 +777,7 @@ H2_ALIGN void h2_glass_object_hit(struct collision_result const *collision, stru
 	}
 }
 
-/* (breakable_surfaces.c's breakable_surface_damage_area_of_effect) BG-12:
+/* (breakable_surfaces.c's breakable_surface_damage_area_of_effect)
 every pane whose nearest point is within the outer radius, tested with the
 damage there; TRUE: Halo 2's rule decided it */
 H2_ALIGN boolean h2_glass_area(struct damage_data const *damage)
@@ -868,7 +868,7 @@ H2_ALIGN boolean h2_glass_area(struct damage_data const *damage)
 /* ---------- the player's melee (units.c's unit_cause_player_melee_damage)
 
 Its rays meet an instance's pane (an object): the one nearest the aim's
-middle is kept; with the strike's damage it is tested as a hit (BG-13) when
+middle is kept; with the strike's damage it is tested as a hit when
 no biped or vehicle is the strike's target. */
 static struct { boolean set; long object_index; long local; real_point3d point; long rank; real t; } glass_melee;
 

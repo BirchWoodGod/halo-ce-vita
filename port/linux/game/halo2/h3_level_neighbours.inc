@@ -1,5 +1,5 @@
 /* h3_level_neighbours.inc: a Halo 3 mission's neighbouring structure BSPs
-drawn (campaign round 6), included by h3_level.c before level_gather.
+drawn, included by h3_level.c before level_gather.
 
 Halo 3 draws every structure BSP its zone set loads: at 120's start the
 Dawn's wreck (BSP 1) and the snow slope outside its cave mouth (BSP 0, 2)
@@ -401,7 +401,7 @@ H3_ALIGN static void neighbour_part_add(struct build *build, struct section cons
 				else if (p[k] > q[2 * k + 1])
 					d += (p[k] - q[2 * k + 1]) * (p[k] - q[2 * k + 1]);
 			}
-			/* (round 6: the distance over the cluster's size - an open
+			/* (the distance over the cluster's size - an open
 			cluster, the one that looks out on the land, before a doorway's
 			small one beside it: 120's start cave is one big cluster with
 			small ones at its back door, and the slope outside it went to

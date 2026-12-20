@@ -9,7 +9,7 @@
 #                reports the first differing tick and field. Run after every change (a change that should not alter
 #                gameplay must pass; one that should, shows where it starts).
 # SCENARIO: h3-guardian (Guardian slayer, 3 bots), h3-sierra (Sierra 117), h2-lockout (Lockout slayer), h2-01a-cage (01a beside the unpowered cage),
-#           h2-03a (03a, intro skipped, the play harness walks into e1's first fight), h2-03a-still (round 4's: the player
+#           h2-03a (03a, intro skipped, the play harness walks into e1's first fight), h2-03a-still (the earlier 03a: the player
 #           stands), h2-01b-blast (01b: the bulkhead blast with the player behind the trashcan, then wave 1), h2-01b
 #           (retired: empty), all (h3 x2, h2 x4). What each can and cannot catch: docs/verify.md. TICKS=1800 (60 s) by default. BIN_H3/BIN_H2 override the binaries; ASAN=1 the sanitized ones.
 #           DISP=:891 (Xvfb from xvfb.sh). PAR=1: scenarios one after another (default), PAR=2.. that many at once.
@@ -56,15 +56,15 @@ scenario_env() {   # sets GAME, MAP, ENVS (and SCEN_TICKS, a scenario's own leng
     h2-lockout)  GAME=h2; MAP=""; ENVS=(HALO_NET_ADDRESS=127.0.0.1 HALO_NET_BROADCAST=127.0.0.1
                    HALO_NETWORK_TEST=host:lockout:slayer HALO_NETWORK_TEST_START=3 HALO_SOLO_GAME=true) ;;
     h2-01b)      GAME=h2; MAP=01b_spacestation; ENVS=() ;;   # (retired 2026-12-09: the player falls out of the world at 564, no actor)
-    # (round 4, 2026-12-09: 03a Outskirts, look:7; its intro cinematic skipped by a test command at the same tick in the
+    # (2026-12-09: 03a Outskirts, look:7; its intro cinematic skipped by a test command at the same tick in the
     # recording and every replay (the pad's skip is not recorded), then the scripted part, the Chief among live Marines)
-    h2-03a-still) GAME=h2; MAP=03a_oldmombasa; ENVS=("HALO_TEST_COMMANDS=L60:@skip") ;;   # (round 4's h2-03a: the player stands)
-    # (h2-r5, R4-C16: round 4's h2-03a held still - no shot, no damage, its actors' digest constant after row 63. Now the
+    h2-03a-still) GAME=h2; MAP=03a_oldmombasa; ENVS=("HALO_TEST_COMMANDS=L60:@skip") ;;   # (the earlier h2-03a: the player stands)
+    # (the earlier h2-03a held still - no shot, no damage, its actors' digest constant after row 63. Now the
     # play harness walks the Chief from L90 into e1's first fight (Grunts/Jackals from ~tick 860: shots, damage, AI) -
     # it reads no pad, so the recording holds no input (SCEN_NOINPUT) and every replay runs the same harness)
     h2-03a)      GAME=h2; MAP=03a_oldmombasa; ENVS=("HALO_TEST_COMMANDS=L60:@skip;L90:@h2run play 4000" HALO_H2_RUN=1)
                  SCEN_TICKS=2400; SCEN_NOINPUT=1 ;;
-    # (h2-r5, R4-C7: an explosion beside cover. 01b: the harness walks the route of round 4's stand test to 76.80 -32.60
+    # (an explosion beside cover. 01b: the harness walks the route of the earlier stand test to 76.80 -32.60
     # behind the loose trashcan; the bulkhead's damage_new blasts at flags 28/29 go off; the trashcan on the line keeps
     # him unhurt (retail: unhurt, xemu E3), the can is thrown; then the Grunts come through (the route test ends the game ~tick 1736). Under HALO_H2_AOE_SPREAD_OLD=1 or
     # HALO_H2_AOE_NO_OBJECTS=1 he is killed there: the trace differs from the blast's tick)
@@ -74,7 +74,7 @@ scenario_env() {   # sets GAME, MAP, ENVS (and SCEN_TICKS, a scenario's own leng
                    "HALO_H2_PLAY_ROUTE=68.6 -14.0 5.0; 73.1 -16.0 5.0; 77.7 -18.3 5.0; 80.4 -21.3 4.0; 79.0 -25.8 3.0; 77.1 -27.2 3.0; 77.6 -29.5 3.0; 77.6 -33.0 3.0; 76.80 -32.60 3.0"
                    "HALO_H2_PLAY_ROUTE_REACH_LAST=0.12 0.5" HALO_H2_PLAY_ROUTE_STAY=1100)
                  SCEN_TICKS=1700; SCEN_NOINPUT=1 ;;   # (the route test ends the game after its stay, ~tick 1736; the blast ~1178)
-    # (h2-play2, P-C16: the player put half a unit beside 01a's zapper cage - a powered-off device's phantom - at tick 300;
+    # (the player put half a unit beside 01a's zapper cage - a powered-off device's phantom - at tick 300;
     # with the phantom on whatever its power, HALO_H2_PHANTOM_POWER_OLD=1, it pulls him to its marker: the trace differs)
     h2-01a-cage) GAME=h2; MAP=01a_tutorial; ENVS=("HALO_TEST_COMMANDS=L300:@goto 32.6 -46.2 3.2 0"); SCEN_NOINPUT=1 ;;
     # (no test input: 01a's training tests read the pad itself, which a replay does not feed - the record and its replay
@@ -114,10 +114,10 @@ bin_info() {
   fi
   printf 'binary %s\nmd5 %s\ncommit %s (%s)\nconfig %s\n' "$b" "$m" "$c" "$how" "$(bin_config "$b" $1)"
 }
-# bin_config PATH GAME (vehphys2, audit M6): the configure.py arguments the binary was built with - BIN_CONFIG_H3/H2, else
+# bin_config PATH GAME: the configure.py arguments the binary was built with - BIN_CONFIG_H3/H2, else
 # a "config ARGS" line in the README.txt beside it (or one folder up) that also carries its md5, else the
 # "configure_args = ..." of the build.ninja of the worktree it was built in; "unknown" if none. LTO changes the
-# result: B.3's 03a baseline (--lto off) failed on every --lto thin build of the same source (review vehphys2 section 2)
+# result: an 03a baseline recorded with --lto off failed on every --lto thin build of the same source
 bin_config() {
   local b=$1 c="" m r w
   c=$BIN_CONFIG_H2; [ "$2" = h3 ] && c=$BIN_CONFIG_H3
@@ -172,14 +172,14 @@ one() {
     [ -f $b/inputs.bin ] || { echo "  no baseline in $b" >> $SUM; return 1; }
     scenario_env $scen || return 1
     # (as many ticks as the baseline: a 5400-tick baseline checked with 1800 compared a third of it and passed,
-    # "only in A: 3600" - review 1209 section 4)
+    # "only in A: 3600")
     # (the ticks the recording ran: one per change of the tick column, so a revert's repeated ticks count too)
     local bt=$(grep -v '^#' $b/trace.csv | tail -n +2 | cut -d, -f1 | awk 'NR == 1 || $1 != p { n++ } { p = $1 } END { print n + 0 }')
     echo "  baseline: $(grep -m1 '^commit\|^[0-9a-f]\{40\}' $b/build.txt | cut -c1-80), $bt ticks" >> $SUM
     mkdir -p $base
     bin_info $GAME > $base/build.txt
     sed 's/^/  checked with /' $base/build.txt >> $SUM
-    # (vehphys2, audit M6: a check only against a baseline recorded with the same build configuration; a baseline
+    # (a check only against a baseline recorded with the same build configuration; a baseline
     # without a config line is checked, with a warning; REPLAY_ANY_CONFIG=1 checks anyway)
     local bconf=$(sed -n 's/^config //p' $b/build.txt | head -1) hconf=$(sed -n 's/^config //p' $base/build.txt | head -1)
     if [ -z "$bconf" ]; then echo "  warning: the baseline records no build configuration (this binary: $hconf)" >> $SUM

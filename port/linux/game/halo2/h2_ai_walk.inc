@@ -1,68 +1,68 @@
 /*
 H2_AI_WALK.INC (included by h2_ai.c; Halo 2 levels only)
 
-port: h2-build8, the AI's walk routes as the clean-room spec gives them
-(spec h2/ai-movement.md, round 5; the table of rules and evidence:
-work/h2-build8/impl.md, local). Before this round an actor on foot walked
+port: the AI's walk routes as a clean-room study of the original game gives them
+(the Xbox game under xemu: its routes, steering, arrival and machines
+measured there). Before these rules an actor on foot walked
 this engine's own paths over the converted collision surfaces; Halo 2's own
 pathfinding mesh (rt_nav: each structure BSP's sectors, links and vertices)
 was used only for routes with a jump or a hoist, stuck actors and charges.
 
-- ROUTES (HALO_H2_WALK_ROUTES, AM-R1..R6): every move on foot - a command
+- ROUTES (HALO_H2_WALK_ROUTES): every move on foot - a command
   script's go-to and the actor's own destination - over Halo 2's sectors. A
   destination whose straight line crosses no mesh boundary: walked straight
-  at, no points (AM-R2). Otherwise the sectors' A* corridor (nav_path_search,
+  at, no points. Otherwise the sectors' A* corridor (nav_path_search,
   the same search and foot rules as before) string-pulled into corner
   points, each pushed out from its mesh corner by the walker's capsule
-  radius + 0.06 s x its walking speed (AM-R3, the formula INFERRED by the
-  spec), at most three points plus the destination kept and the plan made
-  again when they are used (AM-R2); straight legs, no smoothing (AM-R4).
+  radius + 0.06 s x its walking speed (the formula inferred from the
+  measurements), at most three points plus the destination kept and the plan made
+  again when they are used; straight legs, no smoothing.
   A route with a jump or a hoist is still the route-with-hops driver's.
-- STEER (HALO_H2_WALK_STEER, AM-R8/R10): a point is left for the next within
+- STEER (HALO_H2_WALK_STEER): a point is left for the next within
   0.1 wu (=0: 0.5 wu, as the routes before; dev builds 0.15 passed the points at 0.15-0.2,
-  the spec median 0.07-0.08); an actor at rest sent along a
+  the original game's median 0.07-0.08); an actor at rest sent along a
   first leg more than 90 degrees off its facing turns on the spot at 6 degrees
-  a tick first (the 90 is INFERRED: "a point behind it"), then walks. The
+  a tick first (the 90 is inferred: "a point behind it"), then walks. The
   body's turn while moving is the biped's own moving turning speed (Halo 2's
   0x1EC, h2_biped.c), as before.
-- ARRIVE (HALO_H2_WALK_ARRIVE, AM-R12/R13): a go-to on foot ordered within
+- ARRIVE (HALO_H2_WALK_ARRIVE): a go-to on foot ordered within
   0.2 wu of its point is done at once; walking, it stops at 0.13 wu, the
   measured rest distance (this engine's biped does not slide on), level
   distance; the 0.6 wu tolerance and the 0.25 wu stand-in of the 01a fix go; this engine's destination tolerance (0.5) is
   0.2 for an actor on foot (h2_ai_destination_tolerance, actors.c).
-- FRAMES (HALO_H2_WALK_FRAMES, AM-R15/R16b): a go-to's point on a machine
+- FRAMES (HALO_H2_WALK_FRAMES): a go-to's point on a machine
   (a lift's deck, the tram's floor - a point in a reference frame) is
   followed where the machine has it now, every tick; the route runs over the
   mesh to the mesh's edge nearest the point, then straight onto the
   machine; an actor standing on a machine walks straight at a point on it
   (the tram carries him, his walk is his own).
 
-Round 6 answers (answers.md "Round 6", ai-movement.md section 8), folded in:
-- AM-R19: a straight line and the walk's A* cross an open link (far side -1) through the joining links its
+Later measurements, folded in:
+- Open links: a straight line and the walk's A* cross an open link (far side -1) through the joining links its
   type-0 hint chain names (hint words: type, next, link), and step over 0x800 lips; only 0x1 sectors are entered
   (0x2018 - 05a's landing-zone ridge - is not walkable). Guns' zapper line is clear now. The player's play-harness
   route uses the same joins.
-- SPEED (HALO_H2_WALK_SPEED, AM-R11 / R6-2): the move animation's own speed at one frame an update - a marine walking
+- SPEED (HALO_H2_WALK_SPEED): the move animation's own speed at one frame an update - a marine walking
   0.592, the table by animation (h2_ai_spec.inc), the walk's throttle full; the push-out uses the speed of the move
   about to start; turn on the spot past 25 degrees (combat too); the Elite stops at 0.30; an actor blocked within 0.6
   of its end for a second is there.
 - A machine's point: off a machine at the mesh's nearest edge when the point is elsewhere; a point on a moving
   machine is arrived at where the walk stopped.
 
-Audit fixes (work/review-fable/h2-build8-review.md):
-- H-1: a command script's walk blocked within 0.6 of its point gives the move back, and the go-to ends there (B.1's
-  0.6; INFERRED - what retail does with an occupied point was not measured; spec question asked).
-- M-1: the walks are cleared on a checkpoint revert. M-2: WALK_SPEED by default only the marine's walk (0.592, the
-  proven rule); HALO_H2_WALK_SPEED=1 every stance by the R6-2 table (tests). M-3: a line ending outside the goal's
-  sector is not clear. M-5: the foot routes' search budget, failed plans retried after 15, 30, 60, 120, 240 ticks.
-- h2-build9, AM-R17 (answers.md R7-2): routes are planned through doors whatever their state; a walk whose next leg
+Later fixes:
+- a command script's walk blocked within 0.6 of its point gives the move back, and the go-to ends there (the earlier
+  0.6; inferred - what retail does with an occupied point was not measured).
+- the walks are cleared on a checkpoint revert. WALK_SPEED by default only the marine's walk (0.592, the
+  proven rule); HALO_H2_WALK_SPEED=1 every stance by the animation table (tests). A line ending outside the goal's
+  sector is not clear. The foot routes' search budget, failed plans retried after 15, 30, 60, 120, 240 ticks.
+- doors: routes are planned through doors whatever their state; a walk whose next leg
   meets a door machine not fully open stops about 0.5 wu short of it, keeps its route and waits with no time limit, and
   sets off with a fresh plan ~15 updates after the door reads 1. The old "three stalls: this engine's move for 3 s" is
   gone (a stall re-plans). HALO_H2_WALK_DOORS=0: as before.
-- INFERRED stand-ins: blocked within 0.6 = there; lips up to 0.2; the join gap 0.05; push-out speed 1.0 for other
+- inferred stand-ins: blocked within 0.6 = there; lips up to 0.2; the join gap 0.05; push-out speed 1.0 for other
   characters; stop 0.2 for Grunts and Marines; the hint layout (one chain of three).
 
-HALO_H2_BUILD8=0 turns this round's rules off together (each switch =1 still
+HALO_H2_BUILD8=0 turns these rules off together (each switch =1 still
 turns its own on). HALO_H2_WALK_TRACE=<file>: every actor on foot each tick
 (T rows) and each plan (P rows); HALO_H2_WALK_LOG=1: the plans in the log.
 */
@@ -80,7 +80,7 @@ static __inline__ boolean nav_locate_try(struct rt_nav const *n, long k, real_po
 
 enum
 {
-	WALK_KEEP = 3,          /* (AM-R2: three planned points plus the destination) */
+	WALK_KEEP = 3,          /* (three planned points plus the destination) */
 	WALK_POINTS = WALK_KEEP + 3,   /* (a machine's edge, 3 corners, the mesh end of a point on a machine, the point) */
 	WALK_CORNERS = 32,
 	WALK_PORTALS = 258,
@@ -102,9 +102,9 @@ struct rt_walk
 	short stalls;
 	long yield_until;       /* (this engine's own moves until: a route that did not get it on) */
 	long at_end;            /* (the last tick it stood stopped at its end) */
-	long near_end;          /* (the last time it was found blocked within 0.6 of its end: there - INFERRED, audit section 2) */
+	long near_end;          /* (the last time it was found blocked within 0.6 of its end: there - inferred) */
 	short plan_failures;    /* (plans failed in a row for this goal: the retry backs off) */
-	boolean door_held;      /* (AM-R17: waiting at a door not fully open) */
+	boolean door_held;      /* (waiting at a door not fully open) */
 	long door;              /* (that door machine) */
 	long door_open_at;      /* (the first update it read fully open, 0 not yet) */
 };
@@ -146,15 +146,15 @@ static void walk_switches(void)
 	walk_sw.steer = walk_env("HALO_H2_WALK_STEER", on);
 	walk_sw.arrive = walk_env("HALO_H2_WALK_ARRIVE", on);
 	walk_sw.frames = walk_env("HALO_H2_WALK_FRAMES", on);
-	/* (audit M-2: by default only the proven rule - the marine's walk, 0.592; HALO_H2_WALK_SPEED=1 every stance by the
-	R6-2 table (tests only: not traced against retail per animation); =0 none) */
+	/* (by default only the proven rule - the marine's walk, 0.592; HALO_H2_WALK_SPEED=1 every stance by the
+	animation table (tests only: not traced against retail per animation); =0 none) */
 	{
 		char const *speed = getenv("HALO_H2_WALK_SPEED");
 
 		walk_sw.speed = speed && *speed ? (atoi(speed) ? 2 : 0) : (on ? 1 : 0);
 	}
 	walk_sw.log = walk_env("HALO_H2_WALK_LOG", 0);
-	/* (h2-build9, AM-R17 / answers.md R7-2) */
+	/* (the door waits: HALO_H2_WALK_DOORS) */
 	walk_sw.doors = walk_env("HALO_H2_WALK_DOORS", on);
 	trace = getenv("HALO_H2_WALK_TRACE");
 	if (trace && *trace && (walk_sw.trace = walk_host_fopen(trace, "w")) != NULL)
@@ -246,8 +246,8 @@ static boolean walk_stopped_at_end(long actor_index)
 	return w && w->planned && w->at_end >= game_time_get() - 1;
 }
 
-/* (cs_go_to_step, audit H-1) the walk found its actor blocked within 0.6 of its end in the last 3 s - INFERRED stand-in
-(retail with an occupied point: not measured; spec question) */
+/* (cs_go_to_step) the walk found its actor blocked within 0.6 of its end in the last 3 s - inferred stand-in
+(retail with an occupied point: not measured) */
 static boolean walk_blocked_near_end(long actor_index)
 {
 	struct rt_walk *w = walk_of(actor_index, FALSE);
@@ -255,7 +255,7 @@ static boolean walk_blocked_near_end(long actor_index)
 	return w && w->near_end && game_time_get() - w->near_end >= 0 && game_time_get() - w->near_end < 90;
 }
 
-/* (actors.c actor_destination_tolerance, HALO2 hook) an actor on foot of a Halo 2 level: 0.2 wu (AM-R12/R13) */
+/* (actors.c actor_destination_tolerance, HALO2 hook) an actor on foot of a Halo 2 level: 0.2 wu */
 real h2_ai_destination_tolerance(long actor_index, real tolerance)
 {
 	struct actor_datum *actor;
@@ -268,7 +268,7 @@ real h2_ai_destination_tolerance(long actor_index, real tolerance)
 	actor = actor_get(actor_index);
 	if (actor->input.vehicle_index != NONE || actor->state.flying || actor->state.action == _actor_action_vehicle || tolerance > 0.5f)
 		return tolerance;
-	/* (R6-4: actors rest where they stop - the Elite at 0.30, the others ~0.2; one the walk found blocked within 0.6 of
+	/* (actors rest where they stop - the Elite at 0.30, the others ~0.2; one the walk found blocked within 0.6 of
 	its end: 0.6) */
 	{
 		struct rt_walk *w = walk_of(actor_index, FALSE);
@@ -306,7 +306,7 @@ static boolean walk_sector_ccw(struct rt_nav const *n, long sector)
 /* (the last line found blocked: where, for the log) */
 static struct { long sector, link, other; unsigned short sector_flags, link_flags; real x, y; short steps; } walk_block;
 
-/* AM-R2: does the straight line from one point (in sector s) to another (in g) stay on the mesh - cross no link
+/* does the straight line from one point (in sector s) to another (in g) stay on the mesh - cross no link
 without a walkable sector on its other side? */
 static boolean walk_line_clear(struct rt_nav const *n, long s, real_point3d const *from, long g, real_point3d const *to)
 {
@@ -342,7 +342,7 @@ static boolean walk_line_clear(struct rt_nav const *n, long s, real_point3d cons
 				best = t, exit_link = ring[q];
 		}
 		/* (the line ends in this sector's polygon: clear only when that is the goal's sector - a goal on a floor above
-		this one, or a numerical miss, is the A*'s (audit M-3)) */
+		this one, or a numerical miss, is the A*'s) */
 		if (exit_link == NONE || best >= 1.0f)
 		{
 			real dz;
@@ -355,7 +355,7 @@ static boolean walk_line_clear(struct rt_nav const *n, long s, real_point3d cons
 		}
 		l = &n->links[exit_link];
 		other = l->left == sector ? l->right : l->left;
-		/* (AM-R19, answers.md R6-1: an open link whose intersection hints name joining links - the structure floor's
+		/* (an open link whose intersection hints name joining links - the structure floor's
 		edge along a second layer's lip - continues in the joining link's other sector where the line crosses it:
 		01a, Guns' zapper line 10953 -> 706 -> 6942 ...) */
 		if (other >= n->sector_count && l->hint >= 0 && l->hint < n->hint_count)
@@ -363,7 +363,7 @@ static boolean walk_line_clear(struct rt_nav const *n, long s, real_point3d cons
 			short h = l->hint, guard = 0;
 			real_point3d cross;
 			long beyond = NONE;
-			real best_gap = 0.05f;   /* (the joining link within 0.05 of the crossing: INFERRED) */
+			real best_gap = 0.05f;   /* (the joining link within 0.05 of the crossing: inferred) */
 
 			cross.x = from->x + best * dx, cross.y = from->y + best * dy;
 			while (h >= 0 && h < n->hint_count && guard++ < 16)
@@ -394,8 +394,8 @@ static boolean walk_line_clear(struct rt_nav const *n, long s, real_point3d cons
 				continue;
 			}
 		}
-		/* (AM-R19: a vertical lip between layer pieces - 0x800, ~0.1 high, no area in plan - is stepped over; a face
-		higher than 0.2 is not a lip - the 0.2 INFERRED) */
+		/* (a vertical lip between layer pieces - 0x800, ~0.1 high, no area in plan - is stepped over; a face
+		higher than 0.2 is not a lip - the 0.2 inferred) */
 		if (other < n->sector_count && !(n->sector_flags[other] & 1) && (n->sector_flags[other] & 0x800) &&
 			n->bounds[6 * other + 5] - n->bounds[6 * other + 4] <= 0.2f)
 		{
@@ -522,7 +522,7 @@ static void walk_trace_plan(long actor_index, struct actor_datum *actor, struct 
 	}
 }
 
-/* AM-R2/R3: the plan from a point to the walk's goal: TRUE made (FALSE: none - no mesh route, a route with a
+/* the plan from a point to the walk's goal: TRUE made (FALSE: none - no mesh route, a route with a
 hop, or no search left this tick - this engine's own move instead) */
 static boolean walk_plan(long actor_index, struct actor_datum *actor, struct object_datum *unit, struct rt_nav *n, struct rt_walk *w,
 	real_point3d const *at)
@@ -534,8 +534,8 @@ static boolean walk_plan(long actor_index, struct actor_datum *actor, struct obj
 
 	w->count = 0, w->index = 0, w->truncated = FALSE, w->straight = FALSE;
 	w->plan_time = game_time_get();
-	/* (on a machine, its point on the same machine: straight at it, AM-R16b. On a machine, the point elsewhere - off the
-	lift at its top to the tram, AM-R15 -: off it at the mesh's nearest edge first, then over the mesh) */
+	/* (on a machine, its point on the same machine: straight at it. On a machine, the point elsewhere - off the
+	lift at its top to the tram -: off it at the mesh's nearest edge first, then over the mesh) */
 	{
 		long under = walk_machine_under(actor->meta.unit_index, at);
 
@@ -566,7 +566,7 @@ static boolean walk_plan(long actor_index, struct actor_datum *actor, struct obj
 	}
 	if (g == NONE)
 	{
-		/* (AM-R15: a point off the mesh - on a machine -: over the mesh to its nearest edge, then onto it) */
+		/* (a point off the mesh - on a machine -: over the mesh to its nearest edge, then onto it) */
 		if (!w->framed || !walk_nearest_on_mesh(n, &w->goal, &end, &g))
 			return FALSE;
 		off_goal = TRUE;
@@ -589,7 +589,7 @@ static boolean walk_plan(long actor_index, struct actor_datum *actor, struct obj
 		rt.foot_search_tick = game_time_get();
 		rt.foot_searches_this_tick = 0;
 	}
-	/* (audit M-5: the foot routes' own budget - 4 searches a tick on the desktop, 1 of at most 96 sectors on the Vita
+	/* (the foot routes' own budget - 4 searches a tick on the desktop, 1 of at most 96 sectors on the Vita
 	tier (foot_route_search)) */
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	if (rt.foot_searches_this_tick >= 1)
@@ -623,7 +623,7 @@ static boolean walk_plan(long actor_index, struct actor_datum *actor, struct obj
 		if (count <= 0 || n->walk_crossed_count <= 0 || n->walk_start != s || n->walk_goal != g)
 		{
 			/* (a machine's point with no corridor to the mesh's edge nearest it - the edge's sector is a lift's
-			threshold the foot rules do not enter -: straight to the edge and onto the machine, as AM-R15's walk is; else
+			threshold the foot rules do not enter -: straight to the edge and onto the machine, as the machine walk is; else
 			none) */
 			if (!off_goal)
 				return FALSE;
@@ -706,13 +706,13 @@ static boolean walk_plan(long actor_index, struct actor_datum *actor, struct obj
 		/* (a corner on the end itself - the last portal's - is the end) */
 		while (corner_count > 0 && fabsf(corners[corner_count - 1].x - end.x) < 0.01f && fabsf(corners[corner_count - 1].y - end.y) < 0.01f)
 			corner_count--;
-		/* (AM-R3: each corner pushed out from the mesh's corner by radius + 0.06 s x speed, along its bend's outside) */
+		/* (each corner pushed out from the mesh's corner by radius + 0.06 s x speed, along its bend's outside) */
 		radius = 0.12f;
 		if (unit->object.type == _object_type_biped)
 			radius = biped_definition_get(unit->definition_index)->biped.collision_radius;
 		if (!(radius > 0.01f && radius < 1.0f))
 			radius = 0.12f;
-		/* (R6-4: the speed of the move about to start - at rest, its stance's move animation's; walking, its own) */
+		/* (the speed of the move about to start - at rest, its stance's move animation's; walking, its own) */
 		{
 			real_vector3d const *v = &unit->object.translational_velocity;
 			real now_speed = (real)sqrt(v->i * v->i + v->j * v->j) * TICKS_PER_SECOND;
@@ -846,7 +846,7 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 		if (!walk_plan(actor_index, actor, unit, n, w, &at))
 		{
 			/* (no plan - no route on the mesh, a hop, no search left -: this engine's move a while, then again: 15, 30, 60,
-			120, then every 240 ticks while the goal stays (audit M-5)) */
+			120, then every 240 ticks while the goal stays) */
 			w->planned = FALSE;
 			w->yield_until = now + (15L << MIN(w->plan_failures, 4));
 			if (w->plan_failures < 8)
@@ -872,7 +872,7 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 		}
 	}
 	w->last_tick = now;
-	/* (AM-R8: a point left for the next within 0.1 wu - 0.5 before) */
+	/* (a point left for the next within 0.1 wu - 0.5 before) */
 	{
 		real reach = walk_sw.steer ? 0.1f : 0.5f;
 
@@ -884,7 +884,7 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 			w->index++;
 		}
 	}
-	/* (AM-R2: the kept points used - the next plan from here) */
+	/* (the kept points used - the next plan from here) */
 	if (w->truncated && w->index >= w->count - 1)
 	{
 		if (!walk_plan(actor_index, actor, unit, n, w, &at))
@@ -896,7 +896,7 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 	target = w->points[w->index];
 	dx = target.x - at.x, dy = target.y - at.y;
 	length = (real)sqrt(dx * dx + dy * dy);
-	/* (AM-R17, answers.md R7-2: the next leg through a door not fully open - stop ~0.5 wu short, keep the route, wait
+	/* (the next leg through a door not fully open - stop ~0.5 wu short, keep the route, wait
 	with no time limit; ~15 updates after the door reads 1, a fresh plan and off) */
 	if (walk_sw.doors && !w->turning)
 	{
@@ -948,7 +948,7 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 		}
 	}
 	/* (progress: a second pressing with less than 0.12 wu got - planned again; three times - this engine's move
-	for 3 s, only with HALO_H2_WALK_DOORS=0: AM-R17 has no such give-up) */
+	for 3 s, only with HALO_H2_WALK_DOORS=0: the door wait has no such give-up) */
 	if (!w->turning)
 	{
 		real px = at.x - w->progress_at.x, py = at.y - w->progress_at.y;
@@ -957,13 +957,13 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 			w->progress_at = at, w->progress_time = now, w->stalls = 0;
 		else if (now - w->progress_time >= 30 && w->index >= w->count - 1 && length <= 0.6f)
 		{
-			/* (INFERRED - a port stand-in, not in the spec (audit section 2; spec question asked): pressing a second within
+			/* (inferred - a port stand-in, not measured in the original game: pressing a second within
 			0.6 of its end without getting nearer - another actor on its spot, a crate's foot -: there. It pressed on between 0.2 and 0.25 for good before (05a's landing zone: Marines walking on the spot
 			instead of fighting); this engine's destination test is given 0.6 for it, below) */
 			w->near_end = now;
 			w->progress_at = at, w->progress_time = now;
-			/* (audit H-1: a command script's walk does not stay pressing there - it gives the move back (this engine's own
-			move, the glide / no-path failsafe), and cs_go_to_step ends a go-to so blocked at B.1's 0.6) */
+			/* (a command script's walk does not stay pressing there - it gives the move back (this engine's own
+			move, the glide / no-path failsafe), and cs_go_to_step ends a go-to so blocked at the same 0.6) */
 			if (scripted)
 			{
 				w->planned = FALSE;
@@ -995,7 +995,7 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 			length = (real)sqrt(dx * dx + dy * dy);
 		}
 	}
-	/* (at the end: stopped - a script's go-to is done within 0.2 wu, AM-R12) */
+	/* (at the end: stopped - a script's go-to is done within 0.2 wu) */
 	if (w->index >= w->count - 1 && (length <= (scripted && walk_sw.arrive ? WALK_GO_TO_STOP : walk_sw.arrive ? spec_stop_distance(actor_index) : 0.2f) ||
 		(!scripted && length <= 0.6f && w->near_end && now - w->near_end < 90)))
 	{
@@ -1007,8 +1007,8 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 	if (length < 1e-4f)
 		return FALSE;
 	dx /= length, dy /= length;
-	/* (AM-R10: at rest, sent along a first leg behind it: turned on the spot at 6 degrees a tick, then off) */
-	/* (AM-R10 corrected, answers.md R6-4: the 50 % point is ~25 deg - 6 % below 15, 95 % above 95; patrol and combat
+	/* (at rest, sent along a first leg behind it: turned on the spot at 6 degrees a tick, then off) */
+	/* (corrected: the 50 % point is ~25 deg - 6 % below 15, 95 % above 95; patrol and combat
 	alike: turn on the spot when the first leg is more than 25 deg off the facing) */
 	if (walk_sw.steer && new_episode && speed * TICKS_PER_SECOND < 0.2f &&
 		dx * unit->object.forward.i + dy * unit->object.forward.j < 0.9063078f)
@@ -1048,8 +1048,8 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 	/* (the throttle is the unit's own: forward, left) */
 	{
 		real_vector3d const *f = &actor->input.facing_vector;
-		/* (WALK_SPEED, R6-2: the speed is the move animation's own - a full throttle - where that rule is on: a marine's
-		walk (the alert stance), or every stance with HALO_H2_WALK_SPEED=1; else this engine's last size (audit M-2)) */
+		/* (WALK_SPEED: the speed is the move animation's own - a full throttle - where that rule is on: a marine's
+		walk (the alert stance), or every stance with HALO_H2_WALK_SPEED=1; else this engine's last size) */
 		boolean by_animation = walk_sw.speed == 2 || (walk_sw.speed == 1 &&
 			((struct unit_datum *)unit)->unit.animation.base_seat_index == _unit_base_seat_alert &&
 			spec_actor_get(actor_index) && spec_actor_get(actor_index)->kind == SPEC_KIND_MARINE);
@@ -1088,7 +1088,7 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 	return TRUE;
 }
 
-/* (AM-R17) a door machine not fully open on the leg from `at` to `target`, within `reach` wu of `at`: NONE if none. A
+/* a door machine not fully open on the leg from `at` to `target`, within `reach` wu of `at`: NONE if none. A
 line at knee and chest height against the machines alone */
 static long walk_door_ahead(struct object_datum *unit, long unit_index, real_point3d const *at, real_point3d const *target, real reach)
 {

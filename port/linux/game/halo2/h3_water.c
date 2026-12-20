@@ -326,7 +326,7 @@ static boolean h3_water_splashes_on(void)
 (h3_fx_tags.c) under the water's rules (H3FXT_RULES_WATER) - its fraction
 not held to 0..1, the output modifier, a colour from its first to its last,
 the constant when there is no data, an input past the inputs 0 (the range
-0.5); each needed for its splashes to stay as they were (round 17) */
+0.5); each needed for its splashes to stay as they were */
 float h3_water_function_value(
 	struct h3_water_function const *f,
 	float const *inputs,

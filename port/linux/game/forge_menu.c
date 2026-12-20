@@ -83,8 +83,8 @@ boolean cache_files_map_installed(char const *map_name);
 void ui_play_audio_feedback_sound(short audio_feedback);
 static boolean forge_menu_halo3_shown(void);   /* (forge_menu_halo3.inc) */
 static boolean forge_menu_halo3_handle(unsigned int pressed);
-static void forge_menu_halo3_type(void);           /* (forge_menu_halo3.inc, round 15) */
-static void forge_menu_halo3_closed(void);         /* (forge_menu_halo3.inc, round 15) */
+static void forge_menu_halo3_type(void);           /* (forge_menu_halo3.inc) */
+static void forge_menu_halo3_closed(void);         /* (forge_menu_halo3.inc) */
 void platform_text_field(int typing);
 static boolean forge_menu_halo3_prompts_draw(struct forge_hud_prompt const *prompts, short count);
 

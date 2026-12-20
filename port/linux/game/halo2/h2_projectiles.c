@@ -1,14 +1,14 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked PRJ-n here were
+/* Not yet confirmed against the original game. The rules 1-4 below were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  PRJ-1 the lock-on's times: locking takes half a second, a lock is kept a
+this port on the retail maps.
+  1. the lock-on's times: locking takes half a second, a lock is kept a
         second without its target, a target is available a second after it
         was last in the reticle; the trigger's lock states. Observe: the
         rocket launcher's lock on a Ghost in MCC, timed from video (the lock
         tone's start and the reticle's change).
-  PRJ-2 damage scaled by the distance flown when "damage scales based on
+  2. damage scaled by the distance flown when "damage scales based on
         distance" (the shotgun: full at the muzzle, its lower bound at 8
         units). Observe: shotgun shots on a Marine at 2, 5 and 8 units in
         the H2EK tag test (debug_damage).
@@ -18,12 +18,12 @@ this port on the owner's maps.
   PRJ-3 a guided projectile's angular velocity a random one between its
         bounds for each projectile. Observe: needler rounds' curves at one
         target in MCC: their spread of turning.
-  PRJ-4 the super-combine at the tag's count of stuck projectiles, the
+  4. the super-combine at the tag's count of stuck projectiles, the
         parent then taking the attached super detonation damage. Observe:
         needles counted into an Elite until it supercombines in MCC.
-        RE-DERIVED (h2-game round 1, retail Xbox game in xemu): the parent's
+        Confirmed in the retail Xbox game under xemu: the parent's
         damage - needles stuck in a Spartan went off together, shield 47.5
-        to 0, body to -260 then -308 (work/h2-game/results.md row 19). */
+        to 0, body to -260 then -308. */
 
 /*
 H2_PROJECTILES.C
@@ -61,7 +61,7 @@ boolean game_team_is_enemy(short team_index0, short team_index1);
 
 enum
 {
-	/* PRJ-1: locking takes half a second, a lock is kept a second without
+	/* rule 1: locking takes half a second, a lock is kept a second without
 	its target, a target is available a second after it was last in the
 	reticle */
 	H2_LOCK_LOCKING_TICKS = TICKS_PER_SECOND / 2,
@@ -70,7 +70,7 @@ enum
 	H2_LOCK_MAXIMUM_WEAPONS = 32,
 };
 
-/* the trigger's states (PRJ-1: 0, 5, 6, 7) */
+/* the trigger's states (rule 1: 0, 5, 6, 7) */
 enum
 {
 	_h2_lock_idle = 0,
@@ -372,7 +372,7 @@ void h2_projectile_owner_speed(long projectile_index, real initial_velocity)
 
 real h2_projectile_guided_angular_velocity(struct h2_projectile_port const *port, long projectile_index)
 {
-	/* (PRJ-3: a random one between the bounds for each
+	/* (rule 3: a random one between the bounds for each
 	projectile - here from its identifier, the same on every machine) */
 	unsigned long hash = (unsigned long)DATUM_INDEX_TO_IDENTIFIER(projectile_index) * 2654435761UL;
 	real fraction = (real)((hash >> 16) & 0xFFFF) / 65535.0f;
@@ -562,9 +562,9 @@ boolean h2_lock_on_hud(long weapon_index, boolean *lockable, boolean *locking, b
 going off in their parent) the parent takes the projectile's attached super
 detonation damage - Halo 2's needler supercombine kills where this engine's
 super detonation effect alone took 25 shield points of a Spartan's 70.
-Observed in the retail Xbox game in xemu (h2-game round 1): the needles
+Observed in the retail Xbox game under xemu: the needles
 past the count stuck in a Spartan went off together, its shield 47.5 to 0
-and its body to -260 in one tick (PRJ-4, re-derived: the parent's damage) */
+and its body to -260 in one tick (rule 4, confirmed: the parent's damage) */
 #include "objects/damage.h"
 short h2_projectile_super_combine_count(long definition_index, short fallback);
 void h2_projectile_super_combined(long projectile_index, long parent_index)
@@ -641,15 +641,15 @@ short h2_projectile_super_combine_count(long definition_index, short fallback)
 }
 
 /* (projectiles.c's grenade hook) a frag grenade: arming from its throw
-and its timer from its first bounce off any surface (h2-game round 1); in
-round 2 the retail game in xemu went off 39 ticks after the release
-whenever it landed early (arming decides: traces fuse-feet-3/4, fuse-p1/2)
-and 15 ticks after the first bounce when that came late (fuse-p3) - ours
-the same release-to-detonation (runs/r2-fuse2). The hook sets the
+and its timer from its first bounce off any surface; in
+later tests the retail game under xemu went off 39 ticks after the release
+whenever it landed early (arming decides)
+and 15 ticks after the first bounce when that came late - ours
+the same release-to-detonation. The hook sets the
 counting-down bit itself at the first collision, which is why the
 after-first-bounce case's fall-through into the at-rest case in
 projectile_update no longer matters for it. HALO_H2_GRENADE_ARM_FROM_BOUNCE=1
-(exactly "1", test builds only; the audit's F2) brings back the old rule:
+(exactly "1", test builds only) brings back the old rule:
 arming restarted at the first floor bounce, the timer only at rest. */
 boolean h2_grenade_arm_from_bounce_old(void)
 {

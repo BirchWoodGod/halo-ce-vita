@@ -3759,7 +3759,7 @@ void halo2_test_pad_apply(XINPUT_GAMEPAD *pad)
 	{
 		/* (a hold ended: what it set let go - the state is the caller's,
 		kept from read to read, and nothing else clears a trigger or a
-		button that no pad holds; Halo 3 gameplay round 2) */
+		button that no pad holds) */
 		if (held)
 		{
 			int b;
@@ -3772,7 +3772,7 @@ void halo2_test_pad_apply(XINPUT_GAMEPAD *pad)
 		}
 		return;
 	}
-	/* (Halo 3 animation round 1: a hold whose buttons changed lets go of
+	/* (a hold whose buttons changed lets go of
 	the ones it no longer holds - they stayed down before, as a release does
 	not come from anywhere else) */
 	if (held && halo2_test_pad_hold.trigger != held_trigger)

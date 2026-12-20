@@ -447,7 +447,7 @@ void game_tick(
 	map, nothing */
 	opensauce_units_update();
 	HALO_PERF_BEGIN(_halo_perf_tick_objects);
-	HALO2({ void h3_objphys_tick(void); /* port: spec h3/physics-objects.md: a Halo 3 level's crates as rigid bodies (h3_objphys.c) */ h3_objphys_tick(); })
+	HALO2({ void h3_objphys_tick(void); /* port: a Halo 3 level's crates as rigid bodies (h3_objphys.c) */ h3_objphys_tick(); })
 	objects_update(); HALO2({ void units_boarding_update(void); void h2_spec_play_tick_end(void); if (h2_boarding_rules()) units_boarding_update(); h2_spec_play_tick_end(); })
 	HALO_PERF_END(_halo_perf_tick_objects);
 	HALO_PERF_BEGIN(_halo_perf_tick_units);

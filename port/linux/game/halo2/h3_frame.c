@@ -18,7 +18,7 @@ vertical, add_downsampled, exposure_downsample, final_composite):
   sizes, each times its camera fx color (small, medium, large), times the
   bloom intensity, added to the frame;
 - the tone curve: min(color, 1.4938) -> 1.0041 c - 0.15 c^3 (white at
-  1.4938 of the exposed light, the shoulder under it). (Round 20, checked on
+  1.4938 of the exposed light, the shoulder under it). (Checked on
   the 360 itself through Xenia: its shaders' exposure constant g_exposure.x
   (pixel c0, y = 128 the HDR target's scale) is 2^stops / 1.4938 and its
   final_composite clamps at 1 and takes 1.5 c - 0.5 c^3 (c3 = 1 1.5 0 -0.5):
@@ -85,9 +85,9 @@ void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, fl
 void (*halo_h3_frame_float)(int on);
 int (*halo_h3_frame_device)(void);
 void (*halo_h3_frame_effects_mark)(void);
-/* (rfix3; d3d8_gl.c sets it: the frame after the particles and contrails, kept - h3_frame_particles_end) */
+/* (d3d8_gl.c sets it: the frame after the particles and contrails, kept - h3_frame_particles_end) */
 void (*halo_h3_frame_particles_mark)(void);
-/* (round 12; d3d8_gl.c sets it: the frame's colour as it stands, copied for the next pass) */
+/* (d3d8_gl.c sets it: the frame's colour as it stands, copied for the next pass) */
 void (*halo_h3_frame_keep)(void);
 /* (the renderer's anisotropy when the player chose none: d3d8_gl.c; h3_level.c sets it) */
 int halo_anisotropy_default;
@@ -97,11 +97,11 @@ float halo_h3_screen_quad_depth = -1.0f;
 
 static struct h3_frame_level frame_level;
 
-/* (round 18) a camera fx that does not auto-adjust (the main menu's, its range 0..3) is shown this far under its
+/* a camera fx that does not auto-adjust (the main menu's, its range 0..3) is shown this far under its
 range's top - measured against Xenia's frames of the menu: h3_frame_render */
 #define H3_MENU_EXPOSURE_UNDER_TOP 1.1f
 
-/* (round 20) the most wanted stops kept for the history the exposure follows (h3_frame_render) */
+/* the most wanted stops kept for the history the exposure follows (h3_frame_render) */
 #define H3_FRAME_HISTORY 512
 
 static struct
@@ -120,7 +120,7 @@ static struct
 	boolean atmosphere_valid;
 	struct halo_h3_frame_atmosphere atmosphere_now;
 	double atmosphere_time;
-	/* (round 20) the wanted stops of the last updates, their times (a ring), and how long it holds */
+	/* the wanted stops of the last updates, their times (a ring), and how long it holds */
 	float history[H3_FRAME_HISTORY];
 	double history_time[H3_FRAME_HISTORY];
 	int history_count, history_next;
@@ -133,7 +133,7 @@ static struct
 	double log_time;
 } frame_state;
 
-/* (round 20) Halo 3's own meter, read from the disc's compiled shaders (rasterizer\\shaders\\*.pixl, their Xenos
+/* Halo 3's own meter, read from the retail maps' compiled shaders (rasterizer\\shaders\\*.pixl, their Xenos
 microcode) and the constants Xenia shows the game setting for them:
 - downsample_4x4_block_bloom: the frame a quarter its size, each texel's intensity dot(color, 0.299 0.587 0.114) of
   the exposed light (pixel c3, the "intensity_vector") in its alpha - this engine's bloom source does the same;
@@ -203,10 +203,10 @@ static void frame_settings_read(void)
 	frame_state.tone = setting_on("HALO_H3_FRAME_TONE", TRUE);
 	frame_state.automatic = setting_on("HALO_H3_FRAME_AUTO", TRUE);
 	frame_state.instant = setting_on("HALO_H3_EXPOSURE_INSTANT", FALSE);
-	/* (rfix5, render-lighting.md RL-8..RL-13: HALO_H3_LIGHT_ROUND5=0 rfix4's frame) */
+	/* (Halo 3's frame lighting: HALO_H3_LIGHT_ROUND5=0 the earlier frame) */
 	frame_state.round5 = setting_on("HALO_H3_LIGHT_ROUND5", TRUE);
-	/* (RL-8: the exposure is live - the meter's, within the map's range, every view; rfix2's settling at the range's
-	least was fitted to golden frames whose meter result never reached the CPU. On with round 5 off) */
+	/* (the exposure is live - the meter's, within the map's range, every view; the earlier settling at the range's
+	least was fitted to golden frames whose meter result never reached the CPU. On with that lighting off) */
 	frame_state.at_least = setting_on("HALO_H3_EXPOSURE_AT_LEAST", !frame_state.round5);
 	frame_state.log = setting_on("HALO_H3_FRAME_LOG", FALSE);
 	frame_state.stops_set = getenv("HALO_H3_EXPOSURE_STOPS") != NULL;
@@ -232,12 +232,12 @@ struct h3_frame_level *h3_frame_level(void)
 	return &frame_level;
 }
 
-/* (round 22) the main menu's picture: round 21's from the data (HALO_H3_MENU_FROM_DATA=1 - its camera fx's own 0 stops, the
+/* the main menu's picture: from the data (HALO_H3_MENU_FROM_DATA=1 - its camera fx's own 0 stops, the
 360's gamma 0.9 and Rec. 709 weights, the sky's self-illumination share, BT.709's encode; the bloom's alpha 1 now, as
-the 360's chain has it) or round 20's (default: 1.9 stops over the tag's, round 11's gamma, the power 1.3 before sRGB,
-the self-illumination 0.3). With the bloom fixed the data's menu is -0.93..+0.75 stops against Xenia, round 20's
--0.6..+0.75 with a closer shape (the cells' spread 0.43..0.90 against 0.69..1.12): round 20's stays the default until
-the menu's own scene light (its sky and plain, h3_level.c) is right. Each round-20 knob below still overrides */
+the 360's chain has it) or the fitted one (default: 1.9 stops over the tag's, the fitted gamma, the power 1.3 before sRGB,
+the self-illumination 0.3). With the bloom fixed the data's menu is -0.93..+0.75 stops against Xenia, the fitted one's
+-0.6..+0.75 with a closer shape (the cells' spread 0.43..0.90 against 0.69..1.12): the fitted one stays the default until
+the menu's own scene light (its sky and plain, h3_level.c) is right. Each fitted-menu knob below still overrides */
 int h3_frame_menu_from_data(void)
 {
 	return setting_on("HALO_H3_MENU_FROM_DATA", FALSE);
@@ -265,7 +265,7 @@ int h3_frame_enabled(void)
 #endif
 }
 
-/* (rfix5, review M4) whether this frame goes through the frame pass - on, one window (no split screen): the doubled
+/* whether this frame goes through the frame pass - on, one window (no split screen): the doubled
 texture pass (halo2_mode_environment_overbright) is for a frame the pass takes back to light, as h3_frame_render
 draws it */
 int h3_frame_pass_drawing(void)
@@ -297,13 +297,13 @@ void h3_frame_effects_begin(void)
 		effects = setting_on("HALO_H3_FRAME_EFFECTS", TRUE);
 	/* (integration build: not on the main menu. Its lightning, digging beams and lobby characters are drawn in
 	h3_frame_render, after this mark: they were taken for the engine's effects and added after the exposure -
-	the bolts dim, the storm's lid and eye gone - where the menu's own pass (round 12: its kept frame) exposes them
+	the bolts dim, the storm's lid and eye gone - where the menu's own pass (its kept frame) exposes them
 	with the scene) */
 	if (effects && halo_h3_frame_effects_mark && h3_frame_enabled() && !h3_menu_scene())
 		halo_h3_frame_effects_mark();
 }
 
-/* (rfix3) after the particles and contrails, before the sorted transparents (render.c): the frame kept again, so the
+/* after the particles and contrails, before the sorted transparents (render.c): the frame kept again, so the
 pass blooms what the particles added - muzzle flashes, explosion fire - and not the transparents after them (a
 waterfall's sheet, glass) */
 void h3_frame_particles_end(void)
@@ -323,7 +323,7 @@ void h3_frame_visr_set(int on)
 
 static float frame_sky_ground[4];
 
-/* (round 11) the last frame's pass: its level's atmosphere and its sky_ground, as they were handed over */
+/* the last frame's pass: its level's atmosphere and its sky_ground, as they were handed over */
 static struct
 {
 	boolean valid;
@@ -386,7 +386,7 @@ float h3_frame_shown_exposure(void)
 	return frame_last.valid ? frame_last.exposure : 1.0f;
 }
 
-/* (round 12) the frame kept as it stands, before the main menu's lightning and digging beams are added to
+/* the frame kept as it stands, before the main menu's lightning and digging beams are added to
 it (h3_menu_scene.c): this frame's pass then takes what was added since out of its haze over the plain - the
 effects stand before that haze - and adds it after, still before the exposure, the bloom, the tone curve
 and the screen effect. TRUE: kept, the pass will do so (the renderer has the copy and the haze is on) */
@@ -792,7 +792,7 @@ void h3_frame_render(void)
 	{
 		frame_state.generation = halo_map_generation;
 		frame_state.started = TRUE;
-		/* (the first frame's: the bake's, within the camera fx's range; rfix2: the range's least, where it settles) */
+		/* (the first frame's: the bake's, within the camera fx's range; before: the range's least, where it settles) */
 		frame_state.stops = frame_state.at_least ? least : bake_stops < least ? least : bake_stops > most ? most : bake_stops;
 		frame_state.last_time = frame_seconds();
 		frame_state.history_count = frame_state.history_next = 0;
@@ -818,22 +818,22 @@ void h3_frame_render(void)
 		sky and plain as made here are about 2.3 times under the 360's direct captures once the effect
 		and the encode are the 360's: the lobby's sky 14 22 48 against the capture's 27 40 73, the main
 		menu's 9 14 37 against 22 33 62. With it: 31 44 82 and 23 36 78) */
-		/* (round 10: the lift was one of five stand-ins for the menu's light - see h3_level.c's menu_sun_of. The
+		/* (the lift was one of five stand-ins for the menu's light - see h3_level.c's menu_sun_of. The
 		menu's scene as it is made (its dim lightmap, its sky layers, its haze: 0.03..0.05 of white at 0 stops)
 		comes out the captures' at 3 stops over the tag's 0 - the TOP of this camera fx's own range, 0..3 - with
 		no other factor. So a camera fx that does not auto-adjust is shown at its range's most where that is a
 		lobby's kind of range (the menu's 3; not globals\default's -6..6, lifted 1.2 as before). How the 360 gets
 		there is not read from the tag: this build's own meter would stop at 0.24 stops on the same frame
 		(HALO_H3_FRAME_AUTO_ALWAYS=1). HALO_H3_FIXED_EXPOSURE_LIFT=stops over the tag's: tests) */
-		/* (round 18: against Xenia running the owner's disc - six of its main menu frames, the camera read out of its
-		memory and ours held there (HALO_H3_MENU_TRACK_AT) - the scene at the range's top (3 stops) was 1.30 stops over
+		/* (against Xenia running the retail game - six of its main menu frames, the camera read out of its
+		memory and this port's held there (HALO_H3_MENU_TRACK_AT) - the scene at the range's top (3 stops) was 1.30 stops over
 		the 360's, its three channels alike, and at 1.5 stops 0.45 under: 1.9 over the tag's 0 meets it (+0.03; the
-		lobbies' +1.1..+1.4 were the same excess). The direct captures rounds 10-11 matched hold the same sky as Xenia's
+		lobbies' +1.1..+1.4 were the same excess). The direct captures matched earlier hold the same sky as Xenia's
 		within a quarter stop (MobyGames' 24 34 64, Xenia's 20 29 57). H3_MENU_EXPOSURE_UNDER_TOP below the top) */
-		/* (round 21: read from the 360 through Xenia - the menu's g_exposure.x is 0.669 = 2^0 / 1.4938, its camera fx's
+		/* (read from the 360 through Xenia - the menu's g_exposure.x is 0.669 = 2^0 / 1.4938, its camera fx's
 		own 0 stops (exposure flags 0x10: no auto-adjust): the 360 shows the menu at the tag's stops. The 1.9 stops of
-		rounds 10-20 (H3_MENU_EXPOSURE_UNDER_TOP under the range's top) and the screen's power of 1.3 were stand-ins that
-		stood in for the menu's own composite, read this round: its bloom alpha (frame x bloom.a), its effect's matrix and
+		the fitted menu (H3_MENU_EXPOSURE_UNDER_TOP under the range's top) and the screen's power of 1.3 were stand-ins that
+		stood in for the menu's own composite, now read: its bloom alpha (frame x bloom.a), its effect's matrix and
 		gamma, its encode, its sky's self-illumination share and the atmosphere's sun - see below and h3_level.c.
 		HALO_H3_FIXED_EXPOSURE_LIFT=stops over the tag's: tests; HALO_H3_MENU_STOPS_R20=1: round 20's) */
 		/* (a level whose camera fx does not auto-adjust - Sandbox's, flags 0x10, 0 stops in 0..0.75 - is shown at its
@@ -890,7 +890,7 @@ void h3_frame_render(void)
 		for (k = 0; k < 3; k++)
 		{
 			parameters.screen_effect[1 + k] = frame_screen_effect[k];
-			/* (the filter as the tag has it. HALO_H3_SCREEN_EFFECT_GAIN, 1: rounds 5 to 7 worked the
+			/* (the filter as the tag has it. HALO_H3_SCREEN_EFFECT_GAIN, 1: an earlier pass worked the
 			effect after the tone curve and fitted a gain of 1.3 to captures; the pass now works it
 			where the 360's final_composite does - d3d8_gl.c's composite - and takes none) */
 			parameters.screen_filter[k] = frame_screen_effect[3 + k] * setting_float("HALO_H3_SCREEN_EFFECT_GAIN", 1.0f);
@@ -902,35 +902,35 @@ void h3_frame_render(void)
 		/* (the effect's gamma, the power final_composite raises the filtered color's mean to: the tag's
 		"gamma reduce" over its "gamma enhance" - which of the two darkens is a STAND-IN, the game's
 		code makes the constant; the menu's 0.1 reduce -> 1.1, the dark parts darker) */
-		/* (round 11: "gamma reduce" LOWERS the power - (1 + enhance) / (1 + reduce), the menu's 1 / 1.1: the dim
+		/* (the fitted menu: "gamma reduce" LOWERS the power - (1 + enhance) / (1 + reduce), the menu's 1 / 1.1: the dim
 		filtered picture lifted, not sunk. With the screen's power below, the direct captures' levels come out at
 		the menu's own exposure with no gain: the main menu's sky 22 33 63 against MobyGames' 24 34 64, the
-		lobby's 32 45 84 against Halopedia's 31 44 79 (round 11's sim.py, on round 10's stills). The other way
-		round - round 8's 1.1 - they are 13 20 42 and 21 31 60. HALO_H3_SCREEN_EFFECT_GAMMA=power: tests) */
-		/* (round 21: the 360's own constant, read through Xenia from the main menu's final_composite pass: c232.x = 0.9
-		for the menu's sefc (gamma reduce 0.1, enhance 0) - 1 + enhance - reduce, not round 11's (1 + enhance) / (1 + reduce),
-		1/1.1. HALO_H3_SCREEN_EFFECT_GAMMA_R20=1: round 11's) */
+		lobby's 32 45 84 against Halopedia's 31 44 79 (a simulation on the captures' stills). The other way
+		round - 1.1 - they are 13 20 42 and 21 31 60. HALO_H3_SCREEN_EFFECT_GAMMA=power: tests) */
+		/* (from the data: the 360's own constant, read through Xenia from the main menu's final_composite pass: c232.x = 0.9
+		for the menu's sefc (gamma reduce 0.1, enhance 0) - 1 + enhance - reduce, not the fitted (1 + enhance) / (1 + reduce),
+		1/1.1. HALO_H3_SCREEN_EFFECT_GAMMA_R20=1: the fitted one) */
 		parameters.screen_filter[3] = getenv("HALO_H3_SCREEN_EFFECT_GAMMA") ? setting_float("HALO_H3_SCREEN_EFFECT_GAMMA", 1.0f) :
 			setting_on("HALO_H3_SCREEN_EFFECT_GAMMA_R20", !h3_frame_menu_from_data()) ? (1.0f + frame_screen_effect[2]) / (1.0f + frame_screen_effect[1]) :
 			1.0f + frame_screen_effect[2] - frame_screen_effect[1];
-		/* (round 11, the screen's power under a screen effect: MEASURED from the two direct 360 captures, not
+		/* (the fitted menu, the screen's power under a screen effect: MEASURED from the two direct 360 captures, not
 		read from the game. Decoded as a screen shows them, both hold the scene's colour in ONE ratio at every
 		brightness - MobyGames' main menu 1 : 1.83 : 6.0, Halopedia's custom games lobby 1 : 1.85 : 5.7 - and
 		that ratio is the filter's own (0.067 0.106 0.271 = 1 : 1.58 : 4.04) to the power 1.3 (1.58^1.3 = 1.81,
-		4.04^1.3 = 6.1): the filtered colour reaches the screen to that power, a channel each. Rounds 8-10
+		4.04^1.3 = 6.1): the filtered colour reaches the screen to that power, a channel each. An earlier version
 		encoded it by the 360's four lines instead, which bend at 1/16 of white: on an sRGB screen the dark
 		parts came out more saturated than the captures (0.75 against 0.62) and the bright parts paler (0.50
 		against 0.57), grey-white at the top. Now the composite raises its colour to the power and encodes it
 		as sRGB. What on the 360 makes the power (its screen's ramp over the four-line encode?) is not known.
 		The two YouTube thumbnails hold the filter's ratio to the power 2.2 and are several times brighter,
-		interface and all: another rendition, not matched. HALO_H3_SCREEN_POWER=p (0: round 10's encode)) */
-		/* (round 21: the power is gone. The 360's final_composite desaturates by Rec. 709's weights (0.2126 0.7152 0.0722
+		interface and all: another rendition, not matched. HALO_H3_SCREEN_POWER=p (0: the earlier encode)) */
+		/* (from the data: the power is gone. The 360's final_composite desaturates by Rec. 709's weights (0.2126 0.7152 0.0722
 		in its c229..c231, the filter times them) where this build took 0.299 0.587 0.114, and its gamma is 0.9 (above);
 		what the power 1.3 stood for - the menu's colours, decoded by sRGB, hold the filter's ratio to that power - is the
 		front end's encode, BT.709's curve (below, display_power -2). HALO_H3_SCREEN_POWER=1.3 with HALO_H3_MENU_BT709=0:
-		round 20's) */
+		the fitted menu's) */
 		parameters.screen_effect[2] = setting_float("HALO_H3_SCREEN_POWER", h3_frame_menu_from_data() ? 0.0f : 1.3f);
-		/* (round 21: the desaturation's weights: 1 Rec. 709's, as the 360's matrix; 0 round 20's 0.299 0.587 0.114) */
+		/* (from the data: the desaturation's weights: 1 Rec. 709's, as the 360's matrix; 0 the fitted 0.299 0.587 0.114) */
 		parameters.screen_effect[3] = setting_on("HALO_H3_SCREEN_709", h3_frame_menu_from_data()) ? 1.0f : 0.0f;
 	}
 	/* (the player's SCREEN BRIGHTNESS, five steps about normal: the encoded picture to a power -
@@ -996,7 +996,7 @@ void h3_frame_render(void)
 	parameters.bake_exposure = f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f;
 	parameters.sky_bake_exposure = f->sky_bake_exposure > 0.0f ? f->sky_bake_exposure : parameters.bake_exposure;
 	parameters.exposure = exp2f(frame_state.stops);
-	/* (round 5) the sky's ceiling: its pixels shown at no more than the
+	/* the sky's ceiling: its pixels shown at no more than the
 	exposure that brings its brightest broad layer's mean light to
 	sky_white of white - the pass shows a sky pixel at exposure / its
 	bake's, so the bake's is raised by what the frame's is over the
@@ -1007,7 +1007,7 @@ void h3_frame_render(void)
 	tone curve); what Halo 3's sky shaders do that this engine's bake does
 	not is not known. A sky made as its inscatter alone (no sky model) is
 	not held. HALO_H3_SKY_WHITE=0: off, as before */
-	/* (round 16) the sky's pixels at the camera fx's SELF-ILLUMINATION exposure: Halo 3's camera fx keeps one
+	/* the sky's pixels at the camera fx's SELF-ILLUMINATION exposure: Halo 3's camera fx keeps one
 	for self-illuminated surfaces - its preferred stops (0xC8) and how much of the exposure's change from them
 	it follows (0xD8: "0 means no change at all, 1 means it will equal the normal exposure", the kit's field
 	notes) - and a Halo 3 sky is self-illuminated (its layers' light is their own). Before, the sky was shown
@@ -1050,16 +1050,16 @@ void h3_frame_render(void)
 	parameters.bloom_inherent = f->bloom_inherent;
 	parameters.bloom_intensity = frame_state.bloom ? f->bloom_intensity * frame_state.bloom_scale : 0.0f;
 	memcpy(parameters.bloom_colors, f->bloom_colors, sizeof(parameters.bloom_colors));
-	/* (rfix3) the effects' light in the bloom. Halo 3 draws its effects into the frame's high-range light before the
-	bloom chain (render-frame.md RF-1 step 8, RF-5) and its muzzle flashes and explosion fire are sums of light on top
-	of the scene (render-effects.md RE-2, RE-3: additive x alpha) - past white where they stack, so they glow: the
+	/* the effects' light in the bloom. Halo 3 draws its effects into the frame's high-range light before the
+	bloom chain and its muzzle flashes and explosion fire are sums of light on top
+	of the scene (additive x alpha) - past white where they stack, so they glow: the
 	original's soft glow round a burst's flash and a frag's fire. Here they are drawn after the mark (effects_mark)
 	into the root frame, added after the exposure and held at white (d3d8_gl.c's light pass): under the bloom point
 	(1.2 on Sandtrap), they gave no glow. Now the light each effect adds, times HALO_H3_EFFECTS_BLOOM more (4: a
-	STAND-IN - the effects' own high-range intensity is not read; fitted by eye to the factory's fx-ar and fx-frag+1
+	STAND-IN - the effects' own high-range intensity is not read; fitted by eye to the factory's assault rifle and frag
 	frames), is put into the bloom's source - the picture's own light as before, the exposure meter's intensity as
 	before (its alpha). 0: as before. Not on the main menu (its effects are drawn in its own pass).
-	(rfix3 second pass, render-effects.md RE-6 and the review's F3: no gain - the effects' UNCLIPPED colour into the
+	(Later: no gain - the effects' UNCLIPPED colour into the
 	bloom's source through the same threshold (d3d8_gl.c); HALO_H3_EFFECTS_BLOOM 1, the x4 gone; the particles' own
 	mark (its full-frame copy) only with HALO_H3_EFFECTS_BLOOM_PARTICLES=1, a test) */
 	parameters.effects_bloom = h3_menu_scene() ? 0.0f : setting_float("HALO_H3_EFFECTS_BLOOM", 1.0f);
@@ -1070,7 +1070,7 @@ void h3_frame_render(void)
 	parameters.tone[3] = frame_state.tone ? -0.15f : 0.0f;
 	parameters.display_power = frame_state.display_power;
 	/* (under a screen effect - the front end - the frame is encoded as the Xbox 360 does, by its four
-	lines (the disc's custom_gamma_correct's literals): under 1/16 of white the 360's picture is
+	lines (the retail custom_gamma_correct's literals): under 1/16 of white the 360's picture is
 	darker than sRGB's, and the menu's filtered red and green are all there - the 360's captures of
 	the lobby's sky hold red : green as the filter's own 1 : 1.58 encoded, 26 : 41, where sRGB
 	gives 1 : 1.23. A level's own screen effects - a flare, a blast, a bubble shield - leave the level's encode
@@ -1082,23 +1082,23 @@ void h3_frame_render(void)
 		if (frame_state.display_power == 0.0f && parameters.display_power == 0.0f && (piecewise == 2 || (piecewise == 1 && frame_screen_effect_on && parameters.screen_effect[0] > 0.0f && parameters.screen_effect[2] <= 0.0f)))
 			parameters.display_power = -1.0f;
 	}
-	/* (round 21: the main menu's picture as the 360 composes it, read from Xenia's command buffers on the menu: its bloom
+	/* (first reading: the main menu's picture as the 360 composes it, read from Xenia's command buffers on the menu: its bloom
 	chain there is the quarter-size source (downsample_4x4_block_bloom, then the pass that takes the larger of it and the
 	8-bit frame's: its colour the bloom curve's, its ALPHA the intensity) blurred once by kernel_5 at scale 1, and
 	final_composite takes frame x bloom.a + bloom. On a level the chain ends in "add", whose alpha is the small sizes'
 	(bloom_add_alpha1 writes 1): frame x 1 + bloom, as this pass did. HALO_H3_MENU_BLOOM_ALPHA=0: the level's way) */
-	/* (round 22: NOT so. Every whole frame of the main menu in Xenia's command buffers (the post-process loads in order,
-	tools22/linwalk.py and pm4walk.py) runs the level's chain: downsample_4x4_block_bloom, the max pass, kernel_5,
-	bloom_add_alpha1, kernel_5, add, kernel_5, final_composite - so the menu's bloom.a is 1 as a level's. Round 21 read a
+	/* (corrected: NOT so. Every whole frame of the main menu in Xenia's command buffers (the post-process loads in order,
+	walked by script) runs the level's chain: downsample_4x4_block_bloom, the max pass, kernel_5,
+	bloom_add_alpha1, kernel_5, add, kernel_5, final_composite - so the menu's bloom.a is 1 as a level's. The first reading took a
 	ring fragment where a frame's chain was cut short. With frame x I the picture was the blurred bloom alone where the
-	frame is dark (the menu 0.4..2 stops under Xenia, soft where Xenia's is sharp). HALO_H3_MENU_BLOOM_ALPHA=1: round 21's) */
+	frame is dark (the menu 0.4..2 stops under Xenia, soft where Xenia's is sharp). HALO_H3_MENU_BLOOM_ALPHA=1: the first reading's) */
 	parameters.bloom_alpha = h3_menu_scene() && frame_state.bloom && setting_on("HALO_H3_MENU_BLOOM_ALPHA", FALSE) ? 1.0f : 0.0f;
-	/* (round 21: the main menu's picture encoded by BT.709's curve: its colours, decoded as a PC screen does, hold the ui
+	/* (first reading: the main menu's picture encoded by BT.709's curve: its colours, decoded as a PC screen does, hold the ui
 	effect's filter ratio (0.246 0.391 of blue) under BT.709's decode (0.258 0.397) where sRGB's gives 0.17 0.30 - what
-	rounds 11-20 made with the power 1.3 before sRGB. Xenia is told the display is BT.709 (kernel_display_gamma_type 2).
+	the fitted menu made with the power 1.3 before sRGB. Xenia is told the display is BT.709 (kernel_display_gamma_type 2).
 	The levels' frames do not show it (their light against Xenia's is sRGB's: BT.709 would put every matched view 0.7
 	stop under) - where the 360 encodes the front end's picture differently is not traced. HALO_H3_MENU_BT709=0: sRGB) */
-	/* (round 22, traced: it does NOT encode it differently. On the main menu and on Epitaph alike final_composite writes a
+	/* (traced: it does NOT encode it differently. On the main menu and on Epitaph alike final_composite writes a
 	2_10_10_10_FLOAT target (RB_COLOR_INFO 005304c0: exponent bias 5), the interface or HUD is drawn over it there
 	(005c04c0), the same memory is then taken as 2_10_10_10 (000a04c0) and resolved to the front buffer 04e20000
 	(RB_COPY_DEST_INFO 01000380) - one path, one encode for both. And the menu's colours decoded by sRGB hold ONE ratio
@@ -1109,8 +1109,8 @@ void h3_frame_render(void)
 	if (h3_menu_scene() && parameters.screen_effect[0] > 0.0f && parameters.screen_effect[2] <= 0.0f && frame_state.display_power == 0.0f &&
 		setting_on("HALO_H3_MENU_BT709", h3_frame_menu_from_data()))
 		parameters.display_power = -2.0f;
-	/* (rfix5, RL-9: a level's frame leaves as the 360's does - tone curve, x 32 into the 10-bit float target read as
-	0..1023, the game's gamma ramp; no sRGB encode. The menu keeps its own. HALO_H3_OUTPUT_360=0: sRGB as rfix4) */
+	/* (a level's frame leaves as the 360's does - tone curve, x 32 into the 10-bit float target read as
+	0..1023, the game's gamma ramp; no sRGB encode. The menu keeps its own. HALO_H3_OUTPUT_360=0: sRGB as before) */
 	if (frame_state.round5 && !h3_menu_scene() && frame_state.display_power == 0.0f && parameters.display_power == 0.0f &&
 		setting_on("HALO_H3_OUTPUT_360", TRUE))
 		parameters.display_power = -3.0f;
@@ -1166,7 +1166,7 @@ void h3_frame_render(void)
 		if (cells_valid)
 			meter_360(f, cells, f->sensitivity, measured_360);
 	}
-	/* (round 9: whether the level's scene has been in the frame - the meter read light: a level's first
+	/* (whether the level's scene has been in the frame - the meter read light: a level's first
 	frames are drawn before its scene is, black; the front end waits for it with its interface) */
 	if (frame_scene_generation != halo_map_generation)
 	{
@@ -1211,14 +1211,14 @@ void h3_frame_render(void)
 			wanted = least;
 		if (wanted > most)
 			wanted = most;
-		/* (rfix2) the exposure Halo 3 settles at is its camera fx's LEAST stops: in all 27 views the graphics
+		/* the exposure Halo 3 settles at is its camera fx's LEAST stops: in all 27 views the graphics
 		factory captured on 9 levels (Valhalla, Sandtrap, Guardian, The Pit, Construct, Sierra 117, Crow's Nest, The
-		Storm, The Ark; spec render-frame.md RF-5 and the draw diff's g_exposure.x), dark interiors and bright
+		Storm, The Ark; the original's frame and the draw diff's g_exposure.x), dark interiors and bright
 		sand alike, the original's exposure was near the range's bottom - within 0.16 stops; below the least in 15 views
-		(Sierra, Guardian, Pit, Storm, Ark) and moving at one spot (Sandtrap 0.20 / 0.22 / 0.23 / 0.41; fx-frag+1 +0.16): a
+		(Sierra, Guardian, Pit, Storm, Ark) and moving at one spot (Sandtrap 0.20 / 0.22 / 0.23 / 0.41; a frag's frame +0.16): a
 		live meter, not a pinned value, so this is a STAND-IN; every view a still capture near a spawn (Crow's Nest 0.00 of 0.00..3.50,
 		The Pit 0.44-0.47 of 0.50..2.50, Guardian 1.13-1.21 of 1.25..2.50, Construct -0.40/-0.46 of -0.50..1.00,
-		Sandtrap 0.22 of 0.25..2.50) - where this meter (round 20) drove the dark levels to the range's TOP (The Pit
+		Sandtrap 0.22 of 0.25..2.50) - where this meter alone drove the dark levels to the range's TOP (The Pit
 		2.49: the frame +2 stops; Crow's Nest +2.97, Sierra 117 +2.78 in the factory's scores). STAND-IN as a rule:
 		no view had the original above its least, so its meter wants less than that everywhere measured.
 		HALO_H3_EXPOSURE_AT_LEAST=0: the meter's, as before */
@@ -1226,10 +1226,10 @@ void h3_frame_render(void)
 			wanted = least;
 		if (frame_state.automatic && !fixed_by_tag && !frame_state.stops_set && measured[1] > -15.0f)
 		{
-			/* (rfix5, RL-8: a level's first lit frames set the exposure at once - the median of the first five lit
+			/* (a level's first lit frames set the exposure at once - the median of the first five lit
 			frames' wanted stops (one frame may be sky alone or a part still loading) - the live exposure from the start,
-			not climbing from the bake's for seconds. INFERRED: the 360's first frames were not captured.
-			HALO_H3_EXPOSURE_FIRST_SNAP=0: from the bake's, as rfix4) */
+			not climbing from the bake's for seconds. Inferred: the 360's first frames were not captured.
+			HALO_H3_EXPOSURE_FIRST_SNAP=0: from the bake's, as before) */
 			if (frame_state.round5 && !frame_state.snapped && frame_scene_lit && setting_on("HALO_H3_EXPOSURE_FIRST_SNAP", TRUE))
 			{
 				frame_state.snap_values[frame_state.snap_count++] = wanted;
@@ -1255,14 +1255,14 @@ void h3_frame_render(void)
 				float interval = f->exposure_delay > 0.001f ? f->exposure_delay : 1.0f / 30.0f;
 				float updates = elapsed / interval, share, change;
 
-				/* (round 20) the exposure moves toward the MEAN of the last 64 updates' wanted stops, not this
+				/* the exposure moves toward the MEAN of the last 64 updates' wanted stops, not this
 				frame's: Halo 3 keeps them in a ring of 64 floats beside its camera fx's values (found in Xenia's
 				memory - guest 0xa56fbc70 on Construct, its index before it - moving with the exposure, a frame's
 				wanted stops each, scattered +-0.04 while the exposure held still), and its exposure after a view
 				change follows that ramp (2.1 s) and then the blend: on Valhalla (blend 0.01) 0.89 0.73 0.61 0.42
 				0.28 of the step left 1, 2, 3, 4.5, 6.3 s after, where the blend alone leaves 0.73 0.53 0.39 0.26
 				0.15 and the mean then the blend 0.93 0.75 0.55 0.36 0.21. That the game takes the ring's mean is
-				INFERRED from that. HALO_H3_EXPOSURE_HISTORY=n: n updates (0: this frame's alone) */
+				inferred from that. HALO_H3_EXPOSURE_HISTORY=n: n updates (0: this frame's alone) */
 				if (frame_state.history_updates >= 1.0f)
 				{
 					double sum = 0.0;
@@ -1322,23 +1322,23 @@ void h3_frame_render(void)
 	}
 }
 
-/* (rfix2) Halo 3's first-person view, as the original draws it (owner: "the Halo 3 weapon POV is off"; measured on
-the graphics factory's golden frames of the retail disc - pairs snd-fp, snd-fp-dn, val-fp, grd-fp ...: our world was
+/* Halo 3's first-person view, as the original draws it (a playtest found the weapon view off; measured on
+the graphics factory's golden frames of the retail game - first-person pairs on Sandtrap, Valhalla, Guardian ...: the world was
 1.32x too wide and drawn 0.22 half-heights too high, the weapon's display 54 / 51 pixels (of 640 x 360) left of and
 above the original's, its digits ~0.8x the size):
 1. the view spans the unit's field of view (70 degrees, x Halo CE's 0.85 on the tangent: 61.5 degrees) across the
    screen's WIDTH - this engine's Hor+ (the 4:3 view widened) drew ~77 across 16:9 and the world 1.32x small;
 2. the camera looks above the aim: turned up by the angle that puts the aim 7/32 of the half height under the
-   middle (4.19 degrees at 16:9) - the world is drawn lower and Halo 3's lowered reticle sits on the aim (the disc's
-   frames: the reticle's centre at y 219.5 of 360 in the factory's snd-fphud golden frame = 7/32 under the middle);
+   middle (4.19 degrees at 16:9) - the world is drawn lower and Halo 3's lowered reticle sits on the aim (the original's
+   frames: the reticle's centre at y 219.5 of 360 in the factory's Sandtrap first-person HUD golden frame = 7/32 under the middle);
 3. the first-person weapon is held along the aim (turned back down by that angle about the camera) and drawn
-   1.12x larger about the middle - the 1.12 is INFERRED (a STAND-IN: fitted by eye to the weapon's display on the
-   disc frames snd-fp / val-fp, within a few pixels; no spec rule yet).
-Sources: the disc's frames only (the factory's golden frames: world scale 1.32 by an edge fit, the reticle's place,
-the weapon display's place). (rfix3: a residual of +16..+20 of 720 pixels, the world too high on 10 fp views, is the
-golden frames' own aim, not this rule: the referee's camera block reads 5.1 degrees above its aim where 7/32 gives
-4.19 - its player's aim was ~0.9 degrees above level; see work/rfix3/notes.md.)
-(rfix3, the review's F1) The across-width rule is measured at 16:9 only: a view wider than 16:9 - a stacked
+   1.12x larger about the middle - the 1.12 is inferred (a STAND-IN: fitted by eye to the weapon's display on the
+   original's Sandtrap and Valhalla frames, within a few pixels; not confirmed yet).
+Sources: the original's frames only (the factory's golden frames: world scale 1.32 by an edge fit, the reticle's place,
+the weapon display's place). (A residual of +16..+20 of 720 pixels, the world too high on 10 fp views, is the
+golden frames' own aim, not this rule: the Xbox 360 game's camera block (under Xenia) reads 5.1 degrees above its aim where 7/32 gives
+4.19 - its player's aim was ~0.9 degrees above level.)
+The across-width rule is measured at 16:9 only: a view wider than 16:9 - a stacked
 2-player split-screen view (1280 x 360, 3.56:1), a 21:9 or 32:9 screen - keeps 16:9's height (its sides widen)
 instead of narrowing to a slit. A PORT DECISION until the original's 2-player view is measured.
 Only on foot, unzoomed, in first person, on a Halo 3 level (not the main menu);
@@ -1369,7 +1369,7 @@ void h3_first_person_view(short local_player_index, boolean eligible, float aspe
 		return;
 	h3_fp_view_pitch[local_player_index] = 0.0f;
 	h3_fp_view_half_height_tangent[local_player_index] = 0.0f;
-	/* (hud1, spec h3/hud-zoom.md HZ-2, HZ-4, HZ-5: a zoom's view in first person on foot - each level's own field of
+	/* (a zoom's view in first person on foot - each level's own field of
 	view, moved over the updates after the press, the aim kept 7/32 of the half height under the middle as unzoomed;
 	hud1_zoom.c, which keeps the unzoomed view below. HALO_H3_HUD1=0: the engine's zoom as before) */
 	if (!eligible && !h3_menu_scene() && aspect > 0.0f && vertical_field_of_view && forward && up &&
@@ -1421,7 +1421,7 @@ void h3_first_person_view(short local_player_index, boolean eligible, float aspe
 		half = across;
 	}
 	h3_fp_view_half_height_tangent[local_player_index] = half;
-	/* (hud1: the unzoomed view kept for a zoom's start and end; a zoom out still moving drawn by it) */
+	/* (the unzoomed view kept for a zoom's start and end; a zoom out still moving drawn by it) */
 	{
 		boolean hud1_zoom_view(short local_player_index, float unzoomed_half, float aspect, float *half, float *pitch);
 		float zoom_half, zoom_pitch;
@@ -1507,12 +1507,12 @@ float h3_first_person_weapon_scale(short local_player_index)
 	return h3_fp_env("HALO_H3_FP_SCALE", 1.12f) * h3_fp_view_weapon_ratio[local_player_index];
 }
 
-/* ---------- (rfix2) the per-draw log's names (HALO_RENDER_DRAWLOG, d3d8_gl.c writes the log)
+/* ---------- the per-draw log's names (HALO_RENDER_DRAWLOG, d3d8_gl.c writes the log)
 
 A draw is labelled by the engine's draw code (HALO2_DRAW_LABEL: the pass and the shader tag's data; render_model:
 the model and its light). Here the shader's data is named: its tag (a Halo 3 level's shaders carry the Halo 3
 render method's path, h3_level.c), the tag's group and - from the material audit's line, noted while the level is
-made - the Halo 3 template's option string, as the referee's draw log names its pixel shader. */
+made - the Halo 3 template's option string, as the Xbox 360 game's draw log (under Xenia) names its pixel shader. */
 static void h3_draw_json_string(char *out, size_t size, char const *text);
 struct h3_draw_material
 {

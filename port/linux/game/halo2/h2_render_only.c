@@ -1,14 +1,14 @@
-/* TO RE-DERIVE (birchwood-h2 round 10): RND-1 here, see h2_render_nodes.c. */
+/* Not yet confirmed against the original game: the render-node rule here, see h2_render_nodes.c. */
 
 /*
 H2_RENDER_ONLY.C
 
-(perf/vita-native-2) Halo 2's render-only nodes: a Halo 2 model (hlmt)
+Halo 2's render-only nodes: a Halo 2 model (hlmt)
 names, at 0xA4, the nodes nothing but its drawing needs (a character's
 fingers, toes, face and eyes, a weapon's moving bits: an Elite's 30 of 55,
 a Marine's 31 of 53). Halo 2's tick does not sample their animation (they
 keep the render model's default orientations) and its draw samples them
-for the objects it draws (RND-1, h2_render_nodes.c).
+for the objects it draws (h2_render_nodes.c).
 
 Here, a visual-only saving with the same gameplay: an object none of whose
 own or its parents' drawing was found in the last frames does not decode
@@ -59,7 +59,7 @@ struct render_only_entry
 };
 
 static struct render_only_entry render_only_table[RENDER_ONLY_TABLE];
-/* (perf/ce-floor-2: global - h2_render_only.h, objects.c asks it before the call) */
+/* (global - h2_render_only.h, objects.c asks it before the call) */
 long h2_render_only_definitions;
 #define render_only_definitions h2_render_only_definitions
 /* (the render's frames, and the frame each object was last found to be drawn in, +1) */
@@ -258,7 +258,7 @@ void h2_render_only_map_loaded(struct h2_cache *cache)
 		"%ld no Halo 2 tag, %ld no hlmt, %ld none set, %ld no render model, %ld none matched); HALO_H2_RENDER_ONLY %d",
 		definitions, bipeds_seen, nodes_masked, render_only_why[0], render_only_why[1], render_only_why[2], render_only_why[3],
 		render_only_why[4], render_only_why[5], render_only_mode());
-	/* (perf/h2-render-nodes) their matrices left to the render */
+	/* their matrices left to the render */
 	h2_render_nodes_map_loaded();
 }
 

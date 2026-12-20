@@ -1,7 +1,7 @@
 /*
 H3_FORGE_UI.H
 
-Halo 3's own Forge interface (multiplayer round 13): on a Halo 3 multiplayer
+Halo 3's own Forge interface: on a Halo 3 multiplayer
 map, the map's sandbox screens (ui\halox\sandbox_ui\: the object creation
 menu, the object properties menu, the budget screen, their lists, skins,
 button keys and strings) drawn in place of the port's Forge panel
@@ -96,14 +96,14 @@ boolean h3_forge_ui_words(
 	char const *text,
 	char *out,
 	int size);
-/* (round 15) Halo 3's save-as name screen: title ("MAP VARIANT NAME"), its line, the name typed (a caret
+/* Halo 3's save-as name screen: title ("MAP VARIANT NAME"), its line, the name typed (a caret
 after it); FALSE when not drawn */
 boolean h3_forge_ui_name_draw(
 	char const *title,
 	char const *description,
 	char const *name,
 	boolean caret);
-/* (round 16) the name screen with an on-screen keyboard under the name, for a controller: rows of
+/* the name screen with an on-screen keyboard under the name, for a controller: rows of
 keys (each key's label; "" no key), the focused key's row and column, and the legend's line (its
 words after each button glyph: A, X, Y, B, Start - "" leaves one out); FALSE when not drawn */
 enum { H3_FORGE_UI_KEY_ROWS = 6, H3_FORGE_UI_KEY_COLUMNS = 10 };

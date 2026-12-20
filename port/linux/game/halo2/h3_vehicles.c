@@ -42,8 +42,8 @@ What a Halo 3 vehicle is made of, each from the player's own MCC Halo 3 maps:
   barrel's bomb (the Banshee's) on the melee button;
 - its damage: the hlmt's damage info's vitality, body and shield values.
 
-Layouts (read against the owner's zanzibar.map and sandbox.map,
-~/halo-test-out/h3-anim/AUDIT.md "M-B5 probe"):
+Layouts (read against the retail zanzibar.map and sandbox.map,
+with a probe of each field):
 - obje: 0x14 acceleration scale, 0x30 default variant sid, 0x34 hlmt;
 - unit: 0x24C weapons (16: a weap reference), 0x258 seats (0xD4: 0 flags, 4
   label, 8 marker, 0xC entry marker, 0x24 turnover time, 0x6C camera marker,
@@ -251,9 +251,9 @@ H2_ALIGN static boolean h3v_seat_read(struct h3_cache *cache, unsigned long at, 
 	snprintf(seat->marker, sizeof(seat->marker), "%s", text ? text : "");
 	seat->flags = h3_cache_read32(cache, at + H3V_SEAT_FLAGS);
 	seat->entry_radius = h3_cache_readf(cache, at + H3V_SEAT_ENTRY_RADIUS);
-	/* (round 3: the entry marker's facing angle, after its cone angle) */
+	/* (the entry marker's facing angle, after its cone angle) */
 	seat->facing_angle = h3_cache_readf(cache, at + H3V_SEAT_ENTRY_RADIUS + 8);
-	/* (h3-camp10, spec DV-13: its entry marker (0xC) and that marker's cone (after the entry radius); a cone over 2 pi read as
+	/* (its entry marker (0xC) and that marker's cone (after the entry radius); a cone over 2 pi read as
 	degrees) */
 	text = h3_cache_string(cache, h3_cache_read32(cache, at + 0xC));
 	snprintf(seat->entry_marker, sizeof(seat->entry_marker), "%s", text ? text : "");
@@ -323,7 +323,7 @@ H2_ALIGN static void h3v_gears_read(struct h3_cache *cache, unsigned long block_
 
 /* a rigid body's place (its node's space, or the model's for node -1) in
 the model's space: the model's node's inverse (h3w_model_add copied it).
-vehphys2: the rig may be unturned by now (h3v_model_unturn_root) - a node
+Note: the rig may be unturned by now (h3v_model_unturn_root) - a node
 turned in its bind pose then has its bind turn in v->native[node].W (taken
 before the unturn), its place the unturned inverse's: place = W local + the
 node's place */
@@ -533,9 +533,9 @@ H2_ALIGN static void h3v_phmo_read(struct h3_cache *cache, struct h2v_vehicle *v
 
 #include "physics/collision_model_definitions.h"
 
-/* (vehicles round 2) a Halo 3 vehicle's own collision model (h2_vehicles.c
+/* a Halo 3 vehicle's own collision model (h2_vehicles.c
 writes it in its own tag, has_h3_collision): the stand-in's copied - its
-damage resistance, its regions - with the vehicle's nodes, the disc's
+damage resistance, its regions - with the vehicle's nodes, the game's
 collision BSPs on them (each region's first permutation's; a node turned in
 its default left out - its BSP is in the node's own frame, which the rig may
 have unturned) and its pathfinding spheres; FALSE (the stand-in's kept) if
@@ -654,7 +654,7 @@ H2_ALIGN static boolean h3v_collision_write(struct region *r, unsigned long inst
 				boolean turned;
 
 				n = h3_node >= 0 && h3_node < node_count ? coll_node[h3_node] : NONE;
-				/* (vehphys2: a node turned in its bind pose by its bind turn, the rig unturned or not) */
+				/* (a node turned in its bind pose by its bind turn, the rig unturned or not) */
 				inv = n != NONE ? (v->unturned_all ? v->native[n].W : model->nodes[n].inverse) : NULL;
 				turned = n != NONE && (fabsf(inv[0] - 1.0f) > 1e-3f || fabsf(inv[4] - 1.0f) > 1e-3f || fabsf(inv[8] - 1.0f) > 1e-3f);
 				/* (a turret somebody mounts: the piece turned as its node is - the Shade's seat, ring and guns) */
@@ -714,7 +714,7 @@ H2_ALIGN static boolean h3v_collision_write(struct region *r, unsigned long inst
 	return !r->b.failed && kept > 0;
 }
 
-/* (vehicles round 2, the Banshee's render) a model whose root node's default
+/* (the Banshee's render) a model whose root node's default
 is turned - the Banshee's 'body', 180 degrees about (0,-1,-1), its place
 0.652 above the origin - made an unturned rig, as the turret is
 (h2v_model_unturn: each node's default none, its place the model's, the
@@ -722,7 +722,7 @@ markers moved with them), its markers' turns into the model's frame too.
 Kept turned, h2v_native_finish took each place as its inverse's position
 (right only for a node not turned) and the turned defaults stayed: the
 body drew 0.65 low and to its left, the cab and fins away from it (the
-"detached cab"). vehphys2 (the owner: "the Halo 3 Ghost is broken with its
+"detached cab"). Later (a playtest: "the Halo 3 Ghost is broken with its
 wings on the side", the Mongoose's animations broken): any node turned, not
 only the root - the Ghost's flaps are turned 90+ degrees in their bind pose
 (both drew on its left, as loose slabs: h2v_native_finish's places), the
@@ -730,7 +730,7 @@ Mongoose's steering and ramp; h3v_graph_make turns every animation into an
 unturned rig, so a rig left turned drew each turned node by its bind turn
 twice. The bind turns stay in v->native[].W for the physics bodies and the
 collision BSPs (h3v_body_place, h3v_collision_write).
-HALO_H3_UNTURN=0: none; =root: a turned root only (B.2); =all: every Halo 3
+HALO_H3_UNTURN=0: none; =root: a turned root only (the first version); =all: every Halo 3
 vehicle; default: any turned node */
 H2_ALIGN static void h3v_model_unturn_root(struct h2v_vehicle *v)
 {
@@ -761,7 +761,7 @@ H2_ALIGN static void h3v_model_unturn_root(struct h2v_vehicle *v)
 			return;
 		platform_log("h3 vehicles: %s: %ld of its %ld nodes turned in its bind pose", v->name, turned, m->node_count);
 	}
-	/* (a turned root - the Banshee, the Chopper - keeps B.2's bodies and collision: their hulls were fitted so) */
+	/* (a turned root - the Banshee, the Chopper - keeps the earlier bodies and collision: their hulls were fitted so) */
 	v->unturned_all = fabsf(inv[0] - 1.0f) < 1e-3f && fabsf(inv[4] - 1.0f) < 1e-3f && fabsf(inv[8] - 1.0f) < 1e-3f;
 	/* (each marker's turn: its node's local-to-model turn times its own) */
 	for (i = 0; i < m->marker_count; i++)
@@ -780,11 +780,11 @@ H2_ALIGN static void h3v_model_unturn_root(struct h2v_vehicle *v)
 		inv[0], inv[4], inv[8], m->marker_count);
 }
 
-/* (vehicles round 2, the review's Banshee lead 1) its physics model's
+/* (the Banshee's resting pose) its physics model's
 shapes as the boxes h2_vehicles.c fills with hull spheres besides the
 stand-in's mass points - the Halo 2 reader's v->shapes, which only Halo 2
 vehicles had: a Halo 3 Banshee rested on the Ghost's five points under its
-middle, level and 0.5 low, its wings through the pad (the disc's stands on
+middle, level and 0.5 low, its wings through the pad (the game's stands on
 its folded wings, nose up). Each shape's box its vertices' bounds in the
 model's space. Only the vehicles whose stand-in is another's shape - the
 Banshee, Hornet, Chopper, Wraith on the Ghost's body, the Mongoose and the
@@ -890,18 +890,18 @@ H2_ALIGN static void h3v_physics_read(struct h3_cache *cache, struct h2v_vehicle
 			v->driving[5] = h3_cache_readf(cache, at + 0xC);
 			v->driving[6] = p->wheel_circumference;
 			v->driving[7] = h3_cache_readf(cache, at + 0x10);
-			/* (vehicles round 2: a Halo 3 level drives its jeeps on this
+			/* (a Halo 3 level drives its jeeps on this
 			engine's own jeep - h2_vehicle_physics.c's force model is a Halo 2
 			level's alone (h2vp_level: an h2\ scenario), so the speeds above
 			are never read there - with the stand-in Warthog's values: 7.65
 			wu/s, reverse 3.0, steering 30 degrees at 180 a second. Its own
-			from the disc: top speed the engine's most angular velocity times
+			from the game: top speed the engine's most angular velocity times
 			its top gear's ratio (Mongoose 8.0 x 1.1 = 8.8 wu/s; Warthog 9.5 x
 			1.2 = 11.4), reverse times the reverse gear's (Mongoose 4.0 - Xenia
 			3.5 uphill, 4.1-4.7 down -; Warthog 4.75), steering its turn angles
 			(55, 60 degrees) at its turn rate (360, 540 a second), its wheel.
 			The acceleration stays the stand-in's 2.7 wu/s/s (STAND-IN: the
-			disc's 2.2-2.5 a second over the first 2 s, Xenia). The Chopper's
+			game's 2.2-2.5 a second over the first 2 s, Xenia). The Chopper's
 			stand-in is a hover vehicle: left as it is. HALO_H3_JEEP_DRIVING=0:
 			the stand-in's, as before) */
 			if (types[q].offset == H3V_VEHI_JEEP && p->engine_maximum_angular_velocity > 0.0f && p->gear_count > 0 &&
@@ -1472,7 +1472,7 @@ H2_ALIGN static struct h2w_graph *h3v_graph_make(struct build *build, struct h3_
 				if (s.rotation[n] && s.rotation_animated[n] && fabsf(s.rotation[n][3]) < 0.9995f)
 					starts_at_rest = FALSE;
 			}
-			/* (vehicles round 2: HALO_H3_ANIMATION_DUMP=VEHICLE - each node's
+			/* (HALO_H3_ANIMATION_DUMP=VEHICLE - each node's
 			first and last frame as the source has them, the Banshee's
 			opening/closing pose read) */
 			if (getenv("HALO_H3_ANIMATION_DUMP") && !strcmp(getenv("HALO_H3_ANIMATION_DUMP"), v->name))
@@ -1495,7 +1495,7 @@ H2_ALIGN static struct h2w_graph *h3v_graph_make(struct build *build, struct h3_
 			}
 			memset(&kept, 0, sizeof(kept));
 			kept.frames = s.frames;
-			/* (vehphys2: a wheel's ground speed overlay holds a whole turn with its last frame the first again - the
+			/* (a wheel's ground speed overlay holds a whole turn with its last frame the first again - the
 			Mongoose's 5, 0 and 360 degrees -; this engine plays a ground speed overlay round from its last frame to its
 			first (vehicles.c's wheel value x the frame count), so that frame is left out - kept, the wheels stood still
 			a fifth of each turn. HALO_H3_WHEEL_FRAMES=0: kept) */
@@ -1813,7 +1813,7 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 			}
 		}
 	}
-	/* (h3-camp10, DV-13 test: HALO_H3_SEAT_LOG=1 lists the made model's entry markers) */
+	/* (a test: HALO_H3_SEAT_LOG=1 lists the made model's entry markers) */
 	if (getenv("HALO_H3_SEAT_LOG") && atoi(getenv("HALO_H3_SEAT_LOG")))
 	{
 		long c;
@@ -1891,8 +1891,8 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 		if (v->seats[i].camera_point_count > 0)
 			v->seats[i].track_slot = v->seat_track_count++;
 	}
-	/* (h3-camp10, spec DV-13) each seat's entry marker in the made model's frame: its place, and its forward - the quaternion's
-	row or column, whichever points out from the model's middle (the convention not checked: INFERRED, logged) */
+	/* each seat's entry marker in the made model's frame: its place, and its forward - the quaternion's
+	row or column, whichever points out from the model's middle (the convention not checked: inferred, logged) */
 	for (i = 0; i < v->seat_count; i++)
 	{
 		struct h2v_seat *seat = &v->seats[i];
@@ -1931,7 +1931,7 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 	h3v_physics_read(cache, v, h3, vt.address);
 	h3v_phmo_read(cache, v, &v->physics, h3_cache_reference(cache, ht.address + H3V_HLMT_PHYSICS));
 	h3v_hull_boxes(v);
-	/* (vehicles round 2) its change colours, the disc's object's (obje 0xD4:
+	/* its change colours, the game's object's (obje 0xD4:
 	0x18 each, their initial permutations 0x20: weight, lower, upper) */
 	{
 		long cc_count = 0, c;
@@ -2030,7 +2030,7 @@ H2_ALIGN static boolean h3_vehicles_replaces(long kind)
 	return FALSE;
 }
 
-/* (vehphys1) whether the Halo 3 Ghost is made on every Halo 3 level that holds it. vehphys2, audit M5: always - it
+/* whether the Halo 3 Ghost is made on every Halo 3 level that holds it. Always - it
 hung on HALO_H3_VEHPHYS1, so a host and a client with different settings built different tag tables; a test may still
 leave it out with HALO_H3_ALL_GHOSTS=0 (both machines alike) */
 H2_ALIGN static boolean h3v_vehphys1_ghost(void)
@@ -2084,7 +2084,7 @@ H2_ALIGN static void h3_vehicles_gather(struct build *build)
 		{
 			continue;
 		}
-		/* (vehphys1: Halo 3's own Ghost on every Halo 3 multiplayer level whose map holds it - Sandtrap's palettes do not name it, so
+		/* (Halo 3's own Ghost on every Halo 3 multiplayer level whose map holds it - Sandtrap's palettes do not name it, so
 		none was made and a Ghost asked for there came out as the kit's stand-in; HALO_H3_VEHPHYS1=0 as before) */
 		if (!getenv("HALO_H2_ALL_VEHICLES") &&
 			(h3w_level.on ? !h3w_level_names(h3v_kind_path(k)) && !(h3v_vehphys1_ghost() && !h3_sandbox_mission_level && !strcmp(h2v_kinds[k].collection, "ghost")) :
@@ -2114,7 +2114,7 @@ H2_ALIGN static void h3_vehicles_gather(struct build *build)
 		h3_cache_close(cache);
 }
 
-/* ---------- public code: the h3/direct-level lane's lookup */
+/* ---------- public code: the direct level loader's lookup */
 
 /* the made Halo 3 vehicle a vehi tag name stands for - its full path
 (objects\vehicles\warthog\warthog) or its last part (warthog) -: its tag

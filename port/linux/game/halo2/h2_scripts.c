@@ -1,12 +1,12 @@
-/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked SCR-n here were
+/* Not yet confirmed against the original game. The rules numbered here were
 taken from Halo 2 decompilations; their citations are gone and each rule
 is kept as it is until it is derived again from what can be observed -
 the real game (MCC, or the H2EK's tag test run as a program) against
-this port on the owner's maps.
-  SCR-1 the script runtime's scheduling and evaluation (threads, sleeps,
+this port on the retail maps.
+  1. the script runtime's scheduling and evaluation (threads, sleeps,
         continuous and dormant scripts, as this engine's Halo CE runtime).
-        Observe: every mission's scripts run to their end here (round 7: all
-        15 won by the harness; rounds 8-9: cutscenes on both sources); a
+        Observe: every mission's scripts run to their end here (so far: all
+        15 won by the harness; cutscenes on both sources); a
         script's timing against MCC's (a mission's scripted beats timed from
         video). */
 
@@ -45,7 +45,7 @@ engine's is given only calls whose values it can take: none that takes
 an AI, a tag, a team or another of the kinds above (its values are Halo
 2's), and only with the arguments and types it is defined with.
 
-The runtime: this engine's own (Halo CE's hs, the same design; SCR-1); the
+The runtime: this engine's own (Halo CE's hs, the same design; header rule 1); the
 functions' semantics from their documentation (hs_doc.txt, H2EK, private)
 and the levels' script sources (H2EK, private) read for what each call
 is used for. No Bungie text is kept here.
@@ -977,7 +977,7 @@ static struct
 	boolean hud_fade_pending, hud_fade_show;
 	long hud_fade_at;
 } h2_scripts_globals;
-/* (perf/ce-floor-2) object_set_function_variable's values' count, read by
+/* object_set_function_variable's values' count, read by
 object_export_function_values (objects.c) before its per-object walk: with
 none - a Halo CE level - no function value is ever found */
 long const *const h2_scripts_variable_count = &h2_scripts_globals.variable_count;
@@ -1580,7 +1580,7 @@ H2_ALIGN static void sound_impulse_start_evaluate(short function_index, long thr
 		}
 		script_sound_play(tag_index, a[1], argument_real(a, 2));
 		h2_scripts_globals.sounds_played++;
-		/* (h2-sfx1 H2S-1: the radio's static in at the line, out as it ends) */
+		/* (the radio's static in at the line, out as it ends) */
 		if (function && function->definition.parameter_count > 3 && function->definition.parameter_types[3] == _hs_type_string &&
 			a[3] && a[3] != NONE && !strncmp((char const *)xbox_pointer(a[3]), "radio_", 6))
 		{
@@ -1705,7 +1705,7 @@ H2_ALIGN static void sound_impulse_language_time_evaluate(short function_index, 
 		ticks = (long)(seconds * 30.0f + 0.5f);
 	/* (a sound no pool sound carries: its length from the level's gestalt
 	(h2_sound_length_ticks), as Halo 2 reads every sound's from its tag
-	(SND-3, h2_sound.c); one not even known: three seconds, a dialogue line's
+	(h2_sound.c); one not even known: three seconds, a dialogue line's
 	length - 0 made `(sleep (- (sound_impulse_language_time line) 60))`
 	a sleep of negative ticks, forever: 01b's 1st_malta never docked the
 	boarding craft) */
@@ -1872,7 +1872,7 @@ track-by-track walk - set track, animate to 1, wait for 1 - waits on each
 in turn). Observed, not derived: the missions' own scripts are written so -
 08b's e7 Scarab loop (set rear_idle, animate to 1, wait for 1, again) and
 03b's e22/e23 finale climbs only complete when each set restarts at 0
-(round 7 of birchwood-h2: both missions won with it, 08b's loop stuck
+(tested: both missions won with it, 08b's loop stuck
 mid-cycle without the tracks). Its boolean: whether the device's graph has
 the track (this port's choice; no script read checks it) */
 H2_ALIGN static void device_set_position_track_evaluate(short function_index, long thread_index, boolean initialize)
@@ -2426,7 +2426,7 @@ reads a damage effect tag: a jpt! of the level's lends its definition for the
 call, written with Halo 2's values and put back after. The uses: 06a's door
 absorbers (60 plasma against a 50 shield and a body of 1: broken), 07a's flyby
 (no damage: its camera shake is not played here). The real engine's Hunters
-live through damage_object of the sniper round (03a, the audit's runner) */
+live through damage_object of the sniper round (03a, in a test run) */
 static void h2_scripts_write_real(void *at, float value)
 {
 	memcpy(at, &value, sizeof(value));
@@ -2628,11 +2628,11 @@ static long damage_tag_loaded(long handle)
 	return NONE;
 }
 
-/* (h2-play3, kept only behind HALO_H2_DAMAGE_NEW_R3=1 for like-for-like runs)
-round 3's "is the flag inside a solid" test: of six rays 3 units long at least
+/* (an older rule, kept only behind HALO_H2_DAMAGE_NEW_R3=1 for like-for-like runs)
+the first "is the flag inside a solid" test: of six rays 3 units long at least
 five meet a back face, the nearest an object's within a unit. It tests no
 "inside" (a back face is met by any ray that passes through a thin solid),
-and the bulkhead flags it was fitted to are in the open (h2-r4, below) */
+and the bulkhead flags it was fitted to are in the open (see below) */
 H2_ALIGN static boolean point_enclosed_r3(real_point3d const *point, long *object)
 {
 	static real const ways[6][3] = { { 3, 0, 0 }, { -3, 0, 0 }, { 0, 3, 0 }, { 0, -3, 0 }, { 0, 0, 3 }, { 0, 0, -3 } };
@@ -2659,7 +2659,7 @@ H2_ALIGN static boolean point_enclosed_r3(real_point3d const *point, long *objec
 	return out >= 5 && *object != NONE && nearest <= 1.0f;
 }
 
-/* (h2-r4) the crates a damage_new blast throws. Retail's crates are physics
+/* the crates a damage_new blast throws. Retail's crates are physics
 objects; this engine's are scenery, which no area of effect moves. Retail
 (xemu, 01b's bulkhead blasts, flags 28/29): the trashcan 0.68 units from
 flag 28 leaves at 4.7 wu/s (2.35 -2.31 3.30: as far up as out), lands about
@@ -2736,17 +2736,17 @@ static void crates_thrown_push(struct damage_data const *damage, long effect)
 	}
 }
 
-/* (h2-r5, R4-C5; damage.c's area_of_effect_cause_damage, after the objects
-in reach are damaged) round 4 threw crates for damage_new only, so a
+/* (damage.c's area_of_effect_cause_damage, after the objects
+in reach are damaged) an earlier version threw crates for damage_new only, so a
 player's grenade beside a crate moved nothing here and the crate then
 shielded for the whole game - retail's crates are physics objects every
 blast throws. Now every area of effect on a Halo 2 level (campaign and
 multiplayer) throws the scenario's crates in its cutoff, after it has
 damaged what is behind them (retail's trashcan shields the blast that
-throws it). Same approximate flight as round 4's. A crate here is scenery:
+throws it). Same approximate flight as before. A crate here is scenery:
 on a System Link game each machine flies it by itself (check: whether a
 joiner runs the same area of effect). HALO_H2_CRATES_DAMAGE_NEW_ONLY=1:
-damage_new only, as round 4 */
+damage_new only, as before */
 void h2_crates_area_of_effect(struct damage_data const *damage)
 {
 	if (HALO_ENV_ONCE("HALO_H2_CRATES_DAMAGE_NEW_ONLY") || damage->definition_index == NONE)
@@ -2809,19 +2809,19 @@ static void crates_thrown_update(void)
 
 /* (damage_new <damage> <cutscene_flag>): hs_doc "causes the specified damage at
 the specified flag" (01b's grenade blasts); none loaded, nothing hurt.
-(h2-r4) An area of effect at the flag, as this engine deals a grenade's -
+An area of effect at the flag, as this engine deals a grenade's -
 nothing more, nothing less. Retail (xemu, Normal, 01b's bulkhead blasts at
 flags 28/29, frag_grenade_explosion: radius 0.75 to 1.75, 150 damage): a
 player standing on flag 28 is killed by the first pair, one 0.96 units off
 in the open killed too; one 0.94 units off with the loose trashcan crate
-between him and both flags (the spot round 3 tested) is unhurt - and killed
+between him and both flags (the spot the first rule tested) is unhurt - and killed
 at that same spot once the trashcan is moved out of the way. What spares
 him is the crate on the line from the blast (an area of effect does not
 reach through an object in its way), not anything of damage_new; the
 wave-1 Grunts live because they wait behind the closed door, 2.5 units or
-more from the flags. Round 3's "the flag is inside a solid: no one hurt"
+more from the flags. The older "the flag is inside a solid: no one hurt"
 rule and its "for a second after" rule are gone. HALO_H2_DAMAGE_NEW_R3=1:
-round 3's rules (a like-for-like test); HALO_H2_DAMAGE_NEW_LOG=1 logs each */
+the first rules (a like-for-like test); HALO_H2_DAMAGE_NEW_LOG=1 logs each */
 H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_any(function_index, thread_index, 2, initialize);
@@ -2843,7 +2843,7 @@ H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index
 		scenario_location_from_point(&damage.location, &damage.origin);
 		if (r3)
 		{
-			/* (round 3: a flag "inside a solid" hurt no one, nor that flag's blasts for a second after) */
+			/* (the first rule: a flag "inside a solid" hurt no one, nor that flag's blasts for a second after) */
 			static short shut_flags[8];
 			static long shut_times[8];
 			short flag_index = argument_short(a, 1), k;
@@ -2867,7 +2867,7 @@ H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index
 			}
 		}
 		/* (HALO_H2_DAMAGE_NEW_LOG: each unit within the blast's reach before and after - where it stood, how far, its
-		body and shield: the P3-C3 table's) */
+		body and shield, as a table) */
 		{
 			long units[16], k2, unit_count = 0;
 			real before[16][2];
@@ -2907,8 +2907,8 @@ H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index
 			if (!spared)
 			{
 				area_of_effect_cause_damage(&damage, NONE);
-				/* (h2-r5: every area of effect throws crates now - damage.c's
-				hook, h2_crates_area_of_effect; round 4's damage_new only
+				/* (every area of effect throws crates now - damage.c's
+				hook, h2_crates_area_of_effect; the old damage_new only
 				behind HALO_H2_CRATES_DAMAGE_NEW_ONLY=1) */
 				if (HALO_ENV_ONCE("HALO_H2_CRATES_DAMAGE_NEW_ONLY"))
 					crates_thrown_push(&damage, found);
@@ -5297,8 +5297,8 @@ kill_volume_disable sets a volume's bit, kill_volume_enable clears it. A
 multiplayer level's - Lockout's pit, Zanzibar's sea, Ascension's and
 Warlock's drops - as a campaign level's. Observed, not derived: Lockout's
 pit kills in Halo 2's multiplayer, and nothing enables its kill volume -
-the Xbox map's scenario has no script at all, one kill trigger (birchwood-h2
-round 8: "lockout: 0 scripts", "1 kill volume enabled") */
+the Xbox map's scenario has no script at all, one kill trigger (a test log:
+"lockout: 0 scripts", "1 kill volume enabled") */
 static struct scenario const *kill_volumes_scenario_seen;
 
 static void kill_volumes_defaults(void)
@@ -5501,7 +5501,7 @@ boolean h2_scripts_object_hidden(
 	return FALSE;
 }
 
-/* (perf/h2-tick-gap) HALO_TICK_PROFILE: hs_update's time by part - the
+/* HALO_TICK_PROFILE: hs_update's time by part - the
 script threads' walk and the lists' collection (hs_runtime.c), then this
 update's Halo 2 systems - every 300 ticks, "hs-split (ms/tick)" */
 static const char *const hs_split_names[NUMBER_OF_HS_SPLITS] = { "threads", "list_gc", "h2_ai", "dialogue",
@@ -5559,7 +5559,7 @@ void h2_scripts_update(void)
 		crates_thrown_update();
 	h2_ai_update();
 	{
-		/* (the animation/vehicle builder round: the spec rules' state and the tests' probe, h2_spec_play.c) */
+		/* (the animation/vehicle rules' state and the tests' probe, h2_spec_play.c) */
 		void h2_spec_play_update(void);
 
 		h2_spec_play_update();

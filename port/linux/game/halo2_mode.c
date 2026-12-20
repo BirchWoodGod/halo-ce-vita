@@ -413,7 +413,7 @@ boolean halo2_mode_direct_make(
 		snprintf(why, (size_t)why_size, "%s is no Halo 2 map's name", map_name ? map_name : "?");
 		return FALSE;
 	}
-	/* (round 22: a Halo 3 level whose cache slot was kept from an earlier load - the main menu's after a
+	/* (a Halo 3 level whose cache slot was kept from an earlier load - the main menu's after a
 	game (END GAME back to the Forge lobby): the slot said "cached", so its resolve, the prepare, was not run
 	again and the direct level was another's: "no direct Halo 3 level was prepared for mainmenu", the
 	"Couldn't load the map" box. Prepared here as its resolve would have, as h2_level.c does for Halo 2's) */
@@ -1463,7 +1463,7 @@ int halo2_mode_rules_vehicles_by_placement(void)
 #endif
 }
 
-/* (game_engine.c game_engine_remap_vehicle, combined build - the Fable milestone A audit's B-2) the vehicle a Halo 2
+/* (game_engine.c game_engine_remap_vehicle, combined build) the vehicle a Halo 2
 level's placement makes under the variant's vehicle set, or -2 where Halo's own remap decides: "none" makes none; the
 stock sets - "map default", and the Warthog set the stock Slayer/CTF variants carry with their teams' sets untouched -
 make the map's own vehicles (h2_rules picks them per game type); a set the variant names - Ghosts, the tank, or the
@@ -1591,11 +1591,11 @@ int halo2_mode_hud_shown(void)
 	return halo2_mode_hud_last;
 }
 
-/* (rfix5, render-lighting.md RL-10: the environment's texture pass doubled where the level's lightmap was baked at half
+/* (the environment's texture pass doubled where the level's lightmap was baked at half
 its light - a Halo 2 level's, and a Halo 3 level's made for the overbright pass (h2_lighting_h3_overbright: the texel
 sqrt(light x exposure) / 2, h3_level.c light_texel). Halo 3's never took the doubling (this asked Halo 2's game alone),
 so its static light reached the frame at a quarter - two stops under the lightmap's own scale. HALO_H3_LIGHT_ROUND5=0:
-not doubled, as rfix4) */
+not doubled, as before) */
 int halo2_mode_lighting_overbright(void);
 
 #ifdef HALO_HALO2
@@ -1610,11 +1610,11 @@ int halo2_mode_environment_overbright(void)
 
 		round5 = !(setting && *setting && !atoi(setting));
 	}
-	/* (not the main menu's level: its light's stand-ins - menu rounds 10-24 - were fitted to Xenia's captures through
+	/* (not the main menu's level: its light's stand-ins were fitted to Xenia's captures through
 	the quarter; doubled it came out +0.94 stop over the live golden frames, +0.44 undoubled) */
-	/* (STAND-IN, review L1: the main menu keeps the quarter. On the 360 the menu and the levels share one output path
-	(h3_frame.c round 22); it stays out until the menu's light - fitted at the quarter in menu rounds 10-24 - is redone.
-	Review M4: and only where the frame pass draws this frame (one window, the pass on) - split screen and
+	/* (STAND-IN: the main menu keeps the quarter. On the 360 the menu and the levels share one output path
+	(h3_frame.c); it stays out until the menu's light - fitted at the quarter - is redone.
+	And only where the frame pass draws this frame (one window, the pass on) - split screen and
 	HALO_H3_FRAME=0 have no exposure, tone curve or transfer to take the doubled light back) */
 	if (halo2_mode_game() == 3)
 	{
@@ -1642,7 +1642,7 @@ int halo2_mode_lighting_overbright(void)
 /* (a test's, for views matched with an xemu capture of the retail Xbox game:
 HALO_H2_VIEW="tick:x:y:z:yaw:pitch[:fov]" - from that game tick on, each
 pass, the camera held at x y z (the eye, as the Xbox's camera block holds
-it; work/emulators/tools/xemumem.py cam) facing yaw/pitch degrees, fov
+it, read from the emulator's memory) facing yaw/pitch degrees, fov
 degrees across the 4:3 frame (default 64.08: the Xbox's projection, its
 tangent 0.6258 at rest - this engine's fov lines up with it as it is);
 the HUD and the first-person weapon go with the scripted camera. The first

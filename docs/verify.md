@@ -39,7 +39,7 @@ tick,player,x,y,z,vx,vy,vz,yaw,pitch,body,shield,dead,weapon,mag,reserve,frags,p
 - A cell may be empty (not known): it is not compared.
 - `tick`: the game's tick (30 a second). An emulator trace uses the game's own tick counter (Halo 2 on the Xbox: the u32 at
   guest phys `0x02d498f0`, the last field of the game-time globals - short 1, short 30, float 1/30, ticks - checked by
-  gravity in gameplay round 2; round 1's `0x0365870c` / 2 does not move on every map); line two traces up with the diff tool's `--offset` or `--align auto`.
+  gravity; an earlier candidate, `0x0365870c` / 2, does not move on every map); line two traces up with the diff tool's `--offset` or `--align auto`.
 - `player`: the player's absolute index (0 first). A row with `player` -1 holds only the globals of a tick with no player
   unit.
 
@@ -66,7 +66,7 @@ Floats are printed with 9 significant digits, so they read back to the same bits
 
 Halo 3 levels: AI behaviour beside the emulator's, a row per AI actor per traced tick, the same CSV rules ("actor" keys the rows; the
 tool diffs it like the objects file). This build writes every column; an emulator trace writes what its memory gives
-(Halo 3 in Xenia: `work/h3-ai/tools/xtrace.py`, local, from raw recordings) and leaves the rest empty.
+(Halo 3 in Xenia: a local tool, from raw recordings) and leaves the rest empty.
 
 | Column | Meaning |
 |---|---|
@@ -87,8 +87,8 @@ tool diffs it like the objects file). This build writes every column; an emulato
 after the player's first shot), rounds, bursts (rounds 0.3 s apart or nearer: count, mean length and duration), grenades,
 nearest approach; the allies' rounds and distance to the player; the player's hits taken.
 
-On a Halo 2 level the same file holds the Halo 2 AI spec's columns instead (`tick,actor,character,squad,team,x,y,z,speed,
-status,beh,action,target,distance,body,shield,fire,unit,crouch`: status on the spec's 0..9 scale, beh the spec's
+On a Halo 2 level the same file holds the Halo 2 AI columns instead (`tick,actor,character,squad,team,x,y,z,speed,
+status,beh,action,target,distance,body,shield,fire,unit,crouch`: status on a 0..9 scale, beh the
 behaviour name, `h2_ai_spec.inc`), written without `HALO_STATE_TRACE` too, with `HALO_STATE_TRACE_EVENTS=<file>`'s
 event rows (`tick,kind,id,other,a,b,c,d,text`). The header is written with the first row, once the game is known.
 
@@ -133,8 +133,8 @@ Scenarios, and what each can and cannot catch (a scenario only catches a change 
 | `h2-lockout` | Lockout slayer, the scripted bot (`bot:7`) | H2 multiplayer movement, weapons, shots and damage on a player, respawns, the level's objects | AI, vehicles, explosions beside cover |
 | `h2-01a-cage` | 01a, the player put beside the unpowered zapper cage at tick 300, no input | phantoms (a powered-off device's must not pull), 01a's training scripts | weapons, damage, AI fights |
 | `h2-03a` | 03a, intro skipped at L60, the play harness (`@h2run play`) walks the Chief from L90 into e1's first fight (Grunts/Jackals from ~tick 860), no pad input | H2 campaign AI (enemies and Marines), the player's shots, damage both ways, the harness's route choice, scripts, BSP switches | vehicles, explosions beside cover (only if a grenade lands near one), multiplayer |
-| `h2-03a-still` | round 4's `h2-03a`: intro skipped, the player stands (`look:7`) | loads, object counts, scripts, the revert path | any AI, weapon or damage rule (no shot, no damage; the actors' digest is constant after row 63) |
-| `h2-01b-blast` | 01b, intro skipped at L60, the harness from L90 walks round 4's stand route to 76.80 -32.60 behind the loose trashcan; the bulkhead's two `damage_new` frag blasts (~tick 1178); the can thrown; wave 1 placed; 1700 ticks (the route test ends the game after its stay) | area damage against cover (the trashcan on the line keeps him unhurt - retail's outcome; under `HALO_H2_AOE_SPREAD_OLD=1` or `HALO_H2_AOE_NO_OBJECTS=1` he dies and the trace differs from the blast's tick), crates thrown, wave 1's placement and first moves | multiplayer explosions, partial structure cover, vehicles |
+| `h2-03a-still` | `h2-03a` with the intro skipped: the player stands (`look:7`) | loads, object counts, scripts, the revert path | any AI, weapon or damage rule (no shot, no damage; the actors' digest is constant after row 63) |
+| `h2-01b-blast` | 01b, intro skipped at L60, the harness from L90 walks the earlier stand route to 76.80 -32.60 behind the loose trashcan; the bulkhead's two `damage_new` frag blasts (~tick 1178); the can thrown; wave 1 placed; 1700 ticks (the route test ends the game after its stay) | area damage against cover (the trashcan on the line keeps him unhurt - retail's outcome; under `HALO_H2_AOE_SPREAD_OLD=1` or `HALO_H2_AOE_NO_OBJECTS=1` he dies and the trace differs from the blast's tick), crates thrown, wave 1's placement and first moves | multiplayer explosions, partial structure cover, vehicles |
 
 `h2-01b` is retired: its player falls out of the world at tick 564 and no actor lives, so it checks nothing. A scenario run
 by the play harness reads no pad: the recording holds no input and every replay runs the same harness, so it checks the

@@ -2,7 +2,7 @@
 H3_WEAPONS.H
 
 Halo 3's weapons made into this engine's (h3_weapons.c, compiled as a part
-of h2_level.c): what another lane asks of them.
+of h2_level.c): what other code asks of them.
 */
 
 #ifndef H3_WEAPONS_H

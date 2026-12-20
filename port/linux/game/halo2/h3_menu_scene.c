@@ -23,7 +23,7 @@ level): what the menu's own script and materials move each frame, played here fr
   animation's root, looped at 30 frames a second.
 
 The objects are found by the scenario's placements (banshee1 160.8 282.5 -250, banshee2 134.9
-220.8 -250, cruiser1 and cruiser2 464.8 136.7 -280: read on the owner's disc; h3_level.c makes
+220.8 -250, cruiser1 and cruiser2 464.8 136.7 -280: read on the retail disc; h3_level.c makes
 them objects where they are placed). STAND-INs, stated: which cruiser takes which of the two
 animations (the first found the first), the cruisers' speed and start frames, and a moved
 object's place is its animation's root alone (its other nodes - a banshee's flaps - are not
@@ -150,7 +150,7 @@ static struct
 	},
 };
 
-/* (round 10) the scene's objects that h3_level.c found held at the sky's markers: the storm's place (its object is
+/* the scene's objects that h3_level.c found held at the sky's markers: the storm's place (its object is
 looked for there), and the digging cruisers' - their animation's root is then counted from the marker, in its axes */
 static float h3s_storm_place[3] = { 500.0f, -49.7f, -122.2f };
 static struct
@@ -318,7 +318,7 @@ static byte *storm_model_part(struct model *model, long wanted);
 /* the storm's parts' order. This engine draws an object's blended parts in the order of their
 centroids' depths along the view, and the storm is all round the camera: its wall's two halves'
 centroids are behind the camera as often as not, and the wall - the cloud deck over the rings - was
-then drawn last, over the rings (round 7 left it out for that). Halo 3 draws the storm from under
+then drawn last, over the rings (an earlier version left it out for that). Halo 3 draws the storm from under
 it: so each part's centroid (the made model's part, 0x14; its node the root, 8) is put far out along
 the view, the wall farthest, then the eye, the inner, middle and outer rings - every frame, by the
 view's camera. HALO_H3_MENU_STORM_ORDER=0: the made centroids */
@@ -720,7 +720,7 @@ static void movers_update(unsigned long now)
 			"object_set_custom_animation_speed cruiser2 0.01" - the first from its frame 0, the second
 			from a random one of its frames 35..39 (random_range's top taken as not reached: the
 			engine's rule for it is not read here), 0.27 and 0.3 frames a second: about 220 and 200
-			seconds a turn. Round 6-10's second cruiser started 20 frames on, a stand-in.
+			seconds a turn. Earlier, the second cruiser started 20 frames on, a stand-in.
 			HALO_H3_MENU_CRUISER_FRAME=n: the second's start frame (tests; a still's);
 			HALO_H3_MENU_CRUISER_TIME=s: how long they have flown (a still's: the level's own clock
 			otherwise); HALO_H3_MENU_CRUISER_SPEED: a scale of the script's speeds, 1) */
@@ -765,10 +765,10 @@ static void movers_update(unsigned long now)
 			place[c] *= length;
 		/* (the banshees' root is the world's: their animations are made in the camera tracks' own space - a
 		pair wing to wing past the camera -, whatever their placements, and they have no parent. The digging
-		cruisers are children of the sky at its "ark" marker (h3_level.c, round 10): their root is counted
+		cruisers are children of the sky at its "ark" marker (h3_level.c): their root is counted
 		from the marker in the marker's axes - they circle the Ark 1500..1750 units out at about the
 		cliff's height (the 360's capture: a cruiser at the horizon, its beam's foot 13 degrees under it),
-		not the camera 300 units up, as rounds 6-9 had them. HALO_H3_MENU_MOVERS_RELATIVE=0 / 1: none / all
+		not the camera 300 units up, as earlier versions had them. HALO_H3_MENU_MOVERS_RELATIVE=0 / 1: none / all
 		from their placements) */
 		{
 			boolean held = h3s_held[m].set && !(getenv("HALO_H3_MENU_MOVERS_RELATIVE") && !relative);
@@ -898,8 +898,8 @@ static void flashes_update(unsigned long now)
 same way: in the animation's 39 steps the outer ring once, the middle one three times, the inner eight
 (read: h3s_storm). The machine's position runs at its tag's 0.00125 a second (mach 0x104, the rate
 h3_level.c's gears take), 800 seconds a cycle: the outer ring 0.45 degrees a second, the middle 1.35,
-the inner 3.6. Each ring's vertices are turned by its own node's turns (storm_rings_show; round 9).
-Where the made model is not there to write (HALO_H3_MENU_STORM_RINGS=0: so), round 8's way: this
+the inner 3.6. Each ring's vertices are turned by its own node's turns (storm_rings_show).
+Where the made model is not there to write (HALO_H3_MENU_STORM_RINGS=0: so), the older way: this
 port's prop is one rigid object, and the whole storm is turned as one ring - the outer
 (HALO_H3_MENU_STORM_RING: 1 inner, 2 middle, 3 outer). HALO_H3_MENU_STORM_TURN=0: still;
 HALO_H3_MENU_STORM_CYCLE: seconds a cycle; HALO_H3_MENU_STORM_AT=s: the turn held as s seconds in (tests) */
@@ -920,7 +920,7 @@ static void storm_update(unsigned long now)
 	{
 		struct object_iterator iterator;
 
-		/* (the storm's prop: the big object at the machine's placement, read on the owner's disc) */
+		/* (the storm's prop: the big object at the machine's placement, read on the retail disc) */
 		object_iterator_new(&iterator, _object_mask_all, 0);
 		while ((object = object_iterator_next(&iterator)) != NULL)
 		{
@@ -1381,17 +1381,17 @@ void h3_menu_scene_effects_draw(void)
 	fxm.in_frame = TRUE;
 	if (!h3s_sky.storm_known)
 	{
-		/* (the storm machine's placement, read on the owner's disc) */
+		/* (the storm machine's placement, read on the retail disc) */
 		h3s_sky.storm.x = 500.0f, h3s_sky.storm.y = -49.7f, h3s_sky.storm.z = -122.2f;
 		h3s_sky.storm_known = TRUE;
 	}
 	fxm.frame_ms = system_milliseconds();
-	/* (round 12: the plain's haze. Round 11 drew what the pass's haze took of the effects' light again over the
+	/* (the plain's haze. The older way drew what the pass's haze took of the effects' light again over the
 	finished frame - after the screen effect, so cyan-white where the menu is blue, and without bloom. Now the
 	frame is kept as it stands here, and the pass adds what the effects add to it AFTER its haze and before
 	everything else of its (exposure, bloom, tone curve, screen effect): the effects stand before the haze, their
 	render methods' fog being off (read), and are otherwise the frame's light like any other.
-	HALO_H3_MENU_FX_HAZE: 2 this (default), 0 round 11's second drawing, 1 round 10's, under the haze) */
+	HALO_H3_MENU_FX_HAZE: 2 this (default), 0 the older second drawing, 1 the first way, under the haze) */
 	{
 		static int haze = -1;
 
@@ -1428,7 +1428,7 @@ void h3_menu_scene_draw(void)
 	sky_textures_make();
 	if (!h3s_sky.storm_known)
 	{
-		/* (the storm machine's placement, read on the owner's disc) */
+		/* (the storm machine's placement, read on the retail disc) */
 		h3s_sky.storm.x = 500.0f, h3s_sky.storm.y = -49.7f, h3s_sky.storm.z = -122.2f;
 		h3s_sky.storm_known = TRUE;
 	}
@@ -1436,7 +1436,7 @@ void h3_menu_scene_draw(void)
 	if (fxm.frame_drew)
 	{
 		tags_lightning = fxm.frame_lightning, tags_beam = fxm.frame_beam;
-		/* (round 11: what the pass's haze over the plain took of their light, again - the same moment: nothing moves,
+		/* (what the pass's haze over the plain took of their light, again - the same moment: nothing moves,
 		nothing new is emitted) */
 		if (fxm.before_haze && !fxm.kept && h3_frame_sky_ground_on())
 		{
@@ -1488,7 +1488,7 @@ void h3_menu_scene_draw(void)
 			/* (the bolt as the storm's own particle draws it: one of its bitmap's four strokes, a quarter as
 			wide as it is tall, upright between the cloud and the plain, facing the camera, added - with a
 			soft glow at its head. Its place, height, length and strokes are still this file's STAND-INs:
-			the particle system's own values are not read. HALO_H3_MENU_LIGHTNING_DRAWN=1: round 7's lines) */
+			the particle system's own values are not read. HALO_H3_MENU_LIGHTNING_DRAWN=1: the older lines) */
 			if (h3s_sky.bolt_map && !(getenv("HALO_H3_MENU_LIGHTNING_DRAWN") && atoi(getenv("HALO_H3_MENU_LIGHTNING_DRAWN"))))
 			{
 				real_point3d const *top = &bolt->points[0], *bottom = &bolt->points[H3S_BOLT_POINTS - 1];
@@ -1549,7 +1549,7 @@ void h3_menu_scene_draw(void)
 			real_point3d top, bottom, middle;
 			float waver = 0.85f + 0.15f * sinf((float)now * 0.021f + (float)m * 1.7f) * sinf((float)now * 0.0043f);
 			float width = getenv("HALO_H3_MENU_BEAM_WIDTH") ? (float)atof(getenv("HALO_H3_MENU_BEAM_WIDTH")) : 1.3f;
-			/* (fainter and thinner than round 7's, by the 360's captures - a pale thread and a small flare; a STAND-IN
+			/* (fainter and thinner than the older lines, by the 360's captures - a pale thread and a small flare; a STAND-IN
 			still: the digging beam's own beam and particle tags are not read. HALO_H3_MENU_BEAM_LIGHT, 0.55) */
 			float light = getenv("HALO_H3_MENU_BEAM_LIGHT") ? (float)atof(getenv("HALO_H3_MENU_BEAM_LIGHT")) : 0.55f;
 

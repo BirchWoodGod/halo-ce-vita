@@ -283,7 +283,7 @@ void h2_emblem_net_handle(void const *entries, short count, long machine_index)
 	}
 }
 
-/* ---------- the pregame lobby (menu round 5)
+/* ---------- the pregame lobby
 
 The distributed netcode runs only in a game (network_distributed_handle_
 message drops everything else), so before the first game the lobby's rows

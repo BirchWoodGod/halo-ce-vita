@@ -35,7 +35,7 @@ own or its lst3's) and datasource (dsrc: string id values), the wigl's text
 colour presets. Strings are read from the map file itself (the locale
 section h3_cache does not read): matg's English locale (+0x1BC: its string
 count, data size, index and data addresses) and each unic's English range
-(+0x20) - read on the owner's disc, offsets as Assembly's plugins give them.
+(+0x20) - read on the retail disc, offsets as Assembly's plugins give them.
 
 Not Halo 3's (stated): the text is this engine's interface font (Halo 3's
 fonts are in maps\fonts\font_package.bin, not read yet); the widgets'
@@ -240,11 +240,11 @@ enum
 	_h3m_screen_settings_model,
 	_h3m_screen_settings_colors,
 	_h3m_screen_settings_emblem,
-	/* (round 23: a lobby's SWITCH LOBBY - its list of the five lobbies - and NETWORK - SELECT NETWORK MODE: Xbox LIVE, System
+	/* (a lobby's SWITCH LOBBY - its list of the five lobbies - and NETWORK - SELECT NETWORK MODE: Xbox LIVE, System
 	Link, Local; Local alone offered here) */
 	_h3m_screen_switch_lobby,
 	_h3m_screen_network,
-	/* (menu round 24: Halo 3's dialog - the matchmaking lobby's SWITCH NETWORK? on Local: YES / NO) */
+	/* (Halo 3's dialog - the matchmaking lobby's SWITCH NETWORK? on Local: YES / NO) */
 	_h3m_screen_dialog,
 	/* (System Link: SELECT NETWORK MODE > SYSTEM LINK > FIND GAME... - SYSTEM LINK GAMES, the LAN's games; the custom games
 	lobby's X - OPTIONS, the game's options and the bots: h3_net.c) */
@@ -351,7 +351,7 @@ static struct
 	char before[8];
 } h3m_tag_edit;
 
-/* (the EMBLEM pane as its two lists of icons; HALO_H3_MENU_EMBLEM_LISTS=0: round 7's three spinner rows) */
+/* (the EMBLEM pane as its two lists of icons; HALO_H3_MENU_EMBLEM_LISTS=0: the older three spinner rows) */
 static boolean emblem_lists_on(void)
 {
 	return !(getenv("HALO_H3_MENU_EMBLEM_LISTS") && !atoi(getenv("HALO_H3_MENU_EMBLEM_LISTS")));
@@ -397,7 +397,7 @@ static char const *const (*pane_rows(short screen, short *count))[2]
 /* each screen's group shown of those initially hidden (group flag 3), and its legend (bkey) */
 static char const *const h3m_screen_groups[NUMBER_OF_H3M_SCREENS] = { NULL, NULL, NULL, NULL, "gametype_image", "map_image", "*", "*", "*",
 	"*", "*", NULL, NULL, NULL, NULL, NULL, "*", "*", "*", "*", "*", NULL,
-	/* (menu round 24: SELECT NETWORK MODE - the selection screen's network_mode group, its picture) */
+	/* (SELECT NETWORK MODE - the selection screen's network_mode group, its picture) */
 	"network_mode", NULL, "network_mode", NULL };
 static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 {
@@ -440,7 +440,7 @@ static char const *const h3m_missions[] =
 	"005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc",
 	"120_halo", "130_epilogue",
 };
-/* (round 11) the Forge lobby's START FORGE as the multiplayer branch's Halo 3 Forge, where the build has it. forge.c's
+/* the Forge lobby's START FORGE as the multiplayer branch's Halo 3 Forge, where the build has it. forge.c's
 functions are the same on both branches (declared here as forge.h has them); what tells the builds apart is forge.c's
 table of maps: the multiplayer branch's lists Halo 3's levels (levels\multi\guardian\guardian ...), this branch's the
 Xbox's alone - so here no map's path is the chosen level's and nothing changes. (A weak reference to that branch's
@@ -507,7 +507,7 @@ static char const *const h3m_games[][4] =
 	{ "Territories", "territories", "", "8" }, { "Juggernaut", "juggernaut", "", "7" }, { "Infection", "infection", "", "10" },
 	{ "VIP", "vip", "", "6" },
 };
-/* (menu round 24) SELECT GAME TYPE as Xenia's: RECENT GAMES and FILE SHARE (Xbox LIVE's file share, not offered here), then
+/* SELECT GAME TYPE as Xenia's: RECENT GAMES and FILE SHARE (Xbox LIVE's file share, not offered here), then
 Halo 3's nine game types in the disc's order, each with its built-in variants listed beside it (dim: a variant is not picked
 here) - their names and descriptions the disc's (the descriptions found by their start in the menu's strings). Each type's
 index in h3m_games where this engine plays it (-1: shown, not offered) and its sprite in gametypes_large_ui (Halo 3's game
@@ -552,7 +552,7 @@ enum { _h3m_main_campaign, _h3m_main_matchmaking, _h3m_main_custom_games, _h3m_m
 /* the custom games lobby's rows (lobby_list_multiplayer, as a 360 shows it offline: SWITCH LOBBY and
 NETWORK: LOCAL shown, not offered here; GAME, MAP, START GAME) */
 enum { _h3m_lobby_switch, _h3m_lobby_network, _h3m_lobby_game, _h3m_lobby_map, _h3m_lobby_start, H3M_LOBBY_ROWS };
-/* (round 23: the Forge and Theater lobbies as Xenia shows them - SWITCH LOBBY, NETWORK: LOCAL, MAP / FILM, START FORGE / START
+/* (the Forge and Theater lobbies as Xenia shows them - SWITCH LOBBY, NETWORK: LOCAL, MAP / FILM, START FORGE / START
 FILM; before, the last two alone) */
 enum { _h3m_side_switch, _h3m_side_network, _h3m_side_choice, _h3m_side_start, H3M_SIDE_LOBBY_ROWS };
 
@@ -560,7 +560,7 @@ enum { _h3m_side_switch, _h3m_side_network, _h3m_side_choice, _h3m_side_start, H
 enum { _h3m_justification_left };
 
 static char const *const h3m_difficulties[] = { "Easy", "Normal", "Heroic", "Legendary" };
-/* (round 23: SWITCH LOBBY's rows and their descriptions, the disc's texts; the main menu's items' order) */
+/* (SWITCH LOBBY's rows and their descriptions, the disc's texts; the main menu's items' order) */
 static char const *const h3m_switch_lobbies[][2] =
 {
 	{ "CAMPAIGN", "Take your party directly to Campaign to defeat the Covenant, save the galaxy, and finish the fight!" },
@@ -768,7 +768,7 @@ static struct
 	unsigned long edit_at;
 	/* (the spinner's arrows: ui\halox\start_menu\panes\common\spinner\left_arrow, right_arrow) */
 	long arrow_tags[2];
-	long matte_tag;              /* (round 9: the appearance scene's matte's bitmap - the armour card's backdrop) */
+	long matte_tag;              /* (the appearance scene's matte's bitmap - the armour card's backdrop) */
 	/* (the profile's colours: matg's 30, 0xRRGGBB) */
 	unsigned long profile_colors[32];
 	long profile_color_count;
@@ -1312,8 +1312,8 @@ static struct
 	struct { short scene; real_point3d position; char name[32]; } actors[H3M_MAXIMUM_ACTORS];
 } h3m_actors;
 
-/* (round 25: an actor h3_level.c holds at a marker of the sky - cruiser3 at ship_1, 791.2 183.0 172.5 - stands
-there, not at its placement (464.8 136.7 -280): matched by its placement, round 24's theater cruiser was never
+/* (an actor h3_level.c holds at a marker of the sky - cruiser3 at ship_1, 791.2 183.0 172.5 - stands
+there, not at its placement (464.8 136.7 -280): matched by its placement, the theater cruiser was never
 found, so never hidden, and stood beside the storm's eye on the main menu. Where it is held is kept by name here,
 whichever of the level's make and the menu's load comes first) */
 enum { H3M_MAXIMUM_HELD = 8 };
@@ -1350,7 +1350,7 @@ void h3_menu_actor_held(char const *name, float const *position)
 }
 
 /* The lobbies' lights: the scenario's light placements (scnr 0x1D0, 0x8C each: palette index 0,
-position 8, yaw pitch roll 0x14; palette 0x1DC, 0x10 each (round 7: read as 0x30 before - the wrong tags past the first), a ligh) - levels\ui\mainmenu\
+position 8, yaw pitch roll 0x14; palette 0x1DC, 0x10 each (read as 0x30 before - the wrong tags past the first), a ligh) - levels\ui\mainmenu\
 lights\custom_games, campaign, editor, theater, appearance: spot lights (ligh type 1 at 4,
 range 8, cone 0x14, intensity function 0x4C: its constant, or the middle of its two values)
 aimed at each lobby's characters, 10..30 strong, white (the colour function's colours are
@@ -1482,7 +1482,7 @@ boolean h3_menu_object_light(real_point3d const *position, real_vector3d *direct
 	return TRUE;
 }
 
-/* (round 23: the custom games lobby's flag - its placement, for h3_object_light.c's backlit banner) */
+/* (the custom games lobby's flag - its placement, for h3_object_light.c's backlit banner) */
 static struct { boolean found; real_point3d position; } h3m_flag;
 
 boolean h3_menu_flag_at(real_point3d const *position)
@@ -1501,7 +1501,7 @@ static void actors_read(struct h3m_raw *raw)
 	static struct { char const *prefix; short scene; } const prefixes[] =
 	{
 		{ "campaign_", _h3m_main_campaign }, { "custom_", _h3m_main_custom_games }, { "editor_", _h3m_main_forge },
-		/* (round 23: cruiser3 - cov_cruiser_cheap at the Ark's marker, 464.8 136.7 -280 - the script destroys on the main
+		/* (cruiser3 - cov_cruiser_cheap at the Ark's marker, 464.8 136.7 -280 - the script destroys on the main
 		menu and in every lobby but the theater's (theater_cam: object_create cruiser3). Its placement is not placed by
 		h3_level.c (flag 1), so this holds it to the theater should it be; the theater's cruiser in Xenia is not made yet) */
 		{ "cruiser3", _h3m_main_theater },
@@ -2811,7 +2811,7 @@ static void appearance_apply(void)
 	h3_menu_appearance_set(&a);
 }
 
-/* (round 22, the Forge's END GAME: forge_menu_halo3.inc) the front end opens on the Forge lobby when its
+/* (the Forge's END GAME: forge_menu_halo3.inc) the front end opens on the Forge lobby when its
 level is loaded next - Halo 3's END GAME goes back to the lobby, LEAVE GAME (FALSE) to the main menu */
 static boolean h3m_forge_lobby_next;
 
@@ -3700,7 +3700,7 @@ static void h3m_load(void)
 		if (h3m.arrow_tags[k] != NONE)
 			texture_want(h3m.arrow_tags[k]);
 	/* (the scenario's appearance scene's backdrop - two "matte_appearance" scenery behind its bipeds, a
-	self-illuminated picture of light shafts: drawn as the armour card's field. HALO_H3_MENU_CARD_MATTE=0: round 8's gradient) */
+	self-illuminated picture of light shafts: drawn as the armour card's field. HALO_H3_MENU_CARD_MATTE=0: the older gradient) */
 	h3m.matte_tag = getenv("HALO_H3_MENU_CARD_MATTE") && !atoi(getenv("HALO_H3_MENU_CARD_MATTE")) ? NONE :
 		h3_cache_find_tag(cache, 'bitm', "levels\\ui\\mainmenu\\objects\\matte_appearance\\bitmaps\\matte_appearance");
 	texture_want(h3m.matte_tag);
@@ -3838,7 +3838,7 @@ static void h3m_load(void)
 		}
 	}
 	h3m.loaded = h3m.screens[_h3m_screen_main].read && h3m.string_count > 0;
-	/* (menu round 24: the custom games lobby's first map The Pit, as a new profile's on the 360 - Xenia's lobby with a
+	/* (the custom games lobby's first map The Pit, as a new profile's on the 360 - Xenia's lobby with a
 	temporary profile; Construct before. Once: a map chosen stays) */
 	{
 		static boolean map_set;
@@ -3860,7 +3860,7 @@ static void h3m_load(void)
 	h3m.leaving = NONE;
 	h3m.focus_at = 0;
 	h3m.editing = FALSE;
-	/* (round 22: back from a Forge game's END GAME - its lobby, over the main menu, as Halo 3's) */
+	/* (back from a Forge game's END GAME - its lobby, over the main menu, as Halo 3's) */
 	if (h3m_forge_lobby_next && h3m.loaded)
 	{
 		screen_open(_h3m_screen_lobby_forge, 1);
@@ -3889,7 +3889,7 @@ static void h3m_load(void)
 
 /* ---------- private code: what each screen lists */
 
-/* (menu round 24) SELECT GAME TYPE's and SELECT MAP's rows: the two header rows, then the types (h3m_types) / the maps
+/* SELECT GAME TYPE's and SELECT MAP's rows: the two header rows, then the types (h3m_types) / the maps
 in their names' alphabetical order, as Xenia lists them (the disc's map names: Construct, Epitaph, Guardian, ...) */
 static short type_of_row(short row)
 {
@@ -4265,7 +4265,7 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 /* ---------- private code: drawing */
 
 static float h3m_scale, h3m_left, h3m_top;   /* (the frame on the view: pixels a unit, its corner) */
-/* (round 25: pixels a unit down - the 360 scales its 1152 x 640 interface to fill the 16:9 screen, 1.111 across and
+/* (pixels a unit down - the 360 scales its 1152 x 640 interface to fill the 16:9 screen, 1.111 across and
 1.125 down at 720p: Xenia's menu was 1.8% taller than ours, drawn at one scale with a 4.5-pixel band above and below.
 A view within 2% of 16:9 is filled so; others as before, one scale. HALO_H3_MENU_FILL=0: one scale) */
 static float h3m_scale_y;
@@ -4332,7 +4332,7 @@ static void screen_blur_draw(struct h3m_bitmap const *b, float top, float left)
 /* Halo 3's bitmap blend method (Assembly's scn3 plugin: 0 opaque, 1 additive, 2 multiply, 3 alpha
 blend, 4 double multiply, 5 premultiplied alpha, 6 maximum, 7 multiply add) as this engine's framebuffer
 blend function (0 alpha blend, 1 multiply, 2 double multiply, 3 add, 6 max, 7 alpha multiply add)
-(the table as work/h3-360's h3_menu-blend-method patch had it) */
+(the table from an earlier blend-method patch) */
 static short blend_function_of(short method)
 {
 	static short const functions[8] = { 0, 3, 1, 0, 2, 0, 6, 7 };
@@ -4921,7 +4921,7 @@ static void local_profile_name(wchar_t *out, long size)
 	struct player_profile profile;
 
 	wide_from_ascii(out, size, "Player 1");
-	/* (menu round 24: the player row's name - the Delta profile's handle when this Halo profile is linked to one
+	/* (the player row's name - the Delta profile's handle when this Halo profile is linked to one
 	(profile_names.c, Delta Link), else the local profile's name, as before. Halo 3's own profile colour has no Delta
 	field yet: the row's colour stays the local profile's (the COLORS pane) - a documented stub) */
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
@@ -4978,7 +4978,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		text[0] = 0;
 		if (!group_shown(which, focus, t->group))
 			continue;
-		/* (menu round 24: the dialog's title and message - SWITCH NETWORK?, the disc's texts) */
+		/* (the dialog's title and message - SWITCH NETWORK?, the disc's texts) */
 		if (which == _h3m_screen_dialog && (!strcmp(t->name, "title") || !strcmp(t->name, "message")))
 		{
 			if (!string_by_text(!strcmp(t->name, "title") ? "Switch network?" : "You can only play Matchmaking on Xbox LIVE", text, H3M_TEXT))
@@ -5073,7 +5073,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		}
 		else if (!strcmp(t->value_name, "mapeditor_map_name"))
 		{
-			/* (round 23: "Edit Objects on Last Resort", as Xenia's Forge lobby names its map under the picture - was the map's
+			/* ("Edit Objects on Last Resort", as Xenia's Forge lobby names its map under the picture - was the map's
 			name alone) */
 			wchar_t on[48];
 			long n, j;
@@ -5088,7 +5088,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 				text[n++] = h3m.map_names[h3m.map][j];
 			text[n] = 0;
 		}
-		/* (round 23: the campaign lobby's lines under the mission's picture - "Arrival on Easy", "at Mission Start", as Xenia
+		/* (the campaign lobby's lines under the mission's picture - "Arrival on Easy", "at Mission Start", as Xenia
 		shows them; they were left empty) */
 		else if (!strcmp(t->value_name, "campaign_difficulty") && which == _h3m_screen_lobby_campaign)
 		{
@@ -5145,7 +5145,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 				if (!strncmp(source, "<lobby-current-players/>", 24))
 					at += snprintf(made + at, sizeof(made) - (size_t)at, "%ld", present), source += 23;
 				else if (!strncmp(source, "<lobby-max-players/>", 20))
-					at += snprintf(made + at, sizeof(made) - (size_t)at, "%d", 16), source += 19; /* (round 23: Xenia's lobbies all say 16 max - campaign and Forge too) */
+					at += snprintf(made + at, sizeof(made) - (size_t)at, "%d", 16), source += 19; /* (Xenia's lobbies all say 16 max - campaign and Forge too) */
 				else
 					made[at++] = *source;
 			}
@@ -5164,7 +5164,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 				which == _h3m_screen_lobby_forge ? "\xEE\x84\x82 Edit Forge Options" : "\xEE\x84\x82 Edit no options", text, H3M_TEXT))
 				continue;
 		}
-		/* (round 23: the matchmaking and theater lobbies' status as Xenia's, dim - nothing to start there) */
+		/* (the matchmaking and theater lobbies' status as Xenia's, dim - nothing to start there) */
 		else if (!strcmp(t->name, "lobby_status") && (which == _h3m_screen_lobby_matchmaking || which == _h3m_screen_lobby_theater))
 		{
 			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_lobby_matchmaking ?
@@ -5231,7 +5231,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		else if (!strncmp(t->value_name, "voice_guide_mismatch", 20))
 			continue;
 		/* (the custom games lobby's "LB Change Teams RB" under the roster, as the 360's) */
-		/* (round 23: as Xenia's - in the Forge lobby, and in the custom games lobby for a team game alone (Capture the Flag
+		/* (as Xenia's - in the Forge lobby, and in the custom games lobby for a team game alone (Capture the Flag
 		here; Slayer is free for all: none)) */
 		else if (!strcmp(t->name, "change_teams") && ((which != _h3m_screen_lobby && which != _h3m_screen_lobby_forge) ||
 			(which == _h3m_screen_lobby && !h3o_lobby_teams()) || !string_text(screen, t->value, text, H3M_TEXT)))
@@ -5240,7 +5240,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		{
 			/* (the main menu's small number over its legend, "<version_number/>": a 360 shows its
 			title update's there - 1.2 on the captures. This is the disc's own game, no update:
-			1.0; HALO_H3_MENU_VERSION another, empty none. Dim, as the captures. Round 23: none by default - Xenia, the
+			1.0; HALO_H3_MENU_VERSION another, empty none. Dim, as the captures. None by default - Xenia, the
 			disc with no title update, shows nothing there) */
 			char const *version = getenv("HALO_H3_MENU_VERSION") ? getenv("HALO_H3_MENU_VERSION") : "";
 
@@ -5468,7 +5468,7 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 		float top, left, color[4], offset[2], argb[4];
 		short bounds[4];
 		wchar_t text[H3M_TEXT];
-		/* (round 23: as Xenia's lobbies - SWITCH LOBBY and NETWORK offered in every lobby; matchmaking's START
+		/* (as Xenia's lobbies - SWITCH LOBBY and NETWORK offered in every lobby; matchmaking's START
 		MATCHMAKING and the theater's START FILM dim, nothing to start; SELECT NETWORK MODE's Local alone) */
 		boolean offered = (which != _h3m_screen_main || h3m_main_offered[h3m_main_shown[row]]) &&
 			(which != _h3m_screen_lobby_matchmaking || row != 3) && (which != _h3m_screen_lobby_theater || row != _h3m_side_start) &&
@@ -5513,7 +5513,7 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 		argb[0] *= list_color[0] * (offered ? 1.0f : 0.45f);
 		text_draw(text, bounds, offset, argb, list->skin_text_present ? list->skin_text.flags | FLAG(18) : FLAG(3), list->skin_text_present ?
 			list->skin_text.font : 1);
-		/* (menu round 24: SELECT GAME TYPE's submenu as Xenia's - the focused type's built-in variants in a dim column right
+		/* (SELECT GAME TYPE's submenu as Xenia's - the focused type's built-in variants in a dim column right
 		of the list, from its first row; SELECT MAP's the focused map's one variant (its own name) on its row. Shown, not
 		picked: this engine plays a type's own variant) */
 		if ((which == _h3m_screen_selection && type_of_row(focus) >= 0 && k < 5 && h3m_types[type_of_row(focus)].variants[k]) ||
@@ -5662,7 +5662,7 @@ static void screen_draw(short which, short focus)
 				color[1 + c] *= (float)((rgb >> (16 - 8 * c)) & 0xFF) / 255.0f;
 		}
 		/* (the Forge lobby: no game type's picture; the Theater's: the unknown film's alone) */
-		/* (round 23: Forge's own - the sandbox engine's icon over the map's picture, as Xenia's - drawn below) */
+		/* (Forge's own - the sandbox engine's icon over the map's picture, as Xenia's - drawn below) */
 		if ((which == _h3m_screen_lobby_forge || which == _h3m_screen_lobby_theater || which == _h3m_screen_lobby_matchmaking) &&
 			((!strcmp(b->name, "gametype_image") && (which != _h3m_screen_lobby_forge || (getenv("HALO_H3_MENU_FORGE_ICON") && !atoi(getenv("HALO_H3_MENU_FORGE_ICON"))))) ||
 			!strcmp(b->name, "difficulty_image") ||
@@ -5764,7 +5764,7 @@ static void screen_draw(short which, short focus)
 		if (!strcmp(b->name, "category_image"))
 			continue;
 		/* (the game type's: its sequence the game's) */
-		/* (menu round 24: SELECT NETWORK MODE's picture - the network sheet's sprite of the focused mode: Xbox LIVE,
+		/* (SELECT NETWORK MODE's picture - the network sheet's sprite of the focused mode: Xbox LIVE,
 		System Link, Local) */
 		if (which == _h3m_screen_network && !strcmp(b->name, "flavor_image"))
 		{
@@ -5773,7 +5773,7 @@ static void screen_draw(short which, short focus)
 		}
 		if (!strcmp(b->name, "gametype_image") || (which == _h3m_screen_selection && !strcmp(b->name, "flavor_image")))
 		{
-			/* (menu round 24: SELECT GAME TYPE's - the focused type's sprite; none on its header rows) */
+			/* (SELECT GAME TYPE's - the focused type's sprite; none on its header rows) */
 			if (which == _h3m_screen_selection)
 			{
 				if (type_of_row(focus) >= 0)
@@ -5948,7 +5948,7 @@ static void screen_draw(short which, short focus)
 			Halo 3's default steel - a STAND-IN) */
 			if (!strncmp(drawn[q]->name, "base_color", 10))
 			{
-				/* (round 23: in the Forge lobby the bar is the player's team's - red, as Xenia's (its bar 114 40 51 on the
+				/* (in the Forge lobby the bar is the player's team's - red, as Xenia's (its bar 114 40 51 on the
 				screen; the steel's 0x5E6A73 is drawn 129 137 147 here, so 0x531D25) -, HALO_H3_FORGE_TEAM_COLOR RRGGBB) */
 				unsigned long rgb = which == _h3m_screen_lobby_forge ?
 					(getenv("HALO_H3_FORGE_TEAM_COLOR") ? strtoul(getenv("HALO_H3_FORGE_TEAM_COLOR"), NULL, 16) : 0x531D25UL) : player_color();
@@ -6032,7 +6032,7 @@ down); this engine's scripted camera, given none, takes 70 degrees across a 4:3 
 its height on a wide one - 86 degrees across: the lobbies' characters were 0.75 of the 360
 capture's size. Neither the menu's script nor its camera points (0x40 each, no such field) set one.
 Given here as this engine counts it (across 4:3): 2 atan(tan(35) 9/16 4/3) = 55.4 degrees.
-HALO_H3_MENU_FOV=degrees (0: the engine's own, rounds 1-8) the lobbies' camera points'; HALO_H3_MENU_TRACK_FOV the main
+HALO_H3_MENU_FOV=degrees (0: the engine's own, the earlier default) the lobbies' camera points'; HALO_H3_MENU_TRACK_FOV the main
 menu's tracks' (0, the engine's own: see below) */
 static real scene_field_of_view(boolean track)
 {
@@ -6043,7 +6043,7 @@ static real scene_field_of_view(boolean track)
 		char const *lobby = getenv("HALO_H3_MENU_FOV"), *tracks = getenv("HALO_H3_MENU_TRACK_FOV");
 
 		values[0] = (lobby && *lobby ? (real)atof(lobby) : 55.4f) * 0.01745329f;
-		/* (the main menu's tracks keep the engine's view: their stills match the 360 captures' framing with it - round 7's
+		/* (the main menu's tracks keep the engine's view: their stills match the 360 captures' framing with it - the 360's
 		frames - and are too tight at 55.4; the camera's animation may carry a view of its own, not read) */
 		values[1] = (tracks && *tracks ? (real)atof(tracks) : 55.4f) * 0.01745329f;
 	}
@@ -6086,7 +6086,7 @@ static void track_update(unsigned long now, boolean restart)
 	real_point3d position;
 	real_vector3d forward, up;
 
-	/* (round 18, a test: HALO_H3_MENU_TRACK_DUMP=1 - every track's camera, every fifth frame, logged once as the
+	/* (a test: HALO_H3_MENU_TRACK_DUMP=1 - every track's camera, every fifth frame, logged once as the
 	tracks place it: for matching the tracks against Xenia's camera) */
 	{
 		static boolean dumped;
@@ -6132,7 +6132,7 @@ static void track_update(unsigned long now, boolean restart)
 			if (order_at >= H3M_TRACKS)
 			{
 				short k;
-				/* (round 18: the 360 plays its first round in order - track 1 from frame 0 as the menu's scene is first
+				/* (the 360 plays its first round in order - track 1 from frame 0 as the menu's scene is first
 				drawn, then 2, then 3, on two boots in Xenia (its camera read out of memory every 0.25 s; the second
 				round 2 1 3) -, 15 frames a second; shuffled after. The matchmaking capture's tether wreck is track
 				1's frame ~460, 31 s in) */
@@ -6437,7 +6437,7 @@ static void music_update(unsigned long now)
 	loop_update(&air, now);
 }
 
-/* (menu round 24) the attract video: after five minutes on the main menu with nothing pressed, the 360 plays one of the
+/* the attract video: after five minutes on the main menu with nothing pressed, the 360 plays one of the
 disc's attract films (bink\\attract_N_60.bik, the three in turn; a press stops it) and the menu comes back - measured on
 Xenia: the film began between 302 and 315 s. Played by this engine's Bink path (FFmpeg); while it plays the front end
 waits. HALO_H3_MENU_ATTRACT_SECONDS: the wait (0: none) */
@@ -6640,7 +6640,7 @@ static boolean pressed(short input, unsigned long now)
 
 static short scene_of_stack(void);
 
-/* (menu round 24: the custom games lobby and the Forge lobby keep a map each - a new profile's The Pit and Construct, as
+/* (the custom games lobby and the Forge lobby keep a map each - a new profile's The Pit and Construct, as
 Xenia shows them: h3m.map is the shown lobby's, the other's kept here, swapped as Forge's lobby is opened or left for the
 custom games') */
 static short h3m_map_other = -1;
@@ -6744,7 +6744,7 @@ static void profile_changed(short slot, boolean changed)
 
 /* (FALSE: nothing to accept there - the error's sound) */
 
-/* (round 23: a lobby's SWITCH LOBBY - the list of lobbies over it, its own lobby focused - and NETWORK - SELECT NETWORK
+/* (a lobby's SWITCH LOBBY - the list of lobbies over it, its own lobby focused - and NETWORK - SELECT NETWORK
 MODE, Local focused) */
 static void lobby_row_open(boolean switching, short lobby)
 {
@@ -7106,7 +7106,7 @@ static boolean accept(void)
 			Halo 3 level it has no objects' palette nor budget. START FORGE starts the map as a
 			local game - free for all slayer, the map's own objects -: no editor, a STAND-IN) */
 			snprintf(level, sizeof(level), "levels\\multi\\%s\\%s", h3m_maps[h3m.map], h3m_maps[h3m.map]);
-			/* (round 11: Halo 3's Forge is made on the multiplayer branch (forge.c's forge_halo3.inc: the map's own
+			/* (Halo 3's Forge is made on the multiplayer branch (forge.c's forge_halo3.inc: the map's own
 			palette and budget). Built with it - its table of maps has the level - START FORGE starts the chosen map as
 			its Forge game, forge_game_start; else, or if the game does not start, the local game as before.
 			HALO_H3_MENU_FORGE=0: the local game) */
@@ -7127,7 +7127,7 @@ static boolean accept(void)
 			lobby_row_open(focus == 0, _h3m_main_matchmaking);
 			break;
 		}
-		/* (menu round 24: as Xenia's on Local - PLAYLIST and START MATCHMAKING ask SWITCH NETWORK? (to Xbox LIVE)) */
+		/* (as Xenia's on Local - PLAYLIST and START MATCHMAKING ask SWITCH NETWORK? (to Xbox LIVE)) */
 		platform_log("h3 menu: matchmaking: Local - switch network? (Xbox LIVE is not offered here)");
 		screen_open(_h3m_screen_dialog, 0);
 		break;
@@ -7531,7 +7531,7 @@ void h3_menu_update(void)
 			far_clip_set = FALSE;
 		}
 	}
-	/* (round 10: the plain under the cliff - the sky model's terrain, 300 units down - is drawn as sky, without
+	/* (the plain under the cliff - the sky model's terrain, 300 units down - is drawn as sky, without
 	depth, so the frame pass drew no atmosphere over it: a dark sea under a bright horizon. The menu's
 	atmosphere is a haze 14 units thick over its sea level, -250 (mie 0.06..0.1 a unit): from the cliff the
 	plain is under it everywhere, a pale sea of haze with what stands above it dark - as the 360's captures
@@ -7540,11 +7540,11 @@ void h3_menu_update(void)
 	the height; HALO_H3_MENU_FOG_GAIN: the inscatter's scale) */
 	{
 		static int ground_set = -1;
-		/* (round 12: OFF. The Ark's dome has depth and takes the level's atmosphere where it stands - its rim at the
+		/* (OFF. The Ark's dome has depth and takes the level's atmosphere where it stands - its rim at the
 		haze's sea level, its middle 71 units over it and clear; the plane, 58 units under that sea level, covered
 		only the sky model's terrain beyond the dome, one flat tone to a straight horizon, and the skyline stood on
 		that edge. The terrain and the skyline are hazed vertex by vertex in the make now (h3_level.c, haze_texel).
-		HALO_H3_MENU_FOG=1: the plane, rounds 10-11) */
+		HALO_H3_MENU_FOG=1: the plane, the earlier look) */
 		int wanted = h3_menu_scene() && getenv("HALO_H3_MENU_FOG") && atoi(getenv("HALO_H3_MENU_FOG"));
 
 		if (wanted != ground_set)
@@ -7559,7 +7559,7 @@ void h3_menu_update(void)
 	if (!h3_menu_scene())
 	{
 		h3_frame_screen_effect_set(NULL);
-		/* (round 9: a level started without the menu - HALO_H3_START_MISSION, a map asked for -: the saved
+		/* (a level started without the menu - HALO_H3_START_MISSION, a map asked for -: the saved
 		settings read and set in the game all the same - brightness, subtitles, crouch; before, the defaults) */
 		if (!h3p.read && global_scenario_index != NONE)
 			profile_read();
@@ -7612,7 +7612,7 @@ void h3_menu_update(void)
 			on = FALSE;
 		h3_frame_screen_effect_set(on && h3m.screen_effect_read ? h3m.screen_effect : NULL);
 	}
-	/* (menu round 24: the attract video - while it plays, nothing else) */
+	/* (the attract video - while it plays, nothing else) */
 	if (attract_update(now, screen))
 		return;
 	rows = screen_row_count(screen);
@@ -7819,7 +7819,7 @@ int h3_menu_draw(void)
 	height = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
 	if (width < 16.0f || height < 16.0f)
 		return FALSE;
-	/* (round 9: the interface waits for the scene. The level's first frames are drawn before its scene
+	/* (the interface waits for the scene. The level's first frames are drawn before its scene
 	is - the frame pass's meter reads no light -, and the interface stood over black for them: now
 	nothing is drawn till the scene is in the frame (h3_frame_scene_lit), a second and a half at the
 	most; without the frame pass, at once. HALO_H3_MENU_WAIT=0: as before) */

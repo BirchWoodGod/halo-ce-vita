@@ -1,11 +1,11 @@
-/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked COL-n here are
+/* Not yet confirmed against the original game: the rules here are
 listed, with how each could be observed, at the top of h2_collision_damage.c. */
 
 /*
 H2_COLLISION_DAMAGE.H
 
 port: Halo 2's collision damage of a vehicle - from a wall, the ground, another
-vehicle - by Halo 2's rule over the contacts' impulses (COL-1..COL-4; the
+vehicle - by Halo 2's rule over the contacts' impulses (four rules; the
 rule, not Havok).
 physics.c notes a Halo 2 vehicle's contacts' velocity changes as its physics
 run; h2_vehicle_physics.c applies the rule at the end of the vehicle's tick.

@@ -1391,7 +1391,7 @@ static long field_maximum(
 	{
 		return 4;
 	}
-	/* (port, Halo 3 mode only, multiplayer round 13: a made Halo 3 level's
+	/* (port, Halo 3 mode only: a made Halo 3 level's
 	collision BSP may hold more 2D references than the Xbox's 131072 - Last
 	Resort's own has 142271 -: they are reached through each leaf's long
 	first reference, no array of the game's is sized by them, and the cut
@@ -2776,7 +2776,7 @@ boolean tag_validate_halo2_block_lifted(
 	{
 		return TRUE;
 	}
-	/* (Halo 3 mode, gameplay round 3: and its player graph's unit seats past
+	/* (Halo 3 mode: and its player graph's unit seats past
 	the Xbox's 32, as a Halo 2 level's below - the Spartan's graph has 45:
 	Halo 3's own seats, then the stock vehicles' labels the made Warthog and
 	Ghost seats carry (W-driver, G-driver...); cut to 32, those went and no

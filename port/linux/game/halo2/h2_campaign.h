@@ -1,4 +1,4 @@
-/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked CMP-n here are
+/* Not yet confirmed against the original game: the campaign rules here are
 listed, with how each could be observed, at the top of h2_campaign.c. */
 
 /*
@@ -36,7 +36,7 @@ enum
 
 struct scenario_object_datum;
 
-/* (h2-play3) whether a placement of a Halo 2 level's instanced geometry
+/* whether a placement of a Halo 2 level's instanced geometry
 (h2\instances\N, made in its own BSP's placements) is another BSP's than
 structure_bsp_index: TRUE leaves it out of that BSP */
 boolean h2_campaign_instance_off_bsp(
@@ -58,7 +58,7 @@ void h2_campaign_placement_made(
 	long object_index);
 
 /* (object_types.c, a structure BSP switch done) Halo 2's rule for the placed
-objects (CMP-1): one whose placement is not in the new BSP is
+objects: one whose placement is not in the new BSP is
 hidden (Halo 2's persistent kinds: units, items, machines, controls), unless
 a player is in it; hidden ones whose BSP it is come back */
 void h2_campaign_bsp_switched(

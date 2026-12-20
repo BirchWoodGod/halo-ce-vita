@@ -43,7 +43,7 @@ void unit_scripting_set_maximum_vitality(long unit_index, real body_vitality, re
 boolean h3_campaign_encounter_commanded(short encounter);
 unsigned long long vita_host_time_us(void);
 
-/* (h3-camp3, Fable AC3/AC5) HALO_H3_AI_TIMING=1: every 900 ticks, the wall time per game tick, the span from the first to the
+/* HALO_H3_AI_TIMING=1: every 900 ticks, the wall time per game tick, the span from the first to the
 last actor's update in a tick (actors.c calls h3_ai_actor_orders in each actor's update: the actors' updates, firing-position
 searches included, lie between) and h3_ai_update's own time */
 static struct
@@ -105,7 +105,7 @@ static struct
 	short old;
 } h3a = { .log = -1, .old = -1 };
 
-/* (h3pc6, rules again in h3-ai) Halo 3's berserking, from its characters'
+/* Halo 3's berserking, from its characters'
 charge properties (h3_characters.c h3_ai_berserk_add; the fields' meanings
 from the public tag layout's descriptions, h3_ai.h). An actor goes berserk -
 this engine's berserk, actor_berserk: its roar (a Halo 3 graph's go_berserk,
@@ -113,13 +113,13 @@ h2_animation.c) and its charge - when
 - its shield goes down (a Brute's power armor) with a target: by the
   shield-down chance at its target's distance, the upper bound at the
   ranges' near end and under, the lower at the far end and over, a line
-  between (h3pc6 took the bounds as easy..legendary and refused any target
+  between (an earlier version took the bounds as easy..legendary and refused any target
   outside the ranges: the census never saw one, the logs show the rolls
   refused at 0.3..2.5 units);
 - it leads (the living actor of its encounter with the most body vitality,
   over others - a captain or chieftain over minors and grunts; a stand-in
   for Halo 3's squad leader) and its last follower dies: by the
-  leader-abandoned chance, once (h3pc6 rolled the followers when the leader
+  leader-abandoned chance, once (an earlier version rolled the followers when the leader
   died: the field says the leader's);
 - (a follower whose leader dies: by its broken kamikaze chance, once - a
   Grunt's kamikaze run, here this engine's charge, STAND-IN: no grenades
@@ -128,7 +128,7 @@ h2_animation.c) and its charge - when
 never with "don't use berserk mode", no more in an encounter (a clump) at
 once than the difficulty's most (kamikazes their own most); it stops after
 the cooldown with no target ("time I stay berserk after losing my target";
-h3pc6 took it as the time between two). HALO_H3_BERSERK=0: none of it (this
+an earlier version took it as the time between two). HALO_H3_BERSERK=0: none of it (this
 engine's own rules alone); HALO_H3_BERSERK_LOG=1: every roll logged */
 enum { H3A_MAXIMUM_BERSERKS = 48 };
 
@@ -208,7 +208,7 @@ H2_ALIGN static float h3a_random(void)
 	return (float)((h3b.seed >> 8) & 0xFFFF) / 65536.0f;
 }
 
-/* (h3-camp3, Fable AC6) a roll derived from the game's state - the tick, the actor and the roll's kind - not from a running
+/* a roll derived from the game's state - the tick, the actor and the roll's kind - not from a running
 seed: a revert that replays a tick rolls as the first time did, and a run from a checkpoint rolls as a fresh one
 (HALO_H3_BERSERK_SEEDED=1: the running seed, as before) */
 H2_ALIGN static float h3a_roll(long tick, long actor_index, int kind)
@@ -258,7 +258,7 @@ H2_ALIGN static void h3a_berserk_update(void)
 		h3b.wanted = !(getenv("HALO_H3_BERSERK") && !atoi(getenv("HALO_H3_BERSERK")));
 	if (!h3b.wanted || !h3b.count || !h3_level_direct_loaded())
 		return;
-	/* (h3-camp3, Fable AC6: the per-actor roll state let go when the game goes back - a revert - or another level comes: the
+	/* (the per-actor roll state let go when the game goes back - a revert - or another level comes: the
 	restored actors roll as from a fresh start, the rolls themselves derived from the tick: h3a_roll) */
 	if (tick < last_tick || scenario_seen != (void const *)global_scenario_get())
 	{
@@ -287,7 +287,7 @@ H2_ALIGN static void h3a_berserk_update(void)
 
 		if (absolute < 0 || absolute >= MAXIMUM_ACTORS || !b || !(unit = h3a_living_unit(actor)))
 			continue;
-		/* (h3-camp3, Fable AC6: only the player's enemies - Halo 3's Brutes and Grunts; its marines and Elites have no
+		/* (only the player's enemies - Halo 3's Brutes and Grunts; its marines and Elites have no
 		berserk in their graphs here (STAND-IN: the graphs' modes are not read, the team decides). HALO_H3_BERSERK_ALLIES=1: as before) */
 		if (player_object && !game_team_is_enemy(unit->object.owner_team_index, player_object->object.owner_team_index) &&
 			!(HALO_ENV_TICK("HALO_H3_BERSERK_ALLIES") && atoi(HALO_ENV_TICK("HALO_H3_BERSERK_ALLIES"))))
@@ -325,7 +325,7 @@ H2_ALIGN static void h3a_berserk_update(void)
 		shield_down = unit->object.maximum_shield_vitality > 0.0f && TEST_FLAG(unit->object.damage_flags, _object_shield_depleted_bit);
 		if (shield_down && !h3b.actors[absolute].shield_was_down && b->c.shield_chance[1] > 0.0f && distance >= 0.0f)
 			roll_shield = TRUE;
-		/* (animation + AI round 2: spec h3/ai-brute.md B-20 - only an owned shield break rolls, h3_spec_ai3.c) */
+		/* (only a shield break h3_spec_ai3.c owns rolls) */
 		{
 			boolean h3_ai3_owns_shield_berserk(void);
 
@@ -367,7 +367,7 @@ H2_ALIGN static void h3a_berserk_update(void)
 		if (leader_alive)
 			h3b.actors[absolute].leader_seen = TRUE;
 		else if (h3b.actors[absolute].leader_seen && !h3b.actors[absolute].leader_rolled && b->c.kamikaze_chance > 0.0f &&
-			!__extension__ ({ boolean h3_ai3_owns_kamikaze(void); /* (round 2: spec h3/ai-grunt.md G-14, drawn once a pack in h3_spec_ai3.c) */ h3_ai3_owns_kamikaze(); }))
+			!__extension__ ({ boolean h3_ai3_owns_kamikaze(void); /* (drawn once a pack in h3_spec_ai3.c) */ h3_ai3_owns_kamikaze(); }))
 			roll_kamikaze = TRUE;
 		/* (a leader: a follower seen alive, now none) */
 		if (follower_alive)
@@ -451,7 +451,7 @@ H2_ALIGN static void h3a_berserk_update(void)
 	}
 }
 
-/* (units.c, h3pc7) whether a unit's actor is berserking on a Halo 3 level:
+/* (for units.c) whether a unit's actor is berserking on a Halo 3 level:
 its unit takes its graph's berserk seat. HALO_H3_BERSERK=0: never */
 H2_ALIGN boolean h3_ai_unit_berserk_seat(long unit_index)
 {
@@ -553,7 +553,7 @@ H2_ALIGN void h3_ai_fire_update(long actor_index, short state, boolean changed)
 	}
 	else
 		blend += seconds > 0.0f ? (end - start) / (TICKS_PER_SECOND * seconds) : end - start;
-	/* (h3-ai2 step 4, ACC-2: the accuracy by the time on this target, from the low bound again on a new one) */
+	/* (the accuracy by the time on this target, from the low bound again on a new one) */
 	{
 		boolean h3_ai2_accuracy(long actor_index, real *accuracy);
 		real accuracy;
@@ -581,7 +581,7 @@ H2_ALIGN void h3_ai_fire_update(long actor_index, short state, boolean changed)
 	}
 }
 
-/* (h3-ai2, h3_ai_round2.c) an actor's two disc patterns (its variant's source); FALSE none */
+/* (for h3_ai_round2.c) an actor's two disc patterns (its variant's source); FALSE none */
 H2_ALIGN boolean h3_ai_fire_patterns_of(long actor_index, float const **pattern0, float const **pattern1)
 {
 	struct actor_datum *actor = actor_try_and_get(actor_index);
@@ -598,7 +598,7 @@ H2_ALIGN boolean h3_ai_fire_patterns_of(long actor_index, float const **pattern0
 	return TRUE;
 }
 
-/* (h3-ai3, h3_ai_round2.c) an actor's ramps for its weapon (the character's, as read: normal, heroic, legendary - start,
+/* (for h3_ai_round2.c) an actor's ramps for its weapon (the character's, as read: normal, heroic, legendary - start,
 end, seconds each); FALSE none */
 H2_ALIGN boolean h3_ai_fire_ramps_of(long actor_index, float const **ramps)
 {
@@ -695,7 +695,7 @@ static struct
 	real_point3d at;
 	long last_tick, stood_tick, placed_tick;
 	short encounter;
-	short stood_bsp;   /* (build round 3: the structure BSP he was stood in) */
+	short stood_bsp;   /* (the structure BSP he was stood in) */
 	boolean seen;
 } h3r = { .asked = -1 };
 
@@ -725,7 +725,7 @@ static void h3r_point_resolve(real_point3d const *point, short *cluster_index, l
 	}
 }
 
-/* (h3_ai_round1.c, step 3: a firing position written from a task's area) */
+/* (for h3_ai_round1.c: a firing position written from a task's area) */
 H2_ALIGN void h3_ai1_point_resolve(real_point3d const *point, short *cluster_index, long *surface_index)
 {
 	h3r_point_resolve(point, cluster_index, surface_index);
@@ -761,7 +761,7 @@ static void h3r_encounter_prepare(struct encounter_definition *encounter)
 
 /* the player's place: `distance` from the squad's middle, on the ground, the
 most of its starting locations in plain sight (the squad's own facing first) */
-/* (build round 3, the Fable h3-build2 audit's H1) the squad placed once the level's opening cinematic is over and
+/* the squad placed once the level's opening cinematic is over and
 the level is back in the structure BSP the player was stood in: placed while the cinematic's BSP was in (its part
 published first, at a tick that varied with the machine's load) the squad never moved, even after the return.
 HALO_H3_AI_RANGE_NO_WAIT=1: at the fixed tick, as before */
@@ -852,14 +852,14 @@ static boolean h3r_place_find(struct encounter_definition *encounter, real_point
 }
 
 
-/* ---------- Halo 3's allies (h3/pc-acc8): Marines and the Arbiter keep
+/* ---------- Halo 3's allies: Marines and the Arbiter keep
 with the player and ride with him
 
 Halo 3 moves its allies by its objectives' tasks - most of a mission's
 ally squads sit in tasks that follow the player (their areas the ones near
 him) - which this engine's actors do not run: placed, they stood at their
 starting locations or the few firing positions near them while the player
-walked on (the owner's playtest: "the marines and arbiter wasn't doing
+walked on (a playtest: "the marines and arbiter wasn't doing
 anything"). Now an actor of the player's side, on foot, with no vehicle to
 see to:
 - farther than H3A_FOLLOW_FAR from the player (H3A_FOLLOW_FAR_COMBAT while
@@ -884,12 +884,12 @@ enum
 #define H3A_FOLLOW_RUN 10.0f
 #define H3A_FOLLOW_RING 2.6f
 #define H3A_FOLLOW_LOST 45.0f
-/* (h3-camp3, Fable AC3) an ally joins the player - follows him, is put beside him when lost - once it has been this near him
+/* an ally joins the player - follows him, is put beside him when lost - once it has been this near him
 since it was placed: a squad placed ahead or told to wait (010's dock marines and prisoners, 020's posted marines, Johnson's
-squad 23-27 wu back in the disc's jungle walk, xenia x010-e) stays where its scripts put it until he comes. STAND-IN for
+squad 23-27 wu back in the original game's jungle walk under Xenia) stays where its scripts put it until he comes. STAND-IN for
 Halo 3's objectives releasing a squad to follow (not run here). HALO_H3_ALLY_JOIN=0: every ally follows, as before */
 #define H3A_JOIN 20.0f
-/* (h3-camp3, AC3) encounters kept awake only within this of the player (let sleep again past H3A_AWAKE_FAR) */
+/* encounters kept awake only within this of the player (let sleep again past H3A_AWAKE_FAR) */
 #define H3A_AWAKE_NEAR 40.0f
 #define H3A_AWAKE_FAR 50.0f
 
@@ -899,16 +899,16 @@ static struct
 	long since[H3A_ALLIES_MAXIMUM];
 	float best[H3A_ALLIES_MAXIMUM];         /* (its nearest to the player since it began to follow) */
 	long best_time[H3A_ALLIES_MAXIMUM];     /* (when it came that near) */
-	float ground_z[H3A_ALLIES_MAXIMUM];     /* (h3-ai: where it last stood) */
+	float ground_z[H3A_ALLIES_MAXIMUM];     /* (where it last stood) */
 	long ground_tick[H3A_ALLIES_MAXIMUM];
-	long actor_index[H3A_ALLIES_MAXIMUM];   /* (h3-camp3: whose the slot is) */
-	boolean joined[H3A_ALLIES_MAXIMUM];     /* (h3-camp3: it came within H3A_JOIN of the player) */
+	long actor_index[H3A_ALLIES_MAXIMUM];   /* (whose the slot is) */
+	boolean joined[H3A_ALLIES_MAXIMUM];     /* (it came within H3A_JOIN of the player) */
 	long follows, arrivals, teleports, boardings, stuck_stops;
-	long waiting, commanded;                /* (h3-camp3: follow ticks refused - not joined, under a command script) */
-	unsigned char forced[1024];             /* (h3-camp3: encounters this file forced active) */
-	unsigned char joined_encounter[1024];   /* (h3-camp4, Fable R9: an actor of it joined the player: the squad goes with him) */
-	long far_walks, far_stuck;              /* (h3-camp4: joined allies left more than H3A_FOLLOW_LOST behind walked, not put beside him) */
-	long retry[H3A_ALLIES_MAXIMUM];         /* (h3-camp4: a far ally that came no nearer waits until this tick) */
+	long waiting, commanded;                /* (follow ticks refused - not joined, under a command script) */
+	unsigned char forced[1024];             /* (encounters this file forced active) */
+	unsigned char joined_encounter[1024];   /* (an actor of it joined the player: the squad goes with him) */
+	long far_walks, far_stuck;              /* (joined allies left more than H3A_FOLLOW_LOST behind walked, not put beside him) */
+	long retry[H3A_ALLIES_MAXIMUM];         /* (a far ally that came no nearer waits until this tick) */
 	unsigned char forced_actor[H3A_ALLIES_MAXIMUM];
 	long woken, let_sleep, awake_now;
 	long last_tick;
@@ -921,7 +921,7 @@ H2_ALIGN static boolean h3a_allies_on(void)
 
 	boolean h3_ai3_allies_follow_mission(void);
 
-	/* (animation + AI round 2: spec h3/ai-allies.md AL-9 - Halo 3's allies follow the mission, not the player:
+	/* (Halo 3's allies follow the mission, not the player:
 	h3_spec_ai3.c's rule "allies" turns this ring off) */
 	return h3_level_direct_loaded() && !game_engine_running() && !(setting && !atoi(setting)) && !h3_ai3_allies_follow_mission();
 }
@@ -948,7 +948,7 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 	struct object_datum *unit, *player_object;
 
 	h3t_actor_mark();
-	/* (h3-ai2 step 1, P-6: a command script's hold on its actor - h3_ai_round2.c) */
+	/* (a command script's hold on its actor - h3_ai_round2.c) */
 	{
 		void h3_ai2_actor_orders(long actor_index);
 
@@ -956,7 +956,7 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 	}
 	if (!h3a_allies_on())
 		return;
-	/* (h3-ai1 step 2/3, spec h3/ai-behaviours.md AIB-6: an ally held by a task with areas moves by its task - never this
+	/* (an ally held by a task with areas moves by its task - never this
 	ring, never put beside the player) */
 	{
 		boolean h3_ai1_actor_tasked(long actor_index);
@@ -970,7 +970,7 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 		return;
 	player = local_player_get_player_index(0);
 	player_unit = player != NONE ? player_get(player)->unit_index : NONE;
-	/* (h3-camp3: a new actor in the slot, or the game gone back - a revert -: its follow clocks begin again) */
+	/* (a new actor in the slot, or the game gone back - a revert -: its follow clocks begin again) */
 	if (h3a_allies.actor_index[absolute] != actor_index)
 	{
 		h3a_allies.actor_index[absolute] = actor_index;
@@ -1007,7 +1007,7 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 	dy = origin.y - at.y;
 	distance = sqrtf(dx * dx + dy * dy + (origin.z - at.z) * (origin.z - at.z));
 	fighting = actor->state.action == _actor_action_fight || actor->state.action == _actor_action_charge;
-	/* (h3-camp3, Fable AC3: a squad a command script runs is the script's; one that has not met the player waits where its
+	/* (a squad a command script runs is the script's; one that has not met the player waits where its
 	scripts put it - neither follows nor is put beside him) */
 	if (actor->meta.encounter_index != NONE && h3_campaign_encounter_commanded((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index)))
 	{
@@ -1021,8 +1021,8 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 			platform_log("h3 allies: actor %lx (%s) %.1f from the player: joins him", (unsigned long)actor_index, tag_get_name(unit->definition_index), distance);
 		h3a_allies.joined[absolute] = TRUE;
 	}
-	/* (h3-camp4, Fable R9: a squad goes with the player once one of it has met him - its encounter marked; one of a joined
-	encounter joins too. HALO_H3_ALLY_SQUAD_JOIN=0: each actor by itself, as round 3) */
+	/* (a squad goes with the player once one of it has met him - its encounter marked; one of a joined
+	encounter joins too. HALO_H3_ALLY_SQUAD_JOIN=0: each actor by itself, as before) */
 	if (actor->meta.encounter_index != NONE && !(getenv("HALO_H3_ALLY_SQUAD_JOIN") && !atoi(getenv("HALO_H3_ALLY_SQUAD_JOIN"))))
 	{
 		long e = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index);
@@ -1061,16 +1061,16 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 		h3a_allies.best[absolute] = distance;
 		h3a_allies.best_time[absolute] = game_time_get();
 	}
-	/* (h3-ai: falling - its ground gone with a structure BSP part left behind, the allies kept awake below - 3 units
+	/* (falling - its ground gone with a structure BSP part left behind, the allies kept awake below - 3 units
 	under the last ground it stood on: put behind the player at once) */
 	if (!actor->input.in_midair || h3a_allies.ground_tick[absolute] == 0)
 	{
 		h3a_allies.ground_z[absolute] = origin.z;
 		h3a_allies.ground_tick[absolute] = game_time_get() + 1;
 	}
-	/* (h3-camp3: one stuck while following - no nearer for 8 s - within 25 units of the player stops following where it is
+	/* (one stuck while following - no nearer for 8 s - within 25 units of the player stops following where it is
 	instead of being put beside him: on 020 the stuck rule put allies 6-16 units behind him beside him 169 times in 900 s
-	(a-020, bin/c2). HALO_H3_ALLY_STUCK_TELEPORT=1: as before) */
+	(measured). HALO_H3_ALLY_STUCK_TELEPORT=1: as before) */
 	if (h3a_allies.following[absolute] && game_time_get() - h3a_allies.best_time[absolute] > 240 && distance <= 25.0f &&
 		!(actor->input.in_midair && origin.z < h3a_allies.ground_z[absolute] - 3.0f) &&
 		!(getenv("HALO_H3_ALLY_STUCK_TELEPORT") && atoi(getenv("HALO_H3_ALLY_STUCK_TELEPORT"))))
@@ -1081,9 +1081,9 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 		actor_move_halt(actor_index);
 		return;
 	}
-	/* (h3-camp4, Fable R9: one left more than H3A_FOLLOW_LOST behind walks to him (it is kept awake: h3a_awake_update) - the
+	/* (one left more than H3A_FOLLOW_LOST behind walks to him (it is kept awake: h3a_awake_update) - the
 	teleport stays only for a fall; one that comes no nearer for 8 s that far stops and tries again 10 s on.
-	HALO_H3_ALLY_FAR_WALK=0: put beside him, as round 3) */
+	HALO_H3_ALLY_FAR_WALK=0: put beside him, as before) */
 	if (distance > 25.0f && !(actor->input.in_midair && origin.z < h3a_allies.ground_z[absolute] - 3.0f) &&
 		!(getenv("HALO_H3_ALLY_FAR_WALK") && !atoi(getenv("HALO_H3_ALLY_FAR_WALK"))))
 	{
@@ -1122,7 +1122,7 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 			h3a_allies.since[absolute] = game_time_get();
 			h3a_allies.following[absolute] = FALSE;
 			actor_move_halt(actor_index);
-			/* (h3-camp3, AC3: every one logged - the number to bring to 0) */
+			/* (every one logged - the number to bring to 0) */
 			platform_log("h3 allies: actor %lx (%s) %.1f behind the player: put beside him at %.1f %.1f %.1f (%ld so far)", (unsigned long)actor_index,
 				tag_get_name(unit->definition_index), distance, put.x, put.y, put.z, h3a_allies.teleports);
 			return;
@@ -1162,14 +1162,14 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 		_actor_movement_type_alert;
 }
 
-/* (h3-ai) the ledge drop - a STAND-IN for Halo 3's pathfinding jump
+/* the ledge drop - a STAND-IN for Halo 3's pathfinding jump
 hints: Halo 3's actors step and jump down ledges along its navigation
 data's hints, which this engine's path search (the BSP's surfaces, no
 links down a ledge) does not have, so an actor on a rock or a walkway over
-its target stood there for good (Sierra 117's jungle walk: the disc's
+its target stood there for good (Sierra 117's jungle walk: the original game's
 Brute captain dropped 2 units from its rock to the player's level within
-4 s of seeing him and fired from 9 units, xenia x010-c; ours stood on the
-rock uncovering for 2 minutes and never fired, r1). An actor that has a
+4 s of seeing him and fired from 9 units, under Xenia; this port's stood on the
+rock uncovering for 2 minutes and never fired). An actor that has a
 target, has not seen it for 3 s, has moved less than half a unit in 2 s and
 is over it (1 unit or more higher, 3..25 units away across) is pushed off
 the edge toward it when the ground 1..3 units ahead is 0.8..3.5 units below
@@ -1184,10 +1184,10 @@ static struct
 	long pushing_until[MAXIMUM_ACTORS];
 	real_vector3d push[MAXIMUM_ACTORS];
 	real start_z[MAXIMUM_ACTORS];
-	long provoked[MAXIMUM_ACTORS];          /* (h3-camp3: the tick it was shot or lost a squadmate, NONE not yet) */
-	float last_shield[MAXIMUM_ACTORS], last_body[MAXIMUM_ACTORS];   /* (h3-camp4, Fable R11: as last seen - a new hit re-arms) */
+	long provoked[MAXIMUM_ACTORS];          /* (the tick it was shot or lost a squadmate, NONE not yet) */
+	float last_shield[MAXIMUM_ACTORS], last_body[MAXIMUM_ACTORS];   /* (as last seen - a new hit re-arms) */
 	short last_living[MAXIMUM_ACTORS];
-	short count_seen[1024];                 /* (h3-camp3: its encounter's most living actors seen) */
+	short count_seen[1024];                 /* (its encounter's most living actors seen) */
 	long drops, refused;
 	long last_tick;
 	void const *scenario;
@@ -1195,7 +1195,7 @@ static struct
 	short wanted, log;
 } h3l = { .wanted = -1, .log = -1 };
 
-/* (h3-camp3, Fable AC4) whether the ledge drop may push this actor: an enemy of the player's, on foot, not a sniper (its variant
+/* whether the ledge drop may push this actor: an enemy of the player's, on foot, not a sniper (its variant
 or weapon named so), not under a command script */
 H2_ALIGN static boolean h3l_may_push(struct actor_datum const *actor, struct object_datum const *unit)
 {
@@ -1235,7 +1235,7 @@ H2_ALIGN static void h3a_ledge_update(void)
 	}
 	if (!h3l.wanted || !h3_level_direct_loaded() || game_engine_running())
 		return;
-	/* (h3-camp3, Fable AC4: every push state let go when the game goes back - a revert - or the level or structure BSP changes:
+	/* (every push state let go when the game goes back - a revert - or the level or structure BSP changes:
 	a stale pushing_until kept pushing that actor slot until the old tick came round) */
 	if (tick < h3l.last_tick || h3l.scenario != (void const *)global_scenario_get() || h3l.bsp != global_structure_bsp_index)
 	{
@@ -1279,19 +1279,19 @@ H2_ALIGN static void h3a_ledge_update(void)
 			h3l.provoked[absolute] = NONE;
 			h3l.last_living[absolute] = -1;
 		}
-		/* (h3-camp3, Fable AC2: provoked - shot (its shield or body under full) or a squadmate gone. The disc's Brute captain on
-		its rock (xenia, the actors table's raw combat value h3_284 and behaviour h3_98/9a) stayed idle (2, 4/-1) on the rock for 82 s
-		while the player shot its Grunts (x010-c ticks 17874..20323), engaged (3, 13/21) at 20341 just after its second Grunt
-		died (20321), left the rock at 20416 and landed at 20508; in x010-e it engaged when first hit (shield 0.94 at 6058),
+		/* (provoked - shot (its shield or body under full) or a squadmate gone. The original game's Brute captain on
+		its rock (under Xenia, the actors table's raw combat value h3_284 and behaviour h3_98/9a) stayed idle (2, 4/-1) on the rock for 82 s
+		while the player shot its Grunts (one recording, ticks 17874..20323), engaged (3, 13/21) at 20341 just after its second Grunt
+		died (20321), left the rock at 20416 and landed at 20508; in another it engaged when first hit (shield 0.94 at 6058),
 		its shield went to 0 at 6321, two Grunts died (6217, 6334), it left the rock at 6403 and landed at 6485. Both: 2.5-3 s
-		after the last provocation. HALO_H3_LEDGE_PROVOKED=0: unseen alone, as round 1) */
+		after the last provocation. HALO_H3_LEDGE_PROVOKED=0: unseen alone, as before) */
 		{
 			long e = actor->meta.encounter_index != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) : NONE;
 			short living = 0;
 
 			if (e >= 0 && e < 1024 && encounter_data && (living = encounter_get(e)->current_count) > h3l.count_seen[e])
 				h3l.count_seen[e] = living;
-			/* (h3-camp4, Fable R11: round 3's was a latch - once shot, the 2.5 s gate stayed open for good. Now the LATEST
+			/* (the earlier rule was a latch - once shot, the 2.5 s gate stayed open for good. Now the LATEST
 			provocation: a new hit (shield or body lower than last seen) or a squadmate lost since, the gate open from 2.5 s to
 			7.5 s after it. HALO_H3_LEDGE_LATCH=1: the latch, as round 3) */
 			if (HALO_ENV_TICK("HALO_H3_LEDGE_LATCH") && atoi(HALO_ENV_TICK("HALO_H3_LEDGE_LATCH")))
@@ -1414,7 +1414,7 @@ H2_ALIGN static void h3a_ledge_update(void)
 				continue;
 			if (drop > 3.5f)
 				break;
-			/* (h3-camp3, Fable AC4: the whole push - 3.6 units -, not only to the landing: nothing in the way (structure or
+			/* (the whole push - 3.6 units -, not only to the landing: nothing in the way (structure or
 			objects), and every place on it with ground under it within 3.5 units of its feet, inside a cluster and outside
 			the campaign's kill volumes) */
 			{
@@ -1469,7 +1469,7 @@ H2_ALIGN static void h3a_ledge_update(void)
 			h3l.start_z[absolute] = here.z;
 			h3l.pushing_until[absolute] = tick + TICKS_PER_SECOND;
 			h3l.drops++;
-			/* (h3-camp3, AC4: every drop logged) */
+			/* (every drop logged) */
 				platform_log("h3 ledge: tick %ld: actor %08lx (%s) at %.2f %.2f %.2f, its target %.1f across and %.1f under, unseen %.1f s: "
 					"pushed off toward it (the ground %.1f ahead, %.2f down; provoked %.1f s ago); %ld drops", tick, (unsigned long)iterator.datum_index,
 					tag_get_name(unit->definition_index), here.x, here.y, here.z, distance, -dz,
@@ -1480,13 +1480,13 @@ H2_ALIGN static void h3a_ledge_update(void)
 	}
 }
 
-/* (h3-ai) the player's allies kept awake: this engine lets an encounter
+/* the player's allies kept awake: this engine lets an encounter
 whose actors no player can see go dormant (encounters.c: no update, no
 orders), so the follow above never ran for allies left out of sight - a
-mission's allies placed where the player is not yet (matched fight r5: all 9
-stood 25..35 units away, action none, for the whole fight, while the disc's
-sq_marines came to the player and fired 100 rounds, xenia x010-e) or left
-behind by a revert or a teleport (r2: 6 of 9 never moved again). Halo 3's
+mission's allies placed where the player is not yet (in a matched fight all 9
+stood 25..35 units away, action none, for the whole fight, while the original game's
+sq_marines came to the player and fired 100 rounds, under Xenia) or left
+behind by a revert or a teleport (in one run 6 of 9 never moved again). Halo 3's
 allies follow the player's progress through their tasks wherever he is; an
 encounter not of an enemy team with living actors is forced active, once a
 half second. HALO_H3_ALLY_ACTIVE=0: as before */
@@ -1504,14 +1504,14 @@ H2_ALIGN static void h3a_allies_awake_update(void)
 
 	if (wanted < 0)
 		wanted = !(getenv("HALO_H3_ALLY_ACTIVE") && !atoi(getenv("HALO_H3_ALLY_ACTIVE")));
-	/* (h3-ai1 step 0, spec h3/ai-behaviours.md AIB-13: h3_ai_round1.c keeps the squads active - level-wide for allies) */
+	/* (h3_ai_round1.c keeps the squads active - level-wide for allies) */
 	{
 		boolean h3_ai1_keeps_awake(void);
 
 		if (h3_ai1_keeps_awake())
 			return;
 	}
-	/* (h3-camp3: another level - its encounters are not the ones this file forced) */
+	/* (another level - its encounters are not the ones this file forced) */
 	if (h3a_allies.scenario != (void const *)scenario)
 	{
 		h3a_allies.scenario = scenario;
@@ -1524,7 +1524,7 @@ H2_ALIGN static void h3a_allies_awake_update(void)
 	{
 		return;
 	}
-	/* (h3-camp3, Fable AC3: only near the player - an ally encounter with a living actor within H3A_AWAKE_NEAR of him is forced
+	/* (only near the player - an ally encounter with a living actor within H3A_AWAKE_NEAR of him is forced
 	active, let sleep again (the flag this file set cleared) once all are past H3A_AWAKE_FAR: allies far ahead or behind, other
 	teams made allies by ai_allegiance level-wide, no longer kept awake for good. HALO_H3_ALLY_AWAKE_RANGE=0: level-wide as before) */
 	object_get_origin(player_object->object.parent_object_index != NONE ? player_object->object.parent_object_index : unit, &at);
@@ -1572,8 +1572,8 @@ H2_ALIGN static void h3a_allies_awake_update(void)
 	{
 		struct encounter_datum *encounter = encounter_get(i);
 
-		/* (h3-camp4, Fable R9: a squad that joined the player and no command script runs stays awake however far behind -
-		round 3 let it sleep past 50 wu, and nothing brought it on: 040 and 100 ran 900 s with no ally near him) */
+		/* (a squad that joined the player and no command script runs stays awake however far behind -
+		before, it slept past 50 wu, and nothing brought it on: 040 and 100 ran 900 s with no ally near him) */
 		boolean keep = h3a_allies.joined_encounter[i] && !h3_campaign_encounter_commanded((short)i) &&
 			!(getenv("HALO_H3_ALLY_FAR_WALK") && !atoi(getenv("HALO_H3_ALLY_FAR_WALK")));
 
@@ -1682,7 +1682,7 @@ H2_ALIGN static void h3_ai_update_body(void)
 	struct object_datum *object;
 	static real last_shield = -1.0f, last_body = -1.0f;
 
-	/* (h3-camp3, Fable AC7: the AI switches of the run, once per level) */
+	/* (the AI switches of the run, once per level) */
 	{
 		static void const *logged;
 		extern char **environ;
@@ -1719,7 +1719,7 @@ H2_ALIGN static void h3_ai_update_body(void)
 	h3a_ledge_update();
 	h3a_allies_awake_update();
 	h3a_boarding_update();
-	/* (h3-camp3, Fable AC3: the counts once a minute in every campaign run - teleports per mission are the number to bring to 0) */
+	/* (the counts once a minute in every campaign run - teleports per mission are the number to bring to 0) */
 	if (h3a_allies_on() && game_time_get() > 0 && (game_time_get() % 1800) == 0)
 		platform_log("h3 allies: %ld follows, %ld arrivals, %ld put beside the player, %ld boardings; %ld encounters kept awake now "
 			"(%ld woken, %ld let sleep); follow ticks refused: %ld not joined, %ld under a command script; ledge drops %ld (%ld refused); "
@@ -1782,7 +1782,7 @@ H2_ALIGN static void h3_ai_update_body(void)
 		if (i >= scenario->ai_encounters.count)
 		{
 			platform_log("h3 range: no squad %s in this structure BSP (of %ld)", h3r.squad, (long)scenario->ai_encounters.count);
-			/* (h3-build9: the names there, for a probe) */
+			/* (the names there, for a probe) */
 			for (i = 0; i < scenario->ai_encounters.count; i++)
 				platform_log("h3 range: squad %d %s", (int)i, TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, i, struct encounter_definition)->name);
 			h3r.asked = 0;
@@ -1810,7 +1810,7 @@ H2_ALIGN static void h3_ai_update_body(void)
 		else if (encounter->squads.count < 1 || !h3r_place_find(encounter, &place, &middle))
 		{
 			platform_log("h3 range: no place for the player near %s", h3r.squad);
-			/* (h3-build9: its squads' starting places, for HALO_H3_AI_RANGE_AT and a structure BSP switch) */
+			/* (its squads' starting places, for HALO_H3_AI_RANGE_AT and a structure BSP switch) */
 			{
 				long q, k;
 
@@ -1843,7 +1843,7 @@ H2_ALIGN static void h3_ai_update_body(void)
 		forward.i /= d;
 		forward.j /= d;
 		object_set_position(unit, &place, &forward, &up);
-		/* (h3-anim2: HALO_H3_AI_RANGE_VITALITY=0 keeps the player's own vitality - a hit's points as the game deals them) */
+		/* (HALO_H3_AI_RANGE_VITALITY=0 keeps the player's own vitality - a hit's points as the game deals them) */
 		if (!getenv("HALO_H3_AI_RANGE_VITALITY") || atof(getenv("HALO_H3_AI_RANGE_VITALITY")) > 0.0)
 			unit_scripting_set_maximum_vitality(unit, getenv("HALO_H3_AI_RANGE_VITALITY") ? (real)atof(getenv("HALO_H3_AI_RANGE_VITALITY")) : 10000.0f,
 				getenv("HALO_H3_AI_RANGE_VITALITY") ? (real)atof(getenv("HALO_H3_AI_RANGE_VITALITY")) : 10000.0f);
@@ -1879,8 +1879,8 @@ H2_ALIGN static void h3_ai_update_body(void)
 					h3r_encounter_prepare(also);
 					ai_scripting_place((long)i);
 					platform_log("h3 range: tick %ld: %s placed too: %d of them", tick, name, (int)ai_scripting_living_count((long)i));
-					/* (h3-camp3, Fable AC1: HALO_H3_AI_RANGE_ALSO_AT=squad@x,y,z@x,y,z;squad@..: its actors put at those places in
-					turn - where the disc had them when the fight began -, not left at their mission start for the follow to fetch) */
+					/* (HALO_H3_AI_RANGE_ALSO_AT=squad@x,y,z@x,y,z;squad@..: its actors put at those places in
+					turn - where the original game had them when the fight began -, not left at their mission start for the follow to fetch) */
 					if (getenv("HALO_H3_AI_RANGE_ALSO_AT"))
 					{
 						char const *spec = strstr(getenv("HALO_H3_AI_RANGE_ALSO_AT"), name);
@@ -1959,7 +1959,7 @@ H2_ALIGN static void h3_ai_update_body(void)
 	}
 }
 
-/* (round 16) mpbots.c's path learning on a Halo 3 level (h3_ai.h) */
+/* mpbots.c's path learning on a Halo 3 level (h3_ai.h) */
 static boolean h3_ai_nav_learn_on(void)
 {
 	char const *setting = getenv("HALO_H3_NAV_LEARN");

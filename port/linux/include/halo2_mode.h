@@ -54,7 +54,7 @@ the depth cleared after it. HALO_H3_SKY_DEPTH=0: drawn as Halo CE draws a sky, i
 #ifdef HALO_HALO2
 boolean halo3_mode_sky_depth(void);
 #else
-/* (combined build, the Fable milestone A audit's C-5: compiled out where there is no Halo 3 mode, so those builds'
+/* (combined build: compiled out where there is no Halo 3 mode, so those builds'
 render.c and models.c stay as they were) */
 #define halo3_mode_sky_depth() FALSE
 #endif

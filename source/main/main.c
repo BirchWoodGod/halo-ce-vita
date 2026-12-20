@@ -1800,7 +1800,7 @@ void set_window_camera_values(
 				&window->rasterizer_camera.position,
 				&window->rasterizer_camera.forward,
 				&window->rasterizer_camera.up);
-		} /* port (rfix2): a Halo 3 level's first-person view - its field of view across the width, the camera over the aim (h3_frame.c) */ HALO2({ boolean halo3_mode_active(void); void h3_first_person_view(short, boolean, float, real *, real_vector3d *, real_vector3d *); if (halo3_mode_active() && window->local_player_index != NONE) { rectangle2d const *v = &window->rasterizer_camera.viewport_bounds; h3_first_person_view(window->local_player_index, director_get_perspective(window->local_player_index) == _director_perspective_first_person && !local_player_seated(window->local_player_index) && player_control_get_zoom_level(window->local_player_index) == NONE, v->y1 > v->y0 ? (float)(v->x1 - v->x0) / (float)(v->y1 - v->y0) : 0.0f, &window->rasterizer_camera.vertical_field_of_view, &window->rasterizer_camera.forward, &window->rasterizer_camera.up); } else if (window->local_player_index != NONE) { /* port: a Halo 2 level's first-person view, spec h2/render.md RV-1..RV-4 (h2_bugfix1.c) */ void h2_first_person_view(short, boolean, boolean, float, real *, real_vector3d *, real_vector3d *); rectangle2d const *v = &window->rasterizer_camera.viewport_bounds; h2_first_person_view(window->local_player_index, director_get_perspective(window->local_player_index) == _director_perspective_first_person, !local_player_seated(window->local_player_index) && player_control_get_zoom_level(window->local_player_index) == NONE, v->y1 > v->y0 ? (float)(v->x1 - v->x0) / (float)(v->y1 - v->y0) : 0.0f, &window->rasterizer_camera.vertical_field_of_view, &window->rasterizer_camera.forward, &window->rasterizer_camera.up); } })
+		} /* port: a Halo 3 level's first-person view - its field of view across the width, the camera over the aim (h3_frame.c) */ HALO2({ boolean halo3_mode_active(void); void h3_first_person_view(short, boolean, float, real *, real_vector3d *, real_vector3d *); if (halo3_mode_active() && window->local_player_index != NONE) { rectangle2d const *v = &window->rasterizer_camera.viewport_bounds; h3_first_person_view(window->local_player_index, director_get_perspective(window->local_player_index) == _director_perspective_first_person && !local_player_seated(window->local_player_index) && player_control_get_zoom_level(window->local_player_index) == NONE, v->y1 > v->y0 ? (float)(v->x1 - v->x0) / (float)(v->y1 - v->y0) : 0.0f, &window->rasterizer_camera.vertical_field_of_view, &window->rasterizer_camera.forward, &window->rasterizer_camera.up); } else if (window->local_player_index != NONE) { /* port: a Halo 2 level's first-person view (h2_bugfix1.c) */ void h2_first_person_view(short, boolean, boolean, float, real *, real_vector3d *, real_vector3d *); rectangle2d const *v = &window->rasterizer_camera.viewport_bounds; h2_first_person_view(window->local_player_index, director_get_perspective(window->local_player_index) == _director_perspective_first_person, !local_player_seated(window->local_player_index) && player_control_get_zoom_level(window->local_player_index) == NONE, v->y1 > v->y0 ? (float)(v->x1 - v->x0) / (float)(v->y1 - v->y0) : 0.0f, &window->rasterizer_camera.vertical_field_of_view, &window->rasterizer_camera.forward, &window->rasterizer_camera.up); } })
 	}
 	else
 	{
@@ -5285,7 +5285,7 @@ boolean h2_run_enabled(void);
 short h2_ai_harness_named(char const *name, boolean kill);
 int hs_runtime_script_ended_by_name(char const *name);
 static void main_test_h2run_update(void);
-/* (h2-play: the play harness, port/linux/game/halo2/h2_playtest.c) */
+/* (the play harness, port/linux/game/halo2/h2_playtest.c) */
 void h2_play_level(char const *level);
 void h2_play_update(void);
 void h2_play_summary(char const *why);
@@ -7526,7 +7526,7 @@ static void main_test_h2run_update(
 	/* (Halo 2's own main menu - mainmenu.map, a Halo 2 level to h2_run_level
 	- is not a level played: counted as the first, the level the front end
 	then started was "the next level" and the harness ended the game as it
-	loaded, the silent death of round 6 - no crash) */
+	loaded, a silent death - no crash) */
 	if (!game_in_progress() || main_globals.main_menu_scenario_loaded || !h2_run_level() || halo2_mode_menu_scene())
 		return;
 	now = game_time_get();
@@ -7553,7 +7553,7 @@ static void main_test_h2run_update(
 		dead = in_cinematic = FALSE;
 		h2_run_log("harness", "level %s: %s mode, limit %ld s, bsp %d", level, main_h2run_mode == 3 ? "play" : main_h2run_mode == 2 ? "real" : "fast",
 			main_h2run_limit / 30, (int)last_bsp);
-		/* (h2-play: the play harness, h2_playtest.c - its own cheats) */
+		/* (the play harness, h2_playtest.c - its own cheats) */
 		if (main_h2run_mode == 3)
 			h2_play_level(level);
 		else
@@ -8392,7 +8392,7 @@ static void halo2_test_commands_service(
 			csstrncpy(halo_screenshot_name, command + 6, sizeof(halo_screenshot_name) - 1);
 		else if (!strncmp(command, "@tv ", 4))
 			main_test_trigger_volume(command + 4, FALSE);
-		/* (h2-play2: "@goto x y z [yaw]" and "@pos" as test commands too - the replay check's h2-01a-cage places the player) */
+		/* ("@goto x y z [yaw]" and "@pos" as test commands too - a replay check places the player with them) */
 		else if (!strncmp(command, "@goto ", 6) || !strcmp(command, "@pos"))
 			main_test_goto(command);
 		else if (!strcmp(command, "@autoplay") || !strcmp(command, "@next"))

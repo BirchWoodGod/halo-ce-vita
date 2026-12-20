@@ -54,60 +54,60 @@ enum
 	maps - every skinned or boned vertex of a level made before it is bound
 	to the wrong nodes. An MCC map's level is not changed by 312, so it keeps
 	H2_LEVEL_WORLD_OLDEST and is not made again. 313 changed both sources'
-	characters' models: every level before it is made again. 317 (render round 3)
+	characters' models: every level before it is made again. 317
 	changed both sources' worlds - the baked colours, instances, sky: both made again; 318/319/320 too - the instances' bounding points; 321 the Xbox's alone - its shaders' constant order; 322 both - the per-BSP pane tables) */
 	H2_LEVEL_WORLD_OLDEST_XBOX = 326 + 5000 + 100 * 1,
 	/* the parts a level made now leaves to load time (feat/h2-no-rebuild-switch,
 	Nov 4 2026): each read from the player's MCC map as the level loads, nothing
 	of it in the made level, on the way to no made level at all (the builder
-	goes once every part is made at load: feat/h2-level-at-load). Each has a
+	goes once every part is made at load). Each has a
 	switch (HALO_H2_<PART>: "1" on, "0" off, h2_level_switch) and its default
-	here, one line a part: flip one when its lane has proven it (the level says
+	here, one line a part: flip one when it has been proven (the level says
 	for itself which parts it carries - the header's 'h2lt' ranges, 'h2kt'
 	record and BSP room -, so a level made before a flip plays as it was). A
-	part off by default is not yet proven on 1.2.0 (PLAN.md) */
+	part off by default is not yet proven on 1.2.0 */
 	/* (port, Halo 2 mode: 0, the world in the level file - read from the map as
-	the level loads needs the engine's world geometry hooks, PLAN-next) */
-	H2_LEVEL_WORLD_FROM_MAP_DEFAULT = 0,    /* HALO_H2_WORLD_FROM_MAP: the world (feat/h2-world-direct, merged) */
-	/* HALO_H2_MODELS_AT_LOAD: bipeds', weapons', vehicles', objects' models (steps
-	5-7, merged). OFF until proven: on 1.2.0 e48854ad4 the tick-hash A/B of a level
+	the level loads needs the engine's world geometry hooks, not yet there) */
+	H2_LEVEL_WORLD_FROM_MAP_DEFAULT = 0,    /* HALO_H2_WORLD_FROM_MAP: the world */
+	/* HALO_H2_MODELS_AT_LOAD: bipeds', weapons', vehicles', objects' models (made
+	at load). OFF until proven: on 1.2.0 the tick-hash A/B of a level
 	with its models at load against one with them built in is IDENTICAL on Lockout
 	but DIFFERENT on Zanzibar (first person weapons from tick 19, effects, objects
 	from 383; the world at load alone is IDENTICAL there), and on the Vita the
 	first-person weapon does not draw on the at-load Lockout, and Cairo's makers
-	run out of the 44 MB tag cache (the lead / PLAN.md, Nov 4). The models lane's;
+	run out of the 44 MB tag cache (Nov 4).
 	flip this 0 to 1 when the first-person weapon fix lands and the A/B holds */
 	H2_LEVEL_MODELS_AT_LOAD_DEFAULT = 0,
-	H2_LEVEL_KIT_AT_LOAD_DEFAULT = 0,       /* HALO_H2_KIT_AT_LOAD: the kit's tags filled from h2kit.pack (A/B of this lane pending) */
-	H2_LEVEL_HUD_AT_LOAD_DEFAULT = 1,       /* HALO_H2_HUD_AT_LOAD: the HUD's widgets and sheets from the map (piece C, no .h2hud) */
+	H2_LEVEL_KIT_AT_LOAD_DEFAULT = 0,       /* HALO_H2_KIT_AT_LOAD: the kit's tags filled from h2kit.pack (its A/B not yet run) */
+	H2_LEVEL_HUD_AT_LOAD_DEFAULT = 1,       /* HALO_H2_HUD_AT_LOAD: the HUD's widgets and sheets from the map (no .h2hud) */
 	/* HALO_H2_MENU_AT_LOAD: the pause menu, the main menu's screens and the
 	lobby's art made from the map as they are wanted, their bitmaps textures
-	(feat/h2-direct-hud-menu: no .h2menu/.h2art) */
+	(no .h2menu/.h2art) */
 	H2_LEVEL_MENU_AT_LOAD_DEFAULT = 1,
-	/* HALO_H2_DIRECT: the level made as it loads with NO level file (DESIGN.md,
-	feat/h2-level-at-load piece B): the tags written into the tag cache by
+	/* HALO_H2_DIRECT: the level made as it loads with NO level file:
+	the tags written into the tag cache by
 	the builder's own writers, the kit's data read from h2kit.pack, the BSP
 	stubs from memory; its bitmaps' pixels from textures.dat and made again
-	on demand (piece J). ON: the level builder is gone (piece I) */
+	on demand. ON: the level builder is gone */
 	/* (port, Halo 2 mode: on, as Project Ark's - no level file: the level made
 	in memory as it loads from the player's MCC map, cache_files_windows.c's
 	direct slots) */
 	H2_LEVEL_DIRECT_DEFAULT = 1,
 	/* the made level's header (CACHE_HEADER_SIZE, 0x800): this builder's
 	fields 0x700-0x734 (0x704 the world's stamp), 0x738 the shared library's
-	identity (feat/h2-globals-direct), and the part table at 0x740: 'h2pt',
+	identity, and the part table at 0x740: 'h2pt',
 	a count, then up to H2_LEVEL_PART_SLOTS (part, version) pairs - what each
 	part was made at. Levels made before it have none (zeros): their world's
 	stamp at 0x704 and each part file's own version say */
-	/* (piece G, DESIGN.md) the engine's Halo 2 make version: what the engine
+	/* the engine's Halo 2 make version: what the engine
 	makes of a Halo 2 map - at load, or in a level file until the builder goes -
 	as the network identity and compatibility name it (h2_level_network_identity,
 	h2_level_network_compat) in place of the builders' versions, which go with
 	the builder. Bump it when what the make gives a game that plays changes
 	(what two machines in one game must share) */
-	/* (2, h2-r5: builder 320 (round 4) gives an instance definition placed
+	/* (2: builder 320 gives an instance definition placed
 	both upside down and not a second scenery - more tags, every Halo 2
-	level, multiplayer too: a round-4 build and one before it made the same
+	level, multiplayer too: a 320 build and one before it made the same
 	level differently while naming it compatible) */
 	H2_MAKE_VERSION = 2,
 	H2_LEVEL_HEADER_LIBRARY_IDENTITY = 0x738,
@@ -122,12 +122,12 @@ enum h2_level_part
 	_h2_level_part_world = 1,      /* the .map: H2_LEVEL_BUILDER_VERSION */
 	_h2_level_part_menu,           /* .h2menu/.h2art: H2_MENU_FILE_VERSION */
 	_h2_level_part_hud,            /* .h2hud: H2_HUD_FILE_VERSION (made with the world) */
-	_h2_level_part_library,        /* the shared library (feat/h2-globals-direct): its version */
-	_h2_level_part_build_switches, /* (h2-r5) the build-time test switches it was made with (h2_level_build_switches), when any */
+	_h2_level_part_library,        /* the shared library: its version */
+	_h2_level_part_build_switches, /* the build-time test switches it was made with (h2_level_build_switches), when any */
 	NUMBER_OF_H2_LEVEL_PARTS
 };
 
-/* (h2-r5) the build-time test switches set, as bits (h2_level.c) */
+/* the build-time test switches set, as bits (h2_level.c) */
 unsigned long h2_level_build_switches(void);
 
 /* a made level's header: what `part` was made at (its table's), 0 if not said */
@@ -293,12 +293,12 @@ and info (struct scene_pack_info *); FALSE (logged) if not */
 struct scene_pack_info;
 boolean h2_level_kit_pack_open(struct scene_pack_info *info, FILE **file);
 
-/* ---------- a level with no file (HALO_H2_DIRECT: DESIGN.md) */
+/* ---------- a level with no file (HALO_H2_DIRECT) */
 
 /* whether a Halo 2 level is made as it loads, with no level file */
 boolean h2_level_direct_enabled(void);
 
-/* (piece H) a Halo 2 level's load in steps, for its log and its loading
+/* a Halo 2 level's load in steps, for its log and its loading
 screen: h2_load_step(NULL) as the level's tags begin ("" another map's: no
 steps), then h2_load_step(what)
 after each step - its time logged ("h2 load: <what> <ms>"), and a frame of

@@ -4,7 +4,7 @@ H2_STATE_TRACE.C
 port: a per-tick state trace of a Halo 2 / Halo 3 mode game (verification,
 tests only), in the plain CSV format that the replay check
 (scripts/verify/replay_check.sh) and the emulator traces (xemu / Xenia
-memory reads, written by the gameplay rounds' tools) share, so that two runs
+memory reads, written by the trace tools) share, so that two runs
 of this build, or this build and the original game in an emulator, can be
 set side by side tick by tick (tools/state_trace_diff.py; the format is
 documented there and in docs/verify/state_trace.md).
@@ -15,7 +15,7 @@ HALO_STATE_TRACE_LABEL=<s>   a "# label=" line (the harness's name for the run)
 HALO_STATE_TRACE_OBJECTS=<file>  also every object, a row each tick (finding which object a
                              digest difference comes from): tick,object,tag,parent,x,y,z,
                              vx,vy,vz,body,shield,yaw,pitch,roll (the same CSV rules; "object" keys the rows;
-                             vehphys1: yaw/pitch/roll radians, roll = left side up)
+                             yaw/pitch/roll radians, roll = left side up)
 HALO_STATE_TRACE_ACTORS=<file>   also every AI actor, a row each tick. Halo 3 levels (with
                              HALO_STATE_TRACE; AI behaviour against an emulator's: docs/verify.md
                              "actors table"): tick,actor,unit,char,team,x,y,z,body,shield,dead,
@@ -23,7 +23,7 @@ HALO_STATE_TRACE_ACTORS=<file>   also every AI actor, a row each tick. Halo 3 le
                              berserk,vehicle,seat ("actor" keys the rows). Halo 2 levels (works
                              without HALO_STATE_TRACE): tick,actor,character,squad,team,x,y,z,
                              speed,status,beh,action,target,distance,body,shield,fire,unit,crouch -
-                             status on the spec's 0..9 scale, beh the spec's behaviour name
+                             status on the Halo 2 AI's 0..9 scale, beh its behaviour name
                              (h2_ai_spec.inc). The header is written with the first row, once
                              the game (and so the table's kind) is known
 HALO_STATE_TRACE_EVENTS=<file>   (Halo 2 levels) events as they happen:
@@ -120,7 +120,7 @@ static void state_trace_open(
 	if (state_trace_globals.read)
 		return;
 	state_trace_globals.read = TRUE;
-	/* (the actors and events tables work without HALO_STATE_TRACE: the Halo 2 AI spec's
+	/* (the actors and events tables work without HALO_STATE_TRACE: the Halo 2 AI's
 	traces; the actors' header comes with the first row, state_trace_actors_header) */
 	path = getenv("HALO_STATE_TRACE_ACTORS");
 	if (path && path[0])
@@ -198,7 +198,7 @@ void h2_state_trace_event(
 }
 
 /* (HALO_STATE_TRACE_ACTORS) the table's header, with its first row: Halo 3's columns
-or the Halo 2 AI spec's, by the game being played */
+or the Halo 2 AI's, by the game being played */
 static void state_trace_actors_header(
 	void)
 {
@@ -384,7 +384,7 @@ void h2_state_trace_tick(
 				char const *name = tag_get_name(object->definition_index);
 				char const *slash = name ? strrchr(name, '\\') : NULL;
 
-				/* (vehphys1: the orientation too - yaw of the forward vector, pitch (nose up +), roll (the left vector's
+				/* (the orientation too - yaw of the forward vector, pitch (nose up +), roll (the left vector's
 				height over the up vector's: left side up +), radians - so a vehicle's slide and body roll can be read) */
 				real_vector3d const *fv = &object->object.forward, *uv = &object->object.up;
 				real_vector3d lv;
