@@ -155,6 +155,11 @@ def main():
     parser.add_argument("--halo-maps", required=True, help="Halo 1's maps folder (bloodgulch.map at least)")
     parser.add_argument("--map", help="the server's map (default zanzibar; riverworld with --title 3)")
     parser.add_argument("--gametype", default="slayer")
+    parser.add_argument("--playlist", help="the server's playlist instead of --map/--gametype: entries \"map game "
+                        "type\" separated by commas, played in turn (\"riverworld slayer,cyberdyne slayer,construct ctf\"), "
+                        "or the path of a playlist file")
+    parser.add_argument("--gametype-file", action="append", help="a game type file (name.toml) for the server's "
+                        "admin/gametypes, which a playlist entry can name (a short time_limit, say); repeatable")
     parser.add_argument("--clients", type=int, default=2)
     parser.add_argument("--seconds", type=float, default=180.0, help="how long the match runs once the clients start")
     parser.add_argument("--server-start", type=float, default=25.0, help="seconds the server gets to load first")
@@ -212,7 +217,18 @@ def main():
     common = pairs(args.env)
     server_folder = work / "server"
     playlist = f"h{args.title}.txt"
-    server_data = data_folder(server_folder, args.halo_maps, title_maps, (playlist, f"{args.map} {args.gametype}\n"))
+    if args.playlist and Path(args.playlist).is_file():
+        entries = Path(args.playlist).read_text()
+    elif args.playlist:
+        entries = "".join(f"{entry.strip()}\n" for entry in args.playlist.split(",") if entry.strip())
+    else:
+        entries = f"{args.map} {args.gametype}\n"
+    server_data = data_folder(server_folder, args.halo_maps, title_maps, (playlist, entries))
+    if args.gametype_file:
+        gametypes = server_data / "admin" / "gametypes"
+        gametypes.mkdir(parents=True, exist_ok=True)
+        for file in args.gametype_file:
+            (gametypes / Path(file).name).write_text(Path(file).read_text())
     server_env = environment(server_folder, server_data, "gl", {
         **common,
         "HALO_DEDICATED": f"playlists/{playlist}",
@@ -227,7 +243,8 @@ def main():
     }, pack)
     with open(server_folder / "out.log", "w") as log:
         processes.append(subprocess.Popen([game], cwd=server_folder, env=server_env, stdout=log, stderr=subprocess.STDOUT))
-    print(f"server: pid {processes[-1].pid}, {args.map} {args.gametype}; logs in {server_folder}", flush=True)
+    print(f"server: pid {processes[-1].pid}, {' / '.join(entries.split(chr(10))[:-1])}; logs in {server_folder}",
+          flush=True)
     time.sleep(args.server_start)
 
     for number, address in enumerate(addresses, 1):
