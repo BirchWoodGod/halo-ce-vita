@@ -344,7 +344,8 @@ boolean h2_gestalt_playback(
 #define FLOAT_AT(offset) (u.bits = le32(p + (offset)), u.value)
 	playback->minimum_distance = FLOAT_AT(0);
 	playback->maximum_distance = FLOAT_AT(4);
-	playback->skip_fraction = FLOAT_AT(12);
+	/* (+12 is the maximum bend a second, an engine's pitch) */
+	playback->skip_fraction = FLOAT_AT(8);
 	playback->gain_db = FLOAT_AT(16);
 	playback->gain_variance_db = FLOAT_AT(20);
 #undef FLOAT_AT
@@ -408,12 +409,15 @@ boolean h2_gestalt_permutation(
 		/* (its Xbox ADPCM bytes: 36 a mono block of 64 frames, 72 a stereo
 		one's - either way 128 bytes of 16-bit PCM for each 36) */
 		permutation->name = (unsigned long)(unsigned short)le16s(p);
+		/* (its gain, dB, added to the sound's as it plays) */
+		permutation->gain_db = (float)(signed char)p[4];
 		permutation->decoded_bytes = le32(p + 8) / XBOX_ADPCM_MONO_BLOCK_BYTES * XBOX_ADPCM_BLOCK_FRAMES * 2;
 		permutation->first_chunk = le16s(p + 12);
 		permutation->chunk_count = le16s(p + 14);
 		return TRUE;
 	}
 	permutation->name = le32(p);
+	permutation->gain_db = 0.f;
 	/* (the per-language records: 9 of 8 bytes) */
 	record = (unsigned char const *)h2_cache_at(gestalt->cache, le32(p + 12) + (unsigned long)language * LANGUAGE_RECORD_BYTES,
 		LANGUAGE_RECORD_BYTES);

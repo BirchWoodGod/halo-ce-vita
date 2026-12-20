@@ -352,6 +352,8 @@ struct pending_permutation
 	pending one before it) and its place in the range */
 	uint16_t link;
 	uint16_t place;
+	/* (the Xbox's) the permutation's own gain, dB */
+	float gain_db;
 };
 
 struct pending_sound
@@ -4079,6 +4081,7 @@ void h2_sounds_map_loaded(
 					continue;
 				}
 				pending_permutations[pending_permutation_count].source = (uint32_t)source;
+				pending_permutations[pending_permutation_count].gain_db = candidates[chosen].permutation.gain_db;
 				snprintf(pending_permutations[pending_permutation_count].name, sizeof(pending_permutations[0].name), "%s",
 					length > 28 ? bare_name + length - 28 : bare_name);
 				pending_permutation_count++;
@@ -4219,6 +4222,7 @@ void h2_sounds_map_loaded(
 			{
 				pending_permutations[pending_permutation_count].source = (uint32_t)(source + link);
 				pending_permutations[pending_permutation_count].link = (uint16_t)link;
+				pending_permutations[pending_permutation_count].gain_db = candidates[c].permutation.gain_db;
 				if (row->kind == ROW_VESSEL || row->kind == ROW_MUSIC)
 				{
 					char const *bare_name = bare(row->h2);
@@ -4400,7 +4404,10 @@ void h2_sounds_map_loaded(
 				memset(permutation->name, 0, sizeof(permutation->name));
 				strncpy(permutation->name, q->name, sizeof(permutation->name) - 1);
 				permutation->skip_fraction = 0.f;
-				permutation->gain = 1.f;
+				/* (its own gain, added to the sound's as the Xbox's Halo 2 adds
+				it; HALO_H2_SOUND_PERMUTATION_GAIN=0 leaves it out) */
+				permutation->gain = setting("HALO_H2_SOUND_PERMUTATION_GAIN", 1) && q->gain_db >= -64.f && q->gain_db <= 12.f ?
+					db_to_gain(q->gain_db) : 1.f;
 				permutation->compression = H2_SOUND_PERMUTATION_COMPRESSION;
 				/* (a chain's: its next link) */
 				permutation->next_permutation_index = j + 1 < p->permutation_count && q[1].link ? (short)q[1].place : NONE;
@@ -4504,6 +4511,15 @@ void h2_sounds_map_loaded(
 					d->skip_fraction = pb->skip_fraction > 0.f && pb->skip_fraction < 1.f ? pb->skip_fraction : 0.f;
 					d->zero_skip_fraction_modifier = 1.f;
 					d->one_skip_fraction_modifier = 1.f;
+					/* (the chance it is skipped: its playback record's skip
+					fraction times its scale's skip bounds, picked by its scale,
+					as the Xbox's Halo 2 has it) */
+					if (p->have_scale && p->scale.skip_lower >= 0.f && p->scale.skip_lower <= 1.f && p->scale.skip_upper >= 0.f &&
+						p->scale.skip_upper <= 1.f)
+					{
+						d->zero_skip_fraction_modifier = p->scale.skip_lower;
+						d->one_skip_fraction_modifier = p->scale.skip_upper;
+					}
 					if (pb->pitch_lower_cents || pb->pitch_upper_cents)
 					{
 						d->random_pitch_bounds.lower = cents_to_ratio(pb->pitch_lower_cents);
@@ -4530,6 +4546,19 @@ void h2_sounds_map_loaded(
 						p->have_scale ? p->scale.gain_lower_db : 0.f, p->have_scale ? p->scale.gain_upper_db : 0.f,
 						d->skip_fraction, p->have_scale ? p->scale.skip_lower : 0.f, p->have_scale ? p->scale.skip_upper : 0.f,
 						d->random_pitch_bounds.lower, d->random_pitch_bounds.upper, d->longest_permutation_length);
+				{
+					float low = 0.f, high = 0.f;
+
+					for (j = 0; j < p->permutation_count; j++)
+					{
+						float g = pending_permutations[p->permutation_first + j].gain_db;
+
+						low = j == 0 || g < low ? g : low;
+						high = j == 0 || g > high ? g : high;
+					}
+					if (low != 0.f || high != 0.f)
+						platform_log("h2 sound: %s: its permutations' own gains %.0f..%.0f dB", tag_get_name(p->tag_index), low, high);
+				}
 			}
 		}
 	}
@@ -5693,7 +5722,7 @@ long h2_sound_voice_play(
 			memset(p->name, 0, sizeof(p->name));
 			strncpy(p->name, length > 28 ? bare_name + length - 28 : bare_name, sizeof(p->name) - 1);
 			p->skip_fraction = 0.f;
-			p->gain = 1.f;
+			p->gain = permutation.gain_db >= -64.f && permutation.gain_db <= 12.f ? db_to_gain(permutation.gain_db) : 1.f;
 			p->compression = H2_SOUND_PERMUTATION_COMPRESSION;
 			p->next_permutation_index = NONE;
 			p->sample_buffer_size = made[0].adpcm_bytes;

@@ -117,6 +117,8 @@ struct h2_snd_permutation
 {
 	unsigned long name;
 	unsigned long decoded_bytes;
+	/* (the Xbox's: its gain in dB, added to the sound's; 0 for MCC's) */
+	float gain_db;
 	short first_chunk;
 	short chunk_count;
 };
