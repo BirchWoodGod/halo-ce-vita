@@ -110,6 +110,14 @@ struct h2_snd_range
 {
 	short first_permutation;
 	short permutation_count;
+	/* (the Xbox's: its pitch parameters, cents - the pitch it was recorded
+	at, and the pitches it plays for: a sound plays in the first of its
+	ranges whose pitch bounds hold its pitch, at its pitch less the range's
+	natural one; have_pitch FALSE for MCC's) */
+	boolean have_pitch;
+	short natural_pitch_cents;
+	short bend_lower_cents, bend_upper_cents;
+	short pitch_lower_cents, pitch_upper_cents;
 };
 
 /* a permutation, for the language asked */
@@ -117,6 +125,8 @@ struct h2_snd_permutation
 {
 	unsigned long name;
 	unsigned long decoded_bytes;
+	/* (the Xbox's: its gain in dB, added to the sound's; 0 for MCC's) */
+	float gain_db;
 	short first_chunk;
 	short chunk_count;
 };

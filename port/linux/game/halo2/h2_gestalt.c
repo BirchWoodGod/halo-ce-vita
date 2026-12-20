@@ -57,6 +57,8 @@ enum
 	XBOX_GESTALT_BLOCKS = 11,
 	XBOX_PLAYBACK_BLOCK = 0,
 	XBOX_SCALE_BLOCK = 1,
+	XBOX_PITCH_PARAMETERS_BLOCK = 3,
+	PITCH_PARAMETERS_BYTES = 10,
 	XBOX_RANGE_BLOCK = 4,
 	XBOX_PERMUTATION_BLOCK = 5,
 	XBOX_CHUNK_BLOCK = 8,
@@ -344,7 +346,8 @@ boolean h2_gestalt_playback(
 #define FLOAT_AT(offset) (u.bits = le32(p + (offset)), u.value)
 	playback->minimum_distance = FLOAT_AT(0);
 	playback->maximum_distance = FLOAT_AT(4);
-	playback->skip_fraction = FLOAT_AT(12);
+	/* (+12 is the maximum bend a second, an engine's pitch) */
+	playback->skip_fraction = FLOAT_AT(8);
 	playback->gain_db = FLOAT_AT(16);
 	playback->gain_variance_db = FLOAT_AT(20);
 #undef FLOAT_AT
@@ -389,6 +392,23 @@ boolean h2_gestalt_range(
 		return FALSE;
 	range->first_permutation = le16s(p + 8);
 	range->permutation_count = le16s(p + 10);
+	range->have_pitch = FALSE;
+	if (gestalt->is_xbox)
+	{
+		/* (+2: its record in the pitch range parameters, 10 bytes: the
+		natural pitch, the bend bounds and the pitch bounds) */
+		unsigned char const *q = element(gestalt, XBOX_PITCH_PARAMETERS_BLOCK, le16s(p + 2), PITCH_PARAMETERS_BYTES);
+
+		if (q)
+		{
+			range->have_pitch = TRUE;
+			range->natural_pitch_cents = le16s(q);
+			range->bend_lower_cents = le16s(q + 2);
+			range->bend_upper_cents = le16s(q + 4);
+			range->pitch_lower_cents = le16s(q + 6);
+			range->pitch_upper_cents = le16s(q + 8);
+		}
+	}
 	return TRUE;
 }
 
@@ -408,12 +428,15 @@ boolean h2_gestalt_permutation(
 		/* (its Xbox ADPCM bytes: 36 a mono block of 64 frames, 72 a stereo
 		one's - either way 128 bytes of 16-bit PCM for each 36) */
 		permutation->name = (unsigned long)(unsigned short)le16s(p);
+		/* (its gain, dB, added to the sound's as it plays) */
+		permutation->gain_db = (float)(signed char)p[4];
 		permutation->decoded_bytes = le32(p + 8) / XBOX_ADPCM_MONO_BLOCK_BYTES * XBOX_ADPCM_BLOCK_FRAMES * 2;
 		permutation->first_chunk = le16s(p + 12);
 		permutation->chunk_count = le16s(p + 14);
 		return TRUE;
 	}
 	permutation->name = le32(p);
+	permutation->gain_db = 0.f;
 	/* (the per-language records: 9 of 8 bytes) */
 	record = (unsigned char const *)h2_cache_at(gestalt->cache, le32(p + 12) + (unsigned long)language * LANGUAGE_RECORD_BYTES,
 		LANGUAGE_RECORD_BYTES);
