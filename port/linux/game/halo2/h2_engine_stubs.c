@@ -214,9 +214,6 @@ void tag_validate_pack_allow_structure(boolean allowed)
 /* (source/sound/sound_manager.c) */
 long sound_steal_fade_milliseconds;
 
-/* (source/sound/sound_manager.c) */
-boolean sound_distance_falloff_halo2;
-
 /* (source/cache/xbox_sound_cache.c) */
 boolean sound_cache_sound_in_use(struct sound_permutation *sound)
 {
@@ -405,9 +402,6 @@ size_t fsb_celt_decoder_bytes(int channels)
 }
 
 /* (emblem_net_player: h2_emblem_net.c, menu round 4) */
-
-/* (port/linux/src/dsound_sdl.c) */
-int dsound_sdl_falloff_halo2;
 
 /* (port/linux/game/custom_edition_geometry.c) */
 void custom_edition_part_palette_add(struct vertex_buffer const *vertex_buffer, byte const *nodes, short node_count)

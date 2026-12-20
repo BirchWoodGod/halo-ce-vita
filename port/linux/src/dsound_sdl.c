@@ -610,11 +610,34 @@ static float dot3(const float *a, const float *b)
 /* DirectSound's inverse distance law, held beyond the maximum distance. The
 game sets a voice's maximum distance before its minimum, so the maximum can
 be under the minimum for a moment: it is held at the minimum */
+#ifdef HALO_HALO2
+/* (port, Halo 2 mode: set while a Halo 2 level's sounds are loaded
+(h2_sound.c). The Xbox's Halo 2 sets DirectSound's rolloff to nothing and
+works out a sound's distance gain itself: inverse distance from the
+minimum distance, times a linear fade from 1 at the minimum to silence at
+the maximum (the game gives each voice its sound's maximum distance then,
+sound_manager.c) */
+int dsound_sdl_falloff_halo2;
+#endif
+
 static float distance_attenuation(const struct sdl_stream *stream, float distance, float rolloff_factor)
 {
 	float minimum = stream->minimum_distance;
 	float maximum = stream->maximum_distance > minimum ? stream->maximum_distance : minimum;
 
+#ifdef HALO_HALO2
+	if (dsound_sdl_falloff_halo2 && minimum > 0.0f && maximum > minimum && maximum < 1.0e6f)
+	{
+		float fade;
+
+		if (distance <= minimum)
+			return 1.0f;
+		if (distance >= maximum)
+			return 0.0f;
+		fade = (maximum - distance) / (maximum - minimum);
+		return minimum / distance * fade;
+	}
+#endif
 	if (minimum <= 0.0f || distance <= minimum)
 		return 1.0f;
 	if (distance > maximum)

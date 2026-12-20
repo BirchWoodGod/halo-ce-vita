@@ -759,6 +759,13 @@ static struct sound_manager_globals sound_manager_globals = { 0 };
 boolean debug_sound;
 boolean debug_sound_channels;
 
+#ifdef HALO_HALO2
+/* (port, Halo 2 mode: set while a Halo 2 level's sounds are loaded
+(h2_sound.c): a sound's channel is given the sound's maximum distance, for
+Halo 2's distance falloff (dsound_sdl.c), not Halo 1's none) */
+boolean sound_distance_falloff_halo2;
+#endif
+
 /* ---------- public code */
 
 boolean sound_valid_for_channel(
@@ -2475,6 +2482,13 @@ static void update_channel_for_impulse_sound(
 		properties.minimum_distance = sound_definition_get_minimum_distance(
 			sound->definition_index);
 		properties.maximum_distance = FLT_MAX;
+#ifdef HALO_HALO2
+		if (sound_distance_falloff_halo2)
+		{
+			properties.maximum_distance = sound_definition_get_maximum_distance(
+				sound->definition_index);
+		}
+#endif
 		properties.cone_inside_angle = definition->inner_cone_angle;
 		properties.cone_outside_angle = definition->outer_cone_angle;
 		properties.cone_outside_gain = definition->outer_cone_gain;
@@ -3102,6 +3116,13 @@ static void update_channel_for_looping_sound(
 	properties.minimum_distance = sound_definition_get_minimum_distance(
 		sound->definition_index);
 	properties.maximum_distance = FLT_MAX;
+#ifdef HALO_HALO2
+	if (sound_distance_falloff_halo2)
+	{
+		properties.maximum_distance = sound_definition_get_maximum_distance(
+			sound->definition_index);
+	}
+#endif
 	properties.cone_inside_angle = definition->inner_cone_angle;
 	properties.cone_outside_angle = definition->outer_cone_angle;
 	properties.cone_outside_gain = definition->outer_cone_gain;
