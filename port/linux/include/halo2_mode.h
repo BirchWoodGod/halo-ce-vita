@@ -83,7 +83,8 @@ level */
 boolean halo2_mode_multiplayer_map(char const *map_name);
 /* (titles.c) the title whose maps include map_name, as a closed game of
 another title names it: 2 (Halo 2) when this build has Halo 2 mode and the
-player's Halo 2 files have it as a multiplayer map, else 0 */
+player's Halo 2 files have it as a multiplayer map; to a copy in Halo 3 mode,
+3 (Halo 3) when its Halo 3 files have it as one; else 0 */
 int halo2_mode_title_of_map(char const *map_name);
 /* (titles.c) whether this copy can play a game of title (2: Halo 2, with
 this build's Halo 2 mode and the player's files here) */
