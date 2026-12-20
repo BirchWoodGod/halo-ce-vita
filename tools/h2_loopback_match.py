@@ -29,9 +29,9 @@ Clients use the windowed game (--renderer gl) unless --null-clients.
 
 Addresses: the server's game listens at UDP/TCP 5150 (5160 for Delta), so
 only one match runs on a machine at a time (wrap the command
-in lockf/flock on a shared lock file if others test there too). Clients use
-127.0.0.<10 + n> on Linux (the whole 127/8 is loopback) and 127.0.0.1 on
-macOS, where the server tells them apart by their ports (a server takes one
+in lockf/flock on a shared lock file if others test there too). On Linux the
+server is at 127.0.0.2 and clients use 127.0.0.<10 + n> (the whole 127/8 is
+loopback); on macOS all use 127.0.0.1, where the server tells them apart by their ports (a server takes one
 machine per address from elsewhere, but any number from loopback). Nothing
 listens beyond loopback.
 
@@ -184,7 +184,10 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     game = str(Path(args.game).resolve())
     addresses = client_addresses(args.clients)
-    server_address = "127.0.0.1"
+    # (Linux: the server on an address of its own, 127.0.0.2: a client's
+    # 127.0.0.1 is its own network.address - xnet.c -, so a server there
+    # was joined as the client itself and refused; macOS: 127.0.0.1)
+    server_address = "127.0.0.2" if platform.system() == "Linux" else "127.0.0.1"
     processes = []
 
     def stop(*_):
