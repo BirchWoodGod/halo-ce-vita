@@ -158,10 +158,10 @@ static void spec_switches(void)
 	/* (h2-build5: spec h2/vehicles.md V-1f, the spec writer's round 4 - the caps scale with the stick) */
 	sw.stick = spec_switch("VEHICLE_STICK", 1);
 	sw.deaths = spec_switch("DEATHS", 1);
-	/* (h2-build5: OFF by default, opt-in - the Banshee's canopy / hatches (not a measured rule), and VBO-1 / VBO-2 of
-	h2_vehicle_boost.c, the brake-light and headlight rules marked as taken from decompilations: the owner's rule keeps
-	decompilation-derived code opt-in) */
-	sw.hatch = spec_switch("VEHICLE_HATCH", 0);
+	/* (the Banshee's canopy, the Scorpion's and Spectre's hatches: on by default - the canopy shut while a pilot
+	sits, open while one gets in or out and while it is empty, as Halo 2 plays them; HALO_H2_SPEC_VEHICLE_HATCH=0: the
+	canopy held open. VBO-1 / VBO-2 of h2_vehicle_boost.c, the brake-light and headlight rules, stay opt-in) */
+	sw.hatch = spec_switch("VEHICLE_HATCH", 1);
 	sw.vbo = getenv("HALO_H2_VBO_DECOMP") && atoi(getenv("HALO_H2_VBO_DECOMP"));
 	/* (HALO_H2_SPEC_ACTION_REMOTE=0: the action delay for this machine's own players only) */
 	sw.action_remote = spec_switch("ACTION_REMOTE", 1);
@@ -358,10 +358,9 @@ void h2_spec_player_move(long biped_index, real crouch, real run_sideways_speed,
 /* (units.c, each unit's update, before its controls are used) Halo 2's boost (h2_vehicle_boost.c: the rise,
 peak, fall and dead time of a vehicle that has one, and its sound) - written for Project Ark's units.c and never
 called in this engine before: held, the driver's crouch (BOOST_LT: his left trigger) and the stick forward.
-h2-build5 (audit M-3 / M-4): only the boost power runs by default, and only for a player's driving (spec
-h2/vehicles.md V-3 measures a player holding LT; it says nothing of AI drivers boosting); the hatch / canopy
-(HALO_H2_SPEC_VEHICLE_HATCH=1) and the brake-tick rule VBO-1 (HALO_H2_VBO_DECOMP=1: taken from decompilations)
-are opt-in */
+h2-build5 (audit M-3 / M-4): the boost power for a player's driving only (spec h2/vehicles.md V-3 measures a
+player holding LT; it says nothing of AI drivers boosting); the hatch / canopy on by default
+(HALO_H2_SPEC_VEHICLE_HATCH=0: held open); the brake-tick rule VBO-1 opt-in (HALO_H2_VBO_DECOMP=1) */
 void h2_spec_vehicle_unit_update(long unit_index)
 {
 	void h2_vehicle_boost_update_parts(long unit_index, unsigned long parts);
