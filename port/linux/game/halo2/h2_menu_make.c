@@ -1948,8 +1948,11 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 		screen->item_count++;
 	}
 	/* (menu round 1, the Xbox's files: its own items, then its lists in the
-	retail game's order - an item the order does not name left out) */
-	if (h2_map_source_layout(cache)->menu_units >= 2)
+	retail game's order - an item the order does not name left out. MCC's
+	files: APPEARANCE's rows too - its screen has their words under the
+	same names but no list of them, MCC drawing that screen its own way -
+	so EDIT PLAYER's Appearance opens the same screen on both) */
+	if (h2_map_source_layout(cache)->menu_units >= 2 || index == H2_MENU_SCREEN_APPEARANCE)
 	{
 		for (k = 0; k < (long)NUMBEROF(h2m_xbox_items) && screen->item_count < H2_MENU_MAXIMUM_ITEMS; k++)
 		{

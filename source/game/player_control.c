@@ -686,6 +686,7 @@ static boolean player_control_port_menu_has_controller(
 			return TRUE;
 	}
 #endif
+	HALO2({ extern boolean h2_menu_pause_has_controller(short); /* port: a Halo 2 level's pause has the first controller (h2_menu.c) */ if (h2_menu_pause_has_controller(gamepad_index)) return TRUE; })
 	return gamepad_index >= 0 && gamepad_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS &&
 		ui_widgets_active_for_local_player(gamepad_index);
 }
