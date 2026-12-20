@@ -5998,18 +5998,24 @@ static void object_compute_change_colors(
 				struct object_change_color_definition);
 
 			/* port: MCC signed RGB functions are clamped below, after darkening. */
-			HALO2({ real h2_value = change_color->scaled_by ? OBJECT_INCOMING_FUNCTION_GET_VALUE(object, change_color->scaled_by) : 0.f; static int h2_said; if ((h2_value < 0.f || h2_value > 1.f) && h2_said++ < 8) error(_error_silent, "h2 change color: %s's change color %d scaled by function %d, %f", tag_get_name(object->definition_index), cc_index, change_color->scaled_by, h2_value); })
+			real change_color_value = change_color->scaled_by ?
+				OBJECT_INCOMING_FUNCTION_GET_VALUE(object, change_color->scaled_by) : 0.f;
+
 			if (change_color->scaled_by && !mcc_object_color_extrapolate(
 				&object->object.outgoing_change_colors[cc_index], change_color->scale_flags,
 				&change_color->color_lower_bound, &change_color->color_upper_bound,
-				OBJECT_INCOMING_FUNCTION_GET_VALUE(object, change_color->scaled_by)))
+				change_color_value))
 			{
+				/* port: Halo 2 mode: a function value outside 0..1 here (a
+				fusion coil's as it blows up, -18) is held to it, as the
+				Xbox's release build, with no assert, kept the color sane */
+				HALO2({ static int h2_said; if ((change_color_value < 0.f || change_color_value > 1.f) && h2_said++ < 8) error(_error_silent, "h2 change color: %s's change color %d scaled by function %d, %f: held to 0..1", tag_get_name(object->definition_index), cc_index, change_color->scaled_by, change_color_value); change_color_value = change_color_value < 0.f ? 0.f : change_color_value > 1.f ? 1.f : change_color_value; })
 				rgb_colors_interpolate(
 					&object->object.outgoing_change_colors[cc_index],
 					change_color->scale_flags,
 					&change_color->color_lower_bound,
 					&change_color->color_upper_bound,
-					OBJECT_INCOMING_FUNCTION_GET_VALUE(object, change_color->scaled_by));
+					change_color_value);
 			}
 
 			if (change_color->darken_by)

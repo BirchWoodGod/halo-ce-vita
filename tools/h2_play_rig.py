@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""A Halo 2 mode server to play on, on this computer: a headless server on
-this computer's own network address, a few bots that join it and fight, and
-your own windowed copy of the game that joins it. Builds nothing.
+"""A Halo 2 mode server to play on, on this computer: a headless server, a
+few bots that join it and fight, and your own windowed copy of the game that
+joins it. Builds nothing.
 
     python3 tools/h2_play_rig.py --game build/macos/ChupathingyCE.app/Contents/MacOS/chupathingy \\
         --h2-maps ~/mcc/halo2/h2_maps_win64_dx11 --halo-maps ~/halo/maps --bots 2
 
 Nothing is announced anywhere: the server and every copy run with internet
 play off (no game list, no Delta, no site, no brokers), and system link
-announcements go to loopback alone. Another computer on the same network
-joins by the address printed at the start (Direct IP). The maps are read
-where they are (the copies' data folders link to them).
+announcements go to loopback alone. The maps are read where they are (the
+copies' data folders link to them).
+
+The server is on 127.0.0.1, for the copies on this computer. With --lan it
+is on this computer's network address instead, so another computer on the
+same network joins it (Direct IP, the address printed at the start); then
+one copy on this computer can join too, not more (the copies here hear the
+server's announcements on one port of 127.0.0.1, which only one of them
+gets), so --lan has no bots.
 
 Every copy gets its own folder under --work (HOME, saves, logs, data). The
 session holds the lock file (--lock) from start to end, so tests that take
@@ -53,7 +59,10 @@ def offline(env):
         "HALO_NET_ONLINE": "false",
         "HALO_NET_LIST_GAMES": "false",
         "HALO_DEDICATED_PUBLIC": "false",
-        "HALO_NET_BROWSER": "http://127.0.0.1:9",
+        # (no list server at all: nor the legacy table fetched from it or
+        # GitHub, so every copy keeps its built-in network version, the same
+        # for all, and joins as soon as it starts)
+        "HALO_NET_BROWSER": "",
         "HALO_NET_STUN": "127.0.0.1:9",
     })
     return env
@@ -67,7 +76,9 @@ def main():
     parser.add_argument("--maps", default="zanzibar lockout", help="the server's rotation, Slayer on each")
     parser.add_argument("--gametype", default="slayer")
     parser.add_argument("--bots", type=int, default=2, help="bot clients that join and fight (0 to 3)")
-    parser.add_argument("--address", default="", help="the server's address (default: this computer's own)")
+    parser.add_argument("--lan", action="store_true",
+                        help="the server on this computer's network address, for another computer (no bots)")
+    parser.add_argument("--address", default="", help="with --lan, the address (default: this computer's own)")
     parser.add_argument("--no-player", action="store_true", help="no window of yours: the server and bots alone")
     parser.add_argument("--seconds", type=float, default=180.0, help="with --no-player, how long it runs")
     parser.add_argument("--work", default=str(Path.home() / "h2-play-rig"), help="the session's folder (made)")
@@ -78,11 +89,11 @@ def main():
     work = Path(args.work).resolve()
     work.mkdir(parents=True, exist_ok=True)
     game = str(Path(args.game).resolve())
-    address = args.address or lan_address()
+    address = (args.address or lan_address()) if args.lan else "127.0.0.1"
     if not address:
         print("no network address found: give --address", file=sys.stderr)
         return 1
-    bots = max(0, min(3, args.bots))
+    bots = 0 if args.lan else max(0, min(3, args.bots))
 
     lock = None
     if args.lock:
@@ -116,6 +127,10 @@ def main():
         "HALO_DEDICATED": "playlists/h2.txt",
         "HALO_DEDICATED_CONSOLE": "false",
         "HALO_DEDICATED_NAME": "Halo 2 rig",
+        # (the game starts with the first copy, and the others join it
+        # one at a time: copies on one computer share 127.0.0.1, and the
+        # server tells their game traffic apart by port only once each has
+        # played a few ticks alone, network_server_manager.c)
         "HALO_DEDICATED_MINIMUM_PLAYERS": "1",
         "HALO_NULL_RENDERER": "true",
         "HALO_NETWORK_TEST": "watch",
@@ -141,15 +156,35 @@ def main():
             processes.append(subprocess.Popen([game], cwd=folder, env=env, stdout=log, stderr=subprocess.STDOUT))
         print(f"{name}: pid {processes[-1].pid}; log {folder}/out.log", flush=True)
 
+    def playing(folder, seconds=120.0):
+        """waits until the copy's network test logs its game ticks, a few of
+        them (or seconds pass)"""
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            try:
+                if (folder / "out.log").read_text(errors="replace").count("network test: tick") >= 3:
+                    return True
+            except OSError:
+                pass
+            time.sleep(1)
+        print(f"{folder.name}: not playing yet; going on", flush=True)
+        return False
+
     for number in range(1, bots + 1):
         client(f"bot-{number}", {
             "HALO_NETWORK_TEST": "join",
+            # (asked at its address: copies on one computer share the port
+            # the server's announcements reach)
+            "HALO_NETWORK_TEST_ADDRESS": address,
             "HALO_TEST_INPUT": f"bot:{39 + 2 * number}",
             "HALO_NETWORK_TEST_SHOOT": "2",
-            "HALO_NETWORK_TEST_NAME": f"Bot {number}",
+            # (names with "bot" in them are a dedicated server's reserved names)
+            "HALO_NETWORK_TEST_NAME": ["Johnson", "Keyes", "Miranda"][number - 1],
             "HALO_HIDDEN_WINDOW": "true",
         })
-        time.sleep(8)
+        # (the next joins once this one plays: its port is then the
+        # server's, and a second copy of 127.0.0.1 can't take it)
+        playing(work / f"bot-{number}")
 
     player = None
     if not args.no_player:
@@ -159,11 +194,11 @@ def main():
     pids = " ".join(str(process.pid) for process in processes)
     print(f"""
 Halo 2 rig running.
-  Server: {address} (this computer's network address), {args.maps}, {args.gametype}.
+  Server: {address}{" (this computer's network address)" if args.lan else ""}, {args.maps}, {args.gametype}.
   Bots: {bots}.{'' if args.no_player else '''
   Your window joins the server by itself. If it doesn't, open
   Multiplayer > System Link > Direct IP and type ''' + address + '.'}
-  Another computer on this network: Direct IP {address}.
+{"  Another computer on this network: Direct IP " + address + "." if args.lan else "  (Another computer joins with --lan instead.)"}
   Nothing is listed online; the maps are read where they are.
 Stop: Ctrl-C here{'' if args.no_player else ', or quit your game'}; or kill {pids}.
 Logs: {work}/*/out.log

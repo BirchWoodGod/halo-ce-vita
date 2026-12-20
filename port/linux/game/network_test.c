@@ -26,7 +26,9 @@ Automated system link sessions for testing the netcode without the menus
   connections): no other machine joins it, and nothing else about the test
   changes (the map, the variant, controller 1's player, the start);
 - "join" searches for games and joins the first it finds, as picking it in
-  the system link list does;
+  the system link list does (HALO_NETWORK_TEST_ADDRESS, a.b.c.d: asks the
+  host at that address, as Direct IP does, and joins its game once it
+  answers: copies on one computer share the port announcements reach);
 - "watch" (a dedicated server's) logs the game each second and plays the
   scripted bomb carry (debug.network_test_bomb), setting nothing up;
 - "download:<name>[:<checksum>]" downloads the Custom Edition map <name>
@@ -127,6 +129,7 @@ network_test_update, which does nothing there */
 #ifndef HALO_CONSOLE_NO_NETWORK_TEST
 
 #include "cseries.h"
+#include <stdio.h>
 #include "main/main.h"
 #include "bink/bink_playback.h"
 #include "interface/player_ui.h"
@@ -2424,6 +2427,35 @@ static boolean network_test_server_without_lobby(
 	return FALSE;
 }
 
+/* the network test's game to join: HALO_NETWORK_TEST_ADDRESS's host's
+(asked at its address, system link port 5150, as Direct IP does) once it
+answers, else the first game heard. TRUE once the join is under way */
+static boolean network_test_join_game(void)
+{
+	static boolean asked;
+	char const *address = getenv("HALO_NETWORK_TEST_ADDRESS");
+	unsigned int bytes[4];
+	unsigned long ipv4;
+
+	if (!address || !address[0] ||
+		sscanf(address, "%u.%u.%u.%u", &bytes[0], &bytes[1], &bytes[2], &bytes[3]) != 4 ||
+		bytes[0] > 255 || bytes[1] > 255 || bytes[2] > 255 || bytes[3] > 255)
+	{
+		return network_game_client_join_first_available_game();
+	}
+	ipv4 = (unsigned long)bytes[0] << 24 | (unsigned long)bytes[1] << 16 | (unsigned long)bytes[2] << 8 |
+		(unsigned long)bytes[3];
+	if (!asked)
+	{
+		asked = TRUE;
+		network_game_client_search_address(ipv4, 5150);
+	}
+	if (!network_game_client_join_address(ipv4, 5150, FALSE))
+		return FALSE;
+	network_game_client_search_address(0, 0);
+	return TRUE;
+}
+
 void network_test_update(
 	boolean main_menu_loaded,
 	real seconds)
@@ -3268,7 +3300,7 @@ void network_test_update(
 				platform_log("network test: searching for games");
 			}
 		}
-		else if (!network_test.joined && network_game_client_join_first_available_game())
+		else if (!network_test.joined && network_test_join_game())
 		{
 			network_test.joined = TRUE;
 			ui_widgets_close_all();
