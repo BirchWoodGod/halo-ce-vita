@@ -346,6 +346,9 @@ static struct
 {
 	int shown;
 	int open_on_maps;
+	/* (what the Maps page says then, when not the Xbox maps': Halo 2 mode's
+	kit, data_check_maps) */
+	char open_on_maps_status[160];
 	int done;
 	/* the player did something here that changed what it shows: focus
 	moved, a screen or dialog opened, a setting changed (closing_from_setup;
@@ -1109,12 +1112,27 @@ static int xbox_maps_ready(void)
 
 /* whether a mode can play here: Shadowrun mode ("s") with its own maps (a
 ui.map in assets_shadowrun, assets_shadowrun_2005 or assets_shadowrun_r6:
-it plays from its own, not Halo's), every other with the Xbox maps */
+it plays from its own, not Halo's), Halo 2 mode with its files and a
+bloodgulch.map for its kit (it never loads Halo's ui.map), every other with
+the Xbox maps */
 static int mode_maps_ready(int mode_index)
 {
 	static const char *const shadowrun_folders[] = { "assets_shadowrun", "assets_shadowrun_2005", "assets_shadowrun_r6" };
 	size_t index;
 
+#ifdef HALO_HALO2
+	if (mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, HALO2_FILES_MODE_ID))
+	{
+		/* (asked once a run: the kit's sources don't come and go here) */
+		static int kit = -1;
+
+		if (xbox_maps_ready())
+			return 1;
+		if (kit < 0)
+			kit = halo2_files_kit_source();
+		return kit;
+	}
+#endif
 	if (mode_index < 0 || mode_index >= launcher.mode_count || strcmp(launcher.modes[mode_index].id, "s"))
 		return xbox_maps_ready();
 	for (index = 0; index < sizeof(shadowrun_folders) / sizeof(shadowrun_folders[0]); index++)
@@ -1136,6 +1154,10 @@ static int mode_maps_ready(int mode_index)
 /* what a mode without its maps asks for (mode_maps_ready) */
 static const char *mode_maps_wanted(int mode_index)
 {
+#ifdef HALO_HALO2
+	if (mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, HALO2_FILES_MODE_ID))
+		return HALO2_FILES_KIT_NEEDED;
+#endif
 	return mode_index >= 0 && mode_index < launcher.mode_count && !strcmp(launcher.modes[mode_index].id, "s") ?
 		"Add Shadowrun maps in MAPS: ADD SHADOWRUN MAPS." : "Add your Xbox maps first.";
 }
@@ -1901,7 +1923,8 @@ static void build_rows(void)
 			else if (!mode_maps_ready((int)index))
 			{
 				snprintf(row->value, sizeof(row->value), "%s",
-					strcmp(mode->id, "s") ? "Xbox maps needed" : "Shadowrun maps needed");
+					!strcmp(mode->id, "s") ? "Shadowrun maps needed" :
+					!strcmp(mode->id, HALO2_FILES_MODE_ID) ? "bloodgulch.map needed" : "Xbox maps needed");
 				row->value_color = COLOR_AMBER;
 				snprintf(row->help, sizeof(row->help), "%s", mode_maps_wanted((int)index));
 			}
@@ -4655,10 +4678,13 @@ static int drawable(int early)
 
 int launcher_welcome(char *destination, unsigned long size)
 {
-	/* (the window's own launcher_at_start: not again) */
-	launcher.shown = 1;
+	/* (with the bgfx renderer, not before the device: launcher_at_start
+	opens then, on Maps - marked shown here, it never did, and the game
+	started with no maps at all) */
 	if (!drawable(1) || !platform_video_initialize(640, 480))
 		return 0;
+	/* (the window's own launcher_at_start: not again) */
+	launcher.shown = 1;
 	platform_log("launcher: no Xbox maps yet: Welcome");
 	memset(&launcher.families, 0, sizeof(launcher.families));
 	launcher.welcome = 1;
@@ -4678,6 +4704,12 @@ int launcher_welcome(char *destination, unsigned long size)
 void launcher_open_on_maps(void)
 {
 	launcher.open_on_maps = 1;
+}
+
+void launcher_open_on_maps_saying(const char *status)
+{
+	launcher.open_on_maps = 1;
+	snprintf(launcher.open_on_maps_status, sizeof(launcher.open_on_maps_status), "%s", status ? status : "");
 }
 
 /* the command line: --setup, --play, --mode <id> (or --mode=<id>), and
@@ -4930,13 +4962,34 @@ void launcher_at_start(void)
 		platform_log("launcher: opened at start under gamescope because %s", because);
 	launcher.welcome = 0;
 	launcher.in_panel = 1;
+#ifdef HALO_HALO2
+	/* (no Xbox maps, but Halo 2 mode can play: the Play list, on it) */
+	if (open == 2 && !launcher.open_on_maps_status[0])
+	{
+		int halo2 = mode_find(HALO2_FILES_MODE_ID);
+
+		if (halo2 >= 0 && launcher.modes[halo2].installed && mode_maps_ready(halo2))
+		{
+			platform_log("launcher: the maps folder isn't the Xbox maps, but Halo 2 mode can play: Play");
+			launcher.mode = halo2;
+			launcher.section = _section_play;
+			enter_screen(_screen_play);
+			launcher.selected = launcher.mode;
+			set_status(COLOR_AMBER, "Add your Xbox maps to play Halo. Halo 2 is ready.");
+			run();
+			return;
+		}
+	}
+#endif
 	if (open == 2)
 	{
 		platform_log("launcher: the maps folder isn't the Xbox maps: Maps");
 		launcher.section = _section_maps;
 		enter_screen(_screen_maps);
 		scan();
-		if (content_map_family_is_halo_pc(launcher.families[0].ui_family))
+		if (launcher.open_on_maps_status[0])
+			set_status(COLOR_AMBER, "%s", launcher.open_on_maps_status);
+		else if (content_map_family_is_halo_pc(launcher.families[0].ui_family))
 			set_status(COLOR_AMBER, "Your maps folder has Halo PC maps. Chupathingy needs the Xbox maps there.");
 		else if (launcher.families[0].ui_family == CONTENT_MAP_FAMILY_MCC || launcher.families[0].unsupported)
 			set_status(COLOR_AMBER, MCC_FILES_STATUS);

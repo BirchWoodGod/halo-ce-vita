@@ -94,6 +94,68 @@ int halo3_files_folder(char *path, unsigned long size)
 	return folder_of(1, path, size);
 }
 
+int halo2_files_mcc_install(char *path, unsigned long size)
+{
+	static int searched, found;
+	static char install[STEAM_WORKSHOP_PATH_SIZE];
+
+	if (!searched)
+	{
+		char halo1[STEAM_WORKSHOP_PATH_SIZE];
+		char *slash = NULL, *back;
+
+		searched = 1;
+		/* (its halo1 folder's parent; Windows' separators too) */
+		if (steam_workshop_mcc_folder("halo1", halo1, sizeof(halo1)))
+		{
+			slash = strrchr(halo1, '/');
+			back = strrchr(halo1, '\\');
+			if (back && (!slash || back > slash))
+				slash = back;
+		}
+		if (slash && slash > halo1)
+		{
+			*slash = 0;
+			snprintf(install, sizeof(install), "%s", halo1);
+			found = 1;
+		}
+	}
+	if (!found || strlen(install) >= size)
+		return 0;
+	if (path)
+		snprintf(path, size, "%s", install);
+	return 1;
+}
+
+int halo2_files_kit_source(void)
+{
+	static const char *const folders[] = { "d:\\maps", "d:\\maps_ce", "d:\\mcc\\halo1\\maps" };
+	char folder[STEAM_WORKSHOP_PATH_SIZE + 32], on_disk[256];
+	size_t index;
+
+	for (index = 0; index < sizeof(folders) / sizeof(*folders); index++)
+	{
+		platform_translate_path(folders[index], folder, sizeof(folder));
+		if (posix_find_entry_case_insensitive(folder, HALO2_FILES_KIT_MAP, on_disk, sizeof(on_disk)))
+		{
+			platform_log("halo2: the kit can be made from %s's %s", folders[index], on_disk);
+			return 1;
+		}
+	}
+	if (halo2_files_mcc_install(folder, STEAM_WORKSHOP_PATH_SIZE) &&
+		strlen(folder) + sizeof("/halo1/maps") < sizeof(folder))
+	{
+		strcat(folder, "/halo1/maps");
+		if (posix_find_entry_case_insensitive(folder, HALO2_FILES_KIT_MAP, on_disk, sizeof(on_disk)))
+		{
+			platform_log("halo2: the kit can be made from MCC's own %s", on_disk);
+			return 1;
+		}
+	}
+	platform_log("halo2: no %s here to make the kit from", HALO2_FILES_KIT_MAP);
+	return 0;
+}
+
 int halo3_files_local(void)
 {
 	return local_of(1);
@@ -109,6 +171,18 @@ int halo2_files_folder(char *path, unsigned long size)
 }
 
 int halo2_files_local(void)
+{
+	return 0;
+}
+
+int halo2_files_mcc_install(char *path, unsigned long size)
+{
+	(void)path;
+	(void)size;
+	return 0;
+}
+
+int halo2_files_kit_source(void)
 {
 	return 0;
 }
