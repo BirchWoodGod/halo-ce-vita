@@ -9641,8 +9641,12 @@ plasma_done:;
 						glow_hue_read(build, b, s->glow_hue);
 						/* (plasma_one_channel_self_illumination: the raw map for the
 						renderer's pass, the fusion coils' channel colours whole -
-						h2_materials_render.c) */
-						if (strstr(template_name, "plasma_one_channel") && !getenv("HALO_H2_PLASMA_ILLUM_OFF") &&
+						h2_materials_render.c. Only with HALO_H2_PLASMA_ILLUM=1: this
+						engine's model pass draws no such pass, and a coil whose
+						glow went to it drew none - its H panels unlit, the same
+						whole as hurt. Otherwise the glow above, its colour the
+						object's change colour A by its health) */
+						if (strstr(template_name, "plasma_one_channel") && getenv("HALO_H2_PLASMA_ILLUM") && atoi(getenv("HALO_H2_PLASMA_ILLUM")) &&
 							h2_material_plasma_illum_colours(h2_cache_tag_name(build->cache, tag), s->plasma_illum_colours))
 						{
 							s->plasma_illum_bitmap = made;

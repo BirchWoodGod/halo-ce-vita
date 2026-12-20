@@ -491,7 +491,7 @@ boolean device_update(
 		}
 	}
 
-	if (device->device.position_group_index != NONE)
+	if (device->device.position_group_index != NONE HALO2(&& __extension__ ({ boolean machine_port_gear_position(long device_index, real *position); real gear_group_value; /* port: a Halo 2 gear's turn its own (machine_update), not pulled back to its group's value each update (device_machines.c) */ !machine_port_gear_position(device_index, &gear_group_value); })))
 	{
 		struct device_group_datum *group = datum_get(
 			device_groups_data,

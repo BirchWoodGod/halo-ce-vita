@@ -1063,6 +1063,10 @@ static struct
 {
 	{ "\\fusion_coil_core", { 1.0f, 0.56f, 0.17f } },
 	{ "\\fusion_bolt", { 1.0f, 0.56f, 0.17f } },
+	/* (Lockout's power modules: their map's constant holds white; whole,
+	the blue of their own destroyed light, effects\scenarios\objects\
+	multi\lockout\power_module\module_destroyed's 0.28 0.78 0.89) */
+	{ "\\power_modual", { 0.28f, 0.78f, 0.89f } },
 };
 
 H2_ALIGN boolean h2_material_glow_colour(

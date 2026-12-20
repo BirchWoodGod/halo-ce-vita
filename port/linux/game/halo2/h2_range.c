@@ -3165,6 +3165,72 @@ H2_ALIGN void h2_range_command(char const *text)
 		R.log_rounds = strstr(rest, "on") != NULL;
 	else if (!strcmp(word, "run"))
 		script_file_add(rest);
+	/* ("@range_objects x y z r": each object within r of the point - its
+	body, damage flags and, a device, its power and position) */
+	else if (!strcmp(word, "objects"))
+	{
+		real_point3d at;
+		real radius = 0.0f;
+		long object_index;
+
+		if (sscanf(rest, "%f %f %f %f", &at.x, &at.y, &at.z, &radius) == 4)
+		{
+			for (object_index = data_next_index(object_header_data, NONE); object_index != NONE;
+				object_index = data_next_index(object_header_data, object_index))
+			{
+				struct object_datum *object = object_get(object_index);
+
+				if (distance_squared3d(&object->object.position, &at) > radius * radius)
+					continue;
+				if (TEST_FLAG(_object_mask_device, object->object.type))
+				{
+					struct device_datum *device = (struct device_datum *)object;
+
+					platform_log("range: object %08lx %s: body %.3f damage flags %lx, power %.3f position %.4f",
+						(unsigned long)object_index, tag_get_name(object->definition_index), object->object.body_vitality,
+						(unsigned long)object->object.damage_flags, device->device.power, device->device.position);
+				}
+				else
+				{
+					platform_log("range: object %08lx %s: body %.3f shield %.3f damage flags %lx flags %lx, colour A %.2f %.2f %.2f, function A %.3f",
+						(unsigned long)object_index, tag_get_name(object->definition_index), object->object.body_vitality, object->object.shield_vitality,
+						(unsigned long)object->object.damage_flags, (unsigned long)object->object.flags,
+						object->object.outgoing_change_colors[0].red, object->object.outgoing_change_colors[0].green,
+						object->object.outgoing_change_colors[0].blue, object->object.incoming_function_values[0]);
+				}
+			}
+		}
+	}
+	/* ("@range_drop NAME": a new weapon whose tag's name ends in NAME at
+	the first player's feet - a pickup prompt's test) */
+	else if (!strcmp(word, "drop"))
+	{
+		struct tag_iterator tags;
+		long tag_index, definition = NONE, player_index;
+		struct player_datum *player;
+
+		tag_iterator_new(&tags, 'weap');
+		while ((tag_index = tag_iterator_next(&tags)) != NONE && definition == NONE)
+		{
+			char const *name = tag_get_name(tag_index);
+			size_t length = strlen(name), wanted = strlen(rest);
+
+			if (rest[0] && length >= wanted && !strcmp(name + length - wanted, rest))
+				definition = tag_index;
+		}
+		player_index = data_next_index(player_data, NONE);
+		player = player_index != NONE ? player_get(player_index) : NULL;
+		if (definition != NONE && player && player->unit_index != NONE)
+		{
+			struct object_placement_data placement;
+
+			object_placement_data_new(&placement, definition, NONE);
+			placement.position = object_get(player->unit_index)->object.position;
+			platform_log("range: dropped %s: %08lx", tag_get_name(definition), (unsigned long)object_new(&placement));
+		}
+		else
+			platform_log("range: no weapon %s to drop", rest);
+	}
 	else if (!strcmp(word, "summary"))
 		platform_log("range: %d things, %d missing, %d script lines (%d run)", R.thing_count, R.missing, R.line_count, R.line_next);
 	else
