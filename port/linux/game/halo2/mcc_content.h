@@ -102,10 +102,11 @@ struct content_library_game
 /* The content folder's games (`index` from 0 while it gives one), or NULL. */
 struct content_library_game const *content_library_game_get(int index);
 
-/* The loader a map file's first `size` bytes (its cache header: 'head'
-little-endian, then its version) ask for, and its game's index into
-`game_index` (may be NULL; -1 for none): _content_library_loader_none for
-a file no game of the table has, or one without a loader yet. */
+/* The loader a map file's first `size` bytes (its cache header, its game
+told by content_map_kind_of: CONTENT_MAP_KIND_HEADER_SIZE bytes tell MCC's
+Halo 3) ask for, and its game's index into `game_index` (may be NULL; -1
+for none): _content_library_loader_none for a file no game of the table
+has, or one without a loader yet. */
 int content_library_loader_for_header(unsigned char const *header, unsigned long size, int *game_index);
 
 /* What MCC's stock map `stem` ("bloodgulch", any case) is: a campaign map,

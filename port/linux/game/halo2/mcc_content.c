@@ -8,6 +8,7 @@ custom_edition_maps.c's and custom_edition_mods.c's (the level lists).
 */
 
 #include "mcc_content.h"
+#include "../content_map_header.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -28,16 +29,14 @@ Halo CE's alone has a loader in this build; the others' are found and said
 static struct content_library_game const content_library_games[] =
 {
 	{ "halo1", "Halo: Combat Evolved Anniversary", 13, _content_library_loader_halo1 },
-	{ "halo2", "Halo 2", 0, _content_library_loader_none },
-	{ "halo3", "Halo 3", 0, _content_library_loader_none },
+	{ "halo2", "Halo 2", 13, _content_library_loader_none },
+	{ "halo3", "Halo 3", 13, _content_library_loader_none },
 	{ "halo3odst", "Halo 3: ODST", 0, _content_library_loader_none },
 	{ "haloreach", "Halo: Reach", 0, _content_library_loader_none },
 	{ "halo4", "Halo 4", 0, _content_library_loader_none },
 };
 
 #define CONTENT_LIBRARY_GAME_COUNT ((int)(sizeof(content_library_games) / sizeof(content_library_games[0])))
-/* 'head', as the cache header's first four bytes read little-endian */
-#define CACHE_HEADER_SIGNATURE 0x68656164UL
 
 struct content_library_game const *content_library_game_get(int index)
 {
@@ -46,22 +45,35 @@ struct content_library_game const *content_library_game_get(int index)
 
 int content_library_loader_for_header(unsigned char const *header, unsigned long size, int *game_index)
 {
-	unsigned long signature, version;
+	struct content_map_info info;
 	int index;
+	char const *folder;
 
 	if (game_index)
 		*game_index = -1;
-	if (!header || size < 8)
+	if (!header)
 		return _content_library_loader_none;
-	signature = (unsigned long)header[0] | (unsigned long)header[1] << 8 | (unsigned long)header[2] << 16 |
-		(unsigned long)header[3] << 24;
-	version = (unsigned long)header[4] | (unsigned long)header[5] << 8 | (unsigned long)header[6] << 16 |
-		(unsigned long)header[7] << 24;
-	if (signature != CACHE_HEADER_SIGNATURE)
+	/* (which game's: its kind, content_map_kind_of - all three MCC games' are
+	version 13, told apart by where the header ends) */
+	switch (content_map_kind_of(header, (size_t)size, &info))
+	{
+	case CONTENT_MAP_KIND_HALO1:
+		if (info.compressed || info.family != CONTENT_MAP_FAMILY_MCC)
+			return _content_library_loader_none;
+		folder = "halo1";
+		break;
+	case CONTENT_MAP_KIND_HALO2_MCC:
+		folder = "halo2";
+		break;
+	case CONTENT_MAP_KIND_HALO3_MCC:
+		folder = "halo3";
+		break;
+	default:
 		return _content_library_loader_none;
+	}
 	for (index = 0; index < CONTENT_LIBRARY_GAME_COUNT; index++)
 	{
-		if (content_library_games[index].cache_version && content_library_games[index].cache_version == version)
+		if (!strcmp(content_library_games[index].folder, folder))
 		{
 			if (game_index)
 				*game_index = index;

@@ -34,7 +34,10 @@ enum mcc_cache_status {
     MCC_CACHE_BAD_BITMAP,
     MCC_CACHE_BAD_SOUND,
     MCC_CACHE_BAD_SCRIPT,
-    MCC_CACHE_EXTERNAL_TAG
+    MCC_CACHE_EXTERNAL_TAG,
+    /* another Halo game's map (MCC's Halo 2 or Halo 3, the Xbox's Halo 2,
+     * the Xbox 360's Halo 3): mcc_cache_other_game says which */
+    MCC_CACHE_OTHER_GAME
 };
 
 struct mcc_cache_identity {
@@ -83,6 +86,15 @@ struct mcc_cache_report {
  * A successful probe identifies a map; it does NOT certify it can run. */
 enum mcc_cache_status mcc_cache_identify(void const *header, size_t header_bytes,
     uint64_t file_size, struct mcc_cache_identity *identity);
+
+/* When a header (header_bytes of it) is another Halo game's map rather than
+ * Halo 1's, that game's name ("Halo 2", "Halo 3"); else NULL. All three MCC
+ * games' maps are version 13, told apart by where the header ends
+ * (content_map_kind_of): 2048 bytes tell Halo 2's, 0x4000 Halo 3's. */
+char const *mcc_cache_other_game(void const *header, size_t header_bytes);
+
+/* The same from a source's first 0x4000 bytes (fewer for a smaller file). */
+char const *mcc_cache_other_game_read(struct mcc_cache_source const *source);
 
 /* Load raw tags without changing their wire contents. Caller owns the buffer;
  * it need not be at the map's linked address for inspection. The index,

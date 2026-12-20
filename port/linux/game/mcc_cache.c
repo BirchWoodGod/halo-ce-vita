@@ -187,7 +187,20 @@ static FILE *mcc_open_explain(char const *name, struct mcc_cache_source *source,
     if (fseek(stream, 0, SEEK_END) || (size = ftell(stream)) < 0 ||
         !mcc_file_read(stream, 0, sizeof(header), header) ||
         (status=mcc_cache_identify(header, sizeof(header), (uint64_t)size, identity)) != MCC_CACHE_OK) {
-        if (reason && reason_size) snprintf(reason,reason_size,"%s",mcc_status_explanation(status));
+        char const *game = NULL;
+        if (size > 0 && (status == MCC_CACHE_BAD_HEADER || status == MCC_CACHE_OTHER_GAME)) {
+            /* (another game's map: say which, from as much of its header as
+             * tells, mcc_cache_other_game_read) */
+            struct mcc_cache_source whole;
+            whole.context = stream;
+            whole.read = mcc_file_read;
+            whole.size = (uint64_t)size;
+            game = mcc_cache_other_game_read(&whole);
+        }
+        if (reason && reason_size) {
+            if (game) snprintf(reason,reason_size,"It is a %s map, not a Halo 1 MCC map.",game);
+            else snprintf(reason,reason_size,"%s",mcc_status_explanation(status));
+        }
         fclose(stream);
         return NULL;
     }
