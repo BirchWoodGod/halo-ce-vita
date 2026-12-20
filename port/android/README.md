@@ -8,8 +8,9 @@ older build, which is no longer released.
 `ninja android_apk` makes an app from it:
 `port/android/app/build/outputs/apk/debug/app-debug.apk`.
 
-The game shows its graphics with OpenGL ES 3. It plays sound through SDL3
-(AAudio). It accepts input from game controllers, for example a PlayStation
+The older build shows its graphics with OpenGL ES 3. (The 64-bit app draws
+with bgfx on Vulkan by default: refer to "Graphics: OpenGL ES and Vulkan".)
+It plays sound through SDL3 (AAudio). It accepts input from game controllers, for example a PlayStation
 5 DualSense on Bluetooth, and from the touchscreen (refer to "Controls"). The app needs Android 9 (API 28) or later. It
 operates on 64-bit-only devices, for example the Pixel 9 Pro XL.
 
@@ -52,8 +53,8 @@ Chupathingy. Refer to "App ID, signing and versions".
 `ninja android64` builds the game as native 64-bit code (LP64), as the
 Linux x86-64, Windows x64 and macOS builds do (`HALO_64BIT`,
 `tools/lp64_build.py`). It has no guest image and no host loader: the game
-and the platform layer are in `libmain.so`, which calls SDL3 and OpenGL ES
-3 directly. `port/android/native64/android64_main.c` is its entry point
+and the platform layer are in `libmain.so`, which calls SDL3 and its
+renderer directly (bgfx on Vulkan by default, OpenGL ES 3 as the fallback). `port/android/native64/android64_main.c` is its entry point
 (`SDL_main`) and does the work of `host_main.c`. The touch controls
 (`host/host_touch.c`) and the OpenGL ES helpers (`host/host_gl.c`) are
 shared with the usual build.

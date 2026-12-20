@@ -439,7 +439,7 @@ static void settings_render(
 {
 	struct player_profile *profile = player_ui_get_edit_player_profile();
 	struct menu_widget_look look;
-	short row, frame, picture_x = 0, picture_y = 0;
+	short row, pass, frame, picture_x = 0, picture_y = 0;
 	char name[64], words[256];
 
 	/* (the screen's gradient, the menus' title, the panel) */
@@ -450,12 +450,15 @@ static void settings_render(
 		ui_overlay_rect(-400.0f, 0.0f, 1440.0f, 480.0f, 0.0f, 0x000A2080);
 	menu_picture("pc\\main_menu\\settings_select\\player_setup\\player_profile_edit\\header_edit_profile_settings", 0,
 		35.0f, 11.0f, 605.0f, 0.0f, 0xFFFFFFFF);
+	/* (the row chosen drawn after the others, its frame on top of the next
+	row's picture) */
+	for (pass = 0; pass < 2; pass++)
 	for (row = 0; row < NUMBER_OF_ROWS; row++)
 	{
 		boolean lit = row == menu_settings.row;
 		float top = row_top(row);
 
-		if (!row_shown(row))
+		if (!row_shown(row) || lit != (pass == 1))
 			continue;
 		menu_picture(rows[row].bitmap, lit ? 1 : 0, ROW_X, top, 0.0f, 0.0f, 0xFFFFFFFF);
 		if (lit)
@@ -471,7 +474,7 @@ static void settings_render(
 	/* (the panel over the list's rows, as the widgets draw it after them) */
 	menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + 320.0f, PANEL_Y + 362.0f, 0xFFFFFFFF);
 	/* (the Xbox's plasma over its panels) */
-	ui_overlay_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f, 8.0f, 0xFFFFFF08, (unsigned int)system_milliseconds());
+	menu_screens_panel_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f);
 	menu_picture("pc\\bitmaps\\blue", 0, 64.0f, 364.0f, 192.0f, 2.0f, 0xFFFFFFFF);
 	/* the row's picture (CONTROLS': the profile's button settings), and
 	ABOUT's words in its place */

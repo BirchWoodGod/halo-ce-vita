@@ -25,6 +25,7 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "halo2_mode.h"
 #include "bungie_net/network/transport.h"
 #include "networking/network_client_manager.h"
+#include "networking/network_game_globals.h"
 #include "network_rules.h"
 #if defined(HALO_HALO2)
 #include "input/input.h"
@@ -753,6 +754,67 @@ boolean halo2_mode_map_installed(
 #endif
 }
 
+/* whether map_name is one of Halo 2's multiplayer maps among the player's
+files, whichever game this copy plays now (the game list's Halo 2 games:
+titles.c) */
+/* whether map_name is one of a title's (2: Halo 2, 3: Halo 3) multiplayer
+maps in the player's files of that title */
+static boolean halo2_mode_title_files_multiplayer_map(
+	int title,
+	char const *map_name)
+{
+#ifdef HALO_HALO2
+	char const *name;
+	char path[300], file[64];
+	struct map_loader_entry entry;
+
+	if (!(title == 3 ? halo3_files_folder(NULL, 1024) : halo2_files_folder(NULL, 1024)) ||
+		!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
+		snprintf(path, sizeof(path), "%s%s.map", title == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH,
+			name) >= (int)sizeof(path) ||
+		!map_loader_for_file(path, &entry))
+	{
+		return FALSE;
+	}
+	if (title == 3 ? (entry.format != _map_format_halo3_mcc && entry.format != _map_format_halo3_xbox360) :
+		(entry.format != _map_format_halo2_mcc && entry.format != _map_format_halo2_xbox))
+	{
+		return FALSE;
+	}
+	/* (a campaign level's scenario is under scenarios\solo; the shared maps
+	hold none) */
+	return entry.scenario[0] && !strstr(entry.scenario, "\\solo\\");
+#else
+	(void)title;
+	(void)map_name;
+	return FALSE;
+#endif
+}
+
+static boolean halo2_mode_files_multiplayer_map(
+	char const *map_name)
+{
+	return halo2_mode_title_files_multiplayer_map(2, map_name);
+}
+
+boolean halo2_mode_multiplayer_map(
+	char const *map_name)
+{
+	return halo2_mode_game() == 2 && halo2_mode_files_multiplayer_map(map_name);
+}
+
+int halo2_mode_title_of_map(
+	char const *map_name)
+{
+	/* (a map of both, zanzibar, is this copy's own title's in Halo 3 mode,
+	else Halo 2's) */
+	if (halo2_mode_game() == 3)
+		return halo2_mode_title_files_multiplayer_map(3, map_name) ? 3 :
+			halo2_mode_title_files_multiplayer_map(2, map_name) ? 2 : 0;
+	return halo2_mode_title_files_multiplayer_map(2, map_name) ? 2 :
+		halo2_mode_title_files_multiplayer_map(3, map_name) ? 3 : 0;
+}
+
 void halo2_mode_map_loaded(
 	void)
 {
@@ -783,6 +845,42 @@ static struct
 	{ "06a_sentinelwalls", "Sacred Icon" }, { "06b_floodzone", "Quarantine Zone" }, { "07a_highcharity", "Gravemind" },
 	{ "07b_forerunnership", "High Charity" }, { "08a_deltacliffs", "Uprising" }, { "08b_deltacontrol", "The Great Journey" },
 };
+
+/* Halo 3's multiplayer maps as its menus name them, by file */
+static struct
+{
+	char const *file;
+	char const *title;
+} const halo2_mode_halo3_titles[] =
+{
+	{ "riverworld", "Valhalla" }, { "cyberdyne", "The Pit" }, { "construct", "Construct" },
+	{ "guardian", "Guardian" }, { "isolation", "Isolation" }, { "salvation", "Epitaph" },
+	{ "snowbound", "Snowbound" }, { "chill", "Narrows" }, { "deadlock", "High Ground" },
+	{ "shrine", "Sandtrap" }, { "zanzibar", "Last Resort" },
+};
+
+/* a listed game's map as its title's menus name it: Halo 3's (3) or Halo
+2's (else), by file; a map not known is named by its file */
+char const *halo2_mode_title_map_title(
+	int title,
+	char const *file)
+{
+	size_t index;
+
+	if (title != 3)
+		return halo2_mode_map_title(file);
+	for (index = 0; file && index < sizeof(halo2_mode_halo3_titles) / sizeof(*halo2_mode_halo3_titles); index++)
+		if (!_stricmp(halo2_mode_halo3_titles[index].file, file))
+			return halo2_mode_halo3_titles[index].title;
+	return file;
+}
+
+/* a title's name in the game list and its lines: "Halo 2 (Beta)" */
+char const *halo2_mode_title_name(
+	int title)
+{
+	return title == 3 ? "Halo 3 (Beta)" : "Halo 2 (Beta)";
+}
 
 char const *halo2_mode_map_title(
 	char const *file)
@@ -1348,6 +1446,147 @@ static void halo2_mode_view_hold(void)
 }
 #endif
 
+/* ---------- a game of another title, from a game list
+
+A copy of one title that can play another's games (titles.h: this build has
+Halo 2 mode, and the player's Halo 2 files are here) joins one by starting
+again in that mode (launcher.c's launcher_switch_title), and comes back to
+its own once the player leaves that game */
+
+int halo2_mode_title_playable(
+	int title)
+{
+#ifdef HALO_HALO2
+	return (title == 2 && halo2_files_folder(NULL, 1024)) || (title == 3 && halo3_files_folder(NULL, 1024));
+#else
+	(void)title;
+	return FALSE;
+#endif
+}
+
+#if defined(HALO_HALO2) && !defined(HALO_SERVER)
+int launcher_switch_title(const char *mode, const char *link, const char *address);
+int launcher_title_switched(void);
+void launcher_title_return(void);
+#endif
+
+boolean halo2_mode_switch_to_title(
+	int title,
+	char const *link,
+	unsigned long address)
+{
+#if defined(HALO_HALO2) && !defined(HALO_SERVER)
+	char text[24];
+
+	if (!halo2_mode_title_playable(title) || title == halo2_mode_game())
+		return FALSE;
+	text[0] = 0;
+	if (address)
+	{
+		snprintf(text, sizeof(text), "%lu.%lu.%lu.%lu", (address >> 24) & 0xFF, (address >> 16) & 0xFF,
+			(address >> 8) & 0xFF, address & 0xFF);
+	}
+	return launcher_switch_title(title == 3 ? HALO3_MODE_PACK_ID : HALO2_MODE_PACK_ID, link,
+		text[0] ? text : NULL) != 0;
+#else
+	(void)title;
+	(void)link;
+	(void)address;
+	return FALSE;
+#endif
+}
+
+#ifdef HALO_HALO2
+/* (each pass of the main loop) a copy started for another title's game:
+back to the mode it came from once the player is at the menus after that
+game, or when no game was joined in JOIN_WAIT seconds */
+/* (the question after the game: A starts the game again in the mode it came
+from, B stays in this one) */
+static void halo2_mode_switch_answer(
+	boolean yes)
+{
+#if !defined(HALO_SERVER)
+	if (yes)
+	{
+		launcher_title_return();
+		return;
+	}
+	int unsetenv(char const *name);
+
+	platform_log("halo2: staying in Halo 2 mode after the game list's game");
+	unsetenv("HALO_TITLE_RETURN");
+#else
+	(void)yes;
+#endif
+}
+
+static void halo2_mode_switch_update(
+	void)
+{
+#if !defined(HALO_SERVER)
+	enum { JOIN_WAIT = 90000, TEST_ANSWER_WAIT = 4000 };
+	extern boolean main_menu_is_active(void);
+	extern boolean game_in_progress(void);
+	unsigned long system_milliseconds(void);
+	void invite_prompt_ask_words(char const *title, char const *question, char const *detail,
+		char const *yes, char const *no, void (*answer_function)(boolean yes));
+	static boolean played;
+	static boolean joined;
+	static boolean asked;
+	static unsigned long menu_since;
+	boolean h2_menu_scene(void);
+
+	if (!launcher_title_switched() || !halo2_mode_active())
+		return;
+	/* (Halo 2's main menu is a level of its own, played as a game: at the
+	menus too) */
+	boolean at_menus = main_menu_is_active() || (halo2_mode_game() == 2 && h2_menu_scene());
+
+	if (global_network_game_client_get())
+		joined = TRUE;
+
+	if (game_in_progress() && !at_menus)
+	{
+		played = TRUE;
+		menu_since = 0;
+		return;
+	}
+	if (!at_menus)
+		return;
+	if (!menu_since)
+		menu_since = system_milliseconds();
+	/* (the server left - the player quit, was kicked, or the server went
+	away -, not a game's end, after which the server carries its players to
+	its next map: asked once whether to go back, over this mode's own main
+	menu once it is up) */
+	if ((played || joined) && !asked && global_network_game_client_get() == NULL &&
+		(halo2_mode_game() != 2 || h2_menu_scene() || system_milliseconds() - menu_since > 10000) &&
+		system_milliseconds() - menu_since > 1000)
+	{
+		asked = TRUE;
+		platform_log("halo2: the game list's server left: asking whether to go back");
+		invite_prompt_ask_words(halo2_mode_game() == 3 ? "HALO 3 (BETA)" : "HALO 2 (BETA)", "Back to the game list?",
+			"The game restarts in Halo 1.", "YES", halo2_mode_game() == 3 ? "STAY IN HALO 3" : "STAY IN HALO 2",
+			halo2_mode_switch_answer);
+		return;
+	}
+	/* (tests: the network test answers yes after a moment) */
+	if ((played || joined) && asked && getenv("HALO_NETWORK_TEST") && getenv("HALO_NETWORK_TEST")[0] &&
+		system_milliseconds() - menu_since > TEST_ANSWER_WAIT)
+	{
+		platform_log("halo2: the network test answers: back");
+		launcher_title_return();
+		return;
+	}
+	if (!played && !joined && global_network_game_client_get() == NULL && system_milliseconds() - menu_since > JOIN_WAIT)
+	{
+		platform_log("halo2: no game joined for the game list's pick: going back");
+		launcher_title_return();
+	}
+#endif
+}
+#endif
+
 /* (network_client_manager.c, HALO2_HOOK_JOIN_PROFILE) Halo 2 mode's menus
 choose no Halo profile for the first player: a join asked for with the one
 its appearance belongs to, and with the game's colour nearest the
@@ -1377,6 +1616,7 @@ void halo2_mode_join_profile(short local_player_index, struct player_profile *pr
 void halo2_mode_menu_update(void)
 {
 #ifdef HALO_HALO2
+	halo2_mode_switch_update();
 	halo2_mode_view_hold();
 	/* (tests: HALO_H2_DUMP_MAP_PICTURES, halo2/h2_map_picture.c) */
 	{
@@ -1422,6 +1662,14 @@ void halo2_mode_menu_update(void)
 		harness on levels begun from Halo 2's menus, the saved game's test) */
 		if (getenv("HALO_TEST_FRONT_END") && getenv("HALO_TEST_FRONT_END")[0] == '1' && !(test && test[0]))
 			testing = FALSE;
+		/* (and a dedicated server, HALO_DEDICATED: no one sits at its front
+		end, and its playlist hosts the games) */
+		if (getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0])
+			testing = TRUE;
+		/* (a copy started for a game picked in another title's game list
+		keeps this mode's menu: its join is taken as the menu's own,
+		h2_menu_join_from_outside, and once the server is left its question,
+		halo2_mode_switch_update, is asked over this mode's main menu) */
 	}
 	/* (Halo 2's own front end asked for at once, as the hub asks for it -
 	not after this engine's main menu has stood 2.5 s, which showed it
@@ -1429,6 +1677,13 @@ void halo2_mode_menu_update(void)
 	{
 		static boolean asked;
 
+		boolean direct_join_command_line_pending(void);
+
+		/* (not with a join from outside the menu to begin - the command
+		line's address, another title's game's invite -: the menu is asked
+		for after its game, h2_menu_join_from_outside) */
+		if (!asked && (direct_join_command_line_pending() || (getenv("HALO_TITLE_JOIN") && getenv("HALO_TITLE_JOIN")[0])))
+			asked = TRUE;
 		if (halo2_mode_game() == 2 && !testing && !asked && !(getenv("HALO_TEST_PAD") && getenv("HALO_TEST_PAD")[0]))
 		{
 			void h2_menu_hub_request(void);
@@ -1436,6 +1691,12 @@ void halo2_mode_menu_update(void)
 			asked = TRUE;
 			h2_menu_hub_request();
 		}
+	}
+	{
+		void h2_menu_outside_join_update(void);
+
+		if (halo2_mode_game() == 2)
+			h2_menu_outside_join_update();
 	}
 	if (halo2_mode_game() == 2 && !testing)
 		h2_menu_main_menu_update();
@@ -1651,6 +1912,28 @@ boolean halo2_mode_join_refused(
 	if (halo2_mode_game() == 3 && getenv("HALO_H3_TEST_JOIN") && atoi(getenv("HALO_H3_TEST_JOIN")))
 		return FALSE;
 #endif
+	/* (Halo 2 mode: any host's game, a dedicated server's on the internet
+	too, on a map the player's Halo 2 files have; never one asked of the
+	host or a map repository, which have no Halo 2 maps to give) */
+#ifdef HALO_HALO2
+	if (halo2_mode_game() == 2)
+	{
+		char file[64];
+
+		if (map_name && map_name[0] && !halo2_mode_multiplayer_map(map_name))
+		{
+			char message[192];
+			char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
+
+			snprintf(message, sizeof(message), "This game is on %s, which isn't in your Halo 2 files. Halo 2 (Beta) "
+				"plays the maps of your own copy of Halo 2.", name ? halo2_mode_map_title(name) : map_name);
+			platform_log("halo2: not joining the game on %s: no such Halo 2 multiplayer map here", map_name);
+			platform_show_message(JOIN_FAILED_TITLE, message);
+			return TRUE;
+		}
+		return FALSE;
+	}
+#endif
 	/* (system link: a host on this network) */
 	memset(&host, 0, sizeof(host));
 	if (client)
@@ -1666,6 +1949,11 @@ boolean halo2_mode_remote_machine_refused(
 	unsigned long address)
 {
 	if (!halo2_mode_active())
+		return FALSE;
+	/* (Halo 2 mode hosts any machine: one of another title is told apart by
+	the closed bit its lists read, and, with the Delta wire's titles, by its
+	HELLO) */
+	if (halo2_mode_game() == 2)
 		return FALSE;
 	/* (system link: a machine on this network) */
 	if (network_rules_address_is_local((uint32_t)address))

@@ -555,6 +555,7 @@ port/linux/game/tag_schema_shadowrun.c                              modes/shadow
 port/linux/game/tag_validate.c                                      content           port-game       validator-main
 port/linux/game/tag_validate_report.c                               content           port-game
 port/linux/game/team_change.c                                       online-core       port-game
+port/linux/game/titles.c                                            online-core       port-game
 port/linux/game/touch_game.c                                        input             port-game
 port/linux/game/ui_map_list.c                                       ui                port-game
 port/linux/game/view_dark.c                                         render            port-game

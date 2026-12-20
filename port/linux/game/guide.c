@@ -207,8 +207,16 @@ void platform_open_url(char const *url);
 capability, docs/delta/peer.md "Verified names") */
 int delta_peer_game_player_identity(int machine_index, int local_player, struct delta_peer_identity *identity);
 #endif
+short network_game_client_get_state(struct network_game_client *client, short *state_data);
 
 /* ---------- constants */
+
+/* the game client's state once its host took it in (network_client_manager.c's
+pregame; ingame and postgame after it) */
+enum
+{
+	MATCH_CLIENT_STATE_PREGAME = 2,
+};
 
 /* the panel's place, in the menus' 640x480 */
 enum
@@ -2985,7 +2993,7 @@ its own: the ticket goes to Delta Peer (delta_peer_game_set_match_ticket),
 the game's link is joined, and the site is told joined, or failed when it
 isn't reached in SOCIAL_MATCH_JOIN_TIME. Back from the game, SEARCH AGAIN.
 A playlist that needs maps this copy hasn't got (social_match_playable)
-shows Missing maps, greyed, as one the party is too big for.
+isn't listed (match_names_shown).
 
 HALO_MATCH_PREVIEW (none, pick, searching, looking, found, no_game) shows
 sample data instead of the site's, for screenshots (member: as a party's
@@ -3144,9 +3152,11 @@ static void match_has_refresh(void)
 	browser_match_set_has(has);
 }
 
-/* a playlist's name without the site's note of the maps some of its games
-need, on a copy that has them: "Big Team (needs Custom Edition maps)" is Big
-Team with Custom Edition's maps here (match_has_refresh's "ce") */
+/* the playlists as this copy shows them: one that needs maps this copy
+hasn't got (social_match_playable) left out, and the rest without the
+site's note of the maps some of their games need: "Big Team (needs Custom
+Edition maps)" is Big Team with Custom Edition's maps here
+(match_has_refresh's "ce") */
 static void match_names_shown(struct social_match *match)
 {
 	static struct
@@ -3157,9 +3167,18 @@ static void match_names_shown(struct social_match *match)
 	{
 		{ "ce", " (needs Custom Edition maps)" },
 	};
-	short index, note;
+	short index, note, kept = 0;
 
 	for (index = 0; index < match->playlist_count && index < SOCIAL_MATCH_PLAYLISTS; index++)
+	{
+		if (!social_match_playable(&match->playlists[index], guide.match_has))
+			continue;
+		if (kept != index)
+			match->playlists[kept] = match->playlists[index];
+		kept++;
+	}
+	match->playlist_count = kept;
+	for (index = 0; index < match->playlist_count; index++)
 	{
 		char *name = match->playlists[index].name;
 		size_t length = strlen(name);
@@ -3418,7 +3437,11 @@ static void match_update(void)
 	if (guide.match_joining[0])
 	{
 		char invite[160];
-		boolean reached = global_network_game_client_get() != NULL && !global_network_game_server_get() &&
+		struct network_game_client *client = global_network_game_client_get();
+		/* (reached once the host took this machine in: its game's lobby or
+		the game itself, not a search or a join still waiting on the host) */
+		boolean reached = client != NULL && !global_network_game_server_get() &&
+			network_game_client_get_state(client, NULL) >= MATCH_CLIENT_STATE_PREGAME &&
 			p2p_joined_invite(invite, sizeof(invite)) && strstr(guide.match.join, invite) != NULL;
 
 		if (!guide.match_joined && reached)
@@ -3440,7 +3463,7 @@ static void match_update(void)
 			match_ticket_clear();
 			party_message_set("Couldn't reach the game.");
 		}
-		else if (guide.match_joined && !global_network_game_client_get())
+		else if (guide.match_joined && (!client || network_game_client_get_state(client, NULL) < MATCH_CLIENT_STATE_PREGAME))
 		{
 			/* (back from the game: the ticket was for that one alone) */
 			platform_log("Matchmaking: left the game");
@@ -3577,25 +3600,6 @@ The same search as PARTY's, from the menus' own screen (menu_find_game.c):
 its pick is the playlists, its A match_search, its CANCEL the leader's,
 and a game found is joined by match_update as it is from PARTY. */
 
-/* whether this copy is signed in to Delta: asked again at most every few
-seconds (the Guide's own guide.linked is read as it opens) */
-static boolean match_signed_in(void)
-{
-	static unsigned long asked_time;
-	static boolean linked;
-
-	if (debug_sample())
-		return TRUE;
-	if (!asked_time || system_milliseconds() - asked_time >= 5000)
-	{
-		char handle[64];
-
-		asked_time = system_milliseconds() | 1;
-		linked = browser_profile_linked(handle, sizeof(handle)) != 0;
-	}
-	return linked;
-}
-
 short guide_match_access(void)
 {
 	short preview = match_preview();
@@ -3606,8 +3610,9 @@ short guide_match_access(void)
 		return _guide_match_leader_searches;
 	if (preview == _match_preview_down)
 		return _guide_match_not_answering;
+	/* (signed in or not: a guest's copy searches too) */
 	if (!guide.match_known || guide.match.playlist_count <= 0)
-		return match_signed_in() ? _guide_match_not_answering : _guide_match_signed_out;
+		return _guide_match_not_answering;
 	return _guide_match_open;
 }
 
@@ -5040,6 +5045,11 @@ static void plasma_look(void)
 		platform_log("DELTA: no plasma map in ui.map; drawn from DELTA's own");
 }
 
+void guide_plasma_look(void)
+{
+	plasma_look();
+}
+
 /* (WORKSHOP's rows and options, for the pointer) */
 static void workshop_target(float x0, float y0, float x1, float y1, short kind, short index)
 {
@@ -6208,7 +6218,7 @@ static void render_party(void)
 		ui_style_text(UI_TEXT_HEADING, x, BODY_Y, UI_ALIGN_LEFT, guide.party.members[guide.party_member].name);
 	else if (guide.match_pick || match_busy() || match_state() == SOCIAL_MATCH_NO_GAME)
 	{
-		ui_style_text(UI_TEXT_HEADING, x, BODY_Y, UI_ALIGN_LEFT, "MATCHMAKING");
+		ui_style_text(UI_TEXT_HEADING, x, BODY_Y, UI_ALIGN_LEFT, "MATCHMAKING (BETA)");
 	}
 	else
 		ui_style_text(UI_TEXT_HEADING, x, BODY_Y, UI_ALIGN_LEFT, "PARTY");

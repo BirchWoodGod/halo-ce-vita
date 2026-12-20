@@ -401,14 +401,15 @@ static boolean opensauce_unit_integer(
 		*value = (byte)data->current_zoom_level;
 	else if (!_stricmp(name, "desired_zoom_level"))
 		*value = (byte)data->desired_zoom_level;
+	/* (shorts unsigned too: on foot, seat -1, is 65535) */
 	else if (!_stricmp(name, "vehicle_seat_index"))
-		*value = data->parent_seat_index;
+		*value = (unsigned short)data->parent_seat_index;
 	else if (!_stricmp(name, "current_weapon_index"))
-		*value = data->current_weapon_index;
+		*value = (unsigned short)data->current_weapon_index;
 	else if (!_stricmp(name, "feign_death_timer"))
-		*value = data->feign_death_timer;
+		*value = (unsigned short)data->feign_death_timer;
 	else if (!_stricmp(name, "killing_spree_count"))
-		*value = data->killing_spree_count;
+		*value = (unsigned short)data->killing_spree_count;
 	else
 		return FALSE;
 	return TRUE;

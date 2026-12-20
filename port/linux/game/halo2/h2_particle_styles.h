@@ -33,6 +33,7 @@ enum
 	H2_PARTICLE_STYLE_MOTION = 1 << 3,    /* Halo 2's particle physics: gravity and drag (not the point physics') */
 	H2_PARTICLE_STYLE_TINT = 1 << 4,      /* Halo 2's additive tint: "white stays white" - its colour drawn toward white by the weight */
 	H2_PARTICLE_STYLE_VERTICAL = 1 << 5,  /* its bitmap authored vertically: drawn along its direction by its height (an oriented one) */
+	H2_PARTICLE_STYLE_GROWS = 1 << 6,     /* its size grows from little over its life (a muzzle flash): drawn by its size, alpha and colour over its life whatever its blend */
 
 	H2_PARTICLE_STYLE_TIER_FULL = 0,
 	H2_PARTICLE_STYLE_TIER_CAPPED,
@@ -135,6 +136,10 @@ int h2_particle_style_apply(void const *definition, float age_fraction, float *s
 one (parallel or perpendicular to its direction) is turned a quarter, its
 height along the direction (render_particles.c) */
 int h2_particle_style_vertical(void const *definition);
+
+/* whether a Halo 2 particle grows from little over its life (h2_particle_life_style draws it by its life whatever its
+blend) */
+int h2_particle_style_grows(void const *definition);
 
 /* a Halo 2 particle's sort bias (its particle system's: render_particles.c
 draws its group as if that much farther from the camera, a negative one

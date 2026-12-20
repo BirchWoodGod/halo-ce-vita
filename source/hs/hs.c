@@ -18120,6 +18120,42 @@ static boolean hs_expression_changes_no_game(
 	return TRUE;
 }
 
+/* port: whether an expression names a cheat (a cheat_ function or global,
+"set cheat_jetpack true" too, in either case) */
+static boolean hs_expression_names_cheat(
+	char const *expression)
+{
+	char const *character = expression;
+
+	while (*character)
+	{
+		char const *start;
+
+		if (*character == '"')
+		{
+			character = strchr(character + 1, '"');
+			if (!character)
+				return FALSE;
+			character++;
+			continue;
+		}
+		if (isspace((unsigned char)*character) || *character == '(' || *character == ')')
+		{
+			character++;
+			continue;
+		}
+		start = character;
+		while (*character && !isspace((unsigned char)*character) && *character != '(' && *character != ')' &&
+			*character != '"')
+		{
+			character++;
+		}
+		if (character - start > 6 && !_strnicmp(start, "cheat_", 6))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 boolean shadowrun_mode_active(void); /* port: port/linux/game/shadowrun_mode.c */
 
 static boolean hs_compile_and_evaluate_command(
@@ -18177,6 +18213,15 @@ static boolean hs_compile_and_evaluate_command(
 	(players.c; a client is told it is the host's) */
 	if (hs_host_player_command(expression, "bringto"))
 		return players_coop_bring_to_host();
+	/* port: SPV3's maps take no cheats, typed, bound or from a script's
+	execute_script (cheats.c's cheats_refused_on_map); its map's own scripts
+	never come here */
+	if (cheats_refused_on_map() && hs_expression_names_cheat(expression))
+	{
+		console_warning(CHEATS_REFUSED_ON_MAP_TEXT);
+		error(_error_log, "cheats: \"%s\" refused (an SPV3 map)", expression);
+		return FALSE;
+	}
 	/* port: the Shadowrun prototype's commands, only in Shadowrun mode
 	(port/linux/game/shadowrun_mode.c); elsewhere they are unknown, as before */
 	if (shadowrun_mode_active())

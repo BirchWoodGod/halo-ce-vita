@@ -441,6 +441,7 @@ flags: --target=arm64_32-apple-watchos -U__APPLE__ -U__MACH__ -fno-define-target
   port/linux/game/tag_validate.c -> build/android/guest/obj/port/linux/game/tag_validate.o
   port/linux/game/tag_validate_report.c -> build/android/guest/obj/port/linux/game/tag_validate_report.o
   port/linux/game/team_change.c -> build/android/guest/obj/port/linux/game/team_change.o
+  port/linux/game/titles.c -> build/android/guest/obj/port/linux/game/titles.o
   port/linux/game/touch_game.c -> build/android/guest/obj/port/linux/game/touch_game.o
   port/linux/game/ui_map_list.c -> build/android/guest/obj/port/linux/game/ui_map_list.o
   port/linux/game/view_dark.c -> build/android/guest/obj/port/linux/game/view_dark.o

@@ -408,6 +408,7 @@ symbols in this file:
 #include "coop_progress.h" /* port: port/linux/game/coop_progress.c */
 #include "opence_wire.h" /* port: the OpenCE compatibility wire */
 #include "shadowrun_network.h" /* port: the Shadowrun console link (port/linux/game/shadowrun_network.c) */
+#include "titles.h" /* port: port/linux/game/titles.c */
 
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
 /* port: port/linux/game/profile_names.c's */
@@ -3023,6 +3024,14 @@ static boolean add_advertised_game(
 			network_game_client_advertised_versions[game_index].version = (word)(
 				advertisement->__unknown5A[HALO_PORT_ADVERTISED_VERSION_OFFSET] |
 				(advertisement->__unknown5A[HALO_PORT_ADVERTISED_VERSION_OFFSET + 1] << 8));
+			/* (port: its own title's host's number without the closed bit it
+			sets for the other titles, and another title's closed:
+			titles.h) */
+			network_game_client_advertised_versions[game_index].version = (word)titles_version_for(
+				network_game_client_advertised_versions[game_index].version,
+				title_of_listed_game((int)advertisement->engine_type, 0,
+					network_game_client_advertised_versions[game_index].version, advertisement->map.name),
+				title_current());
 			network_game_client_advertised_versions[game_index].flags =
 				advertisement->__unknown5A[HALO_PORT_ADVERTISED_FLAGS_OFFSET];
 			csmemcpy(network_game_client_advertised_versions[game_index].reserved,
@@ -3965,6 +3974,48 @@ boolean network_game_client_advertised_game_compatible(
 					network_rules_fork_name(fork), theirs, base, (int)game->engine_type, reason);
 			}
 			network_game_client_refuse_text(reason, JOIN_HINT_FORK_PLAIN, tell);
+			return FALSE;
+		}
+	}
+	/* port: a game of another title (the Shadowrun prototype's, from
+	Halo): refused before joining, whatever its wire, since its maps and
+	game type are another game's (port/linux/include/titles.h) */
+	{
+		long title_index = client ? game - client->available_games : NONE;
+		/* (by the version as it was advertised, closed bit and all) */
+		unsigned int advertised = title_index >= 0 && title_index < MAXIMUM_NETWORK_ADVERTISED_GAMES ?
+			(unsigned int)(network_game_client_advertised_versions[title_index].reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET] |
+				(network_game_client_advertised_versions[title_index].reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET + 1] << 8)) : 0;
+		int title = title_of_listed_game((int)game->engine_type, 0, advertised, game->map.name);
+
+		if (title != title_current())
+		{
+			char reason[96];
+
+#ifdef HALO_HALO2
+			/* (port: one this copy can play, joined by its address: the
+			game starts again in that title's mode, which joins it,
+			halo2_mode.c) */
+			if (tell && halo2_mode_title_playable(title))
+			{
+				byte const *ina = game->xnaddr.data + 8;
+				unsigned long address = title_index >= 0 && title_index < MAXIMUM_NETWORK_ADVERTISED_GAMES &&
+					network_game_client_advertised_versions[title_index].source_address ?
+					(unsigned long)network_game_client_advertised_versions[title_index].source_address :
+					((unsigned long)ina[0] << 24) | ((unsigned long)ina[1] << 16) | ((unsigned long)ina[2] << 8) |
+					(unsigned long)ina[3];
+
+				network_event("a game of another title (%s) this copy plays: starting again in its mode to join it",
+					titles_key(title));
+				if (halo2_mode_switch_to_title(title, NULL, address))
+					return FALSE;
+			}
+#endif
+			csprintf(reason, "This is a %s game.", titles_name(title));
+			if (tell)
+				network_event("not joining a game of another title (%s; this copy plays %s)", titles_key(title),
+					titles_key(title_current()));
+			network_game_client_refuse_text(reason, JOIN_HINT_OTHER_TITLE, tell);
 			return FALSE;
 		}
 	}

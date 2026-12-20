@@ -126,6 +126,8 @@ presses that button, and the right button is B.
 #include "lobby_screen.h"
 #include "halo_ui_map_list.h"
 #include "halo_ui_pointer.h"
+#include "titles.h" /* port: port/linux/game/titles.c */
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
 #ifdef HALO_HOST_MAP_DOWNLOADS
 #include "map_share.h"
 #endif
@@ -425,6 +427,11 @@ preview (_join_screen_connecting or _join_screen_downloading, its start) */
 	char password_name[64];
 	char password_text[PASSWORD_LENGTH + 1];
 	unsigned long password_time;
+	/* another title's game picked: the game starts again in its mode once
+	the line saying so has been up a moment (switch_follow) */
+	int switch_title;
+	char switch_link[16 + BROWSER_INVITE_LENGTH];
+	unsigned long switch_time;
 } browser_screen;
 
 /* ---------- private code */
@@ -561,6 +568,20 @@ static char const *game_map_display_name(
 	char *text,
 	long size)
 {
+	/* (another title's game: its map as that game names it, and the title,
+	"Zanzibar - Halo 2 (Beta)") */
+	if (game->title == TITLE_HALO2 || game->title == TITLE_HALO3)
+	{
+		char file[BROWSER_MAP_LENGTH];
+		char const *last = strrchr(game->map, '\\');
+
+		snprintf(file, sizeof(file), "%s", last ? last + 1 : game->map);
+		if (strchr(file, '@'))
+			*strchr(file, '@') = 0;
+		snprintf(text, (size_t)size, "%s - %s", halo2_mode_title_map_title(game->title, file),
+			halo2_mode_title_name(game->title));
+		return text;
+	}
 	if (map_family(game->map) == _map_family_pack && game->map_title[0])
 	{
 		snprintf(text, (size_t)size, "%s", game->map_title);
@@ -1767,6 +1788,33 @@ static void join_selected(
 		set_status(JOIN_REASON_NOT_OPEN);
 		return;
 	}
+	/* (another title's game this copy can play: the game starts again in
+	that title's mode, which joins it - halo2_mode.c, launcher.c) */
+	if (game->title && game->title != title_current())
+	{
+		char link[16 + BROWSER_INVITE_LENGTH];
+
+		if (game->locked)
+		{
+			char line[96];
+
+			snprintf(line, sizeof(line), "Pick %s in the setup screen to join a game with a password.",
+				halo2_mode_title_name(game->title));
+			set_status(line);
+			return;
+		}
+		snprintf(link, sizeof(link), "halo://join/%s", game->invite);
+		{
+			char line[64];
+
+			snprintf(line, sizeof(line), "Restarting in %s...", game->title == TITLE_HALO3 ? "Halo 3" : "Halo 2");
+			set_status(line);
+		}
+		browser_screen.switch_title = game->title;
+		snprintf(browser_screen.switch_link, sizeof(browser_screen.switch_link), "%s", link);
+		browser_screen.switch_time = system_milliseconds();
+		return;
+	}
 	if (game_type_blocker(game))
 	{
 		set_status(game_type_blocker(game));
@@ -2456,6 +2504,14 @@ static char const *ce_map_blocker(
 	char file[BROWSER_MAP_LENGTH], display[BROWSER_MAP_LENGTH];
 	short family = map_file(game->map, file, sizeof(file));
 
+	/* (another title's game this copy can play: its map is that title's,
+	in its own files - joining it starts the game again in that title) */
+	if (game->title && game->title != title_current())
+		return NULL;
+	/* (and in Halo 2 or Halo 3 mode, its own title's game on a map of its
+	own files) */
+	if (title_current() != TITLE_HALO1 && halo2_mode_title_of_map(game->map) == title_current())
+		return NULL;
 	/* (OpenCE's bare name of a map that may be either kind: said so, and
 	joined to find out) */
 	if (ce_map_ask_host(game))
@@ -3221,12 +3277,28 @@ void browser_screen_debug_workshop_offer(
 	}
 }
 
+/* (another title's game picked: the restart, once "Restarting in Halo 2..."
+has been seen) */
+static void switch_follow(
+	void)
+{
+	enum { SWITCH_LINE_MILLISECONDS = 900 };
+
+	if (!browser_screen.switch_title || system_milliseconds() - browser_screen.switch_time < SWITCH_LINE_MILLISECONDS)
+		return;
+	if (!halo2_mode_switch_to_title(browser_screen.switch_title, browser_screen.switch_link, 0))
+		set_status(browser_screen.switch_title == TITLE_HALO3 ? "Could not restart in Halo 3." :
+			"Could not restart in Halo 2.");
+	browser_screen.switch_title = 0;
+}
+
 void browser_screen_process(
 	void)
 {
 
 	struct event_record event;
 
+	switch_follow();
 	fetch_games();
 	if (browser_screen.join_preview)
 	{
@@ -5192,7 +5264,9 @@ static void draw_map_picture(
 		boolean drawn = FALSE;
 		char art_path[64];
 
-		if (family == _map_family_xbox)
+		/* (a map pack's map has its stock map's file name, and the menus' Select Map
+		its stock map's picture: the same here) */
+		if (family == _map_family_xbox || family == _map_family_pack)
 		{
 			for (index = 0; index < NUMBEROF(map_picture_order); index++)
 			{
@@ -5248,12 +5322,9 @@ static void draw_map_picture(
 				drawn = TRUE;
 			}
 		}
-		/* (a map pack's map has its stock file's name, not its art: a card;
-		a custom map's is the site's own picture of it, if it has one) */
-		if (!drawn && family != _map_family_pack &&
-			(map_art_site_path(family == _map_family_xbox, file, art_path, (int)sizeof(art_path)) ||
-			((family == _map_family_halomd || family == _map_family_custom_edition) &&
-			map_art_custom_site_path(family == _map_family_halomd, file, art_path, (int)sizeof(art_path)))))
+		/* (a map pack's or a custom map's: the site's own picture of it, if
+		it has one) */
+		if (!drawn && ui_map_list_site_path(family, file, art_path, (long)sizeof(art_path)))
 		{
 			unsigned char const *pixels;
 			int art_width, art_height, serial;

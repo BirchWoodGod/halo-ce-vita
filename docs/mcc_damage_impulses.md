@@ -1,5 +1,10 @@
 # MCC damage acceleration
 
+The network version numbers in this note are OpenCE's protocol numbers, which
+Chupathingy reads through its legacy table ([versioning](delta/versioning.md)).
+Chupathingy's own network version is `HALO_PORT_NETWORK_VERSION` in
+`port/linux/include/halo_port_limits.h`.
+
 ## Native MCC verification, 9 November 2026
 
 The world-space interpretation in the historical record below is superseded.
@@ -29,8 +34,8 @@ binary only. These are observations, not copied engine code or SDK declarations.
 
 The port retains its legacy scalar calculation and admission outside MCC
 extension effects. Invalid or overflowing extension results are rejected.
-No native skull behavior is introduced. Gulch testing retains network version
-41 and its separate MCC agreement at the maintainer's request. Xbox/CE packet
+No native skull behavior is introduced. The change keeps OpenCE network
+version 41 and its separate MCC agreement. Xbox/CE packet
 layouts and scalar simulation remain unchanged. This testing update does not
 separate corrected MCC simulation from older builds using the same MCC agreement;
 MCC participants should use matching builds.
@@ -45,7 +50,7 @@ This verifies the calculation, not native MCC gameplay or full mod playthroughs.
 
 Local validation: 194 focused tests passed, including the damage dispatch,
 stale-player damage, player-indicator and MCC tag-validation suites. Windows
-and web builds passed. Both changed Android guest units compiled and assembled;
+builds passed. Both changed Android guest units compiled and assembled;
 the full Android build remains blocked by Windows-host compiler-launcher and
 POSIX-command incompatibilities. A hidden Windows run loaded Blood Covenant
 Mirrored with its bundled resources and advanced more than 500 simulation
@@ -117,6 +122,4 @@ actual MCC metadata preparation with valid and truncated damage tags.
 - These are headless integration checks, not a visual comparison with native
   MCC or a complete campaign playthrough. Weapon feel and arbitrary mod-authored
   combinations still need player testing.
-- Android and web build targets were unavailable in this Windows configuration;
-  Linux was not built locally. Browser transport testing could not start because
-  Playwright was absent. No packet layout or transport implementation changed.
+- No packet layout or transport implementation changed.

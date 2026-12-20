@@ -237,8 +237,9 @@ void h2_emblem_net_handle(void const *entries, short count, long machine_index)
 				continue;
 			}
 			if (emblem_net_table_set(&h2_emblem_net.table, (int)machine_index, controller, &emblem) && h2_emblem_net_log())
-				platform_log("h2 emblem net: machine %ld player %d: foreground %d background %d", machine_index, controller,
-					emblem.foreground, emblem.background);
+				platform_log("h2 emblem net: machine %ld player %d: foreground %d background %d, colors %d %d %d %d, model %d",
+					machine_index, controller, emblem.foreground, emblem.background, emblem.colors[0], emblem.colors[1],
+					emblem.colors[2], emblem.colors[3], emblem.model);
 		}
 		else if (!host)
 		{
@@ -246,8 +247,9 @@ void h2_emblem_net_handle(void const *entries, short count, long machine_index)
 			if ((present ? emblem_net_table_set(&h2_emblem_net.table, machine, controller, &emblem) :
 				emblem_net_table_clear(&h2_emblem_net.table, machine, controller)) && h2_emblem_net_log())
 			{
-				platform_log("h2 emblem net: the host says machine %d player %d: %s foreground %d background %d", machine, controller,
-					present ? "has" : "gone,", emblem.foreground, emblem.background);
+				platform_log("h2 emblem net: the host says machine %d player %d: %s foreground %d background %d, colors %d %d %d %d, "
+					"model %d", machine, controller, present ? "has" : "gone,", emblem.foreground, emblem.background,
+					emblem.colors[0], emblem.colors[1], emblem.colors[2], emblem.colors[3], emblem.model);
 			}
 		}
 	}

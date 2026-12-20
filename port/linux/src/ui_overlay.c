@@ -1641,8 +1641,23 @@ static float plasma_scroll(unsigned int time, float per_second)
 	return (float)fmod((double)per_second * 0.001 * (double)time, 1.0);
 }
 
+static void plasma_quad(float x, float y, float width, float height, float radius, unsigned int color,
+	unsigned int time, int menus);
+
 void ui_overlay_plasma(float x, float y, float width, float height, float radius, unsigned int color,
 	unsigned int time)
+{
+	plasma_quad(x, y, width, height, radius, color, time, 0);
+}
+
+void ui_overlay_menu_plasma(float x, float y, float width, float height, float radius, unsigned int color,
+	unsigned int time)
+{
+	plasma_quad(x, y, width, height, radius, color, time, 1);
+}
+
+static void plasma_quad(float x, float y, float width, float height, float radius, unsigned int color,
+	unsigned int time, int menus)
 {
 	/* the menus' two maps: one 311 pixels of the screen a repeat, the other
 	201, each scrolled at its own pace (ui_widget.c) */
@@ -1661,7 +1676,8 @@ void ui_overlay_plasma(float x, float y, float width, float height, float radius
 	quad->width = width;
 	quad->height = height;
 	quad->radius = PLASMA_MARK;
-	quad->thickness = radius;
+	/* (the menus' look: its radius negative, for the shader) */
+	quad->thickness = menus ? -(radius > 0.5f ? radius : 0.5f) : radius;
 	quad->top = quad->bottom = color;
 	/* (the first map's place, anchored to the screen as the menus' is; the
 	second's from it, by the shader) */
@@ -2056,12 +2072,14 @@ static const char fragment_source[] =
 	radius) */
 	"\tif (v_edge.x < -3.5)\n"
 	"\t{\n"
-	"\t\tvec2 q = abs(v_shape.xy) - v_shape.zw + vec2(v_edge.y);\n"
-	"\t\tfloat d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - v_edge.y;\n"
+	"\t\tfloat r = abs(v_edge.y);\n"
+	"\t\tvec2 q = abs(v_shape.xy) - v_shape.zw + vec2(r);\n"
+	"\t\tfloat d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
 	"\t\tvec4 t0 = texture(plasma, v_texture_coordinate);\n"
 	"\t\tvec4 t1 = texture(plasma, v_texture_coordinate * plasma_shift.z + plasma_shift.xy);\n"
 	"\t\tfloat a0 = t0.a * dot(t0.rgb, vec3(0.3333));\n"
 	"\t\tfloat a1 = t1.a * dot(t1.rgb, vec3(0.3333));\n"
+	UI_OVERLAY_MENU_PLASMA_GLSL("v_edge", "v_color")
 	"\t\tfloat thread = pow(clamp(1.0 - abs(a0 - a1) * 3.0, 0.0, 1.0), 8.0);\n"
 	"\t\tvec3 color = v_color.rgb * (0.8 + 0.6 * a0 * a1) + plasma_thread.rgb * thread * 0.18;\n"
 	"\t\treturn vec4(color, v_color.a * clamp(0.5 - d, 0.0, 1.0) * (0.92 + 0.08 * thread));\n"

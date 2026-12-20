@@ -211,6 +211,7 @@ Blood Gulch.
 | --- | --- |
 | Map | Blood Gulch: the bomb on the ground halfway between the two teleporter exits (63.31, -120.38: 50.7 world units from red's goal and 47.3 from blue's), a spot both teams reach faster through the teleporters; the goals at the CTF flag stands, the teleporters as they are |
 | Speed | everyone 175% (the host's `game.bomb_open_pitch_speed`, `HALO_BOMB_OPEN_PITCH_SPEED`, from 50 to 200), the carrier 200% (115% on top, never past 200%) |
+| Movement | everyone jumps 120% as high, falls with 65% gravity, and reaches 150% as far with a melee blow; the carrier's reach is back to 100% |
 | The carrier | no overshield; 400% health on top of everyone's 10% and 400% damage resistance (the host's `game.bomb_open_pitch_carrier_health`, `_resistance` and `_shields`): a melee blow takes 93% of its health, so it lives through one and the second kills it. Its highlight stays |
 | Fumble | a melee blow the carrier lives through knocks the bomb out of its hands (thrown a little ahead, as a drop is; the carrier can't take it straight back). The host's `game.bomb_open_pitch_fumble`, on by default |
 | Vehicles | none |
@@ -230,6 +231,9 @@ types play by them, so nothing changes elsewhere:
 | speed | 50 to 200 | `player->speed_multiplier` (each machine, for its prediction; the host's movement checks scale by it) |
 | shields | unchanged, none, normal, overshield | `game_engine_has_shield`; the overshield as above |
 | highlight | on or off | the carrier's color |
+| jump | 50 to 200 | the speed of a jump |
+| gravity | 25 to 200 | gravity on the player in the air |
+| melee | 50 to 200 | how far a melee blow reaches |
 
 There are two sets: everyone's, and the bomb carrier's on top of it (each
 percent multiplies, and speed is capped at 200%). The presets:
@@ -238,7 +242,7 @@ percent multiplies, and speed is capped at 200%). The presets:
 | --- | --- | --- |
 | Bomb | none | highlight |
 | Grifball | health 10, damage 200, shields none | speed 150, resistance 150, overshield, highlight |
-| Open Pitch | health 10, damage 200, speed 175, shields none | speed 115 (200 in all), resistance 150, overshield, highlight |
+| Open Pitch | health 10, damage 200, speed 175, shields none, jump 120, gravity 65, melee 150 | speed 115 (200 in all), health 400, resistance 400, melee 67 (100 in all), highlight |
 
 The traits can't go in the shared records: `game_variant` and
 `game_variant_options` have no room, and OpenCE reads both. So the host
@@ -259,13 +263,15 @@ so.
   `delta_capability_names[]`. Every build with Delta Peer offers it. The
   signed legacy table's kill switch (`disabled_capabilities`) can turn it
   off; every other machine then lacks it.
-- **TRAITS** (type 18, host to client, only with `bomb` agreed): the
-  traits' kind (1), reserved (3), then everyone's and the carrier's sets,
-  12 bytes each: health (2), damage (2), resistance (2), speed (2), shields
-  (1), highlight (1), reserved (2). Kind 0 means "no traits" (the sets are
-  zeros). A value past its range or unknown is refused, never mended. The
-  host sends it when the traits change and every 5 seconds
-  (`DELTA_PEER_TRAITS_INTERVAL`).
+- **More capabilities**: `bomb_traits` (bit 14) says TRAITS is message 22;
+  a host playing a Bomb game type needs both it and `bomb`.
+  `bomb_movement` (bit 13) adds the jump, gravity and melee traits, for a
+  player whose machine and host both agreed to it.
+- **TRAITS** (type 22, host to client): the traits' kind, then everyone's
+  and the carrier's sets, then the movement traits. The byte layout is in
+  [delta/peer.md](delta/peer.md). Kind 0 means "no traits". A value past
+  its range or unknown is refused, never mended. The host sends it when the
+  traits change and every 5 seconds (`DELTA_PEER_TRAITS_INTERVAL`).
 - **Who lacks it** (`delta_peer_machine_lacks`): a Delta machine that
   didn't agree to `bomb` lacks it at once; a machine that says nothing for
   the handshake's window (4 seconds since the host first saw it in the
@@ -273,7 +279,7 @@ so.
   whose Delta can't reach the host). A host without Delta (`network.protocol
   = "opence"`, or its port taken) treats every other machine as lacking it.
 - **The refusal** (`network_game_server_bomb_refusals`): while the hosted
-  game is a Bomb game type, each machine that lacks `bomb` is dropped with
+  game is a Bomb game type, each machine that lacks `bomb` or `bomb_traits` is dropped with
   the rejection code `_rejection_code_version_too_old` (it may join again,
   since the next game may be another). Every player gets a notice (in a
   game, the clients too; in the lobby, the host's console and log): "Player
