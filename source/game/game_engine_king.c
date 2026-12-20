@@ -482,7 +482,7 @@ static void king_engine_player_update(
 
 		if (game_engine_can_score() && player_inside_hill(player_index))
 		{
-			king_globals.on_the_hill[DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index)] = TRUE;
+			king_globals.on_the_hill[DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index)] = TRUE; HALO2(if (!network_game_distributed_client() && __extension__ ({ extern boolean h2_rules_king_uncontested(void); h2_rules_king_uncontested(); })) { struct data_iterator h2_iterator; struct player_datum *h2_other; boolean h2_contested = FALSE; data_iterator_new(&h2_iterator, player_data); while ((h2_other = (struct player_datum *)data_iterator_next(&h2_iterator)) != NULL) if (h2_other->team_index != player->team_index && player_inside_hill(h2_iterator.datum_index)) h2_contested = TRUE; if (h2_contested) { game_engine_state_message(player_index, king_message_you_are_on_the_hill, player_index); return; } /* port: Halo 2's King: a hill with two sides in it counts for nobody (h2_rules.c) */ })
 			/* (a client of the distributed netcode has the host's scores,
 			game_engine_king_read_network_state, and shows who is on the
 			hill as it sees them) */

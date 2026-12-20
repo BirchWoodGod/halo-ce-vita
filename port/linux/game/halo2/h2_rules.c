@@ -1606,6 +1606,248 @@ static boolean h2_teleporter_exit_blocked(struct player_datum const *player, rea
 		collision_features_test_point(&features, &point, &result);
 }
 
+/* ---------- the objective games: their rules, their log and their test */
+
+/* (game_engine_oddball.c, game_engine.c) */
+boolean player_has_ball(long player_index);
+boolean network_game_distributed_client(void);
+void damage_kill_object_for_player(long object_index, long player_index);
+#if HALO_MPBOTS
+long game_engine_port_player_goals(long player_index, real_point3d *positions, long maximum);
+#endif
+
+/* (game_engine_king.c) King on a Halo 2 level counts the hill's time for
+its only holder: with players of two sides in the hill (two players, in a
+free for all) nobody's time runs */
+boolean h2_rules_king_uncontested(
+	void)
+{
+	return h2_rules_level();
+}
+
+/* (game_engine_oddball.c) Juggernaut on a Halo 2 level: killing the
+juggernaut makes the killer the juggernaut and scores nothing (the
+juggernaut's kills alone score), and a game with no juggernaut (its start,
+a juggernaut who died by no one's hand or left) makes a living player one
+at random, not the dead one while another lives */
+boolean h2_rules_juggernaut(
+	void)
+{
+	return h2_rules_level();
+}
+
+long h2_rules_juggernaut_pick(
+	long dead_player_index)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	long candidates[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	long count = 0;
+
+	/* (not before the game's first spawns: whoever spawned first) */
+	if (game_time_get() < TICKS_PER_SECOND)
+		return NONE;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (player->unit_index != NONE && iterator.datum_index != dead_player_index &&
+			count < (long)NUMBEROF(candidates))
+		{
+			candidates[count++] = iterator.datum_index;
+		}
+	}
+	return count > 0 ? candidates[random_range(0, (short)count)] : NONE;
+}
+
+/* HALO_H2_OBJECTIVE_LOG=1 (tests): each second, on every machine, the game
+type, its score to win and each player's team, own score, team's score and
+whether he stands on the hill (h), has the ball or is the juggernaut (b),
+has a flag (f) or is dead (x).
+HALO_H2_OBJECTIVE_TEST=seconds (tests, the host's): every that many
+seconds one player (HALO_H2_OBJECTIVE_TEST_PLAYER=index, the last by
+default) is put where his nav point is: on the hill, on the ball, on the
+flag to take and then at his own flag's stand.
+HALO_H2_OBJECTIVE_TEST_CONTEST=seconds: in King, for the first 5 s of each
+such period a player of another side is put on the hill too, and killed at
+their end. HALO_H2_OBJECTIVE_TEST_KILL=seconds: every that many seconds, in
+Juggernaut the test's player kills the juggernaut, or as the juggernaut
+another player, and every fourth time is killed by one; in Oddball and CTF
+another player kills the test's player while he carries. */
+static void h2_rules_objective_update(
+	void)
+{
+	static int configured = -1;
+	static boolean log_scores;
+	static long interval, contest_period, kill_interval, chosen = NONE, kills;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	struct game_variant const *variant;
+	long now = game_time_get();
+	long test_index = NONE, other_index = NONE, carrier_index = NONE;
+	boolean king, oddball, juggernaut, ctf;
+
+	if (configured < 0)
+	{
+		char const *value;
+
+		log_scores = (value = getenv("HALO_H2_OBJECTIVE_LOG")) != NULL && atoi(value) != 0;
+		interval = (value = getenv("HALO_H2_OBJECTIVE_TEST")) != NULL ? (long)(atof(value) * TICKS_PER_SECOND) : 0;
+		contest_period = (value = getenv("HALO_H2_OBJECTIVE_TEST_CONTEST")) != NULL ? (long)(atof(value) * TICKS_PER_SECOND) : 0;
+		kill_interval = (value = getenv("HALO_H2_OBJECTIVE_TEST_KILL")) != NULL ? (long)(atof(value) * TICKS_PER_SECOND) : 0;
+		if ((value = getenv("HALO_H2_OBJECTIVE_TEST_PLAYER")) != NULL)
+			chosen = atol(value);
+		configured = 1;
+	}
+	if ((!log_scores && interval <= 0) || !game_engine_running() || !game_engine)
+		return;
+	variant = game_engine_get_variant();
+	king = variant->game_engine_index == game_engine_king;
+	oddball = variant->game_engine_index == game_engine_oddball && variant->game_engine_variant.oddball.oddball_ball_type == 0;
+	juggernaut = variant->game_engine_index == game_engine_oddball && variant->game_engine_variant.oddball.oddball_ball_type == 2;
+	ctf = variant->game_engine_index == game_engine_ctf;
+	if (now < 2)
+		kills = 0;
+
+	if (log_scores && now % TICKS_PER_SECOND == 0)
+	{
+		char line[2048];
+		int length = 0;
+
+		line[0] = 0;
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			boolean on_hill = FALSE;
+
+#if HALO_MPBOTS
+			/* (King shows the hill's nav point to those off it) */
+			if (king && player->unit_index != NONE)
+			{
+				real_point3d goals[4];
+
+				on_hill = game_engine_port_player_goals(iterator.datum_index, goals, NUMBEROF(goals)) == 0;
+			}
+#endif
+			if (length < (int)sizeof(line) - 64)
+			{
+				length += snprintf(line + length, sizeof(line) - length, " %ld:t%d:%ld/%ld:%s%s%s%s",
+					(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), (int)player->team_index,
+					game_engine->get_player_score ? game_engine->get_player_score(iterator.datum_index, _get_score_individual) : -1L,
+					game_engine->get_player_score ? game_engine->get_player_score(iterator.datum_index, _get_score_team) : -1L,
+					on_hill ? "h" : "",
+					variant->game_engine_index == game_engine_oddball && player_has_ball(iterator.datum_index) ? "b" : "",
+					ctf && game_engine_player_has_flag(iterator.datum_index) ? "f" : "",
+					player->unit_index == NONE ? "x" : "");
+			}
+		}
+		platform_log("h2 objective: %s tick %ld %s to %ld %s |%s", network_game_distributed_client() ? "client" : "host", now,
+			king ? "king" : oddball ? "oddball" : juggernaut ? "juggernaut" : ctf ? "ctf" : "other",
+			(long)variant->universal_variant.score_to_win, game_engine_can_score() ? "playing" : "over", line);
+	}
+
+#if HALO_MPBOTS
+	if (interval <= 0 || network_game_distributed_client() || !game_engine_can_score())
+		return;
+	/* the test's player, the first player of another side, the carrier */
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (chosen == NONE || chosen == DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index))
+			test_index = iterator.datum_index;
+		if (variant->game_engine_index == game_engine_oddball && player_has_ball(iterator.datum_index))
+			carrier_index = iterator.datum_index;
+	}
+	if (test_index == NONE)
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (other_index == NONE && iterator.datum_index != test_index &&
+			player->team_index != player_get(test_index)->team_index)
+		{
+			other_index = iterator.datum_index;
+		}
+	}
+	{
+		struct player_datum *test = player_get(test_index);
+		struct player_datum *other = other_index == NONE ? NULL : player_get(other_index);
+		boolean contest = king && contest_period > 0 && other && now >= contest_period &&
+			now % contest_period < 5 * TICKS_PER_SECOND;
+		long k;
+
+		if (now % interval == 0)
+		{
+			for (k = 0; k < (contest ? 2 : 1); k++)
+			{
+				struct player_datum *placed = k ? other : test;
+				real_point3d goals[4];
+
+				if (placed->unit_index != NONE &&
+					game_engine_port_player_goals(k ? other_index : test_index, goals, NUMBEROF(goals)) > 0 &&
+					!(juggernaut && !k))
+				{
+					real_point3d position = goals[0];
+
+					position.z += 0.1f;
+					/* (beside the test's player, not on his head) */
+					if (k)
+						position.x += 0.7f;
+					if (distance_squared(&position, &object_get(placed->unit_index)->object.position) > 0.25f)
+					{
+						platform_log("h2 objective: test: tick %ld player %ld put at (%.2f %.2f %.2f)", now,
+							(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(k ? other_index : test_index), position.x, position.y, position.z);
+					}
+					object_set_position(placed->unit_index, &position, NULL, NULL);
+				}
+			}
+		}
+		if (king && contest_period > 0 && other && now >= contest_period)
+		{
+			if (now % contest_period == 0)
+				platform_log("h2 objective: test: tick %ld contest begins (player %ld)", now, (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(other_index));
+			if (now % contest_period == 5 * TICKS_PER_SECOND)
+			{
+				platform_log("h2 objective: test: tick %ld contest ends", now);
+				if (other->unit_index != NONE)
+					damage_kill_object_for_player(other->unit_index, test_index);
+			}
+		}
+		if (kill_interval > 0 && now >= kill_interval && now % kill_interval == 0 && other)
+		{
+			long killer_index = NONE, dead_index = NONE;
+
+			if (juggernaut)
+			{
+				if (carrier_index == test_index)
+				{
+					kills++;
+					killer_index = kills % 4 == 0 ? other_index : test_index;
+					dead_index = kills % 4 == 0 ? test_index : other_index;
+				}
+				else
+				{
+					killer_index = test_index;
+					dead_index = carrier_index != NONE ? carrier_index : other_index;
+				}
+			}
+			else if ((oddball && carrier_index == test_index) || (ctf && game_engine_player_has_flag(test_index)))
+			{
+				killer_index = other_index;
+				dead_index = test_index;
+			}
+			if (killer_index != NONE && dead_index != NONE && player_get(killer_index)->unit_index != NONE &&
+				player_get(dead_index)->unit_index != NONE)
+			{
+				platform_log("h2 objective: test: tick %ld player %ld%s kills player %ld%s", now,
+					(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(killer_index), killer_index == carrier_index ? " (carrier)" : "",
+					(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(dead_index), dead_index == carrier_index ? " (carrier)" : "");
+				damage_kill_object_for_player(player_get(dead_index)->unit_index, killer_index);
+			}
+		}
+	}
+#endif
+}
+
 boolean h2_rules_update_teleporters(
 	void)
 {
@@ -1618,6 +1860,7 @@ boolean h2_rules_update_teleporters(
 	if (!h2_rules_level() || !game_engine_running() || !scenario)
 		return FALSE;
 	h2_rules_game_check();
+	h2_rules_objective_update();
 	/* (Halo 2's teleporters_initialize: each key's first entrance and
 	first exit, which the level builder wrote as the netgame flags'
 	teleporter sources and targets, the key their team index) */
