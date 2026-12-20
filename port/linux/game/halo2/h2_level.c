@@ -29802,6 +29802,23 @@ char const *h2_maps_directory(void)
 	return h2_maps_directory_of("shared");
 }
 
+/* (models.c's model_get_marker_by_name) a marker a made model has on
+every permutation of its region (MODEL_PERMUTATION_ALL, the made vehicles'
+- the Warthog's and the turrets' "primary trigger", "gunner") found on
+whichever permutation the object shows: matched exactly, as this engine
+does, it was found by none, and a turret fired from its hull's origin along
+the hull, not from its barrel where its gunner aims. A Halo 2 level's
+only. HALO_H2_MARKER_EVERY_PERMUTATION=0: as before */
+boolean h2_model_marker_every_permutation(void)
+{
+	boolean h2_rules_level(void);
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H2_MARKER_EVERY_PERMUTATION") && !atoi(getenv("HALO_H2_MARKER_EVERY_PERMUTATION"));
+	return !off && h2_rules_level();
+}
+
 boolean h2_level_textures_missing(void)
 {
 	static int missing = -1;
