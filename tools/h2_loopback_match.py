@@ -176,6 +176,8 @@ def main():
     parser.add_argument("--game-list", default="", metavar="LIST_SERVER",
                         help="the list server's list_server.py: the game list and a broker on this machine, and the "
                         "Halo 1 clients join from Online Games")
+    parser.add_argument("--broker-delay", type=float, default=0.0,
+                        help="seconds the broker holds each message (--game-list): a slow internet's join")
     parser.add_argument("--work", required=True, help="the run's folder (made)")
     parser.add_argument("--env", action="append", help="NAME=VALUE for every copy")
     parser.add_argument("--server-env", action="append", help="NAME=VALUE for the server")
@@ -216,7 +218,8 @@ def main():
         (work / "brokers.txt").write_text(f"127.0.0.1:{BROKER_PORT}\n")
         with open(work / "broker.log", "w") as log:
             processes.append(subprocess.Popen([sys.executable, str(here / "mqtt_loopback_broker.py"), "--port",
-                                               str(BROKER_PORT), "--log", str(work / "broker.log")],
+                                               str(BROKER_PORT), "--log", str(work / "broker.log"),
+                                               "--delay", str(args.broker_delay)],
                                               stdout=log, stderr=subprocess.STDOUT))
         with open(work / "list.log", "w") as log:
             processes.append(subprocess.Popen([sys.executable, str(Path(args.game_list).resolve()), "--address",

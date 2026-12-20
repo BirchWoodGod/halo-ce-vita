@@ -1531,6 +1531,8 @@ static void halo2_mode_switch_update(
 	void invite_prompt_ask_words(char const *title, char const *question, char const *detail,
 		char const *yes, char const *no, void (*answer_function)(boolean yes));
 	static boolean played;
+	/* (a client seen; one that reached the game's lobby or the game) */
+	static boolean tried;
 	static boolean joined;
 	static boolean asked;
 	static unsigned long menu_since;
@@ -1543,7 +1545,13 @@ static void halo2_mode_switch_update(
 	boolean at_menus = main_menu_is_active() || (halo2_mode_game() == 2 && h2_menu_scene());
 
 	if (global_network_game_client_get())
-		joined = TRUE;
+	{
+		short state_data = 0;
+
+		tried = TRUE;
+		if (network_game_client_get_state(global_network_game_client_get(), &state_data) >= 2)
+			joined = TRUE;
+	}
 
 	if (game_in_progress() && !at_menus)
 	{
@@ -1578,7 +1586,9 @@ static void halo2_mode_switch_update(
 		launcher_title_return();
 		return;
 	}
-	if (!played && !joined && global_network_game_client_get() == NULL && system_milliseconds() - menu_since > JOIN_WAIT)
+	/* (a join that failed is said on Halo 2's main menu - h2_menu.c -, and
+	the player stays) */
+	if (!played && !joined && !tried && global_network_game_client_get() == NULL && system_milliseconds() - menu_since > JOIN_WAIT)
 	{
 		platform_log("halo2: no game joined for the game list's pick: going back");
 		launcher_title_return();
@@ -1827,6 +1837,21 @@ char const *halo2_mode_movie_path(short movie)
 	if (halo2_mode_game() != 2)
 		return NULL;
 	path[0] = 0;
+	/* (a copy started again for another title's game: straight to that
+	game, no intro - its end would bring the main menu back over the join) */
+	/* (a dedicated server: no one watches it) */
+	if (getenv("HALO_DEDICATED") && getenv("HALO_DEDICATED")[0])
+	{
+		platform_log("halo2: movie %d: none (a dedicated server)", (int)movie);
+		return path;
+	}
+#if !defined(HALO_SERVER)
+	if (movie == _bink_intro_movie && launcher_title_switched())
+	{
+		platform_log("halo2: movie %d: none (started again to join a game)", (int)movie);
+		return path;
+	}
+#endif
 	/* (the bink folder beside Halo 2's maps folder - a link to it resolved -,
 	as Halo 3 mode's attract videos, h3_menu.c) */
 	if (movie == _bink_intro_movie && halo2_files_folder(folder, sizeof(folder) - 1))

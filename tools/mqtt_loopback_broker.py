@@ -71,12 +71,20 @@ async def client(reader, writer):
                     if payload: retained[topic] = payload
                     else: retained.pop(topic, None)
                 packet = publish_packet(topic, payload)
-                n = 0
-                for w, fs in list(subs.items()):
-                    if any(match(f, topic) for f in fs):
-                        try: w.write(packet); n += 1
+                targets = [w for w, fs in list(subs.items()) if any(match(f, topic) for f in fs)]
+
+                def deliver(targets=targets, packet=packet):
+                    for w in targets:
+                        try: w.write(packet)
                         except Exception: pass
-                say("publish", topic[:40], len(payload), "to", n)
+
+                # (--delay: a slow internet's signalling, for tests of a join
+                # that takes its time)
+                if delay > 0:
+                    asyncio.get_running_loop().call_later(delay, deliver)
+                else:
+                    deliver()
+                say("publish", topic[:40], len(payload), "to", len(targets))
             elif t == 8:
                 pid = body[0:2]; p = 2; codes = bytearray(); new = []
                 while p < len(body):
@@ -104,12 +112,16 @@ async def client(reader, writer):
         try: writer.close()
         except Exception: pass
 
+delay = 0.0
+
 async def main():
-    global log
+    global log, delay
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=18830)
     ap.add_argument("--log", default="")
+    ap.add_argument("--delay", type=float, default=0.0, help="seconds each message waits before it is passed on")
     a = ap.parse_args()
+    delay = a.delay
     log = open(a.log, "a") if a.log else None
     server = await asyncio.start_server(client, "127.0.0.1", a.port)
     async with server:
