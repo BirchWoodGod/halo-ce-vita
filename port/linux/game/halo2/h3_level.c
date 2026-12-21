@@ -3773,6 +3773,9 @@ const struct h3_level_water *h3_level_water(long shader_tag_index)
 /* (the desktop's device sets it: a custom fragment program's textures past
 the device's four stages, d3d8_gl.c) */
 void (*halo_custom_fragment_extra)(int slot, int stage, int wrap) = NULL;
+/* (d3d8_gl.c: the custom fragment program's draws take the vertex program that hands on attribute 3's length -
+xVertexExtra, a Halo 3 model vertex's occlusion: h3_obj8.inc) */
+void (*halo_custom_vertex_extra)(int on) = NULL;
 /* (and its extra texture from bytes - the water's ripple buffer -, and the
 water splashes' sprites drawn into the frame) */
 void (*halo_custom_fragment_image)(int slot, int width, int height, const unsigned char *rgba) = NULL;
@@ -13618,6 +13621,7 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 static long h3o8_asking_object = NONE;
 #include "h3_tex4.inc"
 #include "h3_obj8.inc"
+#include "h3_cube.inc"
 
 H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
 {
@@ -27231,6 +27235,8 @@ part_things_done:
 			h3_sandbox_pixels_flush(sandbox, sandbox_pixels_put, stream);
 		/* (rfix8, h3_obj8.inc: the sandbox's materials' own records) */
 		h3o8_sandbox_records_make(build, sandbox);
+		/* (the level's cube maps) */
+		h3cube_make(build);
 	}
 	make_times.sandbox = vita_host_time_us() - phase;
 	phase = vita_host_time_us();

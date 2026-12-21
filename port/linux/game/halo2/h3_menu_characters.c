@@ -1841,6 +1841,17 @@ void h3_menu_appearance_set(struct h3_menu_appearance const *appearance)
 	appearance_stamp++;
 }
 
+/* the player's look as last set: TRUE and its colours (0xRRGGBB), FALSE none set yet */
+int h3_menu_appearance_colours(unsigned long *primary, unsigned long *secondary, unsigned long *detail)
+{
+	if (!appearance_known)
+		return 0;
+	*primary = appearance_now.primary;
+	*secondary = appearance_now.secondary;
+	*detail = appearance_now.detail;
+	return 1;
+}
+
 long h3_menu_appearance_permutation_count(long species, long region)
 {
 	if (species < 0 || species > 1 || region < 0 || region > 3 || permutation_lists[species][region].count < 1)

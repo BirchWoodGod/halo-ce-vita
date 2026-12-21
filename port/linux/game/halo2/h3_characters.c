@@ -2699,6 +2699,13 @@ H2_ALIGN static int h3c_change_colors(struct h3_cache *cache, long bipd, char co
 		if (total > 0.0f)
 			found++;
 	}
+	/* ("a block that does not exist at all gives black" - a biped of one change
+	colour block draws its mask-G areas black; a block with no entry for the variant stays white, as above.
+	HALO_H3_CHANGE_COLOR_MISSING_BLACK=0: white, as before) */
+	if (found && !(getenv("HALO_H3_CHANGE_COLOR_MISSING_BLACK") && !atoi(getenv("HALO_H3_CHANGE_COLOR_MISSING_BLACK"))))
+		for (k = count; k < 2; k++)
+			for (c0 = 0; c0 < 3; c0++)
+				lower[k][c0] = upper[k][c0] = 0.0f;
 	return found;
 }
 

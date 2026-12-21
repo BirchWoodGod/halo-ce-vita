@@ -812,6 +812,12 @@ struct vertex_shader_object
 	BOOL plasma_lighting_failed;
 	GLuint plasma_shader[2], plasma_lit_shader[2];
 	unsigned char plasma_tried;
+	/* as shader[], handing on attribute 3's length (nv2a_vertex_extra_output) for Halo 3 mode's object
+	program (h3_obj8.inc: the per-vertex occlusion); the packed mask each was made for, plus one (0 not made) */
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	GLuint extra_shader[2];
+	unsigned long extra_mask_plus_one[2];
+#endif
 #ifdef HALO_BGFX
 	/* as shader[], lit_shader[] and their Light effects forms, the bgfx
 	backend's (d3d8_bgfx.inl): [immediate + lit * 2 + plasma * 4 + world * 8],
@@ -9768,6 +9774,8 @@ static void halo2_custom_billboards(const float *vertices, int vertex_count, int
 as the game starts, as Ark's device_create sets it) */
 extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
 extern void (*halo_custom_fragment_extra)(int slot, int stage, int wrap);
+extern void (*halo_custom_vertex_extra)(int on);
+static void halo2_custom_vertex_extra_set(int on);
 extern void (*halo_custom_fragment_image)(int slot, int width, int height, const unsigned char *rgba);
 extern void (*halo_custom_billboards)(const float *vertices, int vertex_count, int stage, int additive, const float *parameters);
 
@@ -9837,6 +9845,7 @@ void halo2_custom_fragment_install(void)
 {
 	halo_custom_fragment_program = halo2_custom_fragment_set;
 	halo_custom_fragment_extra = halo2_custom_extra_set;
+	halo_custom_vertex_extra = halo2_custom_vertex_extra_set;
 	halo_custom_fragment_image = halo2_custom_extra_image;
 	halo_custom_billboards = halo2_custom_billboards;
 	h2_materials_custom_program = halo2_custom_pair_set;
@@ -9849,6 +9858,34 @@ void halo2_custom_fragment_install(void)
 	halo_h3t4_vram_mb = h3t4_vram_mb;
 }
 
+/* the draw's vertex shader with xVertexExtra (attribute 3's length); 0 if it does not compile */
+extern int nv2a_vertex_extra_output;
+static BOOL halo2_custom_vertex_extra;
+
+static void halo2_custom_vertex_extra_set(int on)
+{
+	halo2_custom_vertex_extra = on != 0;
+}
+
+static GLuint vertex_shader_extra_get(struct vertex_shader_object *program, BOOL immediate)
+{
+	int variant = immediate ? 1 : 0;
+	unsigned long mask = immediate ? 0 : device.vertex_shader->packed_mask;
+
+	if (program->extra_mask_plus_one[variant] != mask + 1)
+	{
+		char *source;
+
+		nv2a_vertex_extra_output = 1;
+		source = nv2a_vertex_shader_to_glsl(program->instructions, program->instruction_count, mask, NULL, FALSE);
+		nv2a_vertex_extra_output = 0;
+		program->extra_shader[variant] = source ? xgpu_compile_shader(GL_VERTEX_SHADER, source, "Halo 3 object vertex") : 0;
+		program->extra_mask_plus_one[variant] = mask + 1;
+		free(source);
+	}
+	return program->extra_shader[variant];
+}
+
 struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *program, BOOL immediate)
 {
 	if (halo2_custom_pair.vertex_source)
@@ -9856,6 +9893,12 @@ struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *pr
 			program_get(halo2_custom_pair.vertex, halo2_custom_pair.fragment) : NULL;
 	if (!halo2_custom_fragment.source || !halo2_custom_fragment.fragment)
 		return NULL;
+	if (halo2_custom_vertex_extra)
+	{
+		GLuint extra = vertex_shader_extra_get(program, immediate);
+
+		return extra ? program_get(extra, halo2_custom_fragment.fragment) : NULL;
+	}
 	return program_get(vertex_shader_get(program, immediate, FALSE, FALSE), halo2_custom_fragment.fragment);
 }
 

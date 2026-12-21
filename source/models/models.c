@@ -1283,6 +1283,7 @@ void render_model(
 		{
 			change_colors = default_render_model_change_colors;
 		}
+		HALO2({ extern void const *h3_obj8_draw_colours(long, int, void const *); change_colors = (real_rgb_color const *)h3_obj8_draw_colours(unique_identifier, TEST_FLAG(flags, _render_model_first_person_bit) ? 1 : 0, change_colors); })
 		if (!function_values)
 		{
 			function_values = default_function_values;

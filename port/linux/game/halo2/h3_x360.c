@@ -836,23 +836,26 @@ H3X_ALIGN boolean h3x_unlinear(unsigned char const *in, unsigned long in_size, u
 /* ---------- models (h3_spartan.c's reader) */
 
 /* a packed unit vector of the 360's (a 32-bit word, little-endian once
-swapped: x 11 bits, y 11, z 10, each signed) as three signed 16-bit
-fractions, MCC's */
+swapped: x 10 bits, y 11, z 11, each signed) as three signed 16-bit
+fractions, MCC's. The widths are measured on the disc's models: read this
+way every normal, tangent and binormal has length 1 within a thousandth;
+read as 11, 11, 10 the x and y of half the vectors took a stray sign bit
+from the next field and the lengths spread from 0.3 to 1.7 */
 H3X_ALIGN static void packed_to_shorts(unsigned long v, unsigned char *out)
 {
-	long x = (long)(v & 0x7FF), y = (long)((v >> 11) & 0x7FF), z = (long)((v >> 22) & 0x3FF);
+	long x = (long)(v & 0x3FF), y = (long)((v >> 10) & 0x7FF), z = (long)((v >> 21) & 0x7FF);
 	long c[3];
 	int k;
 
-	if (x & 0x400)
-		x -= 0x800;
+	if (x & 0x200)
+		x -= 0x400;
 	if (y & 0x400)
 		y -= 0x800;
-	if (z & 0x200)
-		z -= 0x400;
-	c[0] = x * 32767 / 1023;
+	if (z & 0x400)
+		z -= 0x800;
+	c[0] = x * 32767 / 511;
 	c[1] = y * 32767 / 1023;
-	c[2] = z * 32767 / 511;
+	c[2] = z * 32767 / 1023;
 	for (k = 0; k < 3; k++)
 	{
 		short s = (short)(c[k] > 32767 ? 32767 : c[k] < -32767 ? -32767 : c[k]);
