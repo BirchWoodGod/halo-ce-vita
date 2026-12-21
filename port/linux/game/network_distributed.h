@@ -263,6 +263,9 @@ long distributed_host_silent_milliseconds(void);
 back, as the host measures it) in milliseconds: 0 for the host's own
 players, NONE before it is known */
 long distributed_player_ping(short player_index);
+/* (the host) a client machine's round trip in milliseconds as it measures it,
+NONE before it is known */
+long distributed_machine_ping_milliseconds(long machine_index);
 /* (the host, in its tick) the client machine a player is on, NONE for none
 (the host's own players') */
 long distributed_player_machine(short player_index);

@@ -2518,6 +2518,11 @@ static const struct config_setting config_settings[] =
 		"The test players shoot with the weapon they carry whose tag's name has\n"
 		"this in it (\"plasma pistol\"), else the one in their hands. A test host\n"
 		"gives the last player one lying about while they carry none." },
+	{ "debug.network_test_preview", _config_real, "0.0", "HALO_NETWORK_TEST_PREVIEW", _environment_value, _platform_all,
+		"With debug.network_test's join: seconds to look at a game under way\n"
+		"before joining it, its players as its host's roster preview says them\n"
+		"(an OpenCE host's, or ours: opence_wire.h), written to the log. 0\n"
+		"joins at once." },
 	{ "debug.network_test_vehicle", _config_real, "0.0", "HALO_NETWORK_TEST_VEHICLE", _environment_value, _platform_all,
 		"Seconds into a test game to seat the last player in a vehicle. 0 never\n"
 		"does." },

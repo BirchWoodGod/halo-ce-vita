@@ -41,10 +41,12 @@ list (as the Multiplayer menu's ONLINE GAMES opens it) */
 void lobby_screen_joined_from_list(void);
 
 /* a game under way, before it is joined (browser_screen.c): the preview
-with what the list and the host's advertisement say. FALSE: not shown (the
-setting off, the Xbox menus): the join goes on as it did */
+with what the list and the host's advertisement say, and the players as
+the host itself says them when the list has none (an OpenCE host's roster
+preview, by invite: opence_wire.h). FALSE: not shown (the setting off, the
+Xbox menus): the join goes on as it did */
 boolean lobby_screen_preview_open(struct browser_game const *game,
-	struct network_invite_advertisement const *advertisement);
+	struct network_invite_advertisement const *advertisement, char const *invite);
 boolean lobby_screen_preview_active(void);
 /* the preview's answer: 1 JOIN THE GAME, -1 B (back to the list), 0 none yet */
 int lobby_screen_preview_answer(void);

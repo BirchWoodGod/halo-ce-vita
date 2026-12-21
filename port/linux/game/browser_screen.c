@@ -2072,7 +2072,8 @@ static void wait_for_host(
 				listed = &browser_screen.games[index];
 		}
 		browser_screen.connecting_previewed = TRUE;
-		if (lobby_screen_preview_open(listed, &browser_screen.connecting_advertisement))
+		if (lobby_screen_preview_open(listed, &browser_screen.connecting_advertisement,
+			browser_screen.connecting_invite))
 			return;
 	}
 	if (lobby_screen_preview_active())
