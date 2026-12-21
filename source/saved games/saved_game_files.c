@@ -1301,6 +1301,29 @@ static boolean saved_game_file_restore_backup(
 }
 #endif
 
+/* port: a renamed saved game's folder is a new one: the profile or the game
+type last used, remembered by its folder, follows it there (the next start
+found the old folder gone and chose another) */
+static void saved_game_file_last_used_renamed(
+	char const *old_path,
+	char const *new_directory)
+{
+	char const *name = strrchr(old_path, '\\');
+	char directory[MAXIMUM_FILENAME_LENGTH+1];
+	size_t length = name ? (size_t)(name + 1 - old_path) : 0;
+
+	if (!length)
+		return;
+	if (saved_game_file_retrieve_player1_last_used_profile_directory(directory) &&
+		strlen(directory) == length && !csstrncmp(directory, old_path, length))
+		saved_game_file_remember_player1_last_used_profile_directory(new_directory);
+	if (saved_game_file_retrieve_last_used_multiplayer_variant_directory(directory) &&
+		strlen(directory) == length && !csstrncmp(directory, old_path, length))
+		saved_game_file_remember_last_used_multiplayer_variant_directory(new_directory);
+
+	return;
+}
+
 boolean synchronize_metadata_display_name_with_profile_name(
 	long profile_index,
 	wchar_t *game_display_name)
@@ -1415,6 +1438,7 @@ boolean synchronize_metadata_display_name_with_profile_name(
 							error(_error_silent, "XDeleteSaveGame() failed to delete old saved game metadata in rename_metadata_display_name()");
 						}
 
+						saved_game_file_last_used_renamed(file.path, save_game_directory);
 						csstrncpy(file.path, new_path, MAXIMUM_FILENAME_LENGTH);
 						file.path[MAXIMUM_FILENAME_LENGTH] = 0;
 						ustrncpy(file.display_name, game_display_name, MAXIMUM_SAVED_GAME_NAME_LENGTH-1);

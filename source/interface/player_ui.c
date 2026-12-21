@@ -804,6 +804,11 @@ void player_ui_remember_player1_profile(
 
 		player1_last_used_profile_index = player_ui_globals.local_players[0].active_profile_index;
 	}
+	else if (player1_last_used_profile_index != NONE)
+	{
+		/* port: the same profile, but its folder is another once renamed */
+		player_profile_get_enclosing_directory_path(player1_last_used_profile_index, player1_profile_path);
+	}
 
 	if (save && player1_profile_path[0])
 		saved_game_file_remember_player1_last_used_profile_directory(
