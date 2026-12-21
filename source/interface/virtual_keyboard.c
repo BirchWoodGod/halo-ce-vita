@@ -472,7 +472,13 @@ boolean virtual_keyboard_launch(
 		419,
 		(caption_index>=FIRST_VIRTUAL_KEYBOARD_CAPTION_STRING_INDEX) && (caption_index<NUMBER_OF_VIRTUAL_KEYBOARD_STRINGS));
 
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+	/* port: the system's keyboard needs no picture of this one, whose tag is
+	the menus' map's alone: a level's own menus open it too */
+	if (!virtual_keyboard_globals.active)
+#else
 	if (!virtual_keyboard_globals.active && virtual_keyboard_globals.keyboard)
+#endif
 	{
 		event_manager_flush();
 		virtual_keyboard_globals.row = 0;
@@ -1202,6 +1208,11 @@ void virtual_keyboard_close(
 void virtual_keyboard_render(
 	void)
 {
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+	/* port: (a level's: the system's keyboard alone) */
+	if (!virtual_keyboard_globals.keyboard)
+		return;
+#endif
 	if (virtual_keyboard_globals.active)
 		virtual_keyboard_render_internal();
 
@@ -1474,10 +1485,11 @@ static boolean virtual_keyboard_system_process(
 
 	if (virtual_keyboard_system == _virtual_keyboard_system_pending)
 	{
-		wchar_t const *caption = NULL;
+		wchar_t const *caption = L"Enter a name";
 
 		virtual_keyboard_system = _virtual_keyboard_system_none;
-		if (virtual_keyboard_globals.keyboard->special_key_labels_string_list_tag.index != NONE)
+		if (virtual_keyboard_globals.keyboard &&
+			virtual_keyboard_globals.keyboard->special_key_labels_string_list_tag.index != NONE)
 		{
 			caption = unicode_string_list_get_string(
 				virtual_keyboard_globals.keyboard->special_key_labels_string_list_tag.index,
@@ -1488,7 +1500,15 @@ static boolean virtual_keyboard_system_process(
 			caption = virtual_keyboard_plain_caption;
 #endif
 		if (!console_system_keyboard_open(caption, virtual_keyboard_globals.text_buffer, size - 1, FALSE))
+		{
+			/* (nothing to type on in its place: as it was) */
+			if (!virtual_keyboard_globals.keyboard)
+			{
+				virtual_keyboard_cancel();
+				return TRUE;
+			}
 			return FALSE;
+		}
 		virtual_keyboard_system = _virtual_keyboard_system_open;
 	}
 	if (virtual_keyboard_system != _virtual_keyboard_system_open)
