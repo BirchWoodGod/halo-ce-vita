@@ -1234,6 +1234,40 @@ H2_ALIGN static int h2fx_premultiply_pixels(unsigned char *p, unsigned long size
 	return NONE;
 }
 
+/* an MCC image's uncompressed levels, premultiplied in the order textures.dat
+holds them (row by row, largest first), swizzled level by level as this
+engine's Xbox textures are and as the level's own copy of the image is
+(bitmap_pixels_made). An Xbox map's are swizzled already, and DXT has no
+order to change. The bytes kept (the levels that fit), 0 if they cannot be
+swizzled. Without it an additive copy of an MCC sheet's A8R8G8B8 image (the
+frag grenade's sparks, flares) was drawn from row-major texels read as
+swizzled ones: grey and white squares, a checkerboard, over the explosion */
+H2_ALIGN static unsigned long h2fx_mcc_swizzled(struct h2_cache *cache, unsigned char *p, unsigned long got, int format,
+	unsigned long w, unsigned long h, long levels)
+{
+	unsigned long bpp = format == 10 || format == 11 ? 4 : format == 3 || format == 6 || format == 8 || format == 9 ? 2 : 1;
+	unsigned long at = 0;
+	long l;
+
+	if (!h2_map_source_has(cache, _h2_map_feature_textures_dat) || (format >= 14 && format <= 16) || getenv("HALO_H2_PREMULTIPLIED_LINEAR"))
+		return got;
+	for (l = 0; l < (levels > 0 ? levels : 1) && w && h; l++)
+	{
+		unsigned long bytes = w * h * bpp;
+
+		if (at + bytes > got || (w & (w - 1)) || (h & (h - 1)))
+			break;
+		if (!swizzle_in_place(p + at, w, h, bpp))
+			return 0;
+		at += bytes;
+		if (w == 1 && h == 1)
+			break;
+		w = w > 1 ? w / 2 : 1;
+		h = h > 1 ? h / 2 : 1;
+	}
+	return at;
+}
+
 /* (h2-bugfix1; its audit H-2) a premultiplied copy of a sheet's image (build->bitmaps' index; image k of the sheet):
 a bitmap entry of its own - the image's own entry (image 0 is the level-wide bitmap_for() one) is never changed, so the
 alpha-blended particles that share the tag (smoke_soft and rocket_exhaust_smoke with smoke_soft_additive, fire_burst_alpha
@@ -1277,7 +1311,8 @@ H2_ALIGN static long h2fx_image_premultiplied_copy(struct build *build, long ind
 	if (pixels)
 		memcpy(pixels, p, got);
 	h2_cache_texture_free(build->cache, p);
-	if (!pixels || (made = h2fx_premultiply_pixels(pixels, got, format)) == NONE)
+	if (!pixels || (made = h2fx_premultiply_pixels(pixels, got, format)) == NONE ||
+		(got = h2fx_mcc_swizzled(build->cache, pixels, got, made, b->width, b->height, b->mipmaps + 1)) == 0)
 	{
 		free(pixels);
 		return NONE;
@@ -1322,6 +1357,8 @@ H2_ALIGN static long h2fx_image_premultiplied_copy(struct build *build, long ind
 	c->recipe.args[0] = reference;
 	c->recipe.args[1] = entry_bytes;
 	c->recipe.args[2] = (unsigned long)format;
+	c->recipe.args[3] = (unsigned long)c->width | (unsigned long)c->height << 16;
+	c->recipe.args[4] = (unsigned long)c->mipmaps + 1;
 	return build->bitmap_count++;
 }
 
@@ -1507,6 +1544,17 @@ H2_ALIGN static short h2fx_sheet_for(struct build *build, long tag)
 		}
 	}
 	s->real_sequence_count = s->sequence_count;
+	if (getenv("HALO_H2_SHEET_LOG"))
+	{
+		for (i = 0; i < s->image_count; i++)
+		{
+			struct bitmap const *b = &build->bitmaps[s->images[i]];
+
+			fprintf(stderr, "SHEET %s image %ld: %ux%u format %u levels %u size %lu flags %x%s\n", h2_cache_tag_name(cache, tag), i,
+				b->width, b->height, b->format, b->mipmaps + 1, (unsigned long)b->size, b->flags, b->pixels ? " (made)" : "");
+		}
+		fprintf(stderr, "SHEET %s: %ld sequences, %ld sprites\n", h2_cache_tag_name(cache, tag), (long)s->sequence_count, (long)s->sprite_count);
+	}
 	return (short)h2fx.sheet_count++;
 }
 
