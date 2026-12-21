@@ -285,7 +285,7 @@ static struct
 	wchar_t teleporter_blocked_text[128];
 	/* the HUD globals' messaging text colour (hudg 0x70), hud_messaging.c's */
 	real_argb_color hud_message_color;
-	real hud_message_up_seconds, hud_message_fade_seconds;
+	real hud_message_up_seconds, hud_message_fade_seconds, hud_message_spacing;
 	boolean hud_message_color_known;
 	long respawn_zone_count, initial_zone_count;
 	struct h2_zone respawn_zones[H2_RULES_ZONES];
@@ -453,6 +453,10 @@ static boolean h2_rules_read_globals(struct h2_cache *cache)
 			h2_rules.hud_message_color.blue = b;
 			h2_rules.hud_message_up_seconds = h2_rules_real(cache, mulg.address + 0x58);
 			h2_rules.hud_message_fade_seconds = h2_rules_real(cache, mulg.address + 0x5C);
+			/* (the line spacing, 0x80: a line's height times it down to the next) */
+			h2_rules.hud_message_spacing = h2_cache_at(cache, mulg.address + 0x80, 4) ? h2_rules_real(cache, mulg.address + 0x80) : 0.0f;
+			platform_log("h2 rules: HUD messages: colour %.3f %.3f %.3f %.3f, up %.2f s, fade %.2f s, spacing %.3f", a, r, g, b,
+				h2_rules.hud_message_up_seconds, h2_rules.hud_message_fade_seconds, h2_rules.hud_message_spacing);
 			h2_rules.hud_message_color_known = h2_rules.hud_message_up_seconds > 0.0f && h2_rules.hud_message_up_seconds < 60.0f &&
 				h2_rules.hud_message_fade_seconds > 0.0f && h2_rules.hud_message_fade_seconds < 60.0f;
 		}
@@ -2195,12 +2199,14 @@ boolean h2_rules_vehicle_respawn_held(
 boolean h2_rules_hud_message_style(
 	real_argb_color *color,
 	real *up_seconds,
-	real *fade_seconds)
+	real *fade_seconds,
+	real *spacing)
 {
 	if (!h2_rules_level() || !h2_rules.loaded || !h2_rules.hud_message_color_known)
 		return FALSE;
 	*color = h2_rules.hud_message_color;
 	*up_seconds = h2_rules.hud_message_up_seconds;
 	*fade_seconds = h2_rules.hud_message_fade_seconds;
+	*spacing = h2_rules.hud_message_spacing > 0.5f && h2_rules.hud_message_spacing < 3.0f ? h2_rules.hud_message_spacing : 1.0f;
 	return TRUE;
 }

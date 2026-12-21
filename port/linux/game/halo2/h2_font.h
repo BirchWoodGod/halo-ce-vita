@@ -21,5 +21,12 @@ boolean h2_font_is_halo2(long font_index);
 /* (h2_hud.c) the character a Halo 2 text's picture (U+E110..U+E12F) is
 drawn by in that font, made from Halo 2's font file; 0: none */
 wchar_t h2_font_picture_character(long font_index, wchar_t c);
+/* (h2_hud.c) a character of Halo 2's HUD font file in its own colours: B G
+R A bytes, *width x *height (the file's *units: 2 the Xbox's, drawn twice
+its size); NULL none, else the caller's to free */
+/* (h2_hud.c) the screen's pixels a pixel of the font file is drawn at in
+font `font_index`, remade here; 0 where it is not */
+real h2_font_file_scale(long font_index);
+unsigned char *h2_font_glyph_bgra(long character, short *width, short *height, short *units);
 
 #endif
