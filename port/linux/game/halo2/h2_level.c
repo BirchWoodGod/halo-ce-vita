@@ -8331,6 +8331,7 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 	s->water_pool_fresnel = NONE;
 	template_tag = h2_cache_reference(build->cache, t.address);
 	template_name = template_tag != NONE ? h2_cache_tag_name(build->cache, template_tag) : "";
+	h2_material_dump(build->cache, t.address, h2_cache_tag_name(build->cache, tag), template_name);
 	/* (shad: the runtime properties at 0x0C, 0x50 each, their diffuse map
 	the first reference) */
 	if (h2_cache_block(build->cache, t.address + 0x0C, 0x50, &count, &properties) && count > 0)
@@ -9673,7 +9674,6 @@ plasma_done:;
 		h2_materials.c; HALO_H2_MATERIALS_OLD keeps the guesses below) */
 		if (!getenv("HALO_H2_MATERIALS_OLD"))
 			h2_material_read(build->cache, t.address, template_name, &s->material);
-		h2_material_dump(build->cache, t.address, h2_cache_tag_name(build->cache, tag), template_name);
 		if (getenv("HALO_H2_DEBUG") && !s->material.known)
 			fprintf(stderr, "h2 materials: %s: template %s has no row\n", h2_cache_tag_name(build->cache, tag), template_name);
 		if (!getenv("HALO_H2_NO_DETAIL") && !s->material.known)
