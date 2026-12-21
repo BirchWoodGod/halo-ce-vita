@@ -128,6 +128,8 @@ long coop_enemies_update(void);
 long coop_enemies_update(void) { return 0; }
 long coop_spectate_nothing_to_watch(void);
 long coop_spectate_nothing_to_watch(void) { return 0; }
+long coop_spectate_reset(void);
+long coop_spectate_reset(void) { return 0; }
 long coop_spectate_watching_rider(void);
 long coop_spectate_watching_rider(void) { return 0; }
 long damage_data_new(void);
@@ -446,6 +448,8 @@ long player_input_enable(void);
 long player_input_enable(void) { return 0; }
 long player_input_enabled(void);
 long player_input_enabled(void) { return 0; }
+long player_name_character_ascii(void);
+long player_name_character_ascii(void) { return 0; }
 long players_show_telefragged(void);
 long players_show_telefragged(void) { return 0; }
 long points_interpolate(void);
