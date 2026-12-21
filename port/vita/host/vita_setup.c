@@ -75,6 +75,7 @@ void console_setup_notice(const char *first, const char *second);
 int console_setup_update_question(const char *latest, const char *current);
 void vita_updater_console_check(void);
 int vita_setup_maps(void);
+void vita_setup_display_release(void);
 
 /* ---------- the display */
 
@@ -87,6 +88,7 @@ static struct
 	int current;
 	int open;
 	int failed;
+	int kept; /* closed, but the display still reads a buffer (display_close) */
 } display;
 
 static void log_text(const char *line)
@@ -118,16 +120,10 @@ static void *display_block(SceUID *uid, int index)
 	return NULL;
 }
 
-static void display_close(void)
+static void display_free(void)
 {
 	int index;
 
-	if (!display.open)
-		return;
-	/* (black, then the buffers given back once the display has let go) */
-	sceDisplaySetFrameBuf(NULL, SCE_DISPLAY_SETBUF_NEXTFRAME);
-	sceDisplayWaitVblankStart();
-	sceDisplayWaitVblankStart();
 	for (index = 0; index < 2; index++)
 	{
 		if (display.blocks[index] >= 0)
@@ -135,8 +131,41 @@ static void display_close(void)
 		display.blocks[index] = -1;
 		display.buffers[index] = NULL;
 	}
-	display.open = 0;
+	display.kept = 0;
 	log_text("setup: the screens' display given back");
+}
+
+static void display_close(void)
+{
+	SceDisplayFrameBuf shown;
+
+	if (!display.open)
+		return;
+	/* (black, then the buffers given back once the display has let go) */
+	sceDisplaySetFrameBuf(NULL, SCE_DISPLAY_SETBUF_NEXTFRAME);
+	sceDisplayWaitVblankStart();
+	sceDisplayWaitVblankStart();
+	display.open = 0;
+	/* Vita3K takes no NULL: it goes on reading the last buffer, and crashes
+	once that is freed. A display that still names one of them keeps them
+	until the game has drawn (vita_setup_display_release) */
+	memset(&shown, 0, sizeof(shown));
+	shown.size = sizeof(shown);
+	if (sceDisplayGetFrameBuf(&shown, SCE_DISPLAY_SETBUF_IMMEDIATE) >= 0 && shown.base &&
+		(shown.base == display.buffers[0] || shown.base == display.buffers[1]))
+	{
+		display.kept = 1;
+		log_text("setup: the display still shows the screens; their memory is kept until the game draws");
+		return;
+	}
+	display_free();
+}
+
+/* (the heartbeat thread, once the game's own frames are shown) */
+void vita_setup_display_release(void)
+{
+	if (display.kept)
+		display_free();
 }
 
 static int display_ready(void)
@@ -147,6 +176,12 @@ static int display_ready(void)
 		return 1;
 	if (display.failed)
 		return 0;
+	if (display.kept)
+	{
+		display.kept = 0;
+		display.open = 1;
+		return 1;
+	}
 	for (index = 0; index < 2; index++)
 	{
 		display.buffers[index] = display_block(&display.blocks[index], index);

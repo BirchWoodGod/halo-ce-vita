@@ -717,6 +717,9 @@ static void awake_thread(void *unused)
 	}
 }
 
+/* (vita_setup.c) the first start's display memory, when it outlived them */
+void vita_setup_display_release(void);
+
 static void heartbeat_thread(void *unused)
 {
 	(void)unused;
@@ -740,6 +743,8 @@ static void heartbeat_thread(void *unused)
 			"the game's heap %u KB", vita_presented_frames, info.size_user / 1024, info.size_cdram / 1024,
 			(unsigned int)(xbox_heap_used() >> 10));
 		vita_host_clocks_check();
+		if (vita_presented_frames > 10)
+			vita_setup_display_release();
 		vita_host_udp_line(message);
 		if (getenv("HALO_EVENTS"))
 			event_line(message);
