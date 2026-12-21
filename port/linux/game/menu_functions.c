@@ -4035,6 +4035,9 @@ static void controls_page_update(struct widget_instance *list)
 	else if (focused == named(list, "op_page", 0))
 #ifdef HALO_PORT_GYRO_AIM
 		line = "Choose the controller's settings, buttons or gyro.";
+#elif defined(HALO_CONSOLE_HANDHELD_BUTTONS)
+		/* (the second page is the handheld's own) */
+		line = "Choose the controller's settings, or touch and gyro.";
 #else
 #line 2888
 		line = "Choose the controller's settings or buttons.";
