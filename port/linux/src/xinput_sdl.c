@@ -1582,6 +1582,7 @@ static void test_input_menu_pointer(void)
 {
 	static Uint64 step_done = (Uint64)-1;
 	static Uint64 click_step = (Uint64)-1;
+	static Uint64 script_done = 0;
 	Uint64 elapsed;
 	Uint64 step;
 	const char *token = test_input_menu;
@@ -1592,6 +1593,14 @@ static void test_input_menu_pointer(void)
 
 	if (!test_input_menu[0])
 		return;
+	/* (a new script counts its steps from the start again: its shot at the
+	step number of the last script's shot still runs) */
+	if (script_done != test_input_menu_since)
+	{
+		script_done = test_input_menu_since;
+		step_done = (Uint64)-1;
+		click_step = (Uint64)-1;
+	}
 	elapsed = SDL_GetTicks() - test_input_menu_since;
 	step = elapsed / 1000;
 	for (;;)
@@ -1765,6 +1774,7 @@ start */
 static void test_input_debug_camera(struct platform_input_state *input)
 {
 	static Uint64 step_done = (Uint64)-1;
+	static Uint64 script_done = 0;
 	Uint64 step;
 	size_t length;
 	const char *token = test_input_menu_current(&length);
@@ -1773,6 +1783,11 @@ static void test_input_debug_camera(struct platform_input_state *input)
 
 	if (!token || length < 3 || length >= sizeof(text) || strncmp(token, "fly", 3))
 		return;
+	if (script_done != test_input_menu_since)
+	{
+		script_done = test_input_menu_since;
+		step_done = (Uint64)-1;
+	}
 	memcpy(text, token, length);
 	text[length] = 0;
 	step = (SDL_GetTicks() - test_input_menu_since) / 1000;
