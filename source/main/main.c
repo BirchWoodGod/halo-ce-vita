@@ -5008,7 +5008,7 @@ void main_loop(
 				void discord_game_update(void);
 
 				MAIN_STAGE("dedicated_server_update");
-				dedicated_server_update();
+				dedicated_server_update(); HALO2({ void h2_lobby_info_update(void); h2_lobby_info_update(); /* port: a dedicated server's lobby told its playlist (h2_lobby_info.c) */ })
 				MAIN_STAGE("probe_update");
 				probe_update();
 				MAIN_STAGE("game_list_claims_update");
