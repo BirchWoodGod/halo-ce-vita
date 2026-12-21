@@ -31,6 +31,15 @@ a pad held as a player would hold it.
     vkillby                  the last spawned vehicle killed by damage owned by the player
     killme                   the player's unit killed (an act of god)
     stopall                  the pad let go
+    pack WHERE NAME [LOADED RESERVE AGE]   a new weapon whose tag's name ends in
+                             NAME: R in the right hand in place of all the
+                             player's weapons, L in the left hand, H holstered,
+                             G on the ground at the player's feet; its rounds
+                             and age (-1: as made)
+    set WHERE LOADED RESERVE AGE           the same for a weapon held (R, L, H)
+    p2 COMMAND               the command for the second player's unit (pack, set, hands; a host's)
+    hands TEXT               a line: the weapon in each hand, the holstered ones
+                             and the ones "pack" made that are on the ground or gone
   HALO_H2_PROBE_AI_SPEEDS=1 (with or without a probe file): every AI biped's
   speed per update by its base animation, summed per character and animation
   and logged every 600 ticks ("h2 probe ai speed")
@@ -51,6 +60,7 @@ a pad held as a player would hold it.
 #include "game/game_globals.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
+#include "units/dual_wield.h"
 #include "units/bipeds.h"
 #include "physics/collisions.h"
 #include "models/model_animation_definitions.h"
@@ -68,7 +78,7 @@ void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, in
 void h2_range_inject(char const *command, long delay);
 struct player_control *player_control_get(short local_player_index);
 
-enum { PROBE_MAXIMUM_LINES = 256 };
+enum { PROBE_MAXIMUM_LINES = 512 };
 
 static struct
 {
@@ -373,6 +383,132 @@ static void probe_spawn(long unit_index, char const *name, real distance, tag gr
 			(unsigned long)(group == 'vehi' ? pr.vehicle : pr.dummy), placement.position.x, placement.position.y, placement.position.z,
 			made ? made->object.maximum_body_vitality : -1.0f, made ? made->object.maximum_shield_vitality : -1.0f);
 	}
+}
+
+static long probe_packed[16];
+static int probe_packed_count;
+
+static void probe_weapon_set(long weapon_index, int loaded, int reserve, float age)
+{
+	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
+
+	if (!weapon)
+		return;
+	if (loaded >= 0)
+		weapon->weapon.magazines[0].rounds_loaded = (short)loaded;
+	if (reserve >= 0)
+		weapon->weapon.magazines[0].rounds_total = (short)reserve;
+	if (age >= 0.0f)
+		weapon->weapon.age = age;
+}
+
+static long probe_weapon_at(long unit_index, char where)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	short slot;
+
+	if (where == 'R')
+		return unit->unit.current_weapon_index != NONE ? unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+	if (where == 'L')
+		return dual_wield_left_weapon(unit_index);
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+		if (slot != unit->unit.current_weapon_index && unit->unit.weapon_object_indices[slot] != NONE)
+			return unit->unit.weapon_object_indices[slot];
+	return NONE;
+}
+
+static void probe_pack(long unit_index, char const *text)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	struct object_placement_data placement;
+	struct tag_iterator tags;
+	char where = 0, name[64] = "";
+	int loaded = -1, reserve = -1;
+	float age = -1.0f;
+	long tag_index, found = NONE, weapon;
+	boolean done = TRUE;
+
+	if (!unit || sscanf(text, " %c %63s %d %d %f", &where, name, &loaded, &reserve, &age) < 2)
+		return;
+	tag_iterator_new(&tags, 'weap');
+	while ((tag_index = tag_iterator_next(&tags)) != NONE)
+		if (!strcmp(probe_short_name(tag_index), name))
+			found = tag_index;
+	if (found == NONE)
+	{
+		platform_log("h2 probe: pack: no weapon %s", name);
+		return;
+	}
+	object_placement_data_new(&placement, found, NONE);
+	placement.position = unit->object.position;
+	placement.position.z += 0.1f;
+	weapon = object_new(&placement);
+	probe_weapon_set(weapon, loaded, reserve, age);
+	if (where == 'R')
+	{
+		/* (the ones made before go, so none is left in reach) */
+		if (unit->unit.current_weapon_index != NONE && (tag_index = unit->unit.weapon_object_indices[unit->unit.current_weapon_index]) != NONE &&
+			unit_drop_weapon(unit_index, tag_index))
+		{
+			object_delete(tag_index);
+		}
+		unit_delete_all_weapons(unit_index);
+		while (probe_packed_count > 0)
+			if (weapon_try_and_get(probe_packed[--probe_packed_count]))
+				object_delete(probe_packed[probe_packed_count]);
+		done = unit_add_weapon_to_inventory(unit_index, weapon, _unit_add_weapon_replace);
+	}
+	else if (where == 'L')
+		done = dual_wield_give_left(unit_index, weapon);
+	else if (where == 'H')
+		done = unit_add_weapon_to_inventory(unit_index, weapon, _unit_add_weapon_normal);
+	if (weapon != NONE && probe_packed_count < 16)
+		probe_packed[probe_packed_count++] = weapon;
+	platform_log("h2 probe: pack %c %s: %08lx %s", where, name, (unsigned long)weapon, done ? "done" : "REFUSED");
+}
+
+static void probe_hands(long tick, long unit_index, char const *text)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	char line[600];
+	size_t n = 0;
+	int i;
+	short slot;
+
+	if (!unit)
+		return;
+	line[0] = 0;
+	for (i = 0; i < 2 + MAXIMUM_WEAPONS_PER_UNIT + probe_packed_count && n < sizeof(line) - 100; i++)
+	{
+		long w = NONE;
+		char const *place;
+		struct weapon_datum *weapon;
+
+		if (i < 2)
+			place = i ? "L" : "R", w = probe_weapon_at(unit_index, *place);
+		else if (i < 2 + MAXIMUM_WEAPONS_PER_UNIT)
+		{
+			place = "hol";
+			if (i - 2 == unit->unit.current_weapon_index || (w = unit->unit.weapon_object_indices[i - 2]) == NONE)
+				continue;
+		}
+		else
+		{
+			w = probe_packed[i - 2 - MAXIMUM_WEAPONS_PER_UNIT];
+			place = "ground";
+			for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT && unit->unit.weapon_object_indices[slot] != w; slot++)
+				;
+			if (slot < MAXIMUM_WEAPONS_PER_UNIT || w == dual_wield_left_weapon(unit_index))
+				continue;
+		}
+		weapon = w != NONE ? weapon_try_and_get(w) : NULL;
+		if (weapon)
+			n += snprintf(line + n, sizeof(line) - n, "%s%s %s[%03lx] %d/%d a%.2f", n ? " | " : "", place, probe_short_name(weapon->definition_index),
+				(unsigned long)w & 0xfff, (int)weapon->weapon.magazines[0].rounds_loaded, (int)weapon->weapon.magazines[0].rounds_total, weapon->weapon.age);
+		else
+			n += snprintf(line + n, sizeof(line) - n, "%s%s %s", n ? " | " : "", place, w == NONE ? "-" : "gone");
+	}
+	platform_log("h2 probe %ld: hands %s: %s", tick, text, line);
 }
 
 static void probe_command(long tick, long unit_index, char const *text)
@@ -788,6 +924,30 @@ static void probe_command(long tick, long unit_index, char const *text)
 		}
 		platform_log("h2 probe: vkillby: %s dead %d", vehicle ? probe_short_name(vehicle->definition_index) : "-",
 			vehicle && TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ? 1 : 0);
+	}
+	else if (!strcmp(word, "p2"))
+	{
+		struct data_iterator iterator;
+		struct player_datum *player;
+		int n = 0;
+
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+			if (++n == 2 && player->unit_index != NONE && strncmp(text + used, "p2", 2))
+				probe_command(tick, player->unit_index, text + used);
+	}
+	else if (!strcmp(word, "pack"))
+		probe_pack(unit_index, text + used);
+	else if (!strcmp(word, "hands"))
+		probe_hands(tick, unit_index, text + used);
+	else if (!strcmp(word, "set"))
+	{
+		char where = 0;
+		int loaded = -1, reserve = -1;
+		float age = -1.0f;
+
+		if (unit_try_and_get(unit_index) && sscanf(text + used, " %c %d %d %f", &where, &loaded, &reserve, &age) >= 2)
+			probe_weapon_set(probe_weapon_at(unit_index, where), loaded, reserve, age);
 	}
 	else if (!strcmp(word, "killme"))
 		unit_kill(unit_index);
