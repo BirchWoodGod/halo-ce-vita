@@ -5320,9 +5320,9 @@ void game_engine_vehicle_home_forget(
 }
 #endif
 
-/* port: Halo PC's countdown of a time limit's end, on a Custom Edition or
-Halo PC map alone (the Xbox game had no time limit: its maps, Stubbs' and
-CE+ Xbox's show nothing). Each local player's HUD messages get a line when twenty,
+/* port: Halo PC's countdown of a time limit's end, on a Custom Edition,
+Halo PC or MCC map alone, as their games show it (the Xbox game had no
+time limit: its maps, Stubbs' and CE+ Xbox's show nothing). Each local player's HUD messages get a line when twenty,
 fifteen and ten minutes are left, at each whole minute from five down to
 one, and with thirty seconds left, then at each whole second from
 GAME_ENGINE_TIME_REMAINING_SECONDS down to one, " :05 Remaining": the game's
@@ -5351,7 +5351,8 @@ static void game_engine_update_time_remaining(
 	long left = game_engine_time_limit_ticks_left();
 	long second;
 
-	if (left == NONE || game_engine_globals.postgame_state != game_engine_mode_active || !CACHE_FILE_TAGS_ARE_CE())
+	if (left == NONE || game_engine_globals.postgame_state != game_engine_mode_active ||
+		(!CACHE_FILE_TAGS_ARE_CE() && !mcc_cache_tags_loaded()))
 	{
 		game_engine_time_remaining_second = NONE;
 		return;
