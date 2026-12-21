@@ -4713,8 +4713,10 @@ void p2p_initialize(unsigned long local_address)
 		/* (Halo 2 mode's menu: this join taken as its own, h2_menu.c) */
 		{
 			void h2_menu_join_from_outside(int system_link);
+			unsigned char halo3_mode_active(void);
 
-			h2_menu_join_from_outside(0);
+			if (!halo3_mode_active())
+				h2_menu_join_from_outside(0);
 		}
 #endif
 	}
