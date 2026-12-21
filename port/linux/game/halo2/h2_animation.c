@@ -1955,6 +1955,7 @@ static struct
 	char const *ce;
 	char const *h2_class;
 	char const *h2_type;    /* NULL: the class's "any" */
+	boolean h3_only;        /* a Halo 3 graph's alone */
 } const type_aliases[] =
 {
 	{ "ar", "rifle", "smg" },
@@ -1967,6 +1968,10 @@ static struct
 	{ "b", "ball", NULL },
 	{ "ft", "support", NULL },
 	{ "fc", "missile", "fc" },
+	/* (the Sentinel Beam: no Halo 3 player graph has a type of its own for it,
+	Halo 3 holds it by the support class's "any"; without this the weapon could
+	not be picked up) */
+	{ "sb", "support", NULL, TRUE },
 };
 
 /* (the PC tier) the animations `more` leads made more variants of those
@@ -2605,7 +2610,7 @@ H2_ALIGN static void class_fill(struct h2_graph *graph, struct ce_seat *seat, ch
 		long u;
 		boolean have = FALSE;
 
-		if (strcmp(type_aliases[k].h2_class, class_name))
+		if (strcmp(type_aliases[k].h2_class, class_name) || (type_aliases[k].h3_only && !LAYOUT(graph)->names_loose))
 			continue;
 		for (u = 0; u < class->type_count; u++)
 			have |= !strcmp(class->types[u].label, type_aliases[k].ce);
