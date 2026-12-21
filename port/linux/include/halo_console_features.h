@@ -435,6 +435,14 @@ HALO_CONSOLE_ANIMATION_FRAMES
 	library's floor (source/models/model_animations.c): the keyframe
 	readers take one for each node of each animation a tick. A negative
 	index or a NaN goes through floor as before. From Lord BirchWood's work
+HALO_CONSOLE_LEVEL_WALKS
+	the clusters in view found with the same results for less: a portal's
+	hull made once a traversal instead of along every path that comes to it
+	(source/structures/structure_visibility.c), and, on ARM with NEON, a
+	hull clipped only by the lines that cross it (convex_hull2d_intersect,
+	source/math/geometry.c); and the visible surfaces, whose list is in
+	ascending order, taken by the material without a look at each surface in
+	each pass (source/structures/structure_render.c)
 HALO_CONSOLE_FEWER_WALKS
 	fewer walks over a whole array for a few of its entries, with the same
 	results: a deleted object's references cleared by visiting only the

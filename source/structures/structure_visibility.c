@@ -227,6 +227,25 @@ struct structure_visibility_globals
 	short rendered_cluster_indices[MAXIMUM_CLUSTERS_PER_STRUCTURE];
 };
 
+#ifdef HALO_CONSOLE_LEVEL_WALKS
+/* port: a portal's hull kept for one traversal of the clusters, which comes
+to the same portal along every path that leads to it. The hull and the
+distance test are of the portal, its side and the render's camera only, and
+the camera stays as it is for the traversal */
+struct portal_hull_cache_entry
+{
+	unsigned long traversal;
+	short portal_index;
+	short direction;
+	short result;
+	short within_distance; /* NONE until it is asked */
+	struct portal_hull hull;
+};
+#define PORTAL_HULL_CACHE_SIZE 64
+static struct portal_hull_cache_entry portal_hull_cache[PORTAL_HULL_CACHE_SIZE];
+static unsigned long portal_hull_cache_traversal;
+#endif
+
 struct structure_visibility_shader_environment
 {
 	struct shader shader;
@@ -472,6 +491,36 @@ static void structure_visibility_traverse_subclusters(
 			}
 
 			surface_index_buffer = TAG_BLOCK_GET_ELEMENT(&subcluster->surface_indices, 0, long);
+#ifdef HALO_CONSOLE_LEVEL_WALKS
+			/* (the loop of the other builds with its counts in locals: each
+			flag stored had them read again, for every surface) */
+			{
+				unsigned long surface_total = (unsigned long)structure->surfaces.count;
+				unsigned long *surface_flags = render.environment_surface_flags;
+				long rendered_count = render.environment_surface_count;
+				long list_count = subcluster->surface_indices.count;
+
+				for (surface_list_index = 0; surface_list_index < list_count; surface_list_index++)
+				{
+					unsigned long surface_index = (unsigned long)surface_index_buffer[surface_list_index];
+					unsigned long *word;
+					unsigned long flag;
+
+					if (surface_index >= surface_total)
+						continue;
+					word = &surface_flags[surface_index / LONG_BITS];
+					flag = 1UL << (surface_index % LONG_BITS);
+					if (!(*word & flag))
+					{
+						if (rendered_count >= MAXIMUM_RENDERED_ENVIRONMENT_SURFACES)
+							break;
+						*word |= flag;
+						rendered_count++;
+					}
+				}
+				render.environment_surface_count = (short)rendered_count;
+			}
+#else
 			for (surface_list_index = 0;
 				(short)surface_list_index < subcluster->surface_indices.count;
 				surface_index_buffer++, surface_list_index++)
@@ -495,6 +544,7 @@ static void structure_visibility_traverse_subclusters(
 					render.environment_surface_count++;
 				}
 			}
+#endif
 		}
 	}
 	profile_exit(render_structure_visibility_subcluster_traversal);
@@ -1786,11 +1836,40 @@ static void structure_visibility_traverse_cluster(
 				neighbor_cluster_index) &&
 			BIT_VECTOR_TEST_FLAG(cluster_pvs, neighbor_cluster_index))
 		{
-			struct portal_hull portal_hull;
+#ifdef HALO_CONSOLE_LEVEL_WALKS
+			/* (the entry may become another portal's in the traversals
+			below, none of which is before the last use of it) */
+			struct portal_hull_cache_entry *entry =
+				&portal_hull_cache[(portal_index * 2 + (direction ? 1 : 0)) & (PORTAL_HULL_CACHE_SIZE - 1)];
+			struct portal_hull const *portal_hull = &entry->hull;
+			short portal_result;
+
+			if (entry->traversal != portal_hull_cache_traversal || entry->portal_index != portal_index ||
+				entry->direction != (direction ? 1 : 0))
+			{
+				entry->result = portal_hull_from_portal(portal_index, direction, &entry->hull);
+				entry->traversal = portal_hull_cache_traversal;
+				entry->portal_index = portal_index;
+				entry->direction = direction ? 1 : 0;
+				entry->within_distance = NONE;
+			}
+			portal_result = entry->result;
+			if (portal_result == _portal_hull_from_portal_succeeded && entry->within_distance == NONE)
+			{
+				entry->within_distance = render.visible_sky_model ||
+					points_within_distance(
+						(short)portal->vertices.count,
+						(real_point3d const *)xbox_pointer(portal->vertices.address),
+						render.camera.z_far);
+			}
+#else
+			struct portal_hull portal_storage;
+			struct portal_hull const *portal_hull = &portal_storage;
 			short portal_result = portal_hull_from_portal(
 				portal_index,
 				direction,
-				&portal_hull);
+				&portal_storage);
+#endif
 
 			if (portal_result == _portal_hull_from_portal_degenerate)
 			{
@@ -1799,19 +1878,23 @@ static void structure_visibility_traverse_cluster(
 					visible_region);
 			}
 			else if (portal_result == _portal_hull_from_portal_succeeded &&
+#ifdef HALO_CONSOLE_LEVEL_WALKS
+				entry->within_distance)
+#else
 				(render.visible_sky_model ||
 					points_within_distance(
 						(short)portal->vertices.count,
 						(real_point3d const *)xbox_pointer(portal->vertices.address),
 						render.camera.z_far)))
+#endif
 			{
 				struct portal_hull clipped_hull;
 
 				clipped_hull.vertex_count = convex_hull2d_intersect(
 					visible_region->vertex_count,
 					visible_region->vertices,
-					portal_hull.vertex_count,
-					portal_hull.vertices,
+					portal_hull->vertex_count,
+					portal_hull->vertices,
 					MAXIMUM_PORTAL_HULL_VERTICES,
 					clipped_hull.vertices,
 					0.0001f);
@@ -1866,6 +1949,9 @@ static void structure_visibility_find_clusters(
 			visited_cluster_flags,
 			0,
 			sizeof(visited_cluster_flags));
+#ifdef HALO_CONSOLE_LEVEL_WALKS
+		portal_hull_cache_traversal++;
+#endif
 		structure_visibility_traverse_cluster(
 			(short)render.cluster_index,
 			&screen_hull);

@@ -189,6 +189,10 @@ symbols in this file:
 
 #include "geometry.h"
 
+#if defined(HALO_CONSOLE_LEVEL_WALKS) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 /* ---------- constants */
 
 enum
@@ -1066,6 +1070,103 @@ boolean convex_hull2d_test_vector(
 	return TRUE;
 }
 
+#if defined(HALO_CONSOLE_LEVEL_WALKS) && defined(__ARM_NEON)
+/* port: whether any of a polygon's points is further than epsilon in front
+of the line (bit 0), and behind it (bit 1): convex_polygon2d_clip_to_plane's
+any_in_front and any_behind, two points at a time and with one move from the
+float unit for the polygon, where each compare of the clip waits for one.
+count is at least 2 */
+static unsigned long polygon2d_sides(
+	short count,
+	real_point2d const *points,
+	real_plane2d const *plane,
+	real epsilon)
+{
+	float32x2_t normal_x = vdup_n_f32(plane->n.i), normal_y = vdup_n_f32(plane->n.j);
+	float32x2_t offset = vdup_n_f32(plane->d);
+	float32x2_t front_limit = vdup_n_f32(epsilon), behind_limit = vdup_n_f32(-epsilon);
+	uint32x2_t front = vdup_n_u32(0), behind = vdup_n_u32(0);
+	uint32x2_t both;
+	short index;
+
+	for (index = 0; index < count; index += 2)
+	{
+		/* (an odd count's last pair takes the point before it again) */
+		float32x2x2_t pair = vld2_f32((float const *)&points[index + 1 < count ? index : count - 2]);
+		float32x2_t distance = vsub_f32(
+			vadd_f32(vmul_f32(normal_x, pair.val[0]), vmul_f32(normal_y, pair.val[1])), offset);
+
+		front = vorr_u32(front, vcgt_f32(distance, front_limit));
+		behind = vorr_u32(behind, vclt_f32(distance, behind_limit));
+	}
+	both = vand_u32(vpmax_u32(front, behind), vcreate_u32(0x0000000200000001ULL));
+
+	return vget_lane_u32(vpadd_u32(both, both), 0);
+}
+
+/* port: the clips of the other build's loop below, less those that change
+nothing. A polygon with no point behind the line is what the clip returns,
+as it was, and one with none in front is clipped away; only the others are
+clipped. (With room for two points for each of the polygon's, more than the
+clip can write, it never stops for want of room before it has seen every
+point, so what it finds in front and behind is what the test finds) */
+short convex_hull2d_intersect(
+	short p_count,
+	real_point2d const *p,
+	short q_count,
+	real_point2d const *q,
+	short maximum_count,
+	real_point2d *result,
+	real epsilon)
+{
+	short result_count = q_count;
+	real_point2d const *source = q;
+	real_plane2d plane;
+	real_point2d buffers[2][CLIP_BUFFER_SIZE];
+	short buffer_index = 0;
+	short index;
+
+	match_assert("c:\\halo\\SOURCE\\math\\geometry.c", 1016, maximum_count<=CLIP_BUFFER_SIZE);
+	match_assert("c:\\halo\\SOURCE\\math\\geometry.c", 1022, p!=result && q!=result);
+
+	for (index = 0; index < p_count && result_count > 0; index++)
+	{
+		if (!plane2d_from_points(&plane, p + index, p + (index != 0 ? index - 1 : p_count - 1)))
+		{
+			continue;
+		}
+
+		if (result_count >= NUMBER_OF_VERTICES_PER_TRIANGLE && 2 * result_count <= maximum_count)
+		{
+			unsigned long sides = polygon2d_sides(result_count, source, &plane, epsilon);
+
+			if (!(sides & 1))
+			{
+				return 0;
+			}
+			if (!(sides & 2))
+			{
+				continue;
+			}
+		}
+
+		result_count = convex_polygon2d_clip_to_plane(result_count, source, &plane, maximum_count,
+			buffers[buffer_index], NULL, NULL, epsilon);
+		if (result_count == NONE)
+		{
+			return NONE;
+		}
+		source = buffers[buffer_index];
+		buffer_index ^= 1;
+	}
+	if (result_count > 0)
+	{
+		csmemcpy(result, source, sizeof(real_point2d)*result_count);
+	}
+
+	return result_count;
+}
+#else
 short convex_hull2d_intersect(
 	short p_count,
 	real_point2d const *p,
@@ -1113,6 +1214,7 @@ short convex_hull2d_intersect(
 
 	return result_count;
 }
+#endif
 
 short convex_polygon2d_clip_to_plane(
 	short count,

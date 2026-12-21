@@ -435,6 +435,35 @@ static void structure_render_dynamic_triangles_from_bitvector(
 	short surface_index_index = 0;
 	long word_count = (structure_bsp->surfaces.count + LONG_BITS - 1) / LONG_BITS;
 	long word_index;
+#ifdef HALO_CONSOLE_LEVEL_WALKS
+	/* (the surfaces' array and count once: each vertex index stored had them
+	read again) */
+	long surface_total = structure_bsp->surfaces.count;
+	struct structure_surface const *surfaces =
+		(struct structure_surface const *)xbox_pointer(structure_bsp->surfaces.address);
+
+	for (word_index = 0; word_index < word_count; word_index++)
+	{
+		unsigned long bits = surface_flags[word_index];
+
+		if (word_index == word_count - 1 && (surface_total % LONG_BITS))
+			bits &= ((unsigned long)1 << (surface_total % LONG_BITS)) - 1;
+		while (bits)
+		{
+			long surface_index = word_index * LONG_BITS + __builtin_ctz((unsigned int)bits);
+			word const *indices = surfaces[surface_index].vertex_indices;
+
+			bits &= bits - 1;
+			*surface_indices++ = surface_index;
+			triangles[0] = indices[0];
+			triangles[1] = indices[1];
+			triangles[2] = indices[2];
+			triangles += NUMBER_OF_VERTICES_PER_TRIANGLE;
+		}
+	}
+	(void)surface_count;
+	(void)surface_index_index;
+#else
 
 	/* port: the set bits taken lowest first, by counting the zeros below
 	them, rather than testing all 32 bits of every word that has one (the
@@ -472,6 +501,7 @@ static void structure_render_dynamic_triangles_from_bitvector(
 			surface_index_index++;
 		}
 	}
+#endif
 
 	return;
 }
@@ -659,12 +689,37 @@ static void structure_render_pass(
 			chunk_start = surface_index_cursor;
 			shader = shader_definition_get(material->shader.index);
 
+#ifdef HALO_CONSOLE_LEVEL_WALKS
+			/* port: the end of the material's surfaces in the list, which is
+			in ascending order, by steps that double and then halve: each of
+			the frame's passes over the level looked at every surface in view */
+			{
+				long material_end = material->first_surface_index + material->surface_count;
+				long left = surface_index_end - surface_index_cursor;
+				long below = 0;
+				long step = 1;
+
+				while (below + step < left && surface_index_cursor[below + step] < material_end)
+				{
+					below += step;
+					step *= 2;
+				}
+				while (step > 1)
+				{
+					step /= 2;
+					if (below + step < left && surface_index_cursor[below + step] < material_end)
+						below += step;
+				}
+				surface_index_cursor += below + 1;
+			}
+#else
 			do
 			{
 				surface_index_cursor++;
 			}
 			while (surface_index_cursor < surface_index_end
 				&& *surface_index_cursor < material->first_surface_index + material->surface_count);
+#endif
 
 			chunk_count = (short)(surface_index_cursor - chunk_start);
 
