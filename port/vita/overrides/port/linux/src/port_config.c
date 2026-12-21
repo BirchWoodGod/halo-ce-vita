@@ -1429,7 +1429,7 @@ static const struct config_setting config_settings[] =
 #if defined(HALO_ANDROID) || defined(HALO_VITA_CONSOLE)
 	/* (a touch screen has no Guide button, and its controls hide in the
 	menus: the rows are the way in there. The Vita: no Guide button either;
-	SELECT with START opens it too, vita_xinput.c) */
+	SELECT with D-pad down opens it too, vita_xinput.c) */
 	{ "delta.menu_item", _config_boolean, "true", "HALO_DELTA_MENU_ITEM", _environment_value, _platform_all,
 		"Put the Delta Guide on the main menu and the Multiplayer menu, in\n"
 		"every menu set. On by default on Android, where a touch screen has no\n"

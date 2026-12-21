@@ -6,7 +6,7 @@
 The game's menus are XML files embedded in it (chupathingyce/port/assets/
 menus, tools/embed_assets.py). The Vita keeps to the Chupathingy menus and
 the console rows the game marks for every console (platform="console"), but
-writes the three files it needs its own of, with the game's generator
+writes the four files it needs its own of, with the game's generator
 (chupathingyce/tools/port_settings.py) and its rows, as the Switch's port
 does (its tools/switch_menus.py). port/vita/build.py embeds them in place
 of the game's (tools/vita_embed_assets.py), so nothing has to be copied to
@@ -36,6 +36,10 @@ replaces one, as on every platform.
   empty (HALO_CONSOLE_NO_CONTROLS). VIBRATION is left out: the Vita has no
   motor. The pages place rows whose widgets the PC version's Controls Setup
   file defines, so that file (ce/...controls_setup.xml) is written too.
+- The main menu (chupathingy/main_menu.xml) as the game has it, with its
+  DELTA row for the consoles too: the game puts the row before QUIT when
+  delta.menu_item is on, the Vita's default, as there is no Guide button,
+  but its file has the row for the desktop and Android alone.
 """
 
 import argparse
@@ -54,6 +58,9 @@ CONTROLS = f"ce/{CONTROLS_NAME}"
 SETTINGS_PAGES = "chupathingy/settings_pages.xml"
 VIDEO_NAME = f"{port_settings.PE}/video_settings".replace("/", ".") + ".xml"
 VIDEO = f"ce/{VIDEO_NAME}"
+MAIN_MENU = "chupathingy/main_menu.xml"
+# the main menu's DELTA row and its picture (each an element's name)
+DELTA_ROW = ("chupathingy/main_menu/menu_delta", "chupathingy/main_menu_delta")
 
 # the Vita's rows of Video Setup, after the rows it shares with the others
 # (label, setting, choices, help, platform): the settings are the game's
@@ -156,6 +163,19 @@ def controls_rows_for_vita(original):
     return rows_and_extra
 
 
+def main_menu_for_vita() -> list:
+    """the game's main menu, its DELTA row and the row's picture on the
+    consoles too (menu_tags.c puts the row in the list)"""
+    lines = (MENUS / MAIN_MENU).read_text().split("\n")
+    for name in DELTA_ROW:
+        found = [index for index, line in enumerate(lines) if f' name="{name}"' in line]
+        if len(found) != 1 or 'platform="desktop android"' not in lines[found[0]]:
+            sys.exit(f"{MAIN_MENU}: {name} is not the element this expects (tools/vita_menus.py)")
+        lines[found[0]] = lines[found[0]].replace('platform="desktop android"',
+                                                  f'platform="desktop android {port_settings.CONSOLE}"')
+    return lines
+
+
 def files() -> dict:
     """the files, by their paths below the menus folder"""
     port_settings.CONTROLLER_PAGES = list(VITA_PAGES)
@@ -167,6 +187,7 @@ def files() -> dict:
         SETTINGS_PAGES: port_settings.chupathingy_settings_pages(),
         VIDEO: port_settings.settings_files()[VIDEO_NAME],
         CONTROLS: port_settings.settings_files()[CONTROLS_NAME],
+        MAIN_MENU: main_menu_for_vita(),
     }
 
 
