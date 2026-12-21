@@ -15413,6 +15413,43 @@ H2_ALIGN static boolean sky_outdoor_ambient(struct build *build, short which, fl
 	return rgb[0] + rgb[1] + rgb[2] > 0.0f;
 }
 
+/* (a scenario sky's clear colour - Halo 2's sky tag at 0xA0, after its
+animations block: what the frame shows where no geometry and no fog is.
+Relic's 0.12 0.16 0.19, the colour of its sea's water fog, under its dome's
+rim; Zanzibar's 0.28 0.36 0.39. FALSE none, or out of range) */
+H2_ALIGN static boolean sky_clear_color(struct build *build, short which, float rgb[3])
+{
+	struct h2_cache *cache = build->cache;
+	struct h2_cache_tag scenario, sky;
+	long count, i;
+	unsigned long skies;
+	unsigned char const *p;
+
+	if (!h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario) ||
+		!h2_cache_block(cache, scenario.address + H2_SCENARIO_SKIES, 8, &count, &skies) || count <= which || which < 0)
+	{
+		return FALSE;
+	}
+	i = which;
+	if (which == 0)
+	{
+		for (i = 0; i + 1 < count && h2_cache_reference(cache, skies + 8 * i) == NONE; i++)
+			;
+	}
+	if (!h2_cache_tag_get(cache, h2_cache_reference(cache, skies + 8UL * (unsigned long)i), &sky) ||
+		(p = h2_cache_at(cache, sky.address + 0xA0, 12)) == NULL)
+	{
+		return FALSE;
+	}
+	for (i = 0; i < 3; i++)
+	{
+		rgb[i] = readf(p + 4 * i);
+		if (!(rgb[i] >= 0.0f && rgb[i] <= 1.0f))
+			return FALSE;
+	}
+	return TRUE;
+}
+
 /* (a scenario sky's atmospheric fog - Halo 2's sky tag, its block at 0x48,
 0x18 each: colour, maximum density, start distance, opaque distance -: the
 outdoor fog of a cluster that shows it, as this engine's sky's outdoor fog
@@ -27734,6 +27771,26 @@ H2_ALIGN static boolean level_make(
 						writef(o + 0x74, fog[5]);
 						platform_log("h2 level: sky %ld (scenario sky %d): its atmospheric fog %.3f %.3f %.3f, density %.2f, %.0f to %.0f",
 							k4, which, fog[0], fog[1], fog[2], fog[3], fog[4], fog[5]);
+						continue;
+					}
+				}
+				/* (no atmospheric fog: the sky's clear colour as the frame's
+				clear, no fog in it (density 0), before the dome rim's haze -
+				what shows under the dome's rim and past the sea's far edge.
+				With the haze (0.5 dense from 40 to 300 in the rim's grey),
+				Relic's horizon was a flat grey band and its far sea grey.
+				HALO_H2_SKY_CLEAR=0: as before) */
+				if (base_sky >= 0 && !(getenv("HALO_H2_SKY_CLEAR") && !atoi(getenv("HALO_H2_SKY_CLEAR"))))
+				{
+					short which2 = build->sky_count >= 1 ? build->sky_h2_index[base_sky < build->sky_count ? base_sky : 0] : 0;
+					float clear[3];
+
+					if (sky_clear_color(build, which2, clear) && clear[0] + clear[1] + clear[2] > 0.0f)
+					{
+						for (c = 0; c < 3; c++)
+							writef(o + 0x58 + 4 * c, clear[c]);
+						writef(o + 0x6C, 0.0f);
+						platform_log("h2 level: sky %ld: its clear colour %.3f %.3f %.3f", k4, clear[0], clear[1], clear[2]);
 						continue;
 					}
 				}
