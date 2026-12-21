@@ -17,6 +17,7 @@ think ... is a tag index" halt, Oct 23). HALO_H2_NO_WEAPON_COUNTERS: none
 
 #include "cseries.h"
 #include "items/weapons.h"
+#include "items/weapon_definitions.h"
 #include "objects/objects.h"
 #include "devices/devices.h"
 #include "cache/cache_files.h"
@@ -352,4 +353,45 @@ long h2_weapon_counter_shader(long object_index, long shader)
 	rounds = rounds < 0 ? 0 : rounds > 99 ? 99 : rounds;
 	place = which == 0 ? rounds / 10 : rounds % 10;
 	return h2wc.digits[which][place] != NONE ? h2wc.digits[which][place] : shader;
+}
+
+/* a Halo 2 weapon's meter (the plasma rifle's and plasma pistol's heat
+gauge, the carbine's rounds): h2_level.c meter_shader_write marks the
+shader 'h2mv' at 0xE4 and its value's kind at 0xE8 (1 the weapon's heat, 2
+its primary magazine's rounds over its most), and the meter is drawn filled
+to that value of the weapon whose model draws it (first person or held).
+The renderer's meter took its value from an object function the shader
+never named, so it drew full: a flat lit square over the gauge. Anything
+else: the fallback (the renderer's own value) */
+real h2_weapon_meter_value(void const *shader, long object_index, real fallback)
+{
+	unsigned char const *s = (unsigned char const *)shader;
+	unsigned long magic;
+	unsigned short mode;
+	struct object_datum *object;
+	struct weapon_datum *weapon;
+	struct weapon_definition *definition;
+
+	if (!s || object_index == NONE)
+		return fallback;
+	memcpy(&magic, s + 0xE4, 4);
+	memcpy(&mode, s + 0xE8, 2);
+	if (magic != 0x766D3268UL || (object = object_try_and_get(object_index)) == NULL ||
+		object->object.type != _object_type_weapon)
+	{
+		return fallback;
+	}
+	weapon = weapon_get(object_index);
+	definition = weapon_definition_get(object->definition_index);
+	if (mode == 1)
+		return PIN(weapon->weapon.heat, 0.0f, 1.0f);
+	if (mode == 2 && definition->weapon.magazines.count > 0)
+	{
+		struct weapon_magazine_definition *magazine =
+			TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, 0, struct weapon_magazine_definition);
+
+		return magazine->rounds_loaded_maximum > 0 ?
+			PIN((real)weapon->weapon.magazines[0].rounds_loaded / magazine->rounds_loaded_maximum, 0.0f, 1.0f) : 0.0f;
+	}
+	return fallback;
 }
