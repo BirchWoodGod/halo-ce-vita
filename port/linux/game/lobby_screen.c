@@ -449,9 +449,11 @@ static struct
 	short dialog;
 	short dialog_row;
 	short dialog_selected;
-	/* the pointer's targets, as this frame drew them */
+	/* the pointer's targets, as this frame drew them, and where the
+	pointer was last (a row under it is chosen when it moves) */
 	struct lobby_target targets[MAXIMUM_TARGETS];
 	short target_count;
+	short pointer_x, pointer_y;
 	/* the preview (a game under way, before joining), its answer, and what
 	it shows */
 	boolean preview;
@@ -2972,6 +2974,34 @@ void lobby_screen_pointer(struct halo_ui_pointer const *pointer)
 		press(_gamepad_analog_button_b, 0);
 	if (pointer->wheel_steps)
 		step((short)(pointer->wheel_steps > 0 ? -1 : 1));
+	/* (the mouse moved over a row or a menu row: chosen, as the menus'
+	rows are; not under a dialog, and not a touch) */
+	if (pointer->moved && !pointer->touch && (pointer->x != lobby.pointer_x || pointer->y != lobby.pointer_y))
+	{
+		lobby.pointer_x = pointer->x;
+		lobby.pointer_y = pointer->y;
+		for (index = 0; index < lobby.target_count && lobby.dialog == _dialog_none; index++)
+		{
+			struct lobby_target const *target = &lobby.targets[index];
+
+			if (pointer->x < target->x0 || pointer->x >= target->x1 || pointer->y < target->y0 ||
+				pointer->y >= target->y1 || target->button != NONE)
+			{
+				continue;
+			}
+			if (target->menu != NONE)
+			{
+				lobby.pane = _pane_menu;
+				lobby.menu_selected = target->menu;
+			}
+			else if (target->row != NONE)
+			{
+				lobby.pane = (short)(lobby.layout.columns == 2 && target->row >= lobby.red ? _pane_list_right : _pane_list);
+				lobby.selected = target->row;
+			}
+			break;
+		}
+	}
 	if (!pointer->left_clicks)
 		return;
 	for (index = 0; index < lobby.target_count; index++)

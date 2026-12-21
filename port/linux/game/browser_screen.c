@@ -406,6 +406,9 @@ preview (_join_screen_connecting or _join_screen_downloading, its start) */
 		short view;
 	} targets[MAXIMUM_TARGETS];
 	short drawn_first;
+	/* where the pointer was last (a game under it is chosen when it
+	moves) */
+	short pointer_x, pointer_y;
 	/* a playlist's map set (_playlist_*): the game's invite it is offered
 	for, the playlist answered last (its offer not made again this run),
 	"Don't ask again" ticked, and what the check and download say */
@@ -5753,6 +5756,16 @@ the menus' 640x480: a click presses the button whose prompt it is on, or
 picks the game it is on, or joins that game if it is the one picked; the
 wheel steps through the pages of games (a drag on the touchscreen through
 the games); the right button is B */
+/* whether the list's games take the pointer: drawn, and no panel of a game
+being joined or offer over them */
+static boolean list_open_to_pointer(
+	void)
+{
+	return browser_screen.drawn_first != NONE && !browser_screen.connect_open && !browser_screen.connecting &&
+		!browser_screen.join_preview && browser_screen.offer == _offer_none &&
+		browser_screen.playlist_offer == _playlist_none;
+}
+
 void browser_screen_pointer(
 	struct halo_ui_pointer const *pointer)
 {
@@ -5773,6 +5786,22 @@ void browser_screen_pointer(
 	if (pointer->wheel_steps && !browser_screen.connect_open && browser_screen.offer == _offer_none &&
 		browser_screen.playlist_offer == _playlist_none)
 		step((short)(-pointer->wheel_steps * (pointer->touch ? 1 : ROWS_PER_PAGE)));
+	/* (the mouse moved over a game: chosen, as the menus' rows are; not
+	through the panel of a game being joined, and not a touch) */
+	if (pointer->moved && !pointer->touch &&
+		(pointer->x != browser_screen.pointer_x || pointer->y != browser_screen.pointer_y))
+	{
+		browser_screen.pointer_x = pointer->x;
+		browser_screen.pointer_y = pointer->y;
+		if (list_open_to_pointer() && pointer->x >= LIST_X && pointer->x < LIST_X + LIST_WIDTH &&
+			pointer->y >= LIST_Y + LIST_HEAD && pointer->y < LIST_Y + LIST_HEAD + ROWS_PER_PAGE * LIST_ROW)
+		{
+			short game = (short)(browser_screen.drawn_first + (pointer->y - LIST_Y - LIST_HEAD) / LIST_ROW);
+
+			if (game < browser_screen.count)
+				browser_screen.selected = game;
+		}
+	}
 	if (!pointer->left_clicks || !browser_screen.active)
 		return;
 	/* (debug.touch_targets: each tap, as the menus' are logged) */
@@ -5816,9 +5845,7 @@ void browser_screen_pointer(
 		}
 	}
 	/* (not through the panel of a game being joined) */
-	if (browser_screen.drawn_first != NONE && !browser_screen.connect_open && !browser_screen.connecting &&
-		!browser_screen.join_preview &&
-		browser_screen.offer == _offer_none && browser_screen.playlist_offer == _playlist_none &&
+	if (list_open_to_pointer() &&
 		pointer->click_x >= LIST_X && pointer->click_x < LIST_X + LIST_WIDTH &&
 		pointer->click_y >= LIST_Y + LIST_HEAD && pointer->click_y < LIST_Y + LIST_HEAD + ROWS_PER_PAGE * LIST_ROW)
 	{
