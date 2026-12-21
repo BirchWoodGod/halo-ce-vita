@@ -21190,6 +21190,8 @@ H2_ALIGN static short h2w_digit_shader(struct build *build, long shader_tag, int
 H2_ALIGN static void h2fx_dxt3_to_dxt5(unsigned char *block);
 H2_ALIGN static void h2fx_dxt5_premultiply(unsigned char *block);
 H2_ALIGN static int h2fx_premultiply_pixels(unsigned char *p, unsigned long size, int format);
+H2_ALIGN static unsigned long h2fx_mcc_swizzled(struct h2_cache *cache, unsigned char *p, unsigned long got, int format,
+	unsigned long w, unsigned long h, long levels);
 H2_ALIGN static boolean h2w_texture_reduced(unsigned char *p, unsigned long w, unsigned long h, unsigned long limit,
 	unsigned char **out, unsigned long *total, long *levels, unsigned long *out_w, unsigned long *out_h);
 H2_ALIGN static short h2w_meter_shader(struct build *build, long shader_tag, char const *name);
@@ -21283,7 +21285,14 @@ H2_ALIGN static boolean derived_make(struct h2_cache *cache, unsigned long flags
 		if (out)
 		{
 			memcpy(out, p, got);
-			if (h2fx_premultiply_pixels(out, got, (int)recipe->args[2]) != NONE)
+			int made = h2fx_premultiply_pixels(out, got, (int)recipe->args[2]);
+
+			/* (an MCC image's uncompressed levels swizzled as when it was
+			first made: h2fx_mcc_swizzled; a recipe without its size, an
+			older level's, as before) */
+			if (made != NONE && recipe->args[3])
+				got = h2fx_mcc_swizzled(cache, out, got, made, recipe->args[3] & 0xFFFF, recipe->args[3] >> 16, (long)recipe->args[4]);
+			if (made != NONE && got)
 				*pixels = out, *size = got, found = TRUE;
 			else
 				free(out);
@@ -25812,7 +25821,15 @@ H2_ALIGN static boolean level_make(
 						dat_converted_predicted++;
 				}
 			}
-			sidecar_add(build, &original, limit);
+			{
+				long sidecar_before = build->sidecar_count;
+
+				sidecar_add(build, &original, limit);
+				if (getenv("HALO_H2_TEXTURE_SIZES"))
+					fprintf(stderr, "TEXSIZE %s type %d format %d file %ux%u levels %u kept %ux%u levels %u%s\n", b->path, (int)original.type,
+						(int)original.format, original.width, original.height, original.mipmaps + 1, b->width, b->height, b->mipmaps + 1,
+						build->sidecar_count > sidecar_before ? " sidecar" : "");
+			}
 			/* (left in textures.dat, as it is there: its pixels offset a
 			range of its own, where the cache file's reads find the record) */
 			if (textures_from_dat && b->dat_straight && got)
