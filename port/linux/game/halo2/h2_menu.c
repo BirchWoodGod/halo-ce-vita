@@ -7492,8 +7492,6 @@ void h2_menu_main_menu_update(void)
 	h2_menu_code_watch();
 	h2_menu_squad_join_update();
 	h2_menu_model_update();
-	/* (menu round 5: the lobby's emblems before the first game) */
-	h2_emblem_net_lobby_tick();
 	/* (the settings panel's Open the game hub while this menu is up: this
 	engine's menus are not running then, so it is answered here) */
 	if (h2_menu_scene() && h2_menu.loaded && __atomic_load_n(&halo_hub_request, __ATOMIC_ACQUIRE))

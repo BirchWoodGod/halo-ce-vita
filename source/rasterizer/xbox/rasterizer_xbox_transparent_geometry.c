@@ -2873,7 +2873,7 @@ void rasterizer_transparent_geometry_group_draw(
 									vsh_constants__texanim[map_index*2+1][3] = 0.0f;
 								}
 							}
-
+							HALO2({ boolean h2_emblem_stand_in(long); struct bitmap_data *h2_emblem_object_bitmap(long); struct bitmap_data *h2_emblem; if (shader_transparent_chicago->chicago.maps.count > 0 && h2_emblem_stand_in(TAG_BLOCK_GET_ELEMENT(&shader_transparent_chicago->chicago.maps, 0, struct shader_transparent_chicago_map)->map.index)) { if ((h2_emblem = h2_emblem_object_bitmap(group->object_index)) != NULL) rasterizer_set_texture_bitmap_data(0, h2_emblem); vsh_constants__texanim[0][3] = 0.0f; vsh_constants__texanim[1][3] = 0.0f; } }) /* (a Halo 2 player's emblem on its armour: h2_emblem.c) */
 							result = IDirect3DDevice8_SetVertexShaderConstant(
 								global_d3d_device,
 								VSH_CONSTANTS__TEXANIM_OFFSET,

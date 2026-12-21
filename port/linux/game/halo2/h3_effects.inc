@@ -2774,7 +2774,7 @@ H2_ALIGN static short h3fx_effect_for(struct build *build, long tag)
 		if (h2fx.effects[i].source_count == 1 && h2fx.effects[i].sources[0] == tag)
 			return (short)i;
 	}
-	if (!h2fx_room((void **)&h2fx.effects, &h2fx.effect_capacity, h2fx.effect_count, 16, H2FX_MAXIMUM_EFFECTS, sizeof(*h2fx.effects)))
+	if (!h2fx_room((void **)&h2fx.effects, &h2fx.effect_capacity, h2fx.effect_count, 16, h2fx_maximum_effects(), sizeof(*h2fx.effects)))
 		return NONE;
 	e = &h2fx.effects[h2fx.effect_count];
 	memset(e, 0, sizeof(*e));
@@ -3314,7 +3314,7 @@ H2_ALIGN static short h3fx_attachment_effect(struct build *build, char const *eq
 		lasts = 120.0f;
 	light = group == 'lens' ? h3fx_lens_light_for(tag, lasts) : h3fx_light_for(tag, lasts);
 	if (light == NONE || !h2fx_room((void **)&h2fx.lights, &h2fx.light_capacity, h2fx.light_count, 16, 256, sizeof(*h2fx.lights)) ||
-		!h2fx_room((void **)&h2fx.effects, &h2fx.effect_capacity, h2fx.effect_count, 16, H2FX_MAXIMUM_EFFECTS, sizeof(*h2fx.effects)) ||
+		!h2fx_room((void **)&h2fx.effects, &h2fx.effect_capacity, h2fx.effect_count, 16, h2fx_maximum_effects(), sizeof(*h2fx.effects)) ||
 		!h2fx_room((void **)&h2fx.parts, &h2fx.part_capacity, h2fx.part_count, 32, 2048, sizeof(*h2fx.parts)))
 	{
 		return NONE;
@@ -3517,7 +3517,7 @@ H2_ALIGN static short h3fx1_empty_effect(char const *name)
 		if (!strcmp(h2fx.effects[i].name, name))
 			return (short)i;
 	}
-	if (!h2fx_room((void **)&h2fx.effects, &h2fx.effect_capacity, h2fx.effect_count, 16, H2FX_MAXIMUM_EFFECTS, sizeof(*h2fx.effects)))
+	if (!h2fx_room((void **)&h2fx.effects, &h2fx.effect_capacity, h2fx.effect_count, 16, h2fx_maximum_effects(), sizeof(*h2fx.effects)))
 		return NONE;
 	e = &h2fx.effects[h2fx.effect_count];
 	memset(e, 0, sizeof(*e));
@@ -3543,7 +3543,7 @@ H2_ALIGN static short h3fx1_effects_merged(short a, short b, char const *name)
 	long k;
 
 	if (a == NONE || b == NONE ||
-		!h2fx_room((void **)&h2fx.effects, &h2fx.effect_capacity, h2fx.effect_count, 16, H2FX_MAXIMUM_EFFECTS, sizeof(*h2fx.effects)))
+		!h2fx_room((void **)&h2fx.effects, &h2fx.effect_capacity, h2fx.effect_count, 16, h2fx_maximum_effects(), sizeof(*h2fx.effects)))
 		return a != NONE ? a : b;
 	c = &h2fx.effects[h2fx.effect_count];
 	*c = h2fx.effects[a];
@@ -4183,8 +4183,8 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 	/* (render11, the h3-fx1 audit's H2: every fixed table's use, so that a round that adds to one sees how full it is) */
 	platform_log("h3 effects: tables: sheets %ld of %d (%ld refused), effects %ld of %d, particles %ld of %d, places %ld of %d, lights %ld of 256, "
 		"lens flares %ld of 64, light volumes %ld of 64, contrails %ld of 32, parts %ld of 2048, decals %ld (effects' %ld) of 1024",
-		h2fx.sheet_count, (int)H2FX_MAXIMUM_SHEETS, h3fx.refused_sheets, h2fx.effect_count, (int)H2FX_MAXIMUM_EFFECTS, h2fx.emitter_count,
-		(int)H2FX_MAXIMUM_EMITTERS, h2fx.target_count, (int)H2FX_MAXIMUM_TARGETS, h2fx.light_count, h2fx.lens_count, h2fx.volume_count,
+		h2fx.sheet_count, (int)H2FX_MAXIMUM_SHEETS, h3fx.refused_sheets, h2fx.effect_count, (int)h2fx_maximum_effects(), h2fx.emitter_count,
+		(int)H2FX_MAXIMUM_EMITTERS, h2fx.target_count, (int)h2fx_maximum_targets(), h2fx.light_count, h2fx.lens_count, h2fx.volume_count,
 		h2fx.contrail_count, h2fx.part_count, build->decal_count, h2fx.effect_decal_count);
 	h3fx_fingerprint(build, before);
 	if (!h2fx.target_count)

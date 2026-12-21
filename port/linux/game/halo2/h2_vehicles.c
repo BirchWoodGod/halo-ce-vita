@@ -3567,8 +3567,10 @@ H2_ALIGN static void h2_vehicles_gather(struct build *build)
 		struct h2v_vehicle *v;
 
 		/* (a vehicle only some levels have: made where the level places
-		one - HALO_H2_ALL_VEHICLES every one) */
-		if (h2v_kinds[k].placed_only && !getenv("HALO_H2_ALL_VEHICLES") && !h2v_placed(build->cache, h2v_kinds[k].collection))
+		one or its multiplayer globals list it - HALO_H2_ALL_VEHICLES every
+		one) */
+		if (h2v_kinds[k].placed_only && !getenv("HALO_H2_ALL_VEHICLES") && !h2v_placed(build->cache, h2v_kinds[k].collection) &&
+			!h2_globals_hands_out(build->cache, H2_GLOBALS_VEHICLES, h2v_kinds[k].pieces[0].render_model))
 			continue;
 		/* (Halo 3's rows are h3_vehicles_gather's; a Halo 2 kind Halo 3's
 		vehicle of the collection replaces is not made) */

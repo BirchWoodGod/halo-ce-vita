@@ -37,6 +37,16 @@ ship: bring your own copy of MCC.
   vehicles play: the level at its lightmaps' full light, its scenery,
   weapons, items and vehicles by Halo 2's rules, its bitmaps read from your
   `textures.dat`, with Halo 2's own HUD.
+- A multiplayer map has every weapon and vehicle it holds, not only those
+  its level places: Coagulation's carbine, beam rifle, energy sword, Brute
+  plasma rifle, Scorpion, Wraith and Spectre. Its Scorpion, Wraith and
+  turret spots are the game type's to fill: empty with the stock game types
+  (the map's default), filled with a game type file's `vehicles.red` and
+  `vehicles.blue` at `"pc"` (every vehicle), and `"scorpion"` (Scorpions and
+  Wraiths), `"rocket_warthog"` (Gauss Warthogs and Spectres), `"banshee"`,
+  `"gun_turret"` or `"custom"` with counts give those alone.
+- Players wear their Halo 2 emblem on their armour, the Spartan and the
+  Elite, and in split screen each player has their own profile's model.
 - Beaver Creek, Midship and Lockout (the maps with no vehicles) are refused
   for now: their tags come out of the level maker damaged, and the game says
   so instead of loading them.

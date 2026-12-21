@@ -5932,7 +5932,8 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 		struct h2w_weapon *w;
 
 		/* (only the weapons the level can hand out: its item collections',
-		and the multiplayer start's - the cache file's room) */
+		the multiplayer globals' and the multiplayer start's - the cache
+		file's room) */
 		/* (an AI's only: a campaign level's, where its tag is - what its
 		characters carry, their variants' too) */
 		if (h2w_kinds[k].ai_only && !strstr(h2_cache_scenario_path(build->cache), "\\solo\\"))
@@ -5953,6 +5954,7 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 			(!strcmp(h2w_kinds[k].collection, "battle_rifle") || !strcmp(h2w_kinds[k].collection, "plasma_rifle"));
 
 		if (!h2w_kinds[k].ai_only && !h2w_level_uses(build->cache, h2w_kinds[k].h2) && !menu_model_weapon &&
+			!h2_globals_hands_out(build->cache, H2_GLOBALS_WEAPONS, h2w_kinds[k].h2) &&
 			strcmp(h2w_kinds[k].collection, "battle_rifle") && strcmp(h2w_kinds[k].collection, "smg") &&
 			/* (the oddball: the game type's own, in no collection) */
 			strcmp(h2w_kinds[k].collection, "ball") &&

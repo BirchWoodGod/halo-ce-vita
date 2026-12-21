@@ -1179,6 +1179,10 @@ static void h2_vehicles_begin(void)
 		entry = TAG_BLOCK_GET_ELEMENT(&scenario->vehicle_palette, datum->palette_entry_index, struct scenario_object_palette_entry);
 		if (entry->reference.index == NONE)
 			continue;
+		/* (a spot this gametype's vehicles leave empty is no home) */
+		if ((*(word const *)(placement + 0x5A) & (H2_VEHICLE_SPAWN_BY_GAME_TYPE | H2_VEHICLE_SPAWN_IN_PLACE)) &&
+			!h2_rules_vehicle_placement_allowed(datum))
+			continue;
 		vehicle->definition_index = entry->reference.index;
 		vehicle->position = datum->position;
 		vectors3d_from_euler_angles3d(&vehicle->forward, &vehicle->up, &datum->rotation);
@@ -2066,7 +2070,8 @@ boolean h2_rules_starting_grenades(
 	return TRUE;
 }
 
-boolean h2_rules_vehicle_placement_allowed(
+/* whether a placement is of the running game type's */
+static boolean h2_vehicle_placement_of_game_type(
 	struct scenario_object_datum const *placement)
 {
 	word flags = *(word const *)((byte const *)placement + 0x5A);
@@ -2087,6 +2092,151 @@ boolean h2_rules_vehicle_placement_allowed(
 	/* (a level built before its game types were written: 0x0F0F there,
 	every game) */
 	return TEST_FLAG(flags, bit) || TEST_FLAG(flags, bit + 8);
+}
+
+/* the gametype's vehicle sets (universal_variant's vehicle_set values, a
+team's in game_variant_options) */
+enum
+{
+	_h2_vehicle_set_default = 0,
+	_h2_vehicle_set_none,
+	_h2_vehicle_set_warthog,       /* (the stock variants': the map's own) */
+	_h2_vehicle_set_ghost,
+	_h2_vehicle_set_heavy,
+	_h2_vehicle_set_gunned,
+	_h2_vehicle_set_banshee,
+	_h2_vehicle_set_turret,
+};
+
+/* a placement's vehicle as the gametype's vehicle options count them: the
+Wraith with the Scorpion, the Gauss Warthog and the Spectre as the rocket
+Warthog; NONE any other */
+static short h2_vehicle_placement_type(
+	struct scenario_object_datum const *placement)
+{
+	struct scenario *scenario = global_scenario_get();
+	char const *name;
+	long index;
+
+	if (!VALID_INDEX(placement->palette_entry_index, scenario->vehicle_palette.count))
+		return NONE;
+	index = TAG_BLOCK_GET_ELEMENT(&scenario->vehicle_palette, placement->palette_entry_index,
+		struct scenario_object_palette_entry)->reference.index;
+	name = index != NONE ? tag_get_name(index) : NULL;
+	if (!name)
+		return NONE;
+	if (strstr(name, "turret"))
+		return _variant_vehicle_gun_turret;
+	if (strstr(name, "gauss") || strstr(name, "spectre"))
+		return _variant_vehicle_rocket_warthog;
+	if (strstr(name, "warthog"))
+		return _variant_vehicle_warthog;
+	if (strstr(name, "ghost"))
+		return _variant_vehicle_ghost;
+	if (strstr(name, "scorpion") || strstr(name, "wraith"))
+		return _variant_vehicle_scorpion;
+	if (strstr(name, "banshee"))
+		return _variant_vehicle_banshee;
+	return NONE;
+}
+
+/* the side whose vehicles stand at a placement: the team whose flag stand
+is nearest it (every Halo 2 starting location is both teams'), the first
+with no teams */
+static short h2_vehicle_placement_side(
+	struct scenario_object_datum const *placement)
+{
+	struct scenario *scenario = global_scenario_get();
+	real best = -1.0f;
+	short side = 0;
+	long k;
+
+	if (!game_engine_get_variant()->universal_variant.teams)
+		return 0;
+	for (k = 0; k < scenario->netgame_flags.count; k++)
+	{
+		struct scenario_netgame_flag const *flag =
+			TAG_BLOCK_GET_ELEMENT(&scenario->netgame_flags, k, struct scenario_netgame_flag);
+		real distance = distance_squared(&flag->position, &placement->position);
+
+		if (flag->type == _netgame_flag_ctf_flag && VALID_INDEX(flag->team_index, 2) &&
+			(best < 0.0f || distance < best))
+		{
+			best = distance;
+			side = flag->team_index;
+		}
+	}
+	return side;
+}
+
+/* whether a gametype's own counts have the placement: of its side's
+placements of its vehicle, in the scenario's order, the first so many */
+static boolean h2_vehicle_placement_counted(
+	struct scenario_object_datum const *placement,
+	short side)
+{
+	struct scenario *scenario = global_scenario_get();
+	byte const *counts = game_variant_options_get()->vehicle_counts[side];
+	short type = h2_vehicle_placement_type(placement);
+	word flags = *(word const *)((byte const *)placement + 0x5A);
+	long before = 0, k;
+
+	if (type == NONE)
+		return !(flags & (H2_VEHICLE_SPAWN_BY_GAME_TYPE | H2_VEHICLE_SPAWN_IN_PLACE));
+	/* (one that takes a spot's own vehicle's place: where that one is not
+	asked for) */
+	if ((flags & H2_VEHICLE_SPAWN_IN_PLACE) && (counts[_variant_vehicle_warthog] || counts[_variant_vehicle_ghost]))
+		return FALSE;
+	for (k = 0; k < scenario->vehicles.count; k++)
+	{
+		struct scenario_object_datum const *other =
+			(struct scenario_object_datum const *)tag_block_get_element_with_size(&scenario->vehicles, k, 0x78);
+
+		if (other == placement)
+			break;
+		if (h2_vehicle_placement_of_game_type(other) && h2_vehicle_placement_type(other) == type &&
+			h2_vehicle_placement_side(other) == side)
+		{
+			before++;
+		}
+	}
+	return before < counts[type];
+}
+
+/* whether a Halo 2 level's vehicle placement is made: one of the running
+game type's, by its side's vehicle set. The map's default - the stock game
+types' - has the vehicles the level places and leaves the spots with none of
+their own empty; every vehicle (PC) fills those too - Coagulation's
+Scorpions, Wraiths and turrets; a set of one kind has that kind alone. The
+same on every machine: the gametype and the level decide it */
+boolean h2_rules_vehicle_placement_allowed(
+	struct scenario_object_datum const *placement)
+{
+	word flags = *(word const *)((byte const *)placement + 0x5A);
+	boolean marked = (flags & (H2_VEHICLE_SPAWN_BY_GAME_TYPE | H2_VEHICLE_SPAWN_IN_PLACE)) != 0;
+	short side, type;
+	long set;
+
+	if (!h2_vehicle_placement_of_game_type(placement))
+		return FALSE;
+	side = h2_vehicle_placement_side(placement);
+	set = game_variant_options_get()->vehicle_set[side];
+	/* (a side with none of its own: the variant's) */
+	if (set == _h2_vehicle_set_default)
+		set = game_engine_get_variant()->universal_variant.vehicle_set;
+	type = h2_vehicle_placement_type(placement);
+	switch (set)
+	{
+	case _h2_vehicle_set_none: return FALSE;
+	case _h2_vehicle_set_ghost: return type == _variant_vehicle_ghost;
+	case _h2_vehicle_set_heavy: return type == _variant_vehicle_scorpion;
+	case _h2_vehicle_set_gunned: return type == _variant_vehicle_rocket_warthog;
+	case _h2_vehicle_set_banshee: return type == _variant_vehicle_banshee;
+	case _h2_vehicle_set_turret: return type == _variant_vehicle_gun_turret;
+	case VARIANT_VEHICLE_SET_PC: return !(flags & H2_VEHICLE_SPAWN_IN_PLACE);
+	case VARIANT_VEHICLE_SET_CUSTOM: return h2_vehicle_placement_counted(placement, side);
+	default: return !marked;
+	}
 }
 
 static boolean h2_rules_variant_stock(struct game_variant *variant, boolean log);

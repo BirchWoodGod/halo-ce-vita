@@ -104,32 +104,33 @@ static long model_tag(short model)
 	return definition ? definition->object.model.index : NONE;
 }
 
-/* the species the player chose (the settings panel's "Halo 2 species",
-HALO_H2_PLAYER_SPECIES: "spartan", the default, or "elite") */
-static short chosen_model(void)
+/* the species a local player chose (its own profile's: the settings panel's
+"Halo 2 species", HALO_H2_PLAYER_SPECIES: "spartan", the default, or "elite") */
+static short chosen_model(short local_player_index)
 {
 	struct h2_emblem emblem;
 
 	/* (the profile's Halo 2 appearance: h2_emblem.h; HALO_H2_PLAYER_SPECIES for
 	a profile that has none) */
-	h2_emblem_local(0, &emblem);
+	h2_emblem_local(VALID_INDEX(local_player_index, MAXIMUM_LOCAL_LOOKS) ? local_player_index : 0, &emblem);
 	return emblem.model ? H2_PLAYER_MODEL_ELITE : H2_PLAYER_MODEL_SPARTAN;
 }
 
 /* the species a player plays without a look of its own: a local player
 the chosen one; HALO_H2_SPECIES ("spartan", "elite": everyone else;
-"mixed", the default: bots alternate by their place) */
-static short default_model(long player_index, boolean local)
+"mixed", the default: bots alternate by their place, another machine's
+player whose choice has not come is the Spartan) */
+static short default_model(long player_index, short local_player_index)
 {
 	char const *setting = getenv("HALO_H2_SPECIES");
 
-	if (local)
-		return chosen_model();
+	if (local_player_index != NONE)
+		return chosen_model(local_player_index);
 	if (setting && !strcmp(setting, "elite"))
 		return H2_PLAYER_MODEL_ELITE;
 	if (setting && !strcmp(setting, "spartan"))
 		return H2_PLAYER_MODEL_SPARTAN;
-	return (DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) & 1) ? H2_PLAYER_MODEL_ELITE : H2_PLAYER_MODEL_SPARTAN;
+	return bots_player_is_bot(player_index) && (DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) & 1) ? H2_PLAYER_MODEL_ELITE : H2_PLAYER_MODEL_SPARTAN;
 }
 
 /* ---------- public code */
@@ -319,7 +320,7 @@ film, the map's unit) */
 		checked: emblem_net.c) */
 		struct h2_emblem emblem;
 
-		model = default_model(player_index, player->local_player_index != NONE);
+		model = default_model(player_index, player->local_player_index);
 		if (player->local_player_index == NONE && !bots_player_is_bot(player_index) &&
 			h2_emblem_network_player(&player->network_player_data, &emblem))
 		{
@@ -362,7 +363,7 @@ short h2_player_models_local_species(
 	/* (else - dead, between spawns - the one it spawns as next) */
 	if (local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_LOOKS && h2_player_models.set[local_player_index])
 		return h2_player_models.looks[local_player_index].model;
-	return chosen_model();
+	return chosen_model(local_player_index);
 }
 
 boolean h2_player_models_hud_colour(
@@ -529,7 +530,7 @@ boolean h2_player_models_command(
 		if (sscanf(arguments, "%*s %15s", species) == 1 && (!strcmp(species, "spartan") || !strcmp(species, "elite")))
 			setenv("HALO_H2_PLAYER_SPECIES", species, 1);
 		platform_log("h2 player models: the chosen species: %s (local player 0 plays the %s)",
-			h2_player_models_name(chosen_model()), h2_player_models_name(h2_player_models_local_species(0)));
+			h2_player_models_name(chosen_model(0)), h2_player_models_name(h2_player_models_local_species(0)));
 		return TRUE;
 	}
 	if (!strcmp(word, "look"))

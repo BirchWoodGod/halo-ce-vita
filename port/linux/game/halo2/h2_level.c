@@ -19990,31 +19990,86 @@ static unsigned short h2_vehicle_spawn_flags(unsigned char const *game_types)
 	return (unsigned short)(flags | (flags << 8));
 }
 
+/* the multiplayer globals' lists of what a game may hand out whatever the
+level places (multiplayer\multiplayer_globals, its runtime block at 8):
+its weapons (0x68) and vehicles (0x70), a tag reference of 8 bytes each. A
+multiplayer map holds every one of them - Coagulation the carbine, beam
+rifle, energy sword and Brute plasma rifle, the Scorpion, Wraith and
+Spectre, none of which its scenario places. Whether a list has the tag
+named; none on the Vita, whose memory has no room for them all.
+HALO_H2_GLOBALS_ITEMS=0: only what the level places */
+enum
+{
+	H2_GLOBALS_WEAPONS = 0x68,
+	H2_GLOBALS_VEHICLES = 0x70,
+};
+
+H2_ALIGN static boolean h2_globals_hands_out(struct h2_cache *cache, unsigned long list, char const *wanted)
+{
+	char const *setting = getenv("HALO_H2_GLOBALS_ITEMS");
+	struct h2_cache_tag scenario, globals;
+	unsigned long block, runtime;
+	long tag, count, i;
+
+	if ((setting && !atoi(setting)) || !wanted || h2_caps_tier() == _h2_caps_tier_vita)
+		return FALSE;
+	/* (a multiplayer level alone: one with netgame placements) */
+	if (!h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario) ||
+		!h2_cache_block(cache, scenario.address + 0x120, 0x90, &count, &block) || count < 1)
+	{
+		return FALSE;
+	}
+	tag = h2_cache_tag_find(cache, 'mulg', "multiplayer\\multiplayer_globals");
+	if (tag == NONE || !h2_cache_tag_get(cache, tag, &globals) ||
+		!h2_cache_block(cache, globals.address + 8, 0x540, &count, &runtime) || count < 1 ||
+		!h2_cache_block(cache, runtime + list, 8, &count, &block))
+	{
+		return FALSE;
+	}
+	for (i = 0; i < count; i++)
+	{
+		long item = h2_cache_reference(cache, block + 8 * (unsigned long)i);
+		char const *name = item != NONE ? h2_cache_tag_name(cache, item) : NULL;
+
+		if (name && !strcmp(name, wanted))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* Halo 2's netgame placements with no item or vehicle collection - a
 vehicle placed by its classification alone (0x14: 1 primary light land, 2
 secondary light land, 3 primary heavy land, 4 primary flying, 5 secondary
-heavy land, 6 primary turret, 7 secondary turret), which the game variant's
-vehicle set fills ("map default"): Containment's two secondary light land,
-two primary heavy land (all games but CTF) and two secondary turret spots.
-What Halo 2 spawns there is the game variant's vehicle set's choice (its
-vehicle options in the variant's menu; "map default" keeps the placement's
-own collection, which these spots have none of). MCC's stock variants play
-map default, so nothing stands on them, as here: each
-classification's vehicle collection's last name here (as
-"multiplayer\single_vehicles\<name>"), none for map default.
+heavy land, 6 primary turret, 7 secondary turret), which the game type's
+vehicles fill: Coagulation's two primary and two secondary heavy land and
+two primary turret spots, Containment's light and heavy ones. "Map default",
+the stock game types', leaves them empty. Each spot is placed here with its
+classification's vehicle and marked (H2_VEHICLE_SPAWN_BY_GAME_TYPE), and the
+game type's vehicle set says whether it is made (h2_rules.c
+h2_rules_vehicle_placement_allowed): a human vehicle on a primary spot, a
+Covenant one on a secondary. None on the Vita.
 HALO_H2_CLASS_VEHICLES="2:ghost,3:wraith,7:c_turret_mp" (a test's) sets
-them */
+them, made in every game */
 static char const *const h2_classification_vehicles[8] =
 {
-	NULL,       /* 0 (weapons) */
-	NULL,       /* 1 primary light land */
-	NULL,       /* 2 secondary light land */
-	NULL,       /* 3 primary heavy land */
-	NULL,       /* 4 primary flying */
-	NULL,       /* 5 secondary heavy land */
-	NULL,       /* 6 primary turret */
-	NULL,       /* 7 secondary turret */
+	NULL,              /* 0 (weapons) */
+	"warthog_gauss",   /* 1 primary light land */
+	"spectre",         /* 2 secondary light land */
+	"scorpion",        /* 3 primary heavy land */
+	"banshee",         /* 4 primary flying */
+	"wraith",          /* 5 secondary heavy land */
+	"h_turret_ap",     /* 6 primary turret */
+	"c_turret_ap",     /* 7 secondary turret */
 };
+
+static boolean h2_classification_vehicles_on(void)
+{
+	char const *setting = getenv("HALO_H2_GLOBALS_ITEMS");
+
+	return !(setting && !atoi(setting)) && h2_caps_tier() != _h2_caps_tier_vita;
+}
+
+static long netgame_stand_in(char const *name);
 
 /* a netgame placement's (at placement, its collection's tag collection)
 collection's name: its collection's, else its classification's vehicle
@@ -20050,10 +20105,41 @@ H2_ALIGN static char const *h2_netgame_collection_name(struct h2_cache *cache, u
 			}
 		}
 	}
-	if (!vehicle)
+	if (!vehicle || !h2_classification_vehicles_on())
 		return NULL;
 	snprintf(name, sizeof(name), "multiplayer\\single_vehicles\\%s", vehicle);
 	return name;
+}
+
+/* whether a placement (its collection NONE) is one the game type's vehicles
+fill, not a test's */
+static boolean h2_classification_by_game_type(int classification)
+{
+	char const *at = getenv("HALO_H2_CLASS_VEHICLES");
+
+	for (; at && *at; at = strchr(at, ','), at = at ? at + 1 : NULL)
+	{
+		if (atoi(at) == classification && strchr(at, ':'))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+/* a light land placement with a vehicle of its own - Coagulation's Warthogs
+and Ghosts - gets its classification's gunned one beside it, for a game type
+of those alone (h2_rules.c): its stand-in, NONE for any other placement */
+H2_ALIGN static long h2_netgame_gunned_stand_in(struct h2_cache *cache, unsigned long placement, long collection)
+{
+	unsigned char const *p = h2_cache_at(cache, placement + 0x14, 1);
+	int classification = p ? p[0] : 0;
+	char const *name;
+
+	if (collection == NONE || (classification != 1 && classification != 2) || !h2_classification_vehicles_on())
+		return NONE;
+	name = h2_cache_tag_name(cache, collection);
+	if (!name || !strstr(name, "single_vehicles") || strstr(name, h2_classification_vehicles[classification]))
+		return NONE;
+	return netgame_stand_in(h2_classification_vehicles[classification]);
 }
 
 /* the stand-in a Halo 2 collection's name has, NONE if none */
@@ -26910,6 +26996,13 @@ H2_ALIGN static boolean level_make(
 					vehicles++;
 					if (vehicle_slot[n] == NONE)
 						vehicle_slot[n] = vehicle_kinds++;
+					n = h2_netgame_gunned_stand_in(build->cache, netgame_items + 0x90 * i, collection);
+					if (n != NONE && stand_in_kit[n] != NONE)
+					{
+						vehicles++;
+						if (vehicle_slot[n] == NONE)
+							vehicle_slot[n] = vehicle_kinds++;
+					}
 				}
 				else
 					items++;
@@ -26940,36 +27033,48 @@ H2_ALIGN static boolean level_make(
 				h = placement;
 				if (netgame_stand_ins[n].group == 'vehi')
 				{
-					o = region_at(&tags, vehicle_placements + 120 * done_vehicles++);
-					write16(o, (short)vehicle_slot[n]);
-					write16(o + 2, -1);
-					write16(o + 6, -1);
-					memcpy(o + 8, h + 0x40, 12);
-					memcpy(o + 0x14, h + 0x4C, 12);
-					o[0x24] = 0xFF;
-					writef(o + 0x48, 1.0f);
-					o[0x56] = 0;
-					o[0x58] = 0x0F;
-					o[0x59] = 0x0F;
-					/* (the game types it is placed in, Halo 2's - a vehicle
-					of one game type alone, Zanzibar's CTF Ghost, stays out
-					of the others - and Halo 2's respawn rules in the
-					padding after them, h2_rules.c's: its spawn time, its
-					respawn-on-empty time, its timer's start, its flags and
-					classification) */
-					write16(o + 0x5A, h2_vehicle_spawn_flags(h + 4));
-					/* (a test's: HALO_H2_VEHICLES_EVERY_GAME - every vehicle in
-					every game, Containment's CTF Scorpions in a Slayer test) */
-					if (getenv("HALO_H2_VEHICLES_EVERY_GAME"))
-						write16(o + 0x5A, 0x3F3F);
-					if (getenv("HALO_H2_DEBUG"))
-						platform_log("h2 level: vehicle placement %ld (%s): game types %d %d %d %d, spawn flags %04x", i, netgame_stand_ins[n].h2,
-							(short)read16(h + 4), (short)read16(h + 6), (short)read16(h + 8), (short)read16(h + 10), read16(o + 0x5A));
-					write16(o + 0x5C, h2_netgame_spawn_time(build->cache, h, collection));
-					write16(o + 0x5E, read16(h + 0x10));
-					write16(o + 0x60, read16(h + 0x12));
-					o[0x62] = (unsigned char)read32(h);
-					o[0x63] = h[0x14];
+					long const gunned = h2_netgame_gunned_stand_in(build->cache, netgame_items + 0x90 * i, collection);
+					int copy;
+
+					for (copy = 0; copy < 2; copy++)
+					{
+						if (copy && (gunned == NONE || stand_in_kit[gunned] == NONE))
+							break;
+						o = region_at(&tags, vehicle_placements + 120 * done_vehicles++);
+						write16(o, (short)vehicle_slot[copy ? gunned : n]);
+						write16(o + 2, -1);
+						write16(o + 6, -1);
+						memcpy(o + 8, h + 0x40, 12);
+						memcpy(o + 0x14, h + 0x4C, 12);
+						o[0x24] = 0xFF;
+						writef(o + 0x48, 1.0f);
+						o[0x56] = 0;
+						o[0x58] = 0x0F;
+						o[0x59] = 0x0F;
+						/* (the game types it is placed in, Halo 2's - a vehicle
+						of one game type alone, Zanzibar's CTF Ghost, stays out
+						of the others - and Halo 2's respawn rules in the
+						padding after them, h2_rules.c's: its spawn time, its
+						respawn-on-empty time, its timer's start, its flags and
+						classification) */
+						write16(o + 0x5A, h2_vehicle_spawn_flags(h + 4));
+						if (copy)
+							write16(o + 0x5A, (short)(read16(o + 0x5A) | H2_VEHICLE_SPAWN_IN_PLACE));
+						else if (collection == NONE && h2_classification_by_game_type(h[0x14]))
+							write16(o + 0x5A, (short)(read16(o + 0x5A) | H2_VEHICLE_SPAWN_BY_GAME_TYPE));
+						/* (a test's: HALO_H2_VEHICLES_EVERY_GAME - every vehicle in
+						every game, Containment's CTF Scorpions in a Slayer test) */
+						if (getenv("HALO_H2_VEHICLES_EVERY_GAME"))
+							write16(o + 0x5A, (short)(read16(o + 0x5A) | 0x3F3F));
+						if (getenv("HALO_H2_DEBUG"))
+							platform_log("h2 level: vehicle placement %ld (%s): game types %d %d %d %d, spawn flags %04x", i, netgame_stand_ins[n].h2,
+								(short)read16(h + 4), (short)read16(h + 6), (short)read16(h + 8), (short)read16(h + 10), read16(o + 0x5A));
+						write16(o + 0x5C, h2_netgame_spawn_time(build->cache, h, collection));
+						write16(o + 0x5E, read16(h + 0x10));
+						write16(o + 0x60, read16(h + 0x12));
+						o[0x62] = (unsigned char)read32(h);
+						o[0x63] = h[0x14];
+					}
 				}
 				else
 				{

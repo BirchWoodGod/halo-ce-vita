@@ -554,6 +554,12 @@ void halo2_mode_level_unloaded(
 		if (halo2_mode_game() == 2)
 			h2_menu_map_unloaded();
 	}
+	{
+		void h2_emblem_map_unloaded(void);
+
+		/* (the players' emblems' textures, with its texture memory) */
+		h2_emblem_map_unloaded();
+	}
 	if (!halo2_mode_sources_open)
 		return;
 	{
@@ -1393,6 +1399,10 @@ long halo2_mode_rules_vehicle_set_remap(long vehicle_definition_index, int set, 
 	{
 		return vehicle_definition_index;
 	}
+	/* (the teams' own sets, not the variant's: h2_rules.c has chosen the
+	placements side by side) */
+	if ((team0 && team0 != set) || (team1 && team1 != set))
+		return vehicle_definition_index;
 	if (set == 2)
 		kinds[0] = "warthog";
 	else if (set == 3)
@@ -1935,6 +1945,14 @@ void halo2_mode_menu_update(void)
 
 		if (halo2_mode_game() == 2)
 			h2_menu_outside_join_update();
+	}
+	/* (the lobby's emblems and player models before the first game, whichever
+	menu the lobby is under) */
+	{
+		void h2_emblem_net_lobby_tick(void);
+
+		if (halo2_mode_game() == 2)
+			h2_emblem_net_lobby_tick();
 	}
 	if (halo2_mode_game() == 2 && !testing)
 		h2_menu_main_menu_update();
