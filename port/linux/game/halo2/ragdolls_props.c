@@ -413,6 +413,10 @@ struct props_prop
 	/* placed in the air, nothing under it for 3 wu: one a phantom may hold
 	up (Midship's platform) */
 	boolean hung;
+	/* ... and has been in such a phantom since it last woke: where it was
+	when the phantom first held it */
+	boolean held;
+	real_point3d held_at;
 	short particle_count;
 	short still_ticks;
 	long awake_ticks;
@@ -2683,8 +2687,8 @@ static boolean props_wake(
 		real_vector3d none = { 0.f, 0.f, 0.f };
 		boolean floats = FALSE;
 
-		if (prop->hung && h2_phantoms_push_body(prop->object_index, &object->object.position, NULL, &none, &floats, NULL) &&
-			floats)
+		if (prop->hung && h2_phantoms_push_body(prop->object_index, &object->object.bounding_sphere_center, NULL, &none, &floats,
+				NULL) && floats)
 		{
 			return FALSE;
 		}
@@ -5081,8 +5085,43 @@ static void props_jolt_phantom(
 	velocity.i = linear[0] / PROPS_JOLT_METRES;
 	velocity.j = linear[1] / PROPS_JOLT_METRES;
 	velocity.k = linear[2] / PROPS_JOLT_METRES;
-	if (!h2_phantoms_push_body(prop->object_index, &object->object.position, &prop->placed, &velocity, &negates, alignment))
-		return;
+	/* (asked at its centre of mass, as a body is; held from the first tick it
+	is in the volume, and from then as if it stood there, so that it is not
+	held and let go in turn at the volume's edge. The pull is from where it
+	is now to where the level placed it) */
+	{
+		struct props_kind const *kind = &props.kinds[prop->kind];
+		real scale = props_object_scale(object);
+		real_point3d from = object->object.position, rest;
+
+		props_move(&from, &object->object.forward, kind->center_of_mass.x * scale);
+		props_move(&from, &left, kind->center_of_mass.y * scale);
+		props_move(&from, &object->object.up, kind->center_of_mass.z * scale);
+		if (prop->held)
+			from = prop->held_at;
+		rest.x = from.x + prop->placed.x - object->object.position.x;
+		rest.y = from.y + prop->placed.y - object->object.position.y;
+		rest.z = from.z + prop->placed.z - object->object.position.z;
+		if (!h2_phantoms_push_body(prop->object_index, &from, &rest, &velocity, &negates, alignment))
+		{
+			if (props_log_level() >= 3 && prop->awake_ticks % 5 == 0)
+				platform_log("h2 physics: %08lx hung, in no phantom at %.3f %.3f %.3f (object at z %.3f)",
+					(unsigned long)prop->object_index, (double)from.x, (double)from.y, (double)from.z,
+					(double)object->object.position.z);
+			return;
+		}
+		if (props_log_level() >= 3 && prop->awake_ticks % 5 == 0)
+		{
+			platform_log("h2 physics: %08lx held by a phantom%s: object at z %.3f, %.3f under its place; velocity up %.3f -> %.3f wu/s",
+				(unsigned long)prop->object_index, negates ? " that gives gravity back" : "", (double)object->object.position.z,
+				(double)(prop->placed.z - object->object.position.z), (double)(linear[2] / PROPS_JOLT_METRES), (double)velocity.k);
+		}
+		if (!prop->held)
+		{
+			prop->held = TRUE;
+			prop->held_at = from;
+		}
+	}
 	/* (the step's gravity given back before it is taken) */
 	if (negates)
 		velocity.k += global_gravity * TICKS_PER_SECOND;
