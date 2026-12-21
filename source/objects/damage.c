@@ -1669,7 +1669,7 @@ void object_cause_damage(
 	{
 		real random_damage = real_random_range(
 			damage_definition->damage_lower_bound,
-			damage_definition->damage_upper_bound); HALO2({ extern boolean h2_spec_player_melee(struct damage_data const *damage, struct damage_definition const *definition); if (damage_definition->category == _damage_category_melee && h2_spec_player_melee(damage, damage_definition)) random_damage = damage_definition->damage_minimum; })
+			damage_definition->damage_upper_bound); HALO2({ extern boolean h2_spec_player_melee_value(struct damage_data const *damage, struct damage_definition const *definition, real *value); /* port: Halo 2's melee scale (h2_damage.c) */ if (damage_definition->category == _damage_category_melee) h2_spec_player_melee_value(damage, damage_definition, &random_damage); })
 
 		total_damage =
 			((1.f - damage->scale) * damage_definition->damage_minimum +

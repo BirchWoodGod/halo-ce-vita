@@ -1147,6 +1147,38 @@ H2_ALIGN boolean h2_spec_player_melee(struct damage_data const *damage, struct d
 		!TEST_FLAG(damage->flags, _damage_area_of_effect_bit);
 }
 
+/* (damage.c, a player's strike) the strike's draw: its effect's lower value (this engine's minimum, h2_weapons.c) toward
+its upper (its lower and upper bounds) by the strike's scale - units.c's, made Halo 2's by h2_spec_melee_speed_scale
+(MELEE_SPEED, measured: the lower value below 2.0 wu/s at the press, the upper from 2.5, in the air the upper when falling
+at 2.04 wu/s or more) -, pinned to 0..1 (this engine's own air rule is x1.5). D-16's standing strike is scale 0: the lower
+value. The draw was the lower value whatever the scale (damage.c's lerp between it and the draw then gave the lower value
+too), so a running or falling strike did a standing one's: on MCC's maps 55 of the battle rifle's 55/75, three strikes to
+kill where Halo 2 takes two. HALO_H2_MELEE_SCALE=0: the lower value always, as before. TRUE: *value set */
+H2_ALIGN boolean h2_spec_player_melee_value(struct damage_data const *damage, struct damage_definition const *definition,
+	real *value)
+{
+	static int off = -1;
+	real scale = damage->scale, wanted;
+
+	if (!h2_spec_player_melee(damage, definition))
+		return FALSE;
+	if (off < 0)
+		off = getenv("HALO_H2_MELEE_SCALE") && atoi(getenv("HALO_H2_MELEE_SCALE")) == 0;
+	if (off || scale <= 0.0f)
+	{
+		*value = definition->damage_minimum;
+		return TRUE;
+	}
+	/* (damage.c: (1 - scale) x minimum + the draw x scale; the draw that makes it the lower value toward the upper by
+	the scale pinned to 1) */
+	wanted = definition->damage_minimum + (definition->damage_lower_bound - definition->damage_minimum) * (scale < 1.0f ? scale : 1.0f);
+	*value = (wanted - (1.0f - scale) * definition->damage_minimum) / scale;
+	if (HALO_ENV_ONCE("HALO_H2_DAMAGE_LOG"))
+		platform_log("h2 melee scale: %s %.3f -> %.2f (%.0f..%.0f)", tag_get_name(damage->definition_index), scale, wanted,
+			definition->damage_minimum, definition->damage_lower_bound);
+	return TRUE;
+}
+
 /* (projectiles.c, a projectile's impact damage) spec h2/combat-damage.md D-9 / 3.1 (round 3, measured): a projectile hit
 does its damage effect's upper value every time - the lower bound is not used (the SMG, lower 0 / upper 4.75, did 4.75 a
 round at 3-6, 15.5 and 25.3 wu). This engine scales an impact toward the lower bound as the projectile slows (its
