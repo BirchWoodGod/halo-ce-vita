@@ -1083,6 +1083,8 @@ against the vehicle he sits in, and that vehicle's motion from its own
 displacement (not any rule's output), every N ticks */
 static char const *gp_short_name(long definition_index);
 
+enum { GP3_PARK_KINDS = 16 };
+
 static struct
 {
 	long cam_every, veh_every;
@@ -1091,6 +1093,12 @@ static struct
 	long veh_last_index;
 	long park_vehicle;
 	real park_body;
+	/* ("parkhold": where the parked vehicle is held every tick) */
+	boolean park_held;
+	long park_kinds[GP3_PARK_KINDS];     /* (definitions; 0 none yet) */
+	real park_rises[GP3_PARK_KINDS];
+	real_point3d park_at;
+	real_vector3d park_forward, park_up;
 } gp3 = { 0, 0, -1, { 0.0f, 0.0f, 0.0f }, NONE, NONE, -1.0f };
 
 static void gp3_trace(long tick)
@@ -1099,6 +1107,12 @@ static void gp3_trace(long tick)
 	struct unit_datum *unit = gp_unit(&unit_index);
 	struct object_datum *vehicle;
 
+	if (gp3.park_held && gp3.park_vehicle != NONE && (vehicle = object_try_and_get(gp3.park_vehicle)) != NULL)
+	{
+		object_set_position(gp3.park_vehicle, &gp3.park_at, &gp3.park_forward, &gp3.park_up);
+		memset(&vehicle->object.translational_velocity, 0, sizeof(vehicle->object.translational_velocity));
+		memset(&vehicle->object.angular_velocity, 0, sizeof(vehicle->object.angular_velocity));
+	}
 	/* (the parked vehicle's body on every change, in points of its made maximum) */
 	if (gp3.park_vehicle != NONE && (vehicle = object_try_and_get(gp3.park_vehicle)) != NULL &&
 		fabsf(vehicle->object.body_vitality - gp3.park_body) > 1e-7f)
@@ -2149,11 +2163,12 @@ static boolean gp_test_command(char const *command)
 		if (sscanf(command + 10, "%63s %f", name, &d) >= 1)
 		{
 			tag_iterator_new(&tags, 'vehi');
-			while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+			/* (the level's made Halo 3 vehicle, h2\vehicles\NAME, before the kit's stand-in of the same name, as "vehicle NAME") */
+			while ((tag_index = tag_iterator_next(&tags)) != NONE)
 			{
 				char const *n = tag_get_name(tag_index), *slash = n ? strrchr(n, '\\') : NULL;
 
-				if (slash && !strcmp(slash + 1, name))
+				if (slash && !strcmp(slash + 1, name) && (found == NONE || (!strncmp(n, "h2\\", 3) && strncmp(tag_get_name(found), "h2\\", 3))))
 					found = tag_index;
 			}
 			if (found != NONE)
@@ -2176,6 +2191,96 @@ static boolean gp_test_command(char const *command)
 			else
 				platform_log("gp parkfront: no vehicle %s", name);
 		}
+	}
+	else if (!strncmp(command, "parkseat ", 9) || !strncmp(command, "parkrider ", 10))
+	{
+		/* ("parkseat SEAT": the player put in the seat of the vehicle parkfront made, getting in as from outside;
+		"parkrider SEAT": the dummy. SEAT a seat's label, or "driver": its first driver's seat) */
+		boolean rider = command[4] == 'r';
+		long who = rider ? gp.dummy : unit_index;
+		char const *label = command + (rider ? 10 : 9);
+		struct object_datum *vehicle = gp3.park_vehicle != NONE ? object_try_and_get(gp3.park_vehicle) : NULL;
+		short seat = NONE, k;
+
+		for (k = 0; vehicle && seat == NONE && k < unit_definition_get(vehicle->definition_index)->unit.seats.count; k++)
+		{
+			struct unit_seat const *s = TAG_BLOCK_GET_ELEMENT(&unit_definition_get(vehicle->definition_index)->unit.seats, k, struct unit_seat);
+
+			if (!strcmp(label, "driver") ? TEST_FLAG(s->flags, _unit_seat_driver_bit) != 0 : !strcmp(label, s->label))
+				seat = k;
+		}
+		if (vehicle && seat != NONE && who != NONE && who != 0 && object_try_and_get(who))
+			platform_log("gp %ld %s: seat %d: %s", (long)game_time_get(), rider ? "parkrider" : "parkseat", (int)seat,
+				unit_enter_seat(who, gp3.park_vehicle, seat) ? "in" : "not in");
+	}
+	else if (!strncmp(command, "parkhome ", 9))
+	{
+		/* ("parkhome X Y Z YAW": the vehicle parkfront made put there, at rest, and no longer held) */
+		struct object_datum *vehicle = gp3.park_vehicle != NONE ? object_try_and_get(gp3.park_vehicle) : NULL;
+		float x, y, z, yaw;
+
+		gp3.park_held = FALSE;
+		if (vehicle && sscanf(command + 9, "%f %f %f %f", &x, &y, &z, &yaw) == 4)
+		{
+			real_point3d at = { x, y, z };
+			real_vector3d forward = { cosf(yaw / 57.29578f), sinf(yaw / 57.29578f), 0.0f }, up = { 0.0f, 0.0f, 1.0f };
+
+			object_set_position(gp3.park_vehicle, &at, &forward, &up);
+			memset(&vehicle->object.translational_velocity, 0, sizeof(vehicle->object.translational_velocity));
+			memset(&vehicle->object.angular_velocity, 0, sizeof(vehicle->object.angular_velocity));
+		}
+	}
+	else if (!strncmp(command, "parkhold ", 9))
+	{
+		/* ("parkhold X Y Z FI FJ FK UI UJ UK": the vehicle parkfront made held there every tick, facing so - a
+		measured place and facing, for a picture from a measured camera; "parkhold off": let go.
+		"parkhold rest X Y Z ...": first, while it rests there by itself, how much higher its own origin rests than
+		the measured one is kept for its kind (its model's origin need not be the measured vehicle's), and every hold
+		of that kind is raised by it; a vehicle resting elsewhere or overturned keeps what its kind had) */
+		struct object_datum *vehicle = gp3.park_vehicle != NONE ? object_try_and_get(gp3.park_vehicle) : NULL;
+		boolean rest = !strncmp(command + 9, "rest ", 5);
+		float v[9];
+		long k, slot = NONE;
+
+		gp3.park_held = vehicle && sscanf(command + (rest ? 14 : 9), "%f %f %f %f %f %f %f %f %f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6],
+			&v[7], &v[8]) == 9;
+		for (k = 0; gp3.park_held && k < GP3_PARK_KINDS; k++)
+		{
+			if (slot == NONE && (gp3.park_kinds[k] == vehicle->definition_index || gp3.park_kinds[k] == 0))
+				slot = k;
+		}
+		if (gp3.park_held)
+		{
+			if (rest && slot != NONE)
+			{
+				real dx = vehicle->object.position.x - v[0], dy = vehicle->object.position.y - v[1];
+				real upright = vehicle->object.up.i * v[6] + vehicle->object.up.j * v[7] + vehicle->object.up.k * v[8];
+				boolean there = dx * dx + dy * dy < 1.5f * 1.5f && upright > 0.8f;
+
+				if (there || gp3.park_kinds[slot] == 0)
+					gp3.park_rises[slot] = there ? vehicle->object.position.z - v[2] : 0.0f;
+				gp3.park_kinds[slot] = vehicle->definition_index;
+				platform_log("gp %ld parkhold: %s rests at %.3f %.3f %.3f up %.3f %.3f %.3f (measured %.3f %.3f %.3f): %s, held %.3f higher",
+					(long)game_time_get(), gp_short_name(vehicle->definition_index), vehicle->object.position.x, vehicle->object.position.y,
+					vehicle->object.position.z, vehicle->object.up.i, vehicle->object.up.j, vehicle->object.up.k, v[0], v[1], v[2],
+					there ? "there" : "not there", gp3.park_rises[slot]);
+			}
+			gp3.park_at.x = v[0], gp3.park_at.y = v[1];
+			gp3.park_at.z = v[2] + (slot != NONE && gp3.park_kinds[slot] == vehicle->definition_index ? gp3.park_rises[slot] : 0.0f);
+			gp3.park_forward.i = v[3], gp3.park_forward.j = v[4], gp3.park_forward.k = v[5];
+			gp3.park_up.i = v[6], gp3.park_up.j = v[7], gp3.park_up.k = v[8];
+		}
+	}
+	else if (!strcmp(command, "parkleave"))
+	{
+		/* ("parkleave": the player gets out of his seat, as by his button) */
+		platform_log("gp %ld parkleave: %s", (long)game_time_get(), unit_try_and_exit_seat(unit_index) ? "getting out" : "not out");
+	}
+	else if (!strcmp(command, "dummykill"))
+	{
+		/* ("dummykill": the dummy killed where it is - in a seat too) */
+		if (gp.dummy != NONE && gp.dummy != 0 && object_try_and_get(gp.dummy))
+			unit_kill(gp.dummy);
 	}
 	else if (!strcmp(command, "lookdummy"))
 	{
@@ -3282,6 +3387,12 @@ void h3_gameplay_update(void)
 
 		h3_spec_grenades_update();
 		h3_spec_level_update();
+		{
+			/* (the vehicles' canopies and hatches, h2_vehicle_boost.c) */
+			void h2_vehicle_hatches_update_halo3(void);
+
+			h2_vehicle_hatches_update_halo3();
+		}
 		/* (build round 2: spec h3/ai-*.md, vehicles.md) */
 		h3_spec_ai_update();
 		{

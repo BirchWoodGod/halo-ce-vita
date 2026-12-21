@@ -236,5 +236,6 @@ struct h2vp_definition
 /* a vehicle definition's values (its "<name> physics" string list), NULL if
 it has none (not a Halo 2 level, or HALO_H2_STOCK_VEHICLE_PHYSICS) */
 struct h2vp_definition const *h2_vehicle_physics_definition(long definition_index);
+struct h2vp_definition const *h2_vehicle_physics_definition_made(long definition_index);
 
 #endif

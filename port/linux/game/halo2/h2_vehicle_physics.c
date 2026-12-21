@@ -303,15 +303,16 @@ static void h2vp_level(void)
 "<definition's name> physics"), NULL if it has none */
 static boolean vp1_wants(long definition_index);
 
-/* (vehphys1: vehphys1 TRUE - also a Halo 3 level's Warthog, Mongoose or Ghost while its handling is this round's) */
-static struct h2vp_definition const *h2vp_definition_find(long definition_index, boolean vehphys1)
+/* (vehphys1: vehphys1 TRUE - also a Halo 3 level's Warthog, Mongoose or Ghost while its handling is this round's;
+made TRUE - any Halo 3 level's vehicle, for what its made values say besides its handling) */
+static struct h2vp_definition const *h2vp_definition_find_as(long definition_index, boolean vehphys1, boolean made)
 {
 	struct h2vp_definition const *physics = NULL;
 	char name[256];
 	long i, list;
 
 	h2vp_level();
-	if (!h2vp.halo2 && (!vehphys1 || !h2vp.halo3 || !vp1_wants(definition_index)))
+	if (!h2vp.halo2 && !(made && h2vp.halo3) && (!vehphys1 || !h2vp.halo3 || !vp1_wants(definition_index)))
 		return NULL;
 	for (i = 0; i < h2vp.definition_count; i++)
 	{
@@ -454,6 +455,18 @@ void h2_vehicle_physics_game_state_loaded(
 	for (i = 0; i < H2VP_MAXIMUM_VEHICLES; i++)
 		h2vp.vehicles[i].vehicle = NONE;
 	platform_log("vehphys2: a game state load at tick %ld: the force model's vehicles start afresh", (long)game_time_get());
+}
+
+static struct h2vp_definition const *h2vp_definition_find(long definition_index, boolean vehphys1)
+{
+	return h2vp_definition_find_as(definition_index, vehphys1, FALSE);
+}
+
+/* (h2_vehicle_boost.c, a Halo 3 level's canopies and hatches) a vehicle
+definition's made values on a Halo 3 level too, whatever drives it there */
+struct h2vp_definition const *h2_vehicle_physics_definition_made(long definition_index)
+{
+	return h2vp_definition_find_as(definition_index, FALSE, TRUE);
 }
 
 static struct h2vp_definition const *h2vp_definition_of(long definition_index)
