@@ -12,6 +12,9 @@ is one of the system's common dialogs, drawn over the game's frames while
 vgxm_common_dialog(1) holds (vita_gxm.c) and reading the pad itself; the
 platform layer polls it once a frame (vita_ime_poll) and hands the game no
 buttons meanwhile. The text goes in and out as UTF-16, the game's wchar_t.
+
+(debug) HALO_IME_TEXT=word: an empty field's keyboard opens with the word in
+it, for tests in Vita3K, whose keyboard box a script can't type in.
 */
 
 #include <psp2/apputil.h>
@@ -20,6 +23,7 @@ buttons meanwhile. The text goes in and out as UTF-16, the game's wchar_t.
 #include <psp2/system_param.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "vita_gxm.h"
@@ -97,6 +101,15 @@ int vita_ime_open(const unsigned short *title, const unsigned short *text, int m
 		maximum_length = IME_TEXT_SIZE;
 	utf16_copy(ime_title, SCE_IME_DIALOG_MAX_TITLE_LENGTH, title);
 	utf16_copy(ime_initial, maximum_length + 1, text);
+	if (!ime_initial[0] && getenv("HALO_IME_TEXT"))
+	{
+		const char *word = getenv("HALO_IME_TEXT");
+		int index;
+
+		for (index = 0; word[index] && index < maximum_length; index++)
+			ime_initial[index] = (unsigned char)word[index];
+		ime_initial[index] = 0;
+	}
 	memset(ime_input, 0, sizeof(ime_input));
 	sceImeDialogParamInit(&parameters);
 	parameters.supportedLanguages = SCE_IME_LANGUAGE_ENGLISH;
