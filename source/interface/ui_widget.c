@@ -7994,7 +7994,8 @@ static void widget_instance_render_text_box(
 #endif
 #ifdef HALO_GUIDE
 		else if (ui_widget_find_game_item(widget))
-			string = L"FIND GAME (BETA)";
+			/* (the Chupathingy menus' without "(BETA)") */
+			string = pc_menus_chupathingy() ? L"FIND GAME" : L"FIND GAME (BETA)";
 		else if (online_games.find_game_described && widget->definition_tag_index == online_games.description_text_tag)
 		{
 			extern wchar_t const *menu_find_game_description(void);
