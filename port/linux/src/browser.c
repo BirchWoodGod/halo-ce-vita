@@ -5773,6 +5773,16 @@ void browser_social_where(int in_game, int guide_open)
 	pthread_mutex_unlock(&browser_lock);
 }
 
+void browser_social_keep(void)
+{
+	pthread_once(&browser_once, start_thread);
+	pthread_mutex_lock(&browser_lock);
+	if (!browser.social_state)
+		browser.social_state = calloc(1, sizeof(*browser.social_state));
+	browser.social_said = p2p_now();
+	pthread_mutex_unlock(&browser_lock);
+}
+
 int browser_social_get(struct social_state *state, int *serial)
 {
 	int status;

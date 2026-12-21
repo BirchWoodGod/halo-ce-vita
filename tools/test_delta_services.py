@@ -61,7 +61,7 @@ static int failures;
 static int fake_title = TITLE_HALO1;
 static int fake_linked = 1;
 static int fake_loaded = 1;
-static int where_calls;
+static int where_calls, where_open = -1, keep_calls;
 static const char *fake_lobby = "";
 
 static int title(void) { return fake_title; }
@@ -93,7 +93,8 @@ static int state(struct social_state *out, int *serial)
 	*serial = 7;
 	return DELTA_SERVICE_OK;
 }
-static void where(int in_game, int open) { (void)in_game; (void)open; where_calls++; }
+static void where(int in_game, int open) { (void)in_game; where_open = open; where_calls++; }
+static void keep(void) { keep_calls++; }
 static int match(struct social_match *out, int *serial)
 {
 	memset(out, 0, sizeof(*out));
@@ -110,7 +111,8 @@ static int match(struct social_match *out, int *serial)
 static const char *lobby(void) { return fake_lobby; }
 
 static const struct delta_services_backend backend =
-	{ title, player_id, linked, state, where, match, lobby };
+	{ .title = title, .player_id = player_id, .profile_linked = linked, .social_state = state, .social_where = where,
+	  .social_keep = keep, .match_state = match, .lobby_playlist = lobby };
 
 int main(void)
 {
@@ -169,6 +171,14 @@ int main(void)
 	CHECK(social_invite_fields(a, sizeof(a), "church", "") > 0 &&
 		delta_social_invite_fields(b, sizeof(b), TITLE_HALO2, "church", "") > 0 && !strcmp(a, b),
 		"an invite with no game names no title");
+	/* (a party's go, as browser.c makes it: Halo 1's social.c's alone) */
+	CHECK(social_party_fields(a, sizeof(a), "go", INVITE, "", "pc_macos") > 0, "social.c's party go");
+	snprintf(b, sizeof(b), "%s", a);
+	CHECK(delta_title_append_field(b, sizeof(b), TITLE_HALO1) == (int)strlen(a) && !strcmp(a, b),
+		"Halo 1's party go is social.c's, byte for byte");
+	snprintf(b, sizeof(b), "%s", a);
+	CHECK(delta_title_append_field(b, sizeof(b), TITLE_HALO2) > (int)strlen(a) && !strncmp(a, b, strlen(a)) &&
+		!strcmp(b + strlen(a), ", \"title\": \"halo2\""), "Halo 2's party go: the same, then its title");
 	snprintf(a, sizeof(a), "%s", "\"x\": 1");
 	CHECK(delta_title_append_field(a, sizeof(a), TITLE_HALO1) == 6 && !strcmp(a, "\"x\": 1"), "Halo 1 adds nothing");
 	CHECK(delta_title_append_field(a, sizeof(a), TITLE_STUBBS) == 6, "a title that says none adds nothing");
@@ -272,9 +282,21 @@ int main(void)
 		struct delta_social_friend rows[8];
 		struct delta_social_summary summary;
 
-		where_calls = 0;
+		where_calls = keep_calls = 0;
 		count = delta_social_friends(TITLE_HALO2, rows, 8);
-		CHECK(count == 3 && where_calls > 0, "the friends, polled while shown");
+		CHECK(count == 3 && keep_calls > 0, "the friends, still wanted while read");
+		delta_social_summarize(&summary);
+		CHECK(where_calls == 0, "a read says nothing of where the player is");
+		/* (a friends screen: told once as it opens, once as it closes) */
+		for (n = 0; n < 4; n++)
+			delta_social_screen(1);
+		CHECK(where_calls == 1 && where_open == 1, "a friends screen opening: told once");
+		delta_social_friends(TITLE_HALO2, rows, 8);
+		delta_social_screen(1);
+		CHECK(where_calls == 1, "reads while it's open: nothing more said");
+		delta_social_screen(0);
+		delta_social_screen(0);
+		CHECK(where_calls == 2 && where_open == 0, "closing: told once");
 		CHECK(!strcmp(rows[0].name, "Church") && rows[0].online && !strcmp(rows[0].status, "Online"), "a friend online");
 		CHECK(!strcmp(rows[1].name, "sarge") && !strcmp(rows[1].status, "In a game"), "a friend in a game");
 		CHECK(!strcmp(rows[2].status, "Offline"), "a friend offline");

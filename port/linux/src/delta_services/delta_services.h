@@ -114,9 +114,12 @@ struct delta_services_backend
 	DELTA_SERVICE_OK (state filled), _WAITING (not loaded yet; a state it
 	had is kept), _OFFLINE (not linked) */
 	int (*social_state)(struct social_state *state, int *serial);
-	/* where the player is, about once a second, so the friends state is
-	polled (in a game, a friends screen open) */
+	/* where the player is (in a game, a friends screen open): told when
+	it changes; a friends screen opening asks for the state soon */
 	void (*social_where)(int in_game, int screen_open);
+	/* the friends state still wanted (it is polled while asked for), with
+	what social_where said left as it is */
+	void (*social_keep)(void);
 	/* the site's playlists: 1 when it has matchmaking, else 0 */
 	int (*match_state)(struct social_match *match, int *serial);
 	/* the playlist the game this copy is in names (a dedicated server's),

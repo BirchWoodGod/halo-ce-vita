@@ -6098,7 +6098,9 @@ static void h2_menu_update(unsigned long now)
 			}
 		}
 	}
-	/* (Xbox Live's FRIENDS: its rows made again as the Delta state comes) */
+	/* (Xbox Live's FRIENDS: open or not, told once as it changes; its rows
+made again as the Delta state comes) */
+	delta_social_screen(screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends);
 	if (screen == H2_MENU_SCREEN_CAMPAIGN_OPTIONS && h2_menu_dialog == _h2_menu_dialog_friends)
 	{
 		static unsigned long made;

@@ -58,19 +58,8 @@ void delta_adapter_live_backend(struct delta_services_backend *backend)
 	backend->profile_linked = browser_profile_linked;
 	backend->social_state = live_social_state;
 	backend->social_where = live_social_where;
+	backend->social_keep = browser_social_keep;
 	backend->match_state = live_match_state;
-}
-
-void delta_adapter_halo_ce_start(void)
-{
-	static struct delta_services_backend backend;
-	static int started;
-
-	if (started)
-		return;
-	started = 1;
-	delta_adapter_live_backend(&backend);
-	delta_services_use(&backend);
 }
 
 int delta_adapter_halo_ce_activity(int in_menus, int campaign, int networked, int local_players)

@@ -65,6 +65,10 @@ void delta_social_summarize(struct delta_social_summary *summary);
 "Not signed in to Delta"): its length */
 int delta_social_summary_line(const struct delta_social_summary *summary, char *text, int size);
 
+/* a title's friends screen opened (1) or closed (0): told to the network
+only when it changes, so an opening asks for the friends soon once */
+void delta_social_screen(int open);
+
 /* this player's own Delta Tag (the state's name, else the profile's
 handle) and handle: 1, or 0 with no profile here */
 int delta_social_own_tag(char *tag, int size, char *handle, int handle_size);
