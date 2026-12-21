@@ -270,6 +270,7 @@ static struct
 	struct opence_welcome opence_welcome;
 #endif
 	int (*moderator_check)(int machine_index);
+	int (*op_check)(int machine_index, int slot, char const *text, int length);
 	/* the part played last frame (a new game starts the log's state again) */
 	int role;
 	/* debug.chat_test: where its script is, and when it started */
@@ -966,9 +967,18 @@ static int host_line(int machine_index, int scope, char const *text, int length)
 	boolean teams = game_teams(game);
 	struct delta_wire_chat_line line;
 	int blocked = 0, reason;
+	int op = CHAT_OP_LINE_PLAIN;
 
 	if (player == NONE)
 		return _delta_chat_refused_off;
+	/* a dedicated server's OPs (server_commands.c): "!op <code>" and their
+	commands, which nobody hears (not even the scripts), and their tag */
+	if (chat.op_check)
+		op = chat.op_check(machine_index, (int)player, text, length);
+	if (op == CHAT_OP_LINE_TAKEN)
+		return _delta_chat_refused_none;
+	if (op == CHAT_OP_LINE_REFUSED)
+		return _delta_chat_refused_blocked;
 	/* the dedicated server's Lua scripts' EVENT_CHAT, and their commands (a
 	line beginning with a slash or a backslash, which nobody hears): lua_sapp.c */
 	if (!lua_sapp_chat(player, scope, text, length))
@@ -986,8 +996,21 @@ static int host_line(int machine_index, int scope, char const *text, int length)
 	line.speaker_player = (unsigned char)player;
 	line.name_length = wide_to_utf8(game->players[player].name, NUMBEROF(game->players[player].name), line.name,
 		(int)sizeof(line.name));
-	line.length = MIN(length, DELTA_WIRE_CHAT_TEXT_SIZE);
-	csmemcpy(line.text, text, line.length);
+	if (op == CHAT_OP_LINE_TAGGED)
+	{
+		static char const tag[] = "[OP] ";
+		int tag_length = (int)sizeof(tag) - 1;
+
+		csmemcpy(line.text, tag, tag_length);
+		line.length = MIN(length, DELTA_WIRE_CHAT_TEXT_SIZE - tag_length);
+		csmemcpy(line.text + tag_length, text, line.length);
+		line.length += tag_length;
+	}
+	else
+	{
+		line.length = MIN(length, DELTA_WIRE_CHAT_TEXT_SIZE);
+		csmemcpy(line.text, text, line.length);
+	}
 	route(&line, player_team(game, player), teams);
 	return _delta_chat_refused_none;
 }
@@ -1245,6 +1268,11 @@ int chat_host_mode(void)
 int chat_host_filter(void)
 {
 	return chat.host_set || delta_peer_game_role() == 2 ? chat.host_filtering : TRUE;
+}
+
+void chat_set_op_check(int (*check)(int machine_index, int slot, char const *text, int length))
+{
+	chat.op_check = check;
 }
 
 void chat_set_moderator_check(int (*check)(int machine_index))
