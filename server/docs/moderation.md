@@ -120,6 +120,34 @@ their game alone, as a notice, when they sign in and when it changes. OpenCE gam
 sign in (they cannot prove a key); they can be warned (in the audit file
 only), kicked and banned like anyone.
 
+### OPs
+
+An OP is a player the owner trusts to moderate from the chat, in any game:
+a Chupathingy one or an OpenCE one, with no moderator key. Nobody is an OP
+until the owner makes one.
+
+1. While they play, `sv_op <player>` from the control panel or its API (not
+   the console, whose answers are logged). The answer gives their code, ten
+   letters and digits, once. Give it to them.
+2. After joining, they say `!op <code>` in the chat. Nobody hears it, and no
+   log keeps it. A wrong code is refused, and that machine's next one isn't
+   heard for 5 seconds.
+3. Until they leave the server, their chat runs `!kick`, `!ban`, `!mute`
+   and `!unmute` (with the player and anything else the command takes:
+   `!ban 3 1d spawn camping`). They run with a moderator's role, so a ban is
+   as long as a moderator's may be, and each one is in the audit file as
+   theirs ("Player1 (OP)", via chat). The answer comes back to them as a
+   notice.
+4. Their other lines show `[OP]` before the text. A line from anyone else
+   that starts with `[OP]` is not sent.
+
+`ops.txt` in the data folder keeps each OP's name and the SHA-256 of their
+code, never the code. `sv_op` on an OP gives them a new code; `sv_deop`
+takes them out. Making OPs and taking them out needs the roles permission,
+as `sv_mod_add` does.
+
+Based on work by Guven and chester (OpenCE).
+
 ### Evidence
 
 The server checks what each player's game tells it, and refuses what does
