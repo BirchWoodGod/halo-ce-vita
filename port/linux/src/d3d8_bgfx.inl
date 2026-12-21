@@ -629,7 +629,8 @@ struct bg_target
 	/* samples a pixel (0: not multisampled; bg_screen_samples) */
 	int samples;
 	/* RGBA16F, with room above white: the back buffer with display.hdr
-	(bg_target_get, xgpu_tone_map.h) */
+	(bg_target_get, xgpu_tone_map.h) or under a Halo 3 level's frame pass
+	(bg_wide_back_buffer) */
 	BOOL wide;
 	/* a multisampled depth buffer that can be read (resolved by bgfx: its
 	samples' first), for OpenSauce's post-processing (bg_depth_readable) */
@@ -3271,6 +3272,22 @@ static void bg_view_set(bgfx_frame_buffer_handle_t framebuffer, const unsigned s
 
 /* ---------- render targets (render_target_get's) */
 
+/* whether the back buffer is RGBA16F, with room above white: display.hdr's,
+and in a build with Halo 2 mode a Halo 3 level's while its frame pass is on
+(h3_frame_bgfx.inl's bg_h3_frame_float: it then holds the square root of the
+light, past 1) */
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+static BOOL bg_h3_frame_float_on;
+/* (a Halo 3 level's model draw's fog colour at a quarter: bg_draw) */
+static BOOL bg_h3_quarter_fog;
+static void bg_h3f_programs_make(void);
+static void bg_h3fo_make(void);
+static void bg_h3_frame_number(uint32_t frame_number);
+#define bg_wide_back_buffer() (bg.wide_targets && (hdr.active || bg_h3_frame_float_on))
+#else
+#define bg_wide_back_buffer() (hdr.active && bg.wide_targets)
+#endif
+
 /* display.anti_aliasing's multisampling, as the OpenGL path's (its
 render_target_multisample): the samples a pixel of the screen's targets, or
 0. Such a target's bgfx texture is made with that many samples: bgfx draws
@@ -3290,9 +3307,23 @@ static int bg_screen_samples(void)
 
 	if (anti_aliasing() != _anti_aliasing_msaa)
 		return 0;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* (a Halo 3 level's frame pass reads the depth buffer, and only Metal
+	resolves a multisampled one's samples: h3_frame_bgfx.inl) */
+	if (bg_h3_frame_float_on && (bg_vulkan || bg_d3d11 || bg_gl))
+	{
+		static BOOL said;
+
+		if (!said)
+			platform_log("anti-aliasing: no multisampling on a Halo 3 level with this renderer: its frame pass reads the "
+				"depth buffer, which bgfx cannot read multisampled here");
+		said = TRUE;
+		return 0;
+	}
+#endif
 	/* (display.hdr's back buffer, where the device cannot resolve it:
 	bg_d3d11_formats) */
-	if (hdr.active && bg.wide_targets && bg.wide_msaa_refused)
+	if (bg_wide_back_buffer() && bg.wide_msaa_refused)
 	{
 		static BOOL said;
 
@@ -3303,7 +3334,7 @@ static int bg_screen_samples(void)
 		return 0;
 	}
 	/* (nor where the HDR check saw the 3D view black with it: bg_hdr_probe_read) */
-	if (hdr.active && bg.wide_targets && bg.hdr_msaa_black)
+	if (bg_wide_back_buffer() && bg.hdr_msaa_black)
 		return 0;
 	samples = anti_aliasing_values[anti_aliasing_value].samples;
 	caps = bgfx_get_caps();
@@ -3315,7 +3346,7 @@ static int bg_screen_samples(void)
 			samples >= 8 ? BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER_MSAA_X8 :
 			samples >= 4 ? BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER_MSAA_X4 : BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER_MSAA_X2;
 
-		if ((caps->formats[hdr.active && bg.wide_targets ? BGFX_TEXTURE_FORMAT_RGBA16F : BGFX_TEXTURE_FORMAT_BGRA8] & bit) &&
+		if ((caps->formats[bg_wide_back_buffer() ? BGFX_TEXTURE_FORMAT_RGBA16F : BGFX_TEXTURE_FORMAT_BGRA8] & bit) &&
 			(caps->formats[bg.depth_format] & bit))
 			break;
 	}
@@ -3380,7 +3411,7 @@ static struct bg_target *bg_target_get(const D3DSurface *surface)
 		scale[1] = screen_scale[1];
 		samples = bg_screen_samples();
 		/* (display.hdr: the back buffer with room above white) */
-		wide = !depth && hdr.active && bg.wide_targets && surface->Data == device.back_buffer.Data;
+		wide = !depth && bg_wide_back_buffer() && surface->Data == device.back_buffer.Data;
 	}
 	else if (!depth && width == SECONDARY_TARGET_WIDTH && height == SECONDARY_TARGET_HEIGHT)
 	{
@@ -4571,6 +4602,15 @@ static void bg_uniforms_update(float texture_scale[4][4])
 	converted->fog_parameters[1] = dword_to_float(D3D__RenderState[D3DRS_FOGEND]);
 	converted->fog_parameters[2] = dword_to_float(D3D__RenderState[D3DRS_FOGDENSITY]);
 	converted->fog_parameters[3] = 0.0f;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* (a Halo 3 level's model drawn with its light at a quarter: bg_draw) */
+	if (bg_h3_quarter_fog)
+	{
+		converted->fog_color[0] *= 0.25f;
+		converted->fog_color[1] *= 0.25f;
+		converted->fog_color[2] *= 0.25f;
+	}
+#endif
 	converted->alpha_reference = (float)(D3D__RenderState[D3DRS_ALPHAREF] & 0xff);
 	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
 	{
@@ -5722,7 +5762,7 @@ static bgfx_frame_buffer_handle_t bg_warm_frame_buffer(unsigned long kinds, int 
 	/* (a frame buffer's attachments have the same samples: bg_bind_targets) */
 	if (color && depth && (color >= _bg_target_screen) != (depth == _bg_target_screen) && samples > 1)
 		return (bgfx_frame_buffer_handle_t)BGFX_INVALID_HANDLE;
-	wide = color == _bg_target_back_buffer && hdr.active && bg.wide_targets;
+	wide = color == _bg_target_back_buffer && bg_wide_back_buffer();
 	readable = depth && samples > 1 && bg_depth_readable;
 	if (buffers[color][depth].made && (buffers[color][depth].samples != samples ||
 		buffers[color][depth].wide != wide || buffers[color][depth].readable != readable))
@@ -6369,6 +6409,22 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	key.fog_enable = D3D__RenderState[D3DRS_FOGENABLE] != 0;
 	key.fog_table_mode = (unsigned char)D3D__RenderState[D3DRS_FOGTABLEMODE];
 	key.hdr = hdr_draw_tag();
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* (a Halo 3 level's model draw with its light at a quarter: its colour
+	times 4, nv2a_psh.c, and its fog colour at a quarter - opaque, or
+	blended over by its alpha; as the OpenGL path's prepare_draw) */
+	{
+		extern int halo_h3_model_scale_draw;
+
+		bg_h3_quarter_fog = FALSE;
+		if (halo_h3_model_scale_draw && key.hdr == _xgpu_hdr_tag_none && (!D3D__RenderState[D3DRS_ALPHABLENDENABLE] ||
+			(D3D__RenderState[D3DRS_SRCBLEND] == D3DBLEND_SRCALPHA && D3D__RenderState[D3DRS_DESTBLEND] == D3DBLEND_INVSRCALPHA)))
+		{
+			key.hdr = NUMBER_OF_XGPU_HDR_TAGS;
+			bg_h3_quarter_fog = TRUE;
+		}
+	}
+#endif
 	/* (an OpenSauce map's model shader extensions: bg_draw_program; its
 	directional lightmaps) */
 	key.opensauce_model = bg_opensauce_model_prepare();
@@ -6590,6 +6646,10 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		bgfx_set_transient_index_buffer(&generated_indices, 0, (uint32_t)generated);
 	}
 
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* (the translated program only: a pass's own is not scaled) */
+	bg_h3_quarter_fog = bg_h3_quarter_fog && !h2_pass;
+#endif
 	bg_uniforms_update(texture_scale);
 	if (key.per_pixel_lighting || plasma_mask)
 		bg_lighting_update(plasma_mask);
@@ -9839,6 +9899,24 @@ static void bg_present(void)
 			bg.capture_for_shot = FALSE;
 		}
 	}
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* (a test's named shot, "@shot NAME": the game's frame as NAME_NNNNN.bmp,
+	as the OpenGL path writes it; asked again next frame while another
+	read-back is under way) */
+	{
+		extern char halo_screenshot_name[64];
+		struct bg_target *back_buffer = bg_target_get(&device.back_buffer);
+
+		if (halo_screenshot_name[0] && *config_string("debug.screenshot_directory") && back_buffer &&
+			!bg.capture_pending && bg_capture_frame(back_buffer))
+		{
+			snprintf(bg.capture_path, sizeof(bg.capture_path), "%s/%s_%05lu.bmp",
+				config_string("debug.screenshot_directory"), halo_screenshot_name, device.frame);
+			bg.capture_for_shot = FALSE;
+			halo_screenshot_name[0] = 0;
+		}
+	}
+#endif
 #ifdef HALO_CAPTURE
 	/* (a player's screenshot: the window as shown, so only a frame that
 	goes to it with a picture, which bg_blit leaves out of a minimized
@@ -9882,6 +9960,9 @@ static void bg_present(void)
 #endif
 		if (bg.hdr_probe_pending && frame_number >= bg.hdr_probe_ready)
 			bg_hdr_probe_read();
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		bg_h3_frame_number(frame_number);
+#endif
 #ifdef __APPLE__
 		bg.account.libraries += bgfx_mtl_stats.libraries - before.libraries;
 		bg.account.pipelines += bgfx_mtl_stats.pipelines - before.pipelines;
@@ -10971,6 +11052,8 @@ static BOOL bg_initialize(void)
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 	bg.h2u = bgfx_create_uniform("h2u", BGFX_UNIFORM_TYPE_VEC4, BG_H2_UNIFORMS);
 	bg_h2_install();
+	bg_h3f_programs_make();
+	bg_h3fo_make();
 #endif
 	bg.ready = TRUE;
 	bgfx_set_view_mode(0, BGFX_VIEW_MODE_SEQUENTIAL);
@@ -10979,6 +11062,12 @@ static BOOL bg_initialize(void)
 		anti_aliasing_prepare();
 	return TRUE;
 }
+
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+/* a Halo 3 level's frame pass, and its decorators */
+#include "h3_frame_bgfx.inl"
+#include "h3_foliage_bgfx.inl"
+#endif
 
 /* HALO_BGFX_SHADER_CHECK (game issue #1833) */
 #include "d3d8_bgfx_check.inl"

@@ -246,10 +246,9 @@ int h3_frame_enabled(void)
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 	return FALSE;
 #else
-	/* (a renderer that cannot run the pass - bgfx, which leaves OpenGL's hooks set and its device not made - draws
-	the level as a build without the pass does: its atmosphere made into the level's fog and the sky's maps, the
-	sky's own setting on the sky. Before, the level was made for the pass there and no pass
-	drew: a sky with no atmosphere at all - Valhalla's dome black. HALO_H3_FRAME_DEVICE=0: as before) */
+	/* (a renderer that cannot run the pass - bgfx where its programs were not made or it has no float back buffer -
+	draws the level as a build without the pass does: its atmosphere made into the level's fog and the sky's maps, the
+	sky's own setting on the sky. HALO_H3_FRAME_DEVICE=0: the level made for the pass whatever the device says) */
 	if (frame_state.on && halo_h3_frame_device && !halo_h3_frame_device())
 	{
 		static int by_device = -1;

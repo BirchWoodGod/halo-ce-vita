@@ -202,6 +202,18 @@ H3_ALIGN static boolean h3t4_wanted(void)
 	return on != 0 && halo_h3t4_texture_make && halo_h3t4_texture_bind && halo_h3t4_stage_set;
 }
 
+/* the store itself - its textures, read at the make and made where they are first drawn. Also on a device that sets
+the make and the bind alone (bgfx: h3_tex4_gl.h): it then holds only the textures a draw of the device's own reads - a
+decorator set's, h3_foliage_make.inc -, no record, and none of the material passes is drawn */
+H3_ALIGN static boolean h3t4_store_wanted(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = h3t4_switch("HALO_H3_TEX_ROUND4", TRUE);
+	return on != 0 && halo_h3t4_texture_make && halo_h3t4_texture_bind;
+}
+
 /* (H3) the store's GL byte budget: HALO_H3_TEXTURE_BUDGET (MB below 100000, else bytes), 2048 MB by default */
 H3_ALIGN static unsigned long long h3t4_budget(void)
 {
@@ -247,10 +259,12 @@ H3_ALIGN static void h3t4_reset(void)
 	h3t4.budget = h3t4_budget();
 	h3t4.budget_known = FALSE;
 	pthread_mutex_unlock(&h3t4.lock);
-	if (!h3t4_wanted())
+	if (!h3t4_store_wanted())
 		return;
 	if (!h3t4.textures)
 		h3t4.textures = calloc(H3T4_MAXIMUM_TEXTURES, sizeof(*h3t4.textures));
+	if (!h3t4_wanted())
+		return;
 	if (!h3t4.records)
 		h3t4.records = calloc(H3T4_MAXIMUM_RECORDS, sizeof(*h3t4.records));
 	if (!h3t4.substitutes)
@@ -418,7 +432,7 @@ H3_ALIGN static long h3t4_texture(struct build *build, long tag, boolean normal)
 {
 	long i;
 
-	if (tag == NONE || !h3t4.textures || !h3t4_wanted())
+	if (tag == NONE || !h3t4.textures || !h3t4_store_wanted())
 		return NONE;
 	for (i = 0; i < h3t4.texture_count; i++)
 	{

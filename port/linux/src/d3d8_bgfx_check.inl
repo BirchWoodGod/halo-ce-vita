@@ -20,6 +20,9 @@ What it compiles, through the very functions a draw's shaders go through
   (port/assets/shaders/stock.keys), as bg_fragment_shader is asked for it
   at a map's loading screen (d3d8_shader_prep.inl's prep_start), and again
   without display.hdr's glow;
+- in a build with Halo 2 mode, the programs of its own passes
+  (bg_check_halo2) and of a Halo 3 level's frame pass and decorators
+  (bg_check_halo3_frame);
 - an OpenSauce map's forms, which no stock key has (bg_check_opensauce):
   each model lighting program lit for each pixel with its world position
   handed on, and a model pixel key of the stock list with each mix of the
@@ -341,6 +344,25 @@ static void bg_check_halo2(void)
 }
 #endif
 
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+/* a Halo 3 level's frame pass (h3_frame_bgfx.inl): each pass's program */
+static void bg_check_halo3_frame(void)
+{
+	static const char *const names[BG_H3F_PROGRAMS] =
+	{
+		"halo3_frame_light_pixel", "halo3_frame_source_pixel", "halo3_frame_down_pixel", "halo3_frame_blur_pixel",
+		"halo3_frame_meter_pixel", "halo3_frame_cells_pixel", "halo3_frame_composite_pixel"
+	};
+	int index;
+
+	for (index = 0; index < BG_H3F_PROGRAMS; index++)
+		bg_check_shader(bg_h3f_sources[index], TRUE, 0, names[index]);
+	/* (and its decorators': h3_foliage_bgfx.inl) */
+	bg_check_shader(bg_h3fo_vertex_source, FALSE, 0, "halo3_decorators_vertex");
+	bg_check_shader(bg_h3fo_fragment_source, TRUE, 0, "halo3_decorators_pixel");
+}
+#endif
+
 /* everything, on the backend now set (bg_vulkan, bg_d3d11, bg_gl) */
 static void bg_check_backend(const char *backend, const struct xgpu_program_key *keys, unsigned long key_count)
 {
@@ -399,6 +421,7 @@ static void bg_check_backend(const char *backend, const struct xgpu_program_key 
 	bg_check_opensauce(keys, key_count);
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 	bg_check_halo2();
+	bg_check_halo3_frame();
 #endif
 	fprintf(bg_check.report, "%s: %lu shaders, %lu failed, %.1f s\n", backend,
 		bg_check.compiled + bg_check.failed - total_before, bg_check.failed - before, stats_seconds() - start);

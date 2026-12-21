@@ -101,6 +101,20 @@ static BOOL bg_hdr10(void);
 /* display.glow's bloom over a window's 3D view (modern_lighting.c's
 halo_ml_bloom, drawn by bgfx) */
 static void bg_glow(short x0, short y0, short x1, short y1);
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+/* a Halo 3 level's frame pass drawn by bgfx (h3_frame_bgfx.inl) */
+struct halo_h3_frame_parameters;
+static int bg_h3_frame_capable(void);
+static void bg_h3_frame_float(int on);
+static void bg_h3_frame_effects_mark(void);
+static void bg_h3_frame_keep(void);
+static void bg_h3_frame_pass(const struct halo_h3_frame_parameters *parameters, float measured[2]);
+/* its decorators (h3_foliage_bgfx.inl) */
+struct halo_h3_foliage_frame;
+static int bg_h3_foliage_capable(void);
+static void bg_h3_foliage_release(void);
+static void bg_h3_foliage_draw(const struct halo_h3_foliage_frame *frame);
+#endif
 #ifndef HALO_CONSOLE_NO_GPU_TRACE
 /* the draw list's frame (the tracing section): 0 its start, 1 its end, 2
 the next frame's end */
@@ -10402,6 +10416,13 @@ static void h3_frame_effects_mark(void)
 	struct render_target_entry *back_buffer;
 	GLsizei width, height;
 
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		bg_h3_frame_effects_mark();
+		return;
+	}
+#endif
 	h3_frame_state.before_valid = FALSE;
 	if (!device.gl_ready || !h3_frame_state.float_on || !device.render_target || device.render_target->Data != device.back_buffer.Data)
 		return;
@@ -10483,6 +10504,13 @@ static void h3_frame_float(int on)
 {
 	struct render_target_entry *back_buffer;
 
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		bg_h3_frame_float(on);
+		return;
+	}
+#endif
 	if (!device.gl_ready || (!on && !h3_frame_state.float_on))
 		return;
 	back_buffer = render_target_get(&device.back_buffer);
@@ -10916,6 +10944,13 @@ static void h3_frame_keep(void)
 	struct render_target_entry *back_buffer, *depth;
 	GLsizei width, height;
 
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		bg_h3_frame_keep();
+		return;
+	}
+#endif
 	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
 		return;
 	back_buffer = render_target_get(&device.back_buffer);
@@ -10953,6 +10988,13 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	float sky_ground[4];
 	int i;
 
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		bg_h3_frame_pass(parameters, measured);
+		return;
+	}
+#endif
 	measured[0] = measured[1] = -20.0f;
 	if (!device.gl_ready || !device.render_target || !device.depth_stencil || device.render_target->Data != device.back_buffer.Data)
 		return;
@@ -11222,9 +11264,13 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 }
 
 
-/* (h3_frame.c: whether this device can run the pass - not while another renderer draws the frame) */
+/* (h3_frame.c: whether this device can run the pass - OpenGL's with its context, bgfx's with the pass's programs) */
 static int h3_frame_device(void)
 {
+#ifdef HALO_BGFX
+	if (bg_active())
+		return bg_h3_frame_capable();
+#endif
 	return device.gl_ready != 0;
 }
 

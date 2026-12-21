@@ -6,12 +6,13 @@ each structure BSP scatters over its ground - drawn as Halo 3 draws them (work/s
 round 1): every set of the BSP, each placement's own mesh variant, place, turn, size and colour, faded and cut by its
 set's distances, alpha tested, instanced.
 
-Three parts:
+Its parts:
 - h3_foliage_make.inc (in h3_level.c, the level's make): the sets, their meshes and textures (the rfix4 store's), every
   group's placements, kept for the BSP they are of;
 - h3_foliage.c (the engine's side, each frame of the player's window): the camera, the sun, the bake's exposure, the
   switch; it asks h3_foliage_make.inc's h3_foliage_level_frame for the frame's draws;
 - h3_foliage_gl.inc (in d3d8_gl.c): the meshes and placements in GL buffers, one program, the draws.
+- h3_foliage_bgfx.inl (in d3d8_bgfx.inl): the same draws by bgfx, the meshes and placements in float textures.
 
 HALO_H3_FOLIAGE_ROUND1=0: none of it (rfix6's level: the four named sets baked as geometry, no fade). (rfix10, the rfix9
 audit's M2) rfix6's baked sets are also kept where this draw cannot run: no GL side (Vita, GXM), a GL without 4.5,
