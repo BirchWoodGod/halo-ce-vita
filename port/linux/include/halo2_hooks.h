@@ -338,6 +338,13 @@ made - and the weapon drawn by its own table alone, as Project Ark's */
 	|| ((first_person_weapon)->weapon_node_remapping_table_valid && __extension__ ({ boolean halo2_mode_active(void); \
 	halo2_mode_active() && TEST_FLAG((weapon_definition)->weapon.flags, _weapon_first_person_model_has_hands_bit); }))
 
+/* (first_person_weapons.c) a weapon's first-person model and animation graph for the unit that holds it: an Elite's own
+set on a Halo 2 level (h2_dual_fp.c) */
+#define HALO2_FP_MODEL(weapon_definition, unit_index) \
+	(__extension__ ({ long h2_fp_model(struct weapon_definition const *, long); h2_fp_model((weapon_definition), (unit_index)); }))
+#define HALO2_FP_ANIMATIONS(weapon_definition, unit_index) \
+	(__extension__ ({ long h2_fp_animations(struct weapon_definition const *, long); h2_fp_animations((weapon_definition), (unit_index)); }))
+
 /* (first_person_weapons.c) a Halo 2 weapon's first-person offset */
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count) \
 	{ boolean halo2_mode_active(void); \
@@ -553,6 +560,8 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_PARTICLES_END(primary)
 #define HALO3_HOOK_FOLIAGE(primary)
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count)
+#define HALO2_FP_MODEL(weapon_definition, unit_index) weapon_definition->weapon.interface_definition.first_person_model.index
+#define HALO2_FP_ANIMATIONS(weapon_definition, unit_index) weapon_definition->weapon.interface_definition.first_person_animations.index
 #define HALO2_DRAW_LABEL(pass, shader)
 #define HALO2_DRAW_LABEL_MODEL(model_index, lighting, flags, first_person)
 #define HALO2_FP_OWN_ARMS_SKIP(weapon_definition, first_person_weapon)

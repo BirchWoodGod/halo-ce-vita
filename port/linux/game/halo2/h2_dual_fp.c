@@ -39,6 +39,7 @@ HALO_H2_DUAL_FP=0: not drawn.
 #include "units/units.h"
 #include "h2_level_fast.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -50,6 +51,8 @@ enum
 	DUAL_FP_PLAYERS = 4,
 	/* (models.c's render model flag: drawn in first person) */
 	DUAL_FP_RENDER_FIRST_PERSON_BIT = 3,
+	/* (h2_weapons.c's slot for pitch_and_turn, past this engine's 28) */
+	FP_PITCH_AND_TURN_SLOT = 28,
 };
 
 /* (first_person_weapons.c's and model_animations.c's layouts, private to them) */
@@ -64,6 +67,16 @@ struct dual_fp_graph_node
 	char name[TAG_STRING_LENGTH+1];
 	byte reserved0020[0x20];
 };
+
+/* how each local player's right weapon moves: its moving animation's frame (NONE: still), the throttle, the turning and
+the view's pitch its overlays are played by */
+static struct
+{
+	short moving_frame;
+	real_vector2d position;
+	real_vector2d turning;
+	real pitch;
+} fp_sway[DUAL_FP_PLAYERS];
 
 /* each local player's left weapon's pose */
 static struct
@@ -106,6 +119,101 @@ short h2_dual_fp_set(long unit_index, long set_count)
 		object_try_and_get_and_verify_type(unit_index, _object_mask_unit) && dual_wield_left_weapon(unit_index) != NONE ? 1 : 0;
 }
 
+/* (first_person_weapons.c, each update) whether the local player's right weapon, the same as last time, now plays the
+other of its sets: a left weapon was taken or dropped */
+boolean h2_fp_set_changed(short local, long unit_index, long weapon_index, long set_count)
+{
+	static struct { long weapon_index; short set; } last[DUAL_FP_PLAYERS];
+	short set = h2_dual_fp_set(unit_index, set_count);
+	boolean changed;
+
+	if (local < 0 || local >= DUAL_FP_PLAYERS)
+		return FALSE;
+	changed = last[local].weapon_index == weapon_index && last[local].set != set;
+	last[local].weapon_index = weapon_index;
+	last[local].set = set;
+	return changed;
+}
+
+/* ---------- the Elite's first-person set */
+
+/* whether the unit is an Elite with a set of its own for the weapon: Halo 2's weapons hold a second first-person model
+and graph, the Elite's arms and poses (h2_weapons.c). A weapon without one (0 or NONE) is held as a Spartan holds it */
+static boolean fp_elite_set(struct weapon_definition const *definition, long unit_index)
+{
+	struct unit_datum *unit;
+	char const *name;
+
+	if (unit_index == NONE || !h2_scripts_level_fast() ||
+		definition->weapon.port_elite_first_person_model == 0 || definition->weapon.port_elite_first_person_model == NONE ||
+		definition->weapon.port_elite_first_person_animations == 0 || definition->weapon.port_elite_first_person_animations == NONE ||
+		!(unit = unit_try_and_get(unit_index)))
+	{
+		return FALSE;
+	}
+	name = tag_get_name(unit->definition_index);
+	return name && (strstr(name, "elite") || strstr(name, "dervish"));
+}
+
+long h2_fp_model(struct weapon_definition const *definition, long unit_index)
+{
+	return fp_elite_set(definition, unit_index) ? definition->weapon.port_elite_first_person_model :
+		definition->weapon.interface_definition.first_person_model.index;
+}
+
+long h2_fp_animations(struct weapon_definition const *definition, long unit_index)
+{
+	return fp_elite_set(definition, unit_index) ? definition->weapon.port_elite_first_person_animations :
+		definition->weapon.interface_definition.first_person_animations.index;
+}
+
+/* ---------- Halo 2's pitch_and_turn */
+
+/* the overlay "pitch_and_turn", in the slot after this engine's (h2_weapons.c makes it; no other graph has the slot): a
+3x3 blend screen, its rows the view's pitch and its columns the rate the view turns at, their reach in the set's unused
+words */
+static void fp_pitch_and_turn_apply(struct animation_graph *graph, struct dual_fp_graph_weapon_animations const *set, real turning, real pitch,
+	real_orientation *orientations)
+{
+	real const *reach = (real const *)set->unused;
+	struct animation_aiming_screen_bounds bounds;
+	struct animation *animation;
+	short index;
+
+	if (!VALID_INDEX(FP_PITCH_AND_TURN_SLOT, set->animations.count) ||
+		(index = animation_graph_animation_index_get(&set->animations)[FP_PITCH_AND_TURN_SLOT].animation_index) == NONE ||
+		!VALID_INDEX(index, graph->animations.count))
+	{
+		return;
+	}
+	animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, index, struct animation);
+	if (animation->frame_count != 9 || animation->node_count != graph->nodes.count ||
+		!(reach[0] > 0.0f && reach[1] > 0.0f && reach[2] > 0.0f && reach[3] > 0.0f))
+	{
+		return;
+	}
+	bounds.negative_yaw_delta = reach[0];
+	bounds.positive_yaw_delta = reach[1];
+	bounds.negative_pitch_delta = reach[2];
+	bounds.positive_pitch_delta = reach[3];
+	bounds.negative_yaw_frame_count = bounds.positive_yaw_frame_count = 1;
+	bounds.negative_pitch_frame_count = bounds.positive_pitch_frame_count = 1;
+	aiming_screen_apply(animation, &bounds, PIN(turning, -reach[0], reach[1]), PIN(pitch, -reach[2], reach[3]), orientations);
+}
+
+/* (first_person_weapons.c) the right weapon's pose: its pitch_and_turn. How it moves is kept for the left weapon's */
+void h2_fp_sway(short local, struct animation_graph *graph, void const *set, short moving_frame, real_vector2d const *position,
+	real_vector2d const *turning, real pitch, real_orientation *orientations)
+{
+	if (local < 0 || local >= DUAL_FP_PLAYERS || !h2_scripts_level_fast())
+		return;
+	fp_sway[local].moving_frame = moving_frame;
+	fp_sway[local].position = *position;
+	fp_sway[local].turning = *turning;
+	fp_sway[local].pitch = pitch;
+	fp_pitch_and_turn_apply(graph, (struct dual_fp_graph_weapon_animations const *)set, turning->i, pitch, orientations);
+}
+
 /* (first_person_weapons.c) on a Halo 2 level, the blend into a first-person animation as Halo 2's: kind 0 cut (fire,
 misfire, overheat, ready, the end of a reload), 1 four updates (melee, reloads), 2 eight (the rest); elsewhere the
 engine's own frames. HALO_H2_FP_BLEND=0: the engine's own everywhere */
@@ -133,6 +241,39 @@ static short dual_fp_animation(struct animation_graph *graph, long slot)
 	if (!animations || !VALID_INDEX(slot, animations->animations.count))
 		return NONE;
 	return animation_graph_animation_index_get(&animations->animations)[slot].animation_index;
+}
+
+/* the left weapon moved as the right one is: its graph's own moving animation, overlays and pitch_and_turn by the same
+walk, throttle, turning and pitch (h2_fp_sway) */
+static void dual_fp_sway_apply(short local, struct animation_graph *graph, real_orientation *orientations)
+{
+	short index = dual_fp_animation(graph, _first_person_weapon_animation_moving);
+	real const amounts[4] = { fp_sway[local].position.i, fp_sway[local].position.j, fp_sway[local].turning.i, fp_sway[local].turning.j };
+	/* (the overlays' frames for each amount, above and below nothing: first_person_weapons.c's) */
+	static short const frames[4][2] = { { 0, 1 }, { 3, 2 }, { 4, 5 }, { 7, 6 } };
+	short k;
+
+	if (index != NONE && fp_sway[local].moving_frame != NONE)
+	{
+		struct animation *moving = TAG_BLOCK_GET_ELEMENT(&graph->animations, index, struct animation);
+
+		if (moving->node_count == graph->nodes.count && moving->frame_count > 0)
+			overlay_animation_apply(moving, (short)(fp_sway[local].moving_frame % moving->frame_count), orientations);
+	}
+	index = dual_fp_animation(graph, _first_person_weapon_animation_overlays);
+	if (index != NONE)
+	{
+		struct animation *overlays = TAG_BLOCK_GET_ELEMENT(&graph->animations, index, struct animation);
+
+		for (k = 0; k < 4 && overlays->node_count == graph->nodes.count && overlays->frame_count > 7; k++)
+		{
+			if (amounts[k] != 0.0f)
+				overlay_animation_apply_scaled(overlays, frames[k][amounts[k] < 0.0f], (real)fabs(amounts[k]), orientations);
+		}
+	}
+	fp_pitch_and_turn_apply(graph, TAG_BLOCK_GET_ELEMENT(&graph->first_person_weapon_animations,
+		graph->first_person_weapon_animations.count > 1 ? 1 : 0, struct dual_fp_graph_weapon_animations),
+		fp_sway[local].turning.i, fp_sway[local].pitch, orientations);
 }
 
 /* the model's nodes by name in the graph's (first_person_weapons.c's table, made again here) */
@@ -289,16 +430,17 @@ static boolean dual_fp_right_arm_old(void)
 other arm not drawn */
 void h2_dual_fp_right_arm(struct weapon_definition const *definition, struct real_matrix4x3 *matrices, long count)
 {
-	long player_index, unit_index;
+	long player_index, unit_index, graph_index;
 
 	if (render.local_player_index < 0 || !dual_fp_on() || !dual_wield_units_ever ||
-		definition->weapon.interface_definition.first_person_animations.index == NONE ||
 		(player_index = local_player_get_player_index(render.local_player_index)) == NONE ||
 		(unit_index = player_get(player_index)->unit_index) == NONE || dual_wield_left_weapon(unit_index) == NONE)
 	{
 		return;
 	}
-	dual_fp_hide_arm(definition->weapon.interface_definition.first_person_animations.index, matrices, count, 'l');
+	graph_index = h2_fp_animations(definition, unit_index);
+	if (graph_index != NONE)
+		dual_fp_hide_arm(graph_index, matrices, count, 'l');
 }
 
 void h2_dual_fp_draw(long unit_index, struct render_lighting const *lighting, struct render_model_effect const *model_effect)
@@ -322,8 +464,8 @@ void h2_dual_fp_draw(long unit_index, struct render_lighting const *lighting, st
 		return;
 	}
 	definition = weapon_definition_get(weapon->definition_index);
-	model_index = definition->weapon.interface_definition.first_person_model.index;
-	graph_index = definition->weapon.interface_definition.first_person_animations.index;
+	model_index = h2_fp_model(definition, unit_index);
+	graph_index = h2_fp_animations(definition, unit_index);
 	if (model_index == NONE || graph_index == NONE)
 		return;
 	graph = animation_graph_definition_get(graph_index);
@@ -382,6 +524,7 @@ void h2_dual_fp_draw(long unit_index, struct render_lighting const *lighting, st
 				overlay_animation_apply(overlay, weapon->weapon.magazines[0].rounds_loaded, orientations);
 			}
 		}
+		dual_fp_sway_apply(local, graph, orientations);
 	}
 	node_count = (short)MIN(graph->nodes.count, MAXIMUM_NODES_PER_ANIMATION);
 	animation_graph_node_matrices_from_orientations(graph_index, matrices, orientations, &render.camera.position,
