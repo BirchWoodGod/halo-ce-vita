@@ -9,6 +9,7 @@ is on for the round being played.
 #include "cseries.h"
 #include "bungie_net/common/message_header.h"
 #include "bungie_net/network/transport.h"
+#include "errors.h"
 #include "editor/editor_stubs.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -24,6 +25,7 @@ is on for the round being played.
 #include "../../port/linux/include/halo_port_limits.h"
 
 #include "opence_wire.h"
+#include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "../../port/linux/game/network_rules.h"
 
 #include <string.h>
@@ -707,4 +709,37 @@ void opence_wire_preview_receive(struct transport_address const *source, void co
 	}
 	opence_wire_preview.ready = 1;
 	opence_wire_preview.received = now;
+}
+
+/* ---------- the shield look permission (message 113) */
+
+static struct
+{
+	int allowed;
+	int heard;
+} opence_wire_shield_look;
+
+void opence_wire_shield_look_heard(int allowed)
+{
+	allowed = allowed != 0;
+	if (!opence_wire_shield_look.heard || opence_wire_shield_look.allowed != allowed)
+	{
+		error(_error_log, "the host %s each player's own shield look (drawn as stock, as this build has no other)",
+			allowed ? "allows" : "does not allow");
+	}
+	opence_wire_shield_look.allowed = allowed;
+	opence_wire_shield_look.heard = TRUE;
+}
+
+void opence_wire_shield_look_new_game(void)
+{
+	opence_wire_shield_look.allowed = FALSE;
+	opence_wire_shield_look.heard = FALSE;
+}
+
+int opence_wire_shield_look_allowed(void)
+{
+	if (network_coop_active() || game_connection() != _game_connection_network_client)
+		return TRUE;
+	return opence_wire_shield_look.allowed;
 }

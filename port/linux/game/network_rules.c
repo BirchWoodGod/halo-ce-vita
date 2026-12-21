@@ -501,6 +501,24 @@ int network_rules_shield_effects_read(uint8_t const *message, int size, int from
 	return 1;
 }
 
+int network_rules_shield_look_read(uint8_t const *message, int size, int from_datagram, int *allowed)
+{
+	unsigned header;
+
+	if (from_datagram || size != NETWORK_RULES_SHIELD_LOOK_SIZE)
+		return 0;
+	header = content_u16le(message);
+	if ((header >> 4) != NETWORK_RULES_SHIELD_LOOK_SIZE || ((header >> 2) & 3) != NETWORK_RULES_MESSAGE_TYPE_DATA ||
+		message[2] != NETWORK_RULES_SHIELD_LOOK_KIND || message[3] != 1)
+	{
+		return 0;
+	}
+	if (content_u16le(message + 8) > 1 || content_u16le(message + 10) != 0)
+		return 0;
+	*allowed = (int)content_u16le(message + 8);
+	return 1;
+}
+
 float network_rules_static_event_reach(int area, float cutoff_radius)
 {
 	float reach = NETWORK_RULES_STATIC_EVENT_REACH;

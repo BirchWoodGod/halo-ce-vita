@@ -11,6 +11,8 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+## 0.9.3
+
 - `delta_only`: a server can take Delta players alone. A game without
   Delta is told "Delta players only here. Get Chupathingy:
   chupathingy.org" and dropped a few seconds later. Off unless set.
