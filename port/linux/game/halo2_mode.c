@@ -27,6 +27,7 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "networking/network_client_manager.h"
 #include "networking/network_game_globals.h"
 #include "network_rules.h"
+#include "content_sha256.h"
 #if defined(HALO_HALO2)
 #include "input/input.h"
 #include "input/input_abstraction.h"
@@ -2165,14 +2166,205 @@ int halo2_mode_menu_pause_open(void)
 #endif
 }
 
+#ifdef HALO_HALO2
+/* (halo2_mode_map_identity) the files' kinds, its top 4 bits */
+enum
+{
+	IDENTITY_KIND_SHIFT = 28,
+	IDENTITY_KIND_XBOX = 1,
+	IDENTITY_KIND_MCC = 2,
+	IDENTITY_KIND_XBOX360 = 3,
+	/* (then 16 bits of the map file's digest, 12 of shared.map's) */
+	IDENTITY_MAP_SHIFT = 12,
+	IDENTITY_MAP_MASK = 0xFFFF,
+	IDENTITY_SHARED_MASK = 0xFFF,
+	/* (each file's first and last this many bytes, and its size: its
+	header, whose sizes, offsets and build change with any other version of
+	it, and its ends, read in a moment) */
+	IDENTITY_SAMPLE = 0x10000,
+};
+
+/* a file's sample (above) added to context; FALSE if it can't be read */
+static boolean identity_add_file(
+	struct content_sha256 *context,
+	char const *path)
+{
+	static unsigned char buffer[IDENTITY_SAMPLE];
+	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+	DWORD size, high = 0, bytes_read = 0, length;
+	unsigned char size_bytes[8];
+	boolean ok;
+	int i;
+
+	if (file == INVALID_HANDLE_VALUE)
+		return FALSE;
+	size = GetFileSize(file, &high);
+	ok = size != INVALID_FILE_SIZE;
+	for (i = 0; i < 4; i++)
+	{
+		size_bytes[i] = (unsigned char)(size >> (8 * i));
+		size_bytes[4 + i] = (unsigned char)(high >> (8 * i));
+	}
+	content_sha256_add(context, size_bytes, sizeof(size_bytes));
+	length = (!high && size < IDENTITY_SAMPLE) ? size : IDENTITY_SAMPLE;
+	ok = ok && ReadFile(file, buffer, length, &bytes_read, NULL) && bytes_read == length;
+	if (ok)
+		content_sha256_add(context, buffer, length);
+	if (ok && (high || size > IDENTITY_SAMPLE))
+	{
+		LONG back_high = -1;
+
+		ok = SetFilePointer(file, -(LONG)IDENTITY_SAMPLE, &back_high, FILE_END) != INVALID_SET_FILE_POINTER &&
+			ReadFile(file, buffer, IDENTITY_SAMPLE, &bytes_read, NULL) && bytes_read == IDENTITY_SAMPLE;
+		if (ok)
+			content_sha256_add(context, buffer, IDENTITY_SAMPLE);
+	}
+	CloseHandle(file);
+	return ok;
+}
+
+/* a file's digest's first bits (mask), 0 if it can't be read */
+static unsigned long identity_file_bits(
+	char const *path,
+	unsigned long mask)
+{
+	struct content_sha256 context;
+	unsigned char digest[CONTENT_SHA256_SIZE];
+	unsigned long bits;
+
+	content_sha256_begin(&context);
+	if (!identity_add_file(&context, path))
+		return 0;
+	content_sha256_end(&context, digest);
+	bits = ((unsigned long)digest[0] << 8 | digest[1]) & mask;
+	/* (never 0, which is no file) */
+	return bits ? bits : 1;
+}
+
+/* the files a kind names, as said to the player: the host's ("This server
+uses ..."), then the player's ("Yours are ...") */
+static char const *identity_kind_host(
+	unsigned long kind)
+{
+	int game = halo2_mode_game();
+
+	if (kind == IDENTITY_KIND_MCC)
+		return game == 3 ? "MCC's Halo 3 files" : "MCC's Halo 2 files";
+	if (kind == IDENTITY_KIND_XBOX360)
+		return "the Xbox 360 Halo 3 files";
+	return "the Xbox Halo 2 files";
+}
+
+static char const *identity_kind_mine(
+	unsigned long kind)
+{
+	if (kind == IDENTITY_KIND_MCC)
+		return "the MCC files";
+	if (kind == IDENTITY_KIND_XBOX360)
+		return "the Xbox 360 files";
+	return "the Xbox files";
+}
+
+/* whether a host's map identity (version: halo2_mode_map_identity on the
+host; 0 from a host older than it, checked for nothing) is not this
+machine's for the map: then the player is told which files differ */
+static boolean identity_refused(
+	char const *map_name,
+	unsigned long version)
+{
+	unsigned long mine, host_kind, my_kind;
+	char message[192], file[64];
+	char const *name;
+
+	if (!version || !(host_kind = version >> IDENTITY_KIND_SHIFT))
+		return FALSE;
+	mine = halo2_mode_map_identity(map_name);
+	if (!mine || mine == version)
+		return FALSE;
+	my_kind = mine >> IDENTITY_KIND_SHIFT;
+	name = halo2_mode_file_name(map_name, file, sizeof(file));
+	if (host_kind != my_kind)
+	{
+		snprintf(message, sizeof(message), "This server uses %s. Yours are %s.", identity_kind_host(host_kind),
+			identity_kind_mine(my_kind));
+	}
+	else if (((mine ^ version) >> IDENTITY_MAP_SHIFT) & IDENTITY_MAP_MASK)
+	{
+		snprintf(message, sizeof(message), "This server has a different version of %s.",
+			name ? halo2_mode_map_title(name) : map_name);
+	}
+	else
+	{
+		snprintf(message, sizeof(message), "This server has a different version of %s's shared.map.",
+			halo2_mode_game() == 3 ? "Halo 3" : "Halo 2");
+	}
+	platform_log("halo2: not joining the game on %s: its files are %08lx, ours %08lx", map_name, version, mine);
+	/* (Halo 2's front end: its own error dialog, which shows in a full
+	screen game too; Halo 3's: the message box) */
+	if (halo2_mode_game() == 2)
+	{
+		void h2_menu_join_refused(char const *text);
+
+		platform_log("%s: %s", JOIN_FAILED_TITLE, message);
+		h2_menu_join_refused(message);
+	}
+	else
+		platform_show_message(JOIN_FAILED_TITLE, message);
+	return TRUE;
+}
+#endif
+
+unsigned long halo2_mode_map_identity(
+	char const *map_name)
+{
+#ifdef HALO_HALO2
+	char const *folder = halo3_mode_active() ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH;
+	char path[300], file[64];
+	char const *name;
+	unsigned long kind, map_bits, shared_bits;
+
+	if (!halo2_mode_map_installed(map_name) || !(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
+		snprintf(path, sizeof(path), "%s%s.map", folder, name) >= (int)sizeof(path))
+	{
+		return 0;
+	}
+	switch (map_format_of_file(path))
+	{
+	case _map_format_halo2_xbox: kind = IDENTITY_KIND_XBOX; break;
+	case _map_format_halo2_mcc: case _map_format_halo3_mcc: kind = IDENTITY_KIND_MCC; break;
+	case _map_format_halo3_xbox360: kind = IDENTITY_KIND_XBOX360; break;
+	default: return 0;
+	}
+	if (!(map_bits = identity_file_bits(path, IDENTITY_MAP_MASK)))
+		return 0;
+	snprintf(path, sizeof(path), "%sshared.map", folder);
+	/* (none: 0, as every copy without one has) */
+	shared_bits = identity_file_bits(path, IDENTITY_SHARED_MASK);
+	return kind << IDENTITY_KIND_SHIFT | map_bits << IDENTITY_MAP_SHIFT | shared_bits;
+#else
+	(void)map_name;
+	return 0;
+#endif
+}
+
 boolean halo2_mode_join_refused(
 	char const *map_name,
+	unsigned long version,
 	struct network_game_client *client)
 {
 	struct transport_address host;
 
 	if (!halo2_mode_active())
 		return FALSE;
+	/* (the host's files not this machine's - MCC's and the Xbox's, or
+	another version of the map: refused before the game starts, which would
+	never load the level) */
+#ifdef HALO_HALO2
+	if (map_name && map_name[0] && identity_refused(map_name, version))
+		return TRUE;
+#else
+	(void)version;
+#endif
 	/* (HALO_H3_TEST_JOIN=1: a Halo 3 mode test's second copy on this
 	machine joins - the other player's third-person Spartan seen; the host
 	takes only a loopback or local machine: halo2_mode_remote_machine_refused) */

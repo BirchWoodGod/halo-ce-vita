@@ -175,7 +175,15 @@ whose host is not on this network (system link plays: the host's address
 private, link-local or loopback - network_rules_address_is_local); online
 games not yet (the player is told) */
 struct network_game_client;
-boolean halo2_mode_join_refused(char const *map_name, struct network_game_client *client);
+boolean halo2_mode_join_refused(char const *map_name, unsigned long version, struct network_game_client *client);
+
+/* a Halo 2 or Halo 3 mode map's identity, the version a host sends in its
+game record (cache_files_map_version): which files it is (its top 4 bits:
+1 the Xbox's, 2 MCC's, 3 the Xbox 360's) and a digest of the map file and
+of its shared.map, so a client of other files is told before the game
+starts (halo2_mode_join_refused) rather than never loading the level. 0 for
+any other map, or outside those modes; a host of 0 is checked for nothing */
+unsigned long halo2_mode_map_identity(char const *map_name);
 
 /* whether a machine from elsewhere is kept out of this one's game: in Halo
 2 mode, one whose address (host order) is not on this network */

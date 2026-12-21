@@ -183,3 +183,23 @@ def test_the_64_bit_builds_take_it_when_asked():
     # one; off by default)
     assert 'halo2=getattr(sln, "halo2", False)' in read(LINUX64)
     assert 'halo2=getattr(sln, "halo2", False)' in read(ROOT / "tools" / "macos_build.py")
+
+
+def test_a_join_checks_the_hosts_files():
+    # (the host's map version names its Halo 2 files - the Xbox's, MCC's - and
+    # their digest; a client of other files is refused before the game starts,
+    # in a plain line; a host of 0, an older one, is checked for nothing)
+    cache = read(ROOT / "source" / "cache" / "cache_files.c")
+    version = cache[cache.index("unsigned long cache_files_map_version("):]
+    version = version[:version.index("\n}\n")]
+    assert "halo2_mode_map_identity(map_name)" in version
+    guarded = guarded_lines(cache)
+    lines = cache.splitlines()
+    found = [number for number, line in enumerate(lines) if "halo2_mode_map_identity(" in line]
+    assert found and all(guarded[number] for number in found)
+    assert "(unsigned long)message_packet->map.version, client))" in read(CLIENT)
+    text = read(MODE)
+    refused = text[text.index("static boolean identity_refused("):]
+    refused = refused[:refused.index("\n}\n")]
+    assert "if (!version" in refused and "This server uses %s. Yours are %s." in refused
+    assert "a different version of %s." in refused

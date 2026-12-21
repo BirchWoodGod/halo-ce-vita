@@ -1557,10 +1557,12 @@ boolean network_game_client_game_settings_updated(
 			}
 #endif
 #ifdef HALO_HALO2
-			/* port: Halo 2 mode joins no online games yet
-			(port/linux/game/halo2_mode.c) */
+			/* port: Halo 2 mode's joins: a map of the player's own Halo 2
+			files, the host's files (the game record's map version,
+			halo2_mode_map_identity) (port/linux/game/halo2_mode.c) */
 			if (!network_game_is_splitscreen_local() && !global_network_game_server_get() &&
-				halo2_mode_join_refused(message_packet->map.name, client))
+				halo2_mode_join_refused(message_packet->map.name,
+				(unsigned long)message_packet->map.version, client))
 			{
 				display_error_when_main_menu_loaded(_error_network_failed_to_join_game);
 				return FALSE;

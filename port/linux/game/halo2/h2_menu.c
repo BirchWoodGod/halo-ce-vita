@@ -5020,6 +5020,27 @@ static void h2_menu_error_open(char const *text)
 	h2_menu_open(H2_MENU_SCREEN_ERROR);
 }
 
+/* (halo2_mode.c) a join refused before its game started - the host's files
+not the player's -: the error dialog over Xbox Live says why, now if the
+main menu is up, else as it next comes up */
+void h2_menu_join_refused(char const *text)
+{
+	snprintf(h2_menu_keyboard.error, sizeof(h2_menu_keyboard.error), "%s", text);
+	if (h2_menu.loaded && !h2_menu.lobby_loading)
+	{
+		h2_menu.stack[0] = H2_MENU_SCREEN_MAIN;
+		h2_menu.stack[1] = H2_MENU_SCREEN_LIVE;
+		h2_menu.stack[2] = H2_MENU_SCREEN_ERROR;
+		h2_menu.depth = 3;
+		h2_menu.closing = NONE;
+		h2_menu.focus_time = h2_menu.open_time = system_milliseconds();
+		h2_menu_sound(_h2_menu_sound_error);
+		platform_log("h2 menu: error: %s", text);
+	}
+	else
+		h2_menu.reopen = H2_MENU_SCREEN_ERROR;
+}
+
 /* DONE: the code joined (this engine's join, as Quick Match's), or why not */
 static void h2_menu_keyboard_done(void)
 {

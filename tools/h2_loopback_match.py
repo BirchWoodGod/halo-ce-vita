@@ -165,6 +165,8 @@ def main():
     parser.add_argument("--title", type=int, choices=(2, 3), default=2, help="the mode every copy plays: 2 (Halo 2) "
                         "or 3 (Halo 3)")
     parser.add_argument("--h2-maps", help="the folder of the Halo 2 maps (MCC's h2_maps_win64_dx11): --title 2")
+    parser.add_argument("--client-h2-maps", help="the clients' Halo 2 maps folder when not the server's (an Xbox "
+                        "one, say, against a server on MCC's: the join is refused, saying which files differ)")
     parser.add_argument("--h3-maps", help="the folder of the Halo 3 maps (riverworld.map, ...): --title 3")
     parser.add_argument("--halo-maps", required=True, help="Halo 1's maps folder (bloodgulch.map at least)")
     parser.add_argument("--map", help="the server's map (default zanzibar; riverworld with --title 3)")
@@ -324,7 +326,8 @@ def main():
         print(f"the server's invite: {invite[:24] + '...' if invite else 'none'}", flush=True)
     for number, address in enumerate(addresses, 1):
         folder = work / f"client-{number}"
-        data = data_folder(folder, args.halo_maps, title_maps, None)
+        client_maps = (title_maps[0], args.client_h2_maps) if args.client_h2_maps and args.title == 2 else title_maps
+        data = data_folder(folder, args.halo_maps, client_maps, None)
         extra = {
             **listed,
             **common,
