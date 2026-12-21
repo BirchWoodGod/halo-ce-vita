@@ -641,11 +641,14 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
                 add_object(source, game_cflags)
         # Halo 2 mode's units (port/linux/game/halo2), as the LP64 builds
         # compile them (tools/lp64_build.py), with the platform layer's
-        # pthreads and mman; Windows' long is 32 bits wide already
+        # pthreads and mman; Windows' long is 32 bits wide already; FFmpeg's
+        # define and headers: Halo 3's sounds are XMA2, decoded by the movies'
+        # FFmpeg (h3_sound.c)
         if use_halo2:
             for source in halo2_sources():
                 add_object(source, f"{game_cflags} -I{posix_include} -DHALO2_UNIT {' '.join(HALO2_WMA_FLAGS)} "
-                           f"-iquote {HALO2_DIR} -include {HALO2_PORT_HEADER}")
+                           f"-iquote {HALO2_DIR} -include {HALO2_PORT_HEADER} " + " ".join(ffmpeg_cflags),
+                           ffmpeg_inputs)
             add_object(WMA_DIR / "wma_decoder.c", f"{abi} -std=gnu11 -O2 -w")
         # the dedicated server's director, with the game browser (port/linux/host)
         if getattr(sln, "game_browser", False):

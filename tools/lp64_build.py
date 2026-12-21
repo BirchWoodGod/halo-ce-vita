@@ -355,9 +355,12 @@ class Lp64Build:
         if host.halo2:
             for source in halo2_sources():
                 # (-iquote the sources' own folder: their includes of
-                # ../../../third_party, which the rewritten copy has none of)
+                # ../../../third_party, which the rewritten copy has none of;
+                # FFmpeg's define and headers: Halo 3's sounds are XMA2, decoded
+                # by the movies' FFmpeg, h3_sound.c)
                 add(lp64(source), f"{game_cflags} -DHALO2_UNIT {' '.join(HALO2_WMA_FLAGS)} "
-                    f"-iquote {_quote(HALO2_DIR)} -include {_quote(lp64(HALO2_PORT_HEADER))}")
+                    f"-iquote {_quote(HALO2_DIR)} -include {_quote(lp64(HALO2_PORT_HEADER))} "
+                    + " ".join(host.ffmpeg_cflags))
             add(WMA_DIR / "wma_decoder.c", " ".join([*host.target_flags, "-std=gnu11", "-O2", "-w"]), native=True)
         # the dedicated server's director, with the game browser (port/linux/host)
         if getattr(sln, "game_browser", False):
