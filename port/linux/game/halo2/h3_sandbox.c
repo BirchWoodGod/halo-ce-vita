@@ -136,6 +136,8 @@ struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *nam
 	h3_vehicles_gather(build);
 	/* (a mission's characters: their models into this build, h3_characters.c) */
 	h3c_gather(build, cache, palettes, kit);
+	/* (a multiplayer map's players: its own Spartan and Elite, h3_players.inc) */
+	h3p_gather(build, cache, kit);
 	/* (Halo 3's own effects for the weapons and grenades: their sheets
 	among the build's bitmaps) */
 	sb->effects = h3_effects_gather(build, cache);
@@ -219,6 +221,12 @@ struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *nam
 		sb->tag_count, sb->shader_first, build->shader_count, sb->soso_count, build->bitmap_count, build->model_count,
 		(double)(vita_host_time_us() - started) / 1000.0);
 	return sb;
+}
+
+void h3_sandbox_players_graph(struct h3_sandbox const *sandbox, struct region *region, unsigned long instances, long first)
+{
+	if (sandbox)
+		h3p_graph(region, instances, first + sandbox->characters_first + h3c_own_tag_count());
 }
 
 long h3_sandbox_tag_count(struct h3_sandbox const *sandbox)

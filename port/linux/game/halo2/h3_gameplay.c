@@ -944,10 +944,28 @@ static void gp_script(char const *path)
 	platform_log("gp: script %s: %ld commands", path, count);
 }
 
+/* (tests, "@equip gp player N": the local player the probe's commands act on, 0 the first - a split screen's second
+looked at by its first) */
+static short gp_local_player;
+
 static struct unit_datum *gp_unit(long *unit_index)
 {
-	long player_index = local_player_get_player_index(0);
+	long player_index = local_player_get_player_index(gp_local_player);
 	struct player_datum *p = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	/* (a copy with no such local player - a dedicated server: the game's player of that place) */
+	if (!p && player_data)
+	{
+		struct data_iterator iterator;
+		struct player_datum *each;
+
+		data_iterator_new(&iterator, player_data);
+		while (!p && (each = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (each->local_player_index == NONE && DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index) == gp_local_player)
+				p = each;
+		}
+	}
 
 	*unit_index = p ? p->unit_index : NONE;
 	return p && p->unit_index != NONE ? unit_try_and_get(p->unit_index) : NULL;
@@ -1680,6 +1698,11 @@ static boolean gp_test_command(char const *command)
 	if (strncmp(command, "@equip gp ", 10))
 		return FALSE;
 	command += 10;
+	if (sscanf(command, "player %ld", &n) == 1)
+	{
+		gp_local_player = (short)(n >= 0 && n < MAXIMUM_LOCAL_PLAYERS ? n : 0);
+		return TRUE;
+	}
 	unit = gp_unit(&unit_index);
 	if (sscanf(command, "trace %ld", &n) == 1)
 	{
@@ -1961,7 +1984,7 @@ static boolean gp_test_command(char const *command)
 		object_set_position(unit_index, &at, &forward, &up);
 		{
 			struct player_control *player_control_get(short local_player_index);
-			struct player_control *control = player_control_get(0);
+			struct player_control *control = player_control_get(gp_local_player);
 
 			/* (rfix2: the yaw in 0..2 pi, as the engine's angles are - a negative one (the graphics factory's -1.9, -90,
 			-180) failed player_control_modify_desired_angles' valid_euler_angles2d the next update and the game

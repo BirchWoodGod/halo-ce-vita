@@ -331,6 +331,7 @@ port/linux/game/halo2/h3_object_light.c                             modes/halo2 
 port/linux/game/halo2/h3_objphys.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_sandbox.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_sound.c                                    modes/halo2       halo2
+port/linux/game/halo2/h3_appearance.c                               modes/halo2       halo2
 port/linux/game/halo2/h3_spartan.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_spec_ai.c                                  modes/halo2       halo2
 port/linux/game/halo2/h3_spec_ai3.c                                 modes/halo2       halo2

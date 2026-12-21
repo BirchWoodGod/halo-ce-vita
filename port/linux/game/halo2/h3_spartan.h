@@ -257,6 +257,22 @@ struct h3_spartan *h3_spartan_read(
 	char *why,
 	long why_size);
 
+/* the same from an open cache (a Halo 3 level's own map: its player's model,
+h3_players.inc): the Spartan or the Elite as look says, rebound to skeleton;
+the cache stays the caller's */
+struct h3_spartan *h3_spartan_read_from(
+	struct h3_cache *cache,
+	struct h3_spartan_skeleton const *skeleton,
+	char const *look,
+	char *why,
+	long why_size);
+
+/* a model's catalog from an open cache */
+boolean h3_model_catalog_read_from(
+	struct h3_cache *cache,
+	short model,
+	struct h3_model_catalog *catalog);
+
 void h3_spartan_free(
 	struct h3_spartan *spartan);
 

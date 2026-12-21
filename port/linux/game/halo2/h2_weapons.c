@@ -240,6 +240,9 @@ struct h2w_marker
 	short node;
 	float translation[3];
 	float rotation[4];          /* (Halo 2's) */
+	/* (a Halo 3 player's model, h3_players.inc) the permutation of the first region it is found in, plus one - the
+	kit model's own instance's; 0: any, as before */
+	unsigned char permutation_plus1;
 };
 
 /* a model made of Halo 2 render models, with nodes */
@@ -3430,7 +3433,7 @@ H2_ALIGN static void h2w_model_write(struct region *r, unsigned long root, struc
 			done++;
 			region_at(r, o)[0] = 0;
 			/* (any permutation of it: models.c; rfix3: the second copy its first permutation's) */
-			region_at(r, o)[1] = copy ? 0 : 0xFF;
+			region_at(r, o)[1] = mk->permutation_plus1 ? (unsigned char)(mk->permutation_plus1 - 1) : copy ? 0 : 0xFF;
 			region_at(r, o)[2] = (unsigned char)mk->node;
 			for (c = 0; c < 3; c++)
 				writef(region_at(r, o + offsetof(struct model_marker_instance, translation) + 4 * c), mk->translation[c]);

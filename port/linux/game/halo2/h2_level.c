@@ -635,7 +635,7 @@ enum
 {
 	MAXIMUM_MODEL_SHADER_ENTRIES = 32,  /* (MAXIMUM_SHADERS_PER_MODEL) */
 	MODEL_MAXIMUM_REGIONS = 8,          /* an object's (MAXIMUM_REGIONS_PER_OBJECT) */
-	MODEL_MAXIMUM_PERMUTATIONS = 8,
+	MODEL_MAXIMUM_PERMUTATIONS = 16,    /* (a Halo 3 player's helmets: eleven) */
 	MODEL_PERMUTATION_ALL = 0xFF
 };
 
@@ -21997,6 +21997,7 @@ H2_ALIGN static unsigned long long microseconds_now(void)
 /* Halo 3's weapons (h3_weapons.c: a part of this file too, on h2_weapons.c's) */
 #include "h3_weapons.c"
 #include "h3_vehicles.c"
+#include "h3_players.inc"
 #include "h3_characters.c"
 /* Halo 2's effects (h2_effects.c: a part of this file too) */
 #include "h2_effects.c"

@@ -86,6 +86,12 @@ enum
 	(54 is the lobby's emblems on the connection streams, h2_emblem_net.c,
 	and 56 a dedicated server's playlist there, h2_lobby_info.c) */
 	_distributed_message_h2_dual_wield = 55,
+	/* (Halo 3 mode) each machine's players' Halo 3 appearances - model,
+	armour, colours -, a joiner's to the host and the host's table to every
+	joiner, reliably (halo2/h3_appearance.c), as Halo 2's emblems are. Kept
+	whatever the build, as the three above. (56 is left free: the Halo 2
+	lobby's server card uses it on the connection streams) */
+	_distributed_message_h3_appearance = 60,
 	/* the host's actors' units: their control and state (network_actors.c).
 	A number of its own, clear of the kinds upstream adds: a build without
 	it drops the message as a kind it does not know, so the network version

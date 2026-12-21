@@ -1776,9 +1776,15 @@ H2_ALIGN static boolean h3c_friendly_start(float *start)
 From the characters' first: each biped's bipd, each model's coll and antr,
 each character's actr, each actor variant's actv */
 
-H2_ALIGN static long h3c_tag_count(void)
+H2_ALIGN static long h3c_own_tag_count(void)
 {
 	return h3c.gathered ? h3c.biped_count + 2 * h3c.species_count + h3c.character_count + h3c.variant_count : 0;
+}
+
+H2_ALIGN static long h3c_tag_count(void)
+{
+	/* (and a multiplayer level's players' bipeds, after them: h3_players.inc) */
+	return h3c_own_tag_count() + h3p_tag_count();
 }
 
 #define H3C_TAG_BIPED(i) ((long)(i))
@@ -1789,7 +1795,9 @@ H2_ALIGN static long h3c_tag_count(void)
 
 H2_ALIGN static void h3c_tag_name(long index, unsigned long *group, char *text, long size)
 {
-	if (index < H3C_TAG_COLLISION(0))
+	if (index >= h3c_own_tag_count())
+		*group = 'bipd', snprintf(text, (size_t)size, "%s", H3P_ELITE_BIPED);
+	else if (index < H3C_TAG_COLLISION(0))
 		*group = 'bipd', snprintf(text, (size_t)size, "h3\\characters\\%s", h3c.bipeds[index]->name);
 	else if (index < H3C_TAG_GRAPH(0))
 		*group = 'coll', snprintf(text, (size_t)size, "h3\\characters\\%s", h3c.species[index - H3C_TAG_COLLISION(0)].name);
@@ -2915,8 +2923,10 @@ H2_ALIGN static boolean h3c_write(struct build *build, struct region *r, unsigne
 	(void)build;
 	/* (every level's, multiplayer's too: before the characters' gathering is asked) */
 	h3c_falling_write(r, instances);
+	/* (a multiplayer level's players: h3_players.inc) */
+	h3p_write(r, instances, first + h3c_own_tag_count(), model_first);
 	if (!h3c.gathered)
-		return TRUE;
+		return !r->b.failed;
 	if (kit_biped == NONE || !h2w_root(r, instances, kit_biped))
 	{
 		platform_log("h3 characters: the kit has no multiplayer cyborg biped: no characters written");

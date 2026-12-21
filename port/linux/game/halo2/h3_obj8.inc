@@ -1282,7 +1282,23 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 	h3o8_drew = FALSE;
 	h3o8_planar = FALSE;
 	if (blended || planar || !lighting_data || !h3_obj8_wanted(shader, environment) || !(r = h3o8_record_of(shader, environment)))
+	{
+		/* (HALO_H3_OBJ8_COLOUR_LOG=1: why a model shader's draw is not drawn here, the first few hundred) */
+		static int log = -1, said;
+
+		if (log < 0)
+			log = getenv("HALO_H3_OBJ8_COLOUR_LOG") != NULL;
+		if (log && said < 300 && !environment && shader && h3_model_obj8_is_active() && colours)
+		{
+			unsigned char const *p = shader;
+
+			said++;
+			platform_log("h3 obj8: a model shader's draw not drawn here: blended %d planar %d lighting %d magic %d generation %d record %ld of %ld",
+				blended, (int)planar, lighting_data != NULL, read32(p + H3O8_SOSO_OFFSET) == H3O8_MAGIC,
+				read32(p + H3O8_SOSO_OFFSET + 8) == h3t4.generation, (long)read32(p + H3O8_SOSO_OFFSET + 4), (long)h3t4.record_count);
+		}
 		return;
+	}
 	m = &h3o8_materials[r - h3t4.records];
 	/* (rfix9: a hidden record - every pixel discarded) */
 	if (r->hidden)
@@ -1450,6 +1466,19 @@ void h3_obj8_begin(void const *shader, int environment, void const *lighting_dat
 			first = 0;
 		}
 		u[30][2] = (float)mode;
+		/* (HALO_H3_OBJ8_COLOUR_LOG=1: a change colour draw's mode and colours, the first few hundred) */
+		{
+			static int log = -1, said;
+
+			if (log < 0)
+				log = getenv("HALO_H3_OBJ8_COLOUR_LOG") != NULL;
+			if (log && said < 300 && c && strncmp(r->name, "efp_", 4))
+			{
+				said++;
+				platform_log("h3 obj8: %s drawn: colour mode %d, A %.2f %.2f %.2f B %.2f %.2f %.2f C %.2f %.2f %.2f D %.2f %.2f %.2f", r->name, mode,
+					c[0][0], c[0][1], c[0][2], c[1][0], c[1][1], c[1][2], c[2][0], c[2][1], c[2][2], c[3][0], c[3][1], c[3][2]);
+			}
+		}
 		/* (render11, M3: a level object with no engine change colours - a prop - takes its own, black past its count) */
 		if (!mode && h3_obj8_on("HALO_H3_OBJ8_PROP_COLOURS") && h3_obj8_on("HALO_H3_OBJ8_PER_OBJECT") && h3_obj8_model_definition() != NONE)
 		{

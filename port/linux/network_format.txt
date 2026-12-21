@@ -64,6 +64,7 @@ enum _distributed_message_game_state 7
 enum _distributed_message_h2_dual_wield 55
 enum _distributed_message_h2_emblems 53
 enum _distributed_message_h2_medals 52
+enum _distributed_message_h3_appearance 60
 enum _distributed_message_hit_reports 11
 enum _distributed_message_inventories 4
 enum _distributed_message_notice 17

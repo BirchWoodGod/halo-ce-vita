@@ -27816,6 +27816,8 @@ part_sandbox_done:
 		}
 		/* the player's Halo 3 damage rules (gameplay round 1) */
 		player_rules_write(build, &tags, instances, cyborg_mp);
+		if (sandbox)
+			h3_sandbox_players_graph(sandbox, &tags, instances, sandbox_first);
 
 		/* the part's shaders, bitmaps and lightmap tag (as above) */
 		if (!parts_mode && !part_tags_write_b(&writer))

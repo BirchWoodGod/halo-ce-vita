@@ -1879,6 +1879,13 @@ void halo2_mode_menu_update(void)
 		if (halo2_mode_game() == 2)
 			h2_emblem_update();
 	}
+	/* (Halo 3 mode: every player's armour and colours, halo2/h3_appearance.c) */
+	{
+		extern void h3_appearance_update(void);
+
+		if (halo2_mode_game() == 3)
+			h3_appearance_update();
+	}
 #if defined(HALO_H2_DECOMP)
 	/* (test builds: HALO_H2_DECOMP_ORACLE, the decompilation's oracle,
 	halo2/h2d_oracle.c; once, at the first frame) */
@@ -1954,9 +1961,12 @@ void halo2_mode_menu_update(void)
 	menu the lobby is under) */
 	{
 		void h2_emblem_net_lobby_tick(void);
+		void h3_appearance_net_lobby_tick(void);
 
 		if (halo2_mode_game() == 2)
 			h2_emblem_net_lobby_tick();
+		if (halo2_mode_game() == 3)
+			h3_appearance_net_lobby_tick();
 	}
 	if (halo2_mode_game() == 2 && !testing)
 		h2_menu_main_menu_update();
