@@ -72,6 +72,19 @@ VITA_VIDEO_ROWS = [
     ("DYNAMIC RESOLUTION:", "display.dynamic_resolution", port_settings.ON_OFF,
      "Draw fewer pixels when the graphics chip falls\nbehind, and more again once it keeps up.", None),
 ]
+# and of its ADVANCED page, first: what Halo CE Vita's graphics settings had
+# (HALO_CONSOLE_HANDHELD_DETAIL, HALO_CONSOLE_LIGHT_LIMITS)
+VITA_ADVANCED_ROWS = [
+    ("MODEL DETAIL:", "display.model_detail", [("LOW", "0.5"), ("MEDIUM", "0.75"), ("HIGH (XBOX)", "1")],
+     "How detailed characters and vehicles are\nwhen they are small on the screen.", None),
+    ("DYNAMIC LIGHTS:", "display.dynamic_light_limit",
+     [("2", "2"), ("4", "4"), ("8", "8"), ("16", "16"), ("ALL (XBOX)", "0")],
+     "How many shots, flashes and explosions\nlight the level at once.", None),
+    ("OBJECT SHADOWS:", "display.object_shadows", port_settings.ON_OFF,
+     "The shadows of characters, vehicles and objects.\nOn looks like the Xbox. Off is faster.", None),
+]
+# help texts that name what a TV console has
+HELP_TEXTS = {"display.max_fps": "The frame rate; 30 is the Xbox's. Auto is the screen's."}
 # (the gyro rows' widgets named apart from the desktop's GYRO page's, which
 # the file defines too)
 GYRO_SENSITIVITIES = [(f"{value:g}", f"{value:g}") for value in
@@ -137,18 +150,18 @@ def vita_rows(rows: list) -> list:
         if isinstance(row, port_settings.Action):
             kept.append(port_settings.Action(label, named[0], choices, help_text, None))
         else:
-            kept.append((label, setting, choices, help_text, None, *named))
+            kept.append((label, setting, choices, HELP_TEXTS.get(setting, help_text), None, *named))
     return kept
 
 
-def vita_spec(spec: dict, extra_rows: list) -> dict:
+def vita_spec(spec: dict, extra_rows: list, extra_views: dict) -> dict:
     """a screen's spec with the Vita's rows: the others' pared down and its
-    own added, with no row taking another's place, and no nested list left
+    own added (extra_views: a nested list's, before the others'), with no row taking another's place, and no nested list left
     with no rows. (A shallow copy: the rows are tuples, replaced.)"""
     spec = dict(spec)
     spec["rows"] = vita_rows(spec["rows"]) + extra_rows
     spec["same_place"] = []
-    views = [(name, label, help_text, vita_rows(rows)) for name, label, help_text, rows in spec.get("views", [])]
+    views = [(name, label, help_text, extra_views.get(name, []) + vita_rows(rows)) for name, label, help_text, rows in spec.get("views", [])]
     spec["views"] = [view for view in views if view[3]]
     return spec
 
@@ -211,7 +224,8 @@ def files() -> dict:
     port_settings.GAMEPAD_ROWS = vita_rows(port_settings.GAMEPAD_ROWS) + VITA_GAMEPAD_ROWS
     port_settings._controls_rows = controls_rows_for_vita(port_settings._controls_rows)
     for folder, spec in port_settings.SCREENS.items():
-        port_settings.SCREENS[folder] = vita_spec(spec, VITA_VIDEO_ROWS if folder == "video_settings" else [])
+        port_settings.SCREENS[folder] = vita_spec(
+            spec, *((VITA_VIDEO_ROWS, {"advanced": VITA_ADVANCED_ROWS}) if folder == "video_settings" else ([], {})))
     return {
         SETTINGS_PAGES: port_settings.chupathingy_settings_pages(),
         VIDEO: port_settings.settings_files()[VIDEO_NAME],
