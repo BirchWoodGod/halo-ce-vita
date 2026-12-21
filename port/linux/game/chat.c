@@ -2745,10 +2745,10 @@ void chat_draw(short local_player_index)
 		draw_lines(local_player_index, FALSE);
 }
 
-void chat_draw_report(short local_player_index)
+void chat_draw_report(void)
 {
 	if (carnage_report_up())
-		draw_lines(local_player_index, TRUE);
+		draw_lines(local_player_get_next(NONE), TRUE);
 }
 
 /* the lines over the HUD (the lower left, above the motion sensor, short of
@@ -2767,8 +2767,8 @@ static void draw_lines(short local_player_index, boolean report)
 
 	/* (not over a menu: the pause menu, the pregame's; nor under the
 	lobby, which draws them over itself, chat_draw_overlay) */
-	if (local_player_index != local_player_get_next(NONE) || font_index == NONE || !chat_role() ||
-		ui_widgets_active_for_local_player(local_player_index))
+	if (local_player_index == NONE || local_player_index != local_player_get_next(NONE) || font_index == NONE ||
+		!chat_role() || (!report && ui_widgets_active_for_local_player(local_player_index)))
 	{
 		return;
 	}
@@ -2788,11 +2788,14 @@ static void draw_lines(short local_player_index, boolean report)
 	{
 		short top, prompt_bottom, prompt_left, prompt_right, split;
 
-		area.x0 = (short)(window.x0 - render.camera.viewport_bounds.x0 + CHAT_REPORT_LEFT);
-		area.x1 = (short)(window.x0 - render.camera.viewport_bounds.x0 + CHAT_REPORT_RIGHT);
+		/* (the report's own units, the menus' 640 by 480: it is drawn
+		in the window past the players', render_nonplayer_frame) */
+		area.x0 = CHAT_REPORT_LEFT;
+		area.x1 = CHAT_REPORT_RIGHT;
 		if (game_engine_postgame_prompt(&top, &prompt_bottom, &prompt_left, &prompt_right, &split))
 			area.x1 = (short)MIN(area.x1, prompt_left - CHAT_REPORT_GAP);
-		area.y0 = (short)(CHAT_REPORT_TOP - render.camera.viewport_bounds.y0);
+		area.y0 = CHAT_REPORT_TOP;
+		area.y1 = 480;
 		bottom = (short)(area.y1 - CHAT_REPORT_ABOVE_BOTTOM);
 	}
 	/* (network co-op draws them through cinematics, hud_draw_screen: kept

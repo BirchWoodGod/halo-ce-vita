@@ -7,7 +7,8 @@
   network_distributed_is_chat_line).
 - The lines are drawn over the report, which covers the HUD's: below its
   rule and left of its prompt (port/linux/game/chat.c, chat_draw_report,
-  called from source/interface/interface.c after the report).
+  called from source/render/render.c after the report: it is drawn in the
+  window past the players', over their views).
 - The chat's keys work at the report, whose keys are otherwise the menus'
   (port/linux/src/xinput_sdl.c).
 
@@ -28,6 +29,7 @@ HANDLER = (ROOT / "source" / "networking" / "network_server_message_handler.c").
 DISTRIBUTED = (ROOT / "port" / "linux" / "game" / "network_distributed.c").read_text(encoding="utf-8")
 CHAT = (ROOT / "port" / "linux" / "game" / "chat.c").read_text(encoding="utf-8")
 INTERFACE = (ROOT / "source" / "interface" / "interface.c").read_text(encoding="utf-8")
+RENDER = (ROOT / "source" / "render" / "render.c").read_text(encoding="utf-8")
 INPUT = (ROOT / "port" / "linux" / "src" / "xinput_sdl.c").read_text(encoding="utf-8")
 
 
@@ -90,11 +92,13 @@ def test_the_host_takes_it_at_the_report_from_a_loaded_machine():
 def test_drawn_over_the_report_not_under_it():
     assert "if (!carnage_report_up())" in function(CHAT, "chat_draw")
     assert "if (carnage_report_up())" in function(CHAT, "chat_draw_report")
-    draw = INTERFACE[INTERFACE.index("game_engine_post_rasterize();"):]
-    assert draw.index("chat_draw_report(render.local_player_index);") < draw.index("render_interface_end(FALSE);")
+    frame = function(RENDER, "render_nonplayer_frame")
+    assert frame.index("game_engine_nonplayer_post_rasterize();") < frame.index("chat_draw_report();") < \
+        frame.index("render_interface_end(TRUE);")
+    assert "chat_draw_report" not in INTERFACE, "the players' views are covered by the report"
     lines = function(CHAT, "draw_lines")
     assert "game_engine_postgame_prompt(" in lines, "left of the report's prompt"
-    assert "CHAT_REPORT_TOP" in lines
+    assert "area.y0 = CHAT_REPORT_TOP;" in lines, "in the report's own 640 by 480"
 
 
 def test_the_chat_keys_at_the_report():

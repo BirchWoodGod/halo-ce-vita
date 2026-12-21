@@ -110,9 +110,6 @@ symbols in this file:
 #ifndef HALO_XBOX_CONSOLE
 #include "stats_log.h" /* port: port/linux/game/stats_log.c */
 #include "latency_meter.h" /* port: display.ping_meter */
-#ifdef HALO_PORT_CHAT
-#include "chat.h" /* port: port/linux/game/chat.c */
-#endif
 #endif
 
 /* ---------- constants */
@@ -765,11 +762,6 @@ void interface_draw_screen(
 	render_interface_begin(FALSE);
 	hud_draw_screen();
 	game_engine_post_rasterize();
-#ifdef HALO_PORT_CHAT
-	/* port: the text chat's lines over the carnage report, which covers
-	the HUD's (port/linux/game/chat.c) */
-	chat_draw_report(render.local_player_index);
-#endif
 	render_interface_end(FALSE);
 
 	return;
