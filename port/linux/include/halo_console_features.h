@@ -443,6 +443,10 @@ HALO_CONSOLE_LEVEL_WALKS
 	source/math/geometry.c); and the visible surfaces, whose list is in
 	ascending order, taken by the material without a look at each surface in
 	each pass (source/structures/structure_render.c)
+HALO_CONSOLE_TAG_LOOKUPS
+	a tag asked for by its name (tag_loaded, source/cache/cache_files.c:
+	the HUD's bitmaps, every frame) found where it was the last time, its
+	group and name compared again, without the walk over the map's tags
 HALO_CONSOLE_FEWER_WALKS
 	fewer walks over a whole array for a few of its entries, with the same
 	results: a deleted object's references cleared by visiting only the

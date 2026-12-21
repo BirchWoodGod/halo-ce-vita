@@ -341,6 +341,14 @@ long const *cache_file_loaded_tag_count = &cache_file_no_tags;
 /* port: the name the map loaded last was loaded by (scenario_tags_load) */
 static char cache_file_loaded_name[64];
 extern struct cache_file_tag_instance *global_tag_instances;
+#ifdef HALO_CONSOLE_TAG_LOOKUPS
+/* port: the tags tag_loaded's slots are of (below), forgotten wherever
+global_tag_instances is set */
+static struct cache_file_tag_instance *tag_lookups_instances;
+#define TAG_LOOKUPS_FORGET() (tag_lookups_instances = NULL)
+#else
+#define TAG_LOOKUPS_FORGET() ((void)0)
+#endif
 static char const *data_00316820[] =
 {
 	"d:\\maps_de\\",
@@ -762,6 +770,7 @@ void scenario_tags_unload(
 		cache_file_globals.tags_loaded = FALSE;
 		CACHE_FILE_TAG_COUNT_FOLLOW(FALSE);
 		global_tag_instances = NULL;
+		TAG_LOOKUPS_FORGET();
 		return;
 	}
 #ifdef HALO_CUSTOM_EDITION
@@ -782,6 +791,7 @@ void scenario_tags_unload(
 	cache_file_globals.tags_loaded = FALSE;
 	CACHE_FILE_TAG_COUNT_FOLLOW(FALSE);
 	global_tag_instances = NULL;
+	TAG_LOOKUPS_FORGET();
 
 	return;
 }
@@ -845,6 +855,7 @@ void cache_files_set_tag_instances(
 	cache_file_globals.tag_header->tag_instances = XBOX_ADDRESS(instances);
 	cache_file_globals.tag_header->tag_count = count;
 	global_tag_instances = instances;
+	TAG_LOOKUPS_FORGET();
 }
 
 void tag_files_open(
@@ -880,10 +891,37 @@ unsigned long tag_groups_checksum(
 	return cache_file_globals.tag_header->checksum;
 }
 
+#ifdef HALO_CONSOLE_TAG_LOOKUPS
+/* port: where the last tags looked for by name were found, by the address of
+the name asked for: the HUD asks for each of its elements' bitmaps this way
+every frame (verify_tag_reference), each time a walk over the map's thousands
+of tags. The tag a slot names is compared with the group and the name again,
+so a slot left from another map, or half written by another thread, finds
+nothing and the walk is made; the slots are cleared when the tags change, as
+a walk may then stop at an earlier tag of the same name */
+#define TAG_LOOKUP_SLOTS 256
+static struct
+{
+	char const *name;
+	long group_tag;
+	long absolute_index;
+} tag_lookups[TAG_LOOKUP_SLOTS];
+static long tag_lookups_count;
+
+static void tag_lookups_clear(
+	void)
+{
+	csmemset(tag_lookups, 0, sizeof(tag_lookups));
+}
+#endif
+
 long tag_loaded(
 	long group_tag,
 	char const *name)
 {
+#ifdef HALO_CONSOLE_TAG_LOOKUPS
+	long slot = (long)((((unsigned long)name >> 2) ^ ((unsigned long)name >> 10)) % TAG_LOOKUP_SLOTS);
+#endif
 	/* port: a long, as the tags' count is (a short wrapped on a count past
 	0x7FFF, and the walk never ended) */
 	long absolute_index;
@@ -903,6 +941,25 @@ long tag_loaded(
 			346,
 			global_tag_instances);
 
+#ifdef HALO_CONSOLE_TAG_LOOKUPS
+		if (tag_lookups_instances != global_tag_instances ||
+			tag_lookups_count != cache_file_globals.tag_header->tag_count)
+		{
+			tag_lookups_clear();
+			tag_lookups_instances = global_tag_instances;
+			tag_lookups_count = cache_file_globals.tag_header->tag_count;
+		}
+		if (tag_lookups[slot].name == name && tag_lookups[slot].group_tag == group_tag)
+		{
+			absolute_index = tag_lookups[slot].absolute_index;
+			if (absolute_index >= 0 && absolute_index < cache_file_globals.tag_header->tag_count &&
+				group_tag == global_tag_instances[absolute_index].group_tag &&
+				!_stricmp(name, xbox_pointer(global_tag_instances[absolute_index].name)))
+			{
+				return global_tag_instances[absolute_index].tag_index;
+			}
+		}
+#endif
 		for (absolute_index = 0;
 			absolute_index < cache_file_globals.tag_header->tag_count;
 			absolute_index++)
@@ -911,6 +968,11 @@ long tag_loaded(
 				!_stricmp(name, xbox_pointer(global_tag_instances[absolute_index].name)))
 			{
 				result = global_tag_instances[absolute_index].tag_index;
+#ifdef HALO_CONSOLE_TAG_LOOKUPS
+				tag_lookups[slot].absolute_index = absolute_index;
+				tag_lookups[slot].group_tag = group_tag;
+				tag_lookups[slot].name = name;
+#endif
 				break;
 			}
 		}
@@ -1974,6 +2036,7 @@ long scenario_tags_load(
 		{
 			extern void menu_tags_loaded(char const *map_name);
 			global_tag_instances = xbox_pointer(cache_file_globals.tag_header->tag_instances);
+			TAG_LOOKUPS_FORGET();
 			cache_file_globals.tags_loaded = TRUE;
 			CACHE_FILE_TAG_COUNT_FOLLOW(TRUE);
 			menu_tags_loaded(cache_file_globals.header.name);
@@ -2085,6 +2148,7 @@ long scenario_tags_load(
 			}
 			cache_file_globals.tag_header = tag_cache_base_address;
 			global_tag_instances = xbox_pointer(ce_header->tag_instances);
+			TAG_LOOKUPS_FORGET();
 			/* port: by its name and its tag header's checksum, before its
 			tags are converted (port/linux/game/ce_gearbox_maps.c) */
 			ce_gearbox_maps_select(cache_file_globals.header.name, cache_file_globals.header.version,
@@ -2438,6 +2502,7 @@ long scenario_tags_load(
 					'g',
 					's'));
 			global_tag_instances = xbox_pointer(cache_file_globals.tag_header->tag_instances);
+			TAG_LOOKUPS_FORGET();
 			tags_header_register_vertex_and_index_buffers(cache_file_globals.tag_header);
 			cache_file_globals.tags_loaded = TRUE;
 			CACHE_FILE_TAG_COUNT_FOLLOW(TRUE);
