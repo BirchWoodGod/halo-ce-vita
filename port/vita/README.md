@@ -124,8 +124,9 @@ application on the dev Vita 14 s after it started.
 - Not yet: movies, Custom Edition maps, an updater. Online Games, Link
   Profile and the Delta Guide are in the build but little tested online.
   Text chat has no keyboard yet (nothing opens it from the pad).
-- Programs come from `app0/shaders.pak`. One it lacks (OBJECT SHADOWS' on
-  b30, c10 and c40: the pack was made with them off) needs the system's own
+- Programs come from `app0/shaders.pak`. One it lacks needs the system's own
   compiler, `libshacccg.suprx`; without it what uses the program isn't drawn.
+  Known: `d2829152e73577a1`, a fill of one colour drawn as b30, c10 and c40
+  start (levels with water), to be added when the pack is next made.
 - Select Map's search opens with Triangle; the screen doesn't say so.
 - "failed to change bitmap hardware format" lines in debug.txt at start.
