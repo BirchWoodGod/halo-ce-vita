@@ -74,6 +74,20 @@ a player's host's network.chat_legacy */
 void chat_host_set_legacy(int legacy);
 int chat_host_legacy(void);
 
+/* whether the host repeats the announcer's multi-kills and sprees in the
+chat (network_distributed.c): a dedicated server's chat_announcer, a
+player's host's network.chat_announcer. Off unless set, as retail had none */
+void chat_host_set_announcer(int on);
+int chat_host_announcer(void);
+
+/* (the host) a line to everyone of the game: the server's line to every
+Chupathingy machine and this one's own player, the host's notice to each
+OpenCE machine with a player in it; 1 if anyone was told */
+int chat_host_say_everyone(char const *text);
+/* ... the announcer's line (a multi-kill, a spree), only while
+chat_host_announcer() is on: 0 when off */
+int chat_host_announce(char const *text);
+
 /* (a dedicated server's) the seconds a player's chat pauses once they say
 too much too fast (0: none; 5 unless set), and the welcome each Chupathingy
 player is sent as they join (NULL or empty: none) */

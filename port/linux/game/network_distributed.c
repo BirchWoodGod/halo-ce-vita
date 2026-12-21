@@ -4948,6 +4948,84 @@ void distributed_send_notice_to_machine(
 		(word)(sizeof(message.header) + length + 1));
 }
 
+/* a run of kills' line, as the announcer names it (game_engine.c's
+messages), with the player's name for its "%s"; NULL for a single kill */
+static char const *distributed_multiple_kills_line(
+	short multiple_kills)
+{
+	if (multiple_kills >= 4)
+		return "%s got a Killtacular!";
+	if (multiple_kills == 3)
+		return "%s got a Triple Kill!";
+	if (multiple_kills == 2)
+		return "%s got a Double Kill!";
+	return NULL;
+}
+
+/* kills in a row's line, as the announcer names it: a Killing Spree at five,
+Running Riot at each five more; NULL between */
+static char const *distributed_kills_in_a_row_line(
+	short kills_in_a_row)
+{
+	if (kills_in_a_row == 5)
+		return "%s is on a Killing Spree!";
+	if (kills_in_a_row > 5 && kills_in_a_row % 5 == 0)
+		return "%s is Running Riot!";
+	return NULL;
+}
+
+/* a line about a player: the player's name as the chat writes it in ASCII
+(player_name_character_ascii: a Latin letter without its mark, '?' for what
+has none) in the line's "%s" */
+static void distributed_kills_text(
+	wchar_t const *name,
+	short length,
+	char const *line,
+	char *text,
+	long size)
+{
+	char plain[16];
+	long count = 0;
+	short index;
+
+	for (index = 0; index < length && name[index] && count + 1 < (long)sizeof(plain); index++)
+		plain[count++] = player_name_character_ascii(name[index]);
+	plain[count] = 0;
+	snprintf(text, size, line, plain);
+}
+
+/* (the host) a player's line among everyone's chat lines, while the host's
+announcer setting is on */
+static void distributed_announce_kills(
+	long player_index,
+	char const *line)
+{
+	struct player_datum *player;
+	char text[64];
+
+	if (!line || game_connection() != _game_connection_network_server || player_index == NONE)
+		return;
+	player = player_get(player_index);
+	distributed_kills_text(player->name, (short)NUMBEROF(player->name), line, text, sizeof(text));
+#ifdef HALO_PORT_CHAT
+	chat_host_announce(text);
+#endif
+}
+
+void distributed_announce_multiple_kills(
+	long player_index,
+	short multiple_kills)
+{
+	distributed_announce_kills(player_index, distributed_multiple_kills_line(multiple_kills));
+}
+
+void distributed_announce_kills_in_a_row(
+	long player_index,
+	short kills_in_a_row)
+{
+	distributed_announce_kills(player_index, distributed_kills_in_a_row_line(kills_in_a_row));
+}
+
 /* (the host) the names of a client machine's players, in ASCII, for a
 notice ("?" for what is not ASCII) */
 static void distributed_machine_player_names(

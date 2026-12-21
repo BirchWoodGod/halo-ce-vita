@@ -655,6 +655,8 @@ boolean network_game_distributed_client(void);
 /* port/linux/game/network_distributed.c's */
 void network_distributed_player_killed(long *killing_player_index, long *killing_object_index,
 	long dead_player_index, boolean *friendly_fire);
+void distributed_announce_multiple_kills(long player_index, short multiple_kills);
+void distributed_announce_kills_in_a_row(long player_index, short kills_in_a_row);
 /* port/linux/game/network_damage.c's */
 boolean network_damage_killer_score(long player_index, long *score);
 /* port/linux/game/team_change.c's */
@@ -5323,9 +5325,9 @@ void game_engine_vehicle_home_forget(
 }
 #endif
 
-/* port: Halo PC's countdown of a time limit's end, on a Custom Edition or
-Halo PC map alone (the Xbox game had no time limit: its maps, Stubbs' and
-CE+ Xbox's show nothing). Each local player's HUD messages get a line when twenty,
+/* port: Halo PC's countdown of a time limit's end, on a Custom Edition,
+Halo PC or MCC map alone, as their games show it (the Xbox game had no
+time limit: its maps, Stubbs' and CE+ Xbox's show nothing). Each local player's HUD messages get a line when twenty,
 fifteen and ten minutes are left, at each whole minute from five down to
 one, and with thirty seconds left, then at each whole second from
 GAME_ENGINE_TIME_REMAINING_SECONDS down to one, " :05 Remaining": the game's
@@ -5354,7 +5356,8 @@ static void game_engine_update_time_remaining(
 	long left = game_engine_time_limit_ticks_left();
 	long second;
 
-	if (left == NONE || game_engine_globals.postgame_state != game_engine_mode_active || !CACHE_FILE_TAGS_ARE_CE())
+	if (left == NONE || game_engine_globals.postgame_state != game_engine_mode_active ||
+		(!CACHE_FILE_TAGS_ARE_CE() && !mcc_cache_tags_loaded()))
 	{
 		game_engine_time_remaining_second = NONE;
 		return;
@@ -5958,6 +5961,20 @@ void game_engine_player_killed(
 			message = (killing_player->statistics.kills_in_a_row % 5)
 				? _game_engine_message_killed_enemy
 				: _game_engine_message_ten_kills_in_a_row;
+		}
+		/* port: the host tells everyone's chat a multi-kill or kills in a
+		row, as the announcer names them (network_distributed.c) */
+		if (message == _game_engine_message_double_kill || message == _game_engine_message_triple_kill ||
+			message == _game_engine_message_multi_kill)
+		{
+			distributed_announce_multiple_kills(killing_player_index,
+				killing_player->statistics.multiple_kills);
+		}
+		else if (message == _game_engine_message_five_kills_in_row ||
+			message == _game_engine_message_ten_kills_in_a_row)
+		{
+			distributed_announce_kills_in_a_row(killing_player_index,
+				killing_player->statistics.kills_in_a_row);
 		}
 
 		game_show_score_extended(
