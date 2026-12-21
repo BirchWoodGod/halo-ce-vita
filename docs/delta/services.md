@@ -39,7 +39,7 @@ Hidden titles are reserved: no list shows them and no mode plays them yet.
 | 2 | `identity` | Identity: one profile, a 64-bit player ID, the Delta Tag as the gamertag, split screen guests | live | per-title settings on the profile |
 | 3 | `sessions` | Sessions and the game list: a game's record (title, slots, privacy), its join link | live: announce, list, join; another title's game is closed to other titles | matchmade sessions |
 | 4 | `content` | Content checks before a join | live for Halo 2 and Halo 3 (the host's map files against yours); Halo CE checks its maps as before | map sets per playlist |
-| 5 | `presence` | Presence: the title, what you're doing, the game if it can be joined | live with a game's invite; another title's says its title | presence without a game ("Halo 2 · Campaign") |
+| 5 | `presence` | Presence: the title, what you're doing, the game if it can be joined | live with a game's invite; another title's says its title (no activity sent yet) | presence without a game ("Halo 2 · Campaign") |
 | 6 | `social` | Friends, requests, blocks, invites, parties | live; invites and a party's go name the title | friends' rows by title, messages |
 | 7 | `config_files` | Game files: signed per title, language and version (news, tips, network settings, playlists, ban texts) | not yet | |
 | 8 | `playlists` | Playlists | live: FIND GAME's Halo CE playlists; a dedicated server's playlist in its lobby | playlists v2 (types, parties, guests, skill range, vetoes, game sets) |
@@ -151,9 +151,12 @@ Until a node serves these, `/v1/files` answers 501 as above.
 
 Everything here is additive. No new Delta Peer messages and no new
 capability bits: the title rides in fields older readers already skip
-(`title`, `activity` in the site's requests; the closed bit on another
-title's advertised network version, which every Halo build already reads
-as "not joinable"). A Halo CE request is byte for byte what it was.
+(`title` on presence, invites and party go in the site's requests; the
+closed bit on another title's advertised network version, which every
+Halo build already reads as "not joinable"). A Halo CE request is byte
+for byte what it was. The game doesn't send `activity` yet: the site takes
+it, and the presence service can make it, but presence without a game
+comes later.
 
 These are internal until the Delta specification takes them up: the
 registry here carries the title numbers.

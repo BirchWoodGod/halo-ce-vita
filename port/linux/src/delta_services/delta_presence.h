@@ -7,10 +7,13 @@ it plays in by that game's invite (POST /v1/presence {"invite"}, browser.c
 about once a minute in a Delta game; social.c's schedule), and friends see
 it under the profile's privacy rules (strangers learn nothing).
 
-What this adds: the title and the activity. A Halo CE request stays byte
-for byte what it is today (no title, no activity); another title's says
-"title" and "activity", so a friend reads "Playing Halo 2 · Campaign"
-rather than nothing. The same privacy switches cover both.
+What the game sends now: the title. browser.c adds "title" to another
+title's presence with a game's invite (delta_titles.h); a Halo CE request
+stays byte for byte what it is today. Not sent yet: the activity, and
+presence without a game. delta_presence_fields below makes both (so a
+friend can read "Playing Halo 2 · Campaign") and the site takes them; the
+game calls it once presence without a game is built. The same privacy
+switches cover both.
 
 Halo 2's native presence blob (4 bytes: a magic, minutes, a state, a
 session) maps to {title, activity, invite} in the stub table.
