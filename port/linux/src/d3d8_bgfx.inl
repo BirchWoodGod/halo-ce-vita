@@ -679,6 +679,10 @@ static struct
 	bgfx_vertex_layout_t layout;
 	bgfx_uniform_handle_t uniforms[BG_UNIFORM_COUNT];
 	bgfx_uniform_handle_t samplers[4];
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	/* Halo 2 mode's own passes' values (bg_h2: their h2u) */
+	bgfx_uniform_handle_t h2u;
+#endif
 	/* the Light effects' occlusion volumes' (BG_PLASMA_STAGE) */
 	bgfx_uniform_handle_t plasma_samplers[2];
 	/* OpenSauce's model shader extensions' (BG_OPENSAUCE_STAGE) */
@@ -1022,7 +1026,7 @@ static unsigned long bg_constants_used(const char *source)
 	const char *cursor = source;
 	unsigned long highest = 0;
 
-	if (strstr(source, "clamp(a0"))
+	if (strstr(source, "clamp(a0") || strstr(source, "c[clamp("))
 		return XGPU_VERTEX_CONSTANT_COUNT;
 	while ((cursor = strstr(cursor, "c[")) != NULL)
 	{
@@ -6051,6 +6055,227 @@ static void bg_rd_hash_present(void)
 	draw_hash_frame_begin(&bg_rd_frame);
 }
 
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+/* ---------- Halo 2 mode's own passes (d3d8_gl.c's halo2_custom_fragment and
+halo2_custom_pair, for bgfx)
+
+Halo 2's passes the engine has no combiner program for - the models' per-pixel
+relief and specular (h2_materials_render.c: the first-person guns' highlights
+and reflections), their plasma glows and the plasma passes (h2_bugfix1.c: the
+energy sword's blade) - hand the device GLSL of their own, written for
+OpenGL's translated programs: a fragment program alone (the draw's
+translated vertex program kept: its varyings xD0..xT3 and xFog, the
+samplers tex0..tex3, texture_scale) or a vertex and fragment pair (the
+vertex program reading the registers v0..v15, a packed normal as a uint,
+and the vertex constants c[192]); their values in h2u. Under bgfx they were
+never set (329495655), and those draws came out as the stand-ins' parts
+draw: the SMG's dark base map alone, no blade. Here the same GLSL goes
+through bg_vulkan_glsl as the translators' does; the pair's packed normals
+read as the floats bg_vertex_element stages them as. Halo 3 mode's (which
+also want the extra textures, halo_custom_fragment_extra, not here) stay
+as they were. */
+
+#define BG_H2_UNIFORMS 56
+
+extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
+extern void (*h2_materials_custom_program)(const char *vertex_source, const char *fragment_source,
+	const float *uniforms, int vec4_count);
+unsigned char halo3_mode_active(void);
+
+static struct
+{
+	/* (a fragment program alone: h2u[0] the viewport, filled at the draw) */
+	const char *fragment_source;
+	float fragment_uniforms[BG_H2_UNIFORMS][4];
+	int fragment_count;
+	/* (a pair: h2u as the caller has them) */
+	const char *pair_vertex_source, *pair_fragment_source;
+	const float *pair_uniforms;
+	int pair_count;
+	/* the shaders made of each source, by its address and flags */
+	struct
+	{
+		const char *source;
+		int flags;
+		struct bg_shader *shader;
+	} made[64];
+	int made_count;
+} bg_h2;
+
+/* a pair's vertex program as bgfx stages the registers: four floats each,
+a packed normal already unpacked */
+static char *bg_h2_vertex_staged(const char *source)
+{
+	struct xgpu_text text = { 0 };
+	int index;
+
+	xgpu_text_append(&text, "%s", source);
+	for (index = 0; index < XGPU_VERTEX_ATTRIBUTE_COUNT; index++)
+	{
+		char from[64], to[64];
+
+		snprintf(from, sizeof(from), "layout(location = %d) in uint v%d_packed;", index, index);
+		snprintf(to, sizeof(to), "layout(location = %d) in vec4 v%d_in;", index, index);
+		if (strstr(text.buffer, from))
+		{
+			char *at = strstr(text.buffer, from);
+			struct xgpu_text out = { 0 };
+
+			xgpu_text_append(&out, "%.*s%s%s", (int)(at - text.buffer), text.buffer, to, at + strlen(from));
+			free(text.buffer);
+			text = out;
+			snprintf(from, sizeof(from), "unpack_normpacked3(v%d_packed)", index);
+			snprintf(to, sizeof(to), "v%d_in.xyz", index);
+			while ((at = strstr(text.buffer, from)) != NULL)
+			{
+				struct xgpu_text again = { 0 };
+
+				xgpu_text_append(&again, "%.*s%s%s", (int)(at - text.buffer), text.buffer, to, at + strlen(from));
+				free(text.buffer);
+				text = again;
+			}
+		}
+	}
+	/* (the unpacking function itself, no longer called) */
+	{
+		char *at = strstr(text.buffer, "vec3 unpack_normpacked3(uint p)");
+
+		if (at)
+		{
+			char *end = strstr(at, "\n}\n");
+			struct xgpu_text out = { 0 };
+
+			if (end)
+			{
+				xgpu_text_append(&out, "%.*s%s", (int)(at - text.buffer), text.buffer, end + 3);
+				free(text.buffer);
+				text = out;
+			}
+		}
+	}
+	return text.buffer;
+}
+
+static struct bg_shader *bg_h2_shader(const char *source, BOOL fragment, int flags)
+{
+	struct bg_shader *shader;
+	int index;
+
+	for (index = 0; index < bg_h2.made_count; index++)
+	{
+		if (bg_h2.made[index].source == source && bg_h2.made[index].flags == flags)
+			return bg_h2.made[index].shader;
+	}
+	if (fragment)
+		shader = bg_shader_get(source, TRUE, flags, "Halo 2 pass fragment", FALSE);
+	else
+	{
+		char *staged = bg_h2_vertex_staged(source);
+
+		shader = staged ? bg_shader_get(staged, FALSE, 0, "Halo 2 pass vertex", FALSE) : &bg_failed_shader;
+		free(staged);
+	}
+	if (bg_h2.made_count < (int)(sizeof(bg_h2.made) / sizeof(bg_h2.made[0])))
+	{
+		bg_h2.made[bg_h2.made_count].source = source;
+		bg_h2.made[bg_h2.made_count].flags = flags;
+		bg_h2.made[bg_h2.made_count++].shader = shader;
+	}
+	return shader;
+}
+
+static void bg_h2_fragment_set(const char *source, const float *uniforms, int vec4_count)
+{
+	if (source && halo3_mode_active())
+		source = NULL;
+	bg_h2.fragment_source = source;
+	if (vec4_count > BG_H2_UNIFORMS - 1)
+		vec4_count = BG_H2_UNIFORMS - 1;
+	bg_h2.fragment_count = source ? vec4_count + 1 : 0;
+	if (source && uniforms && vec4_count > 0)
+		memcpy(&bg_h2.fragment_uniforms[1][0], uniforms, sizeof(float) * 4 * (size_t)vec4_count);
+}
+
+static void bg_h2_pair_set(const char *vertex_source, const char *fragment_source, const float *uniforms, int vec4_count)
+{
+	if (!vertex_source || !fragment_source || halo3_mode_active())
+	{
+		bg_h2.pair_vertex_source = bg_h2.pair_fragment_source = NULL;
+		bg_h2.pair_uniforms = NULL;
+		bg_h2.pair_count = 0;
+		return;
+	}
+	bg_h2.pair_vertex_source = vertex_source;
+	bg_h2.pair_fragment_source = fragment_source;
+	bg_h2.pair_uniforms = uniforms;
+	bg_h2.pair_count = vec4_count > BG_H2_UNIFORMS ? BG_H2_UNIFORMS : vec4_count;
+}
+
+static void bg_h2_install(void)
+{
+	halo_custom_fragment_program = bg_h2_fragment_set;
+	h2_materials_custom_program = bg_h2_pair_set;
+}
+
+/* the draw's program when a pass of Halo 2's is set (*taken TRUE; NULL: not
+made yet, the draw left out), else NULL with *taken FALSE */
+static struct bg_program *bg_h2_program(struct vertex_shader_object *program, BOOL immediate, int flags, BOOL *taken,
+	BOOL *failed)
+{
+	struct bg_shader *vertex, *fragment;
+	struct bg_program *entry;
+
+	*taken = *failed = FALSE;
+	if (bg_h2.pair_vertex_source)
+	{
+		vertex = bg_h2_shader(bg_h2.pair_vertex_source, FALSE, 0);
+		fragment = bg_h2_shader(bg_h2.pair_fragment_source, TRUE, flags);
+	}
+	else if (bg_h2.fragment_source)
+	{
+		vertex = bg_vertex_shader_world(program, immediate, FALSE, FALSE, FALSE);
+		fragment = bg_h2_shader(bg_h2.fragment_source, TRUE, flags);
+	}
+	else
+		return NULL;
+	*taken = TRUE;
+	if (!bg_shader_ready(vertex) || !bg_shader_ready(fragment))
+	{
+		*failed = vertex->failed || fragment->failed;
+		bg_shader_hurry(vertex);
+		bg_shader_hurry(fragment);
+		return NULL;
+	}
+	entry = bg_program_entry(vertex, fragment);
+	if (!BGFX_HANDLE_IS_VALID(entry->program))
+	{
+		*failed = TRUE;
+		return NULL;
+	}
+	return entry;
+}
+
+/* its values, set for the draw */
+static void bg_h2_uniforms_set(void)
+{
+	if (bg_h2.pair_vertex_source)
+	{
+		if (bg_h2.pair_uniforms && bg_h2.pair_count > 0)
+			bgfx_set_uniform(bg.h2u, bg_h2.pair_uniforms, (uint16_t)bg_h2.pair_count);
+		return;
+	}
+	if (!bg_h2.fragment_source)
+		return;
+	bg_h2.fragment_uniforms[0][0] = (float)scaled_pixel((float)device.viewport.X, bg.target_scale[0]);
+	bg_h2.fragment_uniforms[0][1] = (float)scaled_pixel((float)device.viewport.Y, bg.target_scale[1]);
+	bg_h2.fragment_uniforms[0][2] = (float)scaled_pixel((float)(device.viewport.X + device.viewport.Width), bg.target_scale[0]) -
+		bg_h2.fragment_uniforms[0][0];
+	bg_h2.fragment_uniforms[0][3] = (float)scaled_pixel((float)(device.viewport.Y + device.viewport.Height), bg.target_scale[1]) -
+		bg_h2.fragment_uniforms[0][1];
+	bgfx_set_uniform(bg.h2u, &bg_h2.fragment_uniforms[0][0], (uint16_t)bg_h2.fragment_count);
+}
+#endif
+
 static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, unsigned long vertex_count,
 	const WORD *indices, unsigned long index_count, unsigned long rebase)
 {
@@ -6076,6 +6301,9 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		type <= D3DPT_POLYGON;
 	unsigned int plasma_mask;
 	int stage, flags = 0;
+	/* (a pass of Halo 2's own program: bg_h2_program - not one the shader
+	prep's lists can make again) */
+	BOOL h2_pass = FALSE;
 
 	if (!vertex_count || !program || !declaration || !program->instructions)
 	{
@@ -6147,12 +6375,30 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		struct bg_program *entry;
 
 		flags = has_depth && D3D__RenderState[D3DRS_SOLIDOFFSETENABLE] ? _bg_shader_depth_bias : 0;
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+		{
+			BOOL taken;
+
+			entry = bg_h2_program(program, immediate, flags, &taken, &failed);
+			plasma_mask = 0;
+			h2_pass = taken;
+			if (taken)
+			{
+				key.per_pixel_lighting = 0;
+				key.plasma_model = 0;
+				key.opensauce_model = key.opensauce_lightmap = 0;
+			}
+			else
+				entry = bg_draw_program(program, immediate, &key, flags, &plasma_mask, &failed);
+		}
+#else
 		entry = bg_draw_program(program, immediate, &key, flags, &plasma_mask, &failed);
+#endif
 		drawn_program = entry;
 
 		handle = entry ? entry->program : (bgfx_program_handle_t)BGFX_INVALID_HANDLE;
 #ifdef HALO_SHADER_PREP
-		if (entry && entry->noted != shader_prep_serial)
+		if (entry && !h2_pass && entry->noted != shader_prep_serial)
 		{
 			prep_note(&entry->noted, program, immediate, key.per_pixel_lighting != 0, plasma_mask != 0,
 				flags != 0, declaration->packed_mask, &key);
@@ -6213,7 +6459,8 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 		if (!BGFX_HANDLE_IS_VALID(handle))
 		{
 			draw_list_skip(failed ? "shader failed" : "shader not made yet");
-			bg_shader_skipped(program, immediate, &key, flags, failed);
+			if (!h2_pass)
+				bg_shader_skipped(program, immediate, &key, flags, failed);
 		}
 		else
 			draw_list_skip(!native && !generated ? "no primitives" : "uniform space");
@@ -6343,6 +6590,9 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 	bg_uniforms_update(texture_scale);
 	if (key.per_pixel_lighting || plasma_mask)
 		bg_lighting_update(plasma_mask);
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	bg_h2_uniforms_set();
+#endif
 	state = bg_state(has_depth, &stencil, &back_stencil, &rgba) | (wire ? BGFX_STATE_PT_LINES : bg_topology(type));
 	bgfx_set_state(state, rgba);
 	bgfx_set_stencil(stencil, back_stencil);
@@ -6368,7 +6618,7 @@ static void bg_draw(D3DPRIMITIVETYPE type, BOOL immediate, unsigned long first, 
 #ifdef HALO_SHADER_PREP
 	/* (the pipeline it is drawn with, into the map's list: made at its
 	loading screen next time) */
-	if (drawn_program)
+	if (drawn_program && !h2_pass)
 		bg_pipeline_note(drawn_program, program, immediate, &key, plasma_mask != 0, flags != 0,
 			declaration->packed_mask, state, stencil, back_stencil);
 #endif
@@ -10708,6 +10958,10 @@ static BOOL bg_initialize(void)
 		device.attributes[index][3] = 1.0f;
 	memory_watch_initialize();
 	halo_screen_width();
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	bg.h2u = bgfx_create_uniform("h2u", BGFX_UNIFORM_TYPE_VEC4, BG_H2_UNIFORMS);
+	bg_h2_install();
+#endif
 	bg.ready = TRUE;
 	bgfx_set_view_mode(0, BGFX_VIEW_MODE_SEQUENTIAL);
 	/* (display.anti_aliasing's passes, read before bgfx started) */
