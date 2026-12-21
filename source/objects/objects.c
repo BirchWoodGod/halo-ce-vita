@@ -154,6 +154,9 @@ makes the host's objects at the host's datum indices, and deletes them only
 on the host's word */
 long network_objects_new_object_index(void);
 boolean network_objects_creating_host_object(void);
+/* (and a multiplayer game's automatic scenery keeps its first variant and
+region permutations across BSP switches) */
+void network_objects_preserve_scenery_permutations(short scenery_index, long object_index);
 #ifndef HALO_CONSOLE_NO_FORGE
 /* (port: Forge's placement, port/linux/game/forge.c: the object chosen, as
 it is, not the game type's in its place) */
@@ -3765,8 +3768,11 @@ void object_translate(
 	return;
 }
 
-long object_new(
-	struct object_placement_data *data)
+/* port: keep the placement index local to this creation. An attachment
+created inside it has no scenery placement of its own. */
+static long object_new_internal(
+	struct object_placement_data *data,
+	short scenery_index)
 {
 	long object_index = NONE;
 	long definition_index;
@@ -3982,6 +3988,10 @@ long object_new(
 				object_choose_random_change_colors(object_index, data->change_colors);
 				stubbs_regions_object_new(object_index); /* port: Stubbs mode only */
 				object_choose_random_region_permutations(object_index);
+				/* port: keep the usual random draws, then restore the placement
+				before its nodes, collision and attachments use the new object. */
+				if (scenery_index != NONE)
+					network_objects_preserve_scenery_permutations(scenery_index, object_index);
 				stubbs_regions_changed(object_index); /* port: Stubbs mode only */
 				object_initialize_vitality(object_index, NULL, NULL);
 				object_compute_node_matrices(object_index);
@@ -4054,6 +4064,12 @@ long object_new(
 	return object_index;
 }
 
+/* port: an object created outside scenario placement has no scenery index. */
+long object_new(
+	struct object_placement_data *data)
+{
+	return object_new_internal(data, NONE);
+}
 
 void object_attach_to_node(
 	long parent_object_index,
@@ -4395,7 +4411,8 @@ void object_compute_node_matrices_recursive(
 
 long object_new_from_scenario(
 	struct scenario_object_datum *scenario_object,
-	struct tag_block *palette)
+	struct tag_block *palette,
+	short scenery_index) /* port: the placement survives a BSP switch */
 {
 	struct object_placement_data placement_data;
 	
@@ -4434,7 +4451,7 @@ long object_new_from_scenario(
 					&scenario_object->rotation);
 				placement_data.variant_number = scenario_object->variant_number;
 				
-				result = object_new(&placement_data);
+				result = object_new_internal(&placement_data, scenery_index); /* port: NONE except for automatic scenery */
 				if (result!=NONE)
 				{
 					object_type_place(result, scenario_object);
@@ -4533,7 +4550,8 @@ long object_new_by_name(
 
 	return object_new_from_scenario(
 		object,
-		palette);
+		palette,
+		NONE); /* port: scripted creation */
 }
 
 void objects_scripting_attach(

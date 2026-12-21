@@ -1195,7 +1195,11 @@ void object_types_place_objects(
 							!TEST_FLAG(scenario_object->placement_flags, _scenario_object_placement_not_automatic_bit) &&
 							TEST_FLAG(scenario_object->on_bsp_flags, global_structure_bsp_index))
 						{
-							object_new_from_scenario(scenario_object, scenario_palette);
+							/* port: unnamed scenery gets a new object index on a BSP switch. */
+							short scenery_index = object_type == _object_type_scenery && scenario_object->name_index == NONE ?
+								scenario_datum_index : NONE;
+
+							object_new_from_scenario(scenario_object, scenario_palette, scenery_index);
 							objects_garbage_collection();
 						}
 					}
@@ -1290,7 +1294,7 @@ void object_types_place_all(
 						continue;
 					}
 #endif
-					object_new_from_scenario(scenario_object, scenario_palette);
+					object_new_from_scenario(scenario_object, scenario_palette, NONE); /* port: no scenery index */
 					objects_garbage_collection();
 				}
 			}
