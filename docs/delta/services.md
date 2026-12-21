@@ -85,6 +85,68 @@ told before the game starts, in one line ("This server uses MCC's Halo 2
 files. Yours are the Xbox files."). A host that sends none is checked for
 nothing, and older copies ignore it.
 
+## The services list
+
+A node says which services it runs at `GET /v1/services`:
+
+```json
+{"version": 1,
+ "services": [{"number": 1, "key": "titles", "name": "Titles", "status": "live", "paths": []},
+              {"number": 8, "key": "playlists", "name": "Playlists", "status": "planned",
+               "paths": ["/v1/playlists"], "not_yet": "Matchmaking playlists are coming."}]}
+```
+
+`number` and `key` are the table above; `status` is `live`, `partial` or
+`planned`; `not_yet` is there only for a service that isn't live. A path
+of a planned service (and anything under it) answers 501 with
+`{"error": "<the not_yet line>", "reason": "not_yet", "service": "<key>"}`;
+an unknown path still answers 404. `version` changes only if the shape
+does; new members may be added and readers skip what they don't know.
+
+## Game files (proposed)
+
+The game files service is not built in the game or on any node yet. This
+is the format the game will read, written down so a node can serve it
+first. It follows the signed legacy table: one signed document, checked
+against the network's published keys, a serial that only goes up.
+
+Per title and language, a manifest and its signature:
+
+    GET /v1/files/<title>/<language>/manifest.json
+    GET /v1/files/<title>/<language>/manifest.json.sig
+    GET /v1/files/<title>/<language>/<name>
+
+`<title>` is the title key (`halo1`, `halo2`, `halo3`); `<language>` a
+two-letter code, `en` always present (a copy asks for its own and falls
+back to `en`). The manifest:
+
+```json
+{"version": 1, "title": "halo2", "language": "en", "serial": 42,
+ "files": [{"kind": "motd", "name": "motd.txt", "size": 812,
+            "sha256": "<64 hex digits>"}]}
+```
+
+- `serial`: a whole number, higher with every change; a copy keeps the
+  last manifest it verified and takes a new one only with a higher serial.
+- `manifest.json.sig`: the Ed25519 signature (64 bytes, raw) of the
+  manifest's exact bytes, by the network's primary or recovery key (the
+  keys the legacy table is signed with). The files themselves aren't
+  signed: each is checked against its `size` and `sha256` in the verified
+  manifest.
+- `kind`: `motd` (the message of the day, plain UTF-8 text, first line its
+  title), `tips` (UTF-8 text, a tip a line), `network` (network settings,
+  JSON), `playlists` (JSON), `playlist_descriptions` (JSON),
+  `game_sets` (JSON), `ban_texts` (JSON: reason number to text). A kind a
+  copy doesn't know is skipped. The JSON kinds' contents are each
+  title's own and are written down when that title's reader is built.
+- A file missing, a size or digest that doesn't match, or no verified
+  manifest at all: the copy uses what it had (the last verified files),
+  else its built-in defaults. Nothing it can't verify is ever used.
+- The per-player and per-machine standing files are not in the manifest:
+  they need the player's sign-in and come with the bans service.
+
+Until a node serves these, `/v1/files` answers 501 as above.
+
 ## On the wire
 
 Everything here is additive. No new Delta Peer messages and no new

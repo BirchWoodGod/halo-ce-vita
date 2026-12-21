@@ -16,7 +16,8 @@ are for each title:
   and machine's standing files.
 
 Not built yet: every call answers DELTA_SERVICE_NOT_YET, and a title
-falls back to what it does without them (its built-in defaults).
+falls back to what it does without them (its built-in defaults). The
+format a node serves: docs/delta/services.md, "Game files (proposed)".
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
