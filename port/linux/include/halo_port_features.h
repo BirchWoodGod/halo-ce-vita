@@ -60,8 +60,9 @@ console has no local machine to reach it from */
 #endif
 
 /* the automated network tests' bots (port/linux/game/network_test.c):
-run from a desktop's debug settings only */
-#ifndef HALO_CONSOLE_NO_NETWORK_TEST
+run from a desktop's debug settings, or in a console's build for test runs
+(HALO_CONSOLE_TEST_RUNS: these, and debug.fixed_step's repeatable frames) */
+#if !defined(HALO_CONSOLE_TEST_RUNS) && !defined(HALO_CONSOLE_NO_NETWORK_TEST)
 #define HALO_CONSOLE_NO_NETWORK_TEST
 #endif
 
@@ -169,7 +170,8 @@ developer tools (HALO_CONSOLE_DEBUG_TOOLS) only */
 #1553): a developer's tool, in a console's build with its developer tools
 (HALO_CONSOLE_DEBUG_TOOLS) only; the switch also leaves out its two
 settings */
-#if !defined(HALO_CONSOLE_DEBUG_TOOLS) && !defined(HALO_CONSOLE_NO_DRAW_HASH)
+#if !defined(HALO_CONSOLE_DEBUG_TOOLS) && !defined(HALO_CONSOLE_TEST_RUNS) && \
+	!defined(HALO_CONSOLE_NO_DRAW_HASH)
 #define HALO_CONSOLE_NO_DRAW_HASH
 #endif
 
