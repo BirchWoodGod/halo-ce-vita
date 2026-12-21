@@ -2,7 +2,8 @@
 LINK_REGISTER.H
 
 How the desktop opens halo:// links (party links, halo://party/CODE; game
-invites, halo://join/...; a player key's halo://key/...) with this game
+invites, halo://join/...; a player key's halo://key/...; FIND GAME's
+halo://find/<playlist>) with this game
 (port/linux/src/link_register.c), as carefully as discord_register.h
 registers Discord's launch command: an entry that is not this game's is
 never replaced.

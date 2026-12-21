@@ -1807,6 +1807,12 @@ boolean menu_screens_main_menu_up(
 	return menu_screens.active && menu_screens.class == &menu_main_screen;
 }
 
+boolean menu_screens_class_up(
+	struct menu_screen_class const *class)
+{
+	return menu_screens.active && class && menu_screens.class == class;
+}
+
 /* each frame (ui_widget.c's process_ui_widgets), before the menus: the
 screen debug.menu_open names ("settings/video", with "#view=<page>" a
 nested page open), to look at it */
@@ -1835,6 +1841,8 @@ void menu_screens_update(
 		else if (!ui_widget_port_screen_shown_or_behind(menu_screens.under_tag))
 			menu_screens.suspended = NULL;
 	}
+	/* (FIND GAME's link, once the menus are up: menu_find_game.c) */
+	menu_find_game_link_update(menu_open);
 	/* (the main menu, and GAME SETUP and the game type editor, on the
 	overlay whenever their screen of widgets is the screen up and nothing
 	else of the overlay's is: menu_main.c, menu_game_setup.c) */

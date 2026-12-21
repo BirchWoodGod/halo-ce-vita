@@ -74,6 +74,7 @@ only look up and create stand-ins.
 #include <string.h>
 #ifdef HALO_GAME_BROWSER
 #include "browser.h"
+#include "social.h"
 #endif
 
 enum
@@ -3104,6 +3105,9 @@ static int join_invite_text(const char *text, int public)
 	/* (a party's link: the Guide's party joins it, browser.c) */
 	if (browser_party_link(text))
 		return 1;
+	/* (FIND GAME's link: the menus open it, browser.c) */
+	if (browser_find_link(text))
+		return 1;
 #endif
 	if (browser_dedicated())
 	{
@@ -3213,6 +3217,9 @@ void p2p_invite_received(const char *text, int public)
 	/* (a party's link opened while the game runs: the Guide asks about it,
 	browser.c; join_invite alone would drop it) */
 	if (browser_party_link(text))
+		return;
+	/* (FIND GAME's: the menus open it with the playlist chosen) */
+	if (browser_find_link(text))
 		return;
 #endif
 #ifdef HALO_GAME_BROWSER
@@ -3821,7 +3828,8 @@ static int command_line_invite(char *text, int size)
 /* the first command line argument a copy of the game started for a link
 hands over to the one running: an invite (command_line_invite), or a
 party's link (halo://party/CODE, which the running copy's Guide asks about:
-p2p_invite_received) */
+p2p_invite_received), or FIND GAME's (halo://find/<playlist>, which its
+menus open) */
 static int command_line_link(char *text, int size)
 {
 	int index;
@@ -3831,12 +3839,7 @@ static int command_line_link(char *text, int size)
 #if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_GUIDE)
 	for (index = 1; posix_command_line_argument(index, text, (posix_ulong)size); index++)
 	{
-		static const char prefix[] = "halo://party/";
-		int length;
-
-		for (length = 0; prefix[length] && (text[length] | 0x20) == prefix[length]; length++)
-			;
-		if (!prefix[length] && strlen(text) < 64)
+		if (social_link_handed_over(text))
 			return 1;
 	}
 #else

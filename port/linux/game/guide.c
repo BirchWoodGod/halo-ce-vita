@@ -3679,6 +3679,23 @@ boolean guide_match_joining(void)
 	return guide.match_joining[0] != 0;
 }
 
+short guide_match_take_link(char *key, int size)
+{
+	return (short)browser_find_take_link(key, size);
+}
+
+short guide_match_playlist_find(char const *id)
+{
+	short index;
+
+	for (index = 0; id && id[0] && index < guide_match_playlist_count(); index++)
+	{
+		if (!strcmp(guide.match.playlists[index].id, id))
+			return index;
+	}
+	return NONE;
+}
+
 /* the party's own buttons, in the order they show */
 static short party_actions(short *actions)
 {
