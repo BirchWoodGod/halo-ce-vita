@@ -720,9 +720,45 @@ static void awake_thread(void *unused)
 /* (vita_setup.c) the first start's display memory, when it outlived them */
 void vita_setup_display_release(void);
 
+#ifdef VITA_PROFILE_RECORD
+/* (configure.py --vita-pgo-record) the counts of the run so far, written once
+at the HALO_PROFILE_FRAMESth frame, for llvm-profdata merge */
+static void profile_write(void)
+{
+	unsigned long long __llvm_profile_get_size_for_buffer(void);
+	int __llvm_profile_write_buffer(char *buffer);
+	static int written;
+	const char *frames = getenv("HALO_PROFILE_FRAMES");
+	unsigned long size;
+	char *buffer;
+	FILE *file;
+
+	if (written || !frames || vita_presented_frames < strtoul(frames, NULL, 10))
+		return;
+	written = 1;
+	size = (unsigned long)__llvm_profile_get_size_for_buffer();
+	buffer = malloc(size);
+	if (!buffer || __llvm_profile_write_buffer(buffer) != 0)
+		vita_host_log("profile: could not be made");
+	else if ((file = fopen(VITA_DATA_DIRECTORY "/profile.profraw", "wb")) != NULL)
+	{
+		size = fwrite(buffer, 1, size, file) == size && !fclose(file) ? size : 0;
+		vita_host_log(size ? "profile: written" : "profile: could not be written");
+	}
+	free(buffer);
+}
+#endif
+
 static void heartbeat_thread(void *unused)
 {
 	(void)unused;
+#ifdef VITA_ALIGNMENT_CHECK
+	{
+		long alignment_check_self_test(void);
+
+		vita_host_log(alignment_check_self_test() ? "alignment: self test, a report comes before this" : "alignment: ?");
+	}
+#endif
 	if (getenv("HALO_CRASH_AT") && atoi(getenv("HALO_CRASH_AT")) > 0)
 		vita_host_thread_start_priority("tripwire", tripwire_thread,
 			(void *)(unsigned long)atoi(getenv("HALO_CRASH_AT")), -1, 64);
@@ -742,6 +778,9 @@ static void heartbeat_thread(void *unused)
 		snprintf(message, sizeof(message), "heartbeat: %lu frames presented; free user %d KB, cdram %d KB; "
 			"the game's heap %u KB", vita_presented_frames, info.size_user / 1024, info.size_cdram / 1024,
 			(unsigned int)(xbox_heap_used() >> 10));
+#ifdef VITA_PROFILE_RECORD
+		profile_write();
+#endif
 		vita_host_clocks_check();
 		if (vita_presented_frames > 10)
 			vita_setup_display_release();

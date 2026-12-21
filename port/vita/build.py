@@ -321,6 +321,12 @@ MCC_REPLACED_PLATFORM_SOURCES = {"posix_steam_bridge.c", "posix_mcc_preview.c"}
 
 # a profile that does not quite match the Vita's units (another platform's,
 # or older code): the functions it does not fit go without
+# (recorded from the game's scenes in Vita3K: --vita-pgo-record; only counts
+# by function, nothing of the game's files)
+VITA_PROFILE = Path(__file__).resolve().parent / "pgo" / "vita.profdata"
+ALIGNMENT_CHECK_FLAGS = " -fsanitize=alignment -fsanitize-minimal-runtime -fsanitize-recover=alignment"
+PROFILE_RUNTIME_SOURCES = ("InstrProfiling.c", "InstrProfilingBuffer.c", "InstrProfilingInternal.c",
+                           "InstrProfilingPlatformLinux.c", "InstrProfilingVersionVar.c", "InstrProfilingWriter.c")
 PROFILE_USE_FLAGS = [
     "-Wno-profile-instr-unprofiled", "-Wno-profile-instr-out-of-date", "-Wno-profile-instr-missing",
     "-Wno-backend-plugin",
@@ -441,12 +447,25 @@ def add_arguments(parser: Any) -> None:
                              f"else {DEV_DATA_DIRECTORY})")
     parser.add_argument("--vita-aligned", choices=["none", "hot"], default="none",
                         help="hot: the game's hot directories compiled without -fmax-type-align=1 (VITA_ALIGNED_DIRS); "
-                             "none (the default): every game unit assumes nothing aligned")
+                             "none (the default): every game unit assumes nothing aligned. Not for a release: "
+                             "--vita-alignment-check finds reads of the AI's and the animations' that are not")
     parser.add_argument("--vita-frame-split", nargs="?", const="device", choices=["steps", "device", "objects", "funcs"],
                         help="a test build that times the game thread's steps (steps), and the Direct3D device's "
                              "part of them (device, the default; its timing slows the device), or the steps and what "
                              "the tick's objects_update calls (objects; its timing slows the tick) "
                              "(platform/vita_frame_split.c; HALO_FRAME_TIMING=n in env.txt)")
+    parser.add_argument("--vita-pgo-record", metavar="DIR", type=Path,
+                        help="a build that records the profile the others are optimised with (pgo/vita.profdata; "
+                             "tools/vita_pgo.md): instrumented, with LLVM's profile runtime from DIR "
+                             "(compiler-rt/lib/profile of this clang's release). HALO_PROFILE_FRAMES=n in env.txt "
+                             "writes profile.profraw to the data folder at the nth frame")
+    parser.add_argument("--vita-alignment-check", action="store_true",
+                        help="a test build that logs each place the game's hot directories (VITA_ALIGNED_DIRS) read "
+                             "or write through a pointer less aligned than its type, with --vita-aligned hot "
+                             "(host/vita_alignment_check.c)")
+    parser.add_argument("--vita-test-runs", action="store_true",
+                        help="a test build whose runs repeat: HALO_FIXED_STEP=1 moves the game's clock a tick a frame, "
+                             "and HALO_NETWORK_TEST plays automated games (HALO_CONSOLE_TEST_RUNS)")
     parser.add_argument("--vita-no-guide", action="store_true",
                         help="leave out the game list and the Delta Guide (GUIDE_FEATURES)")
     parser.add_argument("--vita-mcc", action="store_true",
@@ -615,6 +634,8 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     # A dev build keeps them, to stop at the first that fails
     if release and "-DHALO_CONSOLE_NO_DEBUG_ASSERTS" not in defines:
         defines.append("-DHALO_CONSOLE_NO_DEBUG_ASSERTS")
+    if getattr(sln.args, "vita_test_runs", False):
+        defines.append("-DHALO_CONSOLE_TEST_RUNS")
     sysroot_flags = [f"--sysroot={_quote(sysroot)}", f"-isystem {_quote(sysroot / 'include')}"]
     abi = " ".join([*TARGET_FLAGS, *ABI_FLAGS, *sysroot_flags, *defines])
     # (the game's own version, which its network and Delta read, and the
@@ -638,15 +659,23 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         port.game_defines_and_includes(config, _quote),
         sdk_flags,
     ])
-    # profile-guided optimisation of the game's units, only from a profile
-    # named with configure.py --pgo-profile (none is recorded on the Vita,
-    # which cannot write one; the game's pgo/ profiles are the desktops')
+    # profile-guided optimisation of the game's and the platform's units, from
+    # the Vita's own profile, or one named with configure.py --pgo-profile
+    # (the game's pgo/ profiles are the desktops')
     profile = getattr(sln, "port_pgo_profile", None)
-    if profile and getattr(sln, "port_pgo", "use") != "off":
+    record = getattr(sln.args, "vita_pgo_record", None)
+    alignment_check = bool(getattr(sln.args, "vita_alignment_check", False))
+    if not profile and VITA_PROFILE.is_file() and not alignment_check and not getattr(sln.args, "vita_frame_split", None):
+        profile = VITA_PROFILE
+    profile_flags = ""
+    if record:
+        profile_flags = " -fprofile-generate -mllvm -disable-vp"
+    elif profile and getattr(sln, "port_pgo", "use") != "off":
         profile = Path(profile).resolve()
         n.comment(f"profile-guided optimisation of the game from {profile}")
-        game_cflags += f" -fprofile-use={_quote(profile)} " + " ".join(PROFILE_USE_FLAGS)
+        profile_flags = f" -fprofile-use={_quote(profile)} " + " ".join(PROFILE_USE_FLAGS)
         clang_implicit.append(profile)
+    game_cflags += profile_flags
     for source, flags in port.game_units(sln, config):
         cflags = " ".join([game_cflags, *flags])
         # the process's main is the host's (port/vita/host/vita_main.c)
@@ -656,6 +685,8 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         if (getattr(sln.args, "vita_aligned", "none") == "hot" and name.startswith(VITA_ALIGNED_DIRS) and
                 name not in VITA_ALIGNED_EXCEPTIONS):
             cflags = cflags.replace(" -fmax-type-align=1 ", " ")
+            if alignment_check:
+                cflags += ALIGNMENT_CHECK_FLAGS
         # (--vita-frame-split funcs: the render's units timed function by
         # function on the game thread, platform/vita_frame_split.c)
         if getattr(sln.args, "vita_frame_split", None) == "funcs" and name.startswith(FRAME_SPLIT_FUNCS_DIRS):
@@ -694,6 +725,7 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         sdk_flags,
         f"-idirafter {_quote(port_dir / 'include' / 'posix')}",
     ])
+    platform_cflags += profile_flags
     platform_cflags += f" '-DVITA_DATA_DIRECTORY=\"{data_directory}\"'"
     https_defines = " ".join(["-DHALO_CONSOLE_HTTPS", *console_https_flags(game)])
     posix_cflags = " ".join(HOST_FLAGS + [
@@ -737,6 +769,10 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     # with the Vita's own pixel shader key (include/vita_xgpu_game.h)
     frame_split = bool(getattr(sln.args, "vita_frame_split", False))
     for source in sorted((port_dir / "platform").glob("*.c")):
+        if source.name == "vita_alignment_test.c":
+            if alignment_check:
+                add(source, "vita_cc", platform_cflags.replace(" -fmax-type-align=1 ", " ") + ALIGNMENT_CHECK_FLAGS)
+            continue
         if source.name == "vita_frame_split.c" and not frame_split:
             continue
         if source.name == "vita_render_pass.c" and frame_split:
@@ -829,8 +865,23 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
             implicit=[generator_tool, port_dir / "platform" / "nv2a_psh_cg.c", port_dir / "platform" / "nv2a_vsh_cg.c",
                       port_dir / "include" / "vita_xgpu.h"])
     host_cflags += f" -I{_quote(gen_dir)} -I{_quote(TLSF_DIR)} -I{_quote(port_dir / 'setup')}"
+    if record:
+        host_cflags += " -DVITA_PROFILE_RECORD"
+        for name in PROFILE_RUNTIME_SOURCES:
+            source = Path(record).resolve() / name
+            obj = obj_dir / "profile_runtime" / (source.stem + ".o")
+            objects.append(obj)
+            n.build(outputs=obj, rule="vita_host_cc", inputs=source, variables={
+                "cflags": " ".join([*HOST_FLAGS, "-w", "-DCOMPILER_RT_HAS_ATOMICS=1",
+                                    "-DCOMPILER_RT_PROFILE_BAREMETAL=1", f"-I{_quote(source.parent)}",
+                                    f"-I{_quote(source.parent.parent.parent / 'include')}"])})
     for source in sorted((port_dir / "host").glob("*.c")):
-        add(source, "vita_host_cc", host_cflags, [generator_header] if source.name == "vita_gxm.c" else [])
+        if source.name == "vita_alignment_check.c" and not alignment_check:
+            continue
+        flags = host_cflags
+        if alignment_check and source.name == "vita_main.c":
+            flags += " -DVITA_ALIGNMENT_CHECK"
+        add(source, "vita_host_cc", flags, [generator_header] if source.name == "vita_gxm.c" else [])
     # the first start's screens (setup/, host/vita_setup.c): the game's disc
     # reader (xiso.h, the port's override until upstream has it) and
     # stb_truetype, the faces from tools/vita_setup_fonts.py
@@ -860,6 +911,10 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     n.rule(name="vita_link",
            command=("$vita_sdk_bin/arm-vita-eabi-gcc -Wl,-q,--defsym=__sce_headroom=0x1000 "
                     "-Wl,--no-enum-size-warning -Wl,--no-wchar-size-warning -Wl,--gc-sections -Wl,--wrap=exit,--wrap=abort,--wrap=_exit,--wrap=fork,--wrap=fopen,--wrap=open,--wrap=opendir,--wrap=stat,--wrap=sceKernelCreateThread,--wrap=sceKernelExitProcess,--wrap=D3DTexture_LockRect" + (",--wrap=posix_ui_font_glyph" if guide else "") + " $wraps "
+                    # (the counters' records name every function, so none
+                    # is left out, those with parts the Vita has not too:
+                    # nothing calls these)
+                    + ("-Wl,--unresolved-symbols=ignore-all " if record else "") +
                     f"-Wl,-Map,{_quote(build_dir / 'warthog.map')} -o $out @$out.rsp $libs"),
            description="VITA LINK $out", rspfile="$out.rsp", rspfile_content="$in_newline")
     n.rule(name="vita_velf", command="$vita_sdk_bin/vita-elf-create $in $out", description="VITA VELF $out")

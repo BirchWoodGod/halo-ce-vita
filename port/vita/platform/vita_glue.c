@@ -250,3 +250,37 @@ void __wrap_D3DTexture_LockRect(D3DTexture *texture, UINT level, D3DLOCKED_RECT 
 		vita_host_udp_line(line);
 	}
 }
+
+#ifdef HALO_CONSOLE_TEST_RUNS
+/* (port/linux/game/network_test.c's players hold a button through the
+desktop's input, xinput_sdl.c, and look for a map in its families' folders:
+neither is here, and a test run presses its buttons from HALO_PAD_FILE) */
+void test_input_hold_action(int hold);
+void test_input_hold_fire(int hold);
+void test_input_hold_melee(int hold);
+int map_family_find(int family, const char *map_name, char *path, unsigned long size);
+
+void test_input_hold_action(int hold)
+{
+	(void)hold;
+}
+
+void test_input_hold_fire(int hold)
+{
+	(void)hold;
+}
+
+void test_input_hold_melee(int hold)
+{
+	(void)hold;
+}
+
+int map_family_find(int family, const char *map_name, char *path, unsigned long size)
+{
+	(void)family;
+	(void)map_name;
+	(void)path;
+	(void)size;
+	return 0;
+}
+#endif

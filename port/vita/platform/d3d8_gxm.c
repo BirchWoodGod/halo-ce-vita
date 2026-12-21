@@ -5115,7 +5115,13 @@ constant chunks and the fragment uniforms (their values), the textures
 (the models, the level, the decals, the transparents, the rest). Two
 settings that give the same hashes on the same frozen view gave the GPU the
 same frames. The record thread's mode of the frame is in the line
-(HALO_RECORD_THREAD_AB). */
+(HALO_RECORD_THREAD_AB).
+HALO_WORKER_HASH=2: what the run's own timing or the build decides left out
+or named by the game's words instead, so that two runs, or two builds, are
+compared frame by frame (HALO_FIXED_STEP=1 HALO_TEXTURE_STREAMING=0): the
+targets by their surfaces, the textures by their headers beside their GXM
+words less the address in the pool, the programs by the Xbox program's hash
+and the pixel shader's key. */
 static int worker_hash_on = -1;
 static unsigned long worker_hash[5], worker_hash_draws[5];
 /* (the batching census, with the hash) draws whose every input but their
@@ -5141,14 +5147,20 @@ static void worker_hash_draw(const struct render_command *command, const struct 
 {
 	int group = direct_group(command->phase), slot = group ? direct_group_index(group) : 4;
 	unsigned long hash = 2166136261UL, index, low = 0xffff, high = 0, stream, chunk, indices_hash, state;
-	unsigned long color_id = worker_color_entry ? worker_color_entry->id : 0;
+	unsigned long color_id = worker_color_entry ? worker_color_entry->id : 0, depth_id = worker_depth_id;
+	int stable = worker_hash_on == 2;
 
+	if (stable)
+	{
+		color_id = command->targets->color_valid ? command->targets->color_surface.Data ^ command->color_version << 1 : 0;
+		depth_id = command->targets->depth_valid ? command->targets->depth_surface.Data : 0;
+	}
 	hash = HASH_FIELD(hash, draw->attribute_count);
 	hash = HASH_FIELD(hash, draw->stream_count);
 	hash = HASH_FIELD(hash, draw->primitive);
 	hash = HASH_FIELD(hash, draw->visibility_index);
 	hash = HASH_FIELD(hash, color_id);
-	hash = HASH_FIELD(hash, worker_depth_id);
+	hash = HASH_FIELD(hash, depth_id);
 	indices_hash = 2166136261UL;
 	indices_hash = HASH_FIELD(indices_hash, draw->index_count);
 	if (draw->indices)
@@ -5186,14 +5198,33 @@ static void worker_hash_draw(const struct render_command *command, const struct 
 	hash = hash_add(hash, draw->viewport_offset, sizeof(draw->viewport_offset));
 	hash = hash_add(hash, draw->viewport_scale, sizeof(draw->viewport_scale));
 	hash = hash_add(hash, draw->clip, sizeof(draw->clip));
-	hash = HASH_FIELD(hash, draw->vertex_shader);
-	hash = HASH_FIELD(hash, draw->fragment_shader);
+	if (stable)
+	{
+		hash = HASH_FIELD(hash, command->provided_mask);
+		hash = hash_add(hash, &command->key, sizeof(command->key));
+	}
+	else
+	{
+		hash = HASH_FIELD(hash, draw->vertex_shader);
+		hash = HASH_FIELD(hash, draw->fragment_shader);
+	}
 	if (draw->fragment_uniforms[0])
 		hash = hash_add(hash, draw->fragment_uniforms[0], VITA_FU_A_COUNT * 16);
 	if (draw->fragment_uniforms[1])
 		hash = hash_add(hash, draw->fragment_uniforms[1], (VITA_FU_COUNT - VITA_FU_A_COUNT) * 16);
 	for (index = 0; index < 4; index++)
-		if (draw->textures[index])
+		if (draw->textures[index] && stable)
+		{
+			unsigned long words[4];
+
+			memcpy(words, draw->textures[index]->control, sizeof(words));
+			/* (the texels' address, above the word's two low bits) */
+			words[2] &= 3UL;
+			hash = hash_add(hash, words, sizeof(words));
+			hash = hash_add(hash, command->texture_header[index], sizeof(command->texture_header[index]));
+			hash = HASH_FIELD(hash, command->texture_version[index]);
+		}
+		else if (draw->textures[index])
 			hash = hash_add(hash, draw->textures[index]->control, sizeof(draw->textures[index]->control));
 	hash = hash_add(hash, &draw->depth_test, offsetof(struct vgxm_draw, vertex_program_hash) + sizeof(draw->vertex_program_hash) -
 		offsetof(struct vgxm_draw, depth_test));
@@ -5250,7 +5281,7 @@ passes: blend_constant.h) */
 static void issue_draw(const struct render_command *command, struct vgxm_draw *draw, int count_visibility)
 {
 	if (worker_hash_on < 0)
-		worker_hash_on = getenv("HALO_WORKER_HASH") && atoi(getenv("HALO_WORKER_HASH")) != 0;
+		worker_hash_on = getenv("HALO_WORKER_HASH") ? atoi(getenv("HALO_WORKER_HASH")) : 0;
 	if (!count_visibility)
 		draw->visibility_index = 0;
 	if (command->segment_count > 1)
@@ -10880,6 +10911,10 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 	(void)unused2;
 	if (screenshot_every < 0)
 		screenshot_every = config_integer("debug.screenshot_every");
+#ifndef HALO_CONSOLE_NO_DRAW_HASH
+	/* (debug.fixed_step: the game's clock moves a tick a frame) */
+	platform_fixed_step_frame();
+#endif
 	{
 		void vita_texture_locks_flush(void);
 
