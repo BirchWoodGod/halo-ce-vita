@@ -64,8 +64,12 @@ void platform_log(char const *format, ...);
 void platform_show_message(char const *title, char const *text);
 
 int halo3_files_folder(char *path, unsigned long size);
+int halo3odst_files_folder(char *path, unsigned long size);
 void h3_memory_mode_started(void);
 int platform_gamepad_describe(int index, char *name, size_t size);
+
+/* (halo2_mode_game's: Halo 3 mode on ODST's maps) */
+static boolean halo2_mode_odst;
 
 int halo2_mode_game(
 	void)
@@ -110,6 +114,24 @@ int halo2_mode_game(
 				h3_memory_mode_started();
 			}
 		}
+		/* (Halo 3: ODST, hidden: picked only by its id, never listed; Halo 3
+		mode on ODST's maps, offline) */
+		else if (value && (!_stricmp(value, HALO3ODST_MODE_PACK_ID) || !_stricmp(value, HALO3ODST_MODE_FOLDER)))
+		{
+			game = 3;
+			if (!halo3odst_files_folder(NULL, 1024))
+			{
+				platform_log("halo3odst: the mode is picked, but no ODST files are here (a " HALO3ODST_MODE_FOLDER
+					" folder, or MCC's install): playing Halo");
+				game = 0;
+			}
+			else
+			{
+				halo2_mode_odst = TRUE;
+				platform_log("halo3odst: Halo 3 mode on ODST's maps (an early look: offline)");
+				h3_memory_mode_started();
+			}
+		}
 		/* (each game's own controls: port/linux/src/controller_layout.c; Halo 2's
 		layout kept in config.toml, Halo 3's in its profile - h3_menu.c) */
 		controller_layout_set_game(game);
@@ -130,6 +152,12 @@ boolean halo3_mode_active(
 	void)
 {
 	return halo2_mode_game() == 3;
+}
+
+boolean halo3odst_mode_active(
+	void)
+{
+	return halo2_mode_game() == 3 && halo2_mode_odst;
 }
 
 #ifdef HALO_HALO2
@@ -2408,6 +2436,12 @@ boolean halo2_mode_join_refused(
 
 	if (!halo2_mode_active())
 		return FALSE;
+	/* (Halo 3: ODST joins no game, not even on this network) */
+	if (halo3odst_mode_active())
+	{
+		platform_log("halo3odst: not joining the game on %s: ODST plays offline", map_name ? map_name : "?");
+		return TRUE;
+	}
 	/* (the host's files not this machine's - MCC's and the Xbox's, or
 	another version of the map: refused before the game starts, which would
 	never load the level) */
@@ -2472,6 +2506,12 @@ boolean halo2_mode_remote_machine_refused(
 	titles, by its HELLO) */
 	if (halo2_mode_game() == 2 || halo2_mode_game() == 3)
 		return FALSE;
+	/* (Halo 3: ODST hosts no machine) */
+	if (halo3odst_mode_active())
+	{
+		platform_log("halo3odst: refusing a machine: ODST plays offline");
+		return TRUE;
+	}
 	/* (system link: a machine on this network) */
 	if (network_rules_address_is_local((uint32_t)address))
 		return FALSE;

@@ -80,6 +80,11 @@ int main(void)
 		"Project Ark's reports say their title");
 	CHECK(!titles_report_key(TITLE_HALO1) && !titles_report_key(TITLE_UNKNOWN) && !titles_report_key(TITLE_STUBBS) &&
 		!titles_report_key(TITLE_SHADOWRUN) && !titles_report_key(99), "any other's say none, as before");
+	/* (ODST, hidden: never reported, never a listed game's) */
+	CHECK(!titles_report_key(TITLE_HALO3ODST), "ODST's games say no title");
+	CHECK(titles_listed_title(2, 0x7ffbfc1ful) != TITLE_HALO3ODST && titles_listed_title(8, 0) != TITLE_HALO3ODST,
+		"no listed game is ODST's");
+	CHECK(!shown(44 | 0x8000, 1, 2, 0x7ffbfc1ful, TITLE_HALO3ODST), "an ODST copy shows no Halo or Ark game");
 	printf("%s\n", failures ? "FAILED" : "PASS");
 	return failures != 0;
 }
@@ -90,7 +95,8 @@ STAND_INS = {
     "cseries.h": "typedef int boolean;\n#define TRUE 1\n#define FALSE 0\n",
     "game/game_engine.h": "enum { game_engine_shadowrun = 8 };\n",
     "ark_mode.h": "enum { _ark_game_none = 0, _ark_game_halo2 = 2, _ark_game_halo3 = 3 };\nint ark_mode_game(void);\n",
-    "halo2_mode.h": "int halo2_mode_game(void);\nint halo2_mode_title_of_map(char const *map_name);\n",
+    "halo2_mode.h": "int halo2_mode_game(void);\nboolean halo3odst_mode_active(void);\n"
+                   "int halo2_mode_title_of_map(char const *map_name);\n",
     "stubbs_mode.h": "boolean stubbs_mode_active(void);\n",
     "shadowrun_mode.h": "boolean shadowrun_mode_active(void);\n",
     "delta.h": "enum { _delta_capability_shadowrun = 31 };\n",
@@ -107,7 +113,8 @@ int title_of_listed_game(int engine, unsigned long capabilities, unsigned int ve
 static const char *mode;
 
 int ark_mode_game(void) { return !strcmp(mode, "ark") ? 2 : !strcmp(mode, "halo3") ? 3 : 0; }
-int halo2_mode_game(void) { return !strcmp(mode, "h2") ? 2 : !strcmp(mode, "h2h3") ? 3 : 0; }
+int halo2_mode_game(void) { return !strcmp(mode, "h2") ? 2 : !strcmp(mode, "h2h3") || !strcmp(mode, "odst") ? 3 : 0; }
+int halo3odst_mode_active(void) { return !strcmp(mode, "odst"); }
 int halo2_mode_title_of_map(char const *map_name) { return !strcmp(map_name, "zanzibar") ? 2 : 0; }
 int stubbs_mode_active(void) { return !strcmp(mode, "stubbs"); }
 int shadowrun_mode_active(void) { return !strcmp(mode, "s"); }
@@ -160,7 +167,7 @@ def modes_binary(tmp_path_factory):
 
 @pytest.mark.parametrize("mode, title", [
     ("vanilla", 1), ("spv3", 1), ("cex", 1), ("", 1),
-    ("ark", 2), ("halo3", 3), ("stubbs", 4), ("s", 5), ("h2", 2), ("h2h3", 3),
+    ("ark", 2), ("halo3", 3), ("stubbs", 4), ("s", 5), ("h2", 2), ("h2h3", 3), ("odst", 6),
 ])
 def test_each_mode_has_its_title(modes_binary, mode, title):
     got, advertised, *_ = subprocess.run([str(modes_binary), mode], capture_output=True, text=True,
@@ -172,7 +179,7 @@ def test_each_mode_has_its_title(modes_binary, mode, title):
 
 
 def test_ark_mode_is_never_halo1(modes_binary):
-    for mode in ("ark", "halo3", "h2", "h2h3"):
+    for mode in ("ark", "halo3", "h2", "h2h3", "odst"):
         got = subprocess.run([str(modes_binary), mode], capture_output=True, text=True, check=True).stdout.split()[0]
         assert int(got) not in (0, 1)
 

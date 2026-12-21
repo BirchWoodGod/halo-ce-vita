@@ -2,7 +2,10 @@
 HALO2_FILES.C
 
 Where the player's own Halo 2 files are, for Halo 2 mode
-(port/linux/game/halo2_mode.c), and Halo 3's for Halo 3 mode.
+(port/linux/game/halo2_mode.c), and Halo 3's for Halo 3 mode. Halo 3: ODST's
+too: its maps are Halo 3's engine's (the same cache files, a few tag layouts
+apart: port/linux/game/halo2/h3_level.c), so with ODST's id picked Halo 3
+mode plays them, and halo3_files_folder gives ODST's folder.
 
 Two places, in this order:
 - maps_halo2 beside maps in the data root: a copy of (or a link to) MCC's
@@ -28,10 +31,13 @@ passed over is logged with why.
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #ifdef HALO_HALO2
 
-/* (per game: [0] Halo 2's, [1] Halo 3's) */
+const char *config_string(const char *name);
+
+/* (per game: [0] Halo 2's, [1] Halo 3's, [2] Halo 3: ODST's) */
 static struct
 {
 	int searched;
@@ -40,11 +46,12 @@ static struct
 	/* what the found folder lacks that the game's maps use, by file name
 	(", " between): mainmenu.map, textures.dat */
 	char missing[64];
-} games[2];
-static const char *const game_folders[2] = {HALO2_FILES_FOLDER, HALO3_FILES_FOLDER};
-static const char *const game_mcc_folders[2] = {HALO2_FILES_MCC_FOLDER, HALO3_FILES_MCC_FOLDER};
-static const char *const game_names[2] = {"halo2: the player's Halo 2", "halo3: the player's Halo 3"};
-static const char *const game_titles[2] = {"Halo 2", "Halo 3"};
+} games[3];
+static const char *const game_folders[3] = {HALO2_FILES_FOLDER, HALO3_FILES_FOLDER, HALO3ODST_FILES_FOLDER};
+static const char *const game_mcc_folders[3] = {HALO2_FILES_MCC_FOLDER, HALO3_FILES_MCC_FOLDER, HALO3ODST_FILES_MCC_FOLDER};
+static const char *const game_names[3] = {"halo2: the player's Halo 2", "halo3: the player's Halo 3",
+	"halo3odst: the player's Halo 3: ODST"};
+static const char *const game_titles[3] = {"Halo 2", "Halo 3", "Halo 3: ODST"};
 
 /* Halo 3's own levels by their files' names, its campaign's and its
 multiplayer maps': none is the name of a level of Halo 2, ODST, Reach or
@@ -61,6 +68,16 @@ static const char *const halo3_levels[] =
 	"snowbound.map", "spacecamp.map", "warehouse.map"
 };
 
+/* ODST's own levels by their files' names (the hub, its missions and its
+two cinematics): none is a level of Halo 2, Halo 3, Reach or Halo 4. Its
+shared.map reads as Halo 3's (the same header), so an ODST folder holds one
+of these, and a Halo 3 folder one of Halo 3's */
+static const char *const halo3odst_levels[] =
+{
+	"c100.map", "c200.map", "h100.map", "l200.map", "l300.map",
+	"sc100.map", "sc110.map", "sc120.map", "sc130.map", "sc140.map", "sc150.map"
+};
+
 static int has_file(const char *folder, const char *name)
 {
 	char on_disk[256];
@@ -68,16 +85,26 @@ static int has_file(const char *folder, const char *name)
 	return posix_find_entry_case_insensitive(folder, name, on_disk, sizeof(on_disk));
 }
 
-static int holds_halo3_level(const char *folder)
+static int holds_any(const char *folder, const char *const *names, size_t count)
 {
 	size_t index;
 
-	for (index = 0; index < sizeof(halo3_levels) / sizeof(*halo3_levels); index++)
+	for (index = 0; index < count; index++)
 	{
-		if (has_file(folder, halo3_levels[index]))
+		if (has_file(folder, names[index]))
 			return 1;
 	}
 	return 0;
+}
+
+static int holds_halo3_level(const char *folder)
+{
+	return holds_any(folder, halo3_levels, sizeof(halo3_levels) / sizeof(*halo3_levels));
+}
+
+static int holds_halo3odst_level(const char *folder)
+{
+	return holds_any(folder, halo3odst_levels, sizeof(halo3odst_levels) / sizeof(*halo3odst_levels));
 }
 
 static int is_folder(const char *path)
@@ -108,7 +135,8 @@ static int shared_map_kind(const char *folder)
 
 /* whether a folder holds the game's maps: its shared.map is that game's
 (Halo 2's from MCC or the Xbox; Halo 3's from MCC or the Xbox 360, with one
-of Halo 3's own levels beside it); why not in why (why_size bytes) */
+of Halo 3's own levels beside it; ODST's as Halo 3's, with one of ODST's
+own levels beside it); why not in why (why_size bytes) */
 static int holds_maps(int game, const char *folder, char *why, size_t why_size)
 {
 	int kind, ok;
@@ -134,6 +162,11 @@ static int holds_maps(int game, const char *folder, char *why, size_t why_size)
 	if (game == 1 && !holds_halo3_level(folder))
 	{
 		snprintf(why, why_size, "none of Halo 3's own levels");
+		return 0;
+	}
+	if (game == 2 && !holds_halo3odst_level(folder))
+	{
+		snprintf(why, why_size, "none of ODST's own levels");
 		return 0;
 	}
 	return 1;
@@ -278,7 +311,7 @@ const char *halo2_files_missing(void)
 
 const char *halo3_files_missing(void)
 {
-	return missing_from(1);
+	return missing_from(halo3odst_files_picked() ? 2 : 1);
 }
 
 int halo2_files_folder(char *path, unsigned long size)
@@ -291,9 +324,28 @@ int halo2_files_local(void)
 	return local_of(0);
 }
 
+/* whether ODST's id is the mode picked (game.pack_menus, --mode, HALO_PACK_MENUS) */
+int halo3odst_files_picked(void)
+{
+	const char *pack = config_string("game.pack_menus");
+
+	return pack && (!strcasecmp(pack, HALO3ODST_FILES_MODE_ID) || !strcasecmp(pack, HALO3ODST_FILES_FOLDER));
+}
+
+/* (with ODST's id picked, Halo 3 mode's folder is ODST's) */
 int halo3_files_folder(char *path, unsigned long size)
 {
-	return folder_of(1, path, size);
+	return folder_of(halo3odst_files_picked() ? 2 : 1, path, size);
+}
+
+int halo3odst_files_folder(char *path, unsigned long size)
+{
+	return folder_of(2, path, size);
+}
+
+const char *halo3odst_files_missing(void)
+{
+	return missing_from(2);
 }
 
 int halo2_files_mcc_install(char *path, unsigned long size)
@@ -358,9 +410,11 @@ int halo2_files_kit_source(void)
 	return 0;
 }
 
+/* (with ODST's id picked, never: Halo 3 mode's maps_halo3 paths are then
+always given ODST's folder, the data root's maps_halo3odst or MCC's) */
 int halo3_files_local(void)
 {
-	return local_of(1);
+	return halo3odst_files_picked() ? 0 : local_of(1);
 }
 
 #else
@@ -407,6 +461,23 @@ const char *halo2_files_missing(void)
 }
 
 const char *halo3_files_missing(void)
+{
+	return "";
+}
+
+int halo3odst_files_picked(void)
+{
+	return 0;
+}
+
+int halo3odst_files_folder(char *path, unsigned long size)
+{
+	(void)path;
+	(void)size;
+	return 0;
+}
+
+const char *halo3odst_files_missing(void)
 {
 	return "";
 }
