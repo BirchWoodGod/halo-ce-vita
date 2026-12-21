@@ -841,10 +841,10 @@ pixel32 real_a_rgb_color_to_pixel32(
 
 #ifndef HALO_XBOX_CONSOLE
 	result = (pixel32)(
-		((long)__builtin_rint((double)color->blue * scale) & 0xff) |
-		(((long)__builtin_rint((double)color->green * scale) & 0xff) << 8) |
-		(((long)__builtin_rint((double)color->red * scale) & 0xff) << 16) |
-		((long)__builtin_rint((double)alpha * scale) << 24));
+		(rint_to_long((double)color->blue * scale) & 0xff) |
+		((rint_to_long((double)color->green * scale) & 0xff) << 8) |
+		((rint_to_long((double)color->red * scale) & 0xff) << 16) |
+		(rint_to_long((double)alpha * scale) << 24));
 #else
 	__asm
 	{

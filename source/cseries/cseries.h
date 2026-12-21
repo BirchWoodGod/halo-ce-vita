@@ -381,6 +381,25 @@ extern const union real_rgb_color *global_real_rgb_violet;
 
 /* ---------- public code */
 
+/* port: (long)rint(value), FISTP's rounding. VCVTR rounds by the same control
+word as rint, in one instruction, on the Vita (VFP), where rint is
+a call (eight for each colour packed); out of a long's range both give the
+nearest long */
+#ifdef HALO_VITA
+static __inline__ long rint_to_long(double value)
+{
+	float rounded;
+	long result;
+
+	__asm__("vcvtr.s32.f64 %0, %P1" : "=t"(rounded) : "w"(value));
+	__builtin_memcpy(&result, &rounded, sizeof(result));
+
+	return result;
+}
+#else
+#define rint_to_long(value) ((long)__builtin_rint(value))
+#endif
+
 __inline long fast_ftol(
 	real value)
 {
@@ -388,7 +407,7 @@ __inline long fast_ftol(
 
 #ifndef HALO_XBOX_CONSOLE
 	/* FISTP: round to nearest under the default control word */
-	result = (long)__builtin_rint((double)value);
+	result = rint_to_long((double)value);
 #else
 	__asm
 	{
