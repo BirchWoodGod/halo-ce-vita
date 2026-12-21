@@ -7030,6 +7030,13 @@ static unsigned long bg_reset_flags(void)
 	unsigned long flags = present != PLATFORM_PRESENT_IMMEDIATE ? BGFX_RESET_VSYNC : BGFX_RESET_NONE;
 	long value = config_integer("display.anisotropic_filtering");
 
+	/* (as the OpenGL path's forced_anisotropy: a mode's own default when the
+	setting is not chosen - Halo 3 mode's 16 - and Halo 2 mode's floor while
+	a level's full-size textures are in, h2_texture_sidecar.c's 8. Without
+	them bgfx drew the ground seen at a slant from its smallest levels) */
+	if (!value && halo_anisotropy_default && !config_chosen("display.anisotropic_filtering"))
+		value = halo_anisotropy_default;
+	value = HALO2_ANISOTROPY_FLOOR(value);
 	bgfx_vsync_relaxed = present == PLATFORM_PRESENT_ADAPTIVE;
 	/* (bg_d3d11: set before bgfx_init, whose flags these are first) */
 	if (present == PLATFORM_PRESENT_ADAPTIVE && bg_d3d11)
