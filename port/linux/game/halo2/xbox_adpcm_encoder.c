@@ -16,82 +16,15 @@ their sound's.
 */
 
 #include "xbox_adpcm_encoder.h"
+#include "../content_audio.h"
 
 #include <string.h>
 
-/* ---------- IMA ADPCM */
+/* ---------- IMA ADPCM
 
-static const short ima_step_table[89] =
-{
-	7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
-	50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230,
-	253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963,
-	1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327,
-	3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442,
-	11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794,
-	32767,
-};
-
-static const signed char ima_index_table[16] =
-{
-	-1, -1, -1, -1, 2, 4, 6, 8,
-	-1, -1, -1, -1, 2, 4, 6, 8,
-};
-
-/* the nibble that brings the decoder nearest `target` from `*predictor` at
-step index `*index`, and the decoder's state after it (dsound_sdl.c,
-ima_expand_fast: the same arithmetic) */
-static int ima_encode(int target, int *predictor, int *index)
-{
-	int step = ima_step_table[*index];
-	int difference = target - *predictor;
-	int nibble = 0;
-	int decoded;
-	int next;
-
-	if (difference < 0)
-	{
-		nibble = 8;
-		difference = -difference;
-	}
-	if (difference >= step)
-	{
-		nibble |= 4;
-		difference -= step;
-	}
-	if (difference >= step >> 1)
-	{
-		nibble |= 2;
-		difference -= step >> 1;
-	}
-	if (difference >= step >> 2)
-	{
-		nibble |= 1;
-	}
-
-	decoded = step >> 3;
-	if (nibble & 1)
-		decoded += step >> 2;
-	if (nibble & 2)
-		decoded += step >> 1;
-	if (nibble & 4)
-		decoded += step;
-	if (nibble & 8)
-		decoded = -decoded;
-	decoded += *predictor;
-	if (decoded > 32767)
-		decoded = 32767;
-	if (decoded < -32768)
-		decoded = -32768;
-	next = *index + ima_index_table[nibble];
-	if (next < 0)
-		next = 0;
-	if (next > 88)
-		next = 88;
-	*predictor = decoded;
-	*index = next;
-	return nibble;
-}
+(the step, its tables, the quantizer, the block coder and the block decoder
+are content_audio.c's, shared with MCC's Halo 1 sounds: the same arithmetic
+as the decoder's, dsound_sdl.c) */
 
 /* ---------- blocks */
 
@@ -108,7 +41,7 @@ static void block_warm(struct xbox_adpcm_encoder *encoder)
 		int sample;
 
 		for (sample = 1; sample < XBOX_ADPCM_BLOCK_SAMPLES; sample++)
-			ima_encode(encoder->block[sample][channel], &predictor, &index);
+			content_ima_quantize(encoder->block[sample][channel], &predictor, &index);
 		encoder->step_index[channel] = index;
 	}
 	encoder->block_frames = 0;
@@ -146,28 +79,7 @@ static void block_encode(struct xbox_adpcm_encoder *encoder)
 
 	data = encoder->output +
 		(encoder->sink ? encoder->staged_blocks : encoder->blocks_written) * encoder->block_bytes;
-	memset(data, 0, encoder->block_bytes);
-	for (channel = 0; channel < channels; channel++)
-	{
-		int predictor = encoder->block[0][channel];
-		int index = encoder->step_index[channel];
-		int sample;
-
-		data[channel * 4 + 0] = (uint8_t)(predictor & 0xff);
-		data[channel * 4 + 1] = (uint8_t)((predictor >> 8) & 0xff);
-		data[channel * 4 + 2] = (uint8_t)index;
-		data[channel * 4 + 3] = 0;
-		for (sample = 1; sample < XBOX_ADPCM_BLOCK_SAMPLES; sample++)
-		{
-			int nibble = ima_encode(encoder->block[sample][channel], &predictor, &index);
-			int group = (sample - 1) / 8;
-			int position = (sample - 1) % 8;
-			uint8_t *byte = data + 4 * channels + (group * channels + channel) * 4 + position / 2;
-
-			*byte |= (uint8_t)(position & 1 ? nibble << 4 : nibble);
-		}
-		encoder->step_index[channel] = index;
-	}
+	content_xbox_adpcm_encode(&encoder->block[0][0], XBOX_ADPCM_MAXIMUM_CHANNELS, channels, encoder->step_index, data);
 	encoder->blocks_written++;
 	encoder->block_frames = 0;
 	if (encoder->blocks_written >= encoder->output_blocks)
@@ -669,52 +581,5 @@ void xbox_adpcm_block_decode(
 	if (channels < 1 || channels > XBOX_ADPCM_MAXIMUM_CHANNELS)
 		return;
 	for (channel = 0; channel < channels; channel++)
-	{
-		uint8_t const *header = block + channel * 4;
-		int predictor = (short)(header[0] | (header[1] << 8));
-		int index = header[2] > 88 ? 88 : header[2];
-		int group;
-
-		frames[channel] = (short)predictor;
-		for (group = 0; group < 8; group++)
-		{
-			uint8_t const *nibbles = block + 4 * channels + (group * channels + channel) * 4;
-			int byte;
-
-			for (byte = 0; byte < 4; byte++)
-			{
-				int sample = group * 8 + byte * 2 + 1;
-				int nibble;
-
-				for (nibble = 0; nibble < 2 && sample + nibble < XBOX_ADPCM_BLOCK_SAMPLES; nibble++)
-				{
-					int code = nibble ? nibbles[byte] >> 4 : nibbles[byte] & 0xf;
-					int step = ima_step_table[index];
-					int difference = step >> 3;
-					int value;
-
-					if (code & 1)
-						difference += step >> 2;
-					if (code & 2)
-						difference += step >> 1;
-					if (code & 4)
-						difference += step;
-					if (code & 8)
-						difference = -difference;
-					value = predictor + difference;
-					if (value > 32767)
-						value = 32767;
-					if (value < -32768)
-						value = -32768;
-					predictor = value;
-					index += ima_index_table[code];
-					if (index < 0)
-						index = 0;
-					if (index > 88)
-						index = 88;
-					frames[(sample + nibble) * channels + channel] = (short)value;
-				}
-			}
-		}
-	}
+		content_xbox_adpcm_decode(block, channels, channel, frames + channel, channels);
 }
