@@ -261,6 +261,7 @@ port/linux/game/halo2/h2_menu_make.c                                modes/halo2 
 port/linux/game/halo2/h2_objanim.c                                  modes/halo2       halo2
 port/linux/game/halo2/h2_object_lighting.c                          modes/halo2       halo2
 port/linux/game/halo2/h2_object_sleep.c                             modes/halo2       halo2
+port/linux/game/halo2/h2_particle_draw.c                            modes/halo2       halo2
 port/linux/game/halo2/h2_particle_styles.c                          modes/halo2       halo2
 port/linux/game/halo2/h2_phantoms.c                                 modes/halo2       halo2
 port/linux/game/halo2/h2_plasma_shield.c                            modes/halo2       halo2

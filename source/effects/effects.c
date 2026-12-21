@@ -2061,7 +2061,7 @@ static void effect_generate_particles(
 					particles->scale_b_flags,
 					_effect_particle_distribution_radius_bit);
 
-				local_random_direction3d(&random_offset);
+				local_random_direction3d(&random_offset); HALO2(if ((unsigned long)particles->unused078[0]==H2_EFFECT_SHAPE_MARK && __extension__ ({ int h2_particle_rules(void); h2_particle_rules(); }) && h2_effect_emission_shape(particles->unused06a, &particles->runtime_direction, emission_radius, &random_offset)) { real_vector3d h2_offset= random_offset; /* port: a Halo 2 emitter's emission shape - a line, a disc, a ring - in place of the sphere (h2_particle_styles.h) */ matrix4x3_transform_vector(&instance->matrix, &h2_offset, &random_offset); emission_radius= 1.0f; })
 				matrix4x3_transform_vector(
 					&instance->matrix,
 					&particles->offset,
@@ -2553,7 +2553,7 @@ static void effect_update(
 					particles->count_upper_bound,
 					particles->scale_a_flags,
 					particles->scale_b_flags,
-					_effect_particle_count_bit);
+					_effect_particle_count_bit); HALO2(if ((unsigned long)particles->unused078[0]==H2_EFFECT_SHAPE_MARK && particles->unused078[1]!=0 && __extension__ ({ int h2_particle_rules(void); h2_particle_rules(); })) { real h2_chance; /* port: a Halo 2 emitter looped at under a particle a tick: this tick's one a chance of its rate */ csmemcpy(&h2_chance, &particles->unused078[1], sizeof(h2_chance)); if (real_local_random_range(0.0f, 1.0f)>=h2_chance) count= 0; })
 
 				effect->particle_counts[particle_index] = count;
 

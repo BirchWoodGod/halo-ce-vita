@@ -490,6 +490,8 @@ void h2_item_physics_trace(long object_index);
 #define h2_rules_level_fast() h2_rules_level()
 /* (h2_particle_styles.h's, for effects.c's moved code) */
 #define H2_EFFECT_SHAPE_MARK (('h' << 24) | ('2' << 16) | ('s' << 8) | 'h')
+/* (render_sprite.c's build_sprite flag for a Halo 2 particle, past the engine's own: h2_particle_draw.c) */
+#define H2_BUILD_SPRITE_TRUE_ASPECT_BIT 8
 #define H2_EFFECT_ACCELERATION_MARK (('h' << 24) | ('2' << 16) | ('a' << 8) | 'c')
 #define H2_EMISSION_SHAPE_SPRAYER 0
 #define H2_EMISSION_SHAPE_DISC 1
