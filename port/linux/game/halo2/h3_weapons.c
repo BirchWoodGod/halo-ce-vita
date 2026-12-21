@@ -2461,7 +2461,7 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 
 			if (!listed || !listed[0])
 			{
-				platform_log("h3 weapons: the globals list no grenade type %ld: the spike and firebomb grenades not made", k);
+				platform_log("h3 weapons: this map's globals list %ld grenade types: the spike and firebomb grenades are not in it, not made here", k);
 				break;
 			}
 			name = listed;
@@ -2632,6 +2632,57 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 	}
 }
 
+/* Halo 3's powerups a multiplayer map places (its equipment palette): each
+is this engine's powerup of the same effect - the blue one the active
+camouflage, the red one the overshield - wearing Halo 3's model, as the frag
+and plasma grenades wear theirs. The engine's powerup keeps its effect and
+its time. HALO_H3_POWERUPS=0: this engine's own look, as before. Halo 3's
+third powerup (the yellow one, a game type's custom traits) has no powerup
+here and is not made */
+static struct
+{
+	char const *h3;            /* Halo 3's equipment */
+	long kit;                  /* h2w_powerups' */
+} const h3w_powerups[] =
+{
+	{ "objects\\multi\\powerups\\powerup_blue\\powerup_blue", 0 },
+	{ "objects\\multi\\powerups\\powerup_red\\powerup_red", 1 },
+};
+#define H3W_POWERUP_COUNT ((long)(sizeof(h3w_powerups) / sizeof(h3w_powerups[0])))
+
+H2_ALIGN static void h3_weapons_powerups_gather(struct build *build, struct h3_cache *cache)
+{
+	long k;
+
+	if (!h3w_level.on || (getenv("HALO_H3_POWERUPS") && !atoi(getenv("HALO_H3_POWERUPS"))))
+		return;
+	for (k = 0; k < H3W_POWERUP_COUNT; k++)
+	{
+		long tag = h3_cache_find_tag(cache, 'eqip', h3w_powerups[k].h3);
+		struct h3_cache_tag t, hlmt;
+		struct h2w_model m;
+
+		if (tag == NONE || !h3w_level_names(h3w_powerups[k].h3))
+			continue;
+		if (!h3_cache_tag_get(cache, tag, &t) || !t.address ||
+			!h3_cache_tag_get(cache, h3_cache_reference(cache, t.address + H3W_WEAP_MODEL), &hlmt) || hlmt.group_tag != 'hlmt')
+		{
+			platform_log("h3 weapons: powerup %s: no model: the engine's own look stays", h3w_powerups[k].h3);
+			continue;
+		}
+		h2w_model_begin(&m);
+		if (h3w_model_add(build, &m, cache, h3_cache_reference(cache, hlmt.address), NULL, NULL) && h2w_model_finish(build, &m))
+		{
+			h2w.powerups[h3w_powerups[k].kit] = m;
+			h2w.powerup_scale[h3w_powerups[k].kit] = 0.0f;
+			h2w.powerup_sound[h3w_powerups[k].kit] = NONE;
+			platform_log("h3 weapons: powerup %s: Halo 3's model (%ld) on %s", h3w_powerups[k].h3, m.model, h2w_powerups[h3w_powerups[k].kit].ce);
+		}
+		else
+			platform_log("h3 weapons: powerup %s: its model could not be made: the engine's own look stays", h3w_powerups[k].h3);
+	}
+}
+
 /* (h3-gren1: h3_characters.c's AI grenade types) how many of Halo 3's
 third and fourth grenade types (spike, firebomb) this level made: an AI's
 type 2 + k is thrown as itself when k is under it */
@@ -2763,12 +2814,18 @@ H2_ALIGN static void h3_weapons_gather(struct build *build)
 		}
 		else if (w)
 		{
-			/* (the flamethrower and the turrets: no first-person set in the
-			maps - Halo 3 carries a turret in third person; M-B5's) */
-			platform_log("h3 weapons: %s not made (%s): the stand-in stays", h3w_kinds[i].h3,
-				w->first_person.model == NONE && w->world.model != NONE ?
-				"no first-person model or graph: Halo 3 carries it in third person, a turret - not made until the turrets are" :
-				"its models or animations could not be read");
+			/* (a weapon with its world model alone is one of two things: a
+			turret, which Halo 3 carries in third person and has no first-person
+			set anywhere, or a first-person weapon in a map that holds only what
+			its characters carry - the main menu's assault rifle and plasma
+			rifle, shown in the lobby's hands and never fired there) */
+			boolean world_only = w->first_person.model == NONE && w->world.model != NONE;
+			boolean turret = world_only && w->h3 && !strcmp(w->h3->class_name, "turret");
+
+			platform_log("h3 weapons: %s not made (%s)%s", h3w_kinds[i].h3,
+				turret ? "a turret, carried in third person: turret weapons are switched off" :
+				world_only ? "a first-person weapon whose first-person model and animations are not in this map: it holds its world model alone" :
+				"its models or animations could not be read", turret || !world_only ? ": the stand-in stays" : "");
 			h2w_graph_free(w->graph);
 			free(w->h3);
 			free(w);
@@ -2777,6 +2834,7 @@ H2_ALIGN static void h3_weapons_gather(struct build *build)
 			platform_log("h3 weapons: %s not found in %s", h3w_kinds[i].h3, h3_cache_name(cache));
 	}
 	h3_weapons_grenades_gather(build, cache);
+	h3_weapons_powerups_gather(build, cache);
 	h3w_model_kept_free();
 	if (cache != h3w_level.cache)
 		h3_cache_close(cache);

@@ -9720,6 +9720,7 @@ static void game_engine_verify_current_map(
 		_netgame_flag_oddball_ball_spawn,
 		1,
 		"NETGAME MAP FAILURE: missing oddball flag [team %d]");
+	HALO2(if (!__extension__ ({ extern boolean h3_level_direct_loaded(void) __attribute__((weak)); h3_level_direct_loaded && h3_level_direct_loaded(); })) /* port: Halo 3 has no Race game type, so its maps have no race track to miss (h3_level.c) */) {
 	netgame_flag_verify_team_exists(
 		_netgame_flag_race_track,
 		0,
@@ -9727,7 +9728,7 @@ static void game_engine_verify_current_map(
 	netgame_flag_verify_team_exists(
 		_netgame_flag_race_track,
 		1,
-		"NETGAME MAP FAILURE: missing race flag [team %d]");
+		"NETGAME MAP FAILURE: missing race flag [team %d]"); }
 
 	netgame_flag_verify_no_team_duplicates(
 		_netgame_flag_race_track,

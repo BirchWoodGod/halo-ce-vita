@@ -127,6 +127,12 @@ long h3_sandbox_vehicle(
 	struct h3_sandbox const *sandbox,
 	char const *h3_path);
 
+/* whether the engine's own item a Halo 3 item is placed as - the frag and
+plasma grenades, the two powerups - wears Halo 3's model on this level */
+boolean h3_sandbox_item_fitted(
+	struct h3_sandbox const *sandbox,
+	char const *h3_path);
+
 /* a Halo 3 multiplayer level's spike or firebomb grenade's equipment tag
 (index from the sandbox's first) by its Halo 3 equipment's path (or its
 last part: claymore_grenade, firebomb_grenade), NONE if none is made */

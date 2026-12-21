@@ -492,6 +492,25 @@ long h3_sandbox_grenade(struct h3_sandbox const *sandbox, char const *h3_path)
 	return NONE;
 }
 
+boolean h3_sandbox_item_fitted(struct h3_sandbox const *sandbox, char const *h3_path)
+{
+	long k;
+
+	if (!sandbox || !h3_path || !h3_path[0])
+		return FALSE;
+	for (k = 0; k < H2W_GRENADE_COUNT; k++)
+	{
+		if (!strcmp(h3_path, h2w_grenades[k].h2_model) && h2w.grenades[k].model != NONE && h3w_grenades_made)
+			return TRUE;
+	}
+	for (k = 0; k < H3W_POWERUP_COUNT; k++)
+	{
+		if (!strcmp(h3_path, h3w_powerups[k].h3) && h2w.powerups[h3w_powerups[k].kit].model != NONE)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 boolean h3_sandbox_friendly_start(struct h3_sandbox const *sandbox, float *start)
 {
 	return sandbox != NULL && h3c_friendly_start(start);

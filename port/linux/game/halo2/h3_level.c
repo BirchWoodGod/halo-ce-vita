@@ -24845,13 +24845,14 @@ struct netgame_key
 struct netgame
 {
 	boolean multiplayer;
-	long start_count, item_count, vehicle_count, left_out;
+	boolean menu;           /* the main menu's level: nobody plays on it */
+	long start_count, item_count, vehicle_count, left_out, equipment_count;
 	struct netgame_placement starts[NETGAME_MAXIMUM_STARTS];
 	/* the game types' flags (this engine's netgame flags: type, team -
 	a teleporter's channel), from Halo 3's multiplayer objects */
 	struct netgame_flag { float position[3]; float yaw; short type; short team; } flags[NETGAME_MAXIMUM_STARTS];
 	long flag_count;
-	short hill_count;
+	short hill_count, ball_count;
 	short start_team[NETGAME_MAXIMUM_STARTS];
 	struct netgame_placement items[NETGAME_MAXIMUM_ITEMS];
 	struct netgame_placement vehicles[NETGAME_MAXIMUM_ITEMS];
@@ -25161,6 +25162,11 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 					f->yaw = p.yaw;
 					f->type = flag_type;
 					f->team = flag_type == 0 ? (short)(team >= 0 && team < 8 ? team & 1 : 0) : team;
+					/* (a ball spawn: Halo 3's are neutral - team 8 on each -, and
+					this engine finds ball k's spawn by number, 0 and 1 at least:
+					numbered in the map's order) */
+					if (flag_type == 2)
+						f->team = ng->ball_count++;
 					if (flag_type == 0)
 						platform_log("h3 level: netgame: CTF flag of team %d (the placement's %d) at %.1f %.1f %.1f",
 							(int)f->team, (int)team, p.position[0], p.position[1], p.position[2]);
@@ -25284,6 +25290,13 @@ H3_ALIGN static void netgame_resolve(struct netgame *ng, struct h3_sandbox const
 			if (h3_sandbox_weapon(sandbox, ng->start_profile[i]) != NONE)
 				wanted = ng->start_profile[i];
 		}
+		/* (the main menu: nobody spawns there, and its map holds no
+		first-person weapons to start with) */
+		if (ng->menu)
+		{
+			ng->start_key[i] = NONE;
+			continue;
+		}
 		memset(&p, 0, sizeof(p));
 		p.stand_in = (short)h3_stand_in(wanted);
 		p.path = netgame_path(ng, wanted);
@@ -25305,6 +25318,15 @@ H3_ALIGN static void netgame_resolve(struct netgame *ng, struct h3_sandbox const
 			char const *path = p->path != NONE ? ng->paths[p->path] : "?";
 
 			p->key = netgame_key(ng, sandbox, p, kind != 0);
+			/* (equipment to carry and deploy is not an item collection: the
+			level's props make its pickup and what it deploys, h3_equipment.c) */
+			if (p->key == NONE && kind == 0 && h3_equipment_pickup_known(tag_short_name(path)))
+			{
+				platform_log("h3 level: netgame: Halo 3's %s at %.1f %.1f %.1f (equipment: picked up and deployed)", path, p->position[0],
+					p->position[1], p->position[2]);
+				ng->equipment_count++;
+				continue;
+			}
 			if (p->key == NONE)
 			{
 				ng->left_out++;
@@ -25314,15 +25336,21 @@ H3_ALIGN static void netgame_resolve(struct netgame *ng, struct h3_sandbox const
 			}
 			if (ng->keys[p->key].sandbox != NONE)
 				platform_log("h3 level: netgame: Halo 3's %s at %.1f %.1f %.1f", path, p->position[0], p->position[1], p->position[2]);
+			/* (a frag or plasma grenade, a powerup: this engine's own item
+			of the kind, the grenade wearing Halo 3's model and values, the
+			powerup its model) */
+			else if (kind == 0 && h3_sandbox_item_fitted(sandbox, path))
+				platform_log("h3 level: netgame: Halo 3's %s at %.1f %.1f %.1f (its %s on the engine's %s)", path, p->position[0],
+					p->position[1], p->position[2], strstr(path, "grenade") ? "model and values" : "model", h3_stand_ins[p->stand_in].ce);
 			else
-				platform_log("h3 level: netgame: STAND-IN %s -> %s at %.1f %.1f %.1f", path, h3_stand_ins[p->stand_in].ce, p->position[0],
-					p->position[1], p->position[2]);
+				platform_log("h3 level: netgame: STAND-IN %s -> %s at %.1f %.1f %.1f%s", path, h3_stand_ins[p->stand_in].ce, p->position[0],
+					p->position[1], p->position[2], ng->menu ? " (the main menu's scene: its map holds no first-person weapons, and nobody plays there)" : "");
 			list[kept++] = *p;
 		}
 		*count = kept;
 	}
-	platform_log("h3 level: netgame: %ld spawns, %ld items (%ld collections), %ld vehicles (%ld kinds), %ld placements left out",
-		ng->start_count, ng->item_count, ng->itmc_count, ng->vehicle_count, ng->vehicle_kinds, ng->left_out);
+	platform_log("h3 level: netgame: %ld spawns, %ld items (%ld collections), %ld equipment pickups, %ld vehicles (%ld kinds), %ld placements left out",
+		ng->start_count, ng->item_count, ng->itmc_count, ng->equipment_count, ng->vehicle_count, ng->vehicle_kinds, ng->left_out);
 }
 
 /* a key's tag id: the sandbox's tag's (from sandbox_first) or the kit's
@@ -27240,6 +27268,7 @@ part_things_done:
 	}
 	make_times.sandbox = vita_host_time_us() - phase;
 	phase = vita_host_time_us();
+	ng->menu = build->menu_level;
 	netgame_resolve(ng, sandbox);
 	HEAP_SAMPLE();
 part_sandbox_done:

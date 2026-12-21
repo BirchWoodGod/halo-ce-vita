@@ -807,6 +807,19 @@ short h3_equipment_gather(
 	return h3e.kind_count++;
 }
 
+boolean h3_equipment_pickup_known(
+	char const *pickup_name)
+{
+	short k;
+
+	for (k = 0; pickup_name && k < h3e.kind_count; k++)
+	{
+		if (!strcmp(h3e.kinds[k].pickup_name, pickup_name))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 boolean h3_equipment_deployed_collides(
 	short kind)
 {
@@ -1521,14 +1534,41 @@ static boolean h3e_animation_start(struct h3e_deployed *d, char const *name)
 	return TRUE;
 }
 
+/* how long the deployed object's animation still has to run. One that ended with nothing to
+follow it (the trip mine's and the radar jammer's: the engine's restart finds no animation,
+and the next read of it would halt) is stopped here, the object held as it stands */
+static short h3e_animation_time(struct h3e_deployed const *d)
+{
+	struct object_datum *object = object_try_and_get(d->object_index);
+	struct scenery_datum *scenery = (struct scenery_datum *)object;
+
+	if (!object || object->object.type != _object_type_scenery)
+		return 0;
+	if (TEST_FLAG(scenery->flags, 0))
+	{
+		long graph = object->object.animation.animation_graph_index;
+		short index = object->object.animation.state.index;
+
+		if (graph == NONE || index < 0 || index >= animation_graph_definition_get(graph)->animations.count)
+		{
+			scenery->flags &= ~FLAG(0);
+			return 0;
+		}
+	}
+	return scenery_get_animation_time(d->object_index);
+}
+
 static void h3e_animate(struct h3e_deployed *d)
 {
+	/* (every tick, whatever it plays: an idle that ends while the object still flies, too) */
+	short left = h3e_animation_time(d);
+
 	if (d->animation == H3E_ANIMATION_DONE)
 		return;
 	/* (round 16: the bubble's dome's collapse - h3_level.c's made "any:collapse" - played once, then held) */
 	if (d->animation == H3E_ANIMATION_COLLAPSE)
 	{
-		if (scenery_get_animation_time(d->object_index) <= 0)
+		if (left <= 0)
 			d->animation = H3E_ANIMATION_DONE;
 		return;
 	}
@@ -1544,7 +1584,7 @@ static void h3e_animate(struct h3e_deployed *d)
 		d->animation = h3e_animation_start(d, "any:deploy") ? H3E_ANIMATION_DEPLOY : H3E_ANIMATION_DONE;
 		return;
 	}
-	if ((d->animation == H3E_ANIMATION_DEPLOY || d->animation == H3E_ANIMATION_EMITTING) && scenery_get_animation_time(d->object_index) <= 0)
+	if ((d->animation == H3E_ANIMATION_DEPLOY || d->animation == H3E_ANIMATION_EMITTING) && left <= 0)
 	{
 		if (!h3e_working(d) || !h3e_animation_start(d, "any:emitting"))
 			d->animation = H3E_ANIMATION_DONE;
@@ -2370,6 +2410,13 @@ short h3_equipment_gather(
 	(void)pickup_tag;
 	*deployed_tag = NONE;
 	return NONE;
+}
+
+boolean h3_equipment_pickup_known(
+	char const *pickup_name)
+{
+	(void)pickup_name;
+	return FALSE;
 }
 
 boolean h3_equipment_deployed_collides(
