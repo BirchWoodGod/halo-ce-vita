@@ -4665,6 +4665,7 @@ void network_distributed_new_game(
 	distributed_shield_effects_sent = NONE;
 	distributed_shield_effects = 0;
 	distributed_shield_effects_heard = FALSE;
+	opence_wire_shield_look_new_game();
 	csmemset(distributed_unknown_kinds_seen, 0, sizeof(distributed_unknown_kinds_seen));
 	csmemset(distributed_vote_machines_told, 0, sizeof(distributed_vote_machines_told));
 	distributed_statistics_due = FALSE;
@@ -6284,6 +6285,31 @@ static void distributed_handle_message(
 			distributed_mcc_message(machine_index, &header, entries, size);
 		else
 			net_monitor_warning(_net_monitor_mcc, header.type, size);
+		return;
+	}
+	/* (OpenCE's shield look permission, 113, past this build's own kinds:
+	the host's, reliably, of exactly the size, not at the main menu's scene;
+	any other is dropped unread and unlogged. A host takes none) */
+	if (header.type == NETWORK_RULES_SHIELD_LOOK_KIND)
+	{
+		int allowed;
+#ifdef HALO_BIG_ENDIAN
+		byte look[NETWORK_RULES_SHIELD_LOOK_SIZE];
+
+		if (size == sizeof(look))
+		{
+			csmemcpy(look, message, sizeof(look));
+			distributed_wire_swap(look, 1, sizeof(message_header));
+			message = (word const *)look;
+		}
+#endif
+
+		if (machine_index == NONE && game_connection() == _game_connection_network_client && !main_menu_is_active() &&
+			network_rules_shield_look_read((byte const *)message, size, network_connection_last_read_was_unreliable(),
+				&allowed))
+		{
+			opence_wire_shield_look_heard(allowed);
+		}
 		return;
 	}
 	/* (a kind this build does not know: dropped before anything reads it) */

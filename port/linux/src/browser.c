@@ -55,8 +55,10 @@ with it under the lock.
 #ifdef HALO_DELTA_PEER_IDENTITY
 #include "identity.h"
 #include "networks_game.h"
-#include "titles.h"
 #endif
+/* (every build with the game list: the list's games are read by this copy's
+title with or without Delta Peer's identity) */
+#include "titles.h"
 
 #include <stdarg.h>
 #include <stdio.h>
