@@ -122,6 +122,22 @@ def main():
     check(case.written() == [], "nothing found: nothing written")
     case.finish()
 
+    # the wrong game's maps in the game's own folder: the reason said; then a
+    # disc image copied all the same
+    for version, words in ((7, "Halo PC's maps"), (609, "Halo Custom Edition's maps")):
+        case = Case(program, work, shots, f"wrong-{version}")
+        (case.data / "maps").mkdir(parents=True, exist_ok=True)
+        subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import vita_test_xiso as x; "
+                        "open(sys.argv[2], 'wb').write(x.fake_map('ui', int(sys.argv[3])))", str(ROOT / "tools"),
+                        str(case.data / "maps" / "ui.map"), str(version)], check=True)
+        result = case.run("wait:150,shot:missing,press:circle")
+        check(result.get("result") == "quit", f"{words} in the game's folder: the missing maps screen")
+        make_image(case.card / "halo.iso", "--fake")
+        result = case.run("wait:150,shot:choices,press:cross,waitlog:the maps copied,wait:300,press:cross")
+        check(result.get("result") == "own", f"{words} in the game's folder: a disc image's maps copied")
+        check("maps-old/ui.map" in case.written(), f"{words} in the game's folder: kept as maps-old")
+        case.finish()
+
     # Halo CE Vita's maps where they are: chosen, kept, then no screen
     case = Case(program, work, shots, "elsewhere")
     other = case.card / "haloce-vita" / "maps"

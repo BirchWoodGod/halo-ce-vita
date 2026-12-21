@@ -151,12 +151,14 @@ static void join(char *out, size_t size, const char *folder, const char *name)
 		"" : "/", name);
 }
 
-int setup_folder_has_xbox_maps(const char *folder)
+/* the cache version of folder/ui.map ("head", version, "foot"); 0 when it
+isn't there or isn't a map */
+static unsigned int ui_map_version(const char *folder)
 {
 	unsigned char header[0x800];
 	char path[600];
 	FILE *file;
-	int xbox = 0;
+	unsigned int version = 0;
 
 	join(path, sizeof(path), folder, "ui.map");
 	file = fopen(path, "rb");
@@ -164,11 +166,16 @@ int setup_folder_has_xbox_maps(const char *folder)
 		return 0;
 	if (fread(header, 1, sizeof(header), file) == sizeof(header))
 	{
-		xbox = !memcmp(header, "daeh", 4) && !memcmp(header + 0x7FC, "toof", 4) &&
-			(header[4] | header[5] << 8 | header[6] << 16 | (unsigned int)header[7] << 24) == 5;
+		if (!memcmp(header, "daeh", 4) && !memcmp(header + 0x7FC, "toof", 4))
+			version = header[4] | header[5] << 8 | header[6] << 16 | (unsigned int)header[7] << 24;
 	}
 	fclose(file);
-	return xbox;
+	return version;
+}
+
+int setup_folder_has_xbox_maps(const char *folder)
+{
+	return ui_map_version(folder) == 5;
 }
 
 static int file_exists(const char *folder, const char *name)
@@ -267,7 +274,13 @@ static void add_folder(struct flow *flow, const char *folder, const char *label)
 	snprintf(candidate->detail, sizeof(candidate->detail), "%s  -  nothing is copied", folder);
 	candidate->usable = setup_folder_has_xbox_maps(folder);
 	if (!candidate->usable)
-		snprintf(candidate->reason, sizeof(candidate->reason), "Its ui.map isn't the Xbox's.");
+	{
+		const unsigned int version = ui_map_version(folder);
+
+		snprintf(candidate->reason, sizeof(candidate->reason), "%s", version == 7 ?
+			"These are Halo PC's maps, not the Xbox's." : version == 609 ?
+			"These are Halo Custom Edition's maps, not the Xbox's." : "Its ui.map isn't the Xbox's.");
+	}
 	log_line(flow->system, "setup: maps folder %s%s", folder, candidate->usable ? "" : " (not the Xbox's maps)");
 }
 
@@ -350,6 +363,14 @@ static void scan(struct flow *flow)
 	}
 	for (index = 0; index < flow->places->image_folder_count; index++)
 		scan_images(flow, flow->places->image_folders[index]);
+	/* (the game's own maps folder is here only when its maps are no Xbox's:
+	last, for its reason) */
+	{
+		char own[600];
+
+		join(own, sizeof(own), flow->places->data_folder, "maps");
+		add_folder(flow, own, "Warthog's own maps");
+	}
 	for (index = 0; index < flow->count; index++)
 		flow->usable += flow->candidates[index].usable;
 	/* (the first that can be used, selected) */

@@ -41,7 +41,8 @@ The maps folder is "maps", or on a European disc with one per language
 ("maps_en", "maps_fr", ...) the one for the system's language, else
 English's, else the first. Every file in it, and in any folders inside it,
 is written to <destination>/maps.partial, which becomes <destination>/maps
-(in place of an empty maps folder) once all of them are there, so an
+(in place of an empty maps folder; one with another game's maps becomes
+maps-old) once all of them are there, so an
 interrupted copy never leaves maps/ui.map behind and the next start asks
 again.
 
@@ -726,6 +727,7 @@ int xiso_extract_maps_with(const char *image_path, const char *destination, int 
 	unsigned long long done = 0;
 	char partial[MAXIMUM_PATH], final[MAXIMUM_PATH], path[MAXIMUM_PATH * 2];
 	int result = 0;
+	int put;
 	int written = 0;
 	int index;
 
@@ -791,7 +793,22 @@ int xiso_extract_maps_with(const char *image_path, const char *destination, int 
 	}
 	/* (over an empty maps folder, as the first start's "make the folders"
 	leaves: sdl_platform.c) */
-	if (rename(partial, final) != 0 && (rmdir(final) != 0 || rename(partial, final) != 0))
+	put = rename(partial, final) == 0 || (rmdir(final) == 0 && rename(partial, final) == 0);
+	/* (over another game's maps, which the first start won't read: kept
+	beside them as maps-old, maps-old-2, ...) */
+	for (index = 1; !put && index < 10; index++)
+	{
+		snprintf(path, sizeof(path), index == 1 ? "%s-old" : "%s-old-%d", final, index);
+		if (posix_rename_directory(final, path) != 0)
+			continue;
+		put = rename(partial, final) == 0;
+		if (put)
+			platform_log("the maps folder that was there is now %s", path);
+		else
+			rename(path, final);
+		break;
+	}
+	if (!put)
 	{
 		fail(&image, "Could not create %s (move the maps folder there aside).", final);
 		goto done;

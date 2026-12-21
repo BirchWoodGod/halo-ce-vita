@@ -62,7 +62,7 @@ which files wait on which pull request.
 | `host/vita_ime.c`, `platform/vita_platform.c` | the system's keyboard (the IME dialog) for the game's text: the on-screen keyboard's (a profile's name, a map search), the menus' text fields (a game's name, a password), the Guide's search; the game's `HALO_CONSOLE_SYSTEM_KEYBOARD` asks for it (`console_system_keyboard_*`), and the game list's passwords take what it typed as keys |
 | `host/vita_clocks.c`, `vita_fourth_core.c`, `vita_cpu.c` | clocks, the fourth core, core load |
 | `platform/vita_platform.c` | the window and events the game asks of `sdl_platform.c` |
-| `setup/`, `host/vita_setup.c` | the first start's screens before the game (the game's `HALO_CONSOLE_SETUP_SCREENS` hooks): the maps found on the card, a disc image's maps copied in, the updater's screens; drawn by the processor into the display's own buffers, `tests/setup_test.c` and `tools/vita_setup_test.py` run them on Linux |
+| `setup/`, `host/vita_setup.c` | the first start's screens before the game (the game's `HALO_CONSOLE_SETUP_SCREENS` hooks): the maps found on the card, a disc image's maps copied in (another game's `maps` folder there is kept as `maps-old`), the updater's screens; drawn by the processor into the display's own buffers, `tests/setup_test.c` and `tools/vita_setup_test.py` run them on Linux |
 | `platform/vita_glue.c` | what the renderer asked of Halo CE Vita's game, answered for Chupathingy's |
 | `overrides/` | game files the Vita needs fixed, until upstream has them (README there) |
 
@@ -71,7 +71,9 @@ which files wait on which pull request.
 `HALO_MAPS_ROOT` (a maps folder elsewhere: no first start's screens),
 `HALO_SETUP_ONLY_OWN=1`, `HALO_SETUP_FREE_MB`, `HALO_SETUP_UPDATE_TEST=1`,
 `HALO_SETUP_PAD`, `HALO_SETUP_SHOTS=1` (the first start's tests:
-`host/vita_setup.c` says what each does), `HALO_HEARTBEAT_S` (a line every
+`host/vita_setup.c` says what each does), `HALO_IME_TEXT=word` (what an
+empty field's keyboard opens with, for Vita3K, whose keyboard box a script
+can't type in), `HALO_HEARTBEAT_S` (a line every
 n seconds: frames presented, free memory, the game's heap), `HALO_EVENTS`
 (those lines written at once to `events.txt`), `HALO_UDP_LOG=a.b.c.d:port`
 (the same as datagrams to a listener, with the file calls, for a run whose
@@ -122,4 +124,8 @@ application on the dev Vita 14 s after it started.
 - Not yet: movies, Custom Edition maps, an updater. Online Games, Link
   Profile and the Delta Guide are in the build but little tested online.
   Text chat has no keyboard yet (nothing opens it from the pad).
+- Programs come from `app0/shaders.pak`. One it lacks (OBJECT SHADOWS' on
+  b30, c10 and c40: the pack was made with them off) needs the system's own
+  compiler, `libshacccg.suprx`; without it what uses the program isn't drawn.
+- Select Map's search opens with Triangle; the screen doesn't say so.
 - "failed to change bitmap hardware format" lines in debug.txt at start.
