@@ -1266,9 +1266,11 @@ static char const h2_water_fragment_source[] =
 	"		vec2 cell = vec2(mod(h2u[8].w, h2u[8].y), floor(h2u[8].w / h2u[8].y));\n"
 	"		vec2 ftc = tc + 0.5;\n"
 	"		vec2 px = ftc * float(textureSize(tex0, 0).x) / h2u[8].y;\n"
-	"		vec2 ddx = dFdx(px), ddy = dFdy(px);\n"
-	"		float lodshort = 0.5 * log2(max(min(dot(ddx, ddx), dot(ddy, ddy)), 1.0));\n"
-	"		float lodlong = 0.5 * log2(max(max(dot(ddx, ddx), dot(ddy, ddy)), 1.0));\n"
+	/* (not ddx and ddy: HLSL's derivative functions, which SPIRV-Cross keeps the
+	names of for Direct3D, where a variable of that name fails the compile) */
+	"		vec2 px_dx = dFdx(px), px_dy = dFdy(px);\n"
+	"		float lodshort = 0.5 * log2(max(min(dot(px_dx, px_dx), dot(px_dy, px_dy)), 1.0));\n"
+	"		float lodlong = 0.5 * log2(max(max(dot(px_dx, px_dx), dot(px_dy, px_dy)), 1.0));\n"
 	"		float lod = clamp(lodshort + h2u[9].w, 0.0, 3.0);\n"
 	"		float edge = 0.5 * h2u[8].y / float(textureSize(tex0, 0).x);\n"
 	"		b = textureLod(tex0, (cell + clamp(fract(ftc), edge, 1.0 - edge)) / sheet, lod);\n"
@@ -1351,9 +1353,11 @@ static char const h2_water_fragment_source_cube[] =
 	"		vec2 cell = vec2(mod(h2u[8].w, h2u[8].y), floor(h2u[8].w / h2u[8].y));\n"
 	"		vec2 ftc = tc + 0.5;\n"
 	"		vec2 px = ftc * float(textureSize(tex0, 0).x) / h2u[8].y;\n"
-	"		vec2 ddx = dFdx(px), ddy = dFdy(px);\n"
-	"		float lodshort = 0.5 * log2(max(min(dot(ddx, ddx), dot(ddy, ddy)), 1.0));\n"
-	"		float lodlong = 0.5 * log2(max(max(dot(ddx, ddx), dot(ddy, ddy)), 1.0));\n"
+	/* (not ddx and ddy: HLSL's derivative functions, which SPIRV-Cross keeps the
+	names of for Direct3D, where a variable of that name fails the compile) */
+	"		vec2 px_dx = dFdx(px), px_dy = dFdy(px);\n"
+	"		float lodshort = 0.5 * log2(max(min(dot(px_dx, px_dx), dot(px_dy, px_dy)), 1.0));\n"
+	"		float lodlong = 0.5 * log2(max(max(dot(px_dx, px_dx), dot(px_dy, px_dy)), 1.0));\n"
 	"		float lod = clamp(lodshort + h2u[9].w, 0.0, 3.0);\n"
 	"		float edge = 0.5 * h2u[8].y / float(textureSize(tex0, 0).x);\n"
 	"		b = textureLod(tex0, (cell + clamp(fract(ftc), edge, 1.0 - edge)) / sheet, lod);\n"
