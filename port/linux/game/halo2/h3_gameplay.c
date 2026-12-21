@@ -3527,7 +3527,43 @@ long test_virtual_pad_game_tick(void)
 	return gp_tick_now;
 }
 
+/* ---------- a team game's starts */
+
+/* most of a Halo 3 map's respawn points are no team's. In a game whose teams
+have their own starts (CTF, Bomb) either team may use them, and one inside
+the team's own respawn zone goes before the rest: Halo 3's zones add far more
+to a point than anything else that weighs on it, so a team comes back in its
+base until enemies hold it. */
+#define NEUTRAL_START_OUTSIDE_ZONE 0.001f
+
+boolean h3_gameplay_neutral_start(struct player_starting_location const *location)
+{
+	return location->team_index == H3_NEUTRAL_TEAM && h3_level_direct_loaded();
+}
+
+real h3_gameplay_neutral_start_rating(struct player_starting_location const *location, long team_index)
+{
+	byte zones = ((byte const *)location)[H3_START_ZONES_OFFSET];
+
+	if (!h3_gameplay_neutral_start(location))
+		return 0.0f;
+	return VALID_INDEX(team_index, 2) && TEST_FLAG(zones, team_index) ? 1.0f : NEUTRAL_START_OUTSIDE_ZONE;
+}
+
 #else
+
+boolean h3_gameplay_neutral_start(struct player_starting_location const *location)
+{
+	(void)location;
+	return FALSE;
+}
+
+real h3_gameplay_neutral_start_rating(struct player_starting_location const *location, long team_index)
+{
+	(void)location;
+	(void)team_index;
+	return 0.0f;
+}
 
 void h3_gameplay_update(void)
 {

@@ -24851,6 +24851,7 @@ enum
 	NETGAME_MAXIMUM_PATHS = 192,
 	NETGAME_MAXIMUM_KEYS = 96,
 	NETGAME_PATH_SIZE = 128,
+	NETGAME_MAXIMUM_ZONES = 32,
 };
 
 /* a collection the level places: the sandbox's Halo 3 weapon or vehicle
@@ -24877,6 +24878,9 @@ struct netgame
 	long flag_count;
 	short hill_count, ball_count;
 	short start_team[NETGAME_MAXIMUM_STARTS];
+	/* (CTF's respawn zones: the starts inside are their team's first choice) */
+	struct netgame_zone { float position[3]; float radius, above, below; short team; } zones[NETGAME_MAXIMUM_ZONES];
+	long zone_count;
 	struct netgame_placement items[NETGAME_MAXIMUM_ITEMS];
 	struct netgame_placement vehicles[NETGAME_MAXIMUM_ITEMS];
 	long kit[H3_STAND_IN_COUNT];     /* the kit's tag index of each stand-in (NONE: not in the kit) */
@@ -24926,6 +24930,23 @@ H3_ALIGN static short h3_spawn_game_type(char const *path)
 	if (strstr(path, "koth_initial_spawn_point"))
 		return 4;
 	return NONE;
+}
+
+/* the teams (a bit each) whose CTF respawn zones a place is in */
+H3_ALIGN static unsigned char netgame_start_zones(struct netgame const *ng, float const position[3])
+{
+	unsigned char teams = 0;
+	long i;
+
+	for (i = 0; i < ng->zone_count; i++)
+	{
+		struct netgame_zone const *zone = &ng->zones[i];
+		float dx = position[0] - zone->position[0], dy = position[1] - zone->position[1], dz = position[2] - zone->position[2];
+
+		if (dx * dx + dy * dy <= zone->radius * zone->radius && dz <= zone->above && dz >= -zone->below)
+			teams |= (unsigned char)(1 << zone->team);
+	}
+	return teams;
 }
 
 /* a palette's path kept (once), its index; NONE if there is no room */
@@ -25156,8 +25177,29 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 				p.stand_in = h3_spawn_game_type(path);
 				if (p.stand_in != NONE && ng->start_count < NETGAME_MAXIMUM_STARTS)
 				{
-					ng->start_team[ng->start_count] = (short)(team >= 0 && team < 8 ? team & 1 : 0);
+					/* (most of a map's respawn points are no team's: Halo 3's
+					neutral team, any player's to use) */
+					ng->start_team[ng->start_count] = (short)(team >= 0 && team < H3_NEUTRAL_TEAM ? team & 1 : H3_NEUTRAL_TEAM);
 					ng->starts[ng->start_count++] = p;
+					continue;
+				}
+				/* CTF's respawn zones, by team: a cylinder at the placement
+				(its radius at +0x1C, heights above and below +0x24, +0x28) */
+				if (path && strstr(path, "\\multi\\ctf\\ctf_respawn_zone") && team >= 0 && team < H3_NEUTRAL_TEAM &&
+					ng->zone_count < NETGAME_MAXIMUM_ZONES)
+				{
+					struct netgame_zone *zone = &ng->zones[ng->zone_count];
+					float radius = readf(mp + 0x1C);
+
+					if (radius > 0.1f && radius < 500.0f)
+					{
+						memcpy(zone->position, p.position, sizeof(zone->position));
+						zone->radius = radius;
+						zone->above = readf(mp + 0x24);
+						zone->below = readf(mp + 0x28);
+						zone->team = team & 1;
+						ng->zone_count++;
+					}
 					continue;
 				}
 				/* CTF's flags 0, oddball's balls 2, teleporters' senders 6 and
@@ -25458,6 +25500,9 @@ H3_ALIGN static void netgame_write(struct region *tags, struct netgame const *ng
 		writef(o + 12, ng->starts[i].yaw);
 		write16(o + 0x10, ng->start_team[i]);
 		write16(o + 0x14, ng->starts[i].stand_in);
+		/* (this engine's unused bytes: the teams whose CTF respawn zones the
+		start is in, a bit each - h3_gameplay_spawn_rating reads them) */
+		o[H3_START_ZONES_OFFSET] = netgame_start_zones(ng, ng->starts[i].position);
 	}
 	/* the netgame flags (148 bytes: position, facing, type, team) */
 	{

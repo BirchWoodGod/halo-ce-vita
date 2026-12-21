@@ -3928,7 +3928,7 @@ static real default_starting_location_rate_function(
 		game_engine_test_flag(0) &&
 		player->team_index != starting_location->team_index)
 	{
-		rating = 0.0f;
+		rating = 0.0f; HALO2({ real h3_gameplay_neutral_start_rating(struct player_starting_location const *, long); /* port: a Halo 3 level's neutral starts serve either team (h3_gameplay.c) */ rating = h3_gameplay_neutral_start_rating(starting_location, player->team_index); })
 	}
 
 	if (rating > 0.0f)

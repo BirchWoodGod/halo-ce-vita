@@ -38,4 +38,16 @@ boolean h3_gameplay_test_command(char const *command);
 at most the scenario's first starting profile's; FALSE: as they are */
 boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma);
 
+/* a multiplayer level's starts (h3_level.c): Halo 3's neutral team, and the
+byte of a starting location that holds the teams (a bit each) whose CTF
+respawn zones it is in */
+#define H3_NEUTRAL_TEAM 8
+#define H3_START_ZONES_OFFSET 0x1C
+/* (game_engine.c, a game of team starts) the rating of a neutral start for a
+player's team; 0 where it is not one */
+struct player_starting_location;
+real h3_gameplay_neutral_start_rating(struct player_starting_location const *location, long team_index);
+/* whether a start is a Halo 3 level's neutral one */
+boolean h3_gameplay_neutral_start(struct player_starting_location const *location);
+
 #endif
