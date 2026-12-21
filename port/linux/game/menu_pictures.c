@@ -583,9 +583,12 @@ boolean menu_text_at(
 		(short)(align == UI_ALIGN_RIGHT ? 1 : align == UI_ALIGN_CENTER ? 2 : 0), FALSE, color, text);
 }
 
-float menu_text_width(
+/* where the text's characters start and end, from where it is drawn */
+static boolean menu_text_extent(
 	char const *font,
-	char const *text)
+	char const *text,
+	float *left,
+	float *right)
 {
 	long font_index = font ? tag_loaded(FONT_GROUP_TAG, font) : NONE;
 	real_argb_color white = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -593,7 +596,7 @@ float menu_text_width(
 	wchar_t wide[MENU_TEXT_LENGTH];
 
 	if (font_index == NONE || !text || !*text)
-		return 0.0f;
+		return FALSE;
 	menu_text_wide(text, wide, MENU_TEXT_LENGTH);
 	draw_string_set_draw_mode(font_index, NONE, 0, 0, &white);
 	menu_text_drawn.measuring = TRUE;
@@ -603,10 +606,30 @@ float menu_text_width(
 		&menu_text_drawn.large) || menu_text_drawn.right < menu_text_drawn.left)
 	{
 		menu_text_drawn.measuring = FALSE;
-		return 0.0f;
+		return FALSE;
 	}
 	menu_text_drawn.measuring = FALSE;
-	return menu_text_drawn.right - menu_text_drawn.left;
+	*left = menu_text_drawn.left;
+	*right = menu_text_drawn.right;
+	return TRUE;
+}
+
+float menu_text_width(
+	char const *font,
+	char const *text)
+{
+	float left, right;
+
+	return menu_text_extent(font, text, &left, &right) ? right - left : 0.0f;
+}
+
+float menu_text_end(
+	char const *font,
+	char const *text)
+{
+	float left, right;
+
+	return menu_text_extent(font, text, &left, &right) ? right : 0.0f;
 }
 
 /* ---------- a widget's pictures and text, as ui_widget.c draws them */

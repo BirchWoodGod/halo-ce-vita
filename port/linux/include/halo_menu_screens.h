@@ -267,6 +267,9 @@ without the high-res text) */
 boolean menu_text(char const *font, float x0, float y0, float x1, float y1, short justification, boolean wrap,
 	unsigned int color, char const *text);
 float menu_text_width(char const *font, char const *text);
+/* where the text's last character ends, from where menu_text starts it (its
+first character's own space before it counted, as menu_text_width doesn't) */
+float menu_text_end(char const *font, char const *text);
 /* the height of a line of the font's text (its lines' spacing) */
 float menu_text_line_height(char const *font);
 /* text in the menus' large font (ui\\large_ui) or small one, as a text widget
