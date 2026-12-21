@@ -202,6 +202,10 @@ struct vita_host_pad
 };
 
 void vita_host_pad_read(struct vita_host_pad *pad);
+/* a paired controller with a player of its own (input.paired_controllers
+"own", for split screen): player 1 to 3, the second to the fourth, as the
+last vita_host_pad_read found it; 0 if that player has none */
+int vita_host_player_pad_read(int player, struct vita_host_pad *pad);
 /* the front screen's fingers of the last vita_host_pad_read (the screen's
 pixels), for the menus' pointer; how many */
 struct vita_touch_contact;

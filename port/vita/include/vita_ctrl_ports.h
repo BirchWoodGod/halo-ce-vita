@@ -11,6 +11,10 @@ never fights the one being played. A paired pad's L1/R1 and L2/R2 are the
 Vita's L and R; its L3/R3 come through as VITA_BUTTON_L3/R3 (the Xbox
 sticks' clicks, vita_controls.c).
 
+Or, for split screen (own_first set), the ports from own_first on are kept
+out of that pad, each the controller of a player of its own: port own_first
+the second player's, the next the third's.
+
 The ctrl layer is a table of calls, faked by the desktop test
 (port/vita/tests/vita_ctrl_ports_test.c).
 */
@@ -68,12 +72,21 @@ struct vita_ctrl_ports
 	unsigned char live[VITA_CTRL_PORTS];
 	/* each stick's port (left, right) */
 	int stick_port[2];
+	/* the first port with a player of its own (0: none), and those ports'
+	last samples, for the players that have one */
+	int own_first;
+	struct vita_ctrl_sample own[VITA_CTRL_PORTS];
+	unsigned char own_have[VITA_CTRL_PORTS];
 };
 
 /* the ports' state merged: the Vita's own (port 0) always, the paired
 controllers' every frame while paired, asked for once a second */
 void vita_ctrl_ports_read(struct vita_ctrl_ports *ports, const struct vita_ctrl_layer *layer,
 	unsigned long long now_us, struct vita_ctrl_sample *merged);
+
+/* the controller of its own a player (1 to 3: the second to the fourth) had
+at the last read; 0 without one, and *sample then at rest */
+int vita_ctrl_ports_player(const struct vita_ctrl_ports *ports, int player, struct vita_ctrl_sample *sample);
 
 /* (the merge alone) samples[port] for the ports have[port] says answered;
 port 0 always has */

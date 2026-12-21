@@ -196,12 +196,52 @@ static void stick(unsigned char raw_x, unsigned char raw_y, int deadzone, int se
 }
 
 
+/* the sticks' settings, and the zones' and the Xbox buttons' (the panel's
+Controls tab): every player's */
+static int deadzone = -1, sensitivity, curve, invert;
+static struct vita_controls_config controls;
+
+static void pad_sticks(const struct vita_host_pad *pad, XINPUT_GAMEPAD *gamepad)
+{
+	stick(pad->lx, pad->ly, deadzone, 100, 0, 0, &gamepad->sThumbLX, &gamepad->sThumbLY);
+	stick(pad->rx, pad->ry, deadzone, sensitivity, curve, invert, &gamepad->sThumbRX, &gamepad->sThumbRY);
+}
+
+/* whether another player's controller is in the menus: the main menu's, or
+in a game that player's own pause menu (vita_menus_active is the first
+player's there) */
+unsigned char ui_widgets_active_for_local_player(short controller_index);
+int halo_main_menu_loaded(void);
+
+static int player_in_menus(int player)
+{
+	return ui_widgets_active_for_local_player((short)player) || (vita_menus_active && halo_main_menu_loaded());
+}
+
+/* a paired controller with a player of its own (player 1 to 3, the second to
+the fourth), read after the first player's: no touch zones, gyro or Guide; 0
+if that player has none */
+int vita_pad_player_state(int player, XINPUT_GAMEPAD *gamepad)
+{
+	/* (each one's crouch toggle) */
+	static struct vita_controls_state states[4];
+	struct vita_controls_output output;
+	struct vita_host_pad pad;
+	int index;
+
+	if (!vita_host_player_pad_read(player, &pad))
+		return 0;
+	vita_controls_map(&controls, &states[player], pad.buttons, 0, player_in_menus(player), &output);
+	gamepad->wButtons |= (WORD)output.digital;
+	for (index = 0; index < 8; index++)
+		gamepad->bAnalogButtons[index] = output.analog[index];
+	pad_sticks(&pad, gamepad);
+	return 1;
+}
+
 void vita_pad_state(XINPUT_GAMEPAD *gamepad)
 {
-	static int deadzone = -1, sensitivity, curve, invert;
-	/* the zones' and the Xbox buttons' settings (the panel's Controls tab), and the
-	crouch toggle's state */
-	static struct vita_controls_config controls;
+	/* the crouch toggle's state */
 	static struct vita_controls_state controls_state;
 	static unsigned long settings_seen;
 	struct vita_host_pad pad;
@@ -262,6 +302,5 @@ void vita_pad_state(XINPUT_GAMEPAD *gamepad)
 	gamepad->wButtons |= (WORD)output.digital;
 	for (index = 0; index < 8; index++)
 		gamepad->bAnalogButtons[index] = output.analog[index];
-	stick(pad.lx, pad.ly, deadzone, 100, 0, 0, &gamepad->sThumbLX, &gamepad->sThumbLY);
-	stick(pad.rx, pad.ry, deadzone, sensitivity, curve, invert, &gamepad->sThumbRX, &gamepad->sThumbRY);
+	pad_sticks(&pad, gamepad);
 }

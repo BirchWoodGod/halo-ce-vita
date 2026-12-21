@@ -942,6 +942,12 @@ static const struct config_setting config_settings[] =
 		"How much of the rear touch pad's edges a press must stay off to count,\n"
 		"so that the hands holding the Vita don't press its buttons: \"off\",\n"
 		"\"light\", \"normal\" or \"strong\"." },
+	{ "input.paired_controllers", _config_string, "\"first\"", "HALO_PAIRED_CONTROLLERS", _environment_value,
+		_platform_desktop,
+		"Who plays with a controller paired with the Vita: \"first\", the first\n"
+		"player, with the Vita's own buttons, or \"own\", a player of its own for\n"
+		"split screen and co-op: the first one Player 2's, the next Player 3's (on\n"
+		"a PS TV the first is Player 1's)." },
 	{ "input.gyro_aim", _config_string, "\"false\"", "HALO_GYRO_AIM", _environment_value, _platform_desktop,
 		"Aim by turning the Vita: \"true\" always, \"zoom\" only while zoomed in\n"
 		"with a scope, \"false\" never. Changes at once." },
@@ -5166,6 +5172,7 @@ static const struct
 	{ "input.touch_controls", { "on", "auto", "off", NULL }, "\"on\"" },
 #ifdef HALO_VITA_CONSOLE
 	{ "input.rear_touch_guard", { "off", "light", "normal", "strong", NULL }, "\"normal\"" },
+	{ "input.paired_controllers", { "first", "own", NULL }, "\"first\"" },
 	{ "input.gyro_aim", { "true", "zoom", "false", NULL }, "\"false\"" },
 #endif
 	{ "game.console_log", { "important", "all", "none", NULL }, "\"important\"" },

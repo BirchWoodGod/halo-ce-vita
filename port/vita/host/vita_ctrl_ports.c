@@ -38,26 +38,42 @@ static int stick_distance(unsigned char x, unsigned char y)
 	return dx > dy ? dx : dy;
 }
 
+/* a paired pad's buttons as the game sees them: its L1/R1 and L2/R2 the
+Vita's L and R, its L3/R3 kept (VITA_BUTTON_L3/R3) */
+static unsigned long paired_buttons(unsigned long buttons)
+{
+	buttons &= CTRL_GAME_BUTTONS;
+	if (buttons & VITA_CTRL_L1)
+		buttons |= CTRL_LTRIGGER;
+	if (buttons & VITA_CTRL_R1)
+		buttons |= CTRL_RTRIGGER;
+	return buttons & ~(VITA_CTRL_L1 | VITA_CTRL_R1);
+}
+
+int vita_ctrl_ports_player(const struct vita_ctrl_ports *ports, int player, struct vita_ctrl_sample *sample)
+{
+	int port = ports->own_first + player - 1;
+
+	sample->buttons = 0;
+	sample->lx = sample->ly = sample->rx = sample->ry = 128;
+	if (!ports->own_first || player < 1 || port >= VITA_CTRL_PORTS || !ports->own_have[port])
+		return 0;
+	*sample = ports->own[port];
+	sample->buttons = paired_buttons(sample->buttons);
+	return 1;
+}
+
 void vita_ctrl_ports_merge(struct vita_ctrl_ports *ports, const struct vita_ctrl_sample samples[VITA_CTRL_PORTS],
 	const unsigned char have[VITA_CTRL_PORTS], struct vita_ctrl_sample *merged)
 {
 	int port, stick;
 
-	/* the buttons: port 0's as they are; a paired pad's L1/R1 and L2/R2
-	the Vita's L and R, its L3/R3 kept (VITA_BUTTON_L3/R3) */
+	/* the buttons: port 0's as they are, and the paired pads' */
 	merged->buttons = samples[0].buttons;
 	for (port = 1; port < VITA_CTRL_PORTS; port++)
 	{
-		unsigned long buttons;
-
-		if (!have[port])
-			continue;
-		buttons = samples[port].buttons & CTRL_GAME_BUTTONS;
-		if (buttons & VITA_CTRL_L1)
-			buttons |= CTRL_LTRIGGER;
-		if (buttons & VITA_CTRL_R1)
-			buttons |= CTRL_RTRIGGER;
-		merged->buttons |= buttons & ~(VITA_CTRL_L1 | VITA_CTRL_R1);
+		if (have[port])
+			merged->buttons |= paired_buttons(samples[port].buttons);
 	}
 	/* each stick: the port's furthest beyond the deadzone, else the one
 	that last was (port 0 to begin with, and when that one goes away) */
@@ -166,6 +182,15 @@ void vita_ctrl_ports_read(struct vita_ctrl_ports *ports, const struct vita_ctrl_
 			samples[port].buttons = 0;
 			samples[port].lx = samples[port].ly = samples[port].rx = samples[port].ry = 128;
 		}
+	}
+	/* (the ports with players of their own: kept, and not merged) */
+	for (port = 1; port < VITA_CTRL_PORTS; port++)
+	{
+		ports->own_have[port] = ports->own_first && port >= ports->own_first && have[port];
+		if (!ports->own_have[port])
+			continue;
+		ports->own[port] = samples[port];
+		have[port] = 0;
 	}
 	vita_ctrl_ports_merge(ports, samples, have, merged);
 }

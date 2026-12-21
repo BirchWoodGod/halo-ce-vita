@@ -54,6 +54,10 @@ build count: 0.9.2 (build 1).
 - The Delta Guide (friends, party, settings) from the main menu, or with
   Select and D-pad down anywhere.
 - The system keyboard for text boxes: names, passwords and searches.
+- Split screen and co-op with controllers paired with the Vita: set PAIRED
+  CONTROLLERS to OWN PLAYER (Settings, Controls Setup, TOUCH AND GYRO), and
+  the first one is Player 2's. Otherwise a paired controller plays as
+  Player 1.
 - **Not yet:**
   - Online play through Delta: Online Games, Link Profile, friends and
     parties are in the build, but not tested enough to count on.

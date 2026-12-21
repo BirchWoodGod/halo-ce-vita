@@ -28,7 +28,8 @@ replaces one, as on every platform.
   (ce/...video_settings.xml) is written too.
 - Controls Setup's controller gets a second page under SHOW, TOUCH AND
   GYRO: the touch controls on or off (input.touch_controls), the rear touch
-  pad's guard (input.rear_touch_guard), gyro aim always, only on zoom or off
+  pad's guard (input.rear_touch_guard), whose the paired controllers are
+  (input.paired_controllers), gyro aim always, only on zoom or off
   (input.gyro_aim), its sensitivity and its vertical invert (port/vita/host/
   vita_input.c and vita_controls.c read them). It is the list's second view,
   the one the desktop's button rows are in (menu_functions.c's
@@ -81,6 +82,8 @@ VITA_CONTROLLER_ROWS = [
     ("REAR TOUCH GUARD:", "input.rear_touch_guard",
      [("OFF", "off"), ("LIGHT", "light"), ("NORMAL", "normal"), ("STRONG", "strong")],
      "Ignore the rear pad's edges, where your\nfingers rest while you hold the Vita.", None),
+    ("PAIRED CONTROLLERS:", "input.paired_controllers", [("PLAYER 1", "first"), ("OWN PLAYER", "own")],
+     "Play with one as Player 1, or give each\nto another player for split screen.", None),
     ("GYRO AIM:", "input.gyro_aim", port_settings.ON_OFF + [("ONLY ON ZOOM", "zoom")],
      "Turn the view by turning the Vita,\nalways, or only while zoomed in.", None, "vita_gyro_aim"),
     ("GYRO SENSITIVITY:", "input.gyro_sensitivity_horizontal", GYRO_SENSITIVITIES,

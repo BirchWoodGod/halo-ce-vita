@@ -2,9 +2,10 @@
 VITA_XINPUT.C
 
 The Xbox's controller on the Vita (XInput, in place of the game's
-xinput_sdl.c): one gamepad, the Vita itself, read through vita_pad.c (its
+xinput_sdl.c): the first player's gamepad, the Vita itself, read through vita_pad.c (its
 buttons, sticks, touch zones and gyroscope, with the controls Halo CE Vita
-had: host/vita_input.c, vita_controls.c). There is no keyboard or mouse.
+had: host/vita_input.c, vita_controls.c), and for split screen the paired
+controllers', on ports 1 to 3 (input.paired_controllers "own"). There is no keyboard or mouse.
 */
 
 #include "platform.h"
@@ -19,18 +20,22 @@ had: host/vita_input.c, vita_controls.c). There is no keyboard or mouse.
 
 /* (vita_pad.c) the Vita's pad as the Xbox's */
 void vita_pad_state(XINPUT_GAMEPAD *gamepad);
+int vita_pad_player_state(int player, XINPUT_GAMEPAD *gamepad);
 int vita_pad_gyro_look(short gamepad_index, float *yaw, float *pitch);
 
 XPP_DEVICE_TYPE XDEVICE_TYPE_GAMEPAD_TABLE;
 XPP_DEVICE_TYPE XDEVICE_TYPE_MEMORY_UNIT_TABLE;
 XPP_DEVICE_TYPE XDEVICE_TYPE_DEBUG_KEYBOARD_TABLE;
 
+#define GAMEPAD_PORTS 4
+
 static struct
 {
 	BOOL open;
 	DWORD packet;
-} gamepad;
-static BOOL gamepad_reported;
+} gamepads[GAMEPAD_PORTS];
+/* the gamepads the game was told of (a bit a port) */
+static DWORD gamepads_reported;
 
 /* ---------- the mouse's look and aim: the gyroscope's turns, as the
 desktop's mouse turns the view (player_control.c) */
@@ -126,12 +131,23 @@ BOOL WINAPI XGetDeviceChanges(PXPP_DEVICE_TYPE device_type, PDWORD insertions, P
 {
 	*insertions = 0;
 	*removals = 0;
-	if (device_type == XDEVICE_TYPE_GAMEPAD && !gamepad_reported)
+	if (device_type == XDEVICE_TYPE_GAMEPAD)
 	{
-		*insertions = 1;
-		gamepad_reported = TRUE;
+		DWORD connected = 1;
+		int player;
+
+		for (player = 1; player < GAMEPAD_PORTS; player++)
+		{
+			struct vita_host_pad pad;
+
+			if (vita_host_player_pad_read(player, &pad))
+				connected |= 1u << player;
+		}
+		*insertions = connected & ~gamepads_reported;
+		*removals = gamepads_reported & ~connected;
+		gamepads_reported = connected;
 	}
-	return *insertions != 0;
+	return *insertions || *removals;
 }
 
 HANDLE WINAPI XInputOpen(PXPP_DEVICE_TYPE device_type, DWORD port, DWORD slot,
@@ -139,10 +155,10 @@ HANDLE WINAPI XInputOpen(PXPP_DEVICE_TYPE device_type, DWORD port, DWORD slot,
 {
 	(void)slot;
 	(void)polling_parameters;
-	if (device_type == XDEVICE_TYPE_GAMEPAD && port == 0)
+	if (device_type == XDEVICE_TYPE_GAMEPAD && port < GAMEPAD_PORTS)
 	{
-		gamepad.open = TRUE;
-		return (HANDLE)&gamepad;
+		gamepads[port].open = TRUE;
+		return (HANDLE)&gamepads[port];
 	}
 	SetLastError(ERROR_DEVICE_NOT_CONNECTED);
 	return NULL;
@@ -150,8 +166,11 @@ HANDLE WINAPI XInputOpen(PXPP_DEVICE_TYPE device_type, DWORD port, DWORD slot,
 
 VOID WINAPI XInputClose(HANDLE device)
 {
-	if (device == (HANDLE)&gamepad)
-		gamepad.open = FALSE;
+	int port;
+
+	for (port = 0; port < GAMEPAD_PORTS; port++)
+		if (device == (HANDLE)&gamepads[port])
+			gamepads[port].open = FALSE;
 }
 
 #ifdef HALO_GAME_BROWSER
@@ -298,11 +317,27 @@ int platform_power_state(int *percent)
 
 DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 {
+	int port;
+
 	memset(state, 0, sizeof(*state));
-	if (device != (HANDLE)&gamepad || !gamepad.open)
+	for (port = 0; port < GAMEPAD_PORTS; port++)
+		if (device == (HANDLE)&gamepads[port])
+			break;
+	if (port == GAMEPAD_PORTS || !gamepads[port].open)
 		return ERROR_DEVICE_NOT_CONNECTED;
+	state->dwPacketNumber = ++gamepads[port].packet;
+	if (port)
+	{
+		/* (the system's keyboard is up: at rest, as the first player's) */
+		extern int vita_ime_active;
+
+		if (!vita_pad_player_state(port, &state->Gamepad))
+			return ERROR_DEVICE_NOT_CONNECTED;
+		if (vita_ime_active)
+			memset(&state->Gamepad, 0, sizeof(state->Gamepad));
+		return ERROR_SUCCESS;
+	}
 	platform_pump_events();
-	state->dwPacketNumber = ++gamepad.packet;
 	vita_pad_state(&state->Gamepad);
 	{
 		/* (the system's keyboard is up: it reads the pad itself; and once
