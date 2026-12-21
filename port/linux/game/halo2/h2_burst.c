@@ -15,6 +15,19 @@ battle rifle's 3 and 0.26 s). A weapon without them fires as before.
 The rounds still to come of a burst are kept in four bits of the trigger's
 flags (bits 16..19, which this engine's trigger flags never use); bit 20
 of trigger 0's marks a grenade press swallowed by a burst (round 4).
+
+The recovery after a burst or a single shot follows Halo 2's barrel (Kirk's
+Halo 2 decompilation, the weapon update): the barrel leaves its firing state
+the tick after its last round, waits its hard recovery and then its soft one
+(a fraction carried from one recovery to the next adds a tick to the hard
+part when it reaches one; the hard part is at least a tick), and fires
+again the tick after that (h2_recovery_ticks). With no soft part a new
+pull fires at the earliest floor(30 x recovery) + 2 ticks after the last
+round, one more when the carried fraction is due: the battle rifle's bursts
+13 or 14 ticks apart (0.26 s, 7.8 ticks; the retail game's 13-14 in xemu),
+the magnum's shots 5 apart (0.1 s); the carbine (0.14 s, soft 0.8) 7, the
+plasma pistol (0.05 s, all soft) 4. The carried fraction (tenths) is kept in bits 24..27 of the
+trigger's flags and the extra tick it owes in bit 21.
 */
 
 #include "cseries.h"
@@ -25,8 +38,11 @@ of trigger 0's marks a grenade press swallowed by a burst (round 4).
 
 #include "items/weapon_datum_flags.h"
 #include "units/units.h"
+#include "items/h2_weapon_fields.h"
 #include "h2_level_fast.h"
 #include "render_epoch.h" /* HALO_ENV_ONCE */
+
+#include <math.h>
 
 #define H2_ALIGN __attribute__((force_align_arg_pointer))
 
@@ -41,6 +57,9 @@ enum
 	full 9869; 70 = 13 + 57, the reload's own 57 measured alone in
 	br-reload-1/2/3) */
 	H2_BURST_RELOAD_WAIT_TICKS = 13,
+	H2_RECOVERY_OWED_BIT = 21,
+	H2_RECOVERY_CARRY_SHIFT = 24,
+	H2_RECOVERY_CARRY_MASK = 0xF,
 };
 
 void h2_burst_stop(long weapon_index, short trigger_index);
@@ -60,6 +79,61 @@ static struct weapon_trigger_definition *h2_burst_definition(long weapon_index, 
 static unsigned long h2_burst_left(struct weapon_trigger const *trigger)
 {
 	return (trigger->flags >> H2_BURST_LEFT_SHIFT) & H2_BURST_LEFT_MASK;
+}
+
+/* a single-shot Halo 2 weapon's fire recovery, seconds (0: none, or a
+weapon paced by its rounds a second): trigger 0 of a weapon whose barrel
+has no rate of its own */
+static real h2_recovery_single_time(long weapon_index, short trigger_index)
+{
+	struct h2_weapon_fields const *fields;
+
+	if (trigger_index != 0 || !h2_player_physics_level_fast())
+		return 0.0f;
+	fields = h2_weapon_fields_get(weapon_get(weapon_index)->definition_index);
+	if (!fields || fields->paced_by_rounds_per_second || fields->fire_recovery_time <= 0.0f)
+		return 0.0f;
+	return fields->fire_recovery_time;
+}
+
+/* the ticks from a burst's or shot's last round to the first round of the
+next pull, Halo 2's barrel: it sees the burst over the tick after its last
+round, then waits its hard recovery, floor((1 - soft) x 30 x recovery)
+ticks and the carried tick when it is owed (at least one tick), then its
+soft recovery, the rest of floor(30 x recovery), and fires the tick after.
+(HALO_H2_RECOVERY_OLD=1: the recovery's own ticks, as before) */
+static real h2_recovery_ticks(long weapon_index, struct weapon_trigger const *trigger, real recovery)
+{
+	struct h2_weapon_fields const *fields = h2_weapon_fields_get(weapon_get(weapon_index)->definition_index);
+	real soft = fields ? fields->fire_soft_recovery_fraction : 0.0f;
+	real total = recovery * TICKS_PER_SECOND;
+	long hard, rest;
+
+	if (HALO_ENV_ONCE("HALO_H2_RECOVERY_OLD"))
+		return total;
+	hard = (long)floorf((1.0f - soft) * total);
+	rest = (long)floorf(total) - hard;
+	hard += (long)((trigger->flags >> H2_RECOVERY_OWED_BIT) & 1);
+	return (real)(2 + MAX(hard, 1) + rest);
+}
+
+/* (the last round before a recovery) Halo 2's carried fraction: the
+recovery's part of a tick added, and a tick owed to this recovery once it
+reaches one */
+static void h2_recovery_carry(struct weapon_trigger *trigger, real recovery)
+{
+	real ticks = recovery * TICKS_PER_SECOND;
+	unsigned long carry = (trigger->flags >> H2_RECOVERY_CARRY_SHIFT) & H2_RECOVERY_CARRY_MASK;
+	unsigned long owed = 0;
+
+	carry += (unsigned long)floorf((ticks - floorf(ticks)) * 10.0f + 0.5f);
+	if (carry >= 10)
+	{
+		carry -= 10;
+		owed = 1;
+	}
+	trigger->flags &= ~(((unsigned long)H2_RECOVERY_CARRY_MASK << H2_RECOVERY_CARRY_SHIFT) | ((unsigned long)1 << H2_RECOVERY_OWED_BIT));
+	trigger->flags |= (carry << H2_RECOVERY_CARRY_SHIFT) | (owed << H2_RECOVERY_OWED_BIT);
 }
 
 /* the trigger's magazine has no round for a shot and rounds to reload from:
@@ -85,7 +159,17 @@ H2_ALIGN int h2_burst_can_fire(long weapon_index, short trigger_index, real requ
 	real since;
 
 	if (!definition)
-		return -1;
+	{
+		real recovery = h2_recovery_single_time(weapon_index, trigger_index);
+
+		if (recovery <= 0.0f)
+			return -1;
+		trigger = &weapon_get(weapon_index)->weapon.triggers[trigger_index];
+		since = (real)trigger->idle_ticks + 1.0f;
+		if (latched && !released)
+			return FALSE;
+		return since >= required_ticks && since >= h2_recovery_ticks(weapon_index, trigger, recovery);
+	}
 	trigger = &weapon_get(weapon_index)->weapon.triggers[trigger_index];
 	since = (real)trigger->idle_ticks + 1.0f;
 	/* (round 4: an emptied magazine waiting for its reload is not fired dry
@@ -97,7 +181,7 @@ H2_ALIGN int h2_burst_can_fire(long weapon_index, short trigger_index, real requ
 		return since >= required_ticks;
 	if (latched && !released)
 		return FALSE;
-	return since >= required_ticks && since >= definition->burst_recovery_time * TICKS_PER_SECOND;
+	return since >= required_ticks && since >= h2_recovery_ticks(weapon_index, trigger, definition->burst_recovery_time);
 }
 
 /* (the idle trigger, every tick, before the trigger is read) a burst under
@@ -151,11 +235,20 @@ H2_ALIGN void h2_burst_fired(long weapon_index, short trigger_index)
 	unsigned long left;
 
 	if (!definition)
+	{
+		real recovery = h2_recovery_single_time(weapon_index, trigger_index);
+
+		if (recovery > 0.0f)
+			h2_recovery_carry(&weapon_get(weapon_index)->weapon.triggers[trigger_index], recovery);
 		return;
+	}
 	trigger = &weapon_get(weapon_index)->weapon.triggers[trigger_index];
 	left = h2_burst_left(trigger);
 	left = left ? left - 1 : (unsigned long)MIN(definition->burst_shots, H2_BURST_LEFT_MASK + 1) - 1;
 	trigger->flags = (trigger->flags & ~((unsigned long)H2_BURST_LEFT_MASK << H2_BURST_LEFT_SHIFT)) | (left << H2_BURST_LEFT_SHIFT);
+	/* (the burst's last round: its recovery's carried tick) */
+	if (!left)
+		h2_recovery_carry(trigger, definition->burst_recovery_time);
 }
 
 /* (weapon_trigger_fire, a shot that failed; h2_burst_continues: a burst
@@ -242,4 +335,23 @@ H2_ALIGN boolean h2_burst_holds_grenade(long unit_index, boolean pressed)
 	if (h2_burst_left(trigger))
 		trigger->flags |= held;
 	return (trigger->flags & held) != 0;
+}
+
+/* (weapons.c, the heat lost this tick) Halo 2's weapon loses its heat at its
+overheated rate while overheated (weap @168, where it has one: the plasma
+rifle's and the Sentinel Beam's 0.35 a second against their 0.85), its
+heat loss a second otherwise (Kirk's Halo 2 decompilation, the weapon
+update); HALO_H2_OVERHEAT_LOSS_OLD=1: always the heat loss a second */
+H2_ALIGN real h2_weapon_heat_loss(long weapon_index, real heat_loss)
+{
+	struct weapon_datum *weapon;
+	struct h2_weapon_fields const *fields;
+
+	if (!h2_player_physics_level_fast() || HALO_ENV_ONCE("HALO_H2_OVERHEAT_LOSS_OLD"))
+		return heat_loss;
+	weapon = weapon_get(weapon_index);
+	if (!TEST_FLAG(weapon->weapon.flags, _weapon_overheated_bit))
+		return heat_loss;
+	fields = h2_weapon_fields_get(weapon->definition_index);
+	return fields && fields->overheated_heat_loss > 0.0f ? fields->overheated_heat_loss / TICKS_PER_SECOND : heat_loss;
 }

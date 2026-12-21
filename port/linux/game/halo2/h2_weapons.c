@@ -409,7 +409,9 @@ struct h2w_weapon
 	its most while held, and its fall, in seconds - the plasma rifle's spin) */
 	float rate_times[2];
 	short burst_shots;
-	float burst_recovery;
+	/* (the barrel's @20 and @24: its fire recovery, seconds, and the soft
+	part of it - the carbine's 0.8, the plasma pistol's all of it) */
+	float burst_recovery, soft_recovery_fraction;
 	unsigned long barrel_flags;
 	/* its trigger's primary barrel (the trigger's @8: the carbine's the
 	second - its first, two shots a pull, a stand-by the trigger never
@@ -4943,6 +4945,7 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 		w->rate_times[1] = h2w_read_real(cache, block + 0x10);
 		w->burst_shots = h2w_read_short(cache, block + 0x1C);
 		w->burst_recovery = h2w_read_real(cache, block + 0x20);
+		w->soft_recovery_fraction = h2w_read_real(cache, block + 0x24);
 		w->error_angle[0] = h2w_read_real(cache, block + 0x74);
 		w->error_angle[1] = h2w_read_real(cache, block + 0x78);
 		w->error_times[0] = h2w_read_real(cache, block + 0x38);
@@ -7724,6 +7727,7 @@ H2_ALIGN static void h2w_fields_fill(struct h2_weapon_fields *f, struct h2w_weap
 	f->recoil_fall = h2w_per_tick(w->recoil_times[1]);
 	f->recoil_function = w->recoil_function;
 	f->fire_recovery_time = w->burst_recovery > 0.0f ? w->burst_recovery : 0.0f;
+	f->fire_soft_recovery_fraction = w->soft_recovery_fraction > 0.0f && w->soft_recovery_fraction <= 1.0f ? w->soft_recovery_fraction : 0.0f;
 	/* (a single-shot weapon's rate was made from its recovery, h2w's "no rate, the shot's recovery its time") */
 	f->paced_by_rounds_per_second = w->rounds_per_second > 0.0f &&
 		!(w->burst_recovery > 0.0f && fabsf(w->rounds_per_second * w->burst_recovery - 1.0f) < 0.01f);
