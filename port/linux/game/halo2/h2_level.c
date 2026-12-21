@@ -384,6 +384,9 @@ struct shader
 	short plasma_kind;          /* _plasma_kind_alpha (three maps) or _plasma_kind_mask_offset (four) */
 	long plasma_bitmap[4];
 	float plasma_colours[3][3], plasma_scroll[2][2], plasma_fade_bias;
+	/* (plasma_alpha's vertex constants: each map's u and v repeats, and the
+	brightness facing the camera and edge on) */
+	float plasma_map_scale[3][2], plasma_brightness[2];
 	/* (the shader's live functions, Halo 2's animation properties: the
 	colours' - plasma_alpha's medium, wide, sharp; plasma_mask_offset's
 	tint, glow - and plasma_mask_offset's two factors, evaluated a frame by
@@ -4663,6 +4666,31 @@ H2_ALIGN static boolean plasma_pass_fill(struct build *build, long shader_tag, u
 	for (k = 0; k < 3; k++)
 		s->plasma_bitmap[k] = made[k];
 	s->plasma_bitmap[3] = NONE;
+	/* (its vertex constants, 16 bytes each: a pair a map, its u repeats the
+	first's x, its v repeats the second's y; then the brightness facing and
+	edge on, in w. Midship's grav_bridge, the cone over its lift: its clouds
+	1 x 0.4 and 0.75 x 0.2, drawn out along it; its grav_beam, Lockout's and
+	Coagulation's grav_lift, the teleporters: 0 facing, 1 edge on) */
+	{
+		long count;
+		unsigned long constants;
+		boolean have = h2_cache_block(cache, definitions + 0x14, 16, &count, &constants) && count >= 8 &&
+			!getenv("HALO_H2_PLASMA_UNSCALED");
+
+		for (k = 0; k < 3; k++)
+		{
+			unsigned char const *u = have ? h2_cache_at(cache, constants + 32 * k, 32) : NULL;
+
+			s->plasma_map_scale[k][0] = u && readf(u) != 0.0f ? readf(u) : 1.0f;
+			s->plasma_map_scale[k][1] = u && readf(u + 20) != 0.0f ? readf(u + 20) : 1.0f;
+		}
+		for (k = 0; k < 2; k++)
+		{
+			unsigned char const *b = have ? h2_cache_at(cache, constants + 96 + 16 * k, 16) : NULL;
+
+			s->plasma_brightness[k] = b ? readf(b + 12) : 1.0f;
+		}
+	}
 	s->plasma_kind = _plasma_kind_alpha;
 	s->plasma_pass = TRUE;
 	platform_log("h2 level: plasma pass %s: medium %02x%02x%02x wide %02x%02x%02x sharp %02x%02x%02x fade %.2f, %d colour functions (%d %d %d), "
@@ -15183,10 +15211,11 @@ and functions are kept in the maps' padding, each map k (220 bytes):
   the tint, 3 the glow), 16..28 the colour its function ends at, 28..40 the
   one it passes through (three colours), 40 the function's shape (short,
   0 none), 42 its colour count (short), 0x30 its period, 0x34 its rate;
-  map 0: 0x38 fade_bias, 0x3C the perpendicular brightness (1: the
+  map 0: 0x38 fade_bias, 0x3C the brightness facing the camera (1: the
   template's default), 0x40 the kind (0 alpha, 1 mask offset), 0x44..0x54
   factor1's low, high, shape, period; map 1: 0x38 factor1's rate,
-  0x3C..0x50 factor2's low, high, shape, period, rate, 0x50 the brightness.
+  0x3C..0x50 factor2's low, high, shape, period, rate, 0x50 the brightness
+  (plasma_alpha: one more than the brightness edge on; 0 none).
 Without the program the maps multiply: a dim glow */
 H2_ALIGN static void plasma_shader_write(struct region *r, unsigned long root, unsigned long const *ids, struct shader const *s, boolean two_sided)
 {
@@ -15225,8 +15254,8 @@ H2_ALIGN static void plasma_shader_write(struct region *r, unsigned long root, u
 		writef(o + 0x34, f->rate);
 		write16(o + 0x2C, 2);   /* colour: times the next map's */
 		write16(o + 0x2E, 2);
-		writef(o + 0x54, 1.0f);
-		writef(o + 0x58, 1.0f);
+		writef(o + 0x54, s->plasma_kind == _plasma_kind_alpha ? s->plasma_map_scale[k][0] : 1.0f);
+		writef(o + 0x58, s->plasma_kind == _plasma_kind_alpha ? s->plasma_map_scale[k][1] : 1.0f);
 		writef(o + 0xA8, 1.0f);
 		writef(o + 0xB0, 1.0f);
 		writef(o + 0xB8, 1.0f);
@@ -15253,7 +15282,7 @@ H2_ALIGN static void plasma_shader_write(struct region *r, unsigned long root, u
 		unsigned char *o = region_at(r, maps);
 
 		writef(o + 0x38, s->plasma_kind == _plasma_kind_mask_offset ? 0.0f : s->plasma_fade_bias);
-		writef(o + 0x3C, 1.0f);
+		writef(o + 0x3C, s->plasma_kind == _plasma_kind_alpha ? s->plasma_brightness[0] : 1.0f);
 		writef(o + 0x40, (float)s->plasma_kind);
 		writef(o + 0x44, s->plasma_factor[0].low);
 		writef(o + 0x48, s->plasma_factor[0].high);
@@ -15266,7 +15295,7 @@ H2_ALIGN static void plasma_shader_write(struct region *r, unsigned long root, u
 		writef(o + 0x44, (float)s->plasma_factor[1].shape);
 		writef(o + 0x48, s->plasma_factor[1].period);
 		writef(o + 0x4C, s->plasma_factor[1].rate);
-		writef(o + 0x50, s->plasma_kind == _plasma_kind_mask_offset ? s->plasma_fade_bias : 0.0f);
+		writef(o + 0x50, s->plasma_kind == _plasma_kind_mask_offset ? s->plasma_fade_bias : 1.0f + s->plasma_brightness[1]);
 	}
 }
 

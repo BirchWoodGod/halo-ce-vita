@@ -53,6 +53,7 @@ line every 300 ticks with what the rule decided.
 #include "scenario/scenario.h"
 #include "structures/structures.h"
 #include "tag_files/tag_groups.h"
+#include "h2_particle_styles.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -64,6 +65,7 @@ void platform_log(char const *format, ...);
 boolean h2_play_distance_allows(long effect_definition_index, struct collision_result const *collision);
 void h2_play_distance_note_visible(short local_player_index, unsigned long const *cluster_flags, long cluster_count);
 void h2_play_distance_tick_begin(void);
+boolean h2_effect_particle_in_distance(long const *mark, long const *distances, real_point3d const *point);
 
 /* ---------- globals */
 
@@ -240,4 +242,50 @@ boolean h2_play_distance_allows(
 	}
 	census.hidden++;
 	return FALSE;
+}
+
+/* whether a particle of a Halo 2 effect's emitter is made at point. Halo 2
+multiplies an emitter's rate by its particle system's distance fade (0 to
+its near distance, up to 1 over the near range, down to 0 over the range
+before its far distance; Kirk's halo2-decompiled, 0x249bb0): here each
+particle has the fade's chance of being made, the nearest local camera's.
+mark and distances are the effect's particles entry's unused078 and
+unused0d0: no mark (Halo CE's effects) or no far distance, always. The
+draw is the local random seed's, as the particle's own */
+boolean h2_effect_particle_in_distance(
+	long const *mark,
+	long const *distances,
+	real_point3d const *point)
+{
+	real range[4], nearest = REAL_MAX, distance, fade;
+	short local_player_index;
+
+	if ((unsigned long)mark[0] != H2_EFFECT_SHAPE_MARK)
+		return TRUE;
+	memcpy(range, distances, sizeof(range));
+	if (!(range[2] > 0.0f))
+		return TRUE;
+	for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
+	{
+		struct observer_result const *camera;
+
+		if (local_player_get_player_index(local_player_index) == NONE)
+			continue;
+		camera = observer_get_camera(local_player_index);
+		if (camera)
+			nearest = MIN(nearest, distance_squared3d(&camera->position, point));
+	}
+	/* (no camera: nothing to thin for) */
+	if (nearest == REAL_MAX)
+		return TRUE;
+	distance = square_root(nearest);
+	if (distance <= range[0] || distance >= range[2])
+		return FALSE;
+	if (distance < range[0] + range[1])
+		fade = (distance - range[0]) / range[1];
+	else if (distance > range[2] - range[3])
+		fade = (range[2] - distance) / range[3];
+	else
+		return TRUE;
+	return real_seed_random_range(get_global_local_random_seed_address(), 0.0f, 1.0f) < fade;
 }
