@@ -1,8 +1,8 @@
 # Overrides of the game's files
 
 **The submodule's pin.** `chupathingyce` is pinned to a local branch,
-`birchwood-vita-perf-60-chupathingy` (`birchwood-vita-perf-sub-chupathingy`
-plus the handheld detail settings): upstream main (94a78833e, Dec 2) with
+`birchwood-vita-perf-2-chupathingy` (`birchwood-vita-perf-sub-chupathingy`
+plus the handheld detail settings, the console's level walks and tag lookups): upstream main (94a78833e, Dec 2) with
 the Vita's console commits not yet upstream (the tick beside the render, the
 Guide and overlay on consoles, the consoles' HTTPS game list, the model
 parts, the mixer's blocks, the system keyboard, the map search) and the open

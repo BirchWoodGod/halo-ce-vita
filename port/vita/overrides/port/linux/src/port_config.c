@@ -3886,14 +3886,17 @@ the one asked for, so two threads that fill a slot at once, or a name in a
 buffer that later holds another, only cost a search. */
 enum
 {
-	CONFIG_INDEX_GUESSES = 64
+	CONFIG_INDEX_GUESSES_LOG2 = 8,
+	CONFIG_INDEX_GUESSES = 1 << CONFIG_INDEX_GUESSES_LOG2
 };
 static long config_index_guesses[CONFIG_INDEX_GUESSES];
 
 static long config_setting_index(const char *name)
 {
 	size_t index;
-	long *guess = &config_index_guesses[((size_t)name >> 2) % CONFIG_INDEX_GUESSES];
+	/* (the address's bits mixed, so that names next to each other, or a
+	table's size apart, do not take a slot from each other each frame) */
+	long *guess = &config_index_guesses[((unsigned int)(size_t)name * 2654435761u) >> (32 - CONFIG_INDEX_GUESSES_LOG2)];
 	long guessed = *guess;
 
 	/* (the slot holds the index plus one: 0 is no guess) */

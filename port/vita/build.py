@@ -162,6 +162,12 @@ CONSOLE_FEATURES = [
     # object and an lruv cache, the last 128 marker lookups remembered, an
     # animation's frame index without the library's floor
     "-DHALO_CONSOLE_FEWER_WALKS",
+    # the level in view for less, the same: a portal's hull made once a
+    # traversal of the clusters and clipped only by the lines that cross it,
+    # and each pass over the surfaces a step a material
+    "-DHALO_CONSOLE_LEVEL_WALKS",
+    # a tag asked for by name found where it was the last time
+    "-DHALO_CONSOLE_TAG_LOOKUPS",
     "-DHALO_CONSOLE_MARKER_LOOKUPS",
     "-DHALO_CONSOLE_ANIMATION_FRAMES",
     # the Xbox's own maps: tables sized for them (lens flare results, the
