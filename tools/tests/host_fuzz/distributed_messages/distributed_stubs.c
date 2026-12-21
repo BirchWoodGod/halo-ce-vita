@@ -148,6 +148,11 @@ long damage_replay_static(void);
 long damage_replay_static(void) { return 0; }
 long damage_set_network_state(void);
 long damage_set_network_state(void) { return 0; }
+/* (network_coop.c's play-once sounds: a host that draws, not a dedicated
+server, so they are resent as before) */
+unsigned char debug_no_drawing;
+long dedicated_server_active(void);
+long dedicated_server_active(void) { return 0; }
 long delta_legacy_announce(void);
 long delta_legacy_announce(void) { return 0; }
 long delta_peer_game_machine_identity_text(void);
