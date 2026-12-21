@@ -144,6 +144,33 @@ the wire (`opence_wire.h`), both reached through
   - Our READY (Delta's lobby state) has no counterpart in their status: an
     OpenCE player still counts as ready, as before.
 
+### The shield look permission (OpenCE 1.1.0c)
+
+OpenCE's 1.1.0c (build-640, still network version 46) adds one optional
+message and nothing else on the wire: distributed message 113, the host's
+permission for each player's own shield look. Their players choose Classic
+(the stock look, the default) or Enhanced; in a network game a client draws
+Classic until its host allows otherwise. Co-op and games that aren't network
+games always allow it. It has nothing to do with message 91's glow, light
+show and overshield.
+
+- **The message**: host to client, reliably over the stream, never a
+  datagram, sent to a machine when it reports ready and to everyone when it
+  changes. 12 bytes like 90 and 91: the header of one entry, a 16-bit value
+  (1 allowed, 0 not) and 16 bits of 0. Any other value is dropped.
+- Their hosts send it to every client, ours included, whatever the join word
+  said. A host that never sends it allows none.
+- **A client of ours** reads it (`network_rules_shield_look_read`), keeps the
+  value for the game (`opence_wire_shield_look_allowed`: back to "not
+  allowed" at each new game) and logs it when it changes. Builds before this
+  one drop it as a kind they don't know, with one log line a run, which does
+  no harm. This build draws only the stock look, so nothing changes on
+  screen; enhanced shields read the permission when they land.
+- **A host of ours** sends no 113 yet, so OpenCE's players on our hosts draw
+  Classic, which is also the Xbox's look.
+- No wire ID and no table change: a machine that reads it and one that drops
+  it play the same game.
+
 ### Headhunter, Multi-Hill King and starting grenades
 
 - **More than one hill.** An OpenCE host playing King of the Hill with more
@@ -289,6 +316,9 @@ and send the plain number, which every host of ours takes.
 - `tools/test_opence_wire.py` also checks the King state's sizes (the
   plain state, and the plain state and a block of hills; nothing else), and
   `tools/test_host_fuzz.py`'s `king_state` target fuzzes them.
+- `tools/test_opence_wire.py` also reads the shield look permission (113:
+  allowed, not allowed, and each malformed form dropped) and checks that a
+  host's 113 reaches its reader before the unknown-kind path.
 - `tools/test_opence_join_features.py`: the join word to hosts of 42 to 46
   without the flag, 45 and 46 played by 44's layout.
 - Cross-play matrix, black box, on our Linux test box in network namespaces

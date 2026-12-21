@@ -264,6 +264,37 @@ int main(void)
 		"a host of ours takes it");
 	CHECK(opence_wire_join_word_taken(45, 44, 1), "and a plain 45, refused later by the rule if it needs one");
 
+	/* OpenCE 46's shield look permission (1.1.0c, message 113): the header
+	(12 bytes, data, kind 113, one entry, a time), the value, 16 bits of 0 */
+	{
+		static const unsigned char look_good[12] = { 0xC8, 0x00, 113, 1, 0x10, 0x20, 0, 0, 1, 0, 0, 0 };
+		unsigned char look[12];
+		int allowed = -1;
+
+		CHECK(network_rules_shield_look_read(look_good, 12, 0, &allowed) && allowed == 1, "113: allowed");
+		memcpy(look, look_good, sizeof(look));
+		look[8] = 0;
+		allowed = -1;
+		CHECK(network_rules_shield_look_read(look, 12, 0, &allowed) && allowed == 0, "113: not allowed");
+		CHECK(!network_rules_shield_look_read(look_good, 12, 1, &allowed), "113 from a datagram: dropped");
+		CHECK(!network_rules_shield_look_read(look_good, 11, 0, &allowed), "113 of another size: dropped");
+		memcpy(look, look_good, sizeof(look));
+		look[8] = 2;
+		CHECK(!network_rules_shield_look_read(look, 12, 0, &allowed), "113 saying 2: dropped");
+		memcpy(look, look_good, sizeof(look));
+		look[10] = 1;
+		CHECK(!network_rules_shield_look_read(look, 12, 0, &allowed), "113 whose reserved half isn't 0: dropped");
+		memcpy(look, look_good, sizeof(look));
+		look[2] = NETWORK_RULES_SHIELD_EFFECTS_KIND;
+		CHECK(!network_rules_shield_look_read(look, 12, 0, &allowed), "another kind: dropped");
+		memcpy(look, look_good, sizeof(look));
+		look[3] = 2;
+		CHECK(!network_rules_shield_look_read(look, 12, 0, &allowed), "two entries: dropped");
+		memcpy(look, look_good, sizeof(look));
+		look[0] = 0xC4;
+		CHECK(!network_rules_shield_look_read(look, 12, 0, &allowed), "not a data message: dropped");
+	}
+
 	printf("%d failures\n", failures);
 	return failures != 0;
 }
@@ -382,3 +413,20 @@ def test_king_reader_takes_the_hills_block():
     writer = king[king.index("long game_engine_king_write_network_state("):]
     writer = writer[:writer.index("\n}\n")]
     assert "OPENCE_WIRE_KING" not in writer and "return sizeof(king_globals);" in writer
+
+
+def test_shield_look_reaches_its_reader():
+    """a host's 113 goes to the reader before the unknown-kind path, and
+    each new game starts from 'not allowed'"""
+    source = read("port/linux/game/network_distributed.c")
+    look = source.index("if (header.type == NETWORK_RULES_SHIELD_LOOK_KIND)")
+    unknown = source.index("if (!distributed_kind_known(header.type))")
+    assert look < unknown
+    block = source[look:unknown]
+    assert "machine_index == NONE" in block and "_game_connection_network_client" in block
+    assert "network_connection_last_read_was_unreliable()" in block
+    assert "opence_wire_shield_look_heard(allowed)" in block
+    reset = source.index("distributed_shield_effects_heard = FALSE;\n\topence_wire_shield_look_new_game();")
+    assert reset > 0
+    rules = read("port/linux/game/network_rules.h")
+    assert re.search(r"#define NETWORK_RULES_SHIELD_LOOK_KIND 113\b", rules)
