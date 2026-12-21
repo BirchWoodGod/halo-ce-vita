@@ -199,6 +199,15 @@ boolean h2_sword_melee_start(long biped_index, long weapon_index, char *ticks, c
 	/* (no lunge with the battery gone, nor from a seat) */
 	target = weapon_get(weapon_index)->weapon.age < 1.0f && unit->object.parent_object_index == NONE ?
 		sword_lunge_target(biped_index, definition, &distance) : NONE;
+	/* (Halo 2 lunges only at an enemy farther than a strike's reach, the
+	two bodies' origins over 0.9 wu apart; nearer, a plain swing) */
+	if (target != NONE && distance3d(&object_get(target)->object.position, &unit->object.position) <= SWORD_STRIKE_REACH)
+	{
+		if (sword_logging())
+			platform_log("h2 sword %ld: swing, %08lx within a strike's reach (%.2f wu)", (long)game_time_get(),
+				(unsigned long)target, distance3d(&object_get(target)->object.position, &unit->object.position));
+		return TRUE;
+	}
 	if (target == NONE)
 	{
 		if (sword_logging())
