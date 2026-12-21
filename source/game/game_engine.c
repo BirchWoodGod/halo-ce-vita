@@ -2561,7 +2561,11 @@ static void game_engine_rasterize_scoreboard(
 				status_string = string_list_index != NONE ? unicode_string_list_get_string(string_list_index, 0x8B) : L"";
 		}
 		ping_string[0] = 0;
-		if (network)
+		/* port: a bot (it has no ping): BOT in the ping column, its name as
+		it is */
+		if (scoreboard_player_bot(player))
+			usprintf(ping_string, L"BOT");
+		else if (network)
 		{
 			long ping = distributed_player_ping((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(entry->player_index));
 
@@ -2573,7 +2577,8 @@ static void game_engine_rasterize_scoreboard(
 			else
 				usprintf(ping_string, L"%ld", ping);
 		}
-		shown_name = scoreboard_player_name(entry->player_index, player, profile_name, SCOREBOARD_PROFILE_NAME_LENGTH);
+		shown_name = scoreboard_player_bot(player) ? player->name :
+			scoreboard_player_name(entry->player_index, player, profile_name, SCOREBOARD_PROFILE_NAME_LENGTH);
 		usnprintf(
 			row_string,
 			NUMBEROF(row_string),
