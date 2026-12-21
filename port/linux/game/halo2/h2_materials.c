@@ -321,6 +321,17 @@ static struct material_template const material_templates[] =
 	{ "tex_bump_three_detail_blend", 0, 1, 2, -1, -1, 0, 2, -1, C_PC(0), C_PC(1), ENV_NONE, _h2_lightmap_type_default, FALSE },
 	{ "tex_bump_three_detail_blend@old", 0, 1, 2, 3, -1, 0, 2, 3, C_PC(0), C_PC(1), ENV_NONE, _h2_lightmap_type_default, TRUE },
 	{ "tex_detail_blend", 3, 0, 1, 2, -1, -1, 2, 3, C_PC(2), C_PC(3), ENV_NONE, _h2_lightmap_type_default, TRUE },
+	/* (tex_bump_detail_blend_specular_dblmult - Relic's plate floor: maps
+	bump, base, detail, secondary, then its specular map; MCC's vertex
+	constants bump, base, the diffuse colour and its offset (the pixel
+	constants' 0 and 1 again), detail, secondary, the specular map's in
+	6.zw; pixel constants diffuse, offset, specular, glancing. Its lightmap
+	pass (lightmap_tex_detail_blend_specular_dblmult, MCC's own pixel
+	shaders) blends the details by the base's alpha as tex_bump_detail_blend
+	does; "dblmult" is its specular mask, the specular map times both
+	details' alphas. Read as a generic blend, its plate detail was drawn
+	once across the floor (x1, where it is x32): one smear) */
+	{ "tex_bump_detail_blend_specular_dblmult", 0, 1, 2, 3, -1, 0, 4, 5, C_PC(2), C_PC(3), ENV_NONE, _h2_lightmap_type_default, TRUE, TRUE, 1 },
 	{ "tex_bump_env_clamped_combined", 0, 1, 2, -1, 3, 2, 0, -1, C_PC(5), C_PC(6), C_PC(1), C_PC(2), V_PC(3), V_PC(4), _h2_lightmap_type_default, FALSE, TRUE, 1 },
 	{ "tex_bump_env_clamped_combined@old", 0, 1, 2, -1, 3, -1, 0, -1, C_PC(5), C_PC(6), C_PC(1), C_PC(2), V_PC(3), V_PC(4), _h2_lightmap_type_default, FALSE },
 	/* no bump: the cut-out foliage - its alpha test map 0, base 1, detail 2 */
