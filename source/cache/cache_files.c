@@ -1714,6 +1714,16 @@ build: two versions of a pack have two. */
 unsigned long cache_files_map_version(
 	char const *map_name)
 {
+#ifdef HALO_HALO2
+	/* (a Halo 2 or Halo 3 mode map: which files it is, and their digest -
+	port/linux/game/halo2_mode.c; a client before it reads nothing of it) */
+	{
+		unsigned long identity = halo2_mode_map_identity(map_name);
+
+		if (identity)
+			return identity;
+	}
+#endif
 	if (mcc_level_name(map_name))
 		return mcc_cache_checksum(map_name);
 #ifdef HALO_MAP_LIST
