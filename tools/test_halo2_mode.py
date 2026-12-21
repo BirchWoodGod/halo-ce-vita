@@ -203,3 +203,18 @@ def test_a_join_checks_the_hosts_files():
     refused = refused[:refused.index("\n}\n")]
     assert "if (!version" in refused and "This server uses %s. Yours are %s." in refused
     assert "a different version of %s." in refused
+
+
+def test_each_game_has_its_own_report():
+    # (a joined player's game goes from its report to the lobby and on to the
+    # next game with no frame of the report in between to close it: a report
+    # not drawn for a while is the last game's, and is read again from this
+    # one - the last game's rows and page were shown after every later game)
+    menu = read(ROOT / "port" / "linux" / "game" / "halo2" / "h2_menu.c")
+    draw = menu[menu.index("static int h2_menu_postgame_draw_inner(void)\n{"):]
+    draw = draw[:draw.index("\n}\n")]
+    stale = draw.index("now - h2_pcr.drawn >= H2_PCR_STALE_MILLISECONDS")
+    assert stale < draw.index("h2_pcr.drawn = now;") < draw.index("carnage_report_read(&fresh)")
+    assert "memset(&h2_pcr, 0, sizeof(h2_pcr) - sizeof(h2_pcr.report));" in draw[stale:draw.index("h2_pcr.drawn = now;")]
+    up = menu[menu.index("boolean h2_menu_postgame_up(void)\n{"):]
+    assert "H2_PCR_STALE_MILLISECONDS" in up[:up.index("\n}\n")]

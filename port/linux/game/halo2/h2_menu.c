@@ -7898,6 +7898,9 @@ enum
 	H2_PCR_READ_MILLISECONDS = 250,
 	/* (the time the report is read again for after it opens: the host's last numbers) */
 	H2_PCR_SETTLE_MILLISECONDS = 5000,
+	/* (a report is drawn every frame while it is up: one not drawn for this
+	long belongs to a game that is over) */
+	H2_PCR_STALE_MILLISECONDS = 3000,
 };
 
 static struct
@@ -7907,6 +7910,10 @@ static struct
 	long offset;        /* the first row shown */
 	long focus;         /* the row focused (the pvp page's player) */
 	unsigned long opened, read_time;
+	/* when the report was last drawn: a report not drawn for a while was
+	another game's (the game went on to its lobby and its next game with no
+	frame of this in between to close it) */
+	unsigned long drawn;
 	char said[128];
 	/* B asks first, as Halo 2 does: the question up, its row (0 stay, 1 leave) */
 	boolean asking;
@@ -8129,7 +8136,7 @@ boolean h2_menu_postgame_wanted(void)
 
 boolean h2_menu_postgame_up(void)
 {
-	return h2_pcr.up;
+	return h2_pcr.up && system_milliseconds() - h2_pcr.drawn < H2_PCR_STALE_MILLISECONDS;
 }
 
 /* (game_engine.c, for its own A and B on the scores) what the player chose on
@@ -8802,6 +8809,15 @@ static int h2_menu_postgame_draw_inner(void)
 		}
 		return FALSE;
 	}
+	/* (the last game's report, never closed: a joined player's game goes from
+	its report to the lobby and the next game without a frame here, and the
+	next game's report then showed the last one's rows and page) */
+	if (h2_pcr.up && now - h2_pcr.drawn >= H2_PCR_STALE_MILLISECONDS)
+	{
+		platform_log("h2 pcr: the last game's report closed (last drawn %lu ms ago)", now - h2_pcr.drawn);
+		memset(&h2_pcr, 0, sizeof(h2_pcr) - sizeof(h2_pcr.report));
+	}
+	h2_pcr.drawn = now;
 	/* (the game's record as it ended: read again for its first seconds, as
 	the host's last numbers come, then kept - a dedicated host goes back to
 	its lobby and on to its next game while this is up, and its players'
