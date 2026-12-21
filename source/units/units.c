@@ -6338,7 +6338,7 @@ boolean unit_update(
 			ai_handle_damage(
 				unit_index,
 				unit->unit.delayed_damage_attacker_object_index,
-				unit->unit.last_damage_category,
+				HALO2_ELSE(unit->unit.last_damage_category & 0xFF /* port: a Halo 2 kill's marks above it, h2_medals.c */, unit->unit.last_damage_category),
 				unit->unit.delayed_damage_peak,
 				NULL,
 				TRUE);

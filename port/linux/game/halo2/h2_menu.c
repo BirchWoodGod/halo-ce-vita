@@ -7596,6 +7596,8 @@ enum
 	/* (the Xbox's: its list's sixteen rows) */
 	H2_PCR_XBOX_ROWS = 16,
 	H2_PCR_READ_MILLISECONDS = 250,
+	/* (the time the report is read again for after it opens: the host's last numbers) */
+	H2_PCR_SETTLE_MILLISECONDS = 5000,
 };
 
 static struct
@@ -8459,6 +8461,24 @@ int h2_menu_postgame_draw(void)
 	return drawn;
 }
 
+/* how much a report counts: its players' kills, deaths, suicides, scores,
+medals and longest sprees (a game's statistics only grow while it is on) */
+static long h2_pcr_report_weight(struct carnage_report const *report)
+{
+	long k, weight = 0;
+
+	for (k = 0; k < report->row_count; k++)
+	{
+		struct carnage_report_row const *row = &report->rows[k];
+
+		if (row->team_row)
+			continue;
+		weight += row->kills + row->deaths + row->suicides + (row->score_value < 0 ? -row->score_value : row->score_value) +
+			row->h2_medal_total + (long)row->h2.best_spree;
+	}
+	return weight;
+}
+
 static int h2_menu_postgame_draw_inner(void)
 {
 	struct h2_menu_frame frame;
@@ -8482,11 +8502,20 @@ static int h2_menu_postgame_draw_inner(void)
 		}
 		return FALSE;
 	}
-	if (!h2_pcr.up || now - h2_pcr.read_time >= H2_PCR_READ_MILLISECONDS)
+	/* (the game's record as it ended: read again for its first seconds, as
+	the host's last numbers come, then kept - a dedicated host goes back to
+	its lobby and on to its next game while this is up, and its players'
+	statistics, scores and medals start again from nothing; a read that
+	counts less than the one kept is that, not the game's) */
+	if (!h2_pcr.up || (now - h2_pcr.read_time >= H2_PCR_READ_MILLISECONDS && now - h2_pcr.opened < H2_PCR_SETTLE_MILLISECONDS))
 	{
+		static struct carnage_report fresh;
+
 		h2_pcr.read_time = now;
-		if (!carnage_report_read(report))
-			report->row_count = 0;
+		if (!carnage_report_read(&fresh))
+			fresh.row_count = 0;
+		if (!h2_pcr.up || h2_pcr_report_weight(&fresh) >= h2_pcr_report_weight(report))
+			*report = fresh;
 		carnage_report_log(report, global_network_game_server_get() ? "Halo 2's report, the host's" : "Halo 2's report (the host's numbers)");
 	}
 	count = h2_pcr_rows(report, H2_PCR_TAB_PLAYER, rows, (long)NUMBEROF(rows));

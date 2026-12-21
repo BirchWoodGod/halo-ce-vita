@@ -1185,6 +1185,10 @@ static void object_damage_aftermath(
 		}
 	}
 
+	/* port: a Halo 2 level's kill is told from the dead unit's marks
+	(h2_medals.c): the killing blow's, before its kill is counted below
+	(unit_damage_aftermath's come after it) */
+	HALO2({ boolean h2_rules_level(void); short h2_medals_damage_marks(long, struct damage_data const *, short); if (TEST_FLAG(_object_mask_unit, object->object.type) && TEST_FLAG(being_damaged_flags, _object_being_damaged_body_depleted_bit) && h2_rules_level()) unit_get(object_index)->unit.last_damage_category = h2_medals_damage_marks(object_index, damage, damage_effect->damage.category); })
 	if (game_engine_can_score() &&
 		!TEST_FLAG(damage->flags, _damage_no_statistics_bit))
 	{

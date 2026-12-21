@@ -49,6 +49,7 @@ rate limited (h2_medals_protocol.c, fuzzed by net_fuzz_h2_medals.c).
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
+#include "scenario/scenario.h"
 #include "memory/data.h"
 #include "networking/network_game_globals.h"
 #include "objects/objects.h"
@@ -329,6 +330,34 @@ void h2_medals_player_killed(long killing_player_index, long dead_player_index, 
 	(void)killer_absolute;
 }
 
+/* (damage.c ahead of the kill's statistics, units.c unit_damage_aftermath)
+a Halo 2 level's damage to a unit as its marks: the damage's category in
+the low byte, bit 8 a stuck grenade's detonation (the damage effect h2w
+flags with this engine's damage flag 20: a grenade's attached detonation),
+bit 9 a melee from behind (a melee "lethal to the unsuspecting" landing on a
+unit that did not see it, as damage.c's instant kill). A Halo 1 level's: the
+category alone, as before. The kill lines and the medals read them
+(h2_hud.c, above); the host's kill and a joiner's replay of it (the same
+damage effect, the same direction) give the same marks. */
+short h2_medals_damage_marks(long unit_index, struct damage_data const *damage, short category)
+{
+	boolean unit_unsuspecting_h2(long unit_index, real_vector3d const *direction);
+	struct damage_effect_definition const *definition;
+	short marks = (short)(category & 0xFF);
+
+	if (!h2_rules_level() || !damage || damage->definition_index == NONE)
+		return category;
+	definition = damage_effect_definition_get(damage->definition_index);
+	if (definition->damage.flags & (1UL << 20))
+		marks |= 0x100;
+	if (category == H2_HUD_DAMAGE_MELEE && definition->damage.side_effect == 2 /* lethal to the unsuspecting */ &&
+		unit_index != NONE && object_try_and_get(unit_index) && unit_unsuspecting_h2(unit_index, &damage->direction))
+	{
+		marks |= 0x200;
+	}
+	return marks;
+}
+
 void h2_medals_flag_grabbed(long player_index)
 {
 	if (h2_medals.counting && h2_medals_level())
@@ -463,6 +492,46 @@ boolean h2_medals_test_head_shot(struct damage_data *damage, long unit_index)
 		}
 	}
 	return FALSE;
+}
+
+/* (network_test.c's test kill, HALO_H2_TEST_STICK=N) the damage a plasma
+grenade stuck to the target does as it goes off - the attached detonation
+damage of the globals' grenade whose stuck detonation is flagged
+(h2_medals_damage_marks), dealt as projectiles.c deals it, the killer its
+owner -, for the target's every Nth death (1: each); NONE for the test's own
+kill */
+long h2_medals_test_stick_damage(long unit_index)
+{
+	struct game_globals *globals;
+	struct unit_datum *target;
+	struct player_datum *dead;
+	long every, k;
+
+	if (!getenv("HALO_H2_TEST_STICK") || (every = atol(getenv("HALO_H2_TEST_STICK"))) <= 0 || !h2_rules_level() ||
+		!object_try_and_get(unit_index) || !(globals = scenario_get_game_globals()))
+	{
+		return NONE;
+	}
+	target = unit_get(unit_index);
+	if (TEST_FLAG(target->object.damage_flags, _object_dead_bit))
+		return NONE;
+	dead = target->unit.player_index != NONE ? player_try_and_get(target->unit.player_index) : NULL;
+	if (!dead || dead->statistics.deaths % every != 0)
+		return NONE;
+	for (k = 0; k < globals->grenades.count; k++)
+	{
+		long projectile = TAG_BLOCK_GET_ELEMENT(&globals->grenades, k, struct game_globals_grenade)->projectile.index;
+		long attached = projectile != NONE ? projectile_definition_get(projectile)->projectile.attached_detonation_damage.index : NONE;
+
+		if (attached != NONE && (damage_effect_definition_get(attached)->damage.flags & (1UL << 20)))
+		{
+			platform_log("h2 medals: the test's kill: %s stuck to %08lx goes off (%s)", tag_get_name(projectile), (unsigned long)unit_index,
+				tag_get_name(attached));
+			return attached;
+		}
+	}
+	platform_log("h2 medals: the test's stick: no grenade with a stuck detonation in the globals");
+	return NONE;
 }
 
 static void h2_medals_type_count(long player_index, int which)
