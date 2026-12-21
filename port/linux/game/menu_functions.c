@@ -3893,7 +3893,7 @@ static char const *controls_page_view(struct widget_instance *list)
 {
 	if (controls_device_shown(list) == _controls_device_keyboard_mouse)
 		return spinner_shown(list, "group_spinner") == CONTROL_GROUP_MOUSE ? "mouse" : "keyboard";
-#ifdef HALO_PORT_GYRO_AIM
+#if defined(HALO_PORT_GYRO_AIM) || defined(HALO_CONSOLE_HANDHELD_BUTTONS)
 	/* port: the controller's third page, the gyroscope's settings
 	(tools/port_settings.py's GYRO_ROWS; the Switch's own rows:
 	tools/switch_menus.py in its port) */
@@ -4037,7 +4037,7 @@ static void controls_page_update(struct widget_instance *list)
 		line = "Choose the controller's settings, buttons or gyro.";
 #elif defined(HALO_CONSOLE_HANDHELD_BUTTONS)
 		/* (the second page is the handheld's own) */
-		line = "Choose the controller's settings, or touch and gyro.";
+		line = "Choose the controller's settings, touch or gyro.";
 #else
 #line 2888
 		line = "Choose the controller's settings or buttons.";
