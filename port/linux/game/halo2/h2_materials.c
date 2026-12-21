@@ -321,6 +321,17 @@ static struct material_template const material_templates[] =
 	{ "tex_bump_three_detail_blend", 0, 1, 2, -1, -1, 0, 2, -1, C_PC(0), C_PC(1), ENV_NONE, _h2_lightmap_type_default, FALSE },
 	{ "tex_bump_three_detail_blend@old", 0, 1, 2, 3, -1, 0, 2, 3, C_PC(0), C_PC(1), ENV_NONE, _h2_lightmap_type_default, TRUE },
 	{ "tex_detail_blend", 3, 0, 1, 2, -1, -1, 2, 3, C_PC(2), C_PC(3), ENV_NONE, _h2_lightmap_type_default, TRUE },
+	/* (tex_bump_detail_blend_specular_dblmult - Relic's plate floor: maps
+	bump, base, detail, secondary, then its specular map; MCC's vertex
+	constants bump, base, the diffuse colour and its offset (the pixel
+	constants' 0 and 1 again), detail, secondary, the specular map's in
+	6.zw; pixel constants diffuse, offset, specular, glancing. Its lightmap
+	pass (lightmap_tex_detail_blend_specular_dblmult, MCC's own pixel
+	shaders) blends the details by the base's alpha as tex_bump_detail_blend
+	does; "dblmult" is its specular mask, the specular map times both
+	details' alphas. Read as a generic blend, its plate detail was drawn
+	once across the floor (x1, where it is x32): one smear) */
+	{ "tex_bump_detail_blend_specular_dblmult", 0, 1, 2, 3, -1, 0, 4, 5, C_PC(2), C_PC(3), ENV_NONE, _h2_lightmap_type_default, TRUE, TRUE, 1 },
 	{ "tex_bump_env_clamped_combined", 0, 1, 2, -1, 3, 2, 0, -1, C_PC(5), C_PC(6), C_PC(1), C_PC(2), V_PC(3), V_PC(4), _h2_lightmap_type_default, FALSE, TRUE, 1 },
 	{ "tex_bump_env_clamped_combined@old", 0, 1, 2, -1, 3, -1, 0, -1, C_PC(5), C_PC(6), C_PC(1), C_PC(2), V_PC(3), V_PC(4), _h2_lightmap_type_default, FALSE },
 	/* no bump: the cut-out foliage - its alpha test map 0, base 1, detail 2 */
@@ -563,6 +574,95 @@ H2_ALIGN static void xbox_constants_reorder(char const *template_name, float (*c
 }
 
 /* ---------- public code */
+
+/* (HALO_H2_DUMP=<part of a shader name>: the shader's maps, pixel
+constants and vertex constants as its tag keeps them - debug output only) */
+/* (HALO_H2_DUMP_TAG: a tag's string ids and references, word by word -
+a template's parameter names, its passes) */
+H2_ALIGN static void tag_words_dump(struct h2_cache *cache, long index, int depth)
+{
+	struct h2_cache_tag tag;
+	unsigned long k;
+
+	if (index == NONE || !h2_cache_tag_get(cache, index, &tag))
+		return;
+	fprintf(stderr, "h2 dump: %*stag %s (%c%c%c%c) %lu bytes\n", 2 * depth, "", h2_cache_tag_name(cache, index),
+		(int)(tag.group_tag >> 24), (int)(tag.group_tag >> 16 & 255), (int)(tag.group_tag >> 8 & 255), (int)(tag.group_tag & 255), tag.size);
+	if (getenv("HALO_H2_DUMP_RAW"))
+	{
+		unsigned long w;
+
+		for (w = 0; w + 4 <= tag.size; w += 4)
+		{
+			if (w % 64 == 0)
+				fprintf(stderr, "%sh2 raw: %s %08lx %06lx ", w ? "\n" : "", h2_cache_tag_name(cache, index), tag.address, w);
+			fprintf(stderr, "%08lx", h2_cache_read32(cache, tag.address + w));
+		}
+		fprintf(stderr, "\n");
+	}
+	for (k = 0; k + 4 <= tag.size && k < 0x10000; k += 4)
+	{
+		unsigned long word = h2_cache_read32(cache, tag.address + k);
+		char text[128];
+		long referenced;
+
+		if (depth == 0 && atoi(getenv("HALO_H2_DUMP_TAG")) == 2)
+			fprintf(stderr, "h2 dump:   +%04lx %08lx %s\n", k, word, h2_cache_string(cache, word, text, sizeof(text)) ? text : "");
+		else if ((word >> 24) && h2_cache_string(cache, word, text, sizeof(text)) && strlen(text) == (word >> 24))
+			fprintf(stderr, "h2 dump: %*s  +%04lx string %s\n", 2 * depth, "", k, text);
+		else if (k + 8 <= tag.size && word && word != 0xFFFFFFFFUL && (referenced = h2_cache_tag_from_handle(cache, h2_cache_read32(cache, tag.address + k + 4))) != NONE &&
+			referenced != index)
+		{
+			fprintf(stderr, "h2 dump: %*s  +%04lx reference %s\n", 2 * depth, "", k, h2_cache_tag_name(cache, referenced));
+			if (depth < 1 && getenv("HALO_H2_DUMP_DEEP"))
+				tag_words_dump(cache, referenced, depth + 1);
+		}
+	}
+}
+
+H2_ALIGN void h2_material_dump(
+	struct h2_cache *cache,
+	unsigned long shader_address,
+	char const *shader_name,
+	char const *template_name)
+{
+	long definition_count, count, k;
+	unsigned long definitions, block;
+	char const *want = getenv("HALO_H2_DUMP");
+
+	if (!want || !shader_name || !strstr(shader_name, want) ||
+		!h2_cache_block(cache, shader_address + 0x20, 0x7C, &definition_count, &definitions) || definition_count < 1)
+		return;
+	fprintf(stderr, "h2 dump: %s (%s) %s\n", shader_name, template_name ? template_name : "-", h2_cache_is_mcc(cache) ? "mcc" : "xbox");
+	if (getenv("HALO_H2_DUMP_TAG"))
+		tag_words_dump(cache, h2_cache_reference(cache, shader_address), 0);
+	if (h2_cache_block(cache, definitions + 4, 0xC, &count, &block))
+	{
+		for (k = 0; k < count; k++)
+		{
+			long tag = h2_cache_tag_from_handle(cache, h2_cache_read32(cache, block + 0xC * k));
+			char const *name = tag != NONE ? h2_cache_tag_name(cache, tag) : NULL;
+
+			fprintf(stderr, "h2 dump:   map %ld %s\n", k, name ? name : "-");
+		}
+	}
+	if (h2_cache_block(cache, definitions + 0x0C, 4, &count, &block))
+	{
+		for (k = 0; k < count; k++)
+			fprintf(stderr, "h2 dump:   pixel constant %ld %08lx\n", k, (unsigned long)h2_cache_read32(cache, block + 4 * k));
+	}
+	if (h2_cache_block(cache, definitions + 0x14, 0x10, &count, &block))
+	{
+		for (k = 0; k < count; k++)
+		{
+			unsigned char const *c = h2_cache_at(cache, block + 0x10 * k, 16);
+
+			if (c)
+				fprintf(stderr, "h2 dump:   vertex constant %ld %g %g %g %g\n", k, read_float(c), read_float(c + 4), read_float(c + 8), read_float(c + 12));
+		}
+	}
+}
+
 
 H2_ALIGN boolean h2_material_read(
 	struct h2_cache *cache,

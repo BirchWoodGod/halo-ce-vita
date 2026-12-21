@@ -50,7 +50,7 @@ enum
 	H2_MATERIAL_EXTENSION_SIZE = 0x18,
 	/* the materials' part of the level builder's version (the level file's
 	header 0x710): a file made by another is made again */
-	H2_MATERIALS_BUILDER_VERSION = 17,   /* (17: the fusion coils' glow the model's own, by their health - no plasma pass; 16 (birchwood-h2 r9): model shaders carry their lightmap type and lightmap specular brightness; 15: model shaders carry their own specular type; 14 (r03a r16): detail blend terrains, env clamped combined; 13 (r03a r7): prt templates marked; 12 (r03a r4): tex_bump_dprs_env's own environment map pass flagged) */
+	H2_MATERIALS_BUILDER_VERSION = 18,   /* (18: tex_bump_detail_blend_specular_dblmult read; 17: the fusion coils' glow the model's own, by their health - no plasma pass; 16 (birchwood-h2 r9): model shaders carry their lightmap type and lightmap specular brightness; 15: model shaders carry their own specular type; 14 (r03a r16): detail blend terrains, env clamped combined; 13 (r03a r7): prt templates marked; 12 (r03a r4): tex_bump_dprs_env's own environment map pass flagged) */
 	/* a model shader's (shader_model) extension: in its reserved bytes after
 	the change colour source (0x4E-0x6B, zero in every Halo CE shader) */
 	H2_MODEL_MATERIAL_MAGIC = 0x68326D6F, /* 'h2mo' */
@@ -265,6 +265,14 @@ boolean h2_material_read(
 	unsigned long shader_address,
 	char const *template_name,
 	struct h2_material *material);
+
+/* (HALO_H2_DUMP=<part of a shader name>) the shader's maps and constants
+printed as its tag keeps them; debug output only */
+void h2_material_dump(
+	struct h2_cache *cache,
+	unsigned long shader_address,
+	char const *shader_name,
+	char const *template_name);
 
 /* the extension and the fields it changes written into a shader_environment
 being made (shader its first byte): the type (blended), the bump map's
