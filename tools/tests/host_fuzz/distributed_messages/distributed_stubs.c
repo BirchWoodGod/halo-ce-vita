@@ -86,6 +86,10 @@ long chat_bridge_lobby_message(void);
 long chat_bridge_lobby_message(void) { return 0; }
 long opence_wire_lobby_message(void);
 long opence_wire_lobby_message(void) { return 0; }
+void opence_wire_shield_look_heard(int allowed);
+void opence_wire_shield_look_heard(int allowed) { (void)allowed; }
+void opence_wire_shield_look_new_game(void);
+void opence_wire_shield_look_new_game(void) { }
 long chat_host_console_notice(void);
 long chat_host_console_notice(void) { return 0; }
 long chat_host_notice_to_machine(void);
