@@ -346,6 +346,27 @@
       ]
     },
     {
+      "name": "FFmpeg's WMA decoder",
+      "use": "Halo 2 mode: the WMA sounds of Halo 2's maps (the main menu music, the multiplayer announcer), decoded as they load.",
+      "source": "https://ffmpeg.org (release 8.1.1: libavcodec's WMA version 1 and 2 decoder, without libavcodec itself; port/third_party/ffmpeg-wma/PORT.md)",
+      "copyright": [
+        "Copyright (c) 2002-2007 The FFmpeg Project",
+        "Copyright (c) 2005-2006 Oded Shimon",
+        "Copyright (c) 2006-2007 Maxim Gavrilov"
+      ],
+      "license": "LGPL-2.1-or-later. Its source is in the game's own source, at {game_source}, so it can be changed and linked again.",
+      "files": [
+        "port/third_party/ffmpeg-wma/COPYING.LGPLv2.1"
+      ],
+      "packages": [
+        "game",
+        "server"
+      ],
+      "covers": [
+        "port/third_party/ffmpeg-wma"
+      ]
+    },
+    {
       "name": "libva headers",
       "use": "Clips on Linux (F10): the VAAPI headers FFmpeg's H.264 encoder is built with. libva itself is the system's own, loaded when clips start, and is not in the download.",
       "source": "https://github.com/intel/libva (release 2.22.0: its headers, from the release tarball, tools/ffmpeg_build.py)",
@@ -1006,24 +1027,6 @@
       ],
       "covers": [
         "port/third_party/tlsf"
-      ]
-    },
-    {
-      "name": "The Halo 2 decompilation",
-      "use": "Halo 2 mode's own Halo 2 game rules from Halo 2's decompiled code (libh2d: 32-bit Linux builds).",
-      "source": "https://github.com/kirklandsig/halo2-decompiled (commit 84bef2f184228e9f4a228c83578b4b48c61f9e9b)",
-      "copyright": [
-        "Copyright (C) 2026 the halo2-decompiled contributors"
-      ],
-      "license": "GPL-3.0-or-later",
-      "files": [
-        "port/third_party/halo2-decompiled/LICENSE"
-      ],
-      "packages": [
-        "game"
-      ],
-      "covers": [
-        "port/third_party/halo2-decompiled"
       ]
     }
   ]

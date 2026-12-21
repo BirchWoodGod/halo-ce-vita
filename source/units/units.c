@@ -12711,9 +12711,8 @@ boolean unit_release_item(
 
 #ifdef HALO_HALO2
 /* (port) Halo 2 mode: Project Ark's functions its moved code (HALO2 hooks) calls */
-/* port: (a Halo 2 level) Halo 2's test, halo2-decompiled unit_object_type.cpp
-0xcc010: a biped whose definition is not "never unsuspecting" is unsuspecting
-of damage along DIRECTION when it plays its asleep animation, else when its
+/* port: (a Halo 2 level) Halo 2's test: a biped whose definition is not
+"never unsuspecting" is unsuspecting of damage along DIRECTION when it plays its asleep animation, else when its
 look (+0x18c) and the damage's direction point the same way across the
 ground - the sign of their i, j dot product; not where the damage came from
 nor how high (this engine's test below: the epicenter to the unit's sphere

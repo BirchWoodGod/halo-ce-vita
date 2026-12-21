@@ -4687,45 +4687,6 @@ H2_ALIGN static void h2w_responses_read(struct h2_cache *cache, unsigned long ad
 	}
 }
 
-#if defined(HALO_H2_DECOMP)
-H2_ALIGN static void h2w_barrels_read(struct h2_cache *cache, unsigned long address, struct h2w_weapon *w);
-
-/* (the opt-in comparison build only, HALO_H2_DECOMP: h2d_oracle.c compares
-this with libh2d's; no rule is taken from it) a projectile's (its proj at
-address) response for a global material, as h2w_responses_read finds it: the
-element of its responses (H2W_RESPONSE_NONE: the zero response;
-H2W_RESPONSE_STAND_IN: no globals) */
-H2_ALIGN short h2_weapons_oracle_response(struct h2_cache *cache, unsigned long address, short material)
-{
-	static struct h2w_responses responses;
-	unsigned long materials;
-	long material_count;
-
-	h2w_responses_read(cache, address, &responses);
-	if (!h2w_material_stand_ins(cache, &materials, &material_count))
-		return H2W_RESPONSE_STAND_IN;
-	return h2w_response_of_material(cache, &responses, materials, material_count, material);
-}
-
-/* (the oracle) the barrel a weapon's (its weap at address) fields are read
-from (h2w_barrels_read: its primary trigger's) and that barrel's fire
-recovery time (@20), which items/weapons.c's rules read as the barrel's
-recovery (h2_weapon_fields.fire_recovery_time); FALSE: no barrel */
-H2_ALIGN boolean h2_weapons_oracle_barrel(struct h2_cache *cache, unsigned long address, short *barrel_index,
-	float *recovery, float *soft_fraction)
-{
-	static struct h2w_weapon w;
-
-	memset(&w, 0, sizeof(w));
-	h2w_barrels_read(cache, address, &w);
-	if (!w.barrel)
-		return FALSE;
-	*barrel_index = w.barrel_index;
-	*recovery = h2w_read_real(cache, w.barrel + 0x20);
-	*soft_fraction = h2w_read_real(cache, w.barrel + 0x24);
-	return TRUE;
-}
-#endif
 
 /* Halo 2's response (impact, fizzle, overpenetrate, attach, bounce, bounce
 as a dud, fizzle with a ricochet - WPN-3) as this

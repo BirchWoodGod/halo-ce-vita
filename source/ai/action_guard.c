@@ -937,9 +937,9 @@ action_guard_control(
 
 #ifdef HALO_HALO2
 /* (port) Halo 2 mode: Project Ark's functions its moved code (HALO2 hooks) calls */
-/* port: Halo 2's cower (retail 0x1adff0) counts its time down wherever the
-actor is (this engine's cower waits for the guard's path), and while it
-cowers the actor says "cower" each 2-3 s (its vocalization 13, 0x114b60) */
+/* port: Halo 2's cower counts its time down wherever the actor is (this
+engine's cower waits for the guard's path), and while it cowers the actor
+says "cower" each 2-3 s (its vocalization 13) */
 void action_guard_h2_cower_update(
 	long actor_index,
 	struct guard_state_data *state_data)

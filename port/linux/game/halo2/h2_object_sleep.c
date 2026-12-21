@@ -323,7 +323,7 @@ void h2_object_sleep_type_before(
 	}
 }
 
-/* Halo 2's weapon update (retail 0xfdfb0) stays active while any state
+/* Halo 2's weapon update stays active while any state
 timer, trigger, magazine or barrel is doing something */
 static boolean sleep_weapon_busy(
 	struct weapon_datum const *weapon)

@@ -1,6 +1,6 @@
 # (audit13) Halo 2's automatic door, both engines: 06a's qz_door (door_sentinel, one-sided, placement scale 0.65) - the player
 # steps toward it from 3.8 wu on its open (west) side, then from the sides and the shut (east) side; devlog rows: its position.
-# The real side: ~/halo-test-out/audit13-runs/tools/door_real.py with the .plan made by door_cal.py (private).
+# The real side: the same steps in the real-engine runner.
 log on
 load audit_campaign
 wait 30

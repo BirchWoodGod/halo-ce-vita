@@ -71,9 +71,7 @@ authors.
   kirklandsig and its contributors): CC0 1.0 for what it published before
   2026-10-27, GPL-3.0-or-later after. Many of Project Ark's Halo 2 rules (AI,
   scripts, units, vehicles, damage, weapons, emblems, medals) were written
-  from what it shows Halo 2 does. Its library, libh2d, is vendored at commit
-  84bef2f1 in `port/third_party/halo2-decompiled` under GPL-3.0, and is off
-  unless a build asks for it (`configure.py --h2-decomp`).
+  from what it shows Halo 2 does. None of its code is in this repository.
 - **Xenia** (Ben Vanik and contributors), BSD-3-Clause: Project Ark's Halo 3
   reads the Xbox 360's tiled textures with a restatement of Xenia's
   `GetTiledOffset2D` (`port/linux/game/ark/h3_x360.c`, `tiled_offset`); its
