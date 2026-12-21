@@ -37,6 +37,21 @@ chat line, an OpenCE game's host notice (while its chat is bridged); 0 if
 that game cannot be told */
 int chat_host_notice(int machine_index, char const *text);
 
+/* (the host: a dedicated server's OPs, server_commands.c) what a player's
+line is to the OPs, asked as the host hears it, before anything else sees it
+(the player's slot in the network game's list): plain, taken (the line is
+said to nobody: "!op <code>" or an OP's command), tagged (an OP's line,
+"[OP] " before its text) or refused (one claiming "[OP]" from a player who
+is none). NULL for none */
+enum
+{
+	CHAT_OP_LINE_PLAIN,
+	CHAT_OP_LINE_TAKEN,
+	CHAT_OP_LINE_TAGGED,
+	CHAT_OP_LINE_REFUSED
+};
+void chat_set_op_check(int (*check)(int machine_index, int slot, char const *text, int length));
+
 /* a note of this machine's own in the chat (as its refusals are): what
 came of the player's ask to change teams (team_change.c) */
 void chat_note(char const *text);
