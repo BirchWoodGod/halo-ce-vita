@@ -1292,6 +1292,7 @@ static void update_potentially_audible_looping_sound(
 				&unused_velocity);
 			source.location.game_location = *location;
 			source.spatialization_mode = _sound_spatialization_mode_absolute;
+			HALO2({ extern boolean h2_sound_local_loop(long); /* port: a Halo 2 level's local player's own vehicle's (or unit's, or weapon's) loop plays unplaced, as the Xbox's Halo 2 plays it (h2_sound.c) */ if (h2_sound_local_loop(sound->object_index)) source.spatialization_mode = _sound_spatialization_mode_none; })
 		}
 		else
 		{

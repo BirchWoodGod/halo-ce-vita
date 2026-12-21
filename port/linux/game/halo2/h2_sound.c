@@ -1951,17 +1951,13 @@ static boolean object_carries(
 	return FALSE;
 }
 
-boolean h2_sound_local(
-	long definition_index,
+/* the local player (0..) whose own the object is - their unit, held by it
+or holding it, their camera first or third person -, NONE if no one's */
+static short object_local_player(
 	long object_index)
 {
 	short local_player_index;
 
-	if (!h2_sound_globals.loaded || object_index == NONE || definition_index == NONE ||
-		!local_unplaced || (always_spatialized[(definition_index & 0xffff) >> 3] & (1 << (definition_index & 7))))
-	{
-		return FALSE;
-	}
 	for (local_player_index = 0; local_player_index < local_player_count(); local_player_index++)
 	{
 		long player_index = local_player_get_player_index(local_player_index);
@@ -1979,12 +1975,58 @@ boolean h2_sound_local(
 			continue;
 		perspective = (short)director_get_perspective(local_player_index);
 		if (perspective != _director_perspective_first_person && perspective != _director_perspective_third_person)
-			return FALSE;
-		if (local_log)
-			platform_log("h2 sound: %s plays unplaced: local player %d's own", tag_get_name(definition_index), (int)local_player_index);
-		return TRUE;
+			return NONE;
+		return local_player_index;
 	}
-	return FALSE;
+	return NONE;
+}
+
+boolean h2_sound_local(
+	long definition_index,
+	long object_index)
+{
+	short local_player_index;
+
+	if (!h2_sound_globals.loaded || object_index == NONE || definition_index == NONE ||
+		!local_unplaced || (always_spatialized[(definition_index & 0xffff) >> 3] & (1 << (definition_index & 7))))
+	{
+		return FALSE;
+	}
+	local_player_index = object_local_player(object_index);
+	if (local_player_index == NONE)
+		return FALSE;
+	if (local_log)
+		platform_log("h2 sound: %s plays unplaced: local player %d's own", tag_get_name(definition_index), (int)local_player_index);
+	return TRUE;
+}
+
+/* (game_sound.c) whether a looping sound on an object plays unplaced:
+as the Xbox's Halo 2 places an object's looping sound, one on a
+local player's own unit, weapon or vehicle is unplaced while that player's
+camera is first or third person (the looping sound's own flag keeping it
+spatialized has no copy in this engine's stand-in loops: the Warthog's,
+Ghost's and Banshee's engines). Every other player's stays where its object
+is. HALO_H2_SOUND_LOCAL=0 places them all, as before; HALO_H2_SOUND_LOCAL_LOOPS=0
+the loops alone */
+boolean h2_sound_local_loop(
+	long object_index)
+{
+	static long logged_object = NONE;
+	static int loops = -1;
+	short local_player_index;
+
+	if (loops < 0)
+		loops = setting("HALO_H2_SOUND_LOCAL_LOOPS", 1) != 0;
+	if (!h2_sound_globals.loaded || object_index == NONE || !local_unplaced || !loops)
+		return FALSE;
+	local_player_index = object_local_player(object_index);
+	if (local_player_index != NONE && local_log && logged_object != object_index)
+	{
+		logged_object = object_index;
+		platform_log("h2 sound: %s's loops play unplaced: local player %d's own",
+			tag_get_name(object_get(object_index)->definition_index), (int)local_player_index);
+	}
+	return local_player_index != NONE;
 }
 
 boolean h2_sound_gain_impulses(void)
