@@ -66,6 +66,9 @@ stock game type (Slayer, Team Slayer, King, Crazy King, Team King,
 Oddball, Team Oddball, Juggernaut, CTF) as MCC's default Halo 2 variant of
 it: its score to win, respawn and suicide penalty */
 void h2_rules_variant_defaults(struct game_variant *variant);
+/* (the pregame lobby) the same before any level is loaded, in Halo 2 mode:
+FALSE when the variant is not a stock game type */
+boolean h2_rules_variant_shown(struct game_variant *variant);
 /* the time limit in minutes a game plays to: the options' (MCC's default
 Halo 2 variants have none) */
 short h2_rules_time_limit(short options_time_limit);

@@ -25,6 +25,7 @@ game begins, so the postgame carnage report has it.
 
 void platform_log(char const *format, ...);
 unsigned long system_milliseconds(void);
+boolean dedicated_server_active(void);
 
 enum
 {
@@ -339,6 +340,53 @@ static void h2_emblem_net_lobby_send(struct h2_emblem_net_message *message, shor
 		network_distributed_server_send_to_machine_reliably(machine_index, wide, (word)wide_size);
 }
 
+/* (the host) the lobby's whole table to every other machine of it, when it
+changed and every so often */
+static void h2_emblem_net_lobby_host_send(struct network_game *game, short own, unsigned long now)
+{
+	struct h2_emblem_net_message message;
+	short k, count = 0;
+
+	/* (the whole table to every other machine of the lobby, when it
+	changed and every so often) */
+	if (h2_emblem_net.table.serial == h2_emblem_net_lobby.told_serial && h2_emblem_net_lobby.told_at &&
+		now - h2_emblem_net_lobby.told_at < H2_EMBLEM_NET_LOBBY_RESEND_MS)
+	{
+		return;
+	}
+	h2_emblem_net_lobby.told_at = now;
+	h2_emblem_net_lobby.told_serial = h2_emblem_net.table.serial;
+	for (k = 0; k < game->machine_count; k++)
+	{
+		long machine_index = game->machines[k].machine_index;
+		int machine, controller;
+
+		if (machine_index == own || machine_index < 0)
+			continue;
+		count = 0;
+		for (machine = 0; machine < EMBLEM_NET_MACHINES; machine++)
+		{
+			for (controller = 0; controller < EMBLEM_NET_PLAYERS; controller++)
+			{
+				struct emblem_net_entry const *entry = &h2_emblem_net.table.entries[machine][controller];
+
+				if (!entry->known)
+					continue;
+				emblem_net_encode(&message.entries[count++], machine, controller, 1, &entry->emblem);
+				if (count == H2_EMBLEM_NET_ENTRIES_PER_MESSAGE)
+				{
+					h2_emblem_net_lobby_send(&message, count, machine_index);
+					count = 0;
+				}
+			}
+		}
+		h2_emblem_net_lobby_send(&message, count, machine_index);
+	}
+	if (!h2_emblem_net_lobby.logged && h2_emblem_net_log())
+		platform_log("h2 emblem net: the lobby's table told %d machines", (int)game->machine_count - 1);
+	h2_emblem_net_lobby.logged = TRUE;
+}
+
 void h2_emblem_net_lobby_tick(void)
 {
 	struct network_game *game = network_game_get_game();
@@ -369,44 +417,7 @@ void h2_emblem_net_lobby_tick(void)
 			if (h2_emblem_valid(&emblem))
 				emblem_net_table_set(&h2_emblem_net.table, player->machine_index, player->controller_index, &emblem);
 		}
-		/* (the whole table to every other machine of the lobby, when it
-		changed and every so often) */
-		if (h2_emblem_net.table.serial == h2_emblem_net_lobby.told_serial && h2_emblem_net_lobby.told_at &&
-			now - h2_emblem_net_lobby.told_at < H2_EMBLEM_NET_LOBBY_RESEND_MS)
-		{
-			return;
-		}
-		h2_emblem_net_lobby.told_at = now;
-		h2_emblem_net_lobby.told_serial = h2_emblem_net.table.serial;
-		for (k = 0; k < game->machine_count; k++)
-		{
-			long machine_index = game->machines[k].machine_index;
-			int machine, controller;
-
-			if (machine_index == own || machine_index < 0)
-				continue;
-			count = 0;
-			for (machine = 0; machine < EMBLEM_NET_MACHINES; machine++)
-			{
-				for (controller = 0; controller < EMBLEM_NET_PLAYERS; controller++)
-				{
-					struct emblem_net_entry const *entry = &h2_emblem_net.table.entries[machine][controller];
-
-					if (!entry->known)
-						continue;
-					emblem_net_encode(&message.entries[count++], machine, controller, 1, &entry->emblem);
-					if (count == H2_EMBLEM_NET_ENTRIES_PER_MESSAGE)
-					{
-						h2_emblem_net_lobby_send(&message, count, machine_index);
-						count = 0;
-					}
-				}
-			}
-			h2_emblem_net_lobby_send(&message, count, machine_index);
-		}
-		if (!h2_emblem_net_lobby.logged && h2_emblem_net_log())
-			platform_log("h2 emblem net: the lobby's table told %d machines", (int)game->machine_count - 1);
-		h2_emblem_net_lobby.logged = TRUE;
+		h2_emblem_net_lobby_host_send(game, own, now);
 		return;
 	}
 	/* (a joiner: its own players to the host, now and then) */
@@ -456,5 +467,15 @@ boolean h2_emblem_net_lobby_message(long machine_index, void const *message, lon
 		return TRUE;
 	}
 	h2_emblem_net_handle(narrow + sizeof(*header), header->count, machine_index);
+	/* (lobby round 6: a dedicated server - no player of its own, no menus
+	to tick its lobby - tells the table back as its joiners tell it theirs,
+	every few seconds, so each joiner's lobby rows show the others' emblems
+	before the first game) */
+	if (machine_index != NONE && dedicated_server_active() && global_network_game_server_get() && network_game_get_game() &&
+		!network_wire_crossplay() && !(getenv("HALO_H2_LOBBY_EMBLEMS") && !atoi(getenv("HALO_H2_LOBBY_EMBLEMS"))))
+	{
+		h2_emblem_net_game_check();
+		h2_emblem_net_lobby_host_send(network_game_get_game(), NONE, system_milliseconds());
+	}
 	return TRUE;
 }

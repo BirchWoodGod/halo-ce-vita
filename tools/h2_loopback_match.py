@@ -209,7 +209,8 @@ def main():
     parser.add_argument("--work", required=True, help="the run's folder (made)")
     parser.add_argument("--env", action="append", help="NAME=VALUE for every copy")
     parser.add_argument("--server-env", action="append", help="NAME=VALUE for the server")
-    parser.add_argument("--client-env", action="append", help="NAME=VALUE for each client")
+    parser.add_argument("--client-env", action="append", help="NAME=VALUE for each client (@N:NAME=VALUE for "
+                        "client N alone)")
     args = parser.parse_args()
     title_maps = args.h3_maps if args.title == 3 else args.h2_maps
     if not title_maps:
@@ -337,7 +338,10 @@ def main():
             "HALO_NET_ADDRESS": address,
             "HALO_NET_BROADCAST": address if not address.startswith("127.") else server_address,
             **({"HALO_NETWORK_TEST": "", "HALO_TITLE_JOIN": invite} if invite else {}),
-            **pairs(args.client_env),
+            **pairs(value for value in args.client_env or [] if not value.startswith("@")),
+            # (@N:NAME=VALUE: client N's alone - a second client's own emblem, say)
+            **pairs(value.split(":", 1)[1] for value in args.client_env or []
+                    if value.startswith(f"@{number}:")),
         }
 
         if number > args.clients - args.halo1_clients:

@@ -2089,8 +2089,28 @@ boolean h2_rules_vehicle_placement_allowed(
 	return TEST_FLAG(flags, bit) || TEST_FLAG(flags, bit + 8);
 }
 
+static boolean h2_rules_variant_stock(struct game_variant *variant, boolean log);
+boolean halo2_mode_active(void);
+
 void h2_rules_variant_defaults(
 	struct game_variant *variant)
+{
+	if (variant && h2_rules_level())
+		h2_rules_variant_stock(variant, TRUE);
+}
+
+/* (the pregame lobby, h2_menu.c) a game's variant as it will play on a Halo 2
+level - before the level is loaded, on any machine: the stock game types as
+MCC's default variants of them; FALSE when it is not one of them */
+boolean h2_rules_variant_shown(
+	struct game_variant *variant)
+{
+	return variant && halo2_mode_active() && h2_rules_variant_stock(variant, FALSE);
+}
+
+static boolean h2_rules_variant_stock(
+	struct game_variant *variant,
+	boolean log)
 {
 	/* MCC's default Halo 2 variants (halo2/game_variants): the stock
 	variant of this engine each stands for, its score to win (Slayer and
@@ -2118,8 +2138,6 @@ void h2_rules_variant_defaults(
 	};
 	long k;
 
-	if (!variant || !h2_rules_level())
-		return;
 	for (k = 0; k < (long)NUMBEROF(stock); k++)
 	{
 		struct game_variant built;
@@ -2138,10 +2156,12 @@ void h2_rules_variant_defaults(
 		h2_rules_ctf_flag_return_ticks) */
 		if (variant->game_engine_index == game_engine_ctf)
 			variant->game_engine_variant.ctf.flag_must_reset = TRUE;
-		platform_log("h2 rules: the stock game type as MCC's Halo 2 %s: score to win %ld, %ld s respawn, %ld s suicide penalty, no time limit",
-			stock[k].mcc, stock[k].score_to_win, stock[k].respawn_seconds, stock[k].suicide_seconds);
-		break;
+		if (log)
+			platform_log("h2 rules: the stock game type as MCC's Halo 2 %s: score to win %ld, %ld s respawn, %ld s suicide penalty, no time limit",
+				stock[k].mcc, stock[k].score_to_win, stock[k].respawn_seconds, stock[k].suicide_seconds);
+		return TRUE;
 	}
+	return FALSE;
 }
 
 short h2_rules_time_limit(
