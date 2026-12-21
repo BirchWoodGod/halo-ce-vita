@@ -603,6 +603,18 @@ static char const model_plasma_illum_fragment_source[] =
 	"	fragment_color = vec4(clamp(c, 0.0, 1.0), 0.0);\n"
 	"}\n";
 
+/* (the models' passes' programs, for a device's check that each compiles
+for it: 0 the vertex program, 1 and 2 the fragment programs, NULL past
+them) */
+char const *h2_material_model_pass_source(
+	int index,
+	boolean *fragment)
+{
+	*fragment = index != 0;
+	return index == 0 ? model_pass_vertex_source : index == 1 ? model_pass_fragment_source :
+		index == 2 ? model_plasma_illum_fragment_source : NULL;
+}
+
 boolean h2_material_plasma_illum_available(
 	void)
 {

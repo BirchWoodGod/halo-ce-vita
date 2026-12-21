@@ -292,6 +292,55 @@ static void bg_check_opensauce(const struct xgpu_program_key *keys, unsigned lon
 	fprintf(bg_check.report, "%s: opensauce: %lu vertex, %lu pixel\n", bg_check.backend, vertex, pixel);
 }
 
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+/* Halo 2 mode's own passes' programs (bg_h2), as a draw's are made: a
+vertex program as bgfx stages its registers, a fragment program plain and
+with a biased draw's depth. A build without the mode has none */
+static void bg_check_halo2_source(const char *source, BOOL fragment, const char *name)
+{
+	char biased[80];
+
+	if (!fragment)
+	{
+		char *staged = bg_h2_vertex_staged(source);
+
+		bg_check_shader(staged, FALSE, 0, name);
+		free(staged);
+		return;
+	}
+	bg_check_shader(source, TRUE, 0, name);
+	snprintf(biased, sizeof(biased), "%s_biased", name);
+	bg_check_shader(source, TRUE, _bg_shader_depth_bias, biased);
+}
+
+static void bg_check_halo2(void)
+{
+	char const *rasterizer_halo2_water_program_source(int index);
+	char const *h2_material_model_pass_source(int index, boolean *fragment);
+	char const *halo2_plasma_chicago_program_source(int index);
+	const char *source;
+	char name[64];
+	boolean fragment;
+	int index;
+
+	for (index = 0; (source = rasterizer_halo2_water_program_source(index)) != NULL; index++)
+	{
+		snprintf(name, sizeof(name), "halo2_water_%d_pixel", index);
+		bg_check_halo2_source(source, TRUE, name);
+	}
+	for (index = 0; (source = h2_material_model_pass_source(index, &fragment)) != NULL; index++)
+	{
+		snprintf(name, sizeof(name), "halo2_model_pass_%d_%s", index, fragment ? "pixel" : "vertex");
+		bg_check_halo2_source(source, fragment, name);
+	}
+	for (index = 0; (source = halo2_plasma_chicago_program_source(index)) != NULL; index++)
+	{
+		snprintf(name, sizeof(name), "halo2_plasma_%d_pixel", index);
+		bg_check_halo2_source(source, TRUE, name);
+	}
+}
+#endif
+
 /* everything, on the backend now set (bg_vulkan, bg_d3d11, bg_gl) */
 static void bg_check_backend(const char *backend, const struct xgpu_program_key *keys, unsigned long key_count)
 {
@@ -348,6 +397,9 @@ static void bg_check_backend(const char *backend, const struct xgpu_program_key 
 		free(glsl);
 	}
 	bg_check_opensauce(keys, key_count);
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+	bg_check_halo2();
+#endif
 	fprintf(bg_check.report, "%s: %lu shaders, %lu failed, %.1f s\n", backend,
 		bg_check.compiled + bg_check.failed - total_before, bg_check.failed - before, stats_seconds() - start);
 	fprintf(stderr, "bgfx shader check: %s: %lu shaders, %lu failed\n", backend,

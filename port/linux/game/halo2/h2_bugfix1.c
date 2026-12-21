@@ -222,6 +222,12 @@ static void h2bf_plasma_live_colour(unsigned char const *map, real time, float o
 	}
 }
 
+/* (the plasma passes' fragment programs, for a device's check that each compiles for it; NULL past them) */
+char const *halo2_plasma_chicago_program_source(int index)
+{
+	return index == 0 ? h2bf_plasma_fragment_source : index == 1 ? h2bf_plasma_mask_offset_fragment_source : NULL;
+}
+
 /* (rasterizer_xbox_transparent_geometry.c, a transparent chicago draw about to be made) its extra flags and maps
 block: a Halo 2 plasma pass's program set for it */
 void halo2_plasma_chicago_program_set(unsigned short extra_flags, struct tag_block const *maps)

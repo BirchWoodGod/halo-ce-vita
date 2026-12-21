@@ -1590,6 +1590,13 @@ static boolean h2_water_pass_draw(struct transparent_geometry_group *group,
 	return FALSE;
 }
 
+/* (the pass's fragment programs, for a device's check that each compiles
+for it: 0 the 2D reflection's, 1 the cube's, NULL past them) */
+char const *rasterizer_halo2_water_program_source(int index)
+{
+	return index == 0 ? h2_water_fragment_source : index == 1 ? h2_water_fragment_source_cube : NULL;
+}
+
 /* (port) Halo 3 mode: a made Halo 3 level's water (h3_level.c flags it:
 bit 9, which of the level's waters in bits 12 to 14) drawn by Halo 3's own
 water shading (Project Ark's h3_water_pass_draw, the desktop's; spec
