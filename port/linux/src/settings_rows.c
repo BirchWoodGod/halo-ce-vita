@@ -1572,7 +1572,7 @@ static const struct
 	{ "display.simple_colors",
 	  "Without teams, everyone else is red." },
 	{ "display.hdr",
-	  "HDR display is for an HDR screen, from the next start." },
+	  "For HDR screens. Takes effect on restart." },
 	{ "display.hdr_tone_mapping",
 	  "Neutral keeps the picture and rolls off only the brightest parts. ACES is filmic, Reinhard softer." },
 	{ "display.hdr_exposure",
