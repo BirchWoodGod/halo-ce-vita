@@ -28,6 +28,8 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "networking/network_game_globals.h"
 #include "network_rules.h"
 #include "content_sha256.h"
+#include "titles.h"
+#include "../src/delta_services/delta_content.h"
 #if defined(HALO_HALO2)
 #include "input/input.h"
 #include "input/input_abstraction.h"
@@ -2199,6 +2201,11 @@ int halo2_mode_menu_pause_open(void)
 }
 
 #ifdef HALO_HALO2
+/* (the same layout as the Delta content service's, delta_content.h) */
+typedef char identity_layout_check[DELTA_CONTENT_KIND_SHIFT == 28 && DELTA_CONTENT_MAP_SHIFT == 12 &&
+	DELTA_CONTENT_MAP_MASK == 0xFFFF && DELTA_CONTENT_SHARED_MASK == 0xFFF && DELTA_CONTENT_KIND_MCC == 2 &&
+	DELTA_CONTENT_KIND_XBOX == 1 && DELTA_CONTENT_KIND_XBOX360 == 3 ? 1 : -1];
+
 /* (halo2_mode_map_identity) the files' kinds, its top 4 bits */
 enum
 {
@@ -2273,63 +2280,30 @@ static unsigned long identity_file_bits(
 	return bits ? bits : 1;
 }
 
-/* the files a kind names, as said to the player: the host's ("This server
-uses ..."), then the player's ("Yours are ...") */
-static char const *identity_kind_host(
-	unsigned long kind)
-{
-	int game = halo2_mode_game();
-
-	if (kind == IDENTITY_KIND_MCC)
-		return game == 3 ? "MCC's Halo 3 files" : "MCC's Halo 2 files";
-	if (kind == IDENTITY_KIND_XBOX360)
-		return "the Xbox 360 Halo 3 files";
-	return "the Xbox Halo 2 files";
-}
-
-static char const *identity_kind_mine(
-	unsigned long kind)
-{
-	if (kind == IDENTITY_KIND_MCC)
-		return "the MCC files";
-	if (kind == IDENTITY_KIND_XBOX360)
-		return "the Xbox 360 files";
-	return "the Xbox files";
-}
-
 /* whether a host's map identity (version: halo2_mode_map_identity on the
 host; 0 from a host older than it, checked for nothing) is not this
-machine's for the map: then the player is told which files differ */
+machine's for the map: then the player is told which files differ (the
+Delta content service's check and its line, delta_services/delta_content.h) */
 static boolean identity_refused(
 	char const *map_name,
 	unsigned long version)
 {
-	unsigned long mine, host_kind, my_kind;
+	int title = halo2_mode_game() == 3 ? TITLE_HALO3 : TITLE_HALO2;
+	unsigned long mine;
 	char message[192], file[64];
 	char const *name;
+	int verdict;
 
-	if (!version || !(host_kind = version >> IDENTITY_KIND_SHIFT))
+	/* (an older host's 0: nothing to check, and no file read) */
+	if (!version || !(version >> DELTA_CONTENT_KIND_SHIFT))
 		return FALSE;
 	mine = halo2_mode_map_identity(map_name);
-	if (!mine || mine == version)
+	verdict = delta_content_check(title, version, mine);
+	if (!delta_content_refused(verdict))
 		return FALSE;
-	my_kind = mine >> IDENTITY_KIND_SHIFT;
 	name = halo2_mode_file_name(map_name, file, sizeof(file));
-	if (host_kind != my_kind)
-	{
-		snprintf(message, sizeof(message), "This server uses %s. Yours are %s.", identity_kind_host(host_kind),
-			identity_kind_mine(my_kind));
-	}
-	else if (((mine ^ version) >> IDENTITY_MAP_SHIFT) & IDENTITY_MAP_MASK)
-	{
-		snprintf(message, sizeof(message), "This server has a different version of %s.",
-			name ? halo2_mode_map_title(name) : map_name);
-	}
-	else
-	{
-		snprintf(message, sizeof(message), "This server has a different version of %s's shared.map.",
-			halo2_mode_game() == 3 ? "Halo 3" : "Halo 2");
-	}
+	delta_content_refusal(title, verdict, version, mine, name ? halo2_mode_map_title(name) : map_name, message,
+		(int)sizeof(message));
 	platform_log("halo2: not joining the game on %s: its files are %08lx, ours %08lx", map_name, version, mine);
 	/* (Halo 2's front end: its own error dialog, which shows in a full
 	screen game too; Halo 3's: the message box) */

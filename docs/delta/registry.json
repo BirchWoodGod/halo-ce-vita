@@ -606,7 +606,9 @@
       { "value": 2, "key": "halo2", "meaning": "Project Ark (Halo 2): the ark mode" },
       { "value": 3, "key": "halo3", "meaning": "Project Ark (Halo 3): the halo3 mode" },
       { "value": 4, "key": "stubbs", "meaning": "Stubbs the Zombie: the stubbs mode" },
-      { "value": 5, "key": "shadowrun", "meaning": "the Shadowrun prototype: the s mode, and the Shadowthingy Xbox build" }
+      { "value": 5, "key": "shadowrun", "meaning": "the Shadowrun prototype: the s mode, and the Shadowthingy Xbox build" },
+      { "value": 6, "key": "odst", "meaning": "Halo 3: ODST: reserved, hidden (no mode plays it yet)" },
+      { "value": 7, "key": "reach", "meaning": "Halo: Reach: reserved, hidden (no mode plays it yet)" }
     ]
   },
   "xbox_title_id": {

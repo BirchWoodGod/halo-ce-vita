@@ -526,6 +526,13 @@ no title is Halo 1. Numbers are never reused.
 | 3 | `halo3` | Project Ark (Halo 3): the `halo3` mode |
 | 4 | `stubbs` | Stubbs the Zombie: the `stubbs` mode |
 | 5 | `shadowrun` | the Shadowrun prototype: the `s` mode, and the Shadowthingy Xbox build |
+| 6 | `odst` | Halo 3: ODST: reserved, hidden (no mode plays it yet) |
+| 7 | `reach` | Halo: Reach: reserved, hidden (no mode plays it yet) |
+
+The services that carry titles, and what each title can do on Delta:
+[services.md](services.md). No Delta Peer message or capability bit is
+added for titles: the title rides in the site's request fields and the
+closed bit above.
 
 ## Other numbers
 

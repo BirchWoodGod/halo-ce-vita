@@ -56,6 +56,7 @@ with it under the lock.
 #include "identity.h"
 #include "networks_game.h"
 #include "titles.h"
+#include "delta_services/delta_titles.h"
 #ifdef HALO_HALO2
 /* (port/linux/game/halo2_mode.c) whether this copy can play a game of that title */
 int halo2_mode_title_playable(int title);
@@ -3645,6 +3646,10 @@ static void update_presence(void)
 	response[0] = 0;
 	if (social_presence_fields(fields, sizeof(fields), invite) < 0)
 		fields[0] = 0;
+	/* (another title's game says its title, "halo2"; Halo 1's request is as
+	it was: delta_services/delta_titles.h) */
+	else if (delta_title_append_field(fields, sizeof(fields), title_current()) < 0)
+		fields[0] = 0;
 	status = game_request("/v1/presence", fields, response, sizeof(response), error, sizeof(error), &no_key);
 	pthread_mutex_lock(&browser_lock);
 	answer = social_presence_answer(&browser.presence, no_key ? 0 : status, response, p2p_now());
@@ -3769,6 +3774,9 @@ static void social_action(int action, const char *handle, char *response, struct
 			invite[0] = 0;
 		ok = social_invite_fields(fields, sizeof(fields), handle,
 			social_presence_invite_valid(invite) ? invite : "") >= 0;
+		/* (an invite to another title's game names it) */
+		if (ok && invite[0] && social_presence_invite_valid(invite))
+			ok = delta_title_append_field(fields, sizeof(fields), title_current()) >= 0;
 	}
 	if (!ok)
 	{
@@ -4011,7 +4019,9 @@ static void update_party(void)
 		return;
 	if (polling)
 		action[0] = value[0] = 0;
-	if (social_party_fields(fields, sizeof(fields), action, value, name, local_platform_name()) < 0)
+	if (social_party_fields(fields, sizeof(fields), action, value, name, local_platform_name()) < 0 ||
+		/* (the leader's go to another title's game names it) */
+		(!strcmp(action, "go") && delta_title_append_field(fields, sizeof(fields), title_current()) < 0))
 	{
 		/* (nothing sent: said, so a refusal like this is never silent) */
 		platform_log("DELTA: party %s not sent: the game can't send that", wanted ? action : "read");

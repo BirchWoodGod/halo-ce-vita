@@ -201,5 +201,9 @@ def test_a_join_checks_the_hosts_files():
     text = read(MODE)
     refused = text[text.index("static boolean identity_refused("):]
     refused = refused[:refused.index("\n}\n")]
-    assert "if (!version" in refused and "This server uses %s. Yours are %s." in refused
-    assert "a different version of %s." in refused
+    # (the check and its line are the Delta content service's,
+    # tools/test_delta_services.py)
+    assert "if (!version" in refused and "delta_content_check(title, version, mine)" in refused
+    assert "delta_content_refusal(title, verdict, version, mine," in refused
+    content = read(ROOT / "port" / "linux" / "src" / "delta_services" / "delta_content.c")
+    assert "This server uses %s. Yours are %s." in content and "a different version of %s." in content
